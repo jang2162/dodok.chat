@@ -12,7 +12,7 @@ import { eq } from "drizzle-orm";
 import type { AdapterRegistry } from "../../adapters/registry";
 import { type GatewaySetupEntry, hasGateways } from "../../adapters/types";
 import type { DbOrTx } from "../../db/client";
-import { gateways } from "../../db/schema.sqlite";
+import { agents, gateways } from "../../db/schema.sqlite";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import {
@@ -30,11 +30,26 @@ export type PromptSyncContext = {
   registry: Pick<AdapterRegistry, "forProvider">;
 };
 
+/**
+ * 그 Gateway 에 보낼 프롬프트 — DM 의 지시는 주인이 원래 에이전트에게 쓴 것이라 그 DM 에이전트의 Gateway 에만 보내고, 그 DM 의 세션에
+ * 초대한 에이전트만 둔 Gateway 에는 빈 값을 보낸다(세션 에이전트 초대 I17). 같은 Gateway 면 설정은 채널 단위라 플러그인이 초대된 런에서
+ * 그 값을 쓰지 않는다(openclaw-plugin context.ts groupSystemPromptFor)
+ */
+function promptFor(db: DbOrTx, channel: ChannelRecord, gatewayId: string): string {
+  if (channel.kind !== "dm" || channel.dmAgentId === null) return channel.prompt ?? "";
+  const dmAgent = db
+    .select({ gatewayId: agents.gatewayId })
+    .from(agents)
+    .where(eq(agents.id, channel.dmAgentId))
+    .get();
+  return dmAgent?.gatewayId === gatewayId ? (channel.prompt ?? "") : "";
+}
+
 function send(ctx: PromptSyncContext, channel: ChannelRecord, gatewayId: string): void {
   const openclaw = ctx.registry.forProvider("openclaw");
   if (!openclaw) return;
   void openclaw
-    .syncChannelConfig(channel.id, { systemPrompt: channel.prompt ?? "" }, gatewayId)
+    .syncChannelConfig(channel.id, { systemPrompt: promptFor(ctx.db, channel, gatewayId) }, gatewayId)
     .catch((err: unknown) => {
       ctx.logger.warn({ err, channelId: channel.id, gatewayId }, "syncChannelConfig failed");
       const reason = err instanceof Error ? err.message : String(err);

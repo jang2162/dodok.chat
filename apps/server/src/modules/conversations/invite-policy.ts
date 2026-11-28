@@ -11,7 +11,7 @@ import { apiError } from "../../http/errors";
 import { josa } from "../../util/josa";
 import { getAgent } from "../agents/service";
 import { type ChannelRecord, listMembers } from "../channels/service";
-import { directHasAgents } from "../directs/service";
+import { directHasAgents, directHumanRoles, everyoneMayDm } from "../directs/service";
 import { canStartDm } from "../dms/service";
 import { listInvited } from "./invited-agents";
 
@@ -47,7 +47,8 @@ export function assertInviteSeat(
 
 /**
  * 그 대화에 그 에이전트를 초대할 수 있나 — 이 워크스페이스의 살아 있는 에이전트이고, 그 채널(DM·그룹 DM 이면 그 DM)의 에이전트가 아니고,
- * 아직 초대하지 않았고, 8 미만이다(I8). DM·그룹 DM 이면 초대하는 사람이 그 에이전트와 DM 을 열 수 있어야 한다(I15 — 아니면 403).
+ * 아직 초대하지 않았고, 8 미만이다(I8). DM 이면 초대하는 사람(주인)이, 그룹 DM 이면 사람 참여자 모두가 그 에이전트와 DM 을 열 수
+ * 있어야 한다(I15 — 그룹 DM 을 열 때와 같은 directs/service.ts everyoneMayDm, 아니면 403).
  * 통과하면 그 에이전트. 같은 트랜잭션에서 insertInvite 앞에 부른다
  */
 export function assertInvitableAgent(
@@ -78,8 +79,12 @@ export function assertInvitableAgent(
     throw apiError("CONFLICT", "이미 이 세션에 초대한 에이전트다", { agentId });
   if (invited.length >= MAX_INVITED_AGENTS)
     throw apiError("VALIDATION", `한 세션에 초대는 ${MAX_INVITED_AGENTS}까지다`, { field: "agentId" });
-  if (channel.kind !== "channel" && !canStartDm(agent, actor.role))
+  if (channel.kind === "dm" && !canStartDm(agent, actor.role))
     throw apiError("FORBIDDEN", "이 에이전트와 DM 을 열 수 없다", { agentId });
+  // 그룹 DM 은 열 때처럼 사람 참여자 전원(초대하는 사람 포함)의 허용을 본다 — 한 사람이 그 에이전트를 들일 수 있다고 다른 사람의 대화에
+  // 들이지 않는다
+  if (channel.kind === "direct" && !everyoneMayDm(agent, directHumanRoles(db, actor.workspaceId, channel.id)))
+    throw apiError("FORBIDDEN", "이 그룹 DM 의 사람 모두가 DM 을 열 수 있는 에이전트가 아니다", { agentId });
   return agent;
 }
 

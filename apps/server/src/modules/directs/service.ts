@@ -161,10 +161,36 @@ export function openDirect(
   });
   const roles = participants.userIds.map((id) => roleOf(db, input.workspaceId, id));
   for (const agent of found) {
-    if (!agent.enabled || !roles.every((role) => dmAccessAllows(agent.dmAccess, role)))
-      throw blocked(agent.id);
+    if (!everyoneMayDm(agent, roles)) throw blocked(agent.id);
   }
   return findOrCreateDirect(db, { workspaceId: input.workspaceId, createdBy: input.userId, ...participants });
+}
+
+/**
+ * 그 에이전트가 켜져 있고 사람 참여자 전원의 지금 역할을 dmAccess 가 들이는가 — 그룹 DM 을 열 때(openDirect)와 그룹 DM 세션에 초대할 때
+ * (세션 에이전트 초대 I15, conversations/invite-policy.ts)가 같은 판정을 쓴다. 한 사람이라도 막히면 거짓이다(결정 5)
+ */
+export function everyoneMayDm(
+  agent: Pick<Agent, "enabled" | "archivedAt" | "dmAccess">,
+  roles: readonly (TeamRole | undefined)[],
+): boolean {
+  return (
+    agent.enabled && agent.archivedAt === null && roles.every((role) => dmAccessAllows(agent.dmAccess, role))
+  );
+}
+
+/** 그 그룹 DM 의 사람 참여자 전원의 지금 역할 — 비활성이면 undefined(어느 dmAccess 도 들이지 않는다) */
+export function directHumanRoles(
+  db: DbOrTx,
+  workspaceId: string,
+  channelId: string,
+): (TeamRole | undefined)[] {
+  return db
+    .select({ memberId: channelMembers.memberId })
+    .from(channelMembers)
+    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "user")))
+    .all()
+    .map((row) => roleOf(db, workspaceId, row.memberId));
 }
 
 /** 그룹 DM 런을 막은 사유 — 시킨 사람이 없음(null), 또는 시킨 사람의 지금 역할을 그 에이전트의 dmAccess 가 들이지 않음 */

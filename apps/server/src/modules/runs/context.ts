@@ -261,7 +261,13 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
       relayRules: dmOneToOne
         ? DM_RELAY_RULES
         : relayRulesFor(channel.relayPolicy, run.agentId, participants, invited),
-      ...(input.needsPromptContext && channel.prompt ? { channelPrompt: channel.prompt } : {}),
+      // DM 의 지시는 주인이 원래 에이전트에게 쓴 것이다 — 그 세션에 초대한 에이전트에게는 싣지 않는다(세션 에이전트 초대 I17). 러너의
+      // DM 틀(buildChannelRulesAppend)도 이 값을 받는다
+      ...(input.needsPromptContext &&
+      channel.prompt &&
+      !(dmOwner !== undefined && run.agentId !== channel.dmAgentId)
+        ? { channelPrompt: channel.prompt }
+        : {}),
       ...(override ? { promptOverride: override } : {}),
       ...linkedField(db, run, trigger.message, input.origin),
       // 헤더 시각의 시간대 — 플러그인·러너가 `HH:MM` 을 이 시간대로 찍고 `시각 기준:` 줄로 밝힌다(옛 받는 쪽은 버리고 UTC)

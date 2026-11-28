@@ -1,4 +1,4 @@
-import { Id, InviteAgentBody, type InvitedAgent } from "@dodok/shared";
+import { Id, InviteAgentBody, type InvitedAgent, type TeamRole } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
@@ -14,6 +14,7 @@ import type { AdapterRegistry } from "../../adapters/registry";
 import type { Logger } from "../../logger";
 import { syncPromptToGateway } from "../channels/prompt-sync";
 import { type ChannelRecord, channelGatewayIds, getChannel } from "../channels/service";
+import { assertDmWritable } from "../dms/service";
 import { createSystemMessage } from "../messages/service";
 import type { Orchestrator } from "../runs/orchestrator";
 import { assertInvitableAgent, assertInviteSeat, INVITED_VERB, inviteNoticeBody } from "./invite-policy";
@@ -62,6 +63,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
     const actor = { id: user.id, role: user.role, workspaceId: user.workspaceId };
     assertInviteSeat(ctx.db, session.channel, actor, "add");
     assertConversationWritable(ctx.db, id, user.workspaceId);
+    assertInviteWritable(ctx, session.channel, user.role);
     const gatewaysBefore = channelGatewayIds(ctx.db, session.channelId);
     const handle = ctx.db.transaction((tx) => {
       const agent = assertInvitableAgent(tx, {
@@ -98,6 +100,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
         "remove",
       );
       assertConversationWritable(ctx.db, id, user.workspaceId);
+      assertInviteWritable(ctx, session.channel, user.role);
       if (!deleteInvite(ctx.db, { conversationId: id, agentId }))
         throw apiError("NOT_FOUND", "agent is not invited to this conversation");
       // 행을 먼저 지운다 — 멈추는 사이 도착한 정본·릴레이 멘션은 이미 「세션 밖」으로 읽힌다
@@ -112,6 +115,19 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
       return { invited: emitInvited(ctx, session) };
     },
   );
+}
+
+/**
+ * 읽기 전용 DM·그룹 DM(원래 에이전트 보관·꺼짐, 주인 강등, 그룹 DM 의 사람이 비활성 등)에는 초대·내보내기도 409 DM_READ_ONLY — 글 보내기와
+ * 같은 판정(dms/service.ts assertDmWritable). 웹은 그 자리에서 단추를 숨긴다(useCanInviteHere). 일반 채널은 보관 판정(assertConversationWritable)만
+ */
+function assertInviteWritable(
+  ctx: InvitedAgentsRouteContext,
+  channel: ChannelRecord,
+  role: TeamRole | undefined,
+): void {
+  if (channel.kind === "channel") return;
+  assertDmWritable(ctx.db, channel, role);
 }
 
 /** 읽을 수 있는 그 대화와 채널 — 없거나 못 읽으면 404. 자리(일반 채널·DM·그룹 DM)의 판정은 assertInviteSeat */
