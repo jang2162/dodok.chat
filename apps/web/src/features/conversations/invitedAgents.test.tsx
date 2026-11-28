@@ -211,7 +211,7 @@ describe("세션 머리 — 초대한 에이전트", () => {
     expect(within(again).getByRole("menuitem", { name: "에이전트 초대" })).toBeInTheDocument();
   });
 
-  it("닫힌 세션·새 세션 창에서는 「에이전트 초대」가 없다 — 닫힌 세션의 초대 에이전트에는 내보내기가 없다", async () => {
+  it("닫힌 세션에는 「에이전트 초대」가 없고 초대 에이전트에 내보내기가 없다 — 새 세션 창에서는 고른 것이 첫 글과 함께 간다 [I20]", async () => {
     stubServer({ closed: true, invited: { [SESSION]: [invitedRow(GUEST.id)] } });
     const { router } = renderRoute(`/c/a/s/${SESSION}`);
     const closed = await openParticipants(/@guest/);
@@ -232,8 +232,22 @@ describe("세션 머리 — 초대한 에이전트", () => {
     const fresh = await header();
     await within(fresh).findByRole("heading", { name: /general/ });
     const draft = await openParticipants();
-    expect(within(draft).queryByRole("button", { name: "에이전트 초대" })).toBeNull();
     expect(within(draft).queryByRole("region", { name: "이 세션에만 초대" })).toBeNull();
+    const fetch = vi.mocked(globalThis.fetch);
+    const posts = () => fetch.mock.calls.filter(([, init]) => init?.method === "POST").length;
+    const before = posts();
+    await userEvent.click(within(draft).getByRole("button", { name: "에이전트 초대" }));
+    const picker = await screen.findByRole("dialog", { name: "에이전트 초대" });
+    await userEvent.click(within(picker).getByRole("button", { name: /GUEST/ }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "에이전트 초대" })).toBeNull());
+    // 세션이 아직 없다 — 서버에 묻지 않고 그 창에 담는다. 작성기 위 「함께 초대」 칩과 참여자의 「이 세션에만 초대」에 보인다
+    expect(posts()).toBe(before);
+    const chips = await screen.findByRole("list", { name: "함께 초대" });
+    expect(chips).toHaveTextContent("@guest");
+    expect(await openParticipants(/@guest/)).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(within(chips).getByRole("button", { name: "@guest 초대 빼기" }));
+    await waitFor(() => expect(screen.queryByRole("list", { name: "함께 초대" })).toBeNull());
   });
 
   it("wire conversation.agents 로 다른 사람이 초대한 것이 머리에 반영된다", async () => {

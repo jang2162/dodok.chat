@@ -13,7 +13,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
-import { invitedAgentKeys } from "@/features/conversations/invitedAgents";
+import { invitedAgentKeys, useNewSessionInvites } from "@/features/conversations/invitedAgents";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { useWireStatus } from "@/realtime/wire";
 import { stubEditorDom } from "../../../test/domStubs";
@@ -840,6 +840,34 @@ describe("새 세션 창 [S11]", () => {
       newConversation: {},
       agentSettings: [{ agentId: CODER.id, permissionMode: "plan" }],
     });
+  });
+
+  it("새 세션 창에서 고른 초대는 「함께 초대」 칩으로 보이고 첫 message.send 에 invitedAgentIds 로 실린 뒤 비워진다 [초대 I20]", async () => {
+    serve({});
+    fake.onAck("message.send", sent);
+    act(() => useNewSessionInvites.getState().add(CH, REVIEWER.id));
+    renderAt(NEW_CONVERSATION, { agents: [CODER, REVIEWER] });
+    expect(await screen.findByRole("list", { name: "함께 초대" })).toHaveTextContent("@reviewer");
+    const box = screen.getByRole("textbox", { name: "메시지 입력" });
+    const editor = (box as unknown as { editor: Editor }).editor;
+    setDoc(editor, doc(p(t("같이 보자"))));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(fake.sentOf("message.send")).toHaveLength(1));
+    expect(fake.sentOf("message.send")[0]).toMatchObject({
+      newConversation: {},
+      invitedAgentIds: [REVIEWER.id],
+    });
+    expect(useNewSessionInvites.getState().byChannel[CH]).toBeUndefined();
+  });
+
+  it("새 세션 창을 떠나면 고른 초대를 버린다 — 옮겨 간 세션 창에는 「함께 초대」가 없다 [초대 I20]", async () => {
+    serve({});
+    act(() => useNewSessionInvites.getState().add(CH, REVIEWER.id));
+    const view = renderAt(NEW_CONVERSATION, { agents: [CODER, REVIEWER] });
+    await screen.findByRole("list", { name: "함께 초대" });
+    view.rerender(uid(77));
+    await waitFor(() => expect(useNewSessionInvites.getState().byChannel[CH]).toBeUndefined());
+    expect(screen.queryByRole("list", { name: "함께 초대" })).toBeNull();
   });
 
   it("새 세션 창의 모델 칩은 채널 agent-ceilings 의 목록을 쓴다", async () => {

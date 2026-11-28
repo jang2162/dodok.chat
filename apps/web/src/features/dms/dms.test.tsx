@@ -77,6 +77,7 @@ function stubServer({
     agents: [...agents],
     conversations: [...conversations],
     channel: dmChannel(),
+    invited: {} as Record<string, { agentId: string; invitedBy: string; invitedAt: string }[]>,
   };
   vi.stubGlobal(
     "fetch",
@@ -119,6 +120,19 @@ function stubServer({
           status === "closed" ? c.closedAt !== undefined : c.closedAt === undefined,
         );
         return json(200, { conversations: list[0].includes(DM) ? rows : [] });
+      }
+      const inv = /^\/api\/v1\/conversations\/([^/?]+)\/agents(?:\/([^/]+))?$/.exec(url);
+      if (inv?.[1]) {
+        const id = inv[1];
+        const rows = state.invited[id] ?? [];
+        if (method === "POST") {
+          const { agentId } = body as { agentId: string };
+          state.invited[id] = [
+            ...rows,
+            { agentId, invitedBy: ME.user.id, invitedAt: "2026-11-28T00:00:00.000Z" },
+          ];
+        } else if (method === "DELETE") state.invited[id] = rows.filter((r) => r.agentId !== inv[2]);
+        return json(200, { invited: state.invited[id] ?? [] });
       }
       const one = /^\/api\/v1\/conversations\/([^/?]+)$/.exec(url);
       if (one) {
@@ -363,6 +377,31 @@ describe("DM 화면", () => {
     expect(screen.queryByTestId("channel-header")).toBeNull();
   });
 
+  it("「에이전트 초대」 — 내가 DM 을 열 수 있는 에이전트만 고르고, 고르면 이 세션에 초대돼 「초대됨」 알약과 내보내기 [초대 I14·I15]", async () => {
+    const OPEN = agentOf(uid(13), "open", { name: "Open 봇", dmAccess: "everyone" });
+    const server = stubServer({ role: "member", agents: [DEV, FIN, OPEN] });
+    renderRoute(`/c/${DM}/s/${A}`);
+    const header = await screen.findByTestId("dm-header");
+    const user = userEvent.setup();
+    await user.click(await within(header).findByRole("button", { name: "에이전트 초대" }));
+    const picker = await screen.findByRole("dialog", { name: "에이전트 초대" });
+    const list = await within(picker).findByRole("list", { name: "초대할 에이전트" });
+    // FIN·DEV 는 admins — member 인 나는 DM 을 열 수 없어 목록에 없다
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([expect.stringContaining("Open 봇")]);
+    await user.click(within(list).getByRole("button", { name: /Open 봇/ }));
+    await waitFor(() =>
+      expect(server.bodies("POST", `/conversations/${A}/agents`)).toEqual([{ agentId: OPEN.id }]),
+    );
+    const pills = await within(header).findByRole("group", { name: "이 세션에만 초대" });
+    expect(pills).toHaveTextContent("@open");
+    await user.click(within(pills).getByRole("button", { name: "@open 세션에서 내보내기" }));
+    await waitFor(() => expect(server.count("DELETE", `/conversations/${A}/agents/${OPEN.id}`)).toBe(1));
+  });
+
   it.each(["owner", "member"])(
     "러너 에이전트면 「러너 · <프로그램> · <러너 라벨> · <프로젝트>」 — 정의(모델·권한)는 싣지 않는다(%s) [러너 일반화 Task 5 Step 3b, 워크트리 스펙 5.5]",
     async (role) => {
@@ -448,7 +487,7 @@ describe("DM 화면", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((i) => i.textContent),
-    ).toEqual(["Dev 봇 프로필", "이 DM 의 지시", "새 세션", "파일", "활동", "세션 닫기"]);
+    ).toEqual(["Dev 봇 프로필", "이 DM 의 지시", "에이전트 초대", "새 세션", "파일", "활동", "세션 닫기"]);
 
     // 「이 DM 의 지시」 — 데스크톱과 같은 대화상자, 닫으면 초점이 「더 보기」로
     await user.click(within(menu).getByRole("menuitem", { name: "이 DM 의 지시" }));

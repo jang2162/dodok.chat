@@ -200,6 +200,33 @@ it("DM 작성기에서는 @ 를 쳐도 후보 목록이 없다 — 같은 채널
   expect(screen.queryByRole("listbox")).toBeNull();
 });
 
+it("초대가 있는 DM 세션의 @ 후보는 그 세션의 에이전트(DM 에이전트 + 초대)뿐 — 사람은 없다 [세션 에이전트 초대 I16]", async () => {
+  const dm = renderComposer(CH, ME, (children) => (
+    <DmViewContext.Provider value={{ kind: "dm", channel: dmChannelOf(CH, USER, AGENT), readOnly: null }}>
+      {children}
+    </DmViewContext.Provider>
+  ));
+  await act(async () => {
+    dm.qc.setQueryData(qk.members(CH), [memberOf(DEV.id), { ...memberOf(USER), memberType: "user" }]);
+    dm.qc.setQueryData(invitedAgentKeys.of(CH), [
+      { agentId: FIN.id, invitedBy: USER, invitedAt: "2026-11-28T00:00:00.000Z" },
+    ]);
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  act(() => {
+    dm.editor.commands.focus();
+    dm.editor.commands.insertContent("@");
+  });
+  await flushEditorFrames();
+  const list = await screen.findByRole("listbox", { name: "멘션 후보" });
+  const labels = within(list)
+    .getAllByRole("option")
+    .map((o) => o.textContent ?? "");
+  expect(labels.some((l) => l.includes("@dev"))).toBe(true);
+  expect(labels.some((l) => l.includes("@fin"))).toBe(true);
+  expect(labels.some((l) => l.includes("@owner"))).toBe(false);
+});
+
 it("사람 DM·그룹 DM 작성기의 @ 후보는 참여자만 — 참여하지 않은 사람·에이전트는 없다(사람 간 DM 계획 판정 PH6)", async () => {
   const MIA = uid(6_001);
   const JUN = uid(6_002);

@@ -11,7 +11,13 @@ import {
   ConversationTitle,
   useCanCloseConversation,
 } from "@/features/conversations/ConversationTitle";
+import { InviteAgentDialog } from "@/features/conversations/InviteAgentDialog";
 import { useConversationPermissions } from "@/features/conversations/permissions";
+import {
+  SessionInvitePills,
+  useCanInviteHere,
+  useSessionInviteOverflow,
+} from "@/features/conversations/SessionInvites";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { isDeactivated } from "@/features/members/deactivated";
 import { useOpenProfile } from "@/features/profile/openProfile";
@@ -62,6 +68,12 @@ export function DirectHeader({
   const participantsReturn = useRef<HTMLElement | null>(null);
   const canClose = useCanCloseConversation(channel.id, conversationId) && sessions;
   const canNew = sessions && canCreate && conversationId !== NEW_CONVERSATION;
+  // 이 세션에만 초대(세션 에이전트 초대 I14) — 세션이 있는 그룹 DM 에서 사람 참여자 누구나, 내가 DM 을 열 수 있는 에이전트를
+  const canInvite = useCanInviteHere(conversationId, sessions);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const inviteOverflow = useSessionInviteOverflow(channel.id, conversationId, canInvite, () =>
+    setInviteOpen(true),
+  );
   const overflow: OverflowItem[] = [
     ...(direct && !peer
       ? [
@@ -76,6 +88,7 @@ export function DirectHeader({
           },
         ]
       : []),
+    ...inviteOverflow,
     ...(canNew
       ? [
           {
@@ -182,6 +195,25 @@ export function DirectHeader({
           {title}
           {sessionTitle || <div className="flex-1" />}
         </>
+      )}
+      {!narrow && sessions && (
+        <SessionInvitePills
+          channelId={channel.id}
+          conversationId={conversationId}
+          canInvite={canInvite}
+          onInvite={() => setInviteOpen(true)}
+        />
+      )}
+      {canInvite && (
+        <InviteAgentDialog
+          channelId={channel.id}
+          conversationId={conversationId}
+          open={inviteOpen}
+          onOpenChange={setInviteOpen}
+          trigger={false}
+          dmOnly
+          {...(narrow ? { returnFocus: moreRef } : {})}
+        />
       )}
       {narrow && (
         <>

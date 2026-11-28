@@ -613,7 +613,9 @@ describe("좁은 화면 머리(스펙 2026-11-19 U6)", () => {
     expect(within(header).queryAllByRole("link")).toEqual([]);
 
     let { more, menu } = await openMore(user, header);
-    await waitFor(() => expect(menuLabels(menu)).toEqual(["참여자", "새 세션", "파일", "활동", "세션 닫기"]));
+    await waitFor(() =>
+      expect(menuLabels(menu)).toEqual(["참여자", "에이전트 초대", "새 세션", "파일", "활동", "세션 닫기"]),
+    );
 
     // 「참여자」는 제목 단추와 같은 목록 — 닫으면 초점이 「더 보기」로
     await user.click(within(menu).getByRole("menuitem", { name: "참여자" }));
