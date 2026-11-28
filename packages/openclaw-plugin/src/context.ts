@@ -30,10 +30,13 @@ export function formatInboundContext(d: InboundDeliver, opts: { continuing?: boo
   lines.push(
     `[dodok context] channel=${d.channelId} session=${d.conversationId}${threadPart} you=@${self?.handle ?? d.agentId}`,
   );
-  if (d.dm) lines.push(formatDmLine(d.dm.ownerHandle));
+  if (d.dm) lines.push(formatDmLine(d.dm.ownerHandle, d.context.participants));
   if (d.groupDm) lines.push(formatGroupDmLine());
   lines.push(formatSessionLine(d.conversationTitle));
-  const sessionInvite = formatSessionInviteLine(d.context.participants);
+  const sessionInvite = formatSessionInviteLine(
+    d.context.participants,
+    d.dm ? "dm" : d.groupDm ? "groupDm" : "channel",
+  );
   if (sessionInvite !== null) lines.push(sessionInvite);
   lines.push(`참여자: ${d.context.participants.map(formatParticipantLabel).join(", ")}`);
   lines.push(`릴레이 규칙: ${d.context.relayRules}`);

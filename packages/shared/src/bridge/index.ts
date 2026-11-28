@@ -363,8 +363,18 @@ export function formatConversationBlock(
  * 에이전트 헤더의 DM 줄(에이전트 DM 계획 PD8) — 플러그인 헤더와 러너 턴 사실이 `[dodok context]` 줄 바로 다음, 세션 줄 앞에 싣는다.
  * 조사를 「님과」로 고정해 핸들의 받침을 가리지 않는다. 핸들은 세션 제목과 같은 규칙으로 한 줄로 접는다(`formatSessionLine` 주석)
  */
-export function formatDmLine(ownerHandle: string): string {
-  return `다이렉트 메시지: @${foldHeaderText(ownerHandle)} 님과 1:1`;
+export function formatDmLine(
+  ownerHandle: string,
+  /**
+   * 그 런의 참여자 — 그 세션에 초대한 에이전트(`invited`)가 있으면 1:1 이 아니라고 밝힌다(세션 에이전트 초대 I17). wire 필드를 더하지 않고
+   * 참여자 줄과 같은 값으로 가른다. 넘기지 않으면 1:1
+   */
+  participants: InboundContext["participants"] = [],
+): string {
+  const owner = `@${foldHeaderText(ownerHandle)}`;
+  return participants.some((p) => p.invited)
+    ? `다이렉트 메시지: ${owner} 님의 DM — 이 세션에는 초대한 에이전트도 있습니다`
+    : `다이렉트 메시지: ${owner} 님과 1:1`;
 }
 
 /**
@@ -392,10 +402,20 @@ export function formatParticipantLabel(p: InboundContext["participants"][number]
  * 초대받은 에이전트 자신의 헤더에 세션 줄 바로 다음 싣는 줄(세션 에이전트 초대 스펙 5.2) — 그 에이전트는 채널 멤버가 아니라 그 세션에만
  * 불렸다. 참여자 가운데 자기 자신(isSelf)이 invited 일 때만 — 아니면 null
  */
-export function formatSessionInviteLine(participants: InboundContext["participants"]): string | null {
+export function formatSessionInviteLine(
+  participants: InboundContext["participants"],
+  /** 그 세션이 있는 자리 — DM·그룹 DM 에도 초대한다(I14). 기본은 채널 */
+  place: "channel" | "dm" | "groupDm" = "channel",
+): string | null {
+  const where = place === "dm" ? "DM" : place === "groupDm" ? "그룹 DM" : "채널";
   return participants.some((p) => p.isSelf && p.invited)
-    ? "세션 초대: 이 세션에만 초대됐습니다 — 이 채널의 다른 세션에서는 불리지 않습니다."
+    ? `세션 초대: 이 세션에만 초대됐습니다 — 이 ${where}${josaUi(where)} 다른 세션에서는 불리지 않습니다.`
     : null;
+}
+
+/** 「이 채널의」·「이 DM 의」 — 라틴 글자로 끝나는 자리는 띄어 쓴다(문서 관례) */
+function josaUi(where: string): string {
+  return /[A-Za-z]$/.test(where) ? " 의" : "의";
 }
 
 /** 사람이 쓴 글을 헤더 한 줄로 접는다 — `formatSessionLine` 주석의 까닭. 링크한 메시지의 머리 줄도 쓴다 */

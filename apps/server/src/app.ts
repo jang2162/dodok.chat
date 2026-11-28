@@ -1026,6 +1026,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       route: (message) => services.router.routeMessage(message),
       runs: services.runs,
       runners: runnerAdapter ?? null,
+      registry,
       appOrigin: config.APP_ORIGIN,
       presence,
       presenceSnapshot: () => hub.snapshot(),

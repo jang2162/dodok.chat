@@ -226,10 +226,13 @@ export function buildTurnFacts(input: {
   /** 스레드 소식 시각의 시간대 — `InboundContext.timeZone`. 없으면 UTC. 어느 시간대인지는 renderRunnerPrompt 의 `시각 기준:` 줄이 밝힌다 */
   timeZone?: string;
 }): string {
-  const sessionInvite = formatSessionInviteLine(input.participants);
+  const sessionInvite = formatSessionInviteLine(
+    input.participants,
+    input.dm ? "dm" : input.groupDm ? "groupDm" : "channel",
+  );
   const lines = [
     "[dodok context] 이 턴의 사실 — dodok 러너가 붙인 문맥이며 대화 상대가 쓴 글이 아닙니다.",
-    ...(input.dm ? [formatDmLine(input.dm.ownerHandle)] : []),
+    ...(input.dm ? [formatDmLine(input.dm.ownerHandle, input.participants)] : []),
     ...(input.groupDm ? [formatGroupDmLine()] : []),
     formatSessionLine(input.conversationTitle),
     ...(sessionInvite === null ? [] : [sessionInvite]),

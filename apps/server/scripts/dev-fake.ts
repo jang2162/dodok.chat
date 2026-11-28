@@ -1237,6 +1237,7 @@ export async function fakeRunnerScript(
  * 보낸 사람(`sender` = 플러그인의 senderId 꼴 `<type>:<handle>`)도 싣는다 — 자동화 글이 `system:automation` 으로 가는지 본다
  */
 function logInboundReactions(app: App, connection: string, d: InboundDeliver): void {
+  const place = d.dm ? "dm" : d.groupDm ? "groupDm" : "channel";
   app.logger.info(
     {
       connection,
@@ -1252,7 +1253,7 @@ function logInboundReactions(app: App, connection: string, d: InboundDeliver): v
       threadUpdateRoots: (d.context.threadUpdates ?? []).map((u) => `${u.rootId} +${u.newReplies}`),
       threadUpdatesOmitted: d.context.threadUpdatesOmitted,
       // 헤더에 실릴 줄 — 가짜 플러그인·러너는 헤더를 만들지 않으므로 같은 shared 함수로 그 줄을 찍는다(DM 런만 dm, 그룹 DM 런만 groupDm)
-      ...(d.dm ? { dm: formatDmLine(d.dm.ownerHandle) } : {}),
+      ...(d.dm ? { dm: formatDmLine(d.dm.ownerHandle, d.context.participants) } : {}),
       ...(d.groupDm ? { groupDm: formatGroupDmLine() } : {}),
       // Gateway 주인의 1:1 DM 만 — 실제 플러그인은 이 런을 OpenClaw 에 `direct` 로 넘긴다(그 밖은 channel)
       ...(d.dm?.direct ? { chatType: "direct" } : {}),
@@ -1262,9 +1263,9 @@ function logInboundReactions(app: App, connection: string, d: InboundDeliver): v
       ...(d.context.participants.some((p) => p.invited)
         ? { invited: d.context.participants.filter((p) => p.invited).map((p) => p.handle) }
         : {}),
-      ...(formatSessionInviteLine(d.context.participants) === null
+      ...(formatSessionInviteLine(d.context.participants, place) === null
         ? {}
-        : { sessionInvite: formatSessionInviteLine(d.context.participants) }),
+        : { sessionInvite: formatSessionInviteLine(d.context.participants, place) }),
     },
     "dev:fake inbound reactions",
   );

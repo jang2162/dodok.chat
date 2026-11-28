@@ -182,17 +182,31 @@ export const DIRECT_RUN_BLOCK_REASON: Record<DirectRunBlock, string> = {
 /**
  * 그룹 DM 의 런을 시킨 사람이 그 에이전트를 부를 수 있는가(사람 간 DM 스펙 6.3) — 열 때 본 dmAccess 를 런마다 다시 본다. 연 뒤 dmAccess 를
  * 좁히거나 시킨 사람이 강등·비활성화돼도 그룹 DM 이 dmAccess 를 우회하는 길이 되지 않게. 비활성이면 역할이 없어 dm_not_allowed 다.
- * direct 가 아니면 늘 null — 일반 채널·에이전트 DM 은 이 관문을 지나지 않는다. 라우터가 런을 만들기 전에, 디스패치가 보내기 직전에 부른다
+ * 에이전트 DM 은 그 세션에 초대한 에이전트만 이 관문을 지난다(주인의 역할로 — 아래). 일반 채널은 늘 null. 라우터가 런을 만들기 전에,
+ * 디스패치가 보내기 직전에 부른다
  */
 export function directRunBlock(
   db: DbOrTx,
   input: { channelId: string; agentId: string; requestedBy: string | null },
 ): DirectRunBlock | null {
   const channel = db
-    .select({ kind: channels.kind, workspaceId: channels.workspaceId })
+    .select({
+      kind: channels.kind,
+      workspaceId: channels.workspaceId,
+      dmOwnerId: channels.dmOwnerId,
+      dmAgentId: channels.dmAgentId,
+    })
     .from(channels)
     .where(eq(channels.id, input.channelId))
     .get();
+  // 에이전트 DM 의 세션에 초대한 에이전트(세션 에이전트 초대 I15) — 주인의 지금 역할로 본다(DM 의 사람은 주인 하나라 시킨 사람과 같다. 늦은
+  // 정본의 릴레이처럼 시킨 사람이 없는 런도 주인이 부른 것이다). DM 의 원래 에이전트는 dmReadOnlyReason 이 맡는다
+  if (channel?.kind === "dm") {
+    if (input.agentId === channel.dmAgentId || channel.dmOwnerId === null) return null;
+    const agent = getAgent(db, input.agentId, channel.workspaceId);
+    const role = roleOf(db, channel.workspaceId, channel.dmOwnerId);
+    return agent !== undefined && dmAccessAllows(agent.dmAccess, role) ? null : "dm_not_allowed";
+  }
   if (channel?.kind !== "direct") return null;
   if (input.requestedBy === null) return "no_requester";
   const agent = getAgent(db, input.agentId, channel.workspaceId);

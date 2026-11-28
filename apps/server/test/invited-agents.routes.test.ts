@@ -17,7 +17,12 @@ import { createUserMessage } from "../src/modules/messages/service";
 import { getRun, listOpenRuns } from "../src/modules/runs/store";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
-import { createDmChannelForTest, seedConversation } from "./helpers/seed";
+import {
+  channelConversation,
+  createDirectChannelForTest,
+  createDmChannelForTest,
+  seedConversation,
+} from "./helpers/seed";
 
 const apps: App[] = [];
 afterEach(async () => {
@@ -131,7 +136,7 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
     expect((await t.invite(t.sessionB, t.agent("g10").id)).statusCode).toBe(200);
   });
 
-  it("채널 멤버·보관한 에이전트·없는 에이전트·DM 대화는 400, 같은 에이전트 두 번은 409", async () => {
+  it("채널 멤버·보관한 에이전트·없는 에이전트·사람끼리의 DM 은 400, 같은 에이전트 두 번은 409", async () => {
     const t = await setup();
     const archived = t.agent("old");
     expect((await t.inject("DELETE", `/api/v1/agents/${archived.id}`)).statusCode).toBe(200);
@@ -140,13 +145,15 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
       expect(res.statusCode).toBe(400);
       expect(res.json().code).toBe("VALIDATION");
     }
-    const dm = createDmChannelForTest(t.app.db, {
+    // DM·그룹 DM 의 세션은 이제 받는다(I14 — test/invited-agents.dm.test.ts). 사람끼리의 한 줄기 DM 만 400
+    const mia = await userWithRole(t.app, "mia", "member");
+    const line = createDirectChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
-      ownerId: t.app.ownerUserId,
-      agentId: t.dev.id,
+      createdBy: t.app.ownerUserId,
+      userIds: [mia.id],
     });
-    const dmConversation = seedConversation(t.app.db, dm.id);
-    expect((await t.invite(dmConversation, t.guest.id)).statusCode).toBe(400);
+    const lineConversation = channelConversation(t.app.db, line.id);
+    expect((await t.invite(lineConversation, t.guest.id)).statusCode).toBe(400);
     expect((await t.invite(t.sessionA, t.guest.id)).statusCode).toBe(200);
     const again = await t.invite(t.sessionA, t.guest.id);
     expect(again.statusCode).toBe(409);

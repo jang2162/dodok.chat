@@ -471,6 +471,18 @@ describe("buildTurnFacts — 턴마다 붙는 문맥", () => {
     `);
   });
 
+  it("초대가 있는 DM 세션 — DM 줄은 1:1 이 아니라고, 초대받은 쪽의 세션 초대 줄은 「이 DM 의」 [I17]", () => {
+    const participants = [
+      { type: "user" as const, handle: "mia", displayName: "Mia", isSelf: false },
+      { type: "agent" as const, handle: "coder", displayName: "coder", isSelf: false },
+      { type: "agent" as const, handle: "guest", displayName: "Guest", isSelf: true, invited: true },
+    ];
+    const text = buildTurnFacts({ conversationTitle: TITLE, participants, dm: { ownerHandle: "mia" } });
+    expect(text).toContain("다이렉트 메시지: @mia 님의 DM — 이 세션에는 초대한 에이전트도 있습니다");
+    expect(text).toContain("세션 초대: 이 세션에만 초대됐습니다 — 이 DM 의 다른 세션에서는 불리지 않습니다.");
+    expect(text).toContain("자리: DM");
+  });
+
   it("스레드 턴·릴레이 깊이", () => {
     const text = buildTurnFacts({
       conversationTitle: TITLE,
