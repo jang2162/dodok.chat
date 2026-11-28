@@ -393,6 +393,24 @@ bash scripts/check-deploy.sh app https://<도메인> "$(docker compose ps -q app
   - **옮기기** — 그 에이전트 상세의 「Gateway 옮기기」(admin 이상 — member 는 원래 Gateway 와 옮길 Gateway 가 둘 다 자기 것일 때만)에서 옮길 Gateway 를 고른다. 그 Gateway 의 OpenClaw 에 같은 id 의 에이전트가 있어야 답하고, 그 Gateway 로 이미 등록된 같은 id 가 있으면 옮길 수 없다(「옮길 Gateway 에 같은 id 의 에이전트가 이미 있습니다」). 옮긴 뒤 그 에이전트의 run_error 카드 「다시 실행」은 새 Gateway 로 간다. 「Gateway 옮기기」는 연결된 에이전트 상세에도 있다 — 잘못 고른 Gateway 를 바로잡는 길도 같다.
   - 지운 Gateway 의 [B] 플러그인은 계속 다시 붙으려다 `token mismatch` 로 거절된다(카운터에는 세지 않는다) — [B] 에서 플러그인을 내리거나 계정 설정을 지운다.
 
+### OpenClaw owner 권한 — dodok 사람에게 줄 때(선택, 기본은 주지 않는다)
+
+dodok 에서 에이전트를 부른 사람은 **OpenClaw 의 owner 가 아니다** — Gateway 주인의 1:1 DM 에서도 그렇다. 그래서 owner 만 할 수 있는 일(Gateway 재시작·설정 변경, owner 전용 툴·명령)을 시키면 에이전트가 「gateway needs the owner's authority, and this turn was not started by the owner」로 거절한다. 채널 플러그인이 owner 를 표시할 공개 자리는 OpenClaw 에 없고, owner 로 만드는 길은 [B] 의 OpenClaw 설정 하나뿐이다(조사·실물 확인 `docs/superpowers/reports/2026-11-28-openclaw-owner-authority-report.md`).
+
+```bash
+# [B] — 기존 항목이 있으면 합쳐서 적는다. 값은 dodok 발신자 id `dodok:user:<dodok 핸들>`
+openclaw config get commands.ownerAllowFrom
+openclaw config set commands.ownerAllowFrom '["dodok:user:<핸들>"]'
+```
+
+**켜기 전에 알 것** — 넓히는 결정은 Gateway 운영자 몫이다.
+
+- **그 사람이 시킨 모든 턴이 owner 다** — 주인 DM 만이 아니라 일반 채널·그룹 DM·스레드도. owner 전용 툴(`terminal`·`computer` 등)과 owner 전용 텍스트 명령(`/config` 류 — dodok 은 명령 글을 텍스트 명령으로 넘긴다)이 그 사람의 턴에서 열린다.
+- **바깥 글이 owner 턴의 모델을 움직일 수 있다** — 그 사람의 채널 턴에는 「최근 대화」로 남이 쓴 글, 웹훅 자동화 글(워크스페이스 밖에서 온 내용), 첨부, 링크 펼치기가 함께 실린다. 웹훅이 글을 쓰는 채널에서는 특히 조심한다. 에이전트가 쓴 글(릴레이)은 발신자가 `agent:<핸들>` 이라 owner 가 아니다.
+- **한 Gateway 에 dodok 서버(워크스페이스)를 둘 이상 붙였으면 쓰지 않는다** — 목록은 계정을 가르지 않아 다른 워크스페이스의 같은 핸들도 owner 가 된다. 같은 워크스페이스 안에서는 핸들이 사람·에이전트를 통틀어 유일하고 지금은 바꾸는 길이 없다.
+- **dodok 쪽 변화를 따라가지 않는다** — dodok 에서 Gateway 주인을 바꾸거나 그 사람을 비활성화해도 OpenClaw 목록은 그대로다. 사람이 바뀌면 [B] 에서 목록을 고친다. 그 dodok 계정이나 dodok 서버(브리지 토큰)를 쥔 사람은 그 Gateway 의 owner 권한도 쥔다 — 이 설정을 켠 Gateway 는 dodok 서버와 그 계정을 그만큼 믿는다는 뜻이다.
+- 끄려면 그 항목을 목록에서 뺀다(`openclaw config set commands.ownerAllowFrom '[…남길 것…]'`).
+
 ### 오래 도는 런 — Gateway 쪽 에이전트 상한
 
 dodok 서버는 런에 기본 상한을 두지 않는다 — 에이전트 상세의 「런 상한」(분, 1~1440)을 준 에이전트만 그 시간에 닫는다(`docs/guides/plan.md` 10장 #30). OpenClaw Gateway 는 따로 에이전트 런 상한을 가진다: `agents.defaults.timeoutSeconds`(기본 172800초 = 48시간, `0` 이면 없음). 플러그인·서버는 이 값을 쓰지 않는다 — 48시간보다 긴 런이 필요하거나 Gateway 쪽에서 더 짧게 끊고 싶으면 [B] 의 OpenClaw 설정에서 운영자가 바꾼다. Gateway 가 이 상한으로 끊은 런이 dodok 에 어떻게 닫히는지는 실연으로 재지 않았다(`docs/guides/plan.md` 8장 「이월」).
