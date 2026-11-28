@@ -74,6 +74,19 @@ export function channelPromptContext(d: InboundDeliver): string[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
+/**
+ * 그 런에 쓸 Gateway 설정의 채널 systemPrompt(`GroupSystemPrompt`) — 설정은 채널 단위라 같은 Gateway 의 모든 에이전트가 받는다. DM 의
+ * 지시는 주인이 원래 에이전트에게 쓴 것이라, 그 DM 세션에 초대된 에이전트(참여자의 자기 자신이 invited)의 런에서는 쓰지 않는다(세션 에이전트
+ * 초대 I17 — 서버는 다른 Gateway 에 빈 값을 보낸다)
+ */
+export function groupSystemPromptFor(
+  d: InboundDeliver,
+  systemPrompt: string | undefined,
+): string | undefined {
+  if (d.dm && d.context.participants.some((p) => p.isSelf && p.invited)) return undefined;
+  return systemPrompt;
+}
+
 /** 컨텍스트 헤더 + 인바운드 본문. 플러그인이 Gateway 인바운드로 넣는 최종 텍스트 */
 export function buildInboundText(d: InboundDeliver, opts: { continuing?: boolean } = {}): string {
   return `${formatInboundContext(d, opts)}\n${d.message.text}`;

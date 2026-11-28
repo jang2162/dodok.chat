@@ -52,7 +52,7 @@ import {
   type ResolvedDodokAccount,
 } from "./config";
 import { writeChannelConfig } from "./config-writer";
-import { channelPromptContext } from "./context";
+import { channelPromptContext, groupSystemPromptFor } from "./context";
 import { type DodokChatKind, type DodokInboundFacts, toDeliverResult, toInboundFacts } from "./inbound";
 import { appendNotes, inboundSaveArgs, prepareInboundMedia } from "./inbound-media";
 import { bridgeHttpOrigin, downloadAttachment, uploadAttachment } from "./media-http";
@@ -264,6 +264,7 @@ async function dispatchInbound(params: {
   // 계정 재시작 없이 채널 항목(systemPrompt 등)을 갱신할 수 있게 디스패치마다 현재 설정을 읽는다
   const cfg = getDodokRuntime().config.current() as OpenClawConfig;
   const entry = resolveDodokChannelEntry(sectionOf(cfg), delivery.channelId);
+  const systemPrompt = groupSystemPromptFor(delivery, entry.systemPrompt);
   const promptContext = channelPromptContext(delivery);
   const continuing = await continuingSession(delivery, cfg, logger);
   const factsResult = toInboundFacts(delivery, { accountId: account.accountId, continuing });
@@ -300,7 +301,7 @@ async function dispatchInbound(params: {
       chatType: facts.conversation.kind,
       // 앞 턴 세션을 이어 가 최근 대화를 지난 턴 뒤 새 글만 실었는지(session-continuity.ts)
       continuing,
-      groupSystemPromptChars: entry.systemPrompt?.length ?? 0,
+      groupSystemPromptChars: systemPrompt?.length ?? 0,
       channelPromptContextItems: promptContext?.length ?? 0,
     }),
   );
@@ -322,7 +323,7 @@ async function dispatchInbound(params: {
   const turn = inboundTurnParts(delivery, {
     body,
     rawBody: facts.rawBody,
-    ...(entry.systemPrompt ? { systemPrompt: entry.systemPrompt } : {}),
+    ...(systemPrompt ? { systemPrompt } : {}),
     ...(promptContext ? { promptContext } : {}),
   });
   if (delivery.message.attachments.length > 0) {
