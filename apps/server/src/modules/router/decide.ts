@@ -201,6 +201,23 @@ export function decideRuns(input: RoutingInput): {
       };
     }
     const runs = mentionRuns();
+    // 에이전트 DM 의 원래 에이전트는 사람의 모든 글에 답한다 — 그 세션에 초대한 에이전트를 멘션한 글에도(세션 에이전트 초대 I16). 초대가
+    // 없으면 DM 글에는 멘션이 없어 아래 자동 응답 갈래로 간다
+    const dmAgentId = directAgentOf(channel);
+    if (
+      runs.length > 0 &&
+      dmAgentId !== undefined &&
+      !runs.some((r) => r.agentId === dmAgentId) &&
+      isActive(dmAgentId)
+    ) {
+      runs.unshift({
+        agentId: dmAgentId,
+        triggerKind: "auto_respond",
+        rootMessageId: message.id,
+        relayDepth: 0,
+        ...thread,
+      });
+    }
     if (runs.length > 0) return { runs, blocked: [] };
     if (message.mentions.agents.length > 0) return { runs: [], blocked: [] }; // 멘션이 전부 비활성: 폴백 없음
     const responder = threadResponder(input.threadRoot, isActive) ?? autoResponder(agentMembers, isActive);

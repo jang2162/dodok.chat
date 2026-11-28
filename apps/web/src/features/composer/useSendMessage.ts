@@ -19,8 +19,11 @@ import { getThread, getTimeline, updateThread, updateTimeline } from "@/realtime
 import { WireAckError, type WireSocket, emitAck, useWireStatus } from "@/realtime/wire";
 import { useWire } from "@/realtime/WireProvider";
 
-/** `alsoInChannel` — 스레드 작성기의 「채널에도 보내기」. 스레드 답글일 때만 싣는다(채널 작성기는 버린다) */
-export type SendOptions = { alsoInChannel?: boolean };
+/**
+ * `alsoInChannel` — 스레드 작성기의 「채널에도 보내기」. 스레드 답글일 때만 싣는다(채널 작성기는 버린다). `invitedAgentIds` — 새 세션
+ * 창에서 고른 초대(세션 에이전트 초대 I20). 세션을 만드는 첫 글만 싣는다(새 세션 창이 아니면 버린다)
+ */
+export type SendOptions = { alsoInChannel?: boolean; invitedAgentIds?: readonly string[] };
 
 export type SendMessage = {
   /** 보내는 중 항목을 넣고 `message.send`. 실패는 던지지 않고 항목을 `failed` 로 둔다. 첨부가 있으면 본문은 비어도 된다 */
@@ -51,6 +54,8 @@ type Creation = {
   attachments: readonly Attachment[];
   /** 새 세션 창에서 바꾼 러너 에이전트 설정(세션 설정 스펙 S11) — 첫 글과 함께 가서 그 대화의 설정이 된다 */
   agentSettings?: readonly AgentSettingsEntry[];
+  /** 새 세션 창에서 고른 초대(세션 에이전트 초대 I20) — 첫 글과 함께 가서 그 세션의 초대가 된다 */
+  invitedAgentIds?: readonly string[];
   /** 나가 있거나 성공한 보내기. 없으면 결과 불명으로 끝나 다시 보내기를 기다린다 */
   attempt?: Promise<Created>;
 };
@@ -86,14 +91,18 @@ const settledOf = (qc: QueryClient) => {
   return byChannel;
 };
 /**
- * 새 세션 창의 보내는 중 글이 실은 설정(clientMsgId → 설정) — 실패한 첫 글의 「다시 보내기」가 같은 값을 다시 싣게. 표지와 같은 까닭으로
+ * 새 세션 창의 보내는 중 글이 실은 설정·초대(clientMsgId → 그 둘) — 실패한 첫 글의 「다시 보내기」가 같은 값을 다시 싣게. 표지와 같은 까닭으로
  * QueryClient 캐시 안, gc 없음. 세션이 확정되면 지운다
  */
+type NewSessionExtras = {
+  agentSettings?: readonly AgentSettingsEntry[];
+  invitedAgentIds?: readonly string[];
+};
 const pendingSettingsKey = ["composerAgentSettings"] as const;
 const pendingSettingsOf = (qc: QueryClient) => {
-  const held = qc.getQueryData<Map<string, readonly AgentSettingsEntry[]>>(pendingSettingsKey);
+  const held = qc.getQueryData<Map<string, NewSessionExtras>>(pendingSettingsKey);
   if (held) return held;
-  const byMessage = new Map<string, readonly AgentSettingsEntry[]>();
+  const byMessage = new Map<string, NewSessionExtras>();
   qc.setQueryDefaults(pendingSettingsKey, { gcTime: Infinity });
   qc.setQueryData(pendingSettingsKey, byMessage);
   return byMessage;
@@ -213,11 +222,18 @@ export function useSendMessage(
    * 다른 글이 붙었다) 열 때 REST 로 다시 받게 낡은 것으로 둔다
    */
   const settleNew = useCallback(
-    (clientMsgId: string, message: Message, lastSeq: number | undefined, done: () => void) => {
+    (
+      clientMsgId: string,
+      message: Message,
+      lastSeq: number | undefined,
+      done: () => void,
+      /** 첫 글 앞에 서버가 남긴 글이 있다(초대 알림 — 세션 에이전트 초대 I20). 그 글은 이 창이 세션을 모를 때 왔으니 다시 받는다 */
+      hasEarlier = false,
+    ) => {
       const target = message.conversationId;
       const known = getTimeline(qc, channelId, target) !== undefined;
       updateTimeline(qc, channelId, target, (t) => upsert(t, message));
-      if (!known && lastSeq !== message.seq)
+      if (!known && (lastSeq !== message.seq || hasEarlier))
         void qc.invalidateQueries({ queryKey: qk.timeline(channelId, target), refetchType: "none" });
       const forget = () => {
         // 이미 그 세션에 확정된 것은 옮기지 않는다 — 뒤에 보낸 글의 확정이 앞 글의 주소 바꾸기보다 먼저 끝나면 창에 앞 글이 남아 있다
@@ -248,7 +264,7 @@ export function useSendMessage(
       const byChannel = creatingOf(qc);
       const own: Creation = { ...entry };
       byChannel.set(channelId, own);
-      const { clientMsgId, bodyMd, attachments, agentSettings } = entry;
+      const { clientMsgId, bodyMd, attachments, agentSettings, invitedAgentIds } = entry;
       const ids = attachments.map((a) => a.id);
       own.attempt = emitAck(socket, "message.send", {
         channelId,
@@ -257,14 +273,21 @@ export function useSendMessage(
         newConversation: {},
         ...(ids.length > 0 ? { attachments: ids } : {}),
         ...(agentSettings && agentSettings.length > 0 ? { agentSettings: [...agentSettings] } : {}),
+        ...(invitedAgentIds && invitedAgentIds.length > 0 ? { invitedAgentIds: [...invitedAgentIds] } : {}),
       }).then(
         ({ message, conversation }): Created => {
           pendingSettingsOf(qc).delete(clientMsgId);
           // 세션 머리가 곧바로 제목을 그리게(같은 세션이 wire `conversation.created` 로도 온다)
           if (conversation) applyConversation(qc, conversation);
-          settleNew(clientMsgId, message, conversation?.lastSeq, () => {
-            if (byChannel.get(channelId) === own) byChannel.delete(channelId);
-          });
+          settleNew(
+            clientMsgId,
+            message,
+            conversation?.lastSeq,
+            () => {
+              if (byChannel.get(channelId) === own) byChannel.delete(channelId);
+            },
+            (invitedAgentIds?.length ?? 0) > 0,
+          );
           return { conversationId: message.conversationId };
         },
         (e: unknown): Created => {
@@ -289,9 +312,10 @@ export function useSendMessage(
       clientMsgId: string,
       bodyMd: string,
       attachments: readonly Attachment[] = [],
-      agentSettings?: readonly AgentSettingsEntry[],
+      extras: NewSessionExtras = {},
       alsoInChannel?: boolean,
     ) => {
+      const { agentSettings, invitedAgentIds } = extras;
       if (!socket || useWireStatus.getState().status !== "connected") return fail(clientMsgId, undefined);
       let target = isNew ? undefined : conversationId;
       // 새 세션 창: 세션을 만드는 첫 글이 있으면 그 세션으로 간다. 없으면(앞 글이 거절됐으면) 이 글이 만든다 — 표지는 기다리기 전에
@@ -317,6 +341,7 @@ export function useSendMessage(
             bodyMd,
             attachments,
             ...(agentSettings ? { agentSettings } : {}),
+            ...(invitedAgentIds ? { invitedAgentIds } : {}),
           });
           return;
         }
@@ -374,9 +399,15 @@ export function useSendMessage(
       opts: SendOptions = {},
     ) => {
       const clientMsgId = crypto.randomUUID();
-      // 설정은 세션을 만드는 첫 글만 싣는다 — 새 세션 창이 아니면 버린다
+      // 설정·초대는 세션을 만드는 첫 글만 싣는다 — 새 세션 창이 아니면 버린다
       const settings = isNew && agentSettings && agentSettings.length > 0 ? agentSettings : undefined;
-      if (settings) pendingSettingsOf(qc).set(clientMsgId, settings);
+      const invites =
+        isNew && opts.invitedAgentIds && opts.invitedAgentIds.length > 0 ? opts.invitedAgentIds : undefined;
+      const extras: NewSessionExtras = {
+        ...(settings ? { agentSettings: settings } : {}),
+        ...(invites ? { invitedAgentIds: invites } : {}),
+      };
+      if (settings || invites) pendingSettingsOf(qc).set(clientMsgId, extras);
       const createdAt = new Date().toISOString();
       const withAttachments = attachments.length > 0 ? { attachments: [...attachments] } : {};
       const alsoInChannel = threadRootId === undefined ? undefined : opts.alsoInChannel;
@@ -392,7 +423,7 @@ export function useSendMessage(
           ...withAlso,
         }),
       );
-      await deliver(clientMsgId, bodyMd, attachments, settings, alsoInChannel);
+      await deliver(clientMsgId, bodyMd, attachments, extras, alsoInChannel);
     },
     [qc, isNew, channelId, threadRootId, deliver, update],
   );
@@ -406,7 +437,7 @@ export function useSendMessage(
         clientMsgId,
         p.bodyMd,
         p.attachments,
-        pendingSettingsOf(qc).get(clientMsgId),
+        pendingSettingsOf(qc).get(clientMsgId) ?? {},
         p.alsoInChannel,
       );
     },

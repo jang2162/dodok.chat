@@ -214,7 +214,9 @@ export function createRouter(deps: RouterDeps): Router {
 
       // 그룹 DM 은 런마다 시킨 사람이 그 에이전트의 dmAccess 를 지금 통과하는지 본다(사람 간 DM 스펙 6.3) — 막히면 런을 만들지 않고 그
       // 자리(스레드면 그 스레드)에 시스템 메시지 하나. 대화는 계속 쓴다. 시킨 사람은 오케스트레이터가 저장할 값과 같게 넘긴다
-      const requestedBy = channel.kind === "direct" ? requesterOf(db, { message }) : undefined;
+      // 에이전트 DM 도 같은 관문을 지난다 — 그 세션에 초대한 에이전트를 주인이 지금 부를 수 있는지(세션 에이전트 초대 I15, 주인의 역할로 본다)
+      const requestedBy =
+        channel.kind === "direct" || channel.kind === "dm" ? requesterOf(db, { message }) : undefined;
       const byId = new Map(agentList.map((a) => [a.id, a]));
       // 관문이 막으면(null) 알림은 관문이 이미 남겼다 — 여기서는 넘어간다
       for (const plan of decision.runs) {

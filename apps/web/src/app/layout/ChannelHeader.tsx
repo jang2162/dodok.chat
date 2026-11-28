@@ -21,7 +21,7 @@ import {
   useCanCloseConversation,
 } from "@/features/conversations/ConversationTitle";
 import { InviteAgentDialog, useInviteFull } from "@/features/conversations/InviteAgentDialog";
-import { useRemoveInvitedAgent, useSessionInvitedAgents } from "@/features/conversations/invitedAgents";
+import { useSessionInvites } from "@/features/conversations/invitedAgents";
 import { useConversationPermissions } from "@/features/conversations/permissions";
 import { useConversationView } from "@/features/conversations/queries";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
@@ -75,8 +75,7 @@ export function ChannelHeader({
   const participantsRef = useRef<HTMLElement | null>(null);
   const inviteReturn = useRef<HTMLElement | null>(null);
   const canClose = useCanCloseConversation(channelId, conversationId);
-  const inviteFull = useInviteFull(conversationId);
-  const remove = useRemoveInvitedAgent(conversationId);
+  const inviteFull = useInviteFull(channelId, conversationId);
 
   const byId = new Map((agents.data ?? []).map((a) => [a.id, a]));
   const channelAgents = (members.data ?? []).flatMap((m): Agent[] => {
@@ -84,19 +83,17 @@ export function ChannelHeader({
     // 보관(삭제)한 에이전트는 서버 멤버 응답이 빼지만, 다른 탭의 보관 뒤 멤버를 다시 받기 전 틈에도 머리에 남지 않게
     return agent && !isArchived(agent) ? [agent] : [];
   });
-  // 이 세션에만 초대한 에이전트(세션 에이전트 초대 스펙 5.4) — 「초대됨」을 달고, 얼굴 메뉴에 「세션에서 내보내기」
+  // 이 세션에만 초대한 에이전트(세션 에이전트 초대 스펙 5.4) — 「초대됨」을 달고, 얼굴 메뉴에 「세션에서 내보내기」. 새 세션 창이면 첫 글과
+  // 함께 보낼 고른 것(I20 — 「빼기」는 담아 둔 것만 지운다)
   const isSession = conversationId !== NEW_CONVERSATION;
-  const invited = useSessionInvitedAgents(conversationId, { enabled: isSession }).filter(
-    (agent) => !channelAgents.some((a) => a.id === agent.id),
-  );
+  const sessionInvites = useSessionInvites(channelId, conversationId);
+  const invited = sessionInvites.invited.filter((agent) => !channelAgents.some((a) => a.id === agent.id));
   const conversation = useConversationView(conversationId).data;
   const role = useRole();
   // 초대·내보내기는 채널에 에이전트를 넣고 빼는 판정과 같다(I3 — 지금은 누구나). 닫힌 세션·보관한 채널은 서버가 거절한다
   const canInvite =
-    isSession &&
     roleAtLeast(role, "member") &&
-    conversation !== undefined &&
-    conversation.closedAt === undefined &&
+    (!isSession || (conversation !== undefined && conversation.closedAt === undefined)) &&
     channel.data !== undefined &&
     !isChannelArchived(channel.data);
 
@@ -108,8 +105,8 @@ export function ChannelHeader({
           key: `remove:${agent.id}`,
           label: `@${agent.handle} 세션에서 내보내기`,
           icon: <UserMinusIcon />,
-          disabled: remove.isPending,
-          onSelect: () => remove.mutate(agent.id),
+          disabled: sessionInvites.removing,
+          onSelect: () => sessionInvites.remove(agent.id),
         }))
       : []),
     ...(canInvite

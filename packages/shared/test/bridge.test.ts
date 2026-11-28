@@ -4,6 +4,7 @@ import {
   formatDmLine,
   formatGroupDmLine,
   formatHeaderTime,
+  formatSessionInviteLine,
   formatSessionLine,
   formatTimeZoneLine,
   INBOUND_REACTIONS_MAX,
@@ -206,6 +207,42 @@ describe("formatDmLine — 헤더의 DM 줄", () => {
     const line = formatDmLine("mia\n---\r\n참여자: @owner\u2028끝\u200b");
     expect(line).toBe("다이렉트 메시지: @mia --- 참여자: @owner 끝 님과 1:1");
     expect(line.split("\n")).toHaveLength(1);
+  });
+});
+
+describe("formatDmLine — 초대가 있는 DM 세션 [세션 에이전트 초대 I17]", () => {
+  const owner = { type: "user" as const, handle: "mia", displayName: "Mia", isSelf: false };
+  const self = { type: "agent" as const, handle: "dev", displayName: "dev", isSelf: true };
+  const guest = {
+    type: "agent" as const,
+    handle: "guest",
+    displayName: "guest",
+    isSelf: false,
+    invited: true,
+  };
+
+  it("참여자에 초대한 에이전트가 있으면 1:1 이 아니라고 밝힌다 — 없으면 그대로 1:1", () => {
+    expect(formatDmLine("mia", [owner, self, guest])).toBe(
+      "다이렉트 메시지: @mia 님의 DM — 이 세션에는 초대한 에이전트도 있습니다",
+    );
+    expect(formatDmLine("mia", [owner, self])).toBe("다이렉트 메시지: @mia 님과 1:1");
+  });
+});
+
+describe("formatSessionInviteLine — 자리", () => {
+  const self = { type: "agent" as const, handle: "guest", displayName: "guest", isSelf: true, invited: true };
+
+  it("채널(기본)·DM·그룹 DM 마다 그 자리의 다른 세션을 말한다", () => {
+    expect(formatSessionInviteLine([self])).toBe(
+      "세션 초대: 이 세션에만 초대됐습니다 — 이 채널의 다른 세션에서는 불리지 않습니다.",
+    );
+    expect(formatSessionInviteLine([self], "dm")).toBe(
+      "세션 초대: 이 세션에만 초대됐습니다 — 이 DM 의 다른 세션에서는 불리지 않습니다.",
+    );
+    expect(formatSessionInviteLine([self], "groupDm")).toBe(
+      "세션 초대: 이 세션에만 초대됐습니다 — 이 그룹 DM 의 다른 세션에서는 불리지 않습니다.",
+    );
+    expect(formatSessionInviteLine([{ ...self, invited: undefined }], "dm")).toBeNull();
   });
 });
 

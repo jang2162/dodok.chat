@@ -38,14 +38,17 @@ import {
   type UploadedBy,
 } from "../attachments/service";
 import {
-  channelParticipants,
   getChannel,
   joinChannelIfAbsent,
   listMembers,
   userMessageParticipants,
   workspaceHandles,
 } from "../channels/service";
-import { sessionParticipants, userSessionParticipants } from "../conversations/invited-agents";
+import {
+  invitedAgentIds,
+  sessionParticipants,
+  userSessionParticipants,
+} from "../conversations/invited-agents";
 import { assertConversationWritable, getConversation, touchConversation } from "../conversations/store";
 import { directMentions } from "../directs/service";
 import { withReactions } from "../reactions/service";
@@ -81,6 +84,21 @@ function plainInDm(text: string): { bodyMd: string; mentions: { users: string[];
   return { bodyMd: neutralizeMentionTokens(text), mentions: { users: [], agents: [] } };
 }
 
+/**
+ * 에이전트 DM 의 본문 — 초대가 없는 세션은 plainInDm 그대로(1:1). 그 세션에 초대한 에이전트가 있으면(세션 에이전트 초대 I16) 그 세션의
+ * 에이전트(DM 에이전트 + 초대)만 토큰이 되고 나머지 토큰 꼴은 중화한다 — 사람은 토큰이 되지 않아(주인 포함) 자동 참여·멘션 푸시가 없다.
+ * 모르는 kind 도 이 길이라 초대가 없으면 닫힌 채다
+ */
+function dmMentions(
+  tx: DbOrTx,
+  key: { channelId: string; conversationId: string },
+  text: string,
+): { bodyMd: string; mentions: { users: string[]; agents: string[] } } {
+  if (invitedAgentIds(tx, key.conversationId).length === 0) return plainInDm(text);
+  const agentsOnly = sessionParticipants(tx, key).filter((p) => p.type === "agent");
+  return directMentions(text, agentsOnly, workspaceHandles(tx, { channelId: key.channelId }));
+}
+
 /** listMessages 한 페이지 상한 */
 export const MESSAGE_PAGE_MAX = 200;
 
@@ -90,7 +108,12 @@ type MessageFields = Omit<typeof messages.$inferInsert, "id" | "channelId" | "co
 /**
  * 사람 보내기의 대화 고르기 — 저장과 같은 트랜잭션에서 부른다. created 는 이번에 새로 만든 대화(새 세션의 첫 메시지 — 채널 세션 스펙 「세션 만들기·닫기」 절)
  */
-export type PickConversation = (tx: DbOrTx) => { conversationId: string; created?: Conversation };
+export type PickConversation = (tx: DbOrTx) => {
+  conversationId: string;
+  created?: Conversation;
+  /** 같은 트랜잭션에서 첫 글보다 먼저 저장한 시스템 메시지(storeSystemMessage) — 커밋 뒤 conversation.created 다음, 첫 글 앞에 알린다 */
+  systemMessages?: Message[];
+};
 
 export type CreateUserMessageInput = {
   /** 채널은 대화에서 찾는다. 함수면 같은 트랜잭션에서 대화를 고르거나 만든다(재전송이면 부르지 않는다) */
@@ -569,7 +592,14 @@ export function sendUserMessage(
       .where(and(eq(messages.authorId, input.authorId), eq(messages.clientMsgId, input.clientMsgId)))
       .get();
     // 재전송(ack 유실)은 잡기 전에 돌아간다 — 처음 메시지가 이미 묶은 첨부를 「쓸 수 없는 첨부」로 거절하지 않게
-    if (existing) return { message: rowToMessage(existing), created: false, root: undefined, joined: false };
+    if (existing)
+      return {
+        message: rowToMessage(existing),
+        created: false,
+        root: undefined,
+        joined: false,
+        systemMessages: [],
+      };
     const picked =
       typeof input.conversationId === "string"
         ? { conversationId: input.conversationId }
@@ -593,10 +623,10 @@ export function sendUserMessage(
           : kind === "direct"
             ? directMentions(
                 input.bodyMd,
-                channelParticipants(tx, channelId),
+                sessionParticipants(tx, { channelId, conversationId: conversation.id }),
                 workspaceHandles(tx, { channelId }),
               )
-            : plainInDm(input.bodyMd);
+            : dmMentions(tx, { channelId, conversationId: conversation.id }, input.bodyMd);
       const alsoInChannel = resolveAlsoInChannel({
         requested: input.alsoInChannel,
         threadRootId: input.threadRootId,
@@ -630,9 +660,17 @@ export function sendUserMessage(
         .includes(true);
     // 새 대화는 첫 메시지를 담은 뒤의 행(last_seq·last_message_at)으로 알린다
     const newConversation = picked.created && getConversation(tx, picked.created.id);
-    return { message, created: true, root: updatedRoot(tx, message), joined, newConversation };
+    return {
+      message,
+      created: true,
+      root: updatedRoot(tx, message),
+      joined,
+      newConversation,
+      systemMessages: picked.systemMessages ?? [],
+    };
   });
   if (result.newConversation) bus.emit("conversation.created", { conversation: result.newConversation });
+  for (const system of result.systemMessages) emitCreated(bus, system, undefined);
   if (result.created) emitCreated(bus, result.message, result.root);
   if (result.joined) {
     bus.emit("channel.member.changed", {
@@ -680,10 +718,10 @@ export function createAgentMessage(
           : kind === "direct"
             ? directMentions(
                 input.bodyMd,
-                channelParticipants(tx, channelId),
+                sessionParticipants(tx, { channelId, conversationId: conversation.id }),
                 workspaceHandles(tx, { channelId }),
               )
-            : plainInDm(input.bodyMd);
+            : dmMentions(tx, { channelId, conversationId: conversation.id }, input.bodyMd);
       return {
         kind: "normal",
         authorType: "agent",
@@ -769,28 +807,31 @@ export function createAutomationMessage(
 /** 본문은 토큰화하지 않고 mentions 는 비운다 — 시스템 메시지는 라우팅 대상이 아니다. */
 export function createSystemMessage(db: Db, bus: ServerBus, input: CreateSystemMessageInput): Message {
   const result = db.transaction((tx) => {
-    const message = storeMessage(
-      tx,
-      requireConversation(tx, input.conversationId),
-      input.threadRootId,
-      () => {
-        const now = input.createdAt ?? new Date();
-        return {
-          kind: "system",
-          authorType: "system",
-          authorId: null,
-          bodyMd: input.bodyMd,
-          mentions: { agents: [], users: [] },
-          ...componentFields(input.components, now),
-          systemMeta: { ...input.systemMeta, kind: input.kind },
-          createdAt: now,
-        };
-      },
-    );
+    const message = storeSystemMessage(tx, input);
     return { message, root: updatedRoot(tx, message) };
   });
   emitCreated(bus, result.message, result.root);
   return result.message;
+}
+
+/**
+ * 시스템 메시지를 그 트랜잭션에 저장만 한다 — 이벤트는 커밋 뒤 부르는 쪽이 낸다. 새 세션 첫 글과 함께 넣는 초대 알림(세션 에이전트 초대
+ * I20)이 첫 글보다 먼저 같은 트랜잭션에 남는다(PickConversation 의 systemMessages)
+ */
+export function storeSystemMessage(tx: DbOrTx, input: CreateSystemMessageInput): Message {
+  return storeMessage(tx, requireConversation(tx, input.conversationId), input.threadRootId, () => {
+    const now = input.createdAt ?? new Date();
+    return {
+      kind: "system",
+      authorType: "system",
+      authorId: null,
+      bodyMd: input.bodyMd,
+      mentions: { agents: [], users: [] },
+      ...componentFields(input.components, now),
+      systemMeta: { ...input.systemMeta, kind: input.kind },
+      createdAt: now,
+    };
+  });
 }
 
 /**

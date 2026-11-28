@@ -589,6 +589,36 @@ const menuLabels = (menu: HTMLElement) =>
     .getAllByRole("menuitem")
     .map((i) => i.textContent);
 
+describe("그룹 DM 「에이전트 초대」 [초대 I15]", () => {
+  it("사람 참여자 모두가 DM 을 열 수 있는 에이전트만 — owner 인 나는 열어도 member mia 가 못 여는 admins 에이전트는 없다", async () => {
+    const BOSS = agentOf(uid(14), "boss", { name: "Boss 봇", dmAccess: "admins" });
+    const OPEN = agentOf(uid(15), "open", { name: "Open 봇", dmAccess: "everyone" });
+    stubServer({
+      agents: [DEV, FIN, BOSS, OPEN],
+      directs: [{ ...AGROUP_D, lastMessageAt: "2026-11-09T01:00:00.000Z" }],
+      conversations: { [AGROUP]: [conv(AGROUP, S1)] },
+      members: {
+        [AGROUP]: [
+          { type: "user", id: ME.user.id },
+          { type: "user", id: MIA },
+          { type: "agent", id: DEV.id },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    renderRoute(`/c/${AGROUP}/s/${S1}`);
+    const header = await screen.findByTestId("direct-header");
+    await user.click(await within(header).findByRole("button", { name: "에이전트 초대" }));
+    const picker = await screen.findByRole("dialog", { name: "에이전트 초대" });
+    const list = await within(picker).findByRole("list", { name: "초대할 에이전트" });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([expect.stringContaining("Fin 봇"), expect.stringContaining("Open 봇")]);
+  });
+});
+
 describe("좁은 화면 머리(스펙 2026-11-19 U6)", () => {
   it("그룹 세션 — 제목 두 줄(이름·세션 제목)과 「더 보기」, 메뉴는 데스크톱 단추와 같은 순서·같은 동작", async () => {
     stubMedia(true);
@@ -613,7 +643,9 @@ describe("좁은 화면 머리(스펙 2026-11-19 U6)", () => {
     expect(within(header).queryAllByRole("link")).toEqual([]);
 
     let { more, menu } = await openMore(user, header);
-    await waitFor(() => expect(menuLabels(menu)).toEqual(["참여자", "새 세션", "파일", "활동", "세션 닫기"]));
+    await waitFor(() =>
+      expect(menuLabels(menu)).toEqual(["참여자", "에이전트 초대", "새 세션", "파일", "활동", "세션 닫기"]),
+    );
 
     // 「참여자」는 제목 단추와 같은 목록 — 닫으면 초점이 「더 보기」로
     await user.click(within(menu).getByRole("menuitem", { name: "참여자" }));

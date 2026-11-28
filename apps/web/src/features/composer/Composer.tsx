@@ -4,7 +4,7 @@ import Mention from "@tiptap/extension-mention";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
-import { PaperclipIcon, SendHorizontalIcon } from "lucide-react";
+import { PaperclipIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type DragEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -22,7 +22,7 @@ import { useWire } from "@/realtime/WireProvider";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { AgentSettingsBar, type PendingAgentSettings } from "./AgentSettingsBar";
-import { useSessionInvitedAgents } from "@/features/conversations/invitedAgents";
+import { useNewSessionInvites, useSessionInvites } from "@/features/conversations/invitedAgents";
 import { mentionedAgentIds, sameIds } from "./mentionedAgents";
 import { type MentionCandidate, mentionCandidates, mentionContent, mentionIdsIn } from "./mentions";
 import { MentionPicker } from "./MentionPicker";
@@ -163,24 +163,41 @@ export function Composer({
   const dmKind = dmView?.kind;
   // 1:1 에이전트 DM 이면 그 에이전트 — 맨 앞 `/이름` 이 그 에이전트의 명령이다(에이전트 명령 C2)
   const directAgentId = dmKind === "dm" ? (dmView?.channel.dmAgentId ?? undefined) : undefined;
-  // 그 세션에 초대한 에이전트(세션 에이전트 초대 스펙 5.4) — 일반 채널의 세션만. 다른 세션의 작성기에는 없다
-  const invited = useSessionInvitedAgents(conversationId, { enabled: dmKind === undefined });
+  // 그 세션에 초대한 에이전트(세션 에이전트 초대 스펙 5.4·I14) — 일반 채널·DM·그룹 DM 의 세션, 새 세션 창이면 첫 글과 함께 보낼 고른 것
+  // (I20). 다른 세션의 작성기에는 없다
+  const sessionInvites = useSessionInvites(channelId, conversationId);
+  const invited = sessionInvites.invited;
   const candidates = useMemo(() => {
-    if (dmKind === "dm") return [];
+    // 에이전트 DM 은 초대가 있는 세션에서만 후보가 있다 — 그 세션의 에이전트(DM 에이전트 + 초대)만 토큰이 된다(I16, 사람은 글자)
+    if (dmKind === "dm") {
+      if (invited.length === 0) return [];
+      const agentIds = new Set([dmView?.channel.dmAgentId, ...invited.map((a) => a.id)]);
+      return mentionCandidates(members.data, agents.data, me.data, people.data, invited).filter(
+        (c) => c.kind === "agent" && agentIds.has(c.id.slice(2)),
+      );
+    }
     const all = mentionCandidates(members.data, agents.data, me.data, people.data, invited);
     if (dmKind === undefined) return all;
-    const participants = new Set(
-      (members.data ?? []).map((m) => `${m.memberType === "agent" ? "a" : "u"}:${m.memberId}`),
-    );
+    const participants = new Set([
+      ...(members.data ?? []).map((m) => `${m.memberType === "agent" ? "a" : "u"}:${m.memberId}`),
+      ...invited.map((a) => `a:${a.id}`),
+    ]);
     return all.filter((c) => participants.has(c.id));
-  }, [dmKind, members.data, agents.data, me.data, people.data, invited]);
+  }, [dmKind, dmView?.channel.dmAgentId, members.data, agents.data, me.data, people.data, invited]);
+  // 새 세션 창을 떠나면 고른 초대를 버린다(I20 — 다른 창으로 새지 않게)
+  const clearInvites = useNewSessionInvites((st) => st.clear);
+  useEffect(() => {
+    if (!isNewWindow) return;
+    return () => clearInvites(channelId);
+  }, [isNewWindow, channelId, clearInvites]);
   // 부를 에이전트가 없는 자리(에이전트 DM·한 줄기 사람 DM)는 「@로 에이전트 부르기」를 권하지 않는다
   const archived = useChannelArchived();
   const closed = useConversationClosed();
   const writable = !archived && !closed && (dmView?.readOnly ?? null) === null;
   // @ 단추는 부를 에이전트가 하나라도 있을 때만(사람 1:1 DM·에이전트 DM 은 없다) — 후보에 사람이 섞이면 「사람」 갈래로 아래에
   const canPick = candidates.some((c) => c.kind === "agent");
-  const plain = dmKind !== undefined && (dmKind === "dm" || !candidates.some((c) => c.kind === "agent"));
+  // 에이전트 DM 은 초대가 있는 세션에서만 @ 를 받는다(후보가 그때만 있다 — I16)
+  const plain = dmKind !== undefined && !candidates.some((c) => c.kind === "agent");
   // 에이전트별 명령 목록(에이전트 명령 스펙 5.5) — 처음 명령 모양으로 `/` 를 칠 때 받기 시작한다(그 전에는 묻지 않는다)
   const [commandsWanted, setCommandsWanted] = useState(false);
   const agentCommands = useAgentCommands(channelId, conversationId, { enabled: commandsWanted });
@@ -397,8 +414,15 @@ export function Composer({
     const agentSettings = isNewWindow
       ? Object.entries(pendingSettings.byAgent).map(([agentId, patch]) => ({ agentId, ...patch }))
       : [];
-    void send(bodyMd, attachments.ready, agentSettings, threadRootId === undefined ? {} : { alsoInChannel });
+    const invitedAgentIds = isNewWindow ? sessionInvites.invitedIds : [];
+    void send(
+      bodyMd,
+      attachments.ready,
+      agentSettings,
+      threadRootId === undefined ? { invitedAgentIds } : { alsoInChannel },
+    );
     if (agentSettings.length > 0) setPendingSettings({ n: place.n, byAgent: {} });
+    if (invitedAgentIds.length > 0) clearInvites(channelId);
     if (alsoChoice !== undefined) setAlsoChoice(undefined);
     attachments.clear();
     setDismissedLinks({ n: place.n, ids: new Set() });
@@ -441,6 +465,28 @@ export function Composer({
           }}
           className="flex flex-col gap-1.5 pt-1 pb-1.5"
         />
+        {isNewWindow && invited.length > 0 && (
+          // 새 세션 창에서 고른 초대(I20) — 첫 글과 함께 간다. 보내기 전에 ✕ 로 뺀다
+          <ul aria-label="함께 초대" className="flex flex-wrap items-center gap-1 pt-1 pb-1.5 text-xs">
+            <li className="text-muted-foreground">함께 초대</li>
+            {invited.map((agent) => (
+              <li
+                key={agent.id}
+                className="flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-muted-foreground"
+              >
+                @{agent.handle}
+                <button
+                  type="button"
+                  className="ml-0.5 rounded-full p-0.5 hover:bg-muted"
+                  aria-label={`@${agent.handle} 초대 빼기`}
+                  onClick={() => sessionInvites.remove(agent.id)}
+                >
+                  <XIcon className="size-3" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <EditorContent editor={editor} className="min-w-0" />
         <div data-testid="composer-toolbar" className="flex items-center gap-1.5">
           <Button

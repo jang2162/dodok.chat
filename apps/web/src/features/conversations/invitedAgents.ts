@@ -1,6 +1,7 @@
 import type { Agent, InvitedAgent } from "@dodok/shared";
 import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { create } from "zustand";
 import { api } from "@/api/http";
 import { useAgents } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
@@ -15,7 +16,7 @@ export const invitedAgentKeys = {
   of: (conversationId: string) => ["invitedAgents", conversationId] as const,
 };
 
-/** 새 세션 창(대화가 아직 없다)에서는 부르지 않는다 — 초대는 세션이 생긴 뒤에만 된다 */
+/** 새 세션 창(대화가 아직 없다)에서는 부르지 않는다 — 그 창의 초대는 첫 글과 함께 간다(`useNewSessionInvites`) */
 export function useInvitedAgents(conversationId: string, { enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: invitedAgentKeys.of(conversationId),
@@ -76,4 +77,84 @@ export function useRemoveInvitedAgent(conversationId: string) {
         .invited,
     onSuccess: (invited) => applyInvitedAgents(qc, conversationId, invited),
   });
+}
+
+/**
+ * 새 세션 창에서 고른 초대(세션 에이전트 초대 스펙 I20) — 채널마다 에이전트 id. 첫 글과 함께 가서 그 세션의 초대가 된다(`message.send` 의
+ * `invitedAgentIds`). 화면 상태일 뿐이다 — 작성 중 저장소·오프라인 사본에 담지 않고, 새 세션 창을 떠나면 작성기가 비운다(다른 창으로 새지
+ * 않게 채널로 가른다)
+ */
+type NewSessionInvites = {
+  byChannel: Readonly<Record<string, readonly string[]>>;
+  add(channelId: string, agentId: string): void;
+  remove(channelId: string, agentId: string): void;
+  clear(channelId: string): void;
+};
+
+export const useNewSessionInvites = create<NewSessionInvites>((set) => ({
+  byChannel: {},
+  add: (channelId, agentId) =>
+    set((s) => {
+      const ids = s.byChannel[channelId] ?? [];
+      return ids.includes(agentId) ? s : { byChannel: { ...s.byChannel, [channelId]: [...ids, agentId] } };
+    }),
+  remove: (channelId, agentId) =>
+    set((s) => ({
+      byChannel: {
+        ...s.byChannel,
+        [channelId]: (s.byChannel[channelId] ?? []).filter((id) => id !== agentId),
+      },
+    })),
+  clear: (channelId) =>
+    set((s) => {
+      if (!(channelId in s.byChannel)) return s;
+      const { [channelId]: _gone, ...rest } = s.byChannel;
+      return { byChannel: rest };
+    }),
+}));
+
+const NO_IDS: readonly string[] = [];
+
+/** 그 채널의 새 세션 창에서 고른 초대 id(고른 순) */
+export function useNewSessionInviteIds(channelId: string): readonly string[] {
+  return useNewSessionInvites((s) => s.byChannel[channelId] ?? NO_IDS);
+}
+
+/**
+ * 그 자리의 초대 — 세션이면 서버의 초대(`useSessionInvitedAgents`)와 「세션에서 내보내기」, 새 세션 창이면 고른 것과 「빼기」. 머리(채널·DM·
+ * 그룹 DM)와 작성기가 같은 목록을 본다
+ */
+export function useSessionInvites(
+  channelId: string,
+  conversationId: string,
+  { enabled = true }: { enabled?: boolean } = {},
+): {
+  isNew: boolean;
+  invited: Agent[];
+  invitedIds: readonly string[];
+  remove: (agentId: string) => void;
+  removing: boolean;
+} {
+  const isNew = conversationId === NEW_CONVERSATION;
+  const server = useSessionInvitedAgents(conversationId, { enabled: enabled && !isNew });
+  const serverRows = useInvitedAgents(conversationId, { enabled: enabled && !isNew }).data;
+  const pendingIds = useNewSessionInviteIds(channelId);
+  const agents = useAgents();
+  const removeServer = useRemoveInvitedAgent(conversationId);
+  const removePending = useNewSessionInvites((s) => s.remove);
+  const pending = useMemo(() => {
+    const byId = new Map((agents.data ?? []).map((a) => [a.id, a]));
+    return pendingIds.flatMap((id) => {
+      const agent = byId.get(id);
+      return agent && !isArchived(agent) ? [agent] : [];
+    });
+  }, [pendingIds, agents.data]);
+  return {
+    isNew,
+    invited: isNew ? pending : server,
+    // 상한·중복 거르기는 보관한 에이전트의 행까지 센다(서버 상한이 그렇다)
+    invitedIds: isNew ? pendingIds : (serverRows ?? []).map((r) => r.agentId),
+    remove: (agentId) => (isNew ? removePending(channelId, agentId) : removeServer.mutate(agentId)),
+    removing: !isNew && removeServer.isPending,
+  };
 }

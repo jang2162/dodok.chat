@@ -8,10 +8,12 @@ import type { GatewaySetupEntry } from "@dodok/openclaw-adapter";
 import { afterEach, describe, expect, it } from "vitest";
 import { hasGateways } from "../src/adapters/types";
 import type { App } from "../src/app";
+import { eq } from "drizzle-orm";
+import { channels } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { bootTestApp, login } from "./helpers/app";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
-import { seedConversation } from "./helpers/seed";
+import { createDmChannelForTest, seedConversation } from "./helpers/seed";
 
 const HOME_ID = "00000000-0000-4000-8000-0000000000b2";
 
@@ -253,5 +255,22 @@ describe("채널 프롬프트 — 세션에 초대한 OpenClaw 에이전트의 G
       (await inject("PUT", `/api/v1/agents/${moving.id}/gateway`, { gatewayId: HOME_ID })).statusCode,
     ).toBe(200);
     expect(takeSyncs()).toEqual([[ch, HOME_ID, "옮겨 간 초대"]]);
+  });
+  it("DM 의 지시는 원래 에이전트의 Gateway 에만 — 초대한 에이전트만 둔 Gateway 에는 빈 값(초대·hello 모두) [I17]", async () => {
+    const { app, adapter, agent, inviteTo, takeSyncs } = await setup();
+    const dev = agent(FAKE_GATEWAY_ID);
+    const dm = createDmChannelForTest(app.db, {
+      workspaceId: app.workspaceId,
+      ownerId: app.ownerUserId,
+      agentId: dev.id,
+    });
+    app.db.update(channels).set({ prompt: "주인의 지시" }).where(eq(channels.id, dm.id)).run();
+    takeSyncs();
+    await inviteTo(dm.id, agent(HOME_ID).id);
+    expect(takeSyncs()).toEqual([[dm.id, HOME_ID, ""]]);
+    adapter.hello(HOME_ID, "2026-10-05T06:00:00.000Z");
+    expect(takeSyncs()).toEqual([[dm.id, HOME_ID, ""]]);
+    adapter.hello(FAKE_GATEWAY_ID, "2026-10-05T06:00:00.000Z");
+    expect(takeSyncs()).toEqual([[dm.id, FAKE_GATEWAY_ID, "주인의 지시"]]);
   });
 });

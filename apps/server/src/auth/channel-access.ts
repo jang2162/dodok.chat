@@ -1,5 +1,5 @@
 import { findConversationLinks, type RunTriggerKind } from "@dodok/shared";
-import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm";
 import type { DbOrTx } from "../db/client";
 import { channelMembers, channels, conversations, messages, runs } from "../db/schema.sqlite";
 import { apiError, type HttpError } from "../http/errors";
@@ -68,7 +68,9 @@ export function readableChannelSql(userId: string): SQL {
  * 제어 도구 주체(modules/control/principal.ts Principal)가 읽을 수 있는 채널 — 목록·검색·한 행 조회 모두 이것으로 거른다. 바깥 MCP
  * (개인 토큰)는 사람과 같은 범위(일반 채널 + 주인의 DM 전부). 채널 안 에이전트는 일반 채널 + 그 런의 채널이 시킨 사람의 DM 이면 그 DM
  * 하나 — 시킨 사람의 다른 DM 은 없는 채널과 같다. 프롬프트 주입·모델 오판으로 DM 이 채널 답에 옮겨지는 길을 dodok 이 막는다(에이전트
- * DM 계획 판정 PD3). 그 런의 채널이 direct 면 시킨 사람이 그 대화의 사람 참여자일 때만 그 direct 하나(사람 간 DM 스펙 4.4). 런이 없는
+ * DM 계획 판정 PD3). 그 런의 채널이 direct 면 시킨 사람이 그 대화의 사람 참여자일 때만 그 direct 하나(사람 간 DM 스펙 4.4). DM·direct
+ * 를 채널 단위로 읽는 것은 그 런의 에이전트가 그 DM 의 에이전트(dm_agent_id·direct 의 agent 참여자)일 때뿐 — 세션에 초대된 에이전트는
+ * 그 런의 대화 하나만 읽는다(readableConversationSqlFor, 세션 에이전트 초대 I21). 런이 없는
  * 에이전트 주체는 일반 채널만. 사람이 트리거 글에 붙인 DM 대화 링크는 채널이 아니라 대화 하나라 여기서 넓히지 않는다 —
  * readableConversationSqlFor
  */
@@ -80,13 +82,25 @@ export function readableChannelSqlFor(principal: {
   const userId = principal.userId ?? "";
   if (principal.via === "pat") return readableChannelSql(userId);
   if (principal.runId === undefined) return eq(channels.kind, "channel");
+  const runAgent = sql`(SELECT ${runs.agentId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`;
   return or(
     eq(channels.kind, "channel"),
     and(
       eq(channels.id, sql`(SELECT ${runs.channelId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`),
-      or(and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId)), participantSql(userId)),
+      or(
+        and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId), eq(channels.dmAgentId, runAgent)),
+        and(participantSql(userId), directAgentSql(runAgent)),
+      ),
     ),
   )!;
+}
+
+/**
+ * 그 채널(direct)의 에이전트 참여자(channel_members 의 agent 행)인가 — 세션에 초대된 에이전트는 채널 멤버가 아니라 그 DM 을 채널 단위로
+ * 읽지 못한다(세션 에이전트 초대 I21)
+ */
+function directAgentSql(agentId: SQL): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${channelMembers} WHERE ${channelMembers.channelId} = ${channels.id} AND ${channelMembers.memberType} = 'agent' AND ${channelMembers.memberId} = ${agentId})`;
 }
 
 /** 트리거 글이 사람의 새 글인 런 — 릴레이(에이전트 글)·명령·상호작용·이어가기·추가 응답은 사람이 그 글에 링크를 붙인 것이 아니다 */
@@ -129,7 +143,9 @@ export function linkedConversationIds(db: DbOrTx, runId: string, origin: string 
 /**
  * 대화 한 행(또는 그 대화의 메시지)을 읽는 범위 — readableChannelSqlFor 에, 채널 안 에이전트 런이면 트리거 글이 링크한 대화(linked —
  * linkedConversationIds)를 시킨 사람이 읽을 수 있을 때만 더한다. 그 대화 하나만이다: 같은 DM 의 다른 세션·채널 단위 도구(get_channel·
- * list_conversations·list_channels·search_messages·get_run)는 넓히지 않는다. conversations 를 조인한 조회에만 쓴다(conversations.id 를 본다)
+ * list_conversations·list_channels·search_messages·get_run)는 넓히지 않는다. 링크는 그 런의 채널 밖 대화만 넓힌다. 그 런의 대화 자체도
+ * 더한다 — 세션에 초대된 에이전트는 readableChannelSqlFor 가 그 DM 을 빼므로 이것으로만 자기 세션을 읽는다(I21). conversations 와
+ * channels 를 조인한 조회에만 쓴다
  */
 export function readableConversationSqlFor(
   principal: { userId: string | null; via: "pat" | "agent"; runId?: string },
@@ -137,13 +153,35 @@ export function readableConversationSqlFor(
 ): SQL {
   const base = readableChannelSqlFor(principal);
   if (principal.via !== "agent" || principal.runId === undefined || principal.userId === null) return base;
-  if (linked.length === 0) return base;
-  return or(base, and(inArray(conversations.id, [...linked]), readableChannelSql(principal.userId)))!;
+  const runChannel = sql`(SELECT ${runs.channelId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`;
+  // 그 런의 대화 — DM 의 에이전트·일반 채널이면 base 가 이미 덮고, 세션에 초대된 에이전트는 이 한 대화만(I21)
+  const own = and(
+    eq(
+      conversations.id,
+      sql`(SELECT ${runs.conversationId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`,
+    ),
+    readableChannelSql(principal.userId),
+  )!;
+  if (linked.length === 0) return or(base, own)!;
+  // 링크로 넓히는 것은 다른 채널의 대화만 — 그 런의 채널은 base 가 정한다(초대 에이전트가 링크로 같은 DM 의 다른 세션을 읽지 않게)
+  return or(
+    base,
+    own,
+    and(
+      inArray(conversations.id, [...linked]),
+      ne(channels.id, runChannel),
+      readableChannelSql(principal.userId),
+    ),
+  )!;
 }
 
 /** 범위 밖(OUT_OF_SCOPE)의 문구 — 에이전트가 「채널 멤버가 아니라서」로 오판하지 않게 원인과 읽는 범위를 같이 말한다 */
 export const OUT_OF_SCOPE_MESSAGE =
   "이 대화는 시킨 사람의 다른 DM 이라 이 런에서는 읽거나 바꿀 수 없습니다 — 채널 안 에이전트는 일반 채널과 지금 런의 DM 하나만 다룹니다. 사람이 이 글에 그 대화 링크를 붙이면 이 런에서 읽을 수 있습니다";
+
+/** 세션에 초대된 에이전트가 그 DM 의 다른 세션·채널 단위 도구에 닿았을 때(I21) — 「다른 DM」 문구는 틀린 원인이다 */
+export const INVITED_OUT_OF_SCOPE_MESSAGE =
+  "이 DM 에는 이 세션에만 초대되어 있어 이 런에서는 이 세션(read_messages 의 지금 대화)만 읽을 수 있습니다 — 같은 DM 의 다른 세션과 DM 전체(get_channel·list_conversations·검색)는 다루지 않습니다";
 
 /**
  * 주체가 못 읽은 채널의 오류 — 채널 안 에이전트(런 있음)이고 시킨 사람 본인은 그 채널을 읽을 수 있을 때만 OUT_OF_SCOPE(범위를 좁힌 것은
@@ -174,7 +212,16 @@ export function unreadableError(
       ),
     )
     .get();
-  return row ? apiError("OUT_OF_SCOPE", OUT_OF_SCOPE_MESSAGE) : notFound;
+  if (!row) return notFound;
+  const runChannel = db
+    .select({ channelId: runs.channelId })
+    .from(runs)
+    .where(eq(runs.id, principal.runId))
+    .get();
+  return apiError(
+    "OUT_OF_SCOPE",
+    runChannel?.channelId === channelId ? INVITED_OUT_OF_SCOPE_MESSAGE : OUT_OF_SCOPE_MESSAGE,
+  );
 }
 
 /** 읽는 사람 — 사람 id(REST·wire, readableChannelSql 로 푼다) 또는 이미 좁힌 범위(제어 도구 주체, readableChannelSqlFor) */

@@ -30,7 +30,22 @@ import { parsePayload } from "../http/validate";
 import type { Logger } from "../logger";
 import { getApproval } from "../modules/approvals/store";
 import { canReadChannel } from "../auth/channel-access";
-import { assertChannelWritable, getChannel, loadReadableChannel } from "../modules/channels/service";
+import type { AdapterRegistry } from "../adapters/registry";
+import { syncPromptToGateway } from "../modules/channels/prompt-sync";
+import {
+  assertChannelWritable,
+  channelGatewayIds,
+  getChannel,
+  loadReadableChannel,
+} from "../modules/channels/service";
+import {
+  assertInvitableAgent,
+  assertInviteSeat,
+  INVITED_VERB,
+  inviteNoticeBody,
+} from "../modules/conversations/invite-policy";
+import { insertInvite } from "../modules/conversations/invited-agents";
+import { emitInvited } from "../modules/conversations/invited-agents.routes";
 import { assertDmWritable } from "../modules/dms/service";
 import { assertSettingsWritable, upsertSettings } from "../modules/conversations/agent-settings";
 import { resolveSendConversation } from "../modules/conversations/service";
@@ -49,6 +64,7 @@ import {
   listMessages,
   MESSAGE_PAGE_MAX,
   sendUserMessage,
+  storeSystemMessage,
   threadRootsOf,
 } from "../modules/messages/service";
 import type { ServerBus } from "./bus";
@@ -67,6 +83,8 @@ export type WireContext = {
   runs: RunsFacade | null;
   /** 새 세션 첫 글의 agentSettings 를 러너 상한과 대조한다(세션 설정 스펙 5.3). 없으면 대조를 건너뛴다 */
   runners?: Pick<RunnerLiveApi, "runnerInfo"> | null;
+  /** 새 세션 첫 글의 초대로 새 Gateway 가 그 채널에 들어오면 채널 프롬프트를 한 번(세션 에이전트 초대 I20). 없으면 건너뛴다 */
+  registry?: Pick<AdapterRegistry, "forProvider">;
   /** 쿠키 인증을 받을 출처(APP_ORIGIN). 핸드셰이크 Origin 이 같을 때만 쿠키를 읽는다 */
   appOrigin: string;
   /** 푸시 거르기(스펙 5.3) — 소켓별 「보이는가·보는 채널」. 없으면 presence.update 를 버린다 */
@@ -446,6 +464,7 @@ function sendMessage(
   // 읽기 전용 DM(에이전트 보관·꺼짐·허용 철회)이면 409 DM_READ_ONLY — 주인은 보낸 사람 자신이다(접근 판정이 주인만 들인다)
   assertDmWritable(ctx.db, channel, role);
   const now = new Date();
+  const gatewaysBefore = channelGatewayIds(ctx.db, input.channelId);
   // 첨부는 서비스가 같은 트랜잭션에서 검사하고 묶는다(스펙 4.4) — 버리고 저장하면 「본문 없음 + 첨부」가 빈 메시지로 남는다
   const sent = sendUserMessage(ctx.db, ctx.bus, {
     conversationId: (tx) => {
@@ -464,6 +483,33 @@ function sendMessage(
       );
       // 새 세션 창에서 바꾼 러너 에이전트 설정(S11) — 대화와 같은 트랜잭션에서 저장한다. 하나라도 권한·상한을 어기면 던져 글·대화·
       // 설정이 함께 없던 일이 된다(Review Focus 1). 재전송은 이 함수를 부르지 않으므로 첫 전송의 값이 남는다(Review Focus 2)
+      // 새 세션 창에서 고른 초대(세션 에이전트 초대 I20) — 설정보다 먼저 넣어 초대한 러너 에이전트의 설정도 받는다. 하나라도 어기면 던져
+      // 글·대화·초대가 함께 없던 일이 된다. 알림은 첫 글보다 먼저 같은 트랜잭션에 남긴다
+      const systemMessages: Message[] = [];
+      if (picked.created && (input.invitedAgentIds?.length ?? 0) > 0) {
+        const actor = { id: userId, role, workspaceId: ctx.workspaceId };
+        assertInviteSeat(tx, channel, actor, "add");
+        for (const agentId of input.invitedAgentIds ?? []) {
+          const agent = assertInvitableAgent(tx, {
+            channel,
+            conversationId: picked.conversationId,
+            agentId,
+            actor,
+          });
+          insertInvite(tx, { conversationId: picked.conversationId, agentId, invitedBy: userId });
+          systemMessages.push(
+            storeSystemMessage(tx, {
+              conversationId: picked.conversationId,
+              kind: "info",
+              bodyMd: inviteNoticeBody(tx, {
+                byUserId: userId,
+                agentHandle: agent.handle,
+                verb: INVITED_VERB,
+              }),
+            }),
+          );
+        }
+      }
       if (picked.created) {
         for (const { agentId, ...patch } of input.agentSettings ?? []) {
           assertSettingsWritable(
@@ -471,6 +517,7 @@ function sendMessage(
             {
               workspaceId: ctx.workspaceId,
               channelId: input.channelId,
+              conversationId: picked.conversationId,
               agentId,
               user: { id: userId, role },
               permissionMode: patch.permissionMode,
@@ -484,7 +531,7 @@ function sendMessage(
           upsertSettings(tx, { conversationId: picked.conversationId, agentId, patch, userId });
         }
       }
-      return picked;
+      return { ...picked, systemMessages };
     },
     authorId: userId,
     bodyMd: input.bodyMd,
@@ -497,6 +544,15 @@ function sendMessage(
   const conversation =
     sent.conversation ??
     (input.newConversation === undefined ? undefined : getConversation(ctx.db, sent.message.conversationId));
+  // 첫 글과 함께 초대했으면 채널 룸에 conversation.agents, 새로 들어온 Gateway 에 채널 프롬프트 — REST 초대와 같은 뒤처리
+  if (sent.conversation && (input.invitedAgentIds?.length ?? 0) > 0) {
+    const session = { channelId: input.channelId, conversationId: sent.conversation.id };
+    emitInvited(ctx, session);
+    if (ctx.registry)
+      for (const gatewayId of channelGatewayIds(ctx.db, input.channelId))
+        if (!gatewaysBefore.includes(gatewayId))
+          syncPromptToGateway({ ...ctx, registry: ctx.registry }, input.channelId, gatewayId);
+  }
   return { message: sent.message, created: sent.created, ...(conversation ? { conversation } : {}) };
 }
 

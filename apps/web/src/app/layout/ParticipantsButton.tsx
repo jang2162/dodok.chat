@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { useMe, useMembers, usePeople } from "@/api/queries";
 import { insertMention, openAgentSettings, useHasComposer } from "@/features/composer/insertMention";
-import { useRemoveInvitedAgent } from "@/features/conversations/invitedAgents";
+import { useSessionInvites } from "@/features/conversations/invitedAgents";
 import { isDeactivated } from "@/features/members/deactivated";
 import { WithPresence } from "@/features/presence/PresenceDot";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
@@ -72,7 +72,8 @@ export function ParticipantsButton({
   const members = useMembers(channelId);
   const people = usePeople();
   const me = useMe().data?.user;
-  const remove = useRemoveInvitedAgent(conversationId);
+  // 세션이면 「세션에서 내보내기」, 새 세션 창이면 고른 초대에서 빼기(세션 에이전트 초대 I20)
+  const sessionInvites = useSessionInvites(channelId, conversationId);
   const titleId = useId();
   // 넣을 작성기가 없는 자리(닫힌 세션·보관 채널 — 작성기가 등록하지 않는다)에는 「멘션」 단추를 그리지 않는다
   const canMention = useHasComposer({ channelId, conversationId });
@@ -216,8 +217,8 @@ export function ParticipantsButton({
           className="size-7"
           aria-label={`@${r.handle} 세션에서 내보내기`}
           title="세션에서 내보내기"
-          disabled={remove.isPending}
-          onClick={() => remove.mutate(r.id)}
+          disabled={sessionInvites.removing}
+          onClick={() => sessionInvites.remove(r.id)}
         >
           <UserMinusIcon />
         </Button>

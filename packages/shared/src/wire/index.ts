@@ -1,7 +1,12 @@
 import { z } from "zod";
 import type { Ack } from "../common";
 import { Id } from "../common";
-import { AgentSettingsEntry, type ConversationAgentSettings, type InvitedAgent } from "../conversations";
+import {
+  AgentSettingsEntry,
+  type ConversationAgentSettings,
+  type InvitedAgent,
+  MAX_INVITED_AGENTS,
+} from "../conversations";
 import {
   ATTACHMENT_LIMITS,
   Approval,
@@ -68,6 +73,9 @@ export const MessageSend = z
     newConversation: NewConversation.optional(),
     // 새 세션 창에서 바꾼 러너 에이전트 설정(세션 설정 스펙 S11) — newConversation 과 함께일 때만, 에이전트마다 한 번
     agentSettings: z.array(AgentSettingsEntry).max(8).optional(),
+    // 새 세션 창에서 고른 세션 초대(세션 에이전트 초대 스펙 I20) — newConversation 과 함께일 때만, 겹침 없이 한 세션의 상한까지. 옛 서버는
+    // 버리고 받는다(초대 없이 세션만 생긴다)
+    invitedAgentIds: z.array(Id).max(MAX_INVITED_AGENTS).optional(),
   })
   .refine((v) => v.bodyMd.trim() !== "" || (v.attachments?.length ?? 0) > 0, {
     message: "본문이나 첨부 중 하나는 있어야 한다",
@@ -86,6 +94,14 @@ export const MessageSend = z
       v.agentSettings === undefined ||
       new Set(v.agentSettings.map((s) => s.agentId)).size === v.agentSettings.length,
     { message: "agentSettings 의 agentId 가 겹친다", path: ["agentSettings"] },
+  )
+  .refine((v) => v.invitedAgentIds === undefined || v.newConversation !== undefined, {
+    message: "invitedAgentIds 는 newConversation 과 함께일 때만",
+    path: ["invitedAgentIds"],
+  })
+  .refine(
+    (v) => v.invitedAgentIds === undefined || new Set(v.invitedAgentIds).size === v.invitedAgentIds.length,
+    { message: "invitedAgentIds 가 겹친다", path: ["invitedAgentIds"] },
   );
 export type MessageSend = z.infer<typeof MessageSend>;
 

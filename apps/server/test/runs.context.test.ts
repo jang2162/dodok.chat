@@ -15,6 +15,7 @@ import {
   agents,
   attachments,
   channelMembers,
+  channels,
   componentInteractions,
   gateways,
   memberships,
@@ -34,13 +35,14 @@ import {
   type InboundTrigger,
   attachmentPlaceholder,
   buildInboundDeliver,
+  DM_RELAY_RULES,
   deliveredCursorOf,
   linkedMessagesFor,
   withDeliveredUpTo,
 } from "../src/modules/runs/context";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { insertRun } from "../src/modules/runs/store";
-import { insertInvite } from "../src/modules/conversations/invited-agents";
+import { deleteInvite, insertInvite } from "../src/modules/conversations/invited-agents";
 import { ensureSession } from "../src/modules/sessions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { newTestDb } from "./helpers/db";
@@ -795,19 +797,25 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
     db.update(users).set({ handle: "mia" }).where(eq(users.id, userId)).run();
     const dm = createDmChannelForTest(db, { workspaceId, ownerId: userId, agentId });
     const conversationId = seedConversation(db, dm.id, { title: "DM 세션" });
-    const deliver = (channelId: string, convId: string, bodyMd: string, needsPromptContext = false) => {
+    const deliver = (
+      channelId: string,
+      convId: string,
+      bodyMd: string,
+      needsPromptContext = false,
+      runAgentId = agentId,
+    ) => {
       const trigger = createUserMessage(db, bus, {
         conversationId: convId,
         authorId: userId,
         bodyMd,
         clientMsgId: uuid(),
       });
-      const { session } = ensureSession(db, adapter, { conversationId: convId, agentId });
+      const { session } = ensureSession(db, adapter, { conversationId: convId, agentId: runAgentId });
       const run: Run = {
         id: uuid(),
         channelId,
         conversationId: convId,
-        agentId,
+        agentId: runAgentId,
         triggerKind: "mention",
         triggerMessageId: trigger.id,
         rootMessageId: trigger.id,
@@ -899,6 +907,69 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
     setOwner(userId);
     db.update(agents).set({ gatewayId: null }).where(eq(agents.id, agentId)).run();
     expect(deliver(dm.id, conversationId, "러너").dm).toEqual({ ownerHandle: "mia" });
+  });
+
+  it("초대가 있는 DM 세션은 1:1 이 아니다 — dm.direct 없음·참여자에 초대됨·릴레이 규칙은 relayRulesFor, 내보내면 다시 direct [I17]", () => {
+    const { db, workspaceId, userId, agentId, dm, conversationId, deliver } = dmSetup();
+    const gatewayId = db
+      .select({ gatewayId: agents.gatewayId })
+      .from(agents)
+      .where(eq(agents.id, agentId))
+      .get()?.gatewayId as string;
+    db.update(gateways).set({ ownerUserId: userId }).where(eq(gateways.id, gatewayId)).run();
+    const guest = createAgent(db, {
+      gatewayId,
+      workspaceId,
+      providerAgentId: "guest",
+      handle: "guest",
+      name: "guest",
+    });
+    const other = seedConversation(db, dm.id, { title: "다른 DM 세션" });
+    insertInvite(db, { conversationId, agentId: guest.id, invitedBy: userId });
+
+    const invitedRun = deliver(dm.id, conversationId, "@guest 봐 줘");
+    expect(invitedRun.dm).toEqual({ ownerHandle: "mia" });
+    expect(invitedRun.context.participants).toEqual([
+      { type: "user", handle: "mia", displayName: "owner", isSelf: false },
+      { type: "agent", handle: "dev", displayName: "dev", isSelf: true },
+      { type: "agent", handle: "guest", displayName: "guest", isSelf: false, invited: true },
+    ]);
+    expect(invitedRun.context.relayRules).not.toBe(DM_RELAY_RULES);
+    expect(invitedRun.context.relayRules).toContain("@멘션하면 그 에이전트가 이어받습니다(최대 4턴)");
+
+    // 같은 DM 의 다른 세션에는 초대가 없다 — 1:1 그대로
+    const plain = deliver(dm.id, other, "안녕");
+    expect(plain.dm).toEqual({ ownerHandle: "mia", direct: true });
+    expect(plain.context.relayRules).toBe(DM_RELAY_RULES);
+    expect(plain.context.participants.map((p) => p.handle)).toEqual(["mia", "dev"]);
+
+    deleteInvite(db, { conversationId, agentId: guest.id });
+    expect(deliver(dm.id, conversationId, "내보냈어").dm).toEqual({ ownerHandle: "mia", direct: true });
+  });
+
+  it("DM 의 지시(채널 프롬프트)는 원래 에이전트에게만 — 그 세션에 초대한 에이전트의 런에는 싣지 않는다 [I17]", () => {
+    const { db, workspaceId, userId, agentId, dm, conversationId, deliver } = dmSetup();
+    db.update(channels).set({ prompt: "주인의 지시" }).where(eq(channels.id, dm.id)).run();
+    const gatewayId = db
+      .select({ gatewayId: agents.gatewayId })
+      .from(agents)
+      .where(eq(agents.id, agentId))
+      .get()?.gatewayId as string;
+    const guest = createAgent(db, {
+      gatewayId,
+      workspaceId,
+      providerAgentId: "guest",
+      handle: "guest",
+      name: "guest",
+    });
+    insertInvite(db, { conversationId, agentId: guest.id, invitedBy: userId });
+    expect(deliver(dm.id, conversationId, "@guest 봐 줘", true).context.channelPrompt).toBe("주인의 지시");
+    const asGuest = deliver(dm.id, conversationId, "@guest 봐 줘", true, guest.id);
+    expect(asGuest.context.participants.find((p) => p.isSelf)).toMatchObject({
+      handle: "guest",
+      invited: true,
+    });
+    expect(asGuest.context).not.toHaveProperty("channelPrompt");
   });
 
   it("DM 멤버 행에 다른 사람·에이전트가 섞여 있어도 헤더 참여자에는 싣지 않는다", () => {

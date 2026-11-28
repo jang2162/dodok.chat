@@ -42,7 +42,8 @@ export const RECENT_MESSAGES_MAX = 20;
 export const THREAD_ROOT_TEXT_MAX = 4000;
 
 /**
- * DM 런의 릴레이 규칙 줄 — DM 에는 릴레이가 없다(에이전트 DM 계획 PD6, DM 의 relay_policy 는 쓰지 않는다). 채널 문구를 그대로 실으면
+ * 1:1 DM 런의 릴레이 규칙 줄 — 초대가 없는 DM 세션에는 릴레이가 없다(에이전트 DM 계획 PD6). 초대가 있는 세션은 relayRulesFor(세션 에이전트
+ * 초대 I16·I17 — DM 의 relay_policy 는 쌍 전부·턴 4). 채널 문구를 그대로 실으면
  * 「@멘션하면 그 에이전트가 이어받습니다」가 거짓이 된다. 러너의 `<relay-rules>` 도 이 값을 받는다(runner-adapter buildChannelRulesAppend)
  */
 export const DM_RELAY_RULES = "DM 에는 릴레이가 없습니다 — @핸들은 글로만 남습니다.";
@@ -125,17 +126,21 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
     .get();
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
   const dmOwner = channel.kind === "dm" ? dmOwnerOf(db, channel.dmOwnerId) : undefined;
+  // 그 세션(대화)에 초대한 에이전트 — 일반 채널·DM·그룹 DM 모두(세션 에이전트 초대 스펙 5.2·I14). 다른 세션의 초대는 실리지 않는다
+  const invited = new Set(invitedAgentIds(db, run.conversationId));
+  // 초대가 있는 DM 세션은 1:1 이 아니다(I17) — 그 세션의 런은 원래 에이전트도 `channel` 로, 릴레이 규칙도 채널과 같은 문단으로
+  const dmOneToOne = dmOwner !== undefined && invited.size === 0;
   // 주인 DM 만 OpenClaw 에 `direct` 로 — direct 런에는 에이전트 워크스페이스의 MEMORY.md 가 실리므로 DM 의 사람이 그 Gateway 의 주인일 때만
   // (2026-11-27 결정). 주인이 없는 옛 Gateway·러너 에이전트(Gateway 없음)는 gatewayOwnerId 가 null 이라 dmOwner.id 와 같을 수 없어 늘 channel
-  const dmDirect = dmOwner !== undefined && agent.gatewayOwnerId === dmOwner.id;
-  // DM 의 참여자는 주인과 이 에이전트뿐이다(계획 PD8). DM 멤버 행은 그 둘만 만들지만(dms/service.ts findOrCreateDm) 헤더가 그 불변에
-  // 기대지 않게 여기서도 거른다 — 다른 사람이 실리면 에이전트가 DM 을 여럿이 보는 자리로 읽는다
-  // 일반 채널은 그 세션(대화)에 초대한 에이전트도 참여자다(세션 에이전트 초대 스펙 5.2) — 다른 세션의 초대는 실리지 않는다
+  const dmDirect = dmOneToOne && agent.gatewayOwnerId === dmOwner.id;
+  // DM 의 참여자는 주인과 DM 에이전트, 그리고 그 세션에 초대한 에이전트뿐이다(계획 PD8·I17). DM 멤버 행은 주인·에이전트 둘만 만들지만
+  // (dms/service.ts findOrCreateDm) 헤더가 그 불변에 기대지 않게 여기서도 거른다 — 다른 사람이 실리면 에이전트가 DM 을 여럿이 보는 자리로 읽는다
   const sessionKey = { channelId: run.channelId, conversationId: run.conversationId };
   const participants = sessionParticipants(db, sessionKey).filter(
-    (p) => dmOwner === undefined || (p.type === "user" ? p.id === dmOwner.id : p.id === run.agentId),
+    (p) =>
+      dmOwner === undefined ||
+      (p.type === "user" ? p.id === dmOwner.id : p.id === channel.dmAgentId || invited.has(p.id)),
   );
-  const invited = new Set(invitedAgentIds(db, run.conversationId));
   // 글 풀기는 보관한 에이전트·비활성 멤버까지 — 옛 멘션이 @unknown 이 되지 않게. 헤더 「참여자:」·릴레이 규칙은 participants 만
   const renderable = sessionParticipants(db, sessionKey, { includeInactive: true });
 
@@ -226,7 +231,7 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
     conversationTitle: conversation.title,
     ...(dmOwner ? { dm: { ownerHandle: dmOwner.handle, ...(dmDirect ? { direct: true } : {}) } } : {}),
     // 그룹 DM 은 헤더에 그 표시를 싣는다 — 채널처럼 보이는 자리가 참여자만 보는 대화임을 에이전트가 알게(사람 간 DM 계획 PH12). 참여자는
-    // sessionParticipants(비활성·보관 제외 — direct 에는 초대가 없어 channelParticipants 와 같다) 그대로, 채널 프롬프트는 늘 없다(direct 의 prompt 는 null)
+    // sessionParticipants(비활성·보관 제외 — 그 세션에 초대한 에이전트도 「초대됨」으로) 그대로, 채널 프롬프트는 늘 없다(direct 의 prompt 는 null)
     ...(channel.kind === "direct" ? { groupDm: true } : {}),
     // 일반 채널만 채널 이름 — 플러그인이 OpenClaw 대화 라벨(`#<이름> · <세션 제목>`)에 쓴다. DM·그룹 DM 의 이름은 사람이 지은 것이 아니라
     // 라벨을 dm·groupDm 이 만든다. 옛 플러그인은 버리고 받는다
@@ -253,10 +258,16 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
         isSelf: p.type === "agent" && p.id === run.agentId,
         ...(p.type === "agent" && invited.has(p.id) ? { invited: true } : {}),
       })),
-      relayRules: dmOwner
+      relayRules: dmOneToOne
         ? DM_RELAY_RULES
         : relayRulesFor(channel.relayPolicy, run.agentId, participants, invited),
-      ...(input.needsPromptContext && channel.prompt ? { channelPrompt: channel.prompt } : {}),
+      // DM 의 지시는 주인이 원래 에이전트에게 쓴 것이다 — 그 세션에 초대한 에이전트에게는 싣지 않는다(세션 에이전트 초대 I17). 러너의
+      // DM 틀(buildChannelRulesAppend)도 이 값을 받는다
+      ...(input.needsPromptContext &&
+      channel.prompt &&
+      !(dmOwner !== undefined && run.agentId !== channel.dmAgentId)
+        ? { channelPrompt: channel.prompt }
+        : {}),
       ...(override ? { promptOverride: override } : {}),
       ...linkedField(db, run, trigger.message, input.origin),
       // 헤더 시각의 시간대 — 플러그인·러너가 `HH:MM` 을 이 시간대로 찍고 `시각 기준:` 줄로 밝힌다(옛 받는 쪽은 버리고 UTC)

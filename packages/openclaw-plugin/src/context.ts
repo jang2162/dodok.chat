@@ -30,10 +30,13 @@ export function formatInboundContext(d: InboundDeliver, opts: { continuing?: boo
   lines.push(
     `[dodok context] channel=${d.channelId} session=${d.conversationId}${threadPart} you=@${self?.handle ?? d.agentId}`,
   );
-  if (d.dm) lines.push(formatDmLine(d.dm.ownerHandle));
+  if (d.dm) lines.push(formatDmLine(d.dm.ownerHandle, d.context.participants));
   if (d.groupDm) lines.push(formatGroupDmLine());
   lines.push(formatSessionLine(d.conversationTitle));
-  const sessionInvite = formatSessionInviteLine(d.context.participants);
+  const sessionInvite = formatSessionInviteLine(
+    d.context.participants,
+    d.dm ? "dm" : d.groupDm ? "groupDm" : "channel",
+  );
   if (sessionInvite !== null) lines.push(sessionInvite);
   lines.push(`참여자: ${d.context.participants.map(formatParticipantLabel).join(", ")}`);
   lines.push(`릴레이 규칙: ${d.context.relayRules}`);
@@ -69,6 +72,19 @@ export function channelPromptContext(d: InboundDeliver): string[] | undefined {
   if (d.context.channelPrompt) items.push(`채널 프롬프트: ${d.context.channelPrompt}`);
   if (d.context.promptOverride) items.push(`채널 지시: ${d.context.promptOverride}`);
   return items.length > 0 ? items : undefined;
+}
+
+/**
+ * 그 런에 쓸 Gateway 설정의 채널 systemPrompt(`GroupSystemPrompt`) — 설정은 채널 단위라 같은 Gateway 의 모든 에이전트가 받는다. DM 의
+ * 지시는 주인이 원래 에이전트에게 쓴 것이라, 그 DM 세션에 초대된 에이전트(참여자의 자기 자신이 invited)의 런에서는 쓰지 않는다(세션 에이전트
+ * 초대 I17 — 서버는 다른 Gateway 에 빈 값을 보낸다)
+ */
+export function groupSystemPromptFor(
+  d: InboundDeliver,
+  systemPrompt: string | undefined,
+): string | undefined {
+  if (d.dm && d.context.participants.some((p) => p.isSelf && p.invited)) return undefined;
+  return systemPrompt;
 }
 
 /** 컨텍스트 헤더 + 인바운드 본문. 플러그인이 Gateway 인바운드로 넣는 최종 텍스트 */

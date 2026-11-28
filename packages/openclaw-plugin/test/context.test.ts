@@ -5,7 +5,12 @@ import {
   type InboundThreadUpdate,
 } from "@dodok/shared";
 import { describe, expect, it } from "vitest";
-import { buildInboundText, channelPromptContext, formatInboundContext } from "../src/context";
+import {
+  buildInboundText,
+  channelPromptContext,
+  formatInboundContext,
+  groupSystemPromptFor,
+} from "../src/context";
 
 const CH = "01a09fc9-d204-7551-89d6-38544d07a102";
 const deliver: InboundDeliver = {
@@ -153,6 +158,33 @@ describe("formatInboundContext DM", () => {
   it("「이 DM 의 지시」는 헤더가 아니라 채널 프롬프트 항목으로 — 항목 이름은 그대로", () => {
     expect(formatInboundContext(dm)).not.toContain("짧게 답하세요");
     expect(channelPromptContext(dm)).toEqual(["채널 프롬프트: 짧게 답하세요"]);
+  });
+
+  it("초대가 있는 DM 세션 — DM 줄이 1:1 이 아니라고 말하고, 초대받은 쪽의 세션 초대 줄은 「이 DM 의」 [I17]", () => {
+    const guest = {
+      type: "agent" as const,
+      handle: "guest",
+      displayName: "Guest",
+      isSelf: false,
+      invited: true,
+    };
+    const withGuest = {
+      ...dm,
+      context: { ...dm.context, participants: [...dm.context.participants, guest] },
+    };
+    expect(formatInboundContext(seoul(withGuest)).split("\n")[1]).toBe(
+      "다이렉트 메시지: @jang 님의 DM — 이 세션에는 초대한 에이전트도 있습니다",
+    );
+    const asGuest = {
+      ...withGuest,
+      context: {
+        ...withGuest.context,
+        participants: withGuest.context.participants.map((p) => ({ ...p, isSelf: p.handle === "guest" })),
+      },
+    };
+    expect(formatInboundContext(seoul(asGuest))).toContain(
+      "세션 초대: 이 세션에만 초대됐습니다 — 이 DM 의 다른 세션에서는 불리지 않습니다.",
+    );
   });
 
   it("dm 이 없으면 DM 줄이 없다 — 일반 채널 헤더는 이전과 글자까지 같다", () => {
@@ -487,6 +519,33 @@ describe("channelPromptContext", () => {
         context: { ...deliver.context, channelPrompt: undefined, promptOverride: undefined },
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("groupSystemPromptFor — DM 의 지시는 초대 에이전트에게 쓰지 않는다 [세션 에이전트 초대 I17]", () => {
+  const guestSelf = [
+    { type: "user" as const, handle: "jang", displayName: "장병현", isSelf: false },
+    { type: "agent" as const, handle: "researcher", displayName: "Researcher", isSelf: false },
+    { type: "agent" as const, handle: "guest", displayName: "Guest", isSelf: true, invited: true },
+  ];
+  const dmAs = (participants: InboundDeliver["context"]["participants"]): InboundDeliver => ({
+    ...deliver,
+    dm: { ownerHandle: "jang" },
+    context: { ...deliver.context, participants },
+  });
+
+  it("DM 세션에 초대된 자기 자신이면 설정의 systemPrompt 를 쓰지 않는다", () => {
+    expect(groupSystemPromptFor(dmAs(guestSelf), "주인의 지시")).toBeUndefined();
+  });
+  it("DM 의 원래 에이전트·일반 채널의 초대 에이전트는 그대로", () => {
+    const asResearcher = guestSelf.map((p) => ({ ...p, isSelf: p.handle === "researcher" }));
+    expect(groupSystemPromptFor(dmAs(asResearcher), "주인의 지시")).toBe("주인의 지시");
+    expect(
+      groupSystemPromptFor(
+        { ...deliver, context: { ...deliver.context, participants: guestSelf } },
+        "채널 규칙",
+      ),
+    ).toBe("채널 규칙");
   });
 });
 

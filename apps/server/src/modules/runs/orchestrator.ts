@@ -976,7 +976,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           requestedBy: store.getRunRequestedBy(db, run.id),
         }) !== null
       );
-    return dmReadOnlyReason(db, channel) !== null;
+    // 에이전트 DM 의 초대 에이전트는 주인의 지금 허용도 본다(세션 에이전트 초대 I15 — directRunBlock)
+    return (
+      dmReadOnlyReason(db, channel) !== null ||
+      directRunBlock(db, { channelId: run.channelId, agentId: run.agentId, requestedBy: null }) !== null
+    );
   }
 
   // ── 직렬화·디스패치 ─────────────────────────────────────────

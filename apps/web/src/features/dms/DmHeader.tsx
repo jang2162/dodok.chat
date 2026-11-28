@@ -23,6 +23,12 @@ import {
   ConversationTitle,
   useCanCloseConversation,
 } from "@/features/conversations/ConversationTitle";
+import { InviteAgentDialog } from "@/features/conversations/InviteAgentDialog";
+import {
+  SessionInvitePills,
+  useCanInviteHere,
+  useSessionInviteOverflow,
+} from "@/features/conversations/SessionInvites";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
@@ -61,7 +67,7 @@ export function dmProviderLine(agent: Agent): string {
  * DM 머리(에이전트 DM 스펙 3.2): 에이전트 아바타·이름·제공자 줄(`dmProviderLine`), 지금 세션 제목(바꾸기·닫기는 채널과 같은 것), 「이 DM 의 지시」,
  * 「새 세션」, 「활동」 패널 여닫기. 채널 머리의 참여 에이전트 묶음·채널 설정은 없다 — DM 에서는 채널 관리를 하지 않는다(서버 VALIDATION, 계획 판정 PD9).
  * `activityRef` 는 「활동」 링크 — 패널을 닫으면 초점이 여기로 돌아온다(채널 머리의 설정 링크 자리). 읽기 전용이면 「새 세션」을 두지 않고
- * 지시는 읽기만 한다. 좁은 화면은 `[채널 목록 열기] [세션 목록] [이름·세션 제목 두 줄] [더 보기]` — 아바타(프로필)·제공자 줄은 숨기고
+ * 지시는 읽기만 한다. 「에이전트 초대」와 이 세션에만 초대한 에이전트의 알약(세션 에이전트 초대 I14 — 새 세션 창에서도)이 지시 단추 앞에 있다. 좁은 화면은 `[채널 목록 열기] [세션 목록] [이름·세션 제목 두 줄] [더 보기]` — 아바타(프로필)·제공자 줄은 숨기고
  * 프로필·지시·새 세션·파일·활동·세션 닫기는 「더 보기」 메뉴로(스펙 2026-11-19 U6)
  */
 export function DmHeader({
@@ -97,6 +103,12 @@ export function DmHeader({
   const moreRef = useRef<HTMLElement | null>(null);
   const canClose = useCanCloseConversation(channel.id, conversationId);
   const canNew = readOnly === null && conversationId !== NEW_CONVERSATION;
+  // 이 세션에만 초대(세션 에이전트 초대 I14) — 주인이 DM 을 열 수 있는 에이전트를. 새 세션 창이면 첫 글과 함께 간다
+  const canInvite = useCanInviteHere(conversationId, readOnly === null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const inviteOverflow = useSessionInviteOverflow(channel.id, conversationId, canInvite, () =>
+    setInviteOpen(true),
+  );
   const overflow: OverflowItem[] = [
     ...(agent && openProfile
       ? [
@@ -114,6 +126,7 @@ export function DmHeader({
       icon: <NotebookPenIcon />,
       onSelect: () => setInstructionOpen(true),
     },
+    ...inviteOverflow,
     ...(canNew
       ? [
           {
@@ -204,6 +217,25 @@ export function DmHeader({
           <ConversationTitle channelId={channel.id} conversationId={conversationId} />
         </div>
       </div>
+      {!narrow && (
+        <SessionInvitePills
+          channelId={channel.id}
+          conversationId={conversationId}
+          canInvite={canInvite}
+          onInvite={() => setInviteOpen(true)}
+        />
+      )}
+      {canInvite && (
+        <InviteAgentDialog
+          channelId={channel.id}
+          conversationId={conversationId}
+          open={inviteOpen}
+          onOpenChange={setInviteOpen}
+          trigger={false}
+          dmOnly
+          {...(narrow ? { returnFocus: moreRef } : {})}
+        />
+      )}
       <DmInstructionDialog
         channel={channel}
         readOnly={readOnly !== null}
