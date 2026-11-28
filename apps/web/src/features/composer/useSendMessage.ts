@@ -222,11 +222,18 @@ export function useSendMessage(
    * 다른 글이 붙었다) 열 때 REST 로 다시 받게 낡은 것으로 둔다
    */
   const settleNew = useCallback(
-    (clientMsgId: string, message: Message, lastSeq: number | undefined, done: () => void) => {
+    (
+      clientMsgId: string,
+      message: Message,
+      lastSeq: number | undefined,
+      done: () => void,
+      /** 첫 글 앞에 서버가 남긴 글이 있다(초대 알림 — 세션 에이전트 초대 I20). 그 글은 이 창이 세션을 모를 때 왔으니 다시 받는다 */
+      hasEarlier = false,
+    ) => {
       const target = message.conversationId;
       const known = getTimeline(qc, channelId, target) !== undefined;
       updateTimeline(qc, channelId, target, (t) => upsert(t, message));
-      if (!known && lastSeq !== message.seq)
+      if (!known && (lastSeq !== message.seq || hasEarlier))
         void qc.invalidateQueries({ queryKey: qk.timeline(channelId, target), refetchType: "none" });
       const forget = () => {
         // 이미 그 세션에 확정된 것은 옮기지 않는다 — 뒤에 보낸 글의 확정이 앞 글의 주소 바꾸기보다 먼저 끝나면 창에 앞 글이 남아 있다
@@ -272,9 +279,15 @@ export function useSendMessage(
           pendingSettingsOf(qc).delete(clientMsgId);
           // 세션 머리가 곧바로 제목을 그리게(같은 세션이 wire `conversation.created` 로도 온다)
           if (conversation) applyConversation(qc, conversation);
-          settleNew(clientMsgId, message, conversation?.lastSeq, () => {
-            if (byChannel.get(channelId) === own) byChannel.delete(channelId);
-          });
+          settleNew(
+            clientMsgId,
+            message,
+            conversation?.lastSeq,
+            () => {
+              if (byChannel.get(channelId) === own) byChannel.delete(channelId);
+            },
+            (invitedAgentIds?.length ?? 0) > 0,
+          );
           return { conversationId: message.conversationId };
         },
         (e: unknown): Created => {
