@@ -39,7 +39,9 @@ dist/
 /.orca/issue-command
 
 # START Ruler Generated Files
+/.agents/skills
 /.claude/skills
+/.codex/config.toml
 /.opencode/skills
 /AGENTS.md
 /opencode.json

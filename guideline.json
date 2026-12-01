@@ -2,7 +2,9 @@
   "version": 3,
   "form": "ruler",
   "agents": [
-    "claude"
+    "claude",
+    "codex",
+    "opencode"
   ],
   "sources": {
     "default": {
