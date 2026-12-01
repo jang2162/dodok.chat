@@ -135,8 +135,15 @@ export function CopyBlock({
  * (404·429·연결 실패) 빈 입력을 받은 bash 의 0 대신 curl 의 실패 코드로 끝나게 한다 — 사람과 AI 가 끝 코드로 성패를 읽는다.
  * `docs/guides/docker-deploy.md` 의 예시 줄과 `connection.test.tsx` 가 대조한다
  */
-export function pluginInstallCommand(origin: string, token: string): string {
-  return ` (set -o pipefail; curl -fsS ${origin}${PLUGIN_INSTALL_SCRIPT_PATH} | DODOK_BRIDGE_TOKEN='${token}' bash)`;
+export function pluginInstallCommand(origin: string, token: string, source?: "server"): string {
+  // source server — 서버가 품은 tgz(서버와 같은 빌드)로 깐다. 없으면 스크립트가 서버가 고른 npm 판을 기본으로 깐다(플러그인 npm 배포 D2)
+  const env = source === "server" ? "DODOK_PLUGIN_SOURCE=server " : "";
+  return ` (set -o pipefail; curl -fsS ${origin}${PLUGIN_INSTALL_SCRIPT_PATH} | ${env}DODOK_BRIDGE_TOKEN='${token}' bash)`;
+}
+
+/** 서버가 고른 npm 판(SetupStatus.pluginRelease) — 없거나 모르면 null */
+export function npmReleaseOf(status: SetupStatus): string | null {
+  return status.pluginRelease?.state === "available" ? status.pluginRelease.version : null;
 }
 
 /**
@@ -149,7 +156,12 @@ export function PluginInstall({ status, open }: { status: SetupStatus; open: boo
     <details aria-label="플러그인 설치" open={open || undefined} className="rounded-md border p-3 text-sm">
       <summary className="cursor-pointer font-medium">{open ? "플러그인 설치" : "다시 설치 방법"}</summary>
       <div className="mt-2 flex flex-col gap-1.5">
-        {status.pluginFile.available ? (
+        {npmReleaseOf(status) !== null ? (
+          <p className="text-muted-foreground">
+            아래 「새 토큰 발급」이 주는 명령 한 줄을 Gateway 호스트에서 돌립니다 — npm 판{" "}
+            {npmReleaseOf(status)} 을 받아 서버가 알려 준 무결성으로 대조한 뒤 깝니다.
+          </p>
+        ) : status.pluginFile.available ? (
           <p className="text-muted-foreground">
             아래 「새 토큰 발급」이 주는 명령 한 줄을 Gateway 호스트에서 돌립니다.
           </p>

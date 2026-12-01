@@ -179,9 +179,12 @@ export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | 
 export function PluginUpdate({
   gateway,
   pluginFileAvailable,
+  npmRelease = null,
 }: {
   gateway: GatewaySetup;
   pluginFileAvailable: boolean;
+  /** 서버가 고른 npm 판(플러그인 npm 배포 D3·D6) — 능력 npmUpdate 가 있는 플러그인은 이 판과 견준다 */
+  npmRelease?: string | null;
 }) {
   const qc = useQueryClient();
   const button = useRef<HTMLButtonElement>(null);
@@ -196,8 +199,13 @@ export function PluginUpdate({
   });
   const plugin = gateway.bridge.plugin;
   if (!plugin || plugin.remoteUpdate === undefined) return null;
+  // npm 갈래(D3) — 「플러그인 X · 최신 Y」, 최신이 더 높을 때만 단추. 깔 수 없으면 단추를 잠그고 까닭(Gateway 판·맞는 판 없음)
+  const npm = plugin.npmUpdate === true;
+  const npmBehind = npm && npmRelease !== null && compareVersions(npmRelease, plugin.version) > 0;
+  const npmReason = npm ? (gateway.pluginNpm?.reason ?? null) : null;
+  const npmLocked = npm && gateway.pluginNpm?.installable === false;
   // 같은 빌드면 할 것이 없다. 진행·실패가 남아 있으면 그 줄은 보인다
-  const behind = pluginFileAvailable && gateway.pluginMatches !== true;
+  const behind = npm ? npmBehind : pluginFileAvailable && gateway.pluginMatches !== true;
   const updating = view?.state === "updating";
   const openDialog = () => {
     start.reset();
@@ -216,20 +224,30 @@ export function PluginUpdate({
         : "진행 중인 런은 없습니다.";
   return (
     <div aria-label="플러그인 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
+      {npm && npmRelease !== null && !(behind && plugin.remoteUpdate === "on") && (
+        <p>
+          플러그인 {plugin.version} · 최신 {npmRelease}
+        </p>
+      )}
       {behind && plugin.remoteUpdate === "on" && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span>플러그인 {plugin.version} · 최신은 서버가 품은 빌드</span>
+          <span>
+            {npm
+              ? `플러그인 ${plugin.version} · 최신 ${npmRelease}`
+              : `플러그인 ${plugin.version} · 최신은 서버가 품은 빌드`}
+          </span>
           <Button
             ref={button}
             size="sm"
             variant="outline"
-            disabled={updating || start.isPending}
+            disabled={updating || start.isPending || npmLocked}
             onClick={openDialog}
           >
             업데이트
           </Button>
         </p>
       )}
+      {npmReason && <p className="text-muted-foreground">{npmReason}</p>}
       {behind && plugin.remoteUpdate === "off" && (
         <p className="text-muted-foreground">
           이 Gateway 에서 원격 업데이트를 껐습니다 — 「새 토큰 발급」의 설치 한 줄을 그 호스트에서 돌리세요
@@ -253,11 +271,15 @@ export function PluginUpdate({
           setOpen(next);
           if (!next) start.reset();
         }}
-        title="플러그인을 서버의 빌드로 업데이트할까요?"
+        title={
+          npm ? `플러그인을 ${npmRelease} 로 업데이트할까요?` : "플러그인을 서버의 빌드로 업데이트할까요?"
+        }
         description={
           start.isError
             ? updateError(start.error)
-            : `Gateway 를 내리고 서버가 품은 플러그인을 설치한 뒤 다시 올립니다. ${runsLine}`
+            : npm
+              ? `Gateway 를 내리고 npm 판 ${npmRelease} 을 설치한 뒤 다시 올립니다. ${runsLine}`
+              : `Gateway 를 내리고 서버가 품은 플러그인을 설치한 뒤 다시 올립니다. ${runsLine}`
         }
         confirmLabel="업데이트"
         pendingLabel="보내는 중…"

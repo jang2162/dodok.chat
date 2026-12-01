@@ -1,4 +1,9 @@
-import type { GatewaySetup, SetupStatus } from "@dodok/shared";
+import {
+  type GatewaySetup,
+  PLUGIN_NPM_BUILD_NOTE,
+  pluginProtocolMismatchMessage,
+  type SetupStatus,
+} from "@dodok/shared";
 import { type ReactNode, useId, useRef } from "react";
 import { useNowTick } from "@/hooks/useNowTick";
 import { DetailCard, StatusChip } from "@/features/connections/DetailCard";
@@ -7,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { IssueTokenDialog } from "./IssueTokenDialog";
 import { publicOriginOf } from "./llms";
 import { useBridgeTokens } from "./queries";
-import { CopyBlock, CopyButton, PAIRING_STALE_MS, Pending, PluginInstall } from "./sections";
+import { CopyBlock, CopyButton, npmReleaseOf, PAIRING_STALE_MS, Pending, PluginInstall } from "./sections";
 import { TokenList } from "./TokenList";
 
 /** 카드 머리의 상태(멀티 Gateway 스펙 「웹」 절 — 연결됨·재연결 중·페어링 대기·꺼짐). 페어링 대기는 상태 값이 아니라 `pairing` 으로 안다 */
@@ -112,6 +117,9 @@ function BuildMatch({ gateway }: { gateway: GatewaySetup }) {
   if (!plugin) return null;
   if (gateway.pluginMatches === true)
     return <p className="text-sm text-muted-foreground">서버와 같은 빌드입니다</p>;
+  // npm 판으로 붙은 플러그인은 서버 빌드와 다른 것이 정상이다(플러그인 npm 배포 D4) — 경고가 아니라 안내
+  if (gateway.pluginMatches === false && plugin.npmUpdate)
+    return <p className="text-sm text-muted-foreground">{PLUGIN_NPM_BUILD_NOTE}</p>;
   if (gateway.pluginMatches === false)
     return <NoticeBand alert>다른 빌드입니다 — 「새 토큰 발급」의 설치 명령을 다시 돌리세요</NoticeBand>;
   // 모름 — 플러그인이 번들 sha 를 안 보냈거나(옛 빌드) 서버에 비교할 파일이 없다
@@ -163,8 +171,19 @@ export function GatewayStatusCard({ gateway, status }: { gateway: GatewaySetup; 
               <p className="text-sm text-muted-foreground">접속한 플러그인이 없습니다.</p>
             </>
           )}
+          {gateway.bridge.rejected && (
+            // 프로토콜이 달라 서버가 hello 를 거절했다(D4·D6) — 붙어 있지 않으니 원격 업데이트는 안 된다, 설치 한 줄로
+            <NoticeBand alert>
+              {pluginProtocolMismatchMessage(gateway.bridge.rejected.version)} — 「새 토큰 발급」의 설치 한
+              줄을 그 호스트에서 돌리세요
+            </NoticeBand>
+          )}
           <BuildMatch gateway={gateway} />
-          <PluginUpdate gateway={gateway} pluginFileAvailable={status.pluginFile.available} />
+          <PluginUpdate
+            gateway={gateway}
+            pluginFileAvailable={status.pluginFile.available}
+            npmRelease={npmReleaseOf(status)}
+          />
           <PluginInstall status={status} open={plugin === null} />
         </StatusCell>
       </div>
@@ -189,6 +208,7 @@ export function BridgeTokensCard({ gateway, status }: { gateway: GatewaySetup; s
           gatewayId={gateway.id}
           origin={publicOriginOf(status.bridge.publicUrl)}
           pluginFileAvailable={status.pluginFile.available}
+          npmRelease={npmReleaseOf(status)}
           triggerRef={issueButton}
           triggerVariant="ghost"
         />
