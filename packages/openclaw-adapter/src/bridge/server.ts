@@ -42,6 +42,11 @@ export type BridgeSocket = Socket<BridgeClientToServerEvents, BridgeServerToClie
 export type BridgeServerCallbacks = {
   onHello?: (session: BridgeSessionState, hello: BridgeHello) => void;
   /**
+   * hello 의 protocol 이 서버와 달라 거절했다(플러그인 npm 배포 D6) — npm 판은 서버와 커밋이 다를 수 있다. 거절한 연결은 끊는다. protocol
+   * 이 없는 옛 플러그인은 지금처럼 받는다
+   */
+  onProtocolMismatch?: (gatewayId: string, hello: BridgeHello & { protocol: number }) => void;
+  /**
    * 저장하고 서버 메시지 id 를 돌려준다. 같은 `outboundId` 는 그 Gateway 자리가 기억하는 최근 1,000개 안에서
    * 연결이 바뀌어도 한 번만 온다 — 성공한 id 의 재전송은 기록한 messageId 로, 처리 중인 id 의 재전송은 그 결과를 기다려 ack 한다.
    * 실패(reject)한 id 는 기록하지 않아 재전송이 다시 온다. 창 밖으로 밀린 id·서버 재시작 전 id 는 다시 올 수 있으므로
@@ -288,6 +293,19 @@ export function attachBridge(io: Server, opts: BridgeServerOptions): BridgeHandl
       // 핸드셰이크와 hello 사이에 그 Gateway 가 꺼졌을 수 있다
       if (!opts.acceptGateway(gatewayId)) {
         reply({ ok: false, error: { code: "UNAUTHORIZED", message: "gateway is not enabled" } });
+        socket.disconnect(true);
+        return;
+      }
+      const protocol = parsed.data.protocol;
+      if (protocol !== undefined && protocol !== BRIDGE_PROTOCOL) {
+        reply({
+          ok: false,
+          error: {
+            code: "PROTOCOL_MISMATCH",
+            message: `bridge protocol ${protocol} != server ${BRIDGE_PROTOCOL}`,
+          },
+        });
+        opts.onProtocolMismatch?.(gatewayId, { ...parsed.data, protocol });
         socket.disconnect(true);
         return;
       }

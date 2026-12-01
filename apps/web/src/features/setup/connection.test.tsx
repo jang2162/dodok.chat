@@ -311,6 +311,105 @@ describe("플러그인", () => {
   });
 });
 
+describe("플러그인 npm 판(플러그인 npm 배포 D3·D4·D6)", () => {
+  const RELEASE = { state: "available" as const, version: "0.2.0", minHostVersion: "2026.9.4" };
+  const npmPlugin = { version: "0.1.0", bundleSha256: SHA_B, npmUpdate: true, remoteUpdate: "on" as const };
+
+  it("「플러그인 <판> · 최신 <판>」과 「업데이트」 — npm 판이면 다른 빌드는 경고가 아니라 안내", async () => {
+    stubSetupServer({
+      status: statusOf({
+        plugin: npmPlugin,
+        pluginMatches: false,
+        pluginRelease: RELEASE,
+        first: { pluginNpm: { installable: true, reason: null } },
+      }),
+    });
+    renderConnection();
+    const pl = await region("플러그인");
+    expect(await within(pl).findByText("플러그인 0.1.0 · 최신 0.2.0")).toBeInTheDocument();
+    expect(within(pl).getByRole("button", { name: "업데이트" })).toBeEnabled();
+    const note = within(pl).getByText("서버와 다른 빌드입니다 — npm 판이면 정상입니다");
+    expect(note.closest("[role=alert]")).toBeNull();
+    expect(within(pl).queryByText(/「새 토큰 발급」의 설치 명령을 다시 돌리세요/)).not.toBeInTheDocument();
+  });
+
+  it("npm 판이면 번들 sha 를 몰라도 「빌드를 알 수 없습니다」 경고 대신 안내 — 판으로 가른다", async () => {
+    stubSetupServer({
+      status: statusOf({
+        plugin: { ...npmPlugin, bundleSha256: null },
+        pluginMatches: null,
+        pluginRelease: RELEASE,
+        first: { pluginNpm: { installable: true, reason: null } },
+      }),
+    });
+    renderConnection();
+    const pl = await region("플러그인");
+    expect(await within(pl).findByText("서버와 다른 빌드입니다 — npm 판이면 정상입니다")).toBeInTheDocument();
+    expect(within(pl).queryByText(/빌드를 알 수 없습니다/)).not.toBeInTheDocument();
+  });
+
+  it("최신과 같으면 단추가 없다", async () => {
+    stubSetupServer({
+      status: statusOf({
+        plugin: { ...npmPlugin, version: "0.2.0" },
+        pluginMatches: false,
+        pluginRelease: RELEASE,
+        first: { pluginNpm: { installable: true, reason: null } },
+      }),
+    });
+    renderConnection();
+    const pl = await region("플러그인");
+    expect(await within(pl).findByText("플러그인 0.2.0 · 최신 0.2.0")).toBeInTheDocument();
+    expect(within(pl).queryByRole("button", { name: "업데이트" })).not.toBeInTheDocument();
+  });
+
+  it("그 Gateway 판에 깔 수 없으면 단추가 잠기고 까닭을 보인다", async () => {
+    const reason = "이 Gateway 판(2026.9.3)에는 깔 수 없습니다 — Gateway 를 올리세요";
+    stubSetupServer({
+      status: statusOf({
+        plugin: npmPlugin,
+        pluginMatches: false,
+        pluginRelease: RELEASE,
+        first: { pluginNpm: { installable: false, reason } },
+      }),
+    });
+    renderConnection();
+    const pl = await region("플러그인");
+    expect(await within(pl).findByText(reason)).toBeInTheDocument();
+    expect(within(pl).getByRole("button", { name: "업데이트" })).toBeDisabled();
+  });
+
+  it("맞는 npm 판이 없으면 그 문구, 단추가 없다", async () => {
+    const reason = "이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요";
+    stubSetupServer({
+      status: statusOf({
+        plugin: npmPlugin,
+        pluginMatches: false,
+        pluginRelease: { state: "none" },
+        first: { pluginNpm: { installable: false, reason } },
+      }),
+    });
+    renderConnection();
+    const pl = await region("플러그인");
+    expect(await within(pl).findByText(reason)).toBeInTheDocument();
+    expect(within(pl).queryByRole("button", { name: "업데이트" })).not.toBeInTheDocument();
+  });
+
+  it("프로토콜이 달라 거절된 플러그인 — 「이 플러그인 판(<판>)은 서버와 프로토콜이 다릅니다」 경고", async () => {
+    stubSetupServer({
+      status: statusOf({
+        plugin: null,
+        pluginMatches: null,
+        rejected: { version: "0.9.0", protocol: 2, at: "2026-11-30T00:00:00.000Z" },
+      }),
+    });
+    renderConnection();
+    const pl = await region("플러그인");
+    const band = await within(pl).findByRole("alert");
+    expect(band).toHaveTextContent("이 플러그인 판(0.9.0)은 서버와 프로토콜이 다릅니다");
+  });
+});
+
 describe("브리지 토큰", () => {
   it("목록 — 라벨·dbt_ 앞 6자·지금 접속 중·폐기됨(그 Gateway 의 토큰)", async () => {
     stubSetupServer({

@@ -103,7 +103,11 @@ export type AdapterSetupDetail =
           remoteUpdate?: RemoteUpdateSupport;
           /** hello 의 lastUpdate(U5) */
           lastUpdate?: RemoteUpdateOutcome | null;
+          /** 능력 npmUpdate — plugin.update 의 npm 갈래를 안다(플러그인 npm 배포 D3). 없으면 옛 플러그인 */
+          npmUpdate?: boolean;
         } | null;
+        /** 프로토콜이 달라 거절한 마지막 hello(플러그인 npm 배포 D6) — 맞는 hello 가 붙으면 사라진다 */
+        rejected?: { version: string; protocol: number; at: string };
       };
     }
   | { provider: "runner"; runners: RunnerConnection[] };

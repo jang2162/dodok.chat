@@ -10,11 +10,13 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  BRIDGE_PROTOCOL,
   checkCommand,
   dodokSessionKey,
   formatCommandText,
   Id,
   type BridgeCapability,
+  type BridgeHello,
   type InboundDeliver,
   type InboundDeliverResult,
 } from "@dodok/shared";
@@ -101,7 +103,30 @@ export const DODOK_BRIDGE_CAPABILITIES: BridgeCapability[] = [
   "remoteUpdate",
   "threadUpdates",
   "outOfScope",
+  "npmUpdate",
 ];
+
+/**
+ * 브리지 hello — protocol 은 이 번들이 빌드된 브리지 프로토콜(플러그인 npm 배포 D6). npm 판은 서버와 커밋이 다를 수 있어 서버가 이 값으로
+ * 어긋남을 알고 그 Gateway 에 남긴다
+ */
+export function pluginHello(input: {
+  gatewayVersion: string;
+  remoteUpdate: boolean;
+  lastUpdate?: BridgeHello["lastUpdate"];
+}): BridgeHello {
+  return {
+    pluginId: "dodok",
+    version: PLUGIN_VERSION,
+    sdkVersion: SDK_VERSION,
+    gatewayVersion: input.gatewayVersion,
+    protocol: BRIDGE_PROTOCOL,
+    ...(BUNDLE_SHA256 ? { bundleSha256: BUNDLE_SHA256 } : {}),
+    capabilities: DODOK_BRIDGE_CAPABILITIES,
+    remoteUpdate: input.remoteUpdate,
+    ...(input.lastUpdate ? { lastUpdate: input.lastUpdate } : {}),
+  };
+}
 
 /**
  * 명령 갈래의 Gateway 명령 게이트(에이전트 명령 C12) — dodok 서버가 이미 멘션 권한·허용 목록(C10)으로 판정했으므로 접근 그룹 없이
@@ -527,24 +552,19 @@ async function startDodokAccount(ctx: {
   const bridge: BridgeClient = createBridgeClient({
     url: account.bridgeUrl,
     token: account.token,
-    hello: {
-      pluginId: "dodok",
-      version: PLUGIN_VERSION,
-      sdkVersion: SDK_VERSION,
+    hello: pluginHello({
       gatewayVersion: runtime.version,
-      ...(BUNDLE_SHA256 ? { bundleSha256: BUNDLE_SHA256 } : {}),
-      capabilities: DODOK_BRIDGE_CAPABILITIES,
       remoteUpdate: remoteUpdateEnabled(),
       ...(lastUpdate ? { lastUpdate } : {}),
-    },
+    }),
     logger,
     handlers: {
       onInbound: (delivery) => dispatchInbound({ delivery, account, channelRuntime, bridge, logger }),
       onConfigSet: (payload) => writeChannelConfig(runtime, payload, logger),
       onReady: () => setStatus({ accountId: account.accountId, running: true, connected: true }),
-      onPluginUpdate: async ({ sha256 }) => {
+      onPluginUpdate: async (payload) => {
         const result = await startPluginUpdate({
-          sha256,
+          ...payload,
           enabled: remoteUpdateEnabled(),
           bridgeOrigin: bridgeHttpOrigin(account.bridgeUrl!),
           token: account.token!,

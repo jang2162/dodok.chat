@@ -61,11 +61,15 @@ beforeEach(() => {
     'out=""; w=""',
     'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; -w) w=1;; esac; shift; done',
     'cat > "$STUB_DIR/curl.stdin"',
+    '[ -n "$STUB_CURL_FAIL" ] && exit 22',
+    // npm 갈래 — -o 없이 부르면 메타(그 판의 문서)를 표준 출력으로
+    '[ -z "$out" ] && [ -n "$STUB_META" ] && cat "$STUB_META"',
     '[ -n "$out" ] && cp "$STUB_TGZ" "$out"',
     '[ -n "$w" ] && printf "%s" "${STUB_HTTP:-200}"',
     "exit 0",
   ]);
   stub(join(bin, "openclaw"), [
+    '[ "$1" = "--version" ] && { printf "OpenClaw %s (abc123)\\n" "${STUB_OC_VERSION:-2026.11.10}"; exit 0; }',
     'case "$1 $2" in',
     // gateway status — 서비스(launchd·systemd)로 깔렸는가. 2026.9.4 의 `gateway stop` 은 서비스가 없으면 실패하지 않고 떠 있는 비관리 Gateway 를 내린다
     '  "gateway status") [ -n "$STUB_STATUS_FAIL" ] && exit 1; printf \'{"service":{"loaded":%s}}\\n\' "${STUB_LOADED:-true}"; exit 0;;',
@@ -110,6 +114,142 @@ const openclawCalls = () =>
   logText()
     .split("\n")
     .filter((l) => l.startsWith("openclaw "));
+
+// npm 갈래(플러그인 npm 배포 D2·D6·D7·D8) — 서버가 고른 판·무결성을 박고, registry.npmjs.org 에서 받아 대조한 뒤 로컬 파일로 깐다
+const NPM_TGZ = Buffer.from("npm 판 tgz 바이트\n");
+const INTEGRITY = `sha512-${createHash("sha512").update(NPM_TGZ).digest("base64")}`;
+const TARBALL = "https://registry.npmjs.org/@dodok/openclaw-plugin/-/openclaw-plugin-0.2.0.tgz";
+const npmScript = (over: { integrity?: string; minHostVersion?: string } = {}) =>
+  renderPluginInstallScript({
+    origin: ORIGIN,
+    bridgeUrl: BRIDGE_URL,
+    plugin: { sha256: sha(TGZ), bundleSha256: sha(BUNDLE) },
+    npm: {
+      version: "0.2.0",
+      integrity: over.integrity ?? INTEGRITY,
+      tarball: TARBALL,
+      minHostVersion: over.minHostVersion ?? "2026.10.1",
+      pluginApi: ">=2026.9.4",
+    },
+  });
+
+describe("plugin-install.sh — npm 갈래(기본)", () => {
+  const meta = (tarball = TARBALL, version = "0.2.0") => {
+    const file = join(root, `meta-${sha(tarball).slice(0, 8)}.json`);
+    writeFileSync(file, JSON.stringify({ name: "@dodok/openclaw-plugin", version, dist: { tarball } }));
+    return file;
+  };
+  const npmEnv = (over: Record<string, string> = {}) => ({
+    STUB_META: meta(),
+    STUB_TGZ: join(root, "npm.tgz"),
+    ...over,
+  });
+  beforeEach(() => writeFileSync(join(root, "npm.tgz"), NPM_TGZ));
+  const curlCalls = () =>
+    logText()
+      .split("\n")
+      .filter((l) => l.startsWith("curl "));
+
+  it("bash -n 으로 문법이 맞다", () => {
+    const file = join(root, "syntax.sh");
+    writeFileSync(file, npmScript());
+    expect(spawnSync("/bin/bash", ["-n", file], { encoding: "utf8" }).status).toBe(0);
+  });
+
+  it("정상 — 판 확인 → 메타 → tarball(토큰 없이) → 대조 → 로컬 경로로 설치 → patch → start", () => {
+    const res = run(npmScript(), npmEnv());
+    expect(res.status, res.stderr).toBe(0);
+    const curls = curlCalls();
+    expect(curls).toHaveLength(2);
+    expect(curls[0]).toContain("https://registry.npmjs.org/@dodok%2fopenclaw-plugin/0.2.0");
+    expect(curls[1]).toContain(TARBALL);
+    // 서버 plugin.tgz 는 받지 않는다, 토큰은 레지스트리로 가지 않는다
+    expect(logText()).not.toContain("/api/v1/setup/plugin.tgz");
+    expect(readFileSync(join(root, "curl.stdin"), "utf8")).not.toContain(TOKEN);
+    expect(logText()).not.toContain(TOKEN);
+    const calls = openclawCalls();
+    expect(calls[0]).toBe("openclaw --version");
+    expect(calls.slice(1, 3)).toEqual([
+      "openclaw gateway status --json --no-probe",
+      "openclaw gateway stop --force",
+    ]);
+    expect(calls[3]).toMatch(
+      new RegExp(`^openclaw plugins install ${tmp}/[^ ]+\\.tgz --force --accept-capabilities$`),
+    );
+    expect(calls.slice(4)).toEqual([
+      "openclaw plugins inspect dodok --json",
+      "openclaw config patch --stdin",
+      "openclaw gateway start",
+    ]);
+    expect(res.stdout).toContain("0.2.0");
+  });
+
+  it("무결성이 다르면(잘린·바뀐 파일) Gateway 를 건드리지 않고 멈춘다", () => {
+    writeFileSync(join(root, "npm.tgz"), NPM_TGZ.subarray(0, 5));
+    const res = run(npmScript(), npmEnv());
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain("받은 파일이 서버가 알려 준 무결성과 다릅니다");
+    expect(openclawCalls()).toEqual(["openclaw --version"]);
+  });
+
+  it("메타의 tarball 이 registry.npmjs.org 밖이면 받기 전에 멈춘다", () => {
+    for (const bad of ["https://evil.example/x.tgz", "https://registry.npmjs.org.evil.example/x.tgz"]) {
+      writeFileSync(log, "");
+      const res = run(npmScript(), npmEnv({ STUB_META: meta(bad) }));
+      expect(res.status).not.toBe(0);
+      expect(res.stderr).toContain("npm 메타의 받을 주소가 registry.npmjs.org 가 아닙니다");
+      expect(curlCalls()).toHaveLength(1);
+      expect(openclawCalls()).toEqual(["openclaw --version"]);
+    }
+  });
+
+  it("레지스트리에 닿지 못하면 서버 빌드로 떨어지지 않고 그 문구로 멈춘다", () => {
+    const res = run(npmScript(), npmEnv({ STUB_CURL_FAIL: "1" }));
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain("npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요");
+    expect(res.stderr).toContain("DODOK_PLUGIN_SOURCE=server");
+    expect(logText()).not.toContain("/api/v1/setup/plugin.tgz");
+    expect(openclawCalls()).toEqual(["openclaw --version"]);
+  });
+
+  it("openclaw --version 이 그 판의 minHostVersion 보다 낮으면 아무것도 받지 않고 멈춘다 (Review Focus 4)", () => {
+    const res = run(npmScript(), npmEnv({ STUB_OC_VERSION: "2026.9.30" }));
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain("이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요");
+    expect(curlCalls()).toEqual([]);
+    expect(openclawCalls()).toEqual(["openclaw --version"]);
+  });
+
+  it("DODOK_PLUGIN_SOURCE=server 면 지금의 서버 tgz 갈래 그대로(토큰은 -K - 로)", () => {
+    const res = run(npmScript(), { DODOK_PLUGIN_SOURCE: "server" });
+    expect(res.status, res.stderr).toBe(0);
+    expect(logText()).toContain(`${ORIGIN}/api/v1/setup/plugin.tgz`);
+    expect(readFileSync(join(root, "curl.stdin"), "utf8")).toContain(TOKEN);
+    expect(openclawCalls()[0]).toBe("openclaw gateway status --json --no-probe");
+    expect(logText()).not.toContain(TOKEN);
+  });
+
+  it("npm 값 없이 렌더하면 서버 tgz 갈래만, 서버 tgz 가 없으면 npm 갈래만", () => {
+    expect(script()).toContain("dodok_npm_version=''");
+    expect(run(script()).status).toBe(0);
+    expect(logText()).toContain(`${ORIGIN}/api/v1/setup/plugin.tgz`);
+    writeFileSync(log, "");
+    const npmOnly = renderPluginInstallScript({
+      origin: ORIGIN,
+      bridgeUrl: BRIDGE_URL,
+      plugin: null,
+      npm: { version: "0.2.0", integrity: INTEGRITY, tarball: TARBALL },
+    });
+    const res = run(npmOnly, { DODOK_PLUGIN_SOURCE: "server" });
+    expect(res.status).not.toBe(0);
+    expect(res.stderr).toContain("서버에 플러그인 파일이 없습니다");
+    expect(run(npmOnly, npmEnv()).status).toBe(0);
+  });
+
+  it("판·무결성 값에 셸 글자가 있으면 렌더를 멈춘다", () => {
+    expect(() => npmScript({ integrity: "sha512-'x" })).toThrow();
+  });
+});
 
 describe("plugin-install.sh", () => {
   it("경로 상수", () => {

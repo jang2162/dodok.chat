@@ -30,8 +30,11 @@ export type SetupRouteContext = {
   /** 부팅 때 채운 `llms.txt` 본문(renderLlmsTxt)과 그 IP 버킷 */
   llmsTxt: string;
   llmsLimit: onRequestHookHandler;
-  /** 부팅 때 채운 플러그인 설치 스크립트(renderPluginInstallScript) — 품은 tgz 가 없으면 null(404 PLUGIN_FILE_MISSING) */
-  pluginInstallScript: string | null;
+  /**
+   * 플러그인 설치 스크립트(renderPluginInstallScript) — 서버가 고른 npm 판(1시간 쥔다)과 품은 tgz 로 그때 렌더한다. 둘 다 없으면
+   * null(404 PLUGIN_FILE_MISSING)
+   */
+  pluginInstallScript: () => Promise<string | null>;
 };
 
 /** 파일이 없을 때의 404 — 웹이 받기 대신 만드는 법을 보인다 */
@@ -63,8 +66,9 @@ export function registerSetupRoutes(fastify: FastifyInstance, ctx: SetupRouteCon
   );
   // 로그인 없음 — llms.txt 와 같은 공개 값만 품고 같은 IP 버킷을 쓴다. 토큰은 실행하는 쪽의 환경 변수로만 온다
   fastify.get(PLUGIN_INSTALL_SCRIPT_PATH, { onRequest: ctx.llmsLimit }, async (_request, reply) => {
-    if (ctx.pluginInstallScript === null) throw pluginFileMissing();
-    return reply.headers(text).send(ctx.pluginInstallScript);
+    const body = await ctx.pluginInstallScript();
+    if (body === null) throw pluginFileMissing();
+    return reply.headers(text).send(body);
   });
 }
 

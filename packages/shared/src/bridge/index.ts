@@ -6,7 +6,8 @@ import type { BridgeControlCall, ControlResult } from "../control";
 import { DeliverCommand } from "../commands";
 import { ATTACHMENT_LIMITS, Attachment, ConversationTitle, ReactionEmoji } from "../domain";
 import { parseDodokSessionKey } from "../session-key";
-import { RemoteUpdateAck, RemoteUpdateOutcome, Sha256Hex } from "../setup";
+import { NpmIntegrity } from "../plugin-npm";
+import { RemoteUpdateAck, RemoteUpdateOutcome, RemoteUpdateVersion, Sha256Hex } from "../setup";
 
 export const BridgeCapability = z.enum([
   "agents.list",
@@ -18,6 +19,7 @@ export const BridgeCapability = z.enum([
   "commands", // InboundDeliver.command 를 Gateway 명령으로 넘긴다 — 없는 플러그인에는 서버가 명령을 보내지 않는다(에이전트 명령 C7)
   "remoteUpdate", // plugin.update 에 답한다 — 없는 플러그인에는 단추 대신 설치 한 줄(원격 업데이트 스펙 U8)
   "threadUpdates", // InboundContext.threadUpdates 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(스레드 소식 T5)
+  "npmUpdate", // plugin.update 의 npm 갈래({ npm: { version, integrity } })를 안다 — 없는 플러그인에는 서버 tgz 갈래({ sha256 })만(플러그인 npm 배포 D5)
   "outOfScope", // 제어 도구 오류 코드 OUT_OF_SCOPE 를 안다 — 없는 플러그인(옛 ErrorCode 라 ControlResult 파싱이 깨진다)에는 서버가 NOT_FOUND 로 낸다
 ]);
 export type BridgeCapability = z.infer<typeof BridgeCapability>;
@@ -27,6 +29,8 @@ export const BridgeHello = z.object({
   version: z.string(), // 플러그인 패키지 버전
   sdkVersion: z.string(), // openclaw 패키지 버전
   gatewayVersion: z.string().optional(),
+  /** 플러그인이 빌드된 브리지 프로토콜(플러그인 npm 배포 D6) — 서버와 다르면 서버가 거절하고 그 Gateway 에 남긴다. 옛 플러그인은 없다 */
+  protocol: z.int().optional(),
   bundleSha256: Sha256Hex.optional(), // 플러그인 번들 파일 sha256 — 읽기 실패·옛 플러그인이면 없다(설정 마법사 결정 5)
   // 모르는 capability 는 버리고 받는다 — 거절하면 새 플러그인이 옛 서버에 못 붙어 서버만 되돌리는 롤백이 막힌다(판정 R1)
   capabilities: z
@@ -427,7 +431,14 @@ export function foldHeaderText(text: string): string {
 }
 
 /** 서버 → 플러그인 원격 업데이트(U5) — sha256 은 서버가 품은 플러그인 tgz 파일의 해시. 받은 파일이 이것과 같을 때만 설치한다 */
-export const PluginUpdate = z.object({ sha256: Sha256Hex });
+/**
+ * 서버 → 플러그인 업데이트(원격 업데이트 U2, 플러그인 npm 배포 D3·D7) — sha256 갈래는 서버가 품은 tgz, npm 갈래는 registry.npmjs.org 의 그
+ * 판을 서버가 준 무결성으로 대조해 깐다. npm 갈래는 능력 npmUpdate 가 있는 플러그인에만 보낸다
+ */
+export const PluginUpdate = z.union([
+  z.object({ sha256: Sha256Hex }),
+  z.object({ npm: z.object({ version: RemoteUpdateVersion, integrity: NpmIntegrity }) }),
+]);
 export type PluginUpdate = z.infer<typeof PluginUpdate>;
 export const PluginUpdateResult = RemoteUpdateAck;
 export type PluginUpdateResult = RemoteUpdateAck;

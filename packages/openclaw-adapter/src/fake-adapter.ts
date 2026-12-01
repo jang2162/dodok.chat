@@ -6,6 +6,7 @@ import {
   type ConfigSet,
   type ConfigSetResult,
   type InboundDeliver,
+  type PluginUpdate,
   type PluginUpdateResult,
   type Result,
 } from "@dodok/shared";
@@ -89,8 +90,8 @@ export class FakeAdapter<P extends AdapterProvider = "openclaw"> implements Agen
     forget: string[];
     resolveApproval: Array<{ providerApprovalId: string; kind: ApprovalKind; decision: ApprovalDecision }>;
     revokeTokenSessions: string[];
-    /** 원격 업데이트(updatePlugin) — Gateway id·sha256 */
-    updatePlugin: Array<{ gatewayId: string; sha256: string }>;
+    /** 원격 업데이트(updatePlugin) — Gateway id 와 보낸 것(sha256 또는 npm) */
+    updatePlugin: Array<{ gatewayId: string } & PluginUpdate>;
     /**
      * 실물 OpenClaw 어댑터의 Gateway 조작(멀티 Gateway 스펙 「연결 관리자」 절) — 기록하고 Gateway 목록(gatewaySetupDetails·gatewayStatuses)만
      * 바꾼 뒤 status 이벤트를 낸다. 연결·런은 건드리지 않는다
@@ -351,8 +352,8 @@ export class FakeAdapter<P extends AdapterProvider = "openclaw"> implements Agen
     data: { ok: true },
   });
 
-  updatePlugin(gatewayId: string, sha256: string): Promise<Result<PluginUpdateResult>> {
-    this.calls.updatePlugin.push({ gatewayId, sha256 });
+  updatePlugin(gatewayId: string, update: PluginUpdate): Promise<Result<PluginUpdateResult>> {
+    this.calls.updatePlugin.push({ gatewayId, ...update });
     return this.updatePluginScript(gatewayId);
   }
 

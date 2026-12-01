@@ -1,0 +1,78 @@
+# OpenClaw 플러그인 npm 패키지 @dodok/openclaw-plugin 배포 — plugin-v<판> 태그를 밀면 돈다. 절차는 docs/guides/plugin-release.md
+# 순서는 runner-publish.yml 과 같다(태그 커밋이 main 에 있는가 → Node·pnpm 판 → 태그와 version → frozen install → typecheck·test·build →
+# publish → GitHub 릴리스)
+name: plugin-publish
+
+on:
+  push:
+    tags: ["plugin-v*"]
+
+permissions:
+  # write — 끝의 GitHub 릴리스 만들기
+  contents: write
+  id-token: write
+
+concurrency:
+  group: plugin-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Check tag commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::tag commit is not on main"; exit 1; }
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          registry-url: https://registry.npmjs.org
+
+      - name: Check tool versions against mise.toml
+        run: |
+          node_pin=$(sed -n 's/^node = "\(.*\)"$/\1/p' mise.toml)
+          pnpm_pin=$(sed -n 's/^"npm:pnpm" = "\(.*\)"$/\1/p' mise.toml)
+          test -n "$node_pin" && test -n "$pnpm_pin"
+          test "$(node -v)" = "v$node_pin" || { echo "::error::node $(node -v) != mise.toml $node_pin"; exit 1; }
+          test "$(pnpm -v)" = "$pnpm_pin" || { echo "::error::pnpm $(pnpm -v) != mise.toml $pnpm_pin"; exit 1; }
+
+      - name: Check tag matches package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(node -p 'require("./packages/openclaw-plugin/package.json").version')
+          test "$TAG" = "plugin-v$version" || { echo "::error::tag $TAG != plugin-v$version (packages/openclaw-plugin/package.json)"; exit 1; }
+
+      - run: pnpm install --frozen-lockfile --filter "@dodok/openclaw-plugin..."
+
+      - run: pnpm -F @dodok/openclaw-plugin typecheck
+      - run: pnpm -F @dodok/openclaw-plugin test
+      - run: pnpm -F @dodok/openclaw-plugin build
+
+      # prepublishOnly 가 다시 빌드하고 scripts/check-pack.mjs 로 꾸러미(판·브리지 프로토콜·파일)를 확인한다. 인증은 NPM_TOKEN 시크릿 —
+      # npm 의 trusted publisher 로 이 워크플로를 등록했으면 시크릿 없이 OIDC 로 올라간다(docs/guides/plugin-release.md 「npm 쪽 사전 준비」)
+      - name: Publish
+        run: pnpm -F @dodok/openclaw-plugin publish --no-git-checks --access public --provenance
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # npm 에 올라간 뒤 같은 태그의 GitHub 릴리스 — 본문은 앞 plugin-v* 태그부터 플러그인·브리지 계약을 건드린 feat·fix 커밋. 이미 있으면 넘어간다
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "release $TAG exists — skip"; exit 0; fi
+          prev="$(git describe --tags --abbrev=0 --match 'plugin-v*' "${TAG}^" 2>/dev/null || true)"
+          {
+            printf '## @dodok/openclaw-plugin %s\n\n' "${TAG#plugin-v}"
+            printf '설정 → 연결의 Gateway 상세 「업데이트」나 「새 토큰 발급」의 설치 한 줄로 이 판을 깐다.\n\n'
+            git log --no-merges --format='- %s' "${prev:+$prev..}$TAG" -- packages/openclaw-plugin packages/shared/src/bridge | grep -E '^- (feat|fix)' || printf -- '- 플러그인 코드 변경 없음(판만 올림)\n'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag --latest=false --title "@dodok/openclaw-plugin ${TAG#plugin-v}" --notes-file "$RUNNER_TEMP/notes.md"

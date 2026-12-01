@@ -113,6 +113,41 @@ describe("새 토큰 발급", () => {
     expect(config).toHaveClass("whitespace-pre", "overflow-x-auto");
   });
 
+  it("서버가 맞는 npm 판을 알면 기본 한 줄은 npm, 접힌 「서버와 같은 빌드로 설치」에 DODOK_PLUGIN_SOURCE=server 한 줄(플러그인 npm 배포 D2)", async () => {
+    stubSetupServer({
+      status: statusOf({ pluginRelease: { state: "available", version: "0.2.0", minHostVersion: null } }),
+      tokens: [tokenOf(1, { connected: true })],
+    });
+    renderConnection();
+    const dialog = await issue("npm");
+    expect(await within(dialog).findByText(RAW_TOKEN)).toBeInTheDocument();
+    const origin = publicOriginOf(PUBLIC_URL);
+    expect(within(dialog).getByTestId("plugin-install-command")).toHaveTextContent(
+      pluginInstallCommand(origin, RAW_TOKEN).trim(),
+    );
+    expect(dialog).toHaveTextContent("npm 판 0.2.0");
+    const server = within(dialog).getByText("서버와 같은 빌드로 설치").closest("details") as HTMLElement;
+    expect(server).not.toHaveAttribute("open");
+    const serverLine = within(server).getByTestId("plugin-install-command-server").textContent ?? "";
+    expect(serverLine).toBe(pluginInstallCommand(origin, RAW_TOKEN, "server"));
+    expect(serverLine).toContain(`DODOK_PLUGIN_SOURCE=server DODOK_BRIDGE_TOKEN='${RAW_TOKEN}' bash)`);
+  });
+
+  it("npm 판이 있으면 서버에 플러그인 파일이 없어도 npm 한 줄을 준다", async () => {
+    stubSetupServer({
+      status: statusOf({
+        pluginFile: { available: false },
+        pluginMatches: null,
+        pluginRelease: { state: "available", version: "0.2.0", minHostVersion: null },
+      }),
+      tokens: [tokenOf(1, { connected: true })],
+    });
+    renderConnection();
+    const dialog = await issue("npm 만");
+    expect(await within(dialog).findByTestId("plugin-install-command")).toBeInTheDocument();
+    expect(within(dialog).queryByTestId("plugin-install-command-server")).not.toBeInTheDocument();
+  });
+
   it("서버에 플러그인 파일이 없으면 설치 명령 대신 만드는 명령 — 원문·「AI 에게 맡기기」는 그대로", async () => {
     stubSetupServer({
       status: statusOf({ pluginFile: { available: false }, pluginMatches: null }),

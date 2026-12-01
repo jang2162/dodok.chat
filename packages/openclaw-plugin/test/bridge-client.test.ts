@@ -269,6 +269,19 @@ describe("plugin.update(원격 업데이트 스펙 U5)", () => {
     expect(seen).toEqual([{ sha256 }]);
   });
 
+  it("npm 갈래(판·무결성)도 검증해 넘기고, 무결성이 sha512 가 아니면 VALIDATION", async () => {
+    const seen: unknown[] = [];
+    const { socket } = updateClient(async (p) => (seen.push(p), { ok: true }));
+    const npm = { version: "0.2.0", integrity: "sha512-AAAA" };
+    expect(await ask(socket, { npm })).toEqual({ ok: true, data: { ok: true } });
+    expect(seen).toEqual([{ npm }]);
+    expect(await ask(socket, { npm: { ...npm, integrity: "sha1-AAAA" } })).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION" },
+    });
+    expect(seen).toHaveLength(1);
+  });
+
   it("sha256 이 아니면 처리기를 부르지 않고 VALIDATION", async () => {
     let called = 0;
     const { socket } = updateClient(async () => (called++, { ok: true }));

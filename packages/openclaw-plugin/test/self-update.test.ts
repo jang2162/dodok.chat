@@ -23,6 +23,9 @@ import {
   type Fetcher,
   LAUNCH_FAILED_MESSAGE,
   type LaunchSpec,
+  fetchNpmPluginTgz,
+  NPM_TGZ_MAX_BYTES,
+  npmTooLargeMessage,
   launchCommand,
   LOCK_STALE_MS,
   nodeLauncher,
@@ -377,6 +380,230 @@ describe("startPluginUpdate — 내리기 전 단계는 이 프로세스에서(�
       file: "bash",
       args: ["/s/u.sh"],
     });
+  });
+});
+
+describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결성으로 대조(플러그인 npm 배포 D3·D7·D8)", () => {
+  const VERSION = "0.2.0";
+  const INTEGRITY = `sha512-${createHash("sha512").update(TGZ).digest("base64")}`;
+  const META_URL = `https://registry.npmjs.org/@dodok%2fopenclaw-plugin/${VERSION}`;
+  const TARBALL = "https://registry.npmjs.org/@dodok/openclaw-plugin/-/openclaw-plugin-0.2.0.tgz";
+  type Call = { url: string; headers: Record<string, string>; redirect?: string };
+  /** 메타(그 판)와 tarball 을 내주는 가짜 레지스트리 */
+  const registry =
+    (
+      calls: Call[],
+      over: { tarball?: string; body?: string; metaStatus?: number; tgzStatus?: number } = {},
+    ): Fetcher =>
+    async (url, init) => {
+      calls.push({ url, headers: init.headers, ...(init.redirect ? { redirect: init.redirect } : {}) });
+      if (url === META_URL) {
+        const meta = {
+          name: "@dodok/openclaw-plugin",
+          version: VERSION,
+          dist: { tarball: over.tarball ?? TARBALL },
+        };
+        return {
+          status: over.metaStatus ?? 200,
+          arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(meta)).buffer as ArrayBuffer,
+        };
+      }
+      return {
+        status: over.tgzStatus ?? 200,
+        arrayBuffer: async () => new TextEncoder().encode(over.body ?? TGZ).buffer as ArrayBuffer,
+      };
+    };
+
+  it("fetchNpmPluginTgz — 그 판의 메타에서 tarball 을 읽어 받고, 대조한 파일 경로를 준다(토큰 없이)", async () => {
+    const dir = temp();
+    const calls: Call[] = [];
+    const result = await fetchNpmPluginTgz({
+      version: VERSION,
+      integrity: INTEGRITY,
+      dir,
+      fetch: registry(calls),
+    });
+    expect(result).toEqual({ ok: true, path: join(dir, "dodok-openclaw-plugin.tgz") });
+    expect(readFileSync(join(dir, "dodok-openclaw-plugin.tgz"), "utf8")).toBe(TGZ);
+    expect(calls.map((c) => c.url)).toEqual([META_URL, TARBALL]);
+    for (const c of calls) expect(c.headers.authorization).toBeUndefined();
+    expect(calls[1]!.redirect).toBe("error");
+  });
+
+  it.each([
+    ["무결성 불일치", { body: "tampered" }, "받은 파일이 서버가 알려 준 무결성과 다릅니다", 2],
+    ["잘린 다운로드", { body: TGZ.slice(0, 5) }, "받은 파일이 서버가 알려 준 무결성과 다릅니다", 2],
+    [
+      "다른 호스트 tarball",
+      { tarball: "https://evil.example/x.tgz" },
+      "npm 메타의 받을 주소가 registry.npmjs.org 가 아닙니다",
+      1,
+    ],
+    [
+      "닮은 호스트 tarball",
+      { tarball: "https://registry.npmjs.org.evil.example/x.tgz" },
+      "npm 메타의 받을 주소가 registry.npmjs.org 가 아닙니다",
+      1,
+    ],
+    ["메타 404", { metaStatus: 404 }, "npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요", 1],
+    [
+      "tarball 500",
+      { tgzStatus: 500 },
+      "npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요",
+      2,
+    ],
+  ] as const)("%s — 실패 문구, 파일을 남기지 않는다", async (_name, over, message, fetches) => {
+    const dir = temp();
+    const calls: Call[] = [];
+    const result = await fetchNpmPluginTgz({
+      version: VERSION,
+      integrity: INTEGRITY,
+      dir,
+      fetch: registry(calls, over),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.ok === false && result.message).toContain(message);
+    expect(calls).toHaveLength(fetches);
+    expect(existsSync(join(dir, "dodok-openclaw-plugin.tgz"))).toBe(false);
+  });
+
+  it("tarball 이 크기 상한을 넘으면 받다가 끊고 상한 문구, 파일을 남기지 않는다 — 흘려 읽기와 통째 읽기 둘 다", async () => {
+    const big = "x".repeat(64);
+    const streamed: Fetcher = async (url, init) => {
+      const plain = await registry([], { body: big })(url, init);
+      if (url === META_URL) return plain;
+      let pulls = 0;
+      return {
+        ...plain,
+        // 끝없는 응답 — 상한을 넘는 순간 끊지 않으면 이 시험이 끝나지 않는다
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) {
+            pulls += 1;
+            controller.enqueue(new TextEncoder().encode(big));
+            if (pulls > 1000) controller.close();
+          },
+        }),
+      };
+    };
+    for (const fetcher of [streamed, registry([], { body: big })]) {
+      const dir = temp();
+      const result = await fetchNpmPluginTgz({
+        version: VERSION,
+        integrity: INTEGRITY,
+        dir,
+        fetch: fetcher,
+        maxBytes: 32,
+      });
+      expect(result).toEqual({ ok: false, message: npmTooLargeMessage(32) });
+      expect(existsSync(join(dir, "dodok-openclaw-plugin.tgz"))).toBe(false);
+    }
+    // 상한 안이면 그대로 받는다(흘려 읽기)
+    const exact: Fetcher = async (url, init) => {
+      const plain = await registry([])(url, init);
+      if (url === META_URL) return plain;
+      return { ...plain, body: new Blob([TGZ]).stream() };
+    };
+    expect(
+      await fetchNpmPluginTgz({
+        version: VERSION,
+        integrity: INTEGRITY,
+        dir: temp(),
+        fetch: exact,
+        maxBytes: TGZ.length,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(NPM_TGZ_MAX_BYTES).toBe(16 * 1024 * 1024);
+  });
+
+  it("시간 초과·연결 실패 — 닿지 못함 문구", async () => {
+    for (const error of [
+      Object.assign(new Error("t"), { name: "TimeoutError" }),
+      new TypeError("fetch failed"),
+    ]) {
+      const result = await fetchNpmPluginTgz({
+        version: VERSION,
+        integrity: INTEGRITY,
+        dir: temp(),
+        fetch: (async () => {
+          throw error;
+        }) as Fetcher,
+      });
+      expect(result).toEqual({
+        ok: false,
+        message: expect.stringContaining("npm 레지스트리에 닿지 못했습니다"),
+      });
+    }
+  });
+
+  const npmOpts = (fetcher: Fetcher, seen: { launched: LaunchSpec[] }) => {
+    const state = join(temp(), "state");
+    return {
+      state,
+      opts: {
+        npm: { version: VERSION, integrity: INTEGRITY },
+        enabled: true,
+        bridgeOrigin: "https://chat.example",
+        token: TOKEN,
+        stateDir: state,
+        env: { PATH: "/usr/bin", HOME: "/h" },
+        openclawNode: "/usr/bin/node",
+        openclawEntry: "/opt/openclaw/openclaw.mjs",
+        fetch: fetcher,
+        run: (async () => ({ stdout: '{"service":{"loaded":true}}' })) as CommandRunner,
+        launch: async (spec: LaunchSpec) => void seen.launched.push(spec),
+        platform: "darwin" as const,
+        now: () => 1_000_000,
+        exists: () => false,
+      },
+    };
+  };
+
+  it("startPluginUpdate npm 갈래 — 대조한 파일 경로를 스크립트에 넘겨 띄운다, 서버로는 받지 않는다", async () => {
+    const calls: Call[] = [];
+    const seen = { launched: [] as LaunchSpec[] };
+    const { opts, state } = npmOpts(registry(calls), seen);
+    expect(await startPluginUpdate(opts)).toEqual({ ok: true });
+    expect(calls.map((c) => c.url)).toEqual([META_URL, TARBALL]);
+    expect(seen.launched).toHaveLength(1);
+    const paths = updatePaths(state);
+    const [download] = readdirSync(paths.dir).filter((n) => n.startsWith("download-"));
+    // 스크립트가 가리키는 것은 받아 대조한 그 파일이다(이름을 가정하지 않는다 — 받기가 돌려준 경로)
+    const [received] = readdirSync(join(paths.dir, download!));
+    const tgz = join(paths.dir, download!, received!);
+    expect(readFileSync(tgz, "utf8")).toBe(TGZ);
+    expect(readFileSync(paths.script, "utf8")).toContain(`dodok_tgz='${tgz}'`);
+    expect(readFileSync(paths.script, "utf8")).not.toContain(TOKEN);
+  });
+
+  it("startPluginUpdate npm 갈래 무결성 불일치 — ack 사유, 스크립트를 띄우지 않고 치운다", async () => {
+    const calls: Call[] = [];
+    const seen = { launched: [] as LaunchSpec[] };
+    const { opts, state } = npmOpts(registry(calls, { body: "tampered" }), seen);
+    const result = await startPluginUpdate(opts);
+    expect(result).toMatchObject({ ok: false, reason: "failed" });
+    expect(result.ok === false && result.message).toContain("무결성");
+    expect(seen.launched).toEqual([]);
+    const paths = updatePaths(state);
+    expect(existsSync(paths.lock)).toBe(false);
+    expect(readdirSync(paths.dir).filter((n) => n.startsWith("download-"))).toEqual([]);
+  });
+
+  it("startPluginUpdate npm 갈래 — 판·무결성 꼴이 틀리면 invalid_version, 받지 않는다", async () => {
+    const calls: Call[] = [];
+    const { opts } = npmOpts(registry(calls), { launched: [] });
+    expect(
+      await startPluginUpdate({ ...opts, npm: { version: "latest", integrity: INTEGRITY } }),
+    ).toMatchObject({
+      ok: false,
+      reason: "invalid_version",
+    });
+    expect(await startPluginUpdate({ ...opts, npm: { version: VERSION, integrity: "md5-x" } })).toMatchObject(
+      {
+        ok: false,
+        reason: "invalid_version",
+      },
+    );
+    expect(calls).toEqual([]);
   });
 });
 

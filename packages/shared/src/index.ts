@@ -17,6 +17,7 @@ export * from "./profile";
 export * from "./wire";
 export * from "./push";
 export * from "./setup";
+export * from "./plugin-npm";
 export * from "./gateways";
 export * from "./connections";
 export * from "./ops";

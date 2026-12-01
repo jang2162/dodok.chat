@@ -351,6 +351,59 @@ describe("createOpenClawAdapter — 설정 상세(setupDetail)", () => {
     expect(adapter.setupDetail().bridge.plugin).toMatchObject({ remoteUpdate: "on", lastUpdate: null });
   });
 
+  it("hello 의 protocol 이 서버와 다르면 거절하고 그 Gateway 상세에 남긴다 — 맞는 hello 가 붙으면 지운다(플러그인 npm 배포 D4·D6)", async () => {
+    const socket = connect(url, { transports: ["websocket"], auth: { token: TOKEN }, reconnection: false });
+    clients.push(socket);
+    await new Promise<void>((resolve) => socket.once("connect", () => resolve()));
+    const result = await socket.emitWithAck("hello", { ...hello, version: "0.9.0", protocol: 2 });
+    expect(result).toMatchObject({ ok: false, error: { code: "PROTOCOL_MISMATCH" } });
+    await until(() => socket.disconnected, "rejected socket closed");
+    expect(adapter.setupDetail().bridge).toEqual({
+      state: "down",
+      plugin: null,
+      rejected: { version: "0.9.0", protocol: 2, at: expect.stringMatching(ISO) },
+    });
+    // protocol 이 없는 옛 플러그인·같은 protocol 은 지금처럼 붙고, 거절 기록은 지운다
+    await plugin({}, { ...hello, protocol: 1, capabilities: [...hello.capabilities, "npmUpdate"] });
+    expect(adapter.setupDetail().bridge).not.toHaveProperty("rejected");
+    expect(adapter.setupDetail().bridge.plugin).toMatchObject({ npmUpdate: true });
+  });
+
+  it("같은 판·프로토콜로 거듭 거절되면 at 만 바꾸고 warn·setup 이벤트는 첫 거절에만 — 판이 바뀌면 다시 낸다", async () => {
+    const rejectOnce = async (version: string) => {
+      const socket = connect(url, { transports: ["websocket"], auth: { token: TOKEN }, reconnection: false });
+      clients.push(socket);
+      await new Promise<void>((resolve) => socket.once("connect", () => resolve()));
+      const result = await socket.emitWithAck("hello", { ...hello, version, protocol: 2 });
+      expect(result).toMatchObject({ ok: false, error: { code: "PROTOCOL_MISMATCH" } });
+      await until(() => socket.disconnected, "rejected socket closed");
+    };
+    // logger 모의는 시험 사이에 지우지 않는다 — 이 시험 안에서 늘어난 수만 센다
+    const rejectedWarns = () =>
+      logger.warn.mock.calls.filter((call) => call[1] === "bridge plugin hello rejected — protocol mismatch")
+        .length;
+    const before = rejectedWarns();
+    const warns = () => ({ length: rejectedWarns() - before });
+    await rejectOnce("0.9.0");
+    const first = adapter.setupDetail().bridge.rejected?.at;
+    expect(warns()).toHaveLength(1);
+    expect(ofKind("setup")).toHaveLength(1);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await rejectOnce("0.9.0");
+    expect(warns()).toHaveLength(1);
+    expect(ofKind("setup")).toHaveLength(1);
+    expect(adapter.setupDetail().bridge.rejected).toEqual({
+      version: "0.9.0",
+      protocol: 2,
+      at: expect.stringMatching(ISO),
+    });
+    expect(adapter.setupDetail().bridge.rejected?.at).not.toBe(first);
+    await rejectOnce("0.9.1");
+    expect(warns()).toHaveLength(2);
+    expect(ofKind("setup")).toHaveLength(2);
+    expect(adapter.setupDetail().bridge.rejected).toMatchObject({ version: "0.9.1" });
+  });
+
   it("플러그인 hello → plugin 요약(토큰 id·bundleSha256·gatewayVersion), 끊기면 null — 변화마다 setup 이벤트 1회", async () => {
     const socket = await plugin({}, { ...hello, gatewayVersion: "2026.9.5", bundleSha256: BUNDLE_SHA });
     expect(adapter.setupDetail().bridge).toEqual({

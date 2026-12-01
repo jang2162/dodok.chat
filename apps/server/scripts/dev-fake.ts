@@ -65,7 +65,9 @@ import {
   OpsEventKind,
   OpsSeverity,
   plainMentionHandles,
+  type PluginUpdate,
   type PluginUpdateResult,
+  BRIDGE_PROTOCOL,
   type RunnerHello,
   type RunnerUpdateResult,
   RunnerPermissionMode,
@@ -76,6 +78,7 @@ import {
   RUNNER_NO_DRIVER_REASON,
   RunnerRootId,
   type TeamRole,
+  type PluginNpmRelease,
 } from "@dodok/shared";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { pluginDirCandidates, readPluginFile } from "../src/modules/setup/plugin-file";
@@ -116,6 +119,7 @@ import {
 } from "../src/modules/agents/service";
 import { hasGateways } from "../src/adapters/types";
 import { getGatewayRow } from "../src/modules/gateways/service";
+import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
 import { createProject, listProjects } from "../src/modules/runners/projects";
 import { acceptInvite, normalizeEmail } from "../src/modules/members/accept";
 import { issueInvite } from "../src/modules/members/invites";
@@ -454,10 +458,14 @@ const OLD_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
     (cap) => cap !== "threads" && cap !== "threadUpdates" && cap !== "outOfScope",
   ),
 });
-/** dev:fake 의 가짜 플러그인 hello — 명령(에이전트 명령 C7)을 안다. 옛 플러그인 흉내(OLD_PLUGIN_HELLO)는 명령도 모른다 */
+/**
+ * dev:fake 의 가짜 플러그인 hello — 명령(에이전트 명령 C7)을 안다. 옛 플러그인 흉내(OLD_PLUGIN_HELLO)는 명령도 모른다. npm 갈래(플러그인
+ * npm 배포 D3)를 아는 새 플러그인이라 Gateway 상세가 「플러그인 0.0.0-fake · 최신 0.1.0」과 「업데이트」를 보인다
+ */
 export const DEV_FAKE_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
   ...FAKE_PLUGIN_HELLO,
-  capabilities: [...new Set([...FAKE_PLUGIN_HELLO.capabilities, "commands", "remoteUpdate"])],
+  capabilities: [...new Set([...FAKE_PLUGIN_HELLO.capabilities, "commands", "remoteUpdate", "npmUpdate"])],
+  protocol: BRIDGE_PROTOCOL,
   remoteUpdate: true,
 });
 /** 집 Gateway 의 플러그인 hello — 그 Gateway 에서 원격 업데이트를 끈 흉내(channels.dodok.remoteUpdate: false) */
@@ -467,6 +475,14 @@ export const DEV_FAKE_HOME_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
 });
 /** dev:fake 가 알리는 npm @dodok/runner latest — 훅 remote-update 의 latest 로 바꾼다(null 이면 「최신을 알 수 없음」) */
 export const DEV_FAKE_RUNNER_LATEST = "0.9.0";
+/** 플러그인 npm 판 흉내(플러그인 npm 배포 D6) — 이 서버와 프로토콜이 맞는 판. 무결성은 흉내 값(설치 스크립트가 실제로 받지 않는다) */
+export const DEV_FAKE_PLUGIN_RELEASE: PluginNpmRelease = {
+  version: "0.1.0",
+  integrity: `sha512-${"A".repeat(86)}==`,
+  tarball: "https://registry.npmjs.org/@dodok/openclaw-plugin/-/openclaw-plugin-0.1.0.tgz",
+  minHostVersion: "2026.9.4",
+  pluginApi: ">=2026.9.4",
+};
 /** 가짜 러너·플러그인이 업데이트를 받아들인 뒤 다시 붙기까지 */
 const DEV_FAKE_UPDATE_RESTART_MS = 1_500;
 const DEV_FAKE_BODY_MAX = 16 * 1024;
@@ -2153,6 +2169,8 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
         get: async () => remoteUpdate.latest,
         peek: () => ({ value: remoteUpdate.latest, fresh: true }),
       },
+      // 플러그인 npm 판도 레지스트리에 묻지 않는다 — 이 서버와 프로토콜이 맞는 판 하나(플러그인 npm 배포 D6)
+      latestPlugin: createLatestPluginRelease({ fixed: DEV_FAKE_PLUGIN_RELEASE }),
     });
     // main.ts 와 같다 — 운영 화면 「직전 종료」가 null 로만 보이지 않게
     runState = startRunState(runStateDir, app.ops, app.logger);
@@ -2336,9 +2354,9 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
     const servedPlugin = readPluginFile(pluginDirCandidates(config));
     /**
      * 가짜 플러그인의 plugin.update — 실제 플러그인처럼 곧바로 답하고, 조금 뒤 끊었다가 결과(lastUpdate)를 실은 hello 로 다시 붙는다. ok 면
-     * 서버와 같은 빌드(bundleSha256)로 붙는다
+     * 서버 tgz 갈래는 서버와 같은 빌드(bundleSha256)로, npm 갈래는 그 판(version)으로 붙는다
      */
-    const answerPluginUpdate = (pair: Pair): PluginUpdateResult => {
+    const answerPluginUpdate = (pair: Pair, req: PluginUpdate): PluginUpdateResult => {
       const mode = remoteUpdate.plugin;
       live.logger.info({ gatewayId: pair.spec.id, mode }, "dev:fake plugin update");
       if (mode === "busy") return { ok: false, reason: "busy", message: "이미 업데이트하는 중입니다" };
@@ -2356,7 +2374,11 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
           mode === "ok"
             ? {
                 ...base,
-                ...(servedPlugin ? { bundleSha256: servedPlugin.bundleSha256 } : {}),
+                ...("npm" in req
+                  ? { version: req.npm.version }
+                  : servedPlugin
+                    ? { bundleSha256: servedPlugin.bundleSha256 }
+                    : {}),
                 lastUpdate: { ok: true, at },
               }
             : {
@@ -2494,7 +2516,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
         continue;
       }
       pair.plugin = plugin;
-      plugin.onPluginUpdate = () => answerPluginUpdate(pair);
+      plugin.onPluginUpdate = (req) => answerPluginUpdate(pair, req);
       // 대본의 이름표는 시작 때 등록한 핸들(집 dev 는 dev-home) — 답만 보고 어느 Gateway 가 답했는지 안다
       const scenarioAgents: Record<string, ScenarioAgent> = {};
       for (const { id, handle } of spec.agents)

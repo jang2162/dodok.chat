@@ -256,14 +256,17 @@ export function IssueTokenDialog({
   gatewayId,
   origin,
   pluginFileAvailable,
+  npmRelease = null,
   triggerRef,
   triggerVariant,
 }: {
   gatewayId: string;
   /** 서버의 공개 오리진(publicOriginOf) — 설치 명령과 「AI 에게 맡기기」 줄의 서버 주소 */
   origin: string;
-  /** 서버가 플러그인 tgz 를 품었는가(`status.pluginFile.available`) — 없으면 설치 명령 대신 만드는 명령 */
+  /** 서버가 플러그인 tgz 를 품었는가(`status.pluginFile.available`) — 없으면(npm 판도 없으면) 설치 명령 대신 만드는 명령 */
   pluginFileAvailable: boolean;
+  /** 서버가 고른 npm 판(npmReleaseOf) — 있으면 기본 한 줄이 npm 판을 깔고, 서버 tgz 한 줄은 접힌 「서버와 같은 빌드로 설치」(D2) */
+  npmRelease?: string | null;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   triggerVariant?: "default" | "ghost";
 }) {
@@ -277,7 +280,34 @@ export function IssueTokenDialog({
       listKey={qk.bridgeTokens}
       handoff={(issued) => llmsHandoffLine("bridge", origin, issued.token)}
       config={(issued) =>
-        pluginFileAvailable ? (
+        npmRelease !== null ? (
+          <div className="grid min-w-0 gap-1.5">
+            <p className="text-sm font-medium">설치 명령</p>
+            <p className="text-xs text-muted-foreground">
+              npm 판 {npmRelease} 을 registry.npmjs.org 에서 받아 서버가 알려 준 무결성으로 대조한 뒤 깝니다.
+            </p>
+            <CopyBlock
+              text={pluginInstallCommand(origin, issued.token)}
+              label="설치 명령 복사"
+              testId="plugin-install-command"
+            />
+            {pluginFileAvailable && (
+              <details className="rounded-md border px-3 py-2 text-sm">
+                <summary className="cursor-pointer select-none">서버와 같은 빌드로 설치</summary>
+                <div className="mt-2 grid min-w-0 gap-1.5">
+                  <p className="text-xs text-muted-foreground">
+                    npm 레지스트리에 닿지 못하는 Gateway 는 서버가 품은 플러그인을 받아 깝니다.
+                  </p>
+                  <CopyBlock
+                    text={pluginInstallCommand(origin, issued.token, "server")}
+                    label="서버 빌드 설치 명령 복사"
+                    testId="plugin-install-command-server"
+                  />
+                </div>
+              </details>
+            )}
+          </div>
+        ) : pluginFileAvailable ? (
           <div className="grid min-w-0 gap-1.5">
             <p className="text-sm font-medium">설치 명령</p>
             <CopyBlock

@@ -69,7 +69,13 @@ const GATEWAY_LOG_PATH = join(DATA_DIR, "dev-gateway.log");
 const GATEWAY_PID_PATH = join(DATA_DIR, "dev-gateway.pid");
 const DEV_IDENTITY_PATH = join(DATA_DIR, "openclaw-dev-device.json");
 const PLUGIN_DIST = join(REPO_ROOT, "packages/openclaw-plugin/dist");
-const PLUGIN_TGZ = join(PLUGIN_DIST, "dodok-openclaw-plugin-0.0.0.tgz");
+// pack:plugin 이 package.json 판으로 이름 짓는다(플러그인 npm 배포 — 판이 0.0.0 에 머물지 않는다)
+const PLUGIN_VERSION = (
+  JSON.parse(readFileSync(join(REPO_ROOT, "packages/openclaw-plugin/package.json"), "utf8")) as {
+    version: string;
+  }
+).version;
+const PLUGIN_TGZ = join(PLUGIN_DIST, `dodok-openclaw-plugin-${PLUGIN_VERSION}.tgz`);
 const OPENCLAW_DEV_STATE = join(process.env["HOME"] ?? "", ".openclaw-dev");
 const OPENCLAW_NODE_BIN =
   process.env["OPENCLAW_DEV_NODE_BIN"] ??

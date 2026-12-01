@@ -62,7 +62,11 @@ type StatusOver = {
   /** 참이면 Gateway 가 하나도 없다 */
   noGateway?: boolean;
   /** 첫 Gateway 의 머리 칸(승인 대기 등) */
-  first?: Partial<Pick<GatewaySetup, "name" | "url" | "enabled" | "approved" | "update">>;
+  first?: Partial<Pick<GatewaySetup, "name" | "url" | "enabled" | "approved" | "update" | "pluginNpm">>;
+  /** 서버가 고른 npm 판(플러그인 npm 배포 D6) — 없으면 칸이 없다(옛 서버) */
+  pluginRelease?: SetupStatus["pluginRelease"];
+  /** 첫 Gateway 의 프로토콜 거절 기록 */
+  rejected?: GatewaySetup["bridge"]["rejected"];
   /** 첫 Gateway 뒤에 이어 붙일 Gateway(`gatewayOf`) */
   moreGateways?: GatewaySetup[];
   runners?: Partial<SetupStatus["runners"]>;
@@ -113,13 +117,18 @@ export function statusOf(over: StatusOver = {}): SetupStatus {
       pairing: null,
       ...over.gateway,
     },
-    bridge: { state: plugin ? "connected" : "down", plugin },
+    bridge: {
+      state: plugin ? "connected" : "down",
+      plugin,
+      ...(over.rejected ? { rejected: over.rejected } : {}),
+    },
     pluginMatches: over.pluginMatches === undefined ? true : over.pluginMatches,
   };
   return {
     server: { version: "0.1.0", ...over.server },
     bridge: { publicUrl: PUBLIC_URL, ...over.bridge },
     pluginFile: over.pluginFile ?? { available: true, sha256: SHA_FILE, bundleSha256: SHA_A, bytes: 123_456 },
+    ...(over.pluginRelease ? { pluginRelease: over.pluginRelease } : {}),
     gateways: over.noGateway ? [] : [gateway, ...(over.moreGateways ?? [])],
     runners: { list: [], runnerFile: { available: false }, ...over.runners },
   };

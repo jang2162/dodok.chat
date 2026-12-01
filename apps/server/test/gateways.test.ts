@@ -9,6 +9,7 @@ import {
   IssueBridgeTokenResult,
   type BridgeTokenRecord,
   SetupStatus,
+  type PluginNpmRelease,
 } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -26,6 +27,7 @@ import { loadConfig } from "../src/config";
 import { agents, bridgeTokens, gateways } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { createLatestRunnerVersion } from "../src/modules/runners/latest";
+import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
 import {
   approveGateway,
   createGateway,
@@ -647,13 +649,21 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
   const OLD_BUNDLE = "1".repeat(64);
   let clockOffset = 0;
 
-  async function setup() {
+  async function setup(
+    release: PluginNpmRelease | null = null,
+    latestPlugin = createLatestPluginRelease({ fixed: release }),
+  ) {
     const dir = mkdtempSync(join(tmpdir(), "dodok-plugin-update-"));
     writeFileSync(join(dir, "dodok-openclaw-plugin-0.0.0.tgz"), tgz);
     const adapter = new FakeAdapter();
     const app = await bootTestApp(
       {},
-      { adapters: [adapter], pluginDirs: [dir], remoteUpdateClock: () => Date.now() + clockOffset },
+      {
+        adapters: [adapter],
+        pluginDirs: [dir],
+        remoteUpdateClock: () => Date.now() + clockOffset,
+        latestPlugin,
+      },
     );
     const owner = (await login(app)).headers;
     const plugin = (over: Record<string, unknown> = {}) =>
@@ -786,6 +796,118 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
     } finally {
       await t.close();
     }
+  });
+
+  describe("npm 갈래(플러그인 npm 배포 D3·D5·D6)", () => {
+    const RELEASE = {
+      version: "0.2.0",
+      integrity: "sha512-AAAA",
+      tarball: "https://registry.npmjs.org/@dodok/openclaw-plugin/-/openclaw-plugin-0.2.0.tgz",
+      minHostVersion: "2026.10.1",
+      pluginApi: ">=2026.9.4",
+    };
+    const npm = { version: "0.1.0", gatewayVersion: "2026.11.10", npmUpdate: true };
+
+    it("능력 npmUpdate 가 있으면 서버가 고른 판·무결성을 보내고, 그 판으로 다시 붙으면 진행이 사라진다", async () => {
+      const t = await setup(RELEASE);
+      try {
+        t.plugin(npm);
+        const res = await t.update();
+        expect(res.statusCode, res.body).toBe(202);
+        expect(t.adapter.calls.updatePlugin).toEqual([
+          { gatewayId: FAKE_GATEWAY_ID, npm: { version: "0.2.0", integrity: "sha512-AAAA" } },
+        ]);
+        expect(await t.status()).toMatchObject({ update: { state: "updating", targetVersion: "0.2.0" } });
+        // npm 판은 서버 번들과 sha 가 다르다 — 판으로 끝을 가른다
+        t.plugin({ ...npm, version: "0.2.0", connectedAt: new Date(Date.now() + 1000).toISOString() });
+        expect(await t.status()).toMatchObject({ update: null, pluginMatches: false });
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("능력이 없는 옛 플러그인(0.0.0)에는 npm 판이 있어도 서버 tgz(sha256) 갈래만 (Review Focus 5)", async () => {
+      const t = await setup(RELEASE);
+      try {
+        t.plugin({ gatewayVersion: "2026.11.10" });
+        expect((await t.update()).statusCode).toBe(202);
+        expect(t.adapter.calls.updatePlugin).toEqual([{ gatewayId: FAKE_GATEWAY_ID, sha256: sha(tgz) }]);
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("Gateway 판이 그 판의 minHostVersion 보다 낮으면 409 와 문구, 상태는 installable:false (Review Focus 4)", async () => {
+      const t = await setup(RELEASE);
+      try {
+        t.plugin({ ...npm, gatewayVersion: "2026.9.30" });
+        const res = await t.update();
+        expect(res.statusCode).toBe(409);
+        expect(res.json()).toMatchObject({
+          message: "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
+          details: { reason: "unsupported" },
+        });
+        expect(await t.status()).toMatchObject({
+          pluginNpm: {
+            installable: false,
+            reason: "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
+          },
+        });
+        expect(t.adapter.calls.updatePlugin).toEqual([]);
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("레지스트리 실패면 409 도 상태와 같이 「npm 최신 판을 알 수 없습니다 — …」 (맞는 판 없음이 아니다)", async () => {
+      const failing = createLatestPluginRelease({ fetch: async () => new Response("down", { status: 503 }) });
+      const t = await setup(null, failing);
+      try {
+        t.plugin(npm);
+        const unknown = "npm 최신 판을 알 수 없습니다 — 잠시 뒤 다시 보거나 서버와 같은 빌드로 설치하세요";
+        const res = await t.update();
+        expect(res.statusCode).toBe(409);
+        expect(res.json()).toMatchObject({ message: unknown, details: { reason: "unsupported" } });
+        expect(await t.status()).toMatchObject({ pluginNpm: { installable: false, reason: unknown } });
+        expect(t.adapter.calls.updatePlugin).toEqual([]);
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("Gateway 판을 세 수 꼴로 읽지 못하면 모르는 것과 같이 막지 않는다 — 설치 스크립트가 다시 대조한다", async () => {
+      const t = await setup(RELEASE);
+      try {
+        t.plugin({ ...npm, gatewayVersion: "dev" });
+        expect((await t.update()).statusCode).toBe(202);
+        expect(t.adapter.calls.updatePlugin).toEqual([
+          { gatewayId: FAKE_GATEWAY_ID, npm: { version: "0.2.0", integrity: "sha512-AAAA" } },
+        ]);
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("맞는 npm 판이 없으면 409 「이 서버와 맞는 npm 판이 없습니다 — …」, 이미 그 판이면 409", async () => {
+      const none = await setup(null);
+      try {
+        none.plugin(npm);
+        expect((await none.update()).json()).toMatchObject({
+          message: "이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요",
+        });
+        expect(none.adapter.calls.updatePlugin).toEqual([]);
+      } finally {
+        await none.close();
+      }
+      const same = await setup(RELEASE);
+      try {
+        same.plugin({ ...npm, version: "0.2.0" });
+        expect((await same.update()).json()).toMatchObject({ details: { reason: "invalid_version" } });
+        expect(same.adapter.calls.updatePlugin).toEqual([]);
+      } finally {
+        await same.close();
+      }
+    });
   });
 
   it("GET /gateways/:id/update — 그 Gateway 의 끝나지 않은 런 수(확인 대화상자)", async () => {
