@@ -97,7 +97,9 @@ export function buildSetupStatus(input: {
         ...(input.remoteUpdates
           ? { update: input.remoteUpdates.gatewayView(row.id, plugin, pluginFile?.bundleSha256 ?? null) }
           : {}),
-        ...(releaseView ? { pluginNpm: plugin ? npmGate(release?.value, plugin.gatewayVersion, release?.failed) : null } : {}),
+        ...(releaseView
+          ? { pluginNpm: plugin ? npmGate(release?.value, plugin.gatewayVersion, release?.failed) : null }
+          : {}),
       };
     }),
     runners: { list: input.runners, runnerFile: packedFile(input.runnerFile) },
