@@ -24,6 +24,18 @@ describe("check-pack — publish 전 꾸러미 확인", () => {
   it("번들 판이 package.json 판과 다르면 거른다", () => {
     expect(() => checkPack({ ...ok, bundle: 'const PLUGIN_VERSION = "0.0.9";' })).toThrow(/판본 0\.1\.0/);
   });
+  it("판은 PLUGIN_VERSION 자리로 대조한다 — 빌드 꼴은 지나고, 다른 곳의 같은 판 문자열로는 지나지 않는다", () => {
+    expect(() =>
+      checkPack({ ...ok, bundle: 'var PLUGIN_VERSION = true ? "0.1.0" : "0.0.0";' }),
+    ).not.toThrow();
+    expect(() =>
+      checkPack({
+        ...ok,
+        bundle: 'var LIB_VERSION = "0.1.0";\nvar PLUGIN_VERSION = true ? "0.0.9" : "0.0.0";',
+      }),
+    ).toThrow(/판본 0\.1\.0/);
+    expect(() => checkPack({ ...ok, bundle: 'var LIB_VERSION = "0.1.0";' })).toThrow(/판본 0\.1\.0/);
+  });
   it("브리지 프로토콜이 다르면 거른다", () => {
     expect(() => checkPack({ ...ok, bridgeProtocol: BRIDGE_PROTOCOL + 1 })).toThrow(/bridgeProtocol/);
     expect(() => checkPack({ ...ok, pkg: { ...ok.pkg, dodok: undefined } })).toThrow(/bridgeProtocol/);

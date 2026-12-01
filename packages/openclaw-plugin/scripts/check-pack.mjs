@@ -11,8 +11,13 @@ export function checkPack({ pkg, bundle, exists, bridgeProtocol }) {
   for (const file of pkg.files) {
     if (!exists(file)) fail(`${file} 가 없다`);
   }
-  if (!bundle.includes(JSON.stringify(pkg.version))) {
-    fail(`dist/index.js 에 판본 ${pkg.version} 이 없다 — 판본을 올린 뒤 다시 빌드하라`);
+  // 빌드의 define 이 넣는 PLUGIN_VERSION 자리(`var PLUGIN_VERSION = true ? "0.1.0" : …`)로 대조한다 — 번들 안 의존 라이브러리가 같은
+  // 판 문자열을 품어도 지나가지 않게
+  const built = /\bPLUGIN_VERSION\s*=\s*(?:true\s*\?\s*)?"([^"]*)"/.exec(bundle)?.[1];
+  if (built !== pkg.version) {
+    fail(
+      `dist/index.js 에 판본 ${pkg.version} 이 없다(PLUGIN_VERSION ${built ?? "없음"}) — 판본을 올린 뒤 다시 빌드하라`,
+    );
   }
   if (pkg.dodok?.bridgeProtocol !== bridgeProtocol) {
     fail(
