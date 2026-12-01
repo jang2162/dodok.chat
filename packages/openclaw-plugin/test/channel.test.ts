@@ -1,5 +1,11 @@
 // channel.ts 는 SDK 를 import 한다 — 여기서는 핀 SDK(openclaw)의 실제 route 빌더를 그대로 부른다
-import { CONVERSATION_ONLY_REASON, type InboundDeliver, type OutboundMessage } from "@dodok/shared";
+import {
+  BRIDGE_PROTOCOL,
+  BridgeHello,
+  CONVERSATION_ONLY_REASON,
+  type InboundDeliver,
+  type OutboundMessage,
+} from "@dodok/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BridgeClient } from "../src/bridge-client";
 import {
@@ -13,6 +19,7 @@ import { resolveStableChannelMessageIngress } from "openclaw/plugin-sdk/channel-
 import {
   continuingSession,
   DODOK_BRIDGE_CAPABILITIES,
+  pluginHello,
   DODOK_COMMAND_INGRESS,
   dodokChannelPlugin,
   dodokIngressConversation,
@@ -296,7 +303,21 @@ describe("hello capabilities", () => {
       "remoteUpdate",
       "threadUpdates",
       "outOfScope",
+      "npmUpdate",
     ]);
+  });
+
+  it("hello 는 빌드된 브리지 프로토콜과 npm 갈래 능력을 싣는다(플러그인 npm 배포 D3·D6)", () => {
+    const hello = pluginHello({ gatewayVersion: "2026.11.10", remoteUpdate: true });
+    expect(hello).toMatchObject({
+      pluginId: "dodok",
+      protocol: BRIDGE_PROTOCOL,
+      gatewayVersion: "2026.11.10",
+      remoteUpdate: true,
+    });
+    expect(hello.capabilities).toContain("npmUpdate");
+    expect(BridgeHello.parse(hello).protocol).toBe(1);
+    expect(hello).not.toHaveProperty("lastUpdate");
   });
 
   it("hello capabilities include commands", () => {
