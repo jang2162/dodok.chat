@@ -112,7 +112,8 @@
 - **처음 설치(D2)** — 설치 스크립트는 부팅 때 한 번이 아니라 요청마다 렌더한다(서버가 고른 판이 바뀐다). 품은 tgz 가 없어도 npm 판이 있으면 200(npm 갈래만). npm 갈래는 6번의 번들 sha256 대조를 건너뛴다. `openclaw --version` 을 읽지 못하면 멈춘다.
 - **프로토콜 거절 알림(D4·D6)** — 운영 사건이 아니라 그 Gateway 연결 상세의 상태 `bridge.rejected {version, protocol, at}` 로 남긴다(맞는 hello 가 붙으면 사라지는 상태라서). 브리지는 `PROTOCOL_MISMATCH` 로 답하고 끊는다.
 - **상태 응답** — `SetupStatus.pluginRelease`(available·none·unknown), `gateways[].pluginNpm {installable, reason}`, `bridge.plugin.npmUpdate`, `bridge.rejected`. 문구 상수는 shared.
-- **npm 갈래 플러그인 + 맞는 판 없음/모름** — 서버 tgz 로 대신 보내지 않고 409(문구). 같은·낮은 판이면 409 `invalid_version`.
+- **npm 갈래 플러그인 + 맞는 판 없음/모름** — 서버 tgz 로 대신 보내지 않고 409(문구). 레지스트리 실패면 상태 응답과 같은 `npmGate` 로 「최신 판을 알 수 없습니다」 쪽 문구다. 같은·낮은 판이면 409 `invalid_version`.
+- **읽지 못하는 Gateway 판(D6)** — 플러그인이 보낸 `gatewayVersion` 이 세 수 꼴(`N.N.N`, 꼬리 `-…`·`+…` 허용)이 아니면 없는 것과 같이 막지 않는다(`releaseInstallableOn`). 설치 스크립트가 `openclaw --version` 으로 다시 대조한다.
 - **업데이트 끝 판정** — 「목표 판으로 다시 붙음」도 끝으로 친다(npm 판은 서버 번들 sha 와 다르다).
 - **꾸러미(D1)** — `openclaw` 는 `devDependencies` 에만(`peerDependencies` 면 npm 7+ 가 SDK 를 받아 깐다), `check-pack.mjs` 가 꾸러미 의존의 `openclaw` 를 거른다. `check-pack` 은 shared `BRIDGE_PROTOCOL` 을 `common.ts` 줄에서 읽는다(node 가 shared TS 를 바로 import 하지 못한다).
 - **릴리스 노트** — 별도 스크립트 없이 워크플로 안에서, `--latest=false`(러너 릴리스가 「Latest」를 쥔다).

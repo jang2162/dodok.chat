@@ -90,12 +90,15 @@ export function satisfiesMinimum(version: string, min: string): boolean {
   return true;
 }
 
-/** 그 판을 이 Gateway 판에 깔 수 있나(D6) — minHostVersion·pluginApi 를 다 본다. Gateway 판을 모르면(옛 플러그인) 막지 않는다 */
+/**
+ * 그 판을 이 Gateway 판에 깔 수 있나(D6) — minHostVersion·pluginApi 를 다 본다. Gateway 판을 모르거나(옛 플러그인) 세 수 꼴로 읽지
+ * 못하면 막지 않는다 — 설치 스크립트가 `openclaw --version` 으로 다시 대조한다
+ */
 export function releaseInstallableOn(
   release: { minHostVersion?: string; pluginApi?: string },
   gatewayVersion: string | null,
 ): boolean {
-  if (gatewayVersion === null) return true;
+  if (gatewayVersion === null || !NUMERIC_VERSION.test(gatewayVersion.trim())) return true;
   for (const min of [release.minHostVersion, release.pluginApi])
     if (min !== undefined && !satisfiesMinimum(gatewayVersion, min)) return false;
   return true;

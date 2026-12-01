@@ -109,6 +109,11 @@ describe("releaseInstallableOn — 그 판을 이 Gateway 판에 깔 수 있나(
     expect(releaseInstallableOn(release, null)).toBe(true);
     expect(releaseInstallableOn({}, "2026.1.1")).toBe(true);
   });
+  it("세 수 꼴로 읽지 못하는 Gateway 판은 모르는 것과 같이 막지 않는다 — 설치 스크립트가 다시 대조한다", () => {
+    expect(releaseInstallableOn(release, "dev")).toBe(true);
+    expect(releaseInstallableOn(release, "OpenClaw 2026.9.30 (6ea542f)")).toBe(true);
+    expect(releaseInstallableOn(release, "2026.9.30-beta.1")).toBe(false);
+  });
   it("문구", () => {
     expect(gatewayTooOldMessage("2026.9.30")).toBe(
       "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
