@@ -97,20 +97,24 @@ export function buildSetupStatus(input: {
         ...(input.remoteUpdates
           ? { update: input.remoteUpdates.gatewayView(row.id, plugin, pluginFile?.bundleSha256 ?? null) }
           : {}),
-        ...(releaseView ? { pluginNpm: plugin ? npmGate(release?.value, plugin.gatewayVersion) : null } : {}),
+        ...(releaseView ? { pluginNpm: plugin ? npmGate(release?.value, plugin.gatewayVersion, release?.failed) : null } : {}),
       };
     }),
     runners: { list: input.runners, runnerFile: packedFile(input.runnerFile) },
   };
 }
 
-/** 서버가 고른 npm 판을 그 Gateway 에 깔 수 있나 — 맞는 판이 없거나 모르면 깔 수 없고, Gateway 판이 낮으면 그 문구(D6) */
+/**
+ * 서버가 고른 npm 판을 그 Gateway 에 깔 수 있나 — 맞는 판이 없거나 모르면 깔 수 없고, Gateway 판이 낮으면 그 문구(D6).
+ * failed 는 레지스트리 실패(null 이어도 「맞는 판 없음」이 아니라 「모름」) — 상태 응답과 원격 업데이트 409 가 같은 문구를 쓴다
+ */
 export function npmGate(
   release: PluginNpmRelease | null | undefined,
   gatewayVersion: string | null,
+  failed?: boolean,
 ): { installable: boolean; reason: string | null } {
-  if (release === null) return { installable: false, reason: PLUGIN_NPM_NONE_MESSAGE };
-  if (release === undefined) return { installable: false, reason: PLUGIN_NPM_UNKNOWN_MESSAGE };
+  if (release === null && !failed) return { installable: false, reason: PLUGIN_NPM_NONE_MESSAGE };
+  if (!release) return { installable: false, reason: PLUGIN_NPM_UNKNOWN_MESSAGE };
   if (!releaseInstallableOn(release, gatewayVersion))
     return { installable: false, reason: gatewayTooOldMessage(gatewayVersion ?? "") };
   return { installable: true, reason: null };

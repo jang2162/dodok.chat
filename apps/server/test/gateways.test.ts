@@ -649,7 +649,10 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
   const OLD_BUNDLE = "1".repeat(64);
   let clockOffset = 0;
 
-  async function setup(release: PluginNpmRelease | null = null) {
+  async function setup(
+    release: PluginNpmRelease | null = null,
+    latestPlugin = createLatestPluginRelease({ fixed: release }),
+  ) {
     const dir = mkdtempSync(join(tmpdir(), "dodok-plugin-update-"));
     writeFileSync(join(dir, "dodok-openclaw-plugin-0.0.0.tgz"), tgz);
     const adapter = new FakeAdapter();
@@ -659,7 +662,7 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
         adapters: [adapter],
         pluginDirs: [dir],
         remoteUpdateClock: () => Date.now() + clockOffset,
-        latestPlugin: createLatestPluginRelease({ fixed: release }),
+        latestPlugin,
       },
     );
     const owner = (await login(app)).headers;
@@ -851,6 +854,35 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
           },
         });
         expect(t.adapter.calls.updatePlugin).toEqual([]);
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("레지스트리 실패면 409 도 상태와 같이 「npm 최신 판을 알 수 없습니다 — …」 (맞는 판 없음이 아니다)", async () => {
+      const failing = createLatestPluginRelease({ fetch: async () => new Response("down", { status: 503 }) });
+      const t = await setup(null, failing);
+      try {
+        t.plugin(npm);
+        const unknown = "npm 최신 판을 알 수 없습니다 — 잠시 뒤 다시 보거나 서버와 같은 빌드로 설치하세요";
+        const res = await t.update();
+        expect(res.statusCode).toBe(409);
+        expect(res.json()).toMatchObject({ message: unknown, details: { reason: "unsupported" } });
+        expect(await t.status()).toMatchObject({ pluginNpm: { installable: false, reason: unknown } });
+        expect(t.adapter.calls.updatePlugin).toEqual([]);
+      } finally {
+        await t.close();
+      }
+    });
+
+    it("Gateway 판을 세 수 꼴로 읽지 못하면 모르는 것과 같이 막지 않는다 — 설치 스크립트가 다시 대조한다", async () => {
+      const t = await setup(RELEASE);
+      try {
+        t.plugin({ ...npm, gatewayVersion: "dev" });
+        expect((await t.update()).statusCode).toBe(202);
+        expect(t.adapter.calls.updatePlugin).toEqual([
+          { gatewayId: FAKE_GATEWAY_ID, npm: { version: "0.2.0", integrity: "sha512-AAAA" } },
+        ]);
       } finally {
         await t.close();
       }

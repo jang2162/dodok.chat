@@ -233,7 +233,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
       let payload: PluginUpdate;
       if (plugin.npmUpdate) {
         const release = await ctx.latestPlugin.get();
-        const gate = npmGate(release, plugin.gatewayVersion);
+        const gate = npmGate(release, plugin.gatewayVersion, ctx.latestPlugin.peek().failed);
         if (!release || !gate.installable)
           throw apiError("CONFLICT", gate.reason ?? PLUGIN_NPM_NONE_MESSAGE, { reason: "unsupported" });
         if (!(compareVersions(release.version, plugin.version) > 0))
