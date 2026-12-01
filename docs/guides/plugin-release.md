@@ -13,7 +13,7 @@ OpenClaw 채널 플러그인(`packages/openclaw-plugin`)을 npm 패키지 `@dodo
 
 ## npm 쪽 사전 준비 (사람 몫, 한 번)
 
-조직 `dodok`·`NPM_TOKEN` 시크릿·공개 저장소는 러너와 같다(`docs/guides/runner-release.md` 「npm 쪽 사전 준비」). 다른 점은 하나 — trusted publisher 는 패키지마다 등록한다. 첫 판은 `NPM_TOKEN` 으로 올리고, 올라간 뒤 npmjs.com 의 `@dodok/openclaw-plugin` → Settings → Trusted Publisher 에 저장소 `jang2162/dodok.chat`, 워크플로 파일 `plugin-publish.yml` 을 등록한다.
+조직 `dodok`·`NPM_TOKEN` 시크릿·공개 저장소는 러너와 같다(`docs/guides/runner-release.md` 「npm 쪽 사전 준비」). 다른 점은 하나 — trusted publisher 는 패키지마다 등록한다. 첫 판은 trusted publisher 를 등록할 자리가 없어 CI 로 못 올린다. **0.1.0 은 2026-12-01 에 사람이 로컬에서 `npm login` 뒤 `pnpm -F @dodok/openclaw-plugin publish --no-git-checks --access public` 로 올렸다** — 그래서 0.1.0 에는 provenance·`plugin-v0.1.0` 태그·GitHub 릴리스가 없다(태그를 밀면 워크플로가 같은 판을 다시 올리려다 `E409`). 같은 날 npmjs.com 의 `@dodok/openclaw-plugin` → Settings → Trusted Publisher 에 저장소 `jang2162/dodok.chat`, 워크플로 파일 `plugin-publish.yml`(environment 비움)을 등록했으므로 **0.1.1 부터는 태그만 민다** — 저장소에 `NPM_TOKEN` 시크릿은 없다. 첫 릴리스 노트는 앞 `plugin-v*` 태그가 없어 저장소 처음부터 센다 — 길면 `gh release edit` 로 줄인다.
 
 ## 배포 절차
 
