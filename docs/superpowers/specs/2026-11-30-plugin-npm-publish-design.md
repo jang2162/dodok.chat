@@ -110,7 +110,7 @@
 - **판 고르기(D6)** — shared `selectPluginRelease`(`packages/shared/src/plugin-npm/index.ts`)가 메타의 `versions[*]` 에서 `dodok.bridgeProtocol` 이 같고 프리릴리스가 아니며 `dist.tarball` 이 `https://registry.npmjs.org/` 아래이고 `dist.integrity` 가 sha512 인 가장 높은 판을 고른다. 서버는 `apps/server/src/modules/setup/plugin-latest.ts` 로 1시간 쥔다 — 러너 `latest.ts` 를 `createHeldRegistryValue` 로 일반화해 둘이 같은 쥐기를 쓴다. 「맞는 판 없음」(null)은 실패가 아니라 1시간 쥔다.
 - **플러그인 쪽 받기(D3·D8)** — 메타 전체 대신 그 판의 문서(`…/@dodok%2fopenclaw-plugin/<판>`)를 받는다(작고 브리지 ack 상한 안에 든다). tarball 은 리다이렉트를 따르지 않는다. 레지스트리로는 토큰을 보내지 않는다.
 - **처음 설치(D2)** — 설치 스크립트는 부팅 때 한 번이 아니라 요청마다 렌더한다(서버가 고른 판이 바뀐다). 품은 tgz 가 없어도 npm 판이 있으면 200(npm 갈래만). npm 갈래는 6번의 번들 sha256 대조를 건너뛴다. `openclaw --version` 을 읽지 못하면 멈춘다.
-- **프로토콜 거절 알림(D4·D6)** — 운영 사건이 아니라 그 Gateway 연결 상세의 상태 `bridge.rejected {version, protocol, at}` 로 남긴다(맞는 hello 가 붙으면 사라지는 상태라서). 브리지는 `PROTOCOL_MISMATCH` 로 답하고 끊는다.
+- **프로토콜 거절 알림(D4·D6)** — 운영 사건이 아니라 그 Gateway 연결 상세의 상태 `bridge.rejected {version, protocol, at}` 로 남긴다(맞는 hello 가 붙으면 사라지는 상태라서). 브리지는 `PROTOCOL_MISMATCH` 로 답하고 끊는다. 플러그인은 백오프 상한(10초)마다 다시 붙으므로 같은 판·프로토콜의 거듭 거절은 `at` 만 바꾸고 warn·상태 방출은 첫 거절에만 한다. hello 전에 끝난 연결의 끊김도 상태를 방출하지 않는다.
 - **상태 응답** — `SetupStatus.pluginRelease`(available·none·unknown), `gateways[].pluginNpm {installable, reason}`, `bridge.plugin.npmUpdate`, `bridge.rejected`. 문구 상수는 shared.
 - **npm 갈래 플러그인 + 맞는 판 없음/모름** — 서버 tgz 로 대신 보내지 않고 409(문구). 레지스트리 실패면 상태 응답과 같은 `npmGate` 로 「최신 판을 알 수 없습니다」 쪽 문구다. 같은·낮은 판이면 409 `invalid_version`.
 - **읽지 못하는 Gateway 판(D6)** — 플러그인이 보낸 `gatewayVersion` 이 세 수 꼴(`N.N.N`, 꼬리 `-…`·`+…` 허용)이 아니면 없는 것과 같이 막지 않는다(`releaseInstallableOn`). 설치 스크립트가 `openclaw --version` 으로 다시 대조한다.

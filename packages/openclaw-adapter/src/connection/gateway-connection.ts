@@ -775,6 +775,16 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
     },
 
     onPluginRejected(hello) {
+      // 거절된 플러그인은 서버가 올라갈 때까지 백오프 상한(10초)마다 다시 붙는다 — 같은 판·프로토콜이면 at 만 바꾸고 warn·상태 방출은
+      // 첫 거절에만(하루 8천여 줄을 막는다)
+      if (
+        rejectedHello &&
+        rejectedHello.version === hello.version &&
+        rejectedHello.protocol === hello.protocol
+      ) {
+        rejectedHello = { ...rejectedHello, at: new Date().toISOString() };
+        return;
+      }
       logger.warn(
         {
           pluginVersion: hello.version,
@@ -788,7 +798,8 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
     },
 
     onPluginClose(session) {
-      deps.onDetailChange();
+      // hello 전에 끝난 연결(프로토콜 거절 등)은 상세에 나온 적이 없다 — 방출하지 않는다
+      if (session.hello) deps.onDetailChange();
       // 새 연결이 이전 연결을 교체할 때는 down 을 거치지 않는다
       if (session.closeReason === "replaced") return;
       if (!view.current()) setBridgeState("down");
