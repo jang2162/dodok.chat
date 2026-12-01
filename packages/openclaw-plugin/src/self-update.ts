@@ -28,7 +28,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, join } from "node:path";
 import {
   isRegistryTarball,
   NpmIntegrity,
@@ -278,13 +278,50 @@ export function launchCommand(opts: {
 export type Fetcher = (
   url: string,
   init: { headers: Record<string, string>; signal: AbortSignal; redirect?: "error" },
-) => Promise<{ status: number; arrayBuffer: () => Promise<ArrayBuffer> }>;
+) => Promise<{
+  status: number;
+  arrayBuffer: () => Promise<ArrayBuffer>;
+  /** 있으면 상한을 세며 흘려 읽는다(fetch 의 Response) — 없으면 arrayBuffer 뒤에 크기를 본다 */
+  body?: ReadableStream<Uint8Array> | null;
+}>;
 
 export const NPM_UNREACHABLE_MESSAGE = "npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요";
 export const NPM_INTEGRITY_MESSAGE =
   "받은 파일이 서버가 알려 준 무결성과 다릅니다 — 설치하지 않았습니다(Gateway 는 그대로)";
 export const NPM_TARBALL_HOST_MESSAGE = "npm 메타의 받을 주소가 registry.npmjs.org 가 아닙니다";
 const NPM_TGZ_NAME = "dodok-openclaw-plugin.tgz";
+/**
+ * npm tarball 크기 상한 — 0.1.0 꾸러미가 약 240 KB(번들 1.3 MB 를 gzip)라 그 60배 넘게 넉넉히 16 MiB. 받는 호스트는 registry.npmjs.org 로
+ * 고정이지만 Gateway 프로세스 메모리에 통째로 받으므로 끝없는 응답은 끊는다
+ */
+export const NPM_TGZ_MAX_BYTES = 16 * 1024 * 1024;
+export const npmTooLargeMessage = (maxBytes: number) =>
+  `npm 에서 받은 파일이 상한(${Math.round(maxBytes / 1024)} KiB)을 넘습니다 — 설치하지 않았습니다(Gateway 는 그대로)`;
+
+class TooLargeError extends Error {}
+
+/** 상한을 세며 읽는다 — 넘으면 TooLargeError(흘려 읽을 수 있으면 넘는 순간 끊는다) */
+async function readCapped(response: Awaited<ReturnType<Fetcher>>, maxBytes: number): Promise<Buffer> {
+  if (!response.body) {
+    const whole = Buffer.from(await response.arrayBuffer());
+    if (whole.length > maxBytes) throw new TooLargeError();
+    return whole;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new TooLargeError();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
 
 /**
  * npm 판 하나를 받아 dir 에 쓴다 — 그 판의 메타(`PLUGIN_NPM_META_URL/<판>`)에서 dist.tarball 을 읽고(registry.npmjs.org 아래가 아니면
@@ -296,8 +333,11 @@ export async function fetchNpmPluginTgz(input: {
   integrity: string;
   dir: string;
   fetch?: Fetcher;
+  /** 시험만 바꾼다 */
+  maxBytes?: number;
 }): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
   const get = input.fetch ?? (fetch as unknown as Fetcher);
+  const maxBytes = input.maxBytes ?? NPM_TGZ_MAX_BYTES;
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   let tarball: unknown;
   let body: Buffer;
@@ -319,8 +359,9 @@ export async function fetchNpmPluginTgz(input: {
     const response = await get(tarball, { headers: {}, signal, redirect: "error" });
     if (response.status !== 200)
       return { ok: false, message: `${NPM_UNREACHABLE_MESSAGE}(HTTP ${response.status})` };
-    body = Buffer.from(await response.arrayBuffer());
+    body = await readCapped(response, maxBytes);
   } catch (error) {
+    if (error instanceof TooLargeError) return { ok: false, message: npmTooLargeMessage(maxBytes) };
     const name = error instanceof Error ? error.name : "";
     return {
       ok: false,
@@ -392,18 +433,19 @@ function openclawCommand(
   throw new PrepareError("openclaw 명령을 찾지 못했습니다 — Gateway 는 그대로입니다");
 }
 
-/** 1·2. 받기와 대조 — 서버 tgz 는 토큰을 이 fetch 의 헤더로만, npm 은 토큰 없이 레지스트리에서 */
-async function downloadVerified(opts: StartPluginUpdateOptions, tgz: string): Promise<void> {
+/** 1·2. 받기와 대조 — 서버 tgz 는 토큰을 이 fetch 의 헤더로만, npm 은 토큰 없이 레지스트리에서. 대조한 파일의 경로를 준다 */
+async function downloadVerified(opts: StartPluginUpdateOptions, dir: string): Promise<string> {
   if ("npm" in opts) {
     const result = await fetchNpmPluginTgz({
       version: opts.npm.version,
       integrity: opts.npm.integrity,
-      dir: dirname(tgz),
+      dir,
       ...(opts.fetch ? { fetch: opts.fetch } : {}),
     });
     if (!result.ok) throw new PrepareError(result.message);
-    return;
+    return result.path;
   }
+  const tgz = join(dir, NPM_TGZ_NAME);
   const url = `${opts.bridgeOrigin}/api/v1/setup/plugin.tgz`;
   let response: Awaited<ReturnType<Fetcher>>;
   let body: Buffer;
@@ -429,6 +471,7 @@ async function downloadVerified(opts: StartPluginUpdateOptions, tgz: string): Pr
       "받은 파일의 sha256 이 서버가 알린 값과 다릅니다 — 설치하지 않았습니다(Gateway 는 그대로)",
     );
   writeFileSync(tgz, body, { mode: 0o600 });
+  return tgz;
 }
 
 /** 3. Gateway 가 서비스인가 — 아니면 내린 뒤 gateway start 로 다시 올릴 수 없다 */
@@ -495,8 +538,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
   try {
     // 받은 파일은 상태 디렉터리 안 0700 임시 디렉터리에 — 스크립트가 끝나면 지운다
     tmpDir = mkdtempSync(join(paths.dir, "download-"));
-    const tgz = join(tmpDir, NPM_TGZ_NAME);
-    await downloadVerified(opts, tgz);
+    const tgz = await downloadVerified(opts, tmpDir);
     await ensureService(opts, exists);
     writeFileSync(
       paths.script,

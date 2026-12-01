@@ -24,6 +24,8 @@ import {
   LAUNCH_FAILED_MESSAGE,
   type LaunchSpec,
   fetchNpmPluginTgz,
+  NPM_TGZ_MAX_BYTES,
+  npmTooLargeMessage,
   launchCommand,
   LOCK_STALE_MS,
   nodeLauncher,
@@ -465,6 +467,54 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
     expect(existsSync(join(dir, "dodok-openclaw-plugin.tgz"))).toBe(false);
   });
 
+  it("tarball 이 크기 상한을 넘으면 받다가 끊고 상한 문구, 파일을 남기지 않는다 — 흘려 읽기와 통째 읽기 둘 다", async () => {
+    const big = "x".repeat(64);
+    const streamed: Fetcher = async (url, init) => {
+      const plain = await registry([], { body: big })(url, init);
+      if (url === META_URL) return plain;
+      let pulls = 0;
+      return {
+        ...plain,
+        // 끝없는 응답 — 상한을 넘는 순간 끊지 않으면 이 시험이 끝나지 않는다
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) {
+            pulls += 1;
+            controller.enqueue(new TextEncoder().encode(big));
+            if (pulls > 1000) controller.close();
+          },
+        }),
+      };
+    };
+    for (const fetcher of [streamed, registry([], { body: big })]) {
+      const dir = temp();
+      const result = await fetchNpmPluginTgz({
+        version: VERSION,
+        integrity: INTEGRITY,
+        dir,
+        fetch: fetcher,
+        maxBytes: 32,
+      });
+      expect(result).toEqual({ ok: false, message: npmTooLargeMessage(32) });
+      expect(existsSync(join(dir, "dodok-openclaw-plugin.tgz"))).toBe(false);
+    }
+    // 상한 안이면 그대로 받는다(흘려 읽기)
+    const exact: Fetcher = async (url, init) => {
+      const plain = await registry([])(url, init);
+      if (url === META_URL) return plain;
+      return { ...plain, body: new Blob([TGZ]).stream() };
+    };
+    expect(
+      await fetchNpmPluginTgz({
+        version: VERSION,
+        integrity: INTEGRITY,
+        dir: temp(),
+        fetch: exact,
+        maxBytes: TGZ.length,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(NPM_TGZ_MAX_BYTES).toBe(16 * 1024 * 1024);
+  });
+
   it("시간 초과·연결 실패 — 닿지 못함 문구", async () => {
     for (const error of [
       Object.assign(new Error("t"), { name: "TimeoutError" }),
@@ -517,7 +567,10 @@ describe("npm 갈래 — registry.npmjs.org 에서 받아 서버가 준 무결�
     expect(seen.launched).toHaveLength(1);
     const paths = updatePaths(state);
     const [download] = readdirSync(paths.dir).filter((n) => n.startsWith("download-"));
-    const tgz = join(paths.dir, download!, "dodok-openclaw-plugin.tgz");
+    // 스크립트가 가리키는 것은 받아 대조한 그 파일이다(이름을 가정하지 않는다 — 받기가 돌려준 경로)
+    const [received] = readdirSync(join(paths.dir, download!));
+    const tgz = join(paths.dir, download!, received!);
+    expect(readFileSync(tgz, "utf8")).toBe(TGZ);
     expect(readFileSync(paths.script, "utf8")).toContain(`dodok_tgz='${tgz}'`);
     expect(readFileSync(paths.script, "utf8")).not.toContain(TOKEN);
   });
