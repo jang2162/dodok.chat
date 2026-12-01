@@ -96,6 +96,7 @@ import {
 } from "./modules/runners/projects.routes";
 import { registerRunnerRoutes, runnerServerUrl } from "./modules/runners/routes";
 import { createLatestRunnerVersion, type LatestRunnerVersion } from "./modules/runners/latest";
+import { createLatestPluginRelease, type LatestPluginRelease } from "./modules/setup/plugin-latest";
 import { createRemoteUpdates, createRunnerUpdateQueue } from "./modules/connections/remote-updates";
 import { runnerAgentDefinition } from "./modules/runners/definition";
 import { readRunnerFile, runnerDirCandidates } from "./modules/runners/runner-file";
@@ -174,6 +175,8 @@ export type AppDeps = {
   pluginDirs?: string[];
   /** npm @dodok/runner latest(원격 업데이트 스펙 U2) — 기본은 레지스트리에 묻는다. 테스트·dev:fake 는 고정 값을 준다 */
   latestRunner?: LatestRunnerVersion;
+  /** npm @dodok/openclaw-plugin 중 이 서버와 프로토콜이 맞는 가장 새 판(플러그인 npm 배포 D6) — 테스트·dev:fake 는 고정 값을 준다 */
+  latestPlugin?: LatestPluginRelease;
   /** 원격 업데이트 진행의 벽시계 — hello 의 connectedAt(ISO)과 견준다. 기본 Date.now */
   remoteUpdateClock?: () => number;
   /**
@@ -739,6 +742,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     const latestRunner = deps.latestRunner ?? createLatestRunnerVersion({});
     // 부팅 때 한 번 미리 — 첫 러너 목록부터 「최신」이 있게(리뷰 L2). 실패는 null 로 쥔다
     void latestRunner.get();
+    const latestPlugin = deps.latestPlugin ?? createLatestPluginRelease({});
+    void latestPlugin.get();
     const remoteUpdates = createRemoteUpdates({ now: deps.remoteUpdateClock ?? Date.now });
     // 「업데이트 대기」(러너 봇 2부 스펙 T16) — 런이 끝나거나 러너가 다시 붙을 때 판정해 웹 「업데이트」와 같은 요청을 보낸다
     const updateQueue = createRunnerUpdateQueue({

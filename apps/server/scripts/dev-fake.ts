@@ -76,6 +76,7 @@ import {
   RUNNER_NO_DRIVER_REASON,
   RunnerRootId,
   type TeamRole,
+  type PluginNpmRelease,
 } from "@dodok/shared";
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { pluginDirCandidates, readPluginFile } from "../src/modules/setup/plugin-file";
@@ -116,6 +117,7 @@ import {
 } from "../src/modules/agents/service";
 import { hasGateways } from "../src/adapters/types";
 import { getGatewayRow } from "../src/modules/gateways/service";
+import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
 import { createProject, listProjects } from "../src/modules/runners/projects";
 import { acceptInvite, normalizeEmail } from "../src/modules/members/accept";
 import { issueInvite } from "../src/modules/members/invites";
@@ -467,6 +469,14 @@ export const DEV_FAKE_HOME_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
 });
 /** dev:fake 가 알리는 npm @dodok/runner latest — 훅 remote-update 의 latest 로 바꾼다(null 이면 「최신을 알 수 없음」) */
 export const DEV_FAKE_RUNNER_LATEST = "0.9.0";
+/** 플러그인 npm 판 흉내(플러그인 npm 배포 D6) — 이 서버와 프로토콜이 맞는 판. 무결성은 흉내 값(설치 스크립트가 실제로 받지 않는다) */
+export const DEV_FAKE_PLUGIN_RELEASE: PluginNpmRelease = {
+  version: "0.1.0",
+  integrity: `sha512-${"A".repeat(86)}==`,
+  tarball: "https://registry.npmjs.org/@dodok/openclaw-plugin/-/openclaw-plugin-0.1.0.tgz",
+  minHostVersion: "2026.9.4",
+  pluginApi: ">=2026.9.4",
+};
 /** 가짜 러너·플러그인이 업데이트를 받아들인 뒤 다시 붙기까지 */
 const DEV_FAKE_UPDATE_RESTART_MS = 1_500;
 const DEV_FAKE_BODY_MAX = 16 * 1024;
@@ -2153,6 +2163,8 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
         get: async () => remoteUpdate.latest,
         peek: () => ({ value: remoteUpdate.latest, fresh: true }),
       },
+      // 플러그인 npm 판도 레지스트리에 묻지 않는다 — 이 서버와 프로토콜이 맞는 판 하나(플러그인 npm 배포 D6)
+      latestPlugin: createLatestPluginRelease({ fixed: DEV_FAKE_PLUGIN_RELEASE }),
     });
     // main.ts 와 같다 — 운영 화면 「직전 종료」가 null 로만 보이지 않게
     runState = startRunState(runStateDir, app.ops, app.logger);
