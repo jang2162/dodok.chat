@@ -412,6 +412,15 @@ describe("renderLlmsTxt — 안내서 명령이 기대는 것", () => {
     expect(gateway).toContain("b".repeat(64));
   });
 
+  it("Gateway 절 — 스크립트의 npm 기본 갈래(registry.npmjs.org·무결성)와 서버 빌드 갈래(DODOK_PLUGIN_SOURCE=server)를 말한다(플러그인 npm 배포 D2·D8)", () => {
+    expect(gateway).toContain("registry.npmjs.org");
+    expect(gateway).toContain("DODOK_PLUGIN_SOURCE=server");
+    expect(gateway).toContain("npm 레지스트리에 닿지 못했습니다");
+    expect(gateway).toContain("서버와 다른 빌드입니다 — npm 판이면 정상입니다");
+    // AI 가 스스로 서버 빌드로 떨어지지 않는다 — 사람이 고른다
+    expect(gateway).toMatch(/사람에게[^\n]*DODOK_PLUGIN_SOURCE=server/);
+  });
+
   it("러너 5번 — 끝나지 않는 명령이라 「연결됨」을 보면 사람에게 넘긴다(러너가 실제로 찍는 말)", () => {
     const step5 = runner.slice(runner.indexOf("\n5. "));
     expect(step5).toContain("`연결됨`");

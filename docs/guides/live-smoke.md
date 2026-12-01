@@ -104,7 +104,7 @@ oc --dev config unset channels.dodok.channels     # 계정 default 는 그대로
 
 ```bash
 pnpm -F @dodok/openclaw-plugin run pack:plugin
-oc --dev plugins install packages/openclaw-plugin/dist/dodok-openclaw-plugin-0.0.0.tgz --force --accept-capabilities
+oc --dev plugins install "packages/openclaw-plugin/dist/dodok-openclaw-plugin-$(node -p 'require("./packages/openclaw-plugin/package.json").version').tgz" --force --accept-capabilities
 oc --dev plugins inspect dodok --json | jq '{status: .plugin.status, channelIds: .plugin.channelIds}'   # status "loaded"
 shasum -a 256 packages/openclaw-plugin/dist/index.js ~/.openclaw-dev/extensions/dodok/dist/index.js     # 둘이 같아야 한다
 ```

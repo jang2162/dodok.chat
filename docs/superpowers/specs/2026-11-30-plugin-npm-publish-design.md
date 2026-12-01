@@ -104,3 +104,16 @@
 - `latest` 쥐기를 러너와 함께 일반화할지(D3), 거절된 hello 를 어디에 보일지(D4).
 - 문서: `docs/guides/docker-deploy.md` 「[웹 → B] 플러그인 설치」·업데이트 절, `docs/manual/user-guide.md` 「연결」 절, `/llms.txt`(웹 지침 `docs/guideline/web/00-llms-txt.md` — 설치 방법이 바뀐다), plan.md 8장 완료 줄과 「이월」의 「플러그인 판 번호가 늘 `0.0.0`」 항목 닫기.
 - 실연: 로컬 dev Gateway(스크래치 openclaw CLI `--dev`, 런 0회)에서 npm 갈래 설치·업데이트를 재려면 실제 npm 판이 있어야 한다 — 로컬 레지스트리(verdaccio 등)나 `file:` 대체로 흉내 낼지 빌더가 정한다. 첫 실제 판은 사람이 태그를 민다.
+
+## 7. 구현과 맞춘 것 (2026-12-01)
+
+- **판 고르기(D6)** — shared `selectPluginRelease`(`packages/shared/src/plugin-npm/index.ts`)가 메타의 `versions[*]` 에서 `dodok.bridgeProtocol` 이 같고 프리릴리스가 아니며 `dist.tarball` 이 `https://registry.npmjs.org/` 아래이고 `dist.integrity` 가 sha512 인 가장 높은 판을 고른다. 서버는 `apps/server/src/modules/setup/plugin-latest.ts` 로 1시간 쥔다 — 러너 `latest.ts` 를 `createHeldRegistryValue` 로 일반화해 둘이 같은 쥐기를 쓴다. 「맞는 판 없음」(null)은 실패가 아니라 1시간 쥔다.
+- **플러그인 쪽 받기(D3·D8)** — 메타 전체 대신 그 판의 문서(`…/@dodok%2fopenclaw-plugin/<판>`)를 받는다(작고 브리지 ack 상한 안에 든다). tarball 은 리다이렉트를 따르지 않는다. 레지스트리로는 토큰을 보내지 않는다.
+- **처음 설치(D2)** — 설치 스크립트는 부팅 때 한 번이 아니라 요청마다 렌더한다(서버가 고른 판이 바뀐다). 품은 tgz 가 없어도 npm 판이 있으면 200(npm 갈래만). npm 갈래는 6번의 번들 sha256 대조를 건너뛴다. `openclaw --version` 을 읽지 못하면 멈춘다.
+- **프로토콜 거절 알림(D4·D6)** — 운영 사건이 아니라 그 Gateway 연결 상세의 상태 `bridge.rejected {version, protocol, at}` 로 남긴다(맞는 hello 가 붙으면 사라지는 상태라서). 브리지는 `PROTOCOL_MISMATCH` 로 답하고 끊는다.
+- **상태 응답** — `SetupStatus.pluginRelease`(available·none·unknown), `gateways[].pluginNpm {installable, reason}`, `bridge.plugin.npmUpdate`, `bridge.rejected`. 문구 상수는 shared.
+- **npm 갈래 플러그인 + 맞는 판 없음/모름** — 서버 tgz 로 대신 보내지 않고 409(문구). 같은·낮은 판이면 409 `invalid_version`.
+- **업데이트 끝 판정** — 「목표 판으로 다시 붙음」도 끝으로 친다(npm 판은 서버 번들 sha 와 다르다).
+- **꾸러미(D1)** — `openclaw` 는 `devDependencies` 에만(`peerDependencies` 면 npm 7+ 가 SDK 를 받아 깐다), `check-pack.mjs` 가 꾸러미 의존의 `openclaw` 를 거른다. `check-pack` 은 shared `BRIDGE_PROTOCOL` 을 `common.ts` 줄에서 읽는다(node 가 shared TS 를 바로 import 하지 못한다).
+- **릴리스 노트** — 별도 스크립트 없이 워크플로 안에서, `--latest=false`(러너 릴리스가 「Latest」를 쥔다).
+- **안 한 것** — `/llms.txt` 는 여전히 부팅 때 렌더한다(npm 판 값을 싣지 않고 스크립트의 두 갈래를 글로 말한다). 서버에 플러그인 파일이 없으면 그 절은 「서버에 파일이 없습니다」로 멈춘다 — npm 판만 있는 서버에서도 그렇다(이미지는 늘 파일을 품으므로 개발 서버에서만 난다).
