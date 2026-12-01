@@ -116,6 +116,7 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
     gatewayView(
       gatewayId: string,
       plugin: {
+        version?: string;
         connectedAt: string;
         bundleSha256: string | null;
         lastUpdate?: RemoteUpdateOutcome | null;
@@ -140,7 +141,11 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
           entries.set(key, failed);
           return toView(failed);
         }
-        if (serverBundleSha256 !== null && plugin.bundleSha256 === serverBundleSha256) {
+        // npm 갈래는 목표 판으로 붙으면 끝(npm 판은 서버 번들과 sha 가 다르다 — 플러그인 npm 배포 D4)
+        if (
+          (entry.targetVersion !== null && plugin.version === entry.targetVersion) ||
+          (serverBundleSha256 !== null && plugin.bundleSha256 === serverBundleSha256)
+        ) {
           entries.delete(key);
           return null;
         }

@@ -89,3 +89,24 @@ export function satisfiesMinimum(version: string, min: string): boolean {
   }
   return true;
 }
+
+/** 그 판을 이 Gateway 판에 깔 수 있나(D6) — minHostVersion·pluginApi 를 다 본다. Gateway 판을 모르면(옛 플러그인) 막지 않는다 */
+export function releaseInstallableOn(
+  release: { minHostVersion?: string; pluginApi?: string },
+  gatewayVersion: string | null,
+): boolean {
+  if (gatewayVersion === null) return true;
+  for (const min of [release.minHostVersion, release.pluginApi])
+    if (min !== undefined && !satisfiesMinimum(gatewayVersion, min)) return false;
+  return true;
+}
+
+// 화면·서버 응답이 같은 문구를 쓴다(스펙 그대로)
+export const PLUGIN_NPM_NONE_MESSAGE = "이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요";
+export const PLUGIN_NPM_UNKNOWN_MESSAGE =
+  "npm 최신 판을 알 수 없습니다 — 잠시 뒤 다시 보거나 서버와 같은 빌드로 설치하세요";
+export const PLUGIN_NPM_BUILD_NOTE = "서버와 다른 빌드입니다 — npm 판이면 정상입니다";
+export const gatewayTooOldMessage = (gatewayVersion: string) =>
+  `이 Gateway 판(${gatewayVersion})에는 깔 수 없습니다 — Gateway 를 올리세요`;
+export const pluginProtocolMismatchMessage = (pluginVersion: string) =>
+  `이 플러그인 판(${pluginVersion})은 서버와 프로토콜이 다릅니다 — 업데이트하거나 서버와 같은 빌드로 다시 설치하세요`;

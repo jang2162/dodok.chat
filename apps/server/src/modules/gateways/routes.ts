@@ -6,13 +6,16 @@
  */
 import {
   ApproveGatewayBody,
+  compareVersions,
   CreateGatewayBody,
   type DeleteGatewayResult,
   Id,
   type GatewayUpdatePreview,
   IssueBridgeTokenInput,
   type IssueBridgeTokenResult,
+  PLUGIN_NPM_NONE_MESSAGE,
   PLUGIN_UPDATE_DEADLINE_MS,
+  type PluginUpdate,
   type RemoteUpdateStarted,
   UpdateGatewayBody,
 } from "@dodok/shared";
@@ -36,6 +39,8 @@ import type { Logger } from "../../logger";
 import { runs } from "../../db/schema.sqlite";
 import { gatewayUpdateKey, type RemoteUpdates, sendUpdate } from "../connections/remote-updates";
 import type { PluginFile } from "../setup/plugin-file";
+import type { LatestPluginRelease } from "../setup/plugin-latest";
+import { npmGate } from "../setup/status";
 import { issueBridgeToken, listBridgeTokens, revokeBridgeToken } from "../setup/tokens";
 import { canReadConnection, isOwner } from "../connections/owner";
 import {
@@ -66,6 +71,8 @@ export type GatewayRouteContext = {
   pluginFile: PluginFile | null;
   /** 원격 업데이트 진행(원격 업데이트 스펙 U9) — 러너 라우트와 같은 것 */
   remoteUpdates: RemoteUpdates;
+  /** npm 판(플러그인 npm 배포 D3·D6) — 능력 npmUpdate 가 있는 플러그인의 업데이트가 깔 판 */
+  latestPlugin: LatestPluginRelease;
 };
 
 /** 그 Gateway(연결)의 끝나지 않은 런 수 — 플러그인 업데이트가 Gateway 를 내리면 끊긴다(U6) */
@@ -200,8 +207,10 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
   });
 
   /**
-   * 플러그인 원격 업데이트(U5·U7·U9) — 그 Gateway 의 주인·admin 이상. 플러그인이 붙어 있고(503) 능력이 있고 켜져 있고(409), 서버가 품은
-   * 파일이 있고 그것과 다른 빌드일 때만(409). 진행 중이면 409. 플러그인의 거절은 409 와 그 사유, 받아들여지면 202 — 상한 5분
+   * 플러그인 원격 업데이트(U5·U7·U9) — 그 Gateway 의 주인·admin 이상. 플러그인이 붙어 있고(503) 능력이 있고 켜져 있어야(409). 능력
+   * npmUpdate 가 있으면 npm 갈래(플러그인 npm 배포 D3·D6) — 서버가 고른 판이 있고(없으면 409), 그 Gateway 판에 깔 수 있고(409),
+   * 지금 판보다 높을 때만(409). 없으면(옛 플러그인, D5) 서버가 품은 파일이 있고 그것과 다른 빌드일 때만(409). 진행 중이면 409.
+   * 플러그인의 거절은 409 와 그 사유, 받아들여지면 202 — 상한 5분
    */
   fastify.post(
     "/api/v1/gateways/:id/update",
@@ -221,13 +230,25 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
             : "이 플러그인 판은 원격 업데이트를 지원하지 않습니다 — 설치 한 줄을 그 호스트에서 돌리세요",
           { reason: plugin.remoteUpdate === "off" ? "disabled" : "unsupported" },
         );
-      const file = ctx.pluginFile;
-      if (!file) throw apiError("NOT_FOUND", "PLUGIN_FILE_MISSING");
-      if (plugin.bundleSha256 === file.bundleSha256)
-        throw apiError("CONFLICT", "이미 서버와 같은 빌드입니다", { reason: "invalid_version" });
+      let payload: PluginUpdate;
+      if (plugin.npmUpdate) {
+        const release = await ctx.latestPlugin.get();
+        const gate = npmGate(release, plugin.gatewayVersion);
+        if (!release || !gate.installable)
+          throw apiError("CONFLICT", gate.reason ?? PLUGIN_NPM_NONE_MESSAGE, { reason: "unsupported" });
+        if (!(compareVersions(release.version, plugin.version) > 0))
+          throw apiError("CONFLICT", `이미 최신 판입니다(${plugin.version})`, { reason: "invalid_version" });
+        payload = { npm: { version: release.version, integrity: release.integrity } };
+      } else {
+        const file = ctx.pluginFile;
+        if (!file) throw apiError("NOT_FOUND", "PLUGIN_FILE_MISSING");
+        if (plugin.bundleSha256 === file.bundleSha256)
+          throw apiError("CONFLICT", "이미 서버와 같은 빌드입니다", { reason: "invalid_version" });
+        payload = { sha256: file.sha256 };
+      }
       const key = gatewayUpdateKey(id);
       const { view, startedAt } = ctx.remoteUpdates.begin(key, {
-        targetVersion: null,
+        targetVersion: "npm" in payload ? payload.npm.version : null,
         deadlineMs: PLUGIN_UPDATE_DEADLINE_MS,
         prevLastUpdateAt: plugin.lastUpdate?.at ?? null,
       });
@@ -240,7 +261,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
         key,
         startedAt,
         send: async () => {
-          const result = await ctx.gateways.updatePlugin(id, file.sha256);
+          const result = await ctx.gateways.updatePlugin(id, payload);
           if (!result.ok) throw apiError(result.error.code, result.error.message);
           return result.data;
         },

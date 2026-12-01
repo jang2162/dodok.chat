@@ -743,7 +743,15 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 부팅 때 한 번 미리 — 첫 러너 목록부터 「최신」이 있게(리뷰 L2). 실패는 null 로 쥔다
     void latestRunner.get();
     const latestPlugin = deps.latestPlugin ?? createLatestPluginRelease({});
-    void latestPlugin.get();
+    // 상태는 기다리지 않고 쥔 값을 싣는다 — 낡았으면 뒤에서 다시 묻고, 값이 바뀌면 열린 「연결」 탭이 다시 받게 한다
+    const pluginReleaseNow = () => {
+      const held = latestPlugin.peek();
+      if (!held.fresh)
+        void latestPlugin.get().then((value) => {
+          if (value !== held.value) emitSetupStatus();
+        });
+      return { value: held.value, failed: held.failed ?? false };
+    };
     const remoteUpdates = createRemoteUpdates({ now: deps.remoteUpdateClock ?? Date.now });
     // 「업데이트 대기」(러너 봇 2부 스펙 T16) — 런이 끝나거나 러너가 다시 붙을 때 판정해 웹 「업데이트」와 같은 요청을 보낸다
     const updateQueue = createRunnerUpdateQueue({
@@ -779,6 +787,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         serverVersion: packageJson.version,
         publicUrl,
         remoteUpdates,
+        pluginRelease: pluginReleaseNow(),
       });
     // 어느 어댑터든 setup 이벤트(마이크로태스크 뒤 — 러너 붙음·끊김 포함)·Gateway 저장·승인·토큰 발급·폐기 때 다시 읽은 상태를 보내고
     // (팬아웃이 사람마다 거른다) 연결 목록이 바뀌었다고 알린다(연결 탭 통합 스펙 5.3)
@@ -837,6 +846,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       agentsChanged: () => bus.emit("agents.changed", {}),
       pluginFile,
       remoteUpdates,
+      latestPlugin,
     });
     registerRunnerRoutes(fastify, {
       auth,

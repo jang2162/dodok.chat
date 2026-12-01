@@ -7,6 +7,7 @@
  * 훅으로 받아 플러그인에 ack 한다.
  */
 import type {
+  PluginUpdate,
   PluginUpdateResult,
   Result,
   BridgeControlCall,
@@ -116,7 +117,8 @@ export interface OpenClawAdapter extends AgentAdapter {
   /** Gateway 별 설정 상세(더한 차례) — 공유 토큰은 없다 */
   gatewaySetupDetails(): GatewaySetupEntry[];
   /** 그 Gateway 의 플러그인에 원격 업데이트를 보낸다(원격 업데이트 스펙 U5, plugin.update). 플러그인이 붙어 있지 않으면 ADAPTER_UNAVAILABLE */
-  updatePlugin(gatewayId: string, sha256: string): Promise<Result<PluginUpdateResult>>;
+  /** 원격 업데이트 — 서버 tgz(sha256) 또는 npm 판(플러그인 npm 배포 D3). npm 갈래는 능력 npmUpdate 가 있는 플러그인에만 */
+  updatePlugin(gatewayId: string, update: PluginUpdate): Promise<Result<PluginUpdateResult>>;
 }
 
 export function createOpenClawAdapter(opts: OpenClawAdapterOptions): OpenClawAdapter {
@@ -156,6 +158,7 @@ export function createOpenClawAdapter(opts: OpenClawAdapterOptions): OpenClawAda
     serverVersion: opts.bridge.serverVersion,
     ...(opts.bridge.ackTimeoutMs === undefined ? {} : { ackTimeoutMs: opts.bridge.ackTimeoutMs }),
     onHello: (session, hello) => connectionOf(session.gatewayId)?.onPluginHello(session, hello),
+    onProtocolMismatch: (gatewayId, hello) => connectionOf(gatewayId)?.onPluginRejected(hello),
     onClose: (session) => connectionOf(session.gatewayId)?.onPluginClose(session),
     onOutboundMessage: async (session, message) => {
       const connection = connectionOf(session.gatewayId);
@@ -289,7 +292,7 @@ export function createOpenClawAdapter(opts: OpenClawAdapterOptions): OpenClawAda
     capabilities: () => ({ ...capabilities }),
     setupDetail,
 
-    updatePlugin: (gatewayId, sha256) => bridge.forGateway(gatewayId).updatePlugin({ sha256 }),
+    updatePlugin: (gatewayId, update) => bridge.forGateway(gatewayId).updatePlugin(update),
 
     revokeTokenSessions(tokenId) {
       const sessions = bridge.revokeSessions(tokenId);

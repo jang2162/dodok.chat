@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  gatewayTooOldMessage,
   NPM_REGISTRY_ORIGIN,
   NpmIntegrity,
   PLUGIN_NPM_META_URL,
+  PLUGIN_NPM_BUILD_NOTE,
   PLUGIN_NPM_NAME,
+  PLUGIN_NPM_NONE_MESSAGE,
+  pluginProtocolMismatchMessage,
+  releaseInstallableOn,
   satisfiesMinimum,
   selectPluginRelease,
 } from "../src";
@@ -92,5 +97,26 @@ describe("satisfiesMinimum — OpenClaw 판 하한", () => {
   it("모르는 꼴은 false", () => {
     expect(satisfiesMinimum("dev", ">=2026.9.4")).toBe(false);
     expect(satisfiesMinimum("2026.11.10", "^2026.9.4")).toBe(false);
+  });
+});
+
+describe("releaseInstallableOn — 그 판을 이 Gateway 판에 깔 수 있나(D6)", () => {
+  const release = { minHostVersion: "2026.10.1", pluginApi: ">=2026.9.4" };
+  it("minHostVersion·pluginApi 둘 다 맞아야 연다, Gateway 판을 모르면 막지 않는다", () => {
+    expect(releaseInstallableOn(release, "2026.11.10")).toBe(true);
+    expect(releaseInstallableOn(release, "2026.9.30")).toBe(false);
+    expect(releaseInstallableOn({ pluginApi: ">=2026.12.1" }, "2026.11.10")).toBe(false);
+    expect(releaseInstallableOn(release, null)).toBe(true);
+    expect(releaseInstallableOn({}, "2026.1.1")).toBe(true);
+  });
+  it("문구", () => {
+    expect(gatewayTooOldMessage("2026.9.30")).toBe(
+      "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
+    );
+    expect(PLUGIN_NPM_NONE_MESSAGE).toBe("이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요");
+    expect(pluginProtocolMismatchMessage("0.9.0")).toContain(
+      "이 플러그인 판(0.9.0)은 서버와 프로토콜이 다릅니다",
+    );
+    expect(PLUGIN_NPM_BUILD_NOTE).toBe("서버와 다른 빌드입니다 — npm 판이면 정상입니다");
   });
 });

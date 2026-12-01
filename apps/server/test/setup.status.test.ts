@@ -368,6 +368,65 @@ describe("buildSetupStatus", () => {
     expect(build(plugin, null).pluginFile).toEqual({ available: false });
   });
 
+  it("npm 판(플러그인 npm 배포 D3·D6) — 서버가 고른 판, Gateway 판 대조, 프로토콜 거절 기록", () => {
+    const release = {
+      version: "0.2.0",
+      integrity: "sha512-AAAA",
+      tarball: "https://registry.npmjs.org/@dodok/openclaw-plugin/-/openclaw-plugin-0.2.0.tgz",
+      minHostVersion: "2026.10.1",
+    };
+    const npmPlugin = { ...plugin, version: "0.1.0", gatewayVersion: "2026.9.30", npmUpdate: true };
+    const withRelease = (
+      value: typeof release | null,
+      failed = false,
+      p: typeof npmPlugin | null = npmPlugin,
+    ) =>
+      buildSetupStatus({
+        ...base,
+        gateways: [row],
+        details: [entry(p)],
+        pluginFile: file,
+        pluginRelease: { value, failed },
+      });
+    const status = withRelease(release);
+    expect(SetupStatus.parse(status)).toEqual(status);
+    expect(status.pluginRelease).toEqual({
+      state: "available",
+      version: "0.2.0",
+      minHostVersion: "2026.10.1",
+    });
+    expect(first(status).pluginNpm).toEqual({
+      installable: false,
+      reason: "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
+    });
+    expect(first(status).bridge.plugin).toMatchObject({ npmUpdate: true });
+    expect(
+      first(withRelease(release, false, { ...npmPlugin, gatewayVersion: "2026.11.10" })).pluginNpm,
+    ).toEqual({
+      installable: true,
+      reason: null,
+    });
+    expect(first(withRelease(release, false, null)).pluginNpm).toBeNull();
+    expect(withRelease(null).pluginRelease).toEqual({ state: "none" });
+    expect(first(withRelease(null)).pluginNpm).toEqual({
+      installable: false,
+      reason: "이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요",
+    });
+    expect(withRelease(null, true).pluginRelease).toEqual({ state: "unknown" });
+    // 레지스트리 값을 넘기지 않으면(옛 호출) 칸이 없다
+    expect(build(plugin, file)).not.toHaveProperty("pluginRelease");
+    // 거절된 hello — 어댑터 상세의 rejected 를 그대로
+    const rejected = { version: "0.9.0", protocol: 2, at: "2026-11-30T00:00:00.000Z" };
+    const rejectedStatus = buildSetupStatus({
+      ...base,
+      gateways: [row],
+      details: [{ ...entry(null), bridge: { state: "down", plugin: null, rejected } }],
+      pluginFile: file,
+    });
+    expect(SetupStatus.parse(rejectedStatus)).toEqual(rejectedStatus);
+    expect(first(rejectedStatus).bridge).toEqual({ state: "down", plugin: null, rejected });
+  });
+
   it("gateway.drift: 받은 버전이 핀과 다를 때만 — 같거나 모르면(null) false [운영 보강 5.2]", () => {
     const withVersion = (version: string | null) =>
       first(buildSetupStatus({ ...base, gateways: [row], details: [entry(null, version)], pluginFile: null }))

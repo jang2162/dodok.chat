@@ -125,12 +125,21 @@ export const GatewaySetup = z.object({
         remoteUpdate: RemoteUpdateSupport.optional(),
         /** 다시 붙은 플러그인이 hello 로 알린 마지막 업데이트 결과(U5) */
         lastUpdate: RemoteUpdateOutcome.nullable().optional(),
+        /** 능력 npmUpdate — npm 판으로 업데이트할 수 있다(플러그인 npm 배포 D3). 옛 플러그인·옛 서버는 없다 */
+        npmUpdate: z.boolean().optional(),
       })
       .nullable(),
+    /** 프로토콜이 달라 거절한 마지막 hello(D6) — 「이 플러그인 판(<판>)은 서버와 프로토콜이 다릅니다」 */
+    rejected: z.object({ version: z.string(), protocol: z.int(), at: IsoDateTime }).optional(),
   }),
   pluginMatches: z.boolean().nullable(), // 접속 플러그인과 서버가 품은 파일이 같은 빌드인가, 모르면 null
   /** 서버가 쥔 이 Gateway 플러그인 업데이트 진행(U9). 없으면 null */
   update: RemoteUpdateProgress.nullable().optional(),
+  /**
+   * 서버가 고른 npm 판을 이 Gateway 에 깔 수 있나(플러그인 npm 배포 D6) — 플러그인이 붙어 있지 않으면 null. reason 은 깔 수 없는 까닭
+   * (Gateway 판이 낮음·맞는 판이 없음·최신을 모름). 옛 서버는 싣지 않는다
+   */
+  pluginNpm: z.object({ installable: z.boolean(), reason: z.string().nullable() }).nullable().optional(),
 });
 export type GatewaySetup = z.infer<typeof GatewaySetup>;
 
@@ -142,6 +151,17 @@ export const SetupStatus = z.object({
     publicUrl: z.string(), // BRIDGE_PUBLIC_URL, 없으면 APP_ORIGIN 의 wss: + /bridge
   }),
   pluginFile: PackedFile,
+  /**
+   * 서버가 고른 npm 판(플러그인 npm 배포 D6) — available 은 이 서버와 프로토콜이 맞는 가장 새 안정 판, none 은 맞는 판이 없음, unknown 은
+   * 레지스트리에 닿지 못함·아직 모름. 옛 서버는 싣지 않는다
+   */
+  pluginRelease: z
+    .discriminatedUnion("state", [
+      z.object({ state: z.literal("available"), version: z.string(), minHostVersion: z.string().nullable() }),
+      z.object({ state: z.literal("none") }),
+      z.object({ state: z.literal("unknown") }),
+    ])
+    .optional(),
   gateways: z.array(GatewaySetup), // 더한 차례
   runners: z.object({
     list: z.array(RunnerConnection),

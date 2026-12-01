@@ -1,5 +1,14 @@
 /** 설정 마법사의 연결 상태 조립(스펙 3장 SetupStatus) — Gateway 행·어댑터 상세·플러그인 파일·서버 버전을 모은다. 입출력 없음 */
-import type { GatewaySetup, RunnerConnection, SetupStatus } from "@dodok/shared";
+import {
+  gatewayTooOldMessage,
+  PLUGIN_NPM_NONE_MESSAGE,
+  PLUGIN_NPM_UNKNOWN_MESSAGE,
+  releaseInstallableOn,
+  type GatewaySetup,
+  type PluginNpmRelease,
+  type RunnerConnection,
+  type SetupStatus,
+} from "@dodok/shared";
 import type { GatewaySetupEntry } from "../../adapters/types";
 import type { RemoteUpdates } from "../connections/remote-updates";
 import { gatewayPin } from "../ops/health";
@@ -32,13 +41,32 @@ export function buildSetupStatus(input: {
   publicUrl: string;
   /** 원격 업데이트 진행(원격 업데이트 스펙 U9) — 없으면 Gateway 마다 null */
   remoteUpdates?: RemoteUpdates;
+  /**
+   * 서버가 쥔 npm 판(플러그인 npm 배포 D6, setup/plugin-latest.ts 의 peek) — value undefined 는 아직 모름, null+failed 는 레지스트리 실패,
+   * null 은 맞는 판이 없음. 주지 않으면 pluginRelease·pluginNpm 칸을 싣지 않는다
+   */
+  pluginRelease?: { value: PluginNpmRelease | null | undefined; failed?: boolean };
 }): SetupStatus {
   const { pluginFile } = input;
+  const release = input.pluginRelease;
+  const releaseView: SetupStatus["pluginRelease"] =
+    release === undefined
+      ? undefined
+      : release.value
+        ? {
+            state: "available",
+            version: release.value.version,
+            minHostVersion: release.value.minHostVersion ?? null,
+          }
+        : release.value === null && !release.failed
+          ? { state: "none" }
+          : { state: "unknown" };
   const details = new Map(input.details.map((entry) => [entry.id, entry]));
   return {
     server: { version: input.serverVersion },
     bridge: { publicUrl: input.publicUrl },
     pluginFile: packedFile(pluginFile),
+    ...(releaseView ? { pluginRelease: releaseView } : {}),
     gateways: input.gateways.map((row): GatewaySetup => {
       const detail = details.get(row.id);
       // 승인 전 Gateway 는 어댑터에 꺼진 채로 넣는다(gatewayConfig) — 꺼 둔 것과 같이 보인다
@@ -58,17 +86,34 @@ export function buildSetupStatus(input: {
           ...gatewayPin(version),
           pairing: live ? (detail?.gateway.pairing ?? null) : null,
         },
-        bridge: { state: plugin ? "connected" : "down", plugin: plugin ? { ...plugin } : null },
+        bridge: {
+          state: plugin ? "connected" : "down",
+          plugin: plugin ? { ...plugin } : null,
+          ...(live && detail?.bridge.rejected ? { rejected: detail.bridge.rejected } : {}),
+        },
         // 같은 빌드인가는 tgz 안의 번들 sha256 끼리 — 한쪽이라도 모르면 null(옛 플러그인은 bundleSha256 을 보내지 않는다)
         pluginMatches:
           pluginFile && plugin?.bundleSha256 ? plugin.bundleSha256 === pluginFile.bundleSha256 : null,
         ...(input.remoteUpdates
           ? { update: input.remoteUpdates.gatewayView(row.id, plugin, pluginFile?.bundleSha256 ?? null) }
           : {}),
+        ...(releaseView ? { pluginNpm: plugin ? npmGate(release?.value, plugin.gatewayVersion) : null } : {}),
       };
     }),
     runners: { list: input.runners, runnerFile: packedFile(input.runnerFile) },
   };
+}
+
+/** 서버가 고른 npm 판을 그 Gateway 에 깔 수 있나 — 맞는 판이 없거나 모르면 깔 수 없고, Gateway 판이 낮으면 그 문구(D6) */
+export function npmGate(
+  release: PluginNpmRelease | null | undefined,
+  gatewayVersion: string | null,
+): { installable: boolean; reason: string | null } {
+  if (release === null) return { installable: false, reason: PLUGIN_NPM_NONE_MESSAGE };
+  if (release === undefined) return { installable: false, reason: PLUGIN_NPM_UNKNOWN_MESSAGE };
+  if (!releaseInstallableOn(release, gatewayVersion))
+    return { installable: false, reason: gatewayTooOldMessage(gatewayVersion ?? "") };
+  return { installable: true, reason: null };
 }
 
 /** 주소의 호스트(포트 포함)만 — 자격 증명·경로·쿼리는 싣지 않는다 */

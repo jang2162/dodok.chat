@@ -21,7 +21,7 @@ export type HeldRegistryValue<T> = {
    * 기다리지 않고 지금 쥔 값 — 한 번도 묻지 않았으면 value 가 undefined. fresh 가 false 면 부르는 쪽이 get() 을 뒤에서 부른다(러너 목록이
    * 레지스트리 응답을 기다리지 않게 — 리뷰 L2)
    */
-  peek(): { value: T | null | undefined; fresh: boolean };
+  peek(): { value: T | null | undefined; fresh: boolean; failed?: boolean };
 };
 
 export type LatestRunnerVersion = HeldRegistryValue<string>;
@@ -40,20 +40,25 @@ export function createHeldRegistryValue<T>(opts: {
     return { get: async () => fixed, peek: () => ({ value: fixed, fresh: true }) };
   }
   const now = opts.now ?? Date.now;
-  let cached: { value: T | null; until: number } | undefined;
+  let cached: { value: T | null; until: number; failed: boolean } | undefined;
   let inflight: Promise<T | null> | undefined;
   return {
     get() {
       if (cached && now() < cached.until) return Promise.resolve(cached.value);
       inflight ??= opts.ask().then(({ value, failed }) => {
-        cached = { value, until: now() + (failed ? LATEST_FAILURE_TTL_MS : LATEST_TTL_MS) };
+        cached = { value, until: now() + (failed ? LATEST_FAILURE_TTL_MS : LATEST_TTL_MS), failed };
         inflight = undefined;
         return value;
       });
       return inflight;
     },
     peek() {
-      return { value: cached?.value, fresh: cached !== undefined && now() < cached.until };
+      return {
+        value: cached?.value,
+        fresh: cached !== undefined && now() < cached.until,
+        // 실패로 쥔 값일 때만 — 「맞는 판 없음」 null 과 「레지스트리 실패」 null 을 가른다
+        ...(cached?.failed ? { failed: true } : {}),
+      };
     },
   };
 }

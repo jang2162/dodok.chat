@@ -156,6 +156,8 @@ export type GatewayConnection = {
   supports(capability: "threads" | "commands" | "threadUpdates"): boolean;
   forgetRun(runId: string): void;
   onPluginHello(session: BridgeSessionState, hello: BridgeHello): void;
+  /** 프로토콜이 달라 거절한 hello(플러그인 npm 배포 D6) — 상세의 bridge.rejected 로 남는다 */
+  onPluginRejected(hello: BridgeHello & { protocol: number }): void;
   onPluginClose(session: BridgeSessionState): void;
   onOutbound(message: OutboundMessage): Promise<{ messageId: string }>;
   /** 어댑터 close() — 기다리는 send 를 끝내고 WS 를 닫는다. 브리지는 어댑터가 먼저 닫는다 */
@@ -552,6 +554,9 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
     }
   }
 
+  // 프로토콜이 달라 거절한 마지막 hello — 맞는 hello 가 붙으면 지운다(플러그인 npm 배포 D6)
+  let rejectedHello: { version: string; protocol: number; at: string } | null = null;
+
   function setupEntry(): GatewaySetupEntry {
     const detail = ws.detail();
     const session = view.current();
@@ -585,8 +590,10 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
                     ? "off"
                     : "on",
                 lastUpdate: hello.lastUpdate ?? null,
+                ...(hello.capabilities.includes("npmUpdate") ? { npmUpdate: true } : {}),
               }
             : null,
+        ...(rejectedHello ? { rejected: rejectedHello } : {}),
       },
     };
   }
@@ -762,7 +769,21 @@ export function createGatewayConnection(deps: GatewayConnectionDeps): GatewayCon
         },
         "bridge plugin hello",
       );
+      rejectedHello = null;
       setBridgeState("connected");
+      deps.onDetailChange();
+    },
+
+    onPluginRejected(hello) {
+      logger.warn(
+        {
+          pluginVersion: hello.version,
+          pluginProtocol: hello.protocol,
+          gatewayVersion: hello.gatewayVersion ?? null,
+        },
+        "bridge plugin hello rejected — protocol mismatch",
+      );
+      rejectedHello = { version: hello.version, protocol: hello.protocol, at: new Date().toISOString() };
       deps.onDetailChange();
     },
 

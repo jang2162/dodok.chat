@@ -351,6 +351,24 @@ describe("createOpenClawAdapter — 설정 상세(setupDetail)", () => {
     expect(adapter.setupDetail().bridge.plugin).toMatchObject({ remoteUpdate: "on", lastUpdate: null });
   });
 
+  it("hello 의 protocol 이 서버와 다르면 거절하고 그 Gateway 상세에 남긴다 — 맞는 hello 가 붙으면 지운다(플러그인 npm 배포 D4·D6)", async () => {
+    const socket = connect(url, { transports: ["websocket"], auth: { token: TOKEN }, reconnection: false });
+    clients.push(socket);
+    await new Promise<void>((resolve) => socket.once("connect", () => resolve()));
+    const result = await socket.emitWithAck("hello", { ...hello, version: "0.9.0", protocol: 2 });
+    expect(result).toMatchObject({ ok: false, error: { code: "PROTOCOL_MISMATCH" } });
+    await until(() => socket.disconnected, "rejected socket closed");
+    expect(adapter.setupDetail().bridge).toEqual({
+      state: "down",
+      plugin: null,
+      rejected: { version: "0.9.0", protocol: 2, at: expect.stringMatching(ISO) },
+    });
+    // protocol 이 없는 옛 플러그인·같은 protocol 은 지금처럼 붙고, 거절 기록은 지운다
+    await plugin({}, { ...hello, protocol: 1, capabilities: [...hello.capabilities, "npmUpdate"] });
+    expect(adapter.setupDetail().bridge).not.toHaveProperty("rejected");
+    expect(adapter.setupDetail().bridge.plugin).toMatchObject({ npmUpdate: true });
+  });
+
   it("플러그인 hello → plugin 요약(토큰 id·bundleSha256·gatewayVersion), 끊기면 null — 변화마다 setup 이벤트 1회", async () => {
     const socket = await plugin({}, { ...hello, gatewayVersion: "2026.9.5", bundleSha256: BUNDLE_SHA });
     expect(adapter.setupDetail().bridge).toEqual({
