@@ -563,9 +563,8 @@ async function startDodokAccount(ctx: {
       onConfigSet: (payload) => writeChannelConfig(runtime, payload, logger),
       onReady: () => setStatus({ accountId: account.accountId, running: true, connected: true }),
       onPluginUpdate: async (payload) => {
-        if (!("sha256" in payload)) return { ok: false, reason: "unsupported" };
         const result = await startPluginUpdate({
-          sha256: payload.sha256,
+          ...payload,
           enabled: remoteUpdateEnabled(),
           bridgeOrigin: bridgeHttpOrigin(account.bridgeUrl!),
           token: account.token!,

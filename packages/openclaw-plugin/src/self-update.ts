@@ -7,7 +7,10 @@
  * 실패해도 Gateway 를 다시 올린다(옛 플러그인 그대로). 그 결과는 상태 디렉터리의 `dodok-update/last.json` 에 남고, 다시 붙은 플러그인이
  * hello 의 lastUpdate 로 싣는다.
  *
- * 스크립트 본문은 이 플러그인 코드가 만든다 — 서버가 보내는 것은 sha256 하나다(서버가 Gateway 호스트에 임의 명령을 돌리게 하지 않는다).
+ * npm 갈래(플러그인 npm 배포 D3·D7·D8)는 서버 대신 registry.npmjs.org 에서 그 판을 받아(fetchNpmPluginTgz) 서버가 준 무결성(sha512)으로
+ * 대조한다 — 그 뒤는 같다. 레지스트리 주소는 이 코드의 상수이고 토큰은 레지스트리로 보내지 않는다.
+ *
+ * 스크립트 본문은 이 플러그인 코드가 만든다 — 서버가 보내는 것은 sha256(또는 npm 판·무결성) 값뿐이다(서버가 Gateway 호스트에 임의 명령을 돌리게 하지 않는다).
  * 받는 자리·내리기·설치 명령은 서버의 설치 스크립트(apps/server/src/modules/setup/plugin-install-script.ts)와 같다. 토큰은 이 프로세스의
  * fetch 헤더로만 — 스크립트·어떤 명령의 argv·env 에도 싣지 않는다. `openclaw` 를 import 하지 않는다 — 단위 시험 대상
  */
@@ -25,8 +28,16 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, join } from "node:path";
-import { RemoteUpdateOutcome, Sha256Hex, type PluginUpdateResult } from "@dodok/shared";
+import { delimiter, dirname, join } from "node:path";
+import {
+  isRegistryTarball,
+  NpmIntegrity,
+  PLUGIN_NPM_META_URL,
+  RemoteUpdateOutcome,
+  RemoteUpdateVersion,
+  Sha256Hex,
+  type PluginUpdateResult,
+} from "@dodok/shared";
 
 export const UPDATE_DIR_NAME = "dodok-update";
 export const DISABLED_MESSAGE =
@@ -266,8 +277,62 @@ export function launchCommand(opts: {
 /** 받기 — fetch 와 같은 꼴(시험이 바꾼다) */
 export type Fetcher = (
   url: string,
-  init: { headers: Record<string, string>; signal: AbortSignal },
+  init: { headers: Record<string, string>; signal: AbortSignal; redirect?: "error" },
 ) => Promise<{ status: number; arrayBuffer: () => Promise<ArrayBuffer> }>;
+
+export const NPM_UNREACHABLE_MESSAGE = "npm 레지스트리에 닿지 못했습니다 — 서버와 같은 빌드로 설치하세요";
+export const NPM_INTEGRITY_MESSAGE =
+  "받은 파일이 서버가 알려 준 무결성과 다릅니다 — 설치하지 않았습니다(Gateway 는 그대로)";
+export const NPM_TARBALL_HOST_MESSAGE = "npm 메타의 받을 주소가 registry.npmjs.org 가 아닙니다";
+const NPM_TGZ_NAME = "dodok-openclaw-plugin.tgz";
+
+/**
+ * npm 판 하나를 받아 dir 에 쓴다 — 그 판의 메타(`PLUGIN_NPM_META_URL/<판>`)에서 dist.tarball 을 읽고(registry.npmjs.org 아래가 아니면
+ * 받기 전에 실패), 받은 바이트의 sha512 를 서버가 준 integrity 와 대조한다. 두 받기를 합쳐 FETCH_TIMEOUT_MS 안에(브리지 ack 상한).
+ * tarball 은 리다이렉트를 따라가지 않는다 — 따라가면 받는 호스트를 고정한 뜻이 없다. 실패는 사유 한 줄, 파일을 남기지 않는다
+ */
+export async function fetchNpmPluginTgz(input: {
+  version: string;
+  integrity: string;
+  dir: string;
+  fetch?: Fetcher;
+}): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
+  const get = input.fetch ?? (fetch as unknown as Fetcher);
+  const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  let tarball: unknown;
+  let body: Buffer;
+  try {
+    const meta = await get(`${PLUGIN_NPM_META_URL}/${encodeURIComponent(input.version)}`, {
+      headers: { accept: "application/json" },
+      signal,
+    });
+    if (meta.status !== 200)
+      return { ok: false, message: `${NPM_UNREACHABLE_MESSAGE}(메타 HTTP ${meta.status})` };
+    const parsed = JSON.parse(Buffer.from(await meta.arrayBuffer()).toString("utf8")) as {
+      version?: unknown;
+      dist?: { tarball?: unknown };
+    };
+    if (parsed.version !== input.version)
+      return { ok: false, message: `${NPM_UNREACHABLE_MESSAGE}(메타의 판이 다름)` };
+    tarball = parsed.dist?.tarball;
+    if (!isRegistryTarball(tarball)) return { ok: false, message: NPM_TARBALL_HOST_MESSAGE };
+    const response = await get(tarball, { headers: {}, signal, redirect: "error" });
+    if (response.status !== 200)
+      return { ok: false, message: `${NPM_UNREACHABLE_MESSAGE}(HTTP ${response.status})` };
+    body = Buffer.from(await response.arrayBuffer());
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "";
+    return {
+      ok: false,
+      message: `${NPM_UNREACHABLE_MESSAGE}(${name === "TimeoutError" ? "시간 초과" : "연결 실패"})`,
+    };
+  }
+  if (`sha512-${createHash("sha512").update(body).digest("base64")}` !== input.integrity)
+    return { ok: false, message: NPM_INTEGRITY_MESSAGE };
+  const path = join(input.dir, NPM_TGZ_NAME);
+  writeFileSync(path, body, { mode: 0o600 });
+  return { ok: true, path };
+}
 /** 명령 실행 — 0 이 아니면 거절(시험이 바꾼다) */
 export type CommandRunner = (
   file: string,
@@ -288,8 +353,10 @@ export const nodeCommandRunner: CommandRunner = (file, args, opts) =>
     );
   });
 
-export type StartPluginUpdateOptions = {
-  sha256: string;
+/** 업데이트할 것 — 서버 tgz(sha256) 또는 npm 판(판·무결성). plugin.update 페이로드 그대로 */
+export type PluginUpdateSource = { sha256: string } | { npm: { version: string; integrity: string } };
+
+export type StartPluginUpdateOptions = PluginUpdateSource & {
   /** channels.dodok.remoteUpdate(기본 true) */
   enabled: boolean;
   bridgeOrigin: string;
@@ -325,8 +392,18 @@ function openclawCommand(
   throw new PrepareError("openclaw 명령을 찾지 못했습니다 — Gateway 는 그대로입니다");
 }
 
-/** 1·2. 받기와 sha256 대조 — 토큰은 이 fetch 의 헤더로만 */
+/** 1·2. 받기와 대조 — 서버 tgz 는 토큰을 이 fetch 의 헤더로만, npm 은 토큰 없이 레지스트리에서 */
 async function downloadVerified(opts: StartPluginUpdateOptions, tgz: string): Promise<void> {
+  if ("npm" in opts) {
+    const result = await fetchNpmPluginTgz({
+      version: opts.npm.version,
+      integrity: opts.npm.integrity,
+      dir: dirname(tgz),
+      ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    });
+    if (!result.ok) throw new PrepareError(result.message);
+    return;
+  }
   const url = `${opts.bridgeOrigin}/api/v1/setup/plugin.tgz`;
   let response: Awaited<ReturnType<Fetcher>>;
   let body: Buffer;
@@ -386,7 +463,13 @@ async function ensureService(opts: StartPluginUpdateOptions, exists: (p: string)
  */
 export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise<PluginUpdateResult> {
   if (!opts.enabled) return { ok: false, reason: "disabled", message: DISABLED_MESSAGE };
-  if (!Sha256Hex.safeParse(opts.sha256).success)
+  if ("npm" in opts) {
+    if (
+      !RemoteUpdateVersion.safeParse(opts.npm.version).success ||
+      !NpmIntegrity.safeParse(opts.npm.integrity).success
+    )
+      return { ok: false, reason: "invalid_version", message: "npm 판·무결성 꼴이 아닙니다" };
+  } else if (!Sha256Hex.safeParse(opts.sha256).success)
     return { ok: false, reason: "invalid_version", message: "sha256 꼴이 아닙니다" };
   const now = (opts.now ?? Date.now)();
   const exists = opts.exists ?? existsSync;
@@ -412,7 +495,7 @@ export async function startPluginUpdate(opts: StartPluginUpdateOptions): Promise
   try {
     // 받은 파일은 상태 디렉터리 안 0700 임시 디렉터리에 — 스크립트가 끝나면 지운다
     tmpDir = mkdtempSync(join(paths.dir, "download-"));
-    const tgz = join(tmpDir, "dodok-openclaw-plugin.tgz");
+    const tgz = join(tmpDir, NPM_TGZ_NAME);
     await downloadVerified(opts, tgz);
     await ensureService(opts, exists);
     writeFileSync(
