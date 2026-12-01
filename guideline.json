@@ -11,7 +11,7 @@
         "rules/base",
         "rules/base/orca",
         "rules/browser",
-        "rules/komodo",
+        "rules/container-deploy",
         "rules/mise",
         "rules/oxc",
         "rules/public-docs",

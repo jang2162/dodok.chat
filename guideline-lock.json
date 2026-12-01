@@ -1,7 +1,7 @@
 {
   "version": 3,
   "revisions": {
-    "default": 36
+    "default": 41
   },
   "sources": {
     "default:rules/base/00-agent.md": "8769ce88bbe59ad56fb00ab23e4b303befafc1d73f764be15033b245ff66bb89",
@@ -27,9 +27,10 @@
     "default:rules/browser/03-cdp.md": "2c5f83f8ad66728b3623ef3de2380b9642df841f37dc354a7be24a6deee19224",
     "default:rules/browser/04-shared-profile.md": "5f306b8212cff5572c7e8d1f2e012cd6ce7bd80e9ae0b1f985d61593635473d5",
     "default:rules/browser/05-page-scripts.md": "f4cd5fd94a30564e33a552a810dc453c75ffa0b59370a2ab821358d31670d3f7",
-    "default:rules/komodo/00-stack.md": "a59767508bd633848f14c7e5fec0b4958dfeec00bb99d819a72c2fa8f645df6a",
-    "default:rules/komodo/01-environment.md": "8ad000befaca09c3dd1ef565ce2de43d07939682d789a1978d1f792741c4d898",
-    "default:rules/komodo/02-override.md": "06bce5f009fafa0173c91f0e6729ef538f36d2d18c28729b3790c94e8589ea28",
+    "default:rules/container-deploy/00-compose.md": "b16da3909abdd5637e3fef20b4fc30844b3026c8abe13764b525e62876dc9b93",
+    "default:rules/container-deploy/01-environment.md": "bd541a8db17a098e85cfb5f64753f667f98f57896c06b84f30382adbe82bca2a",
+    "default:rules/container-deploy/02-override.md": "6693a5166177b0dc0bb25b816bdeeef259300d9854e2d3f91d136a20bbcd9927",
+    "default:rules/container-deploy/03-komodo.md": "465b2fd77264c6ecc6ef1da531490aab6c6efa8c65d4fe25eb31ad7ab8e272b8",
     "default:rules/mise/00-source.md": "6694bcfb4a8af598cf02642c41c7989f22977de9b913e2e327201e7892792f97",
     "default:rules/mise/01-path.md": "2e25464ea31b9db5388074df777b3628418ed032d0495963ed23a4a70b36c15d",
     "default:rules/mise/02-pnpm.md": "9cbc7883c4b75918af7241daa2c63a97264f4f3d4e8ab7a99328089ca39f1a15",
@@ -48,9 +49,9 @@
     "default:rules/ruler/01-nested.md": "ef31c4113a00f5e7229f076eac8eb128508c6a11a7d0acd3c2c5de9da391a897",
     "default:rules/ruler/02-documents.md": "67e70636a76b474fbbd24c8bd1f3f05ea03e3d6821ecd89f2246082c627db039",
     "default:rules/ruler/SETUP.md": "4ec303a0399bc671a5309fdad1852456ca3ee40fd2486a73fad6f2c03a27cb9f",
-    "default:rules/web/00-llms-txt.md": "6955a39ebcfb57a41677a9a9bbd0d2ffca45f1474737d10d988ac772ad450060",
+    "default:rules/web/00-llms-txt.md": "ef3dedb04f617176a9bb572db4b92c7dc87a1e16d8b8df0ee6b089d210a3a676",
     "default:skills/guideline-export": "78f0ac736d5f6d04a1673b490e8602333e51ca7b1bb94ceb56f5daab54efe92b",
-    "default:skills/guideline-sync": "f9a035e6cb2a9107af0dd7a2fa26f8079ae6e962af3d53a1d1722e8a0442c57f",
+    "default:skills/guideline-sync": "f603c0ffb3216ac5ad0fbe8c49dfd2c25cd2f4067f0a0d6e33190b19f5d2bd03",
     "default:skills/orca-worker": "cb0f73fe1f9d67ab6c674274dc8a4045cc20bbd06eb5858eed4211dcb7579055"
   },
   "outputs": [
@@ -216,25 +217,32 @@
       "hash": "f4cd5fd94a30564e33a552a810dc453c75ffa0b59370a2ab821358d31670d3f7"
     },
     {
-      "path": ".guideline/rules/komodo/00-stack.md",
+      "path": ".guideline/rules/container-deploy/00-compose.md",
       "items": [
-        "default:rules/komodo/00-stack.md"
+        "default:rules/container-deploy/00-compose.md"
       ],
-      "hash": "a59767508bd633848f14c7e5fec0b4958dfeec00bb99d819a72c2fa8f645df6a"
+      "hash": "b16da3909abdd5637e3fef20b4fc30844b3026c8abe13764b525e62876dc9b93"
     },
     {
-      "path": ".guideline/rules/komodo/01-environment.md",
+      "path": ".guideline/rules/container-deploy/01-environment.md",
       "items": [
-        "default:rules/komodo/01-environment.md"
+        "default:rules/container-deploy/01-environment.md"
       ],
-      "hash": "8ad000befaca09c3dd1ef565ce2de43d07939682d789a1978d1f792741c4d898"
+      "hash": "bd541a8db17a098e85cfb5f64753f667f98f57896c06b84f30382adbe82bca2a"
     },
     {
-      "path": ".guideline/rules/komodo/02-override.md",
+      "path": ".guideline/rules/container-deploy/02-override.md",
       "items": [
-        "default:rules/komodo/02-override.md"
+        "default:rules/container-deploy/02-override.md"
       ],
-      "hash": "06bce5f009fafa0173c91f0e6729ef538f36d2d18c28729b3790c94e8589ea28"
+      "hash": "6693a5166177b0dc0bb25b816bdeeef259300d9854e2d3f91d136a20bbcd9927"
+    },
+    {
+      "path": ".guideline/rules/container-deploy/03-komodo.md",
+      "items": [
+        "default:rules/container-deploy/03-komodo.md"
+      ],
+      "hash": "465b2fd77264c6ecc6ef1da531490aab6c6efa8c65d4fe25eb31ad7ab8e272b8"
     },
     {
       "path": ".guideline/rules/mise/00-source.md",
@@ -367,7 +375,7 @@
       "items": [
         "default:rules/web/00-llms-txt.md"
       ],
-      "hash": "6955a39ebcfb57a41677a9a9bbd0d2ffca45f1474737d10d988ac772ad450060"
+      "hash": "ef3dedb04f617176a9bb572db4b92c7dc87a1e16d8b8df0ee6b089d210a3a676"
     },
     {
       "path": ".guideline/skills/guideline-export/SKILL.md",
@@ -381,7 +389,7 @@
       "items": [
         "default:skills/guideline-sync"
       ],
-      "hash": "599a1b9e06b805d9045bbe5874296d5d4cf4a3d503402f90f7f4b70548b87833"
+      "hash": "9f427380f9a917e2af7cbeeff92d1db7e43617f9eaeeb056e697f61527a8767c"
     },
     {
       "path": ".guideline/skills/orca-worker/SKILL.md",

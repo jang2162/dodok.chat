@@ -27,6 +27,26 @@ when: "웹 서비스를 새로 공개하거나, 라우트·API·CLI·인증 방�
   curl -s <주소>/llms.txt | head -3
   ```
 
+## 루트 주소만 받은 에이전트도 llms.txt 를 찾게 한다
+
+에이전트는 `<주소>/llms.txt` 가 아니라 서비스 주소(`<주소>/`)만 받는 일이 많다. 루트 응답이 세 겹으로 `/llms.txt` 를 가리키게 한다.
+
+1. **본문 첫머리의 안내 한 줄.** 모든 HTML 페이지의 본문 앞부분에 「에이전트는 이 서비스의 사용법을 [/llms.txt](/llms.txt) 에서 읽는다」 같은 문장을 보이게 둔다. 에이전트의 웹 읽기 도구는 HTML 을 글로 바꿔 읽으므로 `<head>` 의 표시는 버려지고 본문 문장만 남는다.
+2. **기계가 읽는 표시.** HTML `<head>` 에 `<link rel="alternate" type="text/markdown" href="/llms.txt">`, 루트 응답 헤더에 `Link: </llms.txt>; rel="alternate"; type="text/markdown"`.
+3. **요청 형식에 따른 응답.** `GET /` 의 `Accept` 가 `text/html` 보다 `text/markdown`·`text/plain` 을 더 높게 원하면 llms.txt 본문을 돌려주고 `Vary: Accept` 를 붙인다. q 값이 같으면 `Accept` 에 먼저 적힌 쪽을 준다. 에이전트의 웹 읽기 도구는 `text/markdown, text/html, */*` 처럼 마크다운을 앞에 같은 q 로 보내고, 브라우저는 `text/html` 을 맨 앞에 두므로 사람 화면은 그대로다. `Accept` 가 없거나 `*/*` 뿐이면 HTML 을 준다.
+
+User-Agent 로 에이전트를 가려내지 않는다.
+
+- **Why:** 루트가 사람용 화면만 내면 에이전트는 그 화면에서 사용법을 추측하거나 화면·소스를 뒤진다. 루트 HTML 에 llms.txt 를 가리키는 곳이 하나도 없으면 llms.txt 를 잘 써 두어도 읽히지 않는다. User-Agent 이름은 도구마다 다르고 바뀌어서, 그것으로 가르면 새 도구가 조용히 빠진다.
+- **How to apply:** 배포한 뒤 아래 넷을 본다. 첫째에서 안내 문장이 본문 앞부분에 나오고, 셋째(에이전트가 흔히 보내는 Accept)는 llms.txt 첫 줄, 넷째(브라우저)는 HTML 이어야 한다. 세 겹을 다 두어도 에이전트가 루트를 읽는다는 보장은 아니다 — 에이전트에게 주소를 넘길 때는 `<주소>/llms.txt` 를 주는 것이 가장 확실하다.
+
+  ```bash
+  curl -s <주소>/ | sed 's/<[^>]*>//g' | grep -m1 llms.txt
+  curl -sI <주소>/ | grep -i -E '^(link|vary):'
+  curl -s -H 'Accept: text/markdown, text/html, */*' <주소>/ | head -1
+  curl -s -H 'Accept: text/html,*/*;q=0.8' <주소>/ | head -c 200
+  ```
+
 ## llms.txt 에 적는 서비스 주소는 하드코딩하지 않고 그 서버의 설정에서 채운다
 
 본문의 명령·API 예시에 들어가는 주소는 요청을 받은 그 서버의 공개 주소 설정으로 채워서 낸다. 정적 파일이라면 배포할 때 주소를 바꿔 넣는다.

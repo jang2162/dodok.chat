@@ -32,6 +32,7 @@ requires: [skills/guideline-export]
 | 폼 없이 추천대로 반영("확인 없이 그냥 반영해") | 아래 「추천해서 받기」 6 — 사용자가 그렇게 말했을 때만 |
 | 고른 그대로 최신으로("지침 최신으로") | `guideline update --json` |
 | 새로 클론한 뒤나 새 워크트리, 또는 `status` 가 생성물이 낡았다고 할 때 | `guideline apply --json`(서버가 필요 없다). 그 전에 `ruler apply` 만 돌리지 않는다 |
+| 코딩 에이전트를 더하거나 뺀다(「codex 도 쓰자」, 「opencode 는 빼」) | `guideline agents add <이름> --json` / `guideline agents remove <이름> --json`(claude·codex·opencode, 서버 없이). 폼을 띄우지 않는다 — 기존 프로젝트의 폼으로는 에이전트를 못 바꾼다. 지금 목록은 `guideline agents --json` |
 | 이 작업자가 받는 것만 바꾸기("나만", "프로젝트는 그대로 두고") | `guideline pick --local --json` — 아래 「개인 범위」 |
 | 이 작업자가 쓰는 도구에 맞게 골라 달라("내 작업 방식에 맞는 것 더해") | 아래 「개인 범위」 3 |
 | 워크트리마다 다른 선택("이 워크트리에만 프런트엔드 스택", "이 워크트리를 백엔드 역할로") | 아래 「개인 범위」 6 |
@@ -46,21 +47,21 @@ requires: [skills/guideline-export]
 
 ## 추천해서 받기
 
-1. `guideline list --json` 으로 원본 목록을 읽는다. 블록 키는 `categories`·`labels`·`requires` 맵의 키와 같다: `rules/<스택>`, `skills/<이름>`, `agents/<이름>.md`, `mcp/<이름>`. 지침 파일의 `when` 은 그 파일을 언제 읽는지, 하위 스택의 `when`(JSON 의 `stacks[].when`, 부모 스택은 `stacks[].parent`)은 어떤 작업에 필요한지다. 스택은 중첩된다: `rules/browser/browseros-neo` 는 `rules/browser` 의 하위 스택이다.
-2. 프로젝트의 설정 파일·패키지·쓰는 도구를 보고 블록을 고른다. **하위 스택의 `when` 을 읽고 이 프로젝트에 맞는 하위 스택을 고른다.** 폼이 고른 하위 스택의 조상 스택도 함께 체크하므로 조상은 적지 않아도 된다. 이유는 프로젝트에서 찾은 근거로 쓴다(예: 「`lefthook.yml` 이 있음」). 근거가 없는 블록은 넣지 않는다.
+1. `guideline list --json` 으로 원본 목록을 읽는다. 블록 키는 `categories`·`labels`·`requires` 맵의 키와 같다: `rules/<스택>`, `skills/<이름>`, `agents/<이름>.md`, `mcp/<이름>`. 지침 파일의 `when` 은 그 파일을 언제 읽는지, 스택의 `when`(JSON 의 `stacks[].when`, 부모 스택은 `stacks[].parent`)은 어떤 프로젝트·작업에 필요한지다. 최상위 스택에도 `when` 이 있을 수 있다. 스택은 중첩된다: `rules/browser/browseros-neo` 는 `rules/browser` 의 하위 스택이다.
+2. 프로젝트의 설정 파일·패키지·쓰는 도구를 보고 블록을 고른다. **스택의 `when` 을 읽고 이 프로젝트에 맞는 스택을 고른다.** `when` 은 이미 쓰고 있는 것만이 아니라 받으면 도움이 되는 조건을 말한다 — 조건이 프로젝트에 맞으면 그 도구의 흔적이 아직 없어도 고른다(예: 웹 백엔드가 있으면 `container-deploy`). 폼이 고른 하위 스택의 조상 스택도 함께 체크하므로 조상은 적지 않아도 된다. 이유는 프로젝트에서 찾은 근거로 쓴다(예: 「`lefthook.yml` 이 있음」, 「`src/server.ts` 에 HTTP 서버가 있음」). 근거가 없는 블록은 넣지 않는다. 단 배포 방식(`deploy` 분류)처럼 어느 것을 쓰는지 저장소에서 가릴 수 없는 블록은 빼 버리지 말고, 폼을 띄우기 전에 사용자에게 한 번 묻는다(「이 서비스를 deploy-agent 로 배포하나요, compose 로 직접 배포하나요?」). 답이 없으면 추천에서 빼고 보고에 그 블록을 적는다.
 3. 추천을 JSON 파일로 쓴다 — `{"rules/base": "모든 프로젝트 공통", "rules/lefthook": "lefthook.yml 이 있음"}`. 필요한 블록(`requires`)은 폼이 함께 체크하므로 따로 넣지 않아도 된다. 프로젝트에 있는 블록을 빼려면 `{"add": {"<블록 키>": "<이유>"}, "remove": {"<블록 키>": "<이유>"}}` 로 쓴다(그냥 객체는 더함이다). 스택을 빼면 그 하위 스택도 빠진다. 0.26 보다 옛 서버는 더함만 체크된 폼을 연다.
 4. `guideline pick --recommend <파일> --json` 을 「pick」 절처럼 백그라운드로 돌린다. 폼은 추천이 미리 체크된 채로 열린다. 사용자에게 폼에서 훑어보고 제출하라고 알린다 — **폼 제출이 확인이다.** 폼에 「에이전트 추천」 표시가 없으면 서버가 0.19 보다 옛 버전이다 — 사용자에게 알리고 폼에서 직접 고르게 한다.
-5. 출처가 여럿이면 `--source <이름>` 을 붙여 출처마다 한다(코드 2 로 멈추면 이것이다). 원본에 없는 키면 코드 2 로 멈추고 그 키를 알린다 — 목록을 다시 읽고 고친다. 필수 블록이나 그것을 품은 스택의 뺌, 더하고 빼는 같은 키, 빼라고 추천한 스택 안의 더함도 코드 2 다.
+5. 출처가 여럿이면 `--source <이름>` 을 붙여 출처마다 한다(코드 2 로 멈추면 이것이다). 원본에 없는 키면 코드 2 로 멈추고 그 키를 알린다 — 목록을 다시 읽고 고친다. 고정 블록이나 그것을 품은 스택의 뺌, 더하고 빼는 같은 키, 빼라고 추천한 스택 안의 더함도 코드 2 다.
 6. **폼 없이(`--yes`).** 사용자가 폼 없이 반영하라고 했거나 같은 요청에서 확인이 필요 없다고 했을 때만 `--yes` 를 붙인다: `guideline pick --recommend <파일> --yes --json`. 그 밖에는 늘 폼을 연다. `--yes` 는 폼이 처음 체크해 보였을 것 그대로 — 프로젝트의 지금 블록에 더함과 그것이 필요로 하는 블록을 더하고 뺌을 뺀 것 — 를 반영하고, 제출한 폼과 같은 결과를 낸다. 프로젝트에서 고친 파일은 그대로 둔다(`update` 처럼 `skipped`·`leftover` 할 일). 원본에 없는 `.guideline/` 의 파일도 그대로 둔다. 작업 트리에 커밋하지 않은 변경이 있거나 git 저장소가 아니면 아무것도 쓰지 않고 코드 2 로 멈춘다: 사용자에게 먼저 커밋하게 하거나 폼을 연다. `--new` 와는 쓸 수 없다.
 
 ## 개인 범위
 
 1. `guideline pick --local` 은 이 단위에서 이 작업자가 받는 것만 바꾼다: 프로젝트 선택에 더하거나 뺄 블록이다. 개인 선택은 git 공용 디렉터리(`<git 공용 디렉터리>/guideline/units/<단위 키>/local.json`)에 저장되고, 그 클론의 모든 워크트리가 함께 쓰며, 커밋되지 않는다. `guideline.json`·`guideline-lock.json`·`.guideline/`·`.gitignore` 는 그대로다. 개인 범위에서만 나온 생성물은 git 의 `info/exclude` 에 적힌다. git 저장소가 필요하고(아니면 코드 2), 개인 폼을 아는 서버가 필요하다(아니면 「이 서버는 개인 폼을 모름」, 코드 1).
 2. `guideline pick --local --json` 을 「pick」 절처럼 백그라운드로 돌린다. **폼 제출이 사용자의 확인이다.** 코드 3 이면 취소된 것이고 아무것도 쓰지 않았다.
-3. 추천할 때는 「추천해서 받기」 처럼 `guideline list --json` 을 읽되, 프로젝트 파일이 아니라 이 작업자의 작업과 도구로 판단한다. `when` 이 도구를 말하는 스택(「<도구>를 쓰는 작업」)은 그 도구를 쓰는 작업자에게 맞는다. 무엇을 쓰는지 보이지 않으면 사용자에게 묻는다. 추천은 `{"add": {"<블록 키>": "<이유>"}, "remove": {"<블록 키>": "<이유>"}}` 로 쓰고(그냥 `{"<블록 키>": "<이유>"}` 는 더함이다), `guideline pick --local --recommend <파일> --json` 을 돌린다. 폼은 추천이 체크되고 표시된 채로 열린다. 원본에 없는 키, 필수 블록이나 그것을 품은 스택의 뺌은 폼을 열기 전에 코드 2 로 멈춘다. 「추천해서 받기」 6 처럼 사용자가 폼 없이 반영하라고 했을 때만 `--yes` 를 붙인다: 폼이 처음 체크해 보였을 것을 그대로 저장한다(머신 기본값으로는 저장하지 않는다). `--role <이름>` 과도 쓸 수 있다.
-4. **필수** 블록(`guideline.json` 의 `sources.<이름>.required`, 프로젝트 pick 폼에서 표시)과 그 위의 스택은 개인 선택으로 뺄 수 없다.
+3. 추천할 때는 「추천해서 받기」 처럼 `guideline list --json` 을 읽되, 프로젝트 파일이 아니라 이 작업자의 작업과 도구로 판단한다. `when` 이 도구를 말하는 스택(「<도구>를 쓰는 작업」)은 그 도구를 쓰는 작업자에게 맞는다. 무엇을 쓰는지 보이지 않으면 사용자에게 묻는다. 추천은 `{"add": {"<블록 키>": "<이유>"}, "remove": {"<블록 키>": "<이유>"}}` 로 쓰고(그냥 `{"<블록 키>": "<이유>"}` 는 더함이다), `guideline pick --local --recommend <파일> --json` 을 돌린다. 폼은 추천이 체크되고 표시된 채로 열린다. 원본에 없는 키, 고정 블록이나 그것을 품은 스택의 뺌은 폼을 열기 전에 코드 2 로 멈춘다. 「추천해서 받기」 6 처럼 사용자가 폼 없이 반영하라고 했을 때만 `--yes` 를 붙인다: 폼이 처음 체크해 보였을 것을 그대로 저장한다(머신 기본값으로는 저장하지 않는다). `--role <이름>` 과도 쓸 수 있다.
+4. **고정** 블록(`guideline.json` 의 `sources.<이름>.required`, 프로젝트 pick 폼에서 표시)과 그 위의 스택은 개인 선택으로 뺄 수 없다.
 5. `pick --local` 은 개인 사본을 프로젝트 잠금의 리비전으로 받는다. `guideline update` 가 프로젝트와 개인 사본을 함께 최신으로 맞춘다.
-6. **개인 역할.** 워크트리마다 역할 하나를 쓸 수 있다: 공통 개인 선택 위에 얹는, 이름 붙은 더함·뺌 겹이다. 역할을 정의하거나 고치려면 `guideline pick --local --role <이름> --json`(영소문자·숫자·`-` 이름. 없는 역할은 만들고, 그 폼의 프로젝트 열은 「프로젝트·공통 선택이 받음」 이다). 그것만으로 워크트리가 그 역할로 바뀌지는 않는다: `guideline role use <이름> --json` 이 역할을 `<git 디렉터리>/guideline/role`(이 워크트리만)에 쓰고 git 루트에서 반영한다. `guideline role use --none --json` 은 역할을 지우고, `guideline role --json` 은 역할과 단위마다 정의된 역할을 보인다. `role use` 가 반영 일부가 실패했다고 하면 역할은 그대로다: 원인을 고친 뒤 `guideline apply --json`. 공통 선택이 받은 스택 아래 블록만 역할에서 빼면 그 스택은 남는다 — 그것도 빼려면 스택 자체를 뺀다.
+6. **개인 역할.** 워크트리마다 역할 하나를 쓸 수 있다: 공통 개인 선택 위에 얹는, 이름 붙은 더함·뺌 겹이다. 역할을 정의하거나 고치려면 `guideline pick --local --role <이름> --json`(영소문자·숫자·`-` 이름. 없는 역할은 만들고, 그 폼에서 공통 선택이 더한 블록에는 「내 공통 선택」 이 붙는다). 그것만으로 워크트리가 그 역할로 바뀌지는 않는다: `guideline role use <이름> --json` 이 역할을 `<git 디렉터리>/guideline/role`(이 워크트리만)에 쓰고 git 루트에서 반영한다. `guideline role use --none --json` 은 역할을 지우고, `guideline role --json` 은 역할과 단위마다 정의된 역할을 보인다. `role use` 가 반영 일부가 실패했다고 하면 역할은 그대로다: 원인을 고친 뒤 `guideline apply --json`. 공통 선택이 받은 스택 아래 블록만 역할에서 빼면 그 스택은 남는다 — 그것도 빼려면 스택 자체를 뺀다.
 
 ## 할 일 처리
 
@@ -78,6 +79,8 @@ requires: [skills/guideline-export]
 | `subagents-off` | 서브에이전트 사본은 `.guideline/` 에 있지만 조합하지 않았다. `.ruler/ruler.project.toml` 에 `[agents] enabled = true` 를 켤지 묻고(켜면 `.gitignore` 에 생성물이 추가된다), 켜면 `guideline apply` 를 돌린다 |
 | `ruler-apply` | 안내한 명령을 실행해도 되는지 묻는다 |
 | `apply` | 에이전트 파일(생성물)이 낡았다(`status` 에서, 또는 쓰지 못한 채 끝난 이전 뒤). `guideline apply` 를 돌린다. 커밋하기 전에 돌린다. 안 그러면 `git add -A` 가 옛 사본을 다시 넣는다 |
+| `agents-mismatch` | `guideline.json` 의 `agents` 와 `.ruler/ruler.project.toml` 의 `default_agents` 가 다르다(한쪽을 손으로 고쳤다). ruler 는 `default_agents` 를 따른다. 프로젝트가 쓰는 에이전트를 사용자에게 물은 뒤 `guideline agents add <이름> --json` 이나 `guideline agents remove <이름> --json` 으로 맞춘다. 이 일로 폼을 띄우지 않는다 |
+| `agents-unreadable` | `.ruler/ruler.project.toml` 의 `default_agents` 가 여러 줄 배열이라 CLI 가 코딩 에이전트를 비교하거나 바꿀 수 없다. 같은 이름 그대로 한 줄 배열(`default_agents = ["claude", "codex"]`)로 고친다(사용자에게 확인을 받고) |
 | `root-apply` | git 루트에 아직 `.ruler/ruler.toml` 이 없어 모노레포 단위의 `apply` 가 ruler 를 돌지 않았다. git 루트에서 `guideline apply` 를 먼저 돌리고(또는 거기에 `nested = true` 인 `.ruler/ruler.toml` 을 직접 두고) 단위에서 다시 돌린다 |
 | `unit-update` | git 루트의 `guideline apply`·`update`·`pick`·`pick --local`(모두 아래 단위도 조합한다)이 아래의 단위 하나가 아직 옛 배치라 조합하지 않았다. 그 단위에서 `guideline update` 를 돌린다(서버 필요) |
 | `unit-problem` | git 루트의 `guideline apply`·`update`·`pick`·`pick --local` 이 아래의 단위 하나를 열지 못했다(이유가 뒤따른다). 고치거나, 그 단위에서 `guideline apply` 를 돌려 오류를 본다 |
@@ -85,7 +88,7 @@ requires: [skills/guideline-export]
 | `root-ruler-toml` | git 루트가 guideline 프로젝트가 아니고 `.ruler/ruler.toml` 도 없어 `apply` 가 단위만 조합하고 ruler 는 돌지 않았다. 거기에 `nested = true` 인 `.ruler/ruler.toml` 을 두고 커밋하게 한 뒤 `guideline apply` 를 다시 돌린다 |
 | `removed-upstream` | 알리고, 지우려면 `guideline pick` 을 하자고 한다. `scope: "personal"` 이면 개인으로 더한 블록이다: `guideline pick --local` 을 하자고 한다 |
 | `setup-personal` | 개인 범위로만 받은 스택에 세팅 문서가 있다. `docs/guideline/<스택>/SETUP.md` 를 읽고 `setup` 처럼 진행하되, **커밋되는 파일(`package.json`, 커밋되는 설정 파일, `.gitignore`, `.ruler/ruler.project.toml` 등)은 바꾸지 않는다**: 개인 범위는 프로젝트를 그대로 두어야 한다. 그 밖에서 끝나는 단계(작업자의 머신, 추적되지 않는 파일)는 한다. 커밋되는 파일을 바꿔야 하는 단계는 하지 않고, 조용히 건너뛰지도 않는다: 무엇을 바꾸게 되는지 사용자에게 알린다 |
-| `personal-ignored` | 이 작업자가 개인으로 뺀 블록을 프로젝트가 필수로 정해 그 뺌을 무시하고 블록을 받았다. 사용자에게 알린다. 뺌은 `guideline pick --local` 에서 정리할 수 있다 |
+| `personal-ignored` | 이 작업자가 개인으로 뺀 블록을 프로젝트가 고정으로 정해 그 뺌을 무시하고 블록을 받았다. 사용자에게 알린다. 뺌은 `guideline pick --local` 에서 정리할 수 있다 |
 | `personal-shadowed` | 개인으로 더한 블록이 프로젝트가 다른 출처에서 고른 블록과 최종 이름이 같아, 프로젝트 사본을 쓰고 개인 사본은 쓰지 않는다. `pick --local` 에서 나왔으면 저장하지 않은 것이다. 다른 명령에서 나왔으면 `guideline pick --local` 에서 정리하자고 한다 |
 | `personal-revision` | 개인 사본과 프로젝트 사본이 한 출처의 다른 리비전이다(예: 다른 워크트리에서 `update`). 바꿈이 가리키는 절이 어긋날 수 있다. `guideline update` 로 맞춘다 |
 | `personal-sync` | 개인 사본을 받지 못했다: 쓰기 오류, 또는 읽을 수 없는 개인 잠금(문구에 나온 파일을 지운다). 프로젝트 반영은 끝났다. 고친 뒤 `guideline update` 를 다시 돌린다 |
