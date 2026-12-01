@@ -382,4 +382,19 @@ describe("원격 업데이트(원격 업데이트 스펙 U1·U5·U8)", () => {
       reason: "disabled",
     });
   });
+  it("plugin.update 의 npm 갈래는 정확한 판과 sha512 무결성만 받는다", () => {
+    const npm = { version: "0.1.0", integrity: "sha512-AAAA" };
+    expect(PluginUpdate.parse({ npm })).toEqual({ npm });
+    expect(PluginUpdate.safeParse({ npm: { version: "0.1.0", integrity: "md5-x" } }).success).toBe(false);
+    expect(PluginUpdate.safeParse({ npm: { version: "latest", integrity: "sha512-AAAA" } }).success).toBe(
+      false,
+    );
+    expect(PluginUpdate.parse({ sha256: "b".repeat(64) })).toEqual({ sha256: "b".repeat(64) });
+  });
+  it("hello 의 protocol 은 선택이고, 능력 npmUpdate 를 받는다", () => {
+    expect(BridgeHello.parse(base).protocol).toBeUndefined();
+    const hello = BridgeHello.parse({ ...base, protocol: 2, capabilities: ["npmUpdate", "nope"] });
+    expect(hello.protocol).toBe(2);
+    expect(hello.capabilities).toEqual(["npmUpdate"]);
+  });
 });
