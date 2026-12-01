@@ -161,38 +161,63 @@ async function prepareApp() {
 function startBundle(port, extraEnv) {
   mkdirSync(dataDir, { recursive: true });
   const secret = () => randomBytes(24).toString("hex");
+  const env = {
+    PATH: process.env.PATH,
+    HOST: "127.0.0.1",
+    PORT: String(port),
+    DATA_DIR: dataDir,
+    APP_ORIGIN: `http://localhost:${port}`,
+    LOCAL_AUTH_TOKEN: secret(),
+    BETTER_AUTH_SECRET: secret(),
+    // OpenClaw Gateway·브리지 토큰 변수는 없다 — Gateway 0개로 뜬다(멀티 Gateway 스펙 「.env」 절)
+    VAPID_SUBJECT: "mailto:smoke@example.com",
+    LOG_LEVEL: "warn",
+    ...extraEnv,
+  };
   const child = track(
-    spawn(process.execPath, ["dist/main.js"], {
-      cwd: appDir,
-      env: {
-        PATH: process.env.PATH,
-        HOST: "127.0.0.1",
-        PORT: String(port),
-        DATA_DIR: dataDir,
-        APP_ORIGIN: `http://localhost:${port}`,
-        LOCAL_AUTH_TOKEN: secret(),
-        BETTER_AUTH_SECRET: secret(),
-        // OpenClaw Gateway·브리지 토큰 변수는 없다 — Gateway 0개로 뜬다(멀티 Gateway 스펙 「.env」 절)
-        VAPID_SUBJECT: "mailto:smoke@example.com",
-        LOG_LEVEL: "warn",
-        ...extraEnv,
-      },
-      stdio: ["ignore", "inherit", "pipe"],
-    }),
+    spawn(process.execPath, ["dist/main.js"], { cwd: appDir, env, stdio: ["ignore", "pipe", "pipe"] }),
   );
-  const run = { child, exited: false, code: null, stderr: "" };
+  // stdout(pino 로그)은 모아만 둔다 — 단계 1 이 /healthz 를 못 받았을 때만 끝 부분을 진단으로 낸다(bootDiagnosis)
+  const run = {
+    child,
+    startedAt: Date.now(),
+    secrets: [env.LOCAL_AUTH_TOKEN, env.BETTER_AUTH_SECRET],
+    exited: false,
+    code: null,
+    signal: null,
+    stdout: "",
+    stderr: "",
+  };
+  child.stdout.on("data", (b) => (run.stdout += b));
   child.stderr.on("data", (b) => {
     run.stderr += b;
     process.stderr.write(b);
   });
   run.done = new Promise((r) =>
-    child.once("exit", (code) => {
+    child.once("exit", (code, signal) => {
       run.exited = true;
       run.code = code;
+      run.signal = signal;
       r();
     }),
   );
   return run;
+}
+
+// 실패 문구에 싣는 부팅 진단 — 서버가 살아 있었는지·경과·로그 끝 부분. CI 에서 단계 1 이 출력 없이 /healthz 를 못 받은 적이 있다
+// (재실행은 통과) — 다음에 같은 일이 나면 어디서 멈췄는지를 이것으로 본다. 시크릿(이 스크립트가 준 값·Bearer·세션 쿠키 꼴)은 가린다
+function bootDiagnosis(run) {
+  const elapsed = Date.now() - run.startedAt;
+  const state = run.exited
+    ? `서버가 exit ${run.code ?? run.signal} 로 끝났다`
+    : `서버는 ${elapsed}ms 째 살아 있다(listen 전에 멈춤)`;
+  const redact = (text) =>
+    run.secrets
+      .reduce((t, s) => t.split(s).join("<가림>"), text)
+      .replace(/(bearer\s+)[^\s"',]+/gi, "$1<가림>")
+      .replace(/(dodok\.session[^=\s]*=)[^;\s"',]+/gi, "$1<가림>");
+  const lines = redact(`${run.stdout}${run.stderr}`).trim().split("\n").filter(Boolean).slice(-20);
+  return `${state} — 서버 출력 끝 ${lines.length}줄:\n${lines.length ? lines.join("\n") : "(없음)"}`;
 }
 
 async function stop(run) {
@@ -209,6 +234,8 @@ async function stage1() {
   const run = startBundle(port, {
     DODOK_MIGRATIONS_DIR: join(appDir, "drizzle"),
     LOCAL_AUTH_TOKEN: localToken,
+    // 부팅 이정표(Gateway·푸시·플러그인·러너 파일·listening)가 info 에 시각과 함께 찍힌다 — 실패 때만 bootDiagnosis 가 낸다
+    LOG_LEVEL: "info",
   });
   const healthz = () =>
     fetch(`${base}/healthz`).then(
@@ -220,7 +247,7 @@ async function stage1() {
     await new Promise((r) => setTimeout(r, 250));
     ok = await healthz();
   }
-  if (!ok) failures.push("단계 1: /healthz 가 200 이 되지 않았다");
+  if (!ok) failures.push(`단계 1: /healthz 가 200 이 되지 않았다 — ${bootDiagnosis(run)}`);
   if (ok) {
     // serveClient: false 면 engine.io 가 400 Transport unknown 으로 답한다. 켜져 있으면 번들에는 client-dist 가 없어 머리만 보내고 끊긴다
     const status = await fetch(`${base}/socket.io/socket.io.js`).then(
