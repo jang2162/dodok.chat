@@ -118,7 +118,8 @@ function BuildMatch({ gateway }: { gateway: GatewaySetup }) {
   if (gateway.pluginMatches === true)
     return <p className="text-sm text-muted-foreground">서버와 같은 빌드입니다</p>;
   // npm 판으로 붙은 플러그인은 서버 빌드와 다른 것이 정상이다(플러그인 npm 배포 D4) — 경고가 아니라 안내
-  if (gateway.pluginMatches === false && plugin.npmUpdate)
+  // 번들 sha 를 몰라도(서버 파일이 없거나 sha 를 안 보냄) npm 판은 판으로 가르므로 「다시 돌리세요」라고 하지 않는다
+  if (gateway.pluginMatches !== true && plugin.npmUpdate)
     return <p className="text-sm text-muted-foreground">{PLUGIN_NPM_BUILD_NOTE}</p>;
   if (gateway.pluginMatches === false)
     return <NoticeBand alert>다른 빌드입니다 — 「새 토큰 발급」의 설치 명령을 다시 돌리세요</NoticeBand>;

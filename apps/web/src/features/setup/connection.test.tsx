@@ -333,6 +333,21 @@ describe("플러그인 npm 판(플러그인 npm 배포 D3·D4·D6)", () => {
     expect(within(pl).queryByText(/「새 토큰 발급」의 설치 명령을 다시 돌리세요/)).not.toBeInTheDocument();
   });
 
+  it("npm 판이면 번들 sha 를 몰라도 「빌드를 알 수 없습니다」 경고 대신 안내 — 판으로 가른다", async () => {
+    stubSetupServer({
+      status: statusOf({
+        plugin: { ...npmPlugin, bundleSha256: null },
+        pluginMatches: null,
+        pluginRelease: RELEASE,
+        first: { pluginNpm: { installable: true, reason: null } },
+      }),
+    });
+    renderConnection();
+    const pl = await region("플러그인");
+    expect(await within(pl).findByText("서버와 다른 빌드입니다 — npm 판이면 정상입니다")).toBeInTheDocument();
+    expect(within(pl).queryByText(/빌드를 알 수 없습니다/)).not.toBeInTheDocument();
+  });
+
   it("최신과 같으면 단추가 없다", async () => {
     stubSetupServer({
       status: statusOf({
