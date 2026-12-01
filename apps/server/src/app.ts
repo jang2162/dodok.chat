@@ -831,9 +831,13 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         plugin: pluginFile,
       }),
       llmsLimit: createIpLimit(fastify, { perMin: limits.llmsTxtPerMin, ops }),
-      pluginInstallScript: pluginFile
-        ? renderPluginInstallScript({ origin: serverUrl, bridgeUrl: publicUrl, plugin: pluginFile })
-        : null,
+      // npm 판(플러그인 npm 배포 D2·D6)은 서버가 고른 것 — 처음 묻는 요청은 레지스트리 답(상한 5초)을 기다린다
+      pluginInstallScript: async () => {
+        const npm = await latestPlugin.get();
+        return pluginFile || npm
+          ? renderPluginInstallScript({ origin: serverUrl, bridgeUrl: publicUrl, plugin: pluginFile, npm })
+          : null;
+      },
     });
     registerGatewayRoutes(fastify, {
       auth,

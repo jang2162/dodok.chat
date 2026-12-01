@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { memberships, users } from "../src/db/schema.sqlite";
 import { PLUGIN_BUNDLE_ENTRY } from "../src/modules/setup/plugin-file";
+import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
 import { bootTestApp, login } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 
@@ -262,5 +263,26 @@ describe("설정 API — 플러그인 파일이 없을 때", () => {
     const res = await app.fastify.inject({ method: "GET", url: PLUGIN_INSTALL_SCRIPT_PATH });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toMatchObject({ code: "NOT_FOUND", message: "PLUGIN_FILE_MISSING" });
+  });
+
+  it("plugin-install.sh — 품은 파일이 없어도 서버가 고른 npm 판이 있으면 그 판·무결성을 박은 npm 갈래(플러그인 npm 배포 D2)", async () => {
+    app = await bootTestApp(
+      {},
+      {
+        pluginDirs: [],
+        latestPlugin: createLatestPluginRelease({
+          fixed: {
+            version: "0.2.0",
+            integrity: "sha512-AAAA",
+            tarball: "https://registry.npmjs.org/@dodok/openclaw-plugin/-/openclaw-plugin-0.2.0.tgz",
+          },
+        }),
+      },
+    );
+    const res = await app.fastify.inject({ method: "GET", url: PLUGIN_INSTALL_SCRIPT_PATH });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("dodok_npm_version='0.2.0'");
+    expect(res.body).toContain("dodok_npm_integrity='sha512-AAAA'");
+    expect(res.body).toContain("dodok_file_sha=''");
   });
 });
