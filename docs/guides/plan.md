@@ -1111,6 +1111,11 @@ Phase 2 ② 의 출처(c2-t*)는 실행 원장 `.superpowers/sdd/2026-09-21-comp
 - **작성기 IME 로 `@한글` 을 칠 때의 후보 목록은 단위 시험만 봤다** — Tiptap 기본 suggestion 이 `@` 뒤 공백 아닌 글자를 다 받고 `matchMentions` 가 NFC 로 견주는 것은 시험했지만, 실제 한글 IME 조합 중(글자가 조합되는 동안)의 목록 열림·좁혀짐은 브라우저에서 보지 않았다. 사람이 한 번 쳐 보면 좋다.
 - **「@ 단추」 피커(`MentionPicker`)의 검색은 NFC 로 맞추지 않는다** — `@` 자동완성(`matchMentions`)만 맞췄다. 조합형으로 들어오는 검색어는 드물어 두었다.
 
+**위임 모아 받기(2026-12-02)** — 스펙 `docs/superpowers/specs/2026-12-02-delegation-gather-design.md`, 계획 `docs/superpowers/plans/2026-12-02-delegation-gather.md`.
+
+- **사람이 직접 부른 런이 같은 날 두 번째로 일일 런 한도에 막히면 카드가 없다** — `run_limit` 카드는 대화마다 하루 한 번(`apps/server/src/modules/ops/budget.ts`)이다. 위임 구성원·정리 런이 막힌 것은 위임 결과(「막힘 — 일일 런 한도」)와 위임 상태 줄에 늘 드러나 그대로 두었다. 사람 런의 두 번째 막힘을 보일지는 정하지 않았다.
+- **실물 Gateway·러너·실제 모델로는 보지 않았다** — 서버 통합 시험과 `dev:fake` 「위임」 대본(가짜 Gateway·가짜 러너)뿐이다. 실제 OpenClaw 코어가 `system:dodok` 보낸 사람의 결과 본문을 모델 입력에 어떻게 싣는지, 실제 모델이 위임자를 멘션하지 않고 보고하는지는 모른다.
+
 **실물 확인**
 
 - **봇 도구를 실물로 본 것은 런 0회 하네스(이 브랜치로 빌드한 러너 tgz — 판 0.9.0 그대로 + 설치본 2.1.330 + 가짜 Messages API + 스크래치 가짜 HTTP MCP, `docs/guides/live-smoke.md` 합격 기준 17)다 — 모델 런 0회.** `appMcp: "all"` 에서 `mcp__hxmcp__hx_echo` 가 CLI 요청의 지연 도구 목록에, `"off"` 에서 「no longer available」, 러너·서버 로그에 헤더 값 0. 결과는 `.superpowers/sdd/2026-11-23-runner-bot-tools/implement-report.md`.
@@ -1187,8 +1192,9 @@ Phase 2 ② 의 출처(c2-t*)는 실행 원장 `.superpowers/sdd/2026-09-21-comp
 | 28 | 러너 권한 `auto`·`bypassPermissions` | **러너 로컬 설정의 상한으로만 연다 — 기본 상한(`default`)에는 들지 않는다.** 순서 `plan < dontAsk < default < acceptEdits < auto < bypassPermissions`. 두 모드는 승인 카드 없이 돌아 「쓰기 도구는 승인 카드」는 상한이 이 둘을 열지 않은 러너에서만 보장된다 — 상한을 연 사람의 책임. 고르는 권한은 `acceptEdits` 와 같다(러너 주인·admin). 옛 결정(러너 일반화 스펙 2장 「`bypassPermissions` 는 열지 않는다」)을 바꾼다 | 2026-11-24 (채널 UI·권한 모드 스펙 1장, 사용자) |
 | 29 | 채널 세션에 스레드 소식 | **스레드 답글을 채널(대화) 세션에 알린다 — 세션은 그대로 따로 둔다(T1).** 매 턴 스냅샷이 아니라 **지난 턴 뒤 새 답글만**, 세션 행 커서(`agent_sessions.thread_replies_seen_at`, 반응 커서와 따로)로 한 번씩(T2). 헤더 「스레드 소식」 블록 — 스레드 5개·스레드마다 최근 3개·본문 300자, 작성자는 가리지 않고(이 에이전트 자신 포함) 수정은 다시 알리지 않는다. OpenClaw 는 플러그인 능력 `threadUpdates` 를 알린 연결에만, 러너는 서버가 만드는 턴 사실로 | 2026-11-24 (스펙 `docs/superpowers/specs/2026-11-24-channel-thread-updates-design.md`, 사용자) |
 | 30 | 런 상한(응답 타임아웃) | **기본은 상한 없음, 에이전트별로 분 단위 상한을 준다.** 옛 서버 기본 `runMs` 600초(서버 코어 계획 Global Constraints 「run 600s」)를 걷었다 — 몇 시간 연속으로 도는 런이 있다. 에이전트의 `runTimeoutMinutes`(1~1440, 비우면 없음 — `agents.run_timeout_minutes`, 0047, 기존 에이전트도 없음)가 있으면 `streaming`·`tool` 과 제공자 대기열의 `queued` 를 그 분으로 재고, 없으면 시계를 걸지 않는다. REST `PATCH /agents/:id`·웹 에이전트 상세 「런 상한」 카드·제어 도구 `update_agent`(러너 에이전트도) 로 바꾸며 새로 거는 시계부터 적용된다. `queuedMs`(ack 전 120초)·`finalizingMs`·승인 만료 감시·사람 「중지」는 그대로. OpenClaw Gateway 쪽 에이전트 상한(`agents.defaults.timeoutSeconds`, 기본 172800초 = 48시간, 0 이면 없음)은 플러그인·서버가 건드리지 않는다 — 운영자 몫(`docs/guides/docker-deploy.md`) | 2026-11-27 |
+| 31 | 위임하고 모아 받기 | **에이전트 글이 다른 에이전트를 부르면 서버가 결과를 모아 위임자를 한 번만 깨운다(자동, 끄는 설정 없음).** 위임받은 쪽이 위임자를 멘션해도 런을 만들지 않고, 구성원이 모두 끝나거나(중첩은 아래 정리 런까지) 채널 「모아 받기 시간」(`gatherTimeoutMinutes`, 1~1440, 기본 60분)이 다 되면 정리 런(`triggerKind: "gather"`)을 넣는다. 결과는 기존 인바운드 `kind: "interaction"`(작성자 `system:dodok`, 「위임 결과」)에 싣고 대화 글로 저장하지 않는다 — 플러그인·러너 판을 새로 내지 않는다. 위임 한 번 = 릴레이 한 턴. 전부 막힌 위임의 정리 런이 다시 전부 막히면 더 깨우지 않는다(`wake_blocked`). 정리 글은 묶음 줄이 아니라 위임 글의 자리(메인이면 메인)에 서고, 위임 글 아래에 위임 상태 줄. 사람이 위임자 런을 중지하면 정리하지 않는다. 스펙 `docs/superpowers/specs/2026-12-02-delegation-gather-design.md` | 2026-12-02 |
 
-Phase 0 의 미확정 사항은 위 #1·#11~#21 로 전부 확정됐다. #24·#25 는 연결 탭 통합 스펙의, #26 은 러너 평소 로그인 스펙의 결정이다. #27 은 스펙 없이 사용자가 정했다. #28 은 채널 UI·권한 모드 스펙 1장의 사용자 결정이다. #22·#23 은 Phase 4 ② 팀 스펙(`docs/superpowers/specs/2026-09-26-team-members-design.md` 「결정」 절)의 결정이다. 구현 중에 재는 열린 질문은 ADR 0002 11절·ADR 0003 9절에 있다.
+Phase 0 의 미확정 사항은 위 #1·#11~#21 로 전부 확정됐다. #24·#25 는 연결 탭 통합 스펙의, #26 은 러너 평소 로그인 스펙의 결정이다. #27 은 스펙 없이 사용자가 정했다. #28 은 채널 UI·권한 모드 스펙 1장의 사용자 결정이다. #31 은 위임 모아 받기 스펙 「사용자가 정한 것」 절의 결정이다. #22·#23 은 Phase 4 ② 팀 스펙(`docs/superpowers/specs/2026-09-26-team-members-design.md` 「결정」 절)의 결정이다. 구현 중에 재는 열린 질문은 ADR 0002 11절·ADR 0003 9절에 있다.
 
 ---
 

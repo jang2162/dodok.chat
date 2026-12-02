@@ -244,6 +244,42 @@ describe("fakeAgentScript", () => {
     ).toContain("@dev");
   });
 
+  it("위임 — 사람 글이면 답 끝에 세션의 다른 에이전트 전부, 위임 결과(system)면 꼬리 없이 정리 문구(n = 결과의 「- @」 줄 수)", () => {
+    const reply = fakeAgentScript("dev", delivery("@dev 위임", owner, "dev", ["dev", "fin", "coder"])).reply;
+    expect(reply).toMatch(/ @fin @coder 이어서 부탁해요\.$/);
+    expect(reply).not.toContain("@dev");
+    // 에이전트가 보낸 「위임」은 위임이 아니다 — 보낸 에이전트만 되부른다
+    const relayed = fakeAgentScript(
+      "fin",
+      delivery("「dev 위임」 잘 받았어요", { type: "agent", handle: "dev" }, "fin", ["dev", "fin", "coder"]),
+    ).reply;
+    expect(relayed).toContain("@dev 이어서 부탁해요");
+    expect(relayed).not.toContain("@coder");
+    const result = (task: string) => {
+      const d = delivery(
+        `[위임 결과] 맡긴 글: ${task}\n- @fin · 끝남\n**fin**: 잘 받았어요\n- @coder · 실패 — fake failure`,
+        owner,
+        "dev",
+        ["dev", "fin", "coder"],
+      );
+      (d.message as { author: unknown }).author = {
+        type: "system",
+        handle: "dodok",
+        displayName: "위임 결과",
+      };
+      return fakeAgentScript("dev", d);
+    };
+    const summary = result("**dev**: 「dev 위임 승인」 잘 받았어요. @fin @coder 이어서 부탁해요.");
+    expect(summary.reply).toBe("**dev**: 결과 2건을 정리했어요.");
+    expect((summary.deltas ?? []).join("")).toBe(summary.reply);
+    // 맡긴 글에 실린 다른 키워드(승인)는 정리 런에서 다시 나오지 않는다
+    expect(summary.approval).toBeUndefined();
+    // 「위임」 없이 연 위임(서로 부르는 릴레이)의 깨우기는 기본 대본 — 결과 줄의 구성원을 되불러 릴레이 한도까지 간다
+    const relay = result("**dev**: 「dev fin 시작」 잘 받았어요. @fin 이어서 부탁해요.");
+    expect(relay.reply).toContain("@fin");
+    expect(relay.reply).toContain("잘 받았어요");
+  });
+
   it("한글 핸들 멘션도 릴레이한다 — 붙여 쓴 조사는 뗀다", () => {
     const reply = fakeAgentScript(
       "dev",
@@ -2127,6 +2163,85 @@ describe("startDevFake 세션 — 씨앗 채널에 「이전 대화」와 새 �
     expect(reseeded[0]?.name).toBe(DEV_FAKE_CHANNEL_NAME);
     expect(reseeded[0]?.id).not.toBe(seed.id);
     expect((await sessionsOf(dev.url, third.cookie, shelved.id)).conversations).toEqual([]);
+  }, 45_000);
+});
+
+describe("startDevFake 위임 — 씨앗 채널 새 세션에서 모아 받기(위임 모아 받기 계획 Task 9)", () => {
+  let dir: string;
+  let dev: DevFake | undefined;
+  let socket: WireSocket | undefined;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-delegation-"));
+  });
+
+  afterAll(async () => {
+    socket?.close();
+    await dev?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("@dev 위임 → dev 답이 coder 를 부르고, coder 가 dev 를 되불러도 런이 서지 않으며, dev 의 정리 런(gather) 하나가 마지막 글 — dev 런 수 = 2", async () => {
+    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    const owner = await loginOwner(dev.url);
+    const { channels } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
+      dev.url,
+      owner.cookie,
+      "GET",
+      "/channels",
+    );
+    const seed = channels.find((c) => c.name === DEV_FAKE_CHANNEL_NAME);
+    if (!seed) throw new Error("no seed channel");
+    const { conversations: list } = await restAs<{ conversations: Array<{ id: string; title: string }> }>(
+      dev.url,
+      owner.cookie,
+      "GET",
+      `/channels/${seed.id}/conversations?status=open`,
+    );
+    const conversationId = list.find((c) => c.title === DEV_FAKE_SESSION_TITLE)?.id;
+    if (!conversationId) throw new Error("no seed session");
+    const devId = await agentIdByHandle(dev.url, owner.cookie, "dev");
+
+    const s: WireSocket = io(dev.url, {
+      transports: ["websocket"],
+      reconnection: false,
+      forceNew: true,
+      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+    });
+    socket = s;
+    const subscribed = await s.emitWithAck("channel.subscribe", { channelId: seed.id });
+    expect(subscribed.ok).toBe(true);
+    const summary = new Promise<string>((resolve) => {
+      s.on("message.created", ({ message }) => {
+        if (message.authorType === "agent" && message.bodyMd.includes("정리했어요")) resolve(message.id);
+      });
+    });
+    const sent = await s.emitWithAck("message.send", {
+      channelId: seed.id,
+      conversationId,
+      clientMsgId: "delegate-1",
+      bodyMd: `<@a:${devId}> 위임`,
+    });
+    expect(sent.ok).toBe(true);
+    const summaryId = await summary;
+    // 정리 뒤 되부름 릴레이가 늦게 서지 않는지 잠깐 더 본다
+    await new Promise((r) => setTimeout(r, 1_500));
+
+    const devRuns = dev.app.db
+      .select({ triggerKind: runs.triggerKind, status: runs.status })
+      .from(runs)
+      .where(and(eq(runs.agentId, devId), eq(runs.conversationId, conversationId)))
+      .all();
+    expect(devRuns.map((r) => r.triggerKind).sort()).toEqual(["gather", "mention"]);
+    expect(devRuns.every((r) => r.status === "done")).toBe(true);
+    const inSession = dev.app.db
+      .select({ id: messages.id, authorType: messages.authorType })
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId))
+      .all()
+      .filter((m) => m.authorType !== "system")
+      .sort((a, b) => a.id.localeCompare(b.id));
+    expect(inSession.at(-1)?.id).toBe(summaryId);
   }, 45_000);
 });
 
