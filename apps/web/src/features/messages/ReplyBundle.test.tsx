@@ -122,6 +122,28 @@ describe("ReplyBundle", () => {
     expect(lane("fin")).toHaveTextContent("중지됨");
   });
 
+  it("queued 줄은 「대기」", () => {
+    draw([root, reply(2, AGENT, RA)], [{ runId: RB, agentId: FIN, rootMessageId: R, status: "queued" }]);
+    expect(lane("fin")).toHaveTextContent("대기");
+    expect(lane("fin")).toHaveAccessibleName(/대기/);
+  });
+
+  it("줄의 런이 끝났어도 줄 안 위임이 모으는 중이면 머리에 「아래 일 기다리는 중」(waitingBelow)", () => {
+    const delegation = {
+      status: "gathering" as const,
+      total: 2,
+      finished: 0,
+      deadline: "2027-01-15T09:00:00.000Z",
+    };
+    const { redraw } = draw([root, reply(2, AGENT, RA, { delegation }), reply(3, FIN, RB)]);
+    expect(lane("dev")).toHaveTextContent("아래 일 기다리는 중");
+    expect(lane("dev")).toHaveAccessibleName(/아래 일 기다리는 중/);
+    expect(lane("fin")).not.toHaveTextContent("아래 일 기다리는 중");
+    redraw([root, reply(2, AGENT, RA, { delegation: { ...delegation, status: "done" } }), reply(3, FIN, RB)]);
+    expect(lane("dev")).not.toHaveTextContent("아래 일 기다리는 중");
+    expect(screen.getAllByLabelText("완료")).toHaveLength(2);
+  });
+
   it("에이전트 글이 부른 줄은 「@dev → @fin」, 사람 글이 부른 줄은 화살표 없음", () => {
     // 묶음 루트가 dev 의 글(부른 글 기준 2026-11-26) — 그 글이 부른 줄마다 부른 쪽을 적는다
     const agentRoot = msg(1, { authorType: "agent", authorId: AGENT, runId: uid(300), bodyMd: "@fin @dev" });

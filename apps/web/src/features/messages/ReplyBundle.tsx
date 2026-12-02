@@ -190,6 +190,11 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
   const first = messages[0];
   const preview = first ? previewOf(first.bodyMd, mention) : "";
   const handle = me.handle ?? "?";
+  const statusText = lane.waitingBelow
+    ? WAITING_BELOW
+    : lane.status === "done"
+      ? "완료"
+      : runStatusLabel(lane.status);
   // 접힌 줄 안 따라온 런 — 버블은 펼친 줄 안에만 있으므로 진행 중(가장 최근 하나), 없으면 실패를 머리에 보인다
   const follow = open
     ? undefined
@@ -205,7 +210,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
         <button
           type="button"
           aria-expanded={open}
-          aria-label={`@${handle} 답 · ${lane.status === "done" ? "완료" : runStatusLabel(lane.status)}${from ? ` · @${from.handle ?? "?"} 이 부름` : ""}${followText ? ` · ${followText}` : ""}`}
+          aria-label={`@${handle} 답 · ${statusText}${from ? ` · @${from.handle ?? "?"} 이 부름` : ""}${followText ? ` · ${followText}` : ""}`}
           onClick={() => setOpen(key, !open)}
           className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
         >
@@ -243,7 +248,12 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
             </span>
           )}
           {/* 승인 배지가 있으면 같은 말(「승인 대기」)을 두 번 쓰지 않는다 */}
-          {approvalId === undefined && <LaneStatus status={lane.status} running={running} />}
+          {approvalId === undefined &&
+            (lane.waitingBelow ? (
+              <span className="shrink-0 text-xs text-primary">{WAITING_BELOW}</span>
+            ) : (
+              <LaneStatus status={lane.status} running={running} />
+            ))}
         </button>
         {approvalId !== undefined && (
           <button
@@ -314,6 +324,9 @@ function ThreadLink({
     </Link>
   );
 }
+
+/** 줄의 런은 끝났고 줄 안 위임이 아직 열린 줄의 상태 문구(위임 모아 받기 스펙 「진행 상태」) */
+const WAITING_BELOW = "아래 일 기다리는 중";
 
 /** 상태 — 진행 중이면 상태 문구, 끝나면 ✓, 실패 「실패」, 중지 「중지됨」 */
 function LaneStatus({ status, running }: { status: BundleLane["status"]; running: boolean }) {

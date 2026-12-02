@@ -9,6 +9,7 @@ const B = uid(12);
 const form = (over: Partial<RelayForm> = {}): RelayForm => ({
   maxRelayTurns: "4",
   dailyRunLimit: "",
+  gatherTimeoutMinutes: "",
   allowAll: true,
   pairs: [],
   ...over,
@@ -34,6 +35,7 @@ describe("toForm", () => {
     expect(toForm({ maxRelayTurns: 4, allowPairs: "all" })).toEqual({
       maxRelayTurns: "4",
       dailyRunLimit: "",
+      gatherTimeoutMinutes: "",
       allowAll: true,
       pairs: [],
     });
@@ -43,13 +45,19 @@ describe("toForm", () => {
     expect(toForm({ maxRelayTurns: 0, allowPairs: [{ from: A, to: B }], dailyRunLimit: 50 })).toEqual({
       maxRelayTurns: "0",
       dailyRunLimit: "50",
+      gatherTimeoutMinutes: "",
       allowAll: false,
       pairs: [{ from: A, to: B }],
     });
   });
 
   it("되돌리면 같은 정책", () => {
-    const policy: RelayPolicy = { maxRelayTurns: 7, allowPairs: [{ from: B, to: A }], dailyRunLimit: 3 };
+    const policy: RelayPolicy = {
+      maxRelayTurns: 7,
+      allowPairs: [{ from: B, to: A }],
+      dailyRunLimit: 3,
+      gatherTimeoutMinutes: 90,
+    };
     expect(policyOf(toForm(policy))).toEqual(policy);
   });
 });
@@ -69,6 +77,21 @@ describe("fromForm", () => {
     expect(policyOf(form({ dailyRunLimit: "100" })).dailyRunLimit).toBe(100);
     for (const bad of ["0", "-3", "2.5", "x"]) {
       expect(errorOf(form({ dailyRunLimit: bad }))).toMatch("일일 상한");
+    }
+  });
+
+  it("모아 받기 시간: 빈칸이면 없음(서버 기본 60분), 있으면 1~1440 정수", () => {
+    expect(
+      toForm({ maxRelayTurns: 4, allowPairs: "all", gatherTimeoutMinutes: 30 }).gatherTimeoutMinutes,
+    ).toBe("30");
+    expect(policyOf(form({ gatherTimeoutMinutes: "" }))).not.toHaveProperty("gatherTimeoutMinutes");
+    expect(policyOf(form({ gatherTimeoutMinutes: " " }))).not.toHaveProperty("gatherTimeoutMinutes");
+    expect(policyOf(form({ gatherTimeoutMinutes: "1" })).gatherTimeoutMinutes).toBe(1);
+    expect(policyOf(form({ gatherTimeoutMinutes: "1440" })).gatherTimeoutMinutes).toBe(1440);
+    for (const bad of ["0", "1441", "-5", "1.5", "x"]) {
+      const r = fromForm(form({ gatherTimeoutMinutes: bad }));
+      expect(r).toMatchObject({ ok: false, field: "gatherTimeoutMinutes" });
+      expect(errorOf(form({ gatherTimeoutMinutes: bad }))).toMatch("모아 받기 시간은 1~1440분");
     }
   });
 

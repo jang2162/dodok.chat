@@ -124,6 +124,15 @@ describe("런의 루트(답 묶음 설계)", () => {
     useRunStore.getState().reset();
     expect(useRunStore.getState().roots).toEqual({});
   });
+
+  it("정리 런(gather)이면 roots 에 gather 를 싣고 빠진 상태에도 잊지 않는다 — 묶음이 위임 글을 앵커로 삼지 않게", () => {
+    const s = useRunStore.getState();
+    s.applyState(state({ id: R1, rootMessageId: ROOT, triggerMessageId: TRIGGER, gather: true }));
+    useRunStore.getState().applyState(state({ id: R1, status: "done" }));
+    expect(useRunStore.getState().roots[R1]).toMatchObject({ gather: true, status: "done" });
+    s.applyState(state({ id: R2, rootMessageId: ROOT }));
+    expect(useRunStore.getState().roots[R2]?.gather).toBeUndefined();
+  });
 });
 
 describe("런의 스레드 소속(판정 R3′)", () => {
