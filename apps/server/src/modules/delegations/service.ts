@@ -76,6 +76,8 @@ export function createDelegationService(deps: {
   db: Db;
   bus: ServerBus;
   enqueue: GatherEnqueue;
+  /** 오케스트레이터의 abort — 위임자 런을 중지하면 아직 큐에 있는 깨우기 런을 멈춘다(스펙 「사람이 중지할 때」) */
+  abortRun: (runId: string) => Promise<void>;
   logger: OrchestratorLogger;
   now?: () => Date;
   setTimer?: typeof setTimeout;
@@ -206,6 +208,23 @@ export function createDelegationService(deps: {
     emitUpdated(id);
   };
 
+  /**
+   * 스펙 「사람이 중지할 때」 — 위임자 런이 중지됐는데 깨우기 런이 아직 세션 큐에서 그 뒤에 서 있으면(구성원이 위임자보다 먼저 끝난 경우)
+   * 위임을 stopped 로 닫고 그 런을 멈춘다. 닫기를 먼저 한다 — 멈춘 런의 종료가 위임을 failed 로 닫지 않게. 이미 돌기 시작한 깨우기
+   * 런은 건드리지 않는다. 멈췄으면 true
+   */
+  const stopQueuedWake = (d: Delegation): boolean => {
+    if (d.status !== "summarizing" || !d.wakeRunId) return false;
+    if (getRun(db, d.delegatorRunId)?.status !== "aborted") return false;
+    const wakeRunId = d.wakeRunId;
+    if (getRun(db, wakeRunId)?.status !== "queued") return false;
+    close(d.id, { status: "stopped" });
+    deps.abortRun(wakeRunId).catch((err: unknown) => {
+      logger.error({ err, delegationId: d.id, runId: wakeRunId }, "delegation wake abort failed");
+    });
+    return true;
+  };
+
   /** 정리 런을 관문으로 넣는다 — 이미 summarizing 으로 잡아 둔 뒤라 겹친 재평가가 둘째 깨우기를 만들지 않는다 */
   const sendWake = (d: Delegation, text: string) => {
     const delegator = getRun(db, d.delegatorRunId);
@@ -231,8 +250,13 @@ export function createDelegationService(deps: {
       }
       try {
         if (run) {
-          updateDelegation(db, d.id, { wakeRunId: run.id });
+          const recorded = updateDelegation(db, d.id, { wakeRunId: run.id });
           emitUpdated(d.id);
+          // enqueue 를 기다리는 사이 위임자 런이 중지됐을 수 있다
+          stopQueuedWake(recorded);
+          // 관문이 enqueue 안에서 런을 곧바로 끝냈으면(러너 끊김·ADAPTER_UNAVAILABLE) 그 종료 run.state 는 wakeRunId 가 비어 있을 때
+          // 지나갔다 — 여기서 다시 재지 않으면 위임이 summarizing 에 갇히고 위 위임도 마감까지 막힌다
+          evaluateConversation(d.conversationId);
         } else {
           close(d.id, { status: "wake_blocked" });
           // 닫힌 위임이 위 위임을 풀 수 있다
@@ -423,6 +447,9 @@ export function createDelegationService(deps: {
             emitUpdated(d.id);
           }
           return;
+        }
+        if (run.status === "aborted") {
+          for (const d of delegationsOpenedByRun(db, run.id)) stopQueuedWake(d);
         }
         if (isTerminal(run.status)) evaluateConversation(run.conversationId);
       });

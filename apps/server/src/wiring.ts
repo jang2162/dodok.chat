@@ -100,7 +100,13 @@ export function createServices(deps: ServicesDeps): Services {
   // 런을 만드는 경로(라우터·상호작용·다시 실행)는 모두 관문을 지난다(스펙 3.2)
   const gate = createRunGate({ db, bus, ops, workspaceId, enqueue });
   // 정리 런도 관문을 지난다(스펙 「깨우기」 — 일일 한도). 런 종료마다 열린 위임을 다시 잰다
-  const delegations = createDelegationService({ db, bus, enqueue: gate.enqueue, logger });
+  const delegations = createDelegationService({
+    db,
+    bus,
+    enqueue: gate.enqueue,
+    abortRun: (runId) => orchestrator.abort(runId),
+    logger,
+  });
   bus.on("run.state", ({ run }) => delegations.onRunState(run));
   const router = createRouter({
     db,
