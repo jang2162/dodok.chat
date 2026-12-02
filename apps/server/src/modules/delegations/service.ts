@@ -5,17 +5,24 @@ import {
   type Run,
   type RunState,
 } from "@dodok/shared";
-import { and, desc, eq, notInArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { channels, componentInteractions, messages, runs } from "../../db/schema.sqlite";
+import { channels, componentInteractions, messages } from "../../db/schema.sqlite";
 import type { ServerBus } from "../../realtime/bus";
 import { getAgent, isAgentActive } from "../agents/service";
 import { getMessage, hydrateForClient } from "../messages/service";
 import type { RunPlan } from "../router/decide";
-import { TERMINAL_STATUSES } from "../runs/machine";
 import type { EnqueueTrigger, OrchestratorLogger } from "../runs/orchestrator";
 import { getRun, getRunRequestedBy } from "../runs/store";
 import { buildResultText, type ResultMember } from "./result";
+import {
+  isTerminal,
+  MAX_HOPS,
+  memberSettled as memberSettledIn,
+  runSettled as runSettledIn,
+} from "./summary";
+
+export { delegationSummary } from "./summary";
 import {
   type Delegation,
   type DelegationMember,
@@ -26,7 +33,6 @@ import {
   insertDelegation,
   listMembers,
   listOpenDelegations,
-  OPEN_DELEGATION_STATUSES,
   replaceMemberRun,
   updateDelegation,
 } from "./store";
@@ -58,9 +64,6 @@ export type DelegationService = {
   stop(): void;
 };
 
-/** 위로 오르기·재귀 판정의 깊이 상한 — 고리나 비정상 사슬에서도 끝난다 */
-const MAX_HOPS = 32;
-
 const BLOCKED_TEXT: Record<string, string> = {
   pair_not_allowed: "허용하지 않은 짝",
   repeat: "같은 글 반복",
@@ -68,9 +71,6 @@ const BLOCKED_TEXT: Record<string, string> = {
   run_limit: "일일 런 한도",
   dm_access: "DM 접근 불가",
 };
-
-const isTerminal = (status: Run["status"]) => TERMINAL_STATUSES.has(status);
-const isOpen = (d: Delegation) => OPEN_DELEGATION_STATUSES.includes(d.status);
 
 export function createDelegationService(deps: {
   db: Db;
@@ -111,29 +111,8 @@ export function createDelegationService(deps: {
     }
   };
 
-  const hasOpenBackground = (runId: string) =>
-    db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(and(eq(runs.backgroundOriginRunId, runId), notInArray(runs.status, [...TERMINAL_STATUSES])))
-      .get() !== undefined;
-
-  /**
-   * 스펙 「끝났다의 판정」 — 종료 상태이고, 추가 응답 런이 남지 않았고, 그 런이 연 위임이 모두 닫혔고, 그 위임들의 정리 런도 같은
-   * 방식으로 끝났을 때
-   */
-  const runSettled = (runId: string, hops = 0): boolean => {
-    if (hops > MAX_HOPS) return true;
-    const run = getRun(db, runId);
-    if (!run) return true;
-    if (!isTerminal(run.status) || hasOpenBackground(run.id)) return false;
-    for (const d of delegationsOpenedByRun(db, run.id)) {
-      if (isOpen(d)) return false;
-      if (d.wakeRunId && !runSettled(d.wakeRunId, hops + 1)) return false;
-    }
-    return true;
-  };
-  const memberSettled = (m: DelegationMember) => m.runId === null || runSettled(m.runId);
+  const runSettled = (runId: string) => runSettledIn(db, runId);
+  const memberSettled = (m: DelegationMember) => memberSettledIn(db, m);
 
   /** 그 런 아래(구성원·중첩 정리 런)의 가장 깊은 relayDepth */
   const deepest = (runId: string, hops = 0): number => {
