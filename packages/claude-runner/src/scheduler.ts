@@ -1,5 +1,7 @@
 // 러너 전역 동시 CLI 상한(스펙 4.5 — 런 중 CLI 하나가 약 300 MiB). 같은 세션 id 의 두 query() 는 같은 전사 파일을
-// 함께 쓰므로(ADR 0007 4.3) 돌거나 기다리는 세션이면 busy 로 거절한다 — 서버 세션 큐가 직렬화하므로 정상 경로에서는 나지 않는다.
+// 함께 쓰므로(ADR 0007 4.3) 한 세션의 일은 하나씩 돈다. 서버 세션 큐는 앞 런의 run.final 을 받자마자 다음 런을 보내는데, 앞 일은
+// final 을 낸 뒤에도 CLI 가 끝나고 감싸개를 치울 때까지 돈다 — 그래서 같은 세션이 도는 중이면 거절하지 않고 그 뒤에 세운다.
+// 같은 세션의 일이 이미 기다리고 있을 때만 busy 다(서버는 한 세션에 하나씩 보내므로 정상 경로에서는 나지 않는다).
 // 백그라운드 작업을 쥔 붙든 프로세스(백그라운드 작업 스펙 5.2)도 자리 하나를 쓴다 — 상한이 메모리 때문에 있다. 붙든 세션에 오는
 // 런은 그 프로세스의 다음 턴이라 자리를 더 쓰지 않는다
 
@@ -24,8 +26,20 @@ export function createScheduler(max: number) {
   // 쓰는 자리 — 붙든 세션의 런은 그 세션의 자리를 쓴다(두 번 세지 않는다)
   const used = () =>
     held.size + [...running.values()].filter((e) => e.heldKey === undefined || !held.has(e.heldKey)).length;
+  const sessionRunning = (sessionId: string) => [...running.values()].some((e) => e.sessionId === sessionId);
+  // 붙든 세션의 일은 그 세션의 자리를 쓴다 — 상한이 차 있어도 시작한다
+  const fits = (e: Entry) => (e.heldKey !== undefined && held.has(e.heldKey)) || used() < max;
+  // 맨 앞부터 시작할 수 있는 일을 시작한다 — 같은 세션이 아직 도는 일·자리가 없는 일은 제자리에서 기다린다
   function drain(): void {
-    while (queue.length > 0 && used() < max) start(queue.shift()!);
+    for (let i = 0; i < queue.length;) {
+      const entry = queue[i]!;
+      if (sessionRunning(entry.sessionId) || !fits(entry)) {
+        i += 1;
+        continue;
+      }
+      queue.splice(i, 1);
+      start(entry);
+    }
   }
 
   function start(entry: Entry): void {
@@ -50,8 +64,7 @@ export function createScheduler(max: number) {
       });
   }
 
-  const sessionTaken = (sessionId: string) =>
-    [...running.values(), ...queue].some((e) => e.sessionId === sessionId);
+  const sessionWaiting = (sessionId: string) => queue.some((e) => e.sessionId === sessionId);
 
   return {
     /** onDropped — 시작하기 전에 대기열에서 빠졌을 때(abort·abortAll). 도는 런의 끝은 일이 스스로 알린다 */
@@ -63,7 +76,7 @@ export function createScheduler(max: number) {
       /** 그 런의 세션 키 — 붙든 세션이면 자리를 더 쓰지 않고 곧바로 돌린다 */
       heldKey?: string,
     ): { queuedPosition?: number; heldSlots?: number } | { busy: true } {
-      if (sessionTaken(sessionId)) return { busy: true };
+      if (sessionWaiting(sessionId)) return { busy: true };
       const entry: Entry = {
         runId,
         sessionId,
@@ -72,13 +85,18 @@ export function createScheduler(max: number) {
         onDropped,
         ...(heldKey === undefined ? {} : { heldKey }),
       };
-      if ((heldKey !== undefined && held.has(heldKey)) || used() < max) {
+      const behindSession = sessionRunning(sessionId);
+      if (!behindSession && fits(entry)) {
         start(entry);
         return {};
       }
       queue.push(entry);
-      // 붙든 프로세스가 자리를 쥐고 있으면 그 수도 싣는다 — 기다리는 까닭(D7)
-      return { queuedPosition: queue.length, ...(held.size > 0 ? { heldSlots: held.size } : {}) };
+      // 붙든 프로세스가 자리를 쥐고 있으면 그 수도 싣는다 — 기다리는 까닭(D7).
+      // 같은 세션의 앞 일을 기다리는 것이면 까닭이 그것이므로 싣지 않는다
+      return {
+        queuedPosition: queue.length,
+        ...(!behindSession && held.size > 0 ? { heldSlots: held.size } : {}),
+      };
     },
     /** 그 세션의 프로세스를 붙들기 시작했다 — 자리 하나 */
     hold(key: string): void {

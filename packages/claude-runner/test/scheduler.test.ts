@@ -45,12 +45,50 @@ describe("createScheduler", () => {
     expect(next.started).toBe(true);
   });
 
-  it("같은 세션이 돌거나 기다리는 중이면 busy", () => {
+  it("같은 세션이 돌고 있으면 기다렸다가 앞 일이 끝난 뒤 시작한다 — 서버는 앞 런의 final 을 받자마자 다음 런을 보낸다", async () => {
+    const s = createScheduler(3);
+    const a = deferredJob();
+    const b = deferredJob();
+    s.submit("r0", "s0", a.run);
+    expect(s.submit("r1", "s0", b.run)).toEqual({ queuedPosition: 1 });
+    // 자리가 남아도 같은 세션의 두 일은 함께 돌지 않는다(같은 전사 파일 — ADR 0007 4.3)
+    expect(b.started).toBe(false);
+    // 다른 세션은 그 사이 곧바로 돈다
+    const c = deferredJob();
+    expect(s.submit("r2", "s2", c.run)).toEqual({});
+    expect(c.started).toBe(true);
+    a.finish();
+    await tick();
+    expect(b.started).toBe(true);
+  });
+
+  it("같은 세션의 일이 이미 기다리고 있으면 busy", () => {
     const s = createScheduler(1);
     s.submit("r0", "s0", deferredJob().run);
-    expect(s.submit("r1", "s0", deferredJob().run)).toEqual({ busy: true });
-    s.submit("r2", "s2", deferredJob().run);
-    expect(s.submit("r3", "s2", deferredJob().run)).toEqual({ busy: true });
+    expect(s.submit("r1", "s0", deferredJob().run)).toEqual({ queuedPosition: 1 });
+    expect(s.submit("r2", "s0", deferredJob().run)).toEqual({ busy: true });
+    s.submit("r3", "s3", deferredJob().run);
+    expect(s.submit("r4", "s3", deferredJob().run)).toEqual({ busy: true });
+  });
+
+  it("세션을 기다리는 일이 대기열 맨 앞이어도 자리가 나면 다른 세션의 일이 먼저 돈다", async () => {
+    const s = createScheduler(2);
+    const a = deferredJob();
+    const other = deferredJob();
+    const same = deferredJob();
+    const next = deferredJob();
+    s.submit("r0", "s0", a.run);
+    s.submit("r1", "s1", other.run);
+    expect(s.submit("r2", "s0", same.run)).toEqual({ queuedPosition: 1 });
+    expect(s.submit("r3", "s3", next.run)).toEqual({ queuedPosition: 2 });
+    other.finish();
+    await tick();
+    // s0 은 아직 돈다 — 맨 앞(r2)이 막혀도 r3 이 자리를 쓴다
+    expect(same.started).toBe(false);
+    expect(next.started).toBe(true);
+    a.finish();
+    await tick();
+    expect(same.started).toBe(true);
   });
 
   it("같은 세션이라도 앞 런이 끝났으면 받는다", async () => {
@@ -182,6 +220,14 @@ describe("createScheduler", () => {
       s.hold("k9");
       s.hold("k8");
       expect(s.submit("r2", "s2", deferredJob().run)).toEqual({ queuedPosition: 2, heldSlots: 2 });
+    });
+
+    it("a run waiting behind the same session's earlier run does not carry heldSlots", () => {
+      const s = createScheduler(3);
+      s.hold("k9");
+      s.submit("r0", "s0", deferredJob().run);
+      // 자리는 남는다 — 기다리는 까닭은 같은 세션의 앞 일이지 붙든 프로세스가 아니다
+      expect(s.submit("r1", "s0", deferredJob().run)).toEqual({ queuedPosition: 1 });
     });
 
     it("size excludes held sessions", () => {

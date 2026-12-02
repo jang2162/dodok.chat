@@ -295,7 +295,7 @@ SDK 기본값은 `{ ...process.env }`. 러너가 가진 브리지 토큰 같은 
    - 틀은 세션의 첫 런부터 싣는다 — 틀 없는 규칙을 한 번 「주입」으로 판정한 세션은 되돌리지 못한다(5.5).
    - 턴마다 바뀌는 사실(참여자·릴레이 깊이·스레드 여부 — 지금 OpenClaw 의 `ChannelPromptContext`)은 `UserPromptSubmit` 훅 `additionalContext` 로 싣는다. 모델이 출처를 정확히 알아보고 지시로 따르는 경로다(4.5 표 (나)). 런마다 `query()` 하나라 훅 문맥이 빠지는 두 경우(4.5)는 생기지 않는다.
    - `CLAUDE.md`(다)는 쓰지 않는다 — `settingSources: ["project"]` 는 사람 저장소의 `.claude/settings.json` 을 함께 끌어오고, 채널별 파일은 `additionalDirectories`(에이전트의 작업 범위가 된다)로만 둘 수 있으며, 머리가 「project instructions, checked into the codebase」라 출처를 틀리게 말한다(4.5).
-3. **세션 키와 Claude 세션 id** — dodok 세션 키(`dodokSessionKey`, 스레드면 `:thread:<rootId>`)는 그대로 쓰고, 그 키에 Claude 세션 UUID 를 하나 묶는다. 정본은 서버(세션 행에 `providerSessionId`)를 추천한다. 리셋은 서버가 새 UUID 를 정해 다음 런에 싣는다. 같은 키의 런은 서버 오케스트레이터의 세션 큐가 직렬화하고, 러너도 같은 세션 id 의 겹친 런을 거절한다.
+3. **세션 키와 Claude 세션 id** — dodok 세션 키(`dodokSessionKey`, 스레드면 `:thread:<rootId>`)는 그대로 쓰고, 그 키에 Claude 세션 UUID 를 하나 묶는다. 정본은 서버(세션 행에 `providerSessionId`)를 추천한다. 리셋은 서버가 새 UUID 를 정해 다음 런에 싣는다. 같은 키의 런은 서버 오케스트레이터의 세션 큐가 직렬화하고, 러너는 같은 세션 id 의 앞 런이 도는 중이면 뒤 런을 대기열에 세우고(`RUN_QUEUED`), 이미 하나가 기다리고 있을 때만 거절한다 — 서버는 앞 런의 `run.final` 을 받자마자 다음 런을 보내는데 러너는 그 뒤에도 CLI 를 닫는 동안 세션이 바쁘므로, 거절하면 `CONFLICT` 가 연쇄된다.
 4. **`/runner` 계약 초안**(서버 ↔ 러너, 러너가 나가는 연결 하나. 브리지처럼 hello·토큰·능력):
 
    | 방향 | 프레임 | 내용 |
