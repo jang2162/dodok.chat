@@ -68,7 +68,7 @@ export function delegationSummary(db: DbOrTx, id: string): MessageDelegation | u
   return d ? summaryOf(db, d) : undefined;
 }
 
-/** 여러 글의 위임 요약 — 위임 행은 질의 한 번, 위임이 있는 글만 구성원·런을 더 읽는다 */
+/** 여러 글의 위임 요약 — 위임이 있는 글을 질의 한 번으로 고르고, 그 글만 위임·구성원·런을 더 읽는다 */
 export function delegationSummaries(db: DbOrTx, ids: string[]): Map<string, MessageDelegation> {
   const out = new Map<string, MessageDelegation>();
   if (ids.length === 0) return out;

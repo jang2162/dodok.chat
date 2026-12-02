@@ -463,7 +463,7 @@ export function withRootRuns(db: DbOrTx, msgs: Message[]): Message[] {
 
 /**
  * 위임 글에 위임 요약(delegation)을 붙인다(위임 모아 받기 스펙 「진행 상태」) — 위임 글은 런이 낸 에이전트 글뿐이라 그런 글이 없으면
- * 질의하지 않고, 있으면 위임 행 질의 한 번. 위임이 있는 글만 구성원·런을 더 읽는다(한 페이지에 위임은 몇 개다)
+ * 질의하지 않고, 있으면 위임이 있는 글을 질의 한 번으로 고른 뒤 그 글마다 위임·구성원·런을 읽는다(한 페이지에 위임은 몇 개다)
  */
 export function withDelegations(db: DbOrTx, msgs: Message[]): Message[] {
   const ids = msgs.flatMap((m) =>
