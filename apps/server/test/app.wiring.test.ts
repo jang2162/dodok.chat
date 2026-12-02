@@ -17,7 +17,9 @@ import { agentSessions, agents } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createUserMessage, listMessages } from "../src/modules/messages/service";
-import { getRun, listRunEvents } from "../src/modules/runs/store";
+import { getRun, insertRun, listRunEvents, updateRun } from "../src/modules/runs/store";
+import { getDelegation, insertDelegation } from "../src/modules/delegations/store";
+import { createAgentMessage } from "../src/modules/messages/service";
 import { ensureSession } from "../src/modules/sessions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { sessionRecoverTargets } from "../src/wiring";
@@ -136,6 +138,96 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         // 어댑터 연결 전 정리 — Gateway abort·forgetRun 을 부르지 않는다
         expect(secondAdapter.calls.abort).toEqual([]);
         expect(secondAdapter.calls.forget).toEqual([]);
+      } finally {
+        await second.close();
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
+
+  it("delegations recover on boot after runs are closed — one wake per open delegation", async () => {
+    const base = tempDir();
+    const DB_PATH = join(base, "dodok.sqlite");
+    try {
+      const first = await bootTestApp({ DB_PATH }, { adapters: [new FakeAdapter()] });
+      const { agentId: devId, channelId } = seedAgentChannel(first, "gather");
+      // 둘째 위임은 다른 채널에 — 첫 대화의 런 종료 재평가가 건드리지 않게
+      const { channelId: otherChannelId } = seedAgentChannel(first, "gather-2", devId);
+      const fin = createAgent(first.db, {
+        gatewayId: FAKE_GATEWAY_ID,
+        workspaceId: first.workspaceId,
+        providerAgentId: "fin",
+        handle: "fin",
+        name: "Fin",
+      });
+      for (const c of [channelId, otherChannelId]) {
+        addMember(first.db, c, { memberType: "agent", memberId: fin.id }, first.logger);
+      }
+      const delegation = (at: string, memberStatus: "streaming" | "done") => {
+        const conversationId = channelConversation(first.db, at);
+        const runOf = (agentId: string, triggerKind: "mention" | "relay", relayDepth: number) =>
+          insertRun(first.db, {
+            channelId: at,
+            conversationId,
+            agentId,
+            triggerKind,
+            rootMessageId: uuid(),
+            relayDepth,
+            sessionKey: `k:${uuid()}`,
+            createdAt: new Date(),
+          });
+        const ra = runOf(devId, "mention", 0);
+        updateRun(first.db, ra.id, { status: "done", endedAt: new Date() });
+        const m = createAgentMessage(first.db, first.bus, {
+          conversationId,
+          agentId: devId,
+          runId: ra.id,
+          externalId: `out-${uuid()}`,
+          bodyMd: "@fin 맡김",
+        });
+        const rb = runOf(fin.id, "relay", 1);
+        updateRun(first.db, rb.id, {
+          status: memberStatus,
+          ...(memberStatus === "done" ? { endedAt: new Date() } : {}),
+        });
+        insertDelegation(
+          first.db,
+          {
+            id: m.id,
+            channelId: at,
+            conversationId,
+            threadRootId: null,
+            delegatorAgentId: devId,
+            delegatorRunId: ra.id,
+            deadlineAt: new Date(Date.now() + 3_600_000),
+            createdAt: new Date(),
+          },
+          [{ position: 0, agentId: fin.id, runId: rb.id, blockedReason: null }],
+        );
+        return m.id;
+      };
+      // 구성원이 도는 채 꺼진 위임(부팅 정리가 닫는다)과, 구성원은 끝났는데 재평가 전에 꺼진 위임(recoverOnBoot 만 깨운다)
+      const open = delegation(channelId, "streaming");
+      const settled = delegation(otherChannelId, "done");
+      await first.close();
+
+      const second = await bootTestApp({ DB_PATH }, { adapters: [new FakeAdapter()] });
+      try {
+        await vi.waitFor(() => {
+          expect(getDelegation(second.db, open)?.wakeRunId).toEqual(expect.any(String));
+          expect(getDelegation(second.db, settled)?.wakeRunId).toEqual(expect.any(String));
+        });
+        for (const id of [open, settled]) {
+          const d = getDelegation(second.db, id);
+          expect(d?.status).toBe("summarizing");
+          expect(getRun(second.db, d?.wakeRunId ?? "")).toMatchObject({
+            agentId: devId,
+            triggerKind: "gather",
+            triggerMessageId: id,
+          });
+        }
+        expect(getDelegation(second.db, open)?.resultText).toContain("- @fin · 실패");
       } finally {
         await second.close();
       }

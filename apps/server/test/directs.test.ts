@@ -728,7 +728,17 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const jun = await person();
     const dev = await agentWith("everyone");
     const fin = await agentWith("everyone");
-    const group = await open(mia, { userIds: [jun.id], agentIds: [dev.id, fin.id] });
+    // 릴레이 사슬은 앞선 위임자를 되부르지 않게 에이전트를 이어 간다 — 되부름은 위임 모아 받기의 억제로 런이 되지 않는다
+    const more = [
+      await agentWith("everyone"),
+      await agentWith("everyone"),
+      await agentWith("everyone"),
+      await agentWith("everyone"),
+    ];
+    const group = await open(mia, {
+      userIds: [jun.id],
+      agentIds: [dev.id, fin.id, ...more.map((a) => a.id)],
+    });
     const { socket, conversationId } = await groupSession(mia, group);
     await sentOk(socket, { channelId: group.id, conversationId, bodyMd: "그냥 하는 말" });
     await new Promise((r) => setTimeout(r, 30));
@@ -746,10 +756,11 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       sessionKey: adapter.sessionKeyFor(dev.providerAgentId, conversationId),
     });
 
-    // 릴레이 — dev ↔ fin 이 서로 멘션한다. 사슬 전체가 처음 시킨 사람 mia 를 지닌다
+    // 릴레이 — dev → fin → … 차례로 멘션한다. 사슬 전체가 처음 시킨 사람 mia 를 지닌다
+    const chain = [dev, fin, ...more];
     let source = devRun;
-    let [speaker, other] = [dev, fin];
     for (let turn = 1; turn <= 5; turn++) {
+      const [speaker, other] = [chain[turn - 1], chain[turn]] as [Agent, Agent];
       const answer = createAgentMessage(app.db, app.bus, {
         conversationId,
         agentId: speaker.id,
@@ -771,9 +782,15 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       });
       if (!next) throw new Error("릴레이 런이 없다");
       source = next;
-      [speaker, other] = [other, speaker];
     }
-    expect(runsOf(group.id)).toHaveLength(5);
+    // 한도에 막힌 위임(구성원 전부 막힘)은 위임자를 정리 런으로 한 번 깨운다 — 시킨 사람도 물려받는다
+    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(6));
+    expect(runsOf(group.id).filter((r) => r.triggerKind === "relay")).toHaveLength(4);
+    expect(runsOf(group.id).at(-1)).toMatchObject({
+      agentId: chain[4]?.id,
+      triggerKind: "gather",
+      requestedBy: mia.id,
+    });
     expect(systemOf(conversationId)).toHaveLength(1);
     expect(systemOf(conversationId)[0]?.bodyMd).toContain("릴레이 한도(4턴)");
 

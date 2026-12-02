@@ -23,6 +23,9 @@ import {
   RunTriggerKind,
   RunUsage,
   DmReadOnlyReason,
+  DEFAULT_GATHER_TIMEOUT_MINUTES,
+  DelegationStatus,
+  MessageDelegation,
 } from "../src/domain";
 import { ErrorCode } from "../src/common";
 
@@ -339,7 +342,7 @@ describe("Message", () => {
 });
 
 describe("Run", () => {
-  it("상태 8종, 트리거 7종", () => {
+  it("상태 8종, 트리거 8종", () => {
     expect(RunStatus.options).toEqual([
       "queued",
       "streaming",
@@ -358,6 +361,7 @@ describe("Run", () => {
       "continue",
       "command",
       "background",
+      "gather",
     ]);
   });
   it("hasCanonical 기본값 false", () => {
@@ -399,6 +403,7 @@ describe("Run", () => {
         "backgroundOriginRunId",
         "channelId",
         "conversationId",
+        "gather",
         "endedAt",
         "error",
         "finalSource",
@@ -596,5 +601,61 @@ describe("RunUsage.contextBreakdown(작성기 칩 스펙 5.2)", () => {
     expect(
       RunUsage.safeParse({ contextBreakdown: { ...usage.contextBreakdown, maxTokens: 0 } }).success,
     ).toBe(false);
+  });
+});
+
+describe("delegation contracts", () => {
+  const msg = {
+    id: ID(20),
+    channelId: ID(2),
+    conversationId: ID(2),
+    seq: 3,
+    kind: "normal",
+    authorType: "agent",
+    authorId: ID(3),
+    bodyMd: "@fin @dev 맡아 줘",
+    mentions: { agents: [], users: [] },
+    runId: ID(1),
+    createdAt: NOW,
+  };
+  const state = {
+    id: ID(1),
+    channelId: ID(2),
+    conversationId: ID(2),
+    agentId: ID(3),
+    status: "queued",
+    relayDepth: 1,
+  };
+  it("RunTriggerKind 에 gather", () => {
+    expect(RunTriggerKind.parse("gather")).toBe("gather");
+  });
+  it("RelayPolicy.gatherTimeoutMinutes 는 선택, 1~1440", () => {
+    expect(RelayPolicy.parse({}).gatherTimeoutMinutes).toBeUndefined();
+    expect(DEFAULT_GATHER_TIMEOUT_MINUTES).toBe(60);
+    expect(RelayPolicy.parse({ gatherTimeoutMinutes: 1 }).gatherTimeoutMinutes).toBe(1);
+    expect(RelayPolicy.parse({ gatherTimeoutMinutes: 1440 }).gatherTimeoutMinutes).toBe(1440);
+    expect(RelayPolicy.safeParse({ gatherTimeoutMinutes: 0 }).success).toBe(false);
+    expect(RelayPolicy.safeParse({ gatherTimeoutMinutes: 1441 }).success).toBe(false);
+  });
+  it("Message.delegation 요약", () => {
+    const delegation = { status: "gathering", total: 7, finished: 2, deadline: "2026-12-02T02:00:00.000Z" };
+    expect(Message.parse({ ...msg, delegation }).delegation).toEqual(delegation);
+    expect(DelegationStatus.options).toContain("wake_blocked");
+    expect(Message.safeParse({ ...msg, delegation: { ...delegation, status: "x" } }).success).toBe(false);
+    expect(Message.safeParse({ ...msg, delegation: { ...delegation, timedOut: false } }).success).toBe(false);
+    expect(MessageDelegation.parse({ ...delegation, timedOut: true, wakeRunId: ID(9) }).wakeRunId).toBe(
+      ID(9),
+    );
+  });
+  it("gather 표지 — RunState·MessageRunRoot·MessageRootRun", () => {
+    expect(RunState.parse({ ...state, gather: true }).gather).toBe(true);
+    expect(RunState.safeParse({ ...state, gather: false }).success).toBe(false);
+    expect(
+      Message.parse({
+        ...msg,
+        runRoot: { runId: ID(1), agentId: ID(3), rootMessageId: ID(10), gather: true },
+        rootRuns: [{ runId: ID(1), agentId: ID(3), status: "done", gather: true }],
+      }).runRoot?.gather,
+    ).toBe(true);
   });
 });

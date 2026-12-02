@@ -249,7 +249,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       gateway: live.gateway,
       plugin: live.plugin,
       agents: {
-        dev: () => ({ reply: "@fin 이어서" }),
+        dev: ({ index }) => (index === 0 ? { reply: "@fin 이어서" } : { reply: "정리했습니다" }),
         fin: () => ({ reply: "받았습니다" }),
       },
     });
@@ -272,9 +272,11 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
     await scenario.idle();
     expect(finRun.conversationId).toBe(a.id);
     expect(log.states.some((s) => s.conversationId === b.id)).toBe(false);
-    expect(scenario.turns.map((t) => [t.agentId, t.delivery.conversationId])).toEqual([
-      ["dev", a.id],
-      ["fin", a.id],
+    // fin 이 끝나면 위임자 dev 의 정리 런(gather)도 같은 세션 A 에서 돈다
+    expect(scenario.turns.map((t) => [t.agentId, t.delivery.conversationId, t.delivery.kind])).toEqual([
+      ["dev", a.id, "message"],
+      ["fin", a.id, "message"],
+      ["dev", a.id, "interaction"],
     ]);
   });
 

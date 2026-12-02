@@ -200,6 +200,32 @@ describe("orchestrator", () => {
     expect(t.runOf(run.id).status).toBe("queued");
   });
 
+  it("gather run carries the delegation message as trigger and gather in run.state", async () => {
+    const t = setup();
+    const m = t.say("@dev 일 맡김");
+    const run = await t.orch.enqueueRun(
+      {
+        agentId: t.agentId,
+        channelId: m.channelId,
+        conversationId: m.conversationId,
+        triggerKind: "gather",
+        rootMessageId: m.id,
+        relayDepth: 1,
+      },
+      { gather: { delegationId: m.id, messageId: m.id, text: "[위임 결과] 맡긴 글: 일" } },
+    );
+    expect(run).toMatchObject({ triggerKind: "gather", triggerMessageId: m.id });
+    expect(t.states.at(-1)).toMatchObject({ id: run.id, gather: true, triggerMessageId: m.id });
+    const inbound = t.adapter.calls.send[0];
+    expect(inbound?.kind).toBe("interaction");
+    expect(inbound?.message).toMatchObject({
+      id: m.id,
+      author: { type: "system", handle: "dodok", displayName: "위임 결과" },
+      text: "[위임 결과] 맡긴 글: 일",
+    });
+    t.orch.stop();
+  });
+
   it("같은 세션의 두 번째 런은 첫 런이 끝날 때까지 send 되지 않는다", async () => {
     const t = setup();
     const first = await t.enqueue(t.say("@dev 하나"));

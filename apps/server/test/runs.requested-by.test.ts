@@ -225,12 +225,13 @@ describe("runs.requested_by", () => {
   });
 
   it("「이어가기」 — 누른 사람", async () => {
-    const { channel, a, b } = room({ maxRelayTurns: 1 });
+    const { channel, a, b, c } = room({ maxRelayTurns: 1 });
     const created: Message[] = [];
     const off = app.bus.on("message.created", (p) => created.push(p.message));
     const human = await say(channel, mia, `@${a.handle} 시작`);
     const toB = await answer(onlyRun("triggerMessageId", human.id).id, `@${b.handle} 넘길게`);
-    await answer(onlyRun("triggerMessageId", toB.id).id, `@${a.handle} 다시`); // 깊이 2 — 한도
+    // 깊이 2 — 한도. 위임자 a 를 되부르면 위임 모아 받기가 억제하므로 셋째 c 를 부른다
+    await answer(onlyRun("triggerMessageId", toB.id).id, `@${c.handle} 다시`);
     off();
     const limit = created.find((m) => m.channelId === channel.id && m.systemMeta?.kind === "relay_limit");
     if (!limit?.components?.id) throw new Error("relay_limit 카드가 없다");

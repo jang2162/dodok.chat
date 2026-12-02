@@ -199,7 +199,10 @@ export const RelayPolicy = z.object({
   maxRelayTurns: z.int().min(0).max(32).default(4),
   allowPairs: z.union([z.literal("all"), z.array(RelayPair).max(64)]).default("all"),
   dailyRunLimit: z.int().min(1).optional(),
+  /** 위임을 모아 받는 시간 상한(분) — 없으면 DEFAULT_GATHER_TIMEOUT_MINUTES(위임 모아 받기 스펙 「시간 초과」) */
+  gatherTimeoutMinutes: z.int().min(1).max(1440).optional(),
 });
+export const DEFAULT_GATHER_TIMEOUT_MINUTES = 60;
 export type RelayPolicy = z.infer<typeof RelayPolicy>;
 
 /** 채널마다 누가 새 세션을 만드나(채널 세션 스펙 「권한」 장) — managers 면 그 채널의 세션 관리자와 admin 이상만 */
@@ -430,6 +433,8 @@ export const MessageRunRoot = z.object({
   rootMessageId: Id,
   /** 런을 부른 글 — 릴레이면 부른 에이전트의 글. interaction 런이면 없다 */
   triggerMessageId: Id.optional(),
+  /** 위임 결과로 위임자를 깨운 정리 런(triggerKind gather) — 웹이 위임 글을 묶음 앵커로 삼지 않는다 */
+  gather: z.literal(true).optional(),
 });
 export type MessageRunRoot = z.infer<typeof MessageRunRoot>;
 
@@ -455,6 +460,7 @@ export const MessageRootRun = z.object({
   agentId: Id,
   status: RunStatus,
   triggerMessageId: Id.optional(),
+  gather: z.literal(true).optional(),
 });
 export type MessageRootRun = z.infer<typeof MessageRootRun>;
 
@@ -463,6 +469,32 @@ export type MessageRootRun = z.infer<typeof MessageRootRun>;
  * 실린다. 릴레이를 「이어 가기」로 계속 늘려도 글 한 개의 크기가 끝없이 커지지 않게 막는다
  */
 export const ROOT_RUNS_MAX = 32;
+
+/**
+ * 위임(에이전트 글이 다른 에이전트를 부른 것)의 상태(위임 모아 받기 스펙). gathering → summarizing(위임자 정리 런) → done·failed.
+ * stopped 는 사람이 위임자 런을 중지, no_delegator 는 위임자가 보관·비활성이거나 채널 보관, wake_blocked 는 정리 런이 런 관문에 막힘
+ */
+export const DelegationStatus = z.enum([
+  "gathering",
+  "summarizing",
+  "done",
+  "failed",
+  "stopped",
+  "no_delegator",
+  "wake_blocked",
+]);
+export type DelegationStatus = z.infer<typeof DelegationStatus>;
+
+/** 위임 글에 서버가 싣는 위임 요약 — 바뀌면 message.updated 로 갈아 끼운다 */
+export const MessageDelegation = z.object({
+  status: DelegationStatus,
+  total: z.int().min(0),
+  finished: z.int().min(0),
+  deadline: IsoDateTime,
+  timedOut: z.literal(true).optional(),
+  wakeRunId: Id.optional(),
+});
+export type MessageDelegation = z.infer<typeof MessageDelegation>;
 
 export const Message = z.object({
   id: Id,
@@ -503,6 +535,8 @@ export const Message = z.object({
    * 순, 최대 ROOT_RUNS_MAX). 옛 서버·대상 아닌 글이면 없다
    */
   rootRuns: z.array(MessageRootRun).max(ROOT_RUNS_MAX).optional(),
+  /** 이 글이 위임 글이면 그 요약. 옛 서버·위임 아닌 글이면 없다 */
+  delegation: MessageDelegation.optional(),
   clientMsgId: z.string().max(64).optional(), // 사용자 전송 멱등 키
   externalId: z.string().max(128).optional(), // 브리지 outboundId
   createdAt: IsoDateTime,
@@ -520,6 +554,8 @@ export const RunTriggerKind = z.enum([
   "command",
   // background — 러너가 백그라운드 작업이 끝나 스스로 연 턴을 받는 추가 응답 런(백그라운드 작업 스펙 5.5)
   "background",
+  // gather — 위임 결과를 모아 위임자를 한 번 깨우는 정리 런(위임 모아 받기 스펙 「깨우기」)
+  "gather",
 ]);
 export type RunTriggerKind = z.infer<typeof RunTriggerKind>;
 /** 런 끝 컨텍스트 세부의 한 줄(작성기 칩 스펙 5.1) — SDK getContextUsage 의 categories 를 줄였다. deferred 는 창 밖(불러올 때만) */
@@ -638,6 +674,8 @@ export const RunState = Run.pick({
   // 선택 — Run 에서는 rootMessageId 가 필수라 pick 하면 옛 서버의 run.state 가 거부된다(답 묶음 설계)
   rootMessageId: Id.optional(),
   triggerMessageId: Id.optional(),
+  /** 정리 런(triggerKind gather)이면 참 — 웹이 묶음 앵커 계산에서 뺀다 */
+  gather: z.literal(true).optional(),
 });
 export type RunState = z.infer<typeof RunState>;
 

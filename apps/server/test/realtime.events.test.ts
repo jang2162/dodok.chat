@@ -4,7 +4,8 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "../src/logger";
-import { createUserMessage } from "../src/modules/messages/service";
+import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
+import { insertRun } from "../src/modules/runs/store";
 import { withReactions } from "../src/modules/reactions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { attachWireFanout } from "../src/realtime/events";
@@ -80,6 +81,37 @@ describe("attachWireFanout — message.created", () => {
     expect(activity(plain.id)).toMatchObject({ threadRootId: root.id });
     expect(activity(plain.id)).not.toHaveProperty("alsoInChannel");
     expect(activity(root.id)).not.toHaveProperty("alsoInChannel");
+    t.fanout.close();
+  });
+
+  it("message.created of a gather run reply carries runRoot.gather", () => {
+    const t = setup();
+    const m = t.say("@dev 맡긴 글");
+    const wake = insertRun(t.db, {
+      channelId: t.ids.channelId,
+      conversationId: t.ids.conversationId,
+      agentId: t.ids.agentId,
+      triggerKind: "gather",
+      triggerMessageId: m.id,
+      rootMessageId: m.id,
+      relayDepth: 1,
+      sessionKey: "k",
+      createdAt: new Date(),
+    });
+    t.emitted.length = 0;
+    const reply = createAgentMessage(t.db, t.bus, {
+      conversationId: t.ids.conversationId,
+      agentId: t.ids.agentId,
+      runId: wake.id,
+      externalId: "o-wake",
+      bodyMd: "정리",
+    });
+    expect(t.emitted[0]).toMatchObject({
+      event: "message.created",
+      payload: {
+        message: { id: reply.id, runRoot: { runId: wake.id, triggerMessageId: m.id, gather: true } },
+      },
+    });
     t.fanout.close();
   });
 

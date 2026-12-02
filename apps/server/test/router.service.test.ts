@@ -8,6 +8,7 @@ import {
   type RelayPolicy,
   type Run,
 } from "@dodok/shared";
+import { asc, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
@@ -24,6 +25,7 @@ import { getRun, insertRun, listOpenRuns } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
 import { createAdapterRegistry } from "../src/adapters/registry";
 import { createServices } from "../src/wiring";
+import { runs as runsTable } from "../src/db/schema.sqlite";
 import { newTestDb } from "./helpers/db";
 import {
   channelConversation,
@@ -583,6 +585,149 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
       } finally {
         t.services.orchestrator.stop();
       }
+    }
+  });
+});
+
+describe("createServices — 위임 모아 받기", () => {
+  function boot(relayPolicy?: z.input<typeof RelayPolicy>) {
+    const t = setup(relayPolicy);
+    const adapter = new FakeAdapter();
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
+    const services = createServices({
+      db: t.db,
+      bus: t.bus,
+      logger: logger as unknown as Logger,
+      registry: createAdapterRegistry([adapter]),
+      workspaceId: t.workspaceId,
+    });
+    let n = 0;
+    const runsOf = (agent: Agent): Run[] =>
+      t.db
+        .select({ id: runsTable.id })
+        .from(runsTable)
+        .where(eq(runsTable.agentId, agent.id))
+        .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
+        .all()
+        .map((r) => getRun(t.db, r.id) as Run);
+    const latest = (agent: Agent) => runsOf(agent).at(-1) as Run;
+    /** 그 런이 정본 하나를 내고(final 은 고를 수 있다) 끝난다 — 라우팅·위임 재평가가 비동기로 이어진다 */
+    const reply = async (run: Run, text: string, opts: { final?: boolean } = {}) => {
+      const agent = [t.dev, t.fin, t.ops].find((a) => a.id === run.agentId) as Agent;
+      await services.orchestrator.signal(run.id, { kind: "gateway_started" });
+      await services.orchestrator.onCanonical(
+        {
+          outboundId: `out-g-${++n}`,
+          conversationId: channelConversation(t.db, t.channel.id),
+          agentId: agent.providerAgentId,
+          sessionKey: run.sessionKey,
+          runId: run.id,
+          text,
+          attachmentIds: [],
+          ts: new Date().toISOString(),
+        },
+        "openclaw",
+        FAKE_GATEWAY_ID,
+      );
+      if (opts.final !== false) await services.orchestrator.signal(run.id, { kind: "gateway_final" });
+      await settle();
+    };
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    const sentRunIds = () => adapter.calls.send.map((d) => d.runId);
+    return { ...t, adapter, services, runsOf, latest, reply, settle, sentRunIds };
+  }
+
+  async function delegateToFinAndOps(t: ReturnType<typeof boot>) {
+    await t.services.router.routeMessage(t.human("@dev 시작"));
+    const ra = t.latest(t.dev);
+    await t.reply(ra, "@fin @ops 나눠서 해 줘");
+    return { ra, rf: t.latest(t.fin), ro: t.latest(t.ops) };
+  }
+
+  it("agent reply mentioning its delegator does not start a relay run while gathering", async () => {
+    const t = boot();
+    try {
+      const { rf } = await delegateToFinAndOps(t);
+      await t.reply(rf, "@dev 끝났어요");
+      // ops 가 아직 돌고 있다 — 멘션으로도 dev 런이 생기지 않는다
+      expect(t.runsOf(t.dev)).toHaveLength(1);
+      expect(t.systemMessages()).toEqual([]);
+    } finally {
+      t.services.delegations.stop();
+      t.services.orchestrator.stop();
+    }
+  });
+
+  it("delegator is woken once after both members reply", async () => {
+    const t = boot();
+    try {
+      const { ra, rf, ro } = await delegateToFinAndOps(t);
+      await t.reply(rf, "@dev fin 끝");
+      await t.reply(ro, "@dev ops 끝");
+      const devRuns = t.runsOf(t.dev);
+      expect(devRuns).toHaveLength(2);
+      expect(devRuns[1]).toMatchObject({
+        triggerKind: "gather",
+        relayDepth: ra.relayDepth + 1,
+        rootMessageId: ra.rootMessageId,
+      });
+      const wake = t.adapter.calls.send.find((d) => d.runId === devRuns[1]?.id);
+      expect(wake).toMatchObject({ kind: "interaction", message: { author: { type: "system" } } });
+      expect(wake?.message.text).toContain("- @fin · 끝남");
+      expect(wake?.message.text).toContain("- @ops · 끝남");
+    } finally {
+      t.services.delegations.stop();
+      t.services.orchestrator.stop();
+    }
+  });
+
+  it("ping-pong stops at maxRelayTurns", async () => {
+    const t = boot({ maxRelayTurns: 4 });
+    try {
+      await t.services.router.routeMessage(t.human("@dev 시작"));
+      let i = 0;
+      // dev 는 깨어날 때마다 fin 을 다시 부르고 fin 은 멘션 없이 답한다
+      for (; i < 20; i++) {
+        const before = t.runsOf(t.dev).length;
+        await t.reply(t.latest(t.dev), `@fin 다시 ${i}`);
+        const fin = t.latest(t.fin);
+        if (fin && fin.status === "queued") await t.reply(fin, `완료 ${i}`);
+        if (t.runsOf(t.dev).length === before) break;
+      }
+      expect(i).toBeLessThan(20);
+      const finRuns = t.runsOf(t.fin);
+      expect(finRuns.map((r) => r.relayDepth)).toEqual([1, 2, 3, 4]);
+      expect(t.systemMessages().some((m) => m.systemMeta?.kind === "relay_limit")).toBe(true);
+      // 한도에 막힌 위임이 한 번 깨우고, 그 정리 런이 다시 막히면 더는 깨우지 않는다
+      expect(t.runsOf(t.dev).filter((r) => r.triggerKind === "gather")).toHaveLength(5);
+    } finally {
+      t.services.delegations.stop();
+      t.services.orchestrator.stop();
+    }
+  });
+
+  it("wake queues behind a still-running delegator run", async () => {
+    const t = boot();
+    try {
+      await t.services.router.routeMessage(t.human("@dev 시작"));
+      const ra = t.latest(t.dev);
+      await t.reply(ra, "@fin 해 줘", { final: false });
+      await t.reply(t.latest(t.fin), "끝");
+      const devRuns = t.runsOf(t.dev);
+      expect(devRuns).toHaveLength(2);
+      const wake = devRuns[1] as Run;
+      expect(wake).toMatchObject({ triggerKind: "gather", status: "queued" });
+      expect(t.sentRunIds()).not.toContain(wake.id);
+      await t.services.orchestrator.signal(ra.id, { kind: "gateway_final" });
+      await t.settle();
+      expect(t.sentRunIds()).toContain(wake.id);
+      expect(t.runsOf(t.dev).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
+    } finally {
+      t.services.delegations.stop();
+      t.services.orchestrator.stop();
     }
   });
 });

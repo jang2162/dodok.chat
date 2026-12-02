@@ -455,6 +455,31 @@ describe("buildInboundDeliver", () => {
     );
   });
 
+  it("gather trigger: system author, interaction kind, recent messages include member replies after M", () => {
+    const { channelId, devId, finId, say, agentSays, deliver } = setup();
+    say("m1");
+    const m = agentSays(devId, "@fin 맡김");
+    agentSays(finId, "fin 의 보고");
+    const now = new Date("2026-12-02T03:00:00.000Z");
+    const { inbound } = deliver(
+      { gather: { messageId: m.id, text: "[위임 결과] 맡긴 글: @fin 맡김" } },
+      { run: { triggerKind: "gather", triggerMessageId: m.id, rootMessageId: m.id }, now },
+    );
+    expect(InboundDeliver.safeParse(inbound).success).toBe(true);
+    expect(inbound).toMatchObject({
+      kind: "interaction",
+      channelId,
+      message: {
+        id: m.id,
+        author: { type: "system", handle: "dodok", displayName: "위임 결과" },
+        text: "[위임 결과] 맡긴 글: @fin 맡김",
+        attachments: [],
+        ts: now.toISOString(),
+      },
+    });
+    expect(inbound.context.recentMessages.map((r) => r.text)).toEqual(["m1", "@fin 맡김", "fin 의 보고"]);
+  });
+
   it("상호작용·이어가기 트리거: 누른 사람이 author, text 는 interactionText, ts 는 now, recentMessages 는 그 메시지까지", () => {
     const { db, bus, channelId, devId, finId, say, deliver, interactionOn } = setup();
     say("m1");

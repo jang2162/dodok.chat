@@ -9,6 +9,7 @@ import type { ServerBus } from "../../realtime/bus";
 import { getAgent, isAgentActive } from "../agents/service";
 import { getChannel } from "../channels/service";
 import { invitedAgentIds, sessionAgentIds } from "../conversations/invited-agents";
+import { getDelegation } from "../delegations/store";
 import { DIRECT_RUN_BLOCK_REASON, directRunBlock } from "../directs/service";
 import { assertDmWritable } from "../dms/service";
 import { assertConversationWritable } from "../conversations/store";
@@ -111,7 +112,9 @@ export async function interact(deps: InteractDeps, input: InteractInput): Promis
         ...withThread(threadOf(target, message)),
         ...(command === undefined ? {} : { command }),
       },
-      { message: target.triggerMessage, requestedBy: getRunRequestedBy(deps.db, run.id) },
+      run.triggerKind === "gather"
+        ? { gather: gatherTriggerOf(deps.db, run), requestedBy: getRunRequestedBy(deps.db, run.id) }
+        : { message: target.triggerMessage, requestedBy: getRunRequestedBy(deps.db, run.id) },
     );
     return { interactionId };
   }
@@ -230,7 +233,19 @@ function retryTarget(tx: DbOrTx, message: Message): Target {
     }
   }
   if (run.triggerKind === "command") retryCommand(tx, run, triggerMessage);
+  if (run.triggerKind === "gather") gatherTriggerOf(tx, run);
   return { agentId: run.agentId, triggerKind: "retry", run, triggerMessage };
+}
+
+/**
+ * 정리 런의 다시 실행은 위임 기록에 남은 같은 결과 본문을 다시 보낸다(위임 모아 받기 스펙 「깨우기」 — 결과는 대화 글이 아니다). 위임 id
+ * = 위임 글 M = 런의 triggerMessageId. 본문이 없으면 다시 실행할 수 없다
+ */
+function gatherTriggerOf(tx: DbOrTx, run: Run) {
+  const id = run.triggerMessageId;
+  const text = id === undefined ? null : (getDelegation(tx, id)?.resultText ?? null);
+  if (id === undefined || text === null) throw apiError("VALIDATION", "run is not retryable");
+  return { delegationId: id, messageId: id, text };
 }
 
 /**

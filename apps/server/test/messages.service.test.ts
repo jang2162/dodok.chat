@@ -24,8 +24,11 @@ import {
   getMessage,
   hydrateForClient,
   listMessages,
+  withDelegations,
   withInteractions,
+  withRunRoots,
 } from "../src/modules/messages/service";
+import { insertDelegation, updateDelegation } from "../src/modules/delegations/store";
 import { insertRun, updateRun } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
 import { newTestDb } from "./helpers/db";
@@ -829,6 +832,132 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
     expect(t?.rootRuns).toBeUndefined();
     expect(n?.rootRuns).toBeUndefined();
     expect(h?.rootRuns?.map((r) => r.runId)).toEqual(made.slice(2));
+  });
+});
+
+describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기)", () => {
+  function delegated() {
+    const { db, bus, userId, workspaceId, channelId, devId } = setup();
+    const fin = createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
+    const conversationId = channelConversation(db, channelId);
+    const human = createUserMessage(db, bus, {
+      conversationId,
+      authorId: userId,
+      bodyMd: "@dev 해",
+      clientMsgId: "h",
+    });
+    const run = (
+      agentId: string,
+      triggerKind: "mention" | "relay" | "gather",
+      triggerMessageId: string,
+      relayDepth = 0,
+    ) =>
+      insertRun(db, {
+        channelId,
+        conversationId,
+        agentId,
+        triggerKind,
+        triggerMessageId,
+        rootMessageId: human.id,
+        relayDepth,
+        sessionKey: `agent:${agentId}:dodok:channel:${conversationId}:${triggerKind}`,
+        createdAt: new Date(),
+      });
+    const ra = run(devId, "mention", human.id);
+    const m = createAgentMessage(db, bus, {
+      conversationId,
+      agentId: devId,
+      runId: ra.id,
+      externalId: "o-m",
+      bodyMd: "@fin 맡김",
+    });
+    const rf = run(fin.id, "relay", m.id, 1);
+    const deadline = new Date("2026-12-02T05:00:00.000Z");
+    insertDelegation(
+      db,
+      {
+        id: m.id,
+        channelId,
+        conversationId,
+        threadRootId: null,
+        delegatorAgentId: devId,
+        delegatorRunId: ra.id,
+        deadlineAt: deadline,
+        createdAt: new Date(),
+      },
+      [
+        { position: 0, agentId: fin.id, runId: rf.id, blockedReason: null },
+        { position: 1, agentId: devId, runId: null, blockedReason: "max_turns" },
+      ],
+    );
+    return { db, bus, channelId, conversationId, human, devId, finId: fin.id, ra, m, rf, run, deadline };
+  }
+
+  it("listMessages carries the delegation summary on the delegation message", () => {
+    const t = delegated();
+    updateRun(t.db, t.ra.id, { status: "done", endedAt: new Date() });
+    const page = () => listMessages(t.db, t.channelId, { limit: 50 }).messages;
+    const find = (id: string) => page().find((m) => m.id === id);
+    expect(find(t.m.id)?.delegation).toEqual({
+      status: "gathering",
+      total: 2,
+      finished: 1, // 막힌 칸은 처음부터 끝남
+      deadline: t.deadline.toISOString(),
+    });
+    expect(find(t.human.id)?.delegation).toBeUndefined();
+    updateRun(t.db, t.rf.id, { status: "done", endedAt: new Date() });
+    const wake = t.run(t.devId, "gather", t.m.id, 1);
+    updateDelegation(t.db, t.m.id, { status: "summarizing", timedOut: true, wakeRunId: wake.id });
+    expect(find(t.m.id)?.delegation).toEqual({
+      status: "summarizing",
+      total: 2,
+      finished: 2,
+      deadline: t.deadline.toISOString(),
+      timedOut: true,
+      wakeRunId: wake.id,
+    });
+  });
+
+  it("gather runs are marked on runRoot and rootRuns", () => {
+    const t = delegated();
+    const wake = t.run(t.devId, "gather", t.m.id, 1);
+    const reply = createAgentMessage(t.db, t.bus, {
+      conversationId: t.conversationId,
+      agentId: t.devId,
+      runId: wake.id,
+      externalId: "o-wake",
+      bodyMd: "정리",
+    });
+    const [hydratedReply, hydratedM] = hydrateForClient(t.db, [reply, getMessage(t.db, t.m.id) as Message]);
+    expect(hydratedReply?.runRoot).toMatchObject({ runId: wake.id, triggerMessageId: t.m.id, gather: true });
+    expect(hydratedM?.rootRuns).toEqual([
+      { runId: t.rf.id, agentId: t.finId, status: "queued", triggerMessageId: t.m.id },
+      { runId: wake.id, agentId: t.devId, status: "queued", triggerMessageId: t.m.id, gather: true },
+    ]);
+    // 실시간 message.created 경로(realtime/events.ts hydrate)는 withRunRoots 를 지난다 — run.state 를 못 받은 탭도 표지를 본다
+    expect(withRunRoots(t.db, [reply])[0]?.runRoot?.gather).toBe(true);
+    expect(Message.safeParse(hydratedReply).success).toBe(true);
+    expect(Message.safeParse(hydratedM).success).toBe(true);
+  });
+
+  it("withDelegations does not query without agent messages", () => {
+    const t = delegated();
+    const spy = vi.spyOn(t.db, "select");
+    expect(withDelegations(t.db, [t.human])).toEqual([t.human]);
+    expect(withDelegations(t.db, [])).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+    // 에이전트 글이 있으면 질의 한 번으로 위임 없음을 안다
+    const plain = createAgentMessage(t.db, t.bus, {
+      conversationId: t.conversationId,
+      agentId: t.devId,
+      runId: t.ra.id,
+      externalId: "o-plain",
+      bodyMd: "그냥",
+    });
+    spy.mockClear();
+    expect(withDelegations(t.db, [plain])).toEqual([plain]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
   });
 });
 

@@ -495,6 +495,53 @@ export const runs = sqliteTable(
   ],
 );
 
+// 위임 — 에이전트 런이 낸 글 M 이 다른 에이전트 런을 부른 것(위임 모아 받기 스펙). id 는 M 의 id. 구성원이 모두 끝나거나 마감이
+// 지나면 위임자를 정리 런(trigger_kind gather) 하나로 깨운다. 결과 본문은 대화 글로 남기지 않고 result_text 에 둔다
+export const delegations = sqliteTable(
+  "delegations",
+  {
+    id: text("id").primaryKey(),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => channels.id),
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    threadRootId: text("thread_root_id"),
+    delegatorAgentId: text("delegator_agent_id")
+      .notNull()
+      .references(() => agents.id),
+    delegatorRunId: text("delegator_run_id").notNull(),
+    status: text("status").notNull(),
+    deadlineAt: ts("deadline_at").notNull(),
+    timedOut: integer("timed_out", { mode: "boolean" }).notNull().default(false),
+    wakeRunId: text("wake_run_id"),
+    resultText: text("result_text"),
+    createdAt: ts("created_at").notNull(),
+    closedAt: ts("closed_at"),
+  },
+  (t) => [
+    index("delegations_conversation_status").on(t.conversationId, t.status),
+    index("delegations_delegator_run").on(t.delegatorRunId),
+    index("delegations_wake_run").on(t.wakeRunId),
+  ],
+);
+
+// 위임 구성원 — 칸(position)마다 런 하나 또는 처음부터 막힘(blocked_reason). 다시 실행·이어 가기는 run_id 를 갈아 끼운다
+export const delegationMembers = sqliteTable(
+  "delegation_members",
+  {
+    delegationId: text("delegation_id")
+      .notNull()
+      .references(() => delegations.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    agentId: text("agent_id").notNull(),
+    runId: text("run_id"),
+    blockedReason: text("blocked_reason"),
+  },
+  (t) => [primaryKey({ columns: [t.delegationId, t.position] }), index("delegation_members_run").on(t.runId)],
+);
+
 export const runEvents = sqliteTable(
   "run_events",
   {

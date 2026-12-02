@@ -50,6 +50,7 @@ import {
   userSessionParticipants,
 } from "../conversations/invited-agents";
 import { assertConversationWritable, getConversation, touchConversation } from "../conversations/store";
+import { delegationSummaries } from "../delegations/summary";
 import { directMentions } from "../directs/service";
 import { withReactions } from "../reactions/service";
 import { allocateSeq } from "./seq";
@@ -382,6 +383,7 @@ export function withRunRoots(db: DbOrTx, msgs: Message[]): Message[] {
         agentId: runs.agentId,
         rootMessageId: runs.rootMessageId,
         triggerMessageId: runs.triggerMessageId,
+        triggerKind: runs.triggerKind,
       })
       .from(runs)
       .where(inArray(runs.id, ids))
@@ -399,6 +401,7 @@ export function withRunRoots(db: DbOrTx, msgs: Message[]): Message[] {
         agentId: run.agentId,
         rootMessageId: run.rootMessageId,
         ...(run.triggerMessageId ? { triggerMessageId: run.triggerMessageId } : {}),
+        ...(run.triggerKind === "gather" ? { gather: true as const } : {}),
       },
     };
   });
@@ -428,6 +431,7 @@ export function withRootRuns(db: DbOrTx, msgs: Message[]): Message[] {
       status: runs.status,
       rootMessageId: runs.rootMessageId,
       triggerMessageId: runs.triggerMessageId,
+      triggerKind: runs.triggerKind,
     })
     .from(runs)
     .where(
@@ -447,6 +451,7 @@ export function withRootRuns(db: DbOrTx, msgs: Message[]): Message[] {
       agentId: r.agentId,
       status: r.status as RunStatus,
       ...(r.triggerMessageId ? { triggerMessageId: r.triggerMessageId } : {}),
+      ...(r.triggerKind === "gather" ? { gather: true as const } : {}),
     });
     byAnchor.set(anchor, list);
   }
@@ -456,13 +461,33 @@ export function withRootRuns(db: DbOrTx, msgs: Message[]): Message[] {
   });
 }
 
-/** 클라이언트가 볼 Message — 상호작용 기록·리액션·스레드 요약·자동화 이름·런 루트. REST·구독 ack·wire 팬아웃이 쓴다 */
+/**
+ * 위임 글에 위임 요약(delegation)을 붙인다(위임 모아 받기 스펙 「진행 상태」) — 위임 글은 런이 낸 에이전트 글뿐이라 그런 글이 없으면
+ * 질의하지 않고, 있으면 위임이 있는 글을 질의 한 번으로 고른 뒤 그 글마다 위임·구성원·런을 읽는다(한 페이지에 위임은 몇 개다)
+ */
+export function withDelegations(db: DbOrTx, msgs: Message[]): Message[] {
+  const ids = msgs.flatMap((m) =>
+    m.authorType === "agent" && m.kind === "normal" && m.runId !== undefined ? [m.id] : [],
+  );
+  if (ids.length === 0) return msgs;
+  const summaries = delegationSummaries(db, ids);
+  if (summaries.size === 0) return msgs;
+  return msgs.map((m) => {
+    const delegation = summaries.get(m.id);
+    return delegation ? { ...m, delegation } : m;
+  });
+}
+
+/** 클라이언트가 볼 Message — 상호작용 기록·리액션·스레드 요약·자동화 이름·런 루트·위임 요약. REST·구독 ack·wire 팬아웃이 쓴다 */
 export function hydrateForClient(db: DbOrTx, msgs: Message[]): Message[] {
-  return withRootRuns(
+  return withDelegations(
     db,
-    withRunRoots(
+    withRootRuns(
       db,
-      withAutomationNames(db, withThreadSummaries(db, withReactions(db, withInteractions(db, msgs)))),
+      withRunRoots(
+        db,
+        withAutomationNames(db, withThreadSummaries(db, withReactions(db, withInteractions(db, msgs)))),
+      ),
     ),
   );
 }

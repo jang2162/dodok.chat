@@ -559,7 +559,12 @@ describe("러너 통합 시나리오", () => {
     const scenario = createScenario({
       gateway: live.gateway,
       plugin: live.plugin,
-      agents: { dev: ({ index }) => ({ reply: index === 0 ? "@coder 부탁해" : "@coder 다시" }) },
+      // coder 의 `@dev` 는 위임자 멘션이라 런이 되지 않는다 — dev 는 coder 가 끝날 때마다 정리 런(gather)으로 깨어 다시 맡긴다
+      agents: {
+        dev: ({ index }) => ({
+          reply: ["@coder 부탁해", "@coder 다시", "@coder 한 번 더"][index] ?? "정리했습니다",
+        }),
+      },
     });
 
     await sendMessage(log.socket, channel.id, "@dev 시작");
@@ -571,20 +576,36 @@ describe("러너 통합 시나리오", () => {
       () => log.states.find((s) => s.agentId === coder.id && s.relayDepth === 1),
       "coder 릴레이 런(relayDepth 1)",
     );
-    const devSecond = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 2),
-      "dev 릴레이 런(relayDepth 2)",
+    const coderSecond = await log.until(
+      () => log.states.find((s) => s.agentId === coder.id && s.relayDepth === 2),
+      "coder 릴레이 런(relayDepth 2)",
     );
-    await log.until(
+    const wake = (depth: number) =>
+      log.until(
+        () => log.states.find((s) => s.agentId === dev.id && s.gather === true && s.relayDepth === depth),
+        `dev 정리 런(relayDepth ${depth})`,
+      );
+    const wakes = [await wake(1), await wake(2)];
+    const limit = await log.until(
       () => log.created.find((m) => m.kind === "system" && m.systemMeta?.kind === "relay_limit"),
       "relay_limit 시스템 메시지",
     );
-    for (const run of [devFirst, coderRun, devSecond])
+    wakes.push(await wake(3));
+    for (const run of [devFirst, coderRun, coderSecond, ...wakes])
       expect((await log.terminal(run.id)).status).toBe("done");
     // 본문의 @dev 는 저장 때 멘션 토큰으로 바뀐다 — 멘션으로 읽혔는지를 본다
     expect((await agentMessage(log, coderRun.id)).mentions.agents).toEqual([dev.id]);
-    // 한도 뒤에는 coder 런이 더 없다
-    expect(new Set(log.states.filter((s) => s.agentId === coder.id).map((s) => s.id)).size).toBe(1);
+    // 깊이 3 의 dev→coder 는 막혔다 — 카드는 둘째 정리 런이 낸 글에서
+    expect(limit.systemMeta?.relay).toMatchObject({
+      fromAgentId: dev.id,
+      toAgentId: coder.id,
+      sourceRunId: wakes[1]?.id,
+    });
+    // 한도 뒤에는 coder 런이 더 없고, dev 의 relay 런(옛 핑퐁)도 없다
+    expect(new Set(log.states.filter((s) => s.agentId === coder.id).map((s) => s.id)).size).toBe(2);
+    expect(log.states.filter((s) => s.agentId === dev.id && s.gather !== true && s.relayDepth > 0)).toEqual(
+      [],
+    );
     expect(scenario.errors).toEqual([]);
   });
 

@@ -89,7 +89,8 @@ export function rowToRun(row: RunRow): Run {
 
 /** wire run.state 요약 */
 export function toRunState(run: Run): RunState {
-  return RunState.parse(run);
+  const state = RunState.parse(run);
+  return run.triggerKind === "gather" ? { ...state, gather: true } : state;
 }
 
 export function insertRun(db: DbOrTx, input: InsertRunInput): Run {

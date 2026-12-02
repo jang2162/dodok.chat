@@ -1,4 +1,4 @@
-import type { Agent, Channel } from "@dodok/shared";
+import { type Agent, type Channel, DEFAULT_GATHER_TIMEOUT_MINUTES } from "@dodok/shared";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { formError, validationField } from "@/api/formErrors";
@@ -15,7 +15,7 @@ import { useRegisterDraft } from "./draft";
 import { DIRTY_FIELD, Saved, Section } from "./Section";
 
 /**
- * 릴레이 정책(스펙 6.3): 턴 상한, 일일 실행 상한(빈칸 = 없음), 허용 쌍. 저장은 패널 아래 저장 막대가 한다(`useRegisterDraft`). 「모든 에이전트끼리 허용」을 끄면
+ * 릴레이 정책(스펙 6.3): 턴 상한, 일일 실행 상한(빈칸 = 없음), 모아 받기 시간(빈칸 = 서버 기본 60분 — 위임 모아 받기 스펙 「시간 초과」), 허용 쌍. 저장은 패널 아래 저장 막대가 한다(`useRegisterDraft`). 「모든 에이전트끼리 허용」을 끄면
  * 채널 에이전트의 보내는 쪽(행) × 받는 쪽(열) 격자(대각선 없음). 검증 오류·서버 VALIDATION·CONFLICT 는 섹션 안, 그 밖은 전역 토스트.
  * admin 미만이면 값만 보이고 잠근다(팀 스펙 2장 — 릴레이 정책·일일 한도는 비용 설정이다)
  */
@@ -71,7 +71,10 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
       const message = formError(err);
       // 서버 VALIDATION 도 가리킨 칸이 있으면 그 칸에 표시한다(`body — relayPolicy.dailyRunLimit: …`)
       if (message !== undefined)
-        setError({ message, field: validationField(message, ["dailyRunLimit", "maxRelayTurns"]) });
+        setError({
+          message,
+          field: validationField(message, ["dailyRunLimit", "maxRelayTurns", "gatherTimeoutMinutes"]),
+        });
       throw err;
     }
     setDraft((cur) => (cur === sent ? undefined : cur));
@@ -149,6 +152,24 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
             />
             <p id={`${id}-daily-hint`} className="text-xs text-muted-foreground">
               비우면 상한 없음
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-gather`}>모아 받기 시간(분)</Label>
+            <Input
+              id={`${id}-gather`}
+              inputMode="numeric"
+              value={form.gatherTimeoutMinutes}
+              placeholder={String(DEFAULT_GATHER_TIMEOUT_MINUTES)}
+              data-dirty={dirty.gatherTimeoutMinutes || undefined}
+              className={DIRTY_FIELD}
+              {...fieldProps("gatherTimeoutMinutes", `${id}-gather-hint`)}
+              disabled={disabled}
+              onChange={(e) => edit({ gatherTimeoutMinutes: e.target.value })}
+            />
+            <p id={`${id}-gather-hint`} className="text-xs text-muted-foreground">
+              다른 에이전트에게 맡긴 일의 결과를 기다리는 시간(1~1440). 비우면{" "}
+              {DEFAULT_GATHER_TIMEOUT_MINUTES}분
             </p>
           </div>
         </div>
@@ -235,6 +256,7 @@ function dirtyFields(form: RelayForm, server: RelayForm) {
   return {
     maxRelayTurns: form.maxRelayTurns !== server.maxRelayTurns,
     dailyRunLimit: form.dailyRunLimit !== server.dailyRunLimit,
+    gatherTimeoutMinutes: form.gatherTimeoutMinutes !== server.gatherTimeoutMinutes,
     allowAll: form.allowAll !== server.allowAll,
     pairs: !form.allowAll && (a.size !== b.size || [...a].some((p) => !b.has(p))),
   };

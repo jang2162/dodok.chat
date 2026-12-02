@@ -189,8 +189,10 @@ describe("통합 — 스레드 런", () => {
   });
 
   it("스레드 릴레이는 같은 스레드 세션에서 돌고, 반복 차단(relay_limit) 알림도 스레드에", async () => {
+    // fin 의 `@dev` 는 위임자 멘션이라 런이 되지 않고 dev 는 정리 런(gather)으로 깬다 — 정리 런의 둘째 「@fin 넘길게」 는 같은 사슬의
+    // 반복이라 막히고, 전부 막힌 위임이 dev 를 한 번 더 깨운다(그 정리 런은 위임하지 않는다)
     const { setup, log, scenario } = await start({
-      dev: () => ({ reply: "@fin 넘길게" }),
+      dev: ({ index }) => (index < 2 ? { reply: "@fin 넘길게" } : { reply: "정리했습니다" }),
       fin: () => ({ reply: "@dev 다시" }),
     });
     const { channel, dev, fin } = setup;
@@ -201,30 +203,33 @@ describe("통합 — 스레드 런", () => {
       "스레드 안 relay_limit",
     );
     expect(limit.threadRootId).toBe(root.id);
+    await log.until(
+      () => (log.created.filter((m) => m.authorId === dev.id).length === 3 ? true : undefined),
+      "dev 의 셋째 글(둘째 정리 런)",
+    );
     await scenario.idle();
+    const threadKey = (agent: string) =>
+      `agent:${agent}:dodok:channel:${channelConversation(live.app.db, channel.id)}:thread:${root.id}`;
     const keys = scenario.turns.map((t) => [t.agentId, t.delivery.sessionKey, t.delivery.threadId]);
     expect(keys).toEqual([
-      [
-        "dev",
-        `agent:dev:dodok:channel:${channelConversation(live.app.db, channel.id)}:thread:${root.id}`,
-        root.id,
-      ],
-      [
-        "fin",
-        `agent:fin:dodok:channel:${channelConversation(live.app.db, channel.id)}:thread:${root.id}`,
-        root.id,
-      ],
-      [
-        "dev",
-        `agent:dev:dodok:channel:${channelConversation(live.app.db, channel.id)}:thread:${root.id}`,
-        root.id,
-      ],
-    ]); // dev 의 둘째 「@fin 넘길게」 는 같은 사슬의 반복이라 막힌다
+      ["dev", threadKey("dev"), root.id],
+      ["fin", threadKey("fin"), root.id],
+      ["dev", threadKey("dev"), root.id],
+      ["dev", threadKey("dev"), root.id],
+    ]);
+    expect(scenario.turns.map((t) => t.delivery.kind)).toEqual([
+      "message",
+      "message",
+      "interaction",
+      "interaction",
+    ]);
+    expect(log.states.filter((s) => s.gather === true).every((s) => s.threadRootId === root.id)).toBe(true);
     expect(log.created.filter((m) => m.authorType === "agent").every((m) => m.threadRootId === root.id)).toBe(
       true,
     );
     expect(log.created.filter((m) => m.authorId === fin.id)).toHaveLength(1);
-    expect(log.created.filter((m) => m.authorId === dev.id)).toHaveLength(2);
+    expect(log.created.filter((m) => m.authorId === dev.id)).toHaveLength(3);
+    expect(log.created.filter((m) => m.systemMeta?.kind === "relay_limit")).toHaveLength(1);
   });
 
   it("일일 한도가 스레드 런도 센다 — 스레드 런 하나로 채널 멘션이 막힌다", async () => {

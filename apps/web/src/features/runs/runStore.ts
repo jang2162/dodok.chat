@@ -17,6 +17,8 @@ export type RunView = {
   /** 런이 시작된 루트 글·부른 글(run.state) — 답 묶음이 줄을 루트 아래 세운다. 뒤따른 상태에 빠져도 잊지 않는다 */
   rootMessageId?: string;
   triggerMessageId?: string;
+  /** 정리 런(run.state gather) — 답 묶음이 위임 글을 앵커로 삼지 않는다. 뒤따른 상태에 빠져도 잊지 않는다 */
+  gather?: true;
   /** 러너 자리를 쥔 붙든 프로세스 수 — 그 까닭으로 기다리는 런의 RUN_QUEUED 가 싣는다(백그라운드 작업 스펙 D7) */
   heldSlots?: number;
 };
@@ -33,6 +35,8 @@ export type RunRoot = {
   threadRootId?: string;
   rootMessageId: string;
   triggerMessageId?: string;
+  /** 정리 런(위임 모아 받기) — `BundleRun.gather` */
+  gather?: true;
   status: RunState["status"];
 };
 
@@ -43,6 +47,7 @@ export function reduceState(prev: RunView | undefined, state: RunState, now: num
   if (state.threadRootId !== undefined) base.threadRootId = state.threadRootId;
   if (state.rootMessageId !== undefined) base.rootMessageId = state.rootMessageId;
   if (state.triggerMessageId !== undefined) base.triggerMessageId = state.triggerMessageId;
+  if (state.gather) base.gather = true;
   if (TERMINAL.has(state.status) && base.terminalAt === undefined) base.terminalAt = now;
   return base;
 }
@@ -139,7 +144,8 @@ function putRoot(roots: Record<string, RunRoot>, view: RunView): Record<string, 
     prev &&
     prev.status === state.status &&
     prev.threadRootId === view.threadRootId &&
-    prev.rootMessageId === view.rootMessageId
+    prev.rootMessageId === view.rootMessageId &&
+    prev.gather === view.gather
   )
     return roots;
   const next: RunRoot = {
@@ -152,6 +158,7 @@ function putRoot(roots: Record<string, RunRoot>, view: RunView): Record<string, 
   };
   if (view.threadRootId !== undefined) next.threadRootId = view.threadRootId;
   if (view.triggerMessageId !== undefined) next.triggerMessageId = view.triggerMessageId;
+  if (view.gather) next.gather = true;
   return { ...roots, [state.id]: next };
 }
 

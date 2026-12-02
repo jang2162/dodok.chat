@@ -22,11 +22,16 @@ export type BundleLane = {
   followRuns: { runId: string; agentId: string; status: RunState["status"] }[];
   /** 저장소 → 글의 rootRuns → 메시지로 짐작(에이전트 글 있음 → done, run_error 만 → error) 순 */
   status: RunState["status"];
+  /**
+   * 줄의 런은 끝났는데 줄 안 글의 위임이 아직 모으는 중·정리 중 — 줄 머리가 「아래 일 기다리는 중」(위임 모아 받기 스펙 「진행 상태」)
+   */
+  waitingBelow: boolean;
   firstSeq?: number;
 };
 
 /**
- * 루트 글 하나의 묶음 — 줄은 런 id(uuid v7 = 생성) 순. `tailSystemIds` 는 루트 글이 막힌 relay_limit·relay_denied(묶음 맨 아래).
+ * 루트 글 하나의 묶음 — 줄은 런 id(uuid v7 = 생성) 순. `tailSystemIds` 는 루트 글이나 그 안 줄의 글이 막힌 relay_limit·relay_denied
+ * (가장 바깥 묶음 맨 아래 — 하위 묶음에는 쌓이지 않는다).
  * `threadRootId` 는 루트 글이 스레드 답글일 때 그 스레드 — 답은 스레드에 있다(메인은 그 스레드 타임라인을 받아 줄의 내용으로 쓴다,
  * 부른 글 기준 설계 2026-11-26 덧붙임). `parent` 는 하위 묶음일 때 그 루트 글이 든 바깥 묶음·줄
  */
@@ -48,6 +53,8 @@ export type BundleRun = {
   rootMessageId: string;
   triggerMessageId?: string;
   status: RunState["status"];
+  /** 위임 결과로 위임자를 깨운 정리 런 — 위임 글을 앵커로 삼지 않는다 */
+  gather?: true;
 };
 
 /**
@@ -73,6 +80,9 @@ export const laneKey = (runId: string, inThread = false): string => (inThread ? 
 /** 앵커 사슬을 위로 따라갈 때의 깊이 상한 — 깨진 데이터(순환)에서도 끝나게 */
 const MAX_DEPTH = 32;
 
+/** 끝난 런 상태 — 줄의 「아래 일 기다리는 중」은 줄의 런이 끝났을 때만 */
+const FINISHED: ReadonlySet<RunState["status"]> = new Set(["done", "error", "aborted"]);
+
 type Draft = {
   runId: string;
   agentId: string;
@@ -80,6 +90,8 @@ type Draft = {
   anchorId: string;
   triggerMessageId?: string;
   status?: RunState["status"];
+  /** 정리 런(gather) — 앵커 글의 묶음 판정에 세지 않고 앵커 글의 자리를 따른다 */
+  gather: boolean;
   messages: Message[];
   systems: Message[];
 };
@@ -102,21 +114,26 @@ export function computeBundles(
   const draftOf = (runId: string, agentId: string, anchorId: string, triggerMessageId?: string): Draft => {
     let d = drafts.get(runId);
     if (!d) {
-      d = { runId, agentId, anchorId, messages: [], systems: [] };
+      d = { runId, agentId, anchorId, gather: false, messages: [], systems: [] };
       if (triggerMessageId !== undefined) d.triggerMessageId = triggerMessageId;
       drafts.set(runId, d);
     }
     return d;
   };
   const storeRuns = new Map(runs.map((r) => [r.runId, r]));
-  for (const r of runs)
-    draftOf(r.runId, r.agentId, r.triggerMessageId ?? r.rootMessageId, r.triggerMessageId).status = r.status;
+  for (const r of runs) {
+    const d = draftOf(r.runId, r.agentId, r.triggerMessageId ?? r.rootMessageId, r.triggerMessageId);
+    d.status = r.status;
+    if (r.gather) d.gather = true;
+  }
   // 글의 rootRuns(서버가 새로 불러올 때 그 글이 부른 런을 싣는다) — 메시지 없이 중지·실패한 런도 줄이 선다. 저장소에 있는 런은 저장소가 이긴다
   for (const m of items) {
     if (!m.rootRuns || !canRoot(m)) continue;
     for (const r of m.rootRuns) {
       if (storeRuns.has(r.runId)) continue;
-      draftOf(r.runId, r.agentId, r.triggerMessageId ?? m.id, r.triggerMessageId).status = r.status;
+      const d = draftOf(r.runId, r.agentId, r.triggerMessageId ?? m.id, r.triggerMessageId);
+      d.status = r.status;
+      if (r.gather) d.gather = true;
     }
   }
   /** 메시지 id → 그 메시지를 낸 런(에이전트 글·run_error) */
@@ -136,14 +153,16 @@ export function computeBundles(
     if (rootId === undefined || agentId === undefined) continue;
     const trigger = known ? known.triggerMessageId : root?.triggerMessageId;
     const d = draftOf(runId, agentId, trigger ?? rootId, trigger);
+    if (root?.gather) d.gather = true;
     if (m.authorType === "agent") d.messages.push(m);
     else d.systems.push(m);
     runOfMessage.set(m.id, d);
   }
 
-  // 앵커별 런 — 서로 다른 에이전트 2명 이상이면 묶음 루트 후보
+  // 앵커별 런 — 서로 다른 에이전트 2명 이상이면 묶음 루트 후보. 정리 런은 위임 글의 줄이 아니다(위임 모아 받기 스펙 「정리 글의 자리」)
   const byAnchor = new Map<string, Draft[]>();
   for (const d of drafts.values()) {
+    if (d.gather) continue;
     const anchor = byId.get(d.anchorId);
     if (!anchor || !canRoot(anchor)) continue;
     const list = byAnchor.get(d.anchorId);
@@ -153,9 +172,14 @@ export function computeBundles(
   const roots = new Set<string>();
   for (const [id, list] of byAnchor) if (new Set(list.map((d) => d.agentId)).size >= 2) roots.add(id);
 
-  /** 런의 자리 — 앵커가 묶음 루트면 그 묶음의 자기 줄, 아니면 앵커 글의 자리. undefined 는 메인 */
+  /**
+   * 런의 자리 — 앵커가 묶음 루트면 그 묶음의 자기 줄, 아니면 앵커 글의 자리. 정리 런은 언제나 앵커(위임 글)의 자리 — 위임 글이 메인이면
+   * 메인, 줄 안이면 그 줄. undefined 는 메인
+   */
   const placeOfRun = (d: Draft, seen: Set<string>): BundlePlace | undefined =>
-    roots.has(d.anchorId) ? { rootId: d.anchorId, runId: d.runId } : placeOfMessage(d.anchorId, seen);
+    !d.gather && roots.has(d.anchorId)
+      ? { rootId: d.anchorId, runId: d.runId }
+      : placeOfMessage(d.anchorId, seen);
   /** 글의 자리 — 런이 낸 글이면 그 런의 자리, 사람 글·불러오지 않은 글이면 메인. 순환·깊이 상한이면 메인 */
   function placeOfMessage(id: string, seen: Set<string>): BundlePlace | undefined {
     if (seen.has(id) || seen.size >= MAX_DEPTH) return undefined;
@@ -200,6 +224,7 @@ export function computeBundles(
         followRunIds: [],
         followRuns: [],
         status: statusOf(d),
+        waitingBelow: false,
       };
       if (trigger?.authorType === "agent" && trigger.authorId !== undefined)
         lane.fromAgentId = trigger.authorId;
@@ -212,9 +237,9 @@ export function computeBundles(
     if (parent) bundle.parent = parent;
     bundles.set(rootId, bundle);
   }
-  // 1명만 부른 런 — 앵커 글이 든 줄에 따라 들어간다(메인이면 그대로 메인)
+  // 1명만 부른 런·정리 런 — 앵커 글이 든 줄에 따라 들어간다(메인이면 그대로 메인)
   const follows = [...drafts.values()]
-    .filter((d) => !roots.has(d.anchorId))
+    .filter((d) => d.gather || !roots.has(d.anchorId))
     .sort((a, b) => (a.runId < b.runId ? -1 : 1));
   for (const d of follows) {
     const p = placeOfRun(d, new Set());
@@ -225,19 +250,16 @@ export function computeBundles(
     target.messages.push(...d.messages);
     target.systems.push(...d.systems);
   }
-  // relay_limit·relay_denied — 막힌 멘션을 쓴 글(sourceRunId 런의 글)의 자리: 그 글이 묶음 루트면 그 묶음 맨 아래, 줄 안이면 그 줄
+  // relay_limit·relay_denied — 막힌 멘션을 쓴 글(sourceRunId 런의 글)이 묶음 루트거나 줄 안이면 가장 바깥 묶음 맨 아래. 접힌 줄 안에
+  // 숨기지 않는다(위임 모아 받기 스펙 「한도」). 메인 글이면 메인 그대로
   for (const m of items) {
     const rel = m.kind === "system" ? m.systemMeta?.relay : undefined;
     if (!rel || (m.systemMeta?.kind !== "relay_limit" && m.systemMeta?.kind !== "relay_denied")) continue;
     const source = drafts.get(rel.sourceRunId);
     if (!source) continue;
     const asRoot = source.messages.find((s) => bundles.has(s.id));
-    if (asRoot) {
-      bundles.get(asRoot.id)?.tailSystemIds.push(m.id);
-      continue;
-    }
-    const p = placeOfRun(source, new Set());
-    if (p) lanesByRun.get(p.runId)?.systems.push(m);
+    const at = asRoot ? bundles.get(asRoot.id) : bundles.get(placeOfRun(source, new Set())?.rootId ?? "");
+    if (at) bundles.get(outermost(bundles, at))?.tailSystemIds.push(m.id);
   }
   const bySeq = (a: Message, b: Message) => a.seq - b.seq;
   for (const { lane, messages, systems } of lanesByRun.values()) {
@@ -247,7 +269,12 @@ export function computeBundles(
     lane.systemIds = systems.map((m) => m.id);
     const seqs = [...messages, ...systems].map((m) => m.seq);
     if (seqs.length > 0) lane.firstSeq = Math.min(...seqs);
+    lane.waitingBelow =
+      FINISHED.has(lane.status) &&
+      messages.some((m) => m.delegation?.status === "gathering" || m.delegation?.status === "summarizing");
   }
+  for (const b of bundles.values())
+    b.tailSystemIds.sort((x, y) => (byId.get(x)?.seq ?? 0) - (byId.get(y)?.seq ?? 0));
   return bundles;
 }
 
