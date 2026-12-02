@@ -222,6 +222,14 @@ describe("createScheduler", () => {
       expect(s.submit("r2", "s2", deferredJob().run)).toEqual({ queuedPosition: 2, heldSlots: 2 });
     });
 
+    it("a run waiting behind the same session's earlier run does not carry heldSlots", () => {
+      const s = createScheduler(3);
+      s.hold("k9");
+      s.submit("r0", "s0", deferredJob().run);
+      // 자리는 남는다 — 기다리는 까닭은 같은 세션의 앞 일이지 붙든 프로세스가 아니다
+      expect(s.submit("r1", "s0", deferredJob().run)).toEqual({ queuedPosition: 1 });
+    });
+
     it("size excludes held sessions", () => {
       const s = createScheduler(3);
       s.hold("k0");

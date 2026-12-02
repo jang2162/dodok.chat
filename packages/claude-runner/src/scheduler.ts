@@ -85,13 +85,18 @@ export function createScheduler(max: number) {
         onDropped,
         ...(heldKey === undefined ? {} : { heldKey }),
       };
-      if (!sessionRunning(sessionId) && fits(entry)) {
+      const behindSession = sessionRunning(sessionId);
+      if (!behindSession && fits(entry)) {
         start(entry);
         return {};
       }
       queue.push(entry);
-      // 붙든 프로세스가 자리를 쥐고 있으면 그 수도 싣는다 — 기다리는 까닭(D7)
-      return { queuedPosition: queue.length, ...(held.size > 0 ? { heldSlots: held.size } : {}) };
+      // 붙든 프로세스가 자리를 쥐고 있으면 그 수도 싣는다 — 기다리는 까닭(D7).
+      // 같은 세션의 앞 일을 기다리는 것이면 까닭이 그것이므로 싣지 않는다
+      return {
+        queuedPosition: queue.length,
+        ...(!behindSession && held.size > 0 ? { heldSlots: held.size } : {}),
+      };
     },
     /** 그 세션의 프로세스를 붙들기 시작했다 — 자리 하나 */
     hold(key: string): void {
