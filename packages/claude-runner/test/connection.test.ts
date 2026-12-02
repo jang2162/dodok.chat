@@ -74,6 +74,7 @@ import { AGENT, RUN_ID, runStart } from "./helpers/fixtures";
 // 실제 어댑터와 붙이는 시험은 태스크 3 병합 뒤 따로 한다
 const TOKEN = "drn_test_token_value_0123456789abcdefghijklmn";
 const RUN_2 = "0192f000-0000-7000-8000-00000000a002";
+const RUN_3 = "0192f000-0000-7000-8000-00000000a003";
 const SESSION_2 = "0192f000-0000-4000-8000-00000000e002";
 
 type ServerSocket = Socket<RunnerClientToServerEvents, RunnerServerToClientEvents>;
@@ -1141,7 +1142,30 @@ describe("startRunnerConnection", () => {
     ).toMatchObject({ ok: false, reason: "git_failed" });
   });
 
-  it("같은 세션이 돌고 있으면 run.error CONFLICT", async () => {
+  it("앞 런이 run.final 을 낸 뒤 CLI 가 아직 닫히는 중이면 같은 세션의 다음 런은 기다렸다가 돈다 — CONFLICT 가 아니다", async () => {
+    // 운영 사고(2026-12-02) — 서버는 run.final 을 받으면 세션 큐의 다음 런을 곧바로 보낸다. 러너는 final 을 낸 뒤에도 CLI 가
+    // 끝나고 감싸개를 치울 때까지 그 세션을 「도는 중」으로 쥐어, 줄 선 런이 차례로 CONFLICT 로 실패했다
+    const { server, fake } = await setup();
+    await waitFor(() => server.hellos.length === 1);
+    fake.script(script.init(), ...script.textTurn("msg_1", ["첫"]), { sleep: 300 });
+    fake.script(script.init(), ...script.textTurn("msg_2", ["둘"]));
+    await sendStart(server.sockets[0]!, runStart());
+    await waitFor(() => server.finals.length === 1);
+    // 앞 런의 CLI 는 아직 닫히는 중이다
+    expect(fake.calls[0]!.finished).toBe(false);
+    expect(await sendStart(server.sockets[0]!, runStart({ runId: RUN_2 }))).toEqual({
+      runId: RUN_2,
+      admission: "dispatch",
+      queuedPosition: 1,
+    });
+    await waitFor(() => server.finals.length === 2, 5_000);
+    expect(server.errors).toEqual([]);
+    expect(server.finals[1]).toMatchObject({ runId: RUN_2, text: "둘" });
+    // 같은 전사 파일을 두 CLI 가 함께 쓰지 않는다 — 둘째 query 는 첫 CLI 가 끝난 뒤에 열렸다
+    expect(fake.calls).toHaveLength(2);
+  });
+
+  it("같은 세션의 런이 이미 기다리고 있으면 셋째는 run.error CONFLICT", async () => {
     const { server, fake } = await setup();
     await waitFor(() => server.hellos.length === 1);
     fake.script({ hang: true });
@@ -1149,9 +1173,14 @@ describe("startRunnerConnection", () => {
     expect(await sendStart(server.sockets[0]!, runStart({ runId: RUN_2 }))).toEqual({
       runId: RUN_2,
       admission: "dispatch",
+      queuedPosition: 1,
+    });
+    expect(await sendStart(server.sockets[0]!, runStart({ runId: RUN_3 }))).toEqual({
+      runId: RUN_3,
+      admission: "dispatch",
     });
     await waitFor(() => server.errors.length === 1);
-    expect(server.errors[0]).toMatchObject({ runId: RUN_2, code: "CONFLICT" });
+    expect(server.errors[0]).toMatchObject({ runId: RUN_3, code: "CONFLICT" });
   });
 
   it("동시 상한을 넘으면 ack 에 queuedPosition", async () => {
