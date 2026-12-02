@@ -391,6 +391,31 @@ describe("delegation service", () => {
   });
 });
 
+describe("delegation service — 전부 막힘 반복", () => {
+  it("an all-blocked delegation from an all-blocked wake run does not wake again", async () => {
+    const t = setup();
+    const ra = t.run(t.A);
+    const first = t.delegate(t.svc, ra, [], [{ agentId: t.B, reason: "pair_not_allowed" }]);
+    await flush();
+    expect(t.enqueue).toHaveBeenCalledTimes(1);
+    const wake = getRun(t.db, getDelegation(t.db, first.m.id)!.wakeRunId!)!;
+    const second = t.delegate(t.svc, wake, [], [{ agentId: t.B, reason: "pair_not_allowed" }]);
+    await flush();
+    expect(t.enqueue).toHaveBeenCalledTimes(1);
+    expect(getDelegation(t.db, second.m.id)?.status).toBe("wake_blocked");
+    // 앞 위임에서 누군가 일했으면(런) 한 번은 깨운다
+    const rb = t.run(t.B, { depth: 1 });
+    const third = t.delegate(t.svc, rb, [t.C]);
+    t.end(t.svc, rb);
+    t.end(t.svc, third.runs[0]!);
+    await flush();
+    const wakeB = getRun(t.db, getDelegation(t.db, third.m.id)!.wakeRunId!)!;
+    t.delegate(t.svc, wakeB, [], [{ agentId: t.C, reason: "max_turns" }]);
+    await flush();
+    expect(t.enqueue).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("delegation service — 이어 가기", () => {
   /** relay_limit 카드(라우터 announceBlocked 와 같은 모양)의 이어가기를 누른 continue 런 */
   const continueRun = (t: ReturnType<typeof setup>, from: Run, to: string) => {

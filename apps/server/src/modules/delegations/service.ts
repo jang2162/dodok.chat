@@ -265,20 +265,17 @@ export function createDelegationService(deps: {
     })();
   };
 
-  /** 구성원이 모두 루프 보호(max_turns·repeat)에 막혔다 — 아무도 일하지 않았다 */
-  const allLoopBlocked = (d: Delegation) =>
-    listMembers(db, d.id).every(
-      (m) => m.runId === null && (m.blockedReason === "max_turns" || m.blockedReason === "repeat"),
-    );
+  /** 구성원이 하나도 런으로 서지 못했다(막힘 사유는 무엇이든) — 아무도 일하지 않았다 */
+  const allBlocked = (d: Delegation) => listMembers(db, d.id).every((m) => m.runId === null);
 
   /**
-   * 한도에 막힌 위임은 위임자를 한 번 깨워 막힘을 알린다. 그 정리 런이 다시 위임해 또 막히면 더 깨우지 않는다 — 막힌 위임의 깨우기는
-   * 깊이(RA + 1)만 늘 뿐 늘 다시 막혀 끝없이 돈다. 사람은 relay_limit 카드의 이어가기로 잇는다
+   * 전부 막힌 위임은 위임자를 한 번 깨워 막힘을 알린다(스펙 「위임과 구성원」). 그 정리 런이 다시 위임해 또 전부 막히면 더 깨우지 않는다 —
+   * 막힌 위임의 깨우기는 깊이(RA + 1)만 늘 뿐 같은 한도·허용 목록에 늘 다시 막혀 끝없이 돈다. 사람은 카드의 이어가기·멘션으로 잇는다
    */
-  const loopsOnLimit = (d: Delegation) => {
-    if (!allLoopBlocked(d)) return false;
+  const loopsOnBlocked = (d: Delegation) => {
+    if (!allBlocked(d)) return false;
     const previous = delegationByWakeRun(db, d.delegatorRunId);
-    return previous !== undefined && allLoopBlocked(previous);
+    return previous !== undefined && allBlocked(previous);
   };
 
   const wake = (d: Delegation, timedOut: boolean) => {
@@ -288,7 +285,7 @@ export function createDelegationService(deps: {
       close(d.id, { status: "no_delegator", ...(timedOut ? { timedOut } : {}) });
       return;
     }
-    if (loopsOnLimit(d)) {
+    if (loopsOnBlocked(d)) {
       close(d.id, { status: "wake_blocked" });
       return;
     }
