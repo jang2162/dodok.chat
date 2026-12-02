@@ -8,6 +8,7 @@ import { apiError } from "./http/errors";
 import type { Logger } from "./logger";
 import { type ApprovalsService, createApprovalsService } from "./modules/approvals/service";
 import { interact } from "./modules/components/service";
+import { createDelegationService, type DelegationService } from "./modules/delegations/service";
 import { createRunGate } from "./modules/ops/budget";
 import type { ControlService } from "./modules/control/service";
 import { createOpsService, type OpsService } from "./modules/ops/service";
@@ -42,6 +43,8 @@ export type Services = {
   ops: OpsService;
   /** 러너 백그라운드 작업(백그라운드 작업 스펙 5.5) — 러너 어댑터의 onFollowup·onTasks 가 여기로 온다 */
   background: BackgroundService;
+  /** 위임 모아 받기 — run.state 를 구독한다. 부팅 때 orchestrator.recoverOnBoot 다음에 recoverOnBoot, 종료 때 stop */
+  delegations: DelegationService;
   /**
    * 제어 서비스를 잇는다 — 제어 서비스는 이 서비스들과 앱의 운영 상태·라우트 문맥을 받아 뒤에 만들어진다. 잇기 전에는 확인 카드가 열릴
    * 일이 없다(카드를 여는 것이 제어 서비스다)
@@ -96,11 +99,15 @@ export function createServices(deps: ServicesDeps): Services {
   const enqueue: Orchestrator["enqueueRun"] = (plan, trigger) => orchestrator.enqueueRun(plan, trigger);
   // 런을 만드는 경로(라우터·상호작용·다시 실행)는 모두 관문을 지난다(스펙 3.2)
   const gate = createRunGate({ db, bus, ops, workspaceId, enqueue });
+  // 정리 런도 관문을 지난다(스펙 「깨우기」 — 일일 한도). 런 종료마다 열린 위임을 다시 잰다
+  const delegations = createDelegationService({ db, bus, enqueue: gate.enqueue, logger });
+  bus.on("run.state", ({ run }) => delegations.onRunState(run));
   const router = createRouter({
     db,
     bus,
     logger,
     enqueue: gate.enqueue,
+    delegations,
     supportsCommands: (agent) => orchestrator.supportsCommands(agent),
     ...(deps.skillAliases === undefined ? {} : { skillAliases: deps.skillAliases }),
   });
@@ -177,6 +184,7 @@ export function createServices(deps: ServicesDeps): Services {
     approvals,
     ops,
     background,
+    delegations,
     bindControl(c) {
       control = c;
     },

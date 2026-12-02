@@ -7,6 +7,7 @@ import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
 import { getAgent, rowToAgent } from "../agents/service";
 import { type ChannelRecord, getChannel, listMembers } from "../channels/service";
+import type { DelegationService } from "../delegations/service";
 import { DIRECT_RUN_BLOCK_REASON, directRunBlock } from "../directs/service";
 import { invitedAgentIds, sessionAgentIds } from "../conversations/invited-agents";
 import { createSystemMessage, getThreadRoot } from "../messages/service";
@@ -31,6 +32,11 @@ export type RouterDeps = {
    * 않는다(재리뷰 N5, 기다리면 뒤에 보낸 글이 먼저 런이 된다). undefined 면 모른다 — 넘기고 러너가 그 런의 목록으로 다시 본다
    */
   skillAliases?: (agent: Agent) => ReadonlySet<string> | undefined;
+  /**
+   * 위임 모아 받기(위임 모아 받기 스펙) — 에이전트 글이 다른 에이전트를 부르면 위임 기록을 만들고, 열린 위임의 위임자를 부른 멘션은
+   * 런을 만들지 않는다. 없으면 지금 릴레이 그대로
+   */
+  delegations?: Pick<DelegationService, "onRouted" | "suppressesRelay">;
 };
 
 export type Router = {
@@ -154,6 +160,15 @@ export function createRouter(deps: RouterDeps): Router {
     }
   }
 
+  function suppressed(sourceRun: Run, agentId: string): boolean {
+    try {
+      return deps.delegations?.suppressesRelay(sourceRun, agentId) ?? false;
+    } catch (err) {
+      logger.error({ err, runId: sourceRun.id, agentId }, "route: delegation suppress check failed");
+      return false;
+    }
+  }
+
   return {
     async routeMessage(message) {
       if (message.kind !== "normal") return;
@@ -218,8 +233,15 @@ export function createRouter(deps: RouterDeps): Router {
       const requestedBy =
         channel.kind === "direct" || channel.kind === "dm" ? requesterOf(db, { message }) : undefined;
       const byId = new Map(agentList.map((a) => [a.id, a]));
+      // 열린 위임의 위임자를 부른 멘션은 런을 만들지 않는다 — 결과는 모아서 한 번에 간다(스펙 「깨우기」). 시스템 카드도 남기지 않는다
+      // 한도에 막힌 멘션도 같다 — 남기면 그 글이 위임자를 막힌 구성원으로 둔 새 위임이 되어 곧바로 이 에이전트를 다시 깨운다
+      const keep = (agentId: string) => !(sourceRun && deps.delegations && suppressed(sourceRun, agentId));
+      const plans = decision.runs.filter((plan) => keep(plan.agentId));
+      const blocked = decision.blocked.filter((b) => keep(b.agentId));
+      const started: Run[] = [];
+      const gateBlocked: { agentId: string; reason: string }[] = [];
       // 관문이 막으면(null) 알림은 관문이 이미 남겼다 — 여기서는 넘어간다
-      for (const plan of decision.runs) {
+      for (const plan of plans) {
         if (requestedBy !== undefined) {
           const block = directRunBlock(db, { channelId: channel.id, agentId: plan.agentId, requestedBy });
           if (block !== null) {
@@ -230,27 +252,31 @@ export function createRouter(deps: RouterDeps): Router {
               bodyMd: `@${handleOf(byId, plan.agentId)} 는 이 요청에 답하지 않았습니다 — ${DIRECT_RUN_BLOCK_REASON[block]}`,
               systemMeta: { kind: "info" },
             });
+            gateBlocked.push({ agentId: plan.agentId, reason: "dm_access" });
             continue;
           }
         }
         try {
-          await deps.enqueue(
+          const run = await deps.enqueue(
             { ...plan, channelId: channel.id, conversationId: message.conversationId },
             requestedBy === undefined ? { message } : { message, requestedBy },
           );
+          if (run) started.push(run);
+          else gateBlocked.push({ agentId: plan.agentId, reason: "run_limit" });
         } catch (err) {
           logger.error({ err, messageId: message.id, agentId: plan.agentId }, "route: enqueue failed");
         }
       }
-      if (sourceRun && decision.blocked.length > 0) {
-        announceBlocked(
-          channel,
+      if (sourceRun && deps.delegations) {
+        deps.delegations.onRouted({
+          message,
           sourceRun,
-          decision.blocked,
-          byId,
-          message.conversationId,
-          message.threadRootId,
-        );
+          runs: started,
+          blocked: [...gateBlocked, ...blocked.map((b) => ({ agentId: b.agentId, reason: b.reason }))],
+        });
+      }
+      if (sourceRun && blocked.length > 0) {
+        announceBlocked(channel, sourceRun, blocked, byId, message.conversationId, message.threadRootId);
       }
     },
   };

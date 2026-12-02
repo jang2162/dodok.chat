@@ -476,6 +476,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // requireSession·업로드가 request.server.restLimits 로 찾는다(http-limits.ts)
     fastify.decorate("restLimits", createRestLimits({ limits, ops, now: limitClock }));
     undo.push({ step: "orchestrator", run: () => services.orchestrator.stop() });
+    undo.push({ step: "delegations", run: () => services.delegations.stop() });
     undo.push({ step: "background", run: () => services.background.close() });
     // 운영 사건 보존: 30일 지난 줄을 지금 한 번, 그 뒤 하루 한 번 지운다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
     const sweepOps = () => {
@@ -1093,6 +1094,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     undo.push({ step: "push-triggers", run: () => pushTriggers.close() });
 
     await services.orchestrator.recoverOnBoot();
+    // 열린 위임은 부팅 정리가 런을 닫은 뒤에 잰다 — 닫힌 구성원은 실패로 넘어가고 마감 타이머를 다시 건다
+    await services.delegations.recoverOnBoot();
     await fastify.ready();
     // Gateway 접속 실패는 부팅을 막지 않는다(스펙 2장) — connect() 는 던지지 않는 계약이지만 방어한다
     for (const adapter of adapters) {
@@ -1144,6 +1147,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       // 아래 io.close() 의 소켓 끊김이 허브를 다시 부르지 않게 먼저 닫는다
       await step("presence", closePresence);
       await step("ops", closeOps);
+      await step("delegations", () => services.delegations.stop()); // 마감 타이머 — 다음 부팅이 다시 건다
       await step("orchestrator", () => services.orchestrator.stop()); // ② 타이머·어댑터 구독 해제
       await step("background", () => services.background.close());
       // ③ 브리지 system.notice shutdown → Gateway stop. io.close() 가 /bridge 소켓까지 끊으므로 그보다 먼저

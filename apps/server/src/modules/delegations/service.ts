@@ -265,11 +265,31 @@ export function createDelegationService(deps: {
     })();
   };
 
+  /** 구성원이 모두 루프 보호(max_turns·repeat)에 막혔다 — 아무도 일하지 않았다 */
+  const allLoopBlocked = (d: Delegation) =>
+    listMembers(db, d.id).every(
+      (m) => m.runId === null && (m.blockedReason === "max_turns" || m.blockedReason === "repeat"),
+    );
+
+  /**
+   * 한도에 막힌 위임은 위임자를 한 번 깨워 막힘을 알린다. 그 정리 런이 다시 위임해 또 막히면 더 깨우지 않는다 — 막힌 위임의 깨우기는
+   * 깊이(RA + 1)만 늘 뿐 늘 다시 막혀 끝없이 돈다. 사람은 relay_limit 카드의 이어가기로 잇는다
+   */
+  const loopsOnLimit = (d: Delegation) => {
+    if (!allLoopBlocked(d)) return false;
+    const previous = delegationByWakeRun(db, d.delegatorRunId);
+    return previous !== undefined && allLoopBlocked(previous);
+  };
+
   const wake = (d: Delegation, timedOut: boolean) => {
     const agent = getAgent(db, d.delegatorAgentId);
     const { policy, archived } = policyOf(d.channelId);
     if (!agent || !isAgentActive(agent) || archived) {
       close(d.id, { status: "no_delegator", ...(timedOut ? { timedOut } : {}) });
+      return;
+    }
+    if (loopsOnLimit(d)) {
+      close(d.id, { status: "wake_blocked" });
       return;
     }
     const text = buildResultText({
