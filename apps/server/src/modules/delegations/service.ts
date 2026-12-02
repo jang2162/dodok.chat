@@ -13,7 +13,7 @@ import { getAgent, isAgentActive } from "../agents/service";
 import { getMessage, hydrateForClient } from "../messages/service";
 import type { RunPlan } from "../router/decide";
 import { TERMINAL_STATUSES } from "../runs/machine";
-import type { OrchestratorLogger } from "../runs/orchestrator";
+import type { EnqueueTrigger, OrchestratorLogger } from "../runs/orchestrator";
 import { getRun, getRunRequestedBy } from "../runs/store";
 import { buildResultText, type ResultMember } from "./result";
 import {
@@ -32,14 +32,11 @@ import {
 } from "./store";
 
 /**
- * 깨우기 런의 트리거 — 결과 본문은 대화 글이 아니라 위임 기록에 있고 인바운드로만 실린다(스펙 「깨우기」). messageId 는 위임 글 M
- * (런의 triggerMessageId), delegationId 도 M 의 id 다. 관문(RunGate.enqueue)의 EnqueueTrigger 가 이 칸을 받는다(계획 Task 4)
+ * 깨우기 런의 트리거 — 관문의 EnqueueTrigger 에서 gather 칸이 꼭 있는 것. 결과 본문은 대화 글이 아니라 위임 기록에 있고 인바운드로만
+ * 실린다(스펙 「깨우기」). requestedBy 는 위임자 런을 시킨 사람 — 정리 런도 같은 사람의 몫이다
  */
-export type GatherTrigger = {
-  gather: { delegationId: string; messageId: string; text: string };
-  /** 위임자 런을 시킨 사람 — 정리 런도 같은 사람의 몫이다 */
-  requestedBy?: string | null;
-};
+export type GatherTrigger = EnqueueTrigger & { gather: NonNullable<EnqueueTrigger["gather"]> };
+/** 관문 RunGate["enqueue"] 가 그대로 들어간다(받는 트리거가 더 넓다) */
 export type GatherEnqueue = (
   plan: RunPlan & { channelId: string; conversationId: string },
   trigger: GatherTrigger,

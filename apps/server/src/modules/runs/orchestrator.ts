@@ -122,6 +122,11 @@ export type EnqueueTrigger = {
   interactionMessageId?: string;
   /** 그 런을 시킨 사람을 부르는 쪽이 안다면(다시 실행 — 원래 런의 값) 여기에. 빠지면 requesterOf 가 트리거로 정한다 */
   requestedBy?: string | null;
+  /**
+   * 정리 런(triggerKind gather)의 결과 — 본문은 대화 글이 아니라 위임 기록에 있고 인바운드로만 실린다(위임 모아 받기 스펙 「깨우기」).
+   * messageId 는 위임 글 M(런의 triggerMessageId), delegationId 도 M 의 id
+   */
+  gather?: { delegationId: string; messageId: string; text: string };
 };
 
 /**
@@ -1529,7 +1534,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           conversationId: plan.conversationId,
           agentId: plan.agentId,
           triggerKind: plan.triggerKind,
-          triggerMessageId: trigger.message?.id,
+          triggerMessageId: trigger.message?.id ?? trigger.gather?.messageId,
           triggerInteractionId: trigger.interactionId,
           rootMessageId: plan.rootMessageId,
           relayDepth: plan.relayDepth,

@@ -7,6 +7,7 @@ import type { Db } from "../src/db/client";
 import { componentInteractions, conversations } from "../src/db/schema.sqlite";
 import { createAgent, updateAgent } from "../src/modules/agents/service";
 import { addMember, createChannel, removeMember, updateChannel } from "../src/modules/channels/service";
+import { insertDelegation, updateDelegation } from "../src/modules/delegations/store";
 import { type InteractInput, interact } from "../src/modules/components/service";
 import { deleteInvite, insertInvite } from "../src/modules/conversations/invited-agents";
 import {
@@ -502,6 +503,64 @@ describe("components service — interact", () => {
     await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
       body: { code: "CONSUMED" },
     });
+  });
+
+  it("retry of a gather run resends the stored delegation result", async () => {
+    const t = setup();
+    const conversationId = channelConversation(t.db, t.channel.id);
+    const delegator = t.runOf(t.dev);
+    const m = createAgentMessage(t.db, t.bus, {
+      conversationId,
+      agentId: t.dev.id,
+      runId: delegator.id,
+      externalId: "out-m",
+      bodyMd: "@fin 맡김",
+    });
+    insertDelegation(
+      t.db,
+      {
+        id: m.id,
+        channelId: t.channel.id,
+        conversationId,
+        threadRootId: null,
+        delegatorAgentId: t.dev.id,
+        delegatorRunId: delegator.id,
+        deadlineAt: new Date(Date.now() + 3_600_000),
+        createdAt: new Date(),
+      },
+      [{ position: 0, agentId: t.fin.id, runId: null, blockedReason: "run_limit" }],
+    );
+    updateDelegation(t.db, m.id, { status: "failed", resultText: "[위임 결과] 맡긴 글: @fin 맡김" });
+    const wake = insertRun(t.db, {
+      channelId: t.channel.id,
+      conversationId,
+      agentId: t.dev.id,
+      triggerKind: "gather",
+      triggerMessageId: m.id,
+      rootMessageId: delegator.rootMessageId,
+      relayDepth: 1,
+      sessionKey: "k",
+      createdAt: new Date(),
+    });
+    updateRun(t.db, wake.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
+    const notice = retryNotice(t, wake.id);
+
+    await interact(t.deps, t.click(notice, "retry_run"));
+    expect(t.enqueue).toHaveBeenCalledWith(
+      {
+        agentId: t.dev.id,
+        channelId: t.channel.id,
+        conversationId,
+        triggerKind: "gather",
+        rootMessageId: delegator.rootMessageId,
+        relayDepth: 1,
+        parentRunId: wake.id,
+      },
+      {
+        gather: { delegationId: m.id, messageId: m.id, text: "[위임 결과] 맡긴 글: @fin 맡김" },
+        requestedBy: null,
+      },
+    );
   });
 
   it("retry of command run re-parses trigger — 같은 명령을 다시 싣는다", async () => {

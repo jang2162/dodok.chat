@@ -54,7 +54,12 @@ export type InboundTrigger = {
   interactionText?: string;
   /** 사용자가 누른 컴포넌트가 달린 메시지 */
   interactionMessageId?: string;
+  /** 정리 런: 위임 글 M 과 서버가 만든 결과 본문(위임 모아 받기 스펙 「깨우기」) */
+  gather?: { messageId: string; text: string };
 };
+
+/** 정리 런 인바운드의 작성자 — 옛 플러그인도 받는 기존 모양(kind interaction + system 작성자)으로 싣는다(계획 Global Constraints) */
+export const GATHER_AUTHOR = { type: "system", handle: "dodok", displayName: "위임 결과" } as const;
 
 /** requesterOf 가 보는 트리거 몫 — orchestrator EnqueueTrigger 의 일부 */
 export type RequesterTrigger = {
@@ -174,6 +179,16 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
       ts: (input.now ?? new Date()).toISOString(),
     };
     recentUpTo = { seq: target.seq, inclusive: true };
+  } else if (trigger.gather !== undefined) {
+    message = {
+      id: trigger.gather.messageId,
+      author: { ...GATHER_AUTHOR },
+      text: trigger.gather.text,
+      attachments: [],
+      ts: (input.now ?? new Date()).toISOString(),
+    };
+    // 지금까지의 글 전부(포함) — M 뒤의 구성원 답이 맥락에 들어가게
+    recentUpTo = { seq: Number.MAX_SAFE_INTEGER, inclusive: true };
   } else {
     throw apiError("INTERNAL", "inbound trigger needs message or interactionText + interactionMessageId");
   }
