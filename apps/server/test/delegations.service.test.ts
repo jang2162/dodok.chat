@@ -2,7 +2,7 @@ import type { Message, Run, RunStatus } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agents } from "../src/db/schema.sqlite";
+import { agents, componentInteractions } from "../src/db/schema.sqlite";
 import { buildResultText, type ResultMember } from "../src/modules/delegations/result";
 import {
   createDelegationService,
@@ -10,7 +10,7 @@ import {
   type GatherTrigger,
 } from "../src/modules/delegations/service";
 import { getDelegation, listMembers, updateDelegation } from "../src/modules/delegations/store";
-import { createAgentMessage } from "../src/modules/messages/service";
+import { createAgentMessage, createSystemMessage } from "../src/modules/messages/service";
 import type { OrchestratorLogger } from "../src/modules/runs/orchestrator";
 import { getRun, insertRun, toRunState, updateRun } from "../src/modules/runs/store";
 import type { RunPlan } from "../src/modules/router/decide";
@@ -388,6 +388,90 @@ describe("delegation service", () => {
     const again = t.run(t.B, { depth: 1, trigger: m.id, parentRunId: retry.id });
     t.svc.onRunState(toRunState(again));
     expect(listMembers(t.db, m.id)[0]?.runId).toBe(retry.id);
+  });
+});
+
+describe("delegation service — 이어 가기", () => {
+  /** relay_limit 카드(라우터 announceBlocked 와 같은 모양)의 이어가기를 누른 continue 런 */
+  const continueRun = (t: ReturnType<typeof setup>, from: Run, to: string) => {
+    const card = createSystemMessage(t.db, t.bus, {
+      conversationId: t.seed.conversationId,
+      kind: "relay_limit",
+      bodyMd: "릴레이 한도(4턴)에 도달했습니다.",
+      systemMeta: {
+        relay: {
+          fromAgentId: from.agentId,
+          toAgentId: to,
+          sourceRunId: from.id,
+          rootMessageId: from.rootMessageId,
+        },
+      },
+    });
+    const interactionId = uuid();
+    t.db
+      .insert(componentInteractions)
+      .values({
+        id: interactionId,
+        messageId: card.id,
+        componentId: "cmp_x",
+        userId: t.seed.userId,
+        itemId: "continue_relay",
+        values: {},
+        createdAt: new Date(),
+      })
+      .run();
+    return insertRun(t.db, {
+      channelId: t.seed.channelId,
+      conversationId: t.seed.conversationId,
+      agentId: to,
+      triggerKind: "continue",
+      triggerInteractionId: interactionId,
+      rootMessageId: card.id,
+      relayDepth: 0,
+      sessionKey: `k:${to}`,
+      createdAt: new Date(),
+    });
+  };
+
+  it("continue replaces a blocked slot while gathering", async () => {
+    const t = setup();
+    const ra = t.run(t.A);
+    const { m, runs } = t.delegate(t.svc, ra, [t.B], [{ agentId: t.C, reason: "max_turns" }]);
+    t.end(t.svc, ra);
+    const cont = continueRun(t, ra, t.C);
+    t.svc.onRunState(toRunState(cont));
+    expect(listMembers(t.db, m.id).map((x) => [x.agentId, x.runId, x.blockedReason])).toEqual([
+      [t.B, runs[0]!.id, null],
+      [t.C, cont.id, null],
+    ]);
+    // 칸에 든 런이 끝나야 깨운다
+    t.end(t.svc, runs[0]!);
+    await flush();
+    expect(t.enqueue).not.toHaveBeenCalled();
+    expect(t.svc.suppressesRelay(cont, t.A)).toBe(true);
+    t.say(t.C, cont, "C 가 이어서 한 보고");
+    t.end(t.svc, cont);
+    await flush();
+    expect(t.enqueue).toHaveBeenCalledTimes(1);
+    expect(t.calls[0]!.trigger.gather.text).toContain("- @dev · 끝남\nC 가 이어서 한 보고");
+  });
+
+  it("continue leaves a closed delegation and other delegators alone", async () => {
+    const t = setup();
+    const ra = t.run(t.A);
+    // 전부 막힘 — 곧바로 닫힌다
+    const { m } = t.delegate(t.svc, ra, [], [{ agentId: t.C, reason: "max_turns" }]);
+    await flush();
+    expect(getDelegation(t.db, m.id)?.status).not.toBe("gathering");
+    const cont = continueRun(t, ra, t.C);
+    t.svc.onRunState(toRunState(cont));
+    expect(listMembers(t.db, m.id)[0]).toMatchObject({ runId: null, blockedReason: "max_turns" });
+    // 카드의 sourceRunId 가 그 위임의 위임자 런이 아니면 건드리지 않는다
+    const rb = t.run(t.B);
+    const other = t.delegate(t.svc, rb, [t.A], [{ agentId: t.C, reason: "repeat" }]);
+    const stray = continueRun(t, ra, t.C);
+    t.svc.onRunState(toRunState(stray));
+    expect(listMembers(t.db, other.m.id)[1]).toMatchObject({ runId: null, blockedReason: "repeat" });
   });
 });
 

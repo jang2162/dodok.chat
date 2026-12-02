@@ -7,7 +7,7 @@ import {
 } from "@dodok/shared";
 import { and, desc, eq, notInArray } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { channels, messages, runs } from "../../db/schema.sqlite";
+import { channels, componentInteractions, messages, runs } from "../../db/schema.sqlite";
 import type { ServerBus } from "../../realtime/bus";
 import { getAgent, isAgentActive } from "../agents/service";
 import { getMessage, hydrateForClient } from "../messages/service";
@@ -344,6 +344,36 @@ export function createDelegationService(deps: {
     }
   }
 
+  /**
+   * 스펙 「이어지는 런」 — relay_limit 카드의 이어가기로 선 continue 런은, 카드가 가리키는 위임자 런(systemMeta.relay.sourceRunId)이 연
+   * 모으는 중 위임에서 그 에이전트가 루프 보호(max_turns·repeat)로 막힌 칸을 갈아 끼운다. 여럿이면 가장 늦은 위임. 끼웠으면 true
+   */
+  const fillBlockedSlot = (runId: string): boolean => {
+    const run = getRun(db, runId);
+    if (run?.triggerKind !== "continue" || run.triggerInteractionId === undefined) return false;
+    const cardId = db
+      .select({ messageId: componentInteractions.messageId })
+      .from(componentInteractions)
+      .where(eq(componentInteractions.id, run.triggerInteractionId))
+      .get()?.messageId;
+    const relay = cardId === undefined ? undefined : getMessage(db, cardId)?.systemMeta?.relay;
+    if (!relay || relay.toAgentId !== run.agentId) return false;
+    for (const d of delegationsOpenedByRun(db, relay.sourceRunId).reverse()) {
+      if (d.status !== "gathering") continue;
+      const slot = listMembers(db, d.id).find(
+        (m) =>
+          m.runId === null &&
+          m.agentId === run.agentId &&
+          (m.blockedReason === "max_turns" || m.blockedReason === "repeat"),
+      );
+      if (!slot) continue;
+      replaceMemberRun(db, d.id, slot.position, run.id);
+      emitUpdated(d.id);
+      return true;
+    }
+    return false;
+  };
+
   const guarded = (what: string, fn: () => void) => {
     try {
       fn();
@@ -406,6 +436,7 @@ export function createDelegationService(deps: {
 
     onRunState(run) {
       guarded("delegation run state failed", () => {
+        if (run.status === "queued" && !run.parentRunId && fillBlockedSlot(run.id)) return;
         if (run.status === "queued" && run.parentRunId) {
           const parentRunId = run.parentRunId;
           for (const d of delegationsOfMemberRun(db, parentRunId)) {
