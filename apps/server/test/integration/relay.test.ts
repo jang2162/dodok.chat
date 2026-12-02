@@ -406,7 +406,10 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     const scenario = createScenario({
       gateway: live.gateway,
       plugin: live.plugin,
-      agents: { fin: ({ index }) => (index === 0 ? { reply: "@dev 확인" } : { reply: "알겠습니다" }) },
+      agents: {
+        dev: ({ index }) => (index === 0 ? { reply: "@fin 부탁해" } : { reply: "정리했습니다" }),
+        fin: ({ index }) => (index === 0 ? { reply: "@dev 확인" } : { reply: "알겠습니다" }),
+      },
     });
 
     const human = await sendMessage(log.socket, channel.id, "@fin 시작");
@@ -436,16 +439,51 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
       },
     });
     expect(denied.components).toBeUndefined();
-    const runs = await listRunsRest(live, channel.id);
-    expect(runs.map((r) => [r.agentId, r.triggerKind, r.relayDepth]).sort()).toEqual(
+    // 막힌 쌍(fin→dev)은 런이 없다
+    const deniedRuns = await listRunsRest(live, channel.id);
+    expect(deniedRuns.map((r) => [r.agentId, r.triggerKind, r.relayDepth]).sort()).toEqual(
       [
         [fin.id, "mention", 0],
         [fin.id, "gather", 1],
       ].sort(),
     );
-    expect(runs.some((r) => r.agentId === dev.id)).toBe(false);
     expect(live.plugin.received.map((d) => d.agentId)).toEqual(["fin", "fin"]);
     expect(live.plugin.received[1]?.message.text).toContain("- @dev · 막힘 — 허용하지 않은 짝");
+
+    // 허용된 쌍(dev→fin)은 그대로 릴레이된다
+    const human2 = await sendMessage(log.socket, channel.id, "@dev 시작");
+    const devRun = await log.until(
+      () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
+      "dev 런(사람이 부름)",
+    );
+    const finRelay = await log.until(
+      () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 1 && s.gather !== true),
+      "fin 릴레이 런(허용 쌍 dev→fin)",
+    );
+    const devWake = await log.until(
+      () => log.states.find((s) => s.agentId === dev.id && s.gather === true),
+      "dev 정리 런",
+    );
+    for (const run of [devRun, finRelay, devWake]) expect((await log.terminal(run.id)).status).toBe("done");
+    expect(await getRunRest(live, finRelay.id)).toMatchObject({
+      agentId: fin.id,
+      triggerKind: "relay",
+      relayDepth: 1,
+      rootMessageId: human2.id,
+    });
+    const runs = await listRunsRest(live, channel.id);
+    expect(runs.map((r) => [r.agentId, r.triggerKind, r.relayDepth]).sort()).toEqual(
+      [
+        [fin.id, "mention", 0],
+        [fin.id, "gather", 1],
+        [dev.id, "mention", 0],
+        [fin.id, "relay", 1],
+        [dev.id, "gather", 1],
+      ].sort(),
+    );
+    expect(live.plugin.received.map((d) => d.agentId)).toEqual(["fin", "fin", "dev", "fin", "dev"]);
+    // relay_denied 는 처음 하나뿐이다
+    expect(log.created.filter((m) => m.kind === "system")).toHaveLength(1);
     expectNoScenarioErrors(scenario);
   });
 
