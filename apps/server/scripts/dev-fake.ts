@@ -906,6 +906,27 @@ function callMeReply(d: InboundDeliver): string {
   return `@${human ?? "owner"} 확인해 주세요`;
 }
 
+/**
+ * 「위임」 — 사람이 부르면 답 끝에서 세션의 다른 에이전트를 전부 불러 위임을 연다(위임 모아 받기 스펙). 서버가 결과를 모아 위임 결과
+ * (작성자 system)로 다시 깨우면 꼬리 없이 정리 한 줄만 낸다 — 구성원이 되부른 것은 서버가 막으니 화면에서 그 억제를 본다
+ */
+const DELEGATE = "위임";
+
+/**
+ * 「위임」으로 연 위임의 결과인가 — 결과 첫 줄(`[위임 결과] 맡긴 글: …`)의 맡긴 글에 키워드가 있다. 다른 위임(`@dev @fin` 처럼 서로 부르는
+ * 릴레이)의 깨우기는 기본 대본대로 결과 줄의 구성원을 되불러 릴레이 한도까지 간다
+ */
+function isDelegateResult(text: string): boolean {
+  return (text.split("\n")[0] ?? "").replace("[위임 결과]", "").includes(DELEGATE);
+}
+
+/** 위임 결과 본문에서 구성원 줄(`- @핸들 · 상태`) 수를 세어 정리 한 줄 — 키워드를 담지 않는다 */
+function gatherScript(self: string, d: InboundDeliver): ScenarioScript {
+  const n = d.message.text.split("\n").filter((line) => line.startsWith("- @")).length;
+  const reply = `**${self}**: 결과 ${n}건을 정리했어요.`;
+  return { reply, deltas: splitDeltas(reply, DELTA_PARTS), deltaDelayMs: 150 };
+}
+
 /** 대본을 바꾸는 키워드 전부 — 대본이 내는 글·라벨·파일 이름에는 이 중 무엇도 넣지 않는다(「승인 둘」·「승인 항상」은 「승인」이 덮는다) */
 export const DEV_FAKE_KEYWORDS: readonly string[] = [
   "드롭",
@@ -919,6 +940,7 @@ export const DEV_FAKE_KEYWORDS: readonly string[] = [
   "구독",
   "천장",
   "백그라운드",
+  DELEGATE,
   CALL_ME,
   ...COMPONENT_CARDS.map(([keyword]) => keyword),
   ...ATTACHMENT_REPLIES.map(([keyword]) => keyword),
@@ -934,7 +956,7 @@ function receivedLine(d: InboundDeliver): string | undefined {
 }
 
 /**
- * 받은 글로 대본을 고른다 — 키워드: 드롭·실패·느리게·오래·도구·승인(승인 둘·승인 항상)·나 불러·폼(폼 둘)·고르기·카드·재사용·짧게,
+ * 받은 글로 대본을 고른다 — 키워드: 드롭·실패·느리게·오래·도구·승인(승인 둘·승인 항상)·위임·나 불러·폼(폼 둘)·고르기·카드·재사용·짧게,
  * 첨부 키워드 이미지 보여줘·보고서 줘·카드에 이미지·미디어만. 사람 첨부가 있으면 답 앞에 받은 첨부 줄을 붙인다.
  * 받은 글을 `@` 없이 인용해(멘션을 새로 만들지 않는다) 되받고,
  * 글이 부른 채널의 다른 에이전트와 보낸 에이전트를 끝의 「@핸들 이어서 부탁해요」로만 불러 릴레이를 만든다.
@@ -963,12 +985,14 @@ export const FAKE_REASONING: readonly string[] = [
 export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript {
   if (d.command !== undefined) return fakeCommandScript(self, d.command);
   const { text, author } = d.message;
+  if (author.type === "system" && isDelegateResult(text)) return gatherScript(self, d);
   if (text.includes("드롭")) return { drop: "bot-loop-protection", reply: "" };
   const others = new Set(
     d.context.participants.filter((p) => p.type === "agent" && !p.isSelf).map((p) => p.handle),
   );
   const calls = new Set(plainMentionHandles(text, (h) => others.has(h)).filter((h) => others.has(h)));
   if (author.type === "agent" && others.has(author.handle)) calls.add(author.handle);
+  if (author.type === "user" && text.includes(DELEGATE)) for (const h of others) calls.add(h);
   const quote = [...text.replaceAll("@", "").replace(/\s+/g, " ").trim()].slice(0, QUOTE_MAX).join("");
   const tail = calls.size > 0 ? ` ${[...calls].map((h) => `@${h}`).join(" ")} 이어서 부탁해요.` : "";
   const media = ATTACHMENT_REPLIES.find(([keyword]) => text.includes(keyword));
