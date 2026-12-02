@@ -11,6 +11,7 @@ import { insertMention } from "@/features/composer/insertMention";
 import { useLoadAutomationAuthors } from "@/features/automations/queries";
 import { referencedAttachmentIds } from "@/features/attachments/resolve";
 import { Components } from "@/features/components/Components";
+import { DelegationStatus } from "./DelegationStatus";
 import { useChannelArchived } from "@/features/channels/archived";
 import { useConversationClosed } from "@/features/conversations/closed";
 import { useDmView } from "@/features/dms/context";
@@ -369,6 +370,10 @@ export function MessageItem({
         )}
         {message.bodyMd !== "" && <MessageBody bodyMd={message.bodyMd} />}
         {message.editedAt && <span className="text-xs text-muted-foreground">(수정됨)</span>}
+        {/* 위임 글(에이전트 글이 다른 에이전트를 부름)의 모아 받기 상태 — 위임자는 이 글의 작성자 */}
+        {message.delegation && (
+          <DelegationStatus delegation={message.delegation} delegatorHandle={author.handle ?? "?"} />
+        )}
         <LinkedMessageCards ids={linkedIds} className="my-1 flex flex-col gap-1.5" />
         <MessageAttachments
           attachments={message.attachments}
