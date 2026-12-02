@@ -380,15 +380,150 @@ describe("computeBundles — 부른 글 기준(2026-11-26)", () => {
     );
     expect(asRoot.get(a.id)?.tailSystemIds).toEqual([sys(6, "relay_limit", RA).id]);
     expect(bundleIndex(asRoot).byMessage.get(sys(6, "relay_limit", RA).id)).toBe(a.id);
-    // ② 글이 줄 안 → 그 줄의 systemIds
+    // ② 글이 줄 안 → 접힌 줄에 숨기지 않고 가장 바깥 묶음 맨 아래(위임 모아 받기 스펙 「한도」)
     const inLane = computeBundles([root, a, b, sys(6, "relay_denied", RA)], []);
-    expect(inLane.get(R)?.tailSystemIds).toEqual([]);
-    expect(inLane.get(R)?.lanes.find((l) => l.runId === RA)?.systemIds).toEqual([
-      sys(6, "relay_denied", RA).id,
-    ]);
-    expect(bundlePath(inLane, sys(6, "relay_denied", RA).id)).toEqual([{ rootId: R, runId: RA }]);
+    expect(inLane.get(R)?.tailSystemIds).toEqual([sys(6, "relay_denied", RA).id]);
+    expect(inLane.get(R)?.lanes.find((l) => l.runId === RA)?.systemIds).toEqual([]);
+    expect(bundlePath(inLane, sys(6, "relay_denied", RA).id)).toEqual([]);
     // ③ 글이 메인 → 묶음 없음
     const main = computeBundles([root, a, sys(6, "relay_limit", RA)], []);
     expect(main.size).toBe(0);
+  });
+
+  it("relay_limit inside a lane lifts to the outermost bundle tail", () => {
+    const a = reply(2, AGENT, RA);
+    const b = reply(3, FIN, RB);
+    const c = called(4, C1, RC, a.id);
+    const d = called(5, C2, RD, a.id);
+    // 하위 묶음(a) 줄 안 글 c 가 막힘 → 하위 묶음 줄도, 하위 묶음 꼬리도 아닌 가장 바깥(R) 꼬리
+    const fromSubLane = sys(6, "relay_limit", RC);
+    const nested = computeBundles([root, a, b, c, d, fromSubLane], []);
+    expect(nested.get(R)?.tailSystemIds).toEqual([fromSubLane.id]);
+    expect(nested.get(a.id)?.tailSystemIds).toEqual([]);
+    expect(nested.get(a.id)?.lanes.flatMap((l) => l.systemIds)).toEqual([]);
+    expect(bundleIndex(nested).byMessage.get(fromSubLane.id)).toBe(R);
+    // 줄 안 글이 하위 묶음 루트(a)여도 바깥 꼬리로
+    const fromSubRoot = sys(7, "relay_denied", RA);
+    const lifted = computeBundles([root, a, b, c, d, fromSubRoot], []);
+    expect(lifted.get(R)?.tailSystemIds).toEqual([fromSubRoot.id]);
+    expect(lifted.get(a.id)?.tailSystemIds).toEqual([]);
+  });
+});
+
+describe("computeBundles — 위임 모아 받기(정리 런 gather)", () => {
+  const [C1, C2, C3, C4, C5, C6, C7] = [uid(21), uid(22), uid(23), uid(24), uid(25), uid(26), uid(27)];
+  const [RC, RD, RG] = [uid(304), uid(305), uid(309)];
+  const called = (
+    seq: number,
+    agentId: string,
+    runId: string,
+    triggerId: string,
+    over: Partial<Message> = {},
+  ) =>
+    reply(seq, agentId, runId, {
+      runRoot: { runId, agentId, rootMessageId: R, triggerMessageId: triggerId },
+      ...over,
+    });
+  /** 위임 글 triggerId 의 정리 런 RG 가 낸 답 — 위임자는 AGENT */
+  const gathered = (seq: number, triggerId: string) =>
+    reply(seq, AGENT, RG, {
+      runRoot: { runId: RG, agentId: AGENT, rootMessageId: R, triggerMessageId: triggerId, gather: true },
+    });
+  const deleg = (status: "gathering" | "summarizing" | "done") => ({
+    delegation: { status, total: 2, finished: 1, deadline: "2027-01-15T09:00:00.000Z" },
+  });
+
+  it("gather reply of a main delegation stays in main", () => {
+    const a = reply(2, AGENT, RA);
+    const c = called(3, C1, RC, a.id);
+    const d = called(4, C2, RD, a.id);
+    const g = gathered(5, a.id);
+    const bundles = computeBundles([root, a, c, d, g], []);
+    expect([...bundles.keys()]).toEqual([a.id]);
+    expect(bundles.get(a.id)?.lanes.map((l) => l.runId)).toEqual([RC, RD]);
+    const { byMessage, byRun } = bundleIndex(bundles);
+    expect(byMessage.has(g.id)).toBe(false);
+    expect(byRun.has(RG)).toBe(false);
+    // 저장소의 gather 런(메시지 없는 실시간 답)도 줄을 세우지 않는다
+    const live = msg(5, { authorType: "agent", authorId: AGENT, runId: RG });
+    const fromStore = computeBundles(
+      [root, a, c, d, live],
+      [
+        {
+          runId: RG,
+          agentId: AGENT,
+          rootMessageId: R,
+          triggerMessageId: a.id,
+          status: "streaming",
+          gather: true,
+        },
+      ],
+    );
+    expect(fromStore.get(a.id)?.lanes.map((l) => l.runId)).toEqual([RC, RD]);
+    expect(bundleIndex(fromStore).byMessage.has(live.id)).toBe(false);
+    // 글의 rootRuns 에 실린 gather 런도
+    const withRootRuns = {
+      ...a,
+      rootRuns: [
+        {
+          runId: RG,
+          agentId: AGENT,
+          status: "queued" as const,
+          triggerMessageId: a.id,
+          gather: true as const,
+        },
+      ],
+    };
+    expect(computeBundles([root, withRootRuns, c, d], []).get(a.id)?.lanes).toHaveLength(2);
+    // 1명 위임 + 정리 런은 서로 다른 둘이 아니다 — 묶음 없음
+    expect(computeBundles([root, a, c, g], []).size).toBe(0);
+  });
+
+  it("gather reply of a nested delegation sits in the delegation message's lane", () => {
+    const a = reply(2, AGENT, RA);
+    const b = reply(3, FIN, RB);
+    const c = called(4, C1, RC, a.id);
+    const d = called(5, C2, RD, a.id);
+    const g = gathered(6, a.id);
+    const bundles = computeBundles([root, a, b, c, d, g], []);
+    expect(new Set(bundles.keys())).toEqual(new Set([R, a.id]));
+    expect(bundles.get(a.id)?.lanes.map((l) => l.runId)).toEqual([RC, RD]);
+    const laneA = bundles.get(R)?.lanes.find((l) => l.runId === RA);
+    expect(laneA?.messageIds).toEqual([a.id, g.id]);
+    expect(laneA?.followRunIds).toEqual([RG]);
+    expect(bundlePath(bundles, g.id)).toEqual([{ rootId: R, runId: RA }]);
+  });
+
+  it("seq 125 case", () => {
+    // 사람 글 → A 가 일곱을 부름 → 일곱째 답이 A 를 부른 옛 relay 런(gather 아님)은 그 줄에, 정리 런은 메인
+    const a = reply(2, AGENT, RA);
+    const members = [C1, C2, C3, C4, C5, C6, C7].map((agent, i) => called(3 + i, agent, uid(400 + i), a.id));
+    const seventh = members[6]!;
+    const RX = uid(420);
+    const old = called(10, AGENT, RX, seventh.id);
+    const g = gathered(11, a.id);
+    const bundles = computeBundles([root, a, ...members, old, g], []);
+    expect([...bundles.keys()]).toEqual([a.id]);
+    expect(bundles.get(a.id)?.lanes).toHaveLength(7);
+    const lane7 = bundles.get(a.id)?.lanes.find((l) => l.runId === uid(406));
+    expect(lane7?.followRunIds).toEqual([RX]);
+    expect(lane7?.messageIds).toEqual([seventh.id, old.id]);
+    expect(bundleIndex(bundles).byMessage.has(g.id)).toBe(false);
+  });
+
+  it("waitingBelow when a lane message is still gathering", () => {
+    const b = reply(3, FIN, RB);
+    const at = (status: "gathering" | "summarizing" | "done", runStatus: BundleRun["status"] = "done") => {
+      const a = reply(2, AGENT, RA, deleg(status));
+      return computeBundles([root, a, b], [run({ runId: RA, agentId: AGENT, status: runStatus })]).get(R)
+        ?.lanes;
+    };
+    const lanes = at("gathering");
+    expect(lanes?.find((l) => l.runId === RA)?.waitingBelow).toBe(true);
+    expect(lanes?.find((l) => l.runId === RB)?.waitingBelow).toBe(false);
+    expect(at("summarizing")?.find((l) => l.runId === RA)?.waitingBelow).toBe(true);
+    expect(at("done")?.find((l) => l.runId === RA)?.waitingBelow).toBe(false);
+    // 줄의 런이 아직 돌면 「아래 일 기다리는 중」이 아니다
+    expect(at("gathering", "streaming")?.find((l) => l.runId === RA)?.waitingBelow).toBe(false);
   });
 });
