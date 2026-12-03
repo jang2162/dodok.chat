@@ -838,7 +838,7 @@ gw config patch --file $SP/base.patch.json5          # 위 「새 상태의 Gate
 
 러너 어댑터는 실제 Claude Code CLI 에 `ANTHROPIC_BASE_URL`(로컬 가짜 Messages API)·가짜 API 키·스크래치 `CLAUDE_CONFIG_DIR` 을 주어 모델 없이 실제 요청 본문과 권한·도구·interrupt 흐름을 두드린다(ADR 0007 「다시 재는 법」). 절 제목의 「번들 CLI」는 러너가 SDK 번들 CLI 로만 돌던 때의 이름이다 — 지금 러너는 머신에 설치된 `claude` 를 먼저 쓴다.
 **실제 서버** + **실제 러너**(서버가 내려준 tgz 를 `npm install -g` 한 설치본) + **실제 CLI**(이 머신에 설치된 `claude` — 러너가 실제로 쓰는 그 실행 파일. 번들 CLI 를 재려면 아래 「번들 CLI 를 잴 때」)를 끝까지 돌린다. 가짜는 모델 자리의 `packages/claude-runner/scripts/fake-messages-api.ts` 하나다.
-러너의 로컬 설정은 **천장(허용 루트·프로그램·권한 상한)만** 쥐고, 프로젝트·러너 에이전트는 앱(REST — 화면과 같은 경로)에서 만든다.
+러너의 실행 설정은 앱이 정하고 로컬 설정은 머신 값과 선택 천장(`ceiling`)만 쥔다(`docs/guides/docker-deploy.md` 「러너 설치」 4번). 아래 설정 JSON 은 옛 모양(최상위 `roots`·`programs`)이라 그 값 전체가 천장이고, 러너가 처음 붙으면 앱 설정도 그 값으로 채워진다 — 실효값이 이 JSON 과 같다. 프로젝트·러너 에이전트는 앱(REST — 화면과 같은 경로)에서 만든다.
 러너·SDK·CLI 판본을 올렸을 때, 러너의 `buildQueryOptions`·천장·경로 가림·권한·도구·중지를 고쳤을 때, 그리고 **모델 런으로 도는 러너 실연 전에** 한 번 돌린다.
 **CLI `cwd`·절대 경로 기준(아래 「합격 기준」 1·11)은 러너 일반화 스펙 완료 기준 1·4 의 유일한 실물 근거다** — 통합 시나리오(`apps/server/test/integration/runner-projects.test.ts`)는 가짜 러너라 서버 경계까지만 증명한다.
 

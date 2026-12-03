@@ -2,7 +2,7 @@
  * `GET /llms.txt` — 노드(Gateway 호스트·러너 머신)에서 도는 AI 가 설치를 대신하는 안내서(설정 통합 스펙 「`llms.txt`」 절).
  * 본문 틀은 이 파일의 템플릿 한곳이고(계획 판정 PS6) 서버가 채우는 값은 인자로만 받는다 — 토큰·Gateway 목록·사람 이름은
  * 인자에 없으므로 실릴 길이 없다. 명령은 `docs/guides/docker-deploy.md` 「[웹 → B] 플러그인 설치·브리지 토큰」·「러너 설치」 절과
- * 같은 순서이고(Gateway 절은 둘 다 설치 스크립트를 돌린다), 러너 설정은 `test/setup.llms.test.ts` 가 `RunnerConfig` 로, 플러그인 계정
+ * 같은 순서이고(Gateway 절은 둘 다 설치 스크립트를 돌린다), 러너 설정은 `test/setup.llms.test.ts` 가 러너의 `RunnerConfigFile` 로, 플러그인 계정
  * 설정 키는 `test/setup.plugin-install-script.test.ts` 가 플러그인 설정 스키마로 파싱해 대조한다.
  *
  * ⚠ 토큰은 어떤 외부 명령의 인자에도 나오지 않게 쓴다. Gateway 절은 토큰을 설치 스크립트(`plugin-install-script.ts`)에 환경 변수로만
@@ -97,23 +97,18 @@ function gatewaySection(input: LlmsInput, file: LlmsFileInfo): string {
 
 function runnerSection(input: LlmsInput): string {
   const { origin, webOrigin } = input;
-  // 러너는 천장만 쥔다(러너 일반화 스펙 2장) — 에이전트는 앱에서 만든다. 상한은 낮게: 서버 쪽 admin 이 루트 안 어디서든 이 상한까지 돌릴 수 있다
-  const config = {
-    serverUrl: origin,
-    tokenFile: RUNNER_TOKEN_FILE,
-    maxConcurrentRuns: 3,
-    roots: [{ id: "src", path: "~/src", label: "내 저장소들" }],
-    browse: true,
-    programs: {
-      // configDir 없음 — 평소 claude 로그인. 전용 로그인은 사람이 원할 때만 3번에서 더한다
-      claude: {
-        maxPermissionMode: "default",
-        disallowedTools: [],
-        allowedToolsCeiling: null,
-      },
+  // 설정 파일은 머신 값과 선택 천장만 쥔다(러너 설정 앱 스펙) — 루트·권한 상한은 사람이 앱의 「실행 설정」에서 정하고, 에이전트도 앱에서
+  // 만든다. 기본은 천장 없음. 천장은 사람이 원할 때만 — 서버·앱 계정이 털려도 넘지 못하는 것은 천장에 적은 칸뿐이다.
+  // programs.claude.configDir 없음 — 평소 claude 로그인. 전용 로그인은 사람이 원할 때만 3번에서 더한다
+  const config = { serverUrl: origin, tokenFile: RUNNER_TOKEN_FILE };
+  const withCeiling = {
+    ...config,
+    ceiling: {
+      roots: [{ id: "src", path: "~/src", label: "내 저장소들" }],
+      programs: { claude: { maxPermissionMode: "default", allowOutsideWorkdir: false } },
     },
   };
-  return `설치할 것: dodok 러너(명령 dodok-runner). 이 머신의 허용 루트 안에서 dodok 앱이 만든 에이전트(Claude Code)를 돌려 dodok 서버로 나가는 연결 하나를 연다(머신 쪽 포트는 열지 않는다). 필요한 것: macOS 또는 Linux, Node 24, npm 레지스트리에 닿는 네트워크.
+  return `설치할 것: dodok 러너(명령 dodok-runner). dodok 앱이 정한 루트 안에서 앱이 만든 에이전트(Claude Code)를 돌려 dodok 서버로 나가는 연결 하나를 연다(머신 쪽 포트는 열지 않는다). 필요한 것: macOS 또는 Linux, Node 24, npm 레지스트리에 닿는 네트워크.
 
 - npm 패키지: @dodok/runner
 - 러너 설정의 serverUrl: ${origin}
@@ -141,10 +136,16 @@ function runnerSection(input: LlmsInput): string {
    "${RUNNER_PKG_DIR}/node_modules/@anthropic-ai/claude-agent-sdk-$(node -p 'process.platform+"-"+process.arch')/claude" auth status
    \`\`\`
 
-4. 설정 파일 ${RUNNER_CONFIG_PATH} 을 만든다. roots 의 경로(에이전트가 돌 수 있는 디렉터리 — 좁게)·라벨과 id(영문 소문자·숫자·-)는 사람에게 묻는다. 에이전트는 이 파일이 아니라 dodok 앱에서 만든다. 토큰은 이 파일에 적지 않는다(적으면 러너가 거절한다).
+4. 설정 파일 ${RUNNER_CONFIG_PATH} 을 아래 꼴로 만든다. 루트(에이전트가 돌 수 있는 디렉터리)·권한 상한·에이전트는 이 파일이 아니라 사람이 dodok 앱(러너 상세의 「실행 설정」)에서 정한다. 토큰은 이 파일에 적지 않는다(적으면 러너가 거절한다).
 
    \`\`\`json
    ${JSON.stringify(config, null, 2).replaceAll("\n", "\n   ")}
+   \`\`\`
+
+   사람에게 이 머신에 보안 천장(앱에서 넘지 못하는 루트·권한 상한)을 둘지 묻는다. 두겠다고 하면 천장 루트의 경로(좁게)·라벨과 id(영문 소문자·숫자·-)와 권한 상한을 사람에게 받아 ceiling 을 더한다 — 예:
+
+   \`\`\`json
+   ${JSON.stringify(withCeiling, null, 2).replaceAll("\n", "\n   ")}
    \`\`\`
 
 5. dodok-runner 를 실행한다. 이 명령은 끝나지 않고 전경에 머문다 — 출력에 \`연결됨\` 이 보이면 사람에게 넘기고(끄려면 Ctrl+C) 이 명령이 끝나기를 기다리지 않는다. 사람에게 dodok 설정 → 연결(${webOrigin}/settings/connection)에서 이 머신의 러너가 「연결됨」으로 보이는지 확인받는다.

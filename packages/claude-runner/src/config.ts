@@ -88,12 +88,6 @@ export const LegacyRunnerConfig = z.strictObject({
   programs: programsOf(LegacyProgram),
 });
 export type LegacyRunnerConfig = z.infer<typeof LegacyRunnerConfig>;
-/**
- * 옛 이름 — 옛 모양(전체가 천장) 스키마. 서버 llms.txt 예시 대조 시험(apps/server/test/setup.llms.test.ts)이 이 이름으로 예시를 거른다.
- * 새 모양은 RunnerConfigFile
- */
-export const RunnerConfig = LegacyRunnerConfig;
-export type RunnerConfig = LegacyRunnerConfig;
 
 // 새 모양의 천장 — 적은 칸만 제한한다(적지 않은 칸은 그 칸에 천장 없음). programs 가 있으면 거기 적은 프로그램만 켤 수 있고,
 // roots: [] 는 루트 금지(봇 전용 러너), roots 키가 없으면 루트 천장 없음(스펙 「빌더 검토로 정한 것」 3)
