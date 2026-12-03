@@ -81,6 +81,7 @@ describe("runSetupWizard", () => {
     const w = wizard([
       "https://chat.example.com",
       `  ${TOKEN}  `,
+      "y", // 보안 천장 둔다
       "", // 루트 경로 — 지금 디렉터리
       "", // 라벨 — 디렉터리 이름
       "y",
@@ -96,6 +97,7 @@ describe("runSetupWizard", () => {
     expect(w.asked.map((a) => a.question)).toEqual([
       "서버 주소: ",
       "러너 토큰: ",
+      "보안 천장을 둘까요? (y/N) ",
       `루트 경로 [${work}]: `,
       "라벨 [work]: ",
       "루트를 더 추가할까요? (y/N) ",
@@ -113,16 +115,12 @@ describe("runSetupWizard", () => {
     expect(JSON.parse(text)).toEqual({
       serverUrl: "https://chat.example.com",
       tokenFile: "~/.dodok-runner/token",
-      maxConcurrentRuns: 3,
-      roots: [
-        { id: "work", path: work, label: "work" },
-        { id: "other-dir", path: other, label: "Other Dir!" },
-      ],
-      browse: true,
-      remoteUpdate: true,
-      appMcp: "http",
-      programs: {
-        claude: { maxPermissionMode: "acceptEdits", disallowedTools: [], allowedToolsCeiling: null },
+      ceiling: {
+        roots: [
+          { id: "work", path: work, label: "work" },
+          { id: "other-dir", path: other, label: "Other Dir!" },
+        ],
+        programs: { claude: { maxPermissionMode: "acceptEdits" } },
       },
     });
     const tokenPath = join(home, ".dodok-runner", "token");
@@ -138,16 +136,59 @@ describe("runSetupWizard", () => {
     expect(result.status === "saved" && result.loaded.config).toEqual(loaded.config);
   });
 
-  it("권한을 고르지 않으면 default — 로그인이 없으면 /login 안내", async () => {
-    const w = wizard(["http://localhost:3000", TOKEN, "", "", "", "", ""], { loggedIn: false });
+  it("wizard default writes no ceiling", async () => {
+    const w = wizard(["https://chat.example.com", TOKEN, "", ""]);
+    const result = await w.run;
+    expect(result.status).toBe("saved");
+    expect(w.asked.map((a) => a.question)).toEqual([
+      "서버 주소: ",
+      "러너 토큰: ",
+      "보안 천장을 둘까요? (y/N) ",
+      "저장하고 시작할까요? (Y/n) ",
+    ]);
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      serverUrl: "https://chat.example.com",
+      tokenFile: "~/.dodok-runner/token",
+    });
+    expect(w.printed).toContain("Claude Code: 내장 2.1.283");
+    const loaded = loadRunnerConfig(configPath, { HOME: home });
+    expect(loaded.ceiling).toBeNull();
+    expect(loaded.legacy).toBe(false);
+  });
+
+  it("지금 설정이 옛 모양이면 천장 질문의 기본이 「둔다」 — n 이면 천장 없이 머신 값만", async () => {
+    mkdirSync(join(home, ".dodok-runner"));
+    writeFileSync(join(home, ".dodok-runner", "token"), `${TOKEN}\n`, { mode: 0o600 });
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        serverUrl: "https://x.example",
+        tokenFile: "~/.dodok-runner/token",
+        roots: [],
+        programs: {},
+      }),
+    );
+    const w = wizard(["y", "", "", "n", ""], { confirmOverwrite: true });
     expect((await w.run).status).toBe("saved");
-    expect(JSON.parse(readFileSync(configPath, "utf8")).programs.claude.maxPermissionMode).toBe("default");
+    expect(w.asked.map((a) => a.question)).toContain("보안 천장을 둘까요? (Y/n) ");
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      serverUrl: "https://x.example",
+      tokenFile: "~/.dodok-runner/token",
+    });
+  });
+
+  it("권한을 고르지 않으면 default — 로그인이 없으면 /login 안내", async () => {
+    const w = wizard(["http://localhost:3000", TOKEN, "y", "", "", "", "", ""], { loggedIn: false });
+    expect((await w.run).status).toBe("saved");
+    expect(JSON.parse(readFileSync(configPath, "utf8")).ceiling.programs.claude.maxPermissionMode).toBe(
+      "default",
+    );
     expect(w.printed).toContain("Claude Code: 내장 2.1.283");
     expect(w.printed).toContain("로그인: 없음 — claude 를 열어 /login 하세요");
   });
 
   it("권한 상한 선택지 — auto·bypassPermissions 는 끝에, 기본(빈 입력)은 여전히 default", async () => {
-    const w = wizard(["https://chat.example.com", TOKEN, "", "", "", "", ""]);
+    const w = wizard(["https://chat.example.com", TOKEN, "y", "", "", "", "", ""]);
     expect((await w.run).status).toBe("saved");
     const start = w.printed.indexOf("권한 상한:");
     expect(w.printed.slice(start + 1, start + 6)).toEqual([
@@ -157,7 +198,9 @@ describe("runSetupWizard", () => {
       "  4) auto — 모델 분류기가 승인(승인 카드 없음)",
       "  5) bypassPermissions — 묻지 않고 실행(승인 카드 없음)",
     ]);
-    expect(JSON.parse(readFileSync(configPath, "utf8")).programs.claude.maxPermissionMode).toBe("default");
+    expect(JSON.parse(readFileSync(configPath, "utf8")).ceiling.programs.claude.maxPermissionMode).toBe(
+      "default",
+    );
     expect(w.printed.join("\n")).not.toContain("승인 카드 없이 실행됩니다");
   });
 
@@ -165,14 +208,14 @@ describe("runSetupWizard", () => {
     ["4", "auto"],
     ["bypassPermissions", "bypassPermissions"],
   ] as const)("%s 를 고르면 경고를 보이고 y 확인을 받는다 — 아니면 다시 묻는다", async (answer, mode) => {
-    const w = wizard(["https://chat.example.com", TOKEN, "", "", "", answer, "", answer, "y", ""]);
+    const w = wizard(["https://chat.example.com", TOKEN, "y", "", "", "", answer, "", answer, "y", ""]);
     expect((await w.run).status).toBe("saved");
     const warning = "승인 카드 없이 실행됩니다 — 이 상한을 연 사람이 책임집니다";
     expect(w.printed.filter((line) => line === warning)).toHaveLength(2);
     const questions = w.asked.map((a) => a.question);
     expect(questions.filter((q) => q === "선택 [1]: ")).toHaveLength(2);
     expect(questions.filter((q) => q === "이 상한으로 할까요? (y/N) ")).toHaveLength(2);
-    expect(JSON.parse(readFileSync(configPath, "utf8")).programs.claude.maxPermissionMode).toBe(mode);
+    expect(JSON.parse(readFileSync(configPath, "utf8")).ceiling.programs.claude.maxPermissionMode).toBe(mode);
   });
 
   it("틀린 URL·빈 토큰·없는 디렉터리·틀린 선택은 다시 묻는다", async () => {
@@ -182,6 +225,7 @@ describe("runSetupWizard", () => {
       "https://chat.example.com",
       "   ",
       TOKEN,
+      "y",
       join(home, "nope"),
       work,
       "",
@@ -198,19 +242,19 @@ describe("runSetupWizard", () => {
     expect(questions.filter((q) => q.startsWith("루트 경로"))).toHaveLength(2);
     expect(questions.filter((q) => q === "선택 [1]: ")).toHaveLength(3);
     const saved = JSON.parse(readFileSync(configPath, "utf8"));
-    expect(saved.roots).toEqual([{ id: "work", path: work, label: "work" }]);
-    expect(saved.programs.claude.maxPermissionMode).toBe("plan");
+    expect(saved.ceiling.roots).toEqual([{ id: "work", path: work, label: "work" }]);
+    expect(saved.ceiling.programs.claude.maxPermissionMode).toBe("plan");
   });
 
   it("EOF(Ctrl-C) 면 아무 파일도 쓰지 않는다 — 마지막 확인 직전이라도", async () => {
-    const w = wizard(["https://chat.example.com", TOKEN, "", "", "", "1"]);
+    const w = wizard(["https://chat.example.com", TOKEN, "y", "", "", "", "1"]);
     expect((await w.run).status).toBe("aborted");
     expect(w.isClosed()).toBe(true);
     expect(existsSync(join(home, ".dodok-runner"))).toBe(false);
   });
 
   it("마지막에 n 이면 쓰지 않는다", async () => {
-    const w = wizard(["https://chat.example.com", TOKEN, "", "", "", "1", "n"]);
+    const w = wizard(["https://chat.example.com", TOKEN, "y", "", "", "", "1", "n"]);
     expect((await w.run).status).toBe("declined");
     expect(existsSync(join(home, ".dodok-runner"))).toBe(false);
   });
@@ -270,7 +314,7 @@ describe("runSetupWizard — 설정이 이미 있을 때(setup)", () => {
     const prev = existing();
     const before = statSync(tokenPath()).mtimeMs;
     const seen: unknown[] = [];
-    const s = scripted(["y", "", "", "", "", "", "", ""]);
+    const s = scripted(["y", "", "", "", "", "", "", "", ""]);
     const result = await runSetupWizard({
       prompter: s.prompter,
       configPath,
@@ -288,6 +332,7 @@ describe("runSetupWizard — 설정이 이미 있을 때(setup)", () => {
       "설정 파일이 이미 있습니다. 덮어쓸까요? (y/N) ",
       "서버 주소 [https://old.example]: ",
       "러너 토큰 [그대로]: ",
+      "보안 천장을 둘까요? (Y/n) ",
       "루트 작업 (~/work) 를 그대로 둘까요? (Y/n) ",
       `루트 other dir (${other}) 를 그대로 둘까요? (Y/n) `,
       "루트를 더 추가할까요? (y/N) ",
@@ -297,10 +342,27 @@ describe("runSetupWizard — 설정이 이미 있을 때(setup)", () => {
     expect(s.printed).toContain("루트 gone (~/gone): 디렉터리가 없어 뺍니다.");
     expect(s.printed).toContain("로그인: 전용 로그인(~/.claude-alt)");
     expect(seen).toEqual([{ executable: "/opt/claude", configDir: join(home, ".claude-alt") }]);
+    // 옛 모양 파일은 새 모양으로 — 머신 값은 그대로, 옛 값 전체(보안 칸 기본값 포함)는 ceiling 에
     expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
-      ...prev,
-      appMcp: "http",
-      roots: [prev.roots[0], prev.roots[2]],
+      serverUrl: prev.serverUrl,
+      tokenFile: prev.tokenFile,
+      remoteUpdate: false,
+      programs: { claude: { configDir: "~/.claude-alt", executable: "/opt/claude" } },
+      ceiling: {
+        roots: [prev.roots[0], prev.roots[2]],
+        maxConcurrentRuns: 5,
+        browse: false,
+        appMcp: "http",
+        appMcpCommands: null,
+        programs: {
+          claude: {
+            maxPermissionMode: "plan",
+            disallowedTools: ["Bash"],
+            allowedToolsCeiling: ["Read"],
+            allowOutsideWorkdir: false,
+          },
+        },
+      },
     });
     expect(JSON.parse(readFileSync(`${configPath}.bak`, "utf8"))).toEqual(prev);
     expect(readFileSync(tokenPath(), "utf8").trim()).toBe(TOKEN);
@@ -315,6 +377,7 @@ describe("runSetupWizard — 설정이 이미 있을 때(setup)", () => {
         "y",
         "https://new.example",
         "drn_new_token_value",
+        "", // 천장 그대로 둔다(기본 Y)
         "n", // 작업 루트 빼기
         "", // other dir 그대로
         "y",
@@ -332,20 +395,20 @@ describe("runSetupWizard — 설정이 이미 있을 때(setup)", () => {
     expect((await w.run).status).toBe("saved");
     const saved = JSON.parse(readFileSync(configPath, "utf8"));
     expect(saved.serverUrl).toBe("https://new.example");
-    expect(saved.roots).toEqual([
+    expect(saved.ceiling.roots).toEqual([
       { id: "proj-b", path: other },
       { id: "proj-a-2", path: join(home, "gone2"), label: "proj-a" },
       { id: "gone-2", path: work, label: "Gone" },
     ]);
-    expect(saved.programs.claude.maxPermissionMode).toBe("default");
-    expect(saved.programs.claude.disallowedTools).toEqual(["Bash"]);
-    expect(saved.maxConcurrentRuns).toBe(5);
+    expect(saved.ceiling.programs.claude.maxPermissionMode).toBe("default");
+    expect(saved.ceiling.programs.claude.disallowedTools).toEqual(["Bash"]);
+    expect(saved.ceiling.maxConcurrentRuns).toBe(5);
     expect(readFileSync(tokenPath(), "utf8").trim()).toBe("drn_new_token_value");
   });
 
   it("지금 설정이 env 토큰이면 토큰을 꼭 묻고 설정 옆 token 에 둔다", async () => {
     existing({ tokenFile: undefined });
-    const w = wizard(["y", "", "", "drn_env_replaced", "", "", "", "", ""], { confirmOverwrite: true });
+    const w = wizard(["y", "", "", "drn_env_replaced", "", "", "", "", "", ""], { confirmOverwrite: true });
     expect((await w.run).status).toBe("saved");
     expect(w.asked.filter((a) => a.question === "러너 토큰: ")).toHaveLength(2);
     expect(JSON.parse(readFileSync(configPath, "utf8")).tokenFile).toBe("~/.dodok-runner/token");
