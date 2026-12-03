@@ -145,6 +145,8 @@ export function effectiveSettings(input: EffectiveInput): {
         clipped: [],
         ceiling: view,
         programs: programsReport(null, base.programs),
+        appMcp: base.appMcp,
+        appMcpCommands: base.appMcpCommands ?? null,
       },
     };
   }
@@ -257,6 +259,8 @@ export function effectiveSettings(input: EffectiveInput): {
       clipped,
       ceiling: view,
       programs: programsReport(settings, programs),
+      appMcp,
+      appMcpCommands,
     },
   };
 }

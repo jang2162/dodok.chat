@@ -3,6 +3,7 @@
  */
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
+  appMcpCeilingOf,
   DEFAULT_RUNNER_SETTINGS,
   type RunnerCeilingView,
   type RunnerHello,
@@ -26,8 +27,9 @@ import {
   saveRunnerSettings,
   seedRunnerSettings,
 } from "../src/modules/runners/settings";
+import { addMember, createChannel } from "../src/modules/channels/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
-import { insertRunnerToken } from "./helpers/seed";
+import { insertRunnerToken, seedConversation } from "./helpers/seed";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 20_000 });
 
@@ -636,6 +638,8 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
           },
         ]),
       ),
+      appMcp: apply.settings.appMcp,
+      appMcpCommands: apply.settings.appMcpCommands,
     }));
     r.socket.on("project.check", (_p: unknown, ack: (res: RunnerProjectCheckResult) => void) =>
       ack({ ok: true, isGitRepo: false }),
@@ -726,6 +730,77 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
     expect(off.statusCode, off.body).toBe(400);
     expect(off.json()).toMatchObject({ code: "VALIDATION", details: { field: "program" } });
     expect((await summaryCeiling(id))?.available).toBe(false);
+  });
+
+  it("session permission ceiling follows app settings without reconnect", async () => {
+    const { id, projectId, r } = await programsRunner("acceptEdits");
+    const created = await createAgent(projectId);
+    expect(created.statusCode, created.body).toBe(201);
+    const agentId = (created.json() as { agent: { id: string } }).agent.id;
+    const channel = createChannel(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: app.ownerUserId,
+      name: `ceil-${agentId.slice(0, 6)}`,
+    });
+    addMember(app.db, channel.id, { memberType: "agent", memberId: agentId }, app.logger);
+    const conversationId = seedConversation(app.db, channel.id);
+    const chipCeiling = async () => {
+      const res = await app.fastify.inject({
+        method: "GET",
+        url: `/api/v1/channels/${channel.id}/agent-ceilings`,
+        headers: owner,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return (res.json() as { ceilings: Array<{ agentId: string; ceiling: string | null }> }).ceilings.find(
+        (c) => c.agentId === agentId,
+      )?.ceiling;
+    };
+    const patchSession = (permissionMode: string) =>
+      app.fastify.inject({
+        method: "PATCH",
+        url: `/api/v1/conversations/${conversationId}/agent-settings/${agentId}`,
+        headers: owner,
+        payload: { permissionMode },
+      });
+    expect(await chipCeiling()).toBe("acceptEdits");
+    expect((await patchSession("auto")).statusCode).toBe(400);
+    const helloCount = r.applies.length;
+    await saveClaude(id, { maxPermissionMode: "auto" });
+    // 같은 연결 — 칩의 상한과 저장 검사 모두 보고의 상한
+    expect(await chipCeiling()).toBe("auto");
+    const raised = await patchSession("auto");
+    expect(raised.statusCode, raised.body).toBe(200);
+    expect(raised.json()).toMatchObject({ permissionMode: "auto", ceiling: "auto" });
+    await saveClaude(id, { maxPermissionMode: "plan" });
+    expect(await chipCeiling()).toBe("plan");
+    const lowered = await patchSession("default");
+    expect(lowered.statusCode).toBe(400);
+    expect(lowered.json()).toMatchObject({ code: "VALIDATION", details: { field: "permissionMode" } });
+    expect(r.applies.length).toBe(helloCount + 2);
+  });
+
+  it("app MCP narrowed in app settings applies without reconnect", async () => {
+    const { id, r } = await programsRunner("acceptEdits");
+    // hello 는 all(LEGACY_HELLO)
+    expect(appMcpCeilingOf(await summaryCeiling(id))).toMatchObject({ appMcp: "all", appMcpCommands: null });
+    const current = await view(id);
+    const helloCount = r.applies.length;
+    const res = await app.fastify.inject({
+      method: "PUT",
+      url: `/api/v1/runners/${id}/settings`,
+      headers: owner,
+      payload: {
+        baseVersion: current.version,
+        settings: { ...current.settings, appMcp: "http", appMcpCommands: ["npx"] },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    // 같은 연결 — 웹의 봇 MCP 판정(appMcpCeilingOf)이 읽는 요약이 보고의 천장
+    expect(r.applies.length).toBe(helloCount + 1);
+    expect(appMcpCeilingOf(await summaryCeiling(id))).toMatchObject({
+      appMcp: "http",
+      appMcpCommands: ["npx"],
+    });
   });
 
   it("root reported missing is not selectable", async () => {

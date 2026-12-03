@@ -82,7 +82,7 @@ export type WireContext = {
   /** 없으면 런 핸들러는 ADAPTER_UNAVAILABLE */
   runs: RunsFacade | null;
   /** 새 세션 첫 글의 agentSettings 를 러너 상한과 대조한다(세션 설정 스펙 5.3). 없으면 대조를 건너뛴다 */
-  runners?: Pick<RunnerLiveApi, "runnerInfo"> | null;
+  runners?: Pick<RunnerLiveApi, "runnerInfo" | "hasCapability" | "settingsReport"> | null;
   /** 새 세션 첫 글의 초대로 새 Gateway 가 그 채널에 들어오면 채널 프롬프트를 한 번(세션 에이전트 초대 I20). 없으면 건너뛴다 */
   registry?: Pick<AdapterRegistry, "forProvider">;
   /** 쿠키 인증을 받을 출처(APP_ORIGIN). 핸드셰이크 Origin 이 같을 때만 쿠키를 읽는다 */

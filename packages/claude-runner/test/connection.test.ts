@@ -2234,6 +2234,8 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
           allowOutsideWorkdir: false,
         },
       },
+      appMcp: "http",
+      appMcpCommands: null,
     });
     fake.script(...script.textTurn("msg_1", ["x"]));
     await sendStart(server.sockets[0]!, runStart({ agent: agentIn("app", "acceptEdits") }));

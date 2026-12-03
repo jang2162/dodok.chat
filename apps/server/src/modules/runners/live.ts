@@ -54,11 +54,12 @@ export function runnerRootsOf(db: Db, runners: RunnerLiveApi | null, tokenId: st
 export const PROGRAM_OFF_IN_APP_SETTINGS = "앱 실행 설정에서 꺼져 있습니다";
 
 /**
- * 러너의 프로그램 상태와 상한 — 에이전트 만들기·고치기·옮기기 검증(ceilingMiss)과 GET /runners 요약이 모두 이것을 지난다. hello 는 연결
- * 때만 오므로, 앱 설정 러너(능력 appSettings)가 마지막 보고에 실효 프로그램 상한(report.programs)을 실었으면 그 값을 hello 위에 얹는다 —
- * 앱에서 상한을 바꾸면 다시 붙지 않아도 맞는다. 합치기는 러너가 한 값이라 서버는 규칙을 다시 세우지 않는다. 보고에서 꺼진(없는)
- * 프로그램은 쓸 수 없다. 보고에만 있고 hello 에 없는 프로그램(연결 뒤 앱에서 켠 것)은 설치·로그인을 모르니 더하지 않는다 — 다시
- * 붙어야 보인다. 옛 러너·보고 전은 hello 그대로
+ * 러너의 프로그램 상태와 상한 — 에이전트 만들기·고치기·옮기기 검증(ceilingMiss), GET /runners 요약(웹의 봇 MCP 판정 appMcpCeilingOf 가
+ * 여기의 ceiling.appMcp·appMcpCommands 를 읽는다), 대화 칩의 권한 상한(runnerPermissionCeiling)이 모두 이것을 지난다. hello 는 연결
+ * 때만 오므로, 앱 설정 러너(능력 appSettings)가 마지막 보고에 실효 프로그램 상한(report.programs)·실효 앱 MCP 천장(report.appMcp·
+ * appMcpCommands)을 실었으면 그 값을 hello 위에 얹는다 — 앱에서 상한을 바꾸면 다시 붙지 않아도 맞는다. 합치기는 러너가 한 값이라
+ * 서버는 규칙을 다시 세우지 않는다. 보고에서 꺼진(없는) 프로그램은 쓸 수 없다. 보고에만 있고 hello 에 없는 프로그램(연결 뒤 앱에서
+ * 켠 것)은 설치·로그인을 모르니 더하지 않는다 — 다시 붙어야 보인다. 옛 러너·보고 전·보고에 없는 칸은 hello 그대로
  */
 export function runnerProgramsOf(
   runners: Pick<RunnerLiveApi, "runnerInfo" | "hasCapability" | "settingsReport"> | null,
@@ -66,11 +67,16 @@ export function runnerProgramsOf(
 ): RunnerProgramStatus[] {
   const live = runners?.runnerInfo(tokenId) ?? null;
   if (!live) return [];
-  const reported = runners?.hasCapability(tokenId, "appSettings")
-    ? runners.settingsReport(tokenId)?.programs
-    : undefined;
-  if (!reported) return live.programs;
+  const report = runners?.hasCapability(tokenId, "appSettings") ? runners.settingsReport(tokenId) : null;
+  if (!report) return live.programs;
+  const reported = report.programs;
+  // 앱 MCP 천장은 러너 전체 값이라 프로그램마다 같은 값을 얹는다(hello 도 프로그램마다 같은 값을 싣는다)
+  const mcp = {
+    ...(report.appMcp === undefined ? {} : { appMcp: report.appMcp }),
+    ...(report.appMcpCommands === undefined ? {} : { appMcpCommands: report.appMcpCommands }),
+  };
   return live.programs.map((status) => {
+    if (!reported) return { ...status, ceiling: { ...status.ceiling, ...mcp } };
     const r = reported[status.program];
     // 이미 못 쓰는 프로그램(설치 안 됨·드라이버 없음)은 그 사유가 더 쓸모 있다 — 덮지 않는다
     if (!r?.enabled)
@@ -79,6 +85,7 @@ export function runnerProgramsOf(
       ...status,
       ceiling: {
         ...status.ceiling,
+        ...mcp,
         maxPermissionMode: r.maxPermissionMode,
         allowedToolsCeiling: r.allowedToolsCeiling,
         allowOutsideWorkdir: r.allowOutsideWorkdir,

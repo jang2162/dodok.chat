@@ -707,6 +707,12 @@ export const RunnerSettingsReport = z.object({
       }),
     )
     .optional(),
+  /**
+   * 지금 실효 앱 MCP 천장(앱 설정 × 머신 천장) — programs 와 같은 까닭으로 서버가 hello 의 ceiling.appMcp·appMcpCommands 대신 쓴다.
+   * appMcpCommands null 은 명령 목록 제한 없음. 옛 러너는 싣지 않는다 — 서버는 hello 의 값을 쓴다
+   */
+  appMcp: AppMcpMode.optional(),
+  appMcpCommands: AppMcpCommands.nullable().optional(),
 });
 export type RunnerSettingsReport = z.infer<typeof RunnerSettingsReport>;
 

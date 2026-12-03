@@ -560,6 +560,14 @@ describe("러너 설정 — 앱이 정본, 러너가 천장과 겹친다(러너 
         programs: { claude: { ...programs.claude, enabled: undefined } },
       }).success,
     ).toBe(false);
+    // 실효 앱 MCP 천장(선택) — 옛 러너는 싣지 않는다, 모르는 모드는 거절
+    const mcp = { appMcp: "all", appMcpCommands: ["npx"] };
+    expect(RunnerSettingsReport.parse({ ...report, ...mcp })).toEqual({ ...report, ...mcp });
+    expect(RunnerSettingsReport.parse({ ...report, appMcp: "off", appMcpCommands: null })).toMatchObject({
+      appMcp: "off",
+      appMcpCommands: null,
+    });
+    expect(RunnerSettingsReport.safeParse({ ...report, appMcp: "everything" }).success).toBe(false);
     // 천장 보기에는 경로가 실리지 않는다
     const withPath = { ...report, ceiling: { roots: [{ id: "src", label: "src", path: "/home/x" }] } };
     expect(RunnerSettingsReport.safeParse(withPath).success).toBe(false);

@@ -3270,6 +3270,9 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
       programs: {
         claude: expect.objectContaining({ enabled: true, maxPermissionMode: "acceptEdits" }),
       },
+      // 실효 앱 MCP 천장 — 서버는 hello 의 appMcp 대신 이것을 러너 요약에 얹는다
+      appMcp: "http",
+      appMcpCommands: null,
     });
     // 경로 확인 — 가짜 홈(~) 아래 둘러보기 나무로 실제 러너의 checkPath 가 판정한다
     const check = (id: string, path: string) => rest<unknown>("POST", `/runners/${id}/path-check`, { path });

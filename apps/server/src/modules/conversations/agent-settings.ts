@@ -20,7 +20,7 @@ import { agents, conversationAgentSettings, runs } from "../../db/schema.sqlite"
 import { listMembers } from "../channels/service";
 import { sessionAgentIds } from "./invited-agents";
 import { agentActor } from "../connections/owner";
-import type { RunnerLiveApi } from "../runners/live";
+import { runnerProgramsOf, type RunnerLiveApi } from "../runners/live";
 
 export type ConversationAgentSettingsRow = typeof conversationAgentSettings.$inferSelect;
 
@@ -123,17 +123,23 @@ export function settingsAgentsOf(
   return ids.flatMap((id) => rows.filter((r) => r.id === id));
 }
 
+/** 세션 설정이 러너에 묻는 것 — 상한은 runnerProgramsOf(앱 설정 러너는 마지막 보고의 실효 상한)를 지난다 */
+export type SessionSettingsRunners = Pick<RunnerLiveApi, "runnerInfo" | "hasCapability" | "settingsReport">;
+
 /**
- * 그 러너가 그 프로그램에 대해 hello 로 알린 권한 상한 — 러너가 붙어 있지 않거나 모르면 null(대조를 건너뛴다). 끊긴 러너의 상한을
- * 서버는 모르지만 실행은 그 러너가 붙어야 돌고, 그때 러너가 자기 천장으로 RUNNER_CEILING 거절한다 — 저장을 막지 않아도 상한 위로 돌지 않는다
+ * 그 러너가 그 프로그램에 대해 알린 지금 권한 상한(runnerProgramsOf — hello, 앱 설정 러너는 그 위에 마지막 보고의 실효 상한) — 러너가
+ * 붙어 있지 않거나 모르면 null(대조를 건너뛴다). 끊긴 러너의 상한을 서버는 모르지만 실행은 그 러너가 붙어야 돌고, 그때 러너가 자기
+ * 천장으로 RUNNER_CEILING 거절한다 — 저장을 막지 않아도 상한 위로 돌지 않는다
  */
 export function runnerPermissionCeiling(
-  runners: Pick<RunnerLiveApi, "runnerInfo"> | null,
+  runners: SessionSettingsRunners | null,
   agent: { runnerTokenId: string | null; program: RunnerProgram | null },
 ): RunnerPermissionMode | null {
   if (!runners || agent.runnerTokenId === null || agent.program === null) return null;
-  const live = runners.runnerInfo(agent.runnerTokenId);
-  return live?.programs.find((p) => p.program === agent.program)?.ceiling.maxPermissionMode ?? null;
+  return (
+    runnerProgramsOf(runners, agent.runnerTokenId).find((p) => p.program === agent.program)?.ceiling
+      .maxPermissionMode ?? null
+  );
 }
 
 /**
@@ -225,7 +231,7 @@ function percentOf(usage: RunUsage | null): number | null {
 export function toConversationAgentSettings(
   db: DbOrTx,
   key: { conversationId: string; agentId: string; threadRootId?: string },
-  runners: Pick<RunnerLiveApi, "runnerInfo"> | null,
+  runners: SessionSettingsRunners | null,
 ): ConversationAgentSettings {
   const last = lastContextRun(db, key);
   const agent = db
@@ -257,7 +263,7 @@ export function assertSettingsWritable(
     agentId: string;
     user: { id: string; role: TeamRole | undefined };
     permissionMode: RunnerPermissionMode | null | undefined;
-    runners: Pick<RunnerLiveApi, "runnerInfo"> | null;
+    runners: SessionSettingsRunners | null;
   },
   notFound: () => Error,
 ): void {

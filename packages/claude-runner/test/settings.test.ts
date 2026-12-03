@@ -204,6 +204,8 @@ describe("effectiveSettings — 합치기 표(스펙 「합치기」)", () => {
           allowOutsideWorkdir: true,
         },
       },
+      appMcp: "http",
+      appMcpCommands: null,
     });
   });
 
@@ -350,6 +352,18 @@ describe("effectiveSettings — 합치기 표(스펙 「합치기」)", () => {
     expect(off.report.clipped).toEqual([]);
   });
 
+  it("report carries effective app MCP ceiling", () => {
+    const all = { ...DEFAULT_RUNNER_SETTINGS, appMcp: "all" as const, appMcpCommands: ["npx", "uvx"] };
+    // 천장으로 깎인 값 — 서버는 hello 의 appMcp 대신 이것으로 판정한다
+    const clipped = run(all, { appMcp: "http", appMcpCommands: ["npx", "node"] }, home);
+    expect([clipped.report.appMcp, clipped.report.appMcpCommands]).toEqual(["http", ["npx"]]);
+    // 천장이 없으면 앱 설정 그대로, 명령 제한이 없으면 null
+    const open = run({ ...all, appMcpCommands: null }, null, home);
+    expect([open.report.appMcp, open.report.appMcpCommands]).toEqual(["all", null]);
+    const off = run({ ...DEFAULT_RUNNER_SETTINGS, appMcp: "off" }, { appMcp: "all" }, home);
+    expect(off.report.appMcp).toBe("off");
+  });
+
   it("null settings fall back to ceiling — 옛 파일 + 옛 서버는 지금과 같은 천장", () => {
     const t = tree();
     const ceiling: RunnerCeiling = {
@@ -382,6 +396,8 @@ describe("effectiveSettings — 합치기 표(스펙 「합치기」)", () => {
           allowOutsideWorkdir: true,
         },
       },
+      appMcp: "http",
+      appMcpCommands: null,
       // 천장 보기에는 경로가 없다
       ceiling: {
         roots: [{ id: "work", label: "작업" }],
