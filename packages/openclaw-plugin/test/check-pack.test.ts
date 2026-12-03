@@ -36,6 +36,15 @@ describe("check-pack — publish 전 꾸러미 확인", () => {
     ).toThrow(/판본 0\.1\.0/);
     expect(() => checkPack({ ...ok, bundle: 'var LIB_VERSION = "0.1.0";' })).toThrow(/판본 0\.1\.0/);
   });
+  it("minHostVersion 이 >=x.y.z 꼴이 아니면 거른다 — OpenClaw 가 npm 설치를 거부한다", () => {
+    expect(pkg.openclaw.install.minHostVersion).toMatch(/^>=\d+\.\d+\.\d+$/);
+    const withMin = (minHostVersion: string) => ({
+      ...ok,
+      pkg: { ...ok.pkg, openclaw: { ...ok.pkg.openclaw, install: { minHostVersion } } },
+    });
+    expect(() => checkPack(withMin("2026.9.4"))).toThrow(/minHostVersion/);
+    expect(() => checkPack(withMin(">=2026.9.4"))).not.toThrow();
+  });
   it("브리지 프로토콜이 다르면 거른다", () => {
     expect(() => checkPack({ ...ok, bridgeProtocol: BRIDGE_PROTOCOL + 1 })).toThrow(/bridgeProtocol/);
     expect(() => checkPack({ ...ok, pkg: { ...ok.pkg, dodok: undefined } })).toThrow(/bridgeProtocol/);

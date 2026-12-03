@@ -24,6 +24,11 @@ export function checkPack({ pkg, bundle, exists, bridgeProtocol }) {
       `package.json dodok.bridgeProtocol(${pkg.dodok?.bridgeProtocol}) 이 shared BRIDGE_PROTOCOL(${bridgeProtocol}) 과 다르다`,
     );
   }
+  // OpenClaw 는 minHostVersion 이 `>=x.y.z` 꼴이 아니면 npm 설치를 거부한다(맨 판 `2026.9.4` 는 옛 꼴로만 받는다) — 0.1.0 이 그렇게 거부됐다
+  const minHost = pkg.openclaw?.install?.minHostVersion;
+  if (minHost !== undefined && !/^>=\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(minHost)) {
+    fail(`package.json openclaw.install.minHostVersion(${minHost}) 은 ">=x.y.z" 꼴이어야 한다`);
+  }
   for (const [name, range] of Object.entries(pkg.dependencies ?? {})) {
     if (String(range).startsWith("workspace:")) fail(`dependencies ${name} 가 workspace 프로토콜이다`);
   }

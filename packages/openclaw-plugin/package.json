@@ -1,6 +1,6 @@
 {
   "name": "@dodok/openclaw-plugin",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "OpenClaw channel plugin for dodok.chat (bundled; runs inside the Gateway)",
   "keywords": [
     "channel",
@@ -65,7 +65,7 @@
       "openclawVersion": "2026.11.10"
     },
     "install": {
-      "minHostVersion": "2026.9.4"
+      "minHostVersion": ">=2026.9.4"
     }
   }
 }

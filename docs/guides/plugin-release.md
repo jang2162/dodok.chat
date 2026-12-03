@@ -41,7 +41,7 @@ OpenClaw 채널 플러그인(`packages/openclaw-plugin`)을 npm 패키지 `@dodo
 - `files` — `dist/index.js`(esbuild 단일 번들, `@dodok/shared`·`zod`·`socket.io-client` 를 품는다)·`openclaw.plugin.json`·`README.md`·`LICENSE`(MIT).
 - 런타임 `dependencies` 는 없다. `openclaw` 는 `devDependencies` 에만 둔다 — 번들은 Gateway 런타임의 `openclaw` 를 쓰고, `peerDependencies` 로 두면 npm 이 SDK 를 받아 깐다(`check-pack.mjs` 가 거른다).
 - `devDependencies` 의 `workspace:*`(`@dodok/shared`)는 pnpm 이 publish 때 `0.0.0` 으로 바꿔 쓴다. npm 에 없는 판이지만 devDependencies 라 설치하는 쪽이 받지 않는다(서버 tgz 도 같은 꼴이다).
-- `dodok.bridgeProtocol` — 서버가 판을 고르는 값. `openclaw.install.minHostVersion`·`openclaw.compat.pluginApi` — 받는 Gateway 판.
+- `dodok.bridgeProtocol` — 서버가 판을 고르는 값. `openclaw.install.minHostVersion`·`openclaw.compat.pluginApi` — 받는 Gateway 판. `minHostVersion` 은 `>=x.y.z` 꼴로 쓴다 — `openclaw plugins install npm:…` 은 맨 판을 `must use a semver floor` 로 거부한다.
 
 ## 실패할 때 볼 것
 
@@ -49,6 +49,6 @@ OpenClaw 채널 플러그인(`packages/openclaw-plugin`)을 npm 패키지 `@dodo
 | --- | --- |
 | `tag commit is not on main` | 태그를 `main` 에 병합되지 않은 커밋에 달았다. 병합한 커밋에 다시 단다 |
 | `tag plugin-vX != plugin-vY` | 태그와 `package.json` 의 `version` 이 다르다. 태그를 지우고(`git push origin :refs/tags/plugin-vX`, `git tag -d plugin-vX`) 판을 맞춘 커밋에 다시 단다 |
-| `publish 전 확인 실패 — …` | `scripts/check-pack.mjs` 가 걸렀다 — 빠진 파일, 판이 다른 번들, `dodok.bridgeProtocol` 이 shared 와 다름, `dependencies` 의 `workspace:`, 꾸러미 의존의 `openclaw` |
+| `publish 전 확인 실패 — …` | `scripts/check-pack.mjs` 가 걸렀다 — 빠진 파일, 판이 다른 번들, `dodok.bridgeProtocol` 이 shared 와 다름, `openclaw.install.minHostVersion` 이 `>=x.y.z` 꼴이 아님(OpenClaw 가 npm 설치를 거부한다 — 0.1.0 이 맨 판 `2026.9.4` 라 거부됐다), `dependencies` 의 `workspace:`, 꾸러미 의존의 `openclaw` |
 | `E404`·`E403`·`ENEEDAUTH`·`EOTP`·provenance 오류 | 러너와 같다(`docs/guides/runner-release.md` 「실패할 때 볼 것」) — 패키지 이름만 `@dodok%2fopenclaw-plugin` |
 | 새 판을 냈는데 Gateway 상세의 「최신」이 옛 판 | 1시간 쥔다. 그 뒤에도 옛 판이면 새 판의 `dodok.bridgeProtocol` 이 서버와 다르다(새 프로토콜 판은 새 서버에서만 보인다) |
