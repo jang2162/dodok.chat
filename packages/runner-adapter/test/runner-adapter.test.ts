@@ -20,6 +20,11 @@ import {
   type RunnerFollowupResult,
   type RunnerPermissionMode,
   type RunnerTasksUpdate,
+  DEFAULT_RUNNER_SETTINGS,
+  type RunnerPathCheck,
+  type RunnerPathCheckResult,
+  type RunnerSettingsApply,
+  type RunnerSettingsReport,
 } from "@dodok/shared";
 import { Server } from "socket.io";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -123,6 +128,9 @@ async function setup(
     followup?: RunnerAdapterOptions["onFollowup"];
     /** 참이면 onTasks 옵션을 주지 않는다 */
     noTasks?: boolean;
+    /** 앱의 러너 설정(러너 설정 앱 스펙) — 없으면 옵션을 주지 않는다 */
+    settingsFor?: RunnerAdapterOptions["settingsFor"];
+    onSettingsReport?: RunnerAdapterOptions["onSettingsReport"];
   } = {},
 ): Promise<Harness> {
   // 가짜 시계로 10분을 건너뛰어도 Socket.IO 하트비트가 끊지 않게 핑 간격을 늘린다
@@ -192,6 +200,8 @@ async function setup(
             void tasks.push([connectionId, update]),
         }),
     ...(opts.followup ? { onFollowup: opts.followup } : {}),
+    ...(opts.settingsFor ? { settingsFor: opts.settingsFor } : {}),
+    ...(opts.onSettingsReport ? { onSettingsReport: opts.onSettingsReport } : {}),
     agentDefinition: (agentId, tokenId, conversationId) => {
       definitionCalls.push([agentId, tokenId]);
       definitionConversations.push(conversationId);
@@ -3102,5 +3112,145 @@ describe("백그라운드 작업 프레임(백그라운드 작업 스펙 5.3·5.
     const { runId } = await startRun(h, r);
     await until(() => runEvents(h, runId).length === 1, "queued");
     expect(runEvents(h, runId)).toEqual([{ type: "RUN_QUEUED", runId, position: 1, heldSlots: 2 }]);
+  });
+});
+
+describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.check(러너 설정 앱 스펙)", () => {
+  const APP_HELLO = { capabilities: ["threads", "interrupt", "approvals", "appSettings"] };
+  const apply = (version: number): RunnerSettingsApply => ({
+    version,
+    settings: { ...DEFAULT_RUNNER_SETTINGS, maxConcurrentRuns: version },
+  });
+  const reportOf = (version: number): RunnerSettingsReport => ({
+    version,
+    hasCeiling: false,
+    roots: [],
+    clipped: [],
+    ceiling: null,
+  });
+  /** 러너 흉내 — settings.apply 를 모으고 ack 는 answer 로(undefined 면 하지 않는다) */
+  const appRunner = (r: FakeRunner) => {
+    const applies: RunnerSettingsApply[] = [];
+    const pending: Array<(report: RunnerSettingsReport) => void> = [];
+    const state = {
+      applies,
+      pending,
+      answer: (p: RunnerSettingsApply): RunnerSettingsReport | undefined => reportOf(p.version),
+    };
+    r.socket.on("settings.apply", (p: RunnerSettingsApply, ack: (report: RunnerSettingsReport) => void) => {
+      applies.push(p);
+      const report = state.answer(p);
+      if (report) ack(report);
+      else pending.push(ack);
+    });
+    return state;
+  };
+
+  it("hello result carries the latest settings and announces runnerSettings only to appSettings runners", async () => {
+    const asked: Array<[string, string[]]> = [];
+    const h = await setup({
+      settingsFor: (tokenId, hello) => {
+        asked.push([tokenId, hello.roots.map((r) => r.id)]);
+        return apply(4);
+      },
+    });
+    const r = await h.runner(TOKEN_A);
+    const state = appRunner(r);
+    expect(await r.hello(APP_HELLO)).toEqual({
+      ok: true,
+      serverVersion: "test-server",
+      features: ["runnerSettings"],
+      settings: apply(4),
+    });
+    expect(asked).toEqual([[RUNNER_A_CONNECTION, ["src"]]]);
+    // hello 결과의 설정에는 답이 없다 — 같은 버전을 한 번 더 보내 판정을 받는다
+    await until(() => h.adapter.settingsReport(RUNNER_A_CONNECTION) !== null, "report");
+    expect(state.applies).toEqual([apply(4)]);
+    expect(h.adapter.settingsReport(RUNNER_A_CONNECTION)).toEqual(reportOf(4));
+
+    // 옛 러너(능력 없음)에는 설정을 싣지 않고 묻지도 않는다
+    const old = await h.runner(TOKEN_B);
+    expect(await old.hello()).toEqual({
+      ok: true,
+      serverVersion: "test-server",
+      features: ["runnerSettings"],
+    });
+    expect(asked).toHaveLength(1);
+    expect(await h.adapter.pushSettings(RUNNER_B_CONNECTION, apply(5))).toBeNull();
+    await teardown();
+
+    // 옛 서버 흉내(settingsFor 없음) — features·settings 둘 다 없다
+    const plain = await setup();
+    expect(await (await plain.runner(TOKEN_A)).hello(APP_HELLO)).toEqual({
+      ok: true,
+      serverVersion: "test-server",
+    });
+  });
+
+  it("settingsFor that throws leaves settings out of the hello result", async () => {
+    const h = await setup({
+      settingsFor: () => {
+        throw new Error("db is locked");
+      },
+    });
+    const res = await (await h.runner(TOKEN_A)).hello(APP_HELLO);
+    expect(res).toEqual({ ok: true, serverVersion: "test-server", features: ["runnerSettings"] });
+  });
+
+  it("pushSettings returns the runner report and hands it to onSettingsReport; null when not connected", async () => {
+    const seen: Array<[string, number]> = [];
+    const h = await setup({
+      settingsFor: () => null,
+      onSettingsReport: (tokenId, report) => void seen.push([tokenId, report.version]),
+    });
+    expect(await h.adapter.pushSettings(RUNNER_A_CONNECTION, apply(2))).toBeNull();
+    const r = await readyRunner(h, TOKEN_A, APP_HELLO);
+    const state = appRunner(r);
+    expect(await h.adapter.pushSettings(RUNNER_A_CONNECTION, apply(2))).toEqual(reportOf(2));
+    expect(state.applies).toEqual([apply(2)]);
+    expect(seen).toEqual([[RUNNER_A_CONNECTION, 2]]);
+    // 계약 밖 답은 null 이고 쥔 판정은 그대로
+    state.answer = () => ({ version: -1 }) as unknown as RunnerSettingsReport;
+    expect(await h.adapter.pushSettings(RUNNER_A_CONNECTION, apply(3))).toBeNull();
+    expect(h.adapter.settingsReport(RUNNER_A_CONNECTION)).toEqual(reportOf(2));
+    r.close();
+    await until(() => h.adapter.status().runners.connected === 0, "runner gone");
+    expect(h.adapter.settingsReport(RUNNER_A_CONNECTION)).toBeNull();
+  });
+
+  it("late ack of older version is ignored", async () => {
+    const seen: number[] = [];
+    const h = await setup({ onSettingsReport: (_id, report) => void seen.push(report.version) });
+    const r = await readyRunner(h, TOKEN_A, APP_HELLO);
+    const state = appRunner(r);
+    // v2 의 답을 붙들어 두고 v3 을 먼저 답한다 — 러너는 v3 을 쓰지만 v2 의 답(보고 v2)이 늦게 온다
+    state.answer = (p) => (p.version === 2 ? undefined : reportOf(p.version));
+    const late = h.adapter.pushSettings(RUNNER_A_CONNECTION, apply(2));
+    await until(() => state.pending.length === 1, "v2 held");
+    expect(await h.adapter.pushSettings(RUNNER_A_CONNECTION, apply(3))).toEqual(reportOf(3));
+    state.pending[0]!(reportOf(2));
+    expect(await late).toEqual(reportOf(3));
+    expect(h.adapter.settingsReport(RUNNER_A_CONNECTION)).toEqual(reportOf(3));
+    expect(seen).toEqual([3]);
+  });
+
+  it("pathCheck forwards path.check and errors like fsList", async () => {
+    const h = await setup();
+    expect((await rejection(h.adapter.pathCheck(RUNNER_A_CONNECTION, { path: "~/code" }))).code).toBe(
+      "ADAPTER_UNAVAILABLE",
+    );
+    const r = await readyRunner(h, TOKEN_A, APP_HELLO);
+    const asked: RunnerPathCheck[] = [];
+    r.socket.on("path.check", (p: RunnerPathCheck, ack: (res: RunnerPathCheckResult) => void) => {
+      asked.push(p);
+      ack(p.path === "~/code" ? { ok: true } : { ok: false, reason: "not_directory" });
+    });
+    expect(await h.adapter.pathCheck(RUNNER_A_CONNECTION, { path: "~/code" })).toEqual({ ok: true });
+    expect(await h.adapter.pathCheck(RUNNER_A_CONNECTION, { path: "/etc/hosts" })).toEqual({
+      ok: false,
+      reason: "not_directory",
+    });
+    expect((await rejection(h.adapter.pathCheck(RUNNER_A_CONNECTION, { path: "" }))).code).toBe("VALIDATION");
+    expect(asked).toEqual([{ path: "~/code" }, { path: "/etc/hosts" }]);
   });
 });

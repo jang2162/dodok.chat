@@ -7,10 +7,15 @@ import {
   type RunnerCeilingView,
   type RunnerHello,
   RUNNER_PROTOCOL,
+  RunnerHelloResult,
+  type RunnerPathCheck,
+  type RunnerPathCheckResult,
   type RunnerSettings,
+  type RunnerSettingsApply,
   type RunnerSettingsReport,
 } from "@dodok/shared";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { io, type Socket } from "socket.io-client";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
 import {
   getRunnerSettings,
@@ -269,5 +274,223 @@ describe("REST /api/v1/runners/:id/settings", () => {
     }
     expect((await put(owner, id, { settings: DEFAULT_RUNNER_SETTINGS })).statusCode).toBe(400);
     expect(getRunnerSettings(app.db, id)).toBeUndefined();
+  });
+});
+
+/** 앱 설정을 받는 러너 흉내 — settings.apply 마다 report(apply) 로 답하고 path.check 는 pathCheck 로 */
+type SettingsRunner = {
+  socket: Socket;
+  helloResult: RunnerHelloResult;
+  applies: RunnerSettingsApply[];
+  report: (apply: RunnerSettingsApply) => RunnerSettingsReport;
+  pathCheck: (req: RunnerPathCheck) => RunnerPathCheckResult;
+  close(): void;
+};
+
+async function settingsRunner(
+  url: string,
+  token: string,
+  hello: RunnerHello,
+  report: SettingsRunner["report"] = (apply) => ({
+    version: apply.version,
+    hasCeiling: false,
+    roots: [],
+    clipped: [],
+    ceiling: null,
+  }),
+): Promise<SettingsRunner> {
+  const socket = io(`${url}/runner`, {
+    auth: { token },
+    transports: ["websocket"],
+    reconnection: false,
+    forceNew: true,
+  });
+  const runner: Omit<SettingsRunner, "helloResult"> = {
+    socket,
+    applies: [],
+    report,
+    pathCheck: () => ({ ok: true }),
+    close: () => void socket.disconnect(),
+  };
+  socket.on("settings.apply", (p: RunnerSettingsApply, ack: (r: RunnerSettingsReport) => void) => {
+    runner.applies.push(p);
+    ack(runner.report(p));
+  });
+  socket.on("path.check", (p: RunnerPathCheck, ack: (r: RunnerPathCheckResult) => void) =>
+    ack(runner.pathCheck(p)),
+  );
+  await new Promise<void>((resolve, reject) => {
+    socket.once("connect", () => resolve());
+    socket.once("connect_error", reject);
+  });
+  const helloResult = RunnerHelloResult.parse(await socket.emitWithAck("hello", hello));
+  return Object.assign(runner, { helloResult });
+}
+
+async function until(check: () => boolean, label: string): Promise<void> {
+  const deadline = Date.now() + 3000;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`기다린 조건이 오지 않았다: ${label}`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+describe("배선 — hello 결과 settings·settings.apply·path.check(실제 러너 어댑터)", () => {
+  let app: App;
+  let owner: { authorization: string };
+  const runners: SettingsRunner[] = [];
+  beforeAll(async () => {
+    app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true });
+    await app.fastify.listen({ host: "127.0.0.1", port: 0 });
+    owner = (await login(app)).headers;
+  });
+  afterEach(() => {
+    for (const r of runners.splice(0)) r.close();
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+  const issue = async () => {
+    const res = await app.fastify.inject({
+      method: "POST",
+      url: "/api/v1/setup/runner-tokens",
+      headers: owner,
+      payload: { label: `r${runners.length}-${Math.random().toString(36).slice(2, 8)}` },
+    });
+    expect(res.statusCode, res.body).toBe(201);
+    const { token, record } = res.json() as { token: string; record: { id: string } };
+    return { token, id: record.id };
+  };
+  const connect = async (token: string, hello: RunnerHello, report?: SettingsRunner["report"]) => {
+    const r = await settingsRunner(app.url, token, hello, report);
+    runners.push(r);
+    return r;
+  };
+  const view = async (id: string) => {
+    const res = await app.fastify.inject({
+      method: "GET",
+      url: `/api/v1/runners/${id}/settings`,
+      headers: owner,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json() as {
+      version: number;
+      settings: RunnerSettings;
+      report: RunnerSettingsReport | null;
+      supported: boolean;
+      connected: boolean;
+    };
+  };
+
+  const untilGone = async (id: string) => {
+    const deadline = Date.now() + 3000;
+    while ((await view(id)).connected) {
+      if (Date.now() > deadline) throw new Error("runner did not disconnect");
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  };
+
+  it("처음 붙으면 hello 값으로 만들어 hello 결과에 싣고, 첫 보고의 천장으로 다듬어 다시 보낸다", async () => {
+    const { token, id } = await issue();
+    const ceiling: RunnerCeilingView = {
+      roots: LEGACY_HELLO.roots,
+      maxConcurrentRuns: 5,
+      programs: { claude: { maxPermissionMode: "acceptEdits", disallowedTools: ["WebFetch"] } },
+    };
+    const r = await connect(token, LEGACY_HELLO, (apply) => ({
+      version: apply.version,
+      hasCeiling: true,
+      roots: apply.settings.roots.map((root) => ({ id: root.id, status: "ok" as const })),
+      clipped: [],
+      ceiling,
+    }));
+    expect(r.helloResult).toMatchObject({ ok: true, features: ["backgroundTasks", "runnerSettings"] });
+    const first = (r.helloResult as { settings?: RunnerSettingsApply }).settings;
+    expect(first?.version).toBe(1);
+    expect(first?.settings.roots.map((root) => root.id)).toEqual(["src", "work"]);
+    // 같은 버전으로 보고를 받고 → 다듬은 v2 를 보내고 → v2 의 보고는 바뀐 것이 없어 멈춘다
+    await until(() => r.applies.length === 2, "v2 pushed");
+    expect(r.applies.map((a) => a.version)).toEqual([1, 2]);
+    expect(r.applies[1]?.settings.maxConcurrentRuns).toBe(5);
+    expect(r.applies[1]?.settings.programs.claude?.disallowedTools).toEqual(["WebFetch"]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(r.applies).toHaveLength(2);
+    const v = await view(id);
+    expect(v).toMatchObject({ version: 2, supported: true, connected: true });
+    expect(v.report?.version).toBe(2);
+  });
+
+  it("save while offline then reconnect gets latest version", async () => {
+    const { token, id } = await issue();
+    const r = await connect(token, LEGACY_HELLO);
+    await until(() => r.applies.length === 1, "first report");
+    r.close();
+    await untilGone(id);
+    const offline = await view(id);
+    expect(offline).toMatchObject({ version: 1, supported: true, connected: false, report: null });
+    const res = await app.fastify.inject({
+      method: "PUT",
+      url: `/api/v1/runners/${id}/settings`,
+      headers: owner,
+      payload: { baseVersion: 1, settings: { ...offline.settings, maxConcurrentRuns: 7 } },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toMatchObject({ version: 2, report: null, connected: false });
+
+    // 다시 붙으면(캐시의 옛 루트를 알려도) hello 결과에 최신 v2
+    const again = await connect(token, LEGACY_HELLO);
+    const latest = (again.helloResult as { settings?: RunnerSettingsApply }).settings;
+    expect(latest?.version).toBe(2);
+    expect(latest?.settings.maxConcurrentRuns).toBe(7);
+  });
+
+  it("PUT 은 붙은 러너에 바로 보내고 그 보고를 돌려준다", async () => {
+    const { token, id } = await issue();
+    const r = await connect(token, LEGACY_HELLO);
+    await until(() => r.applies.length === 1, "first report");
+    const current = await view(id);
+    const res = await app.fastify.inject({
+      method: "PUT",
+      url: `/api/v1/runners/${id}/settings`,
+      headers: owner,
+      payload: { baseVersion: current.version, settings: { ...current.settings, browse: true } },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(r.applies.at(-1)).toMatchObject({ version: current.version + 1, settings: { browse: true } });
+    expect((res.json() as { report: RunnerSettingsReport }).report.version).toBe(current.version + 1);
+  });
+
+  it("옛 러너(능력 appSettings 없음)에는 설정을 싣지 않고 만들지도 않는다 — 화면은 supported false", async () => {
+    const { token, id } = await issue();
+    const r = await connect(token, { ...LEGACY_HELLO, capabilities: ["threads"] });
+    expect((r.helloResult as { settings?: unknown }).settings).toBeUndefined();
+    expect(getRunnerSettings(app.db, id)).toBeUndefined();
+    expect(await view(id)).toMatchObject({ version: 0, supported: false, connected: true, report: null });
+    const check = await app.fastify.inject({
+      method: "POST",
+      url: `/api/v1/runners/${id}/path-check`,
+      headers: owner,
+      payload: { path: "~/code" },
+    });
+    expect(check.json()).toEqual({ ok: null });
+  });
+
+  it("path-check — 붙은 러너에 묻고, 꺼진 러너는 { ok: null }", async () => {
+    const { token, id } = await issue();
+    const r = await connect(token, LEGACY_HELLO);
+    r.pathCheck = (req) => (req.path === "~/code" ? { ok: true } : { ok: false, reason: "missing" });
+    const check = (path: string) =>
+      app.fastify.inject({
+        method: "POST",
+        url: `/api/v1/runners/${id}/path-check`,
+        headers: owner,
+        payload: { path },
+      });
+    expect((await check("~/code")).json()).toEqual({ ok: true });
+    expect((await check("~/nope")).json()).toEqual({ ok: false, reason: "missing" });
+    expect((await check("")).statusCode).toBe(400);
+    r.close();
+    await untilGone(id);
+    expect((await check("~/code")).json()).toEqual({ ok: null });
   });
 });

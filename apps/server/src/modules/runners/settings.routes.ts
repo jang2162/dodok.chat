@@ -6,6 +6,8 @@
 import {
   DEFAULT_RUNNER_SETTINGS,
   Id,
+  RunnerPathCheck,
+  type RunnerPathCheckResult,
   type RunnerSettings,
   RunnerSettings as RunnerSettingsSchema,
   type RunnerSettingsReport,
@@ -20,13 +22,17 @@ import { sessionUser } from "../../auth/routes";
 import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
+import { AdapterError } from "../../adapters/types";
 import type { Logger } from "../../logger";
 import { isOwner } from "../connections/owner";
 import { runnerRowOf } from "./projects.routes";
 import { getRunnerSettings, saveRunnerSettings } from "./settings";
 
 /** 서버가 쓰는 러너 어댑터의 몫 — 러너 어댑터가 없으면 null(러너가 늘 꺼진 것처럼 보인다) */
-export type RunnerSettingsApi = Pick<RunnerAdapter, "runnerInfo" | "hasCapability">;
+export type RunnerSettingsApi = Pick<
+  RunnerAdapter,
+  "runnerInfo" | "hasCapability" | "pushSettings" | "pathCheck" | "settingsReport"
+>;
 
 export type RunnerSettingsRouteContext = {
   auth: Auth;
@@ -67,14 +73,16 @@ export function registerRunnerSettingsRoutes(
     authorizeRunnerManage({ role: user.role, ownsConnection: isOwner(row.ownerUserId, user.id) });
     return row;
   };
+  /** 붙은 러너가 앱 설정을 받는가 — 없으면 보내지도 묻지도 않는다 */
+  const capable = (id: string) => ctx.runners?.hasCapability(id, "appSettings") ?? false;
   const viewOf = (id: string, report: RunnerSettingsReport | null): RunnerSettingsView => {
     const stored = getRunnerSettings(ctx.db, id);
     const connected = (ctx.runners?.runnerInfo(id) ?? null) !== null;
     return {
       version: stored?.version ?? 0,
       settings: stored?.settings ?? DEFAULT_RUNNER_SETTINGS,
-      report,
-      supported: connected ? (ctx.runners?.hasCapability(id, "appSettings") ?? false) : stored !== undefined,
+      report: connected ? (report ?? ctx.runners?.settingsReport(id) ?? null) : null,
+      supported: connected ? capable(id) : stored !== undefined,
       connected,
     };
   };
@@ -95,6 +103,32 @@ export function registerRunnerSettingsRoutes(
       { userId: sessionUser(request).id, runnerId: id, version: saved.version },
       "runner settings saved",
     );
-    return viewOf(id, null);
+    // 붙은 러너에는 바로 보낸다 — 꺼져 있거나 답이 없으면 저장만 된 채로, 다시 붙으면 hello 결과로 간다
+    const report = capable(id) ? ((await ctx.runners?.pushSettings(id, saved)) ?? null) : null;
+    return viewOf(id, report);
   });
+
+  /**
+   * 앱이 루트(경로 모양)를 더하기 전 확인 — 러너가 붙어 있고 앱 설정을 받으면 그 경로가 디렉터리인지(목록은 받지 않는다), 아니면
+   * { ok: null }(「확인 못 함」 — 일단 저장하면 다시 붙은 뒤 러너가 판정한다). 답이 늦으면 504 TIMEOUT
+   */
+  fastify.post(
+    "/api/v1/runners/:id/path-check",
+    session,
+    async (request): Promise<RunnerPathCheckResult | { ok: null }> => {
+      const { id } = parseParams(RunnerParams, request.params);
+      manageRunner(request, id);
+      const req = parseBody(RunnerPathCheck, request.body);
+      const runners = ctx.runners;
+      if (!runners || !capable(id)) return { ok: null };
+      try {
+        return await runners.pathCheck(id, req);
+      } catch (err) {
+        // 기다리는 사이 끊겼으면 「확인 못 함」, 늦은 답·계약 밖 답은 askRunner(live.ts)와 같은 API 오류로
+        if (err instanceof AdapterError && err.code === "ADAPTER_UNAVAILABLE") return { ok: null };
+        if (err instanceof AdapterError) throw apiError(err.code, err.message);
+        throw err;
+      }
+    },
+  );
 }

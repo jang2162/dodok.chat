@@ -52,6 +52,10 @@ import {
   type RunnerCeilingView,
   DEFAULT_RUNNER_SETTINGS,
   type RunnerSettings,
+  type RunnerSettingsApply,
+  RunnerSettingsReport,
+  RunnerPathCheck,
+  RunnerPathCheckResult,
   type RunnerServerFeature,
   RunnerOutboundPost,
   type RunnerOutboundAck,
@@ -183,6 +187,13 @@ export type RunnerAdapterOptions = {
     conversationId?: string,
   ) => RunnerAgentDefinition | null;
   frameLimit: RunnerFrameLimit;
+  /**
+   * 앱의 러너 설정(러너 설정 앱 스펙 「전달」) — 능력 appSettings 인 러너의 hello 에서 부른다. 서버가 없으면 만들고(seed) 최신을 돌려주면
+   * hello 결과에 싣는다. 있으면 hello 결과 features 에 runnerSettings 를 알린다. 던지면 싣지 않는다
+   */
+  settingsFor?: (tokenId: string, hello: RunnerHello) => RunnerSettingsApply | null;
+  /** 러너가 settings.apply 에 답한 실효 판정 — 지금 쥔 것보다 옛 버전이면 부르지 않는다. 던지지 않는다 */
+  onSettingsReport?: (tokenId: string, report: RunnerSettingsReport) => void;
 };
 
 export interface RunnerAdapter extends AgentAdapter {
@@ -219,6 +230,15 @@ export interface RunnerAdapter extends AgentAdapter {
   runnerUpdate(tokenId: string, version: string): Promise<RunnerUpdateResult>;
   /** 그 토큰으로 지금 붙은 러너가 hello 로 그 능력을 알렸나. 붙어 있지 않으면 false */
   hasCapability(tokenId: string, capability: RunnerCapability): boolean;
+  /**
+   * 앱 설정을 붙은 러너에 보낸다(settings.apply) — 러너가 답한 실효 판정. 붙어 있지 않거나 능력 appSettings 가 없거나 답이
+   * RUNNER_FS_ACK_TIMEOUT_MS 안에 없거나 계약 밖이면 null(설정은 이미 저장됐다 — 다시 붙으면 hello 결과로 간다)
+   */
+  pushSettings(tokenId: string, apply: RunnerSettingsApply): Promise<RunnerSettingsReport | null>;
+  /** 그 경로가 러너에서 디렉터리인가(path.check) — 목록은 받지 않는다. 오류는 fsList 와 같다 */
+  pathCheck(tokenId: string, req: RunnerPathCheck): Promise<RunnerPathCheckResult>;
+  /** 지금 붙은 러너가 마지막으로 알린 실효 판정(가장 높은 버전) — 붙어 있지 않으면 null */
+  settingsReport(tokenId: string): RunnerSettingsReport | null;
   /**
    * 화면의 「종료」(task.stop) — 그 러너가 그 세션의 작업을 끄면 true. 러너가 붙어 있지 않거나 능력 backgroundTasks 가 없거나 답이
    * RUNNER_FS_ACK_TIMEOUT_MS 안에 없으면 false. 끈 결과(목록)는 tasks.update 로 따로 온다
@@ -576,13 +596,60 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   }
 
   // 서버가 추가 응답·작업 목록을 받을 수 있을 때만 러너가 프로세스를 붙든다(리뷰 C1) — 둘 중 하나라도 없으면 알리지 않는다
-  const helloOk: RunnerHelloResult = {
+  const features: RunnerServerFeature[] = [
+    ...(opts.onFollowup && opts.onTasks ? (["backgroundTasks"] as const) : []),
+    ...(opts.settingsFor ? (["runnerSettings"] as const) : []),
+  ];
+  const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,
     serverVersion: opts.serverVersion,
-    ...(opts.onFollowup && opts.onTasks
-      ? { features: ["backgroundTasks" satisfies RunnerServerFeature] }
-      : {}),
+    ...(features.length > 0 ? { features } : {}),
   };
+  // 러너가 settings.apply 에 마지막으로 답한 판정 — 연결(러너 객체)마다. 끊기면 그 객체와 함께 사라진다
+  const settingsReports = new WeakMap<Runner, RunnerSettingsReport>();
+
+  /** 능력 appSettings 인 러너에 hello 결과로 줄 설정 — 서버가 seed 하고 최신을 돌려준다 */
+  function helloSettingsOf(runner: Runner): RunnerSettingsApply | null {
+    if (!opts.settingsFor || !runner.capabilities.includes("appSettings")) return null;
+    try {
+      return opts.settingsFor(runner.tokenId, runner.hello);
+    } catch (error) {
+      logger.error({ err: error, tokenId: runner.tokenId }, "runner settings lookup threw");
+      return null;
+    }
+  }
+
+  async function pushSettings(
+    tokenId: string,
+    apply: RunnerSettingsApply,
+  ): Promise<RunnerSettingsReport | null> {
+    const runner = registry.byToken(tokenId);
+    if (closed || !runner || !runner.capabilities.includes("appSettings")) return null;
+    let raw: unknown;
+    try {
+      raw = await runner.socket.timeout(RUNNER_FS_ACK_TIMEOUT_MS).emitWithAck("settings.apply", apply);
+    } catch {
+      logger.warn({ tokenId, version: apply.version }, "runner did not ack settings.apply");
+      return null;
+    }
+    const parsed = RunnerSettingsReport.safeParse(raw);
+    if (!parsed.success) {
+      logger.warn({ tokenId, issues: issues(parsed.error) }, "runner settings report violates contract");
+      return null;
+    }
+    const report = parsed.data;
+    // 늦게 온 옛 버전의 답은 버린다 — 보고는 러너가 지금 쓰는 버전이라 큰 쪽이 새것이다
+    const held = settingsReports.get(runner);
+    if (held && held.version > report.version) return held;
+    if (registry.byToken(tokenId) !== runner) return report;
+    settingsReports.set(runner, report);
+    try {
+      opts.onSettingsReport?.(tokenId, report);
+    } catch (error) {
+      logger.error({ err: error, tokenId }, "runner settings report handler threw");
+    }
+    return report;
+  }
 
   function onHello(socket: RunnerSocket, auth: Required<SocketAuth>, payload: unknown, ack: unknown) {
     const reply = (r: RunnerHelloResult) => {
@@ -645,8 +712,11 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       },
       "runner hello",
     );
-    reply(helloOk);
+    const settings = helloSettingsOf(runner);
+    reply(settings ? { ...helloOk, settings } : helloOk);
     announceRunners();
+    // hello 결과의 설정에는 답(보고)이 없다 — 같은 버전을 한 번 더 보내 실효 판정을 받는다(러너는 같은 버전을 다시 적용하지 않고 답만 한다)
+    if (settings) void pushSettings(runner.tokenId, settings);
   }
 
   /** 이 러너가 띄운 런이면 그 추적 — 남의 런·모르는 런은 버린다 */
@@ -1111,7 +1181,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       | "worktree.create"
       | "worktree.remove"
       | "commands.list"
-      | "runner.update",
+      | "runner.update"
+      | "path.check",
     payload: Q,
     requestSchema: z.ZodType<Q>,
     schema: z.ZodType<R>,
@@ -1313,6 +1384,13 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       ),
     hasCapability: (tokenId, capability) =>
       !closed && (registry.byToken(tokenId)?.capabilities.includes(capability) ?? false),
+    pushSettings,
+    pathCheck: (tokenId, req) =>
+      askRunner(tokenId, "path.check", req, RunnerPathCheck, RunnerPathCheckResult),
+    settingsReport(tokenId) {
+      const runner = closed ? undefined : registry.byToken(tokenId);
+      return (runner && settingsReports.get(runner)) ?? null;
+    },
     capabilitiesFor,
 
     revokeTokenSessions(tokenId) {

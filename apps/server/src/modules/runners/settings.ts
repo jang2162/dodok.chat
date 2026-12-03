@@ -132,3 +132,30 @@ export function reconcileRunnerSettings(
     return writeRow(tx, tokenId, { ...current, version: current.version + 1, settings: next }, now);
   });
 }
+
+/**
+ * 러너 어댑터 옵션 settingsFor·onSettingsReport — hello 에서 없으면 만들고 최신을 hello 결과에 싣는다. 보고가 오면 천장 보기로 맞추고,
+ * 바뀌었으면 붙은 러너에 다시 보낸다(그 답의 보고는 바뀐 것이 없어 멈춘다)
+ */
+export function runnerSettingsHooks(deps: {
+  db: Db;
+  logger: { warn(obj: object, msg: string): void };
+  push: (tokenId: string, apply: RunnerSettingsApply) => Promise<unknown>;
+}): {
+  settingsFor: (tokenId: string, hello: RunnerHello) => RunnerSettingsApply | null;
+  onSettingsReport: (tokenId: string, report: RunnerSettingsReport) => void;
+} {
+  return {
+    settingsFor: (tokenId, hello) => seedRunnerSettings(deps.db, tokenId, hello),
+    onSettingsReport: (tokenId, report) => {
+      let next: RunnerSettingsApply | null;
+      try {
+        next = reconcileRunnerSettings(deps.db, tokenId, report);
+      } catch (err) {
+        deps.logger.warn({ err, tokenId }, "runner settings reconcile failed");
+        return;
+      }
+      if (next) void deps.push(tokenId, next);
+    },
+  };
+}

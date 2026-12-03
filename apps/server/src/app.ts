@@ -95,6 +95,7 @@ import {
   startRunnerUpdate,
 } from "./modules/runners/projects.routes";
 import { registerRunnerRoutes, runnerServerUrl } from "./modules/runners/routes";
+import { runnerSettingsHooks } from "./modules/runners/settings";
 import { registerRunnerSettingsRoutes } from "./modules/runners/settings.routes";
 import { createLatestRunnerVersion, type LatestRunnerVersion } from "./modules/runners/latest";
 import { createLatestPluginRelease, type LatestPluginRelease } from "./modules/setup/plugin-latest";
@@ -443,6 +444,12 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
             }),
         },
         ...(deps.runnerApprovalTtlMs === undefined ? {} : { approvalTtlMs: deps.runnerApprovalTtlMs }),
+        // 앱의 러너 설정(러너 설정 앱 스펙 「전달」) — hello 결과에 최신을 싣고, 보고로 천장 루트·첫 값을 맞춘다
+        ...runnerSettingsHooks({
+          db,
+          logger,
+          push: (tokenId, apply) => runnerAdapter?.pushSettings(tokenId, apply) ?? Promise.resolve(null),
+        }),
       });
       adapters.push(runnerAdapter);
     }
