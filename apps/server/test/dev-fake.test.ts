@@ -10,6 +10,8 @@ import {
   PushPayload,
   type RunEvent,
   type RunnerApprovalResolve,
+  type RunnerSettings,
+  type RunnerSettingsReport,
   type RunState,
   type ServerToClientEvents,
   WIRE_PROTOCOL,
@@ -1196,7 +1198,7 @@ async function agentIdByHandle(url: string, cookie: string, handle: string): Pro
 async function restAs<T>(
   url: string,
   cookie: string,
-  method: "GET" | "POST" | "PATCH",
+  method: "GET" | "POST" | "PATCH" | "PUT",
   path: string,
   body?: unknown,
 ) {
@@ -2774,7 +2776,7 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const rest = <T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown) =>
+  const rest = <T>(method: "GET" | "POST" | "PATCH" | "PUT", path: string, body?: unknown) =>
     restAs<T>(dev.url, owner.cookie, method, path, body);
   const hook = async (body: unknown) => {
     const res = await fetch(`${dev.url}${DEV_FAKE_RUNNER_PATH}`, {
@@ -3234,6 +3236,86 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
     const { channel } = await rest<{ channel: { topic?: string } }>("GET", `/channels/${ch.channelId}`);
     expect(channel.topic).toBe(RUNNER_CONTROL_TOPIC);
   }, 20_000);
+
+  it("실행 설정(러너 설정 앱 스펙) — dev-fake 는 천장 없음·경로 루트·경로 확인, 제한 러너는 천장 보기·깎인 칸", async () => {
+    type View = {
+      version: number;
+      settings: RunnerSettings;
+      report: RunnerSettingsReport | null;
+      supported: boolean;
+      connected: boolean;
+    };
+    const settingsOf = (id: string) => rest<View>("GET", `/runners/${id}/settings`);
+    // 보고는 hello 답 직후의 settings.apply 에 대한 러너의 답 — 시작 뒤 조금 늦게 온다
+    const main = await vi.waitFor(async () => {
+      const view = await settingsOf(DEV_FAKE_RUNNER_ID);
+      expect(view.report).not.toBeNull();
+      return view;
+    });
+    expect(main).toMatchObject({ supported: true, connected: true });
+    expect(main.settings.roots).toEqual([
+      { id: "src", label: "내 저장소들", source: { kind: "path", path: "~/src" } },
+      { id: "work", label: "회사", source: { kind: "path", path: "~/work" } },
+    ]);
+    expect(main.report).toEqual({
+      version: main.version,
+      hasCeiling: false,
+      roots: [
+        { id: "src", status: "ok" },
+        { id: "work", status: "ok" },
+      ],
+      clipped: [],
+      ceiling: null,
+    });
+    // 경로 확인 — 가짜 홈(~) 아래 둘러보기 나무로 실제 러너의 checkPath 가 판정한다
+    const check = (id: string, path: string) => rest<unknown>("POST", `/runners/${id}/path-check`, { path });
+    expect(await check(DEV_FAKE_RUNNER_ID, "~/src/website")).toEqual({ ok: true });
+    expect(await check(DEV_FAKE_RUNNER_ID, "~/nope")).toEqual({ ok: false, reason: "missing" });
+    expect(await check(DEV_FAKE_RUNNER_ID, "~/src/README.md")).toEqual({
+      ok: false,
+      reason: "not_directory",
+    });
+
+    const limited = await vi.waitFor(async () => {
+      const view = await settingsOf(DEV_FAKE_LIMITED_RUNNER_ID);
+      expect(view.report).not.toBeNull();
+      return view;
+    });
+    expect(limited.report).toMatchObject({
+      hasCeiling: true,
+      clipped: [],
+      roots: [
+        { id: "sandbox", status: "ok" },
+        { id: "src", status: "ok" },
+      ],
+      ceiling: {
+        roots: [
+          { id: "sandbox", label: "샌드박스" },
+          { id: "src", label: "내 저장소들" },
+        ],
+        browse: false,
+        appMcp: "off",
+        programs: { claude: { maxPermissionMode: "plan", allowedToolsCeiling: ["Read", "Grep", "Glob"] } },
+      },
+    });
+    expect(limited.settings.programs.claude?.maxPermissionMode).toBe("plan");
+    expect(await check(DEV_FAKE_LIMITED_RUNNER_ID, "/tmp")).toEqual({ ok: false, reason: "outside_ceiling" });
+    // 천장을 넘는 저장은 되고, 러너가 깎은 칸을 보고한다 — 화면의 「천장으로 제한됨」
+    const claude = limited.settings.programs.claude;
+    if (!claude) throw new Error("limited runner has no claude settings");
+    const saved = await rest<View>("PUT", `/runners/${DEV_FAKE_LIMITED_RUNNER_ID}/settings`, {
+      baseVersion: limited.version,
+      settings: {
+        ...limited.settings,
+        browse: true,
+        programs: { claude: { ...claude, maxPermissionMode: "acceptEdits" } },
+      },
+    });
+    expect(saved.settings.programs.claude?.maxPermissionMode).toBe("acceptEdits");
+    expect(saved.report?.clipped).toEqual(
+      expect.arrayContaining(["browse", "programs.claude.maxPermissionMode"]),
+    );
+  });
 
   it("runner 훅 — false 면 끊기고 멘션은 run_error 카드, 틀린 token 이면 ok:false, true 면 다시 붙어 답한다", async () => {
     const ch = await coderChannel("runner-hook");

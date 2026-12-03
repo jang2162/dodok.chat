@@ -30,7 +30,9 @@
  * src·work, Claude Code(상한 acceptEdits)와 「설치되지 않음」 Codex 를 알리고 둘러보기에 고정 나무(`devFakeRunnerTree`)를 낸다 —
  * 그 러너의 프로젝트 `src/dodok` 와 러너 에이전트 `coder`(프로그램 claude)를 만들어 둔다. 「dev-fake 제한」(`dev-fake-runner-token-limited`)
  * 은 루트 sandbox·src(첫 러너와 같은 자리 dodok·notes — 옮기기), Claude Code 상한 plan·둘러보기 꺼짐이고 프로젝트 `sandbox/demo` 만 둔다. 두 러너 모두 실제 러너처럼 런마다 천장을
- * 본다(걸리면 RUNNER_CEILING 카드). 토큰 행은 고정 id 로 찾는다 — 연결 페이지에서 「다시 발급」하면 그 자리에서는 새 원문을 훅 token
+ * 본다(걸리면 RUNNER_CEILING 카드). 둘 다 앱의 러너 설정(능력 appSettings)을 받는다 — 「dev-fake」는 천장 없음(앱 설정을 경로 루트
+ * `~/src`·`~/work` 로 심어 둔다), 「dev-fake 제한」은 그 hello 값이 머신 천장이다. settings.apply·path.check 는 실제 러너의
+ * effectiveSettings·checkPath 를 가짜 홈(DEV_FAKE_RUNNER_HOME) 아래 둘러보기 나무로 돌려 답한다(devFakeFs). 토큰 행은 고정 id 로 찾는다 — 연결 페이지에서 「다시 발급」하면 그 자리에서는 새 원문을 훅 token
  * 으로 주어 붙이고, `--keep` 으로 다시 띄우면 고정 토큰으로 되돌아 붙는다(프로젝트·coder 는 그 러너에 남는다). 가짜 러너는 스스로 다시
  * 붙지 않는다 — 끊기 뒤에는 훅으로 붙인다. 폐기한 러너 토큰은 되살리지 않는다(그 러너의 런은 ADAPTER_UNAVAILABLE).
  * 끊김 사건 임계는 DODOK_DEVFAKE_DISCONNECT_MS(기본 운영과 같은 60초)로 줄인다. 종료 표지는 <dataDir>/dev-fake-run/ 에 둔다.
@@ -75,6 +77,7 @@ import {
   type RunnerModelOption,
   type RunnerProgramStatus,
   type RunnerProjectRef,
+  type RunnerSettings,
   RUNNER_NO_DRIVER_REASON,
   RunnerRootId,
   type TeamRole,
@@ -86,7 +89,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { statfs as fsStatfs } from "node:fs/promises";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
@@ -100,6 +103,7 @@ import {
   conversations,
   gateways,
   messages,
+  runnerSettings,
   runnerTokens,
   users,
 } from "../src/db/schema.sqlite";
@@ -121,6 +125,13 @@ import { hasGateways } from "../src/adapters/types";
 import { getGatewayRow } from "../src/modules/gateways/service";
 import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
 import { createProject, listProjects } from "../src/modules/runners/projects";
+import { getRunnerSettings } from "../src/modules/runners/settings";
+import {
+  configFromCeiling,
+  type FsLike,
+  type RunnerCeiling,
+} from "../../../packages/claude-runner/src/config";
+import { checkPath, effectiveSettings } from "../../../packages/claude-runner/src/settings";
 import { acceptInvite, normalizeEmail } from "../src/modules/members/accept";
 import { issueInvite } from "../src/modules/members/invites";
 import { DISCONNECT_EVENT_MS, startRunState } from "../src/modules/ops/health";
@@ -362,7 +373,90 @@ export type DevFakeRunnerSpec = {
   tree: () => FakeTree;
   /** 행을 처음 만들 때 함께 만드는 프로젝트(에이전트 없음) — coder 의 프로젝트는 `ensureDevFakeRunner` 가 따로 */
   seedProject?: RunnerProjectRef;
+  /**
+   * 머신 천장(설정 파일 ceiling) — 있으면 settings.apply 를 실제 러너의 effectiveSettings 로 이 천장과 겹쳐 답한다. 루트는 지금 hello
+   * 의 루트(훅 roots 로 바뀐다)를 가짜 홈 아래 같은 이름 디렉터리로, Claude Code 칸은 지금 hello 의 상한으로 쓴다. 없으면 천장 없음
+   */
+  ceiling?: RunnerCeiling;
+  /**
+   * 앱 설정이 아직 없으면 시작할 때 심는 값(사람이 저장한 것처럼) — 천장 없는 러너의 루트를 경로 모양으로 둔다. 없으면 실제 서버처럼
+   * 처음 붙을 때 hello 로 만든다(천장 루트 그대로)
+   */
+  settings?: RunnerSettings;
 };
+
+/** 가짜 러너 머신의 홈 — 둘러보기 나무의 루트 id 가 이 아래 같은 이름의 디렉터리다(`~/src`, `~/work`, `~/sandbox`) */
+export const DEV_FAKE_RUNNER_HOME = "/home/dev-fake";
+/** 나무의 「outside」(루트 밖을 가리키는 링크)가 풀리는 자리 — 있는 디렉터리다 */
+const DEV_FAKE_OUTSIDE = "/srv/outside";
+
+/**
+ * 가짜 나무를 실제 러너의 파일 시스템 자리(FsLike)로 — 홈과 그 조상은 디렉터리, 홈 아래 첫 이름은 나무의 루트 id. 실제 러너의
+ * checkPath·effectiveSettings 가 이것으로 경로를 판정한다(있음·없음·디렉터리 아님·링크를 푼 자리)
+ */
+export function devFakeFs(tree: FakeTree): FsLike {
+  const home = DEV_FAKE_RUNNER_HOME.split("/").filter(Boolean);
+  /** 링크를 푼 자리와 그 노드 — 없으면 undefined */
+  const walk = (path: string): { real: string; node: FakeNode } | undefined => {
+    const full = posix.resolve(path);
+    if (full === DEV_FAKE_OUTSIDE || full.startsWith(`${DEV_FAKE_OUTSIDE}/`)) return { real: full, node: {} };
+    const parts = full.split("/").filter(Boolean);
+    if (parts.length <= home.length)
+      return parts.every((p, i) => p === home[i]) ? { real: full, node: {} } : undefined;
+    if (!home.every((p, i) => parts[i] === p)) return undefined;
+    let node: FakeNode | undefined = tree[parts[home.length] ?? ""];
+    const rest = parts.slice(home.length + 1);
+    for (const [i, part] of rest.entries()) {
+      if (node === "outside") return { real: posix.join(DEV_FAKE_OUTSIDE, ...rest.slice(i)), node: {} };
+      if (node === undefined || node === "file") return undefined;
+      node = node.children?.[part];
+    }
+    if (node === undefined) return undefined;
+    if (node === "outside") return { real: DEV_FAKE_OUTSIDE, node: {} };
+    return { real: full, node };
+  };
+  return {
+    readFile: () => {
+      throw new Error("dev:fake fs has no files to read");
+    },
+    stat: (path) => {
+      const found = walk(path);
+      return found && { isDirectory: () => found.node !== "file", mode: 0o755 };
+    },
+    realpath: (path) => {
+      const found = walk(path);
+      if (!found) throw new Error("ENOENT");
+      return found.real;
+    },
+  };
+}
+
+/** 지금 hello 로 그 러너의 머신 천장을 — 루트는 가짜 홈 아래, Claude Code 칸은 hello 상한(훅이 바꾼 값) */
+function devFakeCeiling(spec: DevFakeRunnerSpec, hello: RunnerHello): RunnerCeiling | null {
+  if (!spec.ceiling) return null;
+  const claude = hello.programs.find((p) => p.program === "claude")?.ceiling;
+  return {
+    ...spec.ceiling,
+    roots: hello.roots.map((r) => ({
+      id: r.id,
+      label: r.label,
+      path: posix.join(DEV_FAKE_RUNNER_HOME, r.id),
+    })),
+    ...(claude && spec.ceiling.programs?.claude
+      ? {
+          programs: {
+            ...spec.ceiling.programs,
+            claude: {
+              ...spec.ceiling.programs.claude,
+              maxPermissionMode: claude.maxPermissionMode,
+              allowedToolsCeiling: claude.allowedToolsCeiling,
+              allowOutsideWorkdir: claude.allowOutsideWorkdir ?? false,
+            },
+          },
+        }
+      : {}),
+  };
+}
 
 export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
   {
@@ -390,6 +484,8 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
         "backgroundTasks",
         "headerTimeZone",
         "outOfScope",
+        // 앱의 러너 설정(러너 설정 앱 스펙) — 천장 없는 러너. 제한 러너는 천장 있는 러너(옛 설정 파일 꼴)
+        "appSettings",
       ],
       roots: [{ ...FAKE_RUNNER_ROOT }, { id: "work", label: "회사" }],
       browse: true,
@@ -414,6 +510,26 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
       ],
     },
     tree: devFakeRunnerTree,
+    // 천장 없는 러너의 앱 설정 — 루트는 경로 모양(같은 id 라 프로젝트 src/dodok·coder 가 그대로 가리킨다), Claude Code 는 hello 와 같은 상한
+    settings: {
+      roots: [
+        { id: FAKE_RUNNER_ROOT.id, label: FAKE_RUNNER_ROOT.label, source: { kind: "path", path: "~/src" } },
+        { id: "work", label: "회사", source: { kind: "path", path: "~/work" } },
+      ],
+      maxConcurrentRuns: 3,
+      browse: true,
+      appMcp: "http",
+      appMcpCommands: null,
+      programs: {
+        claude: {
+          enabled: true,
+          maxPermissionMode: "acceptEdits",
+          disallowedTools: [],
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: true,
+        },
+      },
+    },
   },
   {
     key: "limited",
@@ -421,7 +537,7 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
     token: DEV_FAKE_LIMITED_RUNNER_TOKEN,
     label: DEV_FAKE_LIMITED_RUNNER_LABEL,
     hello: {
-      capabilities: [...fakeRunnerHello().capabilities, "remoteUpdate", "remoteUpdateOff"],
+      capabilities: [...fakeRunnerHello().capabilities, "remoteUpdate", "remoteUpdateOff", "appSettings"],
       roots: [
         { id: "sandbox", label: "샌드박스" },
         { id: "src", label: "내 저장소들" },
@@ -447,6 +563,20 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
       src: { children: { dodok: { git: true }, notes: {} } },
     }),
     seedProject: { rootId: "sandbox", relPath: "demo" },
+    // 옛 설정 파일 꼴의 천장 — 보안 칸은 적지 않은 기본값까지. 루트·Claude Code 칸은 지금 hello 에서(devFakeCeiling)
+    ceiling: {
+      browse: false,
+      appMcp: "off",
+      appMcpCommands: null,
+      programs: {
+        claude: {
+          maxPermissionMode: "plan",
+          disallowedTools: [],
+          allowedToolsCeiling: ["Read", "Grep", "Glob"],
+          allowOutsideWorkdir: false,
+        },
+      },
+    },
   },
 ];
 /** runner 훅이 어댑터의 붙은 러너 수가 바뀌기를 기다리는 상한 */
@@ -1640,6 +1770,19 @@ function ensureDevFakeRunner(app: App): void {
   if (!main) return;
   const tokenId = ensureDevFakeRunnerRow(app, main);
   if (tokenId === null) return;
+  // 앱 설정이 없으면(새 DB·이 기능 전의 --keep DB) 심는다 — 사람이 저장한 설정은 건드리지 않는다. saveRunnerSettings 는 처음 보는 루트에
+  // 새 id 를 지으므로 행을 직접 넣는다(프로젝트가 가리키는 src·work id 를 지킨다)
+  if (main.settings && getRunnerSettings(db, tokenId) === undefined)
+    db.insert(runnerSettings)
+      .values({
+        runnerTokenId: tokenId,
+        version: 1,
+        settingsJson: JSON.stringify(main.settings),
+        updatedAt: new Date(),
+        updatedBy: app.ownerUserId,
+        seenCeilingRootIdsJson: "[]",
+      })
+      .run();
   const token = { id: tokenId };
   const taken = db
     .select({ id: agents.id })
@@ -2279,11 +2422,41 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       // 백그라운드 작업은 러너 연결마다 — 능력이 없는 러너(제한)는 hello 에 싣지 않아 서버가 부르지 않는다
       let handle: FakeRunnerHandle | undefined;
       const background = createFakeBackground(() => handle);
+      // 앱의 러너 설정 — 실제 러너의 판정(effectiveSettings·checkPath)을 이 나무의 가짜 파일 시스템으로 돌린다. 천장은 지금 hello 에서
+      const tree = spec.tree();
+      const fs = devFakeFs(tree);
+      const ceilingNow = () => devFakeCeiling(spec, handle?.hello ?? fakeRunnerHello(hello));
       return startFakeRunner({
         url: live.url,
         token,
         hello,
-        tree: spec.tree(),
+        tree,
+        onSettingsApply: (apply) => {
+          const ceiling = ceilingNow();
+          const base = configFromCeiling(
+            {
+              serverUrl: live.url,
+              botsDir: posix.join(DEV_FAKE_RUNNER_HOME, ".dodok-runner/bots"),
+              remoteUpdate: true,
+              programs: {},
+            },
+            ceiling,
+          );
+          const { report } = effectiveSettings({
+            settings: apply.settings,
+            ceiling,
+            version: apply.version,
+            base,
+            home: DEV_FAKE_RUNNER_HOME,
+            fs,
+          });
+          live.logger.info(
+            { runner: spec.key, version: report.version, clipped: report.clipped },
+            "dev:fake runner settings.apply",
+          );
+          return report;
+        },
+        onPathCheck: (req) => checkPath(req.path, ceilingNow(), DEV_FAKE_RUNNER_HOME, fs),
         script: (run) => {
           logInboundReactions(live, "runner", run.start.deliver);
           // 세션 설정이 실행에 실렸는지(세션 설정 스펙 5.2) — 모델·effort·권한 모드(「기본」은 어댑터가 계산한 값)

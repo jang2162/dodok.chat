@@ -27,6 +27,8 @@ import {
   RunnerHelloResult,
   type RunnerOutboundAck,
   type RunnerOutboundPost,
+  RunnerPathCheck,
+  type RunnerPathCheckResult,
   type RunnerProgramStatus,
   type RunnerProjectCheckResult,
   type RunnerProjectRef,
@@ -46,6 +48,8 @@ import {
   type RunnerFollowupRequest,
   RunnerFollowupResult,
   RunnerSessionRelease,
+  RunnerSettingsApply,
+  type RunnerSettingsReport,
   RunnerTaskStop,
   type RunnerTaskStopResult,
 } from "@dodok/shared";
@@ -109,6 +113,13 @@ export type FakeRunnerOptions = {
    * hello(루트·프로그램·상한)와 나무로 천장을 본다 — 걸리면 dispatch 뒤 run.error RUNNER_CEILING <항목>(대본은 돌지 않는다)
    */
   tree?: FakeTree;
+  /**
+   * settings.apply(앱의 러너 설정)에 무엇으로 답할지 — 없으면 천장 없는 러너처럼 받은 버전·루트 모두 ok·깎인 칸 없음. 옵션으로 받는
+   * 까닭: 서버는 hello 답 직후에 settings.apply 를 보내므로, startFakeRunner 가 돌아온 뒤 바꿔 끼우면 첫 보고를 놓친다
+   */
+  onSettingsApply?: (apply: RunnerSettingsApply) => RunnerSettingsReport | undefined;
+  /** path.check(앱이 루트를 더하기 전 확인)에 무엇으로 답할지 — 없으면 언제나 있는 디렉터리 */
+  onPathCheck?: (req: RunnerPathCheck) => RunnerPathCheckResult | undefined;
 };
 
 /**
@@ -333,6 +344,12 @@ export type FakeRunner = {
   readonly resolves: RunnerApprovalResolve[];
   /** task.stop(서버의 「종료」)에 무엇으로 답할지 — 기본은 ok. undefined 면 ack 하지 않는다 */
   onTaskStop: (req: RunnerTaskStop) => RunnerTaskStopResult | undefined;
+  /** settings.apply·path.check 에 무엇으로 답할지(옵션 onSettingsApply·onPathCheck). undefined 면 ack 하지 않는다 */
+  onSettingsApply: (apply: RunnerSettingsApply) => RunnerSettingsReport | undefined;
+  onPathCheck: (req: RunnerPathCheck) => RunnerPathCheckResult | undefined;
+  /** 스키마를 통과한 settings.apply·path.check, 도착 순서 */
+  readonly settingsApplies: RunnerSettingsApply[];
+  readonly pathChecks: RunnerPathCheck[];
   /** 스키마를 통과한 task.stop·session.release, 도착 순서 */
   readonly taskStops: RunnerTaskStop[];
   readonly releases: RunnerSessionRelease[];
@@ -446,6 +463,8 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
   const updateRequests: RunnerUpdate[] = [];
   const taskStops: RunnerTaskStop[] = [];
   const releases: RunnerSessionRelease[] = [];
+  const settingsApplies: RunnerSettingsApply[] = [];
+  const pathChecks: RunnerPathCheck[] = [];
   const abortHandlers = new Map<string, () => void>();
   const resolveWaiters = new Map<string, (r: RunnerApprovalResolve) => void>();
 
@@ -469,6 +488,18 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     onWorktreeRemove: (req) => (tree ? fakeWorktreeRemove(fakeRunnerHello(hello), tree, req) : { ok: true }),
     worktreeRequests,
     onTaskStop: () => ({ ok: true }),
+    onSettingsApply:
+      opts.onSettingsApply ??
+      ((apply) => ({
+        version: apply.version,
+        hasCeiling: false,
+        roots: apply.settings.roots.map((r) => ({ id: r.id, status: "ok" as const })),
+        clipped: [],
+        ceiling: null,
+      })),
+    onPathCheck: opts.onPathCheck ?? (() => ({ ok: true })),
+    settingsApplies,
+    pathChecks,
     taskStops,
     releases,
     tasks(sessionKey, list) {
@@ -729,6 +760,20 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
       if (!parsed.success) return ack({ ok: false });
       taskStops.push(parsed.data);
       const res = runner.onTaskStop(parsed.data);
+      if (res !== undefined) ack(res);
+    });
+    s.on("settings.apply", (raw: unknown, ack: (r: unknown) => void) => {
+      const parsed = RunnerSettingsApply.safeParse(raw);
+      if (!parsed.success) return;
+      settingsApplies.push(parsed.data);
+      const res = runner.onSettingsApply(parsed.data);
+      if (res !== undefined) ack(res);
+    });
+    s.on("path.check", (raw: unknown, ack: (r: unknown) => void) => {
+      const parsed = RunnerPathCheck.safeParse(raw);
+      if (!parsed.success) return ack({ ok: false, reason: "missing" });
+      pathChecks.push(parsed.data);
+      const res = runner.onPathCheck(parsed.data);
       if (res !== undefined) ack(res);
     });
     s.on("session.release", (raw: unknown) => {
