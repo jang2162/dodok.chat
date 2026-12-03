@@ -940,7 +940,7 @@ This Claude Code session runs as a bot in dodok, … The bot definition below wa
   - 읽기 `runner_status`(라벨·연결·판·최신 판·루트·프로그램 천장·능력·업데이트 대기)·`list_runner_projects`(`archived: true` 면 보관한 것도)·`list_runner_agents`(그 러너의 에이전트·봇 — MCP 헤더·env 값은 `••••`).
   - 쓰기(시킨 사람의 확인 카드 — 위 「제어 도구」와 같다) `create_runner_project`(`rootId`·`relPath`·`label?` — 러너가 먼저 그 폴더를 확인한다)·`update_runner_project`(`projectId`·`label`)·`archive_runner_project`(`projectId`·`keepFolder?`)·`add_runner_worktree`(`projectId`·`label`·`branch?`·`location?`)·`create_runner_agent`(`handle`·`name`·`program`·`runnerProjectId` + `basePrompt?` 또는 `bot` 네 칸 중 하나)·`set_agent_session_defaults`(`agentId`·`sessionDefaults: {model?, effort?}` — 자기 자신은 `FORBIDDEN`)·`request_runner_update`(결과 `{"message": "예약됨 — 이 러너의 런이 모두 끝나면 업데이트합니다"}` — 러너는 도는 런이 있으면 업데이트를 거절하므로 서버가 이 런을 포함한 그 러너의 런이 모두 끝난 뒤 보낸다).
   - **권한은 올리지 못한다** — MCP 서버·「묻지 않음」·내장 도구·권한 모드는 입력에 없고(실으면 `VALIDATION`) 사람이 웹에서만 바꾼다. 역할은 그 러너의 주인·admin 이상(시킨 사람 기준), 자동화로 시작한 사슬은 쓰기를 못 한다.
-  - **러너 머신의 설정 파일은 못 바꾼다** — 루트·프로그램·권한 상한·`appMcp`·원격 업데이트 켜기는 러너 머신의 `config.json` 이다. 「루트를 더해 줘」 같은 부탁에는 그 머신에서 설정을 고치고 러너를 다시 띄우라고 답한다.
+  - **러너의 실행 설정과 머신의 설정 파일은 못 바꾼다** — 루트·프로그램·권한 상한·`appMcp`·동시 실행 수·둘러보기는 사람이 앱의 러너 상세 「실행 설정」에서 바꾸는 값이다(에이전트는 못 바꾼다). 「루트를 더해 줘」 같은 부탁에는 앱의 그 러너 상세 「실행 설정」에서 더하라고 답한다. 러너 머신의 `config.json` 에는 연결 정보·원격 업데이트·선택적 보안 천장만 남고, 그것은 머신 주인이 그 머신에서 고친다.
 
 ### 보내는 것 — 글 답은 최종 답, 카드·파일은 `mcp__dodok__post`
 
