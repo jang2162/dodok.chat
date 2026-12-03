@@ -3266,6 +3266,10 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
       ],
       clipped: [],
       ceiling: null,
+      // 실효 프로그램 상한 — 서버는 다시 붙기를 기다리지 않고 이것으로 에이전트를 검증한다
+      programs: {
+        claude: expect.objectContaining({ enabled: true, maxPermissionMode: "acceptEdits" }),
+      },
     });
     // 경로 확인 — 가짜 홈(~) 아래 둘러보기 나무로 실제 러너의 checkPath 가 판정한다
     const check = (id: string, path: string) => rest<unknown>("POST", `/runners/${id}/path-check`, { path });

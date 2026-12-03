@@ -2225,6 +2225,15 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
       roots: [{ id: "app", status: "ok" }],
       clipped: [],
       ceiling: null,
+      // 실효 프로그램 상한 — 서버는 다시 붙기를 기다리지 않고 이것으로 검증한다
+      programs: {
+        claude: {
+          enabled: true,
+          maxPermissionMode: "acceptEdits",
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: false,
+        },
+      },
     });
     fake.script(...script.textTurn("msg_1", ["x"]));
     await sendStart(server.sockets[0]!, runStart({ agent: agentIn("app", "acceptEdits") }));

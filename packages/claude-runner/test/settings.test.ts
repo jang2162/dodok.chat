@@ -190,7 +190,21 @@ describe("effectiveSettings — 합치기 표(스펙 「합치기」)", () => {
       browse: true,
       appMcp: "http",
     });
-    expect(report).toEqual({ version: 4, hasCeiling: false, roots: [], clipped: [], ceiling: null });
+    expect(report).toEqual({
+      version: 4,
+      hasCeiling: false,
+      roots: [],
+      clipped: [],
+      ceiling: null,
+      programs: {
+        claude: {
+          enabled: true,
+          maxPermissionMode: "bypassPermissions",
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: true,
+        },
+      },
+    });
   });
 
   it("권한 상한 — 둘 중 낮은 것", () => {
@@ -270,6 +284,45 @@ describe("effectiveSettings — 합치기 표(스펙 「합치기」)", () => {
     expect(forbidden.report.clipped).toEqual(["programs.claude.enabled"]);
   });
 
+  it("report carries effective program ceilings", () => {
+    const ceiling: RunnerCeiling = {
+      programs: {
+        claude: {
+          maxPermissionMode: "acceptEdits",
+          allowedToolsCeiling: ["Read", "Grep"],
+          allowOutsideWorkdir: false,
+        },
+      },
+    };
+    const r = run(
+      withProgram({
+        maxPermissionMode: "auto",
+        allowedToolsCeiling: ["Read", "Edit"],
+        allowOutsideWorkdir: true,
+      }),
+      ceiling,
+      home,
+    );
+    // 천장으로 깎인 값 — 서버는 합치기 규칙을 복제하지 않고 이것을 상한으로 쓴다
+    expect(r.report.programs).toEqual({
+      claude: {
+        enabled: true,
+        maxPermissionMode: "acceptEdits",
+        allowedToolsCeiling: ["Read"],
+        allowOutsideWorkdir: false,
+      },
+    });
+    // 앱이 끈 프로그램·천장이 금지한 프로그램은 꺼진 것으로
+    expect(run(withProgram({ enabled: false }), null, home).report.programs?.claude?.enabled).toBe(false);
+    expect(run(withProgram({}), { programs: {} }, home).report.programs?.claude?.enabled).toBe(false);
+    expect(run(withProgram({ maxPermissionMode: "auto" }), null, home).report.programs?.claude).toEqual({
+      enabled: true,
+      maxPermissionMode: "auto",
+      allowedToolsCeiling: null,
+      allowOutsideWorkdir: false,
+    });
+  });
+
   it("동시 실행 수 — 작은 것, 둘러보기 — 둘 다 참일 때만", () => {
     const r = run(
       { ...DEFAULT_RUNNER_SETTINGS, maxConcurrentRuns: 8 },
@@ -321,6 +374,14 @@ describe("effectiveSettings — 합치기 표(스펙 「합치기」)", () => {
       hasCeiling: true,
       roots: [{ id: "work", status: "ok" }],
       clipped: [],
+      programs: {
+        claude: {
+          enabled: true,
+          maxPermissionMode: "auto",
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: true,
+        },
+      },
       // 천장 보기에는 경로가 없다
       ceiling: {
         roots: [{ id: "work", label: "작업" }],

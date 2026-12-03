@@ -692,6 +692,21 @@ export const RunnerSettingsReport = z.object({
   roots: z.array(z.object({ id: RunnerRootId, status: RunnerSettingsRootStatus })).max(16),
   clipped: z.array(z.string().max(64)).max(64),
   ceiling: RunnerCeilingView.nullable(),
+  /**
+   * 프로그램마다 지금 실효 상한(앱 설정 × 머신 천장) — 러너가 합친 값이 정본이라 서버는 규칙을 복제하지 않고 이것을 에이전트 검증·화면의
+   * 상한으로 쓴다(hello 는 연결 때만 온다). 꺼진 프로그램은 enabled false. 옛 러너는 싣지 않는다 — 서버는 hello 의 상한을 쓴다
+   */
+  programs: z
+    .partialRecord(
+      RunnerProgram,
+      z.object({
+        enabled: z.boolean(),
+        maxPermissionMode: RunnerPermissionMode,
+        allowedToolsCeiling: RunnerToolNames.nullable(),
+        allowOutsideWorkdir: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 export type RunnerSettingsReport = z.infer<typeof RunnerSettingsReport>;
 

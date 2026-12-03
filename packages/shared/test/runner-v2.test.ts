@@ -544,6 +544,22 @@ describe("러너 설정 — 앱이 정본, 러너가 천장과 겹친다(러너 
     expect(RunnerSettingsReport.safeParse({ ...report, ceiling: null, hasCeiling: false }).success).toBe(
       true,
     );
+    // 실효 프로그램 상한(선택) — 옛 러너는 싣지 않는다
+    const programs = {
+      claude: {
+        enabled: true,
+        maxPermissionMode: "acceptEdits",
+        allowedToolsCeiling: ["Read"],
+        allowOutsideWorkdir: false,
+      },
+    };
+    expect(RunnerSettingsReport.parse({ ...report, programs })).toEqual({ ...report, programs });
+    expect(
+      RunnerSettingsReport.safeParse({
+        ...report,
+        programs: { claude: { ...programs.claude, enabled: undefined } },
+      }).success,
+    ).toBe(false);
     // 천장 보기에는 경로가 실리지 않는다
     const withPath = { ...report, ceiling: { roots: [{ id: "src", label: "src", path: "/home/x" }] } };
     expect(RunnerSettingsReport.safeParse(withPath).success).toBe(false);

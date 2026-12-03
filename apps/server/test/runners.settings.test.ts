@@ -608,6 +608,126 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
     expect(projects.json()).toMatchObject({ projects: [{ rootId, rootLabel: "코드" }] });
   });
 
+  /** 실효 프로그램 상한을 보고하는 새 러너 — 천장이 없으니 앱 설정 그대로가 실효값(러너가 합치는 것을 흉내) */
+  const programsRunner = async (helloMode: "acceptEdits" | "auto") => {
+    const { token, id } = await issue();
+    const hello: RunnerHello = {
+      ...LEGACY_HELLO,
+      roots: [],
+      programs: LEGACY_HELLO.programs.map((p) => ({
+        ...p,
+        ceiling: { ...p.ceiling, maxPermissionMode: helloMode, allowedToolsCeiling: null },
+      })),
+    };
+    const r = await connect(token, hello, (apply) => ({
+      version: apply.version,
+      hasCeiling: false,
+      roots: apply.settings.roots.map((root) => ({ id: root.id, status: "ok" as const })),
+      clipped: [],
+      ceiling: null,
+      programs: Object.fromEntries(
+        Object.entries(apply.settings.programs).map(([program, c]) => [
+          program,
+          {
+            enabled: c.enabled,
+            maxPermissionMode: c.maxPermissionMode,
+            allowedToolsCeiling: c.allowedToolsCeiling,
+            allowOutsideWorkdir: c.allowOutsideWorkdir,
+          },
+        ]),
+      ),
+    }));
+    r.socket.on("project.check", (_p: unknown, ack: (res: RunnerProjectCheckResult) => void) =>
+      ack({ ok: true, isGitRepo: false }),
+    );
+    await until(() => r.applies.length === 1, "first report");
+    const rootId = await saveRoot(id);
+    const added = await addProject(id, rootId);
+    expect(added.statusCode, added.body).toBe(201);
+    const projectId = (added.json() as { project: { id: string } }).project.id;
+    return { r, id, projectId };
+  };
+  const saveClaude = async (
+    id: string,
+    claude: Partial<NonNullable<RunnerSettings["programs"]["claude"]>>,
+  ) => {
+    const current = await view(id);
+    const res = await app.fastify.inject({
+      method: "PUT",
+      url: `/api/v1/runners/${id}/settings`,
+      headers: owner,
+      payload: {
+        baseVersion: current.version,
+        settings: {
+          ...current.settings,
+          programs: { claude: { ...current.settings.programs.claude!, ...claude } },
+        },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+  };
+  const createAgent = (projectId: string) =>
+    app.fastify.inject({
+      method: "POST",
+      url: "/api/v1/agents",
+      headers: owner,
+      payload: {
+        provider: "runner",
+        program: "claude",
+        runnerProjectId: projectId,
+        handle: `c${Math.random().toString(36).slice(2, 8)}`,
+        name: "코더",
+      },
+    });
+  const patchAgent = (agentId: string, payload: object) =>
+    app.fastify.inject({ method: "PATCH", url: `/api/v1/agents/${agentId}`, headers: owner, payload });
+  const summaryCeiling = async (id: string) => {
+    const res = await app.fastify.inject({ method: "GET", url: "/api/v1/runners", headers: owner });
+    const runner = (res.json() as { runners: RunnerSummary[] }).runners.find((x) => x.id === id);
+    return runner?.programs.find((p) => p.program === "claude");
+  };
+
+  it("raised permission ceiling is usable without reconnect", async () => {
+    const { id, projectId, r } = await programsRunner("acceptEdits");
+    const created = await createAgent(projectId);
+    expect(created.statusCode, created.body).toBe(201);
+    const agentId = (created.json() as { agent: { id: string } }).agent.id;
+    const before = await patchAgent(agentId, { sessionDefaults: { permissionMode: "auto" } });
+    expect(before.statusCode, before.body).toBe(400);
+    await saveClaude(id, { maxPermissionMode: "auto", allowOutsideWorkdir: true });
+    const helloCount = r.applies.length;
+    // 같은 연결 — hello 는 다시 오지 않았는데 보고의 상한으로 판정한다
+    const after = await patchAgent(agentId, {
+      sessionDefaults: { permissionMode: "auto" },
+      allowOutsideWorkdir: true,
+    });
+    expect(after.statusCode, after.body).toBe(200);
+    expect(r.applies.length).toBe(helloCount);
+    // 화면으로 가는 요약도 같은 상한
+    expect((await summaryCeiling(id))?.ceiling).toMatchObject({
+      maxPermissionMode: "auto",
+      allowOutsideWorkdir: true,
+    });
+  });
+
+  it("lowered ceiling is enforced without reconnect", async () => {
+    const { id, projectId } = await programsRunner("auto");
+    const created = await createAgent(projectId);
+    expect(created.statusCode, created.body).toBe(201);
+    const agentId = (created.json() as { agent: { id: string } }).agent.id;
+    await saveClaude(id, { maxPermissionMode: "plan" });
+    const patched = await patchAgent(agentId, { sessionDefaults: { permissionMode: "acceptEdits" } });
+    expect(patched.statusCode, patched.body).toBe(400);
+    expect(patched.json()).toMatchObject({ code: "VALIDATION", details: { field: "permissionMode" } });
+    expect((await summaryCeiling(id))?.ceiling.maxPermissionMode).toBe("plan");
+    // 앱이 프로그램을 끄면 새 에이전트를 만들 수 없다
+    await saveClaude(id, { enabled: false });
+    const off = await createAgent(projectId);
+    expect(off.statusCode, off.body).toBe(400);
+    expect(off.json()).toMatchObject({ code: "VALIDATION", details: { field: "program" } });
+    expect((await summaryCeiling(id))?.available).toBe(false);
+  });
+
   it("root reported missing is not selectable", async () => {
     const { id } = await noCeilingRunner(() => "missing");
     const rootId = await saveRoot(id);

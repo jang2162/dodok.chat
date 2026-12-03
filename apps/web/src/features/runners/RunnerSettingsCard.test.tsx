@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiErr, json, runnerId } from "../../../test/runnersServer";
+import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
 import { RunnerSettingsCard } from "./RunnerSettingsCard";
 
@@ -79,8 +80,7 @@ function stub(
   };
 }
 
-async function renderCard(editable = true) {
-  const qc = createQueryClient(() => {});
+async function renderCard(editable = true, qc = createQueryClient(() => {})) {
   render(
     <QueryClientProvider client={qc}>
       <RunnerSettingsCard runnerId={ID} editable={editable} />
@@ -296,6 +296,20 @@ describe("러너 설정 카드 — 저장", () => {
     await waitFor(() => expect(server.puts()).toHaveLength(2));
     expect(server.puts()[1]!.baseVersion).toBe(12);
     expect(server.puts()[1]!.settings.maxConcurrentRuns).toBe(5);
+  });
+
+  it("saved settings refresh runner summary and projects", async () => {
+    // 저장한 상한·루트는 다시 붙지 않아도 서버 요약에 든다 — 에이전트 폼의 권한 잠금·프로젝트 루트 라벨이 다시 받게
+    stub();
+    const qc = createQueryClient(() => {});
+    qc.setQueryData(qk.runners(), { runners: [] });
+    qc.setQueryData(qk.runnerProjects(ID), { projects: [] });
+    const card = await renderCard(true, qc);
+    expect(qc.getQueryState(qk.runners())?.isInvalidated).toBe(false);
+    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 권한 상한"), "plan");
+    await userEvent.click(within(card).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(qc.getQueryState(qk.runners())?.isInvalidated).toBe(true));
+    expect(qc.getQueryState(qk.runnerProjects(ID))?.isInvalidated).toBe(true);
   });
 
   it("바뀐 것이 없으면 저장 단추가 잠긴다", async () => {

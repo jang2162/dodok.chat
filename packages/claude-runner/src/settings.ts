@@ -144,6 +144,7 @@ export function effectiveSettings(input: EffectiveInput): {
         roots: base.roots.map((r) => ({ id: r.id, status: "ok" })),
         clipped: [],
         ceiling: view,
+        programs: programsReport(null, base.programs),
       },
     };
   }
@@ -249,8 +250,36 @@ export function effectiveSettings(input: EffectiveInput): {
       ...(appMcpCommands === null ? {} : { appMcpCommands }),
       programs,
     },
-    report: { version, hasCeiling: ceiling !== null, roots: rootReports, clipped, ceiling: view },
+    report: {
+      version,
+      hasCeiling: ceiling !== null,
+      roots: rootReports,
+      clipped,
+      ceiling: view,
+      programs: programsReport(settings, programs),
+    },
   };
+}
+
+/** 보고의 프로그램 상한 — 실효 프로그램은 켜짐, 앱 설정에 있지만 실효에 없는 것(앱이 껐다·천장이 금지)은 꺼짐 */
+function programsReport(
+  settings: RunnerSettings | null,
+  programs: ResolvedRunnerConfig["programs"],
+): NonNullable<RunnerSettingsReport["programs"]> {
+  const out: NonNullable<RunnerSettingsReport["programs"]> = {};
+  for (const program of RunnerProgram.options) {
+    const e = programs[program];
+    const s = settings?.programs[program];
+    const from = e ?? s;
+    if (!from) continue;
+    out[program] = {
+      enabled: e !== undefined,
+      maxPermissionMode: from.maxPermissionMode,
+      allowedToolsCeiling: from.allowedToolsCeiling,
+      allowOutsideWorkdir: from.allowOutsideWorkdir === true,
+    };
+  }
+  return out;
 }
 
 // ── 로컬 캐시 — 서버에 붙기 전에도 마지막 설정으로 돈다(스펙 「전달」). 설정 파일 옆, 0600

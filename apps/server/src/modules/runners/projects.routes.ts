@@ -54,6 +54,7 @@ import {
   ceilingMiss,
   liveRunner,
   type RunnerLiveApi,
+  runnerProgramsOf,
   runnerRootsOf,
   type RunnerRootView,
 } from "./live";
@@ -207,7 +208,7 @@ export function runnerSummaryOf(
     runnerVersion: hello?.runnerVersion ?? null,
     browse: hello?.browse ?? null,
     roots: rootsOf(ctx, token.id),
-    programs: hello?.programs ?? [],
+    programs: runnerProgramsOf(ctx.runners, token.id),
     capabilities: hello
       ? RunnerCapability.options.filter((c) => ctx.runners?.hasCapability(token.id, c) ?? false)
       : [],
