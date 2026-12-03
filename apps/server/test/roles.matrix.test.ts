@@ -456,6 +456,17 @@ describe("역할 매트릭스(스펙 2장)", () => {
         },
       }),
     },
+    // 루트 경로 확인 — 같은 판정, 매트릭스 러너는 붙지 않아 판정을 지나면 { ok: null } 200
+    {
+      name: "POST /runners/:id/path-check",
+      min: "admin",
+      ok: 200,
+      request: () => ({
+        method: "POST",
+        url: `/api/v1/runners/${runnerA()}/path-check`,
+        payload: { path: "~/work" },
+      }),
+    },
     // 원격 업데이트(원격 업데이트 스펙 U7) — 그 러너의 주인·admin 이상. 매트릭스 러너는 능력 remoteUpdate 가 없어 판정을 지나면 409
     {
       name: "POST /runners/:id/update",

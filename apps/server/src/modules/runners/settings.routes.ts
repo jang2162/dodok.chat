@@ -25,6 +25,10 @@ import { parseBody, parseParams } from "../../http/validate";
 import { AdapterError } from "../../adapters/types";
 import type { Logger } from "../../logger";
 import { isOwner } from "../connections/owner";
+import { recordRateLimit } from "../ops/http-limits";
+import type { Limits } from "../ops/limits";
+import type { OpsService } from "../ops/service";
+import { KeyedLimiter } from "../ops/ratelimit";
 import { runnerRowOf } from "./projects.routes";
 import { getRunnerSettings, saveRunnerSettings } from "./settings";
 
@@ -40,6 +44,10 @@ export type RunnerSettingsRouteContext = {
   logger: Logger;
   workspaceId: string;
   runners: RunnerSettingsApi | null;
+  limits: Pick<Limits, "runnerBrowsePerMin">;
+  ops: Pick<OpsService, "record">;
+  /** 레이트리밋 시계 — app.ts 의 limitClock(테스트가 주입) */
+  now: () => number;
 };
 
 /**
@@ -66,6 +74,14 @@ export function registerRunnerSettingsRoutes(
   ctx: RunnerSettingsRouteContext,
 ): void {
   const session = { preHandler: requireSession(ctx) };
+  // 경로 확인은 사람 머신의 파일 시스템을 본다 — 둘러보기(projects.routes.ts browseLimiter)와 같은 한도·같은 키(사용자 id)로
+  // REST 상한 위에 한 번 더. 예산은 둘러보기와 따로다
+  const pathCheckLimiter = new KeyedLimiter({ perMin: ctx.limits.runnerBrowsePerMin, now: ctx.now });
+  const pathCheckLimit = async (request: FastifyRequest): Promise<void> => {
+    if (pathCheckLimiter.take(sessionUser(request).id)) return;
+    recordRateLimit(ctx.ops, request);
+    throw apiError("RATE_LIMITED", "경로 확인 요청이 너무 많습니다");
+  };
   /** 그 러너의 주인·admin 이상 — 없는 러너는 정책보다 먼저 404 */
   const manageRunner = (request: FastifyRequest, id: string) => {
     const row = runnerRowOf(ctx, id);
@@ -114,7 +130,7 @@ export function registerRunnerSettingsRoutes(
    */
   fastify.post(
     "/api/v1/runners/:id/path-check",
-    session,
+    { preHandler: [session.preHandler, pathCheckLimit] },
     async (request): Promise<RunnerPathCheckResult | { ok: null }> => {
       const { id } = parseParams(RunnerParams, request.params);
       manageRunner(request, id);

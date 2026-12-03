@@ -773,27 +773,35 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
 
 /**
  * 서버의 러너 설정 흉내 — apps/server runnerSettingsHooks 와 같은 규칙(없으면 hello 로 만들고, 사람이 안 고친 첫 값은 보고의 천장
- * 보기로 다듬고, 고친 설정은 새 천장 루트만 더한다). 첫 값·다듬기는 서버가 쓰는 어댑터 함수 그대로다
+ * 보기로 다듬고, 고친 설정은 새 천장 루트만 더한다 — 어느 쪽이든 처음 보는 천장 루트 id 만). 첫 값·다듬기는 서버가 쓰는 어댑터
+ * 함수 그대로다
  */
 function settingsStore() {
   const state = {
     stored: undefined as (RunnerSettingsApply & { pristine: boolean }) | undefined,
     reports: [] as RunnerSettingsReport[],
+    seenCeilingRootIds: [] as string[],
   };
   const hooks = (
     adapter: () => RunnerAdapter,
   ): Pick<RunnerAdapterOptions, "settingsFor" | "onSettingsReport"> => ({
     settingsFor: (_tokenId, hello) => {
-      state.stored ??= { version: 1, settings: settingsFromHello(hello), pristine: true };
+      if (!state.stored) {
+        state.stored = { version: 1, settings: settingsFromHello(hello), pristine: true };
+        state.seenCeilingRootIds = hello.roots.map((r) => r.id);
+      }
       return { version: state.stored.version, settings: state.stored.settings };
     },
     onSettingsReport: (tokenId, report) => {
       state.reports.push(report);
       const current = state.stored;
       if (!current || report.ceiling === null) return;
+      const seen = new Set(state.seenCeilingRootIds);
+      const fresh = (report.ceiling.roots ?? []).filter((r) => !seen.has(r.id));
+      state.seenCeilingRootIds.push(...fresh.map((r) => r.id));
       const next = current.pristine
-        ? settingsWithCeiling(current.settings, report.ceiling)
-        : withCeilingRoots(current.settings, report.ceiling.roots ?? []);
+        ? settingsWithCeiling(current.settings, { ...report.ceiling, roots: fresh })
+        : withCeilingRoots(current.settings, fresh);
       if (JSON.stringify(next) === JSON.stringify(current.settings)) return;
       state.stored = { ...current, version: current.version + 1, settings: next };
       void adapter().pushSettings(tokenId, { version: state.stored.version, settings: next });
@@ -898,7 +906,7 @@ describe("앱의 러너 설정 ↔ 실제 러너 어댑터(러너 설정 앱 스
     };
     expect(settings).toEqual(expected);
     // 러너가 캐시에 둔 것도 v2
-    expect(readSettingsCache(settingsCachePathFor(configPath))?.version).toBe(2);
+    expect(readSettingsCache(settingsCachePathFor(configPath), server.url)?.version).toBe(2);
   });
 
   it("save while offline then reconnect gets latest version", async () => {
@@ -920,10 +928,13 @@ describe("앱의 러너 설정 ↔ 실제 러너 어댑터(러너 설정 앱 스
       pristine: false,
     };
     // 다시 띄운 러너는 캐시(v2)로 시작해 hello 결과로 최신(v3)을 받는다
-    expect(readSettingsCache(cachePath)?.version).toBe(2);
+    expect(readSettingsCache(cachePath, server.url)?.version).toBe(2);
     startLoaded(server, loaded, cachePath);
     await waitFor(() => server.adapter.settingsReport(TOKEN_ID)?.version === 3, "v3 보고");
     expect(server.adapter.settingsReport(TOKEN_ID)).toMatchObject({ version: 3, clipped: [] });
-    expect(readSettingsCache(cachePath)).toMatchObject({ version: 3, settings: { maxConcurrentRuns: 1 } });
+    expect(readSettingsCache(cachePath, server.url)).toMatchObject({
+      version: 3,
+      settings: { maxConcurrentRuns: 1 },
+    });
   });
 });

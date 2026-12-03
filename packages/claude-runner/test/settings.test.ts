@@ -348,6 +348,39 @@ describe("checkPath — 앱이 루트를 더하기 전 확인(path.check)", () =
     });
     expect(checkPath(t.other, ceiling, t.base)).toEqual({ ok: false, reason: "outside_ceiling" });
   });
+
+  it("outside ceiling path is reported without probing the filesystem", () => {
+    const touched: string[] = [];
+    const fs = {
+      readFile: (p: string) => {
+        touched.push(`readFile ${p}`);
+        throw new Error("no");
+      },
+      stat: (p: string) => {
+        touched.push(`stat ${p}`);
+        return undefined;
+      },
+      realpath: (p: string) => {
+        touched.push(`realpath ${p}`);
+        throw new Error("no");
+      },
+    };
+    const ceiling: RunnerCeiling = { roots: [{ id: "work", path: "/srv/work", label: "w" }] };
+    expect(checkPath("/etc/secret", ceiling, "/home/me", fs)).toEqual({
+      ok: false,
+      reason: "outside_ceiling",
+    });
+    expect(checkPath("~/x", ceiling, "/home/me", fs)).toEqual({ ok: false, reason: "outside_ceiling" });
+    // `..` 로 글자만 루트 안처럼 보이는 경로도 푼 글자로 가른다
+    expect(checkPath("/srv/work/../other", ceiling, "/home/me", fs)).toEqual({
+      ok: false,
+      reason: "outside_ceiling",
+    });
+    expect(touched).toEqual([]);
+    // 글자로 안인 경로는 그 뒤 realpath 로 다시 본다
+    expect(checkPath("/srv/work/a", ceiling, "/home/me", fs)).toEqual({ ok: false, reason: "missing" });
+    expect(touched).toEqual(["realpath /srv/work/a"]);
+  });
 });
 
 describe("설정 캐시 — 설정 파일 옆 settings-cache.json(0600)", () => {

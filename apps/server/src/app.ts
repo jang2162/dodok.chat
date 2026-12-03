@@ -899,7 +899,16 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       updateQueue,
       background: services.background,
     });
-    registerRunnerSettingsRoutes(fastify, { auth, db, logger, workspaceId, runners: runnerAdapter ?? null });
+    registerRunnerSettingsRoutes(fastify, {
+      auth,
+      db,
+      logger,
+      workspaceId,
+      runners: runnerAdapter ?? null,
+      limits,
+      ops,
+      now: limitClock,
+    });
     // 자동화(자동화 스펙): 예약 틱·웹훅·「지금 실행」이 같은 게시(라우터로 멘션 런)와 같은 워크스페이스 시간대를 쓴다
     const automationPost: PostDeps = {
       db,

@@ -3676,6 +3676,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "seen_ceiling_root_ids_json": {
+          "name": "seen_ceiling_root_ids_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
         }
       },
       "indexes": {},

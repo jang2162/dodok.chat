@@ -1,7 +1,8 @@
 /**
  * 앱의 러너 설정 저장소(러너 설정 앱 스펙) — 러너(토큰 행)마다 한 줄, 서버가 정본이다. 저장마다 version 이 1 씩 오르고, 러너는 받은
  * 설정을 머신 천장과 겹쳐 쓴다(천장 판정은 러너 — 서버 값은 믿지 않는다). 처음 붙는 러너는 hello 값으로 첫 설정을 만들고(seed), 첫
- * 보고의 천장 보기로 다듬는다(reconcile — 사람이 아직 고치지 않았을 때만). 천장 루트가 나중에 더해지면 따라 넣는다(지우지는 않는다)
+ * 보고의 천장 보기로 다듬는다(reconcile — 사람이 아직 고치지 않았을 때만). 그 러너에서 처음 보는 천장 루트만 따라 넣는다 — 이미 본
+ * 것(사람이 지운 것 포함)은 다시 넣지 않고, 천장에서 빠진 것을 지우지도 않는다
  */
 import { randomBytes } from "node:crypto";
 import {
@@ -16,7 +17,7 @@ import type { Db } from "../../db/client";
 import { runnerSettings } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 
-type Stored = RunnerSettingsApply & { updatedBy: string | null };
+type Stored = RunnerSettingsApply & { updatedBy: string | null; seenCeilingRootIds: string[] };
 
 function readRow(db: Pick<Db, "select">, tokenId: string): Stored | undefined {
   const row = db.select().from(runnerSettings).where(eq(runnerSettings.runnerTokenId, tokenId)).get();
@@ -25,6 +26,7 @@ function readRow(db: Pick<Db, "select">, tokenId: string): Stored | undefined {
     version: row.version,
     settings: RunnerSettings.parse(JSON.parse(row.settingsJson)),
     updatedBy: row.updatedBy,
+    seenCeilingRootIds: JSON.parse(row.seenCeilingRootIdsJson) as string[],
   };
 }
 
@@ -34,6 +36,7 @@ function writeRow(db: Pick<Db, "insert">, tokenId: string, value: Stored, now: D
     settingsJson: JSON.stringify(value.settings),
     updatedAt: now,
     updatedBy: value.updatedBy,
+    seenCeilingRootIdsJson: JSON.stringify(value.seenCeilingRootIds),
   };
   db.insert(runnerSettings)
     .values({ runnerTokenId: tokenId, ...set })
@@ -85,13 +88,21 @@ export function saveRunnerSettings(
     return writeRow(
       tx,
       tokenId,
-      { version: baseVersion + 1, settings: { ...settings, roots }, updatedBy: userId },
+      {
+        version: baseVersion + 1,
+        settings: { ...settings, roots },
+        updatedBy: userId,
+        seenCeilingRootIds: current?.seenCeilingRootIds ?? [],
+      },
       now,
     );
   });
 }
 
-/** 앱 설정이 없는 러너가 처음 붙었다 — hello 값으로 첫 설정(version 1)을 만든다. 이미 있으면 그대로 돌려준다 */
+/**
+ * 앱 설정이 없는 러너가 처음 붙었다 — hello 값으로 첫 설정(version 1)을 만들고, 그때의 천장 루트를 모두 본 것으로 적는다. 이미
+ * 있으면 그대로 돌려준다
+ */
 export function seedRunnerSettings(
   db: Db,
   tokenId: string,
@@ -101,7 +112,17 @@ export function seedRunnerSettings(
   return db.transaction((tx) => {
     const current = readRow(tx, tokenId);
     if (current) return { version: current.version, settings: current.settings };
-    return writeRow(tx, tokenId, { version: 1, settings: settingsFromHello(hello), updatedBy: null }, now);
+    return writeRow(
+      tx,
+      tokenId,
+      {
+        version: 1,
+        settings: settingsFromHello(hello),
+        updatedBy: null,
+        seenCeilingRootIds: hello.roots.map((r) => r.id),
+      },
+      now,
+    );
   });
 }
 
@@ -110,8 +131,10 @@ const same = (a: RunnerSettings, b: RunnerSettings) => JSON.stringify(a) === JSO
 /**
  * 러너의 보고(settings.apply ack)를 받았다 — 천장 보기로 앱 설정을 맞춘다. 사람이 저장한 적 없는 설정(처음 붙을 때 만든 것)은 천장에
  * 적은 칸을 그 값으로(hello 에 없는 금지 도구·동시 실행 수·켤 수 있는 프로그램까지 — 기존 설정 파일의 러너가 첫 연결 뒤에도 같은
- * 천장으로 돈다), 사람이 저장한 설정은 새 천장 루트만 더한다(지우지 않는다 — 천장에서 빠진 루트는 러너가 「천장 밖」으로 알린다). 누가 마지막으로
- * 저장했는지(updatedBy)는 그대로 둔다. 바뀐 것이 없으면 null
+ * 천장으로 돈다), 사람이 저장한 설정은 새 천장 루트만 더한다(지우지 않는다 — 천장에서 빠진 루트는 러너가 「천장 밖」으로 알린다).
+ * 어느 쪽이든 더하는 것은 이 러너에서 처음 보는 천장 루트 id 뿐이다 — 이미 본 것은 사람이 지웠어도 되살리지 않는다(PUT 의 push 답
+ * 보고도 이 길을 지난다). 누가 마지막으로 저장했는지(updatedBy)는 그대로 둔다. 설정이 바뀐 것이 없으면 null(본 id 만 늘었으면 버전을
+ * 올리지 않고 그것만 적는다)
  */
 export function reconcileRunnerSettings(
   db: Db,
@@ -124,12 +147,23 @@ export function reconcileRunnerSettings(
   return db.transaction((tx) => {
     const current = readRow(tx, tokenId);
     if (!current) return null;
+    const seen = new Set(current.seenCeilingRootIds);
+    const fresh = (view.roots ?? []).filter((r) => !seen.has(r.id));
     const next =
       current.updatedBy === null
-        ? settingsWithCeiling(current.settings, view)
-        : withCeilingRoots(current.settings, view.roots ?? []);
-    if (same(next, current.settings)) return null;
-    return writeRow(tx, tokenId, { ...current, version: current.version + 1, settings: next }, now);
+        ? settingsWithCeiling(current.settings, { ...view, roots: fresh })
+        : withCeilingRoots(current.settings, fresh);
+    const seenCeilingRootIds = [...current.seenCeilingRootIds, ...fresh.map((r) => r.id)];
+    if (same(next, current.settings)) {
+      if (fresh.length > 0) writeRow(tx, tokenId, { ...current, seenCeilingRootIds }, now);
+      return null;
+    }
+    return writeRow(
+      tx,
+      tokenId,
+      { ...current, version: current.version + 1, settings: next, seenCeilingRootIds },
+      now,
+    );
   });
 }
 

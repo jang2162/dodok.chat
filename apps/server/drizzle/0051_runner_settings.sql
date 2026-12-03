@@ -4,6 +4,7 @@ CREATE TABLE `runner_settings` (
 	`settings_json` text NOT NULL,
 	`updated_at` integer NOT NULL,
 	`updated_by` text,
+	`seen_ceiling_root_ids_json` text DEFAULT '[]' NOT NULL,
 	FOREIGN KEY (`runner_token_id`) REFERENCES `runner_tokens`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`) ON UPDATE no action ON DELETE no action
 );

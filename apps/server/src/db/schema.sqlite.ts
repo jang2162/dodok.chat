@@ -769,6 +769,8 @@ export const runnerSettings = sqliteTable("runner_settings", {
   settingsJson: text("settings_json").notNull(),
   updatedAt: ts("updated_at").notNull(),
   updatedBy: text("updated_by").references(() => users.id),
+  // 이 러너에서 이미 본 천장 루트 id(JSON 배열) — 처음 보는 천장 루트만 앱 설정에 더해, 사람이 지운 것을 되살리지 않는다
+  seenCeilingRootIdsJson: text("seen_ceiling_root_ids_json").notNull().default("[]"),
 });
 
 /**

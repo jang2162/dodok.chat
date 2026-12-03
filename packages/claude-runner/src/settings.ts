@@ -1,5 +1,5 @@
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
   type AppMcpMode,
   permissionModeRank,
@@ -64,7 +64,11 @@ function realDirectory(path: string, fs: FsLike): PathVerdict {
   return { ok: true, path: real };
 }
 
-/** 앱의 경로 모양 — `~` 는 러너의 홈, 그 밖에 절대 경로만. 천장 루트가 있으면 풀린 경로가 그 어느 하나 안이어야 한다 */
+/**
+ * 앱의 경로 모양 — `~` 는 러너의 홈, 그 밖에 절대 경로만. 천장 루트가 있으면 먼저 `~` 를 푼 글자 경로가 그 어느 하나 안이어야
+ * 한다 — 파일 시스템을 보기 전에 가르므로 천장 밖 경로의 있음·없음이 새지 않는다. 그 뒤 realpath 로 링크 탈출을 다시 막는다(천장
+ * 루트는 realpath 로 쥐므로, 링크를 거친 글자 경로는 천장 루트의 실제 경로로 적어야 한다)
+ */
 function resolveAppPath(
   raw: string,
   ceilingRoots: ResolvedRoot[] | undefined,
@@ -72,7 +76,11 @@ function resolveAppPath(
   fs: FsLike,
 ): PathVerdict {
   if (raw !== "~" && !raw.startsWith("~/") && !isAbsolute(raw)) return { ok: false, status: "missing" };
-  const verdict = realDirectory(expandHome(raw, home), fs);
+  const literal = resolve(expandHome(raw, home));
+  if (ceilingRoots !== undefined && !ceilingRoots.some((r) => isInside(r.path, literal))) {
+    return { ok: false, status: "outside_ceiling" };
+  }
+  const verdict = realDirectory(literal, fs);
   if (!verdict.ok) return verdict;
   if (ceilingRoots !== undefined && !ceilingRoots.some((r) => isInside(r.path, verdict.path))) {
     return { ok: false, status: "outside_ceiling" };

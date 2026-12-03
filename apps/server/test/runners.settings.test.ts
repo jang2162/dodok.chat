@@ -176,6 +176,49 @@ describe("러너 설정 저장소", () => {
       { id: "new", label: "새 천장", source: { kind: "ceiling", ceilingRootId: "new", relPath: "" } },
     ]);
   });
+
+  it("deleted ceiling root is not re-added", () => {
+    const id = runner();
+    seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    const ceiling: RunnerCeilingView = {
+      roots: [
+        { id: "src", label: "내 저장소들" },
+        { id: "work", label: "회사" },
+      ],
+    };
+    // 사람이 천장 루트 work 를 지우고, src 는 다른 id 항목(relPath)으로 가리키게 저장했다
+    const mine: RunnerSettings = {
+      ...getRunnerSettings(app.db, id)!.settings,
+      roots: [{ id: "x", label: "하위", source: { kind: "ceiling", ceilingRootId: "src", relPath: "a" } }],
+    };
+    const saved = saveRunnerSettings(app.db, id, mine, editorId, 1);
+    // PUT 의 push 답 보고 — 이미 본 천장 루트(src·work)는 다시 넣지 않는다
+    expect(reconcileRunnerSettings(app.db, id, report({ version: saved.version, ceiling }))).toBeNull();
+    expect(getRunnerSettings(app.db, id)).toEqual(saved);
+  });
+
+  it("newly added ceiling root on the machine is added once", () => {
+    const id = runner();
+    seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    const mine: RunnerSettings = { ...getRunnerSettings(app.db, id)!.settings, roots: [] };
+    expect(saveRunnerSettings(app.db, id, mine, editorId, 1).version).toBe(2);
+    const ceiling: RunnerCeilingView = {
+      roots: [
+        { id: "src", label: "내 저장소들" },
+        { id: "work", label: "회사" },
+        { id: "new", label: "새 천장" },
+      ],
+    };
+    const next = reconcileRunnerSettings(app.db, id, report({ ceiling }));
+    expect(next?.version).toBe(3);
+    expect(next?.settings.roots).toEqual([
+      { id: "new", label: "새 천장", source: { kind: "ceiling", ceilingRootId: "new", relPath: "" } },
+    ]);
+    // 사람이 그것도 지우면 다시 들어오지 않는다
+    const cleared = saveRunnerSettings(app.db, id, { ...next!.settings, roots: [] }, editorId, 3);
+    expect(reconcileRunnerSettings(app.db, id, report({ ceiling }))).toBeNull();
+    expect(getRunnerSettings(app.db, id)).toEqual(cleared);
+  });
 });
 
 describe("REST /api/v1/runners/:id/settings", () => {
@@ -492,5 +535,35 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
     r.close();
     await untilGone(id);
     expect((await check("~/code")).json()).toEqual({ ok: null });
+  });
+});
+
+describe("path-check 레이트리밋 — 둘러보기와 같은 사용자당 한도(runnerBrowsePerMin)", () => {
+  let app: App;
+  beforeAll(async () => {
+    app = await bootTestApp({}, { adapters: [new FakeAdapter()], limits: { runnerBrowsePerMin: 2 } });
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it("path-check is rate limited per user", async () => {
+    const owner = (await login(app)).headers;
+    const admin = { authorization: `Bearer ${(await userWithRole(app, "lim", "admin")).token}` };
+    const id = insertRunnerToken(app.db, app.workspaceId);
+    const check = (headers: object) =>
+      app.fastify.inject({
+        method: "POST",
+        url: `/api/v1/runners/${id}/path-check`,
+        headers: { ...headers },
+        payload: { path: "~/code" },
+      });
+    expect((await check(owner)).statusCode).toBe(200);
+    expect((await check(owner)).statusCode).toBe(200);
+    const limited = await check(owner);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ code: "RATE_LIMITED" });
+    // 다른 사람의 몫은 따로다
+    expect((await check(admin)).statusCode).toBe(200);
   });
 });
