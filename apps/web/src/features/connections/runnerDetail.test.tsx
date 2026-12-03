@@ -50,7 +50,14 @@ describe("owner", () => {
     expect(within(runner).queryByRole("note")).toBeNull();
     await within(runner).findByRole("region", { name: "러너 토큰" });
     await within(runner).findByRole("region", { name: "설치 안내" });
-    expect(cardOrder(runner)).toEqual(["에이전트 프로그램", "프로젝트", "봇", "설치 안내", "러너 토큰"]);
+    expect(cardOrder(runner)).toEqual([
+      "에이전트 프로그램",
+      "실행 설정",
+      "프로젝트",
+      "봇",
+      "설치 안내",
+      "러너 토큰",
+    ]);
     // 붙은 적이 없는 러너 — 설치 안내가 카드로 펼쳐 있고 「⋯」 메뉴에는 없다
     expect(within(runner).getByRole("region", { name: "설치 안내" })).toBeVisible();
     expect(within(runner).queryByRole("button", { name: "맥북 더 보기" })).toBeNull();
@@ -155,7 +162,14 @@ describe("연결의 주인(2단계)", () => {
     const runner = await detail();
     await within(runner).findByRole("region", { name: "러너 토큰" });
     await within(runner).findByRole("region", { name: "설치 안내" });
-    expect(cardOrder(runner)).toEqual(["에이전트 프로그램", "프로젝트", "봇", "설치 안내", "러너 토큰"]);
+    expect(cardOrder(runner)).toEqual([
+      "에이전트 프로그램",
+      "실행 설정",
+      "프로젝트",
+      "봇",
+      "설치 안내",
+      "러너 토큰",
+    ]);
     expect(runner).toHaveTextContent("주인 나");
   });
 

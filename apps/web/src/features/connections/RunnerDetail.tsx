@@ -9,6 +9,7 @@ import { AddProjectDialog } from "@/features/runners/AddProjectDialog";
 import { ProjectList } from "@/features/runners/ProjectList";
 import { useRunners } from "@/features/runners/queries";
 import { ProgramsCard, runnerFacts } from "@/features/runners/RunnerParts";
+import { RunnerSettingsCard } from "@/features/runners/RunnerSettingsCard";
 import { useRunnerTokens, useSetupStatus } from "@/features/setup/queries";
 import { InstallSteps } from "@/features/setup/RunnerSection";
 import { RunnerTokenList } from "@/features/setup/RunnerTokenList";
@@ -35,7 +36,7 @@ type ListedRunner = ConnectionsResponse["runners"][number];
 
 /**
  * 러너 상세(연결 탭 통합 스펙 3.3·5장, 연결 재설계 스펙 목표 2·3·4) — 러너 하나 = 러너 토큰 하나(id 가 같다). 관리할 수 있는 사람(그 러너의
- * 주인·admin 이상): 머리(아이콘·라벨·상태 칩·값 줄 — 주인·판본·루트, 「러너 업데이트」, 「⋯」 메뉴의 설치 안내)·카드 「에이전트 프로그램」·
+ * 주인·admin 이상): 머리(아이콘·라벨·상태 칩·값 줄 — 주인·판본·루트, 「러너 업데이트」, 「⋯」 메뉴의 설치 안내)·카드 「에이전트 프로그램」·「실행 설정」·
  * 「프로젝트」·「봇」·(있을 때만) 「프로젝트 밖 에이전트」·(설치 전이면) 「설치 안내」·「러너 토큰」(다시 발급·폐기).
  * 그 밖의 사람: 머리(라벨·상태·주인)·그 러너의 에이전트만 — 설치·토큰·루트는 주인과 admin 이상의 몫이다
  */
@@ -75,6 +76,9 @@ function ManagedRunnerBody({
   const addButton = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const update = useRunnerUpdate(runner);
+  const { role, meId } = useViewer();
+  // 실행 설정을 고칠 수 있는 사람 — 이 상세를 여는 판단과 같다(그 러너의 주인·admin 이상, 서버 authorizeRunnerManage)
+  const canEdit = canManageConnection(role, meId, entry?.owner?.id ?? null);
   const status = useSetupStatus();
   const tokens = useRunnerTokens();
   const token = tokens.data?.find((t) => t.id === runner.id);
@@ -112,6 +116,7 @@ function ManagedRunnerBody({
       </DetailHeader>
       {runner.revoked && <p className="text-sm text-muted-foreground">토큰이 폐기된 러너입니다.</p>}
       {!runner.revoked && <ProgramsCard runner={runner} />}
+      {!runner.revoked && <RunnerSettingsCard runnerId={runner.id} editable={canEdit} />}
       <DetailCard
         title="프로젝트"
         count={runner.projectCount}
