@@ -512,6 +512,66 @@ async function systemd(action: ServiceAction, opts: ServiceOptions, deps: Servic
   }
 }
 
+// ── 터미널 러너의 시작 안내 ──────────────────────────────────────────────────────────────────────────────────
+// docs/superpowers/specs/2026-12-03-runner-service-hint-design.md — 터미널에서 띄운 러너가 서비스 상태를 한 번 보고 한 줄 남긴다.
+// 서비스는 머신에 하나라(라벨·유닛 고정) --config 와 무관하다. 못 읽으면 아무것도 남기지 않는다 — 안내 때문에 시작이 늦어지지 않게
+
+export const SERVICE_HINT_NOT_REGISTERED =
+  "백그라운드로 두려면: dodok-runner service install (재부팅 뒤 자동 시작)";
+export const SERVICE_HINT_STOPPED =
+  "서비스가 꺼져 있습니다 — 켜려면 Ctrl+C 로 이 러너를 끄고 dodok-runner service start";
+export const SERVICE_HINT_RUNNING = "서비스로 도는 러너가 있습니다 — 둘을 함께 띄우면 하나가 끊깁니다";
+export const SERVICE_HINT_TIMEOUT_MS = 3000;
+
+export type ServiceHint = { level: "info" | "warn"; text: string };
+type HintState = "absent" | "stopped" | "running";
+
+/** launchctl print 가 「없는 서비스」에 내는 코드 — 그 밖의 실패는 상태를 못 읽은 것 */
+const LAUNCHCTL_NOT_FOUND = 113;
+
+async function readHintState(
+  kind: ServiceKind,
+  deps: Pick<ServiceDeps, "home" | "uid" | "run" | "exists">,
+): Promise<HintState | null> {
+  if (kind === "launchd") {
+    const plistPath = join(deps.home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+    const r = await deps.run("launchctl", ["print", `gui/${deps.uid}/${LAUNCHD_LABEL}`]);
+    if (r.code !== 0 && r.code !== LAUNCHCTL_NOT_FOUND) return null;
+    const s = parseLaunchctlPrint(r);
+    if (s.running) return "running";
+    return s.loaded || deps.exists(plistPath) ? "stopped" : "absent";
+  }
+  const unitPath = join(deps.home, ".config", "systemd", "user", `${SYSTEMD_UNIT}.service`);
+  if (!deps.exists(unitPath)) return "absent";
+  const r = await deps.run("systemctl", ["--user", "show", SYSTEMD_UNIT, "-p", "ActiveState"]);
+  if (r.code !== 0) return null;
+  return parseSystemctlShow(r.stdout).ActiveState === "active" ? "running" : "stopped";
+}
+
+/** 터미널 러너가 시작 때 남길 한 줄 — 서비스로 뜬 러너·지원 안 되는 OS·못 읽음(실패·상한 초과)이면 null. 던지지 않는다 */
+export async function serviceHint(
+  deps: Pick<ServiceDeps, "platform" | "home" | "uid" | "run" | "exists">,
+  o: { env: NodeJS.ProcessEnv; timeoutMs?: number },
+): Promise<ServiceHint | null> {
+  if (o.env[SERVICE_ENV]) return null;
+  const kind = serviceKindFor(deps.platform);
+  if (!kind) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), o.timeoutMs ?? SERVICE_HINT_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  try {
+    const state = await Promise.race([readHintState(kind, deps).catch(() => null), timeout]);
+    if (state === "absent") return { level: "info", text: SERVICE_HINT_NOT_REGISTERED };
+    if (state === "stopped") return { level: "info", text: SERVICE_HINT_STOPPED };
+    if (state === "running") return { level: "warn", text: SERVICE_HINT_RUNNING };
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // ── 실제 deps ──────────────────────────────────────────────────────────────────────────────────────────────
 
 export function nodeServiceDeps(o: { home: string; env: NodeJS.ProcessEnv; argv: string[] }): ServiceDeps {

@@ -19,7 +19,7 @@ import {
 import { applyClaudeConfigDirEnv } from "./drivers/claude/config-dir";
 import { realSdk } from "./drivers/claude/sdk";
 import { selfUpdate } from "./self-update";
-import { nodeServiceDeps, runServiceCommand } from "./service";
+import { nodeServiceDeps, runServiceCommand, serviceHint } from "./service";
 import {
   createTerminalPrompter,
   detectClaudeForSetup,
@@ -192,6 +192,14 @@ async function main(): Promise<void> {
       `루트 ${config.roots.map((r) => `${r.id}(${r.label})`).join(", ") || "없음"} · ` +
       `프로그램 ${Object.keys(config.programs).join(", ") || "없음"} · 동시 ${config.maxConcurrentRuns}`,
   );
+
+  // 터미널에서 띄운 러너면 서비스 상태를 한 번 보고 안내 한 줄(docs/superpowers/specs/2026-12-03-runner-service-hint-design.md) —
+  // 기다리지 않는다. 서비스로 뜬 러너·못 읽음(상한 3초)이면 serviceHint 가 null 이다
+  void serviceHint(nodeServiceDeps({ home, env: process.env, argv: process.argv }), {
+    env: process.env,
+  }).then((hint) => {
+    if (hint) logger[hint.level](`dodok-runner: ${hint.text}`);
+  });
 
   // 앞 러너가 강제로 죽으며 남긴 CLI(와 그 백그라운드 셸)를 서버에 붙기 전에 끈다 — 기록은 설정 파일 옆 state/. 경로·명령은 찍지
   // 않는다. Windows 는 하지 않는다(cli-processes.ts 머리 주석) — 기록도 쓰지 않고 SDK 기본 spawn 그대로

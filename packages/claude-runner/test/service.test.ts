@@ -13,6 +13,10 @@ import {
   renderLaunchdPlist,
   renderSystemdUnit,
   runServiceCommand,
+  SERVICE_HINT_NOT_REGISTERED,
+  SERVICE_HINT_RUNNING,
+  SERVICE_HINT_STOPPED,
+  serviceHint,
   serviceRestartCommand,
   UNSUPPORTED_OS_MESSAGE,
   type CmdResult,
@@ -457,3 +461,98 @@ it("지원하지 않는 OS 면 한 줄로 알리고 1", async () => {
 function renderPlistAt(logPath: string): string {
   return renderLaunchdPlist({ programArguments: ["/n", ENTRY], path: "/usr/bin", logPath });
 }
+
+// 터미널 러너의 시작 안내(docs/superpowers/specs/2026-12-03-runner-service-hint-design.md)
+describe("serviceHint", () => {
+  const hint = (h: ReturnType<typeof harness>, env: NodeJS.ProcessEnv = {}, timeoutMs?: number) =>
+    serviceHint(h.deps, { env, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+  const systemdShow =
+    (r: CmdResult): Responder =>
+    (file, args) =>
+      file === "systemctl" && args[1] === "show" ? r : undefined;
+
+  it("launchd — 등록 안 됨이면 install 안내", async () => {
+    const h = harness({ respond: launchd(null) });
+    expect(await hint(h)).toEqual({ level: "info", text: SERVICE_HINT_NOT_REGISTERED });
+    expect(h.calls).toEqual(["launchctl print gui/501/chat.dodok.runner"]);
+  });
+
+  it("launchd — 등록됐지만 꺼짐이면 start 안내(plist 만 있어도, 올라가 있지만 멈춰도)", async () => {
+    expect(await hint(harness({ files: { [PLIST]: "x" }, respond: launchd(null) }))).toEqual({
+      level: "info",
+      text: SERVICE_HINT_STOPPED,
+    });
+    expect(await hint(harness({ files: { [PLIST]: "x" }, respond: launchd(EXITED_2) }))).toEqual({
+      level: "info",
+      text: SERVICE_HINT_STOPPED,
+    });
+  });
+
+  it("launchd — 서비스가 돌고 있으면 경고", async () => {
+    const h = harness({ files: { [PLIST]: "x" }, respond: launchd(RUNNING) });
+    expect(await hint(h)).toEqual({ level: "warn", text: SERVICE_HINT_RUNNING });
+  });
+
+  it("launchd — 상태를 못 읽으면(113 이 아닌 실패) null", async () => {
+    const h = harness({ respond: () => ({ code: 127, stdout: "", stderr: "not found" }) });
+    expect(await hint(h)).toBeNull();
+  });
+
+  it("systemd — 등록 안 됨이면 명령 없이 install 안내", async () => {
+    const h = harness({ platform: "linux" });
+    expect(await hint(h)).toEqual({ level: "info", text: SERVICE_HINT_NOT_REGISTERED });
+    expect(h.calls).toEqual([]);
+  });
+
+  it("systemd — 등록됐지만 꺼짐이면 start 안내", async () => {
+    const h = harness({
+      platform: "linux",
+      files: { [UNIT]: "x" },
+      respond: systemdShow({ code: 0, stdout: "ActiveState=inactive\n", stderr: "" }),
+    });
+    expect(await hint(h)).toEqual({ level: "info", text: SERVICE_HINT_STOPPED });
+    expect(h.calls).toEqual(["systemctl --user show dodok-runner -p ActiveState"]);
+  });
+
+  it("systemd — 서비스가 돌고 있으면 경고", async () => {
+    const h = harness({
+      platform: "linux",
+      files: { [UNIT]: "x" },
+      respond: systemdShow({ code: 0, stdout: "ActiveState=active\n", stderr: "" }),
+    });
+    expect(await hint(h)).toEqual({ level: "warn", text: SERVICE_HINT_RUNNING });
+  });
+
+  it("systemd — 명령이 실패하면 null", async () => {
+    const h = harness({
+      platform: "linux",
+      files: { [UNIT]: "x" },
+      respond: systemdShow({ code: 1, stdout: "", stderr: "Failed to connect to bus" }),
+    });
+    expect(await hint(h)).toBeNull();
+  });
+
+  it("서비스로 뜬 러너 자신이면 명령 없이 null", async () => {
+    const h = harness({ respond: launchd(RUNNING) });
+    expect(await hint(h, { DODOK_RUNNER_SERVICE: "launchd" })).toBeNull();
+    expect(h.calls).toEqual([]);
+  });
+
+  it("지원하지 않는 OS 면 null", async () => {
+    const h = harness({ platform: "win32" });
+    expect(await hint(h)).toBeNull();
+    expect(h.calls).toEqual([]);
+  });
+
+  it("명령이 던지거나 상한을 넘기면 null", async () => {
+    const thrown = harness();
+    thrown.deps.run = async () => {
+      throw new Error("spawn failed");
+    };
+    expect(await hint(thrown)).toBeNull();
+
+    const hung = harness();
+    hung.deps.run = () => new Promise<CmdResult>(() => {});
+    expect(await hint(hung, {}, 20)).toBeNull();
+  });
+});
