@@ -17,7 +17,9 @@ type Entry = {
   heldKey?: string;
 };
 
-export function createScheduler(max: number) {
+export function createScheduler(initialMax: number) {
+  // 앱 설정(러너 설정 앱 스펙)으로 바뀐다 — 도는 런은 그대로, 줄면 자리가 날 때까지 새 런을 세우고 늘면 기다리던 런을 시작한다
+  let max = initialMax;
   const running = new Map<string, Entry>();
   const queue: Entry[] = [];
   let idleWaiters: Array<() => void> = [];
@@ -67,6 +69,10 @@ export function createScheduler(max: number) {
   const sessionWaiting = (sessionId: string) => queue.some((e) => e.sessionId === sessionId);
 
   return {
+    setMax(next: number): void {
+      max = next;
+      drain();
+    },
     /** onDropped — 시작하기 전에 대기열에서 빠졌을 때(abort·abortAll). 도는 런의 끝은 일이 스스로 알린다 */
     submit(
       runId: string,

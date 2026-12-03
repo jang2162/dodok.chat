@@ -35,7 +35,7 @@ import type { WireClient } from "./helpers/wire";
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 20_000 });
 
 const CEILING_CARD = (item: string) =>
-  `@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(${item}) — 러너 머신의 설정을 확인하세요`;
+  `@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(${item}) — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요`;
 
 describe("러너 런타임 — run.start.agent·지시·천장 카드·run.session", () => {
   let live: LiveApp;
@@ -314,7 +314,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       "항목 밖 카드",
     );
     expect(oddCard.bodyMd).toBe(
-      "@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다 — 러너 머신의 설정을 확인하세요",
+      "@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다 — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요",
     );
 
     refuse = null;

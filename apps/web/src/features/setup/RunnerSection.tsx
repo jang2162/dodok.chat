@@ -13,7 +13,10 @@ export const RUNNER_PACK_COMMAND = "pnpm -F @dodok/runner run pack:runner";
 export const RUNNER_NPM_INSTALL_COMMAND = "npm i -g @dodok/runner";
 /** 받은 tgz 설치 명령(「서버와 같은 빌드로 설치」) */
 export const runnerInstallCommand = (fileName: string) => `npm install -g ./${fileName}`;
-/** 실행 명령 — 설정 파일이 없으면 러너가 터미널에서 서버 주소·토큰·루트를 묻고 설정을 만든다 */
+/**
+ * 실행 명령 — 설정 파일이 없으면 러너가 터미널에서 서버 주소·토큰·보안 천장을 둘지(두면 천장 루트·권한 상한)를 묻고 설정을 만든다.
+ * 천장을 두지 않으면 루트·권한 상한은 앱의 「실행 설정」에서 정한다 — 그때 루트의 호스트 경로는 서버에 저장된다
+ */
 export const RUNNER_RUN_COMMAND = "dodok-runner";
 /** 다시 발급한 토큰을 넣을 때 — 설정은 그대로 두고 토큰만 바꾼다(루트 id 가 바뀌면 프로젝트가 「루트 없음」이 된다) */
 export const RUNNER_TOKEN_COMMAND = "dodok-runner token";

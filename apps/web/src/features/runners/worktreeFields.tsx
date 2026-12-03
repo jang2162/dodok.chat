@@ -1,5 +1,6 @@
 import {
   type CreateWorktreeBody,
+  isSelectableRoot,
   RunnerRelPath,
   type RunnerProject,
   type RunnerProjectRef,
@@ -209,18 +210,20 @@ function LocationEditor({ runner, onPick }: { runner: RunnerSummary; onPick: (pi
   const [rootId, setRootId] = useState<string>();
   const [denied, setDenied] = useState(false);
   const [mode, setMode] = useState<"browse" | "type">("browse");
-  const root = runner.roots.find((r) => r.id === rootId) ?? runner.roots[0];
+  // 「프로젝트 추가」와 같이 쓸 수 없다고 보고된 루트는 고르지 않는다
+  const roots = runner.roots.filter(isSelectableRoot);
+  const root = roots.find((r) => r.id === rootId) ?? roots[0];
   const browseOff = runner.browse === false || denied;
   const typing = browseOff || mode === "type";
   const ids = useId();
   if (!root) return null;
   return (
     <div className="flex min-w-0 flex-col gap-3 rounded-md border p-3">
-      {runner.roots.length > 1 && (
+      {roots.length > 1 && (
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-sm font-medium">루트</legend>
           <RadioGroup value={root.id} onValueChange={setRootId} className="flex flex-wrap gap-4">
-            {runner.roots.map((r) => (
+            {roots.map((r) => (
               <div key={r.id} className="flex items-center gap-2">
                 <RadioGroupItem id={`${ids}-${r.id}`} value={r.id} />
                 <Label htmlFor={`${ids}-${r.id}`} className="font-normal">

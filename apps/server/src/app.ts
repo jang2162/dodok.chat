@@ -95,6 +95,8 @@ import {
   startRunnerUpdate,
 } from "./modules/runners/projects.routes";
 import { registerRunnerRoutes, runnerServerUrl } from "./modules/runners/routes";
+import { runnerSettingsHooks } from "./modules/runners/settings";
+import { registerRunnerSettingsRoutes } from "./modules/runners/settings.routes";
 import { createLatestRunnerVersion, type LatestRunnerVersion } from "./modules/runners/latest";
 import { createLatestPluginRelease, type LatestPluginRelease } from "./modules/setup/plugin-latest";
 import { createRemoteUpdates, createRunnerUpdateQueue } from "./modules/connections/remote-updates";
@@ -442,6 +444,12 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
             }),
         },
         ...(deps.runnerApprovalTtlMs === undefined ? {} : { approvalTtlMs: deps.runnerApprovalTtlMs }),
+        // 앱의 러너 설정(러너 설정 앱 스펙 「전달」) — hello 결과에 최신을 싣고, 보고로 천장 루트·첫 값을 맞춘다
+        ...runnerSettingsHooks({
+          db,
+          logger,
+          push: (tokenId, apply) => runnerAdapter?.pushSettings(tokenId, apply) ?? Promise.resolve(null),
+        }),
       });
       adapters.push(runnerAdapter);
     }
@@ -890,6 +898,16 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       remoteUpdates,
       updateQueue,
       background: services.background,
+    });
+    registerRunnerSettingsRoutes(fastify, {
+      auth,
+      db,
+      logger,
+      workspaceId,
+      runners: runnerAdapter ?? null,
+      limits,
+      ops,
+      now: limitClock,
     });
     // 자동화(자동화 스펙): 예약 틱·웹훅·「지금 실행」이 같은 게시(라우터로 멘션 런)와 같은 워크스페이스 시간대를 쓴다
     const automationPost: PostDeps = {

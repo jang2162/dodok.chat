@@ -4,10 +4,13 @@ import type {
   MoveRunnerProjectBody,
   RunnerProject,
   RunnerProjectCheck,
+  RunnerPathCheckResult,
+  RunnerSettings,
 } from "@dodok/shared";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/http";
 import { qk } from "@/api/queries";
+import { type RunnerSettingsView, runnerSettingsKey } from "./queries";
 
 /**
  * 프로젝트를 바꾼 뒤 — 러너 카드의 프로젝트 수(`projectCount`)와 그 러너의 목록을 다시 받는다. 응답의 프로젝트로 캐시를 고치지 않는
@@ -93,5 +96,32 @@ export function useMoveRunnerProject() {
     // exact — 등록 대화상자의 찾기 목록도 [agents] 아래다
     onSuccess: () =>
       Promise.all([projectsChanged(qc), qc.invalidateQueries({ queryKey: qk.agents, exact: true })]),
+  });
+}
+
+/**
+ * 러너 설정 저장 — baseVersion 이 서버 값과 다르면 409(카드가 「다시 불러오기」를 그린다). 응답의 version 이 다음 baseVersion 이다
+ * (서버가 러너 보고를 받아 한 번 더 올릴 수 있다) — 응답으로 캐시를 바로 고친다. 러너 요약(루트·프로그램 상한)과 프로젝트(루트 라벨)도
+ * 다시 받는다 — 서버는 저장된 루트와 러너 보고의 실효 상한으로 그것을 만들므로 러너가 다시 붙지 않아도 바뀐다. 오류는 카드가 그린다(`silent`)
+ */
+export function useSaveRunnerSettings(runnerId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { settings: RunnerSettings; baseVersion: number }) =>
+      api<RunnerSettingsView>("PUT", `/runners/${runnerId}/settings`, body),
+    meta: { silent: true },
+    onSuccess: (view) => {
+      qc.setQueryData(runnerSettingsKey(runnerId), view);
+      return projectsChanged(qc);
+    },
+  });
+}
+
+/** 루트 경로 확인 — 러너가 꺼졌거나 그 능력이 없으면 `{ ok: null }`. 429·504 는 카드가 그린다(`silent`) */
+export function useCheckRunnerPath(runnerId: string) {
+  return useMutation({
+    mutationFn: (path: string) =>
+      api<RunnerPathCheckResult | { ok: null }>("POST", `/runners/${runnerId}/path-check`, { path }),
+    meta: { silent: true },
   });
 }

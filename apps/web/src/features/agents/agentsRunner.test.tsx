@@ -1,6 +1,7 @@
 import {
   type Agent,
   BOT_TEMPLATES,
+  DEFAULT_RUNNER_SETTINGS,
   type RunnerCapability,
   type RunnerPermissionMode,
   type SessionDefaults,
@@ -24,11 +25,17 @@ import {
   projectOf,
   projectPath,
   renderRunnersPage,
+  runnerId,
   runnerOf,
   runnerPath,
   runnersRoutes,
 } from "../../../test/runnersServer";
-import { OUTSIDE_WORKDIR_BLOCKED, OUTSIDE_WORKDIR_OUTDATED } from "./AgentRow";
+import {
+  OUTSIDE_WORKDIR_APP_OFF,
+  OUTSIDE_WORKDIR_BLOCKED,
+  OUTSIDE_WORKDIR_CEILING,
+  OUTSIDE_WORKDIR_OUTDATED,
+} from "./AgentRow";
 import { ABOVE_CEILING, CEILING_REFUSED } from "./RunnerAgentForm";
 
 /** 시험마다 첫 에이전트의 상세를 띄운다 — 러너 에이전트 줄은 「연결」 탭의 에이전트 상세가 그린다 */
@@ -269,8 +276,12 @@ describe("새 세션 시작값 고치기", () => {
 
 describe("작업 디렉터리 밖 접근 허용", () => {
   /** 맥북 — 상한 allowOutsideWorkdir 을 바꿔 가며(undefined 는 상한을 알리지 않는 옛 러너) */
-  const outsideRoutes = (allow: boolean | undefined, connected = true) =>
-    runnersRoutes({
+  const outsideRoutes = (
+    allow: boolean | undefined,
+    connected = true,
+    settings?: { supported: boolean; appAllow: boolean; clipped?: readonly string[] },
+  ) => {
+    const routes = runnersRoutes({
       runners: [
         runnerOf(1, {
           label: "맥북",
@@ -292,6 +303,32 @@ describe("작업 디렉터리 밖 접근 허용", () => {
       ],
       projects: [projectOf(1, { label: "dodok", relPath: "dodok" })],
     }).handle;
+    // 막혔을 때 무엇이 막았는지 가르는 앱 설정 — 주지 않으면 그 요청은 실패한다(받지 못한 채의 글)
+    return (method: string, url: string, body: unknown) => {
+      if (settings && method === "GET" && url === `/api/v1/runners/${runnerId(1)}/settings`) {
+        const claude = DEFAULT_RUNNER_SETTINGS.programs.claude;
+        return json(200, {
+          version: 1,
+          settings: {
+            ...DEFAULT_RUNNER_SETTINGS,
+            programs: claude ? { claude: { ...claude, allowOutsideWorkdir: settings.appAllow } } : {},
+          },
+          report: {
+            version: 1,
+            hasCeiling: settings.clipped !== undefined,
+            roots: [],
+            clipped: [...(settings.clipped ?? [])],
+            ceiling: null,
+          },
+          supported: settings.supported,
+          connected,
+        });
+      }
+      if (url.startsWith("/api/v1/runners/") && url.endsWith("/settings"))
+        return json(500, { code: "INTERNAL", message: "no settings in this test" });
+      return routes(method, url, body);
+    };
+  };
   const outsideSwitch = (row: HTMLElement) =>
     within(row).getByRole("switch", { name: "작업 디렉터리 밖 접근 허용" });
 
@@ -310,10 +347,18 @@ describe("작업 디렉터리 밖 접근 허용", () => {
   });
 
   it.each([
-    [false, OUTSIDE_WORKDIR_BLOCKED],
-    [undefined, OUTSIDE_WORKDIR_OUTDATED],
-  ] as const)("상한 %s — 꺼진 스위치는 잠기고 사유 한 줄", async (allow, reason) => {
-    stubServer({ agents: [coder()], runners: outsideRoutes(allow) });
+    ["앱 설정 모름", false, undefined, OUTSIDE_WORKDIR_BLOCKED],
+    ["앱 설정이 끔", false, { supported: true, appAllow: false }, OUTSIDE_WORKDIR_APP_OFF],
+    [
+      "앱 설정은 켰고 천장이 깎음",
+      false,
+      { supported: true, appAllow: true, clipped: ["programs.claude.allowOutsideWorkdir"] },
+      OUTSIDE_WORKDIR_CEILING,
+    ],
+    ["앱 설정을 모르는 옛 러너", false, { supported: false, appAllow: false }, OUTSIDE_WORKDIR_CEILING],
+    ["상한을 알리지 않는 옛 러너", undefined, undefined, OUTSIDE_WORKDIR_OUTDATED],
+  ] as const)("%s — 꺼진 스위치는 잠기고 사유 한 줄", async (_case, allow, settings, reason) => {
+    stubServer({ agents: [coder()], runners: outsideRoutes(allow, true, settings) });
     renderPage();
     const row = await agentDetail();
     await waitFor(() => expect(outsideSwitch(row)).toHaveAccessibleDescription(reason));

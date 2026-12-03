@@ -27,7 +27,7 @@ export type AgentSettingsRouteContext = {
   bus: ServerBus;
   workspaceId: string;
   /** 권한 상한 대조 — 러너 어댑터가 없으면 null(대조를 건너뛴다) */
-  runners: Pick<RunnerLiveApi, "runnerInfo"> | null;
+  runners: Pick<RunnerLiveApi, "runnerInfo" | "hasCapability" | "settingsReport"> | null;
 };
 
 const ConversationParams = z.object({ id: Id });

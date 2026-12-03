@@ -10,4 +10,8 @@ export {
   type RunnerLive,
   type RunnerTokenVerifier,
   resolvePermissionMode,
+  firstRunnerSettings,
+  settingsFromHello,
+  settingsWithCeiling,
+  withCeilingRoots,
 } from "./runner-adapter";

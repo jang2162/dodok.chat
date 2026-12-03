@@ -583,9 +583,9 @@ describe("RUNNER_CONTROL_TOOLS — 「이 러너 설정 제어」(러너 봇 2�
   });
 
   it("설명에 로컬 설정은 못 바꾼다는 문장(T10), 예약 문구(T16)", () => {
-    expect(findRunnerControlTool("runner_status").description).toMatch(/config\.json on the runner machine/);
+    expect(findRunnerControlTool("runner_status").description).toMatch(/runner machine.s config\.json/);
     expect(findRunnerControlTool("create_runner_project").description).toMatch(
-      /cannot change the runner machine/,
+      /cannot change the runner's run settings/,
     );
     expect(RUNNER_UPDATE_SCHEDULED_MESSAGE).toBe("예약됨 — 이 러너의 런이 모두 끝나면 업데이트합니다");
     for (const t of RUNNER_CONTROL_TOOLS) expect(controlToolJsonSchema(t).type, t.name).toBe("object");

@@ -466,6 +466,9 @@ describe("러너 백그라운드 작업 — 서버", () => {
 
   it("the server announces backgroundTasks in the hello result", async () => {
     const ctx = await start();
-    expect(ctx.runner.helloResult).toMatchObject({ ok: true, features: ["backgroundTasks"] });
+    expect(ctx.runner.helloResult).toMatchObject({
+      ok: true,
+      features: ["backgroundTasks", "runnerSettings"],
+    });
   });
 });

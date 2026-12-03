@@ -39,7 +39,7 @@ import {
   runnerOwner,
 } from "../connections/owner";
 import type { Orchestrator } from "../runs/orchestrator";
-import { assertWithinCeiling, type RunnerLiveApi } from "../runners/live";
+import { assertWithinCeiling, runnerLiveOf, type RunnerLiveApi } from "../runners/live";
 import {
   archiveAgentAndNotify,
   createRunnerAgentAndNotify,
@@ -86,7 +86,7 @@ function assertRunnerPatchWithinCeiling(
   const placement = runnerPlacement(ctx.db, id, workspaceId);
   if (placement?.provider !== "runner" || placement.runnerTokenId === null || placement.program === null)
     return;
-  const live = ctx.runners?.runnerInfo(placement.runnerTokenId) ?? null;
+  const live = runnerLiveOf(ctx.runners, placement.runnerTokenId);
   if (!live) return;
   assertWithinCeiling(
     live,

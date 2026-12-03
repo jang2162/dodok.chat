@@ -4,7 +4,15 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import type { RunnerPermissionMode } from "@dodok/shared";
-import { expandHome, loadRunnerConfig, MAX_ROOTS, RunnerConfig } from "./config";
+import {
+  type CeilingFile,
+  expandHome,
+  loadRunnerConfig,
+  MAX_ROOTS,
+  type ParsedConfigFile,
+  parseConfigFile,
+  RunnerConfigFile,
+} from "./config";
 import { resolveClaudeConfigDir } from "./drivers/claude/config-dir";
 import {
   isExecutableFile,
@@ -15,8 +23,8 @@ import {
 } from "./drivers/claude/executable";
 import { SERVICE_ACTIONS, type ServiceAction } from "./service";
 
-// 첫 실행 마법사 — 설정 파일이 없을 때(또는 `dodok-runner setup`) 터미널에서 서버 주소·토큰·루트·권한 상한을 묻고 설정을 쓴다.
-// 묻지 않는 키는 스키마 기본값을 그대로 적는다 — 나중에 손으로 고칠 자리가 파일에 보이게. 토큰은 설정 본문이 아니라 tokenFile 에만 둔다
+// 첫 실행 마법사 — 설정 파일이 없을 때(또는 `dodok-runner setup`) 터미널에서 서버 주소·토큰과 선택 보안 천장(루트·권한 상한)을 묻고 설정을 쓴다.
+// 묻지 않는 키는 지금 설정에 있으면 그대로 둔다(천장 없는 새 파일은 serverUrl·tokenFile 만). 토큰은 설정 본문이 아니라 tokenFile 에만 둔다
 
 /** Ctrl-C·EOF — 마법사는 아무것도 쓰지 않고 끝낸다 */
 export class SetupAborted extends Error {}
@@ -260,11 +268,10 @@ export function tokenFileFor(configPath: string, home: string): string {
   return tildify(join(dirname(configPath), "token"), home);
 }
 
-/** 지금 설정 — 스키마를 통과할 때만. 못 읽거나 깨졌으면 undefined(마법사는 처음부터 묻는다) */
-function readExistingConfig(configPath: string): RunnerConfig | undefined {
+/** 지금 설정 — 로더와 같은 규칙(옛 모양은 천장으로)을 통과할 때만. 못 읽거나 깨졌으면 undefined(마법사는 처음부터 묻는다) */
+function readExistingConfig(configPath: string): ParsedConfigFile | undefined {
   try {
-    const parsed = RunnerConfig.safeParse(JSON.parse(readFileSync(configPath, "utf8")));
-    return parsed.success ? parsed.data : undefined;
+    return parseConfigFile(JSON.parse(readFileSync(configPath, "utf8")));
   } catch {
     return undefined;
   }
@@ -297,7 +304,7 @@ async function askToken(p: Prompter, question: string, keep: boolean): Promise<s
 export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
   const { prompter: p, configPath, home, cwd } = opts;
   try {
-    let prev: RunnerConfig | undefined;
+    let prev: ParsedConfigFile | undefined;
     if (existsSync(configPath)) {
       if (opts.confirmOverwrite) {
         const answer = await p.ask("설정 파일이 이미 있습니다. 덮어쓸까요? (y/N) ");
@@ -319,9 +326,9 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
     let serverUrl: string;
     for (;;) {
       const answer =
-        (await p.ask(prev ? `서버 주소 [${prev.serverUrl}]: ` : "서버 주소: ")).trim() ||
-        (prev?.serverUrl ?? "");
-      if (RunnerConfig.shape.serverUrl.safeParse(answer).success) {
+        (await p.ask(prev ? `서버 주소 [${prev.machine.serverUrl}]: ` : "서버 주소: ")).trim() ||
+        (prev?.machine.serverUrl ?? "");
+      if (RunnerConfigFile.shape.serverUrl.safeParse(answer).success) {
         serverUrl = answer;
         break;
       }
@@ -329,16 +336,28 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
     }
 
     // 2. 러너 토큰 — 화면에 찍지 않는다. 지금 설정의 tokenFile 은 자리를 그대로 쓰고, 읽히는 토큰이 있으면 Enter 로 둔다
-    const tokenFile = prev?.tokenFile ?? tokenFileFor(configPath, home);
+    const tokenFile = prev?.machine.tokenFile ?? tokenFileFor(configPath, home);
     const tokenPath = expandHome(tokenFile, home);
-    const keepToken = prev?.tokenFile !== undefined && readTokenFile(tokenPath) !== "";
+    const keepToken = prev?.machine.tokenFile !== undefined && readTokenFile(tokenPath) !== "";
     const token = await askToken(p, keepToken ? "러너 토큰 [그대로]: " : "러너 토큰: ", keepToken);
 
-    // 3. 루트 — 지금 루트는 그대로 둘지만 묻고 id 를 바꾸지 않는다(서버의 프로젝트가 그 id 로 루트를 가리킨다). 지운 루트의 id 도
+    // 3. 보안 천장 — 기본은 천장 없이 앱 설정이 그대로 실효값이다. 두면 이 머신에서 루트·권한 상한을 좁힌다(앱은 넘지 못한다).
+    // 지금 설정에 천장이 있으면(옛 모양 포함) 기본이 「둔다」 — Enter 로 조용히 풀리지 않게
+    const prevCeiling = prev?.ceiling;
+    p.print(
+      "보안 천장 — 앱에서 정하는 루트·권한을 이 머신에서 더 좁힙니다. 없으면 앱 설정이 그대로 쓰입니다.",
+    );
+    const useCeiling = isYes(
+      await p.ask(prevCeiling ? "보안 천장을 둘까요? (Y/n) " : "보안 천장을 둘까요? (y/N) "),
+      prevCeiling !== undefined,
+    );
+
+    // 4. 천장 루트(천장을 둘 때만) — 지금 루트는 그대로 둘지만 묻고 id 를 바꾸지 않는다(서버의 프로젝트가 그 id 로 루트를 가리킨다). 지운 루트의 id 도
     // 새 루트에 다시 주지 않는다 — 옛 프로젝트가 엉뚱한 디렉터리를 가리키게 된다
-    const roots: RunnerConfig["roots"] = [];
-    const taken = new Set<string>(prev?.roots.map((r) => r.id));
-    for (const r of prev?.roots ?? []) {
+    const roots: NonNullable<CeilingFile["roots"]> = [];
+    const prevRoots = prev?.ceiling?.roots ?? [];
+    const taken = new Set<string>(prevRoots.map((r) => r.id));
+    for (const r of useCeiling ? prevRoots : []) {
       const label = r.label ?? (basename(expandHome(r.path, home)) || r.id);
       if (!isDirectory(expandHome(r.path, home))) {
         p.print(`루트 ${label} (${r.path}): 디렉터리가 없어 뺍니다.`);
@@ -347,8 +366,9 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
       if (isYes(await p.ask(`루트 ${label} (${r.path}) 를 그대로 둘까요? (Y/n) `), true)) roots.push(r);
     }
     let adding =
-      roots.length === 0 ||
-      (roots.length < MAX_ROOTS && isYes(await p.ask("루트를 더 추가할까요? (y/N) "), false));
+      useCeiling &&
+      (roots.length === 0 ||
+        (roots.length < MAX_ROOTS && isYes(await p.ask("루트를 더 추가할까요? (y/N) "), false)));
     while (adding) {
       let path: string;
       for (;;) {
@@ -365,8 +385,9 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
       adding = roots.length < MAX_ROOTS && isYes(await p.ask("루트를 더 추가할까요? (y/N) "), false);
     }
 
-    // 4. Claude Code — 보여 주기만 한다
-    const prevClaude = prev?.programs.claude;
+    // 5. Claude Code — 보여 주기만 한다
+    const prevClaude = prev?.machine.programs.claude;
+    const prevClaudeCeiling = prevCeiling?.programs?.claude;
     const claude = await opts.claude({
       ...(prevClaude?.executable === undefined
         ? {}
@@ -380,16 +401,18 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
         : "로그인: 없음 — claude 를 열어 /login 하세요",
     );
 
-    // 5. 권한 상한
+    // 6. 권한 상한(천장을 둘 때만)
     const fallbackChoice =
       Math.max(
         0,
-        PERMISSION_CHOICES.findIndex((c) => c.mode === prevClaude?.maxPermissionMode),
+        PERMISSION_CHOICES.findIndex((c) => c.mode === prevClaudeCeiling?.maxPermissionMode),
       ) + 1;
-    let maxPermissionMode: RunnerPermissionMode;
-    p.print("권한 상한:");
-    PERMISSION_CHOICES.forEach((c, i) => p.print(`  ${i + 1}) ${c.label}`));
-    for (;;) {
+    let maxPermissionMode: RunnerPermissionMode = "default";
+    if (useCeiling) {
+      p.print("권한 상한:");
+      PERMISSION_CHOICES.forEach((c, i) => p.print(`  ${i + 1}) ${c.label}`));
+    }
+    while (useCeiling) {
       const answer = (await p.ask(`선택 [${fallbackChoice}]: `)).trim() || String(fallbackChoice);
       const byNumber = /^\d+$/.test(answer) ? PERMISSION_CHOICES[Number(answer) - 1] : undefined;
       const chosen = PERMISSION_CHOICES.find((c) => c.mode === answer) ?? byNumber;
@@ -405,28 +428,33 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
       break;
     }
 
-    // 묻지 않는 키 — 지금 설정에 있으면 그대로(maxConcurrentRuns·browse·remoteUpdate·도구 상한·configDir·executable), 없으면 스키마 기본값을 적는다
-    const config = {
+    // 머신 값 — 묻지 않는 키(botsDir·remoteUpdate·configDir·executable)는 지금 설정에 있으면 그대로. 천장은 둘 때만 ceiling 에 —
+    // 지금 천장의 묻지 않는 칸(동시 실행 수·도구 상한·appMcp…)도 그대로 둔다(옛 모양이면 보안 칸 기본값까지 적힌 천장)
+    const machine = prev?.machine;
+    const machinePrograms = Object.fromEntries(
+      Object.entries(machine?.programs ?? {}).filter(([, m]) => m && Object.keys(m).length > 0),
+    );
+    const config: RunnerConfigFile = {
       serverUrl,
       tokenFile,
-      maxConcurrentRuns: prev?.maxConcurrentRuns ?? 3,
-      roots,
-      browse: prev?.browse ?? true,
-      remoteUpdate: prev?.remoteUpdate ?? true,
-      appMcp: prev?.appMcp ?? "http",
-      ...(prev?.appMcpCommands === undefined ? {} : { appMcpCommands: prev.appMcpCommands }),
-      programs: {
-        ...prev?.programs,
-        claude: {
-          disallowedTools: [],
-          allowedToolsCeiling: null,
-          ...prevClaude,
-          maxPermissionMode,
-        },
-      },
-    } satisfies RunnerConfig;
+      ...(machine?.botsDir === undefined ? {} : { botsDir: machine.botsDir }),
+      ...(machine?.remoteUpdate === undefined ? {} : { remoteUpdate: machine.remoteUpdate }),
+      ...(Object.keys(machinePrograms).length > 0 ? { programs: machinePrograms } : {}),
+      ...(useCeiling
+        ? {
+            ceiling: {
+              ...prevCeiling,
+              roots,
+              programs: {
+                ...prevCeiling?.programs,
+                claude: { ...prevClaudeCeiling, maxPermissionMode },
+              },
+            },
+          }
+        : {}),
+    };
     // 로더와 같은 스키마 — 여기서 어긋나면 마법사의 버그다
-    RunnerConfig.parse(config);
+    RunnerConfigFile.parse(config);
     const text = `${JSON.stringify(config, null, 2)}\n`;
 
     p.print("");
@@ -485,15 +513,15 @@ export async function runTokenCommand(opts: {
     if (!config) {
       return { status: "error", message: "설정 파일을 읽지 못했습니다 — dodok-runner 로 오류를 확인하세요" };
     }
-    if (config.tokenFile === undefined) {
+    if (config.machine.tokenFile === undefined) {
       return {
         status: "error",
         message: "이 설정은 tokenFile 을 쓰지 않습니다 — 토큰을 둔 env DODOK_RUNNER_TOKEN 을 바꾸세요",
       };
     }
     const token = await askToken(p, "새 러너 토큰: ", false);
-    writeTokenFile(expandHome(config.tokenFile, home), token);
-    p.print(`토큰을 바꿨습니다: ${config.tokenFile} — 러너를 다시 시작하세요(dodok-runner)`);
+    writeTokenFile(expandHome(config.machine.tokenFile, home), token);
+    p.print(`토큰을 바꿨습니다: ${config.machine.tokenFile} — 러너를 다시 시작하세요(dodok-runner)`);
     return { status: "saved" };
   } catch (error) {
     if (error instanceof SetupAborted) {

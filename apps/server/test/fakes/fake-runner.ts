@@ -27,6 +27,8 @@ import {
   RunnerHelloResult,
   type RunnerOutboundAck,
   type RunnerOutboundPost,
+  RunnerPathCheck,
+  type RunnerPathCheckResult,
   type RunnerProgramStatus,
   type RunnerProjectCheckResult,
   type RunnerProjectRef,
@@ -46,6 +48,8 @@ import {
   type RunnerFollowupRequest,
   RunnerFollowupResult,
   RunnerSessionRelease,
+  RunnerSettingsApply,
+  type RunnerSettingsReport,
   RunnerTaskStop,
   type RunnerTaskStopResult,
 } from "@dodok/shared";
@@ -109,6 +113,13 @@ export type FakeRunnerOptions = {
    * hello(루트·프로그램·상한)와 나무로 천장을 본다 — 걸리면 dispatch 뒤 run.error RUNNER_CEILING <항목>(대본은 돌지 않는다)
    */
   tree?: FakeTree;
+  /**
+   * settings.apply(앱의 러너 설정)에 무엇으로 답할지 — 없으면 천장 없는 러너처럼 받은 버전·루트 모두 ok·깎인 칸 없음. 옵션으로 받는
+   * 까닭: 서버는 hello 답 직후에 settings.apply 를 보내므로, startFakeRunner 가 돌아온 뒤 바꿔 끼우면 첫 보고를 놓친다
+   */
+  onSettingsApply?: (apply: RunnerSettingsApply) => RunnerSettingsReport | undefined;
+  /** path.check(앱이 루트를 더하기 전 확인)에 무엇으로 답할지 — 없으면 언제나 있는 디렉터리 */
+  onPathCheck?: (req: RunnerPathCheck) => RunnerPathCheckResult | undefined;
 };
 
 /**
@@ -270,12 +281,14 @@ export function fakeWorktreeRemove(
 }
 
 /**
- * 실제 러너 `checkCeiling` 의 순서 root → path(봇이면 bot) → program → permissionMode → allowedTools → outsideWorkdir. 통과면 null
+ * 실제 러너 `checkCeiling` 의 순서 root → path(봇이면 bot) → program → permissionMode → allowedTools → outsideWorkdir. 통과면 null.
+ * 프로그램 상한은 마지막 설정 보고의 실효값(reported)이 있으면 그것 — 실제 러너가 앱 설정을 받으면 다시 붙지 않고 그 값으로 보듯이
  */
 export function fakeCeilingItem(
   hello: RunnerHello,
   tree: FakeTree,
   agent: RunnerRunAgent,
+  reported?: RunnerSettingsReport["programs"],
 ): RunnerCeilingItem | null {
   // 봇 런(러너 봇 스펙 B1) — 봇 폴더는 러너가 만든다. 능력 bots 가 없는 러너라면 형식 오류지만 서버가 보내지 않는다(B7)
   if (agent.bot !== undefined) {
@@ -287,12 +300,14 @@ export function fakeCeilingItem(
   }
   const program = hello.programs.find((p) => p.program === agent.program);
   if (!program?.available) return "program";
-  if (permissionModeRank(agent.permissionMode) > permissionModeRank(program.ceiling.maxPermissionMode))
+  const effective = reported?.[agent.program];
+  if (reported !== undefined && !effective?.enabled) return "program";
+  const ceiling = effective ?? program.ceiling;
+  if (permissionModeRank(agent.permissionMode) > permissionModeRank(ceiling.maxPermissionMode))
     return "permissionMode";
-  const allowed = program.ceiling.allowedToolsCeiling;
+  const allowed = ceiling.allowedToolsCeiling;
   if (allowed !== null && agent.allowedTools?.some((t) => !allowed.includes(t))) return "allowedTools";
-  if (agent.allowOutsideWorkdir === true && program.ceiling.allowOutsideWorkdir !== true)
-    return "outsideWorkdir";
+  if (agent.allowOutsideWorkdir === true && ceiling.allowOutsideWorkdir !== true) return "outsideWorkdir";
   return null;
 }
 
@@ -333,6 +348,12 @@ export type FakeRunner = {
   readonly resolves: RunnerApprovalResolve[];
   /** task.stop(서버의 「종료」)에 무엇으로 답할지 — 기본은 ok. undefined 면 ack 하지 않는다 */
   onTaskStop: (req: RunnerTaskStop) => RunnerTaskStopResult | undefined;
+  /** settings.apply·path.check 에 무엇으로 답할지(옵션 onSettingsApply·onPathCheck). undefined 면 ack 하지 않는다 */
+  onSettingsApply: (apply: RunnerSettingsApply) => RunnerSettingsReport | undefined;
+  onPathCheck: (req: RunnerPathCheck) => RunnerPathCheckResult | undefined;
+  /** 스키마를 통과한 settings.apply·path.check, 도착 순서 */
+  readonly settingsApplies: RunnerSettingsApply[];
+  readonly pathChecks: RunnerPathCheck[];
   /** 스키마를 통과한 task.stop·session.release, 도착 순서 */
   readonly taskStops: RunnerTaskStop[];
   readonly releases: RunnerSessionRelease[];
@@ -446,6 +467,10 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
   const updateRequests: RunnerUpdate[] = [];
   const taskStops: RunnerTaskStop[] = [];
   const releases: RunnerSessionRelease[] = [];
+  const settingsApplies: RunnerSettingsApply[] = [];
+  // 마지막 settings.apply 답의 실효 프로그램 상한 — 런의 천장 검사가 hello 대신 본다(없으면 hello)
+  let reportedPrograms: RunnerSettingsReport["programs"];
+  const pathChecks: RunnerPathCheck[] = [];
   const abortHandlers = new Map<string, () => void>();
   const resolveWaiters = new Map<string, (r: RunnerApprovalResolve) => void>();
 
@@ -469,6 +494,18 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     onWorktreeRemove: (req) => (tree ? fakeWorktreeRemove(fakeRunnerHello(hello), tree, req) : { ok: true }),
     worktreeRequests,
     onTaskStop: () => ({ ok: true }),
+    onSettingsApply:
+      opts.onSettingsApply ??
+      ((apply) => ({
+        version: apply.version,
+        hasCeiling: false,
+        roots: apply.settings.roots.map((r) => ({ id: r.id, status: "ok" as const })),
+        clipped: [],
+        ceiling: null,
+      })),
+    onPathCheck: opts.onPathCheck ?? (() => ({ ok: true })),
+    settingsApplies,
+    pathChecks,
     taskStops,
     releases,
     tasks(sessionKey, list) {
@@ -679,7 +716,9 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
       ack(res);
       if (res.admission !== "dispatch") return;
       // 실제 러너처럼 dispatch 뒤에 천장을 본다 — 걸린 항목 이름만 보낸다(경로 원문 없음)
-      const item = tree ? fakeCeilingItem(fakeRunnerHello(hello), tree, parsed.data.agent) : null;
+      const item = tree
+        ? fakeCeilingItem(fakeRunnerHello(hello), tree, parsed.data.agent, reportedPrograms)
+        : null;
       if (item !== null)
         s.emit("run.error", { runId: parsed.data.deliver.runId, code: "RUNNER_CEILING", message: item });
       else handleRun(s, parsed.data);
@@ -729,6 +768,23 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
       if (!parsed.success) return ack({ ok: false });
       taskStops.push(parsed.data);
       const res = runner.onTaskStop(parsed.data);
+      if (res !== undefined) ack(res);
+    });
+    s.on("settings.apply", (raw: unknown, ack: (r: unknown) => void) => {
+      const parsed = RunnerSettingsApply.safeParse(raw);
+      if (!parsed.success) return;
+      settingsApplies.push(parsed.data);
+      const res = runner.onSettingsApply(parsed.data);
+      if (res !== undefined) {
+        reportedPrograms = res.programs;
+        ack(res);
+      }
+    });
+    s.on("path.check", (raw: unknown, ack: (r: unknown) => void) => {
+      const parsed = RunnerPathCheck.safeParse(raw);
+      if (!parsed.success) return ack({ ok: false, reason: "missing" });
+      pathChecks.push(parsed.data);
+      const res = runner.onPathCheck(parsed.data);
       if (res !== undefined) ack(res);
     });
     s.on("session.release", (raw: unknown) => {

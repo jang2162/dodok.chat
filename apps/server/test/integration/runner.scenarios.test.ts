@@ -288,7 +288,11 @@ describe("러너 통합 시나리오", () => {
     expect(notice.components).toMatchObject(RETRY_COMPONENTS);
 
     const again = await runner.reconnect({ token: issued.token });
-    expect(again).toEqual({ ok: true, serverVersion: expect.any(String), features: ["backgroundTasks"] });
+    expect(again).toEqual({
+      ok: true,
+      serverVersion: expect.any(String),
+      features: ["backgroundTasks", "runnerSettings"],
+    });
     const retried = await pressRetry(log.socket, notice);
     if (!retried.ok) throw new Error(`다시 실행 실패: ${retried.error.code}`);
     const second = await runOf(log, coder.id, 1);
@@ -342,7 +346,7 @@ describe("러너 통합 시나리오", () => {
     expect(other.helloResult).toEqual({
       ok: true,
       serverVersion: expect.any(String),
-      features: ["backgroundTasks"],
+      features: ["backgroundTasks", "runnerSettings"],
     });
     expect((await setupStatus()).runners.list.map((r) => r.label)).toEqual(["macbook", "desktop"]);
 
@@ -706,7 +710,7 @@ describe("러너 통합 시나리오", () => {
       expect(macbook.helloResult).toEqual({
         ok: true,
         serverVersion: expect.any(String),
-        features: ["backgroundTasks"],
+        features: ["backgroundTasks", "runnerSettings"],
       });
       expect(macbook.connected).toBe(true);
       const status = await setupStatus();

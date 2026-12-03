@@ -14,9 +14,19 @@ import {
   type RunnerFollowupRequest,
   type RunnerFollowupResult,
   type RunnerPermissionMode,
+  type RunnerSettings,
+  type RunnerSettingsApply,
+  type RunnerSettingsReport,
   type RunnerTasksUpdate,
 } from "@dodok/shared";
-import { createRunnerAdapter, type RunnerAdapter } from "@dodok/runner-adapter";
+import {
+  createRunnerAdapter,
+  type RunnerAdapter,
+  type RunnerAdapterOptions,
+  firstRunnerSettings,
+  settingsWithCeiling,
+  withCeilingRoots,
+} from "@dodok/runner-adapter";
 import { Server } from "socket.io";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AttachmentsHttp } from "../src/attachments-http";
@@ -26,8 +36,10 @@ import {
   type RunnerConnection,
   type RunnerConnectionOptions,
 } from "../src/connection";
+import { loadRunnerConfig } from "../src/config";
 import { createClaudeDriver } from "../src/drivers/claude";
 import { POST_STOPPED_MESSAGE } from "../src/post-tool";
+import { readSettingsCache, settingsCachePathFor } from "../src/settings";
 import { createFakeSdk, script, type FakeSdk } from "./helpers/fake-query";
 import { AGENT, CHANNEL_ID, RUN_AGENT } from "./helpers/fixtures";
 
@@ -66,6 +78,10 @@ async function startServer(
     approvalTtlMs?: number;
     followup?: (req: RunnerFollowupRequest) => Promise<RunnerFollowupResult>;
     tasks?: Array<RunnerTasksUpdate | { disconnected: true }>;
+    /** 앱의 러너 설정 — 어댑터가 생긴 뒤 부르므로 adapter 를 받는다 */
+    settings?: (
+      adapter: () => RunnerAdapter,
+    ) => Pick<RunnerAdapterOptions, "settingsFor" | "onSettingsReport">;
   } = {},
 ): Promise<ServerSide> {
   const http = createServer();
@@ -130,6 +146,7 @@ async function startServer(
     ...(opts.tasks
       ? { onTasks: (_id: string, u: RunnerTasksUpdate | { disconnected: true }) => void opts.tasks!.push(u) }
       : {}),
+    ...(opts.settings ? opts.settings(() => adapter) : {}),
   });
   adapter.onEvent((e) => events.push(e));
   await adapter.connect();
@@ -332,6 +349,7 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
       "runnerControl",
       "headerTimeZone",
       "outOfScope",
+      "appSettings",
     ]);
     const info = server.adapter.runnerInfo(TOKEN_ID);
     expect(info).toMatchObject({ roots: [{ id: "src", label: "my-repo" }], browse: true });
@@ -750,5 +768,175 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
     // 작업이 비어 CLI 를 닫았다 — 프로세스는 하나
     await waitFor(() => fake.calls[0]!.finished, "CLI 종료");
     expect(fake.calls).toHaveLength(1);
+  });
+});
+
+/**
+ * 서버의 러너 설정 흉내 — apps/server runnerSettingsHooks 와 같은 규칙(없으면 hello 로 만들고, 사람이 안 고친 첫 값은 보고의 천장
+ * 보기로 다듬고, 고친 설정은 새 천장 루트만 더한다 — 어느 쪽이든 처음 보는 천장 루트 id 만). 첫 값·다듬기는 서버가 쓰는 어댑터
+ * 함수 그대로다
+ */
+function settingsStore() {
+  const state = {
+    stored: undefined as (RunnerSettingsApply & { pristine: boolean }) | undefined,
+    reports: [] as RunnerSettingsReport[],
+    seenCeilingRootIds: [] as string[],
+  };
+  const hooks = (
+    adapter: () => RunnerAdapter,
+  ): Pick<RunnerAdapterOptions, "settingsFor" | "onSettingsReport"> => ({
+    settingsFor: (_tokenId, hello) => {
+      if (!state.stored) {
+        // 서버 seedRunnerSettings 와 같은 갈래 — 천장 없는 러너는 안전한 기본값
+        const first = firstRunnerSettings(hello);
+        state.stored = { version: 1, settings: first.settings, pristine: true };
+        state.seenCeilingRootIds = first.ceiling?.roots?.map((r) => r.id) ?? [];
+      }
+      return { version: state.stored.version, settings: state.stored.settings };
+    },
+    onSettingsReport: (tokenId, report) => {
+      state.reports.push(report);
+      const current = state.stored;
+      if (!current || report.ceiling === null) return;
+      const seen = new Set(state.seenCeilingRootIds);
+      const fresh = (report.ceiling.roots ?? []).filter((r) => !seen.has(r.id));
+      state.seenCeilingRootIds.push(...fresh.map((r) => r.id));
+      const next = current.pristine
+        ? settingsWithCeiling(current.settings, { ...report.ceiling, roots: fresh })
+        : withCeilingRoots(current.settings, fresh);
+      if (JSON.stringify(next) === JSON.stringify(current.settings)) return;
+      state.stored = { ...current, version: current.version + 1, settings: next };
+      void adapter().pushSettings(tokenId, { version: state.stored.version, settings: next });
+    },
+  });
+  return { state, hooks };
+}
+
+describe("앱의 러너 설정 ↔ 실제 러너 어댑터(러너 설정 앱 스펙)", () => {
+  /** 사용자 맥 모양의 옛 설정 파일 — 최상위 roots·programs, 동시 실행·둘러보기·앱 MCP·금지 도구까지 적었다 */
+  function legacyConfig() {
+    const root = realpathSync(workdir);
+    const configPath = join(root, "config.json");
+    writeFileSync(join(root, "token"), TOKEN, { mode: 0o600 });
+    return (serverUrl: string) => {
+      writeFileSync(
+        configPath,
+        JSON.stringify({
+          serverUrl,
+          tokenFile: join(root, "token"),
+          roots: [{ id: "src", path: root, label: "my-repo" }],
+          maxConcurrentRuns: 2,
+          browse: false,
+          appMcp: "all",
+          programs: {
+            claude: {
+              maxPermissionMode: "auto",
+              disallowedTools: ["WebFetch"],
+              allowOutsideWorkdir: true,
+            },
+          },
+        }),
+      );
+      return { configPath, loaded: loadRunnerConfig(configPath, { HOME: root }) };
+    };
+  }
+
+  function startLoaded(server: ServerSide, loaded: ReturnType<typeof loadRunnerConfig>, cachePath: string) {
+    const logs: string[] = [];
+    const conn = startRunnerConnection({
+      config: loaded.config,
+      ceiling: loaded.ceiling,
+      machinePrograms: loaded.machinePrograms,
+      settingsCachePath: cachePath,
+      home: realpathSync(workdir),
+      token: loaded.token,
+      drivers: [
+        createClaudeDriver({
+          sdk: createFakeSdk(),
+          claudeCodeVersion: "2.1.283",
+          baseEnv: { PATH: "/usr/bin" },
+          closeGraceMs: 30,
+        }),
+      ],
+      versions: { runnerVersion: "0.0.0", sdkVersion: "0.3.283", bundleSha256: null },
+      logger: { info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) },
+      onFatal: () => {},
+      backoff: { minMs: 20, maxMs: 50 },
+    });
+    cleanups.push(() => conn.stop());
+    return conn;
+  }
+
+  it("legacy config first connect: effective equals previous ceiling", async () => {
+    const store = settingsStore();
+    const server = await startServer(0, { settings: store.hooks });
+    cleanups.push(() => server.close());
+    const { configPath, loaded } = legacyConfig()(server.url);
+    expect(loaded.legacy).toBe(true);
+    startLoaded(server, loaded, settingsCachePathFor(configPath));
+    await ready(server);
+    // seed(v1) → 같은 버전의 보고 → 천장 보기로 다듬은 v2 → v2 의 보고는 바뀐 것이 없어 멈춘다
+    await waitFor(() => store.state.reports.some((r) => r.version === 2), "v2 보고");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(store.state.stored?.version).toBe(2);
+    const last = server.adapter.settingsReport(TOKEN_ID)!;
+    expect(last).toMatchObject({
+      version: 2,
+      hasCeiling: true,
+      clipped: [],
+      roots: [{ id: "src", status: "ok" }],
+    });
+    // 깎인 칸이 없다 = 실효값이 앱 설정 그대로이고, 그 앱 설정이 옛 파일의 천장과 같다(아무것도 풀리지도 조이지도 않았다)
+    const settings = store.state.stored!.settings;
+    const expected: RunnerSettings = {
+      roots: [
+        { id: "src", label: "my-repo", source: { kind: "ceiling", ceilingRootId: "src", relPath: "" } },
+      ],
+      maxConcurrentRuns: 2,
+      browse: false,
+      appMcp: "all",
+      appMcpCommands: null,
+      programs: {
+        claude: {
+          enabled: true,
+          maxPermissionMode: "auto",
+          disallowedTools: ["WebFetch"],
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: true,
+        },
+      },
+    };
+    expect(settings).toEqual(expected);
+    // 러너가 캐시에 둔 것도 v2
+    expect(readSettingsCache(settingsCachePathFor(configPath), server.url)?.version).toBe(2);
+  });
+
+  it("save while offline then reconnect gets latest version", async () => {
+    const store = settingsStore();
+    const server = await startServer(0, { settings: store.hooks });
+    cleanups.push(() => server.close());
+    const { configPath, loaded } = legacyConfig()(server.url);
+    const cachePath = settingsCachePathFor(configPath);
+    const first = startLoaded(server, loaded, cachePath);
+    await waitFor(() => store.state.reports.some((r) => r.version === 2), "v2 보고");
+    await first.stop();
+    await waitFor(() => server.adapter.status().runners.connected === 0, "러너 끊김");
+
+    // 꺼진 사이 사람이 저장했다 — 동시 실행 1
+    const current = store.state.stored!;
+    store.state.stored = {
+      version: current.version + 1,
+      settings: { ...current.settings, maxConcurrentRuns: 1 },
+      pristine: false,
+    };
+    // 다시 띄운 러너는 캐시(v2)로 시작해 hello 결과로 최신(v3)을 받는다
+    expect(readSettingsCache(cachePath, server.url)?.version).toBe(2);
+    startLoaded(server, loaded, cachePath);
+    await waitFor(() => server.adapter.settingsReport(TOKEN_ID)?.version === 3, "v3 보고");
+    expect(server.adapter.settingsReport(TOKEN_ID)).toMatchObject({ version: 3, clipped: [] });
+    expect(readSettingsCache(cachePath, server.url)).toMatchObject({
+      version: 3,
+      settings: { maxConcurrentRuns: 1 },
+    });
   });
 });

@@ -287,6 +287,43 @@ describe("프로젝트 추가 — 열린 채 러너가 끊김", () => {
   );
 });
 
+// 러너 설정 앱 — 루트 목록은 서버에 저장된 앱 설정의 루트 + 마지막 보고의 상태다
+describe("프로젝트 추가 — 루트 상태", () => {
+  it("쓸 수 없다고 보고된 루트(루트 없음)는 고르지 않고, 「확인 전」 루트는 고른다", async () => {
+    const server = stub({
+      runners: [
+        runnerOf(1, {
+          roots: [
+            { id: "src", label: "내 저장소들", status: "missing" },
+            { id: "work", label: "회사", status: "unchecked" },
+          ],
+        }),
+      ],
+    });
+    renderRunnersPage();
+    const dialog = await openAdd();
+    await waitFor(() => expect(fsCalls(server).at(-1)?.url).toContain("rootId=work&relPath="));
+    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(fsCalls(server).some((c) => c.url.includes("rootId=src"))).toBe(false);
+  });
+
+  it("고를 루트가 하나도 없으면 「프로젝트 추가」가 잠긴다", async () => {
+    stub({
+      runners: [
+        runnerOf(1, {
+          roots: [
+            { id: "src", label: "내 저장소들", status: "not_directory" },
+            { id: "work", label: "회사", status: "outside_ceiling" },
+          ],
+        }),
+      ],
+    });
+    renderRunnersPage();
+    const card = await screen.findByRole("article", { name: "러너-1" });
+    expect(within(card).getByRole("button", { name: "프로젝트 추가" })).toBeDisabled();
+  });
+});
+
 describe("프로젝트 추가 — 이름 거절", () => {
   it("서버가 이름을 거절하면(400 field: label) 이름 규칙 문구 — 경로 문구가 아니다", async () => {
     stub({ create: () => apiErr(400, "VALIDATION", "label too long", { field: "label" }) });

@@ -71,6 +71,7 @@ describe("loadRunnerConfig", () => {
         maxPermissionMode: "default",
         disallowedTools: [],
         allowedToolsCeiling: null,
+        allowOutsideWorkdir: false,
       },
     });
   });
@@ -177,8 +178,8 @@ describe("loadRunnerConfig", () => {
     expect(e.message).toContain("programs.claude.maxPermissionMode");
   });
 
-  it("작업 디렉터리 밖 허용 상한 — 적지 않으면 없음(막힘), 불리언만 받는다", () => {
-    expect(load(baseConfig).config.programs.claude?.allowOutsideWorkdir).toBeUndefined();
+  it("작업 디렉터리 밖 허용 상한 — 적지 않으면 막힘, 불리언만 받는다", () => {
+    expect(load(baseConfig).config.programs.claude?.allowOutsideWorkdir).toBe(false);
     const opened = load({
       ...baseConfig,
       programs: { claude: { configDir: "~/c", allowOutsideWorkdir: true } },
@@ -310,6 +311,146 @@ describe("loadRunnerConfig", () => {
     );
     expect(e.message).toMatch(/--config/);
     expect(e.message).not.toContain("/nope");
+  });
+});
+
+describe("천장 — 옛 모양은 전체가 천장, 새 모양은 ceiling 묶음만(러너 설정 앱 스펙)", () => {
+  it("legacy file is read as a full ceiling", () => {
+    // 사용자 맥 모양 — 최상위 roots·programs.claude 에 auto·밖 접근 허용
+    const loaded = load(
+      {
+        serverUrl: "https://chat.example.com",
+        tokenFile: "~/.dodok-runner/token",
+        roots: [{ id: "src", path: "~/src", label: "내 저장소" }],
+        programs: { claude: { maxPermissionMode: "auto", allowOutsideWorkdir: true } },
+      },
+      { env: {}, extra: { "/home/u/.dodok-runner/token": { content: TOKEN, mode: 0o100600 } } },
+    );
+    expect(loaded.legacy).toBe(true);
+    expect(loaded.ceiling).toEqual({
+      roots: [{ id: "src", path: "/home/u/src", label: "내 저장소" }],
+      appMcp: "http",
+      appMcpCommands: null,
+      programs: {
+        claude: {
+          maxPermissionMode: "auto",
+          disallowedTools: [],
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: true,
+        },
+      },
+    });
+    // 앱 설정을 받기 전의 실효값은 지금까지와 같다
+    expect(loaded.config.roots).toEqual([{ id: "src", path: "/home/u/src", label: "내 저장소" }]);
+    expect(loaded.config.programs.claude).toEqual({
+      maxPermissionMode: "auto",
+      disallowedTools: [],
+      allowedToolsCeiling: null,
+      allowOutsideWorkdir: true,
+    });
+    expect(loaded.config.tokenFile).toBe("/home/u/.dodok-runner/token");
+  });
+
+  it("legacy omitted security fields are ceilings", () => {
+    const { ceiling } = load({ serverUrl: "https://chat.example.com", roots: [], programs: { claude: {} } });
+    // 적지 않은 보안 칸은 스키마 기본값이 천장 — 적지 않은 프로그램(codex…)은 programs 에 없어 금지
+    expect(ceiling).toEqual({
+      roots: [],
+      appMcp: "http",
+      appMcpCommands: null,
+      programs: {
+        claude: {
+          maxPermissionMode: "default",
+          disallowedTools: [],
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: false,
+        },
+      },
+    });
+    // 보안과 무관한 칸은 적었을 때만 천장
+    const written = load({ ...baseConfig, maxConcurrentRuns: 2, browse: false }).ceiling;
+    expect([written?.maxConcurrentRuns, written?.browse]).toEqual([2, false]);
+  });
+
+  it("new file without ceiling has no ceiling", () => {
+    const loaded = load({
+      serverUrl: "https://chat.example.com",
+      programs: { claude: { configDir: "~/.dodok-runner/claude" } },
+    });
+    expect(loaded.legacy).toBe(false);
+    expect(loaded.ceiling).toBeNull();
+    // 받기 전 실효값 — 안전한 기본값, 루트 없음. 머신 값(configDir)은 그대로
+    expect(loaded.config).toMatchObject({
+      roots: [],
+      maxConcurrentRuns: 3,
+      browse: true,
+      appMcp: "http",
+      remoteUpdate: true,
+      botsDir: "/home/u/.dodok-runner/bots",
+      programs: {
+        claude: {
+          configDir: "/home/u/.dodok-runner/claude",
+          maxPermissionMode: "default",
+          disallowedTools: [],
+          allowedToolsCeiling: null,
+        },
+      },
+    });
+    expect(loaded.config.programs.claude?.allowOutsideWorkdir).toBeFalsy();
+  });
+
+  it("새 모양 ceiling — 적은 칸만, 루트는 realpath, 적은 프로그램만", () => {
+    const loaded = load(
+      {
+        serverUrl: "https://chat.example.com",
+        ceiling: {
+          roots: [{ id: "src", path: "~/src" }],
+          programs: { claude: { maxPermissionMode: "acceptEdits" } },
+        },
+      },
+      { extra: { "/home/u/src": { dir: true, realpath: "/Volumes/d/src" } } },
+    );
+    expect(loaded.legacy).toBe(false);
+    expect(loaded.ceiling).toEqual({
+      roots: [{ id: "src", path: "/Volumes/d/src", label: "src" }],
+      programs: { claude: { maxPermissionMode: "acceptEdits" } },
+    });
+    expect(loaded.config.programs.claude?.maxPermissionMode).toBe("acceptEdits");
+    expect(loaded.config.roots).toEqual([{ id: "src", path: "/Volumes/d/src", label: "src" }]);
+  });
+
+  it("ceiling.roots [] forbids roots", () => {
+    const loaded = load({ serverUrl: "https://chat.example.com", ceiling: { roots: [] } });
+    expect(loaded.ceiling).toEqual({ roots: [] });
+    const none = load({ serverUrl: "https://chat.example.com", ceiling: {} });
+    expect(none.ceiling).toEqual({});
+    expect(none.ceiling && "roots" in none.ceiling).toBe(false);
+  });
+
+  it("새 모양 ceiling 의 없는 루트 — 키 경로와 라벨만", () => {
+    const e = errorOf(() =>
+      load({
+        serverUrl: "https://chat.example.com",
+        ceiling: { roots: [{ id: "g", path: "~/gone", label: "gone" }] },
+      }),
+    );
+    expect(e.message).toContain("ceiling.roots[0].path");
+    expect(e.message).not.toContain("/home/u");
+  });
+
+  it("mixed shapes rejected", () => {
+    const e = errorOf(() => load({ ...baseConfig, ceiling: {} }));
+    expect(e.message).toContain("ceiling");
+    expect(e.message).toContain("roots");
+    // 새 모양에 옛 최상위 실행 키 — strict 가 거절한다
+    expect(errorOf(() => load({ serverUrl: "https://chat.example.com", browse: false })).message).toContain(
+      "browse",
+    );
+    expect(
+      errorOf(() =>
+        load({ serverUrl: "https://chat.example.com", programs: { claude: { maxPermissionMode: "auto" } } }),
+      ).message,
+    ).toContain("programs.claude");
   });
 });
 

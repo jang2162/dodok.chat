@@ -758,6 +758,25 @@ export const runnerTokens = sqliteTable(
 );
 
 /**
+ * 앱의 러너 설정(러너 설정 앱 스펙) — 러너(토큰 행)마다 한 줄, 서버가 정본이다. version 은 저장마다 1 씩 오르고 러너는 지금보다 큰
+ * 것만 적용한다. updatedBy 가 null 이면 사람이 저장한 적 없는 설정(처음 붙을 때 서버가 만든 것)이다
+ */
+export const runnerSettings = sqliteTable("runner_settings", {
+  runnerTokenId: text("runner_token_id")
+    .primaryKey()
+    .references(() => runnerTokens.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  settingsJson: text("settings_json").notNull(),
+  updatedAt: ts("updated_at").notNull(),
+  updatedBy: text("updated_by").references(() => users.id),
+  // 이 러너에서 이미 본 천장 루트 id(JSON 배열) — 처음 보는 천장 루트만 앱 설정에 더해, 사람이 지운 것을 되살리지 않는다
+  seenCeilingRootIdsJson: text("seen_ceiling_root_ids_json").notNull().default("[]"),
+  // 러너가 마지막으로 알린 머신 천장 보기(RunnerCeilingView JSON — 루트는 id·라벨뿐, 경로 없음). 천장이 없으면 null. 러너가 꺼진 동안
+  // 화면·저장이 천장 루트를 둔 러너인지 이것으로 가른다(경로 모양 루트를 받지 않는다)
+  ceilingJson: text("ceiling_json"),
+});
+
+/**
  * 러너 프로젝트(러너 일반화 스펙 5장) — 러너 하나(토큰 행)의 루트 안 디렉터리. 호스트 경로는 저장하지 않는다: 루트 id 와 그 안의
  * 상대 경로뿐이고, 러너가 런마다 realpath 로 루트 안인지 다시 본다. 보관해도 행과 그 에이전트는 남는다(런도 돈다 — 스펙 8장)
  */

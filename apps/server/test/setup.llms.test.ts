@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { RunnerConfig } from "../../../packages/claude-runner/src/config";
+import { RunnerConfigFile } from "../../../packages/claude-runner/src/config";
 import { llmsHandoffLine } from "../../web/src/features/setup/llms";
 import { runnerConfigExample } from "../../web/src/features/setup/runnerConfig";
 import type { App } from "../src/app";
@@ -161,7 +161,7 @@ describe("GET /llms.txt — 노드 설치 안내서", () => {
 
   // 계획 판정 PS6 — 안내서의 명령·키가 플러그인·러너 코드와 어긋나면 노드의 AI 가 망가진 설정을 만든다
   // 플러그인 계정 키 대조는 설치 스크립트가 맡는다(test/setup.plugin-install-script.test.ts — 플러그인 설정 스키마로 파싱)
-  it("대조: Gateway 절은 설치 스크립트를 가리키고, 러너 설정은 RunnerConfig 를 그대로 지난다", async () => {
+  it("대조: Gateway 절은 설치 스크립트를 가리키고, 러너 설정 예시 둘은 RunnerConfigFile 을 그대로 지난다", async () => {
     const body = (await get("10.0.0.2")).body;
     const gateway = section(body, "OpenClaw Gateway 호스트");
     expect(gateway).toContain(`https://chat.example.com${PLUGIN_INSTALL_SCRIPT_PATH}`);
@@ -174,16 +174,18 @@ describe("GET /llms.txt — 노드 설치 안내서", () => {
 
     const runner = section(body, "러너 머신");
     expect(runner).toMatch(/「＋ 연결 추가」[^\n]*「러너」[^\n]*「새 러너 토큰 발급」/);
-    const [config] = jsonBlocks(runner);
-    const parsed = RunnerConfig.safeParse(config);
+    // 기본은 천장 없음 — 머신 값 둘뿐이고 루트·권한 상한은 앱에서 정한다. 천장 꼴은 사람이 원할 때만 쓰는 둘째 예시
+    const [config, withCeiling] = jsonBlocks(runner);
+    const parsed = RunnerConfigFile.safeParse(config);
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
-    expect(Object.keys(config as object)).toEqual(
-      expect.arrayContaining(["serverUrl", "tokenFile", "roots", "programs"]),
-    );
+    expect(Object.keys(config as object).sort()).toEqual(["serverUrl", "tokenFile"]);
     expect((config as { serverUrl: string }).serverUrl).toBe("https://chat.example.com");
+    const ceiling = RunnerConfigFile.safeParse(withCeiling);
+    expect(ceiling.success, JSON.stringify(ceiling.error?.issues)).toBe(true);
+    expect(ceiling.data?.ceiling?.roots?.[0]?.label).toBe("내 저장소들");
     // 기본은 평소 claude 로그인 — 예시에 configDir 이 없다(전용 로그인을 원할 때만 적는다)
-    expect(parsed.data?.programs.claude).toBeDefined();
-    expect(parsed.data?.programs.claude?.configDir).toBeUndefined();
+    expect(ceiling.data?.programs).toBeUndefined();
+    expect(runner.indexOf("보안 천장")).toBeLessThan(runner.indexOf('"ceiling"'));
     expect(runner).toContain("npm i -g @dodok/runner");
     expect(runner).not.toContain("runner.tgz");
   });
@@ -766,12 +768,15 @@ describe("설치 파일을 발급 토큰으로 받기 [Review Focus 5]", () => {
 
 // 웹 연결 페이지·발급 대화상자의 설정 예시도 같은 스키마를 지나야 한다 — 러너 스키마(strict)가 바뀌면 조용히 어긋나지 않게
 describe("웹 러너 설정 예시", () => {
-  it("runnerConfigExample 의 결과가 러너 RunnerConfig 를 그대로 지난다", () => {
+  it("runnerConfigExample 의 결과가 러너 RunnerConfigFile 을 그대로 지난다 — 천장 없는 기본 꼴", () => {
     const config: unknown = JSON.parse(
       runnerConfigExample({ serverUrl: "https://chat.example.com", tokenFile: "~/.dodok-runner/token" }),
     );
-    const parsed = RunnerConfig.safeParse(config);
+    const parsed = RunnerConfigFile.safeParse(config);
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
-    expect(parsed.data?.roots[0]?.label).toBe("내 저장소들");
+    expect(parsed.data).toEqual({
+      serverUrl: "https://chat.example.com",
+      tokenFile: "~/.dodok-runner/token",
+    });
   });
 });

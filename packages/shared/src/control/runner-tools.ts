@@ -15,9 +15,12 @@ import type { ControlTool } from "./tools";
 // 연결(러너 토큰)에서 정한다. 입력은 같은 REST 본문 스키마에서 꺼내되 권한을 올리는 필드(mcpServers·mcpAutoAllow·builtinTools·
 // sessionDefaults.permissionMode)는 뺀다(T14 — 그 넷은 사람이 웹에서만). 역할 요구·확인 카드는 CONTROL_TOOLS 와 같은 규칙이다
 
-/** 러너 머신의 로컬 설정은 못 바꾼다는 것(T10) — 「루트를 더해 줘」 같은 요청에 봇이 사람에게 안내하게 */
+/**
+ * 러너의 실행 설정과 머신의 설정 파일은 못 바꾼다는 것(T10) — 「루트를 더해 줘」 같은 요청에 봇이 사람에게 안내하게. 루트·프로그램·권한
+ * 상한은 사람이 앱의 러너 상세 「실행 설정」에서 바꾸고, 설정 파일에는 연결 정보·원격 업데이트·선택적 보안 천장만 남는다
+ */
 export const RUNNER_CONTROL_LOCAL_NOTICE =
-  "These tools only change what the dodok app knows about this bot's own runner. They cannot change the runner machine's local config file (allowed roots, programs, permission ceiling, app MCP policy, remote update) — when asked for that, tell the person to edit config.json on the runner machine and restart the runner.";
+  "These tools only change what the dodok app knows about this bot's own runner. They cannot change the runner's run settings (roots, programs, permission ceilings, app MCP policy, concurrency, browsing) — a person changes those in the dodok app on the runner's detail page under 실행 설정 (run settings); when asked for that, tell the person to do it there. They also cannot change the runner machine's config.json, which only holds the connection, remote update and an optional security ceiling set by the machine owner.";
 
 function tool<const N extends string, I extends z.ZodObject>(
   t: { name: N; input: I } & Omit<ControlTool<I>, "name" | "input">,

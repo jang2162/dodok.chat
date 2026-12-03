@@ -238,7 +238,7 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
     expect(failed.status).toBe("error");
     const card = await ceilingCard(log, failed.id);
     expect(card.bodyMd).toBe(
-      `@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(${item}) — 러너 머신의 설정을 확인하세요`,
+      `@coder 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다(${item}) — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요`,
     );
     const before = ctx.runner.runStarts.length;
     await restore();

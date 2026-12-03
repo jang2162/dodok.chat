@@ -1,4 +1,11 @@
-import type { RunnerFsListing, RunnerProject, RunnerSummary } from "@dodok/shared";
+import type {
+  RunnerFsListing,
+  RunnerProject,
+  RunnerSettings,
+  RunnerCeilingView,
+  RunnerSettingsReport,
+  RunnerSummary,
+} from "@dodok/shared";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/http";
 import { qk } from "@/api/queries";
@@ -44,5 +51,29 @@ export const useRunnerFs = (runnerId: string, rootId: string, relPath: string, e
     staleTime: Infinity,
     retry: false,
     refetchOnReconnect: false,
+    meta: { silent: true },
+  });
+
+/** `GET /runners/:id/settings` 의 응답 — version 0 은 아직 저장한 적 없음(settings 는 기본값), report 는 러너가 붙어 있을 때만 */
+export type RunnerSettingsView = {
+  version: number;
+  settings: RunnerSettings;
+  report: RunnerSettingsReport | null;
+  /** 머신 천장 보기 — report 가 있으면 그 ceiling, 꺼진 러너면 서버가 저장한 마지막 것(천장이 없으면 null, 옛 서버는 싣지 않는다) */
+  ceiling?: RunnerCeilingView | null;
+  /** 러너가 앱 설정을 받는 판인가(능력 appSettings) — 옛 러너면 false */
+  supported: boolean;
+  connected: boolean;
+};
+
+/** 러너 설정 캐시 키 — `qk.runners()` 와 같은 ["runners"] 아래 */
+export const runnerSettingsKey = (runnerId: string) => ["runners", "settings", runnerId] as const;
+
+/** 앱의 러너 설정(러너 설정 앱 스펙) — 그 러너의 주인·admin 이상만(서버 403). 실패는 카드가 그린다(`silent`) */
+export const useRunnerSettings = (runnerId: string) =>
+  useQuery({
+    queryKey: runnerSettingsKey(runnerId),
+    queryFn: () => api<RunnerSettingsView>("GET", `/runners/${runnerId}/settings`),
+    retry: false,
     meta: { silent: true },
   });
