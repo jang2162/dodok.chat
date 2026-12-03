@@ -24,6 +24,8 @@ import {
   type RunnerPathCheck,
   type RunnerPathCheckResult,
   type RunnerSettingsApply,
+  type RunnerHello,
+  RUNNER_PROTOCOL,
   type RunnerSettingsReport,
 } from "@dodok/shared";
 import { Server } from "socket.io";
@@ -35,6 +37,7 @@ import {
   type RunnerAdapter,
   type RunnerAdapterOptions,
   type RunnerAgentDefinition,
+  firstRunnerSettings,
 } from "../src";
 import { FRAME_BUCKET, RUN_FREE_APPROVALS } from "../src/runner-adapter";
 import { connectRunner, type FakeRunner } from "./helpers/fake-runner-client";
@@ -3252,5 +3255,48 @@ describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.c
     });
     expect((await rejection(h.adapter.pathCheck(RUNNER_A_CONNECTION, { path: "" }))).code).toBe("VALIDATION");
     expect(asked).toEqual([{ path: "~/code" }, { path: "/etc/hosts" }]);
+  });
+});
+
+describe("firstRunnerSettings — 앱 설정 행이 없는 러너의 첫 값", () => {
+  const hello: RunnerHello = {
+    runnerProtocol: RUNNER_PROTOCOL,
+    runnerVersion: "0.9.0",
+    sdkVersion: "0.3.283",
+    bundleSha256: null,
+    capabilities: ["appSettings", "appSettingsCeiling"],
+    roots: [{ id: "src", label: "내 저장소들" }],
+    browse: false,
+    programs: [
+      {
+        program: "claude",
+        available: true,
+        auth: "ok",
+        capabilities: [],
+        ceiling: {
+          maxPermissionMode: "bypassPermissions",
+          allowedToolsCeiling: null,
+          appMcp: "all",
+          appMcpCommands: null,
+          allowOutsideWorkdir: true,
+        },
+      },
+    ],
+  };
+
+  it("머신 천장이 있으면 hello 값(천장)을 옮기고 그 루트를 천장 보기로", () => {
+    const first = firstRunnerSettings(hello);
+    expect(first.ceiling).toEqual({ roots: [{ id: "src", label: "내 저장소들" }] });
+    expect(first.settings.roots).toEqual([
+      { id: "src", label: "내 저장소들", source: { kind: "ceiling", ceilingRootId: "src", relPath: "" } },
+    ]);
+    expect(first.settings.programs.claude?.maxPermissionMode).toBe("bypassPermissions");
+  });
+
+  it("천장이 없으면 hello 값(캐시의 실효값)을 천장으로 오인하지 않고 안전한 기본값", () => {
+    expect(firstRunnerSettings({ ...hello, capabilities: ["appSettings"] })).toEqual({
+      settings: DEFAULT_RUNNER_SETTINGS,
+      ceiling: null,
+    });
   });
 });

@@ -22,6 +22,7 @@ import { io, type Socket } from "socket.io-client";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
 import {
+  getRunnerCeilingView,
   getRunnerSettings,
   reconcileRunnerSettings,
   saveRunnerSettings,
@@ -33,13 +34,16 @@ import { insertRunnerToken, seedConversation } from "./helpers/seed";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 20_000 });
 
-/** 사용자 맥 모양의 옛 설정 파일 러너 — 루트 둘, claude 상한 acceptEdits·도구 상한, 둘러보기 끔, 앱 MCP all */
+/**
+ * 사용자 맥 모양의 옛 설정 파일 러너 — 루트 둘, claude 상한 acceptEdits·도구 상한, 둘러보기 끔, 앱 MCP all. 옛 모양 파일은 전부
+ * 천장이라 appSettingsCeiling 을 싣는다
+ */
 const LEGACY_HELLO: RunnerHello = {
   runnerProtocol: RUNNER_PROTOCOL,
   runnerVersion: "0.9.0",
   sdkVersion: "0.3.283",
   bundleSha256: null,
-  capabilities: ["threads", "appSettings"],
+  capabilities: ["threads", "appSettings", "appSettingsCeiling"],
   roots: [
     { id: "src", label: "내 저장소들" },
     { id: "work", label: "회사" },
@@ -110,6 +114,34 @@ describe("러너 설정 저장소", () => {
     });
     // 두 번째 hello(루트가 달라도)는 seed 하지 않는다 — 천장 루트를 따라 넣는 것은 보고(reconcile)의 몫
     expect(seedRunnerSettings(app.db, id, { ...LEGACY_HELLO, roots: [] })).toEqual(seeded);
+  });
+
+  it("seed without ceiling capability uses safe defaults", () => {
+    // 천장 없는 러너의 hello 루트·상한은 캐시(앱 설정)의 실효값 — 행이 없는 서버(예: 이 기능 전 백업 복원)가 천장으로 오인하면 루트가
+    // 전부 「루트 없음」인 ceiling 모양이 되고 넓힌 상한이 첫 값이 된다
+    const id = runner();
+    const hello: RunnerHello = { ...LEGACY_HELLO, capabilities: ["threads", "appSettings"] };
+    expect(seedRunnerSettings(app.db, id, hello)).toEqual({ version: 1, settings: DEFAULT_RUNNER_SETTINGS });
+    expect(getRunnerCeilingView(app.db, id)).toBeNull();
+    // 본 천장 루트도 없다 — 나중에 천장이 생기면 그 루트를 처음 보는 것으로 따라 넣는다
+    const next = reconcileRunnerSettings(
+      app.db,
+      id,
+      report({ ceiling: { roots: [{ id: "src", label: "s" }] } }),
+    );
+    expect(next?.settings.roots.map((r) => r.id)).toEqual(["src"]);
+    expect(getRunnerCeilingView(app.db, id)).toEqual({ roots: [{ id: "src", label: "s" }] });
+  });
+
+  it("보고마다 천장 보기를 적고, 천장이 사라지면 지운다", () => {
+    const id = runner();
+    seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    expect(getRunnerCeilingView(app.db, id)).toEqual({ roots: LEGACY_HELLO.roots });
+    const view: RunnerCeilingView = { roots: LEGACY_HELLO.roots, browse: false };
+    reconcileRunnerSettings(app.db, id, report({ ceiling: view }));
+    expect(getRunnerCeilingView(app.db, id)).toEqual(view);
+    expect(reconcileRunnerSettings(app.db, id, report({ hasCeiling: false, ceiling: null }))).toBeNull();
+    expect(getRunnerCeilingView(app.db, id)).toBeNull();
   });
 
   it("사람이 고치지 않은 첫 값은 첫 보고의 천장 보기로 맞춘다 — 금지 도구·동시 실행 수·켤 수 있는 프로그램까지", () => {
@@ -259,6 +291,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
       version: 0,
       settings: DEFAULT_RUNNER_SETTINGS,
       report: null,
+      ceiling: null,
       supported: false,
       connected: false,
     });
@@ -300,6 +333,73 @@ describe("REST /api/v1/runners/:id/settings", () => {
     expect(stale.statusCode, stale.body).toBe(409);
     expect((stale.json() as { code: string }).code).toBe("CONFLICT");
     expect(getRunnerSettings(app.db, id)?.version).toBe(2);
+  });
+
+  it("offline runner with ceiling roots rejects path-shaped roots", async () => {
+    // 천장 루트를 둔 러너가 꺼져 있다 — report 는 없지만 마지막으로 알린 천장 보기가 남아 화면이 천장 루트 고르기를 띄우고, 서버도
+    // 새 경로 모양 루트(호스트 절대 경로)를 받지 않는다
+    const id = insertRunnerToken(app.db, app.workspaceId);
+    seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    const before = (await get(owner, id)).json() as {
+      version: number;
+      settings: RunnerSettings;
+      report: unknown;
+      ceiling: RunnerCeilingView | null;
+      connected: boolean;
+    };
+    expect(before).toMatchObject({ report: null, connected: false, ceiling: { roots: LEGACY_HELLO.roots } });
+    const pathRoot = { id: "new-1", label: "홈", source: { kind: "path", path: "/Users/me/code" } };
+    const rejected = await put(owner, id, {
+      baseVersion: before.version,
+      settings: { ...before.settings, roots: [...before.settings.roots, pathRoot] },
+    });
+    expect(rejected.statusCode, rejected.body).toBe(400);
+    expect(rejected.json()).toMatchObject({ code: "VALIDATION", details: { reason: "ceiling_roots" } });
+    expect(getRunnerSettings(app.db, id)?.settings.roots.map((r) => r.source.kind)).toEqual([
+      "ceiling",
+      "ceiling",
+    ]);
+    // 천장 루트 안의 하위 디렉터리는 받는다
+    const sub = {
+      id: "new-2",
+      label: "앱",
+      source: { kind: "ceiling", ceilingRootId: "src", relPath: "app" },
+    };
+    const ok = await put(owner, id, {
+      baseVersion: before.version,
+      settings: { ...before.settings, roots: [...before.settings.roots, sub] },
+    });
+    expect(ok.statusCode, ok.body).toBe(200);
+  });
+
+  it("천장 루트가 생기기 전에 저장한 경로 루트는 그대로 두고 저장할 수 있다", async () => {
+    const id = insertRunnerToken(app.db, app.workspaceId);
+    const first = await put(owner, id, {
+      baseVersion: 0,
+      settings: {
+        ...DEFAULT_RUNNER_SETTINGS,
+        roots: [{ id: "x", label: "홈", source: { kind: "path", path: "~/code" } }],
+      },
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    reconcileRunnerSettings(app.db, id, report({ ceiling: { roots: [{ id: "src", label: "s" }] } }));
+    const cur = getRunnerSettings(app.db, id)!;
+    const keep = await put(owner, id, {
+      baseVersion: cur.version,
+      settings: { ...cur.settings, maxConcurrentRuns: 2 },
+    });
+    expect(keep.statusCode, keep.body).toBe(200);
+    // 같은 id 의 경로를 바꾸는 것도 새 경로라 거절
+    const moved = await put(owner, id, {
+      baseVersion: cur.version + 1,
+      settings: {
+        ...cur.settings,
+        roots: cur.settings.roots.map((r) =>
+          r.source.kind === "path" ? { ...r, source: { kind: "path", path: "/etc" } } : r,
+        ),
+      },
+    });
+    expect(moved.statusCode, moved.body).toBe(400);
   });
 
   it("member 는 남의 러너를 보지도 고치지도 못하고(403), 없는 러너는 404", async () => {

@@ -1678,6 +1678,24 @@ export function settingsFromHello(hello: RunnerHello): RunnerSettings {
 }
 
 /**
+ * 앱 설정 행이 없는 러너가 처음 붙었을 때의 첫 값과 그때 아는 천장 보기. 머신 천장이 있는 러너(능력 appSettingsCeiling — 옛 설정 파일
+ * 포함)는 hello 값이 천장이라 settingsFromHello 로 옮기고 그 루트를 천장 루트로 본다. 천장이 없는 러너의 hello 값은 그 러너가 캐시한 앱
+ * 설정의 실효값이라(예: 이 기능 전 백업으로 서버 DB 를 되돌렸다) 천장으로 오인하지 않고 안전한 기본값으로 시작한다 — 루트는 앱에서 다시
+ * 더한다(러너 설정 앱 스펙 「빌더 검토로 정한 것」 1)
+ */
+export function firstRunnerSettings(hello: RunnerHello): {
+  settings: RunnerSettings;
+  ceiling: RunnerCeilingView | null;
+} {
+  if (!hello.capabilities.includes("appSettingsCeiling"))
+    return { settings: DEFAULT_RUNNER_SETTINGS, ceiling: null };
+  return {
+    settings: settingsFromHello(hello),
+    ceiling: { roots: hello.roots.map((r) => ({ id: r.id, label: r.label })) },
+  };
+}
+
+/**
  * 천장 루트 가운데 앱 설정에 없는 것을 「천장 루트 그대로」로 더한다(스펙 「빌더 검토로 정한 것」 4 — 지우지는 않는다). 더할 것이
  * 없으면 같은 객체
  */

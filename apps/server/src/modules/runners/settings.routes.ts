@@ -6,6 +6,7 @@
 import {
   DEFAULT_RUNNER_SETTINGS,
   Id,
+  type RunnerCeilingView,
   RunnerPathCheck,
   type RunnerPathCheckResult,
   type RunnerSettings,
@@ -30,7 +31,7 @@ import type { Limits } from "../ops/limits";
 import type { OpsService } from "../ops/service";
 import { KeyedLimiter } from "../ops/ratelimit";
 import { runnerRowOf } from "./projects.routes";
-import { getRunnerSettings, saveRunnerSettings } from "./settings";
+import { getRunnerCeilingView, getRunnerSettings, saveRunnerSettings } from "./settings";
 
 /** 서버가 쓰는 러너 어댑터의 몫 — 러너 어댑터가 없으면 null(러너가 늘 꺼진 것처럼 보인다) */
 export type RunnerSettingsApi = Pick<
@@ -52,12 +53,14 @@ export type RunnerSettingsRouteContext = {
 
 /**
  * GET·PUT 의 응답. version 0 은 아직 설정이 없다(settings 는 새 러너의 첫 값). report 는 붙은 러너가 마지막으로 알린 실효 판정(끊기면
- * null). supported 는 붙은 러너면 능력 appSettings, 꺼진 러너면 저장된 설정이 있는가(앱 설정을 받는 러너가 붙었거나 누가 저장했다)
+ * null). supported 는 붙은 러너면 능력 appSettings, 꺼진 러너면 저장된 설정이 있는가(앱 설정을 받는 러너가 붙었거나 누가 저장했다).
+ * ceiling 은 머신 천장 보기 — report 가 있으면 그 ceiling, 없으면(꺼짐) 러너가 마지막으로 알린 것(서버에 저장). 천장이 없으면 null
  */
 export type RunnerSettingsView = {
   version: number;
   settings: RunnerSettings;
   report: RunnerSettingsReport | null;
+  ceiling: RunnerCeilingView | null;
   supported: boolean;
   connected: boolean;
 };
@@ -94,10 +97,12 @@ export function registerRunnerSettingsRoutes(
   const viewOf = (id: string, report: RunnerSettingsReport | null): RunnerSettingsView => {
     const stored = getRunnerSettings(ctx.db, id);
     const connected = (ctx.runners?.runnerInfo(id) ?? null) !== null;
+    const live = connected ? (report ?? ctx.runners?.settingsReport(id) ?? null) : null;
     return {
       version: stored?.version ?? 0,
       settings: stored?.settings ?? DEFAULT_RUNNER_SETTINGS,
-      report: connected ? (report ?? ctx.runners?.settingsReport(id) ?? null) : null,
+      report: live,
+      ceiling: live ? live.ceiling : getRunnerCeilingView(ctx.db, id),
       supported: connected ? capable(id) : stored !== undefined,
       connected,
     };

@@ -176,7 +176,8 @@ function SettingsBody({
   }, [view.version]);
 
   const report = view.report;
-  const ceiling = report?.ceiling ?? null;
+  // 러너가 꺼져 report 가 없으면 서버가 저장해 둔 마지막 천장 보기로 — 천장 루트를 둔 러너에 경로 입력을 띄우지 않는다
+  const ceiling = report ? report.ceiling : (view.ceiling ?? null);
   const clipped = new Set(report?.clipped ?? []);
   const statusOf = (id: string) => report?.roots.find((r) => r.id === id)?.status;
 
@@ -224,7 +225,7 @@ function SettingsBody({
   return (
     <form className="flex flex-col gap-4 text-sm" onSubmit={submit} aria-label="러너 설정">
       {!view.supported && <p className="text-muted-foreground">{UNSUPPORTED}</p>}
-      {report?.hasCeiling && ceiling && <CeilingSummary ceiling={ceiling} />}
+      {ceiling && <CeilingSummary ceiling={ceiling} />}
       <fieldset disabled={!editable || save.isPending} className="flex min-w-0 flex-col gap-4">
         <section className="flex flex-col gap-2">
           <h3 className="font-medium">루트</h3>

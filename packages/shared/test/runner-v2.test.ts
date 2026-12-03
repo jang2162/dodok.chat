@@ -577,8 +577,9 @@ describe("러너 설정 — 앱이 정본, 러너가 천장과 겹친다(러너 
     expect(RunnerPathCheckResult.safeParse({ ok: false, reason: "nope" }).success).toBe(false);
   });
 
-  it("능력 appSettings·서버 기능 runnerSettings", () => {
+  it("능력 appSettings·appSettingsCeiling·서버 기능 runnerSettings", () => {
     expect(RunnerCapability.safeParse("appSettings").success).toBe(true);
+    expect(RunnerCapability.safeParse("appSettingsCeiling").success).toBe(true);
     expect(RUNNER_SERVER_FEATURES).toContain("runnerSettings");
   });
 

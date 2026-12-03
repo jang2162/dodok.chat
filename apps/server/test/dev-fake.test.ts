@@ -222,6 +222,9 @@ describe("fakeAgentScript", () => {
     expect(caps("limited")).not.toContain("headerTimeZone");
     expect(caps("limited")).not.toContain("outOfScope");
     expect(DEV_FAKE_PLUGIN_HELLO.capabilities).toContain("outOfScope");
+    // 머신 천장 — 제한 러너만 있다(hello 의 루트·상한이 천장 값)
+    expect(caps("limited")).toContain("appSettingsCeiling");
+    expect(caps("main")).not.toContain("appSettingsCeiling");
   });
 
   const owner: Author = { type: "user", handle: "owner" };

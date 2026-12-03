@@ -131,6 +131,7 @@ describe("/runner 상수(P1)", () => {
       "headerTimeZone",
       "outOfScope",
       "appSettings",
+      "appSettingsCeiling",
     ]);
   });
 });

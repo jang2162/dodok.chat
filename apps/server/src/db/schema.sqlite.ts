@@ -771,6 +771,9 @@ export const runnerSettings = sqliteTable("runner_settings", {
   updatedBy: text("updated_by").references(() => users.id),
   // 이 러너에서 이미 본 천장 루트 id(JSON 배열) — 처음 보는 천장 루트만 앱 설정에 더해, 사람이 지운 것을 되살리지 않는다
   seenCeilingRootIdsJson: text("seen_ceiling_root_ids_json").notNull().default("[]"),
+  // 러너가 마지막으로 알린 머신 천장 보기(RunnerCeilingView JSON — 루트는 id·라벨뿐, 경로 없음). 천장이 없으면 null. 러너가 꺼진 동안
+  // 화면·저장이 천장 루트를 둔 러너인지 이것으로 가른다(경로 모양 루트를 받지 않는다)
+  ceilingJson: text("ceiling_json"),
 });
 
 /**

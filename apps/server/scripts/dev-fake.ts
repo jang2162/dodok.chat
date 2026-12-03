@@ -540,7 +540,14 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
     token: DEV_FAKE_LIMITED_RUNNER_TOKEN,
     label: DEV_FAKE_LIMITED_RUNNER_LABEL,
     hello: {
-      capabilities: [...fakeRunnerHello().capabilities, "remoteUpdate", "remoteUpdateOff", "appSettings"],
+      // 머신 천장이 있는 러너 — hello 의 루트·상한이 천장 값(appSettingsCeiling)
+      capabilities: [
+        ...fakeRunnerHello().capabilities,
+        "remoteUpdate",
+        "remoteUpdateOff",
+        "appSettings",
+        "appSettingsCeiling",
+      ],
       roots: [
         { id: "sandbox", label: "샌드박스" },
         { id: "src", label: "내 저장소들" },

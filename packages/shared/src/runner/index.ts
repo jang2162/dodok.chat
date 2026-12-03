@@ -63,6 +63,9 @@ export const RunnerCapability = z.enum([
   // 앱의 러너 설정(러너 설정 앱 스펙) — hello 결과 settings·settings.apply·path.check 를 받고, 받은 설정을 머신 천장과 겹쳐 쓴다.
   // 없는 러너에는 서버가 설정을 보내지 않는다(옛 러너는 로컬 설정만 쓴다)
   "appSettings",
+  // 머신 천장이 있다(설정 파일 ceiling·옛 모양) — 이때만 hello 의 roots·programs[].ceiling 이 천장 값이다. 없으면 그 값은 앱 설정
+  // 캐시의 실효값이라, 앱 설정 행이 없는 서버는 hello 로 첫 설정을 만들지 않고 안전한 기본값(DEFAULT_RUNNER_SETTINGS)으로 시작한다
+  "appSettingsCeiling",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 

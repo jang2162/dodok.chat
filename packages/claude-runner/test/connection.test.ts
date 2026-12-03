@@ -2406,6 +2406,24 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
     expect(bare.server.hellos[0]!.roots).toEqual([]);
   });
 
+  it("hello carries appSettingsCeiling only with a machine ceiling", async () => {
+    // 천장이 없으면 hello 의 루트·상한은 캐시의 실효값 — 서버가 천장으로 오인하지 않게 능력을 싣지 않는다
+    const bare = await setup({
+      helloResult: NEW_SERVER,
+      settingsCache: (dirs) => ({ version: 7, settings: appSettings(dirs.root) }),
+    });
+    const ceiled = await setup({
+      helloResult: NEW_SERVER,
+      ceiling: { programs: { claude: CLAUDE_CEILING } },
+    });
+    await waitFor(() => bare.server.hellos.length === 1 && ceiled.server.hellos.length === 1);
+    expect(bare.server.hellos[0]!.capabilities).toContain("appSettings");
+    expect(bare.server.hellos[0]!.capabilities).not.toContain("appSettingsCeiling");
+    expect(ceiled.server.hellos[0]!.capabilities).toEqual(
+      expect.arrayContaining(["appSettings", "appSettingsCeiling"]),
+    );
+  });
+
   it("path.check reports missing/not_directory/outside_ceiling", async () => {
     const { server, dirs } = await setup({
       helloResult: NEW_SERVER,

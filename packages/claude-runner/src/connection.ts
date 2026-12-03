@@ -443,6 +443,9 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       ...(opts.selfUpdate ? (["remoteUpdate"] as const) : []),
       ...(opts.selfUpdate && !config.remoteUpdate ? (["remoteUpdateOff"] as const) : []),
       ...(background ? (["backgroundTasks"] as const) : []),
+      // 머신 천장이 있다 — hello 의 루트·상한이 천장 값이다. 없으면 그 값은 캐시(앱 설정)의 실효값이라, 앱 설정 행이 없는 서버는
+      // 그것을 천장으로 오인하지 않고 안전한 기본값으로 시작한다(러너 설정 앱 스펙 「빌더 검토로 정한 것」 1)
+      ...(ceiling ? (["appSettingsCeiling"] as const) : []),
     ],
     roots: (ceiling?.roots ?? config.roots).map((r) => ({ id: r.id, label: r.label })),
     browse: config.browse,

@@ -1,4 +1,9 @@
-import { DEFAULT_RUNNER_SETTINGS, type RunnerSettings, type RunnerSettingsReport } from "@dodok/shared";
+import {
+  DEFAULT_RUNNER_SETTINGS,
+  type RunnerCeilingView,
+  type RunnerSettings,
+  type RunnerSettingsReport,
+} from "@dodok/shared";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -21,6 +26,7 @@ type View = {
   version: number;
   settings: RunnerSettings;
   report: RunnerSettingsReport | null;
+  ceiling?: RunnerCeilingView | null;
   supported: boolean;
   connected: boolean;
 };
@@ -226,6 +232,24 @@ describe("러너 설정 카드 — 루트 더하기", () => {
     await userEvent.click(within(card).getByRole("button", { name: "루트 더하기" }));
     expect(await within(card).findByText("그 경로가 러너 머신에 없습니다")).toBeInTheDocument();
     expect(within(card).queryByRole("listitem", { name: "nope" })).toBeNull();
+  });
+
+  it("offline ceiling runner offers ceiling-root picker", async () => {
+    // 꺼진 러너라 report 는 없지만 서버가 저장해 둔 천장 보기에 루트가 있다 — 경로 입력이 아니라 천장 루트 + 상대 경로
+    const server = stub({
+      view: viewOf({
+        connected: false,
+        report: null,
+        ceiling: { roots: [{ id: "src", label: "내 저장소들" }] },
+      }),
+    });
+    const card = await renderCard();
+    expect(within(card).queryByLabelText("루트 경로")).toBeNull();
+    expect(within(card).getByLabelText("천장 루트")).toHaveValue("src");
+    await userEvent.type(within(card).getByLabelText("상대 경로"), "app");
+    await userEvent.click(within(card).getByRole("button", { name: "루트 더하기" }));
+    expect(await within(card).findByRole("listitem", { name: "app" })).toBeInTheDocument();
+    expect(server.calls.some((c) => c.method === "POST")).toBe(false);
   });
 
   it("러너가 꺼져 있어 확인하지 못하면(ok null) 안내와 함께 더한다", async () => {

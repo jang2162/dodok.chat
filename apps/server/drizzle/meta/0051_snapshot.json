@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "383e8edc-31fc-4aac-afd2-1b53a02a1543",
+  "id": "a154a30a-2944-4c6b-aaf0-2b0c30fb47bf",
   "prevId": "470f205e-e833-4f03-89d2-ed1cded2f901",
   "tables": {
     "agent_sessions": {
@@ -3684,6 +3684,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": "'[]'"
+        },
+        "ceiling_json": {
+          "name": "ceiling_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},

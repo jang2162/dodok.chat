@@ -2,6 +2,7 @@ import type {
   RunnerFsListing,
   RunnerProject,
   RunnerSettings,
+  RunnerCeilingView,
   RunnerSettingsReport,
   RunnerSummary,
 } from "@dodok/shared";
@@ -58,6 +59,8 @@ export type RunnerSettingsView = {
   version: number;
   settings: RunnerSettings;
   report: RunnerSettingsReport | null;
+  /** 머신 천장 보기 — report 가 있으면 그 ceiling, 꺼진 러너면 서버가 저장한 마지막 것(천장이 없으면 null, 옛 서버는 싣지 않는다) */
+  ceiling?: RunnerCeilingView | null;
   /** 러너가 앱 설정을 받는 판인가(능력 appSettings) — 옛 러너면 false */
   supported: boolean;
   connected: boolean;

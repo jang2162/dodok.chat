@@ -23,7 +23,7 @@ import {
   createRunnerAdapter,
   type RunnerAdapter,
   type RunnerAdapterOptions,
-  settingsFromHello,
+  firstRunnerSettings,
   settingsWithCeiling,
   withCeilingRoots,
 } from "@dodok/runner-adapter";
@@ -787,8 +787,10 @@ function settingsStore() {
   ): Pick<RunnerAdapterOptions, "settingsFor" | "onSettingsReport"> => ({
     settingsFor: (_tokenId, hello) => {
       if (!state.stored) {
-        state.stored = { version: 1, settings: settingsFromHello(hello), pristine: true };
-        state.seenCeilingRootIds = hello.roots.map((r) => r.id);
+        // 서버 seedRunnerSettings 와 같은 갈래 — 천장 없는 러너는 안전한 기본값
+        const first = firstRunnerSettings(hello);
+        state.stored = { version: 1, settings: first.settings, pristine: true };
+        state.seenCeilingRootIds = first.ceiling?.roots?.map((r) => r.id) ?? [];
       }
       return { version: state.stored.version, settings: state.stored.settings };
     },
