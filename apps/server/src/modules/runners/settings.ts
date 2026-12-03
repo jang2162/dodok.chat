@@ -1,0 +1,134 @@
+/**
+ * 앱의 러너 설정 저장소(러너 설정 앱 스펙) — 러너(토큰 행)마다 한 줄, 서버가 정본이다. 저장마다 version 이 1 씩 오르고, 러너는 받은
+ * 설정을 머신 천장과 겹쳐 쓴다(천장 판정은 러너 — 서버 값은 믿지 않는다). 처음 붙는 러너는 hello 값으로 첫 설정을 만들고(seed), 첫
+ * 보고의 천장 보기로 다듬는다(reconcile — 사람이 아직 고치지 않았을 때만). 천장 루트가 나중에 더해지면 따라 넣는다(지우지는 않는다)
+ */
+import { randomBytes } from "node:crypto";
+import {
+  type RunnerHello,
+  RunnerSettings,
+  type RunnerSettingsApply,
+  type RunnerSettingsReport,
+} from "@dodok/shared";
+import { settingsFromHello, settingsWithCeiling, withCeilingRoots } from "@dodok/runner-adapter";
+import { eq } from "drizzle-orm";
+import type { Db } from "../../db/client";
+import { runnerSettings } from "../../db/schema.sqlite";
+import { apiError } from "../../http/errors";
+
+type Stored = RunnerSettingsApply & { updatedBy: string | null };
+
+function readRow(db: Pick<Db, "select">, tokenId: string): Stored | undefined {
+  const row = db.select().from(runnerSettings).where(eq(runnerSettings.runnerTokenId, tokenId)).get();
+  if (!row) return undefined;
+  return {
+    version: row.version,
+    settings: RunnerSettings.parse(JSON.parse(row.settingsJson)),
+    updatedBy: row.updatedBy,
+  };
+}
+
+function writeRow(db: Pick<Db, "insert">, tokenId: string, value: Stored, now: Date): RunnerSettingsApply {
+  const set = {
+    version: value.version,
+    settingsJson: JSON.stringify(value.settings),
+    updatedAt: now,
+    updatedBy: value.updatedBy,
+  };
+  db.insert(runnerSettings)
+    .values({ runnerTokenId: tokenId, ...set })
+    .onConflictDoUpdate({ target: runnerSettings.runnerTokenId, set })
+    .run();
+  return { version: value.version, settings: value.settings };
+}
+
+/** 그 러너의 앱 설정 — 없으면(한 번도 저장·seed 하지 않았다) undefined */
+export function getRunnerSettings(db: Db, tokenId: string): RunnerSettingsApply | undefined {
+  const row = readRow(db, tokenId);
+  return row && { version: row.version, settings: row.settings };
+}
+
+/** 새 루트 id — RunnerRootId 규칙([a-z0-9-]{1,32}). 이미 쓰는 id 와 겹치지 않는다 */
+function newRootId(taken: ReadonlySet<string>): string {
+  for (;;) {
+    const id = `r-${randomBytes(4).toString("hex")}`;
+    if (!taken.has(id)) return id;
+  }
+}
+
+/**
+ * 사람이 저장한다 — baseVersion(그 사람이 본 버전, 설정이 없으면 0)이 지금과 다르면 409 CONFLICT. 루트 id 는 서버가 짓는다: 지금
+ * 설정에 있는 id 는 그대로(프로젝트 rootId 가 계속 가리킨다), 없는 id 는 새 루트로 보고 새 id 를 준다
+ */
+export function saveRunnerSettings(
+  db: Db,
+  tokenId: string,
+  settings: RunnerSettings,
+  userId: string,
+  baseVersion: number,
+  now = new Date(),
+): RunnerSettingsApply {
+  return db.transaction((tx) => {
+    const current = readRow(tx, tokenId);
+    if ((current?.version ?? 0) !== baseVersion)
+      throw apiError("CONFLICT", "runner settings changed — reload and try again", {
+        version: current?.version ?? 0,
+      });
+    const existing = new Set(current?.settings.roots.map((r) => r.id) ?? []);
+    const taken = new Set(existing);
+    const roots = settings.roots.map((root) => {
+      if (existing.has(root.id)) return root;
+      const id = newRootId(taken);
+      taken.add(id);
+      return { ...root, id };
+    });
+    return writeRow(
+      tx,
+      tokenId,
+      { version: baseVersion + 1, settings: { ...settings, roots }, updatedBy: userId },
+      now,
+    );
+  });
+}
+
+/** 앱 설정이 없는 러너가 처음 붙었다 — hello 값으로 첫 설정(version 1)을 만든다. 이미 있으면 그대로 돌려준다 */
+export function seedRunnerSettings(
+  db: Db,
+  tokenId: string,
+  hello: RunnerHello,
+  now = new Date(),
+): RunnerSettingsApply {
+  return db.transaction((tx) => {
+    const current = readRow(tx, tokenId);
+    if (current) return { version: current.version, settings: current.settings };
+    return writeRow(tx, tokenId, { version: 1, settings: settingsFromHello(hello), updatedBy: null }, now);
+  });
+}
+
+const same = (a: RunnerSettings, b: RunnerSettings) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * 러너의 보고(settings.apply ack)를 받았다 — 천장 보기로 앱 설정을 맞춘다. 사람이 저장한 적 없는 설정(처음 붙을 때 만든 것)은 천장에
+ * 적은 칸을 그 값으로(hello 에 없는 금지 도구·동시 실행 수·켤 수 있는 프로그램까지 — 기존 설정 파일의 러너가 첫 연결 뒤에도 같은
+ * 천장으로 돈다), 사람이 저장한 설정은 새 천장 루트만 더한다(지우지 않는다 — 천장에서 빠진 루트는 러너가 「천장 밖」으로 알린다). 누가 마지막으로
+ * 저장했는지(updatedBy)는 그대로 둔다. 바뀐 것이 없으면 null
+ */
+export function reconcileRunnerSettings(
+  db: Db,
+  tokenId: string,
+  report: RunnerSettingsReport,
+  now = new Date(),
+): RunnerSettingsApply | null {
+  const view = report.ceiling;
+  if (view === null) return null;
+  return db.transaction((tx) => {
+    const current = readRow(tx, tokenId);
+    if (!current) return null;
+    const next =
+      current.updatedBy === null
+        ? settingsWithCeiling(current.settings, view)
+        : withCeilingRoots(current.settings, view.roots ?? []);
+    if (same(next, current.settings)) return null;
+    return writeRow(tx, tokenId, { ...current, version: current.version + 1, settings: next }, now);
+  });
+}

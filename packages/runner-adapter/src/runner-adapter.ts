@@ -49,6 +49,9 @@ import {
   RunnerFsListResult,
   RunnerHello,
   type RunnerHelloResult,
+  type RunnerCeilingView,
+  DEFAULT_RUNNER_SETTINGS,
+  type RunnerSettings,
   type RunnerServerFeature,
   RunnerOutboundPost,
   type RunnerOutboundAck,
@@ -1559,5 +1562,85 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       runs.delete(runId);
       approvals.cancelForRun(runId);
     },
+  };
+}
+
+// ── 앱의 러너 설정의 첫 값(러너 설정 앱 스펙 「처음 붙을 때」) — 서버가 만들고, 실제 러너와 맞물리는지는 러너 패키지의 통합 시험이
+// 같은 함수로 잰다(서버는 러너 패키지를, 러너는 서버를 들이지 않는다). 순수 함수다
+
+/** hello 의 천장 루트(id·라벨)를 「천장 루트 그대로」 앱 루트로 */
+function ceilingRootEntry(root: { id: string; label: string }): RunnerSettings["roots"][number] {
+  return { id: root.id, label: root.label, source: { kind: "ceiling", ceilingRootId: root.id, relPath: "" } };
+}
+
+/**
+ * 앱 설정이 없는 러너의 첫 값 — 지금 러너가 hello 로 알리는 값(루트 id·라벨, 프로그램별 상한, 둘러보기, 앱 MCP)을 그대로 옮긴다.
+ * hello 에 없는 칸(금지 도구·동시 실행 수)은 기본값이고, 첫 보고의 천장 보기로 settingsWithCeiling 이 맞춘다
+ */
+export function settingsFromHello(hello: RunnerHello): RunnerSettings {
+  const first = hello.programs[0]?.ceiling;
+  const programs: RunnerSettings["programs"] = {};
+  for (const status of hello.programs) {
+    programs[status.program] = {
+      enabled: true,
+      maxPermissionMode: status.ceiling.maxPermissionMode,
+      disallowedTools: [],
+      allowedToolsCeiling: status.ceiling.allowedToolsCeiling,
+      allowOutsideWorkdir: status.ceiling.allowOutsideWorkdir ?? false,
+    };
+  }
+  return {
+    roots: hello.roots.map(ceilingRootEntry),
+    maxConcurrentRuns: DEFAULT_RUNNER_SETTINGS.maxConcurrentRuns,
+    browse: hello.browse,
+    appMcp: first?.appMcp ?? DEFAULT_RUNNER_SETTINGS.appMcp,
+    appMcpCommands: first?.appMcpCommands ?? null,
+    programs,
+  };
+}
+
+/**
+ * 천장 루트 가운데 앱 설정에 없는 것을 「천장 루트 그대로」로 더한다(스펙 「빌더 검토로 정한 것」 4 — 지우지는 않는다). 더할 것이
+ * 없으면 같은 객체
+ */
+export function withCeilingRoots(
+  settings: RunnerSettings,
+  roots: ReadonlyArray<{ id: string; label: string }>,
+): RunnerSettings {
+  const known = new Set(settings.roots.map((r) => r.id));
+  const added = roots.filter((r) => !known.has(r.id)).slice(0, 16 - settings.roots.length);
+  if (added.length === 0) return settings;
+  return { ...settings, roots: [...settings.roots, ...added.map(ceilingRootEntry)] };
+}
+
+/**
+ * 사람이 아직 고치지 않은 첫 값을 천장 보기에 맞춘다 — 적은 칸은 천장 값 그대로(켤 수 있는 프로그램은 천장에 적은 것만). 그래서
+ * 기존 설정 파일(값 전체가 천장)의 러너는 첫 연결 뒤에도 실효값이 그 천장과 같고 깎인 칸이 없다(계획 Review Focus 2)
+ */
+export function settingsWithCeiling(settings: RunnerSettings, view: RunnerCeilingView): RunnerSettings {
+  const programs: RunnerSettings["programs"] = {};
+  for (const program of Object.keys(settings.programs) as Array<keyof RunnerSettings["programs"]>) {
+    const s = settings.programs[program];
+    if (!s) continue;
+    const c = view.programs?.[program];
+    programs[program] =
+      view.programs !== undefined && c === undefined
+        ? { ...s, enabled: false }
+        : {
+            enabled: s.enabled,
+            maxPermissionMode: c?.maxPermissionMode ?? s.maxPermissionMode,
+            disallowedTools: c?.disallowedTools ?? s.disallowedTools,
+            allowedToolsCeiling:
+              c?.allowedToolsCeiling !== undefined ? c.allowedToolsCeiling : s.allowedToolsCeiling,
+            allowOutsideWorkdir: c?.allowOutsideWorkdir ?? s.allowOutsideWorkdir,
+          };
+  }
+  return {
+    roots: withCeilingRoots(settings, view.roots ?? []).roots,
+    maxConcurrentRuns: view.maxConcurrentRuns ?? settings.maxConcurrentRuns,
+    browse: view.browse ?? settings.browse,
+    appMcp: view.appMcp ?? settings.appMcp,
+    appMcpCommands: view.appMcpCommands !== undefined ? view.appMcpCommands : settings.appMcpCommands,
+    programs,
   };
 }

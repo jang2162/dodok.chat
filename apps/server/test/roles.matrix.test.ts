@@ -6,6 +6,7 @@ import {
   type Agent,
   type Channel,
   type ControlResult,
+  DEFAULT_RUNNER_SETTINGS,
   type Message,
   READ_MESSAGES_LINKED_NOTICE,
   type SearchResult,
@@ -17,6 +18,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
+import { getRunnerSettings } from "../src/modules/runners/settings";
 import type { Principal } from "../src/modules/control/principal";
 import {
   agents,
@@ -433,6 +435,26 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: () => ({ method: "GET", url: `/api/v1/runners/${runnerA()}/fs?rootId=src` }),
+    },
+    // 앱의 러너 설정(러너 설정 앱 스펙 「권한」) — 그 러너의 주인·admin 이상. PUT 은 지금 버전을 baseVersion 으로 실어 판정을 지나면 200
+    {
+      name: "GET /runners/:id/settings",
+      min: "admin",
+      ok: 200,
+      request: () => ({ method: "GET", url: `/api/v1/runners/${runnerA()}/settings` }),
+    },
+    {
+      name: "PUT /runners/:id/settings",
+      min: "admin",
+      ok: 200,
+      request: () => ({
+        method: "PUT",
+        url: `/api/v1/runners/${runnerA()}/settings`,
+        payload: {
+          settings: DEFAULT_RUNNER_SETTINGS,
+          baseVersion: getRunnerSettings(app.db, runnerA())?.version ?? 0,
+        },
+      }),
     },
     // 원격 업데이트(원격 업데이트 스펙 U7) — 그 러너의 주인·admin 이상. 매트릭스 러너는 능력 remoteUpdate 가 없어 판정을 지나면 409
     {
