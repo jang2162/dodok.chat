@@ -356,8 +356,9 @@ export function appMcpCeilingOf(status: Pick<RunnerProgramStatus, "ceiling"> | u
 }
 
 /**
- * 러너 → 서버 hello. 루트는 id·라벨뿐이다 — 호스트 경로는 서버로 가지 않는다(스펙 결정 3). strict 라 옛 hello 의 agents·
- * claudeCodeVersion(과 루트의 path)이 실리면 거절한다
+ * 러너 → 서버 hello. 루트는 id·라벨뿐이다 — hello 에는 호스트 경로를 싣지 않는다. 다만 「호스트 경로는 서버로 가지 않는다」는
+ * 천장에 루트를 둔 러너에서만 지켜진다 — 천장 루트가 없는 러너는 앱 설정의 루트(호스트 절대 경로, RunnerSettingsRoot)를 서버가 저장하고
+ * 러너에 보낸다. strict 라 옛 hello 의 agents·claudeCodeVersion(과 루트의 path)이 실리면 거절한다
  */
 export const RunnerHello = z.strictObject({
   runnerProtocol: z.int(),

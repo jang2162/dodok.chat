@@ -4,8 +4,10 @@ import {
   AGENT_RUN_TIMEOUT_MINUTES_MIN,
   AgentRunTimeoutMinutes,
   type DmAccess,
+  type RunnerProgram,
   type SessionDefaults,
 } from "@dodok/shared";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MessageCircleIcon } from "lucide-react";
 import { type FormEvent, type Ref, useId, useRef, useState } from "react";
@@ -16,7 +18,7 @@ import { Label } from "@/ui/label";
 import { Switch } from "@/ui/switch";
 import { Textarea } from "@/ui/textarea";
 import { detailField, formError } from "@/api/formErrors";
-import { ApiRequestError } from "@/api/http";
+import { api, ApiRequestError } from "@/api/http";
 import { useRole } from "@/api/queries";
 import { canOpenDm } from "@/features/dms/queries";
 import { FieldError } from "@/ui/field-error";
@@ -25,7 +27,7 @@ import { EFFORT_LABEL } from "@/features/conversations/agentSettings";
 import { josa } from "@/lib/josa";
 import { AvatarPicker } from "@/features/account/AvatarPicker";
 import { ReasonHint } from "@/features/components/DisabledHint";
-import { useRunners } from "@/features/runners/queries";
+import { runnerSettingsKey, type RunnerSettingsView, useRunners } from "@/features/runners/queries";
 import { useAgentAvatar, useArchiveAgent, usePatchAgent } from "./mutations";
 import { CEILING_REFUSED, DEFAULT_LABEL, SessionDefaultsForm } from "./RunnerAgentForm";
 
@@ -305,9 +307,25 @@ export function RunnerWarning({ agent }: { agent: Agent }) {
   );
 }
 
-/** 러너 상한(programs.<program>.allowOutsideWorkdir)이 막았다 — 켜기를 잠근다(이미 켠 것은 끌 수 있다) */
-export const OUTSIDE_WORKDIR_BLOCKED =
-  "러너 설정이 막고 있습니다 — 러너 머신의 설정에서 allowOutsideWorkdir 을 true 로 적어야 켤 수 있습니다";
+/**
+ * 붙은 러너의 상한(programs.<program>.allowOutsideWorkdir)이 막았다 — 켜기를 잠근다(이미 켠 것은 끌 수 있다). 무엇이 막았는지는 그
+ * 러너의 앱 설정(GET /runners/:id/settings)으로 가른다 — 아직 모르면(받는 중·실패) 이 글
+ */
+export const OUTSIDE_WORKDIR_BLOCKED = "러너 설정이 막고 있습니다";
+/** 앱 설정의 그 프로그램 「작업 디렉터리 밖 접근 허용」이 꺼져 있다 */
+export const OUTSIDE_WORKDIR_APP_OFF =
+  "러너 상세의 실행 설정에서 작업 디렉터리 밖 접근을 켜야 켤 수 있습니다";
+/** 앱 설정은 켰는데 머신 천장이 깎았거나(보고 clipped), 앱 설정을 모르는 옛 러너(설정 파일 전체가 천장) */
+export const OUTSIDE_WORKDIR_CEILING = "러너 머신의 보안 천장이 막고 있습니다";
+
+function outsideBlockedReason(view: RunnerSettingsView | undefined, program: RunnerProgram): string {
+  if (!view) return OUTSIDE_WORKDIR_BLOCKED;
+  if (!view.supported || view.report?.clipped.includes(`programs.${program}.allowOutsideWorkdir`))
+    return OUTSIDE_WORKDIR_CEILING;
+  return view.settings.programs[program]?.allowOutsideWorkdir === true
+    ? OUTSIDE_WORKDIR_CEILING
+    : OUTSIDE_WORKDIR_APP_OFF;
+}
 /** 상한을 알리지 않는 옛 러너 — 켜도 그 러너는 밖을 계속 묻는다(서버가 런을 보내지 않고 닫는다) */
 export const OUTSIDE_WORKDIR_OUTDATED =
   "러너를 업데이트하세요 — 이 러너 판본은 작업 디렉터리 밖 허용을 모릅니다";
@@ -338,14 +356,22 @@ function OutsideWorkdirToggle({ agent }: { agent: Agent }) {
   const [error, setError] = useState<string>();
   const on = agent.runnerAgent?.allowOutsideWorkdir === true;
   const runner = runners.data?.find((r) => r.id === agent.runner?.tokenId);
-  const ceiling = runner?.connected
-    ? runner.programs.find((p) => p.program === (agent.program ?? "claude"))?.ceiling
-    : undefined;
+  const program = agent.program ?? "claude";
+  const ceiling = runner?.connected ? runner.programs.find((p) => p.program === program)?.ceiling : undefined;
+  const blocked = runner !== undefined && ceiling?.allowOutsideWorkdir === false;
+  // 막혔을 때만 앱 설정을 받는다 — 러너 설정 카드와 같은 캐시(같은 키)
+  const settings = useQuery({
+    queryKey: runnerSettingsKey(runner?.id ?? ""),
+    queryFn: () => api<RunnerSettingsView>("GET", `/runners/${runner?.id}/settings`),
+    enabled: blocked,
+    retry: false,
+    meta: { silent: true },
+  });
   const reason =
     ceiling === undefined || ceiling.allowOutsideWorkdir === true
       ? undefined
-      : ceiling.allowOutsideWorkdir === false
-        ? OUTSIDE_WORKDIR_BLOCKED
+      : blocked
+        ? outsideBlockedReason(settings.data, program)
         : OUTSIDE_WORKDIR_OUTDATED;
   const locked = !on && (reason !== undefined || runners.isPending);
 

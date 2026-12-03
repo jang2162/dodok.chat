@@ -1939,7 +1939,7 @@ function runErrorBody(
     case RUNNER_CEILING: {
       // 항목 이름은 러너가 보낸 글이다 — RunnerCeilingItem 밖이면 싣지 않는다(카드에 아무 글이나 오르지 않게)
       const item = RunnerCeilingItem.safeParse(message);
-      return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${item.success ? `(${item.data})` : ""} — 러너 머신의 설정을 확인하세요`;
+      return `@${handle} 실행이 실패했습니다: 러너 설정이 이 에이전트를 허용하지 않습니다${item.success ? `(${item.data})` : ""} — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요`;
     }
     case "ADAPTER_ERROR:VALIDATION":
       // 능력 bots 가 없는 러너에 봇 런을, botMcp 가 없는 러너에 MCP 봇 런을 보내지 않았다(러너 봇 스펙 B7·2부 T5) — 정해진 글일 때만 싣는다

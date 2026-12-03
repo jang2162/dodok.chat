@@ -51,7 +51,8 @@ const MODEL_MAX = 128;
 const PROMPT_MAX = 20_000;
 
 /** 러너 천장에 걸린 칸(서버 400 `details.field` — program·permissionMode·allowedTools) */
-export const CEILING_REFUSED = "러너 설정이 허용하지 않습니다 — 러너 머신의 설정(상한)을 확인하세요";
+export const CEILING_REFUSED =
+  "러너 설정이 허용하지 않습니다 — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요";
 /** 고른 프로젝트가 보관됐거나 없다(서버 400 `details.field === "runnerProjectId"`, 또는 고른 뒤 보관·옮기기) */
 export const PROJECT_GONE = "보관됐거나 없는 프로젝트입니다 — 다른 프로젝트를 고르세요";
 /**
