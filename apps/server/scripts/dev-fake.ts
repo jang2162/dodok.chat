@@ -392,9 +392,10 @@ const DEV_FAKE_OUTSIDE = "/srv/outside";
 
 /**
  * 가짜 나무를 실제 러너의 파일 시스템 자리(FsLike)로 — 홈과 그 조상은 디렉터리, 홈 아래 첫 이름은 나무의 루트 id. 실제 러너의
- * checkPath·effectiveSettings 가 이것으로 경로를 판정한다(있음·없음·디렉터리 아님·링크를 푼 자리)
+ * checkPath·effectiveSettings 가 이것으로 경로를 판정한다(있음·없음·디렉터리 아님·링크를 푼 자리). shown 을 주면 그 루트 id 의
+ * 디렉터리만 있다 — 훅 roots 로 뺀 루트는 앱 설정의 보고에서도 「루트 없음」이 된다
  */
-export function devFakeFs(tree: FakeTree): FsLike {
+export function devFakeFs(tree: FakeTree, shown?: () => ReadonlySet<string>): FsLike {
   const home = DEV_FAKE_RUNNER_HOME.split("/").filter(Boolean);
   /** 링크를 푼 자리와 그 노드 — 없으면 undefined */
   const walk = (path: string): { real: string; node: FakeNode } | undefined => {
@@ -404,7 +405,9 @@ export function devFakeFs(tree: FakeTree): FsLike {
     if (parts.length <= home.length)
       return parts.every((p, i) => p === home[i]) ? { real: full, node: {} } : undefined;
     if (!home.every((p, i) => parts[i] === p)) return undefined;
-    let node: FakeNode | undefined = tree[parts[home.length] ?? ""];
+    const top = parts[home.length] ?? "";
+    if (shown && !shown().has(top)) return undefined;
+    let node: FakeNode | undefined = tree[top];
     const rest = parts.slice(home.length + 1);
     for (const [i, part] of rest.entries()) {
       if (node === "outside") return { real: posix.join(DEV_FAKE_OUTSIDE, ...rest.slice(i)), node: {} };
@@ -2424,7 +2427,10 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       const background = createFakeBackground(() => handle);
       // 앱의 러너 설정 — 실제 러너의 판정(effectiveSettings·checkPath)을 이 나무의 가짜 파일 시스템으로 돌린다. 천장은 지금 hello 에서
       const tree = spec.tree();
-      const fs = devFakeFs(tree);
+      const fs = devFakeFs(
+        tree,
+        () => new Set((handle?.hello ?? fakeRunnerHello(hello)).roots.map((r) => r.id)),
+      );
       const ceilingNow = () => devFakeCeiling(spec, handle?.hello ?? fakeRunnerHello(hello));
       return startFakeRunner({
         url: live.url,

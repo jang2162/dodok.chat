@@ -14,6 +14,7 @@ import {
   RunnerCapability,
   type RunnerFsListing,
   RunnerFsQuery,
+  isSelectableRoot,
   type RunnerProject,
   type RunnerProjectCheck,
   type RunnerSummary,
@@ -48,7 +49,14 @@ import type { Limits } from "../ops/limits";
 import { KeyedLimiter } from "../ops/ratelimit";
 import type { OpsService } from "../ops/service";
 import type { LatestRunnerVersion } from "./latest";
-import { askRunner, ceilingMiss, liveRunner, type RunnerLiveApi } from "./live";
+import {
+  askRunner,
+  ceilingMiss,
+  liveRunner,
+  type RunnerLiveApi,
+  runnerRootsOf,
+  type RunnerRootView,
+} from "./live";
 import {
   activeAgentCounts,
   activeProjectAgents,
@@ -109,6 +117,33 @@ export type RunnerOpsContext = Pick<
 const liveOf = (ctx: Pick<RunnerOpsContext, "runners">, tokenId: string): RunnerLive | null =>
   ctx.runners?.runnerInfo(tokenId) ?? null;
 
+const rootsOf = (ctx: Pick<RunnerOpsContext, "db" | "runners">, tokenId: string): RunnerRootView[] =>
+  runnerRootsOf(ctx.db, ctx.runners, tokenId);
+
+/**
+ * 프로젝트를 그 루트에 둘 수 있는가 — 러너에 묻기 전에. 목록에 없으면 404(둘러보기)·400(만들기·옮기기), 마지막 보고가 쓸 수 없다고 한
+ * 루트(missing 등)는 400 VALIDATION. unchecked 는 지나간다 — 러너가 판정한다. 끊긴 러너는 건너뛴다
+ */
+function assertSelectableRoot(
+  ctx: Pick<RunnerOpsContext, "db" | "runners">,
+  tokenId: string,
+  rootId: string,
+  notListed: "NOT_FOUND" | "VALIDATION",
+): void {
+  // 끊긴 러너는 뒤따르는 러너 질문이 503 으로 답한다 — 루트 판정보다 끊김을 먼저 알린다
+  if (!liveOf(ctx, tokenId)) return;
+  const root = rootsOf(ctx, tokenId).find((r) => r.id === rootId);
+  if (!root)
+    throw notListed === "NOT_FOUND"
+      ? apiError("NOT_FOUND", "root not found")
+      : apiError("VALIDATION", "unknown root", { field: "rootId", reason: "unknown_root" });
+  if (!isSelectableRoot(root))
+    throw apiError("VALIDATION", `root is not usable: ${root.status}`, {
+      field: "rootId",
+      reason: root.status,
+    });
+}
+
 /** 트리의 프로젝트 줄이 바뀌었다 — 열린 「연결」 탭이 GET /connections 를 다시 받게(연결 탭 통합 스펙 5.3) */
 const connectionsChangedOf = (ctx: Pick<RunnerOpsContext, "bus">) => () =>
   ctx.bus.emit("connections.changed", {});
@@ -139,7 +174,7 @@ export function apiProjectOf(
   ctx: Pick<RunnerOpsContext, "db" | "runners">,
   row: RunnerProjectRow,
 ): RunnerProject {
-  return toApiProject(row, liveOf(ctx, row.runnerTokenId), activeAgentCounts(ctx.db, [row.id]));
+  return toApiProject(row, rootsOf(ctx, row.runnerTokenId), activeAgentCounts(ctx.db, [row.id]));
 }
 
 /** 그 러너의 프로젝트 — 보관한 것까지 */
@@ -152,13 +187,13 @@ export function runnerProjectsOf(
     ctx.db,
     rows.map((r) => r.id),
   );
-  const hello = liveOf(ctx, tokenId);
-  return rows.map((row) => toApiProject(row, hello, counts));
+  const roots = rootsOf(ctx, tokenId);
+  return rows.map((row) => toApiProject(row, roots, counts));
 }
 
 /** GET /runners 의 러너 하나 */
 export function runnerSummaryOf(
-  ctx: Pick<RunnerOpsContext, "runners" | "remoteUpdates" | "updateQueue" | "background">,
+  ctx: Pick<RunnerOpsContext, "db" | "runners" | "remoteUpdates" | "updateQueue" | "background">,
   token: { id: string; label: string; revokedAt: Date | string | null },
   projectCount: number,
   latestVersion: string | null | undefined,
@@ -171,7 +206,7 @@ export function runnerSummaryOf(
     revoked: token.revokedAt !== null,
     runnerVersion: hello?.runnerVersion ?? null,
     browse: hello?.browse ?? null,
-    roots: hello?.roots ?? [],
+    roots: rootsOf(ctx, token.id),
     programs: hello?.programs ?? [],
     capabilities: hello
       ? RunnerCapability.options.filter((c) => ctx.runners?.hasCapability(token.id, c) ?? false)
@@ -208,8 +243,9 @@ export async function addRunnerProject(
   userId: string,
 ): Promise<RunnerProject> {
   activeRunnerOf(ctx, tokenId);
+  assertSelectableRoot(ctx, tokenId, body.rootId, "VALIDATION");
   const check = await checkPlaceOf(ctx, tokenId, body);
-  const rootLabel = liveOf(ctx, tokenId)?.roots.find((r) => r.id === body.rootId)?.label;
+  const rootLabel = rootsOf(ctx, tokenId).find((r) => r.id === body.rootId)?.label;
   const row = createProject(ctx.db, {
     workspaceId: ctx.workspaceId,
     runnerTokenId: tokenId,
@@ -341,16 +377,22 @@ export async function updateTarget(
 const RunnerParams = z.object({ id: Id });
 const ProjectParams = z.object({ id: Id });
 
+/** 목록에 없거나 쓸 수 없다고 보고된 루트는 null — 화면의 「루트 없음」 */
+function rootLabelOf(roots: readonly RunnerRootView[], rootId: string): string | null {
+  const root = roots.find((r) => r.id === rootId);
+  return root && isSelectableRoot(root) ? root.label : null;
+}
+
 function toApiProject(
   row: RunnerProjectRow,
-  live: RunnerLive | null,
+  roots: readonly RunnerRootView[],
   agentCounts: ReadonlyMap<string, number>,
 ): RunnerProject {
   return {
     id: row.id,
     runnerId: row.runnerTokenId,
     rootId: row.rootId,
-    rootLabel: live?.roots.find((r) => r.id === row.rootId)?.label ?? null,
+    rootLabel: rootLabelOf(roots, row.rootId),
     relPath: row.relPath,
     label: row.label,
     agentCount: agentCounts.get(row.id) ?? 0,
@@ -373,7 +415,6 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   };
 
   const connectionsChanged = connectionsChangedOf(ctx);
-  const live = (tokenId: string): RunnerLive | null => liveOf(ctx, tokenId);
   const runnerRow = (id: string) => runnerRowOf(ctx, id);
   const activeRunner = (id: string) => activeRunnerOf(ctx, id);
   const projectOr404 = (id: string): RunnerProjectRow => {
@@ -464,6 +505,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       const { id } = parseParams(RunnerParams, request.params);
       const { rootId, relPath } = parseQuery(RunnerFsQuery, request.query);
       ctx.logger.info({ userId: sessionUser(request).id, runnerId: id, rootId }, "runner fs browse");
+      assertSelectableRoot(ctx, id, rootId, "NOT_FOUND");
       const result = await askRunner(ctx.runners, (api) => api.fsList(id, { rootId, relPath }));
       if (result.ok) return { entries: result.entries, truncated: result.truncated };
       if (result.code === "FORBIDDEN") throw apiError("FORBIDDEN", "this runner does not allow browsing");
@@ -482,8 +524,8 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
         ctx.db,
         rows.map((r) => r.id),
       );
-      const hello = live(id);
-      return { projects: rows.map((row) => toApiProject(row, hello, counts)) };
+      const roots = rootsOf(ctx, id);
+      return { projects: rows.map((row) => toApiProject(row, roots, counts)) };
     },
   );
 
@@ -596,6 +638,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
           item: first.item,
         },
       );
+    assertSelectableRoot(ctx, runnerId, project.rootId, "VALIDATION");
     await checkPlace(runnerId, project);
     const { project: moved, agentIds } = moveProject(ctx.db, {
       workspaceId: ctx.workspaceId,

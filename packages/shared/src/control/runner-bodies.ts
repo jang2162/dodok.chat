@@ -8,13 +8,28 @@ import {
   RunnerProjectRef,
   RunnerRelPath,
   RunnerRootId,
+  RunnerSettingsRootStatus,
 } from "../runner";
 import { RemoteUpdateProgress, RemoteUpdateSupport } from "../setup";
 
 // 「러너」 탭 REST(러너 일반화 스펙 5·6·7장) — admin 이상. 러너는 runner_tokens 행 하나다. 연결 상태·hello 내용은 서버 메모리에만
 // 있어(스펙 5장) 끊긴 러너는 「마지막으로 알린」 값 없이 null·빈 목록으로 온다
 
-/** GET /api/v1/runners 의 러너 하나 — 끊겼으면 runnerVersion·browse 가 null, roots·programs·capabilities 가 빈 목록 */
+/**
+ * 러너 루트 하나의 쓸 수 있음 — 앱 설정 러너는 마지막 보고의 판정(RunnerSettingsRootStatus), 보고가 없거나(꺼짐·아직 답 없음) 보고에
+ * 없는 루트는 unchecked. 고를 수 없는 것은 missing·not_directory·outside_ceiling 뿐이다 — unchecked 는 런마다 러너가 판정한다
+ */
+export const RunnerRootState = z.enum([...RunnerSettingsRootStatus.options, "unchecked"]);
+export type RunnerRootState = z.infer<typeof RunnerRootState>;
+
+/** 프로젝트를 둘 루트로 고를 수 있는가 — status 가 없으면(옛 서버) 고를 수 있다 */
+export const isSelectableRoot = (root: { status?: RunnerRootState }): boolean =>
+  root.status === undefined || root.status === "ok" || root.status === "unchecked";
+
+/**
+ * GET /api/v1/runners 의 러너 하나 — 끊겼으면 runnerVersion·browse 가 null, programs·capabilities 가 빈 목록. roots 는 앱 설정 러너면
+ * 서버에 저장된 설정의 루트(끊겼어도 unchecked 로), 옛 러너면 붙어 있을 때 hello 의 루트(끊겼으면 빈 목록)
+ */
 export const RunnerSummary = z.object({
   id: Id,
   label: z.string(),
@@ -22,7 +37,7 @@ export const RunnerSummary = z.object({
   revoked: z.boolean(),
   runnerVersion: z.string().nullable(),
   browse: z.boolean().nullable(),
-  roots: z.array(z.object({ id: RunnerRootId, label: z.string() })),
+  roots: z.array(z.object({ id: RunnerRootId, label: z.string(), status: RunnerRootState.optional() })),
   programs: z.array(RunnerProgramStatus),
   /** 붙은 러너가 hello 로 알린 능력(워크트리 스펙 5.2 — worktrees 가 없으면 웹이 워크트리 만들기를 잠근다). 끊겼으면 빈 목록 */
   capabilities: z.array(RunnerCapability),
@@ -55,7 +70,10 @@ export type RunnerFsQuery = z.infer<typeof RunnerFsQuery>;
 export const RunnerFsListing = z.object({ entries: z.array(RunnerFsEntry), truncated: z.boolean() });
 export type RunnerFsListing = z.infer<typeof RunnerFsListing>;
 
-/** 러너 프로젝트 하나 — rootLabel 이 null 이면 러너가 끊겼거나 그 루트를 더는 알리지 않는다(「루트 없음」 — Review Focus 2) */
+/**
+ * 러너 프로젝트 하나 — rootLabel 은 RunnerSummary.roots 와 같은 목록에서 온다. null 이면 「루트 없음」 — 그 루트가 목록에 없거나
+ * (앱 설정에서 뺐거나, 옛 러너가 끊겼거나 그 루트를 더는 알리지 않는다) 러너가 쓸 수 없다고 보고했다(missing·not_directory·outside_ceiling)
+ */
 export const RunnerProject = z.object({
   id: Id,
   runnerId: Id,

@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RUNNER_NO_DRIVER_REASON } from "@dodok/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ import {
   stubRunners,
 } from "../../../test/runnersServer";
 import { CHECK_REASON, ROOT_MISSING } from "./copy";
+import { runnerFacts } from "./RunnerParts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -518,5 +519,19 @@ describe("줄이 빠진 뒤 초점 — 「프로젝트 추가」가 잠긴 카�
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "보관" }));
     await waitFor(() => expect(within(home).queryByRole("listitem", { name: /^dodok \(/ })).toBeNull());
     await waitFor(() => expect(within(home).getByRole("heading", { name: "집" })).toHaveFocus());
+  });
+});
+
+describe("러너 머리 값 줄 — 루트 상태", () => {
+  it("쓸 수 없다고 보고된 루트에는 상태를 덧붙이고, 「확인 전」·쓸 수 있는 루트는 라벨만", () => {
+    const runner = runnerOf(1, {
+      roots: [
+        { id: "src", label: "내 저장소들", status: "ok" },
+        { id: "work", label: "회사", status: "missing" },
+        { id: "new", label: "코드", status: "unchecked" },
+      ],
+    });
+    render(<>{runnerFacts(runner)}</>);
+    expect(screen.getByText(/^루트/)).toHaveTextContent("루트 내 저장소들 · 회사(루트 없음) · 코드");
   });
 });

@@ -1,4 +1,4 @@
-import type { RunnerProgram, RunnerProgramStatus, RunnerSummary } from "@dodok/shared";
+import type { RunnerProgram, RunnerProgramStatus, RunnerRootState, RunnerSummary } from "@dodok/shared";
 import type { ReactNode } from "react";
 import { DetailCard, StatusChip } from "@/features/connections/DetailCard";
 import type { StateTone } from "@/features/connections/tree";
@@ -20,13 +20,25 @@ const ROW_CHIP: Record<Exclude<ProgramRowState, "unknown-auth">, { tone: StateTo
   unsupported: { tone: "muted", label: "지원 예정" },
 };
 
-/** 붙은 러너의 머리 값 줄 — 판본·루트(연결 재설계 스펙 목표 2). 끊기면 루트를 모른다 */
+/** 쓸 수 없다고 보고된 루트의 덧붙임 — 「실행 설정」 카드의 루트 상태와 같은 말 */
+const ROOT_STATE_NOTE: Partial<Record<RunnerRootState, string>> = {
+  outside_ceiling: "천장 밖",
+  missing: "루트 없음",
+  not_directory: "디렉터리 아님",
+};
+
+const rootFact = (root: RunnerSummary["roots"][number]) => {
+  const note = root.status && ROOT_STATE_NOTE[root.status];
+  return note ? `${root.label}(${note})` : root.label;
+};
+
+/** 붙은 러너의 머리 값 줄 — 판본·루트(연결 재설계 스펙 목표 2). 끊긴 러너는 판본·루트 줄을 내지 않는다 */
 export function runnerFacts(runner: RunnerSummary): ReactNode[] {
   if (!runner.connected) return [];
   return [
     runner.runnerVersion ? `dodok-runner ${runner.runnerVersion}` : null,
     <span key="roots">
-      루트 {runner.roots.length === 0 ? "없음" : runner.roots.map((r) => r.label).join(" · ")}
+      루트 {runner.roots.length === 0 ? "없음" : runner.roots.map(rootFact).join(" · ")}
       {runner.browse === false && " (둘러보기 꺼짐)"}
     </span>,
   ];

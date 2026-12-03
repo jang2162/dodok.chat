@@ -1,4 +1,4 @@
-import { RunnerRelPath, type RunnerSummary } from "@dodok/shared";
+import { isSelectableRoot, RunnerRelPath, type RunnerSummary } from "@dodok/shared";
 import { FolderIcon, GitBranchIcon, PlusIcon } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -32,7 +32,7 @@ export const BROWSE_RATE_LIMITED = "잠시 뒤 다시 시도하세요 — 둘러
 /** 둘러보기 줄의 이름이 `RunnerRelPath` 를 못 지난다(\·NUL 이 든 이름 — macOS·Linux 에서는 쓸 수 있다) */
 export const UNUSABLE_NAME = "고를 수 없는 이름입니다(\\ 등이 들어 있음) — 디렉터리 이름을 바꾸세요";
 /** 열린 대화상자의 러너가 붙어 있지만 루트를 하나도 알리지 않는다 */
-const NO_ROOTS = "러너가 알린 루트가 없습니다 — 러너 머신의 설정에서 루트를 확인하세요";
+export const NO_ROOTS = "쓸 수 있는 루트가 없습니다 — 러너 상세의 실행 설정에서 루트를 더하거나 확인하세요";
 
 /** 고른 자리 — `git` 은 둘러보기에서 고른 디렉터리만 안다(직접 입력·루트 자신은 모른다) */
 type Picked = { rootId: string; relPath: string; git?: boolean };
@@ -77,8 +77,10 @@ export function AddProjectDialog({
   const [denied, setDenied] = useState(false);
   const [mode, setMode] = useState<"browse" | "type">("browse");
   const [picked, setPicked] = useState<Picked>();
-  const live = runner.connected && !runner.revoked && runner.roots.length > 0;
-  const root = runner.roots.find((r) => r.id === rootId) ?? runner.roots[0];
+  // 마지막 보고가 쓸 수 없다고 한 루트(없음·디렉터리 아님·천장 밖)는 고르지 않는다 — 「확인 전」은 러너가 판정한다
+  const roots = runner.roots.filter(isSelectableRoot);
+  const live = runner.connected && !runner.revoked && roots.length > 0;
+  const root = roots.find((r) => r.id === rootId) ?? roots[0];
   const browseOff = runner.browse === false || denied;
   const typing = browseOff || mode === "type";
   const rootFieldId = useId();
@@ -135,11 +137,11 @@ export function AddProjectDialog({
           />
         ) : (
           <div className="flex min-w-0 flex-col gap-4">
-            {runner.roots.length > 1 && (
+            {roots.length > 1 && (
               <fieldset className="grid gap-2">
                 <legend className="mb-1 text-sm font-medium">루트</legend>
                 <RadioGroup value={root.id} onValueChange={setRootId} className="flex flex-wrap gap-4">
-                  {runner.roots.map((r) => (
+                  {roots.map((r) => (
                     <div key={r.id} className="flex items-center gap-2">
                       <RadioGroupItem id={`${rootFieldId}-${r.id}`} value={r.id} />
                       <Label htmlFor={`${rootFieldId}-${r.id}`} className="font-normal">

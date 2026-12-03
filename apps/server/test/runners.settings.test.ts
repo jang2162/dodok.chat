@@ -10,9 +10,12 @@ import {
   RunnerHelloResult,
   type RunnerPathCheck,
   type RunnerPathCheckResult,
+  type RunnerProjectCheckResult,
   type RunnerSettings,
   type RunnerSettingsApply,
   type RunnerSettingsReport,
+  type RunnerSettingsRootStatus,
+  type RunnerSummary,
 } from "@dodok/shared";
 import { io, type Socket } from "socket.io-client";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -535,6 +538,89 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
     r.close();
     await untilGone(id);
     expect((await check("~/code")).json()).toEqual({ ok: null });
+  });
+
+  /** 천장 없는 새 러너 — hello 루트가 없고, 보고는 앱 루트마다 status(기본 ok) */
+  const noCeilingRunner = async (status: (rootId: string) => RunnerSettingsRootStatus = () => "ok") => {
+    const { token, id } = await issue();
+    const r = await connect(token, { ...LEGACY_HELLO, roots: [] }, (apply) => ({
+      version: apply.version,
+      hasCeiling: false,
+      roots: apply.settings.roots.map((root) => ({ id: root.id, status: status(root.id) })),
+      clipped: [],
+      ceiling: null,
+    }));
+    r.socket.on("project.check", (_p: unknown, ack: (res: RunnerProjectCheckResult) => void) =>
+      ack({ ok: true, isGitRepo: false }),
+    );
+    await until(() => r.applies.length === 1, "first report");
+    return { r, id };
+  };
+  const saveRoot = async (id: string) => {
+    const current = await view(id);
+    const res = await app.fastify.inject({
+      method: "PUT",
+      url: `/api/v1/runners/${id}/settings`,
+      headers: owner,
+      payload: {
+        baseVersion: current.version,
+        settings: {
+          ...current.settings,
+          roots: [{ id: "new", label: "코드", source: { kind: "path", path: "~/code" } }],
+        },
+      },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const rootId = (res.json() as { settings: RunnerSettings }).settings.roots[0]?.id;
+    if (!rootId) throw new Error("saved root has no id");
+    return rootId;
+  };
+  const summaryRoots = async (id: string) => {
+    const res = await app.fastify.inject({ method: "GET", url: "/api/v1/runners", headers: owner });
+    expect(res.statusCode, res.body).toBe(200);
+    return (res.json() as { runners: RunnerSummary[] }).runners.find((x) => x.id === id)?.roots;
+  };
+  const addProject = (id: string, rootId: string) =>
+    app.fastify.inject({
+      method: "POST",
+      url: `/api/v1/runners/${id}/projects`,
+      headers: owner,
+      payload: { rootId, relPath: "app" },
+    });
+
+  it("root saved in app settings is listed for project add without reconnect", async () => {
+    const { r, id } = await noCeilingRunner();
+    expect(await summaryRoots(id)).toEqual([]);
+    const rootId = await saveRoot(id);
+    expect(await summaryRoots(id)).toEqual([{ id: rootId, label: "코드", status: "ok" }]);
+    const added = await addProject(id, rootId);
+    expect(added.statusCode, added.body).toBe(201);
+    expect(added.json()).toMatchObject({ project: { rootId, rootLabel: "코드" } });
+    // 꺼져도 저장된 루트는 「확인 전」으로 남고, 프로젝트의 루트 라벨도 그대로
+    r.close();
+    await untilGone(id);
+    expect(await summaryRoots(id)).toEqual([{ id: rootId, label: "코드", status: "unchecked" }]);
+    const projects = await app.fastify.inject({
+      method: "GET",
+      url: `/api/v1/runners/${id}/projects`,
+      headers: owner,
+    });
+    expect(projects.json()).toMatchObject({ projects: [{ rootId, rootLabel: "코드" }] });
+  });
+
+  it("root reported missing is not selectable", async () => {
+    const { id } = await noCeilingRunner(() => "missing");
+    const rootId = await saveRoot(id);
+    expect(await summaryRoots(id)).toEqual([{ id: rootId, label: "코드", status: "missing" }]);
+    const added = await addProject(id, rootId);
+    expect(added.statusCode, added.body).toBe(400);
+    expect(added.json()).toMatchObject({ code: "VALIDATION", details: { reason: "missing" } });
+    const browse = await app.fastify.inject({
+      method: "GET",
+      url: `/api/v1/runners/${id}/fs?rootId=${rootId}`,
+      headers: owner,
+    });
+    expect(browse.statusCode, browse.body).toBe(400);
   });
 });
 

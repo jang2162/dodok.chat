@@ -141,7 +141,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       revoked: false,
       runnerVersion: "0.0.0-fake",
       browse: false,
-      roots: [{ id: "src", label: "내 저장소들" }],
+      roots: [{ id: "src", label: "내 저장소들", status: "ok" }],
       programs: [FAKE_CLAUDE_PROGRAM, FAKE_CODEX_PROGRAM],
       // 기본 가짜 hello 의 능력 — 워크트리 능력이 없는 옛 러너 흉내(워크트리 스펙 5.2)
       capabilities: ["threads", "interrupt", "approvals", "attachments"],

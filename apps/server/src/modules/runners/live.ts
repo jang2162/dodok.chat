@@ -5,12 +5,15 @@
 import {
   permissionModeRank,
   type RunnerCeilingItem,
+  type RunnerRootState,
   type RunnerPermissionMode,
   type RunnerProgram,
 } from "@dodok/shared";
 import type { RunnerAdapter, RunnerLive } from "@dodok/runner-adapter";
 import { AdapterError } from "../../adapters/types";
+import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
+import { getRunnerSettings } from "./settings";
 
 /** 서버가 쓰는 러너 어댑터의 몫 — 러너 어댑터가 없으면(OpenClaw 만 붙인 테스트 앱) null */
 export type RunnerLiveApi = Pick<
@@ -22,7 +25,29 @@ export type RunnerLiveApi = Pick<
   | "worktreeRemove"
   | "hasCapability"
   | "runnerUpdate"
+  | "settingsReport"
 >;
+
+export type RunnerRootView = { id: string; label: string; status: RunnerRootState };
+
+/**
+ * 러너의 루트 목록 — 「프로젝트 추가」·둘러보기·만들기·옮기기 검증·프로젝트 rootLabel 이 모두 이것을 지난다. 앱 설정 러너(붙어 있으면
+ * 능력 appSettings, 끊겼으면 저장된 설정이 있는 러너)는 서버에 저장된 설정의 루트에 마지막 보고의 상태를 붙인다 — 저장 직후 러너가
+ * 다시 붙지 않아도 보인다. 보고가 없거나(끊김·아직 답 없음) 보고에 없는 루트는 unchecked. 옛 러너는 붙어 있을 때 hello 의 루트(ok)
+ */
+export function runnerRootsOf(db: Db, runners: RunnerLiveApi | null, tokenId: string): RunnerRootView[] {
+  const live = runners?.runnerInfo(tokenId) ?? null;
+  const appSettings = live === null || (runners?.hasCapability(tokenId, "appSettings") ?? false);
+  const saved = appSettings ? getRunnerSettings(db, tokenId) : undefined;
+  if (!saved) return live ? live.roots.map((r) => ({ id: r.id, label: r.label, status: "ok" })) : [];
+  const report = live ? (runners?.settingsReport(tokenId) ?? null) : null;
+  const statusOf = new Map(report?.roots.map((r) => [r.id, r.status]));
+  return saved.settings.roots.map((r) => ({
+    id: r.id,
+    label: r.label,
+    status: statusOf.get(r.id) ?? "unchecked",
+  }));
+}
 
 /**
  * 러너에 묻는다. 러너 어댑터가 없거나 러너가 붙어 있지 않으면 503 ADAPTER_UNAVAILABLE, 어댑터의 AdapterError 코드는 그대로 API 오류
