@@ -38,6 +38,11 @@ import {
   type RunnerFollowupResult,
   RunnerWorktreeCreateResult,
   RunnerWorktreeRemoveResult,
+  DEFAULT_RUNNER_SETTINGS,
+  RunnerPathCheckResult,
+  RunnerSettingsReport,
+  type RunnerSettings,
+  type RunnerSettingsApply,
   type RunnerClientToServerEvents,
   type RunnerHelloResult,
   type RunnerRunAgent,
@@ -46,7 +51,8 @@ import {
 import { HELLO_TIMEOUT_MS } from "@dodok/runner-adapter";
 import { Server, type Socket } from "socket.io";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ProgramCeiling, ResolvedRunnerConfig } from "../src/config";
+import type { ProgramCeiling, ResolvedRunnerConfig, RunnerCeiling } from "../src/config";
+import { readSettingsCache, writeSettingsCache } from "../src/settings";
 import {
   type BackgroundHooksSlot,
   createBackgroundHooksSlot,
@@ -231,6 +237,10 @@ async function setup(
     background?: boolean;
     tasksThrottleMs?: number;
     followupAckTimeoutMs?: number;
+    /** 머신 천장 — 없으면 천장 없음 */
+    ceiling?: RunnerCeiling | null;
+    /** 붙기 전에 설정 캐시(dirs.base/settings-cache.json)에 둘 값 */
+    settingsCache?: (dirs: ReturnType<typeof tempRoot>) => RunnerSettingsApply;
   } = {},
 ) {
   const server = await startFakeServer();
@@ -254,8 +264,13 @@ async function setup(
     programs: opts.programs ?? { claude: CLAUDE_CEILING },
   };
   const slot: BackgroundHooksSlot | undefined = opts.background ? createBackgroundHooksSlot() : undefined;
+  const cachePath = join(dirs.base, "settings-cache.json");
+  if (opts.settingsCache) writeSettingsCache(cachePath, opts.settingsCache(dirs));
   const conn: RunnerConnection = startRunnerConnection({
     config,
+    ceiling: opts.ceiling ?? null,
+    settingsCachePath: cachePath,
+    home: dirs.base,
     token: opts.token ?? TOKEN,
     ...(slot ? { background: slot } : {}),
     ...(opts.tasksThrottleMs === undefined ? {} : { tasksThrottleMs: opts.tasksThrottleMs }),
@@ -289,7 +304,7 @@ async function setup(
     ...(opts.selfUpdate === undefined ? {} : { selfUpdate: opts.selfUpdate }),
   });
   cleanups.push(() => conn.stop());
-  return { server, fake, logs, fatal, conn, dirs, slot };
+  return { server, fake, logs, fatal, conn, dirs, slot, cachePath };
 }
 
 const sendStart = (socket: ServerSocket, start: ReturnType<typeof runStart>) =>
@@ -320,6 +335,7 @@ describe("startRunnerConnection", () => {
         "runnerControl",
         "headerTimeZone",
         "outOfScope",
+        "appSettings",
       ],
       roots: [{ id: "src", label: "내 저장소들" }],
       browse: true,
@@ -2160,5 +2176,209 @@ describe("백그라운드 작업 프레임(백그라운드 작업 스펙 5.3·5.
     const other = runStart({ runId: RUN_2, sessionId: SESSION_2, agentId: "other" });
     const ack = await sendStart(server.sockets[0]!, other);
     expect(ack).toEqual({ runId: RUN_2, admission: "dispatch", queuedPosition: 1, heldSlots: 1 });
+  });
+});
+
+describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러너 설정 앱 스펙)", () => {
+  const NEW_SERVER: RunnerHelloResult = {
+    ok: true,
+    serverVersion: "test",
+    features: ["backgroundTasks", "runnerSettings"],
+  };
+  /** 루트 app = dirs.root(경로 모양), claude 상한은 받은 값 */
+  const appSettings = (
+    root: string,
+    claude: Partial<NonNullable<RunnerSettings["programs"]["claude"]>> = {},
+    extra: Partial<RunnerSettings> = {},
+  ): RunnerSettings => ({
+    ...DEFAULT_RUNNER_SETTINGS,
+    roots: [{ id: "app", label: "앱 루트", source: { kind: "path", path: root } }],
+    programs: { claude: { ...DEFAULT_RUNNER_SETTINGS.programs.claude!, ...claude } },
+    ...extra,
+  });
+  const apply = (socket: ServerSocket, payload: RunnerSettingsApply) =>
+    socket
+      .timeout(2000)
+      .emitWithAck("settings.apply", payload)
+      .then((r) => RunnerSettingsReport.parse(r));
+  const agentIn = (rootId: string, permissionMode: RunnerRunAgent["permissionMode"] = "default") => ({
+    project: { rootId, relPath: "my-repo" },
+    permissionMode,
+    allowedTools: null,
+  });
+
+  it("settings applied on hello result", async () => {
+    const root = tempRoot().root;
+    const { server, fake, dirs, cachePath } = await setup({
+      helloResult: {
+        ...NEW_SERVER,
+        settings: { version: 2, settings: appSettings(root, { maxPermissionMode: "acceptEdits" }) },
+      },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    expect(server.hellos[0]!.capabilities).toContain("appSettings");
+    // 지금 보고 — 같은 버전 apply 는 적용하지 않고 지금 report 로 답한다
+    await waitFor(() => readSettingsCache(cachePath)?.version === 2);
+    expect(await apply(server.sockets[0]!, { version: 2, settings: DEFAULT_RUNNER_SETTINGS })).toEqual({
+      version: 2,
+      hasCeiling: false,
+      roots: [{ id: "app", status: "ok" }],
+      clipped: [],
+      ceiling: null,
+    });
+    fake.script(...script.textTurn("msg_1", ["x"]));
+    await sendStart(server.sockets[0]!, runStart({ agent: agentIn("app", "acceptEdits") }));
+    await waitFor(() => server.finals.length === 1);
+    expect(fake.calls[0]!.options.cwd).toBe(join(root, "my-repo"));
+    // 설정 파일의 루트(src)는 앱 설정이 오면 쓰지 않는다
+    await sendStart(
+      server.sockets[0]!,
+      runStart({ runId: RUN_2, sessionId: SESSION_2, agent: agentIn("src") }),
+    );
+    await waitFor(() => server.errors.length === 1);
+    expect(server.errors[0]).toEqual({ runId: RUN_2, code: "RUNNER_CEILING", message: "root" });
+    expect(JSON.stringify(server.errors)).not.toContain(dirs.base);
+  });
+
+  it("older version apply is ignored", async () => {
+    const { server, dirs, cachePath } = await setup({ helloResult: NEW_SERVER });
+    await waitFor(() => server.hellos.length === 1);
+    const socket = server.sockets[0]!;
+    const v3 = await apply(socket, {
+      version: 3,
+      settings: appSettings(dirs.root, { maxPermissionMode: "plan" }),
+    });
+    expect(v3.version).toBe(3);
+    // 늦게 온 옛 버전 — 적용하지 않고 지금(3) 보고
+    const late = await apply(socket, {
+      version: 2,
+      settings: appSettings(dirs.root, { maxPermissionMode: "bypassPermissions" }),
+    });
+    expect(late.version).toBe(3);
+    expect(readSettingsCache(cachePath)?.version).toBe(3);
+    await sendStart(socket, runStart({ agent: agentIn("app", "acceptEdits") }));
+    await waitFor(() => server.errors.length === 1);
+    expect(server.errors[0]).toEqual({ runId: RUN_ID, code: "RUNNER_CEILING", message: "permissionMode" });
+  });
+
+  it("running run keeps start-time settings", async () => {
+    const { server, fake, dirs } = await setup({ helloResult: NEW_SERVER });
+    await waitFor(() => server.hellos.length === 1);
+    const socket = server.sockets[0]!;
+    await apply(socket, {
+      version: 1,
+      settings: appSettings(dirs.root, { maxPermissionMode: "acceptEdits" }),
+    });
+    fake.script({ hang: true });
+    await sendStart(socket, runStart({ agent: agentIn("app", "acceptEdits") }));
+    await waitFor(() => fake.calls.length === 1);
+    // 도는 중 상한을 낮춘다 — 그 런은 그대로, 다음 런부터 새 값
+    const report = await apply(socket, {
+      version: 2,
+      settings: appSettings(dirs.root, { maxPermissionMode: "default" }),
+    });
+    expect(report.version).toBe(2);
+    await sendStart(
+      socket,
+      runStart({ runId: RUN_2, sessionId: SESSION_2, agent: agentIn("app", "acceptEdits") }),
+    );
+    await waitFor(() => server.errors.length === 1);
+    expect(server.errors).toEqual([{ runId: RUN_2, code: "RUNNER_CEILING", message: "permissionMode" }]);
+    expect(fake.calls[0]!.options.permissionMode).toBe("acceptEdits");
+    expect(server.finals).toEqual([]);
+  });
+
+  it("settings.apply 의 동시 실행 수가 스케줄러 상한으로 — 천장이 있으면 깎이고 report 에 남는다", async () => {
+    const { server, fake, dirs } = await setup({
+      helloResult: NEW_SERVER,
+      maxConcurrentRuns: 1,
+      ceiling: { maxConcurrentRuns: 2, programs: { claude: { maxPermissionMode: "acceptEdits" } } },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    const socket = server.sockets[0]!;
+    const report = await apply(socket, {
+      version: 1,
+      settings: appSettings(dirs.root, { maxPermissionMode: "bypassPermissions" }, { maxConcurrentRuns: 8 }),
+    });
+    expect(report.clipped).toEqual(["maxConcurrentRuns", "programs.claude.maxPermissionMode"]);
+    expect(report.ceiling).toEqual({
+      maxConcurrentRuns: 2,
+      programs: { claude: { maxPermissionMode: "acceptEdits" } },
+    });
+    fake.script({ hang: true }, { hang: true });
+    expect(await sendStart(socket, runStart({ agent: agentIn("app") }))).toEqual({
+      runId: RUN_ID,
+      admission: "dispatch",
+    });
+    expect(
+      await sendStart(socket, runStart({ runId: RUN_2, sessionId: SESSION_2, agent: agentIn("app") })),
+    ).toEqual({
+      runId: RUN_2,
+      admission: "dispatch",
+    });
+    expect(
+      await sendStart(
+        socket,
+        runStart({ runId: RUN_3, sessionId: "0192f000-0000-4000-8000-00000000e003", agent: agentIn("app") }),
+      ),
+    ).toEqual({ runId: RUN_3, admission: "dispatch", queuedPosition: 1 });
+  });
+
+  it("old server without feature uses cache then ceiling", async () => {
+    // 캐시가 있으면 붙기 전부터 그 설정 — 옛 서버(기능 없음)에 붙어도 그대로
+    const cached = await setup({
+      settingsCache: (dirs) => ({ version: 7, settings: appSettings(dirs.root) }),
+    });
+    await waitFor(() => cached.server.hellos.length === 1);
+    expect(cached.server.hellos[0]!.roots).toEqual([{ id: "app", label: "앱 루트" }]);
+    // 천장이 있으면 hello 의 루트는 천장 루트(id·라벨만)
+    const ceiled = await setup({
+      ceiling: { roots: [{ id: "src", path: "/x", label: "내 저장소들" }] },
+      settingsCache: (dirs) => ({ version: 7, settings: appSettings(dirs.root) }),
+    });
+    await waitFor(() => ceiled.server.hellos.length === 1);
+    expect(ceiled.server.hellos[0]!.roots).toEqual([{ id: "src", label: "내 저장소들" }]);
+    // 캐시가 없으면 설정 파일 값(천장 그대로) — 지금과 같다
+    const legacy = await setup({ ceiling: { programs: { claude: CLAUDE_CEILING } } });
+    await waitFor(() => legacy.server.hellos.length === 1);
+    expect(legacy.server.hellos[0]!.roots).toEqual([{ id: "src", label: "내 저장소들" }]);
+    expect(legacy.logs.join("\n")).not.toContain("앱 설정을 받지 못했습니다");
+    // 둘 다 없으면 루트 없이 돌고 그 사실을 한 줄로
+    const bare = await setup({ roots: [] });
+    await waitFor(() => bare.logs.some((l) => l.includes("앱 설정을 받지 못했습니다")));
+    expect(bare.server.hellos[0]!.roots).toEqual([]);
+  });
+
+  it("path.check reports missing/not_directory/outside_ceiling", async () => {
+    const { server, dirs } = await setup({
+      helloResult: NEW_SERVER,
+      ceiling: { roots: [{ id: "src", path: realpathSync(tempRoot().root), label: "src" }] },
+    });
+    const inside = await setup({ helloResult: NEW_SERVER });
+    await waitFor(() => server.hellos.length === 1 && inside.server.hellos.length === 1);
+    writeFileSync(join(dirs.root, "file.txt"), "x");
+    const check = (socket: ServerSocket, path: string) =>
+      socket
+        .timeout(2000)
+        .emitWithAck("path.check", { path })
+        .then((r) => RunnerPathCheckResult.parse(r));
+    // 천장 없음 — 있는 디렉터리면 된다. `~` 는 러너의 홈(dirs.base)
+    const s = inside.server.sockets[0]!;
+    expect(await check(s, inside.dirs.workdir)).toEqual({ ok: true });
+    expect(await check(s, "~/src")).toEqual({ ok: true });
+    expect(await check(s, join(inside.dirs.base, "nope"))).toEqual({ ok: false, reason: "missing" });
+    // 천장 루트 밖
+    const c = server.sockets[0]!;
+    expect(await check(c, dirs.workdir)).toEqual({ ok: false, reason: "outside_ceiling" });
+    writeFileSync(join(inside.dirs.root, "file.txt"), "x");
+    expect(await check(s, join(inside.dirs.root, "file.txt"))).toEqual({
+      ok: false,
+      reason: "not_directory",
+    });
+    // 형식이 틀린 요청은 missing
+    expect(await s.timeout(2000).emitWithAck("path.check", { path: "" } as never)).toEqual({
+      ok: false,
+      reason: "missing",
+    });
   });
 });

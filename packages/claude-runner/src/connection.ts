@@ -11,6 +11,9 @@ import {
   type RunnerCommandsListResult,
   RunnerHelloResult,
   RunnerOutboundAck,
+  RunnerPathCheck,
+  RunnerSettingsApply,
+  type RunnerSettingsReport,
   RunnerProjectRef,
   RunnerWorktreeCreate,
   RunnerWorktreeRemove,
@@ -29,14 +32,16 @@ import {
   type RunnerProgramStatus,
   type RunnerServerToClientEvents,
 } from "@dodok/shared";
+import { homedir } from "node:os";
 import { io, type Socket } from "socket.io-client";
 import { type AttachmentsHttp, createAttachmentsHttp } from "./attachments-http";
 import { checkCeiling, resolveBot, resolveProject } from "./ceiling";
-import type { ProgramCeiling, ResolvedRunnerConfig } from "./config";
+import type { MachineFile, ProgramCeiling, ResolvedRunnerConfig, RunnerCeiling } from "./config";
 import { type BackgroundHooks, capabilityList, type ProgramDriver, type RunSpec } from "./driver";
 import { checkProject, listDirectory } from "./fs-browse";
 import { createWorktree, removeWorktree } from "./worktrees";
 import { createScheduler } from "./scheduler";
+import { checkPath, effectiveSettings, readSettingsCache, writeSettingsCache } from "./settings";
 import { abortedFinal, type ApprovalOutcome, createRunSink, type RunBridge, type RunEmitter } from "./sink";
 
 export type RunnerLogger = { info(msg: string): void; warn(msg: string): void; error(msg: string): void };
@@ -61,6 +66,8 @@ const CAPABILITIES: RunnerCapability[] = [
   "headerTimeZone",
   // 제어 도구 오류 코드 OUT_OF_SCOPE 를 안다 — 없는 러너에는 서버가 NOT_FOUND 로 낸다
   "outOfScope",
+  // 앱의 러너 설정(러너 설정 앱 스펙) — hello 결과 settings·settings.apply·path.check 를 받아 머신 천장과 겹쳐 쓴다
+  "appSettings",
 ];
 /** commands.list 를 끊는 시간 — 서버 ack 상한(RUNNER_COMMANDS_LIST_TIMEOUT_MS 30초)보다 앞서 failed 로 답한다 */
 export const COMMANDS_LIST_TIMEOUT_MS = 25_000;
@@ -110,7 +117,16 @@ export function createBackgroundHooksSlot(): BackgroundHooksSlot {
 }
 
 export type RunnerConnectionOptions = {
+  /** 머신 값 + 앱 설정을 받기 전의 실효값(loadRunnerConfig 의 config) */
   config: ResolvedRunnerConfig;
+  /** 머신 천장(설정 파일 ceiling·옛 모양) — 없으면 null(받은 앱 설정이 그대로 실효값) */
+  ceiling?: RunnerCeiling | null;
+  /** 프로그램별 머신 값(configDir·executable) — 앱 설정이 켠 프로그램에 붙인다. 없으면 config.programs 에서 꺼낸다 */
+  machinePrograms?: MachineFile["programs"];
+  /** 받은 앱 설정의 로컬 캐시 자리(settings.ts settingsCachePathFor) — 없으면 캐시하지 않는다 */
+  settingsCachePath?: string;
+  /** 앱 루트·path.check 의 `~` — 없으면 이 프로세스의 홈 */
+  home?: string;
   token: string;
   /** 프로그램마다 하나 — 설정에 켠 프로그램 중 드라이버가 있는 것만 돈다 */
   drivers: ProgramDriver[];
@@ -251,10 +267,52 @@ export function createRunBridge(o: {
 }
 
 export function startRunnerConnection(opts: RunnerConnectionOptions) {
-  const { config, logger } = opts;
+  const { logger } = opts;
+  const ceiling = opts.ceiling ?? null;
+  const home = opts.home ?? homedir();
+  // 지금 실효값 — 앱 설정을 받으면 바꿔 끼운다. 런은 run.start 때 이 값으로 천장을 보고 RunSpec 을 만들어 끝까지 쥔다(도는 런은 그대로,
+  // 새 설정은 다음 런부터 — 러너 설정 앱 스펙 「전달」). 캐시가 있으면 붙기 전부터 그 설정
+  let config = opts.config;
+  let settingsVersion = 0;
+  let settingsReport: RunnerSettingsReport;
   const backoff = opts.backoff ?? DEFAULT_BACKOFF;
   const drivers = new Map<RunnerProgram, ProgramDriver>(opts.drivers.map((d) => [d.program, d]));
   const scheduler = createScheduler(config.maxConcurrentRuns);
+
+  /** 받은 설정(없으면 null — 천장 그대로)을 천장과 겹쳐 지금 값으로 */
+  function useSettings(apply: RunnerSettingsApply | null): void {
+    const { effective, report } = effectiveSettings({
+      settings: apply?.settings ?? null,
+      ceiling,
+      version: apply?.version ?? 0,
+      base: opts.config,
+      ...(opts.machinePrograms ? { machinePrograms: opts.machinePrograms } : {}),
+      home,
+    });
+    const programsChanged =
+      Object.keys(effective.programs).sort().join() !== Object.keys(config.programs).sort().join();
+    config = effective;
+    settingsVersion = report.version;
+    settingsReport = report;
+    scheduler.setMax(config.maxConcurrentRuns);
+    // 새로 켠 프로그램은 detect 해야 천장 검사의 「쓸 수 있나」가 맞다
+    if (programsChanged && socket.connected) void detectPrograms().catch(() => {});
+  }
+
+  /** 서버가 보낸 설정 — 지금보다 새 버전만 적용·캐시한다(늦게 온 옛 버전은 버린다) */
+  function receiveSettings(apply: RunnerSettingsApply): void {
+    if (apply.version <= settingsVersion) return;
+    useSettings(apply);
+    const clipped =
+      settingsReport.clipped.length > 0 ? ` — 천장으로 제한됨: ${settingsReport.clipped.join(", ")}` : "";
+    logger.info(`dodok-runner: 앱 설정 ${apply.version} 을 받았습니다${clipped}`);
+    if (opts.settingsCachePath === undefined) return;
+    try {
+      writeSettingsCache(opts.settingsCachePath, apply);
+    } catch {
+      logger.warn("dodok-runner: 앱 설정 캐시를 쓰지 못했습니다");
+    }
+  }
   // 마지막 hello 때 detect 한 프로그램 상태 — 천장 검사의 「프로그램을 쓸 수 있나」
   const available = new Map<RunnerProgram, boolean>();
   const commandsListTimeoutMs = opts.commandsListTimeoutMs ?? COMMANDS_LIST_TIMEOUT_MS;
@@ -371,7 +429,8 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     }
   }
 
-  // 루트는 id·라벨만 — 경로 원문은 서버로 보내지 않는다(러너 일반화 스펙 결정 3)
+  // 루트는 id·라벨만 — 경로 원문은 서버로 보내지 않는다(러너 일반화 스펙 결정 3). 천장에 루트가 있으면 천장 루트를(앱 설정은
+  // 서버가 이미 안다 — 서버는 이것으로 천장 루트를 앱 설정에 따라 넣는다), 없으면 지금 실효 루트를 싣는다
   const helloOf = (programs: RunnerProgramStatus[]): RunnerHello => ({
     runnerProtocol: RUNNER_PROTOCOL,
     ...opts.versions,
@@ -382,7 +441,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       ...(opts.selfUpdate && !config.remoteUpdate ? (["remoteUpdateOff"] as const) : []),
       ...(background ? (["backgroundTasks"] as const) : []),
     ],
-    roots: config.roots.map((r) => ({ id: r.id, label: r.label })),
+    roots: (ceiling?.roots ?? config.roots).map((r) => ({ id: r.id, label: r.label })),
     browse: config.browse,
     programs,
   });
@@ -395,6 +454,10 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     transports: ["websocket"],
     auth: { token: opts.token },
   });
+
+  // 캐시 → 없으면 천장 그대로(옛 서버에 붙어도 마지막 앱 설정으로 돈다)
+  const cached = opts.settingsCachePath === undefined ? undefined : readSettingsCache(opts.settingsCachePath);
+  useSettings(cached ?? null);
 
   function scheduleReconnect(reason: string): void {
     if (stopped || retryTimer) return;
@@ -507,6 +570,11 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         attempt = 0;
         logger.info(`dodok-runner: 연결됨(서버 ${result.serverVersion})`);
         serverHolds = result.features?.includes("backgroundTasks") ?? false;
+        if (result.settings) receiveSettings(result.settings);
+        else if (settingsVersion === 0 && ceiling === null)
+          logger.warn(
+            "dodok-runner: 앱 설정을 받지 못했습니다 — 캐시도 천장도 없어 기본값으로 돕니다(서버를 업데이트하세요)",
+          );
         ready = true;
         // 끊긴 사이에도 CLI 와 작업은 살아 있다 — 붙은 뒤 세션마다 지금 목록을 한 번 보낸다(스펙 5.4)
         const held = background?.held() ?? [];
@@ -693,6 +761,22 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       clearTimeout(timer);
     }
   }
+
+  // 앱 설정(러너 설정 앱 스펙 「전달」) — 지금보다 새 버전만 적용한다. 답은 늘 지금 보고(같거나 옛 버전이면 적용하지 않은 채)
+  socket.on("settings.apply", (payload, ack) => {
+    const reply = typeof ack === "function" ? ack : () => {};
+    const parsed = RunnerSettingsApply.safeParse(payload);
+    if (parsed.success) receiveSettings(parsed.data);
+    else logger.warn("dodok-runner: settings.apply 형식이 틀려 버립니다");
+    reply(settingsReport);
+  });
+
+  // 앱이 루트를 더하기 전 확인 — 있음·없음·디렉터리 아님·천장 밖만(목록은 돌려주지 않는다)
+  socket.on("path.check", (payload, ack) => {
+    const reply = typeof ack === "function" ? ack : () => {};
+    const parsed = RunnerPathCheck.safeParse(payload);
+    reply(parsed.success ? checkPath(parsed.data.path, ceiling, home) : { ok: false, reason: "missing" });
+  });
 
   socket.on("fs.list", (payload, ack) => {
     const parsed = RunnerProjectRef.safeParse(payload);

@@ -3,7 +3,13 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { computeBundleSha256 } from "./bundle-hash";
-import { DEFAULT_CONFIG_PATH, loadRunnerConfig, resolveConfigPath, RunnerConfigError } from "./config";
+import {
+  DEFAULT_CONFIG_PATH,
+  LEGACY_CEILING_NOTICE,
+  loadRunnerConfig,
+  resolveConfigPath,
+  RunnerConfigError,
+} from "./config";
 import {
   createBackgroundHooksSlot,
   startRunnerConnection,
@@ -19,6 +25,7 @@ import {
 import { applyClaudeConfigDirEnv } from "./drivers/claude/config-dir";
 import { realSdk } from "./drivers/claude/sdk";
 import { selfUpdate } from "./self-update";
+import { settingsCachePathFor } from "./settings";
 import { nodeServiceDeps, runServiceCommand, serviceHint } from "./service";
 import {
   createTerminalPrompter,
@@ -178,8 +185,10 @@ async function main(): Promise<void> {
     );
     process.exit(1);
   }
-  const { config, token, warnings } = loaded;
+  const { config, ceiling, legacy, machinePrograms, token, warnings } = loaded;
   for (const w of warnings) logger.warn(`dodok-runner: ${w}`);
+  // 옛 모양 설정 파일은 전체가 천장이다(러너 설정 앱 스펙) — 앱 설정이 그 안으로 깎인다는 것을 한 번 알린다
+  if (legacy) logger.info(`dodok-runner: ${LEGACY_CEILING_NOTICE}`);
 
   // SDK 세션 도우미(getSessionInfo)는 CLI env 가 아니라 러너 프로세스의 CLAUDE_CONFIG_DIR 을 읽는다(ADR 0007 5.2).
   // 전용(configDir)이면 그 값으로 덮고, 평소면 셸 값을 두되 빈 값은 지운다 — CLI env 는 drivers/claude/run.ts buildQueryOptions 가
@@ -220,6 +229,11 @@ async function main(): Promise<void> {
   const background = createBackgroundHooksSlot();
   const connection = startRunnerConnection({
     config,
+    ceiling,
+    machinePrograms,
+    // 받은 앱 설정 — 설정 파일 옆. 서버에 붙기 전에도 마지막 설정으로 돈다
+    settingsCachePath: settingsCachePathFor(configPath),
+    home,
     token,
     background,
     drivers: [
