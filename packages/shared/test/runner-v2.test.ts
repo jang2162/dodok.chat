@@ -23,6 +23,14 @@ import {
   RunnerWorktreeRemove,
   RunnerWorktreeRemoveResult,
   RUNNER_BOT_MCP_UPDATE_MESSAGE,
+  DEFAULT_RUNNER_SETTINGS,
+  RUNNER_SERVER_FEATURES,
+  RunnerCapability,
+  RunnerPathCheck,
+  RunnerPathCheckResult,
+  RunnerSettings,
+  RunnerSettingsApply,
+  RunnerSettingsReport,
 } from "../src";
 
 const ID = "01a09fc9-d204-7551-89d6-38544d07a101";
@@ -438,5 +446,100 @@ describe("봇 도구 — hello 천장·run.start bot(러너 봇 2부 스펙 T3·
 
   it("옛 러너 문구", () => {
     expect(RUNNER_BOT_MCP_UPDATE_MESSAGE).toBe("러너를 업데이트하세요(봇 도구는 0.10.0 부터)");
+  });
+});
+
+describe("러너 설정 — 앱이 정본, 러너가 천장과 겹친다(러너 설정 앱 스펙)", () => {
+  it("기본값은 안전한 첫 값 — claude 켜짐·default·밖 접근 막음·http·3·둘러보기·루트 없음", () => {
+    expect(RunnerSettings.parse(DEFAULT_RUNNER_SETTINGS)).toEqual(DEFAULT_RUNNER_SETTINGS);
+    expect(DEFAULT_RUNNER_SETTINGS).toEqual({
+      roots: [],
+      maxConcurrentRuns: 3,
+      browse: true,
+      appMcp: "http",
+      appMcpCommands: null,
+      programs: {
+        claude: {
+          enabled: true,
+          maxPermissionMode: "default",
+          disallowedTools: [],
+          allowedToolsCeiling: null,
+          allowOutsideWorkdir: false,
+        },
+      },
+    });
+  });
+
+  it("루트 두 모양 — 경로·천장 루트 + 상대 경로", () => {
+    const roots = [
+      { id: "src", label: "내 저장소", source: { kind: "path", path: "~/src" } },
+      { id: "work", label: "일", source: { kind: "ceiling", ceilingRootId: "work", relPath: "a/b" } },
+    ];
+    expect(RunnerSettings.parse({ ...DEFAULT_RUNNER_SETTINGS, roots }).roots).toEqual(roots);
+    const bad = [
+      { id: "x", label: "x", source: { kind: "ceiling", ceilingRootId: "work", relPath: "../a" } },
+    ];
+    expect(RunnerSettings.safeParse({ ...DEFAULT_RUNNER_SETTINGS, roots: bad }).success).toBe(false);
+  });
+
+  it("동시 실행 수 1~16", () => {
+    expect(RunnerSettings.safeParse({ ...DEFAULT_RUNNER_SETTINGS, maxConcurrentRuns: 17 }).success).toBe(
+      false,
+    );
+    expect(RunnerSettings.safeParse({ ...DEFAULT_RUNNER_SETTINGS, maxConcurrentRuns: 0 }).success).toBe(
+      false,
+    );
+    expect(RunnerSettings.safeParse({ ...DEFAULT_RUNNER_SETTINGS, maxConcurrentRuns: 16 }).success).toBe(
+      true,
+    );
+  });
+
+  it("apply·report·path.check 모양", () => {
+    expect(RunnerSettingsApply.safeParse({ version: 0, settings: DEFAULT_RUNNER_SETTINGS }).success).toBe(
+      false,
+    );
+    expect(RunnerSettingsApply.safeParse({ version: 1, settings: DEFAULT_RUNNER_SETTINGS }).success).toBe(
+      true,
+    );
+    const report = {
+      version: 2,
+      hasCeiling: true,
+      roots: [{ id: "src", status: "outside_ceiling" }],
+      clipped: ["programs.claude.maxPermissionMode"],
+      ceiling: {
+        roots: [{ id: "src", label: "src" }],
+        programs: { claude: { maxPermissionMode: "acceptEdits" } },
+      },
+    };
+    expect(RunnerSettingsReport.parse(report)).toEqual(report);
+    expect(RunnerSettingsReport.safeParse({ ...report, ceiling: null, hasCeiling: false }).success).toBe(
+      true,
+    );
+    // 천장 보기에는 경로가 실리지 않는다
+    const withPath = { ...report, ceiling: { roots: [{ id: "src", label: "src", path: "/home/x" }] } };
+    expect(RunnerSettingsReport.safeParse(withPath).success).toBe(false);
+    expect(RunnerPathCheck.safeParse({ path: "" }).success).toBe(false);
+    expect(RunnerPathCheckResult.parse({ ok: true })).toEqual({ ok: true });
+    expect(RunnerPathCheckResult.safeParse({ ok: false, reason: "outside_ceiling" }).success).toBe(true);
+    expect(RunnerPathCheckResult.safeParse({ ok: false, reason: "nope" }).success).toBe(false);
+  });
+
+  it("능력 appSettings·서버 기능 runnerSettings", () => {
+    expect(RunnerCapability.safeParse("appSettings").success).toBe(true);
+    expect(RUNNER_SERVER_FEATURES).toContain("runnerSettings");
+  });
+
+  it("hello 결과에 settings — 없어도 받는다(옛 서버)", () => {
+    const settings = { version: 3, settings: DEFAULT_RUNNER_SETTINGS };
+    expect(RunnerHelloResult.parse({ ok: true, serverVersion: "x", settings })).toEqual({
+      ok: true,
+      serverVersion: "x",
+      settings,
+    });
+    expect(RunnerHelloResult.safeParse({ ok: true, serverVersion: "x" }).success).toBe(true);
+  });
+
+  it("옛 hello(능력 없음)는 그대로 받는다", () => {
+    expect(RunnerHello.safeParse(HELLO).success).toBe(true);
   });
 });

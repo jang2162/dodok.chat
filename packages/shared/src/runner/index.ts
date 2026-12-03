@@ -60,6 +60,9 @@ export const RunnerCapability = z.enum([
   "headerTimeZone",
   // 제어 도구 오류 코드 OUT_OF_SCOPE 를 안다 — 없는 러너(옛 ErrorCode 라 ControlResult 파싱이 깨진다)에는 서버가 NOT_FOUND 로 낸다
   "outOfScope",
+  // 앱의 러너 설정(러너 설정 앱 스펙) — hello 결과 settings·settings.apply·path.check 를 받고, 받은 설정을 머신 천장과 겹쳐 쓴다.
+  // 없는 러너에는 서버가 설정을 보내지 않는다(옛 러너는 로컬 설정만 쓴다)
+  "appSettings",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -244,6 +247,8 @@ export interface RunnerServerToClientEvents {
   "runner.update": (p: RunnerUpdate, ack: (r: RunnerUpdateResult) => void) => void;
   "task.stop": (p: RunnerTaskStop, ack: (r: RunnerTaskStopResult) => void) => void;
   "session.release": (p: RunnerSessionRelease) => void;
+  "settings.apply": (p: RunnerSettingsApply, ack: (r: RunnerSettingsReport) => void) => void;
+  "path.check": (p: RunnerPathCheck, ack: (r: RunnerPathCheckResult) => void) => void;
 }
 
 // ── 원격 업데이트(원격 업데이트 스펙 U3) — 서버 → 러너 ack 요청. 러너는 npm 의 그 판(지금보다 높은 정확한 semver)을 자기 전역 자리에
@@ -379,13 +384,15 @@ export const RunnerHelloResult = z.discriminatedUnion("ok", [
      * 붙든다 — 옛 서버는 추가 응답·작업 끄기·세션 놓기를 보내지 않아 붙든 프로세스를 끌 길이 없다(리뷰 C1). 없으면 아무것도 모른다
      */
     features: z.array(z.string()).max(32).optional(),
+    /** 앱의 러너 설정(기능 runnerSettings) — 서버는 능력 appSettings 인 러너에만 싣는다. 옛 서버는 싣지 않는다 */
+    settings: z.lazy(() => RunnerSettingsApply).optional(),
   }),
   z.object({ ok: z.literal(false), code: z.literal("PROTOCOL_MISMATCH"), message: z.string() }),
 ]);
 export type RunnerHelloResult = z.infer<typeof RunnerHelloResult>;
 
 /** hello 결과 features 의 값 — 문자열 배열이라 옛 러너는 모르는 값을 그냥 지나친다 */
-export const RUNNER_SERVER_FEATURES = ["backgroundTasks"] as const;
+export const RUNNER_SERVER_FEATURES = ["backgroundTasks", "runnerSettings"] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 
 /**
@@ -569,3 +576,113 @@ export const RunnerCommandsListResult = z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(false), reason: z.enum(["root_missing", "not_found", "failed"]) }),
 ]);
 export type RunnerCommandsListResult = z.infer<typeof RunnerCommandsListResult>;
+
+// ── 앱의 러너 설정(러너 설정 앱 스펙) — 서버 DB 가 정본이고 러너는 받은 설정을 머신의 선택 천장(설정 파일 ceiling)과 겹쳐 쓴다.
+// 천장 판정은 러너가 런마다 한다 — 서버 값은 믿지 않는다
+
+/**
+ * 앱 루트 — 천장 없는 러너는 호스트 절대 경로(`~` 는 러너가 푼다), 천장에 루트가 있는 러너는 천장 루트 id + 그 아래 상대 경로.
+ * id 는 모양과 상관없이 그 항목의 고정 id 라 프로젝트(rootId)가 계속 가리킨다
+ */
+export const RunnerSettingsRoot = z.object({
+  id: RunnerRootId,
+  label: z.string().min(1).max(64),
+  source: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("path"), path: z.string().min(1).max(1024) }),
+    z.object({ kind: z.literal("ceiling"), ceilingRootId: RunnerRootId, relPath: RunnerRelPath }),
+  ]),
+});
+export type RunnerSettingsRoot = z.infer<typeof RunnerSettingsRoot>;
+
+const AppMcpCommands = z.array(z.string().min(1).max(128)).max(64);
+
+export const RunnerSettingsProgram = z.object({
+  enabled: z.boolean(),
+  maxPermissionMode: RunnerPermissionMode,
+  disallowedTools: RunnerToolNames,
+  /** null 이면 상한 없음 */
+  allowedToolsCeiling: RunnerToolNames.nullable(),
+  allowOutsideWorkdir: z.boolean(),
+});
+export type RunnerSettingsProgram = z.infer<typeof RunnerSettingsProgram>;
+
+export const RunnerSettings = z.object({
+  roots: z.array(RunnerSettingsRoot).max(16),
+  maxConcurrentRuns: z.int().min(1).max(16),
+  browse: z.boolean(),
+  appMcp: AppMcpMode,
+  appMcpCommands: AppMcpCommands.nullable(),
+  programs: z.partialRecord(RunnerProgram, RunnerSettingsProgram),
+});
+export type RunnerSettings = z.infer<typeof RunnerSettings>;
+
+/** 천장 없는 새 러너의 첫 값 — 「제한 없음」은 천장이 없다는 뜻이지 처음부터 다 열린다는 뜻이 아니다(스펙 「빌더 검토로 정한 것」 1) */
+export const DEFAULT_RUNNER_SETTINGS: RunnerSettings = {
+  roots: [],
+  maxConcurrentRuns: 3,
+  browse: true,
+  appMcp: "http",
+  appMcpCommands: null,
+  programs: {
+    claude: {
+      enabled: true,
+      maxPermissionMode: "default",
+      disallowedTools: [],
+      allowedToolsCeiling: null,
+      allowOutsideWorkdir: false,
+    },
+  },
+};
+
+/** 서버 → 러너(hello 결과·settings.apply). version 은 저장마다 1 씩 오른다 — 러너는 지금보다 큰 것만 적용한다 */
+export const RunnerSettingsApply = z.object({ version: z.int().min(1), settings: RunnerSettings });
+export type RunnerSettingsApply = z.infer<typeof RunnerSettingsApply>;
+
+/** 머신 천장을 앱에 보이는 모양 — 적은 칸만 있다. 루트는 id·라벨뿐, 경로는 싣지 않는다 */
+export const RunnerCeilingView = z.object({
+  roots: z
+    .array(z.strictObject({ id: RunnerRootId, label: z.string().min(1).max(64) }))
+    .max(16)
+    .optional(),
+  maxConcurrentRuns: z.int().min(1).max(16).optional(),
+  browse: z.boolean().optional(),
+  appMcp: AppMcpMode.optional(),
+  appMcpCommands: AppMcpCommands.nullable().optional(),
+  programs: z
+    .partialRecord(
+      RunnerProgram,
+      z.object({
+        maxPermissionMode: RunnerPermissionMode.optional(),
+        disallowedTools: RunnerToolNames.optional(),
+        allowedToolsCeiling: RunnerToolNames.nullable().optional(),
+        allowOutsideWorkdir: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+});
+export type RunnerCeilingView = z.infer<typeof RunnerCeilingView>;
+
+export const RunnerSettingsRootStatus = z.enum(["ok", "outside_ceiling", "missing", "not_directory"]);
+export type RunnerSettingsRootStatus = z.infer<typeof RunnerSettingsRootStatus>;
+
+/**
+ * 러너 → 서버(settings.apply ack). 러너가 지금 쓰는 설정 버전과 그 실효 판정 — clipped 는 천장으로 깎인 칸 이름
+ * (예 `programs.claude.maxPermissionMode`), roots 는 앱 루트마다 쓸 수 있는가
+ */
+export const RunnerSettingsReport = z.object({
+  version: z.int().min(0),
+  hasCeiling: z.boolean(),
+  roots: z.array(z.object({ id: RunnerRootId, status: RunnerSettingsRootStatus })).max(16),
+  clipped: z.array(z.string().max(64)).max(64),
+  ceiling: RunnerCeilingView.nullable(),
+});
+export type RunnerSettingsReport = z.infer<typeof RunnerSettingsReport>;
+
+/** 서버 → 러너(ack). 앱이 루트를 더하기 전에 그 경로가 디렉터리인지만 묻는다 — 목록은 돌려주지 않는다 */
+export const RunnerPathCheck = z.object({ path: z.string().min(1).max(1024) });
+export type RunnerPathCheck = z.infer<typeof RunnerPathCheck>;
+export const RunnerPathCheckResult = z.union([
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), reason: z.enum(["missing", "not_directory", "outside_ceiling"]) }),
+]);
+export type RunnerPathCheckResult = z.infer<typeof RunnerPathCheckResult>;
