@@ -265,7 +265,7 @@ async function setup(
   };
   const slot: BackgroundHooksSlot | undefined = opts.background ? createBackgroundHooksSlot() : undefined;
   const cachePath = join(dirs.base, "settings-cache.json");
-  if (opts.settingsCache) writeSettingsCache(cachePath, opts.settingsCache(dirs));
+  if (opts.settingsCache) writeSettingsCache(cachePath, server.url, opts.settingsCache(dirs));
   const conn: RunnerConnection = startRunnerConnection({
     config,
     ceiling: opts.ceiling ?? null,
@@ -2218,7 +2218,7 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
     await waitFor(() => server.hellos.length === 1);
     expect(server.hellos[0]!.capabilities).toContain("appSettings");
     // 지금 보고 — 같은 버전 apply 는 적용하지 않고 지금 report 로 답한다
-    await waitFor(() => readSettingsCache(cachePath)?.version === 2);
+    await waitFor(() => readSettingsCache(cachePath, server.url)?.version === 2);
     expect(await apply(server.sockets[0]!, { version: 2, settings: DEFAULT_RUNNER_SETTINGS })).toEqual({
       version: 2,
       hasCeiling: false,
@@ -2255,7 +2255,53 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
       settings: appSettings(dirs.root, { maxPermissionMode: "bypassPermissions" }),
     });
     expect(late.version).toBe(3);
-    expect(readSettingsCache(cachePath)?.version).toBe(3);
+    expect(readSettingsCache(cachePath, server.url)?.version).toBe(3);
+    await sendStart(socket, runStart({ agent: agentIn("app", "acceptEdits") }));
+    await waitFor(() => server.errors.length === 1);
+    expect(server.errors[0]).toEqual({ runId: RUN_ID, code: "RUNNER_CEILING", message: "permissionMode" });
+  });
+
+  it("hello result settings apply even when lower than the cached version", async () => {
+    // 서버 DB 를 복원했거나 토큰 행을 새로 만들었다 — 서버 버전(2)이 캐시(7)보다 낮아도 hello 결과가 그 연결의 정본이다
+    const root = tempRoot().root;
+    const { server, fake, cachePath } = await setup({
+      settingsCache: (dirs) => ({
+        version: 7,
+        settings: appSettings(dirs.root, { maxPermissionMode: "plan" }),
+      }),
+      helloResult: {
+        ...NEW_SERVER,
+        settings: { version: 2, settings: appSettings(root, { maxPermissionMode: "acceptEdits" }) },
+      },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    await waitFor(() => readSettingsCache(cachePath, server.url)?.version === 2);
+    expect((await apply(server.sockets[0]!, { version: 2, settings: DEFAULT_RUNNER_SETTINGS })).version).toBe(
+      2,
+    );
+    fake.script(...script.textTurn("msg_1", ["x"]));
+    await sendStart(server.sockets[0]!, runStart({ agent: agentIn("app", "acceptEdits") }));
+    await waitFor(() => server.finals.length === 1);
+    expect(fake.calls[0]!.options.cwd).toBe(join(root, "my-repo"));
+    expect(server.errors).toEqual([]);
+  });
+
+  it("apply during a connection still ignores older versions", async () => {
+    const { server, dirs, cachePath } = await setup({
+      helloResult: {
+        ...NEW_SERVER,
+        settings: { version: 5, settings: appSettings(tempRoot().root, { maxPermissionMode: "plan" }) },
+      },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    await waitFor(() => readSettingsCache(cachePath, server.url)?.version === 5);
+    const socket = server.sockets[0]!;
+    const late = await apply(socket, {
+      version: 3,
+      settings: appSettings(dirs.root, { maxPermissionMode: "bypassPermissions" }),
+    });
+    expect(late.version).toBe(5);
+    expect(readSettingsCache(cachePath, server.url)?.version).toBe(5);
     await sendStart(socket, runStart({ agent: agentIn("app", "acceptEdits") }));
     await waitFor(() => server.errors.length === 1);
     expect(server.errors[0]).toEqual({ runId: RUN_ID, code: "RUNNER_CEILING", message: "permissionMode" });
