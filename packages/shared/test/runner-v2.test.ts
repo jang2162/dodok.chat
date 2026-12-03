@@ -494,6 +494,35 @@ describe("러너 설정 — 앱이 정본, 러너가 천장과 겹친다(러너 
     );
   });
 
+  it("appMcpCommands 는 실행 파일 이름(basename)만 — 러너 설정과 같은 규칙", () => {
+    const ok = (appMcpCommands: unknown) =>
+      RunnerSettings.safeParse({ ...DEFAULT_RUNNER_SETTINGS, appMcpCommands }).success;
+    expect(ok(["npx", "uvx"])).toBe(true);
+    expect(ok(null)).toBe(true);
+    expect(ok(["/usr/bin/npx"])).toBe(false);
+    expect(ok(["bin\\npx"])).toBe(false);
+    expect(ok(["../npx"])).toBe(false);
+    expect(ok([""])).toBe(false);
+    expect(ok(["a".repeat(128)])).toBe(true);
+    expect(ok(["a".repeat(129)])).toBe(false);
+  });
+
+  it("roots 의 id 가 겹치면 거절 — 라벨은 겹쳐도 된다", () => {
+    const root = (id: string, label: string) => ({
+      id,
+      label,
+      source: { kind: "path", path: `/home/x/${id}` },
+    });
+    expect(
+      RunnerSettings.safeParse({ ...DEFAULT_RUNNER_SETTINGS, roots: [root("a", "같음"), root("b", "같음")] })
+        .success,
+    ).toBe(true);
+    expect(
+      RunnerSettings.safeParse({ ...DEFAULT_RUNNER_SETTINGS, roots: [root("a", "하나"), root("a", "둘")] })
+        .success,
+    ).toBe(false);
+  });
+
   it("apply·report·path.check 모양", () => {
     expect(RunnerSettingsApply.safeParse({ version: 0, settings: DEFAULT_RUNNER_SETTINGS }).success).toBe(
       false,

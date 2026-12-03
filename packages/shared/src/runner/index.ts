@@ -594,7 +594,16 @@ export const RunnerSettingsRoot = z.object({
 });
 export type RunnerSettingsRoot = z.infer<typeof RunnerSettingsRoot>;
 
-const AppMcpCommands = z.array(z.string().min(1).max(128)).max(64);
+/** 실행 파일 이름(basename)만 — 러너 설정 파일(claude-runner config.ts)과 같은 규칙 */
+const AppMcpCommands = z
+  .array(
+    z
+      .string()
+      .min(1)
+      .max(128)
+      .regex(/^[^/\\]+$/, "basename only"),
+  )
+  .max(64);
 
 export const RunnerSettingsProgram = z.object({
   enabled: z.boolean(),
@@ -607,7 +616,11 @@ export const RunnerSettingsProgram = z.object({
 export type RunnerSettingsProgram = z.infer<typeof RunnerSettingsProgram>;
 
 export const RunnerSettings = z.object({
-  roots: z.array(RunnerSettingsRoot).max(16),
+  // id 는 프로젝트(rootId)가 가리키는 열쇠라 겹치면 안 된다. 라벨은 겹쳐도 된다
+  roots: z
+    .array(RunnerSettingsRoot)
+    .max(16)
+    .refine((roots) => new Set(roots.map((r) => r.id)).size === roots.length, "duplicate root id"),
   maxConcurrentRuns: z.int().min(1).max(16),
   browse: z.boolean(),
   appMcp: AppMcpMode,
@@ -634,7 +647,10 @@ export const DEFAULT_RUNNER_SETTINGS: RunnerSettings = {
   },
 };
 
-/** 서버 → 러너(hello 결과·settings.apply). version 은 저장마다 1 씩 오른다 — 러너는 지금보다 큰 것만 적용한다 */
+/**
+ * 서버 → 러너(hello 결과·settings.apply). version 은 저장마다 1 씩 오른다. hello 결과의 것은 그 연결의 정본이라 버전과 상관없이
+ * 적용하고(서버 DB 복원으로 캐시보다 낮을 수 있다), 연결 중 settings.apply 는 지금보다 큰 것만 적용한다
+ */
 export const RunnerSettingsApply = z.object({ version: z.int().min(1), settings: RunnerSettings });
 export type RunnerSettingsApply = z.infer<typeof RunnerSettingsApply>;
 
