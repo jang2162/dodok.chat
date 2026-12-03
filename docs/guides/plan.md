@@ -1116,6 +1116,13 @@ Phase 2 ② 의 출처(c2-t*)는 실행 원장 `.superpowers/sdd/2026-09-21-comp
 - **사람이 직접 부른 런이 같은 날 두 번째로 일일 런 한도에 막히면 카드가 없다** — `run_limit` 카드는 대화마다 하루 한 번(`apps/server/src/modules/ops/budget.ts`)이다. 위임 구성원·정리 런이 막힌 것은 위임 결과(「막힘 — 일일 런 한도」)와 위임 상태 줄에 늘 드러나 그대로 두었다. 사람 런의 두 번째 막힘을 보일지는 정하지 않았다.
 - **실물 Gateway·러너·실제 모델로는 보지 않았다** — 서버 통합 시험과 `dev:fake` 「위임」 대본(가짜 Gateway·가짜 러너)뿐이다. 실제 OpenClaw 코어가 `system:dodok` 보낸 사람의 결과 본문을 모델 입력에 어떻게 싣는지, 실제 모델이 위임자를 멘션하지 않고 보고하는지는 모른다.
 
+**러너 설정을 앱에서(2026-12-03)** — 스펙 `docs/superpowers/specs/2026-12-03-runner-settings-in-app-design.md`, 계획 `docs/superpowers/plans/2026-12-03-runner-settings-in-app.md`.
+
+- **앱에서 바꾼 「둘러보기」는 러너가 다시 붙을 때까지 화면 판정에 늦게 반영된다** — 루트·프로그램 상한·대화 권한 상한·앱 MCP 는 러너 보고(`RunnerSettingsReport`)로 곧바로 반영되지만, 러너 요약의 `browse` 는 아직 hello 값이다(`apps/server/src/modules/runners/projects.routes.ts`). 실제 둘러보기는 러너가 판정하므로 보안 영향은 없다. 고칠 길: 보고에 실효 `browse` 칸을 더하고 루트·상한과 같은 함수로 얹는다.
+- **러너가 붙을 때 알리지 않은 프로그램을 앱에서 새로 켜면 다시 붙어야 쓸 수 있다** — 설치·로그인 상태는 hello 의 detect 결과뿐이라서다(`docs/guides/docker-deploy.md` 「러너 설치」에 적었다).
+- **천장은 있지만 천장 루트가 없는 러너가 앱 설정 행이 없는 서버에 붙으면 캐시의 앱 루트가 천장 모양 루트로 seed 된다** — 능력 `appSettingsCeiling` 러너의 seed 가 hello 루트를 쓰기 때문이다. 서버 DB 를 이 기능 전 백업으로 되돌린 경우에만 나고, 결과는 그 루트들이 「루트 없음」으로 좁아지는 것(넓어지지 않음)이다 — 앱에서 경로로 다시 더하면 된다.
+- **실제 러너·실제 머신으로는 보지 않았다** — 러너 시험(가짜 fs)·서버 통합 시험·`dev:fake` 의 가짜 러너뿐이다. 이 맥처럼 옛 설정 파일을 쓰는 실제 러너가 새 서버에 처음 붙을 때 실효값이 그대로인지는 0.16.1 다음 판으로 한 번 확인한다.
+
 **실물 확인**
 
 - **봇 도구를 실물로 본 것은 런 0회 하네스(이 브랜치로 빌드한 러너 tgz — 판 0.9.0 그대로 + 설치본 2.1.330 + 가짜 Messages API + 스크래치 가짜 HTTP MCP, `docs/guides/live-smoke.md` 합격 기준 17)다 — 모델 런 0회.** `appMcp: "all"` 에서 `mcp__hxmcp__hx_echo` 가 CLI 요청의 지연 도구 목록에, `"off"` 에서 「no longer available」, 러너·서버 로그에 헤더 값 0. 결과는 `.superpowers/sdd/2026-11-23-runner-bot-tools/implement-report.md`.
