@@ -11,6 +11,7 @@ import {
   type RunnerSettingsReport,
   type RunnerSettingsRootStatus,
 } from "@dodok/shared";
+import { z } from "zod";
 import { isInside } from "./ceiling";
 import {
   expandHome,
@@ -252,20 +253,27 @@ export function settingsCachePathFor(configPath: string): string {
   return join(dirname(configPath), SETTINGS_CACHE_FILE);
 }
 
-/** 없거나 깨졌으면 undefined — 캐시는 정본이 아니다(서버가 다시 보낸다) */
-export function readSettingsCache(path: string): RunnerSettingsApply | undefined {
+/** 캐시 파일 모양 — 설정을 준 서버 주소를 함께 둔다(다른 서버의 루트·권한을 쓰지 않게) */
+const SettingsCacheFile = RunnerSettingsApply.extend({ serverUrl: z.string().min(1) });
+
+const sameServer = (a: string, b: string) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+
+/** 없거나 깨졌거나 다른 서버(serverUrl)의 것이면 undefined — 캐시는 정본이 아니다(서버가 다시 보낸다) */
+export function readSettingsCache(path: string, serverUrl: string): RunnerSettingsApply | undefined {
   try {
-    const parsed = RunnerSettingsApply.safeParse(JSON.parse(readFileSync(path, "utf8")));
-    return parsed.success ? parsed.data : undefined;
+    const parsed = SettingsCacheFile.safeParse(JSON.parse(readFileSync(path, "utf8")));
+    if (!parsed.success || !sameServer(parsed.data.serverUrl, serverUrl)) return undefined;
+    const { serverUrl: _from, ...apply } = parsed.data;
+    return apply;
   } catch {
     return undefined;
   }
 }
 
 /** 옆 임시 파일에 쓰고 바꿔 끼운다 — 쓰다 끊겨도 반쪽 파일이 남지 않는다 */
-export function writeSettingsCache(path: string, value: RunnerSettingsApply): void {
+export function writeSettingsCache(path: string, serverUrl: string, value: RunnerSettingsApply): void {
   const tmp = `${path}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+  writeFileSync(tmp, `${JSON.stringify({ serverUrl, ...value })}\n`, { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, path);
 }

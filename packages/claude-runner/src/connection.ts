@@ -299,16 +299,19 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     if (programsChanged && socket.connected) void detectPrograms().catch(() => {});
   }
 
-  /** 서버가 보낸 설정 — 지금보다 새 버전만 적용·캐시한다(늦게 온 옛 버전은 버린다) */
-  function receiveSettings(apply: RunnerSettingsApply): void {
-    if (apply.version <= settingsVersion) return;
+  /**
+   * 서버가 보낸 설정을 적용·캐시한다. hello 결과(authoritative)는 그 연결의 정본이라 버전과 상관없이 — 서버 DB 를 복원했거나 토큰 행을
+   * 새로 만들어 서버 버전이 캐시보다 낮아도 앱의 값이 닿게. 연결 중 settings.apply 는 지금보다 새 버전만(늦게 온 옛 버전은 버린다)
+   */
+  function receiveSettings(apply: RunnerSettingsApply, authoritative = false): void {
+    if (!authoritative && apply.version <= settingsVersion) return;
     useSettings(apply);
     const clipped =
       settingsReport.clipped.length > 0 ? ` — 천장으로 제한됨: ${settingsReport.clipped.join(", ")}` : "";
     logger.info(`dodok-runner: 앱 설정 ${apply.version} 을 받았습니다${clipped}`);
     if (opts.settingsCachePath === undefined) return;
     try {
-      writeSettingsCache(opts.settingsCachePath, apply);
+      writeSettingsCache(opts.settingsCachePath, opts.config.serverUrl, apply);
     } catch {
       logger.warn("dodok-runner: 앱 설정 캐시를 쓰지 못했습니다");
     }
@@ -455,8 +458,11 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     auth: { token: opts.token },
   });
 
-  // 캐시 → 없으면 천장 그대로(옛 서버에 붙어도 마지막 앱 설정으로 돈다)
-  const cached = opts.settingsCachePath === undefined ? undefined : readSettingsCache(opts.settingsCachePath);
+  // 캐시(같은 서버의 것만) → 없으면 천장 그대로(옛 서버에 붙어도 마지막 앱 설정으로 돈다)
+  const cached =
+    opts.settingsCachePath === undefined
+      ? undefined
+      : readSettingsCache(opts.settingsCachePath, opts.config.serverUrl);
   useSettings(cached ?? null);
 
   function scheduleReconnect(reason: string): void {
@@ -570,7 +576,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         attempt = 0;
         logger.info(`dodok-runner: 연결됨(서버 ${result.serverVersion})`);
         serverHolds = result.features?.includes("backgroundTasks") ?? false;
-        if (result.settings) receiveSettings(result.settings);
+        if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)
           logger.warn(
             "dodok-runner: 앱 설정을 받지 못했습니다 — 캐시도 천장도 없어 기본값으로 돕니다(서버를 업데이트하세요)",

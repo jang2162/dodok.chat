@@ -351,18 +351,33 @@ describe("checkPath — 앱이 루트를 더하기 전 확인(path.check)", () =
 });
 
 describe("설정 캐시 — 설정 파일 옆 settings-cache.json(0600)", () => {
+  const URL = "https://dodok.example";
   it("쓰고 읽는다 — 없거나 깨졌으면 undefined", () => {
     const t = tree();
     const path = settingsCachePathFor(join(t.base, "config.json"));
     expect(path).toBe(join(t.base, "settings-cache.json"));
-    expect(readSettingsCache(path)).toBeUndefined();
-    writeSettingsCache(path, { version: 3, settings: DEFAULT_RUNNER_SETTINGS });
+    expect(readSettingsCache(path, URL)).toBeUndefined();
+    writeSettingsCache(path, URL, { version: 3, settings: DEFAULT_RUNNER_SETTINGS });
     expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(readSettingsCache(path)).toEqual({ version: 3, settings: DEFAULT_RUNNER_SETTINGS });
+    expect(readSettingsCache(path, URL)).toEqual({ version: 3, settings: DEFAULT_RUNNER_SETTINGS });
     writeFileSync(path, "{ nope");
-    expect(readSettingsCache(path)).toBeUndefined();
-    writeFileSync(path, JSON.stringify({ version: 0, settings: DEFAULT_RUNNER_SETTINGS }));
-    expect(readSettingsCache(path)).toBeUndefined();
+    expect(readSettingsCache(path, URL)).toBeUndefined();
+    writeFileSync(path, JSON.stringify({ serverUrl: URL, version: 0, settings: DEFAULT_RUNNER_SETTINGS }));
+    expect(readSettingsCache(path, URL)).toBeUndefined();
     expect(readFileSync(path, "utf8")).toContain('"version":0');
+  });
+
+  it("cache from another server is ignored", () => {
+    const t = tree();
+    const path = settingsCachePathFor(join(t.base, "config.json"));
+    writeSettingsCache(path, URL, { version: 3, settings: DEFAULT_RUNNER_SETTINGS });
+    expect(readFileSync(path, "utf8")).toContain(`"serverUrl":"${URL}"`);
+    // 다른 서버의 루트·권한을 쓰지 않는다
+    expect(readSettingsCache(path, "https://other.example")).toBeUndefined();
+    // 끝 / 만 다른 것은 같은 서버
+    expect(readSettingsCache(path, `${URL}/`)).toEqual({ version: 3, settings: DEFAULT_RUNNER_SETTINGS });
+    // 서버 주소가 없는 캐시(이 판 전)는 어느 서버의 것인지 모른다
+    writeFileSync(path, JSON.stringify({ version: 3, settings: DEFAULT_RUNNER_SETTINGS }));
+    expect(readSettingsCache(path, URL)).toBeUndefined();
   });
 });
