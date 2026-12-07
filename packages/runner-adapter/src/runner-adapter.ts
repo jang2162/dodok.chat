@@ -44,6 +44,9 @@ import {
   RunnerCommandsListResult,
   RUNNER_COMMANDS_LIST_TIMEOUT_MS,
   RUNNER_UPDATE_ACK_TIMEOUT_MS,
+  RUNNER_RESTART_ACK_TIMEOUT_MS,
+  RunnerRestart,
+  RunnerRestartResult,
   RunnerUpdate,
   RunnerUpdateResult,
   RunnerFsListResult,
@@ -228,6 +231,11 @@ export interface RunnerAdapter extends AgentAdapter {
    * fsList 와 같다. 능력 remoteUpdate 가 없는 러너에는 부르지 않는다
    */
   runnerUpdate(tokenId: string, version: string): Promise<RunnerUpdateResult>;
+  /**
+   * 원격 다시 시작(러너 다시 시작 스펙 4.1, runner.restart) — 러너가 설정 검사를 끝내고 답한다(ack 상한 RUNNER_RESTART_ACK_TIMEOUT_MS).
+   * 오류는 fsList 와 같다. 능력 remoteRestart 가 없는 러너에는 부르지 않는다
+   */
+  runnerRestart(tokenId: string): Promise<RunnerRestartResult>;
   /** 그 토큰으로 지금 붙은 러너가 hello 로 그 능력을 알렸나. 붙어 있지 않으면 false */
   hasCapability(tokenId: string, capability: RunnerCapability): boolean;
   /**
@@ -1182,6 +1190,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       | "worktree.remove"
       | "commands.list"
       | "runner.update"
+      | "runner.restart"
       | "path.check",
     payload: Q,
     requestSchema: z.ZodType<Q>,
@@ -1381,6 +1390,15 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         RunnerUpdate,
         RunnerUpdateResult,
         RUNNER_UPDATE_ACK_TIMEOUT_MS,
+      ),
+    runnerRestart: (tokenId) =>
+      askRunner(
+        tokenId,
+        "runner.restart",
+        {},
+        RunnerRestart,
+        RunnerRestartResult,
+        RUNNER_RESTART_ACK_TIMEOUT_MS,
       ),
     hasCapability: (tokenId, capability) =>
       !closed && (registry.byToken(tokenId)?.capabilities.includes(capability) ?? false),

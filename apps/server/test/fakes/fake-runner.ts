@@ -42,6 +42,8 @@ import {
   type RunnerWorktreeCreateResult,
   RunnerWorktreeRemove,
   type RunnerWorktreeRemoveResult,
+  RunnerRestart,
+  type RunnerRestartResult,
   RunnerUpdate,
   type RunnerUpdateResult,
   type BackgroundTask,
@@ -342,6 +344,10 @@ export type FakeRunner = {
   onRunnerUpdate: (req: RunnerUpdate) => RunnerUpdateResult | Promise<RunnerUpdateResult> | undefined;
   /** 스키마를 통과한 runner.update, 도착 순서 */
   readonly updateRequests: RunnerUpdate[];
+  /** runner.restart(러너 다시 시작 스펙 4.1)에 무엇으로 답할지 — 기본은 ok. undefined 면 ack 하지 않는다 */
+  onRunnerRestart: (req: RunnerRestart) => RunnerRestartResult | Promise<RunnerRestartResult> | undefined;
+  /** 스키마를 통과한 runner.restart, 도착 순서 */
+  readonly restartRequests: RunnerRestart[];
   /** 스키마를 통과한 run.start, 도착 순서 */
   readonly runStarts: RunnerRunStart[];
   readonly aborts: RunnerRunAbort[];
@@ -465,6 +471,7 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
   const commandsRequests: RunnerCommandsList[] = [];
   const worktreeRequests: FakeRunner["worktreeRequests"] = [];
   const updateRequests: RunnerUpdate[] = [];
+  const restartRequests: RunnerRestart[] = [];
   const taskStops: RunnerTaskStop[] = [];
   const releases: RunnerSessionRelease[] = [];
   const settingsApplies: RunnerSettingsApply[] = [];
@@ -485,6 +492,8 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     fsRequests,
     onRunnerUpdate: () => ({ ok: true }),
     updateRequests,
+    onRunnerRestart: () => ({ ok: true }),
+    restartRequests,
     onCommandsList: () => ({ ok: true, commands: FAKE_RUNNER_COMMANDS.map((c) => ({ ...c })) }),
     commandsRequests,
     onWorktreeCreate: (req) =>
@@ -742,6 +751,14 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
       if (!parsed.success) return ack({ ok: false, reason: "invalid_version" });
       updateRequests.push(parsed.data);
       const res = runner.onRunnerUpdate(parsed.data);
+      if (res instanceof Promise) void res.then(ack);
+      else if (res !== undefined) ack(res);
+    });
+    s.on("runner.restart", (raw: unknown, ack: (r: unknown) => void) => {
+      const parsed = RunnerRestart.safeParse(raw);
+      if (!parsed.success) return ack({ ok: false, reason: "failed" });
+      restartRequests.push(parsed.data);
+      const res = runner.onRunnerRestart(parsed.data);
       if (res instanceof Promise) void res.then(ack);
       else if (res !== undefined) ack(res);
     });

@@ -702,6 +702,98 @@ describe("러너 원격 업데이트 POST /runners/:id/update(원격 업데이�
   });
 });
 
+describe("러너 원격 다시 시작 POST /runners/:id/restart(러너 다시 시작 스펙 4.3)", () => {
+  let app: App;
+  let owner: { authorization: string };
+  let member: { authorization: string };
+  const fakes: FakeRunner[] = [];
+  const CAPS = ["threads", "interrupt", "approvals", "attachments", "remoteRestart"];
+
+  beforeAll(async () => {
+    app = await bootTestApp({}, { adapters: [new FakeAdapter()], runnerAdapter: true });
+    await app.fastify.listen({ host: "127.0.0.1", port: 0 });
+    owner = (await login(app)).headers;
+    member = { authorization: `Bearer ${(await userWithRole(app, "rst", "member")).token}` };
+  });
+  afterEach(() => {
+    for (const f of fakes.splice(0)) f.close();
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const connected = async (hello: Record<string, unknown> = {}, as = owner) => {
+    const res = await app.fastify.inject({
+      method: "POST",
+      url: "/api/v1/setup/runner-tokens",
+      headers: as,
+      payload: { label: `rst-${uuid().slice(0, 8)}` },
+    });
+    const issued = res.json() as { token: string; record: { id: string } };
+    const runner = await startFakeRunner({
+      url: app.url,
+      token: issued.token,
+      hello: { runnerVersion: "0.8.0", capabilities: CAPS, ...hello },
+    });
+    fakes.push(runner);
+    return { id: issued.record.id, runner };
+  };
+  const restart = (id: string, headers = owner) =>
+    app.fastify.inject({ method: "POST", url: `/api/v1/runners/${id}/restart`, headers });
+  const summary = async (id: string) => {
+    const res = await app.fastify.inject({ method: "GET", url: "/api/v1/runners", headers: owner });
+    return (res.json() as { runners: Array<Record<string, unknown>> }).runners.find((r) => r.id === id)!;
+  };
+
+  it("붙은 러너 — runner.restart 를 한 번 보내고 200 ok, 목록의 restart 는 on(원격 업데이트를 꺼도)", async () => {
+    const { id, runner } = await connected({ capabilities: [...CAPS, "remoteUpdate", "remoteUpdateOff"] });
+    expect(await summary(id)).toMatchObject({ restart: "on", remoteUpdate: "off" });
+    const res = await restart(id);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+    expect(runner.restartRequests).toEqual([{}]);
+  });
+
+  it("러너의 거절(busy·검사 실패)은 409 와 그 사유·글 그대로", async () => {
+    const { id, runner } = await connected();
+    runner.onRunnerRestart = () => ({ ok: false, reason: "busy", message: "런이 끝난 뒤 다시 시도하세요" });
+    const res = await restart(id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({
+      code: "CONFLICT",
+      message: "런이 끝난 뒤 다시 시도하세요",
+      details: { reason: "busy" },
+    });
+  });
+
+  it("옛 러너(능력 없음)는 409 unsupported — 러너에 보내지 않고, 목록의 restart 는 unsupported", async () => {
+    const { id, runner } = await connected({ capabilities: ["threads"] });
+    expect(await summary(id)).toMatchObject({ restart: "unsupported" });
+    const res = await restart(id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toMatchObject({ code: "CONFLICT", details: { reason: "unsupported" } });
+    expect(runner.restartRequests).toEqual([]);
+  });
+
+  it("끊긴 러너는 503, 목록의 restart 는 null", async () => {
+    const { id, runner } = await connected();
+    runner.disconnect();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await summary(id)).toMatchObject({ restart: null });
+    expect((await restart(id)).statusCode).toBe(503);
+    expect(runner.restartRequests).toEqual([]);
+  });
+
+  it("member 는 자기 러너만 — 남의 러너는 403 이고 러너에 보내지 않는다", async () => {
+    const others = await connected();
+    expect((await restart(others.id, member)).statusCode).toBe(403);
+    expect(others.runner.restartRequests).toEqual([]);
+    const mine = await connected({}, member);
+    expect((await restart(mine.id, member)).statusCode).toBe(200);
+    expect(mine.runner.restartRequests).toEqual([{}]);
+  });
+});
+
 // 리뷰 L2 — 러너 목록은 npm 레지스트리를 기다리지 않는다
 describe("GET /api/v1/runners 와 npm latest", () => {
   it("레지스트리가 답하기 전에는 latestVersion 없이 곧바로 답하고, 답이 오면 connections.changed 뒤 목록에 실린다 — 부팅 때 미리 한 번 묻는다", async () => {

@@ -26,6 +26,7 @@ export type RunnerLiveApi = Pick<
   | "worktreeRemove"
   | "hasCapability"
   | "runnerUpdate"
+  | "runnerRestart"
   | "settingsReport"
 >;
 

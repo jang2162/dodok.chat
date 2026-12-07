@@ -47,6 +47,8 @@ export const RunnerSummary = z.object({
   latestVersion: z.string().nullable().optional(),
   /** 붙은 러너의 원격 업데이트(U1·U8). 끊겼으면 null */
   remoteUpdate: RemoteUpdateSupport.nullable().optional(),
+  /** 붙은 러너의 원격 다시 시작(러너 다시 시작 스펙 4.1) — 능력 remoteRestart 가 없으면 unsupported. 끊겼으면 null, 옛 서버는 싣지 않는다 */
+  restart: z.enum(["on", "unsupported"]).nullable().optional(),
   /** 서버가 쥔 업데이트 진행(U9). 없으면 null */
   update: RemoteUpdateProgress.nullable().optional(),
   /**

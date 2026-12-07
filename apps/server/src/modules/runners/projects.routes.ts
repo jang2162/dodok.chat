@@ -40,6 +40,7 @@ import { canReadConnection, isOwner } from "../connections/owner";
 import {
   type RemoteUpdates,
   type RunnerUpdateQueue,
+  runnerRestartSupport,
   runnerSupport,
   runnerUpdateKey,
   sendUpdate,
@@ -215,6 +216,7 @@ export function runnerSummaryOf(
     projectCount,
     ...(latestVersion === undefined ? {} : { latestVersion }),
     remoteUpdate: hello ? runnerSupport((c) => ctx.runners?.hasCapability(token.id, c) ?? false) : null,
+    restart: hello ? runnerRestartSupport((c) => ctx.runners?.hasCapability(token.id, c) ?? false) : null,
     update: ctx.remoteUpdates.runnerView(token.id, hello),
     updateQueued: ctx.updateQueue.view(token.id),
     backgroundTasks: ctx.background?.taskCount(token.id) ?? 0,
@@ -485,6 +487,29 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       return reply.status(202).send({ update: view });
     },
   );
+
+  /**
+   * 원격 다시 시작(러너 다시 시작 스펙 4.3) — 그 러너의 주인·admin 이상(업데이트와 같은 정책). 폐기했으면 409, 붙어 있지 않으면 503,
+   * 능력 remoteRestart 가 없으면 409 unsupported(러너에 보내지 않는다). 러너가 설정 검사를 끝내고 답할 때까지 기다린다 — 거절(런 중·
+   * 검사 실패 등)은 409 와 그 사유·글, 받아들여지면 200 ok(러너는 곧 끊었다 다시 붙는다). 운영 사건은 남기지 않는다
+   */
+  fastify.post("/api/v1/runners/:id/restart", { preHandler: session }, async (request) => {
+    const { id } = parseParams(RunnerParams, request.params);
+    const row = manageRunner(request, id);
+    if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
+    liveRunner(ctx.runners, id);
+    if (runnerRestartSupport((c) => ctx.runners?.hasCapability(id, c) ?? false) === "unsupported")
+      throw apiError("CONFLICT", "이 러너 판은 원격 다시 시작을 지원하지 않습니다 — 러너를 업데이트하세요", {
+        reason: "unsupported",
+      });
+    ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "runner remote restart requested");
+    const result = await askRunner(ctx.runners, (api) => api.runnerRestart(id));
+    if (!result.ok)
+      throw apiError("CONFLICT", result.message ?? `다시 시작하지 않았습니다(${result.reason})`, {
+        reason: result.reason,
+      });
+    return { ok: true as const };
+  });
 
   /** 「업데이트 대기」 취소(러너 봇 2부 스펙 T16) — 그 러너의 주인·admin 이상. 대기가 없으면 404 */
   fastify.delete("/api/v1/runners/:id/update-queue", { preHandler: session }, async (request, reply) => {

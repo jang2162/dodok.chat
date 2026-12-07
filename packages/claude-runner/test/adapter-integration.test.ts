@@ -195,6 +195,7 @@ function startRunner(
   opts: {
     uploadGate?: Promise<void>;
     selfUpdate?: RunnerConnectionOptions["selfUpdate"];
+    selfRestart?: RunnerConnectionOptions["selfRestart"];
     remoteUpdate?: boolean;
     appMcp?: "off" | "http" | "all";
     appMcpCommands?: string[];
@@ -261,6 +262,7 @@ function startRunner(
     backoff: { minMs: 20, maxMs: 50 },
     attachmentsHttp,
     ...(opts.selfUpdate ? { selfUpdate: opts.selfUpdate } : {}),
+    ...(opts.selfRestart ? { selfRestart: opts.selfRestart } : {}),
   });
   cleanups.push(() => conn.stop());
   return { conn, fatal, logs, uploads };
@@ -329,6 +331,27 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
       code: "VALIDATION",
     });
     expect(asked).toHaveLength(1);
+  });
+
+  it("원격 다시 시작 — 능력 remoteRestart 가 어댑터에 닿고, runner.restart 의 답이 그대로 오간다", async () => {
+    const server = await startServer();
+    cleanups.push(() => server.close());
+    let asked = 0;
+    startRunner(server, createFakeSdk(), {
+      remoteUpdate: false,
+      selfRestart: async () => {
+        asked += 1;
+        return { ok: false, reason: "failed", message: "설정 파일 검사에 실패했습니다" };
+      },
+    });
+    await ready(server);
+    expect(server.adapter.hasCapability(TOKEN_ID, "remoteRestart")).toBe(true);
+    expect(await server.adapter.runnerRestart(TOKEN_ID)).toEqual({
+      ok: false,
+      reason: "failed",
+      message: "설정 파일 검사에 실패했습니다",
+    });
+    expect(asked).toBe(1);
   });
 
   it("hello — 루트·프로그램·능력을 알리고, 에이전트는 알리지 않으며, 어디에도 작업 디렉터리 경로가 없다", async () => {

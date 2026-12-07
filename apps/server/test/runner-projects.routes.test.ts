@@ -149,6 +149,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       // 원격 업데이트 — 시험 앱은 npm 에 묻지 않는다(최신을 모름), 능력이 없는 옛 러너 흉내
       latestVersion: null,
       remoteUpdate: "unsupported",
+      restart: "unsupported",
       update: null,
       updateQueued: null,
       backgroundTasks: 0,
@@ -166,6 +167,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       projectCount: 0,
       latestVersion: null,
       remoteUpdate: null,
+      restart: null,
       update: null,
       updateQueued: null,
       backgroundTasks: 0,

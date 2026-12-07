@@ -158,6 +158,11 @@ export function createRemoteUpdates(opts: { now?: () => number } = {}) {
 export const runnerUpdateKey = (tokenId: string) => `runner:${tokenId}`;
 export const gatewayUpdateKey = (gatewayId: string) => `gateway:${gatewayId}`;
 
+/** 붙은 러너의 원격 다시 시작(러너 다시 시작 스펙 4.1) — 능력 remoteRestart 가 없으면 옛 판. remoteUpdateOff 와 무관하다 */
+export function runnerRestartSupport(has: (capability: RunnerCapability) => boolean): "on" | "unsupported" {
+  return has("remoteRestart") ? "on" : "unsupported";
+}
+
 /** 붙은 러너의 원격 업데이트 — 능력 remoteUpdate 가 없으면 옛 판, remoteUpdateOff 면 그 머신이 껐다(shared RunnerCapability 주석) */
 export function runnerSupport(has: (capability: RunnerCapability) => boolean): RemoteUpdateSupport {
   if (!has("remoteUpdate")) return "unsupported";

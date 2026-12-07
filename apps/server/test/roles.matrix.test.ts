@@ -474,6 +474,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 409,
       request: () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/update` }),
     },
+    // 원격 다시 시작(러너 다시 시작 스펙 4.3) — 같은 정책. 매트릭스 러너는 능력 remoteRestart 가 없어 판정을 지나면 409
+    {
+      name: "POST /runners/:id/restart",
+      min: "admin",
+      ok: 409,
+      request: () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/restart` }),
+    },
     // 업데이트 대기 취소(러너 봇 2부 스펙 T16) — 같은 정책. 대기가 없으면 판정을 지나 404
     {
       name: "DELETE /runners/:id/update-queue",
