@@ -72,6 +72,7 @@ export function issueRunnerToken(
     revokedAt: null,
     updateQueuedAt: null,
     updateQueuedBy: null,
+    hiddenAt: null,
   };
   db.insert(runnerTokens).values(row).run();
   return { token, record: toRecord(row, false) };

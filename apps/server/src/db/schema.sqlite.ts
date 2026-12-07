@@ -92,6 +92,8 @@ export const memberships = sqliteTable(
      * 남아 다시 활성화하면 그대로 돌아온다(채널 보관·멤버 비활성화 스펙 「멤버 비활성화」 절)
      */
     deactivatedAt: ts("deactivated_at"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
   },
   (t) => [uniqueIndex("memberships_ws_user").on(t.workspaceId, t.userId)],
 );
@@ -167,6 +169,8 @@ export const agents = sqliteTable(
     instructionsRevision: integer("instructions_revision").notNull().default(0),
     // 런 상한(분) — null 이면 상한이 없다(기본). 사람 「중지」·queued·finalizing 상한은 이 값과 따로다
     runTimeoutMinutes: integer("run_timeout_minutes"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
   },
   (t) => [
     uniqueIndex("agents_ws_handle").on(t.workspaceId, t.handle),
@@ -209,6 +213,8 @@ export const channels = sqliteTable(
     dmAgentId: text("dm_agent_id").references(() => agents.id),
     // direct 의 참여자 묶음 열쇠(사람 간 DM 스펙 3.1) — 만드는 함수는 modules/directs/service.ts directKey 하나. direct 가 아니면 null
     directKey: text("direct_key"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
   },
   // (주인, 에이전트)마다 DM 하나, 참여자 묶음마다 direct 하나 — 동시에 두 번 열어도 행은 하나다
   (t) => [
@@ -241,6 +247,8 @@ export const conversations = sqliteTable(
     lastSeq: integer("last_seq").notNull().default(0), // 이 대화에 마지막으로 저장된 메시지의 seq(채널 seq 를 같이 쓴다)
     closedAt: ts("closed_at"), // null 이면 열림
     closedBy: text("closed_by"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
   },
   (t) => [index("conversations_channel_open_recent").on(t.channelId, t.closedAt, t.lastMessageAt)],
 );
@@ -721,6 +729,8 @@ export const bridgeTokens = sqliteTable(
     gatewayId: text("gateway_id")
       .notNull()
       .references(() => gateways.id, { onDelete: "cascade" }),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
   },
   (t) => [
     uniqueIndex("bridge_tokens_hash").on(t.hash),
@@ -750,6 +760,8 @@ export const runnerTokens = sqliteTable(
      */
     updateQueuedAt: ts("update_queued_at"),
     updateQueuedBy: text("update_queued_by").references(() => users.id),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
   },
   (t) => [
     uniqueIndex("runner_tokens_hash").on(t.hash),
@@ -803,6 +815,8 @@ export const runnerProjects = sqliteTable(
     isGit: integer("is_git", { mode: "boolean" }).notNull().default(false),
     /** 마지막 워크트리 정리(보관) 시도가 실패한 사유 코드 — 화면 표시용(W12) */
     worktreeCleanup: text("worktree_cleanup"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
   },
   (t) => [
     uniqueIndex("runner_projects_runner_root_path")
@@ -828,6 +842,8 @@ export const personalTokens = sqliteTable(
     createdAt: ts("created_at").notNull(),
     lastUsedAt: ts("last_used_at"),
     revokedAt: ts("revoked_at"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
   },
   (t) => [
     uniqueIndex("personal_tokens_hash").on(t.hash),

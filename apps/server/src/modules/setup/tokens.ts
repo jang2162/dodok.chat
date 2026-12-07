@@ -64,6 +64,7 @@ export function issueBridgeToken(
     createdAt: now,
     lastUsedAt: null,
     revokedAt: null,
+    hiddenAt: null,
     gatewayId,
   };
   db.insert(bridgeTokens).values(row).run();
