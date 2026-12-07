@@ -24,6 +24,7 @@ import { opsEvents } from "../src/db/schema.sqlite";
 import { markBound } from "../src/modules/attachments/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { createLatestRunnerVersion } from "../src/modules/runners/latest";
+import type { RunnerLiveApi } from "../src/modules/runners/live";
 import { RUNNER_BUNDLE_ENTRY } from "../src/modules/runners/runner-file";
 import { RUNNER_TOKEN_FILE } from "../src/modules/runners/routes";
 import { issueBridgeToken } from "../src/modules/setup/tokens";
@@ -748,10 +749,52 @@ describe("러너 원격 다시 시작 POST /runners/:id/restart(러너 다시 �
   it("붙은 러너 — runner.restart 를 한 번 보내고 200 ok, 목록의 restart 는 on(원격 업데이트를 꺼도)", async () => {
     const { id, runner } = await connected({ capabilities: [...CAPS, "remoteUpdate", "remoteUpdateOff"] });
     expect(await summary(id)).toMatchObject({ restart: "on", remoteUpdate: "off" });
+    const before = runner.hello.bootId;
     const res = await restart(id);
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toEqual({ ok: true });
     expect(runner.restartRequests).toEqual([{}]);
+    // 200 은 새 프로세스(다른 bootId)가 hello 한 뒤다 — 가짜는 hello 답을 받은 뒤에 센다
+    await vi.waitFor(() => expect(runner.helloCount).toBe(2));
+    expect(runner.hello.bootId).not.toBe(before);
+  });
+
+  it("ok 뒤 같은 bootId 로 다시 붙으면(서비스 다시 시작 실패) 409 failed", async () => {
+    const { id, runner } = await connected();
+    runner.onRunnerRestart = () => {
+      setTimeout(() => void runner.reconnect().catch(() => {}), 20);
+      return { ok: true };
+    };
+    const res = await restart(id);
+    expect(res.statusCode, res.body).toBe(409);
+    expect(res.json()).toMatchObject({
+      code: "CONFLICT",
+      message: "다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다. 그 머신의 러너 로그를 보세요",
+      details: { reason: "failed" },
+    });
+    await vi.waitFor(() => expect(runner.helloCount).toBe(2));
+  });
+
+  it("ok 뒤 상한 안에 다시 붙지 않으면 504", async () => {
+    const { id, runner } = await connected();
+    runner.onRunnerRestart = () => {
+      setTimeout(() => runner.disconnect(), 20);
+      return { ok: true };
+    };
+    // 상한(RUNNER_RESTART_RECONNECT_TIMEOUT_MS 70초)을 이 시험만 줄인다 — 라우트는 같은 어댑터 객체를 부른다
+    const adapter = app.registry.forProvider("runner") as unknown as RunnerLiveApi;
+    const nextHello = adapter.nextHello;
+    adapter.nextHello = (tokenId) => nextHello(tokenId, 200);
+    try {
+      const res = await restart(id);
+      expect(res.statusCode, res.body).toBe(504);
+      expect(res.json()).toMatchObject({
+        code: "TIMEOUT",
+        message: "다시 시작을 요청했지만 아직 다시 붙지 않았습니다",
+      });
+    } finally {
+      adapter.nextHello = nextHello;
+    }
   });
 
   it("러너의 거절(busy·검사 실패)은 409 와 그 사유·글 그대로", async () => {

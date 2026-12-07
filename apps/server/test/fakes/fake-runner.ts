@@ -344,7 +344,10 @@ export type FakeRunner = {
   onRunnerUpdate: (req: RunnerUpdate) => RunnerUpdateResult | Promise<RunnerUpdateResult> | undefined;
   /** 스키마를 통과한 runner.update, 도착 순서 */
   readonly updateRequests: RunnerUpdate[];
-  /** runner.restart(러너 다시 시작 스펙 4.1)에 무엇으로 답할지 — 기본은 ok. undefined 면 ack 하지 않는다 */
+  /**
+   * runner.restart(러너 다시 시작 스펙 4.1)에 무엇으로 답할지 — 기본은 ok 를 답하고 곧 새 bootId 로 다시 붙는다. undefined 면 ack 하지
+   * 않는다
+   */
   onRunnerRestart: (req: RunnerRestart) => RunnerRestartResult | Promise<RunnerRestartResult> | undefined;
   /** 스키마를 통과한 runner.restart, 도착 순서 */
   readonly restartRequests: RunnerRestart[];
@@ -457,6 +460,9 @@ const CONNECT_TIMEOUT_MS = 5_000;
 export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunner> {
   let token = opts.token;
   let hello = opts.hello ?? {};
+  // 이 가짜 「프로세스」의 bootId(러너 다시 시작 스펙 4.3) — hello 가 bootId 를 덮지 않으면 재접속에도 같은 값
+  const bootId = randomUUID();
+  const helloNow = () => fakeRunnerHello({ bootId, ...hello });
   let socket: Socket | undefined;
   let helloResult: RunnerHelloResult | undefined;
   let helloCount = 0;
@@ -492,7 +498,14 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     fsRequests,
     onRunnerUpdate: () => ({ ok: true }),
     updateRequests,
-    onRunnerRestart: () => ({ ok: true }),
+    // 실제 러너처럼 ok 를 답하고 곧 끊은 뒤 새 프로세스(새 bootId)로 다시 붙는다
+    onRunnerRestart: () => {
+      setTimeout(() => {
+        if (closed) return;
+        void runner.reconnect({ hello: { ...hello, bootId: randomUUID() } }).catch(() => {});
+      }, 20);
+      return { ok: true };
+    },
     restartRequests,
     onCommandsList: () => ({ ok: true, commands: FAKE_RUNNER_COMMANDS.map((c) => ({ ...c })) }),
     commandsRequests,
@@ -532,7 +545,7 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     },
     tree,
     get hello() {
-      return fakeRunnerHello(hello);
+      return helloNow();
     },
     runStarts,
     aborts,
@@ -819,7 +832,7 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
         reject(error);
       });
       s.once("connect", () => {
-        s.emitWithAck("hello", fakeRunnerHello(hello)).then(
+        s.emitWithAck("hello", helloNow()).then(
           (raw: unknown) => {
             clearTimeout(timer);
             helloResult = RunnerHelloResult.parse(raw);

@@ -27,6 +27,8 @@ export type RunnerLiveApi = Pick<
   | "hasCapability"
   | "runnerUpdate"
   | "runnerRestart"
+  | "runnerBootId"
+  | "nextHello"
   | "settingsReport"
 >;
 

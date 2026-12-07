@@ -2430,19 +2430,24 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       }, DEV_FAKE_UPDATE_RESTART_MS);
       return { ok: true };
     };
-    /** 가짜 러너의 runner.restart — 실제 러너처럼 ok 를 답하고 끊은 뒤 같은 hello 로 다시 붙는다(설정 검사는 늘 통과) */
+    /**
+     * 가짜 러너의 runner.restart — 실제 러너처럼 ok 를 답하고 끊은 뒤 새 프로세스(새 bootId)로 같은 hello 를 싣고 다시 붙는다(설정 검사는
+     * 늘 통과). 서버는 다른 bootId 로 붙어야 성공으로 본다
+     */
     const answerRunnerRestart = (slot: RunnerSlot): RunnerUpdateResult => {
       live.logger.info({ runner: slot.spec.key }, "dev:fake runner restart");
       setTimeout(() => {
         slot.swapping = slot.swapping.then(async () => {
           if (!slot.runner) return;
           slot.runner.disconnect();
-          await slot.runner.reconnect({ hello: slot.hello }).catch((error: unknown) => {
-            live.logger.warn(
-              { error: String(error), runner: slot.spec.key },
-              "dev:fake runner restart reconnect failed",
-            );
-          });
+          await slot.runner
+            .reconnect({ hello: { ...slot.hello, bootId: randomUUID() } })
+            .catch((error: unknown) => {
+              live.logger.warn(
+                { error: String(error), runner: slot.spec.key },
+                "dev:fake runner restart reconnect failed",
+              );
+            });
         });
       }, DEV_FAKE_UPDATE_RESTART_MS);
       return { ok: true };

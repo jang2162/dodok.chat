@@ -236,6 +236,13 @@ export interface RunnerAdapter extends AgentAdapter {
    * 오류는 fsList 와 같다. 능력 remoteRestart 가 없는 러너에는 부르지 않는다
    */
   runnerRestart(tokenId: string): Promise<RunnerRestartResult>;
+  /** 그 토큰으로 지금 붙은 러너가 hello 에 실은 bootId(러너 다시 시작 스펙 4.3). 붙어 있지 않거나 옛 러너면 null */
+  runnerBootId(tokenId: string): string | null;
+  /**
+   * 그 토큰의 다음 hello(받아들인 것) — 다시 시작 뒤 새 프로세스로 붙었는지 서버가 bootId 로 가른다. timeoutMs 안에 없거나 어댑터가
+   * 닫히면 null
+   */
+  nextHello(tokenId: string, timeoutMs: number): Promise<RunnerHello | null>;
   /** 그 토큰으로 지금 붙은 러너가 hello 로 그 능력을 알렸나. 붙어 있지 않으면 false */
   hasCapability(tokenId: string, capability: RunnerCapability): boolean;
   /**
@@ -416,6 +423,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   const limitLog = new Map<string, { at: number; suppressed: number }>();
   const inflightPosts = new Map<string, Promise<{ messageId: string }>>();
   let closed = false;
+  // nextHello 의 기다림 — 토큰별. hello 를 받아들이면 그 토큰의 기다림을 모두 푼다
+  const helloWaiters = new Map<string, Set<(hello: RunnerHello | null) => void>>();
   // 러너는 매 런 채널 규칙을 싣고(판정 P3) 세션 id 는 프로그램마다 다르다 — 어댑터 전체 값은 Claude 처럼 서버가 정하는 쪽이고
   // 런은 capabilitiesFor 가 그 러너·그 프로그램의 값으로 가른다(러너 일반화 계획 판정 PR3). agentsList 는 false — 러너는 에이전트를
   // 알리지 않는다(앱에서 러너 프로젝트로 만든다)
@@ -723,6 +732,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     const settings = helloSettingsOf(runner);
     reply(settings ? { ...helloOk, settings } : helloOk);
     announceRunners();
+    const waiters = helloWaiters.get(runner.tokenId);
+    if (waiters) for (const resolve of waiters) resolve(runner.hello);
     // hello 결과의 설정에는 답(보고)이 없다 — 같은 버전을 한 번 더 보내 실효 판정을 받는다(러너는 같은 버전을 다시 적용하지 않고 답만 한다)
     if (settings) void pushSettings(runner.tokenId, settings);
   }
@@ -1332,6 +1343,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         run.rejectAck?.(new AdapterError("ADAPTER_UNAVAILABLE", "adapter closed"));
       runs.clear();
       for (const socket of namespace.sockets.values()) dropTransport(socket);
+      // Set·Map 은 순회 중에 지금 항목을 지워도 안전하다(done 이 지운다)
+      for (const waiters of helloWaiters.values()) for (const resolve of waiters) resolve(null);
     },
 
     status,
@@ -1400,6 +1413,21 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         RunnerRestartResult,
         RUNNER_RESTART_ACK_TIMEOUT_MS,
       ),
+    runnerBootId: (tokenId) => registry.byToken(tokenId)?.hello.bootId ?? null,
+    nextHello: (tokenId, timeoutMs) =>
+      new Promise((resolve) => {
+        if (closed) return resolve(null);
+        const waiters = helloWaiters.get(tokenId) ?? new Set();
+        helloWaiters.set(tokenId, waiters);
+        const done = (hello: RunnerHello | null) => {
+          clearTimeout(timer);
+          waiters.delete(done);
+          if (waiters.size === 0 && helloWaiters.get(tokenId) === waiters) helloWaiters.delete(tokenId);
+          resolve(hello);
+        };
+        const timer = setTimeout(() => done(null), timeoutMs);
+        waiters.add(done);
+      }),
     hasCapability: (tokenId, capability) =>
       !closed && (registry.byToken(tokenId)?.capabilities.includes(capability) ?? false),
     pushSettings,

@@ -18,6 +18,7 @@ import {
   type RunnerProject,
   type RunnerProjectCheck,
   type RunnerSummary,
+  RUNNER_RESTART_RECONNECT_TIMEOUT_MS,
   RUNNER_UPDATE_DEADLINE_MS,
   type RemoteUpdateProgress,
   type RemoteUpdateStarted,
@@ -491,7 +492,9 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   /**
    * 원격 다시 시작(러너 다시 시작 스펙 4.3) — 그 러너의 주인·admin 이상(업데이트와 같은 정책). 폐기했으면 409, 붙어 있지 않으면 503,
    * 능력 remoteRestart 가 없으면 409 unsupported(러너에 보내지 않는다). 러너가 설정 검사를 끝내고 답할 때까지 기다린다 — 거절(런 중·
-   * 검사 실패 등)은 409 와 그 사유·글, 받아들여지면 200 ok(러너는 곧 끊었다 다시 붙는다). 운영 사건은 남기지 않는다
+   * 검사 실패 등)은 409 와 그 사유·글. 받아들이면(ok) 러너는 그 답을 보낸 뒤 스스로 다시 띄우므로, 그 러너가 다시 hello 할 때까지
+   * (RUNNER_RESTART_RECONNECT_TIMEOUT_MS) 더 기다린다 — 다른 bootId 면 새 프로세스라 200 ok, 같은 bootId 면 다시 띄우기(서비스 다시
+   * 시작)가 실패해 지금 프로세스가 다시 붙은 것이라 409 failed, 상한 안에 안 붙으면 504. 운영 사건은 남기지 않는다
    */
   fastify.post("/api/v1/runners/:id/restart", { preHandler: session }, async (request) => {
     const { id } = parseParams(RunnerParams, request.params);
@@ -503,11 +506,26 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
         reason: "unsupported",
       });
     ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "runner remote restart requested");
-    const result = await askRunner(ctx.runners, (api) => api.runnerRestart(id));
+    const runners = ctx.runners;
+    if (!runners) throw apiError("ADAPTER_UNAVAILABLE", "runner adapter not configured");
+    const before = runners.runnerBootId(id);
+    const result = await askRunner(runners, (api) => api.runnerRestart(id));
     if (!result.ok)
       throw apiError("CONFLICT", result.message ?? `다시 시작하지 않았습니다(${result.reason})`, {
         reason: result.reason,
       });
+    // ok 는 러너가 다시 띄우기 전에 보낸다 — 그 뒤의 실패는 ack 로 오지 않으므로 다시 붙은 프로세스로 가른다. bootId 를 싣지 않는 러너는
+    // 가를 수 없어 다시 붙으면 성공으로 본다(능력 remoteRestart 를 내는 러너는 늘 싣는다)
+    const next = await runners.nextHello(id, RUNNER_RESTART_RECONNECT_TIMEOUT_MS);
+    if (!next) throw apiError("TIMEOUT", "다시 시작을 요청했지만 아직 다시 붙지 않았습니다");
+    if (before !== null && next.bootId === before) {
+      ctx.logger.warn({ runnerId: id }, "runner remote restart failed — the same process reconnected");
+      throw apiError(
+        "CONFLICT",
+        "다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다. 그 머신의 러너 로그를 보세요",
+        { reason: "failed" },
+      );
+    }
     return { ok: true as const };
   });
 
