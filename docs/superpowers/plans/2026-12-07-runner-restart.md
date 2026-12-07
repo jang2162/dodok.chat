@@ -82,7 +82,7 @@
 - Modify: `packages/claude-runner/README.md`, `docs/manual/user-guide.md`, `docs/guides/plan.md` 8장, `AGENTS.md` 의 소스인 `.ruler/*.md` 에서 dev:fake 러너 설명 줄(가짜 러너 두 대의 다시 시작 동작 한 구절) — 고친 뒤 `pnpm exec guideline apply`
 - Test: `apps/web/src/features/connections/runnerDetail.test.tsx`
 
-- [ ] 시험: `restart:"on"` 이고 붙은 러너 → 「다시 시작」 버튼, 누르면 POST `/api/v1/runners/<id>/restart` 한 번, 기다리는 동안 「다시 시작하는 중…」·비활성, 성공이면 「다시 시작했습니다 — 곧 다시 붙습니다」, 실패면 받은 message 를 보인다; `restart:"unsupported"` → 꺼진 버튼 + 「러너를 업데이트하면 쓸 수 있어요」; 끊긴 러너 → 꺼진 버튼.
+- [ ] 시험: `restart:"on"` 이고 붙은 러너 → 「다시 시작」 버튼, 누르면 POST `/api/v1/runners/<id>/restart` 한 번, 기다리는 동안 「다시 시작하는 중…」·비활성, 성공이면 「다시 시작했습니다」, 실패면 받은 message 를 보인다; `restart:"unsupported"` → 꺼진 버튼 + 「러너를 업데이트하면 쓸 수 있어요」; 끊긴 러너 → 꺼진 버튼.
 - [ ] 실패 확인 → 구현 → `pnpm -F @dodok/web test` → `pnpm typecheck`·`pnpm lint`·`pnpm fmt:check`(따로) → 커밋 `feat(web): restart a runner from its detail`.
 - [ ] dev:fake 손 확인: `pnpm -F @dodok/server dev:fake` + `pnpm -F @dodok/web dev` 를 워크트리 전용 포트로 띄워, 「dev-fake」 상세에서 다시 시작 → 끊김 → 다시 붙음, 「dev-fake 제한」 은 꺼진 버튼. 끝나면 띄운 서버를 끈다.
 - [ ] 문서 커밋 `docs: runner restart from the app`.
