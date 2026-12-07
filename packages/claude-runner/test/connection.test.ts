@@ -233,6 +233,7 @@ async function setup(
     appMcp?: "off" | "http" | "all";
     appMcpCommands?: string[];
     selfUpdate?: RunnerConnectionOptions["selfUpdate"];
+    selfRestart?: RunnerConnectionOptions["selfRestart"];
     /** 백그라운드 작업 훅 자리를 드라이버와 연결에 넘긴다 */
     background?: boolean;
     tasksThrottleMs?: number;
@@ -302,6 +303,7 @@ async function setup(
     backoff: { minMs: 20, maxMs: 50 },
     ...(opts.stopWaitMs === undefined ? {} : { stopWaitMs: opts.stopWaitMs }),
     ...(opts.selfUpdate === undefined ? {} : { selfUpdate: opts.selfUpdate }),
+    ...(opts.selfRestart === undefined ? {} : { selfRestart: opts.selfRestart }),
   });
   cleanups.push(() => conn.stop());
   return { server, fake, logs, fatal, conn, dirs, slot, cachePath };
@@ -1974,6 +1976,172 @@ describe("원격 업데이트 — runner.update(원격 업데이트 스펙 U1·U
       reason: "busy",
       message: "둘째",
     });
+  });
+});
+
+describe("원격 다시 시작 — runner.restart(러너 다시 시작 스펙 4.2)", () => {
+  const askRestart = (socket: ServerSocket, payload: unknown = {}) =>
+    socket
+      .timeout(2000)
+      .emitWithAck("runner.restart", payload as never)
+      .then((r) => r as unknown);
+  const askUpdate = (socket: ServerSocket, version: unknown) =>
+    socket
+      .timeout(2000)
+      .emitWithAck("runner.update", { version } as never)
+      .then((r) => r as unknown);
+
+  it("selfRestart 가 있을 때만 hello 능력 remoteRestart — 설정이 원격 업데이트를 꺼도 싣는다", async () => {
+    const on = await setup({ selfRestart: async () => ({ ok: true }), remoteUpdate: false });
+    const off = await setup();
+    await waitFor(() => on.server.hellos.length === 1 && off.server.hellos.length === 1);
+    expect(on.server.hellos[0]!.capabilities).toContain("remoteRestart");
+    expect(off.server.hellos[0]!.capabilities).not.toContain("remoteRestart");
+  });
+
+  it("selfRestart 가 없는 러너는 unsupported", async () => {
+    const { server } = await setup();
+    await waitFor(() => server.hellos.length === 1);
+    expect(await askRestart(server.sockets[0]!)).toMatchObject({ ok: false, reason: "unsupported" });
+  });
+
+  it("성공 — beforeRestart 가 ok 를 답하고 연결을 끊는다(다시 붙지 않는다), busy() 는 도는 런을 센다", async () => {
+    const seen: boolean[] = [];
+    const { server, logs } = await setup({
+      selfRestart: async (r) => {
+        seen.push(r.busy());
+        await r.beforeRestart();
+        return { ok: true };
+      },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    expect(await askRestart(server.sockets[0]!)).toEqual({ ok: true });
+    await waitFor(() => server.sockets[0]!.disconnected);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(server.hellos).toHaveLength(1);
+    expect(seen).toEqual([false]);
+    expect(logs.join("\n")).toContain("다시 시작합니다");
+  });
+
+  it("거절(검사 실패)은 그대로 답하고 붙은 채로 남는다 — 런도 받는다", async () => {
+    const { server, fake } = await setup({
+      selfRestart: async () => ({
+        ok: false,
+        reason: "failed",
+        message: "설정 파일 검사에 실패했습니다 — x",
+      }),
+    });
+    await waitFor(() => server.hellos.length === 1);
+    expect(await askRestart(server.sockets[0]!)).toEqual({
+      ok: false,
+      reason: "failed",
+      message: "설정 파일 검사에 실패했습니다 — x",
+    });
+    expect(server.sockets[0]!.connected).toBe(true);
+    fake.script(script.init(), ...script.textTurn("msg_1", ["안녕"]));
+    expect(await sendStart(server.sockets[0]!, runStart())).toMatchObject({
+      runId: RUN_ID,
+      admission: "dispatch",
+    });
+    await waitFor(() => fake.calls.length === 1);
+  });
+
+  // Review Focus 3 — 업데이트 중 다시 시작(또는 그 반대)은 두 번째가 busy, 첫 번째는 영향 없음
+  it("업데이트하는 동안 runner.restart 는 busy 「이미 다시 시작하는 중입니다」, 다시 시작하는 동안 runner.update 도 busy", async () => {
+    let releaseUpdate!: () => void;
+    let restartCalls = 0;
+    let releaseRestart!: () => void;
+    const { server } = await setup({
+      selfUpdate: () =>
+        new Promise((resolve) => {
+          releaseUpdate = () => resolve({ ok: false, reason: "failed", message: "npm 실패" });
+        }),
+      selfRestart: () => {
+        restartCalls += 1;
+        return new Promise((resolve) => {
+          releaseRestart = () => resolve({ ok: false, reason: "failed", message: "검사 실패" });
+        });
+      },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    const update = askUpdate(server.sockets[0]!, "0.9.0");
+    await waitFor(() => releaseUpdate !== undefined);
+    expect(await askRestart(server.sockets[0]!)).toEqual({
+      ok: false,
+      reason: "busy",
+      message: "이미 다시 시작하는 중입니다",
+    });
+    expect(restartCalls).toBe(0);
+    releaseUpdate();
+    expect(await update).toEqual({ ok: false, reason: "failed", message: "npm 실패" });
+
+    const restart = askRestart(server.sockets[0]!);
+    await waitFor(() => restartCalls === 1);
+    expect(await askUpdate(server.sockets[0]!, "0.9.0")).toMatchObject({ ok: false, reason: "busy" });
+    expect(await askRestart(server.sockets[0]!)).toEqual({
+      ok: false,
+      reason: "busy",
+      message: "이미 다시 시작하는 중입니다",
+    });
+    releaseRestart();
+    expect(await restart).toEqual({ ok: false, reason: "failed", message: "검사 실패" });
+    expect(restartCalls).toBe(1);
+  });
+
+  it("다시 시작하는 동안 새 run.start 는 ADAPTER_UNAVAILABLE", async () => {
+    let release!: () => void;
+    const { server, fake } = await setup({
+      selfRestart: () =>
+        new Promise((resolve) => {
+          release = () => resolve({ ok: false, reason: "failed", message: "x" });
+        }),
+    });
+    await waitFor(() => server.hellos.length === 1);
+    const restart = askRestart(server.sockets[0]!);
+    await waitFor(() => release !== undefined);
+    await sendStart(server.sockets[0]!, runStart());
+    await waitFor(() => server.errors.length === 1);
+    expect(server.errors[0]).toMatchObject({ runId: RUN_ID, code: "ADAPTER_UNAVAILABLE" });
+    expect(fake.calls).toHaveLength(0);
+    release();
+    await restart;
+  });
+
+  // Review Focus 2 — 서비스 다시 시작 명령 실패면 지금 프로세스로 다시 붙는다
+  it("beforeRestart 뒤 selfRestart 가 던지면 다시 붙고, 다시 받는다", async () => {
+    let calls = 0;
+    const { server, logs } = await setup({
+      selfRestart: async (r) => {
+        calls += 1;
+        if (calls > 1) return { ok: false, reason: "busy", message: "둘째" };
+        await r.beforeRestart();
+        throw new Error("launchctl failed");
+      },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    expect(await askRestart(server.sockets[0]!)).toEqual({ ok: true });
+    await waitFor(() => server.hellos.length === 2);
+    expect(logs.join("\n")).toContain("지금 프로세스로 다시 붙습니다");
+    expect(await askRestart(server.sockets.at(-1)!)).toEqual({ ok: false, reason: "busy", message: "둘째" });
+  });
+
+  it("beforeRestart 전에 selfRestart 가 던지면 failed 로 답한다", async () => {
+    const { server } = await setup({
+      selfRestart: async () => {
+        throw new Error("boom");
+      },
+    });
+    await waitFor(() => server.hellos.length === 1);
+    expect(await askRestart(server.sockets[0]!)).toMatchObject({ ok: false, reason: "failed" });
+    expect(server.sockets[0]!.connected).toBe(true);
+  });
+
+  it("본문에 모르는 키가 있으면 selfRestart 를 부르지 않는다", async () => {
+    let called = 0;
+    const { server } = await setup({ selfRestart: async () => (called++, { ok: true }) });
+    await waitFor(() => server.hellos.length === 1);
+    expect(await askRestart(server.sockets[0]!, { version: "1.0.0" })).toMatchObject({ ok: false });
+    expect(called).toBe(0);
   });
 });
 

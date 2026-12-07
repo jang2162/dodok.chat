@@ -24,7 +24,7 @@ import {
 } from "./drivers/claude/cli-processes";
 import { applyClaudeConfigDirEnv } from "./drivers/claude/config-dir";
 import { realSdk } from "./drivers/claude/sdk";
-import { selfUpdate } from "./self-update";
+import { selfRestart, selfUpdate } from "./self-update";
 import { settingsCachePathFor } from "./settings";
 import { nodeServiceDeps, runServiceCommand, serviceHint } from "./service";
 import {
@@ -259,6 +259,15 @@ async function main(): Promise<void> {
       selfUpdate({
         ...request,
         currentVersion: RUNNER_VERSION,
+        argv: process.argv,
+        execPath: process.execPath,
+        execArgv: process.execArgv,
+        env: process.env,
+      }),
+    // 원격 다시 시작 — 같은 판·같은 인자로 다시 띄워 설정 파일을 새로 읽는다(러너 다시 시작 스펙 4.2)
+    selfRestart: (request) =>
+      selfRestart({
+        ...request,
         argv: process.argv,
         execPath: process.execPath,
         execArgv: process.execArgv,

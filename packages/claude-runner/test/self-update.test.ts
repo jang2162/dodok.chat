@@ -20,6 +20,7 @@ import {
   RunFailure,
   maskedSnippet,
   type Runner,
+  selfRestart,
   selfUpdate,
   type SelfUpdateOptions,
   SERVICE_RESTART_TIMEOUT_MS,
@@ -355,6 +356,116 @@ describe("selfUpdate", () => {
     expect(calls.npm.map((c) => c.args)).toEqual([
       ["install", "--global", "--prefix", prefix, "@dodok/runner@0.9.0"],
     ]);
+  });
+});
+
+describe("selfRestart — 설치 없이 같은 판·같은 인자로 다시 띄운다(러너 다시 시작 스펙 4.2)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function restartHarness(over: Partial<SelfUpdateOptions> = {}) {
+    const { opts, calls } = harness(over);
+    const {
+      version: _v,
+      currentVersion: _c,
+      enabled: _e,
+      npm: _n,
+      installedVersion: _i,
+      npmPath: _p,
+      realpath: _r,
+      ...rest
+    } = opts;
+    return { opts: rest, calls };
+  }
+
+  it("성공(서비스 없음) — 지금 진입 파일을 같은 인자로 검사하고, 연결을 닫은 뒤 분리된 자식을 띄우고 끝난다", async () => {
+    const { opts, calls } = restartHarness();
+    expect(await selfRestart(opts)).toEqual({ ok: true });
+    expect(calls.npm).toEqual([]);
+    expect(calls.order).toEqual(["check", "beforeRestart", "spawn", "exit"]);
+    expect(calls.check).toEqual([
+      {
+        file: "/usr/bin/node",
+        args: ["--enable-source-maps", "/g/bin/dodok-runner", "--config", "/c.json", "--check-config"],
+        env: opts.env,
+        timeoutMs: 20_000,
+      },
+    ]);
+    expect(calls.spawn).toEqual([
+      [
+        "/usr/bin/node",
+        ["--enable-source-maps", "/g/bin/dodok-runner", "--config", "/c.json"],
+        { env: opts.env },
+      ],
+    ]);
+    expect(calls.exit).toEqual([0]);
+  });
+
+  it("검사 실패 → failed(「설정 파일 검사에 실패했습니다」, 경로 가림, 400자) — 연결을 닫지도 다시 띄우지도 않는다", async () => {
+    const { opts, calls } = restartHarness({
+      env: { DODOK_RUNNER_SERVICE: "launchd" },
+      uid: 501,
+      check: async () => {
+        calls.order.push("check");
+        throw new RunFailure(
+          1,
+          `설정 파일을 읽지 못했습니다: /h/.dodok-runner/config.json ${"x".repeat(500)}`,
+        );
+      },
+    });
+    const result = await selfRestart(opts);
+    expect(result).toMatchObject({ ok: false, reason: "failed" });
+    const message = result.ok === false ? (result.message ?? "") : "";
+    expect(message.startsWith("설정 파일 검사에 실패했습니다")).toBe(true);
+    expect(message).not.toContain("/h/");
+    expect(message.length).toBeLessThanOrEqual(400);
+    expect(calls.order).toEqual(["check"]);
+    expect(calls.spawn).toEqual([]);
+    expect(calls.exit).toEqual([]);
+  });
+
+  it("런이 있으면 busy — 검사도 하지 않는다", async () => {
+    const { opts, calls } = restartHarness({ busy: () => true });
+    expect(await selfRestart(opts)).toEqual({ ok: false, reason: "busy", message: BUSY_MESSAGE });
+    expect(calls.order).toEqual([]);
+  });
+
+  it("진입 파일(argv[1])이 없으면 unsupported", async () => {
+    const { opts, calls } = restartHarness({ argv: ["/usr/bin/node"] });
+    expect(await selfRestart(opts)).toMatchObject({ ok: false, reason: "unsupported" });
+    expect(calls.order).toEqual([]);
+  });
+
+  it("서비스 모드(launchd) — launchctl kickstart -k gui/<uid>/… 를 띄우고 스스로 끝내지 않는다", async () => {
+    vi.useFakeTimers();
+    const env = { PATH: "/usr/bin", DODOK_RUNNER_SERVICE: "launchd" };
+    const { opts, calls } = restartHarness({ env, uid: 501 });
+    let settled = false;
+    const pending = selfRestart(opts).finally(() => {
+      settled = true;
+    });
+    pending.catch(() => {});
+    await vi.advanceTimersByTimeAsync(SERVICE_RESTART_TIMEOUT_MS - 1);
+    expect(settled).toBe(false);
+    expect(calls.order).toEqual(["check", "beforeRestart", "restart"]);
+    expect(calls.spawn).toEqual([["launchctl", ["kickstart", "-k", "gui/501/chat.dodok.runner"], { env }]]);
+    expect(calls.exit).toEqual([]);
+  });
+
+  it("서비스 다시 시작 명령이 실패하면 던진다 — 부르는 쪽이 지금 프로세스로 다시 붙는다", async () => {
+    const { opts, calls } = restartHarness({
+      env: { DODOK_RUNNER_SERVICE: "launchd" },
+      uid: 501,
+      serviceRestart: async () => {
+        calls.order.push("restart");
+        throw new RunFailure(113, "");
+      },
+    });
+    await expect(selfRestart(opts)).rejects.toThrow(
+      /에 실패했습니다\(exit 113\).*dodok-runner service restart/,
+    );
+    expect(calls.exit).toEqual([]);
   });
 });
 

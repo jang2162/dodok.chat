@@ -259,12 +259,63 @@ export async function selfUpdate(opts: SelfUpdateOptions): Promise<RunnerUpdateR
     return { ok: false, reason: "failed", message: message.slice(0, 400) };
   }
 
+  return relaunch(opts, entryArgs, `새 판(${opts.version})은 깔렸으니 다음 다시 시작 때 새 판으로 뜹니다`);
+}
+
+/** 다시 띄우기에 쓰는 것 — 업데이트(selfUpdate)와 다시 시작(selfRestart)이 함께 쓴다 */
+export type RelaunchOptions = Omit<
+  SelfUpdateOptions,
+  "version" | "currentVersion" | "enabled" | "npm" | "installedVersion" | "npmPath" | "realpath"
+>;
+
+/**
+ * 원격 다시 시작 한 번(러너 다시 시작 스펙 4.2) — 설치 없이 지금 진입 파일을 같은 인자로 다시 띄워 설정 파일을 새로 읽게 한다. 먼저
+ * 지금 진입 파일을 같은 인자 + `--check-config` 로 돌려 보고, 실패면 failed 로 답하고 아무것도 하지 않는다(깨진 설정으로 내려가 앱에서
+ * 손댈 수 없게 되는 것을 막는다). 소스 실행(dev)도 받는다 — 설치가 없어 npm 전역 자리 조건이 없다. 로컬 설정 remoteUpdate 는 보지
+ * 않는다(코드가 바뀌지 않는 동작). 다시 띄우기가 던지면 그대로 던진다 — selfUpdate 와 같다
+ */
+export async function selfRestart(opts: RelaunchOptions): Promise<RunnerUpdateResult> {
+  if (opts.busy()) return { ok: false, reason: "busy", message: BUSY_MESSAGE };
+  if (opts.argv[1] === undefined)
+    return {
+      ok: false,
+      reason: "unsupported",
+      message: "이 러너는 진입 파일을 알 수 없어 다시 시작할 수 없습니다",
+    };
+  const entryArgs = [...(opts.execArgv ?? []), ...opts.argv.slice(1)];
+  try {
+    await (opts.check ?? nodeRunner)(opts.execPath, [...entryArgs, CHECK_CONFIG_FLAG], {
+      env: opts.env,
+      timeoutMs: CHECK_TIMEOUT_MS,
+    });
+  } catch (error) {
+    const output = error instanceof RunFailure ? error.output : error instanceof Error ? error.message : "";
+    const snippet = maskedSnippet(output);
+    // ack 의 message 상한(400자)
+    return {
+      ok: false,
+      reason: "failed",
+      message: `설정 파일 검사에 실패했습니다${snippet ? ` — ${snippet}` : ""}`.slice(0, 400),
+    };
+  }
+  return relaunch(opts, entryArgs, "설정은 다음 다시 시작 때 반영됩니다");
+}
+
+/**
+ * beforeRestart → 서비스 관리자의 다시 시작 또는 같은 인자의 분리된 자식 + exit(0). 서비스 다시 시작이 실패·시간 초과하면 afterwards
+ * 를 실은 오류를 던지고, spawn 이 던지면 그대로 던진다 — 부르는 쪽(connection)이 연결을 되살린다
+ */
+async function relaunch(
+  opts: RelaunchOptions,
+  entryArgs: string[],
+  afterwards: string,
+): Promise<RunnerUpdateResult> {
   await opts.beforeRestart?.();
-  // 서비스로 떴으면(dodok-runner service install 이 env 에 싣는다) 다시 시작을 서비스 관리자에게 맡긴다 — 분리된 자식으로 띄우면 새 판이
-  // 서비스 밖에서 돈다. 관리자가 이 프로세스에 SIGTERM 을 보내 끝내고 같은 서비스로 새 판을 띄우므로 여기서 끝내지 않는다(exit 0 이면
-  // 관리자가 다시 띄우지 않는다)
+  // 서비스로 떴으면(dodok-runner service install 이 env 에 싣는다) 다시 시작을 서비스 관리자에게 맡긴다 — 분리된 자식으로 띄우면 새
+  // 러너가 서비스 밖에서 돈다. 관리자가 이 프로세스에 SIGTERM 을 보내 끝내고 같은 서비스로 다시 띄우므로 여기서 끝내지 않는다(exit 0
+  // 이면 관리자가 다시 띄우지 않는다)
   const restart = serviceRestartCommand(opts.env.DODOK_RUNNER_SERVICE, opts.uid ?? process.getuid?.());
-  if (restart) await restartByService(opts, restart, `${restart.file} ${restart.args.join(" ")}`);
+  if (restart) await restartByService(opts, restart, `${restart.file} ${restart.args.join(" ")}`, afterwards);
   (opts.spawn ?? nodeSpawner)(opts.execPath, entryArgs, { env: opts.env });
   (opts.exit ?? ((code: number) => process.exit(code)))(0);
   return { ok: true };
@@ -276,9 +327,10 @@ export async function selfUpdate(opts: SelfUpdateOptions): Promise<RunnerUpdateR
  * SSH 세션이라 gui 도메인이 다름 등) 던진다 — 부르는 쪽(connection)이 spawn 이 던졌을 때처럼 지금 판으로 다시 붙는다
  */
 async function restartByService(
-  opts: SelfUpdateOptions,
+  opts: RelaunchOptions,
   restart: { file: string; args: string[] },
   shown: string,
+  afterwards: string,
 ): Promise<never> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<"timeout">((resolve) => {
@@ -298,7 +350,6 @@ async function restartByService(
       ? `서비스 다시 시작(${shown})이 ${SERVICE_RESTART_TIMEOUT_MS / 1000}초 안에 이 러너를 끝내지 않았습니다`
       : `서비스 다시 시작(${shown})에 실패했습니다(${outcome instanceof Error ? outcome.message : String(outcome)})`;
   throw new Error(
-    `${why} — 새 판(${opts.version})은 깔렸으니 다음 다시 시작 때 새 판으로 뜹니다. ` +
-      "지금 바꾸려면 그 머신에서 dodok-runner service restart 를 돌려 보세요",
+    `${why} — ${afterwards}. ` + "지금 바꾸려면 그 머신에서 dodok-runner service restart 를 돌려 보세요",
   );
 }

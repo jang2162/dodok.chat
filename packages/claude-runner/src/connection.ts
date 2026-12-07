@@ -22,6 +22,7 @@ import {
   RunnerFollowupResult,
   RunnerSessionRelease,
   RunnerTaskStop,
+  RunnerRestart,
   RunnerUpdate,
   type BackgroundTask,
   type RunnerUpdateResult,
@@ -159,11 +160,23 @@ export type RunnerConnectionOptions = {
     busy: () => boolean;
     beforeRestart: () => Promise<void>;
   }) => Promise<RunnerUpdateResult>;
+  /**
+   * 원격 다시 시작(러너 다시 시작 스펙 4.2) — main 이 self-update.ts selfRestart 를 이 러너의 argv 로 감싸 넘긴다. 있으면 hello 능력
+   * remoteRestart 를 싣는다(설정 remoteUpdate 와 무관). beforeRestart 는 설정 검사를 통과한 뒤 — 연결이 서버에 ok 를 답하고 끊는다
+   */
+  selfRestart?: (request: {
+    busy: () => boolean;
+    beforeRestart: () => Promise<void>;
+  }) => Promise<RunnerUpdateResult>;
 };
 
 /** 업데이트 중에 온 run.start 의 run.error — 다시 붙은 러너에서 「다시 실행」하면 된다 */
 export const UPDATING_RUN_MESSAGE = "러너를 업데이트하는 중입니다 — 다시 붙은 뒤 다시 실행하세요";
+/** 다시 시작 중에 온 run.start 의 run.error */
+export const RESTARTING_RUN_MESSAGE = "러너를 다시 시작하는 중입니다 — 다시 붙은 뒤 다시 실행하세요";
 export const ALREADY_UPDATING_MESSAGE = "이미 업데이트하는 중입니다";
+/** 업데이트·다시 시작이 진행 중일 때 온 runner.restart 의 답 */
+export const ALREADY_RESTARTING_MESSAGE = "이미 다시 시작하는 중입니다";
 
 type RunnerSocket = Socket<RunnerServerToClientEvents, RunnerClientToServerEvents>;
 
@@ -331,7 +344,8 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   // 결정을 기다리는 승인(id 는 toolUseID). 런이 멈추면 그 런의 signal 이 기다림을 거둔다
   const decisions = new Map<string, (outcome: ApprovalOutcome) => void>();
   // runner.update 를 받아 설치하는 중 — 두 번째 요청은 busy, 새 run.start 는 받지 않는다(Review Focus 4)
-  let updating = false;
+  // 업데이트·다시 시작이 진행 중인가 — 둘은 한 번에 하나만 돈다(러너 다시 시작 스펙 4.2)
+  let updating: "update" | "restart" | false = false;
   // 백그라운드 작업 — 훅 자리가 있고 작업을 쥐는 드라이버가 있을 때만(옛 동작은 그대로)
   const backgroundDriver = opts.background ? opts.drivers.find((d) => d.background) : undefined;
   const background = backgroundDriver?.background;
@@ -442,6 +456,8 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       // 켜짐·꺼짐을 능력으로 — hello 는 strict 라 최상위 새 키는 옛 서버가 거절한다(shared RunnerCapability 주석)
       ...(opts.selfUpdate ? (["remoteUpdate"] as const) : []),
       ...(opts.selfUpdate && !config.remoteUpdate ? (["remoteUpdateOff"] as const) : []),
+      // 다시 시작은 remoteUpdate: false 여도 받는다 — 코드가 바뀌지 않는 동작이다(러너 다시 시작 스펙 4.2)
+      ...(opts.selfRestart ? (["remoteRestart"] as const) : []),
       ...(background ? (["backgroundTasks"] as const) : []),
       // 머신 천장이 있다 — hello 의 루트·상한이 천장 값이다. 없으면 그 값은 캐시(앱 설정)의 실효값이라, 앱 설정 행이 없는 서버는
       // 그것을 천장으로 오인하지 않고 안전한 기본값으로 시작한다(러너 설정 앱 스펙 「빌더 검토로 정한 것」 1)
@@ -675,7 +691,10 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     const emit = emitterFor(runId, generation);
     if (updating) {
       ack({ runId, admission: "dispatch" });
-      emit.error("ADAPTER_UNAVAILABLE", UPDATING_RUN_MESSAGE);
+      emit.error(
+        "ADAPTER_UNAVAILABLE",
+        updating === "restart" ? RESTARTING_RUN_MESSAGE : UPDATING_RUN_MESSAGE,
+      );
       return;
     }
     // 거절도 dispatch 뒤 run.error 로 — drop 이면 어댑터가 런을 놓아 오류 카드가 사라진다(리뷰 M1)
@@ -818,64 +837,111 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     void removeWorktree(config, parsed.data).then(ack);
   });
 
+  // 업데이트·다시 시작 공통 — 연결을 닫은 뒤 다시 띄운다. 성공이면 beforeRestart 가 ok 를 답하고 끊은 뒤 새 러너를 띄우고 끝난다
+  const relaunchWith = (
+    kind: "update" | "restart",
+    reply: (r: RunnerUpdateResult) => void,
+    run: (beforeRestart: () => Promise<void>) => Promise<RunnerUpdateResult>,
+    texts: { ready: string; refused: string; failLog: string; failed: string; reconnect: string },
+  ) => {
+    updating = kind;
+    void run(async () => {
+      reply({ ok: true });
+      logger.info(texts.ready);
+      stopped = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = undefined;
+      if (socket.connected) await drained();
+      socket.disconnect();
+    }).then(
+      (result) => {
+        if (result.ok) return;
+        updating = false;
+        logger.warn(`${texts.refused}(${result.reason}) — ${result.message ?? ""}`);
+        reply(result);
+      },
+      (error: unknown) => {
+        updating = false;
+        // 연결을 닫은 뒤 다시 띄우기(spawn)가 던졌거나 서비스 다시 시작이 실패·시간 초과했다 — 새 러너는 뜨지 않았고 이 프로세스는 산
+        // 채다. 그대로 두면 영영 붙지 않는다(리뷰 M1)
+        if (stopped) {
+          stopped = false;
+          logger.warn(texts.reconnect);
+          socket.connect();
+        }
+        logger.warn(`${texts.failLog} — ${error instanceof Error ? error.message : String(error)}`);
+        reply({ ok: false, reason: "failed", message: texts.failed });
+      },
+    );
+  };
+
   // 원격 업데이트(U3) — 판은 shared 스키마로 한 번, selfUpdate 가 한 번 더 본다. 성공이면 ok 를 답하고 끊은 뒤 새 판을 띄우고 끝난다
   socket.on("runner.update", (payload, ack) => {
     const reply = typeof ack === "function" ? ack : () => {};
     const parsed = RunnerUpdate.safeParse(payload);
     if (!parsed.success)
       return reply({ ok: false, reason: "invalid_version", message: "정확한 판(예: 0.9.0)만 받습니다" });
-    if (!opts.selfUpdate)
+    const selfUpdate = opts.selfUpdate;
+    if (!selfUpdate)
       return reply({
         ok: false,
         reason: "unsupported",
         message: "이 러너는 원격 업데이트를 지원하지 않습니다",
       });
     if (updating) return reply({ ok: false, reason: "busy", message: ALREADY_UPDATING_MESSAGE });
-    updating = true;
     const { version } = parsed.data;
     logger.info(`dodok-runner: 원격 업데이트 요청 — ${version}`);
-    void opts
-      .selfUpdate({
-        version,
-        enabled: config.remoteUpdate,
-        busy: () => scheduler.size() > 0,
-        beforeRestart: async () => {
-          reply({ ok: true });
-          logger.info(
-            `dodok-runner: ${version} 을 설치했습니다 — 새 판으로 다시 띄웁니다. ` +
-              "터미널에서 띄웠으면 이 터미널은 새 러너의 출력을 계속 받지 않을 수 있습니다",
-          );
-          stopped = true;
-          if (retryTimer) clearTimeout(retryTimer);
-          retryTimer = undefined;
-          if (socket.connected) await drained();
-          socket.disconnect();
-        },
-      })
-      .then(
-        (result) => {
-          if (result.ok) return;
-          updating = false;
-          logger.warn(
-            `dodok-runner: 원격 업데이트를 하지 않았습니다(${result.reason}) — ${result.message ?? ""}`,
-          );
-          reply(result);
-        },
-        (error: unknown) => {
-          updating = false;
-          // 연결을 닫은 뒤 다시 띄우기(spawn)가 던졌거나 서비스 다시 시작이 실패·시간 초과했다 — 새 판은 뜨지 않았고 이 프로세스는 산
-          // 채다. 그대로 두면 영영 붙지 않는다(리뷰 M1)
-          if (stopped) {
-            stopped = false;
-            logger.warn("dodok-runner: 새 판을 띄우지 못했습니다 — 지금 판으로 다시 붙습니다");
-            socket.connect();
-          }
-          logger.warn(
-            `dodok-runner: 원격 업데이트 실패 — ${error instanceof Error ? error.message : String(error)}`,
-          );
-          reply({ ok: false, reason: "failed", message: "원격 업데이트 중 오류가 났습니다" });
-        },
-      );
+    relaunchWith(
+      "update",
+      reply,
+      (beforeRestart) =>
+        selfUpdate({
+          version,
+          enabled: config.remoteUpdate,
+          busy: () => scheduler.size() > 0,
+          beforeRestart,
+        }),
+      {
+        ready:
+          `dodok-runner: ${version} 을 설치했습니다 — 새 판으로 다시 띄웁니다. ` +
+          "터미널에서 띄웠으면 이 터미널은 새 러너의 출력을 계속 받지 않을 수 있습니다",
+        refused: "dodok-runner: 원격 업데이트를 하지 않았습니다",
+        failLog: "dodok-runner: 원격 업데이트 실패",
+        failed: "원격 업데이트 중 오류가 났습니다",
+        reconnect: "dodok-runner: 새 판을 띄우지 못했습니다 — 지금 판으로 다시 붙습니다",
+      },
+    );
+  });
+
+  // 원격 다시 시작(러너 다시 시작 스펙 4.2) — 설치 없이 같은 판·같은 인자로 다시 띄워 설정 파일을 새로 읽는다. 설정 검사가 실패하면
+  // selfRestart 가 failed 로 답하고 이 연결은 그대로 남는다
+  socket.on("runner.restart", (payload, ack) => {
+    const reply = typeof ack === "function" ? ack : () => {};
+    if (!RunnerRestart.safeParse(payload ?? {}).success)
+      return reply({ ok: false, reason: "failed", message: "다시 시작 요청을 읽지 못했습니다" });
+    const selfRestart = opts.selfRestart;
+    if (!selfRestart)
+      return reply({
+        ok: false,
+        reason: "unsupported",
+        message: "이 러너는 원격 다시 시작을 지원하지 않습니다",
+      });
+    if (updating) return reply({ ok: false, reason: "busy", message: ALREADY_RESTARTING_MESSAGE });
+    logger.info("dodok-runner: 원격 다시 시작 요청");
+    relaunchWith(
+      "restart",
+      reply,
+      (beforeRestart) => selfRestart({ busy: () => scheduler.size() > 0, beforeRestart }),
+      {
+        ready:
+          "dodok-runner: 설정 파일을 검사했습니다 — 같은 인자로 다시 시작합니다. " +
+          "터미널에서 띄웠으면 이 터미널은 새 러너의 출력을 계속 받지 않을 수 있습니다",
+        refused: "dodok-runner: 다시 시작하지 않았습니다",
+        failLog: "dodok-runner: 다시 시작 실패",
+        failed: "다시 시작 중 오류가 났습니다",
+        reconnect: "dodok-runner: 다시 띄우지 못했습니다 — 지금 프로세스로 다시 붙습니다",
+      },
+    );
   });
 
   socket.on("run.abort", (payload) => {
