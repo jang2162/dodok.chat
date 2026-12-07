@@ -12,7 +12,6 @@ import {
 import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { EFFORT_LABEL } from "@/features/conversations/agentSettings";
-import { isNoApprovalMode, NO_APPROVAL_HINT } from "@/features/runners/copy";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -153,7 +152,6 @@ export function AgentSettingChips({
     lock: permissionLock(mode, { canRaise, ceiling }),
   }));
   const reasons = [...new Set(locks.flatMap((l) => (l.lock ? [l.lock] : [])))];
-  const noApproval = isNoApprovalMode(row.permissionMode);
   const effortLabel = row.effort === null ? EFFORT_DEFAULT_LABEL : EFFORT_LABEL[row.effort];
   const permissionDefault = defaultPermissionLabel(ceiling);
   const permissionLabel = row.permissionMode ?? permissionDefault;
@@ -274,11 +272,10 @@ export function AgentSettingChips({
             type="button"
             variant="ghost"
             size="sm"
-            className={cn(CHIP, noApproval && "border-destructive/60 text-destructive")}
+            className={CHIP}
             disabled={saving}
-            aria-label={`@${handle} 권한: ${permissionLabel}${noApproval ? ` — ${NO_APPROVAL_HINT}` : ""}`}
+            aria-label={`@${handle} 권한: ${permissionLabel}`}
           >
-            {noApproval && <TriangleAlertIcon className="size-3" aria-hidden />}
             <ChipText name="권한" value={permissionLabel} />
             <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
           </Button>
@@ -295,9 +292,6 @@ export function AgentSettingChips({
             {locks.map(({ mode, lock }) => (
               <DropdownMenuRadioItem key={mode} value={mode} disabled={lock !== undefined}>
                 {mode}
-                {isNoApprovalMode(mode) && (
-                  <span className="text-xs text-destructive"> — {NO_APPROVAL_HINT}</span>
-                )}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

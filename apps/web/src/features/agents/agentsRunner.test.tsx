@@ -10,7 +10,7 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
-import { NO_APPROVAL_HINT, NO_PROJECT_RESTORE, PERMISSION_MODE_LABEL } from "@/features/runners/copy";
+import { NO_PROJECT_RESTORE, PERMISSION_MODE_LABEL } from "@/features/runners/copy";
 import {
   ARCHIVED_AT,
   agentDetail,
@@ -184,17 +184,17 @@ describe("새 세션 시작값 고치기", () => {
     );
   });
 
-  it("상한(bypassPermissions)이 열린 러너 — auto·bypassPermissions 를 고르고 「승인 카드 없이 실행됩니다」 안내가 칸에 붙는다", async () => {
+  it("상한(bypassPermissions)이 열린 러너 — auto·bypassPermissions 를 고르고 「승인 카드 없이」 안내는 칸에 붙지 않는다", async () => {
     const server = stubServer({ agents: [coder()], runners: routes("bypassPermissions") });
     renderPage();
     const row = await openEdit();
     await waitFor(() => expect(modeOptions(row).every((o) => !o.disabled)).toBe(true));
     const select = within(row).getByRole("combobox", { name: "권한 모드" });
     expect(within(row).getByRole("option", { name: PERMISSION_MODE_LABEL.auto })).toHaveValue("auto");
-    expect(select).not.toHaveAccessibleDescription(expect.stringContaining(NO_APPROVAL_HINT));
     for (const mode of ["auto", "bypassPermissions"] as const) {
       await userEvent.selectOptions(select, mode);
-      expect(select).toHaveAccessibleDescription(expect.stringContaining(NO_APPROVAL_HINT));
+      expect(select).not.toHaveAccessibleDescription(expect.stringContaining("승인 카드 없이 실행됩니다"));
+      expect(row).not.toHaveTextContent("승인 카드 없이 실행됩니다");
     }
     await userEvent.click(within(row).getByRole("button", { name: "저장" }));
     await waitFor(() =>

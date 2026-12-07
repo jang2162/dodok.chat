@@ -728,8 +728,8 @@ describe("권한 칩 [S2]", () => {
       ["dontAsk", false],
       ["default", false],
       ["acceptEdits", true],
-      ["auto — 승인 카드 없이 실행됩니다", true],
-      ["bypassPermissions — 승인 카드 없이 실행됩니다", true],
+      ["auto", true],
+      ["bypassPermissions", true],
     ]);
     expect(menu).toHaveTextContent(RAISE_LOCKED);
   });
@@ -749,14 +749,14 @@ describe("권한 칩 [S2]", () => {
     expect(optionsOf(menu).every((o) => !o.disabled)).toBe(true);
     const auto = within(menu)
       .getAllByRole("menuitemradio")
-      .find((o) => o.textContent === "auto — 승인 카드 없이 실행됩니다");
+      .find((o) => o.textContent === "auto");
     if (!auto) throw new Error("auto 선택지가 없다");
     await userEvent.click(auto);
     await waitFor(() => expect(patches().map((c) => c.body)).toEqual([{ permissionMode: "auto" }]));
   });
 
   it.each(["auto", "bypassPermissions"] as const)(
-    "고른 값이 %s 면 칩에 경고색과 접근 이름의 「승인 카드 없이 실행됩니다」",
+    "고른 값이 %s 여도 칩은 다른 값과 같은 모양 — 경고색·⚠·「승인 카드 없이」 꼬리가 없다",
     async (permissionMode) => {
       serve({
         settings: { [CONV]: [row(CODER, { permissionMode }), row(REVIEWER)] },
@@ -765,8 +765,9 @@ describe("권한 칩 [S2]", () => {
       renderAt(CONV, { agents: [CODER, REVIEWER] });
       await openPanel();
       const picked = await waitFor(() => chip("coder", "권한"));
-      expect(picked).toHaveAccessibleName(`@coder 권한: ${permissionMode} — 승인 카드 없이 실행됩니다`);
-      expect(picked.className).toContain("text-destructive");
+      expect(picked).toHaveAccessibleName(`@coder 권한: ${permissionMode}`);
+      expect(picked.className).not.toContain("text-destructive");
+      expect(picked.querySelector("svg.lucide-triangle-alert")).toBeNull();
       expect(chip("reviewer", "권한")).toHaveAccessibleName("@reviewer 권한: 기본 · default");
       expect(chip("reviewer", "권한").className).not.toContain("text-destructive");
     },
@@ -887,13 +888,7 @@ describe("새 세션 창 [S11]", () => {
         optionsOf(menu)
           .filter((o) => o.disabled)
           .map((o) => o.name),
-      ).toEqual([
-        "dontAsk",
-        "default",
-        "acceptEdits",
-        "auto — 승인 카드 없이 실행됩니다",
-        "bypassPermissions — 승인 카드 없이 실행됩니다",
-      ]),
+      ).toEqual(["dontAsk", "default", "acceptEdits", "auto", "bypassPermissions"]),
     );
     expect(menu).toHaveTextContent(ABOVE_CEILING("plan"));
     expect(calls.map((c) => c.url)).toContain(`/api/v1/channels/${CH}/agent-ceilings`);
