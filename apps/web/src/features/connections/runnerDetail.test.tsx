@@ -516,7 +516,8 @@ describe("다시 시작(러너 다시 시작 스펙 4.4)", () => {
     expect(button).toBeDisabled();
     expect(screen.queryByRole("dialog")).toBeNull();
     release();
-    await waitFor(() => expect(success).toHaveBeenCalledWith("다시 시작했습니다 — 곧 다시 붙습니다"));
+    // 서버는 새 프로세스가 붙은 뒤에 답한다 — 「곧 다시 붙습니다」가 아니다
+    await waitFor(() => expect(success).toHaveBeenCalledWith("다시 시작했습니다"));
     expect(server.count("POST", `/api/v1/runners/${tokenId(1)}/restart`)).toBe(1);
   });
 
@@ -536,6 +537,50 @@ describe("다시 시작(러너 다시 시작 스펙 4.4)", () => {
     await userEvent.click(await restartButton());
     expect(await within(await detail()).findByRole("alert")).toHaveTextContent(
       "설정 파일 검사에 실패했습니다 — 루트 src 의 경로가 없습니다",
+    );
+  });
+
+  it("503 은 서버의 영어 글 대신 「러너가 연결되어 있지 않습니다」", async () => {
+    stubRunner(
+      {},
+      {
+        runnerRestart: () => json(503, { code: "ADAPTER_UNAVAILABLE", message: "runner is not connected" }),
+      },
+    );
+    renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
+    await userEvent.click(await restartButton());
+    const alert = await within(await detail()).findByRole("alert");
+    expect(alert).toHaveTextContent("러너가 연결되어 있지 않습니다");
+    expect(alert).not.toHaveTextContent("runner is not connected");
+  });
+
+  it("같은 프로세스로 다시 붙은 409·다시 붙지 않은 504 는 서버의 글 그대로", async () => {
+    let status = 409;
+    stubRunner(
+      {},
+      {
+        runnerRestart: () =>
+          status === 409
+            ? json(409, {
+                code: "CONFLICT",
+                message:
+                  "다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다. 그 머신의 러너 로그를 보세요",
+                details: { reason: "failed" },
+              })
+            : json(504, { code: "TIMEOUT", message: "다시 시작을 요청했지만 아직 다시 붙지 않았습니다" }),
+      },
+    );
+    renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
+    await userEvent.click(await restartButton());
+    expect(await within(await detail()).findByRole("alert")).toHaveTextContent(
+      "다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다. 그 머신의 러너 로그를 보세요",
+    );
+    status = 504;
+    await userEvent.click(await restartButton());
+    await waitFor(async () =>
+      expect(within(await detail()).getByRole("alert")).toHaveTextContent(
+        "다시 시작을 요청했지만 아직 다시 붙지 않았습니다",
+      ),
     );
   });
 

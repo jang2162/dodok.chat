@@ -6,16 +6,20 @@ import { ApiRequestError, api } from "@/api/http";
 import { qk } from "@/api/queries";
 import { Button } from "@/ui/button";
 
-// 러너 다시 시작(러너 다시 시작 스펙 4.4) — 러너 상세 머리 아래. 확인 없이 보낸다(되돌릴 수 없는 일이 아니다). 러너가 설정 파일을 검사하고
-// 답할 때까지 「다시 시작하는 중…」, 받아들여지면 토스트, 거절이면 받은 글을 그 자리에
+// 러너 다시 시작(러너 다시 시작 스펙 4.4) — 러너 상세 머리 아래. 확인 없이 보낸다(되돌릴 수 없는 일이 아니다). 서버는 러너가 설정을 검사하고
+// 새 프로세스로 다시 붙을 때까지(길면 1분 남짓) 답하지 않는다 — 그동안 「다시 시작하는 중…」, 성공이면 토스트, 실패면 받은 글을 그 자리에
 
-export const RESTARTED_TEXT = "다시 시작했습니다 — 곧 다시 붙습니다";
+export const RESTARTED_TEXT = "다시 시작했습니다";
 export const RESTART_UNSUPPORTED_TEXT = "러너를 업데이트하면 쓸 수 있어요";
 
-/** 서버가 이 화면에 맞춰 한국어 문구를 싣는다(409·503). 네트워크·그 밖은 고정 문구 */
+/**
+ * 409(거절·같은 프로세스로 다시 붙음)·504(다시 붙지 않음)는 서버가 이 화면에 맞춘 한국어 글을 싣는다. 503 의 글은 영어(어댑터의
+ * 「runner is not connected」 등)라 고정 문구로, 네트워크·그 밖도 고정 문구
+ */
 function restartError(error: unknown): string {
-  if (error instanceof ApiRequestError && (error.status === 409 || error.status === 503))
+  if (error instanceof ApiRequestError && (error.status === 409 || error.status === 504))
     return error.message;
+  if (error instanceof ApiRequestError && error.status === 503) return "러너가 연결되어 있지 않습니다";
   return "다시 시작하지 못했습니다 — 잠시 뒤 다시 시도하세요";
 }
 
