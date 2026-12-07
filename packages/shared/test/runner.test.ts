@@ -20,6 +20,9 @@ import {
   RunnerRunAck,
   RunnerUpdate,
   RunnerUpdateResult,
+  RunnerRestart,
+  RunnerRestartResult,
+  RUNNER_RESTART_ACK_TIMEOUT_MS,
   RunnerFollowupRequest,
   RunnerFollowupResult,
   RunnerSessionRelease,
@@ -132,7 +135,30 @@ describe("/runner 상수(P1)", () => {
       "outOfScope",
       "appSettings",
       "appSettingsCeiling",
+      "remoteRestart",
     ]);
+  });
+});
+
+describe("runner.restart — 본문 없음, 답은 runner.update 와 같은 꼴(러너 다시 시작 스펙 4.1)", () => {
+  it("빈 본문만 받는다", () => {
+    expect(RunnerRestart.parse({})).toEqual({});
+    expect(RunnerRestart.safeParse({ version: "1.0.0" }).success).toBe(false);
+  });
+  it("답 — ok 또는 사유", () => {
+    expect(RunnerRestartResult.parse({ ok: true })).toEqual({ ok: true });
+    expect(
+      RunnerRestartResult.parse({ ok: false, reason: "failed", message: "설정 파일 검사에 실패했습니다" }),
+    ).toEqual({ ok: false, reason: "failed", message: "설정 파일 검사에 실패했습니다" });
+    expect(RunnerRestartResult.safeParse({ ok: false, reason: "nope" }).success).toBe(false);
+  });
+  it("ack 상한은 검사·서비스 다시 시작보다 길다", () => {
+    expect(RUNNER_RESTART_ACK_TIMEOUT_MS).toBe(90_000);
+  });
+  it("hello 가 remoteRestart 능력을 받는다", () => {
+    expect(
+      RunnerHello.parse({ ...HELLO, capabilities: [...HELLO.capabilities, "remoteRestart"] }).capabilities,
+    ).toContain("remoteRestart");
   });
 });
 

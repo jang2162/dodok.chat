@@ -66,6 +66,9 @@ export const RunnerCapability = z.enum([
   // 머신 천장이 있다(설정 파일 ceiling·옛 모양) — 이때만 hello 의 roots·programs[].ceiling 이 천장 값이다. 없으면 그 값은 앱 설정
   // 캐시의 실효값이라, 앱 설정 행이 없는 서버는 hello 로 첫 설정을 만들지 않고 안전한 기본값(DEFAULT_RUNNER_SETTINGS)으로 시작한다
   "appSettingsCeiling",
+  // 원격 다시 시작(러너 다시 시작 스펙 4.1) — runner.restart 에 답한다. 없는 러너에는 서버가 명령을 보내지 않고 화면은 버튼을 끈다.
+  // remoteUpdateOff 여도 다시 시작은 막지 않는다(코드가 바뀌지 않는 동작)
+  "remoteRestart",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -248,6 +251,7 @@ export interface RunnerServerToClientEvents {
   "worktree.remove": (p: RunnerWorktreeRemove, ack: (r: RunnerWorktreeRemoveResult) => void) => void;
   "commands.list": (p: RunnerCommandsList, ack: (r: RunnerCommandsListResult) => void) => void;
   "runner.update": (p: RunnerUpdate, ack: (r: RunnerUpdateResult) => void) => void;
+  "runner.restart": (p: RunnerRestart, ack: (r: RunnerRestartResult) => void) => void;
   "task.stop": (p: RunnerTaskStop, ack: (r: RunnerTaskStopResult) => void) => void;
   "session.release": (p: RunnerSessionRelease) => void;
   "settings.apply": (p: RunnerSettingsApply, ack: (r: RunnerSettingsReport) => void) => void;
@@ -265,6 +269,16 @@ export type RunnerUpdateResult = RemoteUpdateAck;
 export const RUNNER_UPDATE_ACK_TIMEOUT_MS = 170_000;
 /** 러너가 npm 설치를 끊는 시간 — ack 상한보다 앞선다 */
 export const RUNNER_NPM_INSTALL_TIMEOUT_MS = 150_000;
+
+// ── 원격 다시 시작(러너 다시 시작 스펙 4.1) — 서버 → 러너 ack 요청. 러너는 지금 설정 파일을 검사하고 ok 로 답한 뒤 같은 판·같은
+// 인자로 스스로 다시 띄운다(설치 없음). 검사가 실패하면 거절하고 붙은 채로 남는다
+
+export const RunnerRestart = z.object({}).strict();
+export type RunnerRestart = z.infer<typeof RunnerRestart>;
+export const RunnerRestartResult = RemoteUpdateAck;
+export type RunnerRestartResult = RemoteUpdateAck;
+/** runner.restart ack 상한 — 설정 검사(러너 CHECK_TIMEOUT_MS 20초) + 서비스 다시 시작(SERVICE_RESTART_TIMEOUT_MS 60초) + 여유 10초 */
+export const RUNNER_RESTART_ACK_TIMEOUT_MS = 90_000;
 
 // ── 천장·프로젝트(러너 일반화 스펙 2·3장) — 러너는 천장(루트·프로그램·권한 상한)만 쥐고, 서버가 run.start 에 에이전트 정의를
 // 통째로 싣는다
