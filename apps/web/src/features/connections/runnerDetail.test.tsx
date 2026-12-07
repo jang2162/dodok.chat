@@ -1,6 +1,7 @@
 import type { ConnectionsResponse, RunnerSummary } from "@dodok/shared";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeAgent } from "../../../test/agentsPage";
 import {
@@ -479,6 +480,80 @@ describe("원격 업데이트(원격 업데이트 스펙 U8·U9)", () => {
     expect(await within(await group()).findByRole("alert")).toHaveTextContent(
       "응답이 없습니다 — 그 머신에서 확인하세요",
     );
+  });
+});
+
+describe("다시 시작(러너 다시 시작 스펙 4.4)", () => {
+  function stubRunner(over: Partial<RunnerSummary>, extra: Parameters<typeof stubSetupServer>[0] = {}) {
+    return stubSetupServer({
+      status: statusOf({ runners: { list: [connectionOf(1, { label: "맥북" })] } }),
+      runnerTokens: [tokenOf(1, { label: "맥북", connected: true })],
+      runnerSummary: (s) => ({ ...s, runnerVersion: "0.8.0", restart: "on", ...over }),
+      ...extra,
+    });
+  }
+  const restartButton = async () => within(await detail()).findByRole("button", { name: /다시 시작/ });
+
+  it("붙은 러너 — 확인 없이 POST 한 번, 기다리는 동안 「다시 시작하는 중…」·잠김, 성공이면 토스트", async () => {
+    const success = vi.spyOn(toast, "success");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const server = stubRunner(
+      {},
+      {
+        runnerRestart: async () => {
+          await gate;
+          return json(200, { ok: true });
+        },
+      },
+    );
+    renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
+    const button = await restartButton();
+    expect(button).toHaveTextContent("다시 시작");
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    await waitFor(() => expect(button).toHaveTextContent("다시 시작하는 중…"));
+    expect(button).toBeDisabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    release();
+    await waitFor(() => expect(success).toHaveBeenCalledWith("다시 시작했습니다 — 곧 다시 붙습니다"));
+    expect(server.count("POST", `/api/v1/runners/${tokenId(1)}/restart`)).toBe(1);
+  });
+
+  it("실패면 받은 글을 그 자리에 보인다(설정 검사 실패)", async () => {
+    stubRunner(
+      {},
+      {
+        runnerRestart: () =>
+          json(409, {
+            code: "CONFLICT",
+            message: "설정 파일 검사에 실패했습니다 — 루트 src 의 경로가 없습니다",
+            details: { reason: "failed" },
+          }),
+      },
+    );
+    renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
+    await userEvent.click(await restartButton());
+    expect(await within(await detail()).findByRole("alert")).toHaveTextContent(
+      "설정 파일 검사에 실패했습니다 — 루트 src 의 경로가 없습니다",
+    );
+  });
+
+  it("옛 러너(능력 없음)는 꺼진 단추와 「러너를 업데이트하면 쓸 수 있어요」", async () => {
+    const server = stubRunner({ restart: "unsupported" });
+    renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
+    expect(await restartButton()).toBeDisabled();
+    expect(await detail()).toHaveTextContent("러너를 업데이트하면 쓸 수 있어요");
+    expect(server.count("POST", `/api/v1/runners/${tokenId(1)}/restart`)).toBe(0);
+  });
+
+  it("끊긴 러너는 꺼진 단추", async () => {
+    stubSetupServer({
+      runnerTokens: [tokenOf(1, { label: "맥북", lastUsedAt: "2026-09-26T00:00:00.000Z" })],
+      runnerSummary: (s) => ({ ...s, connected: false, restart: null }),
+    });
+    renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
+    expect(await restartButton()).toBeDisabled();
   });
 });
 

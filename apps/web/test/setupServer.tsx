@@ -202,6 +202,8 @@ export function stubSetupServer(
     runnerSummary?: (summary: RunnerSummary) => RunnerSummary;
     /** POST /runners/:id/update — 기본은 202 updating */
     runnerUpdate?: (id: string) => Reply;
+    /** POST /runners/:id/restart — 기본은 200 ok */
+    runnerRestart?: (id: string) => Reply;
     /** POST /gateways/:id/update — 기본은 202 updating */
     gatewayUpdate?: (id: string) => Reply;
     /** GET /gateways/:id/update — 기본은 { activeRuns: 0 } */
@@ -251,6 +253,9 @@ export function stubSetupServer(
       });
     const runnerUpdate = /^\/api\/v1\/runners\/([^/]+)\/update$/.exec(url);
     if (method === "POST" && runnerUpdate) return (opts.runnerUpdate ?? updating)(runnerUpdate[1] ?? "");
+    const runnerRestart = /^\/api\/v1\/runners\/([^/]+)\/restart$/.exec(url);
+    if (method === "POST" && runnerRestart)
+      return (opts.runnerRestart ?? (() => json(200, { ok: true })))(runnerRestart[1] ?? "");
     const gatewayUpdate = /^\/api\/v1\/gateways\/([^/]+)\/update$/.exec(url);
     if (method === "POST" && gatewayUpdate) return (opts.gatewayUpdate ?? updating)(gatewayUpdate[1] ?? "");
     if (method === "GET" && gatewayUpdate)

@@ -27,6 +27,7 @@ import { DetailCard, OverflowMenu } from "./DetailCard";
 import { DetailHeader } from "./DetailHeader";
 import { DetailPending, NotFoundDetail } from "./NotFoundDetail";
 import { RunnerUpdateButton, RunnerUpdateStatus, useRunnerUpdate } from "./RemoteUpdate";
+import { RunnerRestart } from "./RunnerRestart";
 import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
 import { stateTone } from "./tree";
@@ -113,6 +114,7 @@ function ManagedRunnerBody({
       >
         <RunnerUpdateStatus update={update} />
         <UpdateQueued runner={runner} />
+        <RunnerRestart runner={runner} />
       </DetailHeader>
       {runner.revoked && <p className="text-sm text-muted-foreground">토큰이 폐기된 러너입니다.</p>}
       {!runner.revoked && <ProgramsCard runner={runner} />}
