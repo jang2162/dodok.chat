@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { serverVersionLabel } from "../src/version";
+import { defaultBuildIdFile, serverVersionLabel } from "../src/version";
 
 describe("serverVersionLabel — 「<package.json version> (<빌드 해시 7자>)」", () => {
   let dir: string;
@@ -32,5 +33,16 @@ describe("serverVersionLabel — 「<package.json version> (<빌드 해시 7자>
   it("빈 파일·빈 env 도 dev", () => {
     writeFileSync(file, "  \n");
     expect(serverVersionLabel({ env: { DODOK_BUILD_ID: "" }, buildIdFile: file })).toBe("0.1.0 (dev)");
+  });
+
+  it("기본 자리는 cwd 가 아니라 모듈의 한 칸 위 — 번들 /app/dist/main.js 면 /app/build-id", () => {
+    writeFileSync(file, "fedcba9876543210\n");
+    const moduleUrl = pathToFileURL(join(dir, "dist", "main.js")).href;
+    expect(process.cwd()).not.toBe(dir);
+    expect(serverVersionLabel({ env: {}, moduleUrl })).toBe("0.1.0 (fedcba9)");
+  });
+
+  it("개발(tsx 로 src/version.ts)에서는 apps/server/build-id — 없으면 dev", () => {
+    expect(defaultBuildIdFile()).toBe(resolve(import.meta.dirname, "..", "build-id"));
   });
 });
