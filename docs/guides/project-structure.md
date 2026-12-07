@@ -113,7 +113,7 @@ src/
 │                 IssueBridgeTokenResult(token `dbt_` + 43자 — 원문은 여기에만, record, pluginConfig). wire server→client `setup.status`({ status })는 `wire/` 에
 ├─ gateways/      멀티 Gateway. Gateway API 계약 — CreateGatewayBody(name trim 1~32·url `ws://`·`wss://` 만·token)·UpdateGatewayBody(모두 선택, 빈 token 은 「바꾸지 않음」)·
 │                 GatewaySummary(공유 토큰 대신 `tokenSet: true`, ownerUserId — v1 은 null)·DeleteGatewayResult{unboundAgents,deletedTokens}
-├─ ops/           Phase 3 ③. 운영 계약 — OpsEventKind(17종 — 팀의 invite_accept_failed·멤버 비활성화의 member_deactivate_failed·러너의 runner_down·자동화의 automation_skipped·automation_failed 포함)·OpsSeverity(info·warn·error)·OpsEvent(detail 은 평평한 원시값만 — id·코드·수치, key 1~200자)·OpsUnacked{warn,error}·
+├─ ops/           Phase 3 ③. 운영 계약 — OpsEventKind(18종 — 팀의 invite_accept_failed·멤버 비활성화의 member_deactivate_failed·자동화의 automation_skipped·automation_failed·푸시의 push_credentials_invalid·제어 MCP 의 control_change 포함. 러너 끊김은 사건이 아니다 — 옛 runner_down 줄은 마이그레이션 0052 가 지운다)·OpsSeverity(info·warn·error)·OpsEvent(detail 은 평평한 원시값만 — id·코드·수치, key 1~200자)·OpsUnacked{warn,error}·
 │                 OpsEventsPage·OpsSettings{dailyRunLimit(1~10000 또는 null), timeZone}·OpsSettingsPatch(두 키 모두 선택, 하나는 있어야 한다 — PATCH 응답은 OpsSettings 전체)·
 │                 `OPS_DEFAULT_DAILY_RUN_LIMIT`=300·`OPS_DEFAULT_TIME_ZONE`="Asia/Seoul"(시간대는 모양 1~64자만 — 있는 이름인지는 서버 Intl 이 본다)·OpsAckResult·OpsStatus(서버·DB·디스크·Gateway{pinned,drift}·
 │                 플러그인·adapter·오늘 런 수·상한·blockedToday·unacked·workspaceId·timeZone(정규형 — 웹이 시간대 선택기·예약의 다음 실행 표기에 읽는 유일한 GET))·OpsRunsRow·OpsRunsSummary(usageTrusted 가 false 면 행에 tokens·costUsd 가 없다).
@@ -195,7 +195,7 @@ src/
 │                         종료 순서(새 wire 거부 → 푸시 트리거 떼기 → 오케스트레이터 stop → adapter.close → io.close → Fastify → 진행 중 푸시 발송 최대 2s(PUSH_DRAIN_TIMEOUT_MS) → DB, 10s 상한),
 │                         /healthz(`{ok, db}` 뿐 — 워크스페이스 id·어댑터 상세는 ops/status), Gateway 마다 재접속 60s 알림(Gateway 이름을 넣은 system.notice).
 │                         운영(Phase 3 ③): ops 서비스·부팅 sweep + 24시간마다(OPS_SWEEP_INTERVAL_MS), 레이트리밋(`AppDeps.limits`·`limitClock` — 기본 LIMITS·단조 시계)과 REST 상한 데코레이션
-│                         `restLimits`, 브리지 실패 카운터 BridgeAuthGuard 하나(브리지·러너 핸드셰이크·`/bridge/attachments`·`/runner/attachments` — 사건 bridge_auth_blocked 의 detail.path 로 가른다), 감시 다섯(watchConnections·watchRunners·watchGatewayVersion·watchRunFailures·
+│                         `restLimits`, 브리지 실패 카운터 BridgeAuthGuard 하나(브리지·러너 핸드셰이크·`/bridge/attachments`·`/runner/attachments` — 사건 bridge_auth_blocked 의 detail.path 로 가른다), 감시 넷(watchConnections·watchGatewayVersion·watchRunFailures·
 │                         createDiskMonitor — `await disk.ready` 로 부팅이 끝나면 첫 측정이 있다, `App.disk()`·`checkDisk()`)는 종료 때 `"ops"` 단계 **전에** 닫는다.
 │                         자동화: 관리 API·웹훅 라우트 등록(웹훅 URL 오리진은 러너 serverUrl 과 같은 브리지 공개 주소 — 계획 판정 PA2, 웹훅 실패 카운터는 같은 숫자 bridgeFail 의
 │                         **웹훅 전용** BridgeAuthGuard 인스턴스 — 위 하나와 나누지 않는다, 막힘 사건 detail.path webhook), 예약 틱(AUTOMATION_TICK_INTERVAL_MS 60s·`AppDeps.automationTickMs` —
@@ -531,7 +531,7 @@ src/
 │  │                      Bearer 가 없으면 세지 않는 401. plugin.tgz 는 브리지 토큰(꺼진 Gateway 면 세지 않는 401), runner.tgz 는 러너 토큰 — 다른 종류는 센 401)
 │  ├─ runners/            러너(runner_tokens 행 하나 = 러너 하나) — 「연결」 탭의 러너 상세(토큰·설치 안내는 owner, 프로젝트는 admin 이상).
 │  │                      tokens.ts(runner_tokens 저장소 — bridge_tokens 와 같은 규칙, 원문 `drn_`, `.env` 이어받기 없음 · verifyRunnerTokenDb 는 id·라벨 ·
-│  │                      activeRunnerTokenCount(어댑터 상태 runners.tokens) · isActiveRunnerTokenId(runner_down 이 폐기된 토큰에 사건을 남기지 않게) · 다시 발급은 같은 행의 해시·접두사만) ·
+│  │                      activeRunnerTokenCount(어댑터 상태 runners.tokens) · 다시 발급은 같은 행의 해시·접두사만) ·
 │  │                      runner-file.ts(runnerDirCandidates — DODOK_RUNNER_DIR(이미지 /app/runner), 소스 실행이면 packages/claude-runner/dist ·
 │  │                      readRunnerFile — tgz 안 `package/dist/main.js` sha256, 몸통은 plugin-file.ts readBundledTgz) ·
 │  │                      routes.ts(owner — `GET`·`POST /api/v1/setup/runner-tokens`(201 no-store, runnerConfig{serverUrl — 브리지 공개 주소의 오리진을 http(s) 로, tokenFile}) ·
@@ -560,7 +560,6 @@ src/
 │  │                      숫자를 더하면 `test/ops.ratelimit.test.ts` 「스펙 값 그대로다」(LIMITS 전체를 toEqual)도 고친다) · ratelimit.ts(TokenBucket·KeyedLimiter, 기본 시계 monotonicNow) ·
 │  │                      http-limits.ts(createRestLimits — REST·업로드 상한, recordRateLimit — 사건 key 는 라우트 패턴) ·
 │  │                      health.ts(watchConnections — 켜진 Gateway 마다 Gateway·브리지가 DISCONNECT_EVENT_MS(60s) 넘게 끊기면 gateway_down·plugin_down(key gateway:<id>)을 열고 붙거나 끄거나 지우면 닫는다 ·
-│  │                      watchRunners — 이 프로세스에서 붙은 적 있는 러너 토큰이 60s 넘게 끊기면 runner_down(key 토큰 id), 붙으면 닫는다, 폐기된 토큰은 남기지 않는다 ·
 │  │                      gatewayPin·observeGatewayVersion·watchGatewayVersion — 기억은 Gateway 마다 gateways.last_version, 핀과 다르면 gateway_version_untested(key gateway:<id>:<버전>, detail.version), 기억한 값과 다르면 gateway_version_changed(key gateway:<id>) — detail 에 Gateway 이름 ·
 │  │                      diskLevel·createDiskMonitor — 부팅 때와 10분마다 statfs, error 면 첨부 업로드 507, check() 로 곧바로 다시 잰다 ·
 │  │                      startRunState — run-state.json 종료 표지, 직전이 clean:false 면 unclean_shutdown · watchRunFailures — error 로 끝난 런마다 run_failed agent:<id>) ·
