@@ -59,6 +59,7 @@ import {
   createRunBridge,
   invalidFields,
   NO_DRIVER_REASON,
+  RESTARTING_RUN_MESSAGE,
   startRunnerConnection,
   type RunnerConnection,
   type RunnerConnectionOptions,
@@ -363,6 +364,7 @@ describe("startRunnerConnection", () => {
           models: toModelOptions(FAKE_MODELS),
         },
       ],
+      bootId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
     // 직렬화한 hello 어디에도 루트·로그인 디렉터리의 절대 경로가 없다(완료 기준 4)
     const raw = JSON.stringify(hello);
@@ -1997,6 +1999,10 @@ describe("원격 다시 시작 — runner.restart(러너 다시 시작 스펙 4.
     await waitFor(() => on.server.hellos.length === 1 && off.server.hellos.length === 1);
     expect(on.server.hellos[0]!.capabilities).toContain("remoteRestart");
     expect(off.server.hellos[0]!.capabilities).not.toContain("remoteRestart");
+    // 프로세스(연결)마다 새 bootId — 서버가 다시 시작 뒤 새 프로세스인지 가른다
+    expect(on.server.hellos[0]!.bootId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(off.server.hellos[0]!.bootId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(on.server.hellos[0]!.bootId).not.toBe(off.server.hellos[0]!.bootId);
   });
 
   it("selfRestart 가 없는 러너는 unsupported", async () => {
@@ -2101,14 +2107,18 @@ describe("원격 다시 시작 — runner.restart(러너 다시 시작 스펙 4.
     await waitFor(() => release !== undefined);
     await sendStart(server.sockets[0]!, runStart());
     await waitFor(() => server.errors.length === 1);
-    expect(server.errors[0]).toMatchObject({ runId: RUN_ID, code: "ADAPTER_UNAVAILABLE" });
+    expect(server.errors[0]).toMatchObject({
+      runId: RUN_ID,
+      code: "ADAPTER_UNAVAILABLE",
+      message: RESTARTING_RUN_MESSAGE,
+    });
     expect(fake.calls).toHaveLength(0);
     release();
     await restart;
   });
 
-  // Review Focus 2 — 서비스 다시 시작 명령 실패면 지금 프로세스로 다시 붙는다
-  it("beforeRestart 뒤 selfRestart 가 던지면 다시 붙고, 다시 받는다", async () => {
+  // Review Focus 2 — 서비스 다시 시작 명령 실패면 지금 프로세스로 다시 붙는다. ok 는 이미 갔으므로 서버는 같은 bootId 로 실패를 안다
+  it("ok 뒤 실패면 같은 bootId 로 다시 붙고, 다시 받는다", async () => {
     let calls = 0;
     const { server, logs } = await setup({
       selfRestart: async (r) => {
@@ -2121,6 +2131,8 @@ describe("원격 다시 시작 — runner.restart(러너 다시 시작 스펙 4.
     await waitFor(() => server.hellos.length === 1);
     expect(await askRestart(server.sockets[0]!)).toEqual({ ok: true });
     await waitFor(() => server.hellos.length === 2);
+    expect(server.hellos[1]!.bootId).toBeDefined();
+    expect(server.hellos[1]!.bootId).toBe(server.hellos[0]!.bootId);
     expect(logs.join("\n")).toContain("지금 프로세스로 다시 붙습니다");
     expect(await askRestart(server.sockets.at(-1)!)).toEqual({ ok: false, reason: "busy", message: "둘째" });
   });

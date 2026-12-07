@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   CONTROL_CALL_TIMEOUT_MS,
   ControlResult,
@@ -343,6 +344,9 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     opts.attachmentsHttp ?? createAttachmentsHttp({ serverUrl: config.serverUrl, token: opts.token });
   // 결정을 기다리는 승인(id 는 toolUseID). 런이 멈추면 그 런의 signal 이 기다림을 거둔다
   const decisions = new Map<string, (outcome: ApprovalOutcome) => void>();
+  // 이 프로세스의 id(러너 다시 시작 스펙 4.3) — 연결은 프로세스마다 하나라 여기서 한 번 만들고 재접속에도 그대로 싣는다. 다시 시작이
+  // ok 뒤에 실패해 이 프로세스가 다시 붙으면 서버는 같은 값으로 실패를 안다
+  const bootId = randomUUID();
   // runner.update 를 받아 설치하는 중 — 두 번째 요청은 busy, 새 run.start 는 받지 않는다(Review Focus 4)
   // 업데이트·다시 시작이 진행 중인가 — 둘은 한 번에 하나만 돈다(러너 다시 시작 스펙 4.2)
   let updating: "update" | "restart" | false = false;
@@ -466,6 +470,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     roots: (ceiling?.roots ?? config.roots).map((r) => ({ id: r.id, label: r.label })),
     browse: config.browse,
     programs,
+    bootId,
   });
 
   // 재연결은 socket.io-client 옵션이 아니라 여기서 한다 — 미들웨어 거절(RATE_LIMITED)에는 socket.io-client 가
@@ -864,12 +869,15 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         updating = false;
         // 연결을 닫은 뒤 다시 띄우기(spawn)가 던졌거나 서비스 다시 시작이 실패·시간 초과했다 — 새 러너는 뜨지 않았고 이 프로세스는 산
         // 채다. 그대로 두면 영영 붙지 않는다(리뷰 M1)
+        logger.warn(`${texts.failLog} — ${error instanceof Error ? error.message : String(error)}`);
         if (stopped) {
+          // beforeRestart 가 ok 를 이미 답했다 — ack 는 한 번뿐이라 failed 를 다시 보내도 서버에 닿지 않는다. 서버는 이 프로세스가 같은
+          // bootId 로 다시 붙는 것으로 실패를 안다(다시 시작), 업데이트는 다시 붙은 판으로 가른다
           stopped = false;
           logger.warn(texts.reconnect);
           socket.connect();
+          return;
         }
-        logger.warn(`${texts.failLog} — ${error instanceof Error ? error.message : String(error)}`);
         reply({ ok: false, reason: "failed", message: texts.failed });
       },
     );
