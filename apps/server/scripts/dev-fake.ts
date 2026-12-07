@@ -489,6 +489,8 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
         "outOfScope",
         // 앱의 러너 설정(러너 설정 앱 스펙) — 천장 없는 러너. 제한 러너는 천장 있는 러너(옛 설정 파일 꼴)
         "appSettings",
+        // 원격 다시 시작(러너 다시 시작 스펙 4.5) — 받으면 끊고 곧 같은 hello 로 다시 붙는다. 제한 러너는 옛 러너처럼 모른다(꺼진 단추)
+        "remoteRestart",
       ],
       roots: [{ ...FAKE_RUNNER_ROOT }, { id: "work", label: "회사" }],
       browse: true,
@@ -2428,6 +2430,23 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       }, DEV_FAKE_UPDATE_RESTART_MS);
       return { ok: true };
     };
+    /** 가짜 러너의 runner.restart — 실제 러너처럼 ok 를 답하고 끊은 뒤 같은 hello 로 다시 붙는다(설정 검사는 늘 통과) */
+    const answerRunnerRestart = (slot: RunnerSlot): RunnerUpdateResult => {
+      live.logger.info({ runner: slot.spec.key }, "dev:fake runner restart");
+      setTimeout(() => {
+        slot.swapping = slot.swapping.then(async () => {
+          if (!slot.runner) return;
+          slot.runner.disconnect();
+          await slot.runner.reconnect({ hello: slot.hello }).catch((error: unknown) => {
+            live.logger.warn(
+              { error: String(error), runner: slot.spec.key },
+              "dev:fake runner restart reconnect failed",
+            );
+          });
+        });
+      }, DEV_FAKE_UPDATE_RESTART_MS);
+      return { ok: true };
+    };
     const connectRunner = (spec: DevFakeRunnerSpec, hello: Partial<RunnerHello>, token: string) => {
       // 백그라운드 작업은 러너 연결마다 — 능력이 없는 러너(제한)는 hello 에 싣지 않아 서버가 부르지 않는다
       let handle: FakeRunnerHandle | undefined;
@@ -2485,6 +2504,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
         runner.onTaskStop = background.stopTask;
         const slot = runnerSlots.find((s) => s.spec.key === spec.key);
         if (slot) runner.onRunnerUpdate = ({ version }) => answerRunnerUpdate(slot, version);
+        if (slot) runner.onRunnerRestart = () => answerRunnerRestart(slot);
         return runner;
       });
     };
