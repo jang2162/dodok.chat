@@ -1931,3 +1931,37 @@ describe("세션 설정 마이그레이션(0037)", () => {
     }
   });
 });
+
+describe("러너 끊김 사건 걷기 마이그레이션(0052)", () => {
+  it("_runner_settings 까지 적용된 DB 에 얹으면 runner_down 줄은 확인 여부와 상관없이 지워지고 다른 kind 줄은 남는다", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dodok-db-mig-"));
+    try {
+      const older = migrationsUpTo(dir, "_runner_settings");
+      const sqlite = new Database(join(dir, "app.db"));
+      try {
+        const db = drizzle(sqlite, { schema: { ...schema, ...authSchema } });
+        migrate(db, { migrationsFolder: older });
+        const ws = uuid();
+        const t = new Date("2026-12-01T00:00:00.000Z").getTime();
+        sqlite.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, 'w', ?)").run(ws, t);
+        const event = sqlite.prepare(
+          "INSERT INTO ops_events (id, workspace_id, kind, severity, key, detail_json, count, first_at, last_at, resolved_at, acked_at) VALUES (?, ?, ?, 'warn', ?, '{}', 1, ?, ?, NULL, ?)",
+        );
+        const gatewayDown = uuid();
+        event.run(uuid(), ws, "runner_down", "tok-a", t, t, t);
+        event.run(uuid(), ws, "runner_down", "tok-b", t, t, null);
+        event.run(gatewayDown, ws, "gateway_down", "gw", t, t, null);
+
+        migrate(db, { migrationsFolder: migrationsFolder() });
+
+        expect(
+          db.select({ id: schema.opsEvents.id, kind: schema.opsEvents.kind }).from(schema.opsEvents).all(),
+        ).toEqual([{ id: gatewayDown, kind: "gateway_down" }]);
+      } finally {
+        sqlite.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -15,7 +15,7 @@ import {
   RUNNER_ATTACHMENTS_PATH,
   SetupStatus,
 } from "@dodok/shared";
-import { and, eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -640,21 +640,17 @@ describe("러너 통합 시나리오", () => {
     expect(log.created.filter((m) => m.authorType === "agent")).toHaveLength(1);
   });
 
-  it("시나리오 9 — 러너가 임계 넘게 끊기면 runner_down(key 토큰 id), 다시 붙으면 닫힌다", async () => {
+  it("시나리오 9 — 러너가 임계 넘게 끊겼다 다시 붙어도 운영 사건을 남기지 않는다 — 노트북을 덮으면 끊기는 것은 예상한 일이다", async () => {
     const { issued, runner } = await start(undefined, { deps: { disconnectEventMs: 300 } });
-    const rowsOf = () =>
-      live.app.db
-        .select()
-        .from(opsEvents)
-        .where(and(eq(opsEvents.kind, "runner_down"), eq(opsEvents.key, issued.record.id)))
-        .all();
+    const runnerRows = () =>
+      live.app.db.select().from(opsEvents).where(like(opsEvents.kind, "runner%")).all();
     runner.disconnect();
-    await vi.waitFor(() => expect(rowsOf()).toEqual([expect.objectContaining({ resolvedAt: null })]), {
-      timeout: 5_000,
-    });
+    // 임계(300ms)의 세 배를 넘겨 기다린다 — 감시가 있었다면 이 사이에 줄이 열렸다
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    expect(runnerRows()).toEqual([]);
     await runner.reconnect();
-    await vi.waitFor(() => expect(rowsOf()[0]?.resolvedAt).not.toBeNull());
-    expect(rowsOf()[0]?.detail).toMatchObject({ thresholdMs: 300, downMs: expect.any(Number) });
+    expect(runnerRows()).toEqual([]);
+    expect(live.app.db.select().from(opsEvents).where(eq(opsEvents.key, issued.record.id)).all()).toEqual([]);
   });
 
   it("서버 재시작 → 러너는 transport close 로 받고 러너 규칙대로 다시 붙어 hello 까지, 토큰 폐기는 io server disconnect 라 돌아오지 않는다 [R4]", async () => {
@@ -814,25 +810,21 @@ describe("러너 통합 시나리오", () => {
     expect((await setupStatus()).gateways[0]?.bridge.state).toBe("connected");
   });
 
-  it("열린 runner_down 은 그 토큰을 폐기하면 닫힌다 — 폐기된 토큰은 다시 붙을 수 없다 [리뷰 M2]", async () => {
+  it("끊긴 러너의 토큰을 폐기해도 204 이고 다른 사건은 건드리지 않는다 — 폐기된 토큰은 다시 붙을 수 없다 [리뷰 M2]", async () => {
     const { issued, runner } = await start(undefined, { deps: { disconnectEventMs: 300 } });
-    const rowsOf = () =>
-      live.app.db
-        .select()
-        .from(opsEvents)
-        .where(and(eq(opsEvents.kind, "runner_down"), eq(opsEvents.key, issued.record.id)))
-        .all();
+    const other = live.app.ops.record({ kind: "gateway_down", key: issued.record.id, severity: "warn" });
+    expect(other).not.toBeNull();
     runner.disconnect();
-    await vi.waitFor(() => expect(rowsOf()).toEqual([expect.objectContaining({ resolvedAt: null })]), {
-      timeout: 5_000,
-    });
+    await new Promise((resolve) => setTimeout(resolve, 600));
     const res = await live.app.fastify.inject({
       method: "DELETE",
       url: `/api/v1/setup/runner-tokens/${issued.record.id}`,
       headers: live.auth.headers,
     });
     expect(res.statusCode).toBe(204);
-    expect(rowsOf()).toEqual([expect.objectContaining({ resolvedAt: expect.any(Date) })]);
+    expect(live.app.db.select().from(opsEvents).all()).toEqual([
+      expect.objectContaining({ id: other?.id, kind: "gateway_down", resolvedAt: null }),
+    ]);
   });
 
   it("러너 동시 상한(maxConcurrentRuns 1 흉내)에 걸려 러너 대기열에 선 런은 queuedMs 를 넘겨도 TIMEOUT 이 아니다 — 앞 런이 끝나면 돌아 답한다 [최종 리뷰 I1]", async () => {

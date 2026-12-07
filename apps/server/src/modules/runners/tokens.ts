@@ -155,20 +155,3 @@ export function activeRunnerTokenCount(db: Db, workspaceId: string): number {
     .get();
   return row?.n ?? 0;
 }
-
-/** 그 워크스페이스의 폐기되지 않은 토큰 id 인가 — runner_down 은 폐기된 토큰에 사건을 남기지 않는다 */
-export function isActiveRunnerTokenId(db: Db, workspaceId: string, id: string): boolean {
-  return (
-    db
-      .select({ id: runnerTokens.id })
-      .from(runnerTokens)
-      .where(
-        and(
-          eq(runnerTokens.id, id),
-          eq(runnerTokens.workspaceId, workspaceId),
-          isNull(runnerTokens.revokedAt),
-        ),
-      )
-      .get() !== undefined
-  );
-}

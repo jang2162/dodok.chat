@@ -53,13 +53,14 @@ describe("OpsEvent", () => {
   it("모르는 kind·severity 를 거절한다", () => {
     expect(OpsEvent.safeParse({ ...EVENT, kind: "nope" }).success).toBe(false);
     expect(OpsEvent.safeParse({ ...EVENT, severity: "debug" }).success).toBe(false);
+    // 러너 끊김은 사건이 아니다 — 노트북을 덮으면 끊기는 것은 예상한 일이다(마이그레이션 0052 가 옛 줄을 지운다)
+    expect(OpsEvent.safeParse({ ...EVENT, kind: "runner_down" }).success).toBe(false);
   });
 
-  it("kind 열거는 운영 보강 3.1 표의 열두 가지 + 팀 설계의 invite_accept_failed·멤버 비활성화의 member_deactivate_failed + 러너의 runner_down + 자동화의 automation_skipped·automation_failed + 네이티브 푸시의 push_credentials_invalid + 제어 MCP 의 control_change", () => {
+  it("kind 열거는 운영 보강 3.1 표의 열두 가지 + 팀 설계의 invite_accept_failed·멤버 비활성화의 member_deactivate_failed + 자동화의 automation_skipped·automation_failed + 네이티브 푸시의 push_credentials_invalid + 제어 MCP 의 control_change", () => {
     expect(OpsEventKind.options).toEqual([
       "gateway_down",
       "plugin_down",
-      "runner_down",
       "gateway_version_changed",
       "gateway_version_untested",
       "run_limit",

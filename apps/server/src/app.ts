@@ -60,7 +60,6 @@ import {
   watchConnections,
   watchGatewayVersion,
   watchRunFailures,
-  watchRunners,
 } from "./modules/ops/health";
 import { createRestLimits } from "./modules/ops/http-limits";
 import { ipPrefix } from "./modules/ops/ip";
@@ -102,7 +101,7 @@ import { createLatestPluginRelease, type LatestPluginRelease } from "./modules/s
 import { createRemoteUpdates, createRunnerUpdateQueue } from "./modules/connections/remote-updates";
 import { runnerAgentDefinition } from "./modules/runners/definition";
 import { readRunnerFile, runnerDirCandidates } from "./modules/runners/runner-file";
-import { activeRunnerTokenCount, isActiveRunnerTokenId, verifyRunnerTokenDb } from "./modules/runners/tokens";
+import { activeRunnerTokenCount, verifyRunnerTokenDb } from "./modules/runners/tokens";
 import { registerRunRoutes } from "./modules/runs/routes";
 import { registerReadRoutes } from "./modules/reads/routes";
 import { registerTokenRoutes } from "./modules/tokens/routes";
@@ -867,7 +866,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger,
       workspaceId,
       registry,
-      ops,
       runnerFile,
       serverUrl,
       runnerToken: requireAgentToken({
@@ -1080,14 +1078,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 운영 사건(스펙 5.2·5.3·3.1 run_failed) — 위 system.notice 감시와 따로 돈다. 부팅 정리(recoverOnBoot)가 닫는 런도 센다
     const connections = watchConnections(openclaw, ops, deps.disconnectEventMs ?? DISCONNECT_EVENT_MS);
     undo.push({ step: "connections", run: () => connections.close() });
-    const attachedRunner = registry.forProvider("runner");
-    const runners = attachedRunner
-      ? watchRunners(attachedRunner, ops, {
-          isActiveToken: (tokenId) => isActiveRunnerTokenId(db, workspaceId, tokenId),
-          delayMs: deps.disconnectEventMs ?? DISCONNECT_EVENT_MS,
-        })
-      : { close() {} };
-    undo.push({ step: "runners", run: () => runners.close() });
     const gatewayVersion = watchGatewayVersion(openclaw, { db, workspaceId, ops, logger });
     undo.push({ step: "gateway-version", run: () => gatewayVersion.close() });
     const runFailures = watchRunFailures(bus, ops);
@@ -1148,7 +1138,6 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       await step("watch", () => watch.close());
       // 사건을 남기는 감시는 ops 를 닫기 전에 끈다 — 그 뒤 기록은 창 없이 즉시 나간다(OpsService.close)
       await step("connections", () => connections.close());
-      await step("runners", () => runners.close());
       await step("gateway-version", () => gatewayVersion.close());
       await step("run-failures", () => runFailures.close());
       await step("disk", () => disk.close());
