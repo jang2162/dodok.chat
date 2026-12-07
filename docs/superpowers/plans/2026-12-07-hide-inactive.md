@@ -14,15 +14,15 @@
 
 - 지우기는 비활성 행에만, 활성 행이면 409(스펙 4.2).
 - 권한 = 그 항목을 보관 해제·다시 활성화·폐기할 수 있는 사람(그 자원의 기존 정책 함수, 스펙 4.3).
-- 목록 응답만 거른다 — 단건·링크·검색·작성자 풀이는 거르지 않는다(스펙 4.3).
+- 채널 외 자원은 목록 응답만 거른다 — 단건·링크·작성자 풀이는 거르지 않는다. **숨긴 채널은 채널 접근 판정에서 누구에게나 못 읽는 채널** — 링크·검색·파일함·wire·제어 도구 모두 NOT_FOUND/결과 제외(스펙 4.3, 사용자 결정).
 - 되살리기(보관 해제·다시 활성화)는 `hidden_at` 을 비운다(스펙 4.2).
-- 한 건은 확인 없음, 「모두 지우기」만 확인: 「비활성 N개를 목록에서 지웁니다. 기록은 남습니다」(스펙 4.4).
+- 한 건은 확인 없음, 「모두 지우기」만 확인: 「비활성 N개를 목록에서 지웁니다. 기록은 남습니다」. 채널은 한 건도 확인: 「#<이름> 을 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다」(스펙 4.4).
 - 운영 사건 없음. 커밋은 경로 명시 stage, Conventional Commits. `pnpm test` 를 typecheck·build 와 동시에 돌리지 않고 실행 개수를 보고한다.
 
 ## Review Focus
 
 1. 지운 멤버가 쓴 메시지 — 채널을 다시 열어도 작성자 이름·아바타가 그대로다(Task 2 서버 시험: 숨긴 멤버의 메시지 목록 응답에 작성자 풀이가 남는다).
-2. 숨긴 보관 채널의 링크 `/c/<id>` 와 ⌘K 검색 결과 — 여전히 열린다(Task 2).
+2. 숨긴 채널 — 채널 GET·메시지 목록·첨부 내려받기·wire 구독이 NOT_FOUND, 검색과 파일함(전체)에 그 채널의 글·첨부가 없다, 보관 해제도 NOT_FOUND(Task 2). 다른 채널은 영향 없음.
 3. 숨긴 비활성 멤버를 다시 활성화(또는 같은 이메일로 다시 초대해 되살아나는 경로) — 다시 「멤버」 표에 보인다(Task 2).
 4. 「모두 지우기」 중 다른 탭에서 그 항목을 되살림 — 되살린 항목은 숨겨지지 않는다(hide-inactive 는 그 순간 비활성인 것만, 한 트랜잭션).
 5. member 가 남의 Gateway 토큰·남의 러너 프로젝트를 지우려 함 — 403(roles.matrix).
@@ -43,6 +43,7 @@
 
 **Files:**
 - Modify: 자원별 라우트·서비스 — 멤버(팀 모듈), 채널(`apps/server/src/modules/channels/routes.ts`), 에이전트(보관 라우트가 있는 모듈), 러너 프로젝트(`apps/server/src/modules/runners/projects.routes.ts`), 세션(대화 모듈), 브리지 토큰·러너 토큰(`apps/server/src/modules/runners/routes.ts`·Gateway 토큰 라우트), 개인 토큰 — 각 목록 쿼리에 `hidden_at IS NULL`, `POST …/:id/hide`, `POST …/hide-inactive`, 되살리기에서 `hidden_at = NULL`. 정확한 파일은 codegraph 로 찾아 보고에 적는다.
+- Modify: `apps/server/src/auth/channel-access.ts` (숨긴 채널 = 못 읽음), 검색·파일함(전체) 쿼리가 접근 판정을 지나지 않으면 그 쿼리에 같은 거르기
 - Modify: `apps/server/src/auth/policies.ts` (새 경로가 기존 정책 함수를 쓰게 — 새 함수가 필요하면 기존 것을 감싸기만)
 - Test: `apps/server/test/roles.matrix.test.ts` 와 자원별 기존 라우트 시험 파일(각 자원의 archive/revoke/deactivate 를 시험하는 파일 — `grep -rln "archive\|revoke\|deactivate" apps/server/test` 로 찾아 목록에 적는다)
 
@@ -61,7 +62,7 @@
 
 - [ ] 시험(목록마다): 비활성 줄에 「<이름> 목록에서 지우기」 버튼, 누르면 hide POST 한 번·줄이 빠지고 초점이 옆 줄 지우기 또는 묶음 머리로; 활성 줄에는 버튼 없음; 「모두 지우기」는 확인 문구를 띄우고 확인해야 POST; 묶음이 비면 묶음째 사라짐.
 - [ ] 실패 확인 → 구현 → `pnpm -F @dodok/web test` → `pnpm typecheck`·`pnpm lint`·`pnpm fmt:check`(따로) → 커밋 `feat(web): hide inactive items from lists`.
-- [ ] dev:fake 손 확인(워크트리 전용 포트, neo 백그라운드 탭, 연 탭은 닫는다): 채널을 보관 → 설정 → 채널에서 지우기 → 링크로 여전히 열림; mia 비활성화 → 지우기 → 채널에서 mia 글 작성자 그대로.
+- [ ] dev:fake 손 확인(워크트리 전용 포트, neo 백그라운드 탭, 연 탭은 닫는다): 채널을 보관 → 설정 → 채널에서 지우기(확인 문구) → 링크로 열면 「찾을 수 없음」, ⌘K 검색에 그 채널 글 없음; mia 비활성화 → 지우기 → 채널에서 mia 글 작성자 그대로.
 
 ### Task 4: 문서
 
