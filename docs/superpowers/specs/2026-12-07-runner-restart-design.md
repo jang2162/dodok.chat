@@ -42,13 +42,15 @@ A 를 고른 까닭: 원격 업데이트(`docs/superpowers/specs/2026-11-23-remo
 - 검사는 **지금 진입 파일**에 같은 인자 + `--check-config` 로 돌린다(`CHECK_TIMEOUT_MS`). 실패하면 `{ ok: false, reason: "failed", message: "설정 파일 검사에 실패했습니다 — <가린 출력 앞부분>" }`(400자 상한, 업데이트와 같은 가리기) 로 답하고 그대로 붙어 있는다.
 - 런이 돌거나 기다리면 `{ ok: false, reason: "busy", message: BUSY_MESSAGE }`(「런이 끝난 뒤 다시 시도하세요」). 업데이트·다시 시작이 진행 중이면 busy(`ALREADY_UPDATING_MESSAGE` 와 같은 처리 — 문구는 「이미 다시 시작하는 중입니다」).
 - 소스 실행(`dev` 판)도 다시 시작은 허용한다 — 설치가 없으므로 npm 전역 자리 조건이 필요 없다. 진입 파일이 없으면 `unsupported`.
-- 다시 띄우기가 실패하면(서비스 명령 실패·시간 초과·spawn 던짐) 업데이트와 같이 지금 프로세스로 다시 붙고 `failed` 로 답한다(connection 의 기존 복구 길).
+- 다시 띄우기가 실패하면(서비스 명령 실패·시간 초과·spawn 던짐) 업데이트와 같이 지금 프로세스로 다시 붙는다(connection 의 기존 복구 길). 이때 ok ack 는 이미 나갔다 — 다시 시작 명령이 이 프로세스를 끝내므로 ack 를 먼저 보낼 수밖에 없다. 그래서 성공 판정은 서버가 한다(4.3 `bootId`).
+- 러너 hello 에 프로세스마다 새로 만드는 `bootId` 를 싣는다(리뷰 판정, 2026-12-07).
 - 로컬 설정 `remoteUpdate: false` 는 **다시 시작을 막지 않는다**(설계자 판단 — 코드가 바뀌지 않는 동작이고, 그 머신이 원격 설치를 막으려 둔 값이다).
 
 ### 4.3 서버
 
 - 라우트 `POST /api/v1/runners/:tokenId/restart` — 원격 업데이트 라우트와 같은 모듈(`apps/server/src/modules/connections/remote-updates.ts` 와 그 라우트)에, 같은 권한(그 러너의 주인 또는 admin 이상, `authorizeRunnerManage`)으로 둔다.
-- 러너 어댑터(`packages/runner-adapter/src/runner-adapter.ts`)에 `runnerRestart(tokenId)` 를 `runnerUpdate` 옆에 둔다. 러너가 안 붙었으면 409 류(업데이트와 같은 코드), 능력이 없으면 같은 「옛 러너」 코드.
+- 러너 어댑터(`packages/runner-adapter/src/runner-adapter.ts`)에 `runnerRestart(tokenId)` 를 `runnerUpdate` 옆에 둔다. 러너가 안 붙었으면 503 ADAPTER_UNAVAILABLE, 러너가 거절하면 409 CONFLICT + `details.reason`(업데이트 라우트와 같다), 능력이 없으면 같은 「옛 러너」 코드.
+- ok ack 뒤 서버는 그 토큰의 러너가 **다른 `bootId` 로** 다시 붙을 때까지 기다려서야 200 으로 답한다. 같은 `bootId` 로 다시 붙으면 409 「다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다」, 상한 안에 안 붙으면 「아직 다시 붙지 않았습니다」.
 - ack 상한은 검사·서비스 다시 시작이 들어갈 만큼(`CHECK_TIMEOUT_MS` + 서비스 다시 시작 상한 + 여유). 정확한 값은 빌더가 정해 shared 상수로.
 - 운영 사건은 남기지 않는다(성공·실패 모두 응답으로 끝난다).
 
