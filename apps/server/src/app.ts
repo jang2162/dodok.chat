@@ -9,7 +9,6 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Server } from "socket.io";
 import { v7 as uuidv7 } from "uuid";
-import packageJson from "../package.json" with { type: "json" };
 import { type AdapterRegistry, createAdapterRegistry } from "./adapters/registry";
 import { type AgentAdapter, hasGateways } from "./adapters/types";
 import { type Auth, createAuth } from "./auth";
@@ -121,6 +120,7 @@ import { dndState, startStatusExpiry } from "./modules/profile/status";
 import { attachWireFanout } from "./realtime/events";
 import { attachWire, disconnectSessions, disconnectUser, sweepExpiredSessions } from "./realtime/socket";
 import type { WireServer } from "./realtime/types";
+import { serverVersionLabel } from "./version";
 import { createServices, type Services, sessionRecoverTargets } from "./wiring";
 
 /** 스펙 2장 — 종료 전체 상한. 넘기면 warn 을 남기고 close() 를 끝낸다(남은 단계는 뒤에서 이어진다). */
@@ -246,6 +246,8 @@ export type App = {
 export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promise<App> {
   const logger = deps.logger ?? createLogger(config.LOG_LEVEL);
   const startedAt = new Date();
+  // 부팅 때 한 번 — 운영 상태·셋업 상태·MCP 서버 이름·브리지/러너 hello 가 같은 값을 쓴다
+  const serverVersion = serverVersionLabel();
   let previousClean: boolean | null = null;
   const undo: Array<{ step: string; run: () => unknown }> = [];
   /** 접속 점 허브가 뒤에 생긴다 — 그 전에 만든 라우트·타이머가 이 자리를 부른다(허브가 채운다) */
@@ -377,7 +379,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
               verifyToken: verifyBridgeToken,
               clientAddress,
               logAddress: ipPrefix,
-              serverVersion: packageJson.version,
+              serverVersion,
               authGuard: bridgeGuard,
               onBlocked: onBridgeBlocked,
               now: limitClock,
@@ -412,7 +414,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         authGuard: bridgeGuard,
         onBlocked: (address) => onAuthBlocked(address, "runner"),
         now: limitClock,
-        serverVersion: packageJson.version,
+        serverVersion,
         logger: logger.child({ mod: "runner-adapter" }),
         channelName: (channelId) => getChannel(db, channelId, workspaceId)?.name,
         onOutbound: async (message, connectionId) => {
@@ -792,7 +794,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         pluginFile,
         runners: runnerDetail(),
         runnerFile,
-        serverVersion: packageJson.version,
+        serverVersion,
         publicUrl,
         remoteUpdates,
         pluginRelease: pluginReleaseNow(),
@@ -941,7 +943,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       adapter: openclaw,
       ops,
       disk: () => disk.current(),
-      serverVersion: packageJson.version,
+      serverVersion,
       startedAt,
       previousClean: () => previousClean,
     };
@@ -986,7 +988,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       workspaceId,
       control,
       guard: { guard: new BridgeAuthGuard(limits.bridgeFail), now: limitClock, onBlocked: onAuthBlocked },
-      serverVersion: packageJson.version,
+      serverVersion,
     });
     // 인증 없이 열려 있다 — 워크스페이스 id·어댑터 상세는 내놓지 않는다(운영 보강 스펙 8장, 상세는 owner 전용 ops/status)
     fastify.get("/healthz", async (_request, reply) => {

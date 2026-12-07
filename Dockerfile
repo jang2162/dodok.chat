@@ -5,6 +5,7 @@
 #   plugin  설정 마법사가 내려 주는 플러그인 tgz(pack:plugin)
 #   runner  연결 페이지가 내려 주는 Claude 러너 tgz(pack:runner)
 #   web     웹 빌드(apps/web/dist) + 미리 압축한 .br·.gz — 서버가 DODOK_WEB_DIR 로 낸다(apps/server/src/http/web-static.ts)
+#   server-id 서버 판의 빌드 해시(/server-build-id) — 운영 탭 「서버」 줄의 `0.1.0 (a1b2c3d)` 괄호 안(apps/server/src/version.ts)
 #   runtime 운영 이미지 — 번들 + 그 배치 + 마이그레이션 + 플러그인·러너 tgz + 웹, 비루트
 FROM node:24.21.0-bookworm AS source
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
@@ -76,6 +77,17 @@ RUN if [ -z "$VITE_BUILD_ID" ]; then VITE_BUILD_ID="$(cat /web-build-id)"; fi &&
 # 서버는 요청마다 압축하지 않는다 — 텍스트 파일 옆에 .br·.gz 를 미리 둔다(서비스 워커 precache 목록은 위 빌드가 이미 썼다)
 RUN node apps/server/scripts/precompress-web.mjs apps/web/dist
 
+# 서버 판의 빌드 해시 — 웹 빌드 ID 와 같은 식(아래 web 단계 주석의 「해시」)으로 이미지 전체의 입력을 잰다. 판 번호(package.json
+# version)는 사람이 올리고, 이 해시로 「새 빌드가 떴나」를 본다. 커밋 해시가 아닌 까닭은 웹 빌드 ID 와 같다(.git 이 컨텍스트에 없다).
+#   입력 — 서버 번들·플러그인·러너 tgz 가 읽는 경로(apps/server·packages)와 웹 입력(apps/web·.gitignore — 웹만 바뀐 배포도 해시가
+#   바뀌게), 루트 설정, 이 Dockerfile. 빠진 경로가 있으면 빌드를 멈춘다. source 에서 가르는 까닭도 web 단계와 같다(설치 산출물이
+#   섞이지 않게)
+FROM source AS server-id
+RUN set -- apps/server apps/web packages pnpm-lock.yaml tsconfig.base.json package.json pnpm-workspace.yaml .npmrc .gitignore Dockerfile \
+ && for p; do [ -e "$p" ] || { echo "서버 빌드 해시 입력이 없다: $p" >&2; exit 1; }; done \
+ && find "$@" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12 > /server-build-id \
+ && echo "서버 빌드 해시(내용 해시): $(cat /server-build-id)"
+
 FROM node:24.21.0-bookworm-slim AS runtime
 # 소스맵을 싣고 켠다 — 운영 로그의 스택이 원본 TS 줄을 가리키게
 ENV NODE_ENV=production DATA_DIR=/data HOST=0.0.0.0 PORT=3000 DODOK_MIGRATIONS_DIR=/app/drizzle \
@@ -90,6 +102,8 @@ COPY --from=build --chown=node:node /repo/apps/server/drizzle ./drizzle
 COPY --from=plugin --chown=node:node /repo/packages/openclaw-plugin/dist/*.tgz ./plugin/
 COPY --from=runner --chown=node:node /repo/packages/claude-runner/dist/*.tgz ./runner/
 COPY --from=web --chown=node:node /repo/apps/web/dist ./web
+# 서버 판 표시의 해시 자리(src/version.ts 가 cwd 의 build-id 를 읽는다 — DODOK_BUILD_ID env 가 있으면 그것이 앞선다)
+COPY --from=server-id --chown=node:node /server-build-id ./build-id
 # 빈 볼륨은 마운트 때 이 디렉터리의 소유자(node, 1000:1000)를 물려받는다. 파일이 이미 든 root 소유 볼륨은 그대로라 부팅 때
 # 설정 오류 한 줄(src/runtime.ts 의 unwritableDataPath)로 끝난다
 RUN mkdir -p /data && chown node:node /data

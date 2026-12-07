@@ -113,7 +113,8 @@ describe("운영 API /api/v1/ops", () => {
           plugin: { state: "down" },
         },
       ]);
-      expect(status.server.version).toBe(packageJson.version);
+      // Docker 밖(build-id 파일·DODOK_BUILD_ID 없음)은 해시 자리가 dev
+      expect(status.server.version).toBe(`${packageJson.version} (dev)`);
       expect(Date.parse(status.server.startedAt)).toBeLessThanOrEqual(Date.now());
       expect(status.dailyRunLimit).toBe(300);
       expect(status.timeZone).toBe("Asia/Seoul");
