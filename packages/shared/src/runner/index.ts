@@ -279,6 +279,11 @@ export const RunnerRestartResult = RemoteUpdateAck;
 export type RunnerRestartResult = RemoteUpdateAck;
 /** runner.restart ack 상한 — 설정 검사(러너 CHECK_TIMEOUT_MS 20초) + 서비스 다시 시작(SERVICE_RESTART_TIMEOUT_MS 60초) + 여유 10초 */
 export const RUNNER_RESTART_ACK_TIMEOUT_MS = 90_000;
+/**
+ * ok 를 받은 뒤 그 러너가 다른 bootId 로 다시 hello 하기를 서버가 기다리는 상한 — 서비스 다시 시작(60초) + 새 프로세스의 hello. 검사(20초)
+ * 와 더해도 RUNNER_RESTART_ACK_TIMEOUT_MS 안이라 요청 하나가 그 예산을 넘지 않는다
+ */
+export const RUNNER_RESTART_RECONNECT_TIMEOUT_MS = 70_000;
 
 // ── 천장·프로젝트(러너 일반화 스펙 2·3장) — 러너는 천장(루트·프로그램·권한 상한)만 쥐고, 서버가 run.start 에 에이전트 정의를
 // 통째로 싣는다
@@ -386,6 +391,11 @@ export const RunnerHello = z.strictObject({
   roots: z.array(z.strictObject({ id: RunnerRootId, label: z.string().min(1).max(64) })).max(16),
   browse: z.boolean(),
   programs: z.array(RunnerProgramStatus).max(8),
+  /**
+   * 프로세스마다 새로 만드는 id(러너 다시 시작 스펙 4.3) — 프로세스가 뜰 때 한 번 만들고 재접속에도 그대로 싣는다. 서버는 다시 시작 뒤
+   * 다른 값으로 붙어야 새 프로세스로 본다. 선택 — 옛 러너는 싣지 않는다(능력 remoteRestart 를 내는 러너는 늘 싣는다)
+   */
+  bootId: z.string().min(1).max(64).optional(),
 });
 export type RunnerHello = z.infer<typeof RunnerHello>;
 

@@ -23,6 +23,7 @@ import {
   RunnerRestart,
   RunnerRestartResult,
   RUNNER_RESTART_ACK_TIMEOUT_MS,
+  RUNNER_RESTART_RECONNECT_TIMEOUT_MS,
   RunnerFollowupRequest,
   RunnerFollowupResult,
   RunnerSessionRelease,
@@ -159,6 +160,17 @@ describe("runner.restart — 본문 없음, 답은 runner.update 와 같은 꼴(
     expect(
       RunnerHello.parse({ ...HELLO, capabilities: [...HELLO.capabilities, "remoteRestart"] }).capabilities,
     ).toContain("remoteRestart");
+  });
+  it("hello 의 bootId 는 선택 — 옛 러너는 싣지 않고, 실으면 빈 글·긴 글은 거절", () => {
+    expect(RunnerHello.parse(HELLO).bootId).toBeUndefined();
+    const bootId = "6f1c2b9e-1d2a-4c3b-9e8f-0a1b2c3d4e5f";
+    expect(RunnerHello.parse({ ...HELLO, bootId }).bootId).toBe(bootId);
+    expect(RunnerHello.safeParse({ ...HELLO, bootId: "" }).success).toBe(false);
+    expect(RunnerHello.safeParse({ ...HELLO, bootId: "x".repeat(65) }).success).toBe(false);
+  });
+  it("검사(ack)와 다시 붙기 기다림을 더해도 ack 상한 안이다", () => {
+    expect(RUNNER_RESTART_RECONNECT_TIMEOUT_MS).toBe(70_000);
+    expect(20_000 + RUNNER_RESTART_RECONNECT_TIMEOUT_MS).toBeLessThanOrEqual(RUNNER_RESTART_ACK_TIMEOUT_MS);
   });
 });
 
