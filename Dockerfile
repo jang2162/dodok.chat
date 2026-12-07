@@ -102,7 +102,7 @@ COPY --from=build --chown=node:node /repo/apps/server/drizzle ./drizzle
 COPY --from=plugin --chown=node:node /repo/packages/openclaw-plugin/dist/*.tgz ./plugin/
 COPY --from=runner --chown=node:node /repo/packages/claude-runner/dist/*.tgz ./runner/
 COPY --from=web --chown=node:node /repo/apps/web/dist ./web
-# 서버 판 표시의 해시 자리(src/version.ts 가 cwd 의 build-id 를 읽는다 — DODOK_BUILD_ID env 가 있으면 그것이 앞선다)
+# 서버 판 표시의 해시 자리(src/version.ts 가 번들(dist/) 한 칸 위의 build-id 를 읽는다 — DODOK_BUILD_ID env 가 있으면 그것이 앞선다)
 COPY --from=server-id --chown=node:node /server-build-id ./build-id
 # 빈 볼륨은 마운트 때 이 디렉터리의 소유자(node, 1000:1000)를 물려받는다. 파일이 이미 든 root 소유 볼륨은 그대로라 부팅 때
 # 설정 오류 한 줄(src/runtime.ts 의 unwritableDataPath)로 끝난다
