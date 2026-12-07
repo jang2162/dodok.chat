@@ -43,7 +43,7 @@ dodok-runner service logs -f        # `연결됨` 을 본다
 
 ### 고급 — 직접 쓰기
 
-설정 파일을 손으로 써도 된다(다른 자리면 `dodok-runner --config <경로>`). 토큰은 본문에 적지 않는다 — `tokenFile`(0600) 또는 env `DODOK_RUNNER_TOKEN`. 러너 전용 로그인을 쓰려면 `CLAUDE_CONFIG_DIR=~/.dodok-runner/claude claude` 로 로그인하고 `programs.claude` 에 `"configDir": "~/.dodok-runner/claude"` 를 적는다. 파일에는 머신 값(`serverUrl`·`tokenFile`·`botsDir`·`remoteUpdate`·`programs.<p>.configDir`·`executable`)과 선택 `ceiling` 만 둔다 — 천장 없는 기본 꼴:
+설정 파일을 손으로 써도 된다(다른 자리면 `dodok-runner --config <경로>`). 러너는 이 파일을 시작할 때 한 번 읽는다 — 고친 뒤에는 앱의 러너 상세 「다시 시작」(러너가 먼저 `--check-config` 로 검사하고, 깨져 있으면 거절하고 그대로 붙어 있는다. 런이 돌면 거절한다. `remoteUpdate: false` 여도 된다)이나 그 머신의 `dodok-runner service restart`(터미널이면 다시 띄우기)로 반영한다. 토큰은 본문에 적지 않는다 — `tokenFile`(0600) 또는 env `DODOK_RUNNER_TOKEN`. 러너 전용 로그인을 쓰려면 `CLAUDE_CONFIG_DIR=~/.dodok-runner/claude claude` 로 로그인하고 `programs.claude` 에 `"configDir": "~/.dodok-runner/claude"` 를 적는다. 파일에는 머신 값(`serverUrl`·`tokenFile`·`botsDir`·`remoteUpdate`·`programs.<p>.configDir`·`executable`)과 선택 `ceiling` 만 둔다 — 천장 없는 기본 꼴:
 
 ```json
 {
