@@ -1,5 +1,6 @@
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
+  AdapterError,
   type Agent,
   Attachment,
   BRIDGE_ATTACHMENT_HEADERS,
@@ -757,6 +758,52 @@ describe("러너 원격 다시 시작 POST /runners/:id/restart(러너 다시 �
     // 200 은 새 프로세스(다른 bootId)가 hello 한 뒤다 — 가짜는 hello 답을 받은 뒤에 센다
     await vi.waitFor(() => expect(runner.helloCount).toBe(2));
     expect(runner.hello.bootId).not.toBe(before);
+  });
+
+  it("200 은 새 bootId 의 hello 를 기다린 뒤에 온다 — 다시 붙기가 늦어도", async () => {
+    const { id, runner } = await connected();
+    let helloSentAt: number | null = null;
+    runner.onRunnerRestart = () => {
+      setTimeout(() => {
+        helloSentAt = Date.now();
+        void runner.reconnect({ hello: { ...runner.hello, bootId: uuid() } }).catch(() => {});
+      }, 400);
+      return { ok: true };
+    };
+    const res = await restart(id);
+    const answeredAt = Date.now();
+    expect(res.statusCode, res.body).toBe(200);
+    expect(helloSentAt).not.toBeNull();
+    expect(answeredAt).toBeGreaterThanOrEqual(helloSentAt!);
+    await vi.waitFor(() => expect(runner.helloCount).toBe(2));
+  });
+
+  it("러너가 다시 시작 요청에 답하지 않으면(ack 시간 초과) 504 와 한국어 글", async () => {
+    const { id, runner } = await connected();
+    runner.onRunnerRestart = () => undefined;
+    // ack 상한(RUNNER_RESTART_ACK_TIMEOUT_MS 90초)을 이 시험만 줄인다 — 어댑터가 낼 시간 초과를 그대로 흉내 낸다
+    const adapter = app.registry.forProvider("runner") as unknown as RunnerLiveApi;
+    const runnerRestart = adapter.runnerRestart;
+    adapter.runnerRestart = (tokenId) => {
+      void runnerRestart(tokenId).catch(() => {});
+      return new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new AdapterError("TIMEOUT", "runner did not ack runner.restart in time")),
+          200,
+        ),
+      );
+    };
+    try {
+      const res = await restart(id);
+      expect(res.statusCode, res.body).toBe(504);
+      expect(res.json()).toMatchObject({
+        code: "TIMEOUT",
+        message: "러너가 다시 시작 요청에 답하지 않았습니다",
+      });
+      expect(runner.restartRequests).toEqual([{}]);
+    } finally {
+      adapter.runnerRestart = runnerRestart;
+    }
   });
 
   it("ok 뒤 같은 bootId 로 다시 붙으면(서비스 다시 시작 실패) 409 failed", async () => {

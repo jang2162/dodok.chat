@@ -33,7 +33,7 @@ import { requireSession } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
 import type { Db } from "../../db/client";
 import { runnerTokens } from "../../db/schema.sqlite";
-import { apiError } from "../../http/errors";
+import { apiError, HttpError } from "../../http/errors";
 import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
@@ -509,7 +509,13 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     const runners = ctx.runners;
     if (!runners) throw apiError("ADAPTER_UNAVAILABLE", "runner adapter not configured");
     const before = runners.runnerBootId(id);
-    const result = await askRunner(runners, (api) => api.runnerRestart(id));
+    // 504 는 두 갈래다 — ack 시간 초과와 다시 붙기 대기 시간 초과. 화면이 글을 그대로 보이므로 둘 다 한국어로 싣는다(어댑터 공용
+    // 문구는 영어 그대로 둔다)
+    const result = await askRunner(runners, (api) => api.runnerRestart(id)).catch((err: unknown) => {
+      if (err instanceof HttpError && err.body.code === "TIMEOUT")
+        throw apiError("TIMEOUT", "러너가 다시 시작 요청에 답하지 않았습니다");
+      throw err;
+    });
     if (!result.ok)
       throw apiError("CONFLICT", result.message ?? `다시 시작하지 않았습니다(${result.reason})`, {
         reason: result.reason,

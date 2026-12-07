@@ -277,7 +277,10 @@ export const RunnerRestart = z.object({}).strict();
 export type RunnerRestart = z.infer<typeof RunnerRestart>;
 export const RunnerRestartResult = RemoteUpdateAck;
 export type RunnerRestartResult = RemoteUpdateAck;
-/** runner.restart ack 상한 — 설정 검사(러너 CHECK_TIMEOUT_MS 20초) + 서비스 다시 시작(SERVICE_RESTART_TIMEOUT_MS 60초) + 여유 10초 */
+/**
+ * runner.restart ack 상한 — 러너는 설정 검사(CHECK_TIMEOUT_MS 20초)를 끝내고 다시 띄우기 전에 답하므로 ack 가 덮는 것은 검사뿐이다. 값은
+ * 요청 하나의 예산(검사 20초 + 다시 붙기 대기 RUNNER_RESTART_RECONNECT_TIMEOUT_MS 70초)으로 둔다
+ */
 export const RUNNER_RESTART_ACK_TIMEOUT_MS = 90_000;
 /**
  * ok 를 받은 뒤 그 러너가 다른 bootId 로 다시 hello 하기를 서버가 기다리는 상한 — 서비스 다시 시작(60초) + 새 프로세스의 hello. 검사(20초)
