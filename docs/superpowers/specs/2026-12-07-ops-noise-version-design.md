@@ -51,7 +51,7 @@
 ### 3. 서버 판
 
 - `apps/server/package.json` 의 `version` 을 `0.1.0` 으로 올린다.
-- Dockerfile 에 서버 빌드 해시를 웹 빌드 ID 와 같은 방식(정렬한 파일들의 sha256 → 다시 sha256)으로 만들고, runtime 이미지의 env(예: `DODOK_BUILD_ID`)로 넘긴다. 입력은 서버 번들에 드는 경로 전부.
+- Dockerfile 에 서버 빌드 해시를 웹 빌드 ID 와 같은 방식(정렬한 파일들의 sha256 → 다시 sha256)으로 만들고, runtime 이미지의 `/app/build-id` 파일로 넘긴다(Dockerfile `ENV` 는 앞 단계에서 계산한 값을 받을 수 없다 — `DODOK_BUILD_ID` env 는 덮어쓰기용). 입력은 서버 번들에 드는 경로 전부.
 - 서버는 표시용 판 문자열을 한곳에서 만든다 — env 가 있으면 `0.1.0 (a1b2c3d)`, 없으면(Docker 밖 개발) `0.1.0 (dev)`.
 - 운영 상태 「서버」 줄, 셋업 상태 `server.version`, MCP 서버 이름의 판이 모두 그 값을 쓴다(`apps/server/src/app.ts` 의 `serverVersion: packageJson.version` 다섯 자리).
 - 판을 언제 올리는지는 `docs/guides/docker-deploy.md`(업데이트 절)에 한 줄로 적는다.
