@@ -999,6 +999,65 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
     offQuiet();
     expect(quietEvents.length).toBeGreaterThan(0);
   });
+
+  it("목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 보관한 프로젝트·폐기한 러너만, 목록·연결 목록에서 빠지고 member 는 남의 것 403 [Review Focus 5]", async () => {
+    const live = await runnerWith("hide-live");
+    const kept = await projectOf(live.id, "hide-kept");
+    const gone = await projectOf(live.id, "hide-gone");
+    const gone2 = await projectOf(live.id, "hide-gone2");
+    expect((await call(admin, "POST", `/runner-projects/${kept.id}/hide`)).statusCode).toBe(409);
+    for (const p of [gone, gone2]) await call(admin, "POST", `/runner-projects/${p.id}/archive`);
+    expect((await call(member, "POST", `/runner-projects/${gone.id}/hide`)).statusCode).toBe(403);
+    expect((await call(member, "POST", `/runners/${live.id}/projects/hide-inactive`)).statusCode).toBe(403);
+    expect((await call(admin, "POST", `/runner-projects/${uuid()}/hide`)).statusCode).toBe(404);
+    const one = await call(admin, "POST", `/runner-projects/${gone.id}/hide`);
+    expect(one.statusCode).toBe(200);
+    expect(one.json()).toEqual({ ok: true });
+    const projectIds = async () =>
+      (
+        (await call(admin, "GET", `/runners/${live.id}/projects`)).json() as { projects: RunnerProject[] }
+      ).projects.map((p) => p.id);
+    expect(await projectIds()).toEqual(expect.arrayContaining([kept.id, gone2.id]));
+    expect(await projectIds()).not.toContain(gone.id);
+    const all = await call(admin, "POST", `/runners/${live.id}/projects/hide-inactive`);
+    expect(all.json()).toEqual({ hidden: 1 });
+    expect(await projectIds()).toEqual([kept.id]);
+    const connections = (await call(member, "GET", "/connections")).json() as {
+      projects: Array<{ id: string }>;
+      runners: Array<{ id: string }>;
+    };
+    expect(connections.projects.map((p) => p.id)).not.toContain(gone2.id);
+    expect(connections.projects.map((p) => p.id)).toContain(kept.id);
+
+    // 러너 — 폐기한 것만, 지우면 세 목록(토큰·러너·연결)에서 빠진다. member 는 남의 러너 403, 모두 지우기는 자기 것만 센다
+    const revoked = await issue("hide-revoked");
+    const mine = await call(member, "POST", "/setup/runner-tokens", { label: "hide-mine" });
+    const mineId = IssueRunnerTokenResult.parse(mine.json()).record.id;
+    expect((await call(owner, "POST", `/setup/runner-tokens/${revoked.record.id}/hide`)).statusCode).toBe(
+      409,
+    );
+    await call(owner, "DELETE", `/setup/runner-tokens/${revoked.record.id}`);
+    await call(member, "DELETE", `/setup/runner-tokens/${mineId}`);
+    expect((await call(member, "POST", `/setup/runner-tokens/${revoked.record.id}/hide`)).statusCode).toBe(
+      403,
+    );
+    expect((await call(member, "POST", "/setup/runner-tokens/hide-inactive")).json()).toEqual({ hidden: 1 });
+    const tokenIds = async () =>
+      (
+        (await call(admin, "GET", "/setup/runner-tokens")).json() as { tokens: Array<{ id: string }> }
+      ).tokens.map((t) => t.id);
+    expect(await tokenIds()).not.toContain(mineId);
+    expect(await tokenIds()).toContain(revoked.record.id);
+    const ok = await call(admin, "POST", `/setup/runner-tokens/${revoked.record.id}/hide`);
+    expect(ok.statusCode).toBe(200);
+    expect(await tokenIds()).not.toContain(revoked.record.id);
+    expect((await summaries()).map((r) => r.id)).not.toContain(revoked.record.id);
+    const runnersListed = (
+      (await call(admin, "GET", "/connections")).json() as { runners: Array<{ id: string }> }
+    ).runners;
+    expect(runnersListed.map((r) => r.id)).not.toContain(revoked.record.id);
+    expect(runnersListed.map((r) => r.id)).toContain(live.id);
+  });
 });
 
 describe("다시 발급과 열린 런·보관한 프로젝트의 런 [Review Focus 5·스펙 8장]", () => {

@@ -15,6 +15,7 @@ import type { RunnerAdapter } from "@dodok/runner-adapter";
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notInArray } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db, DbOrTx } from "../../db/client";
+import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import { agents, agentSessions, runnerProjects, runnerTokens, runs } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import { TERMINAL_STATUSES } from "../runs/machine";
@@ -123,14 +124,35 @@ export function createProject(
   });
 }
 
-/** 그 러너의 프로젝트 — 보관한 것도 싣는다(archivedAt 으로 가른다), 더한 차례 */
+/** 그 러너의 프로젝트 — 보관한 것도 싣는다(archivedAt 으로 가른다), 목록에서 지운 것은 뺀다(비활성 항목 숨김 스펙 4.3). 더한 차례 */
 export function listProjects(db: DbOrTx, runnerTokenId: string): RunnerProjectRow[] {
   return db
     .select()
     .from(runnerProjects)
-    .where(eq(runnerProjects.runnerTokenId, runnerTokenId))
+    .where(and(eq(runnerProjects.runnerTokenId, runnerTokenId), isNull(runnerProjects.hiddenAt)))
     .orderBy(asc(runnerProjects.createdAt), asc(runnerProjects.id))
     .all();
+}
+
+/** 보관한 프로젝트 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409 */
+export function hideProject(db: DbOrTx, workspaceId: string, id: string): void {
+  hideInactiveRow(
+    db,
+    runnerProjects,
+    runnerProjects.archivedAt,
+    and(eq(runnerProjects.id, id), eq(runnerProjects.workspaceId, workspaceId))!,
+    "runner project not found",
+  );
+}
+
+/** 그 러너의 보관한 프로젝트 모두 지우기 — 지운 수 */
+export function hideArchivedProjects(db: DbOrTx, workspaceId: string, runnerTokenId: string): number {
+  return hideAllInactive(
+    db,
+    runnerProjects,
+    runnerProjects.archivedAt,
+    and(eq(runnerProjects.workspaceId, workspaceId), eq(runnerProjects.runnerTokenId, runnerTokenId))!,
+  );
 }
 
 /** 같은 워크스페이스의 프로젝트 하나 — 없거나 남의 것이면 undefined */

@@ -6,6 +6,7 @@
 import {
   Id,
   IssueRunnerTokenInput,
+  roleAtLeast,
   type IssueRunnerTokenResult,
   type ReissueRunnerTokenResult,
 } from "@dodok/shared";
@@ -24,7 +25,14 @@ import { canReadConnection, findRunner, isOwner } from "../connections/owner";
 import { requireOwnerOrToken } from "../setup/installer-auth";
 import { sendPackedFile } from "../setup/routes";
 import type { RunnerFile } from "./runner-file";
-import { issueRunnerToken, listRunnerTokens, reissueRunnerToken, revokeRunnerToken } from "./tokens";
+import {
+  hideRevokedRunnerTokens,
+  hideRunnerToken,
+  issueRunnerToken,
+  listRunnerTokens,
+  reissueRunnerToken,
+  revokeRunnerToken,
+} from "./tokens";
 
 /** 러너 설정 파일의 tokenFile 권장 자리 — 원문은 설정 파일이 아니라 이 파일에 둔다 */
 export const RUNNER_TOKEN_FILE = "~/.dodok-runner/token";
@@ -110,6 +118,28 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
     ctx.logger.info({ tokenId: id }, "runner token revoked");
     ctx.changed();
     return reply.status(204).send();
+  });
+
+  /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 폐기할 수 있는 사람(그 러너의 주인·admin 이상). 폐기한 러너만(아니면 409) */
+  fastify.post("/api/v1/setup/runner-tokens/:id/hide", session, async (request) => {
+    const { id } = parseParams(TokenParams, request.params);
+    manageable(request, id);
+    hideRunnerToken(ctx.db, ctx.workspaceId, id);
+    ctx.changed();
+    return { ok: true };
+  });
+
+  /** 폐기한 러너 모두 지우기 — admin 이상은 모두, member 는 자기 것만 */
+  fastify.post("/api/v1/setup/runner-tokens/hide-inactive", session, async (request) => {
+    const user = sessionUser(request);
+    authorizeConnectionCreate(user.role);
+    const hidden = hideRevokedRunnerTokens(
+      ctx.db,
+      ctx.workspaceId,
+      roleAtLeast(user.role, "admin") ? undefined : user.id,
+    );
+    if (hidden > 0) ctx.changed();
+    return { hidden };
   });
 
   /**

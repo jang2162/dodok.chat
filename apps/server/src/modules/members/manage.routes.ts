@@ -11,7 +11,14 @@ import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import type { OpsService } from "../ops/service";
 import { broadcastPeople, listPeople } from "./people";
-import { changeRole, deactivateMember, listMembers, reactivateMember } from "./service";
+import {
+  changeRole,
+  deactivateMember,
+  hideInactiveMembers,
+  hideMember,
+  listMembers,
+  reactivateMember,
+} from "./service";
 
 export type MemberManageRouteContext = {
   auth: Auth;
@@ -36,8 +43,21 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
   }));
 
   fastify.get("/api/v1/members", admin, async (request) => ({
-    members: listMembers(ctx.db, sessionUser(request).workspaceId),
+    members: listMembers(ctx.db, sessionUser(request).workspaceId, { visibleOnly: true }),
   }));
+
+  /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 다시 활성화할 수 있는 사람. 비활성 멤버만(활성이면 409). 작성자 표시는 그대로다 */
+  fastify.post("/api/v1/members/:userId/hide", admin, async (request) => {
+    const { userId } = parseParams(MemberParams, request.params);
+    const actor = sessionUser(request);
+    hideMember(ctx.db, actor.workspaceId, actor.id, userId);
+    return { ok: true };
+  });
+
+  fastify.post("/api/v1/members/hide-inactive", admin, async (request) => {
+    const actor = sessionUser(request);
+    return { hidden: hideInactiveMembers(ctx.db, actor.workspaceId, actor.id) };
+  });
 
   fastify.patch("/api/v1/members/:userId", owner, async (request) => {
     const { userId } = parseParams(MemberParams, request.params);

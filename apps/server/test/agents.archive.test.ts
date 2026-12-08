@@ -766,3 +766,49 @@ describe("러너 봇 REST(러너 봇 스펙 B2·B6·B7·B12)", () => {
     });
   });
 });
+
+describe("보관 목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
+  const listed = async (inject: Awaited<ReturnType<typeof setup>>["inject"]) =>
+    (await inject("GET", "/api/v1/agents")).json().agents as Agent[];
+
+  it("보관한 에이전트만 — 200 뒤에도 목록에 hiddenAt 과 함께 남는다(작성자 풀이), 살아 있으면 409·member 403·없는 id 404", async () => {
+    const { app, inject, dev, fin, archive } = await setup();
+    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const hide = (id: string, h?: Record<string, string>) =>
+      inject("POST", `/api/v1/agents/${id}/hide`, undefined, h);
+    expect((await hide(dev.id)).statusCode).toBe(409);
+    await archive(dev.id);
+    expect((await hide(dev.id, member)).statusCode).toBe(403);
+    expect((await hide(uuid())).statusCode).toBe(404);
+    const ok = await hide(dev.id);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ ok: true });
+    const agents = await listed(inject);
+    expect(agents.find((a) => a.id === dev.id)).toMatchObject({
+      name: "dev",
+      archivedAt: expect.any(String),
+      hiddenAt: expect.any(String),
+    });
+    expect(agents.find((a) => a.id === fin.id)?.hiddenAt).toBeUndefined();
+  });
+
+  it("되살리면 hiddenAt 이 비고, 모두 지우기는 그 순간 보관한 것만 센다 — member 는 자기 연결 것만(여기선 0)", async () => {
+    const { app, inject, dev, fin, archive } = await setup();
+    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    await archive(dev.id);
+    await archive(fin.id);
+    expect((await inject("POST", `/api/v1/agents/${dev.id}/hide`)).statusCode).toBe(200);
+    expect((await inject("POST", `/api/v1/agents/${dev.id}/restore`)).statusCode).toBe(200);
+    expect((await listed(inject)).find((a) => a.id === dev.id)?.hiddenAt).toBeUndefined();
+
+    expect((await inject("POST", "/api/v1/agents/hide-inactive", undefined, member)).json()).toEqual({
+      hidden: 0,
+    });
+    const all = await inject("POST", "/api/v1/agents/hide-inactive");
+    expect(all.statusCode).toBe(200);
+    expect(all.json()).toEqual({ hidden: 1 });
+    const agents = await listed(inject);
+    expect(agents.find((a) => a.id === fin.id)?.hiddenAt).toEqual(expect.any(String));
+    expect(agents.find((a) => a.id === dev.id)?.hiddenAt).toBeUndefined();
+  });
+});

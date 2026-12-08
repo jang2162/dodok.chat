@@ -41,6 +41,8 @@ import {
 import {
   assertChannelWritable,
   type ChannelRecord,
+  hideArchivedChannels,
+  hideChannel,
   listChannels,
   listMembers,
   loadReadableChannel,
@@ -180,6 +182,24 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     loadManageable(request, id);
     authorizeRole(request, authorizeChannelUnarchive);
     return { channel: unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
+  });
+
+  /**
+   * 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 보관을 풀 수 있는 사람(admin). 보관한 채널만(살아 있으면 409). 지운 채널은 누구에게나
+   * 없는 채널이 된다 — 링크·검색·파일함·보관 해제도 404
+   */
+  fastify.post("/api/v1/channels/:id/hide", authed, async (request) => {
+    const { id } = parseParams(ChannelParams, request.params);
+    loadManageable(request, id);
+    authorizeRole(request, authorizeChannelUnarchive);
+    hideChannel(ctx.db, id, sessionUser(request).workspaceId);
+    return { ok: true };
+  });
+
+  /** 보관한 채널 모두 지우기 — 그 순간 보관한 일반 채널만 */
+  fastify.post("/api/v1/channels/hide-inactive", authed, async (request) => {
+    authorizeRole(request, authorizeChannelUnarchive);
+    return { hidden: hideArchivedChannels(ctx.db, sessionUser(request).workspaceId) };
   });
 
   /**

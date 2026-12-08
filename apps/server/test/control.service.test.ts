@@ -210,6 +210,24 @@ describe("제어 서비스", () => {
       expectOk(await call(pat(owner), "read_messages", { conversationId: recent }));
     });
 
+    it("목록에서 지운 채널은 제어 도구에도 없는 채널 — list_conversations·get_channel·list_channels 모두(비활성 항목 숨김 스펙 4.3)", async () => {
+      const channel = newChannel(app);
+      expectOk(await call(pat(owner), "list_conversations", { channelId: channel.id }));
+      app.db.$client
+        .prepare("UPDATE channels SET archived_at = ?, hidden_at = ? WHERE id = ?")
+        .run(Date.now(), Date.now(), channel.id);
+      expect(errorOf(await call(pat(owner), "list_conversations", { channelId: channel.id })).code).toBe(
+        "NOT_FOUND",
+      );
+      expect(errorOf(await call(pat(owner), "get_channel", { channelId: channel.id })).code).toBe(
+        "NOT_FOUND",
+      );
+      const listed = expectOk(await call(pat(owner), "list_channels", { archived: true })) as {
+        channels: Array<{ id: string }>;
+      };
+      expect(listed.channels.map((c) => c.id)).not.toContain(channel.id);
+    });
+
     it("list_conversations — 다른 워크스페이스·없는 채널은 NOT_FOUND, 비활성 멤버는 FORBIDDEN, 시킨 사람 없는 런은 읽는다", async () => {
       const foreign = seedChannelWithAgent(app.db, { agentHandle: "ext", channelName: "밖" });
       expect(

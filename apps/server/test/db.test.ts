@@ -513,7 +513,7 @@ describe("db", () => {
         expect(() => insertAgent("dev-claude-2", "claude", null)).toThrow(/UNIQUE/);
 
         db.delete(gateways).where(eq(gateways.id, gw)).run();
-        expect(db.select().from(bridgeTokens).all()).toEqual([]);
+        expect(db.select({ id: bridgeTokens.id }).from(bridgeTokens).all()).toEqual([]);
         expect(
           db.select({ id: agents.id, g: agents.gatewayId }).from(agents).where(eq(agents.id, devId)).get(),
         ).toEqual({
@@ -1200,6 +1200,7 @@ describe("conversations 마이그레이션", () => {
             lastSeq: 3,
             closedAt: null,
             closedBy: null,
+            hiddenAt: null,
           },
           {
             id: quiet,
@@ -1213,6 +1214,7 @@ describe("conversations 마이그레이션", () => {
             lastSeq: 0,
             closedAt: null,
             closedBy: null,
+            hiddenAt: null,
           },
         ]);
         const msgs = db.select().from(messages).all();
@@ -1957,6 +1959,58 @@ describe("러너 끊김 사건 걷기 마이그레이션(0052)", () => {
         expect(
           db.select({ id: schema.opsEvents.id, kind: schema.opsEvents.kind }).from(schema.opsEvents).all(),
         ).toEqual([{ id: gatewayDown, kind: "gateway_down" }]);
+      } finally {
+        sqlite.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("목록에서 지우기 마이그레이션(hidden_at)", () => {
+  it("_drop_runner_down_events 까지 적용된 DB 에 얹으면 비활성이 될 수 있는 8 테이블에 hidden_at 이 생기고 옛 행은 NULL 이다", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dodok-db-mig-"));
+    try {
+      const older = migrationsUpTo(dir, "_drop_runner_down_events");
+      const sqlite = new Database(join(dir, "app.db"));
+      try {
+        const db = drizzle(sqlite, { schema: { ...schema, ...authSchema } });
+        migrate(db, { migrationsFolder: older });
+        const ws = uuid();
+        const t = new Date("2026-12-01T00:00:00.000Z").getTime();
+        sqlite.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, 'w', ?)").run(ws, t);
+        const tok = uuid();
+        sqlite
+          .prepare(
+            "INSERT INTO runner_tokens (id, workspace_id, label, hash, prefix, created_at, revoked_at) VALUES (?, ?, 'r', 'h', 'drn_ab', ?, ?)",
+          )
+          .run(tok, ws, t, t);
+
+        migrate(db, { migrationsFolder: migrationsFolder() });
+
+        const tables = [
+          "memberships",
+          "channels",
+          "agents",
+          "runner_projects",
+          "conversations",
+          "bridge_tokens",
+          "runner_tokens",
+          "personal_tokens",
+        ];
+        for (const table of tables) {
+          const columns = sqlite.prepare(`SELECT name FROM pragma_table_info('${table}')`).all() as {
+            name: string;
+          }[];
+          expect(
+            columns.map((c) => c.name),
+            table,
+          ).toContain("hidden_at");
+        }
+        expect(db.select().from(runnerTokens).where(eq(runnerTokens.id, tok)).get()).toMatchObject({
+          hiddenAt: null,
+        });
       } finally {
         sqlite.close();
       }

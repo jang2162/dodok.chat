@@ -56,6 +56,7 @@ export function issuePersonalToken(
     createdAt: now,
     lastUsedAt: null,
     revokedAt: null,
+    hiddenAt: null,
   };
   db.transaction((tx) => {
     const active =

@@ -3,7 +3,7 @@
  * 대기, 프로젝트는 id·이름·러너. 주소·토큰·호스트·루트는 싣지 않는다 — 그것은 연결의 주인과 admin 이상이 보는 걸러진 경로 몫이다
  */
 import type { ConnectionOwner, ConnectionsResponse } from "@dodok/shared";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Auth } from "../../auth";
 import { authorizeRead } from "../../auth/policies";
@@ -61,7 +61,8 @@ export function registerConnectionRoutes(fastify: FastifyInstance, ctx: Connecti
           parentProjectId: runnerProjects.parentProjectId,
         })
         .from(runnerProjects)
-        .where(eq(runnerProjects.workspaceId, ctx.workspaceId))
+        // 목록에서 지운 프로젝트는 뺀다(비활성 항목 숨김 스펙 4.3)
+        .where(and(eq(runnerProjects.workspaceId, ctx.workspaceId), isNull(runnerProjects.hiddenAt)))
         .orderBy(asc(runnerProjects.createdAt), asc(runnerProjects.id))
         .all()
         .map((row) => ({

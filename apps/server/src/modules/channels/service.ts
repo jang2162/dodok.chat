@@ -10,7 +10,13 @@ import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
-import { assertChannelReadable, type ChannelReader, readerSql } from "../../auth/channel-access";
+import {
+  assertChannelReadable,
+  type ChannelReader,
+  isChannelHidden,
+  readerSql,
+} from "../../auth/channel-access";
+import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import { roleOf } from "../../auth/roles";
 import type { Db, DbOrTx } from "../../db/client";
 import {
@@ -200,6 +206,8 @@ export function listChannels(
       and(
         eq(channels.workspaceId, workspaceId),
         opts.archived ? isNotNull(channels.archivedAt) : isNull(channels.archivedAt),
+        // 목록에서 지운 채널은 어느 목록에도 없다(비활성 항목 숨김 스펙 4.3)
+        isNull(channels.hiddenAt),
         opts.reader === undefined ? eq(channels.kind, "channel") : readerSql(opts.reader),
       ),
     )
@@ -248,7 +256,8 @@ export function loadReadableChannel(
  */
 export function assertChannelWritable(db: DbOrTx, channelId: string, workspaceId?: string): ChannelRecord {
   const channel = getChannel(db, channelId, workspaceId);
-  if (!channel) throw apiError("NOT_FOUND", "channel not found");
+  // 목록에서 지운 채널은 없는 채널과 같다(비활성 항목 숨김 스펙 4.3) — 보관 409 보다 먼저
+  if (!channel || isChannelHidden(db, channelId)) throw apiError("NOT_FOUND", "channel not found");
   if (channel.archivedAt !== null) throw apiError("CHANNEL_ARCHIVED", "보관된 채널입니다");
   return channel;
 }
@@ -294,16 +303,40 @@ export async function archiveChannel(
   return current;
 }
 
-/** 보관 해제 — archived_at 을 비운다. 살아 있으면 그대로. 멤버·세션이 그대로라 다음 멘션은 같은 세션으로 이어 답한다 */
+/**
+ * 보관 해제 — archived_at 을 비운다. 살아 있으면 그대로. 멤버·세션이 그대로라 다음 멘션은 같은 세션으로 이어 답한다. 목록에서 지운
+ * 채널은 없는 채널과 같다 — 되살릴 길이 없다(비활성 항목 숨김 스펙 4.2)
+ */
 export function unarchiveChannel(db: DbOrTx, id: string, workspaceId: string): ChannelRecord {
   const row = db
     .update(channels)
     .set({ archivedAt: null })
-    .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId)))
+    .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), isNull(channels.hiddenAt)))
     .returning()
     .get();
   if (!row) throw apiError("NOT_FOUND", "channel not found");
   return rowToChannel(row);
+}
+
+/** 보관한 일반 채널 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409, 없거나 DM·direct 면 404 */
+export function hideChannel(db: DbOrTx, id: string, workspaceId: string): void {
+  hideInactiveRow(
+    db,
+    channels,
+    channels.archivedAt,
+    and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"))!,
+    "channel not found",
+  );
+}
+
+/** 보관한 일반 채널을 모두 목록에서 지운다 — 지운 수 */
+export function hideArchivedChannels(db: DbOrTx, workspaceId: string): number {
+  return hideAllInactive(
+    db,
+    channels,
+    channels.archivedAt,
+    and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"))!,
+  );
 }
 
 /** 멤버는 채널과 같은 워크스페이스의 사용자(membership 이 있는)·에이전트여야 한다. autoRespond=true 가 둘 이상이 되면 저장하고 경고한다. */

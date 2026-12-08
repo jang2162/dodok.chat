@@ -3,6 +3,7 @@ import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Auth } from "../../auth";
 import { assertRole, membershipOf, roleOf } from "../../auth/roles";
 import type { Db, DbOrTx } from "../../db/client";
+import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import {
   channelMembers,
   invites,
@@ -22,7 +23,11 @@ import { revokeAllPersonalTokens } from "../tokens/service";
 // 멤버 관리(팀 스펙 「멤버 관리」 절). 권한은 여기서도 membership 을 다시 읽어 본다 — 라우트 가드는 최소 역할만 거른다
 
 /** 워크스페이스 멤버 표 — membership 이 있는 사람만, 비활성 멤버도 deactivatedAt 과 함께. 모르는 역할(guest 등)은 roleOf 처럼 멤버로 치지 않는다. 가입 순 */
-export function listMembers(db: DbOrTx, workspaceId: string): MemberRow[] {
+export function listMembers(
+  db: DbOrTx,
+  workspaceId: string,
+  opts: { visibleOnly?: boolean } = {},
+): MemberRow[] {
   return db
     .select({
       id: users.id,
@@ -36,7 +41,14 @@ export function listMembers(db: DbOrTx, workspaceId: string): MemberRow[] {
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
-    .where(and(eq(memberships.workspaceId, workspaceId), inArray(memberships.role, TeamRole.options)))
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        inArray(memberships.role, TeamRole.options),
+        // 멤버 표(GET /members)는 목록에서 지운 비활성 멤버를 뺀다 — 사람 목록(people.ts)·작성자 풀이는 그대로(비활성 항목 숨김 스펙 4.3)
+        opts.visibleOnly ? isNull(memberships.hiddenAt) : undefined,
+      ),
+    )
     .orderBy(asc(users.createdAt), asc(users.id))
     .all()
     .map((row) =>
@@ -205,13 +217,40 @@ export async function reactivateMember(
     const current = membershipOf(tx, workspaceId, userId);
     assertCanManage(roleOf(tx, workspaceId, actorId), current?.role);
     if (!current || current.deactivatedAt === null) return false;
+    // 다시 활성이 된 사람은 멤버 표에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2)
     tx.update(memberships)
-      .set({ deactivatedAt: null })
+      .set({ deactivatedAt: null, hiddenAt: null })
       .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
       .run();
     return true;
   });
   if (changed) emitMemberChannels(deps, userId);
+}
+
+/** 비활성 멤버 하나를 멤버 표에서 지운다(비활성 항목 숨김 스펙 4.2) — 권한은 다시 활성화와 같다. 활성이면 409 */
+export function hideMember(db: DbOrTx, workspaceId: string, actorId: string, userId: string): void {
+  const target = membershipOf(db, workspaceId, userId);
+  assertCanManage(roleOf(db, workspaceId, actorId), target?.role);
+  hideInactiveRow(
+    db,
+    memberships,
+    memberships.deactivatedAt,
+    and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId))!,
+    "member not found",
+  );
+}
+
+/** 비활성 멤버 모두 지우기 — 다시 활성화할 수 있는 사람만 센다: admin 은 member, owner 는 admin·member. 지운 수 */
+export function hideInactiveMembers(db: DbOrTx, workspaceId: string, actorId: string): number {
+  const actor = roleOf(db, workspaceId, actorId);
+  const roles: TeamRole[] = actor === "owner" ? ["admin", "member"] : actor === "admin" ? ["member"] : [];
+  if (roles.length === 0) throw apiError("FORBIDDEN", "admin 이상만 비활성 멤버를 지울 수 있다");
+  return hideAllInactive(
+    db,
+    memberships,
+    memberships.deactivatedAt,
+    and(eq(memberships.workspaceId, workspaceId), inArray(memberships.role, roles))!,
+  );
 }
 
 /** 그 사람이 참여한 채널마다 channel.member.changed — 비활성 멤버는 listMembers 가 거르므로 비활성화·다시 활성화 모두 목록이 바뀐다 */

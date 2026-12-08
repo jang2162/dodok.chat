@@ -149,6 +149,25 @@ export function stubServer(
     const moved = /^\/api\/v1\/agents\/([^/]+)\/gateway$/.exec(url);
     if (method === "PUT" && moved?.[1])
       return (opts.move ?? ((i, b, f) => f(i, b)))(moved[1], body ?? {}, moveDefault);
+    // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 서버 실물처럼 줄은 hiddenAt 과 함께 목록에 남는다(작성자 풀이)
+    if (method === "POST" && url === "/api/v1/agents/hide-inactive") {
+      let hidden = 0;
+      state.forEach((a, i) => {
+        if (a.archivedAt && !a.hiddenAt) {
+          state[i] = { ...a, hiddenAt: ARCHIVED_AT };
+          hidden += 1;
+        }
+      });
+      return json(200, { hidden });
+    }
+    const hid = /^\/api\/v1\/agents\/([^/]+)\/hide$/.exec(url)?.[1];
+    if (method === "POST" && hid) {
+      const i = state.findIndex((a) => a.id === hid);
+      const current = state[i];
+      if (!current) return apiErr(404, "NOT_FOUND", "agent not found");
+      state[i] = { ...current, hiddenAt: ARCHIVED_AT };
+      return json(200, { ok: true });
+    }
     const restored = /^\/api\/v1\/agents\/([^/]+)\/restore$/.exec(url);
     if (method === "POST" && restored?.[1])
       return (opts.restore ?? ((i, f) => f(i)))(restored[1], restoreDefault);

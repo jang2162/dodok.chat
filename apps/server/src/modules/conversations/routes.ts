@@ -1,4 +1,4 @@
-import { ConversationPatch, Id, ListConversationsQuery } from "@dodok/shared";
+import { ConversationPatch, Id, ListConversationsQuery, roleAtLeast } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
@@ -9,9 +9,16 @@ import type { Db } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
-import { loadReadableChannel } from "../channels/service";
+import { isSessionManager, loadReadableChannel } from "../channels/service";
 import type { Orchestrator } from "../runs/orchestrator";
-import { conversationActor, listConversations, renameConversation, setConversationClosed } from "./service";
+import {
+  conversationActor,
+  hideClosedConversations,
+  hideConversation,
+  listConversations,
+  renameConversation,
+  setConversationClosed,
+} from "./service";
 import { getReadableConversation } from "./store";
 
 export type ConversationRouteContext = {
@@ -50,6 +57,34 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
       return { conversation };
+    },
+  );
+
+  /**
+   * 세션 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 다시 열 수 있는 사람(만든 사람·세션 관리자·admin 이상). 닫힌 세션만(열려 있으면
+   * 409). 지운 세션도 링크로는 열린다
+   */
+  fastify.post("/api/v1/conversations/:id/hide", { preHandler: requireSession(ctx) }, async (request) => {
+    const user = sessionUser(request);
+    const { id } = parseParams(ConversationParams, request.params);
+    const current = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+    if (!current) throw apiError("NOT_FOUND", "conversation not found");
+    authorizeConversationManage(user.role, conversationActor(ctx.db, current, user.id));
+    hideConversation(ctx.db, id);
+    return { ok: true };
+  });
+
+  /** 그 채널의 닫힌 세션 모두 지우기 — 세션 관리자·admin 이상은 모두, 그 밖은 자기가 만든 세션만 */
+  fastify.post(
+    "/api/v1/channels/:id/conversations/hide-inactive",
+    { preHandler: requirePolicy(ctx, authorizeRead) },
+    async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      const user = sessionUser(request);
+      const channel = loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
+      const manager =
+        roleAtLeast(user.role, "admin") || channel.kind === "direct" || isSessionManager(ctx.db, id, user.id);
+      return { hidden: hideClosedConversations(ctx.db, id, manager ? undefined : user.id) };
     },
   );
 

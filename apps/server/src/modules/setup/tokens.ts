@@ -8,6 +8,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
 import type { Db, DbOrTx } from "../../db/client";
+import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import { bridgeTokens } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 
@@ -64,6 +65,7 @@ export function issueBridgeToken(
     createdAt: now,
     lastUsedAt: null,
     revokedAt: null,
+    hiddenAt: null,
     gatewayId,
   };
   db.insert(bridgeTokens).values(row).run();
@@ -89,7 +91,10 @@ export function verifyBridgeTokenDb(
   return { tokenId: row.id, gatewayId: row.gatewayId };
 }
 
-/** 그 Gateway 의 토큰을 폐기된 것까지, 새것부터. connectedTokenIds 는 지금 붙은 플러그인 세션의 토큰 id 들 */
+/**
+ * 그 Gateway 의 토큰을 폐기된 것까지, 새것부터 — 목록에서 지운 것은 뺀다(비활성 항목 숨김 스펙 4.3). connectedTokenIds 는 지금 붙은
+ * 플러그인 세션의 토큰 id 들
+ */
 export function listBridgeTokens(
   db: Db,
   workspaceId: string,
@@ -99,10 +104,41 @@ export function listBridgeTokens(
   return db
     .select()
     .from(bridgeTokens)
-    .where(and(eq(bridgeTokens.workspaceId, workspaceId), eq(bridgeTokens.gatewayId, gatewayId)))
+    .where(
+      and(
+        eq(bridgeTokens.workspaceId, workspaceId),
+        eq(bridgeTokens.gatewayId, gatewayId),
+        isNull(bridgeTokens.hiddenAt),
+      ),
+    )
     .orderBy(desc(bridgeTokens.createdAt), desc(bridgeTokens.id))
     .all()
     .map((row) => toRecord(row, connectedTokenIds));
+}
+
+/** 폐기한 토큰 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 그 Gateway 에 없으면 404, 폐기하지 않았으면 409 */
+export function hideBridgeToken(db: Db, workspaceId: string, gatewayId: string, id: string): void {
+  hideInactiveRow(
+    db,
+    bridgeTokens,
+    bridgeTokens.revokedAt,
+    and(
+      eq(bridgeTokens.id, id),
+      eq(bridgeTokens.workspaceId, workspaceId),
+      eq(bridgeTokens.gatewayId, gatewayId),
+    )!,
+    "bridge token not found",
+  );
+}
+
+/** 그 Gateway 의 폐기한 토큰 모두 지우기 — 지운 수 */
+export function hideRevokedBridgeTokens(db: Db, workspaceId: string, gatewayId: string): number {
+  return hideAllInactive(
+    db,
+    bridgeTokens,
+    bridgeTokens.revokedAt,
+    and(eq(bridgeTokens.workspaceId, workspaceId), eq(bridgeTokens.gatewayId, gatewayId))!,
+  );
 }
 
 /** 폐기한다. 그 Gateway 에 그 행이 없으면 false. 이미 폐기된 행은 처음 revokedAt 을 지키고 true */

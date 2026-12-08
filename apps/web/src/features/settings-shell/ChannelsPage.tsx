@@ -1,7 +1,10 @@
 import type { Channel } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
-import { useArchivedChannels, useCanManage } from "@/api/queries";
+import { useRef } from "react";
+import { qk, useArchivedChannels, useCanManage } from "@/api/queries";
 import { useUnarchiveChannel } from "@/features/channels/mutations";
+import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
+import { useHide } from "@/features/hide/useHide";
 import { Button } from "@/ui/button";
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
@@ -11,16 +14,33 @@ const byArchivedDesc = (a: Channel, b: Channel) => (b.archivedAt ?? "").localeCo
 
 /**
  * 「설정 → 채널」 탭(`/settings/channels`, 채널 보관 스펙 「웹」 절) — 누구나 보는 보관한 채널 목록(이름·보관한 날·채널 열기).
- * admin 이상은 줄마다 「보관 해제」. 해제하면 응답이 캐시를 옮겨(`applyChannel`) 그 줄은 빠지고 사이드바에 돌아온다
+ * admin 이상은 줄마다 「보관 해제」. 해제하면 응답이 캐시를 옮겨(`applyChannel`) 그 줄은 빠지고 사이드바에 돌아온다.
+ * admin 이상은 줄마다 「지우기」·머리에 「모두 지우기」(비활성 항목 숨김 스펙 4.4) — 지운 채널은 링크·검색으로도 열 수 없어 한 건도 확인한다
  */
 export function ChannelsPage() {
   const archived = useArchivedChannels();
   const canManage = useCanManage();
   const rows = archived.data ? [...archived.data].sort(byArchivedDesc) : undefined;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const allButton = useRef<HTMLButtonElement>(null);
+  const focus = useHideFocus(
+    () => allButton.current,
+    () => heading.current,
+  );
+  const hiding = useHide({
+    one: (id) => `/channels/${id}/hide`,
+    all: "/channels/hide-inactive",
+    apply: (qc, ids) =>
+      qc.setQueryData<Channel[]>(qk.archivedChannels, (list) => list?.filter((c) => !ids.includes(c.id))),
+    invalidate: [qk.archivedChannels],
+  });
+  const ids = rows?.map((c) => c.id) ?? [];
   return (
     <section data-testid="page-channels" className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">채널</h1>
+        <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
+          채널
+        </h1>
       </header>
       {!rows ? (
         archived.isError ? (
@@ -43,17 +63,53 @@ export function ChannelsPage() {
       ) : rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">보관된 채널이 없습니다</p>
       ) : (
-        <ul aria-label="보관한 채널" className="flex flex-col divide-y rounded-md border">
-          {rows.map((channel) => (
-            <ArchivedRow key={channel.id} channel={channel} canManage={canManage} />
-          ))}
-        </ul>
+        <div className="flex flex-col gap-2">
+          {canManage && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm text-muted-foreground">보관한 채널 {rows.length}</span>
+              <HideAllButton
+                count={rows.length}
+                buttonRef={allButton}
+                pending={hiding.pending}
+                confirm={{
+                  title: "보관한 채널을 모두 지울까요?",
+                  description: `보관한 채널 ${rows.length}개를 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다`,
+                }}
+                onHideAll={() => hiding.hideAll(ids, () => focus.moveToHead(ids))}
+              />
+            </div>
+          )}
+          <ul aria-label="보관한 채널" className="flex flex-col divide-y rounded-md border">
+            {rows.map((channel) => (
+              <ArchivedRow
+                key={channel.id}
+                channel={channel}
+                canManage={canManage}
+                hidePending={hiding.pending}
+                hideRef={focus.register(channel.id)}
+                onHide={() => hiding.hide(channel.id, () => focus.moveAfter(channel.id, ids))}
+              />
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );
 }
 
-function ArchivedRow({ channel, canManage }: { channel: Channel; canManage: boolean }) {
+function ArchivedRow({
+  channel,
+  canManage,
+  hidePending,
+  hideRef,
+  onHide,
+}: {
+  channel: Channel;
+  canManage: boolean;
+  hidePending: boolean;
+  hideRef: (el: HTMLButtonElement | null) => void;
+  onHide: () => void;
+}) {
   const unarchive = useUnarchiveChannel(channel.id);
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
@@ -81,6 +137,18 @@ function ArchivedRow({ channel, canManage }: { channel: Channel; canManage: bool
         >
           보관 해제
         </Button>
+      )}
+      {canManage && (
+        <HideButton
+          name={`#${channel.name}`}
+          pending={hidePending}
+          buttonRef={hideRef}
+          confirm={{
+            title: `#${channel.name} 을 지울까요?`,
+            description: `#${channel.name} 을 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다`,
+          }}
+          onHide={onHide}
+        />
       )}
     </li>
   );

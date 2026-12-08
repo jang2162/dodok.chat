@@ -31,7 +31,12 @@ describe("세션 REST·wire", () => {
     await app.close();
   });
 
-  const call = (token: string, method: "GET" | "PATCH" | "PUT" | "DELETE", url: string, payload?: object) =>
+  const call = (
+    token: string,
+    method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
+    url: string,
+    payload?: object,
+  ) =>
     app.fastify.inject({
       method,
       url,
@@ -299,5 +304,48 @@ describe("세션 REST·wire", () => {
       ok: false,
       error: { code: "FORBIDDEN" },
     });
+  });
+
+  it("세션 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 닫힌 세션만, 목록에서 빠지되 링크로는 열린다. 다시 열면 돌아온다. 남의 member 403", async () => {
+    const channel = newChannel();
+    const mine = await open(channel.id);
+    const theirs = await open(channel.id, other.token);
+    const live = await open(channel.id);
+    const hide = (token: string, id: string) => call(token, "POST", `/api/v1/conversations/${id}/hide`);
+    const ids = async (status: string) =>
+      (
+        (
+          await call(owner, "GET", `/api/v1/channels/${channel.id}/conversations?status=${status}`)
+        ).json() as ConversationList
+      ).conversations.map((c) => c.id);
+    expect((await hide(member.token, mine.conversation.id)).statusCode).toBe(409);
+    for (const c of [mine, theirs])
+      expect(
+        (await call(owner, "PATCH", `/api/v1/conversations/${c.conversation.id}`, { closed: true }))
+          .statusCode,
+      ).toBe(200);
+    expect((await hide(member.token, theirs.conversation.id)).statusCode).toBe(403);
+    expect((await hide(member.token, uuid())).statusCode).toBe(404);
+    const ok = await hide(member.token, mine.conversation.id);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ ok: true });
+    expect(await ids("all")).not.toContain(mine.conversation.id);
+    expect((await call(owner, "GET", `/api/v1/conversations/${mine.conversation.id}`)).statusCode).toBe(200);
+    expect(
+      (await call(owner, "GET", `/api/v1/conversations/${mine.conversation.id}/messages`)).statusCode,
+    ).toBe(200);
+    expect(
+      (await call(owner, "PATCH", `/api/v1/conversations/${mine.conversation.id}`, { closed: false }))
+        .statusCode,
+    ).toBe(200);
+    expect(await ids("open")).toContain(mine.conversation.id);
+
+    // 모두 지우기 — member 는 자기가 만든 것만(여기선 0), owner 는 남의 닫힌 세션도. 열린 세션은 그대로
+    const bulk = (token: string) =>
+      call(token, "POST", `/api/v1/channels/${channel.id}/conversations/hide-inactive`);
+    expect((await bulk(member.token)).json()).toEqual({ hidden: 0 });
+    expect((await bulk(owner)).json()).toEqual({ hidden: 1 });
+    expect(await ids("closed")).toEqual([]);
+    expect((await ids("open")).sort()).toEqual([mine.conversation.id, live.conversation.id].sort());
   });
 });
