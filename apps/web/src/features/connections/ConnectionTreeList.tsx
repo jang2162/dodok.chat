@@ -177,7 +177,12 @@ function KindGroup({
   const headingId = useId();
   const { role, meId } = useViewer();
   const head = useRef<HTMLDivElement>(null);
-  const focus = useHideFocus(() => head.current?.querySelector("button") ?? null);
+  const nav = useRef<HTMLElement | null>(null);
+  // 머리의 「모두 지우기」, 그것도 빠졌으면 트리의 첫 줄로(이 묶음째 사라졌을 수 있다)
+  const focus = useHideFocus(
+    () => head.current?.querySelector("button"),
+    () => nav.current?.querySelector<HTMLElement>("a, button"),
+  );
   const hiding = useHide({
     one: (id) => `/setup/runner-tokens/${id}/hide`,
     all: "/setup/runner-tokens/hide-inactive",
@@ -196,7 +201,13 @@ function KindGroup({
     )
     .map((c) => c.id);
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-1">
+    <section
+      ref={(el) => {
+        if (el) nav.current = el.closest("nav");
+      }}
+      aria-labelledby={headingId}
+      className="flex flex-col gap-1"
+    >
       <div ref={head} className="flex items-center justify-between gap-2">
         <GroupHeading id={headingId}>
           {title} {connections.length}
@@ -205,7 +216,7 @@ function KindGroup({
           <HideAllButton
             count={hideable.length}
             pending={hiding.pending}
-            onHideAll={() => hiding.hideAll(hideable, focus.moveToHead)}
+            onHideAll={() => hiding.hideAll(hideable, () => focus.moveToHead(hideable))}
           />
         )}
       </div>
@@ -443,7 +454,12 @@ function ArchivedGroup({
   const { role, meId } = useViewer();
   const list = useConnectionList();
   const head = useRef<HTMLButtonElement | null>(null);
-  const focus = useHideFocus(() => head.current);
+  const nav = useRef<HTMLElement | null>(null);
+  // 마지막 줄을 지워 묶음째 사라지면 트리의 첫 줄로 — 묶음 머리도 함께 빠진다
+  const focus = useHideFocus(
+    () => head.current,
+    () => nav.current?.querySelector<HTMLElement>("a, button"),
+  );
   const hiding = useHide({
     one: (id) => `/agents/${id}/hide`,
     all: "/agents/hide-inactive",
@@ -459,7 +475,13 @@ function ArchivedGroup({
   const ids = agents.map((a) => a.id);
   const hideable = agents.filter(canHide).map((a) => a.id);
   return (
-    <section aria-label="삭제된 에이전트" className="flex flex-col gap-1 border-t pt-3">
+    <section
+      ref={(el) => {
+        if (el) nav.current = el.closest("nav");
+      }}
+      aria-label="삭제된 에이전트"
+      className="flex flex-col gap-1 border-t pt-3"
+    >
       <div className="flex items-center justify-between gap-2">
         <button
           ref={(el) => {
@@ -482,7 +504,7 @@ function ArchivedGroup({
           <HideAllButton
             count={hideable.length}
             pending={hiding.pending}
-            onHideAll={() => hiding.hideAll(hideable, focus.moveToHead)}
+            onHideAll={() => hiding.hideAll(hideable, () => focus.moveToHead(hideable))}
           />
         )}
       </div>

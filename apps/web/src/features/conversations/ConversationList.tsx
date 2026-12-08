@@ -133,7 +133,7 @@ export function ConversationList({
               <HideAllButton
                 count={hideable.length}
                 pending={hiding.pending}
-                onHideAll={() => hiding.hideAll(hideable, focus.moveToHead)}
+                onHideAll={() => hiding.hideAll(hideable, () => focus.moveToHead(hideable))}
               />
             </span>
           )}

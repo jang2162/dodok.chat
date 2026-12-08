@@ -23,16 +23,19 @@ const dateOf = (iso: string) => DATE.format(new Date(iso));
  */
 export function MembersPage() {
   const role = useRole();
+  const heading = useRef<HTMLHeadingElement>(null);
   const manager = role === "owner" || role === "admin" ? role : undefined;
   return (
     <section data-testid="page-members" className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">멤버</h1>
+        <h1 ref={heading} tabIndex={-1} className="text-xl font-semibold outline-none">
+          멤버
+        </h1>
         {manager && <InviteDialog viewerRole={manager} />}
       </header>
       {manager ? (
         <>
-          <MembersTable viewerRole={manager} />
+          <MembersTable viewerRole={manager} headingRef={heading} />
           <PendingInvites viewerRole={manager} />
         </>
       ) : (
@@ -48,7 +51,14 @@ export function MembersPage() {
  * 서버 목록은 비활성 멤버도 함께 준다 — 활성 멤버는 표에, 비활성 멤버는 아래 접힌 「비활성 멤버 N」 묶음에
  * (채널 보관·멤버 비활성화 스펙 「웹」 소절, 에이전트 탭의 「삭제된 에이전트 N」과 같은 꼴)
  */
-function MembersTable({ viewerRole }: { viewerRole: "owner" | "admin" }) {
+function MembersTable({
+  viewerRole,
+  headingRef,
+}: {
+  viewerRole: "owner" | "admin";
+  /** 마지막 비활성 줄을 지워 묶음째 사라지면 초점이 가는 페이지 머리 */
+  headingRef: RefObject<HTMLHeadingElement | null>;
+}) {
   const members = useTeamMembers();
   const groupRef = useRef<HTMLButtonElement>(null);
   // 비활성화하면 그 줄(과 「비활성화」)이 사라진다 — 초점을 묶음 단추로. 묶음은 다시 그린 뒤에야 생기므로 그려진 다음에 옮긴다
@@ -124,6 +134,7 @@ function MembersTable({ viewerRole }: { viewerRole: "owner" | "admin" }) {
           members={deactivated}
           viewerRole={viewerRole}
           toggleRef={groupRef}
+          headingRef={headingRef}
           onReactivated={setReactivatedId}
         />
       )}
@@ -181,16 +192,21 @@ function DeactivatedMembers({
   members,
   viewerRole,
   toggleRef,
+  headingRef,
   onReactivated,
 }: {
   members: readonly MemberRow[];
   viewerRole: "owner" | "admin";
   toggleRef: RefObject<HTMLButtonElement | null>;
+  headingRef: RefObject<HTMLHeadingElement | null>;
   onReactivated: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
-  const focus = useHideFocus(() => toggleRef.current);
+  const focus = useHideFocus(
+    () => toggleRef.current,
+    () => headingRef.current,
+  );
   const hiding = useHide({
     one: (id) => `/members/${id}/hide`,
     all: "/members/hide-inactive",
@@ -219,7 +235,7 @@ function DeactivatedMembers({
           <HideAllButton
             count={hideable.length}
             pending={hiding.pending}
-            onHideAll={() => hiding.hideAll(hideable, focus.moveToHead)}
+            onHideAll={() => hiding.hideAll(hideable, () => focus.moveToHead(hideable))}
           />
         )}
       </div>

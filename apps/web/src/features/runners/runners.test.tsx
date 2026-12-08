@@ -443,6 +443,8 @@ describe("보관한 프로젝트 지우기(비활성 항목 숨김 스펙 4.4)",
     await waitFor(() =>
       expect(within(runner).queryByRole("button", { name: /^보관한 프로젝트/ })).toBeNull(),
     );
+    // 묶음째 사라졌다 — 초점은 「프로젝트 추가」로(보관·옮기기 뒤와 같은 자리)
+    await waitFor(() => expect(within(runner).getByRole("button", { name: "프로젝트 추가" })).toHaveFocus());
     expect(server.calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
       `/api/v1/runners/${runnerOf(1).id}/projects/hide-inactive`,
     ]);

@@ -280,12 +280,13 @@ describe("멤버 표", () => {
     expect(screen.getByRole("button", { name: "비활성 멤버 1" })).toBeInTheDocument();
   });
 
-  it("마지막 비활성 줄을 지우면 묶음째 사라진다", async () => {
+  it("마지막 비활성 줄을 지우면 묶음째 사라지고 초점은 페이지 머리로(묶음 머리도 빠진다 — body 로 떨어지지 않게)", async () => {
     stubMembersServer({ members: [OWNER_ROW, ADMIN_ROW, { ...MINA_ROW, deactivatedAt: DEACTIVATED_AT }] });
     renderRoute("/settings/members");
     await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 1" }));
     await userEvent.click(screen.getByRole("button", { name: "@mina 목록에서 지우기" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "비활성 멤버" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "멤버", level: 1 })).toHaveFocus());
   });
 
   it("「모두 지우기」는 확인 문구 뒤에만 POST — 손댈 수 없는 줄(admin 이 보는 admin)은 세지 않고 남는다", async () => {

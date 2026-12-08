@@ -125,7 +125,7 @@ export function TokenList({
           <HideAllButton
             count={revokedIds.length}
             pending={hiding.pending}
-            onHideAll={() => hiding.hideAll(revokedIds, focus.moveToHead)}
+            onHideAll={() => hiding.hideAll(revokedIds, () => focus.moveToHead(revokedIds))}
           />
         </div>
       )}

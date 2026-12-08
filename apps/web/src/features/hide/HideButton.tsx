@@ -115,12 +115,32 @@ export function HideAllButton({
 }
 
 /**
- * 지운 줄이 빠진 뒤 초점 — 옆 줄(다음, 없으면 앞)의 「지우기」, 없으면 `fallback`(묶음 머리). 줄은 다시 그린 뒤에야 빠지므로 그린 다음에
- * 옮긴다. `register(id)` 를 각 줄의 「지우기」 ref 로 준다
+ * 지운 줄이 빠진 뒤 초점 — 옆 줄(다음, 없으면 앞)의 「지우기」, 없으면 `fallbacks` 가운데 아직 문서에 붙은 첫 것(묶음 머리, 묶음째
+ * 사라졌으면 그 바깥 자리). 캐시에서 줄을 빼는 알림은 한 박자 늦게 그려지므로, 지운 줄의 「지우기」가 아직 붙어 있으면 기다렸다가
+ * 빠진 뒤에 옮긴다 — 먼저 옮기면 곧 함께 사라질 묶음 머리로 가 초점이 body 로 떨어진다. 마지막 줄이 빠져 이 훅을 쓴 묶음째 사라지면
+ * 효과가 더 돌지 않으므로, 언마운트 때 남은 요청을 다음 틱의 `fallbacks`(묶음 바깥 자리)로 넘긴다. `register(id)` 를 각 줄의 「지우기」
+ * ref 로 준다
  */
-export function useHideFocus(fallback: () => HTMLElement | null | undefined) {
+export function useHideFocus(...fallbacks: Array<() => HTMLElement | null | undefined>) {
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const [target, setTarget] = useState<{ next: string | undefined } | null>(null);
+  const [target, setTarget] = useState<{ next: string | undefined; gone: readonly string[] } | null>(null);
+  // 요청한 그 자리에서 켠다 — 줄이 빠지는 것과 같은 렌더에서 묶음째 언마운트되면 이 훅은 다시 그려지지 않는다
+  const pending = useRef(false);
+  const latest = useRef(fallbacks);
+  latest.current = fallbacks;
+  useEffect(
+    () => () => {
+      if (!pending.current) return;
+      const outside = latest.current;
+      setTimeout(() =>
+        outside
+          .map((f) => f())
+          .find((c) => c?.isConnected)
+          ?.focus(),
+      );
+    },
+    [],
+  );
   const register = useCallback(
     (id: string) => (el: HTMLButtonElement | null) => {
       if (el) buttons.current.set(id, el);
@@ -131,14 +151,21 @@ export function useHideFocus(fallback: () => HTMLElement | null | undefined) {
   /** 지우기 성공 뒤 부른다 — ids 는 지우기 전 그 묶음의 줄 차례 */
   const moveAfter = useCallback((id: string, ids: readonly string[]) => {
     const at = ids.indexOf(id);
-    setTarget({ next: ids[at + 1] ?? (at > 0 ? ids[at - 1] : undefined) });
+    pending.current = true;
+    setTarget({ next: ids[at + 1] ?? (at > 0 ? ids[at - 1] : undefined), gone: [id] });
   }, []);
-  /** 묶음째 지웠을 때 — 묶음 머리(없으면 fallback)로 */
-  const moveToHead = useCallback(() => setTarget({ next: undefined }), []);
+  /** 묶음째 지웠을 때 — 묶음 머리(없으면 그 바깥)로. ids 는 지운 줄들 */
+  const moveToHead = useCallback((ids: readonly string[] = []) => {
+    pending.current = true;
+    setTarget({ next: undefined, gone: ids });
+  }, []);
   useEffect(() => {
     if (!target) return;
-    const el = (target.next && buttons.current.get(target.next)) || fallback();
+    if (target.gone.some((id) => buttons.current.get(id)?.isConnected)) return;
+    const next = target.next ? buttons.current.get(target.next) : undefined;
+    const el = next?.isConnected ? next : fallbacks.map((f) => f()).find((c) => c?.isConnected);
     el?.focus();
+    pending.current = false;
     setTarget(null);
   });
   return { register, moveAfter, moveToHead };

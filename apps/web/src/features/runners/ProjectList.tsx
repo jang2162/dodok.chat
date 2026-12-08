@@ -91,7 +91,9 @@ export function ProjectList({
           ))}
         </ul>
       )}
-      {archived.length > 0 && <ArchivedProjects runnerId={runner.id} projects={archived} />}
+      {archived.length > 0 && (
+        <ArchivedProjects runnerId={runner.id} projects={archived} afterEmpty={afterRemove} />
+      )}
     </>
   );
 }
@@ -414,11 +416,20 @@ function archiveFailure(err: unknown): { text: string; keepFolder: boolean } {
  * 보관한 프로젝트 — 이름·자리만. 되돌리는 경로는 없다(같은 자리에 프로젝트를 새로 더한다). 줄마다 「지우기」, 머리에 「모두 지우기」
  * (비활성 항목 숨김 스펙 4.4) — 이 목록은 그 러너를 관리하는 사람에게만 보인다(ManagedRunner)
  */
-function ArchivedProjects({ runnerId, projects }: { runnerId: string; projects: readonly RunnerProject[] }) {
+function ArchivedProjects({
+  runnerId,
+  projects,
+  afterEmpty,
+}: {
+  runnerId: string;
+  projects: readonly RunnerProject[];
+  /** 마지막 줄을 지워 묶음째 사라지면 초점이 가는 자리(「프로젝트 추가」, 잠겼으면 상세 머리) */
+  afterEmpty: () => HTMLElement | null;
+}) {
   const [open, setOpen] = useState(false);
   const listId = useId();
   const head = useRef<HTMLButtonElement>(null);
-  const focus = useHideFocus(() => head.current);
+  const focus = useHideFocus(() => head.current, afterEmpty);
   const hiding = useHide({
     one: (id) => `/runner-projects/${id}/hide`,
     all: `/runners/${runnerId}/projects/hide-inactive`,
@@ -448,7 +459,7 @@ function ArchivedProjects({ runnerId, projects }: { runnerId: string; projects: 
           <HideAllButton
             count={projects.length}
             pending={hiding.pending}
-            onHideAll={() => hiding.hideAll(ids, focus.moveToHead)}
+            onHideAll={() => hiding.hideAll(ids, () => focus.moveToHead(ids))}
           />
         )}
       </div>

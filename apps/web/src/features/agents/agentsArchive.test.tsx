@@ -189,6 +189,8 @@ describe("삭제된 에이전트 지우기(비활성 항목 숨김 스펙 4.4)",
     await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
     await waitFor(() => expect(within(nav).queryByRole("button", { name: /^삭제된 에이전트/ })).toBeNull());
     expect(server.count("POST", "/api/v1/agents/hide-inactive")).toBe(1);
+    // 묶음째 사라졌다 — 초점은 트리 안(body 로 떨어지지 않는다)
+    await waitFor(() => expect(nav.contains(document.activeElement)).toBe(true));
   });
 
   it("member(그 연결의 주인이 아님)에게는 「지우기」·「모두 지우기」가 없다", async () => {

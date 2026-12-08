@@ -23,7 +23,10 @@ export function ChannelsPage() {
   const rows = archived.data ? [...archived.data].sort(byArchivedDesc) : undefined;
   const heading = useRef<HTMLHeadingElement>(null);
   const allButton = useRef<HTMLButtonElement>(null);
-  const focus = useHideFocus(() => allButton.current ?? heading.current);
+  const focus = useHideFocus(
+    () => allButton.current,
+    () => heading.current,
+  );
   const hiding = useHide({
     one: (id) => `/channels/${id}/hide`,
     all: "/channels/hide-inactive",
@@ -72,7 +75,7 @@ export function ChannelsPage() {
                   title: "보관한 채널을 모두 지울까요?",
                   description: `보관한 채널 ${rows.length}개를 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다`,
                 }}
-                onHideAll={() => hiding.hideAll(ids, focus.moveToHead)}
+                onHideAll={() => hiding.hideAll(ids, () => focus.moveToHead(ids))}
               />
             </div>
           )}
