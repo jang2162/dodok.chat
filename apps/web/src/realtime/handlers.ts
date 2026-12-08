@@ -17,7 +17,7 @@ import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { canDecideApproval } from "@/features/approvals/decider";
 import { forgetApproval, notifyApproval } from "@/features/approvals/notify";
-import { applyChannel, isChannelArchived } from "@/features/channels/archived";
+import { applyChannel, forgetChannels, isChannelArchived } from "@/features/channels/archived";
 import {
   agentSettingsKeys,
   applyAgentSettings,
@@ -374,6 +374,11 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       // 보관하면 현황에서 빠지고, 보관 해제하면 그동안의 읽음 위치 그대로 돌아와야 한다 — 스냅숏이 그렇게 싣는다
       if (needsResync(channel)) void loadUnread();
     },
+    /**
+     * 누가 채널을 목록에서 지웠다(워크스페이스 방 — 비활성 항목 숨김 스펙 4.3). 사이드바·「보관한 채널」 목록·상세 캐시에서 뺀다. 서버가
+     * 그 채널 룸에서 이미 내보냈으니 구독은 화면이 닫힐 때 정리된다. 지울 수 있는 것은 보관한 일반 채널뿐이라 읽지 않음 현황에는 없다
+     */
+    "channel.hidden": ({ channelIds }) => forgetChannels(qc, channelIds),
     "channel.member.changed": ({ channelId, members }) => qc.setQueryData(qk.members(channelId), members),
     /**
      * 세션이 생겼다·바뀌었다(제목·닫기·다시 열기 — 채널 룸, 계획 판정 PS12). 세션 캐시와 그 채널의 목록 칸에 반영한다 — 다른 탭·다른
