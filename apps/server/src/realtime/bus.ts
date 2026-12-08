@@ -22,6 +22,8 @@ export type BusEvents = {
   "channel.created": Payload<"channel.created">;
   "channel.updated": Payload<"channel.updated">;
   "channel.member.changed": Payload<"channel.member.changed">;
+  // 목록에서 지운 일반 채널 — 그 채널 룸을 비우고 워크스페이스 방으로 알린다(events.ts). 빈 목록이면 내지 않는다
+  "channel.hidden": Payload<"channel.hidden">;
   // 세션 만들기·제목·닫기·다시 열기 — 그 채널 룸으로(events.ts)
   "conversation.created": Payload<"conversation.created">;
   "conversation.updated": Payload<"conversation.updated">;

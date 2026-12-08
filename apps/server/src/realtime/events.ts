@@ -32,7 +32,8 @@ export type WireFanoutOptions = {
 
 /**
  * bus → Socket.IO 팬아웃. 채널 이벤트는 channel:<id> 룸, 승인 둘·channel.created·updated·channel.activity 는 channelAudience(일반 채널은
- * workspace:<id> 룸, DM 은 주인의 user 룸, direct 는 사람 참여자들의 user 룸), people.changed·agents.changed 는 workspace 룸, conversation.read 는 그 사용자의 user 룸,
+ * workspace:<id> 룸, DM 은 주인의 user 룸, direct 는 사람 참여자들의 user 룸), channel.hidden 은 그 채널 룸을 비운 뒤 workspace 룸,
+ * people.changed·agents.changed 는 workspace 룸, conversation.read 는 그 사용자의 user 룸,
  * adapter.status 는 전체, system.notice 는 userId 가 있으면 그 사람의 user 룸·없으면 전체, setup.status 는 owner·admin 에게 전체·member
  * 에게는 그 사람의 연결만(연결 탭 통합 스펙 5.3), connections.changed 는 workspace 룸, ops.event 는 owner·admin 사용자 룸에만(설정 마법사
  * 결정 6·팀 스펙 「역할과 권한」 표).
@@ -222,6 +223,15 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
     // 구독하지 않은 탭의 사이드바에도 닿게(채널 보관 스펙 「채널 보관」 절의 API). 일반 채널은 channel.created 와 목록 REST 가 이미
     // 워크스페이스의 모든 채널을 주므로 노출이 늘지 않는다
     on("channel.updated", (p) => toAudience(channelAudience(opts.db, p.channel))?.emit("channel.updated", p)),
+    // 목록에서 지운 채널은 누구에게나 없는 채널이다(비활성 항목 숨김 스펙 4.3) — 구독은 subscribe 때만 판정하므로 룸에 남은 소켓은
+    // 그 채널의 이벤트를 계속 받는다. 룸을 먼저 비우고 알린다. 지울 수 있는 것은 일반 채널뿐이라 받는 쪽은 워크스페이스 방이다
+    // (channelAudience 의 channel 갈래 — 행을 다시 읽지 않는다)
+    on("channel.hidden", (p) => {
+      if (p.channelIds.length === 0) return;
+      const rooms = p.channelIds.map(channelRoom);
+      io.in(rooms).socketsLeave(rooms);
+      io.to(workspaceRoom(opts.workspaceId)).emit("channel.hidden", p);
+    }),
     on("channel.member.changed", (p) => io.to(channelRoom(p.channelId)).emit("channel.member.changed", p)),
     on("conversation.created", (p) =>
       io.to(channelRoom(p.conversation.channelId)).emit("conversation.created", p),

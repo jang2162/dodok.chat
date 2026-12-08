@@ -193,13 +193,17 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     loadManageable(request, id);
     authorizeRole(request, authorizeChannelUnarchive);
     hideChannel(ctx.db, id, sessionUser(request).workspaceId);
+    // 다른 사람의 화면에서도 빠지고 그 채널 룸의 구독이 끝난다(realtime/events.ts)
+    ctx.bus.emit("channel.hidden", { channelIds: [id] });
     return { ok: true };
   });
 
   /** 보관한 채널 모두 지우기 — 그 순간 보관한 일반 채널만 */
   fastify.post("/api/v1/channels/hide-inactive", authed, async (request) => {
     authorizeRole(request, authorizeChannelUnarchive);
-    return { hidden: hideArchivedChannels(ctx.db, sessionUser(request).workspaceId) };
+    const channelIds = hideArchivedChannels(ctx.db, sessionUser(request).workspaceId);
+    ctx.bus.emit("channel.hidden", { channelIds });
+    return { hidden: channelIds.length };
   });
 
   /**

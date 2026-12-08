@@ -27,9 +27,10 @@ import {
 import { createRunGate } from "../src/modules/ops/budget";
 import { CONTINUE_RELAY_ITEM, RETRY_RUN_ITEM } from "../src/modules/router/service";
 import { getRun } from "../src/modules/runs/store";
+import { channelRoom } from "../src/realtime/socket";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
-import { connectWire, waitFor } from "./helpers/wire";
+import { connectWire, recordEvents, waitFor } from "./helpers/wire";
 import { makePng } from "./helpers/png";
 import { channelConversation, seedAgentSession, sendTarget } from "./helpers/seed";
 
@@ -807,6 +808,78 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
     const liveIds = ((await inject("GET", "/api/v1/channels")).json().channels as Channel[]).map((c) => c.id);
     expect(liveIds).toContain(live.id);
     expect((await inject("GET", "/api/v1/channels?archived=1")).json().channels).toEqual([]);
+  });
+
+  it("지우면 채널을 구독하지 않은 다른 사람에게도 channel.hidden — 한 건은 그 id, 모두 지우기는 지운 id 전부", async () => {
+    const { app, inject, channel, archive } = await setup();
+    const second = createChannel(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: app.ownerUserId,
+      name: "two",
+    });
+    const third = createChannel(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: app.ownerUserId,
+      name: "three",
+    });
+    for (const id of [channel.id, second.id, third.id]) await archive(id);
+    await app.fastify.listen({ host: "127.0.0.1", port: 0 });
+    const member = await userWithRole(app, "bee", "member");
+    const socket = await connectWire(app, member.token);
+    try {
+      const one = waitFor(socket, "channel.hidden");
+      expect((await hide(inject, channel.id)).statusCode).toBe(200);
+      expect(await one).toEqual({ channelIds: [channel.id] });
+      const all = waitFor(socket, "channel.hidden");
+      expect((await inject("POST", "/api/v1/channels/hide-inactive")).json()).toEqual({ hidden: 2 });
+      expect([...(await all).channelIds].sort()).toEqual([second.id, third.id].sort());
+      // 지운 것이 없으면 내지 않는다 — 같은 연결의 ack 왕복 뒤에 본다
+      const seen = recordEvents(socket, ["channel.hidden"]);
+      expect((await inject("POST", "/api/v1/channels/hide-inactive")).json()).toEqual({ hidden: 0 });
+      await socket.emitWithAck("channel.unsubscribe", { channelId: channel.id });
+      expect(seen).toEqual([]);
+    } finally {
+      socket.close();
+    }
+  });
+
+  it("지운 채널의 룸에 있던 소켓은 모두 나간다 — 그 채널 이벤트가 더 오지 않고, 다른 채널 구독은 그대로", async () => {
+    const { app, token, inject, channel, archive } = await setup();
+    const second = createChannel(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: app.ownerUserId,
+      name: "two",
+    });
+    const live = createChannel(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: app.ownerUserId,
+      name: "live",
+    });
+    await archive();
+    await archive(second.id);
+    await app.fastify.listen({ host: "127.0.0.1", port: 0 });
+    const member = await userWithRole(app, "bee", "member");
+    const sockets = [await connectWire(app, token), await connectWire(app, member.token)];
+    const roomSize = (id: string) => app.io.sockets.adapter.rooms.get(channelRoom(id))?.size ?? 0;
+    try {
+      for (const socket of sockets)
+        for (const id of [channel.id, second.id, live.id])
+          expect((await socket.emitWithAck("channel.subscribe", { channelId: id })).ok).toBe(true);
+      expect([channel.id, second.id, live.id].map(roomSize)).toEqual([2, 2, 2]);
+
+      expect((await hide(inject, channel.id)).statusCode).toBe(200);
+      expect([channel.id, second.id, live.id].map(roomSize)).toEqual([0, 2, 2]);
+      const seen = recordEvents(sockets[1]!, ["channel.member.changed"]);
+      app.bus.emit("channel.member.changed", { channelId: channel.id, members: [] });
+      app.bus.emit("channel.member.changed", { channelId: live.id, members: [] });
+      await waitFor(sockets[1]!, "channel.member.changed", (p) => p.channelId === live.id);
+      expect(seen.map((e) => (e.payload as { channelId: string }).channelId)).toEqual([live.id]);
+
+      expect((await inject("POST", "/api/v1/channels/hide-inactive")).json()).toEqual({ hidden: 1 });
+      expect([second.id, live.id].map(roomSize)).toEqual([0, 2]);
+    } finally {
+      for (const socket of sockets) socket.close();
+    }
   });
 
   it("[Review Focus 2] 지운 채널은 누구에게나 없는 채널 — 채널·메시지·첨부·wire·보관 해제 404, 검색·파일함에서 빠진다. 다른 채널은 그대로", async () => {
