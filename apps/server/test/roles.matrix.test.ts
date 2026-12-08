@@ -24,9 +24,11 @@ import {
   agents,
   channelMembers,
   channels,
+  conversations,
   memberships,
   messageReactions,
   messages,
+  runnerProjects,
   runs,
   users,
 } from "../src/db/schema.sqlite";
@@ -43,12 +45,12 @@ import {
 import { insertInvite } from "../src/modules/conversations/invited-agents";
 import { createGateway } from "../src/modules/gateways/service";
 import { createProject } from "../src/modules/runners/projects";
-import { issueRunnerToken } from "../src/modules/runners/tokens";
+import { issueRunnerToken, revokeRunnerToken } from "../src/modules/runners/tokens";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
 import { createTriggerLookups } from "../src/modules/push/service";
 import { insertRun } from "../src/modules/runs/store";
 import { targetsForApproval } from "../src/modules/push/triggers";
-import { issueBridgeToken } from "../src/modules/setup/tokens";
+import { issueBridgeToken, revokeBridgeToken } from "../src/modules/setup/tokens";
 import { issuePersonalToken, verifyPersonalToken } from "../src/modules/tokens/service";
 import { avatarsDirOf, bootTestApp, login, noExternalTransport, userWithRole } from "./helpers/app";
 import { expectOk, openRun as openControlRun, pat } from "./helpers/control";
@@ -1135,6 +1137,126 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "member",
       ok: 204,
       request: () => ({ method: "DELETE", url: "/api/v1/push/devices", payload: { token: "matrix-none" } }),
+    },
+    // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 그 항목을 되살리거나 폐기할 수 있는 사람. member 는 남의 연결 403(Review Focus 5)
+    {
+      name: "POST /members/:userId/hide",
+      min: "admin",
+      ok: 200,
+      request: () => ({ method: "POST", url: `/api/v1/members/${newMember(new Date())}/hide` }),
+    },
+    {
+      name: "POST /members/hide-inactive",
+      min: "admin",
+      ok: 200,
+      request: () => ({ method: "POST", url: "/api/v1/members/hide-inactive" }),
+    },
+    {
+      name: "POST /channels/:id/hide",
+      min: "admin",
+      ok: 200,
+      request: () => {
+        const { id } = newChannel();
+        app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id)).run();
+        return { method: "POST", url: `/api/v1/channels/${id}/hide` };
+      },
+    },
+    {
+      name: "POST /channels/hide-inactive",
+      min: "admin",
+      ok: 200,
+      request: () => ({ method: "POST", url: "/api/v1/channels/hide-inactive" }),
+    },
+    {
+      name: "POST /agents/:id/hide",
+      min: "admin",
+      ok: 200,
+      request: () => {
+        const { id } = newAgent();
+        app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, id)).run();
+        return { method: "POST", url: `/api/v1/agents/${id}/hide` };
+      },
+    },
+    {
+      name: "POST /agents/hide-inactive",
+      min: "member",
+      ok: 200,
+      request: () => ({ method: "POST", url: "/api/v1/agents/hide-inactive" }),
+    },
+    {
+      name: "POST /runner-projects/:id/hide",
+      min: "admin",
+      ok: 200,
+      request: () => {
+        const { id } = newRunnerProject();
+        app.db.update(runnerProjects).set({ archivedAt: new Date() }).where(eq(runnerProjects.id, id)).run();
+        return { method: "POST", url: `/api/v1/runner-projects/${id}/hide` };
+      },
+    },
+    {
+      name: "POST /runners/:id/projects/hide-inactive",
+      min: "admin",
+      ok: 200,
+      request: () => ({ method: "POST", url: `/api/v1/runners/${runnerA()}/projects/hide-inactive` }),
+    },
+    {
+      name: "POST /setup/runner-tokens/:id/hide",
+      min: "admin",
+      ok: 200,
+      request: () => {
+        const id = newRunnerToken();
+        revokeRunnerToken(app.db, app.workspaceId, id);
+        return { method: "POST", url: `/api/v1/setup/runner-tokens/${id}/hide` };
+      },
+    },
+    {
+      name: "POST /setup/runner-tokens/hide-inactive",
+      min: "member",
+      ok: 200,
+      request: () => ({ method: "POST", url: "/api/v1/setup/runner-tokens/hide-inactive" }),
+    },
+    {
+      name: "POST /gateways/:id/bridge-tokens/:tokenId/hide",
+      min: "admin",
+      ok: 200,
+      request: () => {
+        const gatewayId = newGateway();
+        const { record } = issueBridgeToken(app.db, app.workspaceId, gatewayId, "x");
+        revokeBridgeToken(app.db, app.workspaceId, gatewayId, record.id);
+        return { method: "POST", url: `/api/v1/gateways/${gatewayId}/bridge-tokens/${record.id}/hide` };
+      },
+    },
+    {
+      name: "POST /gateways/:id/bridge-tokens/hide-inactive",
+      min: "admin",
+      ok: 200,
+      request: () => ({
+        method: "POST",
+        url: `/api/v1/gateways/${newGateway()}/bridge-tokens/hide-inactive`,
+      }),
+    },
+    {
+      name: "POST /conversations/:id/hide",
+      min: "admin",
+      ok: 200,
+      request: () => {
+        const { conversationId } = ownerConversation();
+        app.db
+          .update(conversations)
+          .set({ closedAt: new Date(), closedBy: app.ownerUserId })
+          .where(eq(conversations.id, conversationId))
+          .run();
+        return { method: "POST", url: `/api/v1/conversations/${conversationId}/hide` };
+      },
+    },
+    {
+      name: "POST /channels/:id/conversations/hide-inactive",
+      min: "member",
+      ok: 200,
+      request: () => ({
+        method: "POST",
+        url: `/api/v1/channels/${newChannel().id}/conversations/hide-inactive`,
+      }),
     },
     // 멤버 비활성화·다시 활성화(채널 보관·멤버 비활성화 스펙 「멤버 비활성화」 절) — member 대상은 admin 이상
     {

@@ -851,4 +851,86 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(columns.map((c) => c.name)).not.toContain("left_handle");
     });
   });
+
+  describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
+    const hide = (token: string, userId: string) => call(token, "POST", `/api/v1/members/${userId}/hide`);
+    const listed = async () =>
+      ((await call(ownerToken, "GET", "/api/v1/members")).json() as { members: MemberRow[] }).members.map(
+        (m) => m.id,
+      );
+
+    it("비활성 멤버만 지운다 — 멤버 표에서 빠지고, 활성이면 409·없는 id 404·권한은 다시 활성화와 같다", async () => {
+      const admin = await person("admin");
+      const otherAdmin = await person("admin");
+      const member = await person("member");
+      const actorMember = await person("member");
+      expect((await hide(ownerToken, member.id)).statusCode).toBe(409);
+      expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
+      expect((await deactivate(ownerToken, otherAdmin.id)).statusCode).toBe(200);
+      expect((await hide(actorMember.token, member.id)).statusCode).toBe(403);
+      expect((await hide(admin.token, otherAdmin.id)).statusCode).toBe(403);
+      expect((await hide(ownerToken, uuid())).statusCode).toBe(404);
+      const ok = await hide(admin.token, member.id);
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json()).toEqual({ ok: true });
+      expect(await listed()).not.toContain(member.id);
+      expect(await listed()).toContain(otherAdmin.id);
+      expect((await hide(ownerToken, otherAdmin.id)).statusCode).toBe(200);
+      expect(await listed()).not.toContain(otherAdmin.id);
+    });
+
+    it("[Review Focus 1] 지운 멤버의 글은 작성자가 그대로 풀린다 — 사람 목록·메시지의 작성자는 남는다", async () => {
+      const member = await person("member");
+      const ch = channel("hidden-author");
+      const said = createUserMessage(app.db, app.bus, {
+        conversationId: channelConversation(app.db, ch.id),
+        authorId: member.id,
+        bodyMd: "지워진 사람의 글",
+        clientMsgId: `c${++n}`,
+      });
+      expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
+      expect((await hide(ownerToken, member.id)).statusCode).toBe(200);
+      const msgs = (
+        await call(ownerToken, "GET", `/api/v1/conversations/${said.conversationId}/messages`)
+      ).json() as { messages: Array<{ id: string; authorId?: string }> };
+      expect(msgs.messages.find((m) => m.id === said.id)?.authorId).toBe(member.id);
+      const people = (await call(ownerToken, "GET", "/api/v1/people")).json() as { people: Person[] };
+      expect(people.people.find((p) => p.id === member.id)).toMatchObject({
+        handle: member.handle,
+        deactivatedAt: expect.any(String),
+      });
+    });
+
+    it("[Review Focus 3] 지운 멤버를 다시 활성화하면 멤버 표에 돌아오고, 다시 비활성화하면 지우기 전처럼 보인다", async () => {
+      const member = await person("member");
+      expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
+      expect((await hide(ownerToken, member.id)).statusCode).toBe(200);
+      expect(await listed()).not.toContain(member.id);
+      expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
+      expect(await listed()).toContain(member.id);
+      expect(membership(member.id)?.hiddenAt).toBeNull();
+      expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
+      expect(await listed()).toContain(member.id);
+    });
+
+    it("모두 지우기는 그 순간 비활성인 사람만 — admin 은 member 만, owner 는 admin 까지, 활성은 그대로, member 행위자 403", async () => {
+      const admin = await person("admin");
+      const offAdmin = await person("admin");
+      const offMember = await person("member");
+      const live = await person("member");
+      for (const target of [offAdmin, offMember])
+        expect((await deactivate(ownerToken, target.id)).statusCode).toBe(200);
+      expect((await call(live.token, "POST", "/api/v1/members/hide-inactive")).statusCode).toBe(403);
+      const byAdmin = await call(admin.token, "POST", "/api/v1/members/hide-inactive");
+      expect(byAdmin.statusCode).toBe(200);
+      expect((byAdmin.json() as { hidden: number }).hidden).toBeGreaterThanOrEqual(1);
+      expect(await listed()).not.toContain(offMember.id);
+      expect(await listed()).toContain(offAdmin.id);
+      const byOwner = await call(ownerToken, "POST", "/api/v1/members/hide-inactive");
+      expect((byOwner.json() as { hidden: number }).hidden).toBeGreaterThanOrEqual(1);
+      expect(await listed()).not.toContain(offAdmin.id);
+      expect(await listed()).toContain(live.id);
+      expect((await call(ownerToken, "POST", "/api/v1/members/hide-inactive")).json()).toEqual({ hidden: 0 });
+    });
+  });
 });

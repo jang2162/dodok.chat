@@ -5,6 +5,7 @@ import {
   CreateRunnerProjectAgentBody,
   DiscoverAgentsQuery,
   Id,
+  roleAtLeast,
   UpdateAgentBody,
 } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
@@ -50,6 +51,8 @@ import {
 import {
   agentForRole,
   getAgent,
+  hideAgent,
+  hideArchivedAgents,
   listAgents,
   moveAgentGateway,
   restoreAgent,
@@ -193,6 +196,35 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
     for (const channelId of autoRespondOffChannelIds)
       ctx.bus.emit("channel.member.changed", { channelId, members: listMembers(ctx.db, channelId) });
     return { agent };
+  });
+
+  /**
+   * 보관 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 되살릴 수 있는 사람(그 연결의 주인·admin 이상). 보관한 에이전트만(살아 있으면
+   * 409). 지워도 목록 응답에는 hiddenAt 과 함께 남는다 — 채팅 기록의 작성자를 그린다
+   */
+  fastify.post("/api/v1/agents/:id/hide", session, async (request) => {
+    const { id } = parseParams(AgentParams, request.params);
+    const user = sessionUser(request);
+    if (!getAgent(ctx.db, id, user.workspaceId)) throw apiError("NOT_FOUND", "agent not found");
+    authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
+    hideAgent(ctx.db, id, user.workspaceId);
+    changed();
+    return { ok: true };
+  });
+
+  /** 보관한 에이전트 모두 지우기 — admin 이상은 모두, 그 밖은 자기 연결의 에이전트만 센다 */
+  fastify.post("/api/v1/agents/hide-inactive", session, async (request) => {
+    const user = sessionUser(request);
+    authorizeRead(user.role);
+    const owners = connectionOwners(ctx.db, user.workspaceId);
+    const ids = roleAtLeast(user.role, "admin")
+      ? undefined
+      : listAgents(ctx.db, user.workspaceId)
+          .filter((agent) => isOwner(ownerOfAgent(agent, owners), user.id))
+          .map((agent) => agent.id);
+    const hidden = hideArchivedAgents(ctx.db, user.workspaceId, ids);
+    if (hidden > 0) changed();
+    return { hidden };
   });
 
   /**

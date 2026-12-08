@@ -2,6 +2,7 @@ import type { Conversation, ConversationList, TeamRole } from "@dodok/shared";
 import { and, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { authorizeConversationCreate } from "../../auth/policies";
 import type { Db, DbOrTx } from "../../db/client";
+import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import { conversations, users } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
@@ -113,6 +114,35 @@ export function conversationActor(
   };
 }
 
+/** 닫힌 세션 하나를 세션 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 열려 있으면 409. 권한은 부르는 쪽(다시 열 수 있는 사람) */
+export function hideConversation(db: DbOrTx, conversationId: string): void {
+  hideInactiveRow(
+    db,
+    conversations,
+    conversations.closedAt,
+    eq(conversations.id, conversationId),
+    "conversation not found",
+  );
+}
+
+/**
+ * 그 채널의 닫힌 세션 모두 지우기 — createdByUserId 를 주면 그 사람이 만든 세션만(세션 관리자·admin 이 아닌 사람 — 다시 열 수 있는
+ * 것만 센다). 지운 수
+ */
+export function hideClosedConversations(db: DbOrTx, channelId: string, createdByUserId?: string): number {
+  return hideAllInactive(
+    db,
+    conversations,
+    conversations.closedAt,
+    and(
+      eq(conversations.channelId, channelId),
+      createdByUserId === undefined
+        ? undefined
+        : and(eq(conversations.createdByType, "user"), eq(conversations.createdById, createdByUserId)),
+    )!,
+  );
+}
+
 /**
  * 제목 바꾸기 — title_source 는 user 가 된다. 닫힌 대화도 바꾼다(정리는 쓰기가 아니다), 보관한 채널이면 CHANNEL_ARCHIVED. 같은 제목이면
  * 이벤트 없이 그대로
@@ -162,7 +192,10 @@ export async function setConversationClosed(
   const changed = db
     .update(conversations)
     .set(
-      input.closed ? { closedAt: new Date(), closedBy: input.byUserId } : { closedAt: null, closedBy: null },
+      // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2)
+      input.closed
+        ? { closedAt: new Date(), closedBy: input.byUserId }
+        : { closedAt: null, closedBy: null, hiddenAt: null },
     )
     .where(
       and(
@@ -226,7 +259,10 @@ export function listConversations(
   const rows = db
     .select({ row: conversations, activity })
     .from(conversations)
-    .where(and(eq(conversations.channelId, channelId), status, titleMatch, after))
+    // 목록에서 지운 세션은 뺀다 — 링크(GET /conversations/:id)로는 그대로 열린다(비활성 항목 숨김 스펙 4.3)
+    .where(
+      and(eq(conversations.channelId, channelId), isNull(conversations.hiddenAt), status, titleMatch, after),
+    )
     .orderBy(desc(activity), desc(conversations.id))
     .limit(limit + 1)
     .all();

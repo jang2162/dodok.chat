@@ -18,6 +18,7 @@ import type { z } from "zod";
 import {
   linkedConversationIds,
   readableChannelSqlFor,
+  isChannelHidden,
   readableConversationSqlFor,
   unreadableError,
 } from "../../auth/channel-access";
@@ -188,7 +189,8 @@ function without(raw: Record<string, unknown>, ...keys: string[]): Record<string
 
 function channelOf(ctx: HandlerContext, channelId: string): ChannelRecord {
   const channel = getChannel(ctx.db, channelId, ctx.workspaceId);
-  if (!channel) throw apiError("NOT_FOUND", "channel not found");
+  // 목록에서 지운 채널은 없는 채널과 같다(비활성 항목 숨김 스펙 4.3)
+  if (!channel || isChannelHidden(ctx.db, channelId)) throw apiError("NOT_FOUND", "channel not found");
   return channel;
 }
 

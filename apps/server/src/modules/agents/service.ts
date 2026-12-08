@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import type { Db, DbOrTx } from "../../db/client";
+import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import {
   agentSessions,
   agents,
@@ -190,6 +191,7 @@ function toApiAgent(
   const projectLabel = projectDisplay(project);
   return {
     ...agent,
+    ...(row.hiddenAt === null ? {} : { hiddenAt: row.hiddenAt.toISOString() }),
     ...(token
       ? {
           runner: {
@@ -750,9 +752,10 @@ export function restoreAgent(
     if (archived?.runnerProjectId && isArchivedWorktree(tx, archived.runnerProjectId))
       throw apiError("CONFLICT", RUNNER_AGENT_ARCHIVED_WORKTREE, { field: "runnerProjectId" });
     if (archived?.runnerProjectId) assertNotArchiving(archived.runnerProjectId);
+    // 되살린 에이전트는 보관 목록의 「지우기」 표시도 비운다 — 다시 보관하면 다시 보여야 한다(비활성 항목 숨김 스펙 4.2)
     const row = tx
       .update(agents)
-      .set({ archivedAt: null })
+      .set({ archivedAt: null, hiddenAt: null })
       .where(and(eq(agents.id, id), eq(agents.workspaceId, workspaceId), isNotNull(agents.archivedAt)))
       .returning()
       .get();
@@ -767,6 +770,28 @@ export function restoreAgent(
     const autoRespondOffChannelIds = row === undefined ? [] : clearContestedAutoRespond(tx, id);
     return { agent: apiAgent(tx, current), autoRespondOffChannelIds };
   });
+}
+
+/** 보관한 에이전트 하나를 보관 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409 */
+export function hideAgent(db: DbOrTx, id: string, workspaceId: string): void {
+  hideInactiveRow(
+    db,
+    agents,
+    agents.archivedAt,
+    and(eq(agents.id, id), eq(agents.workspaceId, workspaceId))!,
+    "agent not found",
+  );
+}
+
+/** 보관한 에이전트 모두 지우기 — ids 를 주면 그 안에서만(부르는 사람이 다룰 수 있는 것). 지운 수 */
+export function hideArchivedAgents(db: DbOrTx, workspaceId: string, ids?: readonly string[]): number {
+  if (ids !== undefined && ids.length === 0) return 0;
+  return hideAllInactive(
+    db,
+    agents,
+    agents.archivedAt,
+    and(eq(agents.workspaceId, workspaceId), ids === undefined ? undefined : inArray(agents.id, [...ids]))!,
+  );
 }
 
 /** 그 에이전트가 자동 응답을 켠 채널 가운데 살아 있는 다른 에이전트도 켠 채널에서 그 에이전트의 자동 응답을 끄고 채널 id 를 돌려준다 */

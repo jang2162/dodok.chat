@@ -69,6 +69,8 @@ import {
   createProject,
   createWorktreeProject,
   getProject,
+  hideArchivedProjects,
+  hideProject,
   listProjects,
   moveProject,
   renameProject,
@@ -616,6 +618,24 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     manageProject(request, id);
     const body = parseBody(ArchiveRunnerProjectBody, request.body ?? {});
     return { project: await archiveRunnerProjectAndNotify(ctx, id, body.keepFolder === true) };
+  });
+
+  /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 그 러너의 주인·admin 이상(보관과 같다). 보관한 프로젝트만(살아 있으면 409) */
+  fastify.post("/api/v1/runner-projects/:id/hide", { preHandler: session }, async (request) => {
+    const { id } = parseParams(ProjectParams, request.params);
+    manageProject(request, id);
+    hideProject(ctx.db, ctx.workspaceId, id);
+    connectionsChanged();
+    return { ok: true };
+  });
+
+  /** 그 러너의 보관한 프로젝트 모두 지우기 */
+  fastify.post("/api/v1/runners/:id/projects/hide-inactive", { preHandler: session }, async (request) => {
+    const { id } = parseParams(RunnerParams, request.params);
+    manageRunner(request, id);
+    const hidden = hideArchivedProjects(ctx.db, ctx.workspaceId, id);
+    if (hidden > 0) connectionsChanged();
+    return { hidden };
   });
 
   /** 확인 — 그 러너의 project.check 결과 그대로(쓸 수 없는 자리도 200 — ok:false 와 사유) */

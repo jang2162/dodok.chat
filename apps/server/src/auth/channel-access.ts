@@ -1,5 +1,5 @@
 import { findConversationLinks, type RunTriggerKind } from "@dodok/shared";
-import { and, eq, inArray, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import type { DbOrTx } from "../db/client";
 import { channelMembers, channels, conversations, messages, runs } from "../db/schema.sqlite";
 import { apiError, type HttpError } from "../http/errors";
@@ -40,12 +40,29 @@ function isHumanParticipant(db: DbOrTx, channelId: string, userId: string): bool
  * 일반 채널만 읽는다
  */
 export function canReadChannel(db: DbOrTx, viewer: { userId: string }, channel: ChannelAccessFacts): boolean {
+  if (isChannelHidden(db, channel.id)) return false;
   if (channel.kind === "channel") return true;
   if (viewer.userId === "") return false;
   if (channel.kind === "dm") return channel.dmOwnerId === viewer.userId;
   if (membersOnly(channel)) return isHumanParticipant(db, channel.id, viewer.userId);
   return false;
 }
+
+/**
+ * 목록에서 지운 채널인가(비활성 항목 숨김 스펙 4.3) — 지운 채널은 누구에게나 못 읽는 채널이다: 링크·검색·파일함·wire·제어 도구 모두
+ * 없는 채널과 같다. 행·메시지·첨부는 DB 에 남는다. 없는 채널은 false
+ */
+export function isChannelHidden(db: DbOrTx, channelId: string): boolean {
+  const row = db
+    .select({ hiddenAt: channels.hiddenAt })
+    .from(channels)
+    .where(eq(channels.id, channelId))
+    .get();
+  return row?.hiddenAt != null;
+}
+
+/** 지운 채널을 빼는 조건 — 읽기 범위 SQL 이 모두 이것과 and 로 묶인다 */
+const notHiddenSql: SQL = isNull(channels.hiddenAt);
 
 /** channels 행이 userId 의 사람 참여자 행을 가진 참여자 전용 채널인가 — readableChannelSql·readableChannelSqlFor 가 같이 쓴다 */
 function participantSql(userId: string): SQL {
@@ -57,10 +74,13 @@ function participantSql(userId: string): SQL {
 
 /** 목록 쿼리의 WHERE 에 and 로 붙인다 — 결과를 뽑은 뒤 거르면 페이지·커서·개수가 남의 DM 을 센다(스펙 4장) */
 export function readableChannelSql(userId: string): SQL {
-  return or(
-    eq(channels.kind, "channel"),
-    and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId)),
-    participantSql(userId),
+  return and(
+    notHiddenSql,
+    or(
+      eq(channels.kind, "channel"),
+      and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId)),
+      participantSql(userId),
+    ),
   )!;
 }
 
@@ -81,15 +101,18 @@ export function readableChannelSqlFor(principal: {
 }): SQL {
   const userId = principal.userId ?? "";
   if (principal.via === "pat") return readableChannelSql(userId);
-  if (principal.runId === undefined) return eq(channels.kind, "channel");
+  if (principal.runId === undefined) return and(notHiddenSql, eq(channels.kind, "channel"))!;
   const runAgent = sql`(SELECT ${runs.agentId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`;
-  return or(
-    eq(channels.kind, "channel"),
-    and(
-      eq(channels.id, sql`(SELECT ${runs.channelId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`),
-      or(
-        and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId), eq(channels.dmAgentId, runAgent)),
-        and(participantSql(userId), directAgentSql(runAgent)),
+  return and(
+    notHiddenSql,
+    or(
+      eq(channels.kind, "channel"),
+      and(
+        eq(channels.id, sql`(SELECT ${runs.channelId} FROM ${runs} WHERE ${runs.id} = ${principal.runId})`),
+        or(
+          and(eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId), eq(channels.dmAgentId, runAgent)),
+          and(participantSql(userId), directAgentSql(runAgent)),
+        ),
       ),
     ),
   )!;

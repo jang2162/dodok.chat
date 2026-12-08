@@ -41,7 +41,13 @@ import { gatewayUpdateKey, type RemoteUpdates, sendUpdate } from "../connections
 import type { PluginFile } from "../setup/plugin-file";
 import type { LatestPluginRelease } from "../setup/plugin-latest";
 import { npmGate } from "../setup/status";
-import { issueBridgeToken, listBridgeTokens, revokeBridgeToken } from "../setup/tokens";
+import {
+  hideBridgeToken,
+  hideRevokedBridgeTokens,
+  issueBridgeToken,
+  listBridgeTokens,
+  revokeBridgeToken,
+} from "../setup/tokens";
 import { canReadConnection, isOwner } from "../connections/owner";
 import {
   approveGateway,
@@ -295,6 +301,21 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     };
     // 원문을 되살릴 수 있는 캐시(브라우저·프록시)에 남기지 않는다(설정 마법사 Review Focus 3)
     return reply.status(201).header("cache-control", "no-store").send(result);
+  });
+
+  /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 폐기할 수 있는 사람(그 Gateway 의 주인·admin 이상). 폐기한 토큰만(아니면 409) */
+  fastify.post("/api/v1/gateways/:id/bridge-tokens/:tokenId/hide", session, async (request) => {
+    const { id, tokenId } = parseParams(TokenParams, request.params);
+    manageable(request, id);
+    hideBridgeToken(ctx.db, ctx.workspaceId, id, tokenId);
+    return { ok: true };
+  });
+
+  /** 그 Gateway 의 폐기한 토큰 모두 지우기 */
+  fastify.post("/api/v1/gateways/:id/bridge-tokens/hide-inactive", session, async (request) => {
+    const { id } = parseParams(GatewayParams, request.params);
+    manageable(request, id);
+    return { hidden: hideRevokedBridgeTokens(ctx.db, ctx.workspaceId, id) };
   });
 
   fastify.delete("/api/v1/gateways/:id/bridge-tokens/:tokenId", session, async (request, reply) => {

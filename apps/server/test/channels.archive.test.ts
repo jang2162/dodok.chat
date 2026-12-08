@@ -7,6 +7,7 @@ import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   type Channel,
   dodokSessionKey,
+  type FileList,
   type Message,
   type OutboundMessage,
   type SearchHit,
@@ -758,5 +759,124 @@ describe("보관과 런(계획 판정 PC2)", () => {
     expect(sessionRows()).toEqual(before);
     const { sessionKey } = (before as Array<{ sessionKey: string }>)[0] ?? { sessionKey: "" };
     expect(runs()[1]?.sessionKey).toBe(sessionKey);
+  });
+});
+
+describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
+  const hide = (
+    inject: Awaited<ReturnType<typeof setup>>["inject"],
+    id: string,
+    h?: Record<string, string>,
+  ) => inject("POST", `/api/v1/channels/${id}/hide`, undefined, h);
+
+  it("보관한 채널만 지운다 — 200·두 목록에서 빠짐, 살아 있으면 409, member 403, 없는 id 404, 다시 지우면 404", async () => {
+    const { app, inject, channel, archive } = await setup();
+    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    expect((await hide(inject, channel.id)).statusCode).toBe(409);
+    await archive();
+    expect((await hide(inject, channel.id, member)).statusCode).toBe(403);
+    expect((await hide(inject, uuid())).statusCode).toBe(404);
+    const res = await hide(inject, channel.id);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ ok: true });
+    const archived = (await inject("GET", "/api/v1/channels?archived=1")).json().channels as Channel[];
+    expect(archived.map((c) => c.id)).not.toContain(channel.id);
+    expect((await hide(inject, channel.id)).statusCode).toBe(404);
+  });
+
+  it("모두 지우기는 그 순간 보관한 일반 채널만 세어 지우고 살아 있는 채널은 그대로 — member 403", async () => {
+    const { app, inject, archive } = await setup();
+    const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
+    const second = createChannel(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: app.ownerUserId,
+      name: "two",
+    });
+    const live = createChannel(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: app.ownerUserId,
+      name: "live",
+    });
+    await archive();
+    await archive(second.id);
+    expect((await inject("POST", "/api/v1/channels/hide-inactive", undefined, member)).statusCode).toBe(403);
+    const res = await inject("POST", "/api/v1/channels/hide-inactive");
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ hidden: 2 });
+    expect((await inject("POST", "/api/v1/channels/hide-inactive")).json()).toEqual({ hidden: 0 });
+    const liveIds = ((await inject("GET", "/api/v1/channels")).json().channels as Channel[]).map((c) => c.id);
+    expect(liveIds).toContain(live.id);
+    expect((await inject("GET", "/api/v1/channels?archived=1")).json().channels).toEqual([]);
+  });
+
+  it("[Review Focus 2] 지운 채널은 누구에게나 없는 채널 — 채널·메시지·첨부·wire·보관 해제 404, 검색·파일함에서 빠진다. 다른 채널은 그대로", async () => {
+    const { app, token, headers, inject, channel, archive } = await setup();
+    const live = createChannel(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: app.ownerUserId,
+      name: "live",
+    });
+    const upload = async (channelId: string) =>
+      (
+        await app.fastify.inject({
+          method: "POST",
+          url: `/api/v1/attachments?channelId=${channelId}`,
+          headers: { ...headers, "content-type": "image/png" },
+          payload: makePng(4, 4),
+        })
+      ).json() as { id: string };
+    const post = async (channelId: string, bodyMd: string, clientMsgId: string) => {
+      const attachment = await upload(channelId);
+      const message = createUserMessage(app.db, app.bus, {
+        conversationId: channelConversation(app.db, channelId),
+        authorId: app.ownerUserId,
+        bodyMd,
+        clientMsgId,
+        attachments: [attachment.id],
+      });
+      return { message, attachment };
+    };
+    const hidden = await post(channel.id, "배포 일정 숨김", "hidden-1");
+    const kept = await post(live.id, "배포 일정 남김", "live-1");
+    await archive();
+    expect((await hide(inject, channel.id)).statusCode).toBe(200);
+
+    expect((await inject("GET", `/api/v1/channels/${channel.id}`)).statusCode).toBe(404);
+    expect((await inject("GET", `/api/v1/channels/${channel.id}/members`)).statusCode).toBe(404);
+    expect((await inject("GET", `/api/v1/channels/${channel.id}/conversations`)).statusCode).toBe(404);
+    const session = `/api/v1/conversations/${hidden.message.conversationId}`;
+    expect((await inject("GET", session)).statusCode).toBe(404);
+    expect((await inject("GET", `${session}/messages`)).statusCode).toBe(404);
+    expect((await inject("GET", `/api/v1/attachments/${hidden.attachment.id}`)).statusCode).toBe(404);
+    expect((await inject("POST", `/api/v1/channels/${channel.id}/unarchive`)).statusCode).toBe(404);
+    expect(() => assertChannelWritable(app.db, channel.id, app.workspaceId)).toThrow(/channel not found/);
+
+    for (const q of ["배포", "배포 일정"]) {
+      const hits = (await inject("GET", `/api/v1/search?q=${encodeURIComponent(q)}`)).json()
+        .hits as SearchHit[];
+      expect(hits.map((h) => h.channelId)).toEqual([live.id]);
+    }
+    const files = (await inject("GET", "/api/v1/attachments")).json() as FileList;
+    expect(files.items.map((f) => f.attachment.id)).toEqual([kept.attachment.id]);
+    expect((await inject("GET", `/api/v1/attachments?channelId=${channel.id}`)).statusCode).toBe(404);
+
+    // 다른 채널은 그대로다
+    expect((await inject("GET", `/api/v1/channels/${live.id}`)).statusCode).toBe(200);
+    expect(
+      (await inject("GET", `/api/v1/conversations/${kept.message.conversationId}/messages`)).statusCode,
+    ).toBe(200);
+    expect((await inject("GET", `/api/v1/attachments/${kept.attachment.id}`)).statusCode).toBe(200);
+
+    await app.fastify.listen({ host: "127.0.0.1", port: 0 });
+    const socket = await connectWire(app, token);
+    try {
+      expect(await socket.emitWithAck("channel.subscribe", { channelId: channel.id })).toMatchObject({
+        ok: false,
+        error: { code: "NOT_FOUND" },
+      });
+      expect((await socket.emitWithAck("channel.subscribe", { channelId: live.id })).ok).toBe(true);
+    } finally {
+      socket.close();
+    }
   });
 });

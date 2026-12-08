@@ -8,6 +8,7 @@ import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "../../db/client";
+import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import { runnerTokens } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 
@@ -123,7 +124,7 @@ export function verifyRunnerTokenDb(
   return { tokenId: row.id, label: row.label };
 }
 
-/** 폐기된 것까지, 새것부터. connectedTokenIds 는 지금 붙은 러너들의 토큰 id */
+/** 폐기된 것까지, 새것부터 — 목록에서 지운 것은 뺀다(비활성 항목 숨김 스펙 4.3). connectedTokenIds 는 지금 붙은 러너들의 토큰 id */
 export function listRunnerTokens(
   db: Db,
   workspaceId: string,
@@ -132,7 +133,7 @@ export function listRunnerTokens(
   return db
     .select()
     .from(runnerTokens)
-    .where(eq(runnerTokens.workspaceId, workspaceId))
+    .where(and(eq(runnerTokens.workspaceId, workspaceId), isNull(runnerTokens.hiddenAt)))
     .orderBy(desc(runnerTokens.createdAt), desc(runnerTokens.id))
     .all()
     .map((row) => toRecord(row, connectedTokenIds.has(row.id)));
@@ -145,6 +146,30 @@ export function revokeRunnerToken(db: Db, workspaceId: string, id: string, now =
   if (!row) return false;
   if (row.revokedAt === null) db.update(runnerTokens).set({ revokedAt: now }).where(where).run();
   return true;
+}
+
+/** 폐기한 러너 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 폐기하지 않았으면 409 */
+export function hideRunnerToken(db: Db, workspaceId: string, id: string): void {
+  hideInactiveRow(
+    db,
+    runnerTokens,
+    runnerTokens.revokedAt,
+    and(eq(runnerTokens.id, id), eq(runnerTokens.workspaceId, workspaceId))!,
+    "runner token not found",
+  );
+}
+
+/** 폐기한 러너 모두 지우기 — ownerUserId 를 주면 그 사람이 주인인 것만(member). 지운 수 */
+export function hideRevokedRunnerTokens(db: Db, workspaceId: string, ownerUserId?: string): number {
+  return hideAllInactive(
+    db,
+    runnerTokens,
+    runnerTokens.revokedAt,
+    and(
+      eq(runnerTokens.workspaceId, workspaceId),
+      ownerUserId === undefined ? undefined : eq(runnerTokens.ownerUserId, ownerUserId),
+    )!,
+  );
 }
 
 /** 폐기되지 않은 토큰 수 — 어댑터 상태의 runners.tokens */

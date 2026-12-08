@@ -38,7 +38,7 @@ import {
 } from "../src/modules/gateways/service";
 import { type FakeGateway, startFakeGateway } from "./fakes/fake-gateway";
 import { type FakePlugin, startFakePlugin } from "./fakes/fake-plugin";
-import { bootTestApp, login, noExternalPush, plentyOfDisk } from "./helpers/app";
+import { bootTestApp, login, noExternalPush, plentyOfDisk, userWithRole } from "./helpers/app";
 import { newTestDb } from "./helpers/db";
 import { testEnv } from "./helpers/env";
 import { openclawOf, openclawStatus } from "./helpers/openclaw";
@@ -362,6 +362,50 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
     expect(live.adapter.calls.upsertGateway).toEqual([
       { id, name: "사무실", url: "ws://gw:1", token: SHARED_TOKEN, enabled: true },
     ]);
+  });
+
+  it("목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 폐기한 브리지 토큰만, 그 Gateway 목록에서 빠지고 다른 Gateway 경로·member 는 막힌다 [Review Focus 5]", async () => {
+    const live = await bootFake();
+    const gatewayOf = async (name: string) =>
+      GatewaySummary.parse(
+        (await api(live, "POST", "/gateways", { name, url: `ws://${name}:1`, token: "t" })).json(),
+      );
+    const a = await gatewayOf("hide-a");
+    const b = await gatewayOf("hide-b");
+    const issue = async () =>
+      IssueBridgeTokenResult.parse(
+        (await api(live, "POST", `/gateways/${a.id}/bridge-tokens`, { label: "x" })).json(),
+      ).record.id;
+    const [kept, gone, gone2] = [await issue(), await issue(), await issue()];
+    const hide = (gatewayId: string, tokenId: string) =>
+      api(live, "POST", `/gateways/${gatewayId}/bridge-tokens/${tokenId}/hide`);
+    expect((await hide(a.id, kept)).statusCode).toBe(409);
+    for (const id of [gone, gone2]) await api(live, "DELETE", `/gateways/${a.id}/bridge-tokens/${id}`);
+    expect((await hide(b.id, gone)).statusCode).toBe(404);
+    const member = { authorization: `Bearer ${(await userWithRole(live.app, "mo", "member")).token}` };
+    expect(
+      (await api({ app: live.app, headers: member }, "POST", `/gateways/${a.id}/bridge-tokens/${gone}/hide`))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await api({ app: live.app, headers: member }, "POST", `/gateways/${a.id}/bridge-tokens/hide-inactive`))
+        .statusCode,
+    ).toBe(403);
+    const ok = await hide(a.id, gone);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toEqual({ ok: true });
+    const ids = async () =>
+      (
+        (await api(live, "GET", `/gateways/${a.id}/bridge-tokens`)).json() as { tokens: BridgeTokenRecord[] }
+      ).tokens.map((t) => t.id);
+    expect((await ids()).sort()).toEqual([kept, gone2].sort());
+    expect((await api(live, "POST", `/gateways/${b.id}/bridge-tokens/hide-inactive`)).json()).toEqual({
+      hidden: 0,
+    });
+    expect((await api(live, "POST", `/gateways/${a.id}/bridge-tokens/hide-inactive`)).json()).toEqual({
+      hidden: 1,
+    });
+    expect(await ids()).toEqual([kept]);
   });
 
   // FakeAdapter 는 upsertGateway 에 setup 이벤트를 내지 않는다 — 알림은 라우트가 낸 것뿐이다
