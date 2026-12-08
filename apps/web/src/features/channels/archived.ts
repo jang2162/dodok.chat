@@ -33,6 +33,23 @@ export function applyChannel(qc: QueryClient, channel: Channel): void {
 }
 
 /**
+ * 목록에서 지운 채널(wire `channel.hidden` — 비활성 항목 숨김 스펙 4.3)을 캐시 셋에서 뺀다. 누구에게나 없는 채널이 됐다 — 되살아나지
+ * 않는다. 보지 않는 상세 캐시는 지우고, 지금 보는 상세는 비우고 다시 받는다(404 로 채널 화면이 「찾을 수 없음」이 된다). 목록을 아직 안
+ * 받았으면 만들지 않는다
+ */
+export function forgetChannels(qc: QueryClient, channelIds: readonly string[]): void {
+  const gone = new Set(channelIds);
+  const drop = (list: Channel[] | undefined) => list && list.filter((c) => !gone.has(c.id));
+  qc.setQueryData<Channel[]>(qk.channels, drop);
+  qc.setQueryData<Channel[]>(qk.archivedChannels, drop);
+  for (const id of gone) {
+    qc.removeQueries({ queryKey: qk.channel(id), exact: true, type: "inactive" });
+    // invalidate 는 실패해도 옛 데이터를 남겨 화면이 그대로다 — 비우고 다시 받는다
+    void qc.resetQueries({ queryKey: qk.channel(id), exact: true });
+  }
+}
+
+/**
  * 서버가 409 `CHANNEL_ARCHIVED` 로 거절했다 — 이 탭은 아직 보관을 모른다(`channel.updated` 를 끊긴 사이에 놓쳤거나 이벤트보다 먼저 보냈다).
  * 채널을 다시 받아 화면을 읽기 전용으로 바꾼다. 사이드바 목록도 다시 받는다 — 보관한 채널이 빠진다
  */

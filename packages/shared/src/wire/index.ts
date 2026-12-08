@@ -208,6 +208,9 @@ export interface ServerToClientEvents {
   "channel.created": (p: { channel: Channel }) => void; // workspace 룸 — 채널 룸에는 아직 아무도 없다
   "channel.updated": (p: { channel: Channel }) => void; // workspace 룸 — 보관·보관 해제가 다른 탭의 사이드바에도 닿게
   "channel.member.changed": (p: { channelId: Id; members: ChannelMember[] }) => void;
+  // workspace 룸 — 목록에서 지운 채널(비활성 항목 숨김 스펙 4.3). 누구에게나 없는 채널이 됐다: 받은 쪽은 캐시·목록에서 뺀다.
+  // 그 채널 룸의 소켓은 서버가 먼저 내보낸다(채널 구독이 끝난다)
+  "channel.hidden": (p: { channelIds: Id[] }) => void;
   "conversation.created": (p: { conversation: Conversation }) => void; // 채널 룸
   "conversation.updated": (p: { conversation: Conversation }) => void; // 채널 룸 — 제목·닫기·다시 열기
   // 채널 룸 — 러너 에이전트의 세션 설정을 누가 바꿨다(세션 설정 스펙 5.2). 받은 쪽은 그 줄을 갈아 끼운다

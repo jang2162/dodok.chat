@@ -6,7 +6,7 @@ import {
   type OpsStatus,
   type SetupStatus,
 } from "@dodok/shared";
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, QueryObserver } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AdapterStatusResponse, qk } from "@/api/queries";
@@ -962,6 +962,50 @@ describe("캐시 패치", () => {
   it("channel.updated 보관: 보관 목록을 아직 안 받았으면 만들지 않는다", () => {
     const { fake, queryClient } = setup();
     fake.serverEmit("channel.updated", { channel: channel({ archivedAt: "2027-01-16T00:00:00.000Z" }) });
+    expect(queryClient.getQueryData(qk.archivedChannels)).toBeUndefined();
+  });
+
+  it("channel.hidden: 보관 목록·사이드바 목록에서 빼고, 보지 않는 상세 캐시는 지우고 보고 있는 상세는 비우고 다시 받는다", () => {
+    const { fake, queryClient } = setup();
+    const CH3 = uid(77);
+    const archivedAt = "2027-01-16T00:00:00.000Z";
+    const live = channel({ id: CH2, name: "random" });
+    // CH 는 보관을 놓친 탭이라 사이드바에 아직 남아 있다
+    queryClient.setQueryData(qk.channels, [channel(), live]);
+    queryClient.setQueryData(qk.archivedChannels, [
+      channel({ archivedAt }),
+      channel({ id: CH3, name: "old", archivedAt }),
+    ]);
+    queryClient.setQueryData(qk.channel(CH), channel({ archivedAt }));
+    queryClient.setQueryData(qk.channel(CH2), live);
+    // 지운 채널을 지금 보고 있는 화면 — 옛 데이터를 비우고 다시 받아 「찾을 수 없음」으로 바뀐다
+    queryClient.setQueryData(qk.channel(CH3), channel({ id: CH3, name: "old", archivedAt }));
+    const viewing = new QueryObserver(queryClient, {
+      queryKey: qk.channel(CH3),
+      queryFn: () => new Promise<Channel>(() => undefined),
+      staleTime: Infinity,
+    });
+    const unsubscribe = viewing.subscribe(() => undefined);
+    try {
+      fake.serverEmit("channel.hidden", { channelIds: [CH, CH3] });
+
+      expect(queryClient.getQueryData<Channel[]>(qk.archivedChannels)).toEqual([]);
+      expect(queryClient.getQueryData<Channel[]>(qk.channels)?.map((c) => c.id)).toEqual([CH2]);
+      expect(queryClient.getQueryState(qk.channel(CH))).toBeUndefined();
+      expect(queryClient.getQueryState(qk.channel(CH3))).toMatchObject({
+        data: undefined,
+        fetchStatus: "fetching",
+      });
+      expect(queryClient.getQueryData<Channel>(qk.channel(CH2))).toEqual(live);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("channel.hidden: 목록을 아직 안 받았으면 만들지 않는다", () => {
+    const { fake, queryClient } = setup();
+    fake.serverEmit("channel.hidden", { channelIds: [CH] });
+    expect(queryClient.getQueryData(qk.channels)).toBeUndefined();
     expect(queryClient.getQueryData(qk.archivedChannels)).toBeUndefined();
   });
 

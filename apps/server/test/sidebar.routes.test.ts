@@ -135,6 +135,49 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
     }
   });
 
+  it("목록에서 지운 채널 id 는 없는 채널과 같다 — PUT 은 걷어 저장하고, 지우기 전에 저장한 배치도 GET 이 빼고 준다", async () => {
+    const hidden = newChannel(app).id;
+    const [a, b, c, d] = [newChannel(app).id, newChannel(app).id, newChannel(app).id, newChannel(app).id];
+    // 걷힌 자리의 앞뒤 순서와 다른 섹션은 그대로 남아야 한다
+    expect(
+      (
+        await put(
+          layoutOf([
+            [a, hidden, b],
+            [c, d],
+          ]),
+        )
+      ).statusCode,
+    ).toBe(200);
+    app.db
+      .update(channels)
+      .set({ archivedAt: new Date(), hiddenAt: new Date() })
+      .where(eq(channels.id, hidden))
+      .run();
+    const itemsOf = (layout: SidebarLayout) => layout.sections.map((s) => s.items);
+    // 지우기 전에 저장한 배치 — 읽을 때 뺀다
+    expect(itemsOf((await get()).json())).toEqual([
+      [a, b],
+      [c, d],
+    ]);
+    // 지운 뒤의 저장 — 유효한 id 로 보지 않는다
+    const res = await put(
+      layoutOf([
+        [b, a],
+        [d, hidden, c],
+      ]),
+    );
+    expect(res.statusCode).toBe(200);
+    expect(itemsOf(res.json())).toEqual([
+      [b, a],
+      [d, c],
+    ]);
+    expect(itemsOf(getSidebarLayout(app.db, app.ownerUserId))).toEqual([
+      [b, a],
+      [d, c],
+    ]);
+  });
+
   it("상한 위반은 400 VALIDATION — 51개 섹션·41자 이름·두 섹션에 같은 채널", async () => {
     const c = newChannel(app).id;
     for (const bad of [

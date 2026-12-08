@@ -329,14 +329,20 @@ export function hideChannel(db: DbOrTx, id: string, workspaceId: string): void {
   );
 }
 
-/** 보관한 일반 채널을 모두 목록에서 지운다 — 지운 수 */
-export function hideArchivedChannels(db: DbOrTx, workspaceId: string): number {
-  return hideAllInactive(
-    db,
-    channels,
-    channels.archivedAt,
-    and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"))!,
-  );
+/**
+ * 보관한 일반 채널을 모두 목록에서 지운다 — 지운 채널 id(알림·룸 비우기가 쓴다). 고르기와 지우기는 같은 동기 구간이라 그 사이에 보관이
+ * 바뀌지 않는다
+ */
+export function hideArchivedChannels(db: DbOrTx, workspaceId: string): string[] {
+  const scope = and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"))!;
+  const ids = db
+    .select({ id: channels.id })
+    .from(channels)
+    .where(and(scope, isNotNull(channels.archivedAt), isNull(channels.hiddenAt)))
+    .all()
+    .map((r) => r.id);
+  hideAllInactive(db, channels, channels.archivedAt, scope);
+  return ids;
 }
 
 /** 멤버는 채널과 같은 워크스페이스의 사용자(membership 이 있는)·에이전트여야 한다. autoRespond=true 가 둘 이상이 되면 저장하고 경고한다. */
