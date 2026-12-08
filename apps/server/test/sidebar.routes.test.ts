@@ -135,6 +135,24 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
     }
   });
 
+  it("목록에서 지운 채널 id 는 없는 채널과 같다 — PUT 은 걷어 저장하고, 지우기 전에 저장한 배치도 GET 이 빼고 준다", async () => {
+    const hidden = newChannel(app).id;
+    const kept = newChannel(app).id;
+    expect((await put(layoutOf([[hidden, kept]]))).statusCode).toBe(200);
+    app.db
+      .update(channels)
+      .set({ archivedAt: new Date(), hiddenAt: new Date() })
+      .where(eq(channels.id, hidden))
+      .run();
+    // 지우기 전에 저장한 배치 — 읽을 때 뺀다
+    expect((await get()).json().sections[0].items).toEqual([kept]);
+    // 지운 뒤의 저장 — 유효한 id 로 보지 않는다
+    const res = await put(layoutOf([[kept, hidden]]));
+    expect(res.statusCode).toBe(200);
+    expect(res.json().sections[0].items).toEqual([kept]);
+    expect(getSidebarLayout(app.db, app.ownerUserId).sections[0]?.items).toEqual([kept]);
+  });
+
   it("상한 위반은 400 VALIDATION — 51개 섹션·41자 이름·두 섹션에 같은 채널", async () => {
     const c = newChannel(app).id;
     for (const bad of [
