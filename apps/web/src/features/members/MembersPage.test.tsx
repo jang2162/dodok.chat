@@ -255,6 +255,69 @@ describe("멤버 표", () => {
     expect(within(group).getByRole("button", { name: "@sora 다시 활성화" })).toBeInTheDocument();
   });
 
+  it("비활성 줄의 「지우기」는 확인 없이 POST 한 번 — 줄이 빠지고 초점은 옆 줄의 「지우기」로, 활성 줄에는 없다", async () => {
+    const server = stubMembersServer({
+      members: [
+        OWNER_ROW,
+        { ...ADMIN_ROW, deactivatedAt: DEACTIVATED_AT },
+        { ...MINA_ROW, deactivatedAt: DEACTIVATED_AT },
+      ],
+    });
+    renderRoute("/settings/members");
+    await table();
+    expect(screen.queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 2" }));
+    const group = screen.getByRole("region", { name: "비활성 멤버" });
+    await userEvent.click(within(group).getByRole("button", { name: "@sora 목록에서 지우기" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(within(group).queryByText("@sora")).toBeNull());
+    expect(server.writes()).toEqual([
+      { method: "POST", url: `/api/v1/members/${ADMIN_ID}/hide`, body: undefined },
+    ]);
+    await waitFor(() =>
+      expect(within(group).getByRole("button", { name: "@mina 목록에서 지우기" })).toHaveFocus(),
+    );
+    expect(screen.getByRole("button", { name: "비활성 멤버 1" })).toBeInTheDocument();
+  });
+
+  it("마지막 비활성 줄을 지우면 묶음째 사라진다", async () => {
+    stubMembersServer({ members: [OWNER_ROW, ADMIN_ROW, { ...MINA_ROW, deactivatedAt: DEACTIVATED_AT }] });
+    renderRoute("/settings/members");
+    await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 1" }));
+    await userEvent.click(screen.getByRole("button", { name: "@mina 목록에서 지우기" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "비활성 멤버" })).toBeNull());
+  });
+
+  it("「모두 지우기」는 확인 문구 뒤에만 POST — 손댈 수 없는 줄(admin 이 보는 admin)은 세지 않고 남는다", async () => {
+    const server = stubMembersServer({
+      me: ADMIN_ME,
+      members: [
+        OWNER_ROW,
+        { ...ADMIN_ROW, id: "other-admin", handle: "jun", deactivatedAt: DEACTIVATED_AT },
+        { ...ADMIN_ROW },
+        { ...MINA_ROW, deactivatedAt: DEACTIVATED_AT },
+      ],
+    });
+    renderRoute("/settings/members");
+    await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 2" }));
+    const group = screen.getByRole("region", { name: "비활성 멤버" });
+    expect(within(group).queryByRole("button", { name: "@jun 목록에서 지우기" })).toBeNull();
+    await userEvent.click(within(group).getByRole("button", { name: "모두 지우기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("비활성 1개를 목록에서 지웁니다. 기록은 남습니다");
+    await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(server.writes()).toEqual([]);
+    await userEvent.click(within(group).getByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "모두 지우기" }),
+    );
+    await waitFor(() => expect(within(group).queryByText("@mina")).toBeNull());
+    expect(server.writes()).toEqual([
+      { method: "POST", url: "/api/v1/members/hide-inactive", body: undefined },
+    ]);
+    expect(within(group).getByText("@jun")).toBeInTheDocument();
+  });
+
   it("「재설정 링크」는 만든 링크를 한 번만 보인다 — 「복사했습니다」 뒤에는 어디에도 없다", async () => {
     const server = stubMembersServer();
     const writeText = vi.fn(async (_text: string) => {});

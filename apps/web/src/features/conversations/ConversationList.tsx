@@ -1,7 +1,11 @@
-import type { Conversation } from "@dodok/shared";
+import type { Conversation, ConversationList as ConversationPage } from "@dodok/shared";
+import type { InfiniteData } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { qk } from "@/api/queries";
+import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
+import { useHide } from "@/features/hide/useHide";
 import { cn } from "@/lib/utils";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { Button } from "@/ui/button";
@@ -34,7 +38,9 @@ function ActivityTime({ iso }: { iso: string }) {
  * 「열림/닫힘」 필터, 제목 검색(서버 `q`), 최근 활동순, 지금 세션은 `aria-current`. 「새 세션」은 만들 수 있는 사람에게만(정책·역할 —
  * `useConversationPermissions`). 읽지 않음 점·멘션 배지는 줄마다 읽음 쪽(features/reads)의 그 세션 값을 듣는다 — 현황 전·실패·끊김이면 그리지 않는다. `onPick` 은 항목·「새 세션」을 눌렀을 때 —
  * 시트를 닫으려고. 칸이 떠 있는 동안 새 글로 순서를 올린다(`useConversationActivity`).
- * `byDate` 면(DM — 에이전트 DM 스펙 3.2) 줄을 날짜 묶음(오늘·어제·이번 주·이전)으로 나눠 그린다
+ * `byDate` 면(DM — 에이전트 DM 스펙 3.2) 줄을 날짜 묶음(오늘·어제·이번 주·이전)으로 나눠 그린다.
+ * 「닫힘」에서는 다시 열 수 있는 사람(만든 사람·세션 관리자·admin 이상)의 줄마다 「지우기」, 필터 옆에 「모두 지우기」(비활성 항목 숨김
+ * 스펙 4.4). 「모두 지우기」의 수는 받아 둔 쪽의 줄만 센다 — 서버는 그 채널에서 다룰 수 있는 닫힌 세션을 모두 숨긴다
  */
 export function ConversationList({
   channelId,
@@ -61,8 +67,33 @@ export function ConversationList({
   }, [input, q]);
   const list = useConversationList(channelId, status, q);
   useConversationActivity(channelId);
-  const { canCreate } = useConversationPermissions(channelId);
+  const { canCreate, canManage } = useConversationPermissions(channelId);
   const searchId = useId();
+  const closedButton = useRef<HTMLButtonElement>(null);
+  const focus = useHideFocus(() => closedButton.current);
+  const hiding = useHide({
+    one: (id) => `/conversations/${id}/hide`,
+    all: `/channels/${channelId}/conversations/hide-inactive`,
+    apply: (qc, ids) =>
+      qc.setQueriesData<InfiniteData<ConversationPage>>(
+        { queryKey: qk.channelConversationLists(channelId) },
+        (data) =>
+          data && {
+            ...data,
+            pages: data.pages.map((page) => ({
+              ...page,
+              conversations: page.conversations.filter((c) => !ids.includes(c.id)),
+            })),
+          },
+      ),
+    invalidate: [qk.channelConversationLists(channelId)],
+  });
+  const hideable =
+    status === "closed"
+      ? list.conversations.filter((c) => c.closedAt !== undefined && canManage(c)).map((c) => c.id)
+      : [];
+  const ids = list.conversations.map((c) => c.id);
+  const hide = (id: string) => hiding.hide(id, () => focus.moveAfter(id, ids));
 
   return (
     <nav aria-label="세션 목록" data-testid="conversation-list" className="flex min-h-0 flex-1 flex-col">
@@ -81,19 +112,31 @@ export function ConversationList({
         )}
       </div>
       <div className="flex flex-col gap-2 px-3 py-2">
-        <div role="group" aria-label="세션 상태" className="flex gap-1">
-          {(["open", "closed"] as const).map((s) => (
-            <Button
-              key={s}
-              type="button"
-              size="xs"
-              variant={status === s ? "secondary" : "ghost"}
-              aria-pressed={status === s}
-              onClick={() => setStatus(s)}
-            >
-              {s === "open" ? "열림" : "닫힘"}
-            </Button>
-          ))}
+        <div className="flex items-center gap-1">
+          <div role="group" aria-label="세션 상태" className="flex gap-1">
+            {(["open", "closed"] as const).map((s) => (
+              <Button
+                key={s}
+                ref={s === "closed" ? closedButton : undefined}
+                type="button"
+                size="xs"
+                variant={status === s ? "secondary" : "ghost"}
+                aria-pressed={status === s}
+                onClick={() => setStatus(s)}
+              >
+                {s === "open" ? "열림" : "닫힘"}
+              </Button>
+            ))}
+          </div>
+          {hideable.length > 0 && (
+            <span className="ml-auto">
+              <HideAllButton
+                count={hideable.length}
+                pending={hiding.pending}
+                onHideAll={() => hiding.hideAll(hideable, focus.moveToHead)}
+              />
+            </span>
+          )}
         </div>
         <label htmlFor={searchId} className="sr-only">
           세션 제목 검색
@@ -117,6 +160,7 @@ export function ConversationList({
           conversationId={conversationId}
           onPick={onPick}
           byDate={byDate}
+          hide={{ ids: hideable, pending: hiding.pending, register: focus.register, onHide: hide }}
         />
       </div>
     </nav>
@@ -131,7 +175,9 @@ function ListBody({
   conversationId,
   onPick,
   byDate,
+  hide,
 }: {
+  hide: HideProps;
   list: ReturnType<typeof useConversationList>;
   status: "open" | "closed";
   searching: boolean;
@@ -176,6 +222,7 @@ function ListBody({
           conversation={c}
           current={c.id === conversationId}
           onPick={onPick}
+          hide={hide}
         />
       ))}
     </ul>
@@ -208,22 +255,32 @@ function ListBody({
   );
 }
 
+/** 닫힌 줄의 「지우기」 — 지울 수 있는 줄 id·초점 자리 등록·누르기 */
+type HideProps = {
+  ids: readonly string[];
+  pending: boolean;
+  register: (id: string) => (el: HTMLButtonElement | null) => void;
+  onHide: (id: string) => void;
+};
+
 function ConversationItem({
   channelId,
   conversation,
   current,
   onPick,
+  hide,
 }: {
   channelId: string;
   conversation: Conversation;
   current: boolean;
   onPick?: () => void;
+  hide: HideProps;
 }) {
   const mark = useConversationUnread(conversation.id);
   const unread = mark?.unread === true && !current;
   const mentions = mark?.mentions ?? 0;
   return (
-    <li>
+    <li className="flex items-center gap-0.5">
       <Link
         to="/c/$channelId/s/$conversationId"
         params={{ channelId, conversationId: conversation.id }}
@@ -231,7 +288,7 @@ function ConversationItem({
         data-unread={unread || undefined}
         onClick={onPick}
         className={cn(
-          "flex items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+          "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
           current && "bg-accent",
         )}
       >
@@ -252,6 +309,14 @@ function ConversationItem({
         )}
         <ActivityTime iso={conversation.lastMessageAt ?? conversation.createdAt} />
       </Link>
+      {hide.ids.includes(conversation.id) && (
+        <HideButton
+          name={conversation.title}
+          pending={hide.pending}
+          buttonRef={hide.register(conversation.id)}
+          onHide={() => hide.onHide(conversation.id)}
+        />
+      )}
     </li>
   );
 }

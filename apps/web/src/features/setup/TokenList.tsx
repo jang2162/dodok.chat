@@ -1,5 +1,8 @@
 import type { BridgeTokenRecord, GatewaySetup } from "@dodok/shared";
 import { type RefObject, useRef, useState } from "react";
+import { qk } from "@/api/queries";
+import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
+import { useHide } from "@/features/hide/useHide";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { StatusChip } from "@/features/connections/DetailCard";
 import { Badge } from "@/ui/badge";
@@ -36,7 +39,9 @@ type Step = "confirm" | "last";
 /**
  * 그 Gateway 의 토큰 목록(스펙 「연결 페이지」) — 라벨·`dbt_` + 앞 6자·만든 때·마지막 사용·「지금 접속 중」·폐기됨.
  * 폐기는 확인을 거친다: 접속 중이면 에이전트가 멈춘다고, 활성 토큰이 0개가 되면 한 번 더(`ConfirmDialog` 의 `escalated`).
- * 폐기한 줄에는 「폐기」 버튼이 없어 초점을 돌려줄 자리가 사라진다 — 아래 줄의 「폐기」, 없으면 `issueButton`(「새 토큰 발급」)으로 옮긴다
+ * 폐기한 줄에는 「폐기」 버튼이 없어 초점을 돌려줄 자리가 사라진다 — 아래 줄의 「폐기」, 없으면 `issueButton`(「새 토큰 발급」)으로 옮긴다.
+ * 폐기된 줄에는 「지우기」, 목록 위에 「모두 지우기」(비활성 항목 숨김 스펙 4.4) — 지운 줄이 빠지면 옆 폐기 줄의 「지우기」, 없으면
+ * 「새 토큰 발급」으로
  */
 export function TokenList({
   gatewayId,
@@ -57,6 +62,17 @@ export function TokenList({
   const connectedId = connectedTokenId(tokens, gateway);
   const current = tokens.find((t) => t.id === connectedId);
   const active = tokens.filter((t) => t.revokedAt === null);
+  const revokedIds = tokens.filter((t) => t.revokedAt !== null).map((t) => t.id);
+  const focus = useHideFocus(() => issueButton?.current);
+  const hiding = useHide({
+    one: (id) => `/gateways/${gatewayId}/bridge-tokens/${id}/hide`,
+    all: `/gateways/${gatewayId}/bridge-tokens/hide-inactive`,
+    apply: (qc, ids) =>
+      qc.setQueryData<BridgeTokenRecord[]>([...qk.bridgeTokens, gatewayId], (list) =>
+        list?.filter((t) => !ids.includes(t.id)),
+      ),
+    invalidate: [qk.bridgeTokens],
+  });
 
   function start(token: BridgeTokenRecord, button: HTMLButtonElement) {
     returnFocus.current = button;
@@ -103,6 +119,16 @@ export function TokenList({
 
   return (
     <>
+      {revokedIds.length > 0 && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">폐기됨 {revokedIds.length}</span>
+          <HideAllButton
+            count={revokedIds.length}
+            pending={hiding.pending}
+            onHideAll={() => hiding.hideAll(revokedIds, focus.moveToHead)}
+          />
+        </div>
+      )}
       <ul className="flex flex-col divide-y rounded-md border">
         {tokens.map((token) => {
           const revoked = token.revokedAt !== null;
@@ -148,6 +174,14 @@ export function TokenList({
                 >
                   폐기
                 </Button>
+              )}
+              {revoked && (
+                <HideButton
+                  name={token.label}
+                  pending={hiding.pending}
+                  buttonRef={focus.register(token.id)}
+                  onHide={() => hiding.hide(token.id, () => focus.moveAfter(token.id, revokedIds))}
+                />
               )}
             </li>
           );

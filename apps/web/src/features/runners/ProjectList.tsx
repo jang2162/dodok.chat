@@ -3,7 +3,10 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { ApiRequestError } from "@/api/http";
+import { qk } from "@/api/queries";
 import { OverflowMenu, type OverflowMenuItem } from "@/features/connections/DetailCard";
+import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
+import { useHide } from "@/features/hide/useHide";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -88,7 +91,7 @@ export function ProjectList({
           ))}
         </ul>
       )}
-      {archived.length > 0 && <ArchivedProjects projects={archived} />}
+      {archived.length > 0 && <ArchivedProjects runnerId={runner.id} projects={archived} />}
     </>
   );
 }
@@ -407,28 +410,61 @@ function archiveFailure(err: unknown): { text: string; keepFolder: boolean } {
   return { text: "보관하지 못했습니다 — 다시 시도하세요", keepFolder: false };
 }
 
-/** 보관한 프로젝트 — 이름·자리만. 되돌리는 경로는 없다(같은 자리에 프로젝트를 새로 더한다) */
-function ArchivedProjects({ projects }: { projects: readonly RunnerProject[] }) {
+/**
+ * 보관한 프로젝트 — 이름·자리만. 되돌리는 경로는 없다(같은 자리에 프로젝트를 새로 더한다). 줄마다 「지우기」, 머리에 「모두 지우기」
+ * (비활성 항목 숨김 스펙 4.4) — 이 목록은 그 러너를 관리하는 사람에게만 보인다(ManagedRunner)
+ */
+function ArchivedProjects({ runnerId, projects }: { runnerId: string; projects: readonly RunnerProject[] }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
+  const head = useRef<HTMLButtonElement>(null);
+  const focus = useHideFocus(() => head.current);
+  const hiding = useHide({
+    one: (id) => `/runner-projects/${id}/hide`,
+    all: `/runners/${runnerId}/projects/hide-inactive`,
+    apply: (qc, ids) =>
+      qc.setQueryData<RunnerProject[]>(qk.runnerProjects(runnerId), (list) =>
+        list?.filter((p) => !ids.includes(p.id)),
+      ),
+    invalidate: [qk.runnerProjectsAll],
+  });
+  const ids = projects.map((p) => p.id);
   return (
     <div className="flex flex-col gap-2">
-      <Button
-        variant="ghost"
-        size="sm"
-        className="self-start text-muted-foreground"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ChevronRightIcon aria-hidden className={cn("transition-transform", open && "rotate-90")} />
-        보관한 프로젝트 {projects.length}
-      </Button>
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          ref={head}
+          variant="ghost"
+          size="sm"
+          className="self-start text-muted-foreground"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <ChevronRightIcon aria-hidden className={cn("transition-transform", open && "rotate-90")} />
+          보관한 프로젝트 {projects.length}
+        </Button>
+        {open && (
+          <HideAllButton
+            count={projects.length}
+            pending={hiding.pending}
+            onHideAll={() => hiding.hideAll(ids, focus.moveToHead)}
+          />
+        )}
+      </div>
       {open && (
         <ul id={listId} className="flex flex-col gap-1 pl-2 text-sm text-muted-foreground">
           {projects.map((p) => (
-            <li key={p.id} aria-label={a11yName(p)}>
-              {p.label} · <code className="font-mono text-xs">{projectPlace(p)}</code>
+            <li key={p.id} aria-label={a11yName(p)} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1">
+                {p.label} · <code className="font-mono text-xs">{projectPlace(p)}</code>
+              </span>
+              <HideButton
+                name={a11yName(p)}
+                pending={hiding.pending}
+                buttonRef={focus.register(p.id)}
+                onHide={() => hiding.hide(p.id, () => focus.moveAfter(p.id, ids))}
+              />
             </li>
           ))}
         </ul>

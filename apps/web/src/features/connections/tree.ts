@@ -152,7 +152,8 @@ export function buildConnectionTree(input: TreeInput): ConnectionTree {
   const archived: Agent[] = [];
   for (const agent of input.agents) {
     if (agent.archivedAt !== null) {
-      archived.push(agent);
+      // 목록에서 지운 에이전트는 묶음에도 없다 — 목록 응답에는 작성자 풀이를 위해 hiddenAt 과 함께 남는다(비활성 항목 숨김 스펙 4.3)
+      if (!agent.hiddenAt) archived.push(agent);
       continue;
     }
     const leaf: TreeAgent = { kind: "agent", agent };

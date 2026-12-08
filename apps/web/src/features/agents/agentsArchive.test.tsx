@@ -155,6 +155,59 @@ describe("삭제된 에이전트 묶음", () => {
   });
 });
 
+describe("삭제된 에이전트 지우기(비활성 항목 숨김 스펙 4.4)", () => {
+  const archivedDev = () => ({ ...dev(), archivedAt: ARCHIVED_AT });
+
+  it("admin: 줄마다 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「지우기」로. 살아 있는 줄에는 없다", async () => {
+    const [gone1, gone2] = [archivedDev(), archivedFin()];
+    const server = stubServer({
+      agents: [makeAgent({ providerAgentId: "x", handle: "x", name: "X" }), gone1, gone2],
+    });
+    renderPage(undefined, "admin");
+    const nav = await treeNav();
+    await userEvent.click(await within(nav).findByRole("button", { name: "삭제된 에이전트 2" }));
+    expect(within(nav).getAllByRole("button", { name: /목록에서 지우기/ })).toHaveLength(2);
+    await userEvent.click(within(nav).getByRole("button", { name: "@dev 목록에서 지우기" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(within(nav).queryByRole("link", { name: /Dev 에이전트/ })).toBeNull());
+    expect(server.count("POST", `/api/v1/agents/${gone1.id}/hide`)).toBe(1);
+    await waitFor(() =>
+      expect(within(nav).getByRole("button", { name: "@fin 목록에서 지우기" })).toHaveFocus(),
+    );
+    expect(within(nav).getByRole("button", { name: "삭제된 에이전트 1" })).toBeInTheDocument();
+  });
+
+  it("「모두 지우기」는 확인 뒤에만 POST — 다 지우면 묶음째 사라진다", async () => {
+    const server = stubServer({ agents: [archivedDev(), archivedFin()] });
+    renderPage(undefined, "admin");
+    const nav = await treeNav();
+    await userEvent.click(await within(nav).findByRole("button", { name: "삭제된 에이전트 2" }));
+    await userEvent.click(within(nav).getByRole("button", { name: "모두 지우기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(server.count("POST", "/api/v1/agents/hide-inactive")).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    await waitFor(() => expect(within(nav).queryByRole("button", { name: /^삭제된 에이전트/ })).toBeNull());
+    expect(server.count("POST", "/api/v1/agents/hide-inactive")).toBe(1);
+  });
+
+  it("member(그 연결의 주인이 아님)에게는 「지우기」·「모두 지우기」가 없다", async () => {
+    stubServer({ agents: [dev(), archivedFin()] });
+    renderPage(undefined, "member");
+    const nav = await treeNav();
+    await userEvent.click(await within(nav).findByRole("button", { name: "삭제된 에이전트 1" }));
+    expect(within(nav).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+  });
+
+  it("서버가 hiddenAt 과 함께 준 에이전트는 묶음에 없다", async () => {
+    stubServer({ agents: [dev(), { ...archivedFin(), hiddenAt: ARCHIVED_AT }] });
+    renderPage(undefined, "admin");
+    await within(await treeNav()).findByRole("link", { name: /Dev 에이전트/ });
+    expect(within(await treeNav()).queryByRole("button", { name: /^삭제된 에이전트/ })).toBeNull();
+  });
+});
+
 describe("삭제·되살리기 뒤 초점 — 누른 단추가 사라져도 body 로 떨어지지 않는다", () => {
   it("삭제하면 초점은 트리의 「삭제된 에이전트 N」 묶음 단추로", async () => {
     const agent = dev();

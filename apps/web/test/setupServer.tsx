@@ -260,6 +260,19 @@ export function stubSetupServer(
     if (method === "POST" && gatewayUpdate) return (opts.gatewayUpdate ?? updating)(gatewayUpdate[1] ?? "");
     if (method === "GET" && gatewayUpdate)
       return (opts.gatewayUpdatePreview ?? (() => json(200, { activeRuns: 0 })))(gatewayUpdate[1] ?? "");
+    // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 서버 실물처럼 지운 토큰은 목록 응답에서 빠진다
+    const bridgeHide = /^\/api\/v1\/gateways\/([^/]+)\/bridge-tokens\/(?:hide-inactive|([^/]+)\/hide)$/.exec(
+      url,
+    );
+    if (method === "POST" && bridgeHide) {
+      const list = tokensOf.get(bridgeHide[1] ?? "") ?? [];
+      const gone = list.filter((t) => (bridgeHide[2] ? t.id === bridgeHide[2] : t.revokedAt !== null));
+      tokensOf.set(
+        bridgeHide[1] ?? "",
+        list.filter((t) => !gone.includes(t)),
+      );
+      return json(200, bridgeHide[2] ? { ok: true } : { hidden: gone.length });
+    }
     const bridge = /^\/api\/v1\/gateways\/([^/]+)\/bridge-tokens(?:\/([^/]+))?$/.exec(url);
     if (bridge) {
       const list = tokensOf.get(bridge[1] ?? "") ?? [];

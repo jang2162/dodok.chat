@@ -326,3 +326,81 @@ describe("트리 꼴(연결 재설계 스펙 목표 1)", () => {
     );
   });
 });
+
+describe("폐기한 러너 지우기(비활성 항목 숨김 스펙 4.4)", () => {
+  const hideRoutes = (runners: ReturnType<typeof runnerOf>[]) => (method: string, url: string) => {
+    if (method !== "POST") return undefined;
+    if (url === "/api/v1/setup/runner-tokens/hide-inactive") {
+      const gone = runners.filter((r) => r.revoked);
+      for (const r of gone) runners.splice(runners.indexOf(r), 1);
+      return new Response(JSON.stringify({ hidden: gone.length }), { status: 200 });
+    }
+    const one = /^\/api\/v1\/setup\/runner-tokens\/([^/]+)\/hide$/.exec(url)?.[1];
+    if (!one) return undefined;
+    runners.splice(
+      runners.findIndex((r) => r.id === one),
+      1,
+    );
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+
+  it("owner: 폐기한 러너 줄에만 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 폐기 줄의 「지우기」로", async () => {
+    const runners = [
+      runnerOf(1, { label: "맥북" }),
+      runnerOf(2, { label: "옛 러너", revoked: true, connected: false }),
+      runnerOf(3, { label: "옛 러너2", revoked: true, connected: false }),
+    ];
+    const server = stubConnection({ runners, extra: hideRoutes(runners) });
+    renderConnectionRoute();
+    const nav = await treeNav();
+    await within(nav).findByRole("link", { name: /옛 러너2/ });
+    expect(within(nav).getAllByRole("button", { name: /목록에서 지우기/ })).toHaveLength(2);
+    await userEvent.click(within(nav).getByRole("button", { name: "옛 러너 목록에서 지우기" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(within(nav).queryByRole("link", { name: /^옛 러너 / })).toBeNull());
+    expect(server.count("POST", `/api/v1/setup/runner-tokens/${R2}/hide`)).toBe(1);
+    await waitFor(() =>
+      expect(within(nav).getByRole("button", { name: "옛 러너2 목록에서 지우기" })).toHaveFocus(),
+    );
+  });
+
+  it("owner: 「모두 지우기」는 확인 뒤에만 POST — 폐기한 러너가 다 빠지면 단추도 사라진다", async () => {
+    const runners = [
+      runnerOf(1, { label: "맥북" }),
+      runnerOf(2, { label: "옛 러너", revoked: true, connected: false }),
+    ];
+    const server = stubConnection({ runners, extra: hideRoutes(runners) });
+    renderConnectionRoute();
+    const nav = await treeNav();
+    await userEvent.click(await within(nav).findByRole("button", { name: "모두 지우기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("비활성 1개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(server.count("POST", "/api/v1/setup/runner-tokens/hide-inactive")).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    await waitFor(() => expect(within(nav).queryByRole("link", { name: /옛 러너/ })).toBeNull());
+    expect(server.count("POST", "/api/v1/setup/runner-tokens/hide-inactive")).toBe(1);
+    expect(within(nav).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+  });
+
+  it("member: 남의 폐기한 러너에는 「지우기」가 없다", async () => {
+    memberConnectionsForHide();
+    renderConnectionRoute();
+    const nav = await treeNav();
+    await within(nav).findByRole("link", { name: /옛 러너.*폐기됨/ });
+    expect(within(nav).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+  });
+});
+
+const memberConnectionsForHide = () =>
+  stubConnection({
+    role: "member",
+    meId: ME_ID,
+    connections: {
+      gateways: [],
+      runners: [
+        { id: R2, label: "옛 러너", connected: false, revoked: true, owner: { id: OTHER_ID, name: "주인" } },
+      ],
+      projects: [],
+    },
+  });

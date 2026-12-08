@@ -132,6 +132,20 @@ export function runnersRoutes(
       projects.push(project);
       return json(201, { project });
     }
+    // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 서버 실물처럼 지운 프로젝트는 목록 응답에서 빠진다
+    const hideAll = /^\/api\/v1\/runners\/([^/]+)\/projects\/hide-inactive$/.exec(url);
+    if (hideAll && method === "POST") {
+      const gone = projects.filter((p) => p.runnerId === hideAll[1] && p.archivedAt !== null);
+      for (const p of gone) projects.splice(projects.indexOf(p), 1);
+      return json(200, { hidden: gone.length });
+    }
+    const hideOne = /^\/api\/v1\/runner-projects\/([^/]+)\/hide$/.exec(url);
+    if (hideOne && method === "POST") {
+      const i = projects.findIndex((p) => p.id === hideOne[1]);
+      if (i < 0) return json(404, { code: "NOT_FOUND", message: "project not found" });
+      projects.splice(i, 1);
+      return json(200, { ok: true });
+    }
     const one = /^\/api\/v1\/runner-projects\/([^/]+)(?:\/(archive|check|move))?$/.exec(url);
     if (one) {
       const [, id = "", action] = one;

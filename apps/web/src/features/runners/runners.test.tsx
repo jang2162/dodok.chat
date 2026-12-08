@@ -399,6 +399,56 @@ describe("프로젝트 줄", () => {
   });
 });
 
+describe("보관한 프로젝트 지우기(비활성 항목 숨김 스펙 4.4)", () => {
+  const ARCHIVED = "2026-10-29T00:00:00.000Z";
+
+  it("보관한 줄마다 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「지우기」로. 보관하지 않은 줄에는 없다", async () => {
+    const server = stub({
+      projects: [
+        projectOf(1, { label: "live" }),
+        projectOf(2, { label: "old-a", archivedAt: ARCHIVED }),
+        projectOf(3, { label: "old-b", archivedAt: ARCHIVED }),
+      ],
+    });
+    renderRunnersPage();
+    const runner = await card("러너-1");
+    await userEvent.click(await within(runner).findByRole("button", { name: "보관한 프로젝트 2" }));
+    expect(within(runner).getAllByRole("button", { name: /목록에서 지우기/ })).toHaveLength(2);
+    await userEvent.click(within(runner).getByRole("button", { name: /^old-a .* 목록에서 지우기$/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(within(runner).queryByRole("listitem", { name: /^old-a \(/ })).toBeNull());
+    expect(server.calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
+      `/api/v1/runner-projects/${projectOf(2).id}/hide`,
+    ]);
+    await waitFor(() =>
+      expect(within(runner).getByRole("button", { name: /^old-b .* 목록에서 지우기$/ })).toHaveFocus(),
+    );
+  });
+
+  it("「모두 지우기」는 확인 뒤에만 POST — 다 지우면 묶음째 사라진다", async () => {
+    const server = stub({
+      projects: [
+        projectOf(1, { label: "old-a", archivedAt: ARCHIVED }),
+        projectOf(2, { label: "old-b", archivedAt: ARCHIVED }),
+      ],
+    });
+    renderRunnersPage();
+    const runner = await card("러너-1");
+    await userEvent.click(await within(runner).findByRole("button", { name: "보관한 프로젝트 2" }));
+    await userEvent.click(within(runner).getByRole("button", { name: "모두 지우기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(server.calls.filter((c) => c.method === "POST")).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    await waitFor(() =>
+      expect(within(runner).queryByRole("button", { name: /^보관한 프로젝트/ })).toBeNull(),
+    );
+    expect(server.calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
+      `/api/v1/runners/${runnerOf(1).id}/projects/hide-inactive`,
+    ]);
+  });
+});
+
 describe("다른 러너로 옮기기", () => {
   const runners = [
     runnerOf(1, { label: "맥북" }),

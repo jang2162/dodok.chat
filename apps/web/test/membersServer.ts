@@ -110,6 +110,18 @@ export function stubMembersServer(
       if (action === "deactivate") state.invites = state.invites.filter((i) => i.createdBy !== id);
       return json(200, { member: state.members.find((m) => m.id === id) });
     }
+    // 서버 실물: 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 지운 줄은 GET /members 에서 빠진다. 모두 지우기는 다시 활성화할 수 있는 역할만
+    if (method === "POST" && url === "/api/v1/members/hide-inactive") {
+      const roles = state.me.role === "owner" ? ["admin", "member"] : ["member"];
+      const before = state.members.length;
+      state.members = state.members.filter((m) => !(m.deactivatedAt && roles.includes(m.role)));
+      return json(200, { hidden: before - state.members.length });
+    }
+    const hide = /^\/api\/v1\/members\/([^/]+)\/hide$/.exec(url)?.[1];
+    if (hide && method === "POST") {
+      state.members = state.members.filter((m) => m.id !== hide);
+      return json(200, { ok: true });
+    }
     const reset = /^\/api\/v1\/members\/([^/]+)\/reset-link$/.exec(url)?.[1];
     if (reset && method === "POST")
       return json(201, {

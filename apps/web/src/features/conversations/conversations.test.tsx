@@ -118,6 +118,17 @@ function stubServer({
           .sort(byActivity);
         return json(200, { conversations: rows });
       }
+      // 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 서버 실물처럼 지운 세션은 목록 응답에서 빠진다
+      if (method === "POST" && url === `/api/v1/channels/${CH}/conversations/hide-inactive`) {
+        const before = state.conversations.length;
+        state.conversations = state.conversations.filter((c) => c.closedAt === undefined);
+        return json(200, { hidden: before - state.conversations.length });
+      }
+      const hide = /^\/api\/v1\/conversations\/([^/?]+)\/hide$/.exec(url);
+      if (method === "POST" && hide) {
+        state.conversations = state.conversations.filter((c) => c.id !== hide[1]);
+        return json(200, { ok: true });
+      }
       const one = /^\/api\/v1\/conversations\/([^/?]+)$/.exec(url);
       if (one) {
         const i = state.conversations.findIndex((c) => c.id === one[1]);
@@ -342,6 +353,62 @@ describe("세션 목록 칸", () => {
     await waitFor(() =>
       expect(server.calls.some((c) => c.url.includes("status=open&q=%EC%97%86%EB%8A%94"))).toBe(true),
     );
+  });
+
+  it("닫힌 세션 줄에만 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「지우기」로", async () => {
+    const server = stubServer({
+      conversations: [
+        conv(A, { title: "배포" }),
+        conv(B, { title: "회고", closedAt: at(2), lastMessageAt: at(9) }),
+        conv(C, { title: "옛일", closedAt: at(2), lastMessageAt: at(1) }),
+      ],
+    });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await waitFor(async () => expect(await itemTitles()).toEqual(["배포"]));
+    expect(within(await pane()).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
+    expect(within(await pane()).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+    await userEvent.click(within(await pane()).getByRole("button", { name: "닫힘" }));
+    await waitFor(async () => expect(await itemTitles()).toEqual(["회고", "옛일"]));
+    await userEvent.click(within(await pane()).getByRole("button", { name: "회고 목록에서 지우기" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(async () => expect(await itemTitles()).toEqual(["옛일"]));
+    expect(server.writes()).toEqual([{ method: "POST", url: `/api/v1/conversations/${B}/hide` }]);
+    await waitFor(async () =>
+      expect(within(await pane()).getByRole("button", { name: "옛일 목록에서 지우기" })).toHaveFocus(),
+    );
+  });
+
+  it("「모두 지우기」는 확인 뒤에만 POST — 다 지우면 「닫힌 세션이 없습니다」", async () => {
+    const server = stubServer({
+      conversations: [conv(A, { title: "배포" }), conv(B, { title: "회고", closedAt: at(2) })],
+    });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await userEvent.click(within(await pane()).getByRole("button", { name: "닫힘" }));
+    await waitFor(async () => expect(await itemTitles()).toEqual(["회고"]));
+    await userEvent.click(within(await pane()).getByRole("button", { name: "모두 지우기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("비활성 1개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(server.writes()).toEqual([]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    expect(await within(await pane()).findByText("닫힌 세션이 없습니다.")).toBeInTheDocument();
+    expect(server.writes()).toEqual([
+      { method: "POST", url: `/api/v1/channels/${CH}/conversations/hide-inactive` },
+    ]);
+  });
+
+  it("member 는 남의 닫힌 세션을 지우지 못한다 — 「지우기」·「모두 지우기」가 없다", async () => {
+    stubServer({
+      role: "member",
+      conversations: [
+        conv(A, { title: "배포" }),
+        conv(B, { title: "회고", closedAt: at(2), createdBy: { type: "user", id: OTHER } }),
+      ],
+    });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await userEvent.click(within(await pane()).getByRole("button", { name: "닫힘" }));
+    await waitFor(async () => expect(await itemTitles()).toEqual(["회고"]));
+    expect(within(await pane()).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
+    expect(within(await pane()).queryByRole("button", { name: "모두 지우기" })).toBeNull();
   });
 
   it("칸이 떠 있는 동안 새 글이 그 세션을 맨 위로 — 시스템 메시지(닫기·한도 알림)는 올리지 않는다(PS11)", async () => {

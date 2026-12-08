@@ -1,11 +1,17 @@
-import type { Agent } from "@dodok/shared";
+import type { Agent, ConnectionsResponse, RunnerSummary } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { BotIcon, ChevronRightIcon, FolderIcon, LaptopIcon, ServerIcon } from "lucide-react";
-import { type Ref, useId, useMemo, useState } from "react";
+import { type ReactNode, type Ref, useId, useMemo, useRef, useState } from "react";
+import { qk } from "@/api/queries";
+import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
+import { useHide } from "@/features/hide/useHide";
 import { ProgramBadge } from "@/features/runners/ProgramBadge";
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { useConnections } from "./context";
+import { canManageConnection, useViewer } from "./permissions";
+import { useConnectionList } from "./queries";
+import { agentOwnerOf } from "./useConnectionTree";
 import {
   type ConnectionTree,
   type StateTone,
@@ -159,23 +165,67 @@ function Group({
   );
 }
 
-/** 종류 묶음 — 「GATEWAY 2」·「러너 2」 머리 */
+/**
+ * 종류 묶음 — 「GATEWAY 2」·「러너 2」 머리. 러너 묶음에서 관리할 수 있는(admin 이상 또는 그 러너의 주인) 폐기한 러너 줄에는 「지우기」,
+ * 머리에 「모두 지우기」(비활성 항목 숨김 스펙 4.4) — 지운 러너는 서버 목록에서 빠진다
+ */
 function KindGroup({
   title,
   connections,
   ...props
 }: { title: string; connections: TreeConnection[] } & NodeProps) {
   const headingId = useId();
+  const { role, meId } = useViewer();
+  const head = useRef<HTMLDivElement>(null);
+  const focus = useHideFocus(() => head.current?.querySelector("button") ?? null);
+  const hiding = useHide({
+    one: (id) => `/setup/runner-tokens/${id}/hide`,
+    all: "/setup/runner-tokens/hide-inactive",
+    apply: (qc, ids) => {
+      qc.setQueryData<RunnerSummary[]>(qk.runners(), (list) => list?.filter((r) => !ids.includes(r.id)));
+      qc.setQueryData<ConnectionsResponse>(qk.connections, (list) =>
+        list ? { ...list, runners: list.runners.filter((r) => !ids.includes(r.id)) } : list,
+      );
+    },
+    invalidate: [qk.runners(), qk.connections, qk.runnerTokens],
+  });
   if (connections.length === 0) return null;
+  const hideable = connections
+    .filter(
+      (c) => c.kind === "runner" && c.state === "폐기됨" && canManageConnection(role, meId, c.ownerUserId),
+    )
+    .map((c) => c.id);
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-1">
-      <GroupHeading id={headingId}>
-        {title} {connections.length}
-      </GroupHeading>
+      <div ref={head} className="flex items-center justify-between gap-2">
+        <GroupHeading id={headingId}>
+          {title} {connections.length}
+        </GroupHeading>
+        {hideable.length > 0 && (
+          <HideAllButton
+            count={hideable.length}
+            pending={hiding.pending}
+            onHideAll={() => hiding.hideAll(hideable, focus.moveToHead)}
+          />
+        )}
+      </div>
       <ul className="flex flex-col gap-0.5">
         {connections.map((c) => (
           <li key={`${c.kind}:${c.id}`}>
-            <ConnectionNode node={c} {...props} />
+            <ConnectionNode
+              node={c}
+              {...props}
+              trailing={
+                hideable.includes(c.id) && (
+                  <HideButton
+                    name={c.kind === "runner" ? c.label : c.name}
+                    pending={hiding.pending}
+                    buttonRef={focus.register(c.id)}
+                    onHide={() => hiding.hide(c.id, () => focus.moveAfter(c.id, hideable))}
+                  />
+                )
+              }
+            />
           </li>
         ))}
       </ul>
@@ -193,7 +243,14 @@ function summaryOf(node: TreeConnection): string {
   return parts.join(" · ");
 }
 
-function ConnectionNode({ node, onNavigate, open, toggle, searching }: { node: TreeConnection } & NodeProps) {
+function ConnectionNode({
+  node,
+  onNavigate,
+  open,
+  toggle,
+  searching,
+  trailing,
+}: { node: TreeConnection; trailing?: ReactNode } & NodeProps) {
   const key = `${node.kind}:${node.id}`;
   const name = node.kind === "gateway" ? node.name : node.label;
   const projects = node.kind === "runner" ? node.projects : [];
@@ -252,6 +309,7 @@ function ConnectionNode({ node, onNavigate, open, toggle, searching }: { node: T
           <span aria-hidden className="size-6 shrink-0" />
         )}
         {link}
+        {trailing}
       </div>
       {expanded && (
         <ul className="ml-6 flex flex-col border-l pl-1">
@@ -364,7 +422,11 @@ function AgentLink({
   );
 }
 
-/** 「삭제된 에이전트 N」 — 접힌 채 시작한다. 펼치면 줄마다 그 에이전트 상세(되살리기가 거기 있다). 검색 중에는 펼친다 */
+/**
+ * 「삭제된 에이전트 N」 — 접힌 채 시작한다. 펼치면 줄마다 그 에이전트 상세(되살리기가 거기 있다). 검색 중에는 펼친다.
+ * 관리할 수 있는 줄(admin 이상 또는 그 연결의 주인)에는 「지우기」, 머리에 「모두 지우기」(비활성 항목 숨김 스펙 4.4) — 지운 줄은 서버가
+ * hiddenAt 을 채워 돌려주므로 트리가 거른다
+ */
 function ArchivedGroup({
   agents,
   onNavigate,
@@ -378,23 +440,67 @@ function ArchivedGroup({
 }) {
   const [openState, setOpen] = useState(false);
   const open = forceOpen || openState;
+  const { role, meId } = useViewer();
+  const list = useConnectionList();
+  const head = useRef<HTMLButtonElement | null>(null);
+  const focus = useHideFocus(() => head.current);
+  const hiding = useHide({
+    one: (id) => `/agents/${id}/hide`,
+    all: "/agents/hide-inactive",
+    apply: (qc, ids) => {
+      const at = new Date().toISOString();
+      qc.setQueryData<Agent[]>(qk.agents, (all) =>
+        all?.map((a) => (ids.includes(a.id) ? { ...a, hiddenAt: at } : a)),
+      );
+    },
+    invalidate: [qk.agents],
+  });
+  const canHide = (agent: Agent) => canManageConnection(role, meId, agentOwnerOf(agent, list.data));
+  const ids = agents.map((a) => a.id);
+  const hideable = agents.filter(canHide).map((a) => a.id);
   return (
     <section aria-label="삭제된 에이전트" className="flex flex-col gap-1 border-t pt-3">
-      <button
-        ref={toggleRef}
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <ChevronRightIcon aria-hidden className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-        삭제된 에이전트 {agents.length}
-      </button>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          ref={(el) => {
+            head.current = el;
+            if (typeof toggleRef === "function") toggleRef(el);
+            else if (toggleRef) toggleRef.current = el;
+          }}
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("size-3.5 transition-transform", open && "rotate-90")}
+          />
+          삭제된 에이전트 {agents.length}
+        </button>
+        {open && hideable.length > 0 && (
+          <HideAllButton
+            count={hideable.length}
+            pending={hiding.pending}
+            onHideAll={() => hiding.hideAll(hideable, focus.moveToHead)}
+          />
+        )}
+      </div>
       {open && (
         <ul className="flex flex-col">
           {agents.map((agent) => (
-            <li key={agent.id}>
-              <AgentLink leaf={{ kind: "agent", agent }} onNavigate={onNavigate} />
+            <li key={agent.id} className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <AgentLink leaf={{ kind: "agent", agent }} onNavigate={onNavigate} />
+              </div>
+              {canHide(agent) && (
+                <HideButton
+                  name={`@${agent.handle}`}
+                  pending={hiding.pending}
+                  buttonRef={focus.register(agent.id)}
+                  onHide={() => hiding.hide(agent.id, () => focus.moveAfter(agent.id, ids))}
+                />
+              )}
             </li>
           ))}
         </ul>

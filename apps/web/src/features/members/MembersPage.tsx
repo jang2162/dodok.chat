@@ -1,7 +1,9 @@
 import type { Invite, MemberRow, TeamRole } from "@dodok/shared";
 import { ChevronRightIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
-import { useCachedMe, useRole } from "@/api/queries";
+import { qk, useCachedMe, useRole } from "@/api/queries";
+import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
+import { useHide } from "@/features/hide/useHide";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -171,8 +173,9 @@ function MemberLine({
 }
 
 /**
- * 「비활성 멤버 N」 접힌 묶음 — 줄마다 핸들·이름·이메일·역할, 손댈 수 있는 줄(비활성화와 같은 권한)이면 「다시 활성화」.
- * 역할 바꾸기·재설정 링크는 없다 — 서버가 비활성 대상을 없는 사람(404)으로 본다. 다시 활성화하면 줄이 표로 옮겨 간다
+ * 「비활성 멤버 N」 접힌 묶음 — 줄마다 핸들·이름·이메일·역할, 손댈 수 있는 줄(비활성화와 같은 권한)이면 「다시 활성화」·「지우기」.
+ * 역할 바꾸기·재설정 링크는 없다 — 서버가 비활성 대상을 없는 사람(404)으로 본다. 다시 활성화하면 줄이 표로 옮겨 간다.
+ * 「모두 지우기」는 손댈 수 있는 줄만 센다 — 서버도 그 역할만 숨긴다(비활성 항목 숨김 스펙 4.3·4.4)
  */
 function DeactivatedMembers({
   members,
@@ -187,20 +190,39 @@ function DeactivatedMembers({
 }) {
   const [open, setOpen] = useState(false);
   const listId = useId();
+  const focus = useHideFocus(() => toggleRef.current);
+  const hiding = useHide({
+    one: (id) => `/members/${id}/hide`,
+    all: "/members/hide-inactive",
+    apply: (qc, ids) =>
+      qc.setQueryData<MemberRow[]>(qk.teamMembers, (list) => list?.filter((m) => !ids.includes(m.id))),
+    invalidate: [qk.teamMembers],
+  });
+  const ids = members.map((m) => m.id);
+  const hideable = members.filter((m) => canActOn(viewerRole, m.role)).map((m) => m.id);
   return (
     <section aria-label="비활성 멤버" className="flex flex-col gap-3">
-      <Button
-        ref={toggleRef}
-        variant="ghost"
-        size="sm"
-        className="self-start text-muted-foreground"
-        aria-expanded={open}
-        aria-controls={listId}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ChevronRightIcon aria-hidden className={cn("transition-transform", open && "rotate-90")} />
-        비활성 멤버 {members.length}
-      </Button>
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          ref={toggleRef}
+          variant="ghost"
+          size="sm"
+          className="self-start text-muted-foreground"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <ChevronRightIcon aria-hidden className={cn("transition-transform", open && "rotate-90")} />
+          비활성 멤버 {members.length}
+        </Button>
+        {open && hideable.length > 0 && (
+          <HideAllButton
+            count={hideable.length}
+            pending={hiding.pending}
+            onHideAll={() => hiding.hideAll(hideable, focus.moveToHead)}
+          />
+        )}
+      </div>
       {open && (
         <ul id={listId} className="flex flex-col divide-y rounded-lg border border-dashed">
           {members.map((member) => (
@@ -209,6 +231,9 @@ function DeactivatedMembers({
               member={member}
               viewerRole={viewerRole}
               onReactivated={onReactivated}
+              hidePending={hiding.pending}
+              hideRef={focus.register(member.id)}
+              onHide={() => hiding.hide(member.id, () => focus.moveAfter(member.id, ids))}
             />
           ))}
         </ul>
@@ -221,10 +246,16 @@ function DeactivatedLine({
   member,
   viewerRole,
   onReactivated,
+  hidePending,
+  hideRef,
+  onHide,
 }: {
   member: MemberRow;
   viewerRole: "owner" | "admin";
   onReactivated: (id: string) => void;
+  hidePending: boolean;
+  hideRef: (el: HTMLButtonElement | null) => void;
+  onHide: () => void;
 }) {
   const reactivate = useSetMemberActive();
   const handle = `@${member.handle}`;
@@ -248,6 +279,9 @@ function DeactivatedLine({
         >
           {reactivate.isPending ? "활성화하는 중…" : "다시 활성화"}
         </Button>
+      )}
+      {canActOn(viewerRole, member.role) && (
+        <HideButton name={handle} pending={hidePending} buttonRef={hideRef} onHide={onHide} />
       )}
     </li>
   );

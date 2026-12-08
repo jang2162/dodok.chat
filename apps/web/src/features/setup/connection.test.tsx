@@ -437,6 +437,48 @@ describe("브리지 토큰", () => {
     expect(within(br).getByTestId("bridge-url")).toHaveTextContent(`브리지 주소${PUBLIC_URL}`);
   });
 
+  it("폐기된 줄에만 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 폐기 줄의 「지우기」로", async () => {
+    const server = stubSetupServer({
+      tokens: [
+        tokenOf(1, { label: "env", connected: true }),
+        tokenOf(2, { label: "옛것1", revokedAt: "2026-09-24T00:00:00.000Z" }),
+        tokenOf(3, { label: "옛것2", revokedAt: "2026-09-24T00:00:00.000Z" }),
+      ],
+    });
+    renderConnection();
+    const br = await region("브리지 토큰");
+    await within(br).findByRole("listitem", { name: "env" });
+    expect(within(br).getAllByRole("button", { name: /목록에서 지우기/ })).toHaveLength(2);
+    await userEvent.click(within(br).getByRole("button", { name: "옛것1 목록에서 지우기" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(within(br).queryByRole("listitem", { name: "옛것1" })).toBeNull());
+    expect(server.count("POST", `${TOKENS_PATH}/${tokenId(2)}/hide`)).toBe(1);
+    await waitFor(() =>
+      expect(within(br).getByRole("button", { name: "옛것2 목록에서 지우기" })).toHaveFocus(),
+    );
+  });
+
+  it("「모두 지우기」는 확인 뒤에만 POST — 폐기된 줄이 다 빠지면 단추도 사라진다", async () => {
+    const server = stubSetupServer({
+      tokens: [
+        tokenOf(1, { label: "env", connected: true }),
+        tokenOf(2, { label: "옛것1", revokedAt: "2026-09-24T00:00:00.000Z" }),
+        tokenOf(3, { label: "옛것2", revokedAt: "2026-09-24T00:00:00.000Z" }),
+      ],
+    });
+    renderConnection();
+    const br = await region("브리지 토큰");
+    await userEvent.click(await within(br).findByRole("button", { name: "모두 지우기" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(server.count("POST", `${TOKENS_PATH}/hide-inactive`)).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    await waitFor(() => expect(within(br).queryByRole("listitem", { name: /옛것/ })).toBeNull());
+    expect(server.count("POST", `${TOKENS_PATH}/hide-inactive`)).toBe(1);
+    expect(within(br).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+    expect(within(br).getByRole("listitem", { name: "env" })).toBeInTheDocument();
+  });
+
   it("활성 토큰이 0개면 「쓸 수 있는 토큰이 없습니다 — 발급하세요」 — 폐기된 줄과 함께 보여도 모순되지 않는다", async () => {
     stubSetupServer({
       status: statusOf({ plugin: null, pluginMatches: null }),
