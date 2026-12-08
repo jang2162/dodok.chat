@@ -847,6 +847,7 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
     const session = `/api/v1/conversations/${hidden.message.conversationId}`;
     expect((await inject("GET", session)).statusCode).toBe(404);
     expect((await inject("GET", `${session}/messages`)).statusCode).toBe(404);
+    expect((await inject("GET", `${session}/threads/${hidden.message.id}/messages`)).statusCode).toBe(404);
     expect((await inject("GET", `/api/v1/attachments/${hidden.attachment.id}`)).statusCode).toBe(404);
     expect((await inject("POST", `/api/v1/channels/${channel.id}/unarchive`)).statusCode).toBe(404);
     expect(() => assertChannelWritable(app.db, channel.id, app.workspaceId)).toThrow(/channel not found/);
@@ -875,6 +876,10 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
         error: { code: "NOT_FOUND" },
       });
       expect((await socket.emitWithAck("channel.subscribe", { channelId: live.id })).ok).toBe(true);
+      // 반응도 없는 메시지와 같다 — 보관 409(CHANNEL_ARCHIVED)보다 먼저 접근 판정이 막는다
+      expect(
+        await socket.emitWithAck("reaction.set", { messageId: hidden.message.id, emoji: "👍", on: true }),
+      ).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
     } finally {
       socket.close();
     }
