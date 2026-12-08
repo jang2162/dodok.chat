@@ -37,6 +37,7 @@ describe("wire event maps", () => {
       | "channel.created"
       | "channel.updated"
       | "channel.member.changed"
+      | "channel.hidden"
       | "conversation.created"
       | "conversation.updated"
       | "conversation.agent_settings"
@@ -56,6 +57,11 @@ describe("wire event maps", () => {
       | "me.status"
       | "me.sidebar"
     >();
+  });
+  it("channel.hidden 페이로드는 { channelIds } — 목록에서 지운 채널 id 전부", () => {
+    expectTypeOf<Parameters<ServerToClientEvents["channel.hidden"]>[0]>().toEqualTypeOf<{
+      channelIds: string[];
+    }>();
   });
   it("conversation.agents 페이로드는 { channelId, conversationId, invited } — 그 대화의 초대 전체", () => {
     expectTypeOf<Parameters<ServerToClientEvents["conversation.agents"]>[0]>().toEqualTypeOf<{
