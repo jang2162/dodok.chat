@@ -384,6 +384,7 @@ export const HANDLERS: Handlers = {
         status: input.status,
         ...(input.q === undefined ? {} : { q: input.q }),
         ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+        ...(input.parentId === undefined ? {} : { parentId: input.parentId }),
       }),
   },
   read_messages: {
@@ -814,10 +815,15 @@ function runOf(ctx: HandlerContext, p: Principal): Run {
   return run;
 }
 
-/** 서브세션 도구의 접근 판정 — 부른 런의 대화를 주체가 읽을 수 있어야 한다(read_messages 와 같은 대화 한 행 조회, 링크로 넓히지 않는다) */
+/**
+ * 서브세션 도구의 접근 판정 — 부른 런의 대화를 주체가 읽을 수 있어야 한다. 대화 한 행 범위(readableConversationSqlFor)라 그 세션에만
+ * 초대된 에이전트(I21)도 자기 세션에서 열고 닫는다. 링크로 넓히지 않는다
+ */
 function runConversationReadable(ctx: HandlerContext, _input: unknown, p: Principal): void {
   const run = runOf(ctx, p);
-  if (!getReadableConversation(ctx.db, run.conversationId, ctx.workspaceId, readerOf(p)))
+  if (
+    !getReadableConversation(ctx.db, run.conversationId, ctx.workspaceId, readableConversationSqlFor(p, []))
+  )
     throw unreadableError(
       ctx.db,
       p,

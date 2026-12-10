@@ -1,7 +1,9 @@
 import {
   type Attachment,
+  type Conversation,
   findMessageLinks,
   InboundDeliver,
+  type InboundSubsession,
   LINKED_MESSAGE_ATTACHMENTS_MAX,
   LINKED_MESSAGE_ROOT_TEXT_MAX,
   LINKED_MESSAGE_TEXT_MAX,
@@ -27,12 +29,14 @@ import {
   users,
 } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
+import { getAgent } from "../agents/service";
 import { getChannel } from "../channels/service";
 import { invitedAgentIds, sessionParticipants } from "../conversations/invited-agents";
 import { getConversation } from "../conversations/store";
 import { getMessage, getReadableMessage } from "../messages/service";
 import { getOpsSettings } from "../ops/settings";
 import type { AgentSessionRow } from "../sessions/service";
+import { delegatorOf } from "../subsessions/store";
 import * as store from "./store";
 
 /** InboundContext.recentMessages 상한(계약 스펙 8.2) — 스레드 최근 메시지도 같은 상한 */
@@ -244,6 +248,8 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
     channelId: run.channelId,
     conversationId: run.conversationId,
     conversationTitle: conversation.title,
+    // 서브세션 대화의 런만 — 헤더 `서브세션:` 줄(본 세션 제목·맡긴 에이전트·깊이). 옛 플러그인·러너는 버리고 받는다
+    ...(conversation.subsession === undefined ? {} : { subsession: inboundSubsession(db, conversation) }),
     ...(dmOwner ? { dm: { ownerHandle: dmOwner.handle, ...(dmDirect ? { direct: true } : {}) } } : {}),
     // 그룹 DM 은 헤더에 그 표시를 싣는다 — 채널처럼 보이는 자리가 참여자만 보는 대화임을 에이전트가 알게(사람 간 DM 계획 PH12). 참여자는
     // sessionParticipants(비활성·보관 제외 — 그 세션에 초대한 에이전트도 「초대됨」으로) 그대로, 채널 프롬프트는 늘 없다(direct 의 prompt 는 null)
@@ -392,6 +398,15 @@ export function linkedMessagesFor(
     });
   }
   return out;
+}
+
+/** 서브세션 헤더 칸 — 본 세션(부모) 제목, 맡긴 에이전트 핸들(사람이 연 것이면 없다), 깊이 */
+function inboundSubsession(db: DbOrTx, conversation: Conversation): InboundSubsession {
+  const sub = conversation.subsession as NonNullable<Conversation["subsession"]>;
+  const parentTitle = getConversation(db, sub.parentConversationId)?.title ?? "";
+  const delegatorId = delegatorOf(db, conversation.id);
+  const delegatorHandle = delegatorId === undefined ? undefined : getAgent(db, delegatorId)?.handle;
+  return { parentTitle, ...(delegatorHandle === undefined ? {} : { delegatorHandle }), depth: sub.depth };
 }
 
 function dmOwnerOf(db: DbOrTx, ownerId: string | null): { id: string; handle: string } {

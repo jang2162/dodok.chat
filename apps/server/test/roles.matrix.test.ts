@@ -44,6 +44,7 @@ import {
   setSessionManager,
 } from "../src/modules/channels/service";
 import { insertInvite } from "../src/modules/conversations/invited-agents";
+import { insertSubsession } from "../src/modules/subsessions/store";
 import { createGateway } from "../src/modules/gateways/service";
 import { createProject } from "../src/modules/runners/projects";
 import { issueRunnerToken, revokeRunnerToken } from "../src/modules/runners/tokens";
@@ -759,6 +760,46 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "member",
       ok: 200,
       request: () => ({ method: "GET", url: `/api/v1/conversations/${ownerConversation().conversationId}` }),
+    },
+    // 서브세션(서브세션 계획 Task 7) — 열기는 세션 정책(기본 누구나), 닫기는 만든 사람·세션 관리자·admin 이상(사람이 owner 로 연 것)
+    {
+      name: "POST /conversations/:id/subsessions",
+      min: "member",
+      ok: 201,
+      request: () => {
+        const { channel, agent } = channelWithAgent();
+        return {
+          method: "POST",
+          url: `/api/v1/conversations/${seedConversation(app.db, channel.id)}/subsessions`,
+          payload: { targets: [{ agentId: agent.id, brief: "봐 줘" }] },
+        };
+      },
+    },
+    {
+      name: "POST /conversations/:id/close-subsession",
+      min: "admin",
+      ok: 200,
+      request: () => {
+        const { channel, agent } = channelWithAgent();
+        const sub = uuid();
+        insertSubsession(app.db, {
+          id: sub,
+          channelId: channel.id,
+          parentConversationId: seedConversation(app.db, channel.id),
+          originMessageId: uuid(),
+          depth: 1,
+          brief: "봐 줘",
+          title: "검토",
+          createdBy: { type: "user", id: app.ownerUserId },
+          agents: [{ agentId: agent.id, role: "delegatee" }],
+          createdAt: new Date(),
+        });
+        return {
+          method: "POST",
+          url: `/api/v1/conversations/${sub}/close-subsession`,
+          payload: { result: "끝" },
+        };
+      },
     },
     {
       name: "GET /conversations/:id/messages",
@@ -1772,8 +1813,11 @@ describe("역할 매트릭스(스펙 2장)", () => {
     };
     type DmCase = {
       name: string;
-      /** 주인 mia(member)의 상태 코드 — 400 은 DM 에 맞지 않는 채널 관리 경로의 VALIDATION(역할 정책보다 먼저, 계획 판정 PD9) */
-      owner: 200 | 400;
+      /**
+       * 주인 mia(member)의 상태 코드 — 400 은 DM 에 맞지 않는 채널 관리 경로의 VALIDATION(역할 정책보다 먼저, 계획 판정 PD9). 201 은
+       * 만드는 경로(서브세션 열기)
+       */
+      owner: 200 | 201 | 400;
       request: (fx: DmFixture) => DmRequest | Promise<DmRequest>;
     };
     const DM_CASES: DmCase[] = [
@@ -1883,6 +1927,25 @@ describe("역할 매트릭스(스펙 2장)", () => {
           method: "PATCH",
           url: `/api/v1/conversations/${fx.conversationId}`,
           payload: { closed: true },
+        }),
+      },
+      {
+        name: "POST /conversations/:id/subsessions",
+        owner: 201,
+        request: (fx) => ({
+          method: "POST",
+          url: `/api/v1/conversations/${fx.conversationId}/subsessions`,
+          payload: { targets: [{ agentId: fx.agent.id, brief: "봐 줘" }] },
+        }),
+      },
+      // 서브세션이 아닌 대화 — 주인은 VALIDATION, 남은 그보다 먼저 404
+      {
+        name: "POST /conversations/:id/close-subsession",
+        owner: 400,
+        request: (fx) => ({
+          method: "POST",
+          url: `/api/v1/conversations/${fx.conversationId}/close-subsession`,
+          payload: {},
         }),
       },
       {

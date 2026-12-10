@@ -41,6 +41,7 @@ import { registerAgentSettingsRoutes } from "./modules/conversations/agent-setti
 import { registerInvitedAgentRoutes } from "./modules/conversations/invited-agents.routes";
 import { registerConversationRoutes } from "./modules/conversations/routes";
 import { registerDelegationRoutes } from "./modules/delegations/routes";
+import { registerSubsessionRoutes } from "./modules/subsessions/routes";
 import { registerDirectRoutes } from "./modules/directs/routes";
 import { registerDmRoutes } from "./modules/dms/routes";
 import { registerMcpRoute } from "./modules/control/mcp";
@@ -607,6 +608,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     registerMessageRoutes(fastify, routeContext);
     registerConversationRoutes(fastify, routeContext);
     registerDelegationRoutes(fastify, { auth, db, workspaceId, delegations: services.delegations });
+    registerSubsessionRoutes(fastify, { auth, db, workspaceId, subsessions: services.subsessions });
     registerAgentSettingsRoutes(fastify, routeContext);
     registerInvitedAgentRoutes(fastify, routeContext);
     registerDmRoutes(fastify, routeContext);

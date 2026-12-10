@@ -12,6 +12,7 @@ import type { ServerBus } from "../../realtime/bus";
 import { isSessionManager, loadReadableChannel } from "../channels/service";
 import type { Orchestrator } from "../runs/orchestrator";
 import type { SubsessionService } from "../subsessions/service";
+import { hydrateSubsession } from "../subsessions/store";
 import {
   conversationActor,
   hideClosedConversations,
@@ -59,7 +60,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       const user = sessionUser(request);
       const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-      return { conversation };
+      return { conversation: hydrateSubsession(ctx.db, conversation) };
     },
   );
 
@@ -118,6 +119,6 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
         },
       );
     }
-    return { conversation };
+    return { conversation: hydrateSubsession(ctx.db, conversation) };
   });
 }

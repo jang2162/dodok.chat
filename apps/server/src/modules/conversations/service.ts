@@ -12,7 +12,9 @@ import { directHasAgents } from "../directs/service";
 import { createSystemMessage } from "../messages/service";
 import { type HandleOf, readableGlyphs, readableWindow } from "../search/readable";
 import { mentionHandleOf } from "../search/service";
-import { descendantsOf, finalizeClose, hydrateSubsession } from "../subsessions/store";
+import { delegationsOfSubsession } from "../delegations/store";
+import { getRunRequestedBy } from "../runs/store";
+import { descendantsOf, finalizeClose, hydrateSubsession, hydrateSubsessions } from "../subsessions/store";
 import { createConversation, getConversation, getReadableConversation, rowToConversation } from "./store";
 
 /** 자동 제목 길이(코드 포인트) — 채널 세션 계획 Global Constraints */
@@ -108,11 +110,24 @@ export function conversationActor(
   userId: string,
 ): { isCreator: boolean; isManager: boolean } {
   return {
-    isCreator: conversation.createdBy.type === "user" && conversation.createdBy.id === userId,
+    isCreator:
+      conversation.createdBy.type === "user"
+        ? conversation.createdBy.id === userId
+        : delegatorRequestedBy(db, conversation.id, userId),
     isManager:
       getChannel(db, conversation.channelId)?.kind === "direct" ||
       isSessionManager(db, conversation.channelId, userId),
   };
+}
+
+/**
+ * 에이전트가 연 서브세션은 그 위임자 런을 시킨 사람을 만든 사람으로 친다(서브세션 계획 Task 7 판단) — 「확인 필요」 알림을 받는 그 사람이
+ * 닫고 다시 열 수 있어야 한다. 서브세션이 아니면(에이전트가 만든 세션 없음) 거짓
+ */
+function delegatorRequestedBy(db: DbOrTx, conversationId: string, userId: string): boolean {
+  return delegationsOfSubsession(db, conversationId).some(
+    (d) => getRunRequestedBy(db, d.delegatorRunId) === userId,
+  );
 }
 
 /** 닫힌 세션 하나를 세션 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 열려 있으면 409. 권한은 부르는 쪽(다시 열 수 있는 사람) */
@@ -308,7 +323,7 @@ const activity = sql<number>`coalesce(${conversations.lastMessageAt}, ${conversa
 export function listConversations(
   db: DbOrTx,
   channelId: string,
-  q: { status: "open" | "closed" | "all"; q?: string; cursor?: string; limit?: number },
+  q: { status: "open" | "closed" | "all"; q?: string; cursor?: string; limit?: number; parentId?: string },
 ): ConversationList {
   const limit = q.limit ?? CONVERSATION_PAGE;
   let after: SQL | undefined;
@@ -335,7 +350,17 @@ export function listConversations(
     .from(conversations)
     // 목록에서 지운 세션은 뺀다 — 링크(GET /conversations/:id)로는 그대로 열린다(비활성 항목 숨김 스펙 4.3)
     .where(
-      and(eq(conversations.channelId, channelId), isNull(conversations.hiddenAt), status, titleMatch, after),
+      and(
+        eq(conversations.channelId, channelId),
+        isNull(conversations.hiddenAt),
+        // 최상위 세션만 — 서브세션은 parentId 로 부모 아래에서 따로 읽는다(서브세션 스펙 「세션 목록」)
+        q.parentId === undefined
+          ? isNull(conversations.parentConversationId)
+          : eq(conversations.parentConversationId, q.parentId),
+        status,
+        titleMatch,
+        after,
+      ),
     )
     .orderBy(desc(activity), desc(conversations.id))
     .limit(limit + 1)
@@ -343,7 +368,10 @@ export function listConversations(
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
-    conversations: page.map((r) => rowToConversation(r.row)),
+    conversations: hydrateSubsessions(
+      db,
+      page.map((r) => rowToConversation(r.row)),
+    ),
     ...(rows.length > limit && last ? { nextCursor: `${last.activity}_${last.row.id}` } : {}),
   };
 }

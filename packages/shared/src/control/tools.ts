@@ -113,11 +113,13 @@ export const CONTROL_TOOLS = [
     description:
       "List one channel's sessions (id, title, who started it, last activity, closed), most recent activity first, 20 per page. " +
       'status is "open" (default) or "closed"; q matches the title; pass nextCursor as cursor for the next page. ' +
+      "Only top-level sessions are listed; pass a session id as parentId to list its sub-sessions instead. " +
       CONTROL_UNTRUSTED_CONTENT_NOTICE,
     input: ChannelRef.extend({
       status: z.enum(["open", "closed"]).default("open"),
       q: ListConversationsQuery.shape.q,
       cursor: ListConversationsQuery.shape.cursor,
+      parentId: ListConversationsQuery.shape.parentId,
     }),
   }),
   tool({

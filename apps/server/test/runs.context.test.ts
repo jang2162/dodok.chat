@@ -44,6 +44,7 @@ import { patchOpsSettings } from "../src/modules/ops/settings";
 import { insertRun } from "../src/modules/runs/store";
 import { deleteInvite, insertInvite } from "../src/modules/conversations/invited-agents";
 import { ensureSession } from "../src/modules/sessions/service";
+import { insertSubsession } from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
 import { newTestDb } from "./helpers/db";
 import {
@@ -1312,5 +1313,71 @@ describe("전달 커서 — deliveredCursorOf·withDeliveredUpTo", () => {
     expect(withDeliveredUpTo(d, new Date("2026-11-27T00:00:00.000Z")).context.deliveredUpTo).toBe(
       "2026-11-27T00:00:00.000Z",
     );
+  });
+});
+
+describe("buildInboundDeliver — 서브세션 [서브세션 계획 Task 7]", () => {
+  function subsessionOf(t: ReturnType<typeof setup>, opts: { delegator: boolean }) {
+    const { db, channelId, devId } = t;
+    const fin = db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "fin")).get()?.id as string;
+    const sub = uuid();
+    insertSubsession(db, {
+      id: sub,
+      channelId,
+      parentConversationId: channelConversation(db, channelId),
+      originMessageId: uuid(),
+      depth: 1,
+      brief: "봐 줘",
+      title: "검토",
+      createdBy: opts.delegator ? { type: "agent", id: devId } : { type: "user", id: t.userId },
+      agents: [
+        { agentId: fin, role: "delegatee" },
+        ...(opts.delegator ? [{ agentId: devId, role: "delegator" as const }] : []),
+      ],
+      createdAt: new Date(),
+    });
+    const brief = createAgentMessage(db, t.bus, {
+      conversationId: sub,
+      agentId: devId,
+      externalId: `brief-${sub}`,
+      bodyMd: "@fin 봐 줘",
+    });
+    const adapter = new FakeAdapter();
+    const { session } = ensureSession(db, adapter, { conversationId: sub, agentId: fin });
+    const run: Run = {
+      id: uuid(),
+      channelId,
+      conversationId: sub,
+      agentId: fin,
+      triggerKind: "mention",
+      triggerMessageId: brief.id,
+      rootMessageId: brief.id,
+      relayDepth: 0,
+      sessionKey: session.sessionKey,
+      status: "queued",
+      hasCanonical: false,
+      createdAt: new Date().toISOString(),
+    };
+    return buildInboundDeliver(db, { run, trigger: { message: brief }, session, needsPromptContext: false });
+  }
+
+  it("a run in a subsession carries the parent title, the delegator and the depth — and only the brief, not the parent's messages", () => {
+    const t = setup();
+    t.say("본 세션의 긴 보고 — 서브세션에 새면 안 된다");
+    const inbound = subsessionOf(t, { delegator: true });
+    expect(InboundDeliver.safeParse(inbound).success).toBe(true);
+    expect(inbound.subsession).toEqual({ parentTitle: "테스트 세션", delegatorHandle: "dev", depth: 1 });
+    expect(inbound.context.recentMessages).toEqual([]);
+    expect(inbound.message.text).toBe("@fin 봐 줘");
+  });
+
+  it("a person-opened subsession has no delegator, and a main-session run has no subsession field", () => {
+    const t = setup();
+    expect(subsessionOf(t, { delegator: false }).subsession).toEqual({
+      parentTitle: "테스트 세션",
+      depth: 1,
+    });
+    const { inbound } = t.deliver({ message: t.say("@dev 본 세션") });
+    expect(inbound).not.toHaveProperty("subsession");
   });
 });
