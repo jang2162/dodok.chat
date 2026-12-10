@@ -1,7 +1,7 @@
 import type { MessageDelegation, Run } from "@dodok/shared";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
-import { delegations, runs } from "../../db/schema.sqlite";
+import { conversations, delegations, runs } from "../../db/schema.sqlite";
 import { TERMINAL_STATUSES } from "../runs/machine";
 import { getRun } from "../runs/store";
 import {
@@ -47,8 +47,23 @@ export function runSettled(db: DbOrTx, runId: string, hops = 0): boolean {
   return true;
 }
 
-/** 막힌 칸은 처음부터 끝남 */
-export const memberSettled = (db: DbOrTx, m: DelegationMember) => m.runId === null || runSettled(db, m.runId);
+/** 서브세션 칸은 그 대화가 닫혔을 때 끝남(서브세션 스펙 「닫기와 결과」) — 대화를 읽지 못하면(지워졌다) 끝난 것으로 본다 */
+export function subsessionClosed(db: DbOrTx, conversationId: string): boolean {
+  const row = db
+    .select({ closedAt: conversations.closedAt })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .get();
+  return row === undefined || row.closedAt !== null;
+}
+
+/** 런 칸은 runSettled, 서브세션 칸은 닫혔을 때, 막힌 칸은 처음부터 끝남 */
+export const memberSettled = (db: DbOrTx, m: DelegationMember) =>
+  m.runId !== null
+    ? runSettled(db, m.runId)
+    : m.subsessionId !== null
+      ? subsessionClosed(db, m.subsessionId)
+      : true;
 
 function summaryOf(db: DbOrTx, d: Delegation): MessageDelegation {
   const members = listMembers(db, d.id);
@@ -59,6 +74,8 @@ function summaryOf(db: DbOrTx, d: Delegation): MessageDelegation {
     ...(d.deadlineAt === null ? {} : { deadline: d.deadlineAt.toISOString() }),
     ...(d.timedOut ? { timedOut: true as const } : {}),
     ...(d.wakeRunId ? { wakeRunId: d.wakeRunId } : {}),
+    ...(members.some((m) => m.subsessionId !== null) ? { subsessions: true as const } : {}),
+    ...(d.gatheredBy !== null ? { gatheredByPerson: true as const } : {}),
   };
 }
 

@@ -34,6 +34,7 @@ import {
 } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { insertAutomation } from "../src/modules/automations/store";
+import { insertDelegation } from "../src/modules/delegations/store";
 import { issueWebhookToken } from "../src/modules/automations/tokens";
 import * as approvalStore from "../src/modules/approvals/store";
 import {
@@ -247,6 +248,45 @@ describe("역할 매트릭스(스펙 2장)", () => {
       clientMsgId: `root-${++n}`,
     });
     return { channel, conversationId, root };
+  };
+  /** owner 세션에 모으는 중 위임 하나(마감 없음) — 위임 글 id. 「지금까지로 정리」 경로 */
+  const newDelegation = () => {
+    const { channel, conversationId } = ownerConversation();
+    const agent = newAgent();
+    const run = (relayDepth: number, rootMessageId: string) =>
+      insertRun(app.db, {
+        channelId: channel.id,
+        conversationId,
+        agentId: agent.id,
+        triggerKind: relayDepth === 0 ? "mention" : "relay",
+        rootMessageId,
+        relayDepth,
+        sessionKey: `k:${++n}`,
+        createdAt: new Date(),
+      });
+    const delegator = run(0, uuid());
+    const m = createAgentMessage(app.db, app.bus, {
+      conversationId,
+      agentId: agent.id,
+      runId: delegator.id,
+      externalId: uuid(),
+      bodyMd: "맡김",
+    });
+    insertDelegation(
+      app.db,
+      {
+        id: m.id,
+        channelId: channel.id,
+        conversationId,
+        threadRootId: null,
+        delegatorAgentId: agent.id,
+        delegatorRunId: delegator.id,
+        deadlineAt: null,
+        createdAt: new Date(),
+      },
+      [{ position: 0, agentId: agent.id, runId: run(1, m.id).id, blockedReason: null }],
+    );
+    return m.id;
   };
   /** 러너 에이전트가 든 채널의 대화 — 세션 설정 경로(러너 runnerA 는 주인이 없다 — 누구도 그 연결의 주인이 아니다) */
   const runnerConversation = (runnerTokenId = runnerA()) => {
@@ -743,6 +783,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "member",
       ok: 200,
       request: () => ({ method: "GET", url: `/api/v1/messages/${ownerConversation().root.id}` }),
+    },
+    // 「지금까지로 정리」(서브세션 스펙) — 그 위임 대화에 쓸 수 있는 사람
+    {
+      name: "POST /delegations/:id/gather-now",
+      min: "member",
+      ok: 200,
+      request: () => ({ method: "POST", url: `/api/v1/delegations/${newDelegation()}/gather-now` }),
     },
     // 러너 에이전트의 세션 설정(세션 설정 스펙 S2) — default 이하는 누구나, acceptEdits 는 러너 주인·admin 이상
     {

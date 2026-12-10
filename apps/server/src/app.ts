@@ -40,6 +40,7 @@ import { registerChannelRoutes } from "./modules/channels/routes";
 import { registerAgentSettingsRoutes } from "./modules/conversations/agent-settings.routes";
 import { registerInvitedAgentRoutes } from "./modules/conversations/invited-agents.routes";
 import { registerConversationRoutes } from "./modules/conversations/routes";
+import { registerDelegationRoutes } from "./modules/delegations/routes";
 import { registerDirectRoutes } from "./modules/directs/routes";
 import { registerDmRoutes } from "./modules/dms/routes";
 import { registerMcpRoute } from "./modules/control/mcp";
@@ -604,6 +605,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     registerAgentCommandRoutes(fastify, routeContext);
     registerMessageRoutes(fastify, routeContext);
     registerConversationRoutes(fastify, routeContext);
+    registerDelegationRoutes(fastify, { auth, db, workspaceId, delegations: services.delegations });
     registerAgentSettingsRoutes(fastify, routeContext);
     registerInvitedAgentRoutes(fastify, routeContext);
     registerDmRoutes(fastify, routeContext);

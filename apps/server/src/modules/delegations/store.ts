@@ -150,6 +150,18 @@ export function delegationsOfMemberRun(db: DbOrTx, runId: string): Delegation[] 
     .map((r) => rowToDelegation(r.d));
 }
 
+/** 이 서브세션이 구성원 칸에 든 위임(닫힌 것 포함) */
+export function delegationsOfSubsession(db: DbOrTx, conversationId: string): Delegation[] {
+  return db
+    .select({ d: delegations })
+    .from(delegationMembers)
+    .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
+    .where(eq(delegationMembers.subsessionId, conversationId))
+    .orderBy(asc(delegations.createdAt), asc(delegations.id))
+    .all()
+    .map((r) => rowToDelegation(r.d));
+}
+
 /** 이 런(위임자 런)이 연 위임(닫힌 것 포함) */
 export function delegationsOpenedByRun(db: DbOrTx, runId: string): Delegation[] {
   return db
