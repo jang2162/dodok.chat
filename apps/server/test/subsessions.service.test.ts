@@ -327,6 +327,41 @@ describe("openByAgent", () => {
     ).toBe("VALIDATION");
   });
 
+  it("a run at the channel's relay turn limit cannot open subsessions, one below it can", async () => {
+    const t = boot();
+    const ra = await t.delegatorRun();
+    t.db
+      .update(channels)
+      .set({ relayPolicy: { maxRelayTurns: 2, allowPairs: "all" } })
+      .where(eq(channels.id, t.channel.id))
+      .run();
+    // 위임자가 깨어난 깊이를 흉내 낸다 — 정리 런은 위임자 런 깊이 + 1 이다
+    const atDepth = (relayDepth: number) => {
+      t.db.update(runsTable).set({ relayDepth }).where(eq(runsTable.id, ra.id)).run();
+      return getRun(t.db, ra.id) as Run;
+    };
+    const err = await t.services.subsessions
+      .openByAgent({ run: atDepth(2), targets: [{ handle: "fin", brief: "봐 줘" }] })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(err).toBeInstanceOf(HttpError);
+    expect((err as HttpError).body).toMatchObject({
+      code: "CONFLICT",
+      message: "릴레이 턴 한도 — 이 런에서는 서브세션을 더 열 수 없습니다",
+    });
+    expect(t.runsOf(t.fin)).toHaveLength(0);
+
+    const opened = await t.services.subsessions.openByAgent({
+      run: atDepth(1),
+      targets: [{ handle: "fin", brief: "봐 줘" }],
+    });
+    expect(opened.subsessions).toHaveLength(1);
+    // 서브세션 안의 브리프 런은 깊이 0 부터 다시 센다
+    expect(t.latest(t.fin, opened.subsessions[0]?.conversationId).relayDepth).toBe(0);
+  });
+
   it("a brief run blocked by the gate leaves the subsession open and needing attention right away", async () => {
     const t = boot();
     const ra = await t.delegatorRun();
@@ -546,6 +581,42 @@ describe("closing", () => {
     ).toBe("CONFLICT");
     expect(t.runsOf(t.dev).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
     expect(t.conv(sub).subsession?.state).toBe("closing");
+  });
+
+  it("a person cannot open a subsession inside one that is closing", async () => {
+    const t = boot();
+    const { sub, rb } = await nestedOpen(t);
+    t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
+    expect(
+      await codeOf(
+        t.services.subsessions.openByPerson({
+          userId: t.userId,
+          parentConversationId: sub,
+          targets: [{ handle: "dev", brief: "넷" }],
+        }),
+      ),
+    ).toBe("CONFLICT");
+    expect(t.runsOf(t.dev).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
+    expect(t.conv(sub).subsession?.state).toBe("closing");
+  });
+
+  it("reserving a close for a run that has already ended closes right away", async () => {
+    const t = boot();
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [{ handle: "fin", brief: "봐 줘" }],
+    });
+    await t.reply(ra, "맡겼어요");
+    const sub = opened.subsessions[0]?.conversationId as string;
+    const rb = t.latest(t.fin, sub);
+    // 주체 확인과 예약 사이에 런이 끝났다 — onRunState 는 이미 지나갔다
+    await t.reply(rb, "다 봤어요");
+    expect(getRun(t.db, rb.id)?.status).toBe("done");
+    t.services.subsessions.reserveCloseByRun({ run: rb, result: "끝난 뒤 보고" });
+    await t.settle();
+    expect(t.conv(sub).subsession).toMatchObject({ state: "closed", resultText: "끝난 뒤 보고" });
+    expect(t.runsOf(t.dev, t.main).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
   });
 
   it("a delegation whose conversation is already closed is stopped instead of waking its delegator", async () => {

@@ -445,7 +445,11 @@ export function createSubsessionService(deps: {
       // 닫는 중인 서브세션 안에서 열면 예약한 런이 끝날 때 곧바로 연쇄로 닫힌다 — 열지 않는다
       if (closePendingRunOf(db, parent.id) !== undefined)
         throw apiError("CONFLICT", "닫는 중인 서브세션에서는 서브세션을 열 수 없습니다");
-      authorizeOpen(parent.channelId, requestedBy);
+      const channel = authorizeOpen(parent.channelId, requestedBy);
+      // 서브세션 열기도 릴레이 한 턴이다 — 멘션 릴레이(router/decide.ts)와 같은 한도로, 「열기 → 닫기 → 깨우기 → 다시 열기」 고리를 막는다.
+      // 서브세션 안 브리프 런은 깊이 0 부터 다시 센다(open)
+      if (run.relayDepth >= channel.relayPolicy.maxRelayTurns)
+        throw apiError("CONFLICT", "릴레이 턴 한도 — 이 런에서는 서브세션을 더 열 수 없습니다");
       return open({
         parent,
         opener: { kind: "agent", run, requestedBy },
@@ -458,6 +462,9 @@ export function createSubsessionService(deps: {
       const parent = assertConversationWritable(db, parentConversationId);
       if ((parent.subsession?.depth ?? 0) + 1 > SUBSESSION_MAX_DEPTH)
         throw apiError("VALIDATION", `서브세션은 ${SUBSESSION_MAX_DEPTH}단까지만 열 수 있습니다`);
+      // 에이전트 길과 같다 — 닫는 중인 서브세션 안에서 열면 예약한 런이 끝날 때 곧바로 연쇄로 닫힌다
+      if (closePendingRunOf(db, parent.id) !== undefined)
+        throw apiError("CONFLICT", "닫는 중인 서브세션에서는 서브세션을 열 수 없습니다");
       authorizeOpen(parent.channelId, userId);
       let threadRootId: string | undefined;
       if (originMessageId !== undefined) {
@@ -486,6 +493,13 @@ export function createSubsessionService(deps: {
       emitConversation(c.id);
       emitMessage(c.subsession.originMessageId);
       const openDescendants = descendantsOf(db, c.id).filter((d) => d.closedAt === undefined).length;
+      // 주체 확인과 예약 사이에 런이 이미 끝났으면 onRunState 가 지나갔다 — 기다리지 않고 곧바로 닫는다
+      const latest = getRun(db, run.id);
+      if (latest === undefined || TERMINAL_STATUSES.has(latest.status)) {
+        finalizeReserved(c.id, run.id).catch((err: unknown) => {
+          logger.error({ err, conversationId: c.id }, "subsession close failed");
+        });
+      }
       return { closing: true, conversationId: c.id, openDescendants };
     },
 
