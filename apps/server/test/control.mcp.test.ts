@@ -212,8 +212,12 @@ describe("/mcp", () => {
     });
     const { result } = await rpc(token, "tools/list");
     const tools = result?.tools as Array<{ name: string; description: string; inputSchema: unknown }>;
-    expect(tools.map((t) => t.name)).toEqual(CONTROL_TOOLS.map((t) => t.name));
-    for (const tool of CONTROL_TOOLS) {
+    // 채널 안 에이전트 전용(access agent — 서브세션 도구)은 바깥 목록에 없다
+    const outside = CONTROL_TOOLS.filter((t) => t.access !== "agent");
+    expect(tools.map((t) => t.name)).toEqual(outside.map((t) => t.name));
+    expect(tools.map((t) => t.name)).not.toContain("open_subsessions");
+    expect(tools.map((t) => t.name)).not.toContain("close_subsession");
+    for (const tool of outside) {
       const listed = tools.find((t) => t.name === tool.name);
       expect(listed?.description).toBe(tool.description);
       expect(listed?.inputSchema).toEqual(controlToolJsonSchema(tool));
@@ -290,6 +294,11 @@ describe("/mcp", () => {
       isError: true,
       value: { code: "NOT_FOUND" },
     });
+    // 에이전트 전용 도구는 입력이 틀려도 VALIDATION 이 아니라 모르는 도구와 같다
+    expect(await callTool(token, "open_subsessions", {})).toMatchObject({
+      isError: true,
+      value: { code: "NOT_FOUND" },
+    });
   });
 
   it("토큰 없는 GET 도 405 — 인증보다 먼저, 실패로 세지 않는다", async () => {
@@ -353,7 +362,7 @@ describe("/mcp", () => {
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(CONTROL_TOOLS.length);
+      expect(tools).toHaveLength(CONTROL_TOOLS.filter((t) => t.access !== "agent").length);
       expect(tools.map((t) => t.name)).toContain("list_conversations");
       const result = await client.callTool({ name: "list_people", arguments: {} });
       expect(result.isError).not.toBe(true);

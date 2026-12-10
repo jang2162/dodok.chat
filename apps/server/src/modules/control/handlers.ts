@@ -9,6 +9,7 @@ import {
   READ_MESSAGES_LINKED_NOTICE,
   type ReadMessagesScopeFields,
   RUNNER_UPDATE_SCHEDULED_MESSAGE,
+  type Run,
   type RunnerControlToolName,
   type TeamRole,
 } from "@dodok/shared";
@@ -96,6 +97,7 @@ import { listPeople } from "../members/people";
 import { getThreadRoot, listMessages, withThreadSummaries } from "../messages/service";
 import { assertNotDm } from "../dms/service";
 import { getRun, getRunInWorkspace } from "../runs/store";
+import type { SubsessionService } from "../subsessions/service";
 import { type HandleOf, readableMentions } from "../search/readable";
 import { mentionHandleOf, searchMessages } from "../search/service";
 import type { Principal } from "./principal";
@@ -114,6 +116,8 @@ export type HandlerContext = {
   runner?: RunnerOpsContext;
   /** 웹 오리진(APP_ORIGIN) — 런의 트리거 글이 링크한 대화를 찾는다(read_messages, conversationReaderOf). 없으면 넓히지 않는다 */
   appOrigin?: string;
+  /** 서브세션 도구(open_subsessions·close_subsession). 없으면(서브세션 서비스 없는 시험) ADAPTER_UNAVAILABLE */
+  subsessions?: Pick<SubsessionService, "openByAgent" | "reserveCloseByRun">;
 };
 
 type InputOf<N extends ControlToolName> = z.output<Extract<AnyControlTool, { name: N }>["input"]>;
@@ -769,21 +773,58 @@ export const HANDLERS: Handlers = {
   },
 
   // ── 서브세션 ────────────────────────────────────────────────
-  // 처리기는 서브세션 계획 Task 6 이 채운다 — 그때까지는 접근 판정(역할·확인 카드보다 먼저)에서 모르는 도구처럼 거절한다
+  // access agent — 서비스가 채널 안 에이전트 런만 들인다(service.ts run). 역할은 읽기로 두고 세션 정책(세션을 만들 수 있는가)은
+  // 서브세션 서비스가 시킨 사람으로 본다. 접근은 그 런의 대화를 읽을 수 있는가
   open_subsessions: {
-    access: notYetAvailable,
+    access: runConversationReadable,
     authorize: (role) => authorizeRead(role),
-    run: () => notYetAvailable(),
+    run: async (ctx, input, principal) => {
+      const result = await subsessionsOf(ctx).openByAgent({
+        run: runOf(ctx, principal),
+        targets: input.targets,
+      });
+      return {
+        anchorMessageId: result.anchorMessageId,
+        subsessions: result.subsessions.map((s) => ({
+          handle: s.handle,
+          conversationId: s.conversationId,
+          title: s.title,
+        })),
+        blocked: result.blocked.map((b) => ({ handle: b.handle, reason: b.reason })),
+      };
+    },
   },
   close_subsession: {
-    access: notYetAvailable,
+    access: runConversationReadable,
     authorize: (role) => authorizeRead(role),
-    run: () => notYetAvailable(),
+    run: (ctx, input, principal) =>
+      subsessionsOf(ctx).reserveCloseByRun({ run: runOf(ctx, principal), result: input.result }),
   },
 };
 
-function notYetAvailable(): never {
-  throw apiError("NOT_FOUND", "unknown tool");
+function subsessionsOf(ctx: HandlerContext): NonNullable<HandlerContext["subsessions"]> {
+  if (!ctx.subsessions) throw apiError("ADAPTER_UNAVAILABLE", "subsessions are not available");
+  return ctx.subsessions;
+}
+
+/** 부른 런 — 서비스가 runId 있는 에이전트 주체만 들였고, 그 런은 주체를 만들 때 그 연결의 열린 런으로 확인했다(principal.ts) */
+function runOf(ctx: HandlerContext, p: Principal): Run {
+  const run = p.runId === undefined ? undefined : getRun(ctx.db, p.runId);
+  if (!run) throw apiError("NOT_FOUND", "run not found");
+  return run;
+}
+
+/** 서브세션 도구의 접근 판정 — 부른 런의 대화를 주체가 읽을 수 있어야 한다(read_messages 와 같은 대화 한 행 조회, 링크로 넓히지 않는다) */
+function runConversationReadable(ctx: HandlerContext, _input: unknown, p: Principal): void {
+  const run = runOf(ctx, p);
+  if (!getReadableConversation(ctx.db, run.conversationId, ctx.workspaceId, readerOf(p)))
+    throw unreadableError(
+      ctx.db,
+      p,
+      ctx.workspaceId,
+      run.channelId,
+      apiError("NOT_FOUND", "conversation not found"),
+    );
 }
 
 /** 입력 타입을 지운 처리기 — 서비스는 그 도구의 Zod 스키마로 파싱한 값만 넘긴다 */

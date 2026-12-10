@@ -980,6 +980,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       // 「이 러너 설정 제어」 도구(러너 봇 2부 스펙 T8) — 러너 REST 와 같은 함수·같은 대기열
       runner: runnerOps,
       appOrigin: config.APP_ORIGIN,
+      // 서브세션 도구(open_subsessions·close_subsession) — 채널 안 에이전트 런만
+      subsessions: services.subsessions,
       ...(deps.controlConfirmTtlMs === undefined ? {} : { confirmTtlMs: deps.controlConfirmTtlMs }),
     });
     services.bindControl(control);

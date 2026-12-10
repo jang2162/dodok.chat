@@ -13,7 +13,7 @@ import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { agents, approvals, messages, opsEvents } from "../src/db/schema.sqlite";
+import { agents, approvals, conversations, messages, opsEvents } from "../src/db/schema.sqlite";
 import { getAgent } from "../src/modules/agents/service";
 import { addMember, getChannel } from "../src/modules/channels/service";
 import { userHandle } from "../src/modules/control/confirm";
@@ -829,6 +829,121 @@ describe("제어 서비스", () => {
       ).toBe("RATE_LIMITED");
       expectOk(await call(pat(writer.id), "list_agents"));
     });
+  });
+});
+
+/**
+ * 서브세션 도구(서브세션 계획 Task 6) — access agent: 채널 안 에이전트 런만, 확인 카드 없음. 바깥 주체에는 모르는 도구와 같다(입력 파싱·
+ * 레이트보다 먼저)
+ */
+describe("서브세션 도구", () => {
+  let app: App;
+  let owner: string;
+  let clock = 2_000_000_000;
+
+  beforeAll(async () => {
+    app = await bootTestApp({}, { adapters: [new FakeAdapter()], limitClock: () => clock });
+    owner = app.ownerUserId;
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+  beforeEach(() => {
+    clock += 60_000;
+  });
+
+  const call = (principal: Principal, tool: string, args: unknown = {}) =>
+    app.control.call(principal, tool, args);
+  const controlRows = () => app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control")).all();
+
+  /** 위임자 런 하나와 같은 채널의 다른 에이전트 하나 */
+  function delegator(requestedBy: string | null = owner) {
+    const opened = openRun(app, requestedBy);
+    const target = newAgent(app);
+    addMember(app.db, opened.channel.id, { memberType: "agent", memberId: target.id }, app.logger);
+    return { ...opened, target };
+  }
+
+  it("open_subsessions from an agent run opens without a confirmation card", async () => {
+    const { run, principal, target } = delegator();
+    const before = controlRows().length;
+    const data = expectOk(
+      await call(principal, "open_subsessions", {
+        targets: [{ handle: target.handle, brief: "검토해 줘", title: "검토" }],
+      }),
+    ) as {
+      anchorMessageId: string;
+      subsessions: Array<{ handle: string; conversationId: string; title: string }>;
+      blocked: Array<{ handle: string; reason: string }>;
+    };
+    expect(controlRows()).toHaveLength(before);
+    expect(data.subsessions).toEqual([
+      { handle: target.handle, conversationId: expect.any(String), title: "검토" },
+    ]);
+    expect(data.blocked).toEqual([]);
+    expect(Object.keys(data).sort()).toEqual(["anchorMessageId", "blocked", "subsessions"]);
+    const child = app.db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, data.subsessions[0]?.conversationId ?? ""))
+      .get();
+    expect(child).toMatchObject({
+      parentConversationId: run.conversationId,
+      originMessageId: data.anchorMessageId,
+    });
+  });
+
+  it("blocked targets come back by handle and reason", async () => {
+    const { principal, target } = delegator();
+    const data = expectOk(
+      await call(principal, "open_subsessions", {
+        targets: [
+          { handle: target.handle, brief: "하나" },
+          { handle: "nobody-here", brief: "둘" },
+        ],
+      }),
+    ) as { blocked: Array<{ handle: string; reason: string }> };
+    expect(data.blocked).toEqual([{ handle: "nobody-here", reason: "not_member" }]);
+  });
+
+  it("a personal token sees the agent tools as unknown — before input parsing and rate limits", async () => {
+    expect(errorOf(await call(pat(owner), "open_subsessions", {}))).toMatchObject({ code: "NOT_FOUND" });
+    expect(errorOf(await call(pat(owner), "close_subsession", { result: "끝" }))).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    // 레이트 버킷을 세지 않는다 — 상한을 넘게 불러도 다음 읽기는 통과한다
+    for (let i = 0; i < LIMITS.controlPerMin + 5; i++) await call(pat(owner), "open_subsessions", {});
+    expectOk(await call(pat(owner), "list_people"));
+  });
+
+  it("an agent run without a requester cannot open", async () => {
+    const { principal, target } = delegator(null);
+    expect(
+      errorOf(
+        await call(principal, "open_subsessions", { targets: [{ handle: target.handle, brief: "x" }] }),
+      ),
+    ).toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("close_subsession outside a subsession is VALIDATION, inside reserves the close", async () => {
+    const { principal, target, channel } = delegator();
+    expect(errorOf(await call(principal, "close_subsession", { result: "끝" }))).toMatchObject({
+      code: "VALIDATION",
+    });
+
+    const opened = expectOk(
+      await call(principal, "open_subsessions", { targets: [{ handle: target.handle, brief: "검토해 줘" }] }),
+    ) as { subsessions: Array<{ conversationId: string }> };
+    const sub = opened.subsessions[0]?.conversationId as string;
+    const inside = openRun(app, owner, { channel, agent: target, conversationId: sub });
+    const before = controlRows().length;
+    expect(expectOk(await call(inside.principal, "close_subsession", { result: "다 봤어요" }))).toEqual({
+      closing: true,
+      conversationId: sub,
+    });
+    expect(controlRows()).toHaveLength(before);
+    const row = app.db.select().from(conversations).where(eq(conversations.id, sub)).get();
+    expect(row).toMatchObject({ closePendingRunId: inside.run.id, resultText: "다 봤어요" });
   });
 });
 
