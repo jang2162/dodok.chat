@@ -1,7 +1,7 @@
 import type { Conversation, ConversationList as ConversationPage } from "@dodok/shared";
 import type { InfiniteData } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { PlusIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { qk } from "@/api/queries";
 import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
@@ -13,7 +13,13 @@ import { Input } from "@/ui/input";
 import { useConversationUnread } from "@/features/reads/useUnread";
 import { DATE_GROUP_LABEL, groupByDate, useToday } from "./dateGroups";
 import { useConversationPermissions } from "./permissions";
-import { useConversationActivity, useConversationList } from "./queries";
+import {
+  useConversationActivity,
+  useConversationAncestors,
+  useConversationList,
+  useSubsessions,
+} from "./queries";
+import { SubsessionStateDot } from "./SubsessionHeader";
 
 /** 제목 검색을 서버에 묻기 전에 기다리는 시간 — 글자마다 요청이 나가지 않게 */
 export const SEARCH_DEBOUNCE_MS = 250;
@@ -67,6 +73,7 @@ export function ConversationList({
   }, [input, q]);
   const list = useConversationList(channelId, status, q);
   useConversationActivity(channelId);
+  const folds = useSubsessionFolds(conversationId);
   const { canCreate, canManage } = useConversationPermissions(channelId);
   const searchId = useId();
   const closedButton = useRef<HTMLButtonElement>(null);
@@ -161,6 +168,7 @@ export function ConversationList({
           onPick={onPick}
           byDate={byDate}
           hide={{ ids: hideable, pending: hiding.pending, register: focus.register, onHide: hide }}
+          folds={folds}
         />
       </div>
     </nav>
@@ -176,8 +184,10 @@ function ListBody({
   onPick,
   byDate,
   hide,
+  folds,
 }: {
   hide: HideProps;
+  folds: Folds;
   list: ReturnType<typeof useConversationList>;
   status: "open" | "closed";
   searching: boolean;
@@ -223,6 +233,8 @@ function ListBody({
           current={c.id === conversationId}
           onPick={onPick}
           hide={hide}
+          folds={folds}
+          currentId={conversationId}
         />
       ))}
     </ul>
@@ -263,58 +275,167 @@ type HideProps = {
   onHide: (id: string) => void;
 };
 
+/**
+ * 서브세션 줄의 펼침(서브세션 스펙 「화면」 — 부모 아래 들여 쓴 줄, 접기). 기본은 접힘이고 지금 세션의 조상(부모·조부모)은 펼친다 — 서브세션을
+ * 보고 있으면 그 자리가 목록에 보이게. 누르면 그 줄만 기본값을 덮는다
+ */
+type Folds = { expanded: (id: string) => boolean; toggle: (id: string) => void };
+
+function useSubsessionFolds(conversationId: string): Folds {
+  const ancestors = useConversationAncestors(conversationId);
+  const [overrides, setOverrides] = useState<Readonly<Record<string, boolean>>>({});
+  const expanded = (id: string) => overrides[id] ?? ancestors.includes(id);
+  return {
+    expanded,
+    toggle: (id) => setOverrides((prev) => ({ ...prev, [id]: !expanded(id) })),
+  };
+}
+
+/** 서브세션이 있는 줄의 접기 단추 — 수는 서버가 싣는 `subsessionCount` */
+function FoldButton({ conversation, folds }: { conversation: Conversation; folds: Folds }) {
+  const open = folds.expanded(conversation.id);
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={`「${conversation.title}」의 서브세션 ${conversation.subsessionCount ?? 0}개`}
+      onClick={() => folds.toggle(conversation.id)}
+      className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+    >
+      {open ? <ChevronDownIcon className="size-3.5" /> : <ChevronRightIcon className="size-3.5" />}
+    </button>
+  );
+}
+
+/**
+ * 한 세션 아래 서브세션 줄들 — 펼쳤을 때만 받는다(`useSubsessions`). 줄은 상태 점(진행 중·확인 필요·닫는 중·닫힘)·제목, 손자가 있으면
+ * 그 아래 한 단 더. 열림·닫힘 거름과 제목 검색은 최상위 줄에만 걸고 자식은 상태와 상관없이 모두 보인다(상태는 점이 말한다)
+ */
+function SubsessionRows({
+  channelId,
+  parentId,
+  currentId,
+  onPick,
+  folds,
+}: {
+  channelId: string;
+  parentId: string;
+  currentId: string;
+  onPick?: () => void;
+  folds: Folds;
+}) {
+  const children = useSubsessions(channelId, parentId).data;
+  if (children === undefined || children.length === 0) return null;
+  return (
+    <ul aria-label="서브세션" className="ml-3 flex flex-col gap-0.5 border-l pl-1.5">
+      {children.map((c) => {
+        const current = c.id === currentId;
+        return (
+          <li key={c.id} data-subsession={c.id}>
+            <div className="flex items-center gap-0.5">
+              {c.subsessionCount !== undefined && <FoldButton conversation={c} folds={folds} />}
+              <Link
+                to="/c/$channelId/s/$conversationId"
+                params={{ channelId, conversationId: c.id }}
+                aria-current={current ? "page" : undefined}
+                onClick={onPick}
+                className={cn(
+                  "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                  current && "bg-accent",
+                  c.subsession?.state === "closed" && "text-muted-foreground",
+                )}
+              >
+                {c.subsession && <SubsessionStateDot state={c.subsession.state} />}
+                <span className="min-w-0 flex-1 truncate">{c.title}</span>
+              </Link>
+            </div>
+            {c.subsessionCount !== undefined && folds.expanded(c.id) && (
+              <SubsessionRows
+                channelId={channelId}
+                parentId={c.id}
+                currentId={currentId}
+                onPick={onPick}
+                folds={folds}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function ConversationItem({
   channelId,
   conversation,
   current,
+  currentId,
   onPick,
   hide,
+  folds,
 }: {
   channelId: string;
   conversation: Conversation;
   current: boolean;
+  currentId: string;
   onPick?: () => void;
   hide: HideProps;
+  folds: Folds;
 }) {
   const mark = useConversationUnread(conversation.id);
   const unread = mark?.unread === true && !current;
   const mentions = mark?.mentions ?? 0;
+  const hasChildren = conversation.subsessionCount !== undefined;
   return (
-    <li className="flex items-center gap-0.5">
-      <Link
-        to="/c/$channelId/s/$conversationId"
-        params={{ channelId, conversationId: conversation.id }}
-        aria-current={current ? "page" : undefined}
-        data-unread={unread || undefined}
-        onClick={onPick}
-        className={cn(
-          "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
-          current && "bg-accent",
-        )}
-      >
-        <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>{conversation.title}</span>
-        {mentions > 0 && (
-          <span
-            data-slot="mention-badge"
-            className="shrink-0 rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground"
-          >
-            <span aria-hidden>{mentions > 99 ? "99+" : mentions}</span>
-            <span className="sr-only">{`나를 멘션한 글 ${mentions}개`}</span>
+    <li>
+      <div className="flex items-center gap-0.5">
+        {hasChildren && <FoldButton conversation={conversation} folds={folds} />}
+        <Link
+          to="/c/$channelId/s/$conversationId"
+          params={{ channelId, conversationId: conversation.id }}
+          aria-current={current ? "page" : undefined}
+          data-unread={unread || undefined}
+          onClick={onPick}
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+            current && "bg-accent",
+          )}
+        >
+          <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>
+            {conversation.title}
           </span>
+          {mentions > 0 && (
+            <span
+              data-slot="mention-badge"
+              className="shrink-0 rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground"
+            >
+              <span aria-hidden>{mentions > 99 ? "99+" : mentions}</span>
+              <span className="sr-only">{`나를 멘션한 글 ${mentions}개`}</span>
+            </span>
+          )}
+          {unread && mentions === 0 && (
+            <span data-slot="unread-dot" className="size-2 shrink-0 rounded-full bg-primary">
+              <span className="sr-only">읽지 않음</span>
+            </span>
+          )}
+          <ActivityTime iso={conversation.lastMessageAt ?? conversation.createdAt} />
+        </Link>
+        {hide.ids.includes(conversation.id) && (
+          <HideButton
+            name={conversation.title}
+            pending={hide.pending}
+            buttonRef={hide.register(conversation.id)}
+            onHide={() => hide.onHide(conversation.id)}
+          />
         )}
-        {unread && mentions === 0 && (
-          <span data-slot="unread-dot" className="size-2 shrink-0 rounded-full bg-primary">
-            <span className="sr-only">읽지 않음</span>
-          </span>
-        )}
-        <ActivityTime iso={conversation.lastMessageAt ?? conversation.createdAt} />
-      </Link>
-      {hide.ids.includes(conversation.id) && (
-        <HideButton
-          name={conversation.title}
-          pending={hide.pending}
-          buttonRef={hide.register(conversation.id)}
-          onHide={() => hide.onHide(conversation.id)}
+      </div>
+      {hasChildren && folds.expanded(conversation.id) && (
+        <SubsessionRows
+          channelId={channelId}
+          parentId={conversation.id}
+          currentId={currentId}
+          onPick={onPick}
+          folds={folds}
         />
       )}
     </li>

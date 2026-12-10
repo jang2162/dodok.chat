@@ -9,7 +9,8 @@ import { Button } from "@/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
 import { FieldError } from "@/ui/field-error";
 import { Input } from "@/ui/input";
-import { usePatchConversation } from "./mutations";
+import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
+import { openSubsessionsOf, usePatchConversation } from "./mutations";
 import { useConversationPermissions } from "./permissions";
 import { useConversationView } from "./queries";
 
@@ -173,8 +174,19 @@ export function useCanCloseConversation(channelId: string, conversationId: strin
   const conversation = useConversationView(conversationId).data;
   const { canManage } = useConversationPermissions(channelId);
   const archived = useChannelArchived();
-  return Boolean(conversation && conversation.closedAt === undefined && !archived && canManage(conversation));
+  return Boolean(
+    conversation &&
+    conversation.closedAt === undefined &&
+    !archived &&
+    (canManage(conversation) || agentOpenedSubsession(conversation)),
+  );
 }
+
+/**
+ * 에이전트가 연 서브세션 — 닫을 수 있는 사람에 그 위임자 런을 시킨 사람이 드는데(서버 `conversationActor`) 웹은 그 사람을 모른다. 단추를
+ * 보이고 판정은 서버에 맡긴다(아니면 403 토스트)
+ */
+const agentOpenedSubsession = (c: Conversation) => c.subsession !== undefined && c.createdBy.type === "agent";
 
 /** 「세션 닫기」 확인 — 머리 단추와 좁은 화면 「더 보기」 메뉴가 함께 쓴다. 여는 자리가 트리거가 아니라 `returnFocus` 로 초점을 돌려준다 */
 export function CloseConversationDialog({
@@ -190,18 +202,52 @@ export function CloseConversationDialog({
 }) {
   const conversation = useConversationView(conversationId).data;
   const patch = usePatchConversation(conversationId);
+  // 열린 서브세션 때문에 409 를 받았다 — 그 수. 다시 열 때 지운다
+  const [cascade, setCascade] = useState<number>();
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setCascade(undefined);
+  }
   if (!conversation) return null;
+  // 서브세션은 결과를 받아 닫는다(서브세션 스펙 「닫기와 결과」) — 같은 자리(머리·「더 보기」)에서 결과 대화상자를 연다
+  if (conversation.subsession)
+    return (
+      <CloseSubsessionDialog
+        conversation={conversation}
+        open={open}
+        onOpenChange={onOpenChange}
+        returnFocus={returnFocus}
+      />
+    );
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
       title="세션 닫기"
-      description={`「${conversation.title}」 세션을 닫습니다 — 진행 중인 실행은 멈춥니다.`}
-      confirmLabel="세션 닫기"
+      description={
+        cascade === undefined
+          ? `「${conversation.title}」 세션을 닫습니다 — 진행 중인 실행은 멈춥니다.`
+          : `열린 서브세션 ${cascade}개도 함께 닫습니다 — 결과는 「(부모 세션이 닫힘)」으로 남고 맡긴 에이전트를 깨우지 않습니다.`
+      }
+      confirmLabel={cascade === undefined ? "세션 닫기" : "함께 닫기"}
       pendingLabel="닫는 중…"
       pending={patch.isPending}
       returnFocus={returnFocus}
-      onConfirm={() => patch.mutate({ closed: true }, { onSuccess: () => onOpenChange(false) })}
+      escalated={cascade !== undefined}
+      onConfirm={() =>
+        patch.mutate(
+          { closed: true, ...(cascade === undefined ? {} : { cascade: true }) },
+          {
+            onSuccess: () => onOpenChange(false),
+            // 열린 서브세션이 있다(서브세션 스펙 「부모 세션이 닫히거나」) — 한 번 더 확인하고 cascade 로 다시 보낸다
+            onError: (err) => {
+              const n = openSubsessionsOf(err);
+              if (n !== undefined && cascade === undefined) setCascade(n);
+            },
+          },
+        )
+      }
     />
   );
 }

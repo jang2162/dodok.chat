@@ -12,7 +12,13 @@ import { api } from "@/api/http";
 import { qk } from "@/api/queries";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { useWire } from "@/realtime/WireProvider";
-import { type ConversationPages, noteConversationActivity, visibleConversations } from "./cache";
+import {
+  byOpened,
+  type ConversationPages,
+  noteConversationActivity,
+  subsessionKeys,
+  visibleConversations,
+} from "./cache";
 
 /**
  * 세션 하나(`GET /conversations/:id`) — 세션 머리의 제목·닫힘. 새 세션 창(`NEW_CONVERSATION`)은 부르지 않는다. 오류는 화면이 따로
@@ -58,6 +64,47 @@ export function useConversationList(channelId: string, status: "open" | "closed"
     ...query,
     conversations: visibleConversations(query.data as ConversationPages | undefined, status, q),
   };
+}
+
+/** 서브세션 목록의 쪽을 따라가는 상한 — 한 번에 여는 대상은 10개라 보통 한 쪽(20)에 든다. 끝없이 따라가지 않게 */
+const SUBSESSION_PAGES_MAX = 10;
+
+/**
+ * 한 세션의 서브세션(직계 자식, 열림·닫힘 모두) — 세션 목록의 들여 쓴 줄·앵커 글의 대상 줄이 읽는다. 연 순서. `enabled` 가 거짓이면
+ * 부르지 않는다(접힌 줄 — 자식 수 `subsessionCount` 만 보인다). 실시간으로는 `conversation.created`·`updated` 가 고친다(`applyConversation`)
+ */
+export function useSubsessions(channelId: string, parentId: string, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: subsessionKeys.of(channelId, parentId),
+    queryFn: async () => {
+      const out: Conversation[] = [];
+      let cursor: string | undefined;
+      for (let i = 0; i < SUBSESSION_PAGES_MAX; i++) {
+        const params = new URLSearchParams({ status: "all", parentId });
+        if (cursor !== undefined) params.set("cursor", cursor);
+        const page = await api<ConversationList>("GET", `/channels/${channelId}/conversations?${params}`);
+        out.push(...page.conversations);
+        cursor = page.nextCursor;
+        if (cursor === undefined) break;
+      }
+      return out.sort(byOpened);
+    },
+    enabled: enabled && parentId !== NEW_CONVERSATION,
+    meta: { silent: true },
+  });
+}
+
+/**
+ * 지금 세션의 조상 세션 id(부모, 그 부모 — 중첩은 2단까지) — 세션 목록이 그 줄들을 펼쳐 둔다. 부모는 서브세션 칸에서, 조부모는 부모
+ * 세션을 받아서 안다
+ */
+export function useConversationAncestors(conversationId: string): string[] {
+  const parentId = useConversationView(conversationId).data?.subsession?.parentConversationId;
+  const grand = useQuery({
+    ...conversationQuery(parentId ?? NEW_CONVERSATION),
+    enabled: parentId !== undefined,
+  }).data?.subsession?.parentConversationId;
+  return parentId === undefined ? [] : grand === undefined ? [parentId] : [parentId, grand];
 }
 
 /**

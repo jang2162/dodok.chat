@@ -4,6 +4,7 @@ import {
   type Conversation,
   type Result,
   type SessionPolicy,
+  type SubsessionState,
 } from "@dodok/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -25,7 +26,13 @@ import { FakeXhr, pngFile, stubObjectUrls } from "../../../test/fakeXhr";
 import { CH, CH2, msg, uid } from "../../../test/fixtures";
 import { stubMedia } from "../../../test/media";
 import { ME, channelOf, conversationOf, json, renderRoute, shellGet } from "../../../test/shellApi";
-import { applyConversation, byActivity, noteConversationActivity, visibleConversations } from "./cache";
+import {
+  applyConversation,
+  byActivity,
+  noteConversationActivity,
+  subsessionKeys,
+  visibleConversations,
+} from "./cache";
 import type { ConversationPages } from "./cache";
 import { settledFromNew } from "@/features/composer/useSendMessage";
 import { canCreateConversation, canManageConversation, isSessionManagerOf } from "./permissions";
@@ -81,12 +88,15 @@ function stubServer({
   members = [],
   conversations = [],
   archived = false,
+  openSubsessions,
 }: {
   role?: string;
   policy?: SessionPolicy;
   members?: ChannelMember[];
   conversations?: Conversation[];
   archived?: boolean;
+  /** 닫기 PATCH 가 cascade 없이 오면 서버처럼 409 CONFLICT(details.openSubsessions = 이 수) */
+  openSubsessions?: number;
 } = {}) {
   const calls: Call[] = [];
   const state = { conversations: [...conversations], members: [...members], policy };
@@ -112,8 +122,17 @@ function stubServer({
         const params = new URLSearchParams(list[1]);
         const status = params.get("status");
         const q = params.get("q")?.toLowerCase() ?? "";
+        // 서버처럼 parentId 가 없으면 최상위만, 있으면 그 세션의 서브세션만
+        const parentId = params.get("parentId");
         const rows = state.conversations
-          .filter((c) => (status === "closed" ? c.closedAt !== undefined : c.closedAt === undefined))
+          .filter((c) => (c.subsession?.parentConversationId ?? null) === parentId)
+          .filter((c) =>
+            status === "all"
+              ? true
+              : status === "closed"
+                ? c.closedAt !== undefined
+                : c.closedAt === undefined,
+          )
           .filter((c) => c.title.toLowerCase().includes(q))
           .sort(byActivity);
         return json(200, { conversations: rows });
@@ -134,7 +153,13 @@ function stubServer({
         const i = state.conversations.findIndex((c) => c.id === one[1]);
         if (i < 0) return json(404, { code: "NOT_FOUND", message: "conversation not found" });
         if (method === "PATCH") {
-          const patch = body as { title?: string; closed?: boolean };
+          const patch = body as { title?: string; closed?: boolean; cascade?: boolean };
+          if (patch.closed === true && openSubsessions !== undefined && patch.cascade !== true)
+            return json(409, {
+              code: "CONFLICT",
+              message: `열린 서브세션 ${openSubsessions}개가 있습니다`,
+              details: { openSubsessions },
+            });
           const prev = state.conversations[i] as Conversation;
           const { closedAt: _closed, ...open } = prev;
           const next: Conversation = {
@@ -442,6 +467,68 @@ describe("세션 목록 칸", () => {
     live.emit("conversation.created", { conversation: conv(B, { title: "새 주제", createdAt: at(9) }) });
     await waitFor(async () => expect(await itemTitles()).toEqual(["새 주제", "세션-1"]));
     live.detach();
+  });
+
+  it("[서브세션] 부모 아래 들여 쓴 줄 — 지금 세션의 조상은 펼쳐 두고 상태 점(확인 필요), 다른 부모는 접기 단추로 펼칠 때 받는다", async () => {
+    const S1 = uid(5_101);
+    const S2 = uid(5_102);
+    const S3 = uid(5_103);
+    const sub = (id: string, parent: string, state: SubsessionState, title: string) =>
+      conv(id, {
+        title,
+        subsession: {
+          parentConversationId: parent,
+          originMessageId: uid(9_001),
+          depth: 1,
+          brief: "맡김",
+          state,
+          agentIds: [],
+        },
+        ...(state === "closed" ? { closedAt: at(2) } : {}),
+      });
+    const server = stubServer({
+      conversations: [
+        conv(A, { title: "본 세션", subsessionCount: 2, lastMessageAt: at(5) }),
+        conv(B, { title: "다른 세션", subsessionCount: 1, lastMessageAt: at(4) }),
+        sub(S1, A, "needs_attention", "검토 맡김"),
+        sub(S2, A, "open", "조사 맡김"),
+        sub(S3, B, "closed", "닫힌 일"),
+      ],
+    });
+    renderRoute(`/c/${CH}/s/${S1}`);
+    const list = await pane();
+    const parentRow = (await within(list).findByRole("link", { name: /본 세션/ })).closest(
+      "li",
+    ) as HTMLElement;
+    const nested = await within(parentRow).findByRole("list", { name: "서브세션" });
+    const rows = within(nested).getAllByRole("listitem");
+    expect(rows.map((li) => li.querySelector("a span.truncate")?.textContent)).toEqual([
+      "검토 맡김",
+      "조사 맡김",
+    ]);
+    expect(within(rows[0] as HTMLElement).getByRole("link", { current: "page" })).toHaveAttribute(
+      "href",
+      `/c/${CH}/s/${S1}`,
+    );
+    expect(rows[0]?.querySelector('[data-state="needs_attention"]')).toHaveTextContent("확인 필요");
+    expect(within(parentRow).getByRole("button", { name: "「본 세션」의 서브세션 2개" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    // 서브세션은 최상위 줄로 다시 나오지 않는다
+    expect(within(list).getAllByRole("link", { name: /검토 맡김/ })).toHaveLength(1);
+
+    // 다른 부모는 접혀 있고 아직 받지 않았다 — 펼치면 그때 parentId 로 받는다
+    const other = within(list).getByRole("button", { name: "「다른 세션」의 서브세션 1개" });
+    expect(other).toHaveAttribute("aria-expanded", "false");
+    const childGets = () => server.calls.filter((c) => c.url.includes(`parentId=${B}`)).length;
+    expect(childGets()).toBe(0);
+    await userEvent.click(other);
+    expect(other).toHaveAttribute("aria-expanded", "true");
+    const otherRow = other.closest("li") as HTMLElement;
+    const closedChild = await within(otherRow).findByRole("link", { name: /닫힌 일/ });
+    expect(closedChild.querySelector('[data-state="closed"]')).toHaveTextContent("닫힘");
+    expect(childGets()).toBe(1);
   });
 
   it("읽지 않음 자리 — 현황이 있으면 굵게·점, 멘션 수 배지(99+), 항목이 없는 세션은 그리지 않는다", async () => {
@@ -784,6 +871,24 @@ describe("닫기·다시 열기", () => {
       body: { closed: false },
     });
     expect(screen.queryByTestId("conversation-closed")).toBeNull();
+  });
+
+  it("[서브세션] 열린 서브세션이 있는 세션 닫기 — 409 면 「열린 서브세션 n개도 함께 닫습니다」로 한 번 더 묻고 cascade:true 로 다시", async () => {
+    const server = stubServer({ conversations: [conv(A)], openSubsessions: 2 });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
+    const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
+    await within(dialog).findByText(/열린 서브세션 2개도 함께 닫습니다/);
+    // 첫 확인의 두 번째 누름이 번지지 않게 잠깐 잠긴다(ConfirmDialog escalated)
+    const again = within(dialog).getByRole("button", { name: "함께 닫기" });
+    await waitFor(() => expect(again).toBeEnabled(), { timeout: 2_000 });
+    await userEvent.click(again);
+    await screen.findByTestId("conversation-closed");
+    expect(server.writes()).toEqual([
+      { method: "PATCH", url: `/api/v1/conversations/${A}`, body: { closed: true } },
+      { method: "PATCH", url: `/api/v1/conversations/${A}`, body: { closed: true, cascade: true } },
+    ]);
   });
 
   it("[Review Focus 2] 다른 탭·다른 사람이 닫으면(conversation.updated) 보던 화면의 작성기가 안내로 바뀌고 초점을 뺏지 않는다. 실패 항목은 「다시 보내기」 없이 남는다", async () => {
@@ -1242,4 +1347,42 @@ it("applyConversation — 세션 하나 캐시를 갈아 끼우고, 목록 칸�
   applyConversation(qc, conv(B));
   expect(visibleConversations(qc.getQueryData(key), "closed", "").map((c) => c.id)).toEqual([A]);
   expect(composerSlot()).toBeNull();
+});
+
+it("[서브세션] applyConversation·noteConversationActivity — 서브세션은 부모의 자식 목록만 고치고 최상위 목록에 들지 않는다", () => {
+  const qc = createQueryClient(() => {});
+  const top = qk.conversationList(CH, "open", "");
+  qc.setQueryData(top, pages([conv(A)]));
+  const S1 = uid(5_201);
+  const S2 = uid(5_202);
+  const child = (id: string, min: number, over: Partial<Conversation> = {}) =>
+    conv(id, {
+      createdAt: at(min),
+      subsession: {
+        parentConversationId: A,
+        originMessageId: uid(9_002),
+        depth: 1,
+        brief: "b",
+        state: "open",
+        agentIds: [],
+      },
+      ...over,
+    });
+  // 자식 목록을 받은 적 없으면 세션 하나 캐시만
+  applyConversation(qc, child(S2, 3));
+  expect(qc.getQueryData(subsessionKeys.of(CH, A))).toBeUndefined();
+  expect(qc.getQueryData<Conversation>(qk.conversation(S2))?.id).toBe(S2);
+  // 받아 둔 자식 목록에는 연 순서로 든다 — 최상위 목록은 그대로
+  qc.setQueryData(subsessionKeys.of(CH, A), [child(S2, 3)]);
+  applyConversation(qc, child(S1, 1));
+  expect(qc.getQueryData<Conversation[]>(subsessionKeys.of(CH, A))?.map((c) => c.id)).toEqual([S1, S2]);
+  applyConversation(qc, child(S2, 3, { closedAt: at(9) }));
+  expect(qc.getQueryData<Conversation[]>(subsessionKeys.of(CH, A))?.[1]?.closedAt).toBe(at(9));
+  expect(visibleConversations(qc.getQueryData(top), "open", "").map((c) => c.id)).toEqual([A]);
+
+  // 서브세션의 글은 그 자식 줄만 올리고 최상위 목록을 다시 받게 하지 않는다
+  const spy = vi.spyOn(qc, "invalidateQueries");
+  noteConversationActivity(qc, msg(11, { conversationId: S1, createdAt: at(20) }));
+  expect(qc.getQueryData<Conversation[]>(subsessionKeys.of(CH, A))?.[0]?.lastMessageAt).toBe(at(20));
+  expect(spy).not.toHaveBeenCalled();
 });
