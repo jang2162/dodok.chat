@@ -292,6 +292,8 @@ export const Conversation = z.object({
   closedBy: Id.optional(),
   /** 서브세션일 때만 — 최상위 세션에는 없다 */
   subsession: ConversationSubsession.optional(),
+  /** 직계 서브세션 수(열린·닫힌, 목록에서 지운 것은 빼고) — 없으면 0. 웹 세션 목록이 접기 단추를 달 줄을 가른다 */
+  subsessionCount: z.int().min(1).optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 

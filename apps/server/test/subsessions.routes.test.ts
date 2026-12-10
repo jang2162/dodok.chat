@@ -192,16 +192,31 @@ describe("서브세션 REST", () => {
 
   it("the session list holds top-level sessions only, parentId lists the children with their state", async () => {
     const { channel, a, b, conversationId } = session();
-    const opened = (
-      await open(owner, conversationId, [
-        { agentId: a.id, brief: "하나" },
-        { agentId: b.id, brief: "둘" },
-      ])
-    ).json() as { subsessions: { conversationId: string }[] };
+    const updated: Conversation[] = [];
+    const off = app.bus.on("conversation.updated", (p) => updated.push(p.conversation));
+    let opened: { subsessions: { conversationId: string }[] };
+    try {
+      opened = (
+        await open(owner, conversationId, [
+          { agentId: a.id, brief: "하나" },
+          { agentId: b.id, brief: "둘" },
+        ])
+      ).json() as typeof opened;
+    } finally {
+      off();
+    }
+    // 열면 부모의 conversation.updated 가 새 수를 싣는다 — 웹 목록이 접기 단추를 그 자리에서 단다
+    expect(updated.filter((c) => c.id === conversationId).at(-1)?.subsessionCount).toBe(2);
+    const parent = (await call(owner, "GET", `/api/v1/conversations/${conversationId}`)).json() as {
+      conversation: Conversation;
+    };
+    expect(parent.conversation.subsessionCount).toBe(2);
     const top = (
       await call(owner, "GET", `/api/v1/channels/${channel.id}/conversations?status=all`)
     ).json() as ConversationList;
     expect(top.conversations.map((c) => c.id)).toEqual([conversationId]);
+    // 웹 목록이 접기 단추를 달 행을 안다 — 직계 서브세션 수(자식 줄은 펼칠 때 parentId 로 받는다)
+    expect(top.conversations[0]?.subsessionCount).toBe(2);
 
     const children = (
       await call(
@@ -217,6 +232,8 @@ describe("서브세션 REST", () => {
     for (const c of children.conversations) {
       expect(c.subsession?.agentIds).toHaveLength(1);
       expect(c.subsession?.state).toMatch(/^(open|needs_attention)$/);
+      // 자식이 없는 대화는 칸을 싣지 않는다
+      expect(c.subsessionCount).toBeUndefined();
     }
   });
 

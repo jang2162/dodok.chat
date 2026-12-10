@@ -316,6 +316,9 @@ export function createSubsessionService(deps: {
         ),
       });
     }
+    // 부모의 직계 서브세션 수(subsessionCount)가 바뀌었다 — 웹 세션 목록이 접기 단추를 그 자리에서 단다
+    const refreshed = getConversation(db, parent.id);
+    if (refreshed) bus.emit("conversation.updated", { conversation: hydrateSubsession(db, refreshed) });
     // 브리프 런이 관문에 막힌 서브세션은 곧바로 「확인 필요」
     for (const id of briefBlocked) checkAttention(id);
     return { anchorMessageId: anchor.id, subsessions: opened, blocked };

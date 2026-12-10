@@ -1,5 +1,5 @@
 import { type Conversation, SUBSESSION_MAX_DEPTH, type SubsessionState } from "@dodok/shared";
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
 import { conversations, runs, subsessionAgents } from "../../db/schema.sqlite";
 import { rowToConversation } from "../conversations/store";
@@ -193,12 +193,35 @@ export function subsessionStateOf(db: DbOrTx, c: Conversation): SubsessionState 
 }
 
 /**
- * 대화 목록의 서브세션 칸을 채운다 — 참여 에이전트와 「확인 필요」. 질의는 대화 수와 상관없이 둘(참여자·살아 있는 런). 최상위 대화는
- * 그대로 둔다. 상태의 closed·closing 은 rowToConversation 이 행에서 낸 값을 쓴다
+ * 대화 목록의 서브세션 칸을 채운다 — 직계 서브세션 수(`subsessionCount`, 모든 대화), 서브세션이면 참여 에이전트와 「확인 필요」. 질의는
+ * 대화 수와 상관없이 셋(자식 수·참여자·살아 있는 런). 상태의 closed·closing 은 rowToConversation 이 행에서 낸 값을 쓴다
  */
 export function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Conversation[] {
-  const ids = cs.filter((c) => c.subsession !== undefined).map((c) => c.id);
-  if (ids.length === 0) return cs;
+  if (cs.length === 0) return cs;
+  // 목록에서 지운 자식은 세지 않는다 — parentId 목록이 빼는 것과 같다
+  const childCount = new Map(
+    db
+      .select({ parentId: conversations.parentConversationId, n: count() })
+      .from(conversations)
+      .where(
+        and(
+          inArray(
+            conversations.parentConversationId,
+            cs.map((c) => c.id),
+          ),
+          isNull(conversations.hiddenAt),
+        ),
+      )
+      .groupBy(conversations.parentConversationId)
+      .all()
+      .map((r) => [r.parentId, r.n]),
+  );
+  const counted = cs.map((c) => {
+    const n = childCount.get(c.id) ?? 0;
+    return n > 0 ? { ...c, subsessionCount: n } : c;
+  });
+  const ids = counted.filter((c) => c.subsession !== undefined).map((c) => c.id);
+  if (ids.length === 0) return counted;
   const agentsOf = new Map<string, string[]>();
   for (const r of db
     .select({ conversationId: subsessionAgents.conversationId, agentId: subsessionAgents.agentId })
@@ -215,7 +238,7 @@ export function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Conversation
       .all()
       .map((r) => r.conversationId),
   );
-  return cs.map((c) => {
+  return counted.map((c) => {
     if (c.subsession === undefined) return c;
     const base = c.subsession.state;
     const state: SubsessionState =
