@@ -5,6 +5,7 @@ import {
   ComponentsV1,
   type ControlResult,
   type Field,
+  formatSubsessionLine,
   type InboundDeliver,
   type Message,
   PushPayload,
@@ -69,6 +70,9 @@ import {
   DEV_FAKE_SPECIAL_DIRS,
   DEV_FAKE_LEGACY_TITLE,
   DEV_FAKE_SESSION_TITLE,
+  DEV_FAKE_SUBSESSION_BRIEF,
+  DEV_FAKE_SUBSESSION_QUESTION,
+  DEV_FAKE_SUBSESSION_RESULT,
   type DevFake,
   devFakeCliOptions,
   DEV_FAKE_PLUGIN_HELLO,
@@ -134,6 +138,22 @@ const delivery = (
       ],
     },
   }) as unknown as InboundDeliver;
+
+/** 서브세션 대화의 런 — 인바운드 subsession 칸(위임자 핸들은 에이전트가 연 서브세션만) */
+const inSubsession = (d: InboundDeliver, delegatorHandle: string | undefined): InboundDeliver => ({
+  ...d,
+  subsession: {
+    parentTitle: "본 세션",
+    depth: 1,
+    ...(delegatorHandle === undefined ? {} : { delegatorHandle }),
+  },
+});
+
+/** 서버가 쓴 위임 결과 — 작성자 system */
+const asSystem = (d: InboundDeliver): InboundDeliver => ({
+  ...d,
+  message: { ...d.message, author: { type: "system", handle: "dodok", displayName: "위임 결과" } },
+});
 
 describe("devFakeCliOptions", () => {
   it("진입점이 startDevFake 에 넘길 옵션 — APP_ORIGIN 이 있으면 그 오리진(5173 을 다른 프로젝트가 쓸 때 5180 으로), 없거나 비었으면 http://localhost:5173", () => {
@@ -283,6 +303,92 @@ describe("fakeAgentScript", () => {
     const relay = result("**dev**: 「dev fin 시작」 잘 받았어요. @fin 이어서 부탁해요.");
     expect(relay.reply).toContain("@fin");
     expect(relay.reply).toContain("잘 받았어요");
+  });
+
+  it("서브세션 — 사람 글이면 세션의 다른 에이전트마다 open_subsessions(고정 브리프), 위임자의 브리프를 받은 맡은 에이전트는 close_subsession, 서브세션 위임 결과는 정리 문구", () => {
+    const opened = fakeAgentScript("dev", delivery("@dev 서브세션", owner, "dev", ["dev", "fin", "coder"]));
+    expect(opened.control).toEqual([
+      {
+        tool: "open_subsessions",
+        args: {
+          targets: [
+            { handle: "fin", brief: DEV_FAKE_SUBSESSION_BRIEF },
+            { handle: "coder", brief: DEV_FAKE_SUBSESSION_BRIEF },
+          ],
+        },
+      },
+    ]);
+    // 본 세션의 답은 아무도 부르지 않는다 — 멘션 위임이 서브세션 위임과 겹치지 않게
+    expect(opened.reply).not.toContain("@");
+    // 가짜 플러그인이 control.call 을 보낼 수 있다(어댑터는 control capability 를 알린 플러그인만 받는다)
+    expect(DEV_FAKE_PLUGIN_HELLO.capabilities).toContain("control");
+    // 에이전트가 보낸 「서브세션」은 열지 않는다
+    const relayed = fakeAgentScript(
+      "fin",
+      delivery("「dev 서브세션」 잘 받았어요", { type: "agent", handle: "dev" }, "fin", ["dev", "fin"]),
+    );
+    expect(relayed.control).toBeUndefined();
+
+    // 위임자(dev)가 쓴 브리프 — 맡은 에이전트는 결과를 보고하고 닫는다(닫기는 런이 끝난 뒤라 답도 남는다)
+    const brief = inSubsession(
+      delivery(`@fin ${DEV_FAKE_SUBSESSION_BRIEF}`, { type: "agent", handle: "dev" }, "fin", ["dev", "fin"]),
+      "dev",
+    );
+    const closed = fakeAgentScript("fin", brief);
+    expect(closed.control).toEqual([
+      { tool: "close_subsession", args: { result: DEV_FAKE_SUBSESSION_RESULT } },
+    ]);
+    expect(closed.reply).not.toContain("@");
+    // 위임자 자신이 서브세션에서 받은 글(맡은 에이전트의 질문)·사람이 연 서브세션(위임자 없음)의 사람 글은 닫지 않는다
+    const asked = inSubsession(
+      delivery("@dev 물어볼게요", { type: "agent", handle: "coder" }, "dev", ["dev", "coder"]),
+      "dev",
+    );
+    expect(fakeAgentScript("dev", asked).control).toBeUndefined();
+    const byPerson = inSubsession(delivery("@fin 이것 좀", owner, "fin", ["fin"]), undefined);
+    expect(fakeAgentScript("fin", byPerson).control).toBeUndefined();
+
+    // 서브세션 위임의 결과 — 맡긴 글(앵커 「서브세션 2개로 맡김」)의 키워드로 다시 열지 않고 정리 한 줄
+    const gathered = fakeAgentScript(
+      "dev",
+      asSystem(
+        delivery(
+          "[위임 결과] 맡긴 글: 서브세션 2개로 맡김\n- @fin · 닫힘 · 「fin 몫」\n끝\n- @coder · 닫힘 · 「coder 몫」",
+          owner,
+          "dev",
+          ["dev", "fin", "coder"],
+        ),
+      ),
+    );
+    expect(gathered.reply).toBe("**dev**: 결과 2건을 정리했어요.");
+    expect(gathered.control).toBeUndefined();
+    // 서브세션 안의 위임 결과(맡은 에이전트가 위임자에게 물은 멘션 위임) — 정리 한 줄, 아무도 부르지 않는다
+    const inner = fakeAgentScript(
+      "coder",
+      inSubsession(
+        asSystem(
+          delivery(
+            "[위임 결과] 맡긴 글: dev 물어볼게요\n- @dev · 끝남\n**dev**: 잘 받았어요. @coder 이어서 부탁해요.",
+            owner,
+            "coder",
+            ["dev", "coder"],
+          ),
+        ),
+        "dev",
+      ),
+    );
+    expect(inner.reply).toBe("**coder**: 결과 1건을 정리했어요.");
+    // 브리프·결과·질문·답에는 키워드가 없다 — 받은 에이전트가 대본을 또 고르지 않게
+    const own = [
+      DEV_FAKE_SUBSESSION_BRIEF,
+      DEV_FAKE_SUBSESSION_RESULT,
+      DEV_FAKE_SUBSESSION_QUESTION,
+      opened.reply,
+      closed.reply,
+    ];
+    for (const text of own)
+      for (const keyword of DEV_FAKE_KEYWORDS)
+        expect(text, `${JSON.stringify(text)} ⊃ ${keyword}`).not.toContain(keyword);
   });
 
   it("한글 핸들 멘션도 릴레이한다 — 붙여 쓴 조사는 뗀다", () => {
@@ -589,6 +695,7 @@ describe("fakeAgentScript", () => {
           ...stringsIn(s.components),
           ...stringsIn(s.approval),
           ...stringsIn(s.tool),
+          ...stringsIn(s.control),
           ...(s.thinking ?? []),
           ...(s.fail === undefined ? [] : [s.fail]),
         ];
@@ -635,14 +742,19 @@ type RunnerCall =
 
 /** 가짜 러너의 런 손잡이를 흉내 낸다 — 대본이 부른 순서를 남기고, 승인은 decision·제어 도구는 control 로 곧바로 답한다 */
 async function runRunnerScript(
-  text: string,
+  text: string | InboundDeliver,
   decision: RunnerApprovalResolve | null = null,
   control: ControlResult = { ok: true, data: {} },
   scriptOpts: { breakdown?: boolean } = {},
 ) {
   const calls: RunnerCall[] = [];
   const run = {
-    start: { deliver: delivery(text, { type: "user", handle: "owner" }, "coder", ["coder", "dev"]) },
+    start: {
+      deliver:
+        typeof text === "string"
+          ? delivery(text, { type: "user", handle: "owner" }, "coder", ["coder", "dev"])
+          : text,
+    },
     runId: "r1",
     isAborted: false,
     aborted: new Promise<void>(() => {}),
@@ -797,6 +909,40 @@ describe("fakeRunnerScript", () => {
     expect(refused.streamed).toMatch(
       /^채널 프롬프트를 바꾸지 못했습니다\(FORBIDDEN\) — 「이 일은 admin 이상만 할 수 있습니다\(시킨 사람: @mia, member\)」/,
     );
+  });
+
+  it("서브세션 — 사람 글이면 open_subsessions 를 부르고, 위임자의 브리프를 받으면 닫지 않고 위임자를 불러 묻는다(확인 필요로 남는다)", async () => {
+    const opened = await runRunnerScript("@coder 서브세션");
+    expect(opened.calls.filter((c) => c.kind === "control")).toEqual([
+      {
+        kind: "control",
+        tool: "open_subsessions",
+        args: { targets: [{ handle: "dev", brief: DEV_FAKE_SUBSESSION_BRIEF }] },
+      },
+    ]);
+
+    const brief = inSubsession(
+      delivery(`@coder ${DEV_FAKE_SUBSESSION_BRIEF}`, { type: "agent", handle: "dev" }, "coder", [
+        "coder",
+        "dev",
+      ]),
+      "dev",
+    );
+    const asked = await runRunnerScript(brief);
+    expect(asked.calls.filter((c) => c.kind === "control")).toEqual([]);
+    // 위임자를 멘션해 묻는다 — 위임자는 그 서브세션에서 깨어나고, 닫지 않았으니 런이 끝나면 「확인 필요」
+    expect(asked.final).toMatchObject({ text: `@dev ${DEV_FAKE_SUBSESSION_QUESTION}` });
+    // 위임자의 다른 글(질문에 단 답)은 브리프가 아니다 — 다시 묻지 않는다(묻고 답하는 고리가 돌지 않게)
+    const answered = await runRunnerScript(
+      inSubsession(
+        delivery("@coder 그쪽으로 진행해 주세요", { type: "agent", handle: "dev" }, "coder", [
+          "coder",
+          "dev",
+        ]),
+        "dev",
+      ),
+    );
+    expect(answered.streamed).not.toContain(DEV_FAKE_SUBSESSION_QUESTION);
   });
 
   it("러너 대본이 내는 글·카드 라벨·승인 요약에는 어떤 키워드도 없다", async () => {
@@ -2090,7 +2236,7 @@ describe("startDevFake 세션 — 씨앗 채널에 「이전 대화」와 새 �
   const sessionsOf = (url: string, cookie: string, channelId: string) =>
     restAs<Listed>(url, cookie, "GET", `/channels/${channelId}/conversations?status=open`);
 
-  it("새 DB 는 씨앗 채널(dev·coder)에 세션 둘 — 하나는 id 가 채널 id 인 「이전 대화」, 둘 다 글 하나. --keep 은 이어받은 채널(씨앗·UI 로 만든 것·보관한 것)을 건드리지 않는다", async () => {
+  it("새 DB 는 씨앗 채널(dev·fin·coder)에 세션 둘 — 하나는 id 가 채널 id 인 「이전 대화」, 둘 다 글 하나. --keep 은 이어받은 채널(씨앗·UI 로 만든 것·보관한 것)을 건드리지 않는다", async () => {
     dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const owner = await loginOwner(dev.url);
     const { channels } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
@@ -2126,7 +2272,7 @@ describe("startDevFake 세션 — 씨앗 채널에 「이전 대화」와 새 �
       .filter((a) => members.some((m) => m.memberType === "agent" && m.memberId === a.id))
       .map((a) => a.handle)
       .sort();
-    expect(handles).toEqual(["coder", "dev"]);
+    expect(handles).toEqual(["coder", "dev", "fin"]);
     // UI 로 만든 채널(채널 만들기는 세션을 만들지 않는다)과 보관한 채널 — 실제 서버처럼 「이전 대화」가 없다
     const url = dev.url;
     const create = async (name: string) =>
@@ -2186,7 +2332,7 @@ describe("startDevFake 위임 — 씨앗 채널 새 세션에서 모아 받기(�
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("@dev 위임 → dev 답이 coder 를 부르고, coder 가 dev 를 되불러도 런이 서지 않으며, dev 의 정리 런(gather) 하나가 마지막 글 — dev 런 수 = 2", async () => {
+  it("@dev 위임 → dev 답이 fin·coder 를 부르고, 둘이 dev 를 되불러도 런이 서지 않으며, dev 의 정리 런(gather) 하나가 마지막 글 — dev 런 수 = 2", async () => {
     dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const owner = await loginOwner(dev.url);
     const { channels } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
@@ -2218,7 +2364,8 @@ describe("startDevFake 위임 — 씨앗 채널 새 세션에서 모아 받기(�
     expect(subscribed.ok).toBe(true);
     const summary = new Promise<string>((resolve) => {
       s.on("message.created", ({ message }) => {
-        if (message.authorType === "agent" && message.bodyMd.includes("정리했어요")) resolve(message.id);
+        // 씨앗 채널에 fin 도 있어 fin·coder 가 서로 부르는 안쪽 위임의 정리 글도 생긴다 — dev 의 정리를 기다린다
+        if (message.authorId === devId && message.bodyMd.includes("정리했어요")) resolve(message.id);
       });
     });
     const sent = await s.emitWithAck("message.send", {
@@ -2248,6 +2395,135 @@ describe("startDevFake 위임 — 씨앗 채널 새 세션에서 모아 받기(�
       .sort((a, b) => a.id.localeCompare(b.id));
     expect(inSession.at(-1)?.id).toBe(summaryId);
   }, 45_000);
+});
+
+describe("startDevFake 서브세션 — 씨앗 채널 새 세션에서 @dev 서브세션(서브세션 계획 Task 11)", () => {
+  let dir: string;
+  let dev: DevFake | undefined;
+  let socket: WireSocket | undefined;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-subsession-"));
+  });
+
+  afterAll(async () => {
+    socket?.close();
+    await dev?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  type Child = {
+    id: string;
+    subsession?: { state: string; resultText?: string; agentIds: string[]; originMessageId: string };
+  };
+
+  it("@dev 서브세션 → 자식 둘(fin·coder): fin 은 곧바로 닫혀 결과가 남고, coder 는 @dev 에게 묻고 끝나 needs_attention, 앵커 위임 1/2 — dev 는 본 세션에서 다시 깨지 않는다", async () => {
+    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    const owner = await loginOwner(dev.url);
+    const { channels } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
+      dev.url,
+      owner.cookie,
+      "GET",
+      "/channels",
+    );
+    const seed = channels.find((c) => c.name === DEV_FAKE_CHANNEL_NAME);
+    if (!seed) throw new Error("no seed channel");
+    const { conversations: list } = await restAs<{ conversations: Array<{ id: string; title: string }> }>(
+      dev.url,
+      owner.cookie,
+      "GET",
+      `/channels/${seed.id}/conversations?status=open`,
+    );
+    const conversationId = list.find((c) => c.title === DEV_FAKE_SESSION_TITLE)?.id;
+    if (!conversationId) throw new Error("no seed session");
+    const devId = await agentIdByHandle(dev.url, owner.cookie, "dev");
+    const finId = await agentIdByHandle(dev.url, owner.cookie, "fin");
+    const coderId = await agentIdByHandle(dev.url, owner.cookie, "coder");
+
+    const s: WireSocket = io(dev.url, {
+      transports: ["websocket"],
+      reconnection: false,
+      forceNew: true,
+      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+    });
+    socket = s;
+    expect((await s.emitWithAck("channel.subscribe", { channelId: seed.id })).ok).toBe(true);
+    const info = vi.spyOn(dev.app.logger, "info");
+    const sent = await s.emitWithAck("message.send", {
+      channelId: seed.id,
+      conversationId,
+      clientMsgId: "subsession-1",
+      bodyMd: `<@a:${devId}> 서브세션`,
+    });
+    expect(sent.ok).toBe(true);
+
+    const children = async () =>
+      (
+        await restAs<{ conversations: Child[] }>(
+          dev?.url ?? "",
+          owner.cookie,
+          "GET",
+          `/channels/${seed.id}/conversations?status=all&parentId=${conversationId}`,
+        )
+      ).conversations;
+    const settled = await vi.waitFor(
+      async () => {
+        const got = await children();
+        expect(got.map((c) => c.subsession?.state).sort()).toEqual(["closed", "needs_attention"]);
+        return got;
+      },
+      { timeout: 30_000, interval: 200 },
+    );
+    // 참여자는 맡은 에이전트와 위임자 dev — 맡은 에이전트로 가른다
+    const ofAgent = (agentId: string) => settled.find((c) => c.subsession?.agentIds.includes(agentId));
+    const fin = ofAgent(finId);
+    const coder = ofAgent(coderId);
+    expect(fin?.subsession).toMatchObject({ state: "closed", resultText: DEV_FAKE_SUBSESSION_RESULT });
+    expect(coder?.subsession?.state).toBe("needs_attention");
+    // 「확인 필요」 뒤 늦게 서는 런이 없는지 잠깐 더 본다
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect((await children()).map((c) => c.subsession?.state).sort()).toEqual(["closed", "needs_attention"]);
+
+    // 서브세션 런의 인바운드 로그 줄에 헤더의 `서브세션:` 줄 — 맡은 에이전트 둘(OpenClaw fin·러너 coder) 다
+    const subsessionLines = info.mock.calls
+      .filter((c) => c[1] === "dev:fake inbound reactions")
+      .map((c) => c[0] as { connection?: string; subsession?: string });
+    const header = formatSubsessionLine({
+      parentTitle: DEV_FAKE_SESSION_TITLE,
+      delegatorHandle: "dev",
+      depth: 1,
+    });
+    expect(subsessionLines.filter((l) => l.subsession === header).map((l) => l.connection)).toEqual(
+      expect.arrayContaining(["runner", "사무실"]),
+    );
+
+    // 앵커 글(dev 가 본 세션에 쓴 글)의 위임 요약 — 서브세션 둘 중 하나 닫힘
+    const anchorId = fin?.subsession?.originMessageId ?? "";
+    const { message: anchor } = await restAs<{ message: Message }>(
+      dev.url,
+      owner.cookie,
+      "GET",
+      `/messages/${anchorId}`,
+    );
+    expect(anchor.delegation).toMatchObject({
+      status: "gathering",
+      total: 2,
+      finished: 1,
+      subsessions: true,
+    });
+
+    const runsOf = (agentId: string, conversation: string) =>
+      dev?.app.db
+        .select({ triggerKind: runs.triggerKind, status: runs.status })
+        .from(runs)
+        .where(and(eq(runs.agentId, agentId), eq(runs.conversationId, conversation)))
+        .all() ?? [];
+    // 본 세션의 dev 런은 사람이 부른 하나뿐 — 모두 닫히기 전에는 깨우지 않는다
+    expect(runsOf(devId, conversationId).map((r) => r.triggerKind)).toEqual(["mention"]);
+    // coder 의 질문으로 위임자 dev 가 그 서브세션에서 깨어났다(본 세션이 아니라)
+    expect(runsOf(devId, coder?.id ?? "").length).toBeGreaterThanOrEqual(1);
+    expect(runsOf(coderId, coder?.id ?? "").every((r) => r.status === "done")).toBe(true);
+  }, 60_000);
 });
 
 describe("startDevFake --keep — 고정 Gateway 를 지우고 같은 이름을 쓴 뒤(태스크 8 리뷰 Minor 2)", () => {

@@ -55,6 +55,11 @@ export type ScenarioScript = {
   tool?: { name: string; args: Record<string, unknown>; result: unknown };
   /** 툴(없으면 답 글) 앞에 낼 추론 조각 — 가짜 Gateway 가 실물처럼 누적 글과 델타를 함께 싣는다 */
   thinking?: string[];
+  /**
+   * 델타 앞에 순서대로 부를 제어 도구(`control.call`) — 실제 플러그인의 `dodok_*` 도구처럼 그 런의 sessionKey·runId 로 보낸다. 실패 ack 는
+   * `errors` 에 남긴다(재생은 이어간다 — 실물 모델도 도구 오류를 받고 답을 쓴다)
+   */
+  control?: Array<{ tool: string; args: Record<string, unknown> }>;
   /** 툴이 승인을 요구한다. 배열이면 한 런에 **겹쳐** 띄운다(만료 시각이 다른 승인 둘) */
   approval?: ScenarioApproval | ScenarioApproval[];
   /** 있으면 런 없이 `{ admission: "drop", reason }` 만 ack 한다(봇 루프 보호 등) */
@@ -191,6 +196,12 @@ export function createScenario(opts: {
         await gateway.toolResult(runId, sessionKey, agentId, { toolCallId, result });
       }
       if (!(await playApprovals(delivery, script, stopped))) return;
+      for (const call of script.control ?? []) {
+        const result = await plugin.control({ ...call, sessionKey, runId });
+        if (!result.ok)
+          errors.push(new Error(`control ${call.tool}: ${result.error.code} ${result.error.message}`));
+        if (stopped()) return;
+      }
       for (const delta of script.deltas ?? []) {
         if (script.deltaDelayMs) await new Promise((resolve) => setTimeout(resolve, script.deltaDelayMs));
         if (stopped()) return;
