@@ -8,6 +8,8 @@ import { emptyTimeline } from "@/features/messages/timeline";
 import { AGENT, CH, msg, uid, USER } from "../../../test/fixtures";
 import { authorsClient, DEV, ME_USER, renderWithClient } from "../../../test/messages";
 import { channelOf, conversationOf, json } from "../../../test/shellApi";
+import { ClosedNotice } from "./ClosedNotice";
+import { CloseConversationButton, ConversationTitle } from "./ConversationTitle";
 import { canOpenSubsessionIn, SubsessionOpenContext } from "./OpenSubsessionDialog";
 import { SubsessionHeader } from "./SubsessionHeader";
 
@@ -186,6 +188,63 @@ describe("서브세션 닫기", () => {
       { result: "에러 3건, 모두 타임아웃" },
       { result: "에러 3건, 모두 타임아웃", cascade: true },
     ]);
+  });
+});
+
+describe("에이전트가 연 서브세션의 관리 판정", () => {
+  // 서버(`conversationActor`)는 위임자 런을 시킨 사람(`subsession.requestedBy`)을 만든 사람으로 친다 — 웹도 같은 판정 하나로 닫기·다시
+  // 열기·제목 바꾸기를 가른다. 세션 관리자도 admin 도 아닌 member 로 본다
+  const OTHER = uid(6_050);
+  const byAgent = (requestedBy: string[], over: Partial<Conversation> = {}) =>
+    subsession({
+      createdBy: { type: "agent", id: OPS_ID },
+      subsession: { ...subsession().subsession!, requestedBy },
+      ...over,
+    });
+  function asMember(conversation: Conversation) {
+    const qc = client([parent, conversation]);
+    qc.setQueryData(qk.me, { ...ME_USER, role: "member" });
+    return qc;
+  }
+  function renderAll(conversation: Conversation) {
+    const qc = asMember(conversation);
+    renderWithClient(
+      <>
+        <ConversationTitle channelId={CH} conversationId={SUB} />
+        <CloseConversationButton channelId={CH} conversationId={SUB} />
+        <SubsessionHeader channelId={CH} conversationId={SUB} />
+      </>,
+      qc,
+    );
+  }
+
+  it("위임자 런을 시킨 사람 — 「세션 닫기」·「닫기」·제목 바꾸기 단추, 닫힌 뒤엔 「다시 열기」", () => {
+    stubFetch();
+    renderAll(byAgent([OTHER, USER]));
+    expect(screen.getByRole("button", { name: "세션 닫기" })).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("subsession-header")).getByRole("button", { name: "닫기" }),
+    ).toBeInTheDocument();
+    // 제목은 바꿀 수 있으면 「이름 바꾸기」 대화상자를 여는 버튼, 아니면 글자(둘 다 같은 testid)
+    expect(screen.getByTestId("conversation-title").tagName).toBe("BUTTON");
+
+    const closed = byAgent([USER], { closedAt: "2027-01-15T08:00:00.000Z" });
+    renderWithClient(<ClosedNotice channelId={CH} conversation={closed} reopen />, asMember(closed));
+    expect(screen.getByRole("button", { name: "다시 열기" })).toBeInTheDocument();
+  });
+
+  it("시키지 않은 member — 「세션 닫기」·「닫기」·제목 단추·「다시 열기」가 없다", () => {
+    stubFetch();
+    renderAll(byAgent([OTHER]));
+    expect(screen.queryByRole("button", { name: "세션 닫기" })).toBeNull();
+    expect(
+      within(screen.getByTestId("subsession-header")).queryByRole("button", { name: "닫기" }),
+    ).toBeNull();
+    expect(screen.getByTestId("conversation-title").tagName).toBe("SPAN");
+
+    const closed = byAgent([OTHER], { closedAt: "2027-01-15T08:00:00.000Z" });
+    renderWithClient(<ClosedNotice channelId={CH} conversation={closed} reopen />, asMember(closed));
+    expect(screen.queryByRole("button", { name: "다시 열기" })).toBeNull();
   });
 });
 

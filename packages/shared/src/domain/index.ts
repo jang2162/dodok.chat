@@ -276,6 +276,11 @@ export const ConversationSubsession = z.object({
   state: SubsessionState,
   resultText: z.string().optional(),
   agentIds: z.array(Id),
+  /**
+   * 에이전트가 연 서브세션만 — 그 위임자 런을 시킨 사람들. 서버는 이 사람들을 만든 사람으로 쳐 닫기·다시 열기·제목 바꾸기를
+   * 허락한다(웹이 같은 판정으로 단추를 보인다). 없으면 그런 사람이 없다
+   */
+  requestedBy: z.array(Id).optional(),
 });
 export type ConversationSubsession = z.infer<typeof ConversationSubsession>;
 export const Conversation = z.object({

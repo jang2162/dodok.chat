@@ -169,6 +169,54 @@ describe("subsessions store", () => {
     expect(hydrateSubsessions(s.db, [])).toEqual([]);
   });
 
+  it("hydrateSubsessions — 에이전트가 연 서브세션에 위임자 런을 시킨 사람(requestedBy), 사람이 연 것·위임 없는 것엔 없다", () => {
+    const s = setup();
+    const byAgent = s.open(s.conversationId, s.web, { s: 1 });
+    const noDelegation = s.open(s.conversationId, s.api, { s: 2 });
+    const byPerson = insertSubsession(s.db, {
+      id: uuid(),
+      channelId: s.channelId,
+      parentConversationId: s.conversationId,
+      originMessageId: uuid(),
+      depth: 1,
+      brief: "사람이 맡김",
+      title: "@web · 사람",
+      createdBy: { type: "user", id: s.userId },
+      agents: [{ agentId: s.web, role: "delegatee" }],
+      createdAt: at(3),
+    });
+    const delegatorRun = insertRun(s.db, {
+      channelId: s.channelId,
+      conversationId: s.conversationId,
+      agentId: s.agentId,
+      triggerKind: "mention",
+      rootMessageId: uuid(),
+      relayDepth: 0,
+      sessionKey: dodokSessionKey(s.agentId, s.conversationId),
+      requestedBy: s.userId,
+      createdAt: at(4),
+    });
+    insertDelegation(
+      s.db,
+      {
+        id: uuid(),
+        channelId: s.channelId,
+        conversationId: s.conversationId,
+        threadRootId: null,
+        delegatorAgentId: s.agentId,
+        delegatorRunId: delegatorRun.id,
+        deadlineAt: null,
+        createdAt: at(5),
+      },
+      [{ position: 0, agentId: s.web, runId: null, subsessionId: byAgent.id, blockedReason: null }],
+    );
+    const out = hydrateSubsessions(
+      s.db,
+      [s.conversationId, byAgent.id, noDelegation.id, byPerson.id].map((id) => getConversation(s.db, id)!),
+    );
+    expect(out.map((c) => c.subsession?.requestedBy)).toEqual([undefined, [s.userId], undefined, undefined]);
+  });
+
   it("finalizeClose 두 번째는 false — 결과를 주면 예약 때 결과를 갈아 끼운다", () => {
     const s = setup();
     const child = s.open(s.conversationId, s.web);

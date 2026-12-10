@@ -174,19 +174,8 @@ export function useCanCloseConversation(channelId: string, conversationId: strin
   const conversation = useConversationView(conversationId).data;
   const { canManage } = useConversationPermissions(channelId);
   const archived = useChannelArchived();
-  return Boolean(
-    conversation &&
-    conversation.closedAt === undefined &&
-    !archived &&
-    (canManage(conversation) || agentOpenedSubsession(conversation)),
-  );
+  return Boolean(conversation && conversation.closedAt === undefined && !archived && canManage(conversation));
 }
-
-/**
- * 에이전트가 연 서브세션 — 닫을 수 있는 사람에 그 위임자 런을 시킨 사람이 드는데(서버 `conversationActor`) 웹은 그 사람을 모른다. 단추를
- * 보이고 판정은 서버에 맡긴다(아니면 403 토스트)
- */
-const agentOpenedSubsession = (c: Conversation) => c.subsession !== undefined && c.createdBy.type === "agent";
 
 /** 「세션 닫기」 확인 — 머리 단추와 좁은 화면 「더 보기」 메뉴가 함께 쓴다. 여는 자리가 트리거가 아니라 `returnFocus` 로 초점을 돌려준다 */
 export function CloseConversationDialog({

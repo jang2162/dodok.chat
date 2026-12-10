@@ -1,7 +1,13 @@
 import { type Conversation, SUBSESSION_MAX_DEPTH, type SubsessionState } from "@dodok/shared";
 import { and, asc, count, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
-import { conversations, runs, subsessionAgents } from "../../db/schema.sqlite";
+import {
+  conversations,
+  delegationMembers,
+  delegations,
+  runs,
+  subsessionAgents,
+} from "../../db/schema.sqlite";
 import { rowToConversation } from "../conversations/store";
 import { TERMINAL_STATUSES } from "../runs/machine";
 
@@ -238,13 +244,49 @@ export function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Conversation
       .all()
       .map((r) => r.conversationId),
   );
+  const requesters = subsessionRequesters(
+    db,
+    counted.filter((c) => c.subsession !== undefined && c.createdBy.type === "agent").map((c) => c.id),
+  );
   return counted.map((c) => {
     if (c.subsession === undefined) return c;
     const base = c.subsession.state;
     const state: SubsessionState =
       base === "closed" || base === "closing" ? base : live.has(c.id) ? "open" : "needs_attention";
-    return { ...c, subsession: { ...c.subsession, state, agentIds: agentsOf.get(c.id) ?? [] } };
+    const requestedBy = requesters.get(c.id);
+    return {
+      ...c,
+      subsession: {
+        ...c.subsession,
+        state,
+        agentIds: agentsOf.get(c.id) ?? [],
+        ...(requestedBy === undefined ? {} : { requestedBy }),
+      },
+    };
   });
+}
+
+/**
+ * 서브세션마다 그것을 맡긴 위임자 런을 시킨 사람들(위임 순, 겹침 없이) — 에이전트가 연 서브세션의 「만든 사람」(서브세션 계획 Task 7
+ * 판단). 서버 권한(`conversationActor`)과 웹에 싣는 `subsession.requestedBy` 가 이 한 함수를 함께 쓴다. 시킨 사람이 없으면(자동화가
+ * 깨운 런 등) 그 서브세션은 맵에 없다. 질의 하나
+ */
+export function subsessionRequesters(db: DbOrTx, ids: string[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (ids.length === 0) return out;
+  for (const r of db
+    .select({ subsessionId: delegationMembers.subsessionId, requestedBy: runs.requestedBy })
+    .from(delegationMembers)
+    .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
+    .innerJoin(runs, eq(runs.id, delegations.delegatorRunId))
+    .where(and(inArray(delegationMembers.subsessionId, ids), isNotNull(runs.requestedBy)))
+    .orderBy(asc(delegations.createdAt), asc(delegations.id))
+    .all()) {
+    if (r.subsessionId === null || r.requestedBy === null) continue;
+    const list = out.get(r.subsessionId) ?? [];
+    if (!list.includes(r.requestedBy)) out.set(r.subsessionId, [...list, r.requestedBy]);
+  }
+  return out;
 }
 
 /** 닫기 예약 중이면 예약한 런 id — 관문(ops/budget.ts)이 그 대화에 새 런을 세우지 않는다. 없는 대화·예약 없음이면 undefined */

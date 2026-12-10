@@ -12,9 +12,13 @@ import { directHasAgents } from "../directs/service";
 import { createSystemMessage } from "../messages/service";
 import { type HandleOf, readableGlyphs, readableWindow } from "../search/readable";
 import { mentionHandleOf } from "../search/service";
-import { delegationsOfSubsession } from "../delegations/store";
-import { getRunRequestedBy } from "../runs/store";
-import { descendantsOf, finalizeClose, hydrateSubsession, hydrateSubsessions } from "../subsessions/store";
+import {
+  descendantsOf,
+  finalizeClose,
+  hydrateSubsession,
+  hydrateSubsessions,
+  subsessionRequesters,
+} from "../subsessions/store";
 import { createConversation, getConversation, getReadableConversation, rowToConversation } from "./store";
 
 /** 자동 제목 길이(코드 포인트) — 채널 세션 계획 Global Constraints */
@@ -113,21 +117,13 @@ export function conversationActor(
     isCreator:
       conversation.createdBy.type === "user"
         ? conversation.createdBy.id === userId
-        : delegatorRequestedBy(db, conversation.id, userId),
+        : // 에이전트가 연 서브세션은 그 위임자 런을 시킨 사람을 만든 사람으로 친다(서브세션 계획 Task 7 판단) — 「확인 필요」
+          // 알림을 받는 그 사람이 닫고 다시 열 수 있어야 한다. 웹은 같은 원천(`subsession.requestedBy`)으로 단추를 가른다
+          (subsessionRequesters(db, [conversation.id]).get(conversation.id) ?? []).includes(userId),
     isManager:
       getChannel(db, conversation.channelId)?.kind === "direct" ||
       isSessionManager(db, conversation.channelId, userId),
   };
-}
-
-/**
- * 에이전트가 연 서브세션은 그 위임자 런을 시킨 사람을 만든 사람으로 친다(서브세션 계획 Task 7 판단) — 「확인 필요」 알림을 받는 그 사람이
- * 닫고 다시 열 수 있어야 한다. 서브세션이 아니면(에이전트가 만든 세션 없음) 거짓
- */
-function delegatorRequestedBy(db: DbOrTx, conversationId: string, userId: string): boolean {
-  return delegationsOfSubsession(db, conversationId).some(
-    (d) => getRunRequestedBy(db, d.delegatorRunId) === userId,
-  );
 }
 
 /** 닫힌 세션 하나를 세션 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 열려 있으면 409. 권한은 부르는 쪽(다시 열 수 있는 사람) */

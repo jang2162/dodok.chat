@@ -31,17 +31,28 @@ export function canCreateConversation(
   return policy.create === "members" || isManager || roleAtLeast(role, "admin");
 }
 
-/** 제목 바꾸기·닫기·다시 열기 — 만든 사람(자기 세션), 세션 관리자, admin 이상. 자동화가 만든 세션은 만든 사람이 없다 */
+/**
+ * 제목 바꾸기·닫기·다시 열기 — 만든 사람(자기 세션), 세션 관리자, admin 이상. 자동화가 만든 세션은 만든 사람이 없다. 에이전트가 연
+ * 서브세션은 그 위임자 런을 시킨 사람(`subsession.requestedBy`)을 만든 사람으로 친다 — 서버 `conversationActor` 와 같은 원천
+ */
 export function canManageConversation(
   role: TeamRole | undefined,
-  conversation: Pick<Conversation, "createdBy">,
+  conversation: ManagedConversation,
   userId: string | undefined,
   isManager: boolean,
 ): boolean {
   if (!roleAtLeast(role, "member")) return false;
-  const isCreator = conversation.createdBy.type === "user" && conversation.createdBy.id === userId;
+  const isCreator =
+    userId !== undefined &&
+    (conversation.createdBy.type === "user"
+      ? conversation.createdBy.id === userId
+      : conversation.createdBy.type === "agent" &&
+        (conversation.subsession?.requestedBy ?? []).includes(userId));
   return isCreator || isManager || roleAtLeast(role, "admin");
 }
+
+/** 관리 판정에 쓰는 칸 — 만든 사람과(에이전트가 연 서브세션이면) 시킨 사람 */
+type ManagedConversation = Pick<Conversation, "createdBy" | "subsession">;
 
 /**
  * 지금 사람의 세션 권한 — 채널·멤버·me 캐시에서. 보관한 채널에는 새 세션을 만들 수 없다(서버가 409 — 정책과 따로 쓰기 막기가 먼저다).
@@ -69,7 +80,7 @@ export function useConversationPermissions(
     const sessions = direct !== undefined && !isOneStream(direct);
     return {
       canCreate: direct === undefined ? undefined : sessions && direct.readOnlyReason === null,
-      canManage: (_conversation: Pick<Conversation, "createdBy">) => sessions,
+      canManage: (_conversation: ManagedConversation) => sessions,
     };
   }
   const policy = channel?.sessionPolicy ?? { create: "members" };
@@ -82,7 +93,7 @@ export function useConversationPermissions(
           (members === undefined && policy.create === "managers" ? undefined : false);
   return {
     canCreate,
-    canManage: (conversation: Pick<Conversation, "createdBy">) =>
+    canManage: (conversation: ManagedConversation) =>
       canManageConversation(role, conversation, meId, isManager),
   };
 }
