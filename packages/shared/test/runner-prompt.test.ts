@@ -7,6 +7,7 @@ import {
   RUNNER_BOT_SOUL_HEADER,
   renderBotSoul,
   formatReactionFacts,
+  formatSubsessionLine,
   renderRunnerPrompt,
   type InboundDeliver,
   type InboundReaction,
@@ -481,6 +482,18 @@ describe("buildTurnFacts — 턴마다 붙는 문맥", () => {
     expect(text).toContain("다이렉트 메시지: @mia 님의 DM — 이 세션에는 초대한 에이전트도 있습니다");
     expect(text).toContain("세션 초대: 이 세션에만 초대됐습니다 — 이 DM 의 다른 세션에서는 불리지 않습니다.");
     expect(text).toContain("자리: DM");
+  });
+
+  it("서브세션 턴 — 세션 줄 다음에 `서브세션:` 줄, 아니면 없다", () => {
+    const subsession = { parentTitle: "본\n세션", delegatorHandle: "fin", depth: 1 };
+    const lines = buildTurnFacts({ conversationTitle: TITLE, participants: PARTICIPANTS, subsession }).split(
+      "\n",
+    );
+    expect(lines[1]).toBe(`세션: ${TITLE}`);
+    expect(lines[2]).toBe(formatSubsessionLine(subsession));
+    expect(buildTurnFacts({ conversationTitle: TITLE, participants: PARTICIPANTS })).not.toContain(
+      "서브세션:",
+    );
   });
 
   it("스레드 턴·릴레이 깊이", () => {

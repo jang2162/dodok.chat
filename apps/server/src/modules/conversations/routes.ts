@@ -11,6 +11,8 @@ import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
 import { isSessionManager, loadReadableChannel } from "../channels/service";
 import type { Orchestrator } from "../runs/orchestrator";
+import type { SubsessionService } from "../subsessions/service";
+import { hydrateSubsession } from "../subsessions/store";
 import {
   conversationActor,
   hideClosedConversations,
@@ -28,6 +30,8 @@ export type ConversationRouteContext = {
   workspaceId: string;
   /** 닫기가 그 대화의 열린 런을 멈출 때 */
   orchestrator: Pick<Orchestrator, "abortConversation">;
+  /** 서브세션 연쇄 닫기·결과(subsessions/service.ts) — 없으면 위임을 건드리지 않는다 */
+  subsessions?: Pick<SubsessionService, "closeHooks">;
 };
 
 const ChannelParams = z.object({ id: Id });
@@ -56,7 +60,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       const user = sessionUser(request);
       const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-      return { conversation };
+      return { conversation: hydrateSubsession(ctx.db, conversation) };
     },
   );
 
@@ -101,10 +105,20 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
     if (patch.title !== undefined) conversation = renameConversation(ctx.db, ctx.bus, id, patch.title);
     if (patch.closed !== undefined) {
       conversation = await setConversationClosed(
-        { db: ctx.db, bus: ctx.bus, runs: ctx.orchestrator },
-        { conversationId: id, byUserId: user.id, closed: patch.closed },
+        {
+          db: ctx.db,
+          bus: ctx.bus,
+          runs: ctx.orchestrator,
+          ...(ctx.subsessions ? { subsessions: ctx.subsessions.closeHooks } : {}),
+        },
+        {
+          conversationId: id,
+          byUserId: user.id,
+          closed: patch.closed,
+          ...(patch.cascade === undefined ? {} : { cascade: patch.cascade }),
+        },
       );
     }
-    return { conversation };
+    return { conversation: hydrateSubsession(ctx.db, conversation) };
   });
 }

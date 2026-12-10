@@ -1,4 +1,4 @@
-import type { Id, RunEvent, ServerToClientEvents } from "@dodok/shared";
+import type { Conversation, Id, RunEvent, ServerToClientEvents } from "@dodok/shared";
 import { EventEmitter } from "node:events";
 
 type Payload<K extends keyof ServerToClientEvents> = Parameters<ServerToClientEvents[K]>[0];
@@ -52,6 +52,9 @@ export type BusEvents = {
   "me.sidebar": Payload<"me.sidebar"> & { userId: Id };
   // 접속 점이 바뀐 줄 — 워크스페이스 방으로(modules/presence/hub.ts)
   "presence.changed": Payload<"presence.changed">;
+  // 서버 안에서만 — 서브세션이 「확인 필요」에 들어섰다(서브세션 스펙 「확인 필요와 알림」). 푸시 트리거(push/service.ts)가 userIds 에게
+  // 알린다. 팬아웃은 이 이벤트를 내보내지 않는다 — 화면은 같이 나가는 conversation.updated 로 안다
+  "subsession.attention": { conversation: Conversation; userIds: Id[] };
 };
 
 /** 프로세스 안 타입드 이벤트 버스. 모듈은 Socket.IO 를 직접 만지지 않고 여기로 알린다. */

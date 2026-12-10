@@ -23,11 +23,20 @@ import {
   RunTriggerKind,
   RunUsage,
   DmReadOnlyReason,
-  DEFAULT_GATHER_TIMEOUT_MINUTES,
   DelegationStatus,
   MessageDelegation,
 } from "../src/domain";
 import { ErrorCode } from "../src/common";
+import * as domain from "../src/domain";
+import {
+  CloseSubsessionBody,
+  OpenSubsessionsBody,
+  SUBSESSION_BRIEF_MAX,
+  SUBSESSION_RESULT_MAX,
+  SUBSESSION_TARGETS_MAX,
+  SubsessionTarget,
+} from "../src/domain/subsessions";
+import { SUBSESSION_MAX_DEPTH, SubsessionState } from "../src/domain";
 
 const ID = (n: number) => `01a09fc9-d204-7551-89d6-38544d07a1${n.toString(16).padStart(2, "0")}`;
 const NOW = "2026-09-14T09:12:00+09:00";
@@ -631,7 +640,6 @@ describe("delegation contracts", () => {
   });
   it("RelayPolicy.gatherTimeoutMinutes 는 선택, 1~1440", () => {
     expect(RelayPolicy.parse({}).gatherTimeoutMinutes).toBeUndefined();
-    expect(DEFAULT_GATHER_TIMEOUT_MINUTES).toBe(60);
     expect(RelayPolicy.parse({ gatherTimeoutMinutes: 1 }).gatherTimeoutMinutes).toBe(1);
     expect(RelayPolicy.parse({ gatherTimeoutMinutes: 1440 }).gatherTimeoutMinutes).toBe(1440);
     expect(RelayPolicy.safeParse({ gatherTimeoutMinutes: 0 }).success).toBe(false);
@@ -657,5 +665,109 @@ describe("delegation contracts", () => {
         rootRuns: [{ runId: ID(1), agentId: ID(3), status: "done", gather: true }],
       }).runRoot?.gather,
     ).toBe(true);
+  });
+});
+
+describe("subsession contracts", () => {
+  const conversation = {
+    id: ID(1),
+    channelId: ID(2),
+    title: "@web · oxc 검토",
+    titleSource: "auto",
+    createdBy: { type: "agent", id: ID(3) },
+    createdAt: NOW,
+    lastSeq: 0,
+  };
+  const subsession = {
+    parentConversationId: ID(4),
+    originMessageId: ID(5),
+    depth: 1,
+    brief: "oxc 지침을 검토해 줘",
+    state: "open",
+    agentIds: [ID(3), ID(6)],
+  };
+  it("상수", () => {
+    expect(SUBSESSION_MAX_DEPTH).toBe(2);
+    expect(SUBSESSION_TARGETS_MAX).toBe(10);
+    expect(SUBSESSION_BRIEF_MAX).toBe(8_000);
+    expect(SUBSESSION_RESULT_MAX).toBe(8_000);
+    expect(SubsessionState.options).toEqual(["open", "needs_attention", "closing", "closed"]);
+  });
+  it("Conversation 은 에이전트가 만든 서브세션을 받고, 깊이는 1~2", () => {
+    expect(Conversation.parse({ ...conversation, subsession }).subsession).toEqual(subsession);
+    expect(Conversation.safeParse(conversation).success).toBe(true);
+    expect(Conversation.safeParse({ ...conversation, subsession: { ...subsession, depth: 3 } }).success).toBe(
+      false,
+    );
+    expect(Conversation.safeParse({ ...conversation, subsession: { ...subsession, depth: 0 } }).success).toBe(
+      false,
+    );
+    expect(
+      Conversation.parse({
+        ...conversation,
+        subsession: { ...subsession, state: "closed", resultText: "끝" },
+      }).subsession?.resultText,
+    ).toBe("끝");
+  });
+  it("SubsessionTarget 은 agentId·handle 가운데 정확히 하나", () => {
+    expect(SubsessionTarget.safeParse({ agentId: ID(3), brief: "해 줘" }).success).toBe(true);
+    expect(SubsessionTarget.safeParse({ handle: "web", brief: "해 줘", title: "검토" }).success).toBe(true);
+    expect(SubsessionTarget.safeParse({ agentId: ID(3), handle: "web", brief: "해 줘" }).success).toBe(false);
+    expect(SubsessionTarget.safeParse({ brief: "해 줘" }).success).toBe(false);
+    expect(SubsessionTarget.safeParse({ handle: "web", brief: "" }).success).toBe(false);
+    // 오타 키는 조용히 버려지지 않고 거절된다 — 「titel」 이 버려지면 제목 없이 자동 제목으로 열린다
+    expect(SubsessionTarget.safeParse({ handle: "web", brief: "해 줘", titel: "검토" }).success).toBe(false);
+    expect(
+      SubsessionTarget.safeParse({ handle: "web", brief: "x".repeat(SUBSESSION_BRIEF_MAX + 1) }).success,
+    ).toBe(false);
+  });
+  it("OpenSubsessionsBody 는 대상 1~10", () => {
+    const target = { handle: "web", brief: "해 줘" };
+    expect(OpenSubsessionsBody.safeParse({ targets: [target] }).success).toBe(true);
+    expect(OpenSubsessionsBody.safeParse({ originMessageId: ID(5), targets: [target] }).success).toBe(true);
+    expect(OpenSubsessionsBody.safeParse({ targets: [] }).success).toBe(false);
+    expect(OpenSubsessionsBody.safeParse({ targets: Array.from({ length: 11 }, () => target) }).success).toBe(
+      false,
+    );
+  });
+  it("CloseSubsessionBody 의 결과는 선택, 8000자까지", () => {
+    expect(CloseSubsessionBody.parse({})).toEqual({});
+    expect(CloseSubsessionBody.safeParse({ result: "x".repeat(SUBSESSION_RESULT_MAX) }).success).toBe(true);
+    expect(CloseSubsessionBody.safeParse({ result: "x".repeat(SUBSESSION_RESULT_MAX + 1) }).success).toBe(
+      false,
+    );
+  });
+  it("CloseSubsessionBody 에 cascade", () => {
+    expect(CloseSubsessionBody.parse({ result: "끝", cascade: true })).toEqual({
+      result: "끝",
+      cascade: true,
+    });
+    expect(CloseSubsessionBody.safeParse({ cascade: "yes" }).success).toBe(false);
+  });
+  it("ConversationPatch 에 cascade", () => {
+    expect(ConversationPatch.parse({ closed: true, cascade: true }).cascade).toBe(true);
+  });
+  it("모아 받기 마감 기본값이 없다", () => {
+    expect(RelayPolicy.parse({}).gatherTimeoutMinutes).toBeUndefined();
+    expect("DEFAULT_GATHER_TIMEOUT_MINUTES" in domain).toBe(false);
+  });
+  it("MessageDelegation 은 마감 없이, 서브세션·사람 정리 표지를 받는다", () => {
+    expect(MessageDelegation.parse({ status: "gathering", total: 3, finished: 1 })).toEqual({
+      status: "gathering",
+      total: 3,
+      finished: 1,
+    });
+    const marked = MessageDelegation.parse({
+      status: "summarizing",
+      total: 3,
+      finished: 2,
+      subsessions: true,
+      gatheredByPerson: true,
+    });
+    expect(marked.subsessions).toBe(true);
+    expect(marked.gatheredByPerson).toBe(true);
+    expect(
+      MessageDelegation.safeParse({ status: "gathering", total: 1, finished: 0, subsessions: false }).success,
+    ).toBe(false);
   });
 });

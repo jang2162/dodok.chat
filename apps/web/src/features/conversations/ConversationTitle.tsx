@@ -9,7 +9,8 @@ import { Button } from "@/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
 import { FieldError } from "@/ui/field-error";
 import { Input } from "@/ui/input";
-import { usePatchConversation } from "./mutations";
+import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
+import { openSubsessionsOf, usePatchConversation } from "./mutations";
 import { useConversationPermissions } from "./permissions";
 import { useConversationView } from "./queries";
 
@@ -190,18 +191,52 @@ export function CloseConversationDialog({
 }) {
   const conversation = useConversationView(conversationId).data;
   const patch = usePatchConversation(conversationId);
+  // 열린 서브세션 때문에 409 를 받았다 — 그 수. 다시 열 때 지운다
+  const [cascade, setCascade] = useState<number>();
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setCascade(undefined);
+  }
   if (!conversation) return null;
+  // 서브세션은 결과를 받아 닫는다(서브세션 스펙 「닫기와 결과」) — 같은 자리(머리·「더 보기」)에서 결과 대화상자를 연다
+  if (conversation.subsession)
+    return (
+      <CloseSubsessionDialog
+        conversation={conversation}
+        open={open}
+        onOpenChange={onOpenChange}
+        returnFocus={returnFocus}
+      />
+    );
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
       title="세션 닫기"
-      description={`「${conversation.title}」 세션을 닫습니다 — 진행 중인 실행은 멈춥니다.`}
-      confirmLabel="세션 닫기"
+      description={
+        cascade === undefined
+          ? `「${conversation.title}」 세션을 닫습니다 — 진행 중인 실행은 멈춥니다.`
+          : `열린 서브세션 ${cascade}개도 함께 닫습니다 — 결과는 「(부모 세션이 닫힘)」으로 남고 맡긴 에이전트를 깨우지 않습니다.`
+      }
+      confirmLabel={cascade === undefined ? "세션 닫기" : "함께 닫기"}
       pendingLabel="닫는 중…"
       pending={patch.isPending}
       returnFocus={returnFocus}
-      onConfirm={() => patch.mutate({ closed: true }, { onSuccess: () => onOpenChange(false) })}
+      escalated={cascade !== undefined}
+      onConfirm={() =>
+        patch.mutate(
+          { closed: true, ...(cascade === undefined ? {} : { cascade: true }) },
+          {
+            onSuccess: () => onOpenChange(false),
+            // 열린 서브세션이 있다(서브세션 스펙 「부모 세션이 닫히거나」) — 한 번 더 확인하고 cascade 로 다시 보낸다
+            onError: (err) => {
+              const n = openSubsessionsOf(err);
+              if (n !== undefined && cascade === undefined) setCascade(n);
+            },
+          },
+        )
+      }
     />
   );
 }

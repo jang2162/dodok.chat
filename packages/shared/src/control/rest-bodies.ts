@@ -56,6 +56,8 @@ export const ListConversationsQuery = z.object({
   status: z.enum(["open", "closed", "all"]).default("open"),
   q: z.string().max(80).optional(),
   cursor: z.string().max(64).optional(),
+  /** 없으면 최상위 세션만, 있으면 그 세션의 서브세션(자식)만(서브세션 스펙) */
+  parentId: Id.optional(),
 });
 export type ListConversationsQuery = z.infer<typeof ListConversationsQuery>;
 

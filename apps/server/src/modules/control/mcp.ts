@@ -58,8 +58,9 @@ function toolResult(result: ControlResult): CallToolResult {
 
 function mcpServer(ctx: McpRouteContext, userId: string): Server {
   const server = new Server({ name: "dodok", version: ctx.serverVersion }, { capabilities: { tools: {} } });
+  // 채널 안 에이전트 런 전용 도구(access agent — 서브세션)는 싣지 않는다 — 불러도 제어 서비스가 NOT_FOUND
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: CONTROL_TOOLS.map((tool) => ({
+    tools: CONTROL_TOOLS.filter((tool) => tool.access !== "agent").map((tool) => ({
       name: tool.name,
       description: tool.description,
       inputSchema: controlToolJsonSchema(tool) as { type: "object" },

@@ -67,7 +67,8 @@ describe("delegations store", () => {
     expect(d.wakeRunId).toBeNull();
     expect(d.resultText).toBeNull();
     expect(d.closedAt).toBeNull();
-    expect(d.deadlineAt.toISOString()).toBe(DEADLINE.toISOString());
+    expect(d.deadlineAt?.toISOString()).toBe(DEADLINE.toISOString());
+    expect(d.gatheredBy).toBeNull();
     expect(getDelegation(s.db, d.id)).toEqual(d);
     const members = listMembers(s.db, d.id);
     expect(members.map((m) => [m.position, m.runId, m.blockedReason])).toEqual([
@@ -75,6 +76,53 @@ describe("delegations store", () => {
       [1, null, "max_turns"],
     ]);
     expect(getDelegation(s.db, uuid())).toBeUndefined();
+  });
+
+  it("마감 없는 위임 — deadlineAt null 왕복, 사람 정리(gatheredBy)도 왕복", () => {
+    const s = setup();
+    const d = insertDelegation(
+      s.db,
+      {
+        id: uuid(),
+        channelId: s.channelId,
+        conversationId: s.conversationId,
+        threadRootId: null,
+        delegatorAgentId: s.agentId,
+        delegatorRunId: uuid(),
+        deadlineAt: null,
+        createdAt: T0,
+      },
+      [{ position: 0, agentId: uuid(), runId: uuid(), blockedReason: null }],
+    );
+    expect(d.deadlineAt).toBeNull();
+    expect(getDelegation(s.db, d.id)?.deadlineAt).toBeNull();
+    expect(updateDelegation(s.db, d.id, { gatheredBy: s.userId }).gatheredBy).toBe(s.userId);
+    expect(getDelegation(s.db, d.id)?.gatheredBy).toBe(s.userId);
+  });
+
+  it("구성원 칸의 서브세션 — subsessionId 왕복, 런 칸은 null", () => {
+    const s = setup();
+    const child = seedConversation(s.db, s.channelId);
+    const runB = uuid();
+    const d = newDelegation(s, { members: [{ agentId: uuid(), runId: runB }] });
+    expect(listMembers(s.db, d.id)[0]?.subsessionId).toBeNull();
+    const e = insertDelegation(
+      s.db,
+      {
+        id: uuid(),
+        channelId: s.channelId,
+        conversationId: s.conversationId,
+        threadRootId: null,
+        delegatorAgentId: s.agentId,
+        delegatorRunId: uuid(),
+        deadlineAt: null,
+        createdAt: T0,
+      },
+      [{ position: 0, agentId: uuid(), runId: null, subsessionId: child, blockedReason: null }],
+    );
+    expect(listMembers(s.db, e.id).map((m) => [m.runId, m.subsessionId, m.blockedReason])).toEqual([
+      [null, child, null],
+    ]);
   });
 
   it("listOpenDelegations 는 gathering·summarizing 만, 대화로 거른다", () => {

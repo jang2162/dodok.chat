@@ -59,6 +59,8 @@ import {
   formatGroupDmLine,
   formatSessionInviteLine,
   formatSessionLine,
+  formatSubsessionLine,
+  SUBSESSION_TARGETS_MAX,
   type BackgroundTask,
   type GatewayLinkState,
   type InboundDeliver,
@@ -206,7 +208,8 @@ export const DEV_FAKE_MEMBER_HANDLE = "mia";
 export const DEV_FAKE_MEMBER_DISPLAY_NAME = "미아";
 /** 새 DB 의 씨앗 채널 — 세션 둘을 들고 시작한다(`ensureDevFakeSessions`) */
 export const DEV_FAKE_CHANNEL_NAME = "세션";
-export const DEV_FAKE_CHANNEL_AGENTS = ["dev", "coder"] as const;
+/** 씨앗 채널의 에이전트 — 「서브세션」 대본이 dev 에서 fin·coder 둘에게 여는 데 fin 도 세션에 있어야 한다 */
+export const DEV_FAKE_CHANNEL_AGENTS = ["dev", "fin", "coder"] as const;
 /** 마이그레이션(0025)이 기존 채널에 만든 대화와 같은 제목 */
 export const DEV_FAKE_LEGACY_TITLE = "이전 대화";
 export const DEV_FAKE_SESSION_TITLE = "dev:fake 새 세션";
@@ -606,7 +609,9 @@ const OLD_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
  */
 export const DEV_FAKE_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
   ...FAKE_PLUGIN_HELLO,
-  capabilities: [...new Set([...FAKE_PLUGIN_HELLO.capabilities, "commands", "remoteUpdate", "npmUpdate"])],
+  capabilities: [
+    ...new Set([...FAKE_PLUGIN_HELLO.capabilities, "commands", "remoteUpdate", "npmUpdate", "control"]),
+  ],
   protocol: BRIDGE_PROTOCOL,
   remoteUpdate: true,
 });
@@ -1062,6 +1067,74 @@ function isDelegateResult(text: string): boolean {
   return (text.split("\n")[0] ?? "").replace("[위임 결과]", "").includes(DELEGATE);
 }
 
+/**
+ * 「서브세션」 — 사람이 부르면 세션의 다른 에이전트마다 `open_subsessions` 로 서브세션을 연다(서브세션 스펙). 위임자의 브리프를 받은
+ * 맡은 에이전트는 OpenClaw 가짜 에이전트면 곧바로 `close_subsession` 으로 결과를 보고하고(닫기는 런이 끝난 뒤라 답도 남는다), 가짜 러너면
+ * 닫지 않고 위임자를 불러 물은 채 런을 끝낸다 — 그 서브세션은 「확인 필요」로 남는다. 브리프·결과·질문에는 키워드를 담지 않는다
+ */
+const SUBSESSION = "서브세션";
+export const DEV_FAKE_SUBSESSION_BRIEF = "맡은 몫을 살펴보고 결과를 알려 주세요.";
+export const DEV_FAKE_SUBSESSION_RESULT = "맡은 몫을 살펴봤고 막힌 것은 없습니다.";
+/** 가짜 러너가 브리프에 되묻는 글 — 앞에 위임자 멘션을 붙인다 */
+export const DEV_FAKE_SUBSESSION_QUESTION = "확인할 것이 있어요 — 어느 쪽으로 진행할까요?";
+
+/**
+ * 위임자가 쓴 dev:fake 브리프인가 — 에이전트가 연 서브세션(헤더의 맡긴 에이전트가 자기 아님)에서 그 위임자가 쓴 글이고 고정 브리프를 담는다.
+ * 위임자 자신의 런(맡은 에이전트의 질문으로 깨어남)·사람이 연 서브세션의 글은 아니다
+ */
+function isSubsessionBrief(self: string, d: InboundDeliver): boolean {
+  const delegator = d.subsession?.delegatorHandle;
+  const { author, text } = d.message;
+  return (
+    delegator !== undefined &&
+    delegator !== self &&
+    author.type === "agent" &&
+    author.handle === delegator &&
+    text.includes(DEV_FAKE_SUBSESSION_BRIEF)
+  );
+}
+
+/** 사람이 부른 「서브세션」 — 세션의 다른 에이전트마다 고정 브리프로 연다. 답은 아무도 부르지 않는다(멘션 위임이 겹치지 않게) */
+function openSubsessionsScript(self: string, d: InboundDeliver): ScenarioScript {
+  const targets = d.context.participants
+    .filter((p) => p.type === "agent" && !p.isSelf)
+    .slice(0, SUBSESSION_TARGETS_MAX)
+    .map((p) => ({ handle: p.handle, brief: DEV_FAKE_SUBSESSION_BRIEF }));
+  const reply =
+    targets.length > 0 ? `**${self}**: 맡길 일을 나눠 보냈어요.` : `**${self}**: 맡길 에이전트가 없어요.`;
+  return {
+    reply,
+    deltas: splitDeltas(reply, DELTA_PARTS),
+    deltaDelayMs: 150,
+    ...(targets.length > 0 ? { control: [{ tool: "open_subsessions", args: { targets } }] } : {}),
+  };
+}
+
+/** 브리프를 받은 OpenClaw 가짜 에이전트 — 결과를 보고하고 닫는다 */
+function closeSubsessionScript(self: string): ScenarioScript {
+  const reply = `**${self}**: 맡은 몫을 마치고 결과를 남겼어요.`;
+  return {
+    reply,
+    deltas: splitDeltas(reply, DELTA_PARTS),
+    deltaDelayMs: 150,
+    control: [{ tool: "close_subsession", args: { result: DEV_FAKE_SUBSESSION_RESULT } }],
+  };
+}
+
+/**
+ * 대본이 정리 한 줄로 받는 위임 결과인가 — 「위임」·「서브세션」으로 연 위임의 결과(맡긴 글에 키워드 — 서브세션 위임의 맡긴 글은 서버가 쓴
+ * 앵커 「서브세션 n개로 맡김」), 또는 서브세션 안의 위임 결과(맡은 에이전트가 위임자에게 물은 멘션 위임 — 되부르면 그 안에서 릴레이가 돈다)
+ */
+function isScriptedGather(d: InboundDeliver): boolean {
+  const first = d.message.text.split("\n")[0] ?? "";
+  const task = first.replace("[위임 결과]", "");
+  return (
+    isDelegateResult(d.message.text) ||
+    task.includes(SUBSESSION) ||
+    (d.subsession !== undefined && first.startsWith("[위임 결과]"))
+  );
+}
+
 /** 위임 결과 본문에서 구성원 줄(`- @핸들 · 상태`) 수를 세어 정리 한 줄 — 키워드를 담지 않는다 */
 function gatherScript(self: string, d: InboundDeliver): ScenarioScript {
   const n = d.message.text.split("\n").filter((line) => line.startsWith("- @")).length;
@@ -1083,6 +1156,7 @@ export const DEV_FAKE_KEYWORDS: readonly string[] = [
   "천장",
   "백그라운드",
   DELEGATE,
+  SUBSESSION,
   CALL_ME,
   ...COMPONENT_CARDS.map(([keyword]) => keyword),
   ...ATTACHMENT_REPLIES.map(([keyword]) => keyword),
@@ -1127,8 +1201,10 @@ export const FAKE_REASONING: readonly string[] = [
 export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript {
   if (d.command !== undefined) return fakeCommandScript(self, d.command);
   const { text, author } = d.message;
-  if (author.type === "system" && isDelegateResult(text)) return gatherScript(self, d);
+  if (author.type === "system" && isScriptedGather(d)) return gatherScript(self, d);
+  if (isSubsessionBrief(self, d)) return closeSubsessionScript(self);
   if (text.includes("드롭")) return { drop: "bot-loop-protection", reply: "" };
+  if (author.type === "user" && text.includes(SUBSESSION)) return openSubsessionsScript(self, d);
   const others = new Set(
     d.context.participants.filter((p) => p.type === "agent" && !p.isSelf).map((p) => p.handle),
   );
@@ -1344,7 +1420,15 @@ export async function fakeRunnerScript(
     run.final(reply);
     return;
   }
-  const script = fakeAgentScript(DEV_FAKE_RUNNER_AGENT.handle, d);
+  const self = DEV_FAKE_RUNNER_AGENT.handle;
+  // 서브세션 브리프 — 닫지 않고 위임자를 불러 묻는다(OpenClaw 가짜 에이전트는 곧바로 닫는다). 닫지 않았으니 런이 끝나면 「확인 필요」
+  const question = isSubsessionBrief(self, d)
+    ? `@${d.subsession?.delegatorHandle ?? ""} ${DEV_FAKE_SUBSESSION_QUESTION}`
+    : undefined;
+  const script: ScenarioScript =
+    question === undefined
+      ? fakeAgentScript(self, d)
+      : { reply: question, deltas: [question], deltaDelayMs: 150 };
   // 실제 러너는 천장에 걸리면 아무것도 돌리지 않고 항목 이름만 보낸다 — 도구보다 먼저
   if (text.includes("천장")) {
     run.error("RUNNER_CEILING", "permissionMode");
@@ -1394,6 +1478,13 @@ export async function fakeRunnerScript(
         : `${what}를 바꾸지 못했습니다(${result.error.code}) — 「${result.error.message}」`,
     );
   }
+  // 대본의 제어 도구(「서브세션」의 open_subsessions) — 거절이면 코드와 서버 문구를 답 앞에
+  for (const call of script.control ?? []) {
+    const result = await run.control(call.tool, call.args);
+    if (run.isAborted) return;
+    if (!result.ok)
+      lines.push(`${call.tool} 호출이 거절됐습니다(${result.error.code}) — 「${result.error.message}」`);
+  }
   const deltas = [...lines.map((line) => `${line}\n\n`), ...(script.deltas ?? [script.reply])];
   for (const delta of deltas) {
     if (run.isAborted) return;
@@ -1440,6 +1531,8 @@ function logInboundReactions(app: App, connection: string, d: InboundDeliver): v
       // Gateway 주인의 1:1 DM 만 — 실제 플러그인은 이 런을 OpenClaw 에 `direct` 로 넘긴다(그 밖은 channel)
       ...(d.dm?.direct ? { chatType: "direct" } : {}),
       session: formatSessionLine(d.conversationTitle),
+      // 서브세션 런만 — 헤더 `서브세션:` 줄
+      ...(d.subsession ? { subsession: formatSubsessionLine(d.subsession) } : {}),
       participants: d.context.participants.map((p) => p.handle),
       // 그 세션에만 초대한 에이전트(세션 에이전트 초대 스펙 5.2) — 초대한 세션의 런에만 있다. 받는 쪽이 초대받았으면 세션 초대 줄도
       ...(d.context.participants.some((p) => p.invited)
@@ -2771,6 +2864,10 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
             delivery.context.participants.find((p) => p.isSelf)?.handle ?? delivery.agentId,
             delivery,
           );
+        },
+        // 대본의 제어 도구 거절·정본 거절은 재생을 끊지 않는다 — 서브세션이 안 열려도 손 확인에서 까닭이 보이게 찍는다
+        onError: (err) => {
+          live.logger.warn({ err, gatewayId: spec.id }, "dev:fake scenario error");
         },
       });
     }

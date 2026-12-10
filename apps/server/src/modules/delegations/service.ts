@@ -1,21 +1,18 @@
-import {
-  DEFAULT_GATHER_TIMEOUT_MINUTES,
-  type Message,
-  RelayPolicy,
-  type Run,
-  type RunState,
-} from "@dodok/shared";
+import { type Message, RelayPolicy, type Run, type RunState } from "@dodok/shared";
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { channels, componentInteractions, messages } from "../../db/schema.sqlite";
 import type { ServerBus } from "../../realtime/bus";
 import { getAgent, isAgentActive } from "../agents/service";
+import { getConversation } from "../conversations/store";
 import { getMessage, hydrateForClient } from "../messages/service";
 import type { RunPlan } from "../router/decide";
 import type { EnqueueTrigger, OrchestratorLogger } from "../runs/orchestrator";
 import { getRun, getRunRequestedBy } from "../runs/store";
+import { subsessionStateOf } from "../subsessions/store";
 import { buildResultText, type ResultMember } from "./result";
 import {
+  isOpen,
   isTerminal,
   MAX_HOPS,
   memberSettled as memberSettledIn,
@@ -28,11 +25,13 @@ import {
   type DelegationMember,
   delegationByWakeRun,
   delegationsOfMemberRun,
+  delegationsOfSubsession,
   delegationsOpenedByRun,
   getDelegation,
   insertDelegation,
   listMembers,
   listOpenDelegations,
+  type NewMember,
   replaceMemberRun,
   updateDelegation,
 } from "./store";
@@ -56,6 +55,25 @@ export type DelegationService = {
     runs: Run[];
     blocked: { agentId: string; reason: string }[];
   }): void;
+  /**
+   * 서브세션 서비스가 서브세션을 연 뒤(서브세션 스펙 「열기 — 에이전트」) — 위임 id 는 앵커 글 id, 구성원은 서브세션 칸(+막힘 칸).
+   * 라우터 경로와 달리 실패를 삼키지 않는다(부른 제어 도구가 실패를 받는다)
+   */
+  openSubsessionDelegation(input: {
+    anchor: Message;
+    sourceRun: Run;
+    subsessionIds: { agentId: string; conversationId: string }[];
+    blocked: { agentId: string; reason: string }[];
+  }): void;
+  /**
+   * 서브세션이 닫힌 뒤 — 그 서브세션을 구성원으로 둔 모으는 중 위임을 다시 잰다. 그런 위임이 없으면(이미 정리로 넘어갔거나 닫힘, 사람이 연
+   * 서브세션) delegationOpen 이 false — 서브세션 서비스가 본 세션에 결과 시스템 글을 쓴다
+   */
+  onSubsessionClosed(conversationId: string): { delegationOpen: boolean };
+  /** 「지금까지로 정리」 — 모으는 중이면 그 시점 결과로 곧장 깨운다(시간 초과와 같은 길). 누른 사람을 남긴다. 그 밖이면 아무것도 안 한다 */
+  gatherNow(delegationId: string, byUserId: string): void;
+  /** 열린 위임을 깨우지 않고 stopped 로 닫는다 — 큐에 선 정리 런도 멈춘다(부모 세션 연쇄 닫기) */
+  closeWithoutWake(delegationId: string): void;
   /** 이 글(sourceRun 의 글)이 targetAgentId 를 부른 것을 억제할까 — sourceRun 이 target 이 연 열린 위임의 아래에 있으면 true */
   suppressesRelay(sourceRun: Run, targetAgentId: string): boolean;
   /** run.state 구독자 — 종료면 그 대화의 열린 위임을 다시 잰다. queued 이고 parentRunId 가 구성원이면 칸을 갈아 끼운다 */
@@ -70,6 +88,7 @@ const BLOCKED_TEXT: Record<string, string> = {
   disabled: "꺼진 에이전트",
   run_limit: "일일 런 한도",
   dm_access: "DM 접근 불가",
+  not_member: "이 세션의 에이전트가 아님",
 };
 
 export function createDelegationService(deps: {
@@ -158,8 +177,21 @@ export function createDelegationService(deps: {
       .limit(1)
       .get()?.bodyMd;
 
+  /** 서브세션 칸 — 닫혔으면 그 결과, 아니면(「지금까지로 정리」·마감) 확인 필요 또는 진행 중 */
+  const subsessionResultOf = (handle: string, conversationId: string): ResultMember => {
+    const c = getConversation(db, conversationId);
+    if (!c) return { handle, state: "error", reason: "서브세션을 찾을 수 없음" };
+    if (c.closedAt !== undefined) {
+      const body = c.subsession?.resultText;
+      return { handle, state: "closed", subsessionTitle: c.title, ...(body ? { body } : {}) };
+    }
+    const reason = subsessionStateOf(db, c) === "needs_attention" ? "확인 필요" : "진행 중";
+    return { handle, state: "timed_out", subsessionTitle: c.title, reason };
+  };
+
   const resultOf = (m: DelegationMember, maxRelayTurns: number): ResultMember => {
     const handle = getAgent(db, m.agentId)?.handle ?? m.agentId;
+    if (m.subsessionId !== null) return subsessionResultOf(handle, m.subsessionId);
     if (m.runId === null) {
       const reason =
         m.blockedReason === "max_turns"
@@ -190,6 +222,8 @@ export function createDelegationService(deps: {
   };
   const arm = (d: Delegation) => {
     disarm(d.id);
+    // 마감 없는 위임은 타이머를 걸지 않는다 — 구성원이 모두 끝나거나 사람이 「지금까지로 정리」를 눌러야 깨운다
+    if (d.deadlineAt === null) return;
     const ms = Math.max(0, d.deadlineAt.getTime() - now().getTime());
     timers.set(
       d.id,
@@ -249,6 +283,16 @@ export function createDelegationService(deps: {
         logger.error({ err, delegationId: d.id }, "delegation wake enqueue failed");
       }
       try {
+        // enqueue 를 기다리는 사이 깨우지 않고 닫혔다(closeWithoutWake — 부모 세션 연쇄 닫기) — 선 런은 멈추고 닫힌 상태를 덮지 않는다
+        if (getDelegation(db, d.id)?.status !== "summarizing") {
+          if (run) {
+            const stray = run.id;
+            deps.abortRun(stray).catch((err: unknown) => {
+              logger.error({ err, delegationId: d.id, runId: stray }, "delegation wake abort failed");
+            });
+          }
+          return;
+        }
         if (run) {
           const recorded = updateDelegation(db, d.id, { wakeRunId: run.id });
           emitUpdated(d.id);
@@ -268,8 +312,8 @@ export function createDelegationService(deps: {
     })();
   };
 
-  /** 구성원이 하나도 런으로 서지 못했다(막힘 사유는 무엇이든) — 아무도 일하지 않았다 */
-  const allBlocked = (d: Delegation) => listMembers(db, d.id).every((m) => m.runId === null);
+  /** 구성원이 모두 처음부터 막혔다(막힘 사유는 무엇이든) — 아무도 일하지 않았다. 서브세션 칸은 막힘이 아니다 */
+  const allBlocked = (d: Delegation) => listMembers(db, d.id).every((m) => m.blockedReason !== null);
 
   /**
    * 전부 막힌 위임은 위임자를 한 번 깨워 막힘을 알린다(스펙 「위임과 구성원」). 그 정리 런이 다시 위임해 또 전부 막히면 더 깨우지 않는다 —
@@ -281,7 +325,17 @@ export function createDelegationService(deps: {
     return previous !== undefined && allBlocked(previous);
   };
 
+  /**
+   * 위임을 연 대화가 이미 닫혔으면 깨우지 않고 stopped 로 닫는다 — 닫힌 대화(연쇄로 닫힌 서브세션 등)에 정리 런이 서지 않게. 닫았으면 true
+   */
+  const stopIfConversationClosed = (d: Delegation, timedOut = false): boolean => {
+    if (getConversation(db, d.conversationId)?.closedAt === undefined) return false;
+    close(d.id, { status: "stopped", ...(timedOut ? { timedOut } : {}) });
+    return true;
+  };
+
   const wake = (d: Delegation, timedOut: boolean) => {
+    if (stopIfConversationClosed(d, timedOut)) return;
     const agent = getAgent(db, d.delegatorAgentId);
     const { policy, archived } = policyOf(d.channelId);
     if (!agent || !isAgentActive(agent) || archived) {
@@ -316,7 +370,7 @@ export function createDelegationService(deps: {
       wake(d, false);
       return true;
     }
-    if (now().getTime() >= d.deadlineAt.getTime()) {
+    if (d.deadlineAt !== null && now().getTime() >= d.deadlineAt.getTime()) {
       wake(d, true);
       return true;
     }
@@ -374,6 +428,36 @@ export function createDelegationService(deps: {
     return false;
   };
 
+  /** 채널 정책의 모아 받기 시간 — 없으면 마감 없음(null, 서브세션 스펙 「시간 초과」) */
+  const deadlineFor = (channelId: string, createdAt: Date): Date | null => {
+    const minutes = policyOf(channelId).policy.gatherTimeoutMinutes;
+    return minutes === undefined ? null : new Date(createdAt.getTime() + minutes * 60_000);
+  };
+
+  /** 위임 글 M 으로 위임을 만들고 곧바로 잰다(전부 막힘이면 바로 깨운다) — 이미 있거나 구성원이 없으면 아무것도 안 한다 */
+  const createDelegation = (message: Message, sourceRun: Run, members: Omit<NewMember, "position">[]) => {
+    if (members.length === 0 || getDelegation(db, message.id)) return;
+    const createdAt = now();
+    const d = insertDelegation(
+      db,
+      {
+        id: message.id,
+        channelId: message.channelId,
+        conversationId: message.conversationId,
+        threadRootId: message.threadRootId ?? null,
+        delegatorAgentId: sourceRun.agentId,
+        delegatorRunId: sourceRun.id,
+        deadlineAt: deadlineFor(message.channelId, createdAt),
+        createdAt,
+      },
+      members.map((m, position) => ({ ...m, position })),
+    );
+    emitUpdated(d.id);
+    evaluateConversation(d.conversationId);
+    const after = getDelegation(db, d.id);
+    if (after?.status === "gathering") arm(after);
+  };
+
   const guarded = (what: string, fn: () => void) => {
     try {
       fn();
@@ -385,32 +469,61 @@ export function createDelegationService(deps: {
   return {
     onRouted({ message, sourceRun, runs: memberRuns, blocked }) {
       guarded("delegation create failed", () => {
-        const members = [
+        createDelegation(message, sourceRun, [
           ...memberRuns.map((r) => ({ agentId: r.agentId, runId: r.id, blockedReason: null })),
           ...blocked.map((b) => ({ agentId: b.agentId, runId: null, blockedReason: b.reason })),
-        ];
-        if (members.length === 0 || getDelegation(db, message.id)) return;
-        const minutes =
-          policyOf(message.channelId).policy.gatherTimeoutMinutes ?? DEFAULT_GATHER_TIMEOUT_MINUTES;
-        const createdAt = now();
-        const d = insertDelegation(
-          db,
-          {
-            id: message.id,
-            channelId: message.channelId,
-            conversationId: message.conversationId,
-            threadRootId: message.threadRootId ?? null,
-            delegatorAgentId: sourceRun.agentId,
-            delegatorRunId: sourceRun.id,
-            deadlineAt: new Date(createdAt.getTime() + minutes * 60_000),
-            createdAt,
-          },
-          members.map((m, position) => ({ ...m, position })),
-        );
-        emitUpdated(d.id);
-        evaluateConversation(d.conversationId);
-        const after = getDelegation(db, d.id);
-        if (after?.status === "gathering") arm(after);
+        ]);
+      });
+    },
+
+    openSubsessionDelegation({ anchor, sourceRun, subsessionIds, blocked }) {
+      createDelegation(anchor, sourceRun, [
+        ...subsessionIds.map((x) => ({
+          agentId: x.agentId,
+          runId: null,
+          subsessionId: x.conversationId,
+          blockedReason: null,
+        })),
+        ...blocked.map((b) => ({ agentId: b.agentId, runId: null, blockedReason: b.reason })),
+      ]);
+    },
+
+    onSubsessionClosed(conversationId) {
+      let delegationOpen = false;
+      guarded("delegation subsession close failed", () => {
+        for (const d of delegationsOfSubsession(db, conversationId)) {
+          if (d.status !== "gathering") continue;
+          delegationOpen = true;
+          // 끝난 칸 수가 바뀌었다 — 깨우기로 넘어가지 않아도 상태 줄을 갈아 끼운다
+          emitUpdated(d.id);
+          evaluateConversation(d.conversationId);
+        }
+      });
+      return { delegationOpen };
+    },
+
+    gatherNow(delegationId, byUserId) {
+      guarded("delegation gather now failed", () => {
+        const d = getDelegation(db, delegationId);
+        if (d?.status !== "gathering") return;
+        if (getRun(db, d.delegatorRunId)?.status === "aborted") {
+          close(d.id, { status: "stopped" });
+          return;
+        }
+        wake(updateDelegation(db, d.id, { gatheredBy: byUserId }), false);
+      });
+    },
+
+    closeWithoutWake(delegationId) {
+      const d = getDelegation(db, delegationId);
+      if (!d || !isOpen(d)) return;
+      close(d.id, { status: "stopped" });
+      const wakeRunId = d.wakeRunId;
+      if (wakeRunId === null) return;
+      const wakeRun = getRun(db, wakeRunId);
+      if (!wakeRun || isTerminal(wakeRun.status)) return;
+      deps.abortRun(wakeRunId).catch((err: unknown) => {
+        logger.error({ err, delegationId: d.id, runId: wakeRunId }, "delegation wake abort failed");
       });
     },
 
@@ -460,7 +573,9 @@ export function createDelegationService(deps: {
       for (const d of open) {
         // 깨우기를 잡아 둔 채 꺼졌다 — 런이 기록되지 않았으니 같은 본문으로 다시 넣는다
         if (d.status === "summarizing" && !d.wakeRunId && d.resultText !== null) {
-          guarded("delegation wake resend failed", () => sendWake(d, d.resultText as string));
+          guarded("delegation wake resend failed", () => {
+            if (!stopIfConversationClosed(d)) sendWake(d, d.resultText as string);
+          });
         }
       }
       for (const conversationId of new Set(open.map((d) => d.conversationId))) {

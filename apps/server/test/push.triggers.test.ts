@@ -1,6 +1,11 @@
-import { type Approval, type Message, PushPayload } from "@dodok/shared";
+import { type Approval, type Conversation, type Message, PushPayload } from "@dodok/shared";
 import { describe, expect, it } from "vitest";
-import { type TriggerLookups, targetsForApproval, targetsForMessage } from "../src/modules/push/triggers";
+import {
+  type TriggerLookups,
+  targetsForApproval,
+  targetsForMessage,
+  targetsForSubsessionAttention,
+} from "../src/modules/push/triggers";
 
 const CH = "0199a000-0000-7000-8000-000000000001";
 /** CH 의 세션 — 채널 id 와 다르게 둬 링크·tag 가 세션을 가리키는지 보인다 */
@@ -331,5 +336,45 @@ describe("targetsForMessage — 스레드(스펙 4.2 푸시)", () => {
       ["#프로젝트 스레드의 에이전트 대화가 한도에 닿았습니다", `/c/${CH}/s/${CONV}/t/${ROOT}`],
     ]);
     for (const x of t) expect(PushPayload.safeParse(x.payload).success).toBe(true);
+  });
+});
+
+describe("targetsForSubsessionAttention (서브세션 스펙 「확인 필요와 알림」)", () => {
+  const SUB = "0199a000-0000-7000-8000-000000000c02";
+  const sub: Conversation = {
+    id: SUB,
+    channelId: CH,
+    title: "@dev · 지침 검토",
+    titleSource: "auto",
+    createdBy: { type: "agent", id: DEV },
+    createdAt: "2026-09-23T00:00:00.000Z",
+    lastSeq: 1,
+    subsession: {
+      parentConversationId: CONV,
+      originMessageId: AP,
+      depth: 1,
+      brief: "봐 줘",
+      state: "needs_attention",
+      agentIds: [DEV],
+    },
+  };
+
+  it("고른 사람마다 한 번, 누르면 그 서브세션 — 제목·브리프는 싣지 않는다", () => {
+    const targets = targetsForSubsessionAttention(sub, [ALICE, BOB, ALICE], L);
+    expect(targets.map((t) => t.userId)).toEqual([ALICE, BOB]);
+    expect(targets[0]).toEqual({
+      userId: ALICE,
+      conversationId: SUB,
+      payload: {
+        kind: "mention",
+        channelId: CH,
+        title: "dodok",
+        body: "#프로젝트의 서브세션에 확인이 필요합니다",
+        url: `/c/${CH}/s/${SUB}`,
+        tag: `subsession:${SUB}`,
+      },
+    });
+    expect(PushPayload.safeParse(targets[0]?.payload).success).toBe(true);
+    expect(JSON.stringify(targets)).not.toContain("지침 검토");
   });
 });

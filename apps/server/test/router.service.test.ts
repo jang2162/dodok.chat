@@ -3,6 +3,7 @@ import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   type Agent,
   ComponentsV1,
+  dodokSessionKey,
   type Message,
   messageLinkPath,
   type RelayPolicy,
@@ -25,7 +26,7 @@ import { getRun, insertRun, listOpenRuns } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
 import { createAdapterRegistry } from "../src/adapters/registry";
 import { createServices } from "../src/wiring";
-import { runs as runsTable } from "../src/db/schema.sqlite";
+import { memberships, runs as runsTable } from "../src/db/schema.sqlite";
 import { newTestDb } from "./helpers/db";
 import {
   channelConversation,
@@ -34,6 +35,8 @@ import {
   seedWorkspace,
 } from "./helpers/seed";
 import { insertInvite } from "../src/modules/conversations/invited-agents";
+import { listOpenDelegations } from "../src/modules/delegations/store";
+import { insertSubsession } from "../src/modules/subsessions/store";
 
 const CONTINUE_COMPONENTS = {
   blocks: [
@@ -818,5 +821,173 @@ describe("router service — 에이전트 명령", () => {
     expect(t.systemMessages().map((m) => m.bodyMd)).toEqual([
       "이 에이전트는 명령을 지원하지 않습니다 — 러너·플러그인을 업데이트하세요",
     ]);
+  });
+});
+
+describe("subsession", () => {
+  /** 본 세션 아래 서브세션 하나 — 참여자 fin(맡은 쪽)·ops(맡긴 쪽) */
+  function withSubsession(t: ReturnType<typeof setup>) {
+    const sub = uuid();
+    insertSubsession(t.db, {
+      id: sub,
+      channelId: t.channel.id,
+      parentConversationId: channelConversation(t.db, t.channel.id),
+      originMessageId: uuid(),
+      depth: 1,
+      brief: "봐 줘",
+      title: "검토",
+      createdBy: { type: "agent", id: t.ops.id },
+      agents: [
+        { agentId: t.fin.id, role: "delegatee" },
+        { agentId: t.ops.id, role: "delegator" },
+      ],
+      createdAt: new Date(),
+    });
+    let n = 0;
+    const human = (bodyMd: string) =>
+      createUserMessage(t.db, t.bus, {
+        conversationId: sub,
+        authorId: t.userId,
+        bodyMd,
+        clientMsgId: `s${++n}`,
+      });
+    return { sub, human };
+  }
+
+  it("auto-respond inside a subsession only picks its participants", async () => {
+    const t = setup();
+    // dev 가 먼저 들어온 채널 자동 응답자 — 본 세션이면 dev 가 답한다
+    updateAgentMember(t.db, t.channel.id, t.dev.id, { autoRespond: true }, t.logger);
+    const { sub, human } = withSubsession(t);
+    await t.router.routeMessage(human("어떻게 돼 가요?"));
+    expect(t.enqueue).not.toHaveBeenCalled();
+
+    updateAgentMember(t.db, t.channel.id, t.fin.id, { autoRespond: true }, t.logger);
+    await t.router.routeMessage(human("어떻게 돼 가요?"));
+    expect(t.enqueue).toHaveBeenCalledTimes(1);
+    expect(t.enqueue.mock.calls[0]?.[0]).toMatchObject({
+      agentId: t.fin.id,
+      triggerKind: "auto_respond",
+      conversationId: sub,
+    });
+
+    // 본 세션은 그대로 채널 자동 응답자(dev)
+    await t.router.routeMessage(t.human("본 세션 질문"));
+    expect(t.enqueue.mock.calls[1]?.[0]).toMatchObject({ agentId: t.dev.id, triggerKind: "auto_respond" });
+  });
+
+  it("a non-participant mentioned inside a subsession still runs there", async () => {
+    const t = setup();
+    const { sub, human } = withSubsession(t);
+    await t.router.routeMessage(human("@dev 잠깐 봐 줄래요"));
+    expect(t.enqueue).toHaveBeenCalledTimes(1);
+    expect(t.enqueue.mock.calls[0]?.[0]).toMatchObject({
+      agentId: t.dev.id,
+      triggerKind: "mention",
+      conversationId: sub,
+    });
+  });
+
+  function bootServices() {
+    const t = setup();
+    // 서브세션을 여는 런을 시킨 사람은 세션을 만들 수 있어야 한다
+    t.db
+      .insert(memberships)
+      .values({ id: uuid(), workspaceId: t.workspaceId, userId: t.userId, role: "owner" })
+      .run();
+    const adapter = new FakeAdapter();
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
+    const services = createServices({
+      db: t.db,
+      bus: t.bus,
+      logger: logger as unknown as Logger,
+      registry: createAdapterRegistry([adapter]),
+      workspaceId: t.workspaceId,
+    });
+    let n = 0;
+    const runsOf = (agent: Agent): Run[] =>
+      t.db
+        .select({ id: runsTable.id })
+        .from(runsTable)
+        .where(eq(runsTable.agentId, agent.id))
+        .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
+        .all()
+        .map((r) => getRun(t.db, r.id) as Run);
+    const latest = (agent: Agent) => runsOf(agent).at(-1) as Run;
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) await Promise.resolve();
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    /** 그 런이 자기 대화에 정본 하나를 내고 끝난다 */
+    const reply = async (run: Run, text: string) => {
+      const agent = [t.dev, t.fin, t.ops].find((a) => a.id === run.agentId) as Agent;
+      await services.orchestrator.signal(run.id, { kind: "gateway_started" });
+      await services.orchestrator.onCanonical(
+        {
+          outboundId: `out-ss-${++n}`,
+          conversationId: run.conversationId,
+          agentId: agent.providerAgentId,
+          sessionKey: run.sessionKey,
+          runId: run.id,
+          text,
+          attachmentIds: [],
+          ts: new Date().toISOString(),
+        },
+        "openclaw",
+        FAKE_GATEWAY_ID,
+      );
+      await services.orchestrator.signal(run.id, { kind: "gateway_final" });
+      await settle();
+    };
+    return { ...t, services, runsOf, latest, settle, reply };
+  }
+
+  /** ops 가 본 세션에서 fin 에게 서브세션을 연다 — ops 의 RA 는 끝난다 */
+  async function opsOpensForFin(t: ReturnType<typeof bootServices>) {
+    await t.services.router.routeMessage(t.human("@ops fin 에게 맡겨 줘"));
+    const ra = t.latest(t.ops);
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [{ handle: "fin", brief: "검토해 줘" }],
+    });
+    await t.reply(ra, "맡겼어요");
+    const sub = opened.subsessions[0]?.conversationId as string;
+    return { ra, sub, anchor: opened.anchorMessageId };
+  }
+
+  it("mention of delegator inside subsession wakes delegator there", async () => {
+    const t = bootServices();
+    try {
+      const { ra, sub } = await opsOpensForFin(t);
+      const brief = t.latest(t.fin);
+      expect(brief.conversationId).toBe(sub);
+      await t.reply(brief, "@ops 범위가 어디까지예요?");
+      const opsRuns = t.runsOf(t.ops);
+      expect(opsRuns).toHaveLength(2);
+      const asked = opsRuns[1] as Run;
+      expect(asked).toMatchObject({ conversationId: sub, triggerKind: "relay" });
+      expect(asked.sessionKey).toBe(dodokSessionKey(t.ops.providerAgentId, sub));
+      // 본 세션 쪽 ops 런은 처음 런 하나뿐
+      expect(opsRuns.filter((r) => r.conversationId === ra.conversationId)).toHaveLength(1);
+    } finally {
+      t.services.delegations.stop();
+      t.services.orchestrator.stop();
+    }
+  });
+
+  it("a mention between agents inside a subsession is an ordinary delegation there", async () => {
+    const t = bootServices();
+    try {
+      const { sub } = await opsOpensForFin(t);
+      await t.reply(t.latest(t.fin), "@dev 이 부분 봐 줘");
+      const devRun = t.latest(t.dev);
+      expect(devRun).toMatchObject({ conversationId: sub, triggerKind: "relay" });
+      const inside = listOpenDelegations(t.db, { conversationId: sub });
+      expect(inside).toHaveLength(1);
+      expect(inside[0]).toMatchObject({ delegatorAgentId: t.fin.id, status: "gathering" });
+    } finally {
+      t.services.delegations.stop();
+      t.services.orchestrator.stop();
+    }
   });
 });

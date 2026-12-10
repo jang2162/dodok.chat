@@ -27,7 +27,13 @@ import type {
   TransportResult,
   WebTarget,
 } from "./transports/types";
-import { type PushTarget, type TriggerLookups, targetsForApproval, targetsForMessage } from "./triggers";
+import {
+  type PushTarget,
+  type TriggerLookups,
+  targetsForApproval,
+  targetsForMessage,
+  targetsForSubsessionAttention,
+} from "./triggers";
 
 /**
  * endpoint 로 upsert. 이미 다른 사용자에게 묶여 있으면 지금 사용자로 옮긴다 — 같은 브라우저에서 사람이 바뀌면
@@ -362,6 +368,9 @@ export function attachPushTriggers(
     bus.on("message.created", ({ message, silent }) => {
       if (silent) return;
       guard("message.created", () => targetsForMessage(message, lookups));
+    }),
+    bus.on("subsession.attention", ({ conversation, userIds }) => {
+      guard("subsession.attention", () => targetsForSubsessionAttention(conversation, userIds, lookups));
     }),
     bus.on("approval.requested", ({ approval }) => {
       if (seenApprovals.has(approval.id)) return;

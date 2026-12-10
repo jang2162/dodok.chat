@@ -5,6 +5,7 @@ import { conversations } from "../src/db/schema.sqlite";
 import { createChannel } from "../src/modules/channels/service";
 import { getConversation, latestOpenConversation } from "../src/modules/conversations/store";
 import { createSystemMessage, createUserMessage } from "../src/modules/messages/service";
+import { insertSubsession } from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
 import { newTestDb } from "./helpers/db";
 import { seedConversation, seedWorkspace } from "./helpers/seed";
@@ -95,6 +96,23 @@ describe("conversations store", () => {
     expect(latestOpenConversation(db, uuid())).toBeUndefined();
   });
 
+  it("latestOpenConversation 은 서브세션을 고르지 않는다 — 더 늦게 열렸어도 최상위 세션", () => {
+    const { db, channel, first } = setup();
+    insertSubsession(db, {
+      id: uuid(),
+      channelId: channel.id,
+      parentConversationId: first,
+      originMessageId: uuid(),
+      depth: 1,
+      brief: "봐 줘",
+      title: "검토",
+      createdBy: { type: "user", id: channel.createdBy },
+      agents: [],
+      createdAt: at(50_000),
+    });
+    expect(latestOpenConversation(db, channel.id)).toBe(first);
+  });
+
   it("메시지를 저장하면 그 대화의 last_seq·last_message_at 이 오른다 — 스레드 답글도. 시스템 메시지는 last_seq 만", () => {
     const { db, bus, workspaceId, first: conversation, addConversation, say } = setup();
     const second = addConversation(at(1));
@@ -136,5 +154,44 @@ describe("conversations store", () => {
   it("없는 대화에 보내면 NOT_FOUND", () => {
     const { say } = setup();
     expect(() => say(uuid())).toThrow(expect.objectContaining({ status: 404 }));
+  });
+  it("rowToConversation — 부모가 있는 행은 subsession 을 행 값으로 싣는다(closed·closing·open), 최상위 행은 싣지 않는다", () => {
+    const { db, workspaceId, first, channel, userId, close } = setup();
+    expect(getConversation(db, first, workspaceId)?.subsession).toBeUndefined();
+    const child = uuid();
+    const origin = uuid();
+    db.insert(conversations)
+      .values({
+        id: child,
+        channelId: channel.id,
+        title: "@web · 검토",
+        titleSource: "auto",
+        createdByType: "user",
+        createdById: userId,
+        createdAt: at(1),
+        parentConversationId: first,
+        originMessageId: origin,
+        depth: 1,
+        brief: "검토해 줘",
+      })
+      .run();
+    expect(getConversation(db, child, workspaceId)?.subsession).toEqual({
+      parentConversationId: first,
+      originMessageId: origin,
+      depth: 1,
+      brief: "검토해 줘",
+      state: "open",
+      agentIds: [],
+    });
+    db.update(conversations)
+      .set({ closePendingRunId: uuid(), resultText: "끝" })
+      .where(eq(conversations.id, child))
+      .run();
+    expect(getConversation(db, child, workspaceId)?.subsession).toMatchObject({
+      state: "closing",
+      resultText: "끝",
+    });
+    close(child);
+    expect(getConversation(db, child, workspaceId)?.subsession?.state).toBe("closed");
   });
 });

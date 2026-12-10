@@ -444,6 +444,36 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
     expect(await t.app.control.call(dev, "get_channel", { channelId: t.dm.id })).toMatchObject({ ok: true });
   });
 
+  it("DM — 그 세션에 초대된 에이전트도 자기 세션에서 서브세션을 열고, 그 안의 런에서 닫는다(서브세션 도구의 접근은 그 런의 대화)", async () => {
+    const t = await setup();
+    insertInvite(t.app.db, { conversationId: t.dmA, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
+    const { principal } = runIn(t, {
+      channelId: t.dm.id,
+      conversationId: t.dmA,
+      agent: t.guest,
+      requestedBy: t.app.ownerUserId,
+      bodyMd: "@guest dev 에게 나눠 줘",
+    });
+    const opened = ok(
+      await t.app.control.call(principal, "open_subsessions", {
+        targets: [{ handle: "dev", brief: "봐 줘" }],
+      }),
+    ) as { subsessions: { conversationId: string }[] };
+    const sub = opened.subsessions[0]?.conversationId as string;
+    const inside = runIn(t, {
+      channelId: t.dm.id,
+      conversationId: sub,
+      agent: t.guest,
+      requestedBy: t.app.ownerUserId,
+      bodyMd: "@guest 정리해 줘",
+    }).principal;
+    expect(ok(await t.app.control.call(inside, "close_subsession", { result: "끝" }))).toEqual({
+      closing: true,
+      conversationId: sub,
+      openDescendants: 0,
+    });
+  });
+
   it("DM — 링크 펼치기: 주인이 같은 DM 다른 세션 글의 링크를 붙여도 초대 에이전트에게는 펼치지 않는다, 자기 세션 글은 펼친다", async () => {
     const t = await setup();
     insertInvite(t.app.db, { conversationId: t.dmA, agentId: t.guest.id, invitedBy: t.app.ownerUserId });

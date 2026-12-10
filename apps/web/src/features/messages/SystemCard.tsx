@@ -5,6 +5,7 @@ import { useCanManage } from "@/api/queries";
 import { Components } from "@/features/components/Components";
 import { cn } from "@/lib/utils";
 import { MessageBody } from "./MessageBody";
+import { SubsessionAnchor } from "./SubsessionAnchor";
 
 const LOOK: Record<SystemKind, { Icon: LucideIcon; label: string; tone: string }> = {
   relay_limit: { Icon: TriangleAlertIcon, label: "주의", tone: "text-warning" },
@@ -57,7 +58,9 @@ export function SystemCard({ message }: { message: Message }) {
           className={cn("mt-0.5 size-4 shrink-0", tone)}
         />
         <div className="min-w-0 [&_p]:text-sm">
-          <MessageBody bodyMd={body} />
+          <SubsessionAnchor message={message}>
+            <MessageBody bodyMd={body} />
+          </SubsessionAnchor>
           {code && (
             <details data-slot="run-error-code" className="mt-1 text-xs">
               <summary className="cursor-pointer select-none">자세히</summary>

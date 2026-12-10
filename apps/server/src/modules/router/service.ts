@@ -1,4 +1,11 @@
-import { type Agent, CLAUDE_BUILTIN_ALLOWED, type Message, type Run, type SystemKind } from "@dodok/shared";
+import {
+  type Agent,
+  CLAUDE_BUILTIN_ALLOWED,
+  type ChannelMember,
+  type Message,
+  type Run,
+  type SystemKind,
+} from "@dodok/shared";
 import { inArray } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { agents } from "../../db/schema.sqlite";
@@ -10,10 +17,12 @@ import { type ChannelRecord, getChannel, listMembers } from "../channels/service
 import type { DelegationService } from "../delegations/service";
 import { DIRECT_RUN_BLOCK_REASON, directRunBlock } from "../directs/service";
 import { invitedAgentIds, sessionAgentIds } from "../conversations/invited-agents";
+import { getConversation } from "../conversations/store";
 import { createSystemMessage, getThreadRoot } from "../messages/service";
 import type { RunGate } from "../ops/budget";
 import { requesterOf } from "../runs/context";
 import * as store from "../runs/store";
+import { subsessionAgentIds } from "../subsessions/store";
 import { type Blocked, type BlockedReason, commandOfMessage, decideRuns } from "./decide";
 
 export type RouterLogger = Pick<Logger, "warn" | "error">;
@@ -169,6 +178,20 @@ export function createRouter(deps: RouterDeps): Router {
     }
   }
 
+  /**
+   * 서브세션 안에서는 그 서브세션의 참여자(맡은·맡긴 에이전트)만 자동 응답한다(서브세션 스펙 「서브세션 안」) — 채널 자동 응답자가
+   * 맡은 일에 끼어들지 않게. 멘션으로 부른 비참여 에이전트는 그대로 런이 서되 참여자로 더하지 않는다(계획 Task 5 판단)
+   */
+  function isolateAutoRespond(members: ChannelMember[], conversationId: string): ChannelMember[] {
+    if (getConversation(db, conversationId)?.subsession === undefined) return members;
+    const participants = new Set(subsessionAgentIds(db, conversationId));
+    return members.map((m) =>
+      m.memberType === "agent" && m.autoRespond && !participants.has(m.memberId)
+        ? { ...m, autoRespond: false }
+        : m,
+    );
+  }
+
   return {
     async routeMessage(message) {
       if (message.kind !== "normal") return;
@@ -196,7 +219,7 @@ export function createRouter(deps: RouterDeps): Router {
         message.threadRootId === undefined ? undefined : getThreadRoot(db, channel.id, message.threadRootId);
 
       // 이 세션에서 부를 수 있는 에이전트 = 채널 멤버 + 그 대화의 초대(세션 에이전트 초대 스펙 5.2). 자동 응답은 members 만 본다(I5)
-      const members = listMembers(db, channel.id);
+      const members = isolateAutoRespond(listMembers(db, channel.id), message.conversationId);
       const sessionKey = { channelId: channel.id, conversationId: message.conversationId };
       const agentList = channelAgents(sessionAgentIds(db, sessionKey));
       const aliasAgent = aliasCheckAgent(message, channel, agentList);

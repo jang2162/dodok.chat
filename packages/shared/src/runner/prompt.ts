@@ -6,6 +6,8 @@ import {
   formatSessionInviteLine,
   formatHeaderTime,
   formatSessionLine,
+  formatSubsessionLine,
+  type InboundSubsession,
   formatTimeZoneLine,
   type InboundContext,
   type InboundDeliver,
@@ -211,6 +213,8 @@ function channelRulesAppend(input: {
 export function buildTurnFacts(input: {
   /** 이 런의 세션(대화) 제목 — `InboundDeliver.conversationTitle` */
   conversationTitle: string;
+  /** 서브세션 런만 — `InboundDeliver.subsession` */
+  subsession?: InboundSubsession;
   participants: InboundContext["participants"];
   /** DM 런만 — `InboundDeliver.dm` */
   dm?: { ownerHandle: string };
@@ -235,6 +239,7 @@ export function buildTurnFacts(input: {
     ...(input.dm ? [formatDmLine(input.dm.ownerHandle, input.participants)] : []),
     ...(input.groupDm ? [formatGroupDmLine()] : []),
     formatSessionLine(input.conversationTitle),
+    ...(input.subsession ? [formatSubsessionLine(input.subsession)] : []),
     ...(sessionInvite === null ? [] : [sessionInvite]),
     `참여자: ${input.participants.length > 0 ? input.participants.map(formatParticipantLabel).join(", ") : "(없음)"}`,
     // DM 에는 스레드가 없다(에이전트 DM 스펙 결정 7). 그룹 DM 에는 있다(사람 간 DM 결정 10)

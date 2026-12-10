@@ -7,6 +7,7 @@ export * from "./components";
 export * from "./control";
 export * from "./conversations";
 export * from "./domain";
+export * from "./domain/subsessions";
 export * from "./dms";
 export * from "./directs";
 export * from "./events";

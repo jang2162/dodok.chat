@@ -1,6 +1,6 @@
 # 위임하고 모아 받기 — 설계
 
-날짜: 2026-12-02 · 상태: 승인(2026-12-02) · 바꾸는 설계: `2026-11-26-multi-call-bundle-anchor-design.md`(1명 런의 자리), `2026-11-24-multi-agent-reply-bundle-design.md`(줄 상태 표시)
+날짜: 2026-12-02 · 상태: 승인(2026-12-02) · 바꾸는 설계: `2026-11-26-multi-call-bundle-anchor-design.md`(1명 런의 자리), `2026-11-24-multi-agent-reply-bundle-design.md`(줄 상태 표시) · 시간 초과 기본값(60분)은 2026-12-10 서브세션 스펙(`2026-12-10-subsessions-design.md` 「시간 초과」)이 없앴다 — 비우면 마감 없음
 
 ## 왜
 

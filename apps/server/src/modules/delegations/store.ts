@@ -18,20 +18,24 @@ export type Delegation = {
   delegatorAgentId: string;
   delegatorRunId: string;
   status: DelegationStatus;
-  deadlineAt: Date;
+  /** null 이면 마감 없음 — 채널 정책에 gatherTimeoutMinutes 가 없다(서브세션 스펙 「시간 초과」) */
+  deadlineAt: Date | null;
   timedOut: boolean;
   wakeRunId: string | null;
   resultText: string | null;
+  /** 「지금까지로 정리」를 누른 사람 — 없으면 null */
+  gatheredBy: string | null;
   createdAt: Date;
   closedAt: Date | null;
 };
 
-/** 구성원 칸 — runId 가 없으면 처음부터 막힘(blockedReason) */
+/** 구성원 칸 — 런(runId)·서브세션(subsessionId)·처음부터 막힘(blockedReason) 가운데 정확히 하나 */
 export type DelegationMember = {
   delegationId: string;
   position: number;
   agentId: string;
   runId: string | null;
+  subsessionId: string | null;
   blockedReason: string | null;
 };
 
@@ -46,7 +50,10 @@ export type NewDelegation = Pick<
   | "deadlineAt"
   | "createdAt"
 >;
-export type NewMember = Omit<DelegationMember, "delegationId">;
+/** 넣을 구성원 칸 — subsessionId 를 빼면 null(런·막힘 칸) */
+export type NewMember = Omit<DelegationMember, "delegationId" | "subsessionId"> & {
+  subsessionId?: string | null;
+};
 
 const StoredStatus = z.object({ status: DelegationStatus });
 
@@ -65,6 +72,7 @@ function rowToDelegation(row: DelegationRow): Delegation {
     timedOut: row.timedOut,
     wakeRunId: row.wakeRunId,
     resultText: row.resultText,
+    gatheredBy: row.gatheredBy,
     createdAt: row.createdAt,
     closedAt: row.closedAt,
   };
@@ -76,11 +84,20 @@ function rowToMember(row: MemberRow): DelegationMember {
     position: row.position,
     agentId: row.agentId,
     runId: row.runId,
+    subsessionId: row.subsessionId,
     blockedReason: row.blockedReason,
   };
 }
 
 export function insertDelegation(db: DbOrTx, d: NewDelegation, members: NewMember[]): Delegation {
+  // 칸의 종류는 셋 가운데 하나 — 둘이 섞이면 끝남 판정(summary.ts memberSettled)이 어느 쪽을 볼지 모른다. 위임 행보다 먼저 본다
+  for (const m of members) {
+    const kinds = [m.runId, m.subsessionId ?? null, m.blockedReason].filter((v) => v !== null).length;
+    if (kinds !== 1)
+      throw new Error(
+        `delegation member ${m.position}: runId·subsessionId·blockedReason 가운데 정확히 하나가 있어야 한다`,
+      );
+  }
   const row = db
     .insert(delegations)
     .values({ ...d, status: "gathering", timedOut: false })
@@ -88,7 +105,7 @@ export function insertDelegation(db: DbOrTx, d: NewDelegation, members: NewMembe
     .get();
   if (members.length > 0) {
     db.insert(delegationMembers)
-      .values(members.map((m) => ({ ...m, delegationId: d.id })))
+      .values(members.map((m) => ({ ...m, subsessionId: m.subsessionId ?? null, delegationId: d.id })))
       .run();
   }
   return rowToDelegation(row);
@@ -133,6 +150,18 @@ export function delegationsOfMemberRun(db: DbOrTx, runId: string): Delegation[] 
     .map((r) => rowToDelegation(r.d));
 }
 
+/** 이 서브세션이 구성원 칸에 든 위임(닫힌 것 포함) */
+export function delegationsOfSubsession(db: DbOrTx, conversationId: string): Delegation[] {
+  return db
+    .select({ d: delegations })
+    .from(delegationMembers)
+    .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
+    .where(eq(delegationMembers.subsessionId, conversationId))
+    .orderBy(asc(delegations.createdAt), asc(delegations.id))
+    .all()
+    .map((r) => rowToDelegation(r.d));
+}
+
 /** 이 런(위임자 런)이 연 위임(닫힌 것 포함) */
 export function delegationsOpenedByRun(db: DbOrTx, runId: string): Delegation[] {
   return db
@@ -152,7 +181,9 @@ export function delegationByWakeRun(db: DbOrTx, runId: string): Delegation | und
 export function updateDelegation(
   db: DbOrTx,
   id: string,
-  patch: Partial<Pick<Delegation, "status" | "timedOut" | "wakeRunId" | "resultText" | "closedAt">>,
+  patch: Partial<
+    Pick<Delegation, "status" | "timedOut" | "wakeRunId" | "resultText" | "gatheredBy" | "closedAt">
+  >,
 ): Delegation {
   const row = db.update(delegations).set(patch).where(eq(delegations.id, id)).returning().get();
   if (!row) throw apiError("NOT_FOUND", "delegation not found");

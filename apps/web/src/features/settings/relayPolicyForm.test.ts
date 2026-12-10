@@ -80,7 +80,7 @@ describe("fromForm", () => {
     }
   });
 
-  it("모아 받기 시간: 빈칸이면 없음(서버 기본 60분), 있으면 1~1440 정수", () => {
+  it("모아 받기 시간: 빈칸이면 없음(마감 없음), 있으면 1~1440 정수", () => {
     expect(
       toForm({ maxRelayTurns: 4, allowPairs: "all", gatherTimeoutMinutes: 30 }).gatherTimeoutMinutes,
     ).toBe("30");

@@ -37,6 +37,21 @@ export function visibleConversations(
   return out.sort(byActivity);
 }
 
+/**
+ * 한 세션의 서브세션(직계 자식) 목록 캐시(`GET …/conversations?status=all&parentId=`) — 연 순서(만든 때, 같으면 id). 세션 목록 칸의
+ * 쪽 묶음(`qk.conversationList`)과 앞머리를 나누지 않는다: 모양이 다르다(배열 하나)
+ */
+export const subsessionKeys = {
+  of: (channelId: string, parentId: string) => ["subsessions", channelId, parentId] as const,
+  channel: (channelId: string) => ["subsessions", channelId] as const,
+  all: ["subsessions"] as const,
+};
+
+/** 서브세션 목록의 순서 — 연 순서(앵커 글의 대상 줄과 같다) */
+export function byOpened(a: Conversation, b: Conversation): number {
+  return Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
 /** 쪽 묶음에서 그 세션을 고친다 — 없으면 undefined(손대지 않았다) */
 function patchPages(
   pages: ConversationPages,
@@ -67,6 +82,18 @@ function patchPages(
  */
 export function applyConversation(qc: QueryClient, conversation: Conversation): void {
   qc.setQueryData(qk.conversation(conversation.id), conversation);
+  // 서브세션은 최상위 목록에 들지 않는다(서버 목록도 최상위만) — 받아 둔 부모의 자식 목록만 고친다. 받은 적 없으면 펼칠 때 받는다
+  if (conversation.subsession) {
+    qc.setQueryData<Conversation[]>(
+      subsessionKeys.of(conversation.channelId, conversation.subsession.parentConversationId),
+      (prev) =>
+        prev &&
+        (prev.some((c) => c.id === conversation.id)
+          ? prev.map((c) => (c.id === conversation.id ? conversation : c))
+          : [...prev, conversation].sort(byOpened)),
+    );
+    return;
+  }
   for (const [key, pages] of qc.getQueriesData<ConversationPages>({
     queryKey: qk.channelConversationLists(conversation.channelId),
   })) {
@@ -103,6 +130,20 @@ export function noteConversationActivity(qc: QueryClient, message: Message): voi
       lastSeq: Math.max(c.lastSeq, message.seq),
     };
   };
+  // 서브세션의 글 — 받아 둔 자식 목록의 그 줄만 올리고, 최상위 목록에 없다고 다시 받지 않는다(거기 들 일이 없다)
+  let child =
+    qc.getQueryData<Conversation>(qk.conversation(message.conversationId))?.subsession !== undefined;
+  for (const [key, list] of qc.getQueriesData<Conversation[]>({
+    queryKey: subsessionKeys.channel(message.channelId),
+  })) {
+    if (!list?.some((c) => c.id === message.conversationId)) continue;
+    child = true;
+    qc.setQueryData<Conversation[]>(
+      key,
+      list.map((c) => (c.id === message.conversationId ? bump(c) : c)),
+    );
+  }
+  if (child) return;
   let missing = false;
   for (const [key, pages] of qc.getQueriesData<ConversationPages>({
     queryKey: qk.channelConversationLists(message.channelId),
