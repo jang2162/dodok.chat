@@ -2522,7 +2522,89 @@ describe("startDevFake 서브세션 — 씨앗 채널 새 세션에서 @dev 서�
     expect(runsOf(devId, conversationId).map((r) => r.triggerKind)).toEqual(["mention"]);
     // coder 의 질문으로 위임자 dev 가 그 서브세션에서 깨어났다(본 세션이 아니라)
     expect(runsOf(devId, coder?.id ?? "").length).toBeGreaterThanOrEqual(1);
-    expect(runsOf(coderId, coder?.id ?? "").every((r) => r.status === "done")).toBe(true);
+    // every 는 런 0개여도 참이다 — 런을 먼저 센다: 브리프로 선 런, @dev 에게 물은 멘션 위임의 정리 런
+    const coderRuns = runsOf(coderId, coder?.id ?? "");
+    expect(coderRuns.map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
+    expect(coderRuns.every((r) => r.status === "done")).toBe(true);
+  }, 60_000);
+});
+
+describe("startDevFake 서브세션 — 릴레이 턴 한도에 걸린 open_subsessions 거절이 로그에 남는다(서브세션 마지막 리뷰 I-1·b5 Minor 3)", () => {
+  let dir: string;
+  let dev: DevFake | undefined;
+  let socket: WireSocket | undefined;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-subsession-limit-"));
+  });
+
+  afterAll(async () => {
+    socket?.close();
+    await dev?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("maxRelayTurns 0 인 채널에서 @dev 서브세션 → 서버가 CONFLICT 로 거절하고, 가짜 시나리오가 그 거절을 warn 으로 찍는다 — 서브세션은 열리지 않는다", async () => {
+    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    const owner = await loginOwner(dev.url);
+    const { channels: list } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
+      dev.url,
+      owner.cookie,
+      "GET",
+      "/channels",
+    );
+    const seed = list.find((c) => c.name === DEV_FAKE_CHANNEL_NAME);
+    if (!seed) throw new Error("no seed channel");
+    const { conversations: sessions } = await restAs<{ conversations: Array<{ id: string; title: string }> }>(
+      dev.url,
+      owner.cookie,
+      "GET",
+      `/channels/${seed.id}/conversations?status=open`,
+    );
+    const conversationId = sessions.find((c) => c.title === DEV_FAKE_SESSION_TITLE)?.id;
+    if (!conversationId) throw new Error("no seed session");
+    dev.app.db
+      .update(channels)
+      .set({ relayPolicy: { maxRelayTurns: 0, allowPairs: "all" } })
+      .where(eq(channels.id, seed.id))
+      .run();
+    const devId = await agentIdByHandle(dev.url, owner.cookie, "dev");
+
+    const s: WireSocket = io(dev.url, {
+      transports: ["websocket"],
+      reconnection: false,
+      forceNew: true,
+      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken },
+    });
+    socket = s;
+    expect((await s.emitWithAck("channel.subscribe", { channelId: seed.id })).ok).toBe(true);
+    const warn = vi.spyOn(dev.app.logger, "warn");
+    const sent = await s.emitWithAck("message.send", {
+      channelId: seed.id,
+      conversationId,
+      clientMsgId: "subsession-limit-1",
+      bodyMd: `<@a:${devId}> 서브세션`,
+    });
+    expect(sent.ok).toBe(true);
+
+    const logged = await vi.waitFor(
+      () => {
+        const call = warn.mock.calls.find((c) => c[1] === "dev:fake scenario error");
+        expect(call).toBeDefined();
+        return call?.[0] as { err?: unknown };
+      },
+      { timeout: 30_000, interval: 200 },
+    );
+    expect(String((logged.err as Error | undefined)?.message)).toContain(
+      "control open_subsessions: CONFLICT 릴레이 턴 한도",
+    );
+    const { conversations: children } = await restAs<{ conversations: unknown[] }>(
+      dev.url,
+      owner.cookie,
+      "GET",
+      `/channels/${seed.id}/conversations?status=all&parentId=${conversationId}`,
+    );
+    expect(children).toEqual([]);
   }, 60_000);
 });
 

@@ -107,10 +107,16 @@ export function createScenario(opts: {
   agents: Record<string, ScenarioAgent>;
   /** `agents` 에 없는 에이전트의 대본 — 없으면 그 인바운드를 INTERNAL 로 거절한다 */
   fallback?: ScenarioAgent;
+  /** `errors` 에 쌓을 때마다 함께 부른다 — 시험은 `errors` 를 단언하고, dev:fake 는 이것으로 로그에 찍는다(손 확인에서 단서가 남게) */
+  onError?: (error: unknown) => void;
 }): Scenario {
   const { gateway, plugin } = opts;
   const turns: Scenario["turns"] = [];
   const errors: unknown[] = [];
+  const fail = (error: unknown) => {
+    errors.push(error);
+    opts.onError?.(error);
+  };
   const counts = new Map<string, number>();
   const playing = new Set<Promise<void>>();
 
@@ -198,8 +204,7 @@ export function createScenario(opts: {
       if (!(await playApprovals(delivery, script, stopped))) return;
       for (const call of script.control ?? []) {
         const result = await plugin.control({ ...call, sessionKey, runId });
-        if (!result.ok)
-          errors.push(new Error(`control ${call.tool}: ${result.error.code} ${result.error.message}`));
+        if (!result.ok) fail(new Error(`control ${call.tool}: ${result.error.code} ${result.error.message}`));
         if (stopped()) return;
       }
       for (const delta of script.deltas ?? []) {
@@ -253,7 +258,7 @@ export function createScenario(opts: {
     const played: Promise<void> = new Promise<void>((resolve) => setImmediate(resolve))
       .then(() => play(delivery, script))
       .catch((error: unknown) => {
-        errors.push(error);
+        fail(error);
       })
       .finally(() => playing.delete(played));
     playing.add(played);

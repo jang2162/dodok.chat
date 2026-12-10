@@ -2865,6 +2865,10 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
             delivery,
           );
         },
+        // 대본의 제어 도구 거절·정본 거절은 재생을 끊지 않는다 — 서브세션이 안 열려도 손 확인에서 까닭이 보이게 찍는다
+        onError: (err) => {
+          live.logger.warn({ err, gatewayId: spec.id }, "dev:fake scenario error");
+        },
       });
     }
     for (const slot of runnerSlots) {
