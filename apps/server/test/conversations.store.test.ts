@@ -137,4 +137,43 @@ describe("conversations store", () => {
     const { say } = setup();
     expect(() => say(uuid())).toThrow(expect.objectContaining({ status: 404 }));
   });
+  it("rowToConversation — 부모가 있는 행은 subsession 을 행 값으로 싣는다(closed·closing·open), 최상위 행은 싣지 않는다", () => {
+    const { db, workspaceId, first, channel, userId, close } = setup();
+    expect(getConversation(db, first, workspaceId)?.subsession).toBeUndefined();
+    const child = uuid();
+    const origin = uuid();
+    db.insert(conversations)
+      .values({
+        id: child,
+        channelId: channel.id,
+        title: "@web · 검토",
+        titleSource: "auto",
+        createdByType: "user",
+        createdById: userId,
+        createdAt: at(1),
+        parentConversationId: first,
+        originMessageId: origin,
+        depth: 1,
+        brief: "검토해 줘",
+      })
+      .run();
+    expect(getConversation(db, child, workspaceId)?.subsession).toEqual({
+      parentConversationId: first,
+      originMessageId: origin,
+      depth: 1,
+      brief: "검토해 줘",
+      state: "open",
+      agentIds: [],
+    });
+    db.update(conversations)
+      .set({ closePendingRunId: uuid(), resultText: "끝" })
+      .where(eq(conversations.id, child))
+      .run();
+    expect(getConversation(db, child, workspaceId)?.subsession).toMatchObject({
+      state: "closing",
+      resultText: "끝",
+    });
+    close(child);
+    expect(getConversation(db, child, workspaceId)?.subsession?.state).toBe("closed");
+  });
 });

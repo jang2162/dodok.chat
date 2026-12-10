@@ -240,7 +240,7 @@ export const conversations = sqliteTable(
       .references(() => channels.id),
     title: text("title").notNull(),
     titleSource: text("title_source").notNull(), // "user" | "auto"
-    createdByType: text("created_by_type").notNull(), // "user" | "automation"
+    createdByType: text("created_by_type").notNull(), // "user" | "automation" | "agent"(서브세션을 연 에이전트)
     createdById: text("created_by_id").notNull(), // 사용자 id 또는 자동화 id — FK 가 아니다(자동화를 지워도 대화는 남는다)
     createdAt: ts("created_at").notNull(),
     lastMessageAt: ts("last_message_at"), // 목록 정렬(최근 활동순). 메시지가 없으면 null
@@ -249,8 +249,37 @@ export const conversations = sqliteTable(
     closedBy: text("closed_by"),
     // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
     hiddenAt: ts("hidden_at"),
+    // 서브세션(서브세션 스펙) — 부모 대화가 있으면 서브세션이다. 최상위 세션은 부모·출발 글·브리프가 null, depth 0
+    parentConversationId: text("parent_conversation_id").references((): AnySQLiteColumn => conversations.id),
+    originMessageId: text("origin_message_id"), // 서브세션을 연 본 세션 쪽 글(앵커 글) — FK 가 아니다
+    depth: integer("depth").notNull().default(0),
+    brief: text("brief"),
+    resultText: text("result_text"), // 닫을 때의 결과(예약 때 먼저 저장한다)
+    closePendingRunId: text("close_pending_run_id"), // close_subsession 을 부른 런 — 그 런이 끝나면 닫힌다(닫기 예약)
+    attentionNotifiedAt: ts("attention_notified_at"), // 「확인 필요」 알림을 보낸 시각 — 새 런이 서면 비운다(알림 중복 방지)
   },
-  (t) => [index("conversations_channel_open_recent").on(t.channelId, t.closedAt, t.lastMessageAt)],
+  (t) => [
+    index("conversations_channel_open_recent").on(t.channelId, t.closedAt, t.lastMessageAt),
+    index("conversations_parent").on(t.parentConversationId),
+  ],
+);
+
+/**
+ * 서브세션의 참여 에이전트(서브세션 스펙 「데이터」) — 맡은 에이전트(delegatee)와 위임자(delegator). 사람이 연 서브세션은 delegatee 만.
+ * 서브세션에서는 이 에이전트만 자동 응답한다
+ */
+export const subsessionAgents = sqliteTable(
+  "subsession_agents",
+  {
+    conversationId: text("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    agentId: text("agent_id")
+      .notNull()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    role: text("role").notNull().$type<"delegatee" | "delegator">(),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.agentId] })],
 );
 
 export const agentSessions = sqliteTable(
@@ -521,10 +550,11 @@ export const delegations = sqliteTable(
       .references(() => agents.id),
     delegatorRunId: text("delegator_run_id").notNull(),
     status: text("status").notNull(),
-    deadlineAt: ts("deadline_at").notNull(),
+    deadlineAt: ts("deadline_at"), // null 이면 마감 없음(서브세션 스펙 「시간 초과」)
     timedOut: integer("timed_out", { mode: "boolean" }).notNull().default(false),
     wakeRunId: text("wake_run_id"),
     resultText: text("result_text"),
+    gatheredBy: text("gathered_by"), // 「지금까지로 정리」를 누른 사람 — FK 가 아니다
     createdAt: ts("created_at").notNull(),
     closedAt: ts("closed_at"),
   },
@@ -535,7 +565,8 @@ export const delegations = sqliteTable(
   ],
 );
 
-// 위임 구성원 — 칸(position)마다 런 하나 또는 처음부터 막힘(blocked_reason). 다시 실행·이어 가기는 run_id 를 갈아 끼운다
+// 위임 구성원 — 칸(position)마다 런 하나, 서브세션 하나(subsession_id) 또는 처음부터 막힘(blocked_reason) 가운데 정확히 하나.
+// 다시 실행·이어 가기는 run_id 를 갈아 끼운다
 export const delegationMembers = sqliteTable(
   "delegation_members",
   {
@@ -545,9 +576,14 @@ export const delegationMembers = sqliteTable(
     position: integer("position").notNull(),
     agentId: text("agent_id").notNull(),
     runId: text("run_id"),
+    subsessionId: text("subsession_id"), // FK 가 아니다 — 대화를 지워도 위임 기록은 남는다
     blockedReason: text("blocked_reason"),
   },
-  (t) => [primaryKey({ columns: [t.delegationId, t.position] }), index("delegation_members_run").on(t.runId)],
+  (t) => [
+    primaryKey({ columns: [t.delegationId, t.position] }),
+    index("delegation_members_run").on(t.runId),
+    index("delegation_members_subsession").on(t.subsessionId),
+  ],
 );
 
 export const runEvents = sqliteTable(

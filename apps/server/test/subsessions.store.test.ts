@@ -1,0 +1,213 @@
+import { dodokSessionKey } from "@dodok/shared";
+import { eq } from "drizzle-orm";
+import { v7 as uuid } from "uuid";
+import { describe, expect, it } from "vitest";
+import { agents, conversations } from "../src/db/schema.sqlite";
+import { getConversation } from "../src/modules/conversations/store";
+import { insertDelegation } from "../src/modules/delegations/store";
+import { insertRun, updateRun } from "../src/modules/runs/store";
+import {
+  childrenOf,
+  delegatorOf,
+  descendantsOf,
+  finalizeClose,
+  hydrateSubsessions,
+  insertSubsession,
+  pendingCloses,
+  reserveClose,
+  subsessionAgentIds,
+  subsessionStateOf,
+} from "../src/modules/subsessions/store";
+import { newTestDb } from "./helpers/db";
+import { seedChannelWithAgent } from "./helpers/seed";
+
+const T0 = new Date("2026-12-10T01:00:00.000Z");
+const at = (s: number) => new Date(T0.getTime() + s * 1000);
+
+function setup() {
+  const db = newTestDb();
+  const seed = seedChannelWithAgent(db, { agentHandle: "guideline" });
+  const addAgent = (handle: string) => {
+    const id = uuid();
+    db.insert(agents)
+      .values({
+        id,
+        workspaceId: seed.workspaceId,
+        provider: "openclaw",
+        providerAgentId: handle,
+        handle,
+        name: handle,
+        createdAt: T0,
+        gatewayId: null,
+      })
+      .run();
+    return id;
+  };
+  const web = addAgent("web");
+  const api = addAgent("api");
+  /** 부모 대화 아래 서브세션 하나 — 맡은 에이전트 target, 위임자는 seed 의 guideline */
+  const open = (parentConversationId: string, target: string, opts: { depth?: number; s?: number } = {}) =>
+    insertSubsession(db, {
+      id: uuid(),
+      channelId: seed.channelId,
+      parentConversationId,
+      originMessageId: uuid(),
+      depth: opts.depth ?? 1,
+      brief: `${target} 검토`,
+      title: `@${target} · 검토`,
+      createdBy: { type: "agent", id: seed.agentId },
+      agents: [
+        { agentId: target, role: "delegatee" },
+        { agentId: seed.agentId, role: "delegator" },
+      ],
+      createdAt: at(opts.s ?? 1),
+    });
+  const run = (conversationId: string, agentId: string) =>
+    insertRun(db, {
+      channelId: seed.channelId,
+      conversationId,
+      agentId,
+      triggerKind: "mention",
+      rootMessageId: uuid(),
+      relayDepth: 0,
+      sessionKey: dodokSessionKey(agentId, conversationId),
+      createdAt: at(5),
+    });
+  return { db, ...seed, web, api, open, run };
+}
+
+describe("subsessions store", () => {
+  it("insertSubsession — 대화 행과 참여 에이전트, 대화는 subsession 칸을 싣는다", () => {
+    const s = setup();
+    const child = s.open(s.conversationId, s.web);
+    expect(child.createdBy).toEqual({ type: "agent", id: s.agentId });
+    expect(child.channelId).toBe(s.channelId);
+    expect(child.subsession).toMatchObject({
+      parentConversationId: s.conversationId,
+      depth: 1,
+      brief: `${s.web} 검토`,
+      state: "open",
+    });
+    expect(child.subsession?.agentIds.sort()).toEqual([s.web, s.agentId].sort());
+    expect(subsessionAgentIds(s.db, child.id).sort()).toEqual([s.web, s.agentId].sort());
+    expect(delegatorOf(s.db, child.id)).toBe(s.agentId);
+    // 최상위 세션에는 subsession 이 없다
+    expect(getConversation(s.db, s.conversationId)?.subsession).toBeUndefined();
+  });
+
+  it("rowToConversation 은 행만으로 상태를 낸다 — 참여자·확인 필요는 hydrateSubsessions 가 채운다", () => {
+    const s = setup();
+    const child = s.open(s.conversationId, s.web);
+    const plain = getConversation(s.db, child.id);
+    expect(plain?.subsession?.state).toBe("open");
+    expect(plain?.subsession?.agentIds).toEqual([]);
+    const [hydrated] = hydrateSubsessions(s.db, [plain!]);
+    expect(hydrated?.subsession?.state).toBe("needs_attention");
+    expect(hydrated?.subsession?.agentIds.sort()).toEqual([s.web, s.agentId].sort());
+  });
+
+  it("childrenOf·descendantsOf — 자식 둘, 손자까지 깊이 우선. openOnly 는 닫힌 것을 뺀다", () => {
+    const s = setup();
+    const a = s.open(s.conversationId, s.web, { s: 1 });
+    const b = s.open(s.conversationId, s.api, { s: 2 });
+    const grandchild = s.open(a.id, s.api, { depth: 2, s: 3 });
+    expect(childrenOf(s.db, s.conversationId).map((c) => c.id)).toEqual([a.id, b.id]);
+    expect(descendantsOf(s.db, s.conversationId).map((c) => c.id)).toEqual([a.id, grandchild.id, b.id]);
+    expect(descendantsOf(s.db, grandchild.id)).toEqual([]);
+    expect(finalizeClose(s.db, b.id, { resultText: "끝" })).toBe(true);
+    expect(childrenOf(s.db, s.conversationId, { openOnly: true }).map((c) => c.id)).toEqual([a.id]);
+    expect(childrenOf(s.db, s.conversationId).map((c) => c.id)).toEqual([a.id, b.id]);
+  });
+
+  it("subsessionStateOf — 런 없음 needs_attention · queued 런 open · 예약 closing · 닫힘 closed", () => {
+    const s = setup();
+    const child = s.open(s.conversationId, s.web);
+    const state = () => subsessionStateOf(s.db, getConversation(s.db, child.id)!);
+    expect(state()).toBe("needs_attention");
+    const r = s.run(child.id, s.web);
+    expect(state()).toBe("open");
+    updateRun(s.db, r.id, { status: "streaming" });
+    expect(state()).toBe("open");
+    updateRun(s.db, r.id, { status: "done" });
+    expect(state()).toBe("needs_attention");
+    // 다른 대화(부모)의 런은 세지 않는다
+    s.run(s.conversationId, s.agentId);
+    expect(state()).toBe("needs_attention");
+    reserveClose(s.db, child.id, { runId: r.id, resultText: "결과" });
+    expect(state()).toBe("closing");
+    expect(getConversation(s.db, child.id)?.subsession?.state).toBe("closing");
+    expect(finalizeClose(s.db, child.id, {})).toBe(true);
+    expect(state()).toBe("closed");
+    const closed = getConversation(s.db, child.id)!;
+    expect(closed.subsession).toMatchObject({ state: "closed", resultText: "결과" });
+    expect(closed.closedAt).toBeDefined();
+  });
+
+  it("hydrateSubsessions 는 상태 넷을 한 번에 채우고 최상위 대화는 그대로 둔다", () => {
+    const s = setup();
+    const attention = s.open(s.conversationId, s.web, { s: 1 });
+    const running = s.open(s.conversationId, s.api, { s: 2 });
+    const closing = s.open(s.conversationId, s.web, { s: 3 });
+    const closed = s.open(s.conversationId, s.api, { s: 4 });
+    s.run(running.id, s.api);
+    const r = s.run(closing.id, s.web);
+    reserveClose(s.db, closing.id, { runId: r.id, resultText: "곧" });
+    finalizeClose(s.db, closed.id, { byUserId: s.userId });
+    const ids = [s.conversationId, attention.id, running.id, closing.id, closed.id];
+    const out = hydrateSubsessions(
+      s.db,
+      ids.map((id) => getConversation(s.db, id)!),
+    );
+    expect(out.map((c) => c.subsession?.state)).toEqual([
+      undefined,
+      "needs_attention",
+      "open",
+      "closing",
+      "closed",
+    ]);
+    expect(out[4]?.closedBy).toBe(s.userId);
+    expect(hydrateSubsessions(s.db, [])).toEqual([]);
+  });
+
+  it("finalizeClose 두 번째는 false — 결과를 주면 예약 때 결과를 갈아 끼운다", () => {
+    const s = setup();
+    const child = s.open(s.conversationId, s.web);
+    reserveClose(s.db, child.id, { runId: uuid(), resultText: "예약 결과" });
+    expect(pendingCloses(s.db)).toEqual([{ conversationId: child.id, runId: expect.any(String) }]);
+    expect(finalizeClose(s.db, child.id, { resultText: "사람 결과", byUserId: s.userId })).toBe(true);
+    expect(finalizeClose(s.db, child.id, { resultText: "또" })).toBe(false);
+    expect(getConversation(s.db, child.id)?.subsession?.resultText).toBe("사람 결과");
+    expect(pendingCloses(s.db)).toEqual([]);
+    const row = s.db.select().from(conversations).where(eq(conversations.id, child.id)).get();
+    expect(row?.closePendingRunId).toBeNull();
+  });
+
+  it("delegation_members — runId·subsessionId·blockedReason 가운데 정확히 하나", () => {
+    const s = setup();
+    const child = s.open(s.conversationId, s.web);
+    const base = {
+      channelId: s.channelId,
+      conversationId: s.conversationId,
+      threadRootId: null,
+      delegatorAgentId: s.agentId,
+      delegatorRunId: uuid(),
+      deadlineAt: null,
+      createdAt: T0,
+    };
+    expect(() =>
+      insertDelegation(s.db, { ...base, id: uuid() }, [
+        { position: 0, agentId: s.web, runId: uuid(), subsessionId: child.id, blockedReason: null },
+      ]),
+    ).toThrow();
+    expect(() =>
+      insertDelegation(s.db, { ...base, id: uuid() }, [
+        { position: 0, agentId: s.web, runId: null, subsessionId: null, blockedReason: null },
+      ]),
+    ).toThrow();
+    const d = insertDelegation(s.db, { ...base, id: uuid() }, [
+      { position: 0, agentId: s.web, runId: null, subsessionId: child.id, blockedReason: null },
+      { position: 1, agentId: s.api, runId: null, blockedReason: "disabled" },
+    ]);
+    expect(d.deadlineAt).toBeNull();
+  });
+});

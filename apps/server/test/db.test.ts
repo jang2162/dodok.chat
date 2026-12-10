@@ -99,7 +99,7 @@ const msg = (ch: string, seq: number, extra: Partial<typeof messages.$inferInser
 });
 
 describe("db", () => {
-  it("마이그레이션이 37개 테이블을 만든다(FTS5 그림자 테이블 제외)", () => {
+  it("마이그레이션이 38개 테이블을 만든다(FTS5 그림자 테이블 제외)", () => {
     const db = createDb(":memory:");
     const rows = db.all<{ name: string }>(sql`select name from sqlite_master where type = 'table'`);
     const names = rows
@@ -139,6 +139,7 @@ describe("db", () => {
       "runner_tokens",
       "runs",
       "session",
+      "subsession_agents",
       "user",
       "user_sidebar_layouts",
       "users",
@@ -1201,6 +1202,13 @@ describe("conversations 마이그레이션", () => {
             closedAt: null,
             closedBy: null,
             hiddenAt: null,
+            parentConversationId: null,
+            originMessageId: null,
+            depth: 0,
+            brief: null,
+            resultText: null,
+            closePendingRunId: null,
+            attentionNotifiedAt: null,
           },
           {
             id: quiet,
@@ -1215,6 +1223,13 @@ describe("conversations 마이그레이션", () => {
             closedAt: null,
             closedBy: null,
             hiddenAt: null,
+            parentConversationId: null,
+            originMessageId: null,
+            depth: 0,
+            brief: null,
+            resultText: null,
+            closePendingRunId: null,
+            attentionNotifiedAt: null,
           },
         ]);
         const msgs = db.select().from(messages).all();
@@ -2011,6 +2026,113 @@ describe("목록에서 지우기 마이그레이션(hidden_at)", () => {
         expect(db.select().from(runnerTokens).where(eq(runnerTokens.id, tok)).get()).toMatchObject({
           hiddenAt: null,
         });
+      } finally {
+        sqlite.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("서브세션 마이그레이션(0054)", () => {
+  it("_hidden_at 까지 적용된 DB 에 얹으면 delegations 를 다시 만들어도 구성원 행·마감이 남고, 새 칸은 비어 있다", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dodok-db-mig-"));
+    try {
+      const older = migrationsUpTo(dir, "_hidden_at");
+      const sqlite = new Database(join(dir, "app.db"));
+      try {
+        const db = drizzle(sqlite, { schema: { ...schema, ...authSchema } });
+        migrate(db, { migrationsFolder: older });
+        const ws = uuid();
+        const user = uuid();
+        const ch = uuid();
+        const agent = uuid();
+        const d = uuid();
+        const run = uuid();
+        const t = new Date("2026-12-09T00:00:00.000Z").getTime();
+        const deadline = t + 3_600_000;
+        sqlite.prepare("INSERT INTO workspaces (id, name, created_at) VALUES (?, 'w', ?)").run(ws, t);
+        sqlite
+          .prepare(
+            "INSERT INTO users (id, workspace_id, handle, display_name, auth_provider, created_at) VALUES (?, ?, 'jang', '장', 'local', ?)",
+          )
+          .run(user, ws, t);
+        sqlite
+          .prepare(
+            "INSERT INTO channels (id, workspace_id, name, relay_policy_json, visibility, created_by, created_at) VALUES (?, ?, 'general', '{\"maxRelayTurns\":4,\"allowPairs\":\"all\"}', 'public', ?, ?)",
+          )
+          .run(ch, ws, user, t);
+        sqlite
+          .prepare(
+            "INSERT INTO conversations (id, channel_id, title, title_source, created_by_type, created_by_id, created_at) VALUES (?, ?, '이전 대화', 'user', 'user', ?, ?)",
+          )
+          .run(ch, ch, user, t);
+        sqlite
+          .prepare(
+            "INSERT INTO agents (id, workspace_id, provider, provider_agent_id, handle, name, enabled, created_at) VALUES (?, ?, 'openclaw', 'dev', 'dev', 'Dev', 1, ?)",
+          )
+          .run(agent, ws, t);
+        sqlite
+          .prepare(
+            "INSERT INTO delegations (id, channel_id, conversation_id, delegator_agent_id, delegator_run_id, status, deadline_at, timed_out, created_at) VALUES (?, ?, ?, ?, ?, 'gathering', ?, 0, ?)",
+          )
+          .run(d, ch, ch, agent, uuid(), deadline, t);
+        const member = sqlite.prepare(
+          "INSERT INTO delegation_members (delegation_id, position, agent_id, run_id, blocked_reason) VALUES (?, ?, ?, ?, ?)",
+        );
+        member.run(d, 0, agent, run, null);
+        member.run(d, 1, agent, null, "max_turns");
+
+        migrate(db, { migrationsFolder: migrationsFolder() });
+
+        expect(db.select().from(schema.delegations).where(eq(schema.delegations.id, d)).get()).toMatchObject({
+          status: "gathering",
+          deadlineAt: new Date(deadline),
+          gatheredBy: null,
+        });
+        expect(
+          db
+            .select()
+            .from(schema.delegationMembers)
+            .where(eq(schema.delegationMembers.delegationId, d))
+            .orderBy(schema.delegationMembers.position)
+            .all(),
+        ).toEqual([
+          {
+            delegationId: d,
+            position: 0,
+            agentId: agent,
+            runId: run,
+            subsessionId: null,
+            blockedReason: null,
+          },
+          {
+            delegationId: d,
+            position: 1,
+            agentId: agent,
+            runId: null,
+            subsessionId: null,
+            blockedReason: "max_turns",
+          },
+        ]);
+        expect(
+          db.select().from(schema.conversations).where(eq(schema.conversations.id, ch)).get(),
+        ).toMatchObject({
+          parentConversationId: null,
+          originMessageId: null,
+          depth: 0,
+          brief: null,
+          resultText: null,
+          closePendingRunId: null,
+          attentionNotifiedAt: null,
+        });
+        // 이제 마감 없는 위임을 받는다
+        sqlite
+          .prepare(
+            "INSERT INTO delegations (id, channel_id, conversation_id, delegator_agent_id, delegator_run_id, status, deadline_at, timed_out, created_at) VALUES (?, ?, ?, ?, ?, 'gathering', NULL, 0, ?)",
+          )
+          .run(uuid(), ch, ch, agent, uuid(), t);
       } finally {
         sqlite.close();
       }

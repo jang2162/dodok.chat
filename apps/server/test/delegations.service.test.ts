@@ -246,7 +246,7 @@ describe("delegation service", () => {
     const { m, runs } = t.delegate(t.svc, ra, [t.B, t.C]);
     t.end(t.svc, ra);
     t.end(t.svc, runs[0]!);
-    expect(getDelegation(t.db, m.id)?.deadlineAt.toISOString()).toBe("2026-12-02T02:00:00.000Z");
+    expect(getDelegation(t.db, m.id)?.deadlineAt?.toISOString()).toBe("2026-12-02T02:00:00.000Z");
     await vi.advanceTimersByTimeAsync(59 * 60_000);
     expect(t.enqueue).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(60_000);

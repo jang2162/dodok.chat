@@ -187,6 +187,8 @@ export function createDelegationService(deps: {
   };
   const arm = (d: Delegation) => {
     disarm(d.id);
+    // 마감 없는 위임은 타이머를 걸지 않는다 — 구성원이 모두 끝나거나 사람이 「지금까지로 정리」를 눌러야 깨운다
+    if (d.deadlineAt === null) return;
     const ms = Math.max(0, d.deadlineAt.getTime() - now().getTime());
     timers.set(
       d.id,
@@ -313,7 +315,7 @@ export function createDelegationService(deps: {
       wake(d, false);
       return true;
     }
-    if (now().getTime() >= d.deadlineAt.getTime()) {
+    if (d.deadlineAt !== null && now().getTime() >= d.deadlineAt.getTime()) {
       wake(d, true);
       return true;
     }

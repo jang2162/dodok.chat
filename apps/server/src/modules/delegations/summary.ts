@@ -56,7 +56,7 @@ function summaryOf(db: DbOrTx, d: Delegation): MessageDelegation {
     status: d.status,
     total: members.length,
     finished: members.filter((m) => memberSettled(db, m)).length,
-    deadline: d.deadlineAt.toISOString(),
+    ...(d.deadlineAt === null ? {} : { deadline: d.deadlineAt.toISOString() }),
     ...(d.timedOut ? { timedOut: true as const } : {}),
     ...(d.wakeRunId ? { wakeRunId: d.wakeRunId } : {}),
   };
