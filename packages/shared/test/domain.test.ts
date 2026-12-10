@@ -737,6 +737,13 @@ describe("subsession contracts", () => {
       false,
     );
   });
+  it("CloseSubsessionBody 에 cascade", () => {
+    expect(CloseSubsessionBody.parse({ result: "끝", cascade: true })).toEqual({
+      result: "끝",
+      cascade: true,
+    });
+    expect(CloseSubsessionBody.safeParse({ cascade: "yes" }).success).toBe(false);
+  });
   it("ConversationPatch 에 cascade", () => {
     expect(ConversationPatch.parse({ closed: true, cascade: true }).cascade).toBe(true);
   });

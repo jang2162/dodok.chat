@@ -325,7 +325,17 @@ export function createDelegationService(deps: {
     return previous !== undefined && allBlocked(previous);
   };
 
+  /**
+   * 위임을 연 대화가 이미 닫혔으면 깨우지 않고 stopped 로 닫는다 — 닫힌 대화(연쇄로 닫힌 서브세션 등)에 정리 런이 서지 않게. 닫았으면 true
+   */
+  const stopIfConversationClosed = (d: Delegation, timedOut = false): boolean => {
+    if (getConversation(db, d.conversationId)?.closedAt === undefined) return false;
+    close(d.id, { status: "stopped", ...(timedOut ? { timedOut } : {}) });
+    return true;
+  };
+
   const wake = (d: Delegation, timedOut: boolean) => {
+    if (stopIfConversationClosed(d, timedOut)) return;
     const agent = getAgent(db, d.delegatorAgentId);
     const { policy, archived } = policyOf(d.channelId);
     if (!agent || !isAgentActive(agent) || archived) {
@@ -563,7 +573,9 @@ export function createDelegationService(deps: {
       for (const d of open) {
         // 깨우기를 잡아 둔 채 꺼졌다 — 런이 기록되지 않았으니 같은 본문으로 다시 넣는다
         if (d.status === "summarizing" && !d.wakeRunId && d.resultText !== null) {
-          guarded("delegation wake resend failed", () => sendWake(d, d.resultText as string));
+          guarded("delegation wake resend failed", () => {
+            if (!stopIfConversationClosed(d)) sendWake(d, d.resultText as string);
+          });
         }
       }
       for (const conversationId of new Set(open.map((d) => d.conversationId))) {

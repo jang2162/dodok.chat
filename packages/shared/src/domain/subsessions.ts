@@ -32,6 +32,12 @@ export const OpenSubsessionsBody = z.object({
 });
 export type OpenSubsessionsBody = z.infer<typeof OpenSubsessionsBody>;
 
-/** POST /conversations/:id/close-subsession(사람이 닫는다) — 결과가 없으면 「(결과 없음 — 사람이 닫음)」 */
-export const CloseSubsessionBody = z.object({ result: z.string().max(SUBSESSION_RESULT_MAX).optional() });
+/**
+ * POST /conversations/:id/close-subsession(사람이 닫는다) — 결과가 없으면 「(결과 없음 — 사람이 닫음)」. 열린 자손이 있으면 cascade 없이는
+ * 409(details.openSubsessions), cascade 면 결과를 지키며 자손도 「(부모 세션이 닫힘)」로 닫는다
+ */
+export const CloseSubsessionBody = z.object({
+  result: z.string().max(SUBSESSION_RESULT_MAX).optional(),
+  cascade: z.boolean().optional(),
+});
 export type CloseSubsessionBody = z.infer<typeof CloseSubsessionBody>;

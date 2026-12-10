@@ -470,6 +470,7 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
     expect(ok(await t.app.control.call(inside, "close_subsession", { result: "끝" }))).toEqual({
       closing: true,
       conversationId: sub,
+      openDescendants: 0,
     });
   });
 

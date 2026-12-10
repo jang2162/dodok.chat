@@ -237,24 +237,12 @@ export async function setConversationClosed(
       throw apiError("CONFLICT", `열린 서브세션 ${openDescendants.length}개가 있습니다`, {
         openSubsessions: openDescendants.length,
       });
-    if (openDescendants.length > 0) {
-      deps.subsessions?.closeDelegationsIn([current.id, ...openDescendants.map((c) => c.id)]);
-      // 깊은 것부터 — 손자가 자식보다 먼저 닫힌다
-      for (const child of [...openDescendants].sort((a, b) => depthOf(b) - depthOf(a))) {
-        if (!finalizeClose(db, child.id, { byUserId: input.byUserId, resultText: PARENT_CLOSED_RESULT }))
-          continue;
-        await deps.runs?.abortConversation(child.id);
-        createSystemMessage(db, bus, {
-          conversationId: child.id,
-          kind: "info",
-          bodyMd: "부모 세션이 닫혀 이 서브세션도 닫았습니다",
-          systemMeta: { kind: "info" },
-        });
-        const closedChild = getConversation(db, child.id);
-        if (closedChild)
-          bus.emit("conversation.updated", { conversation: hydrateSubsession(db, closedChild) });
-      }
-    }
+    if (openDescendants.length > 0)
+      await closeOpenDescendants(deps, {
+        conversationId: current.id,
+        descendants: openDescendants,
+        byUserId: input.byUserId,
+      });
   }
   const changed = input.closed
     ? closeRow(db, current, input)
@@ -287,6 +275,38 @@ export async function setConversationClosed(
 }
 
 const depthOf = (c: Conversation) => c.subsession?.depth ?? 0;
+
+/**
+ * 연쇄 닫기(서브세션 스펙 「부모 세션이 닫히거나」) — 닫히는 대화(conversationId)와 열린 자손들이 연 열린 위임을 깨우지 않고 닫은 뒤, 자손을
+ * 깊은 것부터 결과 「(부모 세션이 닫힘)」로 닫고 그 런을 멈춘다. 자손에는 afterClosed 를 부르지 않는다. 사람의 닫기(setConversationClosed)와
+ * 에이전트의 닫기 확정(subsessions/service.ts finalizeReserved — 런 종료는 거절할 수 없어 확정 쪽에서 연쇄한다)이 함께 쓴다
+ */
+export async function closeOpenDescendants(
+  deps: CloseDeps,
+  input: { conversationId: string; descendants: Conversation[]; byUserId?: string },
+): Promise<void> {
+  const { db, bus } = deps;
+  deps.subsessions?.closeDelegationsIn([input.conversationId, ...input.descendants.map((c) => c.id)]);
+  // 깊은 것부터 — 손자가 자식보다 먼저 닫힌다
+  for (const child of [...input.descendants].sort((a, b) => depthOf(b) - depthOf(a))) {
+    if (
+      !finalizeClose(db, child.id, {
+        ...(input.byUserId === undefined ? {} : { byUserId: input.byUserId }),
+        resultText: PARENT_CLOSED_RESULT,
+      })
+    )
+      continue;
+    await deps.runs?.abortConversation(child.id);
+    createSystemMessage(db, bus, {
+      conversationId: child.id,
+      kind: "info",
+      bodyMd: "부모 세션이 닫혀 이 서브세션도 닫았습니다",
+      systemMeta: { kind: "info" },
+    });
+    const closedChild = getConversation(db, child.id);
+    if (closedChild) bus.emit("conversation.updated", { conversation: hydrateSubsession(db, closedChild) });
+  }
+}
 
 /** 닫기 한 행 — 서브세션은 결과와 함께(finalizeClose), 최상위는 닫힌 시각만. 이미 닫혔으면 false */
 function closeRow(

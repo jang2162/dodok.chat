@@ -940,6 +940,7 @@ describe("서브세션 도구", () => {
     expect(expectOk(await call(inside.principal, "close_subsession", { result: "다 봤어요" }))).toEqual({
       closing: true,
       conversationId: sub,
+      openDescendants: 0,
     });
     expect(controlRows()).toHaveLength(before);
     const row = app.db.select().from(conversations).where(eq(conversations.id, sub)).get();

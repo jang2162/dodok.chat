@@ -19,7 +19,12 @@ import { josa } from "../../util/josa";
 import { getAgent, isAgentActive } from "../agents/service";
 import { getChannel, isSessionManager, listMembers } from "../channels/service";
 import { insertInvite, sessionAgentIds } from "../conversations/invited-agents";
-import { type CloseDeps, setConversationClosed, type SubsessionCloseHooks } from "../conversations/service";
+import {
+  type CloseDeps,
+  closeOpenDescendants,
+  setConversationClosed,
+  type SubsessionCloseHooks,
+} from "../conversations/service";
 import { assertConversationWritable, getConversation } from "../conversations/store";
 import type { DelegationService } from "../delegations/service";
 import { delegationsOfSubsession, listOpenDelegations } from "../delegations/store";
@@ -35,6 +40,8 @@ import { TERMINAL_STATUSES } from "../runs/machine";
 import type { OrchestratorLogger } from "../runs/orchestrator";
 import { getRun, getRunRequestedBy } from "../runs/store";
 import {
+  closePendingRunOf,
+  descendantsOf,
   finalizeClose,
   hydrateSubsession,
   insertSubsession,
@@ -70,8 +77,15 @@ export type SubsessionService = {
     originMessageId?: string;
     targets: SubsessionTarget[];
   }): Promise<OpenSubsessionsResult>;
-  /** close_subsession — 결과를 저장하고 닫기를 예약한다. 부른 런이 끝나면 닫힌다(onRunState) */
-  reserveCloseByRun(input: { run: Run; result: string }): { closing: true; conversationId: string };
+  /**
+   * close_subsession — 결과를 저장하고 닫기를 예약한다. 부른 런이 끝나면 닫힌다(onRunState) — 그때 열린 자손도 결과 「(부모 세션이 닫힘)」로
+   * 함께 닫는다. openDescendants 는 예약 때 열려 있던 자손 수(에이전트에게 알리는 값)
+   */
+  reserveCloseByRun(input: { run: Run; result: string }): {
+    closing: true;
+    conversationId: string;
+    openDescendants: number;
+  };
   /** 사람의 「닫기」 — 결과가 없으면 「(결과 없음 — 사람이 닫음)」. 권한은 부르는 쪽(라우트) */
   closeByPerson(input: {
     userId: string;
@@ -380,8 +394,15 @@ export function createSubsessionService(deps: {
     emitMessage(anchor.id);
   }
 
-  /** 예약한 런이 끝났다 — 닫고, 그 사이 돌던 다른 런은 멈춘다 */
+  /**
+   * 예약한 런이 끝났다 — 열린 자손을 먼저 연쇄로 닫고(그 안의 위임은 깨우지 않는다 — 닫힌 이 서브세션에 정리 런이 서지 않게), 이것을 닫고,
+   * 그 사이 돌던 다른 런은 멈춘다. 런 종료는 거절할 수 없으므로 열린 자손은 예약 때가 아니라 여기서 닫는다
+   */
   async function finalizeReserved(conversationId: string, runId: string): Promise<void> {
+    if (closePendingRunOf(db, conversationId) !== runId) return;
+    const openDescendants = descendantsOf(db, conversationId).filter((c) => c.closedAt === undefined);
+    if (openDescendants.length > 0)
+      await closeOpenDescendants(closeDeps(), { conversationId, descendants: openDescendants });
     if (!finalizeClose(db, conversationId, {})) return;
     const handle = getAgent(db, getRun(db, runId)?.agentId ?? "")?.handle;
     createSystemMessage(db, bus, {
@@ -418,6 +439,9 @@ export function createSubsessionService(deps: {
       const requestedBy = getRunRequestedBy(db, run.id);
       if (requestedBy === null) throw apiError("FORBIDDEN", "사람이 시킨 런에서만 서브세션을 열 수 있습니다");
       assertConversationWritable(db, parent.id);
+      // 닫는 중인 서브세션 안에서 열면 예약한 런이 끝날 때 곧바로 연쇄로 닫힌다 — 열지 않는다
+      if (closePendingRunOf(db, parent.id) !== undefined)
+        throw apiError("CONFLICT", "닫는 중인 서브세션에서는 서브세션을 열 수 없습니다");
       authorizeOpen(parent.channelId, requestedBy);
       return open({
         parent,
@@ -458,7 +482,8 @@ export function createSubsessionService(deps: {
         throw apiError("CONFLICT", "이미 닫힌 서브세션입니다");
       emitConversation(c.id);
       emitMessage(c.subsession.originMessageId);
-      return { closing: true, conversationId: c.id };
+      const openDescendants = descendantsOf(db, c.id).filter((d) => d.closedAt === undefined).length;
+      return { closing: true, conversationId: c.id, openDescendants };
     },
 
     async closeByPerson({ userId, conversationId, result, cascade }) {

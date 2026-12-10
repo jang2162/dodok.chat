@@ -157,6 +157,39 @@ describe("서브세션 REST", () => {
     expect(done.statusCode, done.body).toBe(200);
   });
 
+  it("close-subsession with an open child is 409 with openSubsessions, cascade keeps the result and closes the child", async () => {
+    const { a, b, conversationId } = session();
+    const sub = (
+      (await open(owner, conversationId, [{ agentId: a.id, brief: "봐 줘" }])).json() as {
+        subsessions: { conversationId: string }[];
+      }
+    ).subsessions[0]?.conversationId as string;
+    const grand = (
+      (await open(owner, sub, [{ agentId: b.id, brief: "더 봐 줘" }])).json() as {
+        subsessions: { conversationId: string }[];
+      }
+    ).subsessions[0]?.conversationId as string;
+    const url = `/api/v1/conversations/${sub}/close-subsession`;
+
+    const refused = await call(owner, "POST", url, { result: "결론" });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: "CONFLICT", details: { openSubsessions: 1 } });
+
+    const done = await call(owner, "POST", url, { result: "결론", cascade: true });
+    expect(done.statusCode, done.body).toBe(200);
+    expect((done.json() as { conversation: Conversation }).conversation.subsession).toMatchObject({
+      state: "closed",
+      resultText: "결론",
+    });
+    const child = (await call(owner, "GET", `/api/v1/conversations/${grand}`)).json() as {
+      conversation: Conversation;
+    };
+    expect(child.conversation.subsession).toMatchObject({
+      state: "closed",
+      resultText: "(부모 세션이 닫힘)",
+    });
+  });
+
   it("the session list holds top-level sessions only, parentId lists the children with their state", async () => {
     const { channel, a, b, conversationId } = session();
     const opened = (

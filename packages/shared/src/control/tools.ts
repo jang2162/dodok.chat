@@ -300,7 +300,8 @@ export const CONTROL_TOOLS = [
     description:
       "Report the result of this sub-session and close it. Only a run inside a sub-session can call it. The sub-session closes when this " +
       "run ends, so you can still write your last reply. Only result goes back to the parent session. " +
-      "Close it when the work is done — a sub-session left open with no run going needs attention from a person.",
+      "Close it when the work is done — a sub-session left open with no run going needs attention from a person. " +
+      "Sub-sessions you opened inside it that are still open close with it (openDescendants counts them), and you are not woken for them.",
     input: z.object({ result: z.string().min(1).max(SUBSESSION_RESULT_MAX) }),
   }),
 ] as const;

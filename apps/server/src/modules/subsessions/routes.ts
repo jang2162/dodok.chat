@@ -23,7 +23,7 @@ const Params = z.object({ id: Id });
 /**
  * 사람이 서브세션을 열고 닫는다(서브세션 스펙 「열기 — 사람」·「닫기와 결과」). 못 읽는 대화(남의 DM·참여하지 않은 그룹 DM)는 역할 판정보다
  * 먼저 404. 열기의 권한은 세션 정책(서비스가 본다), 닫기는 세션 닫기와 같은 사람(만든 사람 — 에이전트가 연 것이면 그 위임자 런을 시킨
- * 사람 — ·세션 관리자·admin 이상). 연쇄 닫기(cascade)는 PATCH /conversations/:id 쪽에만 있다 — 열린 자식이 있으면 여기서는 409
+ * 사람 — ·세션 관리자·admin 이상). 열린 자손이 있으면 cascade 없이는 409(details.openSubsessions), cascade 면 결과를 지키며 자손도 닫는다
  */
 export function registerSubsessionRoutes(fastify: FastifyInstance, ctx: SubsessionRouteContext): void {
   fastify.post(
@@ -60,6 +60,7 @@ export function registerSubsessionRoutes(fastify: FastifyInstance, ctx: Subsessi
         userId: user.id,
         conversationId: id,
         ...(body.result === undefined ? {} : { result: body.result }),
+        ...(body.cascade === undefined ? {} : { cascade: body.cascade }),
       });
       return { conversation };
     },

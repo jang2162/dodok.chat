@@ -21,7 +21,7 @@ import { createUserMessage, getMessage } from "../src/modules/messages/service";
 import { CLOSING_NOTICE } from "../src/modules/ops/budget";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { getRun, getRunRequestedBy, insertRun, toRunState, updateRun } from "../src/modules/runs/store";
-import { hydrateSubsession, reserveClose } from "../src/modules/subsessions/store";
+import { finalizeClose, hydrateSubsession, reserveClose } from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
 import { createServices, type Services } from "../src/wiring";
 import { newTestDb } from "./helpers/db";
@@ -366,6 +366,7 @@ describe("closing", () => {
     expect(t.services.subsessions.reserveCloseByRun({ run: rb, result: "oxc 는 그대로 둔다" })).toEqual({
       closing: true,
       conversationId: sub,
+      openDescendants: 0,
     });
     expect(t.conv(sub).subsession?.state).toBe("closing");
     expect(t.conv(sub).closedAt).toBeUndefined();
@@ -489,6 +490,73 @@ describe("closing", () => {
     // 부모를 다시 열어도 자식은 닫힌 채다
     await setConversationClosed(deps, { conversationId: t.main, byUserId: t.userId, closed: false });
     expect(t.conv(finSub).closedAt).toBeDefined();
+  });
+
+  /** 본 세션 dev → fin 서브세션 S, fin 이 S 안에서 ops 손자 G 를 연다(위임 D2, 위임자 fin, 대화 S). fin 의 런 rb 는 돌던 채 */
+  const nestedOpen = async (t: ReturnType<typeof boot>) => {
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [{ handle: "fin", brief: "하나" }],
+    });
+    await t.reply(ra, "맡겼어요");
+    const sub = opened.subsessions[0]?.conversationId as string;
+    const rb = t.latest(t.fin, sub);
+    await t.services.orchestrator.signal(rb.id, { kind: "gateway_started" });
+    const nested = await t.services.subsessions.openByAgent({
+      run: rb,
+      targets: [{ handle: "ops", brief: "셋" }],
+    });
+    const grand = nested.subsessions[0]?.conversationId as string;
+    return { opened, sub, rb, nested, grand };
+  };
+
+  it("an agent close cascades to open descendants when its run ends — no gather into the closed subsession", async () => {
+    const t = boot();
+    const { opened, sub, rb, nested, grand } = await nestedOpen(t);
+
+    expect(t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" })).toEqual({
+      closing: true,
+      conversationId: sub,
+      openDescendants: 1,
+    });
+    await t.reply(rb, "정리 끝");
+    await t.settle();
+
+    expect(t.conv(sub).subsession).toMatchObject({ state: "closed", resultText: "다 봤어요" });
+    expect(t.conv(grand).subsession).toMatchObject({ state: "closed", resultText: PARENT_CLOSED_RESULT });
+    // 닫힌 S 안의 위임은 깨우지 않고 닫는다 — fin 의 정리 런이 없다
+    expect(getDelegation(t.db, nested.anchorMessageId)?.status).toBe("stopped");
+    expect(t.runsOf(t.fin).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
+    // G 의 ops 런은 멈췄다
+    expect(t.runsOf(t.ops, grand).every((r) => r.status === "aborted")).toBe(true);
+    // 본 세션의 위임은 S 가 닫혀 dev 를 한 번 깨운다
+    expect(t.runsOf(t.dev, t.main).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
+    expect(getDelegation(t.db, opened.anchorMessageId)?.status).toBe("summarizing");
+  });
+
+  it("an agent cannot open a subsession inside one that is closing", async () => {
+    const t = boot();
+    const { sub, rb } = await nestedOpen(t);
+    t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
+    expect(
+      await codeOf(
+        t.services.subsessions.openByAgent({ run: rb, targets: [{ handle: "dev", brief: "넷" }] }),
+      ),
+    ).toBe("CONFLICT");
+    expect(t.runsOf(t.dev).filter((r) => r.conversationId !== t.main)).toHaveLength(0);
+    expect(t.conv(sub).subsession?.state).toBe("closing");
+  });
+
+  it("a delegation whose conversation is already closed is stopped instead of waking its delegator", async () => {
+    const t = boot();
+    const { sub, nested, grand } = await nestedOpen(t);
+    // 연쇄 없이 S 만 닫힌 옛 상태 — G 를 사람이 닫아 D2 가 모두 끝나도 닫힌 S 에 fin 을 깨우지 않는다
+    finalizeClose(t.db, sub, { resultText: "옛 길" });
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: grand, result: "끝" });
+    await t.settle();
+    expect(getDelegation(t.db, nested.anchorMessageId)?.status).toBe("stopped");
+    expect(t.runsOf(t.fin).filter((r) => r.triggerKind === "gather")).toHaveLength(0);
   });
 
   it("closing a subsession after its delegation closed writes the result under the anchor without waking", async () => {
