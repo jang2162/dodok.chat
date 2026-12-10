@@ -1,8 +1,14 @@
-import type { MessageDelegation } from "@dodok/shared";
-import { act, render, screen } from "@testing-library/react";
+import type { Message, MessageDelegation } from "@dodok/shared";
+import { useQuery } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AGENT, msg } from "../../../test/fixtures";
-import { renderWithClient } from "../../../test/messages";
+import { qk } from "@/api/queries";
+import { ConversationClosedContext } from "@/features/conversations/closed";
+import { AGENT, CH, msg } from "../../../test/fixtures";
+import { authorsClient, renderWithClient } from "../../../test/messages";
+import { json } from "../../../test/shellApi";
+import { emptyTimeline, type Timeline } from "./timeline";
 import { DelegationStatus } from "./DelegationStatus";
 import { MessageItem } from "./MessageItem";
 
@@ -20,6 +26,7 @@ const line = () => screen.getByRole("status");
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("DelegationStatus", () => {
@@ -69,5 +76,103 @@ describe("DelegationStatus", () => {
     view.unmount();
     renderWithClient(<MessageItem message={msg(2, { authorType: "agent", authorId: AGENT })} head />);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("[서브세션] 마감이 없으면 남은 시간 대신 경과 시간 — 위임 글을 쓴 때부터 「n분째」, 시계를 따라 다시 그린다", () => {
+    vi.useFakeTimers({ now: NOW });
+    const startedAt = new Date(NOW - 12 * MIN - 5_000).toISOString();
+    const { deadline: _none, ...open } = of();
+    render(<DelegationStatus delegation={open} delegatorHandle="dev" startedAt={startedAt} />);
+    expect(line()).toHaveTextContent("모으는 중 3/7 · 12분째");
+    act(() => vi.advanceTimersByTime(MIN));
+    expect(line()).toHaveTextContent("모으는 중 3/7 · 13분째");
+  });
+
+  it("[서브세션] 사람이 「지금까지로 정리」로 깨웠으면 「모두 끝남」이 아니라 「사람이 정리함」", () => {
+    vi.useFakeTimers({ now: NOW });
+    const cases: [MessageDelegation, string][] = [
+      [of({ status: "summarizing", gatheredByPerson: true }), "사람이 정리함 · @dev 정리 중"],
+      [of({ status: "done", gatheredByPerson: true }), "사람이 정리함 · 정리 완료"],
+    ];
+    for (const [delegation, text] of cases) {
+      const { unmount } = render(<DelegationStatus delegation={delegation} delegatorHandle="dev" />);
+      expect(line()).toHaveTextContent(text);
+      expect(line()).not.toHaveTextContent("모두 끝남");
+      unmount();
+    }
+  });
+
+  it("[서브세션] 「지금까지로 정리」 — 누르면 POST gather-now 한 번, 응답 요약으로 글이 바뀌어 단추가 사라진다", async () => {
+    const delegated = msg(1, {
+      authorType: "agent",
+      authorId: AGENT,
+      bodyMd: "맡김",
+      delegation: { status: "gathering", total: 7, finished: 6 },
+    });
+    const calls: { method: string; url: string }[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof globalThis.fetch>(async (input, init) => {
+        calls.push({ method: init?.method ?? "GET", url: String(input) });
+        await gate;
+        return json(200, {
+          delegation: { status: "summarizing", total: 7, finished: 6, gatheredByPerson: true },
+        });
+      }),
+    );
+    const qc = authorsClient();
+    qc.setQueryData<Timeline>(qk.timeline(CH, CH), { ...emptyTimeline(), items: [delegated] });
+    // 목록처럼 타임라인 캐시에서 글을 읽어 그린다 — 응답이 캐시를 고치면 다시 그린다
+    function FromCache() {
+      const m: Message | undefined = useQuery<Timeline>({
+        queryKey: qk.timeline(CH, CH),
+        queryFn: () => emptyTimeline(),
+        enabled: false,
+      }).data?.items[0];
+      return m ? <MessageItem message={m} head /> : null;
+    }
+    renderWithClient(<FromCache />, qc);
+    const button = screen.getByRole("button", { name: "지금까지로 정리" });
+    await userEvent.click(button);
+    // 응답을 기다리는 동안 두 번째 누름은 요청을 보내지 않는다
+    await userEvent.click(button);
+    release();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "지금까지로 정리" })).toBeNull());
+    expect(screen.getByRole("status")).toHaveTextContent("사람이 정리함 · @dev 정리 중");
+    expect(calls).toEqual([{ method: "POST", url: `/api/v1/delegations/${delegated.id}/gather-now` }]);
+  });
+
+  it("[서브세션] 「지금까지로 정리」는 모으는 중일 때만, 글을 쓸 수 없는 자리(닫힌 세션)에는 없다", () => {
+    const view = renderWithClient(
+      <MessageItem
+        message={msg(1, {
+          authorType: "agent",
+          authorId: AGENT,
+          delegation: of({ status: "summarizing" }),
+        })}
+        head
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "지금까지로 정리" })).toBeNull();
+    view.unmount();
+    // 닫힌 세션(서버가 409) — 모으는 중이어도 없다
+    const closed = renderWithClient(
+      <ConversationClosedContext.Provider value={true}>
+        <MessageItem
+          message={msg(1, { authorType: "agent", authorId: AGENT, delegation: of({ deadline: undefined }) })}
+          head
+        />
+      </ConversationClosedContext.Provider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("모으는 중 3/7");
+    expect(screen.queryByRole("button", { name: "지금까지로 정리" })).toBeNull();
+    closed.unmount();
+    render(<DelegationStatus delegation={of()} delegatorHandle="dev" />);
+    // 단독 상태 줄(쓸 수 있는가를 모르는 자리)은 단추를 그리지 않는다
+    expect(screen.queryByRole("button", { name: "지금까지로 정리" })).toBeNull();
   });
 });

@@ -42,6 +42,7 @@ import { ChannelLoading, ChannelUnavailable } from "./ChannelStatus";
 import { requestJump } from "./jumpTarget";
 import { useMessageLinkEntry } from "./messageLink";
 import { MessageList } from "./MessageList";
+import { SubsessionParentContext } from "./SubsessionAnchor";
 import { type PendingActions, PendingActionsContext } from "./pendingActions";
 import { NEW_CONVERSATION, type Timeline } from "./timeline";
 import { timelineQuery, useTimelineState } from "./useTimeline";
@@ -141,6 +142,8 @@ export function ChannelPage() {
   const cannotCreate = conversationId === NEW_CONVERSATION && canCreate === false;
   // 메시지 행의 「서브세션 열기」 — 여기서 한 번 가린다(행마다 채널·멤버를 읽지 않게)
   const subsessionOpenable = canOpenSubsessionIn(conversation.data, canCreate);
+  // 사람이 연 앵커 글(시스템 글)을 찾으려면 이 세션에 서브세션이 있다는 것만 알면 된다 — 없으면 글마다 자식 목록을 묻지 않는다
+  const subsessionParent = conversation.data?.subsessionCount === undefined ? undefined : conversationId;
   // 닫힌 안내가 초점을 받는 것은 이 화면에서 열린 채 보던 세션이 닫혔을 때만(`ClosedNotice` 의 focusOnMount)
   const [seenOpen, setSeenOpen] = useState<string>();
   if (conversation.data && !closed && seenOpen !== conversationId) setSeenOpen(conversationId);
@@ -283,124 +286,126 @@ export function ChannelPage() {
         <ChannelArchivedContext.Provider value={archived}>
           <ConversationClosedContext.Provider value={closed}>
             <SubsessionOpenContext.Provider value={subsessionOpenable}>
-              <ClosedFocusContext.Provider value={closedFocus}>
-                <PendingActionsContext.Provider value={pendingActions}>
-                  <ThreadOpenerContext.Provider value={threadOpenerRef}>
-                    <section hidden={threadMain} className="flex min-w-0 flex-1 flex-col">
-                      {directChannel ? (
-                        <DirectHeader
-                          channel={directChannel}
-                          direct={direct}
-                          conversationId={conversationId}
-                          activityRef={settingsRef}
-                          listOpen={narrow ? listSheet : listWide}
-                          onToggleList={toggleList}
-                          listRef={listRef}
-                        />
-                      ) : dmChannel ? (
-                        <DmHeader
-                          channel={dmChannel}
-                          conversationId={conversationId}
-                          activityRef={settingsRef}
-                          listOpen={narrow ? listSheet : listWide}
-                          onToggleList={toggleList}
-                          listRef={listRef}
-                        />
-                      ) : (
-                        <ChannelHeader
-                          channelId={channelId}
-                          conversationId={conversationId}
-                          settingsRef={settingsRef}
-                          listOpen={narrow ? listSheet : listWide}
-                          onToggleList={toggleList}
-                          listRef={listRef}
-                        />
-                      )}
-                      <div className="flex min-h-0 flex-1">
-                        {!narrow && listWide && sessions && (
-                          <div
-                            data-testid="conversation-pane"
-                            className="flex w-60 shrink-0 flex-col border-r"
-                          >
-                            {list()}
-                          </div>
+              <SubsessionParentContext.Provider value={subsessionParent}>
+                <ClosedFocusContext.Provider value={closedFocus}>
+                  <PendingActionsContext.Provider value={pendingActions}>
+                    <ThreadOpenerContext.Provider value={threadOpenerRef}>
+                      <section hidden={threadMain} className="flex min-w-0 flex-1 flex-col">
+                        {directChannel ? (
+                          <DirectHeader
+                            channel={directChannel}
+                            direct={direct}
+                            conversationId={conversationId}
+                            activityRef={settingsRef}
+                            listOpen={narrow ? listSheet : listWide}
+                            onToggleList={toggleList}
+                            listRef={listRef}
+                          />
+                        ) : dmChannel ? (
+                          <DmHeader
+                            channel={dmChannel}
+                            conversationId={conversationId}
+                            activityRef={settingsRef}
+                            listOpen={narrow ? listSheet : listWide}
+                            onToggleList={toggleList}
+                            listRef={listRef}
+                          />
+                        ) : (
+                          <ChannelHeader
+                            channelId={channelId}
+                            conversationId={conversationId}
+                            settingsRef={settingsRef}
+                            listOpen={narrow ? listSheet : listWide}
+                            onToggleList={toggleList}
+                            listRef={listRef}
+                          />
                         )}
-                        <div className="flex min-w-0 flex-1 flex-col">
-                          {sessionError ? (
-                            <ConversationUnavailable
-                              channelId={channelId}
-                              error={sessionError}
-                              onRetry={session.refetch}
-                            />
-                          ) : (
-                            <>
-                              <SubsessionHeader channelId={channelId} conversationId={conversationId} />
-                              <MessageList
-                                channelId={channelId}
-                                conversationId={conversationId}
-                                covered={covered || (narrow && listSheet)}
-                                entryReadSeq={entryReadSeq}
-                                bubbleRunIds={bubbleRunIds}
-                                bubbles={(runId) => <StreamingBubble runId={runId} />}
-                              />
-                              <div data-slot="composer" ref={composerSlot}>
-                                {notice}
-                                <div hidden={notice !== undefined}>
-                                  <TypingIndicator conversationId={conversationId} />
-                                  <Composer channelId={channelId} conversationId={conversationId} />
-                                </div>
-                              </div>
-                            </>
+                        <div className="flex min-h-0 flex-1">
+                          {!narrow && listWide && sessions && (
+                            <div
+                              data-testid="conversation-pane"
+                              className="flex w-60 shrink-0 flex-col border-r"
+                            >
+                              {list()}
+                            </div>
                           )}
+                          <div className="flex min-w-0 flex-1 flex-col">
+                            {sessionError ? (
+                              <ConversationUnavailable
+                                channelId={channelId}
+                                error={sessionError}
+                                onRetry={session.refetch}
+                              />
+                            ) : (
+                              <>
+                                <SubsessionHeader channelId={channelId} conversationId={conversationId} />
+                                <MessageList
+                                  channelId={channelId}
+                                  conversationId={conversationId}
+                                  covered={covered || (narrow && listSheet)}
+                                  entryReadSeq={entryReadSeq}
+                                  bubbleRunIds={bubbleRunIds}
+                                  bubbles={(runId) => <StreamingBubble runId={runId} />}
+                                />
+                                <div data-slot="composer" ref={composerSlot}>
+                                  {notice}
+                                  <div hidden={notice !== undefined}>
+                                    <TypingIndicator conversationId={conversationId} />
+                                    <Composer channelId={channelId} conversationId={conversationId} />
+                                  </div>
+                                </div>
+                              </>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </section>
-                  </ThreadOpenerContext.Provider>
-                </PendingActionsContext.Provider>
-                {narrow && (
-                  <Sheet open={listSheet} onOpenChange={setListSheet}>
-                    <SheetContent
-                      side="left"
-                      aria-describedby={undefined}
-                      className="w-80 gap-0 p-0"
-                      onCloseAutoFocus={(e) => {
-                        // 트리거 없이 연 시트라 Radix 가 돌려줄 곳을 모른다 — 헤더의 「세션 목록」으로(패널 시트와 같은 수법, D14)
-                        if (!listRef.current?.isConnected) return;
-                        e.preventDefault();
-                        listRef.current.focus();
-                      }}
+                      </section>
+                    </ThreadOpenerContext.Provider>
+                  </PendingActionsContext.Provider>
+                  {narrow && (
+                    <Sheet open={listSheet} onOpenChange={setListSheet}>
+                      <SheetContent
+                        side="left"
+                        aria-describedby={undefined}
+                        className="w-80 gap-0 p-0"
+                        onCloseAutoFocus={(e) => {
+                          // 트리거 없이 연 시트라 Radix 가 돌려줄 곳을 모른다 — 헤더의 「세션 목록」으로(패널 시트와 같은 수법, D14)
+                          if (!listRef.current?.isConnected) return;
+                          e.preventDefault();
+                          listRef.current.focus();
+                        }}
+                      >
+                        <SheetTitle className="sr-only">세션 목록</SheetTitle>
+                        {list(() => setListSheet(false))}
+                      </SheetContent>
+                    </Sheet>
+                  )}
+                  {tab && (
+                    <PanelTabs
+                      channelId={channelId}
+                      conversationId={conversationId}
+                      rootId={tab === "thread" ? rootId : undefined}
+                      profile={tab === "profile" && kind && id ? { kind, id } : undefined}
+                      active={tab}
+                      badges={badges}
+                      view={threadMain ? "main" : "panel"}
+                      main={threadMainHead}
+                      openerRef={settingsRef}
+                      threadOpenerRef={threadOpenerRef}
+                      only={
+                        dmChannel
+                          ? ["activity", "files", "profile"]
+                          : directChannel
+                            ? sessions
+                              ? ["activity", "files", "thread", "profile"]
+                              : ["files", "thread", "profile"]
+                            : undefined
+                      }
                     >
-                      <SheetTitle className="sr-only">세션 목록</SheetTitle>
-                      {list(() => setListSheet(false))}
-                    </SheetContent>
-                  </Sheet>
-                )}
-                {tab && (
-                  <PanelTabs
-                    channelId={channelId}
-                    conversationId={conversationId}
-                    rootId={tab === "thread" ? rootId : undefined}
-                    profile={tab === "profile" && kind && id ? { kind, id } : undefined}
-                    active={tab}
-                    badges={badges}
-                    view={threadMain ? "main" : "panel"}
-                    main={threadMainHead}
-                    openerRef={settingsRef}
-                    threadOpenerRef={threadOpenerRef}
-                    only={
-                      dmChannel
-                        ? ["activity", "files", "profile"]
-                        : directChannel
-                          ? sessions
-                            ? ["activity", "files", "thread", "profile"]
-                            : ["files", "thread", "profile"]
-                          : undefined
-                    }
-                  >
-                    <Outlet />
-                  </PanelTabs>
-                )}
-              </ClosedFocusContext.Provider>
+                      <Outlet />
+                    </PanelTabs>
+                  )}
+                </ClosedFocusContext.Provider>
+              </SubsessionParentContext.Provider>
             </SubsessionOpenContext.Provider>
           </ConversationClosedContext.Provider>
         </ChannelArchivedContext.Provider>
