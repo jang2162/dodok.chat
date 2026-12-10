@@ -305,6 +305,11 @@ describe("서브세션 열기", () => {
     expect(canOpenSubsessionIn(undefined, true)).toBe(false);
   });
 
+  it("닫는 중인 서브세션 안에서는 열 수 없다 — 예약한 런이 끝나면 연쇄로 닫힌다", () => {
+    const closing = subsession({ subsession: { ...subsession().subsession!, state: "closing" } });
+    expect(canOpenSubsessionIn(closing, true)).toBe(false);
+  });
+
   it("세션 화면이 「못 연다」면(기본값 — 상한·권한·닫힘) 단추가 없다", () => {
     stubFetch();
     renderWithClient(<MessageItem message={msg(5, { conversationId: PARENT })} head />, client([parent]));

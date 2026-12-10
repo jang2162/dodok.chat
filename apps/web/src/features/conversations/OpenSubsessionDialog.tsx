@@ -233,13 +233,13 @@ export function OpenSubsessionDialog({
 
 /**
  * 이 세션에서 사람이 서브세션을 열 수 있는가(서브세션 스펙 「열기 — 사람」·「어디서 열 수 있나」) — 세션을 만들 수 있고(세션 정책),
- * 열린 세션이며 중첩 상한(`SUBSESSION_MAX_DEPTH`) 아래다. 세션 화면(ChannelPage)이 한 번 가려 내려 준다 — 메시지 행마다 채널·멤버를
+ * 열린 세션이며(닫는 중인 서브세션도 아니다 — 예약한 런이 끝나면 연쇄로 닫힌다) 중첩 상한(`SUBSESSION_MAX_DEPTH`) 아래다. 세션 화면(ChannelPage)이 한 번 가려 내려 준다 — 메시지 행마다 채널·멤버를
  * 읽지 않게. 화면 밖(시험·다른 화면)의 기본값은 「못 연다」. 글 하나의 조건(보통 글·쓸 수 있는 자리·에이전트 1:1 DM 아님)은 행이 본다
  */
 export const SubsessionOpenContext = createContext(false);
 export const useSubsessionOpenable = (): boolean => useContext(SubsessionOpenContext);
 
-/** 세션 화면이 내려 줄 값 — 세션을 받았고, 열려 있고, 상한 아래이고, 만들 수 있다 */
+/** 세션 화면이 내려 줄 값 — 세션을 받았고, 열려 있고(닫는 중 아님), 상한 아래이고, 만들 수 있다 */
 export function canOpenSubsessionIn(
   conversation: Conversation | undefined,
   canCreate: boolean | undefined,
@@ -248,6 +248,7 @@ export function canOpenSubsessionIn(
     canCreate === true &&
     conversation !== undefined &&
     conversation.closedAt === undefined &&
+    conversation.subsession?.state !== "closing" &&
     (conversation.subsession?.depth ?? 0) < SUBSESSION_MAX_DEPTH
   );
 }
