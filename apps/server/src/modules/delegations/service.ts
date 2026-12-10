@@ -1,10 +1,4 @@
-import {
-  DEFAULT_GATHER_TIMEOUT_MINUTES,
-  type Message,
-  RelayPolicy,
-  type Run,
-  type RunState,
-} from "@dodok/shared";
+import { type Message, RelayPolicy, type Run, type RunState } from "@dodok/shared";
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { channels, componentInteractions, messages } from "../../db/schema.sqlite";
@@ -63,6 +57,9 @@ export type DelegationService = {
   recoverOnBoot(): Promise<void>;
   stop(): void;
 };
+
+/** 저장소가 마감 없음(deadline_at null)을 받기 전까지 잠시 쓰는 마감 — 서브세션 계획 Task 3 이 지운다 */
+const INTERIM_GATHER_TIMEOUT_MINUTES = 60;
 
 const BLOCKED_TEXT: Record<string, string> = {
   pair_not_allowed: "허용하지 않은 짝",
@@ -391,7 +388,7 @@ export function createDelegationService(deps: {
         ];
         if (members.length === 0 || getDelegation(db, message.id)) return;
         const minutes =
-          policyOf(message.channelId).policy.gatherTimeoutMinutes ?? DEFAULT_GATHER_TIMEOUT_MINUTES;
+          policyOf(message.channelId).policy.gatherTimeoutMinutes ?? INTERIM_GATHER_TIMEOUT_MINUTES;
         const createdAt = now();
         const d = insertDelegation(
           db,

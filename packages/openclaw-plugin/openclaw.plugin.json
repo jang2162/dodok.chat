@@ -32,7 +32,9 @@
       "dodok_register_agent",
       "dodok_update_agent",
       "dodok_set_agent_enabled",
-      "dodok_archive_agent"
+      "dodok_archive_agent",
+      "dodok_open_subsessions",
+      "dodok_close_subsession"
     ]
   },
   "channelConfigs": {

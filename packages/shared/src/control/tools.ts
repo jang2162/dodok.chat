@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Id } from "../common";
 import { Agent, RelayPolicy } from "../domain";
+import { OpenSubsessionsBody, SUBSESSION_RESULT_MAX } from "../domain/subsessions";
 import { SearchQuery } from "../search";
 import {
   AddChannelMemberBody,
@@ -18,8 +19,11 @@ import {
 //
 // access 는 「채널 안 에이전트가 부를 때 확인 카드가 필요한가」만 정한다. 역할 요구는 서버의 REST 정책 함수가 정한다 —
 // ops_status·discover_agents 는 read 지만 admin 이상이다(계획 판정 PC5)
+//
+// agent 는 채널 안 에이전트 런에서만 부르는 도구다(서브세션 스펙) — 확인 카드가 없고(자기 대화 안의 일이고 언제든 닫을 수 있다),
+// 바깥 `/mcp` 목록에 싣지 않는다. 런이 없는 주체가 부르면 서버가 NOT_FOUND 로 거절한다
 
-export type ControlAccess = "read" | "write";
+export type ControlAccess = "read" | "write" | "agent";
 export type ControlTool<I extends z.ZodObject = z.ZodObject> = {
   name: string;
   description: string;
@@ -274,6 +278,28 @@ export const CONTROL_TOOLS = [
     description:
       "Archive (delete) an agent: its history stays, its open runs stop and it no longer answers. Admin or owner only.",
     input: AgentRef,
+  }),
+
+  // 서브세션 — 채널 안 에이전트 런만
+  tool({
+    name: "open_subsessions",
+    access: "agent",
+    description:
+      "Hand work off to other agents in sub-sessions: one child conversation of this session per target, each starting with its own brief " +
+      "(agentId or handle, brief, optional title). Each target works there apart from this session; you take part in each sub-session too. " +
+      "A sub-session ends only when it is closed with close_subsession — if the target asks a question and its run ends without closing, " +
+      "the sub-session needs attention from a person. When every sub-session you opened is closed, you wake once in this session with " +
+      "their results.",
+    input: OpenSubsessionsBody.pick({ targets: true }),
+  }),
+  tool({
+    name: "close_subsession",
+    access: "agent",
+    description:
+      "Report the result of this sub-session and close it. Only a run inside a sub-session can call it. The sub-session closes when this " +
+      "run ends, so you can still write your last reply. Only result goes back to the parent session. " +
+      "Close it when the work is done — a sub-session left open with no run going needs attention from a person.",
+    input: z.object({ result: z.string().min(1).max(SUBSESSION_RESULT_MAX) }),
   }),
 ] as const;
 

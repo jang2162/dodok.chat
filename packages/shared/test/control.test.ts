@@ -60,16 +60,23 @@ const SPEC_WRITE = [
   "set_agent_enabled",
   "archive_agent",
 ];
+// 채널 안 에이전트 런만 부르는 도구(서브세션 스펙) — 확인 카드 없음, /mcp 목록에 없음
+const SPEC_AGENT = ["open_subsessions", "close_subsession"];
 
 describe("CONTROL_TOOLS", () => {
   it("이름이 스펙 표와 정확히 같은 집합이고 겹치지 않는다", () => {
     const names = CONTROL_TOOLS.map((t) => t.name);
     expect(new Set(names).size).toBe(names.length);
-    expect([...names].sort()).toEqual([...SPEC_READ, ...SPEC_WRITE].sort());
+    expect([...names].sort()).toEqual([...SPEC_READ, ...SPEC_WRITE, ...SPEC_AGENT].sort());
   });
 
-  it("access 는 전부 read·write 중 하나이고 쓰기 도구 집합이 스펙 표와 같다", () => {
-    for (const t of CONTROL_TOOLS) expect(["read", "write"]).toContain(t.access);
+  it("access 는 전부 read·write·agent 중 하나이고 쓰기·agent 도구 집합이 스펙 표와 같다", () => {
+    for (const t of CONTROL_TOOLS) expect(["read", "write", "agent"]).toContain(t.access);
+    expect(
+      CONTROL_TOOLS.filter((t) => t.access === "agent")
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual([...SPEC_AGENT].sort());
     expect(
       CONTROL_TOOLS.filter((t) => t.access === "write")
         .map((t) => t.name)
@@ -78,6 +85,24 @@ describe("CONTROL_TOOLS", () => {
     // admin 이상인 읽기 — 확인 카드가 필요 없을 뿐 역할은 정책 함수가 막는다(계획 판정 PC5)
     expect(findControlTool("ops_status")?.access).toBe("read");
     expect(findControlTool("discover_agents")?.access).toBe("read");
+  });
+
+  it("서브세션 도구 — agent 접근, 모르는 키·빈 결과는 거절, 설명이 「닫아야 끝난다」를 말한다", () => {
+    const open = findControlTool("open_subsessions");
+    const close = findControlTool("close_subsession");
+    expect(open?.access).toBe("agent");
+    expect(close?.access).toBe("agent");
+    expect(open.input.safeParse({ targets: [{ handle: "web", brief: "해 줘" }] }).success).toBe(true);
+    expect(
+      open.input.safeParse({ targets: [{ handle: "web", brief: "해 줘" }], originMessageId: ID }).success,
+    ).toBe(false);
+    expect(open.input.safeParse({ targets: [] }).success).toBe(false);
+    expect(close.input.safeParse({ result: "끝" }).success).toBe(true);
+    expect(close.input.safeParse({ result: "" }).success).toBe(false);
+    expect(close.input.safeParse({}).success).toBe(false);
+    expect(close.input.safeParse({ result: "끝", conversationId: ID }).success).toBe(false);
+    expect(open.description).toMatch(/close_subsession/);
+    expect(close.description).toMatch(/needs attention/i);
   });
 
   it("도구마다 설명이 있고 JSON Schema 가 type object 다", () => {
@@ -154,6 +179,8 @@ describe("CONTROL_TOOLS", () => {
         ["agentId", "enabled"],
       ],
       archive_agent: [["agentId"], ["agentId"]],
+      open_subsessions: [["targets"], ["targets"]],
+      close_subsession: [["result"], ["result"]],
     };
     const actual: Record<string, [string[], string[]]> = {};
     for (const t of CONTROL_TOOLS) {

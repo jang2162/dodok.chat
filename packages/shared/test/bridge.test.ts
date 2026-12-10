@@ -6,6 +6,7 @@ import {
   formatHeaderTime,
   formatSessionInviteLine,
   formatSessionLine,
+  formatSubsessionLine,
   formatTimeZoneLine,
   INBOUND_REACTIONS_MAX,
   InboundContext,
@@ -299,6 +300,35 @@ describe("InboundDeliver.dm — 선택 필드", () => {
     expect(InboundDeliver.parse(base).channelName).toBeUndefined();
     expect(InboundDeliver.parse({ ...base, channelName: "ops" }).channelName).toBe("ops");
     expect(InboundDeliver.safeParse({ ...base, channelName: 1 }).success).toBe(false);
+  });
+
+  it("subsession 도 선택 필드 — 옛 픽스처도 받고, 있으면 parentTitle·depth 를 싣는다", () => {
+    expect(InboundDeliver.parse(base).subsession).toBeUndefined();
+    const subsession = { parentTitle: "지침 갱신", delegatorHandle: "guideline", depth: 1 };
+    expect(InboundDeliver.parse({ ...base, subsession }).subsession).toEqual(subsession);
+    expect(InboundDeliver.parse({ ...base, subsession: { parentTitle: "a", depth: 2 } }).subsession).toEqual({
+      parentTitle: "a",
+      depth: 2,
+    });
+    expect(InboundDeliver.safeParse({ ...base, subsession: { depth: 1 } }).success).toBe(false);
+  });
+});
+
+describe("formatSubsessionLine — 헤더의 서브세션 줄", () => {
+  it("본 세션 제목·맡긴 에이전트·닫는 도구를 한 줄로", () => {
+    expect(formatSubsessionLine({ parentTitle: "지침 갱신", delegatorHandle: "guideline", depth: 1 })).toBe(
+      "서브세션: 본 세션 「지침 갱신」 · 맡긴 에이전트 @guideline · 끝나면 close_subsession 으로 결과를 보고한다",
+    );
+  });
+  it("제목의 줄바꿈은 접는다", () => {
+    const line = formatSubsessionLine({ parentTitle: "a\nb", delegatorHandle: "guideline", depth: 1 });
+    expect(line).not.toMatch(/[\n\r]/);
+    expect(line).toContain("「a b」");
+  });
+  it("위임자가 없으면(사람이 연 것) 맡긴 에이전트 부분을 뺀다", () => {
+    expect(formatSubsessionLine({ parentTitle: "x", depth: 1 })).toBe(
+      "서브세션: 본 세션 「x」 · 끝나면 close_subsession 으로 결과를 보고한다",
+    );
   });
 });
 

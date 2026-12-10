@@ -182,6 +182,13 @@ export const InboundContext = z.object({
 });
 export type InboundContext = z.infer<typeof InboundContext>;
 
+export const InboundSubsession = z.object({
+  parentTitle: z.string(),
+  delegatorHandle: z.string().optional(),
+  depth: z.int().min(1),
+});
+export type InboundSubsession = z.infer<typeof InboundSubsession>;
+
 export const InboundDeliver = z.object({
   deliveryId: Id,
   // background — 러너 추가 응답 런(백그라운드 작업 스펙 5.5). 러너 run.followup ack 로만 가고 플러그인에는 보내지 않는다
@@ -207,6 +214,11 @@ export const InboundDeliver = z.object({
    * 쓴다. 사람이 쓴 글이라 받는 쪽이 foldHeaderText 로 접는다. 선택 필드라 옛 플러그인은 버리고 받는다(라벨이 세션 제목만일 뿐)
    */
   channelName: z.string().optional(),
+  /**
+   * 서브세션 대화의 런만 — 헤더 `서브세션:` 줄(formatSubsessionLine). parentTitle 은 본 세션 제목, delegatorHandle 은 맡긴 에이전트
+   * (사람이 연 서브세션이면 없다). 선택 필드라 옛 플러그인·러너는 버리고 받는다(그 줄이 없을 뿐)
+   */
+  subsession: InboundSubsession.optional(),
   agentId: z.string(), // providerAgentId (OpenClaw agentId)
   sessionKey: z.string(), // dodokSessionKey(agentId, conversationId, threadId)
   threadId: Id.optional(), // 스레드 루트 id — threadMatchesSessionKey 로 키와 대조한다
@@ -277,6 +289,17 @@ export function threadMatchesSessionKey(sessionKey: string, threadId: string | u
 export function formatSessionLine(title: string): string {
   const line = foldHeaderText(title);
   return `세션: ${line === "" ? "새 세션" : line}`;
+}
+
+/**
+ * 에이전트 헤더의 `서브세션:` 줄 — 플러그인 헤더와 러너 턴 사실이 세션 줄 다음에 싣는다. 본 세션 제목과 핸들은 세션 줄과 같은 규칙으로
+ * 한 줄로 접는다. 위임자가 없으면(사람이 연 서브세션) 맡긴 에이전트 부분을 뺀다
+ */
+export function formatSubsessionLine(s: InboundSubsession): string {
+  const parent = foldHeaderText(s.parentTitle);
+  const delegator =
+    s.delegatorHandle === undefined ? "" : ` · 맡긴 에이전트 @${foldHeaderText(s.delegatorHandle)}`;
+  return `서브세션: 본 세션 「${parent === "" ? "새 세션" : parent}」${delegator} · 끝나면 close_subsession 으로 결과를 보고한다`;
 }
 
 /** 헤더 시각을 찍을 시간대 — 이름이 없거나 Intl 이 모르면 UTC. 바깥에서 온 이름이라 헤더 전체를 던지게 두지 않는다 */

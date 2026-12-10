@@ -767,7 +767,24 @@ export const HANDLERS: Handlers = {
       agent: await archiveAgentAndNotify(ctx.agents, input.agentId, ctx.workspaceId),
     }),
   },
+
+  // ── 서브세션 ────────────────────────────────────────────────
+  // 처리기는 서브세션 계획 Task 6 이 채운다 — 그때까지는 접근 판정(역할·확인 카드보다 먼저)에서 모르는 도구처럼 거절한다
+  open_subsessions: {
+    access: notYetAvailable,
+    authorize: (role) => authorizeRead(role),
+    run: () => notYetAvailable(),
+  },
+  close_subsession: {
+    access: notYetAvailable,
+    authorize: (role) => authorizeRead(role),
+    run: () => notYetAvailable(),
+  },
 };
+
+function notYetAvailable(): never {
+  throw apiError("NOT_FOUND", "unknown tool");
+}
 
 /** 입력 타입을 지운 처리기 — 서비스는 그 도구의 Zod 스키마로 파싱한 값만 넘긴다 */
 export type AnyHandler = {

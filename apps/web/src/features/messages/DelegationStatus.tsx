@@ -12,7 +12,10 @@ function remaining(deadline: string, now: number): string {
 function label(delegation: MessageDelegation, handle: string, now: number): string {
   switch (delegation.status) {
     case "gathering":
-      return `모으는 중 ${delegation.finished}/${delegation.total} · ${remaining(delegation.deadline, now)}`;
+      // 마감이 없는 위임(채널 정책에 모아 받기 시간이 없다)은 남은 시간을 싣지 않는다
+      return delegation.deadline === undefined
+        ? `모으는 중 ${delegation.finished}/${delegation.total}`
+        : `모으는 중 ${delegation.finished}/${delegation.total} · ${remaining(delegation.deadline, now)}`;
     case "summarizing":
       return `${delegation.timedOut ? "시간 초과" : "모두 끝남"} · @${handle} 정리 중`;
     case "done":

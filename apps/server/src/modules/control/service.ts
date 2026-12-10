@@ -1,5 +1,6 @@
 import {
   type Approval,
+  type ControlAccess,
   type ControlResult,
   findControlTool,
   findRunnerControlTool,
@@ -123,7 +124,7 @@ export function createControlService(deps: ControlDeps): ControlService {
   function toolFor(
     p: Principal,
     name: string,
-  ): { tool: { name: string; input: z.ZodType; access: "read" | "write" }; handler: AnyHandler } | undefined {
+  ): { tool: { name: string; input: z.ZodType; access: ControlAccess }; handler: AnyHandler } | undefined {
     const control = findControlTool(name);
     if (control) return { tool: control, handler: handlerFor(control) };
     const runner = findRunnerControlTool(name);
@@ -181,7 +182,8 @@ export function createControlService(deps: ControlDeps): ControlService {
     const found = toolFor(p, toolName);
     if (!found) throw apiError("NOT_FOUND", `unknown tool: ${toolName}`);
     const { tool, handler } = found;
-    const write = tool.access === "write";
+    // agent 접근(서브세션 도구)은 서브세션 계획 Task 6 이 제 갈래를 만들 때까지 쓰기와 같은 갈래다
+    const write = tool.access !== "read";
     if (write && limited(writeCalls, p)) throw apiError("RATE_LIMITED", "제어 도구 쓰기가 너무 많습니다");
     const input = parsePayload(tool.input, args);
     const raw = args as Record<string, unknown>;

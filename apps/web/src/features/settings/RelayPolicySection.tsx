@@ -1,4 +1,4 @@
-import { type Agent, type Channel, DEFAULT_GATHER_TIMEOUT_MINUTES } from "@dodok/shared";
+import type { Agent, Channel } from "@dodok/shared";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { formError, validationField } from "@/api/formErrors";
@@ -160,7 +160,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
               id={`${id}-gather`}
               inputMode="numeric"
               value={form.gatherTimeoutMinutes}
-              placeholder={String(DEFAULT_GATHER_TIMEOUT_MINUTES)}
+              placeholder="마감 없음"
               data-dirty={dirty.gatherTimeoutMinutes || undefined}
               className={DIRTY_FIELD}
               {...fieldProps("gatherTimeoutMinutes", `${id}-gather-hint`)}
@@ -168,8 +168,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
               onChange={(e) => edit({ gatherTimeoutMinutes: e.target.value })}
             />
             <p id={`${id}-gather-hint`} className="text-xs text-muted-foreground">
-              다른 에이전트에게 맡긴 일의 결과를 기다리는 시간(1~1440). 비우면{" "}
-              {DEFAULT_GATHER_TIMEOUT_MINUTES}분
+              다른 에이전트에게 맡긴 일의 결과를 기다리는 시간(1~1440). 비우면 마감 없음
             </p>
           </div>
         </div>

@@ -1,11 +1,11 @@
-import { DEFAULT_GATHER_TIMEOUT_MINUTES, type RelayPolicy } from "@dodok/shared";
+import type { RelayPolicy } from "@dodok/shared";
 
 /** 릴레이 정책 폼 상태 — 숫자 칸은 친 글자 그대로 둔다(검증은 저장할 때 `fromForm`) */
 export type RelayForm = {
   maxRelayTurns: string;
   /** 빈칸이면 상한 없음 */
   dailyRunLimit: string;
-  /** 위임을 모아 받는 시간 상한(분) — 빈칸이면 보내지 않는다(서버 기본 DEFAULT_GATHER_TIMEOUT_MINUTES) */
+  /** 위임을 모아 받는 시간 상한(분) — 빈칸이면 보내지 않는다(마감 없음) */
   gatherTimeoutMinutes: string;
   allowAll: boolean;
   /** allowAll 이 거짓일 때만 쓴다. from·to 는 에이전트 id */
@@ -65,7 +65,7 @@ export function fromForm(form: RelayForm): RelayFormResult {
     if (gather === undefined || gather < 1 || gather > MAX_GATHER_MINUTES) {
       return {
         ok: false,
-        error: `모아 받기 시간은 1~${MAX_GATHER_MINUTES}분 사이 정수로 적거나 비워 두세요(비우면 ${DEFAULT_GATHER_TIMEOUT_MINUTES}분)`,
+        error: `모아 받기 시간은 1~${MAX_GATHER_MINUTES}분 사이 정수로 적거나 비워 두세요(비우면 마감 없음)`,
         field: "gatherTimeoutMinutes",
       };
     }

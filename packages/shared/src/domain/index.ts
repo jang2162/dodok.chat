@@ -204,10 +204,9 @@ export const RelayPolicy = z.object({
   maxRelayTurns: z.int().min(0).max(32).default(4),
   allowPairs: z.union([z.literal("all"), z.array(RelayPair).max(64)]).default("all"),
   dailyRunLimit: z.int().min(1).optional(),
-  /** 위임을 모아 받는 시간 상한(분) — 없으면 DEFAULT_GATHER_TIMEOUT_MINUTES(위임 모아 받기 스펙 「시간 초과」) */
+  /** 위임을 모아 받는 시간 상한(분) — 없으면 마감이 없다(서브세션 스펙 「시간 초과」 — 사람이 「지금까지로 정리」로 끝낸다) */
   gatherTimeoutMinutes: z.int().min(1).max(1440).optional(),
 });
-export const DEFAULT_GATHER_TIMEOUT_MINUTES = 60;
 export type RelayPolicy = z.infer<typeof RelayPolicy>;
 
 /** 채널마다 누가 새 세션을 만드나(채널 세션 스펙 「권한」 장) — managers 면 그 채널의 세션 관리자와 admin 이상만 */
@@ -259,17 +258,40 @@ export const ConversationTitle = z.string().trim().min(1).max(80);
  * 채널 아래의 대화(세션). 채널의 메시지·런·에이전트 세션은 모두 대화 하나에 속한다(채널 세션 스펙 결정 1).
  * 기존 채널마다 마이그레이션이 만든 「이전 대화」는 id 가 그 채널 id 와 같다 — 저장된 세션 키가 그대로 맞는다
  */
+/** 서브세션 중첩 상한 — 최상위 세션이 0, 그 자식이 1, 손자가 2 까지(서브세션 스펙 「중첩 깊이 상한」). 채널 설정으로 내지 않는다 */
+export const SUBSESSION_MAX_DEPTH = 2;
+/**
+ * 서브세션 상태 — closing 은 close_subsession 을 부른 런이 끝나기를 기다리는 닫기 예약, needs_attention 은 열림인데 대기·실행 중
+ * 런이 없다(서브세션 스펙 「확인 필요와 알림」)
+ */
+export const SubsessionState = z.enum(["open", "needs_attention", "closing", "closed"]);
+export type SubsessionState = z.infer<typeof SubsessionState>;
+/** 서브세션 = 본 세션에서 갈라져 나온 자식 대화. agentIds 는 참여 에이전트(맡은 에이전트 + 위임자) */
+export const ConversationSubsession = z.object({
+  parentConversationId: Id,
+  /** 서브세션을 연 본 세션 쪽 글(앵커 글) */
+  originMessageId: Id,
+  depth: z.int().min(1).max(SUBSESSION_MAX_DEPTH),
+  brief: z.string(),
+  state: SubsessionState,
+  resultText: z.string().optional(),
+  agentIds: z.array(Id),
+});
+export type ConversationSubsession = z.infer<typeof ConversationSubsession>;
 export const Conversation = z.object({
   id: Id,
   channelId: Id,
   title: ConversationTitle,
   titleSource: z.enum(["user", "auto"]),
-  createdBy: z.object({ type: z.enum(["user", "automation"]), id: Id }),
+  /** agent 는 에이전트가 open_subsessions 로 연 서브세션 */
+  createdBy: z.object({ type: z.enum(["user", "automation", "agent"]), id: Id }),
   createdAt: IsoDateTime,
   lastMessageAt: IsoDateTime.optional(),
   lastSeq: z.int().min(0),
   closedAt: IsoDateTime.optional(),
   closedBy: Id.optional(),
+  /** 서브세션일 때만 — 최상위 세션에는 없다 */
+  subsession: ConversationSubsession.optional(),
 });
 export type Conversation = z.infer<typeof Conversation>;
 
@@ -277,9 +299,16 @@ export type Conversation = z.infer<typeof Conversation>;
 export const NewConversation = z.object({ title: ConversationTitle.optional() });
 export type NewConversation = z.infer<typeof NewConversation>;
 
-/** PATCH /conversations/:id — 제목 바꾸기·닫기·다시 열기. 둘 다 있으면 제목부터 */
+/**
+ * PATCH /conversations/:id — 제목 바꾸기·닫기·다시 열기. 둘 다 있으면 제목부터. cascade 는 열린 서브세션이 있는 세션을 닫을 때 자손까지
+ * 함께 닫는다는 확인 — 없이 닫으면 CONFLICT
+ */
 export const ConversationPatch = z
-  .object({ title: ConversationTitle.optional(), closed: z.boolean().optional() })
+  .object({
+    title: ConversationTitle.optional(),
+    closed: z.boolean().optional(),
+    cascade: z.boolean().optional(),
+  })
   .refine((p) => p.title !== undefined || p.closed !== undefined, {
     message: "title 이나 closed 가운데 하나는 있어야 한다",
   });
@@ -495,9 +524,14 @@ export const MessageDelegation = z.object({
   status: DelegationStatus,
   total: z.int().min(0),
   finished: z.int().min(0),
-  deadline: IsoDateTime,
+  /** 모아 받기 마감 — 채널 정책에 gatherTimeoutMinutes 가 없으면 없다(마감 없음) */
+  deadline: IsoDateTime.optional(),
   timedOut: z.literal(true).optional(),
   wakeRunId: Id.optional(),
+  /** 구성원이 서브세션인 위임 — 이 글이 서브세션 앵커 글이다 */
+  subsessions: z.literal(true).optional(),
+  /** 사람이 「지금까지로 정리」로 깨웠다 */
+  gatheredByPerson: z.literal(true).optional(),
 });
 export type MessageDelegation = z.infer<typeof MessageDelegation>;
 
