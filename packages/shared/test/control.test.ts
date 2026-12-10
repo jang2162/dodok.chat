@@ -130,7 +130,7 @@ describe("CONTROL_TOOLS", () => {
         ["authorId", "authorType", "channelId", "conversationId", "cursor", "from", "q", "to"],
         ["q"],
       ],
-      list_conversations: [["channelId", "cursor", "q", "status"], ["channelId"]],
+      list_conversations: [["channelId", "cursor", "parentId", "q", "status"], ["channelId"]],
       read_messages: [
         ["afterSeq", "around", "beforeSeq", "conversationId", "limit", "threadRootId"],
         ["conversationId"],
@@ -290,6 +290,10 @@ describe("도구 입력 — REST 본문 스키마를 재사용한다", () => {
     expect(parse({ q: "가".repeat(80) }).success).toBe(true);
     expect(parse({ q: "가".repeat(81) }).success).toBe(false);
     expect(parse({ cursor: "x".repeat(65) }).success).toBe(false);
+    // 서브세션 — 없으면 최상위만, 세션 id 를 주면 그 자식만(서버 listConversations)
+    expect(parse({ parentId: ID }).data).toEqual({ channelId: ID, status: "open", parentId: ID });
+    expect(parse({ parentId: "nope" }).success).toBe(false);
+    expect(findControlTool("list_conversations").description).toContain("parentId");
     expect(findControlTool("list_conversations").input.safeParse({}).success).toBe(false);
     expect(findControlTool("read_messages").description).toContain("list_conversations");
   });
