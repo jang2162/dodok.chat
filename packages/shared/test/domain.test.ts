@@ -715,6 +715,8 @@ describe("subsession contracts", () => {
     expect(SubsessionTarget.safeParse({ agentId: ID(3), handle: "web", brief: "해 줘" }).success).toBe(false);
     expect(SubsessionTarget.safeParse({ brief: "해 줘" }).success).toBe(false);
     expect(SubsessionTarget.safeParse({ handle: "web", brief: "" }).success).toBe(false);
+    // 오타 키는 조용히 버려지지 않고 거절된다 — 「titel」 이 버려지면 제목 없이 자동 제목으로 열린다
+    expect(SubsessionTarget.safeParse({ handle: "web", brief: "해 줘", titel: "검토" }).success).toBe(false);
     expect(
       SubsessionTarget.safeParse({ handle: "web", brief: "x".repeat(SUBSESSION_BRIEF_MAX + 1) }).success,
     ).toBe(false);

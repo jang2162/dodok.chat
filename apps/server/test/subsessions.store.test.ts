@@ -4,7 +4,7 @@ import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
 import { agents, conversations } from "../src/db/schema.sqlite";
 import { getConversation } from "../src/modules/conversations/store";
-import { insertDelegation } from "../src/modules/delegations/store";
+import { getDelegation, insertDelegation } from "../src/modules/delegations/store";
 import { insertRun, updateRun } from "../src/modules/runs/store";
 import {
   childrenOf,
@@ -194,11 +194,14 @@ describe("subsessions store", () => {
       deadlineAt: null,
       createdAt: T0,
     };
+    const rejected = uuid();
     expect(() =>
-      insertDelegation(s.db, { ...base, id: uuid() }, [
+      insertDelegation(s.db, { ...base, id: rejected }, [
         { position: 0, agentId: s.web, runId: uuid(), subsessionId: child.id, blockedReason: null },
       ]),
     ).toThrow();
+    // 검사는 위임 행을 넣기 전이다 — 실패하면 아무것도 남지 않는다
+    expect(getDelegation(s.db, rejected)).toBeUndefined();
     expect(() =>
       insertDelegation(s.db, { ...base, id: uuid() }, [
         { position: 0, agentId: s.web, runId: null, subsessionId: null, blockedReason: null },

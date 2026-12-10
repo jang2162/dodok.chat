@@ -10,14 +10,19 @@ import { createSystemMessage } from "../messages/service";
 import type { RunPlan } from "../router/decide";
 import type { EnqueueTrigger, Orchestrator } from "../runs/orchestrator";
 import { countRunsToday, countRunsTodayInWorkspace } from "../runs/store";
+import { closePendingRunOf } from "../subsessions/store";
 import type { OpsService } from "./service";
 import { getOpsSettings } from "./settings";
 
 export type LimitHit = { scope: "channel" | "workspace"; limit: number };
 
+/** 닫기 예약 중인 서브세션에 새 런을 세우지 않을 때 남기는 글(서브세션 스펙 「닫기와 결과」) */
+export const CLOSING_NOTICE = "이 서브세션은 닫는 중이라 답하지 않습니다";
+
 /**
  * 런을 만드는 모든 경로(라우터·컴포넌트 상호작용·다시 실행)가 지나는 관문 — 일일 런 수(스펙 3.2)와 활성 에이전트(계획 판정 PS2:
- * 보관·끈 에이전트는 런을 만들지 않는다), 보관한 채널(채널 보관 계획 판정 PC2 — 보관한 채널에는 런을 만들지 않는다)
+ * 보관·끈 에이전트는 런을 만들지 않는다), 보관한 채널(채널 보관 계획 판정 PC2 — 보관한 채널에는 런을 만들지 않는다), 닫기 예약 중인
+ * 서브세션(서브세션 스펙 「닫기와 결과」 — 글은 받되 새 런은 서지 않는다)
  */
 export interface RunGate {
   /**
@@ -29,7 +34,8 @@ export interface RunGate {
    */
   check(conversationId: string, threadRootId?: string, opts?: { announce?: boolean }): LimitHit | null;
   /**
-   * 대상이 활성이고 채널이 보관되지 않았고 check 가 null 이면 orchestrator.enqueueRun, 아니면 null. 두 검사는 런 행을 넣는
+   * 대상이 활성이고 채널이 보관되지 않았고 닫기 예약 중인 서브세션이 아니고 check 가 null 이면 orchestrator.enqueueRun, 아니면 null.
+   * 닫기 예약 중이면 그 자리(스레드면 그 스레드)에 CLOSING_NOTICE 를 트리거 글마다 한 번 남긴다. 두 검사는 런 행을 넣는
    * enqueueRun 과 await 없이 이어진다 — 보관 쓰기와 엇갈려도 「보관 뒤 새 런」이 생기지 않는다(쓰기 전에 들어온 런은 보관이 훑어 닫는다)
    */
   enqueue(
@@ -131,12 +137,31 @@ export function createRunGate(deps: {
     return hit;
   }
 
+  // 닫는 중 알림을 이미 남긴 트리거 — 한 글이 여럿을 불러도 한 줄. 프로세스 안에서만 센다(재시작 뒤 한 줄 더는 해롭지 않다)
+  const closingNoticed = new Set<string>();
+  function announceClosing(plan: RunPlan & { conversationId: string }, trigger: EnqueueTrigger) {
+    const key = `${plan.conversationId}:${trigger.message?.id ?? plan.rootMessageId}`;
+    if (closingNoticed.has(key)) return;
+    closingNoticed.add(key);
+    createSystemMessage(db, bus, {
+      conversationId: plan.conversationId,
+      ...(plan.threadRootId === undefined ? {} : { threadRootId: plan.threadRootId }),
+      kind: "info",
+      bodyMd: CLOSING_NOTICE,
+      systemMeta: { kind: "info" },
+    });
+  }
+
   return {
     check,
     async enqueue(plan, trigger) {
       const agent = getAgent(db, plan.agentId);
       if (agent && !isAgentActive(agent)) return null;
       if (isChannelArchived(db, plan.channelId)) return null;
+      if (closePendingRunOf(db, plan.conversationId) !== undefined) {
+        announceClosing(plan, trigger);
+        return null;
+      }
       if (check(plan.conversationId, plan.threadRootId)) return null;
       return deps.enqueue(plan, trigger);
     },

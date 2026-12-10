@@ -88,6 +88,7 @@ const BLOCKED_TEXT: Record<string, string> = {
   disabled: "꺼진 에이전트",
   run_limit: "일일 런 한도",
   dm_access: "DM 접근 불가",
+  not_member: "이 세션의 에이전트가 아님",
 };
 
 export function createDelegationService(deps: {
@@ -282,6 +283,16 @@ export function createDelegationService(deps: {
         logger.error({ err, delegationId: d.id }, "delegation wake enqueue failed");
       }
       try {
+        // enqueue 를 기다리는 사이 깨우지 않고 닫혔다(closeWithoutWake — 부모 세션 연쇄 닫기) — 선 런은 멈추고 닫힌 상태를 덮지 않는다
+        if (getDelegation(db, d.id)?.status !== "summarizing") {
+          if (run) {
+            const stray = run.id;
+            deps.abortRun(stray).catch((err: unknown) => {
+              logger.error({ err, delegationId: d.id, runId: stray }, "delegation wake abort failed");
+            });
+          }
+          return;
+        }
         if (run) {
           const recorded = updateDelegation(db, d.id, { wakeRunId: run.id });
           emitUpdated(d.id);

@@ -9,11 +9,12 @@ import { channels, opsEvents, runs, users } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
-import { createRunGate, type RunGate } from "../src/modules/ops/budget";
+import { CLOSING_NOTICE, createRunGate, type RunGate } from "../src/modules/ops/budget";
 import { createOpsService } from "../src/modules/ops/service";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import type { Orchestrator } from "../src/modules/runs/orchestrator";
 import { countRunsTodayInWorkspace, insertRun } from "../src/modules/runs/store";
+import { insertSubsession, reserveClose } from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
 import { newTestDb } from "./helpers/db";
 import {
@@ -272,5 +273,39 @@ describe("RunGate", () => {
     expect(() => gate.check(uuid())).toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
+  });
+});
+
+describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「닫기와 결과」)", () => {
+  it("새 런을 세우지 않고 트리거 글마다 한 번 알린다 — 다른 대화는 그대로", async () => {
+    const c = channel();
+    const parent = channelConversation(db, c.id);
+    const sub = insertSubsession(db, {
+      id: uuid(),
+      channelId: c.id,
+      parentConversationId: parent,
+      originMessageId: uuid(),
+      depth: 1,
+      brief: "봐 줘",
+      title: "검토",
+      createdBy: { type: "user", id: userId },
+      agents: [{ agentId, role: "delegatee" }],
+      createdAt: clock,
+    });
+    const inSub = { ...plan(c.id), conversationId: sub.id };
+    expect(await gate.enqueue(inSub, {})).not.toBeNull();
+    reserveClose(db, sub.id, { runId: uuid(), resultText: "끝" });
+    const message = createUserMessage(db, new ServerBus(), {
+      conversationId: sub.id,
+      authorId: userId,
+      bodyMd: "하나 더",
+      clientMsgId: "closing-1",
+    });
+    expect(await gate.enqueue(inSub, { message })).toBeNull();
+    expect(await gate.enqueue({ ...inSub, agentId }, { message })).toBeNull();
+    const notices = created.filter((m) => m.bodyMd === CLOSING_NOTICE);
+    expect(notices.map((m) => m.conversationId)).toEqual([sub.id]);
+    // 본 세션은 막지 않는다
+    expect(await gate.enqueue({ ...plan(c.id), conversationId: parent }, {})).not.toBeNull();
   });
 });

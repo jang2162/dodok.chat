@@ -223,3 +223,19 @@ export function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Conversation
     return { ...c, subsession: { ...c.subsession, state, agentIds: agentsOf.get(c.id) ?? [] } };
   });
 }
+
+/** 닫기 예약 중이면 예약한 런 id — 관문(ops/budget.ts)이 그 대화에 새 런을 세우지 않는다. 없는 대화·예약 없음이면 undefined */
+export function closePendingRunOf(db: DbOrTx, conversationId: string): string | undefined {
+  return (
+    db
+      .select({ pending: conversations.closePendingRunId })
+      .from(conversations)
+      .where(and(eq(conversations.id, conversationId), isNull(conversations.closedAt)))
+      .get()?.pending ?? undefined
+  );
+}
+
+/** 대화 하나의 서브세션 칸을 채운다(hydrateSubsessions 한 건) — 클라이언트로 내보내는 자리(단건 조회·conversation.updated) */
+export function hydrateSubsession(db: DbOrTx, c: Conversation): Conversation {
+  return hydrateSubsessions(db, [c])[0] ?? c;
+}

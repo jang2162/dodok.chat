@@ -16,6 +16,7 @@ import { createRouter, type Router, type RouterDeps } from "./modules/router/ser
 import { type BackgroundService, createBackgroundService } from "./modules/runs/background";
 import { createOrchestrator, type Orchestrator, type RunTimeouts } from "./modules/runs/orchestrator";
 import * as store from "./modules/runs/store";
+import { createSubsessionService, type SubsessionService } from "./modules/subsessions/service";
 import type { ServerBus } from "./realtime/bus";
 import type { RunsFacade } from "./realtime/types";
 
@@ -45,6 +46,8 @@ export type Services = {
   background: BackgroundService;
   /** 위임 모아 받기 — run.state 를 구독한다. 부팅 때 orchestrator.recoverOnBoot 다음에 recoverOnBoot, 종료 때 stop */
   delegations: DelegationService;
+  /** 서브세션 — run.state 를 구독한다(위임 다음). 부팅 때 delegations.recoverOnBoot 앞에 recoverOnBoot */
+  subsessions: SubsessionService;
   /**
    * 제어 서비스를 잇는다 — 제어 서비스는 이 서비스들과 앱의 운영 상태·라우트 문맥을 받아 뒤에 만들어진다. 잇기 전에는 확인 카드가 열릴
    * 일이 없다(카드를 여는 것이 제어 서비스다)
@@ -108,6 +111,16 @@ export function createServices(deps: ServicesDeps): Services {
     logger,
   });
   bus.on("run.state", ({ run }) => delegations.onRunState(run));
+  // 서브세션 열기·닫기 예약·확인 필요(서브세션 스펙) — 브리프 런도 관문을 지난다. 위임 구독 뒤에 — 위임이 먼저 그 대화를 잰다
+  const subsessions = createSubsessionService({
+    db,
+    bus,
+    enqueue: gate.enqueue,
+    delegations,
+    runs: { abortConversation: (conversationId) => orchestrator.abortConversation(conversationId) },
+    logger,
+  });
+  bus.on("run.state", ({ run }) => subsessions.onRunState(run));
   const router = createRouter({
     db,
     bus,
@@ -191,6 +204,7 @@ export function createServices(deps: ServicesDeps): Services {
     ops,
     background,
     delegations,
+    subsessions,
     bindControl(c) {
       control = c;
     },

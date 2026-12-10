@@ -5,6 +5,7 @@ import { conversations } from "../src/db/schema.sqlite";
 import { createChannel } from "../src/modules/channels/service";
 import { getConversation, latestOpenConversation } from "../src/modules/conversations/store";
 import { createSystemMessage, createUserMessage } from "../src/modules/messages/service";
+import { insertSubsession } from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
 import { newTestDb } from "./helpers/db";
 import { seedConversation, seedWorkspace } from "./helpers/seed";
@@ -93,6 +94,23 @@ describe("conversations store", () => {
     close(second);
     expect(latestOpenConversation(db, channel.id)).toBeUndefined();
     expect(latestOpenConversation(db, uuid())).toBeUndefined();
+  });
+
+  it("latestOpenConversation 은 서브세션을 고르지 않는다 — 더 늦게 열렸어도 최상위 세션", () => {
+    const { db, channel, first } = setup();
+    insertSubsession(db, {
+      id: uuid(),
+      channelId: channel.id,
+      parentConversationId: first,
+      originMessageId: uuid(),
+      depth: 1,
+      brief: "봐 줘",
+      title: "검토",
+      createdBy: { type: "user", id: channel.createdBy },
+      agents: [],
+      createdAt: at(50_000),
+    });
+    expect(latestOpenConversation(db, channel.id)).toBe(first);
   });
 
   it("메시지를 저장하면 그 대화의 last_seq·last_message_at 이 오른다 — 스레드 답글도. 시스템 메시지는 last_seq 만", () => {

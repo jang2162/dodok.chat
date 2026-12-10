@@ -597,6 +597,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       workspaceId,
       registry,
       orchestrator: services.orchestrator,
+      subsessions: services.subsessions,
       runners: runnerAdapter ?? null,
       agentCommands,
     };
@@ -1106,6 +1107,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     undo.push({ step: "push-triggers", run: () => pushTriggers.close() });
 
     await services.orchestrator.recoverOnBoot();
+    // 닫기 예약 중이던 서브세션 — 예약한 런이 이미 끝났으면 닫는다. 위임 복구보다 먼저(닫힘이 위임을 풀 수 있다)
+    await services.subsessions.recoverOnBoot();
     // 열린 위임은 부팅 정리가 런을 닫은 뒤에 잰다 — 닫힌 구성원은 실패로 넘어가고 마감 타이머를 다시 건다
     await services.delegations.recoverOnBoot();
     await fastify.ready();

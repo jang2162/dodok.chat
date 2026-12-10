@@ -1,5 +1,5 @@
 /** 버스 이벤트 → 받을 사람·알림(스펙 5.2). 누가·어디·무엇만 싣는다(결정 1) — 본문·승인 내용은 넣지 않는다 */
-import type { Approval, Message, PushPayload } from "@dodok/shared";
+import type { Approval, Conversation, Message, PushPayload } from "@dodok/shared";
 import { josa } from "../../util/josa";
 
 export type TriggerLookups = {
@@ -222,6 +222,31 @@ export function targetsForApproval(a: Approval, l: TriggerLookups): PushTarget[]
       body,
       url: `${sessionUrl(a.channelId, a.conversationId)}/activity`,
       tag: `approval:${a.id}`,
+    },
+  }));
+}
+
+/**
+ * 서브세션이 「확인 필요」에 들어섰다(서브세션 스펙 「확인 필요와 알림」) — 받을 사람은 서브세션 서비스가 고른다(맡긴 위임자 런을 시킨
+ * 사람·연 사람·그 서브세션에 글을 쓴 사람). 꼴은 멘션 알림, 누르면 그 서브세션. 본문은 「어디」만 — 제목·결과는 싣지 않는다. tag 는
+ * 서브세션마다(다시 들어서면 바꿔 끼운다)
+ */
+export function targetsForSubsessionAttention(
+  conversation: Conversation,
+  userIds: readonly string[],
+  l: TriggerLookups,
+): PushTarget[] {
+  const body = `${channelLabel(l, conversation.channelId)}의 서브세션에 확인이 필요합니다`;
+  return [...new Set(userIds)].map((userId) => ({
+    userId,
+    conversationId: conversation.id,
+    payload: {
+      kind: "mention",
+      channelId: conversation.channelId,
+      title: TITLE,
+      body,
+      url: sessionUrl(conversation.channelId, conversation.id),
+      tag: `subsession:${conversation.id}`,
     },
   }));
 }

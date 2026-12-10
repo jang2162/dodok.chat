@@ -888,6 +888,51 @@ describe("subsession members", () => {
     expect(getDelegation(t.db, anchor.id)?.status).toBe("stopped");
   });
 
+  it("closeWithoutWake while the wake run is still being enqueued aborts that run and keeps stopped", async () => {
+    const t = setup();
+    // 관문이 늦게 답한다 — 그 사이 부모 세션 연쇄 닫기가 위임을 닫는다
+    const gates: Array<(run: Run | null) => void> = [];
+    t.enqueue.mockImplementation(
+      (plan: EnqueueCall["plan"], trigger: GatherTrigger) =>
+        new Promise<Run | null>((resolve) => {
+          t.calls.push({ plan, trigger });
+          gates.push(resolve);
+        }),
+    );
+    const ra = t.run(t.A);
+    const one = t.openSubs(t.svc, ra, [{ agentId: t.B, title: "x" }]);
+    t.end(t.svc, ra);
+    t.closeSub(t.svc, one.subs[0]!.id, "끝");
+    await flush();
+    expect(getDelegation(t.db, one.anchor.id)).toMatchObject({ status: "summarizing", wakeRunId: null });
+    t.svc.closeWithoutWake(one.anchor.id);
+    const stray = insertRun(t.db, {
+      channelId: t.seed.channelId,
+      conversationId: t.seed.conversationId,
+      agentId: t.A,
+      triggerKind: "gather",
+      rootMessageId: one.anchor.id,
+      relayDepth: 1,
+      sessionKey: `k:${t.A}`,
+      createdAt: new Date(),
+    });
+    gates.shift()?.(stray);
+    await flush();
+    expect(getDelegation(t.db, one.anchor.id)).toMatchObject({ status: "stopped", wakeRunId: null });
+    expect(t.abortRun).toHaveBeenCalledWith(stray.id);
+
+    // 관문이 막아도(null) 닫힌 상태를 wake_blocked 로 덮지 않는다
+    const rb = t.run(t.A);
+    const two = t.openSubs(t.svc, rb, [{ agentId: t.C, title: "y" }]);
+    t.end(t.svc, rb);
+    t.closeSub(t.svc, two.subs[0]!.id, "끝");
+    await flush();
+    t.svc.closeWithoutWake(two.anchor.id);
+    gates.shift()?.(null);
+    await flush();
+    expect(getDelegation(t.db, two.anchor.id)?.status).toBe("stopped");
+  });
+
   it("subsession members are not blocked members — a wake run of an all-blocked delegation still gets woken", async () => {
     const t = setup();
     const ra = t.run(t.A);

@@ -79,13 +79,20 @@ export function getReadableConversation(
 
 /**
  * 열린 대화 가운데 last_message_at(없으면 created_at) 이 가장 늦은 것 — 대화가 정해지지 않은 시스템 메시지의 자리(채널 세션 계획
- * 판정 PS3, 스펙 4.2). 열린 대화가 없으면 undefined — 부르는 쪽은 남기지 않는다
+ * 판정 PS3, 스펙 4.2). 최상위 세션만 — 서브세션은 맡은 일만 다루는 자리라 채널 알림이 들어가지 않는다(서브세션 스펙 「목표」). 열린
+ * 대화가 없으면 undefined — 부르는 쪽은 남기지 않는다
  */
 export function latestOpenConversation(db: DbOrTx, channelId: string): string | undefined {
   return db
     .select({ id: conversations.id })
     .from(conversations)
-    .where(and(eq(conversations.channelId, channelId), isNull(conversations.closedAt)))
+    .where(
+      and(
+        eq(conversations.channelId, channelId),
+        isNull(conversations.closedAt),
+        isNull(conversations.parentConversationId),
+      ),
+    )
     .orderBy(
       desc(sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`),
       desc(conversations.id),

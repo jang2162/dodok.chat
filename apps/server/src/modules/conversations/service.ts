@@ -12,6 +12,7 @@ import { directHasAgents } from "../directs/service";
 import { createSystemMessage } from "../messages/service";
 import { type HandleOf, readableGlyphs, readableWindow } from "../search/readable";
 import { mentionHandleOf } from "../search/service";
+import { descendantsOf, finalizeClose, hydrateSubsession } from "../subsessions/store";
 import { createConversation, getConversation, getReadableConversation, rowToConversation } from "./store";
 
 /** 자동 제목 길이(코드 포인트) — 채널 세션 계획 Global Constraints */
@@ -164,48 +165,92 @@ export function renameConversation(
     .returning()
     .get();
   if (!row) throw apiError("NOT_FOUND", "conversation not found");
-  const conversation = rowToConversation(row);
+  const conversation = hydrateSubsession(db, rowToConversation(row));
   bus.emit("conversation.updated", { conversation });
   return conversation;
 }
+
+/** 서브세션을 사람이 닫을 때 결과가 없으면 */
+export const NO_RESULT_TEXT = "(결과 없음 — 사람이 닫음)";
+/** 부모 세션을 닫아 함께 닫힌 서브세션의 결과 */
+export const PARENT_CLOSED_RESULT = "(부모 세션이 닫힘)";
+
+/** 닫기가 서브세션 서비스로 되돌려 부르는 면(subsessions/service.ts) — 없으면 위임을 건드리지 않는다 */
+export type SubsessionCloseHooks = {
+  /** 연쇄로 닫히는 대화들(부모 포함)이 연 열린 위임을 깨우지 않고 닫는다 — 자손을 닫기 전에 부른다 */
+  closeDelegationsIn(conversationIds: string[]): void;
+  /** 서브세션 하나가 닫힌 뒤 — 위임을 다시 재거나 본 세션에 결과 글을 쓴다. 연쇄로 함께 닫힌 자손에는 부르지 않는다 */
+  afterClosed(conversationId: string): void;
+};
 
 export type CloseDeps = {
   db: Db;
   bus: ServerBus;
   /** 닫으면 그 대화의 열린 런을 사람 「중지」와 같은 길로 멈춘다(걸린 승인은 cancelled) */
   runs?: { abortConversation(conversationId: string): Promise<void> };
+  subsessions?: SubsessionCloseHooks;
 };
 
 /**
  * 닫기·다시 열기(채널 세션 스펙 「세션 만들기·닫기」 절) — 상태가 바뀔 때만: 닫으면 열린 런을 멈추고, 그 대화에 시스템 메시지
  * 「@<핸들> 이/가 이 세션을 닫았습니다」(다시 열면 「… 다시 열었습니다」)를 남기고 conversation.updated 를 한 번 낸다. 이미 그 상태면
- * 이벤트 없이 그대로. 보관한 채널이면 CHANNEL_ARCHIVED
+ * 이벤트 없이 그대로. 보관한 채널이면 CHANNEL_ARCHIVED.
+ * 서브세션(서브세션 스펙 「닫기와 결과」·「부모 세션이 닫히거나」): 열린 자손이 있으면 cascade 없이는 CONFLICT(details.openSubsessions =
+ * 열린 수). cascade 면 닫히는 대화들이 연 열린 위임을 깨우지 않고 닫은 뒤 자손을 깊은 것부터 결과 「(부모 세션이 닫힘)」로 닫는다.
+ * 서브세션 자신을 닫으면 결과(resultText, 없으면 닫기 예약 때 결과, 그것도 아니면 「(결과 없음 — 사람이 닫음)」)를 남기고
+ * subsessions.afterClosed. 다시 열기는 자식을 건드리지 않는다
  */
 export async function setConversationClosed(
   deps: CloseDeps,
-  input: { conversationId: string; byUserId: string; closed: boolean },
+  input: {
+    conversationId: string;
+    byUserId: string;
+    closed: boolean;
+    cascade?: boolean;
+    resultText?: string;
+  },
 ): Promise<Conversation> {
   const { db, bus } = deps;
   const current = getConversation(db, input.conversationId);
   if (!current) throw apiError("NOT_FOUND", "conversation not found");
   assertHasSessions(db, assertChannelWritable(db, current.channelId));
-  const changed = db
-    .update(conversations)
-    .set(
-      // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2)
-      input.closed
-        ? { closedAt: new Date(), closedBy: input.byUserId }
-        : { closedAt: null, closedBy: null, hiddenAt: null },
-    )
-    .where(
-      and(
-        eq(conversations.id, input.conversationId),
-        input.closed ? isNull(conversations.closedAt) : isNotNull(conversations.closedAt),
-      ),
-    )
-    .returning({ id: conversations.id })
-    .get();
-  if (!changed) return current;
+  if (input.closed !== (current.closedAt !== undefined)) {
+    const openDescendants = input.closed
+      ? descendantsOf(db, current.id).filter((c) => c.closedAt === undefined)
+      : [];
+    if (openDescendants.length > 0 && input.cascade !== true)
+      throw apiError("CONFLICT", `열린 서브세션 ${openDescendants.length}개가 있습니다`, {
+        openSubsessions: openDescendants.length,
+      });
+    if (openDescendants.length > 0) {
+      deps.subsessions?.closeDelegationsIn([current.id, ...openDescendants.map((c) => c.id)]);
+      // 깊은 것부터 — 손자가 자식보다 먼저 닫힌다
+      for (const child of [...openDescendants].sort((a, b) => depthOf(b) - depthOf(a))) {
+        if (!finalizeClose(db, child.id, { byUserId: input.byUserId, resultText: PARENT_CLOSED_RESULT }))
+          continue;
+        await deps.runs?.abortConversation(child.id);
+        createSystemMessage(db, bus, {
+          conversationId: child.id,
+          kind: "info",
+          bodyMd: "부모 세션이 닫혀 이 서브세션도 닫았습니다",
+          systemMeta: { kind: "info" },
+        });
+        const closedChild = getConversation(db, child.id);
+        if (closedChild)
+          bus.emit("conversation.updated", { conversation: hydrateSubsession(db, closedChild) });
+      }
+    }
+  }
+  const changed = input.closed
+    ? closeRow(db, current, input)
+    : db
+        .update(conversations)
+        // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2)
+        .set({ closedAt: null, closedBy: null, hiddenAt: null })
+        .where(and(eq(conversations.id, input.conversationId), isNotNull(conversations.closedAt)))
+        .returning({ id: conversations.id })
+        .get() !== undefined;
+  if (!changed) return hydrateSubsession(db, current);
   if (input.closed) await deps.runs?.abortConversation(input.conversationId);
   const who = db
     .select({ handle: users.handle })
@@ -218,10 +263,39 @@ export async function setConversationClosed(
     kind: "info",
     bodyMd: `@${handle} ${josa(handle, "이", "가")} 이 세션을 ${input.closed ? "닫았습니다" : "다시 열었습니다"}`,
   });
-  const conversation = getConversation(db, input.conversationId);
-  if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
+  const row = getConversation(db, input.conversationId);
+  if (!row) throw apiError("NOT_FOUND", "conversation not found");
+  const conversation = hydrateSubsession(db, row);
   bus.emit("conversation.updated", { conversation });
+  if (input.closed && current.subsession !== undefined) deps.subsessions?.afterClosed(current.id);
   return conversation;
+}
+
+const depthOf = (c: Conversation) => c.subsession?.depth ?? 0;
+
+/** 닫기 한 행 — 서브세션은 결과와 함께(finalizeClose), 최상위는 닫힌 시각만. 이미 닫혔으면 false */
+function closeRow(
+  db: Db,
+  current: Conversation,
+  input: { conversationId: string; byUserId: string; resultText?: string },
+): boolean {
+  if (current.subsession !== undefined) {
+    // 닫기 예약 중이면 예약 때 결과를 둔다(resultText undefined) — 아니면 옛 결과(다시 연 서브세션)가 남지 않게 기본 문구로
+    const resultText =
+      input.resultText ?? (current.subsession.state === "closing" ? undefined : NO_RESULT_TEXT);
+    return finalizeClose(db, current.id, {
+      byUserId: input.byUserId,
+      ...(resultText === undefined ? {} : { resultText }),
+    });
+  }
+  return (
+    db
+      .update(conversations)
+      .set({ closedAt: new Date(), closedBy: input.byUserId })
+      .where(and(eq(conversations.id, input.conversationId), isNull(conversations.closedAt)))
+      .returning({ id: conversations.id })
+      .get() !== undefined
+  );
 }
 
 const CURSOR = /^(\d{1,16})_([0-9a-f-]{36})$/;

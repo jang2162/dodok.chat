@@ -12,9 +12,9 @@ export const SUBSESSION_BRIEF_MAX = 8_000;
 /** 닫을 때의 결과 본문 길이 */
 export const SUBSESSION_RESULT_MAX = 8_000;
 
-/** 서브세션 하나의 대상 — agentId·handle 가운데 정확히 하나. 제목이 없으면 서버가 `@핸들 · 브리프 앞부분` 으로 짓는다 */
+/** 서브세션 하나의 대상 — agentId·handle 가운데 정확히 하나, 모르는 키는 거절(오타가 조용히 버려지지 않게). 제목이 없으면 서버가 `@핸들 · 브리프 앞부분` 으로 짓는다 */
 export const SubsessionTarget = z
-  .object({
+  .strictObject({
     agentId: Id.optional(),
     handle: z.string().optional(),
     brief: z.string().min(1).max(SUBSESSION_BRIEF_MAX),
