@@ -8,6 +8,7 @@ import {
   formatReactionFacts,
   formatSessionInviteLine,
   formatSessionLine,
+  formatSubsessionLine,
   formatThreadUpdates,
   formatTimeZoneLine,
   type InboundDeliver,
@@ -33,6 +34,7 @@ export function formatInboundContext(d: InboundDeliver, opts: { continuing?: boo
   if (d.dm) lines.push(formatDmLine(d.dm.ownerHandle, d.context.participants));
   if (d.groupDm) lines.push(formatGroupDmLine());
   lines.push(formatSessionLine(d.conversationTitle));
+  if (d.subsession) lines.push(formatSubsessionLine(d.subsession));
   const sessionInvite = formatSessionInviteLine(
     d.context.participants,
     d.dm ? "dm" : d.groupDm ? "groupDm" : "channel",

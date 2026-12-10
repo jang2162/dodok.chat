@@ -1542,6 +1542,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         }),
         turnFacts: buildTurnFacts({
           conversationTitle: input.conversationTitle,
+          ...(input.subsession ? { subsession: input.subsession } : {}),
           participants: input.context.participants,
           ...(input.dm ? { dm: input.dm } : {}),
           ...(input.groupDm ? { groupDm: true as const } : {}),

@@ -9,6 +9,7 @@ import {
   type ControlResult,
   dodokSessionKey,
   formatReactionFacts,
+  formatSubsessionLine,
   formatThreadUpdates,
   type InboundDeliver,
   OutboundMessage,
@@ -658,6 +659,17 @@ describe("send", () => {
     expect(start?.agent).toEqual(definition("coder").agent);
     await until(() => runEvents(h, input.runId).length > 0, "RUN_QUEUED");
     expect(runEvents(h, input.runId)).toEqual([{ type: "RUN_QUEUED", runId: input.runId, position: 2 }]);
+  });
+
+  it("서브세션 런의 턴 사실은 세션 줄 다음에 `서브세션:` 줄 — 러너 판을 바꾸지 않고 서버가 싣는다", async () => {
+    const h = await setup();
+    const r = await readyRunner(h);
+    const subsession = { parentTitle: "본 세션", delegatorHandle: "fin", depth: 1 };
+    const input = await startRun(h, r, { subsession });
+    expect(r.runStarts[0]?.turnFacts?.split("\n").slice(1, 3)).toEqual([
+      `세션: ${input.conversationTitle}`,
+      formatSubsessionLine(subsession),
+    ]);
   });
 
   it("스레드 런의 턴 사실은 스레드 자리를 말한다", async () => {

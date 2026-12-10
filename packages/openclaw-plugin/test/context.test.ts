@@ -1,5 +1,6 @@
 import {
   formatReactionFacts,
+  formatSubsessionLine,
   type InboundDeliver,
   type InboundReaction,
   type InboundThreadUpdate,
@@ -101,6 +102,13 @@ describe("formatInboundContext", () => {
     expect(at("2026-01-15T12:00:00Z")).toContain("시각 기준: America/New_York (UTC-05:00)");
     // 최근 대화 시각(2026-09-14T00:12Z)은 그날의 EDT 로 찍는다
     expect(at("2026-01-15T12:00:00Z")).toContain("[20:12] @jang: 로그인이 가끔 실패해");
+  });
+  it("서브세션 런이면 `세션:` 줄 다음에 `서브세션:` 줄, 아니면 없다", () => {
+    const subsession = { parentTitle: "배포\n점검", delegatorHandle: "planner", depth: 1 };
+    const lines = formatInboundContext({ ...deliver, subsession }).split("\n");
+    expect(lines[1]).toBe("세션: 배포 점검");
+    expect(lines[2]).toBe(formatSubsessionLine(subsession));
+    expect(formatInboundContext(deliver)).not.toContain("서브세션:");
   });
   it("세션 줄은 제목을 한 줄로 접는다 — 제목의 줄바꿈·`---` 로 헤더를 끝내거나 줄을 지어내지 못한다", () => {
     const lines = formatInboundContext({
