@@ -100,6 +100,31 @@ describe("SubsessionAnchor", () => {
     expect(screen.getByRole("status")).toHaveTextContent("모으는 중 1/3");
   });
 
+  it("기본 제목(`@핸들 · 브리프`)이면 줄에 핸들을 한 번만 — 제목의 핸들 머리를 뺀다", async () => {
+    const anchor = msg(5, {
+      conversationId: PARENT,
+      authorType: "agent",
+      authorId: AGENT,
+      bodyMd: "서브세션 2개로 맡김",
+      delegation: { status: "gathering", total: 2, finished: 0, subsessions: true },
+    });
+    const rows = [
+      child(1, anchor.id, WEB, "@web-agent · 맡은 몫을 살펴보고", "open"),
+      child(2, anchor.id, API, "API 조사", "open"),
+    ];
+    stubChildren(rows);
+    renderWithClient(<MessageItem message={anchor} head />, authorsClient([DEV, WEB, API]));
+    const card = await screen.findByRole("list", { name: "서브세션 2개" });
+    const items = within(card).getAllByRole("listitem");
+    expect(items[0]?.textContent?.match(/@web-agent/g)).toHaveLength(1);
+    expect(items[0]).toHaveTextContent(/@web-agent.*맡은 몫을 살펴보고/);
+    expect(items[1]).toHaveTextContent(/@api-agent.*API 조사/);
+    // 링크 이름은 제목 그대로
+    expect(within(items[0] as HTMLElement).getByRole("link")).toHaveAccessibleName(
+      "「@web-agent · 맡은 몫을 살펴보고」 서브세션으로 가기",
+    );
+  });
+
   it("사람이 연 앵커(시스템 글)는 세션 화면이 서브세션이 있다고 알려 줄 때 자식 목록에서 찾는다 — 없으면 묻지 않는다", async () => {
     const anchor = msg(4, {
       conversationId: PARENT,

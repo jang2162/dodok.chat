@@ -26,6 +26,14 @@ function useAnchorRows(message: Message): Conversation[] | undefined {
   );
 }
 
+/** 서버가 지은 기본 제목(`@핸들 · 브리프 앞부분`)의 핸들 머리 — 줄 앞에 핸들이 이미 있어 두 번 보이지 않게 뺀다. 링크 이름은 제목 그대로 */
+function withoutHandleHead(title: string, handle: string | undefined): string {
+  const head = `@${handle} · `;
+  return handle !== undefined && title.startsWith(head) && title.length > head.length
+    ? title.slice(head.length)
+    : title;
+}
+
 /**
  * 본 세션의 앵커 글 카드(서브세션 스펙 「화면」) — 대상마다 한 줄: 핸들 · 제목 · 상태(진행 중·확인 필요·닫는 중·닫힘) · 그 서브세션으로
  * 가는 링크. 앵커 글의 본문(서버가 쓴 「서브세션 n개로 맡김」과 대상 목록)은 카드가 대신하고, 아직 못 받았거나 앵커가 아니면 `children`
@@ -52,7 +60,7 @@ export function SubsessionAnchor({ message, children }: { message: Message; chil
           return (
             <li key={c.id} className="flex min-w-0 items-center gap-2">
               <span className="shrink-0 font-medium">@{handle ?? "?"}</span>
-              <span className="min-w-0 flex-1 truncate">{c.title}</span>
+              <span className="min-w-0 flex-1 truncate">{withoutHandleHead(c.title, handle)}</span>
               {c.subsession && <SubsessionStateDot state={c.subsession.state} label />}
               <Link
                 to="/c/$channelId/s/$conversationId"

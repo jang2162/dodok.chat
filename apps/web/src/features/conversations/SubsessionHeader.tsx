@@ -2,12 +2,22 @@ import type { SubsessionState } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, CornerLeftUpIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { previewOf } from "@/features/messages/bundles";
 import { MessageBody } from "@/features/messages/MessageBody";
+import { useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
 import { useCanCloseConversation } from "./ConversationTitle";
 import { useConversationView } from "./queries";
+
+/** 머리의 「결과 · …」 줄 — 결과는 마크다운이라 표시(`**`·`` ` ``·목록 머리 등)를 걷은 평문으로, 줄은 이어 한 줄로 */
+function resultPreview(
+  resultText: string,
+  mention: (kind: "a" | "u", id: string) => string | undefined,
+): string {
+  return previewOf(resultText, mention, Number.MAX_SAFE_INTEGER).replaceAll("\n", " ");
+}
 
 /** 서브세션 상태의 글 — 목록의 점·머리·앵커 글의 대상 줄이 함께 쓴다(서브세션 스펙 「화면」) */
 export const SUBSESSION_STATE_LABEL: Record<SubsessionState, string> = {
@@ -52,6 +62,7 @@ export function SubsessionHeader({
   const sub = conversation?.subsession;
   const parent = useConversationView(sub?.parentConversationId ?? conversationId).data;
   const canClose = useCanCloseConversation(channelId, conversationId);
+  const { mention } = useAuthors();
   const [brief, setBrief] = useState(false);
   const [closing, setClosing] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -95,7 +106,7 @@ export function SubsessionHeader({
       </div>
       {sub.resultText !== undefined && conversation.closedAt !== undefined && (
         <p className="text-xs text-muted-foreground">
-          <span className="font-medium">결과</span> · {sub.resultText}
+          <span className="font-medium">결과</span> · {resultPreview(sub.resultText, mention)}
         </p>
       )}
       <CloseSubsessionDialog

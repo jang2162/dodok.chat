@@ -8,20 +8,39 @@ import { and, asc, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdapterRegistry } from "../src/adapters/registry";
-import { agents, channels, memberships, messages, runs as runsTable, users } from "../src/db/schema.sqlite";
+import {
+  agents,
+  channels,
+  conversations as conversationsTable,
+  memberships,
+  messages,
+  runs as runsTable,
+  users,
+} from "../src/db/schema.sqlite";
 import { HttpError } from "../src/http/errors";
 import type { Logger } from "../src/logger";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { insertInvite, invitedAgentIds } from "../src/modules/conversations/invited-agents";
-import { PARENT_CLOSED_RESULT, setConversationClosed } from "../src/modules/conversations/service";
+import {
+  hideClosedConversations,
+  hideConversation,
+  PARENT_CLOSED_RESULT,
+  setConversationClosed,
+} from "../src/modules/conversations/service";
 import { getConversation } from "../src/modules/conversations/store";
 import { getDelegation, listMembers } from "../src/modules/delegations/store";
 import { createUserMessage, getMessage } from "../src/modules/messages/service";
 import { CLOSING_NOTICE } from "../src/modules/ops/budget";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { getRun, getRunRequestedBy, insertRun, toRunState, updateRun } from "../src/modules/runs/store";
-import { finalizeClose, hydrateSubsession, reserveClose } from "../src/modules/subsessions/store";
+import {
+  descendantsOf,
+  finalizeClose,
+  hydrateSubsession,
+  insertSubsession,
+  reserveClose,
+} from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
 import { createServices, type Services } from "../src/wiring";
 import { newTestDb } from "./helpers/db";
@@ -470,6 +489,116 @@ describe("closing", () => {
     expect(t.attention[1]).toEqual({ conversationId: sub, userIds: [t.userId] });
   });
 
+  it("reopening a subsession clears the notified mark so a later idle end notifies again", async () => {
+    const t = boot();
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [{ handle: "fin", brief: "봐 줘" }],
+    });
+    const sub = opened.subsessions[0]?.conversationId as string;
+    const rb = t.latest(t.fin, sub);
+    await t.reply(rb, "질문이 있어요");
+    expect(t.attention).toHaveLength(1);
+    const deps = {
+      db: t.db,
+      bus: t.bus,
+      runs: t.services.orchestrator,
+      subsessions: t.services.subsessions.closeHooks,
+    };
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: sub });
+    await setConversationClosed(deps, { conversationId: sub, byUserId: t.userId, closed: false });
+    const notified = () =>
+      t.db
+        .select({ at: conversationsTable.attentionNotifiedAt })
+        .from(conversationsTable)
+        .where(eq(conversationsTable.id, sub))
+        .get()?.at;
+    expect(notified()).toBeNull();
+    // 다시 연 뒤 런 없이 끝남을 다시 재도(늦게 온 종료) 알림이 간다 — 앞 알림 표시가 막지 않는다
+    t.services.subsessions.onRunState(toRunState(getRun(t.db, rb.id) as Run));
+    expect(t.attention).toHaveLength(2);
+    // 새 런이 서고 닫지 않고 끝나면 또 알린다
+    await t.human(sub, "@fin 다시 봐 줘");
+    await t.reply(t.latest(t.fin, sub), "봤어요");
+    expect(t.attention).toHaveLength(3);
+  });
+
+  it("a subsession cannot be reopened while an ancestor is closed", async () => {
+    const t = boot();
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [{ handle: "fin", brief: "하나" }],
+    });
+    await t.reply(ra, "맡겼어요");
+    const sub = opened.subsessions[0]?.conversationId as string;
+    const nested = await t.services.subsessions.openByAgent({
+      run: t.latest(t.fin, sub),
+      targets: [{ handle: "ops", brief: "셋" }],
+    });
+    const grand = nested.subsessions[0]?.conversationId as string;
+    const deps = {
+      db: t.db,
+      bus: t.bus,
+      runs: t.services.orchestrator,
+      subsessions: t.services.subsessions.closeHooks,
+    };
+    await setConversationClosed(deps, {
+      conversationId: t.main,
+      byUserId: t.userId,
+      closed: true,
+      cascade: true,
+    });
+    await t.settle();
+    const reopen = (id: string) =>
+      setConversationClosed(deps, { conversationId: id, byUserId: t.userId, closed: false });
+    // 조상 둘이 닫혀 있다 — 바로 위(S)든 그 위(본 세션)든
+    let err: HttpError | undefined;
+    try {
+      await reopen(grand);
+    } catch (e) {
+      err = e as HttpError;
+    }
+    expect(err?.body).toMatchObject({
+      code: "CONFLICT",
+      message: "부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요",
+    });
+    expect(await codeOf(reopen(sub))).toBe("CONFLICT");
+    expect(t.conv(sub).closedAt).toBeDefined();
+    expect(t.conv(grand).closedAt).toBeDefined();
+    // 위에서부터 다시 열면 된다
+    await reopen(t.main);
+    expect(await codeOf(reopen(grand))).toBe("CONFLICT");
+    await reopen(sub);
+    await reopen(grand);
+    expect(t.conv(grand).closedAt).toBeUndefined();
+  });
+
+  it("hiding a closed subsession re-emits its parent with the new subsessionCount", async () => {
+    const t = boot();
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [
+        { handle: "fin", brief: "하나" },
+        { handle: "ops", brief: "둘" },
+      ],
+    });
+    const [finSub, opsSub] = opened.subsessions.map((s) => s.conversationId) as [string, string];
+    expect(t.conv(t.main).subsessionCount).toBe(2);
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: finSub });
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: opsSub });
+    const updated: Conversation[] = [];
+    t.bus.on("conversation.updated", ({ conversation }) => updated.push(conversation));
+
+    hideConversation(t.db, t.bus, finSub);
+    expect(updated.filter((c) => c.id === t.main).map((c) => c.subsessionCount)).toEqual([1]);
+    // 채널의 닫힌 세션 모두 지우기도 부모를 다시 낸다(열린 부모만 — 닫혀 함께 지운 부모는 목록에 없다)
+    expect(hideClosedConversations(t.db, t.bus, t.channel.id)).toBe(1);
+    expect(updated.filter((c) => c.id === t.main).map((c) => c.subsessionCount)).toEqual([1, undefined]);
+  });
+
   it("closing parent cascades", async () => {
     const t = boot();
     const ra = await t.delegatorRun();
@@ -568,6 +697,111 @@ describe("closing", () => {
     // 본 세션의 위임은 S 가 닫혀 dev 를 한 번 깨운다
     expect(t.runsOf(t.dev, t.main).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
     expect(getDelegation(t.db, opened.anchorMessageId)?.status).toBe("summarizing");
+  });
+
+  it("a person's cascade also closes a subsession opened while it waits for runs to stop", async () => {
+    const t = boot();
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [
+        { handle: "fin", brief: "하나" },
+        { handle: "ops", brief: "둘" },
+      ],
+    });
+    await t.reply(ra, "맡겼어요");
+    const [, opsSub] = opened.subsessions.map((s) => s.conversationId) as [string, string];
+    const orchestrator = t.services.orchestrator;
+    const abort = orchestrator.abortConversation.bind(orchestrator);
+    let late: string | undefined;
+    // 첫 하위 런을 멈추는 사이 아직 열린 ops 서브세션 안에 손자가 열린다
+    vi.spyOn(orchestrator, "abortConversation").mockImplementationOnce(async (id) => {
+      const r = await t.services.subsessions.openByPerson({
+        userId: t.userId,
+        parentConversationId: opsSub,
+        targets: [{ handle: "dev", brief: "늦게 연 것" }],
+      });
+      late = r.subsessions[0]?.conversationId;
+      await abort(id);
+    });
+    await setConversationClosed(
+      { db: t.db, bus: t.bus, runs: orchestrator, subsessions: t.services.subsessions.closeHooks },
+      { conversationId: t.main, byUserId: t.userId, closed: true, cascade: true },
+    );
+    await t.settle();
+    expect(late).toBeDefined();
+    expect(t.conv(late as string).subsession).toMatchObject({
+      state: "closed",
+      resultText: PARENT_CLOSED_RESULT,
+    });
+    expect(descendantsOf(t.db, t.main).filter((c) => c.closedAt === undefined)).toEqual([]);
+  });
+
+  it("a person's cascade stops a delegation an agent opens in a child while it waits for runs to stop", async () => {
+    const t = boot();
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [
+        { handle: "fin", brief: "하나" },
+        { handle: "ops", brief: "둘" },
+      ],
+    });
+    await t.reply(ra, "맡겼어요");
+    const [, opsSub] = opened.subsessions.map((s) => s.conversationId) as [string, string];
+    const orchestrator = t.services.orchestrator;
+    const abort = orchestrator.abortConversation.bind(orchestrator);
+    let late: string | undefined;
+    // 첫 하위 런을 멈추는 사이 아직 열린 ops 서브세션의 런이 서브세션을 연다 — 위임의 대화는 이미 정리를 지난 ops 서브세션이다
+    vi.spyOn(orchestrator, "abortConversation").mockImplementationOnce(async (id) => {
+      const rb = t.latest(t.ops, opsSub);
+      await orchestrator.signal(rb.id, { kind: "gateway_started" });
+      const r = await t.services.subsessions.openByAgent({
+        run: rb,
+        targets: [{ handle: "dev", brief: "늦게 맡긴 것" }],
+      });
+      late = r.anchorMessageId;
+      // 위임자 런이 먼저 끝난다 — 중지로는 위임이 닫히지 않는다
+      await t.reply(rb, "맡겼어요");
+      await abort(id);
+    });
+    await setConversationClosed(
+      { db: t.db, bus: t.bus, runs: orchestrator, subsessions: t.services.subsessions.closeHooks },
+      { conversationId: t.main, byUserId: t.userId, closed: true, cascade: true },
+    );
+    await t.settle();
+    expect(late).toBeDefined();
+    expect(getDelegation(t.db, late as string)?.status).toBe("stopped");
+  });
+
+  it("an agent close cascade also closes a subsession opened while it waits for runs to stop", async () => {
+    const t = boot();
+    const { sub, rb } = await nestedOpen(t);
+    const orchestrator = t.services.orchestrator;
+    const abort = orchestrator.abortConversation.bind(orchestrator);
+    const late = uuid();
+    // 손자 런을 멈추는 사이 예약 전에 시작한 열기가 S 아래에 서브세션 하나를 더 넣는다
+    vi.spyOn(orchestrator, "abortConversation").mockImplementationOnce(async (id) => {
+      insertSubsession(t.db, {
+        id: late,
+        channelId: t.channel.id,
+        parentConversationId: sub,
+        originMessageId: uuid(),
+        depth: 2,
+        brief: "늦게 연 것",
+        title: "늦게",
+        createdBy: { type: "agent", id: t.fin.id },
+        agents: [{ agentId: t.dev.id, role: "delegatee" }],
+        createdAt: new Date(),
+      });
+      await abort(id);
+    });
+    t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
+    await t.reply(rb, "정리 끝");
+    await t.settle();
+    expect(t.conv(sub).subsession?.state).toBe("closed");
+    expect(t.conv(late).subsession).toMatchObject({ state: "closed", resultText: PARENT_CLOSED_RESULT });
+    expect(descendantsOf(t.db, sub).filter((c) => c.closedAt === undefined)).toEqual([]);
   });
 
   it("an agent cannot open a subsession inside one that is closing", async () => {

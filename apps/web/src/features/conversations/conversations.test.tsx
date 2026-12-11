@@ -531,6 +531,53 @@ describe("세션 목록 칸", () => {
     expect(childGets()).toBe(1);
   });
 
+  it("[서브세션] 접힌 부모의 서브세션 글 — 그 세션을 한 번 받아 서브세션이면 목록을 다시 받지 않는다", async () => {
+    const S3 = uid(5_103);
+    const server = stubServer({
+      conversations: [
+        conv(A, { title: "본 세션", lastMessageAt: at(5) }),
+        conv(B, { title: "다른 세션", subsessionCount: 1, lastMessageAt: at(4) }),
+        conv(S3, {
+          title: "접힌 자식",
+          subsession: {
+            parentConversationId: B,
+            originMessageId: uid(9_001),
+            depth: 1,
+            brief: "맡김",
+            state: "open",
+            agentIds: [],
+          },
+        }),
+      ],
+    });
+    renderRoute(`/c/${CH}/s/${A}`);
+    await waitFor(async () => expect(await itemTitles()).toEqual(["본 세션", "다른 세션"]));
+    const listGets = () =>
+      server.calls.filter(
+        (c) => c.method === "GET" && c.url === `/api/v1/channels/${CH}/conversations?status=open`,
+      ).length;
+    const before = listGets();
+    for (const seq of [7, 8, 9])
+      act(() =>
+        fake.serverEmit("message.created", {
+          message: msg(seq, { conversationId: S3, createdAt: at(20 + seq) }),
+        }),
+      );
+    await waitFor(() => expect(server.gets(`/conversations/${S3}`)).toBe(1));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(server.gets(`/conversations/${S3}`)).toBe(1);
+    expect(listGets()).toBe(before);
+    // 최상위 세션인데 받아 둔 쪽에 없던 것(옛 쪽)은 예전처럼 목록을 다시 받는다
+    const OLD = uid(5_104);
+    server.state.conversations.push(conv(OLD, { title: "옛 세션" }));
+    act(() =>
+      fake.serverEmit("message.created", { message: msg(10, { conversationId: OLD, createdAt: at(40) }) }),
+    );
+    await waitFor(() => expect(listGets()).toBe(before + 1));
+  });
+
   it("읽지 않음 자리 — 현황이 있으면 굵게·점, 멘션 수 배지(99+), 항목이 없는 세션은 그리지 않는다", async () => {
     const { ConversationList } = await import("./ConversationList");
     stubServer({ conversations: [conv(A, { lastMessageAt: at(5) }), conv(B), conv(C)] });

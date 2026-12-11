@@ -2,12 +2,30 @@ import type { Conversation } from "@dodok/shared";
 import { useEffect, useRef } from "react";
 import { CONVERSATION_CLOSED_TEXT } from "@/api/formErrors";
 import { Button } from "@/ui/button";
+import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { usePatchConversation } from "./mutations";
 import { type ClosedZone, useClosedFocus } from "./closed";
 import { useConversationPermissions } from "./permissions";
+import { useConversationView } from "./queries";
+
+/** 닫힌 조상 아래 서브세션 — 서버가 다시 열기를 CONFLICT 로 거절한다(같은 문구) */
+export const PARENT_CLOSED_REOPEN_TEXT = "부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요";
+
+/** 부모·조부모(중첩은 2단까지) 가운데 닫힌 것이 있나 — 받아 둔 세션 캐시로, 없으면 받는다. 모르는 동안은 거짓 */
+function useAncestorClosed(conversation: Conversation): boolean {
+  const parentId = conversation.subsession?.parentConversationId;
+  const parent = useConversationView(parentId ?? NEW_CONVERSATION).data;
+  const grandId = parent?.subsession?.parentConversationId;
+  const grand = useConversationView(grandId ?? NEW_CONVERSATION).data;
+  return (
+    (parentId !== undefined && parent?.closedAt !== undefined) ||
+    (grandId !== undefined && grand?.closedAt !== undefined)
+  );
+}
 
 /**
- * 닫힌 세션의 작성기 자리(채널 세션 스펙 「웹」 장) — 「닫힌 세션입니다」, 바꿀 권한이 있으면 「다시 열기」. 다시 열면 세션 캐시가 열린
+ * 닫힌 세션의 작성기 자리(채널 세션 스펙 「웹」 장) — 「닫힌 세션입니다」, 바꿀 권한이 있으면 「다시 열기」(조상이 닫힌 서브세션이면
+ * 단추 대신 그 이유 — 서버가 거절한다). 다시 열면 세션 캐시가 열린
  * 세션으로 바뀌어 부르는 쪽이 작성기를 다시 보인다(`onReopened` — 단추가 사라지므로 초점을 작성기로 옮기라는 신호).
  * `focusOnMount` 는 보던 세션이 이 화면에서 닫혔다는 뜻이다 — 누른 단추(머리의 「세션 닫기」)가 사라져 초점이 body 로 떨어졌으면 이
  * 안내로 옮긴다. 쓰던 작성기 안에 있었어도 옮긴다(작성기가 숨어 초점이 갈 곳이 없다). 다른 곳에 초점이 있으면(다른 탭·다른 사람이 닫았다) 뺏지 않는다(설정 패널의 `ArchivedSettings` 와 같은 규칙)
@@ -33,6 +51,7 @@ export function ClosedNotice({
   const focusZone = useClosedFocus()?.zone;
   const { canManage } = useConversationPermissions(channelId);
   const patch = usePatchConversation(conversation.id);
+  const ancestorClosed = useAncestorClosed(conversation);
   const ref = useRef<HTMLParagraphElement>(null);
   const focusFirst = useRef(focusOnMount).current;
   useEffect(() => {
@@ -55,7 +74,8 @@ export function ClosedNotice({
       <p ref={ref} tabIndex={-1} className="outline-none">
         {CONVERSATION_CLOSED_TEXT}
       </p>
-      {reopen && canManage(conversation) && (
+      {reopen && canManage(conversation) && ancestorClosed && <p>{PARENT_CLOSED_REOPEN_TEXT}</p>}
+      {reopen && canManage(conversation) && !ancestorClosed && (
         <Button
           variant="outline"
           size="sm"

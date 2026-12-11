@@ -1,11 +1,11 @@
-import type { Message, RelayPolicy } from "@dodok/shared";
+import type { Conversation, Message, RelayPolicy } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import pino from "pino";
 import { v7 as uuid } from "uuid";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import type { Db } from "../src/db/client";
-import { channels, opsEvents, runs, users } from "../src/db/schema.sqlite";
+import { channels, conversations, opsEvents, runs, users } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
@@ -14,7 +14,8 @@ import { createOpsService } from "../src/modules/ops/service";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import type { Orchestrator } from "../src/modules/runs/orchestrator";
 import { countRunsTodayInWorkspace, insertRun } from "../src/modules/runs/store";
-import { insertSubsession, reserveClose } from "../src/modules/subsessions/store";
+import { getConversation } from "../src/modules/conversations/store";
+import { finalizeClose, insertSubsession, reserveClose } from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
 import { newTestDb } from "./helpers/db";
 import {
@@ -36,13 +37,14 @@ let agentId: string;
 let clock: Date;
 let created: Message[];
 let gate: RunGate;
+let bus: ServerBus;
 
 beforeEach(() => {
   db = newTestDb();
   ({ workspaceId, userId } = seedWorkspace(db));
   agentId = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" }).id;
   clock = DAY(12);
-  const bus = new ServerBus();
+  bus = new ServerBus();
   created = [];
   bus.on("message.created", (p) => void created.push(p.message));
   const logger = pino({ level: "silent" });
@@ -307,5 +309,41 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
     expect(notices.map((m) => m.conversationId)).toEqual([sub.id]);
     // 본 세션은 막지 않는다
     expect(await gate.enqueue({ ...plan(c.id), conversationId: parent }, {})).not.toBeNull();
+  });
+
+  it("닫히면 그 서브세션의 「한 번 알림」 표를 비운다 — 다시 열어 다시 예약하면 같은 트리거에도 다시 알린다", async () => {
+    const c = channel();
+    const parent = channelConversation(db, c.id);
+    const sub = insertSubsession(db, {
+      id: uuid(),
+      channelId: c.id,
+      parentConversationId: parent,
+      originMessageId: uuid(),
+      depth: 1,
+      brief: "봐 줘",
+      title: "검토",
+      createdBy: { type: "user", id: userId },
+      agents: [{ agentId, role: "delegatee" }],
+      createdAt: clock,
+    });
+    const inSub = { ...plan(c.id), conversationId: sub.id };
+    const message = createUserMessage(db, new ServerBus(), {
+      conversationId: sub.id,
+      authorId: userId,
+      bodyMd: "하나 더",
+      clientMsgId: "closing-2",
+    });
+    const notices = () => created.filter((m) => m.bodyMd === CLOSING_NOTICE).length;
+    reserveClose(db, sub.id, { runId: uuid(), resultText: "끝" });
+    await gate.enqueue(inSub, { message });
+    await gate.enqueue(inSub, { message });
+    expect(notices()).toBe(1);
+    // 닫혔다 — 닫는 쪽이 conversation.updated 를 낸다
+    finalizeClose(db, sub.id, {});
+    bus.emit("conversation.updated", { conversation: getConversation(db, sub.id) as Conversation });
+    db.update(conversations).set({ closedAt: null }).where(eq(conversations.id, sub.id)).run();
+    reserveClose(db, sub.id, { runId: uuid(), resultText: "다시" });
+    await gate.enqueue(inSub, { message });
+    expect(notices()).toBe(2);
   });
 });

@@ -193,10 +193,15 @@ export function CloseConversationDialog({
   const patch = usePatchConversation(conversationId);
   // 열린 서브세션 때문에 409 를 받았다 — 그 수. 다시 열 때 지운다
   const [cascade, setCascade] = useState<number>();
+  // 그 밖의 폼 오류(열린 서브세션 수 없는 409, 「함께 닫기」의 409) — 대화상자 안에 보인다(CloseSubsessionDialog 와 같다)
+  const [error, setError] = useState<string>();
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setCascade(undefined);
+    if (open) {
+      setCascade(undefined);
+      setError(undefined);
+    }
   }
   if (!conversation) return null;
   // 서브세션은 결과를 받아 닫는다(서브세션 스펙 「닫기와 결과」) — 같은 자리(머리·「더 보기」)에서 결과 대화상자를 연다
@@ -224,7 +229,9 @@ export function CloseConversationDialog({
       pending={patch.isPending}
       returnFocus={returnFocus}
       escalated={cascade !== undefined}
-      onConfirm={() =>
+      error={error}
+      onConfirm={() => {
+        setError(undefined);
         patch.mutate(
           { closed: true, ...(cascade === undefined ? {} : { cascade: true }) },
           {
@@ -233,10 +240,11 @@ export function CloseConversationDialog({
             onError: (err) => {
               const n = openSubsessionsOf(err);
               if (n !== undefined && cascade === undefined) setCascade(n);
+              else setError(formError(err));
             },
           },
-        )
-      }
+        );
+      }}
     />
   );
 }
