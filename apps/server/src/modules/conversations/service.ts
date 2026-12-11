@@ -333,10 +333,13 @@ export async function closeOpenDescendants(
 ): Promise<void> {
   const { db, bus } = deps;
   let batch = input.descendants;
+  // 위임 정리는 바퀴마다 지금까지의 대화 전부에 — 앞 바퀴에서 멈추길 기다리는 사이 아직 열린 하위의 런이 위임을 열 수 있다
+  const closingIds = new Set([input.conversationId]);
   // 런을 멈추고 기다리는 사이 아직 열린 하위에서 새 서브세션이 열릴 수 있다 — 한 바퀴 닫은 뒤 열린 자손을 다시 찾아 없어질 때까지
   // 닫는다. 중첩 상한(2단)이라 보통 두 바퀴 안에 끝난다 — 바퀴 상한은 고리가 생겨도 멈추게 하는 그물이다
   for (let round = 0; batch.length > 0 && round < CASCADE_ROUNDS; round++) {
-    deps.subsessions?.closeDelegationsIn([input.conversationId, ...batch.map((c) => c.id)]);
+    for (const c of batch) closingIds.add(c.id);
+    deps.subsessions?.closeDelegationsIn([...closingIds]);
     // 깊은 것부터 — 손자가 자식보다 먼저 닫힌다
     for (const child of [...batch].sort((a, b) => depthOf(b) - depthOf(a))) {
       if (

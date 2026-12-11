@@ -737,6 +737,43 @@ describe("closing", () => {
     expect(descendantsOf(t.db, t.main).filter((c) => c.closedAt === undefined)).toEqual([]);
   });
 
+  it("a person's cascade stops a delegation an agent opens in a child while it waits for runs to stop", async () => {
+    const t = boot();
+    const ra = await t.delegatorRun();
+    const opened = await t.services.subsessions.openByAgent({
+      run: ra,
+      targets: [
+        { handle: "fin", brief: "하나" },
+        { handle: "ops", brief: "둘" },
+      ],
+    });
+    await t.reply(ra, "맡겼어요");
+    const [, opsSub] = opened.subsessions.map((s) => s.conversationId) as [string, string];
+    const orchestrator = t.services.orchestrator;
+    const abort = orchestrator.abortConversation.bind(orchestrator);
+    let late: string | undefined;
+    // 첫 하위 런을 멈추는 사이 아직 열린 ops 서브세션의 런이 서브세션을 연다 — 위임의 대화는 이미 정리를 지난 ops 서브세션이다
+    vi.spyOn(orchestrator, "abortConversation").mockImplementationOnce(async (id) => {
+      const rb = t.latest(t.ops, opsSub);
+      await orchestrator.signal(rb.id, { kind: "gateway_started" });
+      const r = await t.services.subsessions.openByAgent({
+        run: rb,
+        targets: [{ handle: "dev", brief: "늦게 맡긴 것" }],
+      });
+      late = r.anchorMessageId;
+      // 위임자 런이 먼저 끝난다 — 중지로는 위임이 닫히지 않는다
+      await t.reply(rb, "맡겼어요");
+      await abort(id);
+    });
+    await setConversationClosed(
+      { db: t.db, bus: t.bus, runs: orchestrator, subsessions: t.services.subsessions.closeHooks },
+      { conversationId: t.main, byUserId: t.userId, closed: true, cascade: true },
+    );
+    await t.settle();
+    expect(late).toBeDefined();
+    expect(getDelegation(t.db, late as string)?.status).toBe("stopped");
+  });
+
   it("an agent close cascade also closes a subsession opened while it waits for runs to stop", async () => {
     const t = boot();
     const { sub, rb } = await nestedOpen(t);
