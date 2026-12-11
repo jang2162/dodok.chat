@@ -74,7 +74,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
     const current = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
     if (!current) throw apiError("NOT_FOUND", "conversation not found");
     authorizeConversationManage(user.role, conversationActor(ctx.db, current, user.id));
-    hideConversation(ctx.db, id);
+    hideConversation(ctx.db, ctx.bus, id);
     return { ok: true };
   });
 
@@ -88,7 +88,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       const channel = loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
       const manager =
         roleAtLeast(user.role, "admin") || channel.kind === "direct" || isSessionManager(ctx.db, id, user.id);
-      return { hidden: hideClosedConversations(ctx.db, id, manager ? undefined : user.id) };
+      return { hidden: hideClosedConversations(ctx.db, ctx.bus, id, manager ? undefined : user.id) };
     },
   );
 

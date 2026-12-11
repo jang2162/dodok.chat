@@ -137,12 +137,18 @@ export function createRunGate(deps: {
     return hit;
   }
 
-  // 닫는 중 알림을 이미 남긴 트리거 — 한 글이 여럿을 불러도 한 줄. 프로세스 안에서만 센다(재시작 뒤 한 줄 더는 해롭지 않다)
-  const closingNoticed = new Set<string>();
+  // 닫는 중 알림을 이미 남긴 트리거(대화 → 트리거 글) — 한 글이 여럿을 불러도 한 줄. 프로세스 안에서만 센다(재시작 뒤 한 줄 더는
+  // 해롭지 않다). 그 서브세션이 닫히거나 예약이 풀리면(닫기·다시 열기는 모두 conversation.updated 를 낸다) 그 대화의 항목을 지운다
+  const closingNoticed = new Map<string, Set<string>>();
+  bus.on("conversation.updated", ({ conversation }) => {
+    if (conversation.subsession?.state !== "closing") closingNoticed.delete(conversation.id);
+  });
   function announceClosing(plan: RunPlan & { conversationId: string }, trigger: EnqueueTrigger) {
-    const key = `${plan.conversationId}:${trigger.message?.id ?? plan.rootMessageId}`;
-    if (closingNoticed.has(key)) return;
-    closingNoticed.add(key);
+    const key = trigger.message?.id ?? plan.rootMessageId;
+    const noticed = closingNoticed.get(plan.conversationId) ?? new Set<string>();
+    if (noticed.has(key)) return;
+    noticed.add(key);
+    closingNoticed.set(plan.conversationId, noticed);
     createSystemMessage(db, bus, {
       conversationId: plan.conversationId,
       ...(plan.threadRootId === undefined ? {} : { threadRootId: plan.threadRootId }),
