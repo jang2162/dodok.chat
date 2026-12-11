@@ -140,9 +140,14 @@ export function OpenSubsessionDialog({
       {
         onSuccess: (result) => {
           onOpenChange(false);
-          // 열지 못한 대상(이 세션의 에이전트가 아님·꺼짐)과 브리프 런이 한도에 막힌 서브세션
-          if (result.blocked.length > 0)
-            toast.warning(`열지 못한 대상: ${result.blocked.map((b) => `@${b.handle}`).join(", ")}`);
+          // 열지 못한 대상(이 세션의 에이전트가 아님·꺼짐)과, 열었지만 브리프 런이 한도에 막힌 서브세션(conversationId 가 있다 — 곧바로
+          // 「확인 필요」라 다시 열 것이 아니라 그 서브세션에서 다시 부르면 된다)을 따로 알린다
+          const handles = (bs: typeof result.blocked) => bs.map((b) => `@${b.handle}`).join(", ");
+          const notOpened = result.blocked.filter((b) => b.conversationId === undefined);
+          const stalled = result.blocked.filter((b) => b.conversationId !== undefined);
+          if (notOpened.length > 0) toast.warning(`열지 못한 대상: ${handles(notOpened)}`);
+          if (stalled.length > 0)
+            toast.warning(`열었지만 시작하지 못한 대상(확인 필요): ${handles(stalled)}`);
         },
         onError: (err) => setError(formError(err) ?? "서브세션을 열지 못했습니다"),
       },

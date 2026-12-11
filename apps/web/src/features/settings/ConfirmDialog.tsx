@@ -17,6 +17,8 @@ import {
  * `escalated` 는 같은 대화상자에서 한 번 더 확인하는 단계다. 첫 확인의 두 번째 클릭(더블클릭)·두 번째 Enter·키 반복이 이 단계의
  * 확인으로 번지지 않게, 확인 버튼을 취소의 반대편(첫 확인 버튼이 있던 자리에는 취소)에 새 요소로 그리고 `ESCALATED_ARM_MS` 동안
  * 누를 수 없게 두며 초점은 취소로 옮긴다. 같은 요소에 라벨만 바꾸면 초점과 포인터가 그대로 남아 두 번째 입력이 곧장 확인이 된다
+ *
+ * `error` 는 확인이 폼 오류(409·400 — 전역 토스트가 빼는 것)로 실패했을 때 대화상자 안에 보일 문구다
  */
 export function ConfirmDialog({
   open,
@@ -29,6 +31,7 @@ export function ConfirmDialog({
   destructive = false,
   returnFocus,
   escalated = false,
+  error,
   onConfirm,
 }: {
   open: boolean;
@@ -41,6 +44,7 @@ export function ConfirmDialog({
   destructive?: boolean;
   returnFocus?: RefObject<HTMLElement | null>;
   escalated?: boolean;
+  error?: string | undefined;
   onConfirm: () => void;
 }) {
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -84,6 +88,11 @@ export function ConfirmDialog({
         <p aria-live="assertive" className="sr-only">
           {escalated ? title : ""}
         </p>
+        {error !== undefined && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
         <DialogFooter>
           {escalated ? (
             <>

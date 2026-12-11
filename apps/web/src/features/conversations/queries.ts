@@ -149,7 +149,8 @@ export function useConversationActivity(channelId: string): void {
   useEffect(() => {
     if (!socket) return;
     const onCreated = ({ message }: MessageCreated) => {
-      if (message.channelId === channelId) noteConversationActivity(qc, message);
+      if (message.channelId === channelId)
+        noteConversationActivity(qc, message, (id) => qc.fetchQuery(conversationQuery(id)));
     };
     socket.on("message.created", onCreated);
     return () => {

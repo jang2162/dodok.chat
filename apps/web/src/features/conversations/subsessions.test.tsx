@@ -1,6 +1,7 @@
 import type { Agent, ChannelMember, Conversation } from "@dodok/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { MessageItem } from "@/features/messages/MessageItem";
@@ -105,6 +106,21 @@ describe("서브세션 머리", () => {
     renderWithClient(<SubsessionHeader channelId={CH} conversationId={PARENT} />, qc);
     expect(screen.queryByTestId("subsession-header")).toBeNull();
   });
+
+  it("닫힌 뒤 「결과 · …」 줄은 마크다운 표시를 걷은 평문", () => {
+    stubFetch();
+    const closed = subsession({
+      closedAt: "2027-01-15T08:00:00.000Z",
+      subsession: {
+        ...subsession().subsession!,
+        state: "closed",
+        resultText: "**coder**: 「계속」 잘 `받았어요`\n- 다음은 _없음_",
+      },
+    });
+    renderWithClient(<SubsessionHeader channelId={CH} conversationId={SUB} />, client([parent, closed]));
+    const line = within(screen.getByTestId("subsession-header")).getByText("결과").closest("p");
+    expect(line).toHaveTextContent("결과 · coder: 「계속」 잘 받았어요 다음은 없음");
+  });
 });
 
 describe("서브세션 닫기", () => {
@@ -153,6 +169,28 @@ describe("서브세션 닫기", () => {
     ]);
   });
 
+  it("미리 채움은 글 본문 그대로 — 그 에이전트가 글 앞에 단 자기 이름 표지(`**dev**:`)만 뺀다", async () => {
+    stubFetch();
+    const qc = client([parent, subsession()]);
+    qc.setQueryData(qk.timeline(CH, SUB), {
+      ...emptyTimeline(),
+      items: [
+        msg(2, {
+          conversationId: SUB,
+          authorType: "agent",
+          authorId: AGENT,
+          bodyMd: "**dev**: 에러 **3건**, 모두 타임아웃",
+        }),
+      ],
+    });
+    renderWithClient(<SubsessionHeader channelId={CH} conversationId={SUB} />, qc);
+    await userEvent.click(
+      within(screen.getByTestId("subsession-header")).getByRole("button", { name: "닫기" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "서브세션 닫기" });
+    expect(within(dialog).getByRole("textbox", { name: "결과" })).toHaveValue("에러 **3건**, 모두 타임아웃");
+  });
+
   it("비우면 result 없이 보낸다(서버가 「(결과 없음 — 사람이 닫음)」)", async () => {
     const server = stubFetch(({ url, method }) =>
       method === "POST" && url.endsWith("/close-subsession")
@@ -188,6 +226,87 @@ describe("서브세션 닫기", () => {
       { result: "에러 3건, 모두 타임아웃" },
       { result: "에러 3건, 모두 타임아웃", cascade: true },
     ]);
+  });
+});
+
+describe("부모 세션 닫기의 다른 CONFLICT", () => {
+  it("열린 서브세션 수가 없는 409 는 확인 대화상자 안에 문구로 보인다 — 「함께 닫기」로 넘어가지 않는다", async () => {
+    const server = stubFetch(({ url, method }) =>
+      method === "PATCH" && url.endsWith(`/conversations/${PARENT}`)
+        ? json(409, { code: "CONFLICT", message: "다른 요청과 겹쳤습니다" })
+        : undefined,
+    );
+    renderWithClient(<CloseConversationButton channelId={CH} conversationId={PARENT} />, client([parent]));
+    await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
+    const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("다른 요청과 겹쳤습니다");
+    expect(within(dialog).getByRole("button", { name: "세션 닫기" })).toBeEnabled();
+    expect(server.writes().map((w) => w.body)).toEqual([{ closed: true }]);
+  });
+
+  it("「함께 닫기」로 다시 보낸 요청이 또 409 여도 대화상자 안에 보인다", async () => {
+    stubFetch(({ url, method }) =>
+      method === "PATCH" && url.endsWith(`/conversations/${PARENT}`)
+        ? json(409, {
+            code: "CONFLICT",
+            message: "열린 서브세션 2개가 있습니다",
+            details: { openSubsessions: 2 },
+          })
+        : undefined,
+    );
+    renderWithClient(<CloseConversationButton channelId={CH} conversationId={PARENT} />, client([parent]));
+    await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
+    const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
+    const again = await within(dialog).findByRole("button", { name: "함께 닫기" });
+    await waitFor(() => expect(again).toBeEnabled(), { timeout: 2_000 });
+    await userEvent.click(again);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("열린 서브세션 2개가 있습니다");
+  });
+});
+
+describe("닫힌 부모 아래 서브세션 다시 열기", () => {
+  const CLOSED_AT = "2027-01-15T08:00:00.000Z";
+  const closedSub = subsession({ closedAt: CLOSED_AT });
+
+  it("부모가 열려 있으면 「다시 열기」", () => {
+    stubFetch();
+    renderWithClient(
+      <ClosedNotice channelId={CH} conversation={closedSub} reopen />,
+      client([parent, closedSub]),
+    );
+    expect(screen.getByRole("button", { name: "다시 열기" })).toBeInTheDocument();
+  });
+
+  it("부모가 닫혀 있으면 단추 대신 이유 — 서버도 CONFLICT 로 거절한다", () => {
+    stubFetch();
+    const closedParent = { ...parent, closedAt: CLOSED_AT };
+    renderWithClient(
+      <ClosedNotice channelId={CH} conversation={closedSub} reopen />,
+      client([closedParent, closedSub]),
+    );
+    expect(screen.queryByRole("button", { name: "다시 열기" })).toBeNull();
+    expect(screen.getByText("부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요")).toBeInTheDocument();
+  });
+
+  it("조부모가 닫혀 있어도 같다(손자)", () => {
+    stubFetch();
+    const GRAND = uid(6_003);
+    const grand = conversationOf(CH, {
+      id: GRAND,
+      title: "@ops · 손자",
+      closedAt: CLOSED_AT,
+      subsession: { ...subsession().subsession!, parentConversationId: SUB, depth: 2 },
+    });
+    const closedParent = { ...parent, closedAt: CLOSED_AT };
+    const openSub = subsession();
+    renderWithClient(
+      <ClosedNotice channelId={CH} conversation={grand} reopen />,
+      client([closedParent, openSub, grand]),
+    );
+    expect(screen.queryByRole("button", { name: "다시 열기" })).toBeNull();
+    expect(screen.getByText("부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요")).toBeInTheDocument();
   });
 });
 
@@ -291,6 +410,38 @@ describe("서브세션 열기", () => {
           ],
         },
       },
+    ]);
+  });
+
+  it("서버가 막은 대상은 「열지 못함」과 「열었지만 시작 못 함(확인 필요)」으로 갈라 알린다", async () => {
+    const warn = vi.spyOn(toast, "warning");
+    stubFetch(({ url, method }) =>
+      method === "POST" && url.endsWith("/subsessions")
+        ? json(201, {
+            anchorMessageId: uid(9_100),
+            subsessions: [{ agentId: OPS_ID, handle: "ops", conversationId: uid(9_101), title: "t" }],
+            blocked: [
+              { agentId: AGENT, handle: "dev", reason: "disabled" },
+              { agentId: OPS_ID, handle: "ops", reason: "run_limit", conversationId: uid(9_101) },
+            ],
+          })
+        : undefined,
+    );
+    renderWithClient(
+      <SubsessionOpenContext.Provider value={true}>
+        <MessageItem message={msg(5, { conversationId: PARENT, bodyMd: "봐 줘" })} head />
+      </SubsessionOpenContext.Provider>,
+      client([parent]),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "서브세션 열기" }));
+    const dialog = await screen.findByRole("dialog", { name: "서브세션 열기" });
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: /@dev/ }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /@ops/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "서브세션 2개 열기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(warn.mock.calls.map((c) => c[0])).toEqual([
+      "열지 못한 대상: @dev",
+      "열었지만 시작하지 못한 대상(확인 필요): @ops",
     ]);
   });
 
