@@ -225,6 +225,73 @@ describe("수정", () => {
     }
   });
 
+  /** 수정 메뉴로 편집 칸을 열고 초점이 들어올 때까지 — PATCH 는 받은 본문을 그대로 돌려준다 */
+  async function startEditing(m: Message, qc?: QueryClient): Promise<HTMLElement> {
+    reply = (method, _url, body) =>
+      method === "PATCH"
+        ? json(200, { message: { ...m, bodyMd: (body as { bodyMd: string }).bodyMd } })
+        : json(404, { code: "NOT_FOUND", message: "x" });
+    renderLive(m, qc);
+    await user.click(within(await openMenu()).getByRole("menuitem", { name: "수정" }));
+    const box = await screen.findByRole("textbox", { name: "메시지 수정" });
+    await waitFor(() => expect(box).toHaveFocus());
+    return box;
+  }
+  const patches = () => requests.filter((r) => r.method === "PATCH").map((r) => r.body);
+  const closed = () =>
+    waitFor(() => expect(screen.queryByRole("textbox", { name: "메시지 수정" })).toBeNull());
+
+  it("여러 줄 글(빈 줄 포함)은 줄을 그대로 두고 돌아간다 — 끝에 덧붙이면 그 한 곳만 바뀐다", async () => {
+    await startEditing(msg(1, { bodyMd: "첫 줄\n\n셋째 줄" }));
+    await user.keyboard(" 끝{Enter}");
+    await closed();
+    expect(patches()).toEqual([{ bodyMd: "첫 줄\n\n셋째 줄 끝" }]);
+  });
+
+  it("Shift+Enter 는 저장하지 않고 줄을 바꾼다 — 저장한 본문에 줄바꿈 하나", async () => {
+    const box = await startEditing(msg(1, { bodyMd: "한 줄" }));
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+    expect(patches()).toEqual([]);
+    expect(box).toBeInTheDocument();
+    await user.keyboard("둘째{Enter}");
+    await closed();
+    expect(patches()).toEqual([{ bodyMd: "한 줄\n둘째" }]);
+  });
+
+  it("고치지 않고 Enter 면 요청 없이 닫는다", async () => {
+    await startEditing(msg(1, { bodyMd: `<@a:${AGENT}> 그대로\n둘째 줄` }));
+    await user.keyboard("{Enter}");
+    await closed();
+    expect(requests.filter((r) => r.method !== "GET")).toEqual([]);
+  });
+
+  it("@ 를 치면 작성기와 같은 멘션 후보가 뜬다 — 후보가 열린 동안 Esc 는 후보만 닫고 편집은 남는다", async () => {
+    const qc = client();
+    qc.setQueryData(qk.members(CH), [
+      {
+        id: "m-dev",
+        channelId: CH,
+        memberType: "agent",
+        memberId: DEV.id,
+        autoRespond: false,
+        aliases: [],
+        joinedAt: "2027-01-15T08:00:00.000Z",
+      },
+    ]);
+    await startEditing(msg(1, { bodyMd: "글" }), qc);
+    await user.keyboard(" @de");
+    const list = await screen.findByRole("listbox", { name: "멘션 후보" });
+    expect(
+      within(list)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual([expect.stringContaining("@dev")]);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "멘션 후보" })).toBeNull());
+    expect(screen.getByRole("textbox", { name: "메시지 수정" })).toBeInTheDocument();
+    expect(requests.filter((r) => r.method !== "GET")).toEqual([]);
+  });
+
   it("서버가 VALIDATION 으로 거절하면 편집 칸을 남기고 그 문구를 보인다", async () => {
     reply = (method) =>
       method === "PATCH"
