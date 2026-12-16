@@ -1,24 +1,35 @@
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import { type Message, messageLinkPath } from "@dodok/shared";
+import { type Conversation, type Message, messageLinkPath } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { attachments, messageReactions, messages, runs } from "../src/db/schema.sqlite";
+import {
+  attachments,
+  channels,
+  conversations,
+  messageReactions,
+  messages,
+  runs,
+} from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { insertDelegation } from "../src/modules/delegations/store";
+import { resetAutoTitleOf } from "../src/modules/conversations/service";
+import { createConversation, getConversation } from "../src/modules/conversations/store";
 import {
   createAgentMessage,
   createSystemMessage,
   createUserMessage,
+  deleteMessage,
   getMessage,
   threadSummaryOf,
 } from "../src/modules/messages/service";
 import { setReaction } from "../src/modules/reactions/service";
 import { unreadFor } from "../src/modules/reads/store";
 import { linkedMessagesFor } from "../src/modules/runs/context";
-import { getRun, insertRun } from "../src/modules/runs/store";
+import { insertSubsession } from "../src/modules/subsessions/store";
+import { appendRunEvent, getRun, insertRun } from "../src/modules/runs/store";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { createDirectChannelForTest, createDmChannelForTest, seedConversation } from "./helpers/seed";
@@ -36,6 +47,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
   let bob: { id: string; headers: { authorization: string } };
   let n = 0;
   const updated: Message[] = [];
+  const convUpdated: Conversation[] = [];
 
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()] });
@@ -48,6 +60,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     mia = await as("mia-del", "member");
     bob = await as("bob-del", "member");
     app.bus.on("message.updated", ({ message }) => updated.push(message));
+    app.bus.on("conversation.updated", ({ conversation }) => convUpdated.push(conversation));
   });
   afterAll(async () => {
     await app.close();
@@ -169,6 +182,33 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       expect(row(a.id)?.deletedAt).toBeNull();
     });
 
+    it("admin·owner·작성자도 보관 채널은 CHANNEL_ARCHIVED, 닫힌 세션은 CONVERSATION_CLOSED — 행은 그대로", async () => {
+      const a = newChannel();
+      const inArchived = post(a.conversationId, mia.id, "보관 전");
+      app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, a.channel.id)).run();
+      for (const headers of [admin.headers, owner, mia.headers]) {
+        const res = await del(inArchived.id, headers);
+        expect(res.statusCode, res.body).toBe(409);
+        expect(res.json()).toMatchObject({ code: "CHANNEL_ARCHIVED" });
+      }
+      expect(row(inArchived.id)?.deletedAt).toBeNull();
+      expect(row(inArchived.id)?.bodyMd).toBe("보관 전");
+
+      const b = newChannel();
+      const inClosed = post(b.conversationId, mia.id, "닫기 전");
+      app.db
+        .update(conversations)
+        .set({ closedAt: new Date() })
+        .where(eq(conversations.id, b.conversationId))
+        .run();
+      for (const headers of [admin.headers, owner, mia.headers]) {
+        const res = await del(inClosed.id, headers);
+        expect(res.statusCode, res.body).toBe(409);
+        expect(res.json()).toMatchObject({ code: "CONVERSATION_CLOSED" });
+      }
+      expect(row(inClosed.id)?.deletedAt).toBeNull();
+    });
+
     it("사람 간 DM(direct) — 작성자만, 참여한 owner 여도 남의 글은 FORBIDDEN", async () => {
       const direct = createDirectChannelForTest(app.db, {
         workspaceId: app.workspaceId,
@@ -235,6 +275,124 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         expect(row(id)?.deletedAt).toBeNull();
       }
     });
+  });
+
+  it("서브세션을 연 글(앵커)은 위임 행이 없어도 VALIDATION", async () => {
+    const { channel, conversationId } = newChannel();
+    const agent = newAgent();
+    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    const anchorMsg = answer(conversationId, agent.id, "맡길게요");
+    insertSubsession(app.db, {
+      id: uuid(),
+      channelId: channel.id,
+      parentConversationId: conversationId,
+      originMessageId: anchorMsg.id,
+      depth: 1,
+      brief: "조사",
+      title: "조사",
+      createdBy: { type: "agent", id: agent.id },
+      agents: [],
+      createdAt: new Date(),
+    });
+    const res = await del(anchorMsg.id, owner);
+    expect(res.statusCode, res.body).toBe(400);
+    expect(res.json()).toMatchObject({ code: "VALIDATION" });
+    expect(row(anchorMsg.id)?.deletedAt).toBeNull();
+  });
+
+  describe("자동 제목", () => {
+    const autoConversation = (channelId: string) =>
+      createConversation(app.db, {
+        channelId,
+        title: "비밀 첫 글 앞부분",
+        titleSource: "auto",
+        createdBy: { type: "user", id: mia.id },
+        createdAt: new Date(),
+      }).id;
+
+    it("자동 제목의 출처(세션 첫 글)를 지우면 제목이 「새 세션」으로 되돌아가고 conversation.updated", async () => {
+      const { channel } = newChannel();
+      const conversationId = autoConversation(channel.id);
+      const first = post(conversationId, mia.id, "비밀 첫 글 앞부분 그리고 더");
+      post(conversationId, mia.id, "둘째 글");
+      convUpdated.length = 0;
+      expect((await del(first.id, mia.headers)).statusCode).toBe(200);
+      expect(getConversation(app.db, conversationId)).toMatchObject({
+        title: "새 세션",
+        titleSource: "auto",
+      });
+      expect(convUpdated.map((c) => [c.id, c.title])).toEqual([[conversationId, "새 세션"]]);
+    });
+
+    it("첫 글이 아닌 글·사람이 지은 제목·서브세션은 그대로", async () => {
+      const { channel } = newChannel();
+      const auto = autoConversation(channel.id);
+      post(auto, mia.id, "비밀 첫 글 앞부분");
+      const second = post(auto, mia.id, "둘째 글");
+      const userTitled = seedConversation(app.db, channel.id, { title: "사람이 지은 제목" });
+      const userFirst = post(userTitled, mia.id, "사람 제목 세션의 첫 글");
+      convUpdated.length = 0;
+      expect((await del(second.id, mia.headers)).statusCode).toBe(200);
+      expect((await del(userFirst.id, mia.headers)).statusCode).toBe(200);
+      expect(getConversation(app.db, auto)?.title).toBe("비밀 첫 글 앞부분");
+      expect(getConversation(app.db, userTitled)?.title).toBe("사람이 지은 제목");
+      expect(convUpdated).toEqual([]);
+
+      const sub = insertSubsession(app.db, {
+        id: uuid(),
+        channelId: channel.id,
+        parentConversationId: auto,
+        originMessageId: uuid(),
+        depth: 1,
+        brief: "조사",
+        title: "브리프 제목",
+        createdBy: { type: "user", id: mia.id },
+        agents: [],
+        createdAt: new Date(),
+      });
+      const subFirst = post(sub.id, mia.id, "서브세션 첫 글");
+      expect(resetAutoTitleOf(app.db, subFirst)).toBeUndefined();
+      expect(getConversation(app.db, sub.id)?.title).toBe("브리프 제목");
+    });
+  });
+
+  it("줄 선 런 하나를 닫다 실패해도 나머지를 닫고 지우기는 성공한다(실패는 로그)", async () => {
+    const { channel, conversationId } = newChannel();
+    const agent = newAgent();
+    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    const m = post(conversationId, mia.id, "둘 다 해 줘");
+    const queuedRun = () =>
+      insertRun(app.db, {
+        channelId: channel.id,
+        conversationId,
+        agentId: agent.id,
+        triggerKind: "mention",
+        triggerMessageId: m.id,
+        rootMessageId: m.id,
+        relayDepth: 0,
+        sessionKey: `k:${++n}`,
+        createdAt: new Date(),
+      }).id;
+    const ids = [queuedRun(), queuedRun()];
+    const tried: string[] = [];
+    const errors: object[] = [];
+    const deleted = await deleteMessage(
+      app.db,
+      app.bus,
+      {
+        abortRun: async (runId) => {
+          tried.push(runId);
+          if (tried.length === 1) throw new Error("abort 실패");
+        },
+        logger: { error: (obj) => errors.push(obj) },
+        resetAutoTitle: () => undefined,
+      },
+      { messageId: m.id, userId: mia.id },
+    );
+    expect(deleted.deletedAt).toEqual(expect.any(String));
+    expect(tried.sort()).toEqual([...ids].sort());
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ runId: tried[0] });
   });
 
   it("지운 뒤 — 흔적 행, 첨부·반응 행 없음, message.updated 한 번, 목록·단건·검색·파일함에 옛 본문·첨부가 없다", async () => {
@@ -377,6 +535,96 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     expect(getRun(app.db, queued.id)?.status).toBe("aborted");
     expect(getRun(app.db, running.id)?.status).toBe("streaming");
     expect(getRun(app.db, untouched.id)?.status).toBe("queued");
+  });
+
+  it("지운 에이전트 답의 런 이벤트 — REST·wire 재생 모두 텍스트·추론 본문을 싣지 않는다(같은 런의 다른 글이 남아도)", async () => {
+    const { channel, conversationId } = newChannel();
+    const agent = newAgent();
+    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    addMember(app.db, channel.id, { memberType: "user", memberId: bob.id }, app.logger);
+    const trigger = post(conversationId, mia.id, "알려 줘");
+    const r = insertRun(app.db, {
+      channelId: channel.id,
+      conversationId,
+      agentId: agent.id,
+      triggerKind: "mention",
+      triggerMessageId: trigger.id,
+      rootMessageId: trigger.id,
+      relayDepth: 0,
+      sessionKey: `k:${++n}`,
+      createdAt: new Date(),
+    });
+    const at = new Date();
+    const lane = r.id; // OpenClaw 는 런 하나가 한 줄(messageId = runId)로 여러 글을 낸다 — 줄과 글이 1:1 이 아니다
+    appendRunEvent(app.db, r.id, { runId: r.id, type: "REASONING_MESSAGE_START", messageId: "think" }, at);
+    appendRunEvent(
+      app.db,
+      r.id,
+      { runId: r.id, type: "REASONING_MESSAGE_CONTENT", messageId: "think", delta: "비밀추론" },
+      at,
+    );
+    appendRunEvent(app.db, r.id, { runId: r.id, type: "REASONING_MESSAGE_END", messageId: "think" }, at);
+    appendRunEvent(
+      app.db,
+      r.id,
+      { runId: r.id, type: "TEXT_MESSAGE_START", messageId: lane, role: "assistant" },
+      at,
+    );
+    appendRunEvent(
+      app.db,
+      r.id,
+      { runId: r.id, type: "TEXT_MESSAGE_CONTENT", messageId: lane, delta: "비밀스트림본문" },
+      at,
+    );
+    appendRunEvent(
+      app.db,
+      r.id,
+      { runId: r.id, type: "TEXT_MESSAGE_REPLACE", messageId: lane, text: "비밀스트림본문 전체" },
+      at,
+    );
+    appendRunEvent(app.db, r.id, { runId: r.id, type: "TEXT_MESSAGE_END", messageId: lane }, at);
+    const secret = createAgentMessage(app.db, app.bus, {
+      conversationId,
+      agentId: agent.id,
+      runId: r.id,
+      bodyMd: "비밀스트림본문 전체",
+      externalId: `ext-${++n}`,
+    });
+    createAgentMessage(app.db, app.bus, {
+      conversationId,
+      agentId: agent.id,
+      runId: r.id,
+      bodyMd: "남는 둘째 글",
+      externalId: `ext-${++n}`,
+    });
+    const rest = () =>
+      app.fastify.inject({
+        method: "GET",
+        url: `/api/v1/runs/${r.id}/events?afterSeq=0`,
+        headers: bob.headers,
+      });
+    expect((await rest()).body).toContain("비밀스트림본문");
+
+    const res = await del(secret.id, owner);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().message.runId).toBe(r.id);
+
+    const after = await rest();
+    expect(after.statusCode, after.body).toBe(200);
+    expect(after.body).not.toContain("비밀스트림본문");
+    expect(after.body).not.toContain("비밀추론");
+    const types = (after.json().events as { type: string }[]).map((e) => e.type);
+    // 줄의 시작·끝은 남아 활동 패널이 행 모양을 잃지 않는다 — 본문 조각만 빠지고 통째 갈아 끼우기는 빈 글이 된다
+    expect(types).toEqual([
+      "REASONING_MESSAGE_START",
+      "REASONING_MESSAGE_END",
+      "TEXT_MESSAGE_START",
+      "TEXT_MESSAGE_REPLACE",
+      "TEXT_MESSAGE_END",
+    ]);
+    const wire = await app.services.runs.replay(r.id, 0, bob.id);
+    expect(JSON.stringify(wire.events)).not.toContain("비밀스트림본문");
+    expect(JSON.stringify(wire.events)).not.toContain("비밀추론");
   });
 
   it("링크한 글이 지워지면 에이전트의 linkedMessages 에서 빠진다", async () => {

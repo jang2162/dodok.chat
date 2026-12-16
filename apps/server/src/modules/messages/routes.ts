@@ -9,6 +9,7 @@ import type { Db } from "../../db/client";
 import type { ServerBus } from "../../realtime/bus";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams, parseQuery } from "../../http/validate";
+import { resetAutoTitleOf } from "../conversations/service";
 import { getReadableConversation } from "../conversations/store";
 import type { Orchestrator } from "../runs/orchestrator";
 import {
@@ -135,7 +136,11 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
       const message = await deleteMessage(
         ctx.db,
         ctx.bus,
-        { abortRun: (runId) => ctx.orchestrator.abort(runId) },
+        {
+          abortRun: (runId) => ctx.orchestrator.abort(runId),
+          logger: request.log,
+          resetAutoTitle: resetAutoTitleOf,
+        },
         { messageId: id, userId: user.id },
       );
       return { message };

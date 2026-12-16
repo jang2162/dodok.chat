@@ -230,14 +230,38 @@ export function appendRunEvent(db: DbOrTx, runId: string, event: RunEventBody, n
   return full;
 }
 
+/**
+ * 런 이벤트 재생(REST GET /runs/:id/events·wire run.events.replay 가 함께 지난다). 그 런이 낸 글 중 하나라도 지워졌으면 텍스트·추론
+ * 본문을 싣지 않는다 — 지운 글의 본문이 활동 재생으로 남아 보이면 안 된다(메시지 수정·삭제 스펙 3 반목표). 스트리밍 줄(messageId)은
+ * 저장된 글과 1:1 이 아니어서(OpenClaw 는 런 하나가 한 줄로 여러 글을 낸다) 어느 줄이 지운 글인지 가를 수 없다 — 그 런의 본문을
+ * 통째로 거른다. 남은 글의 본문은 채널의 글로 그대로 보인다. 조각(…_CONTENT)은 빼고 통째 갈아 끼우기는 빈 글로, 줄의 시작·끝은 남긴다
+ */
 export function listRunEvents(db: DbOrTx, runId: string, afterSeq: number): RunEvent[] {
-  return db
+  const events = db
     .select({ payload: runEvents.payload })
     .from(runEvents)
     .where(and(eq(runEvents.runId, runId), gt(runEvents.seq, afterSeq)))
     .orderBy(asc(runEvents.seq))
     .all()
     .map((r) => parseStored(RunEvent, r.payload, "run event"));
+  return runHasDeletedMessage(db, runId) ? events.flatMap(withoutBody) : events;
+}
+
+function runHasDeletedMessage(db: DbOrTx, runId: string): boolean {
+  return (
+    db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.runId, runId), isNotNull(messages.deletedAt)))
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
+function withoutBody(event: RunEvent): RunEvent[] {
+  if (event.type === "TEXT_MESSAGE_CONTENT" || event.type === "REASONING_MESSAGE_CONTENT") return [];
+  if (event.type === "TEXT_MESSAGE_REPLACE") return [{ ...event, text: "" }];
+  return [event];
 }
 
 /** 그 런에 이 type 의 이벤트가 이미 있는가 */

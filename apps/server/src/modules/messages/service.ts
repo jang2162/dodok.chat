@@ -820,14 +820,23 @@ export type DeleteMessageInput = { messageId: string; userId: string };
 export type DeleteMessageDeps = {
   /** 사람 「중지」와 같은 길(orchestrator.abort) — 트리거 글이 지워진 줄 선 런을 닫는다 */
   abortRun(runId: string): Promise<void>;
+  /** 줄 선 런 하나를 닫다 실패하면 남긴다 — 지우기는 이미 커밋됐으니 나머지 런을 계속 닫는다 */
+  logger: { error(obj: object, msg: string): void };
+  /**
+   * 지운 글이 그 세션 자동 제목의 출처면 제목을 기본값으로 되돌리고 바뀐 대화를 돌려준다(conversations/service.ts resetAutoTitleOf).
+   * 지우기 트랜잭션 안에서 부른다. conversations/service 가 이 모듈을 가져오므로 끼워 넣는다(보내기의 PickConversation 과 같은 까닭)
+   */
+  resetAutoTitle(tx: DbOrTx, message: Message): Conversation | undefined;
 };
 
 /**
- * 글을 지운다(메시지 수정·삭제 스펙 결정 2·3·6, 5.1). 거절 순서: NOT_FOUND(못 읽음) → VALIDATION(카드·시스템·위임 글, 사람·에이전트 글이
- * 아님) → CONFLICT(이미 지움) → FORBIDDEN(canDeleteMessage) → 보내기의 쓰기 판정. 행은 흔적으로 남기고(스레드 답글·흔적 줄이 기댄다) 한
+ * 글을 지운다(메시지 수정·삭제 스펙 결정 2·3·6, 5.1). 거절 순서: NOT_FOUND(못 읽음) → VALIDATION(카드·시스템·위임 글·서브세션을 연 글,
+ * 사람·에이전트 글이 아님) → CONFLICT(이미 지움) → FORBIDDEN(canDeleteMessage) → 보내기의 쓰기 판정. 행은 흔적으로 남기고(스레드 답글·흔적 줄이 기댄다) 한
  * 트랜잭션에서 deleted_at·deleted_by·빈 본문·빈 멘션·빈 첨부 칸을 쓰고 첨부 행과 반응 행을 지운다 — 블롭은 기존 정리 작업이 「어느 첨부 행도
  * 안 가리키는 블롭」으로 치운다. 검색 색인은 FTS 트리거가 빈 본문으로 갈아 끼운다. 커밋 뒤 message.updated(답글이면 새 요약을 실은 루트도),
- * 그다음 그 글이 부른 줄 선 런을 닫는다 — 지운 지시를 실행하지 않게. 이미 도는 런은 그대로 둔다. 흔적 모양(클라이언트 모양)으로 돌려준다
+ * 그다음 그 글이 부른 줄 선 런을 닫는다 — 지운 지시를 실행하지 않게(하나가 실패해도 남기고 나머지를 닫는다). 이미 도는 런은 그대로 둔다.
+ * 지운 글이 세션 자동 제목의 출처면 같은 트랜잭션에서 제목을 기본값으로 되돌리고 conversation.updated(스펙 5.5). 흔적 모양(클라이언트
+ * 모양)으로 돌려준다
  */
 export async function deleteMessage(
   db: Db,
@@ -843,6 +852,15 @@ export async function deleteMessage(
     // 위임 글(서브세션 앵커 포함)은 위임 상태가 걸린 글이다 — 위임 id 가 그 글의 id 다(delegations/summary.ts)
     if (tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)).get())
       throw apiError("VALIDATION", "위임 글은 지울 수 없다");
+    // 서브세션을 연 글(앵커)도 상태 글이다 — 위임 행이 없어도(위임 기록은 실패를 삼킨다) 서브세션이 그 글을 가리키면 막는다
+    if (
+      tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.originMessageId, message.id))
+        .get()
+    )
+      throw apiError("VALIDATION", "서브세션을 연 글은 지울 수 없다");
     if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 지운 글이다");
     if (!canDeleteMessage(tx, message, channel, input.userId))
       throw apiError("FORBIDDEN", "이 글을 지울 수 없다");
@@ -878,11 +896,23 @@ export async function deleteMessage(
       )
       .all()
       .map((r) => r.id);
-    return { deleted, root: updatedRoot(tx, deleted), queued };
+    return {
+      deleted,
+      root: updatedRoot(tx, deleted),
+      queued,
+      conversation: deps.resetAutoTitle(tx, message),
+    };
   });
   bus.emit("message.updated", { message: result.deleted });
   if (result.root) bus.emit("message.updated", { message: result.root });
-  for (const runId of result.queued) await deps.abortRun(runId);
+  if (result.conversation) bus.emit("conversation.updated", { conversation: result.conversation });
+  for (const runId of result.queued) {
+    try {
+      await deps.abortRun(runId);
+    } catch (err) {
+      deps.logger.error({ err, runId, messageId: input.messageId }, "aborting run of deleted message failed");
+    }
+  }
   return hydrateForClient(db, [result.deleted])[0] ?? result.deleted;
 }
 
