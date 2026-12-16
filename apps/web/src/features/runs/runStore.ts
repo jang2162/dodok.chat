@@ -122,6 +122,11 @@ type RunStore = {
   applyEvent(event: RunEvent): void;
   applyReplay(state: RunState, events: readonly RunEvent[]): void;
   remove(runId: string): void;
+  /**
+   * 그 런이 낸 글이 지워졌다(메시지 수정·삭제 스펙 5.1) — 버블 텍스트를 비우고 활동 기록의 추론 글을 뺀다. 서버 재생(listRunEvents)이 지운 글의
+   * 런에서 텍스트·추론 글을 빼는 것과 같게 — 지우기 전에 이미 받은 스트리밍 본문이 이 탭에 남지 않게
+   */
+  forgetText(runId: string): void;
   reset(): void;
 };
 
@@ -214,6 +219,19 @@ export const useRunStore = create<RunStore>()((set) => ({
       if (!(runId in s.runs)) return s;
       const { [runId]: _, ...rest } = s.runs;
       return { runs: rest, activity: pruneActivity(s.activity, rest) };
+    }),
+  forgetText: (runId) =>
+    set((s) => {
+      const view = s.runs[runId];
+      const had = s.activity[runId];
+      if (!view && !had) return s;
+      const runs = view && view.text !== "" ? { ...s.runs, [runId]: { ...view, text: "" } } : s.runs;
+      const events = had?.events.filter((e) => e.type !== "REASONING_MESSAGE_CONTENT");
+      const activity =
+        had && events && events.length !== had.events.length
+          ? { ...s.activity, [runId]: { ...had, events } }
+          : s.activity;
+      return runs === s.runs && activity === s.activity ? s : { runs, activity };
     }),
   reset: () => set({ runs: {}, threads: {}, roots: {}, activity: {} }),
 }));

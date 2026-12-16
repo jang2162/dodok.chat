@@ -294,3 +294,31 @@ describe("활동 기록(응답 안의 활동)", () => {
     expect(useRunStore.getState().activity).toEqual({});
   });
 });
+
+describe("지운 글의 런 본문 걷기(메시지 수정·삭제 — 서버 재생과 같게)", () => {
+  beforeEach(() => useRunStore.getState().reset());
+
+  it("forgetText 는 런 텍스트를 비우고 활동 기록의 추론 글만 뺀다 — 도구 행·추론 시작/끝은 남는다", () => {
+    const s = useRunStore.getState();
+    s.applyState(state({ status: "queued" }));
+    s.applyEvent(ev({ type: "REASONING_MESSAGE_START", seq: 1, messageId: "r" }));
+    s.applyEvent(ev({ type: "REASONING_MESSAGE_CONTENT", seq: 2, messageId: "r", delta: "비밀 생각" }));
+    s.applyEvent(ev({ type: "REASONING_MESSAGE_END", seq: 3, messageId: "r" }));
+    s.applyEvent(ev({ type: "TOOL_CALL_START", seq: 4, toolCallId: "t", toolCallName: "Read" }));
+    s.applyEvent(text(5, "지울 답"));
+    s.forgetText(R1);
+    const after = useRunStore.getState();
+    expect(after.runs[R1]).toMatchObject({ text: "", lastEventSeq: 5 });
+    expect(after.activity[R1]?.events.map((e) => e.type)).toEqual([
+      "REASONING_MESSAGE_START",
+      "REASONING_MESSAGE_END",
+      "TOOL_CALL_START",
+    ]);
+  });
+
+  it("모르는 런이면 아무것도 바꾸지 않는다", () => {
+    const before = useRunStore.getState();
+    before.forgetText(R2);
+    expect(useRunStore.getState()).toBe(before);
+  });
+});

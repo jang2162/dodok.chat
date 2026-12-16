@@ -133,6 +133,22 @@ describe("파일함", () => {
     expect(stale).toEqual([true, false, false]);
   });
 
+  it("message.updated 가 지운 글이면 그 채널의 파일 탭을 무효화한다 — 고친 글은 아니다", () => {
+    const { fake, queryClient } = setup();
+    seed(queryClient);
+    const keys = [qk.files(CH), qk.files(CH2)];
+    const stale = () => keys.map((key) => queryClient.getQueryState([...key, {}])?.isInvalidated);
+    for (const key of keys) queryClient.setQueryData([...key, {}], { pages: [], pageParams: [] });
+    fake.serverEmit("message.updated", {
+      message: msg(2, { bodyMd: "고침", editedAt: "2027-01-15T09:00:00.000Z" }),
+    });
+    expect(stale()).toEqual([false, false]);
+    fake.serverEmit("message.updated", {
+      message: msg(2, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" }),
+    });
+    expect(stale()).toEqual([true, false]);
+  });
+
   it("다시 붙으면 파일 탭·전체 화면 키를 모두 무효화한다 — 끊긴 사이 온 첨부를 메운다. 처음 붙을 때는 아니다", () => {
     const { fake, queryClient } = setup();
     const keys = [qk.files(CH), qk.files(CH2), qk.filesAll];
@@ -246,6 +262,75 @@ describe("타임라인 이벤트", () => {
       [11, "고침"],
     ]);
     expect(getTimeline(queryClient, CH2, CH2)).toBeUndefined();
+  });
+});
+
+describe("메시지 수정·삭제(스펙 5.5·5.6)", () => {
+  it("답글을 모두 지운 루트의 message.updated(threadSummary 없음)는 세션·스레드 캐시의 요약을 지운다", () => {
+    const { fake, queryClient } = setup();
+    const summary = { count: 1, lastAt: "2027-01-15T09:00:00.000Z", agentIds: [] };
+    const root = msg(2, { threadSummary: summary });
+    seed(queryClient, [msg(1), root]);
+    queryClient.setQueryData(qk.thread(CH, CH, root.id), threadFromPage(undefined, root, [], false));
+    fake.serverEmit("message.updated", { message: msg(2) });
+    expect(
+      getTimeline(queryClient, CH, CH)?.items.find((m) => m.id === root.id)?.threadSummary,
+    ).toBeUndefined();
+    expect(getThread(queryClient, CH, CH, root.id)?.items[0]?.threadSummary).toBeUndefined();
+  });
+
+  it("지운 에이전트 답의 message.updated 는 그 런의 텍스트·추론 글을 비우고 런 이벤트 쿼리를 버린다 — 다른 런은 그대로", () => {
+    const { fake, queryClient } = setup();
+    seed(queryClient);
+    const other = uid(102);
+    fake.serverEmit("run.state", { run: runState({ status: "streaming" }) });
+    fake.serverEmit("run.state", { run: runState({ id: other, status: "streaming" }) });
+    fake.serverEmit("run.event", { event: textDelta(1, "지울 답") });
+    fake.serverEmit("run.event", { event: textDelta(1, "남을 답", other) });
+    queryClient.setQueryData(qk.runEvents(RUN), { events: [textDelta(1, "지울 답")] });
+    queryClient.setQueryData(qk.runEvents(other), { events: [textDelta(1, "남을 답", other)] });
+
+    fake.serverEmit("message.updated", {
+      message: msg(3, {
+        authorType: "agent",
+        authorId: AGENT,
+        runId: RUN,
+        bodyMd: "",
+        deletedAt: "2027-01-15T09:00:00.000Z",
+      }),
+    });
+    expect(useRunStore.getState().runs[RUN]?.text).toBe("");
+    expect(useRunStore.getState().runs[other]?.text).toBe("남을 답");
+    expect(queryClient.getQueryData(qk.runEvents(RUN))).toBeUndefined();
+    expect(queryClient.getQueryData(qk.runEvents(other))).toBeDefined();
+  });
+
+  it("다시 붙으면 보고 있지 않은 세션·스레드 캐시를 낡게 둔다 — 끊긴 사이의 고침·지움을 열 때 메운다. 보고 있는 세션은 refreshWatched 몫, 처음 붙을 때는 아니다", () => {
+    const { fake, queryClient } = setup();
+    const B = uid(3_001);
+    seed(queryClient);
+    seed(queryClient, [msg(5, { conversationId: B, id: uid(30_005) })], CH, B);
+    seed(queryClient, [msg(1, { channelId: CH2, id: uid(20_001) })], CH2);
+    queryClient.setQueryData(qk.thread(CH, CH, msg(1).id), threadFromPage(undefined, msg(1), [], false));
+    const viewing = new QueryObserver(queryClient, {
+      queryKey: qk.timeline(CH, CH),
+      queryFn: () => new Promise<never>(() => undefined),
+      staleTime: Infinity,
+    });
+    const unsubscribe = viewing.subscribe(() => undefined);
+    const stale = () =>
+      [qk.timeline(CH, CH), qk.timeline(CH, B), qk.timeline(CH2, CH2), qk.thread(CH, CH, msg(1).id)].map(
+        (key) => queryClient.getQueryState(key)?.isInvalidated,
+      );
+    try {
+      fake.serverEmit("connect");
+      expect(stale()).toEqual([false, false, false, false]);
+      fake.serverEmit("disconnect", "transport close");
+      fake.serverEmit("connect");
+      expect(stale()).toEqual([false, true, true, true]);
+    } finally {
+      unsubscribe();
+    }
   });
 });
 

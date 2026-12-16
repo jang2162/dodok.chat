@@ -1,0 +1,296 @@
+import { type Channel, ComponentsV1, type Message, type Person } from "@dodok/shared";
+import { type QueryClient, skipToken, useQuery } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { qk } from "@/api/queries";
+import { ChannelArchivedContext } from "@/features/channels/archived";
+import { type DmView, DmViewContext } from "@/features/dms/context";
+import { fromLatest, type Timeline } from "@/features/messages/timeline";
+import { updateTimeline } from "@/realtime/timelineCache";
+import { stubEditorDom } from "../../../test/domStubs";
+import { dmChannelOf } from "../../../test/dms";
+import { AGENT, CH, msg, uid, USER } from "../../../test/fixtures";
+import { authorsClient, DEV, ME_USER, OWNER_PERSON, renderWithClient } from "../../../test/messages";
+import { channelOf, json } from "../../../test/shellApi";
+import { MessageItem } from "./MessageItem";
+
+// 메시지 수정·삭제(스펙 5.6, 계획 Task 6) — 메뉴의 권한 표시·그 자리 편집·삭제 확인·흔적 줄
+
+const MIA = uid(12);
+const MIA_PERSON: Person = { ...OWNER_PERSON, id: MIA, handle: "mia", displayName: "미아", role: "member" };
+const asMember = (qc: QueryClient) =>
+  qc.setQueryData(qk.me, { ...ME_USER, user: { ...ME_USER.user, id: MIA, handle: "mia" }, role: "member" });
+
+/** 그 글을 타임라인 캐시에서 읽어 그린다 — 뮤테이션이 고친 캐시가 화면에 오는지 본다 */
+function Live({ id }: { id: string }) {
+  const m = useQuery<Timeline, Error, Message | undefined>({
+    queryKey: qk.timeline(CH, CH),
+    queryFn: skipToken,
+    select: (t) => t.items.find((x) => x.id === id),
+  }).data;
+  return m ? <MessageItem message={m} head /> : null;
+}
+
+function renderLive(m: Message, qc: QueryClient = client()) {
+  updateTimeline(qc, CH, CH, (t) => fromLatest(t, [m], false));
+  return renderWithClient(<Live id={m.id} />, qc);
+}
+
+const client = () => authorsClient([DEV], [OWNER_PERSON, MIA_PERSON]);
+
+let restore: () => void;
+let user: ReturnType<typeof userEvent.setup>;
+let requests: { method: string; url: string; body: unknown }[];
+let reply: (method: string, url: string, body: unknown) => Response;
+beforeEach(() => {
+  restore = stubEditorDom();
+  user = userEvent.setup();
+  requests = [];
+  reply = () => json(404, { code: "NOT_FOUND", message: "x" });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+      requests.push({ method, url: String(input), body });
+      return reply(method, String(input), body);
+    }),
+  );
+});
+afterEach(() => {
+  restore();
+  vi.unstubAllGlobals();
+});
+
+const menuButton = () => screen.queryByRole("button", { name: "더보기" });
+/** jsdom 에서는 Radix 메뉴를 키보드로 연다(작성기 이름 메뉴 시험과 같은 꼴) */
+async function openMenu(): Promise<HTMLElement> {
+  (menuButton() as HTMLElement).focus();
+  await user.keyboard("{Enter}");
+  return screen.findByRole("menu");
+}
+async function menuItems(): Promise<string[]> {
+  const button = menuButton();
+  if (!button) return [];
+  const menu = await openMenu();
+  const items = within(menu)
+    .getAllByRole("menuitem")
+    .map((i) => i.textContent ?? "");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  return items;
+}
+const dmView = (kind: DmView["kind"], channel: Channel): DmView => ({ kind, channel, readOnly: null });
+const inDm = (view: DmView, ui: ReactElement) => (
+  <DmViewContext.Provider value={view}>{ui}</DmViewContext.Provider>
+);
+
+describe("메뉴 — 권한 표시", () => {
+  it("내 글에는 수정·삭제", async () => {
+    renderWithClient(<MessageItem message={msg(1)} head />, client());
+    expect(await menuItems()).toEqual(["수정", "삭제"]);
+  });
+
+  it("member 는 남의 글에 메뉴가 없다", () => {
+    const qc = client();
+    asMember(qc);
+    renderWithClient(<MessageItem message={msg(1)} head />, qc);
+    expect(menuButton()).toBeNull();
+  });
+
+  it("owner·admin 은 일반 채널의 남의 사람 글·에이전트 글에 삭제만", async () => {
+    const view = renderWithClient(<MessageItem message={msg(1, { authorId: MIA })} head />, client());
+    expect(await menuItems()).toEqual(["삭제"]);
+    view.rerender(
+      <MessageItem message={msg(2, { authorType: "agent", authorId: AGENT, runId: uid(101) })} head />,
+    );
+    expect(await menuItems()).toEqual(["삭제"]);
+  });
+
+  it("사람 DM·그룹 DM(direct)에서는 owner 도 남의 글에 메뉴가 없다 — 내 글은 수정·삭제", async () => {
+    const direct = dmView("direct", channelOf(CH, { kind: "direct" }));
+    const view = renderWithClient(
+      inDm(direct, <MessageItem message={msg(1, { authorId: MIA })} head />),
+      client(),
+    );
+    expect(menuButton()).toBeNull();
+    view.rerender(inDm(direct, <MessageItem message={msg(2)} head />));
+    expect(await menuItems()).toEqual(["수정", "삭제"]);
+  });
+
+  it("에이전트 DM 의 주인은 에이전트 글을 지울 수 있다 — 주인이 아니면 없다", async () => {
+    const agentMsg = msg(1, { authorType: "agent", authorId: AGENT, runId: uid(101) });
+    const qc = client();
+    const mine = dmView("dm", dmChannelOf(CH, USER, AGENT));
+    const view = renderWithClient(inDm(mine, <MessageItem message={agentMsg} head />), qc);
+    expect(await menuItems()).toEqual(["삭제"]);
+    view.rerender(inDm(dmView("dm", dmChannelOf(CH, MIA, AGENT)), <MessageItem message={agentMsg} head />));
+    expect(menuButton()).toBeNull();
+  });
+
+  it("카드·시스템·자동화·위임 글(서브세션 앵커 포함)에는 메뉴가 없다", () => {
+    const view = renderWithClient(
+      <MessageItem
+        message={msg(1, {
+          authorType: "agent",
+          authorId: AGENT,
+          components: ComponentsV1.parse({
+            id: "cmp_1",
+            blocks: [{ type: "actions", items: [{ type: "button", id: "ok", label: "확인" }] }],
+          }),
+        })}
+        head
+      />,
+      client(),
+    );
+    expect(menuButton()).toBeNull();
+    for (const m of [
+      msg(2, { kind: "system", authorType: "system", authorId: undefined, systemMeta: { kind: "info" } }),
+      msg(3, { authorType: "automation", authorId: uid(77) }),
+      msg(4, {
+        authorType: "agent",
+        authorId: AGENT,
+        delegation: { status: "gathering", total: 1, finished: 0 },
+      }),
+      msg(5, {
+        authorType: "agent",
+        authorId: AGENT,
+        delegation: { status: "gathering", total: 1, finished: 0, subsessions: true },
+      }),
+    ]) {
+      view.rerender(<MessageItem message={m} head />);
+      expect(menuButton()).toBeNull();
+    }
+  });
+
+  it("보관한 채널에서는 내 글에도 메뉴가 없다", () => {
+    renderWithClient(
+      <ChannelArchivedContext.Provider value>
+        <MessageItem message={msg(1)} head />
+      </ChannelArchivedContext.Provider>,
+      client(),
+    );
+    expect(menuButton()).toBeNull();
+  });
+});
+
+describe("수정", () => {
+  it("수정 → 본문을 고쳐 Enter → PATCH(멘션은 토큰 그대로) → 그 자리에 새 본문과 (수정됨)", async () => {
+    const m = msg(1, { bodyMd: `<@a:${AGENT}> 보고 부탁` });
+    reply = (method, _url, body) =>
+      method === "PATCH"
+        ? json(200, {
+            message: {
+              ...m,
+              bodyMd: (body as { bodyMd: string }).bodyMd,
+              editedAt: "2027-01-15T09:00:00.000Z",
+            },
+          })
+        : json(404, { code: "NOT_FOUND", message: "x" });
+    renderLive(m);
+    await user.click(within(await openMenu()).getByRole("menuitem", { name: "수정" }));
+    const box = await screen.findByRole("textbox", { name: "메시지 수정" });
+    expect(box).toHaveTextContent("@dev 보고 부탁");
+    await waitFor(() => expect(box).toHaveFocus());
+    await user.keyboard(" 지금{Enter}");
+
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "메시지 수정" })).toBeNull());
+    expect(requests.filter((r) => r.method === "PATCH")).toEqual([
+      { method: "PATCH", url: `/api/v1/messages/${m.id}`, body: { bodyMd: `<@a:${AGENT}> 보고 부탁 지금` } },
+    ]);
+    expect(screen.getByText(/보고 부탁 지금/)).toBeInTheDocument();
+    expect(screen.getByText("(수정됨)")).toBeInTheDocument();
+  });
+
+  it("Esc 는 요청 없이 취소하고 원래 본문으로", async () => {
+    renderLive(msg(1, { bodyMd: "원래 본문" }));
+    await user.click(within(await openMenu()).getByRole("menuitem", { name: "수정" }));
+    const box = await screen.findByRole("textbox", { name: "메시지 수정" });
+    await waitFor(() => expect(box).toHaveFocus());
+    await user.keyboard(" 덧붙임{Escape}");
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "메시지 수정" })).toBeNull());
+    expect(requests.filter((r) => r.method !== "GET")).toEqual([]);
+    expect(screen.getByText("원래 본문")).toBeInTheDocument();
+  });
+
+  it("서버가 VALIDATION 으로 거절하면 편집 칸을 남기고 그 문구를 보인다", async () => {
+    reply = (method) =>
+      method === "PATCH"
+        ? json(400, { code: "VALIDATION", message: "본문이 비었습니다" })
+        : json(404, { code: "NOT_FOUND", message: "x" });
+    renderLive(msg(1, { bodyMd: "글" }));
+    await user.click(within(await openMenu()).getByRole("menuitem", { name: "수정" }));
+    const box = await screen.findByRole("textbox", { name: "메시지 수정" });
+    await waitFor(() => expect(box).toHaveFocus());
+    await user.keyboard(" 더{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("본문이 비었습니다");
+    expect(screen.getByRole("textbox", { name: "메시지 수정" })).toBeInTheDocument();
+  });
+});
+
+describe("삭제", () => {
+  it("삭제 → 확인 대화상자 → DELETE → 「삭제된 메시지입니다」 흔적 줄", async () => {
+    const m = msg(1, { bodyMd: "지울 글", reactions: [{ emoji: "👍", count: 1, userIds: [USER] }] });
+    reply = (method) =>
+      method === "DELETE"
+        ? json(200, {
+            message: { ...m, bodyMd: "", reactions: [], deletedAt: "2027-01-15T09:00:00.000Z" },
+          })
+        : json(404, { code: "NOT_FOUND", message: "x" });
+    renderLive(m);
+    await user.click(within(await openMenu()).getByRole("menuitem", { name: "삭제" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(requests.filter((r) => r.method === "DELETE")).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "삭제" }));
+
+    expect(await screen.findByText("삭제된 메시지입니다")).toBeInTheDocument();
+    expect(requests.filter((r) => r.method === "DELETE").map((r) => r.url)).toEqual([
+      `/api/v1/messages/${m.id}`,
+    ]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText("지울 글")).toBeNull();
+  });
+});
+
+describe("지운 글 렌더", () => {
+  const deleted = (over: Partial<Message> = {}) =>
+    msg(1, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z", ...over });
+
+  it("작성자·시각과 흐린 「삭제된 메시지입니다」 — 메뉴·반응·링크·답글 단추 없음", () => {
+    renderWithClient(<MessageItem message={deleted()} head />, client());
+    expect(screen.getByText("삭제된 메시지입니다")).toBeInTheDocument();
+    expect(screen.getByText("주인")).toBeInTheDocument();
+    for (const name of ["더보기", "반응 추가", "링크 복사", "스레드에서 답하기"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByRole("link", { name: "스레드에서 답하기" })).toBeNull();
+  });
+
+  it("답글이 남은 루트는 스레드 칩이 남는다", () => {
+    renderWithClient(
+      <MessageItem
+        message={deleted({
+          threadSummary: { count: 2, lastAt: "2027-01-15T09:00:00.000Z", agentIds: [] },
+        })}
+        head
+      />,
+      client(),
+    );
+    expect(screen.getByText("삭제된 메시지입니다")).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="thread-chip"]')).not.toBeNull();
+  });
+
+  it("에이전트 DM 에서 지운 에이전트 답도 흔적 줄이다", () => {
+    act(() => {
+      renderWithClient(
+        inDm(
+          dmView("dm", dmChannelOf(CH, USER, AGENT)),
+          <MessageItem message={deleted({ authorType: "agent", authorId: AGENT, runId: uid(101) })} head />,
+        ),
+        client(),
+      );
+    });
+    expect(screen.getByText("삭제된 메시지입니다")).toBeInTheDocument();
+  });
+});

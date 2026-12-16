@@ -73,6 +73,15 @@ describe("ReplyBundle", () => {
     expect(screen.getByText(/둘째 줄/)).toBeInTheDocument();
   });
 
+  it("접힌 줄의 첫 답이 지운 글이면 미리보기는 「삭제된 메시지입니다」", () => {
+    draw([
+      root,
+      reply(2, AGENT, RA, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" }),
+      reply(3, FIN, RB),
+    ]);
+    expect(lane("dev")).toHaveTextContent("삭제된 메시지입니다");
+  });
+
   it("누를 수 있는 카드가 든 줄은 펼친 채, 소비된 카드면 접힘", () => {
     const live = reply(2, AGENT, RA, {
       components: CARD,

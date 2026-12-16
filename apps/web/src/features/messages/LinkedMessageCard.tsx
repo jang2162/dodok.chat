@@ -4,6 +4,7 @@ import { XIcon } from "lucide-react";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { useLinkedMessage } from "./messageLink";
 import { previewOf } from "./bundles";
+import { DELETED_MESSAGE_TEXT } from "./useMessageMutations";
 import { useAuthors } from "./useAuthors";
 
 const TIME = new Intl.DateTimeFormat("ko-KR", {
@@ -32,7 +33,8 @@ export function LinkedMessageCard({ messageId, onDismiss }: { messageId: string;
     ...(message.threadRootId === undefined ? [] : ["스레드"]),
     TIME.format(new Date(message.createdAt)),
   ].join(" · ");
-  const preview = previewOf(message.bodyMd, mention, 2);
+  // 지운 글은 흔적 줄의 말 그대로(메시지 수정·삭제 스펙 5.5 「메시지 링크」)
+  const preview = message.deletedAt ? DELETED_MESSAGE_TEXT : previewOf(message.bodyMd, mention, 2);
   const open = () => {
     void navigate({
       href: messageLinkPath({

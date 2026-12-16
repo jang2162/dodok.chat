@@ -117,6 +117,22 @@ describe("보낸 글의 인용 카드", () => {
     expect(router.state.location.search).not.toHaveProperty("m");
   });
 
+  it("지운 글을 가리키면 미리보기 자리에 「삭제된 메시지입니다」(메시지 수정·삭제 스펙 5.5)", async () => {
+    const target: Message = {
+      ...msg(80, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" }),
+      authorId: ME.user.id,
+    };
+    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    renderRoute(`/c/${CH}/s/${CH}`, withLinkPost(`이거 봐 [글](${linkTo(target)}).`));
+    const [card] = await waitFor(() => {
+      const found = cards();
+      expect(found).toHaveLength(1);
+      return found;
+    });
+    expect(card).toHaveTextContent("삭제된 메시지입니다");
+    expect(card).toHaveAccessibleName("링크한 메시지 — 주인: 삭제된 메시지입니다");
+  });
+
   it("보는 사람이 못 읽는 메시지(404)면 카드 없이 링크 글만", async () => {
     const hidden = msg(70);
     const qc = withLinkPost(`비밀 ${linkTo(hidden)}`);
