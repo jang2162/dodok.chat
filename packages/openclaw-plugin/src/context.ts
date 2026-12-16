@@ -4,6 +4,7 @@ import {
   formatGroupDmLine,
   formatHeaderTime,
   formatLinkedMessages,
+  formatMessageChanges,
   formatParticipantLabel,
   formatReactionFacts,
   formatSessionInviteLine,
@@ -59,6 +60,13 @@ export function formatInboundContext(d: InboundDeliver, opts: { continuing?: boo
   // 트리거 글이 링크한 메시지(메시지 링크 스펙) — 대화·스레드 블록 다음, 반응 앞. 본문은 들여써 `---` 줄로 읽히지 않는다
   const linked = formatLinkedMessages(d.context.linkedMessages ?? [], hhmm);
   if (linked !== null) lines.push(linked);
+  // 지난 턴 뒤 고쳐지거나 지워진 글(메시지 수정·삭제 스펙 5.4) — 반응 앞. 러너 턴 사실(buildTurnFacts)과 같은 shared 함수라 문구가 같다
+  const messageChanges = formatMessageChanges(
+    d.context.messageChanges ?? [],
+    d.context.messageChangesOmitted,
+    hhmm,
+  );
+  if (messageChanges !== null) lines.push(messageChanges);
   const reactionFacts = formatReactionFacts(d.context.reactions ?? [], d.context.reactionsOmitted);
   if (reactionFacts) lines.push(reactionFacts);
   lines.push("---");

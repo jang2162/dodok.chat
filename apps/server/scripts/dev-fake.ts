@@ -45,7 +45,8 @@
  * `DEV_FAKE_GROUP_TEXT` + 대본 답).
  * 씨앗 첨부(파일함 계획 태스크 5) — 씨앗 채널 새 세션의 owner 글에 PNG 둘과 PDF 하나(`DEV_FAKE_CHANNEL_FILES`), mia ↔ dev DM 의 mia 글에
  * PNG 하나(`DEV_FAKE_DM_FILE` — owner 의 파일함에 없어야 하는 것). 사람 업로드와 같은 `uploadAttachment` 로 올려 그 글에 묶는다.
- * 인바운드 로그 줄(`dev:fake inbound reactions`)은 스레드 소식 수(`threadUpdates` — 대화 세션 런만, 그 밖은 0)와 DM 런이면 헤더의 DM 줄(`dm`)을, 그룹 DM 런이면 그룹 DM 줄(`groupDm`)을, 늘 세션 줄
+ * 인바운드 로그 줄(`dev:fake inbound reactions`)은 스레드 소식 수(`threadUpdates` — 대화 세션 런만, 그 밖은 0)와 고쳐지거나 지워진 글 수
+ * (`messageChanges` — 그 세션이 이미 받은 글을 고치거나 지운 뒤 다음 런에 1 이상, 그다음 런에는 0)와 DM 런이면 헤더의 DM 줄(`dm`)을, 그룹 DM 런이면 그룹 DM 줄(`groupDm`)을, 늘 세션 줄
  * (`session`)을 싣는다. DM 주인이 그 에이전트 Gateway 의 주인인 DM 런(owner ↔ 사무실·집 에이전트)이면 `chatType: "direct"` 도.
  */
 import {
@@ -596,11 +597,14 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
 ];
 /** runner 훅이 어댑터의 붙은 러너 수가 바뀌기를 기다리는 상한 */
 const RUNNER_HOOK_TIMEOUT_MS = 5_000;
-/** 스레드를 모르는 옛 플러그인의 hello — 스레드 멘션은 PLUGIN_OUTDATED 로 끝나고 스레드 소식도 받지 않는다. 그보다 뒤의 outOfScope 도 모른다 */
+/**
+ * 스레드를 모르는 옛 플러그인의 hello — 스레드 멘션은 PLUGIN_OUTDATED 로 끝나고 스레드 소식도 받지 않는다. 그보다 뒤의 outOfScope·
+ * messageChanges(고쳐지거나 지워진 글)도 모른다
+ */
 const OLD_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
   ...FAKE_PLUGIN_HELLO,
   capabilities: FAKE_PLUGIN_HELLO.capabilities.filter(
-    (cap) => cap !== "threads" && cap !== "threadUpdates" && cap !== "outOfScope",
+    (cap) => cap !== "threads" && cap !== "threadUpdates" && cap !== "outOfScope" && cap !== "messageChanges",
   ),
 });
 /**
@@ -1525,6 +1529,12 @@ function logInboundReactions(app: App, connection: string, d: InboundDeliver): v
       threadUpdates: (d.context.threadUpdates ?? []).length,
       threadUpdateRoots: (d.context.threadUpdates ?? []).map((u) => `${u.rootId} +${u.newReplies}`),
       threadUpdatesOmitted: d.context.threadUpdatesOmitted,
+      // 고쳐지거나 지워진 글(메시지 수정·삭제 스펙 5.4) — 실린 수. 0 이 「그다음 런에는 없음」의 증거다. 하나마다 `<kind> @<작성자> <글 id>`
+      messageChanges: (d.context.messageChanges ?? []).length,
+      messageChangeItems: (d.context.messageChanges ?? []).map(
+        (c) => `${c.kind} @${c.author.handle} ${c.messageId}`,
+      ),
+      messageChangesOmitted: d.context.messageChangesOmitted,
       // 헤더에 실릴 줄 — 가짜 플러그인·러너는 헤더를 만들지 않으므로 같은 shared 함수로 그 줄을 찍는다(DM 런만 dm, 그룹 DM 런만 groupDm)
       ...(d.dm ? { dm: formatDmLine(d.dm.ownerHandle, d.context.participants) } : {}),
       ...(d.groupDm ? { groupDm: formatGroupDmLine() } : {}),
