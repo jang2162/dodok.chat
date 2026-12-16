@@ -438,7 +438,8 @@ export function MessageItem({
         className={cn(
           "min-w-0 flex-1",
           head && "pt-1",
-          head ||
+          !head &&
+            !editing &&
             touchGutter(
               Number(replyable) +
                 Number(pickable) +
@@ -510,16 +511,17 @@ export function MessageItem({
           <ThreadChip message={message} summary={message.threadSummary} />
         )}
       </div>
-      {pickable && (
+      {/* 고치는 동안에는 칸 위에 뜨는 동작 단추를 모두 걷는다 — 좁은 화면(hover:none)에서는 늘 보여 편집 칸의 글을 가린다 */}
+      {pickable && !editing && (
         <ReactionPicker
           className={ACTION_SLOT[Number(replyable)]}
           onPick={(e) => setReaction(message.id, e, true)}
         />
       )}
-      {linkable && (
+      {linkable && !editing && (
         <CopyLinkButton message={message} className={ACTION_SLOT[Number(replyable) + Number(pickable)]} />
       )}
-      {subsessionable && (
+      {subsessionable && !editing && (
         <OpenSubsessionButton
           message={message}
           className={ACTION_SLOT[Number(replyable) + Number(pickable) + Number(linkable)]}
@@ -536,7 +538,7 @@ export function MessageItem({
           }
         />
       )}
-      {replyable && <ReplyInThread message={message} />}
+      {replyable && !editing && <ReplyInThread message={message} />}
     </article>
   );
 }

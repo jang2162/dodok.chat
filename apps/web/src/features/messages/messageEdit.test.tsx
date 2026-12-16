@@ -215,6 +215,16 @@ describe("수정", () => {
     expect(screen.getByText("원래 본문")).toBeInTheDocument();
   });
 
+  it("고치는 동안에는 반응·링크·답글 단추가 편집 칸 위에 뜨지 않는다", async () => {
+    renderLive(msg(1, { bodyMd: "글" }));
+    expect(screen.getByRole("button", { name: "링크 복사" })).toBeInTheDocument();
+    await user.click(within(await openMenu()).getByRole("menuitem", { name: "수정" }));
+    await screen.findByRole("textbox", { name: "메시지 수정" });
+    for (const name of ["반응 추가", "링크 복사", "스레드에서 답하기"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
   it("서버가 VALIDATION 으로 거절하면 편집 칸을 남기고 그 문구를 보인다", async () => {
     reply = (method) =>
       method === "PATCH"

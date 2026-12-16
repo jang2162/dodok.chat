@@ -152,12 +152,15 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
         <p id={hintId} className="mr-auto text-xs text-muted-foreground">
           Enter 저장 · Shift+Enter 줄바꿈 · Esc 취소
         </p>
-        <Button size="sm" variant="ghost" onClick={() => live.current.cancel()} disabled={edit.isPending}>
-          취소
-        </Button>
-        <Button size="sm" onClick={() => live.current.save()} disabled={edit.isPending}>
-          저장
-        </Button>
+        {/* 좁은 화면에서 안내가 줄을 차지해도 두 단추는 한 줄에 붙어 다닌다 */}
+        <div className="ml-auto flex gap-2">
+          <Button size="sm" variant="ghost" onClick={() => live.current.cancel()} disabled={edit.isPending}>
+            취소
+          </Button>
+          <Button size="sm" onClick={() => live.current.save()} disabled={edit.isPending}>
+            저장
+          </Button>
+        </div>
       </div>
     </div>
   );
