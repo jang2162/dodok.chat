@@ -118,6 +118,24 @@ describe("제어 서비스", () => {
       ]);
     });
 
+    it("read_messages — 지운 글은 본문 자리에 「(삭제된 메시지)」 한 줄", async () => {
+      const { channel } = openRun(app, owner);
+      const conversationId = channelConversation(app.db, channel.id);
+      const gone = createUserMessage(app.db, app.bus, {
+        conversationId,
+        authorId: owner,
+        bodyMd: "지울 비밀 글",
+        clientMsgId: `del-${channel.id}`,
+      });
+      const res = await app.fastify.inject({ method: "DELETE", url: `/api/v1/messages/${gone.id}`, headers });
+      expect(res.statusCode, res.body).toBe(200);
+      const page = expectOk(await call(pat(owner), "read_messages", { conversationId })) as {
+        messages: Array<{ id: string; text: string }>;
+      };
+      expect(page.messages.find((m) => m.id === gone.id)?.text).toBe("(삭제된 메시지)");
+      expect(JSON.stringify(page)).not.toContain("지울 비밀 글");
+    });
+
     it("read_messages — 채널에도 보낸 스레드 답글은 루트 목록에 섞지 않는다(에이전트 문맥 불변)", async () => {
       const { channel } = openRun(app, owner);
       const conversationId = channelConversation(app.db, channel.id);

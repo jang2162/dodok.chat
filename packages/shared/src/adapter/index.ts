@@ -185,7 +185,7 @@ export interface AgentAdapter {
   supports(
     providerAgentId: string,
     connectionId: ConnectionId | null,
-    capability: "threads" | "commands" | "threadUpdates",
+    capability: "threads" | "commands" | "threadUpdates" | "messageChanges",
   ): boolean;
   /** ok:false 는 throw AdapterError(code) */
   send(input: InboundDeliver, opts: SendOptions): Promise<AdapterSendResult>;

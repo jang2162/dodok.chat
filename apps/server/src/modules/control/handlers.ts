@@ -96,6 +96,7 @@ import { getConversation, getReadableConversation } from "../conversations/store
 import { listPeople } from "../members/people";
 import { getThreadRoot, listMessages, withThreadSummaries } from "../messages/service";
 import { assertNotDm } from "../dms/service";
+import { DELETED_MESSAGE_TEXT } from "../runs/context";
 import { getRun, getRunInWorkspace } from "../runs/store";
 import type { SubsessionService } from "../subsessions/service";
 import { type HandleOf, readableMentions } from "../search/readable";
@@ -305,7 +306,8 @@ function readable(handleOf: HandleOf, message: Message) {
     seq: message.seq,
     author,
     authorType: message.authorType,
-    text: readableMentions(message.bodyMd, handleOf),
+    // 지운 글은 흔적 한 줄(메시지 수정·삭제 스펙 3 반목표 — 본문은 이미 비어 있다)
+    text: message.deletedAt === undefined ? readableMentions(message.bodyMd, handleOf) : DELETED_MESSAGE_TEXT,
     ...(message.attachments.length === 0 ? {} : { attachments: message.attachments.map((a) => a.name) }),
     ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
     ...(message.threadSummary === undefined ? {} : { replyCount: message.threadSummary.count }),

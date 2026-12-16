@@ -627,6 +627,32 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     expect(JSON.stringify(wire.events)).not.toContain("비밀추론");
   });
 
+  it("링크한 답글의 루트가 지워졌으면 linkedMessages 의 root 는 「(삭제된 메시지)」", async () => {
+    const { channel, conversationId } = newChannel();
+    const agent = newAgent();
+    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    const root = post(conversationId, mia.id, "지울 루트 본문");
+    const replyMsg = post(conversationId, mia.id, "남은 답글", { threadRootId: root.id });
+    expect((await del(root.id, mia.headers)).statusCode).toBe(200);
+    const link = `${ORIGIN}${messageLinkPath({ channelId: channel.id, conversationId, messageId: replyMsg.id })}`;
+    const trigger = post(conversationId, mia.id, `이거 봐 ${link}`);
+    const r = insertRun(app.db, {
+      channelId: channel.id,
+      conversationId,
+      agentId: agent.id,
+      triggerKind: "mention",
+      triggerMessageId: trigger.id,
+      rootMessageId: trigger.id,
+      relayDepth: 0,
+      sessionKey: `k:${++n}`,
+      requestedBy: mia.id,
+      createdAt: new Date(),
+    });
+    const [linked] = linkedMessagesFor(app.db, { run: r, text: trigger.bodyMd, origin: ORIGIN });
+    expect(linked?.messageId).toBe(replyMsg.id);
+    expect(linked?.root?.text).toBe("(삭제된 메시지)");
+  });
+
   it("링크한 글이 지워지면 에이전트의 linkedMessages 에서 빠진다", async () => {
     const { channel, conversationId } = newChannel();
     const agent = newAgent();

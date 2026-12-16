@@ -590,6 +590,14 @@ describe("러너 여러 대", () => {
     expect(h.adapter.supports("coder", null, "threadUpdates")).toBe(true);
   });
 
+  it("supports: messageChanges 도 러너가 알리지 않아도 true — 고쳐지거나 지워진 글은 서버가 만드는 턴 사실에 실린다", async () => {
+    const h = await setup();
+    const b = await h.runner(TOKEN_B);
+    await b.hello({ capabilities: ["interrupt"] });
+    expect(h.adapter.supports("writer", RUNNER_B_CONNECTION, "messageChanges")).toBe(true);
+    expect(h.adapter.supports("coder", null, "messageChanges")).toBe(true);
+  });
+
   it("supports: 그 에이전트를 가진 러너가 없으면 true — 옛 러너로 닫지 않고 send 가 ADAPTER_UNAVAILABLE 로 닫게", async () => {
     const h = await setup();
     expect(h.adapter.supports("coder", RUNNER_A_CONNECTION, "threads")).toBe(true);
@@ -819,6 +827,36 @@ describe("send", () => {
     const oldStart = r.runStarts.find((s) => s.deliver.runId === seoul.runId);
     expect(oldStart?.turnFacts).toContain("  [00:02] @mia: 이미 제출됐어요");
     expect(oldStart?.turnFacts).not.toContain("[09:02]");
+  });
+
+  it("context.messageChanges 가 있으면 turnFacts 에 「고쳐지거나 지워진 글」 블록이 실린다", async () => {
+    const h = await setup();
+    const r = await readyRunner(h);
+    const base = deliver();
+    const messageChanges = [
+      {
+        messageId: randomUUID(),
+        kind: "edited" as const,
+        author: { handle: "mia" },
+        ts: "2026-09-27T00:05:00.000Z",
+        text: "고친 본문",
+      },
+      {
+        messageId: randomUUID(),
+        kind: "deleted" as const,
+        author: { handle: "coder" },
+        by: { handle: "owner" },
+        ts: "2026-09-27T00:06:00.000Z",
+      },
+    ];
+    const withChanges = { ...base, context: { ...base.context, messageChanges, messageChangesOmitted: 2 } };
+    await h.adapter.send(withChanges, { connectionId: RUNNER_A_CONNECTION, providerSessionId: SESSION_ID });
+    await until(() => r.runStarts.some((s) => s.deliver.runId === withChanges.runId), "run.start");
+    const facts = r.runStarts.find((s) => s.deliver.runId === withChanges.runId)?.turnFacts ?? "";
+    expect(facts).toContain("고쳐지거나 지워진 글:");
+    expect(facts).toContain("[00:05] @mia 글을 고침: 고친 본문");
+    expect(facts).toContain("[00:06] @coder 글을 @owner 이 지움");
+    expect(facts).toContain("(그 밖에 2건)");
   });
 
   it("능력 headerTimeZone 이 있는 러너에는 워크스페이스 시간대(context.timeZone)로 스레드 소식 시각을 찍는다", async () => {

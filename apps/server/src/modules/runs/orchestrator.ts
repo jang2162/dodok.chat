@@ -50,6 +50,11 @@ import {
   runErrorMessages,
 } from "../messages/service";
 import type { ApprovalsService } from "../approvals/service";
+import {
+  advanceMessageChangesCursor,
+  type PendingMessageChanges,
+  pendingMessageChangesFor,
+} from "../messages/changes";
 import { advanceReactionCursor, type PendingReactions, pendingReactionsFor } from "../reactions/service";
 import {
   advanceThreadRepliesCursor,
@@ -326,6 +331,19 @@ function withThreadUpdates(inbound: InboundDeliver, pending: PendingThreadUpdate
       ...inbound.context,
       threadUpdates: pending.updates,
       ...(pending.omitted === undefined ? {} : { threadUpdatesOmitted: pending.omitted }),
+    },
+  };
+}
+
+/** 아직 안 알린 고쳐지거나 지워진 글을 인바운드 맥락에 싣는다 — 없으면 그대로(키를 만들지 않는다) */
+function withMessageChanges(inbound: InboundDeliver, pending: PendingMessageChanges): InboundDeliver {
+  if (pending.changes.length === 0) return inbound;
+  return {
+    ...inbound,
+    context: {
+      ...inbound.context,
+      messageChanges: pending.changes,
+      ...(pending.omitted === undefined ? {} : { messageChangesOmitted: pending.omitted }),
     },
   };
 }
@@ -1091,9 +1109,26 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
               since: threadUpdatesSince.since,
             });
       // 전달 커서도 갱신 판정 뒤에 다시 읽는다 — 새 세션으로 열었으면 비어 있어 받는 쪽이 최근 대화를 전부 싣는다
-      const delivered = withDeliveredUpTo(built, getSessionRow(db, session.id)?.deliveredUpTo ?? null);
+      const deliveredUpTo = getSessionRow(db, session.id)?.deliveredUpTo ?? null;
+      const delivered = withDeliveredUpTo(built, deliveredUpTo);
+      // 고쳐지거나 지워진 글(메시지 수정·삭제 스펙 5.4) — 스레드 소식과 같은 판정: 그 연결이 messageChanges 를 알렸을 때만 고르고 커서를
+      // 올린다. 옛 플러그인은 커서를 건드리지 않아 올린 뒤 첫 턴에 그동안 쌓인 것이 실린다. 다만 빈 커서(세션 행이 이 열보다 먼저 생겼거나
+      // 막 만들어짐)는 능력과 무관하게 받아들여지면 지금으로 채운다 — 반응 커서처럼 옛 것을 한꺼번에 싣지 않게
+      const editsSince = getSessionRow(db, session.id)?.editsSeenAt ?? null;
+      const messageChanges = supportsCapability(adapter, run.agentId, connectionId, "messageChanges")
+        ? pendingMessageChangesFor(db, {
+            conversationId: run.conversationId,
+            agentId: run.agentId,
+            threadRootId: run.threadRootId ?? null,
+            since: editsSince,
+            deliveredUpTo,
+            ...(run.triggerMessageId === undefined ? {} : { excludeMessageId: run.triggerMessageId }),
+          })
+        : undefined;
+      const withThreadFacts =
+        threadUpdates === undefined ? delivered : withThreadUpdates(delivered, threadUpdates);
       const withReactions = withReactionFacts(
-        threadUpdates === undefined ? delivered : withThreadUpdates(delivered, threadUpdates),
+        messageChanges === undefined ? withThreadFacts : withMessageChanges(withThreadFacts, messageChanges),
         reactions,
       );
       // 명령 런은 명령을 싣는다 — 받는 쪽이 머리말 없이 `/<name>[ <args>]` 만 넘긴다(에이전트 명령 스펙 5.3·5.4)
@@ -1171,6 +1206,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           threadUpdates.latestAt ?? (threadUpdatesSince.since === null ? now() : undefined);
         if (threadCursor !== undefined) advanceThreadRepliesCursor(db, session.id, threadCursor);
       }
+      // 고침·지움 커서도 같은 자리 — 실은 것(밀린 것까지)의 가장 늦은 시각. 전달 커서가 비었던 런(최근 대화를 새 본문으로 전부 실었다)과
+      // 빈 커서는 지금으로
+      const editsCursor =
+        messageChanges?.latestAt ??
+        (editsSince === null || (messageChanges !== undefined && deliveredUpTo === null) ? now() : undefined);
+      if (editsCursor !== undefined) advanceMessageChangesCursor(db, session.id, editsCursor);
       // 실제로 맡은 연결(판정 PG4) — 묶임 없는 러너 에이전트는 여기서 처음 정해진다. 제공자 런 id 는 연결 안에서만 유일하므로 한 번에 쓴다.
       // 보낸 연결(저장값 ?? 에이전트의 지금 연결)이 아니라 저장값과 견준다 — 기다리는 사이 에이전트가 묶이면 둘이 같아도 저장값은 비어 있다
       const patch: store.RunRowPatch = {};
@@ -1238,8 +1279,18 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     agentId: string,
     connectionId: string | null,
   ): boolean {
+    return supportsCapability(adapter, agentId, connectionId, "threadUpdates");
+  }
+
+  /** 그 에이전트를 맡은 쪽이 그 능력을 아는가 — 모르면(플러그인이 안 붙음·에이전트 행 없음) false */
+  function supportsCapability(
+    adapter: AgentAdapter,
+    agentId: string,
+    connectionId: string | null,
+    capability: "threadUpdates" | "messageChanges",
+  ): boolean {
     const providerAgentId = getAgent(db, agentId)?.providerAgentId;
-    return providerAgentId !== undefined && adapter.supports(providerAgentId, connectionId, "threadUpdates");
+    return providerAgentId !== undefined && adapter.supports(providerAgentId, connectionId, capability);
   }
 
   /** OpenClaw 연결에 지금 붙은 플러그인이 없어(또는 연결이 없어) 그 능력을 단정할 수 없다 — 러너는 어댑터 supports 가 가른다 */

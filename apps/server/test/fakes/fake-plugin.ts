@@ -106,6 +106,7 @@ export const FAKE_PLUGIN_HELLO: BridgeHello = BridgeHello.parse({
     "threads",
     "threadUpdates",
     "outOfScope",
+    "messageChanges",
   ],
 });
 
