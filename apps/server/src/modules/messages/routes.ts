@@ -1,4 +1,4 @@
-import { Id } from "@dodok/shared";
+import { EditMessageBody, Id } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
@@ -6,10 +6,15 @@ import { authorizeRead } from "../../auth/policies";
 import { requirePolicy } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
 import type { Db } from "../../db/client";
+import type { ServerBus } from "../../realtime/bus";
 import { apiError } from "../../http/errors";
-import { parseParams, parseQuery } from "../../http/validate";
+import { parseBody, parseParams, parseQuery } from "../../http/validate";
+import { resetAutoTitleOf } from "../conversations/service";
 import { getReadableConversation } from "../conversations/store";
+import type { Orchestrator } from "../runs/orchestrator";
 import {
+  deleteMessage,
+  editMessage,
   getReadableMessage,
   getThreadRoot,
   hydrateForClient,
@@ -17,7 +22,13 @@ import {
   MESSAGE_PAGE_MAX,
 } from "./service";
 
-export type MessageRouteContext = { auth: Auth; db: Db; workspaceId: string };
+export type MessageRouteContext = {
+  auth: Auth;
+  db: Db;
+  bus: ServerBus;
+  workspaceId: string;
+  orchestrator: Pick<Orchestrator, "abort">;
+};
 
 const ConversationParams = z.object({ id: Id });
 const MessageParams = z.object({ id: Id });
@@ -92,4 +103,47 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
     if (!found) throw apiError("NOT_FOUND", "message not found");
     return { ...found, message: hydrateForClient(ctx.db, [found.message])[0] };
   });
+
+  /**
+   * 자기 글 고치기(메시지 수정·삭제 스펙 5.2) — 작성자 본인의 사람 글만. 못 읽으면 404 가 권한보다 먼저(워크스페이스 밖 글도 404), 거절
+   * 순서와 판정은 editMessage. 고친 글은 wire message.updated 로도 퍼진다
+   */
+  fastify.patch(
+    "/api/v1/messages/:id",
+    { preHandler: requirePolicy(ctx, authorizeRead) },
+    async (request) => {
+      const { id } = parseParams(MessageParams, request.params);
+      const { bodyMd } = parseBody(EditMessageBody, request.body);
+      const user = sessionUser(request);
+      if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
+        throw apiError("NOT_FOUND", "message not found");
+      return { message: editMessage(ctx.db, ctx.bus, { messageId: id, userId: user.id, bodyMd }) };
+    },
+  );
+
+  /**
+   * 글 지우기(메시지 수정·삭제 스펙 5.2) — 권한은 대화 종류마다(auth/message-access.ts canDeleteMessage). 못 읽으면 404 가 먼저, 판정·뒤처리는
+   * deleteMessage. 흔적 모양(본문·첨부·반응이 빈 글)으로 답하고 wire message.updated 로도 퍼진다
+   */
+  fastify.delete(
+    "/api/v1/messages/:id",
+    { preHandler: requirePolicy(ctx, authorizeRead) },
+    async (request) => {
+      const { id } = parseParams(MessageParams, request.params);
+      const user = sessionUser(request);
+      if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
+        throw apiError("NOT_FOUND", "message not found");
+      const message = await deleteMessage(
+        ctx.db,
+        ctx.bus,
+        {
+          abortRun: (runId) => ctx.orchestrator.abort(runId),
+          logger: request.log,
+          resetAutoTitle: resetAutoTitleOf,
+        },
+        { messageId: id, userId: user.id },
+      );
+      return { message };
+    },
+  );
 }

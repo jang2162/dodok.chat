@@ -19,9 +19,13 @@
 - **`.mcp.json` 에 `playwright-neo`(neo 의 CDP 에 붙는 Playwright MCP)를 넣어 두었다.** 저장소에 커밋되어 있어
   워커 세션도 같은 설정을 받는다. 포트는 `.mcp.json` 에 박혀 있어 neo 의 `ports.cdp` 와 다르면 붙지 않는다 — 그때는
   `playwright-core` 로 설정 파일의 포트에 직접 붙는다.
-- ⚠ **neo MCP 가 `no link to the browser yet` 를 되풀이하면 neo 설정의 `ports.cdp` 와 `~/Library/Application Support/BrowserClaw/DevToolsActivePort` 의 첫 줄(포트)을 비교한다.**
+- ⚠ **neo MCP 가 `no link to the browser yet` 를 되풀이하면 neo 설정의 `ports.cdp`, `~/Library/Application Support/BrowserClaw/DevToolsActivePort` 의 첫 줄(포트),
+  실제 neo 프로세스의 `--remote-debugging-port`(`ps -ax -o args | grep -o -- '--remote-debugging-port=[0-9][0-9]*'`) 셋을 비교한다** — 셋이 모두 다를 수 있다(2026-12-17 메시지 수정·삭제 배치 C 에서 9122·9222·9223).
   다르면 neo 를 다시 띄우는 것은 사람 몫이다(다른 워커가 쓰는 중일 수 있다). 그동안의 확인은 독립 Chromium(`playwright-core` 의 `chromium.launch`)에서
   웹 오리진으로 `POST /api/v1/auth/local` 을 보내 쿠키를 얻어 보고, 그 사실을 보고에 적는다.
+- **저장소에 `playwright-core` 가 없으면(지금 그렇다) 독립 브라우저 확인은 Playwright MCP(`plugin:playwright`)의 `browser_run_code_unsafe` 로 한다** —
+  그 안에서 `page` 를 그대로 쓰고, 둘째 계정은 같은 브라우저에서 `page.context().browser().newContext()` 로 띄운다. 로그인은 위와 같이 웹 오리진의 `POST /api/v1/auth/local`.
+  끝나면 `browser_close` 로 닫고, 작업 디렉터리에 생긴 `.playwright-mcp/` 로그 폴더를 지운다.
 - ⚠ **읽음(`conversation.read`)·presence 처럼 탭이 보일 때만 도는 동작은 neo 로 재지 않는다.** neo 의 탭은 백그라운드라 `visibilityState` 가 `hidden` 이고,
   `useReadAtEnd` 는 보이는 탭에서만 읽음을 보내므로 「안 나간다」 확인이 고치기 전 코드에서도 통과한다. 독립 헤드리스 Chromium(`playwright-core` 의
   `chromium.launch()`, 페이지가 `visible`)으로 보고 WebSocket `framesent` 로 센다.

@@ -2,6 +2,7 @@ import {
   formatReactionFacts,
   formatSubsessionLine,
   type InboundDeliver,
+  type InboundMessageChange,
   type InboundReaction,
   type InboundThreadUpdate,
 } from "@dodok/shared";
@@ -381,6 +382,68 @@ describe("formatInboundContext 스레드 소식", () => {
       },
     });
     expect(out).not.toContain("스레드 소식");
+  });
+});
+
+describe("formatInboundContext 고쳐지거나 지워진 글(메시지 수정·삭제 스펙 5.4)", () => {
+  const CHANGES: InboundMessageChange[] = [
+    {
+      messageId: "01a09fc9-d204-7551-89d6-38544d07a1dd",
+      kind: "edited",
+      author: { handle: "jang" },
+      ts: "2026-09-14T00:20:00Z",
+      text: "고친 본문",
+    },
+    {
+      messageId: "01a09fc9-d204-7551-89d6-38544d07a1de",
+      kind: "deleted",
+      author: { handle: "planner" },
+      by: { handle: "jang" },
+      ts: "2026-09-14T00:21:00Z",
+    },
+  ];
+  const REACTIONS: InboundReaction[] = [
+    {
+      messageId: "01a09fc9-d204-7551-89d6-38544d07a110",
+      excerpt: "재현 조건",
+      emoji: "👍",
+      by: "jang",
+      at: "2026-09-14T00:15:00Z",
+    },
+  ];
+
+  it("반응 줄 앞, `---` 앞에 「고쳐지거나 지워진 글」 블록 (Asia/Seoul 시각)", () => {
+    const lines = formatInboundContext(
+      seoul({
+        ...deliver,
+        context: {
+          ...deliver.context,
+          messageChanges: CHANGES,
+          messageChangesOmitted: 1,
+          reactions: REACTIONS,
+        },
+      }),
+    ).split("\n");
+    const block = [
+      "고쳐지거나 지워진 글:",
+      "[09:20] @jang 글을 고침: 고친 본문",
+      "[09:21] @planner 글을 @jang 이 지움",
+      "(그 밖에 1건)",
+    ];
+    const start = lines.indexOf(block[0] as string);
+    expect(start).toBeGreaterThan(0);
+    expect(lines.slice(start, start + block.length)).toEqual(block);
+    const facts = formatReactionFacts(REACTIONS).split("\n");
+    expect(lines.slice(start + block.length, start + block.length + facts.length)).toEqual(facts);
+    expect(lines.at(-1)).toBe("---");
+  });
+
+  it("없거나 빈 배열이면 헤더가 이전과 글자까지 같다", () => {
+    const base = formatInboundContext(seoul(deliver));
+    expect(
+      formatInboundContext(seoul({ ...deliver, context: { ...deliver.context, messageChanges: [] } })),
+    ).toBe(base);
+    expect(base).not.toContain("고쳐지거나 지워진 글");
   });
 });
 

@@ -2,13 +2,15 @@ import { findMessageLinks, type Message } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMe } from "@/api/queries";
-import { BotIcon, CornerDownRightIcon } from "lucide-react";
-import { type MouseEvent, type PointerEvent, type ReactNode, useMemo, useRef } from "react";
+import { BotIcon, CornerDownRightIcon, EllipsisIcon } from "lucide-react";
+import { type MouseEvent, type PointerEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { MessageActivity } from "@/features/activity/InlineActivity";
 import { MessageAttachments } from "@/features/attachments/MessageAttachments";
 import { insertMention } from "@/features/composer/insertMention";
 import { useLoadAutomationAuthors } from "@/features/automations/queries";
+import { formError } from "@/api/formErrors";
+import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { referencedAttachmentIds } from "@/features/attachments/resolve";
 import { Components } from "@/features/components/Components";
 import { DelegationStatus } from "./DelegationStatus";
@@ -32,9 +34,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { previewOf } from "./bundles";
 import { MessageBody } from "./MessageBody";
+import { MessageEditor } from "./MessageEditor";
 import { LinkedMessageCards } from "./LinkedMessageCard";
 import { CopyLinkButton } from "./messageLink";
 import { type Author, useAuthors } from "./useAuthors";
+import {
+  canDeleteInWeb,
+  canEditInWeb,
+  DELETED_MESSAGE_TEXT,
+  useMessageMutations,
+} from "./useMessageMutations";
 
 const TIME = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" });
 const FULL = new Intl.DateTimeFormat("ko-KR", { dateStyle: "full", timeStyle: "short" });
@@ -247,11 +256,12 @@ function AlsoInChannelLink({ message, rootId }: { message: Message; rootId: stri
 /**
  * 마우스 없는 기기(`hover: none`)에서는 동작 버튼이 늘 보여 머리 줄이 없는 이어진 메시지의 본문 첫 줄들 위에 뜬다 —
  * 그 조건에서만 본문 칸 오른쪽을 버튼 폭만큼 비운다(행 `px-4` 를 뺀 값: 버튼이 right-3 부터 28px·간격 8px 로 놓이므로 하나면 24px,
- * 둘이면 64px, 셋이면 96px, 넷이면 132px — 스레드 답하기·반응 추가·링크 복사·서브세션 열기). 버튼이 없으면 비우지 않는다.
+ * 둘이면 64px, 셋이면 96px, 넷이면 132px, 다섯이면 168px — 스레드 답하기·반응 추가·링크 복사·서브세션 열기·더보기). 버튼이 없으면 비우지 않는다.
  * 클래스는 Tailwind 가 읽도록 통째로 적는다.
  */
 function touchGutter(buttons: number): string | undefined {
-  if (buttons >= 4) return "[@media(hover:none)]:pr-33";
+  if (buttons >= 5) return "[@media(hover:none)]:pr-42";
+  if (buttons === 4) return "[@media(hover:none)]:pr-33";
   if (buttons === 3) return "[@media(hover:none)]:pr-24";
   if (buttons === 2) return "[@media(hover:none)]:pr-16";
   if (buttons === 1) return "[@media(hover:none)]:pr-6";
@@ -259,7 +269,74 @@ function touchGutter(buttons: number): string | undefined {
 }
 
 /** 동작 줄의 n 번째 버튼(오른쪽부터 0) 자리 — touchGutter 와 같은 간격. 클래스는 Tailwind 가 읽도록 통째로 적는다 */
-const ACTION_SLOT = ["right-3", "right-12", "right-21", "right-30"] as const;
+const ACTION_SLOT = ["right-3", "right-12", "right-21", "right-30", "right-39"] as const;
+
+/**
+ * 글 메뉴(메시지 수정·삭제 스펙 5.6) — 동작 줄의 「더보기」 단추 하나에 권한이 있는 것만: 「수정」(내 사람 글)·「삭제」. 삭제는 확인
+ * 대화상자를 거친다. VALIDATION·CONFLICT 는 대화상자 안에, 그 밖의 거절은 전역 토스트
+ */
+function MessageMenu({
+  message,
+  editable,
+  deletable,
+  onEdit,
+  className,
+}: {
+  message: Message;
+  editable: boolean;
+  deletable: boolean;
+  onEdit: () => void;
+  className?: string;
+}) {
+  const { remove } = useMessageMutations(message);
+  const [confirming, setConfirming] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            ref={trigger}
+            type="button"
+            aria-label="더보기"
+            title="더보기"
+            data-slot="message-menu"
+            className={cn(
+              "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
+              className,
+            )}
+          >
+            <EllipsisIcon className="size-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {editable && <DropdownMenuItem onSelect={onEdit}>수정</DropdownMenuItem>}
+          {deletable && (
+            <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}>
+              삭제
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={(open) => {
+          setConfirming(open);
+          if (!open) remove.reset();
+        }}
+        title="메시지 삭제"
+        description="삭제하면 되돌릴 수 없습니다. 이 자리에는 「삭제된 메시지입니다」만 남습니다."
+        confirmLabel="삭제"
+        pendingLabel="삭제 중…"
+        pending={remove.isPending}
+        destructive
+        returnFocus={trigger}
+        error={remove.isError ? formError(remove.error) : undefined}
+        onConfirm={() => remove.mutate(undefined, { onSuccess: () => setConfirming(false) })}
+      />
+    </>
+  );
+}
 
 /**
  * 사람·에이전트 메시지(스펙 5.3): 머리(아바타·이름·「AI」·시각) + 본문 + 첨부 + components 카드.
@@ -290,7 +367,9 @@ export function MessageItem({
   const ref = author.ref;
   const openAuthor = ref && openProfile ? () => openProfile(ref) : undefined;
   useLoadAutomationAuthors([message]);
-  const me = useMe().data?.user.id;
+  const meData = useMe().data;
+  const me = meData?.user.id;
+  const [editing, setEditing] = useState(false);
   // 보관한 채널·닫힌 세션은 반응을 달 수 없다(서버 409) — 칩은 읽기만
   const channelArchived = useChannelArchived();
   const closed = useConversationClosed();
@@ -315,18 +394,27 @@ export function MessageItem({
       : undefined;
   // 채널 타임라인의 루트도 스레드를 넘긴다 — 나란히 열린 스레드 패널의 같은 루트가 곧바로 바뀐다(연 적 없는 스레드면 updateThread 가 그냥 지나간다)
   const setReaction = useSetReaction(message.channelId, message.conversationId, threadRootOf(message));
+  // 지운 글(메시지 수정·삭제 스펙 5.6) — 작성자·시각과 흔적 한 줄만. 메뉴·반응·링크·답글 단추 없음(답글이 있으면 스레드 칩은 남는다)
+  const deleted = message.deletedAt !== undefined;
   // 시스템 메시지에는 달 수 없다(보내는 중 항목은 PendingItem 이라 여기에 오지 않는다)
-  const reactable = message.kind === "normal";
+  const reactable = message.kind === "normal" && !deleted;
   const pickable = reactable && !archived;
   // 링크 복사(메시지 링크 스펙 「복사 자리」) — 시스템 메시지는 가리킬 까닭이 없다
-  const linkable = message.kind === "normal";
+  const linkable = message.kind === "normal" && !deleted;
   // 서브세션 열기(서브세션 스펙 「열기 — 사람」) — 쓸 수 있는 세션의 보통 글에서. 에이전트 1:1 DM 은 맡길 다른 에이전트가 없다
   const subsessionable =
-    useSubsessionOpenable() && message.kind === "normal" && !archived && dm?.kind !== "dm";
+    useSubsessionOpenable() && message.kind === "normal" && !deleted && !archived && dm?.kind !== "dm";
+  // 글 메뉴(스펙 5.6) — 쓸 수 있는 자리에서 권한이 있는 것만. 서버가 정본이다
+  const editable = !archived && canEditInWeb(message, me);
+  const deletable = !archived && canDeleteInWeb(message, me ? { id: me, role: meData?.role } : undefined, dm);
+  const menuable = editable || deletable;
+  // 스레드 답하기 단추(오른쪽 끝) — 지운 글은 없다
+  const replyable = !noThreads && !deleted;
   // 본문의 같은 앱 메시지 링크 — 본문 아래 인용 카드(메시지 링크 스펙, 최대 3). 보는 사람이 못 읽는 것은 카드가 그리지 않는다
   const linkedIds = useMemo(
-    () => (message.kind === "normal" ? findMessageLinks(message.bodyMd, window.location.origin) : []),
-    [message.kind, message.bodyMd],
+    () =>
+      message.kind === "normal" && !deleted ? findMessageLinks(message.bodyMd, window.location.origin) : [],
+    [message.kind, message.bodyMd, deleted],
   );
   return (
     <article
@@ -350,8 +438,15 @@ export function MessageItem({
         className={cn(
           "min-w-0 flex-1",
           head && "pt-1",
-          head ||
-            touchGutter(Number(!noThreads) + Number(pickable) + Number(linkable) + Number(subsessionable)),
+          !head &&
+            !editing &&
+            touchGutter(
+              Number(replyable) +
+                Number(pickable) +
+                Number(linkable) +
+                Number(subsessionable) +
+                Number(menuable),
+            ),
         )}
       >
         {alsoRootId !== undefined && <AlsoInChannelLink message={message} rootId={alsoRootId} />}
@@ -371,55 +466,79 @@ export function MessageItem({
         {!head && inThread && message.alsoInChannel && (
           <span className="text-xs text-muted-foreground">채널에도 보냄</span>
         )}
-        {/* 에이전트 답의 활동(스펙 「모양」) — 요약 줄만, 이벤트는 펼칠 때 */}
-        {activity && message.authorType === "agent" && message.runId !== undefined && (
-          <MessageActivity runId={message.runId} />
-        )}
-        {message.bodyMd !== "" && (
-          <SubsessionAnchor message={message}>
-            <MessageBody bodyMd={message.bodyMd} />
-          </SubsessionAnchor>
-        )}
-        {message.editedAt && <span className="text-xs text-muted-foreground">(수정됨)</span>}
-        {/* 위임 글(에이전트 글이 다른 에이전트를 부름)의 모아 받기 상태 — 위임자는 이 글의 작성자 */}
-        {message.delegation && (
-          <DelegationStatus
-            delegation={message.delegation}
-            delegatorHandle={author.handle ?? "?"}
-            startedAt={message.createdAt}
-            gather={archived ? undefined : message}
-          />
-        )}
-        <LinkedMessageCards ids={linkedIds} className="my-1 flex flex-col gap-1.5" />
-        <MessageAttachments
-          attachments={message.attachments}
-          exclude={referencedAttachmentIds(message.components, message.attachments)}
-        />
-        <Components message={message} />
-        {reactable && me && (
-          <ReactionChips message={message} me={me} onToggle={(e, on) => setReaction(message.id, e, on)} />
+        {deleted ? (
+          <p className="text-sm text-muted-foreground italic">{DELETED_MESSAGE_TEXT}</p>
+        ) : (
+          <>
+            {/* 에이전트 답의 활동(스펙 「모양」) — 요약 줄만, 이벤트는 펼칠 때 */}
+            {activity && message.authorType === "agent" && message.runId !== undefined && (
+              <MessageActivity runId={message.runId} />
+            )}
+            {editing ? (
+              <MessageEditor message={message} onDone={() => setEditing(false)} />
+            ) : (
+              <>
+                {message.bodyMd !== "" && (
+                  <SubsessionAnchor message={message}>
+                    <MessageBody bodyMd={message.bodyMd} />
+                  </SubsessionAnchor>
+                )}
+                {message.editedAt && <span className="text-xs text-muted-foreground">(수정됨)</span>}
+              </>
+            )}
+            {/* 위임 글(에이전트 글이 다른 에이전트를 부름)의 모아 받기 상태 — 위임자는 이 글의 작성자 */}
+            {message.delegation && (
+              <DelegationStatus
+                delegation={message.delegation}
+                delegatorHandle={author.handle ?? "?"}
+                startedAt={message.createdAt}
+                gather={archived ? undefined : message}
+              />
+            )}
+            <LinkedMessageCards ids={linkedIds} className="my-1 flex flex-col gap-1.5" />
+            <MessageAttachments
+              attachments={message.attachments}
+              exclude={referencedAttachmentIds(message.components, message.attachments)}
+            />
+            <Components message={message} />
+            {reactable && me && (
+              <ReactionChips message={message} me={me} onToggle={(e, on) => setReaction(message.id, e, on)} />
+            )}
+          </>
         )}
         {/* 답글이 없어도 그 스레드에 진행 중 런이 있으면 칩이 뜬다 — 그릴지는 칩이 정한다 */}
         {!noThreads && message.threadRootId === undefined && (
           <ThreadChip message={message} summary={message.threadSummary} />
         )}
       </div>
-      {pickable && (
+      {/* 고치는 동안에는 칸 위에 뜨는 동작 단추를 모두 걷는다 — 좁은 화면(hover:none)에서는 늘 보여 편집 칸의 글을 가린다 */}
+      {pickable && !editing && (
         <ReactionPicker
-          className={ACTION_SLOT[Number(!noThreads)]}
+          className={ACTION_SLOT[Number(replyable)]}
           onPick={(e) => setReaction(message.id, e, true)}
         />
       )}
-      {linkable && (
-        <CopyLinkButton message={message} className={ACTION_SLOT[Number(!noThreads) + Number(pickable)]} />
+      {linkable && !editing && (
+        <CopyLinkButton message={message} className={ACTION_SLOT[Number(replyable) + Number(pickable)]} />
       )}
-      {subsessionable && (
+      {subsessionable && !editing && (
         <OpenSubsessionButton
           message={message}
-          className={ACTION_SLOT[Number(!noThreads) + Number(pickable) + Number(linkable)]}
+          className={ACTION_SLOT[Number(replyable) + Number(pickable) + Number(linkable)]}
         />
       )}
-      {!noThreads && <ReplyInThread message={message} />}
+      {menuable && !editing && (
+        <MessageMenu
+          message={message}
+          editable={editable}
+          deletable={deletable}
+          onEdit={() => setEditing(true)}
+          className={
+            ACTION_SLOT[Number(replyable) + Number(pickable) + Number(linkable) + Number(subsessionable)]
+          }
+        />
+      )}
+      {replyable && !editing && <ReplyInThread message={message} />}
     </article>
   );
 }

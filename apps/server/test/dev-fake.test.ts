@@ -2990,7 +2990,14 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
     expect(sent.ok).toBe(true);
     await replied;
     const line = info.mock.calls.find((c) => c[1] === "dev:fake inbound reactions")?.[0] as
-      | { dm?: string; session?: string; participants?: string[]; sender?: string; threadUpdates?: number }
+      | {
+          dm?: string;
+          session?: string;
+          participants?: string[];
+          sender?: string;
+          threadUpdates?: number;
+          messageChanges?: number;
+        }
       | undefined;
     expect(line).toMatchObject({
       dm: "다이렉트 메시지: @mia 님과 1:1",
@@ -2998,6 +3005,8 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
       sender: "user:mia",
       // 1:1 에이전트 DM 에는 스레드가 없어 스레드 소식이 늘 0 — 줄에는 수가 실린다
       threadUpdates: 0,
+      // 고친·지운 글이 없으면 0 — 줄에는 수가 실린다
+      messageChanges: 0,
     });
     expect([...(line?.participants ?? [])].sort()).toEqual(["dev", "mia"]);
     // mia 는 사무실 Gateway 의 주인이 아니다 — direct 가 아니다(MEMORY.md 가 실리지 않는다)

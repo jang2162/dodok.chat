@@ -1,11 +1,13 @@
 import type { Message } from "@dodok/shared";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
 import { useJumpStore } from "@/features/messages/jumpTarget";
 import { emptyTimeline, type Timeline } from "@/features/messages/timeline";
+import { attachHandlers } from "@/realtime/handlers";
+import { createSubscriptions } from "@/realtime/subscriptions";
 import { setChannelSeq } from "@/realtime/timelineCache";
 import { useWireStatus } from "@/realtime/wire";
 import { stubEditorDom } from "../../../test/domStubs";
@@ -15,6 +17,7 @@ import { DEV } from "../../../test/messages";
 import { stubScrollLayout } from "../../../test/scrollLayout";
 import { channelOf, json, ME, renderRoute, shellGet } from "../../../test/shellApi";
 import type { LinkedMessageView } from "./messageLink";
+import { applyMessageResult } from "./useMessageMutations";
 
 const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
 vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
@@ -115,6 +118,69 @@ describe("보낸 글의 인용 카드", () => {
       expect(screen.getByText("본문 80").closest("[data-index]")).toHaveAttribute("data-highlighted", "true"),
     );
     expect(router.state.location.search).not.toHaveProperty("m");
+  });
+
+  it("지운 글을 가리키면 미리보기 자리에 「삭제된 메시지입니다」(메시지 수정·삭제 스펙 5.5)", async () => {
+    const target: Message = {
+      ...msg(80, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" }),
+      authorId: ME.user.id,
+    };
+    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    renderRoute(`/c/${CH}/s/${CH}`, withLinkPost(`이거 봐 [글](${linkTo(target)}).`));
+    const [card] = await waitFor(() => {
+      const found = cards();
+      expect(found).toHaveLength(1);
+      return found;
+    });
+    expect(card).toHaveTextContent("삭제된 메시지입니다");
+    expect(card).toHaveAccessibleName("링크한 메시지 — 주인: 삭제된 메시지입니다");
+  });
+
+  it("카드를 띄운 뒤 그 글이 고쳐지거나 지워지면(wire message.updated) 카드가 새 본문·「삭제된 메시지입니다」로 바뀐다 — 다시 받지 않는다", async () => {
+    const target: Message = { ...msg(80, { bodyMd: "옛 본문 첫 줄\n옛 둘째 줄" }), authorId: ME.user.id };
+    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    const qc = withLinkPost(`이거 봐 ${linkTo(target)}`);
+    const fake = createFakeSocket();
+    fake.onAck("channel.unsubscribe", () => ({ ok: true, data: null }));
+    const subscriptions = createSubscriptions({ socket: fake.wire, queryClient: qc });
+    const detach = attachHandlers(fake.wire, {
+      queryClient: qc,
+      subscriptions,
+      onUnauthorized: () => {},
+      notify: { currentChannelId: () => CH, currentConversationId: () => CH, openActivity: () => {} },
+    });
+    restore.push(detach);
+    renderRoute(`/c/${CH}/s/${CH}`, qc);
+    await waitFor(() => expect(cards()[0]).toHaveTextContent("옛 본문 첫 줄"));
+    const fetched = () =>
+      fetchMock.mock.calls.filter((c) => String(c[0]) === `/api/v1/messages/${target.id}`).length;
+    expect(fetched()).toBe(1);
+
+    act(() =>
+      fake.serverEmit("message.updated", {
+        message: { ...target, bodyMd: "고친 본문", editedAt: "2027-01-15T09:00:00.000Z" },
+      }),
+    );
+    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지 — 주인: 고친 본문"));
+
+    act(() =>
+      fake.serverEmit("message.updated", {
+        message: { ...target, bodyMd: "", deletedAt: "2027-01-15T09:01:00.000Z" },
+      }),
+    );
+    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지 — 주인: 삭제된 메시지입니다"));
+    expect(cards()[0]).not.toHaveTextContent("옛 본문");
+    expect(fetched()).toBe(1);
+  });
+
+  it("이 탭에서 지운 글(DELETE 응답 — applyMessageResult)도 그 자리의 카드를 「삭제된 메시지입니다」로", async () => {
+    const target: Message = { ...msg(80, { bodyMd: "옛 본문" }), authorId: ME.user.id };
+    routes.set(`/api/v1/messages/${target.id}`, () => json(200, viewOf(target)));
+    const qc = withLinkPost(`이거 봐 ${linkTo(target)}`);
+    renderRoute(`/c/${CH}/s/${CH}`, qc);
+    await waitFor(() => expect(cards()[0]).toHaveTextContent("옛 본문"));
+    act(() => applyMessageResult(qc, { ...target, bodyMd: "", deletedAt: "2027-01-15T09:01:00.000Z" }));
+    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지 — 주인: 삭제된 메시지입니다"));
   });
 
   it("보는 사람이 못 읽는 메시지(404)면 카드 없이 링크 글만", async () => {

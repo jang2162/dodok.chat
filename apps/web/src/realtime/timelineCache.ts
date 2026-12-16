@@ -143,6 +143,18 @@ export function staleChannelCaches(qc: QueryClient, channelId: string): void {
 }
 
 /**
+ * 다시 붙었다 — 끊긴 사이 고치거나 지운 글(seq 가 바뀌지 않아 이어 받기에 실리지 않는다 — 메시지 수정·삭제 A 리뷰 I3)을 메우려고, 모든 채널의
+ * 세션 타임라인 가운데 보고 있지 않은 것(관찰자 없음)과 스레드 캐시를 낡은 것으로 둔다. 보고 있지 않은 것은 열 때 다시 받고, 열린 스레드 패널은
+ * 곧바로 다시 받는다. 보고 있는 세션 타임라인은 건드리지 않는다 — 재구독의 `refreshWatched` 가 최신 한 쪽의 가진 글을 갈아 끼운다(다시 받으면
+ * 위로 올려 둔 옛 쪽을 잃는다). 새 세션 창은 받을 것이 없다
+ */
+export function staleUnwatchedCaches(qc: QueryClient): void {
+  const predicate = (q: Query) => !isNewWindow(q) && q.getObserversCount() === 0;
+  void qc.invalidateQueries({ queryKey: ["timeline"], predicate }).catch(() => undefined);
+  void qc.invalidateQueries({ queryKey: qk.threadsAll }).catch(() => undefined);
+}
+
+/**
  * 그 채널에서 지금 보고 있는(관찰자가 있는) 세션 타임라인의 세션 id — 새 세션 창은 뺀다(받을 것이 없다). 재구독이 그 세션의 최신 한
  * 쪽으로 가진 메시지를 갈아 끼울 때 쓴다(`subscriptions` 의 `refreshWatched`)
  */

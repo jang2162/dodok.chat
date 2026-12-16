@@ -1460,9 +1460,10 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
 
     // 러너 능력(threads 등)은 그 에이전트가 묶인 러너 토큰의 연결이 hello 로 알린 것. 러너가 없으면 오케스트레이터가 옛 러너로
     // 닫지 않고 send 가 ADAPTER_UNAVAILABLE 로 닫게 true. 스레드 소식은 서버가 만드는 턴 사실(buildTurnFacts)에 실려 옛 러너도
-    // 받으므로 늘 true(스레드 소식 T5)
+    // 받으므로 늘 true(스레드 소식 T5). 고쳐지거나 지워진 글도 같은 턴 사실에 실려 늘 true(메시지 수정·삭제 스펙 5.4)
     supports: (_providerAgentId, connectionId, capability) =>
       capability === "threadUpdates" ||
+      capability === "messageChanges" ||
       ((connectionId === null ? undefined : registry.byToken(connectionId))?.capabilities.includes(
         capability,
       ) ??
@@ -1549,6 +1550,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
           thread: input.threadId !== undefined,
           threadUpdates: input.context.threadUpdates,
           threadUpdatesOmitted: input.context.threadUpdatesOmitted,
+          messageChanges: input.context.messageChanges,
+          messageChangesOmitted: input.context.messageChangesOmitted,
           // 옛 러너(능력 headerTimeZone 없음)는 본문을 UTC 로 그린다 — 턴 사실도 UTC 로 둬 한 턴 안에서 시간대가 섞이지 않게
           ...(input.context.timeZone === undefined || !runner.capabilities.includes("headerTimeZone")
             ? {}

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { useBundleExpansion } from "./bundleExpansion";
 import { type Bundle, type BundleLane, laneKey, previewOf } from "./bundles";
+import { DELETED_MESSAGE_TEXT } from "./useMessageMutations";
 import { MessageItem } from "./MessageItem";
 import { SystemCard } from "./SystemCard";
 import { useAuthors } from "./useAuthors";
@@ -188,7 +189,8 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
   );
   const running = isRunning(lane.status);
   const first = messages[0];
-  const preview = first ? previewOf(first.bodyMd, mention) : "";
+  // 지운 답은 흔적 줄의 말 그대로(메시지 수정·삭제 스펙 결정 3)
+  const preview = first ? (first.deletedAt ? DELETED_MESSAGE_TEXT : previewOf(first.bodyMd, mention)) : "";
   const handle = me.handle ?? "?";
   const statusText = lane.waitingBelow
     ? WAITING_BELOW

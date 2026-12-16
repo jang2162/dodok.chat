@@ -2,7 +2,7 @@ import type { Message, Run, RunStatus } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agents, channels, componentInteractions } from "../src/db/schema.sqlite";
+import { agents, channels, componentInteractions, messages } from "../src/db/schema.sqlite";
 import { buildResultText, type ResultMember } from "../src/modules/delegations/result";
 import {
   createDelegationService,
@@ -239,6 +239,25 @@ describe("delegation service", () => {
     t.end(t.svc, getRun(t.db, d.wakeRunId!)!);
     expect(getDelegation(t.db, m.id)?.status).toBe("done");
     expect(getDelegation(t.db, m.id)?.closedAt).not.toBeNull();
+  });
+
+  it("구성원의 마지막 답이 지워졌으면 결과 본문은 「(삭제된 메시지)」", async () => {
+    const t = setup();
+    const ra = t.run(t.A);
+    const { runs } = t.delegate(t.svc, ra, [t.B]);
+    t.end(t.svc, ra);
+    const [rb] = runs as [Run];
+    const answer = t.say(t.B, rb, "지울 보고");
+    t.db
+      .update(messages)
+      .set({ bodyMd: "", deletedAt: new Date(), deletedBy: t.seed.userId })
+      .where(eq(messages.id, answer.id))
+      .run();
+    t.end(t.svc, rb);
+    await flush();
+    const text = t.calls[0]!.trigger.gather.text;
+    expect(text).toContain("- @fin · 끝남\n(삭제된 메시지)");
+    expect(text).not.toContain("지울 보고");
   });
 
   it("does not wake while a member is still running", async () => {

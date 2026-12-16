@@ -587,6 +587,8 @@ export const Message = z.object({
   externalId: z.string().max(128).optional(), // 브리지 outboundId
   createdAt: IsoDateTime,
   editedAt: IsoDateTime.optional(),
+  /** 지운 글(메시지 수정·삭제 스펙 5.1) — 지운 글은 본문·첨부·반응이 빈 모양으로만 나간다(작성자·시각만). 옛 서버는 싣지 않는다 */
+  deletedAt: IsoDateTime.optional(),
 });
 export type Message = z.infer<typeof Message>;
 

@@ -15,6 +15,7 @@ import {
   type InboundThreadUpdate,
 } from "../bridge";
 import type { RunnerBotDefinition } from "../domain";
+import { formatMessageChanges, type InboundMessageChange } from "../messages/changes";
 import { formatLinkedMessages } from "../messages/links";
 import { formatReactionFacts } from "../reactions";
 import { formatThreadUpdates } from "../thread-updates";
@@ -227,6 +228,9 @@ export function buildTurnFacts(input: {
   /** 대화 세션 런만 — `InboundContext.threadUpdates` */
   threadUpdates?: readonly InboundThreadUpdate[];
   threadUpdatesOmitted?: number;
+  /** `InboundContext.messageChanges` — 고쳐지거나 지워진 글 */
+  messageChanges?: readonly InboundMessageChange[];
+  messageChangesOmitted?: number;
   /** 스레드 소식 시각의 시간대 — `InboundContext.timeZone`. 없으면 UTC. 어느 시간대인지는 renderRunnerPrompt 의 `시각 기준:` 줄이 밝힌다 */
   timeZone?: string;
 }): string {
@@ -258,6 +262,10 @@ export function buildTurnFacts(input: {
     formatHeaderTime(iso, input.timeZone),
   );
   if (threadFacts) lines.push(threadFacts);
+  const changeFacts = formatMessageChanges(input.messageChanges ?? [], input.messageChangesOmitted, (iso) =>
+    formatHeaderTime(iso, input.timeZone),
+  );
+  if (changeFacts !== null) lines.push(changeFacts);
   const reactionFacts = formatReactionFacts(input.reactions ?? [], input.reactionsOmitted);
   if (reactionFacts) lines.push(reactionFacts);
   return lines.join("\n");

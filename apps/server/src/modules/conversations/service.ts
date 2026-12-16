@@ -1,9 +1,9 @@
 import { type Conversation, type ConversationList, SUBSESSION_MAX_DEPTH, type TeamRole } from "@dodok/shared";
-import { and, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { authorizeConversationCreate } from "../../auth/policies";
 import type { Db, DbOrTx } from "../../db/client";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
-import { conversations, users } from "../../db/schema.sqlite";
+import { conversations, messages, users } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
@@ -40,6 +40,41 @@ export function autoTitle(bodyMd: string, handleOf: HandleOf): string {
     .join("")
     .trim();
   return title === "" ? EMPTY_TITLE : title;
+}
+
+/**
+ * 지운 글이 그 세션 자동 제목의 출처면 제목을 글이 없는 새 세션의 기본값(「새 세션」)으로 되돌린다(메시지 수정·삭제 스펙 5.5 — 지운 글의
+ * 앞부분이 제목으로 남지 않게). 출처는 본 세션(서브세션 제목은 brief 에서 짓는다) 가운데 제목이 아직 auto 이고 지운 글이 그 대화의 첫
+ * 최상위 글일 때다 — 자동 제목은 그 대화를 만든 첫 글로 짓는다(resolveSendConversation). 사람이 지은 제목은 건드리지 않는다. 바꿨으면
+ * 대화를 돌려준다(이벤트는 부르는 쪽이 커밋 뒤에). messages/service.ts deleteMessage 가 트랜잭션 안에서 부른다
+ */
+export function resetAutoTitleOf(
+  tx: DbOrTx,
+  message: { id: string; conversationId: string },
+): Conversation | undefined {
+  const current = tx.select().from(conversations).where(eq(conversations.id, message.conversationId)).get();
+  if (
+    !current ||
+    current.titleSource !== "auto" ||
+    current.parentConversationId !== null ||
+    current.title === EMPTY_TITLE
+  )
+    return undefined;
+  const first = tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.conversationId, current.id), isNull(messages.threadRootId)))
+    .orderBy(asc(messages.seq))
+    .limit(1)
+    .get();
+  if (first?.id !== message.id) return undefined;
+  const row = tx
+    .update(conversations)
+    .set({ title: EMPTY_TITLE })
+    .where(eq(conversations.id, current.id))
+    .returning()
+    .get();
+  return row && hydrateSubsession(tx, rowToConversation(row));
 }
 
 export type ResolveSendInput = {

@@ -18,13 +18,17 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { z } from "zod";
-import { type ChannelReader, readerSql } from "../../auth/channel-access";
+import { assertChannelReadable, type ChannelReader, readerSql } from "../../auth/channel-access";
+import { canDeleteMessage, canEditMessage } from "../../auth/message-access";
 import type { Db, DbOrTx } from "../../db/client";
 import {
+  attachments,
   automations,
   channels,
   componentInteractions,
   conversations,
+  delegations,
+  messageReactions,
   messages,
   runs,
 } from "../../db/schema.sqlite";
@@ -38,6 +42,7 @@ import {
   type UploadedBy,
 } from "../attachments/service";
 import {
+  assertChannelWritable,
   getChannel,
   joinChannelIfAbsent,
   listMembers,
@@ -52,6 +57,7 @@ import {
 import { assertConversationWritable, getConversation, touchConversation } from "../conversations/store";
 import { delegationSummaries } from "../delegations/summary";
 import { directMentions } from "../directs/service";
+import { assertDmWritable } from "../dms/service";
 import { withReactions } from "../reactions/service";
 import { allocateSeq } from "./seq";
 
@@ -98,6 +104,31 @@ function dmMentions(
   if (invitedAgentIds(tx, key.conversationId).length === 0) return plainInDm(text);
   const agentsOnly = sessionParticipants(tx, key).filter((p) => p.type === "agent");
   return directMentions(text, agentsOnly, workspaceHandles(tx, { channelId: key.channelId }));
+}
+
+/**
+ * 사람 글의 본문·멘션 — 대화 종류마다 토큰화한다(일반 채널은 세션 참여자 + 채널 밖 워크스페이스 사람, direct 는 그 대화 참여자, 에이전트 DM
+ * 은 dmMentions). 보내기와 고치기가 같이 쓴다 — 고친 글의 멘션도 보낸 글과 같은 규칙으로 센다
+ */
+function userMentions(
+  tx: DbOrTx,
+  key: { channelId: string; conversationId: string },
+  text: string,
+): { bodyMd: string; mentions: { users: string[]; agents: string[] } } {
+  const kind = channelKind(tx, key.channelId);
+  if (kind === "channel")
+    return tokenize(
+      text,
+      userSessionParticipants(tx, key),
+      workspaceHandles(tx, { channelId: key.channelId }),
+    );
+  if (kind === "direct")
+    return directMentions(
+      text,
+      sessionParticipants(tx, key),
+      workspaceHandles(tx, { channelId: key.channelId }),
+    );
+  return dmMentions(tx, key, text);
 }
 
 /** listMessages 한 페이지 상한 */
@@ -276,6 +307,7 @@ export function rowToMessage(row: MessageRow): Message {
       externalId: row.externalId ?? undefined,
       createdAt: row.createdAt.toISOString(),
       editedAt: row.editedAt?.toISOString(),
+      deletedAt: row.deletedAt?.toISOString(),
     },
     "message",
   );
@@ -529,7 +561,7 @@ export function threadSummaryOf(db: DbOrTx, rootId: string): ThreadSummary | und
 type ThreadRootAuthor = { id: string; authorType: string; authorId?: string | undefined };
 
 /**
- * (루트, 작성자)별로 묶은 한 번의 질의를 루트별로 합친다. count 는 시스템 메시지를 포함한 모든 답글,
+ * (루트, 작성자)별로 묶은 한 번의 질의를 루트별로 합친다. count 는 시스템 메시지를 포함한 모든 답글(지운 답글은 뺀다),
  * agentIds 는 가장 최근에 답한 에이전트부터 최대 10. channel_id 조건은 (channel_id, thread_root_id, seq) 인덱스를 타려고 둔다.
  * participants 는 사람·에이전트 답글 작성자를 최근 순으로, 답글을 안 쓴 루트 작성자는 맨 뒤 — 루트 작성자는 호출자가 이미 가진
  * 루트에서 받는다(질의를 늘리지 않게).
@@ -550,7 +582,14 @@ function summarizeThreads(
       lastSeq: sql<number>`max(${messages.seq})`,
     })
     .from(messages)
-    .where(and(eq(messages.channelId, channelId), inArray(messages.threadRootId, rootIds)))
+    .where(
+      and(
+        eq(messages.channelId, channelId),
+        inArray(messages.threadRootId, rootIds),
+        // 지운 답글은 세지 않는다(메시지 수정·삭제 스펙 5.5) — 참여자·마지막 시각에서도 빠진다
+        isNull(messages.deletedAt),
+      ),
+    )
     .groupBy(messages.threadRootId, messages.authorType, messages.authorId)
     .all();
   const byRoot = new Map<string, typeof rows>();
@@ -638,20 +677,11 @@ export function sendUserMessage(
     });
     const kind = channelKind(tx, channelId);
     const message = storeMessage(tx, conversation, input.threadRootId, () => {
-      const { bodyMd, mentions } =
-        kind === "channel"
-          ? tokenize(
-              input.bodyMd,
-              userSessionParticipants(tx, { channelId, conversationId: conversation.id }),
-              workspaceHandles(tx, { channelId }),
-            )
-          : kind === "direct"
-            ? directMentions(
-                input.bodyMd,
-                sessionParticipants(tx, { channelId, conversationId: conversation.id }),
-                workspaceHandles(tx, { channelId }),
-              )
-            : dmMentions(tx, { channelId, conversationId: conversation.id }, input.bodyMd);
+      const { bodyMd, mentions } = userMentions(
+        tx,
+        { channelId, conversationId: conversation.id },
+        input.bodyMd,
+      );
       const alsoInChannel = resolveAlsoInChannel({
         requested: input.alsoInChannel,
         threadRootId: input.threadRootId,
@@ -708,6 +738,182 @@ export function sendUserMessage(
     created: result.created,
     ...(result.newConversation ? { conversation: result.newConversation } : {}),
   };
+}
+
+export type EditMessageInput = { messageId: string; userId: string; bodyMd: string };
+
+/**
+ * 고치고 지울 수 있는 글인가 — 컴포넌트 카드(components 가 있는 글)·시스템 글은 고치기·지우기 모두 VALIDATION(스펙 결정 6). 승인·확인
+ * 카드, 위임·서브세션 상태 글, run_error 카드처럼 상태가 걸린 글이 짝을 잃지 않게
+ */
+function assertChangeable(message: Message): void {
+  if (message.kind !== "normal" || message.components !== undefined)
+    throw apiError("VALIDATION", "카드·시스템 글은 고치거나 지울 수 없다");
+}
+
+/**
+ * 고치기·지우기의 쓰기 판정 — 보내기(wire message.send)와 같은 거절: 보관한 채널 CHANNEL_ARCHIVED → 읽기 전용 DM DM_READ_ONLY → 닫힌 세션
+ * CONVERSATION_CLOSED. 관리자도 같다(보관은 「그대로 얼린다」 — 스펙 5.2)
+ */
+function assertMessageWritable(tx: DbOrTx, message: Message): void {
+  const channel = assertChannelWritable(tx, message.channelId);
+  assertDmWritable(tx, channel);
+  assertConversationWritable(tx, message.conversationId);
+}
+
+/**
+ * 읽을 수 있는 메시지 한 행과 그 채널 — 없거나 못 읽으면 NOT_FOUND(남의 DM 의 글도 없는 글과 같다). 고치기·지우기가 권한보다 먼저 부른다
+ */
+function readableForChange(
+  tx: DbOrTx,
+  messageId: string,
+  userId: string,
+): { message: Message; channel: { id: string; kind: string; dmOwnerId: string | null } } {
+  const row = tx.select().from(messages).where(eq(messages.id, messageId)).get();
+  const channel =
+    row &&
+    tx
+      .select({ id: channels.id, kind: channels.kind, dmOwnerId: channels.dmOwnerId })
+      .from(channels)
+      .where(eq(channels.id, row.channelId))
+      .get();
+  if (!row || !channel) throw apiError("NOT_FOUND", "message not found");
+  assertChannelReadable(tx, channel, userId);
+  return { message: rowToMessage(row), channel };
+}
+
+/**
+ * 사람이 자기 글을 고친다(메시지 수정·삭제 스펙 5.1~5.3). 거절 순서: NOT_FOUND(못 읽음) → VALIDATION(카드·시스템, 사람 글이 아님) →
+ * CONFLICT(지운 글) → FORBIDDEN(작성자 아님) → 보내기의 쓰기 판정 → VALIDATION(첨부가 없는 글의 빈 본문 — 보내기와 같은 규칙). 본문·멘션
+ * (보내기와 같은 규칙으로 다시 센다)·edited_at 을 바꾸고 커밋 뒤 message.updated. 고치기는 런·알림·채널 참여를 만들지 않는다(스펙 2.1 —
+ * 라우터를 부르지 않고 message.created 도 내지 않는다). 검색 색인은 FTS 트리거(messages_fts_au)가 따라간다. 클라이언트 모양으로 돌려준다
+ */
+export function editMessage(db: Db, bus: ServerBus, input: EditMessageInput): Message {
+  const updated = db.transaction((tx) => {
+    const { message } = readableForChange(tx, input.messageId, input.userId);
+    assertChangeable(message);
+    if (message.authorType !== "user") throw apiError("VALIDATION", "사람이 쓴 글만 고칠 수 있다");
+    if (message.deletedAt !== undefined) throw apiError("CONFLICT", "지운 글은 고칠 수 없다");
+    if (!canEditMessage(message, input.userId)) throw apiError("FORBIDDEN", "자기 글만 고칠 수 있다");
+    assertMessageWritable(tx, message);
+    if (input.bodyMd.trim() === "" && message.attachments.length === 0)
+      throw apiError("VALIDATION", "본문이나 첨부 중 하나는 있어야 한다", { field: "bodyMd" });
+    const { bodyMd, mentions } = userMentions(
+      tx,
+      { channelId: message.channelId, conversationId: message.conversationId },
+      input.bodyMd,
+    );
+    const row = tx
+      .update(messages)
+      .set({ bodyMd, mentions, editedAt: new Date() })
+      .where(eq(messages.id, message.id))
+      .returning()
+      .get();
+    if (!row) throw apiError("NOT_FOUND", "message not found");
+    return rowToMessage(row);
+  });
+  bus.emit("message.updated", { message: updated });
+  return hydrateForClient(db, [updated])[0] ?? updated;
+}
+
+export type DeleteMessageInput = { messageId: string; userId: string };
+export type DeleteMessageDeps = {
+  /** 사람 「중지」와 같은 길(orchestrator.abort) — 트리거 글이 지워진 줄 선 런을 닫는다 */
+  abortRun(runId: string): Promise<void>;
+  /** 줄 선 런 하나를 닫다 실패하면 남긴다 — 지우기는 이미 커밋됐으니 나머지 런을 계속 닫는다 */
+  logger: { error(obj: object, msg: string): void };
+  /**
+   * 지운 글이 그 세션 자동 제목의 출처면 제목을 기본값으로 되돌리고 바뀐 대화를 돌려준다(conversations/service.ts resetAutoTitleOf).
+   * 지우기 트랜잭션 안에서 부른다. conversations/service 가 이 모듈을 가져오므로 끼워 넣는다(보내기의 PickConversation 과 같은 까닭)
+   */
+  resetAutoTitle(tx: DbOrTx, message: Message): Conversation | undefined;
+};
+
+/**
+ * 글을 지운다(메시지 수정·삭제 스펙 결정 2·3·6, 5.1). 거절 순서: NOT_FOUND(못 읽음) → VALIDATION(카드·시스템·위임 글·서브세션을 연 글,
+ * 사람·에이전트 글이 아님) → CONFLICT(이미 지움) → FORBIDDEN(canDeleteMessage) → 보내기의 쓰기 판정. 행은 흔적으로 남기고(스레드 답글·흔적 줄이 기댄다) 한
+ * 트랜잭션에서 deleted_at·deleted_by·빈 본문·빈 멘션·빈 첨부 칸을 쓰고 첨부 행과 반응 행을 지운다 — 블롭은 기존 정리 작업이 「어느 첨부 행도
+ * 안 가리키는 블롭」으로 치운다. 검색 색인은 FTS 트리거가 빈 본문으로 갈아 끼운다. 커밋 뒤 message.updated(답글이면 새 요약을 실은 루트도),
+ * 그다음 그 글이 부른 줄 선 런을 닫는다 — 지운 지시를 실행하지 않게(하나가 실패해도 남기고 나머지를 닫는다). 이미 도는 런은 그대로 둔다.
+ * 지운 글이 세션 자동 제목의 출처면 같은 트랜잭션에서 제목을 기본값으로 되돌리고 conversation.updated(스펙 5.5). 흔적 모양(클라이언트
+ * 모양)으로 돌려준다
+ */
+export async function deleteMessage(
+  db: Db,
+  bus: ServerBus,
+  deps: DeleteMessageDeps,
+  input: DeleteMessageInput,
+): Promise<Message> {
+  const result = db.transaction((tx) => {
+    const { message, channel } = readableForChange(tx, input.messageId, input.userId);
+    assertChangeable(message);
+    if (message.authorType !== "user" && message.authorType !== "agent")
+      throw apiError("VALIDATION", "사람·에이전트가 쓴 글만 지울 수 있다");
+    // 위임 글(서브세션 앵커 포함)은 위임 상태가 걸린 글이다 — 위임 id 가 그 글의 id 다(delegations/summary.ts)
+    if (tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)).get())
+      throw apiError("VALIDATION", "위임 글은 지울 수 없다");
+    // 서브세션을 연 글(앵커)도 상태 글이다 — 위임 행이 없어도(위임 기록은 실패를 삼킨다) 서브세션이 그 글을 가리키면 막는다
+    if (
+      tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.originMessageId, message.id))
+        .get()
+    )
+      throw apiError("VALIDATION", "서브세션을 연 글은 지울 수 없다");
+    if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 지운 글이다");
+    if (!canDeleteMessage(tx, message, channel, input.userId))
+      throw apiError("FORBIDDEN", "이 글을 지울 수 없다");
+    assertMessageWritable(tx, message);
+    const now = new Date();
+    tx.delete(attachments).where(eq(attachments.messageId, message.id)).run();
+    tx.delete(messageReactions).where(eq(messageReactions.messageId, message.id)).run();
+    const row = tx
+      .update(messages)
+      .set({
+        bodyMd: "",
+        mentions: { users: [], agents: [] },
+        attachments: [],
+        deletedAt: now,
+        deletedBy: input.userId,
+      })
+      .where(and(eq(messages.id, message.id), isNull(messages.deletedAt)))
+      .returning()
+      .get();
+    if (!row) throw apiError("CONFLICT", "이미 지운 글이다");
+    const deleted = rowToMessage(row);
+    const queued = tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(
+        and(
+          eq(runs.status, "queued"),
+          or(
+            eq(runs.triggerMessageId, message.id),
+            and(isNull(runs.triggerMessageId), eq(runs.rootMessageId, message.id)),
+          ),
+        ),
+      )
+      .all()
+      .map((r) => r.id);
+    return {
+      deleted,
+      root: updatedRoot(tx, deleted),
+      queued,
+      conversation: deps.resetAutoTitle(tx, message),
+    };
+  });
+  bus.emit("message.updated", { message: result.deleted });
+  if (result.root) bus.emit("message.updated", { message: result.root });
+  if (result.conversation) bus.emit("conversation.updated", { conversation: result.conversation });
+  for (const runId of result.queued) {
+    try {
+      await deps.abortRun(runId);
+    } catch (err) {
+      deps.logger.error({ err, runId, messageId: input.messageId }, "aborting run of deleted message failed");
+    }
+  }
+  return hydrateForClient(db, [result.deleted])[0] ?? result.deleted;
 }
 
 /**

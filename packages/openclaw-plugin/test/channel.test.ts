@@ -304,6 +304,7 @@ describe("hello capabilities", () => {
       "threadUpdates",
       "outOfScope",
       "npmUpdate",
+      "messageChanges",
     ]);
   });
 

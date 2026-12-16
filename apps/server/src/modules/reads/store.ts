@@ -66,7 +66,7 @@ type UnreadRow = {
  * (스레드가 활발한 세션이 늘 굵지 않게, 멘션은 어디서 왔든 놓치지 않게 — 스펙 결정 5). DM 은 에이전트의 보통 메시지를 모두 배지로
  * 센다 — DM 에는 멘션 토큰이 없고, 1:1 의 답은 나를 부른 것과 같다(에이전트 DM 계획 판정 PD10). direct 는 남이 쓴 보통 메시지를 모두
  * 배지로 센다 — 실시간 channel.activity 의 mentionedUserIds(realtime/events.ts)와 같은 규칙이라야 배지가 새로 고침 전후로 같다(사람 간
- * DM 스펙 7.2).
+ * DM 스펙 7.2). 지운 글(deleted_at)은 굵게·배지 어디에도 세지 않는다(메시지 수정·삭제 스펙 5.5).
  * 굵게 하위 질의는 부분 인덱스 messages_conversation_channel_seq (conversation_id, seq — 조건이 그 인덱스와 같다)를, 배지 하위 질의는 channel_id 를 함께
  * 걸어 messages_channel_seq (channel_id, seq)를 범위로 탄다 — conversation_id 로만 걸면 (conversation_id, thread_root_id, seq) 의
  * 앞머리만 써 그 대화를 처음부터 훑는다. 다시 재려면 마이그레이션을 다 적용한 DB 에서 이 질의 앞에 EXPLAIN QUERY PLAN 을 붙여
@@ -80,11 +80,11 @@ export function unreadFor(db: DbOrTx, workspaceId: string, userId: string): Conv
       EXISTS (SELECT 1 FROM messages m
         WHERE m.conversation_id = v.id AND (m.thread_root_id IS NULL OR m.also_in_channel = 1)
           AND m.seq > COALESCE(r.last_read_seq, 0)
-          AND m.kind = 'normal'
+          AND m.kind = 'normal' AND m.deleted_at IS NULL
           AND NOT (m.author_type = 'user' AND m.author_id = ${userId})) AS unread,
       (SELECT COUNT(*) FROM (SELECT 1 FROM messages m
         WHERE m.channel_id = v.channel_id AND m.seq > COALESCE(r.last_read_seq, 0) AND m.conversation_id = v.id
-          AND m.kind = 'normal'
+          AND m.kind = 'normal' AND m.deleted_at IS NULL
           AND NOT (m.author_type = 'user' AND m.author_id = ${userId})
           AND (EXISTS (SELECT 1 FROM json_each(m.mentions_json, '$.users') j WHERE j.value = ${userId})
             OR (channels.kind = 'dm' AND m.author_type = 'agent')

@@ -10,7 +10,7 @@ import type { DbOrTx } from "../../db/client";
 import { agentSessions, messages } from "../../db/schema.sqlite";
 import { sessionParticipants } from "../conversations/invited-agents";
 import { excerptOf, mentionHandles } from "../reactions/service";
-import { clip, resolveAuthors, withPlaceholder } from "../runs/context";
+import { clip, DELETED_MESSAGE_TEXT, resolveAuthors, withPlaceholder } from "../runs/context";
 
 export type PendingThreadUpdatesQuery = {
   /** 대화 세션의 대화 — 같은 채널의 다른 세션(대화)에 달린 스레드 답글은 그 세션 몫이다 */
@@ -36,10 +36,11 @@ export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery
     gt(messages.createdAt, q.since),
   );
   const lastAt = sql<number>`max(${messages.createdAt})`;
-  const threads = db
+  // 지운 답글은 새 답글 수에 세지 않는다(메시지 수정·삭제 스펙 5.5) — recent 에는 「(삭제된 메시지)」 한 줄로 남는다
+  const all = db
     .select({
       rootId: messages.threadRootId,
-      count: sql<number>`count(*)`,
+      count: sql<number>`count(*) filter (where ${messages.deletedAt} is null)`,
       lastAt,
     })
     .from(messages)
@@ -47,12 +48,15 @@ export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery
     .groupBy(messages.threadRootId)
     .orderBy(desc(lastAt), desc(sql`max(${messages.seq})`))
     .all();
-  if (threads.length === 0) return { updates: [] };
+  if (all.length === 0) return { updates: [] };
+  // 커서는 지운 답글까지 고려한 시각으로 올린다 — 새 답글이 모두 지워진 스레드는 싣지 않지만 다시 고르지도 않게
+  const latestAt = new Date(all[0]?.lastAt ?? q.since.getTime());
+  const threads = all.filter((t) => t.count > 0);
+  if (threads.length === 0) return { updates: [], latestAt };
 
   const picked = threads
     .slice(0, INBOUND_THREAD_UPDATES_MAX)
     .flatMap((t) => (t.rootId ? [{ ...t, rootId: t.rootId }] : []));
-  const latestAt = new Date(threads[0]?.lastAt ?? q.since.getTime());
   const recentOf = new Map(
     picked.map((t) => [
       t.rootId,
@@ -63,6 +67,7 @@ export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery
           bodyMd: messages.bodyMd,
           attachments: messages.attachments,
           createdAt: messages.createdAt,
+          deletedAt: messages.deletedAt,
         })
         .from(messages)
         .where(and(scope, eq(messages.threadRootId, t.rootId)))
@@ -79,6 +84,7 @@ export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery
         channelId: messages.channelId,
         bodyMd: messages.bodyMd,
         mentions: messages.mentions,
+        deletedAt: messages.deletedAt,
       })
       .from(messages)
       .where(
@@ -109,14 +115,21 @@ export function pendingThreadUpdatesFor(db: DbOrTx, q: PendingThreadUpdatesQuery
       const root = roots.get(t.rootId);
       return {
         rootId: t.rootId,
-        rootExcerpt: root ? excerptOf(root.bodyMd, handleOf) : "",
+        rootExcerpt: !root
+          ? ""
+          : root.deletedAt !== null
+            ? DELETED_MESSAGE_TEXT
+            : excerptOf(root.bodyMd, handleOf),
         newReplies: t.count,
         recent: (recentOf.get(t.rootId) ?? []).map((r) => ({
           author: authorOf(r),
-          text: clip(
-            withPlaceholder(renderForAgent(r.bodyMd, renderable), r.attachments),
-            THREAD_UPDATE_REPLY_TEXT_MAX,
-          ),
+          text:
+            r.deletedAt !== null
+              ? DELETED_MESSAGE_TEXT
+              : clip(
+                  withPlaceholder(renderForAgent(r.bodyMd, renderable), r.attachments),
+                  THREAD_UPDATE_REPLY_TEXT_MAX,
+                ),
           ts: r.createdAt.toISOString(),
         })),
       };

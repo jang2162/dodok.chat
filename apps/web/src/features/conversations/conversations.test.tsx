@@ -469,6 +469,22 @@ describe("세션 목록 칸", () => {
     live.detach();
   });
 
+  it("[메시지 삭제] 지우기로 자동 제목이 「새 세션」으로 돌아가면(conversation.updated) 세션 목록과 머리가 따른다", async () => {
+    stubServer({ conversations: [conv(A, { title: "지울 첫 글 앞부분", lastMessageAt: at(5) })] });
+    const { queryClient } = renderRoute(`/c/${CH}/s/${A}`);
+    const live = liveHandlers(queryClient);
+    await waitFor(async () => expect(await itemTitles()).toEqual(["지울 첫 글 앞부분"]));
+    await waitFor(() =>
+      expect(screen.getByTestId("conversation-title")).toHaveTextContent("지울 첫 글 앞부분"),
+    );
+    live.emit("conversation.updated", {
+      conversation: conv(A, { title: "새 세션", lastMessageAt: at(5) }),
+    });
+    await waitFor(async () => expect(await itemTitles()).toEqual(["새 세션"]));
+    await waitFor(() => expect(screen.getByTestId("conversation-title")).toHaveTextContent("새 세션"));
+    live.detach();
+  });
+
   it("[서브세션] 부모 아래 들여 쓴 줄 — 지금 세션의 조상은 펼쳐 두고 상태 점(확인 필요), 다른 부모는 접기 단추로 펼칠 때 받는다", async () => {
     const S1 = uid(5_101);
     const S2 = uid(5_102);

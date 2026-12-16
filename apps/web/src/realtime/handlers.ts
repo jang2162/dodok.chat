@@ -45,12 +45,19 @@ import {
   type Timeline,
   upsert,
 } from "@/features/messages/timeline";
+import { applyLinkedMessage } from "@/features/messages/useMessageMutations";
 import { usePresenceStore } from "@/features/presence/store";
 import { receiveSidebar, sidebarKey } from "@/features/sidebar/queries";
 import { isViewingAtEnd, needsResync, useUnread } from "@/features/reads/useUnread";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import type { Subscriptions } from "./subscriptions";
-import { getChannelSeq, noteChannelSeq, patchTimeline, updateThread } from "./timelineCache";
+import {
+  getChannelSeq,
+  noteChannelSeq,
+  patchTimeline,
+  staleUnwatchedCaches,
+  updateThread,
+} from "./timelineCache";
 import { useTypingStore } from "./typing";
 import { useWireStatus, type WireSocket, type WireStatus } from "./wire";
 
@@ -286,7 +293,21 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
 
   const on: Partial<ServerToClientEvents> = {
     "message.created": (p) => applyMessage(p, false),
-    "message.updated": (p) => applyMessage(p, true),
+    "message.updated": (p) => {
+      applyMessage(p, true);
+      // 링크 카드가 받아 둔 글도 갈아 끼운다 — 고친 글·지운 글이 인용 카드에 옛 본문으로 남지 않게(메시지 수정·삭제 스펙 2장)
+      applyLinkedMessage(qc, p.message);
+      // 지운 글(메시지 수정·삭제 스펙 5.1) — 첨부 행이 사라졌으니 그 채널의 파일 탭과 파일함 전체 화면을 낡게 두고(파일함 스펙 9장 「A 가
+      // 들어왔다」 — 전체 화면은 열려 있을 때만 다시 받는다), 에이전트 답이면 그 런의 스트리밍 본문을 이 탭에서도 걷는다(서버 재생은 이미
+      // 본문 없이 온다 — 런 이벤트 쿼리는 버려 다시 받게)
+      const { deletedAt, runId, channelId } = p.message;
+      if (deletedAt === undefined) return;
+      void qc.invalidateQueries({ queryKey: qk.files(channelId) });
+      void qc.invalidateQueries({ queryKey: qk.filesAll });
+      if (runId === undefined) return;
+      useRunStore.getState().forgetText(runId);
+      void qc.resetQueries({ queryKey: qk.runEvents(runId), exact: true });
+    },
     "run.state": ({ run, resync }) => {
       useRunStore.getState().applyState(run);
       // 끝난 실행은 상태 줄의 컨텍스트 % 를 바꾼다(세션 설정 스펙 S7) — 그 대화의 줄을 다시 받는다
@@ -505,7 +526,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
         bumpDirect(qc, activity.channelId);
       }
       // 그 채널의 파일 탭 — 열려 있을 때만 다시 받는다(활성 쿼리). 전체 화면 키는 건드리지 않는다(파일함 계획 판정 PF5).
-      // 메시지 삭제가 들어오면 그 이벤트도 여기서 낡게 한다(파일함 스펙 「A 가 들어올 때」)
+      // 지운 글은 `message.updated`(deletedAt)에서 파일 탭·전체 화면을 낡게 한다(파일함 스펙 「A 가 들어왔다」)
       void qc.invalidateQueries({ queryKey: qk.files(activity.channelId) });
       useUnread.getState().applyActivity(activity, {
         me: qc.getQueryData<MeResponse>(qk.me)?.user.id,
@@ -558,6 +579,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       void qc.invalidateQueries({ queryKey: ["files"] });
       // 개인 섹션은 me.sidebar 로만 고친다 — 끊긴 사이 다른 탭의 저장을 메운다
       void qc.invalidateQueries({ queryKey: sidebarKey });
+      // 끊긴 사이 고치거나 지운 글은 이어 받기에 실리지 않는다 — 보고 있지 않은 세션·스레드를 낡게 둔다(보는 세션은 refreshWatched)
+      staleUnwatchedCaches(qc);
     }
     connectedOnce = true;
   };

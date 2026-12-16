@@ -6,9 +6,9 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { PaperclipIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { type DragEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type DragEvent, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useAgents, useMe, useMembers, usePeople } from "@/api/queries";
+import { useAgents } from "@/api/queries";
 import { useComposerAttachments } from "@/features/attachments/useComposerAttachments";
 import { LinkedMessageCards } from "@/features/messages/LinkedMessageCard";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
@@ -24,7 +24,8 @@ import { Checkbox } from "@/ui/checkbox";
 import { AgentSettingsBar, type PendingAgentSettings } from "./AgentSettingsBar";
 import { useNewSessionInvites, useSessionInvites } from "@/features/conversations/invitedAgents";
 import { mentionedAgentIds, sameIds } from "./mentionedAgents";
-import { type MentionCandidate, mentionCandidates, mentionContent, mentionIdsIn } from "./mentions";
+import { type MentionCandidate, mentionContent, mentionIdsIn } from "./mentions";
+import { useMentionCandidates } from "./useMentionCandidates";
 import { MentionPicker } from "./MentionPicker";
 import { registerComposer } from "./insertMention";
 import { mentionSuggestion } from "./MentionList";
@@ -148,10 +149,7 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const attachButton = useRef<HTMLButtonElement>(null);
   const typing = useTyping(channelId, conversationId);
-  const members = useMembers(channelId);
   const agents = useAgents();
-  const me = useMe();
-  const people = usePeople();
   const hintId = useId();
   // 초안은 세션마다, 스레드 작성기는 스레드마다 — 같은 패널에서 다른 스레드로 옮겨도 이 인스턴스가 유지된다
   const draftKey =
@@ -167,23 +165,7 @@ export function Composer({
   // (I20). 다른 세션의 작성기에는 없다
   const sessionInvites = useSessionInvites(channelId, conversationId);
   const invited = sessionInvites.invited;
-  const candidates = useMemo(() => {
-    // 에이전트 DM 은 초대가 있는 세션에서만 후보가 있다 — 그 세션의 에이전트(DM 에이전트 + 초대)만 토큰이 된다(I16, 사람은 글자)
-    if (dmKind === "dm") {
-      if (invited.length === 0) return [];
-      const agentIds = new Set([dmView?.channel.dmAgentId, ...invited.map((a) => a.id)]);
-      return mentionCandidates(members.data, agents.data, me.data, people.data, invited).filter(
-        (c) => c.kind === "agent" && agentIds.has(c.id.slice(2)),
-      );
-    }
-    const all = mentionCandidates(members.data, agents.data, me.data, people.data, invited);
-    if (dmKind === undefined) return all;
-    const participants = new Set([
-      ...(members.data ?? []).map((m) => `${m.memberType === "agent" ? "a" : "u"}:${m.memberId}`),
-      ...invited.map((a) => `a:${a.id}`),
-    ]);
-    return all.filter((c) => participants.has(c.id));
-  }, [dmKind, dmView?.channel.dmAgentId, members.data, agents.data, me.data, people.data, invited]);
+  const candidates = useMentionCandidates(channelId, invited);
   // 새 세션 창을 떠나면 고른 초대를 버린다(I20 — 다른 창으로 새지 않게)
   const clearInvites = useNewSessionInvites((st) => st.clear);
   useEffect(() => {

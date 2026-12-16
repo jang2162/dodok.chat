@@ -204,6 +204,7 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
       bodyMd: messages.bodyMd,
       attachments: messages.attachments,
       createdAt: messages.createdAt,
+      deletedAt: messages.deletedAt,
     })
     .from(messages)
     .where(
@@ -225,7 +226,7 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
   const authorOf = resolveAuthors(db, root ? [...rows, root] : rows);
   const toContext = (r: (typeof rows)[number]) => ({
     author: authorOf(r),
-    text: withPlaceholder(renderForAgent(r.bodyMd, renderable), r.attachments),
+    text: agentLine(r, renderable),
     ts: r.createdAt.toISOString(),
   });
   const rootLine = root ? toContext(root) : undefined;
@@ -345,7 +346,7 @@ const LINK_EXPANDING_RUNS: ReadonlySet<RunTriggerKind> = new Set<RunTriggerKind>
  * read_messages 와 같은 readableConversationSqlFor — 시킨 사람(릴레이는 사슬을 시작한 사람, 사람 없는 자동화는 null)으로 보되 DM·그룹
  * DM 은 그 런이 도는 바로 그 DM 이거나, 시킨 사람 본인이 쓴 트리거 글이 링크한 그 대화일 때만(linkedConversationIds — 에이전트 DM
  * 계획 PD3 을 좁힌 판정: 사람이 링크를 공유했을 때만 그 런에서 일시 허용). 그래서 사람이 자기 DM 링크를 일반 채널에 붙이면 그 대화의
- * 글은 펼치고, 자동화·에이전트 글이나 남이 쓴 글에 붙은 DM 링크는 펼치지 않는다. 못 읽거나 없는 메시지·시스템 글은 조용히 뺀다. 런
+ * 글은 펼치고, 자동화·에이전트 글이나 남이 쓴 글에 붙은 DM 링크는 펼치지 않는다. 못 읽거나 없는 메시지·시스템 글·지운 글은 조용히 뺀다. 런
  * 행이 있어야 DM 판정이 선다(runs 를 읽는다)
  */
 export function linkedMessagesFor(
@@ -365,7 +366,8 @@ export function linkedMessagesFor(
   const out: LinkedMessage[] = [];
   for (const id of ids) {
     const found = getReadableMessage(db, id, workspaceId, reader);
-    if (!found || found.message.kind !== "normal") continue;
+    // 지운 글은 싣지 않는다(메시지 수정·삭제 스펙 5.5) — 흔적만 남은 글이라 펼칠 본문이 없다
+    if (!found || found.message.kind !== "normal" || found.message.deletedAt !== undefined) continue;
     const m = found.message;
     const root = m.threadRootId === undefined ? undefined : getMessage(db, m.threadRootId);
     const renderable = sessionParticipants(
@@ -388,10 +390,7 @@ export function linkedMessagesFor(
         ? {
             root: {
               author: linkedAuthor(root),
-              text: clip(
-                withPlaceholder(renderForAgent(root.bodyMd, renderable), root.attachments),
-                LINKED_MESSAGE_ROOT_TEXT_MAX,
-              ),
+              text: clip(agentLine(root, renderable), LINKED_MESSAGE_ROOT_TEXT_MAX),
             },
           }
         : {}),
@@ -426,6 +425,7 @@ function threadRootRow(db: DbOrTx, run: Run) {
       bodyMd: messages.bodyMd,
       attachments: messages.attachments,
       createdAt: messages.createdAt,
+      deletedAt: messages.deletedAt,
     })
     .from(messages)
     .where(
@@ -456,6 +456,18 @@ export function attachmentPlaceholder(atts: readonly Attachment[]): string {
     ...atts.filter((a) => a.kind === "file").map((a) => `[파일: ${a.name}]`),
   ];
   return parts.join(" ");
+}
+
+/** 에이전트 쪽 경로(최근 대화·스레드·스레드 소식·제어 도구 read_messages)가 지운 글의 본문 자리에 싣는 한 줄(메시지 수정·삭제 스펙 3 반목표) */
+export const DELETED_MESSAGE_TEXT = "(삭제된 메시지)";
+
+/** 에이전트가 읽는 글 한 줄 — 지운 글은 DELETED_MESSAGE_TEXT, 아니면 멘션을 풀고 첨부 알림을 붙인다 */
+function agentLine(
+  r: { bodyMd: string; attachments: readonly Attachment[]; deletedAt?: Date | string | null | undefined },
+  renderable: Participant[],
+): string {
+  if (r.deletedAt !== null && r.deletedAt !== undefined) return DELETED_MESSAGE_TEXT;
+  return withPlaceholder(renderForAgent(r.bodyMd, renderable), r.attachments);
 }
 
 export function withPlaceholder(text: string, atts: readonly Attachment[]): string {
