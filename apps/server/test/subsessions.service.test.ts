@@ -187,6 +187,29 @@ function boot() {
   };
 }
 
+/** 실패를 주입하는 대상의 제목 */
+const FAILING_TITLE = "실패할 칸";
+
+/** 대상 셋(fin·가운데 qa·ops) — 가운데 qa 의 제목만 「실패할 칸」이다 */
+const threeTargets = (t: ReturnType<typeof boot>) => {
+  const qa = createAgent(t.db, {
+    gatewayId: FAKE_GATEWAY_ID,
+    workspaceId: t.workspaceId,
+    providerAgentId: "qa",
+    handle: "qa",
+    name: "QA",
+  });
+  addMember(t.db, t.channel.id, { memberType: "agent", memberId: qa.id }, { warn: vi.fn() });
+  return {
+    qa,
+    targets: [
+      { handle: "fin", brief: "oxc 를 봐 줘" },
+      { handle: "qa", brief: "시험을 봐 줘", title: FAILING_TITLE },
+      { handle: "ops", brief: "orca 를 봐 줘" },
+    ],
+  };
+};
+
 const codeOf = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -400,6 +423,81 @@ describe("openByAgent", () => {
     expect(t.attention).toEqual([{ conversationId: sub, userIds: [t.userId] }]);
     // 그 서브세션은 위임의 구성원이다 — 사람이 닫거나 정리할 때까지 기다린다
     expect(listMembers(t.db, result.anchorMessageId).map((m) => m.subsessionId)).toEqual([sub]);
+  });
+
+  it("a target that fails before its subsession exists is blocked open_failed and the others still open", async () => {
+    const t = boot();
+    const { qa, targets } = threeTargets(t);
+    const ra = await t.delegatorRun();
+    // 서브세션 행을 넣는 트랜잭션이 qa 칸에서만 던진다 — 트랜잭션이 되돌려져 그 행은 남지 않는다
+    const realTransaction = t.db.transaction.bind(t.db);
+    vi.spyOn(t.db, "transaction").mockImplementation(((fn: (tx: unknown) => unknown) =>
+      realTransaction((tx) => {
+        const out = fn(tx);
+        if ((out as Conversation | undefined)?.title === FAILING_TITLE) throw new Error("boom");
+        return out;
+      })) as never);
+
+    const result = await t.services.subsessions.openByAgent({ run: ra, targets });
+    await t.settle();
+
+    expect(result.subsessions.map((s) => s.handle)).toEqual(["fin", "ops"]);
+    expect(result.blocked).toEqual([{ agentId: qa.id, handle: "qa", reason: "open_failed" }]);
+    expect(
+      t.db.select().from(conversationsTable).where(eq(conversationsTable.title, FAILING_TITLE)).all(),
+    ).toHaveLength(0);
+    // 나머지 둘은 브리프 런이 섰다
+    for (const s of result.subsessions)
+      expect(t.runsOf(s.handle === "fin" ? t.fin : t.ops, s.conversationId)).toHaveLength(1);
+    // 위임은 열린다 — 서브세션 칸 둘 + 막힌 칸 하나
+    const [finSub, opsSub] = result.subsessions.map((s) => s.conversationId);
+    expect(listMembers(t.db, result.anchorMessageId).map((m) => [m.subsessionId, m.blockedReason])).toEqual([
+      [finSub, null],
+      [opsSub, null],
+      [null, "open_failed"],
+    ]);
+    expect(getDelegation(t.db, result.anchorMessageId)?.status).toBe("gathering");
+    expect(t.attention).toEqual([]);
+
+    // 나머지가 닫히면 위임자가 깨어나고, 결과 본문의 막힌 칸이 못 연 사실을 알린다
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: finSub as string });
+    await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: opsSub as string });
+    await t.settle();
+    const delegation = getDelegation(t.db, result.anchorMessageId);
+    expect(delegation?.status).toBe("summarizing");
+    expect(delegation?.resultText).toContain("- @qa · 막힘 — 서브세션을 열지 못함");
+  });
+
+  it("a target that fails after its subsession exists is opened, blocked open_failed with its id, and needs attention", async () => {
+    const t = boot();
+    const { qa, targets } = threeTargets(t);
+    const ra = await t.delegatorRun();
+    // 서브세션 행이 들어간 뒤(conversation.created)에 qa 칸에서만 던진다 — 브리프 글이 서지 않는다
+    t.bus.on("conversation.created", ({ conversation }) => {
+      if (conversation.title === FAILING_TITLE) throw new Error("boom");
+    });
+
+    const result = await t.services.subsessions.openByAgent({ run: ra, targets });
+    await t.settle();
+
+    expect(result.subsessions.map((s) => s.handle)).toEqual(["fin", "qa", "ops"]);
+    const [finSub, qaSub, opsSub] = result.subsessions.map((s) => s.conversationId);
+    expect(result.blocked).toEqual([
+      { agentId: qa.id, handle: "qa", reason: "open_failed", conversationId: qaSub },
+    ]);
+    expect(t.runsOf(qa)).toHaveLength(0);
+    expect(t.runsOf(t.fin, finSub)).toHaveLength(1);
+    expect(t.runsOf(t.ops, opsSub)).toHaveLength(1);
+    // 위임은 열린다 — 서브세션 칸 셋(qa 의 서브세션도 구성원이다)
+    expect(listMembers(t.db, result.anchorMessageId).map((m) => [m.subsessionId, m.blockedReason])).toEqual([
+      [finSub, null],
+      [qaSub, null],
+      [opsSub, null],
+    ]);
+    expect(getDelegation(t.db, result.anchorMessageId)?.status).toBe("gathering");
+    // 그 서브세션은 곧바로 「확인 필요」
+    expect(t.conv(qaSub as string).subsession?.state).toBe("needs_attention");
+    expect(t.attention).toEqual([{ conversationId: qaSub, userIds: [t.userId] }]);
   });
 });
 
@@ -973,6 +1071,67 @@ describe("openByPerson", () => {
     expect(results).toEqual([
       { bodyMd: `서브세션 「${t.conv(sub).title}」 결과\n\n끝`, threadRootId: root.id },
     ]);
+  });
+
+  const subsessionTitles = (t: ReturnType<typeof boot>) =>
+    t.db
+      .select({ title: conversationsTable.title })
+      .from(conversationsTable)
+      .where(eq(conversationsTable.parentConversationId, t.main))
+      .all()
+      .map((c) => c.title);
+
+  it("a target whose subsession insert fails is blocked open_failed and the others still open", async () => {
+    const t = boot();
+    const { qa, targets } = threeTargets(t);
+    const realTransaction = t.db.transaction.bind(t.db);
+    vi.spyOn(t.db, "transaction").mockImplementation(((fn: (tx: unknown) => unknown) =>
+      realTransaction((tx) => {
+        const out = fn(tx);
+        if ((out as Conversation | undefined)?.title === FAILING_TITLE) throw new Error("boom");
+        return out;
+      })) as never);
+
+    const result = await t.services.subsessions.openByPerson({
+      userId: t.userId,
+      parentConversationId: t.main,
+      targets,
+    });
+    await t.settle();
+
+    expect(result.subsessions.map((s) => s.handle)).toEqual(["fin", "ops"]);
+    expect(result.blocked).toEqual([{ agentId: qa.id, handle: "qa", reason: "open_failed" }]);
+    expect(subsessionTitles(t)).not.toContain(FAILING_TITLE);
+    for (const s of result.subsessions)
+      expect(t.runsOf(s.handle === "fin" ? t.fin : t.ops, s.conversationId)).toHaveLength(1);
+    expect(t.attention).toEqual([]);
+  });
+
+  it("a channel archived while opening stops before the next target and throws CHANNEL_ARCHIVED", async () => {
+    const t = boot();
+    const { qa, targets } = threeTargets(t);
+    // qa 의 서브세션 행이 들어간 뒤(브리프 글 전) 채널이 보관된다 — 사람의 브리프 글이 CHANNEL_ARCHIVED 로 막힌다
+    t.bus.on("conversation.created", ({ conversation }) => {
+      if (conversation.title === FAILING_TITLE)
+        t.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, t.channel.id)).run();
+    });
+
+    expect(
+      await codeOf(
+        t.services.subsessions.openByPerson({ userId: t.userId, parentConversationId: t.main, targets }),
+      ),
+    ).toBe("CHANNEL_ARCHIVED");
+    await t.settle();
+
+    // 보관을 만난 뒤에는 서브세션 행을 더 만들지 않는다 — ops 의 서브세션은 없다
+    const titles = subsessionTitles(t);
+    expect(titles).toHaveLength(2);
+    expect(titles).toContain(FAILING_TITLE);
+    expect(t.runsOf(t.fin)).toHaveLength(1);
+    expect(t.runsOf(qa)).toHaveLength(0);
+    expect(t.runsOf(t.ops)).toHaveLength(0);
+    // 보관 채널의 서브세션을 「확인 필요」로 알리지 않는다
+    expect(t.attention).toEqual([]);
   });
 
   it("session policy managers keeps a plain member from opening", async () => {
