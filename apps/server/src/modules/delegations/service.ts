@@ -89,6 +89,7 @@ const BLOCKED_TEXT: Record<string, string> = {
   run_limit: "일일 런 한도",
   dm_access: "DM 접근 불가",
   not_member: "이 세션의 에이전트가 아님",
+  open_failed: "서브세션을 열지 못함",
 };
 
 export function createDelegationService(deps: {

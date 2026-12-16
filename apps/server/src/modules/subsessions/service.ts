@@ -62,7 +62,9 @@ export type OpenSubsessionsResult = {
   subsessions: { agentId: string; handle: string; conversationId: string; title: string }[];
   /**
    * 열지 못한 대상 — not_member(이 세션의 에이전트가 아님·모르는 에이전트)·disabled(꺼짐·보관). run_limit 은 서브세션은 열렸지만
-   * 브리프 런이 관문에 막힌 것이다(conversationId 가 있다 — 그 서브세션은 곧바로 「확인 필요」)
+   * 브리프 런이 관문에 막힌 것이다(conversationId 가 있다 — 그 서브세션은 곧바로 「확인 필요」). open_failed 는 서버 쪽 오류로 그 대상을
+   * 열지 못한 것이다 — conversationId 가 없으면 서브세션이 생기지 않았고, 있으면 생겼지만 브리프 런을 세우지 못해 곧바로 「확인 필요」.
+   * 앞서 연 서브세션은 되돌리지 않는다
    */
   blocked: { agentId?: string; handle: string; reason: string; conversationId?: string }[];
 };
@@ -239,47 +241,65 @@ export function createSubsessionService(deps: {
           ? [{ agentId: opener.run.agentId, role: "delegator" as const }]
           : []),
       ];
-      const child = db.transaction((tx) => {
-        const c = insertSubsession(tx, {
-          id,
-          channelId: channel.id,
-          parentConversationId: parent.id,
-          originMessageId: anchor.id,
-          depth,
-          brief: target.brief,
-          title,
-          titleSource: target.title === undefined ? "auto" : "user",
-          createdBy:
-            opener.kind === "agent"
-              ? { type: "agent", id: opener.run.agentId }
-              : { type: "user", id: opener.userId },
-          agents: participants,
-          createdAt: now(),
+      // 대상 하나가 실패해도 앞서 연 서브세션은 되돌리지 않고 다음 대상으로 넘어간다 — 못 연 대상만 open_failed 로 알린다
+      let child: Conversation;
+      try {
+        child = db.transaction((tx) => {
+          const c = insertSubsession(tx, {
+            id,
+            channelId: channel.id,
+            parentConversationId: parent.id,
+            originMessageId: anchor.id,
+            depth,
+            brief: target.brief,
+            title,
+            titleSource: target.title === undefined ? "auto" : "user",
+            createdBy:
+              opener.kind === "agent"
+                ? { type: "agent", id: opener.run.agentId }
+                : { type: "user", id: opener.userId },
+            agents: participants,
+            createdAt: now(),
+          });
+          // 부모 세션에만 초대된 에이전트(채널 멤버 아님)는 서브세션에도 초대한다 — 그래야 그 안에서 멘션·응답한다
+          for (const p of participants) {
+            if (!channelAgents.has(p.agentId))
+              insertInvite(tx, { conversationId: id, agentId: p.agentId, invitedBy: requestedBy });
+          }
+          return c;
         });
-        // 부모 세션에만 초대된 에이전트(채널 멤버 아님)는 서브세션에도 초대한다 — 그래야 그 안에서 멘션·응답한다
-        for (const p of participants) {
-          if (!channelAgents.has(p.agentId))
-            insertInvite(tx, { conversationId: id, agentId: p.agentId, invitedBy: requestedBy });
-        }
-        return c;
-      });
-      bus.emit("conversation.created", { conversation: hydrateSubsession(db, child) });
-      // 브리프 — 서브세션의 첫 글. 라우터를 거치지 않는다(보통 멘션 위임을 만들지 않게 — 스펙 「서브세션 안」) — 그 글로 대상의 런을 직접 세운다
-      const briefBody = `@${agent.handle} ${target.brief}`;
-      const brief =
-        opener.kind === "agent"
-          ? createAgentMessage(db, bus, {
-              conversationId: id,
-              agentId: opener.run.agentId,
-              externalId: `subsession-brief:${id}`,
-              bodyMd: briefBody,
-            })
-          : createUserMessage(db, bus, {
-              conversationId: id,
-              authorId: opener.userId,
-              bodyMd: briefBody,
-              clientMsgId: `subsession-brief:${id}`,
-            });
+      } catch (err) {
+        logger.error({ err, agentId: agent.id }, "subsession insert failed");
+        blocked.push({ agentId: agent.id, handle: agent.handle, reason: "open_failed" });
+        continue;
+      }
+      opened.push({ agentId: agent.id, handle: agent.handle, conversationId: id, title });
+      let brief: Message;
+      try {
+        bus.emit("conversation.created", { conversation: hydrateSubsession(db, child) });
+        // 브리프 — 서브세션의 첫 글. 라우터를 거치지 않는다(보통 멘션 위임을 만들지 않게 — 스펙 「서브세션 안」) — 그 글로 대상의 런을 직접 세운다
+        const briefBody = `@${agent.handle} ${target.brief}`;
+        brief =
+          opener.kind === "agent"
+            ? createAgentMessage(db, bus, {
+                conversationId: id,
+                agentId: opener.run.agentId,
+                externalId: `subsession-brief:${id}`,
+                bodyMd: briefBody,
+              })
+            : createUserMessage(db, bus, {
+                conversationId: id,
+                authorId: opener.userId,
+                bodyMd: briefBody,
+                clientMsgId: `subsession-brief:${id}`,
+              });
+      } catch (err) {
+        // 서브세션은 생겼지만 브리프 런을 세우지 못한다 — run_limit 처럼 곧바로 「확인 필요」
+        logger.error({ err, conversationId: id, agentId: agent.id }, "subsession brief failed");
+        briefBlocked.push(id);
+        blocked.push({ agentId: agent.id, handle: agent.handle, reason: "open_failed", conversationId: id });
+        continue;
+      }
       let run: Run | null = null;
       try {
         run = await deps.enqueue(
@@ -296,7 +316,6 @@ export function createSubsessionService(deps: {
       } catch (err) {
         logger.error({ err, conversationId: id, agentId: agent.id }, "subsession brief enqueue failed");
       }
-      opened.push({ agentId: agent.id, handle: agent.handle, conversationId: id, title });
       if (!run) {
         briefBlocked.push(id);
         blocked.push({ agentId: agent.id, handle: agent.handle, reason: "run_limit", conversationId: id });
