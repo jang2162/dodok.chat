@@ -1,6 +1,6 @@
 # 메시지 수정·삭제 — 설계
 
-작성 2026-12-16 · 상태: 설계(사람 승인 전) · 로드맵 `docs/superpowers/specs/2026-11-02-messenger-basics-roadmap.md` 의 A · 지난 보류 기록 `docs/guides/plan.md` 8장 「이월」 「A 메시지 수정·삭제(보류, 2026-11-09)」
+작성 2026-12-16 · 상태: 구현 완료(2026-12-17) — 플러그인 새 판 배포는 사람 몫 · 로드맵 `docs/superpowers/specs/2026-11-02-messenger-basics-roadmap.md` 의 A · 지난 보류 기록 `docs/guides/plan.md` 8장 「이월」 「A 메시지 수정·삭제(보류, 2026-11-09)」
 
 ## 1. 목적
 

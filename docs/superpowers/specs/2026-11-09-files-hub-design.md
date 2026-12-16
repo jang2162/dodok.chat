@@ -139,7 +139,7 @@ FileList = { items: FileListItem[]; nextCursor?: string }
 
 - TanStack Query 무한 쿼리, 키는 `['files', {channelId?, kind, q, author}]`.
 - **패널 탭이 열려 있을 때** 그 대화의 `channel.activity`(새 글)가 오면 그 키를 무효화한다. 전체 화면은 실시간을 받지 않고 화면에 들어올 때·창이 초점을 받을 때 다시 받는다(내 판단 — 모든 대화의 새 글마다 다시 받지 않게).
-- 첨부 이벤트가 따로 없으므로 위 둘로 충분하다. 메시지 삭제가 생기면(A) 그 이벤트도 무효화에 더한다(9장).
+- 첨부 이벤트가 따로 없으므로 위 둘로 충분하다. 메시지 삭제(A)는 `deletedAt` 이 실린 `message.updated` 에서 그 채널의 패널 탭 키와 전체 화면 키를 함께 낡게 한다 — 전체 화면도 열려 있으면 곧바로 다시 받는다(9장 「A 가 들어왔다」).
 
 ## 6. 웹 — 작성기의 일반 파일
 
@@ -187,7 +187,7 @@ FileList = { items: FileListItem[]; nextCursor?: string }
 - 지운 메시지의 첨부는 **행을 지운다** — 지우는 트랜잭션이 그 글의 첨부 행을 지우고 `attachments_json` 을 비운다(서버 `apps/server/src/modules/messages/service.ts` 의 `deleteMessage`). 그래서 `GET /attachments` 의 조회는 고치지 않았다 — 거를 열이 따로 없다.
 - 블롭은 정리 4.7 이 「어느 첨부 행도 안 가리키는 블롭」으로 지운다(따로 지우지 않는다).
 - 「메시지에서 첨부 하나만 빼기」는 넣지 않았다 — 고치기는 본문만이다.
-- 파일 탭 무효화 — 웹이 `deletedAt` 이 실린 `message.updated` 를 받으면 그 채널의 파일 쿼리를 낡게 둔다(`apps/web/src/realtime/handlers.ts`).
+- 파일함 무효화 — 웹이 `deletedAt` 이 실린 `message.updated` 를 받으면 그 채널의 파일 탭 쿼리와 전체 화면 쿼리(`qk.filesAll`)를 낡게 둔다(`apps/web/src/realtime/handlers.ts`). 전체 화면은 새 글(`channel.activity`)로는 다시 받지 않지만(PF5), 지운 글의 줄이 열린 화면에 남지 않게 지움만은 따른다.
 - 메시지 **수정**은 첨부를 바꾸지 않으므로 파일함과 무관하다(줄의 정보는 첨부·작성자·시각뿐이다).
 
 **C 위에서 짓는다** — C(사람 간 DM)는 main 에 들어갔다(`70086ab7`). D 가 C 의 것을 고치지 않고 부르는 자리:
