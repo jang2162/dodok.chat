@@ -70,7 +70,7 @@
 ### 5.4 에이전트 알림 (결정 1·5)
 
 - `agent_sessions` 에 `edits_seen_at` 커서를 둔다(`reactions_seen_at` 옆). null 이면 반응 커서처럼 아무것도 싣지 않고 지금으로 채운다.
-- 런을 세울 때(`apps/server/src/modules/runs/orchestrator.ts` 의 반응 사실 자리) 그 세션이 **이미 받았을 수 있는 글**(그 세션이 만들어진 뒤부터 그 세션의 `delivered_up_to` 이하에 만들어진, 그 세션 범위의 글 — 대화 세션이면 그 대화 최상위 글, 스레드 세션이면 그 스레드 글. 최근 글 20개 창 밖이라 실제로 못 본 글이 섞이는 것은 받아들인다 — 런마다 실린 글 id 를 따로 적는 비용보다 작다. 설계자 판단) 가운데 `edited_at` 또는 `deleted_at` 이 커서 뒤인 것을 모은다. 런이 받아들여지면 커서를 옮긴다(반응과 같은 규칙 — 거절된 런은 옮기지 않는다).
+- 런을 세울 때(`apps/server/src/modules/runs/orchestrator.ts` 의 반응 사실 자리) 그 세션이 **이미 받았을 수 있는 글**(그 세션 범위의 글 가운데 `delivered_up_to` 이하에 만들어진 것과 그 에이전트 자신의 글 — 대화 세션이면 그 대화 최상위 글, 스레드 세션이면 그 스레드 글. 세션 첫 런 전의 변경은 커서가 비어 있어 싣지 않는다. 런이 받아들여지면 커서는 그 런을 만든 시각으로 오른다 — 그 전의 변경은 실렸거나 최근 대화에 새 본문으로 갔다. 최근 글 20개 창 밖이라 실제로 못 본 글이 섞이는 것은 받아들인다 — 런마다 실린 글 id 를 따로 적는 비용보다 작다. 설계자 판단) 가운데 `edited_at` 또는 `deleted_at` 이 커서 뒤인 것을 모은다. 런이 받아들여지면 커서를 옮긴다(반응과 같은 규칙 — 거절된 런은 옮기지 않는다).
 - 에이전트 글이 지워진 경우(관리자·DM 주인이 지움)도 같이 알린다 — 그 에이전트의 전사에는 자기 답이 남아 있으므로 지워진 것을 알아야 한다. 지운 사람을 `by` 로 싣는다(설계자 판단 — 계약 칸은 판을 다시 올려야 늘릴 수 있으니 처음부터 둔다).
 - `InboundContext` 에 선택 칸 `messageChanges: [{ messageId, kind: "edited" | "deleted", author, by?, ts, text? }]`(고친 글만 `text` — 새 본문을 에이전트 렌더 규칙 `renderForAgent` 로 풀어 상한으로 자른다)와 `messageChangesOmitted` 를 더한다. 상한은 반응처럼 상수로 둔다.
 - 그리기: shared 에 블록 함수 하나를 두고 플러그인 헤더(`packages/openclaw-plugin/src/context.ts` `formatInboundContext`)와 러너 턴 사실(`packages/shared/src/runner/prompt.ts` `buildTurnFacts`)이 같이 부른다 — 「고쳐지거나 지워진 글」 아래 `[hh:mm] @작성자 글을 고침: <새 본문>` / `[hh:mm] @작성자 글을 지움`(지운 사람이 작성자가 아니면 `@작성자 글을 @지운사람 이 지움`). **지운 글의 옛 본문은 싣지 않는다.**

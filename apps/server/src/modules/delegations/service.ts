@@ -8,6 +8,7 @@ import { getConversation } from "../conversations/store";
 import { getMessage, hydrateForClient } from "../messages/service";
 import type { RunPlan } from "../router/decide";
 import type { EnqueueTrigger, OrchestratorLogger } from "../runs/orchestrator";
+import { DELETED_MESSAGE_TEXT } from "../runs/context";
 import { getRun, getRunRequestedBy } from "../runs/store";
 import { subsessionStateOf } from "../subsessions/store";
 import { buildResultText, type ResultMember } from "./result";
@@ -169,14 +170,17 @@ export function createDelegationService(deps: {
     return wake ? finalRunOf(wake, hops + 1) : run;
   };
 
-  const lastAgentBody = (runId: string): string | undefined =>
-    db
-      .select({ bodyMd: messages.bodyMd })
+  /** 그 런의 마지막 답 — 지워졌으면 에이전트 쪽 다른 자리처럼 「(삭제된 메시지)」(메시지 수정·삭제 스펙 5.4) */
+  const lastAgentBody = (runId: string): string | undefined => {
+    const row = db
+      .select({ bodyMd: messages.bodyMd, deletedAt: messages.deletedAt })
       .from(messages)
       .where(and(eq(messages.runId, runId), eq(messages.kind, "normal")))
       .orderBy(desc(messages.seq))
       .limit(1)
-      .get()?.bodyMd;
+      .get();
+    return row?.deletedAt ? DELETED_MESSAGE_TEXT : row?.bodyMd;
+  };
 
   /** 서브세션 칸 — 닫혔으면 그 결과, 아니면(「지금까지로 정리」·마감) 확인 필요 또는 진행 중 */
   const subsessionResultOf = (handle: string, conversationId: string): ResultMember => {

@@ -354,4 +354,47 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
       ["edited", ownerHandle(), undefined, "옛 플러그인 동안 고침"],
     ]);
   });
+  it("전달 커서 뒤에 쓰고 런 전에 고친 글 — 다음 런은 새 본문을 최근 대화로 받고, 그다음 런에 「고침」으로 다시 오지 않는다", async () => {
+    const t = await start();
+    await turn(t, "@dev 시작");
+    const mid = await say(t, "중간 글");
+    expect((await edit(mid.id, "중간 고침")).statusCode).toBe(200);
+
+    const second = await turn(t, "@dev 둘째");
+    expect(second.delivery?.context).not.toHaveProperty("messageChanges");
+    expect(second.delivery?.context.recentMessages.map((m) => m.text)).toContain("중간 고침");
+    const third = await turn(t, "@dev 셋째");
+    expect(third.delivery?.context).not.toHaveProperty("messageChanges");
+  });
+
+  it("전달 커서 뒤에 쓰고 런 전에 지운 글 — 다음 런의 최근 대화에 「(삭제된 메시지)」, 그다음 런에 「지움」으로 다시 오지 않는다", async () => {
+    const t = await start();
+    await turn(t, "@dev 시작");
+    const mid = await say(t, "중간 글");
+    expect((await remove(mid.id)).statusCode).toBe(200);
+
+    const second = await turn(t, "@dev 둘째");
+    expect(second.delivery?.context).not.toHaveProperty("messageChanges");
+    expect(second.delivery?.context.recentMessages.map((m) => m.text)).toContain("(삭제된 메시지)");
+    const third = await turn(t, "@dev 셋째");
+    expect(third.delivery?.context).not.toHaveProperty("messageChanges");
+  });
+
+  it("전달 커서가 빈 런(세션 리셋)은 최근 대화를 새 본문으로 실으므로 그 전의 고침을 다음 런에 다시 알리지 않는다", async () => {
+    const t = await start();
+    const plain = await say(t, "원래 글");
+    await turn(t, "@dev 시작");
+    expect((await edit(plain.id, "고친 글")).statusCode).toBe(200);
+    live.app.db
+      .update(agentSessions)
+      .set({ deliveredUpTo: null })
+      .where(eq(agentSessions.conversationId, t.conversationId))
+      .run();
+
+    const reset = await turn(t, "@dev 리셋 뒤");
+    expect(reset.delivery?.context).not.toHaveProperty("messageChanges");
+    expect(reset.delivery?.context.recentMessages.map((m) => m.text)).toContain("고친 글");
+    const next = await turn(t, "@dev 그다음");
+    expect(next.delivery?.context).not.toHaveProperty("messageChanges");
+  });
 });
