@@ -30,3 +30,4 @@ export * from "./session-key";
 export * from "./sidebar";
 export * from "./runner";
 export * from "./messages/links";
+export * from "./messages/changes";

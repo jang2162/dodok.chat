@@ -5,6 +5,7 @@ import { ComponentsV1 } from "../components";
 import type { BridgeControlCall, ControlResult } from "../control";
 import { DeliverCommand } from "../commands";
 import { ATTACHMENT_LIMITS, Attachment, ConversationTitle, ReactionEmoji } from "../domain";
+import { INBOUND_MESSAGE_CHANGES_MAX, InboundMessageChange } from "../messages/changes";
 import { parseDodokSessionKey } from "../session-key";
 import { NpmIntegrity } from "../plugin-npm";
 import { RemoteUpdateAck, RemoteUpdateOutcome, RemoteUpdateVersion, Sha256Hex } from "../setup";
@@ -21,6 +22,7 @@ export const BridgeCapability = z.enum([
   "threadUpdates", // InboundContext.threadUpdates 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(스레드 소식 T5)
   "npmUpdate", // plugin.update 의 npm 갈래({ npm: { version, integrity } })를 안다 — 없는 플러그인에는 서버 tgz 갈래({ sha256 })만(플러그인 npm 배포 D5)
   "outOfScope", // 제어 도구 오류 코드 OUT_OF_SCOPE 를 안다 — 없는 플러그인(옛 ErrorCode 라 ControlResult 파싱이 깨진다)에는 서버가 NOT_FOUND 로 낸다
+  "messageChanges", // InboundContext.messageChanges 를 헤더에 그린다 — 없는 플러그인에는 싣지도 커서를 올리지도 않는다(메시지 수정·삭제 5.4)
 ]);
 export type BridgeCapability = z.infer<typeof BridgeCapability>;
 
@@ -163,6 +165,12 @@ export const InboundContext = z.object({
    */
   threadUpdates: z.array(InboundThreadUpdate).max(INBOUND_THREAD_UPDATES_MAX).optional(),
   threadUpdatesOmitted: z.int().min(1).optional(), // 상한 밖으로 밀린 스레드 수
+  /**
+   * 그 세션이 이미 받았을 수 있는 글 가운데 지난 턴 뒤 고쳐지거나 지워진 것(메시지 수정·삭제 스펙 5.4) — 최근 INBOUND_MESSAGE_CHANGES_MAX 개.
+   * 없으면 키가 없다. 플러그인에는 능력 messageChanges 가 있을 때만 싣는다. 선택 필드라 옛 받는 쪽은 버리고 받는다
+   */
+  messageChanges: z.array(InboundMessageChange).max(INBOUND_MESSAGE_CHANGES_MAX).optional(),
+  messageChangesOmitted: z.int().min(1).optional(), // 상한 밖으로 밀린 수
   /**
    * 트리거 글이 링크한 같은 앱의 메시지(메시지 링크 스펙) — 런 종류 mention·auto_respond·relay 만, 런 주체가 읽을 수 있는 것만. 없으면 키가
    * 없다. 선택 필드라 옛 플러그인은 버리고 받는다(링크 글만 본다)
