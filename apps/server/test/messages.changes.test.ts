@@ -354,6 +354,45 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
       ["edited", ownerHandle(), undefined, "옛 플러그인 동안 고침"],
     ]);
   });
+  /**
+   * 다음 `inbound.deliver` 하나를 ack 하기 전에(런을 만든 뒤, 받아들여지기 전) `fn` 을 돌린다 — 그 사이의 고침이 커서에 묻히지 않는지 잰다.
+   * 몇 ms 쉬고 돌려 고친 시각이 런을 만든 시각과 같은 ms 에 떨어지지 않게 한다
+   */
+  function beforeAck(fn: () => Promise<unknown>): void {
+    const inner = live.plugin.onInbound;
+    live.plugin.onInbound = async (delivery) => {
+      live.plugin.onInbound = inner;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await fn();
+      return inner(delivery);
+    };
+  }
+
+  it("런을 만든 뒤 ack 전에 받은 글을 고치면 그 런에는 없고 다음 런에 「고침」 1건 — 커서는 받아들인 시각이 아니라 만든 시각", async () => {
+    const t = await start();
+    const plain = await say(t, "원래 글");
+    await turn(t, "@dev 시작");
+    beforeAck(async () => expect((await edit(plain.id, "ack 전 고침")).statusCode).toBe(200));
+
+    const second = await turn(t, "@dev 둘째");
+    expect(second.delivery?.context).not.toHaveProperty("messageChanges");
+    const third = await turn(t, "@dev 셋째");
+    expect(changes(third.delivery)).toEqual([["edited", ownerHandle(), undefined, "ack 전 고침"]]);
+  });
+
+  it("옛 플러그인 런이 빈 커서를 채울 때도 만든 시각 — ack 전의 고침은 능력을 알린 뒤 첫 런에 실린다", async () => {
+    const t = await start({ pluginHello: OLD_PLUGIN_HELLO });
+    const plain = await say(t, "원래 글");
+    beforeAck(async () => expect((await edit(plain.id, "ack 전 고침")).statusCode).toBe(200));
+    const first = await turn(t, "@dev 시작");
+    expect(first.delivery?.context).not.toHaveProperty("messageChanges");
+
+    await live.plugin.reconnect({ hello: FAKE_PLUGIN_HELLO });
+    await waitForAdapterConnected(live.app);
+    const upgraded = await turn(t, "@dev 새 플러그인");
+    expect(changes(upgraded.delivery)).toEqual([["edited", ownerHandle(), undefined, "ack 전 고침"]]);
+  });
+
   it("전달 커서 뒤에 쓰고 런 전에 고친 글 — 다음 런은 새 본문을 최근 대화로 받고, 그다음 런에 「고침」으로 다시 오지 않는다", async () => {
     const t = await start();
     await turn(t, "@dev 시작");
