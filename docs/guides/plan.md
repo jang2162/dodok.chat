@@ -1131,7 +1131,6 @@ Phase 2 ② 의 출처(c2-t*)는 실행 원장 `.superpowers/sdd/2026-09-21-comp
 
 **서브세션(2026-12-10)** — 스펙 `docs/superpowers/specs/2026-12-10-subsessions-design.md`, 계획 `docs/superpowers/plans/2026-12-10-subsessions.md`.
 
-- **에이전트가 연 서브세션 열기가 도중에 실패하면 앵커·일부 서브세션만 남는다** — 대상마다 차례로 만들며 부분 실패를 되돌리지 않는다.
 - **웹 — 서브세션 줄에 읽지 않음·멘션 표시가 없다** — 최상위 줄은 굵게·점·멘션 배지를 다는데 서브세션 줄은 상태 점뿐이고, 접힌 부모에도 자식의 멘션이 올라오지 않는다(`apps/web/src/features/conversations/ConversationList.tsx` `SubsessionRows`). 스펙이 요구하지는 않는다.
 - **실물 Gateway·러너·실제 모델로는 보지 않았다** — 서버·플러그인·러너 어댑터·웹 시험과 `dev:fake` 「서브세션」 대본(가짜 플러그인·가짜 러너)뿐이다. 실제 모델이 브리프만으로 일을 시작하는지, 일을 마치고 `close_subsession` 을 부르는지는 모른다.
 
