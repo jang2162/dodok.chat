@@ -1638,6 +1638,44 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
   });
 
+  // 메시지 지우기(메시지 수정·삭제 스펙 결정 2) — 일반 채널은 작성자 + owner·admin. 대화 종류별 표는 messages.delete.test 가 잰다
+  describe("메시지 지우기(DELETE /messages/:id) — 일반 채널", () => {
+    const authoredBy = (authorId: string) => {
+      const { conversationId } = ownerConversation();
+      return createUserMessage(app.db, app.bus, {
+        conversationId,
+        authorId,
+        bodyMd: "지울 글",
+        clientMsgId: `delete-matrix-${++n}`,
+      });
+    };
+    const deleteCall = (role: TeamRole, id: string) =>
+      call(tokens[role], { method: "DELETE", url: `/api/v1/messages/${id}` });
+    const deletedAt = (id: string) =>
+      app.db.select().from(messages).where(eq(messages.id, id)).get()?.deletedAt ?? null;
+
+    it.each(ROLES)("%s 는 자기 글을 지운다(200)", async (role) => {
+      const m = authoredBy(ids[role]);
+      const res = await deleteCall(role, m.id);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(deletedAt(m.id)).toBeInstanceOf(Date);
+    });
+
+    it.each(ROLES)("%s — 남의 글은 admin 이상만 지운다(admin·owner 200, member 403)", async (role) => {
+      const author = role === "member" ? ids.admin : ids.member;
+      const m = authoredBy(author);
+      const res = await deleteCall(role, m.id);
+      if (RANK[role] >= RANK.admin) {
+        expect(res.statusCode, res.body).toBe(200);
+        expect(deletedAt(m.id)).toBeInstanceOf(Date);
+      } else {
+        expect(res.statusCode, res.body).toBe(403);
+        expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
+        expect(deletedAt(m.id)).toBeNull();
+      }
+    });
+  });
+
   // 비활성 membership 은 없는 것과 같다(채널 보관·멤버 비활성화 계획 판정 PC3) — owner 역할이어도 막히는지 보려고 admin 이 아니라 owner 로 둔다
   describe("비활성 membership 의 세션", () => {
     let inactive: { id: string; token: string };

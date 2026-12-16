@@ -10,7 +10,9 @@ import type { ServerBus } from "../../realtime/bus";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import { getReadableConversation } from "../conversations/store";
+import type { Orchestrator } from "../runs/orchestrator";
 import {
+  deleteMessage,
   editMessage,
   getReadableMessage,
   getThreadRoot,
@@ -19,7 +21,13 @@ import {
   MESSAGE_PAGE_MAX,
 } from "./service";
 
-export type MessageRouteContext = { auth: Auth; db: Db; bus: ServerBus; workspaceId: string };
+export type MessageRouteContext = {
+  auth: Auth;
+  db: Db;
+  bus: ServerBus;
+  workspaceId: string;
+  orchestrator: Pick<Orchestrator, "abort">;
+};
 
 const ConversationParams = z.object({ id: Id });
 const MessageParams = z.object({ id: Id });
@@ -109,6 +117,28 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
       if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
         throw apiError("NOT_FOUND", "message not found");
       return { message: editMessage(ctx.db, ctx.bus, { messageId: id, userId: user.id, bodyMd }) };
+    },
+  );
+
+  /**
+   * 글 지우기(메시지 수정·삭제 스펙 5.2) — 권한은 대화 종류마다(auth/message-access.ts canDeleteMessage). 못 읽으면 404 가 먼저, 판정·뒤처리는
+   * deleteMessage. 흔적 모양(본문·첨부·반응이 빈 글)으로 답하고 wire message.updated 로도 퍼진다
+   */
+  fastify.delete(
+    "/api/v1/messages/:id",
+    { preHandler: requirePolicy(ctx, authorizeRead) },
+    async (request) => {
+      const { id } = parseParams(MessageParams, request.params);
+      const user = sessionUser(request);
+      if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
+        throw apiError("NOT_FOUND", "message not found");
+      const message = await deleteMessage(
+        ctx.db,
+        ctx.bus,
+        { abortRun: (runId) => ctx.orchestrator.abort(runId) },
+        { messageId: id, userId: user.id },
+      );
+      return { message };
     },
   );
 }

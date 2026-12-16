@@ -345,7 +345,7 @@ const LINK_EXPANDING_RUNS: ReadonlySet<RunTriggerKind> = new Set<RunTriggerKind>
  * read_messages 와 같은 readableConversationSqlFor — 시킨 사람(릴레이는 사슬을 시작한 사람, 사람 없는 자동화는 null)으로 보되 DM·그룹
  * DM 은 그 런이 도는 바로 그 DM 이거나, 시킨 사람 본인이 쓴 트리거 글이 링크한 그 대화일 때만(linkedConversationIds — 에이전트 DM
  * 계획 PD3 을 좁힌 판정: 사람이 링크를 공유했을 때만 그 런에서 일시 허용). 그래서 사람이 자기 DM 링크를 일반 채널에 붙이면 그 대화의
- * 글은 펼치고, 자동화·에이전트 글이나 남이 쓴 글에 붙은 DM 링크는 펼치지 않는다. 못 읽거나 없는 메시지·시스템 글은 조용히 뺀다. 런
+ * 글은 펼치고, 자동화·에이전트 글이나 남이 쓴 글에 붙은 DM 링크는 펼치지 않는다. 못 읽거나 없는 메시지·시스템 글·지운 글은 조용히 뺀다. 런
  * 행이 있어야 DM 판정이 선다(runs 를 읽는다)
  */
 export function linkedMessagesFor(
@@ -365,7 +365,8 @@ export function linkedMessagesFor(
   const out: LinkedMessage[] = [];
   for (const id of ids) {
     const found = getReadableMessage(db, id, workspaceId, reader);
-    if (!found || found.message.kind !== "normal") continue;
+    // 지운 글은 싣지 않는다(메시지 수정·삭제 스펙 5.5) — 흔적만 남은 글이라 펼칠 본문이 없다
+    if (!found || found.message.kind !== "normal" || found.message.deletedAt !== undefined) continue;
     const m = found.message;
     const root = m.threadRootId === undefined ? undefined : getMessage(db, m.threadRootId);
     const renderable = sessionParticipants(
