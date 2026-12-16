@@ -2,6 +2,7 @@ import {
   Channel,
   ChannelMember,
   type ChannelSubscribeResult,
+  type Message,
   type Result,
   type OpsStatus,
   type SetupStatus,
@@ -133,20 +134,20 @@ describe("파일함", () => {
     expect(stale).toEqual([true, false, false]);
   });
 
-  it("message.updated 가 지운 글이면 그 채널의 파일 탭을 무효화한다 — 고친 글은 아니다", () => {
+  it("message.updated 가 지운 글이면 그 채널의 파일 탭과 전체 화면을 무효화한다 — 다른 채널 탭·고친 글은 아니다", () => {
     const { fake, queryClient } = setup();
     seed(queryClient);
-    const keys = [qk.files(CH), qk.files(CH2)];
+    const keys = [qk.files(CH), qk.files(CH2), qk.filesAll];
     const stale = () => keys.map((key) => queryClient.getQueryState([...key, {}])?.isInvalidated);
     for (const key of keys) queryClient.setQueryData([...key, {}], { pages: [], pageParams: [] });
     fake.serverEmit("message.updated", {
       message: msg(2, { bodyMd: "고침", editedAt: "2027-01-15T09:00:00.000Z" }),
     });
-    expect(stale()).toEqual([false, false]);
+    expect(stale()).toEqual([false, false, false]);
     fake.serverEmit("message.updated", {
       message: msg(2, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" }),
     });
-    expect(stale()).toEqual([true, false]);
+    expect(stale()).toEqual([true, false, true]);
   });
 
   it("다시 붙으면 파일 탭·전체 화면 키를 모두 무효화한다 — 끊긴 사이 온 첨부를 메운다. 처음 붙을 때는 아니다", () => {
@@ -277,6 +278,38 @@ describe("메시지 수정·삭제(스펙 5.5·5.6)", () => {
       getTimeline(queryClient, CH, CH)?.items.find((m) => m.id === root.id)?.threadSummary,
     ).toBeUndefined();
     expect(getThread(queryClient, CH, CH, root.id)?.items[0]?.threadSummary).toBeUndefined();
+  });
+
+  it("message.updated 는 링크 카드 캐시가 받아 둔 글을 갈아 끼운다 — 고친 본문·지운 글, 못 읽는 글(null)·받지 않은 글은 그대로", () => {
+    const { fake, queryClient } = setup();
+    seed(queryClient);
+    const view = (m: Message) => ({
+      message: m,
+      channelKind: "channel" as const,
+      channelName: "general",
+      conversationTitle: "이전 대화",
+    });
+    const hidden = msg(1);
+    queryClient.setQueryData(["message", msg(2).id], view(msg(2, { bodyMd: "옛 본문" })));
+    queryClient.setQueryData(["message", hidden.id], null);
+    const linked = () =>
+      queryClient.getQueryData<{ message: Message; channelName: string }>(["message", msg(2).id]);
+
+    fake.serverEmit("message.updated", {
+      message: msg(2, { bodyMd: "고친 본문", editedAt: "2027-01-15T09:00:00.000Z" }),
+    });
+    expect(linked()?.message.bodyMd).toBe("고친 본문");
+    expect(linked()?.channelName).toBe("general");
+
+    fake.serverEmit("message.updated", {
+      message: msg(2, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" }),
+    });
+    expect(linked()?.message).toMatchObject({ bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" });
+
+    fake.serverEmit("message.updated", { message: msg(1, { bodyMd: "고침" }) });
+    fake.serverEmit("message.updated", { message: msg(3, { bodyMd: "새것" }) });
+    expect(queryClient.getQueryData(["message", hidden.id])).toBeNull();
+    expect(queryClient.getQueryState(["message", msg(3).id])).toBeUndefined();
   });
 
   it("지운 에이전트 답의 message.updated 는 그 런의 텍스트·추론 글을 비우고 런 이벤트 쿼리를 버린다 — 다른 런은 그대로", () => {

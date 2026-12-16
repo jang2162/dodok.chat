@@ -5,6 +5,7 @@ import { api, type ApiRequestError } from "@/api/http";
 import type { DmView } from "@/features/dms/context";
 import { DM_READ_ONLY_TEXT, dmReadOnlyReasonOf } from "@/features/dms/queries";
 import { patchTimeline, updateThread } from "@/realtime/timelineCache";
+import { linkedMessageQuery } from "./messageLink";
 import { type Timeline, upsert } from "./timeline";
 
 /** 지운 글 자리의 한 줄(메시지 수정·삭제 스펙 결정 3) — 작성자·시각만 남는다 */
@@ -50,14 +51,24 @@ function writeErrorText(e: ApiRequestError): string {
 }
 
 /**
+ * 링크 카드 캐시(`["message", id]` — 인용 카드·작성기 미리보기)의 글을 받은 글로 갈아 끼운다. 받아 둔 것만 — 없거나 못 읽는 글(null)이면
+ * 그대로. 이것이 없으면 지운 글의 옛 본문이 `staleTime` 동안 같은 화면의 카드에 남는다(스펙 2장 실패 기준)
+ */
+export function applyLinkedMessage(qc: QueryClient, m: Message): void {
+  const { queryKey } = linkedMessageQuery(m.id);
+  if (qc.getQueryData(queryKey)) qc.setQueryData(queryKey, (prev) => prev && { ...prev, message: m });
+}
+
+/**
  * 서버가 돌려준 글로 캐시를 고친다 — **가진 것만** 갈아 끼운다(같은 변경이 wire `message.updated` 로도 온다). 세션 타임라인은 최상위 글과
- * 채널에도 보낸 답글, 스레드는 루트와 답글
+ * 채널에도 보낸 답글, 스레드는 루트와 답글, 그리고 링크 카드
  */
 export function applyMessageResult(qc: QueryClient, m: Message): void {
   const replace = (t: Timeline): Timeline => (t.items.some((x) => x.id === m.id) ? upsert(t, m) : t);
   const { channelId, conversationId } = m;
   updateThread(qc, channelId, conversationId, m.threadRootId ?? m.id, replace);
   if (m.threadRootId === undefined || m.alsoInChannel) patchTimeline(qc, channelId, conversationId, replace);
+  applyLinkedMessage(qc, m);
 }
 
 /** 글 고치기·지우기(REST `PATCH`·`DELETE /api/v1/messages/:id`). VALIDATION·CONFLICT 는 부르는 자리가 그린다(전역 토스트가 빼는 것) */
