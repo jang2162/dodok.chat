@@ -18,7 +18,8 @@ import {
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { z } from "zod";
-import { type ChannelReader, readerSql } from "../../auth/channel-access";
+import { assertChannelReadable, type ChannelReader, readerSql } from "../../auth/channel-access";
+import { canEditMessage } from "../../auth/message-access";
 import type { Db, DbOrTx } from "../../db/client";
 import {
   automations,
@@ -38,6 +39,7 @@ import {
   type UploadedBy,
 } from "../attachments/service";
 import {
+  assertChannelWritable,
   getChannel,
   joinChannelIfAbsent,
   listMembers,
@@ -52,6 +54,7 @@ import {
 import { assertConversationWritable, getConversation, touchConversation } from "../conversations/store";
 import { delegationSummaries } from "../delegations/summary";
 import { directMentions } from "../directs/service";
+import { assertDmWritable } from "../dms/service";
 import { withReactions } from "../reactions/service";
 import { allocateSeq } from "./seq";
 
@@ -98,6 +101,31 @@ function dmMentions(
   if (invitedAgentIds(tx, key.conversationId).length === 0) return plainInDm(text);
   const agentsOnly = sessionParticipants(tx, key).filter((p) => p.type === "agent");
   return directMentions(text, agentsOnly, workspaceHandles(tx, { channelId: key.channelId }));
+}
+
+/**
+ * 사람 글의 본문·멘션 — 대화 종류마다 토큰화한다(일반 채널은 세션 참여자 + 채널 밖 워크스페이스 사람, direct 는 그 대화 참여자, 에이전트 DM
+ * 은 dmMentions). 보내기와 고치기가 같이 쓴다 — 고친 글의 멘션도 보낸 글과 같은 규칙으로 센다
+ */
+function userMentions(
+  tx: DbOrTx,
+  key: { channelId: string; conversationId: string },
+  text: string,
+): { bodyMd: string; mentions: { users: string[]; agents: string[] } } {
+  const kind = channelKind(tx, key.channelId);
+  if (kind === "channel")
+    return tokenize(
+      text,
+      userSessionParticipants(tx, key),
+      workspaceHandles(tx, { channelId: key.channelId }),
+    );
+  if (kind === "direct")
+    return directMentions(
+      text,
+      sessionParticipants(tx, key),
+      workspaceHandles(tx, { channelId: key.channelId }),
+    );
+  return dmMentions(tx, key, text);
 }
 
 /** listMessages 한 페이지 상한 */
@@ -276,6 +304,7 @@ export function rowToMessage(row: MessageRow): Message {
       externalId: row.externalId ?? undefined,
       createdAt: row.createdAt.toISOString(),
       editedAt: row.editedAt?.toISOString(),
+      deletedAt: row.deletedAt?.toISOString(),
     },
     "message",
   );
@@ -638,20 +667,11 @@ export function sendUserMessage(
     });
     const kind = channelKind(tx, channelId);
     const message = storeMessage(tx, conversation, input.threadRootId, () => {
-      const { bodyMd, mentions } =
-        kind === "channel"
-          ? tokenize(
-              input.bodyMd,
-              userSessionParticipants(tx, { channelId, conversationId: conversation.id }),
-              workspaceHandles(tx, { channelId }),
-            )
-          : kind === "direct"
-            ? directMentions(
-                input.bodyMd,
-                sessionParticipants(tx, { channelId, conversationId: conversation.id }),
-                workspaceHandles(tx, { channelId }),
-              )
-            : dmMentions(tx, { channelId, conversationId: conversation.id }, input.bodyMd);
+      const { bodyMd, mentions } = userMentions(
+        tx,
+        { channelId, conversationId: conversation.id },
+        input.bodyMd,
+      );
       const alsoInChannel = resolveAlsoInChannel({
         requested: input.alsoInChannel,
         threadRootId: input.threadRootId,
@@ -708,6 +728,82 @@ export function sendUserMessage(
     created: result.created,
     ...(result.newConversation ? { conversation: result.newConversation } : {}),
   };
+}
+
+export type EditMessageInput = { messageId: string; userId: string; bodyMd: string };
+
+/**
+ * 고치고 지울 수 있는 글인가 — 컴포넌트 카드(components 가 있는 글)·시스템 글은 고치기·지우기 모두 VALIDATION(스펙 결정 6). 승인·확인
+ * 카드, 위임·서브세션 상태 글, run_error 카드처럼 상태가 걸린 글이 짝을 잃지 않게
+ */
+function assertChangeable(message: Message): void {
+  if (message.kind !== "normal" || message.components !== undefined)
+    throw apiError("VALIDATION", "카드·시스템 글은 고치거나 지울 수 없다");
+}
+
+/**
+ * 고치기·지우기의 쓰기 판정 — 보내기(wire message.send)와 같은 거절: 보관한 채널 CHANNEL_ARCHIVED → 읽기 전용 DM DM_READ_ONLY → 닫힌 세션
+ * CONVERSATION_CLOSED. 관리자도 같다(보관은 「그대로 얼린다」 — 스펙 5.2)
+ */
+function assertMessageWritable(tx: DbOrTx, message: Message): void {
+  const channel = assertChannelWritable(tx, message.channelId);
+  assertDmWritable(tx, channel);
+  assertConversationWritable(tx, message.conversationId);
+}
+
+/**
+ * 읽을 수 있는 메시지 한 행과 그 채널 — 없거나 못 읽으면 NOT_FOUND(남의 DM 의 글도 없는 글과 같다). 고치기·지우기가 권한보다 먼저 부른다
+ */
+function readableForChange(
+  tx: DbOrTx,
+  messageId: string,
+  userId: string,
+): { message: Message; channel: { id: string; kind: string; dmOwnerId: string | null } } {
+  const row = tx.select().from(messages).where(eq(messages.id, messageId)).get();
+  const channel =
+    row &&
+    tx
+      .select({ id: channels.id, kind: channels.kind, dmOwnerId: channels.dmOwnerId })
+      .from(channels)
+      .where(eq(channels.id, row.channelId))
+      .get();
+  if (!row || !channel) throw apiError("NOT_FOUND", "message not found");
+  assertChannelReadable(tx, channel, userId);
+  return { message: rowToMessage(row), channel };
+}
+
+/**
+ * 사람이 자기 글을 고친다(메시지 수정·삭제 스펙 5.1~5.3). 거절 순서: NOT_FOUND(못 읽음) → VALIDATION(카드·시스템, 사람 글이 아님) →
+ * CONFLICT(지운 글) → FORBIDDEN(작성자 아님) → 보내기의 쓰기 판정 → VALIDATION(첨부가 없는 글의 빈 본문 — 보내기와 같은 규칙). 본문·멘션
+ * (보내기와 같은 규칙으로 다시 센다)·edited_at 을 바꾸고 커밋 뒤 message.updated. 고치기는 런·알림·채널 참여를 만들지 않는다(스펙 2.1 —
+ * 라우터를 부르지 않고 message.created 도 내지 않는다). 검색 색인은 FTS 트리거(messages_fts_au)가 따라간다. 클라이언트 모양으로 돌려준다
+ */
+export function editMessage(db: Db, bus: ServerBus, input: EditMessageInput): Message {
+  const updated = db.transaction((tx) => {
+    const { message } = readableForChange(tx, input.messageId, input.userId);
+    assertChangeable(message);
+    if (message.authorType !== "user") throw apiError("VALIDATION", "사람이 쓴 글만 고칠 수 있다");
+    if (message.deletedAt !== undefined) throw apiError("CONFLICT", "지운 글은 고칠 수 없다");
+    if (!canEditMessage(message, input.userId)) throw apiError("FORBIDDEN", "자기 글만 고칠 수 있다");
+    assertMessageWritable(tx, message);
+    if (input.bodyMd.trim() === "" && message.attachments.length === 0)
+      throw apiError("VALIDATION", "본문이나 첨부 중 하나는 있어야 한다", { field: "bodyMd" });
+    const { bodyMd, mentions } = userMentions(
+      tx,
+      { channelId: message.channelId, conversationId: message.conversationId },
+      input.bodyMd,
+    );
+    const row = tx
+      .update(messages)
+      .set({ bodyMd, mentions, editedAt: new Date() })
+      .where(eq(messages.id, message.id))
+      .returning()
+      .get();
+    if (!row) throw apiError("NOT_FOUND", "message not found");
+    return rowToMessage(row);
+  });
+  bus.emit("message.updated", { message: updated });
+  return hydrateForClient(db, [updated])[0] ?? updated;
 }
 
 /**

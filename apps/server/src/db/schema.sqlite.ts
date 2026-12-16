@@ -310,6 +310,9 @@ export const agentSessions = sqliteTable(
     // 이 세션에 지난번 받아들여진 런이 실은 마지막 글(트리거 글·상호작용이면 카드가 달린 글)의 시각 — 다음 런의 context.deliveredUpTo.
     // 받는 쪽이 세션을 이어 간다고 확신할 때만 그 시각까지의 글과 자기 글을 빼고 싣는다. null 이면 싣지 않는다(새 세션·리셋 뒤 — 전부)
     deliveredUpTo: ts("delivered_up_to"),
+    // 이 시각 뒤에 고쳐지거나 지워진 글(그 세션이 이미 받았을 수 있는 것)을 다음 런의 「고쳐지거나 지워진 글」에 싣는다(메시지 수정·삭제 5.4).
+    // null 이면 싣지 않고 지금으로 채운다 — 리액션 커서와 같은 규칙
+    editsSeenAt: ts("edits_seen_at"),
   },
   (t) => [
     uniqueIndex("agent_sessions_conversation_agent_thread").on(t.conversationId, t.agentId, t.threadRootId),
@@ -431,6 +434,10 @@ export const messages = sqliteTable(
     alsoInChannel: integer("also_in_channel").notNull().default(0),
     createdAt: ts("created_at").notNull(),
     editedAt: ts("edited_at"),
+    // 지운 글(메시지 수정·삭제 스펙 5.1) — 행은 남기고(스레드 답글·흔적 줄이 기댄다) 본문·첨부·반응을 비운다. deleted_by 는 지운 사람(user id) —
+    // 에이전트 알림의 by. 되살리는 길은 없다
+    deletedAt: ts("deleted_at"),
+    deletedBy: text("deleted_by"),
   },
   (t) => [
     uniqueIndex("messages_channel_seq").on(t.channelId, t.seq),

@@ -1,4 +1,4 @@
-import { Id } from "@dodok/shared";
+import { EditMessageBody, Id } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Auth } from "../../auth";
@@ -6,10 +6,12 @@ import { authorizeRead } from "../../auth/policies";
 import { requirePolicy } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
 import type { Db } from "../../db/client";
+import type { ServerBus } from "../../realtime/bus";
 import { apiError } from "../../http/errors";
-import { parseParams, parseQuery } from "../../http/validate";
+import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import { getReadableConversation } from "../conversations/store";
 import {
+  editMessage,
   getReadableMessage,
   getThreadRoot,
   hydrateForClient,
@@ -17,7 +19,7 @@ import {
   MESSAGE_PAGE_MAX,
 } from "./service";
 
-export type MessageRouteContext = { auth: Auth; db: Db; workspaceId: string };
+export type MessageRouteContext = { auth: Auth; db: Db; bus: ServerBus; workspaceId: string };
 
 const ConversationParams = z.object({ id: Id });
 const MessageParams = z.object({ id: Id });
@@ -92,4 +94,21 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
     if (!found) throw apiError("NOT_FOUND", "message not found");
     return { ...found, message: hydrateForClient(ctx.db, [found.message])[0] };
   });
+
+  /**
+   * 자기 글 고치기(메시지 수정·삭제 스펙 5.2) — 작성자 본인의 사람 글만. 못 읽으면 404 가 권한보다 먼저(워크스페이스 밖 글도 404), 거절
+   * 순서와 판정은 editMessage. 고친 글은 wire message.updated 로도 퍼진다
+   */
+  fastify.patch(
+    "/api/v1/messages/:id",
+    { preHandler: requirePolicy(ctx, authorizeRead) },
+    async (request) => {
+      const { id } = parseParams(MessageParams, request.params);
+      const { bodyMd } = parseBody(EditMessageBody, request.body);
+      const user = sessionUser(request);
+      if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
+        throw apiError("NOT_FOUND", "message not found");
+      return { message: editMessage(ctx.db, ctx.bus, { messageId: id, userId: user.id, bodyMd }) };
+    },
+  );
 }
