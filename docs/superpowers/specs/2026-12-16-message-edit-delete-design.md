@@ -41,7 +41,7 @@
 
 | 접근 | 무엇 | 얻는 것 | 잃는 것 |
 | --- | --- | --- | --- |
-| **A. 헤더 사실 블록** (고름) | 세션마다 커서(`editsSeenAt`)를 두고, 다음 런의 `InboundContext` 에 「그 세션이 이미 받은 글 중 커서 뒤에 고쳐지거나 지워진 것」을 싣는다 — 반응 사실(`reactions`·`reactionsSeenAt`)과 같은 틀 | 사람 화면이 깨끗하다. 검증된 틀을 따른다 | 공유 계약에 칸이 는다. 헤더를 그리는 코드가 플러그인·러너 안에 있어 **플러그인·러너 새 판을 npm 에 올려야** 보인다 |
+| **A. 헤더 사실 블록** (고름) | 세션마다 커서(`editsSeenAt`)를 두고, 다음 런의 `InboundContext` 에 「그 세션이 이미 받은 글 중 커서 뒤에 고쳐지거나 지워진 것」을 싣는다 — 반응 사실(`reactions`·`reactionsSeenAt`)과 같은 틀 | 사람 화면이 깨끗하다. 검증된 틀을 따른다 | 공유 계약에 칸이 는다. 헤더를 그리는 코드가 플러그인 안에 있어 OpenClaw 에이전트는 **플러그인 새 판을 npm 에 올려야** 보인다(러너는 서버가 턴 사실을 만들어 새 판이 필요 없다) |
 | B. 시스템 글 | 고칠·지울 때마다 대화에 시스템 글 | 계약·패키지 변경 없음 | 사람 화면에 줄이 쌓인다. 결정 3·「(수정됨)만」과 어긋난다 |
 | C. 최근 글 블록 본문 교체 | 최근 글 블록이 고친 본문을 싣는다 | 새 칸이 없다 | 이어지는 세션은 새 글만 받는다(`deliveredUpTo`) — 옛 글이 다시 실리지 않아 전달되지 않는다. 뺐다 |
 
@@ -51,7 +51,7 @@
 
 - `messages` 에 `deleted_at`(ms) 열을 더한다. `edited_at` 은 이미 있다(`apps/server/src/db/schema.sqlite.ts`).
 - **고치기**: `body_md` 를 바꾸고 `edited_at = now`. FTS 색인을 갱신한다(`apps/server/src/db/fts.ts` 의 검색 표 — contentless_delete 이므로 지우고 다시 넣는다). 멘션 행(있으면)도 새 본문으로 다시 계산하되 알림·런은 만들지 않는다(2.1).
-- **지우기**: 행은 남긴다(스레드 답글과 흔적 줄이 기댄다). `deleted_at = now`, `body_md = ''`, 첨부 행 삭제(블롭은 기존 정리 작업이 「어느 첨부 행도 안 가리키는 블롭」으로 치운다 — 파일함 설계 9장), 반응 행 삭제, FTS 에서 뺀다, 고정·링크 미리보기 같은 파생물이 있으면 같이 비운다.
+- **지우기**: 행은 남긴다(스레드 답글과 흔적 줄이 기댄다). `deleted_at = now`, `deleted_by = 지운 사람`(에이전트 알림의 `by`), `body_md = ''`, 첨부 행 삭제(블롭은 기존 정리 작업이 「어느 첨부 행도 안 가리키는 블롭」으로 치운다 — 파일함 설계 9장), 반응 행 삭제, FTS 에서 뺀다, 고정·링크 미리보기 같은 파생물이 있으면 같이 비운다.
 - 지운 글은 다시 고칠 수 없다. 지운 것을 되살리는 길은 없다.
 
 ### 5.2 API·wire
@@ -72,9 +72,9 @@
 - 런을 세울 때(`apps/server/src/modules/runs/orchestrator.ts` 의 반응 사실 자리) 그 세션이 **이미 받았을 수 있는 글**(그 세션이 만들어진 뒤부터 그 세션의 `delivered_up_to` 이하에 만들어진, 그 세션 범위의 글 — 대화 세션이면 그 대화 최상위 글, 스레드 세션이면 그 스레드 글. 최근 글 20개 창 밖이라 실제로 못 본 글이 섞이는 것은 받아들인다 — 런마다 실린 글 id 를 따로 적는 비용보다 작다. 설계자 판단) 가운데 `edited_at` 또는 `deleted_at` 이 커서 뒤인 것을 모은다. 런이 받아들여지면 커서를 옮긴다(반응과 같은 규칙 — 거절된 런은 옮기지 않는다).
 - 에이전트 글이 지워진 경우(관리자·DM 주인이 지움)도 같이 알린다 — 그 에이전트의 전사에는 자기 답이 남아 있으므로 지워진 것을 알아야 한다. 지운 사람을 `by` 로 싣는다(설계자 판단 — 계약 칸은 판을 다시 올려야 늘릴 수 있으니 처음부터 둔다).
 - `InboundContext` 에 선택 칸 `messageChanges: [{ messageId, kind: "edited" | "deleted", author, by?, ts, text? }]`(고친 글만 `text` — 새 본문을 에이전트 렌더 규칙 `renderForAgent` 로 풀어 상한으로 자른다)와 `messageChangesOmitted` 를 더한다. 상한은 반응처럼 상수로 둔다.
-- 그리기: `packages/shared/src/bridge/index.ts`(플러그인 헤더 `formatInboundContext`)와 `packages/shared/src/runner/prompt.ts`(러너 `renderRunnerPrompt`)에 같은 블록 하나 — 「고쳐지거나 지워진 글」 아래 `[hh:mm] @작성자 글을 고침: <새 본문>` / `[hh:mm] @작성자 글을 지움`(지운 사람이 작성자가 아니면 `@작성자 글을 @지운사람 이 지움`). **지운 글의 옛 본문은 싣지 않는다.**
+- 그리기: shared 에 블록 함수 하나를 두고 플러그인 헤더(`packages/openclaw-plugin/src/context.ts` `formatInboundContext`)와 러너 턴 사실(`packages/shared/src/runner/prompt.ts` `buildTurnFacts`)이 같이 부른다 — 「고쳐지거나 지워진 글」 아래 `[hh:mm] @작성자 글을 고침: <새 본문>` / `[hh:mm] @작성자 글을 지움`(지운 사람이 작성자가 아니면 `@작성자 글을 @지운사람 이 지움`). **지운 글의 옛 본문은 싣지 않는다.**
 - 같은 런의 트리거 글이 고쳐진 글이면 따로 알리지 않는다(이미 새 본문을 받는다).
-- 옛 플러그인·러너는 `InboundContext` 가 strict 가 아니어서(`z.object`) 이 칸을 버린다 — 오류 없이 알림만 빠진다. 새 판 배포는 `docs/guides/plugin-release.md`·`docs/guides/runner-release.md` 절차를 따른다(npm 올리기는 사람 몫).
+- 전달 판정은 스레드 소식(`threadUpdates`)과 같다 — 플러그인은 새 능력 `messageChanges`(shared `BridgeCapability`)를 알린 판에만 싣고 커서를 올린다. 옛 플러그인에는 싣지도 커서를 올리지도 않아, 플러그인을 올린 뒤 첫 턴에 그동안 쌓인 것이 상한 안에서 실린다. 러너는 서버(`packages/runner-adapter`)가 만드는 턴 사실(`buildTurnFacts`)로 받으므로 **러너 새 판이 필요 없다**(늘 지원). 플러그인 새 판 배포는 `docs/guides/plugin-release.md` 절차를 따른다(npm 올리기는 사람 몫).
 - `docs/guides/agent-guide.md` 에 블록 설명을 더한다.
 
 ### 5.5 주변 기능과 맞추기
