@@ -1,0 +1,75 @@
+/**
+ * 데스크톱 앱 명령 계약(데스크톱 계획 「앱 명령 계약」) — 웹 쪽 정본. Rust 는 `apps/desktop/src-tauri/src/commands/types.rs` 에 같은 모양
+ * (camelCase)이 있다. 명령 이름과 인자는 아래 `DesktopCommands` 가 정본이다
+ */
+
+export type DesktopOs = "macos" | "windows" | "linux";
+
+export type MachineInfo = { hostname: string; os: DesktopOs; appVersion: string; runnerSupported: boolean };
+
+export type ServiceState = "running" | "stopped" | "not_registered" | "unsupported";
+
+export type RunnerCheck = {
+  pathSource: "login_interactive" | "login" | "known_dirs";
+  node: { status: "ok" | "missing" | "too_old"; path?: string; version?: string };
+  npm: { status: "ok" | "needs_admin" | "missing"; prefix?: string; runnerVersion?: string };
+  claude: { status: "installed" | "bundled_only"; path?: string; version?: string; loggedIn: boolean };
+  config: {
+    /** 펼친 절대 경로 — 같은 값을 `configPath` 로 다시 넘긴다 */
+    path: string;
+    state: "absent" | "same_server" | "other_server" | "unreadable";
+    /** 파일 원문 그대로(정규화하지 않음) */
+    serverUrl?: string;
+    reason?: string;
+    tokenId?: string;
+    tokenLabel?: string;
+    service: ServiceState;
+  };
+};
+
+export type ConnectStep = { name: "install" | "token" | "setup" | "service"; ok: boolean; output: string };
+export type ConnectResult = { configPath: string; steps: ConnectStep[] };
+export type ServiceResult = { state: ServiceState; output: string };
+
+/** 명령 이름 → 인자·결과. 인자 키는 Tauri 가 Rust 의 snake_case 매개변수로 옮긴다 */
+export type DesktopCommands = {
+  machine_info: { args: undefined; result: MachineInfo };
+  runner_check: { args: { configPath?: string }; result: RunnerCheck };
+  runner_connect: {
+    args: { token: string; configPath?: string; version?: string; replace?: boolean };
+    result: ConnectResult;
+  };
+  /** install 은 이미 있는 설정으로 서비스만 등록한다(토큰 발급 없음) */
+  runner_service: {
+    args: { action: "status" | "install" | "restart" | "logs"; configPath?: string };
+    result: ServiceResult;
+  };
+  /** 0 이면 지운다, 99 초과는 99. 정수만 */
+  set_badge: { args: { count: number }; result: void };
+  /** url 이 같은 출처 상대 경로가 아니면 누를 때 창만 연다. tag 는 데스크톱에서 쓰지 않는다 */
+  notify: { args: { title: string; body: string; url: string; tag: string }; result: void };
+  tray_update: { args: { unread: number; runner: ServiceState | null }; result: void };
+};
+
+export type DesktopCommand = keyof DesktopCommands;
+
+/** 명령이 거절할 때의 모양(promise reject) */
+export type DesktopErrorCode = "unsupported" | "origin_mismatch" | "invalid_input" | "failed";
+export type DesktopError = { code: DesktopErrorCode; message: string };
+
+export function isDesktopError(e: unknown): e is DesktopError {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    typeof (e as { code?: unknown }).code === "string" &&
+    typeof (e as { message?: unknown }).message === "string"
+  );
+}
+
+/** 네이티브 → 웹 이벤트 */
+export const DESKTOP_EVENT = {
+  /** 트레이 「러너 연결…」 — 페이로드 null */
+  openRunnerConnect: "desktop://open-runner-connect",
+  /** 알림 누르기 — 페이로드 `{ url }` */
+  navigate: "desktop://navigate",
+} as const;

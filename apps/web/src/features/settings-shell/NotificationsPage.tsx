@@ -1,6 +1,7 @@
 import { DownloadIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useMe } from "@/api/queries";
+import { isDesktop } from "@/desktop/bridge";
 import {
   type NotifyPermission,
   notifyPermission,
@@ -27,11 +28,33 @@ const MESSAGE = {
 } as const;
 
 /**
- * 설정 「알림」 탭(`/settings/notifications`, 스펙 6장): 이 기기의 푸시 상태 다섯·켜기·끄기·iOS 안내·「앱 설치」. 권한은 켜기를
+ * 설정 「알림」 탭(`/settings/notifications`, 스펙 6장). 데스크톱 앱 안이면 한 줄만 — 웹뷰에 웹 푸시가 없고 알림은 앱이 낸다(데스크톱
+ * 스펙 6.5). 웹 푸시 켜기·앱 설치는 브라우저에서만
+ */
+export function NotificationsPage() {
+  return isDesktop() ? <DesktopNotifications /> : <BrowserNotifications />;
+}
+
+function DesktopNotifications() {
+  return (
+    <section
+      data-testid="page-notifications"
+      className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6"
+    >
+      <header className="flex flex-col gap-1">
+        <h1 className="text-xl font-semibold">알림</h1>
+      </header>
+      <p className="text-sm text-muted-foreground">데스크톱 앱은 앱 알림을 씁니다</p>
+    </section>
+  );
+}
+
+/**
+ * 브라우저의 알림 탭(스펙 6장): 이 기기의 푸시 상태 다섯·켜기·끄기·iOS 안내·「앱 설치」. 권한은 켜기를
  * 누를 때만 묻는다. 푸시가 없는 브라우저(iOS 아님)에서 `Notification` 이 있으면 「탭이 열려 있을 때만 알림 켜기」를 남긴다.
  * 이 기기 구독은 탭에 들어올 때 확인한다
  */
-export function NotificationsPage() {
+function BrowserNotifications() {
   const me = useMe();
   const userId = me.data?.user.id;
   const env = useMemo(detectPushEnv, []);
