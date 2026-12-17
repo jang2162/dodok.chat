@@ -257,8 +257,12 @@ pub async fn runner_connect<R: Runtime>(
         let home = crate::runner::home_dir()?;
         let config =
             crate::runner::config::resolve_config_path(args.config_path.as_deref(), &home)?;
-        let mut tools = crate::runner::find_tools(&home);
-        crate::runner::connect::run(&mut tools, &saved, &config, &args)
+        // Found anew: the connection installs and writes, so it works from what is there now.
+        // What its run ended with (the runner it installed) is kept for the status polls.
+        let mut tools = crate::runner::TOOLS.refresh(&home, crate::runner::find_tools);
+        let result = crate::runner::connect::run(&mut tools, &saved, &config, &args);
+        crate::runner::TOOLS.keep(tools);
+        result
     })
     .await;
     #[cfg(not(unix))]
@@ -279,13 +283,7 @@ pub async fn runner_service<R: Runtime>(
     let saved = ensure_server_origin(&webview)?;
     let _ = saved;
     #[cfg(unix)]
-    return blocking(move || {
-        let home = crate::runner::home_dir()?;
-        let config = crate::runner::config::resolve_config_path(config_path.as_deref(), &home)?;
-        let tools = crate::runner::find_tools(&home);
-        crate::runner::service::act(&tools, action, &config)
-    })
-    .await;
+    return blocking(move || crate::runner::service(action, config_path.as_deref())).await;
     #[cfg(not(unix))]
     {
         let _ = (action, config_path);

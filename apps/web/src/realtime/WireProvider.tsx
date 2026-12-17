@@ -12,6 +12,7 @@ import {
 import { ApiRequestError } from "@/api/http";
 import { type MeResponse, qk, useMe } from "@/api/queries";
 import { registerSessionReset, resetClientState } from "@/app/session";
+import { isDesktop } from "@/desktop/bridge";
 import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { useBundleExpansion } from "@/features/messages/bundleExpansion";
@@ -118,9 +119,10 @@ export function WireProvider({
     useWireStatus.getState().setStatus("connecting");
     socket.connect();
     setRuntime({ socket, subscriptions, readSender });
-    // 앱을 열 때(로그인 상태) 한 번 — 이 사람이 켠 구독이면 다시 등록한다(스펙 5.1)
+    // 앱을 열 때(로그인 상태) 한 번 — 이 사람이 켠 구독이면 다시 등록한다(스펙 5.1). 데스크톱 앱 안에서는 건너뛴다 — 웹뷰에 웹 푸시가
+    // 없고, 알림은 wire `me.notify` 를 네이티브로 넘긴다(데스크톱 스펙 6.5)
     const me = qc.getQueryData<MeResponse>(qk.me);
-    if (me) void syncPushSubscription(me.user.id);
+    if (me && !isDesktop()) void syncPushSubscription(me.user.id);
     return () => {
       detachPresence();
       readSender.dispose();

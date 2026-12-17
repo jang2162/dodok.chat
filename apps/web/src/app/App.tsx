@@ -1,6 +1,8 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { isDesktop } from "@/desktop/bridge";
+import { DesktopResident } from "@/desktop/useDesktopResident";
 import { WireProvider } from "@/realtime/WireProvider";
 import { Toaster } from "@/ui/sonner";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -22,6 +24,8 @@ export function App({ app }: { app?: AppClient }) {
     <QueryClientProvider client={queryClient}>
       {/* wire `UNAUTHORIZED` 도 REST 401 과 같은 곳으로(next·「이미 /login 이면 생략」) — 정체성이 고정된 함수다 */}
       <WireProvider onUnauthorized={onUnauthorized} notify={notify}>
+        {/* 데스크톱 앱 안에서만 — 알림·배지·트레이(데스크톱 스펙 6.5). 브라우저에서는 그리지 않는다 */}
+        {isDesktop() && <DesktopResident router={router} />}
         {/* shadcn Tooltip 은 스스로 Provider 를 두지 않는다 — 앱 루트에 하나 */}
         <TooltipProvider>
           <RouterProvider router={router} />
