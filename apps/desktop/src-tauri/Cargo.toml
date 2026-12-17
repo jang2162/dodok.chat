@@ -1,0 +1,44 @@
+[package]
+name = "dodok-desktop"
+version = "0.1.0"
+description = "dodok desktop app: opens the dodok server a person entered"
+edition = "2021"
+publish = false
+
+[lib]
+# The `_lib` suffix keeps the library apart from the binary (cargo#8519 on Windows).
+name = "dodok_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+# Exact pins (plan Global Constraints). `dynamic-acl`: the server origin gets its capability at
+# run time (`Manager::add_capability`, ADR 0008 5.1). `tray-icon`: the tray (Task 5).
+tauri = { version = "=2.13.1", features = ["tray-icon", "dynamic-acl"] }
+# The first plugin: a second launch shows the running app's window and exits. With
+# `deep-link`, a `dodok://` link on Windows and Linux reaches the running app through it.
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+# Links that leave the server origin open in the system browser (src/window.rs).
+tauri-plugin-opener = "2"
+# `dodok://connect?server=<url>` fills the address screen (src/server.rs `deep_link_server`).
+tauri-plugin-deep-link = "2"
+# Its permissions go into the server origin's capability (src/commands/mod.rs `grant_remote`).
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+# The server check before saving an address (src/server.rs `check_server`). Task 6 uses it for
+# the runner token lookup too.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+# `tauri::test`: the mock runtime checks the capabilities the built app gets (src/commands).
+tauri = { version = "=2.13.1", features = ["tray-icon", "dynamic-acl", "test"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true

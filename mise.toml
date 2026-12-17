@@ -3,3 +3,5 @@
 [tools]
 node = "24.21.0"
 "npm:pnpm" = "11.16.0"
+# 데스크톱 앱(apps/desktop, Tauri 2) — 참고 앱 tote-notes 와 같은 판(docs/superpowers/specs/2026-12-17-desktop-app-design.md 6.7).
+rust = { version = "1.99.0", components = "rustfmt,clippy" }
