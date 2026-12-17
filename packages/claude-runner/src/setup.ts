@@ -11,6 +11,7 @@ import {
   MAX_ROOTS,
   type ParsedConfigFile,
   parseConfigFile,
+  RunnerConfigError,
   RunnerConfigFile,
 } from "./config";
 import { resolveClaudeConfigDir } from "./drivers/claude/config-dir";
@@ -212,9 +213,10 @@ export type CliPlan =
   | { kind: "help" }
   | { kind: "version" }
   | { kind: "wizard"; confirmOverwrite: boolean }
+  | { kind: "setup-noninteractive"; server: string; replace: boolean }
   | { kind: "token" }
   | { kind: "load" }
-  | { kind: "service"; action: ServiceAction; follow: boolean }
+  | { kind: "service"; action: ServiceAction; follow: boolean; json?: true }
   | { kind: "error"; message: string };
 
 const COMMANDS = new Set(["setup", "token"]);
@@ -231,19 +233,44 @@ export function planCli(opts: {
   version?: boolean;
   /** -f — service logs 에만 */
   follow?: boolean;
+  /** --json — service status 에만 */
+  json?: boolean;
+  /** --non-interactive·--server·--replace — setup 에만(앱이 부르는 질문 없는 설정) */
+  nonInteractive?: boolean;
+  server?: string;
+  replace?: boolean;
   configExists: boolean;
   interactive: boolean;
 }): CliPlan {
   const [command, ...rest] = opts.positionals;
+  const nonInteractiveFlags = opts.nonInteractive || opts.server !== undefined || opts.replace;
   // service 는 터미널이 아니어도 된다(설정은 install 이 따로 검사한다) — 설정 파일 유무와 무관하다
   if (command === "service") {
     const action = rest[0];
-    if (rest.length !== 1 || !isServiceAction(action) || (opts.follow && action !== "logs"))
+    if (
+      rest.length !== 1 ||
+      !isServiceAction(action) ||
+      (opts.follow && action !== "logs") ||
+      (opts.json && action !== "status") ||
+      nonInteractiveFlags
+    )
       return { kind: "usage" };
     if (opts.help) return { kind: "help" };
-    return { kind: "service", action, follow: opts.follow === true };
+    return {
+      kind: "service",
+      action,
+      follow: opts.follow === true,
+      ...(opts.json ? { json: true as const } : {}),
+    };
   }
-  if (opts.follow) return { kind: "usage" };
+  if (opts.follow || opts.json) return { kind: "usage" };
+  // setup --non-interactive --server <url> [--replace] — 터미널이 아니어도 된다. 플래그는 그 조합에만
+  if (nonInteractiveFlags) {
+    if (command !== "setup" || rest.length > 0 || !opts.nonInteractive || opts.server === undefined)
+      return { kind: "usage" };
+    if (opts.help) return { kind: "help" };
+    return { kind: "setup-noninteractive", server: opts.server, replace: opts.replace === true };
+  }
   if (rest.length > 0 || (command !== undefined && !COMMANDS.has(command))) return { kind: "usage" };
   if (opts.help) return { kind: "help" };
   if (opts.version) return { kind: "version" };
@@ -301,6 +328,9 @@ async function askToken(p: Prompter, question: string, keep: boolean): Promise<s
   }
 }
 
+/** 지금 설정을 못 읽었을 때 — 마법사와 질문 없는 설정(--replace)이 같은 말로 알린다 */
+const UNREADABLE_CONFIG = "지금 설정을 읽지 못해";
+
 export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
   const { prompter: p, configPath, home, cwd } = opts;
   try {
@@ -314,7 +344,7 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
         }
       }
       prev = readExistingConfig(configPath);
-      if (!prev) p.print("지금 설정을 읽지 못해 처음부터 묻습니다.");
+      if (!prev) p.print(`${UNREADABLE_CONFIG} 처음부터 묻습니다.`);
     }
     p.print(
       prev
@@ -488,6 +518,69 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
   } finally {
     p.close();
   }
+}
+
+export const NON_INTERACTIVE_EXISTS_MESSAGE = "설정 파일이 이미 있습니다 — 바꾸려면 --replace";
+
+/**
+ * `dodok-runner setup --non-interactive --server <url> [--config] [--replace]` — 데스크톱 앱이 부르는 질문 없는 설정(데스크톱 앱 스펙
+ * 6.4.4). 토큰 원문은 인자로 받지 않는다 — 앱이 tokenFileFor(configPath) 자리에 먼저 써 둔다. 설정은 serverUrl·tokenFile 만 쓰고,
+ * --replace 로 바꿀 때는 마법사처럼 묻지 않는 머신 값(보안 천장·botsDir…)을 지금 설정에서 그대로 두고 옛 파일은 .bak 으로 남긴다.
+ * 오류는 한 줄 — main 이 stderr 로 내고 1 로 끝난다. 지금 설정을 못 읽고 새로 쓸 때는 warn 으로(기본 stderr) 한 줄 알린다
+ */
+export function runNonInteractiveSetup(opts: {
+  configPath: string;
+  home: string;
+  server: string;
+  replace: boolean;
+  warn?: (line: string) => void;
+}): { status: "saved" } | { status: "error"; message: string } {
+  const { configPath, home, server } = opts;
+  if (!RunnerConfigFile.shape.serverUrl.safeParse(server).success)
+    return { status: "error", message: "서버 주소는 http:// 또는 https:// 로 시작해야 합니다" };
+  const exists = existsSync(configPath);
+  if (exists && !opts.replace) return { status: "error", message: NON_INTERACTIVE_EXISTS_MESSAGE };
+  const tokenFile = tokenFileFor(configPath, home);
+  if (readTokenFile(expandHome(tokenFile, home)) === "")
+    return { status: "error", message: `토큰 파일이 없거나 비었습니다 — ${tokenFile}` };
+
+  // 바꿀 때 지금 설정의 머신 값 — 못 읽으면(깨졌거나 옛 모양이 아닌 것) 새로 쓴다. 읽은 원문 그대로 두되 두 칸만 바꾼다
+  let prev: Record<string, unknown> = {};
+  let unreadable = exists;
+  if (exists && readExistingConfig(configPath)) {
+    try {
+      const raw: unknown = JSON.parse(readFileSync(configPath, "utf8"));
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        prev = raw as Record<string, unknown>;
+        unreadable = false;
+      }
+    } catch {
+      prev = {};
+    }
+  }
+  const config = { ...prev, serverUrl: server, tokenFile };
+  try {
+    // 로더와 같은 규칙 — 옛 모양(천장 칸이 맨 위에 있는 파일)도 그대로 통과한다
+    parseConfigFile(config);
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof RunnerConfigError ? error.message : "설정을 만들지 못했습니다",
+    };
+  }
+  try {
+    mkdirSync(dirname(configPath), { recursive: true, mode: 0o700 });
+    if (exists) renameSync(configPath, `${configPath}.bak`);
+    writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    chmodSync(configPath, 0o600);
+  } catch {
+    return { status: "error", message: `설정 파일을 쓰지 못했습니다 — ${configPath}` };
+  }
+  if (unreadable)
+    (opts.warn ?? ((line: string) => void process.stderr.write(`${line}\n`)))(
+      `dodok-runner: ${UNREADABLE_CONFIG} 새로 썼습니다 — 옛 파일은 ${configPath}.bak`,
+    );
+  return { status: "saved" };
 }
 
 export type TokenResult = { status: "saved" | "aborted" } | { status: "error"; message: string };

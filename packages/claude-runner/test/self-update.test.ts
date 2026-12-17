@@ -467,6 +467,31 @@ describe("selfRestart — 설치 없이 같은 판·같은 인자로 다시 띄�
     );
     expect(calls.exit).toEqual([]);
   });
+
+  it("restart uses DODOK_RUNNER_SERVICE_NAME when present and the old name otherwise", async () => {
+    vi.useFakeTimers();
+    const cases: [NodeJS.ProcessEnv, unknown][] = [
+      [
+        { DODOK_RUNNER_SERVICE: "launchd", DODOK_RUNNER_SERVICE_NAME: "chat.dodok.runner.0a1b2c3d" },
+        ["launchctl", ["kickstart", "-k", "gui/501/chat.dodok.runner.0a1b2c3d"]],
+      ],
+      [
+        { DODOK_RUNNER_SERVICE: "systemd", DODOK_RUNNER_SERVICE_NAME: "dodok-runner-0a1b2c3d" },
+        ["systemctl", ["--user", "--no-block", "restart", "dodok-runner-0a1b2c3d"]],
+      ],
+      [{ DODOK_RUNNER_SERVICE: "launchd" }, ["launchctl", ["kickstart", "-k", "gui/501/chat.dodok.runner"]]],
+      [
+        { DODOK_RUNNER_SERVICE: "systemd" },
+        ["systemctl", ["--user", "--no-block", "restart", "dodok-runner"]],
+      ],
+    ];
+    for (const [env, expected] of cases) {
+      const { opts, calls } = restartHarness({ env, uid: 501 });
+      void selfRestart(opts).catch(() => {});
+      await vi.advanceTimersByTimeAsync(10);
+      expect(calls.spawn.map(([file, args]) => [file, args])).toEqual([expected]);
+    }
+  });
 });
 
 describe("도우미", () => {

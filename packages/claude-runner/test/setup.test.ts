@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -15,7 +16,10 @@ import { loadRunnerConfig } from "../src/config";
 import {
   createTerminalPrompter,
   detectClaudeForSetup,
+  NON_INTERACTIVE_EXISTS_MESSAGE,
+  planCli,
   rootIdFromLabel,
+  runNonInteractiveSetup,
   runSetupWizard,
   runTokenCommand,
   SetupAborted,
@@ -602,5 +606,189 @@ describe("createTerminalPrompter", () => {
     expect(await pending).toBe(TOKEN);
     expect(shown).not.toContain(TOKEN.slice(0, 8));
     p.close();
+  });
+});
+
+// 앱(데스크톱)이 부르는 질문 없는 설정 — dodok-runner setup --non-interactive --server <url> [--config] [--replace]
+describe("planCli — setup --non-interactive", () => {
+  const plan = (o: {
+    positionals?: string[];
+    nonInteractive?: boolean;
+    server?: string;
+    replace?: boolean;
+    configExists?: boolean;
+  }) =>
+    planCli({
+      positionals: o.positionals ?? ["setup"],
+      configExists: o.configExists ?? false,
+      interactive: false,
+      nonInteractive: o.nonInteractive,
+      server: o.server,
+      replace: o.replace,
+    });
+
+  it("planCli returns setup-noninteractive without a TTY when --non-interactive and --server are given", () => {
+    expect(plan({ nonInteractive: true, server: "https://dodok.example" })).toEqual({
+      kind: "setup-noninteractive",
+      server: "https://dodok.example",
+      replace: false,
+    });
+    expect(
+      plan({ nonInteractive: true, server: "https://dodok.example", replace: true, configExists: true }),
+    ).toEqual({ kind: "setup-noninteractive", server: "https://dodok.example", replace: true });
+  });
+
+  it("planCli returns usage when --non-interactive lacks --server", () => {
+    expect(plan({ nonInteractive: true })).toEqual({ kind: "usage" });
+    // setup 이 아닌 명령·--non-interactive 없는 --server·--replace 도 usage
+    expect(plan({ positionals: [], nonInteractive: true, server: "https://x" })).toEqual({ kind: "usage" });
+    expect(plan({ positionals: ["token"], nonInteractive: true, server: "https://x" })).toEqual({
+      kind: "usage",
+    });
+    expect(plan({ server: "https://x" })).toEqual({ kind: "usage" });
+    expect(plan({ replace: true })).toEqual({ kind: "usage" });
+  });
+
+  it("service status --json 은 status 에만", () => {
+    const service = (action: string, json: boolean) =>
+      planCli({ positionals: ["service", action], configExists: false, interactive: false, json });
+    expect(service("status", true)).toEqual({ kind: "service", action: "status", follow: false, json: true });
+    expect(service("install", true)).toEqual({ kind: "usage" });
+    expect(planCli({ positionals: [], configExists: true, interactive: false, json: true })).toEqual({
+      kind: "usage",
+    });
+  });
+});
+
+describe("runNonInteractiveSetup", () => {
+  const SERVER = "https://dodok.example";
+  const tokenPath = () => join(home, ".dodok-runner", "token");
+  const putToken = (text = `${TOKEN}\n`) => {
+    mkdirSync(join(home, ".dodok-runner"), { recursive: true, mode: 0o700 });
+    writeFileSync(tokenPath(), text, { mode: 0o600 });
+  };
+  let warned: string[] = [];
+  const run = (o: { server?: string; replace?: boolean; path?: string } = {}) => {
+    warned = [];
+    return runNonInteractiveSetup({
+      configPath: o.path ?? configPath,
+      home,
+      server: o.server ?? SERVER,
+      replace: o.replace ?? false,
+      warn: (line) => void warned.push(line),
+    });
+  };
+
+  it("non-interactive setup writes serverUrl and tokenFile with mode 0600", () => {
+    putToken();
+    expect(run()).toEqual({ status: "saved" });
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      serverUrl: SERVER,
+      tokenFile: "~/.dodok-runner/token",
+    });
+    expect(statSync(configPath).mode & 0o777).toBe(0o600);
+    // 러너가 실제로 읽는 길로 읽힌다
+    expect(loadRunnerConfig(configPath, { HOME: home }).token).toBe(TOKEN);
+  });
+
+  it("다른 설정 자리면 tokenFile 도 그 옆, 디렉터리가 없으면 0700 으로 만든다", () => {
+    const other2 = join(home, "r2", "config.json");
+    mkdirSync(join(home, "r2"), { mode: 0o700 });
+    writeFileSync(join(home, "r2", "token"), `${TOKEN}\n`, { mode: 0o600 });
+    expect(run({ path: other2 })).toEqual({ status: "saved" });
+    expect(JSON.parse(readFileSync(other2, "utf8")).tokenFile).toBe(tokenFileFor(other2, home));
+    expect(tokenFileFor(other2, home)).toBe("~/r2/token");
+  });
+
+  it("refuses to overwrite an existing config without --replace", () => {
+    putToken();
+    const before = `${JSON.stringify({ serverUrl: "https://old.example", tokenFile: "~/.dodok-runner/token" })}\n`;
+    writeFileSync(configPath, before, { mode: 0o600 });
+    expect(run()).toEqual({ status: "error", message: NON_INTERACTIVE_EXISTS_MESSAGE });
+    expect(NON_INTERACTIVE_EXISTS_MESSAGE).toBe("설정 파일이 이미 있습니다 — 바꾸려면 --replace");
+    expect(readFileSync(configPath, "utf8")).toBe(before);
+
+    // --replace 면 바꾸고 옛 파일은 .bak — 묻지 않는 머신 값(보안 천장 등)은 그대로 둔다
+    const withCeiling = {
+      serverUrl: "https://old.example",
+      tokenFile: "~/elsewhere/token",
+      botsDir: "~/bots",
+      ceiling: { roots: [{ id: "work", path: work }] },
+    };
+    writeFileSync(configPath, JSON.stringify(withCeiling), { mode: 0o644 });
+    expect(run({ replace: true })).toEqual({ status: "saved" });
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      ...withCeiling,
+      serverUrl: SERVER,
+      tokenFile: "~/.dodok-runner/token",
+    });
+    expect(statSync(configPath).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(`${configPath}.bak`, "utf8"))).toEqual(withCeiling);
+  });
+
+  it("--replace keeps an old-shape config's top-level ceiling keys verbatim", () => {
+    putToken();
+    // 옛 모양 — 천장 칸(roots·maxConcurrentRuns·browse·appMcp·programs)이 맨 위에 있다
+    const oldShape = {
+      serverUrl: "https://old.example",
+      tokenFile: "~/elsewhere/token",
+      maxConcurrentRuns: 2,
+      roots: [{ id: "work", path: work }],
+      browse: false,
+      appMcp: "off",
+      programs: { claude: { maxPermissionMode: "plan" } },
+    };
+    writeFileSync(configPath, JSON.stringify(oldShape), { mode: 0o600 });
+    expect(run({ replace: true })).toEqual({ status: "saved" });
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      ...oldShape,
+      serverUrl: SERVER,
+      tokenFile: "~/.dodok-runner/token",
+    });
+    expect(JSON.parse(readFileSync(`${configPath}.bak`, "utf8"))).toEqual(oldShape);
+    expect(warned).toEqual([]);
+    expect(loadRunnerConfig(configPath, { HOME: home }).token).toBe(TOKEN);
+  });
+
+  it("--replace over an unreadable config warns once on stderr and writes a fresh one", () => {
+    putToken();
+    writeFileSync(configPath, "{ broken", { mode: 0o600 });
+    expect(run({ replace: true })).toEqual({ status: "saved" });
+    expect(warned).toEqual([
+      `dodok-runner: 지금 설정을 읽지 못해 새로 썼습니다 — 옛 파일은 ${configPath}.bak`,
+    ]);
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      serverUrl: SERVER,
+      tokenFile: "~/.dodok-runner/token",
+    });
+    expect(readFileSync(`${configPath}.bak`, "utf8")).toBe("{ broken");
+    // 처음 쓸 때(옛 파일이 없음)는 경고하지 않는다
+    rmSync(configPath);
+    expect(run({ replace: true })).toEqual({ status: "saved" });
+    expect(warned).toEqual([]);
+  });
+
+  it("fails when the token file is missing or empty", () => {
+    const missing = run();
+    expect(missing.status).toBe("error");
+    expect(existsSync(configPath)).toBe(false);
+    putToken("  \n");
+    const empty = run();
+    expect(empty.status).toBe("error");
+    expect(empty).toEqual(missing);
+    expect(existsSync(configPath)).toBe(false);
+    if (empty.status === "error") expect(empty.message).not.toContain("\n");
+  });
+
+  it("rejects a non-http(s) server url", () => {
+    // 주소를 가장 먼저 본다 — 토큰 파일이 없어도 주소 사유가 나온다
+    for (const server of ["ftp://dodok.example", "dodok.example", "", "javascript:alert(1)"])
+      expect(run({ server })).toEqual({
+        status: "error",
+        message: "서버 주소는 http:// 또는 https:// 로 시작해야 합니다",
+      });
+    putToken();
+    expect(run({ server: "ftp://dodok.example" }).status).toBe("error");
+    expect(existsSync(configPath)).toBe(false);
   });
 });
