@@ -124,11 +124,11 @@ pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .build()
 }
 
-/// The login item plugin: it starts the app with `--hidden`.
+/// The login item plugin: it starts the app with `--hidden`. On macOS it registers a Launch Agent,
+/// the builder's default — `macos_launcher` exists only on macOS builds, so it is not called.
 pub fn autostart_plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri_plugin_autostart::Builder::new()
         .args([HIDDEN_ARG])
-        .macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent)
         .build()
 }
 
