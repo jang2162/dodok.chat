@@ -128,7 +128,21 @@ pub struct ConfigLine {
     pub token_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token_label: Option<String>,
+    /// For a config of this server only: whether the server knows its token.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_status: Option<TokenStatus>,
     pub service: ServiceState,
+}
+
+/// What the server said about the config's token (`GET /api/v1/setup/runner-tokens/self`):
+/// `revoked` — it refused the token (revoked, or not one of its own) or there is no token file;
+/// `unknown` — no answer (the server down, a rate limit), so the config may still be fine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenStatus {
+    Ok,
+    Revoked,
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,6 +308,7 @@ mod tests {
                 reason: None,
                 token_id: Some("t1".into()),
                 token_label: Some("mac".into()),
+                token_status: Some(TokenStatus::Ok),
                 service: ServiceState::NotRegistered,
             },
         };
@@ -310,6 +325,7 @@ mod tests {
                     "serverUrl": "https://dodok.example.com",
                     "tokenId": "t1",
                     "tokenLabel": "mac",
+                    "tokenStatus": "ok",
                     "service": "not_registered"
                 }
             })

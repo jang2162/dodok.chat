@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::commands::types::{CommandError, ConfigLine, ConfigState};
+use crate::commands::types::{CommandError, ConfigLine, ConfigState, TokenStatus};
 
 use super::config_line;
 
@@ -186,9 +186,9 @@ struct TokenSelf {
     label: String,
 }
 
-/// The server's id and label for `token` (`GET /api/v1/setup/runner-tokens/self` — Task 2).
-/// `None` on any failure: a revoked token, the server down, a rate limit.
-pub fn lookup_token(origin: &str, token: &str) -> Option<(String, String)> {
+/// The server's id and label for `token` (`GET /api/v1/setup/runner-tokens/self` — Task 2), or
+/// why not: the server refused the token, or gave no answer.
+pub fn lookup_token(origin: &str, token: &str) -> Result<(String, String), TokenStatus> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(8)))
         .max_redirects(0)
@@ -204,15 +204,24 @@ pub fn lookup_token(origin: &str, token: &str) -> Option<(String, String)> {
         .header("Accept", "application/json")
         .header("Authorization", format!("Bearer {token}"))
         .call()
-        .ok()?;
+        .map_err(|e| lookup_failure(&e))?;
     let body = reply
         .body_mut()
         .with_config()
         .limit(16 * 1024)
         .read_to_string()
-        .ok()?;
-    let found: TokenSelf = serde_json::from_str(&body).ok()?;
-    Some((found.id, found.label))
+        .map_err(|_| TokenStatus::Unknown)?;
+    let found: TokenSelf = serde_json::from_str(&body).map_err(|_| TokenStatus::Unknown)?;
+    Ok((found.id, found.label))
+}
+
+/// A refusal of the token itself (401 — revoked or not this server's) is `revoked`; anything
+/// else (no connection, a timeout, 429, 5xx) is `unknown`: the token may still be good.
+pub fn lookup_failure(error: &ureq::Error) -> TokenStatus {
+    match error {
+        ureq::Error::StatusCode(401) => TokenStatus::Revoked,
+        _ => TokenStatus::Unknown,
+    }
 }
 
 #[cfg(test)]
