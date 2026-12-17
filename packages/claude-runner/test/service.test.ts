@@ -1,14 +1,16 @@
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   checkServiceConfig,
   ENV_TOKEN_MESSAGE,
   EXIT_2_HINT,
+  launchedNodePath,
   logPathFromPlist,
   NO_CONFIG_MESSAGE,
+  nodeServiceDeps,
   NOT_INSTALLED_MESSAGE,
   parseLaunchctlPrint,
   renderLaunchdPlist,
@@ -706,6 +708,113 @@ describe("설정 경로별 서비스 이름 — 기본 자리가 아니면 해�
       text: SERVICE_HINT_NOT_REGISTERED,
     });
     expect(h.calls).toEqual([`launchctl print gui/501/${label}`]);
+  });
+});
+
+describe("launchedNodePath — 서비스에 박는 node 는 띄운 경로(링크)", () => {
+  // Homebrew: /opt/homebrew/bin/node → ../Cellar/node/26.1.0/bin/node. process.execPath 는 이미 실제 경로라 Cellar 판 디렉터리를
+  // 가리키고, brew upgrade node 가 그 디렉터리를 지우면 서비스가 못 뜬다
+  const CELLAR = "/opt/homebrew/Cellar/node/26.1.0/bin/node";
+  const BREW = "/opt/homebrew/bin/node";
+  const SHIM = "/Users/u/.local/share/mise/shims/node";
+  const links: Record<string, string> = {
+    [BREW]: CELLAR,
+    [CELLAR]: CELLAR,
+    [SHIM]: "/Users/u/.local/bin/mise",
+    "/usr/local/bin/node": "/usr/local/Cellar/node/20.0.0/bin/node",
+    // 상대 PATH 칸에서 찾히면 같은 파일이어도 상대 경로가 박힌다 — 건너뛰어야 한다
+    node: CELLAR,
+    "bin/node": CELLAR,
+  };
+  const fake = {
+    realpath: (p: string) => {
+      const real = links[p];
+      if (real === undefined) throw new Error(`ENOENT ${p}`);
+      return real;
+    },
+    isExecutable: (p: string) => p in links,
+  };
+  const pick = (argv0: string, path?: string) => launchedNodePath({ execPath: CELLAR, argv0, path, ...fake });
+
+  it("argv0 가 절대 경로이고 같은 파일이면 그 경로(링크)를 쓴다", () => {
+    expect(pick(BREW)).toBe(BREW);
+  });
+
+  it("argv0 가 이름뿐이면 PATH 에서 찾은 첫 경로를 realpath 하지 않고 쓴다", () => {
+    expect(pick("node", "/usr/bin:/opt/homebrew/bin:/bin")).toBe(BREW);
+  });
+
+  it("PATH 의 빈 칸·상대 칸은 건너뛴다", () => {
+    expect(pick("node", ":.:bin:/opt/homebrew/bin")).toBe(BREW);
+  });
+
+  it("PATH 의 첫 node 가 다른 파일(mise·asdf shim)이면 더 찾지 않고 execPath", () => {
+    expect(pick("node", `${dirname(SHIM)}:/opt/homebrew/bin`)).toBe(CELLAR);
+  });
+
+  it("argv0 가 다른 node 를 가리키면 execPath", () => {
+    expect(pick("/usr/local/bin/node")).toBe(CELLAR);
+  });
+
+  it("argv0 가 없는 파일·실행 불가·상대 경로이거나 PATH 에 없으면 execPath", () => {
+    expect(pick("/nope/node")).toBe(CELLAR);
+    expect(
+      launchedNodePath({
+        execPath: CELLAR,
+        argv0: BREW,
+        path: undefined,
+        ...fake,
+        isExecutable: () => false,
+      }),
+    ).toBe(CELLAR);
+    expect(pick("./node", "/opt/homebrew/bin")).toBe(CELLAR);
+    expect(pick("bin/node", "/opt/homebrew")).toBe(CELLAR);
+    expect(pick("node", "/usr/bin:/bin")).toBe(CELLAR);
+    expect(pick("node", undefined)).toBe(CELLAR);
+    expect(pick("", "/opt/homebrew/bin")).toBe(CELLAR);
+  });
+
+  it("실제 파일 시스템 — 링크로 띄운 node 는 링크 경로, 다른 node 를 가리키는 링크는 execPath", () => {
+    const root = mkdtempSync(join(tmpdir(), "dodok-node-path-"));
+    try {
+      const cellarBin = join(root, "Cellar", "node", "26.1.0", "bin");
+      mkdirSync(cellarBin, { recursive: true });
+      const real = join(cellarBin, "node");
+      writeFileSync(real, "#!/bin/sh\n");
+      chmodSync(real, 0o755);
+      const other = join(root, "other-node");
+      writeFileSync(other, "#!/bin/sh\n");
+      chmodSync(other, 0o755);
+      const bin = join(root, "bin");
+      mkdirSync(bin);
+      symlinkSync(real, join(bin, "node"));
+      const shims = join(root, "shims");
+      mkdirSync(shims);
+      symlinkSync(other, join(shims, "node"));
+      const execPath = realpathSync(real);
+      expect(launchedNodePath({ execPath, argv0: join(bin, "node"), path: undefined })).toBe(
+        join(bin, "node"),
+      );
+      expect(launchedNodePath({ execPath, argv0: "node", path: `${join(root, "empty")}:${bin}` })).toBe(
+        join(bin, "node"),
+      );
+      expect(launchedNodePath({ execPath, argv0: "node", path: `${shims}:${bin}` })).toBe(execPath);
+      // 실행 권한이 없는 같은 파일 이름은 PATH 찾기에서 건너뛴다
+      const noexec = join(root, "noexec");
+      mkdirSync(noexec);
+      writeFileSync(join(noexec, "node"), "");
+      expect(launchedNodePath({ execPath, argv0: "node", path: `${noexec}:${bin}` })).toBe(join(bin, "node"));
+      // 실제 deps 도 이 규칙으로 execPath 를 짓는다
+      expect(
+        nodeServiceDeps({ home: HOME, env: { PATH: `${shims}:${bin}` }, argv: [], argv0: "node", execPath })
+          .execPath,
+      ).toBe(execPath);
+      expect(
+        nodeServiceDeps({ home: HOME, env: { PATH: bin }, argv: [], argv0: "node", execPath }).execPath,
+      ).toBe(join(bin, "node"));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

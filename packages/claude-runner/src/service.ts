@@ -1,8 +1,18 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { userInfo } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { expandHome, loadRunnerConfig, resolveConfigPath, RunnerConfigError } from "./config";
 
 // `dodok-runner service …` — 러너를 OS 서비스 관리자(macOS launchd 사용자 LaunchAgent · Linux systemd 사용자 서비스)에 등록·조작한다
@@ -248,7 +258,7 @@ export type ServiceDeps = {
   home: string;
   uid: number;
   user: string;
-  /** process.execPath — 서비스는 node 를 PATH 에서 찾지 않는다 */
+  /** 서비스에 박는 node 절대 경로(launchedNodePath) — 서비스는 node 를 PATH 에서 찾지 않는다 */
   execPath: string;
   /** 러너 진입 파일의 실제 경로(realpath(process.argv[1])) */
   entry: () => string;
@@ -335,6 +345,48 @@ export async function runServiceCommand(
     return 1;
   }
   return kind === "launchd" ? launchd(action, opts, deps) : systemd(action, opts, deps);
+}
+
+const isExecutableFile = (p: string): boolean => {
+  try {
+    accessSync(p, constants.X_OK);
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * 서비스에 박을 node 경로 — 띄운 경로(링크)를 지킨다. process.execPath 는 이미 실제 경로라 Homebrew node 면
+ * /opt/homebrew/Cellar/node/<판>/bin/node 이고, brew upgrade node 가 그 판 디렉터리를 지우면 서비스가 못 뜬다.
+ * argv0 가 절대 경로면 그것, 이름뿐이면 PATH 에서 찾은 첫 실행 파일(realpath 하지 않는다). 그 경로가 execPath 와 같은 파일일 때만
+ * 쓰고, 아니면(다른 node · mise·asdf shim · 못 찾음) execPath
+ */
+export function launchedNodePath(o: {
+  execPath: string;
+  /** process.argv0 — 띄울 때 적은 그대로 */
+  argv0: string;
+  /** 띄운 셸의 PATH */
+  path: string | undefined;
+  realpath?: (p: string) => string;
+  isExecutable?: (p: string) => boolean;
+}): string {
+  const realpath = o.realpath ?? ((p: string) => realpathSync(p));
+  const isExecutable = o.isExecutable ?? isExecutableFile;
+  let candidate: string | undefined;
+  if (isAbsolute(o.argv0)) candidate = o.argv0;
+  else if (o.argv0 !== "" && !o.argv0.includes("/"))
+    candidate = (o.path ?? "")
+      .split(delimiter)
+      .filter((dir) => isAbsolute(dir))
+      .map((dir) => join(dir, o.argv0))
+      .find((p) => isExecutable(p));
+  if (candidate === undefined || !isExecutable(candidate)) return o.execPath;
+  try {
+    return realpath(candidate) === realpath(o.execPath) ? candidate : o.execPath;
+  } catch {
+    return o.execPath;
+  }
 }
 
 /** install 이 짓는 실행 줄 — node 절대 경로 + 진입 파일 실제 경로 + (기본 자리가 아니면) --config 절대 경로 */
@@ -754,13 +806,24 @@ export async function serviceHint(
 
 // ── 실제 deps ──────────────────────────────────────────────────────────────────────────────────────────────
 
-export function nodeServiceDeps(o: { home: string; env: NodeJS.ProcessEnv; argv: string[] }): ServiceDeps {
+export function nodeServiceDeps(o: {
+  home: string;
+  env: NodeJS.ProcessEnv;
+  argv: string[];
+  /** 시험용 — 없으면 process.argv0·process.execPath */
+  argv0?: string;
+  execPath?: string;
+}): ServiceDeps {
   return {
     platform: process.platform,
     home: o.home,
     uid: process.getuid?.() ?? 0,
     user: o.env.USER || userInfo().username,
-    execPath: process.execPath,
+    execPath: launchedNodePath({
+      execPath: o.execPath ?? process.execPath,
+      argv0: o.argv0 ?? process.argv0,
+      path: o.env.PATH,
+    }),
     entry: () => realpathSync(o.argv[1] ?? ""),
     path: o.env.PATH,
     run: (file, args) =>
