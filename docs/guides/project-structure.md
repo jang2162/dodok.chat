@@ -123,7 +123,8 @@ src/
 │                 ({ kind: mention|approval|relay_limit, channelId, title ≤80, body ≤200, url(`/c/<채널>/s/<세션>`·`…/activity`·`…/t/<루트>`), tag ≤80 } — 서비스 워커가 경계에서 파싱한다).
 │                 네이티브: PushDeviceInput(platform 으로 가르는 합집합 — iOS 토큰은 64자 hex 를 소문자로 모으고 `environment` 필수, Android 토큰 1~4096자, appId `/^[A-Za-z0-9][A-Za-z0-9._-]*$/` 200자)·PushDeviceRemove·PushCapabilities.
 │                 ErrorCode `PUSH_UNAVAILABLE`(common.ts)·운영 사건 종류 `OpsEventKind` 의 `push_credentials_invalid` 도 shared 에 있다.
-│                 wire 쪽 `presence.update`(`PresenceUpdate` { visible, channelId? }, ack 없음)는 `wire/` 의 Typing 옆에 있다
+│                 wire 쪽 `presence.update`(`PresenceUpdate` { visible, channelId? }, ack 없음)는 `wire/` 의 Typing 옆에 있다.
+│                 wire server→client `me.notify`({ notification: PushPayload } — user 룸, 푸시 거름을 지난 알림의 사본)도 `wire/` 에
 ├─ files/         파일함. `GET /api/v1/attachments` 계약 — FILE_PAGE_SIZE 50·FILE_PAGE_MAX 100·FileListQuery(channelId?·kind image|file·q trim 1~100·authorType·authorId·cursor·limit)·
 │                 FileListItem(attachment·messageId·channelId·conversationId·conversationTitle·seq·threadRootId?·작성자·createdAt·channelArchived — 겹치는 이름은 SearchHit 과 같다)·FileList(items·nextCursor).
 │                 첨부 이름의 양방향 제어 문자 정규식은 `domain/` 의 BIDI_CONTROLS_RE 한 벌 — sanitizeAttachmentName(저장)·displayAttachmentName(표시)이 같이 쓴다
@@ -492,7 +493,7 @@ src/
 │  │                      (`mention:<id>:<rootId>` 는 81자로 상한 80 을 넘는다), 스레드 안 relay_limit 은 tag 는 세션 그대로·문구와 링크만 스레드.
 │  │                      자동화 글의 멘션은 보낸 이 「자동화 <이름>이/가」(그 워크스페이스의 자동화에서 찾는다 — `TriggerLookups.automationName`, 지웠으면 「자동화가」)) ·
 │  │                      service.ts(구독 upsert(endpoint 유일 — 다른 사용자·세션 것이면 지금 사용자·세션으로 옮긴다)·해지·목록(등록한 세션이 만료 전인 것만), createTriggerLookups(DB 조회), attachPushTriggers(버스 배선 — 보관한 채널을 겨눈 알림은 여기 한곳에서 거른다(TriggerLookups.channelArchived),
-│  │                      같은 승인 id 는 한 번만, 최근 1000개), createPushDispatcher(보고 있으면 거름 → 구독마다 병렬 발송, TTL 3600·approval 만 urgency high·topic=tag 의 sha256 앞 32자,
+│  │                      같은 승인 id 는 한 번만, 최근 1000개), createPushDispatcher(보고 있으면·방해 금지면 거름 → 거름을 지난 알림마다 onDeliver → 버스 `me.notify` → events.ts 가 그 사람의 user 룸으로(구독·기기가 없어도, 데스크톱 스펙 6.5) → 구독마다 병렬 발송, TTL 3600·approval 만 urgency high·topic=tag 의 sha256 앞 32자,
 │  │                      404·410 삭제 / 400·403·413 error / 그 밖 warn, 로그에 keys·endpoint·본문 없음, drain), webPushSender(web-push, 요청 timeout 10s)) ·
 │  │                      routes.ts(`GET /api/v1/push/vapid-public-key` · `POST`·`DELETE /api/v1/push/subscriptions` — 세션, user-agent 512자 ·
 │  │                      네이티브: `GET /api/v1/push/capabilities` `{ webpush, ios, android }` · `POST /api/v1/push/devices`(PushDeviceInput — 그 플랫폼 통로가 꺼져 있으면 503 `PUSH_UNAVAILABLE`, 성공은 200 `{ id }`) · `DELETE /api/v1/push/devices`(자기 행만, 없으면 204) — 모두 로그인한 누구나·사용자 REST 상한)
@@ -536,7 +537,9 @@ src/
 │  │                      readRunnerFile — tgz 안 `package/dist/main.js` sha256, 몸통은 plugin-file.ts readBundledTgz) ·
 │  │                      routes.ts(owner — `GET`·`POST /api/v1/setup/runner-tokens`(201 no-store, runnerConfig{serverUrl — 브리지 공개 주소의 오리진을 http(s) 로, tokenFile}) ·
 │  │                      `POST /api/v1/setup/runner-tokens/:id/reissue`(같은 응답 꼴 ReissueRunnerTokenResult, 그 토큰의 소켓을 폐기와 같은 길로 끊는다, 폐기한 토큰 409) ·
-│  │                      `DELETE /api/v1/setup/runner-tokens/:id`(폐기 → 러너 어댑터 revokeTokenSessions — 프로젝트·에이전트는 남는다) · `GET /api/v1/setup/runner.tgz`(owner 세션 또는 러너 토큰 — setup/installer-auth.ts, 없으면 404 `RUNNER_FILE_MISSING`)) ·
+│  │                      `DELETE /api/v1/setup/runner-tokens/:id`(폐기 → 러너 어댑터 revokeTokenSessions — 프로젝트·에이전트는 남는다) · `GET /api/v1/setup/runner.tgz`(owner 세션 또는 러너 토큰 — setup/installer-auth.ts, 없으면 404 `RUNNER_FILE_MISSING`) ·
+│  │                      `GET /api/v1/setup/runner-tokens/self`(러너 토큰 Bearer 만 — 세션 불가, 200 no-store `{ id, label }`(RunnerTokenSelf), lastUsedAt 을 건드리지 않는다(verifyRunnerTokenDb `touch: false`),
+│  │                      Bearer 가 없으면 세지 않고 401, 틀린 토큰은 핸드셰이크·첨부와 같은 실패 카운터 — 데스크톱 앱의 러너 점검, 스펙 6.4.3)) ·
 │  │                      projects.ts(runner_projects — createProject·listProjects·getProject·renameProject·archiveProject, label 기본은 relPath 마지막 성분(빈 relPath 면 루트 라벨)) ·
 │  │                      projects.routes.ts(admin 이상, authorizeRunnerManage — `GET /api/v1/runners`(RunnerSummary — 끊김이면 runnerVersion·browse null, roots·programs [])·
 │  │                      `GET /api/v1/runners/:id/fs`(LIMITS.runnerBrowsePerMin 사용자당 60 + 운영 로그 한 줄 — relPath 원문 없음, 요청 로그의 relPath 쿼리는 logger.ts redactUrl 이 가린다)·
