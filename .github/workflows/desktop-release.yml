@@ -7,7 +7,8 @@
 #   windows — NSIS 설치본(코드 서명 없음 — SmartScreen 은 docs/manual/user-guide.md 「데스크톱 앱」)
 #   linux   — AppImage
 #   publish — 업데이트 서명 검증(앱에 박힌 공개 키·서명에 적힌 판) → 드래프트 릴리스에 전부 올림 → 올라간 목록 확인 → 공개
-#             → 고정 릴리스 desktop-latest 의 latest.json 을 갈아 끼운다(앱의 plugins.updater.endpoints 가 보는 자리).
+#   updater — 고정 릴리스 desktop-latest 의 latest.json 을 갈아 끼운다(앱의 plugins.updater.endpoints 가 보는 자리).
+#             태그가 겹쳐도 한 줄로 돌고, 이미 더 높은 판을 가리키면 건너뛴다.
 #   어느 단계든 실패하면 공개까지 가지 않는다(릴리스가 없거나 드래프트로 남고, latest.json 은 그대로다).
 # 수동 실행(workflow_dispatch): 서명·공증·업데이트 묶음·릴리스 없이 세 플랫폼 설치본만 만들어 워크플로 산출물로 올린다.
 #   비밀이 없어도 된다.
@@ -46,6 +47,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check tag commit is on main
         if: env.RELEASE == 'true'
@@ -104,6 +106,8 @@ jobs:
       BUNDLE: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
 
@@ -260,6 +264,8 @@ jobs:
       BUNDLE: apps/desktop/src-tauri/target/release/bundle
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
 
@@ -320,6 +326,8 @@ jobs:
       BUNDLE: apps/desktop/src-tauri/target/release/bundle
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - name: Tauri system dependencies
         run: |
@@ -386,6 +394,8 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -470,16 +480,55 @@ jobs:
           fi
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest=false
 
-      # 앱이 보는 자리. 판 릴리스가 공개된 뒤에만 갈아 끼운다(드래프트의 파일 주소는 밖에서 열리지 않는다).
-      # desktop-latest 는 처음 한 번 만들고 태그를 옮기지 않는다 — 바뀌는 것은 그 릴리스의 latest.json 하나다
+  # 앱이 보는 자리. 판 릴리스가 공개된 뒤에만 갈아 끼운다(드래프트의 파일 주소는 밖에서 열리지 않는다).
+  # desktop-latest 는 처음 한 번 만들고 태그를 옮기지 않는다 — 바뀌는 것은 그 릴리스의 latest.json 하나다.
+  # 잡을 따로 두는 까닭: 두 태그가 겹쳐 돌 때 이 잡만 한 줄로 세우고(concurrency — 기다리던 옛 실행은 새 실행에 밀려 취소될 수
+  # 있다, 판 릴리스는 이미 공개됐으니 이 잡만 다시 돌리면 된다), 실패해도 「Re-run failed jobs」 로 이 잡만 다시 돈다
+  updater:
+    needs: [version, publish]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-release-updater
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+
+      # 지금 desktop-latest 가 더 높은 판을 가리키면 건너뛴다 — 늦게 끝난 옛 판 태그가 새 판을 덮지 않게
       - name: Point the updater at this release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DIR: ${{ runner.temp }}/release
         run: |
-          if ! gh release view desktop-latest > /dev/null 2>&1; then
+          gh release download "$GITHUB_REF_NAME" -p latest.json -D "$RUNNER_TEMP/new"
+          if gh release view desktop-latest > /dev/null 2>&1; then
+            if gh release download desktop-latest -p latest.json -D "$RUNNER_TEMP/cur" 2> /dev/null; then
+              CUR=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$RUNNER_TEMP/cur/latest.json")
+              cat > "$RUNNER_TEMP/newer.mjs" <<'EOF'
+          // a 가 b 보다 높으면 0 으로 끝난다(x.y.z, 판 뒤 -prerelease 는 같은 x.y.z 보다 낮다)
+          const [a, b] = process.argv.slice(2).map((v) => {
+            const [core, pre] = v.replace(/^v/, "").split("-", 2);
+            return { n: core.split(".").map(Number), pre: pre ?? null };
+          });
+          let cmp = 0;
+          for (let i = 0; i < 3 && cmp === 0; i++) cmp = Math.sign((a.n[i] ?? 0) - (b.n[i] ?? 0));
+          if (cmp === 0 && a.pre !== b.pre) cmp = a.pre === null ? 1 : b.pre === null ? -1 : a.pre > b.pre ? 1 : -1;
+          process.exit(cmp > 0 ? 0 : 1);
+          EOF
+              if node "$RUNNER_TEMP/newer.mjs" "$CUR" "$VERSION"; then
+                echo "::notice::desktop-latest 가 이미 더 높은 판 $CUR 을 가리킨다 — $VERSION 으로 내리지 않는다"
+                exit 0
+              fi
+            fi
+          else
             gh release create desktop-latest --target "$GITHUB_SHA" --latest=false --title "dodok 데스크톱 — 업데이트 자리" \
               --notes "설치된 dodok 데스크톱 앱이 업데이트를 확인하는 자리다(latest.json). 설치 파일은 desktop-v* 릴리스에 있다. 지우지 않는다 — docs/guides/desktop-release.md"
           fi
-          gh release upload desktop-latest "$DIR/latest.json" --clobber
+          gh release upload desktop-latest "$RUNNER_TEMP/new/latest.json" --clobber
           gh release view desktop-latest --json assets --jq '.assets[].name' | grep -qx latest.json
