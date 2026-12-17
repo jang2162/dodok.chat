@@ -9,6 +9,7 @@ import {
   roleAtLeast,
   type IssueRunnerTokenResult,
   type ReissueRunnerTokenResult,
+  type RunnerTokenSelf,
 } from "@dodok/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -18,6 +19,7 @@ import { authorizeConnectionCreate, authorizeConnectionManage } from "../../auth
 import { requireSession } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
 import type { Db } from "../../db/client";
+import { bearerOf } from "../../http/agent-token";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
 import type { Logger } from "../../logger";
@@ -56,6 +58,11 @@ export type RunnerRouteContext = {
   serverUrl: string;
   /** 러너 토큰 인증(requireAgentToken — 첨부 HTTP·핸드셰이크와 같은 실패 카운터) */
   runnerToken: (request: FastifyRequest) => Promise<void>;
+  /**
+   * 토큰 자기 확인 경로의 러너 토큰 인증을 만든다 — 같은 실패 카운터(requireAgentToken), 통과한 검증 결과(verifyRunnerTokenDb 의
+   * { tokenId, label })를 받은 verified 에 남긴다. 세션은 받지 않는다
+   */
+  runnerTokenSelf: (verified: WeakMap<FastifyRequest, unknown>) => (request: FastifyRequest) => Promise<void>;
   /** 토큰 발급·다시 발급·폐기 뒤 — setup.status 를 다시 알린다 */
   changed(): void;
 };
@@ -88,6 +95,29 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
       ),
     };
   });
+
+  /**
+   * 러너 토큰이 자기 행을 묻는다(데스크톱 앱 스펙 6.4.3) — 앱이 그 컴퓨터의 토큰 파일로 부르고, 웹은 받은 id 로 목록의 연결 여부를 본다.
+   * 러너 토큰만(세션 쿠키·세션 Bearer 는 토큰 검증에서 떨어진다), 답은 id·라벨뿐
+   */
+  const selfVerified = new WeakMap<FastifyRequest, unknown>();
+  const selfToken = ctx.runnerTokenSelf(selfVerified);
+  fastify.get(
+    "/api/v1/setup/runner-tokens/self",
+    {
+      // Bearer 가 아예 없으면 맞혀 보는 시도가 아니라 실패로 세지 않고 401(requireOwnerOrToken 과 같다) — 쿠키만 든 GET 이
+      // 핸드셰이크·첨부와 같은 공용 실패 카운터를 채워 맞는 러너 토큰까지 429 로 막지 않게
+      preHandler: async (request) => {
+        if (!bearerOf(request)) throw apiError("UNAUTHORIZED", "러너 토큰이 필요하다");
+        await selfToken(request);
+      },
+    },
+    async (request, reply) => {
+      const { tokenId, label } = selfVerified.get(request) as { tokenId: string; label: string };
+      const result: RunnerTokenSelf = { id: tokenId, label };
+      return reply.header("cache-control", "no-store").send(result);
+    },
+  );
 
   fastify.post("/api/v1/setup/runner-tokens", session, async (request, reply) => {
     authorizeConnectionCreate(sessionUser(request).role);
