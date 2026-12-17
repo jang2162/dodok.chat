@@ -7,7 +7,7 @@ import {
   RUNNER_NPM_INSTALL_TIMEOUT_MS,
   type RunnerUpdateResult,
 } from "@dodok/shared";
-import { SERVICE_ENV, SERVICE_NAME_ENV, serviceRestartCommand } from "./service";
+import { launchedNodePath, SERVICE_ENV, SERVICE_NAME_ENV, serviceRestartCommand } from "./service";
 
 // 원격 업데이트(원격 업데이트 스펙 U3) — 서버의 runner.update 에 따라 npm 레지스트리의 그 판을 이 러너가 설치된 npm 전역 자리에 깔고,
 // 같은 인자·같은 env 로 스스로 다시 띄운 뒤 끝난다. 판은 정확한 semver 만(범위·태그·경로·URL 은 npm 이 레지스트리 밖에서 받는다),
@@ -103,6 +103,34 @@ export function npmBesideNode(execPath: string, exists: (p: string) => boolean =
   return exists(beside) ? beside : "npm";
 }
 
+/**
+ * 다시 띄우기 재료 — main 이 부팅 때 한 번 정한다. node 는 서비스 파일과 같은 규칙의 띄운 경로(launchedNodePath — Homebrew 면
+ * /opt/homebrew/bin/node). process.execPath 는 Cellar 판의 실제 경로라, brew upgrade 가 그 판을 지운 뒤 업데이트를 받으면 새 판
+ * 검사·다시 띄우기가 없는 파일을 부른다. 같은 파일인지는 execPath 가 아직 있을 때만 가를 수 있어서 업데이트 때가 아니라 부팅 때 정한다
+ */
+export function relaunchProcess(o: {
+  argv: string[];
+  argv0: string;
+  execPath: string;
+  execArgv: string[];
+  env: NodeJS.ProcessEnv;
+  realpath?: (p: string) => string;
+  isExecutable?: (p: string) => boolean;
+}): Pick<SelfUpdateOptions, "argv" | "execPath" | "execArgv" | "env"> {
+  return {
+    argv: o.argv,
+    execPath: launchedNodePath({
+      execPath: o.execPath,
+      argv0: o.argv0,
+      path: o.env.PATH,
+      ...(o.realpath ? { realpath: o.realpath } : {}),
+      ...(o.isExecutable ? { isExecutable: o.isExecutable } : {}),
+    }),
+    execArgv: o.execArgv,
+    env: o.env,
+  };
+}
+
 /** npm 오류 출력의 `code E404` 같은 코드 — 경로가 든 나머지 줄은 서버로 보내지 않는다 */
 function npmErrorCode(output: string): string | null {
   return /npm (?:ERR!|error) code (E[A-Z0-9_]+)/.exec(output)?.[1] ?? null;
@@ -152,7 +180,7 @@ export type SelfUpdateOptions = {
   enabled: boolean;
   /** process.argv — [node, 러너 진입 파일, ...인자] */
   argv: string[];
-  /** process.execPath */
+  /** 다시 띄울 node — main 은 relaunchProcess 의 띄운 경로를 넘긴다. 그 옆 npm 을 쓴다 */
   execPath: string;
   /** process.execArgv — node 플래그(있으면 다시 띄울 때도 같게) */
   execArgv?: string[];

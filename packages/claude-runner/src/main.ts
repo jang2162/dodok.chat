@@ -24,7 +24,7 @@ import {
 } from "./drivers/claude/cli-processes";
 import { applyClaudeConfigDirEnv } from "./drivers/claude/config-dir";
 import { realSdk } from "./drivers/claude/sdk";
-import { selfRestart, selfUpdate } from "./self-update";
+import { relaunchProcess, selfRestart, selfUpdate } from "./self-update";
 import { settingsCachePathFor } from "./settings";
 import { nodeServiceDeps, runServiceCommand, serviceHint } from "./service";
 import {
@@ -249,6 +249,15 @@ async function main(): Promise<void> {
     cliProcesses = createCliProcessRegistry({ stateDir, onError });
   }
 
+  // 원격 업데이트·다시 시작이 다시 띄울 node — 지금(execPath 가 아직 있을 때) 띄운 경로로 정해 둔다(relaunchProcess)
+  const relaunch = relaunchProcess({
+    argv: process.argv,
+    argv0: process.argv0,
+    execPath: process.execPath,
+    execArgv: process.execArgv,
+    env: process.env,
+  });
+
   // 백그라운드 작업(백그라운드 작업 스펙 5.2) — 드라이버가 먼저 자리를 받고 연결이 잇는다
   const background = createBackgroundHooksSlot();
   const connection = startRunnerConnection({
@@ -283,19 +292,13 @@ async function main(): Promise<void> {
       selfUpdate({
         ...request,
         currentVersion: RUNNER_VERSION,
-        argv: process.argv,
-        execPath: process.execPath,
-        execArgv: process.execArgv,
-        env: process.env,
+        ...relaunch,
       }),
     // 원격 다시 시작 — 같은 판·같은 인자로 다시 띄워 설정 파일을 새로 읽는다(러너 다시 시작 스펙 4.2)
     selfRestart: (request) =>
       selfRestart({
         ...request,
-        argv: process.argv,
-        execPath: process.execPath,
-        execArgv: process.execArgv,
-        env: process.env,
+        ...relaunch,
       }),
   });
 
