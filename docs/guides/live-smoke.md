@@ -25,6 +25,7 @@
 | 바깥 MCP 클라이언트(`claude mcp`) | 「바깥 MCP 클라이언트 손 확인 — `claude mcp`」 |
 | `llms.txt` 안내서 | 「`llms.txt` 안내서 따라 하기」 |
 | iOS·Android 앱 푸시(실제 APNs·FCM, 사람이 한다) | 「네이티브 푸시 손 확인」 |
+| 데스크톱 앱(Tauri) 디버그 번들을 사람 화면을 뺏지 않고 띄우기·이 컴퓨터 러너 연결 | 「데스크톱 앱 스모크」 |
 
 **지난 실연 결과** — 실연을 다시 돌리기 전에 같은 주제의 리포트에서 「새로 찾은 것」·「사람이 볼 것」을 먼저 본다.
 
@@ -1246,4 +1247,39 @@ env HOME=<스크래치>/home CLAUDE_CONFIG_DIR=<스크래치>/cfg claude mcp lis
 - **`direct` 의 글·런 이벤트는 그 채널을 `channel.subscribe` 한 소켓에만 온다.** 참여자의 user 룸으로 오는 것은 `channel.created`·`channel.activity`·승인뿐이다 — 둘째 사람의 드라이버가 구독을 빠뜨리면 「글이 안 온다」로 오판한다.
 - **멤버 비활성화는 그 사람의 세션을 끊는다**(소켓 `io server disconnect`, 그 토큰은 401). 되살려도 옛 세션은 돌아오지 않는다 — 비활성화 뒤 그 사람으로 더 재려면 `POST /api/v1/auth/local {email, password}` 로 다시 로그인한다. 1:1 의 상대를 비활성화하면 1:1 만 읽기 전용(`DM_READ_ONLY` `peer_deactivated`)이고 같은 사람이 든 그룹은 그대로 쓴다.
 - `dev:fake` 의 그룹 DM 씨앗(새 DB)은 인바운드 로그 줄 `dev:fake inbound reactions` 에 `groupDm`(헤더 그룹 DM 줄)을 싣는다 — 실물 없이 헤더 줄만 볼 때는 이것으로 된다.
+
+## 18. 데스크톱 앱 스모크
+
+데스크톱 앱(`apps/desktop`)의 디버그 번들을 에이전트가 띄워 서버 주소·로그인·wire·러너 연결을 볼 때다. 사람의 앱·러너·로그인 항목을 건드리지 않고, 사람 화면을 앞으로 끌어오지 않는다. 앱 구성은 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 기술 제약의 근거는 `docs/adr/0008-desktop-native-bridge-spike.md` 「다시 재는 법」 절.
+
+**준비**
+- **서버와 웹** — 워크트리 전용 포트로 띄운다(기본 3000·5173 은 쓰지 않는다): `PORT=<p> APP_ORIGIN=http://localhost:<w> DODOK_API_ORIGIN=http://localhost:<p> pnpm -F @dodok/server dev:fake`, `DODOK_API_ORIGIN=http://localhost:<p> pnpm -F @dodok/web dev --port <w> --strictPort`. 앱은 `http://` 를 `localhost`·`127.0.0.1` 에만 받는다.
+- **러너 연결까지 잴 때는 한 출처로 낸다.** 앱은 러너 설정의 서버 주소로 앱에 저장한 주소(웹 출처)를 넘긴다. 그런데 vite dev 는 러너의 `/runner` WebSocket 을 서버로 넘기지 않아, 웹 출처로 붙인 러너는 연결되지 않는다. 웹(그 밖 전부)과 서버(`/api`·`/socket.io`·`/runner`·`/bridge`·`/hooks`·`/mcp`·`/llms.txt`)를 한 포트로 내는 프록시를 두고, 그 주소를 `APP_ORIGIN` 과 앱의 서버 주소로 쓴다.
+- **디버그 번들** — `pnpm -F @dodok/desktop tauri build --debug --bundles app` → `apps/desktop/src-tauri/target/debug/bundle/macos/dodok.app`.
+- **임시 HOME** — 앱 설정(`server.json`·`settings.json`)과 러너 설정이 그 아래에 생긴다. 앱의 로그인 셸 PATH 점검은 그 HOME 의 rc 를 읽으므로, node 를 찾게 하려면 `<임시 HOME>/.zshrc` 에 `export PATH=<node 가 든 디렉터리>:<임시 HOME>/npm-global/bin:$PATH` 를 둔다.
+- **러너 설치본(러너 연결을 잴 때)** — 이 워크트리의 빌드를 쓴다: `pnpm -F @dodok/runner pack:runner` → `packages/claude-runner/dist/dodok-runner-<판>.tgz`. `<임시 HOME>/.npmrc` 에 `prefix=<임시 HOME>/npm-global` 을 두고 `HOME=<임시 HOME> npm i -g <tgz>` 로 깔아 두면, 앱의 `npm prefix -g` 가 그 자리를 보고 설치 단계를 건너뛴다(npm 레지스트리에서 받지 않는다).
+
+**띄우기**
+
+```bash
+env -i HOME=<임시 HOME> USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  DODOK_DESKTOP_BACKGROUND=1 DODOK_DESKTOP_EXTERNAL_LOG=<임시 HOME>/external.log \
+  /usr/bin/open -g -n apps/desktop/src-tauri/target/debug/bundle/macos/dodok.app
+```
+
+- `env -i` — 그냥 `open` 은 셸의 PATH 를 물려줘, Finder·Dock 에서 뜬 앱(`/usr/bin:/bin:/usr/sbin:/sbin`)의 PATH 점검을 재지 못한다.
+- `-g` 와 `DODOK_DESKTOP_BACKGROUND=1`(디버그 빌드만) — 앱이 앞으로 나오지 않는다.
+- `DODOK_DESKTOP_EXTERNAL_LOG=<파일>`(디버그 빌드만) — 서버 출처 밖 링크를 시스템 브라우저로 여는 대신 그 파일에 한 줄씩 적는다. 다른 출처 링크 판정은 이 파일로 본다.
+- 업데이트 확인은 디버그 빌드에서 돌지 않는다(`DODOK_DESKTOP_UPDATE_CHECK=1` 일 때만 — github.com 에 묻는다).
+- 띄운 앱의 PID 를 `pgrep -f 'bundle/macos/dodok.app'` 로 적어 둔다.
+
+**사람에게 먼저 묻는 것**
+- **`service install`(러너 서비스 등록)** — 실제 launchd 에 등록된다. 허락이 없으면 `runner_connect` 의 ③ 설정까지만 재고, ④는 `dodok-runner service status --json --config <경로>` 로 `registered:false` 만 본다.
+- **실제 알림 발송(`notify`)** — 「알림 허용」 대화상자가 뜰 수 있다.
+
+**정리 — 반드시 한다**
+- 띄운 앱·서버·웹·프록시는 적어 둔 PID(와 그 자식)로 끈다.
+- **임시 HOME 이어도 WebKit 저장소는 실제 홈에 생긴다** — `~/Library/WebKit/com.develma.dodok`·`~/Library/Caches/com.develma.dodok`(쿠키·로컬 저장소·캐시). 띄우기 전에 있었는지 보고, 없던 것이면 지운다. 있던 것이면 사람의 것이니 두고 보고에 적는다.
+- `open` 으로 띄운 번들은 Launch Services 에 등록된다 — `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u <번들 경로>` 로 푼다(안 풀면 `dodok://` 링크가 그 디버그 번들로 간다).
+- 임시 HOME 을 지운다. `dev:fake` 를 워크트리에서 띄웠으면 그 워크트리의 `data/dev-fake.sqlite*` 도 지운다(최상위의 `data/` 는 건드리지 않는다).
 

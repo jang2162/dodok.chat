@@ -141,7 +141,7 @@ export type ConnectResult = { configPath: string; steps: { name: "install" | "to
 - Produces: `server::normalize_server_origin(input: &str) -> Result<String, ServerUrlError>` — 출처 문자열(`https://host[:port]`, 기본 포트 생략, 소문자 호스트). `server::same_origin(url: &tauri::Url, saved: &str) -> bool`. `server::load(app) -> Option<String>`·`server::save(app, origin)`(앱 설정 디렉터리 `server.json`).
 - Produces: 로컬 명령 `set_server { url }`(로컬 화면 전용 — 첫 저장이면 capability 를 더하고 메인 창을 그 주소로, 이미 주소가 있었으면 저장 후 `app.restart()`), `get_server`.
 - Produces: `window::open_main(app, origin)` — 창 `main`, `background_throttling(Disabled)`, `on_navigation` 이 서버 출처·`tauri://`·`about:blank`·`blob:`·`data:` 만 허용하고 나머지는 시스템 브라우저(`tauri-plugin-opener`)로. 닫기 단추는 숨기기.
-- Produces: `commands::grant_remote(app, origin)` — 원격 capability 하나에 계약의 모든 앱 명령 권한 + `core:event:allow-listen` + `core:window:allow-set-badge-count` + 알림 플러그인 권한. `build.rs` 는 `AppManifest::new().commands(&[...계약의 명령 전부...])`.
+- Produces: `commands::grant_remote(app, origin)` — 원격 capability 하나에 계약의 모든 앱 명령 권한 + `core:event:allow-listen`·`core:event:allow-unlisten` 뿐 — 배지·알림은 앱 명령(`set_badge`·`notify`)으로만 하고 알림 플러그인·창 권한은 주지 않는다. `build.rs` 는 `AppManifest::new().commands(&[...계약의 명령 전부...])`.
 - 서버 확인: 저장 전 `GET <origin>/api/v1/auth/me` 가 200 또는 401 + JSON 봉투(`code` 필드)면 dodok 서버로 본다. 아니면 「dodok 서버가 아닙니다」.
 - 연결 실패 화면: 메인 창 첫 로드가 실패하면(`on_page_load` 오류 또는 10초 안에 로드 끝 없음) 로컬 화면을 「서버에 연결할 수 없어요」 + 「다시 시도」·「주소 바꾸기」로 보인다.
 - 딥 링크(보조, 스펙 6.3): `tauri-plugin-deep-link` 스킴 `dodok`. `dodok://connect?server=<url>` 은 로컬 화면을 그 주소가 **채워진 채** 연다 — 저장은 사람이 누른다. 다른 경로·자격 증명이 든 url 은 버린다. `server::deep_link_server(url: &str) -> Option<String>`.

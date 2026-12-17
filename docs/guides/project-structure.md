@@ -10,7 +10,8 @@
 dodok.chat/
 ├─ apps/
 │  ├─ web/                    # @dodok/web — React 19 + Vite PWA(서비스 워커 src/sw.ts — Phase 2 ④)
-│  └─ server/                 # @dodok/server — Node 24 + Fastify + Socket.IO (+ 플러그인 브리지 엔드포인트)
+│  ├─ server/                 # @dodok/server — Node 24 + Fastify + Socket.IO (+ 플러그인 브리지 엔드포인트)
+│  └─ desktop/                # @dodok/desktop — Tauri 2 데스크톱 앱(Rust 껍데기 + 서버 주소 화면). 서버의 웹을 연다 (2.6)
 ├─ packages/
 │  ├─ shared/                 # @dodok/shared — 도메인 타입·Zod 스키마·components v1 규약·RunEvent(AG-UI 매핑)·wire 계약
 │  ├─ openclaw-plugin/        # @dodok/openclaw-plugin — OpenClaw 채널 플러그인 (원격 Gateway 안에서 실행)
@@ -33,6 +34,8 @@ dodok.chat/
 │  ├─ guideline/              # 지침 서버에서 받은 참조 지침 사본 — guideline CLI 만 쓴다 (7장)
 │  ├─ superpowers/            # 스펙·구현계획·리포트 (specs/, plans/, reports/ — 실연 결과·단계 이력) — 발행 시점 기록
 │  └─ adr/                    # 결정 기록 (스파이크 결과마다 한 장; 0001 = Gateway 클라이언트 스파이크)
+├─ .github/workflows/         # ci.yml(main 푸시·PR — 검사·시험·데스크톱 Rust), runner-publish.yml·plugin-publish.yml(npm 배포 태그),
+│                            # desktop-release.yml(desktop-v* 태그 — 데스크톱 앱 서명·공증·릴리스, docs/guides/desktop-release.md)
 ├─ scripts/
 │  ├─ orca-worker.sh          # Orca 워커 수명주기 (spawn/attach/wait/status/reap/stop/keep/sync-config)
 │  ├─ check-deploy.sh         # 배포 검사(curl) — `app <origin> [컨테이너]`(정적·폴백·캐시·보안 헤더·백엔드 경로·로그 토큰 가림) ·
@@ -57,7 +60,7 @@ dodok.chat/
 └─ .env.example
 ```
 
-패키지 의존 방향: `web → shared`, `server → shared, openclaw-adapter, runner-adapter`, `openclaw-adapter → shared`, `runner-adapter → shared`, `openclaw-plugin → shared`, `claude-runner → shared`(번들에 넣는다 — devDependency) + `@anthropic-ai/claude-agent-sdk`(정확 핀, 번들에 넣지 않는다). `shared`는 아무것도 의존하지 않는다(브라우저·Node·Gateway 세 곳에서 다 로드되므로 Node 전용 API 금지).
+패키지 의존 방향: `web → shared`, `server → shared, openclaw-adapter, runner-adapter`, `openclaw-adapter → shared`, `runner-adapter → shared`, `openclaw-plugin → shared`, `claude-runner → shared`(번들에 넣는다 — devDependency) + `@anthropic-ai/claude-agent-sdk`(정확 핀, 번들에 넣지 않는다). `shared`는 아무것도 의존하지 않는다(브라우저·Node·Gateway 세 곳에서 다 로드되므로 Node 전용 API 금지). `apps/desktop` 은 워크스페이스 패키지를 의존하지 않는다 — 서버가 내는 웹을 원격으로 열고, 웹과는 앱 명령 계약(`apps/web/src/desktop/commands.ts` ↔ `src-tauri/src/commands/types.rs`)으로만 맞춘다.
 
 OpenClaw 패키지 버전은 세 곳(`openclaw-adapter`의 `@openclaw/gateway-client`·`@openclaw/gateway-protocol`, `openclaw-plugin`의 `openclaw` devDependency) 모두 **배포 Gateway와 같은 버전으로 정확 핀**한다. 시작 버전 2026.9.4, 지금 2026.12.1(2026-12-03). 같은 값이 `packages/openclaw-adapter/src/version.ts` 의 `OPENCLAW_PINNED_VERSION`(시험이 대조한다)과 플러그인 `openclaw.build.openclawVersion` 에도 있다. 플러그인 `openclaw.compat.pluginApi` 는 핀이 아니라 설치 하한이라 따로 정한다(지금 `>=2026.9.4` — `docs/guides/plan.md` 8장 「이월」 「플러그인·OpenClaw 버전」).
 
@@ -1262,6 +1265,16 @@ src/
 - `bundle-smoke.mjs`(`pnpm -F @dodok/server bundle:smoke`, build 뒤) — 저장소 밖 임시 디렉터리에 매니페스트 사본으로 `pnpm deploy --prod --legacy --offline` → 가지치기 → 번들을 띄워 ① `/healthz` 200·`/socket.io/socket.io.js` 400 뒤 생존 ② `DODOK_MIGRATIONS_DIR` 없으면 설정 오류 ③ `dist/backup.js` 성공·실패 한 줄을 본다. 원본 워크스페이스 상태는 바꾸지 않고, 중단에도 임시 디렉터리를 지운다.
 - `precompress-web.mjs <dir>` — 빌드된 웹의 텍스트 파일(1 KiB 이상, `.js .mjs .css .html .svg .json .webmanifest .txt .map`) 옆에 `.br`·`.gz` 를 쓴다(원본보다 작을 때만). 루트 `Dockerfile` 의 web 단계가 부르고, 서버(`http/web-static.ts`)는 요청마다 압축하지 않고 이 형제 파일을 고른다.
 - dev:fake 는 `DEV_FAKE_HOST`(기본 `127.0.0.1`)로 리슨 주소를 받는다 — 로컬 검증의 `devfake` 컨테이너가 `0.0.0.0` 을 준다.
+
+### 2.6 `apps/desktop` (사람의 컴퓨터에서 실행 — 데스크톱 앱)
+
+사람이 입력한 dodok 서버의 웹을 여는 Tauri 2 앱(macOS·Windows·Linux). 앱은 서버 주소를 품지 않아 모든 서버가 같은 빌드를 쓴다. 웹은 앱 안이면 고정 앱 명령(알림·배지·트레이·러너 점검·연결)을 부른다 — 웹 쪽 다리와 계약의 TS 정본은 `apps/web/src/desktop/`. 설계는 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 기술 제약의 근거는 `docs/adr/0008-desktop-native-bridge-spike.md`, 릴리스는 `docs/guides/desktop-release.md`.
+- `package.json` — `@dodok/desktop`(`dev`·`build`·`tauri` — `@tauri-apps/cli` 정확 핀). `local/` — 앱에 든 정적 화면(서버 주소 입력·연결 실패·앱 설정 — 프레임워크 없음).
+- `src-tauri/tauri.conf.json` — 번들 id `com.develma.dodok`(바꾸지 않는다 — 로그인·WebKit 저장소가 묶인다), macOS 최소 14.0·hardened runtime, `plugins.updater`(`desktop-latest` 릴리스의 `latest.json`·공개 키·`requireSignedVersion`), 딥 링크 스킴 `dodok`. `Cargo.toml` — `tauri`·`tauri-build` 정확 핀, 플러그인은 `2` 계열. Rust 판은 루트 `mise.toml`.
+- `src-tauri/capabilities/local.json` — 앱에 든 화면의 권한만(정적). 서버 출처의 권한은 실행 중에 그 출처 하나로 만든다(`src/commands/mod.rs` `grant_remote` — 와일드카드 없음, 업데이트·대화상자 권한은 주지 않는다). `build.rs` 가 앱 명령마다 `allow-*` 권한을 만든다(이름 목록 `src/commands/names.rs`).
+- `src/server.rs`(주소 정규화·출처 비교·저장·딥 링크) · `src/window.rs`(메인 창 — 서버 출처와 앱 화면 밖 링크는 시스템 브라우저, 닫기는 숨기기, 첫 로드 실패 화면) · `src/commands/`(앱 명령과 계약 타입 `types.rs`, 위험 명령은 페이지 출처를 다시 비교) · `src/notify.rs`(네이티브 알림 — 누르면 `desktop://navigate`) · `src/tray.rs`(트레이·배지·「업데이트 확인…」 — 업데이트 확인·받기·설치는 Rust 만 한다) · `src/shortcut.rs`(앱 설정 `settings.json` — 전역 단축키·로그인 때 자동 실행).
+- `src/runner/` — 이 컴퓨터를 러너로 붙이기(macOS·Linux — Windows 는 `unsupported`): `path.rs`(로그인 셸의 PATH, 5초 넘으면 다음 방법), `probe.rs`(Node 22+·npm 전역 자리·claude 점검), `config.rs`(기존 러너 설정 분류·토큰 id 조회), `connect.rs`(설치 → 토큰 파일 → `setup --non-interactive` → `service install`), `service.rs`(설치된 러너의 `service` 명령). 실행하는 프로그램은 고정 목록, env 는 허용 목록(`ANTHROPIC_*` 를 넘기지 않는다).
+- 명령: `pnpm -F @dodok/desktop dev` · `pnpm -F @dodok/desktop tauri build --debug --bundles app`(디버그 번들) · Rust 검사는 `apps/desktop/src-tauri` 에서 `cargo fmt --check`·`cargo clippy --all-targets -- -D warnings`·`cargo test`(CI 의 `desktop` 잡과 같다). 스모크는 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절.
 
 ## 3. 런타임 토폴로지
 
