@@ -88,7 +88,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function Tree({ children }: { children?: ReactNode }) {
+function Tree({ children, resident = true }: { children?: ReactNode; resident?: boolean }) {
   return (
     <QueryClientProvider client={queryClient}>
       <WireProvider
@@ -99,7 +99,7 @@ function Tree({ children }: { children?: ReactNode }) {
           openActivity: () => {},
         }}
       >
-        <DesktopResident router={router} />
+        {resident && <DesktopResident router={router} />}
         {children}
       </WireProvider>
     </QueryClientProvider>
@@ -209,6 +209,40 @@ describe("배지·트레이", () => {
     expect(tauri.argsOf("tray_update").at(-1)).toMatchObject({ runner: null });
     // 무거운 점검(로그인 셸)은 상주가 부르지 않는다
     expect(tauri.argsOf("runner_check")).toEqual([]);
+  });
+});
+
+describe("정리", () => {
+  it("언마운트하면 러너 상태 폴링과 me.notify 리스너가 남지 않는다 — 소켓은 그대로 살아 있어도", async () => {
+    vi.useFakeTimers();
+    const tauri = stubTauri();
+    const view = render(<Tree />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    // 상주가 듣는 소켓 — WireProvider 의 지금 소켓(마지막에 만든 것)
+    const socket = createdSockets.at(-1);
+    expect(socket).toBeDefined();
+    expect(tauri.argsOf("runner_service")).toHaveLength(1);
+    const notification = {
+      kind: "mention",
+      channelId: CH_A,
+      title: "#일반 — mia",
+      body: "확인",
+      url: `/c/${CH_A}`,
+      tag: `mention:${CH_A}`,
+    };
+    act(() => socket?.serverEmit("me.notify", { notification }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(tauri.argsOf("notify")).toHaveLength(1);
+
+    // 상주만 내린다 — WireProvider(소켓)는 남는다
+    view.rerender(<Tree resident={false} />);
+    await act(() => vi.advanceTimersByTimeAsync(3 * 60_000));
+    expect(tauri.argsOf("runner_service")).toHaveLength(1);
+    // 상주가 듣던 소켓에도, 그 사이 WireProvider 가 새로 만든 소켓이 있으면 그것에도 — 어느 쪽도 알림을 넘기지 않는다
+    for (const s of new Set([socket, createdSockets.at(-1)]))
+      act(() => s?.serverEmit("me.notify", { notification }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(tauri.argsOf("notify")).toHaveLength(1);
   });
 });
 
