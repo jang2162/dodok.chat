@@ -1,0 +1,29 @@
+// The app commands, read by build.rs (`include!`) for the permission manifest and by
+// src/commands/mod.rs for the capabilities. One list so a command never lacks its permission.
+
+/// Commands only the address screen bundled in the app (`tauri://`) may call.
+pub const LOCAL_COMMANDS: &[&str] = &["set_server", "get_server"];
+
+/// Commands the saved server origin may call (plan 「앱 명령 계약」).
+pub const REMOTE_COMMANDS: &[&str] = &[
+    "machine_info",
+    "runner_check",
+    "runner_connect",
+    "runner_service",
+    "set_badge",
+    "notify",
+    "tray_update",
+];
+
+/// `LOCAL_COMMANDS` then `REMOTE_COMMANDS`: `AppManifest::commands` takes one `'static` slice.
+pub const ALL_COMMANDS: &[&str] = &[
+    "set_server",
+    "get_server",
+    "machine_info",
+    "runner_check",
+    "runner_connect",
+    "runner_service",
+    "set_badge",
+    "notify",
+    "tray_update",
+];
