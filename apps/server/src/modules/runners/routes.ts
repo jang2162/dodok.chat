@@ -19,6 +19,7 @@ import { authorizeConnectionCreate, authorizeConnectionManage } from "../../auth
 import { requireSession } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
 import type { Db } from "../../db/client";
+import { bearerOf } from "../../http/agent-token";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
 import type { Logger } from "../../logger";
@@ -100,9 +101,17 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
    * 러너 토큰만(세션 쿠키·세션 Bearer 는 토큰 검증에서 떨어진다), 답은 id·라벨뿐
    */
   const selfVerified = new WeakMap<FastifyRequest, unknown>();
+  const selfToken = ctx.runnerTokenSelf(selfVerified);
   fastify.get(
     "/api/v1/setup/runner-tokens/self",
-    { preHandler: ctx.runnerTokenSelf(selfVerified) },
+    {
+      // Bearer 가 아예 없으면 맞혀 보는 시도가 아니라 실패로 세지 않고 401(requireOwnerOrToken 과 같다) — 쿠키만 든 GET 이
+      // 핸드셰이크·첨부와 같은 공용 실패 카운터를 채워 맞는 러너 토큰까지 429 로 막지 않게
+      preHandler: async (request) => {
+        if (!bearerOf(request)) throw apiError("UNAUTHORIZED", "러너 토큰이 필요하다");
+        await selfToken(request);
+      },
+    },
     async (request, reply) => {
       const { tokenId, label } = selfVerified.get(request) as { tokenId: string; label: string };
       const result: RunnerTokenSelf = { id: tokenId, label };

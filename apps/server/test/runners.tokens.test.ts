@@ -130,6 +130,15 @@ describe("verifyRunnerTokenDb", () => {
     verifyRunnerTokenDb(db, token, at(10 + RUNNER_TOKEN_LAST_USED_INTERVAL_MS));
     expect(rows()[0]?.lastUsedAt).toEqual(at(10 + RUNNER_TOKEN_LAST_USED_INTERVAL_MS));
   });
+
+  it("touch: false 면 통과해도 lastUsedAt 을 쓰지 않는다", () => {
+    const { token, record } = issueRunnerToken(db, ws, "laptop", null, T0);
+    expect(verifyRunnerTokenDb(db, token, at(10), { touch: false })).toEqual({
+      tokenId: record.id,
+      label: "laptop",
+    });
+    expect(rows()[0]?.lastUsedAt).toBeNull();
+  });
 });
 
 describe("listRunnerTokens·revokeRunnerToken·activeRunnerTokenCount", () => {
@@ -223,14 +232,31 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
 
   it("401 with only a session cookie", async () => {
     const { token: session } = await login(app);
+    const { token: live } = issueRunnerToken(app.db, app.workspaceId, "live", null);
     const cookie = { cookie: `${SESSION_COOKIE}=${session}` };
     // 그 쿠키는 세션으로는 통한다 — 이 경로만 세션을 받지 않는다
     expect(
       (await app.fastify.inject({ method: "GET", url: "/api/v1/setup/runner-tokens", headers: cookie }))
         .statusCode,
     ).toBe(200);
-    expect((await self(cookie)).statusCode).toBe(401);
+    // Bearer 가 아예 없으면 맞혀 보는 시도가 아니다 — 한도(3)만큼 불러도 공용 실패 카운터가 차지 않는다
+    for (let i = 0; i < 3; i++) expect((await self(cookie)).statusCode).toBe(401);
+    expect((await self(bearer(live))).statusCode).toBe(200);
+    expect(app.db.select().from(opsEvents).all()).toEqual([]);
+    // 세션 토큰을 Bearer 로 내밀면 틀린 러너 토큰이다
     expect((await self(bearer(session))).statusCode).toBe(401);
+  });
+
+  it("self does not update lastUsedAt", async () => {
+    const { token, record } = issueRunnerToken(app.db, app.workspaceId, "macbook", null);
+    expect((await self(bearer(token))).statusCode).toBe(200);
+    const row = app.db
+      .select()
+      .from(runnerTokens)
+      .all()
+      .find((r) => r.id === record.id);
+    // 앱의 러너 점검이 한 번도 붙지 않은 러너를 「설치됨」으로 만들지 않는다(웹 RunnerDetail 은 lastUsedAt 으로 본다)
+    expect(row?.lastUsedAt).toBeNull();
   });
 
   it("does not include the token or owner fields in the body", async () => {

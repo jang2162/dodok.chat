@@ -883,7 +883,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       }),
       runnerTokenSelf: (verified) =>
         requireAgentToken({
-          verify: verifyRunnerToken,
+          // 자기 확인은 러너가 붙은 것이 아니다 — lastUsedAt 을 건드리지 않는다
+          verify: (presented) => verifyRunnerTokenDb(db, presented, new Date(), { touch: false }),
           guard: agentTokenGuard,
           path: "runner",
           route: "self",

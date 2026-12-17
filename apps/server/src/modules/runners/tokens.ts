@@ -108,15 +108,18 @@ export function reissueRunnerToken(
 
 /**
  * 핸드셰이크·첨부 HTTP 의 검증 함수. 활성 토큰이면 그 id·라벨(러너 연결의 이름), 아니면 null.
- * 통과하면 lastUsedAt 을 채운다(1분에 한 번까지). DB 오류는 던진다 — 부르는 쪽이 거절로 본다
+ * 통과하면 lastUsedAt 을 채운다(1분에 한 번까지). touch: false 면 채우지 않는다 — 토큰 자기 확인(앱의 러너 점검)은 러너가 붙은 것이
+ * 아니라서, 웹이 lastUsedAt 으로 보는 「한 번이라도 붙었다」를 바꾸지 않는다. DB 오류는 던진다 — 부르는 쪽이 거절로 본다
  */
 export function verifyRunnerTokenDb(
   db: Db,
   presented: unknown,
   now = new Date(),
+  { touch = true }: { touch?: boolean } = {},
 ): { tokenId: string; label: string } | null {
   const row = findActive(db, presented);
   if (!row) return null;
+  if (!touch) return { tokenId: row.id, label: row.label };
   const last = row.lastUsedAt?.getTime();
   if (last === undefined || now.getTime() - last >= RUNNER_TOKEN_LAST_USED_INTERVAL_MS) {
     db.update(runnerTokens).set({ lastUsedAt: now }).where(eq(runnerTokens.id, row.id)).run();
