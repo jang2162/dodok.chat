@@ -2,6 +2,7 @@
  * attachWireFanout 의 message.created 두 처리기 — 가짜 io 로 룸별 emit 순서를 본다. 실제 소켓 없이 처리기 자체만 잰다
  * (소켓을 붙이는 팬아웃은 realtime.dm-fanout.test.ts).
  */
+import type { PushPayload } from "@dodok/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "../src/logger";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
@@ -9,7 +10,7 @@ import { insertRun } from "../src/modules/runs/store";
 import { withReactions } from "../src/modules/reactions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { attachWireFanout } from "../src/realtime/events";
-import { channelRoom, workspaceRoom } from "../src/realtime/socket";
+import { channelRoom, userRoom, workspaceRoom } from "../src/realtime/socket";
 import type { WireServer } from "../src/realtime/types";
 import { newTestDb } from "./helpers/db";
 import { seedChannelWithAgent } from "./helpers/seed";
@@ -131,6 +132,27 @@ describe("attachWireFanout — message.created", () => {
       "message.created hydration failed — sent unhydrated",
     );
     expect(t.logger.error).not.toHaveBeenCalled();
+    t.fanout.close();
+  });
+});
+
+describe("attachWireFanout — me.notify", () => {
+  it("me.notify reaches only that user's sockets", () => {
+    const t = setup();
+    const notification: PushPayload = {
+      kind: "mention",
+      channelId: t.ids.channelId,
+      title: "dodok",
+      body: "@dev가 불렀습니다",
+      url: `/c/${t.ids.channelId}/s/${t.ids.conversationId}`,
+      tag: `mention:${t.ids.conversationId}`,
+    };
+    t.emitted.length = 0;
+    t.bus.emit("me.notify", { userId: t.ids.userId, notification });
+    // userId 는 룸을 고르는 데만 — 페이로드에는 싣지 않는다
+    expect(t.emitted).toEqual([
+      { room: userRoom(t.ids.userId), event: "me.notify", payload: { notification } },
+    ]);
     t.fanout.close();
   });
 });

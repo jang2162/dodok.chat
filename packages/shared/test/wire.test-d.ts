@@ -3,6 +3,7 @@ import type { Ack } from "../src/common";
 import type { InvitedAgent } from "../src/conversations";
 import type { Conversation, Message } from "../src/domain";
 import type { OpsEvent, OpsUnacked } from "../src/ops";
+import type { PushPayload } from "../src/push";
 import type { ChannelActivity, ConversationRead, ConversationReadUpdate } from "../src/reads";
 import type { SetupStatus } from "../src/setup";
 import type { SidebarLayout } from "../src/sidebar";
@@ -56,7 +57,13 @@ describe("wire event maps", () => {
       | "presence.changed"
       | "me.status"
       | "me.sidebar"
+      | "me.notify"
     >();
+  });
+  it("me.notify 페이로드는 { notification: PushPayload } — 웹 푸시와 같은 알림", () => {
+    expectTypeOf<Parameters<ServerToClientEvents["me.notify"]>[0]>().toEqualTypeOf<{
+      notification: PushPayload;
+    }>();
   });
   it("channel.hidden 페이로드는 { channelIds } — 목록에서 지운 채널 id 전부", () => {
     expectTypeOf<Parameters<ServerToClientEvents["channel.hidden"]>[0]>().toEqualTypeOf<{
