@@ -149,6 +149,29 @@ describe("기존 러너", () => {
     expect(await screen.findByText("이미 연결돼 있어요")).toBeInTheDocument();
   });
 
+  it("등록 전에 시작한 점검이 늦게 와도 등록 결과를 덮지 않는다", async () => {
+    stubSetupServer();
+    let release: (v: unknown) => void = () => {};
+    let n = 0;
+    stubTauri((cmd) => {
+      if (cmd === "machine_info") return MAC;
+      if (cmd === "runner_check") {
+        n += 1;
+        const check = withConfig({ state: "same_server", tokenId: tokenId(3), service: "not_registered" });
+        return n === 1 ? check : new Promise((r) => (release = () => r(check)));
+      }
+      return { state: "running", output: "" };
+    });
+    renderScreen();
+    const register = await screen.findByRole("button", { name: "서비스로 등록" });
+    await userEvent.click(screen.getByRole("button", { name: "다시 점검" }));
+    await userEvent.click(register);
+    expect(await screen.findByText("이미 연결돼 있어요")).toBeInTheDocument();
+    await act(async () => release(undefined));
+    expect(screen.getByText("이미 연결돼 있어요")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "서비스로 등록" })).toBeNull();
+  });
+
   it("other_server offers a new config path and never passes replace for the default path", async () => {
     const server = stubSetupServer();
     const newPath = "/Users/me/.dodok-runner-byeonghyeonuimacbookpro/config.json";
@@ -274,6 +297,38 @@ describe("연결", () => {
     await userEvent.click(screen.getByRole("button", { name: "로그 보기" }));
     expect(await screen.findByText(/로그가 아직 없습니다/)).toBeInTheDocument();
     expect(tauri.argsOf("runner_service")).toContainEqual({ action: "logs", configPath: DEFAULT_PATH });
+  });
+
+  it("토큰 뒤 단계가 실패하면 다시 점검해 지금 상태(이 서버·서비스 없음)를 보이고, 실패 줄은 남긴다 — 「연결」을 다시 누를 수 없다", async () => {
+    const server = stubSetupServer();
+    let written = false;
+    const tauri = stubTauri((cmd) => {
+      if (cmd === "machine_info") return MAC;
+      if (cmd === "runner_check")
+        return written
+          ? withConfig({ state: "same_server", tokenId: tokenId(8), service: "not_registered" })
+          : CHECK;
+      if (cmd === "runner_connect") {
+        written = true;
+        return {
+          configPath: DEFAULT_PATH,
+          steps: [
+            { name: "install", ok: true, output: "" },
+            { name: "token", ok: true, output: "" },
+            { name: "setup", ok: true, output: "" },
+            { name: "service", ok: false, output: "서비스 등록(launchctl bootstrap)에 실패했습니다(코드 1)" },
+          ],
+        };
+      }
+      return { state: "not_registered", output: "" };
+    });
+    renderScreen();
+    await userEvent.click(await connectButton());
+    expect(await screen.findByRole("button", { name: "서비스로 등록" })).toBeInTheDocument();
+    expect(tauri.argsOf("runner_check")).toHaveLength(2);
+    expect(screen.getByText("서비스 등록(launchctl bootstrap)에 실패했습니다(코드 1)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "연결" })).toBeNull();
+    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
   });
 
   it("명령이 거절하면(설정 파일이 이미 있음 등) 그 문구를 보인다", async () => {

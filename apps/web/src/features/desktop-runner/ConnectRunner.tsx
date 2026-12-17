@@ -200,11 +200,16 @@ function RunnerSetup({ hostname }: { hostname: string }) {
     const failed = connected.steps.find((s) => !s.ok);
     if (failed) {
       setPhase({ kind: "failed", message: lastLine(failed.output), logs: failed.name === "service" });
+      // 앞 단계가 설정을 썼을 수 있다 — 다시 재서 「연결」(새 토큰) 대신 지금 상태의 길(서비스로 등록 등)을 보인다
+      void runCheck();
       return;
     }
     setPhase({ kind: "waiting" });
     if (!(await waitConnected(issued.record.id))) {
-      if (live.current) setPhase({ kind: "timeout" });
+      if (live.current) {
+        setPhase({ kind: "timeout" });
+        void runCheck();
+      }
       return;
     }
     void qc.invalidateQueries({ queryKey: qk.connections });
@@ -272,12 +277,24 @@ function RunnerSetup({ hostname }: { hostname: string }) {
           configPath={configPath}
           busy={busy || checking}
           versionKnown={!runners.isPending}
-          phase={phase}
-          result={result}
           onConnect={() => void connect(check)}
           onNewRunner={() => setConfigPath(newRunnerConfigPath(hostname))}
-          onService={(state) => setCheck({ ...check, config: { ...check.config, service: state } })}
+          onService={(state) => {
+            // 등록 전에 나간 점검은 등록 전 상태를 들고 온다 — 늦게 와서 이 결과를 덮지 않게 버린다
+            seq.current += 1;
+            setChecking(false);
+            setCheck({ ...check, config: { ...check.config, service: state } });
+          }}
         />
+      )}
+      {(phase.kind !== "idle" || result) && (
+        <DetailCard title="진행">
+          <Progress
+            phase={phase}
+            result={result}
+            configPath={result?.configPath ?? check?.config.path ?? ""}
+          />
+        </DetailCard>
       )}
     </>
   );
@@ -289,8 +306,6 @@ function ConfigCard({
   configPath,
   busy,
   versionKnown,
-  phase,
-  result,
   onConnect,
   onNewRunner,
   onService,
@@ -300,8 +315,6 @@ function ConfigCard({
   configPath: string | undefined;
   busy: boolean;
   versionKnown: boolean;
-  phase: Phase;
-  result: ConnectResult | undefined;
   onConnect: () => void;
   onNewRunner: () => void;
   onService: (state: RunnerCheck["config"]["service"]) => void;
@@ -354,7 +367,6 @@ function ConfigCard({
       >
         연결
       </Button>
-      <Progress phase={phase} result={result} configPath={config.path} />
     </DetailCard>
   );
 }
