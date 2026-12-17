@@ -310,3 +310,45 @@ describe("러너", () => {
     expect(screen.queryByText("이 연결을 찾을 수 없습니다")).toBeNull();
   });
 });
+
+describe("이 컴퓨터(데스크톱 앱)", () => {
+  /** 앱 안 — machine_info 만 답한다 */
+  const stubApp = (runnerSupported: boolean) =>
+    vi.stubGlobal("__TAURI_INTERNALS__", {
+      invoke: async (cmd: string) =>
+        cmd === "machine_info"
+          ? {
+              hostname: "mac",
+              os: runnerSupported ? "macos" : "windows",
+              appVersion: "0.1.0",
+              runnerSupported,
+            }
+          : null,
+      transformCallback: () => 0,
+    });
+
+  it("NewConnection hides 이 컴퓨터 outside the app", async () => {
+    stubSetupServer();
+    renderNew();
+    expect(await screen.findByRole("radio", { name: "러너" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /이 컴퓨터/ })).toBeNull();
+  });
+
+  it("앱 안이면 「이 컴퓨터」를 고를 수 있고, 고르면 이 컴퓨터를 러너로 연결하는 화면으로 간다", async () => {
+    stubSetupServer();
+    stubApp(true);
+    const { router } = renderNew();
+    await userEvent.click(await screen.findByRole("radio", { name: "이 컴퓨터" }));
+    await userEvent.click(await screen.findByRole("link", { name: "이 컴퓨터를 러너로 연결" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/connection/this-computer"));
+  });
+
+  it("Windows 앱이면 「이 컴퓨터」는 지원 예정으로 잠겨 있다", async () => {
+    stubSetupServer();
+    stubApp(false);
+    renderNew();
+    const item = await screen.findByRole("radio", { name: /이 컴퓨터/ });
+    await waitFor(() => expect(item).toBeDisabled());
+    expect(screen.getByText("Windows 지원 예정")).toBeInTheDocument();
+  });
+});

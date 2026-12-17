@@ -72,7 +72,11 @@ let router: ResidentRouter & { navigate: ReturnType<typeof vi.fn> };
 beforeEach(() => {
   queryClient = createQueryClient(() => {});
   useUnread.getState().reset();
-  router = { navigate: vi.fn(async () => {}) };
+  router = {
+    navigate: vi.fn(async () => {}),
+    state: { location: { pathname: "/" } },
+    subscribe: () => () => {},
+  };
   vi.mocked(push.syncPushSubscription).mockClear();
   vi.stubGlobal(
     "fetch",

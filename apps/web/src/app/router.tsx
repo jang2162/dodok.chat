@@ -9,6 +9,7 @@ import {
   redirect,
 } from "@tanstack/react-router";
 import { ApiRequestError } from "@/api/http";
+import { isDesktop } from "@/desktop/bridge";
 import { conversationsQuery, meQuery, qk } from "@/api/queries";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import type { RecentConversations } from "@/pwa/persist";
@@ -337,6 +338,17 @@ export const connectionNewRoute = createRoute({
   component: lazyPage(() => import("@/features/connections/NewConnection"), "NewConnection"),
 });
 /**
+ * 「이 컴퓨터를 러너로 연결」(데스크톱 스펙 6.4) — 데스크톱 앱 안에서만. 브라우저로 열면 연결 탭으로 돌린다(기록을 바꿔 쓴다)
+ */
+export const connectionThisComputerRoute = createRoute({
+  getParentRoute: () => connectionRoute,
+  path: "this-computer",
+  beforeLoad: () => {
+    if (!isDesktop()) throw redirect({ to: "/settings/connection", replace: true });
+  },
+  component: lazyPage(() => import("@/features/desktop-runner/ConnectRunner"), "ConnectRunner"),
+});
+/**
  * 옛 탭 주소(에이전트·러너) — 즐겨찾기·옛 링크가 깨지지 않게 「연결」로 넘긴다. 기록을 바꿔 쓴다(뒤로 가기가 이 주소에 걸려 다시
  * 넘겨지지 않게)
  */
@@ -423,6 +435,7 @@ const routeTree = rootRoute.addChildren([
         connectionProjectRoute,
         connectionAgentRoute,
         connectionNewRoute,
+        connectionThisComputerRoute,
       ]),
       legacyAgentsTabRoute,
       legacyRunnersTabRoute,
