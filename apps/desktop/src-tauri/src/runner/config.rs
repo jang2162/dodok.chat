@@ -16,13 +16,18 @@ use super::config_line;
 /// The default config, as the runner's `DEFAULT_CONFIG_PATH`.
 pub const DEFAULT_CONFIG: &str = "~/.dodok-runner/config.json";
 
+/// The file name every config the page names must have.
+pub const CONFIG_FILE_NAME: &str = "config.json";
+
 /// `~`, `~/…` and absolute paths, made absolute and normalized the way the runner's
-/// `path.resolve` does (`.`, `..`, doubled and trailing `/`), so the service name the runner
-/// derives from it is the same. Relative paths are refused: the runner would resolve them against
-/// its own working directory.
+/// `path.resolve` does (`.`, doubled and trailing `/`), so the service name the runner derives
+/// from it is the same. The page names the path, and the connection writes the token beside it
+/// and lets the runner replace it, so only a `config.json` under HOME is taken (the person may
+/// still keep several runners — `--config` in a terminal works the same way). Relative paths and
+/// `..` are refused.
 pub fn resolve_config_path(arg: Option<&str>, home: &Path) -> Result<PathBuf, CommandError> {
     let refuse =
-        || CommandError::invalid_input("설정 경로는 ~/… 또는 절대 경로인 파일이어야 합니다");
+        || CommandError::invalid_input("설정 경로는 홈 아래의 …/config.json 이어야 합니다");
     let arg = arg.unwrap_or(DEFAULT_CONFIG);
     if arg.contains('\0') {
         return Err(refuse());
@@ -34,20 +39,35 @@ pub fn resolve_config_path(arg: Option<&str>, home: &Path) -> Result<PathBuf, Co
     } else {
         return Err(refuse());
     };
+    let normal = normalize(&raw).ok_or_else(refuse)?;
+    let home = normalize(home).ok_or_else(refuse)?;
+    let under_home = normal.starts_with(&home) && normal != home;
+    let named_config = normal.file_name().is_some_and(|n| n == CONFIG_FILE_NAME);
+    if !under_home || !named_config {
+        return Err(refuse());
+    }
+    Ok(normal)
+}
+
+/// An absolute path without `.`, doubled or trailing `/`; `None` with a `..` in it.
+fn normalize(path: &Path) -> Option<PathBuf> {
     let mut normal = PathBuf::from("/");
-    for part in raw.components() {
+    for part in path.components() {
         match part {
-            Component::ParentDir => {
-                normal.pop();
-            }
+            Component::ParentDir => return None,
             Component::Normal(name) => normal.push(name),
             Component::RootDir | Component::CurDir | Component::Prefix(_) => {}
         }
     }
-    if normal.parent().is_none() {
-        return Err(refuse());
-    }
-    Ok(normal)
+    Some(normal)
+}
+
+/// Whether `text` (a token file's contents) is one runner token line — what the app or the
+/// runner's own setup wrote there. Only such a file is replaced by a new token.
+pub fn is_runner_token_file(text: &str) -> bool {
+    let line = text.strip_suffix('\n').unwrap_or(text);
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    !line.contains('\n') && super::connect::valid_token(line.trim())
 }
 
 /// The token file the runner reads for `config` (`tokenFileFor`): `token` beside it.
@@ -222,12 +242,13 @@ mod tests {
             PathBuf::from("/Users/a/.dodok-runner-mac/config.json")
         );
         assert_eq!(
-            resolve_config_path(Some("/tmp//x/./y/../config.json"), home).unwrap(),
-            PathBuf::from("/tmp/x/config.json")
+            resolve_config_path(Some("/Users/a//x/./y/config.json"), home).unwrap(),
+            PathBuf::from("/Users/a/x/y/config.json")
         );
+        // A trailing slash on HOME changes nothing.
         assert_eq!(
-            resolve_config_path(Some("/../../etc/config.json"), home).unwrap(),
-            PathBuf::from("/etc/config.json")
+            resolve_config_path(Some("~/r/config.json"), Path::new("/Users/a/")).unwrap(),
+            PathBuf::from("/Users/a/r/config.json")
         );
         for bad in [
             "",
@@ -239,6 +260,42 @@ mod tests {
             "/",
         ] {
             assert!(resolve_config_path(Some(bad), home).is_err(), "{bad:?}");
+        }
+    }
+
+    /// The page may name another config (as `--config` does) but only a `config.json` under HOME:
+    /// not a dotfile, not a path outside HOME, not one that climbs out with `..`.
+    #[test]
+    fn config_path_must_be_config_json_under_home() {
+        let home = Path::new("/Users/a");
+        for good in [
+            "~/.dodok-runner/config.json",
+            "~/.dodok-runner-work/config.json",
+            "~/somewhere/else/config.json",
+            "/Users/a/.dodok-runner/config.json",
+        ] {
+            assert!(resolve_config_path(Some(good), home).is_ok(), "{good:?}");
+        }
+        for bad in [
+            "~/.zshrc",
+            "~/.ssh/authorized_keys",
+            "~/.dodok-runner/config.json.bak",
+            "~/.dodok-runner/Config.json",
+            "/tmp/x/config.json",
+            "/etc/config.json",
+            "/Users/ab/config.json",
+            "/Users/config.json",
+            "~/.dodok-runner/../.ssh/config.json",
+            "~/../b/config.json",
+            "/Users/a/../b/config.json",
+            "/Users/a/x/../config.json",
+        ] {
+            let refused = resolve_config_path(Some(bad), home).unwrap_err();
+            assert_eq!(
+                refused.code,
+                crate::commands::types::ErrorCode::InvalidInput,
+                "{bad:?}"
+            );
         }
     }
 

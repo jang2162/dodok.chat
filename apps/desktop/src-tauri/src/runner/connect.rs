@@ -9,7 +9,8 @@ use std::process::Command;
 use std::time::Duration;
 
 use crate::commands::types::{
-    CommandError, ConnectResult, ConnectStep, ConnectStepName, NpmStatus, RunnerConnectArgs,
+    CommandError, ConfigState, ConnectResult, ConnectStep, ConnectStepName, NpmStatus,
+    RunnerConnectArgs,
 };
 
 use super::probe::RUNNER_PACKAGE;
@@ -122,6 +123,40 @@ fn install(tools: &Tools, version: Option<&str>) -> ConnectStep {
     }
 }
 
+/// What `run` checks before it installs or writes anything: an existing config is replaced only
+/// when the page asked to and the file is a runner config (`serverUrl` in a JSON object), and the
+/// token file beside it is written only when it is missing or holds a runner token (a failed
+/// connection that stopped after ② may be run again).
+pub fn preflight(
+    config_path: &Path,
+    saved_origin: &str,
+    replace: bool,
+) -> Result<(), CommandError> {
+    if std::fs::symlink_metadata(config_path).is_ok() {
+        if !replace {
+            return Err(CommandError::failed(
+                "설정 파일이 이미 있습니다 — 바꾸려면 replace 로 다시 부르세요",
+            ));
+        }
+        let state = config::classify(config_path, saved_origin).state;
+        if !matches!(state, ConfigState::SameServer | ConfigState::OtherServer) {
+            return Err(CommandError::failed(format!(
+                "러너 설정 파일이 아닙니다 — {}",
+                config_path.display()
+            )));
+        }
+    }
+    let token_path = config::token_file_for(config_path);
+    match std::fs::read_to_string(&token_path) {
+        Ok(text) if config::is_runner_token_file(&text) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(CommandError::failed(format!(
+            "러너 토큰 파일이 아닌 파일이 있습니다 — {}",
+            token_path.display()
+        ))),
+    }
+}
+
 /// The connection, step by step. `saved_origin` is the server the app opens — the runner is
 /// pointed at it, never at a page-sent address.
 pub fn run(
@@ -131,11 +166,7 @@ pub fn run(
     args: &RunnerConnectArgs,
 ) -> Result<ConnectResult, CommandError> {
     validate(args)?;
-    if config_path.exists() && !args.replace {
-        return Err(CommandError::failed(
-            "설정 파일이 이미 있습니다 — 바꾸려면 replace 로 다시 부르세요",
-        ));
-    }
+    preflight(config_path, saved_origin, args.replace)?;
     let mut result = ConnectResult {
         config_path: config_path.to_string_lossy().into_owned(),
         steps: Vec::new(),
@@ -223,6 +254,182 @@ mod tests {
             config_path: None,
             version: version.map(str::to_string),
             replace: false,
+        }
+    }
+
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    use crate::commands::types::{ErrorCode, PathSource};
+    use crate::runner::probe::{Node, Npm};
+
+    const SAVED: &str = "https://h";
+
+    struct Scratch {
+        dir: PathBuf,
+    }
+
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "dodok-desktop-connect-{name}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(dir.join("runner")).unwrap();
+            Scratch { dir }
+        }
+        fn config(&self) -> PathBuf {
+            self.dir.join("runner/config.json")
+        }
+        fn token(&self) -> PathBuf {
+            self.dir.join("runner/token")
+        }
+        /// Tools whose runner is a shell script that prints and fails at ③ (`setup`): no npm, no
+        /// node, no real runner runs.
+        fn tools(&self) -> Tools {
+            let prefix = self.dir.join("prefix");
+            let entry = service::runner_entry(&prefix);
+            std::fs::create_dir_all(entry.parent().unwrap()).unwrap();
+            std::fs::write(&entry, "echo \"fake runner $1\" >&2\nexit 1\n").unwrap();
+            Tools {
+                home: self.dir.clone(),
+                path: super::super::BASE_PATH.to_string(),
+                path_source: PathSource::KnownDirs,
+                node: Node {
+                    path: Some(PathBuf::from("/bin/sh")),
+                    version: Some("v24.0.0".into()),
+                },
+                npm: Npm {
+                    path: None,
+                    prefix: Some(prefix),
+                    runner_version: Some("1.0.0".into()),
+                    writable: false,
+                },
+            }
+        }
+        fn connect(&self, replace: bool) -> Result<ConnectResult, CommandError> {
+            let mut a = args(None);
+            a.replace = replace;
+            run(&mut self.tools(), SAVED, &self.config(), &a)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    /// An existing config without `replace` is refused before ① and ②: the token file beside it
+    /// keeps its contents and permissions (spec 6.4.3).
+    #[test]
+    fn existing_config_without_replace_is_refused_before_anything() {
+        let s = Scratch::new("existing");
+        std::fs::write(s.config(), r#"{"serverUrl":"https://h"}"#).unwrap();
+        std::fs::write(s.token(), "drn_old\n").unwrap();
+        std::fs::set_permissions(s.token(), std::fs::Permissions::from_mode(0o640)).unwrap();
+        let refused = s.connect(false).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Failed);
+        assert!(
+            refused.message.contains("이미 있습니다"),
+            "{}",
+            refused.message
+        );
+        assert_eq!(std::fs::read_to_string(s.token()).unwrap(), "drn_old\n");
+        assert_eq!(mode(&s.token()), 0o640);
+    }
+
+    /// `replace` takes a runner config only (same or other server): another file named
+    /// `config.json` is never handed to `setup --replace`, and nothing is written.
+    #[test]
+    fn replace_refuses_non_runner_file() {
+        let s = Scratch::new("replace");
+        for other in ["export PATH=/x\n", "{}", r#"{"tokenFile":"~/t"}"#, "[1]"] {
+            std::fs::write(s.config(), other).unwrap();
+            let refused = s.connect(true).unwrap_err();
+            assert_eq!(refused.code, ErrorCode::Failed, "{other}");
+            assert_eq!(
+                refused.message,
+                format!("러너 설정 파일이 아닙니다 — {}", s.config().display()),
+                "{other}"
+            );
+            assert_eq!(std::fs::read_to_string(s.config()).unwrap(), other);
+            assert!(!s.token().exists(), "{other}");
+        }
+        // A runner config — this server's or another's — goes on to ② and ③.
+        for runner_config in [
+            r#"{"serverUrl":"https://h"}"#,
+            r#"{"serverUrl":"https://o"}"#,
+        ] {
+            std::fs::write(s.config(), runner_config).unwrap();
+            let _ = std::fs::remove_file(s.token());
+            let result = s.connect(true).unwrap();
+            let names: Vec<_> = result.steps.iter().map(|st| st.name).collect();
+            assert_eq!(
+                names,
+                [
+                    ConnectStepName::Install,
+                    ConnectStepName::Token,
+                    ConnectStepName::Setup
+                ],
+                "{runner_config}"
+            );
+            assert!(!result.steps[2].ok);
+            assert!(result.steps[2].output.contains("fake runner setup"));
+        }
+    }
+
+    /// The token file is written when it is missing or holds a runner token (a second try after
+    /// ③ failed), and refused when it holds anything else.
+    #[test]
+    fn token_file_overwritten_only_when_runner_token() {
+        let s = Scratch::new("token");
+        for other in [
+            "ssh-rsa AAAA\n",
+            "drn_a\ndrn_b\n",
+            "drn_has space\n",
+            "",
+            "x",
+        ] {
+            std::fs::write(s.token(), other).unwrap();
+            let refused = s.connect(false).unwrap_err();
+            assert_eq!(refused.code, ErrorCode::Failed, "{other:?}");
+            assert_eq!(
+                refused.message,
+                format!(
+                    "러너 토큰 파일이 아닌 파일이 있습니다 — {}",
+                    s.token().display()
+                ),
+                "{other:?}"
+            );
+            assert_eq!(std::fs::read_to_string(s.token()).unwrap(), other);
+        }
+        // A directory where the token file goes.
+        std::fs::remove_file(s.token()).unwrap();
+        std::fs::create_dir(s.token()).unwrap();
+        assert_eq!(s.connect(false).unwrap_err().code, ErrorCode::Failed);
+        std::fs::remove_dir(s.token()).unwrap();
+
+        for earlier in [None, Some("drn_earlier\n"), Some("drn_earlier")] {
+            match earlier {
+                Some(text) => std::fs::write(s.token(), text).unwrap(),
+                None => {
+                    let _ = std::fs::remove_file(s.token());
+                }
+            }
+            let result = s.connect(false).unwrap();
+            assert!(result.steps[1].ok, "{earlier:?}");
+            assert_eq!(
+                std::fs::read_to_string(s.token()).unwrap(),
+                "drn_AbC123-_xyz\n",
+                "{earlier:?}"
+            );
+            assert_eq!(mode(&s.token()), 0o600);
         }
     }
 
