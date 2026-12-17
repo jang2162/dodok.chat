@@ -1,4 +1,4 @@
-# 푸시(main)·PR 마다 lint·fmt·typecheck·시험·orca-worker 시험·서버 번들 스모크를 잰다.
+# 푸시(main)·PR 마다 lint·fmt·typecheck·시험·orca-worker 시험·서버 번들 스모크·데스크톱 Rust 검사를 잰다.
 # 시험은 실제 시간에 기대는 것이 많아 typecheck 와 다른 잡(다른 머신)에서, 패키지를 하나씩 돌린다(AGENTS.md 「명령」)
 name: ci
 
@@ -69,3 +69,38 @@ jobs:
       # --concurrency=1: 러너 코어가 적어 패키지를 함께 돌리면 실제 시간 시험이 흔들린다.
       # --continue: 한 패키지가 실패해도 나머지 패키지 시험을 끝까지 돌려 실패를 한 번에 본다
       - run: pnpm exec turbo run test --continue --concurrency=1
+
+  # 데스크톱 앱(apps/desktop/src-tauri)의 Rust — rustfmt·clippy·시험. 릴리스 빌드는 desktop-release.yml 이 한다
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential
+
+      - name: Rust toolchain (mise.toml pin)
+        run: |
+          pin=$(sed -n 's/^rust = { version = "\([^"]*\)".*/\1/p' mise.toml)
+          test -n "$pin"
+          rustup toolchain install "$pin" --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default "$pin"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: cargo fmt --check
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+
+      - name: cargo clippy
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --no-fail-fast
