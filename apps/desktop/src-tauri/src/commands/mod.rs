@@ -1,11 +1,10 @@
-//! App commands and who may call them. The bundled address screen calls `set_server` and
-//! `get_server` (capabilities/local.json); the saved server origin calls the contract commands
-//! (`REMOTE_COMMANDS`) through the capability `grant_remote` adds at run time.
+//! App commands and who may call them. The bundled screen (the main window before a server, the
+//! settings window) calls `set_server`, `get_server`, `get_settings` and `set_settings`
+//! (capabilities/local.json); the saved server origin calls the
+//! contract commands (`REMOTE_COMMANDS`) through the capability `grant_remote` adds at run time.
 //!
-//! The contract commands are registered by later tasks: `set_badge`·`notify`·`tray_update`
-//! (Task 5), `machine_info`·`runner_check`·`runner_connect`·`runner_service` (Task 6). Their
-//! permissions exist already (build.rs), so the capability below names them all; until a
-//! command is in `invoke_handler`, calling it fails with 「command … not found」.
+//! The runner commands (`runner_check`·`runner_connect`·`runner_service`) check the page's origin
+//! again inside (`ensure_server_origin`) and refuse on Windows (`unsupported` — spec 6.4.5).
 
 mod names;
 pub mod types;
@@ -15,21 +14,21 @@ pub use names::{ALL_COMMANDS, LOCAL_COMMANDS, REMOTE_COMMANDS};
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, Runtime, Webview};
 
-use crate::server;
+use crate::shortcut::{self, SettingsView};
 use crate::window::{self, ServerOrigin};
-use types::CommandError;
+use crate::{notify as notifications, server, tray};
+use types::{
+    CommandError, ConnectResult, DesktopOs, MachineInfo, NotifyArgs, RunnerCheck,
+    RunnerServiceResult, ServiceAction, ServiceState,
+};
 
 /// The identifier of the run-time capability for the server origin.
 pub const SERVER_CAPABILITY: &str = "server";
 
-/// Permissions the server origin gets besides its app commands: listening for
-/// `desktop://…` events, the Dock badge, and the notification plugin.
-const REMOTE_EXTRA_PERMISSIONS: &[&str] = &[
-    "core:event:allow-listen",
-    "core:event:allow-unlisten",
-    "core:window:allow-set-badge-count",
-    "notification:default",
-];
+/// Permissions the server origin gets besides its app commands: listening for `desktop://…`
+/// events. The badge and notifications are the app commands `set_badge` and `notify` only — the
+/// plugins' own commands would skip their checks (the 99 cap, the click path, the length cut).
+const REMOTE_EXTRA_PERMISSIONS: &[&str] = &["core:event:allow-listen", "core:event:allow-unlisten"];
 
 /// The permission `build.rs` made for app command `name` (`set_badge` → `allow-set-badge`).
 pub fn allow_permission(name: &str) -> String {
@@ -70,6 +69,17 @@ pub fn ensure_server_origin<R: Runtime>(webview: &Webview<R>) -> Result<String, 
     }
 }
 
+/// For the bundled screen's commands: the ACL gives them to it alone; the page check is a second
+/// fence.
+fn ensure_local<R: Runtime>(webview: &Webview<R>) -> Result<(), CommandError> {
+    let caller = webview.url().map_err(|_| CommandError::origin_mismatch())?;
+    if window::is_local(&caller) {
+        Ok(())
+    } else {
+        Err(CommandError::origin_mismatch())
+    }
+}
+
 /// The address the address screen saves. `url` is what the person typed; it is checked to be a
 /// dodok server before it is saved. A first address opens at once; a changed one restarts the
 /// app, because the old origin's permissions cannot be taken back (ADR 0008 5.2). The saved
@@ -80,16 +90,13 @@ pub async fn set_server<R: Runtime>(
     webview: Webview<R>,
     url: String,
 ) -> Result<String, CommandError> {
-    // The capability gives this to the bundled screen only; the page check is a second fence.
-    let caller = webview.url().map_err(|_| CommandError::origin_mismatch())?;
-    if !window::is_local(&caller) {
-        return Err(CommandError::origin_mismatch());
-    }
+    ensure_local(&webview)?;
     let origin = server::normalize_server_origin(&url)
         .map_err(|e| CommandError::invalid_input(e.to_string()))?;
     let current = app.state::<ServerOrigin>().get();
     if current.as_deref() == Some(origin.as_str()) {
         window::load_server(&app, &origin).map_err(|e| CommandError::failed(e.to_string()))?;
+        leave_settings(&app, &webview);
         return Ok(origin);
     }
     let checked = origin.clone();
@@ -104,13 +111,186 @@ pub async fn set_server<R: Runtime>(
     grant_remote(&app, &origin).map_err(|e| CommandError::failed(e.to_string()))?;
     app.state::<ServerOrigin>().set(Some(origin.clone()));
     window::load_server(&app, &origin).map_err(|e| CommandError::failed(e.to_string()))?;
+    leave_settings(&app, &webview);
     Ok(origin)
+}
+
+/// A server saved from the settings window (「서버 주소 바꾸기」) opens in the main window: the
+/// settings window closes and the main one comes forward (the person's click).
+fn leave_settings<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>) {
+    if webview.label() == window::SETTINGS {
+        let _ = webview.window().close();
+        window::show_main(app);
+    }
 }
 
 /// The saved server origin, for the address screen to fill in.
 #[tauri::command]
 pub fn get_server<R: Runtime>(app: AppHandle<R>) -> Option<String> {
     app.state::<ServerOrigin>().get()
+}
+
+/// The app settings for the bundled screen (the tray's 「앱 설정…」).
+#[tauri::command]
+pub fn get_settings<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> Result<SettingsView, CommandError> {
+    ensure_local(&webview)?;
+    Ok(shortcut::view(&app))
+}
+
+/// Saves the global shortcut (`null`: none) and autostart. A shortcut that cannot be read or that
+/// another app holds is refused with a sentence the screen shows.
+#[tauri::command]
+pub fn set_settings<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    shortcut: Option<String>,
+    autostart: bool,
+) -> Result<SettingsView, CommandError> {
+    ensure_local(&webview)?;
+    shortcut::update(&app, shortcut, autostart).map_err(CommandError::invalid_input)
+}
+
+/// The unread count on the Dock badge: 0 clears it, more than 99 shows 99.
+#[tauri::command]
+pub fn set_badge<R: Runtime>(app: AppHandle<R>, count: i64) {
+    tray::set_badge(&app, count);
+}
+
+/// A native notification. It never shows the window; a click on it does, and opens `url` when it
+/// is a path on the server (`notify::safe_path`).
+#[tauri::command]
+pub fn notify<R: Runtime>(
+    app: AppHandle<R>,
+    title: String,
+    body: String,
+    url: String,
+    tag: String,
+) -> Result<(), CommandError> {
+    notifications::show(
+        &app,
+        NotifyArgs {
+            title,
+            body,
+            url,
+            tag,
+        },
+    )
+}
+
+/// The tray's unread line and runner line (`runner`: `null` when the web could not tell).
+#[tauri::command]
+pub fn tray_update<R: Runtime>(app: AppHandle<R>, unread: i64, runner: Option<ServiceState>) {
+    tray::update(&app, unread, runner);
+}
+
+/// The computer's name (the runner token label) and OS, and whether it can connect a runner.
+#[tauri::command]
+pub fn machine_info<R: Runtime>(app: AppHandle<R>) -> MachineInfo {
+    #[cfg(unix)]
+    let hostname = crate::runner::hostname();
+    #[cfg(not(unix))]
+    let hostname = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "this-computer".into());
+    MachineInfo {
+        hostname,
+        os: DesktopOs::current(),
+        app_version: app.package_info().version.to_string(),
+        runner_supported: cfg!(unix),
+    }
+}
+
+/// Runs `work` off the main thread (the login shells, npm and the runner take seconds).
+#[cfg(unix)]
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| CommandError::failed(e.to_string()))?
+}
+
+#[cfg(not(unix))]
+fn windows_unsupported() -> CommandError {
+    CommandError::unsupported("Windows 에서 러너 연결은 지원 예정입니다")
+}
+
+/// The checks before connecting (spec 6.4.1): node, npm, Claude Code and the runner config at
+/// `config_path` (default `~/.dodok-runner/config.json`).
+#[tauri::command]
+pub async fn runner_check<R: Runtime>(
+    webview: Webview<R>,
+    config_path: Option<String>,
+) -> Result<RunnerCheck, CommandError> {
+    let saved = ensure_server_origin(&webview)?;
+    #[cfg(unix)]
+    return blocking(move || crate::runner::check(&saved, config_path.as_deref())).await;
+    #[cfg(not(unix))]
+    {
+        let _ = (saved, config_path);
+        Err(windows_unsupported())
+    }
+}
+
+/// Connects this computer as a runner of the saved server with `token` (spec 6.4.2). The steps'
+/// outputs come back with tokens hidden; a failed step ends it. An existing config is refused
+/// unless `replace`.
+#[tauri::command]
+pub async fn runner_connect<R: Runtime>(
+    webview: Webview<R>,
+    token: String,
+    config_path: Option<String>,
+    version: Option<String>,
+    replace: Option<bool>,
+) -> Result<ConnectResult, CommandError> {
+    let saved = ensure_server_origin(&webview)?;
+    let args = types::RunnerConnectArgs {
+        token,
+        config_path,
+        version,
+        replace: replace.unwrap_or(false),
+    };
+    #[cfg(unix)]
+    return blocking(move || {
+        crate::runner::connect::validate(&args)?;
+        let home = crate::runner::home_dir()?;
+        let config =
+            crate::runner::config::resolve_config_path(args.config_path.as_deref(), &home)?;
+        let mut tools = crate::runner::find_tools(&home);
+        crate::runner::connect::run(&mut tools, &saved, &config, &args)
+    })
+    .await;
+    #[cfg(not(unix))]
+    {
+        let _ = (saved, args);
+        Err(windows_unsupported())
+    }
+}
+
+/// The service of the runner config at `config_path`: its state, or `install` (an existing
+/// config, no new token — 「이 서버인데 서비스가 없을 때」), `restart`, the last log lines.
+#[tauri::command]
+pub async fn runner_service<R: Runtime>(
+    webview: Webview<R>,
+    action: ServiceAction,
+    config_path: Option<String>,
+) -> Result<RunnerServiceResult, CommandError> {
+    let saved = ensure_server_origin(&webview)?;
+    let _ = saved;
+    #[cfg(unix)]
+    return blocking(move || {
+        let home = crate::runner::home_dir()?;
+        let config = crate::runner::config::resolve_config_path(config_path.as_deref(), &home)?;
+        let tools = crate::runner::find_tools(&home);
+        crate::runner::service::act(&tools, action, &config)
+    })
+    .await;
+    #[cfg(not(unix))]
+    {
+        let _ = (action, config_path);
+        Err(windows_unsupported())
+    }
 }
 
 #[cfg(test)]
@@ -196,6 +376,142 @@ mod tests {
         assert_eq!(call(""), Err("invalid_input".into()));
     }
 
+    /// The resident commands take the contract's arguments: `tray_update { unread, runner }` with
+    /// `runner` a state or `null`, `set_badge { count }`.
+    #[test]
+    fn resident_commands_take_the_contract_arguments() {
+        let app = mock_builder()
+            .manage(ServerOrigin::default())
+            .invoke_handler(tauri::generate_handler![tray_update, set_badge])
+            .build(crate::context())
+            .unwrap();
+        let main = WebviewWindowBuilder::new(&app, window::MAIN, WebviewUrl::default())
+            .build()
+            .unwrap();
+        let server = "https://dodok.example.com";
+        grant_remote(app.handle(), server).unwrap();
+        let call = |cmd: &str, body: serde_json::Value| {
+            get_ipc_response(
+                &main,
+                InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: CallbackFn(0),
+                    error: CallbackFn(1),
+                    url: format!("{server}/c/1").parse().unwrap(),
+                    body: InvokeBody::Json(body),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+        };
+        assert_eq!(
+            call(
+                "tray_update",
+                serde_json::json!({ "unread": 3, "runner": "not_registered" })
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            call(
+                "tray_update",
+                serde_json::json!({ "unread": 0, "runner": null })
+            ),
+            Ok(())
+        );
+        assert!(call(
+            "tray_update",
+            serde_json::json!({ "unread": 1, "runner": "up" })
+        )
+        .is_err());
+        assert_eq!(
+            call("set_badge", serde_json::json!({ "count": 120 })),
+            Ok(())
+        );
+    }
+
+    /// The runner commands pass the ACL from the server origin, then look at the page again: a
+    /// main window that moved elsewhere is refused before anything runs. Bad input is refused
+    /// before any program runs.
+    #[test]
+    fn runner_commands_check_the_page_origin_again() {
+        let server = "https://dodok.example.com";
+        let origin = ServerOrigin::default();
+        origin.set(Some(server.to_string()));
+        let app = mock_builder()
+            .manage(origin)
+            .invoke_handler(tauri::generate_handler![
+                machine_info,
+                runner_check,
+                runner_connect,
+                runner_service
+            ])
+            .build(crate::context())
+            .unwrap();
+        let main = WebviewWindowBuilder::new(&app, window::MAIN, WebviewUrl::default())
+            .build()
+            .unwrap();
+        grant_remote(app.handle(), server).unwrap();
+        let call = |cmd: &str, body: serde_json::Value| {
+            get_ipc_response(
+                &main,
+                InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: CallbackFn(0),
+                    error: CallbackFn(1),
+                    url: format!("{server}/c/1").parse().unwrap(),
+                    body: InvokeBody::Json(body),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|r| r.deserialize::<serde_json::Value>().unwrap())
+            .map_err(|e| e["code"].as_str().unwrap_or_default().to_string())
+        };
+
+        main.navigate("https://evil.example.com/".parse().unwrap())
+            .unwrap();
+        let token = serde_json::json!({ "token": "drn_abc" });
+        assert_eq!(
+            call("runner_connect", token.clone()),
+            Err("origin_mismatch".into())
+        );
+        assert_eq!(
+            call("runner_check", serde_json::json!({})),
+            Err("origin_mismatch".into())
+        );
+        assert_eq!(
+            call("runner_service", serde_json::json!({ "action": "status" })),
+            Err("origin_mismatch".into())
+        );
+
+        main.navigate(format!("{server}/c/1").parse().unwrap())
+            .unwrap();
+        let expected = if cfg!(unix) {
+            "invalid_input"
+        } else {
+            "unsupported"
+        };
+        assert_eq!(
+            call(
+                "runner_connect",
+                serde_json::json!({ "token": "drn_abc", "version": "latest" })
+            ),
+            Err(expected.into())
+        );
+        assert_eq!(
+            call(
+                "runner_connect",
+                serde_json::json!({ "token": "not-a-token" })
+            ),
+            Err(expected.into())
+        );
+        let info = call("machine_info", serde_json::json!({})).unwrap();
+        assert_eq!(info["runnerSupported"], serde_json::json!(cfg!(unix)));
+        assert!(info["hostname"].as_str().is_some_and(|h| !h.is_empty()));
+    }
+
     fn not_allowed(result: &Result<(), String>) -> bool {
         matches!(result, Err(e) if e.contains("not allowed"))
     }
@@ -236,13 +552,51 @@ mod tests {
                 "{other}"
             );
         }
-        // The server may not save an address; the bundled screen may.
-        assert!(not_allowed(&invoke(&main, "set_server", server)));
-        assert!(not_allowed(&invoke(&main, "get_server", server)));
+        // Notifications and the badge go through the app commands (`notify`·`set_badge` — the
+        // path check, the length cut, the 99 cap); the page does not get the plugins' own.
+        for plugin_command in [
+            "plugin:notification|notify",
+            "plugin:notification|is_permission_granted",
+            "plugin:notification|request_permission",
+            "plugin:window|set_badge_count",
+        ] {
+            let result = invoke(&main, plugin_command, &format!("{server}/c/1"));
+            assert!(not_allowed(&result), "{plugin_command}: {result:?}");
+        }
+        // The events the app sends the page (`desktop://…`) stay open to it.
+        assert!(!not_allowed(&invoke(
+            &main,
+            "plugin:event|listen",
+            &format!("{server}/c/1")
+        )));
+        // The server may not save an address or change the app settings; the bundled screen may.
+        for local in LOCAL_COMMANDS {
+            assert!(not_allowed(&invoke(&main, local, server)), "{local}");
+        }
         assert!(invoke(&main, "get_server", "tauri://localhost/index.html").is_ok());
         // The bundled screen does not get the contract commands.
         assert!(not_allowed(&invoke(
             &main,
+            "machine_info",
+            "tauri://localhost/"
+        )));
+        // The settings window has the bundled screen's commands, never the server's.
+        let settings = WebviewWindowBuilder::new(&app, window::SETTINGS, WebviewUrl::default())
+            .build()
+            .unwrap();
+        assert!(invoke(
+            &settings,
+            "get_server",
+            "tauri://localhost/index.html?settings=1"
+        )
+        .is_ok());
+        for local in LOCAL_COMMANDS {
+            let result = invoke(&settings, local, "tauri://localhost/index.html");
+            assert!(!not_allowed(&result), "{local}: {result:?}");
+        }
+        assert!(not_allowed(&invoke(&settings, "machine_info", server)));
+        assert!(not_allowed(&invoke(
+            &settings,
             "machine_info",
             "tauri://localhost/"
         )));

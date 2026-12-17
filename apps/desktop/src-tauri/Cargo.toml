@@ -26,6 +26,10 @@ tauri-plugin-opener = "2"
 tauri-plugin-deep-link = "2"
 # Its permissions go into the server origin's capability (src/commands/mod.rs `grant_remote`).
 tauri-plugin-notification = "2"
+# The shortcut that brings the window forward from any app (src/shortcut.rs).
+tauri-plugin-global-shortcut = "2"
+# Start at login, hidden in the tray (`--hidden` — src/shortcut.rs `Settings`).
+tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
@@ -33,6 +37,11 @@ url = "2"
 # the runner token lookup too. `platform-verifier`: certificates are checked against the system
 # trust store, as the webview does, so a server signed by a CA in the keychain passes the check.
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+
+# The runner commands (src/runner): the login shell from the password database, `access(W_OK)`,
+# the host name, and killing a timed-out shell's whole process group.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 # `tauri::test`: the mock runtime checks the capabilities the built app gets (src/commands).

@@ -44,6 +44,22 @@
         border: 1px solid var(--line);
         border-radius: 6px;
       }
+      .check {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 12px;
+        font-size: 14px;
+      }
+      .check input {
+        width: auto;
+      }
+      .ok {
+        color: var(--muted);
+        font-size: 14px;
+        min-height: 1.5em;
+        margin-top: 8px;
+      }
       .row {
         display: flex;
         gap: 8px;
@@ -118,11 +134,46 @@
       <section id="failed" hidden>
         <h1>서버에 연결할 수 없어요</h1>
         <p class="muted" id="failed-origin"></p>
+        <p class="muted">30초마다 다시 시도해요.</p>
         <div class="error" id="failed-error" role="alert"></div>
         <div class="row">
           <button class="primary" id="failed-retry" type="button">다시 시도</button>
           <button id="failed-change" type="button">주소 바꾸기</button>
         </div>
+      </section>
+      <section id="settings" hidden>
+        <h1>앱 설정</h1>
+        <form id="settings-form" novalidate>
+          <label class="check">
+            <input id="shortcut-on" type="checkbox" />
+            전역 단축키로 창 띄우기
+          </label>
+          <input
+            id="shortcut-keys"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label="전역 단축키"
+          />
+          <div class="row">
+            <button id="shortcut-default" type="button">기본값</button>
+          </div>
+          <label class="check">
+            <input id="autostart-on" type="checkbox" />
+            로그인할 때 자동으로 시작(창 없이 트레이로)
+          </label>
+          <div class="error" id="settings-error" role="alert"></div>
+          <div class="ok" id="settings-ok" role="status"></div>
+          <div class="row">
+            <button class="primary" id="settings-save" type="submit">저장</button>
+            <button id="settings-address" type="button">서버 주소 바꾸기</button>
+          </div>
+        </form>
+        <details>
+          <summary>?</summary>
+          단축키는 다른 앱을 쓰는 중에도 dodok 창을 앞으로 가져와요. 예: Cmd+Shift+D, Ctrl+Alt+K. 다른 앱이
+          쓰는 키는 고를 수 없어요.
+        </details>
       </section>
     </main>
     <script type="module" src="./main.js"></script>
