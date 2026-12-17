@@ -63,6 +63,6 @@ PWA·푸시 손 확인: 개발 모드 서비스 워커는 기본 꺼짐(`VITE_PW
 - 실제 서버·도메인·프록시(Komodo)에 배포하고 docker-deploy.md 체크리스트를 따라 「사람이 한 번 따라 한 결과」 표를 채운다.
 - 실기기 푸시(live-smoke 「네이티브 푸시 손 확인」)와 자동화가 원리상 못 재는 것(live-smoke 「사람이 눈·귀로 확인할 것」·「PWA·푸시(Phase 2 ④)」 절의 「사람이 볼 것」).
 - 원격 Gateway 의 OpenClaw 판 확인과 핀 정책(plan.md 8장 「이월」 「플러그인·OpenClaw 버전」).
-- 데스크톱 앱 — 서명 비밀·업데이트 서명 키를 만들어 GitHub 에 넣고 첫 `desktop-v*` 태그(docs/guides/desktop-release.md), 러너 0.19.0 배포(`runner-v0.19.0`), 실기기 확인(plan.md 8장 「이월」 「데스크톱 앱」 의 「사람이 확인할 것」).
+- 데스크톱 앱 — 러너 0.19.0 배포(`runner-v0.19.0`)를 먼저(앱의 러너 연결이 `setup --non-interactive` 를 부른다) → 서명 비밀·업데이트 서명 키를 만들어 GitHub 에 넣고 첫 `desktop-v*` 태그(docs/guides/desktop-release.md), 실기기 확인(plan.md 8장 「이월」 「데스크톱 앱」 의 「사람이 확인할 것」).
 
 다음: plan.md 8장 「다음 순서 — 실사용」 — ① 서버 배포·웹 확인 ② 쓰면서 나온 수정·기능 ③ 데스크톱·모바일 앱(로드맵 docs/superpowers/specs/2026-10-06-native-apps-roadmap.md — 데스크톱은 구현 완료, 모바일은 스펙 전). Codex·Hermes 어댑터는 미뤘다. 남은 문제는 plan.md 8장 「이월」 한곳에 적는다.

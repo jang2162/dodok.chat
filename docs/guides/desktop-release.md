@@ -95,7 +95,7 @@ git tag desktop-v<판>
 git push origin desktop-v<판>
 ```
 
-첫 릴리스는 `desktop-v0.1.0` 이다(지금 판이 `0.1.0` 이므로 판을 고치지 않고 태그만 단다). 그 전에 「업데이트 서명 키」 3 과 「GitHub 비밀 등록」 을 끝낸다.
+첫 릴리스는 `desktop-v0.1.0` 이다(지금 판이 `0.1.0` 이므로 판을 고치지 않고 태그만 단다). 그 전에 「업데이트 서명 키」 3 과 「GitHub 비밀 등록」 을 끝낸다. 러너 `@dodok/runner` 0.19.0 도 먼저 npm 에 낸다(`runner-v0.19.0`, `docs/guides/runner-release.md`) — 앱의 「이 컴퓨터를 러너로 연결」은 npm 의 최신 러너를 깔고 `setup --non-interactive`(0.19.0 부터)를 부른다.
 
 태그가 올라가면 Actions 의 **desktop-release** 가 돈다(30~60분, 공증 대기 포함). 성공하면:
 
@@ -148,7 +148,9 @@ git push origin desktop-v<판>
 | publish / Verify update signatures / `키 ID 가 다르다` | `DESKTOP_TAURI_SIGNING_PRIVATE_KEY` 와 `tauri.conf.json` 의 `pubkey` 가 짝이 아니다. 보관해 둔 짝을 쓴다. **이미 릴리스한 적이 있으면 공개 키를 바꾸지 않는다** |
 | publish / Verify update signatures / `서명에 적힌 판 … 이 … 이 아니다` | 빌드한 판과 태그 판이 다르다. 판 네 곳을 다시 본다 |
 | publish / Publish release / `올라간 파일이 다르다` · 업로드 오류 | 릴리스는 **드래프트로 남는다**(공개되지 않고 `latest.json` 도 그대로). 릴리스 페이지에서 그 드래프트를 지우고 「Re-run all jobs」. 같은 태그의 릴리스가 있으면 만들기 단계가 실패하므로 지우는 것이 먼저다 |
-| publish / Point the updater at this release | 판 릴리스는 공개됐는데 `latest.json` 을 못 갈았다. 잡을 다시 돌리면 같은 태그의 릴리스가 이미 있어 만들기에서 멈추므로 손으로 한다 — 그 판 릴리스의 `latest.json` 을 받아 `gh release upload desktop-latest latest.json --clobber -R jang2162/dodok.chat`(`desktop-latest` 가 아직 없으면 워크플로의 그 단계처럼 `gh release create desktop-latest --target <태그 커밋> --latest=false …` 부터) |
+| updater / Point the updater at this release | 판 릴리스는 공개됐는데 `latest.json` 을 못 갈았다. 그 실행의 「Re-run failed jobs」 — 이 잡만 다시 돈다(판 릴리스에서 `latest.json` 을 받아 올린다) |
+| updater / `desktop-latest 가 이미 더 높은 판 … 을 가리킨다` | 오류가 아니다(알림). 낮은 판 태그가 높은 판보다 늦게 끝났다 — `desktop-latest` 는 높은 판에 그대로 둔다 |
+| updater 가 「Canceled」 | 두 태그가 겹쳐 기다리던 이 잡이 더 늦은 실행에 밀렸다(같은 그룹 `desktop-release-updater` 는 하나씩 돌고, 기다리는 것은 하나만 남는다). 판 릴리스는 공개됐다 — `desktop-latest` 의 `latest.json` 의 `version` 이 가장 높은 판이 아니면 그 판 실행의 updater 를 「Re-run」 |
 | 앱 / `업데이트를 설치하지 못했습니다 — … Read-only file system` | 앱을 DMG 안이나 「다운로드」 폴더에서(격리된 채) 실행했다. 앱을 「응용 프로그램」 폴더로 옮겨 실행한다 |
 | 앱 / `업데이트를 확인하지 못했습니다 — …` | `desktop-latest` 릴리스나 그 `latest.json` 이 없다(첫 릴리스 전이거나 지웠다). 「바꾸면 안 되는 것」 |
 

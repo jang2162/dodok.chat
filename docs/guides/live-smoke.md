@@ -1257,7 +1257,7 @@ env HOME=<스크래치>/home CLAUDE_CONFIG_DIR=<스크래치>/cfg claude mcp lis
 - **러너 연결까지 잴 때는 한 출처로 낸다.** 앱은 러너 설정의 서버 주소로 앱에 저장한 주소(웹 출처)를 넘긴다. 그런데 vite dev 는 러너의 `/runner` WebSocket 을 서버로 넘기지 않아, 웹 출처로 붙인 러너는 연결되지 않는다. 웹(그 밖 전부)과 서버(`/api`·`/socket.io`·`/runner`·`/bridge`·`/hooks`·`/mcp`·`/llms.txt`)를 한 포트로 내는 프록시를 두고, 그 주소를 `APP_ORIGIN` 과 앱의 서버 주소로 쓴다.
 - **디버그 번들** — `pnpm -F @dodok/desktop tauri build --debug --bundles app` → `apps/desktop/src-tauri/target/debug/bundle/macos/dodok.app`.
 - **임시 HOME** — 앱 설정(`server.json`·`settings.json`)과 러너 설정이 그 아래에 생긴다. 앱의 로그인 셸 PATH 점검은 그 HOME 의 rc 를 읽으므로, node 를 찾게 하려면 `<임시 HOME>/.zshrc` 에 `export PATH=<node 가 든 디렉터리>:<임시 HOME>/npm-global/bin:$PATH` 를 둔다.
-- **러너 설치본(러너 연결을 잴 때)** — 이 워크트리의 빌드를 쓴다: `pnpm -F @dodok/runner pack:runner` → `packages/claude-runner/dist/dodok-runner-<판>.tgz`. `<임시 HOME>/.npmrc` 에 `prefix=<임시 HOME>/npm-global` 을 두고 `HOME=<임시 HOME> npm i -g <tgz>` 로 깔아 두면, 앱의 `npm prefix -g` 가 그 자리를 보고 설치 단계를 건너뛴다(npm 레지스트리에서 받지 않는다).
+- **러너 설치본(러너 연결을 잴 때)** — 이 워크트리의 빌드를 쓴다: `pnpm -F @dodok/runner pack:runner` → `packages/claude-runner/dist/dodok-runner-<판>.tgz`. `<임시 HOME>/.npmrc` 에 `prefix=<임시 HOME>/npm-global` 을 두고 `HOME=<임시 HOME> npm i -g <tgz>` 로 깔아 두면, 앱의 `npm prefix -g` 가 그 자리를 보고 설치 단계를 건너뛴다(npm 레지스트리에서 받지 않는다). 단 `dev:fake` 는 npm 최신 러너를 0.9.0 으로 알린다 — 앱은 깔린 판이 그것과 다르면 레지스트리에서 `@dodok/runner@0.9.0` 을 다시 받아 덮으므로, 서버를 띄운 뒤 연결 화면을 열기 전에 `POST /__devfake/remote-update` 를 `{"latest": null}`(최신을 모름 — 깔린 것을 쓴다) 또는 `{"latest": "<tgz 판>"}` 으로 먼저 부른다(다른 dev:fake 훅처럼 owner 세션·`application/json`, API 오리진).
 
 **띄우기**
 
