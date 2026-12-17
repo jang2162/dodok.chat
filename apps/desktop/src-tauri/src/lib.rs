@@ -41,9 +41,12 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(shortcut::plugin())
         .plugin(shortcut::autostart_plugin())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(ServerOrigin::default())
         .manage(notify::Targets::default())
         .manage(LoadWatch::default())
+        .manage(tray::UpdateBusy::default())
         .on_window_event(window::on_window_event)
         .setup(move |app| {
             let handle = app.handle();
@@ -55,6 +58,7 @@ pub fn run() {
             handle.manage(StartHidden(hidden_arg && origin.is_some()));
             window::open_main(handle, origin.as_deref())?;
             tray::build(handle)?;
+            tray::start_update_check(handle);
             notify::init(handle)?;
             shortcut::start(handle);
             let links = handle.clone();

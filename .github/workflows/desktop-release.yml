@@ -1,0 +1,534 @@
+# 데스크톱 앱(apps/desktop) 릴리스. 사람이 할 일(인증서·키·비밀 등록, 판 올리고 태그)은 docs/guides/desktop-release.md
+#
+# desktop-v<판> 태그 푸시:
+#   version — 태그·판 네 곳이 같은지, 태그 커밋이 main 에 있는지, 비밀·업데이트 공개 키가 있는지(빌드 전에 이름으로 알린다)
+#   macos   — universal 빌드 → Developer ID 서명(hardened runtime) → 앱 공증·스테이플(Tauri 번들러) → 서명·공증 검사
+#             → DMG 공증·스테이플
+#   windows — NSIS 설치본(코드 서명 없음 — SmartScreen 은 docs/manual/user-guide.md 「데스크톱 앱」)
+#   linux   — AppImage
+#   publish — 업데이트 서명 검증(앱에 박힌 공개 키·서명에 적힌 판) → 드래프트 릴리스에 전부 올림 → 올라간 목록 확인 → 공개
+#   updater — 고정 릴리스 desktop-latest 의 latest.json 을 갈아 끼운다(앱의 plugins.updater.endpoints 가 보는 자리).
+#             태그가 겹쳐도 한 줄로 돌고, 이미 더 높은 판을 가리키면 건너뛴다.
+#   어느 단계든 실패하면 공개까지 가지 않는다(릴리스가 없거나 드래프트로 남고, latest.json 은 그대로다).
+# 수동 실행(workflow_dispatch): 서명·공증·업데이트 묶음·릴리스 없이 세 플랫폼 설치본만 만들어 워크플로 산출물로 올린다.
+#   비밀이 없어도 된다.
+#
+# 업데이트 자리를 releases/latest 로 두지 않는 까닭: 같은 저장소의 러너·플러그인 릴리스(runner-v*·plugin-v*)가
+# 「Latest」 가 될 수 있다. 그래서 이 워크플로의 릴리스도 --latest=false 로 둔다.
+name: desktop-release
+
+on:
+  push:
+    tags: ["desktop-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v') }}
+  APP_DIR: apps/desktop/src-tauri
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check tag commit is on main
+        if: env.RELEASE == 'true'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::tag commit is not on main"; exit 1; }
+
+      # 판의 원천은 apps/desktop/package.json. tauri.conf.json(앱이 보이는 판·업데이트 비교), Cargo.toml·Cargo.lock 이 같아야 한다
+      - name: Check versions (tag, package.json, tauri.conf.json, Cargo.toml, Cargo.lock)
+        id: version
+        run: |
+          pkg=$(node -p 'require("./apps/desktop/package.json").version')
+          conf=$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").version')
+          cargo=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$APP_DIR/Cargo.toml" | head -1)
+          lock=$(awk '/^name = "dodok-desktop"$/{getline; print}' "$APP_DIR/Cargo.lock" | sed 's/^version = "\(.*\)"$/\1/')
+          echo "package.json=$pkg tauri.conf.json=$conf Cargo.toml=$cargo Cargo.lock=$lock"
+          if [ "$pkg" != "$conf" ] || [ "$pkg" != "$cargo" ] || [ "$pkg" != "$lock" ]; then
+            echo "::error::판이 네 곳에서 다르다 (docs/guides/desktop-release.md 「판 올리고 릴리스하기」)"
+            exit 1
+          fi
+          if [ "$RELEASE" = true ] && [ "$GITHUB_REF_NAME" != "desktop-v$pkg" ]; then
+            echo "::error::태그 $GITHUB_REF_NAME 이 desktop-v$pkg 가 아니다"
+            exit 1
+          fi
+          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+
+      # 빌드(30분 남짓) 전에 빠진 것을 이름으로 알린다. 값은 찍지 않는다
+      - name: Check secrets and updater public key
+        if: env.RELEASE == 'true'
+        env:
+          DESKTOP_APPLE_CERTIFICATE: ${{ secrets.DESKTOP_APPLE_CERTIFICATE }}
+          DESKTOP_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.DESKTOP_APPLE_CERTIFICATE_PASSWORD }}
+          DESKTOP_APPLE_API_ISSUER: ${{ secrets.DESKTOP_APPLE_API_ISSUER }}
+          DESKTOP_APPLE_API_KEY: ${{ secrets.DESKTOP_APPLE_API_KEY }}
+          DESKTOP_APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.DESKTOP_APPLE_API_PRIVATE_KEY_BASE64 }}
+          DESKTOP_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DESKTOP_TAURI_SIGNING_PRIVATE_KEY }}
+          DESKTOP_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DESKTOP_TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in DESKTOP_APPLE_CERTIFICATE DESKTOP_APPLE_CERTIFICATE_PASSWORD DESKTOP_APPLE_API_ISSUER DESKTOP_APPLE_API_KEY DESKTOP_APPLE_API_PRIVATE_KEY_BASE64 DESKTOP_TAURI_SIGNING_PRIVATE_KEY DESKTOP_TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::GitHub 비밀이 없다:$missing (docs/guides/desktop-release.md 「GitHub 비밀 등록」)"
+            exit 1
+          fi
+          if grep -q REPLACE_WITH_UPDATER_PUBLIC_KEY "$APP_DIR/tauri.conf.json"; then
+            echo "::error::$APP_DIR/tauri.conf.json 의 plugins.updater.pubkey 가 자리 표시 값이다 (docs/guides/desktop-release.md 「업데이트 서명 키」)"
+            exit 1
+          fi
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUNDLE: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter "@dodok/desktop"
+
+      # rust 판은 mise.toml 핀. universal 빌드의 두 타깃을 함께 깐다. rustup 자신은 러너 이미지 그대로 둔다
+      - name: Rust toolchain (mise.toml pin)
+        run: |
+          pin=$(sed -n 's/^rust = { version = "\([^"]*\)".*/\1/p' mise.toml)
+          test -n "$pin"
+          rustup toolchain install "$pin" --profile minimal --no-self-update --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default "$pin"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      # .p8 는 한 줄 base64 로 받아(여러 줄 비밀은 로그 가림이 줄 단위로 어긋날 수 있다) 러너 임시 폴더에 600 으로 푼다
+      - name: Notary API key file
+        if: env.RELEASE == 'true'
+        env:
+          APPLE_API_KEY: ${{ secrets.DESKTOP_APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY_BASE64: ${{ secrets.DESKTOP_APPLE_API_PRIVATE_KEY_BASE64 }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+          printf '%s' "$APPLE_API_PRIVATE_KEY_BASE64" | base64 --decode > "$key"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      # Developer ID 인증서의 발급자(중간 인증서 G2)가 키체인에 없으면 서명 인증서가 무효로 잡혀 codesign 이 실패한다.
+      # 러너 이미지에 있는지 보장되지 않으므로 Apple 에서 받아 SHA-256 을 맞춘 뒤 시스템 키체인에 넣는다
+      - name: Apple intermediate certificate (Developer ID G2)
+        if: env.RELEASE == 'true'
+        run: |
+          cer="$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          curl -fsSL --retry 3 -o "$cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  $cer" | shasum -a 256 -c -
+          sudo security add-certificates -k /Library/Keychains/System.keychain "$cer" || true
+          security find-certificate -c "Developer ID Certification Authority" /Library/Keychains/System.keychain > /dev/null
+
+      # 인증서는 번들러가 임시 키체인에 넣고 끝나면 지운다. 서명 신원도 번들러가 그 인증서에서 찾는다.
+      # 공증 자격이 빠지면 번들러는 경고만 남기고 공증을 건너뛴다 — 그래서 아래 「Check signature and notarization」 이 따로 있다.
+      # GitHub Actions 는 CI=true 라 DMG 의 Finder 꾸미기(AppleScript)는 건너뛴다
+      - name: Build, sign and notarize (universal)
+        if: env.RELEASE == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.DESKTOP_APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.DESKTOP_APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_ISSUER: ${{ secrets.DESKTOP_APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.DESKTOP_APPLE_API_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DESKTOP_TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DESKTOP_TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm -F @dodok/desktop tauri build --target universal-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Build (manual run — unsigned)
+        if: env.RELEASE != 'true'
+        run: pnpm -F @dodok/desktop tauri build --target universal-apple-darwin --bundles app,dmg
+
+      # 두 모드 모두: 유니버설이 아니거나, 판·식별자·실행 파일 이름이 다르면 여기서 멈춘다
+      - name: Find artifacts
+        run: |
+          app="$BUNDLE/macos/dodok.app"
+          dmg="$BUNDLE/dmg/dodok_${VERSION}_universal.dmg"
+          for f in "$app" "$dmg"; do
+            if [ ! -e "$f" ]; then echo "::error::없다: $f"; find "$BUNDLE" -maxdepth 3 | head -50; exit 1; fi
+          done
+          archs=$(lipo -archs "$app/Contents/MacOS/dodok")
+          echo "archs: $archs"
+          for arch in arm64 x86_64; do
+            case " $archs " in *" $arch "*) ;; *) echo "::error::유니버설이 아니다 — $arch 가 없다($archs)"; exit 1 ;; esac
+          done
+          plist="$app/Contents/Info.plist"
+          shown=$(plutil -extract CFBundleShortVersionString raw "$plist")
+          if [ "$shown" != "$VERSION" ]; then echo "::error::앱의 판 $shown 이 $VERSION 이 아니다"; exit 1; fi
+          id=$(plutil -extract CFBundleIdentifier raw "$plist")
+          if [ "$id" != com.develma.dodok ]; then echo "::error::앱의 식별자 $id 가 com.develma.dodok 가 아니다"; exit 1; fi
+          exe=$(plutil -extract CFBundleExecutable raw "$plist")
+          if [ "$exe" != dodok ]; then echo "::error::실행 파일 이름 $exe 가 dodok 이 아니다"; exit 1; fi
+          { echo "APP_PATH=$app"; echo "DMG_PATH=$dmg"; echo "TAR_PATH=$BUNDLE/macos/dodok.app.tar.gz"; } >> "$GITHUB_ENV"
+
+      - name: Check signature and notarization (app)
+        if: env.RELEASE == 'true'
+        run: |
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          info=$(codesign -dv --verbose=4 "$APP_PATH" 2>&1)
+          echo "$info" | grep -E '^(Authority|TeamIdentifier|Identifier|CodeDirectory)'
+          echo "$info" | grep -q '^Authority=Developer ID Application:' || { echo "::error::Developer ID 로 서명되지 않았다"; exit 1; }
+          echo "$info" | grep -qE '^CodeDirectory .*flags=0x[0-9a-f]*\(runtime\)' || { echo "::error::hardened runtime 이 켜지지 않았다"; exit 1; }
+          xcrun stapler validate "$APP_PATH"
+          spctl --assess --type execute --verbose=4 "$APP_PATH" 2>&1 | tee "$RUNNER_TEMP/spctl-app.txt"
+          grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/spctl-app.txt" || { echo "::error::공증되지 않았다(공증 자격을 확인한다)"; exit 1; }
+          check="$RUNNER_TEMP/updater-check"
+          mkdir -p "$check"
+          tar -xzf "$TAR_PATH" -C "$check"
+          xcrun stapler validate "$check/dodok.app"
+
+      # 번들러는 DMG 에 서명만 한다. 받은 DMG 를 열 때 Gatekeeper 가 경고하지 않게 DMG 도 공증·스테이플한다
+      - name: Notarize and staple DMG
+        if: env.RELEASE == 'true'
+        env:
+          APPLE_API_ISSUER: ${{ secrets.DESKTOP_APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.DESKTOP_APPLE_API_KEY }}
+        run: |
+          codesign --verify --verbose=2 "$DMG_PATH"
+          auth=(--key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          xcrun notarytool submit "$DMG_PATH" "${auth[@]}" --wait --timeout 60m --output-format json > "$RUNNER_TEMP/notary.json"
+          cat "$RUNNER_TEMP/notary.json"
+          status=$(node -p 'require(process.argv[1]).status' "$RUNNER_TEMP/notary.json")
+          if [ "$status" != Accepted ]; then
+            id=$(node -p 'require(process.argv[1]).id' "$RUNNER_TEMP/notary.json")
+            xcrun notarytool log "$id" "${auth[@]}" || true
+            echo "::error::DMG 공증 결과: $status"
+            exit 1
+          fi
+          xcrun stapler staple "$DMG_PATH"
+          xcrun stapler validate "$DMG_PATH"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG_PATH" 2>&1 | tee "$RUNNER_TEMP/spctl-dmg.txt"
+          grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/spctl-dmg.txt" || { echo "::error::DMG 가 공증되지 않았다"; exit 1; }
+
+      # 이름에 판과 플랫폼을 넣어 릴리스마다·플랫폼마다 주소가 다르게 한다(latest.json 이 이 이름을 가리킨다)
+      - name: Collect release files
+        run: |
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp "$DMG_PATH" "$out/dodok_${VERSION}_universal.dmg"
+          if [ "$RELEASE" = true ]; then
+            cp "$TAR_PATH" "$out/dodok_${VERSION}_universal.app.tar.gz"
+            cp "$TAR_PATH.sig" "$out/dodok_${VERSION}_universal.app.tar.gz.sig"
+          fi
+          ls -l "$out"
+          echo "OUT_DIR=$out" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-macos
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+
+      - name: Remove key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUNDLE: apps/desktop/src-tauri/target/release/bundle
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter "@dodok/desktop"
+
+      - name: Rust toolchain (mise.toml pin)
+        run: |
+          pin=$(sed -n 's/^rust = { version = "\([^"]*\)".*/\1/p' mise.toml)
+          test -n "$pin"
+          rustup toolchain install "$pin" --profile minimal --no-self-update
+          rustup default "$pin"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      # 코드 서명 인증서는 없다(plan.md 8장 「이월」). 업데이트 서명만 한다
+      - name: Build (NSIS, update-signed)
+        if: env.RELEASE == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DESKTOP_TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DESKTOP_TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm -F @dodok/desktop tauri build --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Build (manual run — NSIS)
+        if: env.RELEASE != 'true'
+        run: pnpm -F @dodok/desktop tauri build --bundles nsis
+
+      - name: Collect release files
+        run: |
+          exe="$BUNDLE/nsis/dodok_${VERSION}_x64-setup.exe"
+          if [ ! -e "$exe" ]; then echo "::error::없다: $exe"; find "$BUNDLE" -maxdepth 3 | head -50; exit 1; fi
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp "$exe" "$out/"
+          if [ "$RELEASE" = true ]; then cp "$exe.sig" "$out/"; fi
+          ls -l "$out"
+          echo "OUT_DIR=$out" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-windows
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+
+  linux:
+    needs: version
+    # 오래된 glibc 에서 빌드해야 AppImage 가 더 많은 배포판에서 뜬다
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUNDLE: apps/desktop/src-tauri/target/release/bundle
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Tauri system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential file
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile --filter "@dodok/desktop"
+
+      - name: Rust toolchain (mise.toml pin)
+        run: |
+          pin=$(sed -n 's/^rust = { version = "\([^"]*\)".*/\1/p' mise.toml)
+          test -n "$pin"
+          rustup toolchain install "$pin" --profile minimal --no-self-update
+          rustup default "$pin"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      # 업데이트는 AppImage 만 받는다 — .deb 로 깐 앱은 AppImage 묶음을 설치하지 못하므로 .deb 는 내지 않는다
+      - name: Build (AppImage, update-signed)
+        if: env.RELEASE == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.DESKTOP_TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.DESKTOP_TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm -F @dodok/desktop tauri build --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Build (manual run — AppImage)
+        if: env.RELEASE != 'true'
+        run: pnpm -F @dodok/desktop tauri build --bundles appimage
+
+      - name: Collect release files
+        run: |
+          img="$BUNDLE/appimage/dodok_${VERSION}_amd64.AppImage"
+          if [ ! -e "$img" ]; then echo "::error::없다: $img"; find "$BUNDLE" -maxdepth 3 | head -50; exit 1; fi
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp "$img" "$out/"
+          if [ "$RELEASE" = true ]; then cp "$img.sig" "$out/"; fi
+          ls -l "$out"
+          echo "OUT_DIR=$out" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-linux
+          path: ${{ env.OUT_DIR }}
+          if-no-files-found: error
+
+  publish:
+    needs: [version, macos, windows, linux]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+
+      # 업데이트 묶음 셋의 서명을 앱에 박힌 공개 키로 확인하고(minisign — tauri-plugin-updater verify_signature 와 같은 검사),
+      # 서명에 적힌 판이 이 판인지 본다(앱은 requireSignedVersion 이라 판이 없거나 다르면 거절한다).
+      # 그다음 latest.json 을 쓴다. 빌드는 비밀 키와 공개 키가 짝이 아니어도 성공하므로 올리기 전에 여기서 멈춘다
+      - name: Verify update signatures and write latest.json
+        env:
+          DIR: ${{ runner.temp }}/release
+        run: |
+          cat > "$RUNNER_TEMP/latest.mjs" <<'EOF'
+          import { createHash, createPublicKey, verify } from "node:crypto";
+          import { readFileSync, writeFileSync } from "node:fs";
+          const [dir, confPath, version, repo, tag] = process.argv.slice(2);
+          const b64 = (s) => Buffer.from(s.trim(), "base64");
+          const pubText = b64(JSON.parse(readFileSync(confPath, "utf8")).plugins.updater.pubkey).toString("utf8");
+          const pubLine = pubText.split("\n").find((l) => l.trim() && !l.startsWith("untrusted comment:")) ?? "";
+          const pub = b64(pubLine);
+          if (pub.length !== 42 || pub.subarray(0, 2).toString() !== "Ed") throw new Error("plugins.updater.pubkey 가 minisign 공개 키가 아니다");
+          const key = createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), pub.subarray(10)]), format: "der", type: "spki" });
+          const files = {
+            mac: `dodok_${version}_universal.app.tar.gz`,
+            windows: `dodok_${version}_x64-setup.exe`,
+            linux: `dodok_${version}_amd64.AppImage`,
+          };
+          const entry = (file) => {
+            const sigText = readFileSync(`${dir}/${file}.sig`, "utf8").trim();
+            const lines = b64(sigText).toString("utf8").split("\n");
+            const sig = b64(lines[1] ?? "");
+            const trusted = lines[2]?.startsWith("trusted comment: ") ? lines[2].slice("trusted comment: ".length) : null;
+            const global = b64(lines[3] ?? "");
+            if (sig.length !== 74 || trusted === null || global.length !== 64) throw new Error(`${file}.sig 가 서명 파일 형식이 아니다`);
+            if (!sig.subarray(2, 10).equals(pub.subarray(2, 10))) throw new Error(`${file}: 키 ID 가 다르다 — DESKTOP_TAURI_SIGNING_PRIVATE_KEY 와 pubkey 가 짝이 아니다`);
+            const data = readFileSync(`${dir}/${file}`);
+            const alg = sig.subarray(0, 2).toString();
+            const message = alg === "ED" ? createHash("blake2b512").update(data).digest() : data;
+            if (!verify(null, message, key, sig.subarray(10))) throw new Error(`${file}: 파일 서명이 맞지 않는다`);
+            if (!verify(null, Buffer.concat([sig.subarray(10), Buffer.from(trusted, "utf8")]), key, global)) throw new Error(`${file}: 신뢰 주석 서명이 맞지 않는다`);
+            const signed = trusted.split("\t").find((f) => f.startsWith("version:"))?.slice("version:".length);
+            if (signed?.replace(/^v/, "") !== version) throw new Error(`${file}: 서명에 적힌 판 ${signed ?? "(없음)"} 이 ${version} 이 아니다`);
+            console.log(`서명 확인: ${file}`);
+            return { signature: sigText, url: `https://github.com/${repo}/releases/download/${tag}/${file}` };
+          };
+          const mac = entry(files.mac);
+          const json = {
+            version,
+            notes: `https://github.com/${repo}/releases/tag/${tag}`,
+            pub_date: new Date().toISOString(),
+            platforms: {
+              "darwin-aarch64": mac,
+              "darwin-x86_64": mac,
+              "windows-x86_64": entry(files.windows),
+              "linux-x86_64": entry(files.linux),
+            },
+          };
+          writeFileSync(`${dir}/latest.json`, `${JSON.stringify(json, null, 2)}\n`);
+          EOF
+          node "$RUNNER_TEMP/latest.mjs" "$DIR" "$APP_DIR/tauri.conf.json" "$VERSION" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+          cat "$DIR/latest.json"
+          ls -l "$DIR"
+
+      # 드래프트로 전부 올리고, 올라간 목록을 확인한 뒤에만 공개한다. latest.json 은 판 릴리스에도 남긴다(그 판의 기록)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIR: ${{ runner.temp }}/release
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --latest=false --title "dodok 데스크톱 $VERSION" --generate-notes "$DIR"/*
+          find "$DIR" -maxdepth 1 -type f -exec basename {} \; | sort > "$RUNNER_TEMP/want.txt"
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/got.txt"
+          if ! diff -u "$RUNNER_TEMP/want.txt" "$RUNNER_TEMP/got.txt"; then
+            echo "::error::올라간 파일이 다르다 — 드래프트로 남긴다"
+            exit 1
+          fi
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest=false
+
+  # 앱이 보는 자리. 판 릴리스가 공개된 뒤에만 갈아 끼운다(드래프트의 파일 주소는 밖에서 열리지 않는다).
+  # desktop-latest 는 처음 한 번 만들고 태그를 옮기지 않는다 — 바뀌는 것은 그 릴리스의 latest.json 하나다.
+  # 잡을 따로 두는 까닭: 두 태그가 겹쳐 돌 때 이 잡만 한 줄로 세우고(concurrency — 기다리던 옛 실행은 새 실행에 밀려 취소될 수
+  # 있다, 판 릴리스는 이미 공개됐으니 이 잡만 다시 돌리면 된다), 실패해도 「Re-run failed jobs」 로 이 잡만 다시 돈다
+  updater:
+    needs: [version, publish]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: desktop-release-updater
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.21.0
+
+      # 지금 desktop-latest 가 더 높은 판을 가리키면 건너뛴다 — 늦게 끝난 옛 판 태그가 새 판을 덮지 않게
+      - name: Point the updater at this release
+        run: |
+          gh release download "$GITHUB_REF_NAME" -p latest.json -D "$RUNNER_TEMP/new"
+          if gh release view desktop-latest > /dev/null 2>&1; then
+            if gh release download desktop-latest -p latest.json -D "$RUNNER_TEMP/cur" 2> /dev/null; then
+              CUR=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).version' "$RUNNER_TEMP/cur/latest.json")
+              cat > "$RUNNER_TEMP/newer.mjs" <<'EOF'
+          // a 가 b 보다 높으면 0 으로 끝난다(x.y.z, 판 뒤 -prerelease 는 같은 x.y.z 보다 낮다)
+          const [a, b] = process.argv.slice(2).map((v) => {
+            const [core, pre] = v.replace(/^v/, "").split("-", 2);
+            return { n: core.split(".").map(Number), pre: pre ?? null };
+          });
+          let cmp = 0;
+          for (let i = 0; i < 3 && cmp === 0; i++) cmp = Math.sign((a.n[i] ?? 0) - (b.n[i] ?? 0));
+          if (cmp === 0 && a.pre !== b.pre) cmp = a.pre === null ? 1 : b.pre === null ? -1 : a.pre > b.pre ? 1 : -1;
+          process.exit(cmp > 0 ? 0 : 1);
+          EOF
+              if node "$RUNNER_TEMP/newer.mjs" "$CUR" "$VERSION"; then
+                echo "::notice::desktop-latest 가 이미 더 높은 판 $CUR 을 가리킨다 — $VERSION 으로 내리지 않는다"
+                exit 0
+              fi
+            fi
+          else
+            gh release create desktop-latest --target "$GITHUB_SHA" --latest=false --title "dodok 데스크톱 — 업데이트 자리" \
+              --notes "설치된 dodok 데스크톱 앱이 업데이트를 확인하는 자리다(latest.json). 설치 파일은 desktop-v* 릴리스에 있다. 지우지 않는다 — docs/guides/desktop-release.md"
+          fi
+          gh release upload desktop-latest "$RUNNER_TEMP/new/latest.json" --clobber
+          gh release view desktop-latest --json assets --jq '.assets[].name' | grep -qx latest.json

@@ -384,6 +384,22 @@ mod tests {
         }
     }
 
+    /// A dangling `config.json` link is not 「no config」: `setup` would follow it and write the
+    /// config wherever it points, outside the home too. Refused with or without `replace`, and
+    /// the token file beside it is not written.
+    #[test]
+    fn broken_symlink_config_is_refused() {
+        let s = Scratch::new("dangling");
+        let target = s.dir.join("elsewhere").join("config.json");
+        std::os::unix::fs::symlink(&target, s.config()).unwrap();
+        for replace in [false, true] {
+            let refused = s.connect(replace).unwrap_err();
+            assert_eq!(refused.code, ErrorCode::Failed, "replace={replace}");
+            assert!(!s.token().exists(), "replace={replace}");
+            assert!(!target.exists(), "replace={replace}");
+        }
+    }
+
     /// The token file is written when it is missing or holds a runner token (a second try after
     /// ③ failed), and refused when it holds anything else.
     #[test]

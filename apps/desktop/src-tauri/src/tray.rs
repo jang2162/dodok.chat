@@ -1,12 +1,21 @@
 //! The tray icon (spec 6.5): 열기, the unread count, the runner's state, 「러너 연결…」, the app
-//! settings and 종료. The web keeps the count and the runner state current (`tray_update`,
-//! Task 7). The runs in progress are not shown (plan 「이 계획이 정한 것」).
+//! settings, 「업데이트 확인…」 and 종료. The web keeps the count and the runner state current
+//! (`tray_update`, Task 7). The runs in progress are not shown (plan 「이 계획이 정한 것」).
+//!
+//! Updates (spec 6.7) are Rust's alone: the check, the download and the install go through
+//! `tauri-plugin-updater` here, and the questions are native dialogs, so the server page gets no
+//! updater permission. The check at launch only renames the menu item — no dialog takes the
+//! focus on an automatic path (ADR 0008 5.9); the person installs from the tray.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::commands::types::ServiceState;
 use crate::window;
@@ -27,6 +36,7 @@ pub enum Item {
     Runner,
     Connect,
     Settings,
+    Update,
     Quit,
 }
 
@@ -38,6 +48,7 @@ impl Item {
             Item::Runner => "tray:runner",
             Item::Connect => "tray:connect",
             Item::Settings => "tray:settings",
+            Item::Update => "tray:update",
             Item::Quit => "tray:quit",
         }
     }
@@ -49,6 +60,7 @@ impl Item {
             Item::Runner,
             Item::Connect,
             Item::Settings,
+            Item::Update,
             Item::Quit,
         ]
         .into_iter()
@@ -95,6 +107,7 @@ pub trait Actions {
     fn open(&self);
     fn connect_runner(&self);
     fn settings(&self);
+    fn update(&self);
     fn quit(&self);
 }
 
@@ -105,6 +118,7 @@ pub fn act(item: Item, actions: &impl Actions) {
         Item::Runner => {}
         Item::Connect => actions.connect_runner(),
         Item::Settings => actions.settings(),
+        Item::Update => actions.update(),
         Item::Quit => actions.quit(),
     }
 }
@@ -126,6 +140,10 @@ impl<R: Runtime> Actions for App<'_, R> {
         let _ = window::open_settings(self.0);
     }
 
+    fn update(&self) {
+        check_update_now(self.0);
+    }
+
     fn quit(&self) {
         self.0.exit(0);
     }
@@ -135,6 +153,7 @@ impl<R: Runtime> Actions for App<'_, R> {
 pub struct TrayItems<R: Runtime> {
     unread: MenuItem<R>,
     runner: MenuItem<R>,
+    update: MenuItem<R>,
 }
 
 /// The last values shown, so an update that changes nothing does not touch the menu.
@@ -161,6 +180,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let settings = MenuItem::with_id(app, Item::Settings.id(), "앱 설정…", true, None::<&str>)?;
+    let update = MenuItem::with_id(
+        app,
+        Item::Update.id(),
+        update_label(None),
+        true,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, Item::Quit.id(), "종료", true, None::<&str>)?;
     let menu = Menu::with_items(
         app,
@@ -172,6 +198,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             &connect,
             &PredefinedMenuItem::separator(app)?,
             &settings,
+            &update,
             &quit,
         ],
     )?;
@@ -188,7 +215,11 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
-    app.manage(TrayItems { unread, runner });
+    app.manage(TrayItems {
+        unread,
+        runner,
+        update,
+    });
     app.manage(Shown::default());
     Ok(())
 }
@@ -226,6 +257,164 @@ pub fn set_badge<R: Runtime>(app: &AppHandle<R>, count: i64) {
     }
     #[cfg(windows)]
     let _ = (app, count);
+}
+
+/// After launch, so the check never slows the first window down.
+pub const UPDATE_STARTUP_DELAY: Duration = Duration::from_secs(10);
+/// The plugin waits for good by default; a hung request must not keep 「확인 중」 forever.
+pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Debug builds (`pnpm -F @dodok/desktop dev`, the smoke bundles) check only when asked
+/// (`DODOK_DESKTOP_UPDATE_CHECK=1`): a smoke run must not reach github.com, and an update would
+/// put a release build where the development one was.
+pub fn update_checks_allowed(debug: bool, asked: bool) -> bool {
+    !debug || asked
+}
+
+fn update_allowed() -> bool {
+    update_checks_allowed(
+        cfg!(debug_assertions),
+        std::env::var("DODOK_DESKTOP_UPDATE_CHECK").is_ok_and(|value| value == "1"),
+    )
+}
+
+/// The tray's update line: what the check at launch found, or the plain check.
+pub fn update_label(found: Option<&str>) -> String {
+    match found {
+        Some(version) => format!("업데이트 {version} 설치…"),
+        None => "업데이트 확인…".to_string(),
+    }
+}
+
+/// One check or install at a time: a second click while one runs does nothing.
+#[derive(Default)]
+pub struct UpdateBusy(AtomicBool);
+
+impl UpdateBusy {
+    /// `true` when this caller may go on; it must call `end` afterwards.
+    pub fn begin(&self) -> bool {
+        !self.0.swap(true, Ordering::SeqCst)
+    }
+
+    pub fn end(&self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, String> {
+    app.updater_builder()
+        .timeout(UPDATE_CHECK_TIMEOUT)
+        .build()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn set_update_label<R: Runtime>(app: &AppHandle<R>, found: Option<&str>) {
+    if let Some(items) = app.try_state::<TrayItems<R>>() {
+        let _ = items.update.set_text(update_label(found));
+    }
+}
+
+/// The quiet check at launch: release builds only, and nothing but the menu item changes.
+pub fn start_update_check<R: Runtime>(app: &AppHandle<R>) {
+    if !update_allowed() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(UPDATE_STARTUP_DELAY);
+        if !app.state::<UpdateBusy>().begin() {
+            return;
+        }
+        if let Ok(Some(update)) = tauri::async_runtime::block_on(find_update(&app)) {
+            set_update_label(&app, Some(&update.version));
+        }
+        app.state::<UpdateBusy>().end();
+    });
+}
+
+fn tell<R: Runtime>(app: &AppHandle<R>, kind: MessageDialogKind, message: String) {
+    app.dialog()
+        .message(message)
+        .title("dodok 업데이트")
+        .kind(kind)
+        .show(|_| {});
+}
+
+/// 「업데이트 확인…」: checks, asks before downloading anything, installs and restarts.
+pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
+    if !update_allowed() {
+        tell(
+            app,
+            MessageDialogKind::Info,
+            "개발 빌드는 업데이트를 확인하지 않습니다.".to_string(),
+        );
+        return;
+    }
+    if !app.state::<UpdateBusy>().begin() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        match find_update(&app).await {
+            Ok(Some(update)) => {
+                set_update_label(&app, Some(&update.version));
+                let ask = format!(
+                    "새 판 {} 이 있습니다(지금 {}). 받아서 설치한 뒤 다시 시작할까요?",
+                    update.version, update.current_version
+                );
+                let answer = app.clone();
+                app.dialog()
+                    .message(ask)
+                    .title("dodok 업데이트")
+                    .buttons(MessageDialogButtons::OkCancelCustom(
+                        "설치하고 다시 시작".to_string(),
+                        "나중에".to_string(),
+                    ))
+                    .show(move |yes| {
+                        if yes {
+                            tauri::async_runtime::spawn(install(answer, update));
+                        } else {
+                            answer.state::<UpdateBusy>().end();
+                        }
+                    });
+            }
+            Ok(None) => {
+                tell(
+                    &app,
+                    MessageDialogKind::Info,
+                    format!("최신 판입니다({}).", app.package_info().version),
+                );
+                app.state::<UpdateBusy>().end();
+            }
+            Err(e) => {
+                tell(
+                    &app,
+                    MessageDialogKind::Error,
+                    format!("업데이트를 확인하지 못했습니다 — {e}"),
+                );
+                app.state::<UpdateBusy>().end();
+            }
+        }
+    });
+}
+
+/// Downloads, checks the signature against the key the app carries and installs; on Windows
+/// the installer ends the app itself.
+async fn install<R: Runtime>(app: AppHandle<R>, update: Update) {
+    match update.download_and_install(|_, _| {}, || {}).await {
+        Ok(()) => app.restart(),
+        Err(e) => {
+            tell(
+                &app,
+                MessageDialogKind::Error,
+                format!("업데이트를 설치하지 못했습니다 — {e}"),
+            );
+            app.state::<UpdateBusy>().end();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -274,6 +463,7 @@ mod tests {
             Item::Runner,
             Item::Connect,
             Item::Settings,
+            Item::Update,
             Item::Quit,
         ] {
             assert_eq!(Item::from_id(item.id()), Some(item));
@@ -295,6 +485,9 @@ mod tests {
         fn settings(&self) {
             self.0.borrow_mut().push("settings");
         }
+        fn update(&self) {
+            self.0.borrow_mut().push("update");
+        }
         fn quit(&self) {
             self.0.borrow_mut().push("quit");
         }
@@ -308,6 +501,7 @@ mod tests {
             (Item::Runner, None),
             (Item::Connect, Some("connect")),
             (Item::Settings, Some("settings")),
+            (Item::Update, Some("update")),
             (Item::Quit, Some("quit")),
         ] {
             let actions = Recorded::default();
@@ -325,5 +519,28 @@ mod tests {
         let (text, enabled) = connect_label();
         assert_eq!(enabled, !cfg!(windows));
         assert!(text.starts_with("러너 연결…"));
+    }
+
+    #[test]
+    fn update_checks_only_in_release_builds_unless_asked() {
+        assert!(update_checks_allowed(false, false));
+        assert!(update_checks_allowed(false, true));
+        assert!(!update_checks_allowed(true, false));
+        assert!(update_checks_allowed(true, true));
+    }
+
+    #[test]
+    fn update_label_names_the_found_version() {
+        assert_eq!(update_label(None), "업데이트 확인…");
+        assert_eq!(update_label(Some("0.2.0")), "업데이트 0.2.0 설치…");
+    }
+
+    #[test]
+    fn update_busy_lets_one_at_a_time() {
+        let busy = UpdateBusy::default();
+        assert!(busy.begin());
+        assert!(!busy.begin());
+        busy.end();
+        assert!(busy.begin());
     }
 }
