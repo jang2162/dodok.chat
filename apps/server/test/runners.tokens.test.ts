@@ -1,8 +1,11 @@
-import { RunnerTokenRecord } from "@dodok/shared";
+import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
+import { RUNNER_ATTACHMENTS_PATH, RunnerTokenRecord, RunnerTokenSelf } from "@dodok/shared";
 import { createHash, randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { App } from "../src/app";
+import { SESSION_COOKIE } from "../src/auth";
 import type { Db } from "../src/db/client";
-import { bridgeTokens, runnerTokens, users } from "../src/db/schema.sqlite";
+import { bridgeTokens, opsEvents, runnerTokens, users } from "../src/db/schema.sqlite";
 import { HttpError } from "../src/http/errors";
 import {
   activeRunnerTokenCount,
@@ -13,6 +16,7 @@ import {
   verifyRunnerTokenDb,
 } from "../src/modules/runners/tokens";
 import { issueBridgeToken, verifyBridgeTokenDb } from "../src/modules/setup/tokens";
+import { bootTestApp, login } from "./helpers/app";
 import { newTestDb } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { seedWorkspace } from "./helpers/seed";
@@ -159,5 +163,88 @@ describe("listRunnerTokens·revokeRunnerToken·activeRunnerTokenCount", () => {
     expect(revokeRunnerToken(db, ws, record.id, at(2))).toBe(true);
     expect(rows()[0]?.revokedAt).toEqual(at(1));
     expect(revokeRunnerToken(db, ws, "01a09fc9-d204-7551-89d6-38544d07a101", at(3))).toBe(false);
+  });
+});
+
+describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id 를 묻는다(데스크톱 스펙 6.4.3)", () => {
+  const SELF = "/api/v1/setup/runner-tokens/self";
+  let app: App;
+
+  beforeEach(async () => {
+    app = await bootTestApp(
+      {},
+      {
+        adapters: [new FakeAdapter()],
+        runnerAdapter: true,
+        runnerDirs: [],
+        limits: { bridgeFail: { maxFailures: 3, windowMs: 60_000, blockMs: 60_000, maxAddresses: 1024 } },
+      },
+    );
+  });
+  afterEach(async () => {
+    await app.close();
+  });
+
+  const self = (headers: Record<string, string>) => app.fastify.inject({ method: "GET", url: SELF, headers });
+  const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
+
+  it("returns id and label for a valid runner token", async () => {
+    const { token, record } = issueRunnerToken(app.db, app.workspaceId, "macbook", null);
+    const res = await self(bearer(token));
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(RunnerTokenSelf.parse(res.json())).toEqual({ id: record.id, label: "macbook" });
+  });
+
+  it("401 for a revoked or unknown token and counts a failure on the shared guard", async () => {
+    const { token: live } = issueRunnerToken(app.db, app.workspaceId, "live", null);
+    const { token: revoked, record } = issueRunnerToken(app.db, app.workspaceId, "old", null);
+    revokeRunnerToken(app.db, app.workspaceId, record.id);
+    expect((await self(bearer(revoked))).statusCode).toBe(401);
+    expect((await self(bearer(`drn_${"x".repeat(43)}`))).statusCode).toBe(401);
+    expect(app.db.select().from(opsEvents).all()).toEqual([]);
+    // 셋째 실패로 막힌다 — 핸드셰이크·첨부와 같은 카운터라 그 뒤에는 맞는 토큰도 429
+    expect((await self(bearer("wrong"))).statusCode).toBe(401);
+    const blocked = await self(bearer(live));
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json()).toMatchObject({ code: "RATE_LIMITED" });
+    // 따로 만든 카운터가 아니다 — 러너 첨부 HTTP 도 같은 주소를 막는다(맞는 토큰이면 없는 id 라 404 였을 것)
+    const attachment = await app.fastify.inject({
+      method: "GET",
+      url: `${RUNNER_ATTACHMENTS_PATH}/${randomUUID()}`,
+      headers: bearer(live),
+    });
+    expect(attachment.statusCode).toBe(429);
+    const events = app.db.select().from(opsEvents).all();
+    expect(events.filter((e) => e.kind === "bridge_auth_blocked").map((e) => e.detail)).toEqual([
+      { ipPrefix: "127.0.0.0/24", path: "runner" },
+    ]);
+  });
+
+  it("401 with only a session cookie", async () => {
+    const { token: session } = await login(app);
+    const cookie = { cookie: `${SESSION_COOKIE}=${session}` };
+    // 그 쿠키는 세션으로는 통한다 — 이 경로만 세션을 받지 않는다
+    expect(
+      (await app.fastify.inject({ method: "GET", url: "/api/v1/setup/runner-tokens", headers: cookie }))
+        .statusCode,
+    ).toBe(200);
+    expect((await self(cookie)).statusCode).toBe(401);
+    expect((await self(bearer(session))).statusCode).toBe(401);
+  });
+
+  it("does not include the token or owner fields in the body", async () => {
+    const { token: session } = await login(app);
+    const issued = await app.fastify.inject({
+      method: "POST",
+      url: "/api/v1/setup/runner-tokens",
+      headers: bearer(session),
+      payload: { label: "mac" },
+    });
+    const { token } = issued.json() as { token: string };
+    const res = await self(bearer(token));
+    expect(res.statusCode).toBe(200);
+    expect(Object.keys(res.json() as object).sort()).toEqual(["id", "label"]);
+    expect(res.body).not.toContain(token.slice(4, 16));
   });
 });

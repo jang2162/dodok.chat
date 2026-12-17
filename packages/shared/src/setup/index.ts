@@ -51,6 +51,13 @@ export type RunnerTokenRecord = z.infer<typeof RunnerTokenRecord>;
 export const IssueRunnerTokenInput = IssueBridgeTokenInput;
 export type IssueRunnerTokenInput = z.infer<typeof IssueRunnerTokenInput>;
 
+/**
+ * GET /api/v1/setup/runner-tokens/self 응답(데스크톱 앱 스펙 6.4.3) — 러너 토큰(Bearer drn_…)으로 부르면 그 토큰 행의 id·라벨만.
+ * 원문·주인은 싣지 않는다. 데스크톱 앱이 그 컴퓨터의 러너가 서버의 어느 러너 행인지 맞출 때 쓴다
+ */
+export const RunnerTokenSelf = z.object({ id: Id, label: z.string() });
+export type RunnerTokenSelf = z.infer<typeof RunnerTokenSelf>;
+
 /** 러너 설정 파일에 적을 값 — 토큰 원문은 설정 파일이 아니라 tokenFile 에 둔다 */
 export const RunnerConfigSnippet = z.object({ serverUrl: z.string(), tokenFile: z.string() });
 export type RunnerConfigSnippet = z.infer<typeof RunnerConfigSnippet>;

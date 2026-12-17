@@ -881,6 +881,14 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         path: "runner",
         route: "installer",
       }),
+      runnerTokenSelf: (verified) =>
+        requireAgentToken({
+          verify: verifyRunnerToken,
+          guard: agentTokenGuard,
+          path: "runner",
+          route: "self",
+          verified,
+        }),
       changed: emitSetupStatus,
     });
     registerConnectionRoutes(fastify, {
