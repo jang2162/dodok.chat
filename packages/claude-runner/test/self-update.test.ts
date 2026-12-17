@@ -19,6 +19,7 @@ import {
   npmEnv,
   RunFailure,
   maskedSnippet,
+  relaunchProcess,
   type Runner,
   selfRestart,
   selfUpdate,
@@ -509,6 +510,50 @@ describe("도우미", () => {
   it("npmBesideNode — node 옆에 npm 이 있으면 그것, 없으면 PATH 의 npm", () => {
     expect(npmBesideNode("/opt/node/bin/node", (p) => p === "/opt/node/bin/npm")).toBe("/opt/node/bin/npm");
     expect(npmBesideNode("/opt/node/bin/node", () => false)).toBe("npm");
+  });
+});
+
+describe("relaunchProcess — main 이 부팅 때 한 번 정하는 다시 띄우기 재료", () => {
+  const CELLAR = "/opt/homebrew/Cellar/node/24.21.0/bin/node";
+  const LINK = "/opt/homebrew/bin/node";
+  // 서비스 파일은 링크로 띄운다 — Node 의 execPath·argv[0] 는 이미 Cellar 판의 실제 경로다
+  const boot = (realpath: (p: string) => string) =>
+    relaunchProcess({
+      argv: [CELLAR, "/g/bin/dodok-runner", "--config", "/c.json"],
+      argv0: LINK,
+      execPath: CELLAR,
+      execArgv: ["--enable-source-maps"],
+      env: { PATH: "/usr/bin" },
+      realpath,
+      isExecutable: () => true,
+    });
+
+  it("node 는 띄운 경로(링크) — 서비스 파일과 같은 규칙, 그 옆 npm 을 쓴다", () => {
+    const proc = boot((p) => (p === LINK ? CELLAR : p));
+    expect(proc).toEqual({
+      argv: [CELLAR, "/g/bin/dodok-runner", "--config", "/c.json"],
+      execPath: LINK,
+      execArgv: ["--enable-source-maps"],
+      env: { PATH: "/usr/bin" },
+    });
+    expect(npmBesideNode(proc.execPath, (p) => p === "/opt/homebrew/bin/npm")).toBe("/opt/homebrew/bin/npm");
+  });
+
+  it("brew upgrade 로 Cellar 판이 지워진 뒤의 원격 업데이트·다시 시작도 부팅 때 정한 링크로 검사하고 띄운다", async () => {
+    const proc = boot((p) => (p === LINK ? CELLAR : p));
+    const update = harness({ ...proc, npmPath: undefined });
+    expect(await selfUpdate(update.opts)).toEqual({ ok: true });
+    expect(update.calls.check.map((c) => c.file)).toEqual([LINK]);
+    expect(update.calls.spawn.map((c) => c[0])).toEqual([LINK]);
+
+    const restart = harness(proc);
+    expect(await selfRestart(restart.opts)).toEqual({ ok: true });
+    expect(restart.calls.check.map((c) => c.file)).toEqual([LINK]);
+    expect(restart.calls.spawn.map((c) => c[0])).toEqual([LINK]);
+  });
+
+  it("다른 node·shim(같은 파일이 아님)이면 지금처럼 execPath", () => {
+    expect(boot((p) => (p === LINK ? "/elsewhere/node" : p)).execPath).toBe(CELLAR);
   });
 });
 
