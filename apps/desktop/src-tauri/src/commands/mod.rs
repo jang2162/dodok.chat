@@ -1,11 +1,10 @@
-//! App commands and who may call them. The bundled address screen calls `set_server` and
-//! `get_server` (capabilities/local.json); the saved server origin calls the contract commands
-//! (`REMOTE_COMMANDS`) through the capability `grant_remote` adds at run time.
+//! App commands and who may call them. The bundled screen calls `set_server`, `get_server`,
+//! `get_settings` and `set_settings` (capabilities/local.json); the saved server origin calls the
+//! contract commands (`REMOTE_COMMANDS`) through the capability `grant_remote` adds at run time.
 //!
-//! The contract commands are registered by later tasks: `set_badge`·`notify`·`tray_update`
-//! (Task 5), `machine_info`·`runner_check`·`runner_connect`·`runner_service` (Task 6). Their
-//! permissions exist already (build.rs), so the capability below names them all; until a
-//! command is in `invoke_handler`, calling it fails with 「command … not found」.
+//! The runner commands `machine_info`·`runner_check`·`runner_connect`·`runner_service` come in
+//! Task 6. Their permissions exist already (build.rs), so the capability below names them all;
+//! until a command is in `invoke_handler`, calling it fails with 「command … not found」.
 
 mod names;
 pub mod types;
@@ -15,9 +14,10 @@ pub use names::{ALL_COMMANDS, LOCAL_COMMANDS, REMOTE_COMMANDS};
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, Runtime, Webview};
 
-use crate::server;
+use crate::shortcut::{self, SettingsView};
 use crate::window::{self, ServerOrigin};
-use types::CommandError;
+use crate::{notify as notifications, server, tray};
+use types::{CommandError, NotifyArgs, ServiceState};
 
 /// The identifier of the run-time capability for the server origin.
 pub const SERVER_CAPABILITY: &str = "server";
@@ -70,6 +70,17 @@ pub fn ensure_server_origin<R: Runtime>(webview: &Webview<R>) -> Result<String, 
     }
 }
 
+/// For the bundled screen's commands: the ACL gives them to it alone; the page check is a second
+/// fence.
+fn ensure_local<R: Runtime>(webview: &Webview<R>) -> Result<(), CommandError> {
+    let caller = webview.url().map_err(|_| CommandError::origin_mismatch())?;
+    if window::is_local(&caller) {
+        Ok(())
+    } else {
+        Err(CommandError::origin_mismatch())
+    }
+}
+
 /// The address the address screen saves. `url` is what the person typed; it is checked to be a
 /// dodok server before it is saved. A first address opens at once; a changed one restarts the
 /// app, because the old origin's permissions cannot be taken back (ADR 0008 5.2). The saved
@@ -80,11 +91,7 @@ pub async fn set_server<R: Runtime>(
     webview: Webview<R>,
     url: String,
 ) -> Result<String, CommandError> {
-    // The capability gives this to the bundled screen only; the page check is a second fence.
-    let caller = webview.url().map_err(|_| CommandError::origin_mismatch())?;
-    if !window::is_local(&caller) {
-        return Err(CommandError::origin_mismatch());
-    }
+    ensure_local(&webview)?;
     let origin = server::normalize_server_origin(&url)
         .map_err(|e| CommandError::invalid_input(e.to_string()))?;
     let current = app.state::<ServerOrigin>().get();
@@ -111,6 +118,62 @@ pub async fn set_server<R: Runtime>(
 #[tauri::command]
 pub fn get_server<R: Runtime>(app: AppHandle<R>) -> Option<String> {
     app.state::<ServerOrigin>().get()
+}
+
+/// The app settings for the bundled screen (the tray's 「앱 설정…」).
+#[tauri::command]
+pub fn get_settings<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+) -> Result<SettingsView, CommandError> {
+    ensure_local(&webview)?;
+    Ok(shortcut::view(&app))
+}
+
+/// Saves the global shortcut (`null`: none) and autostart. A shortcut that cannot be read or that
+/// another app holds is refused with a sentence the screen shows.
+#[tauri::command]
+pub fn set_settings<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    shortcut: Option<String>,
+    autostart: bool,
+) -> Result<SettingsView, CommandError> {
+    ensure_local(&webview)?;
+    shortcut::update(&app, shortcut, autostart).map_err(CommandError::invalid_input)
+}
+
+/// The unread count on the Dock badge: 0 clears it, more than 99 shows 99.
+#[tauri::command]
+pub fn set_badge<R: Runtime>(app: AppHandle<R>, count: i64) {
+    tray::set_badge(&app, count);
+}
+
+/// A native notification. It never shows the window; a click on it does, and opens `url` when it
+/// is a path on the server (`notify::safe_path`).
+#[tauri::command]
+pub fn notify<R: Runtime>(
+    app: AppHandle<R>,
+    title: String,
+    body: String,
+    url: String,
+    tag: String,
+) -> Result<(), CommandError> {
+    notifications::show(
+        &app,
+        NotifyArgs {
+            title,
+            body,
+            url,
+            tag,
+        },
+    )
+}
+
+/// The tray's unread line and runner line (`runner`: `null` when the web could not tell).
+#[tauri::command]
+pub fn tray_update<R: Runtime>(app: AppHandle<R>, unread: i64, runner: Option<ServiceState>) {
+    tray::update(&app, unread, runner);
 }
 
 #[cfg(test)]
@@ -196,6 +259,61 @@ mod tests {
         assert_eq!(call(""), Err("invalid_input".into()));
     }
 
+    /// The resident commands take the contract's arguments: `tray_update { unread, runner }` with
+    /// `runner` a state or `null`, `set_badge { count }`.
+    #[test]
+    fn resident_commands_take_the_contract_arguments() {
+        let app = mock_builder()
+            .manage(ServerOrigin::default())
+            .invoke_handler(tauri::generate_handler![tray_update, set_badge])
+            .build(crate::context())
+            .unwrap();
+        let main = WebviewWindowBuilder::new(&app, window::MAIN, WebviewUrl::default())
+            .build()
+            .unwrap();
+        let server = "https://dodok.example.com";
+        grant_remote(app.handle(), server).unwrap();
+        let call = |cmd: &str, body: serde_json::Value| {
+            get_ipc_response(
+                &main,
+                InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: CallbackFn(0),
+                    error: CallbackFn(1),
+                    url: format!("{server}/c/1").parse().unwrap(),
+                    body: InvokeBody::Json(body),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+        };
+        assert_eq!(
+            call(
+                "tray_update",
+                serde_json::json!({ "unread": 3, "runner": "not_registered" })
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            call(
+                "tray_update",
+                serde_json::json!({ "unread": 0, "runner": null })
+            ),
+            Ok(())
+        );
+        assert!(call(
+            "tray_update",
+            serde_json::json!({ "unread": 1, "runner": "up" })
+        )
+        .is_err());
+        assert_eq!(
+            call("set_badge", serde_json::json!({ "count": 120 })),
+            Ok(())
+        );
+    }
+
     fn not_allowed(result: &Result<(), String>) -> bool {
         matches!(result, Err(e) if e.contains("not allowed"))
     }
@@ -236,9 +354,10 @@ mod tests {
                 "{other}"
             );
         }
-        // The server may not save an address; the bundled screen may.
-        assert!(not_allowed(&invoke(&main, "set_server", server)));
-        assert!(not_allowed(&invoke(&main, "get_server", server)));
+        // The server may not save an address or change the app settings; the bundled screen may.
+        for local in LOCAL_COMMANDS {
+            assert!(not_allowed(&invoke(&main, local, server)), "{local}");
+        }
         assert!(invoke(&main, "get_server", "tauri://localhost/index.html").is_ok());
         // The bundled screen does not get the contract commands.
         assert!(not_allowed(&invoke(

@@ -39,6 +39,11 @@ impl ServerOrigin {
     }
 }
 
+/// Whether this process was started by the login item (`--hidden`) with a server saved: the
+/// main window is made hidden and the app lives in the tray until the person opens it.
+#[derive(Default, Clone, Copy)]
+pub struct StartHidden(pub bool);
+
 /// Whether the server's page has finished loading since the last `load_server`.
 #[derive(Default)]
 pub struct LoadWatch {
@@ -274,8 +279,10 @@ pub fn open_main<R: Runtime>(
     };
     let nav_app = app.clone();
     let window_app = app.clone();
+    let hidden = app.try_state::<StartHidden>().is_some_and(|s| s.0);
     let window = WebviewWindowBuilder::new(app, MAIN, start)
         .title("dodok")
+        .visible(!hidden)
         .inner_size(1200.0, 800.0)
         .min_inner_size(480.0, 360.0)
         .focused(!background())

@@ -2,7 +2,7 @@
 // src/commands/mod.rs for the capabilities. One list so a command never lacks its permission.
 
 /// Commands only the address screen bundled in the app (`tauri://`) may call.
-pub const LOCAL_COMMANDS: &[&str] = &["set_server", "get_server"];
+pub const LOCAL_COMMANDS: &[&str] = &["set_server", "get_server", "get_settings", "set_settings"];
 
 /// Commands the saved server origin may call (plan 「앱 명령 계약」).
 pub const REMOTE_COMMANDS: &[&str] = &[
@@ -19,6 +19,8 @@ pub const REMOTE_COMMANDS: &[&str] = &[
 pub const ALL_COMMANDS: &[&str] = &[
     "set_server",
     "get_server",
+    "get_settings",
+    "set_settings",
     "machine_info",
     "runner_check",
     "runner_connect",

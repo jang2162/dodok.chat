@@ -1,11 +1,14 @@
 pub mod commands;
+pub mod notify;
 pub mod server;
+pub mod shortcut;
+pub mod tray;
 pub mod window;
 
 use tauri::{AppHandle, Manager, RunEvent, Runtime, Url};
 use tauri_plugin_deep_link::DeepLinkExt;
 
-use window::{LoadWatch, ServerOrigin};
+use window::{LoadWatch, ServerOrigin, StartHidden};
 
 /// The app's generated context (config, bundled screen, permission manifests). One expansion per
 /// crate — the tests build their mock app from it too.
@@ -15,10 +18,14 @@ pub fn context<R: Runtime>() -> tauri::Context<R> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Started by the login item: no window, just the tray (it shows once a server is saved —
+    // without one there is nothing to wait for in the tray).
+    let hidden_arg = shortcut::started_hidden(std::env::args());
     let builder = tauri::Builder::default();
-    // A smoke check run by an agent must not activate the app over the person's work.
+    // A smoke check run by an agent, and the login item, must not activate the app over the
+    // person's work.
     #[cfg(target_os = "macos")]
-    let builder = builder.activate_ignoring_other_apps(!window::background());
+    let builder = builder.activate_ignoring_other_apps(!window::background() && !hidden_arg);
     let app = builder
         // The first plugin: a second launch shows this app's window and exits. On Windows and
         // Linux a `dodok://` link arrives the same way and goes on to the deep-link plugin.
@@ -28,17 +35,24 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(shortcut::plugin())
+        .plugin(shortcut::autostart_plugin())
         .manage(ServerOrigin::default())
+        .manage(notify::Targets::default())
         .manage(LoadWatch::default())
         .on_window_event(window::on_window_event)
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle();
             let origin = server::load(handle);
             if let Some(origin) = &origin {
                 commands::grant_remote(handle, origin)?;
             }
             handle.state::<ServerOrigin>().set(origin.clone());
+            handle.manage(StartHidden(hidden_arg && origin.is_some()));
             window::open_main(handle, origin.as_deref())?;
+            tray::build(handle)?;
+            notify::init(handle)?;
+            shortcut::start(handle);
             let links = handle.clone();
             handle.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
@@ -55,6 +69,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::set_server,
             commands::get_server,
+            commands::get_settings,
+            commands::set_settings,
+            commands::set_badge,
+            commands::notify,
+            commands::tray_update,
         ])
         .build(context())
         .expect("error while building dodok");
