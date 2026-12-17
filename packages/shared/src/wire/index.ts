@@ -25,6 +25,7 @@ import { RunEvent } from "../events";
 import type { Person } from "../members";
 import type { OpsEvent, OpsUnacked } from "../ops";
 import type { MyStatus, PresenceEntry } from "../profile";
+import type { PushPayload } from "../push";
 import type { ChannelActivity, ConversationRead, ConversationReadUpdate } from "../reads";
 import type { SetupStatus } from "../setup";
 import type { SidebarLayout } from "../sidebar";
@@ -239,4 +240,6 @@ export interface ServerToClientEvents {
   "presence.changed": (p: { entries: PresenceEntry[] }) => void;
   "me.status": (p: { status: MyStatus }) => void; // user 룸 — 본인의 다른 탭·기기가 「내 계정」·내 패널을 맞춘다
   "me.sidebar": (p: { layout: SidebarLayout }) => void; // user 룸 — PUT /me/sidebar 뒤 본인의 다른 탭·기기가 개인 섹션을 맞춘다
+  // user 룸 — 웹 푸시와 같은 거르기(보고 있으면·방해 금지)를 지난 알림. 데스크톱 앱 안의 웹이 받아 네이티브 알림으로 넘긴다(데스크톱 스펙 6.5)
+  "me.notify": (p: { notification: PushPayload }) => void;
 }

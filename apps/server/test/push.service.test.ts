@@ -157,6 +157,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
   let db: Db;
   let alice: string;
   let bob: string;
+  let workspaceId: string;
   let calls: SendCall[];
   let respond: (call: SendCall) => Promise<{ statusCode: number }>;
   let cap: ReturnType<typeof captureLogger>;
@@ -169,7 +170,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     calls.push(call);
     return respond(call);
   };
-  const dispatcher = () =>
+  const dispatcher = (onDeliver?: (userId: string, payload: PushPayload) => void) =>
     createPushDispatcher({
       db,
       logger: cap.logger,
@@ -177,6 +178,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
       presence,
       dnd: (userId) => dndOf.get(userId) ?? { active: false, allowApprovals: true },
       ops: { record: () => null },
+      ...(onDeliver === undefined ? {} : { onDeliver }),
     });
   const endpoints = (userId: string) =>
     listSubscriptions(db, userId)
@@ -187,6 +189,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     db = newTestDb();
     const seeded = seedWorkspace(db, { userHandle: "alice" });
     alice = seeded.userId;
+    workspaceId = seeded.workspaceId;
     dndOf = new Map();
     bob = uuid();
     db.insert(users)
@@ -601,6 +604,76 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     ]) {
       expect(all).not.toContain(secret);
     }
+  });
+
+  describe("onDeliver — 거르기를 지난 알림을 그 사람의 wire 로도(데스크톱 스펙 6.5)", () => {
+    it("calls onDeliver once per user that passes watching and dnd filters, even with no web subscriptions", async () => {
+      const carol = uuid();
+      db.insert(users)
+        .values({
+          id: carol,
+          workspaceId,
+          handle: "carol",
+          displayName: "carol",
+          authProvider: "local",
+          createdAt: new Date(),
+        })
+        .run();
+      expect(listSubscriptions(db, carol)).toEqual([]);
+      expect(listDevices(db, carol)).toEqual([]);
+      const delivered: Array<[string, PushPayload]> = [];
+      await dispatcher((userId, payload) => delivered.push([userId, payload])).dispatch([
+        { userId: alice, conversationId: CONV, payload: mention() },
+        { userId: carol, conversationId: CONV, payload: mention() },
+      ]);
+      expect(delivered.sort(([a], [b]) => a.localeCompare(b))).toEqual(
+        [
+          [alice, mention()],
+          [carol, mention()],
+        ].sort(([a], [b]) => (a as string).localeCompare(b as string)),
+      );
+      // 웹 발송은 그대로 — alice 의 구독 둘
+      expect(calls.map((c) => c.endpoint).sort()).toEqual([EP_A1, EP_A2].sort());
+    });
+
+    it("does not call onDeliver when the user is watching the conversation", async () => {
+      presence.set("s1", alice, { visible: true, channelId: CH, conversationId: CONV });
+      const onDeliver = vi.fn();
+      await dispatcher(onDeliver).dispatch([
+        { userId: alice, conversationId: CONV, payload: mention() },
+        { userId: bob, conversationId: CONV, payload: mention() },
+      ]);
+      expect(onDeliver.mock.calls).toEqual([[bob, mention()]]);
+    });
+
+    it("does not call onDeliver under dnd unless approval with allowApprovals", async () => {
+      const approval: PushPayload = { ...mention(), kind: "approval", tag: `approval:${CH}` };
+      const onDeliver = vi.fn();
+      dndOf.set(alice, { active: true, allowApprovals: true });
+      dndOf.set(bob, { active: true, allowApprovals: false });
+      await dispatcher(onDeliver).dispatch([
+        { userId: alice, conversationId: CONV, payload: mention() },
+        { userId: alice, conversationId: CONV, payload: approval },
+        { userId: bob, conversationId: CONV, payload: approval },
+      ]);
+      expect(onDeliver.mock.calls).toEqual([[alice, approval]]);
+    });
+
+    it("onDeliver 가 던져도 웹 발송은 그대로 하고 warn 한 줄만 남긴다", async () => {
+      await dispatcher(() => {
+        throw new Error("wire down");
+      }).dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
+      expect(calls.map((c) => c.endpoint).sort()).toEqual([EP_A1, EP_A2].sort());
+      const failed = cap.lines.filter((l) => l.msg === "push onDeliver failed");
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatchObject({
+        level: 40,
+        userId: alice,
+        kind: "mention",
+        reason: "Error: wire down",
+      });
+      expect(cap.lines.some((l) => l.msg === "push dispatch failed")).toBe(false);
+    });
   });
 
   it("drain — 진행 중인 발송을 기다리되 상한을 넘기면 놓는다", async () => {

@@ -50,6 +50,8 @@ export type BusEvents = {
   "me.status": Payload<"me.status"> & { userId: Id };
   // 개인 섹션 배치가 바뀌었다 — 그 사람의 user 룸으로(사이드바 섹션 스펙 B4). userId 는 팬아웃이 룸을 고르는 데만 쓴다
   "me.sidebar": Payload<"me.sidebar"> & { userId: Id };
+  // 푸시 거르기를 지난 알림 — 그 사람의 user 룸으로(push/service.ts onDeliver, events.ts). userId 는 팬아웃이 룸을 고르는 데만 쓴다
+  "me.notify": Payload<"me.notify"> & { userId: Id };
   // 접속 점이 바뀐 줄 — 워크스페이스 방으로(modules/presence/hub.ts)
   "presence.changed": Payload<"presence.changed">;
   // 서버 안에서만 — 서브세션이 「확인 필요」에 들어섰다(서브세션 스펙 「확인 필요와 알림」). 푸시 트리거(push/service.ts)가 userIds 에게

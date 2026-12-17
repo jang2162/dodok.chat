@@ -1099,6 +1099,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       dnd: (userId) => dndState(db, userId, new Date()),
       transports: pushTransports,
       ops,
+      onDeliver: (userId, payload) => bus.emit("me.notify", { userId, notification: payload }),
     });
     // undo 는 역순이다 — 트리거를 뗀 다음, db 를 닫기 전에 진행 중인 발송을 정상 종료와 같은 상한으로 기다린다(구독 정리가 db 를 쓴다)
     undo.push({ step: "push-drain", run: () => pushDispatcher.drain(PUSH_DRAIN_TIMEOUT_MS) });

@@ -1,5 +1,5 @@
 /** 푸시 구독 저장(스펙 5.1)·발송(5.4)·버스 배선 */
-import type { PushCapabilities, PushSubscriptionInput } from "@dodok/shared";
+import type { PushCapabilities, PushPayload, PushSubscriptionInput } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
@@ -144,6 +144,11 @@ export function createPushDispatcher(deps: {
   /** 방해 금지(프로필 스펙 3.5) — 접속과 상관없다. 만료가 지났으면 active 가 아니다(profile/status.ts dndState) */
   dnd: (userId: string) => { active: boolean; allowApprovals: boolean };
   ops: Pick<OpsService, "record">;
+  /**
+   * 거르기를 지난 알림 하나마다 — 웹 구독·기기가 없어도 부른다. app.ts 가 그 사람의 wire 로 보낸다(me.notify, 데스크톱 스펙 6.5).
+   * 던지면 warn 한 줄만 — 발송을 막지 않는다
+   */
+  onDeliver?: (userId: string, payload: PushPayload) => void;
 }): PushDispatcher {
   const { db, logger, transports, presence, ops } = deps;
   const inflight = new Set<Promise<void>>();
@@ -215,6 +220,13 @@ export function createPushDispatcher(deps: {
         "push skipped — dnd",
       );
       return;
+    }
+    if (deps.onDeliver !== undefined) {
+      try {
+        deps.onDeliver(userId, payload);
+      } catch (err) {
+        logger.warn({ userId, kind: payload.kind, reason: shortReason(err) }, "push onDeliver failed");
+      }
     }
     const n: PushNotification = { payload, urgency: payload.kind === "approval" ? "high" : "normal" };
     const webTargets = listSubscriptions(db, userId).map((s): WebTarget => ({ kind: "web", ...s }));
