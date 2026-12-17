@@ -4,7 +4,6 @@
 //! live), then `-l -c`, then a list of known places. Every shell gets a deadline: an rc file that
 //! waits for input or hangs must not stop the check (plan Review Focus 1).
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -56,18 +55,25 @@ pub fn known_dirs(home: &Path) -> Vec<PathBuf> {
         home.join(".volta/bin"),
         home.join(".asdf/shims"),
     ];
-    // nvm: every installed version, newest name last (sorted), so the newest comes first.
+    // nvm: every installed version, the newest by version number first (`v9` is older than
+    // `v22`); a directory not named like a version goes last.
     if let Ok(entries) = std::fs::read_dir(home.join(".nvm/versions/node")) {
-        let mut versions: Vec<PathBuf> = entries
-            .filter_map(|e| e.ok().map(|e| e.path().join("bin")))
+        let mut versions: Vec<(Option<Vec<u64>>, PathBuf)> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| (nvm_version(&e.file_name()), e.path().join("bin")))
             .collect();
-        versions.sort();
-        versions.reverse();
-        dirs.extend(versions);
+        versions.sort_by(|a, b| b.cmp(a));
+        dirs.extend(versions.into_iter().map(|(_, dir)| dir));
     }
     dirs.push(PathBuf::from("/opt/homebrew/bin"));
     dirs.push(PathBuf::from("/usr/local/bin"));
     dirs
+}
+
+/// `v22.10.0` → `[22, 10, 0]`; `None` for a name that is not a version.
+fn nvm_version(name: &std::ffi::OsStr) -> Option<Vec<u64>> {
+    let name = name.to_str()?.strip_prefix('v')?;
+    name.split('.').map(|part| part.parse().ok()).collect()
 }
 
 fn known_path(home: &Path) -> String {
@@ -115,13 +121,6 @@ pub fn login_path_with(shell: &Path, home: &Path, timeout: Duration) -> (String,
 
 pub fn login_path(home: &Path, timeout: Duration) -> (String, PathSource) {
     login_path_with(&user_shell(), home, timeout)
-}
-
-/// Reads all of `reader` into a string (lossy), for the bounded runs.
-pub(super) fn read_all(mut reader: impl Read) -> String {
-    let mut bytes = Vec::new();
-    let _ = reader.read_to_end(&mut bytes);
-    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 #[cfg(test)]
@@ -215,7 +214,9 @@ mod tests {
     #[test]
     fn known_dirs_list_the_version_managers_and_newest_nvm_first() {
         let dir = scratch("known");
-        for v in ["v20.1.0", "v22.3.0"] {
+        for v in [
+            "v9.11.2", "v22.10.0", "v20.1.0", "v22.3.0", "v24.0.0", "system",
+        ] {
             std::fs::create_dir_all(dir.join(".nvm/versions/node").join(v).join("bin")).unwrap();
         }
         let dirs = known_dirs(&dir);
@@ -227,8 +228,14 @@ mod tests {
         assert_eq!(
             nvm,
             [
+                // By version number, not by name: v9 is the oldest, v22.10 newer than v22.3.
+                &dir.join(".nvm/versions/node/v24.0.0/bin"),
+                &dir.join(".nvm/versions/node/v22.10.0/bin"),
                 &dir.join(".nvm/versions/node/v22.3.0/bin"),
-                &dir.join(".nvm/versions/node/v20.1.0/bin")
+                &dir.join(".nvm/versions/node/v20.1.0/bin"),
+                &dir.join(".nvm/versions/node/v9.11.2/bin"),
+                // A name that is not a version goes last.
+                &dir.join(".nvm/versions/node/system/bin"),
             ]
         );
         assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));

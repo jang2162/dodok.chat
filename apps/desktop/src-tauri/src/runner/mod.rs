@@ -107,8 +107,50 @@ impl std::fmt::Display for RunError {
     }
 }
 
+/// How long the pipes may stay open after the child is gone: only a process it left behind (a
+/// daemon, a stray `&`) still holds them then, and its output is not the child's.
+const PIPE_GRACE: Duration = Duration::from_secs(2);
+
+/// A pipe read on its own thread into a buffer the caller can take at any time, so a pipe that a
+/// leftover process keeps open never holds the run.
+struct PipeReader {
+    buffer: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    done: std::sync::mpsc::Receiver<()>,
+}
+
+impl PipeReader {
+    fn start(pipe: Option<impl Read + Send + 'static>) -> PipeReader {
+        let buffer = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (tx, done) = std::sync::mpsc::channel();
+        let shared = buffer.clone();
+        std::thread::spawn(move || {
+            if let Some(mut pipe) = pipe {
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match pipe.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => shared.lock().unwrap().extend_from_slice(&chunk[..n]),
+                    }
+                }
+            }
+            let _ = tx.send(());
+        });
+        PipeReader { buffer, done }
+    }
+
+    /// What was read by `until` (or end of file, if sooner).
+    fn finish(self, until: Instant) -> String {
+        let left = until.saturating_duration_since(Instant::now());
+        let _ = self.done.recv_timeout(left);
+        let bytes = std::mem::take(&mut *self.buffer.lock().unwrap());
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
 /// Runs `command` (stdin closed) and collects its output; past `timeout` its whole process group
 /// is killed — a shell's own children (`sleep`, a hung rc file) hold the pipes open otherwise.
+/// Once the child has ended, the pipes get `PIPE_GRACE` more (never past the deadline): a
+/// process that left the group or outlived the child cannot keep the run waiting.
 pub fn run_bounded(mut command: Command, timeout: Duration) -> Result<RunOutput, RunError> {
     use std::os::unix::process::CommandExt;
     command.stdin(Stdio::null()).process_group(0);
@@ -118,10 +160,8 @@ pub fn run_bounded(mut command: Command, timeout: Duration) -> Result<RunOutput,
         .stderr(Stdio::piped())
         .spawn()
         .map_err(RunError::Spawn)?;
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-    let out = std::thread::spawn(move || stdout.map(path::read_all).unwrap_or_default());
-    let err = std::thread::spawn(move || stderr.map(read_lossy).unwrap_or_default());
+    let out = PipeReader::start(child.stdout.take());
+    let err = PipeReader::start(child.stderr.take());
     let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
@@ -136,18 +176,17 @@ pub fn run_bounded(mut command: Command, timeout: Duration) -> Result<RunOutput,
             libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
         }
         let _ = child.wait();
-        let _ = (out.join(), err.join());
+        // The output of a run that timed out is not shown: the readers are left to end when
+        // the pipes close.
+        drop((out, err));
         return Err(RunError::TimedOut);
     };
+    let until = deadline.min(Instant::now() + PIPE_GRACE);
     Ok(RunOutput {
         code: status.code(),
-        stdout: out.join().unwrap_or_default(),
-        stderr: err.join().unwrap_or_default(),
+        stdout: out.finish(until),
+        stderr: err.finish(until),
     })
-}
-
-fn read_lossy(reader: impl Read) -> String {
-    path::read_all(reader)
 }
 
 /// The person's home: `HOME`, else the password database.
@@ -336,6 +375,41 @@ mod tests {
         assert!(matches!(result, Err(RunError::TimedOut)));
         assert!(
             start.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    /// A child that exits while a process it started keeps its stdout open (a daemon, a stray
+    /// `&`): the run ends anyway, with what was printed, instead of waiting for that process.
+    #[test]
+    fn run_bounded_returns_when_a_grandchild_keeps_the_pipe() {
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c").arg("echo before; sleep 6 & exit 0");
+        let start = Instant::now();
+        let out = run_bounded(command, Duration::from_secs(30)).unwrap();
+        assert!(
+            start.elapsed() < Duration::from_millis(4500),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(out.ok());
+        assert_eq!(out.stdout.trim(), "before");
+    }
+
+    /// The same on a timeout, when a process left the killed group (`setsid`-like) and holds the
+    /// pipe: the run ends near the deadline.
+    #[test]
+    fn run_bounded_timeout_ends_even_if_the_pipe_stays_open() {
+        let mut command = Command::new("/usr/bin/perl");
+        command
+            .arg("-e")
+            .arg("use POSIX; if (fork() == 0) { POSIX::setsid(); sleep 6; exit 0 } sleep 30");
+        let start = Instant::now();
+        let result = run_bounded(command, Duration::from_millis(300));
+        assert!(matches!(result, Err(RunError::TimedOut)));
+        assert!(
+            start.elapsed() < Duration::from_millis(4500),
             "{:?}",
             start.elapsed()
         );

@@ -1,5 +1,6 @@
-//! App commands and who may call them. The bundled screen calls `set_server`, `get_server`,
-//! `get_settings` and `set_settings` (capabilities/local.json); the saved server origin calls the
+//! App commands and who may call them. The bundled screen (the main window before a server, the
+//! settings window) calls `set_server`, `get_server`, `get_settings` and `set_settings`
+//! (capabilities/local.json); the saved server origin calls the
 //! contract commands (`REMOTE_COMMANDS`) through the capability `grant_remote` adds at run time.
 //!
 //! The runner commands (`runner_check`·`runner_connect`·`runner_service`) check the page's origin
@@ -24,14 +25,10 @@ use types::{
 /// The identifier of the run-time capability for the server origin.
 pub const SERVER_CAPABILITY: &str = "server";
 
-/// Permissions the server origin gets besides its app commands: listening for
-/// `desktop://…` events, the Dock badge, and the notification plugin.
-const REMOTE_EXTRA_PERMISSIONS: &[&str] = &[
-    "core:event:allow-listen",
-    "core:event:allow-unlisten",
-    "core:window:allow-set-badge-count",
-    "notification:default",
-];
+/// Permissions the server origin gets besides its app commands: listening for `desktop://…`
+/// events. The badge and notifications are the app commands `set_badge` and `notify` only — the
+/// plugins' own commands would skip their checks (the 99 cap, the click path, the length cut).
+const REMOTE_EXTRA_PERMISSIONS: &[&str] = &["core:event:allow-listen", "core:event:allow-unlisten"];
 
 /// The permission `build.rs` made for app command `name` (`set_badge` → `allow-set-badge`).
 pub fn allow_permission(name: &str) -> String {
@@ -99,6 +96,7 @@ pub async fn set_server<R: Runtime>(
     let current = app.state::<ServerOrigin>().get();
     if current.as_deref() == Some(origin.as_str()) {
         window::load_server(&app, &origin).map_err(|e| CommandError::failed(e.to_string()))?;
+        leave_settings(&app, &webview);
         return Ok(origin);
     }
     let checked = origin.clone();
@@ -113,7 +111,17 @@ pub async fn set_server<R: Runtime>(
     grant_remote(&app, &origin).map_err(|e| CommandError::failed(e.to_string()))?;
     app.state::<ServerOrigin>().set(Some(origin.clone()));
     window::load_server(&app, &origin).map_err(|e| CommandError::failed(e.to_string()))?;
+    leave_settings(&app, &webview);
     Ok(origin)
+}
+
+/// A server saved from the settings window (「서버 주소 바꾸기」) opens in the main window: the
+/// settings window closes and the main one comes forward (the person's click).
+fn leave_settings<R: Runtime>(app: &AppHandle<R>, webview: &Webview<R>) {
+    if webview.label() == window::SETTINGS {
+        let _ = webview.window().close();
+        window::show_main(app);
+    }
 }
 
 /// The saved server origin, for the address screen to fill in.
@@ -544,6 +552,23 @@ mod tests {
                 "{other}"
             );
         }
+        // Notifications and the badge go through the app commands (`notify`·`set_badge` — the
+        // path check, the length cut, the 99 cap); the page does not get the plugins' own.
+        for plugin_command in [
+            "plugin:notification|notify",
+            "plugin:notification|is_permission_granted",
+            "plugin:notification|request_permission",
+            "plugin:window|set_badge_count",
+        ] {
+            let result = invoke(&main, plugin_command, &format!("{server}/c/1"));
+            assert!(not_allowed(&result), "{plugin_command}: {result:?}");
+        }
+        // The events the app sends the page (`desktop://…`) stay open to it.
+        assert!(!not_allowed(&invoke(
+            &main,
+            "plugin:event|listen",
+            &format!("{server}/c/1")
+        )));
         // The server may not save an address or change the app settings; the bundled screen may.
         for local in LOCAL_COMMANDS {
             assert!(not_allowed(&invoke(&main, local, server)), "{local}");
@@ -552,6 +577,26 @@ mod tests {
         // The bundled screen does not get the contract commands.
         assert!(not_allowed(&invoke(
             &main,
+            "machine_info",
+            "tauri://localhost/"
+        )));
+        // The settings window has the bundled screen's commands, never the server's.
+        let settings = WebviewWindowBuilder::new(&app, window::SETTINGS, WebviewUrl::default())
+            .build()
+            .unwrap();
+        assert!(invoke(
+            &settings,
+            "get_server",
+            "tauri://localhost/index.html?settings=1"
+        )
+        .is_ok());
+        for local in LOCAL_COMMANDS {
+            let result = invoke(&settings, local, "tauri://localhost/index.html");
+            assert!(!not_allowed(&result), "{local}: {result:?}");
+        }
+        assert!(not_allowed(&invoke(&settings, "machine_info", server)));
+        assert!(not_allowed(&invoke(
+            &settings,
             "machine_info",
             "tauri://localhost/"
         )));

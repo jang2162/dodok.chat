@@ -1,7 +1,8 @@
-//! The one window, `main`: the bundled address screen until a server is saved, then the server's
+//! The main window, `main`: the bundled address screen until a server is saved, then the server's
 //! own web. Its navigation is locked to the server origin and the bundled screen; every other
-//! link opens in the system browser (ADR 0008 5.4). It never opens a second window: a same-origin
-//! `target=_blank` stays in `main`, and downloads go to the Downloads folder.
+//! link opens in the system browser (ADR 0008 5.4). The web never opens a second window: a
+//! same-origin `target=_blank` stays in `main`, and downloads go to the Downloads folder. The
+//! only other window is the app's own settings (`settings`, the bundled screen).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -18,6 +19,10 @@ use tauri_plugin_opener::OpenerExt;
 use crate::server;
 
 pub const MAIN: &str = "main";
+
+/// The small window of the app settings (the tray's 「앱 설정…」): the bundled screen only, with
+/// the local capability. The main window stays on the server meanwhile.
+pub const SETTINGS: &str = "settings";
 
 /// How long the server's first page may take before the window shows 「서버에 연결할 수 없어요」.
 /// WKWebView reports no load error to Tauri (`on_page_load` has only Started and Finished, and a
@@ -317,7 +322,8 @@ pub fn open_main<R: Runtime>(
 }
 
 /// Sends the main window to the server origin, and to 「서버에 연결할 수 없어요」 if the page has
-/// not loaded within `LOAD_TIMEOUT`.
+/// not loaded within `LOAD_TIMEOUT`. That screen tries again by itself every 30 seconds
+/// (`local/main.js`), so a hidden window started before the network was up still gets there.
 pub fn load_server<R: Runtime>(app: &AppHandle<R>, origin: &str) -> tauri::Result<()> {
     let url = Url::parse(origin).map_err(|e| tauri::Error::Anyhow(e.into()))?;
     match app.get_webview_window(MAIN) {
@@ -349,6 +355,44 @@ fn arm_load_watch<R: Runtime>(app: &AppHandle<R>) {
             let _ = window.navigate(local_url(&[("failed", "1")]));
         }
     });
+}
+
+/// The navigation rule of the settings window: the bundled screen; web links go to the system
+/// browser. No server page is ever loaded there.
+pub fn settings_nav_decision(url: &Url) -> Nav {
+    nav_decision(url, None)
+}
+
+/// Opens the settings window, or brings it forward when it is open. Only for the person's click
+/// (it takes focus).
+pub fn open_settings<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window(SETTINGS) {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let nav_app = app.clone();
+    WebviewWindowBuilder::new(
+        app,
+        SETTINGS,
+        WebviewUrl::External(local_url(&[("settings", "1")])),
+    )
+    .title("dodok 설정")
+    .inner_size(460.0, 480.0)
+    .min_inner_size(360.0, 360.0)
+    .focused(!background())
+    .on_navigation(move |url| match settings_nav_decision(url) {
+        Nav::Allow => true,
+        Nav::External => {
+            open_external(&nav_app, url);
+            false
+        }
+        Nav::Deny => false,
+    })
+    .on_new_window(|_url, _features| NewWindowResponse::Deny)
+    .build()?;
+    Ok(())
 }
 
 /// Shows the address screen with `server` filled in (a `dodok://connect` link). Saving stays the
@@ -542,6 +586,47 @@ mod tests {
         assert_eq!(download_destination(&dir, Path::new("..")), None);
         assert_eq!(download_destination(&dir, Path::new("")), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 「앱 설정…」 opens its own small window on the bundled screen; the main window stays on
+    /// the server (its socket, notifications and badge keep going). A second click reuses it.
+    #[test]
+    fn settings_open_in_their_own_window_and_main_stays_on_the_server() {
+        let app = tauri::test::mock_builder()
+            .manage(ServerOrigin::default())
+            .build(crate::context())
+            .unwrap();
+        let server = "https://dodok.example.com/c/1";
+        let main = WebviewWindowBuilder::new(&app, MAIN, WebviewUrl::External(url(server)))
+            .build()
+            .unwrap();
+
+        open_settings(app.handle()).unwrap();
+        let settings = app.get_webview_window(SETTINGS).expect("settings window");
+        let at = settings.url().unwrap();
+        assert!(is_local(&at), "{at}");
+        assert_eq!(at.query(), Some("settings=1"));
+        assert_eq!(main.url().unwrap().as_str(), server);
+
+        open_settings(app.handle()).unwrap();
+        assert_eq!(app.webview_windows().len(), 2);
+        assert_eq!(main.url().unwrap().as_str(), server);
+    }
+
+    /// What the settings window may navigate to: the bundled screen only; web links go to the
+    /// system browser.
+    #[test]
+    fn settings_window_stays_on_the_bundled_screen() {
+        assert_eq!(
+            settings_nav_decision(&url("tauri://localhost/index.html?settings=1")),
+            Nav::Allow
+        );
+        assert_eq!(
+            settings_nav_decision(&url("https://dodok.example.com/")),
+            Nav::External
+        );
+        assert_eq!(settings_nav_decision(&url("file:///etc/passwd")), Nav::Deny);
+        assert_eq!(settings_nav_decision(&url("tauri://evil/")), Nav::Deny);
     }
 
     #[test]

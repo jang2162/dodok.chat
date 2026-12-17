@@ -121,11 +121,9 @@ impl<R: Runtime> Actions for App<'_, R> {
         let _ = self.0.emit_to(window::MAIN, OPEN_RUNNER_CONNECT_EVENT, ());
     }
 
+    /// Its own window: the main window stays on the server (spec 6.5 — notifications go on).
     fn settings(&self) {
-        if let Some(main) = self.0.get_webview_window(window::MAIN) {
-            let _ = main.navigate(window::local_url(&[("settings", "1")]));
-        }
-        window::show_main(self.0);
+        let _ = window::open_settings(self.0);
     }
 
     fn quit(&self) {

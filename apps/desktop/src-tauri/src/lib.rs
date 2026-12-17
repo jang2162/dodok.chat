@@ -7,7 +7,9 @@ pub mod shortcut;
 pub mod tray;
 pub mod window;
 
-use tauri::{AppHandle, Manager, RunEvent, Runtime, Url};
+#[cfg(target_os = "macos")]
+use tauri::RunEvent;
+use tauri::{AppHandle, Manager, Runtime, Url};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 use window::{LoadWatch, ServerOrigin, StartHidden};
