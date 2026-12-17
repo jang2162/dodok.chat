@@ -23,6 +23,11 @@ export type RunnerCheck = {
     reason?: string;
     tokenId?: string;
     tokenLabel?: string;
+    /**
+     * 이 서버의 설정일 때만 — 서버가 그 토큰을 아는가. revoked 는 서버가 토큰을 거절했거나(폐기·다른 서버의 것) 토큰 파일이 없음,
+     * unknown 은 서버가 답하지 않음(꺼짐·레이트리밋 — 토큰은 멀쩡할 수 있다)
+     */
+    tokenStatus?: "ok" | "revoked" | "unknown";
     service: ServiceState;
   };
 };

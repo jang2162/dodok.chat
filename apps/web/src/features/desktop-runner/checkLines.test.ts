@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunnerCheck } from "@/desktop/commands";
-import { canConnect, checkLines, newRunnerConfigPath } from "./checkLines";
+import { canConnect, checkLines, newRunnerConfigPath, tokenRevoked } from "./checkLines";
 
 // 점검 줄(데스크톱 스펙 6.4.1) — 줄마다 통과 여부·한 줄 글·모자라면 터미널 명령
 
@@ -90,6 +90,27 @@ describe("checkLines", () => {
     };
     expect(lineOf(same, "config")?.ok).toBe(true);
     expect(canConnect(same)).toBe(false);
+  });
+
+  it("이 서버의 설정인데 서버가 토큰을 모르면(revoked) 통과가 아니다 — 답이 없었을 뿐(unknown)이면 그대로 통과", () => {
+    const same = { state: "same_server" as const, service: "running" as const };
+    const revoked = { ...base, config: { ...base.config, ...same, tokenStatus: "revoked" as const } };
+    expect(lineOf(revoked, "config")).toMatchObject({
+      ok: false,
+      text: "이 컴퓨터의 러너 토큰이 폐기됐거나 이 서버에서 찾을 수 없어요 — /Users/me/.dodok-runner/config.json",
+    });
+    expect(tokenRevoked(revoked)).toBe(true);
+    expect(canConnect(revoked)).toBe(false);
+    const unknown = {
+      ...base,
+      config: { ...base.config, ...same, tokenStatus: "unknown" as const, tokenLabel: "내 맥" },
+    };
+    expect(lineOf(unknown, "config")).toMatchObject({ ok: true, text: "이 서버의 러너 — 내 맥" });
+    expect(tokenRevoked(unknown)).toBe(false);
+    // 다른 서버의 설정은 토큰을 묻지 않는다
+    expect(
+      tokenRevoked({ ...base, config: { ...base.config, state: "other_server", tokenStatus: "revoked" } }),
+    ).toBe(false);
   });
 });
 

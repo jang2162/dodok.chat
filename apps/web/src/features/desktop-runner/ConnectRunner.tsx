@@ -14,7 +14,14 @@ import { CopyBlock } from "@/features/setup/sections";
 import { desktopInvoke } from "@/desktop/bridge";
 import { type ConnectResult, isDesktopError, type RunnerCheck } from "@/desktop/commands";
 import { Button } from "@/ui/button";
-import { canConnect, checkLines, newRunnerConfigPath } from "./checkLines";
+import {
+  canConnect,
+  checkLines,
+  newRunnerConfigPath,
+  REVOKED_TOKEN,
+  tokenRevoked,
+  toolsReady,
+} from "./checkLines";
 import { markFirstRunOffered, useMachineInfo } from "./firstRun";
 
 /** 서버에 「연결됨」이 될 때까지 토큰 목록을 다시 받는 간격·상한(데스크톱 계획 Task 8) */
@@ -168,7 +175,19 @@ function RunnerSetup({ hostname }: { hostname: string }) {
     return false;
   }
 
-  async function connect(target: RunnerCheck) {
+  /**
+   * 러너가 이 토큰으로 한 번도 붙지 않았다(명령이 거절했거나 설치·토큰·설정 단계에서 멈춤) — 폐기한다. 두면 다시 누를 때마다 같은 라벨의
+   * 러너 행이 하나씩 는다. 실패해도 연결 실패 문구가 먼저다(조용히 넘긴다)
+   */
+  async function discard(tokenId: string) {
+    await api<void>("DELETE", `/setup/runner-tokens/${tokenId}`).catch(() => undefined);
+    void qc.invalidateQueries({ queryKey: qk.runnerTokens });
+    void qc.invalidateQueries({ queryKey: qk.connections });
+    void qc.invalidateQueries({ queryKey: qk.runners() });
+  }
+
+  /** `replace` — 이 서버의 설정인데 토큰이 폐기된 컴퓨터를 새 토큰으로 다시 연결할 때만(그 설정을 러너가 고쳐 쓴다) */
+  async function connect(target: RunnerCheck, replace = false) {
     setResult(undefined);
     setPhase({ kind: "issuing" });
     // 원문은 이 함수의 지역 값으로만 — 상태·쿼리 캐시에 두지 않는다(앱 명령으로 넘기고 버린다)
@@ -190,14 +209,18 @@ function RunnerSetup({ hostname }: { hostname: string }) {
         token: issued.token,
         configPath: target.config.path,
         ...(latestVersion ? { version: latestVersion } : {}),
+        ...(replace ? { replace: true } : {}),
       });
     } catch (e) {
+      void discard(issued.record.id);
       if (live.current) setPhase({ kind: "failed", message: reason(e), logs: false });
       return;
     }
+    const failed = connected.steps.find((s) => !s.ok);
+    // 서비스 단계까지 왔으면 설정·토큰 파일은 이미 그 토큰을 쓴다 — 두고 「서비스로 등록」으로 잇는다
+    if (failed && failed.name !== "service") void discard(issued.record.id);
     if (!live.current) return;
     setResult(connected);
-    const failed = connected.steps.find((s) => !s.ok);
     if (failed) {
       setPhase({ kind: "failed", message: lastLine(failed.output), logs: failed.name === "service" });
       // 앞 단계가 설정을 썼을 수 있다 — 다시 재서 「연결」(새 토큰) 대신 지금 상태의 길(서비스로 등록 등)을 보인다
@@ -278,6 +301,7 @@ function RunnerSetup({ hostname }: { hostname: string }) {
           busy={busy || checking}
           versionKnown={!runners.isPending}
           onConnect={() => void connect(check)}
+          onReconnect={() => void connect(check, true)}
           onNewRunner={() => setConfigPath(newRunnerConfigPath(hostname))}
           onService={(state) => {
             // 등록 전에 나간 점검은 등록 전 상태를 들고 온다 — 늦게 와서 이 결과를 덮지 않게 버린다
@@ -307,6 +331,7 @@ function ConfigCard({
   busy,
   versionKnown,
   onConnect,
+  onReconnect,
   onNewRunner,
   onService,
 }: {
@@ -316,10 +341,30 @@ function ConfigCard({
   busy: boolean;
   versionKnown: boolean;
   onConnect: () => void;
+  onReconnect: () => void;
   onNewRunner: () => void;
   onService: (state: RunnerCheck["config"]["service"]) => void;
 }) {
   const { config } = check;
+  // 그 설정으로는 러너가 붙지 못한다 — 「이미 연결돼 있어요」·폐기된 토큰으로 「서비스로 등록」 대신 새 토큰으로 다시 연결
+  if (tokenRevoked(check))
+    return (
+      <DetailCard title="이 컴퓨터의 러너">
+        <p className="text-sm">{REVOKED_TOKEN}</p>
+        <p className="text-sm text-muted-foreground">
+          새 토큰을 발급해 이 설정({config.path})에 다시 연결합니다 — 이 컴퓨터의 천장 같은 설정은 러너가
+          그대로 둡니다.
+        </p>
+        <Button
+          type="button"
+          className="self-start"
+          disabled={!toolsReady(check) || busy || !versionKnown}
+          onClick={onReconnect}
+        >
+          다시 연결
+        </Button>
+      </DetailCard>
+    );
   if (config.state === "same_server")
     return config.service === "not_registered" ? (
       <RegisterService check={check} onService={onService} />

@@ -97,6 +97,8 @@ function connectAfterIssue() {
   );
 }
 
+/** 연결에서 발급하는 토큰(`stubSetupServer` 의 8번)의 폐기 주소 */
+const revokeUrl = `/api/v1/setup/runner-tokens/${tokenId(8)}`;
 const renderScreen = () => renderConnection(OWNER, undefined, THIS_COMPUTER_PATH);
 const connectButton = () => screen.findByRole("button", { name: "연결" });
 
@@ -201,6 +203,35 @@ describe("기존 러너", () => {
     expect(args).toMatchObject({ token: RAW_RUNNER_TOKEN, configPath: newPath });
     expect(args).not.toHaveProperty("replace");
     expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
+  });
+
+  it("이 서버의 설정인데 토큰이 폐기됐으면 「다시 연결」 — 새 토큰으로 replace 해 그 설정에 다시 붙인다", async () => {
+    const server = stubSetupServer();
+    const tauri = stubTauri((cmd) => {
+      if (cmd === "machine_info") return MAC;
+      if (cmd === "runner_check")
+        return withConfig({ state: "same_server", tokenStatus: "revoked", service: "running" });
+      if (cmd === "runner_connect") return CONNECTED;
+      return { state: "running", output: "" };
+    });
+    connectAfterIssue();
+    const { router } = renderScreen();
+    const reconnect = await screen.findByRole("button", { name: "다시 연결" });
+    expect(
+      screen.getAllByText(/이 컴퓨터의 러너 토큰이 폐기됐거나 이 서버에서 찾을 수 없어요/).length,
+    ).toBeGreaterThan(0);
+    // 막다른 길이던 것 — 폐기된 토큰으로 「이미 연결돼 있어요」·「서비스로 등록」을 보이지 않는다
+    expect(screen.queryByText("이미 연결돼 있어요")).toBeNull();
+    expect(screen.queryByRole("button", { name: "서비스로 등록" })).toBeNull();
+    await userEvent.click(reconnect);
+    await waitFor(() => expect(tauri.argsOf("runner_connect")).toHaveLength(1));
+    expect(tauri.argsOf("runner_connect")[0]).toEqual({
+      token: RAW_RUNNER_TOKEN,
+      configPath: DEFAULT_PATH,
+      replace: true,
+    });
+    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
+    await waitFor(() => expect(router.state.location.pathname).toBe(runnerDetailPath(tokenId(8))));
   });
 
   it("설정을 읽을 수 없으면 이유만 — 연결 단추가 없다", async () => {
@@ -329,10 +360,12 @@ describe("연결", () => {
     expect(screen.getByText("서비스 등록(launchctl bootstrap)에 실패했습니다(코드 1)")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "연결" })).toBeNull();
     expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
+    // 설정·토큰 파일이 이미 그 토큰을 쓴다 — 폐기하지 않는다
+    expect(server.count("DELETE", revokeUrl)).toBe(0);
   });
 
-  it("명령이 거절하면(설정 파일이 이미 있음 등) 그 문구를 보인다", async () => {
-    stubSetupServer();
+  it("명령이 거절하면(설정 파일이 이미 있음 등) 그 문구를 보이고 방금 발급한 토큰을 폐기한다", async () => {
+    const server = stubSetupServer();
     stubTauri((cmd) => {
       if (cmd === "machine_info") return MAC;
       if (cmd === "runner_check") return CHECK;
@@ -343,7 +376,30 @@ describe("연결", () => {
     renderScreen();
     await userEvent.click(await connectButton());
     expect(await screen.findByText(/설정 파일이 이미 있습니다/)).toHaveAttribute("role", "alert");
+    await waitFor(() => expect(server.count("DELETE", revokeUrl)).toBe(1));
+    expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(1);
   });
+
+  it.each(["install", "token", "setup"] as const)(
+    "%s 단계에서 멈추면(러너가 그 토큰으로 붙은 적 없음) 방금 발급한 토큰을 폐기한다",
+    async (stop) => {
+      const server = stubSetupServer();
+      const names = ["install", "token", "setup", "service"] as const;
+      const steps = names
+        .slice(0, names.indexOf(stop) + 1)
+        .map((name) => ({ name, ok: name !== stop, output: name === stop ? `${name} 실패` : "" }));
+      stubTauri((cmd) => {
+        if (cmd === "machine_info") return MAC;
+        if (cmd === "runner_check") return CHECK;
+        if (cmd === "runner_connect") return { configPath: DEFAULT_PATH, steps };
+        return { state: "not_registered", output: "" };
+      });
+      renderScreen();
+      await userEvent.click(await connectButton());
+      expect(await screen.findByText(`${stop} 실패`)).toHaveAttribute("role", "alert");
+      await waitFor(() => expect(server.count("DELETE", revokeUrl)).toBe(1));
+    },
+  );
 
   it("모자란 도구가 있으면 연결 단추를 잠그고 명령과 「다시 점검」을 보인다", async () => {
     stubSetupServer();

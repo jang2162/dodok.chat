@@ -67,7 +67,9 @@ function configLine(config: RunnerCheck["config"]): CheckLine {
     case "absent":
       return { key: "config", ok: true, text: `새 러너 설정 — ${config.path}` };
     case "same_server":
-      return { key: "config", ok: true, text: `이 서버의 러너 — ${config.tokenLabel ?? config.path}` };
+      return config.tokenStatus === "revoked"
+        ? { key: "config", ok: false, text: `${REVOKED_TOKEN} — ${config.path}` }
+        : { key: "config", ok: true, text: `이 서버의 러너 — ${config.tokenLabel ?? config.path}` };
     case "other_server":
       return {
         key: "config",
@@ -88,7 +90,22 @@ function configLine(config: RunnerCheck["config"]): CheckLine {
  * 「로그인 필요」가 알린다)
  */
 export function canConnect(check: RunnerCheck): boolean {
-  return check.config.state === "absent" && check.node.status === "ok" && check.npm.status === "ok";
+  return check.config.state === "absent" && toolsReady(check);
+}
+
+/** 러너를 설치·설정할 도구(Node·npm)가 갖춰졌는가 */
+export function toolsReady(check: RunnerCheck): boolean {
+  return check.node.status === "ok" && check.npm.status === "ok";
+}
+
+export const REVOKED_TOKEN = "이 컴퓨터의 러너 토큰이 폐기됐거나 이 서버에서 찾을 수 없어요";
+
+/**
+ * 이 서버의 설정인데 서버가 그 토큰을 모른다(폐기·토큰 파일 없음) — 그 설정으로는 러너가 붙지 못하니 새 토큰으로 다시 연결한다.
+ * 서버가 답하지 않았을 뿐(unknown)이면 토큰이 멀쩡할 수 있어 여기에 들지 않는다
+ */
+export function tokenRevoked(check: RunnerCheck): boolean {
+  return check.config.state === "same_server" && check.config.tokenStatus === "revoked";
 }
 
 /**
