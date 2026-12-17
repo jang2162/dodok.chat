@@ -19,7 +19,9 @@ import {
   SERVICE_HINT_STOPPED,
   serviceHint,
   serviceNames,
+  serviceProgramArguments,
   serviceRestartCommand,
+  takenByMessage,
   UNSUPPORTED_OS_MESSAGE,
   type CmdResult,
   type ServiceAction,
@@ -569,6 +571,132 @@ describe("설정 경로별 서비스 이름 — 기본 자리가 아니면 해�
       },
     });
     expect(await s2.run("restart", OTHER)).toBe(1);
+  });
+
+  // 옛 판의 install --config OTHER 가 옛 이름으로 만든 파일 — 기본 설정의 이름 자리를 다른 설정이 쓰고 있다
+  const foreignPlist = () =>
+    renderLaunchdPlist({
+      label: "chat.dodok.runner",
+      programArguments: ["/n", ENTRY, "--config", OTHER],
+      path: "/usr/bin",
+      logPath: "/srv/r2/logs/runner.log",
+    });
+  const foreignUnit = () =>
+    renderSystemdUnit({
+      unit: "dodok-runner",
+      execStart: ["/n", ENTRY, "--config", OTHER],
+      path: "/usr/bin",
+    });
+
+  it("default-config status --json reports not registered when the old-name service belongs to another config", async () => {
+    const h = harness({ files: { [PLIST]: foreignPlist() }, respond: launchd(RUNNING) });
+    expect(await runServiceCommand("status", { configPath: DEFAULT_CONFIG, json: true }, h.deps)).toBe(0);
+    expect(h.out).toHaveLength(1);
+    expect(JSON.parse(h.out[0]!)).toEqual({
+      kind: "launchd",
+      registered: false,
+      running: false,
+      pid: null,
+      lastExit: null,
+      name: "chat.dodok.runner",
+    });
+    expect(h.calls).toEqual([]);
+
+    const s = harness({
+      platform: "linux",
+      files: { [UNIT]: foreignUnit() },
+      respond: () => ({ code: 0, stdout: "ActiveState=active\nMainPID=7\n", stderr: "" }),
+    });
+    expect(await runServiceCommand("status", { configPath: DEFAULT_CONFIG, json: true }, s.deps)).toBe(0);
+    expect(JSON.parse(s.out[0]!)).toMatchObject({
+      kind: "systemd",
+      registered: false,
+      running: false,
+      name: "dodok-runner",
+    });
+    expect(s.calls).toEqual([]);
+    // 그 다른 설정 쪽에서는 그대로 자기 서비스다
+    const o = harness({ files: { [PLIST]: foreignPlist() }, respond: launchd(RUNNING) });
+    expect(await runServiceCommand("status", { configPath: OTHER, json: true }, o.deps)).toBe(0);
+    expect(JSON.parse(o.out[0]!)).toMatchObject({
+      registered: true,
+      running: true,
+      name: "chat.dodok.runner",
+    });
+  });
+
+  it("default-config install refuses to overwrite the old-name service of another config", async () => {
+    const before = foreignPlist();
+    const h = harness({ files: { [PLIST]: before }, respond: launchd(RUNNING) });
+    expect(await h.run("install")).toBe(1);
+    expect(h.err).toEqual([`dodok-runner: ${takenByMessage(OTHER)}`]);
+    expect(takenByMessage(OTHER)).toBe(
+      "이 서비스 이름은 다른 설정(/srv/r2/config.json)이 쓰고 있습니다 — 그 서비스를 먼저 지우거나 --config 로 다른 설정을 쓰세요",
+    );
+    expect(h.files.get(PLIST)).toBe(before);
+    expect(h.files.has(`${PLIST}.bak`)).toBe(false);
+    expect(h.calls).toEqual([]);
+
+    const unitBefore = foreignUnit();
+    const s = harness({ platform: "linux", files: { [UNIT]: unitBefore } });
+    expect(await s.run("install")).toBe(1);
+    expect(s.err).toEqual([`dodok-runner: ${takenByMessage(OTHER)}`]);
+    expect(s.files.get(UNIT)).toBe(unitBefore);
+    expect(s.calls).toEqual([]);
+  });
+
+  it("a hand-written old-name file pointing at this config keeps the old name (backed up, not a second service)", async () => {
+    const hand = [
+      "<plist><dict>",
+      "  <key>Label</key><string>chat.dodok.runner</string>",
+      "  <key>ProgramArguments</key><array>",
+      `    <string>/n</string><string>${ENTRY}</string><string>--config</string><string>${OTHER}</string>`,
+      "  </array>",
+      "</dict></plist>",
+    ].join("\n");
+    const h = harness({ files: { [PLIST]: hand }, respond: launchd(RUNNING) });
+    expect(await h.run("install", OTHER)).toBe(0);
+    expect(h.files.has(OTHER_PLIST)).toBe(false);
+    expect(h.files.get(`${PLIST}.bak`)).toBe(hand);
+    expect(h.files.get(PLIST)).toContain(
+      "<key>DODOK_RUNNER_SERVICE_NAME</key><string>chat.dodok.runner</string>",
+    );
+    expect(h.out.join("\n")).toContain("손으로 쓴 서비스 파일을 덮습니다");
+
+    const handUnit = `[Service]\nExecStart=/usr/bin/node ${ENTRY} --config ${OTHER}\n`;
+    const s = harness({ platform: "linux", files: { [UNIT]: handUnit } });
+    expect(await s.run("install", OTHER)).toBe(0);
+    expect(s.files.has(OTHER_UNIT)).toBe(false);
+    expect(s.files.get(`${UNIT}.bak`)).toBe(handUnit);
+    expect(s.calls).toContain("systemctl --user enable --now dodok-runner");
+  });
+
+  it("config paths are normalized before naming and in the --config argument", async () => {
+    const deps = { execPath: "/n", entry: () => ENTRY, home: HOME };
+    for (const variant of ["/srv/./r2/config.json", "/srv/r2/../r2/config.json", "/srv//r2/config.json/"]) {
+      expect(serviceNames(variant, HOME)).toEqual(serviceNames(OTHER, HOME));
+      expect(serviceProgramArguments(variant, deps)).toEqual(["/n", ENTRY, "--config", OTHER]);
+    }
+    for (const variant of [`${HOME}/.dodok-runner/./config.json`, `${HOME}/.dodok-runner/config.json/`]) {
+      expect(serviceNames(variant, HOME)).toEqual({ label: "chat.dodok.runner", unit: "dodok-runner" });
+      expect(serviceProgramArguments(variant, deps)).toEqual(["/n", ENTRY]);
+    }
+    // 대소문자는 다른 경로로 둔다
+    expect(serviceNames("/srv/R2/config.json", HOME)).not.toEqual(serviceNames(OTHER, HOME));
+    // 옛 이름 파일이 정규화하지 않은 꼴로 이 설정을 가리켜도 같은 서비스다
+    const h = harness({
+      files: {
+        [PLIST]: renderLaunchdPlist({
+          label: "chat.dodok.runner",
+          programArguments: ["/n", ENTRY, "--config", "/srv/./r2//config.json"],
+          path: "/usr/bin",
+          logPath: "/srv/r2/logs/runner.log",
+        }),
+      },
+      respond: launchd(RUNNING),
+    });
+    expect(await runServiceCommand("status", { configPath: `${OTHER}/`, json: true }, h.deps)).toBe(0);
+    expect(JSON.parse(h.out[0]!)).toMatchObject({ registered: true, name: "chat.dodok.runner" });
   });
 
   it("serviceHint 도 그 설정의 이름으로 본다", async () => {

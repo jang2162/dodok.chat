@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { expandHome, loadRunnerConfig, resolveConfigPath, RunnerConfigError } from "./config";
 
 // `dodok-runner service …` — 러너를 OS 서비스 관리자(macOS launchd 사용자 LaunchAgent · Linux systemd 사용자 서비스)에 등록·조작한다
@@ -45,13 +45,17 @@ export function serviceKindFor(platform: NodeJS.Platform): ServiceKind | null {
   return null;
 }
 
+/** 설정 경로를 비교·해시하는 꼴 — ~ 를 펴고 `.`·`..`·겹친 `/`·끝 `/` 를 걷는다(대소문자는 그대로) */
+const normalizeConfigPath = (configPath: string, home: string) => resolve(expandHome(configPath, home));
+
 /**
  * 설정 경로마다 서비스 이름 — 한 컴퓨터에 서비스 러너 둘(데스크톱 앱 스펙 6.4.3). 기본 자리(~/.dodok-runner/config.json)면 옛 이름
  * 그대로다(이미 설치된 서비스를 그대로 잡는다). 다른 자리면 절대 경로의 sha256 앞 8자를 붙인다
  */
 export function serviceNames(configPath: string, home: string): { label: string; unit: string } {
-  const abs = expandHome(configPath, home);
-  if (abs === resolveConfigPath(undefined, home)) return { label: LAUNCHD_LABEL, unit: SYSTEMD_UNIT };
+  const abs = normalizeConfigPath(configPath, home);
+  if (abs === normalizeConfigPath(resolveConfigPath(undefined, home), home))
+    return { label: LAUNCHD_LABEL, unit: SYSTEMD_UNIT };
   const h = createHash("sha256").update(abs).digest("hex").slice(0, 8);
   return { label: `${LAUNCHD_LABEL}.${h}`, unit: `${SYSTEMD_UNIT}-${h}` };
 }
@@ -60,40 +64,55 @@ const plistPathFor = (home: string, label: string) => join(home, "Library", "Lau
 const unitPathFor = (home: string, unit: string) =>
   join(home, ".config", "systemd", "user", `${unit}.service`);
 
+/** systemdArg 를 되돌린다 — 따옴표 꼴이면 `\\`·`\"` 도 */
+const unsystemdArg = (s: string) =>
+  s.length >= 2 && s.startsWith('"') && s.endsWith('"')
+    ? s.slice(1, -1).replace(/\$\$|%%|\\(["\\])/g, (m, c: string | undefined) => c ?? m[0]!)
+    : s.replace(/\$\$|%%/g, (m) => m[0]!);
+
+/**
+ * 서비스 파일이 띄우는 러너의 설정(정규화한 절대 경로) — 실행 줄의 --config, 없으면 기본 자리. 손으로 쓴 파일도 같은 규칙으로 읽는다
+ */
+function configOfServiceFile(kind: ServiceKind, text: string, home: string): string {
+  let arg: string | undefined;
+  if (kind === "launchd") {
+    const m = /<string>--config<\/string>\s*<string>([^<]*)<\/string>/.exec(text);
+    if (m) arg = unxml(m[1]!);
+  } else {
+    const exec = text.split("\n").find((l) => l.startsWith("ExecStart="));
+    const at = exec?.lastIndexOf(" --config ") ?? -1;
+    if (exec && at >= 0) arg = unsystemdArg(exec.slice(at + " --config ".length).trim());
+  }
+  return normalizeConfigPath(arg ?? resolveConfigPath(undefined, home), home);
+}
+
 /**
  * 이 설정의 서비스가 디스크에서 쓰는 이름 — 보통 serviceNames 그대로다. 이 판 전의 install 은 어느 --config 든 옛 이름 하나로 등록했다:
- * 새 이름의 파일이 없고 옛 이름의 파일이 install 이 만든 것이며 그 실행 줄이 이 설정을 --config 로 가리키면 옛 이름을 쓴다(그 서비스를
- * 그대로 보고·다시 시작하고·다시 install 해도 둘이 되지 않게)
+ * - 다른 설정: 새 이름의 파일이 없고 옛 이름의 파일(손으로 쓴 것도)의 실행 줄이 이 설정을 가리키면 옛 이름을 쓴다(그 서비스를 그대로
+ *   보고·다시 시작하고·다시 install 해도 둘이 되지 않게)
+ * - 기본 설정: 옛 이름의 파일이 다른 설정을 가리키면 그 자리는 남의 것이다 — takenBy 에 그 설정을 싣는다(보고·덮지 않게)
  */
 export function serviceNamesOnDisk(
   kind: ServiceKind,
   configPath: string,
   deps: Pick<ServiceDeps, "home" | "exists" | "readFile">,
-): { label: string; unit: string } {
+): { label: string; unit: string; takenBy?: string } {
   const names = serviceNames(configPath, deps.home);
-  if (names.label === LAUNCHD_LABEL) return names;
-  const abs = expandHome(configPath, deps.home);
+  const abs = normalizeConfigPath(configPath, deps.home);
   const legacy = { label: LAUNCHD_LABEL, unit: SYSTEMD_UNIT };
-  const [fresh, old, pointsHere] =
+  const [fresh, old] =
     kind === "launchd"
-      ? [
-          plistPathFor(deps.home, names.label),
-          plistPathFor(deps.home, LAUNCHD_LABEL),
-          (text: string) =>
-            /<string>--config<\/string>\s*<string>([^<]*)<\/string>/.exec(text)?.[1] === xml(abs),
-        ]
-      : [
-          unitPathFor(deps.home, names.unit),
-          unitPathFor(deps.home, SYSTEMD_UNIT),
-          (text: string) =>
-            text
-              .split("\n")
-              .some((l) => l.startsWith("ExecStart=") && l.endsWith(` --config ${systemdArg(abs)}`)),
-        ];
-  if (deps.exists(fresh) || !deps.exists(old)) return names;
-  const text = deps.readFile(old);
-  return text.includes(GENERATED_MARK) && pointsHere(text) ? legacy : names;
+      ? [plistPathFor(deps.home, names.label), plistPathFor(deps.home, LAUNCHD_LABEL)]
+      : [unitPathFor(deps.home, names.unit), unitPathFor(deps.home, SYSTEMD_UNIT)];
+  if (!deps.exists(old)) return names;
+  const owner = configOfServiceFile(kind, deps.readFile(old), deps.home);
+  if (names.label === LAUNCHD_LABEL) return owner === abs ? names : { ...names, takenBy: owner };
+  if (deps.exists(fresh)) return names;
+  return owner === abs ? legacy : names;
 }
+
+export const takenByMessage = (other: string) =>
+  `이 서비스 이름은 다른 설정(${other})이 쓰고 있습니다 — 그 서비스를 먼저 지우거나 --config 로 다른 설정을 쓰세요`;
 
 /** env 로 받은 서비스 이름 — 라벨·유닛에 쓰는 글자만. 아니면(손으로 쓴 서비스 파일 등) 옛 이름으로 */
 const SERVICE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -300,6 +319,21 @@ export async function runServiceCommand(
     deps.err(`dodok-runner: ${UNSUPPORTED_OS_MESSAGE}`);
     return 1;
   }
+  const names = serviceNamesOnDisk(kind, opts.configPath, deps);
+  if (names.takenBy !== undefined) {
+    // 그 이름의 서비스는 다른 설정의 것 — 이 설정은 등록돼 있지 않은 것으로 보고, 다른 명령은 그 서비스를 건드리지 않고 멈춘다
+    if (action === "status" && opts.json)
+      return printStatusJson(deps, {
+        kind,
+        registered: false,
+        running: false,
+        pid: null,
+        lastExit: null,
+        name: kind === "launchd" ? names.label : names.unit,
+      });
+    deps.err(`dodok-runner: ${takenByMessage(names.takenBy)}`);
+    return 1;
+  }
   return kind === "launchd" ? launchd(action, opts, deps) : systemd(action, opts, deps);
 }
 
@@ -308,8 +342,9 @@ export function serviceProgramArguments(
   configPath: string,
   deps: Pick<ServiceDeps, "execPath" | "entry" | "home">,
 ) {
-  const isDefault = configPath === resolveConfigPath(undefined, deps.home);
-  return [deps.execPath, deps.entry(), ...(isDefault ? [] : ["--config", configPath])];
+  const abs = normalizeConfigPath(configPath, deps.home);
+  const isDefault = abs === normalizeConfigPath(resolveConfigPath(undefined, deps.home), deps.home);
+  return [deps.execPath, deps.entry(), ...(isDefault ? [] : ["--config", abs])];
 }
 
 function preflight(opts: ServiceOptions, deps: ServiceDeps): boolean {
@@ -673,7 +708,9 @@ async function readHintState(
   configPath: string,
   deps: Pick<ServiceDeps, "home" | "uid" | "run" | "exists" | "readFile">,
 ): Promise<HintState | null> {
-  const { label, unit } = serviceNamesOnDisk(kind, configPath, deps);
+  const { label, unit, takenBy } = serviceNamesOnDisk(kind, configPath, deps);
+  // 그 이름은 다른 설정의 서비스 — 이 러너의 상태가 아니므로 안내하지 않는다
+  if (takenBy !== undefined) return null;
   if (kind === "launchd") {
     const plistPath = plistPathFor(deps.home, label);
     const r = await deps.run("launchctl", ["print", `gui/${deps.uid}/${label}`]);

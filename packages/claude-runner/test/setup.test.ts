@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -666,13 +667,17 @@ describe("runNonInteractiveSetup", () => {
     mkdirSync(join(home, ".dodok-runner"), { recursive: true, mode: 0o700 });
     writeFileSync(tokenPath(), text, { mode: 0o600 });
   };
-  const run = (o: { server?: string; replace?: boolean; path?: string } = {}) =>
-    runNonInteractiveSetup({
+  let warned: string[] = [];
+  const run = (o: { server?: string; replace?: boolean; path?: string } = {}) => {
+    warned = [];
+    return runNonInteractiveSetup({
       configPath: o.path ?? configPath,
       home,
       server: o.server ?? SERVER,
       replace: o.replace ?? false,
+      warn: (line) => void warned.push(line),
     });
+  };
 
   it("non-interactive setup writes serverUrl and tokenFile with mode 0600", () => {
     putToken();
@@ -719,6 +724,48 @@ describe("runNonInteractiveSetup", () => {
     });
     expect(statSync(configPath).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(`${configPath}.bak`, "utf8"))).toEqual(withCeiling);
+  });
+
+  it("--replace keeps an old-shape config's top-level ceiling keys verbatim", () => {
+    putToken();
+    // 옛 모양 — 천장 칸(roots·maxConcurrentRuns·browse·appMcp·programs)이 맨 위에 있다
+    const oldShape = {
+      serverUrl: "https://old.example",
+      tokenFile: "~/elsewhere/token",
+      maxConcurrentRuns: 2,
+      roots: [{ id: "work", path: work }],
+      browse: false,
+      appMcp: "off",
+      programs: { claude: { maxPermissionMode: "plan" } },
+    };
+    writeFileSync(configPath, JSON.stringify(oldShape), { mode: 0o600 });
+    expect(run({ replace: true })).toEqual({ status: "saved" });
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      ...oldShape,
+      serverUrl: SERVER,
+      tokenFile: "~/.dodok-runner/token",
+    });
+    expect(JSON.parse(readFileSync(`${configPath}.bak`, "utf8"))).toEqual(oldShape);
+    expect(warned).toEqual([]);
+    expect(loadRunnerConfig(configPath, { HOME: home }).token).toBe(TOKEN);
+  });
+
+  it("--replace over an unreadable config warns once on stderr and writes a fresh one", () => {
+    putToken();
+    writeFileSync(configPath, "{ broken", { mode: 0o600 });
+    expect(run({ replace: true })).toEqual({ status: "saved" });
+    expect(warned).toEqual([
+      `dodok-runner: 지금 설정을 읽지 못해 새로 썼습니다 — 옛 파일은 ${configPath}.bak`,
+    ]);
+    expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
+      serverUrl: SERVER,
+      tokenFile: "~/.dodok-runner/token",
+    });
+    expect(readFileSync(`${configPath}.bak`, "utf8")).toBe("{ broken");
+    // 처음 쓸 때(옛 파일이 없음)는 경고하지 않는다
+    rmSync(configPath);
+    expect(run({ replace: true })).toEqual({ status: "saved" });
+    expect(warned).toEqual([]);
   });
 
   it("fails when the token file is missing or empty", () => {
