@@ -50,8 +50,10 @@ async function start() {
     event.preventDefault();
     void save($("server-url").value, $("address-save"), $("address-error"));
   });
+  // Back to the saved server (opened from the failed screen or a `dodok://connect` link). If it
+  // still does not load, the window comes back here with `?failed=1`.
   $("address-cancel").addEventListener("click", () => {
-    if (saved) showFailed(saved);
+    if (saved) void save(saved, $("address-cancel"), $("address-error"));
   });
   $("failed-retry").addEventListener("click", () => {
     if (saved) void save(saved, $("failed-retry"), $("failed-error"));

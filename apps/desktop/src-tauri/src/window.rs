@@ -1,12 +1,14 @@
 //! The one window, `main`: the bundled address screen until a server is saved, then the server's
 //! own web. Its navigation is locked to the server origin and the bundled screen; every other
-//! link opens in the system browser (ADR 0008 5.4).
+//! link opens in the system browser (ADR 0008 5.4). It never opens a second window: a same-origin
+//! `target=_blank` stays in `main`, and downloads go to the Downloads folder.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tauri::webview::{NewWindowResponse, PageLoadEvent};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{
     AppHandle, Manager, Runtime, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
     WindowEvent,
@@ -81,6 +83,127 @@ pub fn nav_decision(url: &Url, server: Option<&str>) -> Nav {
         "blob" => Nav::Deny,
         "http" | "https" | "mailto" => Nav::External,
         _ => Nav::Deny,
+    }
+}
+
+/// The server's attachment files. A same-origin new window on them is a download, not a page.
+const ATTACHMENTS_PATH: &str = "/api/v1/attachments/";
+
+/// What the main window does with a link that asks for a new window (`target=_blank`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewWindow {
+    /// The server's file: download it from the main webview, which has the session.
+    Download,
+    /// The server's page: open it in the main window.
+    Navigate,
+    /// Not ours: the system browser.
+    External,
+    Deny,
+}
+
+/// The new-window rule. Same-origin URLs never go to the system browser: it has no session
+/// (attachments answer 401) and a conversation link belongs in the app.
+pub fn new_window_decision(url: &Url, server: Option<&str>) -> NewWindow {
+    if let Some(server) = server {
+        if server::same_origin(url, server) {
+            // A blob page would replace the web app; download it instead.
+            if url.scheme() == "blob" || url.path().starts_with(ATTACHMENTS_PATH) {
+                return NewWindow::Download;
+            }
+            return NewWindow::Navigate;
+        }
+    }
+    match nav_decision(url, None) {
+        Nav::External => NewWindow::External,
+        _ => NewWindow::Deny,
+    }
+}
+
+/// Whether the main webview may download `url`: the saved server's files and its own `blob:`
+/// URLs only. Before a server is saved nothing downloads.
+pub fn download_allowed(url: &Url, server: Option<&str>) -> bool {
+    match (url.scheme(), server) {
+        ("http" | "https" | "blob", Some(server)) => server::same_origin(url, server),
+        _ => false,
+    }
+}
+
+/// Where a download is saved: `dir` and the last component of the name the webview suggested,
+/// with ` (1)`, ` (2)`… before the extension while that name is taken. `None` when the
+/// suggestion has no file name (`..`, empty): the download is refused.
+pub fn download_destination(dir: &Path, suggested: &Path) -> Option<PathBuf> {
+    let name = Path::new(suggested.file_name()?);
+    let first = dir.join(name);
+    if !first.exists() {
+        return Some(first);
+    }
+    let stem = name.file_stem()?.to_string_lossy().into_owned();
+    let ext = name
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (1..)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|candidate| !candidate.exists())
+}
+
+fn on_download<R: Runtime>(webview: tauri::Webview<R>, event: DownloadEvent<'_>) -> bool {
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            let app = webview.app_handle();
+            let server = app.state::<ServerOrigin>().get();
+            if !download_allowed(&url, server.as_deref()) {
+                return false;
+            }
+            let Ok(dir) = app.path().download_dir() else {
+                return false;
+            };
+            match download_destination(&dir, destination) {
+                Some(path) => {
+                    *destination = path;
+                    true
+                }
+                None => false,
+            }
+        }
+        DownloadEvent::Finished { url, success, .. } => {
+            // The notification for it is Task 5's; for now the log is all.
+            eprintln!(
+                "dodok: download {} {url}",
+                if success { "finished" } else { "failed" }
+            );
+            true
+        }
+        _ => true,
+    }
+}
+
+/// Starts downloading `url` (on the server origin) in the main webview, which has the session:
+/// a click on a temporary `<a download>`.
+fn start_download<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    let Ok(href) = serde_json::to_string(url.as_str()) else {
+        return;
+    };
+    let _ = window.eval(format!(
+        "(()=>{{const a=document.createElement('a');a.href={href};a.download='';\
+         document.body.appendChild(a);a.click();a.remove();}})()"
+    ));
+}
+
+fn on_new_window<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    let server = app.state::<ServerOrigin>().get();
+    match new_window_decision(url, server.as_deref()) {
+        NewWindow::Download => start_download(app, url),
+        NewWindow::Navigate => {
+            if let Some(window) = app.get_webview_window(MAIN) {
+                let _ = window.navigate(url.clone());
+            }
+        }
+        NewWindow::External => open_external(app, url),
+        NewWindow::Deny => {}
     }
 }
 
@@ -161,11 +284,11 @@ pub fn open_main<R: Runtime>(
         .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
         .on_navigation(move |url| decide(&nav_app, url))
         .on_new_window(move |url, _features| {
-            if nav_decision(&url, None) == Nav::External {
-                open_external(&window_app, &url);
-            }
+            on_new_window(&window_app, &url);
             NewWindowResponse::Deny
         })
+        // Without a handler wry cancels `<a download>` and shows attachments as a page.
+        .on_download(on_download)
         .on_page_load(|window, payload| {
             if payload.event() != PageLoadEvent::Finished {
                 return;
@@ -321,6 +444,97 @@ mod tests {
             nav_decision(&url("https://dodok.example.com/"), None),
             Nav::External
         );
+    }
+
+    #[test]
+    fn new_window_on_the_server_stays_in_the_app() {
+        let server = Some("https://dodok.example.com");
+        let decide = |u: &str| new_window_decision(&url(u), server);
+        assert_eq!(
+            decide("https://dodok.example.com/api/v1/attachments/a1/content"),
+            NewWindow::Download
+        );
+        assert_eq!(
+            decide("blob:https://dodok.example.com/5b1e"),
+            NewWindow::Download
+        );
+        assert_eq!(
+            decide("https://dodok.example.com/c/1?m=2"),
+            NewWindow::Navigate
+        );
+        // Only the path prefix counts, not a lookalike segment.
+        assert_eq!(
+            decide("https://dodok.example.com/api/v1/attachmentsx/a1"),
+            NewWindow::Navigate
+        );
+        assert_eq!(decide("https://github.com/x"), NewWindow::External);
+        assert_eq!(
+            decide("https://dodok.example.com:8443/api/v1/attachments/a1"),
+            NewWindow::External
+        );
+        assert_eq!(decide("mailto:a@example.com"), NewWindow::External);
+        assert_eq!(
+            decide("blob:https://evil.example.com/5b1e"),
+            NewWindow::Deny
+        );
+        assert_eq!(decide("file:///etc/passwd"), NewWindow::Deny);
+        // Before a server is saved, no web page is ours.
+        assert_eq!(
+            new_window_decision(&url("https://dodok.example.com/c/1"), None),
+            NewWindow::External
+        );
+    }
+
+    #[test]
+    fn download_allowed_only_for_saved_origin_and_its_blobs() {
+        let server = Some("https://dodok.example.com");
+        let allowed = |u: &str| download_allowed(&url(u), server);
+        assert!(allowed(
+            "https://dodok.example.com/api/v1/attachments/a1/content"
+        ));
+        assert!(allowed("blob:https://dodok.example.com/5b1e"));
+        assert!(!allowed("https://evil.example.com/x.zip"));
+        assert!(!allowed("http://dodok.example.com/x.zip"));
+        assert!(!allowed("https://dodok.example.com:8443/x.zip"));
+        assert!(!allowed("blob:https://evil.example.com/5b1e"));
+        assert!(!allowed("data:text/plain,hi"));
+        assert!(!allowed("tauri://localhost/index.html"));
+        assert!(!download_allowed(
+            &url("https://dodok.example.com/x.zip"),
+            None
+        ));
+    }
+
+    #[test]
+    fn download_destination_is_unique() {
+        let dir = std::env::temp_dir().join(format!(
+            "dodok-desktop-download-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let suggested = Path::new("/somewhere/else/report.pdf");
+        assert_eq!(
+            download_destination(&dir, suggested),
+            Some(dir.join("report.pdf"))
+        );
+        std::fs::write(dir.join("report.pdf"), "1").unwrap();
+        assert_eq!(
+            download_destination(&dir, suggested),
+            Some(dir.join("report (1).pdf"))
+        );
+        std::fs::write(dir.join("report (1).pdf"), "2").unwrap();
+        assert_eq!(
+            download_destination(&dir, suggested),
+            Some(dir.join("report (2).pdf"))
+        );
+        std::fs::write(dir.join("README"), "x").unwrap();
+        assert_eq!(
+            download_destination(&dir, Path::new("README")),
+            Some(dir.join("README (1)"))
+        );
+        assert_eq!(download_destination(&dir, Path::new("..")), None);
+        assert_eq!(download_destination(&dir, Path::new("")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

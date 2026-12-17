@@ -154,6 +154,48 @@ mod tests {
         .map_err(|e| e.to_string())
     }
 
+    /// `set_server` refuses a caller whose page is not the bundled screen even when the request
+    /// passes the ACL, before it parses or checks anything (no network in either case).
+    #[test]
+    fn set_server_only_from_the_bundled_screen() {
+        let app = mock_builder()
+            .manage(ServerOrigin::default())
+            .invoke_handler(tauri::generate_handler![set_server])
+            .build(crate::context())
+            .unwrap();
+        let main = WebviewWindowBuilder::new(&app, window::MAIN, WebviewUrl::default())
+            .build()
+            .unwrap();
+        let call = |url: &str| {
+            get_ipc_response(
+                &main,
+                InvokeRequest {
+                    cmd: "set_server".into(),
+                    callback: CallbackFn(0),
+                    error: CallbackFn(1),
+                    url: "tauri://localhost/index.html".parse().unwrap(),
+                    body: InvokeBody::Json(serde_json::json!({ "url": url })),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|_| ())
+            .map_err(|e| e["code"].as_str().unwrap_or_default().to_string())
+        };
+
+        main.navigate("https://dodok.example.com/c/1".parse().unwrap())
+            .unwrap();
+        assert_eq!(
+            call("https://other.example.com"),
+            Err("origin_mismatch".into())
+        );
+
+        main.navigate("tauri://localhost/index.html".parse().unwrap())
+            .unwrap();
+        // Past the guard: an address that is not a URL is the next refusal.
+        assert_eq!(call(""), Err("invalid_input".into()));
+    }
+
     fn not_allowed(result: &Result<(), String>) -> bool {
         matches!(result, Err(e) if e.contains("not allowed"))
     }

@@ -172,6 +172,14 @@ pub fn check_server(origin: &str) -> Result<(), CheckError> {
         .timeout_global(Some(Duration::from_secs(8)))
         .http_status_as_error(false)
         .max_redirects(0)
+        // The system trust store, like the webview: a self-hosted server signed by a company
+        // CA in the keychain must pass here too, or the address screen refuses a server the
+        // window can open.
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                .build(),
+        )
         .build()
         .into();
     let mut reply = agent
