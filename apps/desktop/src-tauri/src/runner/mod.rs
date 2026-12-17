@@ -1,0 +1,361 @@
+//! Connecting this computer as a runner (spec 6.4, plan Task 6): the checks (`runner_check`), the
+//! connection (`runner_connect`) and the service (`runner_service`). macOS and Linux only — the
+//! commands refuse on Windows (spec 6.4.5).
+//!
+//! The app runs a fixed list of programs only (plan Global Constraints): the login shell for its
+//! PATH, `node`, `npm`, `claude --version` and the installed `dodok-runner`'s `setup` and
+//! `service`. The page never sends a command line, only values that are checked here. Every child
+//! gets an allowlisted env — no `ANTHROPIC_*`.
+
+pub mod config;
+pub mod connect;
+pub mod path;
+pub mod probe;
+pub mod service;
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::commands::types::{
+    CommandError, ConfigLine, ConfigState, PathSource, RunnerCheck, ServiceState,
+};
+
+/// The system directories every child's PATH ends with.
+pub const BASE_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// The env variables a child gets besides `PATH` (plan Global Constraints).
+pub const ENV_ALLOWLIST: &[&str] = &["HOME", "USER", "LANG", "LC_ALL", "TMPDIR"];
+
+/// How long the login shells may take, together (plan Review Focus 1).
+pub const PATH_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The env of a child: `PATH` and the allowlisted variables from `parent`, nothing else.
+pub fn child_env(
+    path: &str,
+    parent: impl IntoIterator<Item = (String, String)>,
+) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = parent
+        .into_iter()
+        .filter(|(key, _)| ENV_ALLOWLIST.contains(&key.as_str()))
+        .collect();
+    env.push(("PATH".to_string(), path.to_string()));
+    env
+}
+
+/// `child_env` from this process's env.
+pub fn base_env(path: &str) -> Vec<(String, String)> {
+    child_env(path, std::env::vars())
+}
+
+/// Hides runner tokens in output shown to the page: `drn_<secret>` becomes `drn_…`.
+pub fn mask_tokens(text: &str) -> String {
+    let is_token_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("drn_") {
+        let after = &rest[at + 4..];
+        let secret = after.bytes().take_while(|b| is_token_byte(*b)).count();
+        out.push_str(&rest[..at + 4]);
+        if secret > 0 {
+            out.push('…');
+        }
+        rest = &after[secret..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What a bounded run printed and how it ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunOutput {
+    /// `None` when a signal ended it.
+    pub code: Option<i32>,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl RunOutput {
+    pub fn ok(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    /// stdout then stderr, trimmed, tokens hidden — what the page sees.
+    pub fn shown(&self) -> String {
+        let joined = [self.stdout.trim(), self.stderr.trim()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        mask_tokens(&joined)
+    }
+}
+
+#[derive(Debug)]
+pub enum RunError {
+    Spawn(std::io::Error),
+    TimedOut,
+}
+
+impl std::fmt::Display for RunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunError::Spawn(e) => write!(f, "실행하지 못했습니다 — {e}"),
+            RunError::TimedOut => write!(f, "시간 안에 끝나지 않았습니다"),
+        }
+    }
+}
+
+/// Runs `command` (stdin closed) and collects its output; past `timeout` its whole process group
+/// is killed — a shell's own children (`sleep`, a hung rc file) hold the pipes open otherwise.
+pub fn run_bounded(mut command: Command, timeout: Duration) -> Result<RunOutput, RunError> {
+    use std::os::unix::process::CommandExt;
+    command.stdin(Stdio::null()).process_group(0);
+    command.stdout(Stdio::piped());
+    // Callers that do not want stderr set it to null before; piped is the default here.
+    let mut child = command
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(RunError::Spawn)?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out = std::thread::spawn(move || stdout.map(path::read_all).unwrap_or_default());
+    let err = std::thread::spawn(move || stderr.map(read_lossy).unwrap_or_default());
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => break None,
+        }
+    };
+    let Some(status) = status else {
+        // SAFETY: the child leads its own group (process_group(0)); the id is still ours.
+        unsafe {
+            libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+        }
+        let _ = child.wait();
+        let _ = (out.join(), err.join());
+        return Err(RunError::TimedOut);
+    };
+    Ok(RunOutput {
+        code: status.code(),
+        stdout: out.join().unwrap_or_default(),
+        stderr: err.join().unwrap_or_default(),
+    })
+}
+
+fn read_lossy(reader: impl Read) -> String {
+    path::read_all(reader)
+}
+
+/// The person's home: `HOME`, else the password database.
+pub fn home_dir() -> Result<PathBuf, CommandError> {
+    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        return Ok(PathBuf::from(home));
+    }
+    // SAFETY: as in path::user_shell.
+    unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        if !pw.is_null() && !(*pw).pw_dir.is_null() {
+            if let Ok(dir) = std::ffi::CStr::from_ptr((*pw).pw_dir).to_str() {
+                return Ok(PathBuf::from(dir));
+            }
+        }
+    }
+    Err(CommandError::failed("홈 디렉터리를 찾지 못했습니다"))
+}
+
+/// The computer's name for the runner token label: the host name without `.local`.
+pub fn hostname() -> String {
+    let mut buf = [0u8; 256];
+    // SAFETY: the buffer is ours and its length is passed.
+    let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0;
+    let name = if ok {
+        let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+        String::from_utf8_lossy(&buf[..end]).into_owned()
+    } else {
+        String::new()
+    };
+    let name = name.strip_suffix(".local").unwrap_or(&name).to_string();
+    if name.is_empty() {
+        "this-computer".to_string()
+    } else {
+        name
+    }
+}
+
+/// What the checks found that the connection and the service need again.
+#[derive(Debug, Clone)]
+pub struct Tools {
+    pub home: PathBuf,
+    /// The PATH children get: the found node's directory first, then the login shell's.
+    pub path: String,
+    pub path_source: PathSource,
+    pub node: probe::Node,
+    pub npm: probe::Npm,
+}
+
+impl Tools {
+    /// The installed runner's entry file, run with the found node.
+    pub fn runner(&self) -> Option<service::Runner> {
+        let node = self.node.path.clone()?;
+        let prefix = self.npm.prefix.clone()?;
+        let entry = service::runner_entry(&prefix);
+        entry.is_file().then_some(service::Runner { node, entry })
+    }
+}
+
+/// The login shell's PATH, node and npm (the slow part of a check: the shells).
+pub fn find_tools(home: &Path) -> Tools {
+    let (login_path, path_source) = path::login_path(home, PATH_TIMEOUT);
+    let node = probe::node(&login_path, home);
+    let path = match node.path.as_ref().and_then(|p| p.parent()) {
+        Some(dir) => format!("{}:{login_path}", dir.display()),
+        None => login_path,
+    };
+    let npm = probe::npm(node.path.as_deref(), &path, home);
+    Tools {
+        home: home.to_path_buf(),
+        path,
+        path_source,
+        node,
+        npm,
+    }
+}
+
+/// `runner_check`: the tools, Claude Code and the runner config at `config_path`.
+pub fn check(saved_origin: &str, config_arg: Option<&str>) -> Result<RunnerCheck, CommandError> {
+    let home = home_dir()?;
+    let config_path = config::resolve_config_path(config_arg, &home)?;
+    let tools = find_tools(&home);
+    let claude = probe::claude(&tools.path, &home);
+    let mut line = config::classify(&config_path, saved_origin);
+    if line.state == ConfigState::SameServer {
+        if let Some(token) = config::read_token(&config_path, &home) {
+            if let Some((id, label)) = config::lookup_token(saved_origin, &token) {
+                line.token_id = Some(id);
+                line.token_label = Some(label);
+            }
+        }
+    }
+    line.service = match tools.runner() {
+        Some(runner) => service::status(&runner, &tools, &config_path).0,
+        None => ServiceState::NotRegistered,
+    };
+    Ok(RunnerCheck {
+        path_source: tools.path_source,
+        node: tools.node.line(),
+        npm: tools.npm.line(),
+        claude,
+        config: line,
+    })
+}
+
+/// The config line before the service and the token are known.
+pub fn config_line(path: &Path, state: ConfigState) -> ConfigLine {
+    ConfigLine {
+        path: path.to_string_lossy().into_owned(),
+        state,
+        server_url: None,
+        reason: None,
+        token_id: None,
+        token_label: None,
+        service: ServiceState::NotRegistered,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn child_env_contains_only_allowlist() {
+        let parent = [
+            ("HOME", "/Users/a"),
+            ("USER", "a"),
+            ("LANG", "ko_KR.UTF-8"),
+            ("TMPDIR", "/tmp/x"),
+            ("PATH", "/usr/bin"),
+            ("ANTHROPIC_API_KEY", "sk-ant-secret"),
+            ("ANTHROPIC_BASE_URL", "http://x"),
+            ("CLAUDE_CONFIG_DIR", "/x"),
+            ("DODOK_RUNNER_TOKEN", "drn_secret"),
+            ("SSH_AUTH_SOCK", "/tmp/agent"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let mut env = child_env("/opt/node/bin:/usr/bin", parent);
+        env.sort();
+        assert_eq!(
+            env,
+            [
+                ("HOME", "/Users/a"),
+                ("LANG", "ko_KR.UTF-8"),
+                ("PATH", "/opt/node/bin:/usr/bin"),
+                ("TMPDIR", "/tmp/x"),
+                ("USER", "a"),
+            ]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+        );
+    }
+
+    /// A real child: even with `ANTHROPIC_API_KEY` in this process's env, the child's env lacks it.
+    #[test]
+    fn a_child_started_with_base_env_sees_no_anthropic_key() {
+        std::env::set_var("ANTHROPIC_API_KEY", "sk-ant-test-only");
+        let mut command = Command::new("/usr/bin/env");
+        command.env_clear().envs(base_env(BASE_PATH));
+        let out = run_bounded(command, Duration::from_secs(5)).unwrap();
+        std::env::remove_var("ANTHROPIC_API_KEY");
+        assert!(out.ok());
+        assert!(!out.stdout.contains("ANTHROPIC"), "{}", out.stdout);
+        assert!(out.stdout.contains(&format!("PATH={BASE_PATH}")));
+    }
+
+    #[test]
+    fn mask_tokens_in_output() {
+        assert_eq!(
+            mask_tokens("토큰 drn_AbC123-_x 저장\nDODOK=drn_zz9"),
+            "토큰 drn_… 저장\nDODOK=drn_…"
+        );
+        assert_eq!(
+            mask_tokens("no token here, drn_ alone"),
+            "no token here, drn_ alone"
+        );
+        assert_eq!(mask_tokens("xdrn_secret"), "xdrn_…");
+        assert_eq!(mask_tokens("한글drn_비밀"), "한글drn_비밀");
+    }
+
+    #[test]
+    fn run_bounded_kills_the_whole_group_on_timeout() {
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c").arg("sleep 10 & sleep 10; echo never");
+        let start = Instant::now();
+        let result = run_bounded(command, Duration::from_millis(300));
+        assert!(matches!(result, Err(RunError::TimedOut)));
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn run_output_shows_both_streams_masked() {
+        let out = RunOutput {
+            code: Some(1),
+            stdout: "saved drn_abc\n".into(),
+            stderr: "  warn\n".into(),
+        };
+        assert!(!out.ok());
+        assert_eq!(out.shown(), "saved drn_…\nwarn");
+    }
+
+    #[test]
+    fn hostname_has_no_local_suffix() {
+        let name = hostname();
+        assert!(!name.is_empty());
+        assert!(!name.ends_with(".local"));
+    }
+}

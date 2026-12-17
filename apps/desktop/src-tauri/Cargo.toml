@@ -38,6 +38,11 @@ url = "2"
 # trust store, as the webview does, so a server signed by a CA in the keychain passes the check.
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 
+# The runner commands (src/runner): the login shell from the password database, `access(W_OK)`,
+# the host name, and killing a timed-out shell's whole process group.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # `tauri::test`: the mock runtime checks the capabilities the built app gets (src/commands).
 tauri = { version = "=2.13.1", features = ["tray-icon", "dynamic-acl", "test"] }

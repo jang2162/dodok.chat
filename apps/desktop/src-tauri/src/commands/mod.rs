@@ -2,9 +2,8 @@
 //! `get_settings` and `set_settings` (capabilities/local.json); the saved server origin calls the
 //! contract commands (`REMOTE_COMMANDS`) through the capability `grant_remote` adds at run time.
 //!
-//! The runner commands `machine_info`·`runner_check`·`runner_connect`·`runner_service` come in
-//! Task 6. Their permissions exist already (build.rs), so the capability below names them all;
-//! until a command is in `invoke_handler`, calling it fails with 「command … not found」.
+//! The runner commands (`runner_check`·`runner_connect`·`runner_service`) check the page's origin
+//! again inside (`ensure_server_origin`) and refuse on Windows (`unsupported` — spec 6.4.5).
 
 mod names;
 pub mod types;
@@ -17,7 +16,10 @@ use tauri::{AppHandle, Manager, Runtime, Webview};
 use crate::shortcut::{self, SettingsView};
 use crate::window::{self, ServerOrigin};
 use crate::{notify as notifications, server, tray};
-use types::{CommandError, NotifyArgs, ServiceState};
+use types::{
+    CommandError, ConnectResult, DesktopOs, MachineInfo, NotifyArgs, RunnerCheck,
+    RunnerServiceResult, ServiceAction, ServiceState,
+};
 
 /// The identifier of the run-time capability for the server origin.
 pub const SERVER_CAPABILITY: &str = "server";
@@ -176,6 +178,113 @@ pub fn tray_update<R: Runtime>(app: AppHandle<R>, unread: i64, runner: Option<Se
     tray::update(&app, unread, runner);
 }
 
+/// The computer's name (the runner token label) and OS, and whether it can connect a runner.
+#[tauri::command]
+pub fn machine_info<R: Runtime>(app: AppHandle<R>) -> MachineInfo {
+    #[cfg(unix)]
+    let hostname = crate::runner::hostname();
+    #[cfg(not(unix))]
+    let hostname = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "this-computer".into());
+    MachineInfo {
+        hostname,
+        os: DesktopOs::current(),
+        app_version: app.package_info().version.to_string(),
+        runner_supported: cfg!(unix),
+    }
+}
+
+/// Runs `work` off the main thread (the login shells, npm and the runner take seconds).
+#[cfg(unix)]
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| CommandError::failed(e.to_string()))?
+}
+
+#[cfg(not(unix))]
+fn windows_unsupported() -> CommandError {
+    CommandError::unsupported("Windows 에서 러너 연결은 지원 예정입니다")
+}
+
+/// The checks before connecting (spec 6.4.1): node, npm, Claude Code and the runner config at
+/// `config_path` (default `~/.dodok-runner/config.json`).
+#[tauri::command]
+pub async fn runner_check<R: Runtime>(
+    webview: Webview<R>,
+    config_path: Option<String>,
+) -> Result<RunnerCheck, CommandError> {
+    let saved = ensure_server_origin(&webview)?;
+    #[cfg(unix)]
+    return blocking(move || crate::runner::check(&saved, config_path.as_deref())).await;
+    #[cfg(not(unix))]
+    {
+        let _ = (saved, config_path);
+        Err(windows_unsupported())
+    }
+}
+
+/// Connects this computer as a runner of the saved server with `token` (spec 6.4.2). The steps'
+/// outputs come back with tokens hidden; a failed step ends it. An existing config is refused
+/// unless `replace`.
+#[tauri::command]
+pub async fn runner_connect<R: Runtime>(
+    webview: Webview<R>,
+    token: String,
+    config_path: Option<String>,
+    version: Option<String>,
+    replace: Option<bool>,
+) -> Result<ConnectResult, CommandError> {
+    let saved = ensure_server_origin(&webview)?;
+    let args = types::RunnerConnectArgs {
+        token,
+        config_path,
+        version,
+        replace: replace.unwrap_or(false),
+    };
+    #[cfg(unix)]
+    return blocking(move || {
+        crate::runner::connect::validate(&args)?;
+        let home = crate::runner::home_dir()?;
+        let config =
+            crate::runner::config::resolve_config_path(args.config_path.as_deref(), &home)?;
+        let mut tools = crate::runner::find_tools(&home);
+        crate::runner::connect::run(&mut tools, &saved, &config, &args)
+    })
+    .await;
+    #[cfg(not(unix))]
+    {
+        let _ = (saved, args);
+        Err(windows_unsupported())
+    }
+}
+
+/// The service of the runner config at `config_path`: its state, or `install` (an existing
+/// config, no new token — 「이 서버인데 서비스가 없을 때」), `restart`, the last log lines.
+#[tauri::command]
+pub async fn runner_service<R: Runtime>(
+    webview: Webview<R>,
+    action: ServiceAction,
+    config_path: Option<String>,
+) -> Result<RunnerServiceResult, CommandError> {
+    let saved = ensure_server_origin(&webview)?;
+    let _ = saved;
+    #[cfg(unix)]
+    return blocking(move || {
+        let home = crate::runner::home_dir()?;
+        let config = crate::runner::config::resolve_config_path(config_path.as_deref(), &home)?;
+        let tools = crate::runner::find_tools(&home);
+        crate::runner::service::act(&tools, action, &config)
+    })
+    .await;
+    #[cfg(not(unix))]
+    {
+        let _ = (action, config_path);
+        Err(windows_unsupported())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,6 +421,87 @@ mod tests {
             call("set_badge", serde_json::json!({ "count": 120 })),
             Ok(())
         );
+    }
+
+    /// The runner commands pass the ACL from the server origin, then look at the page again: a
+    /// main window that moved elsewhere is refused before anything runs. Bad input is refused
+    /// before any program runs.
+    #[test]
+    fn runner_commands_check_the_page_origin_again() {
+        let server = "https://dodok.example.com";
+        let origin = ServerOrigin::default();
+        origin.set(Some(server.to_string()));
+        let app = mock_builder()
+            .manage(origin)
+            .invoke_handler(tauri::generate_handler![
+                machine_info,
+                runner_check,
+                runner_connect,
+                runner_service
+            ])
+            .build(crate::context())
+            .unwrap();
+        let main = WebviewWindowBuilder::new(&app, window::MAIN, WebviewUrl::default())
+            .build()
+            .unwrap();
+        grant_remote(app.handle(), server).unwrap();
+        let call = |cmd: &str, body: serde_json::Value| {
+            get_ipc_response(
+                &main,
+                InvokeRequest {
+                    cmd: cmd.into(),
+                    callback: CallbackFn(0),
+                    error: CallbackFn(1),
+                    url: format!("{server}/c/1").parse().unwrap(),
+                    body: InvokeBody::Json(body),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.to_string(),
+                },
+            )
+            .map(|r| r.deserialize::<serde_json::Value>().unwrap())
+            .map_err(|e| e["code"].as_str().unwrap_or_default().to_string())
+        };
+
+        main.navigate("https://evil.example.com/".parse().unwrap())
+            .unwrap();
+        let token = serde_json::json!({ "token": "drn_abc" });
+        assert_eq!(
+            call("runner_connect", token.clone()),
+            Err("origin_mismatch".into())
+        );
+        assert_eq!(
+            call("runner_check", serde_json::json!({})),
+            Err("origin_mismatch".into())
+        );
+        assert_eq!(
+            call("runner_service", serde_json::json!({ "action": "status" })),
+            Err("origin_mismatch".into())
+        );
+
+        main.navigate(format!("{server}/c/1").parse().unwrap())
+            .unwrap();
+        let expected = if cfg!(unix) {
+            "invalid_input"
+        } else {
+            "unsupported"
+        };
+        assert_eq!(
+            call(
+                "runner_connect",
+                serde_json::json!({ "token": "drn_abc", "version": "latest" })
+            ),
+            Err(expected.into())
+        );
+        assert_eq!(
+            call(
+                "runner_connect",
+                serde_json::json!({ "token": "not-a-token" })
+            ),
+            Err(expected.into())
+        );
+        let info = call("machine_info", serde_json::json!({})).unwrap();
+        assert_eq!(info["runnerSupported"], serde_json::json!(cfg!(unix)));
+        assert!(info["hostname"].as_str().is_some_and(|h| !h.is_empty()));
     }
 
     fn not_allowed(result: &Result<(), String>) -> bool {

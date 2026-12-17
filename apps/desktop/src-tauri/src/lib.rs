@@ -1,5 +1,7 @@
 pub mod commands;
 pub mod notify;
+#[cfg(unix)]
+pub mod runner;
 pub mod server;
 pub mod shortcut;
 pub mod tray;
@@ -74,6 +76,10 @@ pub fn run() {
             commands::set_badge,
             commands::notify,
             commands::tray_update,
+            commands::machine_info,
+            commands::runner_check,
+            commands::runner_connect,
+            commands::runner_service,
         ])
         .build(context())
         .expect("error while building dodok");
