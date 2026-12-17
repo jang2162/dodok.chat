@@ -7,7 +7,7 @@ import {
   RUNNER_NPM_INSTALL_TIMEOUT_MS,
   type RunnerUpdateResult,
 } from "@dodok/shared";
-import { serviceRestartCommand } from "./service";
+import { SERVICE_ENV, SERVICE_NAME_ENV, serviceRestartCommand } from "./service";
 
 // 원격 업데이트(원격 업데이트 스펙 U3) — 서버의 runner.update 에 따라 npm 레지스트리의 그 판을 이 러너가 설치된 npm 전역 자리에 깔고,
 // 같은 인자·같은 env 로 스스로 다시 띄운 뒤 끝난다. 판은 정확한 semver 만(범위·태그·경로·URL 은 npm 이 레지스트리 밖에서 받는다),
@@ -314,7 +314,12 @@ async function relaunch(
   // 서비스로 떴으면(dodok-runner service install 이 env 에 싣는다) 다시 시작을 서비스 관리자에게 맡긴다 — 분리된 자식으로 띄우면 새
   // 러너가 서비스 밖에서 돈다. 관리자가 이 프로세스에 SIGTERM 을 보내 끝내고 같은 서비스로 다시 띄우므로 여기서 끝내지 않는다(exit 0
   // 이면 관리자가 다시 띄우지 않는다)
-  const restart = serviceRestartCommand(opts.env.DODOK_RUNNER_SERVICE, opts.uid ?? process.getuid?.());
+  // 서비스 이름은 install 이 env 에 실은 자기 이름(설정 경로마다 다르다) — 없으면(이 판 전에 install 한 서비스) 옛 이름
+  const restart = serviceRestartCommand(
+    opts.env[SERVICE_ENV],
+    opts.uid ?? process.getuid?.(),
+    opts.env[SERVICE_NAME_ENV],
+  );
   if (restart) await restartByService(opts, restart, `${restart.file} ${restart.args.join(" ")}`, afterwards);
   (opts.spawn ?? nodeSpawner)(opts.execPath, entryArgs, { env: opts.env });
   (opts.exit ?? ((code: number) => process.exit(code)))(0);

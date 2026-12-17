@@ -31,6 +31,7 @@ import {
   createTerminalPrompter,
   detectClaudeForSetup,
   planCli,
+  runNonInteractiveSetup,
   runSetupWizard,
   runTokenCommand,
 } from "./setup";
@@ -50,9 +51,12 @@ const USAGE = [
   `사용법: dodok-runner [--config <경로>]  (기본 ${DEFAULT_CONFIG_PATH})`,
   "        dodok-runner --check-config [--config <경로>]  설정만 읽고 끝난다(이상 없으면 0)",
   "        dodok-runner setup [--config <경로>]  설정을 터미널에서 다시 만든다(지금 값이 기본값)",
+  "        dodok-runner setup --non-interactive --server <주소> [--config <경로>] [--replace]",
+  "                     묻지 않고 설정을 쓴다 — 토큰은 설정 옆 token 파일에 먼저 둔다(있는 설정은 --replace 로만 바꾼다)",
   "        dodok-runner token [--config <경로>]  토큰만 바꾼다(다시 발급했을 때)",
   "        dodok-runner service <install|uninstall|start|stop|restart|status|logs [-f]> [--config <경로>]",
   "                     OS 서비스(macOS launchd · Linux systemd)로 띄운다 — 터미널을 닫아도·재부팅 뒤에도 돈다",
+  "        dodok-runner service status --json [--config <경로>]  상태를 JSON 한 줄로",
   "설정 파일이 없으면 터미널에서 실행할 때 설정을 묻는다.",
 ].join("\n");
 
@@ -75,6 +79,12 @@ async function main(): Promise<void> {
         version: { type: "boolean" },
         // service logs -f — 로그를 따라간다
         follow: { type: "boolean", short: "f" },
+        // service status --json — 앱이 읽는 한 줄
+        json: { type: "boolean" },
+        // setup --non-interactive --server <주소> [--replace] — 앱이 부르는 질문 없는 설정
+        "non-interactive": { type: "boolean" },
+        server: { type: "string" },
+        replace: { type: "boolean" },
         // 원격 업데이트의 새 판 검사(self-update.ts CHECK_CONFIG_FLAG) — 설정만 읽고 0/1 로 끝난다
         "check-config": { type: "boolean" },
       },
@@ -102,6 +112,10 @@ async function main(): Promise<void> {
     help: args.help,
     version: args.version,
     follow: args.follow,
+    json: args.json,
+    nonInteractive: args["non-interactive"],
+    server: args.server,
+    replace: args.replace,
     configExists: existsSync(configPath),
     interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
   });
@@ -127,10 +141,19 @@ async function main(): Promise<void> {
     process.exit(
       await runServiceCommand(
         plan.action,
-        { configPath, follow: plan.follow },
+        { configPath, follow: plan.follow, json: plan.json === true },
         nodeServiceDeps({ home, env: process.env, argv: process.argv }),
       ),
     );
+  }
+  if (plan.kind === "setup-noninteractive") {
+    const result = runNonInteractiveSetup({ configPath, home, server: plan.server, replace: plan.replace });
+    if (result.status === "error") {
+      console.error(`dodok-runner: ${result.message}`);
+      process.exit(1);
+    }
+    console.log(`저장했습니다: ${configPath}`);
+    return;
   }
   if (plan.kind === "token") {
     let result;
@@ -206,6 +229,7 @@ async function main(): Promise<void> {
   // 기다리지 않는다. 서비스로 뜬 러너·못 읽음(상한 3초)이면 serviceHint 가 null 이다
   void serviceHint(nodeServiceDeps({ home, env: process.env, argv: process.argv }), {
     env: process.env,
+    configPath,
   }).then((hint) => {
     if (hint) logger[hint.level](`dodok-runner: ${hint.text}`);
   });
