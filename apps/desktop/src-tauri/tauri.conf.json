@@ -25,7 +25,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFQzc1NTA2MDBCN0UzRTYKUldUbTQ3Y0FCbFhITHBSb2RyUmlRK0c3SWxBdHlPT2pwc0o0TWZLaXNCWHJVZTFhNzRtOE1ueDMK",
       "endpoints": ["https://github.com/jang2162/dodok.chat/releases/download/desktop-latest/latest.json"],
       "requireSignedVersion": true
     },
