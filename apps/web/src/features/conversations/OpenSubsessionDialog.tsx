@@ -36,6 +36,7 @@ import {
 import { FieldError } from "@/ui/field-error";
 import { Input } from "@/ui/input";
 import { Textarea } from "@/ui/textarea";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { useSessionInvitedAgents } from "./invitedAgents";
 import { useOpenSubsessions } from "./mutations";
 
@@ -274,20 +275,21 @@ export function OpenSubsessionButton({
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button
-        ref={opener}
-        type="button"
-        aria-label="서브세션 열기"
-        title="서브세션 열기"
-        data-slot="open-subsession"
-        onClick={() => setOpen(true)}
-        className={cn(
-          "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-100",
-          className,
-        )}
-      >
-        <GitBranchPlusIcon className="size-4" aria-hidden />
-      </button>
+      <IconTooltip label="서브세션 열기">
+        <button
+          ref={opener}
+          type="button"
+          aria-label="서브세션 열기"
+          data-slot="open-subsession"
+          onClick={() => setOpen(true)}
+          className={cn(
+            "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-100",
+            className,
+          )}
+        >
+          <GitBranchPlusIcon className="size-4" aria-hidden />
+        </button>
+      </IconTooltip>
       {open && (
         <OpenSubsessionDialog
           channelId={message.channelId}

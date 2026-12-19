@@ -25,6 +25,7 @@ import {
   ME,
   adapterStatusBody,
   channelOf,
+  conversationOf,
   json,
   renderRoute,
   shellGet,
@@ -442,6 +443,7 @@ describe("AppShell", () => {
         const m = /^\/api\/v1\/channels\/([^/]+)$/.exec(url);
         const channel = channels.find((c) => c.id === m?.[1]);
         if (channel) return json(200, { channel });
+        if (url === "/api/v1/conversations/a") return json(200, { conversation: conversationOf("a") });
         return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
       }),
     );
@@ -474,6 +476,20 @@ describe("AppShell", () => {
     expect(await within(nav).findByRole("link", { name: /random/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "설정" })).toHaveAttribute("href", "/settings");
     expect(screen.queryByRole("button", { name: "채널 목록 열기" })).not.toBeInTheDocument();
+  });
+
+  it("채널 머리의 아이콘 단추에 올리면 이름이 뜬다", async () => {
+    stubChannels();
+    renderRoute("/c/a");
+    const header = await screen.findByTestId("channel-header");
+    await within(header).findByRole("button", { name: "세션 닫기" });
+    for (const name of ["세션 목록", "새 세션", "세션 닫기", "파일", "채널 설정"]) {
+      const target = within(header).getByLabelText(name);
+      await userEvent.hover(target);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(name);
+      expect(target).not.toHaveAttribute("title");
+      await userEvent.unhover(target);
+    }
   });
 
   it("좁은 화면은 사이드바를 시트로 접는다 — 헤더 메뉴 버튼으로 열고, 링크를 누르면 닫힌다", async () => {

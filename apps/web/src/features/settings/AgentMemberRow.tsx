@@ -12,6 +12,7 @@ import { Button } from "@/ui/button";
 import { Label } from "@/ui/label";
 import { Switch } from "@/ui/switch";
 import { Textarea } from "@/ui/textarea";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { type AutoRespondStep, autoRespondPlan } from "./autoRespond";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { usePatchMember, useRemoveMember } from "./mutations";
@@ -64,14 +65,16 @@ export function AgentMemberRow({
     <li className="flex flex-col gap-3 rounded-lg border bg-card p-3">
       <div className="flex items-start gap-2">
         {openProfile ? (
-          <button
-            type="button"
-            aria-label={`${agent.name} 프로필`}
-            onClick={() => openProfile({ kind: "agent", id: agent.id })}
-            className="rounded-full"
-          >
-            <DmAgentAvatar agent={agent} />
-          </button>
+          <IconTooltip label={`${agent.name} 프로필`}>
+            <button
+              type="button"
+              aria-label={`${agent.name} 프로필`}
+              onClick={() => openProfile({ kind: "agent", id: agent.id })}
+              className="rounded-full"
+            >
+              <DmAgentAvatar agent={agent} />
+            </button>
+          </IconTooltip>
         ) : (
           <DmAgentAvatar agent={agent} />
         )}

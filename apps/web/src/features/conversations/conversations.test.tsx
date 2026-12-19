@@ -537,6 +537,8 @@ describe("세션 목록 칸", () => {
     // 다른 부모는 접혀 있고 아직 받지 않았다 — 펼치면 그때 parentId 로 받는다
     const other = within(list).getByRole("button", { name: "「다른 세션」의 서브세션 1개" });
     expect(other).toHaveAttribute("aria-expanded", "false");
+    await userEvent.hover(other);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("「다른 세션」의 서브세션 1개");
     const childGets = () => server.calls.filter((c) => c.url.includes(`parentId=${B}`)).length;
     expect(childGets()).toBe(0);
     await userEvent.click(other);

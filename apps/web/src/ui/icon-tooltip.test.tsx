@@ -6,6 +6,7 @@ import { Button } from "./button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
 import { ICON_TOOLTIP_DELAY_MS, IconTooltip } from "./icon-tooltip";
+import { Sheet, SheetContent, SheetTitle } from "./sheet";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip";
 
 const tip = () => screen.queryByRole("tooltip");
@@ -268,6 +269,26 @@ describe("초점", () => {
   );
 });
 
+describe("닫기 단추", () => {
+  it.each([
+    ["대화상자", Dialog, DialogContent, DialogTitle],
+    ["시트", Sheet, SheetContent, SheetTitle],
+  ] as const)("%s 의 닫기에 올리면 「닫기」가 뜬다", (_, Root, Content, Title) => {
+    render(
+      <Root defaultOpen>
+        <Content aria-describedby={undefined}>
+          <Title>제목</Title>
+        </Content>
+      </Root>,
+    );
+    const close = screen.getByRole("button", { name: "닫기" });
+    hover(close);
+    wait(300);
+    expect(tip()).toHaveTextContent("닫기");
+    expect(close).not.toHaveAttribute("aria-describedby");
+  });
+});
+
 describe("누르기", () => {
   it("누르면 사라지고 그대로 있으면 다시 뜨지 않는다", () => {
     render(<Button size="icon" aria-label="파일" />);
@@ -415,6 +436,30 @@ describe("Esc 와 여는 단추", () => {
     fireEvent.click(button);
     expect(button).toHaveAttribute("data-state", "open");
     expect(button).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("메뉴의 Trigger 를 바깥에서 감싸도 열린 상태가 산다", async () => {
+    const u = realUser();
+    render(
+      <DropdownMenu>
+        <IconTooltip label="더보기">
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="더보기" />
+          </DropdownMenuTrigger>
+        </IconTooltip>
+        <DropdownMenuContent>
+          <DropdownMenuItem>하나</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+    await u.tab();
+    expect(tip()).toHaveTextContent("더보기");
+    await u.keyboard("{Enter}");
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "더보기", hidden: true });
+    expect(button).toHaveAttribute("data-state", "open");
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(tip()).toBeNull();
   });
 
   it("메뉴를 여는 단추는 열린 상태를 그대로 알리고 툴팁은 사라진다", async () => {

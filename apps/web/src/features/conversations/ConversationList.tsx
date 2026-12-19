@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { useConversationUnread } from "@/features/reads/useUnread";
 import { forgetConversations } from "./cache";
 import { DATE_GROUP_LABEL, groupByDate, useToday } from "./dateGroups";
@@ -344,15 +345,17 @@ function useSubsessionFolds(conversationId: string): Folds {
 function FoldButton({ conversation, folds }: { conversation: Conversation; folds: Folds }) {
   const open = folds.expanded(conversation.id);
   return (
-    <button
-      type="button"
-      aria-expanded={open}
-      aria-label={`「${conversation.title}」의 서브세션 ${conversation.subsessionCount ?? 0}개`}
-      onClick={() => folds.toggle(conversation.id)}
-      className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-    >
-      {open ? <ChevronDownIcon className="size-3.5" /> : <ChevronRightIcon className="size-3.5" />}
-    </button>
+    <IconTooltip label={`「${conversation.title}」의 서브세션 ${conversation.subsessionCount ?? 0}개`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`「${conversation.title}」의 서브세션 ${conversation.subsessionCount ?? 0}개`}
+        onClick={() => folds.toggle(conversation.id)}
+        className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        {open ? <ChevronDownIcon className="size-3.5" /> : <ChevronRightIcon className="size-3.5" />}
+      </button>
+    </IconTooltip>
   );
 }
 

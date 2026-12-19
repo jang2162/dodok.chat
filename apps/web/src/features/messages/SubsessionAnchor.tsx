@@ -5,6 +5,7 @@ import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { useAgents } from "@/api/queries";
 import { useSubsessions } from "@/features/conversations/queries";
 import { SubsessionStateDot } from "@/features/conversations/SubsessionHeader";
+import { IconTooltip } from "@/ui/icon-tooltip";
 
 /**
  * 서브세션이 있는 세션의 id — 세션 화면(ChannelPage)이 그 세션의 `subsessionCount` 를 보고 내려 준다. 사람이 연 앵커 글은 시스템 글이라
@@ -62,14 +63,16 @@ export function SubsessionAnchor({ message, children }: { message: Message; chil
               <span className="shrink-0 font-medium">@{handle ?? "?"}</span>
               <span className="min-w-0 flex-1 truncate">{withoutHandleHead(c.title, handle)}</span>
               {c.subsession && <SubsessionStateDot state={c.subsession.state} label />}
-              <Link
-                to="/c/$channelId/s/$conversationId"
-                params={{ channelId: c.channelId, conversationId: c.id }}
-                aria-label={`「${c.title}」 서브세션으로 가기`}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <ArrowRightIcon aria-hidden className="size-3.5" />
-              </Link>
+              <IconTooltip label={`「${c.title}」 서브세션으로 가기`}>
+                <Link
+                  to="/c/$channelId/s/$conversationId"
+                  params={{ channelId: c.channelId, conversationId: c.id }}
+                  aria-label={`「${c.title}」 서브세션으로 가기`}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                >
+                  <ArrowRightIcon aria-hidden className="size-3.5" />
+                </Link>
+              </IconTooltip>
             </li>
           );
         })}

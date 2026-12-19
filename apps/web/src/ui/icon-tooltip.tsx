@@ -1,5 +1,7 @@
 import {
+  type ComponentProps,
   type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
   cloneElement,
   useEffect,
@@ -8,7 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Tooltip as TooltipPrimitive } from "radix-ui";
+import { Slot, Tooltip as TooltipPrimitive } from "radix-ui";
 import { flushSync } from "react-dom";
 import { focusMovedByKeyboard } from "./lastInput";
 import { Tooltip, TooltipContent, TooltipProvider, useHasTooltipProvider } from "./tooltip";
@@ -50,6 +52,18 @@ export function IconTooltip({
     </LabelTooltip>
   );
   return hasProvider ? tooltip : <TooltipProvider>{tooltip}</TooltipProvider>;
+}
+
+/**
+ * Radix 가 단추에 얹는 자기 열림 상태와 설명을 뗀다 — 감싼 것이 메뉴·팝오버의 Trigger 면 그쪽의 `data-state` 를 이겨
+ * 열린 모양이 죽는다. 값을 undefined 로 주는 것으로는 안 된다(그 undefined 가 이긴다)
+ */
+function Untouched({
+  "data-state": _state,
+  "aria-describedby": _describedBy,
+  ...props
+}: ComponentProps<typeof Slot.Root> & { "data-state"?: string }) {
+  return <Slot.Root {...props} />;
 }
 
 function LabelTooltip({
@@ -100,6 +114,10 @@ function LabelTooltip({
   const dismiss = () => {
     if (shown) closeTooltips();
   };
+  // 클릭이 아니라 키에서 닫는다 — 받은 onClick 으로 제 동작을 덮어쓰는 단추(Streamdown)가 있어 클릭에 기대지 않는다
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (e.key === "Enter" || e.key === " ") dismiss();
+  };
   const onFocus = (e: FocusEvent) => {
     // 메뉴·대화상자를 닫아 돌아온 초점, 대화상자가 열리며 온 초점, 클릭으로 간 초점. Radix 는 preventDefault 를 보고 열지 않는다
     if (focusMovedByKeyboard()) setPressed(false);
@@ -109,12 +127,10 @@ function LabelTooltip({
 
   return (
     <Tooltip open={open} onOpenChange={setOpen} delayDuration={ICON_TOOLTIP_DELAY_MS} disableHoverableContent>
-      {/* `TooltipTrigger` 가 아닌 것은 그 data-slot 을, undefined 둘은 Radix 의 data-state·설명을 단추에 얹지 않으려는 것이다 */}
+      {/* ui 의 `TooltipTrigger` 는 data-slot 까지 얹는다 */}
       <TooltipPrimitive.Trigger
         asChild
         ref={trigger}
-        data-state={undefined}
-        aria-describedby={undefined}
         onFocus={onFocus}
         onPointerMove={(e) => {
           if (disabled) e.preventDefault();
@@ -124,11 +140,13 @@ function LabelTooltip({
           setPressed(true);
         }}
         onPointerLeave={() => setPressed(false)}
-        onClick={dismiss}
+        onKeyDown={onKeyDown}
       >
-        {describes && !child.props["aria-describedby"]
-          ? cloneElement(child, { "aria-describedby": id })
-          : child}
+        <Untouched>
+          {describes && !child.props["aria-describedby"]
+            ? cloneElement(child, { "aria-describedby": id })
+            : child}
+        </Untouched>
       </TooltipPrimitive.Trigger>
       {/* 닫히는 애니메이션 없이 곧바로 뗀다 — 메뉴를 열거나 화면을 옮긴 뒤까지 남지 않게 */}
       {shown && (

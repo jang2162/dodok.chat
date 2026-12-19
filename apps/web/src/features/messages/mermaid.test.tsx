@@ -657,7 +657,11 @@ describe("MermaidBlock", () => {
     expect(back).toHaveFocus();
     await user.click(back);
     expect(screen.getByRole("img", { name: "다이어그램" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "코드 복사" }));
+    const copy = screen.getByRole("button", { name: "코드 복사" });
+    expect(copy).not.toHaveAttribute("title");
+    await user.hover(copy);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("코드 복사");
+    await user.click(copy);
     await expect(navigator.clipboard.readText()).resolves.toBe(FLOW);
   });
 

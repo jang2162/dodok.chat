@@ -19,6 +19,7 @@ import { IdentityAvatar } from "@/ui/identity-avatar";
 import { Input } from "@/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/ui/sheet";
+import { IconTooltip } from "@/ui/icon-tooltip";
 
 /** 머리 단추에 보이는 얼굴 수 */
 export const MAX_FACES = 3;
@@ -353,7 +354,6 @@ export function ParticipantsButton({
       }}
       type="button"
       aria-label={label}
-      title={label}
       className={cn(
         "flex shrink-0 items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
         narrow && "min-h-11",
@@ -380,7 +380,9 @@ export function ParticipantsButton({
   if (narrow)
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetTrigger asChild>{trigger}</SheetTrigger>
+        <IconTooltip label={label}>
+          <SheetTrigger asChild>{trigger}</SheetTrigger>
+        </IconTooltip>
         <SheetContent
           side="bottom"
           className="max-h-[85dvh] gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
@@ -394,7 +396,9 @@ export function ParticipantsButton({
     );
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <IconTooltip label={label}>
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      </IconTooltip>
       <PopoverContent
         align="end"
         aria-labelledby={titleId}

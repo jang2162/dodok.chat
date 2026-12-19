@@ -1,4 +1,5 @@
 import {
+  type ComponentProps,
   type ReactElement,
   useCallback,
   useEffect,
@@ -9,6 +10,7 @@ import {
 } from "react";
 import { CodeBlockCopyButton, type CustomRendererProps } from "streamdown";
 import { Button } from "@/ui/button";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import {
   MermaidError,
   type MermaidFailure,
@@ -68,6 +70,11 @@ function useBlobUrl(blob: Blob | undefined) {
     };
   }, [blob]);
   return url;
+}
+
+/** 복사 단추 — Streamdown 의 것은 받은 `onClick` 으로 제 복사를 덮어쓰므로 툴팁이 얹는 것을 뗀다 */
+function CopyCode({ onClick: _onClick, ...props }: ComponentProps<typeof CodeBlockCopyButton>) {
+  return <CodeBlockCopyButton {...props} />;
 }
 
 /**
@@ -157,7 +164,9 @@ export function MermaidBlock({
           </Button>
         )}
         <div className="ml-auto flex">
-          <CodeBlockCopyButton code={code} aria-label="코드 복사" title="코드 복사" />
+          <IconTooltip label="코드 복사">
+            <CopyCode code={code} aria-label="코드 복사" title={undefined} />
+          </IconTooltip>
         </div>
       </div>
       {image && url && !showCode ? (

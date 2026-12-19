@@ -280,7 +280,10 @@ describe("여는 자리", () => {
     serve("member");
     const { router } = renderRoute(`/c/${FCH}/s/${FCH}`, withTimeline());
     const list = within(await screen.findByRole("region", { name: "메시지" }, { timeout: 5000 }));
-    await userEvent.click(await list.findByRole("button", { name: "에이다" }));
+    const name = await list.findByRole("button", { name: "에이다" });
+    await userEvent.hover(list.getByRole("button", { name: "에이다 프로필" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("에이다 프로필");
+    await userEvent.click(name);
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${FCH}/s/${FCH}/p/u/${ADA}`));
     expect(await (await panel()).findByRole("heading", { name: "에이다" })).toBeInTheDocument();
 

@@ -7,6 +7,7 @@ import { type Resolved, resolveRef } from "@/features/attachments/resolve";
 import { attachmentHref } from "@/features/attachments/url";
 import { cn } from "@/lib/utils";
 import { ATTACHMENT_MISSING, LINK_BLOCKED, Unresolved } from "./artifact";
+import { IconTooltip } from "@/ui/icon-tooltip";
 
 type Item = Extract<Block, { type: "media" }>["items"][number];
 
@@ -43,25 +44,27 @@ function MediaImage({
     );
   }
   return (
-    <button
-      type="button"
-      aria-label={`${item.alt || HTTPS_IMAGE} 크게 보기`}
-      onClick={(e) => onOpen(e.currentTarget)}
-      className={cn(
-        "block max-w-full overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        single ? "justify-self-start" : "aspect-square w-full",
-      )}
-    >
-      <img
-        src={item.url}
-        // alt 가 없으면 빈 문자열 — 보조 기술이 장식으로 건너뛴다(주소를 읽어 주지 않게)
-        alt={item.alt ?? ""}
-        referrerPolicy="no-referrer"
-        loading="lazy"
-        onError={() => setFailed(true)}
-        className={cn("object-contain", single ? "max-h-80 max-w-full" : "size-full")}
-      />
-    </button>
+    <IconTooltip label={`${item.alt || HTTPS_IMAGE} 크게 보기`}>
+      <button
+        type="button"
+        aria-label={`${item.alt || HTTPS_IMAGE} 크게 보기`}
+        onClick={(e) => onOpen(e.currentTarget)}
+        className={cn(
+          "block max-w-full overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          single ? "justify-self-start" : "aspect-square w-full",
+        )}
+      >
+        <img
+          src={item.url}
+          // alt 가 없으면 빈 문자열 — 보조 기술이 장식으로 건너뛴다(주소를 읽어 주지 않게)
+          alt={item.alt ?? ""}
+          referrerPolicy="no-referrer"
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className={cn("object-contain", single ? "max-h-80 max-w-full" : "size-full")}
+        />
+      </button>
+    </IconTooltip>
   );
 }
 

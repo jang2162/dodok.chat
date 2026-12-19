@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { useAgents, usePeople } from "@/api/queries";
 import { AvatarGroup, AvatarGroupCount } from "@/ui/avatar";
 import { IdentityAvatar } from "@/ui/identity-avatar";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { cn } from "@/lib/utils";
 import { threadRootOf } from "./queries";
 import { activeLabel, threadFaces, useThreadActiveRuns } from "./threadParticipants";
@@ -142,17 +143,18 @@ export function ReplyInThread({ message }: { message: Message }) {
   const noteOpener = useNoteThreadOpener(rootId);
   const search = useThreadOpenSearch();
   return (
-    <Link
-      to="/c/$channelId/s/$conversationId/t/$rootId"
-      params={{ channelId: message.channelId, conversationId: message.conversationId, rootId }}
-      search={search}
-      onClick={noteOpener}
-      aria-label="스레드에서 답하기"
-      title="스레드에서 답하기"
-      data-slot="reply-in-thread"
-      className="absolute top-1 right-3 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-100"
-    >
-      <MessageSquareReplyIcon className="size-4" aria-hidden />
-    </Link>
+    <IconTooltip label="스레드에서 답하기">
+      <Link
+        to="/c/$channelId/s/$conversationId/t/$rootId"
+        params={{ channelId: message.channelId, conversationId: message.conversationId, rootId }}
+        search={search}
+        onClick={noteOpener}
+        aria-label="스레드에서 답하기"
+        data-slot="reply-in-thread"
+        className="absolute top-1 right-3 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-100"
+      >
+        <MessageSquareReplyIcon className="size-4" aria-hidden />
+      </Link>
+    </IconTooltip>
   );
 }

@@ -245,6 +245,17 @@ describe("수정", () => {
     expect(screen.getByText("원래 본문")).toBeInTheDocument();
   });
 
+  it("동작 줄의 단추에 올리면 이름이 뜬다", async () => {
+    renderWithClient(<MessageItem message={msg(1, { bodyMd: "글" })} head />, client());
+    for (const name of ["더보기", "반응 추가", "스레드에서 답하기"]) {
+      const target = screen.getByLabelText(name);
+      await user.hover(target);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(name);
+      expect(target).not.toHaveAttribute("title");
+      await user.unhover(target);
+    }
+  });
+
   it("고치는 동안에는 반응·더보기·답글 단추가 편집 칸 위에 뜨지 않는다", async () => {
     renderLive(msg(1, { bodyMd: "글" }));
     expect(screen.getByRole("button", { name: "반응 추가" })).toBeInTheDocument();

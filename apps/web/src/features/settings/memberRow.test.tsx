@@ -37,6 +37,8 @@ describe("자동 응답", () => {
     stubSettingsServer({ members: members([DEV, true], [FIN]) });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await agentList();
+    await userEvent.hover(within(list).getByRole("button", { name: "FIN 봇 프로필" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("FIN 봇 프로필");
     await userEvent.click(within(list).getByRole("switch", { name: "@fin 자동 응답" }));
     const dialog = await screen.findByRole("dialog", { name: "자동 응답 바꾸기" });
     expect(dialog).toHaveTextContent("@dev 의 자동 응답을 끄고 @fin 을 켭니다");
