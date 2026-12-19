@@ -48,10 +48,11 @@ export default defineConfig({
       // 아이콘은 globPatterns 가 이미 담는다 — 매니페스트 아이콘을 따로 더하면 같은 항목이 두 번 들어간다
       includeManifestIcons: false,
       // 코드 하이라이트 조각(hl-*, 아래 chunkFileNames)은 미리 저장하지 않는다 — 코드 블록이 처음 보일 때만 받는 지연 로딩이라,
-      // 미리 저장하면 설치마다 쓰지 않을 문법까지 전부 받는다. 오프라인에서 못 받으면 코드 블록은 칠하지 않은 모양 그대로다
+      // 미리 저장하면 설치마다 쓰지 않을 문법까지 전부 받는다. 오프라인에서 못 받으면 코드 블록은 칠하지 않은 모양 그대로다.
+      // 다이어그램 조각(mmd-*)도 같다 — 오프라인에서 못 받으면 코드로 보인다
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
-        globIgnores: ["**/node_modules/**/*", "**/hl-*.js"],
+        globIgnores: ["**/node_modules/**/*", "**/hl-*.js", "**/mmd-*.js"],
       },
       // navigateFallback 은 두지 않는다 — 두면 개발 SW 가 Vite 가 변환한 dev index.html 을 미리 저장해 탐색을 가로챈다
       devOptions: { enabled: pwaDev, type: "module" },
@@ -87,6 +88,19 @@ export default defineConfig({
       },
     },
   },
+  // 하나뿐인 `?worker&url` — 다이어그램을 그리는 틀의 모듈(features/messages/mermaidDraw.ts). 실제로 워커로 돌지는 않는다.
+  // 앱과 따로 묶여 앱 조각을 하나도 부르지 않으므로, 틀에 앱 코드가 들지 않고 이름만으로 사전 저장에서 빠진다(위 globIgnores)
+  worker: {
+    format: "es",
+    rolldownOptions: {
+      output: {
+        entryFileNames: "assets/mmd-[name]-[hash].js",
+        chunkFileNames: "assets/mmd-[name]-[hash].js",
+      },
+    },
+  },
+  // 개발 서버는 틀 안의 import 를 미리 훑지 못한다 — 적어 두지 않으면 첫 다이어그램에서 페이지가 새로고침된다
+  optimizeDeps: { include: ["mermaid"] },
   server: {
     port: 5173,
     strictPort: true,
