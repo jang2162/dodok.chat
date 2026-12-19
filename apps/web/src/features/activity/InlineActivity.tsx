@@ -35,7 +35,7 @@ export function InlineActivity({
 }: {
   rows: readonly ActivityRow[] | undefined;
   summary: ActivitySummary | undefined;
-  /** 런이 아직 도는가 — 요약 줄에 진행 표시 */
+  /** 런이 아직 도는가 — 요약 줄에 진행 표시, 결과 없는 도구 줄은 도는 중 */
   live?: boolean;
   open?: boolean;
   defaultOpen?: boolean;
@@ -87,7 +87,11 @@ export function InlineActivity({
             <ol aria-label="응답 활동" className="flex flex-col">
               {rows?.map((row) => (
                 <li key={row.key}>
-                  <InlineRow row={row} approved={row.kind === "tool" && approvedTools.has(row.toolCallId)} />
+                  <InlineRow
+                    row={row}
+                    live={live}
+                    approved={row.kind === "tool" && approvedTools.has(row.toolCallId)}
+                  />
                 </li>
               ))}
             </ol>
@@ -99,12 +103,12 @@ export function InlineActivity({
 }
 
 /** 펼친 줄 하나. 도구는 활동 탭의 행을 그대로 쓰고, 나머지는 한 줄로 */
-function InlineRow({ row, approved }: { row: ActivityRow; approved: boolean }) {
+function InlineRow({ row, live, approved }: { row: ActivityRow; live: boolean; approved: boolean }) {
   switch (row.kind) {
     case "reasoning":
       return <ReasoningLine row={row} />;
     case "tool":
-      return <ToolCallRow row={row} approved={approved} />;
+      return <ToolCallRow row={row} live={live} approved={approved} />;
     case "approval":
       return (
         <p className="px-3 py-1 text-xs text-muted-foreground">

@@ -1838,6 +1838,18 @@ describe("MessageList 응답 안의 활동", () => {
     expect(eventCalls()).toBe(0);
   });
 
+  it("결과 없이 끝난 도구는 확정된 메시지에서 도는 중이 아니라 「결과 없음」", async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).includes(`/runs/${RUN}/events`)
+        ? Response.json({ events: TOOL_EVENTS.slice(0, -1) })
+        : new Response("{}", { status: 500 }),
+    );
+    setup(timelineOf([answer()]));
+    await userEvent.click(await screen.findByRole("button", { name: /^활동/ }));
+    expect(await screen.findByRole("img", { name: "결과 없음" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "실행 중" })).not.toBeInTheDocument();
+  });
+
   it("처음부터 본 런에 활동이 없었으면(바로 답한 런) 요약 줄이 없다", async () => {
     const store = useRunStore.getState();
     act(() => {

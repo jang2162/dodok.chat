@@ -149,11 +149,6 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     );
   });
 
-  it("인자만 닫히고 결과가 아직 없는 Edit(승인을 기다리는 중)은 「수정 중」", () => {
-    show("Edit", EDIT, { state: "done", ok: undefined, result: undefined });
-    expect(screen.getByRole("button", { name: "auth/session.ts 수정 중 자세히" })).toBeInTheDocument();
-  });
-
   it("성공 여부 없이 결과만 온 Edit 은 끝난 것이다", () => {
     show("Edit", EDIT, { ok: undefined });
     expect(screen.getByRole("button", { name: "auth/session.ts 수정 +2 −2 자세히" })).toBeInTheDocument();
@@ -206,5 +201,57 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     expect(pres()).toContain(args);
     expect(document.querySelector("[data-slot=tool-diff]")).toBeNull();
     expect(screen.queryByRole("button", { name: "원문 보기" })).not.toBeInTheDocument();
+  });
+});
+
+/** 러너의 TOOL_CALL_END 는 인자가 닫혔다는 뜻이라 행은 `done` 인 채 결과가 없을 수 있다 */
+describe("도구 줄의 상태 원과 글은 함께 움직인다", () => {
+  const EDIT = JSON.stringify({ file_path: "auth/session.ts", old_string: "a", new_string: "b" });
+  const ended = { state: "done", ok: undefined, result: undefined } as const;
+  const ui = (live: boolean, over: Parameters<typeof tool>[1]) => (
+    <InlineActivity defaultOpen live={live} rows={[tool(1, over)]} summary={{ reasoning: false, tools: 1 }} />
+  );
+  const icons = () => screen.getAllByRole("img").map((el) => el.getAttribute("aria-label"));
+
+  it.each([
+    ["도는 런", true, ended, "실행 중", "auth/session.ts 수정 중"],
+    [
+      "도는 런, 인자도 아직 안 닫힘",
+      true,
+      { ...ended, state: "running" },
+      "실행 중",
+      "auth/session.ts 수정 중",
+    ],
+    ["끝난 런", false, ended, "결과 없음", "auth/session.ts 수정 · 결과 없음"],
+    [
+      "끝난 런, 인자도 안 닫힘",
+      false,
+      { ...ended, state: "running" },
+      "결과 없음",
+      "auth/session.ts 수정 · 결과 없음",
+    ],
+    ["결과가 온 도는 런", true, {}, "완료", "auth/session.ts 수정 +1 −1"],
+    ["결과가 온 끝난 런", false, {}, "완료", "auth/session.ts 수정 +1 −1"],
+    ["실패", false, { ok: false }, "실패", "auth/session.ts 수정 실패"],
+  ] as const)("%s", (_why, live, over, icon, label) => {
+    const { unmount } = render(ui(live, { name: "Edit", args: EDIT, ...over }));
+    expect(icons()).toEqual([icon]);
+    expect(screen.getByRole("button", { name: `${label} 자세히` })).toBeInTheDocument();
+    unmount();
+
+    // 모르는 도구도 원은 같다 — 글은 이름과 인자 요약 그대로
+    render(ui(live, { name: "lookup", args: '{"id":"7"}', ...over }));
+    expect(icons()).toEqual([icon]);
+    expect(screen.getByRole("button", { name: "lookup 자세히" })).toHaveTextContent(/^lookupid=7$/);
+  });
+
+  it("돌던 런이 결과 없이 끝나면 「수정 중」이 「결과 없음」으로 바뀐다", () => {
+    const { rerender } = render(ui(true, { name: "Edit", args: EDIT, ...ended }));
+    expect(icons()).toEqual(["실행 중"]);
+    rerender(ui(false, { name: "Edit", args: EDIT, ...ended }));
+    expect(icons()).toEqual(["결과 없음"]);
+    expect(
+      screen.getByRole("button", { name: "auth/session.ts 수정 · 결과 없음 자세히" }),
+    ).toBeInTheDocument();
   });
 });

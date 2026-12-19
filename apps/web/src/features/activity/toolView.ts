@@ -77,9 +77,28 @@ export function shortPath(path: string): string {
   );
 }
 
+/** 도구 호출의 결말 — 줄의 상태 원과 글이 함께 쓴다. `missing` 은 결과 없이 런이 끝난 것 */
+export type ToolOutcome = "running" | "done" | "failed" | "missing";
+
+/**
+ * 끝남은 `row.state` 가 아니라 결과로 정한다 — Claude 러너의 `TOOL_CALL_END` 는 입력 블록이 닫힌 것뿐이고,
+ * 도구는 그 뒤에 승인을 기다리거나 돈다(ADR 0007)
+ */
+export function toolOutcome(row: Pick<ToolRow, "ok" | "result">, live: boolean): ToolOutcome {
+  if (row.ok === false) return "failed";
+  if (row.ok !== undefined || row.result !== undefined) return "done";
+  return live ? "running" : "missing";
+}
+
+const UNFINISHED: Partial<Record<ToolOutcome, string>> = {
+  running: " 중",
+  failed: " 실패",
+  missing: " · 결과 없음",
+};
+
 /** 줄에 적는 말. 줄 수는 끝난 호출에만 적는다 — 도는 중이거나 실패한 수정이 바뀐 것처럼 읽히지 않게 */
-export function toolLabel(view: ToolView, row: Pick<ToolRow, "state" | "ok">): string {
-  const unfinished = row.ok === false ? " 실패" : row.state === "running" ? " 중" : undefined;
+export function toolLabel(view: ToolView, outcome: ToolOutcome): string {
+  const unfinished = UNFINISHED[outcome];
   switch (view.kind) {
     case "edit":
       return `${shortPath(view.path)} 수정${unfinished ?? editSize(view.edits)}`;

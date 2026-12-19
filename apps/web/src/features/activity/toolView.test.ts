@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseToolView, shortPath, toolLabel } from "./toolView";
+import { parseToolView, shortPath, toolLabel, toolOutcome } from "./toolView";
 
 const PATH = "/home/me/src/dodok/auth/session.ts";
 const parse = (name: string, args: unknown) => parseToolView(name, JSON.stringify(args));
@@ -82,14 +82,24 @@ it.each([
   expect(shortPath(path)).toBe(short);
 });
 
+it.each([
+  ["성공", { ok: true, result: "ok" }, "done", "done"],
+  ["실패", { ok: false, result: "거절됨" }, "failed", "failed"],
+  ["글 없이 실패만", { ok: false }, "failed", "failed"],
+  ["성공 여부 없이 결과만", { result: "" }, "done", "done"],
+  ["결과 글 없이 성공만", { ok: true }, "done", "done"],
+  ["둘 다 없음", {}, "running", "missing"],
+] as const)("toolOutcome — %s", (_why, row, live, ended) => {
+  expect(toolOutcome(row, true)).toBe(live);
+  expect(toolOutcome(row, false)).toBe(ended);
+});
+
 describe("toolLabel", () => {
-  const done = { state: "done", ok: true } as const;
-  const running = { state: "running" } as const;
-  const failed = { state: "done", ok: false } as const;
-  const label = (name: string, args: unknown, row: Parameters<typeof toolLabel>[1] = done) => {
+  const [done, running, failed, missing] = ["done", "running", "failed", "missing"] as const;
+  const label = (name: string, args: unknown, outcome: Parameters<typeof toolLabel>[1] = done) => {
     const view = parse(name, args);
     if (!view) throw new Error(`${name} 을 풀지 못했다`);
-    return toolLabel(view, row);
+    return toolLabel(view, outcome);
   };
   const edit = { file_path: PATH, old_string: "a\nb\nc\nd", new_string: "a\nB\nC\nd" };
   const content = Array.from({ length: 48 }, (_, i) => `줄 ${i}`).join("\n") + "\n";
@@ -110,11 +120,18 @@ describe("toolLabel", () => {
     ["Edit", { ...edit, file_path: "README.md" }, failed, "README.md 수정 실패"],
     ["Read", { file_path: PATH }, running, "auth/session.ts 읽기 중"],
     ["Read", { file_path: PATH }, failed, "auth/session.ts 읽기 실패"],
+    ["Edit", edit, missing, "auth/session.ts 수정 · 결과 없음"],
+    ["Edit", { ...edit, replace_all: true }, missing, "auth/session.ts 수정 · 결과 없음"],
+    ["Write", { file_path: PATH, content }, missing, "auth/session.ts 쓰기 · 결과 없음"],
+    ["Read", { file_path: PATH }, missing, "auth/session.ts 읽기 · 결과 없음"],
+    // 명령과 찾기는 상태를 글에 섞지 않는다 — 상태 원이 말한다
+    ["Bash", { command: "pnpm test" }, missing, "pnpm test"],
+    ["Grep", { pattern: "TODO" }, missing, '"TODO" 찾기'],
     ["Bash", { command: "pnpm test \\\n  --run" }, done, "pnpm test \\ --run"],
     ["Grep", { pattern: "TODO" }, done, '"TODO" 찾기'],
     ["Glob", { pattern: "**/*.ts" }, done, '"**/*.ts" 찾기'],
-  ])("%s %j %j", (name, args, row, text) => {
-    expect(label(name, args, row)).toBe(text);
+  ])("%s %j %j", (name, args, outcome, text) => {
+    expect(label(name, args, outcome)).toBe(text);
   });
 
   it("MultiEdit 의 줄 수는 수정마다 센 것을 더한다", () => {

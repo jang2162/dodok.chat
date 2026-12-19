@@ -1,10 +1,10 @@
-import { CheckIcon, ChevronRightIcon, LoaderIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, LoaderIcon, MinusIcon, XIcon } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { isTruncated, type ToolRow } from "./timeline";
 import { ToolDiff } from "./ToolDiff";
-import { parseToolView, type ToolView, toolLabel } from "./toolView";
+import { parseToolView, type ToolOutcome, type ToolView, toolLabel, toolOutcome } from "./toolView";
 
 /** 잘린 인자·결과에 붙는 한 줄(Gateway 가 380자 초과분을 잘라 준다 — 설계 5.2) */
 export const TRUNCATED_NOTE = "잘렸습니다";
@@ -58,16 +58,16 @@ function fullText(view: ToolView): string | undefined {
  * 이름과 요약 대신 사람이 읽는 말 하나를 보인다. **줄 전체가 펼침 단추**이고
  * 펼치면 인자·결과가 `<pre>` 로 보인다(접힘이 기본) — 수정·쓰기는 인자 자리에 바뀐 내용, 원문은 「원문 보기」 안. 인자도 결과도 없으면 펼칠 것이 없어 단추가 아니다.
  * 승인을 요구한 툴이면 「승인」 표시가 붙는다(Ruling 2 의 이음 — 열쇠는 승인 레코드의 `toolCallId`).
+ * `live` 는 런이 아직 도는가 — 결과 없는 도구가 도는 중인지, 결과 없이 끝났는지를 가른다.
  * 상태 원은 단추 밖이다 — 단추의 이름(「<도구나 요약> 자세히」)이 자식 그림을 덮어 상태가 안 읽히지 않게
  */
-export function ToolCallRow({ row, approved }: { row: ToolRow; approved?: boolean }) {
+export function ToolCallRow({ row, live, approved }: { row: ToolRow; live: boolean; approved?: boolean }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const chipId = useId();
   const view = useMemo(() => parseToolView(row.name, row.args), [row.name, row.args]);
-  // 러너는 인자가 닫히면 TOOL_CALL_END 를 보낸다(행은 done) — 승인을 기다리거나 도는 중인 수정이 끝난 것으로 읽히지 않게 결과를 본다
-  const state = row.ok === undefined && row.result === undefined ? "running" : row.state;
-  const label = useMemo(() => view && toolLabel(view, { state, ok: row.ok }), [view, state, row.ok]);
+  const outcome = toolOutcome(row, live);
+  const label = useMemo(() => view && toolLabel(view, outcome), [view, outcome]);
   const truncated = isTruncated(row.args) || isTruncated(row.result);
   const foldable = row.args !== undefined || row.result !== undefined;
 
@@ -112,7 +112,7 @@ export function ToolCallRow({ row, approved }: { row: ToolRow; approved?: boolea
     <div data-slot="tool-row" className="flex flex-col gap-1 px-3 py-1.5">
       <div className="flex items-center gap-2">
         <RowMarker>
-          <StateIcon row={row} />
+          <StateIcon outcome={outcome} />
         </RowMarker>
         {foldable ? (
           <button
@@ -198,18 +198,25 @@ function RawArgs({ args }: { args: string | undefined }) {
   );
 }
 
-function StateIcon({ row }: { row: ToolRow }) {
-  if (row.state === "running")
-    return (
-      <LoaderIcon
-        role="img"
-        aria-label="실행 중"
-        className="size-3 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
-      />
-    );
-  if (row.ok === false)
-    return <XIcon role="img" aria-label="실패" className="size-3 shrink-0 text-destructive" />;
-  return <CheckIcon role="img" aria-label="완료" className="size-3 shrink-0 text-success" />;
+function StateIcon({ outcome }: { outcome: ToolOutcome }) {
+  switch (outcome) {
+    case "running":
+      return (
+        <LoaderIcon
+          role="img"
+          aria-label="실행 중"
+          className="size-3 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+        />
+      );
+    case "failed":
+      return <XIcon role="img" aria-label="실패" className="size-3 shrink-0 text-destructive" />;
+    case "missing":
+      return (
+        <MinusIcon role="img" aria-label="결과 없음" className="size-3 shrink-0 text-muted-foreground" />
+      );
+    case "done":
+      return <CheckIcon role="img" aria-label="완료" className="size-3 shrink-0 text-success" />;
+  }
 }
 
 /** 1초 미만은 ms, 그 위는 초 한 자리 */
