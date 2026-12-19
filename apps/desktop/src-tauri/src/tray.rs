@@ -17,10 +17,10 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, Runtime, Url};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_updater::{Error as UpdateError, Update, UpdaterExt};
 
 use crate::commands::types::ServiceState;
-use crate::window;
+use crate::{shortcut, window};
 
 const TRAY_ID: &str = "dodok";
 
@@ -329,7 +329,7 @@ async fn find_update_at<R: Runtime>(
     app: &AppHandle<R>,
     endpoint: Option<Url>,
     stall: Duration,
-) -> Result<Option<Update>, String> {
+) -> Result<Option<Update>, UpdateError> {
     let mut builder = app
         .updater_builder()
         .timeout(UPDATE_CHECK_TIMEOUT)
@@ -339,20 +339,71 @@ async fn find_update_at<R: Runtime>(
                 .read_timeout(stall)
         });
     if let Some(endpoint) = endpoint {
-        builder = builder
-            .endpoints(vec![endpoint])
-            .map_err(|e| e.to_string())?;
+        builder = builder.endpoints(vec![endpoint])?;
     }
-    builder
-        .build()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| e.to_string())
+    builder.build()?.check().await
 }
 
-async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, String> {
+async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, UpdateError> {
     find_update_at(app, None, UPDATE_STALL_TIMEOUT).await
+}
+
+/// What the person can do about a failed check, download or install. The error's own words go to
+/// the log only (`log_update_error`).
+pub fn update_failure_hint(error: &UpdateError) -> &'static str {
+    use std::io::ErrorKind;
+    match error {
+        UpdateError::ReleaseNotFound => {
+            "업데이트 정보를 찾지 못했습니다. 릴리스 페이지(github.com/jang2162/dodok.chat/releases)에서 직접 받을 수 있습니다."
+        }
+        UpdateError::Minisign(_)
+        | UpdateError::Base64(_)
+        | UpdateError::SignatureUtf8(_)
+        | UpdateError::SignedVersionMismatch { .. }
+        | UpdateError::MissingSignedVersion => {
+            "받은 파일의 서명이 맞지 않아 설치하지 않았습니다. 지금 판은 그대로 쓸 수 있습니다."
+        }
+        UpdateError::TargetNotFound(_)
+        | UpdateError::TargetsNotFound(_)
+        | UpdateError::UnsupportedArch
+        | UpdateError::UnsupportedOs => "이 컴퓨터에 맞는 업데이트 파일이 없습니다.",
+        // A quarantined app opened from the disk image or 「다운로드」 runs on a read-only mount.
+        UpdateError::TempDirNotOnSameMountPoint => MOVE_APP_HINT,
+        UpdateError::Io(e) if e.kind() == ErrorKind::ReadOnlyFilesystem => MOVE_APP_HINT,
+        UpdateError::Io(e) if e.kind() == ErrorKind::PermissionDenied => {
+            "앱 파일을 바꿀 권한이 없습니다. 앱을 설치한 계정으로 다시 시도하세요."
+        }
+        UpdateError::Io(e) if e.kind() == ErrorKind::StorageFull => {
+            "디스크 공간이 모자랍니다. 공간을 비우고 다시 시도하세요."
+        }
+        UpdateError::PreviousAppNotRestored(_) => {
+            "앱 파일을 되돌리지 못했습니다. 릴리스 페이지(github.com/jang2162/dodok.chat/releases)에서 받아 다시 설치하세요."
+        }
+        UpdateError::AuthenticationFailed => "관리자 확인이 취소됐습니다. 다시 시도하세요.",
+        UpdateError::Reqwest(_) | UpdateError::Network(_) => {
+            "네트워크를 확인하고 다시 시도하세요."
+        }
+        _ => "잠시 뒤 다시 시도하세요.",
+    }
+}
+
+const MOVE_APP_HINT: &str = "앱을 「응용 프로그램」 폴더로 옮겨 다시 연 뒤 시도하세요.";
+
+/// The error as it goes to the log. Paths can carry the person's account name, so file errors
+/// are named by kind only.
+fn update_error_for_log(error: &UpdateError) -> String {
+    match error {
+        UpdateError::Io(e) => format!("file error ({:?})", e.kind()),
+        UpdateError::PreviousAppNotRestored(_) => "previous app not restored".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn log_update_error(step: &str, error: &UpdateError) {
+    eprintln!(
+        "dodok: update {step} failed: {}",
+        update_error_for_log(error)
+    );
 }
 
 fn set_update_text<R: Runtime>(app: &AppHandle<R>, text: String) {
@@ -361,7 +412,8 @@ fn set_update_text<R: Runtime>(app: &AppHandle<R>, text: String) {
     }
 }
 
-/// The quiet check at launch: release builds only, and nothing but the menu item changes.
+/// The quiet check at launch: release builds only, and nothing but the menu item changes. The
+/// setting is read after the delay, so turning it off in the meantime counts too.
 pub fn start_update_check<R: Runtime>(app: &AppHandle<R>) {
     if !update_allowed() {
         return;
@@ -369,11 +421,16 @@ pub fn start_update_check<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(UPDATE_STARTUP_DELAY);
+        if !shortcut::load(&app).update_check {
+            return;
+        }
         if !app.state::<UpdateBusy>().begin() {
             return;
         }
-        if let Ok(Some(update)) = tauri::async_runtime::block_on(find_update(&app)) {
-            set_update_text(&app, update_label(Some(&update.version)));
+        match tauri::async_runtime::block_on(find_update(&app)) {
+            Ok(Some(update)) => set_update_text(&app, update_label(Some(&update.version))),
+            Ok(None) => {}
+            Err(e) => log_update_error("check", &e),
         }
         app.state::<UpdateBusy>().end();
     });
@@ -447,20 +504,18 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
                 );
                 app.state::<UpdateBusy>().end();
             }
-            Err(e) => {
-                tell(
-                    &app,
-                    MessageDialogKind::Error,
-                    format!("업데이트를 확인하지 못했습니다 — {e}"),
-                );
-                app.state::<UpdateBusy>().end();
-            }
+            Err(e) => fail(&app, "check", "업데이트를 확인하지 못했습니다", &e),
         }
     });
 }
 
-fn fail<R: Runtime>(app: &AppHandle<R>, message: String) {
-    tell(app, MessageDialogKind::Error, message);
+fn fail<R: Runtime>(app: &AppHandle<R>, step: &str, what: &str, error: &UpdateError) {
+    log_update_error(step, error);
+    tell(
+        app,
+        MessageDialogKind::Error,
+        format!("{what} — {}", update_failure_hint(error)),
+    );
     app.state::<UpdateBusy>().end();
 }
 
@@ -468,10 +523,7 @@ fn fail<R: Runtime>(app: &AppHandle<R>, message: String) {
 async fn download<R: Runtime>(app: AppHandle<R>, update: Update) {
     match update.download(|_, _| {}, || {}).await {
         Ok(bytes) => ask_install(app, update, bytes),
-        Err(e) => fail(
-            &app,
-            format!("업데이트를 받지 못했습니다. 다시 시도하세요 — {e}"),
-        ),
+        Err(e) => fail(&app, "download", "업데이트를 받지 못했습니다", &e),
     }
 }
 
@@ -498,7 +550,7 @@ fn ask_install<R: Runtime>(app: AppHandle<R>, update: Update, bytes: Vec<u8>) {
 fn install<R: Runtime>(app: &AppHandle<R>, update: &Update, bytes: Vec<u8>) {
     match update.install(bytes) {
         Ok(()) => window::restart_shown(app),
-        Err(e) => fail(app, format!("업데이트를 설치하지 못했습니다 — {e}")),
+        Err(e) => fail(app, "install", "업데이트를 설치하지 못했습니다", &e),
     }
 }
 
@@ -631,6 +683,40 @@ mod tests {
         assert!(!busy.begin());
         busy.end();
         assert!(busy.begin());
+    }
+
+    #[test]
+    fn a_failed_update_says_what_to_do() {
+        use std::io::{Error, ErrorKind};
+        let hint = |e: UpdateError| update_failure_hint(&e);
+        assert!(hint(UpdateError::ReleaseNotFound).contains("릴리스 페이지"));
+        assert!(hint(UpdateError::MissingSignedVersion).contains("서명이 맞지 않아"));
+        assert!(hint(UpdateError::SignedVersionMismatch {
+            signed: "0.1.0".into(),
+            announced: "0.2.0".into(),
+        })
+        .contains("서명이 맞지 않아"));
+        assert!(
+            hint(UpdateError::TargetsNotFound(vec![])).contains("맞는 업데이트 파일이 없습니다")
+        );
+        assert!(hint(UpdateError::Network("503".into())).contains("네트워크"));
+        let io = |kind| UpdateError::Io(Error::from(kind));
+        assert_eq!(hint(io(ErrorKind::ReadOnlyFilesystem)), MOVE_APP_HINT);
+        assert_eq!(hint(UpdateError::TempDirNotOnSameMountPoint), MOVE_APP_HINT);
+        assert!(hint(io(ErrorKind::PermissionDenied)).contains("권한"));
+        assert!(hint(io(ErrorKind::Other)).contains("다시 시도"));
+    }
+
+    #[test]
+    fn the_log_names_file_errors_without_their_paths() {
+        let path = "/Users/someone/dodok.app";
+        for error in [
+            UpdateError::Io(std::io::Error::other(path)),
+            UpdateError::PreviousAppNotRestored(path.into()),
+        ] {
+            assert!(!update_error_for_log(&error).contains("someone"));
+        }
+        assert!(update_error_for_log(&UpdateError::Network("503".into())).contains("503"));
     }
 
     /// Answers `latest.json`, then sends the start of the package and goes silent.
