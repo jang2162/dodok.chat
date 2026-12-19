@@ -395,7 +395,8 @@ function ChannelMessages({
     setStuckState(next);
   }, []);
   // 사람이 스스로 끝을 떠났는가. `stuckRef` 는 내용이 늘거나 줄며 온 scroll 이벤트에도 잠깐 false 가 된다(iOS 에서는 virtual-core 가 끝
-  // 맞추기를 스크롤이 멎을 때까지 미룬다) — 내용은 그대로인데 위로 움직였거나 어느 행으로 갔을 때만 떠난 것이다
+  // 맞추기를 스크롤이 멎을 때까지 미룬다) — 내용은 그대로인데 위로 움직였거나, 어느 행으로 갔거나, 안 읽은 자리로
+  // 열어 끝이 아닌 곳에 섰을 때만 떠난 것이다
   const leftEnd = useRef(false);
   const lastScroll = useRef({ top: 0, height: 0 });
   // 카드가 버블(이나 목록 행)에서 글의 행으로 옮겨 가는 그리기 — 카드만큼 짧아진 목록을 카드가 재어지기 전에 보면 virtual-core 는
@@ -760,6 +761,7 @@ function ChannelMessages({
       const atEnd =
         awaitRef.current === undefined && el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX;
       if (atEnd !== stuckRef.current) setStuck(atEnd);
+      leftEnd.current = !atEnd;
     };
     if (!positioned.current) {
       positioned.current = true;

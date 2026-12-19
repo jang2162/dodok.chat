@@ -549,12 +549,13 @@ describe("MessageList 승인 카드", () => {
     beforeEach(() => useRunStore.getState().reset());
     afterEach(() => useRunStore.getState().reset());
 
-    function Live() {
+    function Live({ entryReadSeq }: { entryReadSeq?: number }) {
       const bubbleRunIds = useChannelBubbles(CH, CH);
       return (
         <MessageList
           channelId={CH}
           conversationId={CH}
+          entryReadSeq={entryReadSeq}
           initialRect={RECT}
           bubbleRunIds={bubbleRunIds}
           bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
@@ -653,9 +654,12 @@ describe("MessageList 승인 카드", () => {
     describe("버블이 글로 바뀔 때 읽던 자리", () => {
       const CARD = 146;
       const BODY = 119;
+      /** 마지막 글이 ROW 보다 더 큰 만큼 — 시험이 줄인다 */
+      let extra = 0;
       /** 버블 = 부른 글 줄·머리·글(190) + 카드, 답 = 119(+ 카드), 나머지는 ROW */
       const heightOf = (row: HTMLElement) =>
         (row.querySelector("[data-run-id]") ? 190 : row.textContent?.includes("답 A") ? BODY : ROW) +
+        (row.textContent?.includes("본문 40") ? extra : 0) +
         (row.querySelector("[data-approval-id]") ? CARD : 0);
 
       /** 행마다 다른 높이와, 내용이 짧아지면 scrollTop 을 끝으로 자르는 것(브라우저가 배치 때 한다)까지 흉내 낸다 */
@@ -707,9 +711,36 @@ describe("MessageList 승인 카드", () => {
         };
       }
 
-      /** 끝에서 `up` 만큼 올린 채 답이 오고 버블이 내려간다 — 움직인 거리와, 버블이 내려가기 앞뒤의 끝까지 남은 거리 */
-      async function settleAt(up: number, end: "later" | "nextCommit" | "sameCommit" | "pushed" = "later") {
+      /**
+       * 브라우저는 scroll 을 프레임에 한 번, 마지막 자리로만 알린다. 흉내는 움직일 때마다 알려, 중간 자리(끝에 갔다가 안 읽은 자리로 되돌아옴)를
+       * 사람이 올린 것으로 읽는지가 돌릴 때마다 갈린다 — 멎을 때까지 붙잡았다가 한 번만 알린다. 버블이 그려지기 전의 것은 보낸다
+       * (virtual-core 가 그릴 범위를 그것으로 안다)
+       */
+      const swallow = (e: Event) => {
+        if (bubble(document.body, RUN)) e.stopPropagation();
+      };
+      const holdScroll = () => {
+        window.addEventListener("scroll", swallow, true);
+        onTestFinished(() => window.removeEventListener("scroll", swallow, true));
+      };
+      const releaseScroll = (el: HTMLElement) =>
+        act(async () => {
+          window.removeEventListener("scroll", swallow, true);
+          el.dispatchEvent(new Event("scroll"));
+        });
+
+      /**
+       * 끝에서 그만큼 올린 채(또는 안 읽은 자리로 열거나 링크로 간 채) 답이 오고 버블이 내려간다 — 움직인 거리와,
+       * 버블이 내려가기 앞뒤의 끝까지 남은 거리
+       */
+      async function settleAt(
+        from: number | { unreadAfter: number } | { jumpTo: number },
+        end: "later" | "nextCommit" | "sameCommit" | "pushed" | "shrunk" = "later",
+      ) {
+        const up = typeof from === "number" ? from : 0;
+        const unreadAfter = typeof from === "object" && "unreadAfter" in from ? from.unreadAfter : undefined;
         stubTallRows();
+        extra = end === "shrunk" ? 100 : 0;
         act(() => {
           useRunStore.getState().applyState(
             runState({
@@ -722,7 +753,8 @@ describe("MessageList 승인 카드", () => {
         });
         const qc = authorsClient();
         subscribedWith(qc, qk.timeline(CH, CH), timelineOf([question, ...range(2, 40)]));
-        const { container } = renderWithClient(<Live />, qc);
+        if (unreadAfter !== undefined) holdScroll();
+        const { container } = renderWithClient(<Live entryReadSeq={unreadAfter} />, qc);
         const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
         const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
         /** 브라우저처럼 잰 크기를 프레임마다 알리고 배치를 다시 한다 */
@@ -736,8 +768,21 @@ describe("MessageList 승인 카드", () => {
           });
         await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
         await frames();
+        if (unreadAfter !== undefined) await releaseScroll(el);
         await pastVirtualizerReconcile();
-        expect(gap()).toBe(0);
+        if (unreadAfter === undefined) expect(gap()).toBe(0);
+        else expect(gap()).toBeGreaterThan(80);
+        if (typeof from === "object" && "jumpTo" in from) {
+          // 같은 프레임에 글도 길어진다 — 길이가 바뀌어, 위로 움직인 것만으로는 떠난 줄 모른다
+          onTestFinished(() => useJumpStore.setState({ targets: {} }));
+          holdScroll();
+          extra = 20;
+          await frames();
+          act(() => requestJump({ conversationId: CH, messageId: msg(from.jumpTo).id, seq: from.jumpTo }));
+          await frames();
+          await releaseScroll(el);
+          expect(gap()).toBeGreaterThan(80);
+        }
         if (up > 0)
           await act(async () => {
             el.dispatchEvent(new Event("wheel"));
@@ -748,7 +793,7 @@ describe("MessageList 승인 카드", () => {
         allow();
         const answer = msg(41, { authorType: "agent", authorId: AGENT, runId: RUN, bodyMd: "답 A" });
         act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, answer)));
-        if (end === "later" || end === "pushed") await frames();
+        if (end === "later" || end === "pushed" || end === "shrunk") await frames();
         if (end === "nextCommit") {
           // 답의 높이를 알리고 virtual-core 가 그것을 쓰기 전 — 카드 없는 낡은 높이가 카드가 붙은 뒤에 들어온다
           await screen.findByText("답 A");
@@ -760,6 +805,16 @@ describe("MessageList 승인 카드", () => {
           act(() => updateTimeline(qc, CH, CH, (t) => range(42, 44).reduce((acc, m) => upsert(acc, m), t)));
           await frames();
           await act(async () => void el.dispatchEvent(new Event("scroll")));
+        }
+        if (end === "shrunk") {
+          // 글이 짧아져 끝이 당겨지고, 그 scroll 이 오기 전에 글이 늘어난다 — 손대지 않았는데 scrollTop 은 줄었다
+          holdScroll();
+          extra = 0;
+          await frames();
+          act(() => updateTimeline(qc, CH, CH, (t) => range(42, 45).reduce((acc, m) => upsert(acc, m), t)));
+          await frames();
+          expect(el.scrollTop).toBeLessThan(before);
+          await releaseScroll(el);
         }
         const pushed = gap();
         act(() => useRunStore.getState().applyState(runState({ status: "done" })));
@@ -782,6 +837,17 @@ describe("MessageList 승인 카드", () => {
         expect((await settleAt(up, end)).moved).toBe(0);
       });
 
+      it.each([35, 36])("손대지 않고 안 읽은 자리(%d번 뒤)에 선 사람은 그 자리", async (unreadAfter) => {
+        expect((await settleAt({ unreadAfter })).moved).toBe(0);
+      });
+
+      it.each([37, 38])(
+        "링크·검색 결과로 %d번 글에 간 사람은 그 사이 길이가 바뀌어도 그 자리",
+        async (jumpTo) => {
+          expect((await settleAt({ jumpTo })).moved).toBe(0);
+        },
+      );
+
       it("끝에 붙은 사람은 끝에 남는다", async () => {
         expect((await settleAt(0)).gap).toBe(0);
       });
@@ -789,6 +855,12 @@ describe("MessageList 승인 카드", () => {
       it("끝에 붙은 사람은 버블 앞에 글이 끼어 끝에서 밀려난 채 scroll 이 와도 끝에 남는다 — 스스로 떠난 것이 아니다", async () => {
         const { pushed, gap } = await settleAt(0, "pushed");
         // 「끝에 붙음」(80px)을 벗어났다
+        expect(pushed).toBeGreaterThan(80);
+        expect(gap).toBe(0);
+      });
+
+      it("끝에 붙은 사람은 내용이 줄었다 늘며 scrollTop 이 잘려도 끝에 남는다 — 위로 올린 것이 아니다", async () => {
+        const { pushed, gap } = await settleAt(0, "shrunk");
         expect(pushed).toBeGreaterThan(80);
         expect(gap).toBe(0);
       });
