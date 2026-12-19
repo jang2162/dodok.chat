@@ -113,7 +113,10 @@ export function toolLabel(view: ToolView, outcome: ToolOutcome): string {
   }
 }
 
-/** 모두 바꾸기는 몇 곳인지 인자로 알 수 없어 줄 수를 적지 않는다 */
+/**
+ * 모두 바꾸기는 몇 곳인지 인자로 알 수 없어 줄 수를 적지 않는다. 러너가 경로를 가려 앞뒤가 같아진 수정도 적지 않는다 —
+ * `+0 −0` 은 아무것도 안 바꾼 것으로 읽힌다
+ */
 function editSize(edits: Extract<ToolView, { kind: "edit" }>["edits"]): string {
   if (edits.some((edit) => edit.all)) return " · 모두 바꿈";
   const total = { added: 0, removed: 0 };
@@ -122,5 +125,6 @@ function editSize(edits: Extract<ToolView, { kind: "edit" }>["edits"]): string {
     total.added += added;
     total.removed += removed;
   }
+  if (total.added === 0 && total.removed === 0) return "";
   return ` +${total.added} −${total.removed}`;
 }

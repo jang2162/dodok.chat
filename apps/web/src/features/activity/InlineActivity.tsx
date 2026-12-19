@@ -1,5 +1,6 @@
 import { BrainIcon, ChevronRightIcon, LoaderIcon } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
+import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -152,11 +153,16 @@ export function ReasoningLine({ row }: { row: ReasoningRow }) {
 /**
  * 확정된 에이전트 메시지의 활동(스펙 「모양」). 처음에는 요약 줄 「활동」만 — 펼칠 때 받는다(`useRunActivity`).
  * 그 탭이 처음부터 본 런이면 호출 없이 수가 바로 보이고, 활동이 없던 런이면 줄이 없다.
- * 받은 것이 비었으면(보존 정리·옛 런) 「활동 기록이 없습니다.」, 실패는 이 자리에서만 알린다(전역 토스트 없음)
+ * 받은 것이 비었으면(보존 정리·옛 런) 「활동 기록이 없습니다.」, 실패는 이 자리에서만 알린다(전역 토스트 없음).
+ * 런이 도중에 올린 메시지면 런은 아직 돈다 — 런 스토어에 없는 런은 끝난 것이다
  */
 export function MessageActivity({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false);
   const activity = useRunActivity(runId, { enabled: open });
+  const live = useRunStore((s) => {
+    const run = s.runs[runId];
+    return run !== undefined && !TERMINAL.has(run.state.status);
+  });
   const { events } = activity;
   const rows = useMemo(() => (events ? toActivityRows(events) : undefined), [events]);
   const summary = useMemo(
@@ -177,7 +183,16 @@ export function MessageActivity({ runId }: { runId: string }) {
     notice = <InlineNotice>활동 기록이 없습니다.</InlineNotice>;
   }
 
-  return <InlineActivity rows={rows} summary={summary} open={open} onOpenChange={setOpen} notice={notice} />;
+  return (
+    <InlineActivity
+      rows={rows}
+      summary={summary}
+      live={live}
+      open={open}
+      onOpenChange={setOpen}
+      notice={notice}
+    />
+  );
 }
 
 function InlineNotice({

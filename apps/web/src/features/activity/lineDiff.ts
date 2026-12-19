@@ -10,9 +10,13 @@ export function textLines(text: string): string[] {
 
 /** 줄 단위 비교(가장 긴 공통 줄). 바뀐 자리에서는 지운 줄이 더한 줄보다 먼저다 */
 export function lineDiff(before: string, after: string): DiffLine[] {
-  const closed = (text: string) => text === "" || text.endsWith("\n");
-  // 끝 줄바꿈이 한쪽에만 있으면 그것도 바뀐 것이다 — 양쪽이 같을 때만 뗀다
-  const toLines = closed(before) && closed(after) ? textLines : (text: string) => text.split("\n");
+  // 같은 글은 상한을 넘어도 바뀐 줄이 없다
+  if (before === after) return textLines(before).map((text): DiffLine => ({ type: "same", text }));
+
+  // 끝 줄바꿈이 한쪽에만 있으면 그것도 바뀐 것이라 떼지 않는다. 빈 글은 견줄 끝이 없고, 그대로 가르면 없는 빈 줄이 생긴다
+  const empty = before === "" || after === "";
+  const toLines =
+    empty || before.endsWith("\n") === after.endsWith("\n") ? textLines : (text: string) => text.split("\n");
   const a = toLines(before);
   const b = toLines(after);
   if (a.length > DIFF_MAX_LINES || b.length > DIFF_MAX_LINES)

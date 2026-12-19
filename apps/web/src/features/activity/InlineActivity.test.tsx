@@ -1,7 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
-import { InlineActivity, REASONING_TRUNCATED_NOTE } from "./InlineActivity";
+import { Profiler } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { useRunStore } from "@/features/runs/runStore";
+import { RUN, RUN2, runState, textDelta } from "../../../test/fixtures";
+import { renderWithClient } from "../../../test/messages";
+import { InlineActivity, MessageActivity, REASONING_TRUNCATED_NOTE } from "./InlineActivity";
 import type { ActivityRow } from "./timeline";
 
 const reasoning = (over: Partial<Extract<ActivityRow, { kind: "reasoning" }>> = {}): ActivityRow => ({
@@ -179,6 +183,22 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     expect(screen.getAllByText("같은 곳 모두 바꿈")).toHaveLength(1);
   });
 
+  it("가려져 앞뒤가 같아진 조각은 그 비교 위에만 까닭을 적고, 같은 줄은 그대로 보인다", async () => {
+    const note = "가려진 경로만 바뀌어 차이가 보이지 않습니다";
+    const masked = "FROM node\nWORKDIR <작업 디렉터리 밖>";
+    show("MultiEdit", {
+      file_path: FILE,
+      edits: [
+        { old_string: "a", new_string: "b" },
+        { old_string: masked, new_string: masked },
+      ],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 +1 −1 자세히" }));
+    const second = document.querySelectorAll("[data-slot=tool-diff]")[1];
+    expect(screen.getByText(note).nextElementSibling).toBe(second);
+    expect(lineOf("same")).toEqual([" FROM node", " WORKDIR <작업 디렉터리 밖>"]);
+  });
+
   it("Write 는 새 내용과 「이전 내용은 알 수 없음」 — 더한 줄로 보이지 않는다", async () => {
     show("Write", { file_path: FILE, content: "one\ntwo\n" });
     await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 쓰기 · 2줄 자세히" }));
@@ -202,6 +222,28 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     expect(document.querySelector("[data-slot=tool-diff]")).toBeNull();
     expect(screen.queryByRole("button", { name: "원문 보기" })).not.toBeInTheDocument();
   });
+});
+
+it("MessageActivity 는 다른 런의 변화와 제 런의 글 델타로 다시 그려지지 않는다", () => {
+  const store = useRunStore.getState();
+  store.reset();
+  store.applyState(runState({ status: "streaming" }));
+  const commits = vi.fn();
+  renderWithClient(
+    <Profiler id="activity" onRender={commits}>
+      <MessageActivity runId={RUN} />
+    </Profiler>,
+  );
+  commits.mockClear();
+  act(() => {
+    store.applyState(runState({ id: RUN2, status: "tool" }));
+    store.applyEvent(textDelta(1, "답"));
+    store.applyState(runState({ status: "tool" }));
+  });
+  expect(commits).not.toHaveBeenCalled();
+  act(() => store.applyState(runState({ status: "done" })));
+  expect(commits).toHaveBeenCalled();
+  act(() => store.reset());
 });
 
 /** 러너의 TOOL_CALL_END 는 인자가 닫혔다는 뜻이라 행은 `done` 인 채 결과가 없을 수 있다 */

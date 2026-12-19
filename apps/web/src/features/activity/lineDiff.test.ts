@@ -43,8 +43,20 @@ describe("lineDiff", () => {
     ]);
   });
 
-  it("같은 글은 전부 same", () => {
+  it.each([
+    ["한 줄을 지움", "const x = 1;", "", { added: 0, removed: 1 }],
+    ["두 줄을 지움", "a\nb", "", { added: 0, removed: 2 }],
+    ["두 줄을 더함", "", "a\nb", { added: 2, removed: 0 }],
+    ["빈 줄 하나를 더함", "", "\n", { added: 1, removed: 0 }],
+  ])("줄바꿈 없이 끝나는 글과 빈 글 — %s", (_why, before, after, counts) => {
+    expect(diffCounts(lineDiff(before, after))).toEqual(counts);
+  });
+
+  it("같은 글은 전부 same — 상한을 넘어도", () => {
     expect(lineDiff("a\nb", "a\nb").map((l) => l.type)).toEqual(["same", "same"]);
+    expect(lineDiff("", "")).toEqual([]);
+    const over = lines(501, "줄");
+    expect(diffCounts(lineDiff(over, over))).toEqual({ added: 0, removed: 0 });
   });
 
   it("양쪽 다 줄바꿈으로 끝나면 빈 마지막 줄이 없고, 한쪽만이면 그 차이가 보인다", () => {

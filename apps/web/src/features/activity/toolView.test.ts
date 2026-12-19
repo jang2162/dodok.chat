@@ -134,6 +134,26 @@ describe("toolLabel", () => {
     expect(label(name, args, outcome)).toBe(text);
   });
 
+  it("줄을 지우기만 하거나 빈 글에 더한 수정에 없는 줄을 세지 않는다", () => {
+    const of = (old_string: string, new_string: string) =>
+      label("Edit", { file_path: PATH, old_string, new_string });
+    expect(of("const x = 1;", "")).toBe("auth/session.ts 수정 +0 −1");
+    expect(of("", "a\nb")).toBe("auth/session.ts 수정 +2 −0");
+  });
+
+  // 러너가 작업 디렉터리 밖 경로를 같은 표지로 가린다
+  it("가려져 앞뒤가 같아진 수정은 줄 수를 적지 않는다 — 모두 바꾸기는 그대로", () => {
+    const same = { old_string: "WORKDIR <작업 디렉터리 밖>", new_string: "WORKDIR <작업 디렉터리 밖>" };
+    expect(label("Edit", { file_path: PATH, ...same })).toBe("auth/session.ts 수정");
+    expect(label("MultiEdit", { file_path: PATH, edits: [same, same] })).toBe("auth/session.ts 수정");
+    expect(label("MultiEdit", { file_path: PATH, edits: [same, { old_string: "a", new_string: "b" }] })).toBe(
+      "auth/session.ts 수정 +1 −1",
+    );
+    expect(label("Edit", { file_path: PATH, ...same, replace_all: true })).toBe(
+      "auth/session.ts 수정 · 모두 바꿈",
+    );
+  });
+
   it("MultiEdit 의 줄 수는 수정마다 센 것을 더한다", () => {
     const edits = [
       { old_string: "a", new_string: "b\nc" },
