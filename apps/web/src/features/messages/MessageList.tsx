@@ -1,4 +1,4 @@
-import type { Message } from "@dodok/shared";
+import type { Approval, Message } from "@dodok/shared";
 import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import {
@@ -431,26 +431,19 @@ function ChannelMessages({
     bundles,
     bundled.byMessage,
   );
-  // 묶음 줄의 「승인 대기」 — 목록 맨 아래 그 승인 카드로
-  const toApproval = useCallback(
-    (approvalId: string) => {
-      const index = rowsRef.current.findIndex((r) => r.key === `approval:${approvalId}`);
-      if (index >= 0) arrive(index);
-    },
-    [arrive],
-  );
   const highlighted = jump.highlighted;
   const bundleView = useMemo(
     (): BundleView => ({
+      channelId,
       bundles,
       messagesById,
       bubbleRunIds: bubbleSet,
       bubbles,
-      onApproval: toApproval,
+      approvalsByLane: places.byLane,
       highlighted,
       inThread: inThreadList,
     }),
-    [bundles, messagesById, bubbleSet, bubbles, toApproval, highlighted, inThreadList],
+    [channelId, bundles, messagesById, bubbleSet, bubbles, places, highlighted, inThreadList],
   );
   /** 그 행이 지금 뷰포트에 걸쳐 있는가 — 잰 자리(추정 포함)와 스크롤 위치로 본다 */
   const rowInView = useCallback(
@@ -1029,13 +1022,14 @@ function sameRow(a: Row, b: Row): boolean {
   return true;
 }
 
-/** 묶음 행이 그릴 때 보는 목록의 것 — 메시지·버블·승인 카드로 가기 */
+/** 묶음 행이 그릴 때 보는 목록의 것 — 메시지·버블·승인의 자리 */
 type BundleView = {
+  channelId: string;
   bundles: ReadonlyMap<string, Bundle>;
   messagesById: ReadonlyMap<string, Message>;
   bubbleRunIds: ReadonlySet<string>;
   bubbles: MessageListProps["bubbles"];
-  onApproval: (approvalId: string) => void;
+  approvalsByLane: ReadonlyMap<string, readonly Approval[]>;
   highlighted?: string;
   /** 스레드 패널의 묶음인가 — 펼침 상태를 메인과 따로 두고(`laneKey`), 「스레드에서 보기」를 두지 않는다 */
   inThread: boolean;

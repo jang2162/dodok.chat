@@ -100,6 +100,7 @@ describe("placeApprovals", () => {
       });
       expect(ids(places.byLane)).toEqual({ [RA]: [APPROVAL, APPROVAL2] });
       expect(places.byBubble.size).toBe(0);
+      expect(places.list).toEqual([]);
     });
 
     it("하위 묶음 줄의 런 → 바깥 줄이 아니라 하위 줄", () => {

@@ -1,10 +1,14 @@
-import { type Agent, type Message, StoredComponentsV1 } from "@dodok/shared";
+import { type Agent, type Approval, type Message, StoredComponentsV1 } from "@dodok/shared";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useShallow } from "zustand/react/shallow";
 import { qk } from "@/api/queries";
-import { useApprovalStore } from "@/features/approvals/approvalStore";
+import { selectChannelApprovals, useApprovalStore } from "@/features/approvals/approvalStore";
+import { placeApprovals } from "@/features/approvals/placeApprovals";
 import { setChannelSeq } from "@/realtime/timelineCache";
+import { useWireStatus } from "@/realtime/wire";
+import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
 import { requestJump, useJumpStore } from "./jumpTarget";
 import { MessageList } from "./MessageList";
 import { emptyTimeline } from "./timeline";
@@ -12,8 +16,27 @@ import { AGENT, APPROVAL, approval, CH, msg, uid } from "../../../test/fixtures"
 import { authorsClient, DEV, renderWithClient } from "../../../test/messages";
 import { stubScrollLayout } from "../../../test/scrollLayout";
 import { useBundleExpansion } from "./bundleExpansion";
-import { type BundleRun, computeBundles } from "./bundles";
+import { type Bundle, type BundleRun, computeBundles } from "./bundles";
 import { ReplyBundle } from "./ReplyBundle";
+
+// 소켓은 테스트가 쥔 가짜 — WireProvider 의 나머지는 원본(승인 카드의 결정 단추가 쓴다)
+const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
+vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/realtime/WireProvider")>()),
+  useWire: () => ({ socket: wire.socket, subscriptions: undefined }),
+}));
+// 본문 렌더러는 원본 그대로, 한 텍스트에서만 던진다
+const BOOM = "깨지는 글";
+vi.mock("./MessageBody", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./MessageBody")>();
+  return {
+    ...actual,
+    MessageBody: (props: Parameters<typeof actual.MessageBody>[0]) => {
+      if (props.bodyMd === BOOM) throw new Error("render boom");
+      return <actual.MessageBody {...props} />;
+    },
+  };
+});
 
 const FIN = uid(12);
 const FIN_AGENT: Agent = { ...DEV, id: FIN, handle: "fin", name: "Fin", providerAgentId: "fin" };
@@ -34,25 +57,54 @@ const CARD = StoredComponentsV1.parse({
 });
 const future = new Date(Date.now() + 3_600_000).toISOString();
 
-function draw(items: Message[], runs: BundleRun[] = [], extra: { onApproval?: (id: string) => void } = {}) {
+/** 목록이 하듯 승인의 자리를 정해 묶음 줄에 넘긴다 — 카드 안은 스토어를 보므로 스토어에도 넣는다 */
+const lanesOf = (bundles: ReadonlyMap<string, Bundle>, approvals: Approval[]) =>
+  placeApprovals({ approvals, messages: [], bubbleRunIds: [], bundles }).byLane;
+const apply = (...approvals: Approval[]) =>
+  act(() => {
+    for (const a of approvals) useApprovalStore.getState().apply(a);
+  });
+/** 만료 시계에 걸리지 않게 지금부터 한 시간 */
+const waiting = (over: Partial<Approval>) => approval({ expiresAt: future, ...over });
+const allowed = (a: Approval): Approval => ({
+  ...a,
+  status: "allowed",
+  decision: "allow-once",
+  decidedAt: new Date().toISOString(),
+});
+const cards = () => screen.queryAllByRole("group", { name: /^승인 요청/ });
+/** `LaneBody` — 높이 상한(`max-h-96`)을 쥔 상자 */
+const bodyOf = (el: HTMLElement) => el.closest<HTMLElement>('[data-slot="lane-body"]');
+
+function draw(items: Message[], runs: BundleRun[] = []) {
   const bundle = computeBundles(items, runs).get(R);
   if (!bundle) throw new Error("묶음이 없다");
   const byId = new Map(items.map((m) => [m.id, m]));
   const qc = authorsClient([DEV, FIN_AGENT]);
-  const view = renderWithClient(<ReplyBundle bundle={bundle} messagesById={byId} {...extra} />, qc);
+  const view = renderWithClient(<ReplyBundle channelId={CH} bundle={bundle} messagesById={byId} />, qc);
   const redraw = (next: Message[], nextRuns: BundleRun[] = runs) => {
     const b = computeBundles(next, nextRuns).get(R);
     if (!b) throw new Error("묶음이 없다");
-    view.rerender(<ReplyBundle bundle={b} messagesById={new Map(next.map((m) => [m.id, m]))} {...extra} />);
+    view.rerender(
+      <ReplyBundle channelId={CH} bundle={b} messagesById={new Map(next.map((m) => [m.id, m]))} />,
+    );
   };
   return { ...view, redraw };
 }
 /** 줄 단추 — 이름은 「@핸들 …」로 시작한다(릴레이 줄의 「@dev → @fin」 에 걸리지 않게 앞에서 맞춘다) */
 const lane = (handle: string) => screen.getByRole("button", { name: new RegExp(`^@${handle} `) });
 
+let fake: FakeSocket;
 beforeEach(() => {
   useBundleExpansion.getState().reset();
   useApprovalStore.getState().reset();
+  fake = createFakeSocket();
+  wire.socket = fake.wire;
+  useWireStatus.getState().setStatus("connected");
+});
+afterEach(() => {
+  wire.socket = undefined;
+  useWireStatus.getState().setStatus("idle");
 });
 
 describe("ReplyBundle", () => {
@@ -164,20 +216,6 @@ describe("ReplyBundle", () => {
     expect(lane("fin")).not.toHaveTextContent("→");
   });
 
-  it("승인 대기 배지를 누르면 승인 행으로 스크롤", async () => {
-    useApprovalStore.getState().apply(approval({ runId: RB, agentId: FIN }));
-    const onApproval = vi.fn();
-    draw(
-      [root, reply(2, AGENT, RA)],
-      [{ runId: RB, agentId: FIN, rootMessageId: R, status: "awaiting_approval" }],
-      { onApproval },
-    );
-    // dev 줄에는 없다 — 그 런의 승인만
-    expect(screen.getAllByRole("button", { name: /승인 카드로$/ })).toHaveLength(1);
-    await userEvent.click(screen.getByRole("button", { name: "@fin 승인 대기 — 승인 카드로" }));
-    expect(onApproval).toHaveBeenCalledWith(APPROVAL);
-  });
-
   it("사람이 접은 줄은 카드가 있어도 다시 펼치지 않는다", async () => {
     const live = reply(2, AGENT, RA, {
       components: CARD,
@@ -216,10 +254,22 @@ describe("ReplyBundle — 스레드 답글의 묶음(부른 글 기준 설계 20
     if (!bundle) throw new Error("묶음이 없다");
     const qc = authorsClient([DEV, FIN_AGENT]);
     return renderWithClient(
-      <ReplyBundle bundle={bundle} messagesById={new Map(items.map((m) => [m.id, m]))} inThread={inThread} />,
+      <ReplyBundle
+        channelId={CH}
+        bundle={bundle}
+        messagesById={new Map(items.map((m) => [m.id, m]))}
+        inThread={inThread}
+      />,
       qc,
     );
   }
+
+  it("메인에 그린 스레드 묶음의 런이 기다리면 줄 머리에 「승인 대기」 글만 — 카드는 그 스레드 화면의 몫", () => {
+    apply(waiting({ runId: RB, agentId: FIN }));
+    drawThread();
+    expect(lane("fin")).toHaveTextContent("승인 대기");
+    expect(cards()).toHaveLength(0);
+  });
 
   it("머리는 보통 묶음과 같이 「@dev·@fin 답」 — 「스레드에서 진행」은 없다", () => {
     drawThread();
@@ -284,6 +334,7 @@ describe("ReplyBundle — 줄 안 하위 묶음·따라온 런(부른 글 기준
     const qc = authorsClient([DEV, FIN_AGENT, C_AGENT, D_AGENT]);
     return renderWithClient(
       <ReplyBundle
+        channelId={CH}
         bundle={bundle}
         bundles={bundles}
         messagesById={new Map(items.map((m) => [m.id, m]))}
@@ -365,28 +416,128 @@ describe("ReplyBundle — 줄 안 하위 묶음·따라온 런(부른 글 기준
     expect(lane("fin")).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("하위 묶음 안 런이 승인 대기면 바깥 줄에 「승인 대기」", async () => {
-    useApprovalStore.getState().apply(approval({ runId: RC, agentId: C }));
-    const onApproval = vi.fn();
-    const bundles = computeBundles(
-      [root, a, b, called(5, D, RD, "d 의 답")],
-      [{ runId: RC, agentId: C, rootMessageId: R, triggerMessageId: a.id, status: "awaiting_approval" }],
-    );
-    const items = [root, a, b, called(5, D, RD, "d 의 답")];
-    renderWithClient(
-      <ReplyBundle
-        bundle={bundles.get(R)!}
-        bundles={bundles}
-        messagesById={new Map(items.map((m) => [m.id, m]))}
-        onApproval={onApproval}
-      />,
-      authorsClient([DEV, FIN_AGENT, C_AGENT, D_AGENT]),
-    );
-    // 승인 배지도 「@dev …」라 줄 단추는 「@dev 답」으로 맞춘다
-    expect(screen.getByRole("button", { name: /^@dev 답/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getAllByRole("button", { name: /승인 카드로$/ })).toHaveLength(1);
-    await userEvent.click(screen.getByRole("button", { name: "@dev 승인 대기 — 승인 카드로" }));
-    expect(onApproval).toHaveBeenCalledWith(APPROVAL);
+  describe("승인 카드(대화 화면 다듬기 스펙 4.1)", () => {
+    const items = [root, a, { ...b, bodyMd: BOOM }];
+    const runs: BundleRun[] = [
+      { runId: RA, agentId: AGENT, rootMessageId: R, triggerMessageId: R, status: "done" },
+      { runId: RB, agentId: FIN, rootMessageId: R, triggerMessageId: R, status: "awaiting_approval" },
+      { runId: RC, agentId: C, rootMessageId: R, triggerMessageId: a.id, status: "awaiting_approval" },
+      { runId: RD, agentId: D, rootMessageId: R, triggerMessageId: a.id, status: "streaming" },
+    ];
+    /** dev 줄 안에 하위 묶음(c·d)이 있는 묶음 — 스토어의 승인을 목록이 하듯 줄에 나눠 준다 */
+    function Bundled() {
+      const bundles = computeBundles(items, runs);
+      const views = useApprovalStore(useShallow(selectChannelApprovals(CH)));
+      return (
+        <ReplyBundle
+          channelId={CH}
+          bundle={bundles.get(R)!}
+          bundles={bundles}
+          messagesById={new Map(items.map((m) => [m.id, m]))}
+          approvalsByLane={lanesOf(
+            bundles,
+            views.map((v) => v.approval),
+          )}
+        />
+      );
+    }
+    const drawBundled = () =>
+      renderWithClient(<Bundled />, authorsClient([DEV, FIN_AGENT, C_AGENT, D_AGENT]));
+    const laneBox = (runId: string) => document.querySelector<HTMLElement>(`[data-run-id="${runId}"]`)!;
+    const allowOnce = () => screen.getByRole("button", { name: "이번만 허용" });
+
+    it("접힌 줄의 런이 기다리면 줄 머리 아래에 카드와 단추 — 「승인 대기」는 줄 단추의 글", () => {
+      apply(waiting({ runId: RB, agentId: FIN }));
+      drawBundled();
+      expect(lane("fin")).toHaveAttribute("aria-expanded", "false");
+      expect(cards()).toHaveLength(1);
+      expect(laneBox(RB)).toContainElement(allowOnce());
+      expect(bodyOf(allowOnce())).toBeNull();
+      // 배지는 따로 누르는 단추가 아니라 줄 단추의 이름·글이다
+      expect(screen.queryByRole("button", { name: /승인 카드로/ })).toBeNull();
+      expect(lane("fin")).toHaveAccessibleName("@fin 답 · 승인 대기");
+      expect(lane("fin")).toHaveTextContent("승인 대기");
+    });
+
+    it("펼친 줄에서도 대기 카드는 높이 상한이 있는 LaneBody 밖", async () => {
+      apply(waiting({ runId: RB, agentId: FIN }));
+      drawBundled();
+      await userEvent.click(lane("fin"));
+      expect(laneBox(RB).querySelector('[data-slot="lane-body"]')).not.toBeNull();
+      expect(cards()).toHaveLength(1);
+      expect(bodyOf(allowOnce())).toBeNull();
+    });
+
+    it("접힌 바깥 줄 안 하위 줄이 기다리면 바깥 줄 아래에 카드 하나 — 펼치면 하위 줄로 옮겨 가고 여전히 하나", async () => {
+      apply(waiting({ runId: RC, agentId: C }));
+      drawBundled();
+      expect(lane("dev")).toHaveAccessibleName("@dev 답 · 완료 · 승인 대기");
+      expect(cards()).toHaveLength(1);
+      expect(laneBox(RA)).toContainElement(allowOnce());
+      await userEvent.click(lane("dev"));
+      expect(cards()).toHaveLength(1);
+      expect(laneBox(RC)).toContainElement(allowOnce());
+    });
+
+    it("하위 줄에 대기가 있으면 펼친 바깥 줄의 높이 상한을 풀고, 없으면 둔다", async () => {
+      apply(waiting({ runId: RC, agentId: C }));
+      const { unmount } = drawBundled();
+      await userEvent.click(lane("dev"));
+      const outer = () => laneBox(RA).querySelector<HTMLElement>('[data-slot="lane-body"]')!;
+      expect(outer()).toContainElement(allowOnce());
+      expect(outer()).not.toHaveClass("max-h-96");
+      // 결정한 뒤에도 그대로 — 곧바로 다시 자르면 방금 나온 결과 줄이 잘려 나간다
+      apply(allowed(waiting({ runId: RC, agentId: C })));
+      expect(outer()).not.toHaveClass("max-h-96");
+      unmount();
+
+      act(() => {
+        useApprovalStore.getState().reset();
+        useBundleExpansion.getState().reset();
+      });
+      drawBundled();
+      await userEvent.click(lane("dev"));
+      expect(outer()).toHaveClass("max-h-96");
+    });
+
+    it("확정된 승인은 접힌 줄에는 없고 펼치면 있다", async () => {
+      apply(allowed(waiting({ runId: RB, agentId: FIN })));
+      drawBundled();
+      expect(cards()).toHaveLength(0);
+      await userEvent.click(lane("fin"));
+      expect(cards()).toHaveLength(1);
+      expect(screen.getByText("허용됨")).toBeInTheDocument();
+    });
+
+    it("접힌 줄에서 허용을 누르면 카드가 남고 초점은 결과 글에 — 줄을 여닫으면 사라진다", async () => {
+      const pending = waiting({ runId: RB, agentId: FIN });
+      fake.onAck("approval.resolve", () => ({ ok: true, data: null }));
+      apply(pending);
+      drawBundled();
+      act(() => allowOnce().focus());
+      await userEvent.keyboard("{Enter}");
+      expect(fake.sentOf("approval.resolve")).toEqual([{ approvalId: APPROVAL, decision: "allow-once" }]);
+      apply(allowed(pending));
+      expect(cards()).toHaveLength(1);
+      expect(screen.getByText("허용됨")).toBeInTheDocument();
+      expect(document.activeElement).toBe(document.querySelector('[data-slot="approval-outcome"]'));
+      expect(lane("fin")).toHaveAttribute("aria-expanded", "false");
+
+      await userEvent.click(lane("fin"));
+      await userEvent.click(lane("fin"));
+      expect(lane("fin")).toHaveAttribute("aria-expanded", "false");
+      expect(cards()).toHaveLength(0);
+    });
+
+    it("줄 안 글이 예외로 죽어도 그 줄의 승인 카드는 남는다", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      apply(waiting({ runId: RB, agentId: FIN }));
+      drawBundled();
+      await userEvent.click(lane("fin"));
+      expect(screen.getByText("표시할 수 없는 메시지")).toBeInTheDocument();
+      expect(allowOnce()).toBeInTheDocument();
+      vi.restoreAllMocks();
+    });
   });
 });
 

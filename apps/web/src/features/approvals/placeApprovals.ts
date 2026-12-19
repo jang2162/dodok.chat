@@ -56,10 +56,8 @@ export function placeApprovals({
     const lane = a.runId === undefined ? undefined : laneOf.get(a.runId);
     const message =
       a.runId === undefined || a.status === "pending" ? undefined : firstMessage.get(a.runId)?.id;
-    if (lane !== undefined) {
-      put(byLane, lane, a);
-      list.push(a); // 묶음 줄이 아직 카드를 그리지 않는다
-    } else if (a.runId !== undefined && bubbles.has(a.runId)) put(byBubble, a.runId, a);
+    if (lane !== undefined) put(byLane, lane, a);
+    else if (a.runId !== undefined && bubbles.has(a.runId)) put(byBubble, a.runId, a);
     else if (message !== undefined) put(byMessage, message, a);
     else list.push(a);
   }

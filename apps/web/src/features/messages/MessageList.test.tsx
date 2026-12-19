@@ -2122,6 +2122,17 @@ describe("MessageList 답 묶음", () => {
     expect(screen.getByText("dev 의 답").closest("article")).toBeNull();
     await waitFor(() => expect(atEnd()).toBe(true));
   });
+
+  it("묶음 런의 승인 카드는 그 줄에 하나 — 목록 맨 아래에 따로 서지 않는다", async () => {
+    useApprovalStore.getState().reset();
+    onTestFinished(() => useApprovalStore.getState().reset());
+    act(() => useApprovalStore.getState().apply(approval({ runId: RB, agentId: FIN })));
+    const { container } = draw([root, answer(32, AGENT, RA, "dev 의 답"), answer(33, FIN, RB, "fin 의 답")]);
+    const card = await screen.findByRole("group", { name: /^승인 요청/ });
+    expect(container.querySelector(`[data-run-id="${RB}"]`)).toContainElement(card);
+    // 날짜 · 루트 글 · 묶음
+    expect(container.querySelectorAll("[data-index]")).toHaveLength(3);
+  });
 });
 
 describe("MessageList 「답 도착」 칩", () => {
