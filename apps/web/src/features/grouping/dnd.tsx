@@ -84,20 +84,24 @@ const screenReaderInstructions = {
 
 const REMEASURE = { droppable: { strategy: MeasuringStrategy.Always } };
 
-/** 든 줄의 위 끝에서 손까지(세로) — 들기 전 자리에서 잰다. 키보드로 들었으면 없다 */
-function gripOf(event: Event): number | undefined {
+/** 들 때의 손(세로) — `y` 는 화면에서, `inRow` 는 든 줄의 위 끝에서. 들기 전 자리에서 잰다. 키보드로 들었으면 없다 */
+type Grip = { y: number; inRow: number };
+function gripOf(event: Event): Grip | undefined {
   const hand = getEventCoordinates(event);
   const row = event.target instanceof Element ? event.target.closest("[data-dnd-node]") : null;
-  return hand && row ? hand.y - row.getBoundingClientRect().top : undefined;
+  return hand && row ? { y: hand.y, inRow: hand.y - row.getBoundingClientRect().top } : undefined;
 }
+
+/** 손이 세로로 이만큼 움직이기 전에는 들었다 바로 놓은 것으로 본다(px) — 크게 잡으면 손 밑에 생긴 자리로 조금 옮겨 놓는 첫 고정이 안 된다 */
+const STILL_PX = 4;
 
 /**
  * 놓을 자리 — 든 줄의 가운데에서 가장 가까운 것. 들 때 `rising` 자리가 생겨 줄이 밀리면 dnd-kit 은 그만큼 스크롤해 줄을 손 밑에
  * 붙잡는데, 스크롤할 것이 없는 짧은 목록에서는 줄이 손보다 아래에 남는다 — 그때 그 자리만은 손이 그 위에 있으면 고른다. 다른 자리까지
- * 손으로 고르면 들었다 바로 놓아도 순서가 바뀐다(밀린 만큼 손은 윗줄 위에 있다)
+ * 손으로 고르면 들었다 바로 놓아도 순서가 바뀐다(밀린 만큼 손은 윗줄 위에 있다). 맨 윗줄을 들면 그 자리가 손 밑에 생기므로, 손이 움직인 뒤에만 고른다
  */
 const closestWithRising =
-  (grip: () => number | undefined): CollisionDetection =>
+  (grip: () => Grip | undefined): CollisionDetection =>
   (args) => {
     const hits = closestCenter(args);
     const { pointerCoordinates: hand, collisionRect, droppableContainers, droppableRects } = args;
@@ -106,8 +110,8 @@ const closestWithRising =
       (c) => (c.data.current as { rising?: boolean } | undefined)?.rising,
     )?.id;
     const rect = rising === undefined ? undefined : droppableRects.get(rising);
-    if (!hand || !rect || before === undefined) return hits;
-    const pushed = Math.abs(hand.y - collisionRect.top - before) > 1;
+    if (!hand || !rect || !before || Math.abs(hand.y - before.y) <= STILL_PX) return hits;
+    const pushed = Math.abs(hand.y - collisionRect.top - before.inRow) > 1;
     const inside = hand.y >= rect.top && hand.y <= rect.bottom;
     return pushed && inside ? hits.filter((h) => h.id === rising) : hits;
   };
@@ -141,7 +145,7 @@ export function GroupDndProvider({
 }) {
   const [activeData, setActiveData] = useState<DndData | null>(null);
   const release = useRef<(() => void) | undefined>(undefined);
-  const grip = useRef<number | undefined>(undefined);
+  const grip = useRef<Grip | undefined>(undefined);
   const [withRising] = useState(() => closestWithRising(() => grip.current));
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),

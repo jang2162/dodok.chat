@@ -772,6 +772,19 @@ describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () =>
       await saved(server, layoutOf([2]));
     });
 
+    it("맨 윗줄을 들었다 바로 놓으면 — 빈 「고정」이 손 밑에 생겨도 고정하지 않는다. 조금이라도 옮겨 놓으면 고정한다", async () => {
+      const server = stubServer({ conversations: convs(3) });
+      open();
+      await screen.findByRole("button", { name: "그룹 만들기" });
+      // 줄 1 과 들면 생기는 「고정」이 둘 다 0~32 다
+      await mouseDrag(linkTo(1), 5, 5);
+      await waitFor(() => expect(zone("고정")).toBeNull());
+      await act(async () => undefined);
+      expect(server.puts).toEqual([]);
+      await mouseDrag(linkTo(1), 5, 10);
+      await saved(server, layoutOf([1]));
+    });
+
     it("그룹이 있어도 「고정」 한가운데에 놓으면 첫 그룹이 아니라 「고정」", async () => {
       const { server } = await ready({ layout: layoutOf([], [group(G1, "문서", [1])]) });
       const y = linkTo(5).closest("li")?.getBoundingClientRect().y ?? 0;
