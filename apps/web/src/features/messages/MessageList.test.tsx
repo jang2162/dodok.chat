@@ -650,6 +650,150 @@ describe("MessageList 승인 카드", () => {
       expect(screen.getByText("답 A").closest("[data-index]")).toContainElement(card("카드 A"));
     });
 
+    describe("버블이 글로 바뀔 때 읽던 자리", () => {
+      const CARD = 146;
+      const BODY = 119;
+      /** 버블 = 부른 글 줄·머리·글(190) + 카드, 답 = 119(+ 카드), 나머지는 ROW */
+      const heightOf = (row: HTMLElement) =>
+        (row.querySelector("[data-run-id]") ? 190 : row.textContent?.includes("답 A") ? BODY : ROW) +
+        (row.querySelector("[data-approval-id]") ? CARD : 0);
+
+      /** 행마다 다른 높이와, 내용이 짧아지면 scrollTop 을 끝으로 자르는 것(브라우저가 배치 때 한다)까지 흉내 낸다 */
+      function stubTallRows() {
+        const proto = HTMLElement.prototype;
+        const [height, top] = (["offsetHeight", "scrollTop"] as const).map(
+          (k) => Object.getOwnPropertyDescriptor(proto, k) as PropertyDescriptor,
+        ) as [PropertyDescriptor, PropertyDescriptor];
+        const clamp = (el: HTMLElement) => {
+          const max = el.scrollHeight - el.clientHeight;
+          if ((top.get?.call(el) as number) > max) top.set?.call(el, max);
+        };
+        Object.defineProperties(proto, {
+          offsetHeight: {
+            configurable: true,
+            get(this: HTMLElement) {
+              const scroller = this.closest<HTMLElement>("[data-scroller]");
+              if (scroller) clamp(scroller);
+              return this.hasAttribute("data-index") ? heightOf(this) : height.get?.call(this);
+            },
+          },
+          scrollTop: {
+            configurable: true,
+            get(this: HTMLElement) {
+              if (this.hasAttribute("data-scroller")) clamp(this);
+              return top.get?.call(this);
+            },
+            set(this: HTMLElement, value: number) {
+              top.set?.call(this, value);
+            },
+          },
+        });
+        // 알릴 때의 높이를 싣는다 — virtual-core 는 한 프레임 뒤에 쓰므로 그 사이 바뀐 높이는 낡은 값으로 들어온다
+        const Base = globalThis.ResizeObserver;
+        globalThis.ResizeObserver = class extends Base {
+          constructor(cb: ResizeObserverCallback) {
+            super((entries, observer) =>
+              cb(
+                entries.map(({ target }) => ({
+                  target,
+                  borderBoxSize: [
+                    { blockSize: (target as HTMLElement).offsetHeight, inlineSize: RECT.width },
+                  ],
+                })) as unknown as ResizeObserverEntry[],
+                observer,
+              ),
+            );
+          }
+        };
+      }
+
+      /** 끝에서 `up` 만큼 올린 채 답이 오고 버블이 내려간다 — 움직인 거리와, 버블이 내려가기 앞뒤의 끝까지 남은 거리 */
+      async function settleAt(up: number, end: "later" | "nextCommit" | "sameCommit" | "pushed" = "later") {
+        stubTallRows();
+        act(() => {
+          useRunStore.getState().applyState(
+            runState({
+              status: "awaiting_approval",
+              rootMessageId: question.id,
+              triggerMessageId: question.id,
+            }),
+          );
+          useApprovalStore.getState().apply(approval({ runId: RUN, title: "카드 A" }));
+        });
+        const qc = authorsClient();
+        subscribedWith(qc, qk.timeline(CH, CH), timelineOf([question, ...range(2, 40)]));
+        const { container } = renderWithClient(<Live />, qc);
+        const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+        const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+        /** 브라우저처럼 잰 크기를 프레임마다 알리고 배치를 다시 한다 */
+        const frames = () =>
+          act(async () => {
+            for (let i = 0; i < 12; i++) {
+              remeasureRows();
+              void el.scrollTop;
+              await new Promise((r) => setTimeout(r, 20));
+            }
+          });
+        await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+        await frames();
+        await pastVirtualizerReconcile();
+        expect(gap()).toBe(0);
+        if (up > 0)
+          await act(async () => {
+            el.dispatchEvent(new Event("wheel"));
+            el.scrollTop -= up;
+            await new Promise((r) => setTimeout(r, 10));
+          });
+        await frames();
+        allow();
+        const answer = msg(41, { authorType: "agent", authorId: AGENT, runId: RUN, bodyMd: "답 A" });
+        act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, answer)));
+        if (end === "later" || end === "pushed") await frames();
+        if (end === "nextCommit") {
+          // 답의 높이를 알리고 virtual-core 가 그것을 쓰기 전 — 카드 없는 낡은 높이가 카드가 붙은 뒤에 들어온다
+          await screen.findByText("답 A");
+          remeasureRows();
+        }
+        const before = el.scrollTop;
+        if (end === "pushed") {
+          // 카드가 빠지며 줄어드는 길이(버블 − 카드)보다 더 밀려나야 되돌아왔는지 갈린다
+          act(() => updateTimeline(qc, CH, CH, (t) => range(42, 44).reduce((acc, m) => upsert(acc, m), t)));
+          await frames();
+          await act(async () => void el.dispatchEvent(new Event("scroll")));
+        }
+        const pushed = gap();
+        act(() => useRunStore.getState().applyState(runState({ status: "done" })));
+        await waitFor(() => expect(bubble(container, RUN)).toBeNull());
+        await frames();
+        expect(screen.getByText("답 A").closest("[data-index]")).toContainElement(card("카드 A"));
+        return { moved: el.scrollTop - before, pushed, gap: gap() };
+      }
+
+      it.each([150, 180, 220, 280, 400])("끝에서 %dpx 올린 사람은 그 자리", async (up) => {
+        expect((await settleAt(up)).moved).toBe(0);
+      });
+
+      it.each([
+        ["답을 그린 바로 뒤에", "nextCommit", 180],
+        ["답을 그린 바로 뒤에", "nextCommit", 220],
+        ["답과 함께 한 번에", "sameCommit", 220],
+        ["답과 함께 한 번에", "sameCommit", 280],
+      ] as const)("%s 버블이 내려가도(%s) 끝에서 %dpx 올린 사람은 그 자리", async (_, end, up) => {
+        expect((await settleAt(up, end)).moved).toBe(0);
+      });
+
+      it("끝에 붙은 사람은 끝에 남는다", async () => {
+        expect((await settleAt(0)).gap).toBe(0);
+      });
+
+      it("끝에 붙은 사람은 버블 앞에 글이 끼어 끝에서 밀려난 채 scroll 이 와도 끝에 남는다 — 스스로 떠난 것이 아니다", async () => {
+        const { pushed, gap } = await settleAt(0, "pushed");
+        // 「끝에 붙음」(80px)을 벗어났다
+        expect(pushed).toBeGreaterThan(80);
+        expect(gap).toBe(0);
+      });
+    });
+
     it("부른 글 줄을 누르면 그 글로 간다", async () => {
       const { container } = drawTwo();
       await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());

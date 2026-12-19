@@ -1,5 +1,5 @@
 import type { Approval, Message } from "@dodok/shared";
-import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, measureElement, type Range, useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import {
   type FocusEvent,
@@ -21,7 +21,7 @@ import { useChannelArchived } from "@/features/channels/archived";
 import { approvalInView, findApprovalCard, useOffscreenApprovals } from "@/features/approvals/approvalInView";
 import { selectChannelApprovals, useApprovalStore } from "@/features/approvals/approvalStore";
 import { canDecideApproval } from "@/features/approvals/decider";
-import { placeApprovals } from "@/features/approvals/placeApprovals";
+import { type ApprovalPlaces, placeApprovals } from "@/features/approvals/placeApprovals";
 import { useDmView } from "@/features/dms/context";
 import { useReadAtEnd } from "@/features/reads/readSender";
 import { useUnread } from "@/features/reads/useUnread";
@@ -387,6 +387,23 @@ function ChannelMessages({
     if (index < 0 || indexes.includes(index)) return indexes;
     return [...indexes, index].sort((a, b) => a - b);
   }, []);
+  const [stuck, setStuckState] = useState(true);
+  // 끝에 붙어 있는지 — ResizeObserver 콜백은 다시 그려지길 기다리지 않으므로 지금 값을 ref 로도 들고 있는다
+  const stuckRef = useRef(true);
+  const setStuck = useCallback((next: boolean) => {
+    stuckRef.current = next;
+    setStuckState(next);
+  }, []);
+  // 사람이 스스로 끝을 떠났는가. `stuckRef` 는 내용이 늘거나 줄며 온 scroll 이벤트에도 잠깐 false 가 된다(iOS 에서는 virtual-core 가 끝
+  // 맞추기를 스크롤이 멎을 때까지 미룬다) — 내용은 그대로인데 위로 움직였거나 어느 행으로 갔을 때만 떠난 것이다
+  const leftEnd = useRef(false);
+  const lastScroll = useRef({ top: 0, height: 0 });
+  // 카드가 버블(이나 목록 행)에서 글의 행으로 옮겨 가는 그리기 — 카드만큼 짧아진 목록을 카드가 재어지기 전에 보면 virtual-core 는
+  // 「끝에 가깝다」고 보고 늘어난 만큼 끝으로 끌고 간다. 끝을 떠난 사람이면 그 그리기 동안 끝으로 치지 않고,
+  // 읽던 자리는 아래 효과가 지킨다
+  const drawnPlaces = useRef(places);
+  const landing =
+    leftEnd.current && drawnPlaces.current !== places ? landedOn(drawnPlaces.current, places) : NO_RUNS;
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -399,22 +416,21 @@ function ChannelMessages({
     // 떨어진 창에서는 따라가지 않는다 — 아래로 이어 받은 행을 따라 내려가면 또 아래 끝이라 다음 쪽이 연달아 불린다.
     // 이어 받기를 기다리는 동안도 — 받는 글을 따라 내려가면 구분선을 지나쳐 보지 않은 글이 끝 보임에 든다
     followOnAppend: !hasNewer && awaitSeq === undefined,
-    scrollEndThreshold: STICK_PX,
+    scrollEndThreshold: landing.length > 0 ? -1 : STICK_PX,
     // 잰 크기를 ResizeObserver 콜백 안에서 바로 반영하면 같은 프레임에 또 배치가 바뀌어
     // 「ResizeObserver loop completed with undelivered notifications」 가 난다(브라우저 검증 결함 4 — 개발 모드에서
     // Vite 오버레이를 띄워 진짜 오류를 가린다). 한 프레임 미루면 사라진다. 끝에 붙어 있는 동안에는
     // `scrollToEnd` 가 프레임마다 다시 겨누므로 한 프레임 늦은 반영이 보이지 않는다
     useAnimationFrameWithResizeObserver: true,
+    // 한 프레임 미룬 값은 그 사이 카드가 붙으면 낡는다(답과 런의 끝이 잇달아 온다) — 카드가 든 행은 지금 높이를 잰다.
+    // 낡은 값이 들어가면 카드가 옮겨 갈 때(`landing`) 맞춘 자리가 도로 틀어진다
+    measureElement: (el, entry, instance) =>
+      entry && el.querySelector("[data-approval-id]")
+        ? (el as HTMLElement).offsetHeight
+        : measureElement(el, entry, instance),
     ...(initialRect ? { initialRect } : {}),
   });
 
-  const [stuck, setStuckState] = useState(true);
-  // 끝에 붙어 있는지 — ResizeObserver 콜백은 다시 그려지길 기다리지 않으므로 지금 값을 ref 로도 들고 있는다
-  const stuckRef = useRef(true);
-  const setStuck = useCallback((next: boolean) => {
-    stuckRef.current = next;
-    setStuckState(next);
-  }, []);
   const [unseen, setSeen] = useUnseen(timeline, stuck, stuckRef, bundled.byMessage);
   const older = useOlderPages(channelId, conversationId, threadRootId);
   const newer = useNewerPages(channelId, conversationId, threadRootId, hasNewer);
@@ -433,6 +449,7 @@ function ChannelMessages({
       settleUntil.current = 0;
       aimUnread.current = false;
       setStuck(false);
+      leftEnd.current = true;
       virtualizer.scrollToIndex(index, { align: "center" });
     },
     [setStuck, virtualizer],
@@ -826,6 +843,25 @@ function ChannelMessages({
     if (stuckRef.current) virtualizer.scrollToEnd();
   }, [lastKey, virtualizer]);
 
+  // 카드가 글의 행으로 옮겨 갔다(`landing`) — 그리기 전에 카드까지 잰 높이로 맞추고, 짧아진 사이 브라우저가 자른 scrollTop 을 되돌린다.
+  // 뷰포트 위로 지나간 글은 virtual-core 가 맞춘다
+  useLayoutEffect(() => {
+    drawnPlaces.current = places;
+    const el = scrollRef.current;
+    const top = virtualizer.scrollOffset;
+    if (landing.length === 0 || !el || top === null) return;
+    for (const messageId of landing) {
+      const index = rowsRef.current.findIndex((r) => r.kind === "message" && r.message.id === messageId);
+      const row = el.querySelector<HTMLElement>(`[data-index="${index}"]`);
+      if (row && (virtualizer.measurementsCache[index]?.end ?? 0) > top)
+        virtualizer.resizeItem(index, row.offsetHeight);
+    }
+    // 늘어난 길이는 다음 그리기에서야 붙는다 — 먼저 적어야 되돌리는 scrollTop 이 다시 잘리지 않는다
+    const sizer = el.firstElementChild as HTMLElement | null;
+    if (sizer) sizer.style.height = `${virtualizer.getTotalSize()}px`;
+    if (el.scrollTop < top) el.scrollTop = top;
+  });
+
   // 뷰포트가 줄면(연결 배너가 생기거나 창이 작아지면) 브라우저는 scrollTop 을 그대로 둬 끝에서 그만큼 떨어진다 —
   // 붙어 있는 동안에만 다시 겨눈다. 스스로 위로 올린 사람은 끌어내리지 않는다(스펙 5.5, 태스크 13 수정 라운드 규칙).
   // 반영은 한 프레임 미룬다 — ResizeObserver 콜백 안에서 배치를 또 바꾸면 「loop completed with undelivered notifications」 가 난다
@@ -875,6 +911,10 @@ function ChannelMessages({
     lastGap.current = fromBottom;
     measureApprovals();
     setStuck(fromBottom <= STICK_PX && !hasNewer && awaitRef.current === undefined);
+    const last = lastScroll.current;
+    lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
+    const movedUp = el.scrollTop < last.top && el.scrollHeight === last.height;
+    leftEnd.current = fromBottom > STICK_PX && (leftEnd.current || movedUp);
     older.onScrollTop(el.scrollTop);
     newer.onScrollBottom(fromBottom);
     if (arrival) {
@@ -1075,6 +1115,12 @@ function ChannelMessages({
       <ApprovalBar approvals={barApprovals} onGo={toApproval} />
     </div>
   );
+}
+
+/** 버블·목록 행에 있던 카드를 새로 받은 글의 id */
+function landedOn(before: ApprovalPlaces, after: ApprovalPlaces): readonly string[] {
+  const was = new Set([...before.byBubble.values(), before.list].flat().map((a) => a.id));
+  return [...after.byMessage].filter(([, list]) => list.some((a) => was.has(a.id))).map(([id]) => id);
 }
 
 /** 행 내용이 바뀌면 에러 경계를 풀어 다시 그려 본다(수정된 메시지·보내는 중 상태) */
