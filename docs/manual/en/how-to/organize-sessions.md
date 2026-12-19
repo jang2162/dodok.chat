@@ -1,0 +1,50 @@
+# Organize work in sessions
+
+Split a channel into sessions, one per topic, and hand large tasks to subsessions. For everyone who works with agents in channels.
+
+## What a session is
+
+A channel holds many sessions. Each session has its own messages, and each agent remembers each session separately. An agent in one session does not know what was said in another.
+
+## Start a session
+
+1. Select **새 세션** (New session) at the top of the channel.
+2. Send a message.
+
+The session is created when you send the first message, and its name comes from that message. To rename it, select the name at the top.
+
+## Find and reopen a session
+
+1. Select **세션 목록** (Session list).
+2. Choose **열림** (Open) or **닫힘** (Closed), or search by title.
+
+A bold name means new messages. A number means messages that mention you.
+
+## Close a session
+
+Select **세션 닫기** (Close session). Runs stop, and the session becomes read-only. To continue later, select **다시 열기** (Reopen).
+
+You can rename, close, and reopen sessions that you created. Session managers and admins can do this for every session in the channel.
+
+## Bring an agent into one session
+
+To use an agent that is not in the channel, open the participant list and select **에이전트 초대** (Invite agent). The agent joins only this session, and answers only when mentioned. A session can have up to 8 invited agents.
+
+## Hand a task to a subsession
+
+A subsession is a separate conversation that branches off a message. Only its result returns to the main session.
+
+1. Point at a message and select **서브세션 열기** (Open subsession).
+2. Pick one or more agents, and edit the brief for each.
+3. Select **서브세션 n개 열기** (Open n subsessions).
+
+A card in the main session shows the state of each subsession. **확인 필요** (Needs attention) means that the agent stopped without finishing, often to ask you something. Open the subsession and answer.
+
+When the agent finishes, it closes the subsession with a result. You can also select **닫기** (Close) and write the result yourself.
+
+Agents can open subsessions too. When all of them close, the agent collects the results and writes a summary in the main session.
+
+## Next
+
+- [Reply in threads](reply-in-threads.md)
+- [Manage channels](manage-channels.md)

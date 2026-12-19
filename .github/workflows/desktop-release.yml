@@ -4,7 +4,7 @@
 #   version — 태그·판 네 곳이 같은지, 태그 커밋이 main 에 있는지, 비밀·업데이트 공개 키가 있는지(빌드 전에 이름으로 알린다)
 #   macos   — universal 빌드 → Developer ID 서명(hardened runtime) → 앱 공증·스테이플(Tauri 번들러) → 서명·공증 검사
 #             → DMG 공증·스테이플
-#   windows — NSIS 설치본(코드 서명 없음 — SmartScreen 은 docs/manual/user-guide.md 「데스크톱 앱」)
+#   windows — NSIS 설치본(코드 서명 없음 — SmartScreen 은 docs/guides/web-behavior.md 「데스크톱 앱」)
 #   linux   — AppImage
 #   ci      — 태그 커밋의 main CI 가 초록인지 본다(도는 중이면 기다린다). 아니면 publish 로 가지 않는다
 #   publish — 업데이트 서명 검증(앱에 박힌 공개 키·서명에 적힌 판) → 드래프트 릴리스에 전부 올림 → 올라간 목록 확인 → 공개

@@ -9,7 +9,7 @@ import { ApiRequestError, NetworkError } from "@/api/http";
 
 /**
  * 「러너」 탭·러너 에이전트 칸의 문구(러너 일반화 스펙 7·8장). 서버 문구는 보이지 않는다 — 코드·사유마다 고정 문구.
- * 사용자 매뉴얼(`docs/manual/user-guide.md`)이 같은 글을 옮겨 적는다
+ * 화면 동작 문서(`docs/guides/web-behavior.md`)가 같은 글을 옮겨 적는다
  */
 
 /** 러너가 둘러보기를 껐다(fs.list FORBIDDEN) — 스펙 8장 표의 문구 그대로 */

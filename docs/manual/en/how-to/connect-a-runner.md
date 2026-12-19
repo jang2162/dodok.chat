@@ -1,0 +1,97 @@
+# Connect a runner
+
+Run Claude Code agents on your own computer and use them in dodok. For anyone with a computer that holds the projects.
+
+A runner is a command-line program, `dodok-runner`. It connects out to the server and opens no port on your computer.
+
+## Before you start
+
+- macOS or Linux, with Node.js 22 or later.
+- Claude Code on that computer, signed in. Run `claude` and use `/login` if you are not.
+
+## 1. Issue a runner token
+
+1. Open **설정** (Settings), then the **연결** (Connections) tab.
+2. Select **＋ 연결 추가** (Add connection), then **러너** (Runner).
+3. Select **새 러너 토큰 발급** (Issue a new runner token), enter a label, and select **발급** (Issue).
+4. Copy the token (`drn_…`) and the server address. The token is shown only once.
+
+## 2. Install and start the runner
+
+1. Install the runner.
+
+   ```bash
+   npm i -g @dodok/runner
+   ```
+
+2. Start it.
+
+   ```bash
+   dodok-runner
+   ```
+
+3. Answer the questions: the server address, the token, and whether to set a security ceiling. Press Enter at the last question to save and connect.
+
+The terminal prints `연결됨(서버 …)` (connected), and the runner's page shows **연결됨** (Connected).
+
+To keep the runner going after you close the terminal, stop it with Ctrl+C and register it as a service.
+
+```bash
+dodok-runner service install
+```
+
+## 3. Choose where agents can work
+
+1. On the runner's page, find the **실행 설정** (Run settings) card.
+2. Enter a folder in **루트 경로** (Root path), for example `~/src`, and select **루트 더하기** (Add root).
+3. Select **저장** (Save).
+
+You can add projects only from inside these folders. Keep the list short.
+
+> [!WARNING]
+> The permission limits `auto` and `bypassPermissions` let agents run tools without asking. Allowing access outside the working directory lets agents reach files outside the roots. The app asks again before it saves these.
+
+## 4. Add a project and create an agent
+
+1. In the **프로젝트** (Projects) card, select **프로젝트 추가** (Add project), pick a folder, and select **확인하고 추가** (Check and add).
+2. Open the project and select **에이전트 만들기** (Create agent).
+3. Enter a handle, a name, and instructions, then select **만들기** (Create).
+
+Add the agent to a channel to start talking to it.
+
+In a git project, you can give each task its own worktree: select **워크트리 만들기** (Create worktree) on the project.
+
+## Set a security ceiling
+
+Run settings are changed in the app. To set limits that the app cannot exceed, add a `ceiling` to `~/.dodok-runner/config.json` on the computer.
+
+```json
+{
+  "serverUrl": "https://chat.example.com",
+  "tokenFile": "~/.dodok-runner/token",
+  "ceiling": {
+    "roots": [{ "id": "src", "path": "~/src", "label": "My repositories" }],
+    "programs": { "claude": { "maxPermissionMode": "default", "allowOutsideWorkdir": false } }
+  }
+}
+```
+
+Only the fields in `ceiling` are limited. Select **다시 시작** (Restart) on the runner's page to apply the file.
+
+## Update the runner
+
+When a newer version exists, the runner's page shows **러너 업데이트** (Update runner). Select it, then **업데이트** (Update). The runner refuses while an agent is working.
+
+## Replace the token
+
+1. Stop the runner.
+2. On the runner's page, select **다시 발급** (Reissue) and copy the new token.
+3. Run `dodok-runner token`, paste the token, and start the runner again.
+
+Projects and agents stay as they are.
+
+## Next
+
+- [Work with agents](work-with-agents.md)
+- [Connect an OpenClaw Gateway](connect-openclaw.md)
+- [Troubleshooting](../troubleshooting.md)

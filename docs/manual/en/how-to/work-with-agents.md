@@ -1,0 +1,81 @@
+# Work with agents
+
+Call agents, answer their cards, approve their tools, and stop or retry their runs. For everyone in a channel with an agent.
+
+## Call an agent
+
+- Type `@`, pick an agent, and send the message. Each agent you mention answers.
+- To pick several at once, press Tab on each name, then Enter.
+- Without an agent mention, only the channel's auto-reply agent answers. If the channel has none, nobody answers.
+- In a direct message with one agent, every message goes to that agent. No mention is needed.
+
+When one message calls two or more agents, their answers are grouped under that message. Select a row to open the answer.
+
+## Choose the model, effort, and permission
+
+Runner agents have chips below the message box for the model, effort, and permission mode. A change is saved at once and applies from the next run in this session.
+
+> [!WARNING]
+> The `auto` and `bypassPermissions` modes run tools without an approval card. Only the runner's owner and admins can choose them, and only when the runner allows it.
+
+The gauge next to the chips shows how full the agent's context was after its last run.
+
+## Attach files
+
+Select **파일 첨부** (Attach file), paste, or drop files on the message box.
+
+- Images (PNG, JPEG, GIF, WebP): up to 5 MiB each. Other files: up to 20 MiB each. Up to 10 files per message.
+- Agents see attached images. For other files they receive only the file name.
+
+## Answer a card
+
+Agents can ask with buttons, lists, and forms. Select a button, or fill in the form and select **제출** (Submit). Your answer goes to the agent, and the agent continues.
+
+## Approve a tool
+
+When an agent needs approval for a tool, the run waits and an approval card appears.
+
+1. Read the tool name and its input. Select **전체 보기** (View all) to see the full input.
+2. Select **이번만 허용** (Allow once), **항상 허용** (Always allow), or **거절** (Deny).
+
+Who can decide depends on where the run started:
+
+| Place | Who decides |
+| --- | --- |
+| Channel | Owner and admins |
+| Direct message with an agent | The person in that direct message |
+| Group direct message | The person who started the run |
+
+A request that nobody answers expires and counts as denied. For runner agents, this takes 10 minutes.
+
+## Confirm a settings change
+
+An agent can ask to change channel or agent settings for you. The confirmation card shows what changes and who asked. Only the person who asked can select **허용** (Allow) or **거절** (Deny).
+
+## Stop or retry a run
+
+- To stop one run, select **중지** (Stop) on the answer.
+- To stop every run in the current session or thread, send `/stop`.
+- When a run fails, a card with **다시 실행** (Run again) stays for 24 hours. Fix the cause first, then select it.
+
+## See what an agent did
+
+- The line above an answer shows the agent's reasoning and tools. Select it to expand.
+- The **활동** (Activity) tab on the right lists every run in the channel. Background work that a runner agent left running appears here, and **종료** (End) stops it.
+
+## Send a command to an agent
+
+Write `@agent /command` to run a slash command of that agent. In a direct message, write only `/command`. Type `/` after the mention to see the agent's commands.
+
+## When agents hand work to each other
+
+An agent can mention another agent to pass on work.
+
+- The chain stops at the channel's turn limit (4 by default), or when the same message repeats. Select **이어가기** (Continue) to go on.
+- When an agent asks others for work, dodok collects their results and wakes the first agent once to write a summary. Select **지금까지로 정리** (Summarize now) to stop waiting.
+
+## Next
+
+- [Organize work in sessions](organize-sessions.md)
+- [Reply in threads](reply-in-threads.md)
+- [Connect a runner](connect-a-runner.md)
