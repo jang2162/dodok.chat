@@ -11,7 +11,8 @@ import { FakeXhr, stubObjectUrls } from "../../../test/fakeXhr";
 import { stubMedia } from "../../../test/media";
 import { qk } from "@/api/queries";
 import { agentSettingsKeys } from "@/features/conversations/agentSettings";
-import { invitedAgentKeys } from "@/features/conversations/invitedAgents";
+import { invitedAgentKeys, useNewSessionInvites } from "@/features/conversations/invitedAgents";
+import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { AGENT, CH, CH2, uid, USER } from "../../../test/fixtures";
 import { Composer } from "./Composer";
 import { PICKER_LABEL } from "./MentionPicker";
@@ -348,7 +349,10 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
   const ROOT = uid(500);
   const CODER = { ...DEV, id: uid(13), provider: "runner", handle: "coder", name: "coder" } as const;
 
-  function renderFold({ threadRootId }: { threadRootId?: string } = {}) {
+  function renderFold({
+    threadRootId,
+    conversationId = CH,
+  }: { threadRootId?: string; conversationId?: string } = {}) {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(qk.me, ME);
     qc.setQueryData(qk.people, [{ id: USER, handle: "owner", displayName: "주인", role: "owner" }]);
@@ -371,7 +375,7 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
       <QueryClientProvider client={qc}>
         <Composer
           channelId={CH}
-          conversationId={CH}
+          conversationId={conversationId}
           {...(threadRootId === undefined ? {} : { threadRootId })}
         />
         <button type="button">바깥</button>
@@ -430,6 +434,34 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
     await flushEditorFrames();
     focus(button("바깥"));
     expect(folded()).toBe(false);
+  });
+
+  it("첨부가 있으면 초점이 없어도 펼친 채, 다 빼면 접힌다", async () => {
+    FakeXhr.reset();
+    vi.stubGlobal("XMLHttpRequest", FakeXhr);
+    const urls = stubObjectUrls();
+    try {
+      stubMedia(true);
+      renderFold();
+      const file = new File(["x"], "a.pdf", { type: "application/pdf" });
+      fireEvent.change(box().querySelector('input[type="file"]')!, { target: { files: [file] } });
+      expect(folded()).toBe(false);
+      await userEvent.click(button("a.pdf 빼기"));
+      expect(folded()).toBe(true);
+    } finally {
+      urls.restore();
+    }
+  });
+
+  it("새 세션 창에서 고른 초대가 있으면 펼친 채", () => {
+    stubMedia(true);
+    renderFold({ conversationId: NEW_CONVERSATION });
+    expect(folded()).toBe(true);
+    act(() => useNewSessionInvites.getState().add(CH, DEV.id));
+    expect(screen.getByRole("list", { name: "함께 초대" })).toBeInTheDocument();
+    expect(folded()).toBe(false);
+    act(() => useNewSessionInvites.getState().clear(CH));
+    expect(folded()).toBe(true);
   });
 
   it("접힌 채 설정 단추를 누르면 시트가 열리고 접힘은 그대로", async () => {
