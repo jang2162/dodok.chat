@@ -184,7 +184,7 @@ describe("아는 도구의 줄과 펼친 자리", () => {
   });
 
   it("가려져 앞뒤가 같아진 조각은 그 비교 위에만 까닭을 적고, 같은 줄은 그대로 보인다", async () => {
-    const note = "가려진 경로만 바뀌어 차이가 보이지 않습니다";
+    const note = "보이는 차이가 없습니다. 가려진 경로만 바뀌었을 수 있습니다";
     const masked = "FROM node\nWORKDIR <작업 디렉터리 밖>";
     show("MultiEdit", {
       file_path: FILE,

@@ -37,7 +37,9 @@ function EditDiff({ before, after, all }: { before: string; after: string; all: 
   return (
     <>
       {all && <span className={NOTE}>같은 곳 모두 바꿈</span>}
-      {before === after && <span className={NOTE}>가려진 경로만 바뀌어 차이가 보이지 않습니다</span>}
+      {before === after && (
+        <span className={NOTE}>보이는 차이가 없습니다. 가려진 경로만 바뀌었을 수 있습니다</span>
+      )}
       <div data-slot="tool-diff" className={BOX}>
         {/* 가로로 밀어도 줄 바탕이 끊기지 않게 가장 긴 줄의 폭을 모든 줄이 갖는다 */}
         <div className="w-max min-w-full">
