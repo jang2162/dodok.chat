@@ -27,6 +27,7 @@ export * from "./reads";
 export * from "./reactions";
 export * from "./thread-updates";
 export * from "./session-key";
+export * from "./session-layout";
 export * from "./sidebar";
 export * from "./runner";
 export * from "./messages/links";

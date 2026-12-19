@@ -6,6 +6,7 @@ import type { OpsEvent, OpsUnacked } from "../src/ops";
 import type { PushPayload } from "../src/push";
 import type { ChannelActivity, ConversationRead, ConversationReadUpdate } from "../src/reads";
 import type { SetupStatus } from "../src/setup";
+import type { SessionLayout } from "../src/session-layout";
 import type { SidebarLayout } from "../src/sidebar";
 import type { ClientToServerEvents, MessageSend, ServerToClientEvents } from "../src/wire";
 
@@ -57,6 +58,7 @@ describe("wire event maps", () => {
       | "presence.changed"
       | "me.status"
       | "me.sidebar"
+      | "me.sessionLayout"
       | "me.notify"
     >();
   });
@@ -80,6 +82,12 @@ describe("wire event maps", () => {
   it("me.sidebar 페이로드는 { layout } 로 감싼다", () => {
     expectTypeOf<Parameters<ServerToClientEvents["me.sidebar"]>[0]>().toEqualTypeOf<{
       layout: SidebarLayout;
+    }>();
+  });
+  it("me.sessionLayout 페이로드는 { channelId, layout }", () => {
+    expectTypeOf<Parameters<ServerToClientEvents["me.sessionLayout"]>[0]>().toEqualTypeOf<{
+      channelId: string;
+      layout: SessionLayout;
     }>();
   });
   it("setup.status 페이로드는 { status } 로 감싼다", () => {
