@@ -38,7 +38,7 @@ import { onMentionRequest } from "@/features/profile/openProfile";
 import { toBodyMd } from "./serialize";
 import { parseSlash } from "./slash";
 import { SubmitKeys } from "./submitKeys";
-import { useComposerFold } from "./useComposerFold";
+import { UNFOLDED_ONLY, useComposerFold } from "./useComposerFold";
 import { forgetSettled, settledFromNew, useSendMessage } from "./useSendMessage";
 import { useTyping } from "./useTyping";
 
@@ -275,6 +275,14 @@ export function Composer({
     [],
   );
   const empty = useEditorState({ editor, selector: ({ editor: ed }) => ed.isEmpty });
+  // 접어도 되는 빈 편집기 — `isEmpty` 는 글 없는 목록·코드 블록·인용도 비었다고 치는데, 접힌 한 줄에는 그 모양이 들지 않는다
+  const blank = useEditorState({
+    editor,
+    selector: ({ editor: ed }) => {
+      const { childCount, firstChild } = ed.state.doc;
+      return childCount === 1 && firstChild?.type.name === "paragraph" && firstChild.childCount === 0;
+    },
+  });
   // 본문의 같은 앱 메시지 링크 — 작성기 위 인용 카드 미리보기(메시지 링크 스펙). ✕ 는 미리보기만 닫는다(웹 상태 — 자리가 바뀌거나 보내면 비운다)
   const linkedIds = useEditorState({
     editor,
@@ -303,7 +311,7 @@ export function Composer({
   const { folded, onEditorFocus, boxProps } = useComposerFold({
     narrow: useIsNarrow(),
     busy:
-      !empty ||
+      !blank ||
       attachments.items.length > 0 ||
       shownLinks.length > 0 ||
       (isNewWindow && invited.length > 0) ||
@@ -511,7 +519,7 @@ export function Composer({
         <div
           data-testid="composer-toolbar"
           className={cn(
-            // 폰의 단추는 44px — 「에이전트 부르기」까지 이 줄의 단추 전부
+            // 폰의 단추는 44px — 「에이전트 부르기」는 감싼 요소가 같은 값을 준다
             "max-md:[&>button]:size-11",
             folded ? "contents" : "flex items-center gap-x-1.5 max-md:flex-wrap",
           )}
@@ -528,11 +536,13 @@ export function Composer({
             <PaperclipIcon />
           </Button>
           {canPick && !folded && (
-            <MentionPicker
-              candidates={candidates}
-              inDraft={() => mentionIdsIn(editor.getJSON())}
-              onInsert={(picked) => live.current.insertMentions(picked)}
-            />
+            <span {...UNFOLDED_ONLY} className="contents max-md:[&>button]:size-11">
+              <MentionPicker
+                candidates={candidates}
+                inDraft={() => mentionIdsIn(editor.getJSON())}
+                onInsert={(picked) => live.current.insertMentions(picked)}
+              />
+            </span>
           )}
           <input
             ref={fileInput}
@@ -562,7 +572,10 @@ export function Composer({
           />
           {threadRootId !== undefined && !folded && (
             // 폰에서는 도구 줄 위 한 줄 — 한 줄에 다 넣으면 설정 단추의 핸들이 0 으로 줄어든다
-            <label className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-md:order-first max-md:ml-0 max-md:min-h-11 max-md:basis-full">
+            <label
+              {...UNFOLDED_ONLY}
+              className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-md:order-first max-md:ml-0 max-md:min-h-11 max-md:basis-full"
+            >
               <Checkbox
                 checked={alsoInChannel}
                 onCheckedChange={(v) => setAlsoChoice({ key: draftKey, value: v === true })}

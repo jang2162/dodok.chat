@@ -352,7 +352,8 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
   function renderFold({
     threadRootId,
     conversationId = CH,
-  }: { threadRootId?: string; conversationId?: string } = {}) {
+    onOutside,
+  }: { threadRootId?: string; conversationId?: string; onOutside?: () => void } = {}) {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(qk.me, ME);
     qc.setQueryData(qk.people, [{ id: USER, handle: "owner", displayName: "주인", role: "owner" }]);
@@ -371,18 +372,20 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
         models: [],
       },
     ]);
-    render(
+    const { unmount } = render(
       <QueryClientProvider client={qc}>
         <Composer
           channelId={CH}
           conversationId={conversationId}
           {...(threadRootId === undefined ? {} : { threadRootId })}
         />
-        <button type="button">바깥</button>
+        <button type="button" onClick={onOutside}>
+          바깥
+        </button>
       </QueryClientProvider>,
     );
     const input = screen.getByRole("textbox");
-    return { input, editor: (input as unknown as { editor: Editor }).editor };
+    return { input, editor: (input as unknown as { editor: Editor }).editor, unmount };
   }
   const box = () => screen.getByTestId("composer-box");
   const folded = () => box().hasAttribute("data-folded");
@@ -519,6 +522,201 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([{ threadRootId: undefined }, { threadRootId: ROOT }])(
+    "펼친 채 작성기 밖의 단추를 터치(스레드 $threadRootId) — 누름이 끝날 때까지 펼친 채라 단추가 달아나지 않고, 한 번 눌린 뒤 접힌다",
+    async ({ threadRootId }) => {
+      stubMedia(true);
+      let foldedAtClick: boolean | undefined;
+      const onOutside = vi.fn(() => {
+        foldedAtClick = folded();
+      });
+      const { input } = renderFold({ onOutside, ...(threadRootId === undefined ? {} : { threadRootId }) });
+      const outside = button("바깥");
+      focus(input);
+      fireEvent.pointerDown(outside);
+      act(() => input.blur());
+      expect(folded()).toBe(false);
+      fireEvent.pointerUp(outside);
+      expect(folded()).toBe(false);
+      fireEvent.click(outside);
+      expect(onOutside).toHaveBeenCalledTimes(1);
+      expect(foldedAtClick).toBe(false);
+      await waitFor(() => expect(folded()).toBe(true));
+    },
+  );
+
+  it("누른 곳이 이벤트 전파를 막아도 누르는 동안 펼친 채, click 다음 차례에 접힌다", () => {
+    vi.useFakeTimers();
+    try {
+      stubMedia(true);
+      const { input } = renderFold();
+      const outside = button("바깥");
+      for (const type of ["pointerdown", "pointerup", "click"])
+        outside.addEventListener(type, (e) => e.stopPropagation());
+      focus(input);
+      fireEvent.pointerDown(outside);
+      act(() => input.blur());
+      expect(folded()).toBe(false);
+      fireEvent.pointerUp(outside);
+      fireEvent.click(outside);
+      act(() => void vi.advanceTimersByTime(0));
+      expect(folded()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("목록을 밀어 스크롤하면(pointercancel) 초점이 입력에 남아 있으므로 펼친 채", () => {
+    vi.useFakeTimers();
+    try {
+      stubMedia(true);
+      const { input } = renderFold();
+      focus(input);
+      fireEvent.pointerDown(button("바깥"));
+      fireEvent.pointerCancel(button("바깥"));
+      act(() => void vi.advanceTimersByTime(1_000));
+      expect(folded()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("누름은 좁은 화면에서 펼친 동안만 듣는다 — 접히거나 넓어지거나 언마운트되면 리스너와 타이머를 걷는다", () => {
+    const listening = new Map<string, Set<unknown>>();
+    const of = (type: string) => listening.get(type) ?? new Set();
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation((...args: Parameters<typeof add>) => {
+      listening.set(args[0], of(args[0]).add(args[1]));
+      add(...args);
+    });
+    vi.spyOn(window, "removeEventListener").mockImplementation((...args: Parameters<typeof remove>) => {
+      of(args[0]).delete(args[1]);
+      remove(...args);
+    });
+    const counts = () => ["pointerdown", "pointerup", "pointercancel", "click"].map((type) => of(type).size);
+    const setTimer = vi.spyOn(globalThis, "setTimeout");
+    const clearTimer = vi.spyOn(globalThis, "clearTimeout");
+
+    const media = stubMedia(true);
+    const { input, unmount } = renderFold();
+    const idle = counts();
+    const press = () => {
+      fireEvent.pointerDown(button("바깥"));
+      fireEvent.pointerUp(button("바깥"));
+      const at = setTimer.mock.calls.findLastIndex(([, ms]) => ms === 500);
+      return setTimer.mock.results[at]?.value as unknown;
+    };
+    const pressing = idle.map((n) => n + 1);
+
+    focus(input);
+    expect(counts()).toEqual([pressing[0], ...idle.slice(1)]);
+    focus(button("바깥"));
+    expect(folded()).toBe(true);
+    expect(counts()).toEqual(idle);
+
+    focus(input);
+    const first = press();
+    expect(counts()).toEqual(pressing);
+    media.setNarrow(false);
+    expect(counts()).toEqual(idle);
+    expect(clearTimer).toHaveBeenCalledWith(first);
+
+    media.setNarrow(true);
+    const second = press();
+    expect(second).not.toBe(first);
+    expect(counts()).toEqual(pressing);
+    unmount();
+    expect(counts()).toEqual(idle);
+    expect(clearTimer).toHaveBeenCalledWith(second);
+  });
+
+  it("누르는 사이 넓어져 그 누름을 버려도, 다시 좁아지면 초점이 없으니 접힌다", () => {
+    const media = stubMedia(true);
+    const { input } = renderFold();
+    focus(input);
+    fireEvent.pointerDown(button("바깥"));
+    act(() => input.blur());
+    media.setNarrow(false);
+    media.setNarrow(true);
+    expect(folded()).toBe(true);
+  });
+
+  it("키보드로 보내 비면 — 잠긴 「보내기」에서 초점이 이벤트 없이 사라져도 접힌다", async () => {
+    stubMedia(true);
+    fake.onAck("message.send", confirmed);
+    const { editor } = renderFold();
+    setDoc(editor, doc(p(t("키보드로"))));
+    await flushEditorFrames();
+    focus(button("보내기"));
+    fireEvent.click(button("보내기")); // Enter·Space — pointerdown 이 없다
+    expect(fake.sentOf("message.send")).toMatchObject([{ bodyMd: "키보드로" }]);
+    expect(button("보내기")).toBeDisabled();
+    expect(folded()).toBe(true);
+  });
+
+  it("스레드 — 키보드로 「채널에도 보내기」를 꺼도 초점이 거기 있는 동안 펼친 채, 떠나면 접힌다", async () => {
+    stubMedia(true);
+    const { input } = renderFold({ threadRootId: ROOT });
+    const also = () => screen.getByRole("checkbox", { name: "채널에도 보내기" });
+    for (const next of ["바깥", "@coder 설정"]) {
+      focus(input);
+      await userEvent.click(also());
+      focus(button("바깥"));
+      focus(also());
+      await userEvent.keyboard(" ");
+      expect(also()).not.toBeChecked();
+      expect(also()).toHaveFocus();
+      expect(folded()).toBe(false);
+      focus(button(next));
+      expect(folded()).toBe(true);
+      expect(button(next)).toHaveFocus();
+    }
+  });
+
+  it("초점이 옮겨 가는 도중(focusout)에는 접지 않고 도착한 뒤(focusin)에 접는다 — 시트의 초점 가둠이 가로채지 않게", () => {
+    stubMedia(true);
+    const { input } = renderFold();
+    focus(input);
+    fireEvent.focusOut(input, { relatedTarget: button("바깥") });
+    expect(folded()).toBe(false);
+    fireEvent.focusIn(button("바깥"));
+    expect(folded()).toBe(true);
+  });
+
+  it("스레드 — 끈 「채널에도 보내기」에서 「에이전트 부르기」로 가도 펼친 채 — 그 단추도 접으면 사라진다", async () => {
+    stubMedia(true);
+    const { input } = renderFold({ threadRootId: ROOT });
+    const also = () => screen.getByRole("checkbox", { name: "채널에도 보내기" });
+    focus(input);
+    await userEvent.click(also());
+    focus(button("바깥"));
+    focus(also());
+    await userEvent.keyboard(" ");
+    focus(button(PICKER_LABEL));
+    expect(folded()).toBe(false);
+    expect(button(PICKER_LABEL)).toHaveFocus();
+    focus(button("바깥"));
+    expect(folded()).toBe(true);
+  });
+
+  it.each([
+    ["목록", doc({ type: "bulletList", content: [{ type: "listItem", content: [p()] }] })],
+    ["코드 블록", doc({ type: "codeBlock", attrs: { language: null } })],
+    ["인용", doc({ type: "blockquote", content: [p()] })],
+    ["빈 문단 둘", doc(p(), p())],
+  ])("글 없는 %s 만 있어도 접지 않는다 — 보내기는 여전히 잠긴다", async (_name, content) => {
+    stubMedia(true);
+    const { editor } = renderFold();
+    setDoc(editor, content);
+    await flushEditorFrames();
+    focus(button("바깥"));
+    expect(folded()).toBe(false);
+    expect(button("보내기")).toBeDisabled();
+    act(() => void editor.commands.clearContent());
+    expect(folded()).toBe(true);
   });
 
   it("펼친 채 보내기를 누르면 한 번 가고, 비워진 뒤 접힌다", async () => {
