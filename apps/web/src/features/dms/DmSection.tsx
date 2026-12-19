@@ -10,7 +10,7 @@ import {
 } from "@/features/directs/queries";
 import { directTitle } from "@/features/directs/queries";
 import { sectionedIds } from "@/features/sidebar/layout";
-import { ItemsContext, useBaseZone } from "@/features/sidebar/dnd";
+import { ItemsContext, useBaseZone } from "@/features/grouping/dnd";
 import { SidebarRow } from "@/features/sidebar/MoveToSectionMenu";
 import { useSidebarLayout } from "@/features/sidebar/queries";
 import { Button } from "@/ui/button";

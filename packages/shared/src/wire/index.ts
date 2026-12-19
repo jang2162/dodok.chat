@@ -28,6 +28,7 @@ import type { MyStatus, PresenceEntry } from "../profile";
 import type { PushPayload } from "../push";
 import type { ChannelActivity, ConversationRead, ConversationReadUpdate } from "../reads";
 import type { SetupStatus } from "../setup";
+import type { SessionLayout } from "../session-layout";
 import type { SidebarLayout } from "../sidebar";
 
 /** 한 대화의 그 러너 세션 몫 백그라운드 작업 전체(백그라운드 작업 스펙 5.5) — 받은 쪽은 대화마다 바꿔 끼운다 */
@@ -240,6 +241,8 @@ export interface ServerToClientEvents {
   "presence.changed": (p: { entries: PresenceEntry[] }) => void;
   "me.status": (p: { status: MyStatus }) => void; // user 룸 — 본인의 다른 탭·기기가 「내 계정」·내 패널을 맞춘다
   "me.sidebar": (p: { layout: SidebarLayout }) => void; // user 룸 — PUT /me/sidebar 뒤 본인의 다른 탭·기기가 개인 섹션을 맞춘다
+  // user 룸 — PUT /channels/:id/session-layout 뒤 본인의 다른 탭·기기가 그 채널의 세션 고정·그룹을 맞춘다
+  "me.sessionLayout": (p: { channelId: Id; layout: SessionLayout }) => void;
   // user 룸 — 웹 푸시와 같은 거르기(보고 있으면·방해 금지)를 지난 알림. 데스크톱 앱 안의 웹이 받아 네이티브 알림으로 넘긴다(데스크톱 스펙 6.5)
   "me.notify": (p: { notification: PushPayload }) => void;
 }

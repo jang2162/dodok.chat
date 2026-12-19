@@ -5,7 +5,7 @@ import { HashIcon } from "lucide-react";
 import { useChannels } from "@/api/queries";
 import { MENTIONS_MAX, useChannelUnread } from "@/features/reads/useUnread";
 import { sectionedIds } from "@/features/sidebar/layout";
-import { ItemsContext } from "@/features/sidebar/dnd";
+import { ItemsContext } from "@/features/grouping/dnd";
 import { SidebarRow } from "@/features/sidebar/MoveToSectionMenu";
 import { useSidebarLayout } from "@/features/sidebar/queries";
 import { cn } from "@/lib/utils";

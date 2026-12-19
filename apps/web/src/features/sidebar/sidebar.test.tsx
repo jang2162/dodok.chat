@@ -1,5 +1,5 @@
 import type { Channel, ConversationUnread, DmSummary, SidebarLayout } from "@dodok/shared";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
@@ -518,5 +518,33 @@ describe("사이드바 개인 섹션 — 끌어다 놓기(키보드 센서)", ()
     } finally {
       detach();
     }
+  });
+
+  it("메뉴 항목을 누른 채 움직이거나 이름 대화상자에서 글자를 긁어도 끌기가 시작되지 않는다 — 머리와 줄 자체를 끌면 시작된다", async () => {
+    const user = userEvent.setup();
+    stubServer({ layout: twoSections() });
+    renderRoute(`/c/${LOBBY.id}`);
+    await waitFor(async () => expect(linkNames(await nav("업무"))).toEqual(["dev", "general"]));
+    /** 마우스로 누른 채 30px 움직인 동안 끌리고 있는가 */
+    const scrub = (el: HTMLElement) => {
+      fireEvent.mouseDown(el, { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(document, { clientX: 40, clientY: 10 });
+      const lifted = document.querySelector("[data-dragging]") !== null;
+      fireEvent.mouseUp(document);
+      return lifted;
+    };
+    for (const [menu, item] of [
+      ["업무 섹션 메뉴", "이름 바꾸기"],
+      ["dev 메뉴", "새 섹션…"],
+    ] as const) {
+      const entry = within(await openMenu(user, menu)).getByRole("menuitem", { name: item });
+      expect(scrub(entry)).toBe(false);
+      await user.click(entry);
+      expect(scrub(await screen.findByRole("textbox", { name: "이름" }))).toBe(false);
+      await user.keyboard("[Escape]");
+    }
+    expect(scrub(screen.getByRole("button", { name: /^업무$/ }))).toBe(true);
+    await waitFor(() => expect(document.querySelector("[data-dragging]")).toBeNull());
+    expect(scrub(linkTo("dev"))).toBe(true);
   });
 });
