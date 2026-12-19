@@ -30,6 +30,46 @@
   font-size: 13px;
 }
 
+/*
+ * 본문 폭 — 넓은 창에서 글 줄이 끝없이 길어지지 않게 글은 48rem, 가로로 읽는 코드·표는 64rem 까지. 왼쪽 정렬 그대로다.
+ * 본문 덩어리(가운데 div 는 Streamdown 의 것)에만 건다: 목록 안 코드 블록은 목록 폭을 따르고, 스레드 패널처럼 더 좁은 자리에는 영향이 없다
+ */
+[data-slot="message-body"] > div > * {
+  max-width: 48rem;
+}
+[data-slot="message-body"] > div > :is([data-streamdown="code-block"], [data-streamdown="table-wrapper"]) {
+  max-width: 64rem;
+}
+
+/*
+ * 마우스 없는 기기의 코드 복사 단추 — 머리 줄에 고정한다. Streamdown 은 단추 줄을 sticky 로 두는데, 가상 목록의 행은
+ * transform 으로 놓여 sticky 가 행의 실제 자리를 모른다. 그래서 단추가 블록 아래 끝까지 밀려 코드 글자를 덮는다.
+ * 머리 줄과 단추 줄의 높이(44px)가 같아야 음수 여백(높이 + 블록 gap 8px)이 단추를 머리 줄에 정확히 포갠다
+ */
+@media (hover: none) {
+  [data-streamdown="code-block-header"] {
+    height: 44px;
+  }
+  [data-streamdown="code-block"] > :has(> [data-streamdown="code-block-actions"]) {
+    position: static;
+    height: 44px;
+    margin-top: -52px;
+  }
+  [data-streamdown="code-block-actions"] {
+    padding: 0;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+  }
+  [data-streamdown="code-block-copy-button"] {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
 /* 모션 줄이기(스펙 7.2): 커서 깜빡임·대기 점(motion-safe: 로만 움직인다) 밖의 여닫기 애니메이션·전환도 거의 없앤다 */
 @media (prefers-reduced-motion: reduce) {
   *,

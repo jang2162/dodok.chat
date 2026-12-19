@@ -120,6 +120,26 @@ describe("MessageBody", () => {
     expect(container.querySelector("pre")).toHaveTextContent("const a = 1;");
   });
 
+  it("본문 바깥은 data-slot 을 단다 — 폭 상한(styles.css)이 이 이름과 그 아래 본문 덩어리에 걸린다", () => {
+    const { container } = renderWithClient(
+      <MessageBody bodyMd={"글\n\n```ts\nconst a = 1;\n```\n\n| 가 |\n| --- |\n| 나 |"} />,
+    );
+    const body = container.querySelector('[data-slot="message-body"]');
+    expect(body).not.toBeNull();
+    for (const part of ["p", '[data-streamdown="code-block"]', '[data-streamdown="table-wrapper"]']) {
+      expect(container.querySelector(part)?.parentElement?.parentElement).toBe(body);
+    }
+  });
+
+  it("언어 없는 코드 블록에도 머리 줄과 「코드 복사」가 있다 — 폰에서 단추가 그 줄에 선다", () => {
+    const { container } = renderWithClient(<MessageBody bodyMd={"```\nPOST /login\n```"} />);
+    const block = container.querySelector<HTMLElement>('[data-streamdown="code-block"]');
+    expect(block?.querySelector('[data-streamdown="code-block-header"]')).not.toBeNull();
+    const copy = within(block as HTMLElement).getByRole("button", { name: "코드 복사" });
+    // styles.css 의 hover: none 규칙이 잡는 구조 — 단추 묶음의 부모가 블록 바로 아래 자식이다
+    expect(copy.closest('[data-streamdown="code-block-actions"]')?.parentElement?.parentElement).toBe(block);
+  });
+
   it("원시 HTML 은 글자로만 남는다(실행·서식 요소 없음)", () => {
     const { container } = renderWithClient(
       <MessageBody bodyMd={'<script>alert(1)</script> <b>굵게</b> <img src="x" onerror="alert(1)">'} />,
