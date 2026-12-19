@@ -124,7 +124,7 @@ mkdir -p data
 ( printf '\n===== gateway start %s\n' "$(date -u +%FT%TZ)" >> data/dev-gateway.log
   env -u OPENCLAW_GATEWAY_URL OPENCLAW_GATEWAY_TOKEN="$(cat data/dev-gateway.token)" OPENCLAW_CLI_BACKEND_LOG_OUTPUT=1 PATH="$OCBIN:$PATH" \
     nohup openclaw --dev gateway run --dev --auth token --port 19001 --bind loopback \
-    >> data/dev-gateway.log 2>&1 < /dev/null & )
+    >> data/dev-gateway.log 2>&1 < /dev/null & echo $! > data/dev-gateway.pid )   # 끌 때 이 PID 로 끈다
 until lsof -nP -iTCP:19001 -sTCP:LISTEN -t >/dev/null; do sleep 1; done
 grep -m1 'http server listening' data/dev-gateway.log
 ```
@@ -147,7 +147,7 @@ LOCAL_AUTH_TOKEN=$(openssl rand -hex 24)
 BETTER_AUTH_SECRET=$(openssl rand -hex 32)
 LOG_LEVEL=debug
 EOF
-(set -a; . data/live-smoke.env; set +a; nohup pnpm -F @dodok/server dev >> data/phase1-live-$(date +%Y%m%d).log 2>&1 < /dev/null &)
+(set -a; . data/live-smoke.env; set +a; nohup pnpm -F @dodok/server dev >> data/phase1-live-$(date +%Y%m%d).log 2>&1 < /dev/null & echo $! > data/live-smoke-server.pid)
 ```
 
 - `BRIDGE_PUBLIC_URL` 은 발급 조각의 `bridgeUrl` 이 된다 — 비우면 `APP_ORIGIN`(웹 5173)에서 만들어져, (e) 에서 조각을 patch 하면 플러그인이 Vite 포트로 붙으려다 실패한다.
@@ -189,9 +189,12 @@ curl -s -H "authorization: Bearer $T" http://127.0.0.1:$PORT/api/v1/adapter/stat
 ### (f) 정리
 
 ```bash
-kill -INT <서버 node pid>          # lsof -nP -iTCP:$PORT -sTCP:LISTEN -t. close() 는 10s 상한, 플러그인이 system.notice shutdown 을 받는다
-kill <tsx watch·pnpm 부모 pid>     # tsx watch 는 자식이 끝나도 남는다
-kill <Gateway pid>                  # lsof -nP -iTCP:19001 -sTCP:LISTEN -t
+tree() { echo "$1"; for c in $(pgrep -P "$1"); do tree "$c"; done; }                  # 적어 둔 PID 와 그 자손
+ps -o pid,ppid,command -p "$(tree "$(cat data/live-smoke-server.pid)" | paste -sd, -)"   # 내가 띄운 pnpm → tsx watch → node 가 맞는지 먼저 본다
+kill -INT "$(tree "$(cat data/live-smoke-server.pid)" | tail -1)"   # 맨 안쪽 node. close() 는 10s 상한, 플러그인이 system.notice shutdown 을 받는다
+kill "$(cat data/live-smoke-server.pid)"                            # pnpm 과 tsx watch — tsx watch 는 자식이 끝나도 남는다
+kill "$(cat data/dev-gateway.pid)"                                  # Gateway
+rm data/live-smoke-server.pid data/dev-gateway.pid
 # 실연 DB(data/live-smoke.sqlite*)를 지우면 data/gateways/ 아래 그 Gateway 의 디렉터리도 지운다 — 설정 → 연결에서 Gateway 를 지우면 서버가 지운다
 oc --dev config unset channels.dodok.channels
 oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loaded"
@@ -303,7 +306,7 @@ DODOK_API_ORIGIN=http://127.0.0.1:$PORT pnpm -F @dodok/web dev      # 5173, stri
 ### 정리
 
 「절차」 절 (f)에 웹 것을 더한다: Vite(5173) 종료, 열었던 탭·브라우저 정리, `data/` 의 실연 파일(`live-smoke.env`·`*.sqlite`·로그·프레임 덤프·`cdp-*.jsonl`)은 `data/` 안에 두거나 지운다 — 커밋하지 않는다.
-⚠ 포트로 죽일 때는 `lsof -nP -iTCP:<포트> -sTCP:LISTEN -t` 로 **LISTEN 만** 고른다(그냥 `lsof -ti:3000` 은 그 포트에 붙은 Vite 까지 죽인다).
+⚠ 포트로 찾아 죽이지 않는다 — 그 포트에 붙은 Vite 나 다른 작업의 서버까지 죽는다. 띄울 때 적어 둔 PID 로 끄고, PID 를 잃었으면 `lsof -nP -iTCP:<포트> -sTCP:LISTEN` 으로 찾아 **명령과 작업 폴더가 내 것인지 본 뒤** 그 PID 하나만 끈다.
 **DB(`live-smoke.sqlite`)와 `live-smoke.env` 를 그대로 두면 채널·에이전트·대화·로그인이 살아 있어** Gateway·서버·Vite 를 다시 띄울 때 준비 단계를 건너뛸 수 있다. 대신 claude-cli 캐시가 식어 다음 런이 비싸진다(위 「화면에서 잴 때 걸리는 곳」).
 
 ---
@@ -499,10 +502,10 @@ echo '{"questions":[{"id":"q","header":"형식","question":"골라 주세요","o
 REAL=$(whence -p claude 2>/dev/null || command -v claude)                     # zsh 에서 alias·함수면 command -v 는 경로가 아니다
 [[ $REAL == /* && -x $REAL ]] && sed -i '' "s#__REAL_CLAUDE__#$REAL#" $SP/fakebin/claude && chmod +x $SP/fakebin/claude \
   || echo "claude 절대경로가 아니다(REAL=$REAL) — REAL 에 직접 넣고 다시"
-kill $(lsof -nP -iTCP:19001 -sTCP:LISTEN -t)                                   # 지금 Gateway
+kill "$(cat data/dev-gateway.pid)"                                              # 지금 Gateway(「(c) dev Gateway 기동」 이 적은 PID)
 ( env -u OPENCLAW_GATEWAY_URL OPENCLAW_GATEWAY_TOKEN="$(cat data/dev-gateway.token)" NODE_OPTIONS=--stack-trace-limit=60 \
       PATH="$SP/fakebin:$OCBIN:$PATH" \
-      nohup openclaw --dev gateway run --dev --auth token --port 19001 --bind loopback >> data/dev-gateway.log 2>&1 < /dev/null & )
+      nohup openclaw --dev gateway run --dev --auth token --port 19001 --bind loopback >> data/dev-gateway.log 2>&1 < /dev/null & echo $! > data/dev-gateway.pid )
 # 서버 로그에 bridge 가 다시 connected 가 된 뒤
 W send $CH "@dev 가짜 CLI 프로브" --watch-ms 20000
 jq -c 'select(.isRun != false) | del(.argv,.envKeys)' $SP/fake-out/fake-claude.jsonl    # tools/call message 결과 원문
@@ -1255,7 +1258,7 @@ env HOME=<스크래치>/home CLAUDE_CONFIG_DIR=<스크래치>/cfg claude mcp lis
 **준비**
 - **서버와 웹** — 워크트리 전용 포트로 띄운다(기본 3000·5173 은 쓰지 않는다): `PORT=<p> APP_ORIGIN=http://localhost:<w> DODOK_API_ORIGIN=http://localhost:<p> pnpm -F @dodok/server dev:fake`, `DODOK_API_ORIGIN=http://localhost:<p> pnpm -F @dodok/web dev --port <w> --strictPort`. 앱은 `http://` 를 `localhost`·`127.0.0.1` 에만 받는다.
 - **러너 연결까지 잴 때는 한 출처로 낸다.** 앱은 러너 설정의 서버 주소로 앱에 저장한 주소(웹 출처)를 넘긴다. 그런데 vite dev 는 러너의 `/runner` WebSocket 을 서버로 넘기지 않아, 웹 출처로 붙인 러너는 연결되지 않는다. 웹(그 밖 전부)과 서버(`/api`·`/socket.io`·`/runner`·`/bridge`·`/hooks`·`/mcp`·`/llms.txt`)를 한 포트로 내는 프록시를 두고, 그 주소를 `APP_ORIGIN` 과 앱의 서버 주소로 쓴다.
-- **디버그 번들** — `pnpm -F @dodok/desktop tauri build --debug --bundles app` → `apps/desktop/src-tauri/target/debug/bundle/macos/dodok.app`.
+- **디버그 번들** — `pnpm -F @dodok/desktop build:debug` → `apps/desktop/src-tauri/target/debug/bundle/macos/dodok.app`. 개발용 설정 조각(`tauri.dev.conf.json`)을 얹어 식별자가 `com.develma.dodok.dev` 다 — 설치한 앱의 설정·WebKit 저장소·알림 권한과 섞이지 않는다.
 - **임시 HOME** — 앱 설정(`server.json`·`settings.json`)과 러너 설정이 그 아래에 생긴다. 앱의 로그인 셸 PATH 점검은 그 HOME 의 rc 를 읽으므로, node 를 찾게 하려면 `<임시 HOME>/.zshrc` 에 `export PATH=<node 가 든 디렉터리>:<임시 HOME>/npm-global/bin:$PATH` 를 둔다.
 - **러너 설치본(러너 연결을 잴 때)** — 이 워크트리의 빌드를 쓴다: `pnpm -F @dodok/runner pack:runner` → `packages/claude-runner/dist/dodok-runner-<판>.tgz`. `<임시 HOME>/.npmrc` 에 `prefix=<임시 HOME>/npm-global` 을 두고 `HOME=<임시 HOME> npm i -g <tgz>` 로 깔아 두면, 앱의 `npm prefix -g` 가 그 자리를 보고 설치 단계를 건너뛴다(npm 레지스트리에서 받지 않는다). 단 `dev:fake` 는 npm 최신 러너를 0.9.0 으로 알린다 — 앱은 깔린 판이 그것과 다르면 레지스트리에서 `@dodok/runner@0.9.0` 을 다시 받아 덮으므로, 서버를 띄운 뒤 연결 화면을 열기 전에 `POST /__devfake/remote-update` 를 `{"latest": null}`(최신을 모름 — 깔린 것을 쓴다) 또는 `{"latest": "<tgz 판>"}` 으로 먼저 부른다(다른 dev:fake 훅처럼 owner 세션·`application/json`, API 오리진).
 
@@ -1279,7 +1282,7 @@ env -i HOME=<임시 HOME> USER="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
 
 **정리 — 반드시 한다**
 - 띄운 앱·서버·웹·프록시는 적어 둔 PID(와 그 자식)로 끈다.
-- **임시 HOME 이어도 WebKit 저장소는 실제 홈에 생긴다** — `~/Library/WebKit/com.develma.dodok`·`~/Library/Caches/com.develma.dodok`(쿠키·로컬 저장소·캐시). 띄우기 전에 있었는지 보고, 없던 것이면 지운다. 있던 것이면 사람의 것이니 두고 보고에 적는다.
+- **임시 HOME 이어도 WebKit 저장소는 실제 홈에 생긴다** — `~/Library/WebKit/com.develma.dodok.dev`·`~/Library/Caches/com.develma.dodok.dev`(쿠키·로컬 저장소·캐시). 띄우기 전에 있었는지 보고, 없던 것이면 지운다. 있던 것이면 사람의 것이니 두고 보고에 적는다.
 - `open` 으로 띄운 번들은 Launch Services 에 등록된다 — `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u <번들 경로>` 로 푼다(안 풀면 `dodok://` 링크가 그 디버그 번들로 간다).
 - 임시 HOME 을 지운다. `dev:fake` 를 워크트리에서 띄웠으면 그 워크트리의 `data/dev-fake.sqlite*` 도 지운다(최상위의 `data/` 는 건드리지 않는다).
 

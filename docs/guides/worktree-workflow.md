@@ -448,8 +448,8 @@ git worktree add -b feat/<작업명> .worktrees/dodok.chat/<슬러그>
 - **위치**: `.worktrees/dodok.chat/<슬러그>/` (저장소 루트 하위, gitignore 됨). 손으로 만들 때만 이 자리를 쓴다 — 옛 Orca
   자리라 `status`·`reap` 의 잔해 탐지가 계속 훑는다. 저장소 바깥이나 임의 경로에 만들지 않는다. Orca 로 만드는 워크트리는
   Orca 설정이 정한 자리에 생긴다(위 「경로는 Orca 가 정한다」).
-- ⚠ **손으로(`git worktree add`) 만든 워크트리는 Orca 가 목록에 올리지 않는다**(이 저장소에서 실측 — 글로벌 설정이
-  `.worktrees` 이고 자리도 `.worktrees/dodok.chat/<슬러그>` 였는데 `orca worktree list --json` 에 나오지 않았다). 그러면 `attach` 도
+- ⚠ **손으로(`git worktree add`) 만든 워크트리는 Orca 가 목록에 올리지 않는다**— 이 저장소의 Orca repo 설정이
+  `externalWorktreeVisibility: hide` 라서다(`orca repo list --json` 으로 본다. 앱에서 바꾸면 이 규칙도 바뀐다). 그러면 `attach` 도
   「Orca 가 워크트리로 모른다」로 실패한다. **Orca 워커를 붙일 워크트리는 Orca 로 만든다(= `spawn`).** 손으로 만든
   워크트리에서 일해야 하면 그 안의 실행 주체는 문서 첫머리의 폴백(서브에이전트)이고, 그 이유를 사용자에게 말한다.
 - 기준 브랜치를 명시해야 하면 마지막 인자로 준다(`... .worktrees/dodok.chat/x base2`). 기본은 현재 `HEAD` 다.

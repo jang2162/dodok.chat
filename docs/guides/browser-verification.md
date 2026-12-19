@@ -16,8 +16,8 @@
 - ⚠ **이 앱은 실시간 앱이다.** 스트리밍 델타·Socket.IO 재접속·브리지 상태 표시처럼 화면만으로는 판단이
   안 서는 확인이 많고, 그때 필요한 것이 **콘솔 로그와 네트워크(WebSocket 프레임)** 다. 둘 다 neo 가
   못 하는 것에 들어가므로, 실시간 동작을 재는 검증은 처음부터 Playwright 를 neo 에 붙여서 한다.
-- **`.mcp.json` 에 `playwright-neo`(neo 의 CDP 에 붙는 Playwright MCP)를 넣어 두었다.** 저장소에 커밋되어 있어
-  워커 세션도 같은 설정을 받는다. 포트는 `.mcp.json` 에 박혀 있어 neo 의 `ports.cdp` 와 다르면 붙지 않는다 — 그때는
+- **`.mcp.json` 에 `playwright-neo`(neo 의 CDP 에 붙는 Playwright MCP)를 넣어 두었다.** 이 파일은 커밋하지 않는 생성물이고
+  `guideline apply` 가 만든다 — 워크트리 셋업이 그것을 돌리므로 워커 세션도 같은 설정을 받는다. 포트는 `.mcp.json` 에 박혀 있어 neo 의 `ports.cdp` 와 다르면 붙지 않는다 — 그때는
   `playwright-core` 로 설정 파일의 포트에 직접 붙는다.
 - ⚠ **neo MCP 가 `no link to the browser yet` 를 되풀이하면 neo 설정의 `ports.cdp`, `~/Library/Application Support/BrowserClaw/DevToolsActivePort` 의 첫 줄(포트),
   실제 neo 프로세스의 `--remote-debugging-port`(`ps -ax -o args | grep -o -- '--remote-debugging-port=[0-9][0-9]*'`) 셋을 비교한다** — 셋이 모두 다를 수 있다(2026-12-17 메시지 수정·삭제 배치 C 에서 9122·9222·9223).
