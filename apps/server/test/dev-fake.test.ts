@@ -479,6 +479,26 @@ describe("fakeAgentScript", () => {
     expect(DEV_FAKE_KEYWORDS).toContain("나 불러");
   });
 
+  it("도표 → 고정 글에 mermaid flowchart·언어 없는 코드·120자 넘는 ts 한 줄·열 6개 표, 인용·릴레이 꼬리 없음 — 러너 coder 도 같다", async () => {
+    const { reply, deltas } = fakeAgentScript("dev", delivery("@dev @fin 도표", owner));
+    expect((deltas ?? []).join("")).toBe(reply);
+    expect(reply).not.toContain("@");
+    const blocks = [...reply.matchAll(/^```(\w*)\n([\s\S]*?)\n```$/gm)].map((m) => ({
+      lang: m[1],
+      code: m[2] ?? "",
+    }));
+    expect(blocks.map((b) => b.lang)).toEqual(["mermaid", "", "ts"]);
+    expect(blocks[0]?.code).toMatch(/^flowchart /);
+    expect(Math.max(...(blocks[2]?.code ?? "").split("\n").map((line) => line.length))).toBeGreaterThan(120);
+    const rows = reply.split("\n").filter((line) => line.startsWith("|"));
+    expect(rows.length).toBeGreaterThanOrEqual(3);
+    for (const row of rows) expect(row.split("|").length - 2, row).toBe(6);
+    expect(DEV_FAKE_KEYWORDS).toContain("도표");
+
+    const runner = await runRunnerScript("@coder 도표");
+    expect(runner.streamed.slice(runner.streamed.indexOf("\n"))).toBe(reply.slice(reply.indexOf("\n")));
+  });
+
   describe("첨부 키워드 — 이미지 보여줘·보고서 줘·카드에 이미지·미디어만, 사람 첨부 되말하기", () => {
     const script = (text: string, attachments: Array<Partial<Attachment>> = []) =>
       fakeAgentScript("dev", delivery(text, owner, "dev", ["dev", "fin"], attachments));
@@ -732,7 +752,7 @@ describe("fakeAgentScript", () => {
 
 type RunnerCall =
   | { kind: "text"; delta: string }
-  | { kind: "tool"; name: string; args: unknown }
+  | { kind: "tool"; name: string; args: unknown; result: string }
   | { kind: "reasoning"; chunks: string[] }
   | { kind: "approval"; toolName: string; summary: string }
   | { kind: "post"; text?: string; components?: unknown }
@@ -759,7 +779,7 @@ async function runRunnerScript(
     isAborted: false,
     aborted: new Promise<void>(() => {}),
     text: (delta: string) => calls.push({ kind: "text", delta }),
-    tool: (name: string, args: unknown) => calls.push({ kind: "tool", name, args }),
+    tool: (name: string, args: unknown, result: string) => calls.push({ kind: "tool", name, args, result }),
     reasoning: (chunks: string[]) => calls.push({ kind: "reasoning", chunks }),
     approval: async (input: { toolName: string; summary: string }) => {
       calls.push({ kind: "approval", ...input });
@@ -892,6 +912,40 @@ describe("fakeRunnerScript", () => {
     expect(ceiling.calls).toEqual([{ kind: "error", code: "RUNNER_CEILING" }]);
   });
 
+  it("고침 → Read 뒤에 Edit(4줄 중 2줄)·Edit(replace_all)·Write(12줄)가 순서대로 성공한다, 다른 글이면 없다", async () => {
+    const { calls, final } = await runRunnerScript("@coder 고침");
+    // FakeRunnerRun.tool 은 늘 ok: true 로 끝낸다 — 부른 것이 곧 성공한 도구다
+    const tools = calls.flatMap((c) => (c.kind === "tool" ? [c] : []));
+    expect(tools.map((t) => t.name)).toEqual(["Read", "Edit", "Edit", "Write"]);
+    const [, edit, editAll, write] = tools.map((t) => t.args as Record<string, unknown>);
+    const file = "/home/dev-fake/src/dodok/auth/session.ts";
+
+    expect(edit).toEqual({ file_path: file, old_string: expect.any(String), new_string: expect.any(String) });
+    const before = String(edit?.old_string).split("\n");
+    const after = String(edit?.new_string).split("\n");
+    expect([before.length, after.length]).toEqual([4, 4]);
+    expect(before.filter((line, i) => line !== after[i])).toHaveLength(2);
+
+    expect(editAll).toEqual({
+      file_path: file,
+      old_string: expect.any(String),
+      new_string: expect.any(String),
+      replace_all: true,
+    });
+    expect(editAll?.old_string).not.toBe(editAll?.new_string);
+
+    expect(write).toEqual({
+      file_path: "/home/dev-fake/src/dodok/auth/session.test.ts",
+      content: expect.any(String),
+    });
+    expect(String(write?.content).replace(/\n$/, "").split("\n")).toHaveLength(12);
+    expect(final).toBeDefined();
+    expect(DEV_FAKE_KEYWORDS).toContain("고침");
+
+    const plain = await runRunnerScript("@coder 안녕");
+    expect(plain.calls.filter((c) => c.kind === "tool")).toHaveLength(1);
+  });
+
   it("제어 → 그 채널의 주제를 update_channel 로, 「제어 프롬프트」 → set_channel_prompt, 거절이면 코드와 서버 문구를 답에", async () => {
     const changed = await runRunnerScript("@coder 제어");
     expect(changed.calls.filter((c) => c.kind === "control")).toEqual([
@@ -945,7 +999,7 @@ describe("fakeRunnerScript", () => {
     expect(answered.streamed).not.toContain(DEV_FAKE_SUBSESSION_QUESTION);
   });
 
-  it("러너 대본이 내는 글·카드 라벨·승인 요약에는 어떤 키워드도 없다", async () => {
+  it("러너 대본이 내는 글·카드 라벨·승인 요약·도구 인자와 결과에는 어떤 키워드도 없다", async () => {
     const texts: string[] = [];
     for (const keyword of [...DEV_FAKE_KEYWORDS, "승인 게시"]) {
       for (const decision of [allow, { providerApprovalId: "p", decision: "deny" as const }]) {
@@ -955,6 +1009,7 @@ describe("fakeRunnerScript", () => {
           if (c.kind === "final") texts.push(c.text.replace(/「[^」]*」/g, "「」"));
           if (c.kind === "post") texts.push(...stringsIn(c.text), ...stringsIn(c.components));
           if (c.kind === "approval") texts.push(c.summary);
+          if (c.kind === "tool") texts.push(...stringsIn(c.args), c.result);
         }
       }
     }
