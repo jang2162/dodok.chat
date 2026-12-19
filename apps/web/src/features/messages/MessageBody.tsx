@@ -5,6 +5,7 @@ import { type Components, defaultRehypePlugins, defaultRemarkPlugins, Streamdown
 import { codeHighlighter } from "./codeHighlight";
 import { MENTION_HREF_PREFIX, mentionsToMarkdown } from "./mentionMarkdown";
 import { MentionChip } from "./MentionChip";
+import { MermaidBlock } from "./MermaidBlock";
 import { remarkSoftBreaks } from "./softBreaks";
 import { useAuthors } from "./useAuthors";
 
@@ -25,9 +26,14 @@ const REMARK = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks];
 const PLUGINS = { cjk };
 /**
  * 확정 본문만 코드를 칠한다(codeHighlight.ts). 스트리밍 버블은 칠하지 않는다 — 델타마다 코드가 바뀌어 블록마다 다시
- * 토큰화하고, 닫히지 않은 펜스·문자열이 뒤 줄 색을 통째로 바꿔 깜빡인다. 런이 끝나면 버블이 확정 메시지로 바뀌며 한 번 칠해진다
+ * 토큰화하고, 닫히지 않은 펜스·문자열이 뒤 줄 색을 통째로 바꿔 깜빡인다. 런이 끝나면 버블이 확정 메시지로 바뀌며 한 번 칠해진다.
+ * 다이어그램(MermaidBlock)도 같은 까닭으로 확정 본문만 그린다
  */
-const PLUGINS_WITH_CODE = { cjk, code: codeHighlighter };
+const PLUGINS_WITH_CODE = {
+  cjk,
+  code: codeHighlighter,
+  renderers: [{ language: "mermaid", component: MermaidBlock }],
+};
 const CONTROLS = { code: { copy: true, download: false }, table: false, mermaid: false, image: false };
 const TRANSLATIONS = { copyCode: "코드 복사", copied: "복사됨" };
 

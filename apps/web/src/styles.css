@@ -31,13 +31,15 @@
 }
 
 /*
- * 본문 폭 — 넓은 창에서 글 줄이 끝없이 길어지지 않게 글은 48rem, 가로로 읽는 코드·표는 64rem 까지. 왼쪽 정렬 그대로다.
+ * 본문 폭 — 넓은 창에서 글 줄이 끝없이 길어지지 않게 글은 48rem, 가로로 읽는 코드·표·다이어그램은 64rem 까지. 왼쪽 정렬 그대로다.
  * 본문 덩어리(가운데 div 는 Streamdown 의 것)에만 건다: 목록 안 코드 블록은 목록 폭을 따르고, 스레드 패널처럼 더 좁은 자리에는 영향이 없다
  */
 [data-slot="message-body"] > div > * {
   max-width: 48rem;
 }
-[data-slot="message-body"] > div > :is([data-streamdown="code-block"], [data-streamdown="table-wrapper"]) {
+[data-slot="message-body"]
+  > div
+  > :is([data-streamdown="code-block"], [data-streamdown="table-wrapper"], [data-slot="mermaid-block"]) {
   max-width: 64rem;
 }
 
