@@ -68,7 +68,9 @@ OpenClaw Gateway 의 주소·공유 토큰과 브리지 토큰은 `.env` 에 두
 
 compose 가 `.env` 와 상관없이 더 고정하는 것 — 로그 로테이션(`json-file`, 파일 10 MB × 5개 — 최대 50 MB)과 `stop_grace_period: 15s`(앱의 종료 상한 10초보다 길게 — 짧으면 SIGKILL 이 먼저 와 깨끗한 종료 표지를 못 쓰고, 다음 부팅의 운영 화면에 사건 「직전 종료가 비정상」이 뜬다). 컨테이너에 먹었는지는 `docker inspect <컨테이너> --format '{{json .HostConfig.LogConfig}} {{.Config.StopTimeout}}'`.
 
-`DODOK_WEB_BUILD_ID` 는 `.env` 에 두지 않는다 — 넘기지 않으면 이미지 빌드가 웹 입력의 내용 해시로 정한다(아래 「기동」). `.env` 에 고정하면 웹이 바뀌어도 ID 가 그대로라 클라이언트가 옛 오프라인 사본을 버리지 않는다. `DODOK_ENV_FILE` 도 운영에서는 두지 않는다 — `compose.yaml` 이 `.env` 대신 읽을 파일을 정하는 손잡이로, 로컬 검사(`scripts/check-deploy.sh`)가 개발용 `.env` 와 부딪히지 않게 쓴다.
+`DODOK_WEB_BUILD_ID` 는 `.env` 에 두지 않는다 — 넘기지 않으면 이미지 빌드가 웹 입력의 내용 해시로 정한다(아래 「기동」). `.env` 에 고정하면 웹이 바뀌어도 ID 가 그대로라 클라이언트가 옛 오프라인 사본을 버리지 않는다. `DODOK_ENV_FILE` 도 운영에서는 두지 않는다 — `compose.yaml` 이 `.env` 대신 읽을 파일을 정하는 손잡이로, 로컬 검사(`scripts/check-deploy.sh`)가 개발용 `.env` 와 부딪히지 않게 쓴다(변수 치환도 같은 파일을 읽게 `--env-file` 과 함께).
+
+`APP_ORIGIN`·`LOCAL_AUTH_TOKEN`·`BETTER_AUTH_SECRET` 이 비어 있으면 `docker compose` 가 빌드 전에 `.env 에 … 이 없다` 로 멈춘다. 길이·꼴이 틀린 값은 서버가 부팅 때 설정 오류로 알린다.
 전체 변수 목록과 기본값은 `docs/guides/project-structure.md` 「환경 변수」 장, 형식은 `.env.example`.
 
 ## 체크리스트 — 처음 배포
@@ -1063,13 +1065,13 @@ docker compose ps     # app (healthy)
 앱이 웹·백엔드를 바르게 내는지 curl 로 단언한다. 줄마다 `PASS`/`FAIL`/`SKIP`, 끝 줄 `check-deploy <모드>: PASS n / FAIL n / SKIP n`, FAIL 이 있으면 종료 1. 확인 항목과 각 항목의 까닭은 그 스크립트가 정본이다.
 
 - **`app <오리진> [컨테이너]`** — 떠 있는 앱을 두드린다(프록시 앞이든 앱 직결이든). `/healthz`·`/`·SPA 깊은 경로·`HEAD /`·`sw.js`·매니페스트의 `no-cache`, `/assets/<빌드 파일>` 의 `immutable` 과 미리 압축한 `br`, 없는 청크 404, 백엔드 경로가 서버로 가는지(없는 API JSON 404·Socket.IO 폴링 핸드셰이크·`/bridge`·`/runner` 첨부 401·`/hooks` 404·`/mcp` 401·`/llms.txt`), 보안 헤더(https 오리진이면 HSTS, 아니면 없음)와 CSP. 컨테이너 이름·id 를 주면 웹훅·`dpt_` 토큰을 실은 요청을 보낸 뒤 그 컨테이너 로그(`docker logs`)에 원문이 없고 가린 줄이 있는지 본다(`LOG_LEVEL=info` 이상).
-- **`proxy`** — 이 머신에서 프록시 뒤 꼴을 흉내 낸다. 임시 네트워크(서브넷 지정)·Caddy 컨테이너(고정 IP, 내부 CA HTTPS, 받은 XFF 뒤에 덧붙이게 둠)·앱(`-f compose.yaml` + 「컨테이너 프록시」 꼴의 임시 덮어쓰기 파일, `TRUST_PROXY=<Caddy IP>/32`)을 만들고 `app` 모드 검사에 더해 `config` 에 호스트 포트가 없는지, HTTPS 로그인 쿠키 `Secure`, WebSocket 업그레이드 101, 20 MiB 첨부 업로드(Gateway·채널·브리지 토큰을 만들어 `/bridge/attachments` 로), XFF 위조(위 「보안」)를 잰 뒤 만든 것만 지운다. 개발용 `.env` 와 부딪히지 않게 임시 env 파일을 `DODOK_ENV_FILE` 로 준다. 호스트 포트 `127.0.0.1:8443`(이미 쓰이면 `DODOK_CHECK_HTTPS_PORT`) 하나를 쓰고, 이미지를 빌드하므로 처음이면 몇 분 걸린다.
+- **`proxy`** — 이 머신에서 프록시 뒤 꼴을 흉내 낸다. 임시 네트워크(서브넷 지정)·Caddy 컨테이너(고정 IP, 내부 CA HTTPS, 받은 XFF 뒤에 덧붙이게 둠)·앱(`-f compose.yaml` + 「컨테이너 프록시」 꼴의 임시 덮어쓰기 파일, `TRUST_PROXY=<Caddy IP>/32`)을 만들고 `app` 모드 검사에 더해 `config` 에 호스트 포트가 없는지, HTTPS 로그인 쿠키 `Secure`, WebSocket 업그레이드 101, 20 MiB 첨부 업로드(Gateway·채널·브리지 토큰을 만들어 `/bridge/attachments` 로), XFF 위조(위 「보안」)를 잰 뒤 만든 것만 지운다. 개발용 `.env` 와 부딪히지 않게 임시 env 파일을 `DODOK_ENV_FILE` 과 `--env-file` 로 준다. 호스트 포트 `127.0.0.1:8443`(이미 쓰이면 `DODOK_CHECK_HTTPS_PORT`) 하나를 쓰고, 이미지를 빌드하므로 처음이면 몇 분 걸린다.
 - **로컬에서 운영 이미지를 띄워 볼 때** — 개발용 `.env`(`APP_ORIGIN` 이 Vite 5173)와 부딪히지 않게 임시 env 파일과 프로젝트 이름을 따로 준다:
   ```bash
   cp .env.example /tmp/dodok-local.env      # APP_ORIGIN=http://localhost:3000 · LOCAL_AUTH_TOKEN · BETTER_AUTH_SECRET · VAPID_SUBJECT 를 채운다
-  DODOK_ENV_FILE=/tmp/dodok-local.env docker compose -p dodok-local -f compose.yaml up -d --build --wait
-  bash scripts/check-deploy.sh app http://localhost:3000 "$(docker compose -p dodok-local -f compose.yaml ps -q app)"
-  DODOK_ENV_FILE=/tmp/dodok-local.env docker compose -p dodok-local -f compose.yaml down -v --rmi local
+  DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml up -d --build --wait
+  bash scripts/check-deploy.sh app http://localhost:3000 "$(docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml ps -q app)"
+  DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml down -v --rmi local
   ```
   브라우저는 `APP_ORIGIN` 과 같은 주소로 연다(`localhost` 는 보안 컨텍스트라 서비스 워커·푸시 구독도 된다).
 

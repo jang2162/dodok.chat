@@ -17,13 +17,18 @@ services:
       args: { VITE_BUILD_ID: "${DODOK_WEB_BUILD_ID:-}" }
     pull_policy: build
     # 운영은 루트 .env 하나(변수 치환과 같은 파일). DODOK_ENV_FILE 은 로컬 검사(scripts/check-deploy.sh)가 개발용 .env(APP_ORIGIN 이
-    # Vite 5173)와 부딪히지 않게 다른 파일을 줄 때만 쓴다
+    # Vite 5173)와 부딪히지 않게 다른 파일을 줄 때만 쓴다(--env-file 과 함께)
     env_file: ${DODOK_ENV_FILE:-.env}
     # 컨테이너 계약 — 헬스체크·포트(3000)·볼륨(/data)·이미지 안 마이그레이션·플러그인·러너·웹 자리. environment 가 env_file 보다 앞서므로
     # .env 의 같은 이름은 무시된다. 이미지 ENV 로만 두면 .env.example 을 복사한 `HOST=` 같은 빈 줄이 그 값을 빈 문자열로 덮고, 서버는
     # 빈 값을 기본값(127.0.0.1·./data)으로 읽는다 — 헬스체크(컨테이너 안 127.0.0.1)는 초록인데 바깥에서는 닿지 않는다.
     # TRUST_PROXY 는 여기 두지 않는다 — 프록시가 서버마다 달라 .env 나 compose.override.yaml 이 정한다(비면 아무도 믿지 않는다)
     environment:
+      # 없으면 서버가 부팅하지 못하는 값 — 빠지면 이미지를 빌드하거나 옛 컨테이너를 내리기 전에 compose 가 멈춘다. 치환이 읽는 파일은
+      # .env 라, DODOK_ENV_FILE 로 다른 파일을 줄 때는 --env-file 로도 같은 파일을 준다
+      APP_ORIGIN: ${APP_ORIGIN:?.env 에 APP_ORIGIN 이 없다}
+      LOCAL_AUTH_TOKEN: ${LOCAL_AUTH_TOKEN:?.env 에 LOCAL_AUTH_TOKEN 이 없다}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?.env 에 BETTER_AUTH_SECRET 이 없다}
       HOST: 0.0.0.0
       PORT: "3000"
       DATA_DIR: /data

@@ -11,7 +11,7 @@
 #     프록시 뒤 꼴을 이 머신에서 흉내 낸다 — 이름이 dodok-check-<pid> 인 네트워크(서브넷 지정)·Caddy 컨테이너(고정 IP, 내부 CA HTTPS)·
 #     앱(-f compose.yaml + 임시 덮어쓰기 파일: ports !reset, 그 네트워크, TRUST_PROXY=<Caddy IP>/32)을 만들고, app 모드 검사에 더해
 #     HTTPS 로그인 쿠키 Secure·WebSocket 업그레이드·20 MiB 첨부·XFF 위조 거부·config 에 호스트 포트 없음을 잰 뒤 만든 것만 지운다(trap).
-#     개발용 .env 와 부딪히지 않게 임시 env 파일을 DODOK_ENV_FILE 로 준다. 호스트 포트 하나(기본 127.0.0.1:8443, DODOK_CHECK_HTTPS_PORT)
+#     개발용 .env 와 부딪히지 않게 임시 env 파일을 DODOK_ENV_FILE(앱 설정)과 --env-file(변수 치환)로 준다. 호스트 포트 하나(기본 127.0.0.1:8443, DODOK_CHECK_HTTPS_PORT)
 #     를 연다. 이미지는 compose 가 빌드한다(처음이면 몇 분).
 #
 # 보지 않는 것 — 실제 도메인 인증서(로컬은 Caddy 내부 CA 라 -k), 바깥 프록시 자신의 접근 로그 가림(앱은 막을 수 없다 —
@@ -178,7 +178,7 @@ app_checks() {
 # ── proxy 모드 ──────────────────────────────────────────────────────────────────────────────────────────────
 name="dodok-check-$$"
 net="$name-net"
-compose() { docker compose -p "$name" --project-directory "$here" -f "$here/compose.yaml" -f "$tmp/override.yaml" "$@"; }
+compose() { docker compose --env-file "$tmp/check.env" -p "$name" --project-directory "$here" -f "$here/compose.yaml" -f "$tmp/override.yaml" "$@"; }
 cleanup() {
   if [[ "$mode" == proxy ]]; then
     # 만든 것만 이름으로 지운다 — prune 을 쓰지 않는다(데몬을 다른 프로젝트와 같이 쓴다)
