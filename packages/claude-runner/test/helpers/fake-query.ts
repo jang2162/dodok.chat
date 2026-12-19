@@ -19,6 +19,7 @@ import type {
  * - `{ hang }` close() 가 불릴 때까지 멈춘다(interrupt 에 반응하지 않는 CLI)
  * - `{ exit }` 입력이 닫히기를 기다리지 않고 곧바로 끝난다(result 없이 프로세스가 끝남)
  * - `{ sleep }` 그만큼 쉬었다가 뒤의 메시지를 흘린다(interrupt 뒤 턴을 닫는 데 걸리는 시간)
+ * - `{ waitFor }` 시험이 이 약속을 풀 때까지 멈춘다 — 순서가 중요한 시험은 `sleep` 으로 때를 맞추지 않는다
  * - `{ waitInput }` 다음 사용자 입력을 기다렸다가 `prompts` 에 적고 뒤를 흘린다(붙든 프로세스의 다음 턴). 입력이 닫히면 끝난다
  * - `{ waitStopTask }` 그 작업의 stopTask() 를 기다렸다가 emit 을 흘린다(끈 작업의 알림)
  * - `{ callTool }` dodok MCP 서버의 그 도구 handler 를 부르고 결과를 `toolResults` 에 적는다(CLI 가 SDK MCP 도구를 부름)
@@ -33,6 +34,7 @@ export type ScriptStep =
   | { hang: true }
   | { exit: true }
   | { sleep: number }
+  | { waitFor: Promise<void> }
   | { waitInput: true }
   | { waitStopTask: string; emit: SdkMessage[] }
   | { callTool: { name: string; input: unknown } }
@@ -241,6 +243,11 @@ export function createFakeSdk(opts: { lateCancel?: boolean; eagerInput?: boolean
           if ("exit" in step) return;
           if ("sleep" in step) {
             await new Promise((r) => setTimeout(r, step.sleep));
+            continue;
+          }
+          if ("waitFor" in step) {
+            await Promise.race([step.waitFor, closedSignal]);
+            if (closed) return;
             continue;
           }
           if ("waitInput" in step) {
