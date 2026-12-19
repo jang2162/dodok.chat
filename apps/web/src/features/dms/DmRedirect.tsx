@@ -12,7 +12,7 @@ import { invalidateDms, openDmQuery } from "./queries";
 /**
  * `/dm/<에이전트 id>` — 그 에이전트와의 DM 채널을 찾거나 만들어(`POST /dms`) 그 채널 주소로 넘긴다(에이전트 DM 계획 판정 PD2). 그 뒤는 채널
  * 주소의 넘김(최근 세션, 세션이 없으면 새 세션 창) 그대로다. 기록을 바꿔 쓴다 — 뒤로 가기가 이 주소로 돌아와 다시 넘겨지지 않게.
- * 고르기 대화상자와 에이전트 설정의 「DM 보내기」가 이리로 온다. 열 수 없으면(허용 범위 밖·보관·꺼짐 403, 없는 에이전트 404) 그 사정을 그린다
+ * 새 메시지 대화상자·참여자 목록·에이전트 프로필·에이전트 상세가 이리로 보낸다. 열 수 없으면(허용 범위 밖·보관·꺼짐 403, 없는 에이전트 404) 그 사정을 그린다
  */
 export function DmRedirect() {
   const { agentId } = useParams({ strict: false }) as { agentId: string };

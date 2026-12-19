@@ -635,6 +635,33 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
     expect(clearTimer).toHaveBeenCalledWith(second);
   });
 
+  it("누름 없이 초점이 갈 곳 없이 사라져도 접힌다 — 화면 키보드를 내린 경우", () => {
+    stubMedia(true);
+    const { input } = renderFold();
+    focus(input);
+    expect(folded()).toBe(false);
+    act(() => input.blur());
+    expect(folded()).toBe(true);
+  });
+
+  it("누른 채 또 누르면 앞 누름의 리스너를 걷는다 — 두 손가락이어도 하나씩만 듣는다", () => {
+    stubMedia(true);
+    const { input } = renderFold();
+    focus(input);
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    const left = (type: string) => {
+      const of = (spy: typeof add | typeof remove) =>
+        spy.mock.calls.filter(([t]) => t === type).map(([, fn]) => fn);
+      const removed = of(remove);
+      return of(add).filter((fn) => !removed.includes(fn));
+    };
+    fireEvent.pointerDown(button("바깥"));
+    fireEvent.pointerDown(button("바깥"));
+    expect(left("pointerup")).toHaveLength(1);
+    expect(left("click")).toHaveLength(1);
+  });
+
   it("누르는 사이 넓어져 그 누름을 버려도, 다시 좁아지면 초점이 없으니 접힌다", () => {
     const media = stubMedia(true);
     const { input } = renderFold();
