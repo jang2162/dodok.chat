@@ -335,7 +335,7 @@ export function MermaidBlock(props: CustomRendererProps & { render?: MermaidRend
 - [ ] **Step 9: 그리는 자리를 가둔다**
   - 관문: 거르는 목록 없이, 실제 CSP 가 붙은 빌드본에서 리뷰의 우회 원문 8개와 목록이 막던 원문 전부를 열어 바깥 요청 0·같은 출처 요청은 Mermaid 조각뿐. Chromium·WebKit·Firefox 모두. 한 브라우저라도 새면 Mermaid 를 이번 범위에서 뺀다.
   - 그릴 수 있는가는 길이만 본다: 8,000자, mindmap 은 빈 줄을 뺀 100줄. 머리 설정과 `%%{init}%%` 가 있는 보통 다이어그램은 그려진다.
-  - 10초 안에 끝나지 않거나 틀이 깨지면 틀을 버리고, 다음 그림은 새 틀에서 그린다.
+  - 30초 안에 끝나지 않거나 틀이 깨지면 틀을 버리고, 다음 그림은 새 틀에서 그린다.
 
 ### Task 9: 글 복사
 
