@@ -12,6 +12,14 @@ export type LayoutSync<L> = {
   /** 다른 탭의 배치 — 저장·끌기 중이면 미루고, 아니면 바로 그린다 */
   receive(qc: QueryClient, layout: L): void;
   /**
+   * GET 을 감싼다(배치와 함께 다른 것도 받는 화면 — 세션 그룹). 저장·끌기 중이면 요청하지 않고 `current` 를 돌려준다: 아직 나가지 않은
+   * 저장의 화면을 서버의 옛 배치로 덮지 않게. 이렇게 미룬 GET 과 저장이 취소한 GET 은 저장·끌기가 모두 끝난 뒤 한 번 다시 한다
+   */
+  load<T>(qc: QueryClient, current: T | undefined, get: () => Promise<T>): Promise<T>;
+  /** 받아 둔 것을 낡은 것으로 둔다 — 다음에 받을 때까지 남는다(배치를 쓰면 지워지는 Query 의 낡음 표시와 다르다) */
+  expire(qc: QueryClient): void;
+  isStale(qc: QueryClient): boolean;
+  /**
    * 배치 바꾸기 — `change` 를 지금 그리고 있는 배치에 적용해 저장한다. 배치를 아직 못 받았거나 바뀐 것이 없으면 아무것도 하지 않는다
    * (빈 배치로 서버의 배치를 덮지 않게). 돌려준 함수는 바뀌지 않는다
    */
@@ -21,9 +29,17 @@ export type LayoutSync<L> = {
 /**
  * 한 QueryClient 의 저장 상태. `holds` 가 0 보다 크면(저장 중·끌기 중) 다른 탭의 배치를 바로 그리지 않고 `buffered` 에 두었다가 놓은
  * 뒤 그린다 — 끌던 항목이 손에서 사라지거나 저장 중인 낙관 배치가 밀려나지 않게. `confirmed` 는 서버가 아는 마지막 배치(실패 때
- * 돌아갈 자리), `seq` 는 마지막으로 보낸 저장 — 늦게 끝난 앞 저장이 뒤 저장의 화면을 덮지 않게
+ * 돌아갈 자리), `seq` 는 마지막으로 보낸 저장 — 늦게 끝난 앞 저장이 뒤 저장의 화면을 덮지 않게. `stale` 은 다시 받아야 하는가,
+ * `turn` 은 GET 의 차례 — 보낸 뒤 올라갔으면(저장·다른 GET·`expire`) 그 GET 은 `stale` 을 풀지 못한다
  */
-type SaveState<L> = { holds: number; buffered?: L; confirmed?: L; seq: number };
+type SaveState<L> = {
+  holds: number;
+  buffered?: L;
+  confirmed?: L;
+  seq: number;
+  stale: boolean;
+  turn: number;
+};
 
 /** 배치 하나의 저장 — 상태는 sync 마다 따로다. 같은 배치를 만지는 자리는 한 sync 를 함께 써야 한다 */
 export function createLayoutSync<L>(opts: {
@@ -40,7 +56,7 @@ export function createLayoutSync<L>(opts: {
   function stateOf(qc: QueryClient): SaveState<L> {
     let s = states.get(qc);
     if (!s) {
-      s = { holds: 0, seq: 0 };
+      s = { holds: 0, seq: 0, stale: false, turn: 0 };
       states.set(qc, s);
     }
     return s;
@@ -54,11 +70,29 @@ export function createLayoutSync<L>(opts: {
       if (released) return;
       released = true;
       s.holds -= 1;
-      if (s.holds === 0 && s.buffered) {
+      if (s.holds > 0) return;
+      if (s.buffered) {
         opts.write(qc, s.buffered);
         s.buffered = undefined;
       }
+      if (s.stale) void qc.invalidateQueries({ queryKey: opts.queryKey, exact: true });
     };
+  }
+
+  function expire(qc: QueryClient): void {
+    const s = stateOf(qc);
+    s.stale = true;
+    s.turn += 1;
+  }
+
+  async function load<T>(qc: QueryClient, current: T | undefined, get: () => Promise<T>): Promise<T> {
+    const s = stateOf(qc);
+    expire(qc);
+    if (s.holds > 0 && current !== undefined) return current;
+    const turn = s.turn;
+    const got = await get();
+    if (turn === s.turn) s.stale = false;
+    return got;
   }
 
   function receive(qc: QueryClient, layout: L): void {
@@ -81,6 +115,7 @@ export function createLayoutSync<L>(opts: {
         // 저장 중인 것이 없으면 지금 그리는 배치가 곧 서버의 배치다
         if (s.holds === 0) s.confirmed = opts.read(qc);
         const release = hold(qc);
+        s.turn += 1;
         void qc.cancelQueries({ queryKey: opts.queryKey });
         opts.write(qc, layout);
         s.seq += 1;
@@ -112,5 +147,5 @@ export function createLayoutSync<L>(opts: {
     );
   }
 
-  return { hold, receive, useUpdate };
+  return { hold, receive, load, expire, isStale: (qc) => stateOf(qc).stale, useUpdate };
 }

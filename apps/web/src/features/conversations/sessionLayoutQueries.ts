@@ -15,15 +15,19 @@ const pathOf = (channelId: string) => `/channels/${channelId}/session-layout`;
 const fetchView = async (channelId: string) =>
   SessionLayoutView.parse(await api<unknown>("GET", pathOf(channelId)));
 
-/** 저절로 낡지 않는다 — wire·다시 붙기가 고친다. 실패하면 묶지 않은 목록을 그린다(무엇도 사라지지 않는다) */
-const sessionLayoutQuery = (channelId: string) =>
+/**
+ * 저절로 낡지 않는다 — wire·다시 붙기가 고치고, 칸을 떠났거나(`useSessionLayoutLease`) 저장이 받기를 취소했으면 다시 받는다. 실패하면 묶지
+ * 않은 목록을 그린다(무엇도 사라지지 않는다)
+ */
+const sessionLayoutQuery = (qc: QueryClient, channelId: string) =>
   queryOptions({
     queryKey: qk.sessionLayout(channelId),
-    queryFn: () => fetchView(channelId),
-    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: () => syncOf(channelId).load(qc, viewOf(qc, channelId), () => fetchView(channelId)),
+    staleTime: () => (syncOf(channelId).isStale(qc) ? 0 : Number.POSITIVE_INFINITY),
     meta: { silent: true },
   });
-export const useSessionLayout = (channelId: string) => useQuery(sessionLayoutQuery(channelId));
+export const useSessionLayout = (channelId: string) =>
+  useQuery(sessionLayoutQuery(useQueryClient(), channelId));
 
 /**
  * 목록 칸이 그 채널을 떠날 때 배치를 낡은 것으로 둔다 — 제목·닫힘·새 글은 보고 있는 채널의 것만 온다(채널 룸). 돌아오면 다시 받는다.
@@ -31,11 +35,7 @@ export const useSessionLayout = (channelId: string) => useQuery(sessionLayoutQue
  */
 export function useSessionLayoutLease(channelId: string): void {
   const qc = useQueryClient();
-  useEffect(
-    () => () =>
-      void qc.invalidateQueries({ queryKey: qk.sessionLayout(channelId), exact: true, refetchType: "none" }),
-    [qc, channelId],
-  );
+  useEffect(() => () => syncOf(channelId).expire(qc), [qc, channelId]);
 }
 
 const viewOf = (qc: QueryClient, channelId: string) =>

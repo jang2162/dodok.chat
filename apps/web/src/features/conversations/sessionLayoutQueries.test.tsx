@@ -1,5 +1,5 @@
 import type { Conversation, SessionLayout, SessionLayoutView } from "@dodok/shared";
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
@@ -43,6 +43,8 @@ const layoutOf = (pinned: string[], items: string[] = []): SessionLayout => ({
 type Put = { channelId: string; body: SessionLayout; reply: (r: Response) => void };
 let views: Record<string, SessionLayoutView>;
 let gets: string[];
+/** GET 을 붙들어 둔다 — 보낸 때의 값으로, 돌려준 함수를 부를 때 답한다 */
+let heldGets: (() => void)[] | undefined;
 let puts: Put[];
 let qc: QueryClient;
 let toastError: MockInstance<typeof toast.error>;
@@ -52,6 +54,7 @@ let fake: ReturnType<typeof createFakeSocket>;
 beforeEach(() => {
   views = {};
   gets = [];
+  heldGets = undefined;
   puts = [];
   toastError = vi.spyOn(toast, "error");
   vi.stubGlobal(
@@ -62,7 +65,9 @@ beforeEach(() => {
       if (id === undefined) return json(404, { code: "NOT_FOUND", message: url });
       if ((init?.method ?? "GET") === "GET") {
         gets.push(id);
-        return json(200, views[id] ?? { layout: { pinned: [], groups: [] }, conversations: [] });
+        const reply = json(200, views[id] ?? { layout: { pinned: [], groups: [] }, conversations: [] });
+        const held = heldGets;
+        return held ? new Promise<Response>((resolve) => held.push(() => resolve(reply))) : reply;
       }
       return new Promise<Response>((reply) => {
         puts.push({ channelId: id, body: JSON.parse(String(init?.body)) as SessionLayout, reply });
@@ -86,6 +91,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   detach();
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -266,5 +272,108 @@ describe("다시 받기", () => {
     await waitFor(() => expect(gets).toEqual([CH, CH2]));
     hook.rerender({ id: CH });
     await waitFor(() => expect(gets).toEqual([CH, CH2, CH]));
+  });
+
+  describe("배치를 쓰는 동안 놓친 닫힘", () => {
+    const closed = conv(A, { closedAt: at(30) });
+    const okPut = (i: number) => act(async () => puts[i]?.reply(json(200, puts[i]?.body)));
+    /** 놓친 것 — 서버의 A 는 닫혔고 이벤트는 오지 않았다 */
+    const missClose = (layout: SessionLayout) =>
+      (views[CH] = { layout, conversations: [closed, conv(B), conv(C)] });
+    beforeEach(() => {
+      views[CH] = { layout: layoutOf([A]), conversations: [conv(A)] };
+    });
+
+    it("떠난 사이 다른 탭이 배치를 바꿔도 돌아오면 다시 받는다", async () => {
+      const hook = await open();
+      hook.rerender({ id: CH2 });
+      await waitFor(() => expect(gets).toEqual([CH, CH2]));
+      missClose(layoutOf([], [A]));
+      emit("me.sessionLayout", { channelId: CH, layout: layoutOf([], [A]) });
+      hook.rerender({ id: CH });
+      await waitFor(() => expect(known(A)?.closedAt).toBe(at(30)));
+      expect(gets).toEqual([CH, CH2, CH]);
+    });
+
+    it("고정하고 응답이 오기 전에 떠나도 돌아오면 다시 받는다", async () => {
+      const hook = await open();
+      act(() => hook.result.current.update((l) => pinSession(l, B), conv(B)));
+      await waitFor(() => expect(puts).toHaveLength(1));
+      hook.rerender({ id: CH2 });
+      await waitFor(() => expect(gets).toEqual([CH, CH2]));
+      missClose(layoutOf([A, B]));
+      await okPut(0);
+      expect(gets).toEqual([CH, CH2]);
+      hook.rerender({ id: CH });
+      await waitFor(() => expect(known(A)?.closedAt).toBe(at(30)));
+      expect(gets).toEqual([CH, CH2, CH]);
+    });
+
+    it("다시 받는 중에 배치를 바꾸면 — 잇단 저장이 모두 끝난 뒤 한 번 다시 받는다. 그사이 온 이벤트가 이것을 잊게 하지 않는다", async () => {
+      const { result } = await open();
+      heldGets = [];
+      emit("connect");
+      emit("connect");
+      await waitFor(() => expect(heldGets).toHaveLength(1));
+      const [late] = heldGets;
+      act(() => result.current.update((l) => pinSession(l, B), conv(B)));
+      act(() => result.current.update((l) => pinSession(l, C), conv(C)));
+      emit("conversation.updated", { conversation: conv(B, { title: "새 제목" }) });
+      // 취소한 받기의 늦은 응답은 버린다
+      await act(async () => late?.());
+      expect(cached()?.layout).toEqual(layoutOf([A, B, C]));
+      heldGets = undefined;
+      missClose(layoutOf([A, B, C]));
+      await okPut(0);
+      await waitFor(() => expect(puts).toHaveLength(2));
+      expect(gets).toEqual([CH, CH]);
+      await okPut(1);
+      await waitFor(() => expect(known(A)?.closedAt).toBe(at(30)));
+      expect(gets).toEqual([CH, CH, CH]);
+      // 받았으니 다음 저장 뒤에는 다시 받지 않는다
+      act(() => result.current.update((l) => unpinSession(l, C)));
+      await waitFor(() => expect(puts).toHaveLength(3));
+      await okPut(2);
+      await act(async () => undefined);
+      expect(gets).toEqual([CH, CH, CH]);
+    });
+
+    it("오프라인에서 셋을 고정하고 다시 붙으면 — 받은 값이 아직 나가지 않은 고정을 덮지 않고, 하나씩 나간 뒤 다시 받는다", async () => {
+      const { result } = await open();
+      emit("connect");
+      act(() => onlineManager.setOnline(false));
+      for (const id of [B, C, uid(5_004)]) {
+        act(() => result.current.update((l) => pinSession(l, id), conv(id)));
+      }
+      const all = layoutOf([A, B, C, uid(5_004)]);
+      act(() => onlineManager.setOnline(true));
+      emit("connect");
+      for (const i of [0, 1, 2]) {
+        await waitFor(() => expect(puts).toHaveLength(i + 1));
+        await act(async () => undefined);
+        expect(puts).toHaveLength(i + 1);
+        expect(cached()?.layout).toEqual(all);
+        expect(gets).toEqual([CH]);
+        if (i === 2) missClose(all);
+        await okPut(i);
+      }
+      expect(puts[2]?.body).toEqual(all);
+      await waitFor(() => expect(known(A)?.closedAt).toBe(at(30)));
+      expect(cached()?.layout).toEqual(all);
+      expect(gets).toEqual([CH, CH]);
+    });
+
+    it("끌기 중에 다시 붙어도 손에 든 배치를 덮지 않고, 놓은 뒤 다시 받는다", async () => {
+      await open();
+      emit("connect");
+      const release = holdSessionLayout(qc, CH);
+      missClose(layoutOf([], [A]));
+      emit("connect");
+      await act(async () => undefined);
+      expect(cached()?.layout).toEqual(layoutOf([A]));
+      act(release);
+      await waitFor(() => expect(known(A)?.closedAt).toBe(at(30)));
+      expect(cached()?.layout).toEqual(layoutOf([], [A]));
+    });
   });
 });
