@@ -235,6 +235,32 @@ it("진행 중 런은 새 이벤트가 오면 끝에 붙는다", async () => {
   expect(within(rows).getAllByRole("listitem").at(-1)).toHaveTextContent("Bash");
 });
 
+it("러너의 수정은 인자가 닫힌 뒤(TOOL_CALL_END)에도 「수정 중」이고, 결과가 오면 줄 수로 바뀐다", async () => {
+  const args = JSON.stringify({ file_path: "auth/session.ts", old_string: "a\nb", new_string: "a\nB" });
+  stubServer({
+    runs: [runOf(RUN, { status: "awaiting_approval", endedAt: undefined })],
+    events: [
+      runEvent({ type: "TOOL_CALL_START", seq: 1, toolCallId: "t1", toolCallName: "Edit" }),
+      runEvent({ type: "TOOL_CALL_ARGS", seq: 2, toolCallId: "t1", delta: args }),
+      runEvent({ type: "TOOL_CALL_END", seq: 3, toolCallId: "t1" }),
+    ],
+  });
+  renderRoute(`/c/${CH}/s/${CH}/activity`);
+  const aside = await panel();
+  expect(
+    await within(aside).findByRole("button", { name: "auth/session.ts 수정 중 자세히" }),
+  ).toBeInTheDocument();
+
+  act(() => {
+    fake.serverEmit("run.event", {
+      event: runEvent({ type: "TOOL_CALL_RESULT", seq: 4, toolCallId: "t1", content: "ok", ok: true }),
+    });
+  });
+  expect(
+    await within(aside).findByRole("button", { name: "auth/session.ts 수정 +1 −1 자세히" }),
+  ).toBeInTheDocument();
+});
+
 /**
  * 진행 중 타임라인은 끝에 붙어 따라가고, 위로 올려 읽는 사람은 끌어내리지 않는다. jsdom 은 배치를 계산하지 않으므로
  * 이 타임라인 상자 하나에만 높이(행마다 40px, 보이는 높이 100px)와 스크롤 위치를 흉내 낸다

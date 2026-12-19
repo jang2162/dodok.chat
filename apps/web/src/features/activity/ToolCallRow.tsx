@@ -1,7 +1,10 @@
 import { CheckIcon, ChevronRightIcon, LoaderIcon, XIcon } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { isTruncated, type ToolRow } from "./timeline";
+import { ToolDiff } from "./ToolDiff";
+import { parseToolView, type ToolView, toolLabel } from "./toolView";
 
 /** 잘린 인자·결과에 붙는 한 줄(Gateway 가 380자 초과분을 잘라 준다 — 설계 5.2) */
 export const TRUNCATED_NOTE = "잘렸습니다";
@@ -44,24 +47,50 @@ export function toolArgsSummary(args: string | undefined): string | undefined {
   return flat === "" ? undefined : flat;
 }
 
+/** 줄에서는 줄인 글의 전체 — 마우스를 올리면 보인다 */
+function fullText(view: ToolView): string | undefined {
+  if (view.kind === "command") return view.command;
+  return view.kind === "search" ? undefined : view.path;
+}
+
 /**
- * 툴 호출 한 행(설계 5.2·재설계 스펙 목표 7): 상태 원 · 도구 이름 · 인자 한 줄 요약(고정폭) · 소요. **줄 전체가 펼침 단추**이고
- * 펼치면 인자·결과가 `<pre>` 로 보인다(접힘이 기본). 인자도 결과도 없으면 펼칠 것이 없어 단추가 아니다.
+ * 툴 호출 한 행(설계 5.2·재설계 스펙 목표 7): 상태 원 · 도구 이름 · 인자 한 줄 요약(고정폭) · 소요. 인자를 푼 도구(`parseToolView`)는
+ * 이름과 요약 대신 사람이 읽는 말 하나를 보인다. **줄 전체가 펼침 단추**이고
+ * 펼치면 인자·결과가 `<pre>` 로 보인다(접힘이 기본) — 수정·쓰기는 인자 자리에 바뀐 내용, 원문은 「원문 보기」 안. 인자도 결과도 없으면 펼칠 것이 없어 단추가 아니다.
  * 승인을 요구한 툴이면 「승인」 표시가 붙는다(Ruling 2 의 이음 — 열쇠는 승인 레코드의 `toolCallId`).
- * 상태 원은 단추 밖이다 — 단추의 이름(「<도구> 자세히」)이 자식 그림을 덮어 상태가 안 읽히지 않게
+ * 상태 원은 단추 밖이다 — 단추의 이름(「<도구나 요약> 자세히」)이 자식 그림을 덮어 상태가 안 읽히지 않게
  */
 export function ToolCallRow({ row, approved }: { row: ToolRow; approved?: boolean }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const chipId = useId();
-  const summary = toolArgsSummary(row.args);
+  const view = useMemo(() => parseToolView(row.name, row.args), [row.name, row.args]);
+  // 러너는 인자가 닫히면 TOOL_CALL_END 를 보낸다(행은 done) — 승인을 기다리거나 도는 중인 수정이 끝난 것으로 읽히지 않게 결과를 본다
+  const state = row.ok === undefined && row.result === undefined ? "running" : row.state;
+  const label = useMemo(() => view && toolLabel(view, { state, ok: row.ok }), [view, state, row.ok]);
   const truncated = isTruncated(row.args) || isTruncated(row.result);
   const foldable = row.args !== undefined || row.result !== undefined;
 
   const line = (
     <>
-      <span className="shrink-0 font-medium">{row.name}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{summary}</span>
+      {view ? (
+        <span
+          title={fullText(view)}
+          className={cn(
+            "min-w-0 flex-1 truncate",
+            view.kind === "command" ? "font-mono text-xs" : "font-medium",
+          )}
+        >
+          {label}
+        </span>
+      ) : (
+        <>
+          <span className="shrink-0 font-medium">{row.name}</span>
+          <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+            {toolArgsSummary(row.args)}
+          </span>
+        </>
+      )}
       {truncated && <span className="shrink-0 text-[11px] text-muted-foreground">{TRUNCATED_NOTE}</span>}
       {approved && (
         <span
@@ -90,7 +119,7 @@ export function ToolCallRow({ row, approved }: { row: ToolRow; approved?: boolea
             type="button"
             aria-expanded={open}
             aria-controls={bodyId}
-            aria-label={`${row.name} 자세히`}
+            aria-label={`${label ?? row.name} 자세히`}
             aria-describedby={approved ? chipId : undefined}
             onClick={() => setOpen((v) => !v)}
             className={cn(
@@ -113,24 +142,59 @@ export function ToolCallRow({ row, approved }: { row: ToolRow; approved?: boolea
       </div>
       {open && (
         <div id={bodyId} className="ml-7 flex flex-col gap-1">
-          {(
-            [
-              ["인자", row.args],
-              ["결과", row.result],
-            ] as const
-          ).map(([what, text]) =>
-            text === undefined ? null : (
-              <div key={what} className="flex flex-col gap-0.5">
-                <span className="text-[11px] text-muted-foreground">{what}</span>
-                <pre className="max-h-60 overflow-auto rounded bg-muted p-2 text-xs break-all whitespace-pre-wrap">
-                  {text}
-                </pre>
-              </div>
-            ),
+          {view?.kind === "edit" || view?.kind === "write" ? (
+            <>
+              <ToolDiff view={view} />
+              <RawArgs args={row.args} />
+            </>
+          ) : (
+            <Raw what="인자" text={row.args} />
           )}
+          <Raw what="결과" text={row.result} />
         </div>
       )}
     </div>
+  );
+}
+
+const RAW = "max-h-60 overflow-auto rounded bg-muted p-2 text-xs break-all whitespace-pre-wrap";
+
+function Raw({ what, text }: { what: string; text: string | undefined }) {
+  if (text === undefined) return null;
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="text-[11px] text-muted-foreground">{what}</span>
+      <pre className={RAW}>{text}</pre>
+    </div>
+  );
+}
+
+/** 바뀐 내용 아래의 인자 JSON — 비교에 안 보이는 칸까지 확인할 때만 연다 */
+function RawArgs({ args }: { args: string | undefined }) {
+  const [open, setOpen] = useState(false);
+  const bodyId = useId();
+  const narrow = useIsNarrow();
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((v) => !v)}
+        className={cn(
+          "self-start rounded text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          narrow && "min-h-11 min-w-11 text-left",
+        )}
+      >
+        원문 보기
+      </button>
+      {open && (
+        <pre id={bodyId} className={RAW}>
+          {args}
+        </pre>
+      )}
+    </>
   );
 }
 

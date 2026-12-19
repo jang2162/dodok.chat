@@ -95,3 +95,116 @@ describe("InlineActivity", () => {
     expect(screen.getByText("불러오는 중…")).toBeInTheDocument();
   });
 });
+
+describe("아는 도구의 줄과 펼친 자리", () => {
+  const FILE = "/home/me/src/dodok/auth/session.ts";
+  const EDIT = {
+    file_path: FILE,
+    old_string: "open {\n  if (revoked) return;\n  return at < now;\n}",
+    new_string: "open {\n  if (revoked !== null) return;\n  return at <= now;\n}",
+  };
+  const show = (name: string, args: unknown, over: Parameters<typeof tool>[1] = {}) => {
+    const text = typeof args === "string" ? args : JSON.stringify(args);
+    const view = render(
+      <InlineActivity
+        defaultOpen
+        rows={[tool(1, { name, args: text, ...over })]}
+        summary={{ reasoning: false, tools: 1 }}
+      />,
+    );
+    return { ...view, args: text };
+  };
+  /** getByText 는 공백을 접는다 — 원문은 글자 그대로 견준다 */
+  const pres = () => [...document.querySelectorAll("pre")].map((el) => el.textContent);
+  const lineOf = (type: "same" | "del" | "add") =>
+    [...document.querySelectorAll(`[data-line=${type}]`)].map((el) => el.textContent);
+
+  it("Edit 줄은 「수정 +2 −2」, 펼치면 전체 경로와 지운 줄·더한 줄, 「원문 보기」로 인자 JSON", async () => {
+    const { args } = show("Edit", EDIT, { result: "updated" });
+    const row = screen.getByRole("button", { name: "auth/session.ts 수정 +2 −2 자세히" });
+    expect(row).not.toHaveTextContent("Edit");
+    expect(within(row).getByText("auth/session.ts 수정 +2 −2")).toHaveAttribute("title", FILE);
+    expect(within(row).getByText("auth/session.ts 수정 +2 −2")).not.toHaveClass("font-mono");
+    expect(screen.queryByText(FILE)).not.toBeInTheDocument();
+
+    await userEvent.click(row);
+    expect(screen.getByText(FILE)).toBeInTheDocument();
+    expect(lineOf("del")).toEqual(["지움−  if (revoked) return;", "지움−  return at < now;"]);
+    expect(lineOf("add")).toEqual(["더함+  if (revoked !== null) return;", "더함+  return at <= now;"]);
+    expect(lineOf("same")).toEqual([" open {", " }"]);
+    expect(screen.getByText("updated").tagName).toBe("PRE");
+
+    const raw = screen.getByRole("button", { name: "원문 보기" });
+    expect(raw).toHaveAttribute("aria-expanded", "false");
+    expect(pres()).not.toContain(args);
+    await userEvent.click(raw);
+    expect(raw).toHaveAttribute("aria-expanded", "true");
+    expect(pres()).toContain(args);
+  });
+
+  it("실패한 Edit 은 「수정 실패」 — 바뀐 줄 수가 없다", () => {
+    show("Edit", EDIT, { ok: false, result: "거절됨" });
+    expect(screen.getByRole("button", { name: "auth/session.ts 수정 실패 자세히" })).not.toHaveTextContent(
+      "+2",
+    );
+  });
+
+  it("인자만 닫히고 결과가 아직 없는 Edit(승인을 기다리는 중)은 「수정 중」", () => {
+    show("Edit", EDIT, { state: "done", ok: undefined, result: undefined });
+    expect(screen.getByRole("button", { name: "auth/session.ts 수정 중 자세히" })).toBeInTheDocument();
+  });
+
+  it("성공 여부 없이 결과만 온 Edit 은 끝난 것이다", () => {
+    show("Edit", EDIT, { ok: undefined });
+    expect(screen.getByRole("button", { name: "auth/session.ts 수정 +2 −2 자세히" })).toBeInTheDocument();
+  });
+
+  it("replace_all 이면 펼친 자리에 「같은 곳 모두 바꿈」, 아니면 없다", async () => {
+    const { unmount } = show("Edit", { ...EDIT, replace_all: true });
+    await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 · 모두 바꿈 자세히" }));
+    expect(screen.getByText("같은 곳 모두 바꿈")).toBeInTheDocument();
+    unmount();
+
+    show("Edit", EDIT);
+    await userEvent.click(screen.getByRole("button", { name: /수정 \+2/ }));
+    expect(screen.queryByText("같은 곳 모두 바꿈")).not.toBeInTheDocument();
+  });
+
+  it("MultiEdit 은 수정마다 비교를 따로 보인다", async () => {
+    show("MultiEdit", {
+      file_path: FILE,
+      edits: [
+        { old_string: "a", new_string: "b" },
+        { old_string: "c", new_string: "d", replace_all: true },
+      ],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 · 모두 바꿈 자세히" }));
+    expect(document.querySelectorAll("[data-slot=tool-diff]")).toHaveLength(2);
+    expect(lineOf("del")).toEqual(["지움−a", "지움−c"]);
+    expect(screen.getAllByText("같은 곳 모두 바꿈")).toHaveLength(1);
+  });
+
+  it("Write 는 새 내용과 「이전 내용은 알 수 없음」 — 더한 줄로 보이지 않는다", async () => {
+    show("Write", { file_path: FILE, content: "one\ntwo\n" });
+    await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 쓰기 · 2줄 자세히" }));
+    expect(screen.getByText("이전 내용은 알 수 없음")).toBeInTheDocument();
+    expect(document.querySelector("[data-slot=tool-content]")?.textContent).toBe("one\ntwo\n");
+    expect(lineOf("add")).toEqual([]);
+    expect(screen.getByRole("button", { name: "원문 보기" })).toBeInTheDocument();
+  });
+
+  it("명령은 고정폭 한 줄, title 은 원래 명령", () => {
+    show("Bash", { command: "pnpm test \\\n  --run" });
+    const label = screen.getByText("pnpm test \\ --run");
+    expect(label).toHaveClass("font-mono");
+    expect(label).toHaveAttribute("title", "pnpm test \\\n  --run");
+  });
+
+  it("깨진 인자는 도구 이름과 원문 <pre> 그대로 — 비교도 「원문 보기」도 없다", async () => {
+    const { args } = show("Edit", `{"file_path":"${FILE}","old_string":"a`);
+    await userEvent.click(screen.getByRole("button", { name: "Edit 자세히" }));
+    expect(pres()).toContain(args);
+    expect(document.querySelector("[data-slot=tool-diff]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "원문 보기" })).not.toBeInTheDocument();
+  });
+});
