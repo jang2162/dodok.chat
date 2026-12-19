@@ -20,6 +20,22 @@ The session is created when you send the first message, and its name comes from 
 
 A bold name means new messages. A number means messages that mention you.
 
+## Pin and group sessions
+
+Keep the sessions you use most at the top, and put related ones together. Only you see your pins and groups, and they are the same on all your devices.
+
+1. Point at a session in the list and select **⋯**. On a phone, **⋯** is always there.
+2. Select **상단에 고정** (Pin to top), or choose a group under **그룹으로 옮기기** (Move to group).
+
+To make a group, select **＋ 그룹** (Group) above the list and enter a name. Select the name of a group to collapse or expand it. A dot next to a collapsed group means that a hidden session has new messages or a mention.
+
+You can also drag a session to the pinned area, to a group, or back to **나머지** (Others). On a phone, press and hold the session first. On a keyboard, press Space on a session, move it with the arrow keys, and press Space again.
+
+- A pinned session leaves its group until you unpin it.
+- A closed session leaves the list, and returns to the same place when you reopen it.
+- If you delete a group, its sessions stay in the channel.
+- Search results and the **닫힘** (Closed) list do not show groups.
+
 ## Close a session
 
 Select **세션 닫기** (Close session). Runs stop, and the session becomes read-only. To continue later, select **다시 열기** (Reopen).

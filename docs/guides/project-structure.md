@@ -149,6 +149,9 @@ src/
 │                 공용 `Channel` 에는 읽음 값을 넣지 않는다 — `channel.updated` 는 워크스페이스 전원(DM 이면 주인)에게 가서 사람마다 다른 값을 실을 수 없다
 ├─ sidebar/       사이드바 개인 섹션 — SidebarSection(id 클라이언트 UUID·name trim 1~40·collapsed·items 채널 id ≤1000)·SidebarLayout({ sections ≤50 } — 섹션 id·항목 id 는
 │                 섹션 사이에서도 겹치면 거절)·EMPTY_SIDEBAR_LAYOUT·SIDEBAR_LIMITS. wire server→client `me.sidebar`({ layout } — user 룸)는 `wire/` 에
+├─ session-layout/ 세션 고정과 그룹 — SessionGroup(id 클라이언트 UUID·name trim 1~40·collapsed·items 최상위 세션 id)·SessionLayout({ pinned, groups ≤50 } — 그룹 id, `pinned` 안, 그룹 사이에서 겹치면
+│                 거절. `pinned` 와 그룹에 함께 든 것은 된다 — 고정을 풀면 그 그룹으로. 서로 다른 세션 ≤500)·SessionLayoutView({ layout, conversations } — GET 응답)·EMPTY_SESSION_LAYOUT·SESSION_LAYOUT_LIMITS.
+│                 wire server→client `me.sessionLayout`({ channelId, layout } — user 룸)는 `wire/` 에
 ├─ reactions/     리액션. `formatReactionFacts(reactions, omitted?)` — 에이전트가 받는 「반응(지난 턴 뒤 네 메시지에 달린 것):」 블록을 만드는 **유일한** 자리
 │                 (플러그인 헤더와 러너 턴 사실이 같이 쓴다 — 두 어댑터 문구가 갈라지지 않게, 비면 "", 줄은 at 오름차순·끝에 「(외 n개)」)
 ├─ automations/   자동화. AutomationSchedule(repeat daily·weekdays·weekly(weekday 0 = 일요일)·hourly(minute), time `HH:MM`)·AutomationKind(schedule·webhook)·AutomationStatus(ok·skipped·error)·
@@ -455,6 +458,9 @@ src/
 │  ├─ sidebar/            사이드바 개인 섹션(0038 user_sidebar_layouts — user_id 기본 키·FK ON DELETE CASCADE, layout_json, updated_at). store.ts(getSidebarLayout — 행이 없으면 빈 배치 ·
 │  │                      saveSidebarLayout — 통째로 upsert, DB 에 없는 채널 id 만 걷는다: 보관·읽을 수 없게 된 채널 id 는 남겨 되살아나면 그 자리로) · routes.ts(`GET`·`PUT /api/v1/me/sidebar` —
 │  │                      requireSession, 본인 것만, PUT 뒤 버스 `me.sidebar` → events.ts 가 그 사람의 user 룸으로)
+│  ├─ session-layout/     세션 고정과 그룹(0056 user_session_layouts — (user_id, channel_id) 기본 키·둘 다 FK ON DELETE CASCADE, layout_json, updated_at). store.ts(getSessionLayout — 배치와 거기 든 세션, 행이
+│  │                      없으면 빈 배치 · saveSessionLayout — 통째로 upsert. 둘 다 다른 채널의 세션·서브세션·목록에서 지운 세션 id 를 말없이 걷고, 닫힌 세션 id 는 남겨 다시 열면 그 자리로) ·
+│  │                      routes.ts(`GET`·`PUT /api/v1/channels/:id/session-layout` — 그 채널을 읽을 수 있는 사람만(아니면 404), 본인 것만, 보관한 채널도. PUT 뒤 버스 `me.sessionLayout` → 그 사람의 user 룸으로)
 │  ├─ reactions/          리액션. service.ts(setReaction — normal 메시지만(아니면 VALIDATION), 없는 메시지·다른 워크스페이스는 NOT_FOUND, 보관한 채널은 assertChannelWritable 로 409,
 │  │                      켜기는 ON CONFLICT DO NOTHING·끄기는 그 한 행 DELETE, 바뀐 행이 있을 때만 버스 message.updated(하이드레이션 전 — 반응은 wire 팬아웃이 붙인다) ·
 │  │                      withReactions — 메시지 id IN 질의 한 번, REACTION_EMOJIS 순서·userIds 는 단 순서(동률 rowid) · pendingReactionsFor — 그 에이전트가 쓴 그 세션 범위(대화 조건 conversation_id 에 더해 채널 세션은
@@ -990,7 +996,7 @@ src/
 │  │                       `agents.changed` → `qk.agents`(exact — 가져오기의 찾기 목록은 그대로)·채널 멤버(`qk.membersAll`) 무효화 — 보관은 `channel.member.changed` 를 내지 않는다.
 │  │                       `channel.updated` → applyChannel(상세·사이드바 목록·보관 목록 캐시 셋 — workspace 룸이라 구독하지 않은 채널의 것도 온다).
 │  │                       탭 안 승인 알림은 결정할 수 있는 사람에게만 — admin 이상, DM 이면 그 DM 의 주인(`canDecideApproval` — DM 목록 캐시로 가른다, `notifyApproval` 을 부르기 전에 여기서 거른다)
-│  │                       첫 연결이 아닌 재연결이면 adapter·opsStatus·opsEventsAll 과 세션 하나·세션 목록(`qk.conversationAll`·`qk.conversationListAll` 앞머리 — 떠 있는 것만 다시 받는다)을 무효화한다 — 끊긴 사이의 변화는 팬아웃으로 다시 오지 않는다.
+│  │                       첫 연결이 아닌 재연결이면 adapter·opsStatus·opsEventsAll 과 세션 하나·세션 목록(`qk.conversationAll`·`qk.conversationListAll` 앞머리 — 떠 있는 것만 다시 받는다), 사이드바 배치·세션 배치(`sidebarKey`·`qk.sessionLayoutAll`)를 무효화한다 — 끊긴 사이의 변화는 팬아웃으로 다시 오지 않는다.
 │  │                       읽지 않음: 붙을 때마다 `GET /me/unread` 스냅숏(401 이면 앱의 401 처리, 그 밖의 실패는 토스트 없이 끈다), 끊기면 끄고 나가 있던 응답을 버린다.
 │  │                       `channel.activity`·`conversation.read` → useUnread(내 id·보는 세션·끝 보임·사이드바 목록에 있는가를 함께 넘긴다),
 │  │                       `channel.updated` 가 보관 상태와 현황을 어긋나게 하면(needsResync) 스냅숏을 다시 받는다
@@ -1067,7 +1073,7 @@ src/
 │  │                       캐시 셋을 한곳에서 — wire channel.updated 와 보관·해제 응답) · refreshArchivedChannel(409 CHANNEL_ARCHIVED 뒤 다시 받기) · ChannelArchivedContext — 채널 화면이 아래(메시지 목록·카드·
 │  │                       오른쪽 패널)에 보관 여부를 내려 준다) · ArchivedNotice.tsx(보관한 채널의 작성기 자리 「보관된 채널입니다.」 + admin 이상 「보관 해제」 — 「보관 해제」 단추는 이 자리 하나)
 │  ├─ reads/               읽지 않음 — 현황은 대화(세션)마다(`byConversation`), 사이드바 한 줄은 useChannelUnread 가 그 채널 세션을 합치고(굵게 = 하나라도, 배지 = 합을 99 에서), 세션 목록 줄은
-│  │                       useConversationUnread(그 세션 값만 고른다 — 다시 그리기가 그 줄에 갇힌다). useUnread.ts(Zustand — 스냅숏을 통째로 갈아 끼우고 그 뒤는 activity·서버 read 로 더해 간다. 스냅숏 요청이 나가 있는 동안 온 activity·read 는
+│  │                       useConversationUnread(그 세션 값만 고른다 — 다시 그리기가 그 줄에 갇힌다), 접힌 세션 그룹의 점은 useAnyConversationUnread(멘션만 남은 세션도 센다). useUnread.ts(Zustand — 스냅숏을 통째로 갈아 끼우고 그 뒤는 activity·서버 read 로 더해 간다. 스냅숏 요청이 나가 있는 동안 온 activity·read 는
 │  │                       받은 때의 문맥과 함께 버퍼에 모았다가 스냅숏 위에 다시 얹는다(seq ≤ latestSeq 는 버림). 항목을 새로 만드는 것은 사이드바 목록(보관 아님)의 채널만 — 보관한 채널에
 │  │                       0 항목이 생기면 보관 해제 뒤 구분선이 채널 맨 앞에 그어진다. 내 글·같은 seq 두 번·「보고 있는 채널 + 끝 보임」은 더하지 않는다, 스레드 답글은 굵게 하지 않고 멘션만 센다,
 │  │                       배지는 MENTIONS_MAX(99)에서 멈춘다, 서버 read 는 lastReadSeq 를 올리고 굵게·배지를 지운다. useChannelUnread(`ready` 가 아니면 null)·setViewingAtEnd·isViewingAtEnd·
@@ -1076,12 +1082,16 @@ src/
 │  │                       다음 요청이 다시 보낸다 — `docs/guides/docker-deploy.md` 「운영 화면」 레이트리밋 표의 conversation.read 줄이 같은 규칙을 가르친다 · useReadAtEnd — 끝이 보이고 탭이 보이고 연결돼
 │  │                       있으면 타임라인 lastSeq 를 요청, 끝 보임을 activity 처리에 알린다) · entryRead.ts(captureEntryRead — 세션에 들어갈 때의 읽음 위치, 현황이 `ready` 가 아니거나 그 세션 항목이
 │  │                       없으면 undefined(구분선 없음))
-│  ├─ sidebar/             사이드바 개인 섹션. layout.ts(순수 — moveItem·addSection·renameSection·removeSection·moveSection·setCollapsed·sectionedIds·sectionOf) · queries.ts(GET·PUT
-│  │                       `/me/sidebar` — useUpdateSidebar 는 지금 배치에 바꿈을 적용해 낙관적으로 그리고 PUT, 실패면 서버가 아는 마지막 배치로 되돌리고 토스트, 늦게 끝난 앞 저장은 뒤 저장의 화면을
-│  │                       덮지 않는다 · holdSidebar/receiveSidebar — 저장·끌기 중 온 wire `me.sidebar` 는 끝난 뒤 그린다) · SidebarSections.tsx(섹션들 — 줄은 ChannelList 의 ChannelLink·
-│  │                       DmSection 의 DmLink·DirectRow 를 그대로, 지금 목록에 없는 id(보관 등)는 그리지 않는다, 접힌 섹션의 안 읽음 점, 「섹션 만들기」) · SectionHeader.tsx(접기·「⋯」·이름 대화상자) ·
-│  │                       MoveToSectionMenu.tsx(줄의 「⋯」 「섹션으로 옮기기」 · SidebarRow — 기본 두 절과 섹션이 함께 쓰는 줄 틀) · dnd.tsx(@dnd-kit — 마우스 6px·터치 300ms·키보드 스페이스,
-│  │                       놓을 자리 계산 dropChange, 한국어 안내, 손을 따라가는 DragOverlay). 기본 두 절(ChannelList·DmSection)은 섹션에 든 id 를 빼고 그린다
+│  ├─ grouping/            이름 붙인 묶음의 공용 코드 — 사이드바 개인 섹션(sidebar/)과 세션 고정·그룹(conversations/)이 함께 쓴다. groups.ts(순수 — moveItem·addGroup·patchGroup·removeGroup·moveGroup·dropIndex) ·
+│  │                       layoutSync.ts(createLayoutSync — 배치 하나의 저장. 지금 배치에 바꿈을 적용해 낙관적으로 그리고 PUT, 한 배치의 저장은 하나씩 나간다, 실패면 서버가 아는 마지막 배치로 되돌리고 토스트,
+│  │                       저장·끌기 중 온 다른 탭의 배치는 끝난 뒤 그린다, 세션이 끝나면 상태를 비운다. 같은 배치를 만지는 자리는 한 sync 를 함께 쓴다) · dnd.tsx(@dnd-kit — GroupDndProvider, 마우스 6px·터치 300ms·
+│  │                       키보드 스페이스, 한국어 안내, 손을 따라가는 DragOverlay. 손잡이는 자기 안에서 난 이벤트만 듣는다 — 메뉴·대화상자에서 끌기가 시작되지 않게) ·
+│  │                       GroupHeader.tsx(접기·「⋯」·이름 대화상자 GroupNameDialog — `roomy` 면 터치 화면에서 44px)
+│  ├─ sidebar/             사이드바 개인 섹션. 저장·끌기·머리는 grouping/ 을 쓴다. layout.ts(순수 — moveItem·addSection·renameSection·removeSection·moveSection·setCollapsed·sectionedIds·sectionOf) · queries.ts(GET·PUT
+│  │                       `/me/sidebar`, useUpdateSidebar·holdSidebar, wire `me.sidebar` 는 receiveSidebar) · SidebarSections.tsx(섹션들 — 줄은 ChannelList 의 ChannelLink·
+│  │                       DmSection 의 DmLink·DirectRow 를 그대로, 지금 목록에 없는 id(보관 등)는 그리지 않는다, 접힌 섹션의 안 읽음 점, 「섹션 만들기」) · SectionHeader.tsx(공용 머리에 사이드바의 저장을 물린다) ·
+│  │                       MoveToSectionMenu.tsx(줄의 「⋯」 「섹션으로 옮기기」 · SidebarRow — 기본 두 절과 섹션이 함께 쓰는 줄 틀) · dnd.tsx(SidebarDndProvider,
+│  │                       놓을 자리 계산 dropChange). 기본 두 절(ChannelList·DmSection)은 섹션에 든 id 를 빼고 그린다
 │  ├─ reactions/           리액션. ReactionPicker.tsx(「반응 추가」 버튼 + Radix DropdownMenu 의 8개 한 줄 — ↑·↓·Home·End·Enter·Esc·초점 복귀는 Radix, ←·→ 는 moveAcross, 끝에서 멈춤.
 │  │                       메시지 행 동작 줄에 「스레드에서 답하기」와 같은 보임 규칙(`group-hover`·`group-focus-within`, `(hover: none)` 이면 늘), 열린 동안 `data-[state=open]` 으로 붙든다) ·
 │  │                       ReactionChips.tsx(`👍 3` — 내 것은 `aria-pressed`, 툴팁은 사람 목록으로 「@mia, @owner」·비활성은 「@핸들 (비활성)」, 보관한 채널은 `aria-disabled` + 누름 무시 —
@@ -1097,7 +1107,10 @@ src/
 │  │                       → `POST /dms` → 그 채널 주소로, 403·404 안내)·DmHeader.tsx(에이전트 이름·제공자·러너 라벨, 세션 제목·닫기, 「이 DM 의 지시」 대화상자, 「새 세션」, 「활동」)·
 │  │                       DmNotices.tsx(작성기 자리의 읽기 전용 사유 줄 — 초점 규칙은 ClosedNotice 와 같다)·context.ts. 채널 화면이 `channel.kind === "dm"` 이면 DM 꼴(세션 목록 날짜 묶음
 │  │                       `conversations/dateGroups.ts` — 브라우저 시간대, 스레드·설정 패널·@ 후보 없음)
-│  ├─ conversations/       채널 세션. ConversationList.tsx(세션 목록 칸·좁은 화면 시트 — 「열림」·「닫힘」, 제목 검색은 서버 q, 「더 보기」, 줄마다 읽지 않음 점·멘션 배지)·ConversationTitle.tsx
+│  ├─ conversations/       채널 세션. ConversationList.tsx(세션 목록 칸·좁은 화면 시트 — 「열림」·「닫힘」, 제목 검색은 서버 q, 「더 보기」, 줄마다 읽지 않음 점·멘션 배지)·
+│  │                       세션 고정과 그룹: sessionLayout.ts(순수 — pinSession·moveToGroup·toRest·dropSession, 화면 묶음 arrangeSessions — 열린 세션은 고정·그룹·나머지 가운데 어딘가에 꼭 있다)·sessionLayoutQueries.ts(GET·PUT
+│  │                       `/channels/:id/session-layout`, 저장 상태는 채널마다 따로, wire 는 receiveSessionLayout, 목록 칸이 채널을 떠나면 낡게 두는 useSessionLayoutLease)·SessionGroups.tsx(묶음 그리기와 끌기, 「＋ 그룹」)·
+│  │                       SessionRowMenu.tsx(줄의 「⋯」)·useFillRest.ts(「나머지」가 10개보다 적으면 다음 쪽을 저절로, 다섯 쪽까지) · ConversationTitle.tsx
 │  │                       (머리의 세션 제목 — 권한이 있으면 「세션 이름 바꾸기」 대화상자, 「세션 닫기」 확인)·ClosedNotice.tsx(작성기 자리 「닫힌 세션입니다」·「다시 열기」, 「세션 관리자만」 정책의
 │  │                       새 세션 창 안내 CannotCreateNotice)·closed.ts(지금 세션이 닫혔는가 — 목록·카드·스레드 패널에 내린다)·permissions.ts(서버 auth/policies.ts 의 세션 쪽 판정을 흉내 — 숨기기는 편의)·agentSettings.ts(상태 줄의 쿼리·PATCH·wire 갈아 끼우기 — 키는 대화·스레드마다, 스레드 키는 값만 바꾸고 컨텍스트 % 는 둔다)·
 │  │                       invitedAgents.ts(세션에 초대한 에이전트 — 쿼리·초대·내보내기·wire `conversation.agents` 갈아 끼우기, 키는 대화마다라 다른 세션에는 없다. 머리 app/layout/ChannelHeader.tsx 의 「초대됨」·
