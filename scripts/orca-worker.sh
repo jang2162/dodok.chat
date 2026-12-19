@@ -165,8 +165,60 @@ classify_worktree() {
 # 2026-08-28 실측: 커밋이 전부 main 에 들어가고 미커밋도 0인 워크트리 셋을
 # reap --all-merged 가 지웠는데, 사용자가 계속 쓰던 작업 환경이었다.
 # 코드 손실은 없었지만 체크아웃과 터미널이 사라졌다. 그 판단은 사람만 할 수 있다.
+#
+# `git worktree lock` 도 같은 뜻으로 본다 — 사람이 git 으로 잠근 것을 Orca 쪽에서 지우지 않는다.
 is_kept() {
-  [ -f "$1/.orca-keep" ]
+  [ -f "$1/.orca-keep" ] || is_locked "$1"
+}
+
+is_locked() {
+  local dir
+  dir="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+  [ -f "$dir/locked" ]
+}
+
+# 보호된 까닭과 푸는 법. 사용: keep_hint <슬러그> <경로>
+keep_hint() {
+  if [ -f "$2/.orca-keep" ]; then
+    printf '.orca-keep — 해제는 %s keep %s --remove' "$(basename "$0")" "$1"
+  else
+    printf 'git 잠금 — 해제는 git worktree unlock %s' "$2"
+  fi
+}
+
+# 작업 폴더가 그 디렉터리 안인 프로세스의 pid 를 한 줄에 하나씩 낸다. 못 재면 rc=1.
+# 앞부분만 맞춰 보면 `<경로>2` 같은 옆 워크트리의 프로세스까지 잡힌다 — 같거나 `<경로>/` 아래만 고른다.
+pids_in_path() {
+  local target out
+  command -v lsof >/dev/null 2>&1 || return 1
+  target="$(cd "$1" 2>/dev/null && pwd -P)" || return 0
+  # lsof 는 못 여는 프로세스가 하나만 있어도 1 로 끝난다. 실패는 빈 출력으로 가른다(자기 셸은 늘 잡힌다).
+  out="$(lsof -a -d cwd -Fpn 2>/dev/null)"
+  [ -n "$out" ] || return 1
+  printf '%s\n' "$out" | TARGET="$target" awk '
+    /^p/ { p = substr($0, 2) }
+    /^n/ { d = substr($0, 2); w = ENVIRON["TARGET"]; if (d == w || index(d, w "/") == 1) print p }'
+}
+
+# 지우기 전 마지막 관문. 디렉터리를 지워도 거기서 띄운 프로세스는 부모 없이 남아 포트와 CPU 를 잡는다.
+# 터미널을 닫은 직후에는 셸이 끝나는 중일 수 있어 잠깐 기다렸다 판정한다.
+# 무엇인지는 사람이 본다 — 대신 끄지 않고, 살아 있는 터미널처럼 --force 로도 넘지 않는다.
+process_gate() {
+  local slug="$1" path="$2" tries="${ORCA_WORKER_PROC_TRIES:-10}" i=0 pids
+  while :; do
+    if ! pids="$(pids_in_path "$path")"; then
+      printf '%s: 그 안에서 도는 프로세스를 재지 못했다(lsof) — 지우지 않았다\n' "$slug" >&2
+      return 1
+    fi
+    [ -n "$pids" ] || return 0
+    i=$((i + 1))
+    [ "$i" -lt "$tries" ] || break
+    sleep 0.5
+  done
+  printf '%s: 그 안에서 도는 프로세스가 있어 지우지 않았다. 무엇인지 보고 끈 뒤 다시 reap 한다:\n' "$slug" >&2
+  ps -o pid=,ppid=,etime=,command= -p "$(printf '%s' "$pids" | paste -sd, -)" 2>/dev/null \
+    | cut -c1-160 | sed 's/^/    /' >&2
+  return 1
 }
 
 # 지금 이 명령이 그 경로 안에서 돌고 있는가.
@@ -419,7 +471,7 @@ next_action() {
       # 잔해로 보이지만 터미널이 붙어 있다. reap 이 거부하므로 명령을 권하지 않는다.
       printf '잔해 디렉터리인데 터미널 %s개가 붙어 있다 — 그 터미널을 끝내야 제거된다\n' "$3"
       ;;
-    (keep)    printf '보호됨(.orca-keep) — 해제는 keep %s --remove\n' "$2" ;;
+    (keep)    printf '보호됨(%s)\n' "$3" ;;
     (dispatched)
       # 워커가 끝난 것처럼 보이지만 dispatch 가 아직 진행 중이다(`live_dispatch_in`).
       printf 'dispatch %s 진행 중 — 회수하지 않는다(사람의 답을 기다리는 워커일 수 있다)\n' "$3"
@@ -492,7 +544,11 @@ cmd_status() {
       fi
       printf '%-14s %-8s %6s %8s  → %s\n' \
         "$slug" "$state" "$live" "$branch_label" \
-        "$(next_action "$token" "$slug" "$([ "$token" = dispatched ] && printf '%s' "$live_dispatch" || printf '%s' "$dirty")")"
+        "$(next_action "$token" "$slug" "$(case "$token" in
+          (dispatched) printf '%s' "$live_dispatch" ;;
+          (keep)       keep_hint "$slug" "$path" ;;
+          (*)          printf '%s' "$dirty" ;;
+        esac)")"
     fi
   done <<EOF
 $rows
@@ -1016,11 +1072,11 @@ cmd_reap() {
     # 보호 표시가 최우선이다. --force 로도 뚫리지 않는다 — 그게 이 표시의 뜻이다.
     if is_kept "$path"; then
       if [ "$target" = "__all__" ]; then
-        printf '%s: 보호됨(.orca-keep) — 건너뛴다\n' "$slug"
+        printf '%s: 보호됨(%s) — 건너뛴다\n' "$slug" "$(keep_hint "$slug" "$path")"
         continue
       fi
-      printf '%s: 보호된 워크트리다(.orca-keep). 지우려면 먼저 해제하라 — %s keep %s --remove\n' \
-        "$slug" "$(basename "$0")" "$slug" >&2
+      printf '%s: 보호된 워크트리다(%s). 지우려면 먼저 해제하라\n' \
+        "$slug" "$(keep_hint "$slug" "$path")" >&2
       refused=$((refused + 1))
       continue
     fi
@@ -1099,6 +1155,10 @@ cmd_reap() {
     [ "$wl_rc" != "-" ] || { wl="$(all_workers)"; wl_rc=$?; }
     release_workers "$wt_id" "$wl_rc" "$wl"
     "$(orca_cli)" terminal close --worktree "id:$wt_id" --all --json >/dev/null 2>&1
+    if ! process_gate "$slug" "$path"; then
+      refused=$((refused + 1))
+      continue
+    fi
     # --force 로 게이트를 넘긴 경우 rm 도 --force 라야 한다. 아니면 워커 회수와
     # 터미널 정지는 끝났는데 워크트리만 남는 반쪽 상태가 된다.
     if [ "$force" = "yes" ]; then
@@ -1142,6 +1202,10 @@ EOF
     fi
     if [ "$dry" = "yes" ]; then
       printf '%s: 잔해 디렉터리 — 제거 대상 (dry-run — 실행하지 않는다)\n' "$slug"
+      continue
+    fi
+    if ! process_gate "$slug" "$path"; then
+      refused=$((refused + 1))
       continue
     fi
     printf '%s 잔해 정리\n' "$slug"
@@ -1209,11 +1273,11 @@ cmd_stop() {
     # 보호 표시는 여기서도 최우선이고 --force 로도 뚫리지 않는다.
     if is_kept "$path"; then
       if [ "$target" = "__all__" ]; then
-        printf '%s: 보호됨(.orca-keep) — 건너뛴다\n' "$slug"
+        printf '%s: 보호됨(%s) — 건너뛴다\n' "$slug" "$(keep_hint "$slug" "$path")"
         continue
       fi
-      printf '%s: 보호된 워크트리다(.orca-keep). 먼저 해제하라 — %s keep %s --remove\n' \
-        "$slug" "$(basename "$0")" "$slug" >&2
+      printf '%s: 보호된 워크트리다(%s). 먼저 해제하라\n' \
+        "$slug" "$(keep_hint "$slug" "$path")" >&2
       refused=$((refused + 1))
       continue
     fi
@@ -2522,6 +2586,7 @@ EOF
 
   if [ "$remove" = "yes" ]; then
     rm -f "$path/.orca-keep"
+    is_locked "$path" && printf '%s: git 잠금이 남아 있다 — git worktree unlock %s\n' "$slug" "$path" >&2
     printf '%s: 보호 해제. 이제 reap 대상이 된다\n' "$slug"
   else
     : > "$path/.orca-keep"

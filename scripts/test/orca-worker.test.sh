@@ -1805,6 +1805,47 @@ assert_eq "$(is_kept "$K/.worktrees/$KB/plain" && printf yes || printf no)" "no"
   "해제 뒤에는 보호 상태가 아니다"
 assert_status 1 "없는 슬러그에 keep 은 실패한다" cmd_keep 없다
 
+# git 잠금도 같은 보호다 — 앞에서 plain 은 지워졌으니(스텁이라 git 등록만 남는다) 새로 만든다.
+git -C "$K" worktree prune
+git -C "$K" worktree add -q "$K/.worktrees/$KB/locked" -b locked
+jq --arg a "$K/.worktrees/$KB/locked" '.result.worktrees += [
+    {worktreeId:("repo1::"+$a),repoId:"repo1",path:$a,branch:"refs/heads/locked",
+     isMainWorktree:false,displayName:"locked",liveTerminalCount:0,agents:[]}]' "$K/ps.json" > "$K/ps-lock.json"
+STUB_ORCA_PS_FIXTURE="$K/ps-lock.json"
+git -C "$K" worktree lock --reason '쓰는 중' "$K/.worktrees/$KB/locked"
+assert_eq "$(cmd_status --porcelain --base main | awk -F'\t' '$2=="locked"{print $1}')" "keep" \
+  "git 으로 잠근 워크트리도 keep 으로 분류된다"
+: > "$STUB_ORCA_LOG"
+assert_status 1 "git 잠금은 --force 로도 뚫지 못한다" cmd_reap locked --base main --force
+assert_eq "$(grep -c 'worktree rm' "$STUB_ORCA_LOG")" "0" "잠긴 동안 삭제 명령이 나가지 않는다"
+assert_eq "$(cmd_reap locked --base main 2>&1 >/dev/null | grep -c 'git worktree unlock')" "1" \
+  "거부 사유가 git 잠금을 푸는 법을 알려준다"
+git -C "$K" worktree unlock "$K/.worktrees/$KB/locked"
+
+echo "그 안에서 도는 프로세스"
+# 이름이 이어지는 옆 디렉터리의 프로세스는 잡지 않는다.
+mkdir -p "$K/.worktrees/$KB/locked2" "$K/.worktrees/$KB/locked/sub"
+( cd "$K/.worktrees/$KB/locked2" && exec sleep 300 ) & NEAR=$!
+( cd "$K/.worktrees/$KB/locked/sub" && exec sleep 300 ) & INNER=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  [ "$(pids_in_path "$K/.worktrees/$KB/locked")" = "$INNER" ] && break; sleep 0.2
+done
+assert_eq "$(pids_in_path "$K/.worktrees/$KB/locked")" "$INNER" "안에서 도는 것만 찾는다(옆 locked2 는 아니다)"
+: > "$STUB_ORCA_LOG"
+ORCA_WORKER_PROC_TRIES=1
+assert_status 1 "안에서 도는 프로세스가 있으면 reap 을 거부한다" cmd_reap locked --base main
+assert_status 1 "--force 로도 넘지 못한다" cmd_reap locked --base main --force
+assert_eq "$(grep -c 'worktree rm' "$STUB_ORCA_LOG")" "0" "거부된 동안 워크트리를 지우지 않는다"
+assert_eq "$(cmd_reap locked --base main 2>&1 >/dev/null | grep -c "$INNER .*sleep 300")" "1" \
+  "무엇이 도는지 pid 와 명령을 보여준다"
+assert_eq "$(PATH=/nonexistent; pids_in_path "$K" >/dev/null 2>&1; printf '%s' "$?")" "1" \
+  "lsof 가 없으면 재지 못했다고 한다(0개로 읽지 않는다)"
+kill "$INNER"; wait "$INNER" 2>/dev/null
+assert_status 0 "끄고 나면 지운다" cmd_reap locked --base main
+assert_eq "$(grep -c 'worktree rm' "$STUB_ORCA_LOG")" "1" "그때 삭제 명령이 한 번 나간다"
+kill "$NEAR"; wait "$NEAR" 2>/dev/null
+unset ORCA_WORKER_PROC_TRIES
+
 rm -f "$STUB_ORCA_LOG"; rm -rf "$K"
 unset STUB_ORCA_LOG STUB_ORCA_PS_FIXTURE ORCA_WORKER_REPO_ID ORCA_WORKER_REPO_ROOT
 
