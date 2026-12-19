@@ -341,10 +341,12 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       return reply.status(500).send({ code: "INTERNAL", message: "internal error" });
     });
     // 빌드된 웹·보안 헤더(앱 컨테이너 하나 스펙 3.2). 보안 헤더 훅이 뒤에 붙는 모든 라우트에 걸리게 라우트보다 먼저 둔다
+    let llmsTxt = "";
     registerWebStatic(fastify, {
       webDir: config.DODOK_WEB_DIR,
       httpsOrigin: new URL(config.APP_ORIGIN).protocol === "https:",
       logger,
+      llmsTxt: () => llmsTxt,
     });
 
     const io: WireServer = new Server(fastify.server, {
@@ -825,6 +827,13 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     const offPromptResync = watchPluginHellos({ db, bus, logger, registry });
     undo.push({ step: "prompt-resync", run: () => offPromptResync() });
     const serverUrl = runnerServerUrl(publicUrl);
+    // 파일은 부팅 때 한 번 잰다 — 본문도 그때 한 번(다시 빌드된 파일은 재시작해야 내려 주는 것과 같다)
+    llmsTxt = renderLlmsTxt({
+      origin: serverUrl,
+      webOrigin: config.APP_ORIGIN,
+      bridgeUrl: publicUrl,
+      plugin: pluginFile,
+    });
     registerSetupRoutes(fastify, {
       auth,
       db,
@@ -838,13 +847,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         route: "installer",
         accept: (result) => acceptInstallerGateway((result as { gatewayId: string }).gatewayId),
       }),
-      // 파일은 부팅 때 한 번 잰다 — 본문도 그때 한 번(다시 빌드된 파일은 재시작해야 내려 주는 것과 같다)
-      llmsTxt: renderLlmsTxt({
-        origin: serverUrl,
-        webOrigin: config.APP_ORIGIN,
-        bridgeUrl: publicUrl,
-        plugin: pluginFile,
-      }),
+      llmsTxt,
       llmsLimit: createIpLimit(fastify, { perMin: limits.llmsTxtPerMin, ops }),
       // npm 판(플러그인 npm 배포 D2·D6)은 서버가 고른 것 — 처음 묻는 요청은 레지스트리 답(상한 5초)을 기다린다
       pluginInstallScript: async () => {

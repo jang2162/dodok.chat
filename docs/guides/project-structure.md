@@ -30,7 +30,9 @@ dodok.chat/
 │  ├─ guides/                 # 계속 사는 정본 — plan.md(계획서), project-structure.md(이 문서), worktree-workflow.md, browser-verification.md,
 │  │                          #   live-smoke.md(실연 절차·런 0회 하네스), docker-deploy.md — 배포·프록시·백업·복원·업데이트(부록 Komodo Git Repo Stack 설정),
 │  │                          #   agent-guide.md — 에이전트가 채널에서 받는 것·릴레이·components·파일·승인과 AGENTS.md·채널 프롬프트에 붙여 넣을 블록
-│  ├─ manual/                 # 사용자 매뉴얼 (user-guide.md — 웹 앱을 쓰는 사람)
+│  │                          #   dev-fake.md — 가짜 서버로 웹 손 확인, web-behavior.md — 화면 동작의 자세한 정본,
+│  │                          #   runner-release.md·plugin-release.md·desktop-release.md — 릴리스 절차
+│  ├─ manual/                 # 사용자 매뉴얼 — README.md(목차), en/(원본)·ko/(번역본), glossary.md(용어), images/
 │  ├─ guideline/              # 지침 서버에서 받은 참조 지침 사본 — guideline CLI 만 쓴다 (7장)
 │  ├─ superpowers/            # 스펙·구현계획·리포트 (specs/, plans/, reports/ — 실연 결과·단계 이력) — 발행 시점 기록
 │  └─ adr/                    # 결정 기록 (스파이크 결과마다 한 장; 0001 = Gateway 클라이언트 스파이크)
@@ -49,7 +51,7 @@ dodok.chat/
 ├─ orca.yaml                 # Orca 워크트리 셋업(mise·pnpm install·guideline apply·.env 복사·codegraph init, wait-for-setup) — 커밋된 것만 돈다
 ├─ .worktrees/dodok.chat/     # Orca 워크트리 자리 — git 제외 (docs/guides/worktree-workflow.md)
 ├─ data/                      # 런타임 데이터 (SQLite, 첨부 블롭 attachments/, 디바이스 아이덴티티, VAPID 키 vapid.json) — git 제외
-├─ README.md                  # 저장소 첫 화면 — 소개·구성 그림·빠른 시작(dev:fake / docker-deploy.md 로)·문서 지도. 설치 단계는 옮겨 적지 않는다
+├─ README.md                  # 저장소 첫 화면 — 영어 원본(번역본 README.ko.md) — 소개·기능·설치·빠른 시작·문서 링크
 ├─ .ruler/                    # 에이전트 지침 소스 — AGENTS.md(이 프로젝트 고유)·ruler.project.toml 만 커밋, <스택>/·skills/·ruler.toml 은 guideline apply 생성물 (7장)
 ├─ AGENTS.md                  # ruler 생성물 — git 제외 (pnpm exec guideline apply)
 ├─ guideline.json / guideline-lock.json  # 지침 서버에서 고른 항목과 받은 리비전 (guideline CLI 가 쓴다)
@@ -530,7 +532,7 @@ src/
 │  │                      plugin-install-script.ts(renderPluginInstallScript — Gateway 호스트가 `curl … | DODOK_BRIDGE_TOKEN='…' bash` 로 돌리는 설치 스크립트, 부팅 때 한 번 렌더.
 │  │                      받기(`curl -K -`)·파일 sha·서비스 확인(`gateway status`)·`gateway stop`·설치·로드·번들 sha·`config patch --stdin`·`gateway start`, 내린 뒤 실패하면 다시 올린다. 본문 전체가 함수 하나 —
 │  │                      `test/setup.plugin-install-script.test.ts` 가 가짜 openclaw·curl 위에서 bash 로 돌린다) ·
-│  │                      llms.ts(노드 설치 안내서 `llms.txt` 의 본문 틀 한곳 — renderLlmsTxt 의 인자는 공개 오리진·웹 오리진·bridgeUrl·플러그인 파일의 해시뿐(러너 절은 npm 설치라 해시가 없다)이라 토큰·Gateway·사람이 실릴 길이 없다.
+│  │                      llms.ts(`llms.txt` 의 본문 틀 한곳 — 노드 설치 두 절과 바깥 AI 의 `/mcp` 절. 루트 `/` 도 글을 먼저 원하는 요청에 이 본문을 준다 — renderLlmsTxt 의 인자는 공개 오리진·웹 오리진·bridgeUrl·플러그인 파일의 해시뿐(러너 절은 npm 설치라 해시가 없다)이라 토큰·Gateway·사람이 실릴 길이 없다.
 │  │                      부팅 때 한 번 렌더. Gateway 절은 설치 스크립트를 받아 토큰 환경 변수로 돌린다. 명령·RunnerConfig 는 `test/setup.llms.test.ts` 가 코드와 대조한다 — 토큰은 명령 인자에 싣지 않는다, 머리 주석) ·
 │  │                      installer-auth.ts(requireOwnerOrToken — 살아 있는 세션이면 owner 규칙 그대로(아니면 403), 세션이 없을 때만 Bearer 를 http/agent-token.ts 에 넘긴다.
 │  │                      Bearer 가 없으면 세지 않는 401. plugin.tgz 는 브리지 토큰(꺼진 Gateway 면 세지 않는 401), runner.tgz 는 러너 토큰 — 다른 종류는 센 401)
