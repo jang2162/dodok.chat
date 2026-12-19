@@ -63,6 +63,10 @@ dist/
 /.ruler/base/override.md
 /.ruler/browser/99-reference.md
 /.ruler/container-deploy/99-reference.md
+/.ruler/github-release/99-reference.md
+/.ruler/github-release/macos/99-reference.md
+/.ruler/github-release/macos/tauri/99-reference.md
+/.ruler/github-release/npm/99-reference.md
 /.ruler/guideline.md
 /.ruler/mise/99-reference.md
 /.ruler/oxc/01-formatting.md
@@ -71,6 +75,8 @@ dist/
 /.ruler/ruler.toml
 /.ruler/ruler/00-sources.md
 /.ruler/ruler/99-reference.md
+/.ruler/rust/00-fmt-lint.md
+/.ruler/rust/99-reference.md
 /.ruler/skills/guideline-export/SKILL.md
 /.ruler/skills/guideline-sync/SKILL.md
 /.ruler/skills/guideline-sync/todos.md
@@ -106,6 +112,25 @@ dist/
 /docs/guideline/container-deploy/01-environment.md
 /docs/guideline/container-deploy/02-override.md
 /docs/guideline/container-deploy/03-komodo.md
+/docs/guideline/github-release/00-release-flow.md
+/docs/guideline/github-release/01-tag-version.md
+/docs/guideline/github-release/02-workflow-security.md
+/docs/guideline/github-release/03-publish-assets.md
+/docs/guideline/github-release/SETUP.md
+/docs/guideline/github-release/macos/00-signing.md
+/docs/guideline/github-release/macos/01-notarization.md
+/docs/guideline/github-release/macos/02-artifact-checks.md
+/docs/guideline/github-release/macos/03-release.md
+/docs/guideline/github-release/macos/SETUP.md
+/docs/guideline/github-release/macos/tauri/00-bundler.md
+/docs/guideline/github-release/macos/tauri/01-updater.md
+/docs/guideline/github-release/macos/tauri/02-app-update.md
+/docs/guideline/github-release/macos/tauri/SETUP.md
+/docs/guideline/github-release/npm/00-trusted-publishing.md
+/docs/guideline/github-release/npm/01-manifest.md
+/docs/guideline/github-release/npm/02-publish-job.md
+/docs/guideline/github-release/npm/03-release.md
+/docs/guideline/github-release/npm/SETUP.md
 /docs/guideline/mise/00-source.md
 /docs/guideline/mise/01-path.md
 /docs/guideline/mise/02-pnpm.md
@@ -124,5 +149,6 @@ dist/
 /docs/guideline/ruler/02-documents.md
 /docs/guideline/ruler/03-install.md
 /docs/guideline/ruler/SETUP.md
+/docs/guideline/rust/01-toolchain.md
 /docs/guideline/web/00-llms-txt.md
 # END guideline generated files
