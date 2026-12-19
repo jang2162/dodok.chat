@@ -817,6 +817,20 @@ describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () =>
     });
   });
 
+  it("줄을 든 채 목록이 사라지면 미루기가 풀린다 — 다른 탭의 배치가 그려지고 다음 저장이 덮지 않는다", async () => {
+    const { user, server } = await ready();
+    act(() => linkTo(5).focus());
+    await user.keyboard("[Space]");
+    await waitFor(() => expect(live()).toMatch(/들기/));
+    await user.click(screen.getByRole("button", { name: "닫힘" }));
+    await user.click(screen.getByRole("button", { name: "열림" }));
+    await waitFor(() => expect(rows("고정")).toEqual([1]));
+    emit("me.sessionLayout", { channelId: CH, layout: layoutOf([1, 4]) });
+    await waitFor(() => expect(rows("고정")).toEqual([1, 4]));
+    await pick(user, 6, "상단에 고정");
+    await saved(server, layoutOf([1, 4, 6]));
+  });
+
   it("서브세션 줄은 끌리지 않는다 — 부모의 줄만 끌 수 있다", async () => {
     const child = conv(9, {
       title: "자식",

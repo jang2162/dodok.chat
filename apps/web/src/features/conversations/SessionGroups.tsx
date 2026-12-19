@@ -6,7 +6,7 @@ import {
 } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
-import { type ReactNode, useCallback, useId, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   type DndData,
@@ -63,7 +63,10 @@ export function SessionGroups({
   const qc = useQueryClient();
   const update = useUpdateSessionLayout(channelId);
   const [dragging, setDragging] = useState<DndData["kind"] | null>(null);
-  const hold = useCallback(() => holdSessionLayout(qc, channelId), [qc, channelId]);
+  const held = useRef<(() => void) | undefined>(undefined);
+  const hold = useCallback(() => (held.current = holdSessionLayout(qc, channelId)), [qc, channelId]);
+  // 든 채 목록이 사라지면(「닫힘」·검색) 놓기도 취소도 오지 않는다 — 미루기를 여기서 푼다
+  useEffect(() => () => held.current?.(), []);
   const onDrop = (active: DndData, over: DndData, after: boolean) => {
     const conversation =
       active.kind === "item"
