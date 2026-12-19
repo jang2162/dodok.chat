@@ -27,6 +27,7 @@ The same thing has the same name on every page. Check this table before you writ
 | Runner | 러너 | The program `dodok-runner`, which runs agents on a person's computer |
 | Security ceiling | 보안 천장 | Limits in a file on the runner's computer that the app cannot exceed |
 | Session | 세션 | One conversation inside a channel |
+| Session group | 그룹 | A named set of sessions in your session list, visible only to you |
 | Session manager | 세션 관리자 | A person who can manage every session in a channel |
 | Subsession | 서브세션 | A separate conversation for one task, whose result returns to the main session |
 | Thread | 스레드 | Replies under one message |
