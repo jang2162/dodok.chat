@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
@@ -482,6 +482,138 @@ describe("칩을 빼면 초점을 옮긴다 — body 로 떨어지지 않게", (
     fireEvent.keyDown(box, { key: "Enter" });
     expect(fake.sentOf("message.send")).toHaveLength(1);
     expect(chips()).toBeNull();
+    expect(document.activeElement).toBe(box);
+  });
+});
+
+describe("보내기 전 사진 크게 보기", () => {
+  const photoButton = (name: string) => screen.getByRole("button", { name: `${name} 크게 보기` });
+  const openPhoto = (name: string) => userEvent.click(photoButton(name));
+  const dialog = (name?: string) => screen.queryByRole("dialog", name === undefined ? {} : { name });
+  const attachButton = () => screen.getByRole("button", { name: "파일 첨부" });
+  /** 창이 떠 있는 동안 뒤의 칩은 접근성 트리에서 가려진다 — DOM 으로 짚는다 */
+  const chipImg = (i: number) =>
+    document.querySelectorAll('ul[aria-label="첨부할 파일"] > li')[i]?.querySelector("img") as HTMLElement;
+
+  it("작은 그림과 이름이 한 단추 — 누르면 그 사진의 로컬 주소로 연다. 내려받기·메시지로 가기는 없다", async () => {
+    renderComposer();
+    await pick(pngFile("사진.png"));
+    await finish(0, uploaded(1, "사진.png"));
+    const button = photoButton("사진.png");
+    expect(button).toContainElement(chipImg(0));
+    expect(button).toContainElement(screen.getByText("사진.png"));
+    expect(button).not.toContainElement(screen.getByRole("button", { name: "사진.png 빼기" }));
+    const made = urls.create.mock.calls.length;
+    await userEvent.click(button);
+    const box = dialog("사진.png") as HTMLElement;
+    expect(within(box).getByRole("img", { name: "사진.png" })).toHaveAttribute("src", "blob:1");
+    expect(within(box).queryByRole("link")).toBeNull();
+    expect(within(box).queryByRole("button", { name: "메시지로 가기" })).toBeNull();
+    // 칩의 주소를 그대로 쓴다 — 새로 만들지도, 보는 동안 놓지도 않는다
+    expect(urls.create).toHaveBeenCalledTimes(made);
+    expect(urls.revoke).not.toHaveBeenCalled();
+  });
+
+  it("올리는 중·실패한 사진도 열린다 — 진행 막대와 오류 글은 단추 밖", async () => {
+    renderComposer();
+    await pick(pngFile("올림.png"), pngFile("큰.png", 5 * 1024 * 1024 + 1));
+    expect(photoButton("올림.png")).not.toContainElement(
+      screen.getByRole("progressbar", { name: "올림.png 올리는 중" }),
+    );
+    expect(photoButton("큰.png")).not.toContainElement(screen.getByText(TOO_BIG));
+    await openPhoto("올림.png");
+    expect(dialog("올림.png")).toHaveAccessibleDescription("1 / 2");
+    // 보는 사이 올리기가 끝나도 그대로
+    await finish(0, uploaded(1, "올림.png"));
+    expect(dialog("올림.png")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await openPhoto("큰.png");
+    expect(screen.getByRole("img", { name: "큰.png" })).toHaveAttribute("src", "blob:2");
+  });
+
+  it("사진이 여럿이면 칩 순서대로 ←/→ — 사진이 아닌 칩은 건너뛰고 단추도 없다", async () => {
+    renderComposer();
+    await pick(pngFile("a.png"), pdfFile("b.pdf"), pngFile("c.png"));
+    expect(screen.queryByRole("button", { name: "b.pdf 크게 보기" })).toBeNull();
+    await openPhoto("a.png");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(dialog("c.png")).toHaveAccessibleDescription("2 / 2");
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(dialog("a.png")).toHaveAccessibleDescription("1 / 2");
+  });
+
+  it("보는 중에 채널을 옮기면 닫히고, 거기서 사진을 새로 넣어도 저절로 열리지 않는다", async () => {
+    const { rerender } = renderComposer();
+    await pick(pngFile("a.png"));
+    await openPhoto("a.png");
+    act(() => rerender(CH2));
+    expect(dialog()).toBeNull();
+    await pick(pngFile("b.png"));
+    expect(photoButton("b.png")).toBeInTheDocument();
+    expect(dialog()).toBeNull();
+  });
+
+  it("보는 중에 앞 사진이 깨지거나 서버가 file 로 판별해도 보던 사진 그대로, 보던 사진이 그러면 닫힌다", async () => {
+    renderComposer();
+    await pick(pngFile("a.png"), pngFile("b.png"), pngFile("c.png"), pngFile("d.png"));
+    await openPhoto("c.png");
+    fireEvent.error(chipImg(0));
+    expect(dialog("c.png")).toHaveAccessibleDescription("2 / 3");
+    await finish(1, { ...uploaded(2, "b.png"), kind: "file" });
+    expect(dialog("c.png")).toHaveAccessibleDescription("1 / 2");
+    fireEvent.error(chipImg(2));
+    expect(dialog()).toBeNull();
+    // 연 단추가 파일 칩으로 바뀌어 사라졌다
+    await waitFor(() => expect(document.activeElement).toBe(attachButton()));
+  });
+
+  it("창 안에서 끌어 놓기·붙여넣기·Enter 를 해도 작성기는 그대로", async () => {
+    fake.onAck("message.send", confirmed);
+    const { editor } = renderComposer();
+    setDoc(editor, doc(p(t("아직"))));
+    await pick(pngFile("a.png"));
+    await finish(0);
+    await openPhoto("a.png");
+    const inside = within(dialog("a.png") as HTMLElement).getByRole("img");
+    const dataTransfer = {
+      files: [pngFile("끈.png")],
+      types: ["Files"],
+      dropEffect: "none",
+      getData: () => "",
+    };
+    fireEvent.dragOver(inside, { dataTransfer });
+    expect(dataTransfer.dropEffect).toBe("none");
+    fireEvent.drop(inside, { dataTransfer });
+    fireEvent.paste(inside, { clipboardData: dataTransfer });
+    fireEvent.keyDown(dialog("a.png") as HTMLElement, { key: "Enter" });
+    expect(FakeXhr.all).toHaveLength(1);
+    expect(fake.sentOf("message.send")).toEqual([]);
+    expect(editor.getText()).toBe("아직");
+    expect(dialog("a.png")).toBeInTheDocument();
+  });
+
+  it("닫으면 초점이 연 단추로 — 넘겨 본 뒤에도, 편집기로 가지 않는다", async () => {
+    renderComposer();
+    await pick(pngFile("a.png"), pngFile("b.png"));
+    await openPhoto("a.png");
+    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.keyboard("{Escape}");
+    expect(dialog()).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(photoButton("a.png")));
+  });
+
+  it("닫을 때 연 칩이 없으면 「파일 첨부」로 — 다른 자리가 이미 초점을 가져갔으면 뺏지 않는다", async () => {
+    const { box, rerender } = renderComposer();
+    await pick(pngFile("a.png"));
+    await openPhoto("a.png");
+    act(() => rerender(CH2));
+    await waitFor(() => expect(document.activeElement).toBe(attachButton()));
+
+    await pick(pngFile("b.png"));
+    await openPhoto("b.png");
+    act(() => rerender(CH));
+    act(() => box.focus());
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
     expect(document.activeElement).toBe(box);
   });
 });
