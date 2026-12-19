@@ -14,11 +14,11 @@ Komodo Stack 의 설정은 Komodo 안에만 있고 저장소에서는 보이지 
 | 항목 | 적을 것 |
 | --- | --- |
 | Name | Stack 이름. compose project 이름이 된다(`project_name` 을 따로 주지 않으면) |
-| Source | Git Repo — `git_provider` / `repo`(`<소유자>/<저장소>`) / `branch`. 비공개 저장소는 Komodo 에 등록한 `git_account` |
+| Source | Git Repo — `git_provider` / `repo`(`<소유자>/<저장소>`) / `branch`. 비공개 저장소면 「계정 필요」 라고만 적고 `git_account` 의 값은 적지 않는다 |
 | File Paths | compose 파일 목록과 **순서**(아래 절) |
 | Environment | 키 목록과 설명(→ `01-environment.md` 의 표) |
 | Webhook | 켬/끔과 그 이유 |
-| override 파일 | 서버에서 직접 쓰는 파일이면 이름과 내용(→ `02-override.md`) |
+| override 파일 | 서버에서 직접 쓰는 파일이면 이름과 내용. 서버별 값은 변수로 둔다(→ `02-override.md`) |
 
 - **Why:** Stack 을 지우거나 다른 서버에 다시 만들 때 설정을 기억에서 복원해야 한다. 순서가 중요한 `File Paths` 를 빠뜨리면 덮어쓰기 파일이 빠진 채 올라간다.
 - **How to apply:** Stack 을 바꾸면 같은 커밋에서 이 표도 고친다. Komodo 서버 이름·호스트 경로는 적지 않는다(→ `00-compose.md` 「서버별 값은 저장소 문서에 적지 않는다」).
@@ -55,7 +55,7 @@ Periphery 는 clone(재 clone 포함) 때 대상 디렉터리를 통째로 지�
 
 - **Why:** Stack 을 지웠다 다시 만들거나, Stack 이름·저장소·브랜치를 바꿔 다시 clone 되면 override 파일이 조용히 사라진다. 그 상태로 Deploy 하면 `File Paths` 의 파일이 없어 실패하거나, 파일이 없어도 되는 구성이면 기본 설정(닫으려던 포트가 열린 상태 등)으로 올라간다.
 - **How to apply:**
-  - override 파일의 내용(비밀값 제외)을 저장소의 배포 문서에 그대로 적어 둔다(→ `02-override.md`).
+  - override 파일의 내용을 저장소의 배포 문서에 그대로 적어 둔다. 서버별 값과 비밀값은 파일에 없고 변수로만 있어야 한다(→ `02-override.md`).
   - Stack 을 다시 만들거나 clone 이 다시 일어나는 변경 뒤에는 override 파일이 있는지 먼저 본다.
 
 ## 비밀값은 Komodo Variables(Secret)에 두고 Environment 에서 `[[KEY]]` 로 참조한다

@@ -73,6 +73,7 @@ dist/
 /.ruler/ruler/99-reference.md
 /.ruler/skills/guideline-export/SKILL.md
 /.ruler/skills/guideline-sync/SKILL.md
+/.ruler/skills/guideline-sync/todos.md
 /.ruler/skills/orca-worker/SKILL.md
 /.ruler/skills/orca-worker/cleanup.md
 /.ruler/skills/orca-worker/delivery.md
@@ -89,6 +90,9 @@ dist/
 /docs/guideline/base/09-worker-brief.md
 /docs/guideline/base/11-docs-layout.md
 /docs/guideline/base/12-handoff-docs.md
+/docs/guideline/base/13-counting.md
+/docs/guideline/base/14-comment-cleanup.md
+/docs/guideline/base/15-worker-contract.md
 /docs/guideline/base/SETUP.md
 /docs/guideline/base/orca/06-orca-yaml.md
 /docs/guideline/base/orca/SETUP.md
@@ -107,6 +111,7 @@ dist/
 /docs/guideline/mise/02-pnpm.md
 /docs/guideline/mise/SETUP.md
 /docs/guideline/oxc/00-version.md
+/docs/guideline/oxc/02-ignore.md
 /docs/guideline/public-docs/00-readme.md
 /docs/guideline/public-docs/01-images.md
 /docs/guideline/public-docs/02-manual.md
@@ -117,6 +122,7 @@ dist/
 /docs/guideline/public-docs/07-release-check.md
 /docs/guideline/ruler/01-nested.md
 /docs/guideline/ruler/02-documents.md
+/docs/guideline/ruler/03-install.md
 /docs/guideline/ruler/SETUP.md
 /docs/guideline/web/00-llms-txt.md
 # END guideline generated files

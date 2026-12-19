@@ -20,6 +20,7 @@
     ".worktrees/**",
     ".claude/settings.local.json",
     "guideline.json",
-    "guideline-lock.json"
+    "guideline-lock.json",
+    ".guideline/**"
   ]
 }
