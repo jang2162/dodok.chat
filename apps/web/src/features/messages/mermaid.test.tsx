@@ -2,118 +2,361 @@ import { act, render as renderUi, screen, waitFor } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithClient } from "../../../test/messages";
-import { createMermaidRenderer, isUnsafeMermaid, MERMAID_MAX_CHARS, type MermaidRenderer } from "./mermaid";
+import packageJson from "../../../package.json";
+import {
+  createMermaidRenderer,
+  MERMAID_DRAW_MS,
+  MERMAID_MAX_CHARS,
+  MERMAID_STUCK_KEY,
+  type MermaidRenderer,
+} from "./mermaid";
 import { MermaidBlock } from "./MermaidBlock";
+import { MINDMAP_MAX_LINES } from "./mermaidDraw";
+import { type MermaidFrame, openMermaidFrame } from "./mermaidFrame";
 import { MessageBody } from "./MessageBody";
 
 const FLOW = "flowchart TD\n  A[로그인] --> B{세션}";
 const SVG = '<svg viewBox="0 0 320 160"><text>로그인</text></svg>';
 
-/** 앱이 쓰는 렌더러(MessageBody 안)가 부르는 패키지 — jsdom 에는 글자를 재는 API 가 없어 실물은 그리지 못한다 */
-const pkg = vi.hoisted(() => ({ initialize: vi.fn(), render: vi.fn() }));
+// jsdom 은 틀 안의 스크립트를 돌리지 않고 글자를 재지도 못한다. 틀의 CSP 가 요청을 막는지는 빌드본에서 브라우저로 잰다
+const pkg = vi.hoisted(() => ({ initialize: vi.fn(), render: vi.fn(), parse: vi.fn() }));
 vi.mock("mermaid", () => ({ default: pkg }));
+vi.mock("./mermaidFrame", async (original) => {
+  const real = await original<typeof import("./mermaidFrame")>();
+  return { ...real, openMermaidFrame: vi.fn(real.openMermaidFrame) };
+});
 
-type Mermaid = Awaited<ReturnType<Parameters<typeof createMermaidRenderer>[0]>>;
-function fakeMermaid(draw: (id: string, source: string) => Promise<{ svg: string }>) {
-  const initialize = vi.fn();
-  const render = vi.fn(draw);
-  const load = vi.fn(() => Promise.resolve({ initialize, render } as unknown as Mermaid));
-  return { initialize, render, load };
+/** 틀 하나의 흉내 — `smash` 는 틀이 딴 문서로 바뀐 것 */
+function fakeFrame(draw: MermaidFrame["draw"] = () => Promise.resolve(SVG)) {
+  let smash = () => {};
+  const broken = new Promise<never>((_, reject) => {
+    smash = () => reject(new Error("그리는 틀이 바뀌었다"));
+  });
+  broken.catch(() => {});
+  return { draw: vi.fn(draw), broken, remove: vi.fn(), smash: () => smash() };
 }
+/** 부를 때마다 다음 틀을 내준다 */
+const openInOrder = (...frames: MermaidFrame[]) => {
+  const open = vi.fn<() => Promise<MermaidFrame>>();
+  for (const frame of frames) open.mockResolvedValueOnce(frame);
+  return open;
+};
 
-describe("isUnsafeMermaid", () => {
-  it.each([
-    ["그림 노드", 'flowchart TD\n  A@{ img: "https://x.test/a.png" }'],
-    ["그림 노드(대문자·공백)", 'flowchart TD\n  A@{ IMG  : "https://x.test/a.png" }'],
-    ["그림 노드(따옴표 키)", 'flowchart TD\n  A@{ "img": "https://x.test/a.png" }'],
-    ["그림 노드(YAML 이스케이프)", 'flowchart TD\n  A@{ "\\x69mg": "https://x.test/a.png" }'],
-    ["url(", "flowchart TD\n  style A fill:url(https://x.test)"],
-    ["url((대문자·공백)", "flowchart TD\n  style A fill:URL (https://x.test)"],
-    ["url((CSS 이스케이프)", "flowchart TD\n  style A fill:\\75 rl(https://x.test)"],
-    ["image-set(", 'flowchart TD\n  style A background:image-set("https://x.test/a.png" 1x)'],
-    ["@import", "flowchart TD\n  classDef x @import 'https://x.test/a.css'"],
-    ["@import(대문자·공백)", "flowchart TD\n  classDef x @ IMPORT 'https://x.test/a.css'"],
-    ["<img", 'flowchart TD\n  A["<img src=x>"]'],
-    ["<img(대문자·공백)", 'flowchart TD\n  A["< IMG src=x>"]'],
-    ["<img(엔티티)", 'flowchart TD\n  A["&lt;img src=x&gt;"]'],
-    ["<video", 'flowchart TD\n  A["<video src=https://x.test/a.mp4>"]'],
-    ["지시문", '%%{init: {"theme": "dark"}}%%\nflowchart TD\n  A'],
-    ["지시문(공백)", '%%  { INIT: {"theme": "dark"}}%%\nflowchart TD\n  A'],
-    ["머리 설정", "---\nconfig:\n  theme: dark\n---\nflowchart TD\n  A"],
-    ["머리 설정(앞 공백)", "\n  ---\nconfig:\n  theme: dark\n  ---\nflowchart TD\n  A"],
-    [
-      "sequence 의 아이콘 주소",
-      'sequenceDiagram\n  participant A\n  properties A: {"icon": "https://x.test/a.png"}',
-    ],
-    ["sequence 의 문서 읽기", "sequenceDiagram\n  participant A\n  DETAILS A: some-element-id"],
-    ["너무 긴 글", "a".repeat(MERMAID_MAX_CHARS + 1)],
-  ])("%s → 그리지 않는다", (_, source) => {
-    expect(isUnsafeMermaid(source)).toBe(true);
+beforeEach(() => localStorage.clear());
+
+describe("createMermaidRenderer", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it("처음 그릴 때 틀을 하나 만들어 다시 쓴다", async () => {
+    const frame = fakeFrame();
+    const open = openInOrder(frame);
+    const render = createMermaidRenderer(open);
+    expect(open).not.toHaveBeenCalled();
+    await expect(render(FLOW, false)).resolves.toBe(SVG);
+    await render(FLOW, true);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(frame.draw.mock.calls).toEqual([
+      [FLOW, false],
+      [FLOW, true],
+    ]);
+    expect(frame.remove).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["flowchart", FLOW],
-    ["sequence", "sequenceDiagram\n  A->>B: 요청\n  B-->>A: 200 OK\n  Note over A,B: 세션"],
-    ["라벨의 주소 글", 'flowchart TD\n  A["https://x.test/a.png"] --> B[다음]'],
-    ["라벨의 줄바꿈", 'flowchart TD\n  A["첫 줄<br/>둘째 줄\\n셋째"]'],
-    ["사다리꼴 모양의 역슬래시", "flowchart TD\n  A[/입력\\] --> B[\\출력/]"],
-    ["도형 지정", "flowchart TD\n  A@{ shape: rounded, label: 시작 }"],
-    ["주석", "flowchart TD\n  %% 설명\n  A --> B"],
-    ["상태 설명", "stateDiagram-v2\n  details : 자세히\n  [*] --> details"],
+    ["머리 설정", "---\ntitle: 제목\n---\nflowchart TD\n  A"],
+    ["init", '%%{init: {"theme": "forest"}}%%\nflowchart TD\n  A'],
+    ["그림 노드", 'flowchart TD\n  A@{ img: "https://x.test/a.png" }'],
     ["딱 한도", "a".repeat(MERMAID_MAX_CHARS)],
-  ])("%s → 그린다", (_, source) => {
-    expect(isUnsafeMermaid(source)).toBe(false);
+  ])("원문은 거르지 않고 그대로 틀에 넘긴다: %s", async (_, source) => {
+    const frame = fakeFrame();
+    await createMermaidRenderer(openInOrder(frame))(source, false);
+    expect(frame.draw).toHaveBeenCalledWith(source, false);
+  });
+
+  it("한도를 한 자라도 넘으면 틀도 만들지 않는다", async () => {
+    expect(MERMAID_MAX_CHARS).toBe(8_000);
+    const open = openInOrder(fakeFrame());
+    await expect(createMermaidRenderer(open)("a".repeat(MERMAID_MAX_CHARS + 1), false)).rejects.toThrow();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("펜스 끝의 줄바꿈은 길이에 세지 않는다", async () => {
+    const frame = fakeFrame();
+    const source = "a".repeat(MERMAID_MAX_CHARS);
+    await createMermaidRenderer(openInOrder(frame))(`${source}\n`, false);
+    expect(frame.draw).toHaveBeenCalledWith(source, false);
+  });
+
+  it("함께 부르면 차례대로 그린다", async () => {
+    const log: string[] = [];
+    const frame = fakeFrame(async (source) => {
+      log.push(`시작 ${source}`);
+      await new Promise((r) => setTimeout(r, 5));
+      log.push(`끝 ${source}`);
+      return SVG;
+    });
+    const render = createMermaidRenderer(openInOrder(frame));
+    await Promise.all([render("가", false), render("나", true)]);
+    expect(log).toEqual(["시작 가", "끝 가", "시작 나", "끝 나"]);
+  });
+
+  it("그리지 못하면 그 틀을 버리고 다음 그림은 새 틀에서 그린다", async () => {
+    const bad = fakeFrame(() => Promise.reject(new Error("문법 오류")));
+    const open = openInOrder(bad, fakeFrame());
+    const render = createMermaidRenderer(open);
+    const [first, second] = await Promise.allSettled([render("가", false), render("나", false)]);
+    expect(first).toMatchObject({ status: "rejected", reason: { message: "문법 오류" } });
+    expect(second).toEqual({ status: "fulfilled", value: SVG });
+    expect(bad.remove).toHaveBeenCalled();
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it("틀을 불러오지 못해도 다음 그림이 다시 불러온다", async () => {
+    const open = vi.fn<() => Promise<MermaidFrame>>();
+    open.mockRejectedValueOnce(new Error("오프라인")).mockResolvedValueOnce(fakeFrame());
+    const render = createMermaidRenderer(open);
+    await expect(render("가", false)).rejects.toThrow("오프라인");
+    await expect(render("나", false)).resolves.toBe(SVG);
+  });
+
+  it("10초 안에 끝나지 않으면 틀을 버리고 다음 그림으로 간다", async () => {
+    vi.useFakeTimers();
+    const stuck = fakeFrame(() => new Promise(() => {}));
+    const render = createMermaidRenderer(openInOrder(stuck, fakeFrame()));
+    const settled = vi.fn();
+    const first = render("가", false).catch(settled);
+    const second = render("나", false);
+    await vi.advanceTimersByTimeAsync(MERMAID_DRAW_MS - 1);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await first;
+    expect(settled).toHaveBeenCalled();
+    expect(stuck.remove).toHaveBeenCalled();
+    await expect(second).resolves.toBe(SVG);
+  });
+
+  it("틀을 불러오는 시간은 그리는 시간에 세지 않는다", async () => {
+    vi.useFakeTimers();
+    const open = () =>
+      new Promise<MermaidFrame>((resolve) => setTimeout(() => resolve(fakeFrame()), MERMAID_DRAW_MS * 2));
+    const result = createMermaidRenderer(open)(FLOW, false);
+    await vi.advanceTimersByTimeAsync(MERMAID_DRAW_MS * 2);
+    await expect(result).resolves.toBe(SVG);
+  });
+
+  it("그리는 도중 틀이 깨지면 기다리지 않고 다음 그림을 새 틀에서 그린다", async () => {
+    const frame = fakeFrame(() => new Promise(() => {}));
+    const render = createMermaidRenderer(openInOrder(frame, fakeFrame()));
+    const first = render("가", false);
+    const second = render("나", false);
+    await waitFor(() => expect(frame.draw).toHaveBeenCalled());
+    frame.smash();
+    await expect(first).rejects.toThrow("그리는 틀이 바뀌었다");
+    await expect(second).resolves.toBe(SVG);
+    expect(frame.remove).toHaveBeenCalled();
+  });
+
+  it("쉬는 동안 깨진 틀은 다음 그림이 잡지 않는다", async () => {
+    const frame = fakeFrame();
+    const next = fakeFrame();
+    const render = createMermaidRenderer(openInOrder(frame, next));
+    await render("가", false);
+    frame.smash();
+    await waitFor(() => expect(frame.remove).toHaveBeenCalled());
+    await expect(render("나", false)).resolves.toBe(SVG);
+    expect(next.draw).toHaveBeenCalledWith("나", false);
   });
 });
 
-describe("createMermaidRenderer", () => {
-  it("두 번 그려도 한 번만 불러오고, 안전한 설정으로 초기화한다", async () => {
-    const m = fakeMermaid(() => Promise.resolve({ svg: SVG }));
-    const render = createMermaidRenderer(m.load);
-    expect(m.load).not.toHaveBeenCalled();
-    await expect(render(FLOW, false)).resolves.toBe(SVG);
-    await render(FLOW, true);
-    expect(m.load).toHaveBeenCalledTimes(1);
-    expect(m.initialize).toHaveBeenCalledWith(
+describe("멈춤 표시", () => {
+  const stored = () => JSON.parse(localStorage.getItem(MERMAID_STUCK_KEY) ?? "null")?.marks ?? [];
+  /** 그리다 멈춘 탭을 흉내 낸다 — 끝나지 않는 그리기를 시작만 한다 */
+  const startStuck = async (source: string) => {
+    const frame = fakeFrame(() => new Promise(() => {}));
+    void createMermaidRenderer(openInOrder(frame))(source, false).catch(() => {});
+    await vi.waitFor(() => expect(frame.draw).toHaveBeenCalled(), { interval: 1 });
+    return frame;
+  };
+  afterEach(() => {
+    window.dispatchEvent(new Event("pagehide"));
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("그리다 멈춘 원문은 다음에 틀도 만들지 않고, 다른 원문은 그린다", async () => {
+    await startStuck(FLOW);
+    const open = openInOrder(fakeFrame());
+    const render = createMermaidRenderer(open);
+    await expect(render(FLOW, true)).rejects.toThrow("지난번에 그리다 멈췄다");
+    expect(open).not.toHaveBeenCalled();
+    await expect(render(`${FLOW}  %%`, false)).resolves.toBe(SVG);
+  });
+
+  it("틀을 불러오는 동안은 적지 않고, 그리기 직전에 적는다", async () => {
+    let ready = (() => {}) as (frame: MermaidFrame) => void;
+    const open = vi.fn(() => new Promise<MermaidFrame>((resolve) => (ready = resolve)));
+    const result = createMermaidRenderer(open)(FLOW, false);
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    expect(stored()).toEqual([]);
+    let atDraw: unknown[] = [];
+    ready(
+      fakeFrame(() => {
+        atDraw = stored();
+        return Promise.resolve(SVG);
+      }),
+    );
+    await result;
+    expect(atDraw).toHaveLength(1);
+  });
+
+  it.each([
+    ["다 그리면", () => Promise.resolve(SVG)],
+    ["문법 오류여도", () => Promise.reject(new Error("문법 오류"))],
+  ])("%s 지운다", async (_, draw) => {
+    await createMermaidRenderer(openInOrder(fakeFrame(draw)))(FLOW, false).catch(() => {});
+    expect(stored()).toEqual([]);
+  });
+
+  it("시간을 넘겨 끝났으면 그림은 보이되 표시는 남긴다 — 같은 스레드라 타이머는 그 뒤에야 돈다", async () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const slow = (ms: number) =>
+      fakeFrame(() => {
+        now += ms;
+        return Promise.resolve(SVG);
+      });
+    await createMermaidRenderer(openInOrder(slow(MERMAID_DRAW_MS)))("딱 한도", false);
+    expect(stored()).toEqual([]);
+    await expect(
+      createMermaidRenderer(openInOrder(slow(MERMAID_DRAW_MS + 1)))("한도 넘음", false),
+    ).resolves.toBe(SVG);
+    expect(stored()).toHaveLength(1);
+  });
+
+  it("10초 제한으로 버린 그림도 남긴다", async () => {
+    vi.useFakeTimers();
+    const result = createMermaidRenderer(openInOrder(fakeFrame(() => new Promise(() => {}))))(FLOW, false);
+    result.catch(() => {});
+    await vi.advanceTimersByTimeAsync(MERMAID_DRAW_MS);
+    await expect(result).rejects.toThrow("너무 오래");
+    expect(stored()).toHaveLength(1);
+  });
+
+  it("그리던 중에 탭을 떠나면 시간 안이면 지우고, 넘겼으면 남긴다", async () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    await startStuck("시간 안");
+    now = MERMAID_DRAW_MS;
+    window.dispatchEvent(new Event("pagehide"));
+    expect(stored()).toEqual([]);
+    await startStuck("시간 넘김");
+    now += MERMAID_DRAW_MS + 1;
+    window.dispatchEvent(new Event("pagehide"));
+    expect(stored()).toHaveLength(1);
+  });
+
+  it("원문은 저장하지 않는다", async () => {
+    await startStuck("flowchart TD\n  비밀[대화 내용]");
+    const raw = Object.entries(localStorage).flat().join("\n");
+    expect(stored()).toHaveLength(1);
+    expect(raw).not.toMatch(/비밀|대화 내용|flowchart/);
+  });
+
+  it("50개까지, 넘으면 오래된 것부터 버린다", async () => {
+    for (let i = 0; i <= 50; i++) await startStuck(`원문 ${i}`);
+    expect(stored()).toHaveLength(50);
+    const render = createMermaidRenderer(openInOrder(fakeFrame()));
+    await expect(render("원문 1", false)).rejects.toThrow("멈췄다");
+    await expect(render("원문 0", false)).resolves.toBe(SVG);
+  });
+
+  it("Mermaid 판이 다른 표시는 버린다 — 적힌 판은 package.json 과 같다", async () => {
+    await startStuck(FLOW);
+    const saved = JSON.parse(localStorage.getItem(MERMAID_STUCK_KEY)!);
+    expect(saved.version).toBe(packageJson.dependencies.mermaid);
+    localStorage.setItem(MERMAID_STUCK_KEY, JSON.stringify({ ...saved, version: "0.0.0" }));
+    await expect(createMermaidRenderer(openInOrder(fakeFrame()))(FLOW, false)).resolves.toBe(SVG);
+  });
+
+  it.each(["{", "null", "[]", '{"version":1}', '{"version":"11.17.2","marks":{}}'])(
+    "저장값이 깨졌으면(%s) 없는 것으로 보고 그린다",
+    async (value) => {
+      localStorage.setItem(MERMAID_STUCK_KEY, value);
+      await expect(createMermaidRenderer(openInOrder(fakeFrame()))(FLOW, false)).resolves.toBe(SVG);
+    },
+  );
+
+  it("저장소가 던져도 그린다", async () => {
+    const fail = () => {
+      throw new Error("저장소 없음");
+    };
+    for (const name of ["getItem", "setItem", "removeItem"] as const)
+      vi.spyOn(Storage.prototype, name).mockImplementation(fail);
+    await expect(createMermaidRenderer(openInOrder(fakeFrame()))(FLOW, false)).resolves.toBe(SVG);
+  });
+});
+
+describe("openMermaidFrame", () => {
+  it("틀의 CSP 와 sandbox — 조각을 받지 못하면 틀을 걷는다", async () => {
+    const opening = openMermaidFrame();
+    const frame = document.querySelector("iframe")!;
+    const doc = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+    // 정확히 이 문자열이어야 한다: 출처를 하나라도 더하면 에이전트 글이 그리로 요청을 낼 수 있다
+    expect(doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute("content")).toBe(
+      `default-src 'none'; script-src 'self' ${location.origin}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`,
+    );
+    // CSP 는 그 뒤에 오는 것에만 걸린다
+    expect(doc.querySelector("meta[http-equiv] ~ script[type=module]")).not.toBeNull();
+    expect(doc.scripts).toHaveLength(1);
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-same-origin");
+    expect(frame).not.toBeVisible();
+    await expect(opening).rejects.toThrow("Mermaid 를 불러오지 못했다");
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+});
+
+describe("dodokMermaidDraw (틀 안)", () => {
+  const draw = window.dodokMermaidDraw!;
+  beforeEach(() => {
+    pkg.render.mockResolvedValue({ svg: SVG });
+    pkg.parse.mockResolvedValue({ diagramType: "mindmap" });
+  });
+  afterEach(() => void Object.values(pkg).forEach((f) => f.mockReset()));
+  const lines = (count: number, first = "mindmap") =>
+    [first, ...Array.from({ length: count - 1 }, (_, i) => `  ${i}`)].join("\n\n");
+
+  it("안전한 설정으로 그리고, 원문이 HTML 라벨을 켜지 못하게 한다", async () => {
+    await expect(draw(FLOW, false)).resolves.toBe(SVG);
+    await draw(FLOW, true);
+    expect(pkg.initialize).toHaveBeenCalledWith(
       expect.objectContaining({
         startOnLoad: false,
         securityLevel: "strict",
         htmlLabels: false,
         flowchart: { htmlLabels: false },
         suppressErrorRendering: true,
+        secure: expect.arrayContaining(["secure", "securityLevel", "maxTextSize", "maxEdges", "htmlLabels"]),
       }),
     );
-    expect(m.initialize.mock.calls.map(([c]) => c.theme)).toEqual(["default", "dark"]);
-    const ids = m.render.mock.calls.map(([id]) => id);
-    expect(new Set(ids).size).toBe(2);
-  });
-
-  it("함께 부르면 차례대로 그린다 — 앞 것이 실패해도 뒤 것은 그린다", async () => {
-    const log: string[] = [];
-    const m = fakeMermaid(async (_, source) => {
-      log.push(`시작 ${source}`);
-      await new Promise((r) => setTimeout(r, 5));
-      log.push(`끝 ${source}`);
-      if (source === "가") throw new Error("문법 오류");
-      return { svg: SVG };
-    });
-    const render = createMermaidRenderer(m.load);
-    const results = await Promise.allSettled([render("가", false), render("나", true)]);
-    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled"]);
-    expect(log).toEqual(["시작 가", "끝 가", "시작 나", "끝 나"]);
+    expect(pkg.initialize.mock.calls.map(([c]) => c.theme)).toEqual(["default", "dark"]);
+    expect(new Set(pkg.render.mock.calls.map(([id]) => id)).size).toBe(2);
   });
 
   it("그릴 때 쓴 자리를 문서에 남기지 않는다 — 실패해도", async () => {
     const before = document.body.childElementCount;
-    const m = fakeMermaid(() => Promise.reject(new Error("문법 오류")));
-    await expect(createMermaidRenderer(m.load)(FLOW, false)).rejects.toThrow("문법 오류");
+    pkg.render.mockRejectedValue(new Error("문법 오류"));
+    await expect(draw(FLOW, false)).rejects.toThrow("문법 오류");
     expect(document.body.childElementCount).toBe(before);
   });
 
-  it("위험한 원문이면 불러오지도 않는다", async () => {
-    const m = fakeMermaid(() => Promise.resolve({ svg: SVG }));
-    await expect(createMermaidRenderer(m.load)('A@{ img: "https://x.test" }', false)).rejects.toThrow();
-    expect(m.load).not.toHaveBeenCalled();
+  it("mindmap 은 빈 줄을 뺀 100줄까지 — 종류는 Mermaid 가 정한다", async () => {
+    expect(MINDMAP_MAX_LINES).toBe(100);
+    await expect(draw(lines(100), false)).resolves.toBe(SVG);
+    await expect(draw(lines(101), false)).rejects.toThrow("너무 긴 mindmap");
+    await expect(draw(lines(101, '%%{init: {"theme": "dark"}}%% mindmap'), false)).rejects.toThrow();
+    expect(pkg.render).toHaveBeenCalledTimes(1);
+    pkg.parse.mockResolvedValue({ diagramType: "flowchart-v2" });
+    await expect(draw(lines(101, "flowchart TD\n  mindmap"), false)).resolves.toBe(SVG);
   });
 });
 
@@ -132,8 +375,6 @@ describe("MermaidBlock", () => {
     delete (URL as Partial<typeof URL>).revokeObjectURL;
     vi.restoreAllMocks();
     revoke.mockReset();
-    pkg.initialize.mockReset();
-    pkg.render.mockReset();
   });
   const block = (render: MermaidRenderer, code = FLOW) => (
     <MermaidBlock code={code} language="mermaid" isIncomplete={false} render={render} />
@@ -169,36 +410,30 @@ describe("MermaidBlock", () => {
     await expect(navigator.clipboard.readText()).resolves.toBe(FLOW);
   });
 
-  it.each<[string, string, () => Promise<Mermaid>]>([
-    ["위험한 원문", 'flowchart TD\n  A@{ img: "https://x.test/a.png" }', () => Promise.reject(new Error())],
+  it.each<[string, string, () => Promise<MermaidFrame>]>([
+    ["너무 긴 원문", "a".repeat(MERMAID_MAX_CHARS + 1), () => Promise.resolve(fakeFrame())],
     ["불러오기 실패", FLOW, () => Promise.reject(new Error("오프라인"))],
-    [
-      "그리기 예외",
-      FLOW,
-      () =>
-        Promise.resolve({
-          initialize: () => {},
-          render: () => Promise.reject(new Error("문법 오류")),
-        } as unknown as Mermaid),
-    ],
-    [
-      "크기를 모르는 SVG",
-      FLOW,
-      () =>
-        Promise.resolve({
-          initialize: () => {},
-          render: () => Promise.resolve({ svg: "<svg></svg>" }),
-        } as unknown as Mermaid),
-    ],
-  ])("%s → 코드와 「다이어그램을 그리지 못했습니다」", async (name, code, loader) => {
-    const load = vi.fn(loader);
-    const { container } = renderUi(block(createMermaidRenderer(load), code));
+    ["그리기 예외", FLOW, () => Promise.resolve(fakeFrame(() => Promise.reject(new Error("문법 오류"))))],
+    ["크기를 모르는 SVG", FLOW, () => Promise.resolve(fakeFrame(() => Promise.resolve("<svg></svg>")))],
+  ])("%s → 코드와 「다이어그램을 그리지 못했습니다」", async (_, code, open) => {
+    const { container } = renderUi(block(createMermaidRenderer(open), code));
     expect(await screen.findByText(FAILED)).toBeInTheDocument();
     expect(container.querySelector("pre")?.textContent).toBe(code);
     expect(screen.queryByRole("img", { name: "다이어그램" })).toBeNull();
     expect(screen.queryByRole("button", { name: "그림" })).toBeNull();
     expect(screen.getByRole("button", { name: "코드 복사" })).toBeInTheDocument();
-    expect(load).toHaveBeenCalledTimes(name === "위험한 원문" ? 0 : 1);
+  });
+
+  it("고친 글에는 새 그림이 나올 때까지 옛 그림이 아니라 새 코드를 보인다", async () => {
+    const edited = "flowchart TD\n  C[고친 글]";
+    const render: MermaidRenderer = (source) =>
+      source === FLOW ? Promise.resolve(SVG) : new Promise(() => {});
+    const { container, rerender } = renderUi(block(render));
+    await screen.findByRole("img", { name: "다이어그램" });
+    rerender(block(render, edited));
+    expect(screen.queryByRole("img", { name: "다이어그램" })).toBeNull();
+    expect(container.querySelector("pre")?.textContent).toBe(edited);
+    expect(screen.queryByText(FAILED)).toBeNull();
   });
 
   it("브라우저가 그림을 읽지 못해도 코드로 돌아간다", async () => {
@@ -253,18 +488,20 @@ describe("MermaidBlock", () => {
   });
 
   it("확정된 본문의 mermaid 펜스는 그림, 스트리밍 본문은 코드로만 — 불러오지 않는다", async () => {
-    pkg.render.mockResolvedValue({ svg: SVG });
+    const frame = fakeFrame();
+    vi.mocked(openMermaidFrame).mockClear().mockResolvedValueOnce(frame);
     const md = `\`\`\`mermaid\n${FLOW}\n\`\`\``;
     const streaming = renderWithClient(<MessageBody bodyMd={md} streaming caret />);
     expect(streaming.container.querySelector("pre")).toHaveTextContent("flowchart TD");
     expect(streaming.container.querySelector('[data-slot="mermaid-block"]')).toBeNull();
+    expect(openMermaidFrame).not.toHaveBeenCalled();
     const done = renderWithClient(<MessageBody bodyMd={md} />);
     expect(await screen.findByRole("img", { name: "다이어그램" })).toBeInTheDocument();
     // 폭 상한(styles.css)이 잡는 자리 — 본문 덩어리다
     expect(done.container.querySelector('[data-slot="mermaid-block"]')?.parentElement?.parentElement).toBe(
       done.container.querySelector('[data-slot="message-body"]'),
     );
-    expect(pkg.render).toHaveBeenCalledTimes(1);
+    expect(frame.draw).toHaveBeenCalledTimes(1);
     expect(streaming.container.querySelector("img")).toBeNull();
   });
 });

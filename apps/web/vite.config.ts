@@ -2,7 +2,6 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
-import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 // 브라우저에게 웹과 API 는 같은 출처다 — 서버 REST 에 CORS 가 없고, 세션 쿠키(httpOnly)가 wire 핸드셰이크에도 붙는다(스펙 2.5)
@@ -17,41 +16,11 @@ const pwaDev = process.env.VITE_PWA_DEV === "1";
 // 빈 문자열도 「없음」으로 본다 — 빈 값으로 고정되면 웹이 바뀌어도 사본이 버려지지 않는다(루트 Dockerfile web 단계의 VITE_BUILD_ID)
 const buildId = process.env.VITE_BUILD_ID || new Date().toISOString();
 
-/**
- * Mermaid 를 거쳐야만 닿는 모듈 — 이름 목록으로 적으면 앱도 쓰는 패키지(Streamdown 의 marked 등)가 섞이고 판마다 낡아서 그래프에서 구한다.
- * 이 모듈만 든 조각은 mmd- 를 붙인다(아래 chunkFileNames)
- */
-const mermaidOnly = new Set<string>();
-const findMermaidOnly: Plugin = {
-  name: "dodok:mermaid-only",
-  apply: "build",
-  buildEnd() {
-    const isMermaid = (id: string) => /node_modules[\\/]mermaid[\\/]/.test(id);
-    const reach = (from: string[], enter: (id: string) => boolean) => {
-      const seen = new Set(from);
-      for (const id of seen) {
-        const info = this.getModuleInfo(id);
-        for (const next of [...(info?.importedIds ?? []), ...(info?.dynamicallyImportedIds ?? [])])
-          if (enter(next)) seen.add(next);
-      }
-      return seen;
-    };
-    const ids = [...this.getModuleIds()];
-    const app = reach(
-      ids.filter((id) => this.getModuleInfo(id)?.isEntry),
-      (id) => !isMermaid(id),
-    );
-    mermaidOnly.clear();
-    for (const id of reach(ids.filter(isMermaid), () => true)) if (!app.has(id)) mermaidOnly.add(id);
-  },
-};
-
 export default defineConfig({
   define: { __BUILD_ID__: JSON.stringify(buildId) },
   plugins: [
     react(),
     tailwindcss(),
-    findMermaidOnly,
     // 서비스 워커는 직접 쓴다(src/sw.ts) — 푸시 핸들러가 들어가야 해서 generateSW 로는 안 된다(스펙 결정 6)
     VitePWA({
       strategies: "injectManifest",
@@ -103,9 +72,7 @@ export default defineConfig({
         chunkFileNames: (chunk) =>
           chunk.moduleIds.some((id) => /node_modules[\\/](shiki|@shikijs)[\\/]/.test(id))
             ? "assets/hl-[name]-[hash].js"
-            : chunk.moduleIds.length > 0 && chunk.moduleIds.every((id) => mermaidOnly.has(id))
-              ? "assets/mmd-[name]-[hash].js"
-              : "assets/[name]-[hash].js",
+            : "assets/[name]-[hash].js",
         codeSplitting: {
           groups: [
             // zod 와 jitless 설정(src/lib/zodJitless.ts)을 한 조각에 — 설정이 zod 를 import 하므로 따로 두면 zod 가 든 공용 조각이
@@ -121,6 +88,19 @@ export default defineConfig({
       },
     },
   },
+  // 하나뿐인 `?worker&url` — 다이어그램을 그리는 틀의 모듈(features/messages/mermaidDraw.ts). 실제로 워커로 돌지는 않는다.
+  // 앱과 따로 묶여 앱 조각을 하나도 부르지 않으므로, 틀에 앱 코드가 들지 않고 이름만으로 사전 저장에서 빠진다(위 globIgnores)
+  worker: {
+    format: "es",
+    rolldownOptions: {
+      output: {
+        entryFileNames: "assets/mmd-[name]-[hash].js",
+        chunkFileNames: "assets/mmd-[name]-[hash].js",
+      },
+    },
+  },
+  // 개발 서버는 틀 안의 import 를 미리 훑지 못한다 — 적어 두지 않으면 첫 다이어그램에서 페이지가 새로고침된다
+  optimizeDeps: { include: ["mermaid"] },
   server: {
     port: 5173,
     strictPort: true,
