@@ -184,6 +184,7 @@ export function AgentSettingsBar({
             row={item.row}
             conversationId={conversationId}
             isNew={isNew}
+            stacked={narrow && items.length === 1}
             {...(onPendingChange ? { onPendingChange } : {})}
           />
         )}
@@ -199,6 +200,7 @@ function SettingsLine({
   conversationId,
   isNew,
   inToolbar = false,
+  stacked = false,
   onPendingChange,
 }: {
   agent: Agent;
@@ -209,6 +211,8 @@ function SettingsLine({
   isNew: boolean;
   /** 도구 줄에 바로 펼친 1명 — 핸들·칩을 한 묶음으로, 게이지는 「컨텍스트」를 붙여 보내기 앞(T2) */
   inToolbar?: boolean;
+  /** 좁은 화면 시트의 1명 — 견줄 줄이 없으니 열을 맞추는 대신 칩 셋을 세로로 쌓아 가로 스크롤 없이 다 보인다 */
+  stacked?: boolean;
   onPendingChange?: (agentId: string, patch: AgentSettingsPatch) => void;
 }) {
   const role = useRole();
@@ -274,6 +278,27 @@ function SettingsLine({
           {alert}
         </div>
         <span className="ml-auto">
+          <ContextGauge percent={row.contextPercent} context={row.context} label />
+        </span>
+      </div>
+    );
+  if (stacked)
+    return (
+      // 시트의 표는 내용 폭만큼 넓어진다(AgentPills `w-max`) — 폭 0 에서 표의 폭까지만 늘려, 긴 모델 이름이 표를 화면 밖으로 밀지 않고 칩
+      // 안에서 잘리게 한다. 게이지는 칩 뒤에 둔다 — 시트를 열면 이 줄의 첫 버튼이 초점을 받는다
+      <div
+        className="col-span-full flex w-0 min-w-full flex-col gap-2"
+        data-testid={`agent-settings-${agent.handle}`}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">{name}</span>
+        <div
+          className="flex min-w-0 flex-col gap-2 [&_button]:h-11 [&_button]:max-w-full [&_button]:px-3 [&_button>svg:last-child]:ml-auto [&_input]:h-11 [&>button]:w-full [&>span>button]:flex-1 [&>span>button]:justify-start [&>button]:justify-start"
+          data-testid="agent-settings-stack"
+        >
+          {chips}
+        </div>
+        {alert}
+        <span className="flex [&>button]:h-11">
           <ContextGauge percent={row.contextPercent} context={row.context} label />
         </span>
       </div>
