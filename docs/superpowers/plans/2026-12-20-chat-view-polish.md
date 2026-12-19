@@ -289,9 +289,9 @@ export function useComposerFold(input: { narrow: boolean; busy: boolean }): {
 - [ ] **Step 2: 실패 시험** — `render.test.tsx`: 본문에 `data-slot="message-body"`, 언어 없는 코드 블록에도 `[data-streamdown="code-block-header"]` 와 「코드 복사」가 있다. 폭과 겹침은 jsdom 이 재지 못하므로 Step 4 가 맡는다.
 - [ ] **Step 3:** 구현 — `styles.css` 의 레이어 밖 규칙
   - 글(문단·목록·인용·제목)은 `max-width: 48rem`, `code-block`·`table-wrapper` 는 `64rem`.
-  - `@media (hover: none)` 에서 복사 단추는 코드 위 머리 줄에 고정하고(`sticky` 해제) 누르는 자리 44px.
+  - 복사 단추는 모든 기기에서 코드 위 머리 줄에 고정한다(`sticky` 해제 — 가상 목록의 행이 `transform` 으로 놓여 sticky 가 어긋난다). `@media (hover: none)` 에서는 누르는 자리 44px.
 - [ ] **Step 4: 브라우저에서 잰다**
-  - 2200px: 글 ≤ 768px, 코드·표 ≤ 1024px. 1440px 과 스레드 패널은 앞과 같다.
+  - 2200px: 글 ≤ 768px, 코드·표 ≤ 1024px. 1440px 은 세션 목록을 열면 본문 자리가 860px 라 글만 768px 로 줄고 코드·표는 앞과 같다. 스레드 패널은 앞과 같다.
   - 390px `hover: none`: 세 블록 모두 단추와 코드 글자의 겹친 넓이 0, 코드를 가로로 끝까지 밀어도 0.
 - [ ] **Step 5:** `pnpm -F @dodok/web test` → PASS(실행 수 기록)
 - [ ] **Step 6:** 커밋 `fix(web): cap message width and keep the copy button off the code`
