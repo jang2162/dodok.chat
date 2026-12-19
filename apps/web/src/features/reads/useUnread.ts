@@ -217,6 +217,21 @@ export function useConversationUnread(conversationId: string): UnreadView | null
   return useUnread(useShallow((s) => (s.ready ? viewOf(s.byConversation, conversationId) : null)));
 }
 
+/**
+ * 그 세션들 가운데 줄에 표시(점·멘션 배지)가 붙을 것이 있는가 — 접힌 세션 그룹의 점. 스냅숏 전·실패·끊김이면 false. 스레드에서만 멘션된
+ * 세션은 `unread` 없이 배지만 있으므로 함께 센다
+ */
+export function useAnyConversationUnread(conversationIds: readonly string[]): boolean {
+  return useUnread(
+    (s) =>
+      s.ready &&
+      conversationIds.some((id) => {
+        const { unread, mentions } = viewOf(s.byConversation, id);
+        return unread || mentions > 0;
+      }),
+  );
+}
+
 const viewOf = (entries: Record<string, UnreadEntry>, conversationId: string): UnreadView => ({
   unread: entries[conversationId]?.unread ?? false,
   mentions: entries[conversationId]?.mentions ?? 0,

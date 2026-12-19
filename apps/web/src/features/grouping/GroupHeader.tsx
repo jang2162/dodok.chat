@@ -28,6 +28,7 @@ export function GroupHeader({
   listId,
   noun,
   dnd,
+  roomy = false,
   onCollapse,
   onRename,
   onMove,
@@ -44,6 +45,8 @@ export function GroupHeader({
   noun: string;
   /** 끌어다 놓기 — 머리 전체가 마우스·터치 손잡이이자 항목을 놓는 자리, 키보드는 이름 단추에서 스페이스 */
   dnd: Pick<ReturnType<typeof useSectionDnd>, "headerRef" | "headerProps" | "handleRef" | "handleProps">;
+  /** 터치 화면에서 누르는 자리를 44px 로(세션 그룹) — 사이드바는 줄 높이가 촘촘해 쓰지 않는다 */
+  roomy?: boolean;
   onCollapse: (collapsed: boolean) => void;
   onRename: (name: string) => void;
   onMove: (index: number) => void;
@@ -69,7 +72,10 @@ export function GroupHeader({
         onKeyUp={(e) => {
           if (e.code === "Space") e.preventDefault();
         }}
-        className="flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 text-left text-xs font-medium text-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        className={cn(
+          "flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 text-left text-xs font-medium text-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          roomy && "pointer-coarse:min-h-11",
+        )}
       >
         <Chevron className="size-3.5 shrink-0" aria-hidden />
         <span className={cn("truncate", showDot && "font-semibold text-sidebar-foreground")}>
@@ -92,12 +98,18 @@ export function GroupHeader({
             variant="ghost"
             size="icon-xs"
             aria-label={`${group.name} ${noun} 메뉴`}
-            className="text-muted-foreground opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+            className={cn(
+              "text-muted-foreground opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
+              roomy && "pointer-coarse:size-11",
+            )}
           >
             <MoreHorizontalIcon />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          className={cn(roomy && "pointer-coarse:**:[[role=menuitem]]:min-h-11")}
+        >
           <DropdownMenuItem onSelect={() => setRenaming(true)}>이름 바꾸기</DropdownMenuItem>
           <DropdownMenuItem disabled={index === 0} onSelect={() => onMove(index - 1)}>
             위로
