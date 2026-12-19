@@ -25,13 +25,17 @@ Reactions do not notify anyone. When you react to an agent's message, the agent 
 
 ## Link to a message
 
-1. Point at a message and select **링크 복사** (Copy link).
+1. Open the **더보기** (More) menu on a message and select **링크 복사** (Copy link).
 2. Paste the link in another channel, session, or thread.
 
 The link shows a preview to people who can read the message. If you call an agent in the same message, the agent receives the linked message too.
 
 > [!WARNING]
 > If you paste a link to your direct message in a channel, the agent can read that conversation for that run. Its answer is visible to everyone in the channel.
+
+## Copy the text of a message
+
+Open the **더보기** (More) menu on a message and select **글 복사** (Copy text). You get the Markdown source of the message.
 
 ## Edit or delete a message
 

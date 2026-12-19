@@ -901,6 +901,7 @@ Phase 4 ① 스레드·검색(스펙 `docs/superpowers/specs/2026-09-25-threads-
 React 19 + Vite 8 + TanStack(Query·Router·Virtual) + Tiptap 작성기 + Streamdown 렌더 + Tailwind 4·shadcn. 의존성은 전부 정확 핀이고 웹 MVP 태스크 2 에서 한 번에 넣었다(Phase 2 ③ 은 0).
 Phase 2 ④ 가 PWA·오프라인 사본 몫으로 더했다 — `vite-plugin-pwa`(dev)·`workbox-precaching`·`workbox-routing`·`workbox-window`·`@tanstack/query-persist-client-core`·`@tanstack/query-async-storage-persister`·`idb-keyval`.
 코드 하이라이트는 `shiki` — `shiki/core`·JS 정규식 엔진·언어 문법을 하나씩 동적 import 한다(초기 조각에 없다). shiki 가 든 조각은 `hl-` 이름을 달고 서비스 워커 사전 저장에서 빠진다(`vite.config.ts` 의 `chunkFileNames`·`globIgnores`).
+다이어그램은 `mermaid` — 확정된 본문의 ` ```mermaid ` 펜스가 처음 그려질 때 숨긴 `srcdoc` iframe 을 만들고 그 안에서만 불러 그린다(`features/messages/mermaidFrame.ts` 의 CSP, 틀 안은 `mermaidDraw.ts`). 원문은 거르지 않는다 — 막는 것은 틀의 CSP 다. 그린 SVG 는 문서에 넣지 않고 `<img>` 로 보인다. 조각은 앱과 따로 묶여(`vite.config.ts` 의 `worker`) `mmd-` 이름을 달고 사전 저장에서 빠진다. Mermaid 판을 올리면 `mermaidStuck.ts` 의 `MERMAID_VERSION` 을 함께 올리고, 빌드본에서 바깥 주소를 가리키는 원문을 열어 바깥 요청이 0 인지 Chromium·WebKit·Firefox 로 다시 잰다(`docs/guides/browser-verification.md` 「이 저장소에서 달라지는 것」).
 `zod` 는 CSP 때문에 웹이 직접 의존한다 — 앱(`main.tsx`)과 서비스 워커(`sw.ts`)의 첫 import 인 `lib/zodJitless.ts` 가 `config({ jitless: true })` 로 스키마를 만들기 전에 문자열 코드 실행(`Function`)을 끈다. 빌드에서는 zod 와 그 설정을 `zod` 조각 하나에 묶는다(`codeSplitting` 그룹) — 따로 두면 zod 가 든 공용 조각이 설정보다 먼저 평가돼 CSP 위반 보고가 난다(앱은 돈다). 조각 배치를 바꿨으면 `docs/guides/docker-deploy.md` 「보안」의 CSP 확인을 다시 한다.
 서버 상태의 진실은 Query 캐시이고 wire 이벤트가 그것을 패치한다. 스트리밍 중인 런만 Zustand 스토어에 둔다(스펙 4장, 데이터 흐름 A).
 캐시 모양: 채널 `["timeline", ch]` 은 **루트만**(답글은 seq 만 기록 — 채널 `lastSeq` 는 루트·답글 모두의 최대 seq 라 답글 뒤의 루트가 거짓 빈틈이 되지 않는다),
@@ -1005,12 +1006,15 @@ src/
 │  │                       종료를 한 번 본 런은 재조회가 늦어도 목록에 붙들어 둔다 — REST 「위」.
 │  │                       끊긴 사이 끝난 런은 마지막으로 본 상태를 자리값으로 REST 「밑에」 깔고 목록을 다시 받는다 — 서버 사실이 오면 물러난다.
 │  │                       더는 진행 중이 아닌 줄 아는 자리값에는 `frozenAt` 을 달아 소요를 멈춘다) · RunList.tsx(`max-h-[40%]`, 진행 중 소요는 `useNowTick`) ·
-│  │                       RunTimeline.tsx · ToolCallRow.tsx(인자·결과 접힘 기본, `[+N chars hidden]` 이면 「잘렸습니다」) · Notice.tsx(패널 안 상태 문구·「다시 시도」) ·
+│  │                       RunTimeline.tsx · ToolCallRow.tsx(인자·결과 접힘 기본, `[+N chars hidden]` 이면 「잘렸습니다」) · toolView.ts(순수: Claude Code 도구의 인자 → 읽는 말·결말(`toolOutcome` — 줄의 글과 상태 원이 함께 쓴다). 풀지 못하면 원문) ·
+│  │                       ToolDiff.tsx·lineDiff.ts(수정·쓰기의 펼친 자리 — 줄 비교, 한쪽이 500줄을 넘으면 덩이로) · Notice.tsx(패널 안 상태 문구·「다시 시도」) ·
 │  │                       timeline.ts(순수: 런 이벤트 → 행. 텍스트 델타는 행이 되지 않는다. mergeRuns·mergeRunEvents 로 REST 바탕 + 실시간) ·
 │  │                       useLiveRunEvents.ts(고른 런의 `run.event` 를 소켓에서 직접 — 런 스토어는 텍스트와 마지막 seq 만 들고 있어 행을 못 만든다)
 │  ├─ approvals/           approvalStore.ts(Zustand, 채널별. 승인이 들어오는 길 둘: 구독 ack 의 `pendingApprovals`(syncPending)·wire `approval.requested/resolved`(apply) — 활동 탭은 읽기만 한다.
 │  │                       확정 뒤에 온 `pending` 은 늦은 프레임이라 무시) · ApprovalCard.tsx(제목·severity 색·툴 인자·카운트다운·`allowedDecisions` 버튼만,
 │  │                       누르면 잠그고 ack 대기, 확정되면 결과 한 줄로 남는다. member 에게는 버튼 대신 「관리자가 결정합니다」, ack FORBIDDEN 이면 me 를 다시 받는다. 결정 뒤 초점은 그 결과 줄로 — 「이 카드에서 누른 승인 id」일 때만 옮긴다) · countdown.ts(남은 시간 문구 — 공용 틱 `useNowTick` 을 본다) ·
+│  │                       placeApprovals.ts(순수: 승인마다 자리 하나 — 묶음 줄 → 버블 → 확정된 것은 그 런의 첫 글 → 목록. groupRows·ReplyBundle·버블은 이 결과만 읽는다) ·
+│  │                       ApprovalBar.tsx·approvalInView.ts(작성기 위 알림 줄 — 내가 결정할 수 있고 화면 밖인 대기 승인. MessageList 가 그린다) ·
 │  │                       notify.ts(브라우저 알림 — 권한·지원 여부를 한 자리에서 가르고, 중복은 모듈 `Set` 으로 막는다(확정되면 `forgetApproval` 로 지운다 — 한 탭 안에서만 산다).
 │  │                       이 기기에 푸시가 켜져 있으면(`pushOnThisDevice`) 쉰다 — 푸시가 대신 울린다(PWA 스펙 결정 8).
 │  │                       이미 답한 승인은 `handlers.ts` 가 `apply` **뒤** 들어온 페이로드의 `status` 로 거른다. `tag` 는 `approval:<id>`)
@@ -1085,7 +1089,7 @@ src/
 │  │                       같은 메시지를 그리는 행이 둘이거나 다시 마운트돼도 한 줄로 센다. 마지막 요청만 실패를 되돌리고, 되돌리는 값은 「반대로」가 아니라 이 탭이 서버에게서 마지막으로 들은 내 표
 │  │                       (첫 요청 직전 캐시 → 성공한 ack → 그동안 받은 message.updated). 채널 캐시는 있을 때만, 루트면 스레드 캐시도 고친다. CHANNEL_ARCHIVED 면 보관 토스트·채널 다시 받기,
 │  │                       그 밖은 「반응을 저장하지 못했습니다」). 테스트의 Radix 메뉴 열기는 키보드로 — 까닭은 reactions.test.tsx 의 openPicker 주석
-│  ├─ directs/             사람 1:1·그룹 DM. queries.ts(useDirects — `GET /directs`, 에이전트 DM 목록과 같은 무효화·DIRECT_PICK_MAX)·NewMessageDialog.tsx(사이드바 「+」 「새 메시지」 —
+│  ├─ directs/             사람 1:1·그룹 DM. usePersonDm.ts(사람 프로필·참여자 목록이 함께 쓰는 1:1 열기와 그 조건)·queries.ts(useDirects — `GET /directs`, 에이전트 DM 목록과 같은 무효화·DIRECT_PICK_MAX)·NewMessageDialog.tsx(사이드바 「+」 「새 메시지」 —
 │  │                       사람·에이전트를 여럿, 에이전트 하나만이면 `/dm/<id>`, 그 밖은 `POST /directs` 뒤 `/c/<id>`)·DirectRow.tsx(사이드바 줄 — 1:1·그룹 꼴)·DirectHeader.tsx(머리 — 참여자 대화상자).
 │  │                       채널 화면이 `channel.kind === "direct"` 면 DM 꼴(한 줄기면 세션 목록 없이 그 대화, `DirectSummary.sessions` 로 가른다)
 │  ├─ dms/                 에이전트 DM. queries.ts(useDms — `GET /dms`, `staleTime: Infinity` + 이벤트 무효화 invalidateDms·bumpDm, useDm·canOpenDm(서버 판정 흉내 — 숨기기는 편의)·
@@ -1120,7 +1124,8 @@ src/
 │  │                       entryReadSeq + 1 이 불러온 가장 옛 seq 보다 앞이고 구독 응답 뒤(`lastSeq > 0`)일 때, 누르면 jumpToFirstRootAfter 뒤 구분선 행으로 한 번 이동(받은 창에 없으면 이동을 거둔다),
 │  │                       루트가 없으면 끝으로, 실패면 reportPageError 이고 배너는 남는다. 한 번 누르면 그 채널을 떠날 때까지 다시 뜨지 않는다), MessageItem(루트 아래 ThreadChip·「스레드에서 답하기」, normal 메시지면 반응 칩과 「반응 추가」 — 보관한 채널은 「반응 추가」 없음)·MessageBody(Streamdown, 원시 HTML 끔,
 │  │                       단일 개행 → br, 마크다운 이미지는 링크로, 확정 본문만 코드 하이라이트 — codeHighlight.ts(Streamdown 플러그인·언어 목록과 별칭, 실패는 페이지 수명 동안 칠하지 않음)·
-│  │                       shikiEngine.ts(지연 로딩되는 shiki 엔진 — 밝음·어두움 github 테마, 바탕은 앱 토큰))·MentionChip·mentionMarkdown·SystemCard(MessageItem 과 SystemCard 의 components 는 `features/components` 의 `<Components>` 가 그린다)·
+│  │                       shikiEngine.ts(지연 로딩되는 shiki 엔진 — 밝음·어두움 github 테마, 바탕은 앱 토큰)·MermaidBlock.tsx(그림·코드 바꿔 보기·실패 문구)·mermaid.ts(한 줄로 세워 그리기·제한 시간)·mermaidFrame.ts·mermaidDraw.ts(가둔 틀)·
+│  │                       mermaidStuck.ts(화면을 멈춘 원문의 표시 — localStorage, 원문 대신 해시))·copyText.tsx(「글 복사」·클립보드가 막히면 뜨는 선택된 칸)·MentionChip·mentionMarkdown·SystemCard(MessageItem 과 SystemCard 의 components 는 `features/components` 의 `<Components>` 가 그린다)·
 │  │                       PendingItem(보내는 중 첨부는 서버 경로로, 크게 보기 없음, 사유 rate_limited 면 rateLimited.ts 의 「너무 빠르게 보내고 있습니다 — 잠시 뒤 다시」, channel_archived 면 「보관된 채널입니다」·「다시 보내기」 없이 「삭제」만)·pendingActions·MessageErrorBoundary,
 │  │                       SystemCard 의 run_limit 은 admin 이상에게만 링크 — scope workspace 면 「운영에서 한도 바꾸기」, channel 이면 「채널 설정에서 한도 바꾸기」, 모르는 kind 는 정보 모양, ChannelPage.tsx(채널 확인 뒤에만 안을 그린다, 확인되면 touchRecentChannel. 보관한 채널이면 작성기 대신 ArchivedNotice, 아래에 ChannelArchivedContext.
 │  │                       채널 id 가 바뀔 때마다 captureEntryRead 로 entryReadSeq 를 한 번 잡는다 — 채널을 옮겨도 이 페이지는 다시 마운트되지 않아 렌더 중에 다시 잡는다.
@@ -1152,14 +1157,14 @@ src/
 │  │                       ops 쿼리는 오프라인 사본(`pwa/persist.ts`)에서 먼저 뺀다
 │  ├─ runs/                runStore.ts(Zustand, seq 중복 제거·재생. 런의 스레드 소속 = run.state.threadRootId 1순위, 없으면 RUN_STARTED.sessionKey 를 parseDodokSessionKey 로 —
 │  │                       런 id → 루트는 remove 뒤에도 남겨 확정 승인 카드가 채널로 새지 않게, selectScopeRuns(ch, root?) 로 버블·`/stop` 을 가른다)·bubblePhase.ts(상태 → 버블 모양)·
-│  │                       StreamingBubble.tsx·useChannelBubbles(범위별 — 끝난 런은 그 범위를 볼 때만 지운다)·abortError
+│  │                       StreamingBubble.tsx·BubbleOrigin.tsx(버블 머리 아래 부른 글 한 줄)·useChannelBubbles(범위별 — 끝난 런은 그 범위를 볼 때만 지운다)·abortError
 │  ├─ connections/         「연결」 탭 `/settings/connection`(연결 탭 통합 스펙 2026-11-02) — 누구나. ConnectionsLayout.tsx(넓은 화면 트리 칸 | 상세 `Outlet`(`#connection-detail-scroll`), 좁은 화면 한 칸씩 —
 │  │                       상세의 「← 연결」은 설정 셸 머리 BackLink 가 단다) · tree.ts(buildConnectionTree — 순수 함수, 역할마다 모르는 칸은 null) · useConnectionTree.ts(역할마다 부를 수 있는 API 만 —
 │  │                       member: 에이전트 + wire Gateway, admin: + `GET /runners`·러너마다 프로젝트, owner: + `GET /setup/status`) · ConnectionTreeList.tsx(줄 = 링크, 「연결 없음」·접힌 「삭제된 에이전트 N」) ·
 │  │                       GatewayDetail·RunnerDetail·ProjectDetail(admin 이상)·AgentDetail·NewConnection(owner) — 상세 주소마다, 없는 id 는 NotFoundDetail 「이 연결을 찾을 수 없습니다」 ·
 │  │                       DetailHeader(h1 — 트리 줄을 눌러 오면 초점) · context.ts(트리 머리 라이브 영역·초점 돌려주기)
 │  ├─ composer/            AgentSettingsBar.tsx(작성기 위 러너 에이전트 상태 줄 — 에이전트마다 칩 셋·컨텍스트 게이지, 넷 이상이면 접힘, 새 세션 창이면 시작값 + 화면에서 바꾼 값(Composer 가 쥐고 첫 글의
-│  │                       agentSettings 로 — useSendMessage `composerAgentSettings` 표가 「다시 보내기」에 같은 값을 싣는다)) · AgentSettingChips.tsx(모델·노력치·권한 칩 — 고르면 바로 저장, 모델은 러너가 알린 목록(없으면 고정 목록)·「직접 입력」, 노력치는 그 모델의 단계(빈 목록이면 「기본」만, 범위 밖 값은 ⚠),
+│  │                       agentSettings 로 — useSendMessage `composerAgentSettings` 표가 「다시 보내기」에 같은 값을 싣는다)) · useComposerFold.ts(좁은 화면의 빈 작성기를 한 줄로 접을지 — 누르고 있는 동안은 접기를 미룬다) · AgentSettingChips.tsx(모델·노력치·권한 칩 — 고르면 바로 저장, 모델은 러너가 알린 목록(없으면 고정 목록)·「직접 입력」, 노력치는 그 모델의 단계(빈 목록이면 「기본」만, 범위 밖 값은 ⚠),
 │  │                       권한은 주인·admin 이 아니면 acceptEdits 막힘·러너 상한 위 막힘. 노력치 화면 이름은 features/conversations/agentSettings.ts `EFFORT_LABEL`) · ContextGauge.tsx(원·퍼센트, 호버·초점에 `사용/창`·항목별 창 비율 — 옛 러너 런은 `사용/창` 한 줄) ·
 │  │                       Composer.tsx(Tiptap — `/stop` 은 그 세션(스레드 작성기면 그 스레드)의 런만, `/new` 는 명령이 아니다. 새 세션 창에서 첫 ack 뒤 그 세션으로 넘어가면 초안·첨부를 들고 간다 —
 │  │                       `useSendMessage` 의 settleNew 가 남기는 표 `["composerSettled"]`, 메인 작성기가 `new` 를 떠날 때 지운다) · mentions·MentionList(@ 후보 = 채널 에이전트 + 사람 전원(membership 없는 사람·비활성 멤버 제외)) · serialize.ts(→ `<@a:id>` 토큰 bodyMd, 줄 머리 이스케이프) ·

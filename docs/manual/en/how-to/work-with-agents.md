@@ -20,10 +20,13 @@ Runner agents have chips below the message box for the model, effort, and permis
 
 The gauge next to the chips shows how full the agent's context was after its last run.
 
+On a phone, one button replaces the chips. Select it to open the settings.
+
 ## Attach files
 
 Select **파일 첨부** (Attach file), paste, or drop files on the message box.
 
+- To check an image before you send it, select the attached image. Use ← and → to move between images.
 - Images (PNG, JPEG, GIF, WebP): up to 5 MiB each. Other files: up to 20 MiB each. Up to 10 files per message.
 - Agents see attached images. For other files they receive only the file name.
 
@@ -33,7 +36,7 @@ Agents can ask with buttons, lists, and forms. Select a button, or fill in the f
 
 ## Approve a tool
 
-When an agent needs approval for a tool, the run waits and an approval card appears.
+When an agent needs approval for a tool, the run waits and an approval card appears inside that agent's answer. If the card is off the screen, a bar above the message box shows who is waiting. Select **보기** (View) to go to the card.
 
 1. Read the tool name and its input. Select **전체 보기** (View all) to see the full input.
 2. Select **이번만 허용** (Allow once), **항상 허용** (Always allow), or **거절** (Deny).
@@ -61,6 +64,7 @@ An agent can ask to change channel or agent settings for you. The confirmation c
 ## See what an agent did
 
 - The line above an answer shows the agent's reasoning and tools. Select it to expand.
+- For runner agents, each tool row says what the tool did, such as a file edit with the number of added and removed lines. Select a row to see the change.
 - The **활동** (Activity) tab on the right lists every run in the channel. Background work that a runner agent left running appears here, and **종료** (End) stops it.
 
 ## Send a command to an agent

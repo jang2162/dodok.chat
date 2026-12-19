@@ -14,6 +14,8 @@ Talk with one agent, one person, or a small group outside channels. For everyone
 | One person | One continuous conversation |
 | Two or more | A group. With an agent in it, the group has sessions |
 
+In a channel, you can also open the participant list and select **DM 보내기** (Send a DM) next to a person or an agent.
+
 You cannot change the participants later. Open a new group instead.
 
 ## Know who can read it
