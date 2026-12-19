@@ -45,6 +45,9 @@ jobs:
       - name: orca-worker script tests
         run: bash scripts/test/orca-worker.test.sh
 
+      - name: npm release check script tests
+        run: bash scripts/test/npm-release-check.test.sh
+
       # 러너 tgz 는 필요 없다 — 번들은 tgz 를 싣지 않고, 서버는 없으면 설치 파일만 「없음」으로 낸다
       - name: Server bundle smoke
         run: |

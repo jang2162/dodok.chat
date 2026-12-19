@@ -35,7 +35,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "pack:runner": "pnpm build && pnpm pack --pack-destination dist",
+    "pack:runner": "pnpm build && node scripts/check-pack.mjs && pnpm pack --pack-destination dist",
     "prepublishOnly": "pnpm build && node scripts/check-pack.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
