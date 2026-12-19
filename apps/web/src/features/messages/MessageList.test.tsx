@@ -1,4 +1,4 @@
-import { type Message, RunEvent } from "@dodok/shared";
+import { type Channel, type Message, RunEvent } from "@dodok/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -22,9 +22,12 @@ import {
   USER,
 } from "../../../test/fixtures";
 import { useRunStore } from "@/features/runs/runStore";
-import { authorsClient, DEV, renderWithClient } from "../../../test/messages";
+import { StreamingBubble } from "@/features/runs/StreamingBubble";
+import { useChannelBubbles } from "@/features/runs/useChannelBubbles";
+import { authorsClient, DEV, ME_USER, renderWithClient } from "../../../test/messages";
 import { remeasureRows, setViewportHeight, stubScrollLayout } from "../../../test/scrollLayout";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
+import { DmViewContext } from "@/features/dms/context";
 import { ReadSenderContext } from "@/features/reads/readSender";
 import { isViewingAtEnd, useUnread } from "@/features/reads/useUnread";
 import { useWireStatus } from "@/realtime/wire";
@@ -500,7 +503,7 @@ describe("MessageList 승인 카드", () => {
   const between = "2027-01-15T08:00:01.500Z";
   const after = "2027-01-15T08:00:30.000Z";
 
-  it("미해결 승인은 메시지 흐름 맨 아래에 카드로 뜬다 — 같은 승인이 두 번 와도 하나", async () => {
+  it("버블이 없는 런의 미해결 승인은 메시지 흐름 맨 아래에 카드로 뜬다 — 같은 승인이 두 번 와도 하나", async () => {
     act(() => {
       useApprovalStore.getState().apply(approval({ createdAt: after, toolCallId: undefined }));
       // 같은 승인의 둘째 프레임(p2-t6 Ruling C)
@@ -536,6 +539,348 @@ describe("MessageList 승인 카드", () => {
     const text = container.textContent ?? "";
     expect(text.indexOf("본문 1")).toBeLessThan(text.indexOf("claude-cli native tool: Write"));
     expect(text.indexOf("claude-cli native tool: Write")).toBeLessThan(text.indexOf("본문 2"));
+  });
+
+  describe("요청한 런 안(버블·글)", () => {
+    const FIN = uid(12);
+    const RB = uid(302);
+    const question = msg(1, { bodyMd: "@dev 봐줘" });
+    const second = msg(2, { bodyMd: "@fin 도 봐줘" });
+    beforeEach(() => useRunStore.getState().reset());
+    afterEach(() => useRunStore.getState().reset());
+
+    function Live({ entryReadSeq }: { entryReadSeq?: number }) {
+      const bubbleRunIds = useChannelBubbles(CH, CH);
+      return (
+        <MessageList
+          channelId={CH}
+          conversationId={CH}
+          entryReadSeq={entryReadSeq}
+          initialRect={RECT}
+          bubbleRunIds={bubbleRunIds}
+          bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
+        />
+      );
+    }
+    /** 런 둘(dev·fin)이 저마다 다른 글로 불려 승인을 기다린다 */
+    function drawTwo() {
+      act(() => {
+        const { applyState } = useRunStore.getState();
+        for (const [id, agentId, trigger] of [
+          [RUN, AGENT, question.id],
+          [RB, FIN, second.id],
+        ] as const)
+          applyState(
+            runState({
+              id,
+              agentId,
+              status: "awaiting_approval",
+              rootMessageId: trigger,
+              triggerMessageId: trigger,
+            }),
+          );
+        useApprovalStore.getState().apply(approval({ runId: RUN, title: "카드 A" }));
+        useApprovalStore
+          .getState()
+          .apply(approval({ id: APPROVAL2, agentId: FIN, runId: RB, title: "카드 B" }));
+      });
+      const qc = authorsClient([
+        DEV,
+        { ...DEV, id: FIN, handle: "fin", name: "Fin", providerAgentId: "fin" },
+      ]);
+      subscribedWith(qc, qk.timeline(CH, CH), timelineOf([question, second]));
+      return { ...renderWithClient(<Live />, qc), qc };
+    }
+    const card = (title: string) => screen.getByRole("group", { name: `승인 요청 — ${title}` });
+    const bubble = (root: HTMLElement, runId: string) =>
+      root.querySelector<HTMLElement>(`[data-run-id="${runId}"]`);
+    const allow = (over: Parameters<typeof approval>[0] = {}) =>
+      act(() =>
+        useApprovalStore.getState().apply(
+          approval({
+            runId: RUN,
+            title: "카드 A",
+            status: "allowed",
+            decision: "allow-once",
+            decidedAt: after,
+            ...over,
+          }),
+        ),
+      );
+
+    it("버블 둘이 기다리면 카드는 각자의 버블 안에 하나씩 — 허용돼도 그 버블 안에 남는다", async () => {
+      const { container } = drawTwo();
+      await waitFor(() => expect(bubble(container, RUN)).toContainElement(card("카드 A")));
+      expect(bubble(container, RB)).toContainElement(card("카드 B"));
+      expect(screen.getAllByRole("group", { name: /승인 요청/ })).toHaveLength(2);
+
+      allow();
+      expect(within(bubble(container, RUN) as HTMLElement).getByText("허용됨")).toBeInTheDocument();
+      expect(screen.getAllByRole("group", { name: /승인 요청/ })).toHaveLength(2);
+    });
+
+    it("답이 오고 버블이 내려가면 확정된 카드는 그 글의 행 안에 있고, 카드에 있던 초점도 따라간다", async () => {
+      const { container, qc } = drawTwo();
+      await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+      allow();
+      act(() => card("카드 A").querySelector<HTMLElement>('[data-slot="approval-outcome"]')?.focus());
+      const answer = msg(3, { authorType: "agent", authorId: AGENT, runId: RUN, bodyMd: "답 A" });
+      act(() => {
+        updateTimeline(qc, CH, CH, (t) => upsert(t, answer));
+        useRunStore.getState().applyState(runState({ status: "done" }));
+      });
+      await waitFor(() => expect(bubble(container, RUN)).toBeNull());
+      const row = screen.getByText("답 A").closest("[data-index]");
+      expect(row).toContainElement(card("카드 A"));
+      expect(screen.getAllByRole("group", { name: "승인 요청 — 카드 A" })).toHaveLength(1);
+      expect(document.activeElement).toBe(card("카드 A").querySelector('[data-slot="approval-outcome"]'));
+    });
+
+    it("이미 있던 글에 카드가 나중에 붙어도 그 글의 행에 그린다 — 답이 먼저 오고 버블이 뒤에 내려갈 때", async () => {
+      const { container, qc } = drawTwo();
+      await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+      allow();
+      const answer = msg(3, { authorType: "agent", authorId: AGENT, runId: RUN, bodyMd: "답 A" });
+      act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, answer)));
+      const row = (await screen.findByText("답 A")).closest("[data-index]");
+      expect(row).not.toContainElement(card("카드 A"));
+      expect(bubble(container, RUN)).toContainElement(card("카드 A"));
+
+      act(() => useRunStore.getState().applyState(runState({ status: "done" })));
+      await waitFor(() => expect(bubble(container, RUN)).toBeNull());
+      expect(screen.getByText("답 A").closest("[data-index]")).toContainElement(card("카드 A"));
+    });
+
+    describe("버블이 글로 바뀔 때 읽던 자리", () => {
+      const CARD = 146;
+      const BODY = 119;
+      /** 마지막 글이 ROW 보다 더 큰 만큼 — 시험이 줄인다 */
+      let extra = 0;
+      /** 버블 = 부른 글 줄·머리·글(190) + 카드, 답 = 119(+ 카드), 나머지는 ROW */
+      const heightOf = (row: HTMLElement) =>
+        (row.querySelector("[data-run-id]") ? 190 : row.textContent?.includes("답 A") ? BODY : ROW) +
+        (row.textContent?.includes("본문 40") ? extra : 0) +
+        (row.querySelector("[data-approval-id]") ? CARD : 0);
+
+      /** 행마다 다른 높이와, 내용이 짧아지면 scrollTop 을 끝으로 자르는 것(브라우저가 배치 때 한다)까지 흉내 낸다 */
+      function stubTallRows() {
+        const proto = HTMLElement.prototype;
+        const [height, top] = (["offsetHeight", "scrollTop"] as const).map(
+          (k) => Object.getOwnPropertyDescriptor(proto, k) as PropertyDescriptor,
+        ) as [PropertyDescriptor, PropertyDescriptor];
+        const clamp = (el: HTMLElement) => {
+          const max = el.scrollHeight - el.clientHeight;
+          if ((top.get?.call(el) as number) > max) top.set?.call(el, max);
+        };
+        Object.defineProperties(proto, {
+          offsetHeight: {
+            configurable: true,
+            get(this: HTMLElement) {
+              const scroller = this.closest<HTMLElement>("[data-scroller]");
+              if (scroller) clamp(scroller);
+              return this.hasAttribute("data-index") ? heightOf(this) : height.get?.call(this);
+            },
+          },
+          scrollTop: {
+            configurable: true,
+            get(this: HTMLElement) {
+              if (this.hasAttribute("data-scroller")) clamp(this);
+              return top.get?.call(this);
+            },
+            set(this: HTMLElement, value: number) {
+              top.set?.call(this, value);
+            },
+          },
+        });
+        // 알릴 때의 높이를 싣는다 — virtual-core 는 한 프레임 뒤에 쓰므로 그 사이 바뀐 높이는 낡은 값으로 들어온다
+        const Base = globalThis.ResizeObserver;
+        globalThis.ResizeObserver = class extends Base {
+          constructor(cb: ResizeObserverCallback) {
+            super((entries, observer) =>
+              cb(
+                entries.map(({ target }) => ({
+                  target,
+                  borderBoxSize: [
+                    { blockSize: (target as HTMLElement).offsetHeight, inlineSize: RECT.width },
+                  ],
+                })) as unknown as ResizeObserverEntry[],
+                observer,
+              ),
+            );
+          }
+        };
+      }
+
+      /**
+       * 브라우저는 scroll 을 프레임에 한 번, 마지막 자리로만 알린다. 흉내는 움직일 때마다 알려, 중간 자리(끝에 갔다가 안 읽은 자리로 되돌아옴)를
+       * 사람이 올린 것으로 읽는지가 돌릴 때마다 갈린다 — 멎을 때까지 붙잡았다가 한 번만 알린다. 버블이 그려지기 전의 것은 보낸다
+       * (virtual-core 가 그릴 범위를 그것으로 안다)
+       */
+      const swallow = (e: Event) => {
+        if (bubble(document.body, RUN)) e.stopPropagation();
+      };
+      const holdScroll = () => {
+        window.addEventListener("scroll", swallow, true);
+        onTestFinished(() => window.removeEventListener("scroll", swallow, true));
+      };
+      const releaseScroll = (el: HTMLElement) =>
+        act(async () => {
+          window.removeEventListener("scroll", swallow, true);
+          el.dispatchEvent(new Event("scroll"));
+        });
+
+      /**
+       * 끝에서 그만큼 올린 채(또는 안 읽은 자리로 열거나 링크로 간 채) 답이 오고 버블이 내려간다 — 움직인 거리와,
+       * 버블이 내려가기 앞뒤의 끝까지 남은 거리
+       */
+      async function settleAt(
+        from: number | { unreadAfter: number } | { jumpTo: number },
+        end: "later" | "nextCommit" | "sameCommit" | "pushed" | "shrunk" = "later",
+      ) {
+        const up = typeof from === "number" ? from : 0;
+        const unreadAfter = typeof from === "object" && "unreadAfter" in from ? from.unreadAfter : undefined;
+        stubTallRows();
+        extra = end === "shrunk" ? 100 : 0;
+        act(() => {
+          useRunStore.getState().applyState(
+            runState({
+              status: "awaiting_approval",
+              rootMessageId: question.id,
+              triggerMessageId: question.id,
+            }),
+          );
+          useApprovalStore.getState().apply(approval({ runId: RUN, title: "카드 A" }));
+        });
+        const qc = authorsClient();
+        subscribedWith(qc, qk.timeline(CH, CH), timelineOf([question, ...range(2, 40)]));
+        if (unreadAfter !== undefined) holdScroll();
+        const { container } = renderWithClient(<Live entryReadSeq={unreadAfter} />, qc);
+        const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+        const gap = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+        /** 브라우저처럼 잰 크기를 프레임마다 알리고 배치를 다시 한다 */
+        const frames = () =>
+          act(async () => {
+            for (let i = 0; i < 12; i++) {
+              remeasureRows();
+              void el.scrollTop;
+              await new Promise((r) => setTimeout(r, 20));
+            }
+          });
+        await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+        await frames();
+        if (unreadAfter !== undefined) await releaseScroll(el);
+        await pastVirtualizerReconcile();
+        if (unreadAfter === undefined) expect(gap()).toBe(0);
+        else expect(gap()).toBeGreaterThan(80);
+        if (typeof from === "object" && "jumpTo" in from) {
+          // 같은 프레임에 글도 길어진다 — 길이가 바뀌어, 위로 움직인 것만으로는 떠난 줄 모른다
+          onTestFinished(() => useJumpStore.setState({ targets: {} }));
+          holdScroll();
+          extra = 20;
+          await frames();
+          act(() => requestJump({ conversationId: CH, messageId: msg(from.jumpTo).id, seq: from.jumpTo }));
+          await frames();
+          await releaseScroll(el);
+          expect(gap()).toBeGreaterThan(80);
+        }
+        if (up > 0)
+          await act(async () => {
+            el.dispatchEvent(new Event("wheel"));
+            el.scrollTop -= up;
+            await new Promise((r) => setTimeout(r, 10));
+          });
+        await frames();
+        allow();
+        const answer = msg(41, { authorType: "agent", authorId: AGENT, runId: RUN, bodyMd: "답 A" });
+        act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, answer)));
+        if (end === "later" || end === "pushed" || end === "shrunk") await frames();
+        if (end === "nextCommit") {
+          // 답의 높이를 알리고 virtual-core 가 그것을 쓰기 전 — 카드 없는 낡은 높이가 카드가 붙은 뒤에 들어온다
+          await screen.findByText("답 A");
+          remeasureRows();
+        }
+        const before = el.scrollTop;
+        if (end === "pushed") {
+          // 카드가 빠지며 줄어드는 길이(버블 − 카드)보다 더 밀려나야 되돌아왔는지 갈린다
+          act(() => updateTimeline(qc, CH, CH, (t) => range(42, 44).reduce((acc, m) => upsert(acc, m), t)));
+          await frames();
+          await act(async () => void el.dispatchEvent(new Event("scroll")));
+        }
+        if (end === "shrunk") {
+          // 글이 짧아져 끝이 당겨지고, 그 scroll 이 오기 전에 글이 늘어난다 — 손대지 않았는데 scrollTop 은 줄었다
+          holdScroll();
+          extra = 0;
+          await frames();
+          act(() => updateTimeline(qc, CH, CH, (t) => range(42, 45).reduce((acc, m) => upsert(acc, m), t)));
+          await frames();
+          expect(el.scrollTop).toBeLessThan(before);
+          await releaseScroll(el);
+        }
+        const pushed = gap();
+        act(() => useRunStore.getState().applyState(runState({ status: "done" })));
+        await waitFor(() => expect(bubble(container, RUN)).toBeNull());
+        await frames();
+        expect(screen.getByText("답 A").closest("[data-index]")).toContainElement(card("카드 A"));
+        return { moved: el.scrollTop - before, pushed, gap: gap() };
+      }
+
+      it.each([150, 180, 220, 280, 400])("끝에서 %dpx 올린 사람은 그 자리", async (up) => {
+        expect((await settleAt(up)).moved).toBe(0);
+      });
+
+      it.each([
+        ["답을 그린 바로 뒤에", "nextCommit", 180],
+        ["답을 그린 바로 뒤에", "nextCommit", 220],
+        ["답과 함께 한 번에", "sameCommit", 220],
+        ["답과 함께 한 번에", "sameCommit", 280],
+      ] as const)("%s 버블이 내려가도(%s) 끝에서 %dpx 올린 사람은 그 자리", async (_, end, up) => {
+        expect((await settleAt(up, end)).moved).toBe(0);
+      });
+
+      it.each([35, 36])("손대지 않고 안 읽은 자리(%d번 뒤)에 선 사람은 그 자리", async (unreadAfter) => {
+        expect((await settleAt({ unreadAfter })).moved).toBe(0);
+      });
+
+      it.each([37, 38])(
+        "링크·검색 결과로 %d번 글에 간 사람은 그 사이 길이가 바뀌어도 그 자리",
+        async (jumpTo) => {
+          expect((await settleAt({ jumpTo })).moved).toBe(0);
+        },
+      );
+
+      it("끝에 붙은 사람은 끝에 남는다", async () => {
+        expect((await settleAt(0)).gap).toBe(0);
+      });
+
+      it("끝에 붙은 사람은 버블 앞에 글이 끼어 끝에서 밀려난 채 scroll 이 와도 끝에 남는다 — 스스로 떠난 것이 아니다", async () => {
+        const { pushed, gap } = await settleAt(0, "pushed");
+        // 「끝에 붙음」(80px)을 벗어났다
+        expect(pushed).toBeGreaterThan(80);
+        expect(gap).toBe(0);
+      });
+
+      it("끝에 붙은 사람은 내용이 줄었다 늘며 scrollTop 이 잘려도 끝에 남는다 — 위로 올린 것이 아니다", async () => {
+        const { pushed, gap } = await settleAt(0, "shrunk");
+        expect(pushed).toBeGreaterThan(80);
+        expect(gap).toBe(0);
+      });
+    });
+
+    it("부른 글 줄을 누르면 그 글로 간다", async () => {
+      const { container } = drawTwo();
+      await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+      const origin = within(bubble(container, RUN) as HTMLElement).getByRole("button", {
+        name: "부른 글로 가기",
+      });
+      expect(origin).toHaveTextContent("↳ @owner: @dev 봐줘");
+      await userEvent.click(origin);
+      await waitFor(() =>
+        expect(screen.getByText("@dev 봐줘", { selector: "p" }).closest("[data-index]")).toHaveAttribute(
+          "data-highlighted",
+          "true",
+        ),
+      );
+    });
   });
 
   it("승인이 확정돼도 카드는 제자리 — 대기 중 뒤에 낀 메시지 위로 튀지 않는다(D4)", async () => {
@@ -585,6 +930,192 @@ describe("MessageList 승인 카드", () => {
     // 이 채널의 승인이면 행이 는다
     act(() => useApprovalStore.getState().apply(approval({ id: APPROVAL })));
     await waitFor(() => expect(rows()).toBe(4));
+  });
+});
+
+describe("MessageList 승인 알림 줄", () => {
+  const FIN = uid(12);
+  const FIN_AGENT = { ...DEV, id: FIN, handle: "fin", name: "Fin", providerAgentId: "fin" };
+  const [RA, RB] = [uid(301), uid(302)];
+  const bar = () => screen.queryByRole("button", { name: "보기" });
+  const card = () => screen.getByRole("group", { name: /^승인 요청/ });
+  const waiting = (over: Parameters<typeof approval>[0] = {}) =>
+    approval({ expiresAt: new Date(Date.now() + 600_000).toISOString(), ...over });
+
+  beforeEach(() => {
+    useApprovalStore.getState().reset();
+    useRunStore.getState().reset();
+    useBundleExpansion.getState().reset();
+    // jsdom 은 배치가 없다 — 행의 translateY 와 스크롤 위치로 카드의 자리를 낸다(카드는 행을 꽉 채운 것으로)
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const rect = (top: number, height: number) => DOMRect.fromRect({ y: top, width: 800, height });
+      if (this.hasAttribute("data-scroller")) return rect(0, (this as HTMLElement).clientHeight);
+      const row = this.closest<HTMLElement>("[data-index]");
+      if (!row) return rect(0, 0);
+      const start = Number(/translateY\(([\d.]+)px\)/.exec(row.style.transform)?.[1] ?? 0);
+      return rect(start - (row.closest<HTMLElement>("[data-scroller]")?.scrollTop ?? 0), ROW);
+    });
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    useApprovalStore.getState().reset();
+    useRunStore.getState().reset();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it("카드가 화면 안이면 없고, 위로 올려 그려지지 않는 행이 되면 뜬다 — 「보기」는 카드로 가서 초점", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const { scrollTo, atEnd, scroller } = setup(timelineOf(range(1, 60)));
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    await waitFor(() => expect(atEnd()).toBe(true));
+    expect(bar()).toBeNull();
+
+    await scrollTo(0);
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+    expect(screen.queryByRole("group", { name: /^승인 요청/ })).toBeNull();
+    expect(await screen.findByText("@dev 승인 대기")).toBeInTheDocument();
+    // 스크롤 영역 밖(아래) — 「최신 메시지로」 같은 칩과 겹치지 않게 흐름 안에 선다
+    expect(scroller()).not.toContainElement(bar());
+
+    await userEvent.click(bar() as HTMLElement);
+    await waitFor(() => expect(document.activeElement).toBe(card()));
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    await waitFor(() => expect(bar()).toBeNull());
+  });
+
+  it("목록 맨 위 쪽 카드가 화면 밖이어도 뜨고, 확정되면 사라진다", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const { scrollTo } = setup(timelineOf(range(1, 60)));
+    await scrollTo(0);
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+    act(() =>
+      useApprovalStore
+        .getState()
+        .apply(waiting({ status: "denied", decision: "deny", decidedAt: new Date().toISOString() })),
+    );
+    await waitFor(() => expect(bar()).toBeNull());
+  });
+
+  it("결정할 수 없는 member 에게는 없다", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const qc = authorsClient();
+    qc.setQueryData(qk.me, { ...ME_USER, role: "member" });
+    subscribedWith(qc, qk.timeline(CH, CH), timelineOf(range(1, 60)));
+    const { container } = renderWithClient(
+      <MessageList channelId={CH} conversationId={CH} initialRect={RECT} />,
+      qc,
+    );
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+    await act(async () => {
+      el.dispatchEvent(new Event("wheel"));
+      el.scrollTop = 0;
+      // 줄은 화면 밖이 된 지 200ms 뒤에 뜬다(`SHOW_DELAY_MS`) — 그보다 길게 기다려야 없다는 것이 뜻을 가진다
+      await new Promise((r) => setTimeout(r, 500));
+    });
+    expect(screen.queryByRole("group", { name: /^승인 요청/ })).toBeNull();
+    expect(bar()).toBeNull();
+  });
+
+  it("에이전트 DM 의 주인이면 member 에게도 뜬다", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const qc = authorsClient();
+    qc.setQueryData(qk.me, { ...ME_USER, role: "member" });
+    subscribedWith(qc, qk.timeline(CH, CH), timelineOf(range(1, 60)));
+    const channel = { id: CH, kind: "dm", dmOwnerId: ME_USER.user.id } as Channel;
+    const { container } = renderWithClient(
+      <DmViewContext value={{ kind: "dm", channel, readOnly: null }}>
+        <MessageList channelId={CH} conversationId={CH} initialRect={RECT} />
+      </DmViewContext>,
+      qc,
+    );
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+    await act(async () => {
+      el.dispatchEvent(new Event("wheel"));
+      el.scrollTop = 0;
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+  });
+
+  it("끝에서 10px 올린 사람은 줄이 떠 영역이 줄어도 그 자리 — 끝으로 되붙이면 카드가 보여 줄이 켜졌다 꺼지기를 되풀이한다", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const { scroller, scrollTo, atEnd } = setup(timelineOf(range(1, 60)));
+    await waitFor(() => expect(atEnd()).toBe(true));
+    await pastVirtualizerReconcile();
+    await scrollTo(scroller().scrollTop - 10);
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+    const before = scroller().scrollTop;
+    await act(async () => {
+      setViewportHeight(RECT.height - 41);
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(scroller().scrollTop).toBe(before);
+  });
+
+  it("묶음 줄 안의 카드로도 간다", async () => {
+    const root = msg(1, { bodyMd: "@dev @fin 봐줘" });
+    const answer = (seq: number, agentId: string, runId: string) =>
+      msg(seq, {
+        authorType: "agent",
+        authorId: agentId,
+        runId,
+        runRoot: { runId, agentId, rootMessageId: root.id, triggerMessageId: root.id },
+      });
+    act(() => useApprovalStore.getState().apply(waiting({ runId: RB, agentId: FIN })));
+    const qc = authorsClient([DEV, FIN_AGENT]);
+    subscribedWith(
+      qc,
+      qk.timeline(CH, CH),
+      timelineOf([root, answer(2, AGENT, RA), answer(3, FIN, RB), ...range(4, 60)]),
+    );
+    const { container } = renderWithClient(
+      <MessageList channelId={CH} conversationId={CH} initialRect={RECT} />,
+      qc,
+    );
+    // 묶음은 맨 위, 목록은 끝에서 열린다
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+    expect(await screen.findByText("@fin 승인 대기")).toBeInTheDocument();
+    await userEvent.click(bar() as HTMLElement);
+    await waitFor(() => expect(document.activeElement).toBe(card()));
+    expect(container.querySelector(`[data-run-id="${RB}"]`)).toContainElement(card());
+    await waitFor(() => expect(bar()).toBeNull());
+  });
+
+  it("스레드 화면은 그 스레드의 승인만 센다 — 세션 화면은 스레드의 것을 세지 않는다", async () => {
+    const root = msg(1, { bodyMd: "루트" });
+    act(() => {
+      useRunStore
+        .getState()
+        .applyState(runState({ id: RB, status: "awaiting_approval", threadRootId: root.id }));
+      const { apply } = useApprovalStore.getState();
+      apply(waiting());
+      apply(waiting({ id: APPROVAL2, runId: RB, agentId: FIN }));
+    });
+    const qc = authorsClient([DEV, FIN_AGENT]);
+    const replies = range(2, 60, { threadRootId: root.id });
+    subscribedWith(qc, qk.thread(CH, CH, root.id), timelineOf([root, ...replies]));
+    subscribedWith(qc, qk.timeline(CH, CH), timelineOf([root, ...range(61, 120)]));
+    const toTop = async (container: HTMLElement) => {
+      await waitFor(() => expect(card()).toBeInTheDocument());
+      const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+      await act(async () => {
+        el.dispatchEvent(new Event("wheel"));
+        el.scrollTop = 0;
+        await new Promise((r) => setTimeout(r, 10));
+      });
+    };
+    const thread = renderWithClient(
+      <MessageList channelId={CH} conversationId={CH} threadRootId={root.id} initialRect={RECT} />,
+      qc,
+    );
+    await toTop(thread.container);
+    expect(await screen.findByText("@fin 승인 대기")).toBeInTheDocument();
+    thread.unmount();
+    const main = renderWithClient(<MessageList channelId={CH} conversationId={CH} initialRect={RECT} />, qc);
+    await toTop(main.container);
+    expect(await screen.findByText("@dev 승인 대기")).toBeInTheDocument();
   });
 });
 
@@ -2040,6 +2571,17 @@ describe("MessageList 답 묶음", () => {
     expect(within(group).getByRole("button", { name: /@fin/ })).toHaveTextContent("대기 중");
     expect(screen.getByText("dev 의 답").closest("article")).toBeNull();
     await waitFor(() => expect(atEnd()).toBe(true));
+  });
+
+  it("묶음 런의 승인 카드는 그 줄에 하나 — 목록 맨 아래에 따로 서지 않는다", async () => {
+    useApprovalStore.getState().reset();
+    onTestFinished(() => useApprovalStore.getState().reset());
+    act(() => useApprovalStore.getState().apply(approval({ runId: RB, agentId: FIN })));
+    const { container } = draw([root, answer(32, AGENT, RA, "dev 의 답"), answer(33, FIN, RB, "fin 의 답")]);
+    const card = await screen.findByRole("group", { name: /^승인 요청/ });
+    expect(container.querySelector(`[data-run-id="${RB}"]`)).toContainElement(card);
+    // 날짜 · 루트 글 · 묶음
+    expect(container.querySelectorAll("[data-index]")).toHaveLength(3);
   });
 });
 

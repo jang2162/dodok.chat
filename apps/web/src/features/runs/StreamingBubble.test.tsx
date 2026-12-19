@@ -1,4 +1,4 @@
-import type { Result } from "@dodok/shared";
+import type { Message, Result } from "@dodok/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -10,7 +10,7 @@ import { updateTimeline } from "@/realtime/timelineCache";
 import { useWireStatus } from "@/realtime/wire";
 import { agentColorVar } from "@/theme/agentColor";
 import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
-import { AGENT, CH, msg, RUN, runEvent, runState, textDelta } from "../../../test/fixtures";
+import { AGENT, CH, msg, RUN, RUN2, runEvent, runState, textDelta, uid } from "../../../test/fixtures";
 import { authorsClient, renderWithClient } from "../../../test/messages";
 import { stubScrollLayout } from "../../../test/scrollLayout";
 import { useRunStore } from "./runStore";
@@ -257,11 +257,76 @@ describe("MessageList 와 함께", () => {
         channelId={CH}
         conversationId={CH}
         bubbleRunIds={bubbleRunIds}
-        bubbles={(runId) => <StreamingBubble runId={runId} />}
+        bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
         initialRect={RECT}
       />
     );
   }
+
+  describe("부른 글 한 줄", () => {
+    const Q = msg(1, { bodyMd: "로그인 버그 고쳐줘" });
+    const origin = () => screen.queryByRole("button", { name: "부른 글로 가기" });
+    /** RUN 을 Q 가 부른 목록 — `more` 는 뒤에 온 글, `two` 면 버블 하나 더 */
+    async function draw({
+      question = Q,
+      more = [],
+      two = false,
+      trigger = Q.id,
+    }: { question?: Message; more?: Message[]; two?: boolean; trigger?: string | undefined } = {}) {
+      run({ status: "streaming", ...(trigger ? { rootMessageId: trigger, triggerMessageId: trigger } : {}) });
+      if (two) run({ id: RUN2, status: "streaming" });
+      const qc = authorsClient();
+      const items = [question, ...more];
+      qc.setQueryData(qk.timeline(CH, CH), { ...emptyTimeline(), items, lastSeq: items.length });
+      const view = renderWithClient(<Channel />, qc);
+      await waitFor(() => expect(view.container.querySelectorAll("[data-run-id]")).toHaveLength(two ? 2 : 1));
+      return view;
+    }
+
+    it("버블이 하나이고 부른 글이 마지막 글이면 없다", async () => {
+      await draw();
+      expect(origin()).toBeNull();
+    });
+
+    it("버블이 둘이면 부른 글이 있는 버블에 「↳ @보낸사람: 앞부분」", async () => {
+      const { container } = await draw({ two: true });
+      expect(origin()).toHaveTextContent("↳ @owner: 로그인 버그 고쳐줘");
+      expect(container.querySelector(`[data-run-id="${RUN}"]`)).toContainElement(origin());
+      // 부른 글을 모르는 런(카드 상호작용)에는 없다
+      expect(screen.getAllByRole("button", { name: "부른 글로 가기" })).toHaveLength(1);
+    });
+
+    it("부른 글 뒤에 다른 글이 있으면 하나여도 보인다 — 지운 글이면 「삭제된 메시지입니다」", async () => {
+      const first = await draw({ more: [msg(2)] });
+      expect(origin()).toHaveTextContent("↳ @owner: 로그인 버그 고쳐줘");
+      first.unmount();
+      await draw({
+        question: { ...Q, bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z" },
+        more: [msg(2)],
+      });
+      expect(origin()).toHaveTextContent("↳ @owner: 삭제된 메시지입니다");
+    });
+
+    it("부른 글이 목록에 없거나 triggerMessageId 가 없으면 없다", async () => {
+      const first = await draw({ more: [msg(2)], trigger: uid(9_999) });
+      expect(origin()).toBeNull();
+      first.unmount();
+      useRunStore.getState().reset();
+      await draw({ more: [msg(2)], trigger: "" });
+      expect(origin()).toBeNull();
+    });
+  });
+
+  it("본문이 예외로 죽어도 버블 안 승인 카드는 남는다", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    run({ status: "streaming" });
+    delta(1, BOOM);
+    const { container } = renderWithClient(
+      <StreamingBubble runId={RUN} slots={{ approvals: <p>승인 카드</p> }} />,
+    );
+    expect(screen.getByText("표시할 수 없는 메시지")).toBeInTheDocument();
+    expect(container.querySelector(`[data-run-id="${RUN}"]`)).toContainElement(screen.getByText("승인 카드"));
+  });
 
   it("런 streaming → 버블 하나(끝을 따라감), 같은 runId 의 답이 오고 done 이면 버블이 빠지고 메시지 하나만", async () => {
     const qc = authorsClient();

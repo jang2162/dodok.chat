@@ -1,5 +1,5 @@
 import { SquareIcon } from "lucide-react";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { heldSlotsText } from "@/features/activity/BackgroundTasks";
 import { InlineActivity } from "@/features/activity/InlineActivity";
@@ -15,12 +15,21 @@ import { abortErrorMessage } from "./abortError";
 import { bubblePhase } from "./bubblePhase";
 import { TERMINAL, useRunStore } from "./runStore";
 
+/** 목록이 버블 안에 넣는 것 — `origin` 은 머리 아래 부른 글 줄(`BubbleOrigin`), `approvals` 는 맨 아래 그 런의 승인 카드 */
+export type BubbleSlots = { origin?: ReactNode; approvals?: ReactNode };
+
 /**
  * 진행 중인 런 하나의 버블(스펙 4.6·7.2): 에이전트 머리 · 에이전트 색 왼쪽 막대 · 누적 텍스트(스트리밍 렌더) · 상태 문구 · 중지.
  * 자기 런만 런 스토어에서 읽는다 — 델타마다 이 버블만 다시 그린다. 보일지는 `useChannelBubbles` 가 정한다.
- * 본문 렌더 예외는 이 안의 경계가 받고 델타(이벤트 seq)나 상태가 바뀌면 다시 그려 본다 — 중지 버튼은 경계 밖이라 남는다
+ * 본문 렌더 예외는 이 안의 경계가 받고 델타(이벤트 seq)나 상태가 바뀌면 다시 그려 본다 — 중지 버튼과 승인 카드는 경계 밖이라 남는다
  */
-export const StreamingBubble = memo(function StreamingBubble({ runId }: { runId: string }) {
+export const StreamingBubble = memo(function StreamingBubble({
+  runId,
+  slots,
+}: {
+  runId: string;
+  slots?: BubbleSlots;
+}) {
   const view = useRunStore((s) => s.runs[runId]);
   const { author } = useAuthors();
   if (!view) return null;
@@ -54,6 +63,7 @@ export const StreamingBubble = memo(function StreamingBubble({ runId }: { runId:
                 </span>
               </AuthorLine>
             </div>
+            {slots?.origin}
             {/* 러너 자리를 붙든 프로세스가 쥐어 기다리는 까닭(백그라운드 작업 스펙 D7) — 대기 중일 때만 */}
             {status === "queued" && view.heldSlots !== undefined && view.heldSlots > 0 && (
               <p data-slot="held-slots" className="text-xs text-muted-foreground">
@@ -73,6 +83,7 @@ export const StreamingBubble = memo(function StreamingBubble({ runId }: { runId:
           </div>
         </article>
       </MessageErrorBoundary>
+      {slots?.approvals}
       {phase.stoppable && <StopButton runId={runId} />}
     </div>
   );
