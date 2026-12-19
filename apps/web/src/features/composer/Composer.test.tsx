@@ -8,10 +8,13 @@ import { useWireStatus } from "@/realtime/wire";
 import { stubEditorDom } from "../../../test/domStubs";
 import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
 import { FakeXhr, stubObjectUrls } from "../../../test/fakeXhr";
+import { stubMedia } from "../../../test/media";
 import { qk } from "@/api/queries";
+import { agentSettingsKeys } from "@/features/conversations/agentSettings";
 import { invitedAgentKeys } from "@/features/conversations/invitedAgents";
 import { AGENT, CH, CH2, uid, USER } from "../../../test/fixtures";
 import { Composer } from "./Composer";
+import { PICKER_LABEL } from "./MentionPicker";
 import {
   confirmed,
   DEV,
@@ -338,5 +341,201 @@ describe("링크한 메시지 미리보기 카드(메시지 링크 스펙)", () 
     setDoc(editor, doc(p(t(`봐 ${linkText()}`))));
     await act(async () => {});
     expect(cards()).toHaveLength(0);
+  });
+});
+
+describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스펙 4.3)", () => {
+  const ROOT = uid(500);
+  const CODER = { ...DEV, id: uid(13), provider: "runner", handle: "coder", name: "coder" } as const;
+
+  function renderFold({ threadRootId }: { threadRootId?: string } = {}) {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    qc.setQueryData(qk.me, ME);
+    qc.setQueryData(qk.people, [{ id: USER, handle: "owner", displayName: "주인", role: "owner" }]);
+    qc.setQueryData(qk.agents, [DEV, FIN, CODER]);
+    qc.setQueryData(qk.members(CH), [memberOf(DEV.id), memberOf(FIN.id), memberOf(CODER.id)]);
+    qc.setQueryData(invitedAgentKeys.of(CH), []);
+    qc.setQueryData(agentSettingsKeys.of(CH, threadRootId), [
+      {
+        agentId: CODER.id,
+        model: null,
+        effort: null,
+        permissionMode: null,
+        contextPercent: 42,
+        ceiling: null,
+        context: null,
+        models: [],
+      },
+    ]);
+    render(
+      <QueryClientProvider client={qc}>
+        <Composer
+          channelId={CH}
+          conversationId={CH}
+          {...(threadRootId === undefined ? {} : { threadRootId })}
+        />
+        <button type="button">바깥</button>
+      </QueryClientProvider>,
+    );
+    const input = screen.getByRole("textbox");
+    return { input, editor: (input as unknown as { editor: Editor }).editor };
+  }
+  const box = () => screen.getByTestId("composer-box");
+  const folded = () => box().hasAttribute("data-folded");
+  const button = (name: string) => screen.getByRole("button", { name });
+  const focus = (el: HTMLElement) => act(() => el.focus());
+
+  it("비어 있고 초점이 없으면 접힘 — 첨부·입력·설정·보내기만, 초점이 오면 펼침, 상자 밖으로 나가면 다시 접힘", () => {
+    stubMedia(true);
+    const { input } = renderFold();
+    expect(folded()).toBe(true);
+    expect(
+      within(box())
+        .getAllByRole("button")
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["파일 첨부", "@coder 설정", "보내기"]);
+    expect(within(box()).getByRole("textbox")).toBe(input);
+    focus(input);
+    expect(folded()).toBe(false);
+    expect(button(PICKER_LABEL)).toBeInTheDocument();
+    // 상자 안의 단추로 옮겨 간 초점은 접지 않는다
+    focus(button("파일 첨부"));
+    expect(folded()).toBe(false);
+    focus(button("바깥"));
+    expect(folded()).toBe(true);
+  });
+
+  it("단추의 초점으로는 펼치지 않는다", () => {
+    stubMedia(true);
+    renderFold();
+    focus(button("파일 첨부"));
+    expect(folded()).toBe(true);
+  });
+
+  it("스레드 — 접히면 「채널에도 보내기」가 없고, 켜 두면 초점이 나가도 펼친 채", async () => {
+    stubMedia(true);
+    const { input } = renderFold({ threadRootId: ROOT });
+    expect(folded()).toBe(true);
+    expect(screen.queryByRole("checkbox", { name: "채널에도 보내기" })).toBeNull();
+    focus(input);
+    await userEvent.click(screen.getByRole("checkbox", { name: "채널에도 보내기" }));
+    focus(button("바깥"));
+    expect(folded()).toBe(false);
+  });
+
+  it("글이 있으면 초점이 나가도 펼친 채", async () => {
+    stubMedia(true);
+    const { editor } = renderFold();
+    setDoc(editor, doc(p(t("쓰던 글"))));
+    await flushEditorFrames();
+    focus(button("바깥"));
+    expect(folded()).toBe(false);
+  });
+
+  it("접힌 채 설정 단추를 누르면 시트가 열리고 접힘은 그대로", async () => {
+    stubMedia(true);
+    renderFold();
+    await userEvent.click(button("@coder 설정"));
+    expect(await screen.findByRole("dialog")).toHaveAttribute("data-slot", "sheet-content");
+    expect(folded()).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(folded()).toBe(true);
+  });
+
+  it("펼친 채 첨부를 터치 — 입력이 먼저 초점을 잃어도 click 이 끝날 때까지 펼친 채, 파일 고르기가 불리고 나서 접힌다", async () => {
+    stubMedia(true);
+    const { input } = renderFold();
+    const attach = button("파일 첨부");
+    let foldedAtPick: boolean | undefined;
+    const pick = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {
+      foldedAtPick = folded();
+    });
+    focus(input);
+    fireEvent.pointerDown(attach);
+    act(() => input.blur());
+    expect(folded()).toBe(false);
+    fireEvent.pointerUp(attach);
+    expect(folded()).toBe(false);
+    fireEvent.click(attach);
+    expect(pick).toHaveBeenCalledTimes(1);
+    expect(foldedAtPick).toBe(false);
+    // click 의 기본 동작(label → 체크)이 끝난 다음 차례에 접는다
+    expect(folded()).toBe(false);
+    await waitFor(() => expect(folded()).toBe(true));
+  });
+
+  it("누른 채 밖으로 끌어 click 이 없어도 결국 접힌다 — 스크롤로 바뀐 터치(pointercancel)는 곧바로", () => {
+    vi.useFakeTimers();
+    try {
+      stubMedia(true);
+      const { input } = renderFold();
+      focus(input);
+      fireEvent.pointerDown(button("파일 첨부"));
+      act(() => input.blur());
+      fireEvent.pointerUp(document.body);
+      expect(folded()).toBe(false);
+      act(() => void vi.advanceTimersByTime(1_000));
+      expect(folded()).toBe(true);
+
+      focus(input);
+      fireEvent.pointerDown(button("파일 첨부"));
+      act(() => input.blur());
+      fireEvent.pointerCancel(button("파일 첨부"));
+      act(() => void vi.advanceTimersByTime(0));
+      expect(folded()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("펼친 채 보내기를 누르면 한 번 가고, 비워진 뒤 접힌다", async () => {
+    stubMedia(true);
+    fake.onAck("message.send", confirmed);
+    const { input, editor } = renderFold();
+    setDoc(editor, doc(p(t("폰에서"))));
+    await flushEditorFrames();
+    expect(input).toHaveFocus();
+    await userEvent.click(button("보내기"));
+    expect(fake.sentOf("message.send")).toMatchObject([{ bodyMd: "폰에서" }]);
+    await waitFor(() => expect(folded()).toBe(true));
+  });
+
+  it("「에이전트 부르기」를 열어 초점이 목록으로 가도 펼친 채 — 고르는 동안 목록이 사라지지 않는다", async () => {
+    stubMedia(true);
+    const { input, editor } = renderFold();
+    focus(input);
+    await userEvent.click(button(PICKER_LABEL));
+    const picker = await screen.findByRole("dialog", { name: PICKER_LABEL });
+    await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
+    expect(folded()).toBe(false);
+    await userEvent.click(within(picker).getByRole("checkbox", { name: /dev/ }));
+    await userEvent.click(within(picker).getByRole("button", { name: "1명 넣기" }));
+    await waitFor(() => expect(editor.getText()).toContain("@dev"));
+  });
+
+  it("접힘이 바뀌어도 입력과 설정 단추는 같은 DOM 요소", () => {
+    stubMedia(true);
+    const { input } = renderFold();
+    const settings = button("@coder 설정");
+    focus(input);
+    expect(folded()).toBe(false);
+    expect(screen.getByRole("textbox")).toBe(input);
+    expect(button("@coder 설정")).toBe(settings);
+    focus(button("바깥"));
+    expect(folded()).toBe(true);
+    expect(screen.getByRole("textbox")).toBe(input);
+    expect(button("@coder 설정")).toBe(settings);
+  });
+
+  it("넓은 화면은 접지 않는다 — 폭이 넓어져도", () => {
+    const media = stubMedia(false);
+    renderFold();
+    expect(folded()).toBe(false);
+    expect(button(PICKER_LABEL)).toBeInTheDocument();
+    media.setNarrow(true);
+    expect(folded()).toBe(true);
+    media.setNarrow(false);
+    expect(folded()).toBe(false);
   });
 });

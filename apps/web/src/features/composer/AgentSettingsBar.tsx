@@ -18,6 +18,7 @@ import {
 import { useSessionInvitedAgents } from "@/features/conversations/invitedAgents";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { cn } from "@/lib/utils";
 import { agentColorVar } from "@/theme/agentColor";
 import { AgentSettingChips, RAISE_LOCKED } from "./AgentSettingChips";
 import { AgentPills, contextWarn, type PillItem } from "./AgentPills";
@@ -64,6 +65,7 @@ export function AgentSettingsBar({
   conversationId,
   threadRootId,
   mentioned = NO_MENTIONS,
+  folded = false,
   pending,
   onPendingChange,
 }: {
@@ -72,6 +74,8 @@ export function AgentSettingsBar({
   threadRootId?: string;
   /** 초안이 부르는 에이전트 id(작성기 도구 줄 스펙 T6) */
   mentioned?: ReadonlySet<string>;
+  /** 한 줄로 접힌 작성기(좁은 화면) — 남는 폭은 입력의 것이라 단추 폭만 차지한다 */
+  folded?: boolean;
   pending?: PendingAgentSettings;
   onPendingChange?: (agentId: string, patch: AgentSettingsPatch) => void;
 }) {
@@ -104,8 +108,10 @@ export function AgentSettingsBar({
     [channelId, conversationId, threadRootId],
   );
   const single = useRef<HTMLDivElement>(null);
-  const singleId = runnerAgents.length === 1 ? runnerAgents[0]!.id : undefined;
-  // 1명이면 패널이 없다 — 펼친 칩의 첫 칩으로 초점만
+  // 넓은 화면의 1명만 칩을 펼친다 — 좁은 화면은 1명이어도 단추 하나와 시트(대화 화면 다듬기 스펙 4.3)
+  const singleAgent = !narrow && runnerAgents.length === 1 ? runnerAgents[0] : undefined;
+  const singleId = singleAgent?.id;
+  // 칩을 펼친 자리에는 패널이 없다 — 첫 칩으로 초점만
   useEffect(() => {
     if (singleId === undefined) return;
     return subscribe((agentId) => {
@@ -131,9 +137,9 @@ export function AgentSettingsBar({
     };
   };
 
-  // 1명 — 칩 셋을 도구 줄에 펼친다(작성기 도구 줄 스펙 T2)
-  if (runnerAgents.length === 1) {
-    const agent = runnerAgents[0]!;
+  // 넓은 화면의 1명 — 칩 셋을 도구 줄에 펼친다(작성기 도구 줄 스펙 T2)
+  if (singleAgent) {
+    const agent = singleAgent;
     return (
       <div
         ref={single}
@@ -153,17 +159,22 @@ export function AgentSettingsBar({
     );
   }
 
-  // 2명 이상 — 「⚙ 에이전트 N」 + 주의가 필요한 알약, 누르면 전원 설정 패널(T3·T4, UI 시안 01). 좁은 화면·스레드 작성기는 단추 하나(T5)
+  // 2명 이상 — 「⚙ 에이전트 N」 + 주의가 필요한 알약, 누르면 전원 설정 패널(T3·T4, UI 시안 01). 좁은 화면(1명부터)·스레드 작성기는 단추
+  // 하나(T5)
   const items: PillItem[] = orderForPills(
     runnerAgents.map((agent) => ({ agent, row: rowOf(agent), invited: invitedIds.has(agent.id) })),
   );
   return (
-    <div className="flex min-w-0 flex-1 text-xs text-muted-foreground" data-testid="agent-settings-bar">
+    <div
+      className={cn("flex min-w-0 text-xs text-muted-foreground", folded ? "shrink-0" : "flex-1")}
+      data-testid="agent-settings-bar"
+    >
       <AgentPills
         items={items}
         mentioned={mentioned}
         compact={narrow || threadRootId !== undefined}
         sheet={narrow}
+        folded={folded}
         isNew={isNew}
         subscribe={subscribe}
         renderLine={(item) => (

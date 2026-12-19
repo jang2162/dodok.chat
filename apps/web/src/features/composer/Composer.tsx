@@ -18,6 +18,8 @@ import { emitAck, useWireStatus, type WireSocket } from "@/realtime/wire";
 import { useDmView } from "@/features/dms/context";
 import { useChannelArchived } from "@/features/channels/archived";
 import { useConversationClosed } from "@/features/conversations/closed";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { cn } from "@/lib/utils";
 import { useWire } from "@/realtime/WireProvider";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
@@ -36,6 +38,7 @@ import { onMentionRequest } from "@/features/profile/openProfile";
 import { toBodyMd } from "./serialize";
 import { parseSlash } from "./slash";
 import { SubmitKeys } from "./submitKeys";
+import { useComposerFold } from "./useComposerFold";
 import { forgetSettled, settledFromNew, useSendMessage } from "./useSendMessage";
 import { useTyping } from "./useTyping";
 
@@ -89,6 +92,16 @@ const EDITOR_CLASS = [
 ].join(" ");
 
 /**
+ * 접힌 줄의 입력 — 누르는 자리 44px, 안내 글은 한 줄로 자른다. EDITOR_CLASS 와 겹치는 속성은 `.tiptap` 을 더한 선택자로 이긴다
+ * (같은 무게면 Tailwind 가 낸 순서에 맡겨진다)
+ */
+const FOLDED_EDITOR_CLASS = [
+  "[&_.tiptap]:min-h-11 [&_.tiptap]:pt-3 [&_.tiptap]:pb-2 [&_.tiptap_p.is-editor-empty]:relative",
+  "[&_.tiptap_p.is-editor-empty:first-child]:before:absolute [&_.tiptap_p.is-editor-empty:first-child]:before:inset-x-0",
+  "[&_.tiptap_p.is-editor-empty:first-child]:before:h-auto [&_.tiptap_p.is-editor-empty:first-child]:before:truncate",
+].join(" ");
+
+/**
  * 작성기(스펙 5.1·4.4·6.1): Tiptap + @멘션. Enter 전송(토큰 본문 `toBodyMd`), `/stop` 은 메시지로 보내지 않는다.
  * wire 가 connected 가 아니면 입력은 받되 전송은 막는다. 초안은 세션마다 따로 둔다 — 채널·세션을 옮겨도 이 인스턴스가 유지된다.
  * 다만 새 세션 창의 첫 보내기가 세션을 만들어 주소가 그 세션으로 바뀔 때는 세션 전환이 아니다 — ack 를 기다리는 사이 쓰던 초안·넣은 첨부
@@ -101,7 +114,9 @@ const EDITOR_CLASS = [
  * 에이전트 DM(`DmViewContext` 의 `dm`)에서는 @ 후보를 띄우지 않는다 — 에이전트 DM 은 멘션을 토큰으로 바꾸지 않고(서버가 토큰 꼴을 글로
  * 중화한다, 에이전트 DM 계획 판정 PD6) 모든 글이 그 에이전트에게 간다. 후보로 고른 칩이 `<@a:…>` 원문으로 남지 않게 한다. `@핸들` 을 손으로
  * 치면 그대로 글이다. 사람 DM·그룹 DM(`direct`)의 후보는 참여자(채널 멤버 행)만이다 — 서버는 참여자가 아닌 토큰을 중화한다(사람 간 DM
- * 계획 판정 PH6)
+ * 계획 판정 PH6).
+ * 좁은 화면에서 비어 있고 초점이 없으면 한 줄로 접는다(대화 화면 다듬기 스펙 4.3, `useComposerFold`) — 같은 DOM 에 클래스만 바꾼다.
+ * 입력이나 설정 단추를 다시 마운트하면 초안과 초점을 잃는다
  */
 export function Composer({
   channelId,
@@ -197,6 +212,7 @@ export function Composer({
     clearCommandError: () => {},
     wantCommands: () => {},
     insertMentions: (_picked: readonly MentionCandidate[]) => false as boolean,
+    onFocus: () => {},
   });
   const menu = useRef({ open: false }).current;
   const commandMenu = useRef({ open: false }).current;
@@ -250,6 +266,7 @@ export function Composer({
           drop: (_view, event) => draggingFiles(event),
         },
       },
+      onFocus: () => live.current.onFocus(),
       onUpdate: ({ editor: ed }) => {
         if (!ed.isEmpty) live.current.notifyTyping();
         live.current.clearCommandError();
@@ -282,6 +299,16 @@ export function Composer({
   const [alsoChoice, setAlsoChoice] = useState<{ key: string; value: boolean } | undefined>(undefined);
   const alsoInChannel =
     alsoChoice !== undefined && alsoChoice.key === draftKey ? alsoChoice.value : (mentioned?.size ?? 0) >= 2;
+
+  const { folded, onEditorFocus, boxProps } = useComposerFold({
+    narrow: useIsNarrow(),
+    busy:
+      !empty ||
+      attachments.items.length > 0 ||
+      shownLinks.length > 0 ||
+      (isNewWindow && invited.length > 0) ||
+      (threadRootId !== undefined && alsoInChannel),
+  });
 
   // 채널을 옮기면 지금 초안을 그 채널 몫으로 두고, 옮겨 간 채널의 초안을 꺼낸다(없으면 비움). 새 세션 창에서 그 창이 만든 세션으로 옮겨
   // 갔으면 편집기를 그대로 두고 창 몫으로 막 넣어 둔 초안만 지운다 — 다음에 새 세션 창을 열면 빈 작성기다
@@ -343,6 +370,7 @@ export function Composer({
   }, [qc, channelId, conversationId, threadRootId]);
 
   live.current.candidates = candidates;
+  live.current.onFocus = onEditorFocus;
   live.current.insertMentions = (picked) => {
     if (editor.isDestroyed || !editor.isEditable || picked.length === 0) return false;
     return editor.chain().focus().insertContent(mentionContent(picked)).run();
@@ -425,11 +453,18 @@ export function Composer({
     live.current.addFiles(files);
   };
 
-  // 입력 상자 안 두 줄(작성기 도구 줄 스펙 T1·5.1) — 첨부 미리보기 → 입력(전체 폭) → 도구 줄 [첨부][@ 부르기(UI 시안 02)][에이전트 칸][보내기]
+  // 입력 상자 안 두 줄(작성기 도구 줄 스펙 T1·5.1) — 첨부 미리보기 → 입력(전체 폭) → 도구 줄 [첨부][@ 부르기(UI 시안 02)][에이전트 칸][보내기].
+  // 접히면 도구 줄 상자를 없는 셈 치고(contents) 단추를 입력과 한 줄에 놓는다 — 첨부만 입력 앞으로
   return (
-    <div className="px-4 pb-4">
+    <div className="px-4 pb-4 max-md:pb-2">
       <div
-        className="rounded-lg border border-input bg-card px-3 py-1.5 shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+        {...boxProps}
+        data-testid="composer-box"
+        data-folded={folded || undefined}
+        className={cn(
+          "rounded-lg border border-input bg-card px-3 py-1.5 shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
+          folded && "flex items-center gap-1 px-1 py-0.5",
+        )}
         onDragOver={onDragOver}
         onDrop={onDrop}
       >
@@ -469,20 +504,30 @@ export function Composer({
             ))}
           </ul>
         )}
-        <EditorContent editor={editor} className="min-w-0" />
-        <div data-testid="composer-toolbar" className="flex items-center gap-1.5">
+        <EditorContent
+          editor={editor}
+          className={cn("min-w-0", folded && cn("flex-1", FOLDED_EDITOR_CLASS))}
+        />
+        <div
+          data-testid="composer-toolbar"
+          className={cn(
+            // 폰의 단추는 44px — 「에이전트 부르기」까지 이 줄의 단추 전부
+            "max-md:[&>button]:size-11",
+            folded ? "contents" : "flex items-center gap-x-1.5 max-md:flex-wrap",
+          )}
+        >
           <Button
             type="button"
             size="icon"
             variant="ghost"
             aria-label="파일 첨부"
             ref={attachButton}
-            className="-ml-2 shrink-0"
+            className={cn("shrink-0", folded ? "order-first" : "-ml-2")}
             onClick={() => fileInput.current?.click()}
           >
             <PaperclipIcon />
           </Button>
-          {canPick && (
+          {canPick && !folded && (
             <MentionPicker
               candidates={candidates}
               inDraft={() => mentionIdsIn(editor.getJSON())}
@@ -506,6 +551,7 @@ export function Composer({
             conversationId={conversationId}
             {...(threadRootId === undefined ? {} : { threadRootId })}
             mentioned={mentioned}
+            folded={folded}
             pending={pendingSettings.byAgent}
             onPendingChange={(agentId, patch) =>
               setPendingSettings((p) => ({
@@ -514,8 +560,9 @@ export function Composer({
               }))
             }
           />
-          {threadRootId !== undefined && (
-            <label className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+          {threadRootId !== undefined && !folded && (
+            // 폰에서는 도구 줄 위 한 줄 — 한 줄에 다 넣으면 설정 단추의 핸들이 0 으로 줄어든다
+            <label className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-md:order-first max-md:ml-0 max-md:min-h-11 max-md:basis-full">
               <Checkbox
                 checked={alsoInChannel}
                 onCheckedChange={(v) => setAlsoChoice({ key: draftKey, value: v === true })}

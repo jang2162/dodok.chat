@@ -560,16 +560,36 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     expect(dialog).toHaveAttribute("data-slot", "popover-content");
   });
 
-  it("좁은 화면 1명은 펼친 칩 그대로", async () => {
+  it("좁은 화면 1명 — 칩 대신 단추 하나 「@coder 설정」, 누르면 시트에 모델·노력·권한 [대화 화면 다듬기 스펙 4.3]", async () => {
+    stubMedia(true);
+    serve({ settings: { [CONV]: [row(CODER, { contextPercent: 42 })] } });
+    renderAt(CONV, { agents: [CODER, OPENCLAW] });
+    await waitFor(() => expect(summary()).toHaveTextContent("42%"));
+    expect(summary()).toHaveTextContent("@coder");
+    expect(summary()).not.toHaveTextContent("에이전트");
+    expect(summary()).toHaveAccessibleName("@coder 설정");
+    expect(within(bar()).getAllByRole("button")).toEqual([summary()]);
+    expect(screen.queryByTestId("agent-settings-coder")).toBeNull();
+    await userEvent.click(summary());
+    const dialog = await screen.findByRole("dialog", { name: panelTitle(1) });
+    expect(dialog).toHaveAttribute("data-slot", "sheet-content");
+    for (const kind of ["모델", "노력치", "권한"] as const)
+      expect(dialog).toContainElement(chip("coder", kind));
+  });
+
+  it("좁은 화면 1명 — openAgentSettings 로도 시트가 열리고 닫으면 단추로 초점", async () => {
     stubMedia(true);
     serve({ settings: { [CONV]: [row(CODER)] } });
     renderAt(CONV, { agents: [CODER, OPENCLAW] });
-    await waitFor(() =>
-      expect(
-        within(screen.getByTestId("composer-toolbar")).getByTestId("agent-settings-coder"),
-      ).toBeInTheDocument(),
-    );
-    expect(screen.queryByTestId("agent-pill-summary")).toBeNull();
+    await waitFor(() => expect(summary()).toBeInTheDocument());
+    act(() => {
+      openAgentSettings({ channelId: CH, conversationId: CONV }, CODER.id);
+    });
+    await screen.findByRole("dialog", { name: panelTitle(1) });
+    await waitFor(() => expect(chip("coder", "모델")).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(summary()).toHaveFocus();
   });
 
   it("모은 알약도 멘션하면 이름에 「이 글에서 부름」", async () => {
