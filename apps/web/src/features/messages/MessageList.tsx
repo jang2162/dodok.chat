@@ -1,5 +1,5 @@
-import type { Message } from "@dodok/shared";
-import { defaultRangeExtractor, type Range, useVirtualizer } from "@tanstack/react-virtual";
+import type { Approval, Message } from "@dodok/shared";
+import { defaultRangeExtractor, measureElement, type Range, useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import {
   type FocusEvent,
@@ -14,14 +14,21 @@ import {
 } from "react";
 import { type QueryObserverResult, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
-import { useMe } from "@/api/queries";
+import { useCachedMe, useMe } from "@/api/queries";
+import { ApprovalBar } from "@/features/approvals/ApprovalBar";
 import { ApprovalCard } from "@/features/approvals/ApprovalCard";
 import { useChannelArchived } from "@/features/channels/archived";
+import { approvalInView, findApprovalCard, useOffscreenApprovals } from "@/features/approvals/approvalInView";
 import { selectChannelApprovals, useApprovalStore } from "@/features/approvals/approvalStore";
+import { canDecideApproval } from "@/features/approvals/decider";
+import { type ApprovalPlaces, placeApprovals } from "@/features/approvals/placeApprovals";
+import { useDmView } from "@/features/dms/context";
 import { useReadAtEnd } from "@/features/reads/readSender";
 import { useUnread } from "@/features/reads/useUnread";
+import { BubbleOrigin } from "@/features/runs/BubbleOrigin";
 import { planBubbles } from "@/features/runs/bubblePhase";
 import { type RunRoot, selectChannelRuns, useRunStore } from "@/features/runs/runStore";
+import type { BubbleSlots } from "@/features/runs/StreamingBubble";
 import { SEARCH_DIALOG_ATTR } from "@/features/search/openSearch";
 import { threadQuery } from "@/features/threads/queries";
 import { cn } from "@/lib/utils";
@@ -35,7 +42,7 @@ import { MessageItem } from "./MessageItem";
 import { PendingItem } from "./PendingItem";
 import { ReplyBundle } from "./ReplyBundle";
 import { SystemCard } from "./SystemCard";
-import { HIGHLIGHT_MS } from "./jumpTarget";
+import { HIGHLIGHT_MS, listKey, useJumpStore } from "./jumpTarget";
 import { useAuthors } from "./useAuthors";
 import { rowHolds, useJump } from "./useJump";
 import { useNewerPages } from "./useNewerPages";
@@ -77,9 +84,9 @@ export type MessageListProps = {
   covered?: boolean;
   /** 세션에 들어갈 때 잡은 읽음 위치(`captureEntryRead`) — 없으면 「새 메시지」 구분선도 배너도 없고 끝에서 연다. 있으면 구분선이 받은 행 안일 때 그 선에서 연다(0 이면 끝에서). 스레드 패널은 넘기지 않는다 */
   entryReadSeq?: number;
-  /** 태스크 8: 보일 스트리밍 버블의 runId(순서대로) 와 그 버블 */
+  /** 태스크 8: 보일 스트리밍 버블의 runId(순서대로) 와 그 버블. `slots` 는 목록이 버블 안에 넣는 것(부른 글 줄·승인 카드) */
   bubbleRunIds?: readonly string[];
-  bubbles?: (runId: string) => ReactNode;
+  bubbles?: (runId: string, slots?: BubbleSlots) => ReactNode;
   /** 처음 재기 전의 스크롤 영역 크기(jsdom 테스트용) */
   initialRect?: { width: number; height: number };
   /** 메시지가 없을 때의 문구 — 없으면 채널의 것(멘션을 권한다). DM 은 멘션이 없어 따로 준다(첫 안내 등) */
@@ -255,6 +262,50 @@ function ChannelMessages({
     [bubbleRunIds, threadBubbleIds],
   );
   const bundled = useMemo(() => bundleIndex(bundles), [bundles]);
+  const places = useMemo(
+    () =>
+      placeApprovals({
+        approvals: approvalFacts,
+        messages: timelineItems ?? NO_ITEMS,
+        bubbleRunIds,
+        bundles,
+      }),
+    [approvalFacts, timelineItems, bubbleRunIds, bundles],
+  );
+  /** 부른 글 줄을 눌렀다 — 이 목록만 그 글로 간다(`requestJump` 는 스레드 글이면 세션 목록까지 루트로 옮긴다) */
+  const toOrigin = useCallback(
+    (messageId: string, seq: number) =>
+      useJumpStore.setState({ targets: { [listKey(conversationId, threadRootId)]: { messageId, seq } } }),
+    [conversationId, threadRootId],
+  );
+  const bubbleTriggers = useRunStore(
+    useShallow((s) => bubbleRunIds.map((id) => s.runs[id]?.triggerMessageId)),
+  );
+  // 버블마다 넣을 것을 묶어 둔다 — 스크롤로 목록이 다시 그려질 때마다 새 객체면 `StreamingBubble` 의 memo 가 듣지 않는다.
+  // 부른 글 줄은 어느 글에 답하는지 헷갈릴 때만(스펙 4.1) — 버블이 둘 이상이거나 부른 글이 목록의 마지막 글이 아닐 때. 묶음 안 글은
+  // 루트 자리에 있으므로 마지막 글로 치지 않는다
+  const bubbleSlots = useMemo(() => {
+    const several = bubbleRunIds.filter((id) => !bundled.byRun.has(id)).length > 1;
+    const last = timelineItems?.findLast((m) => !bundled.byMessage.has(m.id));
+    return new Map(
+      bubbleRunIds.map((runId, i): [string, BubbleSlots] => {
+        const trigger = bubbleTriggers[i];
+        const message = trigger === undefined ? undefined : timelineItems?.find((m) => m.id === trigger);
+        const approvals = places.byBubble.get(runId);
+        return [
+          runId,
+          {
+            origin: message && (several || message !== last) && (
+              <BubbleOrigin message={message} onJump={(id) => toOrigin(id, message.seq)} />
+            ),
+            approvals: approvals && (
+              <RunApprovals approvalIds={approvals.map((a) => a.id)} channelId={channelId} />
+            ),
+          },
+        ];
+      }),
+    );
+  }, [bubbleRunIds, bubbleTriggers, timelineItems, bundled, places, channelId, toOrigin]);
   /**
    * 처음 열 때 받은 목록의 맨 앞이 읽음 위치보다 뒤면(배너 조건) 그 맨 앞이 바로 첫 안 읽은 루트인지 서버에 묻는다(`firstRootAfter`) —
    * 페이지 경계가 우연히 맞았으면 배너 대신 구분선에서 연다. `done` 이 되기 전에는 첫 위치를 잡지 않고 자리표시를 그린다.
@@ -271,9 +322,10 @@ function ChannelMessages({
             me,
             settledReadSeq,
             bundles,
+            places,
           })
         : [],
-    [timeline, bubbleRunIds, approvalFacts, entryReadSeq, me, settledReadSeq, bundles],
+    [timeline, bubbleRunIds, approvalFacts, entryReadSeq, me, settledReadSeq, bundles, places],
   );
   // 구분선이 있는 채널은 처음 위치를 정하기 전까지 끝 보임으로 치지 않는다 — 첫 렌더의 `stuck`(true) 가 읽음 요청을 먼저 내보내지 않게.
   // 읽은 자리가 0 인 채널(새 멤버가 처음 여는 채널 등)은 끝에서 연다(사용자 결정) — 기록 전체가 안 읽음이라 구분선에서 열면
@@ -300,6 +352,19 @@ function ChannelMessages({
   const awaitToEnd = useRef(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 작성기 위 알림 줄 — 내가 결정할 수 있는 대기 승인 가운데 카드가 화면 밖인 것. 판정은 카드의 단추와 같다(`ApprovalCard`)
+  const cachedMe = useCachedMe();
+  const dmChannel = useDmView()?.channel;
+  const decidable = useMemo(
+    () => approvalFacts.filter((a) => a.status === "pending" && canDecideApproval(a, cachedMe, dmChannel)),
+    [approvalFacts, cachedMe, dmChannel],
+  );
+  const decidableIds = useMemo(() => decidable.map((a) => a.id), [decidable]);
+  const { offscreen, measure: measureApprovals } = useOffscreenApprovals(scrollRef, decidableIds);
+  const barApprovals = useMemo(
+    () => decidable.filter((a) => offscreen.includes(a.id)),
+    [decidable, offscreen],
+  );
   // 결과로 가기로 받은 떨어진 창(timeline.ts `Timeline` 의 `hasNewer`)
   const hasNewer = timeline?.hasNewer === true;
   const getItemKey = useCallback((i: number) => rows[i]?.key ?? i, [rows]);
@@ -312,6 +377,8 @@ function ChannelMessages({
    * 스크롤해도). 행은 절대 위치라 범위 밖에 하나 더 그려도 자리가 맞다
    */
   const focusedKey = useRef<string | undefined>(undefined);
+  /** 초점이 든 승인 카드 — 카드가 자리를 옮기면(버블 → 그 런의 글 등) 새로 그려지므로 옮겨 간 카드로 초점을 돌려준다 */
+  const focusedApproval = useRef<string | undefined>(undefined);
   const rangeExtractor = useCallback((range: Range) => {
     const indexes = defaultRangeExtractor(range);
     const key = focusedKey.current;
@@ -320,6 +387,24 @@ function ChannelMessages({
     if (index < 0 || indexes.includes(index)) return indexes;
     return [...indexes, index].sort((a, b) => a - b);
   }, []);
+  const [stuck, setStuckState] = useState(true);
+  // 끝에 붙어 있는지 — ResizeObserver 콜백은 다시 그려지길 기다리지 않으므로 지금 값을 ref 로도 들고 있는다
+  const stuckRef = useRef(true);
+  const setStuck = useCallback((next: boolean) => {
+    stuckRef.current = next;
+    setStuckState(next);
+  }, []);
+  // 사람이 스스로 끝을 떠났는가. `stuckRef` 는 내용이 늘거나 줄며 온 scroll 이벤트에도 잠깐 false 가 된다(iOS 에서는 virtual-core 가 끝
+  // 맞추기를 스크롤이 멎을 때까지 미룬다) — 내용은 그대로인데 위로 움직였거나, 어느 행으로 갔거나, 안 읽은 자리로
+  // 열어 끝이 아닌 곳에 섰을 때만 떠난 것이다
+  const leftEnd = useRef(false);
+  const lastScroll = useRef({ top: 0, height: 0 });
+  // 카드가 버블(이나 목록 행)에서 글의 행으로 옮겨 가는 그리기 — 카드만큼 짧아진 목록을 카드가 재어지기 전에 보면 virtual-core 는
+  // 「끝에 가깝다」고 보고 늘어난 만큼 끝으로 끌고 간다. 끝을 떠난 사람이면 그 그리기 동안 끝으로 치지 않고,
+  // 읽던 자리는 아래 효과가 지킨다
+  const drawnPlaces = useRef(places);
+  const landing =
+    leftEnd.current && drawnPlaces.current !== places ? landedOn(drawnPlaces.current, places) : NO_RUNS;
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -332,22 +417,21 @@ function ChannelMessages({
     // 떨어진 창에서는 따라가지 않는다 — 아래로 이어 받은 행을 따라 내려가면 또 아래 끝이라 다음 쪽이 연달아 불린다.
     // 이어 받기를 기다리는 동안도 — 받는 글을 따라 내려가면 구분선을 지나쳐 보지 않은 글이 끝 보임에 든다
     followOnAppend: !hasNewer && awaitSeq === undefined,
-    scrollEndThreshold: STICK_PX,
+    scrollEndThreshold: landing.length > 0 ? -1 : STICK_PX,
     // 잰 크기를 ResizeObserver 콜백 안에서 바로 반영하면 같은 프레임에 또 배치가 바뀌어
     // 「ResizeObserver loop completed with undelivered notifications」 가 난다(브라우저 검증 결함 4 — 개발 모드에서
     // Vite 오버레이를 띄워 진짜 오류를 가린다). 한 프레임 미루면 사라진다. 끝에 붙어 있는 동안에는
     // `scrollToEnd` 가 프레임마다 다시 겨누므로 한 프레임 늦은 반영이 보이지 않는다
     useAnimationFrameWithResizeObserver: true,
+    // 한 프레임 미룬 값은 그 사이 카드가 붙으면 낡는다(답과 런의 끝이 잇달아 온다) — 카드가 든 행은 지금 높이를 잰다.
+    // 낡은 값이 들어가면 카드가 옮겨 갈 때(`landing`) 맞춘 자리가 도로 틀어진다
+    measureElement: (el, entry, instance) =>
+      entry && el.querySelector("[data-approval-id]")
+        ? (el as HTMLElement).offsetHeight
+        : measureElement(el, entry, instance),
     ...(initialRect ? { initialRect } : {}),
   });
 
-  const [stuck, setStuckState] = useState(true);
-  // 끝에 붙어 있는지 — ResizeObserver 콜백은 다시 그려지길 기다리지 않으므로 지금 값을 ref 로도 들고 있는다
-  const stuckRef = useRef(true);
-  const setStuck = useCallback((next: boolean) => {
-    stuckRef.current = next;
-    setStuckState(next);
-  }, []);
   const [unseen, setSeen] = useUnseen(timeline, stuck, stuckRef, bundled.byMessage);
   const older = useOlderPages(channelId, conversationId, threadRootId);
   const newer = useNewerPages(channelId, conversationId, threadRootId, hasNewer);
@@ -366,6 +450,7 @@ function ChannelMessages({
       settleUntil.current = 0;
       aimUnread.current = false;
       setStuck(false);
+      leftEnd.current = true;
       virtualizer.scrollToIndex(index, { align: "center" });
     },
     [setStuck, virtualizer],
@@ -381,26 +466,61 @@ function ChannelMessages({
     bundles,
     bundled.byMessage,
   );
-  // 묶음 줄의 「승인 대기」 — 목록 맨 아래 그 승인 카드로
+  /** 알림 줄의 「보기」로 가는 중인 승인 — 그 카드가 그려져 화면에 들 때까지 아래 효과가 이어 간다 */
+  const [goingTo, setGoingTo] = useState<string>();
   const toApproval = useCallback(
     (approvalId: string) => {
-      const index = rowsRef.current.findIndex((r) => r.key === `approval:${approvalId}`);
-      if (index >= 0) arrive(index);
+      const lane = [...places.byLane].find(([, list]) => list.some((a) => a.id === approvalId))?.[0];
+      const rootId = lane === undefined ? undefined : bundledRef.current.byRun.get(lane);
+      const index = rowsRef.current.findIndex((r) => {
+        if (r.kind === "approval") return r.approvalId === approvalId;
+        if (r.kind === "bundle") return r.rootId === rootId;
+        return (r.kind === "bubble" || r.kind === "message") && r.approvalIds.includes(approvalId);
+      });
+      if (index < 0) return;
+      arrive(index);
+      setGoingTo(approvalId);
     },
-    [arrive],
+    [arrive, places],
   );
+  useEffect(() => {
+    const el = scrollRef.current;
+    const win = el?.ownerDocument.defaultView;
+    if (goingTo === undefined || !el || !win) return;
+    const until = win.performance.now() + HIGHLIGHT_MS;
+    let raf = 0;
+    const tick = () => {
+      const card = findApprovalCard(el, goingTo);
+      const inView = () =>
+        card !== null && approvalInView(card.getBoundingClientRect(), el.getBoundingClientRect());
+      if (card && card === el.ownerDocument.activeElement && inView()) return setGoingTo(undefined);
+      if (card) {
+        // 화면보다 긴 카드는 단추가 있는 아래 끝을 보인다
+        const tall = card.getBoundingClientRect().height > el.clientHeight;
+        card.scrollIntoView({ block: tall ? "end" : "nearest" });
+        card.focus({ preventScroll: true });
+        // 행 가운데를 겨누던 것을 여기서 놓는다 — 남겨 두면 알림 줄이 사라져 영역이 커지는 순간 다시 행 가운데로 끌고 간다
+        virtualizer.scrollToOffset(el.scrollTop);
+      }
+      if (win.performance.now() > until) setGoingTo(undefined);
+      else raf = win.requestAnimationFrame(tick);
+    };
+    raf = win.requestAnimationFrame(tick);
+    return () => win.cancelAnimationFrame(raf);
+  }, [goingTo, virtualizer]);
   const highlighted = jump.highlighted;
   const bundleView = useMemo(
     (): BundleView => ({
+      channelId,
       bundles,
       messagesById,
       bubbleRunIds: bubbleSet,
       bubbles,
-      onApproval: toApproval,
+      approvalsByLane: places.byLane,
       highlighted,
       inThread: inThreadList,
     }),
-    [bundles, messagesById, bubbleSet, bubbles, toApproval, highlighted, inThreadList],
+    [channelId, bundles, messagesById, bubbleSet, bubbles, places, highlighted, inThreadList],
   );
   /** 그 행이 지금 뷰포트에 걸쳐 있는가 — 잰 자리(추정 포함)와 스크롤 위치로 본다 */
   const rowInView = useCallback(
@@ -641,6 +761,7 @@ function ChannelMessages({
       const atEnd =
         awaitRef.current === undefined && el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_PX;
       if (atEnd !== stuckRef.current) setStuck(atEnd);
+      leftEnd.current = !atEnd;
     };
     if (!positioned.current) {
       positioned.current = true;
@@ -724,18 +845,51 @@ function ChannelMessages({
     if (stuckRef.current) virtualizer.scrollToEnd();
   }, [lastKey, virtualizer]);
 
+  // 카드가 글의 행으로 옮겨 갔다(`landing`) — 그리기 전에 카드까지 잰 높이로 맞추고, 짧아진 사이 브라우저가 자른 scrollTop 을 되돌린다.
+  // 뷰포트 위로 지나간 글은 virtual-core 가 맞춘다
+  useLayoutEffect(() => {
+    drawnPlaces.current = places;
+    const el = scrollRef.current;
+    const top = virtualizer.scrollOffset;
+    if (landing.length === 0 || !el || top === null) return;
+    for (const messageId of landing) {
+      const index = rowsRef.current.findIndex((r) => r.kind === "message" && r.message.id === messageId);
+      const row = el.querySelector<HTMLElement>(`[data-index="${index}"]`);
+      if (row && (virtualizer.measurementsCache[index]?.end ?? 0) > top)
+        virtualizer.resizeItem(index, row.offsetHeight);
+    }
+    // 늘어난 길이는 다음 그리기에서야 붙는다 — 먼저 적어야 되돌리는 scrollTop 이 다시 잘리지 않는다
+    const sizer = el.firstElementChild as HTMLElement | null;
+    if (sizer) sizer.style.height = `${virtualizer.getTotalSize()}px`;
+    if (el.scrollTop < top) el.scrollTop = top;
+  });
+
   // 뷰포트가 줄면(연결 배너가 생기거나 창이 작아지면) 브라우저는 scrollTop 을 그대로 둬 끝에서 그만큼 떨어진다 —
   // 붙어 있는 동안에만 다시 겨눈다. 스스로 위로 올린 사람은 끌어내리지 않는다(스펙 5.5, 태스크 13 수정 라운드 규칙).
   // 반영은 한 프레임 미룬다 — ResizeObserver 콜백 안에서 배치를 또 바꾸면 「loop completed with undelivered notifications」 가 난다
   // 타임라인을 받기 전(과 처음 안 읽은 곳을 묻는 동안)에는 스크롤 영역 대신 자리표시를 그린다 — 붙을 때 다시 건다
   const mounted = timeline !== undefined && !probing;
+  // 알림 줄이 뜨고 지는 것도 영역의 크기를 바꾼다. 끝에서 조금 올린 사람(`STICK_PX` 안)을 그 까닭으로 끝에 다시 붙이면 카드가 보여 줄이
+  // 사라지고, 다시 올리면 또 뜬다 — 그때는 끝에 딱 붙어 있던 때만 다시 붙인다
+  const barShown = barApprovals.length > 0;
+  const barToggled = useRef(false);
+  const lastGap = useRef(0);
+  const prevBarShown = useRef(barShown);
+  useLayoutEffect(() => {
+    if (prevBarShown.current === barShown) return;
+    prevBarShown.current = barShown;
+    barToggled.current = true;
+  }, [barShown]);
   useEffect(() => {
     const el = scrollRef.current;
     const win = el?.ownerDocument.defaultView;
     if (!mounted || !el || !win) return;
     let raf = 0;
     const observer = new win.ResizeObserver(() => {
-      if (!stuckRef.current) return;
+      measureApprovals();
+      const byBar = barToggled.current;
+      barToggled.current = false;
+      if (!stuckRef.current || (byBar && lastGap.current > 1)) return;
       win.cancelAnimationFrame(raf);
       raf = win.requestAnimationFrame(() => {
         if (!stuckRef.current) return;
@@ -748,7 +902,7 @@ function ChannelMessages({
       win.cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [mounted, virtualizer]);
+  }, [mounted, virtualizer, measureApprovals]);
 
   // 떨어진 창의 아래 끝은 목록의 끝이 아니다 — 붙어 있지 않은 것으로 둬 새 행을 따라가지 않는다(아래로 이어 받기가 연달아 돌지 않게).
   // 이어 받기를 기다리는 동안의 끝도 아직 끝이 아니다 — 다 받으면 `finishAwait` 가 잰다
@@ -756,7 +910,13 @@ function ChannelMessages({
     const el = scrollRef.current;
     if (!el) return;
     const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    lastGap.current = fromBottom;
+    measureApprovals();
     setStuck(fromBottom <= STICK_PX && !hasNewer && awaitRef.current === undefined);
+    const last = lastScroll.current;
+    lastScroll.current = { top: el.scrollTop, height: el.scrollHeight };
+    const movedUp = el.scrollTop < last.top && el.scrollHeight === last.height;
+    leftEnd.current = fromBottom > STICK_PX && (leftEnd.current || movedUp);
     older.onScrollTop(el.scrollTop);
     newer.onScrollBottom(fromBottom);
     if (arrival) {
@@ -771,13 +931,27 @@ function ChannelMessages({
     const row = (e.target as Element).closest<HTMLElement>("[data-index]");
     const key = row ? rowsRef.current[Number(row.dataset.index)]?.key : undefined;
     focusedKey.current = key;
+    focusedApproval.current = (e.target as Element).closest<HTMLElement>(
+      "[data-approval-id]",
+    )?.dataset.approvalId;
   };
   const onBlurCapture = () => {
     queueMicrotask(() => {
       const el = scrollRef.current;
-      if (!el?.contains(el.ownerDocument.activeElement)) focusedKey.current = undefined;
+      if (!el?.contains(el.ownerDocument.activeElement)) {
+        focusedKey.current = undefined;
+        focusedApproval.current = undefined;
+      }
     });
   };
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const id = focusedApproval.current;
+    if (!el || id === undefined || el.ownerDocument.activeElement !== el.ownerDocument.body) return;
+    focusedApproval.current = undefined;
+    const card = findApprovalCard(el, id);
+    (card?.querySelector<HTMLElement>('[data-slot="approval-outcome"]') ?? el).focus({ preventScroll: true });
+  }, [rows]);
 
   // 칩은 누르면 사라진다 — 초점을 목록으로 옮겨 잃지 않게
   const toEnd = () => {
@@ -827,113 +1001,128 @@ function ChannelMessages({
   if (!timeline || probing) return <Skeleton />;
   const items = virtualizer.getVirtualItems();
   return (
-    <div data-slot="messages" className="relative flex min-h-0 flex-1 flex-col">
-      {older.loading && (
-        <p
-          role="status"
-          className="absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
-        >
-          이전 메시지를 불러오는 중…
-        </p>
-      )}
-      {showBanner && (
-        <div
-          className={cn("absolute inset-x-0 z-10 flex justify-center", older.loading ? "top-11" : "top-2")}
-        >
-          <Button
-            size="sm"
-            variant="secondary"
-            className="rounded-full shadow-md"
-            onClick={() => void toFirstUnread()}
+    <div data-slot="messages" className="flex min-h-0 flex-1 flex-col">
+      {/* 칩·배너는 이 상자 안에 떠 있다 — 알림 줄은 밖(아래)이라 서로 겹치지 않는다 */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {older.loading && (
+          <p
+            role="status"
+            className="absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
           >
-            안 읽은 메시지가 더 있어요 · 처음 안 읽은 곳으로
-          </Button>
-        </div>
-      )}
-      <div
-        ref={scrollRef}
-        data-scroller
-        role="region"
-        aria-label={threadRootId === undefined ? "메시지" : "스레드 메시지"}
-        tabIndex={0}
-        onScroll={onScroll}
-        onFocus={onFocusCapture}
-        onBlur={onBlurCapture}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-          {items.map((v) => {
-            const row = rows[v.index];
-            if (!row) return null;
-            // 결과로 가기가 도착한 메시지 — 색이 옅어지며 풀린다. 움직임을 줄이는 설정이면 색만 바뀐다
-            const lit = row.kind === "message" && row.message.id === jump.highlighted;
-            return (
-              <div
-                key={v.key}
-                data-index={v.index}
-                data-highlighted={lit || undefined}
-                tabIndex={landed !== undefined && rowHolds(row, landed, bundled.byMessage) ? -1 : undefined}
-                ref={virtualizer.measureElement}
-                className={cn(
-                  "absolute top-0 left-0 w-full transition-colors duration-700 motion-reduce:transition-none",
-                  lit && "bg-highlight/35",
-                )}
-                style={{ transform: `translateY(${v.start}px)` }}
-              >
-                <MessageErrorBoundary resetKey={resetKeyOf(row)}>
-                  <RowView
-                    row={row}
-                    channelId={channelId}
-                    inThread={threadRootId !== undefined}
-                    bubble={row.kind === "bubble" ? bubbles?.(row.runId) : undefined}
-                    bundleView={row.kind === "bundle" ? bundleView : undefined}
-                  />
-                </MessageErrorBoundary>
-              </div>
-            );
-          })}
-        </div>
-        {rows.length === 0 && (
-          <p className="p-6 text-center text-sm text-muted-foreground">
-            {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
-            {archived ? "메시지가 없습니다." : (emptyText ?? "아직 메시지가 없습니다.")}
+            이전 메시지를 불러오는 중…
           </p>
         )}
-      </div>
-      {newer.loading && (
-        <p
-          role="status"
-          className="absolute inset-x-0 bottom-14 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
-        >
-          다음 메시지를 불러오는 중…
-        </p>
-      )}
-      <div aria-live="polite" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-        {hasNewer ? (
-          <Button
-            size="sm"
-            className="pointer-events-auto rounded-full shadow-md"
-            onClick={() => void toLatest()}
+        {showBanner && (
+          <div
+            className={cn("absolute inset-x-0 z-10 flex justify-center", older.loading ? "top-11" : "top-2")}
           >
-            최신 메시지로
-            <ArrowDownIcon aria-hidden />
-          </Button>
-        ) : arrival ? (
-          <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toArrival}>
-            @{arrivalHandle} 답 도착 — 보기
-            {arrival.below ? <ArrowDownIcon aria-hidden /> : <ArrowUpIcon aria-hidden />}
-          </Button>
-        ) : (
-          unseen > 0 && (
-            <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toEnd}>
-              새 메시지 {unseen}개
+            <Button
+              size="sm"
+              variant="secondary"
+              className="rounded-full shadow-md"
+              onClick={() => void toFirstUnread()}
+            >
+              안 읽은 메시지가 더 있어요 · 처음 안 읽은 곳으로
+            </Button>
+          </div>
+        )}
+        <div
+          ref={scrollRef}
+          data-scroller
+          role="region"
+          aria-label={threadRootId === undefined ? "메시지" : "스레드 메시지"}
+          tabIndex={0}
+          onScroll={onScroll}
+          onFocus={onFocusCapture}
+          onBlur={onBlurCapture}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+            {items.map((v) => {
+              const row = rows[v.index];
+              if (!row) return null;
+              // 결과로 가기가 도착한 메시지 — 색이 옅어지며 풀린다. 움직임을 줄이는 설정이면 색만 바뀐다
+              const lit = row.kind === "message" && row.message.id === jump.highlighted;
+              return (
+                <div
+                  key={v.key}
+                  data-index={v.index}
+                  data-highlighted={lit || undefined}
+                  tabIndex={landed !== undefined && rowHolds(row, landed, bundled.byMessage) ? -1 : undefined}
+                  ref={virtualizer.measureElement}
+                  className={cn(
+                    "absolute top-0 left-0 w-full transition-colors duration-700 motion-reduce:transition-none",
+                    lit && "bg-highlight/35",
+                  )}
+                  style={{ transform: `translateY(${v.start}px)` }}
+                >
+                  <MessageErrorBoundary resetKey={resetKeyOf(row)}>
+                    <RowView
+                      row={row}
+                      channelId={channelId}
+                      inThread={threadRootId !== undefined}
+                      bubble={
+                        row.kind === "bubble" ? bubbles?.(row.runId, bubbleSlots.get(row.runId)) : undefined
+                      }
+                      bundleView={row.kind === "bundle" ? bundleView : undefined}
+                    />
+                  </MessageErrorBoundary>
+                </div>
+              );
+            })}
+          </div>
+          {rows.length === 0 && (
+            <p className="p-6 text-center text-sm text-muted-foreground">
+              {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
+              {archived ? "메시지가 없습니다." : (emptyText ?? "아직 메시지가 없습니다.")}
+            </p>
+          )}
+        </div>
+        {newer.loading && (
+          <p
+            role="status"
+            className="absolute inset-x-0 bottom-14 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
+          >
+            다음 메시지를 불러오는 중…
+          </p>
+        )}
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+        >
+          {hasNewer ? (
+            <Button
+              size="sm"
+              className="pointer-events-auto rounded-full shadow-md"
+              onClick={() => void toLatest()}
+            >
+              최신 메시지로
               <ArrowDownIcon aria-hidden />
             </Button>
-          )
-        )}
+          ) : arrival ? (
+            <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toArrival}>
+              @{arrivalHandle} 답 도착 — 보기
+              {arrival.below ? <ArrowDownIcon aria-hidden /> : <ArrowUpIcon aria-hidden />}
+            </Button>
+          ) : (
+            unseen > 0 && (
+              <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toEnd}>
+                새 메시지 {unseen}개
+                <ArrowDownIcon aria-hidden />
+              </Button>
+            )
+          )}
+        </div>
       </div>
+      <ApprovalBar approvals={barApprovals} onGo={toApproval} />
     </div>
   );
+}
+
+/** 버블·목록 행에 있던 카드를 새로 받은 글의 id */
+function landedOn(before: ApprovalPlaces, after: ApprovalPlaces): readonly string[] {
+  const was = new Set([...before.byBubble.values(), before.list].flat().map((a) => a.id));
+  return [...after.byMessage].filter(([, list]) => list.some((a) => was.has(a.id))).map(([id]) => id);
 }
 
 /** 행 내용이 바뀌면 에러 경계를 풀어 다시 그려 본다(수정된 메시지·보내는 중 상태) */
@@ -943,24 +1132,34 @@ function resetKeyOf(row: Row): unknown {
   return row.key;
 }
 
+const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
 /** groupRows 는 갱신마다 행 객체를 새로 만든다 — 내용(메시지·보내는 중 항목의 정체성, 머리 여부)이 같으면 다시 그리지 않는다 */
 function sameRow(a: Row, b: Row): boolean {
   if (a.kind !== b.kind || a.key !== b.key) return false;
   if (a.kind === "message" && b.kind === "message")
-    return a.message === b.message && a.head === b.head && a.activity === b.activity;
+    return (
+      a.message === b.message &&
+      a.head === b.head &&
+      a.activity === b.activity &&
+      sameIds(a.approvalIds, b.approvalIds)
+    );
+  if (a.kind === "bubble" && b.kind === "bubble") return sameIds(a.approvalIds, b.approvalIds);
   if (a.kind === "pending" && b.kind === "pending") return a.pending === b.pending;
   if (a.kind === "bundle" && b.kind === "bundle") return a.bundle === b.bundle;
-  // 구분선(날짜)·버블(runId)·승인(approvalId)은 key 에 다 들어 있다 — 카드 안은 저마다 스토어를 구독한다
+  // 구분선(날짜)·승인(approvalId)은 key 에 다 들어 있다 — 카드 안은 저마다 스토어를 구독한다
   return true;
 }
 
-/** 묶음 행이 그릴 때 보는 목록의 것 — 메시지·버블·승인 카드로 가기 */
+/** 묶음 행이 그릴 때 보는 목록의 것 — 메시지·버블·승인의 자리 */
 type BundleView = {
+  channelId: string;
   bundles: ReadonlyMap<string, Bundle>;
   messagesById: ReadonlyMap<string, Message>;
   bubbleRunIds: ReadonlySet<string>;
-  bubbles: ((runId: string) => ReactNode) | undefined;
-  onApproval: (approvalId: string) => void;
+  bubbles: MessageListProps["bubbles"];
+  approvalsByLane: ReadonlyMap<string, readonly Approval[]>;
   highlighted?: string;
   /** 스레드 패널의 묶음인가 — 펼침 상태를 메인과 따로 두고(`laneKey`), 「스레드에서 보기」를 두지 않는다 */
   inThread: boolean;
@@ -982,7 +1181,10 @@ const RowView = memo(
         return row.message.kind === "system" ? (
           <SystemCard message={row.message} />
         ) : (
-          <MessageItem message={row.message} head={row.head} inThread={inThread} activity={row.activity} />
+          <>
+            <MessageItem message={row.message} head={row.head} inThread={inThread} activity={row.activity} />
+            <RunApprovals approvalIds={row.approvalIds} channelId={channelId} />
+          </>
         );
       case "pending":
         return <PendingItem pending={row.pending} />;
@@ -1003,6 +1205,18 @@ const RowView = memo(
     a.inThread === b.inThread &&
     sameRow(a.row, b.row),
 );
+
+/** 버블·글 아래에 두는 그 런의 승인 카드 — 카드의 왼쪽을 본문에 맞춘다(아바타 자리만큼 들인다) */
+function RunApprovals({ approvalIds, channelId }: { approvalIds: readonly string[]; channelId: string }) {
+  if (approvalIds.length === 0) return null;
+  return (
+    <div className="pl-12 *:justify-start">
+      {approvalIds.map((id) => (
+        <ApprovalCard key={id} approvalId={id} channelId={channelId} />
+      ))}
+    </div>
+  );
+}
 
 function NewMessagesDivider() {
   return (

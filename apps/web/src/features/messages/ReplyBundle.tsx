@@ -1,21 +1,24 @@
-import type { Message } from "@dodok/shared";
+import type { Approval, Message } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, ChevronRightIcon, MessageSquareReplyIcon } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { useShallow } from "zustand/react/shallow";
 import { runStatusLabel } from "@/features/activity/timeline";
+import { ApprovalCard } from "@/features/approvals/ApprovalCard";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
+import type { BubbleSlots } from "@/features/runs/StreamingBubble";
 import { useNoteThreadOpener, useThreadOpenSearch } from "@/features/threads/threadOpener";
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { useBundleExpansion } from "./bundleExpansion";
 import { type Bundle, type BundleLane, laneKey, previewOf } from "./bundles";
 import { DELETED_MESSAGE_TEXT } from "./useMessageMutations";
+import { MessageErrorBoundary } from "./MessageErrorBoundary";
 import { MessageItem } from "./MessageItem";
 import { SystemCard } from "./SystemCard";
 import { useAuthors } from "./useAuthors";
 
 export type ReplyBundleProps = {
+  channelId: string;
   bundle: Bundle;
   /**
    * 모든 깊이의 묶음(`computeBundles`) — 펼친 줄 안 글이 하위 묶음 루트면 그 글 아래에 하위 묶음을 그린다. 없으면 하위 묶음을 그리지
@@ -25,9 +28,9 @@ export type ReplyBundleProps = {
   messagesById: ReadonlyMap<string, Message>;
   /** 지금 보일 스트리밍 버블의 런(`useChannelBubbles`) — 펼친 줄 안에서 그 런의 버블을 그린다 */
   bubbleRunIds?: ReadonlySet<string>;
-  bubbles?: (runId: string) => ReactNode;
-  /** 줄의 「승인 대기」를 눌렀다 — 목록 맨 아래 그 승인 카드로 간다 */
-  onApproval?: (approvalId: string) => void;
+  bubbles?: (runId: string, slots?: BubbleSlots) => ReactNode;
+  /** 줄의 런 id → 그 줄이 그릴 승인(`placeApprovals` 의 `byLane`) — 이 화면(대화·스레드)의 승인만 든다 */
+  approvalsByLane?: ReadonlyMap<string, readonly Approval[]>;
   /** 결과로 가기가 도착한 메시지 — 묶음 안이면 그 메시지를 강조한다 */
   highlighted?: string;
   /** 스레드 패널의 묶음 — 펼침 상태를 메인과 따로 두고(`laneKey`) 「스레드에서 보기」를 두지 않는다 */
@@ -85,8 +88,8 @@ function groupName(handles: string[]): string {
 
 /**
  * 여러 에이전트 답 묶음(답 묶음 설계) — 루트 글 아래 런마다 한 줄. 줄을 누르면 그 자리에서 그 답을 펼친다. 처음엔 접혀 있고, 누를 수
- * 있는 카드가 든 줄만 펼친 채(사람이 손으로 펼치거나 접은 것은 그대로). 도구 승인 카드는 목록 맨 아래 제자리 — 줄에는 「승인 대기」
- * 배지를 두고 누르면 그 카드로 간다. 그 체인의 relay_limit·relay_denied 는 묶음 맨 아래.
+ * 있는 카드가 든 줄만 펼친 채(사람이 손으로 펼치거나 접은 것은 그대로). 도구 승인 카드는 줄 머리 바로 아래 — 접혀 있어도 보인다
+ * (대화 화면 다듬기 스펙 4.1, `Lane`). 그 체인의 relay_limit·relay_denied 는 묶음 맨 아래.
  * 루트가 스레드 답글이면(`bundle.threadRootId`) 답은 그 스레드에 있다 — 메인에서도 보통 묶음처럼 그 자리에서 펼치고(줄의 내용은 목록이 받은
  * 그 스레드 타임라인), 묶음 맨 아래에 「스레드에서 보기」를 둔다(부른 글 기준 설계 2026-11-26 덧붙임 — 같은 답이 메인과 스레드 양쪽에 보인다).
  * 줄 안 글이 다시 여럿을 불렀으면(`bundle.parent` 가 있는 하위 묶음) 그 줄을 펼쳤을 때 그 글 바로 아래에 같은 컴포넌트로 작게 그린다
@@ -137,8 +140,14 @@ export function ReplyBundle(props: ReplyBundleProps) {
   );
 }
 
+const NO_APPROVALS: readonly Approval[] = [];
+
+/**
+ * 줄 하나 — 머리(누르면 여닫는다) · 승인 카드 · 펼친 답(`LaneBody`). 카드는 `LaneBody` 밖이다 — 높이 상한과 접힘이 있는 자리에 두면 승인
+ * 단추가 잘린다. 접힌 줄은 그 안 하위 묶음 줄의 카드까지 그리므로, 어느 때든 보이는 줄 가운데 가장 안쪽 줄 하나가 그 카드를 그린다
+ */
 function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleProps; bubble: ReactNode }) {
-  const { bundles, messagesById, onApproval, highlighted } = parent;
+  const { bundles, messagesById, approvalsByLane, highlighted } = parent;
   const { author, mention } = useAuthors();
   const me = author({ authorType: "agent", authorId: lane.agentId });
   const from = lane.fromAgentId ? author({ authorType: "agent", authorId: lane.fromAgentId }) : undefined;
@@ -174,19 +183,27 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
     ...lane.followRunIds,
     ...under.flatMap((l) => [l.runId, ...l.followRunIds]),
   ]);
-  const approvalId = useApprovalStore(
-    useShallow((s) => {
-      for (const channel of Object.values(s.byChannel))
-        for (const v of Object.values(channel))
-          if (
-            v.approval.runId !== undefined &&
-            approvalRuns.has(v.approval.runId) &&
-            v.approval.status === "pending"
-          )
-            return v.approval.id;
-      return undefined;
-    }),
+  // 배지는 스토어를 본다 — 메인에 그린 스레드 묶음은 카드가 스레드 화면에만 있어도(`approvalsByLane` 에 없다) 기다리는 것은 알린다
+  const awaiting = useApprovalStore((s) =>
+    Object.values(s.byChannel).some((channel) =>
+      Object.values(channel).some(
+        ({ approval: a }) => a.runId !== undefined && approvalRuns.has(a.runId) && a.status === "pending",
+      ),
+    ),
   );
+  const approvalsOf = (l: BundleLane) => approvalsByLane?.get(l.runId) ?? NO_APPROVALS;
+  const own = approvalsOf(lane);
+  const below = under.flatMap(approvalsOf);
+  const pendingBelow = below.some((a) => a.status === "pending");
+  // 접힌 채 대기로 그린 카드는 확정돼도 줄을 여닫을 때까지 둔다 — 방금 누른 사람이 결과를 읽고, 초점이 body 로 떨어지지 않게
+  const kept = useRef(new Set<string>());
+  const cards = open
+    ? own
+    : [...own, ...below].filter((a) => a.status === "pending" || kept.current.has(a.id));
+  useLayoutEffect(() => kept.current.clear(), [open]);
+  useLayoutEffect(() => {
+    if (!open) for (const a of cards) kept.current.add(a.id);
+  });
   const running = isRunning(lane.status);
   const first = messages[0];
   // 지운 답은 흔적 줄의 말 그대로(메시지 수정·삭제 스펙 결정 3)
@@ -203,73 +220,68 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
     : (lane.followRuns.filter((f) => isRunning(f.status)).at(-1) ??
       lane.followRuns.filter((f) => f.status === "error").at(-1));
   const followText =
-    follow && !(follow.status === "awaiting_approval" && approvalId !== undefined)
+    follow && !(follow.status === "awaiting_approval" && awaiting)
       ? `@${author({ authorType: "agent", authorId: follow.agentId }).handle ?? "?"} ${runStatusLabel(follow.status)}`
       : undefined;
+  // 런 상태가 이미 「승인 대기」면 같은 말을 두 번 하지 않는다
+  const awaitingText = awaiting && statusText !== AWAITING ? ` · ${AWAITING}` : "";
   return (
     <div data-run-id={lane.runId} className="border-b last:border-b-0">
-      <div className="flex items-center gap-2 pr-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={`@${handle} 답 · ${statusText}${from ? ` · @${from.handle ?? "?"} 이 부름` : ""}${followText ? ` · ${followText}` : ""}`}
-          onClick={() => setOpen(key, !open)}
-          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <ChevronRightIcon
-            aria-hidden
-            className={cn(
-              "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-              open && "rotate-90",
-            )}
-          />
-          <IdentityAvatar
-            kind="agent"
-            id={lane.agentId}
-            name={me.name}
-            handle={me.handle}
-            avatarUrl={me.avatarUrl}
-            size={24}
-            className="size-5 shrink-0"
-          />
-          <span className="shrink-0 font-medium">@{handle}</span>
-          {from && (
-            <span className="shrink-0 text-xs text-muted-foreground">
-              @{from.handle ?? "?"} → @{handle}
-            </span>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={`@${handle} 답 · ${statusText}${awaitingText}${from ? ` · @${from.handle ?? "?"} 이 부름` : ""}${followText ? ` · ${followText}` : ""}`}
+        onClick={() => setOpen(key, !open)}
+        className="flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      >
+        <ChevronRightIcon
+          aria-hidden
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+            open && "rotate-90",
           )}
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">{preview}</span>
-          {followText !== undefined && follow && (
-            <span
-              className={cn(
-                "shrink-0 text-xs",
-                follow.status === "error" ? "text-destructive" : "text-primary-ink",
-              )}
-            >
-              {followText}
-            </span>
-          )}
-          {/* 승인 배지가 있으면 같은 말(「승인 대기」)을 두 번 쓰지 않는다 */}
-          {approvalId === undefined &&
-            (lane.waitingBelow ? (
-              <span className="shrink-0 text-xs text-primary-ink">{WAITING_BELOW}</span>
-            ) : (
-              <LaneStatus status={lane.status} running={running} />
-            ))}
-        </button>
-        {approvalId !== undefined && (
-          <button
-            type="button"
-            aria-label={`@${handle} 승인 대기 — 승인 카드로`}
-            onClick={() => onApproval?.(approvalId)}
-            className="shrink-0 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-foreground hover:bg-warning/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            승인 대기
-          </button>
+        />
+        <IdentityAvatar
+          kind="agent"
+          id={lane.agentId}
+          name={me.name}
+          handle={me.handle}
+          avatarUrl={me.avatarUrl}
+          size={24}
+          className="size-5 shrink-0"
+        />
+        <span className="shrink-0 font-medium">@{handle}</span>
+        {from && (
+          <span className="shrink-0 text-xs text-muted-foreground">
+            @{from.handle ?? "?"} → @{handle}
+          </span>
         )}
-      </div>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{preview}</span>
+        {followText !== undefined && follow && (
+          <span
+            className={cn(
+              "shrink-0 text-xs",
+              follow.status === "error" ? "text-destructive" : "text-primary-ink",
+            )}
+          >
+            {followText}
+          </span>
+        )}
+        {awaiting ? (
+          <span className="shrink-0 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-foreground">
+            {AWAITING}
+          </span>
+        ) : lane.waitingBelow ? (
+          <span className="shrink-0 text-xs text-primary-ink">{WAITING_BELOW}</span>
+        ) : (
+          <LaneStatus status={lane.status} running={running} />
+        )}
+      </button>
+      {cards.map((a) => (
+        <ApprovalCard key={a.id} approvalId={a.id} channelId={parent.channelId} />
+      ))}
       {open && (
-        <LaneBody>
+        <LaneBody uncapped={pendingBelow}>
           {messages.map((m, i) => {
             // 이 글이 다시 여럿을 불렀다 — 그 답은 이 글 아래 하위 묶음
             const sub = bundles?.get(m.id);
@@ -283,7 +295,10 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
                     m.id === highlighted && "bg-highlight/35",
                   )}
                 >
-                  <MessageItem message={m} head={false} inThread={threadMessages} activity={i === 0} />
+                  {/* 글 하나의 예외가 묶음 행 전체(승인 카드 포함)를 지우지 않게 */}
+                  <MessageErrorBoundary resetKey={m}>
+                    <MessageItem message={m} head={false} inThread={threadMessages} activity={i === 0} />
+                  </MessageErrorBoundary>
                 </div>
                 {sub && <ReplyBundle {...parent} bundle={sub} />}
               </Fragment>
@@ -327,6 +342,8 @@ function ThreadLink({
   );
 }
 
+const AWAITING = runStatusLabel("awaiting_approval");
+
 /** 줄의 런은 끝났고 줄 안 위임이 아직 열린 줄의 상태 문구(위임 모아 받기 스펙 「진행 상태」) */
 const WAITING_BELOW = "아래 일 기다리는 중";
 
@@ -351,10 +368,14 @@ function LaneStatus({ status, running }: { status: BundleLane["status"]; running
   );
 }
 
-/** 펼친 답 — 높이 상한(`max-h-96`)을 넘치면 「전체 보기」로 푼다 */
-function LaneBody({ children }: { children: ReactNode }) {
+/**
+ * 펼친 답 — 높이 상한(`max-h-96`)을 넘치면 「전체 보기」로 푼다. `uncapped`(안에 대기 승인이 있다)면 승인 단추가 잘리지 않게 푼 채로 둔다 —
+ * 결정이 끝나도 줄을 접을 때까지 되돌리지 않는다. 바로 다시 자르면 방금 나온 결과 줄과 그 초점이 잘린 자리로 들어간다
+ */
+function LaneBody({ children, uncapped }: { children: ReactNode; uncapped: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(uncapped);
+  if (uncapped && !full) setFull(true);
   const [overflow, setOverflow] = useState(false);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -368,7 +389,11 @@ function LaneBody({ children }: { children: ReactNode }) {
   }, [full]);
   return (
     <div className="border-t bg-background">
-      <div ref={ref} className={cn("relative py-1", !full && "max-h-96 overflow-hidden")}>
+      <div
+        ref={ref}
+        data-slot="lane-body"
+        className={cn("relative py-1", !full && "max-h-96 overflow-hidden")}
+      >
         {children}
       </div>
       {overflow && !full && (

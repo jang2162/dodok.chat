@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT, APPROVAL, APPROVAL2, approval, msg, RUN, RUN2, USER } from "../../../test/fixtures";
+import { AGENT, APPROVAL, APPROVAL2, approval, msg, RUN, RUN2, uid, USER } from "../../../test/fixtures";
 import { computeBundles } from "./bundles";
 import { groupRows, type Row } from "./groupRows";
 import { emptyTimeline, type PendingMessage, type Timeline } from "./timeline";
@@ -89,7 +89,7 @@ describe("groupRows", () => {
       "pending:p1",
       "pending:p2",
     ]);
-    expect(rows[2]).toEqual({ kind: "bubble", key: `run:${RUN2}`, runId: RUN2 });
+    expect(rows[2]).toEqual({ kind: "bubble", key: `run:${RUN2}`, runId: RUN2, approvalIds: [] });
     expect(rows[4]).toMatchObject({ kind: "pending", pending: { clientMsgId: "p1" } });
   });
 
@@ -229,6 +229,29 @@ describe("groupRows 승인 행", () => {
       `msg:${items[0]?.id}`,
       `approval:${APPROVAL2}`,
       `approval:${APPROVAL}`,
+    ]);
+  });
+
+  it("places 를 주면 목록 승인만 행으로 서고, 버블·글의 승인은 그 행이 id 로 든다", () => {
+    const items = [msg(1, { authorType: "agent", authorId: AGENT, ...at("2027-01-15T08:00:00Z") })];
+    const [inBubble, inMessage, inList] = [
+      approval({ id: uid(211) }),
+      approval({ id: uid(212) }),
+      approval(),
+    ];
+    const places = {
+      byLane: new Map(),
+      byBubble: new Map([[RUN, [inBubble]]]),
+      byMessage: new Map([[items[0]?.id ?? "", [inMessage]]]),
+      list: [inList],
+    };
+    const rows = groupRows(timeline({ items }), [RUN, RUN2], [inBubble, inMessage, inList], TZ, { places });
+    expect(rows.map((r) => [r.kind, "approvalIds" in r ? r.approvalIds : undefined])).toEqual([
+      ["divider", undefined],
+      ["message", [inMessage.id]],
+      ["approval", undefined],
+      ["bubble", [inBubble.id]],
+      ["bubble", []],
     ]);
   });
 

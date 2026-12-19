@@ -91,7 +91,7 @@ function ThreadView({ channelId, conversationId, rootId }: ThreadProps) {
           conversationId={conversationId}
           threadRootId={rootId}
           bubbleRunIds={bubbleRunIds}
-          bubbles={(runId) => <StreamingBubble runId={runId} />}
+          bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
         />
         <div data-slot="composer">
           {archived ? (

@@ -1,14 +1,26 @@
 import type { Approval, Message } from "@dodok/shared";
+import type { ApprovalPlaces } from "@/features/approvals/placeApprovals";
 import { type Bundle, bundleIndex } from "./bundles";
 import { isChannelVisible, type PendingMessage, type Timeline } from "./timeline";
 
 /** 메시지 목록의 한 행. key 는 가상 목록이 스크롤 위치를 붙드는 기준이라 같은 항목이면 늘 같아야 한다 */
 export type Row =
   | { kind: "divider"; key: string; date: string }
-  /** `activity` — 이 메시지에 활동 요약 줄을 붙인다(그 런의 메시지 가운데 이 목록에서 가장 앞 것 하나만) */
-  | { kind: "message"; key: string; message: Message; head: boolean; activity: boolean }
+  /**
+   * `activity` — 이 메시지에 활동 요약 줄을 붙인다(그 런의 메시지 가운데 이 목록에서 가장 앞 것 하나만). `approvalIds` — 이 글 아래에 두는
+   * 그 런의 확정된 승인
+   */
+  | {
+      kind: "message";
+      key: string;
+      message: Message;
+      head: boolean;
+      activity: boolean;
+      approvalIds: readonly string[];
+    }
   | { kind: "pending"; key: string; pending: PendingMessage }
-  | { kind: "bubble"; key: string; runId: string }
+  /** `approvalIds` — 이 버블 안에 두는 그 런의 승인 */
+  | { kind: "bubble"; key: string; runId: string; approvalIds: readonly string[] }
   | { kind: "approval"; key: string; approvalId: string }
   /** 여러 에이전트 답 묶음 — 루트 글 바로 뒤(답 묶음 설계). `bundle` 은 그릴 내용, 자리는 key(`bundle:<rootId>`)가 붙든다 */
   | { kind: "bundle"; key: string; rootId: string; bundle: Bundle }
@@ -56,6 +68,8 @@ type GroupOpts = {
   settledReadSeq?: number;
   /** 답 묶음(`computeBundles`) — 든 메시지·버블은 메인 행에서 빠지고 루트 글 뒤에 bundle 행 하나. 없으면 묶지 않는다 */
   bundles?: ReadonlyMap<string, Bundle>;
+  /** 승인의 자리(`placeApprovals`) — 있으면 승인 행은 `approvals` 인자 대신 `places.list` 로 만든다 */
+  places?: ApprovalPlaces;
 };
 
 /**
@@ -76,6 +90,9 @@ function unreadSettled(timeline: Timeline, opts: GroupOpts): boolean {
 }
 
 const NO_APPROVALS: readonly Approval[] = [];
+const NO_IDS: readonly string[] = [];
+const idsOf = (approvals: readonly Approval[] | undefined): readonly string[] =>
+  approvals ? approvals.map((a) => a.id) : NO_IDS;
 const approvalRow = (a: Approval): Row => ({ kind: "approval", key: `approval:${a.id}`, approvalId: a.id });
 /**
  * 목록에서 승인이 서는 시각 — 미해결은 요구 시각, 확정은 **결정 시각**(없으면 요구 시각). 대기 카드는 맨 아래에 있으므로
@@ -94,6 +111,7 @@ const byPlace = (a: Approval, b: Approval): number => {
  * 타임라인 → 목록 행(스펙 5.3·5.5, 설계 5.3). 날짜가 바뀌는 자리에 구분선, 같은 작성자 5분 안 연속은 `head: false`,
  * 시스템 메시지는 늘 머리이고 앞뒤 묶음을 끊는다. 순서는 확정 → 미해결 승인 → 스트리밍 버블 → 보내는 중.
  * 확정된 승인 카드는 **사라지지 않고** 결정 자리(`placedAt`)에 남는다(기록) — 승인 행도 시스템 카드처럼 앞뒤 묶음을 끊는다.
+ * `places` 가 있으면 버블·글에 드는 승인은 행을 따로 두지 않고 그 행이 id 로 든다(`approvalIds`).
  * 더 옛 메시지가 남아 있으면(`hasOlder`) 맨 위 구분선은 두지 않는다 — 그 날의 첫 메시지인지 아직 모르고,
  * 과거 페이지를 붙일 때 구분선이 맨 위에 남아 있으면 스크롤 기준 행이 되어 위치가 튄다.
  * `entryReadSeq` 가 있으면 그 뒤의 첫 남의 최상위 보통 메시지 앞(같은 자리의 날짜 구분선 뒤)에 「새 메시지」 행을 한 번 둔다 — 그 메시지는 머리.
@@ -109,7 +127,8 @@ export function groupRows(
   opts: GroupOpts = {},
 ): Row[] {
   const rows: Row[] = [];
-  const sorted = [...approvals].sort(byPlace);
+  const { places } = opts;
+  const sorted = [...(places?.list ?? approvals)].sort(byPlace);
   // 확정된 승인은 결정 시각 자리에, 아직 답하지 않은 승인은 맨 아래로 — 시간이 흐르는 카드라 끝에 붙어 있어야 눈에 든다
   const settled = sorted.filter((a) => a.status !== "pending");
   const open = sorted.filter((a) => a.status === "pending");
@@ -143,7 +162,8 @@ export function groupRows(
     const runId = message.authorType === "agent" ? message.runId : undefined;
     const activity = runId !== undefined && !activityRuns.has(runId);
     if (runId !== undefined) activityRuns.add(runId);
-    rows.push({ kind: "message", key: `msg:${message.id}`, message, head, activity });
+    const approvalIds = idsOf(places?.byMessage.get(message.id));
+    rows.push({ kind: "message", key: `msg:${message.id}`, message, head, activity, approvalIds });
     prev = message;
     prevDay = day;
     const bundle = bundles?.get(message.id);
@@ -155,7 +175,13 @@ export function groupRows(
   for (const a of settled.slice(next)) rows.push(approvalRow(a));
   for (const a of open) rows.push(approvalRow(a));
   for (const runId of bubbleRunIds) {
-    if (!index?.byRun.has(runId)) rows.push({ kind: "bubble", key: `run:${runId}`, runId });
+    if (index?.byRun.has(runId)) continue;
+    rows.push({
+      kind: "bubble",
+      key: `run:${runId}`,
+      runId,
+      approvalIds: idsOf(places?.byBubble.get(runId)),
+    });
   }
   for (const pending of timeline.pending) {
     rows.push({ kind: "pending", key: `pending:${pending.clientMsgId}`, pending });
