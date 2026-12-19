@@ -830,6 +830,83 @@ describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () =>
     });
   });
 
+  describe("마우스로 — 빈 「고정」이 생겨 40px 밀린 짧은 목록", () => {
+    const top = (el: HTMLElement) => (el.closest("[data-dnd-node]") ?? el).getBoundingClientRect().y;
+    const header = (name: string) =>
+      screen.getByRole("button", { name: new RegExp(`^${name}`), expanded: true });
+    /** 줄 가운데를 잡고 옆으로 들어 `to()` 로 옮긴다 — `to` 는 들어서 밀린 뒤에 잰다. 놓지는 않는다 */
+    async function lift(el: HTMLElement, to: () => number) {
+      const y0 = top(el) + 16;
+      fireEvent.mouseDown(el, { button: 0, clientX: 10, clientY: y0 });
+      fireEvent.mouseMove(document, { clientX: 20, clientY: y0 });
+      await waitFor(() => expect(document.querySelector("[data-dnd-overlay]")).not.toBeNull());
+      await act(async () => undefined);
+      const y = to();
+      fireEvent.mouseMove(document, { clientX: 20, clientY: y });
+      await act(async () => undefined);
+      return { y0, y, drop: () => fireEvent.mouseUp(document, { clientX: 20, clientY: y }) };
+    }
+    const nothingSaved = async (server: { puts: unknown[] }) => {
+      await waitFor(() => expect(zone("고정")).toBeNull());
+      await act(async () => undefined);
+      expect(server.puts).toEqual([]);
+    };
+    const pinnedEmpty = () => layoutOf([], [group(G1, "문서", [1, 2, 3]), group(G2, "개편", [])]);
+
+    it("빈 그룹의 머리에 놓으면 그 그룹에 들어간다 — 그룹이 여럿이어도 손 밑의 그룹이다", async () => {
+      const { server } = await ready({
+        layout: layoutOf([], [group(G1, "문서", []), group(G2, "개편", [])]),
+      });
+      (await lift(linkTo(5), () => top(header("개편")) + 16)).drop();
+      await saved(server, layoutOf([], [group(G1, "문서", []), group(G2, "개편", [5])]));
+      server.puts.length = 0;
+      (await lift(linkTo(6), () => top(header("문서")) + 16)).drop();
+      await saved(server, layoutOf([], [group(G1, "문서", [6]), group(G2, "개편", [5])]));
+    });
+
+    it("손을 따라가는 이름표도 손 밑에 온다 — 놓이는 자리와 보이는 자리가 같다", async () => {
+      await ready({ layout: pinnedEmpty() });
+      const { y0, y, drop } = await lift(linkTo(5), () => top(header("개편")) + 16);
+      // 이름표의 틀은 밀린 줄의 자리(40px 아래)에서 시작한다
+      const overlay = document.querySelector<HTMLElement>("[data-dnd-overlay]")?.parentElement;
+      expect(overlay?.style.transform).toContain(`translate3d(10px, ${y - y0 - 40}px, 0)`);
+      drop();
+    });
+
+    it("그룹 안에서 손 밑의 줄 자리로 순서를 바꾸고, 「나머지」에 놓으면 빠진다", async () => {
+      const { server } = await ready({ layout: pinnedEmpty() });
+      (await lift(linkTo(3), () => top(linkTo(1)) + 16)).drop();
+      await saved(server, layoutOf([], [group(G1, "문서", [3, 1, 2]), group(G2, "개편", [])]));
+      server.puts.length = 0;
+      (await lift(linkTo(1), () => top(linkTo(5)) + 16)).drop();
+      await saved(server, layoutOf([], [group(G1, "문서", [3, 2]), group(G2, "개편", [])]));
+    });
+
+    it("세로로 들었다 바로 놓아도 순서가 그대로다 — 들리기까지 움직인 만큼은 옮긴 것이 아니다", async () => {
+      const { server } = await ready({ layout: pinnedEmpty() });
+      const y0 = top(linkTo(2)) + 16;
+      for (const dir of [-1, 1]) {
+        fireEvent.mouseDown(linkTo(2), { button: 0, clientX: 10, clientY: y0 });
+        for (const d of [7, 9]) {
+          fireEvent.mouseMove(document, { clientX: 10, clientY: y0 + d * dir });
+          await act(async () => undefined);
+        }
+        expect(document.querySelector("[data-dnd-overlay]")).not.toBeNull();
+        fireEvent.mouseUp(document, { clientX: 10, clientY: y0 + 9 * dir });
+        await nothingSaved(server);
+      }
+    });
+
+    it("그룹 머리를 끄는 동안에는 밀리지 않는다 — 이름표는 그대로 손을 따르고 순서가 바뀐다", async () => {
+      const { server } = await ready({ layout: pinnedEmpty() });
+      const { y0, y, drop } = await lift(header("개편"), () => top(header("문서")) - 40);
+      const overlay = document.querySelector<HTMLElement>("[data-dnd-overlay]")?.parentElement;
+      expect(overlay?.style.transform).toContain(`translate3d(10px, ${y - y0}px, 0)`);
+      drop();
+      await saved(server, layoutOf([], [group(G2, "개편", []), group(G1, "문서", [1, 2, 3])]));
+    });
+  });
+
   it("줄을 든 채 목록이 사라지면 미루기가 풀린다 — 다른 탭의 배치가 그려지고 다음 저장이 덮지 않는다", async () => {
     const { user, server } = await ready();
     act(() => linkTo(5).focus());
