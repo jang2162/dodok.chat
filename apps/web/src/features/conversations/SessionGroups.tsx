@@ -106,8 +106,8 @@ export function SessionGroups({
 }
 
 function PinnedBlock({ pinned, renderRows }: { pinned: readonly Conversation[]; renderRows: RenderRows }) {
-  const zone = useBaseZone("고정", PINNED);
   const empty = pinned.length === 0;
+  const zone = useBaseZone("고정", PINNED, empty);
   return (
     <div role="group" aria-label="고정">
       <h3

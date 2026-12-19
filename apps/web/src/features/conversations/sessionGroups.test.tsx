@@ -750,6 +750,73 @@ describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () =>
     expect(scrub(linkTo(2))).toBe(true);
   });
 
+  describe("마우스로 — 자리는 40px 간격, 줄 높이 32", () => {
+    /** y0 에서 눌러 y1 까지 끌고 놓는다 */
+    async function mouseDrag(el: HTMLElement, y0: number, y1: number) {
+      fireEvent.mouseDown(el, { button: 0, clientX: 10, clientY: y0 });
+      fireEvent.mouseMove(document, { clientX: 20, clientY: y0 });
+      await waitFor(() => expect(document.querySelector("[data-dragging]")).not.toBeNull());
+      await act(async () => undefined);
+      fireEvent.mouseMove(document, { clientX: 20, clientY: y1 });
+      await waitFor(() => expect(document.querySelector("[data-dnd-overlay]")).not.toBeNull());
+      await act(async () => undefined);
+      fireEvent.mouseUp(document, { clientX: 20, clientY: y1 });
+    }
+
+    it("스크롤할 것이 없는 목록 — 빈 「고정」이 생겨 줄이 밀려도 손이 있는 자리에 놓인다(첫 고정)", async () => {
+      const server = stubServer({ conversations: convs(3) });
+      open();
+      await screen.findByRole("button", { name: "그룹 만들기" });
+      // 줄 2 는 40~72, 「고정」은 들면 0~32 에 생긴다
+      await mouseDrag(linkTo(2), 56, 16);
+      await saved(server, layoutOf([2]));
+    });
+
+    it("그룹이 있어도 「고정」 한가운데에 놓으면 첫 그룹이 아니라 「고정」", async () => {
+      const { server } = await ready({ layout: layoutOf([], [group(G1, "문서", [1])]) });
+      const y = linkTo(5).closest("li")?.getBoundingClientRect().y ?? 0;
+      await mouseDrag(linkTo(5), y + 16, 16);
+      await saved(server, layoutOf([5], [group(G1, "문서", [1])]));
+    });
+
+    it("밀린 목록에서도 그룹의 줄을 들었다 바로 놓으면 순서가 그대로다", async () => {
+      const { server } = await ready({ layout: layoutOf([], [group(G1, "문서", [2, 3, 4])]) });
+      const y = linkTo(3).closest("li")?.getBoundingClientRect().y ?? 0;
+      await mouseDrag(linkTo(3), y + 16, y + 16);
+      await waitFor(() => expect(zone("고정")).toBeNull());
+      await act(async () => undefined);
+      expect(server.puts).toEqual([]);
+    });
+
+    it("스크롤로 줄을 손 밑에 붙잡은 목록은 손이 빈 「고정」 위에 있어도 든 줄의 가운데로 판정한다", async () => {
+      const spy = vi.mocked(Element.prototype.getBoundingClientRect);
+      const placed = spy.getMockImplementation();
+      // 빈 「고정」이 생긴 만큼 스크롤된 것처럼 모두 40px 위에 둔다
+      spy.mockImplementation(function (this: Element) {
+        const rect = placed?.call(this) ?? new DOMRect();
+        return zone("고정")
+          ? DOMRect.fromRect({ x: rect.x, y: rect.y - 40, width: rect.width, height: rect.height })
+          : rect;
+      });
+      const server = stubServer({ conversations: convs(3) });
+      open();
+      await screen.findByRole("button", { name: "그룹 만들기" });
+      // 줄 1(0~32)을 위 끝에서 잡아 손만 「고정」(-40~-8)에 든다 — 줄의 가운데(5)는 아직 제자리에 가깝다
+      await mouseDrag(linkTo(1), 2, -9);
+      await waitFor(() => expect(zone("고정")).toBeNull());
+      await act(async () => undefined);
+      expect(server.puts).toEqual([]);
+    });
+
+    it("줄이 밀리지 않는 목록은 지금처럼 든 줄의 가운데로 판정한다", async () => {
+      const { server } = await ready();
+      const top = (n: number) => linkTo(n).closest("li")?.getBoundingClientRect().y ?? 0;
+      // 줄 5 를 아래 끝(30)에서 잡아 손은 줄 4 의 아래 빈틈을 지난 자리, 줄의 가운데는 줄 4 쪽
+      await mouseDrag(linkTo(5), top(5) + 30, top(4) + 37);
+      await saved(server, layoutOf([1], [group(G1, "문서", [2, 3]), group(G2, "개편", [5, 4])]));
+    });
+  });
+
   it("서브세션 줄은 끌리지 않는다 — 부모의 줄만 끌 수 있다", async () => {
     const child = conv(9, {
       title: "자식",

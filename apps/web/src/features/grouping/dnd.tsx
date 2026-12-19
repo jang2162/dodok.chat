@@ -1,6 +1,7 @@
 import {
   type Announcements,
   closestCenter,
+  type CollisionDetection,
   DndContext,
   type DragEndEvent,
   DragOverlay,
@@ -19,7 +20,7 @@ import {
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
+import { CSS, getEventCoordinates } from "@dnd-kit/utilities";
 import {
   createContext,
   type ReactNode,
@@ -35,11 +36,14 @@ import {
 // 화면마다 다르다(`onDrop`). 끌기 중에 온 다른 탭의 배치는 놓은 뒤 그리고, 놓은 자리는 그 배치 위에서 다시 계산한다(끌던 항목이 손에서
 // 사라지지 않게)
 
-/** 끌 수 있는 것·놓을 자리. container·sectionId 가 null 이면 묶지 않은 줄들의 자리(사이드바의 기본 절, 세션의 「나머지」) */
+/**
+ * 끌 수 있는 것·놓을 자리. container·sectionId 가 null 이면 묶지 않은 줄들의 자리(사이드바의 기본 절, 세션의 「나머지」). `rising` 은 끄는
+ * 동안에만 생기는 자리
+ */
 export type DndData =
   | { kind: "item"; id: string; label: string; container: string | null }
   | { kind: "section"; id: string; label: string }
-  | { kind: "zone"; sectionId: string | null; label: string };
+  | { kind: "zone"; sectionId: string | null; label: string; rising?: boolean };
 
 const itemKey = (id: string) => `item:${id}`;
 const sectionKey = (id: string) => `section:${id}`;
@@ -80,6 +84,34 @@ const screenReaderInstructions = {
 
 const REMEASURE = { droppable: { strategy: MeasuringStrategy.Always } };
 
+/** 든 줄의 위 끝에서 손까지(세로) — 들기 전 자리에서 잰다. 키보드로 들었으면 없다 */
+function gripOf(event: Event): number | undefined {
+  const hand = getEventCoordinates(event);
+  const row = event.target instanceof Element ? event.target.closest("[data-dnd-node]") : null;
+  return hand && row ? hand.y - row.getBoundingClientRect().top : undefined;
+}
+
+/**
+ * 놓을 자리 — 든 줄의 가운데에서 가장 가까운 것. 들 때 `rising` 자리가 생겨 줄이 밀리면 dnd-kit 은 그만큼 스크롤해 줄을 손 밑에
+ * 붙잡는데, 스크롤할 것이 없는 짧은 목록에서는 줄이 손보다 아래에 남는다 — 그때 그 자리만은 손이 그 위에 있으면 고른다. 다른 자리까지
+ * 손으로 고르면 들었다 바로 놓아도 순서가 바뀐다(밀린 만큼 손은 윗줄 위에 있다)
+ */
+const closestWithRising =
+  (grip: () => number | undefined): CollisionDetection =>
+  (args) => {
+    const hits = closestCenter(args);
+    const { pointerCoordinates: hand, collisionRect, droppableContainers, droppableRects } = args;
+    const before = grip();
+    const rising = droppableContainers.find(
+      (c) => (c.data.current as { rising?: boolean } | undefined)?.rising,
+    )?.id;
+    const rect = rising === undefined ? undefined : droppableRects.get(rising);
+    if (!hand || !rect || before === undefined) return hits;
+    const pushed = Math.abs(hand.y - collisionRect.top - before) > 1;
+    const inside = hand.y >= rect.top && hand.y <= rect.bottom;
+    return pushed && inside ? hits.filter((h) => h.id === rising) : hits;
+  };
+
 /** 끌기를 끝낸 바로 뒤의 클릭 하나를 먹는다 — 마우스를 놓은 자리가 링크면 그리로 가 버리지 않게 */
 function swallowNextClick() {
   const stop = (e: MouseEvent) => {
@@ -109,6 +141,8 @@ export function GroupDndProvider({
 }) {
   const [activeData, setActiveData] = useState<DndData | null>(null);
   const release = useRef<(() => void) | undefined>(undefined);
+  const grip = useRef<number | undefined>(undefined);
+  const [withRising] = useState(() => closestWithRising(() => grip.current));
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 6 } }),
@@ -125,7 +159,8 @@ export function GroupDndProvider({
     onActiveChange?.(null);
   }, [onActiveChange]);
   const onDragStart = useCallback(
-    ({ active }: DragStartEvent) => {
+    ({ active, activatorEvent }: DragStartEvent) => {
+      grip.current = gripOf(activatorEvent);
       release.current?.();
       release.current = hold();
       const data = (active.data.current as DndData | undefined) ?? null;
@@ -149,7 +184,7 @@ export function GroupDndProvider({
     <ActiveKindContext.Provider value={activeData?.kind ?? null}>
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={remeasure ? withRising : closestCenter}
         {...(remeasure ? { measuring: REMEASURE } : {})}
         accessibility={{ announcements, screenReaderInstructions }}
         onDragStart={onDragStart}
@@ -295,11 +330,11 @@ export function useSectionDnd(sectionId: string, name: string, noun = "섹션") 
 }
 
 /** 묶음이 아닌 놓을 자리(사이드바의 기본 절 머리) — sectionId 를 주지 않으면 놓은 것을 묶음에서 뺀다 */
-export function useBaseZone(label: string, sectionId: string | null = null) {
+export function useBaseZone(label: string, sectionId: string | null = null, rising = false) {
   const activeKind = useContext(ActiveKindContext);
   const zone = useDroppable({
     id: `${zoneKey(sectionId)}:${label}`,
-    data: { kind: "zone", sectionId, label } satisfies DndData,
+    data: { kind: "zone", sectionId, label, rising } satisfies DndData,
     disabled: activeKind !== "item",
   });
   return { ref: zone.setNodeRef, props: { "data-dnd-node": "", "data-over": zone.isOver || undefined } };
