@@ -396,10 +396,9 @@ export function usePersonDm(): {
 ### Task 11: 문서와 전체 확인
 
 **Files:**
-- Modify: `docs/manual/user-guide.md`, `docs/guides/plan.md`(8장), `docs/guides/project-structure.md`(새 파일과 `dev:fake` 키워드)
-- 조율자 몫(워커는 고치지 않고 문장을 보고한다): `.ruler/AGENTS.md` 의 `dev:fake` 대본 키워드 목록
+- Modify: `docs/guides/web-behavior.md`, 사용법이 달라진 `docs/manual/en/how-to/*.md` 와 같은 커밋의 `docs/manual/ko/how-to/*.md`, `docs/guides/plan.md`(8장), `docs/guides/project-structure.md`(새 파일)
 
-- [ ] **Step 1: 설명서** — 지금 참인 것만 적는다.
+- [ ] **Step 1: 설명서** — 지금 참인 것만 적는다. 화면 동작의 자세한 정본은 `web-behavior.md` 이고 아래 절 이름도 그 문서의 것이다. 매뉴얼은 영어를 먼저 고치고 한국어 번역과 첫 줄의 `source` 날짜를 맞춘다.
   - 「도구 승인 카드」 절과 답 묶음의 승인 문장: 새 자리, 알림 줄.
   - 응답 안의 활동과 활동 탭의 도구 줄: 읽는 말과 diff, 「원문 보기」.
   - 「메시지 쓰기」: 폰의 한 줄 작성기와 1명일 때 시트.

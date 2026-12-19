@@ -168,7 +168,7 @@ P1 은 `2026-11-24-multi-agent-reply-bundle-design.md` 의 「도구 승인 카�
 
 ## 6. 함께 고칠 문서
 
-- `docs/manual/user-guide.md`: 승인 카드 자리, 알림 줄, 도구 줄, 폰 작성기, 글·링크 복사, Mermaid, 참여자 목록.
+- `docs/guides/web-behavior.md` 와 사용자 매뉴얼(`docs/manual/en/`·`docs/manual/ko/`): 승인 카드 자리, 알림 줄, 도구 줄, 폰 작성기, 글·링크 복사, Mermaid, 참여자 목록.
 - `docs/guides/plan.md` 8장: 완료 항목과 남은 것.
 
 ## 7. 빌더에게 맡기는 것
