@@ -22,6 +22,8 @@ import {
   USER,
 } from "../../../test/fixtures";
 import { useRunStore } from "@/features/runs/runStore";
+import { StreamingBubble } from "@/features/runs/StreamingBubble";
+import { useChannelBubbles } from "@/features/runs/useChannelBubbles";
 import { authorsClient, DEV, renderWithClient } from "../../../test/messages";
 import { remeasureRows, setViewportHeight, stubScrollLayout } from "../../../test/scrollLayout";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
@@ -500,7 +502,7 @@ describe("MessageList 승인 카드", () => {
   const between = "2027-01-15T08:00:01.500Z";
   const after = "2027-01-15T08:00:30.000Z";
 
-  it("미해결 승인은 메시지 흐름 맨 아래에 카드로 뜬다 — 같은 승인이 두 번 와도 하나", async () => {
+  it("버블이 없는 런의 미해결 승인은 메시지 흐름 맨 아래에 카드로 뜬다 — 같은 승인이 두 번 와도 하나", async () => {
     act(() => {
       useApprovalStore.getState().apply(approval({ createdAt: after, toolCallId: undefined }));
       // 같은 승인의 둘째 프레임(p2-t6 Ruling C)
@@ -536,6 +538,117 @@ describe("MessageList 승인 카드", () => {
     const text = container.textContent ?? "";
     expect(text.indexOf("본문 1")).toBeLessThan(text.indexOf("claude-cli native tool: Write"));
     expect(text.indexOf("claude-cli native tool: Write")).toBeLessThan(text.indexOf("본문 2"));
+  });
+
+  describe("요청한 런 안(버블·글)", () => {
+    const FIN = uid(12);
+    const RB = uid(302);
+    const question = msg(1, { bodyMd: "@dev 봐줘" });
+    const second = msg(2, { bodyMd: "@fin 도 봐줘" });
+    beforeEach(() => useRunStore.getState().reset());
+    afterEach(() => useRunStore.getState().reset());
+
+    function Live() {
+      const bubbleRunIds = useChannelBubbles(CH, CH);
+      return (
+        <MessageList
+          channelId={CH}
+          conversationId={CH}
+          initialRect={RECT}
+          bubbleRunIds={bubbleRunIds}
+          bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
+        />
+      );
+    }
+    /** 런 둘(dev·fin)이 저마다 다른 글로 불려 승인을 기다린다 */
+    function drawTwo() {
+      act(() => {
+        const { applyState } = useRunStore.getState();
+        for (const [id, agentId, trigger] of [
+          [RUN, AGENT, question.id],
+          [RB, FIN, second.id],
+        ] as const)
+          applyState(
+            runState({
+              id,
+              agentId,
+              status: "awaiting_approval",
+              rootMessageId: trigger,
+              triggerMessageId: trigger,
+            }),
+          );
+        useApprovalStore.getState().apply(approval({ runId: RUN, title: "카드 A" }));
+        useApprovalStore
+          .getState()
+          .apply(approval({ id: APPROVAL2, agentId: FIN, runId: RB, title: "카드 B" }));
+      });
+      const qc = authorsClient([
+        DEV,
+        { ...DEV, id: FIN, handle: "fin", name: "Fin", providerAgentId: "fin" },
+      ]);
+      subscribedWith(qc, qk.timeline(CH, CH), timelineOf([question, second]));
+      return { ...renderWithClient(<Live />, qc), qc };
+    }
+    const card = (title: string) => screen.getByRole("group", { name: `승인 요청 — ${title}` });
+    const bubble = (root: HTMLElement, runId: string) =>
+      root.querySelector<HTMLElement>(`[data-run-id="${runId}"]`);
+    const allow = (over: Parameters<typeof approval>[0] = {}) =>
+      act(() =>
+        useApprovalStore.getState().apply(
+          approval({
+            runId: RUN,
+            title: "카드 A",
+            status: "allowed",
+            decision: "allow-once",
+            decidedAt: after,
+            ...over,
+          }),
+        ),
+      );
+
+    it("버블 둘이 기다리면 카드는 각자의 버블 안에 하나씩 — 허용돼도 그 버블 안에 남는다", async () => {
+      const { container } = drawTwo();
+      await waitFor(() => expect(bubble(container, RUN)).toContainElement(card("카드 A")));
+      expect(bubble(container, RB)).toContainElement(card("카드 B"));
+      expect(screen.getAllByRole("group", { name: /승인 요청/ })).toHaveLength(2);
+
+      allow();
+      expect(within(bubble(container, RUN) as HTMLElement).getByText("허용됨")).toBeInTheDocument();
+      expect(screen.getAllByRole("group", { name: /승인 요청/ })).toHaveLength(2);
+    });
+
+    it("답이 오고 버블이 내려가면 확정된 카드는 그 글의 행 안에 있고, 카드에 있던 초점도 따라간다", async () => {
+      const { container, qc } = drawTwo();
+      await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+      allow();
+      act(() => card("카드 A").querySelector<HTMLElement>('[data-slot="approval-outcome"]')?.focus());
+      const answer = msg(3, { authorType: "agent", authorId: AGENT, runId: RUN, bodyMd: "답 A" });
+      act(() => {
+        updateTimeline(qc, CH, CH, (t) => upsert(t, answer));
+        useRunStore.getState().applyState(runState({ status: "done" }));
+      });
+      await waitFor(() => expect(bubble(container, RUN)).toBeNull());
+      const row = screen.getByText("답 A").closest("[data-index]");
+      expect(row).toContainElement(card("카드 A"));
+      expect(screen.getAllByRole("group", { name: "승인 요청 — 카드 A" })).toHaveLength(1);
+      expect(document.activeElement).toBe(card("카드 A").querySelector('[data-slot="approval-outcome"]'));
+    });
+
+    it("부른 글 줄을 누르면 그 글로 간다", async () => {
+      const { container } = drawTwo();
+      await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+      const origin = within(bubble(container, RUN) as HTMLElement).getByRole("button", {
+        name: "부른 글로 가기",
+      });
+      expect(origin).toHaveTextContent("↳ @owner: @dev 봐줘");
+      await userEvent.click(origin);
+      await waitFor(() =>
+        expect(screen.getByText("@dev 봐줘", { selector: "p" }).closest("[data-index]")).toHaveAttribute(
+          "data-highlighted",
+          "true",
+        ),
+      );
+    });
   });
 
   it("승인이 확정돼도 카드는 제자리 — 대기 중 뒤에 낀 메시지 위로 튀지 않는다(D4)", async () => {

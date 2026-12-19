@@ -18,10 +18,13 @@ import { useMe } from "@/api/queries";
 import { ApprovalCard } from "@/features/approvals/ApprovalCard";
 import { useChannelArchived } from "@/features/channels/archived";
 import { selectChannelApprovals, useApprovalStore } from "@/features/approvals/approvalStore";
+import { placeApprovals } from "@/features/approvals/placeApprovals";
 import { useReadAtEnd } from "@/features/reads/readSender";
 import { useUnread } from "@/features/reads/useUnread";
+import { BubbleOrigin } from "@/features/runs/BubbleOrigin";
 import { planBubbles } from "@/features/runs/bubblePhase";
 import { type RunRoot, selectChannelRuns, useRunStore } from "@/features/runs/runStore";
+import type { BubbleSlots } from "@/features/runs/StreamingBubble";
 import { SEARCH_DIALOG_ATTR } from "@/features/search/openSearch";
 import { threadQuery } from "@/features/threads/queries";
 import { cn } from "@/lib/utils";
@@ -35,7 +38,7 @@ import { MessageItem } from "./MessageItem";
 import { PendingItem } from "./PendingItem";
 import { ReplyBundle } from "./ReplyBundle";
 import { SystemCard } from "./SystemCard";
-import { HIGHLIGHT_MS } from "./jumpTarget";
+import { HIGHLIGHT_MS, listKey, useJumpStore } from "./jumpTarget";
 import { useAuthors } from "./useAuthors";
 import { rowHolds, useJump } from "./useJump";
 import { useNewerPages } from "./useNewerPages";
@@ -77,9 +80,9 @@ export type MessageListProps = {
   covered?: boolean;
   /** 세션에 들어갈 때 잡은 읽음 위치(`captureEntryRead`) — 없으면 「새 메시지」 구분선도 배너도 없고 끝에서 연다. 있으면 구분선이 받은 행 안일 때 그 선에서 연다(0 이면 끝에서). 스레드 패널은 넘기지 않는다 */
   entryReadSeq?: number;
-  /** 태스크 8: 보일 스트리밍 버블의 runId(순서대로) 와 그 버블 */
+  /** 태스크 8: 보일 스트리밍 버블의 runId(순서대로) 와 그 버블. `slots` 는 목록이 버블 안에 넣는 것(부른 글 줄·승인 카드) */
   bubbleRunIds?: readonly string[];
-  bubbles?: (runId: string) => ReactNode;
+  bubbles?: (runId: string, slots?: BubbleSlots) => ReactNode;
   /** 처음 재기 전의 스크롤 영역 크기(jsdom 테스트용) */
   initialRect?: { width: number; height: number };
   /** 메시지가 없을 때의 문구 — 없으면 채널의 것(멘션을 권한다). DM 은 멘션이 없어 따로 준다(첫 안내 등) */
@@ -255,6 +258,50 @@ function ChannelMessages({
     [bubbleRunIds, threadBubbleIds],
   );
   const bundled = useMemo(() => bundleIndex(bundles), [bundles]);
+  const places = useMemo(
+    () =>
+      placeApprovals({
+        approvals: approvalFacts,
+        messages: timelineItems ?? NO_ITEMS,
+        bubbleRunIds,
+        bundles,
+      }),
+    [approvalFacts, timelineItems, bubbleRunIds, bundles],
+  );
+  /** 부른 글 줄을 눌렀다 — 이 목록만 그 글로 간다(`requestJump` 는 스레드 글이면 세션 목록까지 루트로 옮긴다) */
+  const toOrigin = useCallback(
+    (messageId: string, seq: number) =>
+      useJumpStore.setState({ targets: { [listKey(conversationId, threadRootId)]: { messageId, seq } } }),
+    [conversationId, threadRootId],
+  );
+  const bubbleTriggers = useRunStore(
+    useShallow((s) => bubbleRunIds.map((id) => s.runs[id]?.triggerMessageId)),
+  );
+  // 버블마다 넣을 것을 묶어 둔다 — 스크롤로 목록이 다시 그려질 때마다 새 객체면 `StreamingBubble` 의 memo 가 듣지 않는다.
+  // 부른 글 줄은 어느 글에 답하는지 헷갈릴 때만(스펙 4.1) — 버블이 둘 이상이거나 부른 글이 목록의 마지막 글이 아닐 때. 묶음 안 글은
+  // 루트 자리에 있으므로 마지막 글로 치지 않는다
+  const bubbleSlots = useMemo(() => {
+    const several = bubbleRunIds.filter((id) => !bundled.byRun.has(id)).length > 1;
+    const last = timelineItems?.findLast((m) => !bundled.byMessage.has(m.id));
+    return new Map(
+      bubbleRunIds.map((runId, i): [string, BubbleSlots] => {
+        const trigger = bubbleTriggers[i];
+        const message = trigger === undefined ? undefined : timelineItems?.find((m) => m.id === trigger);
+        const approvals = places.byBubble.get(runId);
+        return [
+          runId,
+          {
+            origin: message && (several || message !== last) && (
+              <BubbleOrigin message={message} onJump={(id) => toOrigin(id, message.seq)} />
+            ),
+            approvals: approvals && (
+              <RunApprovals approvalIds={approvals.map((a) => a.id)} channelId={channelId} />
+            ),
+          },
+        ];
+      }),
+    );
+  }, [bubbleRunIds, bubbleTriggers, timelineItems, bundled, places, channelId, toOrigin]);
   /**
    * 처음 열 때 받은 목록의 맨 앞이 읽음 위치보다 뒤면(배너 조건) 그 맨 앞이 바로 첫 안 읽은 루트인지 서버에 묻는다(`firstRootAfter`) —
    * 페이지 경계가 우연히 맞았으면 배너 대신 구분선에서 연다. `done` 이 되기 전에는 첫 위치를 잡지 않고 자리표시를 그린다.
@@ -271,9 +318,10 @@ function ChannelMessages({
             me,
             settledReadSeq,
             bundles,
+            places,
           })
         : [],
-    [timeline, bubbleRunIds, approvalFacts, entryReadSeq, me, settledReadSeq, bundles],
+    [timeline, bubbleRunIds, approvalFacts, entryReadSeq, me, settledReadSeq, bundles, places],
   );
   // 구분선이 있는 채널은 처음 위치를 정하기 전까지 끝 보임으로 치지 않는다 — 첫 렌더의 `stuck`(true) 가 읽음 요청을 먼저 내보내지 않게.
   // 읽은 자리가 0 인 채널(새 멤버가 처음 여는 채널 등)은 끝에서 연다(사용자 결정) — 기록 전체가 안 읽음이라 구분선에서 열면
@@ -312,6 +360,8 @@ function ChannelMessages({
    * 스크롤해도). 행은 절대 위치라 범위 밖에 하나 더 그려도 자리가 맞다
    */
   const focusedKey = useRef<string | undefined>(undefined);
+  /** 초점이 든 승인 카드 — 카드가 자리를 옮기면(버블 → 그 런의 글 등) 새로 그려지므로 옮겨 간 카드로 초점을 돌려준다 */
+  const focusedApproval = useRef<string | undefined>(undefined);
   const rangeExtractor = useCallback((range: Range) => {
     const indexes = defaultRangeExtractor(range);
     const key = focusedKey.current;
@@ -771,13 +821,27 @@ function ChannelMessages({
     const row = (e.target as Element).closest<HTMLElement>("[data-index]");
     const key = row ? rowsRef.current[Number(row.dataset.index)]?.key : undefined;
     focusedKey.current = key;
+    focusedApproval.current = (e.target as Element).closest<HTMLElement>(
+      "[data-approval-id]",
+    )?.dataset.approvalId;
   };
   const onBlurCapture = () => {
     queueMicrotask(() => {
       const el = scrollRef.current;
-      if (!el?.contains(el.ownerDocument.activeElement)) focusedKey.current = undefined;
+      if (!el?.contains(el.ownerDocument.activeElement)) {
+        focusedKey.current = undefined;
+        focusedApproval.current = undefined;
+      }
     });
   };
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const id = focusedApproval.current;
+    if (!el || id === undefined || el.ownerDocument.activeElement !== el.ownerDocument.body) return;
+    focusedApproval.current = undefined;
+    const card = el.querySelector(`[data-approval-id="${id}"]`);
+    (card?.querySelector<HTMLElement>('[data-slot="approval-outcome"]') ?? el).focus({ preventScroll: true });
+  }, [rows]);
 
   // 칩은 누르면 사라진다 — 초점을 목록으로 옮겨 잃지 않게
   const toEnd = () => {
@@ -885,7 +949,9 @@ function ChannelMessages({
                     row={row}
                     channelId={channelId}
                     inThread={threadRootId !== undefined}
-                    bubble={row.kind === "bubble" ? bubbles?.(row.runId) : undefined}
+                    bubble={
+                      row.kind === "bubble" ? bubbles?.(row.runId, bubbleSlots.get(row.runId)) : undefined
+                    }
                     bundleView={row.kind === "bundle" ? bundleView : undefined}
                   />
                 </MessageErrorBoundary>
@@ -943,14 +1009,23 @@ function resetKeyOf(row: Row): unknown {
   return row.key;
 }
 
+const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
 /** groupRows 는 갱신마다 행 객체를 새로 만든다 — 내용(메시지·보내는 중 항목의 정체성, 머리 여부)이 같으면 다시 그리지 않는다 */
 function sameRow(a: Row, b: Row): boolean {
   if (a.kind !== b.kind || a.key !== b.key) return false;
   if (a.kind === "message" && b.kind === "message")
-    return a.message === b.message && a.head === b.head && a.activity === b.activity;
+    return (
+      a.message === b.message &&
+      a.head === b.head &&
+      a.activity === b.activity &&
+      sameIds(a.approvalIds, b.approvalIds)
+    );
+  if (a.kind === "bubble" && b.kind === "bubble") return sameIds(a.approvalIds, b.approvalIds);
   if (a.kind === "pending" && b.kind === "pending") return a.pending === b.pending;
   if (a.kind === "bundle" && b.kind === "bundle") return a.bundle === b.bundle;
-  // 구분선(날짜)·버블(runId)·승인(approvalId)은 key 에 다 들어 있다 — 카드 안은 저마다 스토어를 구독한다
+  // 구분선(날짜)·승인(approvalId)은 key 에 다 들어 있다 — 카드 안은 저마다 스토어를 구독한다
   return true;
 }
 
@@ -959,7 +1034,7 @@ type BundleView = {
   bundles: ReadonlyMap<string, Bundle>;
   messagesById: ReadonlyMap<string, Message>;
   bubbleRunIds: ReadonlySet<string>;
-  bubbles: ((runId: string) => ReactNode) | undefined;
+  bubbles: MessageListProps["bubbles"];
   onApproval: (approvalId: string) => void;
   highlighted?: string;
   /** 스레드 패널의 묶음인가 — 펼침 상태를 메인과 따로 두고(`laneKey`), 「스레드에서 보기」를 두지 않는다 */
@@ -982,7 +1057,10 @@ const RowView = memo(
         return row.message.kind === "system" ? (
           <SystemCard message={row.message} />
         ) : (
-          <MessageItem message={row.message} head={row.head} inThread={inThread} activity={row.activity} />
+          <>
+            <MessageItem message={row.message} head={row.head} inThread={inThread} activity={row.activity} />
+            <RunApprovals approvalIds={row.approvalIds} channelId={channelId} />
+          </>
         );
       case "pending":
         return <PendingItem pending={row.pending} />;
@@ -1003,6 +1081,18 @@ const RowView = memo(
     a.inThread === b.inThread &&
     sameRow(a.row, b.row),
 );
+
+/** 버블·글 아래에 두는 그 런의 승인 카드 — 카드의 왼쪽을 본문에 맞춘다(아바타 자리만큼 들인다) */
+function RunApprovals({ approvalIds, channelId }: { approvalIds: readonly string[]; channelId: string }) {
+  if (approvalIds.length === 0) return null;
+  return (
+    <div className="pl-12 *:justify-start">
+      {approvalIds.map((id) => (
+        <ApprovalCard key={id} approvalId={id} channelId={channelId} />
+      ))}
+    </div>
+  );
+}
 
 function NewMessagesDivider() {
   return (

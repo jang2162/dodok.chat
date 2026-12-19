@@ -5,6 +5,7 @@ import { Fragment, type ReactNode, useEffect, useLayoutEffect, useReducer, useRe
 import { useShallow } from "zustand/react/shallow";
 import { runStatusLabel } from "@/features/activity/timeline";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
+import type { BubbleSlots } from "@/features/runs/StreamingBubble";
 import { useNoteThreadOpener, useThreadOpenSearch } from "@/features/threads/threadOpener";
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
@@ -25,7 +26,7 @@ export type ReplyBundleProps = {
   messagesById: ReadonlyMap<string, Message>;
   /** 지금 보일 스트리밍 버블의 런(`useChannelBubbles`) — 펼친 줄 안에서 그 런의 버블을 그린다 */
   bubbleRunIds?: ReadonlySet<string>;
-  bubbles?: (runId: string) => ReactNode;
+  bubbles?: (runId: string, slots?: BubbleSlots) => ReactNode;
   /** 줄의 「승인 대기」를 눌렀다 — 목록 맨 아래 그 승인 카드로 간다 */
   onApproval?: (approvalId: string) => void;
   /** 결과로 가기가 도착한 메시지 — 묶음 안이면 그 메시지를 강조한다 */

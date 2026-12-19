@@ -345,7 +345,7 @@ export function ChannelPage() {
                                   covered={covered || (narrow && listSheet)}
                                   entryReadSeq={entryReadSeq}
                                   bubbleRunIds={bubbleRunIds}
-                                  bubbles={(runId) => <StreamingBubble runId={runId} />}
+                                  bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
                                 />
                                 <div data-slot="composer" ref={composerSlot}>
                                   {notice}

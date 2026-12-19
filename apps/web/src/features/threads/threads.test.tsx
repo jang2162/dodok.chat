@@ -938,7 +938,7 @@ describe("버블·승인의 소속(판정 R3′)", () => {
             channelId={CH}
             conversationId={CH}
             bubbleRunIds={channelRuns}
-            bubbles={(id) => <StreamingBubble runId={id} />}
+            bubbles={(id, slots) => <StreamingBubble runId={id} slots={slots} />}
             initialRect={RECT}
           />
         </section>
@@ -948,7 +948,7 @@ describe("버블·승인의 소속(판정 R3′)", () => {
             conversationId={CH}
             threadRootId={ROOT.id}
             bubbleRunIds={threadRuns}
-            bubbles={(id) => <StreamingBubble runId={id} />}
+            bubbles={(id, slots) => <StreamingBubble runId={id} slots={slots} />}
             initialRect={RECT}
           />
         </section>
