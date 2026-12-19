@@ -2,6 +2,7 @@ import { type QueryClient, type QueryKey, useMutation, useQueryClient } from "@t
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { api } from "@/api/http";
+import { registerSessionReset } from "@/app/session";
 
 // 사람마다 한 벌인 배치(사이드바 개인 섹션·세션 그룹)의 저장 — 바꾸면 낙관적으로 그리고 PUT, 실패면 되돌리고 토스트. 다른 탭·기기의
 // 저장은 wire 로 온다(`receive`)
@@ -52,7 +53,9 @@ export function createLayoutSync<L>(opts: {
   failedText: string;
   toastId: string;
 }): LayoutSync<L> {
-  const states = new WeakMap<QueryClient, SaveState<L>>();
+  let states = new WeakMap<QueryClient, SaveState<L>>();
+  // 세션이 끝나면 줄 서 있던 저장은 나가지도 끝나지도 않고 버려진다 — 그 저장이 건 `holds` 가 다음 로그인의 배치를 막지 않게
+  registerSessionReset(() => (states = new WeakMap()));
   function stateOf(qc: QueryClient): SaveState<L> {
     let s = states.get(qc);
     if (!s) {
@@ -70,7 +73,8 @@ export function createLayoutSync<L>(opts: {
       if (released) return;
       released = true;
       s.holds -= 1;
-      if (s.holds > 0) return;
+      // 끝난 세션의 것이면 그리지 않는다 — 다음 세션의 배치를 덮지 않게
+      if (s.holds > 0 || s !== stateOf(qc)) return;
       if (s.buffered) {
         opts.write(qc, s.buffered);
         s.buffered = undefined;
@@ -123,18 +127,18 @@ export function createLayoutSync<L>(opts: {
         void qc.cancelQueries({ queryKey: opts.queryKey });
         opts.write(qc, layout);
         s.seq += 1;
-        return { release, seq: s.seq };
+        return { release, seq: s.seq, state: s };
       },
       onSuccess: (body, _layout, ctx) => {
-        const s = stateOf(qc);
+        const s = ctx.state;
         const saved = opts.parse(body);
         s.confirmed = saved;
-        if (ctx.seq === s.seq) opts.write(qc, saved);
+        if (ctx.seq === s.seq && s === stateOf(qc)) opts.write(qc, saved);
       },
       onError: (_e, _layout, ctx) => {
         const s = stateOf(qc);
         // 뒤에 보낸 저장이 있으면 그것이 이 바꿈까지 싣고 간다 — 그 결과를 기다린다
-        if (ctx && ctx.seq === s.seq && s.confirmed) opts.write(qc, s.confirmed);
+        if (ctx?.state === s && ctx.seq === s.seq && s.confirmed) opts.write(qc, s.confirmed);
         toast.error(opts.failedText, { id: opts.toastId });
       },
       onSettled: (_d, _e, _layout, ctx) => ctx?.release(),

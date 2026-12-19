@@ -4,6 +4,7 @@ import { createElement, type ReactNode } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
+import { resetClientState } from "@/app/session";
 import { json } from "../../../test/shellApi";
 import { createLayoutSync } from "./layoutSync";
 
@@ -180,6 +181,44 @@ describe("createLayoutSync", () => {
     await waitFor(() => expect(calls).toHaveLength(3));
     expect(calls[2]?.body.v).toBe("0123");
   });
+
+  it("줄 선 저장이 남은 채 세션이 끝나도 — 다시 로그인하면 다른 탭의 배치를 그린다", async () => {
+    const a = syncOf("a");
+    seed("a", "0");
+    const { result, unmount } = renderHook(() => a.useUpdate(), { wrapper });
+    for (const n of ["1", "2", "3"]) act(() => result.current((l) => ({ v: l.v + n })));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    unmount();
+    act(() => resetClientState(qc));
+    await ok(calls[0] as Call);
+    expect(calls).toHaveLength(1);
+    seed("a", "새 세션");
+    act(() => a.receive(qc, { v: "다른 탭" }));
+    expect(shown("a")).toBe("다른 탭");
+  });
+
+  it.each([
+    ["성공", ok],
+    ["실패", fail],
+  ])(
+    "앞 세션에서 나간 저장이 다시 로그인한 뒤 늦게 끝나도(%s) 새 세션의 배치를 덮지 않는다",
+    async (_name, late) => {
+      const a = syncOf("a");
+      seed("a", "0");
+      const before = renderHook(() => a.useUpdate(), { wrapper });
+      const old = await save(before.result.current, "앞 세션의 저장");
+      act(() => a.receive(qc, { v: "앞 세션의 다른 탭" }));
+      before.unmount();
+      act(() => resetClientState(qc));
+      seed("a", "새 세션");
+      const after = renderHook(() => a.useUpdate(), { wrapper });
+      const put = await save(after.result.current, "새 저장");
+      await late(old);
+      expect(shown("a")).toBe("새 저장");
+      await ok(put);
+      expect(shown("a")).toBe("새 저장");
+    },
+  );
 
   it("배치를 못 받았거나 바뀐 것이 없으면 저장하지 않는다", () => {
     const a = syncOf("a");
