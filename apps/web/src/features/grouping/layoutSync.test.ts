@@ -163,6 +163,24 @@ describe("createLayoutSync", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
+  it("뒤 저장의 메아리가 응답보다 늦어도 — 앞 저장의 메아리로 되돌아가지 않고 다음 저장이 앞 변경을 싣는다", async () => {
+    const a = syncOf("a");
+    seed("a", "0");
+    const { result } = renderHook(() => a.useUpdate(), { wrapper });
+    const add = (n: string) => act(() => result.current((l) => ({ v: l.v + n })));
+    add("1");
+    add("2");
+    await waitFor(() => expect(calls).toHaveLength(1));
+    act(() => a.receive(qc, { v: "01" }));
+    await ok(calls[0] as Call);
+    await waitFor(() => expect(calls).toHaveLength(2));
+    await ok(calls[1] as Call);
+    expect(shown("a")).toBe("012");
+    add("3");
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[2]?.body.v).toBe("0123");
+  });
+
   it("배치를 못 받았거나 바뀐 것이 없으면 저장하지 않는다", () => {
     const a = syncOf("a");
     const { result } = renderHook(() => a.useUpdate(), { wrapper });

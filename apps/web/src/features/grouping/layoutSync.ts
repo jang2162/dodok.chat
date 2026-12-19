@@ -109,7 +109,11 @@ export function createLayoutSync<L>(opts: {
       mutationKey: opts.queryKey,
       // 한 배치의 저장은 하나씩 나간다 — 본문이 배치 전체라, 나란히 나가 순서가 뒤집히면 마지막 변경이 조용히 사라진다
       scope: { id: JSON.stringify(opts.queryKey) },
-      mutationFn: (layout: L) => api<unknown>("PUT", opts.path, layout),
+      mutationFn: (layout: L) => {
+        // 여기까지 받아 둔 배치(앞 저장의 메아리도)는 이 저장이 덮는다 — 남겨 두면 끝난 뒤 그려져 한 단계 되돌아간다
+        stateOf(qc).buffered = undefined;
+        return api<unknown>("PUT", opts.path, layout);
+      },
       onMutate: (layout) => {
         const s = stateOf(qc);
         // 저장 중인 것이 없으면 지금 그리는 배치가 곧 서버의 배치다
