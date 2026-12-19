@@ -1312,7 +1312,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
       return el && (el.querySelector("button")?.getAttribute("aria-label") ?? "");
     });
 
-  it("오른쪽은 DM·멘션·설정 아이콘 단추 — title 이 있고, 쓸 수 없는 자리는 비워 열을 맞춘다", async () => {
+  it("오른쪽은 DM·멘션·설정 아이콘 단추 — 올리면 무엇인지 뜨고, 쓸 수 없는 자리는 비워 열을 맞춘다", async () => {
     const off = registerComposer({ channelId: CH, conversationId: CONV }, { mention: () => true });
     onTestFinished(off);
     await renderParticipants({ dev: { dmAccess: "off" } });
@@ -1321,9 +1321,16 @@ describe("참여자 단추 [UI 시안 03]", () => {
     expect(slotsOf(rowOf(list, "미아"))).toEqual(["@mia DM 보내기", "@mia 멘션", ""]);
     expect(slotsOf(rowOf(list, DEV.name))).toEqual(["", "@dev 멘션", ""]);
     expect(slotsOf(rowOf(list, "코더"))).toEqual(["@coder DM 보내기", "@coder 멘션", "@coder 설정"]);
-    for (const name of ["@mia 멘션", "@coder 설정", "@mia DM 보내기"]) {
+    const user = userEvent.setup();
+    for (const [name, tooltip] of [
+      ["@mia 멘션", "멘션"],
+      ["@coder 설정", "이 세션 설정"],
+      ["@mia DM 보내기", "DM 보내기"],
+    ] as const) {
       const button = within(list).getByRole("button", { name });
-      expect(button.title).not.toBe("");
+      await user.hover(button);
+      expect(await screen.findByRole("tooltip")).toHaveTextContent(tooltip);
+      await user.unhover(button);
       expect(button).toHaveTextContent(/^$/);
       expect(button).toHaveClass("size-7");
     }
