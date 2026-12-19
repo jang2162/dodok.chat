@@ -27,7 +27,7 @@
 
 - 접힌 묶음 줄에서 키보드로 「이번만 허용」을 누름 → 초점이 `body` 로 떨어지지 않고 결과 글에 남는다 (Task 3).
 - 좁은 화면에서 작성기가 펼쳐진 채 보내기·첨부를 터치함 → 초점이 빠지며 작성기가 접혀 단추가 손가락 밑에서 달아나지 않는다 (Task 6).
-- 외부 그림 주소를 숨긴 Mermaid 원문 → 요청이 나가지 않고 코드로 보인다 (Task 8).
+- 외부 그림 주소를 숨긴 Mermaid 원문 → 어느 브라우저에서도 요청이 나가지 않는다 (Task 8).
 - 실패하거나 거절된 `Edit` → 「수정 실패」이고 `+N −N` 이 없어 바뀐 것처럼 읽히지 않는다 (Task 5).
 - 사람 DM 을 여는 중 다시 누르거나 열기가 실패함 → 요청은 한 번, 목록은 열린 채 사유가 뜬다 (Task 10).
 
@@ -298,6 +298,8 @@ export function useComposerFold(input: { narrow: boolean; busy: boolean }): {
 
 ### Task 8: Mermaid
 
+> **바뀐 것(리뷰 뒤).** 원문을 거르는 `isUnsafeMermaid` 목록은 우회 8개가 빌드본에서 요청을 내어 버렸다. 스펙 4.4 대로 meta CSP 를 건 iframe 안에서 그린다. 아래 Interfaces·Step 2·Step 4·Step 6 가운데 거르는 목록에 관한 부분은 **Step 9** 가 대신한다.
+
 **Files:**
 - Create: `apps/web/src/features/messages/mermaid.ts`, `apps/web/src/features/messages/MermaidBlock.tsx`
 - Modify: `apps/web/src/features/messages/MessageBody.tsx`(`PLUGINS_WITH_CODE` 에 `renderers`), `apps/web/vite.config.ts`(조각 이름·`globIgnores`), `apps/web/src/styles.css`(64rem 규칙에 추가), `apps/web/package.json`·`pnpm-lock.yaml`(`mermaid` `11.17.2` 정확 핀)
@@ -330,6 +332,10 @@ export function MermaidBlock(props: CustomRendererProps & { render?: MermaidRend
 - [ ] **Step 6: 브라우저** — 빌드본, 라이트·다크, 390px. Playwright 요청 기록으로 위 위험한 원문 넷을 열어도 `x.test` 로 나가는 요청이 0, CSP 위반 0.
 - [ ] **Step 7:** `pnpm -F @dodok/web test` → PASS(실행 수 기록), `pnpm typecheck`
 - [ ] **Step 8:** 커밋 `feat(web): render mermaid diagrams as isolated images`
+- [ ] **Step 9: 그리는 자리를 가둔다**
+  - 관문: 거르는 목록 없이, 실제 CSP 가 붙은 빌드본에서 리뷰의 우회 원문 8개와 목록이 막던 원문 전부를 열어 바깥 요청 0·같은 출처 요청은 Mermaid 조각뿐. Chromium·WebKit·Firefox 모두. 한 브라우저라도 새면 Mermaid 를 이번 범위에서 뺀다.
+  - 그릴 수 있는가는 길이만 본다: 8,000자, mindmap 은 빈 줄을 뺀 100줄. 머리 설정과 `%%{init}%%` 가 있는 보통 다이어그램은 그려진다.
+  - 10초 안에 끝나지 않거나 틀이 깨지면 틀을 버리고, 다음 그림은 새 틀에서 그린다.
 
 ### Task 9: 글 복사
 
