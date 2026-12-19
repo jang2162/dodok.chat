@@ -5,6 +5,8 @@ import { Button } from "@/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/ui/dialog";
 
 export type ViewerImage = {
+  /** 열려 있는 동안 목록이 줄 수 있으면 준다 — 자리(index) 대신 이 값으로 보던 이미지를 따라가고, 그것이 빠지면 닫는다 */
+  id?: string;
   src: string;
   name: string;
   /** 원본 내려받기(`?download=1`) — 자기 서버 첨부만. https 이미지는 없다 */
@@ -20,6 +22,8 @@ type Props = {
   onClose: () => void;
   /** 닫은 뒤 초점을 돌려줄 요소 — 연 이미지 버튼(스펙 6.4) */
   trigger?: HTMLElement | null;
+  /** 닫을 때 `trigger` 가 화면에 없고 초점이 body 로 떨어졌으면 부른다 — 부르는 쪽이 초점 둘 곳을 정한다 */
+  onTriggerGone?: () => void;
 };
 
 /**
@@ -28,7 +32,7 @@ type Props = {
  * 누른 버튼의 초점을 body 로 빼서 ←/→ 가 `DialogContent` 에 닿지 않는다. Esc·바깥 누르기·닫기로 닫고 초점은 연 버튼으로 돌아간다 —
  * `DialogTrigger` 없이 열기 때문에 Radix 기본 복귀가 갈 곳이 없어 `onCloseAutoFocus` 에서 직접 돌려준다
  */
-export function ImageViewer({ images, index, onIndexChange, onClose, trigger }: Props) {
+export function ImageViewer({ images, index, onIndexChange, onClose, trigger, onTriggerGone }: Props) {
   const image = images[index];
   if (!image) return null;
   const name = displayAttachmentName(image.name);
@@ -49,7 +53,8 @@ export function ImageViewer({ images, index, onIndexChange, onClose, trigger }: 
         onKeyDown={onKeyDown}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          trigger?.focus();
+          if (trigger?.isConnected) trigger.focus();
+          else if (document.activeElement === document.body) onTriggerGone?.();
         }}
         className="flex h-[calc(100dvh-2rem)] flex-col gap-3 border-none bg-black/90 p-3 text-white sm:max-w-[calc(100%-2rem)]"
       >
@@ -136,25 +141,38 @@ export function ImageViewer({ images, index, onIndexChange, onClose, trigger }: 
   );
 }
 
-/** 크게 보기 상태 — 연 버튼을 쥐고 있다가 닫을 때 돌려준다. 메시지 첨부·media 블록이 같이 쓴다 */
-export function useImageViewer(images: readonly ViewerImage[]): {
+/** 크게 보기 상태 — 연 버튼을 쥐고 있다가 닫을 때 돌려준다. 메시지 첨부·media 블록·파일함·작성기 칩이 같이 쓴다 */
+export function useImageViewer(
+  images: readonly ViewerImage[],
+  { onTriggerGone }: Pick<Props, "onTriggerGone"> = {},
+): {
   open: (index: number, trigger: HTMLElement) => void;
   viewer: ReactNode;
 } {
-  const [index, setIndex] = useState<number | null>(null);
+  const [shown, setShown] = useState<{ index: number; id: string | undefined } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
-  const open = useCallback((i: number, el: HTMLElement) => {
-    trigger.current = el;
-    setIndex(i);
-  }, []);
+  const latest = useRef(images);
+  latest.current = images;
+  const show = useCallback((i: number) => setShown({ index: i, id: latest.current[i]?.id }), []);
+  const open = useCallback(
+    (i: number, el: HTMLElement) => {
+      trigger.current = el;
+      show(i);
+    },
+    [show],
+  );
+  const index = shown?.id === undefined ? shown?.index : images.findIndex((im) => im.id === shown.id);
+  // 보던 이미지가 빠졌다 — 창만 걷고 상태를 남기면 그 이미지가 돌아올 때 저절로 열린다
+  if (index === -1) setShown(null);
   const viewer =
-    index === null ? null : (
+    index === undefined || index === -1 ? null : (
       <ImageViewer
         images={images}
         index={index}
-        onIndexChange={setIndex}
-        onClose={() => setIndex(null)}
+        onIndexChange={show}
+        onClose={() => setShown(null)}
         trigger={trigger.current}
+        onTriggerGone={onTriggerGone}
       />
     );
   return { open, viewer };
