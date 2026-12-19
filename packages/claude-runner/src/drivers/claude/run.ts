@@ -125,7 +125,7 @@ export function cliEnv(baseEnv: NodeJS.ProcessEnv, configDirOverride?: string): 
 const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
 /**
- * CLI 가 원래 묻지 않고 허용하는 안전 도구(에이전트 명령 C15, 조율자 판정 2026-11-21 — 목록 밖은 묻는다: fail-safe). 앞 열 개는
+ * CLI 가 원래 묻지 않고 허용하는 안전 도구(에이전트 명령 C15, 조율자 판정 — 목록 밖은 묻는다: fail-safe). 앞 열 개는
  * 조율자 목록, Skill 은 번들 CLI 2.1.283 default 모드에서 카드 없이 도는 것을 실측했다(보고서). 새 CLI 도구는 여기 없으므로 카드로
  * 간다 — 번거로움은 받아들인다
  */

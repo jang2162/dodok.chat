@@ -1165,7 +1165,7 @@ describe("startRunnerConnection", () => {
   });
 
   it("앞 런이 run.final 을 낸 뒤 CLI 가 아직 닫히는 중이면 같은 세션의 다음 런은 기다렸다가 돈다 — CONFLICT 가 아니다", async () => {
-    // 운영 사고(2026-12-02) — 서버는 run.final 을 받으면 세션 큐의 다음 런을 곧바로 보낸다. 러너는 final 을 낸 뒤에도 CLI 가
+    // 운영 사고 — 서버는 run.final 을 받으면 세션 큐의 다음 런을 곧바로 보낸다. 러너는 final 을 낸 뒤에도 CLI 가
     // 끝나고 감싸개를 치울 때까지 그 세션을 「도는 중」으로 쥐어, 줄 선 런이 차례로 CONFLICT 로 실패했다
     const { server, fake } = await setup();
     await waitFor(() => server.hellos.length === 1);

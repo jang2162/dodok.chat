@@ -8,7 +8,7 @@ export * from "./remote-update";
 
 /**
  * OpenClaw 플러그인 설치 스크립트(로그인 없음) — 서버 라우트·발급 대화상자의 한 줄 명령·`llms.txt` 가 이 경로 하나를 쓴다
- * (설치 한 줄 명령 스펙 2026-11-02 1절)
+ * (설치 한 줄 명령 스펙 1절)
  */
 export const PLUGIN_INSTALL_SCRIPT_PATH = "/api/v1/setup/plugin-install.sh";
 
