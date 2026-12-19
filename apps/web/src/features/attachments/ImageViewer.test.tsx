@@ -10,8 +10,8 @@ const IMAGES: ViewerImage[] = [
 ];
 
 /** 이미지마다 여는 버튼 하나 — 메시지 첨부·media 블록이 쓰는 방식 그대로 */
-function Harness({ images }: { images: ViewerImage[] }) {
-  const { open, viewer } = useImageViewer(images);
+function Harness({ images, onTriggerGone }: { images: ViewerImage[]; onTriggerGone?: () => void }) {
+  const { open, viewer } = useImageViewer(images, { onTriggerGone });
   return (
     <>
       {images.map((im, i) => (
@@ -142,5 +142,50 @@ describe("ImageViewer — 크게 보기(스펙 6.4)", () => {
     render(<Harness images={IMAGES} />);
     await user.click(screen.getByRole("button", { name: "하나.png 크게 보기" }));
     expect(screen.queryByRole("button", { name: "메시지로 가기" })).toBeNull();
+  });
+});
+
+describe("useImageViewer — 열려 있는 동안 목록이 바뀔 때(id 를 준 이미지)", () => {
+  const [A, B, C] = IMAGES.map((im, i) => ({ ...im, id: `k${i}` })) as [
+    ViewerImage,
+    ViewerImage,
+    ViewerImage,
+  ];
+
+  it("다른 이미지가 빠져도 보던 이미지 그대로 — 순서와 넘기기만 새 목록을 따른다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness images={[A, B, C]} />);
+    await user.click(screen.getByRole("button", { name: "둘.png 크게 보기" }));
+    rerender(<Harness images={[B, C]} />);
+    expect(screen.getByRole("dialog", { name: "둘.png" })).toHaveAccessibleDescription("1 / 2");
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("dialog", { name: "셋.png" })).toHaveAccessibleDescription("2 / 2");
+    // 넘겨서 온 이미지도 같다
+    rerender(<Harness images={[C]} />);
+    expect(screen.getByRole("dialog", { name: "셋.png" })).toHaveAccessibleDescription("1 / 1");
+  });
+
+  it("보던 이미지가 빠지면 닫힌다 — 같은 이미지가 돌아와도 저절로 열리지 않는다", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness images={[A, B]} />);
+    await user.click(screen.getByRole("button", { name: "둘.png 크게 보기" }));
+    rerender(<Harness images={[A]} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rerender(<Harness images={[A, B]} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("연 버튼이 사라진 채 닫히면 onTriggerGone, 남아 있으면 부르지 않고 그 버튼으로", async () => {
+    const user = userEvent.setup();
+    const gone = vi.fn();
+    const { rerender } = render(<Harness images={[A, B]} onTriggerGone={gone} />);
+    const trigger = screen.getByRole("button", { name: "둘.png 크게 보기" });
+    await user.click(trigger);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(gone).not.toHaveBeenCalled();
+    await user.click(trigger);
+    rerender(<Harness images={[A]} onTriggerGone={gone} />);
+    await waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
   });
 });

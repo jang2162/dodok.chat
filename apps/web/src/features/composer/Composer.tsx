@@ -33,7 +33,7 @@ import { registerComposer } from "./insertMention";
 import { mentionSuggestion } from "./MentionList";
 import { AgentCommandSuggestion, type AgentCommandsLookup, commandSuggestion } from "./CommandList";
 import { commandBlock, useAgentCommands } from "./commands";
-import { PendingAttachments } from "./PendingAttachments";
+import { PendingAttachments, usePendingPhotos } from "./PendingAttachments";
 import { onMentionRequest } from "@/features/profile/openProfile";
 import { toBodyMd } from "./serialize";
 import { parseSlash } from "./slash";
@@ -163,6 +163,8 @@ export function Composer({
   const attachments = useComposerAttachments(channelId, String(place.n));
   const fileInput = useRef<HTMLInputElement>(null);
   const attachButton = useRef<HTMLButtonElement>(null);
+  const focusAttach = () => attachButton.current?.focus();
+  const photos = usePendingPhotos(attachments.items, focusAttach);
   const typing = useTyping(channelId, conversationId);
   const agents = useAgents();
   const hintId = useId();
@@ -478,8 +480,9 @@ export function Composer({
       >
         <PendingAttachments
           items={attachments.items}
+          photos={photos}
           onRemove={attachments.remove}
-          onEmptied={() => attachButton.current?.focus()}
+          onEmptied={focusAttach}
         />
         <LinkedMessageCards
           ids={shownLinks}
@@ -598,6 +601,7 @@ export function Composer({
           </Button>
         </div>
       </div>
+      {photos.viewer}
       {blocked && (
         <p id={hintId} className="mt-1 text-xs text-muted-foreground">
           {blocked}

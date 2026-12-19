@@ -1,7 +1,8 @@
 import { displayAttachmentName } from "@dodok/shared";
 import { FileIcon, XIcon } from "lucide-react";
-import { useState, useRef } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { formatSize } from "@/features/attachments/format";
+import { useImageViewer } from "@/features/attachments/ImageViewer";
 import type { ComposerAttachment } from "@/features/attachments/useComposerAttachments";
 import { Button } from "@/ui/button";
 
@@ -12,24 +13,62 @@ export function focusAfterRemove(keys: readonly string[], removed: string): stri
   return keys[i + 1] ?? keys[i - 1] ?? null;
 }
 
+export type PendingPhotos = {
+  has: (key: string) => boolean;
+  /** 브라우저가 그림으로 읽지 못했다 — 그 뒤로 사진이 아니다 */
+  markBroken: (key: string) => void;
+  open: (key: string, trigger: HTMLElement) => void;
+  /** 크게 보기 창 — 작성기 상자 밖에 그린다. 포털이어도 React 이벤트는 그린 자리로 올라와, 상자 안이면 창에 놓은 파일이 첨부된다 */
+  viewer: ReactNode;
+};
+
+/**
+ * 미리보기를 그리는 칩과 그 크게 보기 — 올리는 중이거나 실패했어도 로컬 주소로 연다. `onTriggerGone` 은 연 칩이 없어진 채
+ * 닫혔을 때 초점을 옮긴다
+ */
+export function usePendingPhotos(
+  items: readonly ComposerAttachment[],
+  onTriggerGone: () => void,
+): PendingPhotos {
+  // 칩 키는 다시 쓰이지 않아 빠진 칩의 키가 남아도 해가 없다
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  const photos = items.flatMap(({ key, name, previewUrl, attachment }) =>
+    previewUrl !== undefined && !broken.has(key) && (attachment?.kind ?? "image") === "image"
+      ? [{ id: key, src: previewUrl, name }]
+      : [],
+  );
+  const { open, viewer } = useImageViewer(photos, { onTriggerGone });
+  return {
+    has: (key) => photos.some((p) => p.id === key),
+    markBroken: (key) => setBroken((b) => new Set(b).add(key)),
+    open: (key, trigger) =>
+      open(
+        photos.findIndex((p) => p.id === key),
+        trigger,
+      ),
+    viewer,
+  };
+}
+
 /**
  * 작성기 위 첨부 칩(스펙 6.1·파일함 스펙 6장) — 사진은 로컬 미리보기·이름, 그 밖은 파일 아이콘·이름·크기. 올리는 중이면 진행 막대,
- * 오류면 빨간 이유, 빼기 버튼. 형식만 사진인 파일(.png 이름의 HTML)은 미리보기가 깨지거나 서버가 file 로 판별하면 파일 칩으로 그린다.
+ * 오류면 빨간 이유, 빼기 버튼. 사진은 그림과 이름이 한 단추(크게 보기)다. 형식만 사진인 파일(.png 이름의 HTML)은 미리보기가
+ * 깨지거나 서버가 file 로 판별하면 파일 칩으로 그린다.
  * 빼기 버튼으로 뺄 때만 초점을 옆 칩의 빼기 버튼으로, 칩이 다 빠지면 onEmptied 로 넘긴다 — 누른 버튼이 사라져도 body 로 떨어지지 않게.
  * 비었으면 아무것도 그리지 않는다
  */
 export function PendingAttachments({
   items,
+  photos,
   onRemove,
   onEmptied,
 }: {
   items: readonly ComposerAttachment[];
+  photos: PendingPhotos;
   onRemove: (key: string) => void;
   onEmptied: () => void;
 }) {
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  // 미리보기가 깨진 칩 — 칩 키는 다시 쓰이지 않아 빠진 칩의 키가 남아도 해가 없다
-  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
   if (items.length === 0) return null;
   const removeAndMoveFocus = (key: string) => {
     const next = focusAfterRemove(
@@ -50,35 +89,45 @@ export function PendingAttachments({
             data-status={item.status}
             className="flex w-52 max-w-full items-center gap-2 rounded-md border border-input bg-background p-1.5"
           >
-            <ChipThumb
-              item={item}
-              onBroken={() => setBroken((b) => new Set(b).add(item.key))}
-              broken={broken.has(item.key)}
-            />
-            <div className="min-w-0 flex-1 text-xs">
-              <p className="truncate" title={name}>
-                {name}
-              </p>
-              {!showsPreview(item, broken.has(item.key)) && item.status !== "error" && (
-                <p className="text-muted-foreground">{formatSize(item.size)}</p>
-              )}
-              {item.status === "uploading" && (
-                <div
-                  role="progressbar"
-                  aria-valuenow={Math.round(item.progress * 100)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={`${name} 올리는 중`}
-                  className="mt-1 h-1 overflow-hidden rounded-full bg-muted"
+            {photos.has(item.key) ? (
+              // 단추가 두 줄을 다 차지하고 상태는 이름 아랫줄에 겹쳐 놓는다 — 단추 안에 넣으면 진행 막대·오류가 접근 이름에 묻힌다
+              <div className="grid min-w-0 flex-1 grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2 text-xs">
+                <button
+                  type="button"
+                  aria-label={`${name} 크게 보기`}
+                  onClick={(e) => photos.open(item.key, e.currentTarget)}
+                  className="col-span-2 col-start-1 row-span-2 row-start-1 grid grid-cols-subgrid grid-rows-subgrid rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <div
-                    className="h-full bg-primary transition-[width]"
-                    style={{ width: `${item.progress * 100}%` }}
+                  <img
+                    src={item.previewUrl}
+                    alt=""
+                    onError={() => photos.markBroken(item.key)}
+                    className="row-span-2 size-10 self-center rounded object-cover"
                   />
+                  <span className="self-end truncate" title={name}>
+                    {name}
+                  </span>
+                </button>
+                <div className="pointer-events-none col-start-2 row-start-2">
+                  <ChipStatus item={item} name={name} />
                 </div>
-              )}
-              {item.status === "error" && <p className="mt-0.5 text-destructive">{item.error}</p>}
-            </div>
+              </div>
+            ) : (
+              <>
+                <span className="flex size-10 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground">
+                  <FileIcon data-icon="file" aria-hidden className="size-5" />
+                </span>
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="truncate" title={name}>
+                    {name}
+                  </p>
+                  {item.status !== "error" && (
+                    <p className="text-muted-foreground">{formatSize(item.size)}</p>
+                  )}
+                  <ChipStatus item={item} name={name} />
+                </div>
+              </>
+            )}
             <Button
               type="button"
               size="icon-xs"
@@ -99,32 +148,20 @@ export function PendingAttachments({
   );
 }
 
-/** 미리보기를 그리는가 — 로컬 미리보기가 있고, 깨지지 않았고, 서버가 사진이 아니라고 하지 않았을 때 */
-function showsPreview(item: ComposerAttachment, broken: boolean): boolean {
-  return item.previewUrl !== undefined && !broken && (item.attachment?.kind ?? "image") === "image";
-}
-
-function ChipThumb({
-  item,
-  broken,
-  onBroken,
-}: {
-  item: ComposerAttachment;
-  broken: boolean;
-  onBroken: () => void;
-}) {
-  if (showsPreview(item, broken))
-    return (
-      <img
-        src={item.previewUrl}
-        alt=""
-        onError={onBroken}
-        className="size-10 shrink-0 rounded object-cover"
-      />
-    );
+/** 올리는 중이면 진행 막대, 오류면 이유 */
+function ChipStatus({ item, name }: { item: ComposerAttachment; name: string }) {
+  if (item.status === "error") return <p className="mt-0.5 text-destructive">{item.error}</p>;
+  if (item.status !== "uploading") return null;
   return (
-    <span className="flex size-10 shrink-0 items-center justify-center rounded bg-muted text-muted-foreground">
-      <FileIcon data-icon="file" aria-hidden className="size-5" />
-    </span>
+    <div
+      role="progressbar"
+      aria-valuenow={Math.round(item.progress * 100)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={`${name} 올리는 중`}
+      className="mt-1 h-1 overflow-hidden rounded-full bg-muted"
+    >
+      <div className="h-full bg-primary transition-[width]" style={{ width: `${item.progress * 100}%` }} />
+    </div>
   );
 }
