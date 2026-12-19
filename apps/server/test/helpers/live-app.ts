@@ -21,7 +21,7 @@ import {
   startFakeGateway,
 } from "../fakes/fake-gateway";
 import { type FakePlugin, startFakePlugin } from "../fakes/fake-plugin";
-import { login, noExternalPush } from "./app";
+import { login, noExternalPush, plentyOfDisk } from "./app";
 import { testEnv } from "./env";
 import { openclawOf } from "./openclaw";
 
@@ -132,6 +132,8 @@ export async function bootLiveApp(opts: LiveAppOptions = {}): Promise<LiveApp> {
         ...opts.deps,
         latestRunner: opts.deps?.latestRunner ?? createLatestRunnerVersion({ fixed: null }),
         pushSend: opts.deps?.pushSend ?? noExternalPush,
+        // 실제 디스크를 재면 여유가 5% 아래인 머신에서 disk_low 사건이 끼어든다
+        statfs: opts.deps?.statfs ?? plentyOfDisk,
         ...(opts.timeouts === undefined ? {} : { timeouts: { ...opts.deps?.timeouts, ...opts.timeouts } }),
       },
     );

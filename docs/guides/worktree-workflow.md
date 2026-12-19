@@ -67,9 +67,11 @@ IDE, 실행 중인 `pnpm dev`(Vite 개발 서버·서버 프로세스), 다른 �
 상황이 되거나, 빌드·테스트를 반복해 돌리게 되면 거기서 멈춘다.** 그대로 밀고 나가지 않고 워크트리로 옮겨 이어간다.
 
 ```bash
-git stash                                                # 최상위를 원래대로 되돌린다
+git stash push -u -m 'feat-x 로 옮김' -- <내가 고친 파일>...   # 경로 없는 git stash 는 다른 에이전트의 변경까지 옮긴다
 git worktree add -b feat/x .worktrees/dodok.chat/feat-x
-(cd .worktrees/dodok.chat/feat-x && git stash pop)       # 워크트리에서 이어서 작업
+cd .worktrees/dodok.chat/feat-x
+git stash list                                           # stash 는 모든 워크트리가 함께 쓴다 — 위 메시지가 붙은 번호를 찾는다
+git stash pop 'stash@{<번호>}'                           # 워크트리에서 이어서 작업
 ```
 
 ## 전체 흐름

@@ -876,6 +876,8 @@ describe("세션 프로세스 — 스스로 연 턴·한 번에 한 턴·끄기(
     const fake = createFakeSdk();
     const hooks = hooksSpy(followupOk());
     const { start, driver } = runner(fake, hooks);
+    let releaseFollowup = () => {};
+    const aborted = new Promise<void>((resolve) => (releaseFollowup = resolve));
     fake.script(
       script.init(),
       ...shellStarted(),
@@ -885,7 +887,7 @@ describe("세션 프로세스 — 스스로 연 턴·한 번에 한 턴·끄기(
       script.taskNotification("b1", "completed"),
       script.tasksChanged([{ task_id: "b2", task_type: "local_bash", description: "pnpm dev" }]),
       script.init(),
-      { sleep: 80 },
+      { waitFor: aborted },
       ...script.textTurn("msg_f", ["b1 끝"]),
       { waitInput: true },
     );
@@ -895,6 +897,7 @@ describe("세션 프로세스 — 스스로 연 턴·한 번에 한 턴·끄기(
     await new Promise((r) => setTimeout(r, 10));
     second.controller.abort();
     await second.done;
+    releaseFollowup();
     expect(finals(second.emitted)).toMatchObject([{ final: { text: "", stopReason: "aborted" } }]);
     await until(() => finals(hooks.followupRuns.get(FOLLOW)?.emitted ?? []).length === 1);
     expect(fake.calls[0]!.prompts).toHaveLength(1);

@@ -7,10 +7,8 @@
 ## npm 쪽 사전 준비 (사람 몫, 한 번)
 
 1. **npm 조직 `dodok`** — npmjs.com 에서 조직 `dodok` 을 만든다(무료 조직, 공개 패키지). 스코프 `@dodok` 은 이 조직이 쥔다 — 없으면 첫 publish 가 `404 Not Found - PUT https://registry.npmjs.org/@dodok%2frunner` 나 `E403` 로 실패한다.
-2. **인증 — 둘 중 하나.**
-   - **trusted publisher(권함)** — 패키지가 한 번 올라간 뒤 npmjs.com 의 `@dodok/runner` → Settings → Trusted Publisher 에 GitHub Actions 로 저장소 `jang2162/dodok.chat`, 워크플로 파일 `runner-publish.yml` 을 등록한다(environment 는 비운다 — 워크플로가 쓰지 않는다). 그러면 워크플로의 OIDC 토큰(`id-token: write`)으로 올라가고 시크릿이 필요 없다. 등록한 뒤에는 `NPM_TOKEN` 시크릿을 지워도 된다. 패키지가 아직 없으면 등록할 자리가 없으니 첫 판은 아래 토큰으로 올린다.
-   - **`NPM_TOKEN` 시크릿** — npmjs.com 에서 `@dodok` 스코프에 쓰기 권한이 있는 granular access token 을 만들고(2FA 를 우회하는 「Bypass 2FA」를 켜야 CI 에서 OTP 없이 올라간다), GitHub 저장소 Settings → Secrets and variables → Actions 에 `NPM_TOKEN` 으로 넣는다. 워크플로가 `NODE_AUTH_TOKEN` 으로 넘긴다.
-3. 저장소가 **공개**여야 provenance 가 붙는다. provenance 는 워크플로의 `pnpm publish --provenance` 플래그가 건다 — pnpm 11 은 `package.json` 의 `publishConfig.provenance` 를 읽지 않는다(그 칸은 `npm publish` 로 올릴 때를 위한 것). 비공개 저장소면 publish 가 provenance 에서 실패한다 — 그때는 워크플로의 `--provenance` 와 `publishConfig.provenance` 를 함께 빼는 결정을 먼저 한다.
+2. **인증 — trusted publisher 하나.** npmjs.com 의 `@dodok/runner` → Settings → Trusted Publisher 에 GitHub Actions 로 저장소 `jang2162/dodok.chat`, 워크플로 파일 `runner-publish.yml` 을 등록한다(environment 는 비운다 — 워크플로가 쓰지 않는다). 워크플로의 게시 잡이 OIDC 토큰(`id-token: write`)으로 올리므로 npm 토큰 시크릿을 두지 않는다. **워크플로 파일 이름을 바꾸면 다시 등록한다.** 패키지가 아직 없으면 등록할 자리가 없으니 첫 판만 사람이 로컬에서 `npm login` 뒤 올린다.
+3. 저장소가 **공개**여야 provenance 가 붙는다. provenance 는 워크플로의 `npm publish --provenance` 플래그가 건다. 비공개 저장소면 publish 가 provenance 에서 실패한다 — 그때는 워크플로의 `--provenance` 와 `publishConfig.provenance` 를 함께 빼는 결정을 먼저 한다.
 
 ## 배포 절차
 
@@ -24,12 +22,17 @@
    git tag runner-v0.2.0
    git push origin runner-v0.2.0
    ```
-4. **CI** — `runner-publish` 워크플로가 돈다: 태그 커밋이 `origin/main` 에 있는지(아니면 실패) → Node·pnpm 판이 `mise.toml` 과 같은지 → 태그가 `runner-v<package.json version>` 과 같은지(다르면 실패) → `pnpm install --frozen-lockfile`(러너와 그 의존 패키지만) → 러너 typecheck·test·build → `pnpm -F @dodok/runner publish`(`prepublishOnly` 가 다시 빌드하고 `scripts/check-pack.mjs` 로 꾸러미를 확인한다).
+4. **CI** — `runner-publish` 워크플로의 잡 셋이 차례로 돈다.
+   - `build`(읽기 권한만) — 태그 커밋이 `origin/main` 에 있는지 → Node·pnpm 판이 `mise.toml` 과 같은지 → 태그가 `runner-v<package.json version>` 과 같은지 → **그 판이 npm 에 이미 있으면 실패**(`scripts/npm-release-check.sh`) → `pnpm install --frozen-lockfile`(러너와 그 의존 패키지만) → typecheck·test → `pack:runner`(빌드하고 `scripts/check-pack.mjs` 로 확인한 뒤 꾸린다).
+   - `publish`(npm 신원만) — `build` 가 만든 tgz 를 다시 빌드하지 않고 `npm publish --provenance` 로 올린다. `0.20.0-beta.1` 같은 prerelease 판은 `--tag next` 로 올라가 `latest` 를 옮기지 않는다.
+   - `release`(GitHub 릴리스 쓰기만) — 아래 「GitHub 릴리스」.
+
+   태그 전에 흐름만 보려면 Actions → runner-publish → **Run workflow** — `build` 만 돌고 끝에서 `npm publish --dry-run` 을 한다(올리지 않는다. 아직 안 낸 판이어야 통과한다).
 5. **확인** — `npm view @dodok/runner version` 이 새 판본이고, npmjs.com 패키지 화면에 provenance 표시가 붙는다. 다른 머신에서 `npm i -g @dodok/runner && dodok-runner --version`. GitHub 의 Releases 에 「@dodok/runner <판본>」이 생겼는지도 본다(아래 「GitHub 릴리스」).
 
 ## GitHub 릴리스
 
-npm 에 올린 뒤 워크플로의 마지막 단계가 같은 태그의 GitHub 릴리스를 만든다. 본문은 `scripts/runner-release-notes.sh <태그>` 가 만든다 — 설치 한 줄, 앞 `runner-v*` 태그부터의 feat·fix 커밋 제목을 「러너」(`packages/claude-runner`·`packages/shared/src/runner` 를 건드린 것)와 「함께 들어간 서버·웹 변경」(앞 20줄, 나머지는 「외 N건」)으로 가르고, 비교 링크를 붙인다. 같은 태그의 릴리스가 이미 있으면 건드리지 않는다.
+npm 에 올린 뒤 워크플로의 마지막 잡이 같은 태그의 GitHub 릴리스를 만든다. 본문은 `scripts/runner-release-notes.sh <태그>` 가 만든다 — 설치 한 줄, 앞 `runner-v*` 태그부터의 feat·fix 커밋 제목을 「러너」(`packages/claude-runner`·`packages/shared/src/runner` 를 건드린 것)와 「함께 들어간 서버·웹 변경」(앞 20줄, 나머지는 「외 N건」)으로 가르고, 비교 링크를 붙인다. 같은 태그의 릴리스가 이미 있으면 건드리지 않는다.
 
 - 사람이 읽을 요약을 더하고 싶으면 워크플로가 끝난 뒤 `gh release edit <태그> --notes-file <파일>` 로 고친다.
 - 워크플로가 릴리스를 만들지 못했거나(0.12.1 까지는 이 단계가 없어 0.6.0~0.13.0 이 빠졌다 — 2026-11-26 에 채움) 손으로 채울 때도 같은 스크립트를 쓴다. 오래된 판부터 만들고, 가장 새 판에만 `--latest` 를 준다.
@@ -46,7 +49,7 @@ npm 에 올린 뒤 워크플로의 마지막 단계가 같은 태그의 GitHub �
 
 - `package.json` 의 `files` — `dist/main.js`(esbuild 단일 번들, `@dodok/shared` 를 품는다)·`README.md`·`LICENSE`(MIT). 테스트·소스·스크립트는 들어가지 않는다.
 - `dependencies` 는 정확 핀 셋(`@anthropic-ai/claude-agent-sdk`·`socket.io-client`·`zod`) — 설치할 때 npm 이 받는다. SDK 는 번들에 넣지 않는다(ADR 0007 2절 라이선스).
-- `devDependencies` 의 `workspace:*`(`@dodok/shared`·`@dodok/runner-adapter`)는 pnpm 이 publish·pack 때 실제 판본(`0.0.0`)으로 바꿔 쓴다. 두 패키지는 npm 에 없지만 devDependencies 라 `npm i -g` 가 받지 않는다.
+- `devDependencies` 의 `workspace:*`(`@dodok/shared`·`@dodok/runner-adapter`)는 pnpm 이 pack 때 실제 판본(`0.0.0`)으로 바꿔 쓴다. 두 패키지는 npm 에 없지만 devDependencies 라 `npm i -g` 가 받지 않는다.
 - pnpm 은 올리는 `package.json` 에서 `scripts` 의 수명주기 스크립트를 빼고 쓴다(manifest obfuscation) — 설치하는 쪽에서 `prepublishOnly` 등이 돌지 않는다.
 
 ## 실패할 때 볼 것
@@ -58,8 +61,8 @@ npm 에 올린 뒤 워크플로의 마지막 단계가 같은 태그의 GitHub �
 | `node … != mise.toml …`·`pnpm … != mise.toml …` | `mise.toml` 핀을 바꾸고 워크플로의 `node-version`(또는 `package.json` 의 `packageManager`)을 함께 안 바꿨다. 둘을 맞춘다 |
 | `ERR_PNPM_OUTDATED_LOCKFILE` | 태그 커밋의 `pnpm-lock.yaml` 이 `package.json` 과 다르다. 로컬에서 `pnpm install` 한 lockfile 을 커밋한다 |
 | `publish 전 확인 실패 — …` | `scripts/check-pack.mjs` 가 걸렀다 — 빠진 파일, shebang 없는 번들, 판본이 다른 번들, `dependencies` 의 `workspace:` |
-| `E404`·`E403`(PUT `@dodok%2frunner`) | 조직 `dodok` 이 없거나, 토큰이 그 스코프에 쓰기 권한이 없거나, trusted publisher 의 저장소·워크플로 파일 이름이 다르다 |
-| `ENEEDAUTH`·`E401` | `NPM_TOKEN` 시크릿이 없고 trusted publisher 도 등록되지 않았다(첫 판) — 위 「npm 쪽 사전 준비」 2 |
-| `EOTP` | 토큰이 2FA 를 우회하지 않는다 — 「Bypass 2FA」를 켠 granular token 으로 바꾸거나 trusted publisher 로 옮긴다 |
+| `E404`·`E403`(PUT `@dodok%2frunner`) | 조직 `dodok` 이 없거나, trusted publisher 의 저장소·워크플로 파일 이름이 다르다 |
+| `ENEEDAUTH`·`E401` | trusted publisher 가 등록되지 않았거나 칸이 틀렸다 — 위 「npm 쪽 사전 준비」 2. 고친 뒤 「Re-run failed jobs」 |
 | provenance 오류(`Unsupported GitHub Actions source repository visibility` 등) | 저장소가 비공개거나 `id-token: write` 가 빠졌다 |
-| `E409`·`cannot publish over the previously published versions` | 그 판본이 이미 올라가 있다. 판본을 올려 새 태그로 다시 |
+| `… 은 이미 npm 에 있다`·`cannot publish over the previously published versions` | 그 판본이 이미 올라가 있다. 판본을 올려 새 태그로 다시. 게시까지 된 실행에서 `release` 잡만 실패했으면 「Re-run failed jobs」(「Re-run all jobs」 는 `build` 에서 이 오류로 멈춘다) |
+| `… 이 npm 에 있는지 확인하지 못했다` | npm 조회가 네트워크 오류 등으로 실패했다. 「Re-run failed jobs」 |

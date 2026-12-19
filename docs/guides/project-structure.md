@@ -40,6 +40,7 @@ dodok.chat/
 │  ├─ orca-worker.sh          # Orca 워커 수명주기 (spawn/attach/wait/status/reap/stop/keep/sync-config)
 │  ├─ check-deploy.sh         # 배포 검사(curl) — `app <origin> [컨테이너]`(정적·폴백·캐시·보안 헤더·백엔드 경로·로그 토큰 가림) ·
 │  │                          # `proxy`(임시 네트워크·Caddy·덮어쓰기로 프록시 꼴 — Secure 쿠키·WebSocket·20 MiB 첨부·XFF 위조, 만든 것은 이름으로 지운다)
+│  ├─ npm-release-check.sh    # npm 게시 워크플로가 올리기 전에 부르는 검사 — `unpublished`(그 판이 npm 에 이미 있나)·`tarball`(이름·판·workspace:)
 │  └─ test/                   # 위 스크립트의 테스트 하네스 + Orca CLI 스텁
 ├─ .claude/
 │  ├─ settings.json           # SessionStart·UserPromptSubmit 훅 등록

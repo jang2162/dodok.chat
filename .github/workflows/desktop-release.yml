@@ -8,7 +8,7 @@
 #   linux   — AppImage
 #   publish — 업데이트 서명 검증(앱에 박힌 공개 키·서명에 적힌 판) → 드래프트 릴리스에 전부 올림 → 올라간 목록 확인 → 공개
 #   updater — 고정 릴리스 desktop-latest 의 latest.json 을 갈아 끼운다(앱의 plugins.updater.endpoints 가 보는 자리).
-#             태그가 겹쳐도 한 줄로 돌고, 이미 더 높은 판을 가리키면 건너뛴다.
+#             태그가 겹쳐도 한 줄로 돌고, 이미 더 높은 판을 가리키거나 prerelease 판이면 건너뛴다.
 #   어느 단계든 실패하면 공개까지 가지 않는다(릴리스가 없거나 드래프트로 남고, latest.json 은 그대로다).
 # 수동 실행(workflow_dispatch): 서명·공증·업데이트 묶음·릴리스 없이 세 플랫폼 설치본만 만들어 워크플로 산출물로 올린다.
 #   비밀이 없어도 된다.
@@ -43,6 +43,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      pubkey: ${{ steps.version.outputs.pubkey }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -70,7 +72,10 @@ jobs:
             echo "::error::태그 $GITHUB_REF_NAME 이 desktop-v$pkg 가 아니다"
             exit 1
           fi
-          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+          case "$pkg" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          # publish 잡은 쓰기 권한이 있어 checkout 하지 않는다 — 서명 확인에 쓸 공개 키를 여기서 넘긴다
+          pubkey=$(node -p 'require("./apps/desktop/src-tauri/tauri.conf.json").plugins.updater.pubkey')
+          { echo "version=$pkg"; echo "prerelease=$prerelease"; echo "pubkey=$pubkey"; } >> "$GITHUB_OUTPUT"
 
       # 빌드(30분 남짓) 전에 빠진 것을 이름으로 알린다. 값은 찍지 않는다
       - name: Check secrets and updater public key
@@ -199,8 +204,8 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           info=$(codesign -dv --verbose=4 "$APP_PATH" 2>&1)
           echo "$info" | grep -E '^(Authority|TeamIdentifier|Identifier|CodeDirectory)'
-          echo "$info" | grep -q '^Authority=Developer ID Application:' || { echo "::error::Developer ID 로 서명되지 않았다"; exit 1; }
-          echo "$info" | grep -qE '^CodeDirectory .*flags=0x[0-9a-f]*\(runtime\)' || { echo "::error::hardened runtime 이 켜지지 않았다"; exit 1; }
+          grep -q '^Authority=Developer ID Application:' <<< "$info" || { echo "::error::Developer ID 로 서명되지 않았다"; exit 1; }
+          grep -qE '^CodeDirectory .*flags=0x[0-9a-f]*\(runtime\)' <<< "$info" || { echo "::error::hardened runtime 이 켜지지 않았다"; exit 1; }
           xcrun stapler validate "$APP_PATH"
           spctl --assess --type execute --verbose=4 "$APP_PATH" 2>&1 | tee "$RUNNER_TEMP/spctl-app.txt"
           grep -q 'source=Notarized Developer ID' "$RUNNER_TEMP/spctl-app.txt" || { echo "::error::공증되지 않았다(공증 자격을 확인한다)"; exit 1; }
@@ -392,11 +397,9 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          persist-credentials: false
-
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24.21.0
@@ -413,13 +416,14 @@ jobs:
       - name: Verify update signatures and write latest.json
         env:
           DIR: ${{ runner.temp }}/release
+          PUBKEY: ${{ needs.version.outputs.pubkey }}
         run: |
           cat > "$RUNNER_TEMP/latest.mjs" <<'EOF'
           import { createHash, createPublicKey, verify } from "node:crypto";
           import { readFileSync, writeFileSync } from "node:fs";
-          const [dir, confPath, version, repo, tag] = process.argv.slice(2);
+          const [dir, pubkey, version, repo, tag] = process.argv.slice(2);
           const b64 = (s) => Buffer.from(s.trim(), "base64");
-          const pubText = b64(JSON.parse(readFileSync(confPath, "utf8")).plugins.updater.pubkey).toString("utf8");
+          const pubText = b64(pubkey).toString("utf8");
           const pubLine = pubText.split("\n").find((l) => l.trim() && !l.startsWith("untrusted comment:")) ?? "";
           const pub = b64(pubLine);
           if (pub.length !== 42 || pub.subarray(0, 2).toString() !== "Ed") throw new Error("plugins.updater.pubkey 가 minisign 공개 키가 아니다");
@@ -461,17 +465,27 @@ jobs:
           };
           writeFileSync(`${dir}/latest.json`, `${JSON.stringify(json, null, 2)}\n`);
           EOF
-          node "$RUNNER_TEMP/latest.mjs" "$DIR" "$APP_DIR/tauri.conf.json" "$VERSION" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+          node "$RUNNER_TEMP/latest.mjs" "$DIR" "$PUBKEY" "$VERSION" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
           cat "$DIR/latest.json"
+          (cd "$DIR" && sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS && cat SHA256SUMS)
           ls -l "$DIR"
 
-      # 드래프트로 전부 올리고, 올라간 목록을 확인한 뒤에만 공개한다. latest.json 은 판 릴리스에도 남긴다(그 판의 기록)
+      # 드래프트로 전부 올리고, 올라간 목록을 확인한 뒤에만 공개한다. latest.json 은 판 릴리스에도 남긴다(그 판의 기록).
+      # 앞 실행이 남긴 드래프트면 이어 올리고, 이미 공개된 릴리스면 멈춘다 — 받은 사람과 파일이 달라지지 않게
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           DIR: ${{ runner.temp }}/release
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --latest=false --title "dodok 데스크톱 $VERSION" --generate-notes "$DIR"/*
+          if draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::$GITHUB_REF_NAME 는 이미 공개됐다 — 판을 올려 새로 낸다"
+              exit 1
+            fi
+            gh release upload "$GITHUB_REF_NAME" --clobber "$DIR"/*
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --latest=false --prerelease="$PRERELEASE" --title "dodok 데스크톱 $VERSION" --generate-notes "$DIR"/*
+          fi
           find "$DIR" -maxdepth 1 -type f -exec basename {} \; | sort > "$RUNNER_TEMP/want.txt"
           gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | sort > "$RUNNER_TEMP/got.txt"
           if ! diff -u "$RUNNER_TEMP/want.txt" "$RUNNER_TEMP/got.txt"; then
@@ -483,10 +497,11 @@ jobs:
   # 앱이 보는 자리. 판 릴리스가 공개된 뒤에만 갈아 끼운다(드래프트의 파일 주소는 밖에서 열리지 않는다).
   # desktop-latest 는 처음 한 번 만들고 태그를 옮기지 않는다 — 바뀌는 것은 그 릴리스의 latest.json 하나다.
   # 잡을 따로 두는 까닭: 두 태그가 겹쳐 돌 때 이 잡만 한 줄로 세우고(concurrency — 기다리던 옛 실행은 새 실행에 밀려 취소될 수
-  # 있다, 판 릴리스는 이미 공개됐으니 이 잡만 다시 돌리면 된다), 실패해도 「Re-run failed jobs」 로 이 잡만 다시 돈다
+  # 있다, 판 릴리스는 이미 공개됐으니 이 잡만 다시 돌리면 된다), 실패해도 「Re-run failed jobs」 로 이 잡만 다시 돈다.
+  # prerelease 판(0.2.0-beta.1 꼴)은 건너뛴다 — 안정판을 쓰는 사람에게 업데이트로 가지 않게
   updater:
     needs: [version, publish]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/desktop-v') && needs.version.outputs.prerelease == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -531,4 +546,5 @@ jobs:
               --notes "설치된 dodok 데스크톱 앱이 업데이트를 확인하는 자리다(latest.json). 설치 파일은 desktop-v* 릴리스에 있다. 지우지 않는다 — docs/guides/desktop-release.md"
           fi
           gh release upload desktop-latest "$RUNNER_TEMP/new/latest.json" --clobber
-          gh release view desktop-latest --json assets --jq '.assets[].name' | grep -qx latest.json
+          names=$(gh release view desktop-latest --json assets --jq '.assets[].name')
+          grep -qx latest.json <<< "$names"
