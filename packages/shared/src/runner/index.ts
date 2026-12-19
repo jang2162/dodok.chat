@@ -164,7 +164,7 @@ export const RunnerOutboundAck = z.union([
 ]);
 export type RunnerOutboundAck = z.infer<typeof RunnerOutboundAck>;
 
-/** canUseTool 이 불렸다(러너 스펙 6장). summary 는 작업 디렉터리 상대 경로만 — 밖이면 `<작업 디렉터리 밖>` */
+/** canUseTool 이 불렸다(러너 스펙 6장). summary 는 작업 디렉터리 상대 경로로 — 밖이면 `<작업 디렉터리 밖>`, 밖 접근 허용을 켠 에이전트면 원문 */
 export const RunnerApprovalRequested = z.object({
   providerApprovalId: z.string().min(1).max(128),
   runId: Id,

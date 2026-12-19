@@ -734,6 +734,7 @@ function bindingFor(spec: ClaudeRunSpec, ctx: RunContext, alwaysAllowed: AlwaysA
         runId: start.deliver.runId,
         sessionKey: start.deliver.sessionKey,
         workdir: spec.workdir,
+        mask: ctx.sink.mask,
         emit: (p) => ctx.sink.requestApproval(p),
         withdraw: (id) => ctx.sink.withdrawApproval(id),
         waitDecision: (id, signal) => ctx.sink.waitDecision(id, signal),
@@ -975,6 +976,7 @@ async function runFollowupTurn(
     runId: run.runId,
     deliver: run.deliver,
     workdir: lastSpec.workdir,
+    allowOutsideWorkdir: lastSpec.allowOutsideWorkdir,
   });
   try {
     const spec: ClaudeRunSpec = {

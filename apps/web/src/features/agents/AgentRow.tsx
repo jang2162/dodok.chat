@@ -411,7 +411,8 @@ function OutsideWorkdirToggle({ agent }: { agent: Agent }) {
         <ReasonHint id={`${id}-reason`} text={reason} />
       ) : (
         <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-          켜면 프로젝트 폴더 밖의 파일도 밖이라는 이유로 묻지 않습니다 — 권한 모드·금지 도구는 그대로입니다
+          켜면 프로젝트 폴더 밖의 파일도 밖이라는 이유로 묻지 않습니다 — 권한 모드·금지 도구는 그대로입니다.
+          그 경로는 답·승인 카드·활동 탭에서 가리지 않아 대화를 보는 사람 모두에게 보입니다
         </p>
       )}
       <FieldError id={`${id}-error`}>{error}</FieldError>

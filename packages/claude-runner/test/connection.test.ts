@@ -777,9 +777,10 @@ describe("startRunnerConnection", () => {
     });
     await waitFor(() => server.hellos.length === 1);
     expect(server.hellos[0]!.programs[0]!.ceiling.allowOutsideWorkdir).toBe(true);
-    fake.script(...script.textTurn("msg_1", ["x"]));
+    fake.script(...script.textTurn("msg_1", ["/etc/hosts"]));
     await sendStart(server.sockets[0]!, runStart({ agent: { allowOutsideWorkdir: true } }));
     await waitFor(() => server.finals.length === 1);
+    expect(server.finals[0]!.text).toBe("/etc/hosts");
     const options = fake.calls[0]!.options;
     expect(options.cwd).toBe(dirs.workdir);
     expect(options.additionalDirectories).toEqual(["/"]);
@@ -787,9 +788,10 @@ describe("startRunnerConnection", () => {
     expect(options.permissionMode).toBe("default");
     expect(options.disallowedTools).toEqual([...RUNNER_DISALLOWED_TOOLS, "WebFetch"]);
     // 꺼진 에이전트(옛 서버는 키를 싣지 않는다)는 옵션이 없다
-    fake.script(...script.textTurn("msg_2", ["y"]));
+    fake.script(...script.textTurn("msg_2", ["/etc/hosts"]));
     await sendStart(server.sockets[0]!, runStart({ runId: "0192f000-0000-7000-8000-0000000000e3" }));
     await waitFor(() => server.finals.length === 2);
+    expect(server.finals[1]!.text).toBe("<작업 디렉터리 밖>");
     expect(fake.calls[1]!.options).not.toHaveProperty("additionalDirectories");
   });
 

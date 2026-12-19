@@ -731,7 +731,12 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         allowedToolsCeiling: programCeiling.allowedToolsCeiling,
       },
     };
-    const sink = createRunSink({ workdir: ceiling.workdir, emit, bridge: bridgeFor(generation) });
+    const sink = createRunSink({
+      workdir: spec.workdir,
+      allowOutsideWorkdir: spec.allowOutsideWorkdir,
+      emit,
+      bridge: bridgeFor(generation),
+    });
     const submitted = scheduler.submit(
       runId,
       // 세션 id 를 프로그램이 짓는 드라이버면 첫 런에는 id 가 없다 — dodok 세션 키로 같은 세션의 겹침을 막는다
@@ -989,12 +994,13 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         return { ok: false, reason: "unknown" };
       }
     },
-    openFollowup({ runId, workdir }) {
+    openFollowup({ runId, workdir, allowOutsideWorkdir }) {
       const controller = new AbortController();
       followups.set(runId, controller);
       if (!socket.connected) controller.abort();
       const sink = createRunSink({
         workdir,
+        allowOutsideWorkdir,
         emit: emitterFor(runId, generation),
         bridge: bridgeFor(generation),
       });

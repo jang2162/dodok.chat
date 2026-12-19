@@ -1136,6 +1136,25 @@ describe("runOnce — dodok post 도구·도구 승인·이미지(태스크 6)",
     expect(finals(emitted)[0]).toMatchObject({ final: { text: "거절돼서 멈춥니다" } });
   });
 
+  it("작업 디렉터리 밖 허용을 켠 런의 승인 카드는 밖 경로를 요약·전체 보기에 그대로 보인다", async () => {
+    const bridge = createFakeBridge();
+    const { fake, ctx } = harness(createFakeSdk(), { bridge });
+    const open = createRunSink({
+      workdir: AGENT.workdir,
+      allowOutsideWorkdir: true,
+      bridge,
+      emit: { event: () => {}, final: () => {}, error: () => {}, session: () => {} },
+    });
+    fake.script(
+      { askPermission: { toolName: "Write", input: { file_path: "/etc/hosts" }, toolUseID: "toolu_01" } },
+      ...script.textTurn("msg_1", ["끝"]),
+    );
+    const done = runOnce(runSpec({ allowOutsideWorkdir: true }), { ...ctx, sink: open });
+    await bridge.decide("toolu_01", { decision: "deny" });
+    await done;
+    expect(bridge.requested[0]).toMatchObject({ summary: "/etc/hosts", args: '{"file_path":"/etc/hosts"}' });
+  });
+
   it("승인을 기다리는 중에 중지되면 approval.withdrawn 하고 final aborted", async () => {
     const { fake, ctx, emitted, bridge, controller } = harness();
     fake.script(

@@ -26,7 +26,12 @@ export type BackgroundHooks = {
   /** CLI 가 작업 알림 뒤 스스로 연 턴 — 서버에 추가 응답 런을 청한다. 끊겨 있거나 답이 없으면 { ok: false, reason: "unknown" } */
   requestFollowup(req: RunnerFollowupRequest): Promise<RunnerFollowupResult>;
   /** 서버가 받아 준 추가 응답 런의 sink·signal */
-  openFollowup(run: { runId: string; deliver: InboundDeliver; workdir: string }): FollowupRun;
+  openFollowup(run: {
+    runId: string;
+    deliver: InboundDeliver;
+    workdir: string;
+    allowOutsideWorkdir?: boolean;
+  }): FollowupRun;
   /** 그 세션의 작업 전체가 바뀌었다(바꿔 끼우는 값) — 연결이 세션마다 묶어 tasks.update 로 낸다 */
   tasksChanged(sessionKey: string, tasks: BackgroundTask[]): void;
   /** 그 세션의 프로세스를 붙들기 시작했다·놓았다 — 스케줄러 자리 하나 */

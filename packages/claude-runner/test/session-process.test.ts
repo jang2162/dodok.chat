@@ -50,7 +50,7 @@ function hooksSpy(followup?: BackgroundHooks["requestFollowup"]): Hooks {
       followups.push(req);
       return followup ? followup(req) : { ok: false, reason: "unknown" };
     },
-    openFollowup: ({ runId, workdir }) => {
+    openFollowup: ({ runId, workdir, allowOutsideWorkdir }) => {
       const entry = {
         emitted: [] as Emitted[],
         controller: new AbortController(),
@@ -60,6 +60,7 @@ function hooksSpy(followup?: BackgroundHooks["requestFollowup"]): Hooks {
       followupRuns.set(runId, entry);
       const sink = createRunSink({
         workdir,
+        allowOutsideWorkdir,
         bridge: entry.bridge,
         emit: {
           event: (event) => entry.emitted.push({ kind: "event", event }),
@@ -643,6 +644,28 @@ describe("세션 프로세스 — 스스로 연 턴·한 번에 한 턴·끄기(
     // 작업이 비어 추가 응답 뒤 닫았다
     expect(call.inputClosed).toBe(true);
     expect(call.prompts).toHaveLength(1);
+  });
+
+  it.each([
+    [true, "/etc/hosts"],
+    [false, "<작업 디렉터리 밖>"],
+  ])("a follow-up run keeps the outside-workdir setting of the last run — %s", async (on, text) => {
+    const fake = createFakeSdk();
+    const hooks = hooksSpy(followupOk());
+    const { start } = runner(fake, hooks);
+    fake.script(
+      script.init(),
+      ...shellStarted(),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      { sleep: 10 },
+      ...shellDone(),
+      script.init(),
+      ...script.textTurn("msg_f", ["/etc/hosts"]),
+      { waitInput: true },
+    );
+    await start(runSpec({ allowOutsideWorkdir: on })).done;
+    await until(() => fake.calls[0]!.finished);
+    expect(finals(hooks.followupRuns.get(FOLLOW)!.emitted)).toMatchObject([{ final: { text } }]);
   });
 
   it("sends control calls of a follow-up turn with the follow-up run id", async () => {

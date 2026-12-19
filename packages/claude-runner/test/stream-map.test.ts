@@ -368,6 +368,25 @@ describe("createPathMasker", () => {
     expect(mask("/home/u/src/repo2/x")).toBe("<작업 디렉터리 밖>");
     expect(mask("~/secret and /etc/passwd")).toBe("<작업 디렉터리 밖> and <작업 디렉터리 밖>");
   });
+  it("명령 치환 `$(…)`·`${…}` 바로 뒤의 `/` 는 경로의 시작이 아니다 — 다른 괄호 뒤는 그대로 가린다", () => {
+    expect(mask("launchctl enable gui/$(id -u)/ai.openclaw.node")).toBe(
+      "launchctl enable gui/$(id -u)/ai.openclaw.node",
+    );
+    expect(mask("ls ${HOME}/x")).toBe("ls ${HOME}/x");
+    expect(mask("launchctl bootstrap gui/$(id -u) ~/Library/a.plist")).toBe(
+      "launchctl bootstrap gui/$(id -u) <작업 디렉터리 밖>",
+    );
+    expect(mask("(참고)/etc/passwd")).toBe("(참고)<작업 디렉터리 밖>");
+  });
+  it("showOutside — 밖 경로는 원문 그대로, 안은 여전히 상대 경로", () => {
+    const open = createPathMasker(["/home/u/src/repo"], { showOutside: true });
+    expect(open("cat /home/u/src/repo/a.ts ~/b /etc/hosts")).toBe("cat a.ts ~/b /etc/hosts");
+    expect(open.path("/Users/me/My Docs/x")).toBe("/Users/me/My Docs/x");
+    expect(open.path("/home/u/src/repo/n b")).toBe("n b");
+    expect(open.json('{"file_path":"/etc/hosts","cwd":"/home/u/src/repo"}')).toBe(
+      '{"file_path":"/etc/hosts","cwd":"."}',
+    );
+  });
   it("URL·상대 경로·나눗셈은 건드리지 않는다", () => {
     expect(mask("https://example.com/a/b")).toBe("https://example.com/a/b");
     expect(mask("./src/a.ts and src/b.ts, 1/2, a / b")).toBe("./src/a.ts and src/b.ts, 1/2, a / b");
@@ -419,6 +438,12 @@ describe("createStreamMapper — 답 글의 호스트 경로 가림(리뷰 I4)",
       }
     }
     expect(items.at(-1)?.event?.type).toBe("TEXT_MESSAGE_END");
+  });
+
+  it("명령 치환이 델타에 걸쳐도 뒤의 `/` 를 경로로 보지 않는다 — 치환이 닫히고 낱말이 끝날 때까지 쥔다", () => {
+    const text = "enable gui/$(id -u)/ai.openclaw.node 실행";
+    expect(textOf(stream(["enable gui/$(id ", "-u)", "/ai.openclaw", ".node 실행"]))).toBe(text);
+    expect(textOf(stream([...text]))).toBe(text);
   });
 
   it("경로로 끝나는 메시지 — 쥔 꼬리를 블록 끝에서 가려 내보낸 뒤 END", () => {

@@ -10,7 +10,7 @@ import { RUN_ID, runStart } from "./helpers/fixtures";
 
 const WORKDIR = "/home/u/src/my-repo";
 
-function harness() {
+function harness(allowOutsideWorkdir?: boolean) {
   const out: Array<[string, unknown]> = [];
   const emit: RunEmitter = {
     event: (e) => void out.push(["event", e]),
@@ -19,7 +19,7 @@ function harness() {
     session: (id) => void out.push(["session", id]),
   };
   const bridge = createFakeBridge();
-  return { out, bridge, sink: createRunSink({ workdir: WORKDIR, emit, bridge }) };
+  return { out, bridge, sink: createRunSink({ workdir: WORKDIR, allowOutsideWorkdir, emit, bridge }) };
 }
 
 describe("createRunSink", () => {
@@ -57,6 +57,19 @@ describe("createRunSink", () => {
         },
       ],
       ["event", { type: "TOOL_CALL_START", runId: RUN_ID, toolCallId: "t", toolCallName: "Read" }],
+    ]);
+  });
+
+  it("작업 디렉터리 밖 허용을 켠 런은 밖 경로를 그대로 낸다 — 안은 상대 경로", () => {
+    const { out, sink } = harness(true);
+    const text = `${WORKDIR}/a.ts 와 /etc/hosts`;
+    sink.event({ type: "TOOL_CALL_RESULT", runId: RUN_ID, toolCallId: "t", content: text });
+    sink.final({ text, stopReason: "end_turn", costKind: "api" });
+    sink.error("INTERNAL", text);
+    expect(out).toEqual([
+      ["event", { type: "TOOL_CALL_RESULT", runId: RUN_ID, toolCallId: "t", content: "a.ts 와 /etc/hosts" }],
+      ["final", { text: "a.ts 와 /etc/hosts", stopReason: "end_turn", costKind: "api" }],
+      ["error", { code: "INTERNAL", message: "a.ts 와 /etc/hosts" }],
     ]);
   });
 

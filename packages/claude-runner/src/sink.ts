@@ -18,7 +18,7 @@ import { createPathMasker, type PathMasker, workdirRoots } from "./mask";
 // sink.mask 를 쓴다. 그와 별도로 sink 는 run.event·run.final·run.error·outbound.post 의 글 칸을 내보내기 직전에 한 번 더
 // 가린다 — 가림은 두 번 해도 같은 글이라(가린 글에는 작업 디렉터리·절대 경로가 남지 않는다) 드라이버가 빠뜨린 칸의 그물이다.
 // 보지 않는 것: control.call 인자(채널 프롬프트 등 사람이 시킨 글이다), 이미지·파일 바이트, approval.requested 의 summary·args —
-// 드라이버가 같은 뿌리(workdirMasker)로 가린 뒤 가운데를 줄인 글이라 다시 가리면 멱등이 깨진다: 생략 표시(끝이 공백) 뒤 상대 경로의
+// 드라이버가 sink.mask 로 가린 뒤 가운데를 줄인 글이라 다시 가리면 멱등이 깨진다: 생략 표시(끝이 공백) 뒤 상대 경로의
 // `/…` 가 절대 경로로 보여 꼬리가 「작업 디렉터리 밖」 표지로 숨거나, 요약이 400자를 넘어 승인 프레임이 버려진다(태스크 2 리뷰 H1)
 
 const ERROR_MESSAGE_MAX = 2000;
@@ -44,7 +44,8 @@ export function abortStopReason(reason: unknown): string {
 export type ApprovalOutcome = Pick<RunnerApprovalResolve, "decision" | "reason">;
 
 /** 작업 디렉터리 경로를 가리는 함수 — 이 런의 sink 와 드라이버의 요약(승인 카드)이 같은 뿌리를 쓴다 */
-export const workdirMasker = (workdir: string): PathMasker => createPathMasker(workdirRoots(workdir));
+export const workdirMasker = (workdir: string, allowOutsideWorkdir = false): PathMasker =>
+  createPathMasker(workdirRoots(workdir), { showOutside: allowOutsideWorkdir });
 
 /** run.* 프레임을 내보내는 길 — 연결이 연결 세대에 묶어 만든다 */
 export type RunEmitter = {
@@ -89,8 +90,14 @@ function maskEvent(event: RunEventBody, mask: PathMasker): RunEventBody | undefi
   }
 }
 
-export function createRunSink(o: { workdir: string; emit: RunEmitter; bridge: RunBridge }): RunSink {
-  const mask = workdirMasker(o.workdir);
+export function createRunSink(o: {
+  workdir: string;
+  /** 이 런의 에이전트가 「작업 디렉터리 밖 접근 허용」을 켰다 — 밖 경로를 가리지 않는다 */
+  allowOutsideWorkdir?: boolean;
+  emit: RunEmitter;
+  bridge: RunBridge;
+}): RunSink {
+  const mask = workdirMasker(o.workdir, o.allowOutsideWorkdir);
   const { emit, bridge } = o;
   return {
     mask,

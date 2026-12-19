@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { RunnerApprovalRequested } from "@dodok/shared";
+import type { PathMasker } from "../../mask";
 import { type ApprovalOutcome, workdirMasker } from "../../sink";
 import type { CanUseTool } from "./sdk";
 
@@ -31,6 +32,8 @@ export type CanUseToolDeps = {
   runId: string;
   sessionKey: string;
   workdir: string;
+  /** 요약·전체 보기의 경로 가림 — 런의 sink.mask. 없으면 작업 디렉터리 밖을 가린다 */
+  mask?: PathMasker;
   emit: (p: RunnerApprovalRequested) => void;
   withdraw: (providerApprovalId: string) => void;
   /** 결정이 오면 풀리고 signal 이 끊기면 거절된다 */
@@ -131,8 +134,12 @@ function revealHidden(text: string): string {
  * 승인 카드의 요약. Bash 는 명령, 파일 도구는 작업 디렉터리 상대 경로, 그 밖은 입력 JSON 200자 — 호스트 경로는 가리고,
  * 숨기는 글자를 보이게 바꾼 뒤(revealHidden), 길면 가운데를 줄인다
  */
-export function summarizeToolInput(toolName: string, input: unknown, workdir: string): string {
-  const mask = workdirMasker(workdir);
+export function summarizeToolInput(
+  toolName: string,
+  input: unknown,
+  workdir: string,
+  mask = workdirMasker(workdir),
+): string {
   const record = input !== null && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const pathKey = FILE_TOOL_PATH_KEY[toolName];
   let summary: string;
@@ -154,8 +161,8 @@ const argsCutMark = (omitted: number): string => ` …(뒤 ${omitted}자 생략)
  * 승인 카드 「전체 보기」의 도구 입력 JSON 전체 — 가림·숨김 글자 드러내기는 요약(summarizeToolInput)과 같은 규칙이다(요약은 가렸는데
  * 전체 보기에서 호스트 경로가 보이면 안 된다). ARGS_MAX(UTF-16)를 넘으면 끝을 자르고 표시를 남긴다 — 앞쪽 요약이 이미 꼬리를 보인다
  */
-export function fullToolArgs(input: unknown, workdir: string): string {
-  const text = revealHidden(workdirMasker(workdir).json(JSON.stringify(input) ?? "null"));
+export function fullToolArgs(input: unknown, workdir: string, mask = workdirMasker(workdir)): string {
+  const text = revealHidden(mask.json(JSON.stringify(input) ?? "null"));
   if (text.length <= ARGS_MAX) return text;
   const head = clip(text, ARGS_MAX - argsCutMark(text.length).length);
   return head + argsCutMark(Array.from(text).length - Array.from(head).length);
@@ -181,8 +188,8 @@ export function createCanUseTool(deps: CanUseToolDeps): CanUseTool {
       sessionKey: deps.sessionKey,
       toolCallId: id,
       toolName: clip(toolName, TOOL_NAME_MAX),
-      summary: summarizeToolInput(toolName, input, deps.workdir),
-      args: fullToolArgs(input, deps.workdir),
+      summary: summarizeToolInput(toolName, input, deps.workdir, deps.mask),
+      args: fullToolArgs(input, deps.workdir, deps.mask),
       canAllowAlways,
     });
     let outcome: ApprovalOutcome;
