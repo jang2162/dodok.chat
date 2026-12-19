@@ -1,4 +1,4 @@
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -42,6 +42,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -119,20 +120,47 @@ describe("createLayoutSync", () => {
     expect(shown("a")).toBe("a3");
   });
 
-  it("앞 저장의 늦은 응답·실패가 뒤 저장의 화면을 덮지 않는다", async () => {
+  it("잇단 저장은 앞 저장이 끝난 뒤 나간다 — 앞 저장의 늦은 응답·실패가 뒤 저장의 화면을 덮지 않는다", async () => {
     const a = syncOf("a");
     seed("a", "0");
     const { result } = renderHook(() => a.useUpdate(), { wrapper });
     const first = await save(result.current, "1");
-    const second = await save(result.current, "2");
+    act(() => result.current(() => ({ v: "2" })));
+    await act(async () => undefined);
+    expect([calls.length, shown("a")]).toEqual([1, "2"]);
     await ok(first);
     expect(shown("a")).toBe("2");
-    const third = await save(result.current, "3");
-    await fail(second);
+    await waitFor(() => expect(calls).toHaveLength(2));
+    act(() => result.current(() => ({ v: "3" })));
+    await act(async () => undefined);
+    expect([calls.length, shown("a")]).toEqual([2, "3"]);
+    await fail(calls[1] as Call);
     expect(shown("a")).toBe("3");
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls.map((c) => c.body.v)).toEqual(["1", "2", "3"]);
     // 마지막 저장이 실패하면 서버가 아는 마지막 배치(첫 저장)로
-    await fail(third);
+    await fail(calls[2] as Call);
     await waitFor(() => expect(shown("a")).toBe("1"));
+  });
+
+  it("오프라인에서 셋을 저장하고 다시 붙으면 — 하나씩 차례로 나가 마지막 것이 서버에 남는다", async () => {
+    const a = syncOf("a");
+    seed("a", "0");
+    const { result } = renderHook(() => a.useUpdate(), { wrapper });
+    act(() => onlineManager.setOnline(false));
+    for (const n of ["1", "2", "3"]) act(() => result.current((l) => ({ v: l.v + n })));
+    await act(async () => undefined);
+    expect([calls.length, shown("a")]).toEqual([0, "0123"]);
+    act(() => onlineManager.setOnline(true));
+    for (const [i, v] of ["01", "012", "0123"].entries()) {
+      await waitFor(() => expect(calls).toHaveLength(i + 1));
+      await act(async () => undefined);
+      expect(calls.map((c) => c.body.v)).toHaveLength(i + 1);
+      expect(calls[i]?.body.v).toBe(v);
+      await ok(calls[i] as Call);
+      expect(shown("a")).toBe("0123");
+    }
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("배치를 못 받았거나 바뀐 것이 없으면 저장하지 않는다", () => {

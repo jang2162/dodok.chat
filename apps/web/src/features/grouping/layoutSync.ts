@@ -73,6 +73,8 @@ export function createLayoutSync<L>(opts: {
     const { mutate } = useMutation({
       // 한 화면이 다른 배치로 바뀔 때(채널을 옮길 때) 필요하다 — 키가 없으면 나가 있는 저장의 콜백이 새 배치의 것으로 바뀐다
       mutationKey: opts.queryKey,
+      // 한 배치의 저장은 하나씩 나간다 — 본문이 배치 전체라, 나란히 나가 순서가 뒤집히면 마지막 변경이 조용히 사라진다
+      scope: { id: JSON.stringify(opts.queryKey) },
       mutationFn: (layout: L) => api<unknown>("PUT", opts.path, layout),
       onMutate: (layout) => {
         const s = stateOf(qc);
