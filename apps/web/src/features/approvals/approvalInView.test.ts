@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { approvalInView } from "./approvalInView";
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { approvalInView, useOffscreenApprovals } from "./approvalInView";
 
 const view = { top: 100, bottom: 700 };
 
@@ -12,5 +13,51 @@ describe("approvalInView", () => {
     ["화면보다 긴 카드의 아래 끝이 보임", { top: -400, bottom: 650 }, true],
   ])("%s", (_, card, expected) => {
     expect(approvalInView(card, view)).toBe(expected);
+  });
+});
+
+describe("useOffscreenApprovals", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  /** 스크롤 영역(0~100)과 카드 하나 — 카드의 자리는 `place` 로 옮긴다 */
+  const setup = () => {
+    const root = document.createElement("div");
+    const card = document.createElement("div");
+    card.dataset.approvalId = "a1";
+    root.append(card);
+    const rect = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
+    root.getBoundingClientRect = () => rect(0, 100);
+    const place = (top: number) => {
+      card.getBoundingClientRect = () => rect(top, top + 50);
+    };
+    const ids = ["a1"];
+    const ref = { current: root };
+    return { place, render: () => renderHook(() => useOffscreenApprovals(ref, ids)) };
+  };
+
+  it("잠깐(새 카드가 재어지고 끝으로 맞춰지는 몇 프레임) 잘린 카드는 알리지 않는다", () => {
+    const { place, render } = setup();
+    place(80);
+    const { result } = render();
+    act(() => void vi.advanceTimersByTime(100));
+    expect(result.current.offscreen).toEqual([]);
+    place(50);
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(result.current.offscreen).toEqual([]);
+  });
+
+  it("줄곧 화면 밖이면 알리고, 들어오면 다음 프레임에 거둔다", () => {
+    const { place, render } = setup();
+    place(80);
+    const { result } = render();
+    act(() => void vi.advanceTimersByTime(300));
+    expect(result.current.offscreen).toEqual(["a1"]);
+    place(50);
+    act(() => {
+      result.current.measure();
+      vi.advanceTimersByTime(20);
+    });
+    expect(result.current.offscreen).toEqual([]);
   });
 });
