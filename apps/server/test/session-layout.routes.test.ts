@@ -186,11 +186,12 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     await put(ch, layoutOf([uuid(), a]));
     const expected = { channelId: ch, layout: { pinned: [a], groups: [] } };
     expect(await arrived).toEqual([expected, expected]);
-    // 그 사람의 PUT 으로 같은 길을 한 번 더 돌고 본다 — 앞의 것이 갔다면 둘이다
-    const hers = waitFor(theirs, "me.sessionLayout");
-    await put(ch, layoutOf([a]), mia.token);
-    await hers;
-    expect(theirsSeen).toHaveLength(1);
+    // 그 사람이 다른 배치를 저장해 그것이 올 때까지 기다린다 — 앞의 것이 갔다면 그보다 먼저 와 있다
+    const hers = { channelId: ch, layout: layoutOf([]) };
+    const arrivedHers = waitFor(theirs, "me.sessionLayout", (p) => p.layout.pinned.length === 0);
+    await put(ch, hers.layout, mia.token);
+    await arrivedHers;
+    expect(theirsSeen).toEqual([{ event: "me.sessionLayout", payload: hers }]);
   });
 
   it("서브세션이 있는 세션에는 subsessionCount 가 있다", async () => {
