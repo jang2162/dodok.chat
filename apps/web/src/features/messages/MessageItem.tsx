@@ -268,8 +268,8 @@ function touchGutter(buttons: number): string | undefined {
   return undefined;
 }
 
-/** 본문이 코드 펜스(다이어그램 포함)로 시작하나 */
-const STARTS_WITH_FENCE = /^\s*(```|~~~)/;
+/** 본문이 코드 펜스(다이어그램 포함)로 시작하나. 여는 줄에 백틱이 또 있으면 펜스가 아니라 한 줄 코드다 */
+const STARTS_WITH_FENCE = /^\s*(`{3,}[^`\n]*(\n|$)|~~~)/;
 
 /** 동작 줄의 n 번째 버튼(오른쪽부터 0) 자리 — touchGutter 와 같은 간격. 클래스는 Tailwind 가 읽도록 통째로 적는다 */
 const ACTION_SLOT = ["right-3", "right-12", "right-21", "right-30"] as const;

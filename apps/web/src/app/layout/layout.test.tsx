@@ -915,6 +915,8 @@ describe("참여자 단추 [UI 시안 03]", () => {
       dev?: Partial<Agent>;
       /** `POST /directs` 의 답 */
       openDirect?: () => Promise<Response>;
+      /** 미아의 역할 — null 이면 역할이 없다(워크스페이스 멤버가 아니다) */
+      miaRole?: "member" | null;
     } = {},
   ) {
     const conversationId = over.conversationId ?? CONV;
@@ -953,7 +955,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
         id: MIA,
         handle: "mia",
         displayName: "미아",
-        role: "member",
+        ...(over.miaRole === null ? {} : { role: "member" }),
         deactivatedAt: null,
         statusMessage: null,
       },
@@ -986,7 +988,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
         </RouterContextProvider>
       </QueryClientProvider>,
     );
-    return { fetch, onInvite, history, qc };
+    return { fetch, onInvite, history, qc, router };
   }
   afterEach(() => {
     toast.dismiss();
@@ -1187,6 +1189,13 @@ describe("참여자 단추 [UI 시안 03]", () => {
     ).toEqual(["@mia DM 보내기"]);
   });
 
+  it("역할 없는 사람에게는 DM 단추가 없다", async () => {
+    await renderParticipants({ miaRole: null });
+    const people = within(await openList()).getByRole("region", { name: "사람" });
+    expect(people).toHaveTextContent("미아@mia");
+    expect(within(people).queryAllByRole("button", { name: /DM 보내기$/ })).toEqual([]);
+  });
+
   const posts = (fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) =>
     fetch.mock.calls
       .filter(([url, init]) => String(url) === "/api/v1/directs" && init?.method === "POST")
@@ -1228,6 +1237,72 @@ describe("참여자 단추 [UI 시안 03]", () => {
     await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(button);
     await waitFor(() => expect(posts(fetch)).toHaveLength(2));
+  });
+
+  /** DM 을 누르고 답을 붙잡아 둔다 — `answer` 로 놓는다 */
+  async function holdDm() {
+    let answer: (r: Response) => void = () => {};
+    const view = await renderParticipants({
+      openDirect: () => new Promise((resolve) => (answer = resolve)),
+    });
+    await userEvent.click(within(await openList()).getByRole("button", { name: "@mia DM 보내기" }));
+    expect(posts(view.fetch)).toHaveLength(1);
+    const release = async (r: Response) => {
+      await act(async () => answer(r));
+      // 답을 다 처리했다 — 단추가 풀린다(목록이 닫혀 있으면 열어서 본다)
+      const list = screen.queryByRole("dialog") ?? (await openList());
+      await waitFor(() =>
+        expect(within(list).getByRole("button", { name: "@mia DM 보내기" })).not.toHaveAttribute(
+          "aria-disabled",
+        ),
+      );
+    };
+    const closeList = async () => {
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    return { ...view, answer: (r: Response) => act(async () => answer(r)), release, closeList };
+  }
+  const opened = () => json(200, { channel: channelOf(DIRECT, { kind: "direct" }), created: true });
+
+  it.each([
+    ["다른 채널로", `/c/${CH2}/s/${uid(6_109)}`],
+    ["같은 채널의 다른 세션으로", `/c/${CH}/s/${uid(6_110)}`],
+  ])("사람 DM 을 여는 중에 %s 옮기면 끌려가지 않는다", async (_, to) => {
+    const { router, history, release, closeList } = await holdDm();
+    await closeList();
+    await act(() => router.navigate({ to }));
+    await release(opened());
+    expect(history.location.pathname).toBe(to);
+  });
+
+  it("사람 DM 을 여는 중에 옮겨 가서 다시 연 목록은 닫히지 않는다", async () => {
+    const to = `/c/${CH2}/s/${uid(6_109)}`;
+    const { router, history, release, closeList } = await holdDm();
+    await closeList();
+    await act(() => router.navigate({ to }));
+    const list = await openList();
+    await release(opened());
+    expect(list).toBeInTheDocument();
+    expect(list).toHaveAttribute("data-state", "open");
+    expect(history.location.pathname).toBe(to);
+  });
+
+  it("사람 DM 을 여는 중에 목록만 닫으면 그 대화로 간다", async () => {
+    const { history, answer, closeList } = await holdDm();
+    await closeList();
+    await answer(opened());
+    await waitFor(() => expect(history.location.pathname).toBe(`/c/${DIRECT}`));
+  });
+
+  it("사람 DM 을 열지 못하면 옮겨 갔어도 사유를 토스트로 알린다", async () => {
+    const to = `/c/${CH2}/s/${uid(6_109)}`;
+    const { router, history, answer, closeList } = await holdDm();
+    await closeList();
+    await act(() => router.navigate({ to }));
+    await answer(json(403, { code: "FORBIDDEN", message: "이 사람과 대화를 열 수 없다" }));
+    expect(await screen.findByText("이 사람과 대화를 열 수 없다")).toBeInTheDocument();
+    expect(history.location.pathname).toBe(to);
   });
 
   const SLOTS = ["participant-dm", "participant-mention", "participant-settings"];

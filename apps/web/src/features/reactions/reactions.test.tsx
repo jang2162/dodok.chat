@@ -679,7 +679,10 @@ describe("MessageItem 안의 리액션", () => {
       expect(gutterOf("```ts\nconst a = 1;\n```")).toContain(TOP);
       expect(gutterOf("\n~~~mermaid\nflowchart LR\n~~~")).toContain(TOP);
       expect(gutterOf("설명\n```ts\nconst a = 1;\n```")).not.toContain(TOP);
+      expect(gutterOf("````md\n```ts\n```\n````")).toContain(TOP);
+      expect(gutterOf("```")).toContain(TOP);
       expect(gutterOf("`짧은 코드` 로 시작")).not.toContain(TOP);
+      expect(gutterOf("```한 줄 코드``` 뒤에 글")).not.toContain(TOP);
       expect(gutterOf("```ts\nconst a = 1;\n```", true)).not.toContain(TOP);
     });
 

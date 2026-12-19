@@ -18,6 +18,7 @@ import { json, ME, renderRoute, shellGet } from "../../../test/shellApi";
 const CH = "abc";
 const ADA = uid(40);
 const GONE = uid(41);
+const NOROLE = uid(42);
 const RUNNER_TOKEN = uid(50);
 
 const person = (id: string, handle: string, over: Partial<Person> = {}): Person => ({
@@ -36,6 +37,7 @@ const PEOPLE: Person[] = [
     statusMessage: { emoji: "🌴", text: "휴가 중", until: null },
   }),
   person(GONE, "gone", { deactivatedAt: "2026-10-01T00:00:00.000Z" }),
+  { id: NOROLE, handle: "norole", displayName: "역할없음", deactivatedAt: null, statusMessage: null },
 ];
 const CODER: Agent = agentOf(uid(60), "coder", {
   name: "코더",
@@ -220,6 +222,15 @@ describe("사람 프로필", () => {
     });
     expect(await screen.findByText("이 사람과 대화를 열 수 없다")).toHaveAttribute("role", "alert");
     expect(posts).toEqual([{ userIds: [ADA], agentIds: [] }]);
+  });
+
+  it("역할 없는 사람에게는 「메시지 보내기」가 없다", async () => {
+    serve("owner");
+    open("u", NOROLE);
+    const p = await panel();
+    await p.findByRole("heading", { name: "역할없음" });
+    expect(p.getByRole("button", { name: "멘션" })).toBeInTheDocument();
+    expect(p.queryByRole("button", { name: "메시지 보내기" })).toBeNull();
   });
 
   it("비활성 멤버는 「비활성」, 점을 그리지 않는다", async () => {
