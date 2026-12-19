@@ -47,7 +47,7 @@ describe("useOffscreenApprovals", () => {
     expect(result.current.offscreen).toEqual([]);
   });
 
-  it("줄곧 화면 밖이면 알리고, 들어오면 다음 프레임에 거둔다", () => {
+  it("처음과 200ms 뒤에 다 화면 밖이면 알리고, 들어오면 다음 프레임에 거둔다", () => {
     const { place, render } = setup();
     place(80);
     const { result } = render();
