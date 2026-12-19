@@ -7,9 +7,7 @@ pub mod shortcut;
 pub mod tray;
 pub mod window;
 
-#[cfg(target_os = "macos")]
-use tauri::RunEvent;
-use tauri::{AppHandle, Manager, Runtime, Url};
+use tauri::{AppHandle, Manager, RunEvent, Runtime, Url};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 use window::{LoadWatch, ServerOrigin, StartHidden};
@@ -47,6 +45,8 @@ pub fn run() {
         .manage(notify::Targets::default())
         .manage(LoadWatch::default())
         .manage(tray::UpdateBusy::default())
+        .manage(tray::Downloaded::default())
+        .manage(window::RestartShown::default())
         .on_window_event(window::on_window_event)
         .setup(move |app| {
             let handle = app.handle();
@@ -90,6 +90,9 @@ pub fn run() {
         .build(context())
         .expect("error while building dodok");
     app.run(|app, event| {
+        if matches!(event, RunEvent::Exit) {
+            window::finish_restart(app);
+        }
         // The Dock icon clicked while the window is hidden.
         #[cfg(target_os = "macos")]
         if let RunEvent::Reopen {
@@ -99,7 +102,6 @@ pub fn run() {
         {
             window::show_main(app);
         }
-        let _ = (app, event);
     });
 }
 

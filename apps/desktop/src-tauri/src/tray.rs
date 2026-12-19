@@ -5,7 +5,9 @@
 //! Updates (spec 6.7) are Rust's alone: the check, the download and the install go through
 //! `tauri-plugin-updater` here, and the questions are native dialogs, so the server page gets no
 //! updater permission. The check at launch only renames the menu item — no dialog takes the
-//! focus on an automatic path (ADR 0008 5.9); the person installs from the tray.
+//! focus on an automatic path (ADR 0008 5.9); the person installs from the tray. It asks twice:
+//! before the download, and once more before the install, because that ends the app and what the
+//! page has not saved is gone.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -13,7 +15,7 @@ use std::time::Duration;
 
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime, Url};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -263,6 +265,10 @@ pub fn set_badge<R: Runtime>(app: &AppHandle<R>, count: i64) {
 pub const UPDATE_STARTUP_DELAY: Duration = Duration::from_secs(10);
 /// The plugin waits for good by default; a hung request must not keep 「확인 중」 forever.
 pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+/// The check's timeout does not reach the download. One that stops halfway (sleep, another
+/// network) must end too, or `UpdateBusy` stays taken until the app quits. It bounds the silence,
+/// not the whole download — a slow network still finishes.
+pub const UPDATE_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Debug builds (`pnpm -F @dodok/desktop dev`, the smoke bundles) check only when asked
 /// (`DODOK_DESKTOP_UPDATE_CHECK=1`): a smoke run must not reach github.com, and an update would
@@ -286,6 +292,11 @@ pub fn update_label(found: Option<&str>) -> String {
     }
 }
 
+/// The tray's update line once the new version is downloaded and waits for a restart.
+pub fn downloaded_label(version: &str) -> String {
+    format!("업데이트 {version} 설치하고 다시 시작…")
+}
+
 /// One check or install at a time: a second click while one runs does nothing.
 #[derive(Default)]
 pub struct UpdateBusy(AtomicBool);
@@ -301,9 +312,31 @@ impl UpdateBusy {
     }
 }
 
-async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, String> {
-    app.updater_builder()
+/// A downloaded update (its signature checked) the person put off: the next click on the menu
+/// item asks about the install right away instead of downloading again.
+#[derive(Default)]
+pub struct Downloaded(Mutex<Option<(Update, Vec<u8>)>>);
+
+/// `endpoint` only in the tests; the app asks the address in `tauri.conf.json`.
+async fn find_update_at<R: Runtime>(
+    app: &AppHandle<R>,
+    endpoint: Option<Url>,
+    stall: Duration,
+) -> Result<Option<Update>, String> {
+    let mut builder = app
+        .updater_builder()
         .timeout(UPDATE_CHECK_TIMEOUT)
+        .configure_client(move |client| {
+            client
+                .connect_timeout(UPDATE_CHECK_TIMEOUT)
+                .read_timeout(stall)
+        });
+    if let Some(endpoint) = endpoint {
+        builder = builder
+            .endpoints(vec![endpoint])
+            .map_err(|e| e.to_string())?;
+    }
+    builder
         .build()
         .map_err(|e| e.to_string())?
         .check()
@@ -311,9 +344,13 @@ async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, S
         .map_err(|e| e.to_string())
 }
 
-fn set_update_label<R: Runtime>(app: &AppHandle<R>, found: Option<&str>) {
+async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, String> {
+    find_update_at(app, None, UPDATE_STALL_TIMEOUT).await
+}
+
+fn set_update_text<R: Runtime>(app: &AppHandle<R>, text: String) {
     if let Some(items) = app.try_state::<TrayItems<R>>() {
-        let _ = items.update.set_text(update_label(found));
+        let _ = items.update.set_text(text);
     }
 }
 
@@ -329,7 +366,7 @@ pub fn start_update_check<R: Runtime>(app: &AppHandle<R>) {
             return;
         }
         if let Ok(Some(update)) = tauri::async_runtime::block_on(find_update(&app)) {
-            set_update_label(&app, Some(&update.version));
+            set_update_text(&app, update_label(Some(&update.version)));
         }
         app.state::<UpdateBusy>().end();
     });
@@ -343,7 +380,23 @@ fn tell<R: Runtime>(app: &AppHandle<R>, kind: MessageDialogKind, message: String
         .show(|_| {});
 }
 
-/// 「업데이트 확인…」: checks, asks before downloading anything, installs and restarts.
+fn ask<R: Runtime>(
+    app: &AppHandle<R>,
+    message: String,
+    yes: &str,
+    answer: impl FnOnce(bool) + Send + 'static,
+) {
+    app.dialog()
+        .message(message)
+        .title("dodok 업데이트")
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            yes.to_string(),
+            "나중에".to_string(),
+        ))
+        .show(answer);
+}
+
+/// 「업데이트 확인…」: checks, asks, downloads, asks again, installs and restarts.
 pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
     if !update_allowed() {
         tell(
@@ -357,29 +410,27 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
     let app = app.clone();
+    let downloaded = app.state::<Downloaded>().0.lock().unwrap().take();
+    if let Some((update, bytes)) = downloaded {
+        ask_install(app, update, bytes);
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         match find_update(&app).await {
             Ok(Some(update)) => {
-                set_update_label(&app, Some(&update.version));
-                let ask = format!(
-                    "새 판 {} 이 있습니다(지금 {}). 받아서 설치한 뒤 다시 시작할까요?",
+                set_update_text(&app, update_label(Some(&update.version)));
+                let message = format!(
+                    "새 판 {} 이 있습니다(지금 {}). 받을까요? 다 받으면 설치하기 전에 다시 묻습니다.",
                     update.version, update.current_version
                 );
                 let answer = app.clone();
-                app.dialog()
-                    .message(ask)
-                    .title("dodok 업데이트")
-                    .buttons(MessageDialogButtons::OkCancelCustom(
-                        "설치하고 다시 시작".to_string(),
-                        "나중에".to_string(),
-                    ))
-                    .show(move |yes| {
-                        if yes {
-                            tauri::async_runtime::spawn(install(answer, update));
-                        } else {
-                            answer.state::<UpdateBusy>().end();
-                        }
-                    });
+                ask(&app, message, "받기", move |yes| {
+                    if yes {
+                        tauri::async_runtime::spawn(download(answer, update));
+                    } else {
+                        answer.state::<UpdateBusy>().end();
+                    }
+                });
             }
             Ok(None) => {
                 tell(
@@ -401,19 +452,46 @@ pub fn check_update_now<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
-/// Downloads, checks the signature against the key the app carries and installs; on Windows
-/// the installer ends the app itself.
-async fn install<R: Runtime>(app: AppHandle<R>, update: Update) {
-    match update.download_and_install(|_, _| {}, || {}).await {
-        Ok(()) => app.restart(),
-        Err(e) => {
-            tell(
-                &app,
-                MessageDialogKind::Error,
-                format!("업데이트를 설치하지 못했습니다 — {e}"),
-            );
-            app.state::<UpdateBusy>().end();
+fn fail<R: Runtime>(app: &AppHandle<R>, message: String) {
+    tell(app, MessageDialogKind::Error, message);
+    app.state::<UpdateBusy>().end();
+}
+
+/// Downloads and checks the signature against the key the app carries.
+async fn download<R: Runtime>(app: AppHandle<R>, update: Update) {
+    match update.download(|_, _| {}, || {}).await {
+        Ok(bytes) => ask_install(app, update, bytes),
+        Err(e) => fail(
+            &app,
+            format!("업데이트를 받지 못했습니다. 다시 시도하세요 — {e}"),
+        ),
+    }
+}
+
+/// The restart asks nothing of the page (no `beforeunload`), so the person is asked here, when
+/// the download is done and not minutes before.
+fn ask_install<R: Runtime>(app: AppHandle<R>, update: Update, bytes: Vec<u8>) {
+    let message = format!(
+        "새 판 {} 을 설치하고 다시 시작할까요? 쓰던 글처럼 저장하지 않은 것은 사라집니다.",
+        update.version
+    );
+    let answer = app.clone();
+    ask(&app, message, "설치하고 다시 시작", move |yes| {
+        if yes {
+            install(&answer, &update, bytes);
+        } else {
+            set_update_text(&answer, downloaded_label(&update.version));
+            *answer.state::<Downloaded>().0.lock().unwrap() = Some((update, bytes));
+            answer.state::<UpdateBusy>().end();
         }
+    });
+}
+
+/// On Windows the installer ends the app itself.
+fn install<R: Runtime>(app: &AppHandle<R>, update: &Update, bytes: Vec<u8>) {
+    match update.install(bytes) {
+        Ok(()) => window::restart_shown(app),
+        Err(e) => fail(app, format!("업데이트를 설치하지 못했습니다 — {e}")),
     }
 }
 
@@ -533,6 +611,10 @@ mod tests {
     fn update_label_names_the_found_version() {
         assert_eq!(update_label(None), "업데이트 확인…");
         assert_eq!(update_label(Some("0.2.0")), "업데이트 0.2.0 설치…");
+        assert_eq!(
+            downloaded_label("0.2.0"),
+            "업데이트 0.2.0 설치하고 다시 시작…"
+        );
     }
 
     #[test]
@@ -542,5 +624,74 @@ mod tests {
         assert!(!busy.begin());
         busy.end();
         assert!(busy.begin());
+    }
+
+    /// Answers `latest.json`, then sends the start of the package and goes silent.
+    fn stalling_server() -> Url {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let endpoint = Url::parse(&format!("{base}/latest.json")).unwrap();
+        std::thread::spawn(move || {
+            let mut open = Vec::new();
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+                let request = lines.next().unwrap().unwrap();
+                while lines
+                    .next()
+                    .is_some_and(|line| !line.unwrap_or_default().is_empty())
+                {}
+                if request.contains("latest.json") {
+                    let body = serde_json::json!({
+                        "version": "99.0.0",
+                        "url": format!("{base}/package"),
+                        "signature": "x",
+                    })
+                    .to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                } else {
+                    stream
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\nstart")
+                        .unwrap();
+                    open.push(stream);
+                }
+            }
+        });
+        endpoint
+    }
+
+    #[test]
+    fn a_download_that_stops_halfway_ends() {
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .build(crate::context())
+            .unwrap();
+        let endpoint = stalling_server();
+        let (done, result) = std::sync::mpsc::channel();
+        let handle = app.handle().clone();
+        tauri::async_runtime::spawn(async move {
+            let update = find_update_at(&handle, Some(endpoint), Duration::from_millis(300))
+                .await
+                .unwrap()
+                .unwrap();
+            let received = std::sync::atomic::AtomicUsize::new(0);
+            let ended = update
+                .download(
+                    |n, _| {
+                        received.fetch_add(n, Ordering::SeqCst);
+                    },
+                    || {},
+                )
+                .await;
+            let _ = done.send((ended.is_err(), received.into_inner()));
+        });
+        let ended = result.recv_timeout(Duration::from_secs(10));
+        assert_eq!(ended, Ok((true, "start".len())));
     }
 }
