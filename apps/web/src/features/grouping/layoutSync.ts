@@ -1,0 +1,114 @@
+import { type QueryClient, type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { toast } from "sonner";
+import { api } from "@/api/http";
+
+// 사람마다 한 벌인 배치(사이드바 개인 섹션·세션 그룹)의 저장 — 바꾸면 낙관적으로 그리고 PUT, 실패면 되돌리고 토스트. 다른 탭·기기의
+// 저장은 wire 로 온다(`receive`)
+
+export type LayoutSync<L> = {
+  /** 다른 탭의 배치를 잠시 미룬다 — 돌려준 함수로 푼다(두 번 불러도 한 번). 모두 풀리면 미뤄 둔 마지막 배치를 그린다 */
+  hold(qc: QueryClient): () => void;
+  /** 다른 탭의 배치 — 저장·끌기 중이면 미루고, 아니면 바로 그린다 */
+  receive(qc: QueryClient, layout: L): void;
+  /**
+   * 배치 바꾸기 — `change` 를 지금 그리고 있는 배치에 적용해 저장한다. 배치를 아직 못 받았거나 바뀐 것이 없으면 아무것도 하지 않는다
+   * (빈 배치로 서버의 배치를 덮지 않게). 돌려준 함수는 바뀌지 않는다
+   */
+  useUpdate(): (change: (layout: L) => L) => void;
+};
+
+/**
+ * 한 QueryClient 의 저장 상태. `holds` 가 0 보다 크면(저장 중·끌기 중) 다른 탭의 배치를 바로 그리지 않고 `buffered` 에 두었다가 놓은
+ * 뒤 그린다 — 끌던 항목이 손에서 사라지거나 저장 중인 낙관 배치가 밀려나지 않게. `confirmed` 는 서버가 아는 마지막 배치(실패 때
+ * 돌아갈 자리), `seq` 는 마지막으로 보낸 저장 — 늦게 끝난 앞 저장이 뒤 저장의 화면을 덮지 않게
+ */
+type SaveState<L> = { holds: number; buffered?: L; confirmed?: L; seq: number };
+
+/** 배치 하나의 저장 — 상태는 sync 마다 따로다. 같은 배치를 만지는 자리는 한 sync 를 함께 써야 한다 */
+export function createLayoutSync<L>(opts: {
+  queryKey: QueryKey;
+  /** PUT 하는 자리 */
+  path: string;
+  parse(body: unknown): L;
+  read(qc: QueryClient): L | undefined;
+  write(qc: QueryClient, layout: L): void;
+  failedText: string;
+  toastId: string;
+}): LayoutSync<L> {
+  const states = new WeakMap<QueryClient, SaveState<L>>();
+  function stateOf(qc: QueryClient): SaveState<L> {
+    let s = states.get(qc);
+    if (!s) {
+      s = { holds: 0, seq: 0 };
+      states.set(qc, s);
+    }
+    return s;
+  }
+
+  function hold(qc: QueryClient): () => void {
+    const s = stateOf(qc);
+    s.holds += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      s.holds -= 1;
+      if (s.holds === 0 && s.buffered) {
+        opts.write(qc, s.buffered);
+        s.buffered = undefined;
+      }
+    };
+  }
+
+  function receive(qc: QueryClient, layout: L): void {
+    const s = stateOf(qc);
+    s.confirmed = layout;
+    if (s.holds > 0) s.buffered = layout;
+    else opts.write(qc, layout);
+  }
+
+  function useUpdate(): (change: (layout: L) => L) => void {
+    const qc = useQueryClient();
+    const { mutate } = useMutation({
+      // 한 화면이 다른 배치로 바뀔 때(채널을 옮길 때) 필요하다 — 키가 없으면 나가 있는 저장의 콜백이 새 배치의 것으로 바뀐다
+      mutationKey: opts.queryKey,
+      mutationFn: (layout: L) => api<unknown>("PUT", opts.path, layout),
+      onMutate: (layout) => {
+        const s = stateOf(qc);
+        // 저장 중인 것이 없으면 지금 그리는 배치가 곧 서버의 배치다
+        if (s.holds === 0) s.confirmed = opts.read(qc);
+        const release = hold(qc);
+        void qc.cancelQueries({ queryKey: opts.queryKey });
+        opts.write(qc, layout);
+        s.seq += 1;
+        return { release, seq: s.seq };
+      },
+      onSuccess: (body, _layout, ctx) => {
+        const s = stateOf(qc);
+        const saved = opts.parse(body);
+        s.confirmed = saved;
+        if (ctx.seq === s.seq) opts.write(qc, saved);
+      },
+      onError: (_e, _layout, ctx) => {
+        const s = stateOf(qc);
+        // 뒤에 보낸 저장이 있으면 그것이 이 바꿈까지 싣고 간다 — 그 결과를 기다린다
+        if (ctx && ctx.seq === s.seq && s.confirmed) opts.write(qc, s.confirmed);
+        toast.error(opts.failedText, { id: opts.toastId });
+      },
+      onSettled: (_d, _e, _layout, ctx) => ctx?.release(),
+      meta: { silent: true },
+    });
+    return useCallback(
+      (change) => {
+        const current = opts.read(qc);
+        if (!current) return;
+        const next = change(current);
+        if (next !== current) mutate(next);
+      },
+      [qc, mutate],
+    );
+  }
+
+  return { hold, receive, useUpdate };
+}

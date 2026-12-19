@@ -1,0 +1,284 @@
+import {
+  type Announcements,
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  DragOverlay,
+  type DragStartEvent,
+  KeyboardSensor,
+  MeasuringStrategy,
+  MouseSensor,
+  TouchSensor,
+  useDroppable,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from "react";
+
+// 이름 붙인 묶음(사이드바 개인 섹션·세션 그룹)의 끌어다 놓기 — 마우스(조금 움직여야 시작 — 링크 누르기와 갈린다)·터치(길게 눌러)·
+// 키보드(줄의 링크·묶음 머리에서 스페이스로 들고, 화살표로 옮기고, 스페이스·엔터로 놓고, Esc 로 취소). 놓은 자리를 배치로 옮기는 것은
+// 화면마다 다르다(`onDrop`). 끌기 중에 온 다른 탭의 배치는 놓은 뒤 그리고, 놓은 자리는 그 배치 위에서 다시 계산한다(끌던 항목이 손에서
+// 사라지지 않게)
+
+/** 끌 수 있는 것·놓을 자리. container·sectionId 가 null 이면 묶지 않은 줄들의 자리(사이드바의 기본 절, 세션의 「나머지」) */
+export type DndData =
+  | { kind: "item"; id: string; label: string; container: string | null }
+  | { kind: "section"; id: string; label: string }
+  | { kind: "zone"; sectionId: string | null; label: string };
+
+const itemKey = (id: string) => `item:${id}`;
+const sectionKey = (id: string) => `section:${id}`;
+const zoneKey = (sectionId: string | null) => `zone:${sectionId ?? "base"}`;
+
+/** 같은 정렬 목록 안에서 아래로 옮겼는가 — @dnd-kit/sortable 이 data 에 싣는 목록 id·자리로 본다 */
+function movedDown(active: { data: { current?: unknown } }, over: { data: { current?: unknown } }): boolean {
+  type Sortable = { sortable?: { containerId: unknown; index: number } };
+  const a = (active.data.current as Sortable | undefined)?.sortable;
+  const o = (over.data.current as Sortable | undefined)?.sortable;
+  return !!a && !!o && a.containerId === o.containerId && a.index < o.index;
+}
+
+const ActiveKindContext = createContext<DndData["kind"] | null>(null);
+
+const nameOf = (data: unknown) => (data as DndData | undefined)?.label ?? "";
+
+/** 스크린 리더 안내(라이브 영역) */
+const announcements: Announcements = {
+  onDragStart: ({ active }) =>
+    `${nameOf(active.data.current)} 들기. 화살표로 옮기고 스페이스로 놓습니다. Esc 는 취소`,
+  // 들자마자 제자리 위에 있다는 알림은 하지 않는다 — 「들기」 안내를 덮지 않게
+  onDragOver: ({ active, over }) =>
+    over?.id === active.id
+      ? undefined
+      : over
+        ? `${nameOf(active.data.current)} → ${nameOf(over.data.current)}`
+        : `${nameOf(active.data.current)} — 놓을 자리 없음`,
+  onDragEnd: ({ active, over }) =>
+    over
+      ? `${nameOf(active.data.current)} 놓음 — ${nameOf(over.data.current)}`
+      : `${nameOf(active.data.current)} 그대로`,
+  onDragCancel: ({ active }) => `${nameOf(active.data.current)} 끌기 취소`,
+};
+const screenReaderInstructions = {
+  draggable: "스페이스로 들고, 화살표로 옮기고, 스페이스로 놓습니다. Esc 는 취소입니다",
+};
+
+const REMEASURE = { droppable: { strategy: MeasuringStrategy.Always } };
+
+/** 끌기를 끝낸 바로 뒤의 클릭 하나를 먹는다 — 마우스를 놓은 자리가 링크면 그리로 가 버리지 않게 */
+function swallowNextClick() {
+  const stop = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener("click", stop, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 0);
+}
+
+/** 한 판 위에서 묶음 사이로 옮긴다 — 묶음들과 묶지 않은 줄들을 함께 감싼다 */
+export function GroupDndProvider({
+  hold,
+  onDrop,
+  onActiveChange,
+  remeasure = false,
+  children,
+}: {
+  /** 끌기 중에 다른 탭의 배치를 미룬다 — 돌려준 함수로 푼다 */
+  hold: () => () => void;
+  /** 놓았다. after 는 같은 목록에서 아래로 옮겼는가(그 줄 뒤에 놓는다) */
+  onDrop: (active: DndData, over: DndData, after: boolean) => void;
+  onActiveChange?: (kind: DndData["kind"] | null) => void;
+  /** 끌기 중에 놓을 자리가 새로 생겨 줄이 밀리는 화면 — 자리를 계속 다시 잰다 */
+  remeasure?: boolean;
+  children: ReactNode;
+}) {
+  const [activeData, setActiveData] = useState<DndData | null>(null);
+  const release = useRef<(() => void) | undefined>(undefined);
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      // 엔터는 링크 열기·접기로 남긴다 — 들기는 스페이스만
+      keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
+    }),
+  );
+  const finish = useCallback(() => {
+    release.current?.();
+    release.current = undefined;
+    setActiveData(null);
+    onActiveChange?.(null);
+  }, [onActiveChange]);
+  const onDragStart = useCallback(
+    ({ active }: DragStartEvent) => {
+      release.current?.();
+      release.current = hold();
+      const data = (active.data.current as DndData | undefined) ?? null;
+      setActiveData(data);
+      onActiveChange?.(data?.kind ?? null);
+    },
+    [hold, onActiveChange],
+  );
+  const onDragEnd = useCallback(
+    ({ active, over, activatorEvent }: DragEndEvent) => {
+      // 미뤄 둔 다른 탭의 배치를 먼저 그리고, 놓은 자리는 그 위에서 계산한다
+      finish();
+      if (!(activatorEvent instanceof KeyboardEvent)) swallowNextClick();
+      const a = active.data.current as DndData | undefined;
+      const o = over?.data.current as DndData | undefined;
+      if (a && o && over) onDrop(a, o, movedDown(active, over));
+    },
+    [finish, onDrop],
+  );
+  return (
+    <ActiveKindContext.Provider value={activeData?.kind ?? null}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        {...(remeasure ? { measuring: REMEASURE } : {})}
+        accessibility={{ announcements, screenReaderInstructions }}
+        onDragStart={onDragStart}
+        onDragEnd={onDragEnd}
+        onDragCancel={finish}
+      >
+        {children}
+        {/* 손을 따라가는 이름표 — 끌던 줄은 제자리에 흐리게 남는다(목록 밖으로 나가도 손에서 사라지지 않게) */}
+        <DragOverlay dropAnimation={null}>
+          {activeData ? (
+            <div
+              data-dnd-overlay
+              className="truncate rounded-md border bg-sidebar px-2 py-1.5 text-sm font-medium text-sidebar-foreground shadow-md"
+            >
+              {activeData.label}
+            </div>
+          ) : null}
+        </DragOverlay>
+      </DndContext>
+    </ActiveKindContext.Provider>
+  );
+}
+
+/** 묶지 않은 줄들은 순서를 사람이 정하지 않는다 — 다른 줄이 비켜서지 않는다 */
+const noShift = () => null;
+
+/** 한 목록의 줄들 — 묶음 안은 순서가 바뀌고, 묶지 않은 줄들(sectionId null)은 놓으면 묶음에서 빠질 뿐이다 */
+export function ItemsContext({
+  ids,
+  sectionId,
+  children,
+}: {
+  ids: string[];
+  sectionId: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <SortableContext
+      items={ids.map(itemKey)}
+      strategy={sectionId === null ? noShift : verticalListSortingStrategy}
+    >
+      {children}
+    </SortableContext>
+  );
+}
+
+export function SectionsContext({ ids, children }: { ids: string[]; children: ReactNode }) {
+  return (
+    <SortableContext items={ids.map(sectionKey)} strategy={verticalListSortingStrategy}>
+      {children}
+    </SortableContext>
+  );
+}
+
+const transformStyle = (transform: Parameters<typeof CSS.Translate.toString>[0], transition?: string) => ({
+  transform: CSS.Translate.toString(transform),
+  transition,
+});
+
+/**
+ * 한 줄의 끌기 — 줄 전체를 마우스·터치로 끌고, 키보드는 줄의 링크에서 스페이스. `rowRef` 를 줄 틀에 단다(링크를 그 안에서
+ * 찾아 키보드 손잡이로 삼는다)
+ */
+export function useItemDnd(itemId: string, label: string, container: string | null) {
+  const activeKind = useContext(ActiveKindContext);
+  const data: DndData = { kind: "item", id: itemId, label, container };
+  const sortable = useSortable({
+    id: itemKey(itemId),
+    data,
+    disabled: { draggable: false, droppable: activeKind !== null && activeKind !== "item" },
+  });
+  const { setNodeRef, setActivatorNodeRef } = sortable;
+  const describedBy = sortable.attributes["aria-describedby"];
+  const rowRef = useCallback(
+    (el: HTMLElement | null) => {
+      setNodeRef(el);
+      const link = el?.querySelector<HTMLElement>("a") ?? null;
+      setActivatorNodeRef(link);
+      // 링크는 줄 컴포넌트 안이라 속성을 직접 단다 — 「끌 수 있음」 안내
+      link?.setAttribute("aria-describedby", describedBy);
+      link?.setAttribute("aria-roledescription", "끌 수 있는 항목");
+    },
+    [setNodeRef, setActivatorNodeRef, describedBy],
+  );
+  return {
+    rowRef,
+    rowProps: {
+      ...sortable.listeners,
+      "data-dnd-node": "",
+      "data-dragging": sortable.isDragging || undefined,
+      "data-over": (sortable.isOver && !sortable.isDragging) || undefined,
+      style: transformStyle(sortable.transform, sortable.transition),
+    },
+  };
+}
+
+/** 묶음 하나의 끌기 — 묶음 전체가 움직이고 머리가 손잡이다. 머리는 항목을 놓는 자리이기도 하다(맨 아래로 넣기). noun 은 안내의 이름 */
+export function useSectionDnd(sectionId: string, name: string, noun = "섹션") {
+  const activeKind = useContext(ActiveKindContext);
+  const sortable = useSortable({
+    id: sectionKey(sectionId),
+    data: { kind: "section", id: sectionId, label: name } satisfies DndData,
+    disabled: { draggable: false, droppable: activeKind !== "section" },
+  });
+  const zone = useDroppable({
+    id: zoneKey(sectionId),
+    data: { kind: "zone", sectionId, label: name } satisfies DndData,
+    disabled: activeKind !== "item",
+  });
+  return {
+    blockRef: sortable.setNodeRef,
+    blockProps: {
+      "data-dnd-node": "",
+      "data-dragging": sortable.isDragging || undefined,
+      style: transformStyle(sortable.transform, sortable.transition),
+    },
+    headerRef: zone.setNodeRef,
+    headerProps: {
+      ...sortable.listeners,
+      "data-dnd-node": "",
+      "data-over": zone.isOver || undefined,
+    },
+    handleRef: sortable.setActivatorNodeRef,
+    handleProps: {
+      "aria-describedby": sortable.attributes["aria-describedby"],
+      "aria-roledescription": `끌 수 있는 ${noun}`,
+    },
+  };
+}
+
+/** 묶음이 아닌 놓을 자리(사이드바의 기본 절 머리) — sectionId 를 주지 않으면 놓은 것을 묶음에서 뺀다 */
+export function useBaseZone(label: string, sectionId: string | null = null) {
+  const activeKind = useContext(ActiveKindContext);
+  const zone = useDroppable({
+    id: `${zoneKey(sectionId)}:${label}`,
+    data: { kind: "zone", sectionId, label } satisfies DndData,
+    disabled: activeKind !== "item",
+  });
+  return { ref: zone.setNodeRef, props: { "data-dnd-node": "", "data-over": zone.isOver || undefined } };
+}
