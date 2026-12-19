@@ -26,13 +26,12 @@
   ],
   "type": "module",
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "pack:plugin": "pnpm build && node scripts/check-pack.mjs && pnpm pack --pack-destination dist",
-    "prepublishOnly": "pnpm build && node scripts/check-pack.mjs",
+    "pack:plugin": "pnpm pack --pack-destination dist",
+    "prepack": "pnpm build && node scripts/check-pack.mjs",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },

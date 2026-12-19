@@ -1,4 +1,4 @@
-// prepublishOnly — 빌드한 뒤 올리기 전에 꾸러미에 들어갈 것을 확인한다. 빌드 안 된 번들·빠진 README/LICENSE·판본이 다른 번들이
+// prepack — 빌드한 뒤(pnpm pack·npm publish 어느 쪽이든) 올리기 전에 꾸러미에 들어갈 것을 확인한다. 빌드 안 된 번들·빠진 README/LICENSE·판본이 다른 번들이
 // 올라가지 않게 한다
 import { existsSync, readFileSync } from "node:fs";
 
