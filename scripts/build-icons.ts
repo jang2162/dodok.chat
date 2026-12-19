@@ -29,10 +29,9 @@ const PNGS: Record<string, [size: number, file: string][]> = {
     [240, join(README_IMAGES, "logo.png")],
   ],
   // 모서리는 OS 가 깎는다
-  "app-icon-square": [
-    [180, join(WEB, "apple-touch-icon-180x180.png")],
-    [512, join(WEB, "maskable-icon-512x512.png")],
-  ],
+  "app-icon-square": [[180, join(WEB, "apple-touch-icon-180x180.png")]],
+  // 안드로이드가 원형으로도 깎는다 — 마크가 안전 원 안에 들게 줄인 원본
+  "app-icon-maskable": [[512, join(WEB, "maskable-icon-512x512.png")]],
   favicon: [[32, join(DESKTOP, "32x32.png")]],
   // 알림 배지 — 안드로이드는 알파만 쓴다. 판이 있는 아이콘이면 흰 네모가 된다
   "mark-white": [[96, join(WEB, "badge-96x96.png")]],
