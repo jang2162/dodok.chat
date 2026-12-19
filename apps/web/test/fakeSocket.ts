@@ -70,6 +70,8 @@ export function createFakeSocket() {
     serverEmit(event: string, ...args: unknown[]) {
       for (const fn of handlers.get(event) ?? []) fn(...args);
     },
+    /** 이 이벤트를 듣는 리스너가 붙었는가 — 소켓이 만들어진 뒤에 거는 화면은 이것을 기다렸다가 흘린다 */
+    isListening: (event: string) => (handlers.get(event)?.size ?? 0) > 0,
     /** 붙어 있는 리스너 수(해제 확인용) */
     listenerCount: () => [...handlers.values()].reduce((n, s) => n + s.size, 0),
   };

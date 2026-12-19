@@ -113,7 +113,7 @@ describe("알림", () => {
   it("me.notify calls notify with title body url tag", async () => {
     const tauri = stubTauri();
     render(<Tree />);
-    await waitFor(() => expect(createdSockets).toHaveLength(1));
+    await waitFor(() => expect(createdSockets[0]?.isListening("me.notify")).toBe(true));
     const notification = {
       kind: "mention",
       channelId: CH_A,
