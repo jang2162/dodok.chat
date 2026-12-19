@@ -1045,6 +1045,38 @@ const ATTACHMENT_REPLIES: ReadonlyArray<readonly [keyword: string, reply: string
 ];
 
 /**
+ * 「도표」의 고정 답 본문 — Mermaid·언어 없는 코드·가로로 긴 코드 줄·넓은 표가 화면에서 어떻게 보이는지 확인한다.
+ * 첨부 대본처럼 받은 글을 되받지 않고 키워드를 담지 않는다
+ */
+const DIAGRAM_REPLY = `로그인 흐름을 정리했어요.
+
+\`\`\`mermaid
+flowchart TD
+  A[로그인 요청] --> B{세션이 있나}
+  B -->|있음| C[세션 갱신]
+  B -->|없음| D[비밀번호 확인]
+  D -->|맞음| E[세션 만들기]
+  D -->|틀림| F[401 응답]
+  C --> G[채널 열기]
+  E --> G
+\`\`\`
+
+\`\`\`
+POST /api/v1/auth/login
+200 OK
+\`\`\`
+
+\`\`\`ts
+export const isSessionUsable = (session: Session, now: number) => session.revokedAt === null && session.expiresAt > now && session.userId !== "";
+\`\`\`
+
+| 단계 | 요청 | 성공 | 거절 | 기한 | 기록 |
+| --- | --- | --- | --- | --- | --- |
+| 로그인 | POST /auth/login | 200 | 401 | 10초 | 남김 |
+| 세션 갱신 | POST /auth/refresh | 200 | 401 | 5초 | 안 남김 |
+| 로그아웃 | POST /auth/logout | 204 | 401 | 5초 | 남김 |`;
+
+/**
  * 「나 불러」 — 부른 사람을 평문 `@핸들` 로 부르는 고정 답(인용·릴레이 꼬리 없음). 서버가 채널 참여자로 토큰화해
  * `mentions.users` 에 넣으므로 푸시 「멘션」 트리거가 선다. 에이전트가 보냈으면 채널의 첫 사람을 부른다
  */
@@ -1159,6 +1191,8 @@ export const DEV_FAKE_KEYWORDS: readonly string[] = [
   "구독",
   "천장",
   "백그라운드",
+  "고침",
+  "도표",
   DELEGATE,
   SUBSESSION,
   CALL_ME,
@@ -1176,7 +1210,7 @@ function receivedLine(d: InboundDeliver): string | undefined {
 }
 
 /**
- * 받은 글로 대본을 고른다 — 키워드: 드롭·실패·느리게·오래·도구·승인(승인 둘·승인 항상)·위임·나 불러·폼(폼 둘)·고르기·카드·재사용·짧게,
+ * 받은 글로 대본을 고른다 — 키워드: 드롭·실패·느리게·오래·도구·승인(승인 둘·승인 항상)·위임·나 불러·도표·폼(폼 둘)·고르기·카드·재사용·짧게,
  * 첨부 키워드 이미지 보여줘·보고서 줘·카드에 이미지·미디어만. 사람 첨부가 있으면 답 앞에 받은 첨부 줄을 붙인다.
  * 받은 글을 `@` 없이 인용해(멘션을 새로 만들지 않는다) 되받고,
  * 글이 부른 채널의 다른 에이전트와 보낸 에이전트를 끝의 「@핸들 이어서 부탁해요」로만 불러 릴레이를 만든다.
@@ -1222,7 +1256,9 @@ export function fakeAgentScript(self: string, d: InboundDeliver): ScenarioScript
     ? media[1]
     : text.includes(CALL_ME)
       ? callMeReply(d)
-      : `**${self}**: 「${quote}」 잘 받았어요.${tail}`;
+      : text.includes("도표")
+        ? `**${self}**: ${DIAGRAM_REPLY}`
+        : `**${self}**: 「${quote}」 잘 받았어요.${tail}`;
   const received = receivedLine(d);
   const reply = [received, body].filter(Boolean).join("\n\n");
   const components = componentsScript(text);
@@ -1263,6 +1299,51 @@ const RUNNER_POST_CARD: FakeComponents = {
     },
   ],
 };
+/** 러너 대본 「고침」이 부르는 도구 — 네 줄 중 두 줄 수정, 같은 파일 모두 바꾸기, 열두 줄 새 파일. 실제 Claude Code 의 인자 칸 이름 그대로 */
+const RUNNER_EDIT_FILE = `${DEV_FAKE_RUNNER_HOME}/src/dodok/auth/session.ts`;
+const RUNNER_EDIT_TEST_FILE = `${DEV_FAKE_RUNNER_HOME}/src/dodok/auth/session.test.ts`;
+const RUNNER_EDIT_CALLS: ReadonlyArray<readonly [name: string, args: unknown, result: string]> = [
+  [
+    "Edit",
+    {
+      file_path: RUNNER_EDIT_FILE,
+      old_string: `export function isExpired(session: Session, now = Date.now()) {
+  if (session.revokedAt) return true;
+  return session.expiresAt < now;
+}`,
+      new_string: `export function isExpired(session: Session, now = Date.now()) {
+  if (session.revokedAt !== null) return true;
+  return session.expiresAt <= now;
+}`,
+    },
+    `The file ${RUNNER_EDIT_FILE} has been updated successfully.`,
+  ],
+  [
+    "Edit",
+    { file_path: RUNNER_EDIT_FILE, old_string: "expiresAt", new_string: "expiresAtMs", replace_all: true },
+    `The file ${RUNNER_EDIT_FILE} has been updated. All occurrences were successfully replaced.`,
+  ],
+  [
+    "Write",
+    {
+      file_path: RUNNER_EDIT_TEST_FILE,
+      content: `import { expect, it } from "vitest";
+import { isExpired } from "./session";
+
+const session = { id: "s1", revokedAt: null, expiresAtMs: 1_000 };
+
+it("keeps a session before its deadline", () => {
+  expect(isExpired(session, 999)).toBe(false);
+});
+
+it("expires a session at its deadline", () => {
+  expect(isExpired(session, 1_000)).toBe(true);
+});
+`,
+    },
+    `File created successfully at: ${RUNNER_EDIT_TEST_FILE}`,
+  ],
+];
 /** 러너 대본 「제어」가 바꾸는 채널 주제·「제어 프롬프트」가 넣는 채널 프롬프트 — 키워드를 담지 않는다(채널 설정에 남아 다음 런에 실린다) */
 export const RUNNER_CONTROL_TOPIC = "dev:fake 에이전트가 바꾼 주제";
 export const RUNNER_CONTROL_PROMPT = "dev:fake 에이전트가 넣은 채널 프롬프트";
@@ -1400,7 +1481,7 @@ const pauseOrAbort = (run: FakeRunnerRun, ms: number) =>
 /**
  * 가짜 러너(에이전트 coder)의 대본. 답 글·델타·간격·릴레이 꼬리는 `fakeAgentScript` 와 같다(「오래」·「느리게」도 그대로) —
  * 늘 추론 한 덩이(FAKE_REASONING)와 도구 하나(Read)를 먼저 부르고, 러너 키워드: 천장(도구 없이 run.error RUNNER_CEILING permissionMode — 천장 카드)·
- * 승인(도구 승인 카드 — 허용이면 Bash 도구가 돈다)·게시(post 로 글 + 카드)·
+ * 고침(Edit 둘·Write 하나 — `RUNNER_EDIT_CALLS`)·승인(도구 승인 카드 — 허용이면 Bash 도구가 돈다)·게시(post 로 글 + 카드)·
  * 제어(제어 도구 update_channel 로 채널 주제를 바꾼다 — 시킨 사람에게 확인 카드, 「제어 프롬프트」면 admin 이상만 되는 set_channel_prompt)·
  * 구독(비용을 subscription_estimate 로)·백그라운드(셸 둘 — `FakeBackground`)·실패(run.error). 그 밖의 키워드(카드·첨부·드롭 등)는 OpenClaw 가짜 에이전트 몫이다.
  * 중지되면 더 보내지 않는다 — 가짜 러너가 `stopReason: "aborted"` 로 끝낸다. breakdown false 면 런 끝 세부를 싣지 않는다(옛 러너)
@@ -1445,6 +1526,8 @@ export async function fakeRunnerScript(
     return;
   }
   const lines: string[] = [];
+  if (text.includes("고침"))
+    for (const [name, args, result] of RUNNER_EDIT_CALLS) run.tool(name, args, result);
   if (text.includes("승인")) {
     const resolved = await run.approval({ toolName: "Bash", summary: `Bash: ${RUNNER_APPROVAL_COMMAND}` });
     if (resolved === null) return;
