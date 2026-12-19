@@ -908,14 +908,14 @@ Phase 2 ④ 가 PWA·오프라인 사본 몫으로 더했다 — `vite-plugin-pw
 새 페이지에 다시 적용돼도 맞아야 한다(upsert·멱등, 과거 페이지 붙이기는 「가장 옛 항목이 같을 때만」).
 
 ```
-index.html                 lang="ko", color-scheme light dark, /favicon.svg, theme-color 둘(라이트 #f6f7f8·다크 #18191c), apple-touch-icon
+index.html                 lang="ko", color-scheme light dark, /favicon.svg, theme-color 둘(라이트 #f7f6f5·다크 #1b1917), apple-touch-icon
 vite.config.ts             별칭 @ → src, dev 프록시(/api·/socket.io → DODOK_API_ORIGIN, 기본 http://127.0.0.1:3000 — 브라우저에게 같은 출처),
                            빌드 청크(editor·markdown), Vitest(jsdom, test/setup.ts).
                            VitePWA(injectManifest, src/sw.ts, registerType prompt, injectRegister false, 매니페스트 — includeManifestIcons false).
                            개발 모드 SW 는 셸 환경 VITE_PWA_DEV=1 일 때만(기본 끔 — 스펙 11장 R4). define `__BUILD_ID__` = VITE_BUILD_ID ?? 빌드 시각(오프라인 사본 buster)
 tsconfig.sw.json           서비스 워커 타입 검사 — lib ES2023·WebWorker, include src/sw.ts·src/pwa/sw-logic.ts. 앱 tsconfig 는 sw.ts 를 뺀다(sw-logic.ts 는 둘 다).
                            typecheck·build 가 두 설정을 모두 돈다
-public/                    favicon.svg + PWA 아이콘 PNG 다섯(pwa-64·192·512, maskable-icon-512, apple-touch-icon-180 — @vite-pwa/assets-generator 로 한 번 만들어 커밋)
+public/                    favicon.svg + PWA 아이콘 PNG(pwa-192·512, maskable-icon-512, apple-touch-icon-180, 알림 배지 badge-96) — `pnpm icons` 생성물(2.6 절 「아이콘」)
 components.json            shadcn 규약(new-york·neutral, 별칭 @/ui·@/lib/utils) — CLI 는 워크스페이스에서 돌리지 않는다(upstream 이 npm 패키지를 넣는다)
 src/
 ├─ main.tsx                진입점 — bootApp(createApp(), …) 뒤 virtual:pwa-register 동적 import → startPwa(렌더를 막지 않는다)
@@ -1245,7 +1245,7 @@ src/
 │  └─ useNowTick.ts        「지금」을 1초마다 새로 읽는 앱 공용 시계 **하나** — 구독자가 몇이든 타이머 하나·같은 틱에 같은 값(런 소요·승인 카운트다운).
 │                          흐르는 값이 없으면 구독하지 않고, 마지막 구독자가 떠나면 거둔다. 테스트는 `resetNowTick` 을 `test/setup.ts` afterEach 에서 부른다
 ├─ lib/                    josa.ts(받침에 따른 조사) · utils.ts(cn)
-├─ theme/                  agentColor.ts(핸들 → 8색 색인) · tokens.css(중립 회색 램프·강조색 하나·상태색·에이전트 8색·모션 줄이기)
+├─ theme/                  agentColor.ts(핸들 → 8색 색인) · tokens.css(중립 회색 램프·강조색 하나(로고의 호박색)·상태색·에이전트 8색) · tokens.test.ts(대비, 그리고 토큰 값을 옮겨 적은 곳 — 데스크톱 앱 화면·theme-color — 이 같은지)
 └─ ui/                     18개 — shadcn 복사본(alert·avatar·badge·button·checkbox·dialog·dropdown-menu·input·label·radio-group·scroll-area·
                            separator·sheet·sonner·switch·textarea·tooltip)과 직접 만든 field-error(칸 아래 오류 라이브 영역).
                            dialog 의 DialogContent 는 기본이 화면 높이 안(`max-h-[calc(100dvh-2rem)]`)에서 안쪽 스크롤 — 부르는 쪽 `max-h` 가 있으면 그것이 이긴다.
@@ -1271,6 +1271,7 @@ src/
 사람이 입력한 dodok 서버의 웹을 여는 Tauri 2 앱(macOS·Windows·Linux). 앱은 서버 주소를 품지 않아 모든 서버가 같은 빌드를 쓴다. 웹은 앱 안이면 고정 앱 명령(알림·배지·트레이·러너 점검·연결)을 부른다 — 웹 쪽 다리와 계약의 TS 정본은 `apps/web/src/desktop/`. 설계는 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 기술 제약의 근거는 `docs/adr/0008-desktop-native-bridge-spike.md`, 릴리스는 `docs/guides/desktop-release.md`.
 - `package.json` — `@dodok/desktop`(`dev`·`build`·`tauri` — `@tauri-apps/cli` 정확 핀). `local/` — 앱에 든 정적 화면(서버 주소 입력·연결 실패·앱 설정 — 프레임워크 없음).
 - `src-tauri/tauri.conf.json` — 번들 id `com.develma.dodok`(바꾸지 않는다 — 로그인·WebKit 저장소가 묶인다), macOS 최소 14.0·hardened runtime, `plugins.updater`(`desktop-latest` 릴리스의 `latest.json`·공개 키·`requireSignedVersion`), 딥 링크 스킴 `dodok`. `Cargo.toml` — `tauri`·`tauri-build` 정확 핀, 플러그인은 `2` 계열. Rust 판은 루트 `mise.toml`.
+- 아이콘 — 원본은 루트 `assets/logo/*.svg`, 만드는 것은 `scripts/build-icons.ts`(`pnpm icons`). `src-tauri/icons/`·`apps/web/public/` 의 아이콘·`docs/manual/images/logo.png` 는 그 생성물이라 손으로 고치지 않는다. 32px 이하는 `favicon.svg`, PWA maskable 은 원형으로 깎여도 마크가 남는 `app-icon-maskable.svg`, `.icns` 는 둘레를 비운 `app-icon-macos.svg`(1x 16·32 칸은 두지 않는다 — 까닭은 스크립트 주석), macOS 메뉴 막대는 템플릿 이미지 `tray-template.png` 다.
 - `src-tauri/capabilities/local.json` — 앱에 든 화면의 권한만(정적). 서버 출처의 권한은 실행 중에 그 출처 하나로 만든다(`src/commands/mod.rs` `grant_remote` — 와일드카드 없음, 업데이트·대화상자 권한은 주지 않는다). `build.rs` 가 앱 명령마다 `allow-*` 권한을 만든다(이름 목록 `src/commands/names.rs`).
 - `src/server.rs`(주소 정규화·출처 비교·저장·딥 링크) · `src/window.rs`(메인 창 — 서버 출처와 앱 화면 밖 링크는 시스템 브라우저, 닫기는 숨기기, 첫 로드 실패 화면) · `src/commands/`(앱 명령과 계약 타입 `types.rs`, 위험 명령은 페이지 출처를 다시 비교) · `src/notify.rs`(네이티브 알림 — 누르면 `desktop://navigate`) · `src/tray.rs`(트레이·배지·「업데이트 확인…」 — 업데이트 확인·받기·설치는 Rust 만 한다) · `src/shortcut.rs`(앱 설정 `settings.json` — 전역 단축키·로그인 때 자동 실행).
 - `src/runner/` — 이 컴퓨터를 러너로 붙이기(macOS·Linux — Windows 는 `unsupported`): `path.rs`(로그인 셸의 PATH, 5초 넘으면 다음 방법), `probe.rs`(Node 22+·npm 전역 자리·claude 점검), `config.rs`(기존 러너 설정 분류·토큰 id 조회), `connect.rs`(설치 → 토큰 파일 → `setup --non-interactive` → `service install`), `service.rs`(설치된 러너의 `service` 명령). 실행하는 프로그램은 고정 목록, env 는 허용 목록(`ANTHROPIC_*` 를 넘기지 않는다).

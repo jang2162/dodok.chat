@@ -66,7 +66,7 @@ export function SubsessionAnchor({ message, children }: { message: Message; chil
                 to="/c/$channelId/s/$conversationId"
                 params={{ channelId: c.channelId, conversationId: c.id }}
                 aria-label={`「${c.title}」 서브세션으로 가기`}
-                className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <ArrowRightIcon aria-hidden className="size-3.5" />
               </Link>

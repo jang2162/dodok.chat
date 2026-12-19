@@ -49,7 +49,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, {
       ...options,
       icon: "/pwa-192x192.png",
-      badge: "/pwa-64x64.png",
+      badge: "/badge-96x96.png",
     }),
   );
 });

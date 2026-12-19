@@ -22,7 +22,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const NAME_TAKEN = "같은 이름의 자동화가 있습니다";
 
 const SELECT =
-  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 type Draft = {
   name: string;

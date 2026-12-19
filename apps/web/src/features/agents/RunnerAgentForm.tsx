@@ -44,7 +44,7 @@ import { AgentFields, HANDLE_TAKEN, handleIssue, nameProblem } from "./ManualAge
 import { type CreateRunnerAgentInput, useCreateAgent, usePatchAgent } from "./mutations";
 
 const SELECT =
-  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 aria-invalid:border-destructive";
+  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive";
 const MODEL_MAX = 128;
 const PROMPT_MAX = 20_000;
 

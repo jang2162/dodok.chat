@@ -94,7 +94,7 @@ function RenameDialog({ conversation }: { conversation: Conversation }) {
           type="button"
           data-testid="conversation-title"
           title="세션 이름 바꾸기"
-          className="min-w-0 truncate rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="min-w-0 truncate rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           {conversation.title}
         </button>

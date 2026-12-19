@@ -300,7 +300,7 @@ function FoldButton({ conversation, folds }: { conversation: Conversation; folds
       aria-expanded={open}
       aria-label={`「${conversation.title}」의 서브세션 ${conversation.subsessionCount ?? 0}개`}
       onClick={() => folds.toggle(conversation.id)}
-      className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+      className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       {open ? <ChevronDownIcon className="size-3.5" /> : <ChevronRightIcon className="size-3.5" />}
     </button>
@@ -340,7 +340,7 @@ function SubsessionRows({
                 aria-current={current ? "page" : undefined}
                 onClick={onPick}
                 className={cn(
-                  "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+                  "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                   current && "bg-accent",
                   c.subsession?.state === "closed" && "text-muted-foreground",
                 )}
@@ -397,7 +397,7 @@ function ConversationItem({
           data-unread={unread || undefined}
           onClick={onPick}
           className={cn(
-            "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+            "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
             current && "bg-accent",
           )}
         >

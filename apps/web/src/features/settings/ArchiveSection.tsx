@@ -27,7 +27,7 @@ export function ArchiveSection({ channel }: { channel: Channel }) {
           type="button"
           aria-expanded={expanded}
           aria-controls={`${id}-body`}
-          className="flex w-full items-center justify-between gap-2 rounded-sm py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex w-full items-center justify-between gap-2 rounded-sm py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => setExpanded((v) => !v)}
         >
           채널 보관
@@ -46,7 +46,7 @@ export function ArchiveSection({ channel }: { channel: Channel }) {
             ref={opener}
             variant="outline"
             size="sm"
-            className="self-start border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="self-start border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
             onClick={() => setOpen(true)}
           >
             이 채널 보관

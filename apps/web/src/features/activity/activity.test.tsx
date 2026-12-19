@@ -1009,7 +1009,7 @@ it("상태 칩은 상태마다 색이 다르다 — 진행 중 primary · 승인
   await within(aside).findByRole("region", { name: "@dev 런, 도구 사용 중" });
   const chip = (i: number) => card(aside, ids[i] as string).querySelector('[data-slot="run-status"]');
   expect(chip(0)).toHaveTextContent("도구 사용 중");
-  expect(chip(0)?.className).toMatch(/bg-primary\//);
+  expect(chip(0)?.className).toMatch(/bg-primary-tint/);
   expect(chip(1)).toHaveTextContent("승인 대기");
   expect(chip(1)?.className).toMatch(/bg-warning\//);
   expect(chip(2)?.className).toMatch(/bg-success\//);

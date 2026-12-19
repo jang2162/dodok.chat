@@ -14,7 +14,7 @@ import { SearchResults } from "./SearchResults";
 import { SEARCH_MIN_CHARS, type SearchFilters, searchLength, useSearch } from "./useSearch";
 
 const SELECT =
-  "h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+  "h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * 검색 대화상자(스레드·검색 스펙 5.4) — `⌘K`/`Ctrl+K`·사이드바 검색 칸이 연다. 넓은 화면은 가운데 대화상자, 좁은 화면(390px 등)은

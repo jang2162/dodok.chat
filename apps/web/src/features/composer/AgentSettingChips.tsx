@@ -233,12 +233,12 @@ export function AgentSettingChips({
             type="button"
             variant="ghost"
             size="sm"
-            className={cn(CHIP, effortOff && "border-amber-500/70")}
+            className={cn(CHIP, effortOff && "border-warning")}
             disabled={saving}
             aria-label={`@${handle} 노력치: ${effortLabel}${effortOff ? ` — ${EFFORT_UNSUPPORTED}` : ""}`}
             aria-invalid={effortOff || undefined}
           >
-            {effortOff && <TriangleAlertIcon className="size-3 text-amber-600" aria-hidden />}
+            {effortOff && <TriangleAlertIcon className="size-3 text-warning" aria-hidden />}
             <ChipText name="노력" value={effortLabel} />
             <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
           </Button>

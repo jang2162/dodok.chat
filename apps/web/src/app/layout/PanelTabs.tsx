@@ -497,7 +497,7 @@ function TabBar({
             aria-label={count > 0 ? `${tab.label}, ${tab.badge} ${count}` : undefined}
             className={cn(
               "flex shrink-0 items-center gap-1.5 rounded-sm px-2.5 py-1 text-sm font-medium whitespace-nowrap transition-colors",
-              "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "outline-none focus-visible:ring-2 focus-visible:ring-ring",
               tab.id === active
                 ? "bg-background text-foreground shadow-xs"
                 : "text-muted-foreground hover:text-foreground",

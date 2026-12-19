@@ -16,7 +16,7 @@ import { FILES_DEBOUNCE_MS, type FileFilters, useDebounced, useFiles } from "./q
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" });
 const SELECT =
-  "h-8 min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+  "h-8 min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 type Kind = "all" | "image" | "file";
 const KINDS: ReadonlyArray<{ id: Kind; label: string }> = [

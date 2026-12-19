@@ -1,3 +1,4 @@
+import { COUNT_BADGE } from "@/ui/countBadge";
 import type { Channel } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { HashIcon } from "lucide-react";
@@ -85,11 +86,7 @@ export function ChannelLink({ channel, onNavigate }: { channel: Channel; onNavig
             {bold && <span className="sr-only"> (안 읽음)</span>}
             {mentions > 0 && (
               <>
-                <span
-                  data-mention-badge
-                  aria-hidden
-                  className="ml-auto shrink-0 rounded-full bg-destructive px-1.5 text-xs leading-5 font-medium text-white tabular-nums"
-                >
+                <span data-mention-badge aria-hidden className={COUNT_BADGE}>
                   {mentions >= MENTIONS_MAX ? `${MENTIONS_MAX}+` : mentions}
                 </span>
                 <span className="sr-only">

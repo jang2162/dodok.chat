@@ -82,7 +82,7 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
       search={search}
       onClick={noteOpener}
       data-slot="thread-chip"
-      className="mt-1.5 inline-flex min-h-10 max-w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+      className="mt-1.5 inline-flex min-h-10 max-w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       {shown.length > 0 && (
         <AvatarGroup role="group" aria-label="스레드 참여자" className="shrink-0">
@@ -109,11 +109,11 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
           )}
         </AvatarGroup>
       )}
-      <span className="shrink-0 font-semibold text-primary">
+      <span className="shrink-0 font-semibold text-primary-ink">
         {summary ? `답글 ${summary.count}개` : "스레드"}
       </span>{" "}
       {firstStatus !== undefined ? (
-        <span data-slot="thread-chip-active" className="truncate text-primary">
+        <span data-slot="thread-chip-active" className="truncate text-primary-ink">
           {activeLabel(
             running.map((f) => f.handle),
             firstStatus,
@@ -150,7 +150,7 @@ export function ReplyInThread({ message }: { message: Message }) {
       aria-label="스레드에서 답하기"
       title="스레드에서 답하기"
       data-slot="reply-in-thread"
-      className="absolute top-1 right-3 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none [@media(hover:none)]:opacity-100"
+      className="absolute top-1 right-3 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-100"
     >
       <MessageSquareReplyIcon className="size-4" aria-hidden />
     </Link>

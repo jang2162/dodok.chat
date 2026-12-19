@@ -91,7 +91,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
         underline: false,
       }),
       Mention.configure({
-        HTMLAttributes: { class: "rounded bg-primary/10 px-0.5 font-medium text-primary" },
+        HTMLAttributes: { class: "rounded bg-primary-tint px-0.5 font-medium text-primary-ink" },
         renderText: ({ node }) => `@${String(node.attrs.label ?? "")}`,
         suggestion: mentionSuggestion(() => live.current.candidates, menu),
       }),
@@ -140,7 +140,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
 
   return (
     <div data-slot="message-editor" className="my-1 flex flex-col gap-1">
-      <div className="rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring/50">
+      <div className="rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
         <EditorContent editor={editor} />
       </div>
       {error !== undefined && (

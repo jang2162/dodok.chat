@@ -60,7 +60,7 @@ export function TimeZoneForm({ status }: { status: OpsStatus }) {
               setError(undefined);
               setSaved(false);
             }}
-            className="h-8 max-w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="h-8 max-w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {options.map((zone) => (
               <option key={zone} value={zone}>

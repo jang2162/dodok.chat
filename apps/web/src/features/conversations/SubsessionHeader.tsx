@@ -78,7 +78,7 @@ export function SubsessionHeader({
         <Link
           to="/c/$channelId/s/$conversationId"
           params={{ channelId: conversation.channelId, conversationId: sub.parentConversationId }}
-          className="flex min-w-0 items-center gap-1 text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="flex min-w-0 items-center gap-1 text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <CornerLeftUpIcon aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">본 세션 『{parentTitle ?? "…"}』</span>

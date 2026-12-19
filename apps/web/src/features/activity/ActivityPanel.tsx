@@ -200,10 +200,10 @@ function FilterChips({
             onClick={() => onChange(f)}
             className={cn(
               "rounded-full border px-2.5 py-0.5 text-xs",
-              "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               pressed
-                ? "border-primary bg-primary/12 font-medium text-primary"
-                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                ? "border-primary bg-primary-tint font-medium text-primary-ink"
+                : "border-input text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           >
             {FILTER_LABEL[f]} <span className="tabular-nums">{counts[f]}</span>

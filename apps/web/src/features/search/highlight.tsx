@@ -33,7 +33,7 @@ export function Snippet({ text }: { text: string }) {
     <>
       {snippetParts(text).map((p, i) =>
         p.mark ? (
-          <mark key={i} className="rounded-sm bg-yellow-200/70 px-0.5 text-inherit dark:bg-yellow-500/30">
+          <mark key={i} className="rounded-sm bg-highlight/70 px-0.5 text-inherit">
             {p.text}
           </mark>
         ) : (

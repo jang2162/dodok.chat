@@ -36,7 +36,7 @@ function MediaImage({
         href={item.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-sm break-all text-primary underline"
+        className="text-sm break-all text-primary-ink underline"
       >
         이미지: {item.alt || item.url}
       </a>

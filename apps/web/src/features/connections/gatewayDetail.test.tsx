@@ -95,7 +95,7 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     expect(within(header).getByText("연결됨")).toHaveAttribute("data-tone", "success");
     expect(header).toHaveTextContent("OpenClaw Gateway · 주인 mia · wss://gateway.example.com · 2026.9.5");
     expect(within(header).getByRole("button", { name: "이름·주소 수정" })).toBeInTheDocument();
-    // 주요(파랑) 버튼은 한 화면에 없다 — 카드 동작은 고스트, 머리 동작은 외곽선
+    // 주요(강조색) 버튼은 한 화면에 없다 — 카드 동작은 고스트, 머리 동작은 외곽선
     expect(gw.querySelector('button[data-variant="default"]')).toBeNull();
     const menu = await openMenu(gw);
     expect(

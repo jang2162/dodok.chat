@@ -326,7 +326,7 @@ function RoleCell({ member, viewerRole }: { member: MemberRow; viewerRole: "owne
           if (member.role === "admin" && role === "member") setConfirming(true);
           else change.mutate({ userId: member.id, role });
         }}
-        className="h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <option value="member">{ROLE_LABEL.member}</option>
         <option value="admin">{ROLE_LABEL.admin}</option>

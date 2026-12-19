@@ -54,7 +54,7 @@ export function LinkedMessageCard({ messageId, onDismiss }: { messageId: string;
         type="button"
         onClick={open}
         aria-label={`링크한 메시지 — ${who.name}: ${preview}`}
-        className="flex min-w-0 flex-1 gap-2 p-2 pr-8 text-left hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="flex min-w-0 flex-1 gap-2 p-2 pr-8 text-left hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       >
         <IdentityAvatar
           kind={who.isAgent ? "agent" : "person"}
@@ -80,7 +80,7 @@ export function LinkedMessageCard({ messageId, onDismiss }: { messageId: string;
           type="button"
           aria-label="인용 미리보기 닫기"
           onClick={onDismiss}
-          className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <XIcon className="size-3.5" aria-hidden />
         </button>

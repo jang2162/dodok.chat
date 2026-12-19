@@ -1,3 +1,4 @@
+import { COUNT_BADGE } from "@/ui/countBadge";
 import { useOpsStatus } from "@/features/ops/queries";
 
 /** 배지에 그리는 수 — 그 위는 「99+」 */
@@ -14,11 +15,7 @@ export function OpsBadge() {
   if (n === 0) return null;
   return (
     <>
-      <span
-        data-ops-badge
-        aria-hidden
-        className="ml-auto rounded-full bg-destructive px-1.5 text-xs leading-5 font-medium text-white tabular-nums"
-      >
+      <span data-ops-badge aria-hidden className={COUNT_BADGE}>
         {n > BADGE_MAX ? `${BADGE_MAX}+` : n}
       </span>
       <span className="sr-only"> (확인 안 한 사건 {n}건)</span>

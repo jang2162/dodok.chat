@@ -44,7 +44,7 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
   const label = `이미지: ${alt || url || "주소 없음"}`;
   if (!url || inLink) return <span className="text-muted-foreground">{label}</span>;
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+    <a href={url} target="_blank" rel="noopener noreferrer" className="text-primary-ink underline">
       {label}
     </a>
   );
@@ -61,7 +61,7 @@ function HashLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
       href={href}
-      className="text-primary underline"
+      className="text-primary-ink underline"
       onClick={(e) => {
         const id = decodeURIComponent(href.slice(1));
         const root = e.currentTarget.closest(MESSAGE_ROOT) ?? document;
@@ -88,7 +88,7 @@ const COMPONENTS: Components = {
     }
     if (href?.startsWith("#")) return <HashLink href={href}>{children}</HashLink>;
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+      <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary-ink underline">
         <InLink.Provider value>{children}</InLink.Provider>
       </a>
     );

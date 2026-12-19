@@ -214,7 +214,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
           aria-expanded={open}
           aria-label={`@${handle} 답 · ${statusText}${from ? ` · @${from.handle ?? "?"} 이 부름` : ""}${followText ? ` · ${followText}` : ""}`}
           onClick={() => setOpen(key, !open)}
-          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <ChevronRightIcon
             aria-hidden
@@ -243,7 +243,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
             <span
               className={cn(
                 "shrink-0 text-xs",
-                follow.status === "error" ? "text-destructive" : "text-primary",
+                follow.status === "error" ? "text-destructive" : "text-primary-ink",
               )}
             >
               {followText}
@@ -252,7 +252,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
           {/* 승인 배지가 있으면 같은 말(「승인 대기」)을 두 번 쓰지 않는다 */}
           {approvalId === undefined &&
             (lane.waitingBelow ? (
-              <span className="shrink-0 text-xs text-primary">{WAITING_BELOW}</span>
+              <span className="shrink-0 text-xs text-primary-ink">{WAITING_BELOW}</span>
             ) : (
               <LaneStatus status={lane.status} running={running} />
             ))}
@@ -262,7 +262,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
             type="button"
             aria-label={`@${handle} 승인 대기 — 승인 카드로`}
             onClick={() => onApproval?.(approvalId)}
-            className="shrink-0 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-foreground hover:bg-warning/20 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+            className="shrink-0 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-foreground hover:bg-warning/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             승인 대기
           </button>
@@ -280,7 +280,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
                   data-highlighted={m.id === highlighted || undefined}
                   className={cn(
                     "transition-colors duration-700 motion-reduce:transition-none",
-                    m.id === highlighted && "bg-yellow-100/70 dark:bg-yellow-500/15",
+                    m.id === highlighted && "bg-highlight/35",
                   )}
                 >
                   <MessageItem message={m} head={false} inThread={threadMessages} activity={i === 0} />
@@ -319,7 +319,7 @@ function ThreadLink({
       params={{ channelId, conversationId, rootId: threadRootId }}
       search={search}
       onClick={noteOpener}
-      className="flex items-center justify-end gap-1 border-t px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+      className="flex items-center justify-end gap-1 border-t px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <MessageSquareReplyIcon aria-hidden className="size-3.5" />
       스레드에서 보기
@@ -343,7 +343,7 @@ function LaneStatus({ status, running }: { status: BundleLane["status"]; running
       className={cn(
         "shrink-0 text-xs",
         status === "error" ? "text-destructive" : "text-muted-foreground",
-        running && "text-primary",
+        running && "text-primary-ink",
       )}
     >
       {runStatusLabel(status)}
@@ -375,7 +375,7 @@ function LaneBody({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => setFull(true)}
-          className="w-full border-t px-3 py-1 text-xs font-medium text-primary hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="w-full border-t px-3 py-1 text-xs font-medium text-primary-ink hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           전체 보기
         </button>

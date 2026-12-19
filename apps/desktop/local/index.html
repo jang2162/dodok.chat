@@ -9,16 +9,47 @@
         color-scheme: light dark;
         font-family:
           -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", "Noto Sans KR", sans-serif;
-        --muted: #6b7280;
-        --line: #d1d5db;
-        --accent: #2563eb;
-        --danger: #dc2626;
+        /* 웹의 토큰(apps/web/src/theme/tokens.css)과 같은 이름·값 — 이 화면은 서버 없이 떠 그 파일을 읽지 못한다.
+           웹 시험 tokens.test.ts 가 두 벌을 맞춰 본다 */
+        --background: oklch(0.975 0.002 75);
+        --foreground: oklch(0.22 0.006 75);
+        --card: oklch(0.995 0.001 75);
+        --muted-foreground: oklch(0.5 0.01 75);
+        --input: oklch(0.635 0.008 75);
+        --primary: oklch(0.5666 0.1268 65.3);
+        --primary-hover: oklch(0.52 0.117 65);
+        --primary-active: oklch(0.47 0.106 64);
+        --primary-foreground: oklch(1 0 0);
+        --ring: oklch(0.62 0.135 68);
+        --destructive: oklch(0.51 0.19 27);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --background: oklch(0.215 0.005 75);
+          --foreground: oklch(0.94 0.004 75);
+          --card: oklch(0.25 0.006 75);
+          --muted-foreground: oklch(0.72 0.01 75);
+          --input: oklch(0.54 0.008 75);
+          --primary: oklch(0.6879 0.1447 72.9);
+          --primary-hover: oklch(0.73 0.145 73);
+          --primary-active: oklch(0.64 0.135 72);
+          --primary-foreground: oklch(0.2 0.03 72);
+          --ring: var(--primary);
+          --destructive: oklch(0.7 0.18 25);
+        }
       }
       body {
         margin: 0;
         min-height: 100vh;
         display: grid;
         place-items: center;
+        background: var(--background);
+        color: var(--foreground);
+        accent-color: var(--primary);
+      }
+      :focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
       }
       main {
         width: min(420px, calc(100vw - 48px));
@@ -41,8 +72,14 @@
         width: 100%;
         font: inherit;
         padding: 8px 10px;
-        border: 1px solid var(--line);
+        border: 1px solid var(--input);
         border-radius: 6px;
+        background: var(--card);
+        color: inherit;
+      }
+      input::placeholder {
+        color: var(--muted-foreground);
+        opacity: 1;
       }
       .check {
         display: flex;
@@ -55,7 +92,7 @@
         width: auto;
       }
       .ok {
-        color: var(--muted);
+        color: var(--muted-foreground);
         font-size: 14px;
         min-height: 1.5em;
         margin-top: 8px;
@@ -69,26 +106,32 @@
         font: inherit;
         padding: 8px 14px;
         border-radius: 6px;
-        border: 1px solid var(--line);
+        border: 1px solid var(--input);
         background: transparent;
         color: inherit;
         cursor: pointer;
       }
       button.primary {
-        background: var(--accent);
-        border-color: var(--accent);
-        color: white;
+        background: var(--primary);
+        border-color: var(--primary);
+        color: var(--primary-foreground);
+      }
+      button.primary:hover {
+        background: var(--primary-hover);
+      }
+      button.primary:active {
+        background: var(--primary-active);
       }
       button:disabled {
         opacity: 0.6;
         cursor: default;
       }
       .muted {
-        color: var(--muted);
+        color: var(--muted-foreground);
         font-size: 13px;
       }
       .error {
-        color: var(--danger);
+        color: var(--destructive);
         font-size: 14px;
         min-height: 1.5em;
         margin-top: 8px;
@@ -96,7 +139,7 @@
       details {
         margin-top: 12px;
         font-size: 13px;
-        color: var(--muted);
+        color: var(--muted-foreground);
       }
       [hidden] {
         display: none !important;

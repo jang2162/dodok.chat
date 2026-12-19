@@ -184,7 +184,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
             checked={form.allowAll}
             aria-describedby={`${id}-all-hint`}
             data-dirty={dirty.allowAll || undefined}
-            className="data-dirty:ring-2 data-dirty:ring-primary/40"
+            className="data-dirty:ring-2 data-dirty:ring-primary"
             disabled={disabled}
             onCheckedChange={(allowAll) => edit({ allowAll })}
           />

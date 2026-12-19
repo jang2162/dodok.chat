@@ -80,7 +80,7 @@ export function ConnectRunner() {
       <div className="flex flex-col gap-1 text-sm">
         <p className="text-muted-foreground">이 컴퓨터를 에이전트의 작업 자리로 붙입니다 — 터미널 없이.</p>
         <details aria-label="이 컴퓨터를 러너로 연결 도움말" className="text-muted-foreground">
-          <summary className="w-fit cursor-pointer text-primary underline-offset-4 hover:underline">
+          <summary className="w-fit cursor-pointer text-primary-ink underline-offset-4 hover:underline">
             ?
           </summary>
           <ol className="mt-1 list-decimal pl-5">
@@ -282,7 +282,7 @@ function RunnerSetup({ hostname }: { hostname: string }) {
                       href="https://nodejs.org/ko/download"
                       target="_blank"
                       rel="noreferrer"
-                      className="w-fit text-primary underline-offset-4 hover:underline"
+                      className="w-fit text-primary-ink underline-offset-4 hover:underline"
                     >
                       Node 설치 안내
                     </a>
@@ -540,7 +540,7 @@ function AlreadyConnected({ check }: { check: RunnerCheck }) {
         <Link
           to="/settings/connection/runner/$runnerId"
           params={{ runnerId: config.tokenId }}
-          className="w-fit text-sm text-primary underline-offset-4 hover:underline"
+          className="w-fit text-sm text-primary-ink underline-offset-4 hover:underline"
         >
           러너 보기
         </Link>
