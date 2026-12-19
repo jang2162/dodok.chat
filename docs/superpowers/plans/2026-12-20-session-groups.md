@@ -263,7 +263,7 @@ export function SessionRowMenu(props: { channelId: string; conversation: Convers
 ### Task 6: 문서와 전체 확인
 
 **Files:**
-- Modify: `docs/manual/user-guide.md`(「세션」 절), `docs/guides/plan.md`(8장), `docs/guides/project-structure.md`(새 모듈과 `features/grouping/`)
+- Modify: `docs/guides/web-behavior.md`(「세션」 절), `docs/manual/en/how-to/organize-sessions.md` 와 같은 커밋의 `docs/manual/ko/how-to/organize-sessions.md`, `docs/guides/plan.md`(8장), `docs/guides/project-structure.md`(새 모듈과 `features/grouping/`)
 
 - [ ] **Step 1:** 설명서에 고정·그룹·끌어다 놓기·나에게만 보임·닫으면 빠지고 다시 열면 돌아옴·검색과 「닫힘」에서는 묶지 않음을 지금 참인 것만 적는다. `plan.md` 8장에 완료 항목과 남은 것(실기기 길게 눌러 끌기).
 - [ ] **Step 2:** 하나씩 차례로 `pnpm lint`, `pnpm fmt:check`, `pnpm typecheck`, `pnpm exec turbo run test --continue --concurrency=1`(패키지마다 실행 수), `pnpm -F @dodok/web build`, `pnpm -F @dodok/server build && pnpm -F @dodok/server bundle:smoke`.

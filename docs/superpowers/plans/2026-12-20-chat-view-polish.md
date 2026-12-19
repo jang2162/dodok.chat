@@ -27,7 +27,7 @@
 
 - 접힌 묶음 줄에서 키보드로 「이번만 허용」을 누름 → 초점이 `body` 로 떨어지지 않고 결과 글에 남는다 (Task 3).
 - 좁은 화면에서 작성기가 펼쳐진 채 보내기·첨부를 터치함 → 초점이 빠지며 작성기가 접혀 단추가 손가락 밑에서 달아나지 않는다 (Task 6).
-- 외부 그림 주소를 숨긴 Mermaid 원문 → 요청이 나가지 않고 코드로 보인다 (Task 8).
+- 외부 그림 주소를 숨긴 Mermaid 원문 → 어느 브라우저에서도 요청이 나가지 않는다 (Task 8).
 - 실패하거나 거절된 `Edit` → 「수정 실패」이고 `+N −N` 이 없어 바뀐 것처럼 읽히지 않는다 (Task 5).
 - 사람 DM 을 여는 중 다시 누르거나 열기가 실패함 → 요청은 한 번, 목록은 열린 채 사유가 뜬다 (Task 10).
 
@@ -289,14 +289,16 @@ export function useComposerFold(input: { narrow: boolean; busy: boolean }): {
 - [ ] **Step 2: 실패 시험** — `render.test.tsx`: 본문에 `data-slot="message-body"`, 언어 없는 코드 블록에도 `[data-streamdown="code-block-header"]` 와 「코드 복사」가 있다. 폭과 겹침은 jsdom 이 재지 못하므로 Step 4 가 맡는다.
 - [ ] **Step 3:** 구현 — `styles.css` 의 레이어 밖 규칙
   - 글(문단·목록·인용·제목)은 `max-width: 48rem`, `code-block`·`table-wrapper` 는 `64rem`.
-  - `@media (hover: none)` 에서 복사 단추는 코드 위 머리 줄에 고정하고(`sticky` 해제) 누르는 자리 44px.
+  - 복사 단추는 모든 기기에서 코드 위 머리 줄에 고정한다(`sticky` 해제 — 가상 목록의 행이 `transform` 으로 놓여 sticky 가 어긋난다). `@media (hover: none)` 에서는 누르는 자리 44px.
 - [ ] **Step 4: 브라우저에서 잰다**
-  - 2200px: 글 ≤ 768px, 코드·표 ≤ 1024px. 1440px 과 스레드 패널은 앞과 같다.
+  - 2200px: 글 ≤ 768px, 코드·표 ≤ 1024px. 1440px 은 세션 목록을 열면 본문 자리가 860px 라 글만 768px 로 줄고 코드·표는 앞과 같다. 스레드 패널은 앞과 같다.
   - 390px `hover: none`: 세 블록 모두 단추와 코드 글자의 겹친 넓이 0, 코드를 가로로 끝까지 밀어도 0.
 - [ ] **Step 5:** `pnpm -F @dodok/web test` → PASS(실행 수 기록)
 - [ ] **Step 6:** 커밋 `fix(web): cap message width and keep the copy button off the code`
 
 ### Task 8: Mermaid
+
+> **바뀐 것(리뷰 뒤).** 원문을 거르는 `isUnsafeMermaid` 목록은 우회 8개가 빌드본에서 요청을 내어 버렸다. 스펙 4.4 대로 meta CSP 를 건 iframe 안에서 그린다. 아래 Interfaces·Step 2·Step 4·Step 6 가운데 거르는 목록에 관한 부분은 **Step 9** 가 대신한다.
 
 **Files:**
 - Create: `apps/web/src/features/messages/mermaid.ts`, `apps/web/src/features/messages/MermaidBlock.tsx`
@@ -330,6 +332,10 @@ export function MermaidBlock(props: CustomRendererProps & { render?: MermaidRend
 - [ ] **Step 6: 브라우저** — 빌드본, 라이트·다크, 390px. Playwright 요청 기록으로 위 위험한 원문 넷을 열어도 `x.test` 로 나가는 요청이 0, CSP 위반 0.
 - [ ] **Step 7:** `pnpm -F @dodok/web test` → PASS(실행 수 기록), `pnpm typecheck`
 - [ ] **Step 8:** 커밋 `feat(web): render mermaid diagrams as isolated images`
+- [ ] **Step 9: 그리는 자리를 가둔다**
+  - 관문: 거르는 목록 없이, 실제 CSP 가 붙은 빌드본에서 리뷰의 우회 원문 8개와 목록이 막던 원문 전부를 열어 바깥 요청 0·같은 출처 요청은 Mermaid 조각뿐. Chromium·WebKit·Firefox 모두. 한 브라우저라도 새면 Mermaid 를 이번 범위에서 뺀다.
+  - 그릴 수 있는가는 길이만 본다: 8,000자, mindmap 은 빈 줄을 뺀 100줄. 머리 설정과 `%%{init}%%` 가 있는 보통 다이어그램은 그려진다.
+  - 10초 안에 끝나지 않거나 틀이 깨지면 틀을 버리고, 다음 그림은 새 틀에서 그린다.
 
 ### Task 9: 글 복사
 
@@ -396,10 +402,9 @@ export function usePersonDm(): {
 ### Task 11: 문서와 전체 확인
 
 **Files:**
-- Modify: `docs/manual/user-guide.md`, `docs/guides/plan.md`(8장), `docs/guides/project-structure.md`(새 파일과 `dev:fake` 키워드)
-- 조율자 몫(워커는 고치지 않고 문장을 보고한다): `.ruler/AGENTS.md` 의 `dev:fake` 대본 키워드 목록
+- Modify: `docs/guides/web-behavior.md`, 사용법이 달라진 `docs/manual/en/how-to/*.md` 와 같은 커밋의 `docs/manual/ko/how-to/*.md`, `docs/guides/plan.md`(8장), `docs/guides/project-structure.md`(새 파일)
 
-- [ ] **Step 1: 설명서** — 지금 참인 것만 적는다.
+- [ ] **Step 1: 설명서** — 지금 참인 것만 적는다. 화면 동작의 자세한 정본은 `web-behavior.md` 이고 아래 절 이름도 그 문서의 것이다. 매뉴얼은 영어를 먼저 고치고 한국어 번역과 첫 줄의 `source` 날짜를 맞춘다.
   - 「도구 승인 카드」 절과 답 묶음의 승인 문장: 새 자리, 알림 줄.
   - 응답 안의 활동과 활동 탭의 도구 줄: 읽는 말과 diff, 「원문 보기」.
   - 「메시지 쓰기」: 폰의 한 줄 작성기와 1명일 때 시트.
