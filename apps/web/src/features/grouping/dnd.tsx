@@ -20,7 +20,15 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  type SyntheticEvent,
+  useCallback,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 
 // 이름 붙인 묶음(사이드바 개인 섹션·세션 그룹)의 끌어다 놓기 — 마우스(조금 움직여야 시작 — 링크 누르기와 갈린다)·터치(길게 눌러)·
 // 키보드(줄의 링크·묶음 머리에서 스페이스로 들고, 화살표로 옮기고, 스페이스·엔터로 놓고, Esc 로 취소). 놓은 자리를 배치로 옮기는 것은
@@ -202,6 +210,20 @@ const transformStyle = (transform: Parameters<typeof CSS.Translate.toString>[0],
 });
 
 /**
+ * 손잡이 자신과 그 안에서 난 이벤트만 듣는다 — 포털(메뉴·이름 대화상자)의 이벤트도 React 트리를 따라 손잡이로 올라와, 대화상자에서 글자를
+ * 긁거나 메뉴 항목을 누른 채 움직이면 줄·묶음이 끌린다
+ */
+const ownEventsOnly = (listeners: ReturnType<typeof useSortable>["listeners"]) =>
+  Object.fromEntries(
+    Object.entries(listeners ?? {}).map(([name, listen]) => [
+      name,
+      (e: SyntheticEvent) => {
+        if (e.currentTarget.contains(e.target as Node)) listen(e);
+      },
+    ]),
+  );
+
+/**
  * 한 줄의 끌기 — 줄 전체를 마우스·터치로 끌고, 키보드는 줄의 링크에서 스페이스. `rowRef` 를 줄 틀에 단다(링크를 그 안에서
  * 찾아 키보드 손잡이로 삼는다)
  */
@@ -229,7 +251,7 @@ export function useItemDnd(itemId: string, label: string, container: string | nu
   return {
     rowRef,
     rowProps: {
-      ...sortable.listeners,
+      ...ownEventsOnly(sortable.listeners),
       "data-dnd-node": "",
       "data-dragging": sortable.isDragging || undefined,
       "data-over": (sortable.isOver && !sortable.isDragging) || undefined,
@@ -260,7 +282,7 @@ export function useSectionDnd(sectionId: string, name: string, noun = "섹션") 
     },
     headerRef: zone.setNodeRef,
     headerProps: {
-      ...sortable.listeners,
+      ...ownEventsOnly(sortable.listeners),
       "data-dnd-node": "",
       "data-over": zone.isOver || undefined,
     },

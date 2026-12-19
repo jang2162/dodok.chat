@@ -6,7 +6,7 @@ import {
 } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
-import { type ReactNode, type SyntheticEvent, useCallback, useId, useState } from "react";
+import { type ReactNode, useCallback, useId, useState } from "react";
 import { toast } from "sonner";
 import {
   type DndData,
@@ -137,25 +137,6 @@ function RestHeading() {
   );
 }
 
-type HeaderProps = ReturnType<typeof useSectionDnd>["headerProps"];
-
-/**
- * 머리의 끌기 손잡이에서 포털(메뉴·「이름 바꾸기」 대화상자)의 이벤트를 거른다 — 포털 안의 이벤트도 React 트리를 따라 머리로 올라와, 대화
- * 상자에서 글자를 긁으면 그룹이 끌린다
- */
-function ownEventsOnly(props: HeaderProps): HeaderProps {
-  return Object.fromEntries(
-    Object.entries(props).map(([key, value]) => [
-      key,
-      typeof value !== "function"
-        ? value
-        : (e: SyntheticEvent) => {
-            if (e.currentTarget.contains(e.target as Node)) (value as (e: SyntheticEvent) => void)(e);
-          },
-    ]),
-  ) as HeaderProps;
-}
-
 function GroupBlock({
   channelId,
   group,
@@ -198,7 +179,7 @@ function GroupBlock({
         listId={listId}
         noun="그룹"
         roomy
-        dnd={{ ...dnd, headerProps: ownEventsOnly(dnd.headerProps) }}
+        dnd={dnd}
         onCollapse={(collapsed) => setGroups((gs) => patchGroup(gs, group.id, { collapsed }))}
         onRename={(name) => setGroups((gs) => patchGroup(gs, group.id, { name }))}
         onMove={(to) => setGroups((gs) => moveGroup(gs, group.id, to))}

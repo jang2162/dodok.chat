@@ -724,7 +724,7 @@ describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () =>
     expect(linkTo(7)).not.toHaveAttribute("aria-roledescription");
   });
 
-  it("대화상자에서 글자를 긁어도 끌기가 시작되지 않는다 — 머리 자체를 끌면 시작된다", async () => {
+  it("메뉴 항목을 누른 채 움직이거나 대화상자에서 글자를 긁어도 끌기가 시작되지 않는다 — 머리와 줄 자체를 끌면 시작된다", async () => {
     const { user } = await ready();
     /** 마우스로 누른 채 30px 움직인 동안 끌리고 있는가 */
     const scrub = (el: HTMLElement) => {
@@ -734,14 +734,20 @@ describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () =>
       fireEvent.mouseUp(document);
       return lifted;
     };
-    await openMenu(user, screen.getByRole("button", { name: "문서 그룹 메뉴" }));
-    await user.click(await screen.findByRole("menuitem", { name: "이름 바꾸기" }));
-    expect(scrub(await screen.findByRole("textbox", { name: "이름" }))).toBe(false);
-    await user.keyboard("[Escape]");
-    await pick(user, 2, "새 그룹…");
-    expect(scrub(await screen.findByRole("textbox", { name: "이름" }))).toBe(false);
-    await user.keyboard("[Escape]");
+    for (const [menu, item] of [
+      ["문서 그룹 메뉴", "이름 바꾸기"],
+      ["세션 2 메뉴", "새 그룹…"],
+    ] as const) {
+      await openMenu(user, screen.getByRole("button", { name: menu }));
+      const entry = await screen.findByRole("menuitem", { name: item });
+      expect(scrub(entry)).toBe(false);
+      await user.click(entry);
+      expect(scrub(await screen.findByRole("textbox", { name: "이름" }))).toBe(false);
+      await user.keyboard("[Escape]");
+    }
     expect(scrub(screen.getByRole("button", { name: "문서" }))).toBe(true);
+    await waitFor(() => expect(document.querySelector("[data-dragging]")).toBeNull());
+    expect(scrub(linkTo(2))).toBe(true);
   });
 
   it("서브세션 줄은 끌리지 않는다 — 부모의 줄만 끌 수 있다", async () => {
