@@ -118,7 +118,7 @@ P1 은 `2026-11-24-multi-agent-reply-bundle-design.md` 의 「도구 승인 카�
 - 확정된 글에서만 그린다. 스트리밍 중에는 코드로 보인다.
 - 다이어그램이 있는 글이 처음 그려질 때 불러온다. 첫 번들에 들지 않고, 서비스 워커 사전 저장에서도 뺀다(shiki 조각 `hl-` 과 같은 방식).
 - 에이전트 글은 믿을 수 없는 입력이고, 이 앱은 마크다운 이미지를 불러오지 않는다(추적 픽셀). Mermaid 는 **그리는 도중** 문서에 요소를 만들어 바깥 주소로 요청을 낸다. 원문을 걸러 막는 목록은 쓰지 않는다 — Mermaid·YAML·HTML·CSS 의 해석을 흉내 내야 해서 우회가 남는다(리뷰에서 8개가 지나갔다).
-- 그래서 **그리는 자리를 가둔다.** 숨긴 `srcdoc` iframe 에 `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'` 의 meta CSP 를 걸고, Mermaid 모듈을 그 안에서 불러 그린다. 서버 CSP 는 그대로다. `securityLevel: "strict"` 와 HTML 라벨 끄기는 유지한다.
+- 그래서 **그리는 자리를 가둔다.** 숨긴 `srcdoc` iframe 에 `default-src 'none'; script-src 'self' <앱 출처>; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'` 의 meta CSP 를 걸고(앱 출처는 `location.origin` — Firefox 는 `srcdoc` 문서에서 `'self'` 를 앱 출처로 보지 않아 같은 출처를 글로 한 번 더 적는다), Mermaid 모듈을 그 안에서 불러 그린다. 서버 CSP 는 그대로다. `securityLevel: "strict"` 와 HTML 라벨 끄기는 유지한다.
 - 그린 SVG 는 문서에 넣지 않고 `blob:` 주소의 `<img>` 로 보인다 — 그 안에서는 스크립트와 외부 요청이 돌지 않는다.
 - 그리는 동안 화면이 멈추므로 8,000자 또는 mindmap 100줄을 넘는 원문은 그리지 않는다. 하나가 10초 안에 끝나지 않으면 틀을 버리고 다음 그림으로 간다.
 - 「그림 / 코드」를 바꿔 볼 수 있고 코드를 복사할 수 있다. 그리지 못하면 코드와 「다이어그램을 그리지 못했습니다」.
