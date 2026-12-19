@@ -6,6 +6,7 @@ import {
   type OpenClawGatewayStatus,
   type OpsStatus,
   type ServerToClientEvents,
+  SessionLayout,
   SidebarLayout,
   UnreadSnapshot,
 } from "@dodok/shared";
@@ -25,6 +26,7 @@ import {
 } from "@/features/conversations/agentSettings";
 import { applyConversation, subsessionKeys } from "@/features/conversations/cache";
 import { applyInvitedAgents } from "@/features/conversations/invitedAgents";
+import { receiveSessionLayout } from "@/features/conversations/sessionLayoutQueries";
 import {
   bumpDirect,
   cachedDirectChannel,
@@ -437,6 +439,11 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       const parsed = SidebarLayout.safeParse(layout);
       if (parsed.success) receiveSidebar(qc, parsed.data);
     },
+    // 세션 고정과 그룹(세션 그룹 스펙 G2) — 본인의 다른 탭·기기의 저장. 저장·끌기 중이면 끝난 뒤 그린다(`receiveSessionLayout`)
+    "me.sessionLayout": ({ channelId, layout }) => {
+      const parsed = SessionLayout.safeParse(layout);
+      if (parsed.success) receiveSessionLayout(qc, channelId, parsed.data);
+    },
     /**
      * 사람 목록(가입·역할·표시 이름·비활성화·다시 활성화 뒤 전체) — 통째로 바꾼다. 내 역할이 바뀌었으면 me 를 다시 받는다: 역할의
      * 정본은 `/auth/me` 이고(팀 스펙 6장) 관리 화면은 그것을 본다. 비활성화됐으면(role 은 남는다) 서버가 소켓을 끊고 다음 REST 가 401 이다.
@@ -579,6 +586,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       void qc.invalidateQueries({ queryKey: ["files"] });
       // 개인 섹션은 me.sidebar 로만 고친다 — 끊긴 사이 다른 탭의 저장을 메운다
       void qc.invalidateQueries({ queryKey: sidebarKey });
+      // 세션 고정·그룹도 같다 — 배치와 함께 받은 세션의 제목·닫힘까지 메운다
+      void qc.invalidateQueries({ queryKey: qk.sessionLayoutAll });
       // 끊긴 사이 고치거나 지운 글은 이어 받기에 실리지 않는다 — 보고 있지 않은 세션·스레드를 낡게 둔다(보는 세션은 refreshWatched)
       staleUnwatchedCaches(qc);
     }

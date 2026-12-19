@@ -1,5 +1,4 @@
-import type { Conversation, ConversationList as ConversationPage } from "@dodok/shared";
-import type { InfiniteData } from "@tanstack/react-query";
+import type { Conversation } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -11,6 +10,7 @@ import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { useConversationUnread } from "@/features/reads/useUnread";
+import { forgetConversations } from "./cache";
 import { DATE_GROUP_LABEL, groupByDate, useToday } from "./dateGroups";
 import { useConversationPermissions } from "./permissions";
 import {
@@ -81,18 +81,7 @@ export function ConversationList({
   const hiding = useHide({
     one: (id) => `/conversations/${id}/hide`,
     all: `/channels/${channelId}/conversations/hide-inactive`,
-    apply: (qc, ids) =>
-      qc.setQueriesData<InfiniteData<ConversationPage>>(
-        { queryKey: qk.channelConversationLists(channelId) },
-        (data) =>
-          data && {
-            ...data,
-            pages: data.pages.map((page) => ({
-              ...page,
-              conversations: page.conversations.filter((c) => !ids.includes(c.id)),
-            })),
-          },
-      ),
+    apply: (qc, ids) => forgetConversations(qc, channelId, ids),
     invalidate: [qk.channelConversationLists(channelId)],
   });
   const hideable =
