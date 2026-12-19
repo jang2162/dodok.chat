@@ -26,6 +26,8 @@
 - **저장소에 `playwright-core` 가 없으면(지금 그렇다) 독립 브라우저 확인은 Playwright MCP(`plugin:playwright`)의 `browser_run_code_unsafe` 로 한다** —
   그 안에서 `page` 를 그대로 쓰고, 둘째 계정은 같은 브라우저에서 `page.context().browser().newContext()` 로 띄운다. 로그인은 위와 같이 웹 오리진의 `POST /api/v1/auth/local`.
   끝나면 `browser_close` 로 닫고, 작업 디렉터리에 생긴 `.playwright-mcp/` 로그 폴더를 지운다.
+- **CSP 가 붙은 빌드본을 `dev:fake` 데이터로 보려면** 웹을 빌드한 뒤 `startDevFake`(`apps/server/scripts/dev-fake.ts`)의 `attachmentsEnv` 에 `DODOK_WEB_DIR`(= `apps/web/dist` 의 절대 경로)를 넘기는 짧은 스크립트로 띄운다.
+  `dev:fake` 명령은 그 값을 넘기지 않고 `vite preview` 에는 CSP 가 없다. 다이어그램(Mermaid)처럼 CSP 에 기대는 것은 이렇게 본다.
 - ⚠ **읽음(`conversation.read`)·presence 처럼 탭이 보일 때만 도는 동작은 neo 로 재지 않는다.** neo 의 탭은 백그라운드라 `visibilityState` 가 `hidden` 이고,
   `useReadAtEnd` 는 보이는 탭에서만 읽음을 보내므로 「안 나간다」 확인이 고치기 전 코드에서도 통과한다. 독립 헤드리스 Chromium(`playwright-core` 의
   `chromium.launch()`, 페이지가 `visible`)으로 보고 WebSocket `framesent` 로 센다.
