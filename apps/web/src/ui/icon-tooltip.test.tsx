@@ -11,9 +11,9 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tool
 
 const tip = () => screen.queryByRole("tooltip");
 const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
-const hover = (el: Element, pointerType = "mouse") => {
-  fireEvent.pointerEnter(el, { pointerType });
-  fireEvent.pointerMove(el, { pointerType });
+const hover = (el: Element, pointerType = "mouse", buttons = 0) => {
+  fireEvent.pointerEnter(el, { pointerType, buttons });
+  fireEvent.pointerMove(el, { pointerType, buttons });
 };
 const leave = (el: Element) => fireEvent.pointerLeave(el, { pointerType: "mouse" });
 /** user-event 시험은 실제 시간으로 — 가짜 타이머에서 멈춘다. 키보드로는 기다림 없이 뜬다 */
@@ -100,6 +100,18 @@ describe("마우스", () => {
     wait(0);
     expect(screen.queryByText("파일")).toBeNull();
     expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+  });
+
+  it("떠 있어도 아래 것을 누르지 못하게 가리지 않는다", () => {
+    render(<Button size="icon" aria-label="파일" />);
+    hover(screen.getByRole("button"));
+    wait(300);
+    const content = document.querySelector("[data-slot=tooltip-content]");
+    expect(content).toHaveStyle({ pointerEvents: "none" });
+    // 자리를 잡는 Radix 의 바깥 상자는 이 겉에서 물려받는다
+    expect(content!.closest("[data-radix-popper-content-wrapper]")!.parentElement).toHaveClass(
+      "pointer-events-none",
+    );
   });
 
   it("터치로는 뜨지 않는다", () => {
@@ -383,6 +395,64 @@ describe("누르기", () => {
     hover(screen.getByRole("button", { name: "파일" }));
     expect(tip()).toBeNull();
     wait(300);
+    expect(tip()).toHaveTextContent("파일");
+  });
+});
+
+describe("끌기", () => {
+  it("누른 채 지나가는 단추에는 뜨지 않고, 놓은 뒤 다시 올리면 뜬다", () => {
+    render(<Button size="icon" aria-label="파일" />);
+    const button = screen.getByRole("button");
+    hover(button, "mouse", 1);
+    wait(1000);
+    expect(tip()).toBeNull();
+    leave(button);
+    hover(button);
+    wait(299);
+    expect(tip()).toBeNull();
+    wait(1);
+    expect(tip()).toHaveTextContent("파일");
+  });
+
+  it("툴팁이 떠 있던 단추에서 끌기 시작해도 옆 단추에 곧바로 뜨지 않는다", () => {
+    render(
+      <TooltipProvider>
+        <Button size="icon" aria-label="파일" />
+        <Button size="icon" aria-label="새 세션" />
+      </TooltipProvider>,
+    );
+    const [a, b] = screen.getAllByRole("button");
+    hover(a!);
+    wait(300);
+    fireEvent.pointerDown(a!, { buttons: 1 });
+    leave(a!);
+    hover(b!, "mouse", 1);
+    expect(tip()).toBeNull();
+    wait(1000);
+    expect(tip()).toBeNull();
+  });
+});
+
+describe("사라지는 단추", () => {
+  it("떠 있는 채 단추가 떼이면 툴팁도 사라지고, 다음 것은 다시 0.3초 뒤다", () => {
+    const ui = (closable: boolean) => (
+      <TooltipProvider>
+        {closable && <Button size="icon" aria-label="설정 닫기" />}
+        <Button size="icon" aria-label="파일" />
+      </TooltipProvider>
+    );
+    const { rerender } = render(ui(true));
+    hover(screen.getByRole("button", { name: "설정 닫기" }));
+    wait(300);
+    expect(tip()).not.toBeNull();
+    rerender(ui(false));
+    expect(tip()).toBeNull();
+    wait(1000);
+    hover(screen.getByRole("button", { name: "파일" }));
+    expect(tip()).toBeNull();
+    wait(299);
+    expect(tip()).toBeNull();
+    wait(1);
     expect(tip()).toHaveTextContent("파일");
   });
 });

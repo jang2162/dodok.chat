@@ -98,6 +98,18 @@ function LabelTooltip({
     setOpen(false);
   }, [disabled, open]);
 
+  // 떠 있는 채 단추가 떼일 때도 같다. 떼이는 순간의 값이 필요해 ref 로 본다
+  const shownRef = useRef(false);
+  useLayoutEffect(() => {
+    shownRef.current = shown;
+  }, [shown]);
+  useLayoutEffect(
+    () => () => {
+      if (shownRef.current) closeTooltips();
+    },
+    [],
+  );
+
   // Esc — Radix 는 맨 위 층 하나에만 Esc 를 준다. 툴팁도 층이라 그냥 두면 대화상자 대신 툴팁이 먹고 preventDefault 까지 한다.
   // Radix 가 듣는 document 캡처보다 먼저 툴팁을 치우고 아래 층이 제가 맨 위인 것을 알게 해, 같은 Esc 가 그 층까지 간다
   useEffect(() => {
@@ -133,7 +145,8 @@ function LabelTooltip({
         ref={trigger}
         onFocus={onFocus}
         onPointerMove={(e) => {
-          if (disabled) e.preventDefault();
+          // 무언가를 끌거나 글을 긁으며 지나갈 때 놓을 자리를 덮지 않게
+          if (disabled || e.buttons !== 0) e.preventDefault();
         }}
         onPointerDown={() => {
           dismiss();
