@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tauri dev",
+    "dev": "tauri dev --config src-tauri/tauri.dev.conf.json",
     "build": "tauri build",
+    "build:debug": "tauri build --debug --bundles app --config src-tauri/tauri.dev.conf.json",
     "tauri": "tauri"
   },
   "devDependencies": {

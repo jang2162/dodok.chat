@@ -21,4 +21,4 @@
 - **How to apply:**
   - 워크트리 경로는 짐작하지 말고 `orca worktree create --json` 의 `.result.worktree.path` 나 `scripts/orca-worker.sh status` 로 본다. 스크립트·훅에 `.worktrees/<저장소>/<슬러그>` 같은 경로를 조립해 넣지 않는다 — 워크트리인지는 git(`--git-dir` 대 `--git-common-dir`)으로, 슬러그는 Orca 목록의 경로 마지막 이름으로 가른다.
   - Orca 가 저장소 밖에 만든 워크트리는 저장소의 `.gitignore` 가 덮지 않아도 된다 — 저장소 작업 트리 밖이라 `git status` 에 나오지 않는다.
-  - 손으로 만든 워크트리는 Orca 가 목록에 올리지 않으므로 Orca 워커를 붙이지 않는다(`docs/guides/worktree-workflow.md` 2절 「Orca 가 없을 때」).
+  - 손으로 만든 워크트리는 Orca 가 목록에 올리지 않으므로(이 저장소의 repo 설정 `externalWorktreeVisibility: hide`) Orca 워커를 붙이지 않는다(`docs/guides/worktree-workflow.md` 2절 「Orca 가 없을 때」).

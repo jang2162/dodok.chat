@@ -140,6 +140,36 @@ describe("GET /llms.txt — 노드 설치 안내서", () => {
       expect(body).toContain(rule);
   });
 
+  it("첫 줄은 서비스 이름, 다음은 요약이고 `/mcp` 절이 주소·인증·토큰 받는 곳을 싣는다", async () => {
+    const { body } = await get();
+    expect(body).toMatch(/^# dodok\n\n> .+\n\n/);
+    const mcp = section(body, "MCP — 채널·에이전트 설정 읽고 바꾸기");
+    expect(mcp).toContain("https://chat.example.com/mcp");
+    expect(mcp).toContain("https://chat.example.com/settings/account");
+    expect(mcp).toContain("Authorization: Bearer <MCP 토큰>");
+  });
+
+  it("대조: 안내서의 이 서버 주소는 모두 라우트이거나 웹 화면이다 — `/mcp` 응답 코드도 적은 대로", async () => {
+    const { body } = await get();
+    const paths = new Set(
+      [...body.matchAll(/https:\/\/chat\.example\.com(\/[\w./-]*)/g)].map((m) =>
+        (m[1] ?? "").replace(/\.$/, ""),
+      ),
+    );
+    expect([...paths].sort()).toEqual([
+      PLUGIN_INSTALL_SCRIPT_PATH,
+      "/mcp",
+      "/settings/account",
+      "/settings/connection",
+    ]);
+    expect(app.fastify.hasRoute({ method: "GET", url: PLUGIN_INSTALL_SCRIPT_PATH })).toBe(true);
+    expect(app.fastify.hasRoute({ method: "POST", url: "/mcp" })).toBe(true);
+    const call = (method: "GET" | "POST") =>
+      app.fastify.inject({ method, url: "/mcp", headers: { authorization: "Bearer dpt_wrong" } });
+    expect((await call("POST")).statusCode).toBe(401);
+    expect((await call("GET")).statusCode).toBe(405);
+  });
+
   it("토큰·Gateway 이름·사람 이메일을 싣지 않는다", async () => {
     const body = (await get()).body;
     expect(body).not.toContain("dbt_");

@@ -17,22 +17,23 @@ OpenClaw 채널 플러그인(`packages/openclaw-plugin`)을 npm 패키지 `@dodo
 
 ## 배포 절차
 
-1. **판 올리기** — `packages/openclaw-plugin/package.json` 의 `version` 을 올린다(semver — 브리지 프로토콜(`dodok.bridgeProtocol`)이 바뀌거나 받는 Gateway 판(`openclaw.install.minHostVersion`·`openclaw.compat.pluginApi`)이 바뀌면 minor 이상). hello 의 `version` 과 「설정 → 연결」의 「플러그인 <판>」이 이 값이다. 브리지 프로토콜을 올렸으면 `dodok.bridgeProtocol` 도 shared `BRIDGE_PROTOCOL` 과 같게 고친다(시험 `check-pack.test.ts` 와 `prepublishOnly` 가 대조한다). 커밋해 `main` 에 병합한다.
+1. **판 올리기** — `packages/openclaw-plugin/package.json` 의 `version` 을 올린다(semver — 브리지 프로토콜(`dodok.bridgeProtocol`)이 바뀌거나 받는 Gateway 판(`openclaw.install.minHostVersion`·`openclaw.compat.pluginApi`)이 바뀌면 minor 이상). hello 의 `version` 과 「설정 → 연결」의 「플러그인 <판>」이 이 값이다. 브리지 프로토콜을 올렸으면 `dodok.bridgeProtocol` 도 shared `BRIDGE_PROTOCOL` 과 같게 고친다(시험 `check-pack.test.ts` 와 `prepack` 이 대조한다). 커밋해 `main` 에 병합하고 민다.
    ```bash
    git commit -m "build(plugin): release 0.2.0" packages/openclaw-plugin/package.json
    ```
-2. **로컬에서 꾸러미 보기(선택)** — `pnpm -F @dodok/openclaw-plugin pack:plugin` 으로 `packages/openclaw-plugin/dist/dodok-openclaw-plugin-<판>.tgz` 를 만들고 `tar -tzf` 로 `package/dist/index.js`·`package/openclaw.plugin.json`·`package/README.md`·`package/LICENSE`·`package/package.json` 다섯인지 본다. `pnpm -F @dodok/openclaw-plugin publish --dry-run --no-git-checks` 는 올리지 않고 같은 확인(`prepublishOnly`)을 돈다.
-3. **태그 밀기** — 판과 같은 `plugin-v<판>` 태그를 그 커밋에 달아 `origin`(GitHub)에 민다.
+2. **로컬에서 꾸러미 보기(선택)** — `pnpm -F @dodok/openclaw-plugin pack:plugin` 으로 `packages/openclaw-plugin/dist/dodok-openclaw-plugin-<판>.tgz` 를 만들고 `tar -tzf` 로 `package/dist/index.js`·`package/openclaw.plugin.json`·`package/README.md`·`package/LICENSE`·`package/package.json` 다섯인지 본다. `pnpm -F @dodok/openclaw-plugin publish --dry-run --no-git-checks` 는 올리지 않고 같은 확인(`prepack`)을 돈다.
+3. **CI 가 초록인지 보기** — `main` 의 그 커밋에서 `ci` 워크플로가 성공했는지 본다(명령과 까닭은 `docs/guides/runner-release.md` 「배포 절차」의 같은 단계).
+4. **태그 밀기** — 판과 같은 `plugin-v<판>` 태그를 그 커밋에 달아 `origin`(GitHub)에 민다.
    ```bash
    git tag plugin-v0.2.0
    git push origin plugin-v0.2.0
    ```
-4. **CI** — `plugin-publish` 워크플로의 잡 셋(`build` → `publish` → `release`)이 돈다. 하는 일·권한·수동 실행(dry-run)은 러너와 같다(`docs/guides/runner-release.md` 「배포 절차」 4) — 태그는 `plugin-v<package.json version>`, 꾸러미는 `pack:plugin` 이 만든다.
-5. **확인** — `npm view @dodok/openclaw-plugin version dodok` 이 새 판과 브리지 프로토콜이다. 서버마다 1시간 안에 Gateway 상세의 「최신」에 뜬다.
+5. **게시 워크플로** — `plugin-publish` 의 잡 넷(`build`·`ci` → `publish` → `release`)이 돈다. 하는 일·권한·수동 실행(dry-run)은 러너와 같다(`docs/guides/runner-release.md` 「배포 절차」의 「게시 워크플로」) — 태그는 `plugin-v<package.json version>`, 꾸러미는 `pack:plugin` 이 만든다.
+6. **확인** — `npm view @dodok/openclaw-plugin version dodok` 이 새 판과 브리지 프로토콜이다. 서버마다 1시간 안에 Gateway 상세의 「최신」에 뜬다.
 
 ## GitHub 릴리스
 
-워크플로의 마지막 잡이 같은 태그의 릴리스를 만든다 — 본문은 앞 `plugin-v*` 태그부터 `packages/openclaw-plugin`·`packages/shared/src/bridge` 를 건드린 feat·fix 커밋 제목. 같은 저장소의 러너 릴리스가 「Latest」 표시를 쥐도록 플러그인 릴리스는 `--latest=false` 로 만든다. 같은 태그의 릴리스가 이미 있으면 건드리지 않는다.
+워크플로의 마지막 잡이 같은 태그의 릴리스를 만든다 — 본문은 `scripts/release-notes.sh <태그>` 가 내는 앞 `plugin-v*` 태그부터 `packages/openclaw-plugin`·`packages/shared/src/bridge` 를 건드린 feat·fix 커밋 제목. 같은 저장소의 러너 릴리스가 「Latest」 표시를 쥐도록 플러그인 릴리스는 `--latest=false` 로 만든다. 같은 태그의 릴리스가 이미 있으면 건드리지 않는다.
 
 올라간 판은 지울 수 없다(72시간 안 unpublish 는 되지만 같은 판 번호는 다시 못 쓴다). 잘못 올렸으면 판을 올려 다시 배포하고 `npm deprecate @dodok/openclaw-plugin@<판> "<사유>"`. 서버는 deprecate 를 보지 않으므로, 잘못된 판이 「최신」이면 더 높은 판을 내서 덮는다.
 
@@ -50,5 +51,5 @@ OpenClaw 채널 플러그인(`packages/openclaw-plugin`)을 npm 패키지 `@dodo
 | `tag commit is not on main` | 태그를 `main` 에 병합되지 않은 커밋에 달았다. 병합한 커밋에 다시 단다 |
 | `tag plugin-vX != plugin-vY` | 태그와 `package.json` 의 `version` 이 다르다. 태그를 지우고(`git push origin :refs/tags/plugin-vX`, `git tag -d plugin-vX`) 판을 맞춘 커밋에 다시 단다 |
 | `publish 전 확인 실패 — …` | `scripts/check-pack.mjs` 가 걸렀다 — 빠진 파일, 판이 다른 번들, `dodok.bridgeProtocol` 이 shared 와 다름, `openclaw.install.minHostVersion` 이 `>=x.y.z` 꼴이 아님(OpenClaw 가 npm 설치를 거부한다 — 0.1.0 이 맨 판 `2026.9.4` 라 거부됐다), `dependencies` 의 `workspace:`, 꾸러미 의존의 `openclaw` |
-| `… 은 이미 npm 에 있다`·`E404`·`E403`·`ENEEDAUTH`·provenance 오류 | 러너와 같다(`docs/guides/runner-release.md` 「실패할 때 볼 것」) — 패키지 이름만 `@dodok%2fopenclaw-plugin` |
+| `태그 꼴이 아니다`·`CI 가 … 이다`·`… 에 CI 실행이 없다`·`… 은 이미 npm 에 있다`·`E404`·`E403`·`ENEEDAUTH`·provenance 오류 | 러너와 같다(`docs/guides/runner-release.md` 「실패할 때 볼 것」) — 패키지 이름만 `@dodok%2fopenclaw-plugin` |
 | 새 판을 냈는데 Gateway 상세의 「최신」이 옛 판 | 1시간 쥔다. 그 뒤에도 옛 판이면 새 판의 `dodok.bridgeProtocol` 이 서버와 다르다(새 프로토콜 판은 새 서버에서만 보인다) |

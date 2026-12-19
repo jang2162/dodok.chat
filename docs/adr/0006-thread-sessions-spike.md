@@ -4,7 +4,7 @@
 - 날짜: 2026-09-25
 - 대상: `docs/guides/plan.md` 「5.8 OpenClaw 세션·내부 위임 설계」 절, 10장 결정 #3(「스레드는 후속 하위 세션」)·#19(세션 키 원형)
 - 산출 코드: 없음 — 실험 플러그인 사본·러너·가짜 CLI 는 버렸다
-- 근거 원장(git 제외): `.superpowers/sdd/2026-09-25-thread-spike/spike-report.md` — 질문별 실측·probe 모양·연결별 이벤트 수·정리 상태
+- 근거: 이 문서의 실측 절. 측정 원자료는 커밋하지 않았다
 
 ## 1. 결론
 
@@ -129,7 +129,7 @@
 
 ## 7. 다시 재는 법
 
-`docs/guides/live-smoke.md` 「런 0회 하네스 — 모델 없이」 절의 준비·가짜 CLI 에 아래를 더한다. 자세한 모양은 근거 원장.
+`docs/guides/live-smoke.md` 「런 0회 하네스 — 모델 없이」 절의 준비·가짜 CLI 에 아래를 더한다.
 
 1. 플러그인 사본의 `toInboundFacts` 가 `<채널 키>:thread:<t>` 를 받게 하고, 디스패치에 `conversation.threadId`·`reply.messageThreadId` 를 채운다. `handleAction`·`sendText`·`resolveOutboundSessionRoute`·`deliver` 에 관찰 줄. 재패킹 → Gateway 를 내리고 설치 → 설치본 sha 확인.
 2. 가짜 CLI 는 세션 id 를 `--resume`/`--session-id` 에서 받아 되돌리고, stdin 레코드 전체(`initialize` 포함)에서 표식 문자열의 **이름만** 센다 — 시스템 프롬프트는 `initialize.appendSystemPrompt` 로 온다.

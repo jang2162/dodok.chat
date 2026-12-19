@@ -4,7 +4,7 @@
 
 | 한 번만 | 릴리스마다 |
 | --- | --- |
-| Apple 자격(Developer ID 인증서 `.p12`, 공증용 App Store Connect API 키) | 판 올리기 → 커밋 → `main` 병합 → 태그 밀기 |
+| Apple 자격(Developer ID 인증서 `.p12`, 공증용 App Store Connect API 키) | 판 올리기 → 커밋 → `main` 병합 → CI 초록 확인 → 태그 밀기 |
 | dodok 데스크톱 전용 업데이트 서명 키 → 공개 키를 커밋 | 결과 확인 |
 | GitHub 비밀 7개 등록 | |
 
@@ -88,7 +88,13 @@ git add apps/desktop/package.json apps/desktop/src-tauri/tauri.conf.json apps/de
 git commit -m "build(desktop): release <판>"
 ```
 
-커밋을 `main` 에 병합한 뒤 그 커밋에 태그를 단다(태그 커밋이 `main` 에 없으면 워크플로가 멈춘다).
+커밋을 `main` 에 병합해 민 뒤, 그 커밋의 `ci` 워크플로가 성공했는지 본다 — 릴리스 워크플로는 시험을 돌리지 않는다.
+
+```bash
+gh run list --workflow ci.yml --branch main --commit "$(git rev-parse origin/main)"
+```
+
+초록이면 그 커밋에 태그를 단다(태그 커밋이 `main` 에 없으면 워크플로가 멈춘다). 태그를 먼저 밀어도 워크플로의 `ci` 잡이 CI 를 기다렸다가 초록이 아니면 공개하지 않는다.
 
 ```bash
 git tag desktop-v<판>
@@ -99,8 +105,8 @@ git push origin desktop-v<판>
 
 태그가 올라가면 Actions 의 **desktop-release** 가 돈다(30~60분, 공증 대기 포함). 성공하면:
 
-- 릴리스 `desktop-v<판>` 이 공개되고 파일 아홉이 붙는다 — `dodok_<판>_universal.dmg`, `dodok_<판>_universal.app.tar.gz`(+ `.sig`), `dodok_<판>_x64-setup.exe`(+ `.sig`), `dodok_<판>_amd64.AppImage`(+ `.sig`), `latest.json`, `SHA256SUMS`. 러너·플러그인 릴리스의 「Latest」 표시는 건드리지 않는다.
-- 고정 릴리스 **`desktop-latest`** 의 `latest.json` 이 이 판을 가리키게 바뀐다. 설치된 앱은 이 자리만 본다. 첫 릴리스 때 워크플로가 이 릴리스(와 같은 이름의 태그)를 만든다. `0.2.0-beta.1` 같은 prerelease 판은 「Pre-release」 로 공개되고 `desktop-latest` 는 그대로다 — 설치된 앱에 업데이트로 가지 않는다.
+- 릴리스 `desktop-v<판>` 이 공개되고 파일 아홉이 붙는다 — `dodok_<판>_universal.dmg`, `dodok_<판>_universal.app.tar.gz`(+ `.sig`), `dodok_<판>_x64-setup.exe`(+ `.sig`), `dodok_<판>_amd64.AppImage`(+ `.sig`), `latest.json`, `SHA256SUMS`. 러너·플러그인 릴리스의 「Latest」 표시는 건드리지 않는다. 본문은 앞 `desktop-v*` 태그부터 `apps/desktop` 을 건드린 feat·fix 커밋이다(`scripts/release-notes.sh`).
+- 고정 릴리스 **`desktop-latest`** 의 `latest.json` 이 이 판을 가리키게 바뀐다. 설치된 앱은 이 자리만 본다. 첫 릴리스 때 워크플로가 이 릴리스(와 같은 이름의 태그)를 만든다. prerelease 판(`0.2.0-beta.1` 꼴만 받는다)은 「Pre-release」 로 공개되고 `desktop-latest` 는 그대로다 — 설치된 앱에 업데이트로 가지 않는다.
 
 ## 결과 확인
 
@@ -135,6 +141,8 @@ git push origin desktop-v<판>
 | --- | --- |
 | version / `tag commit is not on main` | 태그를 `main` 에 병합되지 않은 커밋에 달았다. 태그를 지우고(`git push origin :refs/tags/desktop-v<판> && git tag -d desktop-v<판>`) 병합한 커밋에 다시 단다 |
 | version / `판이 네 곳에서 다르다` · `태그 … 이 desktop-v… 가 아니다` | 「판 올리고 릴리스하기」 대로 네 곳을 맞춰 커밋·병합하고 태그를 다시 단다 |
+| version / `태그 꼴이 아니다` | 판이 `X.Y.Z` 나 `X.Y.Z-beta.N` 이 아니다. 판 네 곳을 고쳐 새 태그로 낸다 |
+| ci / `CI 가 … 이다` · `… 에 CI 실행이 없다` | 태그 커밋의 `main` CI 가 초록이 아니거나 돌지 않았다. 할 일은 `docs/guides/runner-release.md` 「실패할 때 볼 것」 의 같은 줄 |
 | version / `GitHub 비밀이 없다: …` | 적힌 이름의 비밀을 「GitHub 비밀 등록」 대로 넣고 실행 화면에서 「Re-run all jobs」 |
 | version / `pubkey 가 자리 표시 값이다` | 「업데이트 서명 키」 3(공개 키 커밋)을 한다. 코드가 바뀌었으므로 태그를 다시 단다 |
 | macos / Apple intermediate certificate / 내려받기·`shasum` 실패 | Apple 서버에서 받지 못했거나 Apple 이 인증서를 바꿨다. 다시 돌려 보고, 해시가 계속 다르면 <https://www.apple.com/certificateauthority/> 의 G2 인증서 SHA-256 을 확인해 워크플로의 값을 고친다 |
@@ -144,6 +152,7 @@ git push origin desktop-v<판>
 | macos / Find artifacts / `식별자 … 가 com.develma.dodok 가 아니다` | `tauri.conf.json` 의 `identifier` 가 바뀌었다 — 「바꾸면 안 되는 것」 |
 | macos / Check signature and notarization / `공증되지 않았다` | 빌드 로그에서 `skipping app notarization` 을 찾는다 — 공증 자격(`DESKTOP_APPLE_API_*`)이 빠졌거나 틀렸다. `xcrun notarytool history …` 로 맥에서 자격을 확인한다 |
 | macos / Notarize and staple DMG / `DMG 공증 결과: Invalid` | 바로 위에 Apple 의 공증 로그(JSON)가 찍힌다. `issues` 의 `message` 를 본다 |
+| macos / Notarize and staple DMG / `DMG 공증 결과: unknown` | 제출 자체가 실패했다(자격·계약·네트워크). 바로 위 `notarytool` 의 오류를 본다 |
 | windows·linux / Collect release files / `없다: …` | 번들 이름이 바뀌었다(`productName`·판). 이어진 `find` 출력으로 실제 이름을 보고 워크플로의 이름을 고친다 |
 | publish / Verify update signatures / `키 ID 가 다르다` | `DESKTOP_TAURI_SIGNING_PRIVATE_KEY` 와 `tauri.conf.json` 의 `pubkey` 가 짝이 아니다. 보관해 둔 짝을 쓴다. **이미 릴리스한 적이 있으면 공개 키를 바꾸지 않는다** |
 | publish / Verify update signatures / `서명에 적힌 판 … 이 … 이 아니다` | 빌드한 판과 태그 판이 다르다. 판 네 곳을 다시 본다 |

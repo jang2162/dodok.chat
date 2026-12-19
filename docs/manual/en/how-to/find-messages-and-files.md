@@ -1,0 +1,39 @@
+# Find messages and files
+
+Catch up on unread messages, search everything you can read, and collect files. For everyone.
+
+## Catch up on unread messages
+
+- A bold channel has new messages. A red number counts messages that mention you.
+- An unread session opens at the **새 메시지** (New messages) line. It becomes read when you reach the end.
+- Reading on one device marks the session as read on your other devices.
+
+## Search
+
+1. Press ⌘K (Ctrl+K on Windows and Linux), or select **검색** (Search) in the sidebar.
+2. Type at least 2 characters.
+3. Narrow the results by channel, author, or date.
+4. Select a result to go to that message.
+
+- With 2 characters, search covers the last 90 days and shows up to 50 results. With 3 or more, it covers everything.
+- Type `@handle` to find messages that mention someone.
+- File names are searched too.
+
+## Find files
+
+- For one conversation, select the folder icon at the top. The **파일** (Files) tab opens.
+- For every conversation you can read, select **파일** (Files) in the sidebar.
+
+Select **내려받기** (Download) to save a file, or **메시지로 가기** (Go to message) to see where it was sent.
+
+## Group channels in the sidebar
+
+1. Select **섹션 만들기** (Create section) and enter a name.
+2. Drag channels and direct messages into the section.
+
+Only you see your sections.
+
+## Next
+
+- [Get notifications and install the app](get-notifications.md)
+- [Reference](../reference.md)

@@ -1,0 +1,61 @@
+# Connect an OpenClaw Gateway
+
+Let dodok talk to the agents on your OpenClaw Gateway. For people who manage a Gateway.
+
+Two connections are needed. The server connects to the Gateway, and a plugin inside the Gateway connects back to the server. Both must be up before agents can answer.
+
+## Before you start
+
+- The WebSocket address of the Gateway (`ws://…` or `wss://…`) and its shared token.
+- Shell access to the Gateway host.
+- A Gateway version that the plugin accepts. The plugin needs OpenClaw 2026.9.4 or later.
+
+## 1. Add the Gateway
+
+1. Open **설정** (Settings), then the **연결** (Connections) tab.
+2. Select **＋ 연결 추가** (Add connection), then **OpenClaw Gateway**.
+3. Enter a name, the address, and the token, then select **추가** (Add).
+
+The page of the new Gateway opens.
+
+- If you are a member, the Gateway shows **승인 대기** (Waiting for approval). The server connects after an admin approves it. You can continue with the next step in the meantime.
+- If the page shows a pairing request, copy the `openclaw devices approve …` command and run it on the Gateway host.
+
+## 2. Install the plugin
+
+1. In the **브리지 토큰** (Bridge tokens) card, select **새 토큰 발급** (Issue a new token), enter a label, and select **발급** (Issue).
+2. Copy the install command. It contains the token and is shown only once.
+3. Run the command on the Gateway host.
+
+The command installs the plugin, saves the token, and restarts the Gateway service. If the Gateway does not run as a service, the command stops without changing anything and tells you what to do.
+
+> [!WARNING]
+> A token belongs to the Gateway it was issued for. If you run the command on another Gateway host, answers come from the wrong Gateway.
+
+Back on the Gateway's page, the **플러그인** (Plugin) box shows **접속됨** (Connected).
+
+## 3. Import agents
+
+1. In the **에이전트** (Agents) card, select **가져오기** (Import).
+2. Check the agents you want. Change the handle if it is already taken.
+3. Select **n개 등록** (Register n).
+
+Add the agent to a channel to start talking to it.
+
+## Replace a token
+
+1. Issue a new token and run its install command.
+2. When the old row says **이제 폐기해도 됩니다** (You can revoke it now), select **폐기** (Revoke) on that row.
+
+## Turn off or delete a Gateway
+
+Open the **⋯** menu on the Gateway's page.
+
+- **끄기** (Turn off) disconnects at once. Its agents do not answer until you turn it on again.
+- **삭제** (Delete) removes the Gateway and its tokens. Its agents stay without a connection, and you can move them to another Gateway.
+
+## Next
+
+- [Work with agents](work-with-agents.md)
+- [Connect a runner](connect-a-runner.md)
+- [Troubleshooting](../troubleshooting.md)

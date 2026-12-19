@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { MemberRow } from "@dodok/shared";
 import { api } from "@/api/http";
 import { qk, useCanManage, useMe, usePeople } from "@/api/queries";
 import { StatusForm } from "@/features/account/StatusForm";
-import { useOpenDirect } from "@/features/directs/queries";
+import { canMessagePerson, usePersonDm } from "@/features/directs/usePersonDm";
 import { DeactivatedTag } from "@/features/members/DeactivatedTag";
 import { isDeactivated } from "@/features/members/deactivated";
 import { PRESENCE_LABEL, SELF_INVISIBLE_LABEL, WithPresence } from "@/features/presence/PresenceDot";
@@ -27,8 +26,7 @@ export function PersonProfile({ userId }: { userId: string }) {
   const canManage = useCanManage();
   const { entry, selfInvisible } = useDot("user", userId);
   const [editing, setEditing] = useState(false);
-  const openDirect = useOpenDirect();
-  const navigate = useNavigate();
+  const dm = usePersonDm();
   // 이메일은 멤버 표(admin 이상)에만 있다 — 사람 목록(누구나)에는 싣지 않는다
   const members = useQuery({
     queryKey: qk.teamMembers,
@@ -100,22 +98,13 @@ export function PersonProfile({ userId }: { userId: string }) {
             멘션
           </Button>
         )}
-        {!deactivated && !mine && person.role !== undefined && (
+        {canMessagePerson(person, me?.user.id) && (
           <Button
             variant="outline"
             size="sm"
-            aria-disabled={openDirect.isPending || undefined}
+            aria-disabled={dm.pending || undefined}
             className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-            onClick={() => {
-              if (openDirect.isPending) return;
-              openDirect.mutate(
-                { userIds: [person.id], agentIds: [] },
-                {
-                  onSuccess: ({ channel }) =>
-                    void navigate({ to: "/c/$channelId", params: { channelId: channel.id } }),
-                },
-              );
-            }}
+            onClick={() => dm.open(person.id)}
           >
             메시지 보내기
           </Button>
@@ -126,9 +115,9 @@ export function PersonProfile({ userId }: { userId: string }) {
           </Button>
         )}
       </div>
-      {openDirect.isError && (
+      {dm.error !== undefined && (
         <p role="alert" className="text-sm text-destructive">
-          {openDirect.error.message || "대화를 열지 못했습니다"}
+          {dm.error}
         </p>
       )}
       {mine && editing && <StatusForm status={me?.status} onSaved={() => setEditing(false)} />}

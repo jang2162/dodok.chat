@@ -5,7 +5,7 @@
 - 대상: `docs/superpowers/reports/2026-09-23-components-v1-live-smoke-report.md` 「10.4 틀린 것·고칠 것」 결함 1·2, ADR 0002 5.2(`message` 툴 — `handleAction`), 불변 규칙 「OpenClaw 패키지 3종 정확 핀」
 - 산출 코드: `packages/openclaw-plugin/src/bridge-registry.ts`(새 순수 모듈)·`channel.ts`(모듈 스코프 Map 둘을 레지스트리로),
   `packages/openclaw-plugin/test/bridge-registry.test.ts`(회귀), `packages/openclaw-adapter/src/{openclaw-adapter.ts,gateway/connection-manager.ts}`(Gateway 버전 로그)
-- 근거 원장(git 제외): `.superpowers/sdd/2026-09-21-components-v1/c2-t14-report.md`(원인 가르기, **모델 런 0회**) · `c2-t15-report.md`(이 결정의 구현)
+- 근거: 이 문서의 실측 절. 측정 원자료는 커밋하지 않았다
 
 ## 1. 맥락
 

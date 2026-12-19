@@ -38,7 +38,7 @@ export function RunTimeline({
   approval,
 }: {
   runId: string;
-  /** 아직 끝나지 않은 런인가 — 진행 중이면 「아직 기록이 없습니다」 대신 기다리는 문구 */
+  /** 아직 끝나지 않은 런인가 — 빈 기록의 문구와 결과 없는 도구 줄의 상태를 가른다 */
   running: boolean;
   /** 승인 레코드 조회(Ruling 2). 태스크 8 의 승인 스토어가 이 자리에 붙는다 */
   approval?: ApprovalLookup;
@@ -92,7 +92,7 @@ export function RunTimeline({
         >
           {rows.map((row) => (
             <li key={row.key}>
-              <Row row={row} toolNames={toolNames} approvedTools={approvedTools} />
+              <Row row={row} running={running} toolNames={toolNames} approvedTools={approvedTools} />
             </li>
           ))}
         </ol>
@@ -103,16 +103,18 @@ export function RunTimeline({
 
 function Row({
   row,
+  running,
   toolNames,
   approvedTools,
 }: {
   row: ActivityRow;
+  running: boolean;
   toolNames: Map<string, string>;
   approvedTools: ReadonlySet<string>;
 }) {
   switch (row.kind) {
     case "tool":
-      return <ToolCallRow row={row} approved={approvedTools.has(row.toolCallId)} />;
+      return <ToolCallRow row={row} live={running} approved={approvedTools.has(row.toolCallId)} />;
     case "step":
       return <StepLine row={row} />;
     case "subagent":

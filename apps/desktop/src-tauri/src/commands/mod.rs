@@ -141,7 +141,7 @@ pub fn get_settings<R: Runtime>(
     Ok(shortcut::view(&app))
 }
 
-/// Saves the global shortcut (`null`: none) and autostart. A shortcut that cannot be read or that
+/// Saves the global shortcut (`null`: none), autostart and the update check at launch. A shortcut that cannot be read or that
 /// another app holds is refused with a sentence the screen shows.
 #[tauri::command]
 pub fn set_settings<R: Runtime>(
@@ -149,9 +149,10 @@ pub fn set_settings<R: Runtime>(
     webview: Webview<R>,
     shortcut: Option<String>,
     autostart: bool,
+    update_check: bool,
 ) -> Result<SettingsView, CommandError> {
     ensure_local(&webview)?;
-    shortcut::update(&app, shortcut, autostart).map_err(CommandError::invalid_input)
+    shortcut::update(&app, shortcut, autostart, update_check).map_err(CommandError::invalid_input)
 }
 
 /// The unread count on the Dock badge: 0 clears it, more than 99 shows 99.

@@ -1,4 +1,4 @@
-// prepublishOnly — 빌드한 뒤 올리기 전에 꾸러미에 들어갈 것을 확인한다(러너 scripts/check-pack.mjs 꼴). 빌드 안 된 번들·빠진
+// prepack — 빌드한 뒤(pnpm pack·npm publish 어느 쪽이든) 올리기 전에 꾸러미에 들어갈 것을 확인한다(러너 scripts/check-pack.mjs 꼴). 빌드 안 된 번들·빠진
 // README/LICENSE·판본이 다른 번들·서버와 프로토콜을 잘못 밝힌 판(서버가 dodok.bridgeProtocol 로 판을 고른다 — 플러그인 npm 배포 D6)이
 // 올라가지 않게 한다. OpenClaw SDK 는 Gateway 런타임 것을 쓰므로 꾸러미 의존으로 넣지 않는다(peer 도 npm 이 받아 깐다)
 import { existsSync, readFileSync } from "node:fs";

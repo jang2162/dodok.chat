@@ -114,24 +114,27 @@ export const MessageBody = memo(function MessageBody({
   const { mention } = useAuthors();
   const markdown = useMemo(() => mentionsToMarkdown(bodyMd, mention), [bodyMd, mention]);
   return (
-    <Streamdown
-      className={cn(
-        "text-[15px] leading-normal break-words",
-        // 커서는 Streamdown 이 마지막 블록의 ::after 로 그린다 — 깜빡임만 우리가 얹는다(모션 허용일 때만)
-        caret &&
-          "[&>*:last-child]:after:text-muted-foreground motion-safe:[&>*:last-child]:after:animate-pulse",
-      )}
-      mode={streaming ? "streaming" : "static"}
-      {...(caret ? { caret: "block" as const, isAnimating: true } : {})}
-      remarkPlugins={REMARK}
-      rehypePlugins={REHYPE}
-      plugins={streaming ? PLUGINS : PLUGINS_WITH_CODE}
-      components={COMPONENTS}
-      controls={CONTROLS}
-      translations={TRANSLATIONS}
-      linkSafety={{ enabled: false }}
-    >
-      {markdown}
-    </Streamdown>
+    // Streamdown 은 모르는 속성을 버려 바깥 요소가 이름을 단다 — 폭 상한(styles.css)이 이 이름을 본다
+    <div data-slot="message-body">
+      <Streamdown
+        className={cn(
+          "text-[15px] leading-normal break-words",
+          // 커서는 Streamdown 이 마지막 블록의 ::after 로 그린다 — 깜빡임만 우리가 얹는다(모션 허용일 때만)
+          caret &&
+            "[&>*:last-child]:after:text-muted-foreground motion-safe:[&>*:last-child]:after:animate-pulse",
+        )}
+        mode={streaming ? "streaming" : "static"}
+        {...(caret ? { caret: "block" as const, isAnimating: true } : {})}
+        remarkPlugins={REMARK}
+        rehypePlugins={REHYPE}
+        plugins={streaming ? PLUGINS : PLUGINS_WITH_CODE}
+        components={COMPONENTS}
+        controls={CONTROLS}
+        translations={TRANSLATIONS}
+        linkSafety={{ enabled: false }}
+      >
+        {markdown}
+      </Streamdown>
+    </div>
   );
 });

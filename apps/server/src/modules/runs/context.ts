@@ -139,8 +139,8 @@ export function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Inbou
   const invited = new Set(invitedAgentIds(db, run.conversationId));
   // 초대가 있는 DM 세션은 1:1 이 아니다(I17) — 그 세션의 런은 원래 에이전트도 `channel` 로, 릴레이 규칙도 채널과 같은 문단으로
   const dmOneToOne = dmOwner !== undefined && invited.size === 0;
-  // 주인 DM 만 OpenClaw 에 `direct` 로 — direct 런에는 에이전트 워크스페이스의 MEMORY.md 가 실리므로 DM 의 사람이 그 Gateway 의 주인일 때만
-  // (2026-11-27 결정). 주인이 없는 옛 Gateway·러너 에이전트(Gateway 없음)는 gatewayOwnerId 가 null 이라 dmOwner.id 와 같을 수 없어 늘 channel
+  // 주인 DM 만 OpenClaw 에 `direct` 로 — direct 런에는 에이전트 워크스페이스의 MEMORY.md 가 실리므로 DM 의 사람이 그 Gateway 의 주인일 때만.
+  // 주인이 없는 옛 Gateway·러너 에이전트(Gateway 없음)는 gatewayOwnerId 가 null 이라 dmOwner.id 와 같을 수 없어 늘 channel
   const dmDirect = dmOneToOne && agent.gatewayOwnerId === dmOwner.id;
   // DM 의 참여자는 주인과 DM 에이전트, 그리고 그 세션에 초대한 에이전트뿐이다(계획 PD8·I17). DM 멤버 행은 주인·에이전트 둘만 만들지만
   // (dms/service.ts findOrCreateDm) 헤더가 그 불변에 기대지 않게 여기서도 거른다 — 다른 사람이 실리면 에이전트가 DM 을 여럿이 보는 자리로 읽는다

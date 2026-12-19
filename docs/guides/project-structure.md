@@ -30,7 +30,9 @@ dodok.chat/
 │  ├─ guides/                 # 계속 사는 정본 — plan.md(계획서), project-structure.md(이 문서), worktree-workflow.md, browser-verification.md,
 │  │                          #   live-smoke.md(실연 절차·런 0회 하네스), docker-deploy.md — 배포·프록시·백업·복원·업데이트(부록 Komodo Git Repo Stack 설정),
 │  │                          #   agent-guide.md — 에이전트가 채널에서 받는 것·릴레이·components·파일·승인과 AGENTS.md·채널 프롬프트에 붙여 넣을 블록
-│  ├─ manual/                 # 사용자 매뉴얼 (user-guide.md — 웹 앱을 쓰는 사람)
+│  │                          #   dev-fake.md — 가짜 서버로 웹 손 확인, web-behavior.md — 화면 동작의 자세한 정본,
+│  │                          #   runner-release.md·plugin-release.md·desktop-release.md — 릴리스 절차
+│  ├─ manual/                 # 사용자 매뉴얼 — README.md(목차), en/(원본)·ko/(번역본), glossary.md(용어), images/
 │  ├─ guideline/              # 지침 서버에서 받은 참조 지침 사본 — guideline CLI 만 쓴다 (7장)
 │  ├─ superpowers/            # 스펙·구현계획·리포트 (specs/, plans/, reports/ — 실연 결과·단계 이력) — 발행 시점 기록
 │  └─ adr/                    # 결정 기록 (스파이크 결과마다 한 장; 0001 = Gateway 클라이언트 스파이크)
@@ -49,7 +51,7 @@ dodok.chat/
 ├─ orca.yaml                 # Orca 워크트리 셋업(mise·pnpm install·guideline apply·.env 복사·codegraph init, wait-for-setup) — 커밋된 것만 돈다
 ├─ .worktrees/dodok.chat/     # Orca 워크트리 자리 — git 제외 (docs/guides/worktree-workflow.md)
 ├─ data/                      # 런타임 데이터 (SQLite, 첨부 블롭 attachments/, 디바이스 아이덴티티, VAPID 키 vapid.json) — git 제외
-├─ README.md                  # 저장소 첫 화면 — 소개·구성 그림·빠른 시작(dev:fake / docker-deploy.md 로)·문서 지도. 설치 단계는 옮겨 적지 않는다
+├─ README.md                  # 저장소 첫 화면 — 영어 원본(번역본 README.ko.md) — 소개·기능·설치·빠른 시작·문서 링크
 ├─ .ruler/                    # 에이전트 지침 소스 — AGENTS.md(이 프로젝트 고유)·ruler.project.toml 만 커밋, <스택>/·skills/·ruler.toml 은 guideline apply 생성물 (7장)
 ├─ AGENTS.md                  # ruler 생성물 — git 제외 (pnpm exec guideline apply)
 ├─ guideline.json / guideline-lock.json  # 지침 서버에서 고른 항목과 받은 리비전 (guideline CLI 가 쓴다)
@@ -530,7 +532,7 @@ src/
 │  │                      plugin-install-script.ts(renderPluginInstallScript — Gateway 호스트가 `curl … | DODOK_BRIDGE_TOKEN='…' bash` 로 돌리는 설치 스크립트, 부팅 때 한 번 렌더.
 │  │                      받기(`curl -K -`)·파일 sha·서비스 확인(`gateway status`)·`gateway stop`·설치·로드·번들 sha·`config patch --stdin`·`gateway start`, 내린 뒤 실패하면 다시 올린다. 본문 전체가 함수 하나 —
 │  │                      `test/setup.plugin-install-script.test.ts` 가 가짜 openclaw·curl 위에서 bash 로 돌린다) ·
-│  │                      llms.ts(노드 설치 안내서 `llms.txt` 의 본문 틀 한곳 — renderLlmsTxt 의 인자는 공개 오리진·웹 오리진·bridgeUrl·플러그인 파일의 해시뿐(러너 절은 npm 설치라 해시가 없다)이라 토큰·Gateway·사람이 실릴 길이 없다.
+│  │                      llms.ts(`llms.txt` 의 본문 틀 한곳 — 노드 설치 두 절과 바깥 AI 의 `/mcp` 절. 루트 `/` 도 글을 먼저 원하는 요청에 이 본문을 준다 — renderLlmsTxt 의 인자는 공개 오리진·웹 오리진·bridgeUrl·플러그인 파일의 해시뿐(러너 절은 npm 설치라 해시가 없다)이라 토큰·Gateway·사람이 실릴 길이 없다.
 │  │                      부팅 때 한 번 렌더. Gateway 절은 설치 스크립트를 받아 토큰 환경 변수로 돌린다. 명령·RunnerConfig 는 `test/setup.llms.test.ts` 가 코드와 대조한다 — 토큰은 명령 인자에 싣지 않는다, 머리 주석) ·
 │  │                      installer-auth.ts(requireOwnerOrToken — 살아 있는 세션이면 owner 규칙 그대로(아니면 403), 세션이 없을 때만 Bearer 를 http/agent-token.ts 에 넘긴다.
 │  │                      Bearer 가 없으면 세지 않는 401. plugin.tgz 는 브리지 토큰(꺼진 Gateway 면 세지 않는 401), runner.tgz 는 러너 토큰 — 다른 종류는 센 401)
@@ -1270,13 +1272,13 @@ src/
 ### 2.6 `apps/desktop` (사람의 컴퓨터에서 실행 — 데스크톱 앱)
 
 사람이 입력한 dodok 서버의 웹을 여는 Tauri 2 앱(macOS·Windows·Linux). 앱은 서버 주소를 품지 않아 모든 서버가 같은 빌드를 쓴다. 웹은 앱 안이면 고정 앱 명령(알림·배지·트레이·러너 점검·연결)을 부른다 — 웹 쪽 다리와 계약의 TS 정본은 `apps/web/src/desktop/`. 설계는 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 기술 제약의 근거는 `docs/adr/0008-desktop-native-bridge-spike.md`, 릴리스는 `docs/guides/desktop-release.md`.
-- `package.json` — `@dodok/desktop`(`dev`·`build`·`tauri` — `@tauri-apps/cli` 정확 핀). `local/` — 앱에 든 정적 화면(서버 주소 입력·연결 실패·앱 설정 — 프레임워크 없음).
+- `package.json` — `@dodok/desktop`(`dev`·`build`·`build:debug`·`tauri` — `@tauri-apps/cli` 정확 핀). `local/` — 앱에 든 정적 화면(서버 주소 입력·연결 실패·앱 설정 — 프레임워크 없음).
 - `src-tauri/tauri.conf.json` — 번들 id `com.develma.dodok`(바꾸지 않는다 — 로그인·WebKit 저장소가 묶인다), macOS 최소 14.0·hardened runtime, `plugins.updater`(`desktop-latest` 릴리스의 `latest.json`·공개 키·`requireSignedVersion`), 딥 링크 스킴 `dodok`. `Cargo.toml` — `tauri`·`tauri-build` 정확 핀, 플러그인은 `2` 계열. Rust 판은 루트 `mise.toml`.
 - 아이콘 — 원본은 루트 `assets/logo/*.svg`, 만드는 것은 `scripts/build-icons.ts`(`pnpm icons`). `src-tauri/icons/`·`apps/web/public/` 의 아이콘·`docs/manual/images/logo.png` 는 그 생성물이라 손으로 고치지 않는다. 32px 이하는 `favicon.svg`, PWA maskable 은 원형으로 깎여도 마크가 남는 `app-icon-maskable.svg`, `.icns` 는 둘레를 비운 `app-icon-macos.svg`(1x 16·32 칸은 두지 않는다 — 까닭은 스크립트 주석), macOS 메뉴 막대는 템플릿 이미지 `tray-template.png` 다.
 - `src-tauri/capabilities/local.json` — 앱에 든 화면의 권한만(정적). 서버 출처의 권한은 실행 중에 그 출처 하나로 만든다(`src/commands/mod.rs` `grant_remote` — 와일드카드 없음, 업데이트·대화상자 권한은 주지 않는다). `build.rs` 가 앱 명령마다 `allow-*` 권한을 만든다(이름 목록 `src/commands/names.rs`).
 - `src/server.rs`(주소 정규화·출처 비교·저장·딥 링크) · `src/window.rs`(메인 창 — 서버 출처와 앱 화면 밖 링크는 시스템 브라우저, 닫기는 숨기기, 첫 로드 실패 화면) · `src/commands/`(앱 명령과 계약 타입 `types.rs`, 위험 명령은 페이지 출처를 다시 비교) · `src/notify.rs`(네이티브 알림 — 누르면 `desktop://navigate`) · `src/tray.rs`(트레이·배지·「업데이트 확인…」 — 업데이트 확인·받기·설치는 Rust 만 한다) · `src/shortcut.rs`(앱 설정 `settings.json` — 전역 단축키·로그인 때 자동 실행).
 - `src/runner/` — 이 컴퓨터를 러너로 붙이기(macOS·Linux — Windows 는 `unsupported`): `path.rs`(로그인 셸의 PATH, 5초 넘으면 다음 방법), `probe.rs`(Node 22+·npm 전역 자리·claude 점검), `config.rs`(기존 러너 설정 분류·토큰 id 조회), `connect.rs`(설치 → 토큰 파일 → `setup --non-interactive` → `service install`), `service.rs`(설치된 러너의 `service` 명령). 실행하는 프로그램은 고정 목록, env 는 허용 목록(`ANTHROPIC_*` 를 넘기지 않는다).
-- 명령: `pnpm -F @dodok/desktop dev` · `pnpm -F @dodok/desktop tauri build --debug --bundles app`(디버그 번들) · Rust 검사는 `apps/desktop/src-tauri` 에서 `cargo fmt --check`·`cargo clippy --all-targets -- -D warnings`·`cargo test`(CI 의 `desktop` 잡과 같다). 스모크는 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절.
+- 명령: `pnpm -F @dodok/desktop dev` · `pnpm -F @dodok/desktop build:debug`(디버그 번들) — 둘 다 `src-tauri/tauri.dev.conf.json` 을 얹어 식별자가 `com.develma.dodok.dev` 다 · Rust 검사는 `apps/desktop/src-tauri` 에서 `cargo fmt --check`·`cargo clippy --all-targets -- -D warnings`·`cargo test`(CI 의 `desktop` 잡과 같다). 스모크는 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절.
 
 ## 3. 런타임 토폴로지
 

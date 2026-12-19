@@ -1,5 +1,5 @@
 /**
- * `GET /llms.txt` — 노드(Gateway 호스트·러너 머신)에서 도는 AI 가 설치를 대신하는 안내서(설정 통합 스펙 「`llms.txt`」 절).
+ * `GET /llms.txt` — 이 서버를 쓰는 바깥 AI 의 안내서: 노드(Gateway 호스트·러너 머신) 설치(설정 통합 스펙 「`llms.txt`」 절)와 `/mcp`.
  * 본문 틀은 이 파일의 템플릿 한곳이고(계획 판정 PS6) 서버가 채우는 값은 인자로만 받는다 — 토큰·Gateway 목록·사람 이름은
  * 인자에 없으므로 실릴 길이 없다. 명령은 `docs/guides/docker-deploy.md` 「[웹 → B] 플러그인 설치·브리지 토큰」·「러너 설치」 절과
  * 같은 순서이고(Gateway 절은 둘 다 설치 스크립트를 돌린다), 러너 설정은 `test/setup.llms.test.ts` 가 러너의 `RunnerConfigFile` 로, 플러그인 계정
@@ -19,7 +19,7 @@ export type LlmsFileInfo = { sha256: string; bundleSha256: string };
 export type LlmsInput = {
   /** 공개 오리진(`https://…`) — 설치 파일·러너 serverUrl 이 이 위에 선다 */
   origin: string;
-  /** 웹 오리진(APP_ORIGIN) — 사람이 확인할 설정 → 연결 주소. 배포(한 오리진)는 origin 과 같고 dev 는 웹·서버가 갈린다 */
+  /** 웹 오리진(APP_ORIGIN) — 사람이 확인할 설정 → 연결 주소와 `/mcp` 주소(「내 계정」의 예시 명령과 같은 값). 배포(한 오리진)는 origin 과 같고 dev 는 웹·서버가 갈린다 */
   webOrigin: string;
   /** 플러그인 계정 설정의 bridgeUrl — 발급 대화상자의 플러그인 설정 조각과 같은 값 */
   bridgeUrl: string;
@@ -158,11 +158,32 @@ function runnerSection(input: LlmsInput): string {
 `;
 }
 
+/** 도구 이름·인자는 옮겨 적지 않는다 — `tools/list` 가 정본이다 */
+function mcpSection({ webOrigin }: LlmsInput): string {
+  return `사람의 권한으로 채널·에이전트 설정을 읽고 바꾸는 MCP 서버다. 대화에 글을 쓰는 입구가 아니다.
+
+- 주소: ${webOrigin}/mcp(끝에 슬래시를 붙이지 않는다). 상태 없는 Streamable HTTP 이고 POST 만 받는다
+- 인증: Authorization: Bearer <MCP 토큰>. 토큰(dpt_ 로 시작)은 사람이 dodok 설정 → 내 계정(${webOrigin}/settings/account)의 「MCP 토큰」에서 발급한다(원문은 그때 한 번만 보인다)
+- 도구: 목록과 인자는 tools/list 로 받는다. 할 수 있는 일은 토큰 주인의 지금 역할과 같다
+- 응답: 401 은 토큰이 틀렸거나 폐기됐다 · 405 는 POST 가 아니다 · 429 는 틀린 토큰을 너무 많이 보냈다(잠시 기다린다). 도구가 거절되면 HTTP 는 200 이고 결과가 isError 다(본문에 code·message)
+
+Claude Code 에 붙이는 명령은 토큰이 명령 줄에 들어가므로 AI 가 돌리지 않는다. 토큰을 발급한 화면에 같은 명령이 채워져 나온다 — 사람에게 그것을 복사해 자기 터미널에서 돌리게 한다.
+
+\`\`\`bash
+claude mcp add --transport http dodok ${webOrigin}/mcp --header "Authorization: Bearer <MCP 토큰>"
+\`\`\`
+
+지킬 것: 이 입구의 쓰기에는 dodok 의 확인 카드가 없다. 설정을 바꾸는 도구는 부르기 전에 무엇을 바꾸는지 사람에게 말하고 확인을 받는다.
+`;
+}
+
 export function renderLlmsTxt(input: LlmsInput): string {
   const { origin } = input;
-  return `# dodok — 노드 설치 안내서
+  return `# dodok
 
-이 문서는 dodok 서버(${origin})가 내주는 설치 안내서다. dodok 은 사람과 AI 에이전트가 같은 채널에서 대화하는 메신저이고, 에이전트는 OpenClaw Gateway 호스트의 dodok 플러그인이나 사람 머신의 러너를 거쳐 이 서버에 붙는다. 이 문서를 읽는 AI 는 사람에게 받은 토큰 하나로 그 노드를 설치한다. 사람이 고른 절 하나만 따른다.
+> 사람과 AI 에이전트가 같은 채널에서 대화하는 메신저다. 이 문서는 dodok 서버(${origin})가 바깥의 AI 에게 주는 안내서로, 에이전트를 붙이는 노드 설치와 설정을 읽고 바꾸는 MCP 주소를 다룬다.
+
+에이전트는 OpenClaw Gateway 호스트의 dodok 플러그인이나 사람 머신의 러너를 거쳐 이 서버에 붙는다. 이 문서를 읽는 AI 는 사람이 고른 절 하나만 따른다. 설치 절 둘은 사람에게 받은 토큰 하나로 그 노드를 설치한다.
 
 ## AI 가 지킬 규칙
 
@@ -176,5 +197,8 @@ export function renderLlmsTxt(input: LlmsInput): string {
 ${input.plugin ? gatewaySection(input, input.plugin) : `${NO_FILE}\n`}
 ## 러너 머신
 
-${runnerSection(input)}`;
+${runnerSection(input)}
+## MCP — 채널·에이전트 설정 읽고 바꾸기
+
+${mcpSection(input)}`;
 }

@@ -36,7 +36,8 @@ import { previewOf } from "./bundles";
 import { MessageBody } from "./MessageBody";
 import { MessageEditor } from "./MessageEditor";
 import { LinkedMessageCards } from "./LinkedMessageCard";
-import { CopyLinkButton } from "./messageLink";
+import { copyMessageText, messageText } from "./copyText";
+import { copyMessageLink } from "./messageLink";
 import { type Author, useAuthors } from "./useAuthors";
 import {
   canDeleteInWeb,
@@ -256,24 +257,26 @@ function AlsoInChannelLink({ message, rootId }: { message: Message; rootId: stri
 /**
  * 마우스 없는 기기(`hover: none`)에서는 동작 버튼이 늘 보여 머리 줄이 없는 이어진 메시지의 본문 첫 줄들 위에 뜬다 —
  * 그 조건에서만 본문 칸 오른쪽을 버튼 폭만큼 비운다(행 `px-4` 를 뺀 값: 버튼이 right-3 부터 28px·간격 8px 로 놓이므로 하나면 24px,
- * 둘이면 64px, 셋이면 96px, 넷이면 132px, 다섯이면 168px — 스레드 답하기·반응 추가·링크 복사·서브세션 열기·더보기). 버튼이 없으면 비우지 않는다.
+ * 둘이면 64px, 셋이면 96px, 넷이면 132px — 스레드 답하기·반응 추가·서브세션 열기·더보기). 버튼이 없으면 비우지 않는다.
  * 클래스는 Tailwind 가 읽도록 통째로 적는다.
  */
 function touchGutter(buttons: number): string | undefined {
-  if (buttons >= 5) return "[@media(hover:none)]:pr-42";
-  if (buttons === 4) return "[@media(hover:none)]:pr-33";
+  if (buttons >= 4) return "[@media(hover:none)]:pr-33";
   if (buttons === 3) return "[@media(hover:none)]:pr-24";
   if (buttons === 2) return "[@media(hover:none)]:pr-16";
   if (buttons === 1) return "[@media(hover:none)]:pr-6";
   return undefined;
 }
 
+/** 본문이 코드 펜스(다이어그램 포함)로 시작하나. 여는 줄에 백틱이 또 있으면 펜스가 아니라 한 줄 코드다 */
+const STARTS_WITH_FENCE = /^\s*(`{3,}[^`\n]*(\n|$)|~~~)/;
+
 /** 동작 줄의 n 번째 버튼(오른쪽부터 0) 자리 — touchGutter 와 같은 간격. 클래스는 Tailwind 가 읽도록 통째로 적는다 */
-const ACTION_SLOT = ["right-3", "right-12", "right-21", "right-30", "right-39"] as const;
+const ACTION_SLOT = ["right-3", "right-12", "right-21", "right-30"] as const;
 
 /**
- * 글 메뉴(메시지 수정·삭제 스펙 5.6) — 동작 줄의 「더보기」 단추 하나에 권한이 있는 것만: 「수정」(내 사람 글)·「삭제」. 삭제는 확인
- * 대화상자를 거친다. VALIDATION·CONFLICT 는 대화상자 안에, 그 밖의 거절은 전역 토스트
+ * 글 메뉴 — 동작 줄의 「더보기」 단추 하나에. 「글 복사」(본문이 있을 때)·「링크 복사」는 늘, 「수정」(내 사람 글)·「삭제」는 권한이 있을
+ * 때만(메시지 수정·삭제 스펙 5.6). 삭제는 확인 대화상자를 거친다. VALIDATION·CONFLICT 는 대화상자 안에, 그 밖의 거절은 전역 토스트
  */
 function MessageMenu({
   message,
@@ -289,6 +292,7 @@ function MessageMenu({
   className?: string;
 }) {
   const { remove } = useMessageMutations(message);
+  const { mention } = useAuthors();
   const [confirming, setConfirming] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -309,7 +313,19 @@ function MessageMenu({
             <EllipsisIcon className="size-4" aria-hidden />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          // 초점이 이미 다른 칸으로 갔으면(복사에 실패해 뜬 선택된 칸) 「더보기」로 되가져오지 않는다
+          onCloseAutoFocus={(e) => {
+            if (document.activeElement !== document.body) e.preventDefault();
+          }}
+        >
+          {message.bodyMd !== "" && (
+            <DropdownMenuItem onSelect={() => void copyMessageText(messageText(message.bodyMd, mention))}>
+              글 복사
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => void copyMessageLink(message)}>링크 복사</DropdownMenuItem>
           {editable && <DropdownMenuItem onSelect={onEdit}>수정</DropdownMenuItem>}
           {deletable && (
             <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}>
@@ -399,15 +415,14 @@ export function MessageItem({
   // 시스템 메시지에는 달 수 없다(보내는 중 항목은 PendingItem 이라 여기에 오지 않는다)
   const reactable = message.kind === "normal" && !deleted;
   const pickable = reactable && !archived;
-  // 링크 복사(메시지 링크 스펙 「복사 자리」) — 시스템 메시지는 가리킬 까닭이 없다
-  const linkable = message.kind === "normal" && !deleted;
   // 서브세션 열기(서브세션 스펙 「열기 — 사람」) — 쓸 수 있는 세션의 보통 글에서. 에이전트 1:1 DM 은 맡길 다른 에이전트가 없다
   const subsessionable =
     useSubsessionOpenable() && message.kind === "normal" && !deleted && !archived && dm?.kind !== "dm";
-  // 글 메뉴(스펙 5.6) — 쓸 수 있는 자리에서 권한이 있는 것만. 서버가 정본이다
+  // 글 메뉴 — 복사는 읽기만 하는 자리(보관·닫힌 세션·읽기 전용 DM)에서도 되니 늘 있다. 시스템 글은 가리키거나 옮길 까닭이 없다
+  const menuable = message.kind === "normal" && !deleted;
+  // 수정·삭제(스펙 5.6)는 쓸 수 있는 자리에서 권한이 있는 것만. 서버가 정본이다
   const editable = !archived && canEditInWeb(message, me);
   const deletable = !archived && canDeleteInWeb(message, me ? { id: me, role: meData?.role } : undefined, dm);
-  const menuable = editable || deletable;
   // 스레드 답하기 단추(오른쪽 끝) — 지운 글은 없다
   const replyable = !noThreads && !deleted;
   // 본문의 같은 앱 메시지 링크 — 본문 아래 인용 카드(메시지 링크 스펙, 최대 3). 보는 사람이 못 읽는 것은 카드가 그리지 않는다
@@ -440,13 +455,13 @@ export function MessageItem({
           head && "pt-1",
           !head &&
             !editing &&
-            touchGutter(
-              Number(replyable) +
-                Number(pickable) +
-                Number(linkable) +
-                Number(subsessionable) +
-                Number(menuable),
-            ),
+            touchGutter(Number(replyable) + Number(pickable) + Number(subsessionable) + Number(menuable)),
+          // 마우스 기기에서는 행에 올리면 뜨는 동작 버튼(위 4px + 28px)이 코드 블록 머리의 「코드 복사」를 덮는다 — 그 높이만큼 내린다
+          !head &&
+            !editing &&
+            !deleted &&
+            STARTS_WITH_FENCE.test(message.bodyMd) &&
+            "[@media(hover:hover)]:pt-8",
         )}
       >
         {alsoRootId !== undefined && <AlsoInChannelLink message={message} rootId={alsoRootId} />}
@@ -518,13 +533,10 @@ export function MessageItem({
           onPick={(e) => setReaction(message.id, e, true)}
         />
       )}
-      {linkable && !editing && (
-        <CopyLinkButton message={message} className={ACTION_SLOT[Number(replyable) + Number(pickable)]} />
-      )}
       {subsessionable && !editing && (
         <OpenSubsessionButton
           message={message}
-          className={ACTION_SLOT[Number(replyable) + Number(pickable) + Number(linkable)]}
+          className={ACTION_SLOT[Number(replyable) + Number(pickable)]}
         />
       )}
       {menuable && !editing && (
@@ -533,9 +545,7 @@ export function MessageItem({
           editable={editable}
           deletable={deletable}
           onEdit={() => setEditing(true)}
-          className={
-            ACTION_SLOT[Number(replyable) + Number(pickable) + Number(linkable) + Number(subsessionable)]
-          }
+          className={ACTION_SLOT[Number(replyable) + Number(pickable) + Number(subsessionable)]}
         />
       )}
       {replyable && !editing && <ReplyInThread message={message} />}

@@ -560,16 +560,62 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     expect(dialog).toHaveAttribute("data-slot", "popover-content");
   });
 
-  it("좁은 화면 1명은 펼친 칩 그대로", async () => {
+  it("좁은 화면 1명 — 칩 대신 단추 하나 「@coder 설정」, 누르면 시트에 모델·노력·권한 [대화 화면 다듬기 스펙 4.3]", async () => {
+    stubMedia(true);
+    serve({ settings: { [CONV]: [row(CODER, { contextPercent: 42 })] } });
+    renderAt(CONV, { agents: [CODER, OPENCLAW] });
+    await waitFor(() => expect(summary()).toHaveTextContent("42%"));
+    expect(summary()).toHaveTextContent("@coder");
+    expect(summary()).not.toHaveTextContent("에이전트");
+    expect(summary()).toHaveAccessibleName("@coder 설정");
+    expect(within(bar()).getAllByRole("button")).toEqual([summary()]);
+    expect(screen.queryByTestId("agent-settings-coder")).toBeNull();
+    await userEvent.click(summary());
+    const dialog = await screen.findByRole("dialog", { name: panelTitle(1) });
+    expect(dialog).toHaveAttribute("data-slot", "sheet-content");
+    for (const kind of ["모델", "노력치", "권한"] as const)
+      expect(dialog).toContainElement(chip("coder", kind));
+  });
+
+  it("좁은 화면 1명의 시트 — 칩 셋을 세로로 쌓고 표의 폭을 늘리지 않는다, 2명이 되면 표의 한 줄로", async () => {
+    stubMedia(true);
+    const long = "claude-custom-model-with-a-very-long-name-20261220-preview";
+    serve({ settings: { [CONV]: [row(CODER, { model: long, contextPercent: 42 }), row(REVIEWER)] } });
+    const { qc } = renderAt(CONV, { agents: [CODER, REVIEWER] });
+    act(() => qc.setQueryData(qk.members(CH), [memberOf(CODER.id)]));
+    await waitFor(() => expect(summary()).toHaveTextContent("42%"));
+    await userEvent.click(summary());
+    await screen.findByRole("dialog", { name: panelTitle(1) });
+    const stack = within(lineOf("coder")).getByTestId("agent-settings-stack");
+    // 쌓은 칸은 표의 한 줄을 다 쓰되 폭은 0 에서 늘어난다 — 긴 이름이 표(w-max)를 화면 밖으로 밀지 않는다
+    expect(lineOf("coder")).toHaveClass("col-span-full", "w-0", "min-w-full");
+    expect(stack).toHaveClass("flex-col");
+    const chips = (["모델", "노력치", "권한"] as const).map((kind) => chip("coder", kind));
+    for (const c of chips) expect(stack).toContainElement(c);
+    expect(chips[0]).toHaveTextContent(long);
+    // 첫 초점은 게이지가 아니라 모델 칩
+    await waitFor(() => expect(chips[0]).toHaveFocus());
+    expect(within(lineOf("coder")).getByRole("button", { name: "컨텍스트 42%" })).toBeInTheDocument();
+
+    act(() => qc.setQueryData(qk.members(CH), [memberOf(CODER.id), memberOf(REVIEWER.id)]));
+    await waitFor(() => expect(lineOf("reviewer")).toHaveClass("contents"));
+    expect(lineOf("coder")).toHaveClass("contents");
+    expect(screen.queryByTestId("agent-settings-stack")).toBeNull();
+  });
+
+  it("좁은 화면 1명 — openAgentSettings 로도 시트가 열리고 닫으면 단추로 초점", async () => {
     stubMedia(true);
     serve({ settings: { [CONV]: [row(CODER)] } });
     renderAt(CONV, { agents: [CODER, OPENCLAW] });
-    await waitFor(() =>
-      expect(
-        within(screen.getByTestId("composer-toolbar")).getByTestId("agent-settings-coder"),
-      ).toBeInTheDocument(),
-    );
-    expect(screen.queryByTestId("agent-pill-summary")).toBeNull();
+    await waitFor(() => expect(summary()).toBeInTheDocument());
+    act(() => {
+      openAgentSettings({ channelId: CH, conversationId: CONV }, CODER.id);
+    });
+    await screen.findByRole("dialog", { name: panelTitle(1) });
+    await waitFor(() => expect(chip("coder", "모델")).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(summary()).toHaveFocus();
   });
 
   it("모은 알약도 멘션하면 이름에 「이 글에서 부름」", async () => {

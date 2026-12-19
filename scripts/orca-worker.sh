@@ -111,7 +111,7 @@ model_label() {
 }
 
 # 워커가 아직 도는 중인지.
-# 2026-08-28 실물 측정: 도는 워커의 agents[].state 는 running 이 아니라 working 이었다.
+# 실물 측정: 도는 워커의 agents[].state 는 running 이 아니라 working 이었다.
 # 상태 목록이 문서화돼 있지 않으므로 done/none 만 끝난 것으로 보고 나머지는 전부
 # 도는 것으로 친다 — 모르는 상태를 만나면 "덜 지우는 쪽"으로 틀린다.
 is_worker_live() {
@@ -162,11 +162,63 @@ classify_worktree() {
 # 워크트리에 보호 표시가 있나.
 #
 # git 관점의 "정리 가능"(병합됐고 미커밋 없음)과 사람 관점의 "다 썼다"는 다르다.
-# 2026-08-28 실측: 커밋이 전부 main 에 들어가고 미커밋도 0인 워크트리 셋을
+# 실측: 커밋이 전부 main 에 들어가고 미커밋도 0인 워크트리 셋을
 # reap --all-merged 가 지웠는데, 사용자가 계속 쓰던 작업 환경이었다.
 # 코드 손실은 없었지만 체크아웃과 터미널이 사라졌다. 그 판단은 사람만 할 수 있다.
+#
+# `git worktree lock` 도 같은 뜻으로 본다 — 사람이 git 으로 잠근 것을 Orca 쪽에서 지우지 않는다.
 is_kept() {
-  [ -f "$1/.orca-keep" ]
+  [ -f "$1/.orca-keep" ] || is_locked "$1"
+}
+
+is_locked() {
+  local dir
+  dir="$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null)" || return 1
+  [ -f "$dir/locked" ]
+}
+
+# 보호된 까닭과 푸는 법. 사용: keep_hint <슬러그> <경로>
+keep_hint() {
+  if [ -f "$2/.orca-keep" ]; then
+    printf '.orca-keep — 해제는 %s keep %s --remove' "$(basename "$0")" "$1"
+  else
+    printf 'git 잠금 — 해제는 git worktree unlock %s' "$2"
+  fi
+}
+
+# 작업 폴더가 그 디렉터리 안인 프로세스의 pid 를 한 줄에 하나씩 낸다. 못 재면 rc=1.
+# 앞부분만 맞춰 보면 `<경로>2` 같은 옆 워크트리의 프로세스까지 잡힌다 — 같거나 `<경로>/` 아래만 고른다.
+pids_in_path() {
+  local target out
+  command -v lsof >/dev/null 2>&1 || return 1
+  target="$(cd "$1" 2>/dev/null && pwd -P)" || return 0
+  # lsof 는 못 여는 프로세스가 하나만 있어도 1 로 끝난다. 실패는 빈 출력으로 가른다(자기 셸은 늘 잡힌다).
+  out="$(lsof -a -d cwd -Fpn 2>/dev/null)"
+  [ -n "$out" ] || return 1
+  printf '%s\n' "$out" | TARGET="$target" awk '
+    /^p/ { p = substr($0, 2) }
+    /^n/ { d = substr($0, 2); w = ENVIRON["TARGET"]; if (d == w || index(d, w "/") == 1) print p }'
+}
+
+# 지우기 전 마지막 관문. 디렉터리를 지워도 거기서 띄운 프로세스는 부모 없이 남아 포트와 CPU 를 잡는다.
+# 터미널을 닫은 직후에는 셸이 끝나는 중일 수 있어 잠깐 기다렸다 판정한다.
+# 무엇인지는 사람이 본다 — 대신 끄지 않고, 살아 있는 터미널처럼 --force 로도 넘지 않는다.
+process_gate() {
+  local slug="$1" path="$2" tries="${ORCA_WORKER_PROC_TRIES:-10}" i=0 pids
+  while :; do
+    if ! pids="$(pids_in_path "$path")"; then
+      printf '%s: 그 안에서 도는 프로세스를 재지 못했다(lsof) — 지우지 않았다\n' "$slug" >&2
+      return 1
+    fi
+    [ -n "$pids" ] || return 0
+    i=$((i + 1))
+    [ "$i" -lt "$tries" ] || break
+    sleep 0.5
+  done
+  printf '%s: 그 안에서 도는 프로세스가 있어 지우지 않았다. 무엇인지 보고 끈 뒤 다시 reap 한다:\n' "$slug" >&2
+  ps -o pid=,ppid=,etime=,command= -p "$(printf '%s' "$pids" | paste -sd, -)" 2>/dev/null \
+    | cut -c1-160 | sed 's/^/    /' >&2
+  return 1
 }
 
 # 지금 이 명령이 그 경로 안에서 돌고 있는가.
@@ -235,7 +287,7 @@ collect_worktrees() {
         | select(.repoId == $repo)
         | select(.isMainWorktree != true)
         # 슬러그는 경로의 마지막 이름이다(`.worktrees/<저장소>/<슬러그>`) — `displayName` 이 아니다.
-        # Orca 는 워커의 브랜치 이름을 바꾸며 displayName 도 바꾼다(2026-11-02 실물: orca-1246 이
+        # Orca 는 워커의 브랜치 이름을 바꾸며 displayName 도 바꾼다(실물: orca-1246 이
         # 「Fix orca worker orca」가 됐다). 그 이름을 쓰면 spawn 이 준 슬러그로 reap·stop·keep 이
         # 「없다」가 되고, 잔해 판정(collect_orphans 의 basename 비교)과도 어긋난다.
         | [ (.path | sub("/+$"; "") | split("/") | last),
@@ -261,7 +313,7 @@ worktree_path_for_slug() {
 # Orca 설정이 정하고(worktree_id_for_slug 주석), 스크립트는 Orca 응답으로 찾는다. 여기서는
 # collect_orphans 가 옛 자리의 잔해도 훑게 하는 데만 쓴다. 워크트리 안에서 실행돼도 최상위
 # 체크아웃을 기준으로 잡아야 한다 — git-common-dir 은 어느 워크트리에서 불러도 최상위의
-# .git 을 가리킨다(2026-08-28 실측).
+# .git 을 가리킨다(실측).
 worktrees_dir() {
   if [ -n "${ORCA_WORKER_WORKTREES_DIR:-}" ]; then
     printf '%s\n' "$ORCA_WORKER_WORKTREES_DIR"
@@ -273,7 +325,7 @@ worktrees_dir() {
 }
 
 # 최상위 체크아웃 경로. repo_root 와 달리 **워크트리 안에서 실행돼도 최상위를 낸다** —
-# git-common-dir 은 어느 워크트리에서 불러도 최상위의 .git 을 가리킨다(2026-08-28 실측).
+# git-common-dir 은 어느 워크트리에서 불러도 최상위의 .git 을 가리킨다(실측).
 # git 이 답하지 못하면(테스트의 가짜 경로 등) repo_root 로 물러난다.
 main_checkout() {
   local root common
@@ -312,7 +364,7 @@ collect_orphans() {
   # 훑는 디렉터리:
   #   - 옛 Orca 자리 `.worktrees/<저장소>` 와 그 부모 `.worktrees` — git worktree add 는
   #     `.worktrees/<슬러그>` 에 만든다(AGENTS.md 의 대체 절차). 한쪽만 훑으면 옛 경로의 잔해가 영원히
-  #     보이지 않는다: 2026-08-28 실측으로 .worktrees/ 바로 아래 껍데기 12개가 status·reap 양쪽에서
+  #     보이지 않는다: 실측으로 .worktrees/ 바로 아래 껍데기 12개가 status·reap 양쪽에서
   #     누락돼 있었다.
   #   - **Orca 가 아는 워크트리들의 부모 디렉터리** — 자리는 Orca 설정이 정하므로(기본
   #     `~/orca/workspaces/<저장소>/`) 지금 자리의 잔해는 거기 쌓인다.
@@ -419,7 +471,7 @@ next_action() {
       # 잔해로 보이지만 터미널이 붙어 있다. reap 이 거부하므로 명령을 권하지 않는다.
       printf '잔해 디렉터리인데 터미널 %s개가 붙어 있다 — 그 터미널을 끝내야 제거된다\n' "$3"
       ;;
-    (keep)    printf '보호됨(.orca-keep) — 해제는 keep %s --remove\n' "$2" ;;
+    (keep)    printf '보호됨(%s)\n' "$3" ;;
     (dispatched)
       # 워커가 끝난 것처럼 보이지만 dispatch 가 아직 진행 중이다(`live_dispatch_in`).
       printf 'dispatch %s 진행 중 — 회수하지 않는다(사람의 답을 기다리는 워커일 수 있다)\n' "$3"
@@ -460,7 +512,7 @@ cmd_status() {
     # 못 읽으면 판정을 바꾸지 않는다(이전과 같은 표가 나온다).
     #
     # **여기서는 `all_workers` 를 부르지 않고 한 장만 읽는다**(`status_workers`). 모든 Run 을
-    # 끝까지 읽으면 2026-11-03 이 머신에서 16초(Run 100개 넘게·4816행)였고, 이 함수를 부르는
+    # 끝까지 읽으면 개발 머신에서 16초(Run 100개 넘게·4816행)였고, 이 함수를 부르는
     # 훅의 시간 한도는 15초다 — 넘으면 훅이 죽어 현황이 통째로 사라진다. reap·stop 은 끝까지 읽는다.
     live_dispatch=""
     case "$token" in
@@ -492,7 +544,11 @@ cmd_status() {
       fi
       printf '%-14s %-8s %6s %8s  → %s\n' \
         "$slug" "$state" "$live" "$branch_label" \
-        "$(next_action "$token" "$slug" "$([ "$token" = dispatched ] && printf '%s' "$live_dispatch" || printf '%s' "$dirty")")"
+        "$(next_action "$token" "$slug" "$(case "$token" in
+          (dispatched) printf '%s' "$live_dispatch" ;;
+          (keep)       keep_hint "$slug" "$path" ;;
+          (*)          printf '%s' "$dirty" ;;
+        esac)")"
     fi
   done <<EOF
 $rows
@@ -612,7 +668,7 @@ orca_pages() {
 # 묶인 터미널에서는 Run 수만큼 왕복한다. `run-list` 에 없는 Run 은 볼 수 없다.
 #
 # **Run 별 읽기는 동시에 돈다(`ORCA_WORKER_LIST_JOBS`, 기본 8).** `run-list` 는 이 머신의
-# 모든 프로젝트 Run 을 내고 Run 에는 저장소 표시가 없어 미리 거를 수 없다 — 2026-11-13
+# 모든 프로젝트 Run 을 내고 Run 에는 저장소 표시가 없어 미리 거를 수 없다 —
 # 실물에서 Run 242개·dispatch 5217행이었고, 순서대로 읽으면 이 함수 한 번이 Orca 호출
 # 266번·67초였다(`attach`·`stop`·`reap` 이 출력 없이 1분 넘게 멈춘 원인). 호출 수는 그대로이고
 # 겹쳐 부를 뿐이라 판정은 같다 — 같은 실물에서 일꾼 8개로 10초. 받은 장은 문자열에 이어 붙이지
@@ -1016,11 +1072,11 @@ cmd_reap() {
     # 보호 표시가 최우선이다. --force 로도 뚫리지 않는다 — 그게 이 표시의 뜻이다.
     if is_kept "$path"; then
       if [ "$target" = "__all__" ]; then
-        printf '%s: 보호됨(.orca-keep) — 건너뛴다\n' "$slug"
+        printf '%s: 보호됨(%s) — 건너뛴다\n' "$slug" "$(keep_hint "$slug" "$path")"
         continue
       fi
-      printf '%s: 보호된 워크트리다(.orca-keep). 지우려면 먼저 해제하라 — %s keep %s --remove\n' \
-        "$slug" "$(basename "$0")" "$slug" >&2
+      printf '%s: 보호된 워크트리다(%s). 지우려면 먼저 해제하라\n' \
+        "$slug" "$(keep_hint "$slug" "$path")" >&2
       refused=$((refused + 1))
       continue
     fi
@@ -1099,6 +1155,10 @@ cmd_reap() {
     [ "$wl_rc" != "-" ] || { wl="$(all_workers)"; wl_rc=$?; }
     release_workers "$wt_id" "$wl_rc" "$wl"
     "$(orca_cli)" terminal close --worktree "id:$wt_id" --all --json >/dev/null 2>&1
+    if ! process_gate "$slug" "$path"; then
+      refused=$((refused + 1))
+      continue
+    fi
     # --force 로 게이트를 넘긴 경우 rm 도 --force 라야 한다. 아니면 워커 회수와
     # 터미널 정지는 끝났는데 워크트리만 남는 반쪽 상태가 된다.
     if [ "$force" = "yes" ]; then
@@ -1142,6 +1202,10 @@ EOF
     fi
     if [ "$dry" = "yes" ]; then
       printf '%s: 잔해 디렉터리 — 제거 대상 (dry-run — 실행하지 않는다)\n' "$slug"
+      continue
+    fi
+    if ! process_gate "$slug" "$path"; then
+      refused=$((refused + 1))
       continue
     fi
     printf '%s 잔해 정리\n' "$slug"
@@ -1209,11 +1273,11 @@ cmd_stop() {
     # 보호 표시는 여기서도 최우선이고 --force 로도 뚫리지 않는다.
     if is_kept "$path"; then
       if [ "$target" = "__all__" ]; then
-        printf '%s: 보호됨(.orca-keep) — 건너뛴다\n' "$slug"
+        printf '%s: 보호됨(%s) — 건너뛴다\n' "$slug" "$(keep_hint "$slug" "$path")"
         continue
       fi
-      printf '%s: 보호된 워크트리다(.orca-keep). 먼저 해제하라 — %s keep %s --remove\n' \
-        "$slug" "$(basename "$0")" "$slug" >&2
+      printf '%s: 보호된 워크트리다(%s). 먼저 해제하라\n' \
+        "$slug" "$(keep_hint "$slug" "$path")" >&2
       refused=$((refused + 1))
       continue
     fi
@@ -1332,7 +1396,7 @@ worktree_id_for_path() {
 # **워크트리 자리는 Orca 설정이 정한다** — 앱의 글로벌 worktree 경로(기본
 # `~/orca/workspaces/<저장소>/<슬러그>`) 또는 repo 별 `worktreeBasePath`. 예전에는
 # `<최상위>/.worktrees/<저장소>/<슬러그>` 를 가정하고 그 경로로 id 를 찾았는데, 설정이 기본값으로
-# 바뀌자(2026-11-11) Orca 는 워크트리를 만들고도 spawn 이 「워크트리 생성 실패」로 멈췄다.
+# 바뀌자 Orca 는 워크트리를 만들고도 spawn 이 「워크트리 생성 실패」로 멈췄다.
 # 그래서 같은 저장소(repoId — 없으면 id 의 `<repoId>::` 앞부분)·경로의 마지막 이름(슬러그 —
 # collect_worktrees 와 같은 규칙)·브랜치로 거른다. 브랜치는 주면 정확 일치, 안 주면
 # `<슬러그>` 또는 `<접두>/<슬러그>`(Orca 가 붙이는 사용자 접두 — 실물 `jang2162/<슬러그>`)다.
@@ -1356,7 +1420,7 @@ worktree_id_for_slug() {
 # 워크트리를 만들고 그 id(`<repoId>::<경로>`)를 낸다. 자리는 Orca 가 정한다 — 경로를 가정하지 않는다.
 #
 # 생성 응답의 꼴은 런타임 판마다 다르다(worktree_id_for_path 주석). 받는 꼴:
-#   `.result.worktree.{id,path,branch}`(2026-11-11 실물) · `.result.{id,path,branch}`(옛 판)
+#   `.result.worktree.{id,path,branch}`(실물) · `.result.{id,path,branch}`(옛 판)
 # id 가 `<repoId>::<경로>` 꼴이면 그대로 쓰고(spawn 이 `::` 뒤를 경로로 쓴다), 아니면 응답의 path 로
 # 목록에서 찾고, 그것도 없으면 슬러그·브랜치로 목록에서 찾는다.
 create_worktree() {
@@ -1494,7 +1558,7 @@ ensure_browser() {
 # 사용: verify_setup <경로> [overwrite|preserve]  — 두 번째 인자는 .env 정책이다
 # 워크트리의 mise.toml 을 신뢰 목록에 올린다. mise 의 신뢰는 경로 단위라 최상위를 신뢰해도
 # 워크트리 사본은 「not trusted」로 남고, 그러면 워커의 대화형 셸(mise activate)과 Bash 도구 훅이
-# 핀한 Node 24 대신 PATH 의 다른 node(22)를 잡는다 — 2026-09-15 phase1-prep 워커가 실측.
+# 핀한 Node 24 대신 PATH 의 다른 node(22)를 잡는다(실측).
 # mise 가 없거나 mise.toml 이 없으면 조용히 통과한다.
 trust_mise_config() {
   local path="$1"
@@ -1654,7 +1718,7 @@ wait_rendered() {
 # 않는다(run-list 에는 보이지만 바인딩은 아니다). 그러므로 세션마다 확인하고
 # 없으면 만든다.
 #
-# 워크트리를 만들기 *전에* 부른다 — 2026-09-01 에 이 확인이 없어 task-create 가
+# 워크트리를 만들기 *전에* 부른다 — 이 확인이 없어 task-create 가
 # run_required 로 죽었는데, 그때는 이미 워크트리가 만들어진 뒤라 잔해가 남았다.
 #
 # id 는 `--full` 의 옛 모양(`.result.run.id`)으로 읽고, 짧은 모양(`.result.runId`)도 함께 받는다.
@@ -1986,14 +2050,14 @@ attach_worker() {
 # spawn 이 「붙긴 했으나 터미널 핸들을 얻지 못했다」로 멈췄다. 호출은 `--full` 이지만 그 자리도 읽는다.
 #
 # 1.4.254 의 구조화 워커(`mode: "structured"`, 핸들 `structworker_…`)에서 같은 멈춤이 또 났다
-# (2026-11-09, 열 번 넘게). 그 판의 `worker-start --json --full` 영수증은 이 저장소에서 재지
+# (열 번 넘게). 그 판의 `worker-start --json --full` 영수증은 이 저장소에서 재지
 # 못했다 — 띄우지 않고는 볼 수 없다. 그래서 **자리를 짚지 않고 이름으로 훑는다**
 # (attach_residual_count 와 같은 원칙). 이름은 같은 판의 `worker-show --full` 실물에서 왔다:
 # `.result.worker.agentTerminalHandle`·`.result.dispatch.assigneeHandle`·
 # `effects` 의 `{kind:"terminal",role:"agent",id}`. `residualResources` 는 훑기 전에 잘라 낸다 — 실패
 # 봉투의 남은 자원을 붙은 워커로 읽게 된다.
 #
-# 되짚기 순서는 정확한 것부터다(2026-11-10 리뷰). ① 영수증의 Dispatch id 로 `worker-show` — 방금 붙인
+# 되짚기 순서는 정확한 것부터다. ① 영수증의 Dispatch id 로 `worker-show` — 방금 붙인
 # 그 Dispatch 의 핸들이다. ② 그것으로도 못 찾고 구조화 워커가 아닐 때만 `terminal list` 의 「이 워크트리에서
 # agentIdentity 가 있는 마지막 터미널」— 추측이다. 리뷰어를 띄우는 attach 에서는 살아 있는 구현자 TUI 를
 # 잡아 리뷰어 대신 구현자 핸들을 내준다(①을 뒤에 두었을 때 실제로 그랬다). 구조화 워커는 `terminal list`
@@ -2522,6 +2586,7 @@ EOF
 
   if [ "$remove" = "yes" ]; then
     rm -f "$path/.orca-keep"
+    is_locked "$path" && printf '%s: git 잠금이 남아 있다 — git worktree unlock %s\n' "$slug" "$path" >&2
     printf '%s: 보호 해제. 이제 reap 대상이 된다\n' "$slug"
   else
     : > "$path/.orca-keep"
@@ -2601,10 +2666,10 @@ cmd_wait() {
     esac
   done
 
-  # heartbeat 는 --types 로 걸러지지 않는다(런타임이 무시한다). 실측 2026-09-01:
+  # heartbeat 는 --types 로 걸러지지 않는다(런타임이 무시한다). 실측:
   # --types worker_done,escalation,question 으로 불러도 heartbeat 배치가 그대로 왔다.
   # 그것을 보고 돌아가면 코디네이터가 heartbeat 마다 깨고, 정작 워커의 question 은
-  # 다음 호출까지 방치된다 — 2026-09-01 seg-apply 배치에서 워커가 두 번 물은 판정이
+  # 다음 호출까지 방치된다 — 한 배치에서 워커가 두 번 물은 판정이
   # 그렇게 묻혔고, 워커가 스스로 가정을 세워 진행했다.
   # 그러므로 heartbeat 만 온 배치는 확인 처리하고 **같은 호출 안에서 계속 기다린다.**
   #

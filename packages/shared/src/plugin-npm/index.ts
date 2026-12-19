@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { REMOTE_UPDATE_VERSION_PATTERN, compareVersions } from "../setup/remote-update";
 
-// OpenClaw 플러그인 npm 판(플러그인 npm 배포 스펙 2026-11-30 D6~D8) — 서버가 레지스트리 메타에서 자기 브리지 프로토콜과 맞는 판을
+// OpenClaw 플러그인 npm 판(플러그인 npm 배포 스펙 D6~D8) — 서버가 레지스트리 메타에서 자기 브리지 프로토콜과 맞는 판을
 // 고르고, 그 판의 무결성 값을 플러그인·설치 스크립트에 준다. 받는 곳은 registry.npmjs.org 하나(D8) — 이 주소는 서버가 바꾸지 못한다
 
 export const PLUGIN_NPM_NAME = "@dodok/openclaw-plugin";
