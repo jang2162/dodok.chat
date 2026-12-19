@@ -21,7 +21,7 @@ export type LayoutSync<L> = {
   isStale(qc: QueryClient): boolean;
   /**
    * 배치 바꾸기 — `change` 를 지금 그리고 있는 배치에 적용해 저장한다. 배치를 아직 못 받았거나 바뀐 것이 없으면 아무것도 하지 않는다
-   * (빈 배치로 서버의 배치를 덮지 않게). 돌려준 함수는 바뀌지 않는다
+   * (빈 배치로 서버의 배치를 덮지 않게). 돌려준 함수는 같은 배치(sync)인 동안 바뀌지 않는다
    */
   useUpdate(): (change: (layout: L) => L) => void;
 };
@@ -143,7 +143,8 @@ export function createLayoutSync<L>(opts: {
         const next = change(current);
         if (next !== current) mutate(next);
       },
-      [qc, mutate],
+      // `mutate` 는 배치가 바뀌어도 같은 함수다 — opts 를 빼면 앞 배치에서 읽은 것을 새 배치의 자리에 저장한다
+      [qc, mutate, opts],
     );
   }
 

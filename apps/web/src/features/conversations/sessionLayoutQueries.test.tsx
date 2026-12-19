@@ -239,20 +239,24 @@ describe("저장", () => {
   });
 
   it("[Review Focus 4] A 채널의 저장이 나가 있는 동안 B 로 옮겨 저장해도 서로 건드리지 않는다", async () => {
+    // 두 채널의 배치가 다르다 — 옮긴 뒤의 저장이 앞 채널의 배치 위에서 계산되면 드러난다
+    const [theirs, other] = [conv(B, { channelId: CH2 }), conv(C, { channelId: CH2 })];
+    const groups = [{ id: uid(9_002), name: "B 의 그룹", collapsed: false, items: [] }];
+    views[CH2] = { layout: { pinned: [B], groups }, conversations: [theirs] };
     const hook = await open();
     act(() => hook.result.current.update((l) => unpinSession(l, A)));
     await waitFor(() => expect(puts).toHaveLength(1));
     hook.rerender({ id: CH2 });
     await waitFor(() => expect(cached(CH2)).toBeDefined());
-    const other = conv(C, { channelId: CH2 });
     act(() => hook.result.current.update((l) => pinSession(l, C), other));
     await waitFor(() => expect(puts).toHaveLength(2));
-    expect(puts[1]).toMatchObject({ channelId: CH2, body: layoutOf([C]) });
+    const saved = { pinned: [B, C], groups };
+    expect(puts[1]).toEqual(expect.objectContaining({ channelId: CH2, body: saved }));
     await act(async () => puts[0]?.reply(json(500, { code: "INTERNAL", message: "x" })));
     await waitFor(() => expect(cached()?.layout).toEqual(layoutOf([A])));
-    expect(cached(CH2)).toEqual({ layout: layoutOf([C]), conversations: [other] });
-    await act(async () => puts[1]?.reply(json(200, layoutOf([C]))));
-    expect(cached(CH2)?.layout).toEqual(layoutOf([C]));
+    expect(cached(CH2)).toEqual({ layout: saved, conversations: [theirs, other] });
+    await act(async () => puts[1]?.reply(json(200, saved)));
+    expect(cached(CH2)?.layout).toEqual(saved);
     expect(cached()?.layout).toEqual(layoutOf([A]));
   });
 });
