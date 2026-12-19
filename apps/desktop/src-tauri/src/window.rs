@@ -49,6 +49,31 @@ impl ServerOrigin {
 #[derive(Default, Clone, Copy)]
 pub struct StartHidden(pub bool);
 
+/// Set when the exit under way is a restart the person asked for.
+#[derive(Default)]
+pub struct RestartShown(AtomicBool);
+
+/// Restarts the app with its window shown. `AppHandle::restart` hands the first launch's
+/// arguments on, so an app the login item started would come back hidden.
+pub fn restart_shown<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<RestartShown>().0.store(true, Ordering::SeqCst);
+    app.exit(0);
+}
+
+/// At `RunEvent::Exit`: starts the new process if `restart_shown` asked for it.
+pub fn finish_restart<R: Runtime>(app: &AppHandle<R>) {
+    if app.state::<RestartShown>().0.load(Ordering::SeqCst) {
+        // Lets go of the single-instance lock, or the new process hands over to this one and ends.
+        app.cleanup_before_exit();
+        tauri::process::restart(&shown_env(app.env()));
+    }
+}
+
+fn shown_env(mut env: tauri::Env) -> tauri::Env {
+    env.args_os.retain(|arg| arg != crate::shortcut::HIDDEN_ARG);
+    env
+}
+
 /// Whether the server's page has finished loading since the last `load_server`.
 #[derive(Default)]
 pub struct LoadWatch {
@@ -642,5 +667,14 @@ mod tests {
                 .map(|(_, v)| v.into_owned()),
             Some("https://dodok.example.com".to_string())
         );
+    }
+
+    #[test]
+    fn a_restart_drops_only_the_hidden_argument() {
+        let mut env = tauri::Env::default();
+        env.args_os = ["/x", "--hidden", "dodok://connect"]
+            .map(Into::into)
+            .to_vec();
+        assert_eq!(shown_env(env).args_os, ["/x", "dodok://connect"]);
     }
 }

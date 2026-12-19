@@ -106,7 +106,8 @@ pub async fn set_server<R: Runtime>(
         .map_err(|e| CommandError::failed(e.to_string()))?;
     server::save(&app, &origin).map_err(|e| CommandError::failed(e.to_string()))?;
     if current.is_some() {
-        app.restart();
+        window::restart_shown(&app);
+        return Ok(origin);
     }
     grant_remote(&app, &origin).map_err(|e| CommandError::failed(e.to_string()))?;
     app.state::<ServerOrigin>().set(Some(origin.clone()));
