@@ -235,6 +235,78 @@ it("진행 중 런은 새 이벤트가 오면 끝에 붙는다", async () => {
   expect(within(rows).getAllByRole("listitem").at(-1)).toHaveTextContent("Bash");
 });
 
+/** 러너가 인자를 닫은 도구 둘(푼 것·모르는 것) — 결과는 아직 없다 */
+const CLOSED_TOOLS: RunEvent[] = [
+  runEvent({ type: "TOOL_CALL_START", seq: 1, toolCallId: "t1", toolCallName: "Edit" }),
+  runEvent({
+    type: "TOOL_CALL_ARGS",
+    seq: 2,
+    toolCallId: "t1",
+    delta: JSON.stringify({ file_path: "auth/session.ts", old_string: "a\nb", new_string: "a\nB" }),
+  }),
+  runEvent({ type: "TOOL_CALL_END", seq: 3, toolCallId: "t1" }),
+  runEvent({ type: "TOOL_CALL_START", seq: 4, toolCallId: "t2", toolCallName: "lookup" }),
+  runEvent({ type: "TOOL_CALL_ARGS", seq: 5, toolCallId: "t2", delta: '{"id":"7"}' }),
+  runEvent({ type: "TOOL_CALL_END", seq: 6, toolCallId: "t2" }),
+];
+/** 타임라인의 도구 줄마다 [상태 원, 단추 이름] */
+const toolLines = (aside: HTMLElement) =>
+  [...aside.querySelectorAll<HTMLElement>('[data-slot="run-timeline"] [data-slot="tool-row"]')].map((el) => [
+    within(el).getByRole("img").getAttribute("aria-label"),
+    within(el).getByRole("button").getAttribute("aria-label"),
+  ]);
+
+it("인자가 닫힌 뒤(TOOL_CALL_END)에도 결과가 올 때까지 원과 글이 함께 도는 중이고, 결과가 오면 함께 끝난다", async () => {
+  stubServer({
+    runs: [runOf(RUN, { status: "awaiting_approval", endedAt: undefined })],
+    events: CLOSED_TOOLS,
+  });
+  renderRoute(`/c/${CH}/s/${CH}/activity`);
+  const aside = await panel();
+  await waitFor(() =>
+    expect(toolLines(aside)).toEqual([
+      ["실행 중", "auth/session.ts 수정 중 자세히"],
+      ["실행 중", "lookup 자세히"],
+    ]),
+  );
+
+  act(() => {
+    for (const [seq, toolCallId, ok] of [
+      [7, "t1", true],
+      [8, "t2", false],
+    ] as const)
+      fake.serverEmit("run.event", {
+        event: runEvent({ type: "TOOL_CALL_RESULT", seq, toolCallId, content: "ok", ok }),
+      });
+  });
+  await waitFor(() =>
+    expect(toolLines(aside)).toEqual([
+      ["완료", "auth/session.ts 수정 +1 −1 자세히"],
+      ["실패", "lookup 자세히"],
+    ]),
+  );
+});
+
+it("도구 도중 중지된 런은 원과 글이 「결과 없음」으로 바뀐다", async () => {
+  const { state } = stubServer({
+    runs: [runOf(RUN, { status: "tool", endedAt: undefined })],
+    events: CLOSED_TOOLS,
+  });
+  const queryClient = createQueryClient(() => {});
+  renderRoute(`/c/${CH}/s/${CH}/activity`, queryClient);
+  const aside = await panel();
+  await waitFor(() => expect(toolLines(aside).map(([icon]) => icon)).toEqual(["실행 중", "실행 중"]));
+
+  state.runs = [runOf(RUN, { status: "aborted" })];
+  await act(() => queryClient.invalidateQueries());
+  await waitFor(() =>
+    expect(toolLines(aside)).toEqual([
+      ["결과 없음", "auth/session.ts 수정 · 결과 없음 자세히"],
+      ["결과 없음", "lookup 자세히"],
+    ]),
+  );
+});
+
 /**
  * 진행 중 타임라인은 끝에 붙어 따라가고, 위로 올려 읽는 사람은 끌어내리지 않는다. jsdom 은 배치를 계산하지 않으므로
  * 이 타임라인 상자 하나에만 높이(행마다 40px, 보이는 높이 100px)와 스크롤 위치를 흉내 낸다

@@ -1,5 +1,6 @@
 import { BrainIcon, ChevronRightIcon, LoaderIcon } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
+import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -35,7 +36,7 @@ export function InlineActivity({
 }: {
   rows: readonly ActivityRow[] | undefined;
   summary: ActivitySummary | undefined;
-  /** 런이 아직 도는가 — 요약 줄에 진행 표시 */
+  /** 런이 아직 도는가 — 요약 줄에 진행 표시, 결과 없는 도구 줄은 도는 중 */
   live?: boolean;
   open?: boolean;
   defaultOpen?: boolean;
@@ -87,7 +88,11 @@ export function InlineActivity({
             <ol aria-label="응답 활동" className="flex flex-col">
               {rows?.map((row) => (
                 <li key={row.key}>
-                  <InlineRow row={row} approved={row.kind === "tool" && approvedTools.has(row.toolCallId)} />
+                  <InlineRow
+                    row={row}
+                    live={live}
+                    approved={row.kind === "tool" && approvedTools.has(row.toolCallId)}
+                  />
                 </li>
               ))}
             </ol>
@@ -99,12 +104,12 @@ export function InlineActivity({
 }
 
 /** 펼친 줄 하나. 도구는 활동 탭의 행을 그대로 쓰고, 나머지는 한 줄로 */
-function InlineRow({ row, approved }: { row: ActivityRow; approved: boolean }) {
+function InlineRow({ row, live, approved }: { row: ActivityRow; live: boolean; approved: boolean }) {
   switch (row.kind) {
     case "reasoning":
       return <ReasoningLine row={row} />;
     case "tool":
-      return <ToolCallRow row={row} approved={approved} />;
+      return <ToolCallRow row={row} live={live} approved={approved} />;
     case "approval":
       return (
         <p className="px-3 py-1 text-xs text-muted-foreground">
@@ -148,11 +153,16 @@ export function ReasoningLine({ row }: { row: ReasoningRow }) {
 /**
  * 확정된 에이전트 메시지의 활동(스펙 「모양」). 처음에는 요약 줄 「활동」만 — 펼칠 때 받는다(`useRunActivity`).
  * 그 탭이 처음부터 본 런이면 호출 없이 수가 바로 보이고, 활동이 없던 런이면 줄이 없다.
- * 받은 것이 비었으면(보존 정리·옛 런) 「활동 기록이 없습니다.」, 실패는 이 자리에서만 알린다(전역 토스트 없음)
+ * 받은 것이 비었으면(보존 정리·옛 런) 「활동 기록이 없습니다.」, 실패는 이 자리에서만 알린다(전역 토스트 없음).
+ * 런이 도중에 올린 메시지면 런은 아직 돈다 — 런 스토어에 없는 런은 끝난 것이다
  */
 export function MessageActivity({ runId }: { runId: string }) {
   const [open, setOpen] = useState(false);
   const activity = useRunActivity(runId, { enabled: open });
+  const live = useRunStore((s) => {
+    const run = s.runs[runId];
+    return run !== undefined && !TERMINAL.has(run.state.status);
+  });
   const { events } = activity;
   const rows = useMemo(() => (events ? toActivityRows(events) : undefined), [events]);
   const summary = useMemo(
@@ -173,7 +183,16 @@ export function MessageActivity({ runId }: { runId: string }) {
     notice = <InlineNotice>활동 기록이 없습니다.</InlineNotice>;
   }
 
-  return <InlineActivity rows={rows} summary={summary} open={open} onOpenChange={setOpen} notice={notice} />;
+  return (
+    <InlineActivity
+      rows={rows}
+      summary={summary}
+      live={live}
+      open={open}
+      onOpenChange={setOpen}
+      notice={notice}
+    />
+  );
 }
 
 function InlineNotice({

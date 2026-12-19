@@ -1,11 +1,10 @@
 import { type Message, messageLinkPath } from "@dodok/shared";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { LinkIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { api, ApiRequestError } from "@/api/http";
-import { cn } from "@/lib/utils";
+import { copyWithToast, SelectedField } from "./copyText";
 import { requestJump } from "./jumpTarget";
 
 export const LINK_COPIED = "링크를 복사했습니다";
@@ -53,43 +52,17 @@ export function messageLinkUrl(
   })}`;
 }
 
-/** 복사에 실패하면 띄우는 읽기 전용 칸 — 뜨자마자 주소 전체가 선택돼 사람이 바로 복사한다 */
-function SelectedUrl({ url }: { url: string }) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    ref.current?.select();
-  }, []);
-  return (
-    <input
-      ref={ref}
-      readOnly
-      aria-label="메시지 링크"
-      value={url}
-      onFocus={(e) => e.currentTarget.select()}
-      className="mt-1 w-full rounded border bg-background px-2 py-1 font-mono text-xs"
-    />
-  );
-}
-
-/**
- * 「링크 복사」(메시지 링크 스펙 「복사 자리」) — 누른 핸들러 안에서 클립보드에 쓴다. 권한·비보안 출처로 실패하면 주소를 선택된 읽기
- * 전용 칸으로 띄운다
- */
-export async function copyMessageLink(
+/** 「링크 복사」(메시지 링크 스펙 「복사 자리」) — 누른 핸들러 안에서 부른다. 실패하면 주소를 선택된 읽기 전용 칸으로 띄운다 */
+export function copyMessageLink(
   m: Pick<Message, "id" | "channelId" | "conversationId" | "threadRootId">,
 ): Promise<void> {
   const url = messageLinkUrl(m);
-  try {
-    await navigator.clipboard.writeText(url);
-    toast.success(LINK_COPIED, { id: "message-link-copy" });
-  } catch {
-    toast("링크를 복사하지 못했습니다 — 아래 주소를 복사하세요", {
-      id: "message-link-copy",
-      description: <SelectedUrl url={url} />,
-      duration: 15_000,
-    });
-  }
+  return copyWithToast(url, {
+    id: "message-link-copy",
+    copied: LINK_COPIED,
+    failed: "링크를 복사하지 못했습니다 — 아래 주소를 복사하세요",
+    fallback: <SelectedField label="메시지 링크" value={url} />,
+  });
 }
 
 /**
@@ -149,32 +122,4 @@ export function useMessageLinkEntry(): void {
       live = false;
     };
   }, [m, qc, navigate, router]);
-}
-
-/**
- * 메시지 동작 줄의 🔗 「링크 복사」 — 반응 추가·스레드 답하기와 같은 꼴로, 마우스를 올리거나 행 안에 초점이 있을 때 나타나고 마우스가 없는
- * 기기에서는 늘 보인다. 자리(`right-*`)는 부르는 쪽이 준다
- */
-export function CopyLinkButton({
-  message,
-  className,
-}: {
-  message: Pick<Message, "id" | "channelId" | "conversationId" | "threadRootId">;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label="링크 복사"
-      title="링크 복사"
-      data-slot="copy-message-link"
-      onClick={() => void copyMessageLink(message)}
-      className={cn(
-        "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-100",
-        className,
-      )}
-    >
-      <LinkIcon className="size-4" aria-hidden />
-    </button>
-  );
 }

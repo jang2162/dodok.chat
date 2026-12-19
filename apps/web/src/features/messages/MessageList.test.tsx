@@ -1838,6 +1838,38 @@ describe("MessageList 응답 안의 활동", () => {
     expect(eventCalls()).toBe(0);
   });
 
+  it("결과 없이 끝난 도구는 확정된 메시지에서 도는 중이 아니라 「결과 없음」", async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).includes(`/runs/${RUN}/events`)
+        ? Response.json({ events: TOOL_EVENTS.slice(0, -1) })
+        : new Response("{}", { status: 500 }),
+    );
+    setup(timelineOf([answer()]));
+    await userEvent.click(await screen.findByRole("button", { name: /^활동/ }));
+    expect(await screen.findByRole("img", { name: "결과 없음" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "실행 중" })).not.toBeInTheDocument();
+  });
+
+  it("도는 런이 도중에 올린 메시지의 도구는 「실행 중」, 그 런이 끝나면 「결과 없음」", async () => {
+    fetchMock.mockImplementation(async (url) =>
+      String(url).includes(`/runs/${RUN}/events`)
+        ? Response.json({ events: TOOL_EVENTS.slice(0, -1) })
+        : new Response("{}", { status: 500 }),
+    );
+    const store = useRunStore.getState();
+    act(() => store.applyState(runState({ status: "tool" })));
+    setup(timelineOf([answer()]));
+    // 버블도 제 활동 줄을 그린다 — 확정 메시지 안만 본다
+    const message = within((await screen.findByText("답 본문")).closest("article") as HTMLElement);
+    await userEvent.click(message.getByRole("button", { name: /^활동/ }));
+    expect(await message.findByRole("img", { name: "실행 중" })).toBeInTheDocument();
+    expect(message.queryByRole("img", { name: "결과 없음" })).not.toBeInTheDocument();
+
+    act(() => store.applyState(runState({ status: "aborted" })));
+    expect(message.getByRole("img", { name: "결과 없음" })).toBeInTheDocument();
+    expect(message.queryByRole("img", { name: "실행 중" })).not.toBeInTheDocument();
+  });
+
   it("처음부터 본 런에 활동이 없었으면(바로 답한 런) 요약 줄이 없다", async () => {
     const store = useRunStore.getState();
     act(() => {

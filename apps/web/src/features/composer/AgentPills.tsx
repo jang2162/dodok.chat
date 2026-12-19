@@ -43,6 +43,9 @@ export const panelTitle = (count: number) => `에이전트 설정 · 이 세션 
 /** 「⚙ 에이전트 N」 단추의 접근 이름 */
 export const settingsLabel = (count: number) => `에이전트 ${count} 설정`;
 
+/** 좁은 화면에서 1명일 때 그 단추의 접근 이름 — 보이는 글은 「@핸들」 */
+export const oneSettingsLabel = (handle: string) => `@${handle} 설정`;
+
 /** 알약·설정 단추의 겉 — 멘션이면 강조 테두리(T6) */
 const PILL =
   "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-input bg-background px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
@@ -56,7 +59,7 @@ const matches = (item: PillItem, q: string) =>
  * 설정 패널(넓은 화면 팝오버)을 전원 목록으로 연다(에이전트마다 한 줄 `renderLine` — 저장·잠금·오류는 그 줄이 한다). 5명 이상이면 패널 위에
  * 검색 칸. 도구 줄 알약은 주의가 필요한 것만 — 컨텍스트 70% 이상(`contextWarn`)과 초안이 멘션한 에이전트. 알약을 누르면 그 줄, 단추면
  * 첫 줄의 첫 칩으로 초점이 가고, 닫으면 연 버튼으로 돌아온다. 좁은 화면·스레드 작성기(`compact`)는 알약 없이 같은 단추 하나(가장 높은 %
- * 를 곁들여 — T5), 좁은 화면(`sheet`)이면 패널 대신 아래 시트. 순서는 부르는 쪽이 정한다(`items` 그대로 — 멘션으로 바꾸지 않는다).
+ * 를 곁들여 — T5), 좁은 화면(`sheet`)이면 패널 대신 아래 시트이고 1명이면 「에이전트 1」 대신 그 핸들(대화 화면 다듬기 스펙 4.3). 순서는 부르는 쪽이 정한다(`items` 그대로 — 멘션으로 바꾸지 않는다).
  * `subscribe` 를 주면 바깥(참여자 목록의 ⚙)이 그 에이전트 줄에 초점을 두고 패널을 열 수 있다
  */
 export function AgentPills({
@@ -64,6 +67,7 @@ export function AgentPills({
   mentioned,
   compact,
   sheet = false,
+  folded = false,
   isNew,
   renderLine,
   subscribe,
@@ -74,6 +78,8 @@ export function AgentPills({
   compact: boolean;
   /** 좁은 화면 — 패널 대신 아래 시트(T5) */
   sheet?: boolean;
+  /** 한 줄로 접힌 작성기 — 입력에 폭을 내주려 단추를 줄인다(핸들은 더 일찍 자르고 화살표는 뺀다) */
+  folded?: boolean;
   isNew: boolean;
   renderLine: (item: PillItem) => ReactNode;
   subscribe?: (open: (agentId: string) => void) => () => void;
@@ -113,26 +119,51 @@ export function AgentPills({
     (line?.querySelector<HTMLElement>("button") ?? line)?.focus();
   };
 
-  const settings = (
-    <button
-      ref={settingsButton}
-      type="button"
-      className={cn(PILL, compact && anyMentioned && HIGHLIGHT)}
-      data-testid="agent-pill-summary"
-      aria-label={`${settingsLabel(items.length)}${compact && anyMentioned ? MENTIONED_TAIL : ""}`}
-      aria-haspopup="dialog"
-      aria-expanded={opener === SUMMARY}
-      onClick={(e) => openFrom(SUMMARY, e.currentTarget)}
-    >
+  const only = sheet && items.length === 1 ? items[0]!.agent : undefined;
+  const tail = compact && anyMentioned ? MENTIONED_TAIL : "";
+  const settingsFace = (
+    <>
       <SettingsIcon className="size-3.5 shrink-0 opacity-70" aria-hidden />
-      <span className="font-medium whitespace-nowrap">에이전트 {items.length}</span>
+      <span className={cn("font-medium whitespace-nowrap", only && "truncate", folded && "max-w-20")}>
+        {only ? `@${only.handle}` : `에이전트 ${items.length}`}
+      </span>
       {compact && (
         <>
           <GaugeRing percent={top} className="size-3.5" />
           <span className="tabular-nums">{percentText(top)}</span>
         </>
       )}
-      <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
+      {!folded && <ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden />}
+    </>
+  );
+  const highlight = compact && anyMentioned && HIGHLIGHT;
+  const settings = (
+    <button
+      ref={settingsButton}
+      type="button"
+      // 좁은 화면은 누르는 자리만 44px — 보이는 알약은 안쪽 span 이 그린다
+      className={
+        sheet ? "group flex h-11 max-w-full min-w-11 items-center outline-none" : cn(PILL, highlight)
+      }
+      data-testid="agent-pill-summary"
+      aria-label={`${only ? oneSettingsLabel(only.handle) : settingsLabel(items.length)}${tail}`}
+      aria-haspopup="dialog"
+      aria-expanded={opener === SUMMARY}
+      onClick={(e) => openFrom(SUMMARY, e.currentTarget)}
+    >
+      {sheet ? (
+        <span
+          className={cn(
+            PILL,
+            "group-hover:bg-accent group-focus-visible:ring-2 group-focus-visible:ring-ring",
+            highlight,
+          )}
+        >
+          {settingsFace}
+        </span>
+      ) : (
+        settingsFace
+      )}
     </button>
   );
   const pills = attention.map((item) => {

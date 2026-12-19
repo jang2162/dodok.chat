@@ -2,6 +2,7 @@ import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
+import { toast, Toaster } from "sonner";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Agent, OpenClawGatewayStatus } from "@dodok/shared";
 import { type AdapterStatusResponse, qk } from "@/api/queries";
@@ -901,13 +902,47 @@ describe("참여자 단추 [UI 시안 03]", () => {
   const GUEST: Agent = { ...DEV, id: uid(6_103), handle: "guest", name: "손님" };
   const CONV = uid(6_104);
 
-  function renderParticipants(over: { canInvite?: boolean } = {}) {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 204 }));
+  const OFF = uid(6_107);
+  const DIRECT = uid(6_108);
+
+  async function renderParticipants(
+    over: {
+      canInvite?: boolean;
+      narrow?: boolean;
+      role?: "owner" | "admin" | "member";
+      /** 새 세션 창이면 "new" */
+      conversationId?: string;
+      dev?: Partial<Agent>;
+      /** `POST /directs` 의 답 */
+      openDirect?: () => Promise<Response>;
+      /** 미아의 역할 — null 이면 역할이 없다(워크스페이스 멤버가 아니다) */
+      miaRole?: "member" | null;
+    } = {},
+  ) {
+    const conversationId = over.conversationId ?? CONV;
+    const dev: Agent = { ...DEV, ...over.dev };
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) =>
+      String(input) === "/api/v1/directs" && over.openDirect
+        ? over.openDirect()
+        : new Response(null, { status: 204 }),
+    );
     vi.stubGlobal("fetch", fetch);
     const qc = createQueryClient(() => {});
     qc.setQueryDefaults([], { staleTime: Infinity });
-    qc.setQueryData(qk.me, { ...ME, user: { ...ME.user, id: USER, handle: "owner", displayName: "주인" } });
+    qc.setQueryData(qk.me, {
+      ...ME,
+      user: { ...ME.user, id: USER, handle: "owner", displayName: "주인" },
+      role: over.role ?? "owner",
+    });
     qc.setQueryData(qk.people, [
+      {
+        id: OFF,
+        handle: "old",
+        displayName: "떠난이",
+        role: "member",
+        deactivatedAt: "2026-10-01T00:00:00.000Z",
+        statusMessage: null,
+      },
       {
         id: USER,
         handle: "owner",
@@ -920,7 +955,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
         id: MIA,
         handle: "mia",
         displayName: "미아",
-        role: "member",
+        ...(over.miaRole === null ? {} : { role: "member" }),
         deactivatedAt: null,
         statusMessage: null,
       },
@@ -932,23 +967,33 @@ describe("참여자 단추 [UI 시안 03]", () => {
       memberOf(RUNNER.id),
     ]);
     const onInvite = vi.fn();
+    // 프로필을 열 수 있는 자리인지는 주소가 정한다 — 앱 라우터를 그 세션에 세우고 문맥만 준다(가는 곳은 history 로 본다)
+    const history = createMemoryHistory({ initialEntries: [`/c/${CH}/s/${conversationId}`] });
+    const router = createAppRouter(qc, history);
+    await router.load();
     render(
       <QueryClientProvider client={qc}>
-        <ParticipantsButton
-          channelId={CH}
-          conversationId={CONV}
-          channelAgents={[DEV, RUNNER]}
-          invited={[GUEST]}
-          canInvite={over.canInvite ?? true}
-          inviteFull={false}
-          onInvite={onInvite}
-          narrow={false}
-        />
+        <RouterContextProvider router={router}>
+          <ParticipantsButton
+            channelId={CH}
+            conversationId={conversationId}
+            channelAgents={[dev, RUNNER]}
+            invited={[GUEST]}
+            canInvite={over.canInvite ?? true}
+            inviteFull={false}
+            onInvite={onInvite}
+            narrow={over.narrow ?? false}
+          />
+          <Toaster />
+        </RouterContextProvider>
       </QueryClientProvider>,
     );
-    return { fetch, onInvite };
+    return { fetch, onInvite, history, qc, router };
   }
-  afterEach(() => useRunStore.getState().reset());
+  afterEach(() => {
+    toast.dismiss();
+    useRunStore.getState().reset();
+  });
 
   it("얼굴 셋(사람 먼저, 응답 중인 에이전트 다음) + 총인원 — 누르면 사람·에이전트·이 세션에만 초대 세 갈래", async () => {
     const off = registerComposer({ channelId: CH, conversationId: CONV }, { mention: () => true });
@@ -960,7 +1005,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
           runState({ channelId: CH, conversationId: CONV, agentId: RUNNER.id, status: "streaming" }),
         ),
     );
-    renderParticipants();
+    await renderParticipants();
     const button = screen.getByRole("button", { name: "참여자 5명" });
     expect(button).toHaveTextContent("5");
     // 사람 둘(주인·미아) 다음 응답 중인 coder — 응답하지 않는 dev 보다 앞
@@ -994,7 +1039,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
   });
 
   it("넣을 작성기가 없는 자리(닫힌 세션·보관 채널 — 작성기가 등록하지 않는다)에는 「멘션」이 없고, 작성기가 붙으면 생긴다", async () => {
-    renderParticipants();
+    await renderParticipants();
     await userEvent.click(screen.getByRole("button", { name: "참여자 5명" }));
     const dialog = await screen.findByRole("dialog", { name: "참여자 5" });
     expect(within(dialog).queryAllByRole("button", { name: /멘션$/ })).toEqual([]);
@@ -1027,7 +1072,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
       off();
       offSettings();
     });
-    renderParticipants();
+    await renderParticipants();
     await userEvent.click(screen.getByRole("button", { name: "참여자 5명" }));
     await userEvent.click(await screen.findByRole("button", { name: "@mia 멘션" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -1038,7 +1083,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
   });
 
   it("초대 에이전트의 「세션에서 내보내기」는 DELETE, 「에이전트 초대」는 닫은 뒤 대화상자 — 권한이 없으면 둘 다 없다", async () => {
-    const { fetch, onInvite } = renderParticipants();
+    const { fetch, onInvite } = await renderParticipants();
     await userEvent.click(screen.getByRole("button", { name: "참여자 5명" }));
     await userEvent.click(await screen.findByRole("button", { name: "@guest 세션에서 내보내기" }));
     await waitFor(() =>
@@ -1055,10 +1100,242 @@ describe("참여자 단추 [UI 시안 03]", () => {
   });
 
   it("canInvite 가 거짓이면 내보내기·초대가 없다", async () => {
-    renderParticipants({ canInvite: false });
+    await renderParticipants({ canInvite: false });
     await userEvent.click(screen.getByRole("button", { name: "참여자 5명" }));
     const dialog = await screen.findByRole("dialog", { name: "참여자 5" });
     expect(within(dialog).queryByRole("button", { name: /세션에서 내보내기/ })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "에이전트 초대" })).toBeNull();
+  });
+
+  const openList = async (total = 5) => {
+    await userEvent.click(screen.getByRole("button", { name: `참여자 ${total}명` }));
+    return screen.findByRole("dialog", { name: `참여자 ${total}` });
+  };
+  const rowOf = (list: HTMLElement, name: string) =>
+    within(list).getByText(name).closest("li") as HTMLElement;
+
+  it.each([
+    ["미아", `u/${MIA}`],
+    ["주인", `u/${USER}`],
+    ["코더", `a/${RUNNER.id}`],
+    ["손님", `a/${GUEST.id}`],
+  ])("「%s 프로필」을 누르면 목록이 닫히고 오른쪽 패널의 프로필로 간다", async (name, tail) => {
+    const { history } = await renderParticipants();
+    const list = await openList();
+    await userEvent.click(within(list).getByRole("button", { name: `${name} 프로필` }));
+    await waitFor(() => expect(history.location.pathname).toBe(`/c/${CH}/s/${CONV}/p/${tail}`));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // 초점이 갈 곳 없이 body 로 떨어지지 않는다
+    await waitFor(() => expect(screen.getByRole("button", { name: "참여자 5명" })).toHaveFocus());
+  });
+
+  it("프로필 단추는 이름 아래 글(핸들·응답 중)을 설명으로 잇는다", async () => {
+    await renderParticipants();
+    const list = await openList();
+    expect(within(list).getByRole("button", { name: "미아 프로필" })).toHaveAccessibleDescription("@mia");
+    expect(within(list).getByRole("button", { name: "손님 프로필" })).toHaveAccessibleDescription(
+      "@guest · 초대됨",
+    );
+  });
+
+  it("새 세션 창에서는 프로필을 열 수 없어 이름이 글자로만 선다", async () => {
+    await renderParticipants({ conversationId: "new" });
+    const list = await openList();
+    expect(within(list).getByText("미아")).toBeInTheDocument();
+    expect(within(list).queryAllByRole("button", { name: /프로필$/ })).toEqual([]);
+  });
+
+  it.each([
+    ["off", "owner", false],
+    ["admins", "admin", true],
+    ["admins", "member", false],
+    ["everyone", "member", true],
+  ] as const)("에이전트 DM 단추 — dmAccess %s 이고 내가 %s 면 %s", async (dmAccess, role, shown) => {
+    await renderParticipants({ dev: { dmAccess }, role });
+    const list = await openList();
+    expect(within(list).queryAllByRole("button", { name: "@dev DM 보내기" })).toHaveLength(shown ? 1 : 0);
+  });
+
+  it("꺼진 에이전트에게는 DM 단추가 없다", async () => {
+    await renderParticipants({ dev: { dmAccess: "everyone", enabled: false } });
+    const list = await openList();
+    expect(within(list).queryByRole("button", { name: "@dev DM 보내기" })).toBeNull();
+  });
+
+  it("에이전트 DM 단추를 누르면 목록이 닫히고 /dm/<에이전트>", async () => {
+    const { history } = await renderParticipants({ dev: { dmAccess: "everyone" } });
+    const list = await openList();
+    await userEvent.click(within(list).getByRole("button", { name: "@dev DM 보내기" }));
+    await waitFor(() => expect(history.location.pathname).toBe(`/dm/${DEV.id}`));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("사람 DM 단추는 나와 비활성 멤버에게 없다", async () => {
+    const { qc } = await renderParticipants();
+    act(() => {
+      qc.setQueryData(qk.members(CH), [
+        { ...memberOf(DEV.id), memberType: "user", memberId: USER },
+        { ...memberOf(DEV.id), id: "m-mia", memberType: "user", memberId: MIA },
+        { ...memberOf(DEV.id), id: "m-old", memberType: "user", memberId: OFF },
+      ]);
+    });
+    await screen.findByRole("button", { name: "참여자 6명" });
+    const people = within(await openList(6)).getByRole("region", { name: "사람" });
+    expect(people).toHaveTextContent("떠난이비활성");
+    expect(
+      within(people)
+        .getAllByRole("button", { name: /DM 보내기$/ })
+        .map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["@mia DM 보내기"]);
+  });
+
+  it("역할 없는 사람에게는 DM 단추가 없다", async () => {
+    await renderParticipants({ miaRole: null });
+    const people = within(await openList()).getByRole("region", { name: "사람" });
+    expect(people).toHaveTextContent("미아@mia");
+    expect(within(people).queryAllByRole("button", { name: /DM 보내기$/ })).toEqual([]);
+  });
+
+  const posts = (fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) =>
+    fetch.mock.calls
+      .filter(([url, init]) => String(url) === "/api/v1/directs" && init?.method === "POST")
+      .map(([, init]) => JSON.parse(String(init?.body)) as unknown);
+
+  it("사람 DM — 여는 동안 다시 눌러도 요청은 한 번, 목록은 성공한 뒤 닫히고 그 대화로 간다", async () => {
+    let answer: (r: Response) => void = () => {};
+    const { fetch, history } = await renderParticipants({
+      openDirect: () => new Promise((resolve) => (answer = resolve)),
+    });
+    const list = await openList();
+    const button = within(list).getByRole("button", { name: "@mia DM 보내기" });
+    // 다시 그리기 전에 두 번 — 그 뒤 잠긴 단추를 또 한 번
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "true"));
+    await userEvent.click(button);
+    expect(posts(fetch)).toEqual([{ userIds: [MIA], agentIds: [] }]);
+    expect(list).toBeInTheDocument();
+    await act(async () =>
+      answer(json(200, { channel: channelOf(DIRECT, { kind: "direct" }), created: true })),
+    );
+    await waitFor(() => expect(history.location.pathname).toBe(`/c/${DIRECT}`));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("사람 DM 을 열지 못하면 목록은 열린 채 서버 사유를 토스트로 알리고, 다시 누를 수 있다", async () => {
+    const { fetch, history } = await renderParticipants({
+      openDirect: async () => json(403, { code: "FORBIDDEN", message: "이 사람과 대화를 열 수 없다" }),
+    });
+    const list = await openList();
+    const button = within(list).getByRole("button", { name: "@mia DM 보내기" });
+    await userEvent.click(button);
+    expect(await screen.findByText("이 사람과 대화를 열 수 없다")).toBeInTheDocument();
+    expect(list).toBeInTheDocument();
+    expect(history.location.pathname).toBe(`/c/${CH}/s/${CONV}`);
+    await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"));
+    await userEvent.click(button);
+    await waitFor(() => expect(posts(fetch)).toHaveLength(2));
+  });
+
+  /** DM 을 누르고 답을 붙잡아 둔다 — `answer` 로 놓는다 */
+  async function holdDm() {
+    let answer: (r: Response) => void = () => {};
+    const view = await renderParticipants({
+      openDirect: () => new Promise((resolve) => (answer = resolve)),
+    });
+    await userEvent.click(within(await openList()).getByRole("button", { name: "@mia DM 보내기" }));
+    expect(posts(view.fetch)).toHaveLength(1);
+    const release = async (r: Response) => {
+      await act(async () => answer(r));
+      // 답을 다 처리했다 — 단추가 풀린다(목록이 닫혀 있으면 열어서 본다)
+      const list = screen.queryByRole("dialog") ?? (await openList());
+      await waitFor(() =>
+        expect(within(list).getByRole("button", { name: "@mia DM 보내기" })).not.toHaveAttribute(
+          "aria-disabled",
+        ),
+      );
+    };
+    const closeList = async () => {
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    return { ...view, answer: (r: Response) => act(async () => answer(r)), release, closeList };
+  }
+  const opened = () => json(200, { channel: channelOf(DIRECT, { kind: "direct" }), created: true });
+
+  it.each([
+    ["다른 채널로", `/c/${CH2}/s/${uid(6_109)}`],
+    ["같은 채널의 다른 세션으로", `/c/${CH}/s/${uid(6_110)}`],
+  ])("사람 DM 을 여는 중에 %s 옮기면 끌려가지 않는다", async (_, to) => {
+    const { router, history, release, closeList } = await holdDm();
+    await closeList();
+    await act(() => router.navigate({ to }));
+    await release(opened());
+    expect(history.location.pathname).toBe(to);
+  });
+
+  it("사람 DM 을 여는 중에 옮겨 가서 다시 연 목록은 닫히지 않는다", async () => {
+    const to = `/c/${CH2}/s/${uid(6_109)}`;
+    const { router, history, release, closeList } = await holdDm();
+    await closeList();
+    await act(() => router.navigate({ to }));
+    const list = await openList();
+    await release(opened());
+    expect(list).toBeInTheDocument();
+    expect(list).toHaveAttribute("data-state", "open");
+    expect(history.location.pathname).toBe(to);
+  });
+
+  it("사람 DM 을 여는 중에 목록만 닫으면 그 대화로 간다", async () => {
+    const { history, answer, closeList } = await holdDm();
+    await closeList();
+    await answer(opened());
+    await waitFor(() => expect(history.location.pathname).toBe(`/c/${DIRECT}`));
+  });
+
+  it("사람 DM 을 열지 못하면 옮겨 갔어도 사유를 토스트로 알린다", async () => {
+    const to = `/c/${CH2}/s/${uid(6_109)}`;
+    const { router, history, answer, closeList } = await holdDm();
+    await closeList();
+    await act(() => router.navigate({ to }));
+    await answer(json(403, { code: "FORBIDDEN", message: "이 사람과 대화를 열 수 없다" }));
+    expect(await screen.findByText("이 사람과 대화를 열 수 없다")).toBeInTheDocument();
+    expect(history.location.pathname).toBe(to);
+  });
+
+  const SLOTS = ["participant-dm", "participant-mention", "participant-settings"];
+  const slotsOf = (row: HTMLElement) =>
+    SLOTS.map((slot) => {
+      const el = row.querySelector(`[data-slot="${slot}"]`);
+      return el && (el.querySelector("button")?.getAttribute("aria-label") ?? "");
+    });
+
+  it("오른쪽은 DM·멘션·설정 아이콘 단추 — title 이 있고, 쓸 수 없는 자리는 비워 열을 맞춘다", async () => {
+    const off = registerComposer({ channelId: CH, conversationId: CONV }, { mention: () => true });
+    onTestFinished(off);
+    await renderParticipants({ dev: { dmAccess: "off" } });
+    const list = await openList();
+    expect(slotsOf(rowOf(list, "주인"))).toEqual(["", "", ""]);
+    expect(slotsOf(rowOf(list, "미아"))).toEqual(["@mia DM 보내기", "@mia 멘션", ""]);
+    expect(slotsOf(rowOf(list, DEV.name))).toEqual(["", "@dev 멘션", ""]);
+    expect(slotsOf(rowOf(list, "코더"))).toEqual(["@coder DM 보내기", "@coder 멘션", "@coder 설정"]);
+    for (const name of ["@mia 멘션", "@coder 설정", "@mia DM 보내기"]) {
+      const button = within(list).getByRole("button", { name });
+      expect(button.title).not.toBe("");
+      expect(button).toHaveTextContent(/^$/);
+      expect(button).toHaveClass("size-7");
+    }
+  });
+
+  it("좁은 화면의 시트에서는 단추가 44px 이다", async () => {
+    const off = registerComposer({ channelId: CH, conversationId: CONV }, { mention: () => true });
+    onTestFinished(off);
+    await renderParticipants({ narrow: true });
+    const list = await openList();
+    for (const name of ["@coder DM 보내기", "@coder 멘션", "@coder 설정", "@guest 세션에서 내보내기"])
+      expect(within(list).getByRole("button", { name })).toHaveClass("size-11");
+    expect(within(list).getByRole("button", { name: "코더 프로필" })).toHaveClass("min-h-11");
   });
 });
