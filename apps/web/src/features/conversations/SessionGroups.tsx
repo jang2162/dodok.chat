@@ -4,32 +4,46 @@ import {
   type SessionGroup,
   type SessionLayout,
 } from "@dodok/shared";
+import { useQueryClient } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
-import { type ComponentProps, type ReactNode, useId, useState } from "react";
+import { type ReactNode, type SyntheticEvent, useCallback, useId, useState } from "react";
+import { toast } from "sonner";
+import {
+  type DndData,
+  GroupDndProvider,
+  ItemsContext,
+  SectionsContext,
+  useBaseZone,
+  useSectionDnd,
+} from "@/features/grouping/dnd";
 import { GroupHeader, GroupNameDialog } from "@/features/grouping/GroupHeader";
 import { addGroup, type Group, moveGroup, patchGroup, removeGroup } from "@/features/grouping/groups";
 import { useAnyConversationUnread } from "@/features/reads/useUnread";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import type { arrangeSessions } from "./sessionLayout";
-import { useSessionLayout, useUpdateSessionLayout } from "./sessionLayoutQueries";
+import { type arrangeSessions, canPlace, dropSession, dropTarget, PINNED } from "./sessionLayout";
+import { holdSessionLayout, useSessionLayout, useUpdateSessionLayout } from "./sessionLayoutQueries";
 import { newGroupId } from "./SessionRowMenu";
 
-// 세션 목록의 묶음 그리기(세션 그룹 스펙 5장 「화면」) — 고정 → 그룹 → 나머지. 무엇이 어디에 드는가는 `arrangeSessions` 가 정했고, 줄은
-// 부르는 쪽(ConversationList)이 그린다
+// 세션 목록의 묶음 그리기와 끌어다 놓기(세션 그룹 스펙 5장 「화면」) — 고정 → 그룹 → 나머지. 무엇이 어디에 드는가는 `arrangeSessions` 가
+// 정했고, 줄은 부르는 쪽(ConversationList)이 그린다
 
-/** Task 5 가 끌어다 놓기를 물릴 때까지의 빈 손잡이 */
-const NO_DND = {
-  headerRef: () => undefined,
-  headerProps: {},
-  handleRef: () => undefined,
-  handleProps: {},
-} as unknown as ComponentProps<typeof GroupHeader>["dnd"];
+export const SESSIONS_FULL_TEXT = `세션은 ${SESSION_LAYOUT_LIMITS.sessions}개까지 묶을 수 있습니다`;
 
 const withGroups = (l: SessionLayout, groups: Group[]): SessionLayout =>
   groups === l.groups ? l : { ...l, groups };
 
-const HEADING = "px-1.5 pt-2 pb-1 text-xs font-medium text-muted-foreground";
+const HEADING =
+  "rounded-md px-1.5 pt-2 pb-1 text-xs font-medium text-muted-foreground data-over:bg-sidebar-accent data-over:ring-1 data-over:ring-sidebar-ring";
+
+/** 줄들 — container 는 끌 때의 자리(`PINNED`·그룹 id, 「나머지」는 null) */
+type RenderRows = (
+  conversations: readonly Conversation[],
+  container: string | null,
+  listId?: string,
+) => ReactNode;
+
+const idsOf = (conversations: readonly Conversation[]) => conversations.map((c) => c.id);
 
 export function SessionGroups({
   channelId,
@@ -42,41 +56,104 @@ export function SessionGroups({
   arranged: ReturnType<typeof arrangeSessions>;
   /** 접힌 그룹에서도 보일 줄(G11) — 지금 세션, 지금 세션이 서브세션이면 그 조상 */
   visibleWhenCollapsed: readonly string[];
-  renderRows: (conversations: readonly Conversation[], listId?: string) => ReactNode;
+  renderRows: RenderRows;
   /** 「나머지」의 줄들 — DM 은 날짜 묶음째 */
   renderRest: (conversations: readonly Conversation[]) => ReactNode;
 }) {
-  if (pinned.length === 0 && groups.length === 0) return renderRest(rest);
+  const qc = useQueryClient();
+  const update = useUpdateSessionLayout(channelId);
+  const [dragging, setDragging] = useState<DndData["kind"] | null>(null);
+  const hold = useCallback(() => holdSessionLayout(qc, channelId), [qc, channelId]);
+  const onDrop = (active: DndData, over: DndData, after: boolean) => {
+    const conversation =
+      active.kind === "item"
+        ? [pinned, rest, ...groups.map((g) => g.conversations)].flat().find((c) => c.id === active.id)
+        : undefined;
+    update((l) => {
+      if (active.kind === "item" && dropTarget(over) !== null && !canPlace(l, active.id)) {
+        toast.error(SESSIONS_FULL_TEXT, { id: "session-layout-full" });
+        return l;
+      }
+      return dropSession(active, over, after)(l);
+    }, conversation);
+  };
+  const grouped = pinned.length > 0 || groups.length > 0;
   return (
-    <>
-      {pinned.length > 0 && (
-        <div role="group" aria-label="고정">
-          <h3 aria-hidden className={HEADING}>
-            고정
-          </h3>
-          {renderRows(pinned)}
-        </div>
-      )}
-      {groups.map(({ group, conversations }, index) => (
-        <GroupBlock
-          key={group.id}
-          channelId={channelId}
-          group={group}
-          index={index}
-          count={groups.length}
-          conversations={conversations}
-          visibleWhenCollapsed={visibleWhenCollapsed}
-          renderRows={renderRows}
-        />
-      ))}
-      <div role="group" aria-label="나머지">
-        <h3 aria-hidden className={HEADING}>
-          나머지
-        </h3>
+    <GroupDndProvider hold={hold} onDrop={onDrop} onActiveChange={setDragging} remeasure>
+      {/* 빈 「고정」은 세션을 끄는 동안에만 놓을 자리로 나타난다 */}
+      {(pinned.length > 0 || dragging === "item") && <PinnedBlock pinned={pinned} renderRows={renderRows} />}
+      <SectionsContext ids={groups.map((g) => g.group.id)}>
+        {groups.map(({ group, conversations }, index) => (
+          <GroupBlock
+            key={group.id}
+            channelId={channelId}
+            group={group}
+            index={index}
+            count={groups.length}
+            conversations={conversations}
+            visibleWhenCollapsed={visibleWhenCollapsed}
+            renderRows={renderRows}
+          />
+        ))}
+      </SectionsContext>
+      {/* 머리가 있든 없든 같은 자리의 같은 요소다 — 첫 고정·첫 그룹에 「나머지」 줄들이 새로 마운트되지 않게 */}
+      <div {...(grouped ? { role: "group", "aria-label": "나머지" } : {})}>
+        {grouped && <RestHeading />}
         {renderRest(rest)}
       </div>
-    </>
+    </GroupDndProvider>
   );
+}
+
+function PinnedBlock({ pinned, renderRows }: { pinned: readonly Conversation[]; renderRows: RenderRows }) {
+  const zone = useBaseZone("고정", PINNED);
+  const empty = pinned.length === 0;
+  return (
+    <div role="group" aria-label="고정">
+      <h3
+        aria-hidden
+        ref={zone.ref}
+        {...zone.props}
+        className={cn(HEADING, empty && "mt-1 border border-dashed pb-2")}
+      >
+        고정
+      </h3>
+      {!empty && (
+        <ItemsContext ids={idsOf(pinned)} sectionId={PINNED}>
+          {renderRows(pinned, PINNED)}
+        </ItemsContext>
+      )}
+    </div>
+  );
+}
+
+/** 「나머지」 머리 — 놓으면 고정도 그룹도 풀린다 */
+function RestHeading() {
+  const zone = useBaseZone("나머지");
+  return (
+    <h3 aria-hidden ref={zone.ref} {...zone.props} className={HEADING}>
+      나머지
+    </h3>
+  );
+}
+
+type HeaderProps = ReturnType<typeof useSectionDnd>["headerProps"];
+
+/**
+ * 머리의 끌기 손잡이에서 포털(메뉴·「이름 바꾸기」 대화상자)의 이벤트를 거른다 — 포털 안의 이벤트도 React 트리를 따라 머리로 올라와, 대화
+ * 상자에서 글자를 긁으면 그룹이 끌린다
+ */
+function ownEventsOnly(props: HeaderProps): HeaderProps {
+  return Object.fromEntries(
+    Object.entries(props).map(([key, value]) => [
+      key,
+      typeof value !== "function"
+        ? value
+        : (e: SyntheticEvent) => {
+            if (e.currentTarget.contains(e.target as Node)) (value as (e: SyntheticEvent) => void)(e);
+          },
+    ]),
+  ) as HeaderProps;
 }
 
 function GroupBlock({
@@ -94,18 +171,25 @@ function GroupBlock({
   count: number;
   conversations: readonly Conversation[];
   visibleWhenCollapsed: readonly string[];
-  renderRows: (conversations: readonly Conversation[], listId?: string) => ReactNode;
+  renderRows: RenderRows;
 }) {
   const listId = useId();
   const update = useUpdateSessionLayout(channelId);
+  const dnd = useSectionDnd(group.id, group.name, "그룹");
   const setGroups = (fn: (groups: Group[]) => Group[]) => update((l) => withGroups(l, fn(l.groups)));
   const shown = group.collapsed
     ? conversations.filter((c) => visibleWhenCollapsed.includes(c.id))
     : conversations;
   // 보이는 줄은 제 점을 그린다 — 머리의 점은 가려진 줄만 센다
-  const unread = useAnyConversationUnread(conversations.filter((c) => !shown.includes(c)).map((c) => c.id));
+  const unread = useAnyConversationUnread(idsOf(conversations.filter((c) => !shown.includes(c))));
   return (
-    <div role="group" aria-label={group.name} className="relative rounded-md">
+    <div
+      ref={dnd.blockRef}
+      {...dnd.blockProps}
+      role="group"
+      aria-label={group.name}
+      className="relative rounded-md data-dragging:opacity-40"
+    >
       <GroupHeader
         group={group}
         index={index}
@@ -114,13 +198,17 @@ function GroupBlock({
         listId={listId}
         noun="그룹"
         roomy
-        dnd={NO_DND}
+        dnd={{ ...dnd, headerProps: ownEventsOnly(dnd.headerProps) }}
         onCollapse={(collapsed) => setGroups((gs) => patchGroup(gs, group.id, { collapsed }))}
         onRename={(name) => setGroups((gs) => patchGroup(gs, group.id, { name }))}
         onMove={(to) => setGroups((gs) => moveGroup(gs, group.id, to))}
         onRemove={() => setGroups((gs) => removeGroup(gs, group.id))}
       />
-      {shown.length > 0 && renderRows(shown, listId)}
+      {shown.length > 0 && (
+        <ItemsContext ids={idsOf(shown)} sectionId={group.id}>
+          {renderRows(shown, group.id, listId)}
+        </ItemsContext>
+      )}
     </div>
   );
 }

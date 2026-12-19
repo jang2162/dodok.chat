@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { qk } from "@/api/queries";
+import { ItemsContext, useItemDnd } from "@/features/grouping/dnd";
 import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
 import { useHide } from "@/features/hide/useHide";
 import { cn } from "@/lib/utils";
@@ -244,23 +245,28 @@ function ListBody({
       </p>
     );
   }
-  const items = (conversations: readonly Conversation[], listId?: string) => (
+  /** container 를 주면 끌 수 있는 줄이다(null 은 「나머지」) */
+  const items = (conversations: readonly Conversation[], container?: string | null, listId?: string) => (
     <ul id={listId} className="flex flex-col gap-0.5">
-      {conversations.map((c) => (
-        <ConversationItem
-          key={c.id}
-          channelId={channelId}
-          conversation={c}
-          current={c.id === conversationId}
-          onPick={onPick}
-          hide={hide}
-          folds={folds}
-          currentId={conversationId}
-        />
-      ))}
+      {conversations.map((c) => {
+        const row = {
+          channelId,
+          conversation: c,
+          current: c.id === conversationId,
+          currentId: conversationId,
+          onPick,
+          hide,
+          folds,
+        };
+        return container === undefined ? (
+          <ConversationItem key={c.id} {...row} />
+        ) : (
+          <DraggableItem key={c.id} {...row} container={container} />
+        );
+      })}
     </ul>
   );
-  const ungrouped = (rows: readonly Conversation[]) =>
+  const ungrouped = (rows: readonly Conversation[], container?: null) =>
     byDate
       ? groupByDate(rows, today).map(({ group, conversations }, i) => (
           // 같은 머리가 두 번 나올 수 있다(`groupByDate`) — 자리 번호를 키에 싣는다
@@ -268,10 +274,10 @@ function ListBody({
             <h3 aria-hidden className="px-1.5 pt-2 pb-1 text-xs font-medium text-muted-foreground">
               {DATE_GROUP_LABEL[group]}
             </h3>
-            {items(conversations)}
+            {items(conversations, container)}
           </div>
         ))
-      : items(rows);
+      : items(rows, container);
   return (
     <>
       {arranged ? (
@@ -280,7 +286,11 @@ function ListBody({
           arranged={arranged}
           visibleWhenCollapsed={[conversationId, ...folds.ancestors]}
           renderRows={items}
-          renderRest={ungrouped}
+          renderRest={(rows) => (
+            <ItemsContext ids={rows.map((c) => c.id)} sectionId={null}>
+              {ungrouped(rows, null)}
+            </ItemsContext>
+          )}
         />
       ) : (
         ungrouped(list.conversations)
@@ -404,6 +414,22 @@ function SubsessionRows({
   );
 }
 
+type ItemProps = {
+  channelId: string;
+  conversation: Conversation;
+  current: boolean;
+  currentId: string;
+  onPick?: () => void;
+  hide: HideProps;
+  folds: Folds;
+};
+
+/** 끌 수 있는 줄(묶은 목록에서만) — 「닫힘」·검색 결과·배치를 받지 못한 목록의 줄은 `ConversationItem` 그대로다 */
+function DraggableItem({ container, ...props }: ItemProps & { container: string | null }) {
+  const { conversation } = props;
+  return <ConversationItem {...props} dnd={useItemDnd(conversation.id, conversation.title, container)} />;
+}
+
 function ConversationItem({
   channelId,
   conversation,
@@ -412,55 +438,68 @@ function ConversationItem({
   onPick,
   hide,
   folds,
-}: {
-  channelId: string;
-  conversation: Conversation;
-  current: boolean;
-  currentId: string;
-  onPick?: () => void;
-  hide: HideProps;
-  folds: Folds;
-}) {
+  dnd,
+}: ItemProps & { dnd?: ReturnType<typeof useItemDnd> }) {
   const mark = useConversationUnread(conversation.id);
   const unread = mark?.unread === true && !current;
   const mentions = mark?.mentions ?? 0;
   const hasChildren = conversation.subsessionCount !== undefined;
   // 배치를 받았을 때만 「⋯」가 있다(SessionRowMenu) — 없으면 날짜가 비키지 않는다
   const hasMenu = useSessionLayout(channelId).data !== undefined && conversation.closedAt === undefined;
+  // 재고 움직이는 것은 펼친 서브세션까지 한 덩어리지만, 손잡이는 접기 단추와 링크뿐이다 — 서브세션 줄을 끌어 부모가 딸려 오거나 메뉴의
+  // 대화상자에서 글자를 긁다 끌기가 시작되지 않게
+  const {
+    style,
+    "data-dnd-node": node,
+    "data-dragging": lifted,
+    "data-over": over,
+    ...handle
+  } = dnd?.rowProps ?? {};
   return (
-    <li>
-      <div className="group/row relative flex items-center gap-0.5">
-        {hasChildren && <FoldButton conversation={conversation} folds={folds} />}
-        <Link
-          to="/c/$channelId/s/$conversationId"
-          params={{ channelId, conversationId: conversation.id }}
-          aria-current={current ? "page" : undefined}
-          data-unread={unread || undefined}
-          onClick={onPick}
-          className={cn(
-            "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            current && "bg-accent",
-          )}
-        >
-          <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>
-            {conversation.title}
-          </span>
-          {mentions > 0 && (
-            <span
-              data-slot="mention-badge"
-              className="shrink-0 rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground"
-            >
-              <span aria-hidden>{mentions > 99 ? "99+" : mentions}</span>
-              <span className="sr-only">{`나를 멘션한 글 ${mentions}개`}</span>
+    <li
+      ref={dnd?.rowRef}
+      style={style}
+      data-dnd-node={node}
+      data-dragging={lifted}
+      className="data-dragging:opacity-40"
+    >
+      <div
+        data-over={over}
+        className="group/row relative flex items-center gap-0.5 rounded-md data-over:ring-1 data-over:ring-ring"
+      >
+        <div {...handle} className="flex min-w-0 flex-1 touch-manipulation items-center gap-0.5">
+          {hasChildren && <FoldButton conversation={conversation} folds={folds} />}
+          <Link
+            to="/c/$channelId/s/$conversationId"
+            params={{ channelId, conversationId: conversation.id }}
+            aria-current={current ? "page" : undefined}
+            data-unread={unread || undefined}
+            onClick={onPick}
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              current && "bg-accent",
+            )}
+          >
+            <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>
+              {conversation.title}
             </span>
-          )}
-          {unread && mentions === 0 && (
-            <span data-slot="unread-dot" className="size-2 shrink-0 rounded-full bg-primary">
-              <span className="sr-only">읽지 않음</span>
-            </span>
-          )}
-          <ActivityTime iso={conversation.lastMessageAt ?? conversation.createdAt} covered={hasMenu} />
-        </Link>
+            {mentions > 0 && (
+              <span
+                data-slot="mention-badge"
+                className="shrink-0 rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground"
+              >
+                <span aria-hidden>{mentions > 99 ? "99+" : mentions}</span>
+                <span className="sr-only">{`나를 멘션한 글 ${mentions}개`}</span>
+              </span>
+            )}
+            {unread && mentions === 0 && (
+              <span data-slot="unread-dot" className="size-2 shrink-0 rounded-full bg-primary">
+                <span className="sr-only">읽지 않음</span>
+              </span>
+            )}
+            <ActivityTime iso={conversation.lastMessageAt ?? conversation.createdAt} covered={hasMenu} />
+          </Link>
+        </div>
         {hasMenu && <SessionRowMenu channelId={channelId} conversation={conversation} />}
         {hide.ids.includes(conversation.id) && (
           <HideButton

@@ -1,8 +1,9 @@
 import type { Conversation, SessionGroup, SessionLayout } from "@dodok/shared";
 import type { QueryClient } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useUnread } from "@/features/reads/useUnread";
 import { attachHandlers } from "@/realtime/handlers";
 import { createSubscriptions } from "@/realtime/subscriptions";
@@ -264,6 +265,7 @@ describe("세션 고정과 그룹 — 그리기", () => {
     expect(screen.queryByRole("button", { name: "그룹 만들기" })).toBeNull();
     expect(screen.queryByRole("button", { name: /메뉴$/ })).toBeNull();
     expect(zone("고정")).toBeNull();
+    expect(screen.getByRole("link", { name: /^세션 1/ })).not.toHaveAttribute("aria-roledescription");
     expect(server.puts).toEqual([]);
   });
 
@@ -464,10 +466,12 @@ describe("세션 고정과 그룹 — 접힌 그룹", () => {
       title: "자식",
       subsession: {
         parentConversationId: id(2),
-        state: "active",
-        openedBy: { type: "user", id: USER },
-        agentId: uid(11),
-      } as unknown as Conversation["subsession"],
+        originMessageId: uid(8_001),
+        depth: 1,
+        brief: "할 일",
+        state: "open",
+        agentIds: [],
+      },
     });
     stubServer({
       conversations: [conv(1), conv(2, { subsessionCount: 1 }), conv(3), child],
@@ -536,5 +540,225 @@ describe("세션 고정과 그룹 — 「나머지」 채우기", () => {
     await waitFor(() => expect(all()).toEqual(range(16, 20)));
     await act(async () => undefined);
     expect(server.asked).toEqual([1]);
+  });
+});
+
+describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () => {
+  /** jsdom 은 배치를 계산하지 않는다 — 끌기가 재는 자리([data-dnd-node])마다 문서 순서대로 40px 씩 아래에 둔다(sidebar.test 와 같다) */
+  beforeEach(() => {
+    const original = Element.prototype.getBoundingClientRect;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const self = this.hasAttribute("data-dnd-overlay") ? document.querySelector("[data-dragging]") : this;
+      if (!self?.hasAttribute("data-dnd-node")) return original.call(this);
+      const index = [...document.querySelectorAll("[data-dnd-node]")].indexOf(self);
+      return DOMRect.fromRect({ x: 0, y: index * 40, width: 200, height: 32 });
+    });
+  });
+
+  const linkTo = (n: number) => screen.getByRole("link", { name: new RegExp(`^세션 ${n}(?!\\d)`) });
+  const live = () =>
+    screen
+      .getAllByRole("status")
+      .map((el) => el.textContent ?? "")
+      .join(" ");
+  /** 들고, 화살표를 하나씩 눌러 target 위로 간 뒤 key 로 끝낸다 — 자리는 안내(라이브 영역)가 말한다 */
+  async function drag(
+    user: ReturnType<typeof userEvent.setup>,
+    el: HTMLElement,
+    arrow: "ArrowUp" | "ArrowDown",
+    target: string,
+    key = "Space",
+  ) {
+    act(() => el.focus());
+    await user.keyboard("[Space]");
+    await waitFor(() => expect(live()).toMatch(/들기/));
+    for (let i = 0; i < 12 && !live().includes(`→ ${target}`); i++) {
+      const before = live();
+      await user.keyboard(`[${arrow}]`);
+      await waitFor(() => expect(live()).not.toBe(before));
+    }
+    expect(live()).toContain(`→ ${target}`);
+    if (key) await user.keyboard(`[${key}]`);
+  }
+  /** 고정 1, 문서 [2, 3], 개편 [4], 나머지 5·6 */
+  const base = () => ({
+    conversations: convs(6),
+    layout: layoutOf([1], [group(G1, "문서", [2, 3]), group(G2, "개편", [4])]),
+  });
+  async function ready(over: Partial<Parameters<typeof stubServer>[0]> = {}, current = 6) {
+    const user = userEvent.setup();
+    const server = stubServer({ ...base(), ...over });
+    open({ current });
+    await waitFor(() => expect(rows("문서")).not.toBeNull());
+    return { user, server };
+  }
+  const saved = async (server: ReturnType<typeof stubServer>, expected: SessionLayout) => {
+    await waitFor(() => expect(server.puts).toHaveLength(1));
+    expect(server.puts[0]).toEqual(expected);
+  };
+
+  it("나머지 → 그룹 줄 앞", async () => {
+    const { user, server } = await ready();
+    await drag(user, linkTo(5), "ArrowUp", "세션 4");
+    await saved(server, layoutOf([1], [group(G1, "문서", [2, 3]), group(G2, "개편", [5, 4])]));
+    await waitFor(() => expect(rows("개편")).toEqual([5, 4]));
+    expect(rows("나머지")).toEqual([6]);
+  });
+
+  it("그룹 안 순서 — 아래로 옮기면 그 줄 뒤", async () => {
+    const { user, server } = await ready();
+    await drag(user, linkTo(2), "ArrowDown", "세션 3");
+    await saved(server, layoutOf([1], [group(G1, "문서", [3, 2]), group(G2, "개편", [4])]));
+  });
+
+  it("그룹 → 다른 그룹 머리는 맨 아래", async () => {
+    const { user, server } = await ready();
+    await drag(user, linkTo(3), "ArrowDown", "개편");
+    await saved(server, layoutOf([1], [group(G1, "문서", [2]), group(G2, "개편", [4, 3])]));
+  });
+
+  it("그룹 → 나머지 머리는 그룹에서 빼기", async () => {
+    const { user, server } = await ready();
+    await drag(user, linkTo(4), "ArrowDown", "나머지");
+    await saved(server, layoutOf([1], [group(G1, "문서", [2, 3]), group(G2, "개편", [])]));
+    await waitFor(() => expect(rows("나머지")).toEqual([4, 5, 6]));
+  });
+
+  it("그룹 → 고정은 배치의 그룹에 남는다", async () => {
+    const { user, server } = await ready();
+    await drag(user, linkTo(2), "ArrowUp", "세션 1");
+    await saved(server, layoutOf([2, 1], [group(G1, "문서", [2, 3]), group(G2, "개편", [4])]));
+    await waitFor(() => expect(rows("고정")).toEqual([2, 1]));
+    expect(rows("문서")).toEqual([3]);
+  });
+
+  it("고정 → 그룹은 고정을 푼다", async () => {
+    const { user, server } = await ready();
+    await drag(user, linkTo(1), "ArrowDown", "세션 2");
+    await saved(server, layoutOf([], [group(G1, "문서", [1, 2, 3]), group(G2, "개편", [4])]));
+    await waitFor(() => expect(zone("고정")).toBeNull());
+  });
+
+  it("그룹 순서 — 머리에서 들고 위로. 그룹을 드는 동안 빈 「고정」은 생기지 않는다", async () => {
+    const { user, server } = await ready({
+      layout: layoutOf([], [group(G1, "문서", [2, 3]), group(G2, "개편", [4])]),
+    });
+    await drag(user, screen.getByRole("button", { name: "개편" }), "ArrowUp", "문서", "");
+    expect(zone("고정")).toBeNull();
+    await user.keyboard("[Space]");
+    await saved(server, layoutOf([], [group(G2, "개편", [4]), group(G1, "문서", [2, 3])]));
+  });
+
+  it("빈 「고정」 — 평소에는 없고, 줄을 드는 동안 놓을 자리가 생기며, 놓으면 고정된다", async () => {
+    const { user, server } = await ready({ layout: layoutOf([], [group(G1, "문서", [2])]) });
+    expect(zone("고정")).toBeNull();
+    await drag(user, linkTo(2), "ArrowUp", "고정", "");
+    expect(zone("고정")).not.toBeNull();
+    await user.keyboard("[Space]");
+    await saved(server, layoutOf([2], [group(G1, "문서", [2])]));
+    await waitFor(() => expect(rows("고정")).toEqual([2]));
+  });
+
+  it("고정도 그룹도 없을 때도 끌어서 고정할 수 있다", async () => {
+    const user = userEvent.setup();
+    const server = stubServer({ conversations: convs(2) });
+    open();
+    await screen.findByRole("button", { name: "그룹 만들기" });
+    await drag(user, linkTo(1), "ArrowUp", "고정");
+    await saved(server, layoutOf([1]));
+    await waitFor(() => expect(rows("나머지")).toEqual([2]));
+  });
+
+  it("Esc 는 취소 — 저장하지 않고 빈 「고정」도 사라진다", async () => {
+    const { user, server } = await ready({ layout: layoutOf([], [group(G1, "문서", [2])]) });
+    await drag(user, linkTo(2), "ArrowUp", "고정", "Escape");
+    await waitFor(() => expect(live()).toMatch(/끌기 취소/));
+    expect(zone("고정")).toBeNull();
+    expect(server.puts).toEqual([]);
+  });
+
+  it("끌기 중 온 me.sessionLayout 은 놓은 뒤 그려지고, 놓은 자리는 새 배치 위에서 정한다", async () => {
+    const { user, server } = await ready();
+    await drag(user, linkTo(2), "ArrowDown", "세션 3", "");
+    const G3 = uid(9_003);
+    emit("me.sessionLayout", {
+      channelId: CH,
+      layout: layoutOf([1], [group(G1, "문서", [3]), group(G2, "개편", [4]), group(G3, "새", [])]),
+    });
+    expect(zone("새")).toBeNull();
+    expect(rows("문서")).toEqual([2, 3]);
+    await user.keyboard("[Space]");
+    await saved(
+      server,
+      layoutOf([1], [group(G1, "문서", [3, 2]), group(G2, "개편", [4]), group(G3, "새", [])]),
+    );
+    await waitFor(() => expect(rows("새")).toEqual([]));
+  });
+
+  it("500개가 찬 채 새 세션을 놓으면 저장하지 않고 알린다 — 든 세션은 옮겨진다", async () => {
+    const toastError = vi.spyOn(toast, "error");
+    const full = [group(G1, "문서", [2, ...range(101, 599)]), group(G2, "개편", [])];
+    const { user, server } = await ready({ layout: layoutOf([], full) });
+    await drag(user, linkTo(1), "ArrowUp", "개편");
+    await waitFor(() => expect(toastError.mock.calls[0]?.[0]).toBe("세션은 500개까지 묶을 수 있습니다"));
+    expect(server.puts).toEqual([]);
+    await drag(user, linkTo(2), "ArrowDown", "개편");
+    await waitFor(() => expect(server.puts).toHaveLength(1));
+    expect(server.puts[0]?.groups[1]?.items).toEqual([id(2)]);
+    expect(toastError).toHaveBeenCalledTimes(1);
+  });
+
+  it("「닫힘」·검색 중에는 끌 수 없다 — 줄에 안내도 없다", async () => {
+    const { user } = await ready({
+      conversations: [...convs(6), conv(7, { closedAt: new Date(NOW).toISOString() })],
+    });
+    const DRAGGABLE = ["aria-roledescription", "끌 수 있는 항목"] as const;
+    expect(linkTo(2)).toHaveAttribute(...DRAGGABLE);
+    await user.type(screen.getByRole("searchbox"), "세션 2");
+    await waitFor(() => expect(all()).toEqual([2]));
+    expect(linkTo(2)).not.toHaveAttribute("aria-roledescription");
+    expect(linkTo(2)).not.toHaveAttribute("aria-describedby");
+    await user.clear(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("button", { name: "닫힘" }));
+    await waitFor(() => expect(all()).toEqual([7]));
+    expect(linkTo(7)).not.toHaveAttribute("aria-roledescription");
+  });
+
+  it("대화상자에서 글자를 긁어도 끌기가 시작되지 않는다 — 머리 자체를 끌면 시작된다", async () => {
+    const { user } = await ready();
+    /** 마우스로 누른 채 30px 움직인 동안 끌리고 있는가 */
+    const scrub = (el: HTMLElement) => {
+      fireEvent.mouseDown(el, { button: 0, clientX: 10, clientY: 10 });
+      fireEvent.mouseMove(document, { clientX: 40, clientY: 10 });
+      const lifted = document.querySelector("[data-dragging]") !== null;
+      fireEvent.mouseUp(document);
+      return lifted;
+    };
+    await openMenu(user, screen.getByRole("button", { name: "문서 그룹 메뉴" }));
+    await user.click(await screen.findByRole("menuitem", { name: "이름 바꾸기" }));
+    expect(scrub(await screen.findByRole("textbox", { name: "이름" }))).toBe(false);
+    await user.keyboard("[Escape]");
+    await pick(user, 2, "새 그룹…");
+    expect(scrub(await screen.findByRole("textbox", { name: "이름" }))).toBe(false);
+    await user.keyboard("[Escape]");
+    expect(scrub(screen.getByRole("button", { name: "문서" }))).toBe(true);
+  });
+
+  it("서브세션 줄은 끌리지 않는다 — 부모의 줄만 끌 수 있다", async () => {
+    const child = conv(9, {
+      title: "자식",
+      subsession: {
+        parentConversationId: id(2),
+        originMessageId: uid(8_001),
+        depth: 1,
+        brief: "할 일",
+        state: "open",
+        agentIds: [],
+      },
+    });
+    await ready({ conversations: [conv(1), conv(2, { subsessionCount: 1 }), child] }, 9);
+    const link = await screen.findByRole("link", { name: /자식/ });
+    expect(link).not.toHaveAttribute("aria-roledescription");
+    expect(linkTo(2)).toHaveAttribute("aria-roledescription", "끌 수 있는 항목");
   });
 });

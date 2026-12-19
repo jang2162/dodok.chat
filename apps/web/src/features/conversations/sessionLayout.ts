@@ -54,6 +54,10 @@ export const removeFromGroup = (l: SessionLayout, id: string): SessionLayout =>
 export const toRest = (l: SessionLayout, id: string): SessionLayout =>
   unpinSession(removeFromGroup(l, id), id);
 
+/** 세션을 놓은 자리가 어디인가 — `PINNED`·그룹 id, 「나머지」면 null */
+export const dropTarget = (over: DndData): string | null =>
+  over.kind === "item" ? over.container : over.kind === "zone" ? over.sectionId : over.id;
+
 /**
  * 놓은 자리 → 배치 바꾸기(스펙 5장의 표). 자리는 놓을 때의 배치(끌기 중 온 다른 탭의 배치일 수 있다)에서 놓은 줄을 찾아 정한다 —
  * 그 줄이나 그룹이 없어졌으면 그대로
@@ -72,7 +76,7 @@ export function dropSession(
     }
     if (active.kind !== "item") return l;
     const { id } = active;
-    const target = over.kind === "item" ? over.container : over.kind === "zone" ? over.sectionId : over.id;
+    const target = dropTarget(over);
     if (target === null) return toRest(l, id);
     // 줄이 아닌 자리(머리·빈 고정 자리)는 맨 아래
     let index = Infinity;
