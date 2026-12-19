@@ -100,7 +100,8 @@ export const MarkdownView: React.MemoExoticComponent<(props: { markdown: string;
 
 **Files:**
 - Create: `apps/web/src/features/attachments/viewer/source.ts`, `apps/web/src/features/attachments/viewer/FileViewer.tsx`, `apps/web/src/features/attachments/viewer/PdfView.tsx`, `apps/web/src/features/attachments/viewer/useFileViewer.tsx`
-- Test: `apps/web/src/features/attachments/viewer/{source.test.ts,FileViewer.test.tsx,PdfView.test.tsx}`
+- Modify: `apps/web/src/features/attachments/ImageViewer.tsx`(닫을 때의 초점 판정만)
+- Test: `apps/web/src/features/attachments/ImageViewer.test.tsx`, `apps/web/src/features/attachments/viewer/{source.test.ts,FileViewer.test.tsx,PdfView.test.tsx}`
 
 **Interfaces — Consumes:** Task 1 `openPdf`·`PdfLocked`·`PdfBroken`, Task 2 전부. **Produces:**
 
@@ -137,7 +138,7 @@ export function PdfView(props: {
   - 받는 중 「불러오는 중…」(`role="status"`), 실패 「파일을 불러오지 못했습니다」와 「다시 시도」(누르면 다시 받는다), `FileMissing` 「파일을 찾을 수 없습니다」, `NotText`·암호·깨짐은 스펙 문구. 까닭이 있을 때 보낸 파일이면 「내려받기」가 있다.
   - 잘린 글의 안내는 보낸 파일과 보내기 전이 다르다. 「원문」↔「꾸며 보기」는 마크다운이고 `rich` 일 때만.
   - 받는 중 닫으면 `signal` 이 끊긴다. A 를 받는 중 B 로 바뀌면 늦은 A 가 보이지 않는다.
-  - 열면 내용에 초점, Esc 로 닫으면 연 단추로. 단추가 없고 초점이 body 면 `onTriggerGone`.
+  - 열면 내용에 초점, Esc 로 닫으면 연 단추로. 단추가 없고 초점이 body 이거나 바깥 대화상자의 컨테이너 자신(폰의 스레드 시트)이면 `onTriggerGone`. 다른 조작 요소가 가져간 초점은 뺏지 않는다. 사진 창(`ImageViewer`)은 body 만 봐서 폰 스레드에서 첨부 단추로 가지 못한다 — 같은 판정을 함께 쓰게 고치고 `ImageViewer.test.tsx` 에 대화상자 안의 시험을 더한다.
   - 보던 id 가 `sources` 에서 빠지면 닫히고, 그 id 가 돌아와도 열리지 않는다.
 - [ ] **Step 3: 실패 시험** — `PdfView.test.tsx`(`PdfDoc` 과 `IntersectionObserver` 를 흉내): 300쪽에서 보이는 근처만 `draw`, 멀어진 쪽의 canvas 는 사라지고 자리 높이는 남는다. 크기가 다른 쪽은 자기 비율의 자리. 확대 두 번을 잇달아 하면 앞 `draw` 의 `signal` 이 끊기고 마지막 폭으로 그린다. 확대해도 보던 쪽이 그대로다. 한 쪽의 `draw` 실패는 그 자리에 「이 쪽을 그리지 못했습니다」. 떠날 때 `close()`.
 - [ ] **Step 4:** `pnpm -F @dodok/web exec vitest run attachments/viewer` → FAIL
