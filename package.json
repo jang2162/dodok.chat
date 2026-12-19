@@ -9,6 +9,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "wire-cli": "tsx scripts/wire-cli.ts",
+    "icons": "tsx scripts/build-icons.ts",
     "prepare": "guideline apply"
   },
   "devDependencies": {

@@ -211,6 +211,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 act(item, &App(app));
             }
         });
+    // The macOS menu bar wants a template (black and alpha): the system draws it for a light or a
+    // dark bar. The other trays show the colour icon.
+    #[cfg(target_os = "macos")]
+    {
+        tray = tray.icon_templated(tauri::include_image!("icons/tray-template.png"));
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
     }
