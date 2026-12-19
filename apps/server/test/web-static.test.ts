@@ -7,7 +7,7 @@ import { brotliCompressSync, brotliDecompressSync, gunzipSync } from "node:zlib"
 import pino from "pino";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { SECURITY_HEADERS } from "../src/http/web-static";
+import { LLMS_LINK, prefersText, SECURITY_HEADERS } from "../src/http/web-static";
 import { bootTestApp, login } from "./helpers/app";
 import { makePng } from "./helpers/png";
 
@@ -61,6 +61,40 @@ describe("서버가 웹을 낸다(DODOK_WEB_DIR)", () => {
     expect(res.headers["x-content-type-options"]).toBe("nosniff");
     expect(res.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
     expect(res.headers).not.toHaveProperty("strict-transport-security");
+  });
+
+  it("GET / 는 안내서를 가리키고, 글을 먼저 원하면 llms.txt 본문을 준다 — 브라우저와 다른 경로는 그대로", async () => {
+    app = await bootTestApp({ DODOK_WEB_DIR: webDir });
+    const llms = (await get("/llms.txt")).body;
+    const browser = await get("/", { accept: "text/html,application/xhtml+xml,*/*;q=0.8" });
+    expect(browser.body).toBe(INDEX);
+    expect(browser.headers.link).toBe(LLMS_LINK);
+    expect(browser.headers.vary).toBe("Accept");
+    const agent = await get("/", { accept: "text/markdown, text/html, */*" });
+    expect(agent.statusCode).toBe(200);
+    expect(agent.headers["content-type"]).toBe("text/plain; charset=utf-8");
+    expect(agent.headers.vary).toBe("Accept");
+    expect(agent.headers["content-security-policy"]).toBe(CADDY_CSP);
+    expect(agent.body).toBe(llms);
+    expect(agent.body.startsWith("# dodok\n\n> ")).toBe(true);
+    const deep = await get("/c/abc", { accept: "text/markdown" });
+    expect(deep.body).toBe(INDEX);
+    expect(deep.headers).not.toHaveProperty("link");
+  });
+
+  it.each([
+    [undefined, false],
+    ["*/*", false],
+    ["text/html, text/markdown", false],
+    ["text/markdown, text/html", true],
+    ["text/html;q=0.5, text/plain", true],
+    ["text/markdown;q=0.5, */*", false],
+    ["*/*, text/markdown", false],
+    ["text/markdown", true],
+    ["text/markdown;q=0", false],
+    ["text/markdown, text/html;q=0", true],
+  ])("Accept %s → 글 %s", (accept, want) => {
+    expect(prefersText(accept)).toBe(want);
   });
 
   it("APP_ORIGIN 이 https 면 HSTS max-age=31536000", async () => {

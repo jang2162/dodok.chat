@@ -10,7 +10,7 @@
 
 ### 세션
 
-사람은 한 채널 안에서 주제마다 **세션**(대화)을 따로 연다(`docs/manual/user-guide.md` 「세션」 절). 에이전트는 **세션마다 에이전트 세션 하나**를 갖는다 — 세션 키 `agent:<OpenClaw agentId>:dodok:channel:<conversationId>`. 두 번째 값은 채널 id 가 아니라 **세션(대화) id** 다 — 세션 기능 전부터 있던 채널의 「이전 대화」만 그 채널 id 와 같다. 같은 세션 안의 대화는 세션 기억으로 이어지고, **같은 채널의 다른 세션·다른 채널의 대화는 서로 모른다.** 한 채널의 두 세션은 같은 에이전트라도 동시에 돈다.
+사람은 한 채널 안에서 주제마다 **세션**(대화)을 따로 연다(`docs/guides/web-behavior.md` 「세션」 절). 에이전트는 **세션마다 에이전트 세션 하나**를 갖는다 — 세션 키 `agent:<OpenClaw agentId>:dodok:channel:<conversationId>`. 두 번째 값은 채널 id 가 아니라 **세션(대화) id** 다 — 세션 기능 전부터 있던 채널의 「이전 대화」만 그 채널 id 와 같다. 같은 세션 안의 대화는 세션 기억으로 이어지고, **같은 채널의 다른 세션·다른 채널의 대화는 서로 모른다.** 한 채널의 두 세션은 같은 에이전트라도 동시에 돈다.
 세션 안의 스레드에서는 **스레드마다 세션이 따로** 있다 — `…:thread:<루트 메시지 id>`(아래 「스레드」). 키는 서버가 만든다(`packages/shared/src/session-key.ts` 의 `dodokSessionKey`).
 채널 프롬프트·채널 지시·릴레이 정책·자동 응답·일일 한도는 채널 것이라 모든 세션에 같다.
 에이전트 세션을 리셋하는 「새 대화」는 없다 — 처음부터 다시 하려면 사람이 새 세션을 연다. 새 세션은 새 키라 OpenClaw 에이전트도 새 세션으로 시작한다(채널 프롬프트가 시스템 프롬프트에 새로 실린다). 닫힌 세션에서는 런이 생기지 않는다 — 닫는 순간 돌던 런은 멈추고, 그 뒤 늦게 온 답은 저장만 된다(릴레이·푸시 없음). 그 세션에서 부를 수 없게 된 에이전트(세션에서 내보냈거나 채널에서 뺐다)의 늦게 온 답도 저장만 된다(서버 `apps/server/src/modules/runs/orchestrator.ts` 의 `outsideSession`).
@@ -70,7 +70,7 @@
 
 ### 반응 — 지난 턴 뒤 내 메시지에 달린 것
 
-사람은 메시지에 고정 이모지 여덟 개(👍 👎 ❤️ 😂 🎉 👀 ✅ ❓)로 반응을 단다(`docs/manual/user-guide.md` 「반응」 절). **이 에이전트가 쓴 메시지**에 달린 반응은 그 세션의 **다음 턴** 헤더 끝(`---` 바로 위)에 사실로 실린다.
+사람은 메시지에 고정 이모지 여덟 개(👍 👎 ❤️ 😂 🎉 👀 ✅ ❓)로 반응을 단다(`docs/guides/web-behavior.md` 「반응」 절). **이 에이전트가 쓴 메시지**에 달린 반응은 그 세션의 **다음 턴** 헤더 끝(`---` 바로 위)에 사실로 실린다.
 
 ```text
 반응(지난 턴 뒤 네 메시지에 달린 것):
@@ -91,7 +91,7 @@
 
 ### 고쳐지거나 지워진 글
 
-사람은 자기 글을 고치고, 글을 지운다(누가 무엇을 지우는지는 `docs/manual/user-guide.md` 「고치기·지우기」). 그 세션이 **이미 받았을 수 있는 글**이 지난 턴 뒤 고쳐지거나 지워졌으면 다음 턴 헤더에 사실로 실린다 — 링크한 메시지 다음, 반응 블록 앞.
+사람은 자기 글을 고치고, 글을 지운다(누가 무엇을 지우는지는 `docs/guides/web-behavior.md` 「고치기·지우기」). 그 세션이 **이미 받았을 수 있는 글**이 지난 턴 뒤 고쳐지거나 지워졌으면 다음 턴 헤더에 사실로 실린다 — 링크한 메시지 다음, 반응 블록 앞.
 
 ```
 고쳐지거나 지워진 글:
@@ -109,7 +109,7 @@
 
 ### 링크한 메시지 — 글에 붙은 메시지 링크
 
-사람은 메시지마다 「링크 복사」로 그 메시지를 여는 주소를 얻는다(`docs/manual/user-guide.md` 「메시지 링크」 절). 그 주소를 글에 붙여 에이전트를 부르면, 에이전트는 도구를 부르지 않아도 **링크한 메시지의 내용**을 헤더에서 받는다.
+사람은 메시지마다 「링크 복사」로 그 메시지를 여는 주소를 얻는다(`docs/guides/web-behavior.md` 「메시지 링크」 절). 그 주소를 글에 붙여 에이전트를 부르면, 에이전트는 도구를 부르지 않아도 **링크한 메시지의 내용**을 헤더에서 받는다.
 
 ```text
 링크한 메시지 1:
@@ -130,7 +130,7 @@
 
 ### 자동화가 게시한 글 — 보낸 사람 `system:automation`
 
-admin 이상이 만든 자동화(`docs/manual/user-guide.md` 「자동화 (admin 이상)」 절)는 정한 시각(예약)이나 바깥 서비스가 보낸 웹훅에 맞춰 정한 채널에 정한 문구를 올린다. 그 글이 이 에이전트를 @멘션하면 멘션 턴이 돈다 — 사람이 멘션한 것과 같은 런이라 일일 런 한도를 쓰고, 릴레이 규칙·카드·파일·승인도 같다.
+admin 이상이 만든 자동화(`docs/guides/web-behavior.md` 「자동화 (admin 이상)」 절)는 정한 시각(예약)이나 바깥 서비스가 보낸 웹훅에 맞춰 정한 채널에 정한 문구를 올린다. 그 글이 이 에이전트를 @멘션하면 멘션 턴이 돈다 — 사람이 멘션한 것과 같은 런이라 일일 런 한도를 쓰고, 릴레이 규칙·카드·파일·승인도 같다.
 
 - **보낸 사람** — 플러그인은 보낸 사람을 `system:automation`(이름 「자동화 <자동화 이름>」, 지운 자동화면 「자동화」)으로 넘기고 봇 루프 보호를 붙이지 않는다. 「최근 대화」·스레드 문맥에서는 `@automation:` 줄이다. 러너는 사용자 메시지 머리의 `보낸 사람: @automation(시스템)` 이다 — 자동화 이름은 러너 에이전트에게 오지 않는다.
 - **멘션만 런을 만든다** — 자동화 글은 채널의 자동 응답 에이전트나 스레드 응답자에게 넘어가지 않는다. 멘션이 없는 자동화 글에는 아무도 답하지 않는다. 문구가 이 에이전트를 불러도 이 에이전트가 그 채널에 없거나 꺼져 있으면 런이 없다(관리자의 자동화 목록에 경고 줄이 뜬다).
@@ -274,7 +274,7 @@ admin 이상이 만든 자동화(`docs/manual/user-guide.md` 「자동화 (admin
 - **두 도구의 이름** — 헤더 줄과 도구 설명은 `open_subsessions`·`close_subsession` 이라 부른다. 실제 이름은 OpenClaw 에이전트에게 `dodok_open_subsessions`·`dodok_close_subsession`(접두 `dodok_` — Claude CLI 런이면 모델에게 `mcp__openclaw__dodok_…` 로 보인다), 러너 에이전트에게는 `dodok_` 접두 없이 `mcp__dodok__open_subsessions`·`mcp__dodok__close_subsession` 이다. 다른 제어 도구와 달리 **채널 안 에이전트 런만** 부른다 — 바깥 MCP 클라이언트(`/mcp`) 목록에는 없고, 확인 카드도 없다(자기 대화 안의 일이고 언제든 닫을 수 있다).
 - **열기 — `open_subsessions`** — 입력 `targets: [{ handle 또는 agentId, brief, title? }]`(한 번에 10개, 브리프 8,000자, 제목 1~80자 — 비우면 `@핸들 · 브리프 앞부분`). 부르는 런의 대화가 부모다. 서버가 본 세션에 위임자 이름으로 **앵커 글**(「서브세션 n개로 맡김」과 대상별 줄) 하나를 쓰고, 대상마다 서브세션을 만들어 첫 글로 브리프(`@대상 <브리프>`, 위임자 이름)를 쓴 뒤 그 글로 대상의 런을 세운다. 결과는 `{ anchorMessageId, subsessions: [{ handle, conversationId, title }], blocked: [{ handle, reason }] }` — `blocked` 사유는 `not_member`(이 세션의 에이전트가 아님·모르는 에이전트)·`disabled`(꺼짐·보관)·`run_limit`(서브세션은 열렸지만 브리프 런이 일일 런 한도에 막혔다 — 그 서브세션은 곧바로 「확인 필요」)·`open_failed`(서버 쪽 오류로 그 대상을 열지 못했다 — `subsessions` 에 그 대상이 있으면 서브세션은 생겼지만 브리프가 시작되지 않아 「확인 필요」, 없으면 서브세션이 생기지 않았다. 앞서 연 서브세션은 그대로 남는다).
   - 대상은 그 세션의 에이전트(채널 에이전트와 그 세션에 초대한 에이전트)이고 꺼지거나 보관되지 않아야 한다. 하나도 열 수 없으면 `VALIDATION` 「열 수 있는 대상이 없습니다 — …」, 자기 자신을 대상으로 넣어도 `VALIDATION` 이다.
-  - 권한은 그 런을 시킨 사람의 것이다 — 그 사람이 그 채널에서 새 세션을 만들 수 있어야 한다(채널의 세션 정책, `docs/manual/user-guide.md` 「세션」). 시킨 사람이 없는 런(자동화 글이 시작한 런 등)은 `FORBIDDEN` 「사람이 시킨 런에서만 서브세션을 열 수 있습니다」.
+  - 권한은 그 런을 시킨 사람의 것이다 — 그 사람이 그 채널에서 새 세션을 만들 수 있어야 한다(채널의 세션 정책, `docs/guides/web-behavior.md` 「세션」). 시킨 사람이 없는 런(자동화 글이 시작한 런 등)은 `FORBIDDEN` 「사람이 시킨 런에서만 서브세션을 열 수 있습니다」.
   - **여는 것도 릴레이 한 턴이다** — 부른 런의 릴레이 깊이가 채널 릴레이 정책의 턴 상한(`maxRelayTurns`) 이상이면 `CONFLICT` 「릴레이 턴 한도 — 이 런에서는 서브세션을 더 열 수 없습니다」. 서브세션이 모두 닫혀 깨어난 정리 런은 위임자 런보다 한 턴 깊다 — 결과가 모자라 다시 열기를 되풀이하면 한도에서 멈춘다(그때는 사람에게 묻는다). 서브세션 안의 브리프 런은 0 부터 다시 센다.
   - 스레드 안 런이 열면 앵커 글과 정리 글은 그 스레드에 선다. DM·그룹 DM 에서도 열 수 있다(1:1 에이전트 DM 은 다른 에이전트가 없어 대상이 없다).
 - **시작 문맥은 브리프만** — 맡은 에이전트의 첫 런은 서브세션의 첫 글인 브리프를 받는다. 본 세션의 최근 대화는 싣지 않는다 — **할 일과 필요한 사실을 브리프에 다 적는다**. 브리프 글은 보통 멘션 위임을 만들지 않는다(맡은 에이전트의 첫 런이 끝나도 위임자가 저절로 깨지 않는다).
@@ -379,7 +379,7 @@ admin 이상이 만든 자동화(`docs/manual/user-guide.md` 「자동화 (admin
 
 ## DM — 주인과 1:1
 
-사람은 에이전트와 채널 없이 1:1 로 대화할 수 있다(다이렉트 메시지 — `docs/manual/user-guide.md` 「다이렉트 메시지」 절). DM 은 주인 사람 하나와 에이전트 하나뿐인 채널이고, 그 안에서 대화가 세션으로 쌓인다 — 세션 키·세션 줄·「최근 대화」·세션마다 따로인 기억은 위 「세션」 그대로다. **DM 은 주인만 본다** — owner·admin 도 못 본다. 정본: 서버 `apps/server/src/modules/dms/`·`runs/context.ts`(`buildInboundDeliver`·`DM_RELAY_RULES`), 문구 shared `packages/shared/src/bridge/index.ts` 의 `formatDmLine`, 러너 틀 `packages/shared/src/runner/prompt.ts`, 설계 `docs/superpowers/specs/2026-10-25-agent-dm-design.md`(구현과 달라진 것은 「구현과 맞춘 것」 장).
+사람은 에이전트와 채널 없이 1:1 로 대화할 수 있다(다이렉트 메시지 — `docs/guides/web-behavior.md` 「다이렉트 메시지」 절). DM 은 주인 사람 하나와 에이전트 하나뿐인 채널이고, 그 안에서 대화가 세션으로 쌓인다 — 세션 키·세션 줄·「최근 대화」·세션마다 따로인 기억은 위 「세션」 그대로다. **DM 은 주인만 본다** — owner·admin 도 못 본다. 정본: 서버 `apps/server/src/modules/dms/`·`runs/context.ts`(`buildInboundDeliver`·`DM_RELAY_RULES`), 문구 shared `packages/shared/src/bridge/index.ts` 의 `formatDmLine`, 러너 틀 `packages/shared/src/runner/prompt.ts`, 설계 `docs/superpowers/specs/2026-10-25-agent-dm-design.md`(구현과 달라진 것은 「구현과 맞춘 것」 장).
 
 ```text
 [dodok context] channel=01a09fc9-d204-7551-89d6-38544d07a102 session=01a09fc9-d204-7551-89d6-38544d07a1b0 you=@dev
@@ -875,7 +875,7 @@ admin 이상이 만든 자동화(`docs/manual/user-guide.md` 「자동화 (admin
 
 ## 그룹 DM
 
-사람 여럿(과 에이전트)이 채널 없이 쓰는 대화다(`docs/manual/user-guide.md` 「다이렉트 메시지」 절 「사람 1:1·그룹 DM」). 참여자는 연 때 정해지고 바뀌지 않으며, **참여자만 본다** — owner·admin 도 참여하지 않았으면 못 본다. 에이전트가 든 그룹은 세션 채널이라 세션 키·세션 줄·「최근 대화」·세션마다 따로인 기억·스레드는 위 「세션」·「스레드」 그대로다. 정본: 서버 `apps/server/src/modules/directs/`·`runs/context.ts`(`buildInboundDeliver`), 문구 shared `packages/shared/src/bridge/index.ts` 의 `formatGroupDmLine`, 러너 틀 `packages/shared/src/runner/prompt.ts`, 설계 `docs/superpowers/specs/2026-11-03-human-dm-design.md`(구현과 달라진 것은 「구현과 맞춘 것」 장).
+사람 여럿(과 에이전트)이 채널 없이 쓰는 대화다(`docs/guides/web-behavior.md` 「다이렉트 메시지」 절 「사람 1:1·그룹 DM」). 참여자는 연 때 정해지고 바뀌지 않으며, **참여자만 본다** — owner·admin 도 참여하지 않았으면 못 본다. 에이전트가 든 그룹은 세션 채널이라 세션 키·세션 줄·「최근 대화」·세션마다 따로인 기억·스레드는 위 「세션」·「스레드」 그대로다. 정본: 서버 `apps/server/src/modules/directs/`·`runs/context.ts`(`buildInboundDeliver`), 문구 shared `packages/shared/src/bridge/index.ts` 의 `formatGroupDmLine`, 러너 틀 `packages/shared/src/runner/prompt.ts`, 설계 `docs/superpowers/specs/2026-11-03-human-dm-design.md`(구현과 달라진 것은 「구현과 맞춘 것」 장).
 
 ```text
 [dodok context] channel=01a1bf32-87e3-756e-9a24-5616abffcdaa session=01a1bf32-87e3-756e-9a24-5616abffcdb0 you=@main
@@ -923,7 +923,7 @@ admin 이상이 만든 자동화(`docs/manual/user-guide.md` 「자동화 (admin
 
 ## 러너 에이전트
 
-에이전트 목록에서 제공자가 「러너」인 에이전트는 OpenClaw 를 거치지 않는다 — 사람의 머신에서 도는 러너(`dodok-runner`)가 그 에이전트의 프로그램을 **앱에서 고른 프로젝트 디렉터리**(러너 설정의 루트 안)에서 돌린다. 지금 프로그램은 Claude Code 하나(Claude Agent SDK)라 아래 모양은 Claude Code 의 것이다. 설치·러너 설정은 `docs/guides/docker-deploy.md` 「러너 설치」 절, 프로젝트·에이전트 만들기는 `docs/manual/user-guide.md` 「러너 (admin 이상)」 절. 채널에서의 쓰임(세션·멘션·릴레이·일일 한도·스레드·카드 누르기·「다시 실행」)은 위 절들과 같고, **받는 모양과 보내는 도구가 다르다.** 세션 키도 같은 꼴(`agent:<러너 에이전트 id — 서버가 짓는 r-…>:dodok:channel:<conversationId>`)이고, 서버가 그 키에 Claude 세션 id 를 하나 묶어 러너가 런마다 그 세션을 잇는다 — 사람이 연 새 세션은 새 Claude 세션이다. 채널 규칙이나 에이전트 지시가 바뀌어도 서버가 그 세션을 새로 연다(아래 「받는 것」 1). 모델·effort·권한 모드는 대화(세션)마다의 설정이다 — 채널 작성기 도구 줄의 칩에서 바꾸고, 정하지 않은 세션은 에이전트의 「새 세션 시작값」, 그것도 없으면 프로그램 기본과 권한 「기본」(default 와 러너 상한 가운데 낮은 쪽)으로 돈다(`docs/manual/user-guide.md` 「러너 에이전트 칩」 절). 바꾼 값은 다음 런부터 실린다. 미리 허용한 도구는 없다(앱에서 고르지 않는다). 이 값들은 그 머신의 러너 설정(천장)을 넘지 못한다 — 넘으면 런이 돌지 않고 채널에 「러너 설정이 이 에이전트를 허용하지 않습니다(<항목>) — 러너 머신의 설정을 확인하세요」 + 「다시 실행」 카드가 남는다. 정본: 설계 `docs/superpowers/specs/2026-10-25-runner-generalization-design.md`·`docs/superpowers/specs/2026-09-27-claude-runner-design.md`, 문장은 `packages/shared/src/runner/prompt.ts`(`buildChannelRulesAppend`·`buildTurnFacts`·`renderRunnerPrompt`), 도구는 `packages/claude-runner/src/post-tool.ts`.
+에이전트 목록에서 제공자가 「러너」인 에이전트는 OpenClaw 를 거치지 않는다 — 사람의 머신에서 도는 러너(`dodok-runner`)가 그 에이전트의 프로그램을 **앱에서 고른 프로젝트 디렉터리**(러너 설정의 루트 안)에서 돌린다. 지금 프로그램은 Claude Code 하나(Claude Agent SDK)라 아래 모양은 Claude Code 의 것이다. 설치·러너 설정은 `docs/guides/docker-deploy.md` 「러너 설치」 절, 프로젝트·에이전트 만들기는 `docs/guides/web-behavior.md` 「러너 (admin 이상)」 절. 채널에서의 쓰임(세션·멘션·릴레이·일일 한도·스레드·카드 누르기·「다시 실행」)은 위 절들과 같고, **받는 모양과 보내는 도구가 다르다.** 세션 키도 같은 꼴(`agent:<러너 에이전트 id — 서버가 짓는 r-…>:dodok:channel:<conversationId>`)이고, 서버가 그 키에 Claude 세션 id 를 하나 묶어 러너가 런마다 그 세션을 잇는다 — 사람이 연 새 세션은 새 Claude 세션이다. 채널 규칙이나 에이전트 지시가 바뀌어도 서버가 그 세션을 새로 연다(아래 「받는 것」 1). 모델·effort·권한 모드는 대화(세션)마다의 설정이다 — 채널 작성기 도구 줄의 칩에서 바꾸고, 정하지 않은 세션은 에이전트의 「새 세션 시작값」, 그것도 없으면 프로그램 기본과 권한 「기본」(default 와 러너 상한 가운데 낮은 쪽)으로 돈다(`docs/guides/web-behavior.md` 「러너 에이전트 칩」 절). 바꾼 값은 다음 런부터 실린다. 미리 허용한 도구는 없다(앱에서 고르지 않는다). 이 값들은 그 머신의 러너 설정(천장)을 넘지 못한다 — 넘으면 런이 돌지 않고 채널에 「러너 설정이 이 에이전트를 허용하지 않습니다(<항목>) — 러너 머신의 설정을 확인하세요」 + 「다시 실행」 카드가 남는다. 정본: 설계 `docs/superpowers/specs/2026-10-25-runner-generalization-design.md`·`docs/superpowers/specs/2026-09-27-claude-runner-design.md`, 문장은 `packages/shared/src/runner/prompt.ts`(`buildChannelRulesAppend`·`buildTurnFacts`·`renderRunnerPrompt`), 도구는 `packages/claude-runner/src/post-tool.ts`.
 
 ### 받는 것 — 세 자리
 

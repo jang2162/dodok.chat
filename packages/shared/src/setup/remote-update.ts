@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { IsoDateTime } from "../common";
 
-// 러너·플러그인 원격 업데이트(원격 업데이트 스펙 2026-11-23 U1~U9) — 서버 → 러너 `runner.update`·서버 → 플러그인 `plugin.update` 의
+// 러너·플러그인 원격 업데이트(원격 업데이트 스펙 U1~U9) — 서버 → 러너 `runner.update`·서버 → 플러그인 `plugin.update` 의
 // 응답과, 웹이 러너·Gateway 상세에서 보는 업데이트 상태. 기본 허용이고 그 머신의 로컬 설정 `remoteUpdate: false` 로 끈다(U1)
 
 /** 올릴 판 — 정확한 semver 만. `latest`·범위·`../x`·URL·`file:` 은 받지 않는다(npm 에 넘기는 값이다) */

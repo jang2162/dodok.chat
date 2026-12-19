@@ -4,7 +4,7 @@
 - 날짜: 2026-09-25
 - 대상: 운영 보강 스펙 `docs/superpowers/specs/2026-09-25-ops-hardening-design.md` 「usage 진단 (스파이크)」 절, 어댑터 매퍼 `mapSessionMessage`(`packages/openclaw-adapter/src/gateway/events.ts`), shared `RunUsage`
 - 잰 환경: dev Gateway `OpenClaw 2026.9.5 (ec9c1a1)`(스크래치 설치 — `docs/guides/live-smoke.md` 「전제」), 에이전트 `dev` = `anthropic/claude-opus-5` + claude-cli, Claude Code CLI `2.1.282`
-- 근거 원장(git 제외): `.superpowers/sdd/2026-09-25-ops-hardening/o3-t7-report.md`
+- 근거: 이 문서의 실측 절. 측정 원자료는 커밋하지 않았다
 
 ## 1. 맥락
 

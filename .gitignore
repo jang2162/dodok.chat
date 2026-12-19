@@ -67,6 +67,7 @@ dist/
 /.ruler/github-release/macos/99-reference.md
 /.ruler/github-release/macos/tauri/99-reference.md
 /.ruler/github-release/npm/99-reference.md
+/.ruler/github-release/override.md
 /.ruler/guideline.md
 /.ruler/mise/99-reference.md
 /.ruler/oxc/01-formatting.md

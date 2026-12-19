@@ -88,6 +88,28 @@ function accepts(header: string | undefined, name: string): boolean {
   });
 }
 
+/** 루트가 바깥 에이전트에게 안내서를 가리키는 머리 — 웹 index.html 의 `<link rel="alternate">` 와 같은 것 */
+export const LLMS_LINK = '</llms.txt>; rel="alternate"; type="text/markdown"';
+
+/**
+ * 루트(`/`)의 Accept 가 HTML 보다 마크다운·글을 원하는가 — 에이전트의 웹 읽기 도구는 `text/markdown, text/html, *\/*` 를 보내고
+ * 브라우저는 text/html 을 맨 앞에 둔다. q 가 같으면 먼저 적힌 쪽이고, 와일드카드는 HTML 로 센다(`*\/*` 뿐이면 HTML)
+ */
+export function prefersText(accept: string | undefined): boolean {
+  const ranges = (accept ?? "").split(",").map((part, at) => {
+    const [type = "", ...params] = part.split(";").map((p) => p.trim().toLowerCase());
+    const q = Number(params.find((p) => p.startsWith("q="))?.slice(2) ?? 1);
+    return { type, at, q: Number.isFinite(q) ? q : 0 };
+  });
+  const best = (types: string[]) =>
+    ranges.filter((r) => types.includes(r.type) && r.q > 0).sort((a, b) => b.q - a.q || a.at - b.at)[0];
+  const text = best(["text/markdown", "text/plain"]);
+  if (!text) return false;
+  const exact = ranges.find((r) => r.type === "text/html");
+  const html = exact ? best(["text/html"]) : best(["text/*", "*/*"]);
+  return !html || text.q > html.q || (text.q === html.q && text.at < html.at);
+}
+
 function statFile(path: string): Stats | null {
   try {
     const s = statSync(path);
@@ -99,7 +121,13 @@ function statFile(path: string): Stats | null {
 
 export function registerWebStatic(
   fastify: FastifyInstance,
-  opts: { webDir: string | undefined; httpsOrigin: boolean; logger: Logger },
+  opts: {
+    webDir: string | undefined;
+    httpsOrigin: boolean;
+    logger: Logger;
+    /** `GET /llms.txt` 와 같은 본문 — 이 라우트를 붙일 때는 아직 없어 요청 때 읽는다 */
+    llmsTxt: () => string;
+  },
 ): { enabled: boolean } {
   // 개발(pnpm -F @dodok/server dev)은 Vite 가 웹을 낸다 — 정적 서빙도 헤더도 지금처럼 없다
   if (!opts.webDir) return { enabled: false };
@@ -164,7 +192,10 @@ export function registerWebStatic(
     const etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}${encoding ? `-${encoding}` : ""}"`;
     reply.header("cache-control", cacheControl).header("etag", etag);
     reply.header("last-modified", stat.mtime.toUTCString());
-    if (hasVariant) reply.header("vary", "Accept-Encoding");
+    if (hasVariant) {
+      const vary = reply.getHeader("vary");
+      reply.header("vary", vary ? `${String(vary)}, Accept-Encoding` : "Accept-Encoding");
+    }
     if (request.headers["if-none-match"] === etag) return reply.status(304).send();
     reply.header("content-type", MIME[extname(path).toLowerCase()] ?? "application/octet-stream");
     if (encoding) reply.header("content-encoding", encoding);
@@ -182,6 +213,14 @@ export function registerWebStatic(
       decoded = null;
     }
     if (isBackendPath(decoded ?? pathname)) return reply.callNotFound();
+    if (pathname === "/") {
+      reply.header("link", LLMS_LINK).header("vary", "Accept");
+      if (prefersText(request.headers.accept))
+        return reply
+          .header("cache-control", NO_CACHE)
+          .header("content-type", "text/plain; charset=utf-8")
+          .send(opts.llmsTxt());
+    }
     const asset = (decoded ?? pathname).toLowerCase().startsWith("/assets/");
     const file = decoded === null ? null : resolveFile(decoded);
     if (file) return sendFile(request, reply, file, asset ? IMMUTABLE : NO_CACHE);

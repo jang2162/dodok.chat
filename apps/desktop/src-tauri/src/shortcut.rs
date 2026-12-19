@@ -1,6 +1,6 @@
 //! The app's own settings (`settings.json` in the app config directory, beside `server.json`):
 //! the global shortcut that brings the window forward from any app, and starting at login hidden
-//! in the tray (spec 6.5). The bundled screen changes them (`?settings=1`, the tray's 「앱 설정…」).
+//! in the tray (spec 6.5), and whether the app looks for updates by itself. The bundled screen changes them (`?settings=1`, the tray's 「앱 설정…」).
 
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -24,6 +24,10 @@ pub const DEFAULT_SHORTCUT: &str = if cfg!(target_os = "macos") {
 
 const FILE: &str = "settings.json";
 
+fn on() -> bool {
+    true
+}
+
 fn default_shortcut() -> Option<String> {
     Some(DEFAULT_SHORTCUT.to_string())
 }
@@ -37,6 +41,10 @@ pub struct Settings {
     /// `None`: never decided — the first run of a release build turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autostart: Option<bool>,
+    /// The quiet check after launch (src/tray.rs `start_update_check`). The tray's
+    /// 「업데이트 확인…」 works either way.
+    #[serde(default = "on")]
+    pub update_check: bool,
 }
 
 impl Default for Settings {
@@ -44,6 +52,7 @@ impl Default for Settings {
         Self {
             shortcut: default_shortcut(),
             autostart: None,
+            update_check: true,
         }
     }
 }
@@ -55,6 +64,7 @@ pub struct SettingsView {
     pub shortcut: Option<String>,
     pub default_shortcut: String,
     pub autostart: bool,
+    pub update_check: bool,
 }
 
 /// The settings in `text` (the file's contents); defaults for a missing or broken file.
@@ -179,10 +189,12 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) {
 /// The settings as the bundled screen shows them. Autostart is read from the system: the person
 /// may have removed the login item there.
 pub fn view<R: Runtime>(app: &AppHandle<R>) -> SettingsView {
+    let settings = load(app);
     SettingsView {
-        shortcut: load(app).shortcut,
+        shortcut: settings.shortcut,
         default_shortcut: DEFAULT_SHORTCUT.to_string(),
         autostart: autostart_enabled(app),
+        update_check: settings.update_check,
     }
 }
 
@@ -192,6 +204,7 @@ pub fn update<R: Runtime>(
     app: &AppHandle<R>,
     shortcut: Option<String>,
     autostart: bool,
+    update_check: bool,
 ) -> Result<SettingsView, String> {
     let shortcut = shortcut
         .map(|s| s.trim().to_string())
@@ -209,6 +222,7 @@ pub fn update<R: Runtime>(
     }
     settings.shortcut = shortcut;
     settings.autostart = Some(autostart);
+    settings.update_check = update_check;
     save(app, &settings).map_err(|e| format!("설정을 저장하지 못했어요 — {e}"))?;
     Ok(view(app))
 }
@@ -239,6 +253,16 @@ mod tests {
         assert_eq!(custom.shortcut.as_deref(), Some("Alt+Space"));
         let round = serde_json::to_string(&off).unwrap();
         assert_eq!(parse(Some(&round)), off);
+    }
+
+    #[test]
+    fn update_check_is_on_until_turned_off() {
+        assert!(Settings::default().update_check);
+        // A file from before this setting.
+        assert!(parse(Some(r#"{"shortcut":null,"autostart":false}"#)).update_check);
+        let off = parse(Some(r#"{"updateCheck":false}"#));
+        assert!(!off.update_check);
+        assert!(!parse(Some(&serde_json::to_string(&off).unwrap())).update_check);
     }
 
     #[test]
