@@ -14,11 +14,15 @@ import {
 } from "react";
 import { type QueryObserverResult, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
-import { useMe } from "@/api/queries";
+import { useCachedMe, useMe } from "@/api/queries";
+import { ApprovalBar } from "@/features/approvals/ApprovalBar";
 import { ApprovalCard } from "@/features/approvals/ApprovalCard";
 import { useChannelArchived } from "@/features/channels/archived";
+import { approvalInView, findApprovalCard, useOffscreenApprovals } from "@/features/approvals/approvalInView";
 import { selectChannelApprovals, useApprovalStore } from "@/features/approvals/approvalStore";
+import { canDecideApproval } from "@/features/approvals/decider";
 import { placeApprovals } from "@/features/approvals/placeApprovals";
+import { useDmView } from "@/features/dms/context";
 import { useReadAtEnd } from "@/features/reads/readSender";
 import { useUnread } from "@/features/reads/useUnread";
 import { BubbleOrigin } from "@/features/runs/BubbleOrigin";
@@ -348,6 +352,19 @@ function ChannelMessages({
   const awaitToEnd = useRef(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  // 작성기 위 알림 줄 — 내가 결정할 수 있는 대기 승인 가운데 카드가 화면 밖인 것. 판정은 카드의 단추와 같다(`ApprovalCard`)
+  const cachedMe = useCachedMe();
+  const dmChannel = useDmView()?.channel;
+  const decidable = useMemo(
+    () => approvalFacts.filter((a) => a.status === "pending" && canDecideApproval(a, cachedMe, dmChannel)),
+    [approvalFacts, cachedMe, dmChannel],
+  );
+  const decidableIds = useMemo(() => decidable.map((a) => a.id), [decidable]);
+  const { offscreen, measure: measureApprovals } = useOffscreenApprovals(scrollRef, decidableIds);
+  const barApprovals = useMemo(
+    () => decidable.filter((a) => offscreen.includes(a.id)),
+    [decidable, offscreen],
+  );
   // 결과로 가기로 받은 떨어진 창(timeline.ts `Timeline` 의 `hasNewer`)
   const hasNewer = timeline?.hasNewer === true;
   const getItemKey = useCallback((i: number) => rows[i]?.key ?? i, [rows]);
@@ -431,6 +448,48 @@ function ChannelMessages({
     bundles,
     bundled.byMessage,
   );
+  /** 알림 줄의 「보기」로 가는 중인 승인 — 그 카드가 그려져 화면에 들 때까지 아래 효과가 이어 간다 */
+  const [goingTo, setGoingTo] = useState<string>();
+  const toApproval = useCallback(
+    (approvalId: string) => {
+      const lane = [...places.byLane].find(([, list]) => list.some((a) => a.id === approvalId))?.[0];
+      const rootId = lane === undefined ? undefined : bundledRef.current.byRun.get(lane);
+      const index = rowsRef.current.findIndex((r) => {
+        if (r.kind === "approval") return r.approvalId === approvalId;
+        if (r.kind === "bundle") return r.rootId === rootId;
+        return (r.kind === "bubble" || r.kind === "message") && r.approvalIds.includes(approvalId);
+      });
+      if (index < 0) return;
+      arrive(index);
+      setGoingTo(approvalId);
+    },
+    [arrive, places],
+  );
+  useEffect(() => {
+    const el = scrollRef.current;
+    const win = el?.ownerDocument.defaultView;
+    if (goingTo === undefined || !el || !win) return;
+    const until = win.performance.now() + HIGHLIGHT_MS;
+    let raf = 0;
+    const tick = () => {
+      const card = findApprovalCard(el, goingTo);
+      const inView = () =>
+        card !== null && approvalInView(card.getBoundingClientRect(), el.getBoundingClientRect());
+      if (card && card === el.ownerDocument.activeElement && inView()) return setGoingTo(undefined);
+      if (card) {
+        // 화면보다 긴 카드는 단추가 있는 아래 끝을 보인다
+        const tall = card.getBoundingClientRect().height > el.clientHeight;
+        card.scrollIntoView({ block: tall ? "end" : "nearest" });
+        card.focus({ preventScroll: true });
+        // 행 가운데를 겨누던 것을 여기서 놓는다 — 남겨 두면 알림 줄이 사라져 영역이 커지는 순간 다시 행 가운데로 끌고 간다
+        virtualizer.scrollToOffset(el.scrollTop);
+      }
+      if (win.performance.now() > until) setGoingTo(undefined);
+      else raf = win.requestAnimationFrame(tick);
+    };
+    raf = win.requestAnimationFrame(tick);
+    return () => win.cancelAnimationFrame(raf);
+  }, [goingTo, virtualizer]);
   const highlighted = jump.highlighted;
   const bundleView = useMemo(
     (): BundleView => ({
@@ -772,13 +831,27 @@ function ChannelMessages({
   // 반영은 한 프레임 미룬다 — ResizeObserver 콜백 안에서 배치를 또 바꾸면 「loop completed with undelivered notifications」 가 난다
   // 타임라인을 받기 전(과 처음 안 읽은 곳을 묻는 동안)에는 스크롤 영역 대신 자리표시를 그린다 — 붙을 때 다시 건다
   const mounted = timeline !== undefined && !probing;
+  // 알림 줄이 뜨고 지는 것도 영역의 크기를 바꾼다. 끝에서 조금 올린 사람(`STICK_PX` 안)을 그 까닭으로 끝에 다시 붙이면 카드가 보여 줄이
+  // 사라지고, 다시 올리면 또 뜬다 — 그때는 끝에 딱 붙어 있던 때만 다시 붙인다
+  const barShown = barApprovals.length > 0;
+  const barToggled = useRef(false);
+  const lastGap = useRef(0);
+  const prevBarShown = useRef(barShown);
+  useLayoutEffect(() => {
+    if (prevBarShown.current === barShown) return;
+    prevBarShown.current = barShown;
+    barToggled.current = true;
+  }, [barShown]);
   useEffect(() => {
     const el = scrollRef.current;
     const win = el?.ownerDocument.defaultView;
     if (!mounted || !el || !win) return;
     let raf = 0;
     const observer = new win.ResizeObserver(() => {
-      if (!stuckRef.current) return;
+      measureApprovals();
+      const byBar = barToggled.current;
+      barToggled.current = false;
+      if (!stuckRef.current || (byBar && lastGap.current > 1)) return;
       win.cancelAnimationFrame(raf);
       raf = win.requestAnimationFrame(() => {
         if (!stuckRef.current) return;
@@ -791,7 +864,7 @@ function ChannelMessages({
       win.cancelAnimationFrame(raf);
       observer.disconnect();
     };
-  }, [mounted, virtualizer]);
+  }, [mounted, virtualizer, measureApprovals]);
 
   // 떨어진 창의 아래 끝은 목록의 끝이 아니다 — 붙어 있지 않은 것으로 둬 새 행을 따라가지 않는다(아래로 이어 받기가 연달아 돌지 않게).
   // 이어 받기를 기다리는 동안의 끝도 아직 끝이 아니다 — 다 받으면 `finishAwait` 가 잰다
@@ -799,6 +872,8 @@ function ChannelMessages({
     const el = scrollRef.current;
     if (!el) return;
     const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    lastGap.current = fromBottom;
+    measureApprovals();
     setStuck(fromBottom <= STICK_PX && !hasNewer && awaitRef.current === undefined);
     older.onScrollTop(el.scrollTop);
     newer.onScrollBottom(fromBottom);
@@ -832,7 +907,7 @@ function ChannelMessages({
     const id = focusedApproval.current;
     if (!el || id === undefined || el.ownerDocument.activeElement !== el.ownerDocument.body) return;
     focusedApproval.current = undefined;
-    const card = el.querySelector(`[data-approval-id="${id}"]`);
+    const card = findApprovalCard(el, id);
     (card?.querySelector<HTMLElement>('[data-slot="approval-outcome"]') ?? el).focus({ preventScroll: true });
   }, [rows]);
 
@@ -884,113 +959,120 @@ function ChannelMessages({
   if (!timeline || probing) return <Skeleton />;
   const items = virtualizer.getVirtualItems();
   return (
-    <div data-slot="messages" className="relative flex min-h-0 flex-1 flex-col">
-      {older.loading && (
-        <p
-          role="status"
-          className="absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
-        >
-          이전 메시지를 불러오는 중…
-        </p>
-      )}
-      {showBanner && (
-        <div
-          className={cn("absolute inset-x-0 z-10 flex justify-center", older.loading ? "top-11" : "top-2")}
-        >
-          <Button
-            size="sm"
-            variant="secondary"
-            className="rounded-full shadow-md"
-            onClick={() => void toFirstUnread()}
+    <div data-slot="messages" className="flex min-h-0 flex-1 flex-col">
+      {/* 칩·배너는 이 상자 안에 떠 있다 — 알림 줄은 밖(아래)이라 서로 겹치지 않는다 */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {older.loading && (
+          <p
+            role="status"
+            className="absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
           >
-            안 읽은 메시지가 더 있어요 · 처음 안 읽은 곳으로
-          </Button>
-        </div>
-      )}
-      <div
-        ref={scrollRef}
-        data-scroller
-        role="region"
-        aria-label={threadRootId === undefined ? "메시지" : "스레드 메시지"}
-        tabIndex={0}
-        onScroll={onScroll}
-        onFocus={onFocusCapture}
-        onBlur={onBlurCapture}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-          {items.map((v) => {
-            const row = rows[v.index];
-            if (!row) return null;
-            // 결과로 가기가 도착한 메시지 — 색이 옅어지며 풀린다. 움직임을 줄이는 설정이면 색만 바뀐다
-            const lit = row.kind === "message" && row.message.id === jump.highlighted;
-            return (
-              <div
-                key={v.key}
-                data-index={v.index}
-                data-highlighted={lit || undefined}
-                tabIndex={landed !== undefined && rowHolds(row, landed, bundled.byMessage) ? -1 : undefined}
-                ref={virtualizer.measureElement}
-                className={cn(
-                  "absolute top-0 left-0 w-full transition-colors duration-700 motion-reduce:transition-none",
-                  lit && "bg-highlight/35",
-                )}
-                style={{ transform: `translateY(${v.start}px)` }}
-              >
-                <MessageErrorBoundary resetKey={resetKeyOf(row)}>
-                  <RowView
-                    row={row}
-                    channelId={channelId}
-                    inThread={threadRootId !== undefined}
-                    bubble={
-                      row.kind === "bubble" ? bubbles?.(row.runId, bubbleSlots.get(row.runId)) : undefined
-                    }
-                    bundleView={row.kind === "bundle" ? bundleView : undefined}
-                  />
-                </MessageErrorBoundary>
-              </div>
-            );
-          })}
-        </div>
-        {rows.length === 0 && (
-          <p className="p-6 text-center text-sm text-muted-foreground">
-            {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
-            {archived ? "메시지가 없습니다." : (emptyText ?? "아직 메시지가 없습니다.")}
+            이전 메시지를 불러오는 중…
           </p>
         )}
-      </div>
-      {newer.loading && (
-        <p
-          role="status"
-          className="absolute inset-x-0 bottom-14 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
-        >
-          다음 메시지를 불러오는 중…
-        </p>
-      )}
-      <div aria-live="polite" className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-        {hasNewer ? (
-          <Button
-            size="sm"
-            className="pointer-events-auto rounded-full shadow-md"
-            onClick={() => void toLatest()}
+        {showBanner && (
+          <div
+            className={cn("absolute inset-x-0 z-10 flex justify-center", older.loading ? "top-11" : "top-2")}
           >
-            최신 메시지로
-            <ArrowDownIcon aria-hidden />
-          </Button>
-        ) : arrival ? (
-          <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toArrival}>
-            @{arrivalHandle} 답 도착 — 보기
-            {arrival.below ? <ArrowDownIcon aria-hidden /> : <ArrowUpIcon aria-hidden />}
-          </Button>
-        ) : (
-          unseen > 0 && (
-            <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toEnd}>
-              새 메시지 {unseen}개
+            <Button
+              size="sm"
+              variant="secondary"
+              className="rounded-full shadow-md"
+              onClick={() => void toFirstUnread()}
+            >
+              안 읽은 메시지가 더 있어요 · 처음 안 읽은 곳으로
+            </Button>
+          </div>
+        )}
+        <div
+          ref={scrollRef}
+          data-scroller
+          role="region"
+          aria-label={threadRootId === undefined ? "메시지" : "스레드 메시지"}
+          tabIndex={0}
+          onScroll={onScroll}
+          onFocus={onFocusCapture}
+          onBlur={onBlurCapture}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+            {items.map((v) => {
+              const row = rows[v.index];
+              if (!row) return null;
+              // 결과로 가기가 도착한 메시지 — 색이 옅어지며 풀린다. 움직임을 줄이는 설정이면 색만 바뀐다
+              const lit = row.kind === "message" && row.message.id === jump.highlighted;
+              return (
+                <div
+                  key={v.key}
+                  data-index={v.index}
+                  data-highlighted={lit || undefined}
+                  tabIndex={landed !== undefined && rowHolds(row, landed, bundled.byMessage) ? -1 : undefined}
+                  ref={virtualizer.measureElement}
+                  className={cn(
+                    "absolute top-0 left-0 w-full transition-colors duration-700 motion-reduce:transition-none",
+                    lit && "bg-highlight/35",
+                  )}
+                  style={{ transform: `translateY(${v.start}px)` }}
+                >
+                  <MessageErrorBoundary resetKey={resetKeyOf(row)}>
+                    <RowView
+                      row={row}
+                      channelId={channelId}
+                      inThread={threadRootId !== undefined}
+                      bubble={
+                        row.kind === "bubble" ? bubbles?.(row.runId, bubbleSlots.get(row.runId)) : undefined
+                      }
+                      bundleView={row.kind === "bundle" ? bundleView : undefined}
+                    />
+                  </MessageErrorBoundary>
+                </div>
+              );
+            })}
+          </div>
+          {rows.length === 0 && (
+            <p className="p-6 text-center text-sm text-muted-foreground">
+              {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
+              {archived ? "메시지가 없습니다." : (emptyText ?? "아직 메시지가 없습니다.")}
+            </p>
+          )}
+        </div>
+        {newer.loading && (
+          <p
+            role="status"
+            className="absolute inset-x-0 bottom-14 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
+          >
+            다음 메시지를 불러오는 중…
+          </p>
+        )}
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+        >
+          {hasNewer ? (
+            <Button
+              size="sm"
+              className="pointer-events-auto rounded-full shadow-md"
+              onClick={() => void toLatest()}
+            >
+              최신 메시지로
               <ArrowDownIcon aria-hidden />
             </Button>
-          )
-        )}
+          ) : arrival ? (
+            <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toArrival}>
+              @{arrivalHandle} 답 도착 — 보기
+              {arrival.below ? <ArrowDownIcon aria-hidden /> : <ArrowUpIcon aria-hidden />}
+            </Button>
+          ) : (
+            unseen > 0 && (
+              <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toEnd}>
+                새 메시지 {unseen}개
+                <ArrowDownIcon aria-hidden />
+              </Button>
+            )
+          )}
+        </div>
       </div>
+      <ApprovalBar approvals={barApprovals} onGo={toApproval} />
     </div>
   );
 }

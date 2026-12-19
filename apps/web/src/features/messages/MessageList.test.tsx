@@ -24,7 +24,7 @@ import {
 import { useRunStore } from "@/features/runs/runStore";
 import { StreamingBubble } from "@/features/runs/StreamingBubble";
 import { useChannelBubbles } from "@/features/runs/useChannelBubbles";
-import { authorsClient, DEV, renderWithClient } from "../../../test/messages";
+import { authorsClient, DEV, ME_USER, renderWithClient } from "../../../test/messages";
 import { remeasureRows, setViewportHeight, stubScrollLayout } from "../../../test/scrollLayout";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { ReadSenderContext } from "@/features/reads/readSender";
@@ -698,6 +698,154 @@ describe("MessageList 승인 카드", () => {
     // 이 채널의 승인이면 행이 는다
     act(() => useApprovalStore.getState().apply(approval({ id: APPROVAL })));
     await waitFor(() => expect(rows()).toBe(4));
+  });
+});
+
+describe("MessageList 승인 알림 줄", () => {
+  const FIN = uid(12);
+  const FIN_AGENT = { ...DEV, id: FIN, handle: "fin", name: "Fin", providerAgentId: "fin" };
+  const [RA, RB] = [uid(301), uid(302)];
+  const bar = () => screen.queryByRole("button", { name: "보기" });
+  const card = () => screen.getByRole("group", { name: /^승인 요청/ });
+  const waiting = (over: Parameters<typeof approval>[0] = {}) =>
+    approval({ expiresAt: new Date(Date.now() + 600_000).toISOString(), ...over });
+
+  beforeEach(() => {
+    useApprovalStore.getState().reset();
+    useRunStore.getState().reset();
+    useBundleExpansion.getState().reset();
+    // jsdom 은 배치가 없다 — 행의 translateY 와 스크롤 위치로 카드의 자리를 낸다(카드는 행을 꽉 채운 것으로)
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const rect = (top: number, height: number) => DOMRect.fromRect({ y: top, width: 800, height });
+      if (this.hasAttribute("data-scroller")) return rect(0, (this as HTMLElement).clientHeight);
+      const row = this.closest<HTMLElement>("[data-index]");
+      if (!row) return rect(0, 0);
+      const start = Number(/translateY\(([\d.]+)px\)/.exec(row.style.transform)?.[1] ?? 0);
+      return rect(start - (row.closest<HTMLElement>("[data-scroller]")?.scrollTop ?? 0), ROW);
+    });
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    useApprovalStore.getState().reset();
+    useRunStore.getState().reset();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it("카드가 화면 안이면 없고, 위로 올려 그려지지 않는 행이 되면 뜬다 — 「보기」는 카드로 가서 초점", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const { scrollTo, atEnd, scroller } = setup(timelineOf(range(1, 60)));
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    await waitFor(() => expect(atEnd()).toBe(true));
+    expect(bar()).toBeNull();
+
+    await scrollTo(0);
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+    expect(screen.queryByRole("group", { name: /^승인 요청/ })).toBeNull();
+    expect(await screen.findByText("@dev 승인 대기")).toBeInTheDocument();
+    // 스크롤 영역 밖(아래) — 「최신 메시지로」 같은 칩과 겹치지 않게 흐름 안에 선다
+    expect(scroller()).not.toContainElement(bar());
+
+    await userEvent.click(bar() as HTMLElement);
+    await waitFor(() => expect(document.activeElement).toBe(card()));
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+    await waitFor(() => expect(bar()).toBeNull());
+  });
+
+  it("목록 맨 위 쪽 카드가 화면 밖이어도 뜨고, 확정되면 사라진다", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const { scrollTo } = setup(timelineOf(range(1, 60)));
+    await scrollTo(0);
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+    act(() =>
+      useApprovalStore
+        .getState()
+        .apply(waiting({ status: "denied", decision: "deny", decidedAt: new Date().toISOString() })),
+    );
+    await waitFor(() => expect(bar()).toBeNull());
+  });
+
+  it("결정할 수 없는 member 에게는 없다", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const qc = authorsClient();
+    qc.setQueryData(qk.me, { ...ME_USER, role: "member" });
+    subscribedWith(qc, qk.timeline(CH, CH), timelineOf(range(1, 60)));
+    const { container } = renderWithClient(
+      <MessageList channelId={CH} conversationId={CH} initialRect={RECT} />,
+      qc,
+    );
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+    await act(async () => {
+      el.dispatchEvent(new Event("wheel"));
+      el.scrollTop = 0;
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(screen.queryByRole("group", { name: /^승인 요청/ })).toBeNull();
+    expect(bar()).toBeNull();
+  });
+
+  it("묶음 줄 안의 카드로도 간다", async () => {
+    const root = msg(1, { bodyMd: "@dev @fin 봐줘" });
+    const answer = (seq: number, agentId: string, runId: string) =>
+      msg(seq, {
+        authorType: "agent",
+        authorId: agentId,
+        runId,
+        runRoot: { runId, agentId, rootMessageId: root.id, triggerMessageId: root.id },
+      });
+    act(() => useApprovalStore.getState().apply(waiting({ runId: RB, agentId: FIN })));
+    const qc = authorsClient([DEV, FIN_AGENT]);
+    subscribedWith(
+      qc,
+      qk.timeline(CH, CH),
+      timelineOf([root, answer(2, AGENT, RA), answer(3, FIN, RB), ...range(4, 60)]),
+    );
+    const { container } = renderWithClient(
+      <MessageList channelId={CH} conversationId={CH} initialRect={RECT} />,
+      qc,
+    );
+    // 묶음은 맨 위, 목록은 끝에서 열린다
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+    expect(await screen.findByText("@fin 승인 대기")).toBeInTheDocument();
+    await userEvent.click(bar() as HTMLElement);
+    await waitFor(() => expect(document.activeElement).toBe(card()));
+    expect(container.querySelector(`[data-run-id="${RB}"]`)).toContainElement(card());
+    await waitFor(() => expect(bar()).toBeNull());
+  });
+
+  it("스레드 화면은 그 스레드의 승인만 센다 — 세션 화면은 스레드의 것을 세지 않는다", async () => {
+    const root = msg(1, { bodyMd: "루트" });
+    act(() => {
+      useRunStore
+        .getState()
+        .applyState(runState({ id: RB, status: "awaiting_approval", threadRootId: root.id }));
+      const { apply } = useApprovalStore.getState();
+      apply(waiting());
+      apply(waiting({ id: APPROVAL2, runId: RB, agentId: FIN }));
+    });
+    const qc = authorsClient([DEV, FIN_AGENT]);
+    const replies = range(2, 60, { threadRootId: root.id });
+    subscribedWith(qc, qk.thread(CH, CH, root.id), timelineOf([root, ...replies]));
+    subscribedWith(qc, qk.timeline(CH, CH), timelineOf([root, ...range(61, 120)]));
+    const toTop = async (container: HTMLElement) => {
+      await waitFor(() => expect(card()).toBeInTheDocument());
+      const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+      await act(async () => {
+        el.dispatchEvent(new Event("wheel"));
+        el.scrollTop = 0;
+        await new Promise((r) => setTimeout(r, 10));
+      });
+    };
+    const thread = renderWithClient(
+      <MessageList channelId={CH} conversationId={CH} threadRootId={root.id} initialRect={RECT} />,
+      qc,
+    );
+    await toTop(thread.container);
+    expect(await screen.findByText("@fin 승인 대기")).toBeInTheDocument();
+    thread.unmount();
+    const main = renderWithClient(<MessageList channelId={CH} conversationId={CH} initialRect={RECT} />, qc);
+    await toTop(main.container);
+    expect(await screen.findByText("@dev 승인 대기")).toBeInTheDocument();
   });
 });
 

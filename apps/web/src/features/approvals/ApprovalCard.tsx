@@ -204,8 +204,10 @@ export function ApprovalCard({
         data-approval-id={approval.id}
         data-status={approval.status}
         role="group"
+        // 작성기 위 알림 줄의 「보기」가 초점을 주는 자리(탭 차례에는 안 든다)
+        tabIndex={-1}
         aria-label={`승인 요청 — ${approval.title}`}
-        className="relative w-full max-w-[min(100%,40rem)] overflow-hidden rounded-md border bg-background text-sm"
+        className="relative w-full max-w-[min(100%,40rem)] overflow-hidden rounded-md border bg-background text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", bar)} />
         <div className="space-y-2 py-2.5 pr-3 pl-4">

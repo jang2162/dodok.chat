@@ -18,9 +18,10 @@ export function BubbleOrigin({ message, onJump }: { message: Message; onJump(id:
       aria-label="부른 글로 가기"
       title={text}
       onClick={() => onJump(message.id)}
-      className="block max-w-full truncate rounded-xs text-left text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      // 폰에서는 누르는 자리를 44px 로 — 늘어난 몫은 글만 있는 위아래 줄에 겹쳐 버블이 벌어지지 않게 한다
+      className="flex max-w-full items-center rounded-xs text-left text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none max-md:-my-2 max-md:min-h-11"
     >
-      {text}
+      <span className="truncate">{text}</span>
     </button>
   );
 }
