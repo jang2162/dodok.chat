@@ -87,50 +87,57 @@ const inDm = (view: DmView, ui: ReactElement) => (
   <DmViewContext.Provider value={view}>{ui}</DmViewContext.Provider>
 );
 
+/** 권한과 상관없이 늘 맨 위에 있는 둘 */
+const COPY = ["글 복사", "링크 복사"];
+
 describe("메뉴 — 권한 표시", () => {
-  it("내 글에는 수정·삭제", async () => {
+  it("내 글에는 글 복사·링크 복사·수정·삭제 순서", async () => {
     renderWithClient(<MessageItem message={msg(1)} head />, client());
-    expect(await menuItems()).toEqual(["수정", "삭제"]);
+    expect(await menuItems()).toEqual([...COPY, "수정", "삭제"]);
   });
 
-  it("member 는 남의 글에 메뉴가 없다", () => {
+  it("member 의 남의 글(사람·에이전트) 메뉴는 복사 둘뿐이다", async () => {
     const qc = client();
     asMember(qc);
-    renderWithClient(<MessageItem message={msg(1)} head />, qc);
-    expect(menuButton()).toBeNull();
+    const view = renderWithClient(<MessageItem message={msg(1)} head />, qc);
+    expect(await menuItems()).toEqual(COPY);
+    view.rerender(
+      <MessageItem message={msg(2, { authorType: "agent", authorId: AGENT, runId: uid(101) })} head />,
+    );
+    expect(await menuItems()).toEqual(COPY);
   });
 
   it("owner·admin 은 일반 채널의 남의 사람 글·에이전트 글에 삭제만", async () => {
     const view = renderWithClient(<MessageItem message={msg(1, { authorId: MIA })} head />, client());
-    expect(await menuItems()).toEqual(["삭제"]);
+    expect(await menuItems()).toEqual([...COPY, "삭제"]);
     view.rerender(
       <MessageItem message={msg(2, { authorType: "agent", authorId: AGENT, runId: uid(101) })} head />,
     );
-    expect(await menuItems()).toEqual(["삭제"]);
+    expect(await menuItems()).toEqual([...COPY, "삭제"]);
   });
 
-  it("사람 DM·그룹 DM(direct)에서는 owner 도 남의 글에 메뉴가 없다 — 내 글은 수정·삭제", async () => {
+  it("사람 DM·그룹 DM(direct)에서는 owner 도 남의 글에 복사 둘뿐이다 — 내 글은 수정·삭제", async () => {
     const direct = dmView("direct", channelOf(CH, { kind: "direct" }));
     const view = renderWithClient(
       inDm(direct, <MessageItem message={msg(1, { authorId: MIA })} head />),
       client(),
     );
-    expect(menuButton()).toBeNull();
+    expect(await menuItems()).toEqual(COPY);
     view.rerender(inDm(direct, <MessageItem message={msg(2)} head />));
-    expect(await menuItems()).toEqual(["수정", "삭제"]);
+    expect(await menuItems()).toEqual([...COPY, "수정", "삭제"]);
   });
 
-  it("에이전트 DM 의 주인은 에이전트 글을 지울 수 있다 — 주인이 아니면 없다", async () => {
+  it("에이전트 DM 의 주인은 에이전트 글을 지울 수 있다 — 주인이 아니면 복사 둘뿐이다", async () => {
     const agentMsg = msg(1, { authorType: "agent", authorId: AGENT, runId: uid(101) });
     const qc = client();
     const mine = dmView("dm", dmChannelOf(CH, USER, AGENT));
     const view = renderWithClient(inDm(mine, <MessageItem message={agentMsg} head />), qc);
-    expect(await menuItems()).toEqual(["삭제"]);
+    expect(await menuItems()).toEqual([...COPY, "삭제"]);
     view.rerender(inDm(dmView("dm", dmChannelOf(CH, MIA, AGENT)), <MessageItem message={agentMsg} head />));
-    expect(menuButton()).toBeNull();
+    expect(await menuItems()).toEqual(COPY);
   });
 
-  it("카드·시스템·자동화·위임 글(서브세션 앵커 포함)에는 메뉴가 없다", () => {
+  it("카드·자동화·위임 글(서브세션 앵커 포함)은 복사 둘뿐이고, 시스템 글에는 메뉴가 없다", async () => {
     const view = renderWithClient(
       <MessageItem
         message={msg(1, {
@@ -145,9 +152,8 @@ describe("메뉴 — 권한 표시", () => {
       />,
       client(),
     );
-    expect(menuButton()).toBeNull();
+    expect(await menuItems()).toEqual(COPY);
     for (const m of [
-      msg(2, { kind: "system", authorType: "system", authorId: undefined, systemMeta: { kind: "info" } }),
       msg(3, { authorType: "automation", authorId: uid(77) }),
       msg(4, {
         authorType: "agent",
@@ -161,18 +167,42 @@ describe("메뉴 — 권한 표시", () => {
       }),
     ]) {
       view.rerender(<MessageItem message={m} head />);
-      expect(menuButton()).toBeNull();
+      expect(await menuItems()).toEqual(COPY);
     }
+    view.rerender(
+      <MessageItem
+        message={msg(6, {
+          kind: "system",
+          authorType: "system",
+          authorId: undefined,
+          systemMeta: { kind: "info" },
+        })}
+        head
+      />,
+    );
+    expect(menuButton()).toBeNull();
   });
 
-  it("보관한 채널에서는 내 글에도 메뉴가 없다", () => {
-    renderWithClient(
+  it("보관한 채널과 읽기 전용 DM 에서는 내 글도 복사 둘뿐이다", async () => {
+    const view = renderWithClient(
       <ChannelArchivedContext.Provider value>
         <MessageItem message={msg(1)} head />
       </ChannelArchivedContext.Provider>,
       client(),
     );
-    expect(menuButton()).toBeNull();
+    expect(await menuItems()).toEqual(COPY);
+    view.rerender(
+      inDm(
+        { ...dmView("dm", dmChannelOf(CH, USER, AGENT)), readOnly: "agent_disabled" },
+        <MessageItem message={msg(2)} head />,
+      ),
+    );
+    expect(await menuItems()).toEqual(COPY);
+  });
+
+  it("본문 없는 글(첨부만)에는 「글 복사」가 없다", async () => {
+    renderWithClient(<MessageItem message={msg(1, { bodyMd: "" })} head />, client());
+    expect(await menuItems()).toEqual(["링크 복사", "수정", "삭제"]);
   });
 });
 
@@ -215,12 +245,12 @@ describe("수정", () => {
     expect(screen.getByText("원래 본문")).toBeInTheDocument();
   });
 
-  it("고치는 동안에는 반응·링크·답글 단추가 편집 칸 위에 뜨지 않는다", async () => {
+  it("고치는 동안에는 반응·더보기·답글 단추가 편집 칸 위에 뜨지 않는다", async () => {
     renderLive(msg(1, { bodyMd: "글" }));
-    expect(screen.getByRole("button", { name: "링크 복사" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "반응 추가" })).toBeInTheDocument();
     await user.click(within(await openMenu()).getByRole("menuitem", { name: "수정" }));
     await screen.findByRole("textbox", { name: "메시지 수정" });
-    for (const name of ["반응 추가", "링크 복사", "스레드에서 답하기"]) {
+    for (const name of ["반응 추가", "더보기", "스레드에서 답하기"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
@@ -335,11 +365,11 @@ describe("지운 글 렌더", () => {
   const deleted = (over: Partial<Message> = {}) =>
     msg(1, { bodyMd: "", deletedAt: "2027-01-15T09:00:00.000Z", ...over });
 
-  it("작성자·시각과 흐린 「삭제된 메시지입니다」 — 메뉴·반응·링크·답글 단추 없음", () => {
+  it("작성자·시각과 흐린 「삭제된 메시지입니다」 — 메뉴·반응·답글 단추 없음", () => {
     renderWithClient(<MessageItem message={deleted()} head />, client());
     expect(screen.getByText("삭제된 메시지입니다")).toBeInTheDocument();
     expect(screen.getByText("주인")).toBeInTheDocument();
-    for (const name of ["더보기", "반응 추가", "링크 복사", "스레드에서 답하기"])
+    for (const name of ["더보기", "반응 추가", "스레드에서 답하기"])
       expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("link", { name: "스레드에서 답하기" })).toBeNull();
   });
