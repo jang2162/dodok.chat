@@ -407,7 +407,7 @@ DOM 사실은 이미 확인돼 있다: 확정·만료 안내는 **텍스트를 �
 ### 첨부(Phase 2 ③) — 사람이 볼 것
 
 자동화는 파일 선택을 숨은 `input` 에 파일을 넣는 것으로, 붙여넣기를 페이지 안에서 만든 `ClipboardEvent` 로 대신한다. 칩·사유 문구·「서식 없이 글만」 같은 **코드가 하는 일**은 그것으로 잰다.
-**실제 OS 가 채우는 클립보드·드래그 데이터**는 자동화가 흉내 낼 수 없다 — 아래는 사람이 한 번 본다. `dev:fake` + 웹이면 된다(모델 런 0회, `AGENTS.md` 「명령」 절의 「웹 손 확인」).
+**실제 OS 가 채우는 클립보드·드래그 데이터**는 자동화가 흉내 낼 수 없다 — 아래는 사람이 한 번 본다. `dev:fake` + 웹이면 된다(모델 런 0회, 띄우는 법은 `docs/guides/dev-fake.md`).
 첨부를 많이 올리는 확인은 업로드 레이트리밋(`apps/server/src/modules/ops/limits.ts` 의 `uploadPerMin` 30 — 사용자당 분당)에 걸린다 — 묶음마다 쉰다.
 
 | # | 볼 것 | 어떻게 | 통과 기준 |
@@ -608,7 +608,7 @@ setTimeout(() => { log({ event: "no-user-record-timeout" }); process.exit(0); },
 
 ### 첨부 재기 (Phase 2 ③)
 
-정본 하네스에 세 가지를 더해 첨부 경로를 모델 없이 두드린다(스파이크 `.superpowers/sdd/2026-09-23-phase2-attachments-spike/report.md` 「절차 요지」를 이 문서 모양으로 다시 적은 것). 더 보탤 것은 이 절 끝 ⑤ 에 있다.
+정본 하네스에 세 가지를 더해 첨부 경로를 모델 없이 두드린다. 더 보탤 것은 이 절 끝 ⑤ 에 있다.
 새 번들 설치는 「절차」 절 (b) 대로 한다 — **Gateway 를 먼저 내리고**, 설치 뒤 설치본 sha 가 빌드본과 같은지 본다.
 **① 가짜 CLI 가 받은 이미지를 잰다.** 「가짜 claude CLI 스크립트」의 stdin 처리에서 `log({ event: "stdin-record", … })` 한 줄을 아래로 바꾼다. claude-cli 는 이미지를 base64 블록이 아니라 프롬프트 끝 `@<ws>/.openclaw-cli-images/<sha256>.<ext>` 로 받는다(스파이크 1-7). 그 파일의 크기·권한·앞 8바이트만 적는다 — **base64 본문과 경로는 적지 않는다.**
 
@@ -1011,7 +1011,7 @@ api POST /api/v1/channels/$CH/members '{"memberType":"agent","memberId":"<에이
 하네스·`dev:fake` 가 원리상 못 재는 것이라 다음 모델 런 실연 때 같이 본다(각 줄 끝이 근거 자리).
 
 - 실제 모델로 두 `main` 의 대화가 섞이지 않는지 — `docs/superpowers/reports/2026-10-05-multi-gateway-live-smoke-report.md` 「21.6 사람이 볼 것」.
-- 실제 모델이 반응 블록을 요청이 아니라 사실로 읽는지 — `docs/guides/plan.md` 8장 리액션 줄 「실제 모델이 그 블록을 요청이 아니라 사실로 읽는지는 모른다」.
+- 실제 모델이 반응 블록을 요청이 아니라 사실로 읽는지 — 아직 모른다.
 - 실제 모델이 읽은 글 속 지시를 따르지 않는지, 「결과를 모릅니다」를 받고 같은 요청을 되풀이하지 않는지 — `docs/superpowers/reports/2026-10-13-control-mcp-live-smoke-report.md` 「25.5 사람이 볼 것」.
 - 러너 DM 틀(「주인이 설정 화면에서 정해 둔 설정」)을 모델이 주입으로 읽지 않고 따르는지 — `docs/guides/plan.md` 8장 이월 「러너 DM 틀을 모델이 따르는지 모른다」.
 - 러너 그룹 DM 틀(채널 틀 + 「a group direct message in dodok」 자리, 관리자 문장이 남은 채)을 모델이 어떻게 읽는지, OpenClaw 모델이 그룹 DM 줄을 받고 멘션에만 답하는지 — `docs/guides/plan.md` 8장 이월 「사람 간 DM」 묶음.
