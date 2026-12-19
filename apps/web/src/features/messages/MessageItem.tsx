@@ -268,6 +268,9 @@ function touchGutter(buttons: number): string | undefined {
   return undefined;
 }
 
+/** 본문이 코드 펜스(다이어그램 포함)로 시작하나 */
+const STARTS_WITH_FENCE = /^\s*(```|~~~)/;
+
 /** 동작 줄의 n 번째 버튼(오른쪽부터 0) 자리 — touchGutter 와 같은 간격. 클래스는 Tailwind 가 읽도록 통째로 적는다 */
 const ACTION_SLOT = ["right-3", "right-12", "right-21", "right-30"] as const;
 
@@ -453,6 +456,12 @@ export function MessageItem({
           !head &&
             !editing &&
             touchGutter(Number(replyable) + Number(pickable) + Number(subsessionable) + Number(menuable)),
+          // 마우스 기기에서는 행에 올리면 뜨는 동작 버튼(위 4px + 28px)이 코드 블록 머리의 「코드 복사」를 덮는다 — 그 높이만큼 내린다
+          !head &&
+            !editing &&
+            !deleted &&
+            STARTS_WITH_FENCE.test(message.bodyMd) &&
+            "[@media(hover:hover)]:pt-8",
         )}
       >
         {alsoRootId !== undefined && <AlsoInChannelLink message={message} rootId={alsoRootId} />}

@@ -665,6 +665,24 @@ describe("MessageItem 안의 리액션", () => {
       expect(gutter(container)).toContain("[@media(hover:none)]:pr-16");
     });
 
+    it("마우스 기기 — 코드 블록으로 시작하는 이어진 글은 동작 버튼 줄만큼 위를 비운다(「코드 복사」를 덮지 않게). 글로 시작하거나 머리가 있으면 비우지 않는다", () => {
+      const gutterOf = (bodyMd: string, head = false) => {
+        const { container, unmount } = renderWithClient(
+          <MessageItem message={msg(1, { bodyMd })} head={head} />,
+          authorsClient(undefined, PEOPLE),
+        );
+        const cls = gutter(container);
+        unmount();
+        return cls;
+      };
+      const TOP = "[@media(hover:hover)]:pt-8";
+      expect(gutterOf("```ts\nconst a = 1;\n```")).toContain(TOP);
+      expect(gutterOf("\n~~~mermaid\nflowchart LR\n~~~")).toContain(TOP);
+      expect(gutterOf("설명\n```ts\nconst a = 1;\n```")).not.toContain(TOP);
+      expect(gutterOf("`짧은 코드` 로 시작")).not.toContain(TOP);
+      expect(gutterOf("```ts\nconst a = 1;\n```", true)).not.toContain(TOP);
+    });
+
     it("머리 줄 있는 행은 비우지 않는다", () => {
       const { container } = renderWithClient(
         <MessageItem message={ROOT_MSG} head />,
