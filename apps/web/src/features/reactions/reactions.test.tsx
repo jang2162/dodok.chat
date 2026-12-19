@@ -641,12 +641,12 @@ describe("MessageItem 안의 리액션", () => {
     const gutter = (container: HTMLElement) =>
       container.querySelector("article > div:nth-child(2)")?.className ?? "";
 
-    it("머리 줄 없는 메시지는 본문 칸 오른쪽을 비운다 — 내 글은 네 버튼(스레드 답하기·반응 추가·링크 복사·더보기)이라 pr-33, 보관 채널은 반응 추가·더보기가 없어 pr-16", () => {
+    it("머리 줄 없는 메시지는 본문 칸 오른쪽을 비운다 — 내 글은 세 버튼(스레드 답하기·반응 추가·더보기)이라 pr-24, 보관 채널은 반응 추가가 없어 pr-16", () => {
       const { container, unmount } = renderWithClient(
         <MessageItem message={ROOT_MSG} head={false} />,
         authorsClient(undefined, PEOPLE),
       );
-      expect(gutter(container)).toContain("[@media(hover:none)]:pr-33");
+      expect(gutter(container)).toContain("[@media(hover:none)]:pr-24");
       unmount();
       const archived = renderWithClient(
         <ChannelArchivedContext.Provider value={true}>
@@ -657,12 +657,33 @@ describe("MessageItem 안의 리액션", () => {
       expect(gutter(archived.container)).toContain("[@media(hover:none)]:pr-16");
     });
 
-    it("스레드 패널의 내 글은 반응 추가·링크 복사·더보기 셋이라 pr-24", () => {
+    it("스레드 패널의 내 글은 반응 추가·더보기 둘이라 pr-16", () => {
       const { container } = renderWithClient(
         <MessageItem message={ROOT_MSG} head={false} inThread />,
         authorsClient(undefined, PEOPLE),
       );
-      expect(gutter(container)).toContain("[@media(hover:none)]:pr-24");
+      expect(gutter(container)).toContain("[@media(hover:none)]:pr-16");
+    });
+
+    it("마우스 기기 — 코드 블록으로 시작하는 이어진 글은 동작 버튼 줄만큼 위를 비운다(「코드 복사」를 덮지 않게). 글로 시작하거나 머리가 있으면 비우지 않는다", () => {
+      const gutterOf = (bodyMd: string, head = false) => {
+        const { container, unmount } = renderWithClient(
+          <MessageItem message={msg(1, { bodyMd })} head={head} />,
+          authorsClient(undefined, PEOPLE),
+        );
+        const cls = gutter(container);
+        unmount();
+        return cls;
+      };
+      const TOP = "[@media(hover:hover)]:pt-8";
+      expect(gutterOf("```ts\nconst a = 1;\n```")).toContain(TOP);
+      expect(gutterOf("\n~~~mermaid\nflowchart LR\n~~~")).toContain(TOP);
+      expect(gutterOf("설명\n```ts\nconst a = 1;\n```")).not.toContain(TOP);
+      expect(gutterOf("````md\n```ts\n```\n````")).toContain(TOP);
+      expect(gutterOf("```")).toContain(TOP);
+      expect(gutterOf("`짧은 코드` 로 시작")).not.toContain(TOP);
+      expect(gutterOf("```한 줄 코드``` 뒤에 글")).not.toContain(TOP);
+      expect(gutterOf("```ts\nconst a = 1;\n```", true)).not.toContain(TOP);
     });
 
     it("머리 줄 있는 행은 비우지 않는다", () => {

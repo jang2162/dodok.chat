@@ -1,13 +1,17 @@
 import type { Agent } from "@dodok/shared";
-import { AtSignIcon, SettingsIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { AtSignIcon, MessageSquareIcon, SettingsIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { useMe, useMembers, usePeople } from "@/api/queries";
 import { insertMention, openAgentSettings, useHasComposer } from "@/features/composer/insertMention";
 import { useSessionInvites } from "@/features/conversations/invitedAgents";
+import { canMessagePerson, usePersonDm } from "@/features/directs/usePersonDm";
+import { canOpenDm } from "@/features/dms/queries";
 import { isDeactivated } from "@/features/members/deactivated";
 import { WithPresence } from "@/features/presence/PresenceDot";
+import { useOpenProfile } from "@/features/profile/openProfile";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -34,13 +38,18 @@ type Row = {
   responding?: boolean;
   runner?: boolean;
   invited?: boolean;
+  /** 내가 1:1 을 열 수 있다 */
+  canDm?: boolean;
 };
 
 /**
  * 채널 머리의 참여자 단추(UI 시안 03) — 얼굴 셋(사람 먼저, 그다음 응답 중인 에이전트, 나머지)과 총인원. 누르면 팝오버(좁은 화면은 시트):
- * 검색 칸, 세 갈래(사람 / 에이전트(채널) / 이 세션에만 초대). 행마다 아바타·접속 점·이름·핸들 또는 상태, 「멘션」(나 제외 — 세션 작성기에
- * 넣는다), 러너 에이전트는 「⚙」(작성기의 설정 패널을 그 줄에 초점을 두고 연다), 초대 에이전트는 「세션에서 내보내기」(`canInvite`), 맨
- * 아래 「＋ 에이전트 초대」. 고른 동작은 팝오버가 닫히고 초점 되돌리기를 막은 **뒤에** 부른다 — 작성기·설정 패널·초대 대화상자가 초점을 가져간다
+ * 검색 칸, 세 갈래(사람 / 에이전트(채널) / 이 세션에만 초대), 맨 아래 「＋ 에이전트 초대」.
+ * 행은 아바타·접속 점·이름·핸들 또는 상태가 한 단추로 프로필을 열고(열 수 없는 자리 — 새 세션 창 — 에서는 글자), 오른쪽에 아이콘 단추
+ * DM(열 수 있는 상대만) · 멘션(나 제외 — 세션 작성기에 넣는다) · 설정(러너 에이전트 — 작성기의 설정 패널을 그 줄에 초점을 두고 연다)이
+ * 선다. 쓸 수 없는 단추는 자리만 비워 열을 맞춘다. 초대 에이전트는 맨 끝에 「세션에서 내보내기」(`canInvite`).
+ * 고른 동작은 팝오버가 닫힌 **뒤에** 부른다 — 작성기·설정 패널·초대 대화상자가 초점을 가져간다. 사람 DM 만은 서버가 열어 준 뒤에 닫는다
+ * (실패하면 목록을 연 채 사유를 토스트로)
  */
 export function ParticipantsButton({
   channelId,
@@ -68,10 +77,14 @@ export function ParticipantsButton({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const pending = useRef<(() => void) | null>(null);
+  const pending = useRef<{ run: () => void; returnFocus: boolean } | null>(null);
   const members = useMembers(channelId);
   const people = usePeople();
-  const me = useMe().data?.user;
+  const meData = useMe().data;
+  const me = meData?.user;
+  const openProfile = useOpenProfile();
+  const navigate = useNavigate();
+  const personDm = usePersonDm();
   // 세션이면 「세션에서 내보내기」, 새 세션 창이면 고른 초대에서 빼기(세션 에이전트 초대 I20)
   const sessionInvites = useSessionInvites(channelId, conversationId);
   const titleId = useId();
@@ -110,6 +123,7 @@ export function ParticipantsButton({
         avatarUrl: person?.avatarUrl,
         sub: isMe ? "나" : person && isDeactivated(person) ? "비활성" : `@${handle}`,
         ...(isMe ? { me: true } : {}),
+        ...(person && canMessagePerson(person, me?.id) ? { canDm: true } : {}),
       },
     ];
   });
@@ -126,6 +140,7 @@ export function ParticipantsButton({
       ...(busy ? { responding: true } : {}),
       ...(agent.provider === "runner" ? { runner: true } : {}),
       ...(invitedRow ? { invited: true } : {}),
+      ...(canOpenDm(agent, meData?.role) ? { canDm: true } : {}),
     };
   };
   const agentRows = channelAgents.map((a) => agentRow(a, false));
@@ -141,8 +156,9 @@ export function ParticipantsButton({
   const q = query.trim().toLowerCase();
   const match = (r: Row) => q === "" || [r.name, r.handle].some((s) => s.toLowerCase().includes(q));
   const scope = { channelId, conversationId };
-  const later = (fn: () => void) => {
-    pending.current = fn;
+  /** 목록이 닫힌 뒤에 부른다. `returnFocus` 는 초점을 가져갈 자리가 없는 동작 — 초점을 머리 단추로 돌려준다 */
+  const later = (run: () => void, returnFocus = false) => {
+    pending.current = { run, returnFocus };
     setOpen(false);
   };
   const onOpenChange = (next: boolean) => {
@@ -150,15 +166,26 @@ export function ParticipantsButton({
     setOpen(next);
   };
   const onCloseAutoFocus = (e: Event) => {
-    const run = pending.current;
+    const next = pending.current;
     pending.current = null;
-    if (!run) return;
-    e.preventDefault();
-    run();
+    if (!next) return;
+    if (!next.returnFocus) e.preventDefault();
+    next.run();
   };
 
-  const row = (r: Row) => (
-    <li key={r.key} className="flex min-h-10 items-center gap-2 rounded-sm px-1.5 py-1 hover:bg-accent/50">
+  const dm = (r: Row) => {
+    if (r.kind === "agent")
+      later(() => void navigate({ to: "/dm/$agentId", params: { agentId: r.id } }), true);
+    else
+      personDm.open(r.id, {
+        onOpened: () => setOpen(false),
+        onError: (message) => toast.error(message, { id: "dm-participant" }),
+      });
+  };
+  // 좁은 화면은 누르는 자리 44px
+  const size = narrow ? "size-11" : "size-7";
+  const identity = (r: Row) => (
+    <>
       <WithPresence kind={r.kind} id={r.id}>
         <IdentityAvatar
           kind={r.kind === "agent" ? "agent" : "person"}
@@ -171,58 +198,102 @@ export function ParticipantsButton({
       </WithPresence>
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <span className="truncate text-sm font-medium">{r.name}</span>
-        <span className={cn("truncate text-xs text-muted-foreground", r.responding && "text-primary-ink")}>
+        <span
+          id={`${titleId}-${r.key}`}
+          className={cn("truncate text-xs text-muted-foreground", r.responding && "text-primary-ink")}
+        >
           {r.sub}
           {r.invited && " · 초대됨"}
         </span>
       </span>
-      {!r.me && canMention && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 px-2 text-xs"
-          aria-label={`@${r.handle} 멘션`}
-          onClick={() =>
-            later(() => {
-              if (!insertMention(scope, r.handle)) toast.info(NOT_MENTIONABLE, { id: "mention-participant" });
-            })
-          }
+    </>
+  );
+  const row = (r: Row) => (
+    <li key={r.key} className="flex min-h-10 items-center gap-2 rounded-sm px-1.5 py-1 hover:bg-accent/50">
+      {openProfile ? (
+        <button
+          type="button"
+          aria-label={`${r.name} 프로필`}
+          aria-describedby={`${titleId}-${r.key}`}
+          onClick={() => later(() => openProfile({ kind: r.kind, id: r.id }), true)}
+          className={cn(
+            "flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            narrow ? "min-h-11" : "min-h-8",
+          )}
         >
-          <AtSignIcon className="size-3.5" />
-          멘션
-        </Button>
+          {identity(r)}
+        </button>
+      ) : (
+        <span className="flex min-w-0 flex-1 items-center gap-2">{identity(r)}</span>
       )}
-      {/* 러너가 아닌 에이전트도 ⚙ 자리를 비워 「멘션」 단추 열을 맞춘다 */}
-      {r.kind === "agent" && !r.runner && <span className="size-7 shrink-0" aria-hidden />}
-      {r.runner && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="size-7"
-          aria-label={`@${r.handle} 설정`}
-          title="이 세션 설정"
-          onClick={() =>
-            later(() => {
-              if (!openAgentSettings(scope, r.id)) toast.info(NO_SETTINGS, { id: "settings-participant" });
-            })
-          }
-        >
-          <SettingsIcon />
-        </Button>
-      )}
-      {r.invited && canInvite && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="size-7"
-          aria-label={`@${r.handle} 세션에서 내보내기`}
-          title="세션에서 내보내기"
-          disabled={sessionInvites.removing}
-          onClick={() => sessionInvites.remove(r.id)}
-        >
-          <UserMinusIcon />
-        </Button>
-      )}
+      <span className="flex shrink-0 items-center gap-0.5">
+        <span data-slot="participant-dm" className={size}>
+          {r.canDm && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={cn(size, "aria-disabled:cursor-not-allowed aria-disabled:opacity-50")}
+              aria-label={`@${r.handle} DM 보내기`}
+              title="DM 보내기"
+              aria-disabled={(r.kind === "user" && personDm.pending) || undefined}
+              onClick={() => dm(r)}
+            >
+              <MessageSquareIcon />
+            </Button>
+          )}
+        </span>
+        <span data-slot="participant-mention" className={size}>
+          {!r.me && canMention && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={size}
+              aria-label={`@${r.handle} 멘션`}
+              title="멘션"
+              onClick={() =>
+                later(() => {
+                  if (!insertMention(scope, r.handle))
+                    toast.info(NOT_MENTIONABLE, { id: "mention-participant" });
+                })
+              }
+            >
+              <AtSignIcon />
+            </Button>
+          )}
+        </span>
+        <span data-slot="participant-settings" className={size}>
+          {r.runner && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className={size}
+              aria-label={`@${r.handle} 설정`}
+              title="이 세션 설정"
+              onClick={() =>
+                later(() => {
+                  if (!openAgentSettings(scope, r.id))
+                    toast.info(NO_SETTINGS, { id: "settings-participant" });
+                })
+              }
+            >
+              <SettingsIcon />
+            </Button>
+          )}
+        </span>
+        {r.invited && canInvite && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={size}
+            aria-label={`@${r.handle} 세션에서 내보내기`}
+            title="세션에서 내보내기"
+            disabled={sessionInvites.removing}
+            onClick={() => sessionInvites.remove(r.id)}
+          >
+            <UserMinusIcon />
+          </Button>
+        )}
+      </span>
     </li>
   );
   const section = (label: string, title: string, rows: readonly Row[]) => {

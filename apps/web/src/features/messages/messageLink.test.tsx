@@ -90,12 +90,21 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 
 const rowOf = (text: string) => screen.getByText(text).closest("article") as HTMLElement;
 
+/** 그 줄의 「더보기」 메뉴 — jsdom 에서는 Radix 메뉴를 키보드로 연다 */
+async function openMenu(text: string): Promise<HTMLElement> {
+  within(rowOf(text)).getByRole("button", { name: "더보기" }).focus();
+  await userEvent.keyboard("{Enter}");
+  return screen.findByRole("menu");
+}
+const copyLink = async (text: string) =>
+  userEvent.click(within(await openMenu(text)).getByRole("menuitem", { name: "링크 복사" }));
+
 describe("링크 복사", () => {
-  it("동작 줄의 「링크 복사」 — 오리진 + 세션 주소 ?m= 를 클립보드에, 토스트 「링크를 복사했습니다」", async () => {
+  it("「더보기」의 「링크 복사」 — 오리진 + 세션 주소 ?m= 를 클립보드에, 토스트 「링크를 복사했습니다」", async () => {
     const write = stubClipboard(async () => {});
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     await screen.findByText("본문 100");
-    await userEvent.click(within(rowOf("본문 100")).getByRole("button", { name: "링크 복사" }));
+    await copyLink("본문 100");
     const target = msg(100);
     expect(write).toHaveBeenCalledWith(`${window.location.origin}/c/${CH}/s/${CH}?m=${target.id}`);
     expect(toast.success).toHaveBeenCalledWith(LINK_COPIED, expect.anything());
@@ -107,7 +116,7 @@ describe("링크 복사", () => {
     });
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     await screen.findByText("본문 100");
-    await userEvent.click(within(rowOf("본문 100")).getByRole("button", { name: "링크 복사" }));
+    await copyLink("본문 100");
     await waitFor(() => expect(toast).toHaveBeenCalled());
     expect(toast.success).not.toHaveBeenCalled();
     const opts = vi.mocked(toast).mock.calls[0]?.[1] as { description: ReactElement };
@@ -131,11 +140,17 @@ describe("링크 복사", () => {
     }));
     renderRoute(`/c/${CH}/s/${CH}`, qc);
     await screen.findByText("채널에도 보낸 답글");
-    await userEvent.click(within(rowOf("채널에도 보낸 답글")).getByRole("button", { name: "링크 복사" }));
+    await copyLink("채널에도 보낸 답글");
     expect(write).toHaveBeenCalledWith(`${window.location.origin}/c/${CH}/s/${CH}/t/${ROOT.id}?m=${also.id}`);
   });
 
-  it("시스템 메시지에는 「링크 복사」가 없다", async () => {
+  it("동작 줄에는 「링크 복사」 단추가 없다", async () => {
+    renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
+    await screen.findByText("본문 100");
+    expect(within(rowOf("본문 100")).queryByRole("button", { name: "링크 복사" })).toBeNull();
+  });
+
+  it("시스템 메시지에는 「더보기」가 없다", async () => {
     const qc = subscribedClient();
     qc.setQueryData<Timeline>(qk.timeline(CH, CH), (t) => ({
       ...t!,
@@ -144,7 +159,7 @@ describe("링크 복사", () => {
     }));
     renderRoute(`/c/${CH}/s/${CH}`, qc);
     const row = (await screen.findByText("시스템 안내")).closest("[data-index]") as HTMLElement;
-    expect(within(row).queryByRole("button", { name: "링크 복사" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "더보기" })).toBeNull();
   });
 });
 
