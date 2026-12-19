@@ -1,4 +1,4 @@
-import { type Message, RunEvent } from "@dodok/shared";
+import { type Channel, type Message, RunEvent } from "@dodok/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -27,6 +27,7 @@ import { useChannelBubbles } from "@/features/runs/useChannelBubbles";
 import { authorsClient, DEV, ME_USER, renderWithClient } from "../../../test/messages";
 import { remeasureRows, setViewportHeight, stubScrollLayout } from "../../../test/scrollLayout";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
+import { DmViewContext } from "@/features/dms/context";
 import { ReadSenderContext } from "@/features/reads/readSender";
 import { isViewingAtEnd, useUnread } from "@/features/reads/useUnread";
 import { useWireStatus } from "@/realtime/wire";
@@ -634,6 +635,21 @@ describe("MessageList 승인 카드", () => {
       expect(document.activeElement).toBe(card("카드 A").querySelector('[data-slot="approval-outcome"]'));
     });
 
+    it("이미 있던 글에 카드가 나중에 붙어도 그 글의 행에 그린다 — 답이 먼저 오고 버블이 뒤에 내려갈 때", async () => {
+      const { container, qc } = drawTwo();
+      await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
+      allow();
+      const answer = msg(3, { authorType: "agent", authorId: AGENT, runId: RUN, bodyMd: "답 A" });
+      act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, answer)));
+      const row = (await screen.findByText("답 A")).closest("[data-index]");
+      expect(row).not.toContainElement(card("카드 A"));
+      expect(bubble(container, RUN)).toContainElement(card("카드 A"));
+
+      act(() => useRunStore.getState().applyState(runState({ status: "done" })));
+      await waitFor(() => expect(bubble(container, RUN)).toBeNull());
+      expect(screen.getByText("답 A").closest("[data-index]")).toContainElement(card("카드 A"));
+    });
+
     it("부른 글 줄을 누르면 그 글로 간다", async () => {
       const { container } = drawTwo();
       await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
@@ -778,10 +794,48 @@ describe("MessageList 승인 알림 줄", () => {
     await act(async () => {
       el.dispatchEvent(new Event("wheel"));
       el.scrollTop = 0;
-      await new Promise((r) => setTimeout(r, 100));
+      // 줄은 화면 밖이 된 지 200ms 뒤에 뜬다(`SHOW_DELAY_MS`) — 그보다 길게 기다려야 없다는 것이 뜻을 가진다
+      await new Promise((r) => setTimeout(r, 500));
     });
     expect(screen.queryByRole("group", { name: /^승인 요청/ })).toBeNull();
     expect(bar()).toBeNull();
+  });
+
+  it("에이전트 DM 의 주인이면 member 에게도 뜬다", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const qc = authorsClient();
+    qc.setQueryData(qk.me, { ...ME_USER, role: "member" });
+    subscribedWith(qc, qk.timeline(CH, CH), timelineOf(range(1, 60)));
+    const channel = { id: CH, kind: "dm", dmOwnerId: ME_USER.user.id } as Channel;
+    const { container } = renderWithClient(
+      <DmViewContext value={{ kind: "dm", channel, readOnly: null }}>
+        <MessageList channelId={CH} conversationId={CH} initialRect={RECT} />
+      </DmViewContext>,
+      qc,
+    );
+    await waitFor(() => expect(card()).toBeInTheDocument());
+    const el = container.querySelector<HTMLElement>("[data-scroller]") as HTMLElement;
+    await act(async () => {
+      el.dispatchEvent(new Event("wheel"));
+      el.scrollTop = 0;
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+  });
+
+  it("끝에서 10px 올린 사람은 줄이 떠 영역이 줄어도 그 자리 — 끝으로 되붙이면 카드가 보여 줄이 켜졌다 꺼지기를 되풀이한다", async () => {
+    act(() => useApprovalStore.getState().apply(waiting()));
+    const { scroller, scrollTo, atEnd } = setup(timelineOf(range(1, 60)));
+    await waitFor(() => expect(atEnd()).toBe(true));
+    await pastVirtualizerReconcile();
+    await scrollTo(scroller().scrollTop - 10);
+    await waitFor(() => expect(bar()).toBeInTheDocument());
+    const before = scroller().scrollTop;
+    await act(async () => {
+      setViewportHeight(RECT.height - 41);
+      await new Promise((r) => setTimeout(r, 100));
+    });
+    expect(scroller().scrollTop).toBe(before);
   });
 
   it("묶음 줄 안의 카드로도 간다", async () => {
