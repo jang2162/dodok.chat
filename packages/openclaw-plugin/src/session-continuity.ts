@@ -7,7 +7,7 @@
  * - 다음 전달에서 지금 항목의 셋이 기억과 같고, 코어의 리셋 정책(evaluateSessionFreshness)으로 이번 턴에 리셋되지 않을 때만 이어 간다.
  *   OpenClaw `/new`·`/reset`·control UI 리셋(`sessions.reset`)은 `sessionId` 를 그대로 두고 `lifecycleRevision` 만 새로 뽑는다(설치본
  *   `dist/session-reset-service-*.mjs`·`dist/get-reply-*.mjs`) — 그래서 `sessionId` 만으로는 못 가른다. 컴팩션은 `compactionCount` 를 바꾼다.
- *   보통 인바운드로 생긴 dodok 세션 항목에는 `lifecycleRevision` 이 없다(실연 2026-11-28) — 없음도 값으로 비교한다(없음 → 값·값 → 다른 값은
+ *   보통 인바운드로 생긴 dodok 세션 항목에는 `lifecycleRevision` 이 없다(실연) — 없음도 값으로 비교한다(없음 → 값·값 → 다른 값은
  *   리셋이라 전부, 없음 → 없음·같은 값은 같음). 근거: 리셋하는 길은 모두 새 값을 뽑는다 — `dist/get-reply-C7sh3gUj.mjs:113`
  *   (`he=!J … lifecycleRevision:he?crypto.randomUUID():J?.lifecycleRevision` — 명시 리셋·일일·유휴 stale·새 세션),
  *   `dist/session-reset-service-DdP9xLmH.mjs:23`(`sessions.reset`), 그 밖 agent-turn-service·chat-send-handler·sessions-patch(새 `sessionId`).

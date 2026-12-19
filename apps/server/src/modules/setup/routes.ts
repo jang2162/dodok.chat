@@ -2,7 +2,7 @@
  * 설정 마법사 API(스펙 3장) — 연결 상태는 멤버 누구나 받되 사람마다 거른다(자기 연결만, admin 이상은 모두 — 연결 탭 통합 스펙 5.3), 품은
  * 플러그인 tgz 는 owner 세션 또는 브리지 토큰(설정 통합 스펙 「토큰으로
  * 설치 파일 받기」 절). Gateway·브리지 토큰은 `modules/gateways/` 가 맡는다(멀티 Gateway 계획 판정 PG6). 로그인 없는 `GET /llms.txt`·
- * 플러그인 설치 스크립트(설치 한 줄 명령 스펙 2026-11-02)도 여기다
+ * 플러그인 설치 스크립트(설치 한 줄 명령 스펙)도 여기다
  */
 import { PLUGIN_INSTALL_SCRIPT_PATH, type SetupStatus } from "@dodok/shared";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";

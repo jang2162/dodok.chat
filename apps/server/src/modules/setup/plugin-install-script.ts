@@ -1,6 +1,6 @@
 /**
  * `GET /api/v1/setup/plugin-install.sh` 의 본문 — Gateway 호스트가 `curl … | DODOK_BRIDGE_TOKEN='dbt_…' bash` 한 줄로 돌리는 설치
- * 스크립트(설치 한 줄 명령 스펙 2026-11-02 「2. 스크립트가 하는 일」). 서버가 부팅 때 `llms.txt` 처럼 한 번 렌더한다. 본문에는 이미
+ * 스크립트(설치 한 줄 명령 스펙 「2. 스크립트가 하는 일」). 서버가 부팅 때 `llms.txt` 처럼 한 번 렌더한다. 본문에는 이미
  * `/llms.txt` 로 공개된 값(공개 오리진·bridgeUrl·두 sha256)만 들어간다 — 토큰은 실행하는 사람의 환경 변수로만 온다.
  *
  * ⚠ 토큰은 어떤 외부 명령의 argv 에도 싣지 않는다 — curl 은 `-K -`(표준 입력의 설정), 계정 설정은 `openclaw config patch --stdin`,
