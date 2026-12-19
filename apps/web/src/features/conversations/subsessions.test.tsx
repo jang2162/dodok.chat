@@ -382,7 +382,10 @@ describe("서브세션 열기", () => {
       </SubsessionOpenContext.Provider>,
       qc,
     );
-    await userEvent.click(screen.getByRole("button", { name: "서브세션 열기" }));
+    const opener = screen.getByRole("button", { name: "서브세션 열기" });
+    await userEvent.hover(opener);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("서브세션 열기");
+    await userEvent.click(opener);
     const dialog = await screen.findByRole("dialog", { name: "서브세션 열기" });
     const checks = await within(dialog).findAllByRole("checkbox");
     expect(checks).toHaveLength(2);

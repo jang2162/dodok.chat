@@ -37,6 +37,7 @@ import { PROMPT_MAX, PROMPT_SAVED_NOTICE } from "@/features/settings/PromptSecti
 import { Button } from "@/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
 import { Textarea } from "@/ui/textarea";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { useOpenProfile } from "@/features/profile/openProfile";
 import { DmAgentAvatar } from "./DmSection";
 import { DM_READ_ONLY_TEXT, invalidateDms, useDm } from "./queries";
@@ -192,14 +193,16 @@ export function DmHeader({
       {!narrow &&
         agent &&
         (openProfile ? (
-          <button
-            type="button"
-            aria-label={`${agent.name} 프로필`}
-            onClick={() => openProfile({ kind: "agent", id: agent.id })}
-            className="rounded-full"
-          >
-            <DmAgentAvatar agent={agent} size="default" />
-          </button>
+          <IconTooltip label={`${agent.name} 프로필`}>
+            <button
+              type="button"
+              aria-label={`${agent.name} 프로필`}
+              onClick={() => openProfile({ kind: "agent", id: agent.id })}
+              className="rounded-full"
+            >
+              <DmAgentAvatar agent={agent} size="default" />
+            </button>
+          </IconTooltip>
         ) : (
           <DmAgentAvatar agent={agent} size="default" />
         ))}

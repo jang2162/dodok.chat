@@ -3,6 +3,7 @@ import { SmilePlusIcon } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/ui/dropdown-menu";
+import { IconTooltip } from "@/ui/icon-tooltip";
 
 /**
  * 항목이 가로 한 줄이라 ←·→ 도 ↑·↓ 처럼 이전·다음 항목으로 옮긴다 — Radix 메뉴는 세로 메뉴라 좌우 화살표는 하위 메뉴용으로만 보고
@@ -33,20 +34,21 @@ export function ReactionPicker({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="반응 추가"
-          title="반응 추가"
-          data-slot="reaction-picker"
-          className={cn(
-            "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
-            className,
-          )}
-        >
-          <SmilePlusIcon className="size-4" aria-hidden />
-        </button>
-      </DropdownMenuTrigger>
+      <IconTooltip label="반응 추가">
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="반응 추가"
+            data-slot="reaction-picker"
+            className={cn(
+              "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
+              className,
+            )}
+          >
+            <SmilePlusIcon className="size-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+      </IconTooltip>
       <DropdownMenuContent align="end" className="flex min-w-0 gap-0.5 p-1" onKeyDown={moveAcross}>
         {REACTION_EMOJIS.map((emoji) => (
           <DropdownMenuItem

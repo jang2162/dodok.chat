@@ -149,6 +149,8 @@ describe("media", () => {
   it("https 이미지도 크게 보기가 된다 — alt 가 없으면 「이미지」", async () => {
     const user = userEvent.setup();
     show([{ type: "media", items: [{ url: IMG }] }]);
+    await user.hover(screen.getByRole("button", { name: "이미지 크게 보기" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("이미지 크게 보기");
     await user.click(screen.getByRole("button", { name: "이미지 크게 보기" }));
     expect(screen.getByRole("dialog", { name: "이미지" })).toBeInTheDocument();
   });

@@ -2,6 +2,7 @@ import { UserMinusIcon, UserPlusIcon, XIcon } from "lucide-react";
 import type { OverflowItem } from "@/app/layout/HeaderOverflow";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { Button } from "@/ui/button";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { useSessionInvites } from "./invitedAgents";
 import { useInviteFull } from "./InviteAgentDialog";
 import { useConversationView } from "./queries";
@@ -45,16 +46,17 @@ export function SessionInvitePills({
           @{agent.handle}
           <span className="sr-only">,</span> 초대됨
           {canInvite && (
-            <button
-              type="button"
-              className="ml-0.5 rounded-full p-0.5 hover:bg-muted"
-              aria-label={isNew ? `@${agent.handle} 초대 빼기` : `@${agent.handle} 세션에서 내보내기`}
-              title={isNew ? "초대 빼기" : "세션에서 내보내기"}
-              disabled={removing}
-              onClick={() => remove(agent.id)}
-            >
-              <XIcon className="size-3" />
-            </button>
+            <IconTooltip label={isNew ? "초대 빼기" : "세션에서 내보내기"} disabled={removing}>
+              <button
+                type="button"
+                className="ml-0.5 rounded-full p-0.5 hover:bg-muted"
+                aria-label={isNew ? `@${agent.handle} 초대 빼기` : `@${agent.handle} 세션에서 내보내기`}
+                disabled={removing}
+                onClick={() => remove(agent.id)}
+              >
+                <XIcon className="size-3" />
+              </button>
+            </IconTooltip>
           )}
         </span>
       ))}

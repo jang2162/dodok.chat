@@ -8,6 +8,7 @@ import { useHide } from "@/features/hide/useHide";
 import { ProgramBadge } from "@/features/runners/ProgramBadge";
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { useConnections } from "./context";
 import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
@@ -304,18 +305,20 @@ function ConnectionNode({
     <>
       <div className="flex items-center">
         {hasChildren && !searching ? (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-label={`${name} ${expanded ? "접기" : "펼치기"}`}
-            onClick={() => toggle(key)}
-            className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ChevronRightIcon
-              aria-hidden
-              className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
-            />
-          </button>
+          <IconTooltip label={`${name} ${expanded ? "접기" : "펼치기"}`}>
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-label={`${name} ${expanded ? "접기" : "펼치기"}`}
+              onClick={() => toggle(key)}
+              className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChevronRightIcon
+                aria-hidden
+                className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
+              />
+            </button>
+          </IconTooltip>
         ) : (
           <span aria-hidden className="size-6 shrink-0" />
         )}

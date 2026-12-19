@@ -2,6 +2,7 @@ import { messageLinkPath } from "@dodok/shared";
 import { useNavigate } from "@tanstack/react-router";
 import { XIcon } from "lucide-react";
 import { IdentityAvatar } from "@/ui/identity-avatar";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { useLinkedMessage } from "./messageLink";
 import { previewOf } from "./bundles";
 import { DELETED_MESSAGE_TEXT } from "./useMessageMutations";
@@ -76,14 +77,16 @@ export function LinkedMessageCard({ messageId, onDismiss }: { messageId: string;
         </span>
       </button>
       {onDismiss && (
-        <button
-          type="button"
-          aria-label="인용 미리보기 닫기"
-          onClick={onDismiss}
-          className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <XIcon className="size-3.5" aria-hidden />
-        </button>
+        <IconTooltip label="인용 미리보기 닫기">
+          <button
+            type="button"
+            aria-label="인용 미리보기 닫기"
+            onClick={onDismiss}
+            className="absolute top-1 right-1 inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <XIcon className="size-3.5" aria-hidden />
+          </button>
+        </IconTooltip>
       )}
     </div>
   );

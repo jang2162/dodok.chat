@@ -416,6 +416,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
    - 대화 화면 다듬기(승인 카드를 그것을 낸 실행 안에 두고 화면 밖이면 작성기 위 알림 줄, 도구 줄을 읽는 말과 diff 로, 폰의 빈 작성기 한 줄, Mermaid 그림, 본문 폭 상한과 코드 복사 단추 고정, 글 복사, 참여자 목록의 프로필·DM) → **구현 완료**(2026-12-20 — 실기기 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-chat-view-polish-design.md`, 계획 `docs/superpowers/plans/2026-12-20-chat-view-polish.md`, 사용 `docs/guides/web-behavior.md`. 남은 것은 아래 「이월」 의 「대화 화면 다듬기」.
    - 보내기 전 첨부 사진 크게 보기 → **구현 완료**(2026-12-20 — 실기기 확인 전) — 사용 `docs/guides/web-behavior.md` 「파일 첨부」 절. 남은 것은 아래 「이월」 의 「대화 화면 다듬기」.
    - 세션 고정과 내가 만드는 그룹(세션 목록을 고정 → 내 그룹 → 나머지로, 메뉴와 끌어다 놓기로 옮기고, 사람·채널마다 서버에 저장해 기기끼리 맞춘다) → **구현 완료**(2026-12-20 — 실기기 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-session-groups-design.md`, 계획 `docs/superpowers/plans/2026-12-20-session-groups.md`, 사용 `docs/guides/web-behavior.md` 「세션 고정과 그룹」 절. 남은 것은 아래 「이월」 의 「세션 고정과 그룹」.
+   - 아이콘 단추 툴팁(아이콘만 있는 단추에 마우스를 올리거나 키보드로 옮겨 가면 이름이 뜬다 — 터치 제외) → **구현 완료**(2026-12-20) — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`, 사용 `docs/guides/web-behavior.md` 「화면 구성」 절. 남은 것은 아래 「이월」 의 「아이콘 단추 툴팁」.
 3. **데스크톱·모바일 앱을 만들고 배포한다.** 로드맵 `docs/superpowers/specs/2026-10-06-native-apps-roadmap.md` 의 스파이크·데스크톱·모바일 하위 프로젝트다. 앱은 배포된 웹을 감싸므로 1·2 로 웹이 안정된 뒤에 시작한다. Xcode·실기기·스토어 계정처럼 사람이 가진 도구가 필요하다.
    - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **구현 완료**(2026-12-18 — 서명 비밀·첫 `desktop-v*` 태그·사람 확인 전, 러너 판 0.19.0 배포도 사람 몫) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
 
@@ -944,6 +945,15 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **빈 「고정」 자리가 처음에 가려지거나 손과 어긋난다** — ① 스크롤할 수 있는 목록에서는 줄을 들어도 빈 「고정」이 화면 위쪽에 가려진다. dnd-kit 이 자리가 생긴 만큼 스크롤해 든 줄을 손 밑에 붙잡기 때문이다. 위로 끌면 스크롤되어 나온다 ② 스크롤할 것이 없는 짧은 목록에서는 줄이 38px 밀려 손을 따라가는 이름표가 그만큼 아래에 보인다(놓는 자리는 맞다).
 - **`layoutSync.ts` `useUpdate` 의 `useCallback` 의존성에서 `opts` 를 빼지 않는다** — oxlint 에 `exhaustive-deps` 를 켜면 빼라고 한다. 빼면 채널을 옮긴 뒤의 첫 저장이 앞 채널의 배치로 지금 채널을 덮는다.
 - **사람이 확인할 것** — 실제 iOS·Android 에서 세션을 길게 눌러 끌기(짧게 밀면 스크롤되는지, 시트가 닫히지 않는지). 자동화는 Chrome 의 터치 흉내로만 봤다.
+
+**아이콘 단추 툴팁(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`. 앞의 셋이 툴팁의 것이고, 뒤의 셋은 그 작업을 확인하다 찾은 전부터 있던 문제다.
+
+- **보통 코드 블록의 「코드 복사」는 브라우저 설명(`title`)으로 뜬다** — Streamdown 이 단추를 안에서 그려 감쌀 자리가 없다. 바꾸려면 `components.code` 를 통째로 갈아 색칠·스트리밍·Mermaid 연결을 다시 만들어야 한다. Mermaid 블록의 「코드 복사」는 우리가 그려 툴팁이 뜬다.
+- **WebKit 에서는 마우스를 움직이지 않아도 새로 나타난 단추의 툴팁이 뜬다** — 스레드 메인 보기의 「채널로 돌아가기」에 마우스를 둔 채 Esc 로 나가면 그 자리에 생긴 「세션 목록」의 이름이 뜬다. 움직이면 사라진다. Chromium·Firefox 는 뜨지 않는다. 고치지 않는다.
+- **올리자마자 누른 단추가 나중에 사라지면 다음 툴팁이 0.3초를 기다리지 않는다** — 0.3초가 되기 전에 누르고, 단추가 클릭을 `preventDefault` 하며(라우터 `Link` 등) 0.3초를 넘겨 남아 있다가 떼일 때다. Radix 의 기다림이 누름에 끊기지 않아 숨은 채 열린 것으로 남는다(jsdom 시험으로만 봤다). 그다음부터는 정상이다.
+- **글 줄이 새로 그려질 때마다 `/people`·`/agents` 를 다시 받는다** — 글 200개를 한 번 스크롤하면 각 86번이고, 긴 대화를 1분 안에 두 번 스크롤하면 429 가 난다. 원인은 확인하지 않았다 — `api/queries.ts` 의 `usePeople`·`useAgents` 에 `staleTime` 이 없는 탓으로 보인다. 고칠 길: 둘에 `staleTime` 을 준다(목록이 바뀌면 wire 가 알리는지 먼저 본다).
+- **스레드를 「크게 보기」로 바꾸면 React 훅 순서 오류가 난다** — 「스레드에서 답하기」 → 「크게 보기」를 누르면 콘솔에 「change in the order of Hooks called by ThreadChip」·「Rendered more hooks than during the previous render」가 뜬다. `threadOpener.ts` 의 `useThreadOpenSearch` 가 `useLayout().threadView === "main" && !useIsNarrow()` 라, 앞이 거짓이면 `useIsNarrow` 를 부르지 않는다. 고칠 길: `useIsNarrow()` 를 먼저 변수로 받는다.
+- **스레드를 「크게 보기」에서 「패널로 보기」로 곧바로 되돌리면 메시지 목록 아래가 빈다** — 1440px 에서 최근 글이 그려지지 않고 316px 이 비며 1.5초 뒤에도 그대로다(곧바로 누르면 7번 모두, 누르기 전에 0.45초 머물면 5번 모두 멀쩡했다). 원인은 확인하지 않았다. 고칠 길: 위 훅 순서 오류를 먼저 고치고 다시 재 본다.
 
 **실물 확인**
 

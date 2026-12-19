@@ -3,6 +3,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { FileCard } from "./FileCard";
 import { attachmentHref } from "./url";
+import { IconTooltip } from "@/ui/icon-tooltip";
 
 /** 한 장일 때의 상자 상한(스펙 6.2) — 클래스 `max-w-[360px]`·`max-h-80` 과 같은 값 */
 const MAX_W = 360;
@@ -68,15 +69,17 @@ export function AttachmentImage({ attachment: a, single, label: rawLabel = a.nam
       </div>
     );
   return (
-    <button
-      type="button"
-      aria-label={`${label} 크게 보기`}
-      onClick={(e) => onOpen(e.currentTarget)}
-      className={cn(frame, "outline-none focus-visible:ring-2 focus-visible:ring-ring")}
-      style={box}
-    >
-      {img}
-    </button>
+    <IconTooltip label={`${label} 크게 보기`}>
+      <button
+        type="button"
+        aria-label={`${label} 크게 보기`}
+        onClick={(e) => onOpen(e.currentTarget)}
+        className={cn(frame, "outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+        style={box}
+      >
+        {img}
+      </button>
+    </IconTooltip>
   );
 }
 

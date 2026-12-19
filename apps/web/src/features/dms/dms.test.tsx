@@ -375,6 +375,8 @@ describe("DM 화면", () => {
     expect(screen.queryByRole("link", { name: "채널 설정" })).toBeNull();
     expect(screen.queryByRole("group", { name: "참여 에이전트" })).toBeNull();
     expect(screen.queryByTestId("channel-header")).toBeNull();
+    await userEvent.hover(within(header).getByRole("button", { name: "Dev 봇 프로필" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Dev 봇 프로필");
   });
 
   it("「에이전트 초대」 — 내가 DM 을 열 수 있는 에이전트만 고르고, 고르면 이 세션에 초대돼 「초대됨」 알약과 내보내기 [초대 I14·I15]", async () => {

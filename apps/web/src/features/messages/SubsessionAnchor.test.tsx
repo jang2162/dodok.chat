@@ -1,5 +1,6 @@
 import type { Agent, Conversation, SubsessionState } from "@dodok/shared";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGENT, CH, msg, uid, USER } from "../../../test/fixtures";
 import { authorsClient, DEV, renderWithClient } from "../../../test/messages";
@@ -120,7 +121,10 @@ describe("SubsessionAnchor", () => {
     expect(items[0]).toHaveTextContent(/@web-agent.*맡은 몫을 살펴보고/);
     expect(items[1]).toHaveTextContent(/@api-agent.*API 조사/);
     // 링크 이름은 제목 그대로
-    expect(within(items[0] as HTMLElement).getByRole("link")).toHaveAccessibleName(
+    const link = within(items[0] as HTMLElement).getByRole("link");
+    expect(link).toHaveAccessibleName("「@web-agent · 맡은 몫을 살펴보고」 서브세션으로 가기");
+    await userEvent.hover(link);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "「@web-agent · 맡은 몫을 살펴보고」 서브세션으로 가기",
     );
   });

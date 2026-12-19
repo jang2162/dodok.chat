@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { useWire } from "@/realtime/WireProvider";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { AgentSettingsBar, type PendingAgentSettings } from "./AgentSettingsBar";
 import { useNewSessionInvites, useSessionInvites } from "@/features/conversations/invitedAgents";
 import { mentionedAgentIds, sameIds } from "./mentionedAgents";
@@ -503,14 +504,16 @@ export function Composer({
                 className="flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-muted-foreground"
               >
                 @{agent.handle}
-                <button
-                  type="button"
-                  className="ml-0.5 rounded-full p-0.5 hover:bg-muted"
-                  aria-label={`@${agent.handle} 초대 빼기`}
-                  onClick={() => sessionInvites.remove(agent.id)}
-                >
-                  <XIcon className="size-3" />
-                </button>
+                <IconTooltip label={`@${agent.handle} 초대 빼기`}>
+                  <button
+                    type="button"
+                    className="ml-0.5 rounded-full p-0.5 hover:bg-muted"
+                    aria-label={`@${agent.handle} 초대 빼기`}
+                    onClick={() => sessionInvites.remove(agent.id)}
+                  >
+                    <XIcon className="size-3" />
+                  </button>
+                </IconTooltip>
               </li>
             ))}
           </ul>

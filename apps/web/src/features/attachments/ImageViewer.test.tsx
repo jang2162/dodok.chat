@@ -102,6 +102,8 @@ describe("ImageViewer — 크게 보기(스펙 6.4)", () => {
     render(<Harness images={IMAGES} />);
     const trigger = screen.getByRole("button", { name: "하나.png 크게 보기" });
     await user.click(trigger);
+    await user.hover(screen.getByRole("button", { name: "닫기" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("닫기");
     await user.click(screen.getByRole("button", { name: "닫기" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(trigger));

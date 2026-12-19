@@ -97,7 +97,12 @@ export function ImageViewer({ images, index, onIndexChange, onClose, trigger, on
             </Button>
           )}
           <DialogClose asChild>
-            <Button variant="ghost" size="icon-sm" className="text-white hover:bg-white/10 hover:text-white">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              tooltip="닫기"
+              className="text-white hover:bg-white/10 hover:text-white"
+            >
               <XIcon aria-hidden />
               <span className="sr-only">닫기</span>
             </Button>

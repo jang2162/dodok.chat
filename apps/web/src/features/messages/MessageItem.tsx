@@ -32,6 +32,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/ui/dropdown-menu";
 import { IdentityAvatar } from "@/ui/identity-avatar";
+import { IconTooltip } from "@/ui/icon-tooltip";
 import { previewOf } from "./bundles";
 import { MessageBody } from "./MessageBody";
 import { MessageEditor } from "./MessageEditor";
@@ -93,9 +94,11 @@ export function AuthorAvatar({ author, onOpen }: { author: Author; onOpen?: () =
   );
   if (!onOpen) return dotted;
   return (
-    <button type="button" aria-label={`${author.name} 프로필`} onClick={onOpen} className="rounded-full">
-      {dotted}
-    </button>
+    <IconTooltip label={`${author.name} 프로필`}>
+      <button type="button" aria-label={`${author.name} 프로필`} onClick={onOpen} className="rounded-full">
+        {dotted}
+      </button>
+    </IconTooltip>
   );
 }
 
@@ -298,21 +301,22 @@ function MessageMenu({
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            ref={trigger}
-            type="button"
-            aria-label="더보기"
-            title="더보기"
-            data-slot="message-menu"
-            className={cn(
-              "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
-              className,
-            )}
-          >
-            <EllipsisIcon className="size-4" aria-hidden />
-          </button>
-        </DropdownMenuTrigger>
+        <IconTooltip label="더보기">
+          <DropdownMenuTrigger asChild>
+            <button
+              ref={trigger}
+              type="button"
+              aria-label="더보기"
+              data-slot="message-menu"
+              className={cn(
+                "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
+                className,
+              )}
+            >
+              <EllipsisIcon className="size-4" aria-hidden />
+            </button>
+          </DropdownMenuTrigger>
+        </IconTooltip>
         <DropdownMenuContent
           align="end"
           // 초점이 이미 다른 칸으로 갔으면(복사에 실패해 뜬 선택된 칸) 「더보기」로 되가져오지 않는다

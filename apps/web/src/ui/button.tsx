@@ -2,6 +2,7 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 import { Slot } from "radix-ui";
+import { IconTooltip } from "./icon-tooltip";
 
 const buttonVariants = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none aria-invalid:border-destructive aria-invalid:ring-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -37,26 +38,45 @@ const buttonVariants = cva(
   },
 );
 
+type Named = { title?: string; "aria-label"?: string };
+
+/**
+ * 아이콘 크기(`size="icon…"`)면 이름이 툴팁으로 뜬다 — 글은 `tooltip`, `title`, `aria-label` 순이고 `asChild` 면 안쪽 요소의 것이다.
+ * 이름이 `sr-only` 글뿐이면 `tooltip` 으로 준다. `tooltip={false}` 면 뜨지 않는다.
+ */
 function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
+  tooltip,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
+    tooltip?: string | false;
   }) {
   const Comp = asChild ? Slot.Root : "button";
+  const base = {
+    "data-slot": "button",
+    "data-variant": variant,
+    "data-size": size,
+    className: cn(buttonVariants({ variant, size, className })),
+  };
+  if (!size?.startsWith("icon") || tooltip === false) return <Comp {...base} {...props} />;
 
+  const inner = asChild && React.isValidElement<Named>(props.children) ? props.children : null;
+  const named: Named = inner ? { ...props, ...inner.props } : props;
+  // 브라우저 설명은 툴팁과 겹쳐 뜨므로 뗀다. 이름이 그것뿐이던 단추는 이름으로 옮긴다
+  const name: Named = named.title
+    ? { title: undefined, "aria-label": named["aria-label"] ?? named.title }
+    : {};
   return (
-    <Comp
-      data-slot="button"
-      data-variant={variant}
-      data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
+    <IconTooltip label={tooltip ?? named.title ?? named["aria-label"]} disabled={props.disabled}>
+      <Comp {...base} {...props} {...name}>
+        {inner ? React.cloneElement(inner, name) : props.children}
+      </Comp>
+    </IconTooltip>
   );
 }
 

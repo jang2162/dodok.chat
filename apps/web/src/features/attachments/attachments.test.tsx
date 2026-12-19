@@ -1,5 +1,6 @@
 import { type Attachment, ComponentsV1 } from "@dodok/shared";
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { LINK_BLOCKED } from "@/features/components/blocks/artifact";
 import { MessageItem } from "@/features/messages/MessageItem";
@@ -42,7 +43,7 @@ const report: Attachment = {
 const opener = (name: string) => screen.getByRole("button", { name: `${name} 크게 보기` });
 
 describe("MessageAttachments — 이미지(스펙 6.2)", () => {
-  it("한 장: 같은 출처 경로·이름 alt·lazy·저장된 가로·세로, 감싼 버튼은 「<이름> 크게 보기」", () => {
+  it("한 장: 같은 출처 경로·이름 alt·lazy·저장된 가로·세로, 감싼 버튼은 「<이름> 크게 보기」이고 올리면 뜬다", async () => {
     render(<MessageAttachments attachments={[chart]} />);
     const button = opener("chart.png");
     const img = button.querySelector("img") as HTMLImageElement;
@@ -51,6 +52,8 @@ describe("MessageAttachments — 이미지(스펙 6.2)", () => {
     expect(img).toHaveAttribute("loading", "lazy");
     expect(img).toHaveAttribute("width", "4");
     expect(img).toHaveAttribute("height", "3");
+    await userEvent.hover(button);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("chart.png 크게 보기");
   });
 
   it("[Review Focus 5] 아주 긴(300×6000)·아주 넓은(6000×300) 한 장은 360×320 상자 안에 비율대로 — 자리는 저장값으로", () => {

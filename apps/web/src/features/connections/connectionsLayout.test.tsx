@@ -293,6 +293,8 @@ describe("트리 꼴(연결 재설계 스펙 목표 1)", () => {
     await within(nav).findByRole("link", { name: /Dev/ });
     const toggle = within(nav).getByRole("button", { name: "사무실 접기" });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.hover(toggle);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("사무실 접기");
     await userEvent.click(toggle);
     expect(within(nav).queryByRole("link", { name: /Dev/ })).toBeNull();
     expect(within(nav).getByRole("link", { name: /사무실.*에이전트 1/ })).toBeInTheDocument();

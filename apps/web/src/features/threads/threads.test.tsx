@@ -714,6 +714,8 @@ describe("스레드 메인 보기(UI 시안 06)", () => {
       (box as unknown as { editor: Editor }).editor.commands.setContent("쓰던 답");
     });
     const panelHead = await screen.findByTestId("page-channel-panel");
+    await userEvent.hover(within(panelHead).getByRole("link", { name: "크게 보기" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("크게 보기");
     await userEvent.click(within(panelHead).getByRole("link", { name: "크게 보기" }));
 
     const view = await main();
@@ -725,6 +727,10 @@ describe("스레드 메인 보기(UI 시안 06)", () => {
     // 누른 단추가 사라졌으니 초점은 반대쪽 단추로
     await waitFor(() => expect(within(view).getByRole("link", { name: "패널로 보기" })).toHaveFocus());
 
+    // 초점만 온 새 단추에는 뜨지 않고, 올리면 새 이름이다
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await userEvent.hover(within(view).getByRole("link", { name: "패널로 보기" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("패널로 보기");
     await userEvent.click(within(view).getByRole("link", { name: "패널로 보기" }));
     const back = await screen.findByTestId("page-channel-panel");
     expect(screen.queryByTestId("thread-main")).toBeNull();

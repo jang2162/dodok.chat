@@ -326,6 +326,8 @@ describe("링크한 메시지 미리보기 카드(메시지 링크 스펙)", () 
     await waitFor(() => expect(cards()).toHaveLength(1));
     expect(cards()[0]).toHaveAccessibleName(/주인: 스키마 변경안 정리했습니다/);
     expect(cards()[0]).toHaveTextContent("# dodok-dev · 스레드 UI 개선");
+    await userEvent.hover(screen.getByRole("button", { name: "인용 미리보기 닫기" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("인용 미리보기 닫기");
     await userEvent.click(screen.getByRole("button", { name: "인용 미리보기 닫기" }));
     expect(cards()).toHaveLength(0);
     expect(editor.getText()).toContain(text);
