@@ -40,7 +40,7 @@ finish() {
   [ "$FAIL" -eq 0 ] || exit 1
 }
 
-# Run 이 많고 다른 저장소 것이 섞인 worker-list 픽스처를 만든다. 실물(2026-11-13)은 이 머신의
+# Run 이 많고 다른 저장소 것이 섞인 worker-list 픽스처를 만든다. 실물은 이 머신의
 # 모든 프로젝트 Run 242개를 `run-list` 로 냈고 Run 에는 저장소 표시가 없다. 다른 저장소의
 # dispatch 를 Run 마다 하나씩(run_far_01‥49 — 모두 회수 가능한 상태) 더하고, 이 저장소의
 # dispatch 하나($3)를 run_far_38 로 옮긴다. Run 은 이름순이라 run_far_38 은 39번째 —
@@ -209,7 +209,7 @@ assert_eq "$(cmd_status --porcelain --base main | grep -c '')" "0" "없으면 �
 rm -rf "$SC"
 unset STUB_ORCA_PS_FIXTURE ORCA_WORKER_REPO_ID ORCA_WORKER_REPO_ROOT
 
-# 2026-08-28 실물 측정: 도는 워커의 agents[].state 는 running 이 아니라 working 이었다.
+# 실물 측정: 도는 워커의 agents[].state 는 running 이 아니라 working 이었다.
 # 상태 목록이 문서화돼 있지 않으므로 done/none 만 "끝난 것"으로 보고 나머지는 전부 도는 것으로 친다.
 echo "워커 생존 판정(실측 반영)"
 assert_eq "$(is_worker_live working)"  "yes" "working 은 도는 워커다(2026-08-28 실측)"
@@ -427,7 +427,7 @@ assert_eq "$(grep -c 'terminal create' "$STUB_ORCA_LOG")" "0" \
 
 # Run 바인딩. task-create 는 Run 이 바인딩돼 있지 않으면 run_required 로 죽는다.
 # 이전 세션의 Run 은 그 세션 코디네이터 터미널에 묶여 있어 재사용되지 않으므로
-# spawn 이 세션마다 확인해야 한다. 2026-09-01 에 이 단계가 없어 spawn 이 세 번
+# spawn 이 세션마다 확인해야 한다. 이 단계가 없어 spawn 이 세 번
 # 연속 실패했고, 실패 지점이 워크트리 생성 *뒤* 라 잔해가 남았다.
 : > "$STUB_ORCA_LOG"
 cmd_spawn probe chore --base main >/dev/null 2>&1
@@ -1176,7 +1176,7 @@ STUB_ORCA_WORKERS_FIXTURE="$P/prevworker.json" STUB_ORCA_BOUND_RUN=run_a \
   cmd_attach probe chore >/dev/null 2>&1
 assert_eq "$(grep -c '^orchestration run-list ' "$STUB_ORCA_LOG")" "1" \
   "묶인 터미널에서도 attach 한 번에 Run 을 한 번만 돈다"
-# Run 이 많고 다른 저장소 것이 섞인 묶인 터미널(2026-11-13 실물: Run 242개, attach 가 몇 분씩
+# Run 이 많고 다른 저장소 것이 섞인 묶인 터미널(실물: Run 242개, attach 가 몇 분씩
 # 말없이 멈췄다). 직전 시도(ctx_prev)를 묶인 Run 밖 run_far_38 에 둔다 — 묶인 run_a 에는 행이
 # 없고 Run 은 run_far_01‥49 다. 호출 수는 Run 수에 묶이고(Run 마다 한 번), 그래도 판정은 같다.
 many_runs_fixture "$P/prevworker.json" "$P/prev-many.json" ctx_prev
@@ -1265,7 +1265,7 @@ assert_status 0 "worker_done 을 받으면 exit 0" cmd_wait --timeout-ms 1000
 assert_eq "$(cmd_wait --timeout-ms 1000 | grep -c '본문')" "1" "받은 본문을 그대로 낸다"
 # heartbeat 는 --types 로 걸러지지 않는다(런타임이 무시한다). heartbeat 만 온 배치를
 # 보고 돌아가면 코디네이터가 그때마다 깨고, 워커의 question 은 다음 호출까지 방치된다 —
-# 2026-09-01 seg-apply 배치에서 워커가 두 번 물은 판정이 그렇게 묻혔다.
+# 한 배치에서 워커가 두 번 물은 판정이 그렇게 묻혔다.
 : > "$STUB_ORCA_LOG"
 HB="$(mktemp -u)"
 # 이 블록은 ack 횟수를 세므로 **deliveryId 가 있는** 픽스처를 쓴다.
@@ -2246,7 +2246,7 @@ assert_eq "$(grep -c '^REJECTED' "$STUB_ORCA_LOG")" "0" \
   owned_workers "repo1::$X/.worktrees/lms-base/w-reap" ) >/dev/null 2>&1
 assert_eq "$?" "1" "묶인 터미널에서 Run 목록을 못 읽으면 rc=1 이다(묶인 Run 만으로 판정하지 않는다)"
 
-# Run 이 많고 다른 저장소 것이 섞인 묶인 터미널(2026-11-13 실물: Run 242개·dispatch 5217행,
+# Run 이 많고 다른 저장소 것이 섞인 묶인 터미널(실물: Run 242개·dispatch 5217행,
 # 순서대로 읽으면 목록 한 번이 Orca 호출 266번·67초라 stop·attach 가 몇 분씩 말없이 멈췄다).
 # ctx_reap 을 run_far_38 에 두고 run_a 에 묶는다. Run 은 run_a·run_b·run_far_01‥49 — 51개다.
 many_runs_fixture "$X/workers.json" "$X/workers-many.json" ctx_reap
@@ -2724,7 +2724,7 @@ rm -rf "$HK" "$HKR"
 # ---------------------------------------------------------------------------
 # Orca 1.4.246 — `--json` 기본 응답이 짧아졌다
 #
-# 2026-11-02 세션 도중 Orca 가 1.4.245 → 1.4.246 으로 올라가며 `orchestration` 명령의 기본
+# 세션 도중 Orca 가 1.4.245 → 1.4.246 으로 올라가며 `orchestration` 명령의 기본
 # 응답이 짧은 모양이 됐다. 옛 모양을 파싱하던 스크립트는 태스크를 만들고도 「task-create
 # 실패」로 멈췄고, 붙이고도 핸들을 못 읽었다. 스텁은 `--full` 이 없으면 짧은 모양을 낸다 —
 # 아래 단언은 그 둘을 다 잰다: 호출이 `--full` 을 싣는가, 짧은 모양이 와도 읽는가.
@@ -3026,7 +3026,7 @@ rm -rf "$DT"; unset STUB_ORCA_LOG
 # ---------------------------------------------------------------------------
 # Orca 가 저장소 밖에 만든 워크트리 — 자리를 가정하지 않는다
 #
-# 2026-11-11 Orca 앱의 worktree 경로 설정이 기본값(`~/orca/workspaces/<저장소>/<슬러그>`)으로 바뀌자
+# Orca 앱의 worktree 경로 설정이 기본값(`~/orca/workspaces/<저장소>/<슬러그>`)으로 바뀌자
 # spawn 이 「워크트리 생성 실패」로 멈췄다 — 스크립트가 `<최상위>/.worktrees/<저장소>/<슬러그>` 를 조립해
 # 그 경로로 id 를 찾았기 때문이다. Orca 는 실제로 만들었고 엉뚱한 자리에 잔해가 남았다.
 # 아래는 그 꼴(최상위 `…/IdeaProjects/anyrepo`, 워크트리 `…/orca/workspaces/anyrepo/<슬러그>`)을 재현한다.
