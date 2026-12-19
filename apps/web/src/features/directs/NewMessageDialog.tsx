@@ -190,7 +190,7 @@ function Candidate({
         aria-pressed={on}
         disabled={locked && !on}
         onClick={onToggle}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 aria-pressed:bg-accent"
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:bg-accent"
       >
         {avatar}
         <span className="truncate font-medium">{name}</span>

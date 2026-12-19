@@ -78,7 +78,7 @@ export function PersonProfile({ userId }: { userId: string }) {
         </Field>
         {/* 방해 금지는 접속과 상관없이 살아 있다 — 오프라인이어도 보인다 */}
         {!deactivated && entry?.kind === "user" && entry.dnd && (
-          <p className="text-sm text-red-600 dark:text-red-400">
+          <p className="text-sm text-destructive">
             방해 금지 중{entry.dnd.until ? ` · ${untilLabel(entry.dnd.until)}` : ""}
           </p>
         )}

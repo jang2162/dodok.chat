@@ -243,7 +243,7 @@ function AlsoInChannelLink({ message, rootId }: { message: Message; rootId: stri
       search={search}
       onClick={noteOpener}
       data-slot="also-in-channel-link"
-      className="flex max-w-full min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+      className="flex max-w-full min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
     >
       <CornerDownRightIcon aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate">
@@ -302,7 +302,7 @@ function MessageMenu({
             title="더보기"
             data-slot="message-menu"
             className={cn(
-              "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
+              "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
               className,
             )}
           >

@@ -27,7 +27,7 @@ const tone = (percent: number) =>
   percent >= CONTEXT_DANGER_PERCENT
     ? "text-destructive"
     : percent >= CONTEXT_WARN_PERCENT
-      ? "text-amber-600"
+      ? "text-warning"
       : "text-primary";
 
 /** 게이지의 원(지름 16px, 색 구간 포함)만 — 알약 안에서는 세부 팝오버 없이 이것만 쓴다(작성기 도구 줄 스펙 5.3) */
@@ -81,7 +81,7 @@ export function ContextGauge({
         <TooltipTrigger asChild>
           <button
             type="button"
-            className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`컨텍스트 ${shown}`}
           >
             <GaugeRing percent={percent} />

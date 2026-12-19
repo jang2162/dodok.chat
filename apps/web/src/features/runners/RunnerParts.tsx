@@ -116,7 +116,7 @@ function ProgramRow({
         {status?.reason && <p className="text-xs break-words text-muted-foreground">{status.reason}</p>}
         {state === "not-installed" && (
           <details className="text-xs">
-            <summary className="cursor-pointer text-primary underline-offset-4 hover:underline">
+            <summary className="cursor-pointer text-primary-ink underline-offset-4 hover:underline">
               설치 방법
             </summary>
             <p className="mt-1 text-muted-foreground">

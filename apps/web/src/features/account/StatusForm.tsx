@@ -34,7 +34,7 @@ const TEXT_MAX = 100;
 
 const SELECT = cn(
   "h-9 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none",
-  "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50",
+  "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
 );
 
 function ExpiryField({

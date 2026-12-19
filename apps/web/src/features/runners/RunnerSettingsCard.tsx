@@ -63,7 +63,7 @@ const APP_MCP_LABEL: Record<AppMcpMode, string> = {
 const WIDE_MODES: readonly RunnerPermissionMode[] = ["auto", "bypassPermissions"];
 
 const SELECT =
-  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50";
+  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 
 /** 새 루트의 임시 id — 서버가 새 id 를 짓는다(있는 id 는 그대로 둔다) */
 const NEW_ROOT_PREFIX = "new-";
@@ -568,7 +568,7 @@ function RunsInput({ id, value, onChange }: { id: string; value: number; onChang
 }
 
 function ClippedMark({ on }: { on: boolean }) {
-  return on ? <span className="text-xs text-amber-700 dark:text-amber-400">{CLIPPED}</span> : null;
+  return on ? <span className="text-xs text-warning-foreground">{CLIPPED}</span> : null;
 }
 
 function Field({

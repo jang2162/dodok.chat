@@ -31,7 +31,7 @@ export function MentionChip({ kind, id }: { kind: "a" | "u"; id: string }) {
       data-archived={archived || undefined}
       data-deactivated={deactivated || undefined}
       className={cn(
-        "rounded bg-primary/10 px-1 font-medium whitespace-nowrap text-primary",
+        "rounded bg-primary-tint px-1 font-medium whitespace-nowrap text-primary-ink",
         !handle && "bg-muted text-muted-foreground",
       )}
     >

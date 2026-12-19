@@ -40,7 +40,7 @@ const FROZEN_HINT = "멈춤 — 끝난 시각을 모릅니다";
 export const UNKNOWN_AGENT = "알 수 없는 에이전트";
 
 const TONE_CLASS: Record<RunStatusTone, string> = {
-  running: "bg-primary/12 text-primary",
+  running: "bg-primary-tint text-primary-ink",
   approval: "bg-warning/16 text-foreground",
   done: "bg-success/14 text-foreground",
   error: "bg-destructive/12 text-destructive",
@@ -143,7 +143,7 @@ export function RunCard({
           onClick={onToggle}
           className={cn(
             "flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left text-sm hover:bg-accent",
-            "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
           )}
         >
           {agent ? (
@@ -175,7 +175,7 @@ export function RunCard({
             <span
               data-slot="background-chip"
               aria-label={backgroundChipLabel(taskCount)}
-              className="shrink-0 rounded-full bg-primary/12 px-2 py-0.5 text-[11px] font-medium text-primary"
+              className="shrink-0 rounded-full bg-primary-tint px-2 py-0.5 text-[11px] font-medium text-primary-ink"
             >
               {backgroundChipText(taskCount)}
             </span>

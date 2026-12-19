@@ -191,7 +191,10 @@ export function InviteMembersDialog({
             {canManage && (
               <>
                 {" "}
-                <Link to="/settings/connection" className="text-primary underline-offset-4 hover:underline">
+                <Link
+                  to="/settings/connection"
+                  className="text-primary-ink underline-offset-4 hover:underline"
+                >
                   설정 → 연결에서 데려오세요
                 </Link>
               </>
@@ -204,7 +207,10 @@ export function InviteMembersDialog({
             {canManage && (
               <>
                 {" "}
-                <Link to="/settings/connection" className="text-primary underline-offset-4 hover:underline">
+                <Link
+                  to="/settings/connection"
+                  className="text-primary-ink underline-offset-4 hover:underline"
+                >
                   에이전트 등록
                 </Link>
               </>
@@ -270,7 +276,7 @@ function CandidateRow({
         aria-describedby={error === undefined ? undefined : errorId}
         disabled={disabled}
         onClick={onToggle}
-        className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 aria-pressed:bg-accent"
+        className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:bg-accent"
       >
         {c.kind === "user" ? (
           <IdentityAvatar kind="person" id={c.id} name={c.name} avatarUrl={c.person.avatarUrl} size={24} />

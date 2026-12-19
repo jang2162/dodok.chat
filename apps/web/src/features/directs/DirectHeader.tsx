@@ -299,7 +299,7 @@ function PeerTitle({ peer }: { peer: DirectSummary["users"][number] }) {
           type="button"
           aria-label={`${name} 프로필`}
           onClick={() => openProfile({ kind: "user", id: peer.id })}
-          className="flex min-w-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="flex min-w-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {body}
         </button>
@@ -340,7 +340,7 @@ function GroupTitle({
           setOpen(false);
           openProfile?.(target);
         }}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50"
+        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
       >
         {avatar}
         <span className="truncate">{label}</span>
@@ -354,7 +354,7 @@ function GroupTitle({
           <button
             type="button"
             aria-label={`참여자 — ${names}`}
-            className="flex min-w-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="flex min-w-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <GroupAvatars direct={direct} />
             <span className="truncate text-base font-semibold">

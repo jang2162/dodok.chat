@@ -217,7 +217,7 @@ export function Composer({
         // 채널 ↔ DM 을 옮겨도 이 편집기는 그대로다 — 문구는 지금 값을 읽는다(아래 effect 가 다시 그리게 한다)
         Placeholder.configure({ placeholder: () => live.current.placeholder }),
         Mention.configure({
-          HTMLAttributes: { class: "rounded bg-primary/10 px-0.5 font-medium text-primary" },
+          HTMLAttributes: { class: "rounded bg-primary-tint px-0.5 font-medium text-primary-ink" },
           renderText: ({ node }) => `@${String(node.attrs.label ?? "")}`,
           suggestion: mentionSuggestion(() => live.current.candidates, menu),
         }),

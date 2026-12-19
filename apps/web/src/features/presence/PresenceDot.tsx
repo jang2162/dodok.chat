@@ -21,7 +21,7 @@ export const SELF_INVISIBLE_LABEL = "오프라인으로 보이기";
 
 const COLOR: Record<State, string> = {
   online: "bg-emerald-500",
-  away: "bg-amber-400",
+  away: "bg-warning",
   busy: "bg-violet-500",
   dnd: "bg-red-500",
   offline: "bg-zinc-400",

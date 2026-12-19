@@ -232,7 +232,7 @@ export function ApprovalCard({
               ref={outcomeRef}
               tabIndex={-1}
               data-slot="approval-outcome"
-              className="shrink-0 rounded-xs pt-0.5 text-xs text-muted-foreground tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="shrink-0 rounded-xs pt-0.5 text-xs text-muted-foreground tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {outcome ?? (expired ? EXPIRED_LABEL : remaining && `${remaining} 남음`)}
             </span>

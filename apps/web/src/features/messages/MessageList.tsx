@@ -859,7 +859,7 @@ function ChannelMessages({
         onScroll={onScroll}
         onFocus={onFocusCapture}
         onBlur={onBlurCapture}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
           {items.map((v) => {
@@ -876,7 +876,7 @@ function ChannelMessages({
                 ref={virtualizer.measureElement}
                 className={cn(
                   "absolute top-0 left-0 w-full transition-colors duration-700 motion-reduce:transition-none",
-                  lit && "bg-yellow-100/70 dark:bg-yellow-500/15",
+                  lit && "bg-highlight/35",
                 )}
                 style={{ transform: `translateY(${v.start}px)` }}
               >
@@ -1008,7 +1008,7 @@ function NewMessagesDivider() {
   return (
     <div role="separator" aria-label="새 메시지" className="flex items-center gap-3 px-4 py-2">
       <div className="h-px flex-1 bg-primary/40" />
-      <span className="text-xs font-medium text-primary">새 메시지</span>
+      <span className="text-xs font-medium text-primary-ink">새 메시지</span>
       <div className="h-px flex-1 bg-primary/40" />
     </div>
   );

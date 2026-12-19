@@ -99,7 +99,7 @@ function InteractionLog({ components, interactions, focusId, onFocused }: LogPro
               key={ix.id}
               data-interaction-id={ix.id}
               tabIndex={-1}
-              className="rounded-xs break-words focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+              className="rounded-xs break-words focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {handle ? `@${handle}` : UNKNOWN_USER} — {s.itemLabel}
               {s.valueText ? `: ${s.valueText}` : ""}

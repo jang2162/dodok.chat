@@ -45,7 +45,7 @@ export const settingsLabel = (count: number) => `에이전트 ${count} 설정`;
 
 /** 알약·설정 단추의 겉 — 멘션이면 강조 테두리(T6) */
 const PILL =
-  "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-input bg-background px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50";
+  "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-input bg-background px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
 const HIGHLIGHT = "border-primary ring-1 ring-primary";
 
 const matches = (item: PillItem, q: string) =>

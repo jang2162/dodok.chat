@@ -908,7 +908,7 @@ Phase 2 ④ 가 PWA·오프라인 사본 몫으로 더했다 — `vite-plugin-pw
 새 페이지에 다시 적용돼도 맞아야 한다(upsert·멱등, 과거 페이지 붙이기는 「가장 옛 항목이 같을 때만」).
 
 ```
-index.html                 lang="ko", color-scheme light dark, /favicon.svg, theme-color 둘(라이트 #f6f7f8·다크 #18191c), apple-touch-icon
+index.html                 lang="ko", color-scheme light dark, /favicon.svg, theme-color 둘(라이트 #f7f6f5·다크 #1b1917), apple-touch-icon
 vite.config.ts             별칭 @ → src, dev 프록시(/api·/socket.io → DODOK_API_ORIGIN, 기본 http://127.0.0.1:3000 — 브라우저에게 같은 출처),
                            빌드 청크(editor·markdown), Vitest(jsdom, test/setup.ts).
                            VitePWA(injectManifest, src/sw.ts, registerType prompt, injectRegister false, 매니페스트 — includeManifestIcons false).
@@ -1245,7 +1245,7 @@ src/
 │  └─ useNowTick.ts        「지금」을 1초마다 새로 읽는 앱 공용 시계 **하나** — 구독자가 몇이든 타이머 하나·같은 틱에 같은 값(런 소요·승인 카운트다운).
 │                          흐르는 값이 없으면 구독하지 않고, 마지막 구독자가 떠나면 거둔다. 테스트는 `resetNowTick` 을 `test/setup.ts` afterEach 에서 부른다
 ├─ lib/                    josa.ts(받침에 따른 조사) · utils.ts(cn)
-├─ theme/                  agentColor.ts(핸들 → 8색 색인) · tokens.css(중립 회색 램프·강조색 하나·상태색·에이전트 8색·모션 줄이기)
+├─ theme/                  agentColor.ts(핸들 → 8색 색인) · tokens.css(중립 회색 램프·강조색 하나(로고의 호박색)·상태색·에이전트 8색) · tokens.test.ts(대비, 그리고 토큰 값을 옮겨 적은 곳 — 데스크톱 앱 화면·theme-color — 이 같은지)
 └─ ui/                     18개 — shadcn 복사본(alert·avatar·badge·button·checkbox·dialog·dropdown-menu·input·label·radio-group·scroll-area·
                            separator·sheet·sonner·switch·textarea·tooltip)과 직접 만든 field-error(칸 아래 오류 라이브 영역).
                            dialog 의 DialogContent 는 기본이 화면 높이 안(`max-h-[calc(100dvh-2rem)]`)에서 안쪽 스크롤 — 부르는 쪽 `max-h` 가 있으면 그것이 이긴다.

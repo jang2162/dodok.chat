@@ -66,7 +66,7 @@ export function InlineActivity({
         onClick={toggle}
         className={cn(
           "inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground",
-          "focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none",
+          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         )}
       >
         <ChevronRightIcon

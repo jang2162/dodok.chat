@@ -67,7 +67,7 @@ export function SearchResults({
               <button
                 type="button"
                 onClick={() => onPick(hit)}
-                className="flex w-full flex-col gap-1 px-4 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                className="flex w-full flex-col gap-1 px-4 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               >
                 <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                   <span className="font-medium text-foreground">

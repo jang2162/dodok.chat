@@ -165,7 +165,7 @@ function Managers({
               }}
               className={cn(
                 "h-9 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none",
-                "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50",
+                "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
               )}
             >
               <option value="">사람 선택</option>

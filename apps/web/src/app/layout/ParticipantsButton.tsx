@@ -171,7 +171,7 @@ export function ParticipantsButton({
       </WithPresence>
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <span className="truncate text-sm font-medium">{r.name}</span>
-        <span className={cn("truncate text-xs text-muted-foreground", r.responding && "text-primary")}>
+        <span className={cn("truncate text-xs text-muted-foreground", r.responding && "text-primary-ink")}>
           {r.sub}
           {r.invited && " · 초대됨"}
         </span>
@@ -284,7 +284,7 @@ export function ParticipantsButton({
       aria-label={label}
       title={label}
       className={cn(
-        "flex shrink-0 items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        "flex shrink-0 items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
         narrow && "min-h-11",
       )}
     >
