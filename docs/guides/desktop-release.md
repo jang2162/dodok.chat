@@ -99,8 +99,8 @@ git push origin desktop-v<판>
 
 태그가 올라가면 Actions 의 **desktop-release** 가 돈다(30~60분, 공증 대기 포함). 성공하면:
 
-- 릴리스 `desktop-v<판>` 이 공개되고 파일 여섯이 붙는다 — `dodok_<판>_universal.dmg`, `dodok_<판>_universal.app.tar.gz`(+ `.sig`), `dodok_<판>_x64-setup.exe`(+ `.sig`), `dodok_<판>_amd64.AppImage`(+ `.sig`), `latest.json`. 러너·플러그인 릴리스의 「Latest」 표시는 건드리지 않는다.
-- 고정 릴리스 **`desktop-latest`** 의 `latest.json` 이 이 판을 가리키게 바뀐다. 설치된 앱은 이 자리만 본다. 첫 릴리스 때 워크플로가 이 릴리스(와 같은 이름의 태그)를 만든다.
+- 릴리스 `desktop-v<판>` 이 공개되고 파일 아홉이 붙는다 — `dodok_<판>_universal.dmg`, `dodok_<판>_universal.app.tar.gz`(+ `.sig`), `dodok_<판>_x64-setup.exe`(+ `.sig`), `dodok_<판>_amd64.AppImage`(+ `.sig`), `latest.json`, `SHA256SUMS`. 러너·플러그인 릴리스의 「Latest」 표시는 건드리지 않는다.
+- 고정 릴리스 **`desktop-latest`** 의 `latest.json` 이 이 판을 가리키게 바뀐다. 설치된 앱은 이 자리만 본다. 첫 릴리스 때 워크플로가 이 릴리스(와 같은 이름의 태그)를 만든다. `0.2.0-beta.1` 같은 prerelease 판은 「Pre-release」 로 공개되고 `desktop-latest` 는 그대로다 — 설치된 앱에 업데이트로 가지 않는다.
 
 ## 결과 확인
 
@@ -147,7 +147,8 @@ git push origin desktop-v<판>
 | windows·linux / Collect release files / `없다: …` | 번들 이름이 바뀌었다(`productName`·판). 이어진 `find` 출력으로 실제 이름을 보고 워크플로의 이름을 고친다 |
 | publish / Verify update signatures / `키 ID 가 다르다` | `DESKTOP_TAURI_SIGNING_PRIVATE_KEY` 와 `tauri.conf.json` 의 `pubkey` 가 짝이 아니다. 보관해 둔 짝을 쓴다. **이미 릴리스한 적이 있으면 공개 키를 바꾸지 않는다** |
 | publish / Verify update signatures / `서명에 적힌 판 … 이 … 이 아니다` | 빌드한 판과 태그 판이 다르다. 판 네 곳을 다시 본다 |
-| publish / Publish release / `올라간 파일이 다르다` · 업로드 오류 | 릴리스는 **드래프트로 남는다**(공개되지 않고 `latest.json` 도 그대로). 릴리스 페이지에서 그 드래프트를 지우고 「Re-run all jobs」. 같은 태그의 릴리스가 있으면 만들기 단계가 실패하므로 지우는 것이 먼저다 |
+| publish / Publish release / `올라간 파일이 다르다` · 업로드 오류 | 릴리스는 **드래프트로 남는다**(공개되지 않고 `latest.json` 도 그대로). 「Re-run failed jobs」 — 남은 드래프트에 이어 올린다. 드래프트를 지우지 않아도 된다 |
+| publish / Publish release / `이미 공개됐다` | 그 판은 이미 나갔다. 공개된 파일은 바꾸지 않는다 — 판을 올려 새로 낸다 |
 | updater / Point the updater at this release | 판 릴리스는 공개됐는데 `latest.json` 을 못 갈았다. 그 실행의 「Re-run failed jobs」 — 이 잡만 다시 돈다(판 릴리스에서 `latest.json` 을 받아 올린다) |
 | updater / `desktop-latest 가 이미 더 높은 판 … 을 가리킨다` | 오류가 아니다(알림). 낮은 판 태그가 높은 판보다 늦게 끝났다 — `desktop-latest` 는 높은 판에 그대로 둔다 |
 | updater 가 「Canceled」 | 두 태그가 겹쳐 기다리던 이 잡이 더 늦은 실행에 밀렸다(같은 그룹 `desktop-release-updater` 는 하나씩 돌고, 기다리는 것은 하나만 남는다). 판 릴리스는 공개됐다 — `desktop-latest` 의 `latest.json` 의 `version` 이 가장 높은 판이 아니면 그 판 실행의 updater 를 「Re-run」 |
