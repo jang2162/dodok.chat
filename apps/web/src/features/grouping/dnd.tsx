@@ -1,4 +1,5 @@
 import {
+  type Active,
   type Announcements,
   closestCenter,
   type CollisionDetection,
@@ -8,6 +9,7 @@ import {
   type DragStartEvent,
   KeyboardSensor,
   MeasuringStrategy,
+  type Modifier,
   MouseSensor,
   TouchSensor,
   useDroppable,
@@ -92,29 +94,60 @@ function gripOf(event: Event): Grip | undefined {
   return hand && row ? { y: hand.y, inRow: hand.y - row.getBoundingClientRect().top } : undefined;
 }
 
+/** 손이 이만큼 움직이면 들린다(px) — 마우스는 이만큼 가야, 터치는 누르고 있는 동안 이만큼까지 */
+const LIFT_PX = 6;
 /** 손이 세로로 이만큼 움직이기 전에는 들었다 바로 놓은 것으로 본다(px) — 크게 잡으면 손 밑에 생긴 자리로 조금 옮겨 놓는 첫 고정이 안 된다 */
 const STILL_PX = 4;
 
 /**
- * 놓을 자리 — 든 줄의 가운데에서 가장 가까운 것. 들 때 `rising` 자리가 생겨 줄이 밀리면 dnd-kit 은 그만큼 스크롤해 줄을 손 밑에
- * 붙잡는데, 스크롤할 것이 없는 짧은 목록에서는 줄이 손보다 아래에 남는다 — 그때 그 자리만은 손이 그 위에 있으면 고른다. 다른 자리까지
- * 손으로 고르면 들었다 바로 놓아도 순서가 바뀐다(밀린 만큼 손은 윗줄 위에 있다). 맨 윗줄을 들면 그 자리가 손 밑에 생기므로, 손이 움직인 뒤에만 고른다
+ * 든 줄이 손보다 얼마나 아래로 밀렸는가(위로는 음수). 들 때 `rising` 자리가 생겨 줄이 밀리면 dnd-kit 은 그만큼 스크롤해 줄을 손 밑에
+ * 붙잡는데, 스크롤할 것이 없는 짧은 목록에서는 줄과 이름표가 손보다 아래에 남는다. `top` 은 끌기 전 손 자리로 되돌린 이름표의 위 끝.
+ * 묶음을 들 때는 생기는 자리가 없고, 키보드로 들면 손이 없다
  */
-const closestWithRising =
+function pushedBy(active: Active | null, grip: Grip | undefined, top: number): number {
+  if (!grip || (active?.data.current as DndData | undefined)?.kind !== "item") return 0;
+  const pushed = top - (grip.y - grip.inRow);
+  return Math.abs(pushed) > 1 ? pushed : 0;
+}
+
+/**
+ * 놓을 자리 — 든 줄의 가운데에서 가장 가까운 것. 줄이 밀렸으면 밀린 만큼 되돌려 손 밑에 있는 것으로 보고 고른다. 다만 손이 들리자마자의
+ * 자리에 있으면 밀린 줄 그대로 고른다 — 손 밑에는 이미 다른 줄이 와 있어, 되돌리면 들었다 바로 놓아도 순서가 바뀐다. 그때도 `rising` 자리만은
+ * 손이 그 위에 있으면 고른다(맨 윗줄의 첫 고정). 맨 윗줄을 들면 그 자리가 손 밑에 생기므로, 손이 움직인 뒤에만
+ */
+const closestToHand =
   (grip: () => Grip | undefined): CollisionDetection =>
   (args) => {
+    const { active, pointerCoordinates: hand, collisionRect, droppableContainers, droppableRects } = args;
     const hits = closestCenter(args);
-    const { pointerCoordinates: hand, collisionRect, droppableContainers, droppableRects } = args;
     const before = grip();
+    if (!hand || !before) return hits;
+    const moved = hand.y - before.y;
+    const pushed = pushedBy(active, before, collisionRect.top - moved);
+    if (pushed === 0 || Math.abs(moved) <= STILL_PX) return hits;
     const rising = droppableContainers.find(
       (c) => (c.data.current as { rising?: boolean } | undefined)?.rising,
     )?.id;
     const rect = rising === undefined ? undefined : droppableRects.get(rising);
-    if (!hand || !rect || !before || Math.abs(hand.y - before.y) <= STILL_PX) return hits;
-    const pushed = Math.abs(hand.y - collisionRect.top - before.inRow) > 1;
-    const inside = hand.y >= rect.top && hand.y <= rect.bottom;
-    return pushed && inside ? hits.filter((h) => h.id === rising) : hits;
+    if (rect && hand.y >= rect.top && hand.y <= rect.bottom) return hits.filter((h) => h.id === rising);
+    if (Math.abs(moved) <= LIFT_PX + STILL_PX) return hits;
+    return closestCenter({
+      ...args,
+      collisionRect: {
+        ...collisionRect,
+        top: collisionRect.top - pushed,
+        bottom: collisionRect.bottom - pushed,
+      },
+    });
   };
+
+/** 이름표도 밀린 만큼 되돌린다 — 손 밑에 보이는 자리와 놓이는 자리가 같게 */
+const overlayToHand =
+  (grip: () => Grip | undefined): Modifier =>
+  ({ active, overlayNodeRect, transform }) =>
+    overlayNodeRect
+      ? { ...transform, y: transform.y - pushedBy(active, grip(), overlayNodeRect.top) }
+      : transform;
 
 /** 끌기를 끝낸 바로 뒤의 클릭 하나를 먹는다 — 마우스를 놓은 자리가 링크면 그리로 가 버리지 않게 */
 function swallowNextClick() {
@@ -146,10 +179,13 @@ export function GroupDndProvider({
   const [activeData, setActiveData] = useState<DndData | null>(null);
   const release = useRef<(() => void) | undefined>(undefined);
   const grip = useRef<Grip | undefined>(undefined);
-  const [withRising] = useState(() => closestWithRising(() => grip.current));
+  const [toHand] = useState(() => ({
+    collision: closestToHand(() => grip.current),
+    overlay: [overlayToHand(() => grip.current)],
+  }));
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: LIFT_PX } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: LIFT_PX } }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
       // 엔터는 링크 열기·접기로 남긴다 — 들기는 스페이스만
@@ -188,7 +224,7 @@ export function GroupDndProvider({
     <ActiveKindContext.Provider value={activeData?.kind ?? null}>
       <DndContext
         sensors={sensors}
-        collisionDetection={remeasure ? withRising : closestCenter}
+        collisionDetection={remeasure ? toHand.collision : closestCenter}
         {...(remeasure ? { measuring: REMEASURE } : {})}
         accessibility={{ announcements, screenReaderInstructions }}
         onDragStart={onDragStart}
@@ -197,7 +233,7 @@ export function GroupDndProvider({
       >
         {children}
         {/* 손을 따라가는 이름표 — 끌던 줄은 제자리에 흐리게 남는다(목록 밖으로 나가도 손에서 사라지지 않게) */}
-        <DragOverlay dropAnimation={null}>
+        <DragOverlay dropAnimation={null} {...(remeasure ? { modifiers: toHand.overlay } : {})}>
           {activeData ? (
             <div
               data-dnd-overlay
