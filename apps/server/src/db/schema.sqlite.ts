@@ -17,6 +17,7 @@ import type {
   RunnerEffort,
   RunnerPermissionMode,
   RunnerProgram,
+  SessionLayout,
   SessionPolicy,
   SidebarLayout,
   StatusMode,
@@ -1004,3 +1005,19 @@ export const userSidebarLayouts = sqliteTable("user_sidebar_layouts", {
   layoutJson: json<SidebarLayout>("layout_json").notNull(),
   updatedAt: ts("updated_at").notNull(),
 });
+
+/** 세션 고정과 그룹(세션 그룹 스펙 5장) — 사람·채널마다 배치 한 벌(SessionLayout JSON), 본인만 읽고 쓴다. 통째로 읽고 쓰는 까닭은 위와 같다 */
+export const userSessionLayouts = sqliteTable(
+  "user_session_layouts",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    layoutJson: json<SessionLayout>("layout_json").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
+);

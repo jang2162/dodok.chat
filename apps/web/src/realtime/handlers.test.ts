@@ -25,7 +25,7 @@ import { stubNotification } from "../../test/domStubs";
 import { createFakeSocket } from "../../test/fakeSocket";
 import { eventOf, opsStatusOf } from "../../test/opsServer";
 import { agentOf } from "../../test/settingsServer";
-import { ADAPTER_OK, TEST_GATEWAY } from "../../test/shellApi";
+import { ADAPTER_OK, conversationOf, TEST_GATEWAY } from "../../test/shellApi";
 import {
   AGENT,
   APPROVAL,
@@ -115,6 +115,32 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const detach of detachers.splice(0)) detach();
+});
+
+describe("세션 고정과 그룹", () => {
+  const layout = (pinned: string[]) => ({ pinned, groups: [] });
+
+  it("me.sessionLayout 은 그 채널의 배치만 바꾼다 — 받은 적 없는 채널·모양이 틀린 값은 무시", () => {
+    const { fake, queryClient: qc } = setup();
+    const view = { layout: layout([]), conversations: [conversationOf(CH)] };
+    qc.setQueryData(qk.sessionLayout(CH), view);
+    fake.serverEmit("me.sessionLayout", { channelId: CH, layout: layout([CH]) });
+    expect(qc.getQueryData(qk.sessionLayout(CH))).toEqual({ ...view, layout: layout([CH]) });
+    fake.serverEmit("me.sessionLayout", { channelId: CH, layout: { pinned: [] } });
+    fake.serverEmit("me.sessionLayout", { channelId: CH2, layout: layout([]) });
+    expect(qc.getQueryData(qk.sessionLayout(CH))).toEqual({ ...view, layout: layout([CH]) });
+    expect(qc.getQueryData(qk.sessionLayout(CH2))).toBeUndefined();
+  });
+
+  it("다시 붙으면 배치를 낡은 것으로 둔다 — 처음 붙을 때는 아니다", () => {
+    const { fake, queryClient: qc } = setup();
+    qc.setQueryData(qk.sessionLayout(CH), { layout: layout([]), conversations: [] });
+    const invalidated = () => qc.getQueryState(qk.sessionLayout(CH))?.isInvalidated;
+    fake.serverEmit("connect");
+    expect(invalidated()).toBe(false);
+    fake.serverEmit("connect");
+    expect(invalidated()).toBe(true);
+  });
 });
 
 describe("파일함", () => {

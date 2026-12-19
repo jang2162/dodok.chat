@@ -11,7 +11,7 @@ import { DmLink } from "@/features/dms/DmSection";
 import { useDms } from "@/features/dms/queries";
 import { useUnread } from "@/features/reads/useUnread";
 import { Button } from "@/ui/button";
-import { ItemsContext, SectionsContext, useSectionDnd } from "./dnd";
+import { ItemsContext, SectionsContext, useSectionDnd } from "@/features/grouping/dnd";
 import { addSection } from "./layout";
 import { newSectionId, SidebarRow } from "./MoveToSectionMenu";
 import { useSidebarLayout, useUpdateSidebar } from "./queries";

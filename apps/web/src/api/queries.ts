@@ -136,6 +136,13 @@ export const qk = {
   channelConversationLists: (channelId: string) => ["conversationList", channelId] as const,
   /** 모든 채널의 세션 목록 칸(무효화용 앞머리) */
   conversationListAll: ["conversationList"] as const,
+  /**
+   * 내 세션 고정·그룹 배치와 거기 든 세션(`GET /channels/:id/session-layout` — features/conversations/sessionLayoutQueries). 오프라인
+   * 사본에 담지 않는다(pwa/persist 의 허용 목록 밖)
+   */
+  sessionLayout: (channelId: string) => ["sessionLayout", channelId] as const,
+  /** 모든 채널의 배치(무효화용 앞머리) */
+  sessionLayoutAll: ["sessionLayout"] as const,
   /** 세션 하나(`GET /conversations/:id`) — 세션 머리의 제목·닫힘과 주소의 채널 대조 */
   conversation: (conversationId: string) => ["conversation", conversationId] as const,
   /** 모든 세션 하나 쿼리(무효화용 앞머리) */

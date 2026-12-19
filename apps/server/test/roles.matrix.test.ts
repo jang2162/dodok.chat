@@ -755,6 +755,26 @@ describe("역할 매트릭스(스펙 2장)", () => {
         url: `/api/v1/channels/${ownerConversation().channel.id}/conversations`,
       }),
     },
+    // 세션 고정과 그룹(세션 그룹 스펙 G2) — 그 채널을 읽을 수 있는 누구나, 자기 배치만
+    {
+      name: "GET /channels/:id/session-layout",
+      min: "member",
+      ok: 200,
+      request: () => ({
+        method: "GET",
+        url: `/api/v1/channels/${ownerConversation().channel.id}/session-layout`,
+      }),
+    },
+    {
+      name: "PUT /channels/:id/session-layout",
+      min: "member",
+      ok: 200,
+      request: () => ({
+        method: "PUT",
+        url: `/api/v1/channels/${ownerConversation().channel.id}/session-layout`,
+        payload: { pinned: [], groups: [] },
+      }),
+    },
     {
       name: "GET /conversations/:id",
       min: "member",

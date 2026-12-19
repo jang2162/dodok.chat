@@ -10,7 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { useItemDnd } from "./dnd";
+import { useItemDnd } from "@/features/grouping/dnd";
 import { addSection, moveItem, sectionOf } from "./layout";
 import { useSidebarLayout, useUpdateSidebar } from "./queries";
 import { SectionNameDialog } from "./SectionHeader";
