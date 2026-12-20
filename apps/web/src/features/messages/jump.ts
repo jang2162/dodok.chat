@@ -51,7 +51,8 @@ const read = (qc: QueryClient, channelId: string, conversationId: string, thread
 
 /**
  * 결과로 가기(스레드·검색 스펙 5.3) — 그 seq 를 가운데 둔 페이지로 갈아 끼운다. 세션 타임라인에서 답글 seq 는 서버가 그 루트를
- * 가운데로 둔다. 받은 것이 지금 것일 때 부른다 — 그 전의 다시 받기가 최신 페이지로 다시 덮는다(`useJump`)
+ * 가운데로 둔다. 받은 것이 지금 것일 때 부른다 — 그 전의 다시 받기가 최신 페이지로 다시 덮는다(`useJump`). 받은 뒤 `wanted` 가
+ * 거짓이면(그 사이 다른 길로 도착했다·다른 글을 골랐다) 버린다 — 보고 있는 목록을 갈아 끼우지 않는다
  */
 export async function jumpToSeq(
   qc: QueryClient,
@@ -59,15 +60,18 @@ export async function jumpToSeq(
   conversationId: string,
   seq: number,
   threadRootId?: string,
+  wanted: () => boolean = () => true,
 ): Promise<void> {
   const q = { around: seq, limit: PAGE };
   await replace(qc, channelId, conversationId, threadRootId, async () => {
     if (threadRootId === undefined) {
       const page = await restFetchPage(conversationId, q);
+      if (!wanted()) return undefined;
       const cur = getTimeline(qc, channelId, conversationId);
       return cur && jumpAround(cur, page);
     }
     const page = await fetchThreadPage(conversationId, threadRootId, q);
+    if (!wanted()) return undefined;
     const cur = getThread(qc, channelId, conversationId, threadRootId);
     return cur && threadAround(cur, page.root, page);
   });

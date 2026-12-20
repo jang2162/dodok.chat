@@ -741,6 +741,18 @@ describe("스레드 메인 보기(UI 시안 06)", () => {
     await waitFor(() => expect(within(back).getByRole("link", { name: "크게 보기" })).toHaveFocus());
   });
 
+  it("패널 → 크게 보기 → 패널로 바꿔도 콘솔 오류가 없다 — 훅 순서가 보기에 따라 달라지지 않는다", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderRoute(`/c/${CH}/s/${CH}/t/${ROOT.id}`, channelClient());
+    const panelHead = await screen.findByTestId("page-channel-panel");
+    // 스레드를 여는 링크가 채널 목록에 그려져 있어야 잰다
+    expect(await within(channelList()).findByRole("link", { name: /답글 2개/ })).toBeInTheDocument();
+    await userEvent.click(within(panelHead).getByRole("link", { name: "크게 보기" }));
+    await userEvent.click(within(await main()).getByRole("link", { name: "패널로 보기" }));
+    await screen.findByTestId("page-channel-panel");
+    expect(error.mock.calls.map((c) => String(c[0]))).toEqual([]);
+  });
+
   it("뒤로 가기는 기록 그대로 — 패널 → 크게 보기 → 뒤로 = 패널, 앞으로 = 메인", async () => {
     const { router, history } = renderRoute(`/c/${CH}/s/${CH}/t/${ROOT.id}`, channelClient());
     const panelHead = await screen.findByTestId("page-channel-panel");

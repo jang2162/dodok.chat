@@ -918,8 +918,11 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 
 **대화 화면 다듬기·첨부 사진 크게 보기(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-chat-view-polish-design.md`, 계획 `docs/superpowers/plans/2026-12-20-chat-view-polish.md`.
 
-- **멀리 있는 글의 링크로 가면 다른 글에 선다** — 글 468개 세션에서 아직 받지 않은 50번 글의 링크를 앱 안에서 누르면 69번에 섰다. 390px 은 12번 모두, 1440px 은 20번 중 5~16번 빗나갔다. 이미 받은 목록 안의 글로는 맞게 간다. 이 작업 전부터 있었고 원인은 좁히지 않았다(`features/messages/useJump.ts`·`MessageList.tsx`). 재는 법: 긴 세션을 연 뒤 옛 글의 링크로 가서, 멎은 뒤 강조된 글이 목록 화면 안에 있는지 본다.
-- **목록 스크롤의 남은 문제 둘(이 작업 전부터)** — ① 1440px 에서 끝에 붙은 채 새 글 넷이 60ms 간격으로 오면 끝까지 64px 이 남는다 ② 390px 터치 흉내에서 맨 위에 닿으면 자리가 0 에 머문 채 과거 쪽을 잇달아 받는다(실제 폰은 보지 않았다).
+- **목록 스크롤의 남은 문제 둘(이 작업 전부터)** — ① 1440px 에서 끝에 붙은 채 새 글 넷이 60ms 간격으로 오면 끝까지 64px 이 남는다. Firefox 는 80ms 간격 새 글 다섯 뒤에 340번 중 69번 64~342px 이 남고, 390px 에서는 새 글 둘만 잇달아 와도 거의 늘 64px 이 남는다. 390px 터치 흉내(Chromium)에서는 끝에서 긴 답이 스트리밍된 뒤 173~333px 이 남는 일이 10번 중 5번이고, 그 뒤로는 새 글도 따라가지 않는다 ② 390px 터치 흉내에서 맨 위에 닿으면 자리가 0 에 머문 채 과거 쪽을 잇달아 받는다(실제 폰은 보지 않았다). 390px 의 Chromium·WebKit 에서는 위로 이어 받을 때마다(8번 중 8번) 보던 글이 화면 밖으로 간다.
+- **터치 기기에서 이어 받는 도중 「최신 메시지로」를 누르면 끝에 못 선다** — 결과로 가기로 받은 떨어진 창이 남은 세션에 다시 들어가, 아래로 이어 받는 0.6~1초 사이에 누를 때다. 390px 터치 흉내(Chromium)에서 59번 중 10번 끝까지 22,000~27,000px 이 남았다(간 글을 붙들기 전 코드는 75번 중 22번). 원인: virtual-core 가 터치가 있는 Mac 을 iOS 로 보고 미뤄 둔 보정을, 목록을 최신 쪽으로 갈아 끼운 뒤에 더한다(`_flushIosDeferredIfReady`) — 옛 목록 기준의 값이라 끝에 섰던 목록이 맨 위로 튄다. 실제 iPhone 은 보지 않았다. 고칠 길: 끝으로 간 뒤 잠깐 끝을 다시 겨누거나(첫 붙임의 `pin` 처럼), 갈아 끼울 때 미룬 보정을 버린다(`scrollToOffset` 이 버린다).
+- **스레드를 크게 보는 동안의 본 목록** — ① 숨은 동안 답이 스트리밍되면 올려 읽던 글이 움직인다(세 엔진 30번 중 10번, 300·2,500px 올린 사람. 끝으로 끌려가지는 않는다) ② 크게 연 링크로 들어와 5초 넘게 있다 「패널로 보기」를 누르면 원글에 서지 않는다 — 붙드는 시간(`useJump.ts` 의 `AIM_MS`)이 숨은 채 끝난다.
+- **링크로 간 글을 붙드는 동안의 작은 것** — ① 도착한 바로 그 순간의 PageDown·PageUp 한 번이 씹힌다(40번 중 먹은 횟수: WebKit 2, Firefox 15. 60ms 뒤에는 25·39) ② 손을 댔다는 이벤트 없이 프레임마다 1px 이하로 옮기면 놓지 않고 되돌린다(스크립트 흉내. `useJump.ts` 의 `moved` 문턱이 1px) ③ 끝 80px(`STICK_PX`) 안의 글로 간 뒤 아래 글이 커지고 새 글이 오면 끝으로 가며 간 글이 밀려 나간다.
+- **`@tanstack/react-virtual` 을 올릴 때 다시 볼 것** — `useJump.ts` 의 `useHoldAim` 이 virtual-core 의 비공개 `scrollState.lastTargetOffset` 을 고치고 `scrollOffset` 을 직접 적는다. `MessageList.tsx` 의 `observeElementOffset`·`measureElement`·`followOnAppend` 는 숨은 목록의 0 을 거른다. 이름이나 순서가 바뀌면 오류 없이 듣지 않는다. `jumpList.test.tsx` 「간 글을 붙든다」와 `MessageList.test.tsx` 「스레드를 크게 보는 동안 숨었다 다시 보인다」가 통과하는지 보고, 세 브라우저에서 먼 글의 링크로 가 본다.
 - **승인이 정해질 때 읽던 자리를 잃는 경우가 남았다** — 카드가 글로 옮겨 갈 때 자리를 지키지만, 그 전에 결정 단추가 빠져 카드가 줄면서 끝 80px(`STICK_PX`) 안에 들면 끝으로 간다(1440px 에서 100·150px, 390px 에서 180px 올린 사람). 220px 올린 사람이 직접 Enter 로 허용해도 끝으로 간다 — 결과 글로 옮기는 `ApprovalCard.tsx` 의 `focus()` 탓으로 보이나 확인하지 않았다. 끝 가까운 글을 링크로 처음 열었을 때도 100px 남짓 끌려갈 수 있다(jsdom 흉내에서만 났고 브라우저 여덟 번에서는 나지 않았다).
 - **승인 알림 줄과 카드의 작은 것** — 알림 줄의 「외 N」이나 첫 승인이 바뀌면 `role="status"` 글이 다시 읽힌다(스펙은 처음 뜰 때 한 번). 묶음 줄의 카드는 가운데, 버블·글의 카드는 왼쪽 정렬이다.
 - **폰에서 하위 묶음 줄의 「승인 대기」가 잘린다** — 390px 에서 `@dev → @coder` 처럼 이름이 긴 줄은 63px 배지 가운데 36px 이 묶음 밖으로 나가 가려진다(1440px 은 0). 카드와 단추는 다 보인다. 이 작업 전 코드도 같은 줄의 이름·배지가 모두 `shrink-0` 이라 전부터로 보인다(재지는 않았다). 고칠 길: `ReplyBundle.tsx` 의 「@부른 쪽 → @핸들」 칸을 줄어들게(`min-w-0 truncate`) 한다.
@@ -947,7 +950,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **`layoutSync.ts` `useUpdate` 의 `useCallback` 의존성에서 `opts` 를 빼지 않는다** — oxlint 에 `exhaustive-deps` 를 켜면 빼라고 한다. 빼면 채널을 옮긴 뒤의 첫 저장이 앞 채널의 배치로 지금 채널을 덮는다.
 - **사람이 확인할 것** — 실제 iOS·Android 에서 세션을 길게 눌러 끌기(짧게 밀면 스크롤되는지, 시트가 닫히지 않는지). 자동화는 Chrome 의 터치 흉내로만 봤다.
 
-**아이콘 단추 툴팁(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`. 앞의 셋이 툴팁의 것이고, 뒤의 여섯은 그 작업과 이어진 목록 다시 받기 고침을 확인하다 찾은 문제다.
+**아이콘 단추 툴팁(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`. 앞의 셋이 툴팁의 것이고, 뒤의 넷은 그 작업과 이어진 목록 다시 받기 고침을 확인하다 찾은 문제다.
 
 - **보통 코드 블록의 「코드 복사」는 브라우저 설명(`title`)으로 뜬다** — Streamdown 이 단추를 안에서 그려 감쌀 자리가 없다. 바꾸려면 `components.code` 를 통째로 갈아 색칠·스트리밍·Mermaid 연결을 다시 만들어야 한다. Mermaid 블록의 「코드 복사」는 우리가 그려 툴팁이 뜬다.
 - **WebKit 에서는 마우스를 움직이지 않아도 새로 나타난 단추의 툴팁이 뜬다** — 스레드 메인 보기의 「채널로 돌아가기」에 마우스를 둔 채 Esc 로 나가면 그 자리에 생긴 「세션 목록」의 이름이 뜬다. 움직이면 사라진다. Chromium·Firefox 는 뜨지 않는다. 고치지 않는다.
@@ -956,8 +959,6 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **서브세션 목록을 받는 중에 서브세션을 여럿 열면 요청이 몰린다** — 이벤트마다 받던 것을 버리고 새로 받는다(`apps/web/src/api/queries.ts` `refetchLatest`). 목록 응답을 1.5초 늦추고 10개를 열면 31번이고, 늦추지 않으면 1번이다. 고칠 길: 이벤트마다가 아니라 묶어서 한 번 받는다.
 - **첫 목록을 받는 사이의 변화 둘이 묻힌다** — 첫 `GET /agents` 사이에 온 `agents.changed`, 첫 자식 목록을 받는 사이의 서브세션 지우기(부모의 수만 바뀐다)다. 값이 없는 첫 받기에는 무효화가 듣지 않는다. 고칠 길: 두 자리(`realtime/handlers.ts` `agents.changed`, `features/conversations/cache.ts` `applyConversation` 의 자식 수 비교)도 `refetchLatest` 로 받는다.
 - **서버가 알리지 않는 드문 변화 둘이 화면에 남는다**(코드로만 봤다) — ① 멤버 비활성화에서 로그인 세션 지우기가 실패하면 500 이 나가며 `people.changed` 를 내지 않는다(`apps/server/src/modules/members/manage.routes.ts`) ② 서브세션이 연 위임의 정리 런이 관문에 막히면 「확인 필요」 이벤트가 없어 「진행 중」으로 남는다(`apps/server/src/modules/subsessions/service.ts` `checkAttention` 은 런 종료와 브리프 막힘에서만 불린다). 고칠 길: ① 실패해도 `people.changed` 를 낸다 ② 정리 런이 막힐 때도 `checkAttention` 을 부른다.
-- **스레드를 「크게 보기」로 바꾸면 React 훅 순서 오류가 난다** — 「스레드에서 답하기」 → 「크게 보기」를 누르면 콘솔에 「change in the order of Hooks called by ThreadChip」·「Rendered more hooks than during the previous render」가 뜬다. `threadOpener.ts` 의 `useThreadOpenSearch` 가 `useLayout().threadView === "main" && !useIsNarrow()` 라, 앞이 거짓이면 `useIsNarrow` 를 부르지 않는다. 고칠 길: `useIsNarrow()` 를 먼저 변수로 받는다.
-- **스레드를 「크게 보기」에서 「패널로 보기」로 곧바로 되돌리면 메시지 목록 아래가 빈다** — 1440px 에서 최근 글이 그려지지 않고 316px 이 비며 1.5초 뒤에도 그대로다(곧바로 누르면 7번 모두, 누르기 전에 0.45초 머물면 5번 모두 멀쩡했다). 원인은 확인하지 않았다. 고칠 길: 위 훅 순서 오류를 먼저 고치고 다시 재 본다.
 
 **첨부 파일 보기(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`.
 

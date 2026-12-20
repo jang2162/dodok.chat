@@ -233,6 +233,96 @@ describe("MessageList", () => {
     expect(screen.getByRole("region", { name: "메시지" })).toHaveFocus();
   });
 
+  describe("스레드를 크게 보는 동안 숨었다 다시 보인다", () => {
+    const wait = (ms: number) =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, ms));
+      });
+    /** 브라우저처럼 — 숨은 동안 크기·자리가 0 으로 읽히고, 다시 보이면 scroll 이벤트 없이 그 자리다 */
+    function hide(el: HTMLElement) {
+      const zero = { configurable: true, get: () => 0, set: () => {} };
+      for (const key of ["scrollTop", "scrollHeight", "clientHeight"]) Object.defineProperty(el, key, zero);
+      Object.defineProperty(el, "scrollTo", { configurable: true, value: () => {} });
+      return () => {
+        for (const key of ["scrollTop", "scrollHeight", "clientHeight", "scrollTo"])
+          delete (el as unknown as Record<string, unknown>)[key];
+      };
+    }
+    const shown = (el: HTMLElement) =>
+      [...el.querySelectorAll<HTMLElement>("[data-index]")].filter((row) => {
+        const start = Number(/translateY\(([\d.]+)px\)/.exec(row.style.transform)?.[1]);
+        return start + ROW > el.scrollTop && start < el.scrollTop + RECT.height;
+      }).length;
+
+    it("스크롤 직후에 숨어도 다시 보이면 보던 자리의 행이 그려져 있다", async () => {
+      const { scroller, scrollTo, atEnd } = setup(timelineOf(range(1, 100)));
+      await waitFor(() => expect(atEnd()).toBe(true));
+      await wait(200);
+      await scrollTo(3_000);
+      const show = hide(scroller());
+      // virtual-core 는 마지막 scroll 150ms 뒤에 자리를 한 번 더 읽는다
+      await wait(200);
+      show();
+      await wait(50);
+      expect(scroller().scrollTop).toBe(3_000);
+      expect(shown(scroller())).toBeGreaterThanOrEqual(RECT.height / ROW);
+    });
+
+    it.each([
+      ["올려 읽던 사람은 그 자리", 3_000],
+      ["끝에 서 있던 사람은 끝", undefined],
+    ])("숨은 동안 새 글이 와도 돌아오면 — %s", async (_, top) => {
+      const { qc, scroller, scrollTo, atEnd } = setup(timelineOf(range(1, 100)));
+      await waitFor(() => expect(atEnd()).toBe(true));
+      if (top !== undefined) await scrollTo(top);
+      await wait(200);
+      const show = hide(scroller());
+      for (const n of [101, 102, 103])
+        act(() => updateTimeline(qc, CH, CH, (t) => upsert(t ?? emptyTimeline(), range(n, n)[0]!)));
+      await wait(200);
+      show();
+      // 다시 보이면 크기가 생긴 것을 ResizeObserver 가 알린다
+      act(() => setViewportHeight(RECT.height));
+      await wait(200);
+      if (top === undefined) {
+        expect(atEnd()).toBe(true);
+        expect(screen.getByText("본문 103")).toBeInTheDocument();
+      } else expect(scroller().scrollTop).toBe(top);
+      expect(shown(scroller())).toBeGreaterThanOrEqual(RECT.height / ROW);
+    });
+
+    it("숨은 동안 온 크기 0 으로 재어 둔 행 높이를 잃지 않는다", async () => {
+      // 크기를 실어 알린다 — 숨은 행은 폭도 0 이다
+      let width = RECT.width;
+      const Base = globalThis.ResizeObserver;
+      globalThis.ResizeObserver = class extends Base {
+        constructor(cb: ResizeObserverCallback) {
+          super((entries, observer) =>
+            cb(
+              entries.map(({ target }) => ({
+                target,
+                borderBoxSize: [
+                  {
+                    inlineSize: width,
+                    blockSize: width === 0 ? 0 : (target as HTMLElement).offsetHeight,
+                  },
+                ],
+              })) as unknown as ResizeObserverEntry[],
+              observer,
+            ),
+          );
+        }
+      };
+      const { scroller, atEnd } = setup(timelineOf(range(1, 40)));
+      await waitFor(() => expect(atEnd()).toBe(true));
+      const height = scroller().scrollHeight;
+      width = 0;
+      act(() => remeasureRows());
+      await wait(50);
+      expect(scroller().scrollHeight).toBe(height);
+    });
+  });
+
   it("사본에서 복원한 타임라인(lastSeq 0)은 위로 올려도 가진 메시지를 새 메시지로 세지 않는다 — 그 뒤 온 것만", async () => {
     const { qc, scrollTo, atEnd } = setup({ ...timelineOf(range(1, 40)), lastSeq: 0 });
     await waitFor(() => expect(atEnd()).toBe(true));
@@ -2203,6 +2293,22 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
       expect(scroller().scrollTop).toBe(1000);
       expect(sender.request).not.toHaveBeenCalled();
       expect(screen.getByRole("button", { name: /새 메시지 60개/ })).toBeInTheDocument();
+    });
+
+    it("기다리는 동안 다른 글로 갔으면 다 받은 뒤에도 그 글에 남는다 — 구분선으로 되끌지 않는다", async () => {
+      onTestFinished(() => useJumpStore.setState({ targets: {} }));
+      known(40, 100);
+      const { qc, scroller, sender } = open(timelineOf(range(1, 42)), 40);
+      await screen.findByRole("separator", { name: "새 메시지" });
+      await settle();
+      act(() => requestJump({ conversationId: CH, messageId: msg(10).id, seq: 10 }));
+      // 날짜 구분선 1 + 메시지 9 개 뒤의 글을 가운데
+      const centered = 10 * ROW - (RECT.height - ROW) / 2;
+      await waitFor(() => expect(scroller().scrollTop).toBe(centered));
+      await catchUp(qc, 43, 100);
+      await settle();
+      expect(scroller().scrollTop).toBe(centered);
+      expect(sender.request).not.toHaveBeenCalled();
     });
 
     it("기다리는 동안 손만 대고 끝에 남아 있어도 받는 글을 따라 내려가지 않는다 — 다 받은 뒤 그 자리는 끝이 아니라 읽음이 가지 않는다", async () => {
