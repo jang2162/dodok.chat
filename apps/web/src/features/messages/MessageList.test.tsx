@@ -242,8 +242,9 @@ describe("MessageList", () => {
     function hide(el: HTMLElement) {
       const zero = { configurable: true, get: () => 0, set: () => {} };
       for (const key of ["scrollTop", "scrollHeight", "clientHeight"]) Object.defineProperty(el, key, zero);
+      Object.defineProperty(el, "scrollTo", { configurable: true, value: () => {} });
       return () => {
-        for (const key of ["scrollTop", "scrollHeight", "clientHeight"])
+        for (const key of ["scrollTop", "scrollHeight", "clientHeight", "scrollTo"])
           delete (el as unknown as Record<string, unknown>)[key];
       };
     }
@@ -264,6 +265,29 @@ describe("MessageList", () => {
       show();
       await wait(50);
       expect(scroller().scrollTop).toBe(3_000);
+      expect(shown(scroller())).toBeGreaterThanOrEqual(RECT.height / ROW);
+    });
+
+    it.each([
+      ["올려 읽던 사람은 그 자리", 3_000],
+      ["끝에 서 있던 사람은 끝", undefined],
+    ])("숨은 동안 새 글이 와도 돌아오면 — %s", async (_, top) => {
+      const { qc, scroller, scrollTo, atEnd } = setup(timelineOf(range(1, 100)));
+      await waitFor(() => expect(atEnd()).toBe(true));
+      if (top !== undefined) await scrollTo(top);
+      await wait(200);
+      const show = hide(scroller());
+      for (const n of [101, 102, 103])
+        act(() => updateTimeline(qc, CH, CH, (t) => upsert(t ?? emptyTimeline(), range(n, n)[0]!)));
+      await wait(200);
+      show();
+      // 다시 보이면 크기가 생긴 것을 ResizeObserver 가 알린다
+      act(() => setViewportHeight(RECT.height));
+      await wait(200);
+      if (top === undefined) {
+        expect(atEnd()).toBe(true);
+        expect(screen.getByText("본문 103")).toBeInTheDocument();
+      } else expect(scroller().scrollTop).toBe(top);
       expect(shown(scroller())).toBeGreaterThanOrEqual(RECT.height / ROW);
     });
 

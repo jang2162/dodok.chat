@@ -424,7 +424,8 @@ function ChannelMessages({
     anchorTo: "end",
     // 떨어진 창에서는 따라가지 않는다 — 아래로 이어 받은 행을 따라 내려가면 또 아래 끝이라 다음 쪽이 연달아 불린다.
     // 이어 받기를 기다리는 동안도 — 받는 글을 따라 내려가면 구분선을 지나쳐 보지 않은 글이 끝 보임에 든다
-    followOnAppend: !hasNewer && awaitSeq === undefined,
+    // 숨은 목록(`scrollHeight` 0)도 — virtual-core 는 늘 끝이라고 읽는다. 끝에 있던 사람은 다시 보일 때 아래 ResizeObserver 가 끝에 붙인다
+    followOnAppend: !hasNewer && awaitSeq === undefined && scrollRef.current?.scrollHeight !== 0,
     // 어느 글을 붙드는 동안에도 끝으로 치지 않는다 — 끝 가까운 글로 간 뒤 아래 글이 늦게 커지면 끝을 따라 그 글이 밀려 나간다
     scrollEndThreshold: landing.length > 0 || aim !== undefined ? -1 : STICK_PX,
     // 잰 크기를 ResizeObserver 콜백 안에서 바로 반영하면 같은 프레임에 또 배치가 바뀌어
