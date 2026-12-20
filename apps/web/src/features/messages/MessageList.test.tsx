@@ -1,5 +1,5 @@
 import { type Channel, type Message, RunEvent } from "@dodok/shared";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { useMemo } from "react";
@@ -561,6 +561,180 @@ describe("MessageList", () => {
     act(() => updateTimeline(qc, CH, CH, (t) => range(41, 80).reduce((acc, m) => upsert(acc, m), t)));
     await waitFor(() => expect(screen.getByText("본문 80")).toBeInTheDocument());
     await waitFor(() => expect(screen.queryByText("본문 40")).toBeNull());
+  });
+
+  describe("줄에서 연 대화상자는 새 글에 줄이 밀려나도 남는다", () => {
+    const ATTACHMENTS: Message["attachments"] = [
+      {
+        id: uid(900),
+        kind: "image",
+        name: "사진.png",
+        mime: "image/png",
+        size: 10,
+        url: `artifact://${uid(900)}`,
+        width: 10,
+        height: 10,
+      },
+      {
+        id: uid(901),
+        kind: "file",
+        name: "메모.txt",
+        mime: "text/plain",
+        size: 10,
+        url: `artifact://${uid(901)}`,
+      },
+    ];
+    /** 마지막 글(본문 40)이 내 글이고 첨부가 있다. `flood` 는 새 글을 몰아 넣어 그 줄을 범위 밖으로 민다 */
+    async function open40() {
+      const mine = msg(40, {
+        authorType: "user",
+        authorId: USER,
+        bodyMd: "본문 40",
+        attachments: ATTACHMENTS,
+      });
+      const view = setup(timelineOf([...range(1, 39), mine]));
+      await waitFor(() => expect(view.atEnd()).toBe(true));
+      let last = 40;
+      const flood = async (n = 40) => {
+        const items = range(last + 1, last + n);
+        last += n;
+        act(() => updateTimeline(view.qc, CH, CH, (t) => items.reduce((acc, m) => upsert(acc, m), t)));
+        await waitFor(() => expect(screen.getByText(`본문 ${last}`)).toBeInTheDocument());
+        await waitFor(() => expect(view.atEnd()).toBe(true));
+        // 이웃 줄은 그리지 않는다 — 범위 밖으로 밀렸다
+        expect(screen.queryByText("본문 39")).toBeNull();
+      };
+      const row = within(screen.getByText("본문 40").closest<HTMLElement>("[data-index]") as HTMLElement);
+      return { ...view, flood, row };
+    }
+    /** 초점이 목록 밖의 요소로 간다 */
+    async function leave() {
+      const outside = document.createElement("button");
+      document.body.append(outside);
+      onTestFinished(() => outside.remove());
+      await act(async () => {
+        outside.focus();
+        await Promise.resolve();
+      });
+    }
+
+    // `fireEvent.click` 은 누른 단추에 초점을 주지 않는다 — WebKit 에서 마우스로 연 것과 같다
+    it.each([
+      ["사진", /사진\.png/, "사진.png"],
+      ["파일", /메모\.txt 보기/, "메모.txt"],
+    ])("%s 보기 — 닫으면 초점이 연 단추로, 그 뒤 초점이 떠나면 줄을 놓는다", async (_, button, title) => {
+      const { row, flood } = await open40();
+      const trigger = row.getByRole("button", { name: button });
+      fireEvent.click(trigger);
+      const viewer = await screen.findByRole("dialog", { name: title });
+
+      await flood();
+      expect(viewer.isConnected).toBe(true);
+      expect(viewer.contains(document.activeElement)).toBe(true);
+
+      fireEvent.click(within(viewer).getByRole("button", { name: "닫기" }));
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+      await flood();
+      expect(document.activeElement).toBe(trigger);
+
+      await leave();
+      await flood();
+      await waitFor(() => expect(screen.queryByText("본문 40")).toBeNull());
+    });
+
+    it("닫으며 초점을 돌려줄 때 스크롤하지 않는다 — 끝에 있던 사람은 끝에 남아 새 글을 따라간다", async () => {
+      const { row, flood, scroller, atEnd } = await open40();
+      const trigger = row.getByRole("button", { name: /사진\.png/ });
+      // jsdom 의 focus 는 스크롤하지 않는다 — 브라우저처럼 그 줄(40번째)로 간다
+      const focus = trigger.focus.bind(trigger);
+      vi.spyOn(trigger, "focus").mockImplementation((options) => {
+        focus(options);
+        if (!options?.preventScroll) scroller().scrollTop = 39 * ROW;
+      });
+      fireEvent.click(trigger);
+      const viewer = await screen.findByRole("dialog", { name: "사진.png" });
+      await flood();
+      fireEvent.click(within(viewer).getByRole("button", { name: "닫기" }));
+      await waitFor(() => expect(document.activeElement).toBe(trigger));
+      expect(atEnd()).toBe(true);
+      await flood();
+    });
+
+    it("창 안에서 초점이 갈 곳을 잃어도 창이 떠 있는 동안은 남는다", async () => {
+      const { row, flood } = await open40();
+      fireEvent.click(row.getByRole("button", { name: /사진\.png/ }));
+      const viewer = await screen.findByRole("dialog", { name: "사진.png" });
+      // 누른 단추가 잠기면 브라우저가 초점을 body 로 뺀다. jsdom 의 blur 는 Radix 의 초점 가둠이 되돌려 흉내만 낸다
+      const active = vi.spyOn(document, "activeElement", "get").mockReturnValue(document.body);
+      await act(async () => {
+        fireEvent.focusOut(viewer.querySelector("button") as HTMLElement);
+        await Promise.resolve();
+      });
+      await flood();
+      active.mockRestore();
+      expect(viewer.isConnected).toBe(true);
+    });
+
+    it("글 지우기 확인도 남는다", async () => {
+      const user = userEvent.setup();
+      const { row, flood } = await open40();
+      const more = row.getByRole("button", { name: "더보기" });
+      // jsdom 에서는 Radix 메뉴를 키보드로 연다
+      act(() => more.focus());
+      await user.keyboard("{Enter}");
+      await user.click(await screen.findByRole("menuitem", { name: "삭제" }));
+      const confirm = await screen.findByRole("dialog", { name: "메시지 삭제" });
+      await flood();
+      expect(confirm.isConnected).toBe(true);
+      await user.click(within(confirm).getByRole("button", { name: "취소" }));
+      await waitFor(() => expect(document.activeElement).toBe(more));
+    });
+
+    it("메뉴는 붙들지 않는다 — 연 단추를 따라 화면 밖으로 나가 보이지 않는 채 열려 있게 된다", async () => {
+      const user = userEvent.setup();
+      const { row, flood } = await open40();
+      act(() => row.getByRole("button", { name: "더보기" }).focus());
+      await user.keyboard("{Enter}");
+      await screen.findByRole("menu");
+      await flood();
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    });
+
+    it("목록을 품은 대화상자(폰의 스레드 시트)는 줄에서 연 창이 아니다 — 그 안의 다른 칸으로 가면 줄을 놓는다", async () => {
+      const { flood, row, container } = await open40();
+      container.setAttribute("role", "dialog");
+      container.dataset.state = "open";
+      const other = document.createElement("button");
+      container.append(other);
+      act(() => row.getByRole("button", { name: "더보기" }).focus());
+      await act(async () => {
+        other.focus();
+        await Promise.resolve();
+      });
+      await flood();
+      await waitFor(() => expect(screen.queryByText("본문 40")).toBeNull());
+    });
+
+    it("보던 글이 지워지면 창이 닫힌다", async () => {
+      const { qc, row } = await open40();
+      fireEvent.click(row.getByRole("button", { name: /사진\.png/ }));
+      await screen.findByRole("dialog", { name: "사진.png" });
+      act(() =>
+        updateTimeline(qc, CH, CH, (t) =>
+          upsert(
+            t,
+            msg(40, {
+              authorType: "user",
+              authorId: USER,
+              bodyMd: "",
+              attachments: [],
+              deletedAt: new Date().toISOString(),
+            }),
+          ),
+        ),
+      );
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    });
   });
 
   it("채널을 옮기면 칩·스크롤 상태를 새로 시작한다", async () => {

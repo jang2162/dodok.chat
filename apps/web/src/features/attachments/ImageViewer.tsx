@@ -34,7 +34,9 @@ export function returnFocus(
   trigger: HTMLElement | null | undefined,
   onTriggerGone: (() => void) | undefined,
 ): void {
-  if (trigger?.isConnected) return trigger.focus();
+  // 메시지 목록은 창 뒤에서 새 글을 따라간다 — 그사이 밀려난 단추로 스크롤하면 끝에 있던 사람이 끝을 잃는다
+  if (trigger?.isConnected)
+    return trigger.focus({ preventScroll: trigger.closest("[data-scroller]") !== null });
   const now = document.activeElement;
   if (!now || now === document.body || now.matches("[role='dialog'], [role='alertdialog']"))
     onTriggerGone?.();

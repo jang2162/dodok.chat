@@ -116,6 +116,18 @@ function focusIsFree(doc: Document, list: HTMLElement): boolean {
   return active.closest('[role="dialog"]')?.contains(list) === true;
 }
 
+/**
+ * 행에서 연 대화상자가 아직 떠 있고 초점이 다른 데로 가지 않았는가. `last` 는 목록이 마지막으로 초점을 본 요소다. 창 안에서
+ * 누른 단추가 잠기거나 사라지면 초점이 body 로 빠지는데, 그때도 창은 떠 있다
+ */
+function inRowWindow(list: HTMLElement | null, last: Element | null): boolean {
+  if (!last || list?.contains(last)) return false;
+  const active = last.ownerDocument.activeElement;
+  const win = last.closest('[role="dialog"], [role="alertdialog"]');
+  if (!win) return active === last;
+  return win.contains(active) || (active === last.ownerDocument.body && win.matches('[data-state="open"]'));
+}
+
 /** 세션 메시지 목록(스펙 5.5)·스레드 패널의 목록. 스크롤 위치·「새 메시지」 칩은 세션·스레드마다 새로 시작한다 */
 export function MessageList(props: MessageListProps) {
   return (
@@ -380,9 +392,12 @@ function ChannelMessages({
   bundledRef.current = bundled;
   /**
    * 초점이 든 행의 key — 범위 밖으로 밀려나도 그 행은 늘 그린다. 지우면 그 안의 초점이 body 로 떨어진다(새 글이 몰려 들어오거나
-   * 스크롤해도). 행은 절대 위치라 범위 밖에 하나 더 그려도 자리가 맞다
+   * 스크롤해도). 행에서 연 대화상자에 초점이 있어도 그렇다 — 그 행이 그리므로 함께 사라진다. 행은 절대 위치라 범위 밖에 하나 더
+   * 그려도 자리가 맞다
    */
   const focusedKey = useRef<string | undefined>(undefined);
+  /** 그 초점을 마지막으로 받은 요소 */
+  const focusedEl = useRef<Element | null>(null);
   /** 초점이 든 승인 카드 — 카드가 자리를 옮기면(버블 → 그 런의 글 등) 새로 그려지므로 옮겨 간 카드로 초점을 돌려준다 */
   const focusedApproval = useRef<string | undefined>(undefined);
   const rangeExtractor = useCallback((range: Range) => {
@@ -985,12 +1000,13 @@ function ChannelMessages({
     }
   };
 
-  // 초점이 든 행을 기억한다(`rangeExtractor`). 영역을 떠나면 잊는다 — 떠나는 순간(focusout)에는 아직 새 자리가 정해지지 않았으므로
-  // 한 틱 뒤에 본다. 창이 초점을 잃을 때(다른 앱·탭)는 초점이 그 요소에 그대로 남으므로 잊지 않는다
+  // 초점이 든 행을 기억한다(`rangeExtractor`). 행은 DOM 에서 찾지 않고 행의 `onFocus` 가 적는다 — 행에서 연 대화상자(portal)는 DOM 으로는
+  // 목록 밖이지만 React 이벤트는 연 행을 거쳐 온다. 메뉴는 붙들지 않는다 — 연 단추를 따라 화면 밖으로 나가므로, 남겨 두면 보이지 않는 채로
+  // 열려 있다. 영역을 떠나면 잊는다 — 떠나는 순간(focusout)에는 아직 새 자리가 정해지지 않았으므로
+  // 한 틱 뒤에 본다. 브라우저 창이 초점을 잃을 때(다른 앱·탭)는 초점이 그 요소에 그대로 남으므로 잊지 않는다
   const onFocusCapture = (e: FocusEvent) => {
-    const row = (e.target as Element).closest<HTMLElement>("[data-index]");
-    const key = row ? rowsRef.current[Number(row.dataset.index)]?.key : undefined;
-    focusedKey.current = key;
+    if (e.target === e.currentTarget || e.target.closest('[role="menu"]')) focusedKey.current = undefined;
+    focusedEl.current = e.target;
     focusedApproval.current = (e.target as Element).closest<HTMLElement>(
       "[data-approval-id]",
     )?.dataset.approvalId;
@@ -998,8 +1014,9 @@ function ChannelMessages({
   const onBlurCapture = () => {
     queueMicrotask(() => {
       const el = scrollRef.current;
-      if (!el?.contains(el.ownerDocument.activeElement)) {
+      if (!el?.contains(el.ownerDocument.activeElement) && !inRowWindow(el, focusedEl.current)) {
         focusedKey.current = undefined;
+        focusedEl.current = null;
         focusedApproval.current = undefined;
       }
     });
@@ -1112,6 +1129,9 @@ function ChannelMessages({
                   data-highlighted={lit || undefined}
                   tabIndex={landed !== undefined && rowHolds(row, landed, bundled.byMessage) ? -1 : undefined}
                   ref={virtualizer.measureElement}
+                  onFocus={() => {
+                    focusedKey.current = row.key;
+                  }}
                   className={cn(
                     "absolute top-0 left-0 w-full transition-colors duration-700 motion-reduce:transition-none",
                     lit && "bg-highlight/35",
