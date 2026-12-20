@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -87,5 +87,38 @@ describe("ConfirmDialog", () => {
     act(() => cancel.focus());
     fireEvent.click(screen.getByRole("button", { name: "finish", hidden: true }));
     expect(cancel).toHaveFocus();
+  });
+
+  it.each([
+    ["메시지 목록 안이면 스크롤하지 않는다 — 새 글에 밀려난 단추로 화면이 끌려가지 않게", true],
+    ["그 밖에서는 단추가 보이게 스크롤한다", false],
+  ])("닫으면 초점이 연 단추로 돌아간다 — %s", async (_, inList) => {
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      const opener = useRef<HTMLButtonElement>(null);
+      return (
+        <div data-scroller={inList ? "" : undefined}>
+          <button type="button" ref={opener} onClick={() => setOpen(true)}>
+            열기
+          </button>
+          <ConfirmDialog
+            open={open}
+            onOpenChange={setOpen}
+            title="메시지 삭제"
+            description="되돌릴 수 없습니다"
+            confirmLabel="삭제"
+            returnFocus={opener}
+            onConfirm={() => {}}
+          />
+        </div>
+      );
+    }
+    render(<Opener />);
+    const opener = screen.getByRole("button", { name: "열기" });
+    fireEvent.click(opener);
+    const focus = vi.spyOn(opener, "focus");
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(focus.mock.calls).toEqual([[{ preventScroll: inList }]]);
   });
 });

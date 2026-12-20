@@ -12,6 +12,7 @@ import {
   DialogTrigger,
 } from "@/ui/dialog";
 import { FieldError } from "@/ui/field-error";
+import { focusBack } from "@/ui/focusBack";
 import { CARD_BUTTON_WRAP } from "../cardButton";
 import { DisabledHint, reasonProps } from "../DisabledHint";
 import { itemState } from "../state";
@@ -32,7 +33,7 @@ const SERVER_REJECTED = "받아들일 수 없는 값입니다";
 type Props = { modal: Modal; message: Message; io: Interact; expired: boolean };
 
 /**
- * 모달(스펙 5.4) — `triggerLabel` 버튼이 `ui/dialog` 를 연다. 초점 가둠·Esc·트리거 복귀는 Radix Dialog 가 한다.
+ * 모달(스펙 5.4) — `triggerLabel` 버튼이 `ui/dialog` 를 연다. 초점 가둠·Esc 는 Radix Dialog 가 한다.
  * 제출은 화면 검사(validate.ts) → `values: { fields }`. 성공하면 닫고, ack 오류는 **토스트가 아니라 대화상자 안**에 보인다
  * (대화상자가 토스트를 가린다, 스펙 6장): `details.issues` 가 가리키는 칸 아래, 못 가리키면 하단 한 줄
  */
@@ -48,6 +49,7 @@ export function ComponentModal({ modal, message, io, expired }: Props) {
   const [formError, setFormError] = useState<string>();
   // 제출이 성공해 닫는 중인 상호작용 — 대화상자가 닫힌 **뒤에** 그 결과 줄로 초점을 건다(onCloseAutoFocus)
   const submitted = useRef<string | undefined>(undefined);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const state = itemState({
     message,
@@ -105,12 +107,15 @@ export function ComponentModal({ modal, message, io, expired }: Props) {
   }
 
   /**
-   * 결정 뒤 초점(스펙 5.7) — 대화상자가 닫힌 **뒤에** 건다. Radix 는 닫혀 언마운트된 다음 틱에 이것을 부르고 곧이어 트리거로 되돌린다
-   * — 그보다 먼저(제출 성공 자리에서) 걸면 열린 대화상자의 초점 가둠에 끌려 들어가거나 그 되돌림에 먹힌다.
-   * 트리거 복귀는 막지 않는다: 결과 줄이 이미 있으면 다음 렌더에 옮기고, 아직 없으면 도착할 때까지 초점이 트리거에 있다(`<body>` 가 아니라).
+   * 결정 뒤 초점(스펙 5.7) — 대화상자가 닫힌 **뒤에** 건다. Radix 는 닫혀 언마운트된 다음 틱에 이것을 부른다
+   * — 그보다 먼저(제출 성공 자리에서) 걸면 열린 대화상자의 초점 가둠에 끌려 들어가거나 아래의 트리거 복귀에 먹힌다.
+   * 트리거 복귀는 Radix 것을 막고 직접 한다(Radix 는 밀려난 트리거로 목록을 스크롤한다 — `focusBack`). 결과 줄이 이미 있으면 다음
+   * 렌더에 옮기고, 아직 없으면 도착할 때까지 초점이 트리거에 있다(`<body>` 가 아니라).
    * Esc·「취소」로 닫으면 보낸 것이 없어 트리거로만 돌아간다
    */
-  function onCloseAutoFocus() {
+  function onCloseAutoFocus(e: Event) {
+    e.preventDefault();
+    if (triggerRef.current) focusBack(triggerRef.current);
     const id = submitted.current;
     submitted.current = undefined;
     if (id) io.focusResult(id);
@@ -133,6 +138,7 @@ export function ComponentModal({ modal, message, io, expired }: Props) {
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
           <Button
+            ref={triggerRef}
             size="sm"
             variant="secondary"
             className={CARD_BUTTON_WRAP}

@@ -3,6 +3,7 @@ import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, MessageSquareIcon, XIc
 import { type KeyboardEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import { Button } from "@/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/ui/dialog";
+import { focusBack } from "@/ui/focusBack";
 
 export type ViewerImage = {
   /** 열려 있는 동안 목록이 줄 수 있으면 준다 — 자리(index) 대신 이 값으로 보던 이미지를 따라가고, 그것이 빠지면 닫는다 */
@@ -34,7 +35,7 @@ export function returnFocus(
   trigger: HTMLElement | null | undefined,
   onTriggerGone: (() => void) | undefined,
 ): void {
-  if (trigger?.isConnected) return trigger.focus();
+  if (trigger?.isConnected) return focusBack(trigger);
   const now = document.activeElement;
   if (!now || now === document.body || now.matches("[role='dialog'], [role='alertdialog']"))
     onTriggerGone?.();

@@ -33,6 +33,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/ui/dialog";
+import { focusBack } from "@/ui/focusBack";
 import { FieldError } from "@/ui/field-error";
 import { Input } from "@/ui/input";
 import { Textarea } from "@/ui/textarea";
@@ -164,7 +165,7 @@ export function OpenSubsessionDialog({
         onCloseAutoFocus={(e) => {
           if (!returnFocus?.current?.isConnected) return;
           e.preventDefault();
-          returnFocus.current.focus();
+          focusBack(returnFocus.current);
         }}
       >
         <form onSubmit={submit} noValidate className="flex flex-col gap-4">

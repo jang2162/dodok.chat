@@ -1273,7 +1273,8 @@ src/
 ├─ theme/                  agentColor.ts(핸들 → 8색 색인) · tokens.css(중립 회색 램프·강조색 하나(로고의 호박색)·상태색·에이전트 8색) · tokens.test.ts(대비, 그리고 토큰 값을 옮겨 적은 곳 — 데스크톱 앱 화면·theme-color — 이 같은지)
 └─ ui/                     shadcn 복사본(alert·avatar·badge·button·checkbox·dialog·dropdown-menu·input·label·popover·radio-group·scroll-area·
                            separator·sheet·sonner·switch·textarea·tooltip)과 직접 만든 field-error(칸 아래 오류 라이브 영역)·identity-avatar·countBadge·
-                           icon-tooltip(아이콘 단추의 이름 툴팁)·lastInput(마지막 입력이 초점을 옮기는 키였나 — 툴팁이 키보드 초점에만 뜨게).
+                           icon-tooltip(아이콘 단추의 이름 툴팁)·lastInput(마지막 입력이 초점을 옮기는 키였나 — 툴팁이 키보드 초점에만 뜨게)·
+                           focusBack(창을 닫으며 연 단추로 초점 — 메시지 목록 안이면 스크롤하지 않는다).
                            아이콘만 있는 단추는 `Button` 의 아이콘 크기(`size="icon…"`)를 쓰면 이름이 툴팁으로 뜬다 — 글은 `tooltip` → `title` → `aria-label` 순이고
                            `title` 은 DOM 에 남지 않는다. `Button` 을 쓰지 않는 단추·링크는 `IconTooltip` 으로 감싸고 `title` 을 달지 않는다(브라우저 설명과 겹쳐 뜬다).
                            dialog 의 DialogContent 는 기본이 화면 높이 안(`max-h-[calc(100dvh-2rem)]`)에서 안쪽 스크롤 — 부르는 쪽 `max-h` 가 있으면 그것이 이긴다.
