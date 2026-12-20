@@ -1,6 +1,6 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useCallback, useRef } from "react";
 import { resolveLanguage } from "@/features/messages/codeHighlight";
-import { InFile, MarkdownView } from "@/features/messages/MarkdownView";
+import { InFile, MarkdownView, OnPlain } from "@/features/messages/MarkdownView";
 import { extensionOf } from "./kind";
 import type { TextContent } from "./readText";
 
@@ -14,21 +14,30 @@ function fenced(text: string, language: string): string {
   return `${fence}${language}\n${text}\n${fence}`;
 }
 
+/** 꾸미지 않고 글자 그대로 둔 까닭 — 화면을 멈출 글 */
+export type PlainReason = "slow";
+
 /**
  * 첨부한 글 — 마크다운은 메시지처럼, 칠할 줄 아는 코드는 코드 블록으로, 나머지와 큰 글은 글자 그대로. HTML·SVG 는 코드일 뿐이다.
- * `raw` 는 마크다운의 「원문」
+ * `raw` 면 글자 그대로 — 마크다운의 「원문」, 그리고 `onPlain` 을 받은 창이 다시 그릴 때
  */
 export function TextView({
   content: { text, rich },
   name,
   kind,
   raw,
+  onPlain,
 }: {
   content: TextContent;
   name: string;
   kind: "markdown" | "text";
   raw: boolean;
+  /** 꾸미지 않는 편이 나은 글이다 */
+  onPlain?: (why: PlainReason) => void;
 }): ReactElement {
+  const latest = useRef(onPlain);
+  latest.current = onPlain;
+  const tooHeavy = useCallback(() => latest.current?.("slow"), []);
   if (!text) return <p className="p-4 text-sm text-muted-foreground">빈 파일입니다</p>;
   const extension = extensionOf(name);
   const language = kind === "text" ? resolveLanguage(SIMILAR[extension] ?? extension) : undefined;
@@ -37,14 +46,18 @@ export function TextView({
       // 메시지 본문의 폭 상한(styles.css)을 함께 쓴다. data-file-view 는 각주 링크가 대상을 찾는 범위다
       <div data-file-view data-slot="message-body" className="p-4">
         <InFile.Provider value>
-          <MarkdownView markdown={text} />
+          <OnPlain.Provider value={tooHeavy}>
+            <MarkdownView markdown={text} />
+          </OnPlain.Provider>
         </InFile.Provider>
       </div>
     );
-  if (rich && language)
+  if (rich && language && !raw)
     return (
       <div data-file-view className="px-4 [&_pre]:[overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap">
-        <MarkdownView markdown={fenced(text, language)} />
+        <OnPlain.Provider value={tooHeavy}>
+          <MarkdownView markdown={fenced(text, language)} />
+        </OnPlain.Provider>
       </div>
     );
   return <pre className="p-4 font-mono text-[13px] [overflow-wrap:anywhere] whitespace-pre-wrap">{text}</pre>;

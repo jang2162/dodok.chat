@@ -27,6 +27,18 @@ vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
   useWire: () => ({ socket: wire.socket, subscriptions: undefined }),
 }));
 
+/** 이 글이 든 파일은 꾸미다가 던진다 */
+const THROWS = "그리다 던지는 글";
+vi.mock("@/features/attachments/viewer/TextView", async (importOriginal) => {
+  const { TextView } = await importOriginal<typeof import("@/features/attachments/viewer/TextView")>();
+  return {
+    TextView: (props: Parameters<typeof TextView>[0]) => {
+      if (props.content.text.includes(THROWS) && !props.raw) throw new Error("render");
+      return <TextView {...props} />;
+    },
+  };
+});
+
 let fake: FakeSocket;
 let restoreDom: () => void;
 let urls: ReturnType<typeof stubObjectUrls>;
@@ -659,6 +671,19 @@ describe("보내기 전 파일 보기", () => {
     expect(await screen.findByRole("heading", { name: "실패한 글" })).toBeInTheDocument();
     expect(fetched.mock.calls).toHaveLength(before);
     expect(FakeXhr.all).toHaveLength(2);
+  });
+
+  it("파일을 그리다 던져도 쓰던 글과 칩이 남는다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { editor } = renderComposer();
+    setDoc(editor, doc(p(t("쓰던 글"))));
+    await pick(textFile("a.md", THROWS), textFile("b.log"));
+    await userEvent.click(viewButton("a.md"));
+    expect(await screen.findByText(THROWS, { selector: "pre" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(viewButton("a.md")).toHaveFocus());
+    expect(editor.getText()).toBe("쓰던 글");
+    expect(within(chips() as HTMLElement).getAllByRole("listitem")).toHaveLength(2);
   });
 
   it("보는 중에 채널을 옮기면 닫히고 초점은 「파일 첨부」로 — 새로 넣어도 저절로 열리지 않는다", async () => {

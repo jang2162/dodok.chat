@@ -1,6 +1,14 @@
 import { displayAttachmentName } from "@dodok/shared";
 import { DownloadIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { type ReactElement, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "@/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog";
 import { returnFocus } from "../ImageViewer";
@@ -8,7 +16,7 @@ import type { PdfDoc } from "./pdf";
 import type { PdfView } from "./PdfView";
 import { decodeText, NotText, TEXT_MAX_BYTES, type TextContent } from "./readText";
 import { FileMissing, type FileSource } from "./source";
-import type { TextView } from "./TextView";
+import type { PlainReason, TextView } from "./TextView";
 
 /** 마우스 없는 기기와 좁은 화면에서는 누르는 자리 44px */
 const TOUCH_ICON = "max-md:size-11 [@media(hover:none)]:size-11";
@@ -122,6 +130,24 @@ function ViewerProblem({ text, onRetry }: { text: string; onRetry?: () => void }
   );
 }
 
+/** 내용을 그리다 난 예외가 창 밖으로 나가지 않게 한다 — 앱까지 올라가면 쓰던 글도 사라진다. 대신 보일 것은 `onFail` 이 정한다 */
+class ContentBoundary extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  override componentDidCatch() {
+    this.props.onFail();
+  }
+
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+const PDF_BROKEN = "PDF를 읽지 못했습니다";
 const LOAD_FAILED = "파일을 불러오지 못했습니다";
 
 const ZOOMS = [100, 125, 150, 200, 250, 300] as const;
@@ -149,7 +175,7 @@ async function openSource(source: FileSource, signal: AbortSignal): Promise<Open
     return { doc: await pdf.openPdf(bytes.buffer, signal), View: view.PdfView };
   } catch (error) {
     if (error instanceof pdf.PdfLocked) return { problem: "암호가 걸린 PDF라 열 수 없습니다" };
-    if (error instanceof pdf.PdfBroken) return { problem: "PDF를 읽지 못했습니다" };
+    if (error instanceof pdf.PdfBroken) return { problem: PDF_BROKEN };
     throw error;
   }
 }
@@ -182,6 +208,8 @@ export function FileViewer({
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(0);
   const [raw, setRaw] = useState(false);
+  const [plain, setPlain] = useState<{ id: string; why: PlainReason | "failed" }>();
+  const plainWhy = plain?.id === source.id ? plain.why : undefined;
 
   const { id } = source;
   useEffect(() => {
@@ -214,6 +242,16 @@ export function FileViewer({
   const text = opened && "content" in opened ? opened : undefined;
   const content = text?.content;
   const problem = opened && "problem" in opened ? opened : undefined;
+  const onFail = () => {
+    if (pdf) setState({ id, opened: { problem: PDF_BROKEN } });
+    else setPlain({ id, why: "failed" });
+  };
+  // 잘린 글(1 MiB)은 꾸미지 않으므로 둘이 함께 나오지 않는다
+  const notice =
+    plainWhy === "slow"
+      ? "꾸미면 화면이 느려져 글자 그대로 보입니다"
+      : content?.truncated &&
+        (source.downloadHref ? "앞부분 1MB만 보입니다. 전체는 내려받아 확인하세요" : "앞부분 1MB만 보입니다");
   const zoomTo = (next: number) => {
     if (next >= 0 && next < ZOOMS.length) setZoom(next);
   };
@@ -244,28 +282,28 @@ export function FileViewer({
               <PlusIcon aria-hidden />
             </ZoomButton>
           </>
-        ) : source.kind === "markdown" && content?.rich && content.text ? (
+        ) : source.kind === "markdown" && content?.rich && content.text && !plainWhy ? (
           <Button variant="ghost" size="sm" className={TOUCH_TEXT} onClick={() => setRaw((v) => !v)}>
             {raw ? "꾸며 보기" : "원문"}
           </Button>
         ) : undefined
       }
-      notice={
-        content?.truncated &&
-        (source.downloadHref ? "앞부분 1MB만 보입니다. 전체는 내려받아 확인하세요" : "앞부분 1MB만 보입니다")
-      }
+      notice={notice}
     >
       {!opened && <ViewerLoading />}
       {problem && <ViewerProblem text={problem.problem} onRetry={problem.again ? retry : undefined} />}
-      {pdf && <pdf.View doc={pdf.doc} zoom={(ZOOMS[zoom] ?? 100) / 100} onPageChange={setPage} />}
-      {text && (
-        <text.View
-          content={text.content}
-          name={source.fileName}
-          kind={source.kind === "markdown" ? "markdown" : "text"}
-          raw={raw}
-        />
-      )}
+      <ContentBoundary key={`${id} ${plainWhy}`} onFail={onFail}>
+        {pdf && <pdf.View doc={pdf.doc} zoom={(ZOOMS[zoom] ?? 100) / 100} onPageChange={setPage} />}
+        {text && (
+          <text.View
+            content={text.content}
+            name={source.fileName}
+            kind={source.kind === "markdown" ? "markdown" : "text"}
+            raw={raw || plainWhy !== undefined}
+            onPlain={(why) => setPlain({ id, why })}
+          />
+        )}
+      </ContentBoundary>
     </ViewerFrame>
   );
 }

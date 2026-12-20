@@ -110,3 +110,16 @@ test.each([["markdown" as const], ["text" as const]])("빈 글(%s)", (kind) => {
   renderWithClient(view("", { kind, name: "a.ts" }));
   expect(screen.getByText("빈 파일입니다")).toBeInTheDocument();
 });
+
+test.each([
+  ["깊은 중첩", `${">".repeat(500)} a`, "a.md", "slow"],
+  ["줄이 너무 많은 코드", "1\n".repeat(12_000), "a.json", "slow"],
+])("%s 은 꾸미지 않는 편이 낫다고 알리고, raw 면 글자 그대로다", (_, text, name, why) => {
+  const onPlain = vi.fn();
+  const kind = name === "a.md" ? ("markdown" as const) : ("text" as const);
+  const { container, rerender } = renderWithClient(view(text, { name, kind, onPlain }));
+  expect(onPlain.mock.calls).toEqual([[why]]);
+  rerender(view(text, { name, kind, onPlain, raw: true }));
+  expect(container.querySelector("pre")?.textContent).toBe(text);
+  expect(onPlain).toHaveBeenCalledTimes(1);
+});

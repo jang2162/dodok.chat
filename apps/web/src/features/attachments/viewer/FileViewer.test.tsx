@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -15,6 +15,30 @@ vi.mock("./pdf", () => ({
   PdfBroken,
   openPdf: (data: ArrayBuffer, signal: AbortSignal) => openPdf(data, signal),
 }));
+
+/** 이 글이 든 파일은 꾸미다가 던진다 */
+const THROWS = "그리다 던지는 글";
+vi.mock("./TextView", async (importOriginal) => {
+  const { TextView } = await importOriginal<typeof import("./TextView")>();
+  return {
+    TextView: (props: Parameters<typeof TextView>[0]) => {
+      if (props.content.text.includes(THROWS) && !props.raw) throw new Error("render");
+      return <TextView {...props} />;
+    },
+  };
+});
+
+/** 쪽이 이만큼인 PDF 는 그리다가 던진다 */
+const THROWS_AT = 666;
+vi.mock("./PdfView", async (importOriginal) => {
+  const { PdfView } = await importOriginal<typeof import("./PdfView")>();
+  return {
+    PdfView: (props: Parameters<typeof PdfView>[0]) => {
+      if (props.doc.pageCount === THROWS_AT) throw new Error("render");
+      return <PdfView {...props} />;
+    },
+  };
+});
 
 const { FileViewer } = await import("./FileViewer");
 
@@ -134,6 +158,49 @@ describe("내용과 까닭", () => {
   test("이름의 방향 제어 문자를 걷고 격리한다", async () => {
     render(show(source({ name: "a\u202Egol.exe.log" })));
     expect(await screen.findByText("agol.exe.log", { selector: "bdi" })).toBeInTheDocument();
+  });
+});
+
+describe("꾸미지 못하는 글과 그리다 난 예외", () => {
+  const SLOW = "꾸미면 화면이 느려져 글자 그대로 보입니다";
+  const md = { name: "a.md", kind: "markdown" as const };
+
+  test("화면을 멈출 글은 글자 그대로 보이고 까닭을 알린다 — 「원문」은 없고, 다음 파일은 꾸민다", async () => {
+    const deep = `${">".repeat(500)} 끝`;
+    const { rerender } = render(show(source({ ...md, load: () => ok(deep) })));
+    expect(await screen.findByText(SLOW)).toBeInTheDocument();
+    expect(screen.getByText(deep, { selector: "pre" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "원문" })).toBeNull();
+    rerender(show(source({ ...md, id: "b", load: () => ok("# 다음") })));
+    expect(await screen.findByRole("heading", { name: "다음" })).toBeInTheDocument();
+    expect(screen.queryByText(SLOW)).toBeNull();
+    expect(screen.getByRole("button", { name: "원문" })).toBeInTheDocument();
+  });
+
+  test("글을 꾸미다 던지면 글자 그대로 — 머리와 초점은 산다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(show(source({ ...md, load: () => ok(THROWS) })));
+    expect(await screen.findByText(THROWS, { selector: "pre" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "닫기" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "원문" })).toBeNull();
+    expect(screen.getByRole("region", { name: "파일 내용" })).toHaveFocus();
+    vi.restoreAllMocks();
+  });
+
+  test("PDF 를 그리다 던지면 까닭으로 바뀌고, 닫으면 문서를 놓는다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = doc({ pageCount: THROWS_AT });
+    openPdf.mockResolvedValue(broken);
+    render(show(source({ kind: "pdf", name: "a.pdf" })));
+    expect(await screen.findByText("PDF를 읽지 못했습니다")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "확대" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    expect(screen.getByRole("link", { name: "내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "파일 내용" })).toHaveFocus();
+    cleanup();
+    expect(broken.close).toHaveBeenCalledTimes(1);
+    vi.restoreAllMocks();
   });
 });
 
