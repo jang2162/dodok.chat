@@ -6,7 +6,7 @@ import { describe, expect, test, vi } from "vitest";
 import { AGENT, uid, USER } from "../../../test/fixtures";
 import { renderWithClient } from "../../../test/messages";
 import { MarkdownView, OnPlain } from "./MarkdownView";
-import { isRiskyToSplit, remarkGuard } from "./markdownGuard";
+import { isRiskyToSplit, PLAIN_HREF, remarkGuard } from "./markdownGuard";
 import { MessageBody } from "./MessageBody";
 
 /** 그려서 꾸몄는지 본다. 글자 그대로면 원문이 그대로 있어야 한다 */
@@ -172,5 +172,33 @@ describe("판정을 끼워도 걸리지 않은 글은 똑같이 읽힌다", () =
       if (html(markdown, true) !== html(markdown, false)) changed.push(markdown);
     }
     expect(changed).toEqual([]);
+  });
+});
+
+describe("파서가 던질 때", () => {
+  /** 늘 `error` 를 던지는 파서에 판정을 끼운다 */
+  const parse = (error: Error) => {
+    const processor = {
+      parser: vi.fn<(text: string) => unknown>(() => {
+        throw error;
+      }),
+      data: () => ({}),
+    };
+    remarkGuard.call(processor);
+    return processor.parser("깊은 글");
+  };
+
+  test.each([
+    ["RangeError", new RangeError("Maximum call stack size exceeded")],
+    ["InternalError(Firefox)", Object.assign(new Error("too much recursion"), { name: "InternalError" })],
+  ])("스택 넘침(%s)은 무거운 글이다", (_, error) => {
+    expect(parse(error)).toMatchObject({
+      children: [{ url: PLAIN_HREF, data: { hChildren: [{ value: "깊은 글" }] } }],
+    });
+  });
+
+  test("그 밖의 오류는 그대로 던진다", () => {
+    const error = new TypeError("파서의 결함");
+    expect(() => parse(error)).toThrow(error);
   });
 });
