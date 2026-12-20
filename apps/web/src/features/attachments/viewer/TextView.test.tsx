@@ -1,9 +1,12 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
+import { InlineCodeWorker } from "@/features/messages/inlineCodeWorker";
 import { MessageBody } from "@/features/messages/MessageBody";
 import { AGENT } from "../../../../test/fixtures";
 import { renderWithClient } from "../../../../test/messages";
 import { TextView } from "./TextView";
+
+vi.stubGlobal("Worker", InlineCodeWorker);
 
 type Props = Parameters<typeof TextView>[0];
 const view = (text: string, props: Partial<Omit<Props, "content">> & { rich?: boolean } = {}) => {

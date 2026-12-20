@@ -2,7 +2,10 @@ import { waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithClient } from "../../../test/messages";
 import { createCodeHighlighter, type HighlightEngine, resolveLanguage } from "./codeHighlight";
+import { InlineCodeWorker } from "./inlineCodeWorker";
 import { MessageBody } from "./MessageBody";
+
+vi.stubGlobal("Worker", InlineCodeWorker);
 
 /**
  * 코드 블록의 토큰 글자 조각 — Streamdown 은 토큰마다 <span> 을 그리고 색을 `--sdm-c`(밝음)·`--shiki-dark`(어두움)
@@ -182,99 +185,110 @@ describe("createCodeHighlighter", () => {
   });
 });
 
-describe("나눠 칠하기", () => {
-  type Engine = HighlightEngine["tokens"];
-  /** 조각 하나에 `ms` 가 드는 엔진 — 시계는 시험이 민다 */
-  async function painter(tokens: Engine) {
-    const engine: HighlightEngine = { loadLanguage: async () => {}, tokens: vi.fn(tokens) };
-    const plugin = createCodeHighlighter(async () => engine);
-    await new Promise<unknown>((r) =>
-      plugin.highlight({ code: "준비", language: "ts", themes: ["", ""] as never }, r),
+describe("맡긴 일", () => {
+  type Result = NonNullable<Awaited<ReturnType<HighlightEngine["tokens"]>>>;
+  const colored = (code: string): Result => ({ tokens: [[{ content: code, color: "#111111" }]] });
+  const opts = (code: string, language = "ts") => ({ code, language, themes: ["", ""] as [string, string] });
+
+  /** 시험이 답할 때까지 끝나지 않는 엔진 */
+  function slowEngine() {
+    const jobs: { code: string; wanted: () => boolean; done: (r?: Result | null) => Promise<void> }[] = [];
+    const tokens = vi.fn<HighlightEngine["tokens"]>(
+      (code, _lang, wanted) =>
+        new Promise((resolve) =>
+          jobs.push({
+            code,
+            wanted,
+            done: async (result) => {
+              resolve(result);
+              await new Promise((r) => setTimeout(r));
+            },
+          }),
+        ),
     );
-    // 준비가 쓴 시간이 빠진 새 차례에서 시작한다
-    await new Promise((r) => setTimeout(r, 5));
-    vi.mocked(engine.tokens).mockClear();
-    const paint = (code: string, done: (r: HighlightResult) => void = () => {}) =>
-      plugin.highlight({ code, language: "ts", themes: ["", ""] as never }, done);
-    return { engine, paint };
+    const highlighter = createCodeHighlighter(async () => ({ loadLanguage: async () => {}, tokens }));
+    const started = (n: number) => waitFor(() => expect(tokens).toHaveBeenCalledTimes(n));
+    return { highlighter, jobs, started };
   }
-  type HighlightResult = ReturnType<Engine>;
-  const colored = (content: string) => ({ tokens: [[{ content, color: "#111111" }]] });
-  const textOf = (r: HighlightResult) => r.tokens.map((l) => l.map((t) => t.content).join("")).join("\n");
-  const uncolored = (r: HighlightResult) => r.tokens.flat().filter((t) => !t.color);
-  let clock = 0;
-  const slow = (ms: number) => (content: string) => {
-    clock += ms;
-    return colored(content);
-  };
-  beforeEach(() => {
-    clock = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => clock);
-  });
-  afterEach(() => vi.restoreAllMocks());
 
-  it("짧은 코드는 바로, 오래 걸리는 코드는 화면에 차례를 돌려주며 콜백으로", async () => {
-    const { engine, paint } = await painter(slow(20));
-    const code = Array.from({ length: 12 }, (_, i) => `줄 ${i}`).join("\n");
+  it("같은 글은 한 번만 맡기고 모두에게 준다 — 다 된 글은 바로 낸다", async () => {
+    const { highlighter, jobs, started } = slowEngine();
+    const [a, b] = [vi.fn(), vi.fn()];
+    highlighter.highlight(opts("x"), a);
+    highlighter.view(false).plugin.highlight(opts("x"), b);
+    await started(1);
+    const result = colored("x");
+    void jobs[0]!.done(result);
+    await vi.waitUntil(() => a.mock.calls.length > 0, { interval: 0 });
+    // 한 번에 한 블록씩
+    expect(b).not.toHaveBeenCalled();
+    await waitFor(() => expect(b).toHaveBeenCalled());
+    expect(a).toHaveBeenCalledExactlyOnceWith(result);
+    expect(b).toHaveBeenCalledExactlyOnceWith(result);
+    expect(highlighter.view(true).plugin.highlight(opts("x"), vi.fn())).toBe(result);
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("칠할 수 없는 글(null)은 다시 맡기지 않고, 그만둔 글(undefined)은 다시 맡긴다", async () => {
+    const { highlighter, jobs, started } = slowEngine();
     const done = vi.fn();
-    expect(paint(code, done)).toBeNull();
-    // 한 차례는 50ms 남짓 — 20ms 짜리 셋
-    expect(engine.tokens).toHaveBeenCalledTimes(3);
-    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
-    expect(engine.tokens).toHaveBeenCalledTimes(12);
-    const result = done.mock.calls[0]![0] as HighlightResult;
-    expect(textOf(result)).toBe(code);
-    expect(uncolored(result)).toEqual([]);
+    highlighter.highlight(opts("병든 글"), done);
+    await started(1);
+    await jobs[0]!.done(null);
+    expect(highlighter.highlight(opts("병든 글"), done)).toBeNull();
+    highlighter.highlight(opts("그만둔 글"), done);
+    await started(2);
+    await jobs[1]!.done(undefined);
+    highlighter.highlight(opts("그만둔 글"), done);
+    await started(3);
+    expect(jobs.map((j) => j.code)).toEqual(["병든 글", "그만둔 글", "그만둔 글"]);
+    expect(done).not.toHaveBeenCalled();
   });
 
-  it("한 화면의 블록들이 한 차례를 나눠 쓴다", async () => {
-    const { engine, paint } = await painter(slow(20));
-    const done = vi.fn();
-    for (let i = 0; i < 10; i++) if (paint(`블록 ${i}`, done)) done();
-    expect(vi.mocked(engine.tokens).mock.calls.length).toBeLessThanOrEqual(3);
-    await waitFor(() => expect(done).toHaveBeenCalledTimes(10));
+  it("닫은 덩어리의 일은 아무도 바라지 않는 것이 되고, 그 글을 다시 그리면 이어 쓴다", async () => {
+    const { highlighter, jobs, started } = slowEngine();
+    const [gone, back] = [vi.fn(), vi.fn()];
+    const view = highlighter.view(false);
+    view.plugin.highlight(opts("x"), gone);
+    await started(1);
+    expect(jobs[0]!.wanted()).toBe(true);
+    view.close();
+    expect(jobs[0]!.wanted()).toBe(false);
+    highlighter.view(false).plugin.highlight(opts("x"), back);
+    expect(jobs[0]!.wanted()).toBe(true);
+    await jobs[0]!.done(colored("x"));
+    expect(gone).not.toHaveBeenCalled();
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(jobs).toHaveLength(1);
   });
 
-  it("긴 줄은 조각으로 나눠 앞 조각의 상태를 잇고, 글자는 그대로다", async () => {
-    const { engine, paint } = await painter(slow(1));
-    const code = `${"const a = [1, 2];".repeat(200)}\n\n끝`;
-    const result = paint(code)!;
-    expect(textOf(result)).toBe(code);
-    const calls = vi.mocked(engine.tokens).mock.calls;
-    expect(calls.length).toBeGreaterThan(5);
-    expect(Math.max(...calls.map(([piece]) => piece.length))).toBeLessThanOrEqual(500);
-    for (const [i, [, , after]] of calls.entries())
-      expect(after).toBe(i ? vi.mocked(engine.tokens).mock.results[i - 1]!.value : undefined);
+  it("앞 글을 그린 자리면 칠하기 전에도, 모르는 언어여도 새 글을 낸다", () => {
+    const { highlighter } = slowEngine();
+    for (const language of ["ts", "brainfuck"]) {
+      const { plugin } = highlighter.view(true);
+      const now = plugin.highlight(opts("새\n글", language), vi.fn());
+      expect(now?.tokens.map((line) => line.map((t) => t.content))).toEqual([["새"], ["글"]]);
+      expect(highlighter.view(false).plugin.highlight(opts("새\n글", language), vi.fn())).toBeNull();
+    }
   });
 
-  it("시간이 다하면 나머지는 칠하지 않되 글자는 빠지지 않는다", async () => {
-    const { engine, paint } = await painter(slow(1_000));
-    const code = Array.from({ length: 100 }, (_, i) => `줄 ${i}`).join("\n");
-    const done = vi.fn();
-    paint(code, done);
-    await waitFor(() => expect(done).toHaveBeenCalled());
-    expect(vi.mocked(engine.tokens).mock.calls.length).toBeLessThan(15);
-    const result = done.mock.calls[0]![0] as HighlightResult;
-    expect(textOf(result)).toBe(code);
-    expect(uncolored(result).length).toBeGreaterThan(80);
-  });
-
-  it("칸이 너무 많아져도, 가운데에서 던져도 거기까지만 칠한다", async () => {
-    const many = await painter((code) => ({
-      tokens: [Array.from(code, (content) => ({ content, color: "#1" }))],
-    }));
-    const code = `${"x".repeat(400)}\n`.repeat(100);
-    const result = many.paint(code)!;
-    expect(textOf(result)).toBe(code);
-    expect(result.tokens.flat().length).toBeLessThan(26_000);
-
-    const broken = await painter((piece) => {
-      if (piece === "나") throw new Error("regex");
-      return colored(piece);
+  it("들고 있는 양을 넘으면 오래전에 쓴 글부터 버린다", async () => {
+    const big = (code: string): Result => ({
+      tokens: [Array.from({ length: 40_000 }, () => ({ content: code }))],
     });
-    const partial = broken.paint("가\n나\n다")!;
-    expect(textOf(partial)).toBe("가\n나\n다");
-    expect(uncolored(partial).map((t) => t.content)).toEqual(["나", "다"]);
+    const highlighter = createCodeHighlighter(async () => ({ loadLanguage: async () => {}, tokens: big }));
+    const paint = (code: string) =>
+      new Promise((r) => {
+        const now = highlighter.highlight(opts(code), r);
+        if (now) r(now);
+      });
+    await paint("가");
+    await paint("나");
+    expect(highlighter.highlight(opts("가"))).not.toBeNull();
+    await paint("다");
+    expect(highlighter.highlight(opts("나"))).toBeNull();
+    expect(highlighter.highlight(opts("가"))).not.toBeNull();
+    expect(highlighter.highlight(opts("다"))).not.toBeNull();
   });
 });
 
