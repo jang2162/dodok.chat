@@ -24,7 +24,7 @@ import {
   applyAgentSettings,
   invalidateAgentSettings,
 } from "@/features/conversations/agentSettings";
-import { applyConversation, subsessionKeys } from "@/features/conversations/cache";
+import { applyConversation, noteSubsessionRun } from "@/features/conversations/cache";
 import { applyInvitedAgents } from "@/features/conversations/invitedAgents";
 import { receiveSessionLayout } from "@/features/conversations/sessionLayoutQueries";
 import {
@@ -314,6 +314,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       useRunStore.getState().applyState(run);
       // 끝난 실행은 상태 줄의 컨텍스트 % 를 바꾼다(세션 설정 스펙 S7) — 그 대화의 줄을 다시 받는다
       if (TERMINAL.has(run.status)) invalidateAgentSettings(qc, run.conversationId);
+      else noteSubsessionRun(qc, run);
       if (resync) void subscriptions.runReplay.resync(run);
     },
     "run.event": ({ event }) => subscriptions.runReplay.live(event),
@@ -586,8 +587,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       // 낡은 채 남는다(태스크 6 리뷰 M1). 머리·작성기 자리의 세션 하나와 목록 칸
       void qc.invalidateQueries({ queryKey: qk.conversationAll });
       void qc.invalidateQueries({ queryKey: qk.conversationListAll });
-      // 서브세션 줄(세션 목록의 들여 쓴 줄·앵커 글의 대상 줄)도 같은 까닭 — 끊긴 사이 닫히고 열린 서브세션
-      void qc.invalidateQueries({ queryKey: subsessionKeys.all });
+      // 서브세션 목록은 구독 응답 뒤에 다시 받는다(`subscriptions` 의 applySubscribed) — 여기서도 부르면 두 번 나간다
       // DM 목록은 이벤트로만 고친다(`dmsQuery` 는 저절로 낡지 않는다) — 끊긴 사이의 새 DM·읽기 전용 사유를 메운다(direct 목록도 함께)
       void invalidateDms(qc);
       // 파일함은 channel.activity 로만 낡는다 — 끊긴 사이 올라온 첨부를 메운다(채널 탭 키·전체 화면 키 모두)

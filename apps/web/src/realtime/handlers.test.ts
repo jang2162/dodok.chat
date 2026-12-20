@@ -2,16 +2,20 @@ import {
   Channel,
   ChannelMember,
   type ChannelSubscribeResult,
+  type Conversation,
   type Message,
   type Result,
+  type RunState,
   type OpsStatus,
   type SetupStatus,
+  type SubsessionState,
 } from "@dodok/shared";
 import { type QueryClient, QueryObserver } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AdapterStatusResponse, qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
+import { subsessionKeys } from "@/features/conversations/cache";
 import { invitedAgentKeys } from "@/features/conversations/invitedAgents";
 import { agentSettingsKeys } from "@/features/conversations/agentSettings";
 import { fromLatest, jumpAround, threadFromPage } from "@/features/messages/timeline";
@@ -115,6 +119,122 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const detach of detachers.splice(0)) detach();
+});
+
+describe("서브세션 목록 — 글 줄이 다시 받지 않으므로 wire 만으로 맞아야 한다", () => {
+  const PARENT = uid(6_001);
+  const key = subsessionKeys.of(CH, PARENT);
+  const child = (n: number, state: SubsessionState, over: Partial<Conversation> = {}) =>
+    conversationOf(CH, {
+      id: uid(6_100 + n),
+      title: `맡긴 일 ${n}`,
+      createdAt: new Date(Date.UTC(2027, 0, 15, 8, n)).toISOString(),
+      subsession: {
+        parentConversationId: PARENT,
+        originMessageId: uid(9_001),
+        depth: 1,
+        brief: "b",
+        state,
+        agentIds: [AGENT],
+      },
+      ...over,
+    });
+  const parent = (subsessionCount?: number) =>
+    conversationOf(CH, { id: PARENT, ...(subsessionCount === undefined ? {} : { subsessionCount }) });
+  const states = (qc: QueryClient) =>
+    qc.getQueryData<Conversation[]>(key)?.map((c) => `${c.title} ${c.subsession?.state}`);
+  /** 화면의 줄처럼 목록을 본다 — 응답은 시험이 하나씩 준다 */
+  const observe = (qc: QueryClient) => {
+    const answers: Array<(list: Conversation[]) => void> = [];
+    const queryFn = () => new Promise<Conversation[]>((resolve) => answers.push(resolve));
+    const observer = new QueryObserver(qc, { queryKey: key, queryFn, staleTime: 60_000 });
+    detachers.push(observer.subscribe(() => {}));
+    return answers;
+  };
+  const idle = (qc: QueryClient) => vi.waitFor(() => expect(qc.getQueryState(key)?.fetchStatus).toBe("idle"));
+
+  it.each([
+    ["열기", "conversation.created", { conversation: child(2, "open") }],
+    ["닫기·이름·상태", "conversation.updated", { conversation: child(1, "closed") }],
+    ["런이 섬", "run.state", { run: runState({ conversationId: child(1, "open").id, status: "queued" }) }],
+  ] as const)("목록을 받는 사이의 변경(%s)이 늦게 온 옛 응답에 묻히지 않는다", async (_, event, payload) => {
+    const { fake, queryClient: qc } = setup();
+    const answers = observe(qc);
+    const old = [child(1, "needs_attention", { title: "옛 이름" })];
+    const fresh = [child(1, "closed"), child(2, "open")];
+    // 첫 받기 — 아직 값이 없다. 그다음은 다시 받기
+    for (const round of [0, 2]) {
+      expect(answers).toHaveLength(round + 1);
+      fake.serverEmit(event, payload);
+      expect(answers).toHaveLength(round + 2);
+      answers[round]?.(old);
+      answers[round + 1]?.(fresh);
+      await idle(qc);
+      expect(qc.getQueryData(key)).toEqual(fresh);
+      void qc.invalidateQueries({ queryKey: key });
+    }
+  });
+
+  it("받는 중이 아니면 이벤트로 고치고 요청하지 않는다", async () => {
+    const { fake, queryClient: qc } = setup();
+    const answers = observe(qc);
+    answers[0]?.([child(1, "open")]);
+    await idle(qc);
+    fake.serverEmit("conversation.updated", { conversation: child(1, "closing", { title: "새 이름" }) });
+    fake.serverEmit("conversation.created", { conversation: child(2, "needs_attention") });
+    fake.serverEmit("run.state", {
+      run: runState({ conversationId: child(2, "open").id, status: "queued" }),
+    });
+    expect(states(qc)).toEqual(["새 이름 closing", "맡긴 일 2 open"]);
+    expect(answers).toHaveLength(1);
+  });
+
+  it("run.state: 막 열었거나 다시 연 서브세션에 런이 서면 「진행 중」 — 닫힘·닫는 중·끝난 런은 그대로", () => {
+    const { fake, queryClient: qc } = setup();
+    qc.setQueryData(key, [child(1, "needs_attention"), child(2, "closed"), child(3, "closing")]);
+    qc.setQueryData(qk.conversation(child(1, "open").id), child(1, "needs_attention"));
+    const run = (n: number, status: RunState["status"]) =>
+      fake.serverEmit("run.state", { run: runState({ conversationId: child(n, "open").id, status }) });
+    run(1, "done");
+    expect(states(qc)?.[0]).toBe("맡긴 일 1 needs_attention");
+    for (const n of [1, 2, 3]) run(n, "queued");
+    expect(states(qc)).toEqual(["맡긴 일 1 open", "맡긴 일 2 closed", "맡긴 일 3 closing"]);
+    expect(qc.getQueryData<Conversation>(qk.conversation(child(1, "open").id))?.subsession?.state).toBe(
+      "open",
+    );
+  });
+
+  it("부모의 자식 수가 받아 둔 목록과 다르면 다시 받는다(목록에서 지운 서브세션) — 같으면 받지 않는다", async () => {
+    const { fake, queryClient: qc } = setup();
+    const answers = observe(qc);
+    answers[0]?.([child(1, "closed"), child(2, "open")]);
+    await idle(qc);
+    // 열기 — 새 줄이 먼저, 부모의 수가 뒤에 온다
+    fake.serverEmit("conversation.created", { conversation: child(3, "open") });
+    fake.serverEmit("conversation.updated", { conversation: parent(3) });
+    expect(answers).toHaveLength(1);
+
+    fake.serverEmit("conversation.updated", { conversation: parent(2) });
+    expect(answers).toHaveLength(2);
+    answers[1]?.([child(2, "open"), child(3, "open")]);
+    await idle(qc);
+    expect(states(qc)).toEqual(["맡긴 일 2 open", "맡긴 일 3 open"]);
+    fake.serverEmit("conversation.updated", { conversation: parent() });
+    expect(answers).toHaveLength(3);
+  });
+
+  it("줄 하나를 고쳐도 목록은 새로 받은 것이 되지 않는다 — 받은 때와 낡음 표시가 남는다", () => {
+    const { fake, queryClient: qc } = setup();
+    const updatedAt = Date.now() - 50_000;
+    qc.setQueryData(key, [child(1, "open")], { updatedAt });
+    fake.serverEmit("conversation.updated", { conversation: child(1, "closing") });
+    expect(qc.getQueryState(key)?.dataUpdatedAt).toBe(updatedAt);
+
+    void qc.invalidateQueries({ queryKey: key });
+    fake.serverEmit("conversation.updated", { conversation: child(1, "closed") });
+    expect(states(qc)).toEqual(["맡긴 일 1 closed"]);
+    expect(qc.getQueryCache().find({ queryKey: key })?.isStaleByTime(60_000)).toBe(true);
+  });
 });
 
 describe("세션 고정과 그룹", () => {

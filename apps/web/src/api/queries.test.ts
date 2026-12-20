@@ -3,6 +3,8 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
+import { subsessionKeys } from "@/features/conversations/cache";
+import { useSubsessions } from "@/features/conversations/queries";
 import { openclawAdapterStatus, qk, useAgents, usePeople } from "./queries";
 
 const CAPS = { agentsList: true, configSet: true };
@@ -55,10 +57,16 @@ describe("qk 무효화용 앞머리", () => {
   });
 });
 
-describe("사람·에이전트 목록 — 글 줄이 설 때마다 다시 받지 않는다", () => {
+describe("사람·에이전트·서브세션 목록 — 글 줄이 설 때마다 다시 받지 않는다", () => {
   const LISTS = [
     { name: "people", useList: usePeople, key: qk.people, path: "/api/v1/people" },
     { name: "agents", useList: useAgents, key: qk.agents, path: "/api/v1/agents" },
+    {
+      name: "subsessions",
+      useList: () => useSubsessions("ch", "parent"),
+      key: subsessionKeys.of("ch", "parent"),
+      path: "/api/v1/channels/ch/conversations?status=all&parentId=parent",
+    },
   ] as const;
   const fetchMock = vi.fn<typeof fetch>();
   const calls = (path: string) => fetchMock.mock.calls.filter((c) => String(c[0]) === path).length;
@@ -66,7 +74,8 @@ describe("사람·에이전트 목록 — 글 줄이 설 때마다 다시 받지
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     fetchMock.mockImplementation(
-      async () => new Response(JSON.stringify({ people: [], agents: [] }), { status: 200 }),
+      async () =>
+        new Response(JSON.stringify({ people: [], agents: [], conversations: [] }), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
   });

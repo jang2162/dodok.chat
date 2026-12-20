@@ -284,19 +284,19 @@ export const useMembers = (channelId: string, { enabled = true }: { enabled?: bo
     enabled,
   });
 /**
- * 사람·에이전트 목록을 그대로 쓰는 시간 — 글 줄마다 이 둘을 읽어, 없으면 가상 목록이 줄을 세울 때마다 다시 받아 레이트리밋(429)에 걸린다.
- * 바뀌면 wire `people.changed`·`agents.changed` 와 이 탭의 뮤테이션이 곧바로 고친다. 무한이 아닌 까닭은 둘 다 알리지 않는 변화(다른
- * 탭에서 바꾼 러너 프로젝트 이름·폐기한 러너 토큰)다 — 그것은 이 시간이 지난 뒤 새로 서는 줄이 다시 받는다
+ * 글 줄마다 읽는 목록(사람·에이전트·서브세션 `useSubsessions`)을 그대로 쓰는 시간 — 없으면 가상 목록이 줄을 세울 때마다 다시 받아
+ * 레이트리밋(429)에 걸린다. 바뀌면 wire 와 이 탭의 뮤테이션이 곧바로 고친다. 무한이 아닌 까닭은 둘 다 알리지 않는 변화(다른 탭에서 바꾼
+ * 러너 프로젝트 이름·폐기한 러너 토큰)다 — 그것은 이 시간이 지난 뒤 새로 서는 줄이 다시 받는다
  */
-export const DIRECTORY_STALE_MS = 60_000;
+export const ROW_LIST_STALE_MS = 60_000;
 /** 이 화면이 뜨기 전에 받은 값(오프라인 사본)은 늘 낡았다 — 닫혀 있던 사이의 변화는 wire 가 알리지 않는다 */
-const directoryStaleTime = (query: { state: { dataUpdatedAt: number } }) =>
-  query.state.dataUpdatedAt < performance.timeOrigin ? 0 : DIRECTORY_STALE_MS;
+export const rowListStaleTime = (query: { state: { dataUpdatedAt: number } }) =>
+  query.state.dataUpdatedAt < performance.timeOrigin ? 0 : ROW_LIST_STALE_MS;
 export const useAgents = () =>
   useQuery({
     queryKey: qk.agents,
     queryFn: async () => (await api<{ agents: Agent[] }>("GET", "/agents")).agents,
-    staleTime: directoryStaleTime,
+    staleTime: rowListStaleTime,
   });
 /**
  * 사람 목록(`GET /people`) — 로그인한 누구나 읽는다. 비활성 멤버는 `deactivatedAt` 과 함께 남고, `role` 없는 줄은 membership 이
@@ -307,7 +307,7 @@ export const usePeople = () =>
   useQuery({
     queryKey: qk.people,
     queryFn: async () => (await api<{ people: Person[] }>("GET", "/people")).people,
-    staleTime: directoryStaleTime,
+    staleTime: rowListStaleTime,
     meta: { silent: true },
   });
 /**

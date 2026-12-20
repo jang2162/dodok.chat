@@ -3,8 +3,9 @@ import { waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
+import { subsessionKeys } from "@/features/conversations/cache";
 import { createFakeSocket } from "../../test/fakeSocket";
-import { uid, USER } from "../../test/fixtures";
+import { CH, uid, USER } from "../../test/fixtures";
 import { attachHandlers, nextRetryDelay, WIRE_RETRY_BASE_MS, WIRE_RETRY_MAX_MS } from "./handlers";
 import { createSubscriptions } from "./subscriptions";
 import { useWireStatus } from "./wire";
@@ -277,6 +278,39 @@ describe("다시 붙으면 끊긴 사이 놓친 상태를 다시 받는다(재�
     fake.serverEmit("disconnect", "transport close");
     fake.serverEmit("connect");
     await waitFor(() => expect(people).toHaveBeenCalledTimes(2));
+  });
+
+  it("서브세션 목록은 구독 응답 뒤에 한 번만 다시 받는다 — 끊긴 사이의 열기·닫기·이름을 놓치지 않게", async () => {
+    const { fake, queryClient, subscriptions } = setup();
+    let subscribes = 0;
+    fake.onAck("channel.subscribe", () => {
+      subscribes += 1;
+      return {
+        ok: true,
+        data: {
+          tasks: [],
+          messages: [],
+          hasMore: false,
+          latestSeq: 0,
+          activeRuns: [],
+          pendingApprovals: [],
+        },
+      };
+    });
+    fake.serverEmit("connect");
+    await subscriptions.enter(CH);
+    const key = subsessionKeys.of(CH, uid(3_001));
+    /** 받을 때마다 그때까지의 구독 수 */
+    const queryFn = vi.fn(async () => subscribes);
+    const observer = new QueryObserver(queryClient, { queryKey: key, queryFn, staleTime: 60_000 });
+    detachers.push(observer.subscribe(() => {}));
+    await waitFor(() => expect(queryClient.getQueryData(key)).toBe(1));
+
+    fake.serverEmit("disconnect", "transport close");
+    fake.serverEmit("connect");
+    await waitFor(() => expect(queryClient.getQueryData(key)).toBe(2));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(queryFn).toHaveBeenCalledTimes(2);
   });
 
   it("연결 페이지의 설정 상태도 다시 받는다 — 끊긴 사이 Gateway·러너가 붙거나 떨어졌을 수 있다", async () => {
