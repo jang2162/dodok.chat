@@ -123,3 +123,12 @@ test.each([
   expect(container.querySelector("pre")?.textContent).toBe(text);
   expect(onPlain).toHaveBeenCalledTimes(1);
 });
+
+test("풀 수 없는 해시 링크도 앱 주소를 바꾸지 않고 오류를 내지 않는다", () => {
+  const thrown = vi.fn((e: ErrorEvent) => e.preventDefault());
+  window.addEventListener("error", thrown);
+  renderWithClient(view("[bad](#%E0%A4)"));
+  expect(fireEvent.click(screen.getByText("bad"))).toBe(false);
+  window.removeEventListener("error", thrown);
+  expect(thrown).not.toHaveBeenCalled();
+});

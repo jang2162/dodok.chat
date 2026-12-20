@@ -120,6 +120,15 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
 /** 메시지나 첨부 파일(`data-file-view`) 한 덩어리 — 해시 링크는 이 안에서 대상을 찾는다(각주는 메시지마다 같은 id 를 쓴다) */
 const MESSAGE_ROOT = "article, [role='note'], [data-run-id], [data-file-view]";
 
+/** `#%E0%A4` 처럼 풀 수 없는 주소는 빈 글 — 가리키는 자리가 없다 */
+function decodeHash(href: string): string {
+  try {
+    return decodeURIComponent(href.slice(1));
+  } catch {
+    return "";
+  }
+}
+
 /**
  * 같은 메시지 안을 가리키는 해시 링크(각주 `#user-content-fn-1`·되돌아가기 `#…-fnref-1`).
  * 새 탭으로 열지 않고 그 자리로 옮긴다 — 주소(라우터 상태)는 건드리지 않는다. 대상이 없으면 브라우저에 맡긴다.
@@ -132,9 +141,9 @@ function HashLink({ href, children }: { href: string; children: ReactNode }) {
       href={href}
       className="text-primary-ink underline"
       onClick={(e) => {
-        const id = decodeURIComponent(href.slice(1));
-        const root = e.currentTarget.closest(MESSAGE_ROOT) ?? document;
         if (inFile) e.preventDefault();
+        const id = decodeHash(href);
+        const root = e.currentTarget.closest(MESSAGE_ROOT) ?? document;
         const target = [...root.querySelectorAll("[id]")].find((el) => el.id === id);
         if (!id || !target) return;
         e.preventDefault();
