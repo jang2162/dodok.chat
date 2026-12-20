@@ -158,3 +158,25 @@ test("떠나면 그리던 것을 끊고 그림을 놓는다", async () => {
   unmount();
   expect(draws.every((d) => d.signal.aborted)).toBe(true);
 });
+
+test("새 쪽의 크기를 알아도 자리가 그대로면 스크롤을 건드리지 않는다 — WebKit 의 부드러운 스크롤이 끊긴다", async () => {
+  const { doc } = fake(40);
+  render(view(doc));
+  await settle();
+  const written = vi.fn();
+  let top = 0;
+  Object.defineProperty(box(), "scrollTop", {
+    configurable: true,
+    get: () => top,
+    set: (value: number) => {
+      written(value);
+      top = value;
+    },
+  });
+  for (top of [3_000, 9_000, 15_000]) {
+    fireEvent.scroll(box());
+    await settle();
+  }
+  expect(drawn().length).toBeGreaterThan(0);
+  expect(written).not.toHaveBeenCalled();
+});

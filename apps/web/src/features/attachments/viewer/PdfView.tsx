@@ -112,8 +112,10 @@ export function PdfView({
     const { page, within, y, width } = reading.current;
     if (scroller && width > 0) {
       const now = (layout.tops[page - 1] ?? 0) + within * (layout.heights[page - 1] ?? 0);
-      if (width === layout.width) scroller.scrollTop += now - y;
-      else {
+      // 옮길 것이 없으면 쓰지 않는다 — 같은 값을 써도 WebKit 은 End·PageDown 의 부드러운 스크롤을 끊는다
+      if (width === layout.width) {
+        if (Math.abs(now - y) >= 1) scroller.scrollTop += now - y;
+      } else {
         scroller.scrollTop = (now / layout.total) * Math.max(0, layout.total - scroller.clientHeight);
         // 좌우는 화면 가운데를 지킨다
         const half = scroller.clientWidth / 2;
