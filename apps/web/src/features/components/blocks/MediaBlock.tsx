@@ -5,6 +5,8 @@ import { FileCard } from "@/features/attachments/FileCard";
 import { useImageViewer, type ViewerImage } from "@/features/attachments/ImageViewer";
 import { type Resolved, resolveRef } from "@/features/attachments/resolve";
 import { attachmentHref } from "@/features/attachments/url";
+import { attachmentSource } from "@/features/attachments/viewer/source";
+import { useFileViewer } from "@/features/attachments/viewer/useFileViewer";
 import { cn } from "@/lib/utils";
 import { ATTACHMENT_MISSING, LINK_BLOCKED, Unresolved } from "./artifact";
 import { IconTooltip } from "@/ui/icon-tooltip";
@@ -85,7 +87,7 @@ type Props = { block: Extract<Block, { type: "media" }>; attachments: readonly A
 
 /**
  * media 블록 — 이미지 격자(≤10, 항목 수에 따라 1~3열). **항목별로** `resolveRef`(첨부 스펙 6.3)로 갈린다:
- * `https://` 는 불러오고, `artifact://<이름 또는 id>` 는 **그 메시지의** 첨부로 풀어 이미지면 자기 서버 이미지, 파일이면 파일 카드,
+ * `https://` 는 불러오고, `artifact://<이름 또는 id>` 는 **그 메시지의** 첨부로 풀어 이미지면 자기 서버 이미지, 파일이면 파일 카드(PDF·텍스트는 「보기」),
  * 없으면 「첨부를 찾을 수 없습니다」, 그 밖의 값은 「열 수 없는 링크입니다」(링크 버튼·file 블록과 같은 문구).
  * 이미지(https·자기 서버 모두)는 누르면 크게 보기 — 이 블록 안 이미지만 넘긴다.
  *
@@ -106,14 +108,16 @@ export function MediaBlock({ block, attachments }: Props) {
     const view = viewable(item, r);
     // 크게 보기 안에서의 차례 — 파일·못 찾음·막힘 칸은 건너뛴다
     const at = view ? images.push(view) - 1 : -1;
-    return { item, r, at };
+    const source = r.kind === "attachment" ? attachmentSource(r.attachment) : undefined;
+    return { item, r, at, source };
   });
   const { open, viewer } = useImageViewer(images);
+  const { open: openFile, viewer: fileViewer } = useFileViewer(cells.flatMap((c) => c.source ?? []));
 
   return (
     <>
       <div data-slot="media" className={cn("grid gap-2", COLS[Math.min(block.items.length, 3)])}>
-        {cells.map(({ item, r, at }, i) => {
+        {cells.map(({ item, r, at, source }, i) => {
           if (r.kind === "https")
             return <MediaImage key={i} item={item} single={single} onOpen={(el) => open(at, el)} />;
           if (r.kind === "attachment" && r.attachment.kind === "image")
@@ -134,6 +138,7 @@ export function MediaBlock({ block, attachments }: Props) {
                 size={r.attachment.size}
                 mime={r.attachment.mime}
                 href={attachmentHref(r.attachment)}
+                onView={source && ((el) => openFile(source.id, el))}
               />
             );
           return (
@@ -151,6 +156,7 @@ export function MediaBlock({ block, attachments }: Props) {
         })}
       </div>
       {viewer}
+      {fileViewer}
     </>
   );
 }

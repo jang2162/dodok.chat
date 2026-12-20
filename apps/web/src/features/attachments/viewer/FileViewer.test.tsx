@@ -49,7 +49,7 @@ describe("내용과 까닭", () => {
     render(show(source({ load: () => new Promise((r) => (done = r)) })));
     expect(screen.getByRole("status")).toHaveTextContent("불러오는 중…");
     await act(async () => done({ bytes: utf8("로그 내용"), truncated: false }));
-    expect(screen.getByText("로그 내용")).toBeInTheDocument();
+    expect(await screen.findByText("로그 내용")).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("dialog", { name: "a.log" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "내려받기" })).toHaveAttribute(
@@ -228,6 +228,18 @@ function Buttons({ sources, onTriggerGone }: { sources: FileSource[]; onTriggerG
 describe("useFileViewer", () => {
   const A = source();
   const B = source({ id: "b", name: "b.log", load: () => ok("둘째 파일") });
+
+  test("화면을 받는 동안의 창이 그대로 내용을 보인다 — 다시 뜨지 않는다", async () => {
+    const user = userEvent.setup();
+    render(<Buttons sources={[A]} />);
+    await user.click(screen.getByRole("button", { name: "a.log 보기" }));
+    const dialog = screen.getByRole("dialog", { name: "a.log" });
+    const region = screen.getByRole("region", { name: "파일 내용" });
+    expect(region).toHaveFocus();
+    expect(await screen.findByText("로그 내용")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(region).toHaveFocus();
+  });
 
   test("열면 내용에 초점, Esc 로 닫으면 연 단추로", async () => {
     const user = userEvent.setup();

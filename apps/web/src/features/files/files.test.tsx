@@ -458,6 +458,17 @@ describe("이동", () => {
   });
 });
 
+it("PDF·텍스트 줄에는 「보기」 — 창으로 열고, 「메시지로 가기」도 그대로. 그 밖의 파일에는 없다", async () => {
+  stubServer();
+  files = () => list([REPORT, item(att(12, "file", "data.zip", { mime: "application/zip" }))]);
+  renderRoute(`/c/${CH}/s/${CH}/files`);
+  const [pdf, zip] = await within(await panel()).findAllByRole("listitem");
+  expect(within(pdf as HTMLElement).getByRole("button", { name: "메시지로 가기" })).toBeInTheDocument();
+  expect(within(zip as HTMLElement).queryByRole("button", { name: "data.zip 보기" })).toBeNull();
+  await userEvent.click(within(pdf as HTMLElement).getByRole("button", { name: "report.pdf 보기" }));
+  expect(screen.getByRole("dialog", { name: "report.pdf" })).toBeInTheDocument();
+});
+
 describe("다시 받기", () => {
   /** 창이 초점을 잃었다 다시 받은 것처럼 */
   const refocus = () =>

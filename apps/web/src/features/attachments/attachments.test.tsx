@@ -1,5 +1,5 @@
 import { type Attachment, ComponentsV1 } from "@dodok/shared";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { LINK_BLOCKED } from "@/features/components/blocks/artifact";
@@ -182,6 +182,45 @@ describe("MessageAttachments — 파일", () => {
     const card = container.querySelector("[data-slot=file-card]") as HTMLElement;
     expect(within(card).queryByRole("link")).toBeNull();
     expect(card).toHaveTextContent(LINK_BLOCKED);
+  });
+
+  const named = (id: string, name: string, mime = "application/octet-stream"): Attachment => ({
+    ...report,
+    id,
+    url: `artifact://${id}`,
+    name,
+    mime,
+  });
+
+  it("PDF·.md 는 「보기」와 「내려받기」, .zip 은 내려받기만", () => {
+    render(
+      <MessageAttachments
+        attachments={[report, named(ID1, "보고.md"), named(ID3, "data.zip", "application/zip")]}
+      />,
+    );
+    const names = (role: string) => screen.getAllByRole(role).map((e) => e.getAttribute("aria-label"));
+    expect(names("button")).toEqual(["report.pdf 보기", "보고.md 보기"]);
+    expect(names("link")).toEqual(["report.pdf 내려받기", "보고.md 내려받기", "data.zip 내려받기"]);
+  });
+
+  it("「보기」는 그 파일을 자기 서버에서 받아 창으로 연다 — 닫으면 초점이 단추로", async () => {
+    const fetched = vi.fn<typeof fetch>(async () => new Response("# 점검 결과"));
+    vi.stubGlobal("fetch", fetched);
+    try {
+      render(<MessageAttachments attachments={[named(ID2, "a.log"), named(ID1, "보고.md")]} />);
+      await userEvent.click(screen.getByRole("button", { name: "보고.md 보기" }));
+      expect(await screen.findByRole("heading", { name: "점검 결과" })).toBeInTheDocument();
+      const dialog = screen.getByRole("dialog", { name: "보고.md" });
+      expect(within(dialog).getByRole("link", { name: "내려받기" })).toHaveAttribute(
+        "href",
+        `/api/v1/attachments/${ID1}?download=1`,
+      );
+      expect(fetched.mock.calls.map(([url]) => url)).toEqual([`/api/v1/attachments/${ID1}`]);
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(screen.getByRole("button", { name: "보고.md 보기" })).toHaveFocus());
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("exclude 에 든 id 는 그리지 않는다", () => {

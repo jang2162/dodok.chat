@@ -4,27 +4,35 @@ import { FileCard } from "@/features/attachments/FileCard";
 import { formatSize } from "@/features/attachments/format";
 import { resolveRef } from "@/features/attachments/resolve";
 import { attachmentHref } from "@/features/attachments/url";
+import { attachmentSource } from "@/features/attachments/viewer/source";
+import { useFileViewer } from "@/features/attachments/viewer/useFileViewer";
 import { Button } from "@/ui/button";
 import { ATTACHMENT_MISSING, LINK_BLOCKED, Unresolved } from "./artifact";
 
 type Props = { block: Extract<Block, { type: "file" }>; attachments: readonly Attachment[] };
 
 /**
- * file 블록 — `resolveRef`(첨부 스펙 6.3)로 갈린다. 그 메시지의 첨부로 풀리면 파일 카드(표시 이름은 블록의 `name`, 크기·종류는 첨부),
+ * file 블록 — `resolveRef`(첨부 스펙 6.3)로 갈린다. 그 메시지의 첨부로 풀리면 파일 카드(표시 이름은 블록의 `name`, 크기·종류와 「보기」를 둘지는 첨부),
  * `https://` 면 이름·크기(있을 때만) + 새 탭 「열기」(`noopener noreferrer`), 못 찾으면 「첨부를 찾을 수 없습니다」,
  * 그 밖의 값은 「열 수 없는 링크입니다」
  */
 export function FileBlock({ block, attachments }: Props) {
   const r = resolveRef(block.url, attachments);
+  const source = r.kind === "attachment" ? attachmentSource(r.attachment, block.name) : undefined;
+  const { open, viewer } = useFileViewer(source ? [source] : []);
   if (r.kind === "attachment")
     return (
-      <FileCard
-        slot="file"
-        name={block.name}
-        size={r.attachment.size}
-        mime={r.attachment.mime}
-        href={attachmentHref(r.attachment)}
-      />
+      <>
+        <FileCard
+          slot="file"
+          name={block.name}
+          size={r.attachment.size}
+          mime={r.attachment.mime}
+          href={attachmentHref(r.attachment)}
+          onView={source && ((el) => open(source.id, el))}
+        />
+        {viewer}
+      </>
     );
   const size = block.size === undefined ? undefined : formatSize(block.size);
   const shown = displayAttachmentName(block.name);
