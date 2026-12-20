@@ -147,6 +147,18 @@ test("문법을 받는 동안 다른 언어는 먼저 칠하고, 문법을 못 �
   expect(ts.answer).toEqual(result("가"));
 });
 
+test("문법을 못 받은 언어의 코드는 놓아주고 그 문법을 다시 청하지 않는다", async () => {
+  const engine = await open();
+  const [sick, next] = [ask(engine, "병든 코드"), ask(engine, "보통 코드")];
+  await vi.advanceTimersByTimeAsync(1_750);
+  expect(sick.answer).toBeNull();
+  // 새 워커가 문법부터 다시 받는데 그사이 끊겼다
+  worker().reply({ loaded: "typescript", error: "404" });
+  await flush();
+  expect(next.answer).toBeUndefined();
+  expect(worker().asked).toEqual([{ load: "typescript" }]);
+});
+
 test("새 워커를 만들지 못하면 기다리던 코드를 모두 놓아준다", async () => {
   const engine = await open();
   const [sick, next] = [ask(engine, "병든 코드"), ask(engine, "보통 코드")];
