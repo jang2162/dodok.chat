@@ -1,3 +1,6 @@
+import { readdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithClient } from "../../../test/messages";
@@ -20,6 +23,20 @@ function coloredTokens(block: Element) {
 }
 const blocks = (container: HTMLElement) =>
   Array.from(container.querySelectorAll('[data-streamdown="code-block"]'));
+
+// 맨 앞에 둔다 — 앞에서 코드 블록을 하나라도 그렸으면 이 시험은 늘 통과한다
+it("페이지에서 처음 그린 코드 블록도 칠하는 동안 틀이 그대로다", async () => {
+  // MarkdownView 가 미리 청한 Streamdown 의 코드 본체가 다 올 때까지
+  const dist = realpathSync("node_modules/streamdown/dist");
+  const body = readdirSync(dist).find((name) => name.startsWith("highlighted-body"))!;
+  await import(/* @vite-ignore */ pathToFileURL(join(dist, body)).href);
+  await new Promise((next) => setTimeout(next));
+
+  const { container } = renderWithClient(<MessageBody bodyMd={"```ts\nconst a = 1;\n```"} />);
+  const pre = container.querySelector("pre");
+  await waitFor(() => expect(coloredTokens(container).length).toBeGreaterThan(1));
+  expect(container.querySelector("pre")).toBe(pre);
+});
 
 describe("코드 하이라이트 — 확정 메시지", () => {
   it("ts 코드 블록은 지연 로딩 뒤 밝음·어두움 두 테마 색으로 칠해진다", async () => {

@@ -8,9 +8,11 @@ import {
   useMemo,
   useRef,
 } from "react";
+import { createRoot } from "react-dom/client";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
 import {
+  CodeBlock,
   type Components,
   defaultRehypePlugins,
   defaultRemarkPlugins,
@@ -64,6 +66,11 @@ const REHYPE_FILE = [defaultRehypePlugins.sanitize, rehypeDropRelative, defaultR
 );
 /** Streamdown 기본(gfm·코드 메타) 뒤에 단일 개행 → 줄바꿈, 그리고 무거운 글 거르기 */
 const REMARK = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks, remarkGuard];
+/**
+ * 첫 코드 블록의 틀이 바뀌며 읽던 자리를 잃지 않게 화면 밖에서 한 번 그려 둔다 — Streamdown 은 코드 본체를 `lazy` 로 부르고,
+ * 대체 화면을 한 번 보인 React 는 본체가 곧바로 와도 0.3초를 채운 뒤에 바꾼다
+ */
+createRoot(document.createElement("div")).render(<CodeBlock code="" language="" />);
 /**
  * 한국어 강조(`**"인용"**은`)를 살린다 — CommonMark 의 좌우 플랭킹 규칙은 한글을 「구두점도 공백도 아닌 글자」로 보아
  * 닫는 `**` 뒤에 조사가 붙으면 강조를 풀어 버린다. remark-cjk-friendly 는 gfm 앞에, 취소선·자동 링크 보정은 gfm 뒤에
