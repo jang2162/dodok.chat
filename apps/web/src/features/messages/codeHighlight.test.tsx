@@ -292,6 +292,48 @@ describe("맡긴 일", () => {
   });
 });
 
+describe("글이 바뀔 때", () => {
+  const text = (container: HTMLElement) => container.querySelector("pre")?.textContent;
+  const fence = (code: string, lang = "ts") => `\`\`\`${lang}\n${code}\n\`\`\``;
+
+  it("칠하기 전에도 새 글이 바로 보이고, 다 되면 칠해진다", async () => {
+    const { container, rerender } = renderWithClient(<MessageBody bodyMd={fence("const 옛글 = 1;")} />);
+    await waitFor(() => expect(coloredTokens(container).length).toBeGreaterThan(1));
+    rerender(<MessageBody bodyMd={fence("const 새글 = 2;")} />);
+    expect(text(container)).toBe("const 새글 = 2;");
+    expect(coloredTokens(container)).toHaveLength(0);
+    await waitFor(() => expect(coloredTokens(container).length).toBeGreaterThan(1));
+    expect(text(container)).toBe("const 새글 = 2;");
+  });
+
+  it("칠하는 사이에 바뀌면 옛 글의 결과가 새 글을 덮지 않는다", async () => {
+    const { container, rerender } = renderWithClient(<MessageBody bodyMd={fence("let 하나")} />);
+    rerender(<MessageBody bodyMd={fence("let 둘")} />);
+    rerender(<MessageBody bodyMd={fence("let 셋")} />);
+    await waitFor(() => expect(coloredTokens(container).length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(text(container)).toBe("let 셋");
+  });
+
+  it("이미 칠한 글로 돌아온 뒤에 온 결과도 덮지 않는다", async () => {
+    const { container, rerender } = renderWithClient(<MessageBody bodyMd={fence("let 처음")} />);
+    await waitFor(() => expect(coloredTokens(container).length).toBeGreaterThan(0));
+    rerender(<MessageBody bodyMd={fence("let 잠깐")} />);
+    // 같은 글을 기다리는 다른 블록 — 이것이 칠해졌으면 앞 블록이 맡긴 결과도 이미 왔다
+    const other = renderWithClient(<MessageBody bodyMd={fence("let 잠깐")} />);
+    rerender(<MessageBody bodyMd={fence("let 처음")} />);
+    await waitFor(() => expect(coloredTokens(other.container).length).toBeGreaterThan(0));
+    expect(text(container)).toBe("let 처음");
+  });
+
+  it("칠할 줄 모르는 언어의 글도 바뀐다", async () => {
+    const { container, rerender } = renderWithClient(<MessageBody bodyMd={fence("옛 글", "xyz")} />);
+    await new Promise((r) => setTimeout(r, 20));
+    rerender(<MessageBody bodyMd={fence("새 글", "xyz")} />);
+    expect(text(container)).toBe("새 글");
+  });
+});
+
 it("조각내 칠해도 줄을 넘는 주석·문자열의 색이 이어진다", async () => {
   const code = "/* 첫 줄\n\nconst a = 1; */\nconst b = `\nconst c`;";
   const { container } = renderWithClient(<MessageBody bodyMd={`\`\`\`ts\n${code}\n\`\`\``} />);

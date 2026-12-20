@@ -1,4 +1,13 @@
-import { type ReactNode, createContext, memo, useContext, useLayoutEffect, useMemo } from "react";
+import {
+  type ReactNode,
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
 import {
@@ -61,16 +70,25 @@ const REMARK = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks, remark
  * 와야 해서 remarkPlugins 배열에 직접 끼우지 않고 Streamdown 의 plugins 로 넘긴다 — 그쪽이 앞뒤를 갈라 끼운다
  */
 const PLUGINS = { cjk };
+const RENDERERS = [{ language: "mermaid", component: MermaidBlock }];
 /**
  * 확정 본문만 코드를 칠한다(codeHighlight.ts). 스트리밍 버블은 칠하지 않는다 — 델타마다 코드가 바뀌어 블록마다 다시
  * 토큰화하고, 닫히지 않은 펜스·문자열이 뒤 줄 색을 통째로 바꿔 깜빡인다. 런이 끝나면 버블이 확정 메시지로 바뀌며 한 번 칠해진다.
  * 다이어그램(MermaidBlock)도 같은 까닭으로 확정 본문만 그린다
  */
-const PLUGINS_WITH_CODE = {
-  cjk,
-  code: codeHighlighter,
-  renderers: [{ language: "mermaid", component: MermaidBlock }],
-};
+function usePlugins(markdown: string, streaming: boolean) {
+  const shown = useRef(false);
+  // 글이 바뀌면 새로 연다 — 앞 글에서 맡긴 칠하기를 거두고 새 글을 맡긴다
+  const view = useMemo(
+    () => (streaming ? undefined : codeHighlighter.view(shown.current)),
+    [markdown, streaming],
+  );
+  useEffect(() => {
+    shown.current = true;
+    return view?.close;
+  }, [view]);
+  return useMemo(() => (view ? { cjk, code: view.plugin, renderers: RENDERERS } : PLUGINS), [view]);
+}
 const CONTROLS = { code: { copy: true, download: false }, table: false, mermaid: false, image: false };
 const TRANSLATIONS = { copyCode: "코드 복사", copied: "복사됨" };
 
@@ -193,6 +211,7 @@ export const MarkdownView = memo(function MarkdownView({
   caret?: boolean;
 }) {
   const inFile = useContext(InFile);
+  const plugins = usePlugins(markdown, streaming);
   const risky = useMemo(() => streaming && isRiskyToSplit(markdown), [streaming, markdown]);
   return (
     <Streamdown
@@ -208,7 +227,7 @@ export const MarkdownView = memo(function MarkdownView({
       {...(caret ? { caret: "block" as const, isAnimating: true } : {})}
       remarkPlugins={REMARK}
       rehypePlugins={inFile ? REHYPE_FILE : REHYPE}
-      plugins={streaming ? PLUGINS : PLUGINS_WITH_CODE}
+      plugins={plugins}
       components={COMPONENTS}
       controls={CONTROLS}
       translations={TRANSLATIONS}
