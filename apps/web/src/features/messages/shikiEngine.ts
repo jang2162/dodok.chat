@@ -1,4 +1,4 @@
-import { createHighlighterCore, type LanguageInput } from "shiki/core";
+import { createHighlighterCore, type GrammarState, type LanguageInput } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import githubDark from "shiki/themes/github-dark.mjs";
 import githubLight from "shiki/themes/github-light.mjs";
@@ -27,6 +27,9 @@ const GRAMMARS: Record<LanguageId, () => Promise<{ default: LanguageInput }>> = 
   css: () => import("shiki/langs/css.mjs"),
 };
 
+/** 한 조각을 칠하는 시간의 상한(테마마다) — 넘으면 조각의 나머지는 마지막 색으로 남는다 */
+const PIECE_MS = 100;
+
 export async function createShikiEngine(): Promise<HighlightEngine> {
   const highlighter = await createHighlighterCore({
     themes: [githubLight, githubDark],
@@ -37,13 +40,15 @@ export async function createShikiEngine(): Promise<HighlightEngine> {
     async loadLanguage(lang) {
       await highlighter.loadLanguage((await GRAMMARS[lang]()).default);
     },
-    tokens(code, lang) {
-      const { tokens, fg } = highlighter.codeToTokens(code, {
+    tokens(code, lang, after) {
+      const { tokens, fg, grammarState } = highlighter.codeToTokens(code, {
         lang,
         themes: { light: "github-light", dark: "github-dark" },
+        tokenizeTimeLimit: PIECE_MS,
+        grammarState: after?.grammarState as GrammarState | undefined,
       });
       // 바탕은 앱 토큰(코드 블록 틀) 그대로 — 테마 바탕(`bg`·`rootStyle` 의 --shiki-dark-bg)은 넘기지 않는다
-      return { tokens, fg, bg: "transparent" };
+      return { tokens, fg, bg: "transparent", grammarState };
     },
   };
 }

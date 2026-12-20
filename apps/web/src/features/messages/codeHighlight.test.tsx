@@ -181,3 +181,112 @@ describe("createCodeHighlighter", () => {
     expect(plugin.highlight(OPTS)).toBeNull();
   });
 });
+
+describe("나눠 칠하기", () => {
+  type Engine = HighlightEngine["tokens"];
+  /** 조각 하나에 `ms` 가 드는 엔진 — 시계는 시험이 민다 */
+  async function painter(tokens: Engine) {
+    const engine: HighlightEngine = { loadLanguage: async () => {}, tokens: vi.fn(tokens) };
+    const plugin = createCodeHighlighter(async () => engine);
+    await new Promise<unknown>((r) =>
+      plugin.highlight({ code: "준비", language: "ts", themes: ["", ""] as never }, r),
+    );
+    // 준비가 쓴 시간이 빠진 새 차례에서 시작한다
+    await new Promise((r) => setTimeout(r, 5));
+    vi.mocked(engine.tokens).mockClear();
+    const paint = (code: string, done: (r: HighlightResult) => void = () => {}) =>
+      plugin.highlight({ code, language: "ts", themes: ["", ""] as never }, done);
+    return { engine, paint };
+  }
+  type HighlightResult = ReturnType<Engine>;
+  const colored = (content: string) => ({ tokens: [[{ content, color: "#111111" }]] });
+  const textOf = (r: HighlightResult) => r.tokens.map((l) => l.map((t) => t.content).join("")).join("\n");
+  const uncolored = (r: HighlightResult) => r.tokens.flat().filter((t) => !t.color);
+  let clock = 0;
+  const slow = (ms: number) => (content: string) => {
+    clock += ms;
+    return colored(content);
+  };
+  beforeEach(() => {
+    clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("짧은 코드는 바로, 오래 걸리는 코드는 화면에 차례를 돌려주며 콜백으로", async () => {
+    const { engine, paint } = await painter(slow(20));
+    const code = Array.from({ length: 12 }, (_, i) => `줄 ${i}`).join("\n");
+    const done = vi.fn();
+    expect(paint(code, done)).toBeNull();
+    // 한 차례는 50ms 남짓 — 20ms 짜리 셋
+    expect(engine.tokens).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(1));
+    expect(engine.tokens).toHaveBeenCalledTimes(12);
+    const result = done.mock.calls[0]![0] as HighlightResult;
+    expect(textOf(result)).toBe(code);
+    expect(uncolored(result)).toEqual([]);
+  });
+
+  it("한 화면의 블록들이 한 차례를 나눠 쓴다", async () => {
+    const { engine, paint } = await painter(slow(20));
+    const done = vi.fn();
+    for (let i = 0; i < 10; i++) if (paint(`블록 ${i}`, done)) done();
+    expect(vi.mocked(engine.tokens).mock.calls.length).toBeLessThanOrEqual(3);
+    await waitFor(() => expect(done).toHaveBeenCalledTimes(10));
+  });
+
+  it("긴 줄은 조각으로 나눠 앞 조각의 상태를 잇고, 글자는 그대로다", async () => {
+    const { engine, paint } = await painter(slow(1));
+    const code = `${"const a = [1, 2];".repeat(200)}\n\n끝`;
+    const result = paint(code)!;
+    expect(textOf(result)).toBe(code);
+    const calls = vi.mocked(engine.tokens).mock.calls;
+    expect(calls.length).toBeGreaterThan(5);
+    expect(Math.max(...calls.map(([piece]) => piece.length))).toBeLessThanOrEqual(500);
+    for (const [i, [, , after]] of calls.entries())
+      expect(after).toBe(i ? vi.mocked(engine.tokens).mock.results[i - 1]!.value : undefined);
+  });
+
+  it("시간이 다하면 나머지는 칠하지 않되 글자는 빠지지 않는다", async () => {
+    const { engine, paint } = await painter(slow(1_000));
+    const code = Array.from({ length: 100 }, (_, i) => `줄 ${i}`).join("\n");
+    const done = vi.fn();
+    paint(code, done);
+    await waitFor(() => expect(done).toHaveBeenCalled());
+    expect(vi.mocked(engine.tokens).mock.calls.length).toBeLessThan(15);
+    const result = done.mock.calls[0]![0] as HighlightResult;
+    expect(textOf(result)).toBe(code);
+    expect(uncolored(result).length).toBeGreaterThan(80);
+  });
+
+  it("칸이 너무 많아져도, 가운데에서 던져도 거기까지만 칠한다", async () => {
+    const many = await painter((code) => ({
+      tokens: [Array.from(code, (content) => ({ content, color: "#1" }))],
+    }));
+    const code = `${"x".repeat(400)}\n`.repeat(100);
+    const result = many.paint(code)!;
+    expect(textOf(result)).toBe(code);
+    expect(result.tokens.flat().length).toBeLessThan(26_000);
+
+    const broken = await painter((piece) => {
+      if (piece === "나") throw new Error("regex");
+      return colored(piece);
+    });
+    const partial = broken.paint("가\n나\n다")!;
+    expect(textOf(partial)).toBe("가\n나\n다");
+    expect(uncolored(partial).map((t) => t.content)).toEqual(["나", "다"]);
+  });
+});
+
+it("조각내 칠해도 줄을 넘는 주석·문자열의 색이 이어진다", async () => {
+  const code = "/* 첫 줄\n\nconst a = 1; */\nconst b = `\nconst c`;";
+  const { container } = renderWithClient(<MessageBody bodyMd={`\`\`\`ts\n${code}\n\`\`\``} />);
+  await waitFor(() => expect(coloredTokens(container).length).toBeGreaterThan(3));
+  const colorOf = (text: string) =>
+    coloredTokens(container)
+      .find((s) => s.textContent?.includes(text))
+      ?.style.getPropertyValue("--sdm-c");
+  expect(colorOf("const a = 1; */")).toBe(colorOf("/* 첫 줄"));
+  expect(colorOf("const c")).toBe(colorOf("`"));
+  expect(colorOf("const c")).not.toBe(colorOf("/* 첫 줄"));
+});
