@@ -511,6 +511,35 @@ describe("간 글을 붙든다", () => {
     expect(at("본문 10")).toBeGreaterThan(was!);
   });
 
+  it("높이 0 으로 열린 목록(막 열리는 스레드 시트)에서도 앞쪽 글로 간다 — 끝으로 치지 않는다", async () => {
+    // 높이가 생기기 전에는 크기·자리가 0 으로 읽히고 옮겨지지 않는다
+    let flat = true;
+    const proto = HTMLElement.prototype;
+    for (const key of ["scrollTop", "scrollHeight", "clientHeight"] as const) {
+      const real = Object.getOwnPropertyDescriptor(proto, key)!;
+      Object.defineProperty(proto, key, {
+        configurable: true,
+        get(this: HTMLElement) {
+          return flat ? 0 : real.get!.call(this);
+        },
+        set(this: HTMLElement, value: number) {
+          if (!flat) real.set?.call(this, value);
+        },
+      });
+    }
+    const scrollTo = proto.scrollTo as (this: HTMLElement, to?: ScrollToOptions) => void;
+    proto.scrollTo = function (this: HTMLElement, to?: ScrollToOptions) {
+      if (!flat) scrollTo.call(this, to);
+    } as typeof proto.scrollTo;
+    requestJump({ conversationId: CH, messageId: msg(5).id, seq: 5 });
+    const { at, row } = open(timelineOf(range(1, 100)));
+    await waitFor(() => expect(row("본문 5")).toHaveAttribute("data-highlighted", "true"));
+    flat = false;
+    act(() => setViewportHeight(RECT.height));
+    await waitFor(() => expect(at("본문 5")).toBe(centered()));
+    await frames();
+    expect(at("본문 5")).toBe(centered());
+  });
 });
 
 describe("떨어진 창(hasNewer)", () => {

@@ -494,8 +494,16 @@ function ChannelMessages({
       const before = el?.scrollTop;
       placeAim(next);
       setAim(next);
-      // 옮겨지지 않았으면 scroll 이벤트가 오지 않는다 — 끝에서 제자리로 갔으면 여전히 끝이라 새 글을 따라간다
-      if (!el || el.scrollTop !== before || hasNewer || awaitRef.current !== undefined) return;
+      // 옮겨지지 않았으면 scroll 이벤트가 오지 않는다 — 끝에서 제자리로 갔으면 여전히 끝이라 새 글을 따라간다.
+      // 높이가 아직 0 인 목록(막 열리는 스레드 시트, 숨은 목록)은 늘 끝으로 읽히므로 치지 않는다
+      if (
+        !el ||
+        el.clientHeight === 0 ||
+        el.scrollTop !== before ||
+        hasNewer ||
+        awaitRef.current !== undefined
+      )
+        return;
       if (el.scrollHeight - el.scrollTop - el.clientHeight > STICK_PX) return;
       setStuck(true);
       leftEnd.current = false;
