@@ -1,5 +1,11 @@
 import type { Approval, Message } from "@dodok/shared";
-import { defaultRangeExtractor, measureElement, type Range, useVirtualizer } from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  measureElement,
+  observeElementOffset,
+  type Range,
+  useVirtualizer,
+} from "@tanstack/react-virtual";
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import {
   type FocusEvent,
@@ -427,11 +433,26 @@ function ChannelMessages({
     // `scrollToEnd` 가 프레임마다 다시 겨누므로 한 프레임 늦은 반영이 보이지 않는다
     useAnimationFrameWithResizeObserver: true,
     // 한 프레임 미룬 값은 그 사이 카드가 붙으면 낡는다(답과 런의 끝이 잇달아 온다) — 카드가 든 행은 지금 높이를 잰다.
-    // 낡은 값이 들어가면 카드가 옮겨 갈 때(`landing`) 맞춘 자리가 도로 틀어진다
-    measureElement: (el, entry, instance) =>
-      entry && el.querySelector("[data-approval-id]")
-        ? (el as HTMLElement).offsetHeight
-        : measureElement(el, entry, instance),
+    // 낡은 값이 들어가면 카드가 옮겨 갈 때(`landing`) 맞춘 자리가 도로 틀어진다.
+    // 스레드를 크게 보는 동안 이 목록은 숨는다(`display: none`) — 그때 오는 크기 0 을 받으면 다시 보일 때 그 행들이 빈다. 행은 폭이
+    // 목록 전체라 폭 0 이 숨은 것이다(높이 0 은 내용 없는 행일 수 있다)
+    measureElement: (el, entry, instance) => {
+      if (entry?.borderBoxSize?.[0]?.inlineSize === 0) {
+        const index = instance.indexFromElement(el);
+        return instance.measurementsCache[index]?.size ?? instance.options.estimateSize(index);
+      }
+      const now = entry && el.querySelector("[data-approval-id]") ? (el as HTMLElement).offsetHeight : 0;
+      return now || measureElement(el, entry, instance);
+    },
+    // 숨은 목록의 scrollTop 은 0 으로 읽힌다. virtual-core 는 마지막 scroll 조금 뒤에 자리를 한 번 더 읽으므로, 스크롤 직후에 숨으면
+    // 맨 위에 있다고 안다. 다시 보일 때 브라우저는 scroll 이벤트 없이 자리를 되살려, 화면과 다른 곳의 행이 그려진 채로 남는다
+    observeElementOffset: (instance, report) =>
+      observeElementOffset(instance, (offset, isScrolling) =>
+        report(
+          instance.scrollElement?.scrollHeight === 0 ? (instance.scrollOffset ?? offset) : offset,
+          isScrolling,
+        ),
+      ),
     ...(initialRect ? { initialRect } : {}),
   });
 

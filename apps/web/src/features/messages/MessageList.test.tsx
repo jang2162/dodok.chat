@@ -233,6 +233,72 @@ describe("MessageList", () => {
     expect(screen.getByRole("region", { name: "메시지" })).toHaveFocus();
   });
 
+  describe("스레드를 크게 보는 동안 숨었다 다시 보인다", () => {
+    const wait = (ms: number) =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, ms));
+      });
+    /** 브라우저처럼 — 숨은 동안 크기·자리가 0 으로 읽히고, 다시 보이면 scroll 이벤트 없이 그 자리다 */
+    function hide(el: HTMLElement) {
+      const zero = { configurable: true, get: () => 0, set: () => {} };
+      for (const key of ["scrollTop", "scrollHeight", "clientHeight"]) Object.defineProperty(el, key, zero);
+      return () => {
+        for (const key of ["scrollTop", "scrollHeight", "clientHeight"])
+          delete (el as unknown as Record<string, unknown>)[key];
+      };
+    }
+    const shown = (el: HTMLElement) =>
+      [...el.querySelectorAll<HTMLElement>("[data-index]")].filter((row) => {
+        const start = Number(/translateY\(([\d.]+)px\)/.exec(row.style.transform)?.[1]);
+        return start + ROW > el.scrollTop && start < el.scrollTop + RECT.height;
+      }).length;
+
+    it("스크롤 직후에 숨어도 다시 보이면 보던 자리의 행이 그려져 있다", async () => {
+      const { scroller, scrollTo, atEnd } = setup(timelineOf(range(1, 100)));
+      await waitFor(() => expect(atEnd()).toBe(true));
+      await wait(200);
+      await scrollTo(3_000);
+      const show = hide(scroller());
+      // virtual-core 는 마지막 scroll 150ms 뒤에 자리를 한 번 더 읽는다
+      await wait(200);
+      show();
+      await wait(50);
+      expect(scroller().scrollTop).toBe(3_000);
+      expect(shown(scroller())).toBeGreaterThanOrEqual(RECT.height / ROW);
+    });
+
+    it("숨은 동안 온 크기 0 으로 재어 둔 행 높이를 잃지 않는다", async () => {
+      // 크기를 실어 알린다 — 숨은 행은 폭도 0 이다
+      let width = RECT.width;
+      const Base = globalThis.ResizeObserver;
+      globalThis.ResizeObserver = class extends Base {
+        constructor(cb: ResizeObserverCallback) {
+          super((entries, observer) =>
+            cb(
+              entries.map(({ target }) => ({
+                target,
+                borderBoxSize: [
+                  {
+                    inlineSize: width,
+                    blockSize: width === 0 ? 0 : (target as HTMLElement).offsetHeight,
+                  },
+                ],
+              })) as unknown as ResizeObserverEntry[],
+              observer,
+            ),
+          );
+        }
+      };
+      const { scroller, atEnd } = setup(timelineOf(range(1, 40)));
+      await waitFor(() => expect(atEnd()).toBe(true));
+      const height = scroller().scrollHeight;
+      width = 0;
+      act(() => remeasureRows());
+      await wait(50);
+      expect(scroller().scrollHeight).toBe(height);
+    });
+  });
+
   it("사본에서 복원한 타임라인(lastSeq 0)은 위로 올려도 가진 메시지를 새 메시지로 세지 않는다 — 그 뒤 온 것만", async () => {
     const { qc, scrollTo, atEnd } = setup({ ...timelineOf(range(1, 40)), lastSeq: 0 });
     await waitFor(() => expect(atEnd()).toBe(true));
