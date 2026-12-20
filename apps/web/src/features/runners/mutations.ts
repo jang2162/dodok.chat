@@ -33,13 +33,17 @@ export function useCreateRunnerProject(runnerId: string) {
   });
 }
 
-/** 이름 바꾸기 — 라벨 규칙 오류는 폼이 그린다 */
+/**
+ * 이름 바꾸기 — 라벨 규칙 오류는 폼이 그린다. 에이전트의 프로젝트 이름(`Agent.runner.projectLabel` — DM 머리)이 바뀌는데 서버가
+ * agents.changed 를 내지 않으므로 에이전트 목록도 다시 받는다
+ */
 export function useRenameRunnerProject() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, label }: { id: string; label: string }) =>
       (await api<{ project: RunnerProject }>("PATCH", `/runner-projects/${id}`, { label })).project,
-    onSuccess: () => projectsChanged(qc),
+    onSuccess: () =>
+      Promise.all([projectsChanged(qc), qc.invalidateQueries({ queryKey: qk.agents, exact: true })]),
   });
 }
 

@@ -1,6 +1,6 @@
-import type { Conversation, ConversationList, Message, SessionLayoutView } from "@dodok/shared";
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
-import { qk } from "@/api/queries";
+import type { Conversation, ConversationList, Message, RunState, SessionLayoutView } from "@dodok/shared";
+import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
+import { qk, refetchLatest } from "@/api/queries";
 
 /** 세션 목록 칸의 캐시 모양 — 쪽 묶음. 쪽 매개변수는 서버 커서(첫 쪽은 undefined) */
 export type ConversationPages = InfiniteData<ConversationList, string | undefined>;
@@ -47,9 +47,63 @@ export const subsessionKeys = {
   all: ["subsessions"] as const,
 };
 
+/**
+ * 자식 목록을 받는 상한(`useSubsessions`) — 한 번에 여는 대상은 10개라 보통 한 쪽에 든다. 끝없이 따라가지 않게. 이만큼 든 목록은 서버보다
+ * 모자랄 수 있다
+ */
+export const SUBSESSION_LIST_MAX = 200;
+
 /** 서브세션 목록의 순서 — 연 순서(앵커 글의 대상 줄과 같다) */
 export function byOpened(a: Conversation, b: Conversation): number {
   return Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/**
+ * 받아 둔 자식 목록들을 고친다. `fn` 은 바꿀 것이 없으면 받은 배열을 그대로 돌려준다. 받은 때와 낡음 표시는 그대로 둔다 — 줄 하나를 고친
+ * 것이 목록 전체를 새로 받은 것으로 읽히지 않게
+ */
+function editSubsessions(
+  qc: QueryClient,
+  queryKey: QueryKey,
+  fn: (list: Conversation[]) => Conversation[],
+): void {
+  for (const [key, list] of qc.getQueriesData<Conversation[]>({ queryKey })) {
+    const next = list && fn(list);
+    if (next === list) continue;
+    const state = qc.getQueryState(key);
+    qc.setQueryData(key, next, { updatedAt: state?.isInvalidated ? 0 : state?.dataUpdatedAt });
+  }
+}
+
+/** 마침 받는 중이던 자식 목록만 새로 받는다 — 방금 온 변화 전의 응답이 늦게 와 덮지 않게 */
+const reloadArriving = (qc: QueryClient, queryKey: QueryKey): void =>
+  refetchLatest(qc, { queryKey, fetchStatus: "fetching" });
+
+/** 자식 목록에서 그 세션만 고치는 변경 — 없으면 그대로 */
+const editChild =
+  (id: string, fn: (c: Conversation) => Conversation) =>
+  (list: Conversation[]): Conversation[] =>
+    list.some((c) => c.id === id) ? list.map((c) => (c.id === id ? fn(c) : c)) : list;
+
+/**
+ * 끝나지 않은 런의 wire `run.state` — 런이 선 서브세션은 「확인 필요」가 아니라 「진행 중」이다(서버 `hydrateSubsessions` 와 같은 규칙).
+ * 서버는 막 열었거나 다시 연 서브세션을 런이 서기 전의 상태(확인 필요)로 알리고, 그 뒤 첫 런이 설 때는 `conversation.updated` 를 내지
+ * 않는다. 런이 끝나 「확인 필요」가 되는 쪽은 `conversation.updated` 로 온다
+ */
+export function noteSubsessionRun(
+  qc: QueryClient,
+  run: Pick<RunState, "channelId" | "conversationId" | "status">,
+): void {
+  const start = (c: Conversation): Conversation =>
+    c.subsession?.state === "needs_attention" ? { ...c, subsession: { ...c.subsession, state: "open" } } : c;
+  const lists = subsessionKeys.channel(run.channelId);
+  editSubsessions(qc, lists, editChild(run.conversationId, start));
+  // 받는 중인 목록에 그 세션이 있는지는 아직 모른다 — 런이 설 때 한 번만 새로 받는다
+  if (run.status === "queued") reloadArriving(qc, lists);
+  const key = qk.conversation(run.conversationId);
+  const conversation = qc.getQueryData<Conversation>(key);
+  const started = conversation && start(conversation);
+  if (started !== conversation) qc.setQueryData(key, started);
 }
 
 /** 쪽 묶음에서 그 세션을 고친다 — 없으면 undefined(손대지 않았다) */
@@ -126,16 +180,29 @@ export function forgetConversations(qc: QueryClient, channelId: string, ids: rea
  */
 export function applyConversation(qc: QueryClient, conversation: Conversation): void {
   qc.setQueryData(qk.conversation(conversation.id), conversation);
+  // 자식 수가 받아 둔 자식 목록과 다르면 다시 받는다 — 목록에서 지운 서브세션은 부모의 수로만 알려 온다. 상한까지만 견준다: 넘친 목록은
+  // 다시 받아도 늘 모자란다
+  const children = subsessionKeys.of(conversation.channelId, conversation.id);
+  const count = qc.getQueryData<Conversation[]>(children)?.length;
+  const upToMax = (n: number) => Math.min(n, SUBSESSION_LIST_MAX);
+  if (count !== undefined && upToMax(count) !== upToMax(conversation.subsessionCount ?? 0))
+    void qc.invalidateQueries({ queryKey: children, exact: true });
   // 서브세션은 최상위 목록에 들지 않는다(서버 목록도 최상위만) — 받아 둔 부모의 자식 목록만 고친다. 받은 적 없으면 펼칠 때 받는다
   if (conversation.subsession) {
-    qc.setQueryData<Conversation[]>(
-      subsessionKeys.of(conversation.channelId, conversation.subsession.parentConversationId),
-      (prev) =>
-        prev &&
-        (prev.some((c) => c.id === conversation.id)
-          ? prev.map((c) => (c.id === conversation.id ? conversation : c))
-          : [...prev, conversation].sort(byOpened)),
+    const siblings = subsessionKeys.of(conversation.channelId, conversation.subsession.parentConversationId);
+    const known = qc.getQueryData<Conversation[]>(siblings);
+    // 목록에 없는 닫힌 서브세션은 목록에서 지운 것일 수 있다(지운 뒤에도 이름은 바뀐다) — 이벤트로는 알 수 없어 넣지 않고 서버에 묻는다.
+    // 상한을 채운 목록은 물어도 답이 같아 그대로 둔다
+    if (known && conversation.subsession.state === "closed" && !known.some((c) => c.id === conversation.id)) {
+      if (known.length < SUBSESSION_LIST_MAX) refetchLatest(qc, { queryKey: siblings, exact: true });
+      return;
+    }
+    editSubsessions(qc, siblings, (list) =>
+      list.some((c) => c.id === conversation.id)
+        ? list.map((c) => (c.id === conversation.id ? conversation : c))
+        : [...list, conversation].sort(byOpened),
     );
+    reloadArriving(qc, siblings);
     return;
   }
   patchPlaced(qc, conversation.channelId, conversation.id, () => conversation);
@@ -182,18 +249,13 @@ export function noteConversationActivity(
     };
   };
   // 서브세션의 글 — 받아 둔 자식 목록의 그 줄만 올리고, 최상위 목록에 없다고 다시 받지 않는다(거기 들 일이 없다)
-  let child =
-    qc.getQueryData<Conversation>(qk.conversation(message.conversationId))?.subsession !== undefined;
-  for (const [key, list] of qc.getQueriesData<Conversation[]>({
-    queryKey: subsessionKeys.channel(message.channelId),
-  })) {
-    if (!list?.some((c) => c.id === message.conversationId)) continue;
-    child = true;
-    qc.setQueryData<Conversation[]>(
-      key,
-      list.map((c) => (c.id === message.conversationId ? bump(c) : c)),
-    );
-  }
+  const lists = subsessionKeys.channel(message.channelId);
+  editSubsessions(qc, lists, editChild(message.conversationId, bump));
+  const child =
+    qc.getQueryData<Conversation>(qk.conversation(message.conversationId))?.subsession !== undefined ||
+    qc
+      .getQueriesData<Conversation[]>({ queryKey: lists })
+      .some(([, list]) => list?.some((c) => c.id === message.conversationId));
   if (child) return;
   const placed = patchPlaced(qc, message.channelId, message.conversationId, bump);
   let missing = false;

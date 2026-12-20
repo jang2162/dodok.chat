@@ -9,13 +9,14 @@ import {
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { api } from "@/api/http";
-import { qk } from "@/api/queries";
+import { qk, rowListStaleTime } from "@/api/queries";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { useWire } from "@/realtime/WireProvider";
 import {
   byOpened,
   type ConversationPages,
   noteConversationActivity,
+  SUBSESSION_LIST_MAX,
   subsessionKeys,
   visibleConversations,
 } from "./cache";
@@ -66,12 +67,10 @@ export function useConversationList(channelId: string, status: "open" | "closed"
   };
 }
 
-/** 서브세션 목록의 쪽을 따라가는 상한 — 한 번에 여는 대상은 10개라 보통 한 쪽(20)에 든다. 끝없이 따라가지 않게 */
-const SUBSESSION_PAGES_MAX = 10;
-
 /**
  * 한 세션의 서브세션(직계 자식, 열림·닫힘 모두) — 세션 목록의 들여 쓴 줄·앵커 글의 대상 줄이 읽는다. 연 순서. `enabled` 가 거짓이면
- * 부르지 않는다(접힌 줄 — 자식 수 `subsessionCount` 만 보인다). 실시간으로는 `conversation.created`·`updated` 가 고친다(`applyConversation`)
+ * 부르지 않는다(접힌 줄 — 자식 수 `subsessionCount` 만 보인다). 실시간으로는 `conversation.created`·`updated` 가 고친다(`applyConversation`).
+ * 글 줄마다 부르므로 줄이 설 때마다 다시 받지 않는다(`rowListStaleTime`) — 놓친 이벤트는 채널에 들어가거나 다시 붙을 때 메운다
  */
 export function useSubsessions(channelId: string, parentId: string, { enabled = true } = {}) {
   return useQuery({
@@ -79,16 +78,16 @@ export function useSubsessions(channelId: string, parentId: string, { enabled = 
     queryFn: async () => {
       const out: Conversation[] = [];
       let cursor: string | undefined;
-      for (let i = 0; i < SUBSESSION_PAGES_MAX; i++) {
+      do {
         const params = new URLSearchParams({ status: "all", parentId });
         if (cursor !== undefined) params.set("cursor", cursor);
         const page = await api<ConversationList>("GET", `/channels/${channelId}/conversations?${params}`);
         out.push(...page.conversations);
         cursor = page.nextCursor;
-        if (cursor === undefined) break;
-      }
+      } while (cursor !== undefined && out.length < SUBSESSION_LIST_MAX);
       return out.sort(byOpened);
     },
+    staleTime: rowListStaleTime,
     enabled: enabled && parentId !== NEW_CONVERSATION,
     meta: { silent: true },
   });

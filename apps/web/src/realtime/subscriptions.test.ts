@@ -1,10 +1,11 @@
 import { type ChannelSubscribeResult, ComponentsV1, type Message, type Result } from "@dodok/shared";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
+import { subsessionKeys } from "@/features/conversations/cache";
 import { fromLatest, threadFromPage } from "@/features/messages/timeline";
 import { useTimelineState } from "@/features/messages/useTimeline";
 import { useRunStore } from "@/features/runs/runStore";
@@ -92,6 +93,67 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("createSubscriptions", () => {
+  it("채널을 떠난 사이 닫힌 서브세션은 60초 안에 돌아와도 닫힌 것으로 보인다 — 첫 진입은 한 번만 받는다", async () => {
+    const { fake, queryClient, subs } = setup();
+    let inRoom = false;
+    fake.onAck("channel.subscribe", () => {
+      inRoom = true;
+      return subscribed([]);
+    });
+    const key = subsessionKeys.of(CH, B);
+    let state = "open";
+    const queryFn = vi.fn(async () => {
+      // 룸에 들어간 뒤에 받는다 — 앞서 읽으면 그 사이의 변화를 아무도 알려 주지 않는다
+      expect(inRoom).toBe(true);
+      return state;
+    });
+    /** 화면의 줄 — 채널을 떠나면 없어진다 */
+    const row = () =>
+      new QueryObserver(queryClient, { queryKey: key, queryFn, staleTime: 60_000 }).subscribe(() => {});
+
+    await subs.enter(CH);
+    let leave = row();
+    await waitFor(() => expect(queryClient.getQueryData(key)).toBe("open"));
+    expect(queryFn).toHaveBeenCalledTimes(1);
+
+    leave();
+    subs.leave(CH);
+    inRoom = false;
+    await subs.enter(CH2);
+    state = "closed";
+    subs.leave(CH2);
+    inRoom = false;
+    leave = row();
+    await subs.enter(CH);
+    await waitFor(() => expect(queryClient.getQueryData(key)).toBe("closed"));
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    leave();
+  });
+
+  it("구독 응답보다 먼저 나간 서브세션 목록은 버리고 새로 받는다 — 룸에 들기 전에 읽은 옛 응답이 남지 않게", async () => {
+    const { fake, queryClient, subs } = setup();
+    const key = subsessionKeys.of(CH, B);
+    const answers: Array<(title: string) => void> = [];
+    const queryFn = () => new Promise<string>((resolve) => answers.push(resolve));
+    fake.onAck("channel.subscribe", () => subscribed([]));
+    const leave = new QueryObserver(queryClient, { queryKey: key, queryFn, staleTime: 60_000 }).subscribe(
+      () => {},
+    );
+    try {
+      expect(answers).toHaveLength(1);
+      await subs.enter(CH);
+      expect(answers).toHaveLength(2);
+      answers[1]?.("새이름");
+      answers[0]?.("옛 이름");
+      await waitFor(() => expect(queryClient.getQueryData(key)).toBe("새이름"));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(queryClient.getQueryData(key)).toBe("새이름");
+      expect(answers).toHaveLength(2);
+    } finally {
+      leave();
+    }
+  });
+
   it("처음 들어가면 lastSeq 없이 구독해 메시지 없이 채널 커서만 세운다(판정 PS5) — 진행 중 런은 처음부터 재생해 텍스트를 쌓는다", async () => {
     const { fake, queryClient, subs } = setup();
     fake.onAck("channel.subscribe", () =>

@@ -809,7 +809,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 **러너 프로젝트 git 워크트리(2026-11-18)** — 스펙 `docs/superpowers/specs/2026-11-18-runner-worktrees-design.md`.
 
 - **분리된 HEAD 에서 커밋한 뒤 브랜치로 돌아오면 그 커밋은 보관 때 막히지 않는다** — 지우기 전 검사는 지금 HEAD 가 분리돼 있을 때만 본다. 브랜치에 닿지 않는 커밋은 워크트리 reflog 와 함께 지워져 dangling 객체로만 남는다(`packages/claude-runner/src/worktrees.ts` `removeWorktree`). 그 워크트리 reflog 전체를 훑는 꼴이 후보다.
-- **프로젝트 이름을 바꿔도 DM 머리의 프로젝트 표시가 바로 바뀌지 않는다** — 에이전트 목록을 다시 받을 때 바뀐다.
+- **다른 탭·다른 사람이 러너 프로젝트 이름을 바꾸거나 러너 토큰을 폐기하면 에이전트 쪽 표시가 바로 바뀌지 않는다** — DM 머리의 프로젝트 이름, 연결 트리·에이전트 프로필의 「폐기됨」이다. 바꾼 탭은 곧바로 맞는다. 서버가 둘에 `agents.changed` 를 내지 않아, 다른 탭은 에이전트 목록을 받은 지 60초(`apps/web/src/api/queries.ts` `ROW_LIST_STALE_MS`)가 지난 뒤 화면을 옮기거나 새 글 줄이 설 때 맞는다 — 가만히 둔 화면은 그대로다. 고칠 길: 서버가 이름 바꾸기(`apps/server/src/modules/runners/projects.routes.ts`)·토큰 폐기(`apps/server/src/modules/runners/routes.ts`) 때 `agents.changed` 를 낸다. 웹이 `connections.changed` 에 에이전트 목록을 다시 받게 하는 길은 러너가 붙고 끊길 때마다 요청이 나가 고르지 않았다.
 - **새 사유 문구 「정리하지 못했습니다 — 브랜치에 없는 커밋이 있습니다」(`unmerged_detached`)에 웹 시험이 없다.**
 - **기존 프로젝트는 「확인」을 한 번 눌러야 「워크트리 만들기」가 열린다** — `is_git` 기본값이 거짓이고 만들 때·확인 때만 채운다.
 
@@ -947,12 +947,15 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **`layoutSync.ts` `useUpdate` 의 `useCallback` 의존성에서 `opts` 를 빼지 않는다** — oxlint 에 `exhaustive-deps` 를 켜면 빼라고 한다. 빼면 채널을 옮긴 뒤의 첫 저장이 앞 채널의 배치로 지금 채널을 덮는다.
 - **사람이 확인할 것** — 실제 iOS·Android 에서 세션을 길게 눌러 끌기(짧게 밀면 스크롤되는지, 시트가 닫히지 않는지). 자동화는 Chrome 의 터치 흉내로만 봤다.
 
-**아이콘 단추 툴팁(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`. 앞의 셋이 툴팁의 것이고, 뒤의 셋은 그 작업을 확인하다 찾은 전부터 있던 문제다.
+**아이콘 단추 툴팁(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`. 앞의 셋이 툴팁의 것이고, 뒤의 여섯은 그 작업과 이어진 목록 다시 받기 고침을 확인하다 찾은 문제다.
 
 - **보통 코드 블록의 「코드 복사」는 브라우저 설명(`title`)으로 뜬다** — Streamdown 이 단추를 안에서 그려 감쌀 자리가 없다. 바꾸려면 `components.code` 를 통째로 갈아 색칠·스트리밍·Mermaid 연결을 다시 만들어야 한다. Mermaid 블록의 「코드 복사」는 우리가 그려 툴팁이 뜬다.
 - **WebKit 에서는 마우스를 움직이지 않아도 새로 나타난 단추의 툴팁이 뜬다** — 스레드 메인 보기의 「채널로 돌아가기」에 마우스를 둔 채 Esc 로 나가면 그 자리에 생긴 「세션 목록」의 이름이 뜬다. 움직이면 사라진다. Chromium·Firefox 는 뜨지 않는다. 고치지 않는다.
 - **올리자마자 누른 단추가 나중에 사라지면 다음 툴팁이 0.3초를 기다리지 않는다** — 0.3초가 되기 전에 누르고, 단추가 클릭을 `preventDefault` 하며(라우터 `Link` 등) 0.3초를 넘겨 남아 있다가 떼일 때다. Radix 의 기다림이 누름에 끊기지 않아 숨은 채 열린 것으로 남는다(jsdom 시험으로만 봤다). 그다음부터는 정상이다.
-- **글 줄이 새로 그려질 때마다 `/people`·`/agents` 를 다시 받는다** — 글 200개를 한 번 스크롤하면 각 86번이고, 긴 대화를 1분 안에 두 번 스크롤하면 429 가 난다. 원인은 확인하지 않았다 — `api/queries.ts` 의 `usePeople`·`useAgents` 에 `staleTime` 이 없는 탓으로 보인다. 고칠 길: 둘에 `staleTime` 을 준다(목록이 바뀌면 wire 가 알리는지 먼저 본다).
+- **REST 상한에 걸리면 owner·admin 화면이 `/ops/status` 를 덩달아 다시 받아 그것도 429 가 된다** — 429 가 운영 사건(`ops.ratelimit`)이 되고, wire `ops.event` 가 상태 조회를 다시 받게 한다. 429 가 나는 동안만이고 그 밖에는 나지 않는다.
+- **서브세션 목록을 받는 중에 서브세션을 여럿 열면 요청이 몰린다** — 이벤트마다 받던 것을 버리고 새로 받는다(`apps/web/src/api/queries.ts` `refetchLatest`). 목록 응답을 1.5초 늦추고 10개를 열면 31번이고, 늦추지 않으면 1번이다. 고칠 길: 이벤트마다가 아니라 묶어서 한 번 받는다.
+- **첫 목록을 받는 사이의 변화 둘이 묻힌다** — 첫 `GET /agents` 사이에 온 `agents.changed`, 첫 자식 목록을 받는 사이의 서브세션 지우기(부모의 수만 바뀐다)다. 값이 없는 첫 받기에는 무효화가 듣지 않는다. 고칠 길: 두 자리(`realtime/handlers.ts` `agents.changed`, `features/conversations/cache.ts` `applyConversation` 의 자식 수 비교)도 `refetchLatest` 로 받는다.
+- **서버가 알리지 않는 드문 변화 둘이 화면에 남는다**(코드로만 봤다) — ① 멤버 비활성화에서 로그인 세션 지우기가 실패하면 500 이 나가며 `people.changed` 를 내지 않는다(`apps/server/src/modules/members/manage.routes.ts`) ② 서브세션이 연 위임의 정리 런이 관문에 막히면 「확인 필요」 이벤트가 없어 「진행 중」으로 남는다(`apps/server/src/modules/subsessions/service.ts` `checkAttention` 은 런 종료와 브리프 막힘에서만 불린다). 고칠 길: ① 실패해도 `people.changed` 를 낸다 ② 정리 런이 막힐 때도 `checkAttention` 을 부른다.
 - **스레드를 「크게 보기」로 바꾸면 React 훅 순서 오류가 난다** — 「스레드에서 답하기」 → 「크게 보기」를 누르면 콘솔에 「change in the order of Hooks called by ThreadChip」·「Rendered more hooks than during the previous render」가 뜬다. `threadOpener.ts` 의 `useThreadOpenSearch` 가 `useLayout().threadView === "main" && !useIsNarrow()` 라, 앞이 거짓이면 `useIsNarrow` 를 부르지 않는다. 고칠 길: `useIsNarrow()` 를 먼저 변수로 받는다.
 - **스레드를 「크게 보기」에서 「패널로 보기」로 곧바로 되돌리면 메시지 목록 아래가 빈다** — 1440px 에서 최근 글이 그려지지 않고 316px 이 비며 1.5초 뒤에도 그대로다(곧바로 누르면 7번 모두, 누르기 전에 0.45초 머물면 5번 모두 멀쩡했다). 원인은 확인하지 않았다. 고칠 길: 위 훅 순서 오류를 먼저 고치고 다시 재 본다.
 
