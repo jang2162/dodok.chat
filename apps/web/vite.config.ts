@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vitest/config";
+import { pdfAssets } from "./build/pdfAssets.ts";
 
 // 브라우저에게 웹과 API 는 같은 출처다 — 서버 REST 에 CORS 가 없고, 세션 쿠키(httpOnly)가 wire 핸드셰이크에도 붙는다(스펙 2.5)
 const api = process.env.DODOK_API_ORIGIN ?? "http://127.0.0.1:3000";
@@ -21,6 +22,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
+    pdfAssets(),
     // 서비스 워커는 직접 쓴다(src/sw.ts) — 푸시 핸들러가 들어가야 해서 generateSW 로는 안 된다(스펙 결정 6)
     VitePWA({
       strategies: "injectManifest",
@@ -49,10 +51,10 @@ export default defineConfig({
       includeManifestIcons: false,
       // 코드 하이라이트 조각(hl-*, 아래 chunkFileNames)은 미리 저장하지 않는다 — 코드 블록이 처음 보일 때만 받는 지연 로딩이라,
       // 미리 저장하면 설치마다 쓰지 않을 문법까지 전부 받는다. 오프라인에서 못 받으면 코드 블록은 칠하지 않은 모양 그대로다.
-      // 다이어그램 조각(mmd-*)도 같다 — 오프라인에서 못 받으면 코드로 보인다
+      // 다이어그램 조각(mmd-*)도 같다 — 오프라인에서 못 받으면 코드로 보인다. PDF 조각(pdf-*)과 그 글자표·글꼴(pdfjs-*)은 PDF 를 열 때만 받는다
       injectManifest: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
-        globIgnores: ["**/node_modules/**/*", "**/hl-*.js", "**/mmd-*.js"],
+        globIgnores: ["**/node_modules/**/*", "**/hl-*.js", "**/mmd-*.js", "**/pdf-*.js", "**/pdfjs-*/**"],
       },
       // navigateFallback 은 두지 않는다 — 두면 개발 SW 가 Vite 가 변환한 dev index.html 을 미리 저장해 탐색을 가로챈다
       devOptions: { enabled: pwaDev, type: "module" },
@@ -69,10 +71,17 @@ export default defineConfig({
         // markdown 은 초기 조각이다 — shiki 만 쓰는 hast-util-to-html·character-entities-html4·-legacy 를 여기로 끌어오지 않게
         // 정규식에서 뺀다(끌려오면 지연 로딩할 하이라이트 의존성이 첫 화면에 실린다)
         // shiki 가 든 조각(엔진·언어 문법)은 hl- 를 붙인다 — 서비스 워커 사전 저장에서 이름으로 뺀다(위 globIgnores)
-        chunkFileNames: (chunk) =>
-          chunk.moduleIds.some((id) => /node_modules[\\/](shiki|@shikijs)[\\/]/.test(id))
-            ? "assets/hl-[name]-[hash].js"
-            : "assets/[name]-[hash].js",
+        chunkFileNames: (chunk) => {
+          const has = (pattern: RegExp) => chunk.moduleIds.some((id) => pattern.test(id));
+          if (has(/node_modules[\\/](shiki|@shikijs)[\\/]/)) return "assets/hl-[name]-[hash].js";
+          if (has(/node_modules[\\/]pdfjs-dist[\\/]/)) return "assets/pdf-[name]-[hash].js";
+          return "assets/[name]-[hash].js";
+        },
+        // PDF.js 의 워커는 조각이 아니라 파일로 나간다 — 같은 이름 규칙에 들게 한다
+        assetFileNames: (asset) =>
+          asset.names.some((name) => name.startsWith("pdf.worker"))
+            ? "assets/pdf-worker-[hash].js"
+            : "assets/[name]-[hash][extname]",
         codeSplitting: {
           groups: [
             // zod 와 jitless 설정(src/lib/zodJitless.ts)을 한 조각에 — 설정이 zod 를 import 하므로 따로 두면 zod 가 든 공용 조각이
