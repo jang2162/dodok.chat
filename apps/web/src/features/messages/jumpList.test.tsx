@@ -471,6 +471,46 @@ describe("간 글을 붙든다", () => {
     // 끝으로 갔다가 돌아온 것도 아니다
     expect(ends).not.toContain(true);
   });
+
+  it("「최신 메시지로」를 누르면 받는 동안 이미 놓았다 — 받은 뒤 행이 커져도 끝에 선다", async () => {
+    let answer = () => {};
+    routes.set(
+      url("limit=50"),
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = () => resolve(json(200, { messages: range(51, 100), hasMore: true }));
+        }),
+    );
+    const { at, atEnd, row } = await arrived();
+    const was = at("본문 10");
+    await userEvent.click(screen.getByRole("button", { name: /최신 메시지로/ }));
+    await waitFor(() => expect(fetched()).toContain(url("limit=50")));
+    height = 180;
+    act(() => remeasureRows());
+    await frames();
+    expect(at("본문 10")).toBeGreaterThan(was!);
+    await act(async () => answer());
+    await waitFor(() => expect(row("본문 100")).not.toBeNull());
+    height = 240;
+    act(() => remeasureRows());
+    await frames();
+    expect(atEnd()).toBe(true);
+  });
+
+  it("「최신 메시지로」가 받지 못해도 놓은 채다", async () => {
+    const error = vi.spyOn(toast, "error");
+    onTestFinished(() => error.mockRestore());
+    routes.set(url("limit=50"), () => json(500, { code: "INTERNAL", message: "서버 오류" }));
+    const { at } = await arrived();
+    const was = at("본문 10");
+    await userEvent.click(screen.getByRole("button", { name: /최신 메시지로/ }));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("서버 오류"));
+    height = 180;
+    act(() => remeasureRows());
+    await frames();
+    expect(at("본문 10")).toBeGreaterThan(was!);
+  });
+
 });
 
 describe("떨어진 창(hasNewer)", () => {

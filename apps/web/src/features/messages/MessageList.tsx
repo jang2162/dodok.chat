@@ -1013,6 +1013,8 @@ function ChannelMessages({
     scrollRef.current?.focus({ preventScroll: true });
   };
   const toLatest = async () => {
+    // 받은 뒤에 놓으면 목록이 갈리는 순간까지 붙들려 끝에 못 미쳐 선다
+    setAim(undefined);
     try {
       await loadLatest(qc, channelId, conversationId, threadRootId);
     } catch (e) {
