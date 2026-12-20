@@ -2205,6 +2205,22 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
       expect(screen.getByRole("button", { name: /새 메시지 60개/ })).toBeInTheDocument();
     });
 
+    it("기다리는 동안 다른 글로 갔으면 다 받은 뒤에도 그 글에 남는다 — 구분선으로 되끌지 않는다", async () => {
+      onTestFinished(() => useJumpStore.setState({ targets: {} }));
+      known(40, 100);
+      const { qc, scroller, sender } = open(timelineOf(range(1, 42)), 40);
+      await screen.findByRole("separator", { name: "새 메시지" });
+      await settle();
+      act(() => requestJump({ conversationId: CH, messageId: msg(10).id, seq: 10 }));
+      // 날짜 구분선 1 + 메시지 9 개 뒤의 글을 가운데
+      const centered = 10 * ROW - (RECT.height - ROW) / 2;
+      await waitFor(() => expect(scroller().scrollTop).toBe(centered));
+      await catchUp(qc, 43, 100);
+      await settle();
+      expect(scroller().scrollTop).toBe(centered);
+      expect(sender.request).not.toHaveBeenCalled();
+    });
+
     it("기다리는 동안 손만 대고 끝에 남아 있어도 받는 글을 따라 내려가지 않는다 — 다 받은 뒤 그 자리는 끝이 아니라 읽음이 가지 않는다", async () => {
       // 캐시에 구분선이 아직 없는 쪽(끝에서 연다) — 손을 댔으므로 이어 받기가 구분선을 만들어도 내려앉지 않는다
       known(40, 100);

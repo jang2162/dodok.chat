@@ -44,7 +44,7 @@ import { ReplyBundle } from "./ReplyBundle";
 import { SystemCard } from "./SystemCard";
 import { HIGHLIGHT_MS, listKey, useJumpStore } from "./jumpTarget";
 import { useAuthors } from "./useAuthors";
-import { rowHolds, useJump } from "./useJump";
+import { type Aim, rowHolds, useHoldAim, useJump } from "./useJump";
 import { useNewerPages } from "./useNewerPages";
 import { reportPageError, useOlderPages } from "./useOlderPages";
 import { NEW_CONVERSATION, type Timeline } from "./timeline";
@@ -403,6 +403,8 @@ function ChannelMessages({
   // 「끝에 가깝다」고 보고 늘어난 만큼 끝으로 끌고 간다. 끝을 떠난 사람이면 그 그리기 동안 끝으로 치지 않고,
   // 읽던 자리는 아래 효과가 지킨다
   const drawnPlaces = useRef(places);
+  /** 어느 글로 간 뒤 그 글을 화면에 붙들고 있다(`useHoldAim`) */
+  const [aim, setAim] = useState<Aim>();
   const landing =
     leftEnd.current && drawnPlaces.current !== places ? landedOn(drawnPlaces.current, places) : NO_RUNS;
   const virtualizer = useVirtualizer({
@@ -417,7 +419,8 @@ function ChannelMessages({
     // 떨어진 창에서는 따라가지 않는다 — 아래로 이어 받은 행을 따라 내려가면 또 아래 끝이라 다음 쪽이 연달아 불린다.
     // 이어 받기를 기다리는 동안도 — 받는 글을 따라 내려가면 구분선을 지나쳐 보지 않은 글이 끝 보임에 든다
     followOnAppend: !hasNewer && awaitSeq === undefined,
-    scrollEndThreshold: landing.length > 0 ? -1 : STICK_PX,
+    // 어느 글을 붙드는 동안에도 끝으로 치지 않는다 — 끝 가까운 글로 간 뒤 아래 글이 늦게 커지면 끝을 따라 그 글이 밀려 나간다
+    scrollEndThreshold: landing.length > 0 || aim !== undefined ? -1 : STICK_PX,
     // 잰 크기를 ResizeObserver 콜백 안에서 바로 반영하면 같은 프레임에 또 배치가 바뀌어
     // 「ResizeObserver loop completed with undelivered notifications」 가 난다(브라우저 검증 결함 4 — 개발 모드에서
     // Vite 오버레이를 띄워 진짜 오류를 가린다). 한 프레임 미루면 사라진다. 끝에 붙어 있는 동안에는
@@ -444,16 +447,39 @@ function ChannelMessages({
   const positioned = useRef(false);
   /** 첫 붙임을 놓을 시각(performance.now 기준). 0 이면 끝났거나 사용자가 잡았다 — 효과가 다시 돌아도 되살아나지 않는다 */
   const settleUntil = useRef(0);
-  // 결과로 가기(스레드·검색 스펙 5.3) — 그 행을 가운데로. 끝에 붙어 있지 않으므로 첫 붙임·끝 따라가기를 멈춘다
+  /** 알림 줄의 「보기」로 가는 중인 승인 — 그 카드가 그려져 화면에 들 때까지 아래 효과가 이어 간다 */
+  const [goingTo, setGoingTo] = useState<string>();
+  const placeAim = useHoldAim(scrollRef, virtualizer, rowsRef, bundledRef, aim, setAim);
+  /** 어느 행으로 간다 — 끝에 붙어 있지 않으므로 첫 붙임·끝 따라가기·이어 받은 뒤의 겨누기를 멈춘다 */
+  const leaveEnd = useCallback(() => {
+    settleUntil.current = 0;
+    aimUnread.current = false;
+    if (awaitRef.current !== undefined) {
+      awaitTouched.current = true;
+      awaitToEnd.current = false;
+    }
+    setStuck(false);
+    leftEnd.current = true;
+  }, [setStuck]);
+  // 결과로 가기(스레드·검색 스펙 5.3) — 그 행(`messageId` 가 묶음 안이면 묶음 안의 그 글)을 가운데로 놓고 자리가 잡힐 때까지 붙든다
   const arrive = useCallback(
-    (index: number) => {
-      settleUntil.current = 0;
-      aimUnread.current = false;
-      setStuck(false);
-      leftEnd.current = true;
-      virtualizer.scrollToIndex(index, { align: "center" });
+    (index: number, messageId?: string) => {
+      const key = rowsRef.current[index]?.key;
+      if (key === undefined) return;
+      leaveEnd();
+      setGoingTo(undefined);
+      const next: Aim = { key, messageId };
+      const el = scrollRef.current;
+      const before = el?.scrollTop;
+      placeAim(next);
+      setAim(next);
+      // 옮겨지지 않았으면 scroll 이벤트가 오지 않는다 — 끝에서 제자리로 갔으면 여전히 끝이라 새 글을 따라간다
+      if (!el || el.scrollTop !== before || hasNewer || awaitRef.current !== undefined) return;
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > STICK_PX) return;
+      setStuck(true);
+      leftEnd.current = false;
     },
-    [setStuck, virtualizer],
+    [leaveEnd, placeAim, hasNewer, setStuck],
   );
   const jump = useJump(
     channelId,
@@ -466,8 +492,6 @@ function ChannelMessages({
     bundles,
     bundled.byMessage,
   );
-  /** 알림 줄의 「보기」로 가는 중인 승인 — 그 카드가 그려져 화면에 들 때까지 아래 효과가 이어 간다 */
-  const [goingTo, setGoingTo] = useState<string>();
   const toApproval = useCallback(
     (approvalId: string) => {
       const lane = [...places.byLane].find(([, list]) => list.some((a) => a.id === approvalId))?.[0];
@@ -478,10 +502,12 @@ function ChannelMessages({
         return (r.kind === "bubble" || r.kind === "message") && r.approvalIds.includes(approvalId);
       });
       if (index < 0) return;
-      arrive(index);
+      leaveEnd();
+      setAim(undefined);
+      virtualizer.scrollToIndex(index, { align: "center" });
       setGoingTo(approvalId);
     },
-    [arrive, places],
+    [leaveEnd, virtualizer, places],
   );
   useEffect(() => {
     const el = scrollRef.current;
@@ -698,6 +724,7 @@ function ChannelMessages({
   }, [empty]);
   /** 끝으로 가려 했다 — 구분선으로 겨누지 않는다. 기다리는 중이면 다 받을 때 끝으로 가게 표시한다(그 자리에서 풀면 읽음이 샌다) */
   function markGoingToEnd() {
+    setAim(undefined);
     settleUntil.current = 0;
     aimUnread.current = false;
     if (awaitRef.current !== undefined) awaitTouched.current = awaitToEnd.current = true;
@@ -842,7 +869,10 @@ function ChannelMessages({
   useLayoutEffect(() => {
     if (lastKey === prevLastKey.current) return;
     prevLastKey.current = lastKey;
-    if (stuckRef.current) virtualizer.scrollToEnd();
+    if (!stuckRef.current) return;
+    // 끝 가까운 글로 가 끝에 서 있던 사람도 새 글은 따라간다
+    setAim(undefined);
+    virtualizer.scrollToEnd();
   }, [lastKey, virtualizer]);
 
   // 카드가 글의 행으로 옮겨 갔다(`landing`) — 그리기 전에 카드까지 잰 높이로 맞추고, 짧아진 사이 브라우저가 자른 scrollTop 을 되돌린다.
