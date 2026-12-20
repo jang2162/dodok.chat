@@ -39,7 +39,7 @@ type Code = number | null;
 type State = (code: Code) => unknown;
 type Effects = { enter: (type: string) => unknown; consume: (code: Code) => void };
 type Context = {
-  events: [kind: string, token: { _tokenizer?: { events: unknown[] } }][];
+  events: [kind: string, token: { type: string; _tokenizer?: { events: unknown[] } }][];
   now: () => { line: number; column: number; offset: number };
   parser: { lazy: Record<number, boolean> };
 };
@@ -157,7 +157,13 @@ export function remarkGuard(this: unknown): void {
       };
     };
   };
-  const at = (chars: string, construct: { tokenize: Tokenize; previous?: () => boolean }) =>
+  /** 앞 글자를 받는다. 거짓이면 그 자리에서 시작하지 않는다 */
+  type Previous = (this: Context, code: Code) => boolean;
+  // 코드의 본래 규칙과 같다 — 없으면 닫히지 않은 백틱 줄의 가운데에서 코드가 다시 시작한다
+  const notAfterTick: Previous = function (code) {
+    return code !== 96 || this.events.at(-1)?.[1].type === "characterEscape";
+  };
+  const at = (chars: string, construct: { tokenize: Tokenize; previous?: Previous }) =>
     Object.fromEntries(Array.from(chars, (c) => [c.charCodeAt(0), construct]));
 
   const install = () => {
@@ -172,7 +178,8 @@ export function remarkGuard(this: unknown): void {
         ...at("[", { tokenize: openLabel }),
         ...at("!", { tokenize: openImage }),
         ...at("]", { tokenize: closeLabel }),
-        ...at("`<\\&", { tokenize: reading }),
+        ...at("`", { tokenize: reading, previous: notAfterTick }),
+        ...at("<\\&", { tokenize: reading }),
       },
       document: { ...at(">*+-0123456789", { tokenize: nesting }), ...at("[", { tokenize: note }) },
     });

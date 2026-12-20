@@ -1,9 +1,12 @@
+import { cjk } from "@streamdown/cjk";
 import { screen } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { defaultRemarkPlugins, Streamdown } from "streamdown";
 import { describe, expect, test, vi } from "vitest";
 import { AGENT, uid, USER } from "../../../test/fixtures";
 import { renderWithClient } from "../../../test/messages";
 import { MarkdownView, OnPlain } from "./MarkdownView";
-import { isRiskyToSplit } from "./markdownGuard";
+import { isRiskyToSplit, remarkGuard } from "./markdownGuard";
 import { MessageBody } from "./MessageBody";
 
 /** 그려서 꾸몄는지 본다. 글자 그대로면 원문이 그대로 있어야 한다 */
@@ -131,4 +134,43 @@ test("글자 그대로 둔 메시지에서도 멘션은 칩이고, 손으로 쓴
 test("한 글이 걸려도 다음 글의 셈은 처음부터다", () => {
   expect(show(`${">".repeat(500)} a`).plain).toBe(true);
   expect(show("**굵게**").plain).toBe(false);
+});
+
+describe("판정을 끼워도 걸리지 않은 글은 똑같이 읽힌다", () => {
+  const html = (markdown: string, guarded: boolean) =>
+    renderToStaticMarkup(
+      <Streamdown
+        mode="static"
+        plugins={{ cjk }}
+        remarkPlugins={[...Object.values(defaultRemarkPlugins), ...(guarded ? [remarkGuard] : [])]}
+      >
+        {markdown}
+      </Streamdown>,
+    );
+
+  test("닫히지 않은 백틱 줄 뒤의 코드", () => {
+    const { container } = show("코드 블록은 ``` 로 시작하고 `npm i` 를 적는다.");
+    expect(container).toHaveTextContent("코드 블록은 ``` 로 시작하고 npm i 를 적는다.");
+    expect(container.querySelector("code")).toHaveTextContent(/^npm i$/);
+  });
+
+  test("기호를 무작위로 이은 글", () => {
+    const PARTS =
+      "` `` ``` ```` \\` * ** _ __ ~~ [ ![ ] ](b) < <b> <a --> \\ \\* & &amp; http://a.b/c www.a.b a@b.c 1. - + # | [^1] 가 나는 「 」 a b1 `c` **굵게**는".split(
+        " ",
+      );
+    const JOINS = ["", "", " ", "\n", "\n\n", "\n> ", "\n- ", "\n[^1]: "];
+    let seed = 1;
+    const pick = (from: string[]) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return from[seed % from.length]!;
+    };
+    const changed: string[] = [];
+    for (let i = 0; i < 1_500; i++) {
+      let markdown = "";
+      for (let k = 0; k < 2 + (i % 12); k++) markdown += pick(PARTS) + pick(JOINS);
+      if (html(markdown, true) !== html(markdown, false)) changed.push(markdown);
+    }
+    expect(changed).toEqual([]);
+  });
 });
