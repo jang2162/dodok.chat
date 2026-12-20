@@ -13,7 +13,7 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiRequestError, api, NetworkError } from "@/api/http";
-import { type AdapterStatusResponse, type MeResponse, meQuery, qk } from "@/api/queries";
+import { type AdapterStatusResponse, type MeResponse, meQuery, qk, refetchLatest } from "@/api/queries";
 import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { canDecideApproval } from "@/features/approvals/decider";
@@ -24,7 +24,7 @@ import {
   applyAgentSettings,
   invalidateAgentSettings,
 } from "@/features/conversations/agentSettings";
-import { applyConversation, subsessionKeys } from "@/features/conversations/cache";
+import { applyConversation, noteSubsessionRun } from "@/features/conversations/cache";
 import { applyInvitedAgents } from "@/features/conversations/invitedAgents";
 import { receiveSessionLayout } from "@/features/conversations/sessionLayoutQueries";
 import {
@@ -314,6 +314,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       useRunStore.getState().applyState(run);
       // 끝난 실행은 상태 줄의 컨텍스트 % 를 바꾼다(세션 설정 스펙 S7) — 그 대화의 줄을 다시 받는다
       if (TERMINAL.has(run.status)) invalidateAgentSettings(qc, run.conversationId);
+      else noteSubsessionRun(qc, run);
       if (resync) void subscriptions.runReplay.resync(run);
     },
     "run.event": ({ event }) => subscriptions.runReplay.live(event),
@@ -451,6 +452,12 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      */
     "people.changed": ({ people }) => {
       qc.setQueryData(qk.people, people);
+      // 마침 받는 중이던 목록은 이 변화 전의 응답일 수 있다 — 늦게 와 위 값을 덮지 않게 새로 받는다
+      void qc.invalidateQueries({
+        queryKey: qk.people,
+        exact: true,
+        predicate: (q) => q.state.fetchStatus === "fetching",
+      });
       void qc.invalidateQueries({ queryKey: qk.team });
       const me = qc.getQueryData<MeResponse>(qk.me);
       const mine = me && people.find((p) => p.id === me.user.id);
@@ -461,6 +468,9 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
         void qc.fetchQuery({ ...meQuery, staleTime: 0 }).catch(() => undefined);
         // DM 허용은 역할을 본다 — 강등되면 `admins` 에이전트와의 DM 이 읽기 전용이 된다(에이전트 DM 계획 Review Focus 3)
         void invalidateDms(qc);
+        // 서버는 지시·러너 시작값을 admin 이상에게만 싣는다 — 옛 역할로 받은 목록이면 있는 지시가 빈칸으로 보인다. exact: 찾기 목록은
+        // 빼고(adapter.status 와 같은 까닭)
+        refetchLatest(qc, { queryKey: qk.agents, exact: true });
       }
     },
     // 어댑터마다 따로 온다(러너 계획 판정 P7) — 연결 점·배너가 보는 캐시는 OpenClaw 의 것만, 러너 줄은 운영 화면 캐시에.
@@ -570,6 +580,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       // 에이전트 줄·멘션 후보의 Gateway 이름은 adapter.status 처리기만 고친다 — 재연결은 그 처리를 거치지 않아 끊긴 사이
       // 이름 바꾸기·지우기를 놓친다(재리뷰 N2). exact: [agents] 아래 찾기 목록까지 다시 부르면 지운 Gateway 가 404 다
       void qc.invalidateQueries({ queryKey: qk.agents, exact: true });
+      // 사람 목록은 people.changed 로만 고친다 — 끊긴 사이의 이름·아바타·역할·비활성화를 메운다
+      void qc.invalidateQueries({ queryKey: qk.people, exact: true });
       void qc.invalidateQueries({ queryKey: qk.opsStatus });
       void qc.invalidateQueries({ queryKey: qk.opsEventsAll });
       // 연결 페이지의 설정 상태(Gateway·러너가 붙었는가)도 끊긴 사이 바뀌었을 수 있다 — 떠 있을 때만 다시 받는다
@@ -578,8 +590,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       // 낡은 채 남는다(태스크 6 리뷰 M1). 머리·작성기 자리의 세션 하나와 목록 칸
       void qc.invalidateQueries({ queryKey: qk.conversationAll });
       void qc.invalidateQueries({ queryKey: qk.conversationListAll });
-      // 서브세션 줄(세션 목록의 들여 쓴 줄·앵커 글의 대상 줄)도 같은 까닭 — 끊긴 사이 닫히고 열린 서브세션
-      void qc.invalidateQueries({ queryKey: subsessionKeys.all });
+      // 서브세션 목록은 구독 응답 뒤에 다시 받는다(`subscriptions` 의 applySubscribed) — 여기서도 부르면 두 번 나간다
       // DM 목록은 이벤트로만 고친다(`dmsQuery` 는 저절로 낡지 않는다) — 끊긴 사이의 새 DM·읽기 전용 사유를 메운다(direct 목록도 함께)
       void invalidateDms(qc);
       // 파일함은 channel.activity 로만 낡는다 — 끊긴 사이 올라온 첨부를 메운다(채널 탭 키·전체 화면 키 모두)

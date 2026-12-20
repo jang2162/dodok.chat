@@ -417,6 +417,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
    - 보내기 전 첨부 사진 크게 보기 → **구현 완료**(2026-12-20 — 실기기 확인 전) — 사용 `docs/guides/web-behavior.md` 「파일 첨부」 절. 남은 것은 아래 「이월」 의 「대화 화면 다듬기」.
    - 세션 고정과 내가 만드는 그룹(세션 목록을 고정 → 내 그룹 → 나머지로, 메뉴와 끌어다 놓기로 옮기고, 사람·채널마다 서버에 저장해 기기끼리 맞춘다) → **구현 완료**(2026-12-20 — 실기기 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-session-groups-design.md`, 계획 `docs/superpowers/plans/2026-12-20-session-groups.md`, 사용 `docs/guides/web-behavior.md` 「세션 고정과 그룹」 절. 남은 것은 아래 「이월」 의 「세션 고정과 그룹」.
    - 아이콘 단추 툴팁(아이콘만 있는 단추에 마우스를 올리거나 키보드로 옮겨 가면 이름이 뜬다 — 터치 제외) → **구현 완료**(2026-12-20) — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`, 사용 `docs/guides/web-behavior.md` 「화면 구성」 절. 남은 것은 아래 「이월」 의 「아이콘 단추 툴팁」.
+   - 첨부 파일 보기(PDF·텍스트를 내려받지 않고 창에서 읽는다 — 작성기 칩·메시지·카드·파일함) → **구현 완료**(2026-12-20 — 실기기·데스크톱 앱 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`, 사용 `docs/guides/web-behavior.md` 「파일 보기」 절. 남은 것은 아래 「이월」 의 「첨부 파일 보기」.
 3. **데스크톱·모바일 앱을 만들고 배포한다.** 로드맵 `docs/superpowers/specs/2026-10-06-native-apps-roadmap.md` 의 스파이크·데스크톱·모바일 하위 프로젝트다. 앱은 배포된 웹을 감싸므로 1·2 로 웹이 안정된 뒤에 시작한다. Xcode·실기기·스토어 계정처럼 사람이 가진 도구가 필요하다.
    - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **구현 완료**(2026-12-18 — 서명 비밀·첫 `desktop-v*` 태그·사람 확인 전, 러너 판 0.19.0 배포도 사람 몫) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
 
@@ -808,7 +809,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 **러너 프로젝트 git 워크트리(2026-11-18)** — 스펙 `docs/superpowers/specs/2026-11-18-runner-worktrees-design.md`.
 
 - **분리된 HEAD 에서 커밋한 뒤 브랜치로 돌아오면 그 커밋은 보관 때 막히지 않는다** — 지우기 전 검사는 지금 HEAD 가 분리돼 있을 때만 본다. 브랜치에 닿지 않는 커밋은 워크트리 reflog 와 함께 지워져 dangling 객체로만 남는다(`packages/claude-runner/src/worktrees.ts` `removeWorktree`). 그 워크트리 reflog 전체를 훑는 꼴이 후보다.
-- **프로젝트 이름을 바꿔도 DM 머리의 프로젝트 표시가 바로 바뀌지 않는다** — 에이전트 목록을 다시 받을 때 바뀐다.
+- **다른 탭·다른 사람이 러너 프로젝트 이름을 바꾸거나 러너 토큰을 폐기하면 에이전트 쪽 표시가 바로 바뀌지 않는다** — DM 머리의 프로젝트 이름, 연결 트리·에이전트 프로필의 「폐기됨」이다. 바꾼 탭은 곧바로 맞는다. 서버가 둘에 `agents.changed` 를 내지 않아, 다른 탭은 에이전트 목록을 받은 지 60초(`apps/web/src/api/queries.ts` `ROW_LIST_STALE_MS`)가 지난 뒤 화면을 옮기거나 새 글 줄이 설 때 맞는다 — 가만히 둔 화면은 그대로다. 고칠 길: 서버가 이름 바꾸기(`apps/server/src/modules/runners/projects.routes.ts`)·토큰 폐기(`apps/server/src/modules/runners/routes.ts`) 때 `agents.changed` 를 낸다. 웹이 `connections.changed` 에 에이전트 목록을 다시 받게 하는 길은 러너가 붙고 끊길 때마다 요청이 나가 고르지 않았다.
 - **새 사유 문구 「정리하지 못했습니다 — 브랜치에 없는 커밋이 있습니다」(`unmerged_detached`)에 웹 시험이 없다.**
 - **기존 프로젝트는 「확인」을 한 번 눌러야 「워크트리 만들기」가 열린다** — `is_git` 기본값이 거짓이고 만들 때·확인 때만 채운다.
 
@@ -945,12 +946,35 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **`layoutSync.ts` `useUpdate` 의 `useCallback` 의존성에서 `opts` 를 빼지 않는다** — oxlint 에 `exhaustive-deps` 를 켜면 빼라고 한다. 빼면 채널을 옮긴 뒤의 첫 저장이 앞 채널의 배치로 지금 채널을 덮는다.
 - **사람이 확인할 것** — 실제 iOS·Android 에서 세션을 길게 눌러 끌기(짧게 밀면 스크롤되는지, 시트가 닫히지 않는지). 자동화는 Chrome 의 터치 흉내로만 봤다.
 
-**아이콘 단추 툴팁(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`. 앞의 셋이 툴팁의 것이고, 마지막 하나는 그 작업을 확인하다 찾은 전부터 있던 문제다.
+**아이콘 단추 툴팁(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`. 앞의 셋이 툴팁의 것이고, 뒤의 넷은 그 작업과 이어진 목록 다시 받기 고침을 확인하다 찾은 문제다.
 
 - **보통 코드 블록의 「코드 복사」는 브라우저 설명(`title`)으로 뜬다** — Streamdown 이 단추를 안에서 그려 감쌀 자리가 없다. 바꾸려면 `components.code` 를 통째로 갈아 색칠·스트리밍·Mermaid 연결을 다시 만들어야 한다. Mermaid 블록의 「코드 복사」는 우리가 그려 툴팁이 뜬다.
 - **WebKit 에서는 마우스를 움직이지 않아도 새로 나타난 단추의 툴팁이 뜬다** — 스레드 메인 보기의 「채널로 돌아가기」에 마우스를 둔 채 Esc 로 나가면 그 자리에 생긴 「세션 목록」의 이름이 뜬다. 움직이면 사라진다. Chromium·Firefox 는 뜨지 않는다. 고치지 않는다.
 - **올리자마자 누른 단추가 나중에 사라지면 다음 툴팁이 0.3초를 기다리지 않는다** — 0.3초가 되기 전에 누르고, 단추가 클릭을 `preventDefault` 하며(라우터 `Link` 등) 0.3초를 넘겨 남아 있다가 떼일 때다. Radix 의 기다림이 누름에 끊기지 않아 숨은 채 열린 것으로 남는다(jsdom 시험으로만 봤다). 그다음부터는 정상이다.
-- **글 줄이 새로 그려질 때마다 `/people`·`/agents` 를 다시 받는다** — 글 200개를 한 번 스크롤하면 각 86번이고, 긴 대화를 1분 안에 두 번 스크롤하면 429 가 난다. 원인은 확인하지 않았다 — `api/queries.ts` 의 `usePeople`·`useAgents` 에 `staleTime` 이 없는 탓으로 보인다. 고칠 길: 둘에 `staleTime` 을 준다(목록이 바뀌면 wire 가 알리는지 먼저 본다).
+- **REST 상한에 걸리면 owner·admin 화면이 `/ops/status` 를 덩달아 다시 받아 그것도 429 가 된다** — 429 가 운영 사건(`ops.ratelimit`)이 되고, wire `ops.event` 가 상태 조회를 다시 받게 한다. 429 가 나는 동안만이고 그 밖에는 나지 않는다.
+- **서브세션 목록을 받는 중에 서브세션을 여럿 열면 요청이 몰린다** — 이벤트마다 받던 것을 버리고 새로 받는다(`apps/web/src/api/queries.ts` `refetchLatest`). 목록 응답을 1.5초 늦추고 10개를 열면 31번이고, 늦추지 않으면 1번이다. 고칠 길: 이벤트마다가 아니라 묶어서 한 번 받는다.
+- **첫 목록을 받는 사이의 변화 둘이 묻힌다** — 첫 `GET /agents` 사이에 온 `agents.changed`, 첫 자식 목록을 받는 사이의 서브세션 지우기(부모의 수만 바뀐다)다. 값이 없는 첫 받기에는 무효화가 듣지 않는다. 고칠 길: 두 자리(`realtime/handlers.ts` `agents.changed`, `features/conversations/cache.ts` `applyConversation` 의 자식 수 비교)도 `refetchLatest` 로 받는다.
+- **서버가 알리지 않는 드문 변화 둘이 화면에 남는다**(코드로만 봤다) — ① 멤버 비활성화에서 로그인 세션 지우기가 실패하면 500 이 나가며 `people.changed` 를 내지 않는다(`apps/server/src/modules/members/manage.routes.ts`) ② 서브세션이 연 위임의 정리 런이 관문에 막히면 「확인 필요」 이벤트가 없어 「진행 중」으로 남는다(`apps/server/src/modules/subsessions/service.ts` `checkAttention` 은 런 종료와 브리프 막힘에서만 불린다). 고칠 길: ① 실패해도 `people.changed` 를 낸다 ② 정리 런이 막힐 때도 `checkAttention` 을 부른다.
+
+**첨부 파일 보기(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`.
+
+- **PDF 의 글을 긁거나 찾을 수 없고 링크도 눌리지 않는다** — 쪽을 그림(canvas)으로만 그린다(스펙 2장이 뺐다). 화면 낭독기에는 「n쪽」만 읽힌다. 고칠 길: PDF.js 의 글자 층을 canvas 위에 얹는다.
+- **마크다운 파일의 다이어그램에도 Mermaid 의 남은 문제가 그대로 있다** — 위 「대화 화면 다듬기」 의 「이미지를 새 탭에서 열기」와 화면을 멈추는 원문. 파일을 보는 동안의 바깥 요청은 0 이다(https 주소로 쟀다).
+- **100 KiB 에 가까운 글은 느린 폰에서 열 때 잠깐 멈춘다** — CPU 를 4배 늦춘 390px 흉내에서 가장 긴 멈춤이 마크다운 1.0초(`- a` 6,600줄), 보통 코드 0.2~0.7초, 압축된 한 줄 `.js` 1.1~1.4초, 아랍 문자가 이어진 `.ts` 2.9초다. PC 는 가장 느린 것도 0.6초다. 코드는 워커가 칠하므로(`codeWorkerClient.ts`) 남은 것은 글과 칠한 칸을 한꺼번에 화면에 넣는 시간이다. 한도는 `readText.ts` 의 `RICH_MAX_BYTES`, `shikiEngine.ts` 의 `MAX_TOKENS`, `markdownGuard.ts` 의 상수들이다.
+- **압축된 `.js` 와 아주 큰 `.css` 는 뒤쪽이 칠해지지 않는다** — 칸 상한(`MAX_TOKENS` 15,000)에 닿는다. 98 KB 에서 압축된 `.js` 는 글자의 19~78%, 보통 `.css` 는 13% 가 색 없이 남는다. 보통 `.ts`·`.tsx`·`.json` 은 끝까지 칠해진다. 상한을 올리면 위의 멈춤이 그만큼 길어진다.
+- **`「` 나 `」` 만 수만 자 이어진 글은 화면을 멈춘다** — 1만 자 0.8초, 3만 3천 자(99 KB) 27초. 브라우저의 줄 배치가 쓰는 시간이라 글자 그대로 보여도 같다. 고칠 길: CSS `text-spacing-trim: space-all`(1만 5천 자가 3.0초 → 3ms). 전각 괄호의 모양이 달라지는지 먼저 본다.
+- **무거운 메시지가 여럿인 채널은 열 때 그만큼 멈춘다** — 하나가 0.2초인 글(`- a` 6,600줄, 긴 링크·주소 글) 10개에 2.2~2.4초. 목록이 줄 높이를 어림해 처음에 여러 개를 한꺼번에 그린다.
+- **스트리밍 중인 병든 글은 글자가 늘 때마다 멈춘다** — `http://a.b/` 뒤에 `!` 98,000개면 한 번에 4.4초, `*a ` 2,900자 문단 33개면 1.3초. `isRiskyToSplit` 이 문단마다 1,000개까지만 보고 주소 끝의 기호는 보지 않는다. 확정된 글은 0.05초다.
+- **스트리밍 중 글자 그대로 보이는 글의 끝에 닫는 기호가 더 보인다** — 인용 150겹 뒤의 `**굵게 ` 끝에 `**` 가 붙는다. 확정되면 사라진다.
+- **거둔 순간에 같은 코드가 다시 나타나면 색이 오지 않을 수 있다** — 맡긴 일이 버려지고 `codeHighlight.ts` 의 `paint` 가 이어 돌기 전의 아주 짧은 틈이다. 일부러 그 틈에 끼운 모의에서만 36,000번 가운데 3번 났고, 블록이 다시 나타나면 칠해진다. 고칠 길: 결과가 `undefined` 인데 기다리는 블록이 있으면 한 번만 다시 맡긴다.
+- **한 메시지에 병든 코드 블록이 잇달아 있으면 뒤 블록의 색이 그만큼 늦다** — 서로 다른 병든 `.go` 10개 뒤의 보통 블록이 18초 남짓 뒤에 칠해진다. 글자와 화면은 그동안 멀쩡하다.
+- **병든 코드가 워커를 끝낸 뒤 새 워커의 조각을 받지 못하면 새로고침할 때까지 코드에 색이 없다** — 경고도 남지 않는다. 보통은 HTTP 캐시에서 다시 뜬다.
+- **띄어쓰기 없이 2,000자 넘게 이어진 이모지는 끊은 자리의 한 글자가 깨져 보일 수 있다** — `shikiEngine.ts` 가 긴 줄을 이모지 가운데에서 나눈다. 글자는 빠지지 않는다. 화면으로는 보지 않았다.
+- **WebKit 에서 쪽 크기가 섞인 PDF 는 End·Home 한 번에 끝까지 가지 않는다** — 처음 보는 쪽의 크기를 알 때마다 읽던 자리를 맞추느라 스크롤 값을 쓰고, 그 쓰기가 부드러운 스크롤을 끊는다. 쪽 크기가 모두 같으면 쓰지 않아 한 번에 간다. 고칠 길: 스크롤이 멈춘 뒤에 자리를 맞춘다.
+- **쪽이 아주 많은 PDF** — 쪽마다 요소를 만들어 10만 쪽이면 1.4초 멈춘다. Chromium 은 요소의 높이 한도 때문에 1440px 폭에서 2만 쪽, 300% 에서 약 5,800쪽부터 끝쪽에 닿지 못한다.
+- **선이 아주 많은 PDF 쪽** — 선 200만 개짜리 한 쪽(4.6 MB)을 그리는 동안 20초 넘게 응답하지 않는다.
+- **아랍 문자와 방향 제어 문자가 섞인 1 MiB 한 줄** — 여는 데 9초 멈춘다. 다른 글자의 1 MiB 한 줄은 0.12초 이하다.
+- **사람이 확인할 것** — ① 실제 iPhone·안드로이드에서 쪽이 많은 PDF 를 끝까지 내리고 300% 로 키울 때 앱이 다시 뜨지 않는지 ② 데스크톱 앱(macOS·Windows·Linux 웹뷰)에서 PDF·마크다운이 그려지고 「내려받기」가 되는지 ③ 실제 iPhone 에서 쪽 크기가 섞인 PDF 를 손가락으로 튕겨 내릴 때 관성 스크롤이 중간에 끊기지 않는지.
 
 **실물 확인**
 

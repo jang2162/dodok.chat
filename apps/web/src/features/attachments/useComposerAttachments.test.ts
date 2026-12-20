@@ -48,6 +48,8 @@ it("add([png, 큰 pdf]) — 둘 다 칩, 큰 pdf 는 곧바로 오류(올리지 
     ["a.png", "uploading", undefined, "blob:1"],
     ["big.pdf", "error", TOO_BIG_FILE, undefined],
   ]);
+  // 올리지 않은 것도 고른 파일을 들고 있다 — 보내기 전 보기가 읽는다
+  expect(result.current.items.map((i) => i.file.name)).toEqual(["a.png", "big.pdf"]);
   expect(result.current.uploading).toBe(true);
   expect(result.current.failed).toBe(true);
 

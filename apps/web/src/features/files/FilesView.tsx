@@ -6,6 +6,8 @@ import { AttachmentImage } from "@/features/attachments/AttachmentGrid";
 import { FileCard } from "@/features/attachments/FileCard";
 import { useImageViewer } from "@/features/attachments/ImageViewer";
 import { attachmentHref } from "@/features/attachments/url";
+import { attachmentSource } from "@/features/attachments/viewer/source";
+import { useFileViewer } from "@/features/attachments/viewer/useFileViewer";
 import { useLoadAutomationAuthors } from "@/features/automations/queries";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
@@ -94,6 +96,8 @@ export function FilesView({
       onGoToMessage: () => go(i),
     })),
   );
+  const sources = others.flatMap((i) => attachmentSource(i.attachment) ?? []);
+  const { open: openFile, viewer: fileViewer } = useFileViewer(sources);
 
   const body = query.isPending ? (
     <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
@@ -144,6 +148,7 @@ export function FilesView({
           <ul className="flex flex-col gap-2">
             {others.map((i) => {
               const place = where(i);
+              const { id } = i.attachment;
               return (
                 <li key={`${i.messageId}:${i.attachment.id}`}>
                   <FileCard
@@ -151,6 +156,7 @@ export function FilesView({
                     size={i.attachment.size}
                     mime={i.attachment.mime}
                     href={attachmentHref(i.attachment, { download: true })}
+                    onView={sources.some((s) => s.id === id) ? (el) => openFile(id, el) : undefined}
                     meta={
                       <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                         <span>{authorOf(i).name}</span>
@@ -259,6 +265,7 @@ export function FilesView({
       </div>
       {body}
       {viewer}
+      {fileViewer}
     </div>
   );
 }

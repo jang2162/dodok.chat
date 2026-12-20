@@ -144,7 +144,10 @@ export function useDeleteGateway(id: string) {
   });
 }
 
-/** 러너 토큰 폐기 — 서버가 그 토큰의 러너 연결을 곧바로 끊는다(러너 스펙 5장). 목록·상태를 다시 받는다 */
+/**
+ * 러너 토큰 폐기 — 서버가 그 토큰의 러너 연결을 곧바로 끊는다(러너 스펙 5장). 목록·상태를 다시 받는다. 그 러너의 에이전트가
+ * 「러너 토큰이 폐기됨」이 되는데(`Agent.runner.revoked`) 서버가 agents.changed 를 내지 않으므로 에이전트 목록도 다시 받는다
+ */
 export function useRevokeRunnerToken() {
   const qc = useQueryClient();
   return useMutation({
@@ -153,6 +156,7 @@ export function useRevokeRunnerToken() {
       Promise.all([
         qc.invalidateQueries({ queryKey: qk.runnerTokens }),
         qc.invalidateQueries({ queryKey: qk.setupStatus }),
+        qc.invalidateQueries({ queryKey: qk.agents, exact: true }),
       ]),
   });
 }

@@ -171,6 +171,18 @@ describe("러너 토큰", () => {
     await waitFor(() => expect(server.count("DELETE", `/api/v1/setup/runner-tokens/${tokenId(1)}`)).toBe(1));
     expect(await within(row).findByText("폐기됨")).toBeInTheDocument();
   });
+
+  it("폐기하면 에이전트 목록도 다시 받는다 — 「러너 토큰이 폐기됨」이 거기 있고 wire 는 알리지 않는다", async () => {
+    const server = stubSetupServer();
+    renderConnection();
+    const row = await within(await runnerRegion()).findByRole("listitem", { name: "맥북" });
+    await waitFor(() => expect(server.count("GET", "/api/v1/agents")).toBe(1));
+    await userEvent.click(within(row).getByRole("button", { name: "맥북 폐기" }));
+    const confirm = await screen.findByRole("dialog");
+    expect(server.count("GET", "/api/v1/agents")).toBe(1);
+    await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
+    await waitFor(() => expect(server.count("GET", "/api/v1/agents")).toBe(2));
+  });
 });
 
 describe("러너 토큰 다시 발급", () => {
