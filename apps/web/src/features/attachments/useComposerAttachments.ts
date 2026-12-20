@@ -12,6 +12,8 @@ export type ComposerAttachment = {
   /** 바이트 수 — 파일 칩이 크기를 적는다 */
   size: number;
   previewUrl: string | undefined;
+  /** 고른 파일 — 보내기 전 보기가 올리기와 상관없이 이것을 읽는다 */
+  file: File;
   progress: number;
   status: "uploading" | "done" | "error";
   attachment?: Attachment;
@@ -112,7 +114,7 @@ export function useComposerAttachments(channelId: string, place: string): Compos
         const previewUrl = isImageMime(file.type) ? URL.createObjectURL(file) : undefined;
         const h: Held = { url: previewUrl };
         held.set(key, h);
-        const base = { key, name: file.name, size: file.size, previewUrl, progress: 0 };
+        const base = { key, name: file.name, size: file.size, previewUrl, file, progress: 0 };
         const invalid = checkAttachmentFile(file);
         if (invalid) return { ...base, status: "error", error: invalid };
 

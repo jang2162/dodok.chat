@@ -1,6 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog";
 import { useImageViewer, type ViewerImage } from "./ImageViewer";
 
 const IMAGES: ViewerImage[] = [
@@ -188,6 +190,30 @@ describe("useImageViewer — 열려 있는 동안 목록이 바뀔 때(id 를 �
     expect(gone).not.toHaveBeenCalled();
     await user.click(trigger);
     rerender(<Harness images={[A]} onTriggerGone={gone} />);
+    await waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
+  });
+
+  it("대화상자(폰의 스레드) 안에서 연 버튼이 사라지면 — 초점이 그 대화상자 자신에 떨어져도 onTriggerGone", async () => {
+    const user = userEvent.setup();
+    const gone = vi.fn();
+    let drop!: () => void;
+    function Sheet() {
+      const [images, setImages] = useState([A, B]);
+      drop = () => setImages([A]);
+      return (
+        <Dialog open>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>스레드</DialogTitle>
+            <Harness images={images} onTriggerGone={gone} />
+          </DialogContent>
+        </Dialog>
+      );
+    }
+    render(<Sheet />);
+    await user.click(screen.getByRole("button", { name: "둘.png 크게 보기" }));
+    act(() => drop());
+    // 브라우저에서는 바깥 대화상자의 초점 가둠이 떨어진 초점을 제 상자로 가져간다 — jsdom 에서는 그러지 않아 흉내 낸다
+    screen.getByRole("dialog", { name: "스레드" }).focus();
     await waitFor(() => expect(gone).toHaveBeenCalledTimes(1));
   });
 });

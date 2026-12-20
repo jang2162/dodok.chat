@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { EMPTY_FILE, TOO_BIG } from "@/features/attachments/upload";
+import { EMPTY_FILE, TOO_BIG, TOO_BIG_FILE } from "@/features/attachments/upload";
 import { useWireStatus } from "@/realtime/wire";
 import { stubEditorDom } from "../../../test/domStubs";
 import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
@@ -26,6 +26,18 @@ vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/realtime/WireProvider")>()),
   useWire: () => ({ socket: wire.socket, subscriptions: undefined }),
 }));
+
+/** 이 글이 든 파일은 꾸미다가 던진다 */
+const THROWS = "그리다 던지는 글";
+vi.mock("@/features/attachments/viewer/TextView", async (importOriginal) => {
+  const { TextView } = await importOriginal<typeof import("@/features/attachments/viewer/TextView")>();
+  return {
+    TextView: (props: Parameters<typeof TextView>[0]) => {
+      if (props.content.text.includes(THROWS) && !props.raw) throw new Error("render");
+      return <TextView {...props} />;
+    },
+  };
+});
 
 let fake: FakeSocket;
 let restoreDom: () => void;
@@ -615,5 +627,121 @@ describe("보내기 전 사진 크게 보기", () => {
     act(() => box.focus());
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
     expect(document.activeElement).toBe(box);
+  });
+});
+
+describe("보내기 전 파일 보기", () => {
+  const textFile = (name: string, text = "첫 줄", type = "") => new File([text], name, { type });
+  const viewButton = (name: string) => screen.getByRole("button", { name: `${name} 보기` });
+  const dialog = (name?: string) => screen.queryByRole("dialog", name === undefined ? {} : { name });
+  const attachButton = () => screen.getByRole("button", { name: "파일 첨부" });
+
+  it("아이콘과 이름이 한 단추 — 크기·진행 막대·오류는 단추 밖. 열 수 없는 파일은 단추가 아니다", async () => {
+    renderComposer();
+    await pick(
+      pdfFile("보고.pdf", 2048),
+      pdfFile("큰.pdf", 20 * 1024 * 1024 + 1),
+      new File(["PK"], "묶음.zip", { type: "application/zip" }),
+    );
+    const button = viewButton("보고.pdf");
+    expect(button).toContainElement(screen.getByText("보고.pdf"));
+    expect(button.querySelector('[data-icon="file"]')).not.toBeNull();
+    expect(button).not.toContainElement(screen.getByText("2 KB"));
+    expect(button).not.toContainElement(screen.getByRole("progressbar", { name: "보고.pdf 올리는 중" }));
+    expect(viewButton("큰.pdf")).not.toContainElement(screen.getByText(TOO_BIG_FILE));
+    expect(screen.getByText("묶음.zip").closest("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "묶음.zip 빼기" })).toBeInTheDocument();
+  });
+
+  it("올리는 중·실패한 것도 이 기기의 파일로 연다 — 받는 요청도 「내려받기」도 없다", async () => {
+    const fetched = vi.spyOn(globalThis, "fetch");
+    renderComposer();
+    await pick(textFile("올림.log", "올리는 중인 글"), textFile("실패.md", "# 실패한 글"));
+    await act(async () => xhrAt(1).respond(400, { code: "VALIDATION", message: "거절" }));
+    const before = fetched.mock.calls.length;
+    await userEvent.click(viewButton("올림.log"));
+    expect(await screen.findByText("올리는 중인 글")).toBeInTheDocument();
+    expect(within(dialog("올림.log") as HTMLElement).queryByRole("link")).toBeNull();
+    // 보는 사이 올리기가 끝나도 그대로
+    await finish(0, { ...uploaded(1, "올림.log"), kind: "file", mime: "text/plain" });
+    expect(dialog("올림.log")).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(viewButton("올림.log")).toHaveFocus());
+    await userEvent.click(viewButton("실패.md"));
+    expect(await screen.findByRole("heading", { name: "실패한 글" })).toBeInTheDocument();
+    expect(fetched.mock.calls).toHaveLength(before);
+    expect(FakeXhr.all).toHaveLength(2);
+  });
+
+  it("파일을 그리다 던져도 쓰던 글과 칩이 남는다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { editor } = renderComposer();
+    setDoc(editor, doc(p(t("쓰던 글"))));
+    await pick(textFile("a.md", THROWS), textFile("b.log"));
+    await userEvent.click(viewButton("a.md"));
+    expect(await screen.findByText(THROWS, { selector: "pre" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(viewButton("a.md")).toHaveFocus());
+    expect(editor.getText()).toBe("쓰던 글");
+    expect(within(chips() as HTMLElement).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("보는 중에 채널을 옮기면 닫히고 초점은 「파일 첨부」로 — 새로 넣어도 저절로 열리지 않는다", async () => {
+    const { rerender } = renderComposer();
+    await pick(textFile("a.log"));
+    await userEvent.click(viewButton("a.log"));
+    await screen.findByText("첫 줄");
+    act(() => rerender(CH2));
+    expect(dialog()).toBeNull();
+    await waitFor(() => expect(attachButton()).toHaveFocus());
+    await pick(textFile("a.log"));
+    expect(viewButton("a.log")).toBeInTheDocument();
+    expect(dialog()).toBeNull();
+  });
+
+  it("보는 중에 칩이 빠지면 닫히고 초점은 「파일 첨부」로", async () => {
+    renderComposer();
+    await pick(textFile("a.log"), textFile("b.log"));
+    await userEvent.click(viewButton("a.log"));
+    await screen.findByText("첫 줄");
+    // 창이 뒤를 가려 사람은 누르지 못한다 — 칩이 빠지는 것만 본다
+    const remove = document.querySelector<HTMLElement>('[aria-label="a.log 빼기"]');
+    fireEvent.click(remove as HTMLElement);
+    (document.activeElement as HTMLElement).blur();
+    expect(dialog()).toBeNull();
+    await waitFor(() => expect(attachButton()).toHaveFocus());
+  });
+
+  it("창 안에서 끌어 놓기·붙여넣기·Enter 를 해도 작성기는 그대로", async () => {
+    fake.onAck("message.send", confirmed);
+    const { editor } = renderComposer();
+    setDoc(editor, doc(p(t("아직"))));
+    await pick(textFile("a.log"));
+    await finish(0);
+    await userEvent.click(viewButton("a.log"));
+    const inside = await screen.findByText("첫 줄");
+    const dataTransfer = {
+      files: [pngFile("끈.png")],
+      types: ["Files"],
+      dropEffect: "none",
+      getData: () => "",
+    };
+    fireEvent.dragOver(inside, { dataTransfer });
+    expect(dataTransfer.dropEffect).toBe("none");
+    fireEvent.drop(inside, { dataTransfer });
+    fireEvent.paste(inside, { clipboardData: dataTransfer });
+    fireEvent.keyDown(inside, { key: "Enter" });
+    expect(FakeXhr.all).toHaveLength(1);
+    expect(fake.sentOf("message.send")).toEqual([]);
+    expect(editor.getText()).toBe("아직");
+    expect(dialog("a.log")).toBeInTheDocument();
+  });
+
+  it("이름만 사진인 파일은 사진도 글도 아니다 — 열 단추가 없다", async () => {
+    renderComposer();
+    await pick(pngFile("가짜.png"));
+    fireEvent.error(document.querySelector("li img") as HTMLElement);
+    expect(screen.getAllByRole("button", { name: /가짜\.png/ })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "가짜.png 빼기" })).toBeInTheDocument();
   });
 });

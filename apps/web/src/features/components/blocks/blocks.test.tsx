@@ -164,6 +164,41 @@ describe("media", () => {
     );
   });
 
+  it("사진과 파일이 섞이면 파일 칸은 「보기」(창), 사진은 크게 보기 — 넘길 때 파일은 건너뛴다", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("이름,값"));
+    show(
+      [
+        {
+          type: "media",
+          items: [
+            { url: `artifact://${ID1}` },
+            { url: `artifact://${ID2}`, alt: "표" },
+            { url: IMG, alt: "고양이" },
+          ],
+        },
+      ],
+      [CHART, DATA],
+    );
+    await userEvent.click(screen.getByRole("button", { name: "data.csv 보기" }));
+    expect(await screen.findByText("이름,값")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "data.csv" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "chart.png 크게 보기" }));
+    expect(screen.getByRole("dialog", { name: "chart.png" })).toHaveAccessibleDescription("1 / 2");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("dialog", { name: "고양이" })).toHaveAccessibleDescription("2 / 2");
+  });
+
+  it("media 의 열 수 없는 파일에는 「보기」가 없다", () => {
+    show(
+      [{ type: "media", items: [{ url: "artifact://data.zip" }] }],
+      [{ ...DATA, name: "data.zip", mime: "application/zip" }],
+    );
+    expect(screen.getByRole("link", { name: "data.zip 내려받기" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("항목별로 갈린다 — https 는 그리고 못 찾은 artifact 항목만 「첨부를 찾을 수 없습니다」", () => {
     const { container } = show([
       {
@@ -251,6 +286,28 @@ describe("file", () => {
       "href",
       `/api/v1/attachments/${ID2}`,
     );
+  });
+
+  it("열 수 있나는 첨부 이름으로, 창의 제목은 블록의 name 으로 — 「보고서」 + report.pdf", async () => {
+    const pdf = { ...DATA, name: "report.pdf", mime: "application/pdf" };
+    vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {}));
+    show([{ type: "file", url: "artifact://report.pdf", name: "보고서" }], [pdf]);
+    await userEvent.click(screen.getByRole("button", { name: "보고서 보기" }));
+    expect(screen.getByRole("dialog", { name: "보고서" })).toBeInTheDocument();
+  });
+
+  it("이름만 열 수 있어 보이는 파일(보고서.md + data.zip)과 https 파일에는 「보기」가 없다", () => {
+    const zip = { ...DATA, name: "data.zip", mime: "application/zip" };
+    show(
+      [
+        { type: "file", url: "artifact://data.zip", name: "보고서.md" },
+        { type: "file", url: "https://example.com/report.pdf", name: "report.pdf" },
+      ],
+      [zip],
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("link", { name: "보고서.md 내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "report.pdf 열기" })).toBeInTheDocument();
   });
 
   it("size 가 없으면 크기를 적지 않는다", () => {

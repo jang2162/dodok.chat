@@ -3,6 +3,8 @@ import { AttachmentGrid } from "./AttachmentGrid";
 import { FileCard } from "./FileCard";
 import { useImageViewer } from "./ImageViewer";
 import { attachmentHref } from "./url";
+import { attachmentSource } from "./viewer/source";
+import { useFileViewer } from "./viewer/useFileViewer";
 
 type Props = {
   attachments: readonly Attachment[];
@@ -11,7 +13,7 @@ type Props = {
 };
 
 /**
- * 메시지 본문 아래 첨부(스펙 6.2) — 이미지 격자(누르면 크게 보기) + 파일 카드 목록.
+ * 메시지 본문 아래 첨부(스펙 6.2) — 이미지 격자(누르면 크게 보기) + 파일 카드 목록(PDF·텍스트는 「보기」).
  * 자기 서버 경로로 풀리지 않는 이미지(계약상 `https://` 첨부)는 불러오지 않고 파일 카드로 둔다
  */
 export function MessageAttachments({ attachments, exclude }: Props) {
@@ -25,6 +27,8 @@ export function MessageAttachments({ attachments, exclude }: Props) {
       downloadHref: attachmentHref(a, { download: true }),
     })),
   );
+  const sources = files.flatMap((a) => attachmentSource(a) ?? []);
+  const { open: openFile, viewer: fileViewer } = useFileViewer(sources);
   if (shown.length === 0) return null;
   return (
     <div data-slot="attachments" className="mt-1 flex flex-col gap-2">
@@ -36,10 +40,12 @@ export function MessageAttachments({ attachments, exclude }: Props) {
           size={a.size}
           mime={a.mime}
           href={attachmentHref(a)}
+          onView={sources.some((s) => s.id === a.id) ? (el) => openFile(a.id, el) : undefined}
           className="max-w-[360px]"
         />
       ))}
       {viewer}
+      {fileViewer}
     </div>
   );
 }

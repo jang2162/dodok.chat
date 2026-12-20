@@ -22,9 +22,23 @@ type Props = {
   onClose: () => void;
   /** 닫은 뒤 초점을 돌려줄 요소 — 연 이미지 버튼(스펙 6.4) */
   trigger?: HTMLElement | null;
-  /** 닫을 때 `trigger` 가 화면에 없고 초점이 body 로 떨어졌으면 부른다 — 부르는 쪽이 초점 둘 곳을 정한다 */
+  /** 닫을 때 `trigger` 가 화면에 없고 초점도 잃었으면(`returnFocus`) 부른다 — 부르는 쪽이 초점 둘 곳을 정한다 */
   onTriggerGone?: () => void;
 };
+
+/**
+ * 창을 닫은 뒤의 초점 — 연 단추가 남아 있으면 그리로. 없으면 초점이 아무 데도 없을 때만 `onTriggerGone` 을 부른다(다른 조작 요소가
+ * 가져간 초점은 뺏지 않는다). 대화상자(폰의 스레드) 안이면 잃은 초점이 body 가 아니라 그 대화상자 자신에 가 있다
+ */
+export function returnFocus(
+  trigger: HTMLElement | null | undefined,
+  onTriggerGone: (() => void) | undefined,
+): void {
+  if (trigger?.isConnected) return trigger.focus();
+  const now = document.activeElement;
+  if (!now || now === document.body || now.matches("[role='dialog'], [role='alertdialog']"))
+    onTriggerGone?.();
+}
 
 /**
  * 크게 보기(스펙 6.4) — 어두운 배경에 화면에 맞춰 원본 비율로. 같은 메시지 안의 이미지만 ←/→·화살표 버튼으로 넘기고
@@ -53,8 +67,7 @@ export function ImageViewer({ images, index, onIndexChange, onClose, trigger, on
         onKeyDown={onKeyDown}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          if (trigger?.isConnected) trigger.focus();
-          else if (document.activeElement === document.body) onTriggerGone?.();
+          returnFocus(trigger, onTriggerGone);
         }}
         className="flex h-[calc(100dvh-2rem)] flex-col gap-3 border-none bg-black/90 p-3 text-white sm:max-w-[calc(100%-2rem)]"
       >
