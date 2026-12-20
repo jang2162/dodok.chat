@@ -27,6 +27,8 @@ On a phone, one button replaces the chips. Select it to open the settings.
 Select **파일 첨부** (Attach file), paste, or drop files on the message box.
 
 - To check an image before you send it, select the attached image. Use ← and → to move between images.
+- To read a PDF or text file before you send it, select the attached file.
+- To read a PDF or text file in a message, select **보기** (View) on the file. Long text files show only the first 1 MiB. Download the file to see the rest.
 - Images (PNG, JPEG, GIF, WebP): up to 5 MiB each. Other files: up to 20 MiB each. Up to 10 files per message.
 - Agents see attached images. For other files they receive only the file name.
 

@@ -417,6 +417,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
    - 보내기 전 첨부 사진 크게 보기 → **구현 완료**(2026-12-20 — 실기기 확인 전) — 사용 `docs/guides/web-behavior.md` 「파일 첨부」 절. 남은 것은 아래 「이월」 의 「대화 화면 다듬기」.
    - 세션 고정과 내가 만드는 그룹(세션 목록을 고정 → 내 그룹 → 나머지로, 메뉴와 끌어다 놓기로 옮기고, 사람·채널마다 서버에 저장해 기기끼리 맞춘다) → **구현 완료**(2026-12-20 — 실기기 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-session-groups-design.md`, 계획 `docs/superpowers/plans/2026-12-20-session-groups.md`, 사용 `docs/guides/web-behavior.md` 「세션 고정과 그룹」 절. 남은 것은 아래 「이월」 의 「세션 고정과 그룹」.
    - 아이콘 단추 툴팁(아이콘만 있는 단추에 마우스를 올리거나 키보드로 옮겨 가면 이름이 뜬다 — 터치 제외) → **구현 완료**(2026-12-20) — 스펙 `docs/superpowers/specs/2026-12-20-icon-tooltips-design.md`, 계획 `docs/superpowers/plans/2026-12-20-icon-tooltips.md`, 사용 `docs/guides/web-behavior.md` 「화면 구성」 절. 남은 것은 아래 「이월」 의 「아이콘 단추 툴팁」.
+   - 첨부 파일 보기(PDF·텍스트를 내려받지 않고 창에서 읽는다 — 작성기 칩·메시지·카드·파일함) → **구현 완료**(2026-12-20 — 실기기·데스크톱 앱 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`, 사용 `docs/guides/web-behavior.md` 「파일 보기」 절. 남은 것은 아래 「이월」 의 「첨부 파일 보기」.
 3. **데스크톱·모바일 앱을 만들고 배포한다.** 로드맵 `docs/superpowers/specs/2026-10-06-native-apps-roadmap.md` 의 스파이크·데스크톱·모바일 하위 프로젝트다. 앱은 배포된 웹을 감싸므로 1·2 로 웹이 안정된 뒤에 시작한다. Xcode·실기기·스토어 계정처럼 사람이 가진 도구가 필요하다.
    - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **구현 완료**(2026-12-18 — 서명 비밀·첫 `desktop-v*` 태그·사람 확인 전, 러너 판 0.19.0 배포도 사람 몫) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
 
@@ -954,6 +955,13 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **글 줄이 새로 그려질 때마다 `/people`·`/agents` 를 다시 받는다** — 글 200개를 한 번 스크롤하면 각 86번이고, 긴 대화를 1분 안에 두 번 스크롤하면 429 가 난다. 원인은 확인하지 않았다 — `api/queries.ts` 의 `usePeople`·`useAgents` 에 `staleTime` 이 없는 탓으로 보인다. 고칠 길: 둘에 `staleTime` 을 준다(목록이 바뀌면 wire 가 알리는지 먼저 본다).
 - **스레드를 「크게 보기」로 바꾸면 React 훅 순서 오류가 난다** — 「스레드에서 답하기」 → 「크게 보기」를 누르면 콘솔에 「change in the order of Hooks called by ThreadChip」·「Rendered more hooks than during the previous render」가 뜬다. `threadOpener.ts` 의 `useThreadOpenSearch` 가 `useLayout().threadView === "main" && !useIsNarrow()` 라, 앞이 거짓이면 `useIsNarrow` 를 부르지 않는다. 고칠 길: `useIsNarrow()` 를 먼저 변수로 받는다.
 - **스레드를 「크게 보기」에서 「패널로 보기」로 곧바로 되돌리면 메시지 목록 아래가 빈다** — 1440px 에서 최근 글이 그려지지 않고 316px 이 비며 1.5초 뒤에도 그대로다(곧바로 누르면 7번 모두, 누르기 전에 0.45초 머물면 5번 모두 멀쩡했다). 원인은 확인하지 않았다. 고칠 길: 위 훅 순서 오류를 먼저 고치고 다시 재 본다.
+
+**첨부 파일 보기(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`.
+
+- **PDF 의 글을 긁거나 찾을 수 없고 링크도 눌리지 않는다** — 쪽을 그림(canvas)으로만 그린다(스펙 2장이 뺐다). 화면 낭독기에는 「n쪽」만 읽힌다. 고칠 길: PDF.js 의 글자 층을 canvas 위에 얹는다.
+- **마크다운 파일의 다이어그램에도 Mermaid 의 남은 문제가 그대로 있다** — 위 「대화 화면 다듬기」 의 「이미지를 새 탭에서 열기」와 화면을 멈추는 원문. 파일을 보는 동안의 바깥 요청은 0 이다(https 주소로 쟀다).
+- **100 KiB 에 가까운 마크다운은 느린 폰에서 열 때 잠깐 멈춘다** — CPU 를 4배 늦춘 390px 흉내에서 가장 긴 멈춤이 0.86초였다(PC 는 0.2초). 한도는 `readText.ts` 의 `RICH_MAX_BYTES` 다.
+- **사람이 확인할 것** — ① 실제 iPhone·안드로이드에서 쪽이 많은 PDF 를 끝까지 내리고 300% 로 키울 때 앱이 다시 뜨지 않는지 ② 데스크톱 앱(macOS·Windows·Linux 웹뷰)에서 PDF·마크다운이 그려지고 「내려받기」가 되는지.
 
 **실물 확인**
 
