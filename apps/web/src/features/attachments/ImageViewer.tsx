@@ -3,6 +3,7 @@ import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, MessageSquareIcon, XIc
 import { type KeyboardEvent, type ReactNode, useCallback, useRef, useState } from "react";
 import { Button } from "@/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/ui/dialog";
+import { focusBack } from "@/ui/focusBack";
 
 export type ViewerImage = {
   /** 열려 있는 동안 목록이 줄 수 있으면 준다 — 자리(index) 대신 이 값으로 보던 이미지를 따라가고, 그것이 빠지면 닫는다 */
@@ -34,9 +35,7 @@ export function returnFocus(
   trigger: HTMLElement | null | undefined,
   onTriggerGone: (() => void) | undefined,
 ): void {
-  // 메시지 목록은 창 뒤에서 새 글을 따라간다 — 그사이 밀려난 단추로 스크롤하면 끝에 있던 사람이 끝을 잃는다
-  if (trigger?.isConnected)
-    return trigger.focus({ preventScroll: trigger.closest("[data-scroller]") !== null });
+  if (trigger?.isConnected) return focusBack(trigger);
   const now = document.activeElement;
   if (!now || now === document.body || now.matches("[role='dialog'], [role='alertdialog']"))
     onTriggerGone?.();

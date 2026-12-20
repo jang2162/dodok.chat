@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/ui/dialog";
+import { focusBack } from "@/ui/focusBack";
 
 /**
  * 확인 대화상자(제어형). 진행 중에는 닫히지 않는다 — 결과를 잃지 않게.
@@ -77,7 +78,7 @@ export function ConfirmDialog({
         onCloseAutoFocus={(e) => {
           if (!returnFocus?.current?.isConnected) return;
           e.preventDefault();
-          returnFocus.current.focus();
+          focusBack(returnFocus.current);
         }}
       >
         <DialogHeader>

@@ -970,6 +970,35 @@ describe("모달 — 결정 뒤 초점", () => {
     expect(trigger()).toHaveFocus();
   });
 
+  it("새 글에 밀려난 카드의 양식을 닫으면 초점만 옮긴다 — 트리거로도 결과 줄로도 스크롤하지 않는다", async () => {
+    const inList = (message: Message) => (
+      <div data-scroller="">
+        <Components message={message} />
+      </div>
+    );
+    let rerender: (ui: ReactElement) => void = () => {};
+    fake?.onAck("component.interact", async () => {
+      await Promise.resolve();
+      rerender(inList(submittedCard({ reusable: true })));
+      return OK;
+    });
+    ({ rerender } = renderWithClient(inList(withModal({}, {}, { reusable: true }))));
+    const button = trigger();
+    const dialog = await open();
+    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    // 목록은 0~600, 카드는 그 위로 밀려났다
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.matches("[data-scroller]") ? new DOMRect(0, 0, 800, 600) : new DOMRect(0, -900, 800, 300);
+    });
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    await submit(dialog);
+    await waitFor(() => expect(line()).toHaveFocus());
+    const scrolls = (el: HTMLElement | null) =>
+      focus.mock.calls.filter((_, i) => focus.mock.contexts[i] === el).map(([options]) => options);
+    expect(scrolls(button)).toEqual([{ preventScroll: true }]);
+    expect(scrolls(line())).toEqual([{ preventScroll: true }]);
+  });
+
   it("ack 오류면 대화상자가 열린 채 초점도 대화상자 안에 남는다", async () => {
     fake?.onAck("component.interact", () => ({ ok: false, error: { code: "EXPIRED", message: "x" } }));
     renderWithClient(<Components message={withModal()} />);

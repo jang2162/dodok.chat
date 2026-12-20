@@ -674,6 +674,25 @@ describe("Components — 결정 뒤 초점", () => {
     expect(lineOf(uid(500))).toHaveFocus();
   });
 
+  it("메시지 목록 안에서도 직접 누른 버튼은 결과 줄로 스크롤한다 — 화면보다 긴 카드는 그 줄이 화면 밖이다", async () => {
+    fake?.onAck("component.interact", () => OK);
+    // 목록은 0~600, 카드는 위아래로 넘친다
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.matches("[data-scroller]") ? new DOMRect(0, 0, 800, 600) : new DOMRect(0, -100, 800, 1500);
+    });
+    const inList = (message: Message) => (
+      <div data-scroller="">
+        <Components message={message} />
+      </div>
+    );
+    const { rerender } = renderWithClient(inList(withButtons()));
+    await userEvent.click(screen.getByRole("button", { name: "이어가기" }));
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    rerender(inList(withButtons({ interactions: [ix(0, "continue_relay", { id: uid(500) })] })));
+    expect(lineOf(uid(500))).toHaveFocus();
+    expect(focus.mock.calls).toEqual([[{ preventScroll: false }]]);
+  });
+
   it("다른 사람이 보낸 상호작용이 도착해도 초점을 뺏지 않는다", async () => {
     const { rerender } = renderWithClient(<Components message={withButtons()} />);
     const stop = screen.getByRole("button", { name: "✋ 그만" });

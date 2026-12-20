@@ -54,6 +54,16 @@ function BlockView({ block, message, io, expired }: BlockProps) {
 /** 결과 줄의 사람을 못 풀 때(다른 사람·지워진 사용자) */
 export const UNKNOWN_USER = "알 수 없는 사용자";
 
+/**
+ * 이 줄의 카드가 목록의 보이는 범위 밖인가 — 양식을 쓰는 사이 새 글에 밀려난 것이다. 카드의 버튼·셀렉트를 직접 누른 사람에게는
+ * 카드가 보인다
+ */
+function cardOutOfView(line: HTMLElement): boolean {
+  const card = line.closest('[data-slot="components"]')?.getBoundingClientRect();
+  const list = line.closest("[data-scroller]")?.getBoundingClientRect();
+  return !!card && !!list && (card.bottom < list.top || card.top > list.bottom);
+}
+
 type LogProps = {
   components: ComponentsV1;
   interactions: readonly MessageInteraction[];
@@ -68,7 +78,8 @@ type LogProps = {
  *
  * 결정 뒤 초점(Phase 2 ① D13): 누른 버튼·셀렉트는 잠기거나 모달이 닫히며 초점이 `<body>` 로 떨어진다 — **내가 보낸** 상호작용의
  * 줄이 그려지면 그리로 옮긴다. 표식은 ack 이 돌려준 그 상호작용의 id 라 다른 사람이 보낸 줄·만료는 초점을 뺏지 않는다.
- * 줄이 ack 보다 먼저 와도(서버는 message.updated 를 먼저 낸다) 뒤에 와도 옮긴다
+ * 줄이 ack 보다 먼저 와도(서버는 message.updated 를 먼저 낸다) 뒤에 와도 옮긴다.
+ * 줄이 화면 밖이면 스크롤해 보인다(긴 카드). 카드째 밀려나 있으면 초점만 옮긴다 — 끝에서 새 글을 따라가던 사람이 끝을 잃지 않게
  */
 function InteractionLog({ components, interactions, focusId, onFocused }: LogProps) {
   const { mention } = useAuthors();
@@ -79,7 +90,7 @@ function InteractionLog({ components, interactions, focusId, onFocused }: LogPro
       (el): el is HTMLElement => el instanceof HTMLElement && el.dataset.interactionId === focusId,
     );
     if (!line) return;
-    line.focus();
+    line.focus({ preventScroll: cardOutOfView(line) });
     onFocused();
   }, [focusId, onFocused, interactions]);
 

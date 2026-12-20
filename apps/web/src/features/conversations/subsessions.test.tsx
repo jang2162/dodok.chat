@@ -416,6 +416,25 @@ describe("서브세션 열기", () => {
     ]);
   });
 
+  it("메시지 목록에서 열고 닫으면 초점만 연 단추로 — 새 글에 밀려난 글로 스크롤하지 않는다", async () => {
+    stubFetch();
+    renderWithClient(
+      <div data-scroller="">
+        <SubsessionOpenContext.Provider value={true}>
+          <MessageItem message={msg(5, { conversationId: PARENT, bodyMd: "봐 줘" })} head />
+        </SubsessionOpenContext.Provider>
+      </div>,
+      client([parent]),
+    );
+    const opener = screen.getByRole("button", { name: "서브세션 열기" });
+    await userEvent.click(opener);
+    const dialog = await screen.findByRole("dialog", { name: "서브세션 열기" });
+    const focus = vi.spyOn(opener, "focus");
+    await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+  });
+
   it("서버가 막은 대상은 「열지 못함」과 「열었지만 시작 못 함(확인 필요)」으로 갈라 알린다", async () => {
     const warn = vi.spyOn(toast, "warning");
     stubFetch(({ url, method }) =>
