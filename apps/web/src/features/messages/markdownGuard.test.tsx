@@ -80,7 +80,7 @@ describe("비용이 터지는 글", () => {
     ["빈 줄 없이 긴 한국어 문단", "이 문장은 빈 줄 없이 길게 이어지는 한국어 문단입니다. ", "p"],
     [
       "대괄호로 시작하는 항목이 많은 변경 기록",
-      " - [Fix] `a`: handle all abrupt completions\n - [meta] add b\n\n1.2 / 2026\n===\n",
+      "- 1.2\n  - [Fix] `a`: handle all abrupt completions, not just throw, so callers see the same error\n  - [meta] add a TODO to remove an unused helper in the next major\n",
       "li",
     ],
     ["긴 목록", "- **담당**: `운영` 팀이 [문서](https://a.b/c)를 봅니다. **기한**은 _다음 주_.\n", "li"],
