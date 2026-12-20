@@ -25,6 +25,7 @@ export function useNoteThreadOpener(rootId: string): (e: MouseEvent<HTMLElement>
  * 라우터는 바꿔 쓰지 않으므로(뒤로 가기가 기록 그대로 열리게) 기억은 여는 자리에서만 적용된다. 좁은 화면은 늘 시트라 싣지 않는다
  */
 export function useThreadOpenSearch(): ThreadSearch {
-  const main = useLayout().threadView === "main" && !useIsNarrow();
-  return main ? { view: "main" } : {};
+  const { threadView } = useLayout();
+  const narrow = useIsNarrow();
+  return threadView === "main" && !narrow ? { view: "main" } : {};
 }
