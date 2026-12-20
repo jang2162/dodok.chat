@@ -654,6 +654,8 @@ describe("MessageList", () => {
       fireEvent.click(trigger);
       const viewer = await screen.findByRole("dialog", { name: "사진.png" });
       await flood();
+      // 이 창 안에서는 virtual-core 가 스스로 끝으로 되돌려 결함을 가린다
+      await pastVirtualizerReconcile();
       fireEvent.click(within(viewer).getByRole("button", { name: "닫기" }));
       await waitFor(() => expect(document.activeElement).toBe(trigger));
       expect(atEnd()).toBe(true);
@@ -695,7 +697,8 @@ describe("MessageList", () => {
       const { row, flood } = await open40();
       act(() => row.getByRole("button", { name: "더보기" }).focus());
       await user.keyboard("{Enter}");
-      await screen.findByRole("menu");
+      // 마우스로 열면 초점이 메뉴 자신에 머문다 — 키보드로 열 때처럼 항목으로 옮겨 가며 줄을 놓지 않는다
+      fireEvent.focusIn(await screen.findByRole("menu"));
       await flood();
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     });

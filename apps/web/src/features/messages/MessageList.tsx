@@ -124,7 +124,7 @@ function inRowWindow(list: HTMLElement | null, last: Element | null): boolean {
   if (!last || list?.contains(last)) return false;
   const active = last.ownerDocument.activeElement;
   const win = last.closest('[role="dialog"], [role="alertdialog"]');
-  if (!win) return active === last;
+  if (!win) return false;
   return win.contains(active) || (active === last.ownerDocument.body && win.matches('[data-state="open"]'));
 }
 
