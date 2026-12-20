@@ -130,6 +130,30 @@ describe("createSubscriptions", () => {
     leave();
   });
 
+  it("구독 응답보다 먼저 나간 서브세션 목록은 버리고 새로 받는다 — 룸에 들기 전에 읽은 옛 응답이 남지 않게", async () => {
+    const { fake, queryClient, subs } = setup();
+    const key = subsessionKeys.of(CH, B);
+    const answers: Array<(title: string) => void> = [];
+    const queryFn = () => new Promise<string>((resolve) => answers.push(resolve));
+    fake.onAck("channel.subscribe", () => subscribed([]));
+    const leave = new QueryObserver(queryClient, { queryKey: key, queryFn, staleTime: 60_000 }).subscribe(
+      () => {},
+    );
+    try {
+      expect(answers).toHaveLength(1);
+      await subs.enter(CH);
+      expect(answers).toHaveLength(2);
+      answers[1]?.("새이름");
+      answers[0]?.("옛 이름");
+      await waitFor(() => expect(queryClient.getQueryData(key)).toBe("새이름"));
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(queryClient.getQueryData(key)).toBe("새이름");
+      expect(answers).toHaveLength(2);
+    } finally {
+      leave();
+    }
+  });
+
   it("처음 들어가면 lastSeq 없이 구독해 메시지 없이 채널 커서만 세운다(판정 PS5) — 진행 중 런은 처음부터 재생해 텍스트를 쌓는다", async () => {
     const { fake, queryClient, subs } = setup();
     fake.onAck("channel.subscribe", () =>

@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AdapterStatusResponse, qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
-import { subsessionKeys } from "@/features/conversations/cache";
+import { SUBSESSION_LIST_MAX, subsessionKeys } from "@/features/conversations/cache";
 import { invitedAgentKeys } from "@/features/conversations/invitedAgents";
 import { agentSettingsKeys } from "@/features/conversations/agentSettings";
 import { fromLatest, jumpAround, threadFromPage } from "@/features/messages/timeline";
@@ -221,6 +221,43 @@ describe("서브세션 목록 — 글 줄이 다시 받지 않으므로 wire 만
     expect(states(qc)).toEqual(["맡긴 일 2 open", "맡긴 일 3 open"]);
     fake.serverEmit("conversation.updated", { conversation: parent() });
     expect(answers).toHaveLength(3);
+  });
+
+  it("목록에서 지운 서브세션의 이름이 바뀌어도 그 줄이 되살아나지 않는다 — 다시 열면 요청 없이 곧바로 보인다", async () => {
+    const { fake, queryClient: qc } = setup();
+    const answers = observe(qc);
+    answers[0]?.([child(2, "open")]);
+    await idle(qc);
+    const hidden = child(1, "closed", { title: "유령" });
+    fake.serverEmit("conversation.updated", { conversation: hidden });
+    expect(states(qc)).toEqual(["맡긴 일 2 open"]);
+    // 놓친 서브세션일 수도 있다 — 지운 것인지는 서버가 안다
+    expect(answers).toHaveLength(2);
+    answers[1]?.([child(2, "open")]);
+    await idle(qc);
+    expect(states(qc)).toEqual(["맡긴 일 2 open"]);
+
+    fake.serverEmit("conversation.updated", { conversation: child(1, "needs_attention") });
+    expect(states(qc)).toEqual(["맡긴 일 1 needs_attention", "맡긴 일 2 open"]);
+    // 목록에 있는 줄이 닫히는 것은 곧바로 고친다
+    fake.serverEmit("conversation.updated", { conversation: child(2, "closed") });
+    expect(states(qc)).toEqual(["맡긴 일 1 needs_attention", "맡긴 일 2 closed"]);
+    expect(answers).toHaveLength(2);
+  });
+
+  it("상한을 채운 목록은 자식 수가 달라도, 없는 서브세션이 닫혀도 다시 받지 않는다 — 상한 아래로 줄면 받는다", async () => {
+    const { fake, queryClient: qc } = setup();
+    const answers = observe(qc);
+    const full = Array.from({ length: SUBSESSION_LIST_MAX }, (_, n) => child(n, "closed"));
+    answers[0]?.(full);
+    await idle(qc);
+    fake.serverEmit("conversation.updated", { conversation: parent(SUBSESSION_LIST_MAX + 10) });
+    fake.serverEmit("conversation.updated", { conversation: child(SUBSESSION_LIST_MAX + 5, "closed") });
+    expect(answers).toHaveLength(1);
+    expect(qc.getQueryData(key)).toEqual(full);
+
+    fake.serverEmit("conversation.updated", { conversation: parent(SUBSESSION_LIST_MAX - 1) });
+    expect(answers).toHaveLength(2);
   });
 
   it("줄 하나를 고쳐도 목록은 새로 받은 것이 되지 않는다 — 받은 때와 낡음 표시가 남는다", () => {
@@ -1370,6 +1407,57 @@ describe("캐시 패치", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it.each([
+    ["승격", "member", "admin"],
+    ["강등", "admin", "member"],
+  ] as const)(
+    "people.changed 에서 내 역할이 바뀌면(%s) 에이전트 목록을 새 역할로 다시 받는다 — 받는 중이던 첫 목록도",
+    async (_, from, to) => {
+      const { fake, queryClient } = setup();
+      const me = { user: { id: uid(30), handle: "mina" }, workspaceId: "w", role: from as string };
+      queryClient.setQueryData(qk.me, me);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(JSON.stringify({ ...me, role: to }), { status: 200 })),
+      );
+      const answers: Array<(list: string) => void> = [];
+      const queryFn = () => new Promise<string>((resolve) => answers.push(resolve));
+      const found = vi.fn(async () => []);
+      const people = (role: "admin" | "member") => [
+        { id: uid(30), handle: "mina", displayName: "미나", role },
+      ];
+      const observed = [
+        new QueryObserver(queryClient, { queryKey: qk.agents, queryFn, staleTime: 60_000 }),
+        new QueryObserver(queryClient, { queryKey: qk.discoverOf("runner"), queryFn: found }),
+      ].map((o) => o.subscribe(() => {}));
+      const list = () => queryClient.getQueryData(qk.agents);
+      try {
+        expect(answers).toHaveLength(1);
+        fake.serverEmit("people.changed", { people: people(from) });
+        expect(answers).toHaveLength(1);
+
+        // 첫 받기 중 — 옛 역할의 응답이 뒤늦게 와도 남지 않는다
+        fake.serverEmit("people.changed", { people: people(to) });
+        expect(answers).toHaveLength(2);
+        answers[0]?.(from);
+        answers[1]?.(to);
+        await vi.waitFor(() => expect(list()).toBe(to));
+        await vi.waitFor(() => expect(queryClient.getQueryData<{ role?: string }>(qk.me)?.role).toBe(to));
+
+        // 받아 둔 목록 — 새 목록이 올 때까지 옛 목록을 비우지 않는다(열린 화면이 사라지지 않게)
+        fake.serverEmit("people.changed", { people: people(from) });
+        expect(answers).toHaveLength(3);
+        expect(list()).toBe(to);
+        answers[2]?.(from);
+        await vi.waitFor(() => expect(list()).toBe(from));
+        expect(found).toHaveBeenCalledTimes(1);
+      } finally {
+        for (const unsubscribe of observed) unsubscribe();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("setup.status: [setup, status] 를 통째로 바꾸고 남은 Gateway 의 토큰 목록만 다시 받게 낡은 것으로 둔다", () => {
     const { fake, queryClient } = setup();

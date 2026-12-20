@@ -135,4 +135,22 @@ describe("사람·에이전트·서브세션 목록 — 글 줄이 설 때마다
       await waitFor(() => expect(calls(list.path)).toBe(1));
     },
   );
+
+  it("뜬 때는 받은 때와 같은 시계로 잰다 — performance.timeOrigin 이 어긋나도 사본만 낡은 것으로 본다", async () => {
+    vi.resetModules();
+    const skewed = vi.spyOn(performance, "timeOrigin", "get");
+    try {
+      const { ROW_LIST_STALE_MS, rowListStaleTime } = await import("./queries");
+      const loaded = Date.now();
+      const staleTime = (dataUpdatedAt: number) => rowListStaleTime({ state: { dataUpdatedAt } });
+      for (const skew of [-3_600_000, 3_600_000]) {
+        skewed.mockReturnValue(loaded + skew);
+        expect(staleTime(loaded - 10_000)).toBe(0);
+        expect(staleTime(loaded + 10_000)).toBe(ROW_LIST_STALE_MS);
+      }
+    } finally {
+      skewed.mockRestore();
+      vi.resetModules();
+    }
+  });
 });

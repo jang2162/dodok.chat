@@ -13,7 +13,7 @@ import {
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiRequestError, api, NetworkError } from "@/api/http";
-import { type AdapterStatusResponse, type MeResponse, meQuery, qk } from "@/api/queries";
+import { type AdapterStatusResponse, type MeResponse, meQuery, qk, refetchLatest } from "@/api/queries";
 import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";
 import { useApprovalStore } from "@/features/approvals/approvalStore";
 import { canDecideApproval } from "@/features/approvals/decider";
@@ -468,6 +468,9 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
         void qc.fetchQuery({ ...meQuery, staleTime: 0 }).catch(() => undefined);
         // DM 허용은 역할을 본다 — 강등되면 `admins` 에이전트와의 DM 이 읽기 전용이 된다(에이전트 DM 계획 Review Focus 3)
         void invalidateDms(qc);
+        // 서버는 지시·러너 시작값을 admin 이상에게만 싣는다 — 옛 역할로 받은 목록이면 있는 지시가 빈칸으로 보인다. exact: 찾기 목록은
+        // 빼고(adapter.status 와 같은 까닭)
+        refetchLatest(qc, { queryKey: qk.agents, exact: true });
       }
     },
     // 어댑터마다 따로 온다(러너 계획 판정 P7) — 연결 점·배너가 보는 캐시는 OpenClaw 의 것만, 러너 줄은 운영 화면 캐시에.

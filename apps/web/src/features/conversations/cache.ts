@@ -1,6 +1,6 @@
 import type { Conversation, ConversationList, Message, RunState, SessionLayoutView } from "@dodok/shared";
 import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
-import { qk } from "@/api/queries";
+import { qk, refetchLatest } from "@/api/queries";
 
 /** 세션 목록 칸의 캐시 모양 — 쪽 묶음. 쪽 매개변수는 서버 커서(첫 쪽은 undefined) */
 export type ConversationPages = InfiniteData<ConversationList, string | undefined>;
@@ -47,6 +47,12 @@ export const subsessionKeys = {
   all: ["subsessions"] as const,
 };
 
+/**
+ * 자식 목록을 받는 상한(`useSubsessions`) — 한 번에 여는 대상은 10개라 보통 한 쪽에 든다. 끝없이 따라가지 않게. 이만큼 든 목록은 서버보다
+ * 모자랄 수 있다
+ */
+export const SUBSESSION_LIST_MAX = 200;
+
 /** 서브세션 목록의 순서 — 연 순서(앵커 글의 대상 줄과 같다) */
 export function byOpened(a: Conversation, b: Conversation): number {
   return Date.parse(a.createdAt) - Date.parse(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -69,15 +75,9 @@ function editSubsessions(
   }
 }
 
-/** 마침 받는 중이던 자식 목록은 방금 온 변화 전의 응답일 수 있다 — 늦게 와 덮지 않게 새로 받는다 */
-function reloadArriving(qc: QueryClient, queryKey: QueryKey): void {
-  const arriving = { queryKey, fetchStatus: "fetching" } as const;
-  for (const query of qc.getQueryCache().findAll(arriving)) {
-    // 첫 받기는 아직 값이 없어 무효화만으로는 새로 받지 않는다 — 먼저 그만둔다
-    if (query.state.data === undefined) void qc.cancelQueries({ queryKey: query.queryKey, exact: true });
-    void qc.invalidateQueries({ queryKey: query.queryKey, exact: true });
-  }
-}
+/** 마침 받는 중이던 자식 목록만 새로 받는다 — 방금 온 변화 전의 응답이 늦게 와 덮지 않게 */
+const reloadArriving = (qc: QueryClient, queryKey: QueryKey): void =>
+  refetchLatest(qc, { queryKey, fetchStatus: "fetching" });
 
 /** 자식 목록에서 그 세션만 고치는 변경 — 없으면 그대로 */
 const editChild =
@@ -180,14 +180,23 @@ export function forgetConversations(qc: QueryClient, channelId: string, ids: rea
  */
 export function applyConversation(qc: QueryClient, conversation: Conversation): void {
   qc.setQueryData(qk.conversation(conversation.id), conversation);
-  // 자식 수가 받아 둔 자식 목록과 다르면 다시 받는다 — 목록에서 지운 서브세션은 부모의 수로만 알려 온다
+  // 자식 수가 받아 둔 자식 목록과 다르면 다시 받는다 — 목록에서 지운 서브세션은 부모의 수로만 알려 온다. 상한까지만 견준다: 넘친 목록은
+  // 다시 받아도 늘 모자란다
   const children = subsessionKeys.of(conversation.channelId, conversation.id);
-  const known = qc.getQueryData<Conversation[]>(children)?.length;
-  if (known !== undefined && known !== (conversation.subsessionCount ?? 0))
+  const count = qc.getQueryData<Conversation[]>(children)?.length;
+  const upToMax = (n: number) => Math.min(n, SUBSESSION_LIST_MAX);
+  if (count !== undefined && upToMax(count) !== upToMax(conversation.subsessionCount ?? 0))
     void qc.invalidateQueries({ queryKey: children, exact: true });
   // 서브세션은 최상위 목록에 들지 않는다(서버 목록도 최상위만) — 받아 둔 부모의 자식 목록만 고친다. 받은 적 없으면 펼칠 때 받는다
   if (conversation.subsession) {
     const siblings = subsessionKeys.of(conversation.channelId, conversation.subsession.parentConversationId);
+    const known = qc.getQueryData<Conversation[]>(siblings);
+    // 목록에 없는 닫힌 서브세션은 목록에서 지운 것일 수 있다(지운 뒤에도 이름은 바뀐다) — 이벤트로는 알 수 없어 넣지 않고 서버에 묻는다.
+    // 상한을 채운 목록은 물어도 답이 같아 그대로 둔다
+    if (known && conversation.subsession.state === "closed" && !known.some((c) => c.id === conversation.id)) {
+      if (known.length < SUBSESSION_LIST_MAX) refetchLatest(qc, { queryKey: siblings, exact: true });
+      return;
+    }
     editSubsessions(qc, siblings, (list) =>
       list.some((c) => c.id === conversation.id)
         ? list.map((c) => (c.id === conversation.id ? conversation : c))

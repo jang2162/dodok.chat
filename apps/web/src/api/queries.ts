@@ -17,6 +17,7 @@ import {
 import {
   notifyManager,
   type QueryClient,
+  type QueryFilters,
   queryOptions,
   useQuery,
   useQueryClient,
@@ -289,9 +290,25 @@ export const useMembers = (channelId: string, { enabled = true }: { enabled?: bo
  * 러너 프로젝트 이름·폐기한 러너 토큰)다 — 그것은 이 시간이 지난 뒤 새로 서는 줄이 다시 받는다
  */
 export const ROW_LIST_STALE_MS = 60_000;
+/**
+ * 이 화면이 뜬 때 — `dataUpdatedAt` 과 같은 시계(`Date.now`)로 잰다. `performance.timeOrigin` 은 다른 시계라 둘이 어긋날 수 있다.
+ * 사본 복원(pwa/persist)이 이 모듈을 import 하므로 복원보다 늘 먼저 정해진다
+ */
+const LOADED_AT = Date.now();
 /** 이 화면이 뜨기 전에 받은 값(오프라인 사본)은 늘 낡았다 — 닫혀 있던 사이의 변화는 wire 가 알리지 않는다 */
 export const rowListStaleTime = (query: { state: { dataUpdatedAt: number } }) =>
-  query.state.dataUpdatedAt < performance.timeOrigin ? 0 : ROW_LIST_STALE_MS;
+  query.state.dataUpdatedAt < LOADED_AT ? 0 : ROW_LIST_STALE_MS;
+/**
+ * 목록을 새로 받는다 — 마침 받는 중이던 것은 방금 안 변화 전의 응답일 수 있어 버린다. 첫 받기는 아직 값이 없어 무효화만으로는 새로 받지
+ * 않으므로 먼저 그만둔다
+ */
+export function refetchLatest(qc: QueryClient, filters: QueryFilters): void {
+  for (const { queryKey, state } of qc.getQueryCache().findAll(filters)) {
+    if (state.data === undefined && state.fetchStatus === "fetching")
+      void qc.cancelQueries({ queryKey, exact: true });
+    void qc.invalidateQueries({ queryKey, exact: true });
+  }
+}
 export const useAgents = () =>
   useQuery({
     queryKey: qk.agents,
