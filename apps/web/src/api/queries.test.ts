@@ -1,5 +1,9 @@
-import { describe, expect, it } from "vitest";
-import { openclawAdapterStatus, qk } from "./queries";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook, waitFor } from "@testing-library/react";
+import { createElement, type ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createQueryClient } from "@/app/queryClient";
+import { openclawAdapterStatus, qk, useAgents, usePeople } from "./queries";
 
 const CAPS = { agentsList: true, configSet: true };
 const G1 = {
@@ -49,4 +53,77 @@ describe("qk 무효화용 앞머리", () => {
     // 세션 목록 첫 쪽(`conversations`)은 다른 앞머리다 — 세션 하나 무효화에 끌려가지 않는다
     expect(startsWith(qk.conversations("ch", "open"), qk.conversationAll)).toBe(false);
   });
+});
+
+describe("사람·에이전트 목록 — 글 줄이 설 때마다 다시 받지 않는다", () => {
+  const LISTS = [
+    { name: "people", useList: usePeople, key: qk.people, path: "/api/v1/people" },
+    { name: "agents", useList: useAgents, key: qk.agents, path: "/api/v1/agents" },
+  ] as const;
+  const fetchMock = vi.fn<typeof fetch>();
+  const calls = (path: string) => fetchMock.mock.calls.filter((c) => String(c[0]) === path).length;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ people: [], agents: [] }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+  });
+
+  /** 가상 목록의 줄 하나처럼 훅을 세운다 — 줄이 화면을 벗어나면 `unmount` */
+  const mountRow = (qc: QueryClient, useList: () => unknown) =>
+    renderHook(() => useList(), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client: qc }, children),
+    });
+  /** 첫 줄을 세워 목록을 받아 둔다 */
+  async function loaded(list: (typeof LISTS)[number]) {
+    const qc = createQueryClient(() => {});
+    const row = mountRow(qc, list.useList);
+    await waitFor(() => expect(qc.getQueryState(list.key)?.status).toBe("success"));
+    expect(calls(list.path)).toBe(1);
+    return { qc, row };
+  }
+
+  it.each(LISTS)(
+    "$name: 60초 안에 다시 선 줄은 요청하지 않고, 지난 뒤에 선 줄은 다시 받는다",
+    async (list) => {
+      const { qc, row } = await loaded(list);
+      row.unmount();
+
+      vi.setSystemTime(Date.now() + 59_000);
+      mountRow(qc, list.useList).unmount();
+      mountRow(qc, list.useList).unmount();
+      expect(calls(list.path)).toBe(1);
+
+      // wire 가 알리지 않는 변화(프로젝트 이름 등)가 끝내 남지 않게 — 무한이 아니다
+      vi.setSystemTime(Date.now() + 2_000);
+      mountRow(qc, list.useList);
+      await waitFor(() => expect(calls(list.path)).toBe(2));
+    },
+  );
+
+  it.each(LISTS)("$name: 60초 안이라도 무효화하면 곧바로 다시 받는다", async (list) => {
+    const { qc } = await loaded(list);
+    void qc.invalidateQueries({ queryKey: list.key, exact: true });
+    await waitFor(() => expect(calls(list.path)).toBe(2));
+  });
+
+  it.each(LISTS)(
+    "$name: 이 화면이 뜨기 전에 받은 값(오프라인 사본)은 방금 것이라도 다시 받는다",
+    async (list) => {
+      const qc = createQueryClient(() => {});
+      // 새로 고침 10초 전에 받은 사본 — 닫혀 있던 사이의 변화는 wire 가 알리지 않는다
+      qc.setQueryData(list.key, [], { updatedAt: performance.timeOrigin - 10_000 });
+      vi.setSystemTime(performance.timeOrigin + 1_000);
+      mountRow(qc, list.useList);
+      await waitFor(() => expect(calls(list.path)).toBe(1));
+    },
+  );
 });

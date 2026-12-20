@@ -1193,6 +1193,35 @@ describe("캐시 패치", () => {
     expect(queryClient.getQueryData(qk.people)).toEqual(people);
   });
 
+  it("people.changed: 받는 중이던 목록의 옛 응답이 늦게 와도 덮지 않는다 — 다시 받는다", async () => {
+    const { fake, queryClient } = setup();
+    const person = (displayName: string) => ({
+      id: uid(30),
+      handle: "mina",
+      displayName,
+      role: "member" as const,
+    });
+    let respondOld: (people: unknown) => void = () => {};
+    const queryFn = vi
+      .fn<() => Promise<unknown>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (respondOld = resolve)))
+      .mockResolvedValue([person("새 이름")]);
+    const unsubscribe = new QueryObserver(queryClient, { queryKey: qk.people, queryFn }).subscribe(() => {});
+    try {
+      fake.serverEmit("people.changed", { people: [person("새 이름")] });
+      respondOld([person("옛 이름")]);
+      await vi.waitFor(() => expect(queryClient.getQueryState(qk.people)?.fetchStatus).toBe("idle"));
+      expect(queryClient.getQueryData(qk.people)).toEqual([person("새 이름")]);
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      // 받는 중이 아니면 다시 받지 않는다 — 이벤트가 전체 목록을 싣고 온다
+      fake.serverEmit("people.changed", { people: [person("또 새 이름")] });
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("people.changed: 멤버 표·대기 초대는 다시 받게 낡은 것으로 둔다(다른 관리자의 가입·역할·비활성화)", () => {
     const { fake, queryClient } = setup();
     queryClient.setQueryData(qk.teamMembers, []);

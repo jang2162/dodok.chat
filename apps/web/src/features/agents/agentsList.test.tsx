@@ -227,8 +227,9 @@ describe("에이전트 상세", () => {
     });
     const qc = renderPage(undefined, "owner", agentPath(agent));
     expect(await (await inDetail()).findByText("@dev")).toBeInTheDocument();
-    // 화면에 다시 들어온다 — 같은 캐시로 새로 붙어 다시 불러온다(staleTime 0)
+    // 화면을 떠난 사이 목록이 낡았다(wire agents.changed) — 다시 들어오면 같은 캐시로 새로 붙어 다시 불러온다
     cleanup();
+    void qc.invalidateQueries({ queryKey: qk.agents, exact: true });
     renderPage(qc, "owner", agentPath(agent));
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("권한이 없습니다", { id: "forbidden" }));
     expect(server.count("GET", "/api/v1/agents")).toBe(2);

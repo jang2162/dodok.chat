@@ -451,6 +451,12 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      */
     "people.changed": ({ people }) => {
       qc.setQueryData(qk.people, people);
+      // 마침 받는 중이던 목록은 이 변화 전의 응답일 수 있다 — 늦게 와 위 값을 덮지 않게 새로 받는다
+      void qc.invalidateQueries({
+        queryKey: qk.people,
+        exact: true,
+        predicate: (q) => q.state.fetchStatus === "fetching",
+      });
       void qc.invalidateQueries({ queryKey: qk.team });
       const me = qc.getQueryData<MeResponse>(qk.me);
       const mine = me && people.find((p) => p.id === me.user.id);
@@ -570,6 +576,8 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       // 에이전트 줄·멘션 후보의 Gateway 이름은 adapter.status 처리기만 고친다 — 재연결은 그 처리를 거치지 않아 끊긴 사이
       // 이름 바꾸기·지우기를 놓친다(재리뷰 N2). exact: [agents] 아래 찾기 목록까지 다시 부르면 지운 Gateway 가 404 다
       void qc.invalidateQueries({ queryKey: qk.agents, exact: true });
+      // 사람 목록은 people.changed 로만 고친다 — 끊긴 사이의 이름·아바타·역할·비활성화를 메운다
+      void qc.invalidateQueries({ queryKey: qk.people, exact: true });
       void qc.invalidateQueries({ queryKey: qk.opsStatus });
       void qc.invalidateQueries({ queryKey: qk.opsEventsAll });
       // 연결 페이지의 설정 상태(Gateway·러너가 붙었는가)도 끊긴 사이 바뀌었을 수 있다 — 떠 있을 때만 다시 받는다

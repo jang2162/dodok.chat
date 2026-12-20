@@ -384,6 +384,22 @@ describe("프로젝트 줄", () => {
     expect(server.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ label: "도독" }]);
   });
 
+  it("이름을 바꾸면 에이전트 목록도 다시 받는다 — DM 머리의 프로젝트 이름이 거기 있고 wire 는 알리지 않는다", async () => {
+    stub({ projects: [projectOf(1, { label: "dodok" })] });
+    const agentsCalls = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === "/api/v1/agents").length;
+    renderRunnersPage();
+    const row = await within(await card("러너-1")).findByRole("listitem", { name: /^dodok \(/ });
+    await waitFor(() => expect(agentsCalls()).toBe(1));
+    await choose(row, "이름 바꾸기");
+    const input = within(row).getByRole("textbox", { name: /^dodok \(.+\) 새 이름$/ });
+    await userEvent.clear(input);
+    await userEvent.type(input, "도독");
+    expect(agentsCalls()).toBe(1);
+    await userEvent.click(within(row).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(agentsCalls()).toBe(2));
+  });
+
   it("보관 — 확인을 거치고, 이미 있는 에이전트는 남는다고 알린다. 줄은 「보관한 프로젝트」로, 초점은 「프로젝트 추가」로", async () => {
     stub({ projects: [projectOf(1, { label: "dodok", agentCount: 2 })] });
     renderRunnersPage();

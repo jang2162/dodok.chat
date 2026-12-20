@@ -129,6 +129,7 @@ it("받은 작성 중: 다른 사람은 people 로 푼 핸들로, 여럿이면 �
 
 it("5초가 지나면 1초 안에 사라진다(다시 그리기 타이머)", () => {
   render(<TypingIndicator conversationId={CH} />, { wrapper });
+  const idle = vi.getTimerCount(); // 표시기의 것이 아닌 타이머 — 사람 목록 쿼리의 낡음 타이머
   note("user", MIA.id);
   act(() => vi.advanceTimersByTime(3_000));
   note("user", JO.id);
@@ -138,7 +139,7 @@ it("5초가 지나면 1초 안에 사라진다(다시 그리기 타이머)", () 
   expect(screen.getByText("@jo 작성 중…")).toBeInTheDocument();
   act(() => vi.advanceTimersByTime(3_000)); // jo 만료
   expect(screen.queryByText(/작성 중/)).not.toBeInTheDocument();
-  expect(vi.getTimerCount()).toBe(0); // 보일 것이 없으면 타이머도 멈춘다
+  expect(vi.getTimerCount()).toBe(idle); // 보일 것이 없으면 표시기의 타이머도 멈춘다
 });
 
 it("사람만 보인다 — 에이전트 typing(목록에 있는 에이전트라도)과 people 에 없는 사람은 건너뛴다", () => {
