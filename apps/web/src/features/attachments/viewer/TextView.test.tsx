@@ -114,6 +114,8 @@ test.each([["markdown" as const], ["text" as const]])("빈 글(%s)", (kind) => {
 test.each([
   ["깊은 중첩", `${">".repeat(500)} a`, "a.md", "slow"],
   ["줄이 너무 많은 코드", "1\n".repeat(12_000), "a.json", "slow"],
+  ["공백뿐", " \n\n ", "a.md", "blank"],
+  ["링크 정의만", "[a]: https://x.test", "a.md", "blank"],
 ])("%s 은 꾸미지 않는 편이 낫다고 알리고, raw 면 글자 그대로다", (_, text, name, why) => {
   const onPlain = vi.fn();
   const kind = name === "a.md" ? ("markdown" as const) : ("text" as const);
@@ -123,6 +125,15 @@ test.each([
   expect(container.querySelector("pre")?.textContent).toBe(text);
   expect(onPlain).toHaveBeenCalledTimes(1);
 });
+
+test.each([["---"], ["-"], ["|a|\n|-|"], ["```\n```"], ["글"]])(
+  "보이는 것이 있으면 꾸민 채로 둔다 — %j",
+  (text) => {
+    const onPlain = vi.fn();
+    renderWithClient(view(text, { onPlain }));
+    expect(onPlain).not.toHaveBeenCalled();
+  },
+);
 
 test("풀 수 없는 해시 링크도 앱 주소를 바꾸지 않고 오류를 내지 않는다", () => {
   const thrown = vi.fn((e: ErrorEvent) => e.preventDefault());

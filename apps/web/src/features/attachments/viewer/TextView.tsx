@@ -1,4 +1,4 @@
-import { type ReactElement, useCallback, useRef } from "react";
+import { type ReactElement, useCallback, useLayoutEffect, useRef } from "react";
 import { resolveLanguage } from "@/features/messages/codeHighlight";
 import { InFile, MarkdownView, OnPlain } from "@/features/messages/MarkdownView";
 import { extensionOf } from "./kind";
@@ -14,8 +14,8 @@ function fenced(text: string, language: string): string {
   return `${fence}${language}\n${text}\n${fence}`;
 }
 
-/** 꾸미지 않고 글자 그대로 둔 까닭 — 화면을 멈출 글 */
-export type PlainReason = "slow";
+/** 꾸미지 않고 글자 그대로 둔 까닭 — 화면을 멈출 글, 꾸미면 아무것도 안 보이는 글 */
+export type PlainReason = "slow" | "blank";
 
 /**
  * 첨부한 글 — 마크다운은 메시지처럼, 칠할 줄 아는 코드는 코드 블록으로, 나머지와 큰 글은 글자 그대로. HTML·SVG 는 코드일 뿐이다.
@@ -35,16 +35,22 @@ export function TextView({
   /** 꾸미지 않는 편이 나은 글이다 */
   onPlain?: (why: PlainReason) => void;
 }): ReactElement {
+  const rendered = useRef<HTMLDivElement>(null);
   const latest = useRef(onPlain);
   latest.current = onPlain;
   const tooHeavy = useCallback(() => latest.current?.("slow"), []);
+  useLayoutEffect(() => {
+    const root = rendered.current;
+    // 공백이나 링크 정의만 있는 글. 글자가 없어도 선과 목록의 점, 표·코드의 틀은 보인다
+    if (root && !root.textContent.trim() && !root.querySelector("hr, li, th, pre")) latest.current?.("blank");
+  }, [text, raw]);
   if (!text) return <p className="p-4 text-sm text-muted-foreground">빈 파일입니다</p>;
   const extension = extensionOf(name);
   const language = kind === "text" ? resolveLanguage(SIMILAR[extension] ?? extension) : undefined;
   if (rich && kind === "markdown" && !raw)
     return (
       // 메시지 본문의 폭 상한(styles.css)을 함께 쓴다. data-file-view 는 각주 링크가 대상을 찾는 범위다
-      <div data-file-view data-slot="message-body" className="p-4">
+      <div ref={rendered} data-file-view data-slot="message-body" className="p-4">
         <InFile.Provider value>
           <OnPlain.Provider value={tooHeavy}>
             <MarkdownView markdown={text} />
@@ -54,7 +60,7 @@ export function TextView({
     );
   if (rich && language && !raw)
     return (
-      <div data-file-view className="px-4 [&_pre]:[overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap">
+      <div data-file-view className="p-4 [&_pre]:[overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap">
         <OnPlain.Provider value={tooHeavy}>
           <MarkdownView markdown={fenced(text, language)} />
         </OnPlain.Provider>

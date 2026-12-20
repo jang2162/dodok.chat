@@ -177,6 +177,13 @@ describe("꾸미지 못하는 글과 그리다 난 예외", () => {
     expect(screen.getByRole("button", { name: "원문" })).toBeInTheDocument();
   });
 
+  test("꾸미면 아무것도 안 보이는 글은 까닭 없이 글자 그대로", async () => {
+    render(show(source({ ...md, load: () => ok("[a]: https://x.test") })));
+    expect(await screen.findByText("[a]: https://x.test", { selector: "pre" })).toBeInTheDocument();
+    expect(screen.queryByText(SLOW)).toBeNull();
+    expect(screen.queryByRole("button", { name: "원문" })).toBeNull();
+  });
+
   test("글을 꾸미다 던지면 글자 그대로 — 머리와 초점은 산다", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     render(show(source({ ...md, load: () => ok(THROWS) })));
