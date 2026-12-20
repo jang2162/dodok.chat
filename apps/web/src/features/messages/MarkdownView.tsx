@@ -1,8 +1,15 @@
-import { type ReactNode, createContext, memo, useContext } from "react";
+import { type ReactNode, createContext, memo, useContext, useLayoutEffect, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
-import { type Components, defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
+import {
+  type Components,
+  defaultRehypePlugins,
+  defaultRemarkPlugins,
+  parseMarkdownIntoBlocks,
+  Streamdown,
+} from "streamdown";
 import { codeHighlighter } from "./codeHighlight";
+import { isRiskyToSplit, PLAIN_HREF, remarkGuard, wholeText } from "./markdownGuard";
 import { MENTION_HREF_PREFIX } from "./mentionMarkdown";
 import { MentionChip } from "./MentionChip";
 import { MermaidBlock } from "./MermaidBlock";
@@ -46,8 +53,8 @@ function rehypeDropRelative() {
 const REHYPE_FILE = [defaultRehypePlugins.sanitize, rehypeDropRelative, defaultRehypePlugins.harden].filter(
   (p): p is NonNullable<typeof p> => p !== undefined,
 );
-/** Streamdown 기본(gfm·코드 메타) 뒤에 단일 개행 → 줄바꿈 */
-const REMARK = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks];
+/** Streamdown 기본(gfm·코드 메타) 뒤에 단일 개행 → 줄바꿈, 그리고 무거운 글 거르기 */
+const REMARK = [...Object.values(defaultRemarkPlugins), remarkSoftBreaks, remarkGuard];
 /**
  * 한국어 강조(`**"인용"**은`)를 살린다 — CommonMark 의 좌우 플랭킹 규칙은 한글을 「구두점도 공백도 아닌 글자」로 보아
  * 닫는 `**` 뒤에 조사가 붙으면 강조를 풀어 버린다. remark-cjk-friendly 는 gfm 앞에, 취소선·자동 링크 보정은 gfm 뒤에
@@ -72,6 +79,27 @@ const InLink = createContext(false);
 
 /** 첨부한 파일의 글인가 */
 export const InFile = createContext(false);
+
+/** 꾸미지 않고 글자 그대로 두었을 때 부른다 — 첨부 파일 창만 준다(메시지에는 알리지 않는다) */
+export const OnPlain = createContext<(() => void) | undefined>(undefined);
+
+/** 멘션 토큰이 바뀐 링크(mentionsToMarkdown) */
+const MENTION_LINK = new RegExp(`(\\[@[^[\\]\\n]{0,100}\\]\\(${MENTION_HREF_PREFIX}[au]-[^)]+\\))`);
+const MENTION_TARGET = new RegExp(`\\(${MENTION_HREF_PREFIX}([au])-([^)]+)\\)$`);
+
+/** 꾸미지 않은 글(remarkGuard) — 멘션만 칩으로 둔다 */
+function PlainText({ text }: { text: string }) {
+  const onPlain = useContext(OnPlain);
+  useLayoutEffect(() => onPlain?.(), [onPlain]);
+  return (
+    <span className="whitespace-pre-wrap">
+      {text.split(MENTION_LINK).map((part, i) => {
+        const target = i % 2 ? MENTION_TARGET.exec(part) : null;
+        return target ? <MentionChip key={i} kind={target[1] as "a" | "u"} id={target[2]!} /> : part;
+      })}
+    </span>
+  );
+}
 
 /**
  * 마크다운 이미지는 불러오지 않는다(추적 픽셀·프라이버시. 첨부·이미지는 Phase 2 — web-t7 리뷰 m12). 대신 새 탭으로
@@ -120,6 +148,7 @@ function HashLink({ href, children }: { href: string; children: ReactNode }) {
 
 const COMPONENTS: Components = {
   a: ({ href, children }) => {
+    if (href === PLAIN_HREF) return <PlainText text={String(children)} />;
     if (href?.startsWith(MENTION_HREF_PREFIX)) {
       return (
         <MentionChip
@@ -142,6 +171,7 @@ const COMPONENTS: Components = {
  * 마크다운 한 덩어리 — 메시지 본문과 첨부한 마크다운 파일이 같이 쓴다. Streamdown 으로만 그린다.
  * 링크는 새 탭, 이미지는 불러오지 않고 링크로만, 단일 개행은 줄바꿈.
  * `streaming` 은 태스크 8 버블(미완성 마크다운 보정), 확정 메시지는 static.
+ * 화면을 멈출 글은 꾸미지 않고 글자 그대로 둔다(markdownGuard.ts).
  * `caret` 이면 Streamdown 이 마지막 블록 끝에 커서 글자를 붙인다(코드·표가 마지막이면 스스로 끈다) — 한 줄을 더 차지하지 않는다
  */
 export const MarkdownView = memo(function MarkdownView({
@@ -154,6 +184,7 @@ export const MarkdownView = memo(function MarkdownView({
   caret?: boolean;
 }) {
   const inFile = useContext(InFile);
+  const risky = useMemo(() => streaming && isRiskyToSplit(markdown), [streaming, markdown]);
   return (
     <Streamdown
       className={cn(
@@ -163,6 +194,8 @@ export const MarkdownView = memo(function MarkdownView({
           "[&>*:last-child]:after:text-muted-foreground motion-safe:[&>*:last-child]:after:animate-pulse",
       )}
       mode={streaming ? "streaming" : "static"}
+      parseIncompleteMarkdown={!risky}
+      parseMarkdownIntoBlocksFn={streaming && !risky ? parseMarkdownIntoBlocks : wholeText}
       {...(caret ? { caret: "block" as const, isAnimating: true } : {})}
       remarkPlugins={REMARK}
       rehypePlugins={inFile ? REHYPE_FILE : REHYPE}
