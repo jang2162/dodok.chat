@@ -981,6 +981,13 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **사람이 확인할 것** — ① 실제 iPhone·안드로이드에서 쪽이 많은 PDF 를 끝까지 내리고 300% 로 키울 때 앱이 다시 뜨지 않는지 ② 데스크톱 앱(macOS·Windows·Linux 웹뷰)에서 PDF·마크다운이 그려지고 「내려받기」가 되는지 ③ 실제 iPhone 에서 쪽 크기가 섞인 PDF 를 손가락으로 튕겨 내릴 때 관성 스크롤이 중간에 끊기지 않는지.
 - **새 글이 쌓인 뒤 창을 닫고 이어서 Tab 을 누르면 화면이 그 글로 올라간다** — 닫은 뒤 초점이 화면 밖의 연 단추에 있어서다. 끝에 있던 사람은 끝을 잃는다(사진 크게 보기로 쟀다 — 세 엔진 × 1440·390px). 초점이 이어지는 쪽을 골랐다 — 초점을 놓으면 Tab 이 화면 맨 앞부터 다시 돈다.
 
+**AG-UI 1.0 과 견줘 본 것(2026-12-21)** — 내부 `RunEvent` 가 따르는 AG-UI(위 「에이전트 이벤트 표준」)의 1.0 명세(`https://github.com/ag-ui-protocol/ag-ui` 의 `docs/spec/1.0/`)와 견줘, 가져올 만한데 아직 하지 않은 것. 서브에이전트 이벤트는 서브에이전트 보기 스펙(`docs/superpowers/specs/2026-12-21-subagent-view-design.md`)이 맞췄다.
+
+- **구조화된 진행 위젯(`ACTIVITY_SNAPSHOT`·`ACTIVITY_DELTA`)이 없다** — AG-UI 는 대화 글이 아닌 진행 상황(체크리스트·검색 진행)을 메시지 흐름 속 자기 자리를 지키는 위젯으로 보내고, 바뀐 부분만 JSON Patch 로 고친다. 지금 Claude Code 의 할 일 목록(`TodoWrite`)은 활동의 도구 줄 날것으로만 보인다. 고칠 길: 러너가 `TodoWrite` 를 활동 위젯 이벤트로 바꾸고, 웹이 답 버블 안에 체크리스트로 그린다.
+- **도구 결과의 이미지·문서가 `[image]` 글자로 바뀐다** — 러너 `toolResultText`(`packages/claude-runner/src/drivers/claude/stream-map.ts`)가 글이 아닌 조각을 `[<type>]` 로 쓴다. AG-UI 1.0 은 `TOOL_CALL_RESULT.content` 에 글 대신 이미지·문서 조각 목록을 담을 수 있다. 고칠 길: 결과 조각을 그대로 싣고 웹이 썸네일로 보인다 — 크기 상한·저장 방식(첨부로 올릴지)·경로 가림을 먼저 정한다.
+- **토큰 사용량이 모델 하나·합계만이다** — `RunUsage`(`packages/shared/src/domain/index.ts`)는 모델 하나의 입력·출력 합계라, 서브에이전트가 다른 모델로 돌면 비용 표시가 어긋나고 캐시 읽기·쓰기·추론 토큰 세부를 버린다(캐시를 입력 합계에 넣는 규칙은 이미 AG-UI 와 같다). AG-UI 1.0 은 모델마다 한 항목(`TokenUsage`)이고 `cachedInputTokens`·`cacheWriteInputTokens`·`reasoningTokens` 를 합계의 일부로 따로 적는다. 고칠 길: 서브에이전트 보기와 함께 모델별 항목으로 넓힌다.
+- **가져오지 않기로 한 것** — 중단과 재개(interrupt/resume — 승인이 필요하면 실행을 끝내고 다음 실행이 답을 싣는다. dodok 은 실행 안에서 승인 카드로 묻고 프로세스가 기다리는 쪽이 살아 있는 에이전트에 맞다), 청크 이벤트·protobuf·메시지 스냅숏·암호화된 추론값(쓸 곳이 없다). 중지는 `RUN_ABORTED` 가 AG-UI 의 cancelled 결과와 같은 뜻이다. 바깥 AG-UI 클라이언트에 창구를 열 때만 걸리는 것: dodok 의 `STATE_SNAPSHOT` 은 실행 상태인데 AG-UI 에서는 에이전트 공유 상태 문서다.
+
 **실물 확인**
 
 - **봇 도구를 실물로 본 것은 런 0회 하네스(이 브랜치로 빌드한 러너 tgz — 판 0.9.0 그대로 + 설치본 2.1.330 + 가짜 Messages API + 스크래치 가짜 HTTP MCP, `docs/guides/live-smoke.md` 합격 기준 17)다 — 모델 런 0회.** `appMcp: "all"` 에서 `mcp__hxmcp__hx_echo` 가 CLI 요청의 지연 도구 목록에, `"off"` 에서 「no longer available」, 러너·서버 로그에 헤더 값 0.
