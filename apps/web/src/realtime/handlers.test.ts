@@ -1193,6 +1193,9 @@ describe("런 이벤트", () => {
     it("입장 재생 중에 resync 가 오면 처음부터 새로 받는다 — 늦은 옛 응답이 가운데를 비우지 않는다", async () => {
       const { fake, subscriptions } = setup();
       fake.onAck("channel.subscribe", () => subscribed([runState()]));
+      // 앞 연결에서 재생을 못 마쳐 가운데가 빈 채 남은 글 — 가진 것 뒤만 받으면 메워지지 않는다
+      useRunStore.getState().applyState(runState());
+      useRunStore.getState().applyEvent(textDelta(2, "2"));
       const { answers, calls } = pendingRest();
       const entering = subscriptions.enter(CH);
       await vi.waitFor(() => expect(answers).toHaveLength(1));

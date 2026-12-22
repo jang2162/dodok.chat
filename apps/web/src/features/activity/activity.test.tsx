@@ -892,6 +892,8 @@ describe("서브에이전트를 띄운 도구 줄(서브에이전트 보기 스�
     failing = true;
     await act(() => queryClient.invalidateQueries({ queryKey: qk.runEvents(RUN), exact: true }));
     expect(queryClient.getQueryState(qk.runEvents(RUN))?.status).toBe("error");
+    // 화면은 쿼리의 바뀐 상태를 다음 틱에 그린다
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(within(aside).getByRole("button", { name: "서브에이전트 · Explore 자세히" })).toBeInTheDocument();
     expect(within(aside).queryByText("활동 기록을 불러오지 못했습니다.")).toBeNull();
   });
