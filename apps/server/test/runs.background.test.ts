@@ -645,5 +645,45 @@ describe("러너 백그라운드 작업 — 서버", () => {
         expect(storedOf(run.id)).toHaveLength(before);
       }
     });
+
+    it("다시 붙은 뒤 목록에 나온 런은 판정 직전에 목록이 비어도 닫지 않는다 — 진짜 끝을 받는다", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      const other = (await originRun(ctx)).run;
+      const sub = openSubagent(run.id);
+      const lost = openSubagent(other.id);
+      const t = task(run.id, { kind: "subagent", subagentRunId: sub });
+      ctx.runner.tasks(run.sessionKey, [t]);
+      await poll(() => ctx.updates.length > 0, "tasks.updated");
+      ctx.runner.disconnect();
+      await poll(() => ctx.updates.at(-1)?.runnerConnected === false, "끊김 표시");
+      await ctx.runner.reconnect();
+      ctx.runner.tasks(run.sessionKey, [t]);
+      await poll(() => ctx.updates.at(-1)?.runnerConnected === true, "다시 붙음 표시");
+      ctx.runner.tasks(run.sessionKey, []);
+      await poll(() => ctx.updates.at(-1)?.tasks.length === 0, "목록이 빈다");
+      await poll(() => !isOpen(other.id, lost), "판정이 돌았다");
+      ctx.runner.subagentEvents({
+        sessionKey: run.sessionKey,
+        originRunId: run.id,
+        events: [{ type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: sub }],
+      });
+      await poll(() => !isOpen(run.id, sub), "서브에이전트 끝");
+      expect(storedOf(run.id).at(-1)).toMatchObject({ type: "SUBAGENT_FINISHED", subagentRunId: sub });
+    });
+
+    it("앞 연결에서 목록에 나온 런은 다음에 다시 붙은 뒤 목록에 없으면 닫는다", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      const sub = openSubagent(run.id);
+      const t = task(run.id, { kind: "subagent", subagentRunId: sub });
+      await ctx.runner.reconnect();
+      ctx.runner.tasks(run.sessionKey, [t]);
+      await poll(() => ctx.updates.at(-1)?.tasks.length === 1, "tasks.updated");
+      ctx.runner.disconnect();
+      await poll(() => ctx.updates.at(-1)?.runnerConnected === false, "끊김 표시");
+      await ctx.runner.reconnect();
+      await poll(() => !isOpen(run.id, sub), "닫힘");
+    });
   });
 });
