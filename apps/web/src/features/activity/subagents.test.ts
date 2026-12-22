@@ -177,6 +177,9 @@ describe("activeWork", () => {
     const items = activeWork([events], [task("t", { subagentType: "Explore" })]);
     expect(countWork(items)).toEqual({ subagent: 2, shell: 0, other: 0 });
     expect(items.filter((i) => i.subagentRunId === undefined)).toHaveLength(1);
+    // 새 러너도 첫 목록에는 id 와 종류가 없다 — 설명으로 짝짓는다
+    const described = [started(1, S1, { description: "조사" })];
+    expect(activeWork([described], [task("t", { description: "조사" })])).toHaveLength(1);
     // 이름이 맞지 않으면 다른 것이다
     expect(activeWork([events], [task("t", { subagentType: "Plan" })])).toHaveLength(3);
   });

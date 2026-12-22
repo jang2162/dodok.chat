@@ -140,7 +140,8 @@ export type ActiveWork = {
  * 한 대화에서 지금 도는 일. `running` 은 도는 실행마다의 이벤트, `tasks` 는 그 대화의 백그라운드 작업. 중첩 서브에이전트는 부모가 도는
  * 동안 세지 않고, 부모가 끝났는데 아직 돌면 센다(스펙 S15). 부모는 이벤트와 작업 목록 둘 다에서 안다 — 전경 중첩은 목록에 없고,
  * 끝난 실행의 이벤트는 이 탭에 없을 수 있다.
- * 같은 서브에이전트가 둘 다에 있으면 한 줄이다. 작업에 `subagentRunId` 가 없으면(옛 러너) 같은 실행에서 이름이 맞는 하나를 짝으로 본다
+ * 같은 서브에이전트가 둘 다에 있으면 한 줄이다. 작업에 `subagentRunId` 가 없으면(옛 러너, 그리고 시작한 뒤 첫 목록 — 1초쯤 뒤의 목록이
+ * 싣는다) 같은 실행에서 이름이나 설명이 맞는 하나를 짝으로 본다
  */
 export function activeWork(
   running: readonly (readonly RunEvent[])[],
@@ -166,7 +167,9 @@ export function activeWork(
   for (const { subagentRunId, runId, name, description, startedAt } of active) {
     if (listed.has(subagentRunId) || insideParent(subagentRunId)) continue;
     const twin = unnamed.findIndex(
-      (t) => t.originRunId === runId && (t.subagentType === name || t.description === name),
+      (t) =>
+        t.originRunId === runId &&
+        (t.subagentType === name || t.description === name || t.description === description),
     );
     if (twin >= 0) {
       unnamed.splice(twin, 1);
