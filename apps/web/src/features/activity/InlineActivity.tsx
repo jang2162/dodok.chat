@@ -12,6 +12,7 @@ import {
   summarizeActivity,
   toActivityRows,
 } from "./timeline";
+import { SubagentStartedLine } from "./SubagentLink";
 import { RowMarker, ToolCallRow } from "./ToolCallRow";
 import { useRunActivity } from "./useRunActivity";
 
@@ -33,6 +34,7 @@ export function InlineActivity({
   defaultOpen = false,
   onOpenChange,
   notice,
+  runId,
 }: {
   rows: readonly ActivityRow[] | undefined;
   summary: ActivitySummary | undefined;
@@ -42,6 +44,8 @@ export function InlineActivity({
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   notice?: ReactNode;
+  /** 서브에이전트 줄이 그 패널을 여는 데 쓴다 — 없으면 글자일 뿐이다 */
+  runId?: string;
 }) {
   const [own, setOwn] = useState(defaultOpen);
   const open = controlled ?? own;
@@ -91,6 +95,7 @@ export function InlineActivity({
                   <InlineRow
                     row={row}
                     live={live}
+                    runId={runId}
                     approved={row.kind === "tool" && approvedTools.has(row.toolCallId)}
                   />
                 </li>
@@ -104,7 +109,17 @@ export function InlineActivity({
 }
 
 /** 펼친 줄 하나. 도구는 활동 탭의 행을 그대로 쓰고, 나머지는 한 줄로 */
-function InlineRow({ row, live, approved }: { row: ActivityRow; live: boolean; approved: boolean }) {
+function InlineRow({
+  row,
+  live,
+  runId,
+  approved,
+}: {
+  row: ActivityRow;
+  live: boolean;
+  runId: string | undefined;
+  approved: boolean;
+}) {
   switch (row.kind) {
     case "reasoning":
       return <ReasoningLine row={row} />;
@@ -119,12 +134,7 @@ function InlineRow({ row, live, approved }: { row: ActivityRow; live: boolean; a
     case "step":
       return <p className="px-3 py-1 text-xs text-muted-foreground">{row.name}</p>;
     case "subagent":
-      return (
-        <p className="px-3 py-1 text-xs text-muted-foreground">
-          서브에이전트{row.name ? ` · ${row.name}` : ""}
-          {row.state === "error" ? ` · ${row.message ?? "실패"}` : ""}
-        </p>
-      );
+      return <SubagentStartedLine runId={runId} subagentRunId={row.subagentRunId} name={row.name} />;
     case "error":
       return <p className="px-3 py-1 text-xs break-words text-destructive">{row.message}</p>;
     case "text":
@@ -134,9 +144,9 @@ function InlineRow({ row, live, approved }: { row: ActivityRow; live: boolean; a
 
 /**
  * 추론 한 덩이 — 흐린 글, 마크다운 해석 없이 그대로(줄바꿈만 살린다). 글이 없으면(START/END 만 온 모델) 「생각 중…」.
- * 긴 추론이 버블을 밀어내지 않게 높이를 묶고 안에서 스크롤한다. 활동 탭 타임라인도 이것을 쓴다 — 줄 앞은 도구 줄과 같은 상태 원
+ * `live` 가 거짓이면 끝을 못 본 덩이도 끝난 것으로 그린다. 긴 추론이 버블을 밀어내지 않게 높이를 묶고 안에서 스크롤한다. 활동 탭 타임라인도 이것을 쓴다 — 줄 앞은 도구 줄과 같은 상태 원
  */
-export function ReasoningLine({ row }: { row: ReasoningRow }) {
+export function ReasoningLine({ row, live = true }: { row: ReasoningRow; live?: boolean }) {
   return (
     <div data-slot="reasoning-row" className="flex gap-2 px-3 py-1.5 text-muted-foreground">
       <RowMarker>
@@ -144,7 +154,11 @@ export function ReasoningLine({ row }: { row: ReasoningRow }) {
       </RowMarker>
       <div className="min-w-0 flex-1 px-1 pt-0.5">
         <p className="max-h-48 overflow-y-auto text-xs break-words whitespace-pre-wrap italic">
-          {row.text === "" ? (row.state === "running" ? "생각 중…" : "추론 내용이 없습니다.") : row.text}
+          {row.text === ""
+            ? row.state === "running" && live
+              ? "생각 중…"
+              : "추론 내용이 없습니다."
+            : row.text}
         </p>
         {row.truncated && <p className="mt-1 text-[11px]">{REASONING_TRUNCATED_NOTE}</p>}
       </div>
@@ -193,6 +207,7 @@ export function MessageActivity({ runId }: { runId: string }) {
       open={open}
       onOpenChange={setOpen}
       notice={notice}
+      runId={runId}
     />
   );
 }

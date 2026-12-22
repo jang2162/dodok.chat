@@ -1,7 +1,15 @@
 import type { BackgroundTask } from "@dodok/shared";
 import { describe, expect, it } from "vitest";
 import { RUN, runEvent, textDelta, uid } from "../../../test/fixtures";
-import { joinSubagentTools, subagentLive, subagentsOf, subagentStatus, toSubagentRows } from "./subagents";
+import {
+  activeWork,
+  countWork,
+  joinSubagentTools,
+  subagentLive,
+  subagentsOf,
+  subagentStatus,
+  toSubagentRows,
+} from "./subagents";
 import { toActivityRows } from "./timeline";
 
 const [S1, S2, S3] = [uid(401), uid(402), uid(403)];
@@ -139,5 +147,42 @@ describe("joinSubagentTools", () => {
       { kind: "subagent", subagentRunId: S1 },
       { kind: "subagent", subagentRunId: S2 },
     ]);
+  });
+});
+
+describe("activeWork", () => {
+  const task = (taskId: string, over: Partial<BackgroundTask> = {}): BackgroundTask => ({
+    taskId,
+    kind: "subagent",
+    description: "찾기",
+    startedAt: "2027-01-15T08:00:00.000Z",
+    originRunId: RUN,
+    ...over,
+  });
+
+  it("같은 서브에이전트가 실행과 작업 목록에 다 있으면 한 줄이고, 잘못 닫힌 기록이어도 작업이 있으면 남는다", () => {
+    const events = [
+      started(1, S1),
+      runEvent({ type: "SUBAGENT_ERROR", seq: 2, subagentRunId: S1, message: "x", code: "runner_restarted" }),
+    ];
+    expect(activeWork([events], [])).toEqual([]);
+    expect(activeWork([events], [task("t", { subagentRunId: S1 })])).toMatchObject([
+      { subagentRunId: S1, background: true },
+    ]);
+  });
+
+  it("subagentRunId 없는 작업은 같은 실행에서 이름이 맞는 하나와만 짝지어 두 번 세지 않는다", () => {
+    const events = [started(1, S1), started(2, S2)];
+    const items = activeWork([events], [task("t", { subagentType: "Explore" })]);
+    expect(countWork(items)).toEqual({ subagent: 2, shell: 0, other: 0 });
+    expect(items.filter((i) => i.subagentRunId === undefined)).toHaveLength(1);
+    // 이름이 맞지 않으면 다른 것이다
+    expect(activeWork([events], [task("t", { subagentType: "Plan" })])).toHaveLength(3);
+  });
+
+  it("끝난 실행이 띄운 중첩도 그 기록을 알면 세지 않는다", () => {
+    const tasks = [task("t", { subagentRunId: S2 })];
+    expect(activeWork([], tasks)).toHaveLength(1);
+    expect(activeWork([], tasks, [[started(1, S2, { parentSubagentRunId: S1 })]])).toEqual([]);
   });
 });

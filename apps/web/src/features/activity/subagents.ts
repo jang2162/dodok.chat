@@ -85,6 +85,14 @@ export function subagentStatus(
   return runActive ? "running" : "unknown";
 }
 
+export const SUBAGENT_STATUS_LABEL: Record<SubagentStatus, string> = {
+  running: "진행 중",
+  finished: "완료",
+  stopped: "중지됨",
+  failed: "실패",
+  unknown: "끝났는지 알 수 없음",
+};
+
 /** 결과가 오지 않은 도구·끝나지 않은 생각을 도는 중으로 그릴까 — 상한에 닿은 뒤의 결과는 오지 않는다 */
 export const subagentLive = (status: SubagentStatus, truncated: boolean): boolean =>
   status === "running" && !truncated;
@@ -115,4 +123,81 @@ export function joinSubagentTools(rows: readonly ActivityRow[]): JoinedRow[] {
     placed.add(row.key);
     return [row];
   });
+}
+
+/** 알약의 한 줄 — 백그라운드 작업이거나, 도는 실행 안의 서브에이전트를 같은 모양으로 옮긴 것 */
+export type ActiveWork = {
+  key: string;
+  runId: string;
+  /** 없으면 어느 서브에이전트인지 모른다(셸, 옛 러너의 작업) — 패널을 열 수 없다 */
+  subagentRunId?: string;
+  /** 작업 목록에 있는가 — 「종료」는 여기에만 */
+  background: boolean;
+  task: BackgroundTask;
+};
+
+/**
+ * 한 대화에서 지금 도는 일. `running` 은 도는 실행마다의 이벤트, `tasks` 는 그 대화의 백그라운드 작업, `origins` 는 그 작업을 띄운
+ * 실행들의 알려진 이벤트. 최상위 서브에이전트만 센다(스펙 S15) — 중첩인지는 이벤트로만 알 수 있다.
+ * 같은 서브에이전트가 둘 다에 있으면 한 줄이다. 작업에 `subagentRunId` 가 없으면(옛 러너) 같은 실행에서 이름이 맞는 하나를 짝으로 본다
+ */
+export function activeWork(
+  running: readonly (readonly RunEvent[])[],
+  tasks: readonly BackgroundTask[],
+  origins: readonly (readonly RunEvent[])[] = [],
+): ActiveWork[] {
+  const nested = new Set<string>();
+  for (const events of [...running, ...origins])
+    for (const e of events)
+      if (e.type === "SUBAGENT_STARTED" && e.parentSubagentRunId !== undefined) nested.add(e.subagentRunId);
+
+  const listed = new Set(tasks.flatMap((t) => t.subagentRunId ?? []));
+  const unnamed = tasks.filter((t) => t.kind === "subagent" && t.subagentRunId === undefined);
+  const items: ActiveWork[] = [];
+  for (const events of running)
+    for (const info of subagentsOf(events)) {
+      const { subagentRunId, runId, name, description, startedAt } = info;
+      if (nested.has(subagentRunId) || listed.has(subagentRunId)) continue;
+      if (subagentStatus(info, { runActive: true, tasks }) !== "running") continue;
+      const twin = unnamed.findIndex(
+        (t) => t.originRunId === runId && (t.subagentType === name || t.description === name),
+      );
+      if (twin >= 0) {
+        unnamed.splice(twin, 1);
+        continue;
+      }
+      items.push({
+        key: subagentRunId,
+        runId,
+        subagentRunId,
+        background: false,
+        task: {
+          taskId: subagentRunId,
+          kind: "subagent",
+          description: description ?? name,
+          ...(description !== undefined && description !== name && { subagentType: name }),
+          startedAt,
+          originRunId: runId,
+        },
+      });
+    }
+  for (const task of tasks) {
+    const { subagentRunId } = task;
+    if (subagentRunId !== undefined && nested.has(subagentRunId)) continue;
+    items.push({
+      key: subagentRunId ?? task.taskId,
+      runId: task.originRunId,
+      ...(subagentRunId !== undefined && { subagentRunId }),
+      background: true,
+      task,
+    });
+  }
+  return items.sort((a, b) => Date.parse(a.task.startedAt) - Date.parse(b.task.startedAt));
+}
+
+/** 종류마다 수 */
+export function countWork(items: readonly ActiveWork[]): Record<BackgroundTask["kind"], number> {
+  const counts = { subagent: 0, shell: 0, other: 0 };
+  for (const { task } of items) counts[task.kind] += 1;
+  return counts;
 }

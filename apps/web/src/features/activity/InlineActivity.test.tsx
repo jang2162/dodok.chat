@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { useRunStore } from "@/features/runs/runStore";
-import { RUN, RUN2, runState, textDelta } from "../../../test/fixtures";
+import { RUN, RUN2, runEvent, runState, textDelta, uid } from "../../../test/fixtures";
 import { renderWithClient } from "../../../test/messages";
 import { InlineActivity, MessageActivity, REASONING_TRUNCATED_NOTE } from "./InlineActivity";
 import type { ActivityRow } from "./timeline";
@@ -296,4 +296,29 @@ describe("도구 줄의 상태 원과 글은 함께 움직인다", () => {
       screen.getByRole("button", { name: "auth/session.ts 수정 · 결과 없음 자세히" }),
     ).toBeInTheDocument();
   });
+});
+
+it("펼치면 「서브에이전트 시작됨 · <이름>」 — 안의 활동은 없고 요약 수도 그대로다", async () => {
+  const sub = uid(401);
+  act(() => {
+    useRunStore.getState().reset();
+    useRunStore.getState().applyReplay(runState({ status: "done" }), [
+      runEvent({ type: "TOOL_CALL_START", seq: 1, toolCallId: "a1", toolCallName: "Agent" }),
+      runEvent({ type: "SUBAGENT_STARTED", seq: 2, subagentRunId: sub, name: "Explore" }),
+      runEvent({
+        type: "TOOL_CALL_START",
+        seq: 3,
+        subagentRunId: sub,
+        toolCallId: "x1",
+        toolCallName: "Grep",
+      }),
+      runEvent({ type: "RUN_FINISHED", seq: 4, messageIds: [] }),
+    ]);
+  });
+  renderWithClient(<MessageActivity runId={RUN} />);
+  expect(summaryButton()).toHaveTextContent("활동 · 도구 1");
+  await userEvent.click(summaryButton());
+  const list = screen.getByRole("list", { name: "응답 활동" });
+  expect(within(list).getByText("서브에이전트 시작됨 · Explore")).toBeInTheDocument();
+  expect(list).not.toHaveTextContent("Grep");
 });

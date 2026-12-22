@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
 import { ApprovalCard } from "@/features/approvals/ApprovalCard";
@@ -770,7 +770,7 @@ it("승인을 요구한 툴 행에만 「승인」이 붙는다", async () => {
 
 it("서브에이전트 행은 상태를 글자로도 말한다", async () => {
   stubServer({
-    runs: [runOf(RUN)],
+    runs: [runOf(RUN, { status: "tool", endedAt: undefined })],
     events: [
       runEvent({ type: "SUBAGENT_STARTED", seq: 1, subagentRunId: uid(401), label: "조사" }),
       runEvent({ type: "SUBAGENT_STARTED", seq: 2, subagentRunId: uid(402), label: "정리" }),
@@ -791,6 +791,118 @@ it("서브에이전트 행은 상태를 글자로도 말한다", async () => {
   const failed = await subRow("빌드");
   expect(failed).toHaveTextContent("터졌다");
   expect(failed).toHaveTextContent("실패");
+});
+
+describe("서브에이전트를 띄운 도구 줄(서브에이전트 보기 스펙 5.1)", () => {
+  const S = uid(401);
+  const inner = (seq: number, over: Record<string, unknown> = {}) =>
+    runEvent({
+      type: "TOOL_CALL_START",
+      seq,
+      subagentRunId: S,
+      toolCallId: `x${seq}`,
+      toolCallName: "Grep",
+      ...over,
+    });
+  const EVENTS = [
+    runEvent({ type: "TOOL_CALL_START", seq: 1, toolCallId: "a1", toolCallName: "Agent" }),
+    runEvent({ type: "TOOL_CALL_ARGS", seq: 2, toolCallId: "a1", delta: '{"prompt":"찾아라"}' }),
+    runEvent({
+      type: "SUBAGENT_STARTED",
+      seq: 3,
+      subagentRunId: S,
+      name: "Explore",
+      description: "파일 찾기",
+      parentToolCallId: "a1",
+      background: true,
+    }),
+    inner(4),
+  ];
+  const subRow = (aside: HTMLElement) => aside.querySelector<HTMLElement>('[data-slot="subagent-row"]');
+
+  it("한 줄로 합쳐지고, 누르면 안의 활동이 들여 쌓인다 — 실행이 끝난 뒤 이어 온 것도", async () => {
+    stubServer({ runs: [runOf(RUN)], events: EVENTS });
+    renderRoute(`/c/${CH}/s/${CH}/activity`);
+    const aside = await panel();
+    const toggle = await within(aside).findByRole("button", { name: "서브에이전트 · Explore 자세히" });
+    const list = within(aside).getByRole("list", { name: "활동 기록" });
+    expect(list.children).toHaveLength(1);
+    expect(list).not.toHaveTextContent("Agent");
+    expect(list).not.toHaveTextContent("Grep");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const nested = within(aside).getByRole("list", { name: "서브에이전트 · Explore 활동" });
+    expect(nested).toHaveTextContent("Grep");
+    // 도구의 인자·결과는 안에서 편다
+    expect(within(aside).getByRole("button", { name: "Agent 자세히" })).toBeInTheDocument();
+    expect(within(aside).getByRole("link", { name: "패널로 열기" })).toHaveAttribute(
+      "href",
+      `/c/${CH}/s/${CH}/sa/${RUN}/${S}`,
+    );
+    act(() => fake.serverEmit("run.event", { event: inner(5, { toolCallName: "Bash" }) }));
+    expect(nested).toHaveTextContent("Bash");
+    expect(useRunStore.getState().runs).toEqual({});
+  });
+
+  it("끝난 실행의 끝나지 않은 서브에이전트는 작업 목록에 있을 때만 도는 중이다", async () => {
+    stubServer({ runs: [runOf(RUN)], events: EVENTS });
+    renderRoute(`/c/${CH}/s/${CH}/activity`);
+    const aside = await panel();
+    await userEvent.click(
+      await within(aside).findByRole("button", { name: "서브에이전트 · Explore 자세히" }),
+    );
+    expect(subRow(aside)).toHaveTextContent("끝났는지 알 수 없음");
+    expect(within(aside).queryByRole("img", { name: "실행 중" })).toBeNull();
+    act(() =>
+      useBackgroundTaskStore.getState().apply(CH, {
+        conversationId: CH,
+        runnerConnected: true,
+        tasks: [
+          {
+            taskId: "t",
+            kind: "subagent",
+            description: "파일 찾기",
+            startedAt: new Date().toISOString(),
+            originRunId: RUN,
+            subagentRunId: S,
+          },
+        ],
+      }),
+    );
+    expect(subRow(aside)).toHaveAttribute("data-status", "running");
+    expect(within(aside).getByRole("img", { name: "실행 중" })).toBeInTheDocument();
+  });
+
+  it("타임라인 줄에서 연 패널을 닫으면 그 줄은 이미 없으니 헤더의 「채널 설정」으로", async () => {
+    stubServer({ runs: [runOf(RUN)], events: EVENTS });
+    renderRoute(`/c/${CH}/s/${CH}/activity`);
+    const aside = await panel();
+    await userEvent.click(
+      await within(aside).findByRole("button", { name: "서브에이전트 · Explore 자세히" }),
+    );
+    await userEvent.click(within(aside).getByRole("link", { name: "패널로 열기" }));
+    await userEvent.click(await screen.findByRole("link", { name: "서브에이전트 닫기" }));
+    expect(
+      within(screen.getByTestId("channel-header")).getByRole("link", { name: "채널 설정" }),
+    ).toHaveFocus();
+  });
+});
+
+it("`?run=` 이면 거르기를 풀고 그 실행 카드를 펼쳐 보인 뒤 주소에서 지운다", async () => {
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  try {
+    stubServer({ runs: [runOf(RUN2, { createdAt: "2027-01-15T08:10:00.000Z" }), runOf(RUN)] });
+    const { router } = renderRoute(`/c/${CH}/s/${CH}/activity?run=${RUN}`);
+    const aside = await panel();
+    await waitFor(() => expect(openRuns(aside)).toEqual([RUN]));
+    await waitFor(() => expect(router.state.location.searchStr).toBe(""));
+    expect(scrollIntoView.mock.contexts).toEqual([card(aside, RUN)]);
+  } finally {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  }
 });
 
 it("도구를 안 쓴 런의 빈 타임라인은 진행 중과 끝남을 다르게 말한다", async () => {

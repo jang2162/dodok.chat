@@ -227,7 +227,13 @@ export function RunCard({
       />
       {expanded ? (
         <div id={bodyId} className="pb-1">
-          <RunTimeline key={run.id} runId={run.id} running={running} approval={approval} />
+          <RunTimeline
+            key={run.id}
+            runId={run.id}
+            running={running}
+            approval={approval}
+            tasks={background.tasks}
+          />
         </div>
       ) : (
         !running && <CollapsedSummary runId={run.id} />
