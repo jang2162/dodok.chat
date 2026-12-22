@@ -725,6 +725,32 @@ describe("orchestrator", () => {
       t.orch.stop();
     });
 
+    it("답 메시지를 지운 런에 이어 붙은 글·생각 조각은 저장만 하고 팬아웃하지 않는다", async () => {
+      const { t, run, event, sub } = await running();
+      event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      const reply = createAgentMessage(t.db, t.bus, {
+        conversationId: t.conversationId,
+        agentId: t.agentId,
+        runId: run.id,
+        externalId: "deleted",
+        bodyMd: "답",
+      });
+      await t.orch.abort(run.id);
+      t.db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, reply.id)).run();
+      const last = storedOf(t, run.id).at(-1)?.seq ?? 0;
+      t.events.length = 0;
+      const head = { runId: run.id, subagentRunId: sub };
+      t.orch.appendLateSubagentEvents(t.runOf(run.id), [
+        { type: "TEXT_MESSAGE_START", ...head, messageId: "s", role: "assistant" },
+        { type: "TEXT_MESSAGE_CONTENT", ...head, messageId: "s", delta: "비밀" },
+        { type: "REASONING_MESSAGE_CONTENT", ...head, messageId: "r", delta: "비밀" },
+        { type: "TEXT_MESSAGE_END", ...head, messageId: "s" },
+      ]);
+      expect(storedOf(t, run.id).filter((e) => e.seq > last)).toHaveLength(4);
+      expect(t.events.map((e) => e.type)).toEqual(["TEXT_MESSAGE_START", "TEXT_MESSAGE_END"]);
+      t.orch.stop();
+    });
+
     it("상한에 닿은 서브에이전트는 안 이벤트를 버리고 끝은 받는다", async () => {
       const { t, run, event, sub } = await running();
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });

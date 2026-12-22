@@ -1,7 +1,8 @@
 import { RunEvent, type RunEventBody } from "@dodok/shared";
+import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { runEvents } from "../src/db/schema.sqlite";
+import { messages, runEvents } from "../src/db/schema.sqlite";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
 import {
   appendRunEvent,
@@ -65,6 +66,45 @@ describe("runs store", () => {
     expect(openSubagents(db, run.id)).toEqual(new Set([a]));
     expect(countSubagentEvents(db, run.id, a)).toBe(2);
     expect(countSubagentEvents(db, run.id, uuid())).toBe(0);
+  });
+
+  it("listRunEvents 는 attributed 를 줄 때만 소속 붙은 이벤트를 싣고, 아니면 SUBAGENT_STARTED 에 label 을 채운다", () => {
+    const { db, bus, newRun, conversationId, agentId } = setup();
+    const run = newRun();
+    const runId = run.id;
+    const sub = uuid();
+    const add = (event: RunEventBody) => appendRunEvent(db, runId, event, new Date());
+    add({ type: "SUBAGENT_STARTED", runId, subagentRunId: sub, name: "Explore" });
+    add({ type: "TEXT_MESSAGE_START", runId, messageId: "s", role: "assistant", subagentRunId: sub });
+    add({ type: "TEXT_MESSAGE_CONTENT", runId, messageId: "s", delta: "안의 글", subagentRunId: sub });
+    add({ type: "REASONING_MESSAGE_CONTENT", runId, messageId: "r", delta: "안의 생각", subagentRunId: sub });
+    add({ type: "TEXT_MESSAGE_CONTENT", runId, messageId: "m", delta: "본 답" });
+    add({ type: "SUBAGENT_FINISHED", runId, subagentRunId: sub });
+
+    const plain = listRunEvents(db, runId, 0);
+    expect(plain.map((e) => [e.seq, e.type])).toEqual([
+      [1, "SUBAGENT_STARTED"],
+      [5, "TEXT_MESSAGE_CONTENT"],
+      [6, "SUBAGENT_FINISHED"],
+    ]);
+    expect(plain[0]).toMatchObject({ name: "Explore", label: "Explore" });
+    expect(listRunEvents(db, runId, 2).map((e) => e.seq)).toEqual([5, 6]);
+
+    const all = listRunEvents(db, runId, 0, { attributed: true });
+    expect(all.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(all[0]).not.toHaveProperty("label");
+    expect(all[2]).toMatchObject({ delta: "안의 글", subagentRunId: sub });
+
+    // 답 메시지를 지우면 서브에이전트의 글·생각 본문도 걷힌다 — 줄의 시작은 남는다
+    const reply = createAgentMessage(db, bus, {
+      conversationId,
+      agentId,
+      runId,
+      externalId: "o1",
+      bodyMd: "본 답",
+    });
+    db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, reply.id)).run();
+    expect(listRunEvents(db, runId, 0, { attributed: true }).map((e) => e.seq)).toEqual([1, 2, 6]);
   });
 
   it("listRunsWithOpenSubagents 는 그 연결의 끝난 런 중 기간 안의 것만 준다", () => {

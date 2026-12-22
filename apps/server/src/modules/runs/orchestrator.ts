@@ -10,6 +10,7 @@ import {
   type OutboundMessage,
   parseDodokSessionKey,
   type Run,
+  type RunEvent,
   RUNNER_PROGRAM_NAME,
   RunnerCeilingItem,
   RUNNER_BOT_MCP_UPDATE_MESSAGE,
@@ -451,14 +452,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   // ── 이벤트 쓰기 ─────────────────────────────────────────────
 
-  function emitEvents(channelId: string, events: ReturnType<typeof store.appendRunEvent>[]): void {
+  function emitEvents(channelId: string, events: RunEvent[]): void {
     for (const event of events) bus.emit("run.event", { event, channelId });
   }
 
-  function writeEvents(channelId: string, runId: string, bodies: RunEventBody[]): void {
+  function storeEvents(runId: string, bodies: RunEventBody[]): RunEvent[] {
     const ts = now();
-    const events = db.transaction((tx) => bodies.map((b) => store.appendRunEvent(tx, runId, b, ts)));
-    emitEvents(channelId, events);
+    return db.transaction((tx) => bodies.map((b) => store.appendRunEvent(tx, runId, b, ts)));
+  }
+
+  function writeEvents(channelId: string, runId: string, bodies: RunEventBody[]): void {
+    emitEvents(channelId, storeEvents(runId, bodies));
   }
 
   /** appendLateSubagentEvents 의 받는 규칙 — 앞 이벤트가 연 것·닫은 것을 뒤 이벤트가 본다 */
@@ -1800,7 +1804,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           { runId: run.id, dropped: bodies.length - accepted.length },
           "late subagent events dropped",
         );
-      if (accepted.length > 0) writeEvents(run.channelId, run.id, accepted);
+      if (accepted.length === 0) return;
+      const events = storeEvents(run.id, accepted);
+      emitEvents(run.channelId, store.withoutDeletedBody(db, run.id, events));
     },
 
     async abort(runId) {
