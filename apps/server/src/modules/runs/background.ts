@@ -339,13 +339,13 @@ export function createBackgroundService(deps: {
         endedSince: new Date(now().getTime() - SUBAGENT_LOST_LOOKBACK_MS),
         createdBefore: attachedAt,
       })
-      .filter((run) => !alive.has(run.id));
+      .filter(({ run }) => !alive.has(run.id));
     if (lost.length === 0) return;
     logger.info({ connectionId, runs: lost.length }, "open subagents lost after runner attach");
-    for (const run of lost)
+    for (const { run, open } of lost)
       deps.orchestrator.appendLateSubagentEvents(
         run,
-        [...store.openSubagents(db, run.id)].map((subagentRunId) => ({
+        [...open].map((subagentRunId) => ({
           type: "SUBAGENT_ERROR" as const,
           runId: run.id,
           subagentRunId,

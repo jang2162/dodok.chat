@@ -311,19 +311,26 @@ export function hasRunEvent(db: DbOrTx, runId: string, type: RunEvent["type"]): 
 const SUBAGENT_LIFECYCLE = ["SUBAGENT_STARTED", "SUBAGENT_FINISHED", "SUBAGENT_ERROR"] as const;
 const subagentRunIdSql = sql<string | null>`json_extract(${runEvents.payload}, '$.subagentRunId')`;
 
-/** 그 런에서 시작했고 아직 끝나지 않은 서브에이전트(시작한 차례) */
-export function openSubagents(db: DbOrTx, runId: string): Set<string> {
+/**
+ * 그 런에서 시작했고 아직 끝나지 않은 서브에이전트(시작한 차례). exceptLegacy 면 시작에 label 이 실린 것(옛 러너의 기록)을 뺀다 —
+ * 옛 러너는 런이 끝난 뒤의 끝을 알리지 않아, 잘 끝난 것도 기록에는 열려 있다
+ */
+export function openSubagents(db: DbOrTx, runId: string, opts: { exceptLegacy?: boolean } = {}): Set<string> {
   const rows = db
-    .select({ type: runEvents.type, id: subagentRunIdSql })
+    .select({
+      type: runEvents.type,
+      id: subagentRunIdSql,
+      label: sql<string | null>`json_extract(${runEvents.payload}, '$.label')`,
+    })
     .from(runEvents)
     .where(and(eq(runEvents.runId, runId), inArray(runEvents.type, [...SUBAGENT_LIFECYCLE])))
     .orderBy(asc(runEvents.seq))
     .all();
   const open = new Set<string>();
-  for (const { type, id } of rows) {
+  for (const { type, id, label } of rows) {
     if (id === null) continue;
-    if (type === "SUBAGENT_STARTED") open.add(id);
-    else open.delete(id);
+    if (type !== "SUBAGENT_STARTED") open.delete(id);
+    else if (!opts.exceptLegacy || label === null) open.add(id);
   }
   return open;
 }
@@ -339,12 +346,15 @@ export function countSubagentEvents(db: DbOrTx, runId: string, subagentRunId: st
   );
 }
 
-/** 그 연결이 맡은 끝난 런 중 열린 서브에이전트가 남은 것 — endedSince 뒤에 끝났고 createdBefore 전에 만든 런만 본다 */
+/**
+ * 그 연결이 맡은 끝난 런 중 열린 서브에이전트(옛 러너의 기록은 빼고)가 남은 것 — endedSince 뒤에 끝났고 createdBefore 전에 만든 런만
+ * 본다. open 은 그 런의 그런 서브에이전트
+ */
 export function listRunsWithOpenSubagents(
   db: DbOrTx,
   connectionId: string,
   range: { endedSince: Date; createdBefore: Date },
-): Run[] {
+): Array<{ run: Run; open: Set<string> }> {
   return db
     .selectDistinct({ run: runs })
     .from(runs)
@@ -358,8 +368,8 @@ export function listRunsWithOpenSubagents(
       ),
     )
     .all()
-    .filter(({ run }) => openSubagents(db, run.id).size > 0)
-    .map(({ run }) => rowToRun(run));
+    .map(({ run }) => ({ run: rowToRun(run), open: openSubagents(db, run.id, { exceptLegacy: true }) }))
+    .filter(({ open }) => open.size > 0);
 }
 
 export function listOpenRuns(db: DbOrTx): Run[] {

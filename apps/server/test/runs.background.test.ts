@@ -479,10 +479,16 @@ describe("러너 백그라운드 작업 — 서버", () => {
   });
 
   describe("서브에이전트 활동(서브에이전트 보기 스펙 5.3)", () => {
-    /** 끝난 런의 기록에 열린 서브에이전트 하나를 남긴다 */
-    function openSubagent(runId: string): string {
+    /** 끝난 런의 기록에 열린 서브에이전트 하나를 남긴다 — label 을 주면 옛 러너의 기록 */
+    function openSubagent(runId: string, label?: string): string {
       const subagentRunId = randomUUID();
-      const event: RunEventBody = { type: "SUBAGENT_STARTED", runId, subagentRunId, name: "Explore" };
+      const event: RunEventBody = {
+        type: "SUBAGENT_STARTED",
+        runId,
+        subagentRunId,
+        name: "Explore",
+        ...(label === undefined ? {} : { label }),
+      };
       appendRunEvent(live.app.db, runId, event, new Date());
       return subagentRunId;
     }
@@ -617,6 +623,27 @@ describe("러너 백그라운드 작업 — 서버", () => {
       ctx.runner.tasks(fresh.sessionKey, [task(fresh.id, { kind: "subagent", subagentRunId: alive })]);
       await poll(() => !isOpen(old.id, lost), "옛 서브에이전트 닫힘");
       expect(isOpen(fresh.id, alive)).toBe(true);
+    });
+
+    it("옛 러너의 기록(label)은 닫지 않는다 — 옛 판으로 붙어도, 새 판으로 올려 붙어도", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      const other = (await originRun(ctx)).run;
+      const old = openSubagent(run.id, "Explore");
+      ctx.runner.tasks(run.sessionKey, [task(run.id, { kind: "subagent" })]);
+      await poll(() => ctx.updates.length > 0, "tasks.updated");
+      // 정상으로 끝났다 — 옛 러너는 목록만 비우고 끝 이벤트를 보내지 않는다
+      ctx.runner.tasks(run.sessionKey, []);
+      await poll(() => ctx.updates.at(-1)?.tasks.length === 0, "목록이 빈다");
+      const before = storedOf(run.id).length;
+      for (const capabilities of [BG_CAPABILITIES.filter((c) => c !== "subagentEvents"), BG_CAPABILITIES]) {
+        // 판정이 실제로 돌았는지는 새 기록이 닫히는 것으로 본다
+        const lost = openSubagent(other.id);
+        await ctx.runner.reconnect({ hello: { capabilities } });
+        await poll(() => !isOpen(other.id, lost), "새 기록은 닫힘");
+        expect(isOpen(run.id, old)).toBe(true);
+        expect(storedOf(run.id)).toHaveLength(before);
+      }
     });
   });
 });

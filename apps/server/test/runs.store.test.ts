@@ -110,14 +110,26 @@ describe("runs store", () => {
   it("listRunsWithOpenSubagents 는 그 연결의 끝난 런 중 기간 안의 것만 준다", () => {
     const { db, newRun } = setup();
     const at = (min: number) => new Date(Date.UTC(2026, 8, 15, 1, min));
-    const make = (over: { connectionId?: string; created?: number; ended?: number; closed?: boolean }) => {
+    const make = (over: {
+      connectionId?: string;
+      created?: number;
+      ended?: number;
+      closed?: boolean;
+      label?: string;
+    }) => {
       const run = newRun({ connectionId: over.connectionId ?? "r1", createdAt: at(over.created ?? 10) });
       if (over.ended !== undefined) updateRun(db, run.id, { status: "done", endedAt: at(over.ended) });
       const subagentRunId = uuid();
       appendRunEvent(
         db,
         run.id,
-        { type: "SUBAGENT_STARTED", runId: run.id, subagentRunId, name: "Explore" },
+        {
+          type: "SUBAGENT_STARTED",
+          runId: run.id,
+          subagentRunId,
+          name: "Explore",
+          ...(over.label === undefined ? {} : { label: over.label }),
+        },
         at(11),
       );
       if (over.closed)
@@ -128,10 +140,11 @@ describe("runs store", () => {
     make({}); // 아직 도는 런
     make({ ended: 20, connectionId: "r2" });
     make({ ended: 20, closed: true });
+    make({ ended: 20, label: "Explore" }); // 옛 러너의 기록
     make({ ended: 14 }); // 기간보다 먼저 끝났다
     make({ created: 31, ended: 32 }); // 러너가 붙은 뒤에 만든 런
     const found = listRunsWithOpenSubagents(db, "r1", { endedSince: at(15), createdBefore: at(30) });
-    expect(found.map((r) => r.id)).toEqual([hit]);
+    expect(found.map((r) => [r.run.id, r.open.size])).toEqual([[hit, 1]]);
   });
 
   it("스레드 런은 thread_root_id 를 저장하고 Run·RunState 가 싣는다", () => {
