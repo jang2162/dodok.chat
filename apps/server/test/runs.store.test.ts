@@ -79,13 +79,13 @@ describe("runs store", () => {
     add({ type: "TEXT_MESSAGE_CONTENT", runId, messageId: "s", delta: "안의 글", subagentRunId: sub });
     add({ type: "REASONING_MESSAGE_CONTENT", runId, messageId: "r", delta: "안의 생각", subagentRunId: sub });
     add({ type: "TEXT_MESSAGE_CONTENT", runId, messageId: "m", delta: "본 답" });
-    add({ type: "SUBAGENT_FINISHED", runId, subagentRunId: sub });
+    add({ type: "SUBAGENT_ERROR", runId, subagentRunId: sub, message: "안의 마지막 글", code: "failed" });
 
     const plain = listRunEvents(db, runId, 0);
     expect(plain.map((e) => [e.seq, e.type])).toEqual([
       [1, "SUBAGENT_STARTED"],
       [5, "TEXT_MESSAGE_CONTENT"],
-      [6, "SUBAGENT_FINISHED"],
+      [6, "SUBAGENT_ERROR"],
     ]);
     expect(plain[0]).toMatchObject({ name: "Explore", label: "Explore" });
     expect(listRunEvents(db, runId, 2).map((e) => e.seq)).toEqual([5, 6]);
@@ -94,8 +94,9 @@ describe("runs store", () => {
     expect(all.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(all[0]).not.toHaveProperty("label");
     expect(all[2]).toMatchObject({ delta: "안의 글", subagentRunId: sub });
+    expect(all[5]).toMatchObject({ message: "안의 마지막 글" });
 
-    // 답 메시지를 지우면 서브에이전트의 글·생각 본문도 걷힌다 — 줄의 시작은 남는다
+    // 답 메시지를 지우면 서브에이전트의 글·생각 본문과 실패 문구도 걷힌다 — 줄의 시작과 실패했다는 사실은 남는다
     const reply = createAgentMessage(db, bus, {
       conversationId,
       agentId,
@@ -104,7 +105,14 @@ describe("runs store", () => {
       bodyMd: "본 답",
     });
     db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, reply.id)).run();
-    expect(listRunEvents(db, runId, 0, { attributed: true }).map((e) => e.seq)).toEqual([1, 2, 6]);
+    for (const [opts, seqs] of [
+      [{ attributed: true }, [1, 2, 6]],
+      [{}, [1, 6]],
+    ] as const) {
+      const cleared = listRunEvents(db, runId, 0, opts);
+      expect(cleared.map((e) => e.seq)).toEqual(seqs);
+      expect(cleared.at(-1)).toMatchObject({ type: "SUBAGENT_ERROR", message: "", code: "failed" });
+    }
   });
 
   it("listRunsWithOpenSubagents 는 그 연결의 끝난 런 중 기간 안의 것만 준다", () => {

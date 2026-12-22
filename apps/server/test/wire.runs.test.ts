@@ -9,13 +9,15 @@ import {
   type RunState,
   WIRE_PROTOCOL,
 } from "@dodok/shared";
+import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
+import { messages as messagesTable } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, type ChannelRecord, createChannel } from "../src/modules/channels/service";
 import { createAgentMessage } from "../src/modules/messages/service";
-import { getRun, insertRun, listOpenRuns } from "../src/modules/runs/store";
+import { appendRunEvent, getRun, insertRun, listOpenRuns } from "../src/modules/runs/store";
 import { bootTestApp, login } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { channelConversation, seedWorkspace, sendTarget } from "./helpers/seed";
@@ -440,6 +442,44 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     } finally {
       await plain.emitWithAck("run.abort", { runId: run.id });
     }
+  });
+
+  it("답 메시지를 지운 런의 SUBAGENT_ERROR 는 재생과 REST 모두 문구 없이 간다", async () => {
+    const socket = await connect();
+    const conversationId = channelConversation(app.db, channel.id);
+    const run = insertRun(app.db, {
+      channelId: channel.id,
+      conversationId,
+      agentId: dev.id,
+      triggerKind: "mention",
+      rootMessageId: uuid(),
+      relayDepth: 0,
+      sessionKey: `agent:dev:dodok:channel:${conversationId}`,
+      createdAt: new Date(),
+    });
+    const head = { runId: run.id, subagentRunId: uuid() };
+    const now = new Date();
+    appendRunEvent(app.db, run.id, { type: "SUBAGENT_STARTED", ...head, name: "Explore" }, now);
+    appendRunEvent(app.db, run.id, { type: "SUBAGENT_ERROR", ...head, message: "비밀", code: "failed" }, now);
+    const reply = createAgentMessage(app.db, app.bus, {
+      conversationId,
+      agentId: dev.id,
+      runId: run.id,
+      externalId: `deleted-${++n}`,
+      bodyMd: "답",
+    });
+    const messages = async () => {
+      const replay = await socket.emitWithAck("run.events.replay", { runId: run.id, afterSeq: 0 });
+      if (!replay.ok) throw new Error(replay.error.code);
+      const url = `/api/v1/runs/${run.id}/events?subagents=1`;
+      const res = await app.fastify.inject({ method: "GET", url, headers });
+      return [replay.data.events, res.json().events as RunEvent[]].map((events) =>
+        events.flatMap((e) => (e.type === "SUBAGENT_ERROR" ? [[e.message, e.code]] : [])),
+      );
+    };
+    expect(await messages()).toEqual([[["비밀", "failed"]], [["비밀", "failed"]]]);
+    app.db.update(messagesTable).set({ deletedAt: now }).where(eq(messagesTable.id, reply.id)).run();
+    expect(await messages()).toEqual([[["", "failed"]], [["", "failed"]]]);
   });
 
   it("REST GET /channels/:id/runs · /runs/:id · /runs/:id/events — 최근 순·limit·afterSeq·워크스페이스 경계", async () => {

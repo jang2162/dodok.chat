@@ -248,7 +248,8 @@ export function appendRunEvent(db: DbOrTx, runId: string, event: RunEventBody, n
  * 런 이벤트 재생(REST GET /runs/:id/events·wire run.events.replay 가 함께 지난다). 그 런이 낸 글 중 하나라도 지워졌으면 텍스트·추론
  * 본문을 싣지 않는다 — 지운 글의 본문이 활동 재생으로 남아 보이면 안 된다(메시지 수정·삭제 스펙 3 반목표). 스트리밍 줄(messageId)은
  * 저장된 글과 1:1 이 아니어서(OpenClaw 는 런 하나가 한 줄로 여러 글을 낸다) 어느 줄이 지운 글인지 가를 수 없다 — 그 런의 본문을
- * 통째로 거른다. 남은 글의 본문은 채널의 글로 그대로 보인다. 조각(…_CONTENT)은 빼고 통째 갈아 끼우기는 빈 글로, 줄의 시작·끝은 남긴다.
+ * 통째로 거른다. 남은 글의 본문은 채널의 글로 그대로 보인다. 조각(…_CONTENT)은 빼고 통째 갈아 끼우기와 서브에이전트 실패 문구는 빈
+ * 글로, 줄의 시작·끝은 남긴다.
  * attributed 가 참이 아니면 소속 칸을 모르는 클라이언트 몫이다 — 서브에이전트 안 활동을 빼고 옛 label 을 채운다(서브에이전트 보기 스펙 S17)
  */
 export function listRunEvents(
@@ -293,6 +294,8 @@ function runHasDeletedMessage(db: DbOrTx, runId: string): boolean {
 function withoutBody(event: RunEvent): RunEvent[] {
   if (event.type === "TEXT_MESSAGE_CONTENT" || event.type === "REASONING_MESSAGE_CONTENT") return [];
   if (event.type === "TEXT_MESSAGE_REPLACE") return [{ ...event, text: "" }];
+  // 러너는 서브에이전트의 마지막 글을 실패 문구로 싣기도 한다 — 실패했다는 사실과 code 만 남긴다
+  if (event.type === "SUBAGENT_ERROR") return [{ ...event, message: "" }];
   return [event];
 }
 

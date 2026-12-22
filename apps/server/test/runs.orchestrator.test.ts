@@ -745,9 +745,15 @@ describe("orchestrator", () => {
         { type: "TEXT_MESSAGE_CONTENT", ...head, messageId: "s", delta: "비밀" },
         { type: "REASONING_MESSAGE_CONTENT", ...head, messageId: "r", delta: "비밀" },
         { type: "TEXT_MESSAGE_END", ...head, messageId: "s" },
+        { type: "SUBAGENT_ERROR", ...head, message: "비밀", code: "failed" },
       ]);
-      expect(storedOf(t, run.id).filter((e) => e.seq > last)).toHaveLength(4);
-      expect(t.events.map((e) => e.type)).toEqual(["TEXT_MESSAGE_START", "TEXT_MESSAGE_END"]);
+      expect(storedOf(t, run.id).filter((e) => e.seq > last)).toHaveLength(5);
+      expect(t.events.map((e) => e.type)).toEqual([
+        "TEXT_MESSAGE_START",
+        "TEXT_MESSAGE_END",
+        "SUBAGENT_ERROR",
+      ]);
+      expect(t.events.at(-1)).toMatchObject({ message: "", code: "failed" });
       t.orch.stop();
     });
 
