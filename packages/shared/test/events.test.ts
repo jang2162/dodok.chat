@@ -195,7 +195,10 @@ describe("서브에이전트 소속 칸(서브에이전트 보기 스펙 S6·S13
     });
     // 둘 다 있으면 name 이 정본
     expect(RunEventBodySchema.parse({ ...old, name: "Plan" })).toMatchObject({ name: "Plan" });
-    expect(RunEventBodySchema.safeParse({ ...old, label: undefined }).success).toBe(false);
+    // 옛 러너는 종류와 설명이 모두 비면 label 도 싣지 않았다 — 하나가 막히면 그 실행의 재생 전체가 실패한다
+    const { label: _, ...bare } = old;
+    expect(RunEventBodySchema.parse(bare)).toMatchObject({ name: "subagent" });
+    expect(RunEvent.parse({ ...base, ...bare })).toMatchObject({ name: "subagent" });
   });
 
   it("수명 이벤트의 subagentRunId 는 소속이 아니다", () => {

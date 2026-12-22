@@ -113,12 +113,16 @@ const RunEventUnion = z.discriminatedUnion("type", [
   ev("CUSTOM", { name: z.string(), value: z.unknown().optional(), ...attributed }),
 ]);
 
+/** 옛 러너는 종류와 설명이 모두 비면 label 도 싣지 않았다 — 그 기록 하나가 실행의 재생 전체를 막지 않게 이 이름으로 읽는다 */
+const LEGACY_SUBAGENT_NAME = "subagent";
+
 /** 옛 SUBAGENT_STARTED(label 만 실림)를 name 으로 읽는다(S18) */
 export function readLegacySubagentName(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null) return raw;
   const e = raw as { type?: unknown; name?: unknown; label?: unknown };
-  if (e.type !== "SUBAGENT_STARTED" || e.name !== undefined || typeof e.label !== "string") return raw;
-  return { ...e, name: e.label.slice(0, SUBAGENT_NAME_MAX) };
+  if (e.type !== "SUBAGENT_STARTED" || e.name !== undefined) return raw;
+  if (e.label === undefined) return { ...e, name: LEGACY_SUBAGENT_NAME };
+  return typeof e.label === "string" ? { ...e, name: e.label.slice(0, SUBAGENT_NAME_MAX) } : raw;
 }
 
 // 변형마다 preprocess 를 걸면 discriminatedUnion 이 type 을 못 읽는다 — 유니온 바깥에 걸고 options 를 그대로 드러낸다
