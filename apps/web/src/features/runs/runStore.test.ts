@@ -294,6 +294,19 @@ describe("활동 기록(응답 안의 활동)", () => {
     expect(useRunStore.getState().activity[R1]).toMatchObject({ fromStart: true, complete: true });
   });
 
+  it("지웠다 다시 들인 런에 같은 이벤트가 또 와도 활동은 한 번만 남는다", () => {
+    const s = useRunStore.getState();
+    const tool = (seq: number) =>
+      ev({ type: "TOOL_CALL_START", seq, toolCallId: `t${seq}`, toolCallName: "Read" });
+    s.applyState(state());
+    s.applyEvent(tool(1));
+    s.applyEvent(tool(2));
+    s.remove(R1);
+    s.applyState(state());
+    for (const seq of [1, 2, 3]) s.applyEvent(tool(seq));
+    expect(useRunStore.getState().activity[R1]?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
+  });
+
   it("런을 지워도 활동 기록은 남는다 — 최근 ACTIVITY_KEEP 개까지", () => {
     const s = useRunStore.getState();
     const ids = Array.from({ length: ACTIVITY_KEEP + 2 }, (_, i) => id(1000 + i));
