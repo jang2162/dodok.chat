@@ -338,6 +338,24 @@ export function openSubagents(db: DbOrTx, runId: string, opts: { exceptLegacy?: 
   return open;
 }
 
+/** 그 런의 기록에 이 서브에이전트의 시작이 있는가 — 끝났어도 참 */
+export function hasSubagent(db: DbOrTx, runId: string, subagentRunId: string): boolean {
+  return (
+    db
+      .select({ id: runEvents.id })
+      .from(runEvents)
+      .where(
+        and(
+          eq(runEvents.runId, runId),
+          eq(runEvents.type, "SUBAGENT_STARTED"),
+          eq(subagentRunIdSql, subagentRunId),
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
 /** 그 서브에이전트의 저장된 이벤트 수 — 시작·안 활동·상한 표지까지 센다(SUBAGENT_EVENTS_MAX 와 견주는 값) */
 export function countSubagentEvents(db: DbOrTx, runId: string, subagentRunId: string): number {
   return (

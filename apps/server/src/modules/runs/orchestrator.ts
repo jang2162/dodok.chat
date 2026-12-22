@@ -468,11 +468,15 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   /** appendLateSubagentEvents 의 받는 규칙 — 앞 이벤트가 연 것·닫은 것을 뒤 이벤트가 본다 */
   function acceptLateSubagentEvents(runId: string, bodies: RunEventBody[]): RunEventBody[] {
     const open = store.openSubagents(db, runId);
+    const started = new Set<string>(); // 이 묶음에서 받은 시작 — 아직 저장 전이라 기록에 없다
     const counts = new Map<string, number>();
     const countOf = (id: string) => counts.get(id) ?? store.countSubagentEvents(db, runId, id);
     return bodies.filter((body) => {
       if (body.type === "SUBAGENT_STARTED") {
         if (body.parentSubagentRunId === undefined || !open.has(body.parentSubagentRunId)) return false;
+        // 이미 있는 id 의 시작을 받으면 끝난 서브에이전트가 다시 열린다
+        if (started.has(body.subagentRunId) || store.hasSubagent(db, runId, body.subagentRunId)) return false;
+        started.add(body.subagentRunId);
         open.add(body.subagentRunId);
         counts.set(body.subagentRunId, countOf(body.subagentRunId) + 1);
         return true;

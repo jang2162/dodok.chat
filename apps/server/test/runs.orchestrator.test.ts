@@ -725,6 +725,44 @@ describe("orchestrator", () => {
       t.orch.stop();
     });
 
+    it("appendLateSubagentEvents 는 이미 기록에 있는 id 의 시작을 버린다 — 끝난 것을 다시 열지 않는다", async () => {
+      const { t, run, event, sub } = await running();
+      const [ended, child] = [uuid(), uuid()];
+      event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      event({ type: "SUBAGENT_STARTED", subagentRunId: ended, name: "Explore", parentSubagentRunId: sub });
+      event({ type: "SUBAGENT_FINISHED", subagentRunId: ended });
+      await t.orch.abort(run.id);
+      const last = storedOf(t, run.id).at(-1)?.seq ?? 0;
+      const started = (subagentRunId: string): RunEventBody => ({
+        type: "SUBAGENT_STARTED",
+        runId: run.id,
+        subagentRunId,
+        name: "Explore",
+        parentSubagentRunId: sub,
+      });
+      const step = (subagentRunId: string): RunEventBody => ({
+        type: "STEP_STARTED",
+        runId: run.id,
+        stepName: "안",
+        subagentRunId,
+      });
+      t.orch.appendLateSubagentEvents(t.runOf(run.id), [
+        started(ended), // 끝난 것
+        step(ended),
+        started(child),
+        started(child), // 같은 묶음 안에서 두 번
+        { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: child },
+        started(child), // 같은 묶음 안에서 끝난 것
+        step(child),
+      ]);
+      const late = storedOf(t, run.id).filter((e) => e.seq > last);
+      expect(late.map((e) => [e.type, "subagentRunId" in e ? e.subagentRunId : ""])).toEqual([
+        ["SUBAGENT_STARTED", child],
+        ["SUBAGENT_FINISHED", child],
+      ]);
+      t.orch.stop();
+    });
+
     it("답 메시지를 지운 런에 이어 붙은 글·생각 조각은 저장만 하고 팬아웃하지 않는다", async () => {
       const { t, run, event, sub } = await running();
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
