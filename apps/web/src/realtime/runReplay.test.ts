@@ -125,7 +125,7 @@ describe("뒤섞인 순서에서도 글이 끝까지 맞는다", () => {
     모두: { drops: true, reconnect: true, reenter: true, restFail: 0.2 },
     "모두와 글 지움": { drops: true, reconnect: true, reenter: true, remove: true, restFail: 0.2 },
   };
-  const SEEDS = Number(process.env.REPLAY_FUZZ_SEEDS ?? 25);
+  const SEEDS = Number(process.env.REPLAY_FUZZ_SEEDS ?? 200);
 
   function random(seed: number) {
     let a = seed;
