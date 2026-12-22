@@ -121,12 +121,14 @@ function InlineRow({ row, live, approved }: { row: ActivityRow; live: boolean; a
     case "subagent":
       return (
         <p className="px-3 py-1 text-xs text-muted-foreground">
-          서브에이전트{row.label ? ` · ${row.label}` : ""}
+          서브에이전트{row.name ? ` · ${row.name}` : ""}
           {row.state === "error" ? ` · ${row.message ?? "실패"}` : ""}
         </p>
       );
     case "error":
       return <p className="px-3 py-1 text-xs break-words text-destructive">{row.message}</p>;
+    case "text":
+      return null;
   }
 }
 

@@ -883,7 +883,8 @@ it("처음엔 가장 최근 런만 펼치고, 접힌 카드는 이벤트를 부�
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
   await within(aside).findByText("Read");
-  const eventCalls = (id: string) => calls.filter((c) => c === `GET /api/v1/runs/${id}/events`).length;
+  const eventCalls = (id: string) =>
+    calls.filter((c) => c === `GET /api/v1/runs/${id}/events?subagents=1`).length;
   expect(openRuns(aside)).toEqual([RUN2]);
   expect(eventCalls(RUN2)).toBe(1);
   expect(eventCalls(RUN)).toBe(0);
@@ -1196,7 +1197,7 @@ it("런 목록은 한 번에 50개까지 받는다", async () => {
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   await within(await panel()).findByText("Read");
   expect(calls).toContain(`GET /api/v1/channels/${CH}/runs?limit=50`);
-  expect(calls).toContain(`GET /api/v1/runs/${RUN}/events`);
+  expect(calls).toContain(`GET /api/v1/runs/${RUN}/events?subagents=1`);
 });
 
 /**

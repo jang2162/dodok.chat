@@ -1,10 +1,9 @@
-import type { Approval, RunEvent } from "@dodok/shared";
+import type { Approval } from "@dodok/shared";
 import { useQuery } from "@tanstack/react-query";
 import { BotIcon, ChevronDownIcon, SquareIcon } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api } from "@/api/http";
-import { qk, useAgents } from "@/api/queries";
+import { fetchRunEvents, qk, useAgents } from "@/api/queries";
 import { ProgramBadge } from "@/features/runners/ProgramBadge";
 import { abortErrorMessage } from "@/features/runs/abortError";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
@@ -245,7 +244,7 @@ function useHeldSettings(runId: string): boolean {
   const live = useRunStore((s) => s.activity[runId]?.events.some(isHeldSettingsEvent) === true);
   const cached = useQuery({
     queryKey: qk.runEvents(runId),
-    queryFn: async () => (await api<{ events: RunEvent[] }>("GET", `/runs/${runId}/events`)).events,
+    queryFn: () => fetchRunEvents(runId),
     enabled: false,
     meta: { silent: true },
     select: (events) => events.some(isHeldSettingsEvent),
@@ -260,7 +259,7 @@ function useHeldSettings(runId: string): boolean {
 function CollapsedSummary({ runId }: { runId: string }) {
   const cached = useQuery({
     queryKey: qk.runEvents(runId),
-    queryFn: async () => (await api<{ events: RunEvent[] }>("GET", `/runs/${runId}/events`)).events,
+    queryFn: () => fetchRunEvents(runId),
     enabled: false,
     meta: { silent: true },
   });

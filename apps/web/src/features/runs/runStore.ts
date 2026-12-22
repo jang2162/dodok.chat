@@ -1,6 +1,6 @@
-import { parseDodokSessionKey, type RunEvent, type RunState } from "@dodok/shared";
+import { parseDodokSessionKey, type RunEvent, type RunState, subagentRunIdOf } from "@dodok/shared";
 import { create } from "zustand";
-import { isTimelineEvent } from "@/features/activity/timeline";
+import { isTimelineEvent, withoutText } from "@/features/activity/timeline";
 
 export const TERMINAL: ReadonlySet<RunState["status"]> = new Set(["done", "error", "aborted"]);
 
@@ -62,6 +62,8 @@ function startedThread(prev: RunView, event: RunEvent): RunView {
 /** seq 가 lastEventSeq 보다 클 때만 반영한다(재생과 실시간이 겹쳐도 한 번). 모르는 런(prev 없음)은 undefined — 입장 때 activeRuns 재생이 채운다 */
 export function reduceEvent(prev: RunView | undefined, event: RunEvent): RunView | undefined {
   if (!prev || event.seq <= prev.lastEventSeq) return prev;
+  // 서브에이전트 안의 활동은 본 답이 아니다 — seq 만 올린다(서브에이전트 보기 스펙 5.4)
+  if (subagentRunIdOf(event) !== undefined) return { ...prev, lastEventSeq: event.seq };
   if (event.type === "TEXT_MESSAGE_CONTENT")
     return { ...prev, text: prev.text + event.delta, lastEventSeq: event.seq };
   if (event.type === "TEXT_MESSAGE_REPLACE") return { ...prev, text: event.text, lastEventSeq: event.seq };
@@ -98,7 +100,9 @@ const isEndEvent = (event: RunEvent): boolean => END_TYPES.has(event.type);
 function addActivity(prev: RunActivity | undefined, event: RunEvent): RunActivity | undefined {
   const base = prev ?? { events: [], fromStart: false, complete: false };
   const ended = base.fromStart && !base.complete && isEndEvent(event);
-  const row = isTimelineEvent(event) && !base.events.some((e) => e.seq === event.seq);
+  // 거의 늘 맨 뒤에 붙는다 — 앞을 훑는 것은 지웠다 다시 들인 런뿐이다(서브에이전트가 도는 런은 이벤트가 수천 개다)
+  const appended = event.seq > (base.events.at(-1)?.seq ?? 0);
+  const row = isTimelineEvent(event) && (appended || !base.events.some((e) => e.seq === event.seq));
   if (!ended && !row) return prev;
   return {
     ...base,
@@ -123,8 +127,8 @@ type RunStore = {
   applyReplay(state: RunState, events: readonly RunEvent[]): void;
   remove(runId: string): void;
   /**
-   * 그 런이 낸 글이 지워졌다(메시지 수정·삭제 스펙 5.1) — 버블 텍스트를 비우고 활동 기록의 추론 글을 뺀다. 서버 재생(listRunEvents)이 지운 글의
-   * 런에서 텍스트·추론 글을 빼는 것과 같게 — 지우기 전에 이미 받은 스트리밍 본문이 이 탭에 남지 않게
+   * 그 런이 낸 글이 지워졌다(메시지 수정·삭제 스펙 5.1) — 버블 텍스트를 비우고 활동 기록의 글을 걷는다(`withoutText`). 서버 재생(listRunEvents)이
+   * 지운 글의 런에서 빼는 것과 같게 — 지우기 전에 이미 받은 스트리밍 본문이 이 탭에 남지 않게
    */
   forgetText(runId: string): void;
   reset(): void;
@@ -226,11 +230,9 @@ export const useRunStore = create<RunStore>()((set) => ({
       const had = s.activity[runId];
       if (!view && !had) return s;
       const runs = view && view.text !== "" ? { ...s.runs, [runId]: { ...view, text: "" } } : s.runs;
-      const events = had?.events.filter((e) => e.type !== "REASONING_MESSAGE_CONTENT");
+      const events = had && withoutText(had.events);
       const activity =
-        had && events && events.length !== had.events.length
-          ? { ...s.activity, [runId]: { ...had, events } }
-          : s.activity;
+        had && events && events !== had.events ? { ...s.activity, [runId]: { ...had, events } } : s.activity;
       return runs === s.runs && activity === s.activity ? s : { runs, activity };
     }),
   reset: () => set({ runs: {}, threads: {}, roots: {}, activity: {} }),

@@ -40,6 +40,7 @@ import {
   isDmChannel,
   isRegularChannel,
 } from "@/features/dms/queries";
+import { catchUpAllWatched, catchUpWatched } from "./runReplay";
 import {
   hasChannelGap,
   isChannelVisible,
@@ -311,6 +312,9 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       void qc.resetQueries({ queryKey: qk.runEvents(runId), exact: true });
     },
     "run.state": ({ run, resync }) => {
+      if (resync) void catchUpWatched(qc, run.id);
+      // 끝난 런의 resync 는 답 뒤에 이어진 서브에이전트 활동을 놓쳤다는 것이다 — 이미 내린 버블을 되살리지 않는다
+      if (resync && TERMINAL.has(run.status) && !useRunStore.getState().runs[run.id]) return;
       useRunStore.getState().applyState(run);
       // 끝난 실행은 상태 줄의 컨텍스트 % 를 바꾼다(세션 설정 스펙 S7) — 그 대화의 줄을 다시 받는다
       if (TERMINAL.has(run.status)) invalidateAgentSettings(qc, run.conversationId);
@@ -569,13 +573,15 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     retryAttempt = 0;
     setStatus("connected");
     // 처음 붙을 때도 — 연결 전에 들어간 채널은 enter 가 보내지 않고 기억만 한다
-    void subscriptions.resubscribeAll().catch(() => undefined);
+    const resubscribed = subscriptions.resubscribeAll().catch(() => undefined);
     // 끊긴 사이 놓친 activity 는 더해 갈 수 없다 — 통째로 다시 받는다
     void loadUnread();
 
     // 다시 붙으면 끊긴 사이 놓친 adapter.status·ops.event 를 메운다 — 서버는 접속 때 상태를 보내지 않는다(재검증 N1).
     // 떠 있는 쿼리만 다시 부른다: member 의 ops 쿼리는 관찰자가 없거나 꺼져 있어(owner 만 켠다) 요청이 나가지 않는다
     if (connectedOnce) {
+      // 채널 룸에 다시 들어간 뒤라야 받은 것과 그 뒤 실시간 사이에 틈이 없다
+      void resubscribed.then(() => catchUpAllWatched(qc));
       void qc.invalidateQueries({ queryKey: qk.adapter });
       // 에이전트 줄·멘션 후보의 Gateway 이름은 adapter.status 처리기만 고친다 — 재연결은 그 처리를 거치지 않아 끊긴 사이
       // 이름 바꾸기·지우기를 놓친다(재리뷰 N2). exact: [agents] 아래 찾기 목록까지 다시 부르면 지운 Gateway 가 404 다

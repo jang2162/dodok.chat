@@ -1,4 +1,13 @@
-import type { ApprovalDecision, ApprovalReason, RunEvent, RunState, RunStatus } from "@dodok/shared";
+import {
+  type ApprovalDecision,
+  type ApprovalReason,
+  type RunEvent,
+  type RunState,
+  type RunStatus,
+  isSubagentLifecycle,
+  SUBAGENT_TRUNCATED_EVENT,
+  subagentRunIdOf,
+} from "@dodok/shared";
 
 /**
  * 활동 타임라인의 순수 변환(설계 5.2). 런 이벤트를 화면 행으로 접고, REST 바탕과 실시간 값을 합친다.
@@ -29,9 +38,17 @@ export type StepRow = { kind: "step"; key: string; name: string; state: "started
 export type SubagentRow = {
   kind: "subagent";
   key: string;
-  label?: string;
+  subagentRunId: string;
+  /** 시작을 못 봤으면 없다 */
+  name?: string;
+  description?: string;
+  /** 이 서브에이전트를 띄운 도구 호출 — 그 도구 줄과 한 줄로 합친다(`joinSubagentTools`) */
+  parentToolCallId?: string;
+  background?: true;
+  /** 이벤트가 말하는 끝. 지금 도는지는 `subagentStatus` 가 작업 목록과 함께 정한다 */
   state: "started" | "finished" | "error";
   message?: string;
+  code?: string;
 };
 export type ApprovalRow = {
   kind: "approval";
@@ -55,7 +72,9 @@ export type ReasoningRow = {
   state: "running" | "done";
   truncated?: boolean;
 };
-export type ActivityRow = ToolRow | StepRow | SubagentRow | ApprovalRow | ErrorRow | ReasoningRow;
+/** 서브에이전트가 쓴 글 한 덩이 — 본 답의 글은 행이 되지 않는다 */
+export type TextRow = { kind: "text"; key: string; text: string };
+export type ActivityRow = ToolRow | StepRow | SubagentRow | ApprovalRow | ErrorRow | ReasoningRow | TextRow;
 
 /** 서버가 런의 추론 저장 상한에 닿았을 때 남기는 CUSTOM 이름(server orchestrator `REASONING_TRUNCATED_EVENT`) */
 export const REASONING_TRUNCATED = "reasoning_truncated";
@@ -100,11 +119,15 @@ export const isHeldSettingsEvent = (event: RunEvent): boolean =>
 
 /**
  * 이 이벤트가 활동 기록에 남는가 — `toActivityRows` 가 버릴 것을 미리 거른다. CUSTOM 은 추론 잘림 표시와 D6 설정 표시(런 카드가 읽는다 —
- * 행은 아니다)만
+ * 행은 아니다), 서브에이전트 상한 표지만. 글은 서브에이전트의 것만(블록 단위로 온다 — 본 답의 델타처럼 잦지 않다)
  */
 export const isTimelineEvent = (event: RunEvent): boolean =>
   TIMELINE_TYPES.has(event.type) ||
-  (event.type === "CUSTOM" && (event.name === REASONING_TRUNCATED || event.name === HELD_SETTINGS));
+  (event.type === "TEXT_MESSAGE_CONTENT" && subagentRunIdOf(event) !== undefined) ||
+  (event.type === "CUSTOM" &&
+    (event.name === REASONING_TRUNCATED ||
+      event.name === HELD_SETTINGS ||
+      event.name === SUBAGENT_TRUNCATED_EVENT));
 
 /** 행이 되는 것만 남긴다. 버릴 것이 없으면 받은 배열을 그대로 돌려준다 */
 export function keepTimelineEvents(events: readonly RunEvent[]): readonly RunEvent[] {
@@ -113,12 +136,45 @@ export function keepTimelineEvents(events: readonly RunEvent[]): readonly RunEve
 }
 
 /**
+ * 지운 답의 런에서 글을 걷는다 — 생각, 서브에이전트가 쓴 글, 서브에이전트 오류 문구. 서버 재생이 빼는 것과 같게.
+ * 걷을 것이 없으면 받은 배열을 그대로 돌려준다
+ */
+export function withoutText(events: readonly RunEvent[]): readonly RunEvent[] {
+  let changed = false;
+  const kept = events.flatMap((e): RunEvent[] => {
+    if (e.type === "REASONING_MESSAGE_CONTENT" || e.type === "TEXT_MESSAGE_CONTENT") {
+      changed = true;
+      return [];
+    }
+    if (e.type !== "SUBAGENT_ERROR" || e.message === "") return [e];
+    changed = true;
+    return [{ ...e, message: "" }];
+  });
+  return changed ? kept : events;
+}
+
+/**
+ * 그 주인의 이벤트인가 — `owner` 가 없으면 본 실행, 있으면 그 서브에이전트. 서브에이전트의 시작·끝은 그것을 띄운 쪽의 것이다
+ * (중첩은 부모 서브에이전트 안에만 보인다 — 서브에이전트 보기 스펙 S15)
+ */
+function ownedBy(events: readonly RunEvent[], owner: string | undefined): (e: RunEvent) => boolean {
+  const parents = new Map<string, string | undefined>();
+  for (const e of events)
+    if (e.type === "SUBAGENT_STARTED") parents.set(e.subagentRunId, e.parentSubagentRunId);
+  return (e) =>
+    e.type === "SUBAGENT_STARTED" || e.type === "SUBAGENT_FINISHED" || e.type === "SUBAGENT_ERROR"
+      ? parents.get(e.subagentRunId) === owner
+      : subagentRunIdOf(e) === owner;
+}
+
+/**
  * 런 이벤트(seq 오름차순)를 화면 행으로 접는다. 한 대상(툴 호출·단계·서브에이전트·승인)의 여러 이벤트는
  * **첫 등장 자리**의 한 행으로 모인다 — 그래서 이벤트 도착 순서에 기대지 않는다(Ruling 3).
+ * 서브에이전트 안의 활동은 들지 않는다. `subagentRunId` 를 주면 거꾸로 그 서브에이전트의 것만 접는다
  */
 export function toActivityRows(
   events: readonly RunEvent[],
-  opts: { approval?: ApprovalLookup } = {},
+  opts: { approval?: ApprovalLookup; subagentRunId?: string } = {},
 ): ActivityRow[] {
   const rows: ActivityRow[] = [];
   const tools = new Map<string, ToolRow>();
@@ -129,6 +185,8 @@ export function toActivityRows(
   /** 아직 안 닫힌 추론 — 같은 messageId 가 END 뒤에 다시 오면 새 덩이다(그 자리, 시간 순) */
   const openReasoning = new Map<string, ReasoningRow>();
   let lastReasoning: ReasoningRow | undefined;
+  const texts = new Map<string, TextRow>();
+  const owned = ownedBy(events, opts.subagentRunId);
 
   const add = <R extends ActivityRow>(row: R): R => {
     rows.push(row);
@@ -153,6 +211,7 @@ export function toActivityRows(
     const row = add<SubagentRow>({
       kind: "subagent",
       key: `subagent:${subagentRunId}`,
+      subagentRunId,
       state: "started",
     });
     subagents.set(subagentRunId, row);
@@ -183,7 +242,20 @@ export function toActivityRows(
   };
 
   for (const event of events) {
+    if (!owned(event)) continue;
     switch (event.type) {
+      case "TEXT_MESSAGE_CONTENT": {
+        // 본 답의 글은 대화가 보여 준다
+        if (opts.subagentRunId === undefined) break;
+        const found = texts.get(event.messageId);
+        if (found) found.text += event.delta;
+        else
+          texts.set(
+            event.messageId,
+            add<TextRow>({ kind: "text", key: `text:${event.seq}`, text: event.delta }),
+          );
+        break;
+      }
       case "REASONING_MESSAGE_START":
         reasoning(event.messageId, event.seq);
         break;
@@ -241,7 +313,10 @@ export function toActivityRows(
       }
       case "SUBAGENT_STARTED": {
         const row = subagent(event.subagentRunId);
-        row.label = event.name;
+        row.name = event.name;
+        if (event.description !== undefined) row.description = event.description;
+        if (event.parentToolCallId !== undefined) row.parentToolCallId = event.parentToolCallId;
+        if (event.background) row.background = true;
         break;
       }
       case "SUBAGENT_FINISHED":
@@ -251,6 +326,7 @@ export function toActivityRows(
         const row = subagent(event.subagentRunId);
         row.state = "error";
         row.message = event.message;
+        if (event.code !== undefined) row.code = event.code;
         break;
       }
       case "APPROVAL_REQUESTED": {
@@ -305,7 +381,8 @@ export type ActivitySummary = { reasoning: boolean; tools: number; durationMs?: 
 
 /**
  * 행 → 요약. 걸린 시간은 활동 이벤트(행이 되는 것)의 첫 ts ~ 마지막 ts 다 — 답 글 사이에 도구가 끼어도 활동만 잰다.
- * 아직 도는 행이 있으면(흐르는 중) 시간은 빼고, 1초가 안 되면 뺀다
+ * 아직 도는 행이 있으면(흐르는 중) 시간은 빼고, 1초가 안 되면 뺀다. 서브에이전트 안의 활동과 시작·끝은 재지 않는다 — 백그라운드
+ * 서브에이전트는 답이 끝난 뒤에도 이어진다
  */
 export function summarizeActivity(
   rows: readonly ActivityRow[],
@@ -322,6 +399,7 @@ export function summarizeActivity(
   for (const e of events) {
     // 설정 표시는 런 머리에 한 번 — 활동 시간에 넣지 않는다
     if (!isTimelineEvent(e) || isHeldSettingsEvent(e)) continue;
+    if (isSubagentLifecycle(e) || subagentRunIdOf(e) !== undefined) continue;
     const t = Date.parse(e.ts);
     if (first === undefined || t < first) first = t;
     if (last === undefined || t > last) last = t;
@@ -348,7 +426,8 @@ export function toolNameByCallId(rows: readonly ActivityRow[]): Map<string, stri
 
 /**
  * REST 바탕과 실시간 이벤트를 seq 로 합친다. 같은 seq 는 **먼저 온 쪽**(바탕)이 이긴다.
- * 보탤 것이 없으면 받은 배열을 그대로 돌려준다 — 참조가 그대로라 다시 그리지 않는다
+ * 보탤 것이 없으면 받은 배열을 그대로 돌려준다 — 참조가 그대로라 다시 그리지 않는다.
+ * 뒤에 잇기만 하면 되는 흔한 경우는 정렬하지 않는다 — 서브에이전트가 도는 런은 이벤트가 수천 개다
  */
 export function mergeRunEvents(
   base: readonly RunEvent[],
@@ -356,6 +435,8 @@ export function mergeRunEvents(
 ): readonly RunEvent[] {
   if (incoming.length === 0) return base;
   if (base.length === 0) return incoming;
+  let last = base.at(-1)?.seq ?? 0;
+  if (incoming.every((e) => e.seq > last && ((last = e.seq), true))) return [...base, ...incoming];
   const bySeq = new Map<number, RunEvent>();
   for (const e of base) bySeq.set(e.seq, e);
   for (const e of incoming) if (!bySeq.has(e.seq)) bySeq.set(e.seq, e);
@@ -452,13 +533,14 @@ export type RunSummary = { reasoning: number; tools: number; toolNames: string[]
 
 /**
  * 런의 **원본** 이벤트(REST `GET /runs/:id/events` 그대로 — 텍스트 이벤트가 있어야 답을 센다) → 요약.
- * 추론은 REASONING_MESSAGE_START, 답은 TEXT_MESSAGE_START 를 메시지 id 로 한 번씩, 도구는 toolCallId 로 한 번씩 센다
+ * 서브에이전트 안의 것은 세지 않는다. 추론은 REASONING_MESSAGE_START, 답은 TEXT_MESSAGE_START 를 메시지 id 로 한 번씩, 도구는 toolCallId 로 한 번씩 센다
  */
 export function summarizeRun(events: readonly RunEvent[]): RunSummary {
   const reasoning = new Set<string>();
   const answers = new Set<string>();
   const tools = new Map<string, string>();
   for (const e of events) {
+    if (subagentRunIdOf(e) !== undefined) continue;
     if (e.type === "REASONING_MESSAGE_START") reasoning.add(`${e.messageId}:${e.seq}`);
     else if (e.type === "TEXT_MESSAGE_START") answers.add(e.messageId);
     else if (e.type === "TOOL_CALL_START") tools.set(e.toolCallId, e.toolCallName);

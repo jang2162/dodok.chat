@@ -24,6 +24,7 @@ import {
   toActivityRows,
   toolNameByCallId,
   UNKNOWN_TOOL,
+  withoutText,
 } from "./timeline";
 
 const APPROVAL = uid(301);
@@ -130,7 +131,7 @@ describe("toActivityRows", () => {
     expect(rows.map((r) => r.kind)).toEqual(["step", "tool", "approval", "subagent", "error"]);
     expect(rows[0]).toEqual({ kind: "step", key: "step:1", name: "계획", state: "finished" });
     expect(rows[2]).toMatchObject({ kind: "approval", approvalId: APPROVAL, toolCallId: "t1" });
-    expect(rows[3]).toMatchObject({ kind: "subagent", label: "조사", state: "started" });
+    expect(rows[3]).toMatchObject({ kind: "subagent", name: "조사", state: "started" });
     expect(rows[4]).toEqual({ kind: "error", key: "error:5", message: "Gateway 끊김" });
   });
 
@@ -140,7 +141,14 @@ describe("toActivityRows", () => {
       runEvent({ type: "SUBAGENT_ERROR", seq: 2, subagentRunId: SUB, message: "실패" }),
     ]);
     expect(rows).toEqual([
-      { kind: "subagent", key: `subagent:${SUB}`, label: "조사", state: "error", message: "실패" },
+      {
+        kind: "subagent",
+        key: `subagent:${SUB}`,
+        subagentRunId: SUB,
+        name: "조사",
+        state: "error",
+        message: "실패",
+      },
     ]);
   });
 
@@ -310,6 +318,73 @@ describe("toActivityRows — 추론", () => {
     const rows = toActivityRows([held, ...tool]);
     expect(rows.map((r) => r.kind)).toEqual(["tool"]);
     expect(summarizeActivity(rows, [held, ...tool]).durationMs).toBe(2_000);
+  });
+});
+
+describe("서브에이전트 안의 활동은 본 실행의 것이 아니다(서브에이전트 보기 스펙 5.4)", () => {
+  const NESTED = uid(402);
+  const at = (s: number) => `2027-01-15T08:00:${String(s).padStart(2, "0")}.000Z`;
+  const events = [
+    runEvent({ type: "TOOL_CALL_START", seq: 1, ts: at(0), toolCallId: "a1", toolCallName: "Agent" }),
+    runEvent({ type: "SUBAGENT_STARTED", seq: 2, ts: at(0), subagentRunId: SUB, name: "Explore" }),
+    runEvent({ type: "REASONING_MESSAGE_START", seq: 3, subagentRunId: SUB, messageId: "sr" }),
+    runEvent({ type: "REASONING_MESSAGE_CONTENT", seq: 4, subagentRunId: SUB, messageId: "sr", delta: "속" }),
+    runEvent({ type: "TOOL_CALL_START", seq: 5, subagentRunId: SUB, toolCallId: "x1", toolCallName: "Grep" }),
+    runEvent({ type: "TEXT_MESSAGE_START", seq: 6, subagentRunId: SUB, messageId: "sm", role: "assistant" }),
+    runEvent({ type: "TEXT_MESSAGE_CONTENT", seq: 7, subagentRunId: SUB, messageId: "sm", delta: "속글" }),
+    runEvent({
+      type: "SUBAGENT_STARTED",
+      seq: 8,
+      subagentRunId: NESTED,
+      parentSubagentRunId: SUB,
+      name: "Plan",
+    }),
+    runEvent({ type: "SUBAGENT_FINISHED", seq: 9, subagentRunId: NESTED }),
+    runEvent({ type: "TOOL_CALL_RESULT", seq: 10, ts: at(5), toolCallId: "a1", content: "ok", ok: true }),
+    // 답이 끝난 뒤 백그라운드로 이어진 것
+    runEvent({ type: "TOOL_CALL_END", seq: 11, ts: at(50), subagentRunId: SUB, toolCallId: "x1" }),
+    runEvent({ type: "SUBAGENT_FINISHED", seq: 12, ts: at(55), subagentRunId: SUB }),
+  ];
+
+  it("본 타임라인의 행은 도구 하나와 최상위 서브에이전트 하나뿐이다", () => {
+    const rows = toActivityRows(events);
+    expect(rows.map((r) => r.key)).toEqual(["tool:a1", `subagent:${SUB}`]);
+    expect(rows[1]).toMatchObject({ name: "Explore", state: "finished" });
+  });
+
+  it("요약의 추론·도구 수에도, 걸린 시간에도 들지 않는다", () => {
+    expect(summarizeActivity(toActivityRows(events), events)).toEqual({
+      reasoning: false,
+      tools: 1,
+      durationMs: 5_000,
+    });
+    expect(summarizeRun(events)).toEqual({ reasoning: 0, tools: 1, toolNames: ["Agent"], answers: 0 });
+  });
+
+  it("서브에이전트의 글과 상한 표지는 활동 기록에 남고, 본 답의 글은 남지 않는다", () => {
+    const truncated = runEvent({
+      type: "CUSTOM",
+      seq: 20,
+      subagentRunId: SUB,
+      name: "dodok.subagent.truncated",
+    });
+    expect(keepTimelineEvents([...events, truncated, textDelta(21, "본 답")]).map((e) => e.seq)).toEqual([
+      1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 20,
+    ]);
+  });
+
+  it("withoutText 는 생각·서브에이전트 글을 빼고 오류 문구를 비운다 — 걷을 것이 없으면 같은 배열", () => {
+    const error = runEvent({
+      type: "SUBAGENT_ERROR",
+      seq: 20,
+      subagentRunId: SUB,
+      message: "마지막 글",
+      code: "failed",
+    });
+    const out = withoutText([...events, error]);
+    expect(out.map((e) => e.seq)).toEqual([1, 2, 3, 5, 6, 8, 9, 10, 11, 12, 20]);
+    expect(out.at(-1)).toMatchObject({ message: "", code: "failed" });
+    expect(withoutText(out)).toBe(out);
   });
 });
 

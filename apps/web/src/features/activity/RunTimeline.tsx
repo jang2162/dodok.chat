@@ -125,6 +125,8 @@ function Row({
       return <ErrorLine row={row} />;
     case "reasoning":
       return <ReasoningLine row={row} />;
+    case "text":
+      return null;
   }
 }
 
@@ -147,7 +149,7 @@ function SubagentLine({ row }: { row: SubagentRow }) {
         <BotIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
       </RowMarker>
       <span className="min-w-0 flex-1 px-1 pt-0.5">
-        <span className="font-medium">서브에이전트{row.label ? ` · ${row.label}` : ""}</span>
+        <span className="font-medium">서브에이전트{row.name ? ` · ${row.name}` : ""}</span>
         {row.state === "error" && (
           <span className="block text-xs text-destructive">{row.message ?? "실패"}</span>
         )}

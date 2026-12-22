@@ -162,8 +162,13 @@ describe("createSubscriptions", () => {
         activeRuns: [runState({ id: RUN, status: "streaming" }), runState({ id: RUN2, status: "queued" })],
       }),
     );
-    fake.onAck("run.events.replay", () =>
-      ok({ run: runState({ id: RUN }), events: [textDelta(1, "안"), textDelta(2, "녕")] }),
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) => {
+        calls.push(String(input));
+        return new Response(JSON.stringify({ events: [textDelta(1, "안"), textDelta(2, "녕")] }));
+      }),
     );
 
     await subs.enter(CH);
@@ -173,7 +178,8 @@ describe("createSubscriptions", () => {
     // 세션 타임라인은 구독이 만들지 않는다 — 그 세션의 쿼리가 REST 로 받는다
     expect(getTimeline(queryClient, CH, CH)).toBeUndefined();
     // queued 런은 쌓인 텍스트가 없다 — 재생하지 않는다
-    expect(fake.sentOf("run.events.replay")).toEqual([{ runId: RUN, afterSeq: 0 }]);
+    expect(calls).toEqual([`/api/v1/runs/${RUN}/events?afterSeq=0`]);
+    expect(fake.sentOf("run.events.replay")).toEqual([]);
     expect(useRunStore.getState().runs[RUN]).toMatchObject({ text: "안녕", lastEventSeq: 2 });
     expect(useRunStore.getState().runs[RUN2]?.state.status).toBe("queued");
     expect(subs.active()).toBe(CH);

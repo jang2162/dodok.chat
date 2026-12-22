@@ -5,6 +5,7 @@ import {
   type Conversation,
   type Message,
   type Result,
+  type RunEvent,
   type RunState,
   type OpsStatus,
   type SetupStatus,
@@ -39,6 +40,7 @@ import {
   CH2,
   msg,
   RUN,
+  runEvent,
   runState,
   textDelta,
   uid,
@@ -119,7 +121,26 @@ beforeEach(() => {
 });
 afterEach(() => {
   for (const detach of detachers.splice(0)) detach();
+  vi.unstubAllGlobals();
 });
+
+/** `GET /runs/:id/events` 만 답한다 — undefined 를 주면 503. 부른 주소를 돌려준다. 그 밖의 REST 는 받지 못한다 */
+function stubRunEvents(answer: (url: string) => RunEvent[] | undefined | Promise<RunEvent[] | undefined>) {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (!/\/runs\/[^/]+\/events/.test(url)) throw new TypeError("offline");
+      calls.push(url);
+      const events = await answer(url);
+      return events === undefined
+        ? new Response(JSON.stringify({ code: "INTERNAL", message: "x" }), { status: 503 })
+        : new Response(JSON.stringify({ events }), { status: 200 });
+    }),
+  );
+  return calls;
+}
 
 describe("서브세션 목록 — 글 줄이 다시 받지 않으므로 wire 만으로 맞아야 한다", () => {
   const PARENT = uid(6_001);
@@ -866,7 +887,7 @@ describe("런 이벤트", () => {
     });
   });
 
-  it("run.state resync: afterSeq = lastEventSeq 로 재생해 이벤트마다 이어 붙인다 — 앞 텍스트를 잃지 않는다", async () => {
+  it("run.state resync(소켓 재생으로 물러난 때): afterSeq = lastEventSeq 로 재생해 이벤트마다 이어 붙인다 — 앞 텍스트를 잃지 않는다", async () => {
     const { fake } = setup();
     fake.serverEmit("run.state", { run: runState() });
     fake.serverEmit("run.event", { event: textDelta(1, "안") });
@@ -877,12 +898,202 @@ describe("런 이벤트", () => {
 
     fake.serverEmit("run.state", { run: runState(), resync: true });
 
-    expect(fake.sentOf("run.events.replay")).toEqual([{ runId: RUN, afterSeq: 2 }]);
     await vi.waitFor(() => expect(useRunStore.getState().runs[RUN]?.text).toBe("안녕하세"));
+    expect(fake.sentOf("run.events.replay")).toEqual([{ runId: RUN, afterSeq: 2 }]);
     expect(useRunStore.getState().runs[RUN]?.lastEventSeq).toBe(4);
   });
 
-  it("입장 재생 ack 전에 온 실시간 델타는 모았다가 재생 뒤에 붙인다 — 겹친 seq 는 한 번만", async () => {
+  it("끝난 런의 resync 는 이미 내린 버블을 되살리지 않는다 — 보는 화면이 없으면 재생도 청하지 않는다", () => {
+    const { fake } = setup();
+    fake.serverEmit("run.state", { run: runState({ status: "done" }), resync: true });
+    expect(useRunStore.getState().runs[RUN]).toBeUndefined();
+    expect(fake.sentOf("run.events.replay")).toEqual([]);
+    // 도는 런이면 모르던 것이어도 지금처럼 들인다
+    fake.serverEmit("run.state", { run: runState(), resync: true });
+    expect(useRunStore.getState().runs[RUN]).toBeDefined();
+  });
+
+  describe("열린 활동 카드·서브에이전트 패널이 보는 런", () => {
+    const inner = (seq: number) =>
+      runEvent({
+        type: "TOOL_CALL_START",
+        seq,
+        subagentRunId: uid(401),
+        toolCallId: `x${seq}`,
+        toolCallName: "Read",
+      });
+    const seqsOf = (qc: QueryClient) => qc.getQueryData<RunEvent[]>(qk.runEvents(RUN))?.map((e) => e.seq);
+    /** 그 런의 이벤트를 받아 두고 보고 있는 화면 */
+    function watch(qc: QueryClient, events: RunEvent[]) {
+      const queryFn = vi.fn(async () => events);
+      qc.setQueryData(qk.runEvents(RUN), events);
+      const off = new QueryObserver(qc, {
+        queryKey: qk.runEvents(RUN),
+        queryFn,
+        staleTime: Infinity,
+      }).subscribe(() => undefined);
+      detachers.push(off);
+      return queryFn;
+    }
+
+    it("끝난 런의 resync 면 받아 둔 마지막 seq 뒤를 안의 활동까지 받아 잇는다", async () => {
+      const { fake, queryClient } = setup();
+      watch(queryClient, [inner(1), inner(2)]);
+      const calls = stubRunEvents(() => [inner(3), inner(4)]);
+      fake.serverEmit("run.state", { run: runState({ status: "done" }), resync: true });
+      await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1, 2, 3, 4]));
+      expect(calls).toEqual([`/api/v1/runs/${RUN}/events?subagents=1&afterSeq=2`]);
+      expect(useRunStore.getState().runs[RUN]).toBeUndefined();
+    });
+
+    it("이어 받기가 실패하면 처음부터 다시 받는다", async () => {
+      const { fake, queryClient } = setup();
+      const queryFn = watch(queryClient, [inner(1)]);
+      stubRunEvents(() => undefined);
+      fake.serverEmit("run.state", { run: runState({ status: "done" }), resync: true });
+      await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+    });
+
+    it("다시 붙으면 끊긴 사이의 것을 잇는다 — 처음 붙을 때는 부르지 않는다", async () => {
+      const { fake, queryClient } = setup();
+      watch(queryClient, [inner(1)]);
+      const calls = stubRunEvents(() => [inner(2)]);
+      fake.serverEmit("connect");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(calls).toEqual([]);
+      fake.serverEmit("disconnect", "transport close");
+      fake.serverEmit("connect");
+      await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1, 2]));
+    });
+  });
+
+  it("run.state 없이 끝난 런에 이어 온 run.event 는 버블을 만들지 않는다", () => {
+    const { fake } = setup();
+    fake.serverEmit("run.event", {
+      event: runEvent({ type: "SUBAGENT_FINISHED", seq: 9, subagentRunId: uid(401) }),
+    });
+    expect(useRunStore.getState().runs).toEqual({});
+  });
+
+  describe("입장 재생은 REST 로 — 서브에이전트 안의 활동은 받지 않는다", () => {
+    const inner = (seq: number) =>
+      runEvent({
+        type: "TEXT_MESSAGE_CONTENT",
+        seq,
+        subagentRunId: uid(401),
+        messageId: "s",
+        delta: "속글",
+      });
+    const subscribed = (activeRuns: RunState[]) =>
+      ok<ChannelSubscribeResult>({
+        tasks: [],
+        messages: [],
+        hasMore: false,
+        latestSeq: 0,
+        activeRuns,
+        pendingApprovals: [],
+      });
+    /** 답을 손으로 놓는 REST */
+    function pendingRest() {
+      const answers: Array<(events: RunEvent[] | undefined) => void> = [];
+      const calls = stubRunEvents(() => new Promise((resolve) => answers.push(resolve)));
+      return { answers, calls };
+    }
+    const view = () => useRunStore.getState().runs[RUN];
+
+    it("재생보다 먼저 온 큰 seq(소속 붙은 것 포함)가 뒤늦은 본 답을 밀어내지 않는다 — 뒤섞여 와도 seq 순", async () => {
+      const { fake, subscriptions } = setup();
+      fake.onAck("channel.subscribe", () => subscribed([runState()]));
+      const { answers, calls } = pendingRest();
+      const entering = subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      fake.serverEmit("run.event", { event: inner(9) });
+      fake.serverEmit("run.event", { event: textDelta(8, "d") });
+      fake.serverEmit("run.event", { event: textDelta(3, "c") });
+      expect(view()).toMatchObject({ text: "", lastEventSeq: 0 });
+      answers[0]?.([textDelta(1, "a"), textDelta(2, "b"), textDelta(3, "c")]);
+      await entering;
+      expect(view()).toMatchObject({ text: "abcd", lastEventSeq: 9 });
+      expect(calls).toEqual([`/api/v1/runs/${RUN}/events?afterSeq=0`]);
+      expect(fake.sentOf("run.events.replay")).toEqual([]);
+    });
+
+    it("재생 도중 런이 끝나면 끝난 상태로 쌓고, 이미 내린 런이면 되살리지 않는다", async () => {
+      const { fake, subscriptions } = setup();
+      fake.onAck("channel.subscribe", () => subscribed([runState(), runState({ id: uid(102) })]));
+      const { answers } = pendingRest();
+      const entering = subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      fake.serverEmit("run.event", { event: runEvent({ type: "RUN_FINISHED", seq: 3, messageIds: [] }) });
+      fake.serverEmit("run.state", { run: runState({ status: "done" }) });
+      useRunStore.getState().remove(uid(102));
+      answers[0]?.([textDelta(1, "a"), textDelta(2, "b")]);
+      answers[1]?.([textDelta(1, "x", uid(102))]);
+      await entering;
+      expect(view()).toMatchObject({ state: { status: "done" }, text: "ab" });
+      expect(useRunStore.getState().activity[RUN]?.complete).toBe(true);
+      expect(useRunStore.getState().runs[uid(102)]).toBeUndefined();
+    });
+
+    it("채널을 떠났다 돌아온 사이 늦게 온 옛 응답은 새 재생을 덮지 않는다", async () => {
+      const { fake, subscriptions } = setup();
+      fake.onAck("channel.subscribe", () => subscribed([runState()]));
+      const { answers } = pendingRest();
+      const first = subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      subscriptions.leave(CH);
+      const second = subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]?.([textDelta(1, "a"), textDelta(2, "b"), textDelta(3, "c")]);
+      await second;
+      answers[0]?.([textDelta(1, "a")]);
+      await first;
+      expect(view()).toMatchObject({ text: "abc", lastEventSeq: 3 });
+    });
+
+    it("REST 가 실패하면 소켓 재생으로 물러난다", async () => {
+      const { fake, subscriptions } = setup();
+      fake.onAck("channel.subscribe", () => subscribed([runState()]));
+      stubRunEvents(() => undefined);
+      fake.onAck("run.events.replay", () => ok({ run: runState(), events: [textDelta(1, "a"), inner(2)] }));
+      await subscriptions.enter(CH);
+      expect(fake.sentOf("run.events.replay")).toEqual([{ runId: RUN, afterSeq: 0 }]);
+      expect(view()).toMatchObject({ text: "a", lastEventSeq: 2 });
+    });
+
+    it("재생 도중 소켓이 끊기고 REST 도 실패하면 매달리지 않고 모아 둔 것을 흘린다 — 다시 붙으면 처음부터 쌓는다", async () => {
+      const { fake, subscriptions } = setup();
+      fake.onAck("channel.subscribe", () => subscribed([runState()]));
+      const { answers } = pendingRest();
+      const entering = subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      fake.serverEmit("run.event", { event: textDelta(3, "c") });
+      fake.socket.connected = false;
+      answers[0]?.(undefined);
+      await entering;
+      expect(fake.sentOf("run.events.replay")).toEqual([]);
+      expect(view()?.text).toBe("c");
+      fake.socket.connected = true;
+      const again = subscriptions.resubscribeAll();
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]?.([textDelta(1, "a"), textDelta(2, "b"), textDelta(3, "c")]);
+      await again;
+      expect(view()).toMatchObject({ text: "abc", lastEventSeq: 3 });
+    });
+
+    it("resync 의 이어 받기도 안의 활동을 빼고 받는다", async () => {
+      const { fake } = setup();
+      const calls = stubRunEvents(() => [textDelta(7, "녕")]);
+      fake.serverEmit("run.state", { run: runState() });
+      fake.serverEmit("run.event", { event: textDelta(1, "안") });
+      fake.serverEmit("run.state", { run: runState(), resync: true });
+      await vi.waitFor(() => expect(view()?.text).toBe("안녕"));
+      expect(calls).toEqual([`/api/v1/runs/${RUN}/events?afterSeq=1`]);
+      expect(fake.sentOf("run.events.replay")).toEqual([]);
+    });
+  });
+
+  it("소켓 재생으로 물러난 때도 ack 전에 온 실시간 델타는 모았다가 재생 뒤에 붙인다 — 겹친 seq 는 한 번만", async () => {
     const { fake, subscriptions } = setup();
     let answer: (r: Result<unknown>) => void = () => {};
     fake.onAck("channel.subscribe", () =>

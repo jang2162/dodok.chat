@@ -1,8 +1,7 @@
 import type { RunEvent } from "@dodok/shared";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { api } from "@/api/http";
-import { qk } from "@/api/queries";
+import { fetchRunEvents, qk } from "@/api/queries";
 import { useRunStore } from "@/features/runs/runStore";
 import { keepTimelineEvents, mergeRunEvents } from "./timeline";
 
@@ -26,7 +25,7 @@ export function useRunActivity(runId: string, { enabled }: { enabled: boolean })
   const known = stored?.complete === true;
   const rest = useQuery({
     queryKey: qk.runEvents(runId),
-    queryFn: async () => (await api<{ events: RunEvent[] }>("GET", `/runs/${runId}/events`)).events,
+    queryFn: () => fetchRunEvents(runId),
     enabled: enabled && !known,
     meta: { silent: true },
   });
