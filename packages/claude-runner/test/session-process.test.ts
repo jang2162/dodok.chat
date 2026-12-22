@@ -1178,4 +1178,54 @@ describe("세션 프로세스 — 서브에이전트 활동을 훅으로(서브�
     expect(JSON.stringify(events)).not.toContain("속");
     expect(fake.calls[0]!.options).not.toHaveProperty("forwardSubagentText");
   });
+
+  const running = [
+    script.init(),
+    script.tasksChanged(background),
+    script.agentStarted("a1", "tu1", { is_backgrounded: true }),
+  ];
+  const ends = (log: Hooks["subagentLog"]) =>
+    log.flatMap(([, o]) =>
+      o.events.filter((e) => e.type === "SUBAGENT_ERROR" || e.type === "SUBAGENT_FINISHED"),
+    );
+  const exited = {
+    type: "SUBAGENT_ERROR",
+    runId: RUN_1,
+    message: "세션이 끝나 서브에이전트가 멈췄습니다",
+    code: "process_exited",
+  };
+
+  it.each<[string, ScriptStep[], boolean]>([
+    ["놓기", [{ waitInput: true }], true],
+    ["놓았는데 유예 뒤 강제로 닫기", [{ hang: true }], true],
+    ["붙든 CLI 가 스스로 끝남", [{ sleep: 10 }, { exit: true }], false],
+    ["붙든 CLI 가 오류로 끝남", [{ sleep: 10 }, { throw: new Error("exit 1") }], false],
+  ])("프로세스가 끝나면 열린 서브에이전트를 닫는다 — %s", async (_name, tail, release) => {
+    const fake = createFakeSdk();
+    const { start, hooks, driver } = runner(fake);
+    fake.script(...running, ...script.textTurn("msg_1", ["띄웠어요"]), ...tail);
+    await start(runSpec()).done;
+    if (release) driver.background?.release(key);
+    await until(() => ends(hooks.subagentLog).length > 0);
+    await until(() => hooks.heldLog.at(-1)?.[1] === false);
+    const { subagentRunId } = hooks.subagentLog[0]![1].events[0] as { subagentRunId: string };
+    expect(ends(hooks.subagentLog)).toEqual([{ ...exited, subagentRunId }]);
+    expect(hooks.subagentLog.at(-1)).toMatchObject([key, { originRunId: RUN_1 }]);
+  });
+
+  it("도는 턴 중에 CLI 가 끝나면 그 런의 오류보다 먼저 닫는다 — 끝난 런이면 run.event 로 갈 수 없다", async () => {
+    const fake = createFakeSdk();
+    const { start, hooks } = runner(fake);
+    fake.script(...running, { throw: new Error("exit 1") });
+    let endsAtError: number | undefined;
+    const run = start(runSpec());
+    const push = run.emitted.push.bind(run.emitted);
+    run.emitted.push = (...items) => {
+      if (items.some((x) => x.kind === "error")) endsAtError = ends(hooks.subagentLog).length;
+      return push(...items);
+    };
+    await run.done;
+    expect(run.emitted.at(-1)).toMatchObject({ kind: "error" });
+    expect(endsAtError).toBe(1);
+  });
 });

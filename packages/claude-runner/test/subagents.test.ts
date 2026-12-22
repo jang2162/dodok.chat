@@ -263,6 +263,10 @@ describe("createSubagentMapper — 서브에이전트 메시지를 소속 붙은
     expect(events(agentStarted("t1", "tu1", { description: `${ROOT}/src 보기` }))).toMatchObject([
       { description: "src 보기" },
     ]);
+    // 종류가 없으면 이름이 설명에서 온다
+    expect(
+      events(agentStarted("t2", "tu2", { subagent_type: undefined, description: `${ROOT}/lib 보기` })),
+    ).toMatchObject([{ name: "lib 보기" }]);
     const out = events(
       subAssistant("tu1", [
         { type: "thinking", thinking: `${ROOT}/a.ts 를 본다` },
@@ -290,13 +294,28 @@ describe("createSubagentMapper — 서브에이전트 메시지를 소속 붙은
     ]);
   });
 
-  it("모르는 부모·본 답의 메시지·reset 뒤에는 []", () => {
+  it("모르는 부모·본 답의 메시지에는 []", () => {
     const { m, events } = setup();
     expect(m.map(subAssistant("tuX", [{ type: "text", text: "누구" }]), R1)).toEqual([]);
     events(agentStarted("t1", "tu1"));
     for (const x of script.textTurn("msg_1", ["본 답"])) expect(m.map(x, R1)).toEqual([]);
-    m.reset();
-    expect(m.map(subAssistant("tu1", [{ type: "text", text: "뒤" }]), R1)).toEqual([]);
-    expect(m.subagentRunIdOfTask("t1")).toBeUndefined();
+  });
+
+  it("closeAll — 도는 것마다 자기 원래 실행의 ERROR 하나, 이미 끝난 것은 빼고 비운다", () => {
+    const { m, events } = setup();
+    events(agentStarted("t1", "tu1"));
+    events(agentStarted("t2", "tu2"));
+    events(agentStarted("t3", "tu3"), R2);
+    events(script.taskNotification("t1"));
+    const out = m.closeAll({ message: "끝났습니다", code: "process_exited" });
+    const error = { type: "SUBAGENT_ERROR", message: "끝났습니다", code: "process_exited" };
+    expect(out).toEqual([
+      { originRunId: R1, events: [{ ...error, runId: R1, subagentRunId: S(2) }] },
+      { originRunId: R2, events: [{ ...error, runId: R2, subagentRunId: S(3) }] },
+    ]);
+    for (const e of out.flatMap((o) => o.events)) expect(RunEventBodySchema.safeParse(e).success).toBe(true);
+    expect(m.closeAll({ message: "끝났습니다", code: "process_exited" })).toEqual([]);
+    expect(m.map(subAssistant("tu2", [{ type: "text", text: "뒤" }]), R1)).toEqual([]);
+    expect(m.subagentRunIdOfTask("t2")).toBeUndefined();
   });
 });

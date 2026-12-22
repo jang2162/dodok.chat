@@ -25,7 +25,8 @@ export type SubagentMapper = {
   map(m: SdkMessage, currentRunId: string | undefined): SubagentOut[];
   /** BackgroundTask 에 실을 값 — 도는 서브에이전트만 */
   subagentRunIdOfTask(taskId: string): string | undefined;
-  reset(): void;
+  /** 도는 서브에이전트를 모두 SUBAGENT_ERROR 로 닫고 비운다 — 프로세스가 끝나면 CLI 는 끝 알림을 내지 않는다(ADR 0007 5.11 질문 5) */
+  closeAll(reason: { message: string; code: string }): SubagentOut[];
 };
 
 type Subagent = {
@@ -227,10 +228,15 @@ export function createSubagentMapper(o: {
       return s ? inner(s, x) : [];
     },
     subagentRunIdOfTask: (taskId) => byTask.get(taskId)?.id,
-    reset() {
+    closeAll({ message, code }) {
+      const out = [...byTask.values()].map(({ id, originRunId }): SubagentOut => ({
+        originRunId,
+        events: [{ type: "SUBAGENT_ERROR", runId: originRunId, subagentRunId: id, message, code }],
+      }));
       byTask.clear();
       byToolUse.clear();
       lastRunId = undefined;
+      return out;
     },
   };
 }

@@ -21,6 +21,9 @@ import { createTaskTracker, type TaskNotice, type TaskTracker } from "./tasks";
 /** 알림 뒤 CLI 가 턴을 열기를 기다리는 시간 — 실측은 약 10ms(ADR 5.11 시나리오 1). 넘으면 턴이 없는 것으로 보고 닫기를 다시 본다 */
 export const SELF_TURN_WAIT_MS = 10_000;
 
+/** 프로세스가 끝나 끝 알림을 받지 못한 서브에이전트의 SUBAGENT_ERROR */
+const PROCESS_EXITED = { message: "세션이 끝나 서브에이전트가 멈췄습니다", code: "process_exited" };
+
 // 훅 계약은 프로그램 공통(driver.ts) — 연결이 채운다
 export type { BackgroundHooks, FollowupRun } from "../../driver";
 
@@ -434,6 +437,10 @@ export function createSessionProcess(o: {
     dead = true;
     cancelClose();
     if (selfWaitTimer) clearTimeout(selfWaitTimer);
+    // 도는 런을 끝내기 전에 — 런이 final·error 를 내고 나면 그 런의 이벤트로 보낼 수 없다
+    const unfinished = subagents.closeAll(PROCESS_EXITED);
+    if (o.hooks?.subagentEventsEnabled())
+      for (const out of unfinished) o.hooks.subagentEvents(o.sessionKey, out);
     current?.end(failure);
     current = undefined;
     turnOpen = false;
@@ -441,7 +448,6 @@ export function createSessionProcess(o: {
     setHeld(false);
     freeSlot();
     tracker.reset();
-    subagents.reset();
     settle();
     for (const fn of exitFns.splice(0)) {
       try {
