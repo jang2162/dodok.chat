@@ -65,6 +65,8 @@ export function createTaskTracker(o: {
   now: () => number;
   mask: PathMasker;
   currentRunId: () => string | undefined;
+  /** 그 작업의 런 이벤트 쪽 서브에이전트 id(subagents.ts) */
+  subagentRunIdOf?: (taskId: string) => string | undefined;
 }): TaskTracker {
   const meta = new Map<string, Meta>();
   const ambient = new Set<string>();
@@ -189,6 +191,7 @@ export function createTaskTracker(o: {
       live.flatMap((id) => {
         const mm = meta.get(id);
         if (!mm) return [];
+        const subagentRunId = o.subagentRunIdOf?.(id);
         return [
           {
             taskId: id,
@@ -199,6 +202,7 @@ export function createTaskTracker(o: {
             ...(mm.lastToolName ? { lastToolName: mm.lastToolName } : {}),
             startedAt: mm.startedAt,
             originRunId: mm.originRunId,
+            ...(subagentRunId === undefined ? {} : { subagentRunId }),
           },
         ];
       }),

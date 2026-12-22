@@ -5,6 +5,7 @@ import {
   SUBAGENT_EVENTS_MAX,
   SUBAGENT_TRUNCATED_EVENT,
 } from "@dodok/shared";
+import type { SubagentOut } from "../../driver";
 import type { PathMasker } from "../../mask";
 import type { SdkMessage } from "./sdk";
 import { SUBAGENT_ERROR_MAX, TOOL_RESULT_MAX, toolResultText } from "./stream-map";
@@ -18,7 +19,7 @@ import { SUBAGENT_ERROR_MAX, TOOL_RESULT_MAX, toolResultText } from "./stream-ma
 
 const TEXT_MAX = 200;
 
-export type SubagentOut = { originRunId: string; events: RunEventBody[] };
+export type { SubagentOut };
 export type SubagentMapper = {
   /** 세션 프로세스의 모든 SDK 메시지 — 서브에이전트와 무관하면 [] */
   map(m: SdkMessage, currentRunId: string | undefined): SubagentOut[];

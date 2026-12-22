@@ -60,6 +60,26 @@ describe("createTaskTracker — SDK 작업 메시지를 작업 목록으로(백�
     expect(t.apply(script.taskNotification("w1", "completed", { ambient: true })).notifications).toEqual([]);
   });
 
+  it("carries the subagent run id of a background subagent", () => {
+    const SUB = "0192f000-0000-7000-8000-0000000000aa";
+    const t = createTaskTracker({
+      now: () => 0,
+      mask: createPathMasker([]),
+      currentRunId: () => RUN_A,
+      subagentRunIdOf: (id) => (id === "a1" ? SUB : undefined),
+    });
+    t.apply(script.agentStarted("a1", "tu1", { is_backgrounded: true }));
+    t.apply(
+      script.tasksChanged([
+        { task_id: "a1", task_type: "local_agent", description: "찾기" },
+        { task_id: "b1", task_type: "local_bash", description: "pnpm dev" },
+      ]),
+    );
+    expect(t.list()).toMatchObject([{ taskId: "a1", subagentRunId: SUB }, { taskId: "b1" }]);
+    expect(t.list()[1]).not.toHaveProperty("subagentRunId");
+    for (const task of t.list()) expect(BackgroundTask.safeParse(task).success).toBe(true);
+  });
+
   it("ignores foreground bash", () => {
     const t = tracker();
     const a = t.apply(script.taskStarted("f1", { is_backgrounded: false }));

@@ -11,12 +11,16 @@ import type {
   RunnerProgramCapability,
   RunnerProgramStatus,
   RunnerRunStart,
+  RunEventBody,
 } from "@dodok/shared";
 import type { ProgramCeiling } from "./config";
 import type { RunSink } from "./sink";
 
 /** 추가 응답 런 하나 — 연결이 그 런 id 로 sink 와 중지 signal(run.abort)을 만든다. 턴이 끝나면 close */
 export type FollowupRun = { sink: RunSink; signal: AbortSignal; close(): void };
+
+/** 한 서브에이전트의 활동 — originRunId 는 그것을 띄운 런이다(그 런이 끝난 뒤에도) */
+export type SubagentOut = { originRunId: string; events: RunEventBody[] };
 
 /**
  * 백그라운드 작업(백그라운드 작업 스펙 5.3·5.4) — 드라이버가 런보다 오래 사는 작업을 서버에 알리는 길. 연결이 채운다
@@ -41,6 +45,13 @@ export type BackgroundHooks = {
    * 끄기·세션 놓기를 보내지 않아 붙든 프로세스를 끌 길이 없다. 거짓이면 첫 result 에서 닫는다(지금 동작)
    */
   canHold(): boolean;
+  /**
+   * 서버가 마지막 hello 결과에 subagentEvents 를 알렸나(서브에이전트 보기 스펙 S13). 거짓이면 드라이버는 서브에이전트 안 활동을 만들지
+   * 않는다 — 옛 서버는 소속 칸을 버려 그 활동이 본 답에 섞인다
+   */
+  subagentEventsEnabled(): boolean;
+  /** 서브에이전트 활동 — 그 런이 열려 있으면 run.event, 끝났으면 subagent.events 로. 가르는 것은 연결이 한다 */
+  subagentEvents(sessionKey: string, out: SubagentOut): void;
 };
 
 // 프로그램 드라이버 계약(러너 일반화 스펙 4장). 연결은 천장 검사를 마친 런을 RunSpec 으로 풀어 드라이버에 넘기고, 드라이버는

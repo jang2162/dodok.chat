@@ -33,7 +33,11 @@ import {
   RunnerRunEvent,
   RunnerRunFinal,
   RunnerRunSession,
+  RunnerSubagentEvents,
   RunnerTasksUpdate,
+  type RunEventBody,
+  SUBAGENT_EVENTS_MAX,
+  SUBAGENT_TRUNCATED_EVENT,
   type RunnerFollowupRequest,
   type RunnerFollowupResult,
   RunnerWorktreeCreateResult,
@@ -98,6 +102,7 @@ type FakeServer = {
   withdrawn: RunnerApprovalWithdrawn[];
   controls: RunnerControlCall[];
   tasksUpdates: RunnerTasksUpdate[];
+  subagentEvents: RunnerSubagentEvents[];
   followups: RunnerFollowupRequest[];
   /** run.followup 에 답하는 법 — 없으면 답하지 않는다(시간 초과) */
   onFollowup?: (req: RunnerFollowupRequest, ack: (r: RunnerFollowupResult) => void) => void;
@@ -129,6 +134,7 @@ async function startFakeServer(): Promise<FakeServer> {
     withdrawn: [],
     controls: [],
     tasksUpdates: [],
+    subagentEvents: [],
     followups: [],
     postAck: { ok: true, messageId: "0192f000-0000-7000-8000-0000000000aa" },
     sockets: [],
@@ -164,6 +170,7 @@ async function startFakeServer(): Promise<FakeServer> {
     socket.on("approval.requested", (p) => void server.approvals.push(RunnerApprovalRequested.parse(p)));
     socket.on("approval.withdrawn", (p) => void server.withdrawn.push(RunnerApprovalWithdrawn.parse(p)));
     socket.on("tasks.update", (p) => void server.tasksUpdates.push(RunnerTasksUpdate.parse(p)));
+    socket.on("subagent.events", (p) => void server.subagentEvents.push(RunnerSubagentEvents.parse(p)));
     socket.on("run.followup", (p, ack) => {
       server.followups.push(p);
       server.onFollowup?.(p, ack);
@@ -2181,6 +2188,9 @@ describe("백그라운드 작업 프레임(백그라운드 작업 스펙 5.3·5.
     const off = await setup();
     await waitFor(() => off.server.hellos.length === 1);
     expect(off.server.hellos[0]!.capabilities).not.toContain("backgroundTasks");
+    // 서브에이전트 활동도 같은 훅으로 나간다
+    expect(on.server.hellos[0]!.capabilities).toContain("subagentEvents");
+    expect(off.server.hellos[0]!.capabilities).not.toContain("subagentEvents");
   });
 
   it("holds only while the last hello result announces backgroundTasks", async () => {
@@ -2637,5 +2647,187 @@ describe("앱의 러너 설정 — hello 결과·settings.apply·path.check(러�
       ok: false,
       reason: "missing",
     });
+  });
+});
+
+describe("서브에이전트 활동 — run.event 와 subagent.events(서브에이전트 보기 스펙 5.2·S14)", () => {
+  const KEY = runStart().deliver.sessionKey;
+  const SUB = "0192f000-0000-7000-8000-0000000000b1";
+  const SUB_2 = "0192f000-0000-7000-8000-0000000000b2";
+  const features = ["backgroundTasks", "subagentEvents"];
+  const NEW_SERVER = { ok: true as const, serverVersion: "new", features };
+  const end = (toolCallId: string, subagentRunId = SUB): RunEventBody => ({
+    type: "TOOL_CALL_END",
+    runId: RUN_ID,
+    toolCallId,
+    subagentRunId,
+  });
+  const finished: RunEventBody = { type: "SUBAGENT_FINISHED", runId: RUN_ID, subagentRunId: SUB };
+  const out = (...events: RunEventBody[]) => ({ originRunId: RUN_ID, events });
+  const lateIds = (server: FakeServer) =>
+    server.subagentEvents.flatMap((f) => f.events.map((e) => ("toolCallId" in e ? e.toolCallId : e.type)));
+
+  /** 붙은 뒤 hello 결과까지 처리됐을 때 */
+  async function connected(opts: Parameters<typeof setup>[0] = {}) {
+    const s = await setup({ background: true, tasksThrottleMs: 20, helloResult: NEW_SERVER, ...opts });
+    await waitFor(() => s.logs.some((l) => l.includes("연결됨")));
+    return { ...s, hooks: s.slot!.hooks };
+  }
+
+  it("서버가 기능을 알릴 때만 켜진다 — 연결마다 다시 정하고, 꺼졌으면 보내지 않는다", async () => {
+    const { server, hooks, logs } = await connected({
+      helloResult: { ok: true, serverVersion: "old", features: ["backgroundTasks"] },
+    });
+    expect(hooks.subagentEventsEnabled()).toBe(false);
+    hooks.subagentEvents(KEY, out(end("x1")));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(server.subagentEvents).toEqual([]);
+    server.helloResult = NEW_SERVER;
+    server.sockets[0]!.conn.close();
+    await waitFor(() => logs.filter((l) => l.includes("연결됨")).length === 2);
+    expect(hooks.subagentEventsEnabled()).toBe(true);
+  });
+
+  it("열린 실행이면 run.event 로", async () => {
+    const { server, fake, hooks } = await connected();
+    let release!: () => void;
+    fake.script(
+      script.init(),
+      { waitFor: new Promise<void>((r) => (release = r)) },
+      ...script.textTurn("msg_1", ["답"]),
+    );
+    await sendStart(server.sockets[0]!, runStart());
+    hooks.subagentEvents(KEY, out(end("x1"), end("x2")));
+    await waitFor(() => server.events.length === 2);
+    expect(server.events).toEqual([
+      { runId: RUN_ID, event: end("x1") },
+      { runId: RUN_ID, event: end("x2") },
+    ]);
+    release();
+    await waitFor(() => server.finals.length === 1);
+    expect(server.subagentEvents).toEqual([]);
+  });
+
+  it.each(["final", "error"] as const)(
+    "run.%s 을 보낸 직후면 런이 안 닫혔어도 subagent.events 로",
+    async (how) => {
+      let hooks: BackgroundHooksSlot["hooks"] | undefined;
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      const s = await connected({
+        driver: (claude) => ({
+          ...claude,
+          startRun: async (_spec, sink) => {
+            hooks!.subagentEvents(KEY, out(end("앞")));
+            if (how === "final")
+              sink.final({ text: "답", stopReason: "end_turn", costKind: "subscription_estimate" });
+            else sink.error("INTERNAL", "실패");
+            hooks!.subagentEvents(KEY, out(end("뒤1")));
+            hooks!.subagentEvents(KEY, out(end("뒤2")));
+            await held;
+          },
+        }),
+      });
+      hooks = s.hooks;
+      await sendStart(s.server.sockets[0]!, runStart());
+      await waitFor(() => s.server.subagentEvents.length > 0);
+      release();
+      expect(s.server.events).toEqual([{ runId: RUN_ID, event: end("앞") }]);
+      // 묶어 한 프레임으로
+      expect(s.server.subagentEvents).toEqual([
+        { sessionKey: KEY, originRunId: RUN_ID, events: [end("뒤1"), end("뒤2")] },
+      ]);
+    },
+  );
+
+  it("한 프레임은 200개까지, 서버의 소켓 상한(1MB)을 넘지 않게 나눈다 — 차례는 그대로", async () => {
+    const { server, hooks } = await connected();
+    const ids = Array.from({ length: 450 }, (_, i) => `x${i}`);
+    hooks.subagentEvents(KEY, out(...ids.map((id) => end(id))));
+    await waitFor(() => lateIds(server).length === 450);
+    expect(server.subagentEvents.map((f) => f.events.length)).toEqual([200, 200, 50]);
+    expect(lateIds(server)).toEqual(ids);
+    server.subagentEvents.length = 0;
+    const big = (toolCallId: string): RunEventBody => ({
+      type: "TOOL_CALL_ARGS",
+      runId: RUN_ID,
+      toolCallId,
+      delta: "가".repeat(8000),
+      subagentRunId: SUB,
+    });
+    hooks.subagentEvents(KEY, out(...ids.slice(0, 100).map(big)));
+    await waitFor(() => lateIds(server).length === 100);
+    expect(server.sockets).toHaveLength(1);
+    expect(server.subagentEvents.length).toBeGreaterThan(1);
+    for (const f of server.subagentEvents) expect(Buffer.byteLength(JSON.stringify(f))).toBeLessThan(1e6);
+  });
+
+  it("끊긴 동안 쥐었다가 다시 붙으면 보낸다", async () => {
+    const { server, hooks, logs } = await connected({
+      reject: (n) => (n === 1 ? "RATE_LIMITED" : undefined),
+    });
+    server.sockets[0]!.conn.close();
+    await waitFor(() => server.handshakes === 2);
+    hooks.subagentEvents(KEY, out(end("x1")));
+    hooks.subagentEvents("다른 세션", {
+      originRunId: RUN_2,
+      events: [{ ...end("y1", SUB_2), runId: RUN_2 }],
+    });
+    hooks.subagentEvents(KEY, out(finished));
+    await waitFor(() => logs.filter((l) => l.includes("연결됨")).length === 2);
+    await waitFor(() => server.subagentEvents.length === 2);
+    expect(server.subagentEvents).toEqual([
+      { sessionKey: KEY, originRunId: RUN_ID, events: [end("x1"), finished] },
+      { sessionKey: "다른 세션", originRunId: RUN_2, events: [{ ...end("y1", SUB_2), runId: RUN_2 }] },
+    ]);
+  });
+
+  it("끊기면 돌던 실행의 활동도 subagent.events 로 — 서버가 그 실행을 이미 닫았다", async () => {
+    const { server, fake, hooks } = await connected();
+    fake.script(script.init(), { hang: true });
+    await sendStart(server.sockets[0]!, runStart());
+    server.sockets[0]!.conn.close();
+    await waitFor(() => server.sockets.length === 2);
+    hooks.subagentEvents(KEY, out(end("x1")));
+    await waitFor(() => server.subagentEvents.length === 1);
+    expect(server.events).toEqual([]);
+  });
+
+  it("버퍼 상한이면 서브에이전트마다 상한 표지 하나 — 시작·끝은 버리지 않는다", async () => {
+    const { server, hooks, logs } = await connected({
+      reject: (n) => (n === 1 ? "RATE_LIMITED" : undefined),
+    });
+    server.sockets[0]!.conn.close();
+    await waitFor(() => server.handshakes === 2);
+    for (let i = 0; i < SUBAGENT_EVENTS_MAX; i++) hooks.subagentEvents(KEY, out(end(`x${i}`)));
+    for (const id of ["넘침1", "넘침2"]) {
+      hooks.subagentEvents(KEY, out(end(id)));
+      hooks.subagentEvents(KEY, out(end(id, SUB_2)));
+    }
+    hooks.subagentEvents(KEY, out(finished));
+    await waitFor(() => logs.filter((l) => l.includes("연결됨")).length === 2);
+    await waitFor(() => lateIds(server).includes("SUBAGENT_FINISHED"));
+    const events = server.subagentEvents.flatMap((f) => f.events);
+    const marker = (subagentRunId: string) => ({
+      type: "CUSTOM",
+      runId: RUN_ID,
+      name: SUBAGENT_TRUNCATED_EVENT,
+      subagentRunId,
+    });
+    expect(events).toHaveLength(SUBAGENT_EVENTS_MAX + 3);
+    expect(events.slice(-3)).toEqual([marker(SUB), marker(SUB_2), finished]);
+    // 표지 뒤에는 다시 붙어도 그 서브에이전트의 안 활동을 더 보내지 않는다
+    hooks.subagentEvents(KEY, out(end("또", SUB_2)));
+    hooks.subagentEvents(KEY, out({ ...finished, subagentRunId: SUB_2 }));
+    await waitFor(() => lateIds(server).filter((x) => x === "SUBAGENT_FINISHED").length === 2);
+    expect(lateIds(server)).not.toContain("또");
+  });
+
+  it("러너를 끌 때 묶고 있던 것을 보내고 끊는다", async () => {
+    const { server, hooks, conn } = await connected({ tasksThrottleMs: 60_000 });
+    hooks.subagentEvents(KEY, out(finished));
+    await conn.stop();
+    await waitFor(() => server.subagentEvents.length === 1);
+    expect(lateIds(server)).toEqual(["SUBAGENT_FINISHED"]);
   });
 });

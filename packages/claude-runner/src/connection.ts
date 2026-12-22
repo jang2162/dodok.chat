@@ -20,11 +20,16 @@ import {
   RunnerWorktreeRemove,
   RunnerRunAbort,
   RunnerRunStart,
+  RUNNER_SUBAGENT_EVENTS_MAX,
   RunnerFollowupResult,
   RunnerSessionRelease,
   RunnerTaskStop,
   RunnerRestart,
   RunnerUpdate,
+  isSubagentLifecycle,
+  type RunEventBody,
+  SUBAGENT_EVENTS_MAX,
+  SUBAGENT_TRUNCATED_EVENT,
   type BackgroundTask,
   type RunnerUpdateResult,
   type RunnerCapability,
@@ -39,7 +44,13 @@ import { io, type Socket } from "socket.io-client";
 import { type AttachmentsHttp, createAttachmentsHttp } from "./attachments-http";
 import { checkCeiling, resolveBot, resolveProject } from "./ceiling";
 import type { MachineFile, ProgramCeiling, ResolvedRunnerConfig, RunnerCeiling } from "./config";
-import { type BackgroundHooks, capabilityList, type ProgramDriver, type RunSpec } from "./driver";
+import {
+  type BackgroundHooks,
+  capabilityList,
+  type ProgramDriver,
+  type RunSpec,
+  type SubagentOut,
+} from "./driver";
 import { checkProject, listDirectory } from "./fs-browse";
 import { createWorktree, removeWorktree } from "./worktrees";
 import { createScheduler } from "./scheduler";
@@ -80,6 +91,8 @@ const POST_ACK_TIMEOUT_MS = 30_000;
 const DEFAULT_BACKOFF = { minMs: 1000, maxMs: 30_000 };
 /** tasks.update 를 세션마다 묶는 간격(백그라운드 작업 스펙 9장 — 초당 한 번) */
 export const TASKS_THROTTLE_MS = 1000;
+/** subagent.events 한 프레임의 크기 상한 — 서버의 Socket.IO 는 1MB(maxHttpBufferSize 기본값)를 넘는 메시지에 연결을 끊는다 */
+const SUBAGENT_FRAME_MAX_BYTES = 512 * 1024;
 /** run.followup ack 상한 — 넘으면 거절로 본다(그 턴은 interrupt) */
 export const FOLLOWUP_ACK_TIMEOUT_MS = 10_000;
 /** 러너를 끝낼 때 중지한 런이 final 을 낼 때까지 기다리는 상한 — 런 쪽 close 유예(ABORT_CLOSE_MS)와 같다 */
@@ -111,6 +124,8 @@ export function createBackgroundHooksSlot(): BackgroundHooksSlot {
       tasksChanged: (key, tasks) => impl?.tasksChanged(key, tasks),
       held: (key, holding) => impl?.held(key, holding),
       canHold: () => impl?.canHold() ?? false,
+      subagentEventsEnabled: () => impl?.subagentEventsEnabled() ?? false,
+      subagentEvents: (key, out) => impl?.subagentEvents(key, out),
     },
     bind: (next) => {
       impl = next;
@@ -358,6 +373,18 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
   // 마지막 hello 결과에 서버가 backgroundTasks 를 알렸나 — 그때만 드라이버가 프로세스를 붙든다(리뷰 C1). 연결마다 다시 정한다.
   // 끊긴 동안은 마지막 값을 쓴다(같은 서버에 다시 붙는 것이 보통이다)
   let serverHolds = false;
+  // 마지막 hello 결과에 서버가 subagentEvents 를 알렸나 — serverHolds 와 같은 규칙
+  let serverSubagents = false;
+  // 이 연결에서 시작해 아직 run.final·run.error 를 보내지 않은 런. 서버는 그 둘을 받으면 런을 놓으므로(서브에이전트 보기 스펙 S14)
+  // 서브에이전트 활동을 run.event 로 보낼지 subagent.events 로 보낼지 이것으로 가른다
+  const openRuns = new Map<string, RunEmitter>();
+  // 끝난 런의 서브에이전트 활동 — 세션마다 tasksThrottleMs 동안 묶고, 끊긴 동안은 다시 붙을 때까지 쥔다
+  const lateSubagents = new Map<
+    string,
+    { timer?: ReturnType<typeof setTimeout>; runs: Map<string, RunEventBody[]> }
+  >();
+  // 버퍼가 넘쳐 상한 표지로 바꾼 서브에이전트 — 끝날 때까지 안 활동을 더 보내지 않는다
+  const cutSubagents = new Set<string>();
   // 추가 응답 런 → 중지(run.abort·끊김)
   const followups = new Map<string, AbortController>();
   const tasksThrottleMs = opts.tasksThrottleMs ?? TASKS_THROTTLE_MS;
@@ -411,6 +438,69 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     }, wait);
   }
 
+  function subagentEvents(sessionKey: string, { originRunId, events }: SubagentOut): void {
+    if (!serverSubagents) return;
+    const open = openRuns.get(originRunId);
+    if (open) {
+      for (const e of events) open.event(e);
+      return;
+    }
+    let st = lateSubagents.get(sessionKey);
+    if (!st) {
+      st = { runs: new Map() };
+      lateSubagents.set(sessionKey, st);
+    }
+    const buf = st.runs.get(originRunId) ?? [];
+    st.runs.set(originRunId, buf);
+    const lifecycle = events.filter(isSubagentLifecycle);
+    const inner = events.filter((e) => !isSubagentLifecycle(e));
+    // 한 번에 온 것은 서브에이전트 하나의 메시지 하나다 — 통째로 넣거나 통째로 표지로 바꾼다
+    const subagentRunId = inner[0] && "subagentRunId" in inner[0] ? inner[0].subagentRunId : undefined;
+    if (subagentRunId !== undefined && !cutSubagents.has(subagentRunId)) {
+      if (buf.length + inner.length <= SUBAGENT_EVENTS_MAX) buf.push(...inner);
+      else {
+        cutSubagents.add(subagentRunId);
+        buf.push({ type: "CUSTOM", runId: originRunId, name: SUBAGENT_TRUNCATED_EVENT, subagentRunId });
+      }
+    }
+    for (const e of lifecycle) {
+      buf.push(e);
+      if (e.type === "SUBAGENT_FINISHED" || e.type === "SUBAGENT_ERROR") cutSubagents.delete(e.subagentRunId);
+    }
+    if (stopped || !socket.connected || !ready) return;
+    if (buf.length >= RUNNER_SUBAGENT_EVENTS_MAX) flushSubagents(sessionKey);
+    else st.timer ??= setTimeout(() => flushSubagents(sessionKey), tasksThrottleMs);
+  }
+
+  /** 묶어 둔 서브에이전트 활동을 보낸다 — 끊겨 있으면 그대로 쥔다 */
+  function flushSubagents(sessionKey: string): void {
+    const st = lateSubagents.get(sessionKey);
+    if (!st) return;
+    if (st.timer) clearTimeout(st.timer);
+    st.timer = undefined;
+    if (!socket.connected || !ready) return;
+    lateSubagents.delete(sessionKey);
+    for (const [originRunId, events] of st.runs) {
+      let frame: RunEventBody[] = [];
+      let bytes = 0;
+      const send = () => {
+        if (frame.length > 0) socket.emit("subagent.events", { sessionKey, originRunId, events: frame });
+        frame = [];
+        bytes = 0;
+      };
+      for (const e of events) {
+        const size = Buffer.byteLength(JSON.stringify(e));
+        if (frame.length >= RUNNER_SUBAGENT_EVENTS_MAX || bytes + size > SUBAGENT_FRAME_MAX_BYTES) send();
+        frame.push(e);
+        bytes += size;
+      }
+      send();
+    }
+  }
+  const flushAllSubagents = () => {
+    for (const key of lateSubagents.keys()) flushSubagents(key);
+  };
+
   /** 설정에 켠 프로그램마다 — 드라이버가 없으면 사유와 함께 못 씀. detect 는 연결마다 다시 한다(그 사이 로그인했을 수 있다) */
   async function detectPrograms(): Promise<RunnerProgramStatus[]> {
     const entries = Object.entries(config.programs) as Array<[RunnerProgram, ProgramCeiling | undefined]>;
@@ -462,7 +552,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       ...(opts.selfUpdate && !config.remoteUpdate ? (["remoteUpdateOff"] as const) : []),
       // 다시 시작은 remoteUpdate: false 여도 받는다 — 코드가 바뀌지 않는 동작이다(러너 다시 시작 스펙 4.2)
       ...(opts.selfRestart ? (["remoteRestart"] as const) : []),
-      ...(background ? (["backgroundTasks"] as const) : []),
+      ...(background ? (["backgroundTasks", "subagentEvents"] as const) : []),
       // 머신 천장이 있다 — hello 의 루트·상한이 천장 값이다. 없으면 그 값은 캐시(앱 설정)의 실효값이라, 앱 설정 행이 없는 서버는
       // 그것을 천장으로 오인하지 않고 안전한 기본값으로 시작한다(러너 설정 앱 스펙 「빌더 검토로 정한 것」 1)
       ...(ceiling ? (["appSettingsCeiling"] as const) : []),
@@ -552,20 +642,27 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
 
   function emitterFor(runId: string, gen: number): RunEmitter {
     const live = () => socket.connected && gen === generation;
-    return {
+    const emitter: RunEmitter = {
       event: (event) => {
         if (live()) socket.emit("run.event", { runId, event });
       },
       final: (final) => {
+        closeRun(runId, emitter);
         if (live()) socket.emit("run.final", { runId, ...final });
       },
       error: (code, message) => {
+        closeRun(runId, emitter);
         if (live()) socket.emit("run.error", { runId, code, message });
       },
       session: (providerSessionId) => {
         if (live()) socket.emit("run.session", { runId, providerSessionId });
       },
     };
+    return emitter;
+  }
+  // 같은 런 id 의 다른 emitter(거절 답)가 열린 런을 닫지 않게 자기 것만
+  function closeRun(runId: string, emitter: RunEmitter): void {
+    if (openRuns.get(runId) === emitter) openRuns.delete(runId);
   }
 
   const bridgeFor = (gen: number): RunBridge =>
@@ -600,12 +697,15 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         attempt = 0;
         logger.info(`dodok-runner: 연결됨(서버 ${result.serverVersion})`);
         serverHolds = result.features?.includes("backgroundTasks") ?? false;
+        serverSubagents = result.features?.includes("subagentEvents") ?? false;
         if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)
           logger.warn(
             "dodok-runner: 앱 설정을 받지 못했습니다 — 캐시도 천장도 없어 기본값으로 돕니다(서버를 업데이트하세요)",
           );
         ready = true;
+        if (serverSubagents) flushAllSubagents();
+        else lateSubagents.clear();
         // 끊긴 사이에도 CLI 와 작업은 살아 있다 — 붙은 뒤 세션마다 지금 목록을 한 번 보낸다(스펙 5.4)
         const held = background?.held() ?? [];
         for (const h of held) {
@@ -657,6 +757,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     // 서버와 끊기면 도는 런을 곧바로 멈춘다(스펙 4.5, Review Focus 1) — 서버는 그 런을 ADAPTER_UNAVAILABLE 로 닫고,
     // 「다시 실행」은 다시 붙은 뒤 같은 세션을 이어 간다. 추가 응답 런도 같다 — 붙든 프로세스와 작업은 남는다
     ready = false;
+    openRuns.clear();
     scheduler.abortAll();
     for (const controller of followups.values()) controller.abort();
     if (stopped) return;
@@ -737,13 +838,14 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       emit,
       bridge: bridgeFor(generation),
     });
+    openRuns.set(runId, emit);
     const submitted = scheduler.submit(
       runId,
       // 세션 id 를 프로그램이 짓는 드라이버면 첫 런에는 id 가 없다 — dodok 세션 키로 같은 세션의 겹침을 막는다
       start.providerSessionId ?? start.deliver.sessionKey,
       async (signal) => {
         logger.info(`dodok-runner: 런 시작 ${runId}(${start.deliver.agentId})`);
-        await driver.startRun(spec, sink, signal);
+        await driver.startRun(spec, sink, signal).finally(() => closeRun(runId, emit));
         logger.info(`dodok-runner: 런 끝 ${runId}(${start.deliver.agentId})`);
       },
       // 대기열에서 중지된 런 — 어댑터가 dispatch 뒤 추적하던 런을 놓게 final 로 닫는다(판정 R1)
@@ -861,6 +963,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       stopped = true;
       if (retryTimer) clearTimeout(retryTimer);
       retryTimer = undefined;
+      flushAllSubagents();
       if (socket.connected) await drained();
       socket.disconnect();
     }).then(
@@ -998,10 +1101,12 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       const controller = new AbortController();
       followups.set(runId, controller);
       if (!socket.connected) controller.abort();
+      const emit = emitterFor(runId, generation);
+      if (socket.connected) openRuns.set(runId, emit);
       const sink = createRunSink({
         workdir,
         allowOutsideWorkdir,
-        emit: emitterFor(runId, generation),
+        emit,
         bridge: bridgeFor(generation),
       });
       logger.info(`dodok-runner: 추가 응답 런 시작 ${runId}`);
@@ -1010,6 +1115,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         signal: controller.signal,
         close: () => {
           followups.delete(runId);
+          closeRun(runId, emit);
           logger.info(`dodok-runner: 추가 응답 런 끝 ${runId}`);
         },
       };
@@ -1017,6 +1123,8 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     tasksChanged,
     held: (sessionKey, holding) => (holding ? scheduler.hold(sessionKey) : scheduler.unhold(sessionKey)),
     canHold: () => serverHolds,
+    subagentEventsEnabled: () => serverSubagents,
+    subagentEvents,
   });
 
   // 기한이 지나면 서버가 deny + reason expired 를 보낸다(판정 P5). 모르는 id(이미 거둔 승인)는 버린다
@@ -1043,6 +1151,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
       if (retryTimer) clearTimeout(retryTimer);
       retryTimer = undefined;
       await settleRuns();
+      flushAllSubagents();
       if (socket.connected) await drained();
       socket.disconnect();
     },

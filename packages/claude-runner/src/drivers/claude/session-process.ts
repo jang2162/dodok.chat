@@ -4,6 +4,7 @@ import type { createPoster } from "../../post-tool";
 import type { RunSink } from "../../sink";
 import type { AlwaysAllowed } from "./approvals";
 import type { CanUseTool, SdkMessage, SdkQuery, SdkUserMessage } from "./sdk";
+import { createSubagentMapper } from "./subagents";
 import { createTaskTracker, type TaskNotice, type TaskTracker } from "./tasks";
 
 // 세션 프로세스(백그라운드 작업 스펙 5.2·5.3) — CLI 프로세스(query() 하나)와 그 입력·읽기를 쥔다. 런 하나의 시작·final·error 판정은
@@ -120,10 +121,13 @@ export function createSessionProcess(o: {
 }): SessionProcess {
   const bindingRef = { current: o.binding };
   let turnOpen = false;
+  const currentRunId = () => (turnOpen ? bindingRef.current.runId : undefined);
+  const subagents = createSubagentMapper({ now: o.now, mask: o.binding.sink.mask });
   const tracker = createTaskTracker({
     now: o.now,
     mask: o.binding.sink.mask,
-    currentRunId: () => (turnOpen ? bindingRef.current.runId : undefined),
+    currentRunId,
+    subagentRunIdOf: subagents.subagentRunIdOfTask,
   });
   let q: SdkQuery | undefined;
   let held = false;
@@ -411,6 +415,9 @@ export function createSessionProcess(o: {
     if (o.hooks) {
       const r = tracker.apply(m);
       for (const n of r.notifications) notices.set(n.taskId, n);
+      // 작업 목록이 subagentRunId 를 싣도록 목록을 내기 전에
+      if (o.hooks.subagentEventsEnabled())
+        for (const out of subagents.map(m, currentRunId())) o.hooks.subagentEvents(o.sessionKey, out);
       if (r.changed) o.hooks.tasksChanged(o.sessionKey, tracker.list());
     }
     if (current) current.push(m);
@@ -434,6 +441,7 @@ export function createSessionProcess(o: {
     setHeld(false);
     freeSlot();
     tracker.reset();
+    subagents.reset();
     settle();
     for (const fn of exitFns.splice(0)) {
       try {
