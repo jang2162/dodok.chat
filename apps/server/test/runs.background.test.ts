@@ -685,5 +685,37 @@ describe("러너 백그라운드 작업 — 서버", () => {
       await ctx.runner.reconnect();
       await poll(() => !isOpen(run.id, sub), "닫힘");
     });
+
+    it("창 안에서 또 끊긴 채 창이 지나면 닫지 않는다", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      await ctx.runner.reconnect();
+      const sub = openSubagent(run.id);
+      ctx.runner.disconnect();
+      await wait(RESYNC_MS * 3);
+      expect(isOpen(run.id, sub)).toBe(true);
+      await ctx.runner.reconnect();
+      await poll(() => !isOpen(run.id, sub), "다시 붙고 창이 지나 닫힘");
+    });
+
+    it("창 안에서 끊겼다 곧 붙으면 창을 처음부터 다시 센다", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      const closedAt: number[] = [];
+      live.app.bus.on("run.event", (p) => {
+        if (p.event.type === "SUBAGENT_ERROR") closedAt.push(performance.now());
+      });
+      await ctx.runner.reconnect();
+      const sub = openSubagent(run.id);
+      await wait(RESYNC_MS / 2);
+      expect(isOpen(run.id, sub)).toBe(true);
+      const again = performance.now();
+      await ctx.runner.reconnect();
+      await poll(() => !isOpen(run.id, sub), "닫힘");
+      await wait(RESYNC_MS);
+      expect(closedAt).toHaveLength(1);
+      // 앞 창의 타이머가 남았으면 절반쯤에 닫힌다. 타이머 오차 몫으로 조금 뺀다
+      expect((closedAt[0] ?? 0) - again).toBeGreaterThanOrEqual(RESYNC_MS - 20);
+    });
   });
 });
