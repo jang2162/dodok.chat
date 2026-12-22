@@ -1,6 +1,14 @@
 import { AdapterError } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import type { AdapterStatus, Message, OutboundMessage, Run, RunEvent, RunState } from "@dodok/shared";
+import {
+  type AdapterStatus,
+  type Message,
+  type OutboundMessage,
+  type Run,
+  type RunEvent,
+  type RunState,
+  SUBAGENT_EVENTS_MAX,
+} from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +22,7 @@ import {
   conversations,
   messageReactions,
   messages,
+  runEvents,
   users,
 } from "../src/db/schema.sqlite";
 import { addMember, createChannel, updateChannel } from "../src/modules/channels/service";
@@ -584,6 +593,169 @@ describe("orchestrator", () => {
       expect(stored()).toEqual([
         `REASONING_MESSAGE_CONTENT:${"a".repeat(REASONING_MAX_CHARS)}`,
         `CUSTOM:${REASONING_TRUNCATED_EVENT}`,
+      ]);
+      t.orch.stop();
+    });
+  });
+
+  describe("서브에이전트 활동(서브에이전트 보기 스펙 5.3)", () => {
+    /** 저장된 그대로 — 재생의 거름(S17)을 지나지 않는다 */
+    const storedOf = (t: ReturnType<typeof setup>, runId: string) =>
+      t.db
+        .select({ payload: runEvents.payload })
+        .from(runEvents)
+        .where(eq(runEvents.runId, runId))
+        .orderBy(runEvents.seq)
+        .all()
+        .map((r) => r.payload);
+    async function running() {
+      const t = setup();
+      const run = await t.enqueue();
+      await t.flush();
+      t.adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
+      const event = (e: Record<string, unknown>) =>
+        t.adapter.emit({
+          kind: "run_event",
+          runId: run.id,
+          event: { runId: run.id, ...e } as unknown as RunEventBody,
+        });
+      return { t, run, event, sub: uuid() };
+    }
+
+    it("소속 붙은 글은 MEDIA: 필터·코얼레싱을 지나지 않고 그대로 저장된다", async () => {
+      const { t, run, event, sub } = await running();
+      event({ type: "TEXT_MESSAGE_CONTENT", messageId: "main", delta: "본 " });
+      event({ type: "SUBAGENT_STARTED", subagentRunId: sub, label: "Explore" });
+      const inner = { type: "TEXT_MESSAGE_CONTENT", messageId: "s", delta: "MEDIA:/tmp/a.png\n글" };
+      event({ ...inner, subagentRunId: sub });
+      event({ type: "TOOL_CALL_ARGS", toolCallId: "x", delta: "{}", subagentRunId: sub });
+      const stored = storedOf(t, run.id);
+      expect(stored.at(-2)).toMatchObject({ ...inner, subagentRunId: sub });
+      expect(stored.at(-1)).toMatchObject({ type: "TOOL_CALL_ARGS", delta: "{}", subagentRunId: sub });
+      // 옛 러너의 label 은 name 으로 저장된다
+      expect(stored.find((e) => e.type === "SUBAGENT_STARTED")).toMatchObject({ name: "Explore" });
+      expect(t.events.at(-2)).toMatchObject({ ...inner, subagentRunId: sub });
+      // 본 답의 이어지는 델타는 서브에이전트 글과 섞이지 않는다
+      event({ type: "TEXT_MESSAGE_CONTENT", messageId: "main", delta: "답" });
+      event({ type: "TEXT_MESSAGE_END", messageId: "main" });
+      const main = storedOf(t, run.id).flatMap((e) =>
+        e.type === "TEXT_MESSAGE_CONTENT" && e.subagentRunId === undefined ? [e.delta] : [],
+      );
+      expect(main.join("")).toBe("본 답");
+      t.orch.stop();
+    });
+
+    it("소속 붙은 추론은 런의 추론 상한을 쓰지 않는다", async () => {
+      const { t, run, event, sub } = await running();
+      event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      const long = "a".repeat(REASONING_MAX_CHARS + 1);
+      event({ type: "REASONING_MESSAGE_CONTENT", messageId: "s", delta: long, subagentRunId: sub });
+      event({ type: "REASONING_MESSAGE_CONTENT", messageId: "m", delta: "본 생각" });
+      event({ type: "REASONING_MESSAGE_END", messageId: "m" });
+      const stored = storedOf(t, run.id);
+      expect(stored.flatMap((e) => (e.type === "REASONING_MESSAGE_CONTENT" ? [e.delta] : []))).toEqual([
+        long,
+        "본 생각",
+      ]);
+      expect(stored.some((e) => e.type === "CUSTOM")).toBe(false);
+      t.orch.stop();
+    });
+
+    it("사람이 중지한 런에 러너의 final 전까지 오는 서브에이전트 끝은 저장한다 — 본 답 이벤트는 버린다", async () => {
+      const { t, run, event, sub } = await running();
+      event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      await t.orch.abort(run.id);
+      expect(t.runOf(run.id).status).toBe("aborted");
+      const before = storedOf(t, run.id).length;
+      event({ type: "STEP_STARTED", stepName: "본 답" });
+      event({ type: "SUBAGENT_ERROR", subagentRunId: sub, message: "중지", code: "stopped" });
+      expect(
+        storedOf(t, run.id)
+          .slice(before)
+          .map((e) => e.type),
+      ).toEqual(["SUBAGENT_ERROR"]);
+      t.orch.stop();
+    });
+
+    it("appendLateSubagentEvents 는 열린 서브에이전트와 그것이 띄운 것만 seq 를 이어 저장하고 팬아웃한다", async () => {
+      const { t, run, event, sub } = await running();
+      event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      await t.orch.abort(run.id);
+      const last = storedOf(t, run.id).at(-1)?.seq ?? 0;
+      const [child, stranger] = [uuid(), uuid()];
+      const step = (subagentRunId: string, stepName: string): RunEventBody => ({
+        type: "STEP_STARTED",
+        runId: run.id,
+        stepName,
+        subagentRunId,
+      });
+      const started = (subagentRunId: string, parentSubagentRunId?: string): RunEventBody => ({
+        type: "SUBAGENT_STARTED",
+        runId: run.id,
+        subagentRunId,
+        name: "Explore",
+        ...(parentSubagentRunId === undefined ? {} : { parentSubagentRunId }),
+      });
+      t.events.length = 0;
+      t.orch.appendLateSubagentEvents(t.runOf(run.id), [
+        step(sub, "하나"),
+        step(stranger, "모르는 것"),
+        started(stranger), // 부모가 없는 새 시작
+        started(uuid(), stranger),
+        started(child, sub),
+        step(child, "둘"),
+        { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: sub },
+        step(sub, "끝난 뒤"),
+        step(child, "셋"),
+      ]);
+      const late = storedOf(t, run.id).filter((e) => e.seq > last);
+      expect(late.map((e) => [e.seq - last, e.type, "stepName" in e ? e.stepName : ""])).toEqual([
+        [1, "STEP_STARTED", "하나"],
+        [2, "SUBAGENT_STARTED", ""],
+        [3, "STEP_STARTED", "둘"],
+        [4, "SUBAGENT_FINISHED", ""],
+        [5, "STEP_STARTED", "셋"],
+      ]);
+      expect(t.events).toEqual(late);
+      expect(t.logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: run.id, dropped: 4 }),
+        "late subagent events dropped",
+      );
+      expect(t.runOf(run.id).status).toBe("aborted");
+      t.orch.stop();
+    });
+
+    it("상한에 닿은 서브에이전트는 안 이벤트를 버리고 끝은 받는다", async () => {
+      const { t, run, event, sub } = await running();
+      event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      await t.orch.abort(run.id);
+      const last = storedOf(t, run.id).at(-1)?.seq ?? 0;
+      const inner = (stepName: string): RunEventBody => ({
+        type: "STEP_STARTED",
+        runId: run.id,
+        stepName,
+        subagentRunId: sub,
+      });
+      // 시작까지 세어 상한에서 하나 모자라게 채운다
+      const ts = new Date();
+      t.db.transaction((tx) => {
+        for (let i = 1; i <= SUBAGENT_EVENTS_MAX - 2; i++) {
+          const payload = { ...inner("채움"), seq: last + i, ts: ts.toISOString() } as RunEvent;
+          tx.insert(runEvents)
+            .values({ id: uuid(), runId: run.id, seq: last + i, type: payload.type, payload, createdAt: ts })
+            .run();
+        }
+      });
+      const filled = last + SUBAGENT_EVENTS_MAX - 2;
+      t.orch.appendLateSubagentEvents(t.runOf(run.id), [inner("마지막 자리"), inner("넘침")]);
+      t.orch.appendLateSubagentEvents(t.runOf(run.id), [
+        inner("또 넘침"),
+        { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: sub },
+      ]);
+      const late = storedOf(t, run.id).filter((e) => e.seq > filled);
+      expect(late.map((e) => ("stepName" in e ? e.stepName : e.type))).toEqual([
+        "마지막 자리",
+        "SUBAGENT_FINISHED",
       ]);
       t.orch.stop();
     });

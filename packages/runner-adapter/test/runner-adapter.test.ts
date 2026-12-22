@@ -20,6 +20,7 @@ import {
   type RunnerFollowupRequest,
   type RunnerFollowupResult,
   type RunnerPermissionMode,
+  type RunnerSubagentEvents,
   type RunnerTasksUpdate,
   DEFAULT_RUNNER_SETTINGS,
   type RunnerPathCheck,
@@ -97,6 +98,8 @@ type Harness = {
   controlPeers: Array<{ outOfScope: boolean }>;
   /** onTasks 가 받은 것 — [연결 id, 갱신] */
   tasks: Array<[string, RunnerTasksUpdate | { disconnected: true }]>;
+  /** onSubagentEvents 가 받은 것 — [연결 id, 프레임] */
+  subagents: Array<[string, RunnerSubagentEvents]>;
   runner(token: string): Promise<FakeRunner>;
 };
 
@@ -132,6 +135,8 @@ async function setup(
     followup?: RunnerAdapterOptions["onFollowup"];
     /** 참이면 onTasks 옵션을 주지 않는다 */
     noTasks?: boolean;
+    /** 참이면 onSubagentEvents 옵션을 준다(서브에이전트 보기 스펙) */
+    subagents?: boolean;
     /** 앱의 러너 설정(러너 설정 앱 스펙) — 없으면 옵션을 주지 않는다 */
     settingsFor?: RunnerAdapterOptions["settingsFor"];
     onSettingsReport?: RunnerAdapterOptions["onSettingsReport"];
@@ -160,6 +165,7 @@ async function setup(
   const controlCalls: Array<[string, RunnerControlCall]> = [];
   const controlPeers: Array<{ outOfScope: boolean }> = [];
   const tasks: Harness["tasks"] = [];
+  const subagents: Harness["subagents"] = [];
   const control =
     opts.control === null
       ? undefined
@@ -204,6 +210,12 @@ async function setup(
             void tasks.push([connectionId, update]),
         }),
     ...(opts.followup ? { onFollowup: opts.followup } : {}),
+    ...(opts.subagents
+      ? {
+          onSubagentEvents: (connectionId: string, p: RunnerSubagentEvents) =>
+            void subagents.push([connectionId, p]),
+        }
+      : {}),
     ...(opts.settingsFor ? { settingsFor: opts.settingsFor } : {}),
     ...(opts.onSettingsReport ? { onSettingsReport: opts.onSettingsReport } : {}),
     agentDefinition: (agentId, tokenId, conversationId) => {
@@ -256,6 +268,7 @@ async function setup(
     controlCalls,
     controlPeers,
     tasks,
+    subagents,
     async runner(token) {
       const r = await connectRunner(url, token);
       runners.push(r);
@@ -2982,6 +2995,118 @@ describe("commands.list — 서버 → 러너 ack 요청(에이전트 명령 스
     expect((await rejection(h.adapter.commandsList(RUNNER_A_CONNECTION, { project: PROJECT }))).code).toBe(
       "INTERNAL",
     );
+  });
+});
+
+describe("서브에이전트 활동(서브에이전트 보기 스펙 5.3)", () => {
+  const SUB_HELLO = {
+    capabilities: ["threads", "interrupt", "approvals", "backgroundTasks", "subagentEvents"],
+  };
+  const SUB = "01a09fc9-d204-7551-89d6-38544d07a1aa";
+  const text = (runId: string, delta: string): RunEventBody => ({
+    type: "TEXT_MESSAGE_CONTENT",
+    runId,
+    messageId: `${SUB}:m:0`,
+    delta,
+    subagentRunId: SUB,
+  });
+
+  it("hello 결과는 서버가 받을 때만 subagentEvents 를 알린다", async () => {
+    const h = await setup({ subagents: true });
+    expect(await (await h.runner(TOKEN_A)).hello()).toEqual({
+      ok: true,
+      serverVersion: "test-server",
+      features: ["subagentEvents"],
+    });
+    await teardown();
+    const old = await setup();
+    expect(await (await old.runner(TOKEN_A)).hello()).toEqual({ ok: true, serverVersion: "test-server" });
+  });
+
+  it("소속 붙은 run.event 는 저장으로만 가고 런 상태를 움직이지 않는다", async () => {
+    const h = await setup({ subagents: true });
+    const r = await readyRunner(h, TOKEN_A, SUB_HELLO);
+    const { runId } = await startRun(h, r);
+    const send = (event: RunEventBody) => r.send("run.event", { runId, event });
+    send({ type: "TOOL_CALL_START", runId, toolCallId: "agent", toolCallName: "Agent" });
+    send({ type: "SUBAGENT_STARTED", runId, subagentRunId: SUB, name: "Explore" });
+    // 결과가 끝내 오지 않는 서브에이전트 도구
+    send({ type: "TOOL_CALL_START", runId, toolCallId: "in", toolCallName: "Read", subagentRunId: SUB });
+    send(text(runId, "안의 글"));
+    send({ type: "TOOL_CALL_RESULT", runId, toolCallId: "agent", content: "ok", ok: true });
+    await until(() => runEvents(h, runId).length === 5, "events");
+    expect(runEvents(h, runId)[3]).toEqual(text(runId, "안의 글"));
+    const sent = h.events.flatMap((e) => (e.kind === "run_signal" && e.runId === runId ? [e.signal] : []));
+    expect(sent).toEqual([
+      { kind: "gateway_started" },
+      { kind: "tool_start" },
+      { kind: "tool_end", openTools: 0 },
+    ]);
+  });
+
+  it("subagent.events 는 더 쫓지 않는 런의 것만 onSubagentEvents 로 간다", async () => {
+    const h = await setup({ subagents: true });
+    const r = await readyRunner(h, TOKEN_A, SUB_HELLO);
+    const { runId, sessionKey } = await startRun(h, r);
+    const frame = (delta: string) => ({ sessionKey, originRunId: runId, events: [text(runId, delta)] });
+    r.send("subagent.events", frame("아직 도는 런"));
+    r.send("run.final", { runId, text: "끝", stopReason: "end_turn", costKind: "api" });
+    r.send("subagent.events", frame("끝난 뒤"));
+    await until(() => h.subagents.length > 0, "subagent events");
+    expect(h.subagents).toEqual([[RUNNER_A_CONNECTION, frame("끝난 뒤")]]);
+    expect(h.logs.some((l) => l.msg === "runner subagent.events for a run still tracked — dropped")).toBe(
+      true,
+    );
+    expect(h.logs.some((l) => l.msg === "runner sent an unknown frame — dropped")).toBe(false);
+  });
+
+  it("subagent.events 에서 다른 런 id·예약된 CUSTOM 은 그 이벤트만 버린다", async () => {
+    const h = await setup({ subagents: true });
+    const r = await readyRunner(h, TOKEN_A, SUB_HELLO);
+    const originRunId = randomUUID();
+    const sessionKey = dodokSessionKey("coder", CH);
+    const good = text(originRunId, "남는 글");
+    r.send("subagent.events", {
+      sessionKey,
+      originRunId,
+      events: [
+        text(randomUUID(), "남의 런"),
+        { type: "CUSTOM", runId: originRunId, name: "dodok.usage", value: {}, subagentRunId: SUB },
+        good,
+      ],
+    });
+    // 남는 것이 없는 프레임·세션 키가 틀린 프레임·소속 없는 이벤트는 부르지 않는다
+    r.send("subagent.events", { sessionKey, originRunId, events: [text(randomUUID(), "남의 런")] });
+    r.send("subagent.events", { sessionKey: "not-a-key", originRunId, events: [good] });
+    r.send("subagent.events", {
+      sessionKey,
+      originRunId,
+      events: [{ type: "STEP_STARTED", runId: originRunId, stepName: "본 답" }],
+    });
+    r.send("subagent.events", { sessionKey, originRunId, events: [text(originRunId, "마지막")] });
+    await until(() => h.subagents.length === 2, "subagent events");
+    expect(h.subagents.map(([, p]) => p.events)).toEqual([[good], [text(originRunId, "마지막")]]);
+  });
+
+  it("subagent.events 는 events 버킷을 쓰고, 능력이 없는 러너의 것은 버린다", async () => {
+    const h = await setup({ subagents: true, frames: { events: 1, control: 100 } });
+    const plain = await readyRunner(h, TOKEN_B);
+    const r = await readyRunner(h, TOKEN_A, SUB_HELLO);
+    const originRunId = randomUUID();
+    const frame = {
+      sessionKey: dodokSessionKey("coder", CH),
+      originRunId,
+      events: [text(originRunId, "글")],
+    };
+    plain.send("subagent.events", frame);
+    await until(() =>
+      h.logs.some((l) => l.msg === "runner subagent.events without subagentEvents — dropped"),
+    );
+    r.send("subagent.events", frame);
+    r.send("subagent.events", frame);
+    await until(() => h.limited.length === 1, "limited");
+    expect(h.limited[0]?.[1]).toBe("subagent.events");
+    expect(h.subagents).toEqual([[RUNNER_A_CONNECTION, frame]]);
   });
 });
 

@@ -552,7 +552,10 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
       clipped: [],
       ceiling,
     }));
-    expect(r.helloResult).toMatchObject({ ok: true, features: ["backgroundTasks", "runnerSettings"] });
+    expect(r.helloResult).toMatchObject({
+      ok: true,
+      features: ["backgroundTasks", "runnerSettings", "subagentEvents"],
+    });
     const first = (r.helloResult as { settings?: RunnerSettingsApply }).settings;
     expect(first?.version).toBe(1);
     expect(first?.settings.roots.map((root) => root.id)).toEqual(["src", "work"]);

@@ -38,6 +38,7 @@ import {
   RunnerControlCall,
   RunnerFollowupRequest,
   type RunnerFollowupResult,
+  RunnerSubagentEvents,
   RunnerTaskStopResult,
   RunnerTasksUpdate,
   RunnerCommandsList,
@@ -82,6 +83,7 @@ import {
   type RunnerServerToClientEvents,
   type RunSignal,
   type RunUsage,
+  subagentRunIdOf,
 } from "@dodok/shared";
 import type { Namespace, Server, Socket } from "socket.io";
 import type { z } from "zod";
@@ -179,6 +181,11 @@ export type RunnerAdapterOptions = {
   onFollowup?: (connectionId: string, req: RunnerFollowupRequest) => Promise<RunnerFollowupResult>;
   /** 러너가 알린 그 세션의 작업 전체(tasks.update), 또는 그 러너가 빠졌다({ disconnected: true }) — 서버가 작업 목록을 쥔다 */
   onTasks?: (connectionId: string, update: RunnerTasksUpdate | { disconnected: true }) => void;
+  /**
+   * 끝난 런의 서브에이전트 활동(subagent.events — 서브에이전트 보기 스펙 5.3). 이 어댑터가 더 쫓지 않는 런의 것만, 그 런 id 를 단
+   * 이벤트만 넘긴다 — 그 런·서브에이전트가 이 러너의 것인지는 서버가 본다. 있으면 hello 결과 features 에 subagentEvents 를 알린다
+   */
+  onSubagentEvents?: (connectionId: string, p: RunnerSubagentEvents) => void;
   approvalTtlMs?: number;
   /**
    * 그 토큰의 러너가 맡는 러너 에이전트(providerAgentId)의 정의. 없으면(그 토큰의 러너 에이전트가 아니다·프로젝트가 없다) null.
@@ -292,6 +299,7 @@ const RUNNER_FRAMES: ReadonlySet<string> = new Set<keyof RunnerClientToServerEve
   "approval.withdrawn",
   "control.call",
   "tasks.update",
+  "subagent.events",
   "run.followup",
 ]);
 // 프레임이 쓰는 버킷 — run.event 는 모델 델타마다 오므로 따로 넉넉하게, 나머지는 런마다 몇 번뿐이다. 열린 런·기다리는 승인을
@@ -617,6 +625,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   const features: RunnerServerFeature[] = [
     ...(opts.onFollowup && opts.onTasks ? (["backgroundTasks"] as const) : []),
     ...(opts.settingsFor ? (["runnerSettings"] as const) : []),
+    ...(opts.onSubagentEvents ? (["subagentEvents"] as const) : []),
   ];
   const helloOk: Extract<RunnerHelloResult, { ok: true }> = {
     ok: true,
@@ -750,6 +759,14 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     return undefined;
   }
 
+  function allowedEvent(event: RunEventBody, runId: string): boolean {
+    return (
+      RUNNER_EVENT_TYPES.has(event.type) &&
+      !(event.type === "CUSTOM" && RESERVED_CUSTOM_NAMES.has(event.name)) &&
+      event.runId === runId
+    );
+  }
+
   function onRunEvent(runner: Runner, payload: unknown) {
     const parsed = RunnerRunEvent.safeParse(payload);
     if (!parsed.success) {
@@ -762,15 +779,16 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     const { runId, event } = parsed.data as { runId: string; event: RunEventBody };
     const run = ownRun(runner, runId, "run.event");
     if (!run) return;
-    if (
-      !RUNNER_EVENT_TYPES.has(event.type) ||
-      (event.type === "CUSTOM" && RESERVED_CUSTOM_NAMES.has(event.name)) ||
-      event.runId !== runId
-    ) {
+    if (!allowedEvent(event, runId)) {
       logger.warn(
         { tokenId: runner.tokenId, runId, type: event.type },
         "runner run.event not allowed — dropped",
       );
+      return;
+    }
+    // 서브에이전트 안의 활동은 기록만 한다 — 그 글·도구로 런 상태를 움직이면 결과가 오지 않은 도구 하나가 런을 「도구 중」에 붙잡는다
+    if (subagentRunIdOf(event) !== undefined) {
+      emitEvent(runner.tokenId, runId, event);
       return;
     }
     if (!run.started) {
@@ -1032,6 +1050,43 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       opts.onTasks?.(runner.tokenId, parsed.data);
     } catch (error) {
       logger.error({ err: error }, "runner tasks handler threw");
+    }
+  }
+
+  /** 끝난 런의 서브에이전트 활동 — 아직 쫓는 런의 것은 run.event 로 와야 한다(서브에이전트 보기 스펙 S14) */
+  function onSubagentEvents(runner: Runner, payload: unknown) {
+    const { tokenId } = runner;
+    if (!runner.capabilities.includes("subagentEvents")) {
+      logger.warn({ tokenId }, "runner subagent.events without subagentEvents — dropped");
+      return;
+    }
+    const parsed = RunnerSubagentEvents.safeParse(payload);
+    if (!parsed.success || parseDodokSessionKey(parsed.data.sessionKey) === undefined) {
+      logger.warn(
+        { tokenId, ...(parsed.success ? {} : { issues: issues(parsed.error) }) },
+        "runner subagent.events violates contract",
+      );
+      return;
+    }
+    const { originRunId } = parsed.data;
+    if (runs.has(originRunId)) {
+      logger.warn(
+        { tokenId, runId: originRunId },
+        "runner subagent.events for a run still tracked — dropped",
+      );
+      return;
+    }
+    const events = parsed.data.events.filter((e) => allowedEvent(e, originRunId));
+    if (events.length < parsed.data.events.length)
+      logger.warn(
+        { tokenId, runId: originRunId, dropped: parsed.data.events.length - events.length },
+        "runner subagent.events not allowed — dropped",
+      );
+    if (events.length === 0) return;
+    try {
+      opts.onSubagentEvents?.(tokenId, { ...parsed.data, events });
+    } catch (error) {
+      logger.error({ err: error }, "runner subagent events handler threw");
     }
   }
 
@@ -1318,6 +1373,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     on("approval.withdrawn", onApprovalWithdrawn);
     on("control.call", onControlCall);
     on("tasks.update", onTasksUpdate);
+    on("subagent.events", onSubagentEvents);
     on("run.followup", onRunFollowup);
     socket.on("disconnect", () => {
       clearTimeout(helloTimer);

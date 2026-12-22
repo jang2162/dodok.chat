@@ -1,4 +1,4 @@
-import { RunEvent } from "@dodok/shared";
+import { RunEvent, type RunEventBody } from "@dodok/shared";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
 import { runEvents } from "../src/db/schema.sqlite";
@@ -7,6 +7,7 @@ import {
   appendRunEvent,
   chainHashes,
   countRunsToday,
+  countSubagentEvents,
   findOpenRunBySession,
   findRunByTriggerMessage,
   getRun,
@@ -14,6 +15,8 @@ import {
   listOpenRuns,
   listRunEvents,
   listRunMessageIds,
+  listRunsWithOpenSubagents,
+  openSubagents,
   toRunState,
   updateRun,
 } from "../src/modules/runs/store";
@@ -42,6 +45,55 @@ function setup() {
 }
 
 describe("runs store", () => {
+  it("openSubagents 는 시작했고 끝나지 않은 것만, countSubagentEvents 는 그 서브에이전트의 이벤트를 모두 센다", () => {
+    const { db, newRun } = setup();
+    const run = newRun();
+    const other = newRun();
+    const [a, b, c] = [uuid(), uuid(), uuid()];
+    const add = (event: RunEventBody) => appendRunEvent(db, event.runId, event, new Date());
+    const start = (runId: string, subagentRunId: string) =>
+      add({ type: "SUBAGENT_STARTED", runId, subagentRunId, name: "Explore" });
+    expect(openSubagents(db, run.id)).toEqual(new Set());
+    start(run.id, a);
+    start(run.id, b);
+    start(run.id, c);
+    start(other.id, uuid());
+    add({ type: "STEP_STARTED", runId: run.id, stepName: "안", subagentRunId: a });
+    add({ type: "STEP_STARTED", runId: run.id, stepName: "본 답" });
+    add({ type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: b });
+    add({ type: "SUBAGENT_ERROR", runId: run.id, subagentRunId: c, message: "x", code: "모르는 값" });
+    expect(openSubagents(db, run.id)).toEqual(new Set([a]));
+    expect(countSubagentEvents(db, run.id, a)).toBe(2);
+    expect(countSubagentEvents(db, run.id, uuid())).toBe(0);
+  });
+
+  it("listRunsWithOpenSubagents 는 그 연결의 끝난 런 중 기간 안의 것만 준다", () => {
+    const { db, newRun } = setup();
+    const at = (min: number) => new Date(Date.UTC(2026, 8, 15, 1, min));
+    const make = (over: { connectionId?: string; created?: number; ended?: number; closed?: boolean }) => {
+      const run = newRun({ connectionId: over.connectionId ?? "r1", createdAt: at(over.created ?? 10) });
+      if (over.ended !== undefined) updateRun(db, run.id, { status: "done", endedAt: at(over.ended) });
+      const subagentRunId = uuid();
+      appendRunEvent(
+        db,
+        run.id,
+        { type: "SUBAGENT_STARTED", runId: run.id, subagentRunId, name: "Explore" },
+        at(11),
+      );
+      if (over.closed)
+        appendRunEvent(db, run.id, { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId }, at(12));
+      return run.id;
+    };
+    const hit = make({ ended: 20 });
+    make({}); // 아직 도는 런
+    make({ ended: 20, connectionId: "r2" });
+    make({ ended: 20, closed: true });
+    make({ ended: 14 }); // 기간보다 먼저 끝났다
+    make({ created: 31, ended: 32 }); // 러너가 붙은 뒤에 만든 런
+    const found = listRunsWithOpenSubagents(db, "r1", { endedSince: at(15), createdBefore: at(30) });
+    expect(found.map((r) => r.id)).toEqual([hit]);
+  });
+
   it("스레드 런은 thread_root_id 를 저장하고 Run·RunState 가 싣는다", () => {
     const { newRun, db } = setup();
     const threadRootId = uuid();

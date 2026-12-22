@@ -52,6 +52,7 @@ import {
   RunnerSessionRelease,
   RunnerSettingsApply,
   type RunnerSettingsReport,
+  type RunnerSubagentEvents,
   RunnerTaskStop,
   type RunnerTaskStopResult,
 } from "@dodok/shared";
@@ -368,6 +369,8 @@ export type FakeRunner = {
   readonly releases: RunnerSessionRelease[];
   /** tasks.update — 그 세션의 작업 전체(바꿔 끼우는 값) */
   tasks(sessionKey: string, tasks: BackgroundTask[]): void;
+  /** subagent.events — 끝난 런의 서브에이전트 활동. hello 능력에 subagentEvents 가 없으면 서버가 버린다 */
+  subagentEvents(frame: RunnerSubagentEvents): void;
   /**
    * run.followup — CLI 가 스스로 연 턴처럼 서버에 추가 응답 런을 청한다. 받아 주면 그 런을 script(없으면 지금 script)로 돌린다 —
    * run.start 는 오지 않으므로 손잡이의 start 는 같은 세션의 마지막 run.start 에 받은 deliver 를 끼운 것이다
@@ -532,6 +535,9 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     releases,
     tasks(sessionKey, list) {
       if (socket?.connected) socket.emit("tasks.update", { sessionKey, tasks: list });
+    },
+    subagentEvents(frame) {
+      if (socket?.connected) socket.emit("subagent.events", frame);
     },
     async followup(req, script) {
       const s = socket;

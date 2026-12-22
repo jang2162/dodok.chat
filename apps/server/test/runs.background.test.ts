@@ -9,6 +9,7 @@ import {
   type ConversationBackgroundTasks,
   IssueRunnerTokenResult,
   type Message,
+  type RunEventBody,
   type RunnerCapability,
   type RunnerSummary,
   type RunState,
@@ -16,10 +17,14 @@ import {
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { opsEvents } from "../src/db/schema.sqlite";
+import { opsEvents, runEvents, runs } from "../src/db/schema.sqlite";
 import { patchOpsSettings } from "../src/modules/ops/settings";
-import { getRun } from "../src/modules/runs/store";
-import { BACKGROUND_LOST_TEXT, followupRefusedText } from "../src/modules/runs/background";
+import { appendRunEvent, getRun, openSubagents } from "../src/modules/runs/store";
+import {
+  BACKGROUND_LOST_TEXT,
+  followupRefusedText,
+  SUBAGENT_LOST_TEXT,
+} from "../src/modules/runs/background";
 import { type FakeRunner, type FakeRunnerScript, startFakeRunner } from "./fakes/fake-runner";
 import { bootLiveApp, type LiveApp } from "./helpers/live-app";
 import { openChannelWire, rest, sendMessage, type WireLog } from "./helpers/scenario-steps";
@@ -34,6 +39,7 @@ const BG_CAPABILITIES: RunnerCapability[] = [
   "approvals",
   "attachments",
   "backgroundTasks",
+  "subagentEvents",
 ];
 const RESYNC_MS = 300;
 
@@ -468,7 +474,149 @@ describe("러너 백그라운드 작업 — 서버", () => {
     const ctx = await start();
     expect(ctx.runner.helloResult).toMatchObject({
       ok: true,
-      features: ["backgroundTasks", "runnerSettings"],
+      features: ["backgroundTasks", "runnerSettings", "subagentEvents"],
+    });
+  });
+
+  describe("서브에이전트 활동(서브에이전트 보기 스펙 5.3)", () => {
+    /** 끝난 런의 기록에 열린 서브에이전트 하나를 남긴다 */
+    function openSubagent(runId: string): string {
+      const subagentRunId = randomUUID();
+      const event: RunEventBody = { type: "SUBAGENT_STARTED", runId, subagentRunId, name: "Explore" };
+      appendRunEvent(live.app.db, runId, event, new Date());
+      return subagentRunId;
+    }
+    const inner = (runId: string, subagentRunId: string, stepName: string): RunEventBody => ({
+      type: "STEP_STARTED",
+      runId,
+      stepName,
+      subagentRunId,
+    });
+    const storedOf = (runId: string) =>
+      live.app.db
+        .select({ payload: runEvents.payload })
+        .from(runEvents)
+        .where(eq(runEvents.runId, runId))
+        .orderBy(runEvents.seq)
+        .all()
+        .map((r) => r.payload);
+    const isOpen = (runId: string, subagentRunId: string) =>
+      openSubagents(live.app.db, runId).has(subagentRunId);
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    it("끝난 런에 이어 붙인다 — seq 가 이어지고 채널 버스로 나간다", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      const sub = openSubagent(run.id);
+      const last = storedOf(run.id).at(-1)?.seq ?? 0;
+      const seen: Array<{ seq: number; channelId: string }> = [];
+      live.app.bus.on("run.event", (p) => seen.push({ seq: p.event.seq, channelId: p.channelId }));
+      ctx.runner.subagentEvents({
+        sessionKey: run.sessionKey,
+        originRunId: run.id,
+        events: [inner(run.id, sub, "안"), { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: sub }],
+      });
+      await poll(() => !isOpen(run.id, sub), "서브에이전트 끝");
+      const late = storedOf(run.id).filter((e) => e.seq > last);
+      expect(late).toMatchObject([
+        { type: "STEP_STARTED", stepName: "안", subagentRunId: sub, seq: last + 1 },
+        { type: "SUBAGENT_FINISHED", seq: last + 2 },
+      ]);
+      expect(seen).toEqual([1, 2].map((n) => ({ seq: last + n, channelId: ctx.channel.id })));
+      expect(getRun(live.app.db, run.id)?.status).toBe("done");
+    });
+
+    it("남의 러너·다른 세션 키·모르는 서브에이전트의 것은 버린다", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      const other = await addRunner("other");
+      const sub = openSubagent(run.id);
+      const before = storedOf(run.id).length;
+      const { background } = live.app.services;
+      const frame = (subagentRunId: string, stepName: string, sessionKey = run.sessionKey) => ({
+        sessionKey,
+        originRunId: run.id,
+        events: [inner(run.id, subagentRunId, stepName)],
+      });
+      background.onSubagentEvents(other.tokenId, frame(sub, "남의 러너"));
+      background.onSubagentEvents(
+        ctx.tokenId,
+        frame(sub, "다른 세션", `${run.sessionKey}:thread:${randomUUID()}`),
+      );
+      background.onSubagentEvents(ctx.tokenId, frame(randomUUID(), "모르는 것"));
+      background.onSubagentEvents(ctx.tokenId, { ...frame(sub, "없는 런"), originRunId: randomUUID() });
+      expect(storedOf(run.id)).toHaveLength(before);
+      background.onSubagentEvents(ctx.tokenId, frame(sub, "내 것"));
+      expect(storedOf(run.id)).toHaveLength(before + 1);
+    });
+
+    it("빈 작업 목록은 서브에이전트를 닫지 않는다 — 러너가 끝 이벤트를 따로 보낸다", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      const sub = openSubagent(run.id);
+      ctx.runner.tasks(run.sessionKey, [task(run.id, { kind: "subagent", subagentRunId: sub })]);
+      await poll(() => ctx.updates.length > 0, "tasks.updated");
+      ctx.runner.tasks(run.sessionKey, []);
+      await poll(() => ctx.updates.at(-1)?.tasks.length === 0, "목록이 빈다");
+      expect(isOpen(run.id, sub)).toBe(true);
+    });
+
+    it("러너가 다시 시작하면 잃은 작업의 열린 서브에이전트를 runner_restarted 로 닫는다", async () => {
+      const ctx = await start();
+      const { run } = await originRun(ctx);
+      const sub = openSubagent(run.id);
+      ctx.runner.tasks(run.sessionKey, [task(run.id, { kind: "subagent", subagentRunId: sub })]);
+      await poll(() => ctx.updates.length > 0, "tasks.updated");
+      ctx.runner.disconnect();
+      await poll(() => ctx.updates.at(-1)?.runnerConnected === false, "끊김 표시");
+      expect(isOpen(run.id, sub)).toBe(true);
+      await ctx.runner.reconnect();
+      await poll(() => !isOpen(run.id, sub), "닫힘");
+      expect(storedOf(run.id).at(-1)).toMatchObject({
+        type: "SUBAGENT_ERROR",
+        subagentRunId: sub,
+        message: SUBAGENT_LOST_TEXT,
+        code: "runner_restarted",
+      });
+    });
+
+    it("작업 목록에 없던 전경 서브에이전트도 닫는다 — 도는 런과 지금 목록의 런은 그대로 둔다", async () => {
+      const ctx = await start();
+      const foreground = (await originRun(ctx)).run;
+      const listed = (await originRun(ctx)).run;
+      const active = (await originRun(ctx)).run;
+      const lost = openSubagent(foreground.id);
+      const kept = openSubagent(listed.id);
+      const busy = openSubagent(active.id);
+      const t = task(listed.id, { kind: "subagent", subagentRunId: kept });
+      ctx.runner.tasks(listed.sessionKey, [t]);
+      await poll(() => ctx.updates.length > 0, "tasks.updated");
+      ctx.runner.disconnect();
+      await poll(() => ctx.updates.at(-1)?.runnerConnected === false, "끊김 표시");
+      live.app.db.update(runs).set({ status: "streaming" }).where(eq(runs.id, active.id)).run();
+      // 짧은 끊김 — 같은 러너 프로세스가 다시 붙어 살아 있는 작업의 목록을 다시 보낸다
+      await ctx.runner.reconnect();
+      ctx.runner.tasks(listed.sessionKey, [t]);
+      await poll(() => !isOpen(foreground.id, lost), "전경 서브에이전트 닫힘");
+      await wait(RESYNC_MS * 2);
+      expect(isOpen(listed.id, kept)).toBe(true);
+      expect(isOpen(active.id, busy)).toBe(true);
+    });
+
+    it("다시 시작한 러너가 같은 세션에 새 작업을 알려도 옛 작업의 서브에이전트는 닫는다", async () => {
+      const ctx = await start();
+      const old = (await originRun(ctx)).run;
+      const lost = openSubagent(old.id);
+      ctx.runner.tasks(old.sessionKey, [task(old.id, { kind: "subagent", subagentRunId: lost })]);
+      await poll(() => ctx.updates.length > 0, "tasks.updated");
+      ctx.runner.disconnect();
+      await poll(() => ctx.updates.at(-1)?.runnerConnected === false, "끊김 표시");
+      await ctx.runner.reconnect();
+      const fresh = (await originRun(ctx)).run;
+      const alive = openSubagent(fresh.id);
+      ctx.runner.tasks(fresh.sessionKey, [task(fresh.id, { kind: "subagent", subagentRunId: alive })]);
+      await poll(() => !isOpen(old.id, lost), "옛 서브에이전트 닫힘");
+      expect(isOpen(fresh.id, alive)).toBe(true);
     });
   });
 });

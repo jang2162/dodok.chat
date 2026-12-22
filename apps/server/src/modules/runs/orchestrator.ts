@@ -5,6 +5,7 @@ import {
   type DeliverCommand,
   type InboundDeliver,
   isOpenClawAgentId,
+  isSubagentLifecycle,
   type Message,
   type OutboundMessage,
   parseDodokSessionKey,
@@ -18,6 +19,8 @@ import {
   type RunState,
   type RunStatus,
   RunUsage,
+  SUBAGENT_EVENTS_MAX,
+  subagentRunIdOf,
 } from "@dodok/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
@@ -177,6 +180,12 @@ export interface Orchestrator {
   signal(runId: string, s: RunSignal, ctx?: { message?: string }): Promise<void>;
   /** 델타 코얼레싱·run_events 저장·팬아웃. seq·ts 는 여기서 붙인다 */
   applyRunEvent(runId: string, event: RunEventBody): Promise<void>;
+  /**
+   * 끝난(또는 러너가 이미 놓은) 런의 기록에 서브에이전트 활동을 이어 붙인다(서브에이전트 보기 스펙 5.3) — 런 상태는 건드리지 않는다.
+   * 열린 서브에이전트의 것과 그것이 띄운 새 서브에이전트의 시작만 받고, SUBAGENT_EVENTS_MAX 를 넘은 안 활동은 버린다(끝은 받는다).
+   * 그 런이 보낸 쪽의 것인지는 부르는 쪽이 먼저 본다
+   */
+  appendLateSubagentEvents(run: Run, bodies: RunEventBody[]): void;
   abort(runId: string): Promise<void>;
   /** 그 대화의 열린 런을 모두 abort 와 같은 길로 멈춘다(세션 닫기 — 채널 세션 스펙 「세션 만들기·닫기」 절). 걸린 승인은 cancelled 로 닫힌다 */
   abortConversation(conversationId: string): Promise<void>;
@@ -450,6 +459,28 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const ts = now();
     const events = db.transaction((tx) => bodies.map((b) => store.appendRunEvent(tx, runId, b, ts)));
     emitEvents(channelId, events);
+  }
+
+  /** appendLateSubagentEvents 의 받는 규칙 — 앞 이벤트가 연 것·닫은 것을 뒤 이벤트가 본다 */
+  function acceptLateSubagentEvents(runId: string, bodies: RunEventBody[]): RunEventBody[] {
+    const open = store.openSubagents(db, runId);
+    const counts = new Map<string, number>();
+    const countOf = (id: string) => counts.get(id) ?? store.countSubagentEvents(db, runId, id);
+    return bodies.filter((body) => {
+      if (body.type === "SUBAGENT_STARTED") {
+        if (body.parentSubagentRunId === undefined || !open.has(body.parentSubagentRunId)) return false;
+        open.add(body.subagentRunId);
+        counts.set(body.subagentRunId, countOf(body.subagentRunId) + 1);
+        return true;
+      }
+      if (body.type === "SUBAGENT_FINISHED" || body.type === "SUBAGENT_ERROR")
+        return open.delete(body.subagentRunId);
+      const id = subagentRunIdOf(body);
+      if (id === undefined || !open.has(id)) return false;
+      const n = countOf(id);
+      counts.set(id, n + 1);
+      return n < SUBAGENT_EVENTS_MAX;
+    });
   }
 
   function bufferBody(runId: string, buf: DeltaBuffer): RunEventBody {
@@ -1717,11 +1748,23 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           recordUsage(run, event.value); // 종료 뒤에 와도 반영한다(usage 는 final 과 순서가 없다)
           return;
         }
+        const attributed = subagentRunIdOf(event) !== undefined;
         if (TERMINAL_STATUSES.has(run.status)) {
+          // 서버가 먼저 닫은 런(중지·상한)은 러너가 final 을 보낼 때까지 run.event 로 온다 — 서브에이전트의 끝을 여기서 버리면
+          // 화면에 도는 중으로 남는다
+          if (attributed || isSubagentLifecycle(event)) {
+            api.appendLateSubagentEvents(run, [{ ...event, runId }]);
+            return;
+          }
           logger.debug({ runId, type: event.type, status: run.status }, "run event after end dropped");
           return;
         }
         const body = { ...event, runId };
+        // MEDIA: 줄 필터·버퍼·추론 상한은 본 답의 것이다. 서브에이전트의 글·생각은 블록으로 와 모을 것도 없다
+        if (attributed) {
+          writeEvents(run.channelId, runId, [body]);
+          return;
+        }
         if (body.type === "TEXT_MESSAGE_CONTENT") {
           filterText(run, body);
           return;
@@ -1748,6 +1791,16 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       } catch (err) {
         logger.error({ err, runId, type: event.type }, "run event failed");
       }
+    },
+
+    appendLateSubagentEvents(run, bodies) {
+      const accepted = acceptLateSubagentEvents(run.id, bodies);
+      if (accepted.length < bodies.length)
+        logger.warn(
+          { runId: run.id, dropped: bodies.length - accepted.length },
+          "late subagent events dropped",
+        );
+      if (accepted.length > 0) writeEvents(run.channelId, run.id, accepted);
     },
 
     async abort(runId) {
