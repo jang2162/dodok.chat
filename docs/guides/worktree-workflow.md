@@ -300,7 +300,7 @@ scripts/orca-worker.sh attach <슬러그> <역할> [--model ...] [--brief <파�
   확인하고, 확인하고도 붙이려면 `--force`.
   **`review` 는 그 터미널에 붙지 않아도 구현자의 Dispatch 가 아직 진행 중이면 거부한다** — 반쯤 된
   트리를 리뷰하고 두 에이전트가 한 워크트리를 함께 고치게 된다(리뷰어의 변이 테스트도 파일을 잠시
-  고친다). `wait` 로 끝을 받은 뒤 붙이고, 확인하고도 띄우려면 `--force`.
+  고친다). 끝났다는 보고를 받은 뒤 붙이고, 확인하고도 띄우려면 `--force`.
   **`worker-list` 를 끝까지 읽지 못하면 Task 를 만들기 전에 거부한다** — 다시 부르거나 `--force`.
   `worker-list` 를 끝까지 읽지 못했을 때 `--force` 는 진행 중 검사와 `--retry-of` 없이 붙인다 — 실패한
   직전 시도와의 이력이 끊긴다.
@@ -961,7 +961,7 @@ scripts/orca-worker.sh stop <슬러그> --force   # 도는 워커도 끊는다 �
 `worker-release` 를 다시 부르지 않는다.
 
 `stop` 의 exit 1 은 「워커가 도는 중이다」 거부만이 아니다 — `경고: terminal close 실패`, 보호된
-워크트리, 이 저장소에 없는 슬러그도 1 이다. **`wait` 로 끝을 기다릴 것은 「워커가 도는 중이다」일
+워크트리, 이 저장소에 없는 슬러그도 1 이다. **끝났다는 보고를 기다릴 것은 「워커가 도는 중이다」일
 때뿐이다.** close 실패는 스크립트가 출력을 버려 이유가 남지 않으니
 `orca terminal close --worktree "id:<repoId>::<path>" --all --json` 을 한 번 불러 `error.code` 를 본다.
 

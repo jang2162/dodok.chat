@@ -7,7 +7,7 @@
 #     --terminal 이 없으면 살아 있는 에이전트 터미널을 재사용하되, review 는 늘 새로 띄운다
 #     (리뷰어는 구현자와 다른 세션이어야 한다).
 #   status [--porcelain]
-#   wait [--timeout-ms <n>]       # 0=받았다, 3=타임아웃(체크포인트), 1=check 가 오류로 답했다
+#   wait [--timeout-ms <n>]       # Orca 가 깨우지 못하는 셸에서만 쓴다. 0=받았다, 3=타임아웃(체크포인트), 1=check 가 오류로 답했다
 #   reap <슬러그> | --all-merged [--base <브랜치>] [--force]
 #   stop <슬러그> | --all [--force] [--dry-run]   # 끝난 워커를 회수하고 워크트리의 터미널만 정지
 #   keep <슬러그> [--remove]
@@ -2200,6 +2200,13 @@ print_unsupervised() {
   printf '  워크트리(%s)와 터미널은 그대로 둔다. 세팅은 이미 끝나 있다\n' "$slug" >&2
 }
 
+# 붙인 뒤 조율자가 할 일. spawn 과 attach 가 함께 쓴다.
+# 깨우는 것을 실물로 본 것은 채팅 세션의 attach 뿐이라, 다른 세션까지 보장하는 말로 쓰지 않는다.
+print_next_step() {
+  printf '\n다음: 턴을 끝낸다 — 채팅 세션이면 worker_done 이 오면 Orca 가 깨운다\n'
+  printf '  Orca 가 깨우지 못하는 셸에서만: scripts/orca-worker.sh wait\n'
+}
+
 cmd_spawn() {
   local slug="" role="" model_override="" brief="" base="" agent=claude
   while [ $# -gt 0 ]; do
@@ -2305,7 +2312,7 @@ cmd_spawn() {
 
   printf '워크트리: %s\n태스크: %s\n터미널: %s\n모델: %s\n' \
     "$wt_id" "$task_id" "$handle" "$(model_label)"
-  printf '\n다음: scripts/orca-worker.sh wait\n'
+  print_next_step
 }
 
 # 이미 세팅된 워크트리에 워커를 다시 붙인다.
@@ -2433,7 +2440,7 @@ cmd_attach() {
         printf 'attach: 구현자 터미널 %s 에 아직 진행 중인 Dispatch(%s)가 있다\n' \
           "$busy_handle" "$live" >&2
         printf '  구현이 끝나기 전에 리뷰를 띄우면 반쯤 된 트리를 리뷰하고 두 에이전트가 같은 워크트리를 함께 고친다\n' >&2
-        printf '  끝을 받은 뒤 붙여라: scripts/orca-worker.sh wait\n' >&2
+        printf '  끝났다는 보고(worker_done)를 받은 뒤 붙여라\n' >&2
       fi
       printf '  먼저 읽어 확인하라: %s terminal read --terminal %s --screen --json\n' \
         "$(orca_cli)" "$busy_handle" >&2
@@ -2553,7 +2560,7 @@ cmd_attach() {
   after_attach "$handle" "$role:$slug" "$structured" "$dispatch"
 
   printf '워크트리: %s\n태스크: %s\n터미널: %s\n역할: %s\n' "$wt_id" "$task_id" "$handle" "$role"
-  printf '\n다음: scripts/orca-worker.sh wait\n'
+  print_next_step
 }
 
 # 워크트리에 보호 표시를 붙이거나 뗀다.

@@ -737,8 +737,8 @@ out="$(ORCA_CLI_COMMAND="$P/struct-orca.sh" cmd_spawn probe implement --base mai
 assert_eq "$rc" "0" "구조화 워커: 짧은 영수증(mode structured)으로 spawn 이 0 으로 끝난다"
 assert_eq "$(printf '%s' "$out" | grep -c '^터미널: structworker_s1$')" "1" \
   "구조화 워커: 영수증의 핸들을 끝 출력에 싣는다"
-assert_eq "$(printf '%s' "$out" | grep -c '다음: scripts/orca-worker.sh wait')" "1" \
-  "구조화 워커: 끝 출력의 「다음: wait」는 그대로다"
+assert_eq "$(printf '%s' "$out" | grep -c '다음: 턴을 끝낸다')" "1" \
+  "구조화 워커: 끝 출력은 턴을 끝내라고 안내한다"
 assert_eq "$(grep 'orchestration worker-show' "$STUB_ORCA_LOG" | grep -c -- '--dispatch ctx_struct')" "1" \
   "구조화 워커: 제출은 worker-show 의 stage 로 확인한다"
 assert_eq "$(grep -cE 'terminal (read|wait|rename|send)' "$STUB_ORCA_LOG")" "0" \
