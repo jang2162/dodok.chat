@@ -55,7 +55,7 @@ dodok.chat/
 ├─ .ruler/                    # 에이전트 지침 소스 — AGENTS.md(이 프로젝트 고유)·ruler.project.toml 만 커밋, <스택>/·skills/·ruler.toml 은 guideline apply 생성물 (7장)
 ├─ AGENTS.md                  # ruler 생성물 — git 제외 (pnpm exec guideline apply)
 ├─ guideline.json / guideline-lock.json  # 지침 서버에서 고른 항목과 받은 리비전 (guideline CLI 가 쓴다)
-├─ .mcp.json                  # ruler 생성물 — git 제외. 프로젝트 MCP(playwright-neo·codegraph·context7)의 소스는 .guideline/mcp/<이름>/server.json(받은 사본) — 프로젝트 MCP 는 .ruler/ruler.project.toml
+├─ .mcp.json                  # ruler 생성물 — git 제외. playwright-neo·codegraph·context7 은 작업자의 개인 선택(guideline pick --local)이라 저장소에 소스가 없다 — 프로젝트 MCP 는 .ruler/ruler.project.toml
 ├─ .oxlintrc.json / .oxfmtrc.json
 ├─ .dockerignore             # 이미지 빌드 컨텍스트에서 빼는 것 — .env*·data·node_modules·dist·.worktrees·.superpowers·.codegraph·compose.override.yaml (패턴이 루트 기준이라 **/ 로 하위까지)
 ├─ mise.toml / .npmrc         # Node 24.21.0 · pnpm 11.16.0 핀(openclaw engines >=24.16 <25) · engine-strict
@@ -1398,7 +1398,7 @@ Postgres 전환 시 `DB_PATH` 대신 연결 문자열.
 
 - TypeScript strict, ESM only, `pnpm`, oxlint(린트)+oxfmt(포맷), Vitest, Playwright. 커밋 전 `pnpm lint`·`pnpm fmt:check` 통과. oxfmt 는 `*.md`·`pnpm-lock.yaml`·`drizzle/meta`·`*.sql` 을 제외한다(`.oxfmtrc.json`).
 - Turbo: `test`·`typecheck` 는 `cache: false`. 검증 태스크는 캐시 재생으로 「통과」가 찍히면 안 된다 — 새 검증 태스크도 같은 설정.
-- 코드 변경은 워크트리에서, 실행 주체는 Orca 워커 — `docs/guides/worktree-workflow.md`. 화면 확인은 `docs/guides/browser-verification.md`.
+- 코드 변경은 워크트리에서. 워커에게 맡길지는 일의 크기로 정하고, 맡기면 Orca 워커 — `docs/guides/worktree-workflow.md`. 화면 확인은 `docs/guides/browser-verification.md`.
 - 커밋할 파일은 경로를 명시해 stage. `git add -A`·`git commit -a` 금지(최상위 체크아웃은 공유 자원).
 - 모든 외부 입력(HTTP, Socket.IO, 브리지, Gateway 이벤트)은 경계에서 Zod 파싱 후 내부로.
 - **URL 을 받아 링크·이미지로 그리는 렌더러의 테스트는 나쁜 값에 우회 모양 셋을 넣는다** — 부분 문자열(`http://evil.example/?next=https://ok.example`)·
