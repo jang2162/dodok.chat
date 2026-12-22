@@ -2740,6 +2740,60 @@ describe("서브에이전트 활동 — run.event 와 subagent.events(서브에�
     },
   );
 
+  it("추가 응답 런이 도는 동안은 run.event 로, 그 final 뒤에는 subagent.events 로", async () => {
+    const { server, hooks, dirs } = await connected();
+    const run = hooks.openFollowup({
+      runId: RUN_2,
+      deliver: { ...runStart().deliver, runId: RUN_2 },
+      workdir: dirs.workdir,
+    });
+    const of = (id: string) => ({ ...end(id), runId: RUN_2 });
+    hooks.subagentEvents(KEY, { originRunId: RUN_2, events: [of("앞")] });
+    run.sink.final({ text: "답", stopReason: "end_turn", costKind: "subscription_estimate" });
+    hooks.subagentEvents(KEY, { originRunId: RUN_2, events: [of("뒤")] });
+    run.close();
+    await waitFor(() => server.subagentEvents.length === 1);
+    expect(server.events).toEqual([{ runId: RUN_2, event: of("앞") }]);
+    expect(lateIds(server)).toEqual(["뒤"]);
+  });
+
+  it("런이 final 없이 끝나도 닫힌다 — 그 뒤 활동은 subagent.events 로", async () => {
+    const { server, hooks, logs } = await connected({
+      driver: (claude) => ({ ...claude, startRun: async () => {} }),
+    });
+    await sendStart(server.sockets[0]!, runStart());
+    await waitFor(() => logs.some((l) => l.includes("런 끝")));
+    hooks.subagentEvents(KEY, out(end("x1")));
+    await waitFor(() => server.subagentEvents.length === 1);
+    expect(server.events).toEqual([]);
+  });
+
+  it("다시 띄우기 직전 묶고 있던 것을 보내고 끊는다", async () => {
+    const { server, hooks } = await connected({
+      tasksThrottleMs: 60_000,
+      selfRestart: async (r) => {
+        await r.beforeRestart();
+        return { ok: true };
+      },
+    });
+    hooks.subagentEvents(KEY, out(finished));
+    await server.sockets[0]!.timeout(2000).emitWithAck("runner.restart", {});
+    await waitFor(() => server.subagentEvents.length === 1);
+    expect(lateIds(server)).toEqual(["SUBAGENT_FINISHED"]);
+  });
+
+  it("같은 런 id 의 거절된 두 번째 run.start 가 열린 런을 닫지 않는다", async () => {
+    const { server, fake, hooks } = await connected();
+    fake.script(script.init(), { hang: true });
+    await sendStart(server.sockets[0]!, runStart());
+    const again = runStart();
+    await sendStart(server.sockets[0]!, { ...again, agent: { ...again.agent, program: "codex" } } as never);
+    await waitFor(() => server.errors.length === 1);
+    hooks.subagentEvents(KEY, out(end("x1")));
+    await waitFor(() => server.events.length + server.subagentEvents.length > 0);
+    expect(server.events).toEqual([{ runId: RUN_ID, event: end("x1") }]);
+  });
+
   it("한 프레임은 200개까지, 서버의 소켓 상한(1MB)을 넘지 않게 나눈다 — 차례는 그대로", async () => {
     const { server, hooks } = await connected();
     const ids = Array.from({ length: 450 }, (_, i) => `x${i}`);
