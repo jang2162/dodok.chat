@@ -60,6 +60,19 @@ vi.mock("@/api/queries", async (importOriginal) => {
   };
 });
 
+// 도구 줄이 다시 그려진 것 — `ToolCallRow` 는 그릴 때마다 `toolOutcome` 을 한 번 부른다
+const drawn = vi.hoisted(() => [] as string[]);
+vi.mock("./toolView", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./toolView")>();
+  return {
+    ...actual,
+    toolOutcome: (...args: Parameters<typeof actual.toolOutcome>) => {
+      drawn.push((args[0] as { toolCallId: string }).toolCallId);
+      return actual.toolOutcome(...args);
+    },
+  };
+});
+
 const DEV = agentOf(AGENT, "dev");
 const TOOL_EVENTS: RunEvent[] = [
   runEvent({ type: "TOOL_CALL_START", seq: 1, toolCallId: "t1", toolCallName: "Read" }),
@@ -844,6 +857,43 @@ describe("서브에이전트를 띄운 도구 줄(서브에이전트 보기 스�
     act(() => fake.serverEmit("run.event", { event: inner(5, { toolCallName: "Bash" }) }));
     expect(nested).toHaveTextContent("Bash");
     expect(useRunStore.getState().runs).toEqual({});
+  });
+
+  it("이벤트마다 바뀐 줄만 다시 그린다 — 본 실행의 줄도, 펼친 안의 줄도", async () => {
+    const main = (seq: number) =>
+      runEvent({ type: "TOOL_CALL_START", seq, toolCallId: `m${seq}`, toolCallName: "Read" });
+    stubServer({ runs: [runOf(RUN)], events: [...EVENTS, inner(5), main(6), main(7)] });
+    renderRoute(`/c/${CH}/s/${CH}/activity`);
+    const aside = await panel();
+    await userEvent.click(
+      await within(aside).findByRole("button", { name: "서브에이전트 · Explore 자세히" }),
+    );
+    const emit = (event: RunEvent) => act(() => fake.serverEmit("run.event", { event }));
+    drawn.length = 0;
+    emit(main(8));
+    expect(new Set(drawn)).toEqual(new Set(["m8"]));
+    drawn.length = 0;
+    emit(inner(9));
+    // 펼친 줄은 띄운 도구(a1)를 품고 있어 함께 그려진다
+    expect(new Set(drawn)).toEqual(new Set(["x9", "a1"]));
+  });
+
+  it("다시 받기가 실패해도 이미 받은 활동은 그대로 보인다", async () => {
+    let failing = false;
+    stubServer({
+      runs: [runOf(RUN)],
+      events: EVENTS,
+      override: (_method, url) =>
+        failing && url.includes("/events") ? json(429, { code: "RATE_LIMITED", message: "x" }) : undefined,
+    });
+    const { queryClient } = renderRoute(`/c/${CH}/s/${CH}/activity`);
+    const aside = await panel();
+    await within(aside).findByRole("button", { name: "서브에이전트 · Explore 자세히" });
+    failing = true;
+    await act(() => queryClient.invalidateQueries({ queryKey: qk.runEvents(RUN), exact: true }));
+    expect(queryClient.getQueryState(qk.runEvents(RUN))?.status).toBe("error");
+    expect(within(aside).getByRole("button", { name: "서브에이전트 · Explore 자세히" })).toBeInTheDocument();
+    expect(within(aside).queryByText("활동 기록을 불러오지 못했습니다.")).toBeNull();
   });
 
   it("끝난 실행의 끝나지 않은 서브에이전트는 작업 목록에 있을 때만 도는 중이다", async () => {

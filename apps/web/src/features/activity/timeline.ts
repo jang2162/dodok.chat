@@ -167,6 +167,68 @@ function ownedBy(events: readonly RunEvent[], owner: string | undefined): (e: Ru
       : subagentRunIdOf(e) === owner;
 }
 
+/** 한 실행의 이벤트를 주인마다 나눈 것 */
+export type OwnedEvents = {
+  /** 본 실행의 것 — 최상위 서브에이전트의 시작·끝이 든다 */
+  main: readonly RunEvent[];
+  /** 서브에이전트마다 — 안의 활동과 자기 시작·끝, 그것이 띄운 서브에이전트의 시작·끝 */
+  bySubagent: ReadonlyMap<string, readonly RunEvent[]>;
+};
+
+/**
+ * 이벤트를 주인마다 나눈다. 나눈 것만으로 접어도(`toActivityRows`) 전체로 접은 것과 같다. `prev` 와 내용이 같은 목록은 그 배열을 그대로
+ * 돌려준다 — 활동이 수천 개인 화면이 다른 서브에이전트의 이벤트에 다시 그려지지 않게
+ */
+export function splitByOwner(events: readonly RunEvent[], prev?: OwnedEvents): OwnedEvents {
+  const parents = new Map<string, string | undefined>();
+  for (const e of events)
+    if (e.type === "SUBAGENT_STARTED") parents.set(e.subagentRunId, e.parentSubagentRunId);
+  const main: RunEvent[] = [];
+  const lists = new Map<string, RunEvent[]>();
+  const put = (owner: string | undefined, e: RunEvent) => {
+    if (owner === undefined) return void main.push(e);
+    const list = lists.get(owner);
+    if (list) list.push(e);
+    else lists.set(owner, [e]);
+  };
+  for (const e of events) {
+    if (e.type === "SUBAGENT_STARTED" || e.type === "SUBAGENT_FINISHED" || e.type === "SUBAGENT_ERROR") {
+      const parent = parents.get(e.subagentRunId);
+      put(e.subagentRunId, e);
+      if (parent !== e.subagentRunId) put(parent, e);
+    } else put(subagentRunIdOf(e), e);
+  }
+  const keep = (next: readonly RunEvent[], old: readonly RunEvent[] | undefined) =>
+    old?.length === next.length && next.every((e, i) => e === old[i]) ? old : next;
+  return {
+    main: keep(main, prev?.main),
+    bySubagent: new Map([...lists].map(([id, list]) => [id, keep(list, prev?.bySubagent.get(id))])),
+  };
+}
+
+/** 두 행이 같은 것을 그리는가 — 합친 줄의 `tool` 은 안까지 본다 */
+function sameRow(a: object, b: object): boolean {
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const keys = Object.keys(x);
+  return (
+    keys.length === Object.keys(y).length &&
+    keys.every((k) => {
+      const [p, q] = [x[k], y[k]];
+      return p === q || (typeof p === "object" && typeof q === "object" && !!p && !!q && sameRow(p, q));
+    })
+  );
+}
+
+/** 새로 접은 행 가운데 바뀌지 않은 것은 앞의 객체로 바꾼다(다 같으면 앞의 배열) — `memo` 인 줄이 다시 그려지지 않게 */
+export function reuseRows<R extends { key: string }>(prev: readonly R[], next: readonly R[]): readonly R[] {
+  const old = new Map(prev.map((r) => [r.key, r]));
+  const rows = next.map((r) => {
+    const was = old.get(r.key);
+    return was && sameRow(was, r) ? was : r;
+  });
+  return rows.length === prev.length && rows.every((r, i) => r === prev[i]) ? prev : rows;
+}
+
 /**
  * 런 이벤트(seq 오름차순)를 화면 행으로 접는다. 한 대상(툴 호출·단계·서브에이전트·승인)의 여러 이벤트는
  * **첫 등장 자리**의 한 행으로 모인다 — 그래서 이벤트 도착 순서에 기대지 않는다(Ruling 3).

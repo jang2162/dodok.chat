@@ -18,6 +18,19 @@ vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
   useWire: () => ({ socket: wire.socket, subscriptions: undefined }),
 }));
 
+// 도구 줄이 그려질 때마다 한 번 부른다 — 어느 줄이 다시 그려졌는지 센다
+const drawn = vi.hoisted(() => [] as string[]);
+vi.mock("./toolView", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./toolView")>();
+  return {
+    ...actual,
+    toolOutcome: (...args: Parameters<typeof actual.toolOutcome>) => {
+      drawn.push((args[0] as { toolCallId: string }).toolCallId);
+      return actual.toolOutcome(...args);
+    },
+  };
+});
+
 const [S1, S2] = [uid(401), uid(402)];
 const started = (seq: number, over: Record<string, unknown> = {}) =>
   runEvent({ type: "SUBAGENT_STARTED", seq, subagentRunId: S1, name: "Explore", ...over });
@@ -238,6 +251,48 @@ describe("서브에이전트 패널", () => {
     rest.status = 404;
     open();
     expect(await screen.findByText(SUBAGENT_NOT_FOUND)).toBeInTheDocument();
+  });
+
+  it.each([429, 503])("%i 는 「찾을 수 없습니다」가 아니라 다시 시도할 수 있는 실패다", async (status) => {
+    rest.status = status;
+    open();
+    // 5xx 는 두 번 더 해 본 뒤에 실패로 선다
+    expect(
+      await screen.findByText("활동 기록을 불러오지 못했습니다.", undefined, { timeout: 10_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(SUBAGENT_NOT_FOUND)).toBeNull();
+    rest = { status: 200, events: [started(1), tool(2, "Read")] };
+    await userEvent.click(screen.getByRole("button", { name: /다시/ }));
+    expect(await within(await panel()).findByText("Read")).toBeInTheDocument();
+  });
+
+  it("다른 서브에이전트의 이벤트에는 줄이 다시 그려지지 않고, 자기 이벤트에는 바뀐 줄만 그려진다", async () => {
+    rest.events = [
+      started(1),
+      started(2, { subagentRunId: S2 }),
+      ...Array.from({ length: 20 }, (_, i) => tool(i + 3, "Read")),
+    ];
+    active();
+    open();
+    const el = await panel();
+    drawn.length = 0;
+    emit(tool(30, "Grep", { subagentRunId: S2 }));
+    emit(runEvent({ type: "TOOL_CALL_START", seq: 31, toolCallId: "main", toolCallName: "Edit" }));
+    expect(drawn).toEqual([]);
+    emit(tool(32, "Bash"));
+    emit(
+      runEvent({
+        type: "TOOL_CALL_RESULT",
+        seq: 33,
+        subagentRunId: S1,
+        toolCallId: "x5",
+        content: "ok",
+        ok: true,
+      }),
+    );
+    expect(new Set(drawn)).toEqual(new Set(["x32", "x5"]));
+    expect(within(el).getAllByRole("listitem")).toHaveLength(21);
+    expect(within(el).getByRole("img", { name: "완료" })).toBeInTheDocument();
   });
 
   it("탭 머리에 「서브에이전트」가 서고, 「띄운 실행 보기」는 활동 탭의 그 카드로 간다", async () => {

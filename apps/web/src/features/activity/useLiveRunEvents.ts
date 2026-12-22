@@ -1,7 +1,15 @@
 import type { RunEvent, ServerToClientEvents } from "@dodok/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useWire } from "@/realtime/WireProvider";
-import { isTimelineEvent, mergeRunEvents, withoutText } from "./timeline";
+import {
+  isTimelineEvent,
+  keepTimelineEvents,
+  mergeRunEvents,
+  type OwnedEvents,
+  reuseRows,
+  splitByOwner,
+  withoutText,
+} from "./timeline";
 
 const NONE: readonly RunEvent[] = [];
 
@@ -41,4 +49,26 @@ export function useLiveRunEvents(runId: string | undefined): readonly RunEvent[]
   }, [socket, runId]);
 
   return buffer.runId === runId ? buffer.events : NONE;
+}
+
+/** REST 로 받은 기록(`useRunEvents`)에 실시간을 이은 것과, 그것을 주인마다 나눈 것 — 새 이벤트가 없는 주인의 목록은 참조가 그대로다 */
+export function useOwnedRunEvents(
+  runId: string,
+  recorded: readonly RunEvent[] | undefined,
+): { events: readonly RunEvent[]; owned: OwnedEvents } {
+  const live = useLiveRunEvents(runId);
+  const base = useMemo(() => keepTimelineEvents(recorded ?? NONE), [recorded]);
+  const events = useMemo(() => mergeRunEvents(base, live), [base, live]);
+  const prev = useRef<OwnedEvents>(undefined);
+  const owned = useMemo(() => splitByOwner(events, prev.current), [events]);
+  prev.current = owned;
+  return { events, owned };
+}
+
+/** 앞에 그린 행과 같은 것은 그 객체를 다시 쓴다(`reuseRows`) */
+export function useReusedRows<R extends { key: string }>(rows: readonly R[]): readonly R[] {
+  const prev = useRef<readonly R[]>([]);
+  const reused = useMemo(() => reuseRows(prev.current, rows), [rows]);
+  prev.current = reused;
+  return reused;
 }

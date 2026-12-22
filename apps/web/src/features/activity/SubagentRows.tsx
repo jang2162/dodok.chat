@@ -1,38 +1,41 @@
 import type { RunEvent } from "@dodok/shared";
 import { MessageSquareTextIcon } from "lucide-react";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { ReasoningLine } from "./InlineActivity";
 import { SubagentStartedLine } from "./SubagentLink";
 import { toSubagentRows } from "./subagents";
 import type { ActivityRow, TextRow } from "./timeline";
 import { RowMarker, ToolCallRow } from "./ToolCallRow";
+import { useReusedRows } from "./useLiveRunEvents";
 
 /** 상한(2,000개)에 닿은 서브에이전트의 맨 끝 줄 */
 export const SUBAGENT_TRUNCATED_NOTE = "이후 활동은 생략됨";
+
+/** 그 서브에이전트의 행 — `events` 는 그것의 목록(`OwnedEvents.bySubagent`) */
+export function useSubagentRows(events: readonly RunEvent[], subagentRunId: string): readonly ActivityRow[] {
+  return useReusedRows(useMemo(() => toSubagentRows(events, subagentRunId), [events, subagentRunId]));
+}
 
 /**
  * 서브에이전트 하나의 활동 줄들 — 패널과 활동 탭의 펼친 줄이 함께 쓴다. 활동이 없으면 아무것도 그리지 않는다.
  * `live` 는 결과가 아직 올 수 있는가(`subagentLive`) — 아니면 끝나지 않은 도구·생각을 도는 것으로 그리지 않는다
  */
 export function SubagentRows({
-  events,
+  rows,
   runId,
-  subagentRunId,
   live,
   truncated,
   label,
   className,
 }: {
-  events: readonly RunEvent[];
+  rows: readonly ActivityRow[];
   runId: string;
-  subagentRunId: string;
   live: boolean;
   truncated: boolean;
   label: string;
   className?: string;
 }) {
-  const rows = useMemo(() => toSubagentRows(events, subagentRunId), [events, subagentRunId]);
   if (rows.length === 0 && !truncated) return null;
   return (
     <>
@@ -52,7 +55,8 @@ export function SubagentRows({
   );
 }
 
-function Row({ row, runId, live }: { row: ActivityRow; runId: string; live: boolean }) {
+/** 활동이 2,000개까지 쌓인다 — 이벤트마다 바뀐 줄만 다시 그린다 */
+const Row = memo(function Row({ row, runId, live }: { row: ActivityRow; runId: string; live: boolean }) {
   switch (row.kind) {
     case "tool":
       return <ToolCallRow row={row} live={live} />;
@@ -69,7 +73,7 @@ function Row({ row, runId, live }: { row: ActivityRow; runId: string; live: bool
     case "error":
       return null;
   }
-}
+});
 
 /** 서브에이전트가 쓴 글 — 마크다운 해석 없이 그대로(줄바꿈만 살린다) */
 function TextLine({ row }: { row: TextRow }) {

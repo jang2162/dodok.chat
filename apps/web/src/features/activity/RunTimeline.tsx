@@ -1,18 +1,19 @@
 import { type BackgroundTask, type RunEvent, subagentRunIdOf } from "@dodok/shared";
 import { BotIcon, ChevronRightIcon, LayersIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { type ComponentProps, memo, useId, useMemo, useState } from "react";
 import { useRunEvents } from "@/api/queries";
 import { cn } from "@/lib/utils";
 import { ReasoningLine } from "./InlineActivity";
 import { Notice } from "./Notice";
 import { SubagentLink } from "./SubagentLink";
-import { SubagentRows } from "./SubagentRows";
+import { SubagentRows, useSubagentRows } from "./SubagentRows";
 import {
   type JoinedRow,
   joinSubagentTools,
   SUBAGENT_STATUS_LABEL,
   subagentLive,
   subagentsOf,
+  type SubagentStatus,
   subagentStatus,
 } from "./subagents";
 import {
@@ -23,16 +24,15 @@ import {
   type SubagentRow,
   type ToolRow,
   approvalOutcomeLabel,
-  keepTimelineEvents,
-  mergeRunEvents,
   toActivityRows,
   toolNameByCallId,
 } from "./timeline";
 import { RowMarker, ToolCallRow } from "./ToolCallRow";
-import { useLiveRunEvents } from "./useLiveRunEvents";
+import { useOwnedRunEvents, useReusedRows } from "./useLiveRunEvents";
 import { useStickToEnd } from "./useStickToEnd";
 
 const NO_TASKS: readonly BackgroundTask[] = [];
+const NO_EVENTS: readonly RunEvent[] = [];
 
 /** 펼친 런 카드 안 타임라인의 승인 줄 — 답하는 카드는 패널 맨 위에 있다(재설계 스펙 「정한 것」) */
 export const APPROVAL_PENDING_HINT = "승인 대기 — 위 카드에서 답하세요";
@@ -57,11 +57,10 @@ export function RunTimeline({
   tasks?: readonly BackgroundTask[];
 }) {
   const rest = useRunEvents(runId);
-  const live = useLiveRunEvents(runId);
-  const base = useMemo(() => keepTimelineEvents(rest.data ?? []), [rest.data]);
-  const events: readonly RunEvent[] = useMemo(() => mergeRunEvents(base, live), [base, live]);
-  const rows = useMemo(() => toActivityRows(events, approval ? { approval } : {}), [events, approval]);
-  const joined = useMemo(() => joinSubagentTools(rows), [rows]);
+  const { events, owned } = useOwnedRunEvents(runId, rest.data);
+  const { main } = owned;
+  const rows = useMemo(() => toActivityRows(main, approval ? { approval } : {}), [main, approval]);
+  const joined = useReusedRows(useMemo(() => joinSubagentTools(rows), [rows]));
   const toolNames = useMemo(() => toolNameByCallId(rows), [rows]);
   const approvedTools = useMemo(() => {
     const ids = new Set<string>();
@@ -69,9 +68,11 @@ export function RunTimeline({
     return ids;
   }, [rows]);
 
-  const scroll = useStickToEnd(rows);
+  // 펼친 서브에이전트 안에 쌓이는 줄도 따라간다
+  const scroll = useStickToEnd(events);
 
-  if (rest.isError) {
+  // 다시 받기만 실패했으면 이미 받은 것을 그대로 보인다
+  if (rest.isError && rest.data === undefined) {
     return (
       <Notice onRetry={() => void rest.refetch()} retrying={rest.isFetching}>
         활동 기록을 불러오지 못했습니다.
@@ -101,14 +102,23 @@ export function RunTimeline({
               {row.kind === "subagent" ? (
                 <SubagentLine
                   row={row}
-                  events={events}
+                  events={owned.bySubagent.get(row.subagentRunId) ?? NO_EVENTS}
                   runId={runId}
                   running={running}
-                  tasks={tasks}
-                  approvedTools={approvedTools}
+                  status={subagentStatus(row, { runActive: running, tasks })}
+                  approved={"tool" in row && approvedTools.has(row.tool.toolCallId)}
                 />
               ) : (
-                <Row row={row} running={running} toolNames={toolNames} approvedTools={approvedTools} />
+                <Row
+                  row={row}
+                  running={running}
+                  approved={row.kind === "tool" && approvedTools.has(row.toolCallId)}
+                  toolName={
+                    row.kind === "approval" && row.toolCallId !== undefined
+                      ? toolNames.get(row.toolCallId)
+                      : undefined
+                  }
+                />
               )}
             </li>
           ))}
@@ -118,24 +128,27 @@ export function RunTimeline({
   );
 }
 
-function Row({
+/** 이벤트마다 바뀐 줄만 다시 그린다 */
+const Row = memo(function Row({
   row,
   running,
-  toolNames,
-  approvedTools,
+  approved,
+  toolName,
 }: {
   row: Exclude<JoinedRow, SubagentRow>;
   running: boolean;
-  toolNames: Map<string, string>;
-  approvedTools: ReadonlySet<string>;
+  /** 도구 줄 — 승인을 요구한 도구인가 */
+  approved: boolean;
+  /** 승인 줄 — 그 승인이 가리키는 도구 */
+  toolName: string | undefined;
 }) {
   switch (row.kind) {
     case "tool":
-      return <ToolCallRow row={row} live={running} approved={approvedTools.has(row.toolCallId)} />;
+      return <ToolCallRow row={row} live={running} approved={approved} />;
     case "step":
       return <StepLine row={row} />;
     case "approval":
-      return <ApprovalLine row={row} toolNames={toolNames} />;
+      return <ApprovalLine row={row} tool={toolName} />;
     case "error":
       return <ErrorLine row={row} />;
     case "reasoning":
@@ -144,7 +157,7 @@ function Row({
     case "text":
       return null;
   }
-}
+});
 
 function StepLine({ row }: { row: StepRow }) {
   return (
@@ -162,20 +175,22 @@ function StepLine({ row }: { row: StepRow }) {
  * 서브에이전트 한 줄 — 그것을 띄운 도구 줄이 있으면 합쳐져 있다(`row.tool`). 누르면 아래에 그 안의 활동이 들여 쌓이고, 도구의
  * 인자·결과도 거기서 편다. 펼칠 것이 없으면(안의 활동을 보내지 않던 옛 기록) 단추가 아니다
  */
-function SubagentLine({
+const SubagentLine = memo(function SubagentLine({
   row,
   events,
   runId,
   running,
-  tasks,
-  approvedTools,
+  status,
+  approved,
 }: {
   row: SubagentRow & { tool?: ToolRow };
+  /** 그 서브에이전트의 것(`OwnedEvents.bySubagent`) */
   events: readonly RunEvent[];
   runId: string;
   running: boolean;
-  tasks: readonly BackgroundTask[];
-  approvedTools: ReadonlySet<string>;
+  status: SubagentStatus;
+  /** 띄운 도구가 승인을 요구했는가 */
+  approved: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
@@ -187,7 +202,6 @@ function SubagentLine({
     }),
     [events, subagentRunId],
   );
-  const status = subagentStatus(row, { runActive: running, tasks });
   const name = `서브에이전트${row.name ? ` · ${row.name}` : ""}`;
   const line = (
     <>
@@ -243,8 +257,8 @@ function SubagentLine({
           >
             패널로 열기
           </SubagentLink>
-          {tool && <ToolCallRow row={tool} live={running} approved={approvedTools.has(tool.toolCallId)} />}
-          <SubagentRows
+          {tool && <ToolCallRow row={tool} live={running} approved={approved} />}
+          <NestedRows
             events={events}
             runId={runId}
             subagentRunId={subagentRunId}
@@ -256,14 +270,25 @@ function SubagentLine({
       )}
     </div>
   );
+});
+
+/** 펼친 동안에만 접는다 */
+function NestedRows({
+  events,
+  subagentRunId,
+  ...rest
+}: { events: readonly RunEvent[]; subagentRunId: string } & Omit<
+  ComponentProps<typeof SubagentRows>,
+  "rows"
+>) {
+  return <SubagentRows rows={useSubagentRows(events, subagentRunId)} {...rest} />;
 }
 
 /**
  * 승인 행. 답하는 카드(버튼·카운트다운)는 패널 맨 위 `data-slot="approval-card"` 자리에 있다 — 여기는 기록 한 줄이고,
  * 아직 답하지 않았으면 그 카드를 가리킨다. 툴 이름은 승인 레코드의 `toolCallId` 로 잇는다(Ruling 2)
  */
-function ApprovalLine({ row, toolNames }: { row: ApprovalRow; toolNames: Map<string, string> }) {
-  const tool = row.toolCallId === undefined ? undefined : toolNames.get(row.toolCallId);
+function ApprovalLine({ row, tool }: { row: ApprovalRow; tool: string | undefined }) {
   const outcome = approvalOutcomeLabel(row);
   return (
     <p

@@ -16,9 +16,11 @@ import {
   mergeRunEvents,
   mergeRuns,
   REASONING_TRUNCATED,
+  reuseRows,
   runDurationMs,
   runStatusTone,
   runSummaryLabel,
+  splitByOwner,
   summarizeActivity,
   summarizeRun,
   toActivityRows,
@@ -763,5 +765,67 @@ describe("summarizeRun · runSummaryLabel", () => {
   it("0 인 것은 빠지고, 다 0 이면 줄이 없다", () => {
     expect(runSummaryLabel({ reasoning: 0, tools: 0, toolNames: [], answers: 2 })).toBe("답 2");
     expect(runSummaryLabel(summarizeRun([]))).toBeUndefined();
+  });
+});
+
+describe("splitByOwner · reuseRows — 바뀌지 않은 것은 참조가 그대로다", () => {
+  const [A, B, C] = [uid(401), uid(402), uid(403)];
+  const start = (seq: number, subagentRunId: string, over: Record<string, unknown> = {}) =>
+    runEvent({ type: "SUBAGENT_STARTED", seq, subagentRunId, name: "Explore", ...over });
+  const tool = (seq: number, subagentRunId?: string) =>
+    runEvent({
+      type: "TOOL_CALL_START",
+      seq,
+      toolCallId: `t${seq}`,
+      toolCallName: "Read",
+      ...(subagentRunId && { subagentRunId }),
+    });
+  const EVENTS = [
+    tool(1),
+    start(2, A),
+    start(3, B),
+    tool(4, A),
+    start(5, C, { parentSubagentRunId: A }),
+    tool(6, C),
+    tool(7, B),
+    runEvent({ type: "SUBAGENT_FINISHED", seq: 8, subagentRunId: C }),
+    runEvent({ type: "SUBAGENT_ERROR", seq: 9, subagentRunId: A, message: "x" }),
+    // 시작을 못 본 것의 끝은 본 실행에 선다
+    runEvent({ type: "SUBAGENT_FINISHED", seq: 10, subagentRunId: uid(409) }),
+  ];
+
+  it("나눈 것만으로 접어도 전체로 접은 것과 같다", () => {
+    const { main, bySubagent } = splitByOwner(EVENTS);
+    expect(toActivityRows(main)).toEqual(toActivityRows(EVENTS));
+    expect(toActivityRows(main)).toHaveLength(4);
+    for (const id of [A, B, C]) {
+      const opts = { subagentRunId: id };
+      expect(toActivityRows(bySubagent.get(id) ?? [], opts)).toEqual(toActivityRows(EVENTS, opts));
+    }
+  });
+
+  it("새 이벤트의 주인만 목록이 바뀐다 — 중첩의 끝은 부모의 목록도 바꾼다", () => {
+    const before = splitByOwner(EVENTS.slice(0, 7));
+    const inner = splitByOwner([...EVENTS.slice(0, 7), tool(11, B)], before);
+    expect(inner.main).toBe(before.main);
+    expect(inner.bySubagent.get(A)).toBe(before.bySubagent.get(A));
+    expect(inner.bySubagent.get(C)).toBe(before.bySubagent.get(C));
+    expect(inner.bySubagent.get(B)).toHaveLength(3);
+    const ended = splitByOwner(EVENTS.slice(0, 8), before);
+    expect(ended.bySubagent.get(A)).not.toBe(before.bySubagent.get(A));
+    expect(ended.main).toBe(before.main);
+  });
+
+  it("reuseRows 는 바뀐 행만 새 객체로 — 합친 줄은 안의 도구까지 본다", () => {
+    const rows = (over: Record<string, unknown> = {}) => [
+      { key: "a", text: "하나" },
+      { key: "b", text: "둘", tool: { toolCallId: "t", ...over } },
+    ];
+    const prev = rows();
+    expect(reuseRows(prev, rows())).toBe(prev);
+    const next = reuseRows(prev, rows({ result: "ok" }));
+    expect(next[0]).toBe(prev[0]);
+    expect(next[1]).toEqual({ key: "b", text: "둘", tool: { toolCallId: "t", result: "ok" } });
+    expect(reuseRows(prev, prev.slice(0, 1))).toEqual([prev[0]]);
   });
 });

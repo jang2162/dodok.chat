@@ -1,4 +1,4 @@
-import type { BackgroundTask } from "@dodok/shared";
+import type { BackgroundTask, RunEvent } from "@dodok/shared";
 import { useParams } from "@tanstack/react-router";
 import { BotIcon } from "lucide-react";
 import { useMemo } from "react";
@@ -8,21 +8,16 @@ import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { Elapsed, KIND_LABEL, RUNNER_DISCONNECTED_TEXT, StopTaskButton } from "./BackgroundTasks";
 import { Notice } from "./Notice";
 import { RunCardLink } from "./SubagentLink";
-import { SubagentRows } from "./SubagentRows";
-import {
-  SUBAGENT_STATUS_LABEL,
-  subagentLive,
-  subagentsOf,
-  subagentStatus,
-  toSubagentRows,
-} from "./subagents";
-import { keepTimelineEvents, mergeRunEvents } from "./timeline";
+import { SubagentRows, useSubagentRows } from "./SubagentRows";
+import { SUBAGENT_STATUS_LABEL, subagentLive, subagentsOf, subagentStatus } from "./subagents";
 import { useBackgroundTasks, useBackgroundTaskStore } from "./useBackgroundTasks";
-import { useLiveRunEvents } from "./useLiveRunEvents";
+import { useOwnedRunEvents } from "./useLiveRunEvents";
 import { useStickToEnd } from "./useStickToEnd";
 
 export const SUBAGENT_NOT_FOUND = "서브에이전트를 찾을 수 없습니다.";
 export const LEGACY_RUNNER_NOTE = "이 러너 판은 서브에이전트 활동을 보내지 않습니다";
+
+const NO_EVENTS: readonly RunEvent[] = [];
 
 type Params = { channelId: string; runId: string; subagentRunId: string };
 
@@ -38,14 +33,13 @@ export function SubagentPanel() {
  */
 function SubagentBody({ channelId, runId, subagentRunId }: Params) {
   const rest = useRunEvents(runId);
-  const live = useLiveRunEvents(runId);
-  const base = useMemo(() => keepTimelineEvents(rest.data ?? []), [rest.data]);
-  const events = useMemo(() => mergeRunEvents(base, live), [base, live]);
+  // 이 서브에이전트의 것만 — 함께 도는 다른 서브에이전트의 이벤트에는 참조가 그대로다
+  const events = useOwnedRunEvents(runId, rest.data).owned.bySubagent.get(subagentRunId) ?? NO_EVENTS;
   const info = useMemo(
     () => subagentsOf(events).find((s) => s.subagentRunId === subagentRunId),
     [events, subagentRunId],
   );
-  const empty = useMemo(() => toSubagentRows(events, subagentRunId).length === 0, [events, subagentRunId]);
+  const rows = useSubagentRows(events, subagentRunId);
   const { tasks, runnerConnected } = useBackgroundTasks(channelId).byRun(runId);
   const task = tasks.find((t) => t.subagentRunId === subagentRunId);
   const runActive = useRunStore((s) => {
@@ -112,13 +106,12 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
         </RunCardLink>
       </header>
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-y-auto py-1">
-        {empty && !truncated ? (
+        {rows.length === 0 && !truncated ? (
           <EmptyActivity legacy={info?.legacy ?? false} running={status === "running"} task={task} />
         ) : (
           <SubagentRows
-            events={events}
+            rows={rows}
             runId={runId}
-            subagentRunId={subagentRunId}
             live={subagentLive(status, truncated)}
             truncated={truncated}
             label="서브에이전트 활동"
