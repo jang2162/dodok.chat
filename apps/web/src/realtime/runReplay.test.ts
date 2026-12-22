@@ -1,9 +1,11 @@
 import type { RunEvent } from "@dodok/shared";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { qk } from "@/api/queries";
 import { useRunStore } from "@/features/runs/runStore";
 import { createFakeSocket } from "../../test/fakeSocket";
 import { RUN, runEvent, runState, textDelta, uid } from "../../test/fixtures";
-import { createRunReplay } from "./runReplay";
+import { createRunReplay, forgetRunText } from "./runReplay";
 
 beforeEach(() => useRunStore.getState().reset());
 afterEach(() => {
@@ -313,5 +315,43 @@ describe("뒤섞인 순서에서도 글이 끝까지 맞는다", () => {
       if (result.got !== result.want) wrong.push({ seed, ...result });
     }
     expect(wrong).toEqual([]);
+  });
+});
+
+describe("지운 답의 글을 걷기", () => {
+  const written = runEvent({
+    type: "TEXT_MESSAGE_CONTENT",
+    seq: 1,
+    subagentRunId: uid(401),
+    messageId: "s",
+    delta: "비밀",
+  });
+  function watched(answers: Array<Promise<RunEvent[]>>) {
+    const qc = new QueryClient();
+    const queryFn = vi.fn(() => answers.shift() ?? Promise.resolve<RunEvent[]>([]));
+    const off = new QueryObserver(qc, { queryKey: qk.runEvents(RUN), queryFn }).subscribe(() => undefined);
+    const forget = (fresh: boolean) =>
+      forgetRunText(qc, createRunReplay(createFakeSocket().wire), RUN, fresh);
+    return { qc, queryFn, off, forget };
+  }
+
+  it("받는 중인 기록은 새로 안 지움일 때만 버린다 — 이미 알던 지움이면 그 응답에 글이 없다", () => {
+    const { queryFn, off, forget } = watched([new Promise(() => undefined)]);
+    forget(false);
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    forget(true);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    off();
+  });
+
+  it("받아 둔 기록에 글이 있을 때만 다시 받는다", async () => {
+    const { qc, queryFn, off, forget } = watched([Promise.resolve([written])]);
+    await vi.waitFor(() => expect(qc.getQueryData(qk.runEvents(RUN))).toEqual([written]));
+    forget(false);
+    await vi.waitFor(() => expect(qc.getQueryData(qk.runEvents(RUN))).toEqual([]));
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    forget(true);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    off();
   });
 });

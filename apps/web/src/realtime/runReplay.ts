@@ -50,11 +50,40 @@ export async function catchUpAllWatched(qc: QueryClient): Promise<void> {
   await Promise.all(watched.map((q) => catchUpWatched(qc, String(q.queryKey[1]))));
 }
 
-/** 그 런의 답이 지워졌다 — 지우기 전에 읽은 이어 받기를 버리고 처음부터 다시 받는다 */
-export function reloadWatched(qc: QueryClient, runId: string): void {
+/**
+ * 그 런의 답이 지워졌다 — 받아 둔 기록에 글이 있으면 버리고 처음부터 다시 받는다. 새로 안 지움(`fresh`)이면 받는 중인 것도 버린다:
+ * 지우기 전에 읽은 것일 수 있다
+ */
+function reloadWatched(qc: QueryClient, runId: string, fresh: boolean): void {
   const query = findRunEvents(qc, runId);
-  if (query) catchingUp.get(query)?.abort();
+  if (!query) return;
+  const { data, fetchStatus } = query.state;
+  const holdsText = data !== undefined && withoutText(data) !== data;
+  const reading = fetchStatus !== "idle" || catchingUp.has(query);
+  if (!holdsText && !(fresh && reading)) return;
+  catchingUp.get(query)?.abort();
   void qc.resetQueries({ queryKey: qk.runEvents(runId), exact: true });
+}
+
+/** 런 id → 그 런의 실시간 이벤트를 모아 둔 화면들(`useLiveRunEvents`) */
+const forgetListeners = new Map<string, Set<() => void>>();
+
+/** 그 런의 답이 지워지면 부른다. 해제 함수를 돌려준다 */
+export function onTextForgotten(runId: string, fn: () => void): () => void {
+  const listeners = forgetListeners.get(runId) ?? new Set();
+  forgetListeners.set(runId, listeners.add(fn));
+  return () => {
+    listeners.delete(fn);
+    if (listeners.size === 0 && forgetListeners.get(runId) === listeners) forgetListeners.delete(runId);
+  };
+}
+
+/** 그 런의 답이 지워졌다 — 이 탭이 가진 그 런의 글을 모두 걷는다: 버블·활동 기록, 도는 재생, 화면이 모아 둔 실시간 이벤트, 받아 둔 기록 */
+export function forgetRunText(qc: QueryClient, runReplay: RunReplay, runId: string, fresh: boolean): void {
+  useRunStore.getState().forgetText(runId);
+  runReplay.forgetText(runId);
+  for (const fn of forgetListeners.get(runId) ?? []) fn();
+  reloadWatched(qc, runId, fresh);
 }
 
 export type RunReplay = ReturnType<typeof createRunReplay>;

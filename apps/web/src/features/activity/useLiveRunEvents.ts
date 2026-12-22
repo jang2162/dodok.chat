@@ -1,5 +1,6 @@
 import type { RunEvent, ServerToClientEvents } from "@dodok/shared";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { onTextForgotten } from "@/realtime/runReplay";
 import { useWire } from "@/realtime/WireProvider";
 import {
   isTimelineEvent,
@@ -19,7 +20,7 @@ const NONE: readonly RunEvent[] = [];
  *
  * 런 스토어(`runStore`)는 텍스트와 마지막 seq 만 들고 있어 타임라인 행을 만들 수 없다. 소켓에서 곧바로 받는다 —
  * 이벤트마다 REST 를 다시 부르면 델타 한 줄에 한 번씩 부르게 된다. 끝난 런에서도 듣는다 — 백그라운드 서브에이전트의 활동은
- * `run.state` 없이 이어 온다. 그 런의 답이 지워지면 모아 둔 글을 걷는다(REST 쪽은 처리기가 다시 받게 한다)
+ * `run.state` 없이 이어 온다. 그 런의 답이 지워지면 모아 둔 글을 걷는다(`forgetRunText` — REST 쪽도 거기서 다시 받는다)
  */
 export function useLiveRunEvents(runId: string | undefined): readonly RunEvent[] {
   const { socket } = useWire();
@@ -36,15 +37,13 @@ export function useLiveRunEvents(runId: string | undefined): readonly RunEvent[]
           : { runId, events: [event] },
       );
     };
-    const onUpdated = ({ message }: Parameters<ServerToClientEvents["message.updated"]>[0]) => {
-      if (message.runId !== runId || message.deletedAt === undefined) return;
-      setBuffer((prev) => (prev.runId === runId ? { runId, events: withoutText(prev.events) } : prev));
-    };
     socket.on("run.event", onEvent);
-    socket.on("message.updated", onUpdated);
+    const offForgotten = onTextForgotten(runId, () =>
+      setBuffer((prev) => (prev.runId === runId ? { runId, events: withoutText(prev.events) } : prev)),
+    );
     return () => {
       socket.off("run.event", onEvent);
-      socket.off("message.updated", onUpdated);
+      offForgotten();
     };
   }, [socket, runId]);
 

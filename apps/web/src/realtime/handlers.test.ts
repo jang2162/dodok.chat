@@ -47,6 +47,7 @@ import {
   USER,
 } from "../../test/fixtures";
 import { attachHandlers, NOTICE_DURATION_MS } from "./handlers";
+import { onTextForgotten } from "./runReplay";
 import { createSubscriptions } from "./subscriptions";
 import { getChannelSeq, getThread, getTimeline, setChannelSeq, updateTimeline } from "./timelineCache";
 import { typingActors, useTypingStore } from "./typing";
@@ -524,8 +525,8 @@ describe("메시지 수정·삭제(스펙 5.5·5.6)", () => {
     fake.serverEmit("run.state", { run: runState({ id: other, status: "streaming" }) });
     fake.serverEmit("run.event", { event: textDelta(1, "지울 답") });
     fake.serverEmit("run.event", { event: textDelta(1, "남을 답", other) });
-    queryClient.setQueryData(qk.runEvents(RUN), { events: [textDelta(1, "지울 답")] });
-    queryClient.setQueryData(qk.runEvents(other), { events: [textDelta(1, "남을 답", other)] });
+    queryClient.setQueryData(qk.runEvents(RUN), [textDelta(1, "지울 답")]);
+    queryClient.setQueryData(qk.runEvents(other), [textDelta(1, "남을 답", other)]);
 
     fake.serverEmit("message.updated", {
       message: msg(3, {
@@ -1073,6 +1074,145 @@ describe("런 이벤트", () => {
       answer([secret]);
       await new Promise((resolve) => setTimeout(resolve, 5));
       expect(seqsOf(queryClient)).toEqual([1]);
+    });
+
+    describe("이 탭이 모르는 사이 지워진 답", () => {
+      const written = (seq: number) =>
+        runEvent({
+          type: "TEXT_MESSAGE_CONTENT",
+          seq,
+          subagentRunId: uid(401),
+          messageId: "s",
+          delta: "비밀",
+        });
+      const answerOf = (seq = 1, over: Partial<Message> = {}) =>
+        msg(seq, { authorType: "agent", authorId: AGENT, runId: RUN, bodyMd: "비밀 답", ...over });
+      const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+      /** 답의 글까지 받아 둔 화면과, 지웠는지(`now.deleted`)에 따라 답하는 서버 */
+      function scene({ thread = false } = {}) {
+        const s = setup();
+        const { fake, queryClient } = s;
+        const now = { deleted: false, ack: [] as Message[], hasMore: false };
+        const over = thread ? { threadRootId: msg(1).id } : {};
+        const current = () => (now.deleted ? { ...removed(2).message, ...over } : answerOf(2, over));
+        fake.onAck("channel.subscribe", () =>
+          ok<ChannelSubscribeResult>({
+            tasks: [],
+            messages: now.ack,
+            hasMore: now.hasMore,
+            latestSeq: 2,
+            activeRuns: [],
+            pendingApprovals: [],
+          }),
+        );
+        vi.stubGlobal(
+          "fetch",
+          vi.fn<typeof fetch>(async (input) => {
+            const url = String(input);
+            if (/\/events/.test(url)) return new Response(JSON.stringify({ events: [] }));
+            if (!/\/messages\?/.test(url)) throw new TypeError("offline");
+            return new Response(
+              JSON.stringify({ messages: thread ? [msg(1)] : [msg(1), current()], hasMore: false }),
+            );
+          }),
+        );
+        const page = () => fromLatest(undefined, [msg(1), current()], false);
+        const key = thread ? qk.thread(CH, CH, msg(1).id) : qk.timeline(CH, CH);
+        queryClient.setQueryData(key, page());
+        setChannelSeq(queryClient, CH, 2);
+        detachers.push(
+          new QueryObserver(queryClient, {
+            queryKey: key,
+            queryFn: async () => page(),
+            staleTime: Infinity,
+          }).subscribe(() => undefined),
+        );
+        const events = [inner(1), written(2)];
+        const reload = watch(queryClient, events);
+        reload.mockImplementation(async () => (now.deleted ? [inner(1)] : events));
+        const forgotten = vi.fn();
+        detachers.push(onTextForgotten(RUN, forgotten));
+        const reconnect = async (between: () => void = () => undefined) => {
+          fake.socket.connected = false;
+          fake.serverEmit("disconnect", "transport close");
+          between();
+          fake.socket.connected = true;
+          fake.serverEmit("connect");
+          await flush();
+        };
+        return { ...s, now, reload, forgotten, reconnect };
+      }
+
+      it("끊긴 사이 지워졌으면 다시 붙을 때 기록·생각 글·모아 둔 이벤트를 걷는다 — 다음에 또 붙어도 다시 받지 않는다", async () => {
+        const { fake, queryClient, subscriptions, now, reload, forgotten, reconnect } = scene();
+        fake.serverEmit("run.state", { run: runState({ status: "queued" }) });
+        fake.serverEmit("run.event", {
+          event: runEvent({ type: "REASONING_MESSAGE_CONTENT", seq: 1, messageId: "r", delta: "비밀" }),
+        });
+        fake.serverEmit("run.event", { event: runEvent({ type: "RUN_FINISHED", messageIds: [], seq: 2 }) });
+        await subscriptions.enter(CH);
+        await reconnect();
+        expect(reload).not.toHaveBeenCalled();
+        expect(forgotten).not.toHaveBeenCalled();
+        expect(useRunStore.getState().activity[RUN]?.events).toHaveLength(1);
+
+        await reconnect(() => (now.deleted = true));
+        expect(getTimeline(queryClient, CH, CH)?.items[1]?.bodyMd).toBe("");
+        expect(seqsOf(queryClient)).toEqual([1]);
+        expect(forgotten).toHaveBeenCalledTimes(1);
+        expect(useRunStore.getState().activity[RUN]?.events).toEqual([]);
+        expect(reload).toHaveBeenCalledTimes(1);
+
+        await reconnect();
+        expect(reload).toHaveBeenCalledTimes(1);
+      });
+
+      it("끊긴 사이 올라왔다 지워진 답은 이어 받기 응답에서 찾는다 — 캐시에 없던 스레드 답글이어도", async () => {
+        const { queryClient, subscriptions, now, reload, forgotten, reconnect } = scene();
+        await subscriptions.enter(CH);
+        await reconnect(() => {
+          now.ack = [{ ...removed(3).message, threadRootId: msg(1).id }];
+          reload.mockImplementation(async () => [inner(1)]);
+        });
+        expect(forgotten).toHaveBeenCalledTimes(1);
+        expect(seqsOf(queryClient)).toEqual([1]);
+      });
+
+      it("열린 스레드의 답이면 그 스레드를 다시 받을 때 걷는다", async () => {
+        const { queryClient, subscriptions, now, forgotten, reconnect } = scene({ thread: true });
+        await subscriptions.enter(CH);
+        await reconnect();
+        expect(forgotten).not.toHaveBeenCalled();
+        await reconnect(() => (now.deleted = true));
+        expect(forgotten).toHaveBeenCalledTimes(1);
+        expect(seqsOf(queryClient)).toEqual([1]);
+      });
+
+      it("재동기화가 넘쳐(hasMore) 세션을 통째로 다시 받아도 걷는다", async () => {
+        const { queryClient, subscriptions, now, forgotten, reconnect } = scene();
+        await subscriptions.enter(CH);
+        await reconnect(() => {
+          now.deleted = true;
+          now.hasMore = true;
+        });
+        expect(forgotten).toHaveBeenCalledTimes(1);
+        expect(seqsOf(queryClient)).toEqual([1]);
+      });
+
+      it("REST 가 지움을 먼저 알린 뒤 온 옛 글도 걷는다 — 뒤따라온 message.updated 로든, 그것이 닿기 전에 끊겼으면 다시 붙을 때든", async () => {
+        const { fake, subscriptions, now, forgotten, reconnect } = scene();
+        now.deleted = true;
+        await subscriptions.enter(CH);
+        await flush();
+        expect(forgotten).toHaveBeenCalledTimes(1);
+        fake.serverEmit("run.event", { event: written(3) });
+        fake.serverEmit("message.updated", removed(2));
+        expect(forgotten).toHaveBeenCalledTimes(2);
+        fake.serverEmit("run.event", { event: written(4) });
+        await reconnect();
+        expect(forgotten).toHaveBeenCalledTimes(3);
+      });
     });
   });
 
