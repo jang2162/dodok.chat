@@ -73,8 +73,11 @@ import {
   type PluginUpdate,
   type PluginUpdateResult,
   BRIDGE_PROTOCOL,
+  type RunEventBody,
   type RunnerHello,
   type RunnerUpdateResult,
+  SUBAGENT_EVENTS_MAX,
+  SUBAGENT_TRUNCATED_EVENT,
   RunnerPermissionMode,
   type RunnerContextBreakdown,
   type RunnerModelOption,
@@ -489,6 +492,8 @@ export const DEV_FAKE_RUNNERS: readonly DevFakeRunnerSpec[] = [
         "runnerControl",
         "remoteUpdate",
         "backgroundTasks",
+        // 서브에이전트 활동 — 제한 러너는 옛 러너처럼 시작 줄(label)과 요약만 보낸다
+        "subagentEvents",
         "headerTimeZone",
         "outOfScope",
         // 앱의 러너 설정(러너 설정 앱 스펙) — 천장 없는 러너. 제한 러너는 천장 있는 러너(옛 설정 파일 꼴)
@@ -1178,6 +1183,9 @@ function gatherScript(self: string, d: InboundDeliver): ScenarioScript {
   return { reply, deltas: splitDeltas(reply, DELTA_PARTS), deltaDelayMs: 150 };
 }
 
+/** 러너 대본 「서브에이전트」 — 「서브에이전트 많이」·「서브에이전트 옛」은 갈래다 */
+const SUBAGENT = "서브에이전트";
+
 /** 대본을 바꾸는 키워드 전부 — 대본이 내는 글·라벨·파일 이름에는 이 중 무엇도 넣지 않는다(「승인 둘」·「승인 항상」은 「승인」이 덮는다) */
 export const DEV_FAKE_KEYWORDS: readonly string[] = [
   "드롭",
@@ -1191,6 +1199,7 @@ export const DEV_FAKE_KEYWORDS: readonly string[] = [
   "구독",
   "천장",
   "백그라운드",
+  SUBAGENT,
   "고침",
   "도표",
   DELEGATE,
@@ -1410,9 +1419,19 @@ const BACKGROUND_FOLLOWUP_TEXT = "띄워 둔 셸이 끝났습니다(exit 0).";
 export type FakeBackground = {
   /** 이 대본 런이 셸 둘을 띄운다. 붙들 수 없으면 false(아무것도 내지 않았다) */
   launch(run: FakeRunnerRun): boolean;
+  /**
+   * 대본 「서브에이전트」의 백그라운드 몫 — 서브에이전트 하나(도중에 중첩 하나를 띄우고 먼저 끝난다)와 셸 하나. `toolCallId` 는 띄운 도구
+   * 호출. 붙들 수 없으면 false
+   */
+  launchSubagent(run: FakeRunnerRun, toolCallId: string): boolean;
+  /** 대본 「서브에이전트 옛」 — 안의 활동을 모르는 러너의 백그라운드 서브에이전트. 목록에 subagentRunId 가 없고 끝 이벤트도 없다 */
+  launchLegacySubagent(run: FakeRunnerRun): boolean;
   /** 서버의 task.stop — 그 작업을 쥐고 있으면 끄고 ok */
   stopTask(req: { sessionKey: string; taskId: string }): { ok: boolean };
 };
+
+/** 작업 목록을 묶는 시간 — 실제 러너의 TASKS_THROTTLE_MS */
+const TASKS_THROTTLE_MS = 1_000;
 
 export function createFakeBackground(
   runner: () => FakeRunnerHandle | undefined,
@@ -1420,8 +1439,24 @@ export function createFakeBackground(
 ): FakeBackground {
   const shellMs = opts.shellMs ?? BACKGROUND_SHELL_MS;
   const sessions = new Map<string, BackgroundTask[]>();
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  const publish = (sessionKey: string) => runner()?.tasks(sessionKey, sessions.get(sessionKey) ?? []);
+  /** 작업마다 — 타이머와, 「종료」로 껐을 때 할 일 */
+  const running = new Map<string, { timer?: ReturnType<typeof setTimeout>; onStop?: () => void }>();
+  const sends = new Map<string, { last: number; timer?: ReturnType<typeof setTimeout> }>();
+  // 실제 러너처럼 세션마다 1초에 한 번 — 첫 것은 곧바로, 묶는 동안 바뀐 것은 마지막 값만
+  const publish = (sessionKey: string) => {
+    const st = sends.get(sessionKey) ?? { last: 0 };
+    sends.set(sessionKey, st);
+    if (st.timer) return;
+    const send = () => {
+      st.timer = undefined;
+      st.last = Date.now();
+      runner()?.tasks(sessionKey, sessions.get(sessionKey) ?? []);
+    };
+    const wait = st.last + TASKS_THROTTLE_MS - Date.now();
+    if (wait <= 0) return send();
+    st.timer = setTimeout(send, wait);
+    st.timer.unref();
+  };
   const drop = (sessionKey: string, taskId: string): boolean => {
     const list = sessions.get(sessionKey) ?? [];
     if (!list.some((t) => t.taskId === taskId)) return false;
@@ -1429,49 +1464,404 @@ export function createFakeBackground(
       sessionKey,
       list.filter((t) => t.taskId !== taskId),
     );
-    clearTimeout(timers.get(taskId));
-    timers.delete(taskId);
+    clearTimeout(running.get(taskId)?.timer);
+    running.delete(taskId);
     publish(sessionKey);
     return true;
   };
-  const task = (description: string, originRunId: string): BackgroundTask => ({
-    taskId: `bash_${randomUUID().slice(0, 8)}`,
-    kind: "shell",
-    description,
-    startedAt: new Date().toISOString(),
-    originRunId,
-  });
+  const add = (run: FakeRunnerRun, task: Pick<BackgroundTask, "kind" | "description">): BackgroundTask => {
+    const { sessionKey } = run.start.deliver;
+    const added: BackgroundTask = {
+      taskId: `${task.kind === "shell" ? "bash" : "agent"}_${randomUUID().slice(0, 8)}`,
+      startedAt: new Date().toISOString(),
+      originRunId: run.runId,
+      ...task,
+    };
+    sessions.set(sessionKey, [...(sessions.get(sessionKey) ?? []), added]);
+    running.set(added.taskId, {});
+    return added;
+  };
+  /** 목록의 그 작업을 고쳐 다시 알린다 */
+  const patch = (sessionKey: string, taskId: string, over: Partial<BackgroundTask>) => {
+    const list = sessions.get(sessionKey) ?? [];
+    sessions.set(
+      sessionKey,
+      list.map((t) => (t.taskId === taskId ? { ...t, ...over } : t)),
+    );
+    publish(sessionKey);
+  };
+  /** 그 작업이 아직 살아 있으면 ms 뒤에 */
+  const later = (taskId: string, ms: number, act: () => void) => {
+    const entry = running.get(taskId);
+    if (!entry) return;
+    entry.timer = setTimeout(act, ms);
+    entry.timer.unref();
+  };
+  /** 작업의 끝에 CLI 가 연 턴을 추가 응답 런으로 청한다(서버가 거절하면 그 턴은 없다) */
+  const followup = (run: FakeRunnerRun, taskId: string, text: string) => {
+    void runner()
+      ?.followup(
+        { sessionKey: run.start.deliver.sessionKey, originRunId: run.runId, taskIds: [taskId] },
+        (next) => {
+          next.text(text);
+          next.final(text);
+        },
+      )
+      .catch(() => {});
+  };
+  const shell = (run: FakeRunnerRun, command: string, ms?: number) => {
+    const { taskId } = add(run, { kind: "shell", description: command });
+    if (ms === undefined) return;
+    later(taskId, ms, () => {
+      if (drop(run.start.deliver.sessionKey, taskId)) followup(run, taskId, BACKGROUND_FOLLOWUP_TEXT);
+    });
+  };
+  // 실제 러너의 규칙 — 자기 능력이 있고(hello) 서버가 이번 연결에서 지원을 알렸을 때(hello 결과 features)만
+  const supports = (feature: "backgroundTasks" | "subagentEvents"): boolean => {
+    const handle = runner();
+    return (
+      handle?.hello.capabilities.includes(feature) === true &&
+      handle.helloResult?.ok === true &&
+      handle.helloResult.features?.includes(feature) === true
+    );
+  };
+
+  /**
+   * 백그라운드 서브에이전트 하나를 작업 목록과 함께 돌린다. 순서는 실제 러너와 같다 — 목록이 시작 이벤트보다 먼저 와서 처음에는 id 도
+   * 종류도 없고, 끝날 때는 목록에서 먼저 빠지고 끝 이벤트는 묶여 1초 뒤에 온다
+   */
+  const subagent = (
+    run: FakeRunnerRun,
+    of: Omit<SubagentStart, "background">,
+    steps: readonly SubagentStep[],
+    done?: (taskId: string) => void,
+  ) => {
+    const { sessionKey } = run.start.deliver;
+    const { taskId } = add(run, { kind: "subagent", description: of.description });
+    publish(sessionKey);
+    const agent = fakeSubagent(run, { ...of, background: true });
+    patch(sessionKey, taskId, {
+      subagentType: of.name,
+      subagentRunId: agent.subagentRunId,
+      ...(of.parentSubagentRunId === undefined ? {} : { parentSubagentRunId: of.parentSubagentRunId }),
+    });
+    running.set(taskId, {
+      onStop: () => {
+        agent.error("stopped", "stopped");
+        done?.(taskId);
+      },
+    });
+    const play = (at: number) => {
+      const step = steps[at];
+      if (!step) {
+        drop(sessionKey, taskId);
+        agent.finish();
+        done?.(taskId);
+        return;
+      }
+      later(taskId, step.afterMs, () => {
+        step.act(agent);
+        if (step.toolName !== undefined) patch(sessionKey, taskId, { lastToolName: step.toolName });
+        play(at + 1);
+      });
+    };
+    play(0);
+  };
+
   return {
     launch(run) {
-      const handle = runner();
-      // 실제 러너의 규칙 — 자기 능력이 있고(hello) 서버가 이번 연결에서 지원을 알렸을 때(hello 결과 features)만 붙든다
-      if (
-        !handle?.hello.capabilities.includes("backgroundTasks") ||
-        handle.helloResult?.ok !== true ||
-        !handle.helloResult.features?.includes("backgroundTasks")
-      )
-        return false;
-      const { sessionKey } = run.start.deliver;
-      const timed = task(BACKGROUND_SHELL_TIMED_COMMAND, run.runId);
-      const endless = task(BACKGROUND_SHELL_ENDLESS_COMMAND, run.runId);
-      sessions.set(sessionKey, [...(sessions.get(sessionKey) ?? []), timed, endless]);
-      publish(sessionKey);
-      const timer = setTimeout(() => {
-        // 끝난 셸 — 목록에서 빠지고 CLI 가 연 턴을 추가 응답 런으로 청한다(서버가 거절하면 그 턴은 없다)
-        if (!drop(sessionKey, timed.taskId)) return;
-        void runner()
-          ?.followup({ sessionKey, originRunId: run.runId, taskIds: [timed.taskId] }, (followup) => {
-            followup.text(BACKGROUND_FOLLOWUP_TEXT);
-            followup.final(BACKGROUND_FOLLOWUP_TEXT);
-          })
-          .catch(() => {});
-      }, shellMs);
-      timer.unref();
-      timers.set(timed.taskId, timer);
+      if (!supports("backgroundTasks")) return false;
+      shell(run, BACKGROUND_SHELL_TIMED_COMMAND, shellMs);
+      shell(run, BACKGROUND_SHELL_ENDLESS_COMMAND);
+      publish(run.start.deliver.sessionKey);
       return true;
     },
-    stopTask: ({ sessionKey, taskId }) => ({ ok: drop(sessionKey, taskId) }),
+    launchSubagent(run, toolCallId) {
+      if (!supports("backgroundTasks") || !supports("subagentEvents")) return false;
+      const nested = (parent: FakeSubagent, nestedCallId: string) =>
+        subagent(
+          run,
+          { ...SUBAGENT_NESTED, parentToolCallId: nestedCallId, parentSubagentRunId: parent.subagentRunId },
+          SUBAGENT_NESTED_STEPS,
+        );
+      subagent(
+        run,
+        { ...SUBAGENT_BACKGROUND, parentToolCallId: toolCallId },
+        backgroundSteps(nested),
+        (taskId) => followup(run, taskId, SUBAGENT_FOLLOWUP_TEXT),
+      );
+      shell(run, SUBAGENT_SHELL_COMMAND, SUBAGENT_SHELL_MS);
+      publish(run.start.deliver.sessionKey);
+      return true;
+    },
+    launchLegacySubagent(run) {
+      if (!supports("backgroundTasks")) return false;
+      const { sessionKey } = run.start.deliver;
+      const { taskId } = add(run, { kind: "subagent", description: SUBAGENT_BACKGROUND.description });
+      run.events([legacySubagentStarted(run.runId, randomUUID(), SUBAGENT_BACKGROUND.name)]);
+      patch(sessionKey, taskId, {
+        subagentType: SUBAGENT_BACKGROUND.name,
+        summary: "문서 폴더를 훑는 중",
+        lastToolName: "Read",
+      });
+      later(taskId, SUBAGENT_LEGACY_MS, () => {
+        if (drop(sessionKey, taskId)) followup(run, taskId, SUBAGENT_FOLLOWUP_TEXT);
+      });
+      return true;
+    },
+    stopTask({ sessionKey, taskId }) {
+      const onStop = running.get(taskId)?.onStop;
+      const ok = drop(sessionKey, taskId);
+      if (ok) onStop?.();
+      return { ok };
+    },
   };
+}
+
+type SubagentStart = {
+  name: string;
+  description: string;
+  parentToolCallId: string;
+  parentSubagentRunId?: string;
+  background?: boolean;
+};
+
+/** 서브에이전트 하나 — 실제 러너(claude-runner `subagents.ts`)와 같은 이벤트 묶음을 낸다. 만들면 시작 이벤트가 나간다 */
+export type FakeSubagent = {
+  readonly subagentRunId: string;
+  think(text: string): void;
+  say(text: string): void;
+  /** 도구를 부른다 — 결과는 돌려준 함수를 부를 때 */
+  call(name: string, args: unknown): { toolCallId: string; result(content: string, ok?: boolean): void };
+  truncated(): void;
+  finish(): void;
+  error(message: string, code: string): void;
+};
+
+function fakeSubagent(run: FakeRunnerRun, start: SubagentStart): FakeSubagent {
+  const subagentRunId = randomUUID();
+  const head = { runId: run.runId, subagentRunId };
+  let blocks = 0;
+  const block = () => ({ ...head, messageId: `${subagentRunId}:msg:${blocks++}` });
+  run.events([{ type: "SUBAGENT_STARTED", ...head, ...start }]);
+  return {
+    subagentRunId,
+    think(delta) {
+      const id = block();
+      run.events([
+        { type: "REASONING_MESSAGE_START", ...id },
+        { type: "REASONING_MESSAGE_CONTENT", ...id, delta },
+        { type: "REASONING_MESSAGE_END", ...id },
+      ]);
+    },
+    say(delta) {
+      const id = block();
+      run.events([
+        { type: "TEXT_MESSAGE_START", ...id, role: "assistant" },
+        { type: "TEXT_MESSAGE_CONTENT", ...id, delta },
+        { type: "TEXT_MESSAGE_END", ...id },
+      ]);
+    },
+    call: (name, args) => fakeToolCall(run, name, args, subagentRunId),
+    truncated: () => run.events([{ type: "CUSTOM", ...head, name: SUBAGENT_TRUNCATED_EVENT }]),
+    finish: () => run.events([{ type: "SUBAGENT_FINISHED", ...head }]),
+    error: (message, code) => run.events([{ type: "SUBAGENT_ERROR", ...head, message, code }]),
+  };
+}
+
+/** 결과를 나중에 주는 도구 호출 — `subagentRunId` 가 없으면 본 답의 것 */
+function fakeToolCall(run: FakeRunnerRun, name: string, args: unknown, subagentRunId?: string) {
+  const toolCallId = `toolu_${randomUUID()}`;
+  const id = { runId: run.runId, toolCallId, ...(subagentRunId === undefined ? {} : { subagentRunId }) };
+  const startedAt = Date.now();
+  run.events([
+    { type: "TOOL_CALL_START", ...id, toolCallName: name },
+    { type: "TOOL_CALL_ARGS", ...id, delta: JSON.stringify(args) },
+    { type: "TOOL_CALL_END", ...id },
+  ]);
+  return {
+    toolCallId,
+    result: (content: string, ok = true) =>
+      run.events([
+        { type: "TOOL_CALL_RESULT", ...id, content, ok, durationMs: Math.max(0, Date.now() - startedAt) },
+      ]),
+  };
+}
+
+/** 옛 러너의 시작 이벤트 — `name` 이 없고 `label` 만 있다. 서버가 name 으로 옮겨 읽는다 */
+const legacySubagentStarted = (runId: string, subagentRunId: string, label: string): RunEventBody =>
+  ({ type: "SUBAGENT_STARTED", runId, subagentRunId, label }) as unknown as RunEventBody;
+
+type SubagentStep = { afterMs: number; toolName?: string; act: (agent: FakeSubagent) => void };
+
+/** 도구 하나를 두 단계로 — 부르고, runMs 뒤에 결과 */
+function toolSteps(
+  afterMs: number,
+  runMs: number,
+  name: string,
+  args: unknown,
+  result: string,
+): SubagentStep[] {
+  let done: ((content: string) => void) | undefined;
+  return [
+    { afterMs, toolName: name, act: (a) => void (done = a.call(name, args).result) },
+    { afterMs: runMs, act: () => done?.(result) },
+  ];
+}
+
+// 대본 「서브에이전트」가 내는 것 — 글에 키워드를 담지 않는다
+const SUBAGENT_FOREGROUND = { name: "Explore", description: "로그인 코드가 있는 자리 찾기" };
+export const SUBAGENT_BACKGROUND = { name: "general-purpose", description: "문서와 코드가 어긋난 곳 조사" };
+export const SUBAGENT_NESTED = { name: "code-reviewer", description: "찾은 자리를 하나씩 다시 보기" };
+const SUBAGENT_FAILING = { name: "test-runner", description: "브라우저 시험 돌리기" };
+const SUBAGENT_BUSY = { name: "bulk-reader", description: "모든 파일을 하나씩 읽기" };
+const SUBAGENT_FAIL_MESSAGE = "시험 서버에 붙지 못했습니다(ECONNREFUSED 127.0.0.1:4173)";
+export const SUBAGENT_SHELL_COMMAND = "pnpm test --watch=false";
+const SUBAGENT_SHELL_MS = 18_000;
+const SUBAGENT_LEGACY_MS = 10_000;
+const SUBAGENT_FOLLOWUP_TEXT = "맡겨 둔 조사가 끝났습니다.";
+
+const foregroundSteps = (): SubagentStep[] => [
+  { afterMs: 400, act: (a) => a.think("로그인과 세션이 어디에 있는지부터 찾자.") },
+  ...toolSteps(400, 700, "Grep", { pattern: "createSession", path: "src" }, "src/auth/session.ts:12"),
+  ...toolSteps(300, 700, "Read", { file_path: "src/auth/session.ts" }, "export function createSession() {}"),
+  ...toolSteps(300, 900, "Bash", { command: "git log --oneline -3 -- src/auth" }, "a1b2c3d 세션 만료 추가"),
+  {
+    afterMs: 400,
+    act: (a) => a.say("세션은 src/auth/session.ts 한 곳에서 만듭니다.\n만료 판정도 그 안에 있습니다."),
+  },
+];
+
+/** 띄운 실행이 끝난 뒤에도 10초쯤 이어진다. 도중에 중첩을 띄우고 그것보다 먼저 끝난다 */
+const backgroundSteps = (nested: (parent: FakeSubagent, toolCallId: string) => void): SubagentStep[] => [
+  { afterMs: 600, act: (a) => a.think("문서 목록을 먼저 만들고 하나씩 코드와 맞춰 본다.") },
+  ...toolSteps(600, 1_000, "Glob", { pattern: "docs/**/*.md" }, "docs/a.md\ndocs/b.md"),
+  ...toolSteps(800, 1_200, "Read", { file_path: "docs/a.md" }, "# A"),
+  ...toolSteps(800, 1_200, "Read", { file_path: "docs/b.md" }, "# B"),
+  { afterMs: 800, act: (a) => a.say("두 문서에서 어긋난 곳을 하나씩 찾았습니다. 다시 볼 사람을 붙입니다.") },
+  {
+    afterMs: 600,
+    toolName: "Agent",
+    act: (a) => {
+      const call = a.call("Agent", {
+        subagent_type: SUBAGENT_NESTED.name,
+        prompt: SUBAGENT_NESTED.description,
+      });
+      nested(a, call.toolCallId);
+      call.result("Async agent launched");
+    },
+  },
+  ...toolSteps(1_000, 1_500, "Bash", { command: "git diff --stat" }, " 2 files changed"),
+  { afterMs: 1_500, act: (a) => a.say("조사를 마쳤습니다. 고칠 자리는 둘입니다.") },
+  { afterMs: 800, act: () => {} },
+];
+
+const SUBAGENT_NESTED_STEPS: readonly SubagentStep[] = [
+  { afterMs: 1_000, act: (a) => a.think("받은 두 자리를 차례로 연다.") },
+  { afterMs: 1_500, toolName: "Read", act: (a) => a.call("Read", { file_path: "docs/a.md" }).result("# A") },
+  { afterMs: 3_000, toolName: "Read", act: (a) => a.call("Read", { file_path: "docs/b.md" }).result("# B") },
+  { afterMs: 3_000, act: (a) => a.say("두 자리 모두 맞습니다.") },
+  { afterMs: 1_500, act: () => {} },
+];
+
+/** 「서브에이전트 많이」가 한 번에 내는 도구 수와 사이 — 상한까지 10초쯤 걸린다 */
+const SUBAGENT_BUSY_BATCH = 10;
+const SUBAGENT_BUSY_GAP_MS = 200;
+
+/** 전경 서브에이전트를 `Agent` 도구로 띄우고 끝날 때까지 기다린다. 중지되면 false(가짜 러너가 stopped 로 닫는다) */
+async function runForeground(
+  run: FakeRunnerRun,
+  of: { name: string; description: string },
+  play: (agent: FakeSubagent) => Promise<{ ok: boolean; content: string }>,
+): Promise<boolean> {
+  const call = fakeToolCall(run, "Agent", { subagent_type: of.name, prompt: of.description });
+  const agent = fakeSubagent(run, { ...of, parentToolCallId: call.toolCallId });
+  const { ok, content } = await play(agent);
+  if (run.isAborted) return false;
+  if (ok) agent.finish();
+  else agent.error(content, "failed");
+  call.result(content, ok);
+  return true;
+}
+
+const playSteps =
+  (run: FakeRunnerRun, steps: readonly SubagentStep[], end: { ok: boolean; content: string }) =>
+  async (agent: FakeSubagent) => {
+    for (const step of steps) {
+      await pauseOrAbort(run, step.afterMs);
+      if (run.isAborted) break;
+      step.act(agent);
+    }
+    return end;
+  };
+
+/** 상한(SUBAGENT_EVENTS_MAX)까지 도구를 부르고, 표지를 낸 뒤 3초 더 돌다 끝난다 — 시작과 표지도 상한에 든다 */
+const playBusy = (run: FakeRunnerRun) => async (agent: FakeSubagent) => {
+  const end = { ok: true, content: "모두 읽었습니다." };
+  const calls = Math.floor((SUBAGENT_EVENTS_MAX - 2) / 4);
+  for (let n = 1; n <= calls; n++) {
+    agent.call("Read", { file_path: `src/many/file-${n}.ts` }).result(`export const n = ${n};`);
+    if (n % SUBAGENT_BUSY_BATCH > 0) continue;
+    await pauseOrAbort(run, SUBAGENT_BUSY_GAP_MS);
+    if (run.isAborted) return end;
+  }
+  agent.truncated();
+  await pauseOrAbort(run, 3_000);
+  return end;
+};
+
+/** 대본 「서브에이전트」와 두 갈래. 돌려주는 것은 답 앞에 붙일 줄, 중지됐으면 undefined */
+async function subagentScript(
+  run: FakeRunnerRun,
+  text: string,
+  background: FakeBackground | undefined,
+  subagentEvents: boolean,
+): Promise<string[] | undefined> {
+  if (!subagentEvents || text.includes(`${SUBAGENT} 옛`)) {
+    // 옛 러너 — 시작 줄과 끝뿐이다. 어느 도구가 띄웠는지도 모른다
+    const subagentRunId = randomUUID();
+    run.events([legacySubagentStarted(run.runId, subagentRunId, SUBAGENT_FOREGROUND.name)]);
+    await pauseOrAbort(run, 3_000);
+    if (run.isAborted) return undefined;
+    run.events([{ type: "SUBAGENT_FINISHED", runId: run.runId, subagentRunId }]);
+    background?.launchLegacySubagent(run);
+    return ["옛 러너처럼 시작과 끝만 알렸습니다."];
+  }
+  if (text.includes(`${SUBAGENT} 많이`))
+    return (await runForeground(run, SUBAGENT_BUSY, playBusy(run))) ? ["파일을 모두 읽었습니다."] : undefined;
+
+  const found = await runForeground(
+    run,
+    SUBAGENT_FOREGROUND,
+    playSteps(run, foregroundSteps(), { ok: true, content: "src/auth/session.ts" }),
+  );
+  if (!found) return undefined;
+  const call = fakeToolCall(run, "Agent", {
+    subagent_type: SUBAGENT_BACKGROUND.name,
+    prompt: SUBAGENT_BACKGROUND.description,
+    run_in_background: true,
+  });
+  const launched = background?.launchSubagent(run, call.toolCallId) ?? false;
+  call.result(launched ? "Async agent launched" : "이 서버는 남겨 두지 않습니다.", launched);
+  const failed = await runForeground(
+    run,
+    SUBAGENT_FAILING,
+    playSteps(
+      run,
+      [
+        { afterMs: 500, act: (a) => a.think("시험 서버부터 띄워 본다.") },
+        ...toolSteps(500, 1_200, "Bash", { command: "pnpm e2e" }, "connect ECONNREFUSED"),
+        { afterMs: 500, act: () => {} },
+      ],
+      { ok: false, content: SUBAGENT_FAIL_MESSAGE },
+    ),
+  );
+  if (!failed) return undefined;
+  return [
+    launched
+      ? "조사 하나와 셸 하나는 답이 끝난 뒤에도 이어집니다."
+      : "이 서버는 일을 남겨 두지 않아 띄우지 않았습니다.",
+  ];
 }
 
 /** ms 만큼 쉰다 — 런이 중지되면 곧바로 풀린다 */
@@ -1483,12 +1873,12 @@ const pauseOrAbort = (run: FakeRunnerRun, ms: number) =>
  * 늘 추론 한 덩이(FAKE_REASONING)와 도구 하나(Read)를 먼저 부르고, 러너 키워드: 천장(도구 없이 run.error RUNNER_CEILING permissionMode — 천장 카드)·
  * 고침(Edit 둘·Write 하나 — `RUNNER_EDIT_CALLS`)·승인(도구 승인 카드 — 허용이면 Bash 도구가 돈다)·게시(post 로 글 + 카드)·
  * 제어(제어 도구 update_channel 로 채널 주제를 바꾼다 — 시킨 사람에게 확인 카드, 「제어 프롬프트」면 admin 이상만 되는 set_channel_prompt)·
- * 구독(비용을 subscription_estimate 로)·백그라운드(셸 둘 — `FakeBackground`)·실패(run.error). 그 밖의 키워드(카드·첨부·드롭 등)는 OpenClaw 가짜 에이전트 몫이다.
+ * 구독(비용을 subscription_estimate 로)·백그라운드(셸 둘 — `FakeBackground`)·서브에이전트(`subagentScript`)·실패(run.error). 그 밖의 키워드(카드·첨부·드롭 등)는 OpenClaw 가짜 에이전트 몫이다.
  * 중지되면 더 보내지 않는다 — 가짜 러너가 `stopReason: "aborted"` 로 끝낸다. breakdown false 면 런 끝 세부를 싣지 않는다(옛 러너)
  */
 export async function fakeRunnerScript(
   run: FakeRunnerRun,
-  opts: { breakdown?: boolean; background?: FakeBackground } = {},
+  opts: { breakdown?: boolean; background?: FakeBackground; subagentEvents?: boolean } = {},
 ): Promise<void> {
   const d = run.start.deliver;
   const { text } = d.message;
@@ -1546,6 +1936,11 @@ export async function fakeRunnerScript(
         ? `셸 둘을 띄웠습니다. 하나는 ${BACKGROUND_SHELL_MS / 1000}초 뒤 끝나고, 하나는 활동 탭의 「종료」로만 끝납니다.`
         : "이 서버는 셸을 남겨 두지 않아 띄우지 않았습니다.",
     );
+  }
+  if (text.includes(SUBAGENT)) {
+    const told = await subagentScript(run, text, opts.background, opts.subagentEvents !== false);
+    if (told === undefined) return;
+    lines.push(...told);
   }
   if (text.includes("게시")) {
     const ack = await run.post({ text: RUNNER_POST_TEXT, components: RUNNER_POST_CARD });
@@ -2688,7 +3083,11 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
             { runId: run.start.deliver.runId, model, effort: effort ?? null, permissionMode },
             "dev:fake runner settings",
           );
-          return fakeRunnerScript(run, { breakdown: spec.key !== "limited", background });
+          return fakeRunnerScript(run, {
+            breakdown: spec.key !== "limited",
+            background,
+            subagentEvents: spec.key !== "limited",
+          });
         },
       }).then((runner) => {
         handle = runner;

@@ -16,6 +16,7 @@ import {
   RUNNER_NAMESPACE,
   RUNNER_POST_ID_PREFIX,
   RUNNER_PROTOCOL,
+  RUNNER_SUBAGENT_EVENTS_MAX,
   type RunEventBody,
   type RunnerApprovalRequested,
   type RunnerApprovalResolve,
@@ -70,6 +71,11 @@ export type FakeRunnerRun = {
   tool(name: string, args: unknown, result: string): void;
   /** 추론 한 덩이 — START·조각마다 CONTENT·END(실제 러너의 thinking 블록 하나) */
   reasoning(chunks: string[]): void;
+  /**
+   * 이벤트를 그대로 보낸다 — 결과를 나중에 주는 도구, 서브에이전트 활동. 실제 연결처럼 런이 끝난 뒤에는 LATE_SUBAGENT_MS 마다 묶어
+   * subagent.events 로 보내고, 끊긴 동안은 쥐었다가 다시 붙으면 보낸다(그 뒤에 본 답의 이벤트를 주면 서버가 계약 밖으로 버린다)
+   */
+  events(bodies: RunEventBody[]): void;
   /** approval.requested 를 보내고 서버의 approval.resolve 를 기다린다. 중지되면 withdrawn 을 보내고 null */
   approval(input: {
     toolName: string;
@@ -422,6 +428,9 @@ export const FAKE_CODEX_PROGRAM: RunnerProgramStatus = {
   ceiling: { maxPermissionMode: "default", allowedToolsCeiling: null },
 };
 
+/** 끝난 런의 서브에이전트 활동을 묶는 시간 — 실제 러너의 TASKS_THROTTLE_MS */
+export const LATE_SUBAGENT_MS = 1_000;
+
 /** 기본 대본 — 받은 글의 첫 줄을 되돌려 준다 */
 export const echoScript: FakeRunnerScript = (run) => {
   const line = run.start.deliver.message.text.split("\n")[0] ?? "";
@@ -625,6 +634,26 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     const event = (body: RunEventBody) => {
       if (live()) s.emit("run.event", { runId, event: body });
     };
+    // 런이 도는 동안 시작해 아직 끝나지 않은 전경 서브에이전트 — 중지하면 실제 CLI 처럼 final 보다 먼저 stopped 로 닫는다
+    const foreground = new Set<string>();
+    let late: RunEventBody[] = [];
+    let lateTimer: ReturnType<typeof setTimeout> | undefined;
+    const flushLateSoon = () => {
+      lateTimer ??= setTimeout(() => {
+        lateTimer = undefined;
+        if (closed) return;
+        if (!socket?.connected) return flushLateSoon();
+        const events = late;
+        late = [];
+        for (let i = 0; i < events.length; i += RUNNER_SUBAGENT_EVENTS_MAX)
+          runner.subagentEvents({
+            sessionKey: start.deliver.sessionKey,
+            originRunId: runId,
+            events: events.slice(i, i + RUNNER_SUBAGENT_EVENTS_MAX),
+          });
+      }, LATE_SUBAGENT_MS);
+      lateTimer.unref();
+    };
     const run: FakeRunnerRun = {
       start,
       runId,
@@ -651,6 +680,19 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
         event({ type: "TOOL_CALL_ARGS", runId, toolCallId, delta: JSON.stringify(args) });
         event({ type: "TOOL_CALL_END", runId, toolCallId });
         event({ type: "TOOL_CALL_RESULT", runId, toolCallId, content: result, ok: true });
+      },
+      events(bodies) {
+        for (const body of bodies) {
+          if (finished) {
+            late.push(body);
+            flushLateSoon();
+            continue;
+          }
+          if (body.type === "SUBAGENT_STARTED" && !body.background) foreground.add(body.subagentRunId);
+          if (body.type === "SUBAGENT_FINISHED" || body.type === "SUBAGENT_ERROR")
+            foreground.delete(body.subagentRunId);
+          event(body);
+        }
       },
       async approval(input) {
         const request: RunnerApprovalRequested = {
@@ -710,7 +752,18 @@ export async function startFakeRunner(opts: FakeRunnerOptions): Promise<FakeRunn
     };
     // 실제 러너: interrupt 로 끝난 턴은 빈 답 + stopReason "aborted"(조율자 판정 R1). 비용·토큰 없이 costKind 는
     // abortedFinal() 기본값 그대로 — 대기열에서 중지된 런과 같은 모양(최종 리뷰 M2)
-    void aborted.then(() => run.final("", { stopReason: "aborted", costKind: "subscription_estimate" }));
+    void aborted.then(() => {
+      run.events(
+        [...foreground].map((subagentRunId) => ({
+          type: "SUBAGENT_ERROR",
+          runId,
+          subagentRunId,
+          message: "stopped",
+          code: "stopped",
+        })),
+      );
+      run.final("", { stopReason: "aborted", costKind: "subscription_estimate" });
+    });
     const play = script ?? runner.script;
     void (async () => {
       try {
