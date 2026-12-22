@@ -220,6 +220,16 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
     expect(t.sent[1]?.payload).toMatchObject({ run: { id: t.run.id }, resync: true });
     expect(t.logger.warn).not.toHaveBeenCalled();
   });
+
+  it("끝난 런의 resync 기록은 서브에이전트가 끝나면 지운다 — 다른 서브에이전트의 다음 활동은 다시 resync 한다", () => {
+    const t = setupRoom({ aware: { queued: 1 } });
+    const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
+    t.emit(inner);
+    t.emit({ ...t.base, seq: 2, type: "SUBAGENT_FINISHED" });
+    expect(t.sent).toHaveLength(1);
+    t.emit({ ...inner, seq: 3, subagentRunId: uuid() });
+    expect(t.sent.map((s) => s.event)).toEqual(["run.state", "run.state"]);
+  });
 });
 
 describe("attachWireFanout — me.notify", () => {

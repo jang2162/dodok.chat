@@ -225,7 +225,12 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       }
       io.to(channelRoom(p.run.channelId)).emit("run.state", p);
     }),
-    on("run.event", ({ event, channelId }) => fanoutRunEvent(event, channelId)),
+    on("run.event", ({ event, channelId }) => {
+      fanoutRunEvent(event, channelId);
+      // 끝난 런에는 종료 run.state 가 다시 오지 않는다 — 늦은 활동은 서브에이전트의 끝으로 닫히므로 그때 지운다
+      const ended = event.type === "SUBAGENT_FINISHED" || event.type === "SUBAGENT_ERROR";
+      if (ended && !lastState.has(event.runId)) resynced.delete(event.runId);
+    }),
     on("tasks.updated", (p) => io.to(channelRoom(p.channelId)).emit("tasks.updated", p)),
     // 승인은 채널 룸이 아니다 — 웹은 한 번에 한 채널만 구독하므로 채널 룸이면 다른 채널을 보고 있을 때 승인 카드도 알림도 아예
     // 닿지 않는다(브라우저 검증 D1·판정 7). 일반 채널은 워크스페이스 룸이어도 노출이 늘지 않는다: 누구나 그 채널을 구독해 같은
