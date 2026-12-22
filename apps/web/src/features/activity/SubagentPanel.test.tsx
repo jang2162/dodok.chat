@@ -200,8 +200,10 @@ describe("서브에이전트 패널", () => {
     expect(el).toHaveTextContent("1분째");
     await userEvent.click(within(el).getByRole("button", { name: "서브에이전트 Explore 종료" }));
     expect(fake.sentOf("task.stop")).toEqual([{ runId: RUN, taskId: "t1" }]);
+    // 누른 단추가 사라져도 초점은 패널 안에 남는다
     putTasks([task()], false);
     expect(within(el).queryByRole("button", { name: /종료/ })).toBeNull();
+    expect(within(el).getByRole("heading", { name: "Explore" })).toHaveFocus();
     expect(el).toHaveTextContent("러너 연결 끊김");
   });
 

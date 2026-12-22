@@ -1,7 +1,7 @@
 import type { BackgroundTask, RunEvent } from "@dodok/shared";
 import { useParams } from "@tanstack/react-router";
 import { BotIcon } from "lucide-react";
-import { useMemo } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef } from "react";
 import { ApiRequestError } from "@/api/http";
 import { useRunEvents } from "@/api/queries";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
@@ -52,6 +52,7 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
   // 끝날 때는 작업 목록에서 먼저 빠지고 끝 이벤트가 뒤따른다 — 그 사이를 「알 수 없음」으로 그리지 않는다
   const status = useLinger(settled, settled === "unknown");
   const scroll = useStickToEnd(events);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   if (rest.data === undefined) {
     if (rest.isPending) return <Notice>불러오는 중…</Notice>;
@@ -76,16 +77,23 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
       <header className="flex shrink-0 flex-col gap-1 border-b px-4 py-3 text-sm">
         <div className="flex min-h-6 items-center gap-2">
           <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <h3 title={name} className="min-w-0 flex-1 truncate font-medium">
+          <h3
+            ref={heading}
+            tabIndex={-1}
+            title={name}
+            className="min-w-0 flex-1 truncate rounded font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
             {name}
           </h3>
           {task && status === "running" && runnerConnected && (
-            <StopTaskButton
-              originRunId={task.originRunId}
-              taskId={task.taskId}
-              label={`서브에이전트 ${name}`}
-              onGone={() => useBackgroundTaskStore.getState().drop(channelId, task.taskId)}
-            />
+            <KeepFocus to={heading}>
+              <StopTaskButton
+                originRunId={task.originRunId}
+                taskId={task.taskId}
+                label={`서브에이전트 ${name}`}
+                onGone={() => useBackgroundTaskStore.getState().drop(channelId, task.taskId)}
+              />
+            </KeepFocus>
           )}
         </div>
         <p className="text-xs break-words text-muted-foreground">
@@ -122,6 +130,22 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
         )}
       </div>
     </div>
+  );
+}
+
+/** 안의 단추가 초점을 쥔 채 사라지면 초점을 `to` 로 — body 로 떨어지지 않게 */
+function KeepFocus({ to, children }: { to: RefObject<HTMLElement | null>; children: ReactNode }) {
+  const root = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    return () => {
+      if (el?.contains(document.activeElement)) to.current?.focus({ preventScroll: true });
+    };
+  }, [to]);
+  return (
+    <span ref={root} className="contents">
+      {children}
+    </span>
   );
 }
 
