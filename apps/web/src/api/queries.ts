@@ -391,11 +391,17 @@ export const fetchMainRunEvents = async (
  * 서브에이전트 안의 활동까지(`subagents=1`). 키(`qk.runEvents`)를 함께 쓰는 관찰자는 모두 이것으로 받는다 —
  * 하나라도 빼고 받으면 다른 화면의 서브에이전트 활동이 사라진다
  */
-export const fetchRunEvents = async (runId: string, afterSeq = 0): Promise<RunEvent[]> =>
+export const fetchRunEvents = async (
+  runId: string,
+  afterSeq = 0,
+  signal?: AbortSignal,
+): Promise<RunEvent[]> =>
   (
     await api<{ events: RunEvent[] }>(
       "GET",
       `/runs/${runId}/events?subagents=1${afterSeq > 0 ? `&afterSeq=${afterSeq}` : ""}`,
+      undefined,
+      signal && { signal },
     )
   ).events;
 

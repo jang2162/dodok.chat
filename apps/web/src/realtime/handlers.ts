@@ -40,7 +40,7 @@ import {
   isDmChannel,
   isRegularChannel,
 } from "@/features/dms/queries";
-import { catchUpAllWatched, catchUpWatched } from "./runReplay";
+import { catchUpWatched, reloadWatched } from "./runReplay";
 import {
   hasChannelGap,
   isChannelVisible,
@@ -302,14 +302,15 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       applyLinkedMessage(qc, p.message);
       // 지운 글(메시지 수정·삭제 스펙 5.1) — 첨부 행이 사라졌으니 그 채널의 파일 탭과 파일함 전체 화면을 낡게 두고(파일함 스펙 9장 「A 가
       // 들어왔다」 — 전체 화면은 열려 있을 때만 다시 받는다), 에이전트 답이면 그 런의 스트리밍 본문을 이 탭에서도 걷는다(서버 재생은 이미
-      // 본문 없이 온다 — 런 이벤트 쿼리는 버려 다시 받게)
+      // 본문 없이 온다 — 지우기 전에 읽은 재생·이어 받기는 버리고 다시 받는다)
       const { deletedAt, runId, channelId } = p.message;
       if (deletedAt === undefined) return;
       void qc.invalidateQueries({ queryKey: qk.files(channelId) });
       void qc.invalidateQueries({ queryKey: qk.filesAll });
       if (runId === undefined) return;
       useRunStore.getState().forgetText(runId);
-      void qc.resetQueries({ queryKey: qk.runEvents(runId), exact: true });
+      subscriptions.runReplay.forgetText(runId);
+      reloadWatched(qc, runId);
     },
     "run.state": ({ run, resync }) => {
       if (resync) void catchUpWatched(qc, run.id);
@@ -573,15 +574,13 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     retryAttempt = 0;
     setStatus("connected");
     // 처음 붙을 때도 — 연결 전에 들어간 채널은 enter 가 보내지 않고 기억만 한다
-    const resubscribed = subscriptions.resubscribeAll().catch(() => undefined);
+    void subscriptions.resubscribeAll().catch(() => undefined);
     // 끊긴 사이 놓친 activity 는 더해 갈 수 없다 — 통째로 다시 받는다
     void loadUnread();
 
     // 다시 붙으면 끊긴 사이 놓친 adapter.status·ops.event 를 메운다 — 서버는 접속 때 상태를 보내지 않는다(재검증 N1).
     // 떠 있는 쿼리만 다시 부른다: member 의 ops 쿼리는 관찰자가 없거나 꺼져 있어(owner 만 켠다) 요청이 나가지 않는다
     if (connectedOnce) {
-      // 채널 룸에 다시 들어간 뒤라야 받은 것과 그 뒤 실시간 사이에 틈이 없다
-      void resubscribed.then(() => catchUpAllWatched(qc));
       void qc.invalidateQueries({ queryKey: qk.adapter });
       // 에이전트 줄·멘션 후보의 Gateway 이름은 adapter.status 처리기만 고친다 — 재연결은 그 처리를 거치지 않아 끊긴 사이
       // 이름 바꾸기·지우기를 놓친다(재리뷰 N2). exact: [agents] 아래 찾기 목록까지 다시 부르면 지운 Gateway 가 404 다
@@ -614,6 +613,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     // 끊긴 동안 오는 activity 가 없다 — 낡아 갈 숫자를 그리지 않는다. 나가 있던 현황 요청의 응답도 버린다
     unreadRequest += 1;
     useUnread.getState().failSnapshot();
+    subscriptions.runReplay.disconnected();
     if (STOPPED.has(useWireStatus.getState().status)) return;
     setStatus(reason === "io client disconnect" ? "offline" : "reconnecting");
     // 서버가 끊은 소켓은 socket.io 가 다시 붙지 않는다. 세션이 폐기됐으면 다시 붙을 때 UNAUTHORIZED → verifySession

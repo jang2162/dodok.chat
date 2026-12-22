@@ -14,7 +14,7 @@ import {
 } from "@/features/messages/timeline";
 import { TIMELINE_FIRST_PAGE } from "@/features/messages/useTimeline";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
-import { createRunReplay } from "./runReplay";
+import { catchUpAllWatched, createRunReplay } from "./runReplay";
 import {
   dropChannelCaches,
   getChannelSeq,
@@ -88,6 +88,8 @@ export function createSubscriptions(deps: { socket: WireSocket; queryClient: Que
     // 서브세션의 열기·닫기·상태는 이 채널의 룸으로만 온다 — 다른 채널에 있거나 끊긴 사이 놓친 것을 메운다. 룸에 들어간 뒤(ack)라야
     // 받은 값과 그 뒤 이벤트 사이에 틈이 없다 — ack 때 아직 받는 중인 목록은 룸에 들기 전에 읽은 것일 수 있어 버리고 새로 받는다
     refetchLatest(qc, { queryKey: subsessionKeys.channel(channelId) });
+    // 열린 활동 카드·서브에이전트 패널도 같다 — 그 REST 는 구독과 따로 가서 룸에 들기 전에 읽었을 수 있다
+    void catchUpAllWatched(qc);
     // ack 의 미해결 목록이 그 채널의 정본이다 — 끊긴 동안 놓친 확정이 미해결 카드로 남지 않게(브라우저 검증 D8).
     // 다만 정본으로 삼는 범위는 구독 전에 알던 것까지다(`known`)
     useApprovalStore.getState().syncPending(channelId, res.pendingApprovals, known);

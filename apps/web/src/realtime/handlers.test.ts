@@ -954,16 +954,125 @@ describe("런 이벤트", () => {
       await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
     });
 
-    it("다시 붙으면 끊긴 사이의 것을 잇는다 — 처음 붙을 때는 부르지 않는다", async () => {
-      const { fake, queryClient } = setup();
+    /** 손으로 놓는 이벤트 요청으로 처음 받기를 하는 화면 */
+    function load(qc: QueryClient) {
+      const answers: Array<(events: RunEvent[]) => void> = [];
+      const off = new QueryObserver(qc, {
+        queryKey: qk.runEvents(RUN),
+        queryFn: () => new Promise<RunEvent[]>((resolve) => answers.push(resolve)),
+        staleTime: Infinity,
+      }).subscribe(() => undefined);
+      detachers.push(off);
+      return answers;
+    }
+    const subscribed = () =>
+      ok<ChannelSubscribeResult>({
+        tasks: [],
+        messages: [],
+        hasMore: false,
+        latestSeq: 0,
+        activeRuns: [],
+        pendingApprovals: [],
+      });
+    const removed = (seq = 1) => ({
+      message: msg(seq, {
+        authorType: "agent",
+        authorId: AGENT,
+        runId: RUN,
+        bodyMd: "",
+        deletedAt: "2027-01-15T09:00:00.000Z",
+      }),
+    });
+
+    it("구독 응답을 받으면 잇는다 — 처음 붙을 때, 채널을 옮길 때, 다시 붙을 때 모두", async () => {
+      const { fake, queryClient, subscriptions } = setup();
+      fake.onAck("channel.subscribe", subscribed);
       watch(queryClient, [inner(1)]);
-      const calls = stubRunEvents(() => [inner(2)]);
-      fake.serverEmit("connect");
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      let seq = 1;
+      const calls = stubRunEvents(() => [inner(++seq)]);
+      // 붙기 전에 들어간 채널은 붙은 뒤 구독한다
+      fake.socket.connected = false;
+      await subscriptions.enter(CH);
       expect(calls).toEqual([]);
-      fake.serverEmit("disconnect", "transport close");
+      fake.socket.connected = true;
       fake.serverEmit("connect");
       await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1, 2]));
+      await subscriptions.enter(CH2);
+      await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1, 2, 3]));
+      fake.serverEmit("disconnect", "transport close");
+      fake.serverEmit("connect");
+      await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1, 2, 3, 4]));
+      expect(calls).toHaveLength(3);
+    });
+
+    it("늘 것이 없으면 화면이 보는 값도 상태도 그대로다", async () => {
+      const { fake, queryClient, subscriptions } = setup();
+      fake.onAck("channel.subscribe", subscribed);
+      const events = [inner(1)];
+      queryClient.setQueryData(qk.runEvents(RUN), events);
+      const seen = vi.fn();
+      const observer = new QueryObserver<RunEvent[]>(queryClient, {
+        queryKey: qk.runEvents(RUN),
+        queryFn: async () => events,
+        staleTime: Infinity,
+      });
+      detachers.push(observer.subscribe(seen));
+      const calls = stubRunEvents(() => []);
+      await subscriptions.enter(CH);
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(seen).not.toHaveBeenCalled();
+      expect(queryClient.getQueryData(qk.runEvents(RUN))).toBe(events);
+    });
+
+    it("처음 받는 중이면 그 응답을 버리고 새로 받는다 — 룸에 들기 전에 읽은 것일 수 있다", async () => {
+      const { fake, queryClient, subscriptions } = setup();
+      fake.onAck("channel.subscribe", subscribed);
+      const answers = load(queryClient);
+      expect(answers).toHaveLength(1);
+      await subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]?.([inner(1), inner(2)]);
+      answers[0]?.([inner(1)]);
+      await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1, 2]));
+    });
+
+    it("다시 받는 중일 때도 새로 받는다 — 늦은 옛 응답이 이은 것을 덮지 않는다", async () => {
+      const { fake, queryClient, subscriptions } = setup();
+      fake.onAck("channel.subscribe", subscribed);
+      queryClient.setQueryData(qk.runEvents(RUN), [inner(1)]);
+      const answers = load(queryClient);
+      const calls = stubRunEvents(() => [inner(2)]);
+      void queryClient.invalidateQueries({ queryKey: qk.runEvents(RUN), exact: true });
+      expect(answers).toHaveLength(1);
+      await subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]?.([inner(1), inner(2)]);
+      answers[0]?.([inner(1)]);
+      await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1, 2]));
+      expect(calls).toEqual([]);
+    });
+
+    it("답이 지워지면 지우기 전에 읽은 이어 받기는 버린다", async () => {
+      const { fake, queryClient } = setup();
+      const secret = runEvent({
+        type: "TEXT_MESSAGE_CONTENT",
+        seq: 2,
+        subagentRunId: uid(401),
+        messageId: "s",
+        delta: "비밀",
+      });
+      const queryFn = watch(queryClient, [inner(1)]);
+      let answer: (events: RunEvent[]) => void = () => undefined;
+      const calls = stubRunEvents(() => new Promise((resolve) => (answer = resolve)));
+      fake.serverEmit("run.state", { run: runState({ status: "done" }), resync: true });
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      fake.serverEmit("message.updated", removed());
+      await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(seqsOf(queryClient)).toEqual([1]));
+      answer([secret]);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(seqsOf(queryClient)).toEqual([1]);
     });
   });
 
@@ -1079,6 +1188,70 @@ describe("런 이벤트", () => {
       answers[1]?.([textDelta(1, "a"), textDelta(2, "b"), textDelta(3, "c")]);
       await again;
       expect(view()).toMatchObject({ text: "abc", lastEventSeq: 3 });
+    });
+
+    it("입장 재생 중에 resync 가 오면 처음부터 새로 받는다 — 늦은 옛 응답이 가운데를 비우지 않는다", async () => {
+      const { fake, subscriptions } = setup();
+      fake.onAck("channel.subscribe", () => subscribed([runState()]));
+      const { answers, calls } = pendingRest();
+      const entering = subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      // 서버가 막힌 소켓에 3·4 를 버렸다
+      fake.serverEmit("run.state", { run: runState(), resync: true });
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      expect(calls[1]).toBe(`/api/v1/runs/${RUN}/events?afterSeq=0`);
+      answers[1]?.([1, 2, 3, 4].map((n) => textDelta(n, String(n))));
+      await vi.waitFor(() => expect(view()?.text).toBe("1234"));
+      fake.serverEmit("run.event", { event: textDelta(5, "5") });
+      answers[0]?.([1, 2].map((n) => textDelta(n, String(n))));
+      await entering;
+      expect(view()).toMatchObject({ text: "12345", lastEventSeq: 5 });
+    });
+
+    it("끊긴 소켓의 재생이 매달려 있어도 다시 붙은 재생이 끝나면 실시간이 이어진다", async () => {
+      const { fake, subscriptions } = setup();
+      fake.onAck("channel.subscribe", () => subscribed([runState()]));
+      const { answers } = pendingRest();
+      const entering = subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      fake.socket.connected = false;
+      fake.serverEmit("disconnect", "transport close");
+      // 끊기는 대로 놓는다 — 매달린 REST 의 시간 제한을 기다리지 않는다
+      const late = new Promise((resolve) => setTimeout(resolve, 1_000, "매달림"));
+      expect(await Promise.race([entering, late])).toBeUndefined();
+      fake.socket.connected = true;
+      const again = subscriptions.resubscribeAll();
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]?.([textDelta(1, "1")]);
+      await again;
+      fake.serverEmit("run.event", { event: textDelta(2, "2") });
+      expect(view()?.text).toBe("12");
+    });
+
+    it("답이 지워지면 도는 재생을 버리고 새로 받는다 — 지우기 전에 읽은 글도, 모아 둔 글도 되살아나지 않는다", async () => {
+      const { fake, subscriptions } = setup();
+      fake.onAck("channel.subscribe", () => subscribed([runState()]));
+      const { answers } = pendingRest();
+      const entering = subscriptions.enter(CH);
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      fake.serverEmit("run.event", { event: textDelta(3, "모아 둔 비밀") });
+      fake.serverEmit("message.updated", {
+        message: msg(1, {
+          authorType: "agent",
+          authorId: AGENT,
+          runId: RUN,
+          bodyMd: "",
+          deletedAt: "2027-01-15T09:00:00.000Z",
+        }),
+      });
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[0]?.([textDelta(1, "비밀")]);
+      await entering;
+      expect(view()?.text).toBe("");
+      // 서버는 지운 글을 빼고 준다 — 그 뒤의 글은 이어진다
+      answers[1]?.([runEvent({ type: "TEXT_MESSAGE_START", seq: 1, messageId: "m", role: "assistant" })]);
+      fake.serverEmit("run.event", { event: textDelta(4, "다음") });
+      await vi.waitFor(() => expect(view()?.text).toBe("다음"));
     });
 
     it("resync 의 이어 받기도 안의 활동을 빼고 받는다", async () => {
