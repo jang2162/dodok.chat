@@ -136,10 +136,12 @@ describe("toActivityRows", () => {
 
   it("서브에이전트 오류는 그 행에 붙는다", () => {
     const rows = toActivityRows([
-      runEvent({ type: "SUBAGENT_STARTED", seq: 1, subagentRunId: SUB }),
+      runEvent({ type: "SUBAGENT_STARTED", seq: 1, subagentRunId: SUB, name: "조사" }),
       runEvent({ type: "SUBAGENT_ERROR", seq: 2, subagentRunId: SUB, message: "실패" }),
     ]);
-    expect(rows).toEqual([{ kind: "subagent", key: `subagent:${SUB}`, state: "error", message: "실패" }]);
+    expect(rows).toEqual([
+      { kind: "subagent", key: `subagent:${SUB}`, label: "조사", state: "error", message: "실패" },
+    ]);
   });
 
   const requested = (over: Record<string, unknown> = {}) =>
@@ -381,7 +383,7 @@ describe("타임라인이 받는 종류", () => {
     TOOL_CALL_RESULT: { toolCallId: "t1", content: "ok" },
     STEP_STARTED: { stepName: "계획" },
     STEP_FINISHED: { stepName: "계획" },
-    SUBAGENT_STARTED: { subagentRunId: SUB },
+    SUBAGENT_STARTED: { subagentRunId: SUB, name: "조사" },
     SUBAGENT_FINISHED: { subagentRunId: SUB },
     SUBAGENT_ERROR: { subagentRunId: SUB, message: "실패" },
     APPROVAL_REQUESTED: {

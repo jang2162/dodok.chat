@@ -16,7 +16,7 @@ import {
   RunnerToolNames,
 } from "../domain";
 import { AGENT_COMMANDS_MAX, AgentCommand } from "../commands";
-import { RunEvent } from "../events";
+import { isSubagentLifecycle, readLegacySubagentName, RunEvent, subagentRunIdOf } from "../events";
 import { RemoteUpdateAck, RemoteUpdateVersion } from "../setup";
 import { type AppMcpCeiling, AppMcpMode, McpAutoAllowMap, McpServers, RunnerBotBuiltinTools } from "./mcp";
 
@@ -69,6 +69,8 @@ export const RunnerCapability = z.enum([
   // 원격 다시 시작(러너 다시 시작 스펙 4.1) — runner.restart 에 답한다. 없는 러너에는 서버가 명령을 보내지 않고 화면은 버튼을 끈다.
   // remoteUpdateOff 여도 다시 시작은 막지 않는다(코드가 바뀌지 않는 동작)
   "remoteRestart",
+  // 서브에이전트 활동(서브에이전트 보기 스펙 S13) — 소속 칸이 붙은 run.event 와 subagent.events 를 낸다
+  "subagentEvents",
 ]);
 export type RunnerCapability = z.infer<typeof RunnerCapability>;
 
@@ -97,7 +99,10 @@ type RunEventBodyOptions = OmitEach<typeof RunEvent.options>;
 const runEventBodyOptions = RunEvent.options.map((o) =>
   (o as z.ZodObject).omit({ seq: true, ts: true }),
 ) as unknown as RunEventBodyOptions;
-export const RunEventBodySchema = z.discriminatedUnion("type", runEventBodyOptions);
+const runEventBodyUnion = z.discriminatedUnion("type", runEventBodyOptions);
+export const RunEventBodySchema = Object.assign(z.preprocess(readLegacySubagentName, runEventBodyUnion), {
+  options: runEventBodyUnion.options,
+});
 
 export const RunnerRunEvent = z.object({ runId: Id, event: RunEventBodySchema });
 export type RunnerRunEvent = z.infer<typeof RunnerRunEvent>;
@@ -202,6 +207,26 @@ export const RunnerTasksUpdate = z.object({
 });
 export type RunnerTasksUpdate = z.infer<typeof RunnerTasksUpdate>;
 
+export const RUNNER_SUBAGENT_EVENTS_MAX = 200;
+/**
+ * 러너 → 서버(능력 subagentEvents). run.final·run.error 를 이미 보낸 런의 서브에이전트 활동 — 서버가 그 런의 기록에 이어 붙인다.
+ * 소속 칸이 있는 이벤트와 SUBAGENT_* 만 싣는다
+ */
+export const RunnerSubagentEvents = z.object({
+  sessionKey: z.string(),
+  originRunId: Id,
+  events: z
+    .array(
+      RunEventBodySchema.refine(
+        (e) => isSubagentLifecycle(e) || subagentRunIdOf(e) !== undefined,
+        "event is not attributed to a subagent",
+      ),
+    )
+    .min(1)
+    .max(RUNNER_SUBAGENT_EVENTS_MAX),
+});
+export type RunnerSubagentEvents = z.infer<typeof RunnerSubagentEvents>;
+
 /** 러너 → 서버(ack). CLI 가 작업 알림 뒤 스스로 연 턴에 서버의 추가 응답 런을 청한다 */
 export const RunnerFollowupRequest = z.object({
   sessionKey: z.string(),
@@ -238,6 +263,7 @@ export interface RunnerClientToServerEvents {
   "approval.withdrawn": (p: RunnerApprovalWithdrawn) => void;
   "control.call": (p: RunnerControlCall, ack: (r: ControlResult) => void) => void;
   "tasks.update": (p: RunnerTasksUpdate) => void;
+  "subagent.events": (p: RunnerSubagentEvents) => void;
   "run.followup": (p: RunnerFollowupRequest, ack: (r: RunnerFollowupResult) => void) => void;
 }
 
@@ -423,7 +449,7 @@ export const RunnerHelloResult = z.discriminatedUnion("ok", [
 export type RunnerHelloResult = z.infer<typeof RunnerHelloResult>;
 
 /** hello 결과 features 의 값 — 문자열 배열이라 옛 러너는 모르는 값을 그냥 지나친다 */
-export const RUNNER_SERVER_FEATURES = ["backgroundTasks", "runnerSettings"] as const;
+export const RUNNER_SERVER_FEATURES = ["backgroundTasks", "runnerSettings", "subagentEvents"] as const;
 export type RunnerServerFeature = (typeof RUNNER_SERVER_FEATURES)[number];
 
 /**

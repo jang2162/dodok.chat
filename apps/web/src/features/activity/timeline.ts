@@ -241,7 +241,7 @@ export function toActivityRows(
       }
       case "SUBAGENT_STARTED": {
         const row = subagent(event.subagentRunId);
-        if (event.label !== undefined) row.label = event.label;
+        row.label = event.name;
         break;
       }
       case "SUBAGENT_FINISHED":

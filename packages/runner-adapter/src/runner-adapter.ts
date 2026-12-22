@@ -308,6 +308,7 @@ export const FRAME_BUCKET: Record<keyof RunnerClientToServerEvents, RunnerFrameB
   "approval.withdrawn": "control",
   "control.call": "control",
   "tasks.update": "events",
+  "subagent.events": "events",
   "run.followup": "control",
 };
 

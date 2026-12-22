@@ -2752,6 +2752,7 @@ describe("러너 프레임 속도 제한 — 소켓마다 버킷, 넘치면 버�
       "approval.withdrawn": "control",
       "control.call": "control",
       "tasks.update": "events",
+      "subagent.events": "events",
       "run.followup": "control",
     });
   });
@@ -3144,7 +3145,7 @@ describe("백그라운드 작업 프레임(백그라운드 작업 스펙 5.3·5.
     const { runId } = await startRun(h, r);
     const sub = randomUUID();
     const events: RunEventBody[] = [
-      { type: "SUBAGENT_STARTED", runId, subagentRunId: sub, label: "Explore" },
+      { type: "SUBAGENT_STARTED", runId, subagentRunId: sub, name: "Explore" },
       { type: "SUBAGENT_ERROR", runId, subagentRunId: sub, message: "실패" },
       { type: "SUBAGENT_FINISHED", runId, subagentRunId: sub },
     ];
