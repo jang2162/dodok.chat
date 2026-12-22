@@ -23,7 +23,7 @@ function pillText(items: readonly ActiveWork[]): string {
 }
 
 /**
- * 작성기 위 알약(서브에이전트 보기 스펙 5.1) — 그 대화(스레드 포함)에서 지금 도는 최상위 서브에이전트와 백그라운드 작업. 하나도 없으면
+ * 작성기 위 알약(서브에이전트 보기 스펙 5.1) — 그 대화(스레드 포함)에서 지금 도는 서브에이전트와 백그라운드 작업(`activeWork`). 하나도 없으면
  * 그리지 않는다. 목록과 함께 작성기 위 흐름에 서므로 「새 메시지」 단추를 가리지 않고, 위로 올려 읽던 메시지 목록은 아래만 줄어든다.
  * 수가 바뀔 때마다 읽히지 않게 라이브 영역이 아니다
  */
@@ -36,16 +36,7 @@ export function SubagentPill({ channelId, conversationId }: { channelId: string;
     ),
   );
   const background = useBackgroundTaskStore((s) => s.byChannel[channelId]?.[conversationId]);
-  // 끝난 실행이 띄운 중첩 서브에이전트를 가려내는 데만 쓴다 — 이 탭이 본 기록이 남아 있을 때
-  const origins = useRunStore(
-    useShallow((s) =>
-      (background?.tasks ?? NO_TASKS).map((t) => s.activity[t.originRunId]?.events ?? NO_EVENTS),
-    ),
-  );
-  const items = useMemo(
-    () => activeWork(running, background?.tasks ?? NO_TASKS, origins),
-    [running, background, origins],
-  );
+  const items = useMemo(() => activeWork(running, background?.tasks ?? NO_TASKS), [running, background]);
   if (items.length === 0) return null;
   // 대화를 옮기면 접힌 채로 시작한다
   return (

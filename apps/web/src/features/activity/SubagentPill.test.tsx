@@ -3,10 +3,11 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRunStore } from "@/features/runs/runStore";
+import { setChannelSeq } from "@/realtime/timelineCache";
 import { useWireStatus } from "@/realtime/wire";
 import { stubEditorDom } from "../../../test/domStubs";
 import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
-import { CH, RUN, RUN2, runEvent, runState, uid } from "../../../test/fixtures";
+import { CH, msg, RUN, RUN2, runEvent, runState, uid } from "../../../test/fixtures";
 import { stubMedia } from "../../../test/media";
 import { json, ME, renderRoute, shellGet } from "../../../test/shellApi";
 import { useBackgroundTaskStore } from "./useBackgroundTasks";
@@ -45,6 +46,8 @@ beforeEach(() => {
       const url = String(input);
       if (url === "/api/v1/auth/me") return json(200, ME);
       if (/\/runs\/[^/]+\/events/.test(url)) return json(200, { events: [started(1, S1), started(2, S2)] });
+      if (/\/conversations\/[^/]+\/messages/.test(url))
+        return json(200, { messages: [msg(1)], hasMore: false });
       return shellGet(input, init) ?? json(404, { code: "NOT_FOUND", message: "x" });
     }),
   );
@@ -98,12 +101,41 @@ describe("작성기 위 알약", () => {
     run([started(1, S1), started(2, S2, { parentSubagentRunId: S1 })]);
     putTasks([
       task("a1", { kind: "subagent", originRunId: RUN, subagentRunId: S1 }),
-      task("a2", { kind: "subagent", originRunId: RUN, subagentRunId: S2 }),
+      task("a2", { kind: "subagent", originRunId: RUN, subagentRunId: S2, parentSubagentRunId: S1 }),
     ]);
     expect(button()).toHaveTextContent(/^서브에이전트 1$/);
     // 실행이 끝나도 작업 목록에 있으면 그대로다
     act(() => useRunStore.getState().applyState(runState({ status: "done" })));
     expect(button()).toHaveTextContent(/^서브에이전트 1$/);
+    // 부모가 끝났는데 중첩이 아직 돌면 그것을 센다 — 알약이 비지 않는다
+    const nested = {
+      kind: "subagent",
+      originRunId: RUN,
+      subagentRunId: S2,
+      parentSubagentRunId: S1,
+    } as const;
+    putTasks([task("a2", { ...nested, description: "속" })]);
+    expect(button()).toHaveTextContent(/^서브에이전트 1$/);
+    await userEvent.click(button());
+    expect(screen.getByRole("link", { name: "서브에이전트 속 — 활동 보기" })).toHaveAttribute(
+      "href",
+      `/c/${CH}/s/${CH}/sa/${RUN}/${S2}`,
+    );
+  });
+
+  it("초점이 있던 줄이 끝나 사라지면 알약으로, 알약까지 사라지면 메시지 목록으로", async () => {
+    const { queryClient } = await show();
+    // 구독이 커서를 세우면 메시지 목록이 선다
+    act(() => setChannelSeq(queryClient, CH, 1));
+    await waitFor(() => expect(document.querySelector("[data-scroller]")).not.toBeNull());
+    run([started(1, S1, { description: "먼저" }), started(2, S2, { description: "나중" })]);
+    await userEvent.click(button());
+    screen.getByRole("link", { name: "서브에이전트 먼저 — 활동 보기" }).focus();
+    event(finished(3, S1));
+    expect(button()).toHaveFocus();
+    event(finished(4, S2));
+    expect(pill()).toBeNull();
+    expect(document.activeElement).toHaveAttribute("data-scroller");
   });
 
   it("키보드로 펼치고 Esc 로 닫으면 초점이 알약으로 — 「종료」는 백그라운드 작업에만", async () => {

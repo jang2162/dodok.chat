@@ -1,6 +1,6 @@
 import type { BackgroundTask } from "@dodok/shared";
 import { describe, expect, it } from "vitest";
-import { RUN, runEvent, textDelta, uid } from "../../../test/fixtures";
+import { RUN, RUN2, runEvent, textDelta, uid } from "../../../test/fixtures";
 import {
   activeWork,
   countWork,
@@ -110,6 +110,7 @@ describe("subagentStatus", () => {
     ["stopped 는 중지됨", { state: "error", code: "stopped" }, true, [], "stopped"],
     ["모르는 code 는 실패", { state: "error", code: "새것" }, true, [], "failed"],
     ["끝났으면 끝난 것", { state: "finished" }, true, [], "finished"],
+    ["끝을 봤으면 목록에 아직 있어도 끝난 것", { state: "finished" }, true, [task(S1)], "finished"],
   ] as const)("%s", (_why, info, runActive, tasks, expected) => {
     expect(subagentStatus({ subagentRunId: S1, ...info }, { runActive, tasks })).toBe(expected);
   });
@@ -180,9 +181,33 @@ describe("activeWork", () => {
     expect(activeWork([events], [task("t", { subagentType: "Plan" })])).toHaveLength(3);
   });
 
-  it("끝난 실행이 띄운 중첩도 그 기록을 알면 세지 않는다", () => {
-    const tasks = [task("t", { subagentRunId: S2 })];
-    expect(activeWork([], tasks)).toHaveLength(1);
-    expect(activeWork([], tasks, [[started(1, S2, { parentSubagentRunId: S1 })]])).toEqual([]);
+  it("이름이 같아도 다른 실행의 작업과는 짝짓지 않는다", () => {
+    const items = activeWork([[started(1, S1)]], [task("t", { subagentType: "Explore", originRunId: RUN2 })]);
+    expect(items.map((i) => i.runId).sort()).toEqual([RUN, RUN2]);
+  });
+
+  describe("중첩(스펙 S15) — 부모가 도는 동안 세지 않고, 부모가 끝났는데 아직 돌면 센다", () => {
+    const ids = (...args: Parameters<typeof activeWork>) => activeWork(...args).map((i) => i.subagentRunId);
+    const child = { parentSubagentRunId: S1 };
+    const done = (seq: number) => runEvent({ type: "SUBAGENT_FINISHED", seq, subagentRunId: S1 });
+
+    it("도는 실행의 전경 중첩 — 부모를 이벤트로 안다", () => {
+      const events = [started(1, S1), started(2, S2, child)];
+      expect(ids([events], [])).toEqual([S1]);
+      expect(ids([[...events, done(3)]], [])).toEqual([S2]);
+    });
+
+    it("끝난 실행의 백그라운드 중첩 — 부모를 작업 목록의 칸으로 안다", () => {
+      const nested = task("t2", { subagentRunId: S2, ...child });
+      expect(ids([], [task("t1", { subagentRunId: S1 }), nested])).toEqual([S1]);
+      expect(ids([], [nested])).toEqual([S2]);
+    });
+
+    it("부모는 도는 실행에, 중첩은 작업 목록에 — 칸과 이벤트 어느 쪽으로 알아도 같다", () => {
+      const parent = started(1, S1);
+      expect(ids([[parent]], [task("t", { subagentRunId: S2, ...child })])).toEqual([S1]);
+      expect(ids([[parent, started(2, S2, child)]], [task("t", { subagentRunId: S2 })])).toEqual([S1]);
+      expect(ids([[parent, done(2)]], [task("t", { subagentRunId: S2, ...child })])).toEqual([S2]);
+    });
   });
 });

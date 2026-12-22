@@ -137,53 +137,59 @@ export type ActiveWork = {
 };
 
 /**
- * 한 대화에서 지금 도는 일. `running` 은 도는 실행마다의 이벤트, `tasks` 는 그 대화의 백그라운드 작업, `origins` 는 그 작업을 띄운
- * 실행들의 알려진 이벤트. 최상위 서브에이전트만 센다(스펙 S15) — 중첩인지는 이벤트로만 알 수 있다.
+ * 한 대화에서 지금 도는 일. `running` 은 도는 실행마다의 이벤트, `tasks` 는 그 대화의 백그라운드 작업. 중첩 서브에이전트는 부모가 도는
+ * 동안 세지 않고, 부모가 끝났는데 아직 돌면 센다(스펙 S15). 부모는 이벤트와 작업 목록 둘 다에서 안다 — 전경 중첩은 목록에 없고,
+ * 끝난 실행의 이벤트는 이 탭에 없을 수 있다.
  * 같은 서브에이전트가 둘 다에 있으면 한 줄이다. 작업에 `subagentRunId` 가 없으면(옛 러너) 같은 실행에서 이름이 맞는 하나를 짝으로 본다
  */
 export function activeWork(
   running: readonly (readonly RunEvent[])[],
   tasks: readonly BackgroundTask[],
-  origins: readonly (readonly RunEvent[])[] = [],
 ): ActiveWork[] {
-  const nested = new Set<string>();
-  for (const events of [...running, ...origins])
-    for (const e of events)
-      if (e.type === "SUBAGENT_STARTED" && e.parentSubagentRunId !== undefined) nested.add(e.subagentRunId);
-
+  const infos = running.flatMap(subagentsOf);
+  const active = infos.filter((info) => subagentStatus(info, { runActive: true, tasks }) === "running");
+  const parents = new Map(
+    [...infos, ...tasks].flatMap(({ subagentRunId, parentSubagentRunId }) =>
+      subagentRunId !== undefined && parentSubagentRunId !== undefined
+        ? [[subagentRunId, parentSubagentRunId]]
+        : [],
+    ),
+  );
   const listed = new Set(tasks.flatMap((t) => t.subagentRunId ?? []));
+  const alive = new Set([...listed, ...active.map((info) => info.subagentRunId)]);
+  const insideParent = (id: string) => {
+    const parent = parents.get(id);
+    return parent !== undefined && alive.has(parent);
+  };
   const unnamed = tasks.filter((t) => t.kind === "subagent" && t.subagentRunId === undefined);
   const items: ActiveWork[] = [];
-  for (const events of running)
-    for (const info of subagentsOf(events)) {
-      const { subagentRunId, runId, name, description, startedAt } = info;
-      if (nested.has(subagentRunId) || listed.has(subagentRunId)) continue;
-      if (subagentStatus(info, { runActive: true, tasks }) !== "running") continue;
-      const twin = unnamed.findIndex(
-        (t) => t.originRunId === runId && (t.subagentType === name || t.description === name),
-      );
-      if (twin >= 0) {
-        unnamed.splice(twin, 1);
-        continue;
-      }
-      items.push({
-        key: subagentRunId,
-        runId,
-        subagentRunId,
-        background: false,
-        task: {
-          taskId: subagentRunId,
-          kind: "subagent",
-          description: description ?? name,
-          ...(description !== undefined && description !== name && { subagentType: name }),
-          startedAt,
-          originRunId: runId,
-        },
-      });
+  for (const { subagentRunId, runId, name, description, startedAt } of active) {
+    if (listed.has(subagentRunId) || insideParent(subagentRunId)) continue;
+    const twin = unnamed.findIndex(
+      (t) => t.originRunId === runId && (t.subagentType === name || t.description === name),
+    );
+    if (twin >= 0) {
+      unnamed.splice(twin, 1);
+      continue;
     }
+    items.push({
+      key: subagentRunId,
+      runId,
+      subagentRunId,
+      background: false,
+      task: {
+        taskId: subagentRunId,
+        kind: "subagent",
+        description: description ?? name,
+        ...(description !== undefined && description !== name && { subagentType: name }),
+        startedAt,
+        originRunId: runId,
+      },
+    });
+  }
   for (const task of tasks) {
     const { subagentRunId } = task;
-    if (subagentRunId !== undefined && nested.has(subagentRunId)) continue;
+    if (subagentRunId !== undefined && insideParent(subagentRunId)) continue;
     items.push({
       key: subagentRunId ?? task.taskId,
       runId: task.originRunId,
