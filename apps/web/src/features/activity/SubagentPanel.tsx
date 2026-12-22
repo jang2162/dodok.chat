@@ -12,6 +12,7 @@ import { SubagentRows, useSubagentRows } from "./SubagentRows";
 import { SUBAGENT_STATUS_LABEL, subagentLive, subagentsOf, subagentStatus } from "./subagents";
 import { useBackgroundTasks, useBackgroundTaskStore } from "./useBackgroundTasks";
 import { useOwnedRunEvents } from "./useLiveRunEvents";
+import { useLinger } from "./useLinger";
 import { useStickToEnd } from "./useStickToEnd";
 
 export const SUBAGENT_NOT_FOUND = "서브에이전트를 찾을 수 없습니다.";
@@ -46,6 +47,10 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
     const run = s.runs[runId];
     return run !== undefined && !TERMINAL.has(run.state.status);
   });
+  // 작업 목록이 시작 이벤트보다 먼저 올 수 있다
+  const settled = info ? subagentStatus(info, { runActive, tasks }) : task ? "running" : "unknown";
+  // 끝날 때는 작업 목록에서 먼저 빠지고 끝 이벤트가 뒤따른다 — 그 사이를 「알 수 없음」으로 그리지 않는다
+  const status = useLinger(settled, settled === "unknown");
   const scroll = useStickToEnd(events);
 
   if (rest.data === undefined) {
@@ -61,10 +66,8 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
   }
   if (!info && !task) return <Notice>{SUBAGENT_NOT_FOUND}</Notice>;
 
-  // 작업 목록이 시작 이벤트보다 먼저 올 수 있다
   const name = info?.name ?? task?.subagentType ?? task?.description ?? "";
   const description = info?.description ?? task?.description;
-  const status = info ? subagentStatus(info, { runActive, tasks }) : "running";
   const truncated = info?.truncated ?? false;
   const startedAt = info?.startedAt ?? task?.startedAt;
 

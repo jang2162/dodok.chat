@@ -9,6 +9,7 @@ import { KIND_LABEL, RUNNER_DISCONNECTED_TEXT, taskLabels, TaskRow } from "./Bac
 import { RunCardLink, SubagentLink } from "./SubagentLink";
 import { type ActiveWork, activeWork, countWork } from "./subagents";
 import { useBackgroundTaskStore } from "./useBackgroundTasks";
+import { useLinger } from "./useLinger";
 
 const NO_EVENTS: readonly RunEvent[] = [];
 const NO_TASKS: readonly BackgroundTask[] = [];
@@ -24,10 +25,15 @@ function pillText(items: readonly ActiveWork[]): string {
 
 /**
  * 작성기 위 알약(서브에이전트 보기 스펙 5.1) — 그 대화(스레드 포함)에서 지금 도는 서브에이전트와 백그라운드 작업(`activeWork`). 하나도 없으면
- * 그리지 않는다. 목록과 함께 작성기 위 흐름에 서므로 「새 메시지」 단추를 가리지 않고, 위로 올려 읽던 메시지 목록은 아래만 줄어든다.
+ * 그리지 않는다 — 다만 하나가 끝나고 다음이 시작하는 사이에 사라졌다 접힌 채로 다시 서지 않게 잠깐 남긴다(`useLinger`). 목록과 함께 작성기 위 흐름에 서므로 「새 메시지」 단추를 가리지 않고, 위로 올려 읽던 메시지 목록은 아래만 줄어든다.
  * 수가 바뀔 때마다 읽히지 않게 라이브 영역이 아니다
  */
-export function SubagentPill({ channelId, conversationId }: { channelId: string; conversationId: string }) {
+export function SubagentPill(props: { channelId: string; conversationId: string }) {
+  // 대화를 옮기면 앞 대화의 것을 남기지 않고, 접힌 채로 시작한다
+  return <ConversationPill key={props.conversationId} {...props} />;
+}
+
+function ConversationPill({ channelId, conversationId }: { channelId: string; conversationId: string }) {
   const running = useRunStore(
     useShallow((s) =>
       selectChannelRuns(channelId)(s)
@@ -36,17 +42,10 @@ export function SubagentPill({ channelId, conversationId }: { channelId: string;
     ),
   );
   const background = useBackgroundTaskStore((s) => s.byChannel[channelId]?.[conversationId]);
-  const items = useMemo(() => activeWork(running, background?.tasks ?? NO_TASKS), [running, background]);
+  const active = useMemo(() => activeWork(running, background?.tasks ?? NO_TASKS), [running, background]);
+  const items = useLinger(active, active.length === 0);
   if (items.length === 0) return null;
-  // 대화를 옮기면 접힌 채로 시작한다
-  return (
-    <Pill
-      key={conversationId}
-      channelId={channelId}
-      items={items}
-      runnerConnected={background?.runnerConnected ?? true}
-    />
-  );
+  return <Pill channelId={channelId} items={items} runnerConnected={background?.runnerConnected ?? true} />;
 }
 
 function Pill({

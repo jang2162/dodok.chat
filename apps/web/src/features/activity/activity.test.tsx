@@ -39,6 +39,7 @@ import { RunCards } from "./RunCard";
 import { APPROVAL_PENDING_HINT } from "./RunTimeline";
 import type { ActivityRun } from "./timeline";
 import { useBackgroundTaskStore } from "./useBackgroundTasks";
+import { LINGER_MS } from "./useLinger";
 
 // 활동 패널은 실시간 run.event 를 소켓에서 곧바로 받는다 — 테스트는 가짜 소켓을 끼운다
 const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
@@ -925,6 +926,14 @@ describe("서브에이전트를 띄운 도구 줄(서브에이전트 보기 스�
     );
     expect(subRow(aside)).toHaveAttribute("data-status", "running");
     expect(within(aside).getByRole("img", { name: "실행 중" })).toBeInTheDocument();
+    // 목록에서 빠진 뒤 끝 이벤트가 오기까지는 도는 중 그대로다
+    act(() =>
+      useBackgroundTaskStore.getState().apply(CH, { conversationId: CH, runnerConnected: true, tasks: [] }),
+    );
+    expect(subRow(aside)).toHaveAttribute("data-status", "running");
+    await waitFor(() => expect(subRow(aside)).toHaveAttribute("data-status", "unknown"), {
+      timeout: LINGER_MS + 1_500,
+    });
   });
 
   it("타임라인 줄에서 연 패널을 닫으면 그 줄은 이미 없으니 헤더의 「채널 설정」으로", async () => {

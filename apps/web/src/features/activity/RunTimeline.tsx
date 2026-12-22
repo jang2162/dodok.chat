@@ -29,6 +29,7 @@ import {
 } from "./timeline";
 import { RowMarker, ToolCallRow } from "./ToolCallRow";
 import { useOwnedRunEvents, useReusedRows } from "./useLiveRunEvents";
+import { useLinger } from "./useLinger";
 import { useStickToEnd } from "./useStickToEnd";
 
 const NO_TASKS: readonly BackgroundTask[] = [];
@@ -180,7 +181,7 @@ const SubagentLine = memo(function SubagentLine({
   events,
   runId,
   running,
-  status,
+  status: settled,
   approved,
 }: {
   row: SubagentRow & { tool?: ToolRow };
@@ -194,6 +195,8 @@ const SubagentLine = memo(function SubagentLine({
 }) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
+  // 작업 목록에서 빠지고 끝 이벤트가 오기까지 잠깐 비는 사이(패널과 같다)
+  const status = useLinger(settled, settled === "unknown");
   const { subagentRunId, tool } = row;
   const { truncated, hasActivity } = useMemo(
     () => ({

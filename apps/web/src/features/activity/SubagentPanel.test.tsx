@@ -11,6 +11,7 @@ import { json, ME, renderRoute, shellGet } from "../../../test/shellApi";
 import { LEGACY_RUNNER_NOTE, SUBAGENT_NOT_FOUND } from "./SubagentPanel";
 import { SUBAGENT_TRUNCATED_NOTE } from "./SubagentRows";
 import { useBackgroundTaskStore } from "./useBackgroundTasks";
+import { LINGER_MS } from "./useLinger";
 
 const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
 vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
@@ -175,6 +176,19 @@ describe("서브에이전트 패널", () => {
     expect(el).toHaveTextContent("서브에이전트 · 완료");
     expect(within(el).queryByRole("img", { name: "실행 중" })).toBeNull();
     expect(useRunStore.getState().runs).toEqual({});
+  });
+
+  it("작업 목록에서 먼저 빠져도 끝 이벤트를 잠깐 기다린다 — 끝내 오지 않으면 「끝났는지 알 수 없음」", async () => {
+    rest.events = [started(1, { background: true })];
+    putTasks([task()]);
+    open();
+    const el = await panel();
+    putTasks([]);
+    expect(el).toHaveAttribute("data-status", "running");
+    expect(el).toHaveTextContent("초째");
+    await waitFor(() => expect(el).toHaveTextContent("끝났는지 알 수 없음"), { timeout: LINGER_MS + 1_500 });
+    emit(runEvent({ type: "SUBAGENT_FINISHED", seq: 2, subagentRunId: S1 }));
+    expect(el).toHaveTextContent("서브에이전트 · 완료");
   });
 
   it("도는 백그라운드 서브에이전트에만 「종료」 — 러너가 끊기면 없고 「러너 연결 끊김」", async () => {

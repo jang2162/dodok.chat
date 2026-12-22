@@ -11,6 +11,7 @@ import { CH, msg, RUN, RUN2, runEvent, runState, uid } from "../../../test/fixtu
 import { stubMedia } from "../../../test/media";
 import { json, ME, renderRoute, shellGet } from "../../../test/shellApi";
 import { useBackgroundTaskStore } from "./useBackgroundTasks";
+import { LINGER_MS } from "./useLinger";
 
 const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
 vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
@@ -68,6 +69,8 @@ const event = (e: RunEvent) => act(() => useRunStore.getState().applyEvent(e));
 const putTasks = (tasks: BackgroundTask[], runnerConnected = true, conversationId = CH) =>
   act(() => useBackgroundTaskStore.getState().apply(CH, { conversationId, runnerConnected, tasks }));
 const pill = () => document.querySelector<HTMLElement>('[data-slot="subagent-pill"]');
+/** 끝난 뒤 잠깐 남았다가 사라진다(LINGER_MS) */
+const pillGone = () => waitFor(() => expect(pill()).toBeNull(), { timeout: LINGER_MS + 1_500 });
 const button = () => within(pill() as HTMLElement).getByRole("button", { expanded: undefined, name: /\d$/ });
 async function show() {
   const res = renderRoute(`/c/${CH}/s/${CH}`);
@@ -93,6 +96,23 @@ describe("작성기 위 알약", () => {
     event(finished(4, S2));
     event(runEvent({ type: "SUBAGENT_FINISHED", seq: 2, runId: uid(103), subagentRunId: uid(403) }));
     putTasks([]);
+    await pillGone();
+  });
+
+  it("하나가 끝나고 곧 다음이 시작하면 펼친 채로 남는다. 다른 대화로 옮기면 남기지 않는다", async () => {
+    const { router } = await show();
+    run([started(1, S1)]);
+    await userEvent.click(button());
+    event(finished(2, S1));
+    expect(button()).toHaveTextContent(/^서브에이전트 1$/);
+    event(started(3, S2, { description: "다음" }));
+    expect(button()).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "서브에이전트 다음 — 활동 보기" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "서브에이전트 Explore — 활동 보기" })).toBeNull();
+    event(finished(4, S2));
+    expect(pill()).not.toBeNull();
+    await act(() => router.navigate({ to: `/c/${CH}/s/${uid(3001)}` }));
+    expect(router.state.location.pathname).toBe(`/c/${CH}/s/${uid(3001)}`);
     expect(pill()).toBeNull();
   });
 
@@ -134,7 +154,7 @@ describe("작성기 위 알약", () => {
     event(finished(3, S1));
     expect(button()).toHaveFocus();
     event(finished(4, S2));
-    expect(pill()).toBeNull();
+    await pillGone();
     expect(document.activeElement).toHaveAttribute("data-scroller");
   });
 
@@ -192,7 +212,7 @@ describe("작성기 위 알약", () => {
     await userEvent.click(screen.getByRole("link", { name: "서브에이전트 Explore — 활동 보기" }));
     const close = await screen.findByRole("link", { name: "서브에이전트 닫기" });
     event(finished(2, S1));
-    expect(pill()).toBeNull();
+    await pillGone();
     await userEvent.click(close);
     expect(
       within(screen.getByTestId("channel-header")).getByRole("link", { name: "채널 설정" }),
