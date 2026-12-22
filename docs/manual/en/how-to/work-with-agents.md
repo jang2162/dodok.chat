@@ -71,7 +71,7 @@ An agent can ask to change channel or agent settings for you. The confirmation c
 
 ## Follow subagents
 
-A runner agent can split its work among subagents. This needs runner 0.20.0 or later. OpenClaw agents do not show subagents.
+A runner agent can split its work among subagents. To see what a subagent does, you need runner 0.20.0 or later. OpenClaw agents do not show subagents.
 
 - While subagents or background shells run, a counter such as **서브에이전트 2 · 셸 1** (Subagents 2 · Shells 1) appears above the message box. Select it to see the list.
 - Select a subagent to open its panel. The panel shows its reasoning, tools, and text as they happen. You can open it again after the work ends.
