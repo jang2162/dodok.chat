@@ -7,7 +7,7 @@ when: "npm 게시 인증(trusted publishing·OIDC·provenance)을 설정하거�
 
 ## 게시는 OIDC 로 하고, 저장소에 npm 토큰을 두지 않는다
 
-- **Why:** 장기 토큰은 그 자체로 유출 표면이다. 그리고 npm 은 2FA 를 우회하는 토큰의 직접 게시를 2027-02-28 을 목표로 끝내고 그런 토큰을 만료시킨다(2026-12-14 공지) — 토큰으로 게시하는 워크플로는 그때 멈춘다. 우회가 꺼진 토큰으로 CI 게시를 하다 403 을 맞은 일도 있다. OIDC 는 실행마다 짧은 자격을 받으니 둘 다 없다.
+- **Why:** 장기 토큰은 그 자체로 유출 표면이다. 그리고 npm 은 2FA 를 우회하는 토큰의 직접 게시를 2027-02-28 을 목표로 끝내고 그런 토큰을 만료시킨다(2026-12-14 공지) — 토큰으로 게시하는 워크플로는 그때 멈춘다. 우회가 꺼진 토큰으로 CI 게시를 하면 403 이 난다. OIDC 는 실행마다 짧은 자격을 받으니 둘 다 없다.
 - **How to apply:** 워크플로에서 `NODE_AUTH_TOKEN`·`.npmrc` 의 `_authToken` 줄을 지운다. 첫 버전은 손으로 올린다(`SETUP.md` 5). 토큰 폴백 경로를 남겨 두지 않는다 — 돌지 않는 경로는 정작 필요할 때 깨져 있다.
 
 ## OIDC 게시의 전제 다섯 가지를 지킨다
@@ -70,5 +70,5 @@ pnpm publish --access public --provenance --no-git-checks
 
 투명성 로그(sigstore)에 서명이 올라간 것을 게시 성공으로 읽지 않는다.
 
-- **Why:** 「Provenance statement published to transparency log」 가 찍힌 **직후** 403 으로 죽은 실행이 있다. 서명은 남았지만 패키지는 올라가지 않았다.
+- **Why:** 「Provenance statement published to transparency log」 가 찍힌 **직후** 403 으로 죽을 수 있다. 그러면 서명은 남지만 패키지는 올라가지 않는다.
 - **How to apply:** `npm view <패키지>@<버전> version` 이 그 버전을 내는지 본다. 바로 안 보이면 「릴리스」 파일의 반영 지연 절을 본다.

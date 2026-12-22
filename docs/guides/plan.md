@@ -1,6 +1,6 @@
 # dodok.chat — 에이전트 네이티브 메신저 개발 계획서
 
-작성일: 2026-09-14 · 상태(2026-12-18) — 실사용 순서(8장 「다음 순서 — 실사용」)에서 쓰면서 나온 기능으로 채널 세션·에이전트 DM·러너 일반화와 러너 평소 claude 로그인·플러그인 설치 한 줄·프로필·접속 상태·「연결」 탭 통합(연결의 주인·Gateway 승인)·사람 간 DM·파일함을 끝냈다. 다음은 같은 순서 ① 의 실제 서버 배포·웹 확인(사람 몫 — 로컬 검증까지는 끝), ② 의 쓰면서 나온 수정·기능(기본 메신저 로드맵 `docs/superpowers/specs/2026-11-02-messenger-basics-roadmap.md` 은 A 메시지 수정·삭제까지 끝, 2026-12-17)과 ③ 앱(데스크톱은 구현 완료 — 서명 비밀·첫 태그·사람 확인 전, 2026-12-18)이고, 남은 것은 8장 「이월」.
+작성일: 2026-09-14 · 상태(2026-12-18) — 실사용 순서(8장 「다음 순서 — 실사용」)에서 쓰면서 나온 기능으로 채널 세션·에이전트 DM·러너 일반화와 러너 평소 claude 로그인·플러그인 설치 한 줄·프로필·접속 상태·「연결」 탭 통합(연결의 주인·Gateway 승인)·사람 간 DM·파일함을 끝냈다. 다음은 같은 순서 ① 의 실제 서버 배포·웹 확인(사람 몫 — 로컬 검증까지는 끝), ② 의 쓰면서 나온 수정·기능(기본 메신저 로드맵 `docs/superpowers/specs/2026-11-02-messenger-basics-roadmap.md` 은 A 메시지 수정·삭제까지 끝, 2026-12-17)과 ③ 앱(데스크톱은 0.1.0 릴리스 — 사람 확인 전, 2026-12-21)이고, 남은 것은 8장 「이월」.
 
 지난 변경 이력은 `docs/superpowers/reports/2026-12-20-plan-history-report.md` 에 있다. 이 문서에는 지금의 결정과 남은 일만 둔다.
 
@@ -420,7 +420,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
    - 첨부 파일 보기(PDF·텍스트를 내려받지 않고 창에서 읽는다 — 작성기 칩·메시지·카드·파일함) → **구현 완료**(2026-12-20 — 실기기·데스크톱 앱 확인 전) — 스펙 `docs/superpowers/specs/2026-12-20-file-viewer-design.md`, 계획 `docs/superpowers/plans/2026-12-20-file-viewer.md`, 사용 `docs/guides/web-behavior.md` 「파일 보기」 절. 남은 것은 아래 「이월」 의 「첨부 파일 보기」.
    - 서브에이전트 보기(러너 에이전트가 띄운 서브에이전트의 활동을 작성기 위 알약·오른쪽 패널·활동 탭에서 실시간으로 보고, 끝난 뒤에도 다시 본다) → **구현·브라우저 확인까지**(2026-12-22 — 러너 0.20.0 배포와 실제 CLI 실연 전) — 스펙 `docs/superpowers/specs/2026-12-21-subagent-view-design.md`, 계획 `docs/superpowers/plans/2026-12-21-subagent-view.md`, 사용 `docs/guides/web-behavior.md` 「서브에이전트 보기」 절. 남은 것은 아래 「이월」 의 「서브에이전트 보기」.
 3. **데스크톱·모바일 앱을 만들고 배포한다.** 로드맵 `docs/superpowers/specs/2026-10-06-native-apps-roadmap.md` 의 스파이크·데스크톱·모바일 하위 프로젝트다. 앱은 배포된 웹을 감싸므로 1·2 로 웹이 안정된 뒤에 시작한다. Xcode·실기기·스토어 계정처럼 사람이 가진 도구가 필요하다.
-   - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **구현 완료**(2026-12-18 — 서명 비밀·첫 `desktop-v*` 태그·사람 확인 전, 러너 판 0.19.0 배포도 사람 몫) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
+   - 데스크톱 앱(Tauri 2 — 사람이 입력한 서버의 웹을 열고, 트레이·네이티브 알림·배지·전역 단축키·로그인 때 자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결, 앱 자체 업데이트) → **0.1.0 릴리스**(2026-12-21 `desktop-v0.1.0`, 러너 0.19.0 도 npm 에 나갔다 — 사람 확인 전) — 스파이크 `docs/adr/0008-desktop-native-bridge-spike.md`, 스펙 `docs/superpowers/specs/2026-12-17-desktop-app-design.md`, 계획 `docs/superpowers/plans/2026-12-17-desktop-app.md`, 구성 `docs/guides/project-structure.md` 「`apps/desktop`」 절, 릴리스 `docs/guides/desktop-release.md`, 사용 `docs/guides/web-behavior.md` 「데스크톱 앱」 절, 스모크 `docs/guides/live-smoke.md` 「데스크톱 앱 스모크」 절. 남은 것은 아래 「이월」 의 「데스크톱 앱」.
 
 ### 이월 — 남은 문제(이월 정리 뒤 시점, 2026-11-01)
 
@@ -830,7 +830,6 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 
 **러너 봇 1부(2026-11-23)** — 스펙 `docs/superpowers/specs/2026-11-23-runner-bots-design.md`.
 
-- **러너 0.9.0 이 나오기 전에는 npm 판 러너로 봇을 쓸 수 없다** — 능력 `bots` 는 이 브랜치의 러너 소스에만 있다(판본 0.8.0 그대로). 배포는 `docs/guides/runner-release.md`.
 - **봇 만들기 진입점이 스펙 문구와 다르다** — 스펙 B2 의 「에이전트 가져오기 → 러너 → 새로 만들기」는 지금 화면에 없다(러너 에이전트는 「연결」 탭 통합 뒤 프로젝트 상세에서 만든다). 러너 상세의 「봇 만들기」와 프로젝트 상세 폼의 「자리」 라디오 둘로 넣었다.
 - **제어 MCP 로 봇을 만들지 못한다**(B12 이월) — `register_agent` 는 OpenClaw 만, `update_agent` 는 정의를 받지 않는다. 2부의 「이 러너 설정 제어」를 켠 봇은 `create_runner_agent` 로 **자기 러너에** 봇·러너 에이전트를 만든다(도구·내장 도구·권한 모드 없이) — 바깥 `/mcp`·다른 에이전트의 길은 그대로 없다.
 - **러너 첫 실행 마법사(`dodok-runner setup`)는 루트를 하나 이상 묻는다** — 봇만 쓰는 러너는 설정 파일에서 `roots` 를 비워야 한다. `botsDir` 도 마법사가 묻지 않는다(기본 `~/.dodok-runner/bots`).
@@ -852,7 +851,6 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 
 **러너 권한 auto·bypassPermissions(2026-11-24)** — 스펙 `docs/superpowers/specs/2026-11-24-channel-ui-and-permission-modes-design.md` 1장
 
-- **러너 0.11.0 이 나오기 전에는 npm 판 러너로 두 모드를 쓸 수 없다** — 옛 러너는 설정 파일의 두 값을 거절하고, 상한도 알릴 수 없어 서버가 두 모드를 저장하지 못한다(400). 배포는 `docs/guides/runner-release.md`.
 - **`auto` 를 받지 않는 모델이면 CLI 가 말없이 `default` 로 돈다** — 런 0회 하네스(SDK 0.3.283 내장 CLI 2.1.283, `haiku` → `claude-haiku-4-5-20251001`, `supportsAutoMode` 없음): init 은 `auto` 인데 곧바로 `system/status` `permissionMode: "default"` 가 오고 쓰기 Bash 가 `canUseTool`(승인 카드)로 간다 — 더 묻는 쪽이라 안전하지만 칩은 `auto` 그대로다. 러너는 `system/status` 를 버려 채널에도 안 보인다. 설치본 2.1.330 은 `haiku` 가 `claude-haiku-5-5` 로 풀려 그대로 `auto`. 고치려면 러너가 그 상태 줄을 런 이벤트로 올리거나 모델 목록에 `supportsAutoMode` 를 실어 칩이 막는다.
 - **러너 상세의 프로그램 줄은 상한 `auto`·`bypassPermissions` 를 경고 없이 보인다** — 「권한 상한 bypassPermissions」 글뿐이다(`apps/web/src/features/runners/RunnerParts.tsx` — 이 줄의 Files 밖이라 두었다).
 - **`auto` 의 분류기 요청을 하네스에서 보지 못했다** — 가짜 Messages API 기록에 분류기 요청이 없었고 `touch` 가 묻지 않고 돌았다. 실제 모델에서 무엇을 묻는지는 모른다.
@@ -915,7 +913,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 - **첫 로드가 다른 출처로 리다이렉트되면(SSO 등) 10초 뒤 실패 화면이 뜬다** — 메인 창의 이동은 서버 출처에 묶여 있어, 다른 출처 로그인 페이지로 가는 서버는 첫 로드가 끝나지 않은 것으로 본다. 지금 dodok 로그인은 같은 출처라 영향이 없다.
 - **러너 설정 경로의 디렉터리가 링크면 그 대상에 새 파일을 만들 수 있다** — 앱은 `config.json` 이 링크면(끊긴 링크 포함) 거절하고, 토큰 파일은 임시 파일 + `rename` 으로 써 링크를 따라가지 않는다. 그러나 그 위 디렉터리(`~/.dodok-runner*`)가 링크면 따라간다. 이미 있는 파일을 덮어쓰지는 못한다. 페이지가 고를 수 있는 경로는 홈 아래 `~/.dodok-runner*` 로 묶여 있다. 위험 낮음.
 - **서비스 이름을 경로 해시로 바꾼 러너(0.19.0) 뒤 옛 러너 판으로 내리면 옛 이름 서비스가 하나 더 생긴다** — 옛 판은 해시 이름을 모르므로 `service install` 이 기본 이름으로 다시 등록한다. 내릴 때는 먼저 `dodok-runner service uninstall --config <경로>` 를 새 판으로 돌린다.
-- **사람이 확인할 것(자동화로 재지 않았다)** — 실제 https 서버를 앱으로 열어 로그인·wire·알림 한 바퀴 · 「알림 허용」 대화상자와 실제 알림, 알림 누르기로 그 대화 열기 · `/Applications` 설치본의 `dodok://` 링크 · Windows·Linux 빌드 산출물 실행 · 실제 launchd 서비스 등록 한 번 · Dock 배지 숫자·트레이 문구·전역 단축키·앱 설정 창 · 같은 서버 링크는 메인 창이 옮겨 가고 다른 출처 링크는 시스템 브라우저로 열리는지, 러너 tgz 내려받기, 딥 링크 화면의 「취소」 · 실제 Tauri 창 안의 러너 연결 흐름(트레이 「러너 연결…」 포함) · nvm·volta·asdf 로 깐 node 의 PATH 점검 실측 · 러너 0.19.0 배포(`runner-v0.19.0` 태그, `docs/guides/runner-release.md`) → 서명 비밀을 GitHub 에 넣고 첫 `desktop-v*` 태그(`docs/guides/desktop-release.md`) — 이 순서로(앱의 러너 연결은 npm 최신 러너의 `setup --non-interactive` 를 부르는데 그 옵션은 0.19.0 부터다).
+- **사람이 확인할 것(자동화로 재지 않았다)** — 실제 https 서버를 앱으로 열어 로그인·wire·알림 한 바퀴 · 「알림 허용」 대화상자와 실제 알림, 알림 누르기로 그 대화 열기 · `/Applications` 설치본의 `dodok://` 링크 · Windows·Linux 빌드 산출물 실행 · 실제 launchd 서비스 등록 한 번 · Dock 배지 숫자·트레이 문구·전역 단축키·앱 설정 창 · 같은 서버 링크는 메인 창이 옮겨 가고 다른 출처 링크는 시스템 브라우저로 열리는지, 러너 tgz 내려받기, 딥 링크 화면의 「취소」 · 실제 Tauri 창 안의 러너 연결 흐름(트레이 「러너 연결…」 포함) · nvm·volta·asdf 로 깐 node 의 PATH 점검 실측.
 
 **대화 화면 다듬기·첨부 사진 크게 보기(2026-12-20)** — 스펙 `docs/superpowers/specs/2026-12-20-chat-view-polish-design.md`, 계획 `docs/superpowers/plans/2026-12-20-chat-view-polish.md`.
 

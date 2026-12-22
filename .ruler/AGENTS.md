@@ -25,10 +25,10 @@ packages/openclaw-adapter(서버 측 브리지 서버+Gateway WS 클라이언트
 
 ## 작업 방식 (정본: docs/guides/worktree-workflow.md)
 - 코드 변경은 기본이 워크트리. 예외는 브레인스토밍·스펙·계획 없이 바로 구현 가능한 것(문서·설정·지침 갱신, 진단 끝난 버그, 기계적 변경)뿐이며 그때만 최상위에서 직접. 최상위에서 checkout/switch 금지.
-- Orca 런타임이 살아 있으면(orca status --json) 구현·리뷰·검증은 scripts/orca-worker.sh 로 띄운 워커가 한다. 메인 세션은 디스패치·판정·병합만. superpowers 는 브레인스토밍·스펙·구현계획까지. SDD 의 Agent 디스패치·EnterWorktree 는 Orca 가 없을 때만.
-- 흐름: spawn <슬러그> <역할> --brief <파일> → wait(exit 3 은 타임아웃, 다시 부른다) → (구현자 터미널을 끄려면 여기서 stop <슬러그> — `--force` 없이. 끝난 구현자는 회수된 뒤 꺼지고, 「워커가 도는 중이다」로 거부되면 아직 도는 것이니 wait 로 끝을 받는다. 워크트리 단위라 리뷰어를 띄운 뒤에 부르면 리뷰어도 끈다) → attach <슬러그> review(구현자 터미널을 재사용하지 않고 새 에이전트로 띄운다, 구현자의 Dispatch 가 진행 중이면 거부) → 판정(git diff --name-only 를 브리프 목록과 대조) → 병합 → reap <슬러그>. 역할 기본 모델: implement/review=opus, verify/chore=sonnet. `--model` 로 덮어쓴다. 에이전트는 기본 claude, `--agent opencode` 면 opencode 로 띄우고 별칭을 `anthropic/claude-opus-5-5`·`anthropic/claude-sonnet-5-5` 로 바꾼다(ORCA_OPENCODE_OPUS_MODEL·ORCA_OPENCODE_SONNET_MODEL 로 덮어쓴다).
+- 워커에게 맡길지는 「워크트리를 쓰는가」가 아니라 일의 크기로 정한다(아래 「따로 떼어 낼 만큼 큰 일만 워커에게 맡긴다」). 읽기·고치기·검증 몇 번으로 끝나는 일은 메인 세션이 워크트리에서 직접 한다. 맡기기로 했고 Orca 런타임이 살아 있으면(orca status --json) scripts/orca-worker.sh 로 띄운 워커를 쓴다. SDD 의 Agent 디스패치·EnterWorktree 는 Orca 가 없을 때만.
+- 흐름: spawn <슬러그> <역할> --brief <파일> → 턴을 끝낸다(보고·질문이 오면 Orca 가 깨운다. wait 는 Orca 가 깨우지 못하는 셸에서만) → (구현자 터미널을 끄려면 여기서 stop <슬러그> — `--force` 없이. 끝난 구현자는 회수된 뒤 꺼지고, 「워커가 도는 중이다」로 거부되면 아직 도는 것이니 끝났다는 보고를 기다린다. 워크트리 단위라 리뷰어를 띄운 뒤에 부르면 리뷰어도 끈다) → attach <슬러그> review(구현자 터미널을 재사용하지 않고 새 에이전트로 띄운다, 구현자의 Dispatch 가 진행 중이면 거부) → 판정(git diff --name-only 를 브리프 목록과 대조) → 병합 → reap <슬러그>. 역할 기본 모델: implement/review=opus, verify/chore=sonnet. `--model` 로 덮어쓴다. 에이전트는 기본 claude, `--agent opencode` 면 opencode 로 띄우고 별칭을 `anthropic/claude-opus-5-5`·`anthropic/claude-sonnet-5-5` 로 바꾼다(ORCA_OPENCODE_OPUS_MODEL·ORCA_OPENCODE_SONNET_MODEL 로 덮어쓴다).
 - 워크트리 자리는 Orca 가 정한 자리다(Orca 의 worktree 경로 설정 — 기본 ~/orca/workspaces/dodok.chat/<슬러그>, repo 별 worktreeBasePath 가 있으면 우선. 저장소 밖이어도 된다). 스크립트는 자리를 가정하지 않고 Orca 응답·목록으로 찾는다. git worktree add 로 만든 워크트리는 Orca 가 인식하지 않으므로 워커를 붙일 워크트리는 spawn 으로 만든다. 손으로 만들면 자리는 .worktrees/<슬러그>(또는 .worktrees/dodok.chat/<슬러그>), --base-branch $(git branch --show-current), pnpm install, scripts/orca-worker.sh sync-config <경로>(.env 복사·guideline apply). data/ 는 복사하지 않는다.
-- 브라우저 검증도 워커가 한다. BrowserOS neo 는 워커를 띄우기 전에 떠 있어야 한다(spawn 이 켠다). 브리프에 "네가 연 탭은 네가 닫아라".
+- 브라우저 검증은 그 일을 하는 세션이 한다. 워커에게 맡기면 BrowserOS neo 는 워커를 띄우기 전에 떠 있어야 한다(spawn 이 켠다). 브리프에 "네가 연 탭은 네가 닫아라".
 - 커밋: git add -A / git commit -a 금지, 경로를 명시해 stage. Conventional Commits, 패키지 스코프(feat(plugin): …). zsh 는 변수를 단어로 가르지 않고 `=` 로 시작하는 단어를 명령 경로로 펼친다 — `git add`·`cp`·`git checkout` 처럼 여러 경로를 받는 명령에는 경로를 직접 적고(`cp $F` 가 한 인자로 넘어가 조용히 실패한 뒤 이어진 `git checkout` 이 고친 내용을 지운 일이 있다), `=` 로 시작하는 단어(`echo ====` 같은 구분선)는 따옴표로 감싼다.
 
 ## 이 프로젝트 고유의 지침은 `.ruler/AGENTS.md` 에 쓴다
@@ -52,7 +52,7 @@ CI: `.github/workflows/ci.yml` — `main` 푸시·PR 마다 잡 셋. check 는 `
 - 에이전트 연결: OpenClaw Gateway 여럿(설정 → 「연결」 탭에서 추가 — 연결마다 주인이 있어 member 도 자기 연결을 붙이고, member 의 Gateway 는 admin 승인 뒤 접속한다. 플러그인은 발급 대화상자의 설치 한 줄로 깔고 /bridge 로 붙는다)과 러너(dodok-runner — 실행 설정은 러너 상세 「실행 설정」에서, 머신 천장은 선택, 로그인은 기본이 그 머신의 평소 claude 로그인, 프로젝트·러너 에이전트는 앱에서). 제어 MCP(바깥 /mcp + 채널 안 에이전트의 제어 도구 — 쓰기는 시킨 사람의 확인 카드).
 - 팀·운영: owner·admin·member, 초대·재설정 링크, 멤버 비활성화, 채널·에이전트 보관, 런 한도·「다시 실행」·운영 사건·레이트리밋(설정 → 운영).
 - 알림: PWA 설치·오프라인 사본·웹 푸시, 서버의 APNs·FCM 통로(앱 쪽 토큰 등록은 아직 없다), 데스크톱 앱의 네이티브 알림(서버가 그 사람의 wire 로 보낸 `me.notify`).
-- 데스크톱 앱(Tauri 2, 구현 완료 — 서명 비밀·첫 태그·사람 확인 전): 서버 주소 화면, 트레이·배지·전역 단축키·자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결(macOS·Linux), 앱 자체 업데이트.
+- 데스크톱 앱(Tauri 2, 0.1.0 릴리스됨 — 사람 확인 전): 서버 주소 화면, 트레이·배지·전역 단축키·자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결(macOS·Linux), 앱 자체 업데이트.
 - 배포: 루트 Dockerfile·compose.yaml 앱 컨테이너 하나(HTTPS 는 각 서버의 프록시) — 로컬 검증(scripts/check-deploy.sh)까지.
 - 문서: README·docs/manual/(쓰는 사람 — 영어 원본 `README.md`·`docs/manual/en/` 을 고치면 같은 커밋에서 `README.ko.md`·`docs/manual/ko/` 도 맞춘다)·docs/guides/web-behavior.md(화면 동작의 자세한 정본)·docs/guides/agent-guide.md(에이전트가 받는 것)·docs/guides/docker-deploy.md(설치·운영)·docs/guides/live-smoke.md(실연 절차·런 0회 하네스).
 - 로컬 dev Gateway 는 스크래치에 설치한 openclaw CLI(`--dev`)로 돌린다 — 글로벌 설치 금지, 원격 Gateway 호스트는 사람이 만진다(live-smoke 「전제」·「원격 Gateway 에서 같은 절차를 돌릴 때 다른 점」).
@@ -61,6 +61,6 @@ CI: `.github/workflows/ci.yml` — `main` 푸시·PR 마다 잡 셋. check 는 `
 - 실제 서버·도메인·프록시(Komodo)에 배포하고 docker-deploy.md 체크리스트를 따라 「사람이 한 번 따라 한 결과」 표를 채운다.
 - 실기기 푸시(live-smoke 「네이티브 푸시 손 확인」)와 자동화가 원리상 못 재는 것(live-smoke 「사람이 눈·귀로 확인할 것」·「PWA·푸시(Phase 2 ④)」 절의 「사람이 볼 것」).
 - 원격 Gateway 의 OpenClaw 판 확인과 핀 정책(plan.md 8장 「이월」 「플러그인·OpenClaw 버전」).
-- 데스크톱 앱 — 러너 0.19.0 배포(`runner-v0.19.0`)를 먼저(앱의 러너 연결이 `setup --non-interactive` 를 부른다) → 서명 비밀·업데이트 서명 키를 만들어 GitHub 에 넣고 첫 `desktop-v*` 태그(docs/guides/desktop-release.md), 실기기 확인(plan.md 8장 「이월」 「데스크톱 앱」 의 「사람이 확인할 것」).
+- 데스크톱 앱 — 실기기 확인(plan.md 8장 「이월」 「데스크톱 앱」 의 「사람이 확인할 것」).
 
 다음: plan.md 8장 「다음 순서 — 실사용」 — ① 서버 배포·웹 확인 ② 쓰면서 나온 수정·기능 ③ 데스크톱·모바일 앱(로드맵 docs/superpowers/specs/2026-10-06-native-apps-roadmap.md — 데스크톱은 구현 완료, 모바일은 스펙 전). Codex·Hermes 어댑터는 미뤘다. 남은 문제는 plan.md 8장 「이월」 한곳에 적는다.

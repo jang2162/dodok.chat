@@ -101,7 +101,7 @@ git tag desktop-v<판>
 git push origin desktop-v<판>
 ```
 
-첫 릴리스는 `desktop-v0.1.0` 이다(지금 판이 `0.1.0` 이므로 판을 고치지 않고 태그만 단다). 그 전에 「업데이트 서명 키」 3 과 「GitHub 비밀 등록」 을 끝낸다. 러너 `@dodok/runner` 0.19.0 도 먼저 npm 에 낸다(`runner-v0.19.0`, `docs/guides/runner-release.md`) — 앱의 「이 컴퓨터를 러너로 연결」은 npm 의 최신 러너를 깔고 `setup --non-interactive`(0.19.0 부터)를 부른다.
+앱의 「이 컴퓨터를 러너로 연결」은 npm 의 최신 러너를 깔고 `setup --non-interactive`(러너 0.19.0 부터)를 부른다. 앱이 새 러너 기능에 기대게 되면 그 러너 판을 먼저 npm 에 낸다(`docs/guides/runner-release.md`).
 
 태그가 올라가면 Actions 의 **desktop-release** 가 돈다(30~60분, 공증 대기 포함). 성공하면:
 

@@ -46,10 +46,10 @@ when: "게시할 package.json(name·files·publishConfig·exports·prepack)을 �
 
 검사할 것: `files` 의 산출물이 실제로 있다, 실행 파일이면 shebang 이 있다, 번들 안 버전 문자열이 `version` 과 같다, `dependencies` 에 `workspace:` 가 없다.
 
-- **Why:** CI 가드는 CI 안에서만 돈다. 손으로 팩했더니 빌드 산출물 디렉터리가 통째로 빠진 tarball 이 **조용히 성공**한 일이 있다(파일 26개, 그 디렉터리 0개). 빌드를 먼저 하지 않으면 빈 `dist` 나 낡은 `dist` 가 나간다.
+- **Why:** CI 가드는 CI 안에서만 돈다. 손으로 팩하면 빌드 산출물 디렉터리가 통째로 빠진 tarball 도 **조용히 성공**한다. 빌드를 먼저 하지 않으면 빈 `dist` 나 낡은 `dist` 가 나간다.
 - **How to apply:** `prepublishOnly` 에만 두지 않는다 — `pnpm pack` 도 `npm publish <tgz>` 도 그것을 부르지 않아, 팩과 게시를 나눈 경로에서 검사가 통째로 빠진다. 앞 잡의 빌드 산출물을 받아 팩하면 `prepack` 에서 다시 빌드하지 말고 산출물이 있는지만 검사한다. CI 의 팩·게시 명령에 `--ignore-scripts` 를 붙이지 않는다 — 그 잡에서만 이 그물이 사라진다. CI 가드와 겹쳐도 겹치는 편이 낫다.
 
 ## 공개 `.d.ts` 가 import 하는 패키지의 타입은 `dependencies` 에 둔다
 
-- **Why:** `@types/*` 가 `devDependencies` 에 있으면 소비처에 깔리지 않아 `skipLibCheck: false` 에서 TS7016 이 난다. 저장소 안에서는 보이지 않아, 그대로 나갔다가 다음 버전으로 고친 일이 있다.
+- **Why:** `@types/*` 가 `devDependencies` 에 있으면 소비처에 깔리지 않아 `skipLibCheck: false` 에서 TS7016 이 난다. 저장소 안에서는 보이지 않는다.
 - **How to apply:** 저장소 밖 빈 폴더에 **그 패키지 하나만** 설치하고 `skipLibCheck: false` 로 타입 검사를 한다. 다른 패키지와 함께 깔면 끌어올려진 타입 때문에 우연히 통과한다.

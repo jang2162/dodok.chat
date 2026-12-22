@@ -13,12 +13,12 @@ when: "npm 패키지의 새 버전을 내거나, 게시가 실패·지연돼 복
 2. 모노레포면 올린 패키지에 기대는 패키지도 버전을 올린다(「게시 잡」 의 순서 절).
 3. 버전을 글자로 품은 파일(테스트 단언, `VERSION` 상수, 번들에 박히는 문자열)을 함께 올린다.
 
-- **Why:** CHANGELOG 를 안 옮기면 게시본의 기록이 `Unreleased` 에 섞여 어느 항목이 어느 버전인지 가를 수 없다. 테스트의 버전 단언 하나를 빠뜨려 릴리스가 두 번 연달아 죽은 일이 있다.
+- **Why:** CHANGELOG 를 안 옮기면 게시본의 기록이 `Unreleased` 에 섞여 어느 항목이 어느 버전인지 가를 수 없다. 테스트의 버전 단언 하나만 빠뜨려도 릴리스가 죽는다.
 - **How to apply:** 가능하면 테스트가 상수 대신 `package.json` 을 읽게 바꿔 이 종류의 실패를 없앤다.
 
 ## 게시 잡에도 PR CI 와 같은 의존성 설치를 둔다
 
-- **Why:** 게시 잡이 devDependency 를 깔지 않아, 실제 도구를 부르는 테스트가 태그 실행에서만 죽은 일이 있다. PR CI 는 초록이었다.
+- **Why:** 게시 잡이 devDependency 를 깔지 않으면, 실제 도구를 부르는 테스트가 PR CI 에서는 통과하고 태그 실행에서만 죽는다.
 - **How to apply:** `pnpm install --frozen-lockfile` 을 둔다. 검증을 재사용 CI 워크플로(`workflow_call`)로 부르면 저절로 같아진다.
 
 ## 게시 직후 「안 보인다」 를 실패로 읽고 다시 게시하지 않는다
@@ -37,5 +37,5 @@ npm deprecate <패키지>@<버전> "<사유>. <다음 버전>을 쓴다"
 
 ## 같은 버전을 CI 와 손으로 함께 올리지 않는다
 
-- **Why:** 사람이 손으로 올리고 16초 뒤 같은 태그의 CI 가 「cannot publish over the previously published versions」 로 죽은 일이 있다.
+- **Why:** 사람이 손으로 올린 버전을 같은 태그의 CI 가 다시 올리려다 「cannot publish over the previously published versions」 로 죽는다.
 - **How to apply:** 손 게시는 첫 버전에만 한다(`SETUP.md` 5). 손으로 올린 버전의 태그 실행은 다시 돌리지 않는다. 그 밖의 손 게시는 `--dry-run` 만 한다.
