@@ -1,12 +1,14 @@
-import { RunEvent } from "@dodok/shared";
+import { RunEvent, type RunEventBody } from "@dodok/shared";
+import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { runEvents } from "../src/db/schema.sqlite";
+import { messages, runEvents } from "../src/db/schema.sqlite";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
 import {
   appendRunEvent,
   chainHashes,
   countRunsToday,
+  countSubagentEvents,
   findOpenRunBySession,
   findRunByTriggerMessage,
   getRun,
@@ -14,6 +16,8 @@ import {
   listOpenRuns,
   listRunEvents,
   listRunMessageIds,
+  listRunsWithOpenSubagents,
+  openSubagents,
   toRunState,
   updateRun,
 } from "../src/modules/runs/store";
@@ -42,6 +46,115 @@ function setup() {
 }
 
 describe("runs store", () => {
+  it("openSubagents 는 시작했고 끝나지 않은 것만, countSubagentEvents 는 그 서브에이전트의 이벤트를 모두 센다", () => {
+    const { db, newRun } = setup();
+    const run = newRun();
+    const other = newRun();
+    const [a, b, c] = [uuid(), uuid(), uuid()];
+    const add = (event: RunEventBody) => appendRunEvent(db, event.runId, event, new Date());
+    const start = (runId: string, subagentRunId: string) =>
+      add({ type: "SUBAGENT_STARTED", runId, subagentRunId, name: "Explore" });
+    expect(openSubagents(db, run.id)).toEqual(new Set());
+    start(run.id, a);
+    start(run.id, b);
+    start(run.id, c);
+    start(other.id, uuid());
+    add({ type: "STEP_STARTED", runId: run.id, stepName: "안", subagentRunId: a });
+    add({ type: "STEP_STARTED", runId: run.id, stepName: "본 답" });
+    add({ type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: b });
+    add({ type: "SUBAGENT_ERROR", runId: run.id, subagentRunId: c, message: "x", code: "모르는 값" });
+    expect(openSubagents(db, run.id)).toEqual(new Set([a]));
+    expect(countSubagentEvents(db, run.id, a)).toBe(2);
+    expect(countSubagentEvents(db, run.id, uuid())).toBe(0);
+  });
+
+  it("listRunEvents 는 attributed 를 줄 때만 소속 붙은 이벤트를 싣고, 아니면 SUBAGENT_STARTED 에 label 을 채운다", () => {
+    const { db, bus, newRun, conversationId, agentId } = setup();
+    const run = newRun();
+    const runId = run.id;
+    const sub = uuid();
+    const add = (event: RunEventBody) => appendRunEvent(db, runId, event, new Date());
+    add({ type: "SUBAGENT_STARTED", runId, subagentRunId: sub, name: "Explore" });
+    add({ type: "TEXT_MESSAGE_START", runId, messageId: "s", role: "assistant", subagentRunId: sub });
+    add({ type: "TEXT_MESSAGE_CONTENT", runId, messageId: "s", delta: "안의 글", subagentRunId: sub });
+    add({ type: "REASONING_MESSAGE_CONTENT", runId, messageId: "r", delta: "안의 생각", subagentRunId: sub });
+    add({ type: "TEXT_MESSAGE_CONTENT", runId, messageId: "m", delta: "본 답" });
+    add({ type: "SUBAGENT_ERROR", runId, subagentRunId: sub, message: "안의 마지막 글", code: "failed" });
+
+    const plain = listRunEvents(db, runId, 0);
+    expect(plain.map((e) => [e.seq, e.type])).toEqual([
+      [1, "SUBAGENT_STARTED"],
+      [5, "TEXT_MESSAGE_CONTENT"],
+      [6, "SUBAGENT_ERROR"],
+    ]);
+    expect(plain[0]).toMatchObject({ name: "Explore", label: "Explore" });
+    expect(listRunEvents(db, runId, 2).map((e) => e.seq)).toEqual([5, 6]);
+
+    const all = listRunEvents(db, runId, 0, { attributed: true });
+    expect(all.map((e) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(all[0]).not.toHaveProperty("label");
+    expect(all[2]).toMatchObject({ delta: "안의 글", subagentRunId: sub });
+    expect(all[5]).toMatchObject({ message: "안의 마지막 글" });
+
+    // 답 메시지를 지우면 서브에이전트의 글·생각 본문과 실패 문구도 걷힌다 — 줄의 시작과 실패했다는 사실은 남는다
+    const reply = createAgentMessage(db, bus, {
+      conversationId,
+      agentId,
+      runId,
+      externalId: "o1",
+      bodyMd: "본 답",
+    });
+    db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, reply.id)).run();
+    for (const [opts, seqs] of [
+      [{ attributed: true }, [1, 2, 6]],
+      [{}, [1, 6]],
+    ] as const) {
+      const cleared = listRunEvents(db, runId, 0, opts);
+      expect(cleared.map((e) => e.seq)).toEqual(seqs);
+      expect(cleared.at(-1)).toMatchObject({ type: "SUBAGENT_ERROR", message: "", code: "failed" });
+    }
+  });
+
+  it("listRunsWithOpenSubagents 는 그 연결의 끝난 런 중 기간 안의 것만 준다", () => {
+    const { db, newRun } = setup();
+    const at = (min: number) => new Date(Date.UTC(2026, 8, 15, 1, min));
+    const make = (over: {
+      connectionId?: string;
+      created?: number;
+      ended?: number;
+      closed?: boolean;
+      label?: string;
+    }) => {
+      const run = newRun({ connectionId: over.connectionId ?? "r1", createdAt: at(over.created ?? 10) });
+      if (over.ended !== undefined) updateRun(db, run.id, { status: "done", endedAt: at(over.ended) });
+      const subagentRunId = uuid();
+      appendRunEvent(
+        db,
+        run.id,
+        {
+          type: "SUBAGENT_STARTED",
+          runId: run.id,
+          subagentRunId,
+          name: "Explore",
+          ...(over.label === undefined ? {} : { label: over.label }),
+        },
+        at(11),
+      );
+      if (over.closed)
+        appendRunEvent(db, run.id, { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId }, at(12));
+      return run.id;
+    };
+    const hit = make({ ended: 20 });
+    make({}); // 아직 도는 런
+    make({ ended: 20, connectionId: "r2" });
+    make({ ended: 20, closed: true });
+    make({ ended: 20, label: "Explore" }); // 옛 러너의 기록
+    make({ ended: 14 }); // 기간보다 먼저 끝났다
+    make({ created: 31, ended: 32 }); // 러너가 붙은 뒤에 만든 런
+    const found = listRunsWithOpenSubagents(db, "r1", { endedSince: at(15), createdBefore: at(30) });
+    expect(found.map((r) => [r.run.id, r.open.size])).toEqual([[hit, 1]]);
+  });
+
   it("스레드 런은 thread_root_id 를 저장하고 Run·RunState 가 싣는다", () => {
     const { newRun, db } = setup();
     const threadRootId = uuid();

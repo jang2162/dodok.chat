@@ -1,5 +1,19 @@
-import { Run, RunEvent, RunState, type RunTriggerKind } from "@dodok/shared";
-import { and, asc, count, desc, eq, gt, gte, isNotNull, max, notInArray } from "drizzle-orm";
+import { Run, RunEvent, RunState, type RunTriggerKind, subagentRunIdOf } from "@dodok/shared";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  max,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { RunEventBody } from "../../adapters/types";
 import type { DbOrTx } from "../../db/client";
@@ -234,9 +248,16 @@ export function appendRunEvent(db: DbOrTx, runId: string, event: RunEventBody, n
  * 런 이벤트 재생(REST GET /runs/:id/events·wire run.events.replay 가 함께 지난다). 그 런이 낸 글 중 하나라도 지워졌으면 텍스트·추론
  * 본문을 싣지 않는다 — 지운 글의 본문이 활동 재생으로 남아 보이면 안 된다(메시지 수정·삭제 스펙 3 반목표). 스트리밍 줄(messageId)은
  * 저장된 글과 1:1 이 아니어서(OpenClaw 는 런 하나가 한 줄로 여러 글을 낸다) 어느 줄이 지운 글인지 가를 수 없다 — 그 런의 본문을
- * 통째로 거른다. 남은 글의 본문은 채널의 글로 그대로 보인다. 조각(…_CONTENT)은 빼고 통째 갈아 끼우기는 빈 글로, 줄의 시작·끝은 남긴다
+ * 통째로 거른다. 남은 글의 본문은 채널의 글로 그대로 보인다. 조각(…_CONTENT)은 빼고 통째 갈아 끼우기와 서브에이전트 실패 문구는 빈
+ * 글로, 줄의 시작·끝은 남긴다.
+ * attributed 가 참이 아니면 소속 칸을 모르는 클라이언트 몫이다 — 서브에이전트 안 활동을 빼고 옛 label 을 채운다(서브에이전트 보기 스펙 S17)
  */
-export function listRunEvents(db: DbOrTx, runId: string, afterSeq: number): RunEvent[] {
+export function listRunEvents(
+  db: DbOrTx,
+  runId: string,
+  afterSeq: number,
+  opts: { attributed?: boolean } = {},
+): RunEvent[] {
   const events = db
     .select({ payload: runEvents.payload })
     .from(runEvents)
@@ -244,7 +265,19 @@ export function listRunEvents(db: DbOrTx, runId: string, afterSeq: number): RunE
     .orderBy(asc(runEvents.seq))
     .all()
     .map((r) => parseStored(RunEvent, r.payload, "run event"));
+  const visible = opts.attributed ? events : events.flatMap((e) => withoutAttribution(e) ?? []);
+  return withoutDeletedBody(db, runId, visible);
+}
+
+/** 답 메시지를 지운 런이면 글·추론 본문을 걷는다 — 재생과, 끝난 런에 이어 붙은 이벤트의 팬아웃이 함께 지난다 */
+export function withoutDeletedBody(db: DbOrTx, runId: string, events: RunEvent[]): RunEvent[] {
   return runHasDeletedMessage(db, runId) ? events.flatMap(withoutBody) : events;
+}
+
+/** 소속 칸을 모르는 클라이언트가 받을 꼴(S17·S18) — 서브에이전트 안의 활동이면 undefined */
+export function withoutAttribution(event: RunEvent): RunEvent | undefined {
+  if (subagentRunIdOf(event) !== undefined) return undefined;
+  return event.type === "SUBAGENT_STARTED" ? { ...event, label: event.name } : event;
 }
 
 function runHasDeletedMessage(db: DbOrTx, runId: string): boolean {
@@ -261,6 +294,8 @@ function runHasDeletedMessage(db: DbOrTx, runId: string): boolean {
 function withoutBody(event: RunEvent): RunEvent[] {
   if (event.type === "TEXT_MESSAGE_CONTENT" || event.type === "REASONING_MESSAGE_CONTENT") return [];
   if (event.type === "TEXT_MESSAGE_REPLACE") return [{ ...event, text: "" }];
+  // 러너는 서브에이전트의 마지막 글을 실패 문구로 싣기도 한다 — 실패했다는 사실과 code 만 남긴다
+  if (event.type === "SUBAGENT_ERROR") return [{ ...event, message: "" }];
   return [event];
 }
 
@@ -274,6 +309,88 @@ export function hasRunEvent(db: DbOrTx, runId: string, type: RunEvent["type"]): 
       .limit(1)
       .get() !== undefined
   );
+}
+
+const SUBAGENT_LIFECYCLE = ["SUBAGENT_STARTED", "SUBAGENT_FINISHED", "SUBAGENT_ERROR"] as const;
+const subagentRunIdSql = sql<string | null>`json_extract(${runEvents.payload}, '$.subagentRunId')`;
+
+/**
+ * 그 런에서 시작했고 아직 끝나지 않은 서브에이전트(시작한 차례). exceptLegacy 면 시작에 label 이 실린 것(옛 러너의 기록)을 뺀다 —
+ * 옛 러너는 런이 끝난 뒤의 끝을 알리지 않아, 잘 끝난 것도 기록에는 열려 있다
+ */
+export function openSubagents(db: DbOrTx, runId: string, opts: { exceptLegacy?: boolean } = {}): Set<string> {
+  const rows = db
+    .select({
+      type: runEvents.type,
+      id: subagentRunIdSql,
+      label: sql<string | null>`json_extract(${runEvents.payload}, '$.label')`,
+    })
+    .from(runEvents)
+    .where(and(eq(runEvents.runId, runId), inArray(runEvents.type, [...SUBAGENT_LIFECYCLE])))
+    .orderBy(asc(runEvents.seq))
+    .all();
+  const open = new Set<string>();
+  for (const { type, id, label } of rows) {
+    if (id === null) continue;
+    if (type !== "SUBAGENT_STARTED") open.delete(id);
+    else if (!opts.exceptLegacy || label === null) open.add(id);
+  }
+  return open;
+}
+
+/** 그 런의 기록에 이 서브에이전트의 시작이 있는가 — 끝났어도 참 */
+export function hasSubagent(db: DbOrTx, runId: string, subagentRunId: string): boolean {
+  return (
+    db
+      .select({ id: runEvents.id })
+      .from(runEvents)
+      .where(
+        and(
+          eq(runEvents.runId, runId),
+          eq(runEvents.type, "SUBAGENT_STARTED"),
+          eq(subagentRunIdSql, subagentRunId),
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
+/** 그 서브에이전트의 저장된 이벤트 수 — 시작·안 활동·상한 표지까지 센다(SUBAGENT_EVENTS_MAX 와 견주는 값) */
+export function countSubagentEvents(db: DbOrTx, runId: string, subagentRunId: string): number {
+  return (
+    db
+      .select({ n: count() })
+      .from(runEvents)
+      .where(and(eq(runEvents.runId, runId), eq(subagentRunIdSql, subagentRunId)))
+      .get()?.n ?? 0
+  );
+}
+
+/**
+ * 그 연결이 맡은 끝난 런 중 열린 서브에이전트(옛 러너의 기록은 빼고)가 남은 것 — endedSince 뒤에 끝났고 createdBefore 전에 만든 런만
+ * 본다. open 은 그 런의 그런 서브에이전트
+ */
+export function listRunsWithOpenSubagents(
+  db: DbOrTx,
+  connectionId: string,
+  range: { endedSince: Date; createdBefore: Date },
+): Array<{ run: Run; open: Set<string> }> {
+  return db
+    .selectDistinct({ run: runs })
+    .from(runs)
+    .innerJoin(runEvents, and(eq(runEvents.runId, runs.id), eq(runEvents.type, "SUBAGENT_STARTED")))
+    .where(
+      and(
+        eq(runs.connectionId, connectionId),
+        inArray(runs.status, TERMINAL),
+        gte(runs.endedAt, range.endedSince),
+        lt(runs.createdAt, range.createdBefore),
+      ),
+    )
+    .all()
+    .map(({ run }) => ({ run: rowToRun(run), open: openSubagents(db, run.id, { exceptLegacy: true }) }))
+    .filter(({ open }) => open.size > 0);
 }
 
 export function listOpenRuns(db: DbOrTx): Run[] {

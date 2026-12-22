@@ -7,11 +7,17 @@ import type {
   RunEventsReplayResult,
   RunState,
   ServerToClientEvents,
+  WireClientFeature,
 } from "@dodok/shared";
 import type { Server, Socket } from "socket.io";
 
 /** 인증 미들웨어가 채운다. sessionId 는 Better Auth session 행의 id — 토큰 원문은 소켓에 두지 않는다 */
-export type WireSocketData = { userId: string; sessionId: string };
+export type WireSocketData = {
+  userId: string;
+  sessionId: string;
+  /** 핸드셰이크 auth.features 중 서버가 아는 것 — 알리지 않은(옛) 클라이언트는 빈 집합 */
+  features: ReadonlySet<WireClientFeature>;
+};
 
 /** 기본 네임스페이스 wire 서버(계약 스펙 7장). 서버 간 이벤트는 없다(단일 프로세스). */
 export type WireServer = Server<
@@ -41,6 +47,12 @@ export type RunsFacade = {
   backgroundTasks(channelId: string): ChannelSubscribeResult["tasks"];
   /** 「종료」 — 그 런이 띄운 백그라운드 작업 하나. 권한은 abort 와 같다(남의 DM 의 런은 NOT_FOUND) */
   stopTask(runId: string, taskId: string, userId: string): Promise<void>;
-  replay(runId: string, afterSeq: number, userId: string): Promise<RunEventsReplayResult>;
+  /** attributed — 소속 칸(subagentRunId)이 붙은 이벤트도 싣는다(그 소켓이 subagentAttribution 을 알렸을 때) */
+  replay(
+    runId: string,
+    afterSeq: number,
+    userId: string,
+    attributed?: boolean,
+  ): Promise<RunEventsReplayResult>;
   interact(input: ComponentInteract & { userId: string }): Promise<{ interactionId: string }>;
 };

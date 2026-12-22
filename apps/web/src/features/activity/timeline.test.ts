@@ -16,14 +16,17 @@ import {
   mergeRunEvents,
   mergeRuns,
   REASONING_TRUNCATED,
+  reuseRows,
   runDurationMs,
   runStatusTone,
   runSummaryLabel,
+  splitByOwner,
   summarizeActivity,
   summarizeRun,
   toActivityRows,
   toolNameByCallId,
   UNKNOWN_TOOL,
+  withoutText,
 } from "./timeline";
 
 const APPROVAL = uid(301);
@@ -130,16 +133,25 @@ describe("toActivityRows", () => {
     expect(rows.map((r) => r.kind)).toEqual(["step", "tool", "approval", "subagent", "error"]);
     expect(rows[0]).toEqual({ kind: "step", key: "step:1", name: "계획", state: "finished" });
     expect(rows[2]).toMatchObject({ kind: "approval", approvalId: APPROVAL, toolCallId: "t1" });
-    expect(rows[3]).toMatchObject({ kind: "subagent", label: "조사", state: "started" });
+    expect(rows[3]).toMatchObject({ kind: "subagent", name: "조사", state: "started" });
     expect(rows[4]).toEqual({ kind: "error", key: "error:5", message: "Gateway 끊김" });
   });
 
   it("서브에이전트 오류는 그 행에 붙는다", () => {
     const rows = toActivityRows([
-      runEvent({ type: "SUBAGENT_STARTED", seq: 1, subagentRunId: SUB }),
+      runEvent({ type: "SUBAGENT_STARTED", seq: 1, subagentRunId: SUB, name: "조사" }),
       runEvent({ type: "SUBAGENT_ERROR", seq: 2, subagentRunId: SUB, message: "실패" }),
     ]);
-    expect(rows).toEqual([{ kind: "subagent", key: `subagent:${SUB}`, state: "error", message: "실패" }]);
+    expect(rows).toEqual([
+      {
+        kind: "subagent",
+        key: `subagent:${SUB}`,
+        subagentRunId: SUB,
+        name: "조사",
+        state: "error",
+        message: "실패",
+      },
+    ]);
   });
 
   const requested = (over: Record<string, unknown> = {}) =>
@@ -311,6 +323,73 @@ describe("toActivityRows — 추론", () => {
   });
 });
 
+describe("서브에이전트 안의 활동은 본 실행의 것이 아니다(서브에이전트 보기 스펙 5.4)", () => {
+  const NESTED = uid(402);
+  const at = (s: number) => `2027-01-15T08:00:${String(s).padStart(2, "0")}.000Z`;
+  const events = [
+    runEvent({ type: "TOOL_CALL_START", seq: 1, ts: at(0), toolCallId: "a1", toolCallName: "Agent" }),
+    runEvent({ type: "SUBAGENT_STARTED", seq: 2, ts: at(0), subagentRunId: SUB, name: "Explore" }),
+    runEvent({ type: "REASONING_MESSAGE_START", seq: 3, subagentRunId: SUB, messageId: "sr" }),
+    runEvent({ type: "REASONING_MESSAGE_CONTENT", seq: 4, subagentRunId: SUB, messageId: "sr", delta: "속" }),
+    runEvent({ type: "TOOL_CALL_START", seq: 5, subagentRunId: SUB, toolCallId: "x1", toolCallName: "Grep" }),
+    runEvent({ type: "TEXT_MESSAGE_START", seq: 6, subagentRunId: SUB, messageId: "sm", role: "assistant" }),
+    runEvent({ type: "TEXT_MESSAGE_CONTENT", seq: 7, subagentRunId: SUB, messageId: "sm", delta: "속글" }),
+    runEvent({
+      type: "SUBAGENT_STARTED",
+      seq: 8,
+      subagentRunId: NESTED,
+      parentSubagentRunId: SUB,
+      name: "Plan",
+    }),
+    runEvent({ type: "SUBAGENT_FINISHED", seq: 9, subagentRunId: NESTED }),
+    runEvent({ type: "TOOL_CALL_RESULT", seq: 10, ts: at(5), toolCallId: "a1", content: "ok", ok: true }),
+    // 답이 끝난 뒤 백그라운드로 이어진 것
+    runEvent({ type: "TOOL_CALL_END", seq: 11, ts: at(50), subagentRunId: SUB, toolCallId: "x1" }),
+    runEvent({ type: "SUBAGENT_FINISHED", seq: 12, ts: at(55), subagentRunId: SUB }),
+  ];
+
+  it("본 타임라인의 행은 도구 하나와 최상위 서브에이전트 하나뿐이다", () => {
+    const rows = toActivityRows(events);
+    expect(rows.map((r) => r.key)).toEqual(["tool:a1", `subagent:${SUB}`]);
+    expect(rows[1]).toMatchObject({ name: "Explore", state: "finished" });
+  });
+
+  it("요약의 추론·도구 수에도, 걸린 시간에도 들지 않는다", () => {
+    expect(summarizeActivity(toActivityRows(events), events)).toEqual({
+      reasoning: false,
+      tools: 1,
+      durationMs: 5_000,
+    });
+    expect(summarizeRun(events)).toEqual({ reasoning: 0, tools: 1, toolNames: ["Agent"], answers: 0 });
+  });
+
+  it("서브에이전트의 글과 상한 표지는 활동 기록에 남고, 본 답의 글은 남지 않는다", () => {
+    const truncated = runEvent({
+      type: "CUSTOM",
+      seq: 20,
+      subagentRunId: SUB,
+      name: "dodok.subagent.truncated",
+    });
+    expect(keepTimelineEvents([...events, truncated, textDelta(21, "본 답")]).map((e) => e.seq)).toEqual([
+      1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12, 20,
+    ]);
+  });
+
+  it("withoutText 는 생각·서브에이전트 글을 빼고 오류 문구를 비운다 — 걷을 것이 없으면 같은 배열", () => {
+    const error = runEvent({
+      type: "SUBAGENT_ERROR",
+      seq: 20,
+      subagentRunId: SUB,
+      message: "마지막 글",
+      code: "failed",
+    });
+    const out = withoutText([...events, error]);
+    expect(out.map((e) => e.seq)).toEqual([1, 2, 3, 5, 6, 8, 9, 10, 11, 12, 20]);
+    expect(out.at(-1)).toMatchObject({ message: "", code: "failed" });
+    expect(withoutText(out)).toBe(out);
+  });
+});
+
 describe("summarizeActivity · activitySummaryLabel", () => {
   const at = (s: number) => `2027-01-15T08:00:${String(s).padStart(2, "0")}.000Z`;
   const events = [
@@ -381,7 +460,7 @@ describe("타임라인이 받는 종류", () => {
     TOOL_CALL_RESULT: { toolCallId: "t1", content: "ok" },
     STEP_STARTED: { stepName: "계획" },
     STEP_FINISHED: { stepName: "계획" },
-    SUBAGENT_STARTED: { subagentRunId: SUB },
+    SUBAGENT_STARTED: { subagentRunId: SUB, name: "조사" },
     SUBAGENT_FINISHED: { subagentRunId: SUB },
     SUBAGENT_ERROR: { subagentRunId: SUB, message: "실패" },
     APPROVAL_REQUESTED: {
@@ -686,5 +765,67 @@ describe("summarizeRun · runSummaryLabel", () => {
   it("0 인 것은 빠지고, 다 0 이면 줄이 없다", () => {
     expect(runSummaryLabel({ reasoning: 0, tools: 0, toolNames: [], answers: 2 })).toBe("답 2");
     expect(runSummaryLabel(summarizeRun([]))).toBeUndefined();
+  });
+});
+
+describe("splitByOwner · reuseRows — 바뀌지 않은 것은 참조가 그대로다", () => {
+  const [A, B, C] = [uid(401), uid(402), uid(403)];
+  const start = (seq: number, subagentRunId: string, over: Record<string, unknown> = {}) =>
+    runEvent({ type: "SUBAGENT_STARTED", seq, subagentRunId, name: "Explore", ...over });
+  const tool = (seq: number, subagentRunId?: string) =>
+    runEvent({
+      type: "TOOL_CALL_START",
+      seq,
+      toolCallId: `t${seq}`,
+      toolCallName: "Read",
+      ...(subagentRunId && { subagentRunId }),
+    });
+  const EVENTS = [
+    tool(1),
+    start(2, A),
+    start(3, B),
+    tool(4, A),
+    start(5, C, { parentSubagentRunId: A }),
+    tool(6, C),
+    tool(7, B),
+    runEvent({ type: "SUBAGENT_FINISHED", seq: 8, subagentRunId: C }),
+    runEvent({ type: "SUBAGENT_ERROR", seq: 9, subagentRunId: A, message: "x" }),
+    // 시작을 못 본 것의 끝은 본 실행에 선다
+    runEvent({ type: "SUBAGENT_FINISHED", seq: 10, subagentRunId: uid(409) }),
+  ];
+
+  it("나눈 것만으로 접어도 전체로 접은 것과 같다", () => {
+    const { main, bySubagent } = splitByOwner(EVENTS);
+    expect(toActivityRows(main)).toEqual(toActivityRows(EVENTS));
+    expect(toActivityRows(main)).toHaveLength(4);
+    for (const id of [A, B, C]) {
+      const opts = { subagentRunId: id };
+      expect(toActivityRows(bySubagent.get(id) ?? [], opts)).toEqual(toActivityRows(EVENTS, opts));
+    }
+  });
+
+  it("새 이벤트의 주인만 목록이 바뀐다 — 중첩의 끝은 부모의 목록도 바꾼다", () => {
+    const before = splitByOwner(EVENTS.slice(0, 7));
+    const inner = splitByOwner([...EVENTS.slice(0, 7), tool(11, B)], before);
+    expect(inner.main).toBe(before.main);
+    expect(inner.bySubagent.get(A)).toBe(before.bySubagent.get(A));
+    expect(inner.bySubagent.get(C)).toBe(before.bySubagent.get(C));
+    expect(inner.bySubagent.get(B)).toHaveLength(3);
+    const ended = splitByOwner(EVENTS.slice(0, 8), before);
+    expect(ended.bySubagent.get(A)).not.toBe(before.bySubagent.get(A));
+    expect(ended.main).toBe(before.main);
+  });
+
+  it("reuseRows 는 바뀐 행만 새 객체로 — 합친 줄은 안의 도구까지 본다", () => {
+    const rows = (over: Record<string, unknown> = {}) => [
+      { key: "a", text: "하나" },
+      { key: "b", text: "둘", tool: { toolCallId: "t", ...over } },
+    ];
+    const prev = rows();
+    expect(reuseRows(prev, rows())).toBe(prev);
+    const next = reuseRows(prev, rows({ result: "ok" }));
+    expect(next[0]).toBe(prev[0]);
+    expect(next[1]).toEqual({ key: "b", text: "둘", tool: { toolCallId: "t", result: "ok" } });
+    expect(reuseRows(prev, prev.slice(0, 1))).toEqual([prev[0]]);
   });
 });

@@ -13,6 +13,7 @@ import {
   type Run,
   type RunnerFollowupRequest,
   type RunnerFollowupResult,
+  type RunnerSubagentEvents,
   type RunnerTasksUpdate,
 } from "@dodok/shared";
 import { and, eq, sql } from "drizzle-orm";
@@ -37,6 +38,8 @@ import * as store from "./store";
 
 /** 러너가 다시 붙은 뒤 세션마다 작업 목록(빈 목록 포함)을 기다리는 시간 — 넘으면 그 세션의 작업은 죽은 것으로 본다(계획 Global Constraints) */
 export const BACKGROUND_RESYNC_MS = 30_000;
+/** 러너가 붙은 뒤 닫을 열린 서브에이전트를 찾는 범위 — 이보다 먼저 끝난 런은 보지 않는다(그 러너의 런 전부를 훑지 않게) */
+export const SUBAGENT_LOST_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 추가 응답을 막은 사유의 문구(설계 원문) — 「백그라운드 작업이 끝났지만 <사유> 이어서 답하지 못했습니다」 */
 type RefusalReason = Exclude<RunnerFollowupResult, { ok: true }>["reason"];
@@ -50,6 +53,10 @@ const REFUSAL_TEXT: Record<RefusalReason, string | null> = {
 export const followupRefusedText = (why: string): string =>
   `백그라운드 작업이 끝났지만 ${why} 이어서 답하지 못했습니다`;
 export const BACKGROUND_LOST_TEXT = "백그라운드 작업이 끝나지 못했습니다 — 러너가 다시 시작됐습니다";
+
+/** 러너가 다시 시작돼 끝을 알 수 없게 된 서브에이전트의 SUBAGENT_ERROR */
+export const SUBAGENT_LOST_TEXT = "러너가 다시 시작됐습니다";
+export const SUBAGENT_LOST_CODE = "runner_restarted";
 
 /** 러너 어댑터의 백그라운드 몫 — 레지스트리의 러너 어댑터에서 고른다(없으면 null) */
 type RunnerBackgroundApi = {
@@ -72,6 +79,8 @@ export interface BackgroundService {
   onFollowup(connectionId: string, req: RunnerFollowupRequest): Promise<RunnerFollowupResult>;
   /** 러너 → 서버 tasks.update, 또는 그 러너가 빠졌다({ disconnected: true }) */
   onTasks(connectionId: string, update: RunnerTasksUpdate | { disconnected: true }): void;
+  /** 러너 → 서버 subagent.events — 어댑터가 더 쫓지 않는 런의 서브에이전트 활동. 그 러너의 런과 그 런의 세션 키가 아니면 버린다 */
+  onSubagentEvents(connectionId: string, p: RunnerSubagentEvents): void;
   /** 채널 구독 결과의 tasks — 그 채널 대화들의 지금 값 */
   snapshot(channelId: string): ChannelSubscribeResult["tasks"];
   /**
@@ -101,7 +110,7 @@ type Entry = {
 export function createBackgroundService(deps: {
   db: Db;
   bus: ServerBus;
-  orchestrator: Pick<Orchestrator, "adoptRun" | "signal">;
+  orchestrator: Pick<Orchestrator, "adoptRun" | "signal" | "appendLateSubagentEvents">;
   gate: Pick<RunGate, "check">;
   registry: AdapterRegistry;
   logger: Pick<Logger, "debug" | "info" | "warn" | "error">;
@@ -114,6 +123,12 @@ export function createBackgroundService(deps: {
   const entries = new Map<string, Entry>(); // keyOf(연결, 세션 키) → 그 세션의 작업
   const down = new Set<string>(); // 끊긴 러너(연결) — 다시 붙으면 resync 를 시작한다
   const resyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  // 지금 붙은 러너(연결) → 그 연결의 붙은 시각과 closeLostSubagents 타이머. listed 는 붙은 뒤 작업 목록에 한 번이라도 나온 런 —
+  // 판정이 끝나면 비우고, 끊기면 항목째 사라진다
+  const attached = new Map<
+    string,
+    { connectedAt: string; timer: ReturnType<typeof setTimeout>; listed: Set<string> | undefined }
+  >();
   let closed = false;
 
   const keyOf = (connectionId: string, sessionKey: string) =>
@@ -287,9 +302,66 @@ export function createBackgroundService(deps: {
     for (const [conversationId, channelId] of conversations) publish(channelId, conversationId);
   }
 
+  /** 러너마다 붙은 뒤 resyncMs 를 기다려 closeLostSubagents — 서버가 다시 뜬 뒤 처음 붙은 러너도 같다 */
+  function watchAttached(): void {
+    const detail = registry.forProvider("runner")?.setupDetail();
+    const live = new Map(
+      detail?.provider === "runner" ? detail.runners.map((r) => [r.tokenId, r.connectedAt]) : [],
+    );
+    for (const [connectionId, { connectedAt, timer }] of attached) {
+      if (live.get(connectionId) === connectedAt) continue;
+      clearTimeout(timer);
+      attached.delete(connectionId);
+    }
+    for (const [connectionId, connectedAt] of live) {
+      if (attached.has(connectionId)) continue;
+      const listed = new Set<string>();
+      const timer = setTimeout(() => {
+        try {
+          closeLostSubagents(connectionId, new Date(connectedAt), listed);
+        } catch (err) {
+          logger.error({ err, connectionId }, "closing lost subagents failed");
+        }
+        const entry = attached.get(connectionId);
+        if (entry) entry.listed = undefined;
+      }, resyncMs);
+      timer.unref?.();
+      attached.set(connectionId, { connectedAt, timer, listed });
+    }
+  }
+
+  /**
+   * 러너가 붙기 전에 만든 런에 남은 열린 서브에이전트를 닫는다 — 러너가 끝을 알리지 못하고 다시 시작했다(서브에이전트 보기 스펙 5.3).
+   * 작업 목록만으로는 전경 서브에이전트, 서버도 다시 뜬 경우, 다시 시작한 러너가 같은 세션에 새 목록을 보낸 경우를 알 수 없어 기록에서
+   * 찾는다. 같은 러너 프로세스가 잠깐 끊겼다 붙은 것이면 살아 있는 작업의 목록을 다시 보내므로, 붙은 뒤 목록에 나온 런(listed)은
+   * 건너뛴다. 지금 목록만 보면 안 된다 — 러너는 작업이 끝나면 목록부터 비우고 끝 이벤트를 나중에 보낸다
+   */
+  function closeLostSubagents(connectionId: string, attachedAt: Date, listed: ReadonlySet<string>): void {
+    const lost = store
+      .listRunsWithOpenSubagents(db, connectionId, {
+        endedSince: new Date(now().getTime() - SUBAGENT_LOST_LOOKBACK_MS),
+        createdBefore: attachedAt,
+      })
+      .filter(({ run }) => !listed.has(run.id));
+    if (lost.length === 0) return;
+    logger.info({ connectionId, runs: lost.length }, "open subagents lost after runner attach");
+    for (const { run, open } of lost)
+      deps.orchestrator.appendLateSubagentEvents(
+        run,
+        [...open].map((subagentRunId) => ({
+          type: "SUBAGENT_ERROR" as const,
+          runId: run.id,
+          subagentRunId,
+          message: SUBAGENT_LOST_TEXT,
+          code: SUBAGENT_LOST_CODE,
+        })),
+      );
+  }
+
   /** 러너가 붙거나 끊겼다(어댑터 setup 이벤트) — 끊겼던 러너가 다시 붙었으면 resync 를 시작한다 */
   const offSetup = registry.onEvent((event) => {
     if (event.kind !== "setup" || closed) return;
+    watchAttached();
     const api = runner();
     // 순회 중 현재 항목 삭제(beginResync)는 안전하다
     for (const connectionId of down) if (api?.runnerInfo(connectionId)) beginResync(connectionId);
@@ -339,14 +411,32 @@ export function createBackgroundService(deps: {
     return { ok: false, reason };
   }
 
+  /** 그 러너가 맡은 런이고 그 런의 세션 키인가 — 다른 러너가 남의 런 id 로 남의 대화에 글이나 활동을 만들지 못하게 */
+  function ownRun(connectionId: string, runId: string, sessionKey: string): Run | undefined {
+    const run = store.getRun(db, runId);
+    return run &&
+      store.getRunConnectionId(db, run.id) === connectionId &&
+      run.sessionKey.toLowerCase() === sessionKey.toLowerCase()
+      ? run
+      : undefined;
+  }
+
+  function onSubagentEvents(connectionId: string, p: RunnerSubagentEvents): void {
+    if (closed) return;
+    const run = ownRun(connectionId, p.originRunId, p.sessionKey);
+    if (!run) {
+      logger.warn(
+        { connectionId, originRunId: p.originRunId },
+        "runner subagent events for a run of another runner or session — dropped",
+      );
+      return;
+    }
+    deps.orchestrator.appendLateSubagentEvents(run, p.events);
+  }
+
   async function onFollowup(connectionId: string, req: RunnerFollowupRequest): Promise<RunnerFollowupResult> {
-    const origin = store.getRun(db, req.originRunId);
-    // 그 러너가 맡은 런과 그 런의 세션 키여야 한다 — 다른 러너가 남의 런 id 로 남의 대화에 글(거절 알림 포함)을 만들지 못하게
-    if (
-      !origin ||
-      store.getRunConnectionId(db, origin.id) !== connectionId ||
-      origin.sessionKey.toLowerCase() !== req.sessionKey.toLowerCase()
-    ) {
+    const origin = ownRun(connectionId, req.originRunId, req.sessionKey);
+    if (!origin) {
       logger.warn(
         { connectionId, originRunId: req.originRunId },
         "runner followup for a run of another runner or session — refused",
@@ -440,17 +530,19 @@ export function createBackgroundService(deps: {
     // 끊겼던 러너가 보낸 첫 목록 — setup 이벤트보다 먼저 올 수 있다
     if (down.has(connectionId)) beginResync(connectionId);
     const key = keyOf(connectionId, update.sessionKey);
+    const tasks = update.tasks.filter((task) => {
+      if (ownTask(task, target)) return true;
+      logger.warn({ connectionId, taskId: task.taskId }, "background task of another run dropped");
+      return false;
+    });
+    // 놓을 세션의 것도 센다 — 살아 있는 러너가 스스로 끝을 보낸다
+    for (const task of tasks) attached.get(connectionId)?.listed?.add(task.originRunId);
     if (released(target)) {
       // 닫힌·보관한 자리의 작업 — 러너에 그 세션을 놓으라고 한다(끊긴 사이 닫았다)
       if (update.tasks.length > 0) runner()?.releaseSession(connectionId, update.sessionKey);
       remove(key);
       return;
     }
-    const tasks = update.tasks.filter((task) => {
-      if (ownTask(task, target)) return true;
-      logger.warn({ connectionId, taskId: task.taskId }, "background task of another run dropped");
-      return false;
-    });
     if (tasks.length === 0) {
       // 빈 목록 — 끝났거나 끊긴 사이 비워졌다. 알림 없이 지운다
       if (entries.has(key)) remove(key);
@@ -470,6 +562,7 @@ export function createBackgroundService(deps: {
   return {
     onFollowup,
     onTasks,
+    onSubagentEvents,
     snapshot(channelId) {
       const conversations = new Set(
         [...entries.values()].filter((e) => e.channelId === channelId).map((e) => e.conversationId),
@@ -505,6 +598,8 @@ export function createBackgroundService(deps: {
       for (const off of offBus) off();
       for (const timer of resyncTimers.values()) clearTimeout(timer);
       resyncTimers.clear();
+      for (const { timer } of attached.values()) clearTimeout(timer);
+      attached.clear();
     },
   };
 }

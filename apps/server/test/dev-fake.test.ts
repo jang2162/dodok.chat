@@ -1,6 +1,7 @@
 import { sendTarget } from "./helpers/seed";
 import {
   type Attachment,
+  type BackgroundTask,
   type ClientToServerEvents,
   ComponentsV1,
   type ControlResult,
@@ -10,6 +11,11 @@ import {
   type Message,
   PushPayload,
   type RunEvent,
+  type RunEventBody,
+  SUBAGENT_EVENTS_MAX,
+  SUBAGENT_TRUNCATED_EVENT,
+  subagentRunIdOf,
+  WIRE_CLIENT_FEATURES,
   type RunnerApprovalResolve,
   type RunnerSettings,
   type RunnerSettingsReport,
@@ -81,6 +87,8 @@ import {
   FAKE_REASONING,
   BACKGROUND_SHELL_ENDLESS_COMMAND,
   BACKGROUND_SHELL_TIMED_COMMAND,
+  SUBAGENT_BACKGROUND,
+  SUBAGENT_NESTED,
   fakeRunnerScript,
   RUNNER_APPROVAL_COMMAND,
   DEV_FAKE_CONTEXT_WINDOW,
@@ -754,6 +762,7 @@ type RunnerCall =
   | { kind: "text"; delta: string }
   | { kind: "tool"; name: string; args: unknown; result: string }
   | { kind: "reasoning"; chunks: string[] }
+  | { kind: "events"; bodies: RunEventBody[] }
   | { kind: "approval"; toolName: string; summary: string }
   | { kind: "post"; text?: string; components?: unknown }
   | { kind: "control"; tool: string; args: Record<string, unknown> }
@@ -765,7 +774,7 @@ async function runRunnerScript(
   text: string | InboundDeliver,
   decision: RunnerApprovalResolve | null = null,
   control: ControlResult = { ok: true, data: {} },
-  scriptOpts: { breakdown?: boolean } = {},
+  scriptOpts: { breakdown?: boolean; subagentEvents?: boolean } = {},
 ) {
   const calls: RunnerCall[] = [];
   const run = {
@@ -781,6 +790,7 @@ async function runRunnerScript(
     text: (delta: string) => calls.push({ kind: "text", delta }),
     tool: (name: string, args: unknown, result: string) => calls.push({ kind: "tool", name, args, result }),
     reasoning: (chunks: string[]) => calls.push({ kind: "reasoning", chunks }),
+    events: (bodies: RunEventBody[]) => calls.push({ kind: "events", bodies }),
     approval: async (input: { toolName: string; summary: string }) => {
       calls.push({ kind: "approval", ...input });
       return decision;
@@ -965,6 +975,52 @@ describe("fakeRunnerScript", () => {
     );
   });
 
+  it("서브에이전트 → 전경은 Agent 도구 안에서 돌고 하나는 실패로 끝난다. 안의 활동에는 빠짐없이 소속 칸이 있다", async () => {
+    const { calls, final } = await runRunnerScript("@coder 서브에이전트");
+    const events = calls.flatMap((c) => (c.kind === "events" ? c.bodies : []));
+    const starts = events.flatMap((e) => (e.type === "SUBAGENT_STARTED" ? [e] : []));
+    expect(starts.map((s) => s.name)).toEqual(["Explore", "test-runner"]);
+    // 본 답의 도구는 Agent 셋(전경·백그라운드·전경)뿐이고 시작 줄이 그것을 가리킨다
+    const mainTools = events.flatMap((e) =>
+      e.type === "TOOL_CALL_START" && subagentRunIdOf(e) === undefined ? [e] : [],
+    );
+    expect(mainTools.map((t) => t.toolCallName)).toEqual(["Agent", "Agent", "Agent"]);
+    expect(starts.map((s) => s.parentToolCallId)).toEqual([
+      mainTools[0]?.toolCallId,
+      mainTools[2]?.toolCallId,
+    ]);
+    for (const e of events)
+      if (e.type !== "SUBAGENT_STARTED" && e.type.startsWith("TEXT_"))
+        expect(subagentRunIdOf(e)).toBeDefined();
+    const inner = events.filter((e) => subagentRunIdOf(e) === starts[0]?.subagentRunId).map((e) => e.type);
+    expect(inner.filter((t) => t === "TOOL_CALL_RESULT")).toHaveLength(3);
+    expect(inner).toEqual(expect.arrayContaining(["REASONING_MESSAGE_CONTENT", "TEXT_MESSAGE_CONTENT"]));
+    expect(events.filter((e) => e.type === "SUBAGENT_FINISHED")).toHaveLength(1);
+    expect(events.find((e) => e.type === "SUBAGENT_ERROR")).toMatchObject({
+      subagentRunId: starts[1]?.subagentRunId,
+      code: "failed",
+    });
+    expect(final).toBeDefined();
+  });
+
+  it("서브에이전트 많이 → 시작과 표지까지 상한 안에서 끝난다, 서브에이전트 옛·제한 러너 → label 만 있고 안의 활동이 없다", async () => {
+    const busy = await runRunnerScript("@coder 서브에이전트 많이");
+    const events = busy.calls.flatMap((c) => (c.kind === "events" ? c.bodies : []));
+    const own = events.filter((e) => e.type === "SUBAGENT_STARTED" || subagentRunIdOf(e) !== undefined);
+    expect(own.length).toBeGreaterThan(SUBAGENT_EVENTS_MAX - 10);
+    expect(own.length).toBeLessThanOrEqual(SUBAGENT_EVENTS_MAX);
+    expect(own.at(-1)).toMatchObject({ type: "CUSTOM", name: SUBAGENT_TRUNCATED_EVENT });
+
+    const old = await runRunnerScript("@coder 서브에이전트 옛");
+    const limited = await runRunnerScript("@coder 서브에이전트", null, undefined, { subagentEvents: false });
+    for (const { calls } of [old, limited]) {
+      const bodies = calls.flatMap((c) => (c.kind === "events" ? c.bodies : []));
+      expect(bodies.map((e) => e.type)).toEqual(["SUBAGENT_STARTED", "SUBAGENT_FINISHED"]);
+      expect(bodies[0]).toMatchObject({ label: "Explore" });
+      expect(bodies[0]).not.toHaveProperty("name");
+    }
+  });
+
   it("서브세션 — 사람 글이면 open_subsessions 를 부르고, 위임자의 브리프를 받으면 닫지 않고 위임자를 불러 묻는다(확인 필요로 남는다)", async () => {
     const opened = await runRunnerScript("@coder 서브세션");
     expect(opened.calls.filter((c) => c.kind === "control")).toEqual([
@@ -1001,7 +1057,7 @@ describe("fakeRunnerScript", () => {
 
   it("러너 대본이 내는 글·카드 라벨·승인 요약·도구 인자와 결과에는 어떤 키워드도 없다", async () => {
     const texts: string[] = [];
-    for (const keyword of [...DEV_FAKE_KEYWORDS, "승인 게시"]) {
+    for (const keyword of [...DEV_FAKE_KEYWORDS, "승인 게시", "서브에이전트 많이", "서브에이전트 옛"]) {
       for (const decision of [allow, { providerApprovalId: "p", decision: "deny" as const }]) {
         const { calls } = await runRunnerScript(`@coder ${keyword}`, decision);
         for (const c of calls) {
@@ -1010,6 +1066,7 @@ describe("fakeRunnerScript", () => {
           if (c.kind === "post") texts.push(...stringsIn(c.text), ...stringsIn(c.components));
           if (c.kind === "approval") texts.push(c.summary);
           if (c.kind === "tool") texts.push(...stringsIn(c.args), c.result);
+          if (c.kind === "events") texts.push(...stringsIn(c.bodies));
         }
       }
     }
@@ -3519,6 +3576,103 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
     await new Promise((resolve) => setTimeout(resolve, 6_000));
     expect(ch.created.filter((m) => m.authorType === "agent")).toHaveLength(1);
   }, 30_000);
+
+  /** 소속 칸을 아는 소켓으로 그 채널의 run.event 를 모은다 — coderChannel 의 소켓은 옛 클라이언트다 */
+  async function watchRunEvents(channelId: string): Promise<RunEvent[]> {
+    const socket: WireSocket = io(dev.url, {
+      transports: ["websocket"],
+      reconnection: false,
+      forceNew: true,
+      auth: { protocol: WIRE_PROTOCOL, token: owner.sessionToken, features: [...WIRE_CLIENT_FEATURES] },
+    });
+    sockets.push(socket);
+    const events: RunEvent[] = [];
+    socket.on("run.event", ({ event }) => events.push(event));
+    const res = await socket.emitWithAck("channel.subscribe", { channelId });
+    if (!res.ok) throw new Error(`channel.subscribe → ${res.error.code}`);
+    return events;
+  }
+
+  it("「서브에이전트」 → 답이 끝난 뒤에도 백그라운드 활동이 같은 실행에 이어지고, 부모가 끝난 뒤 중첩이 돌다 끝난다", async () => {
+    const ch = await coderChannel("runner-subagent");
+    const lists: BackgroundTask[][] = [];
+    ch.socket.on("tasks.updated", (p) => lists.push(p.tasks));
+    const events = await watchRunEvents(ch.channelId);
+    expect((await ch.send(`<@a:${ch.coderId}> 서브에이전트`)).ok).toBe(true);
+    const started = (name: string) =>
+      events.flatMap((e) => (e.type === "SUBAGENT_STARTED" && e.name === name ? [e] : []))[0];
+    const seqOf = (type: RunEvent["type"], subagentRunId?: string) =>
+      events.find(
+        (e) =>
+          e.type === type &&
+          (subagentRunId === undefined || ("subagentRunId" in e && e.subagentRunId === subagentRunId)),
+      )?.seq ?? Number.NaN;
+    const nested = await vi.waitFor(
+      () => {
+        const found = started(SUBAGENT_NESTED.name);
+        if (!found) throw new Error("중첩 서브에이전트 없음");
+        expect(seqOf("SUBAGENT_FINISHED", found.subagentRunId)).toBeGreaterThan(0);
+        return found;
+      },
+      { timeout: 40_000, interval: 200 },
+    );
+    const parent = started(SUBAGENT_BACKGROUND.name);
+    expect(parent).toMatchObject({ background: true });
+    expect(nested).toMatchObject({ runId: parent?.runId, parentSubagentRunId: parent?.subagentRunId });
+    const finished = [
+      seqOf("RUN_FINISHED"),
+      seqOf("SUBAGENT_STARTED", nested.subagentRunId),
+      seqOf("SUBAGENT_FINISHED", parent?.subagentRunId),
+      seqOf("SUBAGENT_FINISHED", nested.subagentRunId),
+    ];
+    expect(finished).toEqual([...finished].sort((a, b) => a - b));
+    // 목록은 시작 이벤트보다 먼저 와서 처음에는 id 가 없다. 부모가 끝난 뒤에는 중첩만 남고 부모의 id 를 그대로 싣는다
+    const agents = lists.map((l) => l.filter((t) => t.kind === "subagent"));
+    expect(agents.find((l) => l.length > 0)?.[0]).not.toHaveProperty("subagentRunId");
+    expect(
+      agents.some(
+        (l) =>
+          l.length === 1 &&
+          l[0]?.subagentRunId === nested.subagentRunId &&
+          l[0]?.parentSubagentRunId === parent?.subagentRunId,
+      ),
+    ).toBe(true);
+  }, 60_000);
+
+  it("돌고 있는 백그라운드 서브에이전트를 「종료」하면 stopped 로 닫히고, 실행을 중지하면 전경 서브에이전트가 stopped 로 닫힌다", async () => {
+    const ch = await coderChannel("runner-subagent-stop");
+    let tasks: BackgroundTask[] = [];
+    ch.socket.on("tasks.updated", (p) => (tasks = p.tasks));
+    const events = await watchRunEvents(ch.channelId);
+    const stopped = () =>
+      events.flatMap((e) => (e.type === "SUBAGENT_ERROR" && e.code === "stopped" ? [e.subagentRunId] : []));
+    expect((await ch.send(`<@a:${ch.coderId}> 서브에이전트 끄기`)).ok).toBe(true);
+    const task = await vi.waitFor(
+      () => {
+        const found = tasks.find((t) => t.subagentRunId !== undefined);
+        if (!found) throw new Error("백그라운드 서브에이전트 없음");
+        return found;
+      },
+      { timeout: 20_000 },
+    );
+    expect(
+      (await ch.socket.emitWithAck("task.stop", { runId: task.originRunId, taskId: task.taskId })).ok,
+    ).toBe(true);
+    await vi.waitFor(() => expect(stopped()).toEqual([task.subagentRunId]), { timeout: 5_000 });
+
+    const foreground = await vi.waitFor(
+      () => {
+        const found = events.find((e) => e.type === "SUBAGENT_STARTED" && e.name === "test-runner");
+        if (found?.type !== "SUBAGENT_STARTED") throw new Error("전경 서브에이전트 없음");
+        return found;
+      },
+      { timeout: 10_000 },
+    );
+    expect((await ch.socket.emitWithAck("run.abort", { runId: foreground.runId })).ok).toBe(true);
+    await vi.waitFor(() => expect(stopped()).toEqual([task.subagentRunId, foreground.subagentRunId]), {
+      timeout: 5_000,
+    });
+  }, 60_000);
 
   it("「천장」 → 천장 카드(permissionMode)와 「다시 실행」, roots 훅으로 루트를 빼면 root 카드·「루트 없음」, 되돌리면 답한다", async () => {
     const ch = await coderChannel("runner-ceiling");

@@ -3,6 +3,7 @@ import {
   type ErrorCode,
   type Result,
   type ServerToClientEvents,
+  WIRE_CLIENT_FEATURES,
   WIRE_PROTOCOL,
 } from "@dodok/shared";
 import { Manager, type Socket } from "socket.io-client";
@@ -31,6 +32,7 @@ export const useWireStatus = create<{ status: WireStatus; setStatus(s: WireStatu
 /**
  * 토큰을 싣지 않는다 — 서버가 같은 출처 쿠키로 인증한다(스펙 9.1). 쿠키 경로는 핸드셰이크 Origin 을 보는데
  * polling 의 첫 GET 에는 Origin 이 없으므로 websocket 전송만 쓴다.
+ * `features` 를 알려야 서버가 서브에이전트 안의 활동(소속 칸이 붙은 이벤트)을 보낸다(서브에이전트 보기 스펙 S17)
  */
 export function createWireSocket(): WireSocket {
   const manager = new WireManager({
@@ -39,7 +41,7 @@ export function createWireSocket(): WireSocket {
     withCredentials: true,
     autoConnect: false,
   });
-  return manager.socket("/", { auth: { protocol: WIRE_PROTOCOL } });
+  return manager.socket("/", { auth: { protocol: WIRE_PROTOCOL, features: [...WIRE_CLIENT_FEATURES] } });
 }
 
 /**

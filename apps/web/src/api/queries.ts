@@ -372,11 +372,44 @@ export const useChannelRuns = (channelId: string) =>
     meta: { silent: true },
   });
 
+/**
+ * 본 실행의 이벤트만, `afterSeq` 뒤로 — 서브에이전트는 시작·끝까지고 안의 활동은 없다. 버블을 다시 쌓는 데 쓴다.
+ * 캐시(`qk.runEvents`)에 넣지 않는다 — 거기에는 안의 활동까지 든 것만 둔다
+ */
+export const fetchMainRunEvents = async (
+  runId: string,
+  afterSeq: number,
+  signal: AbortSignal,
+): Promise<RunEvent[]> =>
+  (
+    await api<{ events: RunEvent[] }>("GET", `/runs/${runId}/events?afterSeq=${afterSeq}`, undefined, {
+      signal,
+    })
+  ).events;
+
+/**
+ * 서브에이전트 안의 활동까지(`subagents=1`). 키(`qk.runEvents`)를 함께 쓰는 관찰자는 모두 이것으로 받는다 —
+ * 하나라도 빼고 받으면 다른 화면의 서브에이전트 활동이 사라진다
+ */
+export const fetchRunEvents = async (
+  runId: string,
+  afterSeq = 0,
+  signal?: AbortSignal,
+): Promise<RunEvent[]> =>
+  (
+    await api<{ events: RunEvent[] }>(
+      "GET",
+      `/runs/${runId}/events?subagents=1${afterSeq > 0 ? `&afterSeq=${afterSeq}` : ""}`,
+      undefined,
+      signal && { signal },
+    )
+  ).events;
+
 /** 고른 런의 이벤트 전부(afterSeq 0). 실시간 `run.event` 는 `mergeRunEvents` 로 잇는다 */
 export const useRunEvents = (runId: string | undefined) =>
   useQuery({
     queryKey: qk.runEvents(runId ?? ""),
-    queryFn: async () => (await api<{ events: RunEvent[] }>("GET", `/runs/${runId}/events`)).events,
+    queryFn: () => fetchRunEvents(runId ?? ""),
     enabled: runId !== undefined,
     meta: { silent: true },
   });

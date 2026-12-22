@@ -40,6 +40,7 @@ import {
   isDmChannel,
   isRegularChannel,
 } from "@/features/dms/queries";
+import { catchUpWatched } from "./runReplay";
 import {
   hasChannelGap,
   isChannelVisible,
@@ -296,21 +297,23 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
   const on: Partial<ServerToClientEvents> = {
     "message.created": (p) => applyMessage(p, false),
     "message.updated": (p) => {
+      // 캐시에 넣기 전에 걷는다 — 넣은 뒤면 아래 캐시 구독이 같은 지움을 한 번 더 처리한다
+      subscriptions.forgetAnswer(p.message);
       applyMessage(p, true);
       // 링크 카드가 받아 둔 글도 갈아 끼운다 — 고친 글·지운 글이 인용 카드에 옛 본문으로 남지 않게(메시지 수정·삭제 스펙 2장)
       applyLinkedMessage(qc, p.message);
       // 지운 글(메시지 수정·삭제 스펙 5.1) — 첨부 행이 사라졌으니 그 채널의 파일 탭과 파일함 전체 화면을 낡게 두고(파일함 스펙 9장 「A 가
       // 들어왔다」 — 전체 화면은 열려 있을 때만 다시 받는다), 에이전트 답이면 그 런의 스트리밍 본문을 이 탭에서도 걷는다(서버 재생은 이미
-      // 본문 없이 온다 — 런 이벤트 쿼리는 버려 다시 받게)
-      const { deletedAt, runId, channelId } = p.message;
+      // 본문 없이 온다 — 지우기 전에 읽은 재생·이어 받기는 버리고 다시 받는다)
+      const { deletedAt, channelId } = p.message;
       if (deletedAt === undefined) return;
       void qc.invalidateQueries({ queryKey: qk.files(channelId) });
       void qc.invalidateQueries({ queryKey: qk.filesAll });
-      if (runId === undefined) return;
-      useRunStore.getState().forgetText(runId);
-      void qc.resetQueries({ queryKey: qk.runEvents(runId), exact: true });
     },
     "run.state": ({ run, resync }) => {
+      if (resync) void catchUpWatched(qc, run.id);
+      // 끝난 런의 resync 는 답 뒤에 이어진 서브에이전트 활동을 놓쳤다는 것이다 — 이미 내린 버블을 되살리지 않는다
+      if (resync && TERMINAL.has(run.status) && !useRunStore.getState().runs[run.id]) return;
       useRunStore.getState().applyState(run);
       // 끝난 실행은 상태 줄의 컨텍스트 % 를 바꾼다(세션 설정 스펙 S7) — 그 대화의 줄을 다시 받는다
       if (TERMINAL.has(run.status)) invalidateAgentSettings(qc, run.conversationId);
@@ -608,6 +611,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     // 끊긴 동안 오는 activity 가 없다 — 낡아 갈 숫자를 그리지 않는다. 나가 있던 현황 요청의 응답도 버린다
     unreadRequest += 1;
     useUnread.getState().failSnapshot();
+    subscriptions.runReplay.disconnected();
     if (STOPPED.has(useWireStatus.getState().status)) return;
     setStatus(reason === "io client disconnect" ? "offline" : "reconnecting");
     // 서버가 끊은 소켓은 socket.io 가 다시 붙지 않는다. 세션이 폐기됐으면 다시 붙을 때 UNAUTHORIZED → verifySession
@@ -629,6 +633,14 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
     if (!socket.active) retryLater();
   };
 
+  // 끊긴 사이의 지움은 REST 로 다시 받은 타임라인·스레드에서 드러난다(`refreshWatched`, 넘친 재동기화·열린 스레드의 다시 받기)
+  const offCache = qc.getQueryCache().subscribe((e) => {
+    if (e.type !== "updated" || e.action.type !== "success") return;
+    const kind = e.query.queryKey[0];
+    if (kind !== "timeline" && kind !== "thread") return;
+    subscriptions.forgetDeleted((e.query.state.data as Timeline | undefined)?.items ?? []);
+  });
+
   const entries = Object.entries(on) as Array<[keyof ServerToClientEvents, (...args: never[]) => void]>;
   // socket.io 의 이벤트 이름·리스너 제네릭은 표에서 좁혀지지 않는다 — 위 표가 ServerToClientEvents 로 타입을 맞춘다
   const untyped = socket as unknown as {
@@ -643,6 +655,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
   return () => {
     detached = true;
     clearTimeout(retryTimer);
+    offCache();
     for (const [event, fn] of entries) untyped.off(event, fn);
     socket.off("connect", onConnect);
     socket.off("disconnect", onDisconnect);

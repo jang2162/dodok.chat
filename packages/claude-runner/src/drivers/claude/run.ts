@@ -287,6 +287,8 @@ export function buildQueryOptions(
     botMcp?: BotMcp;
     /** CLI 가 --thinking-display 를 아는 판이면 true(supportsThinkingDisplay) — 추론 글(요약)을 받는다 */
     thinkingDisplay?: boolean;
+    /** 서버가 서브에이전트 활동을 안다(BackgroundHooks.subagentEventsEnabled) — 서브에이전트의 글·생각도 받는다 */
+    forwardSubagentText?: boolean;
     /**
      * 지금 턴의 런 — 붙든 프로세스(세션 프로세스)는 런이 바뀌어도 이 query 를 계속 쓰므로 훅이 턴 사실·「항상 허용」·권한 모드를
      * 여기서 읽는다(백그라운드 작업 스펙 5.2). 없으면 spec·alwaysAllowed 그대로
@@ -406,6 +408,7 @@ export function buildQueryOptions(
     strictMcpConfig: true,
     settingSources: [],
     includePartialMessages: true,
+    ...(deps.forwardSubagentText ? { forwardSubagentText: true } : {}),
     // 추론 글 — 넘기지 않으면 thinking_delta 가 빈 글로 온다(ADR 0007 4.1). SDK 의 thinking 옵션은 type 까지 정해 버려
     // 모델마다 다른 CLI 기본(adaptive·enabled)을 덮으므로, 표시 방식만 CLI 플래그로 넘긴다
     ...(deps.thinkingDisplay ? { extraArgs: { [THINKING_DISPLAY_FLAG]: THINKING_DISPLAY } } : {}),
@@ -861,6 +864,7 @@ async function attempt(
     baseEnv: ctx.baseEnv,
     ...(ctx.executable === undefined ? {} : { executable: ctx.executable }),
     thinkingDisplay: supportsThinkingDisplay(ctx.cliVersion),
+    forwardSubagentText: bg?.hooks.subagentEventsEnabled() === true,
     mcpServer: dodokServer,
     canUseTool: async (toolName, input, opts) => {
       const b = await sp.liveBinding();
@@ -1105,6 +1109,7 @@ async function runTurn(
     runId: binding.runId,
     mask: sink.mask,
     command: start.deliver.command !== undefined,
+    legacySubagents: ctx.background?.hooks.subagentEventsEnabled() !== true,
   });
   const turn = sp.turn(binding);
 

@@ -728,7 +728,9 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
       abort: vi.fn(async (_runId: string, _userId: string) => {}),
       backgroundTasks: vi.fn((_channelId: string) => []),
       stopTask: vi.fn(async (_runId: string, _taskId: string, _userId: string) => {}),
-      replay: vi.fn(async (_runId: string, _afterSeq: number, _userId: string) => replay),
+      replay: vi.fn(
+        async (_runId: string, _afterSeq: number, _userId: string, _attributed: boolean) => replay,
+      ),
       interact: vi.fn(async () => ({ interactionId })),
     } satisfies RunsFacade;
     const socket = await start({ runs, logger: logger as unknown as Logger });
@@ -750,7 +752,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
       ok: true,
       data: replay,
     });
-    expect(runs.replay).toHaveBeenCalledWith(run.id, 0, app.ownerUserId);
+    expect(runs.replay).toHaveBeenCalledWith(run.id, 0, app.ownerUserId, false);
 
     const interact = { messageId: uuid(), componentId: "cmp_1", itemId: "ok", values: { a: 1 } };
     expect(await socket.emitWithAck("component.interact", interact)).toEqual({

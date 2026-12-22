@@ -17,6 +17,7 @@ import {
   roleAtLeast,
   TaskStop,
   Typing,
+  WIRE_CLIENT_FEATURES,
   WIRE_PROTOCOL,
 } from "@dodok/shared";
 import { and, eq, gt, lte } from "drizzle-orm";
@@ -193,7 +194,10 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     });
 
   io.use(async (socket, next) => {
-    const { token, protocol } = (socket.handshake.auth ?? {}) as { token?: unknown; protocol?: unknown };
+    const { token, protocol, features } = (socket.handshake.auth ?? {}) as Record<
+      "token" | "protocol" | "features",
+      unknown
+    >;
     // 프로토콜 → 토큰 순서. 토큰 값은 로그에 싣지 않는다
     if (protocol !== WIRE_PROTOCOL) {
       return next(connectError("PROTOCOL_MISMATCH", `wire protocol ${String(protocol)} != ${WIRE_PROTOCOL}`));
@@ -214,6 +218,10 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     }
     socket.data.userId = user.userId;
     socket.data.sessionId = user.sessionId;
+    // 모르는 값은 버린다 — 새 웹이 이 서버가 모르는 기능을 알려도 붙는다
+    socket.data.features = new Set(
+      WIRE_CLIENT_FEATURES.filter((f) => Array.isArray(features) && features.includes(f)),
+    );
     next();
   });
 
@@ -391,7 +399,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       if (limited("run.events.replay")) return reply(ack, RATE_LIMITED);
       const res = await settle(ctx.logger, "run.events.replay", () => {
         const { runId, afterSeq } = parsePayload(RunEventsReplay, raw);
-        return runs().replay(runId, afterSeq, userId);
+        return runs().replay(runId, afterSeq, userId, socket.data.features.has("subagentAttribution"));
       });
       reply(ack, res);
     });

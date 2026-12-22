@@ -1,7 +1,9 @@
+import { QueryClient } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createRunReplay, forgetRunText } from "@/realtime/runReplay";
 import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
-import { RUN, RUN2, runEvent, textDelta } from "../../../test/fixtures";
+import { RUN, RUN2, runEvent, textDelta, uid } from "../../../test/fixtures";
 import { useLiveRunEvents } from "./useLiveRunEvents";
 
 const wire = vi.hoisted(() => ({ socket: undefined as unknown }));
@@ -53,7 +55,7 @@ it("런을 바꾸면 앞 런의 이벤트를 버린다", () => {
 
 it("떼어 내면 리스너를 거둔다", () => {
   const { unmount } = renderHook(() => useLiveRunEvents(RUN));
-  expect(fake.listenerCount()).toBe(1);
+  expect(fake.listenerCount()).toBeGreaterThan(0);
   unmount();
   expect(fake.listenerCount()).toBe(0);
 });
@@ -70,4 +72,23 @@ it("추론 이벤트도 모은다 — 활동 탭 타임라인에 추론 줄이 �
   emit(runEvent({ type: "REASONING_MESSAGE_CONTENT", seq: 2, messageId: "r", delta: "생각" }));
   emit(runEvent({ type: "CUSTOM", seq: 3, name: "뭔가" }));
   expect(result.current.map((e) => e.type)).toEqual(["REASONING_MESSAGE_START", "REASONING_MESSAGE_CONTENT"]);
+});
+
+it("그 런의 답이 지워지면 모아 둔 서브에이전트 글·생각을 걷는다 — 다른 런의 답이면 그대로, 떼어 내면 듣지 않는다", () => {
+  const { result, unmount } = renderHook(() => useLiveRunEvents(RUN));
+  const sub = { subagentRunId: uid(401) };
+  emit(runEvent({ type: "TEXT_MESSAGE_CONTENT", seq: 1, ...sub, messageId: "m", delta: "비밀" }));
+  emit(runEvent({ type: "SUBAGENT_ERROR", seq: 2, ...sub, message: "비밀 끝" }));
+  const queryClient = new QueryClient();
+  const removed = (runId: string) =>
+    act(() => forgetRunText(queryClient, createRunReplay(fake.wire), runId, true));
+  removed(RUN2);
+  expect(result.current).toHaveLength(2);
+  removed(RUN);
+  expect(result.current).toMatchObject([{ seq: 2, message: "" }]);
+  // 걷은 뒤의 활동은 이어서 모은다
+  emit(toolStart(3));
+  expect(result.current.map((e) => e.seq)).toEqual([2, 3]);
+  unmount();
+  expect(() => removed(RUN)).not.toThrow();
 });

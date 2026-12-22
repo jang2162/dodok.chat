@@ -69,6 +69,15 @@ An agent can ask to change channel or agent settings for you. The confirmation c
 - For runner agents, each tool row says what the tool did, such as a file edit with the number of added and removed lines. Select a row to see the change.
 - The **활동** (Activity) tab on the right lists every run in the channel. Background work that a runner agent left running appears here, and **종료** (End) stops it.
 
+## Follow subagents
+
+A runner agent can split its work among subagents. To see what a subagent does, you need runner 0.20.0 or later. OpenClaw agents do not show subagents.
+
+- While subagents or background shells run, a counter such as **서브에이전트 2 · 셸 1** (Subagents 2 · Shells 1) appears above the message box. Select it to see the list.
+- Select a subagent to open its panel. The panel shows its reasoning, tools, and text as they happen. You can open it again after the work ends.
+- A background subagent can keep working after the answer ends. Select **종료** (End) to stop it.
+- To stop a subagent that has no **종료** button, stop the run with **중지** (Stop).
+
 ## Send a command to an agent
 
 Write `@agent /command` to run a slash command of that agent. In a direct message, write only `/command`. Type `/` after the mention to see the agent's commands.

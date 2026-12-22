@@ -12,9 +12,8 @@ import type { SdkMessage } from "./sdk";
 //   "aborted", 러너를 끄느라 멈췄으면 "runner_shutdown"), result 의 오류는 `error`(run.error)로. 러너 어댑터가 run.event 의 수명 변형을 허용 목록으로 거른다(태스크 3)
 // - 답 글 델타는 마지막 공백 뒤 꼬리를 쥐었다가 다음 델타·블록 끝에서 가려 낸다 — 델타 둘에 걸친 경로를 가리려면
 //   이어 붙여야 한다(mask.ts safeCut)
-// - 서브에이전트 안(parent_tool_use_id 가 있는) 스트림은 본 답 버블에 섞이지 않게 버린다
-// - 서브에이전트 작업(task_started local_agent)은 SUBAGENT_STARTED, 그 끝 알림은 SUBAGENT_FINISHED·SUBAGENT_ERROR 로 — 이 런이 도는
-//   동안만이다(매퍼는 런마다 새로 만든다). 런이 끝난 뒤의 작업 상태는 tasks.update 로만 간다(백그라운드 작업 스펙 5.4)
+// - 서브에이전트는 `subagents.ts` — 여기서는 서브에이전트 안(parent_tool_use_id 가 있는) 스트림을 버린다. 서브에이전트 활동을 모르는
+//   서버에 붙었을 때만(legacySubagents) 시작·끝 줄을 여기서 낸다
 // - thinking 블록은 REASONING_MESSAGE_*(id 는 「API 메시지 id:thinking:블록 인덱스」)로 — 글은 답 글처럼 꼬리를 쥐었다
 //   가려 낸다. 빈 델타·signature_delta·redacted_thinking 은 내지 않는다(요약이 비면 START/END 만 간다)
 
@@ -24,7 +23,7 @@ export { ABORTED_STOP_REASON };
 export const TOOL_RESULT_MAX = 2000;
 const ERROR_MESSAGE_MAX = 2000;
 /** SUBAGENT_ERROR 의 글 — 알림 summary 는 서브에이전트의 마지막 글 전체라 앞만 싣는다 */
-const SUBAGENT_ERROR_MAX = 300;
+export const SUBAGENT_ERROR_MAX = 300;
 
 /** 그 프롬프트 턴의 result — 런 비용(costUsd)은 세션 누적값의 차이라 run.ts 가 계산한다 */
 export type RunnerRunFinalBody = {
@@ -94,7 +93,7 @@ type Loose = {
   modelUsage?: Record<string, { contextWindow?: number } | undefined>;
 };
 
-function toolResultText(content: unknown, mask: PathMasker): string {
+export function toolResultText(content: unknown, mask: PathMasker): string {
   if (typeof content === "string") return mask(content);
   if (!Array.isArray(content))
     return content === undefined || content === null ? "" : JSON.stringify(mask.value(content));
@@ -153,8 +152,17 @@ function finalOf(r: Loose, text: string, stopReason: string, last: LastCall = {}
 export function createStreamMapper(
   now: () => number,
   /** command — 명령 런(에이전트 명령 C13·C17). 모델 없이 끝난 result(num_turns 0)도 런의 끝이다 */
-  /** newId — SUBAGENT_* 의 subagentRunId(시험이 바꿔 끼운다) */
-  opts: { runId: string; mask?: PathMasker; command?: boolean; newId?: () => string },
+  /**
+   * legacySubagents — 서버가 기능 subagentEvents 를 알리지 않았다(서브에이전트 보기 스펙 S13). 그때는 이 런이 도는 동안의 SUBAGENT_* 를
+   * 여기서 내고 옛 서버가 읽는 label 도 싣는다. newId — 그 subagentRunId(시험이 바꿔 끼운다)
+   */
+  opts: {
+    runId: string;
+    mask?: PathMasker;
+    command?: boolean;
+    legacySubagents?: boolean;
+    newId?: () => string;
+  },
 ): { map(m: SdkMessage): MapItem[]; markInterrupted(stopReason?: string): void } {
   const { runId } = opts;
   const mask = opts.mask ?? NO_MASK;
@@ -319,14 +327,15 @@ export function createStreamMapper(
       if (subagents.has(x.task_id)) return [];
       const subagentRunId = newId();
       subagents.set(x.task_id, subagentRunId);
-      const label = x.subagent_type || x.description;
+      const name = mask(x.subagent_type || x.description || "subagent").slice(0, 200);
       return [
         {
           event: {
             type: "SUBAGENT_STARTED",
             runId,
             subagentRunId,
-            ...(label ? { label: mask(label).slice(0, 200) } : {}),
+            name,
+            label: name,
           },
         },
       ];
@@ -387,7 +396,7 @@ export function createStreamMapper(
         case "result":
           return mapResult(x);
         case "system":
-          return x.subtype === "task_started" || x.subtype === "task_notification" ? mapTask(x) : [];
+          return opts.legacySubagents ? mapTask(x) : [];
         default:
           // system/*(thinking_tokens·status·init…)·tool_progress·rate_limit_event 등은 버린다(스펙 4.3)
           return [];

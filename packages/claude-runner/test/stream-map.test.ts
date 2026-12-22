@@ -516,16 +516,27 @@ describe("createStreamMapper — 답 글의 호스트 경로 가림(리뷰 I4)",
 
 describe("createStreamMapper — 서브에이전트 작업(백그라운드 작업 스펙 5.4)", () => {
   const SUB = "0192f000-0000-7000-8000-0000000000aa";
-  const mapperWithIds = (mask?: PathMasker) => {
+  const mapperWithIds = (mask?: PathMasker, legacySubagents = true) => {
     let n = 0;
     return createStreamMapper(() => 1000, {
       runId: RUN,
       mask,
+      legacySubagents,
       newId: () => `${SUB.slice(0, -1)}${n++}`,
     });
   };
 
-  it("maps a local_agent task to SUBAGENT_STARTED/FINISHED", () => {
+  it("leaves subagents to subagents.ts by default", () => {
+    const m = mapperWithIds(undefined, false);
+    const out = [
+      script.agentStarted("a1", "toolu_task"),
+      script.subAssistant("toolu_task", [{ type: "text", text: "속" }]),
+      script.taskNotification("a1", "completed"),
+    ].flatMap((x) => m.map(x));
+    expect(out).toEqual([]);
+  });
+
+  it("maps a local_agent task to SUBAGENT_STARTED/FINISHED for a server without subagentEvents", () => {
     const m = mapperWithIds(createPathMasker(["/home/u/repo"]));
     const out = [
       script.taskStarted("a1", { task_type: "local_agent", subagent_type: "Explore", description: "찾기" }),
@@ -537,8 +548,20 @@ describe("createStreamMapper — 서브에이전트 작업(백그라운드 작�
       script.taskNotification("a9", "completed"), // 이 런에서 시작하지 않은 작업
     ].flatMap((x) => events(m.map(x)));
     expect(out).toEqual([
-      { type: "SUBAGENT_STARTED", runId: RUN, subagentRunId: `${SUB.slice(0, -1)}0`, label: "Explore" },
-      { type: "SUBAGENT_STARTED", runId: RUN, subagentRunId: `${SUB.slice(0, -1)}1`, label: "둘째" },
+      {
+        type: "SUBAGENT_STARTED",
+        runId: RUN,
+        subagentRunId: `${SUB.slice(0, -1)}0`,
+        name: "Explore",
+        label: "Explore",
+      },
+      {
+        type: "SUBAGENT_STARTED",
+        runId: RUN,
+        subagentRunId: `${SUB.slice(0, -1)}1`,
+        name: "둘째",
+        label: "둘째",
+      },
       { type: "SUBAGENT_FINISHED", runId: RUN, subagentRunId: `${SUB.slice(0, -1)}0` },
       {
         type: "SUBAGENT_ERROR",

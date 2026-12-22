@@ -4,6 +4,7 @@ import type { createPoster } from "../../post-tool";
 import type { RunSink } from "../../sink";
 import type { AlwaysAllowed } from "./approvals";
 import type { CanUseTool, SdkMessage, SdkQuery, SdkUserMessage } from "./sdk";
+import { createSubagentMapper } from "./subagents";
 import { createTaskTracker, type TaskNotice, type TaskTracker } from "./tasks";
 
 // 세션 프로세스(백그라운드 작업 스펙 5.2·5.3) — CLI 프로세스(query() 하나)와 그 입력·읽기를 쥔다. 런 하나의 시작·final·error 판정은
@@ -19,6 +20,9 @@ import { createTaskTracker, type TaskNotice, type TaskTracker } from "./tasks";
 
 /** 알림 뒤 CLI 가 턴을 열기를 기다리는 시간 — 실측은 약 10ms(ADR 5.11 시나리오 1). 넘으면 턴이 없는 것으로 보고 닫기를 다시 본다 */
 export const SELF_TURN_WAIT_MS = 10_000;
+
+/** 프로세스가 끝나 끝 알림을 받지 못한 서브에이전트의 SUBAGENT_ERROR */
+const PROCESS_EXITED = { message: "세션이 끝나 서브에이전트가 멈췄습니다", code: "process_exited" };
 
 // 훅 계약은 프로그램 공통(driver.ts) — 연결이 채운다
 export type { BackgroundHooks, FollowupRun } from "../../driver";
@@ -120,10 +124,13 @@ export function createSessionProcess(o: {
 }): SessionProcess {
   const bindingRef = { current: o.binding };
   let turnOpen = false;
+  const currentRunId = () => (turnOpen ? bindingRef.current.runId : undefined);
+  const subagents = createSubagentMapper({ now: o.now, mask: o.binding.sink.mask });
   const tracker = createTaskTracker({
     now: o.now,
     mask: o.binding.sink.mask,
-    currentRunId: () => (turnOpen ? bindingRef.current.runId : undefined),
+    currentRunId,
+    subagentOf: subagents.subagentOf,
   });
   let q: SdkQuery | undefined;
   let held = false;
@@ -411,6 +418,9 @@ export function createSessionProcess(o: {
     if (o.hooks) {
       const r = tracker.apply(m);
       for (const n of r.notifications) notices.set(n.taskId, n);
+      // 작업 목록이 subagentRunId 를 싣도록 목록을 내기 전에
+      if (o.hooks.subagentEventsEnabled())
+        for (const out of subagents.map(m, currentRunId())) o.hooks.subagentEvents(o.sessionKey, out);
       if (r.changed) o.hooks.tasksChanged(o.sessionKey, tracker.list());
     }
     if (current) current.push(m);
@@ -427,6 +437,10 @@ export function createSessionProcess(o: {
     dead = true;
     cancelClose();
     if (selfWaitTimer) clearTimeout(selfWaitTimer);
+    // 도는 런을 끝내기 전에 — 런이 final·error 를 내고 나면 그 런의 이벤트로 보낼 수 없다
+    const unfinished = subagents.closeAll(PROCESS_EXITED);
+    if (o.hooks?.subagentEventsEnabled())
+      for (const out of unfinished) o.hooks.subagentEvents(o.sessionKey, out);
     current?.end(failure);
     current = undefined;
     turnOpen = false;
