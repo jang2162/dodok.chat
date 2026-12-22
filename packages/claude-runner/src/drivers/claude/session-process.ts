@@ -130,7 +130,7 @@ export function createSessionProcess(o: {
     now: o.now,
     mask: o.binding.sink.mask,
     currentRunId,
-    subagentRunIdOf: subagents.subagentRunIdOfTask,
+    subagentOf: subagents.subagentOf,
   });
   let q: SdkQuery | undefined;
   let held = false;

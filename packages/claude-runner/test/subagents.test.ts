@@ -59,8 +59,8 @@ describe("createSubagentMapper — 서브에이전트 메시지를 소속 붙은
         ],
       },
     ]);
-    expect(m.subagentRunIdOfTask("t1")).toBe(S(1));
-    expect(m.subagentRunIdOfTask("b1")).toBeUndefined();
+    expect(m.subagentOf("t1")).toEqual({ subagentRunId: S(1), originRunId: R1 });
+    expect(m.subagentOf("b1")).toBeUndefined();
     // 같은 작업의 시작이 다시 와도 하나다
     expect(m.map(agentStarted("t1", "tu1"), R1)).toEqual([]);
   });
@@ -226,7 +226,7 @@ describe("createSubagentMapper — 서브에이전트 메시지를 소속 붙은
     // 끝난 뒤의 안 메시지·두 번째 알림은 버린다
     expect(events(subAssistant("tu1", [{ type: "text", text: "늦음" }]))).toEqual([]);
     expect(events(script.taskNotification("t1", "completed"))).toEqual([]);
-    expect(m.subagentRunIdOfTask("t1")).toBeUndefined();
+    expect(m.subagentOf("t1")).toBeUndefined();
   });
 
   it("상한 — 표지 한 번 뒤 안 이벤트는 멈추고, 중첩 시작과 끝은 나간다. 저장되는 수는 상한 안이다", () => {
@@ -316,6 +316,6 @@ describe("createSubagentMapper — 서브에이전트 메시지를 소속 붙은
     for (const e of out.flatMap((o) => o.events)) expect(RunEventBodySchema.safeParse(e).success).toBe(true);
     expect(m.closeAll({ message: "끝났습니다", code: "process_exited" })).toEqual([]);
     expect(m.map(subAssistant("tu2", [{ type: "text", text: "뒤" }]), R1)).toEqual([]);
-    expect(m.subagentRunIdOfTask("t2")).toBeUndefined();
+    expect(m.subagentOf("t2")).toBeUndefined();
   });
 });

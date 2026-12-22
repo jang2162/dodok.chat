@@ -60,13 +60,14 @@ describe("createTaskTracker — SDK 작업 메시지를 작업 목록으로(백�
     expect(t.apply(script.taskNotification("w1", "completed", { ambient: true })).notifications).toEqual([]);
   });
 
-  it("carries the subagent run id of a background subagent", () => {
+  it("carries the subagent run id and its origin run — the notice keeps the run that was going", () => {
     const SUB = "0192f000-0000-7000-8000-0000000000aa";
     const t = createTaskTracker({
       now: () => 0,
       mask: createPathMasker([]),
-      currentRunId: () => RUN_A,
-      subagentRunIdOf: (id) => (id === "a1" ? SUB : undefined),
+      currentRunId: () => RUN_B,
+      // 중첩 — RUN_B 가 도는 동안 떴지만 부모는 RUN_A 의 것
+      subagentOf: (id) => (id === "a1" ? { subagentRunId: SUB, originRunId: RUN_A } : undefined),
     });
     t.apply(script.agentStarted("a1", "tu1", { is_backgrounded: true }));
     t.apply(
@@ -75,9 +76,14 @@ describe("createTaskTracker — SDK 작업 메시지를 작업 목록으로(백�
         { task_id: "b1", task_type: "local_bash", description: "pnpm dev" },
       ]),
     );
-    expect(t.list()).toMatchObject([{ taskId: "a1", subagentRunId: SUB }, { taskId: "b1" }]);
+    expect(t.list()).toMatchObject([
+      { taskId: "a1", subagentRunId: SUB, originRunId: RUN_A },
+      { taskId: "b1", originRunId: RUN_B },
+    ]);
     expect(t.list()[1]).not.toHaveProperty("subagentRunId");
     for (const task of t.list()) expect(BackgroundTask.safeParse(task).success).toBe(true);
+    // 추가 응답을 청할 실행은 그대로 — 바꾸면 추가 응답이 붙는 실행이 달라진다
+    expect(t.apply(script.taskNotification("a1")).notifications).toMatchObject([{ originRunId: RUN_B }]);
   });
 
   it("ignores foreground bash", () => {

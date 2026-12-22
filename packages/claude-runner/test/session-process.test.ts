@@ -1228,4 +1228,33 @@ describe("세션 프로세스 — 서브에이전트 활동을 훅으로(서브�
     expect(run.emitted.at(-1)).toMatchObject({ kind: "error" });
     expect(endsAtError).toBe(1);
   });
+
+  it("다음 런이 도는 동안 띄운 중첩 작업 — 목록의 원래 실행이 이벤트의 실행과 같다", async () => {
+    const fake = createFakeSdk();
+    const { start, hooks, driver } = runner(fake);
+    fake.script(
+      ...running,
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      { waitInput: true },
+      script.init(),
+      script.subAssistant("tu1", [{ type: "tool_use", id: "tu2", name: "Agent", input: {} }]),
+      // 목록이 시작보다 먼저 온다 — 그때는 아직 부모를 모른다
+      script.tasksChanged([...background, { task_id: "a2", task_type: "local_agent", description: "속" }]),
+      script.agentStarted("a2", "tu2", { is_backgrounded: true, spawn_depth: 2 }),
+      ...script.textTurn("msg_2", ["둘째 답"]),
+      { waitInput: true },
+    );
+    await start(runSpec()).done;
+    await start(spec2()).done;
+    const [, nested] = hooks.subagentLog.flatMap(([, o]) =>
+      o.events.flatMap((e) => (e.type === "SUBAGENT_STARTED" ? [e] : [])),
+    );
+    expect(nested).toMatchObject({ runId: RUN_1, parentToolCallId: "tu2" });
+    expect(hooks.tasksLog.at(-1)![1]).toMatchObject([
+      { taskId: "a1", originRunId: RUN_1 },
+      { taskId: "a2", originRunId: RUN_1, subagentRunId: nested!.subagentRunId },
+    ]);
+    driver.background?.release(key);
+    await until(() => fake.calls[0]!.finished);
+  });
 });

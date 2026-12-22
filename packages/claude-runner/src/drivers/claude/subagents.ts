@@ -20,11 +20,13 @@ import { SUBAGENT_ERROR_MAX, TOOL_RESULT_MAX, toolResultText } from "./stream-ma
 const TEXT_MAX = 200;
 
 export type { SubagentOut };
+/** 이벤트에 실린 그 서브에이전트의 id 와 실행 */
+export type SubagentRef = { subagentRunId: string; originRunId: string };
 export type SubagentMapper = {
   /** 세션 프로세스의 모든 SDK 메시지 — 서브에이전트와 무관하면 [] */
   map(m: SdkMessage, currentRunId: string | undefined): SubagentOut[];
   /** BackgroundTask 에 실을 값 — 도는 서브에이전트만 */
-  subagentRunIdOfTask(taskId: string): string | undefined;
+  subagentOf(taskId: string): SubagentRef | undefined;
   /** 도는 서브에이전트를 모두 SUBAGENT_ERROR 로 닫고 비운다 — 프로세스가 끝나면 CLI 는 끝 알림을 내지 않는다(ADR 0007 5.11 질문 5) */
   closeAll(reason: { message: string; code: string }): SubagentOut[];
 };
@@ -227,7 +229,10 @@ export function createSubagentMapper(o: {
       const s = byToolUse.get(x.parent_tool_use_id);
       return s ? inner(s, x) : [];
     },
-    subagentRunIdOfTask: (taskId) => byTask.get(taskId)?.id,
+    subagentOf(taskId) {
+      const s = byTask.get(taskId);
+      return s && { subagentRunId: s.id, originRunId: s.originRunId };
+    },
     closeAll({ message, code }) {
       const out = [...byTask.values()].map(({ id, originRunId }): SubagentOut => ({
         originRunId,
