@@ -14,7 +14,7 @@ import {
 } from "@/features/messages/timeline";
 import { TIMELINE_FIRST_PAGE } from "@/features/messages/useTimeline";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
-import { createRunReplay } from "./runReplay";
+import { catchUpAllWatched, createRunReplay, forgetRunText } from "./runReplay";
 import {
   dropChannelCaches,
   getChannelSeq,
@@ -72,6 +72,34 @@ export function createSubscriptions(deps: { socket: WireSocket; queryClient: Que
   // 채널 커서는 관찰자가 없는 동안에도 남아야 한다 — 기본 gcTime(5분) 뒤 빠지면 다음 입장이 처음 구독처럼 캐시를 모두 다시 받는다
   qc.setQueryDefaults(["channelSeq"], { gcTime: Number.POSITIVE_INFINITY });
 
+  /** 지워진 것을 이미 아는 메시지 */
+  const knownDeleted = new Set<string>();
+  /**
+   * 그 가운데 이번 구독에서 글을 걷은 것 — 받은 목록에 거듭 나와도 한 번만 걷는다. 다시 구독하면 비운다: REST 로 지움을 먼저 안 뒤
+   * 소켓에 남아 있던 옛 글이 더 오고, 실시간 지움은 닿기 전에 끊겼을 수 있다
+   */
+  const forgotten = new Set<string>();
+
+  /**
+   * 지워진 에이전트 답 — 그 런의 글을 걷는다. 실시간 `message.updated` 는 늘 이리 온다: REST 가 지움을 먼저 알렸어도 그 사이 소켓에
+   * 남아 있던 지우기 전 글이 뒤따라 왔을 수 있다
+   */
+  function forgetAnswer({ id, runId, deletedAt }: Message): void {
+    if (deletedAt === undefined || runId === undefined) return;
+    const fresh = !knownDeleted.has(id);
+    knownDeleted.add(id);
+    forgotten.add(id);
+    forgetRunText(qc, runReplay, runId, fresh);
+  }
+
+  /**
+   * 받은 목록(재동기화 응답, 다시 받은 타임라인·스레드)에서 새로 지워진 답을 찾는다 — 이 탭이 끊겼거나 룸에 없던 사이의 지움은 이벤트로
+   * 오지 않는다. 처음 본 메시지도 센다: 그 사이 올라왔다 지워진 답의 런을 이 탭이 스트리밍으로 봤을 수 있다
+   */
+  function forgetDeleted(messages: readonly Message[]): void {
+    for (const m of messages) if (!forgotten.has(m.id)) forgetAnswer(m);
+  }
+
   /**
    * 구독을 보내기 **전에** 아는 승인 id. 서버는 룸에 먼저 들어간 뒤 스냅샷을 읽으므로 ack 을 기다리는 사이에
    * 새 `approval.requested` 가 닿을 수 있다 — 그것까지 ack 스냅샷으로 지우면 카드가 조용히 사라진다
@@ -88,6 +116,8 @@ export function createSubscriptions(deps: { socket: WireSocket; queryClient: Que
     // 서브세션의 열기·닫기·상태는 이 채널의 룸으로만 온다 — 다른 채널에 있거나 끊긴 사이 놓친 것을 메운다. 룸에 들어간 뒤(ack)라야
     // 받은 값과 그 뒤 이벤트 사이에 틈이 없다 — ack 때 아직 받는 중인 목록은 룸에 들기 전에 읽은 것일 수 있어 버리고 새로 받는다
     refetchLatest(qc, { queryKey: subsessionKeys.channel(channelId) });
+    // 열린 활동 카드·서브에이전트 패널도 같다 — 그 REST 는 구독과 따로 가서 룸에 들기 전에 읽었을 수 있다
+    void catchUpAllWatched(qc);
     // ack 의 미해결 목록이 그 채널의 정본이다 — 끊긴 동안 놓친 확정이 미해결 카드로 남지 않게(브라우저 검증 D8).
     // 다만 정본으로 삼는 범위는 구독 전에 알던 것까지다(`known`)
     useApprovalStore.getState().syncPending(channelId, res.pendingApprovals, known);
@@ -185,6 +215,9 @@ export function createSubscriptions(deps: { socket: WireSocket; queryClient: Que
     if (seen === undefined) return fresh(channelId);
     const known = knownApprovals(channelId);
     const res = await emitAck(socket, "channel.subscribe", { channelId, lastSeq: seen });
+    forgotten.clear();
+    // 연 적 없는 스레드의 답글처럼 캐시에 들지 않는 것도 있다 — 나누기 전에 본다
+    forgetDeleted([...res.messages, ...(res.threadRoots ?? [])]);
     if (res.hasMore) {
       dropChannelCaches(qc, channelId);
       setChannelSeq(qc, channelId, Math.max(seen, res.latestSeq));
@@ -217,6 +250,8 @@ export function createSubscriptions(deps: { socket: WireSocket; queryClient: Que
     async resubscribeAll(): Promise<void> {
       if (current) await catchUp(current);
     },
+    forgetAnswer,
+    forgetDeleted,
     active: (): string | undefined => current,
     runReplay,
   };

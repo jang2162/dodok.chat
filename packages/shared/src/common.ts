@@ -53,3 +53,7 @@ export type Ack<T> = (res: Result<T>) => void;
 /** 핸드셰이크 협상용. wire와 bridge 각각 독립적으로 올린다. */
 export const WIRE_PROTOCOL = 1 as const;
 export const BRIDGE_PROTOCOL = 1 as const;
+
+/** 웹이 wire 핸드셰이크 `auth.features` 에 싣는 값. subagentAttribution — 소속 칸(subagentRunId)이 붙은 런 이벤트를 안다 */
+export const WIRE_CLIENT_FEATURES = ["subagentAttribution"] as const;
+export type WireClientFeature = (typeof WIRE_CLIENT_FEATURES)[number];

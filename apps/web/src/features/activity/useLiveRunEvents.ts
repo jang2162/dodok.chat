@@ -1,7 +1,16 @@
 import type { RunEvent, ServerToClientEvents } from "@dodok/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { onTextForgotten } from "@/realtime/runReplay";
 import { useWire } from "@/realtime/WireProvider";
-import { isTimelineEvent, mergeRunEvents } from "./timeline";
+import {
+  isTimelineEvent,
+  keepTimelineEvents,
+  mergeRunEvents,
+  type OwnedEvents,
+  reuseRows,
+  splitByOwner,
+  withoutText,
+} from "./timeline";
 
 const NONE: readonly RunEvent[] = [];
 
@@ -10,7 +19,8 @@ const NONE: readonly RunEvent[] = [];
  * 합치면 겹친 seq 는 한 번만 남는다 — 그래서 REST 응답을 기다리는 동안 온 이벤트도 잃지 않는다.
  *
  * 런 스토어(`runStore`)는 텍스트와 마지막 seq 만 들고 있어 타임라인 행을 만들 수 없다. 소켓에서 곧바로 받는다 —
- * 이벤트마다 REST 를 다시 부르면 델타 한 줄에 한 번씩 부르게 된다
+ * 이벤트마다 REST 를 다시 부르면 델타 한 줄에 한 번씩 부르게 된다. 끝난 런에서도 듣는다 — 백그라운드 서브에이전트의 활동은
+ * `run.state` 없이 이어 온다. 그 런의 답이 지워지면 모아 둔 글을 걷는다(`forgetRunText` — REST 쪽도 거기서 다시 받는다)
  */
 export function useLiveRunEvents(runId: string | undefined): readonly RunEvent[] {
   const { socket } = useWire();
@@ -28,10 +38,36 @@ export function useLiveRunEvents(runId: string | undefined): readonly RunEvent[]
       );
     };
     socket.on("run.event", onEvent);
+    const offForgotten = onTextForgotten(runId, () =>
+      setBuffer((prev) => (prev.runId === runId ? { runId, events: withoutText(prev.events) } : prev)),
+    );
     return () => {
       socket.off("run.event", onEvent);
+      offForgotten();
     };
   }, [socket, runId]);
 
   return buffer.runId === runId ? buffer.events : NONE;
+}
+
+/** REST 로 받은 기록(`useRunEvents`)에 실시간을 이은 것과, 그것을 주인마다 나눈 것 — 새 이벤트가 없는 주인의 목록은 참조가 그대로다 */
+export function useOwnedRunEvents(
+  runId: string,
+  recorded: readonly RunEvent[] | undefined,
+): { events: readonly RunEvent[]; owned: OwnedEvents } {
+  const live = useLiveRunEvents(runId);
+  const base = useMemo(() => keepTimelineEvents(recorded ?? NONE), [recorded]);
+  const events = useMemo(() => mergeRunEvents(base, live), [base, live]);
+  const prev = useRef<OwnedEvents>(undefined);
+  const owned = useMemo(() => splitByOwner(events, prev.current), [events]);
+  prev.current = owned;
+  return { events, owned };
+}
+
+/** 앞에 그린 행과 같은 것은 그 객체를 다시 쓴다(`reuseRows`) */
+export function useReusedRows<R extends { key: string }>(rows: readonly R[]): readonly R[] {
+  const prev = useRef<readonly R[]>([]);
+  const reused = useMemo(() => reuseRows(prev.current, rows), [rows]);
+  prev.current = reused;
+  return reused;
 }

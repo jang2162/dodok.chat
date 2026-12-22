@@ -7,6 +7,7 @@ import { createRunSink } from "../src/sink";
 import { createFakeBridge, type FakeBridge } from "./helpers/fake-bridge";
 import { createFakeSdk, type FakeSdk, type ScriptStep, script } from "./helpers/fake-query";
 import type { SdkMessage, SdkQuery } from "../src/drivers/claude/sdk";
+import type { SubagentOut } from "../src/drivers/claude/subagents";
 import { AGENT, runSpec } from "./helpers/fixtures";
 
 const RUN_1 = "0192f000-0000-7000-8000-00000000a001";
@@ -21,6 +22,7 @@ type Emitted =
 type Hooks = BackgroundHooks & {
   heldLog: Array<[string, boolean]>;
   tasksLog: Array<[string, BackgroundTask[]]>;
+  subagentLog: Array<[string, SubagentOut]>;
   followups: RunnerFollowupRequest[];
   /** 추가 응답 런마다 낸 것 */
   followupRuns: Map<
@@ -34,18 +36,22 @@ type Hooks = BackgroundHooks & {
 function hooksSpy(followup?: BackgroundHooks["requestFollowup"]): Hooks {
   const heldLog: Array<[string, boolean]> = [];
   const tasksLog: Array<[string, BackgroundTask[]]> = [];
+  const subagentLog: Hooks["subagentLog"] = [];
   const followups: RunnerFollowupRequest[] = [];
   const followupRuns: Hooks["followupRuns"] = new Map();
   const order: Hooks["order"] = [];
   return {
     heldLog,
     tasksLog,
+    subagentLog,
     followups,
     followupRuns,
     order,
     held: (key, holding) => void heldLog.push([key, holding]),
     canHold: () => true,
     tasksChanged: (key, tasks) => void tasksLog.push([key, tasks]),
+    subagentEventsEnabled: () => true,
+    subagentEvents: (key, out) => void subagentLog.push([key, out]),
     requestFollowup: async (req) => {
       followups.push(req);
       return followup ? followup(req) : { ok: false, reason: "unknown" };
@@ -1096,5 +1102,166 @@ describe("세션 프로세스 — 스스로 연 턴·한 번에 한 턴·끄기(
     expect(finals(hooks.followupRuns.get(FOLLOW_2)!.emitted)).toMatchObject([
       { final: { text: "둘 다 끝" } },
     ]);
+  });
+});
+
+describe("세션 프로세스 — 서브에이전트 활동을 훅으로(서브에이전트 보기 스펙 5.2)", () => {
+  const key = runSpec().start.deliver.sessionKey;
+  const background = [{ task_id: "a1", task_type: "local_agent", description: "찾기" }];
+  const text = (t: string) => script.subAssistant("tu1", [{ type: "text", text: t }]);
+  const texts = (log: Hooks["subagentLog"]) =>
+    log.flatMap(([, o]) =>
+      o.events.flatMap((e) => (e.type === "TEXT_MESSAGE_CONTENT" ? [[o.originRunId, e.delta]] : [])),
+    );
+
+  it("턴 안·턴이 끝난 뒤·다음 런이 도는 동안 모두 띄운 런의 것으로 부른다", async () => {
+    const fake = createFakeSdk();
+    const { start, hooks, driver } = runner(fake);
+    fake.script(
+      script.init(),
+      script.tasksChanged(background),
+      script.agentStarted("a1", "tu1", { is_backgrounded: true }),
+      text("턴 안"),
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      { sleep: 10 },
+      text("턴 뒤"),
+      { waitInput: true },
+      script.init(),
+      text("다음 런 중"),
+      ...script.textTurn("msg_2", ["둘째 답"]),
+      { waitInput: true },
+    );
+    const first = start(runSpec());
+    await first.done;
+    await until(() => texts(hooks.subagentLog).length === 2);
+    const second = start(spec2());
+    await second.done;
+    expect(texts(hooks.subagentLog)).toEqual([
+      [RUN_1, "턴 안"],
+      [RUN_1, "턴 뒤"],
+      [RUN_1, "다음 런 중"],
+    ]);
+    expect(new Set(hooks.subagentLog.map(([k]) => k))).toEqual(new Set([key]));
+    // 런의 sink 로는 서브에이전트 이벤트가 나가지 않는다
+    for (const run of [first, second])
+      expect(JSON.stringify(run.emitted)).not.toMatch(/SUBAGENT_|subagentRunId/);
+    // 작업 목록이 같은 id 를 싣는다 — changed 가 started 보다 먼저 와도
+    const started = hooks.subagentLog[0]![1].events[0] as { subagentRunId: string };
+    expect(hooks.tasksLog.at(-1)).toMatchObject([
+      key,
+      [{ taskId: "a1", subagentRunId: started.subagentRunId }],
+    ]);
+    expect(fake.calls[0]!.options.forwardSubagentText).toBe(true);
+    driver.background?.release(key);
+    await until(() => fake.calls[0]!.finished);
+  });
+
+  it("기능이 꺼졌으면 부르지 않고, 지금처럼 시작·끝 줄만 런의 이벤트로 낸다", async () => {
+    const fake = createFakeSdk();
+    const hooks = { ...hooksSpy(), subagentEventsEnabled: () => false };
+    const { start } = runner(fake, hooks);
+    fake.script(
+      script.init(),
+      script.agentStarted("a1", "tu1"),
+      text("속"),
+      script.taskNotification("a1", "completed"),
+      ...script.textTurn("msg_1", ["답"]),
+    );
+    const run = start(runSpec());
+    await run.done;
+    expect(hooks.subagentLog).toEqual([]);
+    const events = run.emitted.flatMap((e) => (e.kind === "event" ? [e.event] : []));
+    expect(events.filter((e) => e.type.startsWith("SUBAGENT_"))).toMatchObject([
+      { type: "SUBAGENT_STARTED", name: "Explore", label: "Explore" },
+      { type: "SUBAGENT_FINISHED" },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("속");
+    expect(fake.calls[0]!.options).not.toHaveProperty("forwardSubagentText");
+  });
+
+  const running = [
+    script.init(),
+    script.tasksChanged(background),
+    script.agentStarted("a1", "tu1", { is_backgrounded: true }),
+  ];
+  const ends = (log: Hooks["subagentLog"]) =>
+    log.flatMap(([, o]) =>
+      o.events.filter((e) => e.type === "SUBAGENT_ERROR" || e.type === "SUBAGENT_FINISHED"),
+    );
+  const exited = {
+    type: "SUBAGENT_ERROR",
+    runId: RUN_1,
+    message: "세션이 끝나 서브에이전트가 멈췄습니다",
+    code: "process_exited",
+  };
+
+  it.each<[string, ScriptStep[], boolean]>([
+    ["놓기", [{ waitInput: true }], true],
+    ["놓았는데 유예 뒤 강제로 닫기", [{ hang: true }], true],
+    ["붙든 CLI 가 스스로 끝남", [{ sleep: 10 }, { exit: true }], false],
+    ["붙든 CLI 가 오류로 끝남", [{ sleep: 10 }, { throw: new Error("exit 1") }], false],
+  ])("프로세스가 끝나면 열린 서브에이전트를 닫는다 — %s", async (_name, tail, release) => {
+    const fake = createFakeSdk();
+    const { start, hooks, driver } = runner(fake);
+    fake.script(...running, ...script.textTurn("msg_1", ["띄웠어요"]), ...tail);
+    await start(runSpec()).done;
+    if (release) driver.background?.release(key);
+    await until(() => ends(hooks.subagentLog).length > 0);
+    await until(() => hooks.heldLog.at(-1)?.[1] === false);
+    const { subagentRunId } = hooks.subagentLog[0]![1].events[0] as { subagentRunId: string };
+    expect(ends(hooks.subagentLog)).toEqual([{ ...exited, subagentRunId }]);
+    expect(hooks.subagentLog.at(-1)).toMatchObject([key, { originRunId: RUN_1 }]);
+  });
+
+  it("도는 턴 중에 CLI 가 끝나면 그 런의 오류보다 먼저 닫는다 — 끝난 런이면 run.event 로 갈 수 없다", async () => {
+    const fake = createFakeSdk();
+    const { start, hooks } = runner(fake);
+    fake.script(...running, { throw: new Error("exit 1") });
+    let endsAtError: number | undefined;
+    const run = start(runSpec());
+    const push = run.emitted.push.bind(run.emitted);
+    run.emitted.push = (...items) => {
+      if (items.some((x) => x.kind === "error")) endsAtError = ends(hooks.subagentLog).length;
+      return push(...items);
+    };
+    await run.done;
+    expect(run.emitted.at(-1)).toMatchObject({ kind: "error" });
+    expect(endsAtError).toBe(1);
+  });
+
+  it("다음 런이 도는 동안 띄운 중첩 작업 — 목록의 원래 실행이 이벤트의 실행과 같다", async () => {
+    const fake = createFakeSdk();
+    const { start, hooks, driver } = runner(fake);
+    fake.script(
+      ...running,
+      ...script.textTurn("msg_1", ["띄웠어요"]),
+      { waitInput: true },
+      script.init(),
+      script.subAssistant("tu1", [{ type: "tool_use", id: "tu2", name: "Agent", input: {} }]),
+      // 목록이 시작보다 먼저 온다 — 그때는 아직 부모를 모른다
+      script.tasksChanged([...background, { task_id: "a2", task_type: "local_agent", description: "속" }]),
+      script.agentStarted("a2", "tu2", { is_backgrounded: true, spawn_depth: 2 }),
+      ...script.textTurn("msg_2", ["둘째 답"]),
+      { waitInput: true },
+    );
+    await start(runSpec()).done;
+    await start(spec2()).done;
+    const [, nested] = hooks.subagentLog.flatMap(([, o]) =>
+      o.events.flatMap((e) => (e.type === "SUBAGENT_STARTED" ? [e] : [])),
+    );
+    expect(nested).toMatchObject({ runId: RUN_1, parentToolCallId: "tu2" });
+    const tasks = hooks.tasksLog.at(-1)![1];
+    expect(tasks).toMatchObject([
+      { taskId: "a1", originRunId: RUN_1 },
+      {
+        taskId: "a2",
+        originRunId: RUN_1,
+        subagentRunId: nested!.subagentRunId,
+        parentSubagentRunId: tasks[0]!.subagentRunId,
+      },
+    ]);
+    expect(tasks[0]).not.toHaveProperty("parentSubagentRunId");
+    driver.background?.release(key);
+    await until(() => fake.calls[0]!.finished);
   });
 });

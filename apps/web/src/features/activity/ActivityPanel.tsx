@@ -1,4 +1,4 @@
-import { useParams } from "@tanstack/react-router";
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "@/lib/utils";
@@ -106,6 +106,36 @@ function ActivityBody({ channelId }: { channelId: string }) {
   );
 
   /**
+   * `?run=` — 알약의 셸 줄·서브에이전트 패널의 「띄운 실행 보기」. 그 카드를 펼쳐 보이고, 같은 줄을 다시 눌러도 듣게 주소에서 지운다.
+   * 목록(최근 50) 밖의 런이면 카드가 없다 — 그 작업은 맨 위 묶음에 있다
+   */
+  const { conversationId } = useParams({ strict: false }) as { conversationId: string };
+  const { run: target } = useSearch({ strict: false }) as { run?: string };
+  const navigate = useNavigate();
+  const body = useRef<HTMLDivElement>(null);
+  const [reveal, setReveal] = useState<string>();
+  const targetKnown = target !== undefined && runs.some((r) => r.id === target);
+  useEffect(() => {
+    if (target === undefined || (!targetKnown && rest.isPending)) return;
+    setFilter("all");
+    if (targetKnown) {
+      setToggled((prev) => new Map(prev).set(target, true));
+      setReveal(target);
+    }
+    void navigate({
+      to: "/c/$channelId/s/$conversationId/activity",
+      params: { channelId, conversationId },
+      search: {},
+      replace: true,
+    });
+  }, [target, targetKnown, rest.isPending, navigate, channelId, conversationId]);
+  useEffect(() => {
+    if (reveal === undefined) return;
+    body.current?.querySelector(`[data-run-id="${CSS.escape(reveal)}"]`)?.scrollIntoView({ block: "start" });
+    setReveal(undefined);
+  }, [reveal]);
+
+  /**
    * 승인은 채널 것을 본다 — 펼친 런으로 거르지 않는다. 옛 런 카드를 들여다보는 동안에도 답해야 할 카드는 맨 위에 남는다.
    * 메시지 흐름의 카드와 **같은 스토어**라 잠금·확정 표시가 함께 움직인다(설계 5.3)
    */
@@ -126,7 +156,7 @@ function ActivityBody({ channelId }: { channelId: string }) {
   const approvalOf = useCallback((approvalId: string) => approvals?.[approvalId]?.approval, [approvals]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div ref={body} className="flex min-h-0 flex-1 flex-col">
       {/* 승인 카드는 패널 맨 위에 고정(설계 5.3) */}
       {cardId && <ApprovalCard approvalId={cardId} channelId={channelId} />}
       {rest.isError && (

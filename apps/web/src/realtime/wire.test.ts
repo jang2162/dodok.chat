@@ -1,4 +1,4 @@
-import { WIRE_PROTOCOL } from "@dodok/shared";
+import { WIRE_CLIENT_FEATURES, WIRE_PROTOCOL } from "@dodok/shared";
 import { WebSocket as WebSocketTransport } from "socket.io-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeSocket } from "../../test/fakeSocket";
@@ -65,11 +65,13 @@ describe("emitAck", () => {
 });
 
 describe("createWireSocket", () => {
-  it("자동 연결하지 않고, websocket 전송만 쓰며, auth 에는 토큰 없이 프로토콜만 싣는다", () => {
+  it("자동 연결하지 않고, websocket 전송만 쓰며, auth 에는 토큰 없이 프로토콜과 아는 기능만 싣는다", () => {
     const socket = createWireSocket();
     expect(socket.connected).toBe(false);
     expect(socket.active).toBe(false);
-    expect(socket.auth).toEqual({ protocol: WIRE_PROTOCOL });
+    expect(socket.auth).toEqual({ protocol: WIRE_PROTOCOL, features: [...WIRE_CLIENT_FEATURES] });
+    // 이 값이 없으면 서버가 서브에이전트 안의 활동을 보내지 않는다
+    expect(socket.auth).toMatchObject({ features: ["subagentAttribution"] });
     expect(socket.auth).not.toHaveProperty("token");
     // polling 핸드셰이크 GET 에는 Origin 이 없어 쿠키 인증이 거부된다 — websocket 만(web-t0 보고)
     expect(socket.io.opts).toMatchObject({

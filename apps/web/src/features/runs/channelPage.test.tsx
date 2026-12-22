@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
@@ -7,7 +7,7 @@ import { emptyTimeline } from "@/features/messages/timeline";
 import { useWireStatus } from "@/realtime/wire";
 import { stubEditorDom } from "../../../test/domStubs";
 import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
-import { CH, msg, RUN, runState, textDelta } from "../../../test/fixtures";
+import { CH, msg, RUN, runEvent, runState, textDelta, uid } from "../../../test/fixtures";
 import { stubScrollLayout } from "../../../test/scrollLayout";
 import { ME, json, renderRoute, shellGet } from "../../../test/shellApi";
 import { useRunStore } from "./runStore";
@@ -61,4 +61,26 @@ it("채널 화면: 진행 중인 런이 목록 끝에 버블로 뜨고, 중지�
   expect(rows.at(-1)).toContain("답하는 중");
   await userEvent.click(screen.getByRole("button", { name: "실행 중지" }));
   expect(fake.sentOf("run.abort")).toEqual([{ runId: RUN }]);
+});
+
+it("버블의 「서브에이전트 시작됨」 줄로 연 패널을 닫으면 초점이 그 줄로 돌아간다", async () => {
+  const qc = createQueryClient(() => {});
+  qc.setQueryData(qk.timeline(CH, CH), {
+    ...emptyTimeline(),
+    items: [msg(1, { bodyMd: "질문" })],
+    lastSeq: 1,
+  });
+  act(() => {
+    useRunStore.getState().applyState(runState({ status: "tool" }));
+    useRunStore
+      .getState()
+      .applyEvent(runEvent({ type: "SUBAGENT_STARTED", seq: 1, subagentRunId: uid(401), name: "Explore" }));
+  });
+  const { router } = renderRoute(`/c/${CH}/s/${CH}`, qc);
+  const line = await screen.findByRole("link", { name: "서브에이전트 시작됨 · Explore" });
+  await userEvent.click(line);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/sa/${RUN}/${uid(401)}`));
+  await userEvent.click(await screen.findByRole("link", { name: "서브에이전트 닫기" }));
+  await waitFor(() => expect(screen.queryByTestId("page-channel-panel")).toBeNull());
+  expect(line).toHaveFocus();
 });

@@ -482,6 +482,21 @@ export const script = {
       is_backgrounded: true,
       ...extra,
     }),
+  // 서브에이전트(ADR 0007 5.11 질문 4) — 안 메시지는 parent_tool_use_id 를 단 assistant·user 로 블록마다 온다
+  agentStarted: (task_id: string, tool_use_id: string, extra: Record<string, unknown> = {}) =>
+    script.taskStarted(task_id, {
+      tool_use_id,
+      task_type: "local_agent",
+      subagent_type: "Explore",
+      description: "찾기",
+      is_backgrounded: false,
+      spawn_depth: 1,
+      ...extra,
+    }),
+  subAssistant: (parent: string, content: Array<Record<string, unknown>>, id = "msg_sub") =>
+    sdkMsg({ type: "assistant", parent_tool_use_id: parent, message: { id, role: "assistant", content } }),
+  subToolResult: (parent: string, toolUseId: string, content: unknown): SdkMessage =>
+    ({ ...script.toolResult(toolUseId, content), parent_tool_use_id: parent }) as SdkMessage,
   taskProgress: (task_id: string, extra: Record<string, unknown> = {}) =>
     sdkMsg({
       type: "system",

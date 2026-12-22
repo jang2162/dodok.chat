@@ -55,6 +55,19 @@ describe("run reducers", () => {
     v = reduceEvent(v, ev({ type: "STATE_SNAPSHOT", seq: 4, snapshot: state() })) ?? v;
     expect(v).toMatchObject({ text: "전체", lastEventSeq: 4 });
   });
+  it("서브에이전트의 글은 본 답에 섞이지 않는다 — 실시간·재생 모두 seq 만 올린다", () => {
+    const inner = ev({
+      type: "TEXT_MESSAGE_CONTENT",
+      seq: 3,
+      messageId: "s",
+      subagentRunId: id(401),
+      delta: "속글",
+    });
+    let v = reduceState(undefined, state(), 0);
+    for (const e of [text(2, "답"), inner, text(4, "이다")]) v = reduceEvent(v, e) ?? v;
+    expect(v).toMatchObject({ text: "답이다", lastEventSeq: 4 });
+    expect(reduceReplay(state(), [text(2, "답"), inner], 0)).toMatchObject({ text: "답", lastEventSeq: 3 });
+  });
   it("모르는 런의 이벤트는 버린다(입장 때 activeRuns 재생이 채운다)", () => {
     expect(reduceEvent(undefined, text(2, "x"))).toBeUndefined();
   });
@@ -281,6 +294,19 @@ describe("활동 기록(응답 안의 활동)", () => {
     expect(useRunStore.getState().activity[R1]).toMatchObject({ fromStart: true, complete: true });
   });
 
+  it("지웠다 다시 들인 런에 같은 이벤트가 또 와도 활동은 한 번만 남는다", () => {
+    const s = useRunStore.getState();
+    const tool = (seq: number) =>
+      ev({ type: "TOOL_CALL_START", seq, toolCallId: `t${seq}`, toolCallName: "Read" });
+    s.applyState(state());
+    s.applyEvent(tool(1));
+    s.applyEvent(tool(2));
+    s.remove(R1);
+    s.applyState(state());
+    for (const seq of [1, 2, 3]) s.applyEvent(tool(seq));
+    expect(useRunStore.getState().activity[R1]?.events.map((e) => e.seq)).toEqual([1, 2, 3]);
+  });
+
   it("런을 지워도 활동 기록은 남는다 — 최근 ACTIVITY_KEEP 개까지", () => {
     const s = useRunStore.getState();
     const ids = Array.from({ length: ACTIVITY_KEEP + 2 }, (_, i) => id(1000 + i));
@@ -314,6 +340,21 @@ describe("지운 글의 런 본문 걷기(메시지 수정·삭제 — 서버 �
       "REASONING_MESSAGE_END",
       "TOOL_CALL_START",
     ]);
+  });
+
+  it("forgetText 는 서브에이전트의 글·생각도 빼고 오류 문구를 비운다", () => {
+    const s = useRunStore.getState();
+    const sub = { subagentRunId: id(401) };
+    s.applyState(state({ status: "queued" }));
+    s.applyEvent(ev({ type: "SUBAGENT_STARTED", seq: 1, ...sub, name: "Explore" }));
+    s.applyEvent(ev({ type: "REASONING_MESSAGE_CONTENT", seq: 2, ...sub, messageId: "r", delta: "비밀" }));
+    s.applyEvent(ev({ type: "TEXT_MESSAGE_CONTENT", seq: 3, ...sub, messageId: "m", delta: "비밀 글" }));
+    s.applyEvent(ev({ type: "SUBAGENT_ERROR", seq: 4, ...sub, message: "비밀 끝", code: "failed" }));
+    expect(useRunStore.getState().activity[R1]?.events).toHaveLength(4);
+    s.forgetText(R1);
+    const { events } = useRunStore.getState().activity[R1] ?? { events: [] };
+    expect(events.map((e) => e.seq)).toEqual([1, 4]);
+    expect(events[1]).toMatchObject({ message: "", code: "failed" });
   });
 
   it("모르는 런이면 아무것도 바꾸지 않는다", () => {

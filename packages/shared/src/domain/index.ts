@@ -657,7 +657,8 @@ export type RunUsage = z.infer<typeof RunUsage>;
 
 /**
  * 러너가 쥔 백그라운드 작업 하나(백그라운드 작업 스펙 5.4) — 러너가 SDK 작업 메시지에서 줄인 것. description·summary 는 러너가
- * 작업 디렉터리 경로를 가리고 자른 글이다. originRunId 는 그 작업이 시작될 때 돌던 런 — 웹이 그 런 카드에 줄을 붙인다
+ * 작업 디렉터리 경로를 가리고 자른 글이다. originRunId 는 그 작업이 시작될 때 돌던 런 — 웹이 그 런 카드에 줄을 붙인다.
+ * subagentRunId 가 있으면 그 이벤트가 실린 런이다(중첩이면 부모를 띄운 런 — 시작될 때 돌던 런과 다를 수 있다)
  */
 export const BackgroundTask = z.object({
   taskId: z.string().min(1).max(128),
@@ -668,6 +669,10 @@ export const BackgroundTask = z.object({
   lastToolName: z.string().max(128).optional(),
   startedAt: IsoDateTime,
   originRunId: Id,
+  /** kind subagent — 원래 런 이벤트의 그 서브에이전트(SUBAGENT_STARTED). 활동을 보내지 않는 러너는 싣지 않는다 */
+  subagentRunId: Id.optional(),
+  /** 중첩이면 그것을 띄운 서브에이전트 — 부모가 먼저 끝나도 남는다 */
+  parentSubagentRunId: Id.optional(),
 });
 export type BackgroundTask = z.infer<typeof BackgroundTask>;
 /** 한 세션이 한 번에 싣는 작업 상한 — tasks.update·tasks.updated 가 같은 값 */

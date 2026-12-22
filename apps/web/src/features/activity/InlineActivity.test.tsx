@@ -2,8 +2,9 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Profiler } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { qk } from "@/api/queries";
 import { useRunStore } from "@/features/runs/runStore";
-import { RUN, RUN2, runState, textDelta } from "../../../test/fixtures";
+import { RUN, RUN2, runEvent, runState, textDelta, uid } from "../../../test/fixtures";
 import { renderWithClient } from "../../../test/messages";
 import { InlineActivity, MessageActivity, REASONING_TRUNCATED_NOTE } from "./InlineActivity";
 import type { ActivityRow } from "./timeline";
@@ -296,4 +297,57 @@ describe("도구 줄의 상태 원과 글은 함께 움직인다", () => {
       screen.getByRole("button", { name: "auth/session.ts 수정 · 결과 없음 자세히" }),
     ).toBeInTheDocument();
   });
+});
+
+it("펼치면 「서브에이전트 시작됨 · <이름>」 — 안의 활동은 없고 요약 수도 그대로다", async () => {
+  const sub = uid(401);
+  act(() => {
+    useRunStore.getState().reset();
+    useRunStore.getState().applyReplay(runState({ status: "done" }), [
+      runEvent({ type: "TOOL_CALL_START", seq: 1, toolCallId: "a1", toolCallName: "Agent" }),
+      runEvent({ type: "SUBAGENT_STARTED", seq: 2, subagentRunId: sub, name: "Explore" }),
+      runEvent({
+        type: "TOOL_CALL_START",
+        seq: 3,
+        subagentRunId: sub,
+        toolCallId: "x1",
+        toolCallName: "Grep",
+      }),
+      runEvent({ type: "RUN_FINISHED", seq: 4, messageIds: [] }),
+    ]);
+  });
+  renderWithClient(<MessageActivity runId={RUN} />);
+  expect(summaryButton()).toHaveTextContent("활동 · 도구 1");
+  await userEvent.click(summaryButton());
+  const list = screen.getByRole("list", { name: "응답 활동" });
+  expect(within(list).getByText("서브에이전트 시작됨 · Explore")).toBeInTheDocument();
+  expect(list).not.toHaveTextContent("Grep");
+});
+
+it("펼쳐 둔 활동은 다시 받기가 실패해도 그대로 보인다 — 처음부터 못 받았을 때만 오류", async () => {
+  act(() => useRunStore.getState().reset());
+  let ok = true;
+  vi.stubGlobal("fetch", async () =>
+    ok
+      ? Response.json({
+          events: [
+            runEvent({ type: "TOOL_CALL_START", seq: 1, toolCallId: "a1", toolCallName: "Grep" }),
+            runEvent({ type: "RUN_FINISHED", seq: 2, messageIds: [] }),
+          ],
+        })
+      : Response.json({ code: "RATE_LIMITED", message: "x" }, { status: 429 }),
+  );
+  const { qc } = renderWithClient(<MessageActivity runId={RUN} />);
+  await userEvent.click(summaryButton());
+  const list = await screen.findByRole("list", { name: "응답 활동" });
+  ok = false;
+  await act(() => qc.invalidateQueries({ queryKey: qk.runEvents(RUN), exact: true }));
+  expect(qc.getQueryState(qk.runEvents(RUN))?.status).toBe("error");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(list).toBeInTheDocument();
+  expect(screen.queryByText("활동을 불러오지 못했습니다")).toBeNull();
+
+  await act(() => qc.resetQueries({ queryKey: qk.runEvents(RUN), exact: true }));
+  expect(await screen.findByText("활동을 불러오지 못했습니다")).toBeInTheDocument();
+  vi.unstubAllGlobals();
 });

@@ -29,6 +29,7 @@ The same thing has the same name on every page. Check this table before you writ
 | Session | 세션 | One conversation inside a channel |
 | Session group | 그룹 | A named set of sessions in your session list, visible only to you |
 | Session manager | 세션 관리자 | A person who can manage every session in a channel |
+| Subagent | 서브에이전트 | A helper that a runner agent starts for one part of its work |
 | Subsession | 서브세션 | A separate conversation for one task, whose result returns to the main session |
 | Thread | 스레드 | Replies under one message |
 | Turn limit | 턴 상한 | How many times agents can call each other in a row |

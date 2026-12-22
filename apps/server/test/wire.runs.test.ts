@@ -1,16 +1,27 @@
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
-import { type Agent, type Message, Run, RunEventsReplayResult, type RunState } from "@dodok/shared";
+import {
+  type Agent,
+  type Message,
+  Run,
+  type RunEvent,
+  type RunEventBody,
+  RunEventsReplayResult,
+  type RunState,
+  WIRE_PROTOCOL,
+} from "@dodok/shared";
+import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
+import { messages as messagesTable } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, type ChannelRecord, createChannel } from "../src/modules/channels/service";
 import { createAgentMessage } from "../src/modules/messages/service";
-import { getRun, insertRun, listOpenRuns } from "../src/modules/runs/store";
+import { appendRunEvent, getRun, insertRun, listOpenRuns } from "../src/modules/runs/store";
 import { bootTestApp, login } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { channelConversation, seedWorkspace, sendTarget } from "./helpers/seed";
-import { connectWire, type WireClient, waitFor } from "./helpers/wire";
+import { connectWire, openWire, recordEvents, type WireClient, waitFor } from "./helpers/wire";
 
 describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)", () => {
   let app: App;
@@ -361,6 +372,114 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     } finally {
       await socket.emitWithAck("run.abort", { runId: run.id });
     }
+  });
+
+  it("소속 붙은 이벤트는 subagentAttribution 을 알린 클라이언트에게만 간다 — 실시간·재생·REST", async () => {
+    const plain = await connect();
+    const aware = openWire(app, {
+      token,
+      protocol: WIRE_PROTOCOL,
+      features: ["subagentAttribution", "모르는 기능", 3],
+    });
+    // features 가 배열이 아니어도 접속은 된다 — 모르는 것으로 다룬다
+    const odd = openWire(app, { token, protocol: WIRE_PROTOCOL, features: "subagentAttribution" });
+    sockets.push(aware, odd);
+    for (const socket of [aware, odd])
+      expect(await socket.emitWithAck("channel.subscribe", { channelId: channel.id })).toMatchObject({
+        ok: true,
+      });
+    const all = [plain, aware, odd];
+    const seen = all.map((socket) => recordEvents(socket, ["run.event"]));
+    const run = await mentionDev(plain);
+    try {
+      const sub = uuid();
+      const bodies: RunEventBody[] = [
+        { type: "SUBAGENT_STARTED", runId: run.id, subagentRunId: sub, name: "Explore" },
+        { type: "TEXT_MESSAGE_CONTENT", runId: run.id, messageId: "s", delta: "안의 글", subagentRunId: sub },
+        { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: sub },
+      ];
+      const done = all.map((socket) =>
+        waitFor(socket, "run.event", (p) => p.event.type === "SUBAGENT_FINISHED"),
+      );
+      adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
+      for (const event of bodies) adapter.emit({ kind: "run_event", runId: run.id, event });
+      await Promise.all(done);
+
+      const pick = (events: RunEvent[]) =>
+        events.flatMap((e) =>
+          "subagentRunId" in e && e.subagentRunId === sub
+            ? [[e.type, e.type === "SUBAGENT_STARTED" ? e.label : undefined]]
+            : [],
+        );
+      const hidden = [
+        ["SUBAGENT_STARTED", "Explore"],
+        ["SUBAGENT_FINISHED", undefined],
+      ];
+      const shown = [
+        ["SUBAGENT_STARTED", undefined],
+        ["TEXT_MESSAGE_CONTENT", undefined],
+        ["SUBAGENT_FINISHED", undefined],
+      ];
+      const live = seen.map((s) => pick(s.map((e) => (e.payload as { event: RunEvent }).event)));
+      expect(live).toEqual([hidden, shown, hidden]);
+
+      const replayed = async (socket: WireClient) => {
+        const res = await socket.emitWithAck("run.events.replay", { runId: run.id, afterSeq: 0 });
+        if (!res.ok) throw new Error(res.error.code);
+        return pick(res.data.events);
+      };
+      expect(await Promise.all(all.map(replayed))).toEqual([hidden, shown, hidden]);
+
+      const rest = async (query: string) => {
+        const url = `/api/v1/runs/${run.id}/events${query}`;
+        const res = await app.fastify.inject({ method: "GET", url, headers });
+        return res.statusCode === 200 ? pick(res.json().events) : res.statusCode;
+      };
+      expect(await rest("")).toEqual(hidden);
+      expect(await rest("?subagents=0")).toEqual(hidden);
+      expect(await rest("?afterSeq=0&subagents=1")).toEqual(shown);
+      expect(await rest("?subagents=yes")).toBe(400);
+    } finally {
+      await plain.emitWithAck("run.abort", { runId: run.id });
+    }
+  });
+
+  it("답 메시지를 지운 런의 SUBAGENT_ERROR 는 재생과 REST 모두 문구 없이 간다", async () => {
+    const socket = await connect();
+    const conversationId = channelConversation(app.db, channel.id);
+    const run = insertRun(app.db, {
+      channelId: channel.id,
+      conversationId,
+      agentId: dev.id,
+      triggerKind: "mention",
+      rootMessageId: uuid(),
+      relayDepth: 0,
+      sessionKey: `agent:dev:dodok:channel:${conversationId}`,
+      createdAt: new Date(),
+    });
+    const head = { runId: run.id, subagentRunId: uuid() };
+    const now = new Date();
+    appendRunEvent(app.db, run.id, { type: "SUBAGENT_STARTED", ...head, name: "Explore" }, now);
+    appendRunEvent(app.db, run.id, { type: "SUBAGENT_ERROR", ...head, message: "비밀", code: "failed" }, now);
+    const reply = createAgentMessage(app.db, app.bus, {
+      conversationId,
+      agentId: dev.id,
+      runId: run.id,
+      externalId: `deleted-${++n}`,
+      bodyMd: "답",
+    });
+    const messages = async () => {
+      const replay = await socket.emitWithAck("run.events.replay", { runId: run.id, afterSeq: 0 });
+      if (!replay.ok) throw new Error(replay.error.code);
+      const url = `/api/v1/runs/${run.id}/events?subagents=1`;
+      const res = await app.fastify.inject({ method: "GET", url, headers });
+      return [replay.data.events, res.json().events as RunEvent[]].map((events) =>
+        events.flatMap((e) => (e.type === "SUBAGENT_ERROR" ? [[e.message, e.code]] : [])),
+      );
+    };
+    expect(await messages()).toEqual([[["비밀", "failed"]], [["비밀", "failed"]]]);
+    app.db.update(messagesTable).set({ deletedAt: now }).where(eq(messagesTable.id, reply.id)).run();
+    expect(await messages()).toEqual([[["", "failed"]], [["", "failed"]]]);
   });
 
   it("REST GET /channels/:id/runs · /runs/:id · /runs/:id/events — 최근 순·limit·afterSeq·워크스페이스 경계", async () => {

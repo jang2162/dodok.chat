@@ -1,6 +1,6 @@
 import type { BackgroundTask } from "@dodok/shared";
 import { SquareIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { useNowTick } from "@/hooks/useNowTick";
 import { cn } from "@/lib/utils";
 import { emitAck, useWireStatus, WireAckError } from "@/realtime/wire";
@@ -16,7 +16,7 @@ export const heldSlotsText = (n: number) =>
 export const backgroundChipText = (n: number) => `백그라운드 ${n}`;
 export const backgroundChipLabel = (n: number) => `백그라운드 작업 ${n}개`;
 
-const KIND_LABEL: Record<BackgroundTask["kind"], string> = {
+export const KIND_LABEL: Record<BackgroundTask["kind"], string> = {
   shell: "셸",
   subagent: "서브에이전트",
   other: "작업",
@@ -66,10 +66,7 @@ export function BackgroundTasks({
   className?: string;
 }) {
   if (tasks.length === 0) return null;
-  // 같은 종류·설명의 작업이 둘 이상이면 「종료」 이름에 순번을 붙인다 — 이름만으로 어느 줄인지 갈리게(리뷰 N2)
-  const seen = new Map<string, number>();
-  const total = new Map<string, number>();
-  for (const t of tasks) total.set(nameOf(t), (total.get(nameOf(t)) ?? 0) + 1);
+  const labels = taskLabels(tasks);
   return (
     <ul
       aria-label={backgroundChipLabel(tasks.length)}
@@ -82,26 +79,34 @@ export function BackgroundTasks({
       )}
     >
       {!runnerConnected && <li className="text-muted-foreground">{RUNNER_DISCONNECTED_TEXT}</li>}
-      {tasks.map((task) => {
-        const name = nameOf(task);
-        const nth = (seen.get(name) ?? 0) + 1;
-        seen.set(name, nth);
-        return (
-          <TaskRow
-            key={task.taskId}
-            channelId={channelId}
-            originRunId={originRunId}
-            task={task}
-            label={(total.get(name) ?? 0) > 1 ? `${name} (${nth})` : name}
-            runnerConnected={runnerConnected}
-          />
-        );
-      })}
+      {tasks.map((task, i) => (
+        <TaskRow
+          key={task.taskId}
+          channelId={channelId}
+          originRunId={originRunId}
+          task={task}
+          label={labels[i] ?? ""}
+          runnerConnected={runnerConnected}
+        />
+      ))}
     </ul>
   );
 }
 
 const nameOf = (task: BackgroundTask) => `${KIND_LABEL[task.kind]} ${task.description}`;
+
+/** 줄마다의 접근 이름 — 같은 종류·설명이 둘 이상이면 순번을 붙인다. 이름만으로 어느 줄인지 갈리게(리뷰 N2) */
+export function taskLabels(tasks: readonly BackgroundTask[]): string[] {
+  const seen = new Map<string, number>();
+  const total = new Map<string, number>();
+  for (const t of tasks) total.set(nameOf(t), (total.get(nameOf(t)) ?? 0) + 1);
+  return tasks.map((t) => {
+    const name = nameOf(t);
+    const nth = (seen.get(name) ?? 0) + 1;
+    seen.set(name, nth);
+    return (total.get(name) ?? 0) > 1 ? `${name} (${nth})` : name;
+  });
+}
 
 /**
  * 받은 런 목록 밖의 런이 띄운 작업 묶음(리뷰 B1) — 그 런의 카드가 없어도 작업은 보이고 「종료」로 끌 수 있어야 한다(「종료」는
@@ -144,18 +149,28 @@ export function EarlierRunTasks({
   );
 }
 
-function TaskRow({
+/** 작업 한 줄 — 런 카드와 작성기 위 알약의 목록이 함께 쓴다. `open` 은 「종료」를 뺀 줄을 링크로 감싼다 */
+export function TaskRow({
   channelId,
   originRunId,
   task,
   label,
   runnerConnected,
+  stoppable = true,
+  open = (line) => line,
+  className,
+  ref,
 }: {
   channelId: string;
   originRunId: string;
   task: BackgroundTask;
   label: string;
   runnerConnected: boolean;
+  /** 백그라운드 작업인가 — 실행 안의 서브에이전트는 그 실행의 「중지」로 멈춘다 */
+  stoppable?: boolean;
+  open?: (line: ReactNode) => ReactNode;
+  className?: string;
+  ref?: Ref<HTMLLIElement>;
 }) {
   const kind = KIND_LABEL[task.kind];
   const sub =
@@ -163,15 +178,21 @@ function TaskRow({
       ? [task.subagentType, task.summary, task.lastToolName].filter((v) => v !== undefined && v !== "")
       : [];
   return (
-    <li data-task-id={task.taskId} className="flex flex-col gap-0.5">
+    <li ref={ref} data-task-id={task.taskId} className={cn("flex flex-col gap-0.5", className)}>
       <div className="flex min-h-6 items-center gap-2">
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
-        <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-          {kind}
-        </span>
-        <span className="min-w-0 flex-1 truncate font-mono">{task.description}</span>
-        <Elapsed startedAt={task.startedAt} />
-        {runnerConnected && (
+        {open(
+          <>
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+              {kind}
+            </span>
+            <span title={task.description} className="min-w-0 flex-1 truncate font-mono">
+              {task.description}
+            </span>
+            <Elapsed startedAt={task.startedAt} />
+          </>,
+        )}
+        {stoppable && runnerConnected && (
           <StopTaskButton
             originRunId={originRunId}
             taskId={task.taskId}
@@ -189,7 +210,7 @@ function TaskRow({
  * 걸린 시간 칸 — 이 칸만 1초 틱을 받는다(리뷰 M1). 작업은 시간 상한이 없어(D2) 런 카드 목록 전체를 매초 다시 그리면 탭을 여는 내내
  * 카드 수십 개가 렌더된다. 공용 시계라 줄끼리, 런 카드의 소요와도 같은 틱에 넘어간다
  */
-function Elapsed({ startedAt }: { startedAt: string }) {
+export function Elapsed({ startedAt }: { startedAt: string }) {
   const now = useNowTick(true);
   return <span className="shrink-0 tabular-nums text-muted-foreground">{elapsedLabel(startedAt, now)}</span>;
 }
@@ -199,7 +220,7 @@ function Elapsed({ startedAt }: { startedAt: string }) {
  * 않게, 런 카드의 「중지」와 같다). 성공이면 줄은 러너의 tasks.update 가 지우고, NOT_FOUND 면 그 자리에서 줄을 지우고, 그 밖의 실패는
  * 그 줄에 짧게 알리고 다시 연다
  */
-function StopTaskButton({
+export function StopTaskButton({
   originRunId,
   taskId,
   label,

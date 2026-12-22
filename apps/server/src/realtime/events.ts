@@ -14,6 +14,7 @@ import {
 import { setupStatusFor } from "../modules/setup/status";
 import { withReactions } from "../modules/reactions/service";
 import { TERMINAL_STATUSES } from "../modules/runs/machine";
+import { getRun, toRunState, withoutAttribution } from "../modules/runs/store";
 import type { BusEvents, ServerBus } from "./bus";
 import { channelRoom, userRoom, workspaceRoom } from "./socket";
 import type { WireServer, WireSocket } from "./types";
@@ -41,6 +42,7 @@ export type WireFanoutOptions = {
  * wire 경계에서 한 번 하이드레이션한다(components 설계 「붙이는 자리」 절 「클라이언트가 볼 Message 는 항상 하이드레이션을 거친다」).
  * run.event 만 백프레셔를 본다: 소켓의 미전송 큐가 maxPending 이상이면 그 소켓엔 델타를 버리고
  * 런별로 한 번 run.state { resync: true } 를 보낸다. 큐가 풀리면 다시 델타를 보내고, 다음 막힘에 또 resync 한다.
+ * 소속 칸을 안다고 알리지 않은 소켓(옛 웹)에는 서브에이전트 안의 활동을 보내지 않는다 — 본 답에 섞는다(서브에이전트 보기 스펙 S17).
  */
 export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanoutOptions): { close(): void } {
   const maxPending = opts.maxPending ?? WIRE_MAX_PENDING;
@@ -49,24 +51,38 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
   /** runId → 이번 막힘에서 이미 resync 를 받은 socket id */
   const resynced = new Map<string, Set<string>>();
 
+  const storedState = (runId: string): RunState | undefined => {
+    const run = getRun(opts.db, runId);
+    return run && toRunState(run);
+  };
+
   const fanoutRunEvent = (event: RunEvent, channelId: string): void => {
     const room = channelRoom(channelId);
     const members = io.sockets.adapter.rooms.get(room);
     if (!members) return;
+    const legacy = withoutAttribution(event);
     const congested: WireSocket[] = [];
+    const unaware: WireSocket[] = [];
     for (const id of members) {
       const socket = io.sockets.sockets.get(id);
       if (!socket) continue;
-      if (pendingPackets(socket) >= maxPending) congested.push(socket);
-      else resynced.get(event.runId)?.delete(id);
+      const aware = legacy === event || socket.data.features.has("subagentAttribution");
+      if (!aware && legacy === undefined) {
+        unaware.push(socket);
+        continue;
+      }
+      if (pendingPackets(socket) >= maxPending) {
+        congested.push(socket);
+        continue;
+      }
+      resynced.get(event.runId)?.delete(id);
+      if (aware) continue;
+      unaware.push(socket);
+      if (legacy) socket.emit("run.event", { event: legacy });
     }
-    if (congested.length === 0) {
-      io.to(room).emit("run.event", { event });
-      return;
-    }
-    io.to(room)
-      .except(congested.map((socket) => socket.id))
-      .emit("run.event", { event });
+    const skip = [...congested, ...unaware].map((socket) => socket.id);
+    (skip.length === 0 ? io.to(room) : io.to(room).except(skip)).emit("run.event", { event });
+    if (congested.length === 0) return;
     let sent = resynced.get(event.runId);
     if (!sent) {
       sent = new Set();
@@ -75,7 +91,8 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
     for (const socket of congested) {
       if (sent.has(socket.id)) continue;
       sent.add(socket.id);
-      const run = lastState.get(event.runId);
+      // 끝난 런은 lastState 에 없다 — 그 뒤에 이어 붙은 서브에이전트 활동이면 저장된 상태로 이어 받게 한다
+      const run = lastState.get(event.runId) ?? storedState(event.runId);
       if (!run) {
         opts.logger.warn(
           { runId: event.runId, socketId: socket.id },
@@ -208,7 +225,12 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       }
       io.to(channelRoom(p.run.channelId)).emit("run.state", p);
     }),
-    on("run.event", ({ event, channelId }) => fanoutRunEvent(event, channelId)),
+    on("run.event", ({ event, channelId }) => {
+      fanoutRunEvent(event, channelId);
+      // 끝난 런에는 종료 run.state 가 다시 오지 않는다 — 늦은 활동은 서브에이전트의 끝으로 닫히므로 그때 지운다
+      const ended = event.type === "SUBAGENT_FINISHED" || event.type === "SUBAGENT_ERROR";
+      if (ended && !lastState.has(event.runId)) resynced.delete(event.runId);
+    }),
     on("tasks.updated", (p) => io.to(channelRoom(p.channelId)).emit("tasks.updated", p)),
     // 승인은 채널 룸이 아니다 — 웹은 한 번에 한 채널만 구독하므로 채널 룸이면 다른 채널을 보고 있을 때 승인 카드도 알림도 아예
     // 닿지 않는다(브라우저 검증 D1·판정 7). 일반 채널은 워크스페이스 룸이어도 노출이 늘지 않는다: 누구나 그 채널을 구독해 같은

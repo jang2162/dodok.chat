@@ -182,9 +182,13 @@ export const channelSettingsRoute = createRoute({
   path: "settings",
   component: lazyPage(() => import("@/features/settings/ChannelSettingsPanel"), "ChannelSettingsPanel"),
 });
+/** `?run=<런 id>` 면 그 실행 카드를 펼쳐 보이고 주소에서 지운다(`ActivityPanel`) */
+export type ActivitySearch = { run?: string };
 export const channelActivityRoute = createRoute({
   getParentRoute: () => conversationRoute,
   path: "activity",
+  validateSearch: (s: Record<string, unknown>): ActivitySearch =>
+    typeof s.run === "string" && s.run !== "" ? { run: s.run } : {},
   component: lazyPage(() => import("@/features/activity/ActivityPanel"), "ActivityPanel"),
 });
 /** 파일 탭(파일함 스펙 「어디서 여나」) — 그 대화의 사진·파일. 세 종류(채널·에이전트 DM·사람 DM) 모두 이 채널 경로로 연다 */
@@ -222,6 +226,15 @@ export const channelProfileRoute = createRoute({
   getParentRoute: () => conversationRoute,
   path: "p/$kind/$id",
   component: lazyPage(() => import("@/features/profile/ProfilePanel"), "ProfilePanel"),
+});
+/**
+ * 서브에이전트 패널(서브에이전트 보기 스펙 5.1) — 설정·활동·스레드와 같은 오른쪽 패널 자리의 탭 하나. 어느 실행의 어느 서브에이전트인지
+ * 주소에 있어 새로고침·링크로 바로 열린다. 없거나 볼 수 없으면 패널이 「찾을 수 없습니다」
+ */
+export const channelSubagentRoute = createRoute({
+  getParentRoute: () => conversationRoute,
+  path: "sa/$runId/$subagentRunId",
+  component: lazyPage(() => import("@/features/activity/SubagentPanel"), "SubagentPanel"),
 });
 /**
  * DM 열기(에이전트 DM 계획 판정 PD2) — 그 에이전트와의 DM 채널을 찾거나 만들어(`POST /dms`) `/c/<DM 채널>` 로 넘긴다. 화면은 DM 채널
@@ -417,6 +430,7 @@ const routeTree = rootRoute.addChildren([
         channelFilesRoute,
         channelThreadRoute,
         channelProfileRoute,
+        channelSubagentRoute,
       ]),
       legacyChannelSettingsRoute,
       legacyChannelActivityRoute,

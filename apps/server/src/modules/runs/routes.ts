@@ -18,7 +18,11 @@ export const RUN_PAGE_MAX = 200;
 
 const IdParams = z.object({ id: Id });
 const RunListQuery = z.object({ limit: z.coerce.number().int().min(1).max(RUN_PAGE_MAX).default(50) });
-const RunEventsQuery = z.object({ afterSeq: z.coerce.number().int().min(0).default(0) });
+const RunEventsQuery = z.object({
+  afterSeq: z.coerce.number().int().min(0).default(0),
+  // 1 이면 서브에이전트 안 활동(subagentRunId 가 붙은 이벤트)도 싣는다 — 소속 칸을 모르는 클라이언트는 그 글을 본 답에 섞는다
+  subagents: z.enum(["0", "1"]).default("0"),
+});
 
 /** 활동 패널용 런 조회(스펙 4장). 실시간 갱신은 wire run.state·run.event */
 export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext): void {
@@ -45,8 +49,8 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
 
   fastify.get("/api/v1/runs/:id/events", auth, async (request) => {
     const { id } = parseParams(IdParams, request.params);
-    const { afterSeq } = parseQuery(RunEventsQuery, request.query);
+    const { afterSeq, subagents } = parseQuery(RunEventsQuery, request.query);
     const run = visibleRun(id, sessionUser(request));
-    return { events: listRunEvents(ctx.db, id, afterSeq), run };
+    return { events: listRunEvents(ctx.db, id, afterSeq, { attributed: subagents === "1" }), run };
   });
 }

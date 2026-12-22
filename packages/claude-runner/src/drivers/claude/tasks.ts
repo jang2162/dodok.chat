@@ -2,6 +2,7 @@ import type { BackgroundTask } from "@dodok/shared";
 import type { PathMasker } from "../../mask";
 import { elide } from "./approvals";
 import type { SdkMessage } from "./sdk";
+import type { SubagentRef } from "./subagents";
 
 // SDK 작업 메시지 → 백그라운드 작업 목록(백그라운드 작업 스펙 5.4, ADR 0007 5.11). 세션 프로세스 하나에 하나.
 // - 목록의 정본은 background_tasks_changed(바꿔 끼우는 값)다. 전경 Bash 도 task_started·task_notification 을 내지만 changed 에는
@@ -65,6 +66,11 @@ export function createTaskTracker(o: {
   now: () => number;
   mask: PathMasker;
   currentRunId: () => string | undefined;
+  /**
+   * 그 작업의 이벤트가 실린 서브에이전트와 실행(subagents.ts). 목록은 이 실행을 싣고, 알림(TaskNotice)의 originRunId 는 작업이 시작될
+   * 때 돌던 런 그대로다 — 추가 응답이 붙을 자리다
+   */
+  subagentOf?: (taskId: string) => SubagentRef | undefined;
 }): TaskTracker {
   const meta = new Map<string, Meta>();
   const ambient = new Set<string>();
@@ -189,6 +195,7 @@ export function createTaskTracker(o: {
       live.flatMap((id) => {
         const mm = meta.get(id);
         if (!mm) return [];
+        const subagent = o.subagentOf?.(id);
         return [
           {
             taskId: id,
@@ -199,6 +206,7 @@ export function createTaskTracker(o: {
             ...(mm.lastToolName ? { lastToolName: mm.lastToolName } : {}),
             startedAt: mm.startedAt,
             originRunId: mm.originRunId,
+            ...subagent,
           },
         ];
       }),

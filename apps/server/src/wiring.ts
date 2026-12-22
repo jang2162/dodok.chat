@@ -189,9 +189,12 @@ export function createServices(deps: ServicesDeps): Services {
       logger.info({ runId, userId }, "run abort requested");
       await orchestrator.abort(runId);
     },
-    async replay(runId, afterSeq, userId) {
+    async replay(runId, afterSeq, userId, attributed = false) {
       const run = visibleRun(runId, userId);
-      return { events: store.listRunEvents(db, runId, afterSeq), run: store.toRunState(run) };
+      return {
+        events: store.listRunEvents(db, runId, afterSeq, { attributed }),
+        run: store.toRunState(run),
+      };
     },
     interact: (input) => interact({ db, bus, workspaceId, gate }, input),
   };

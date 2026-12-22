@@ -106,6 +106,7 @@ function BubbleActivity({ runId, hasText, live }: { runId: string; hasText: bool
       live={live}
       open={manual ?? !hasText}
       onOpenChange={setManual}
+      runId={runId}
     />
   );
 }

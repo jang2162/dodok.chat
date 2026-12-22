@@ -2,6 +2,7 @@ import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import {
   ActivityIcon,
   ArrowLeftIcon,
+  BotIcon,
   ChevronRightIcon,
   FolderIcon,
   type LucideIcon,
@@ -23,6 +24,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { keepSubagentOpener, takeSubagentOpener } from "@/features/activity/SubagentLink";
 import { otherModalOpen } from "@/features/search/openSearch";
 import type { ThreadOpener } from "@/features/threads/threadOpener";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
@@ -33,7 +35,7 @@ import { ResizeHandle } from "./ResizeHandle";
 import { OpenSidebarButton } from "./sidebarSheet";
 import { PANEL, layoutStore, useLayoutWidths } from "./useLayoutWidths";
 
-export type PanelTab = "settings" | "activity" | "files" | "thread" | "profile";
+export type PanelTab = "settings" | "activity" | "files" | "thread" | "profile" | "subagent";
 
 /**
  * 오른쪽 패널의 탭(설계 5.1). 순서가 화면 순서다.
@@ -85,6 +87,16 @@ const TABS = [
     to: "/c/$channelId/s/$conversationId/p/$kind/$id",
     scroll: true,
     icon: UserIcon,
+    badge: "새 항목",
+  },
+  // 서브에이전트도 연 동안에만 — 어느 것인지(`runId`·`subagentRunId`)는 주소에서 온다(서브에이전트 보기 스펙 S7)
+  {
+    id: "subagent",
+    label: "서브에이전트",
+    title: "서브에이전트",
+    to: "/c/$channelId/s/$conversationId/sa/$runId/$subagentRunId",
+    scroll: false,
+    icon: BotIcon,
     badge: "새 항목",
   },
 ] as const satisfies ReadonlyArray<{
@@ -143,6 +155,7 @@ export function PanelTabs({
   conversationId,
   rootId,
   profile,
+  subagent,
   active,
   children,
   openerRef,
@@ -159,6 +172,8 @@ export function PanelTabs({
   rootId?: string;
   /** 연 프로필(프로필 탭일 때) — 탭 머리의 「프로필」 링크가 쓴다 */
   profile?: { kind: string; id: string };
+  /** 연 서브에이전트(서브에이전트 탭일 때) — 탭 머리의 「서브에이전트」 링크가 쓴다 */
+  subagent?: { runId: string; subagentRunId: string };
   active: PanelTab;
   children: ReactNode;
   /** 패널을 여는 자리(헤더의 「채널 설정」) — 패널을 닫으면(좁은 화면 시트·넓은 화면 닫기 링크) 초점을 여기로 돌려준다(D14) */
@@ -248,12 +263,17 @@ export function PanelTabs({
     const t = threadOpenerRef?.current;
     if (threadOpenerRef && rootId !== undefined && t && t.rootId !== rootId) threadOpenerRef.current = null;
   }, [threadOpenerRef, rootId]);
+  const openSubagent = subagent?.subagentRunId;
+  useEffect(() => {
+    if (openSubagent !== undefined) keepSubagentOpener(openSubagent);
+  }, [openSubagent]);
   /**
-   * 닫을 때 초점을 돌려줄 자리 — 이 스레드를 연 칩·버튼(스레드 탭, 아직 붙어 있을 때), 아니면 헤더의 「채널 설정」(D14).
+   * 닫을 때 초점을 돌려줄 자리 — 이 스레드를 연 칩·버튼(스레드 탭, 아직 붙어 있을 때)이나 서브에이전트를 연 알약·줄, 아니면 헤더의 「채널 설정」(D14).
    * 읽는 동시에 그 자리를 잊는다(m4) — 그래야 같은 스레드를 다음에 주소·검색·푸시로 다시 열었을 때 이번에 쓴 칩으로
    * 돌아가지 않는다. 닫을 때만 부르므로(아래 두 자리) 여기서 지워도 열려 있는 동안의 값은 그대로다
    */
   const returnTarget = (): HTMLElement | null | undefined => {
+    if (active === "subagent") return takeSubagentOpener() ?? openerRef?.current;
     if (active !== "thread") return openerRef?.current;
     const t = threadOpenerRef?.current;
     if (threadOpenerRef) threadOpenerRef.current = null;
@@ -310,6 +330,7 @@ export function PanelTabs({
                 conversationId={conversationId}
                 rootId={rootId}
                 profile={profile}
+                subagent={subagent}
                 active={active}
                 only={only}
                 badges={badges}
@@ -399,6 +420,7 @@ export function PanelTabs({
             conversationId={conversationId}
             rootId={rootId}
             profile={profile}
+            subagent={subagent}
             active={active}
             only={only}
             badges={badges}
@@ -447,13 +469,14 @@ export function PanelTabs({
 
 /**
  * 탭 머리 — 세그먼트 꼴(아이콘 + 글). 실제 이동이라 링크다 — 지금 탭은 라우터 Link 가 `aria-current="page"` 를 붙인다.
- * 스레드·프로필 탭은 연 것이 있을 때만. 배지 수는 보이는 숫자와 따로 접근 이름에 붙인다(「활동, 승인 대기 2」)
+ * 스레드·프로필·서브에이전트 탭은 연 것이 있을 때만. 배지 수는 보이는 숫자와 따로 접근 이름에 붙인다(「활동, 승인 대기 2」)
  */
 function TabBar({
   channelId,
   conversationId,
   rootId,
   profile,
+  subagent,
   active,
   only,
   badges,
@@ -463,6 +486,7 @@ function TabBar({
   conversationId: string;
   rootId?: string;
   profile?: { kind: string; id: string };
+  subagent?: { runId: string; subagentRunId: string };
   active: PanelTab;
   only?: readonly PanelTab[];
   badges?: Partial<Record<PanelTab, number>>;
@@ -472,6 +496,7 @@ function TabBar({
     (tab) =>
       (only === undefined || only.includes(tab.id)) &&
       (tab.id !== "profile" || profile !== undefined) &&
+      (tab.id !== "subagent" || subagent !== undefined) &&
       (tab.id !== "thread" || rootId !== undefined),
   );
   return (
@@ -493,6 +518,7 @@ function TabBar({
               conversationId,
               ...(tab.id === "thread" ? { rootId } : {}),
               ...(tab.id === "profile" ? profile : {}),
+              ...(tab.id === "subagent" ? subagent : {}),
             }}
             aria-label={count > 0 ? `${tab.label}, ${tab.badge} ${count}` : undefined}
             className={cn(

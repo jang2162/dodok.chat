@@ -2,7 +2,8 @@
  * attachWireFanout 의 message.created 두 처리기 — 가짜 io 로 룸별 emit 순서를 본다. 실제 소켓 없이 처리기 자체만 잰다
  * (소켓을 붙이는 팬아웃은 realtime.dm-fanout.test.ts).
  */
-import type { PushPayload } from "@dodok/shared";
+import type { PushPayload, RunEvent } from "@dodok/shared";
+import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "../src/logger";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
@@ -133,6 +134,101 @@ describe("attachWireFanout — message.created", () => {
     );
     expect(t.logger.error).not.toHaveBeenCalled();
     t.fanout.close();
+  });
+});
+
+describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", () => {
+  type Sent = { id: string; event: string; payload: unknown };
+  /** 채널 룸의 소켓 — 이름이 aware 로 시작하면 소속 칸을 안다. queued 는 미전송 큐의 길이 */
+  function setupRoom(members: Record<string, { queued?: number }>) {
+    const db = newTestDb();
+    const bus = new ServerBus();
+    const ids = seedChannelWithAgent(db);
+    const sent: Sent[] = [];
+    const room = channelRoom(ids.channelId);
+    const socketOf = (id: string) => ({
+      id,
+      data: { features: new Set(id.startsWith("aware") ? ["subagentAttribution"] : []) },
+      conn: { writeBuffer: Array.from({ length: members[id]?.queued ?? 0 }) },
+      emit: (event: string, payload: unknown) => void sent.push({ id, event, payload }),
+    });
+    const names = Object.keys(members);
+    const to = (except: string[]) => ({
+      except: (more: string[]) => to([...except, ...more]),
+      emit: (event: string, payload: unknown) => {
+        for (const id of names) if (!except.includes(id)) sent.push({ id, event, payload });
+      },
+    });
+    const io = {
+      to: () => to([]),
+      sockets: {
+        adapter: { rooms: new Map([[room, new Set(names)]]) },
+        sockets: new Map(names.map((id) => [id, socketOf(id)])),
+      },
+    } as unknown as WireServer;
+    const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    attachWireFanout(io, bus, {
+      db,
+      logger: logger as unknown as Logger,
+      workspaceId: ids.workspaceId,
+      maxPending: 1,
+    });
+    const run = insertRun(db, {
+      channelId: ids.channelId,
+      conversationId: ids.conversationId,
+      agentId: ids.agentId,
+      triggerKind: "mention",
+      rootMessageId: uuid(),
+      relayDepth: 0,
+      sessionKey: "k",
+      createdAt: new Date(),
+    });
+    const sub = uuid();
+    const base = { runId: run.id, seq: 1, ts: new Date().toISOString(), subagentRunId: sub };
+    const emit = (event: RunEvent) => bus.emit("run.event", { event, channelId: ids.channelId });
+    return { sent, logger, run, base, emit };
+  }
+
+  it("소속 붙은 이벤트는 아는 소켓에만, SUBAGENT_STARTED 는 모르는 소켓에 label 을 채워 보낸다", () => {
+    const t = setupRoom({ aware: {}, old: {} });
+    const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
+    t.emit(inner);
+    expect(t.sent).toEqual([{ id: "aware", event: "run.event", payload: { event: inner } }]);
+    t.sent.length = 0;
+    const started: RunEvent = { ...t.base, type: "SUBAGENT_STARTED", name: "Explore" };
+    t.emit(started);
+    expect(t.sent).toHaveLength(2);
+    expect(t.sent).toContainEqual({ id: "aware", event: "run.event", payload: { event: started } });
+    expect(t.sent).toContainEqual({
+      id: "old",
+      event: "run.event",
+      payload: { event: { ...started, label: "Explore" } },
+    });
+  });
+
+  it("막힌 소켓 — 모르는 소켓은 소속 붙은 이벤트로 resync 하지 않고, 끝난 런의 늦은 활동은 저장된 상태로 resync 한다", () => {
+    const t = setupRoom({ aware: { queued: 1 }, awareIdle: {}, old: { queued: 1 } });
+    // run.state 를 본 적 없는(이미 끝나 잊은) 런
+    const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
+    t.emit(inner);
+    t.emit({ ...inner, seq: 2 });
+    expect(t.sent.map((s) => [s.id, s.event])).toEqual([
+      ["awareIdle", "run.event"],
+      ["aware", "run.state"],
+      ["awareIdle", "run.event"],
+    ]);
+    expect(t.sent[1]?.payload).toMatchObject({ run: { id: t.run.id }, resync: true });
+    expect(t.logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("끝난 런의 resync 기록은 서브에이전트가 끝나면 지운다 — 다른 서브에이전트의 다음 활동은 다시 resync 한다", () => {
+    const t = setupRoom({ aware: { queued: 1 } });
+    const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
+    t.emit(inner);
+    t.emit({ ...t.base, seq: 2, type: "SUBAGENT_FINISHED" });
+    expect(t.sent).toHaveLength(1);
+    t.emit({ ...inner, seq: 3, subagentRunId: uuid() });
+    expect(t.sent.map((s) => s.event)).toEqual(["run.state", "run.state"]);
   });
 });
 
