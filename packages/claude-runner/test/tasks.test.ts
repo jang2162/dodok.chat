@@ -62,12 +62,14 @@ describe("createTaskTracker — SDK 작업 메시지를 작업 목록으로(백�
 
   it("carries the subagent run id and its origin run — the notice keeps the run that was going", () => {
     const SUB = "0192f000-0000-7000-8000-0000000000aa";
+    const PARENT = "0192f000-0000-7000-8000-0000000000ab";
     const t = createTaskTracker({
       now: () => 0,
       mask: createPathMasker([]),
       currentRunId: () => RUN_B,
       // 중첩 — RUN_B 가 도는 동안 떴지만 부모는 RUN_A 의 것
-      subagentOf: (id) => (id === "a1" ? { subagentRunId: SUB, originRunId: RUN_A } : undefined),
+      subagentOf: (id) =>
+        id === "a1" ? { subagentRunId: SUB, originRunId: RUN_A, parentSubagentRunId: PARENT } : undefined,
     });
     t.apply(script.agentStarted("a1", "tu1", { is_backgrounded: true }));
     t.apply(
@@ -77,7 +79,7 @@ describe("createTaskTracker — SDK 작업 메시지를 작업 목록으로(백�
       ]),
     );
     expect(t.list()).toMatchObject([
-      { taskId: "a1", subagentRunId: SUB, originRunId: RUN_A },
+      { taskId: "a1", subagentRunId: SUB, originRunId: RUN_A, parentSubagentRunId: PARENT },
       { taskId: "b1", originRunId: RUN_B },
     ]);
     expect(t.list()[1]).not.toHaveProperty("subagentRunId");

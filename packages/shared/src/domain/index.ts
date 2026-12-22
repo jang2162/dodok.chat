@@ -671,6 +671,8 @@ export const BackgroundTask = z.object({
   originRunId: Id,
   /** kind subagent — 원래 런 이벤트의 그 서브에이전트(SUBAGENT_STARTED). 활동을 보내지 않는 러너는 싣지 않는다 */
   subagentRunId: Id.optional(),
+  /** 중첩이면 그것을 띄운 서브에이전트 — 부모가 먼저 끝나도 남는다 */
+  parentSubagentRunId: Id.optional(),
 });
 export type BackgroundTask = z.infer<typeof BackgroundTask>;
 /** 한 세션이 한 번에 싣는 작업 상한 — tasks.update·tasks.updated 가 같은 값 */

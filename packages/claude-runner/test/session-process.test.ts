@@ -1250,10 +1250,17 @@ describe("세션 프로세스 — 서브에이전트 활동을 훅으로(서브�
       o.events.flatMap((e) => (e.type === "SUBAGENT_STARTED" ? [e] : [])),
     );
     expect(nested).toMatchObject({ runId: RUN_1, parentToolCallId: "tu2" });
-    expect(hooks.tasksLog.at(-1)![1]).toMatchObject([
+    const tasks = hooks.tasksLog.at(-1)![1];
+    expect(tasks).toMatchObject([
       { taskId: "a1", originRunId: RUN_1 },
-      { taskId: "a2", originRunId: RUN_1, subagentRunId: nested!.subagentRunId },
+      {
+        taskId: "a2",
+        originRunId: RUN_1,
+        subagentRunId: nested!.subagentRunId,
+        parentSubagentRunId: tasks[0]!.subagentRunId,
+      },
     ]);
+    expect(tasks[0]).not.toHaveProperty("parentSubagentRunId");
     driver.background?.release(key);
     await until(() => fake.calls[0]!.finished);
   });

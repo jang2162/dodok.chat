@@ -184,6 +184,11 @@ describe("createSubagentMapper — 서브에이전트 메시지를 소속 붙은
     expect(events(subAssistant("tu9", [{ type: "text", text: "속의 속" }])).map(inner)).toEqual(
       Array(3).fill(S(2)),
     );
+    // 부모가 먼저 끝나도 부모를 안다
+    const ref = { subagentRunId: S(2), originRunId: R1, parentSubagentRunId: S(1) };
+    expect(m.subagentOf("t9")).toEqual(ref);
+    events(script.taskNotification("t1"));
+    expect(m.subagentOf("t9")).toEqual(ref);
   });
 
   it("실행 뒤 — 턴이 끝났거나 다음 런이 돌아도 원래 실행의 것이다", () => {

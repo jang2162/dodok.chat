@@ -20,8 +20,8 @@ import { SUBAGENT_ERROR_MAX, TOOL_RESULT_MAX, toolResultText } from "./stream-ma
 const TEXT_MAX = 200;
 
 export type { SubagentOut };
-/** 이벤트에 실린 그 서브에이전트의 id 와 실행 */
-export type SubagentRef = { subagentRunId: string; originRunId: string };
+/** 이벤트에 실린 그 서브에이전트의 id 와 실행, 중첩이면 부모 */
+export type SubagentRef = { subagentRunId: string; originRunId: string; parentSubagentRunId?: string };
 export type SubagentMapper = {
   /** 세션 프로세스의 모든 SDK 메시지 — 서브에이전트와 무관하면 [] */
   map(m: SdkMessage, currentRunId: string | undefined): SubagentOut[];
@@ -34,6 +34,8 @@ export type SubagentMapper = {
 type Subagent = {
   id: string;
   originRunId: string;
+  /** 시작할 때 정한다 — 부모가 먼저 끝나면 목록에서 빠져 다시 찾을 수 없다 */
+  parentId: string | undefined;
   toolUseId: string | undefined;
   /** 낸 이벤트 수 — 시작부터 센다 */
   count: number;
@@ -100,6 +102,7 @@ export function createSubagentMapper(o: {
     const s: Subagent = {
       id: newId(),
       originRunId,
+      parentId: parent?.id,
       toolUseId: x.tool_use_id,
       count: 1,
       truncated: false,
@@ -231,7 +234,12 @@ export function createSubagentMapper(o: {
     },
     subagentOf(taskId) {
       const s = byTask.get(taskId);
-      return s && { subagentRunId: s.id, originRunId: s.originRunId };
+      if (!s) return undefined;
+      return {
+        subagentRunId: s.id,
+        originRunId: s.originRunId,
+        ...(s.parentId === undefined ? {} : { parentSubagentRunId: s.parentId }),
+      };
     },
     closeAll({ message, code }) {
       const out = [...byTask.values()].map(({ id, originRunId }): SubagentOut => ({

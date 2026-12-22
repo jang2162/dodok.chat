@@ -246,6 +246,9 @@ describe("서브에이전트 소속 칸(서브에이전트 보기 스펙 S6·S13
     };
     expect(BackgroundTask.parse(task)).toEqual(task);
     expect(BackgroundTask.parse({ ...task, subagentRunId: SUB })).toMatchObject({ subagentRunId: SUB });
+    const nested = { ...task, subagentRunId: SUB, parentSubagentRunId: AP };
+    expect(BackgroundTask.parse(nested)).toEqual(nested);
+    expect(BackgroundTask.safeParse({ ...task, parentSubagentRunId: "부모" }).success).toBe(false);
     expect(RunnerCapability.safeParse("subagentEvents").success).toBe(true);
     expect(RUNNER_SERVER_FEATURES).toContain("subagentEvents");
     expect(WIRE_CLIENT_FEATURES).toEqual(["subagentAttribution"]);
