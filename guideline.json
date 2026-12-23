@@ -14,6 +14,7 @@
         "rules/base/orca",
         "rules/browser",
         "rules/container-deploy",
+        "rules/develma-ui",
         "rules/github-release",
         "rules/github-release/macos",
         "rules/github-release/macos/tauri",
