@@ -17,7 +17,7 @@ export function RowMarker({ children, className }: { children: ReactNode; classN
   return (
     <span
       className={cn(
-        "relative z-10 flex size-5 shrink-0 items-center justify-center rounded-full border bg-background",
+        "relative z-10 flex size-5 shrink-0 items-center justify-center rounded-full border bg-ui-bg",
         className,
       )}
     >
@@ -86,24 +86,22 @@ export function ToolCallRow({ row, live, approved }: { row: ToolRow; live: boole
       ) : (
         <>
           <span className="shrink-0 font-medium">{row.name}</span>
-          <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate font-mono text-xs text-ui-muted">
             {toolArgsSummary(row.args)}
           </span>
         </>
       )}
-      {truncated && <span className="shrink-0 text-[11px] text-muted-foreground">{TRUNCATED_NOTE}</span>}
+      {truncated && <span className="shrink-0 text-[11px] text-ui-muted">{TRUNCATED_NOTE}</span>}
       {approved && (
         <span
           id={chipId}
-          className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground"
+          className="shrink-0 rounded-full bg-ui-sunken px-2 py-0.5 text-[11px] text-ui-muted"
         >
           승인
         </span>
       )}
       {row.durationMs !== undefined && (
-        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-          {formatDuration(row.durationMs)}
-        </span>
+        <span className="shrink-0 text-xs tabular-nums text-ui-muted">{formatDuration(row.durationMs)}</span>
       )}
     </>
   );
@@ -123,15 +121,15 @@ export function ToolCallRow({ row, live, approved }: { row: ToolRow; live: boole
             aria-describedby={approved ? chipId : undefined}
             onClick={() => setOpen((v) => !v)}
             className={cn(
-              "flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-accent",
-              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              "flex min-w-0 flex-1 items-center gap-2 rounded-ui-sm px-1 py-0.5 text-left hover:bg-ui-hover",
+              "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
             )}
           >
             {line}
             <ChevronRightIcon
               aria-hidden
               className={cn(
-                "size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+                "size-3.5 shrink-0 text-ui-muted transition-transform motion-reduce:transition-none",
                 open && "rotate-90",
               )}
             />
@@ -157,13 +155,13 @@ export function ToolCallRow({ row, live, approved }: { row: ToolRow; live: boole
   );
 }
 
-const RAW = "max-h-60 overflow-auto rounded bg-muted p-2 text-xs break-all whitespace-pre-wrap";
+const RAW = "max-h-60 overflow-auto rounded-ui-sm bg-ui-sunken p-2 text-xs break-all whitespace-pre-wrap";
 
 function Raw({ what, text }: { what: string; text: string | undefined }) {
   if (text === undefined) return null;
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[11px] text-muted-foreground">{what}</span>
+      <span className="text-[11px] text-ui-muted">{what}</span>
       <pre className={RAW}>{text}</pre>
     </div>
   );
@@ -182,8 +180,8 @@ function RawArgs({ args }: { args: string | undefined }) {
         aria-controls={bodyId}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "self-start rounded text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          "self-start rounded-ui-sm text-[11px] text-ui-muted underline underline-offset-2 hover:text-ui-fg",
+          "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
           narrow && "min-h-11 min-w-11 text-left",
         )}
       >
@@ -205,17 +203,15 @@ function StateIcon({ outcome }: { outcome: ToolOutcome }) {
         <LoaderIcon
           role="img"
           aria-label="실행 중"
-          className="size-3 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+          className="size-3 shrink-0 animate-spin text-ui-muted motion-reduce:animate-none"
         />
       );
     case "failed":
-      return <XIcon role="img" aria-label="실패" className="size-3 shrink-0 text-destructive" />;
+      return <XIcon role="img" aria-label="실패" className="size-3 shrink-0 text-ui-danger-text" />;
     case "missing":
-      return (
-        <MinusIcon role="img" aria-label="결과 없음" className="size-3 shrink-0 text-muted-foreground" />
-      );
+      return <MinusIcon role="img" aria-label="결과 없음" className="size-3 shrink-0 text-ui-muted" />;
     case "done":
-      return <CheckIcon role="img" aria-label="완료" className="size-3 shrink-0 text-success" />;
+      return <CheckIcon role="img" aria-label="완료" className="size-3 shrink-0 text-ui-success-text" />;
   }
 }
 

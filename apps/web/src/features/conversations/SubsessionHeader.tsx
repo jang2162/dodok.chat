@@ -28,10 +28,10 @@ export const SUBSESSION_STATE_LABEL: Record<SubsessionState, string> = {
 };
 
 const DOT_TONE: Record<SubsessionState, string> = {
-  open: "bg-primary",
-  needs_attention: "bg-warning",
-  closing: "bg-muted-foreground/60",
-  closed: "border border-muted-foreground/60",
+  open: "bg-ui-accent",
+  needs_attention: "bg-ui-warn-text",
+  closing: "bg-ui-muted/60",
+  closed: "border border-ui-muted/60",
 };
 
 /** 상태 점 — 색만으로 가르지 않게 글은 스크린 리더에 싣는다(`label` 이면 옆에 글도 보인다) */
@@ -39,9 +39,7 @@ export function SubsessionStateDot({ state, label = false }: { state: Subsession
   return (
     <span data-state={state} className="inline-flex shrink-0 items-center gap-1">
       <span aria-hidden className={cn("size-2 rounded-full", DOT_TONE[state])} />
-      <span className={label ? "text-xs text-muted-foreground" : "sr-only"}>
-        {SUBSESSION_STATE_LABEL[state]}
-      </span>
+      <span className={label ? "text-xs text-ui-muted" : "sr-only"}>{SUBSESSION_STATE_LABEL[state]}</span>
     </span>
   );
 }
@@ -72,13 +70,13 @@ export function SubsessionHeader({
   return (
     <div
       data-testid="subsession-header"
-      className="flex flex-col gap-1 border-b bg-muted/30 px-4 py-1.5 text-sm"
+      className="flex flex-col gap-1 border-b bg-ui-sunken/30 px-4 py-1.5 text-sm"
     >
       <div className="flex min-w-0 items-center gap-2">
         <Link
           to="/c/$channelId/s/$conversationId"
           params={{ channelId: conversation.channelId, conversationId: sub.parentConversationId }}
-          className="flex min-w-0 items-center gap-1 text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="flex min-w-0 items-center gap-1 text-ui-muted hover:text-ui-fg hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
         >
           <CornerLeftUpIcon aria-hidden className="size-3.5 shrink-0" />
           <span className="truncate">본 세션 『{parentTitle ?? "…"}』</span>
@@ -105,7 +103,7 @@ export function SubsessionHeader({
         {brief && <MessageBody bodyMd={sub.brief} />}
       </div>
       {sub.resultText !== undefined && conversation.closedAt !== undefined && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-ui-muted">
           <span className="font-medium">결과</span> · {resultPreview(sub.resultText, mention)}
         </p>
       )}

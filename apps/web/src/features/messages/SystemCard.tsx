@@ -8,14 +8,14 @@ import { MessageBody } from "./MessageBody";
 import { SubsessionAnchor } from "./SubsessionAnchor";
 
 const LOOK: Record<SystemKind, { Icon: LucideIcon; label: string; tone: string }> = {
-  relay_limit: { Icon: TriangleAlertIcon, label: "주의", tone: "text-warning" },
-  relay_denied: { Icon: TriangleAlertIcon, label: "주의", tone: "text-warning" },
-  run_limit: { Icon: TriangleAlertIcon, label: "주의", tone: "text-warning" },
-  run_error: { Icon: CircleXIcon, label: "오류", tone: "text-destructive" },
-  info: { Icon: InfoIcon, label: "정보", tone: "text-muted-foreground" },
+  relay_limit: { Icon: TriangleAlertIcon, label: "주의", tone: "text-ui-warn-text" },
+  relay_denied: { Icon: TriangleAlertIcon, label: "주의", tone: "text-ui-warn-text" },
+  run_limit: { Icon: TriangleAlertIcon, label: "주의", tone: "text-ui-warn-text" },
+  run_error: { Icon: CircleXIcon, label: "오류", tone: "text-ui-danger-text" },
+  info: { Icon: InfoIcon, label: "정보", tone: "text-ui-muted" },
 };
 
-const LIMIT_LINK = "mt-1 inline-block text-xs font-medium text-foreground underline underline-offset-4";
+const LIMIT_LINK = "mt-1 inline-block text-xs font-medium text-ui-fg underline underline-offset-4";
 
 /**
  * 서버 `runErrorBody` 의 기본 갈래(`…실행이 실패했습니다: <코드>`) — 친절 문구가 없는 코드는 본문 끝에 그대로 붙어 온다.
@@ -49,7 +49,7 @@ export function SystemCard({ message }: { message: Message }) {
       <div
         role="note"
         data-system-kind={message.systemMeta?.kind ?? "info"}
-        className="flex max-w-[min(100%,40rem)] items-start gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground"
+        className="flex max-w-[min(100%,40rem)] items-start gap-2 rounded-ui border px-3 py-2 text-sm text-ui-muted"
       >
         <Icon
           role="img"

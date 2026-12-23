@@ -135,11 +135,11 @@ function Approval({ gateway }: { gateway: GatewaySetup }) {
   const approve = useApproveGateway(gateway.id);
   if (!admin) return null;
   return (
-    <div role="group" aria-label="승인 대기" className="flex flex-col gap-2 rounded-md border p-3">
+    <div role="group" aria-label="승인 대기" className="flex flex-col gap-2 rounded-ui border p-3">
       <p className="text-sm font-medium">승인 대기 — 승인하면 서버가 이 주소에 접속합니다</p>
       <code className="font-mono text-base break-all">{gateway.url}</code>
       {isUrlChanged(approve.error) && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-ui-danger-text">
           {GATEWAY_URL_CHANGED}
         </p>
       )}
@@ -214,7 +214,7 @@ function GatewayAgents({
       }
     >
       {here.length === 0 ? (
-        <p className="text-sm text-muted-foreground">아직 에이전트가 없습니다.</p>
+        <p className="text-sm text-ui-muted">아직 에이전트가 없습니다.</p>
       ) : (
         <AgentLinks agents={here} />
       )}

@@ -9,33 +9,37 @@
         color-scheme: light dark;
         font-family:
           -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Segoe UI", "Noto Sans KR", sans-serif;
-        /* 웹의 토큰(apps/web/src/theme/tokens.css)과 같은 이름·값 — 이 화면은 서버 없이 떠 그 파일을 읽지 못한다.
+        /* 웹의 색(apps/web/src/theme/brand.css)과 같은 이름·값 — 이 화면은 서버 없이 떠 그 파일을 읽지 못한다.
            웹 시험 tokens.test.ts 가 두 벌을 맞춰 본다 */
-        --background: oklch(0.975 0.002 75);
-        --foreground: oklch(0.22 0.006 75);
-        --card: oklch(0.995 0.001 75);
-        --muted-foreground: oklch(0.5 0.01 75);
-        --input: oklch(0.635 0.008 75);
-        --primary: oklch(0.5666 0.1268 65.3);
-        --primary-hover: oklch(0.52 0.117 65);
-        --primary-active: oklch(0.47 0.106 64);
-        --primary-foreground: oklch(1 0 0);
-        --ring: oklch(0.62 0.135 68);
-        --destructive: oklch(0.51 0.19 27);
+        --ui-bg: #f7f6f5;
+        --ui-fg: #1f1f1f;
+        --ui-card: #fdfdfc;
+        --ui-muted: #5b5b5a;
+        --ui-control: #81807f;
+        --ui-accent: #a86400;
+        --ui-accent-hover: #985a00;
+        --ui-accent-press: #895000;
+        --ui-on-accent: #ffffff;
+        --ui-focus: #864f00;
+        --ui-danger-text: #9d3533;
+        --ui-disabled-bg: #e5e4e4;
+        --ui-disabled-fg: #757473;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --background: oklch(0.215 0.005 75);
-          --foreground: oklch(0.94 0.004 75);
-          --card: oklch(0.25 0.006 75);
-          --muted-foreground: oklch(0.72 0.01 75);
-          --input: oklch(0.54 0.008 75);
-          --primary: oklch(0.6879 0.1447 72.9);
-          --primary-hover: oklch(0.73 0.145 73);
-          --primary-active: oklch(0.64 0.135 72);
-          --primary-foreground: oklch(0.2 0.03 72);
-          --ring: var(--primary);
-          --destructive: oklch(0.7 0.18 25);
+          --ui-bg: #1b1917;
+          --ui-fg: #ecebea;
+          --ui-card: #272523;
+          --ui-muted: #b3b1ae;
+          --ui-control: #7c7a77;
+          --ui-accent: #d08a0a;
+          --ui-accent-hover: #dd9725;
+          --ui-accent-press: #eba337;
+          --ui-on-accent: #211301;
+          --ui-focus: #f0b056;
+          --ui-danger-text: #ffa098;
+          --ui-disabled-bg: #32302e;
+          --ui-disabled-fg: #888684;
         }
       }
       body {
@@ -43,12 +47,12 @@
         min-height: 100vh;
         display: grid;
         place-items: center;
-        background: var(--background);
-        color: var(--foreground);
-        accent-color: var(--primary);
+        background: var(--ui-bg);
+        color: var(--ui-fg);
+        accent-color: var(--ui-accent);
       }
       :focus-visible {
-        outline: 2px solid var(--ring);
+        outline: 2px solid var(--ui-focus);
         outline-offset: 2px;
       }
       main {
@@ -72,13 +76,13 @@
         width: 100%;
         font: inherit;
         padding: 8px 10px;
-        border: 1px solid var(--input);
+        border: 1px solid var(--ui-control);
         border-radius: 6px;
-        background: var(--card);
+        background: var(--ui-card);
         color: inherit;
       }
       input::placeholder {
-        color: var(--muted-foreground);
+        color: var(--ui-muted);
         opacity: 1;
       }
       .check {
@@ -92,7 +96,7 @@
         width: auto;
       }
       .ok {
-        color: var(--muted-foreground);
+        color: var(--ui-muted);
         font-size: 14px;
         min-height: 1.5em;
         margin-top: 8px;
@@ -106,32 +110,34 @@
         font: inherit;
         padding: 8px 14px;
         border-radius: 6px;
-        border: 1px solid var(--input);
-        background: transparent;
+        border: 1px solid var(--ui-control);
+        background: var(--ui-card);
         color: inherit;
         cursor: pointer;
       }
       button.primary {
-        background: var(--primary);
-        border-color: var(--primary);
-        color: var(--primary-foreground);
+        background: var(--ui-accent);
+        border-color: var(--ui-accent);
+        color: var(--ui-on-accent);
       }
       button.primary:hover {
-        background: var(--primary-hover);
+        background: var(--ui-accent-hover);
       }
       button.primary:active {
-        background: var(--primary-active);
+        background: var(--ui-accent-press);
       }
       button:disabled {
-        opacity: 0.6;
+        background: var(--ui-disabled-bg);
+        border-color: var(--ui-disabled-bg);
+        color: var(--ui-disabled-fg);
         cursor: default;
       }
       .muted {
-        color: var(--muted-foreground);
+        color: var(--ui-muted);
         font-size: 13px;
       }
       .error {
-        color: var(--destructive);
+        color: var(--ui-danger-text);
         font-size: 14px;
         min-height: 1.5em;
         margin-top: 8px;
@@ -139,7 +145,7 @@
       details {
         margin-top: 12px;
         font-size: 13px;
-        color: var(--muted-foreground);
+        color: var(--ui-muted);
       }
       [hidden] {
         display: none !important;

@@ -107,10 +107,10 @@ export function PendingAttachments({
                 src={item.previewUrl}
                 alt=""
                 onError={() => views.markBroken(item.key)}
-                className="row-span-2 size-10 self-center rounded object-cover"
+                className="row-span-2 size-10 self-center rounded-ui-sm object-cover"
               />
             ) : (
-              <span className="row-span-2 flex size-10 items-center justify-center self-center rounded bg-muted text-muted-foreground">
+              <span className="row-span-2 flex size-10 items-center justify-center self-center rounded-ui-sm bg-ui-sunken text-ui-muted">
                 <FileIcon data-icon="file" aria-hidden className="size-5" />
               </span>
             )}
@@ -123,7 +123,7 @@ export function PendingAttachments({
           <li
             key={item.key}
             data-status={item.status}
-            className="flex w-52 max-w-full items-center gap-2 rounded-md border border-input bg-background p-1.5"
+            className="flex w-52 max-w-full items-center gap-2 rounded-ui border border-ui-control bg-ui-bg p-1.5"
           >
             {/* 앞면이 두 줄을 다 차지하고 크기·상태는 이름 아랫줄에 겹쳐 놓는다 — 단추 안에 넣으면 진행 막대·오류가 접근 이름에 묻힌다 */}
             <div className="grid min-w-0 flex-1 grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2 text-xs">
@@ -134,7 +134,7 @@ export function PendingAttachments({
                   onClick={(e) => views.open(item.key, e.currentTarget)}
                   className={cn(
                     FACE,
-                    "rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "rounded-ui-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ui-focus",
                   )}
                 >
                   {face}
@@ -144,7 +144,7 @@ export function PendingAttachments({
               )}
               <div className="pointer-events-none col-start-2 row-start-2">
                 {kind !== "photo" && item.status !== "error" && (
-                  <p className="text-muted-foreground">{formatSize(item.size)}</p>
+                  <p className="text-ui-muted">{formatSize(item.size)}</p>
                 )}
                 <ChipStatus item={item} name={name} />
               </div>
@@ -171,7 +171,7 @@ export function PendingAttachments({
 
 /** 올리는 중이면 진행 막대, 오류면 이유 */
 function ChipStatus({ item, name }: { item: ComposerAttachment; name: string }) {
-  if (item.status === "error") return <p className="mt-0.5 text-destructive">{item.error}</p>;
+  if (item.status === "error") return <p className="mt-0.5 text-ui-danger-text">{item.error}</p>;
   if (item.status !== "uploading") return null;
   return (
     <div
@@ -180,9 +180,9 @@ function ChipStatus({ item, name }: { item: ComposerAttachment; name: string }) 
       aria-valuemin={0}
       aria-valuemax={100}
       aria-label={`${name} 올리는 중`}
-      className="mt-1 h-1 overflow-hidden rounded-full bg-muted"
+      className="mt-1 h-1 overflow-hidden rounded-full bg-ui-sunken"
     >
-      <div className="h-full bg-primary transition-[width]" style={{ width: `${item.progress * 100}%` }} />
+      <div className="h-full bg-ui-accent transition-[width]" style={{ width: `${item.progress * 100}%` }} />
     </div>
   );
 }

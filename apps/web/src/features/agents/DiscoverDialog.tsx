@@ -106,7 +106,7 @@ export function DiscoverDialog({
     );
   } else if (discover.isPending) {
     body = (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         Gateway 에서 불러오는 중…
       </p>
     );
@@ -265,7 +265,7 @@ function DiscoverList({
   return (
     <form onSubmit={(e) => void register(e)} className="flex flex-col gap-4">
       {candidates.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-ui-muted">
           {discovered.length === 0 ? "Gateway 에 에이전트가 없습니다" : "새로 등록할 에이전트가 없습니다"}
         </p>
       ) : (
@@ -287,7 +287,7 @@ function DiscoverList({
               const draft = drafts[c.providerAgentId];
               const checkboxId = `${baseId}-${i}`;
               return (
-                <li key={c.providerAgentId} className="rounded-md border bg-card p-3">
+                <li key={c.providerAgentId} className="rounded-ui border bg-ui-card p-3">
                   <div className="flex items-center gap-3">
                     <Checkbox
                       id={checkboxId}
@@ -299,9 +299,7 @@ function DiscoverList({
                       {label}
                     </Label>
                     {label !== c.providerAgentId && (
-                      <code className="truncate font-mono text-xs text-muted-foreground">
-                        {c.providerAgentId}
-                      </code>
+                      <code className="truncate font-mono text-xs text-ui-muted">{c.providerAgentId}</code>
                     )}
                   </div>
                   {draft && (
@@ -355,10 +353,10 @@ function ArchivedCandidate({
 }) {
   const { restore, isPending } = useRestoreAgent();
   return (
-    <li className="flex items-center gap-3 rounded-md border border-dashed bg-card p-3">
-      <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{label}</span>
+    <li className="flex items-center gap-3 rounded-ui border border-dashed bg-ui-card p-3">
+      <span className="min-w-0 flex-1 truncate text-sm text-ui-muted">{label}</span>
       {label !== providerAgentId && (
-        <code className="truncate font-mono text-xs text-muted-foreground">{providerAgentId}</code>
+        <code className="truncate font-mono text-xs text-ui-muted">{providerAgentId}</code>
       )}
       <Button
         type="button"

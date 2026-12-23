@@ -52,7 +52,7 @@ export function DeleteGatewayConfirm({
       aria-label={`「${gateway.name}」 Gateway 삭제`}
       // 묻는 말과 지워지는 것(수)이 그 줄의 설명 — 초점이 「취소」로 와도 무엇을 묻는지 읽힌다
       aria-describedby={`${questionId} ${effectId}`}
-      className="flex flex-col gap-3 rounded-md border border-destructive bg-destructive/10 p-3 text-sm"
+      className="flex flex-col gap-3 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
     >
       <p id={questionId} className="font-medium">
         「{gateway.name}」 Gateway 를 삭제할까요?

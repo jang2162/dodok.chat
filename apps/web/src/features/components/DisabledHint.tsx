@@ -25,7 +25,7 @@ export function ReasonHint({ id, text, subject }: { id: string; text: string; su
     <span
       aria-hidden="true"
       data-slot="disabled-hint"
-      className={cn("min-w-0 text-xs break-words text-muted-foreground", subject && "basis-full")}
+      className={cn("min-w-0 text-xs break-words text-ui-muted", subject && "basis-full")}
     >
       {subject && `${subject}: `}
       <span id={id}>{text}</span>

@@ -50,7 +50,7 @@ function Field({
         {...input}
       />
       {hint !== undefined && (
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        <p id={`${id}-hint`} className="text-xs text-ui-muted">
           {hint}
         </p>
       )}

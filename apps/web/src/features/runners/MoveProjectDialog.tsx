@@ -162,7 +162,7 @@ export function MoveProjectDialog({
             <DialogDescription>프로젝트와 그 에이전트가 함께 옮겨 갑니다.</DialogDescription>
           </DialogHeader>
           {others.length === 0 ? (
-            <p className="text-sm text-muted-foreground">옮길 다른 러너가 없습니다.</p>
+            <p className="text-sm text-ui-muted">옮길 다른 러너가 없습니다.</p>
           ) : (
             <fieldset className="grid gap-2" disabled={move.isPending}>
               <legend className="mb-1 text-sm font-medium">옮길 러너</legend>
@@ -179,7 +179,7 @@ export function MoveProjectDialog({
                     <RadioGroupItem id={`${id}-${r.id}`} value={r.id} disabled={!r.connected} />
                     <Label
                       htmlFor={`${id}-${r.id}`}
-                      className={r.connected ? "font-normal" : "font-normal text-muted-foreground"}
+                      className={r.connected ? "font-normal" : "font-normal text-ui-muted"}
                     >
                       {r.label}
                       {!r.connected && " (끊김)"}

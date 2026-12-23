@@ -128,7 +128,7 @@ function JoinForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         {signedInAs && (
-          <p className="rounded-lg border px-4 py-3 text-sm break-words text-muted-foreground">
+          <p className="rounded-ui-lg border px-4 py-3 text-sm break-words text-ui-muted">
             지금 @{signedInAs} 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다
           </p>
         )}

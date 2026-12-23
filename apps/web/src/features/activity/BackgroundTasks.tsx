@@ -78,7 +78,7 @@ export function BackgroundTasks({
         className,
       )}
     >
-      {!runnerConnected && <li className="text-muted-foreground">{RUNNER_DISCONNECTED_TEXT}</li>}
+      {!runnerConnected && <li className="text-ui-muted">{RUNNER_DISCONNECTED_TEXT}</li>}
       {tasks.map((task, i) => (
         <TaskRow
           key={task.taskId}
@@ -128,9 +128,9 @@ export function EarlierRunTasks({
       data-slot="earlier-run-tasks"
       className="max-h-[40%] shrink-0 overflow-y-auto border-b pt-1.5"
     >
-      <h3 className="flex items-center gap-1.5 px-3 pb-1 text-xs font-medium text-muted-foreground">
+      <h3 className="flex items-center gap-1.5 px-3 pb-1 text-xs font-medium text-ui-muted">
         {EARLIER_RUN_TASKS_TEXT}
-        <span className="rounded-full bg-muted px-1.5 tabular-nums">{total}</span>
+        <span className="rounded-full bg-ui-sunken px-1.5 tabular-nums">{total}</span>
       </h3>
       {runIds.map((id) => {
         const { tasks, runnerConnected } = byRun(id);
@@ -182,8 +182,8 @@ export function TaskRow({
       <div className="flex min-h-6 items-center gap-2">
         {open(
           <>
-            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" />
-            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-ui-accent" />
+            <span className="shrink-0 rounded-ui-sm bg-ui-sunken px-1.5 py-0.5 text-[11px] text-ui-muted">
               {kind}
             </span>
             <span title={task.description} className="min-w-0 flex-1 truncate font-mono">
@@ -201,7 +201,7 @@ export function TaskRow({
           />
         )}
       </div>
-      {sub.length > 0 && <p className="truncate pl-3.5 text-muted-foreground">{sub.join(" · ")}</p>}
+      {sub.length > 0 && <p className="truncate pl-3.5 text-ui-muted">{sub.join(" · ")}</p>}
     </li>
   );
 }
@@ -212,7 +212,7 @@ export function TaskRow({
  */
 export function Elapsed({ startedAt }: { startedAt: string }) {
   const now = useNowTick(true);
-  return <span className="shrink-0 tabular-nums text-muted-foreground">{elapsedLabel(startedAt, now)}</span>;
+  return <span className="shrink-0 tabular-nums text-ui-muted">{elapsedLabel(startedAt, now)}</span>;
 }
 
 /**
@@ -253,7 +253,7 @@ export function StopTaskButton({
   return (
     <>
       {error && (
-        <span role="alert" className="shrink-0 text-destructive">
+        <span role="alert" className="shrink-0 text-ui-danger-text">
           {error}
         </span>
       )}

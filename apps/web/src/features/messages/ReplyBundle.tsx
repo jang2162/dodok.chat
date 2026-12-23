@@ -108,7 +108,7 @@ export function ReplyBundle(props: ReplyBundleProps) {
       aria-label={groupName(handles)}
       data-slot="reply-bundle"
       className={cn(
-        "my-1 flex flex-col overflow-hidden rounded-md border bg-muted/20",
+        "my-1 flex flex-col overflow-hidden rounded-ui border bg-ui-sunken/20",
         // 하위 묶음은 줄 안 글(머리 없는 MessageItem)의 본문 자리에 맞춘다
         nested ? "mr-2 ml-14" : "mx-4 ml-16",
       )}
@@ -232,12 +232,12 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
         aria-expanded={open}
         aria-label={`@${handle} 답 · ${statusText}${awaitingText}${from ? ` · @${from.handle ?? "?"} 이 부름` : ""}${followText ? ` · ${followText}` : ""}`}
         onClick={() => setOpen(key, !open)}
-        className="flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
       >
         <ChevronRightIcon
           aria-hidden
           className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+            "size-4 shrink-0 text-ui-muted transition-transform motion-reduce:transition-none",
             open && "rotate-90",
           )}
         />
@@ -252,27 +252,27 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
         />
         <span className="shrink-0 font-medium">@{handle}</span>
         {from && (
-          <span className="shrink-0 text-xs text-muted-foreground">
+          <span className="shrink-0 text-xs text-ui-muted">
             @{from.handle ?? "?"} → @{handle}
           </span>
         )}
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{preview}</span>
+        <span className="min-w-0 flex-1 truncate text-ui-muted">{preview}</span>
         {followText !== undefined && follow && (
           <span
             className={cn(
               "shrink-0 text-xs",
-              follow.status === "error" ? "text-destructive" : "text-primary-ink",
+              follow.status === "error" ? "text-ui-danger-text" : "text-ui-accent-text",
             )}
           >
             {followText}
           </span>
         )}
         {awaiting ? (
-          <span className="shrink-0 rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-foreground">
+          <span className="shrink-0 rounded-full border border-ui-warn-text/40 bg-ui-warn-soft px-2 py-0.5 text-xs font-medium text-ui-warn-text">
             {AWAITING}
           </span>
         ) : lane.waitingBelow ? (
-          <span className="shrink-0 text-xs text-primary-ink">{WAITING_BELOW}</span>
+          <span className="shrink-0 text-xs text-ui-accent-text">{WAITING_BELOW}</span>
         ) : (
           <LaneStatus status={lane.status} running={running} />
         )}
@@ -334,7 +334,7 @@ function ThreadLink({
       params={{ channelId, conversationId, rootId: threadRootId }}
       search={search}
       onClick={noteOpener}
-      className="flex items-center justify-end gap-1 border-t px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="flex items-center justify-end gap-1 border-t px-2 py-1 text-xs text-ui-muted hover:bg-ui-hover hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
     >
       <MessageSquareReplyIcon aria-hidden className="size-3.5" />
       스레드에서 보기
@@ -351,7 +351,7 @@ const WAITING_BELOW = "아래 일 기다리는 중";
 function LaneStatus({ status, running }: { status: BundleLane["status"]; running: boolean }) {
   if (status === "done")
     return (
-      <span className="shrink-0 text-success" aria-label="완료">
+      <span className="shrink-0 text-ui-success-text" aria-label="완료">
         <CheckIcon aria-hidden className="size-4" />
       </span>
     );
@@ -359,8 +359,8 @@ function LaneStatus({ status, running }: { status: BundleLane["status"]; running
     <span
       className={cn(
         "shrink-0 text-xs",
-        status === "error" ? "text-destructive" : "text-muted-foreground",
-        running && "text-primary-ink",
+        status === "error" ? "text-ui-danger-text" : "text-ui-muted",
+        running && "text-ui-accent-text",
       )}
     >
       {runStatusLabel(status)}
@@ -388,7 +388,7 @@ function LaneBody({ children, uncapped }: { children: ReactNode; uncapped: boole
     return () => observer.disconnect();
   }, [full]);
   return (
-    <div className="border-t bg-background">
+    <div className="border-t bg-ui-bg">
       <div
         ref={ref}
         data-slot="lane-body"
@@ -400,7 +400,7 @@ function LaneBody({ children, uncapped }: { children: ReactNode; uncapped: boole
         <button
           type="button"
           onClick={() => setFull(true)}
-          className="w-full border-t px-3 py-1 text-xs font-medium text-primary-ink hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="w-full border-t px-3 py-1 text-xs font-medium text-ui-accent-text hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
         >
           전체 보기
         </button>

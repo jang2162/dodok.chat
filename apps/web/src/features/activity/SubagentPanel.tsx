@@ -76,12 +76,12 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
     <div data-slot="subagent-panel" data-status={status} className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-col gap-1 border-b px-4 py-3 text-sm">
         <div className="flex min-h-6 items-center gap-2">
-          <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <BotIcon aria-hidden className="size-4 shrink-0 text-ui-muted" />
           <h3
             ref={heading}
             tabIndex={-1}
             title={name}
-            className="min-w-0 flex-1 truncate rounded font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="min-w-0 flex-1 truncate rounded-ui-sm font-medium focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
           >
             {name}
           </h3>
@@ -96,12 +96,12 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
             </KeepFocus>
           )}
         </div>
-        <p className="text-xs break-words text-muted-foreground">
+        <p className="text-xs break-words text-ui-muted">
           {KIND_LABEL.subagent} ·{" "}
           {status === "running" ? (
             startedAt && <Elapsed startedAt={startedAt} />
           ) : (
-            <span className={status === "failed" ? "text-destructive" : undefined}>
+            <span className={status === "failed" ? "text-ui-danger-text" : undefined}>
               {SUBAGENT_STATUS_LABEL[status]}
               {status === "failed" && info?.message ? ` — ${info.message}` : ""}
             </span>
@@ -109,10 +109,7 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
           {task && !runnerConnected && ` · ${RUNNER_DISCONNECTED_TEXT}`}
         </p>
         {description !== undefined && description !== name && <p className="break-words">{description}</p>}
-        <RunCardLink
-          runId={runId}
-          className="self-start text-xs text-muted-foreground underline underline-offset-2"
-        >
+        <RunCardLink runId={runId} className="self-start text-xs text-ui-muted underline underline-offset-2">
           띄운 실행 보기
         </RunCardLink>
       </header>

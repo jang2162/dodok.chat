@@ -90,14 +90,14 @@ function ViewerFrame({
             </Button>
           </DialogClose>
         </div>
-        {notice && <p className="text-xs text-muted-foreground">{notice}</p>}
+        {notice && <p className="text-xs text-ui-muted">{notice}</p>}
         {/* 초점을 받아야 화살표·PageDown 으로 스크롤한다. 쪽 크기가 바뀔 때의 자리는 PdfView 가 맞춘다(브라우저의 scroll anchoring 을 끈다) */}
         <div
           ref={contentRef}
           role="region"
           aria-label="파일 내용"
           tabIndex={0}
-          className="min-h-0 flex-1 overflow-auto rounded-md border outline-none [overflow-anchor:none] [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-h-0 flex-1 overflow-auto rounded-ui border outline-none [overflow-anchor:none] [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ui-focus"
         >
           {children}
         </div>
@@ -108,7 +108,7 @@ function ViewerFrame({
 
 function ViewerLoading(): ReactElement {
   return (
-    <p role="status" className="p-4 text-sm text-muted-foreground">
+    <p role="status" className="p-4 text-sm text-ui-muted">
       불러오는 중…
     </p>
   );
@@ -264,7 +264,7 @@ export function FileViewer({
       onClosed={() => returnFocus(trigger, onTriggerGone)}
       position={
         pdf && (
-          <span className="shrink-0 text-sm text-muted-foreground tabular-nums">
+          <span className="shrink-0 text-sm text-ui-muted tabular-nums">
             {page} / {pdf.doc.pageCount}
           </span>
         )

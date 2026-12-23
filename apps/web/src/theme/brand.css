@@ -1,0 +1,123 @@
+@layer properties, theme, base, legacy, ui, components, utilities;
+@layer ui.tokens, ui.theme, ui.reset, ui.components, ui.utilities;
+
+@layer ui.theme {
+  :root,
+  [data-ui-theme="light"],
+  [data-ui-theme="system"] {
+    color-scheme: light;
+    --ui-bg: #f7f6f5;
+    --ui-sunken: #efeeed;
+    --ui-card: #fdfdfc;
+    --ui-popover: #fdfdfc;
+    --ui-track: #dddcdb;
+    --ui-border: #d6d5d4;
+    --ui-hover: rgb(31 31 31 / 0.07);
+    --ui-press: rgb(31 31 31 / 0.12);
+    --ui-accent: #a86400;
+    --ui-on-accent: #ffffff;
+    --ui-accent-hover: #985a00;
+    --ui-accent-press: #895000;
+    --ui-accent-soft: #fbe3cd;
+    --ui-fg: #1f1f1f;
+    --ui-muted: #5b5b5a;
+    --ui-control: #81807f;
+    --ui-accent-text: #864f00;
+    --ui-focus: #864f00;
+    --ui-danger-soft: #ffebe9;
+    --ui-danger-text: #9d3533;
+    --ui-warn-soft: #fbeeda;
+    --ui-warn-text: #7b5600;
+    --ui-success-soft: #e3f6e6;
+    --ui-success-text: #006b2e;
+    --ui-info-soft: #e2f3ff;
+    --ui-info-text: #006292;
+    --ui-danger-fill: #c92f33;
+    --ui-danger-fill-hover: #ba1d27;
+    --ui-danger-fill-press: #ac011a;
+    --ui-on-danger: #ffffff;
+    --ui-disabled-bg: #e5e4e4;
+    --ui-disabled-fg: #757473;
+    --ui-scrim: rgb(0 0 0 / 0.4);
+    --ui-shadow-overlay: 0 8px 28px rgb(0 0 0 / 0.16);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-ui-theme]),
+    [data-ui-theme="system"] {
+      color-scheme: dark;
+      --ui-bg: #1b1917;
+      --ui-sunken: #141210;
+      --ui-card: #272523;
+      --ui-popover: #2f2d2b;
+      --ui-track: #3b3936;
+      --ui-border: #43413e;
+      --ui-hover: rgb(236 235 234 / 0.07);
+      --ui-press: rgb(236 235 234 / 0.12);
+      --ui-accent: #d08a0a;
+      --ui-on-accent: #211301;
+      --ui-accent-hover: #dd9725;
+      --ui-accent-press: #eba337;
+      --ui-accent-soft: #503815;
+      --ui-fg: #ecebea;
+      --ui-muted: #b3b1ae;
+      --ui-control: #7c7a77;
+      --ui-accent-text: #f0b056;
+      --ui-focus: #f0b056;
+      --ui-danger-soft: #462623;
+      --ui-danger-text: #ffa098;
+      --ui-warn-soft: #3e2d10;
+      --ui-warn-text: #e0b771;
+      --ui-success-soft: #1c3723;
+      --ui-success-text: #75d78d;
+      --ui-info-soft: #163347;
+      --ui-info-text: #76c7ff;
+      --ui-danger-fill: #c92f33;
+      --ui-danger-fill-hover: #ba1d27;
+      --ui-danger-fill-press: #ac011a;
+      --ui-on-danger: #ffffff;
+      --ui-disabled-bg: #32302e;
+      --ui-disabled-fg: #888684;
+      --ui-scrim: rgb(0 0 0 / 0.6);
+      --ui-shadow-overlay: 0 8px 28px rgb(0 0 0 / 0.45);
+    }
+  }
+
+  [data-ui-theme="dark"] {
+    color-scheme: dark;
+    --ui-bg: #1b1917;
+    --ui-sunken: #141210;
+    --ui-card: #272523;
+    --ui-popover: #2f2d2b;
+    --ui-track: #3b3936;
+    --ui-border: #43413e;
+    --ui-hover: rgb(236 235 234 / 0.07);
+    --ui-press: rgb(236 235 234 / 0.12);
+    --ui-accent: #d08a0a;
+    --ui-on-accent: #211301;
+    --ui-accent-hover: #dd9725;
+    --ui-accent-press: #eba337;
+    --ui-accent-soft: #503815;
+    --ui-fg: #ecebea;
+    --ui-muted: #b3b1ae;
+    --ui-control: #7c7a77;
+    --ui-accent-text: #f0b056;
+    --ui-focus: #f0b056;
+    --ui-danger-soft: #462623;
+    --ui-danger-text: #ffa098;
+    --ui-warn-soft: #3e2d10;
+    --ui-warn-text: #e0b771;
+    --ui-success-soft: #1c3723;
+    --ui-success-text: #75d78d;
+    --ui-info-soft: #163347;
+    --ui-info-text: #76c7ff;
+    --ui-danger-fill: #c92f33;
+    --ui-danger-fill-hover: #ba1d27;
+    --ui-danger-fill-press: #ac011a;
+    --ui-on-danger: #ffffff;
+    --ui-disabled-bg: #32302e;
+    --ui-disabled-fg: #888684;
+    --ui-scrim: rgb(0 0 0 / 0.6);
+    --ui-shadow-overlay: 0 8px 28px rgb(0 0 0 / 0.45);
+  }
+}

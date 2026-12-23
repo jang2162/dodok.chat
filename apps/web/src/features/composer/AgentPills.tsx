@@ -48,8 +48,8 @@ export const oneSettingsLabel = (handle: string) => `@${handle} 설정`;
 
 /** 알약·설정 단추의 겉 — 멘션이면 강조 테두리(T6) */
 const PILL =
-  "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-input bg-background px-2 text-xs text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
-const HIGHLIGHT = "border-primary ring-1 ring-primary";
+  "inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-ui-control bg-ui-bg px-2 text-xs text-ui-fg outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus";
+const HIGHLIGHT = "border-ui-accent ring-1 ring-ui-accent";
 
 const matches = (item: PillItem, q: string) =>
   q === "" || [item.agent.handle, item.agent.name].some((s) => s.toLowerCase().includes(q));
@@ -155,7 +155,7 @@ export function AgentPills({
         <span
           className={cn(
             PILL,
-            "group-hover:bg-accent group-focus-visible:ring-2 group-focus-visible:ring-ring",
+            "group-hover:bg-ui-hover group-focus-visible:ring-2 group-focus-visible:ring-ui-focus",
             highlight,
           )}
         >
@@ -187,7 +187,7 @@ export function AgentPills({
           aria-hidden
         />
         <span className="max-w-32 truncate font-medium">@{agent.handle}</span>
-        <span className="max-w-24 truncate text-muted-foreground">{model}</span>
+        <span className="max-w-24 truncate text-ui-muted">{model}</span>
         <GaugeRing percent={row.contextPercent} className="size-3.5" />
         <span className="tabular-nums">{percentText(row.contextPercent)}</span>
       </button>
@@ -212,7 +212,7 @@ export function AgentPills({
       className="h-8 text-xs md:text-xs"
     />
   );
-  const empty = shown.length === 0 && <p className="text-muted-foreground">맞는 에이전트가 없습니다</p>;
+  const empty = shown.length === 0 && <p className="text-ui-muted">맞는 에이전트가 없습니다</p>;
   const autoFocus = (e: Event) => {
     e.preventDefault();
     focusLine();
@@ -243,7 +243,7 @@ export function AgentPills({
             {empty}
             <div className="-mx-4 overflow-x-auto px-4" data-testid="agent-panel-scroll">
               <div
-                className="grid w-max min-w-full items-center gap-x-1.5 text-muted-foreground"
+                className="grid w-max min-w-full items-center gap-x-1.5 text-ui-muted"
                 style={{ gridTemplateColumns: SHEET_COLUMNS, gridAutoRows: SHEET_ROWS }}
                 data-testid="agent-panel-grid"
               >
@@ -268,15 +268,15 @@ export function AgentPills({
         onCloseAutoFocus={returnFocus}
       >
         <div className="flex flex-col gap-0.5">
-          <h2 id={titleId} className="text-sm font-medium text-foreground">
+          <h2 id={titleId} className="text-sm font-medium text-ui-fg">
             {panelTitle(items.length)}
           </h2>
-          <p className="text-muted-foreground">{isNew ? HINT_NEW : HINT_SAVED}</p>
+          <p className="text-ui-muted">{isNew ? HINT_NEW : HINT_SAVED}</p>
         </div>
         {search}
         {empty}
         <div
-          className="grid items-center gap-x-1.5 gap-y-1.5 text-muted-foreground"
+          className="grid items-center gap-x-1.5 gap-y-1.5 text-ui-muted"
           style={{ gridTemplateColumns: PANEL_COLUMNS }}
           data-testid="agent-panel-grid"
         >

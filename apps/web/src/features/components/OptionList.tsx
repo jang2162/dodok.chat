@@ -62,7 +62,7 @@ export function OptionList({
     <fieldset data-slot="option-list" className="min-w-0" disabled={disabled} aria-describedby={describedBy}>
       {name && <legend className="mb-2 text-sm leading-none font-medium">{name}</legend>}
       {capped && (
-        <p id={maxId} className="mb-2 text-xs text-muted-foreground">
+        <p id={maxId} className="mb-2 text-xs text-ui-muted">
           {`최대 ${max}개까지 고를 수 있습니다`}
         </p>
       )}
@@ -133,7 +133,7 @@ function OptionRow({
           {option.emoji ? `${option.emoji} ${option.label}` : option.label}
         </Label>
         {option.description && (
-          <span id={descId} className="text-xs text-muted-foreground group-data-[disabled=true]:opacity-50">
+          <span id={descId} className="text-xs text-ui-muted group-data-[disabled=true]:opacity-50">
             {option.description}
           </span>
         )}

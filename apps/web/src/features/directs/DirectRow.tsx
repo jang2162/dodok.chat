@@ -59,7 +59,7 @@ export function GroupAvatars({ direct }: { direct: Pick<DirectSummary, "users" |
     <span
       data-testid="group-count"
       aria-hidden
-      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary text-xs font-semibold text-secondary-foreground tabular-nums"
+      className="flex size-6 shrink-0 items-center justify-center rounded-ui bg-ui-track text-xs font-semibold text-ui-fg tabular-nums"
     >
       {direct.users.length + direct.agents.length + 1}
     </span>
@@ -95,15 +95,15 @@ export function DmRowLink({
       params={{ channelId }}
       onClick={onNavigate}
       data-dim={dim || undefined}
-      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-sidebar-foreground/80 outline-none hover:not-aria-[current=page]:bg-sidebar-accent hover:not-aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar aria-[current=page]:bg-sidebar-primary aria-[current=page]:font-medium aria-[current=page]:text-sidebar-primary-foreground data-dim:opacity-60"
+      className="flex items-center gap-1.5 rounded-ui px-2 py-1 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-1 focus-visible:ring-offset-ui-sunken aria-[current=page]:bg-ui-accent aria-[current=page]:font-medium aria-[current=page]:text-ui-on-accent data-dim:opacity-60"
     >
       {({ isActive }) => {
         const bold = !isActive && state?.unread === true;
         return (
           <>
             {avatar}
-            <span className={cn("truncate", bold && "font-semibold text-sidebar-foreground")}>{label}</span>
-            {suffix && <span className="shrink-0 text-xs text-muted-foreground">{suffix}</span>}
+            <span className={cn("truncate", bold && "font-semibold text-ui-fg")}>{label}</span>
+            {suffix && <span className="shrink-0 text-xs text-ui-muted">{suffix}</span>}
             {bold && <span className="sr-only"> (안 읽음)</span>}
             {mentions > 0 && (
               <>

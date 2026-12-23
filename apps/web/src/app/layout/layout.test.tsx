@@ -101,7 +101,7 @@ describe("ConnectionDots", () => {
       name: "연결됨 — Gateway: Gateway 연결됨, 플러그인: 플러그인 연결됨",
     });
     expect(button).toHaveTextContent(/^연결됨$/);
-    expect(dot(button)).toHaveClass("bg-success");
+    expect(dot(button)).toHaveClass("bg-ui-success-text");
     expect(icon(button)).toBeNull();
     // 예전 점 두 개는 없다
     expect(screen.queryByRole("img")).toBeNull();
@@ -113,7 +113,7 @@ describe("ConnectionDots", () => {
       name: "집 끊김 — Gateway: Gateway 일부 끊김, 플러그인: 플러그인 일부 끊김",
     });
     expect(button).toHaveTextContent(/^집 끊김$/);
-    expect(icon(button)).toHaveClass("text-warning");
+    expect(icon(button)).toHaveClass("text-ui-warn-text");
     expect(dot(button)).toBeNull();
 
     push([gw(), HOME({ gateway: "reconnecting", bridge: "down" })]);
@@ -124,7 +124,7 @@ describe("ConnectionDots", () => {
     await waitFor(async () => expect(await status()).toHaveTextContent(/^사무실 끊김$/));
     button = await status();
     expect(button).toHaveAccessibleName("사무실 끊김 — Gateway: Gateway 끊김, 플러그인: 플러그인 끊김");
-    expect(icon(button)).toHaveClass("text-destructive");
+    expect(icon(button)).toHaveClass("text-ui-danger-text");
   });
 
   it("여럿이면 모은 이름 — 일부는 노랑, 모두면 빨강", async () => {
@@ -133,11 +133,11 @@ describe("ConnectionDots", () => {
     const down = { gateway: "down", bridge: "down" } as const;
     const { push } = renderWithAdapter(<ConnectionDots />, [gw(), HOME(down), STORE(down)]);
     await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 일부 끊김$/));
-    expect(icon(await status())).toHaveClass("text-warning");
+    expect(icon(await status())).toHaveClass("text-ui-warn-text");
 
     push([gw(down), HOME(down)]);
     await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 끊김$/));
-    expect(icon(await status())).toHaveClass("text-destructive");
+    expect(icon(await status())).toHaveClass("text-ui-danger-text");
 
     // 플러그인도 같은 꼴
     push([gw({ bridge: "down" }), HOME()]);
@@ -145,14 +145,14 @@ describe("ConnectionDots", () => {
     expect(await status()).toHaveAccessibleName(
       "사무실 플러그인 끊김 — Gateway: Gateway 연결됨, 플러그인: 플러그인 일부 끊김",
     );
-    expect(icon(await status())).toHaveClass("text-warning");
+    expect(icon(await status())).toHaveClass("text-ui-warn-text");
 
     push([gw({ bridge: "down" }), HOME({ bridge: "down" }), STORE()]);
     await waitFor(async () => expect(await status()).toHaveTextContent(/^플러그인 일부 끊김$/));
 
     push([gw({ bridge: "down" }), HOME({ bridge: "down" })]);
     await waitFor(async () => expect(await status()).toHaveTextContent(/^플러그인 끊김$/));
-    expect(icon(await status())).toHaveClass("text-destructive");
+    expect(icon(await status())).toHaveClass("text-ui-danger-text");
   });
 
   it("Gateway 문제가 플러그인 문제보다 먼저", async () => {
@@ -168,7 +168,7 @@ describe("ConnectionDots", () => {
     const off = gw({ enabled: false, gateway: "disabled", bridge: "down" });
     const { push } = renderWithAdapter(<ConnectionDots />, [off]);
     await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 없음$/));
-    expect(dot(await status())).toHaveClass("bg-muted-foreground/40");
+    expect(dot(await status())).toHaveClass("bg-ui-muted/40");
     expect(await status()).toHaveAccessibleName(
       "Gateway 없음 — Gateway: Gateway 없음, 플러그인: 플러그인 없음",
     );
@@ -190,7 +190,7 @@ describe("ConnectionDots", () => {
       name: "상태 모름 — Gateway: Gateway 상태 모름, 플러그인: 플러그인 상태 모름",
     });
     expect(button).toHaveTextContent(/^상태 모름$/);
-    expect(dot(button)).toHaveClass("bg-muted-foreground/40");
+    expect(dot(button)).toHaveClass("bg-ui-muted/40");
     expect(icon(button)).toBeNull();
 
     act(() => useWireStatus.getState().setStatus("connected"));

@@ -59,7 +59,7 @@ function ThreadBody({ channelId, conversationId, rootId }: ThreadProps) {
         onRetry={thread.refetch}
       />
     ) : (
-      <p role="status" className="p-4 text-sm text-muted-foreground">
+      <p role="status" className="p-4 text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
@@ -131,7 +131,7 @@ function ThreadUnavailable({
       {isThreadMissing(error) ? (
         <>
           <h3 className="font-semibold">스레드를 찾을 수 없습니다</h3>
-          <p className="text-sm text-muted-foreground">삭제되었거나 주소가 잘못되었습니다.</p>
+          <p className="text-sm text-ui-muted">삭제되었거나 주소가 잘못되었습니다.</p>
           <Button asChild variant="outline" size="sm">
             <Link to="/c/$channelId/s/$conversationId" params={{ channelId, conversationId }}>
               세션으로 돌아가기
@@ -141,7 +141,7 @@ function ThreadUnavailable({
       ) : (
         <>
           <h3 className="font-semibold">스레드를 불러오지 못했습니다</h3>
-          {cause && <p className="text-sm text-muted-foreground">{cause}</p>}
+          {cause && <p className="text-sm text-ui-muted">{cause}</p>}
           <Button variant="outline" size="sm" onClick={onRetry}>
             다시 시도
           </Button>

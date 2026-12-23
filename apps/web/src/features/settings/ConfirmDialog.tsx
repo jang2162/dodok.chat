@@ -90,7 +90,7 @@ export function ConfirmDialog({
           {escalated ? title : ""}
         </p>
         {error !== undefined && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-ui-danger-text">
             {error}
           </p>
         )}

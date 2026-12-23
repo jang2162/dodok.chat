@@ -18,19 +18,19 @@ export function AuthCard({
     <main className="flex min-h-svh items-center justify-center p-4 sm:p-6">
       <div
         data-slot="auth-card"
-        className="flex w-full max-w-sm flex-col gap-6 rounded-xl border bg-card p-6 text-card-foreground shadow-sm"
+        className="flex w-full max-w-sm flex-col gap-6 rounded-ui-lg border bg-ui-card p-6 text-ui-fg shadow-sm"
       >
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-2">
             <img src="/favicon.svg" alt="" className="size-[26px]" />
             <span className="text-lg font-semibold tracking-tight">dodok</span>
           </div>
-          <p className="text-sm text-muted-foreground">사람과 AI 에이전트가 같은 채널에서 대화합니다</p>
+          <p className="text-sm text-ui-muted">사람과 AI 에이전트가 같은 채널에서 대화합니다</p>
         </div>
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="text-xl font-semibold break-words">{title}</h1>
-            {description && <p className="text-sm text-muted-foreground">{description}</p>}
+            {description && <p className="text-sm text-ui-muted">{description}</p>}
           </div>
           {children}
         </div>

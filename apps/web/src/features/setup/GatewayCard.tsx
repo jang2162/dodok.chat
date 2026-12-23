@@ -40,7 +40,7 @@ export function gatewayFacts(g: GatewaySetup, owner?: string | null): ReactNode[
     <span key="version">
       {g.gateway.version ?? "버전 모름"}
       {g.gateway.drift && (
-        <span className="font-medium text-destructive">
+        <span className="font-medium text-ui-danger-text">
           {" "}
           — 저장소가 검증한 버전({g.gateway.pinned})과 다릅니다
         </span>
@@ -61,14 +61,14 @@ export function PairingNotice({ gateway: g }: { gateway: GatewaySetup }) {
   const stale = pairing !== null && now - Date.parse(pairing.since) > PAIRING_STALE_MS;
   if (!pairing)
     return g.enabled && gateway.state === "down" ? (
-      <p className="text-sm text-muted-foreground">Gateway 주소·토큰과 서버 로그를 확인하세요.</p>
+      <p className="text-sm text-ui-muted">Gateway 주소·토큰과 서버 로그를 확인하세요.</p>
     ) : null;
   return (
     <div
       data-stale={stale || undefined}
       className={cn(
-        "flex flex-col gap-2 rounded-md border p-3 text-sm",
-        stale && "border-destructive bg-destructive/10",
+        "flex flex-col gap-2 rounded-ui border p-3 text-sm",
+        stale && "border-ui-danger-text bg-ui-danger-soft",
       )}
     >
       <p>
@@ -81,15 +81,15 @@ export function PairingNotice({ gateway: g }: { gateway: GatewaySetup }) {
         )}
         .
       </p>
-      {stale && <p className="font-medium text-destructive">5분 넘게 승인을 기다리고 있습니다.</p>}
+      {stale && <p className="font-medium text-ui-danger-text">5분 넘게 승인을 기다리고 있습니다.</p>}
       {pairing.requestId ? (
         <>
-          <p className="text-muted-foreground">Gateway 호스트에서 승인하세요.</p>
+          <p className="text-ui-muted">Gateway 호스트에서 승인하세요.</p>
           <CopyBlock text={`openclaw devices approve ${pairing.requestId}`} label="승인 명령 복사" />
         </>
       ) : (
         <>
-          <p className="text-muted-foreground">
+          <p className="text-ui-muted">
             요청 id 를 받지 못했습니다 — Gateway 호스트에서 목록을 보고 이 서버의 요청을 승인하세요.
           </p>
           <CopyBlock text="openclaw devices list" label="목록 명령 복사" />
@@ -104,7 +104,7 @@ function NoticeBand({ alert = false, children }: { alert?: boolean; children: Re
   return (
     <p
       role={alert ? "alert" : undefined}
-      className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+      className="rounded-ui border border-ui-warn-text/40 bg-ui-warn-soft px-3 py-2 text-sm text-ui-fg"
     >
       {children}
     </p>
@@ -115,11 +115,10 @@ function NoticeBand({ alert = false, children }: { alert?: boolean; children: Re
 function BuildMatch({ gateway }: { gateway: GatewaySetup }) {
   const plugin = gateway.bridge.plugin;
   if (!plugin) return null;
-  if (gateway.pluginMatches === true)
-    return <p className="text-sm text-muted-foreground">서버와 같은 빌드입니다</p>;
+  if (gateway.pluginMatches === true) return <p className="text-sm text-ui-muted">서버와 같은 빌드입니다</p>;
   // npm 판으로 붙은 플러그인은 서버 빌드와 다른 것이 정상이다(플러그인 npm 배포 D4) — 경고가 아니라 안내
   // 번들 sha 를 몰라도(서버 파일이 없거나 sha 를 안 보냄) npm 판은 판으로 가르므로 「다시 돌리세요」라고 하지 않는다
-  if (plugin.npmUpdate) return <p className="text-sm text-muted-foreground">{PLUGIN_NPM_BUILD_NOTE}</p>;
+  if (plugin.npmUpdate) return <p className="text-sm text-ui-muted">{PLUGIN_NPM_BUILD_NOTE}</p>;
   if (gateway.pluginMatches === false)
     return <NoticeBand alert>다른 빌드입니다 — 「새 토큰 발급」의 설치 명령을 다시 돌리세요</NoticeBand>;
   // 모름 — 플러그인이 번들 sha 를 안 보냈거나(옛 빌드) 서버에 비교할 파일이 없다
@@ -133,7 +132,7 @@ function StatusCell({ title, children }: { title: string; children: ReactNode })
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
-      <h3 id={id} className="text-xs font-semibold tracking-wide text-muted-foreground">
+      <h3 id={id} className="text-xs font-semibold tracking-wide text-ui-muted">
         {title}
       </h3>
       {children}
@@ -153,14 +152,14 @@ export function GatewayStatusCard({ gateway, status }: { gateway: GatewaySetup; 
       <div className="grid gap-4 sm:grid-cols-2">
         <StatusCell title="Gateway">
           {/* 상태 칩은 머리에 하나 — 여기서는 판과 다음에 할 일만 */}
-          <p className="text-sm text-muted-foreground">OpenClaw {gateway.gateway.version ?? "버전 모름"}</p>
+          <p className="text-sm text-ui-muted">OpenClaw {gateway.gateway.version ?? "버전 모름"}</p>
           <PairingNotice gateway={gateway} />
         </StatusCell>
         <StatusCell title="플러그인">
           {plugin ? (
             <>
               <StatusChip tone="success" label="접속됨" />
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-ui-muted">
                 플러그인 {plugin.version} · SDK {plugin.sdkVersion} · Gateway{" "}
                 {plugin.gatewayVersion ?? "모름"}
               </p>
@@ -168,7 +167,7 @@ export function GatewayStatusCard({ gateway, status }: { gateway: GatewaySetup; 
           ) : (
             <>
               <StatusChip tone="muted" label="접속 안 됨" />
-              <p className="text-sm text-muted-foreground">접속한 플러그인이 없습니다.</p>
+              <p className="text-sm text-ui-muted">접속한 플러그인이 없습니다.</p>
             </>
           )}
           {gateway.bridge.rejected && (
@@ -215,7 +214,7 @@ export function BridgeTokensCard({ gateway, status }: { gateway: GatewaySetup; s
       }
     >
       <p data-testid="bridge-url" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <span className="text-muted-foreground">브리지 주소</span>
+        <span className="text-ui-muted">브리지 주소</span>
         <code className="font-mono break-all">{status.bridge.publicUrl}</code>
         <CopyButton text={status.bridge.publicUrl} label="브리지 주소 복사" />
       </p>

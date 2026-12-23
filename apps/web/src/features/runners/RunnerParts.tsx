@@ -53,9 +53,9 @@ export function ProgramsCard({ runner }: { runner: RunnerSummary }) {
   return (
     <DetailCard title="에이전트 프로그램">
       {rows.kind === "disconnected" ? (
-        <p className="text-sm text-muted-foreground">{PROGRAMS_DISCONNECTED}</p>
+        <p className="text-sm text-ui-muted">{PROGRAMS_DISCONNECTED}</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-md border">
+        <ul className="flex flex-col divide-y rounded-ui border">
           {rows.rows.map((row) => (
             <ProgramRow key={row.program} program={row.program} state={row.state} status={row.status} />
           ))}
@@ -101,8 +101,8 @@ function ProgramRow({
       <ProgramBadge program={program} size="md" className={dim ? "opacity-60" : undefined} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="break-words">
-          <span className={dim ? "font-medium text-muted-foreground" : "font-medium"}>{name}</span>{" "}
-          <span className="text-muted-foreground">
+          <span className={dim ? "font-medium text-ui-muted" : "font-medium"}>{name}</span>{" "}
+          <span className="text-ui-muted">
             {state === "unsupported"
               ? // hello 에 실린 프로그램이면 러너는 그 프로그램을 안다 — 드라이버가 없다는 사유만 아래에 둔다
                 status
@@ -113,13 +113,13 @@ function ProgramRow({
                 : null}
           </span>
         </p>
-        {status?.reason && <p className="text-xs break-words text-muted-foreground">{status.reason}</p>}
+        {status?.reason && <p className="text-xs break-words text-ui-muted">{status.reason}</p>}
         {state === "not-installed" && (
           <details className="text-xs">
-            <summary className="cursor-pointer text-primary-ink underline-offset-4 hover:underline">
+            <summary className="cursor-pointer text-ui-accent-text underline-offset-4 hover:underline">
               설치 방법
             </summary>
-            <p className="mt-1 text-muted-foreground">
+            <p className="mt-1 text-ui-muted">
               러너 머신에 {name} 을(를) 설치한 뒤 러너를 다시 띄우면 이 줄이 「쓸 수 있음」으로 바뀝니다. 러너
               설정의 프로그램 목록에서 켜져 있는지도 확인하세요.
             </p>

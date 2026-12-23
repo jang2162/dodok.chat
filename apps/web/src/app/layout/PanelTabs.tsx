@@ -362,11 +362,11 @@ export function PanelTabs({
               <span className="truncate font-semibold">{main.channelLabel}</span>
               {main.sessionTitle !== undefined && (
                 <>
-                  <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="truncate text-muted-foreground">{main.sessionTitle}</span>
+                  <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-ui-muted" />
+                  <span className="truncate text-ui-muted">{main.sessionTitle}</span>
                 </>
               )}
-              <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+              <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-ui-muted" />
               <span className="shrink-0">스레드</span>
             </h2>
             <Button asChild variant="ghost" size="icon-sm" className="shrink-0">
@@ -503,7 +503,7 @@ function TabBar({
     <nav
       ref={ref}
       aria-label="패널 탭"
-      className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-md bg-muted p-0.5"
+      className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto rounded-ui bg-ui-sunken p-0.5"
     >
       {shown.map((tab) => {
         const Icon = tab.icon;
@@ -522,11 +522,9 @@ function TabBar({
             }}
             aria-label={count > 0 ? `${tab.label}, ${tab.badge} ${count}` : undefined}
             className={cn(
-              "flex shrink-0 items-center gap-1.5 rounded-sm px-2.5 py-1 text-sm font-medium whitespace-nowrap transition-colors",
-              "outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              tab.id === active
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground",
+              "flex shrink-0 items-center gap-1.5 rounded-ui-sm px-2.5 py-1 text-sm font-medium whitespace-nowrap transition-colors",
+              "outline-none focus-visible:ring-2 focus-visible:ring-ui-focus",
+              tab.id === active ? "bg-ui-bg text-ui-fg shadow-xs" : "text-ui-muted hover:text-ui-fg",
             )}
           >
             <Icon aria-hidden="true" className="size-3.5" />
@@ -534,7 +532,7 @@ function TabBar({
             {count > 0 && (
               <span
                 aria-hidden="true"
-                className="min-w-4 rounded-full bg-[color-mix(in_oklch,var(--warning)_30%,transparent)] px-1 text-center text-xs leading-4 text-foreground tabular-nums"
+                className="min-w-4 rounded-full bg-ui-warn-soft px-1 text-center text-xs leading-4 text-ui-fg tabular-nums"
               >
                 {count}
               </span>

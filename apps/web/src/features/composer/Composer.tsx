@@ -85,11 +85,11 @@ function droppedFiles(dt: DataTransfer | null): { files: File[]; folders: number
 const EDITOR_CLASS = [
   "max-h-[40vh] min-h-6 overflow-y-auto py-1 text-[15px] leading-normal break-words outline-none",
   "[&_p.is-editor-empty:first-child]:before:pointer-events-none [&_p.is-editor-empty:first-child]:before:float-left",
-  "[&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-muted-foreground",
+  "[&_p.is-editor-empty:first-child]:before:h-0 [&_p.is-editor-empty:first-child]:before:text-ui-muted",
   "[&_p.is-editor-empty:first-child]:before:content-[attr(data-placeholder)]",
   "[&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_blockquote]:border-l-2 [&_blockquote]:pl-3",
-  "[&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:font-mono [&_code]:text-[13px]",
-  "[&_pre]:my-1 [&_pre]:rounded [&_pre]:bg-muted [&_pre]:p-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0",
+  "[&_code]:rounded [&_code]:bg-ui-sunken [&_code]:px-1 [&_code]:font-mono [&_code]:text-[13px]",
+  "[&_pre]:my-1 [&_pre]:rounded [&_pre]:bg-ui-sunken [&_pre]:p-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0",
 ].join(" ");
 
 /**
@@ -236,7 +236,7 @@ export function Composer({
         // 채널 ↔ DM 을 옮겨도 이 편집기는 그대로다 — 문구는 지금 값을 읽는다(아래 effect 가 다시 그리게 한다)
         Placeholder.configure({ placeholder: () => live.current.placeholder }),
         Mention.configure({
-          HTMLAttributes: { class: "rounded bg-primary-tint px-0.5 font-medium text-primary-ink" },
+          HTMLAttributes: { class: "rounded-ui-sm bg-ui-accent-soft px-0.5 font-medium text-ui-accent-text" },
           renderText: ({ node }) => `@${String(node.attrs.label ?? "")}`,
           suggestion: mentionSuggestion(() => live.current.candidates, menu),
         }),
@@ -473,7 +473,7 @@ export function Composer({
         data-testid="composer-box"
         data-folded={folded || undefined}
         className={cn(
-          "rounded-lg border border-input bg-card px-3 py-1.5 shadow-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30",
+          "rounded-ui-lg border border-ui-control bg-ui-card px-3 py-1.5 shadow-xs focus-within:border-ui-focus focus-within:ring-2 focus-within:ring-ui-focus/30",
           folded && "flex items-center gap-1 px-1 py-0.5",
         )}
         onDragOver={onDragOver}
@@ -497,17 +497,17 @@ export function Composer({
         {isNewWindow && invited.length > 0 && (
           // 새 세션 창에서 고른 초대(I20) — 첫 글과 함께 간다. 보내기 전에 ✕ 로 뺀다
           <ul aria-label="함께 초대" className="flex flex-wrap items-center gap-1 pt-1 pb-1.5 text-xs">
-            <li className="text-muted-foreground">함께 초대</li>
+            <li className="text-ui-muted">함께 초대</li>
             {invited.map((agent) => (
               <li
                 key={agent.id}
-                className="flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-muted-foreground"
+                className="flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-ui-muted"
               >
                 @{agent.handle}
                 <IconTooltip label={`@${agent.handle} 초대 빼기`}>
                   <button
                     type="button"
-                    className="ml-0.5 rounded-full p-0.5 hover:bg-muted"
+                    className="ml-0.5 rounded-full p-0.5 hover:bg-ui-sunken"
                     aria-label={`@${agent.handle} 초대 빼기`}
                     onClick={() => sessionInvites.remove(agent.id)}
                   >
@@ -580,7 +580,7 @@ export function Composer({
             // 폰에서는 도구 줄 위 한 줄 — 한 줄에 다 넣으면 설정 단추의 핸들이 0 으로 줄어든다
             <label
               {...UNFOLDED_ONLY}
-              className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground max-md:order-first max-md:ml-0 max-md:min-h-11 max-md:basis-full"
+              className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-ui-muted max-md:order-first max-md:ml-0 max-md:min-h-11 max-md:basis-full"
             >
               <Checkbox
                 checked={alsoInChannel}
@@ -606,12 +606,12 @@ export function Composer({
       </div>
       {views.viewer}
       {blocked && (
-        <p id={hintId} className="mt-1 text-xs text-muted-foreground">
+        <p id={hintId} className="mt-1 text-xs text-ui-muted">
           {blocked}
         </p>
       )}
       {!blocked && commandError && (
-        <p role="alert" className="mt-1 text-xs text-destructive">
+        <p role="alert" className="mt-1 text-xs text-ui-danger-text">
           {commandError}
         </p>
       )}

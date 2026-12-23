@@ -21,14 +21,14 @@ export const SELF_INVISIBLE_LABEL = "오프라인으로 보이기";
 
 const COLOR: Record<State, string> = {
   online: "bg-emerald-500",
-  away: "bg-warning",
+  away: "bg-ui-warn-text",
   busy: "bg-violet-500",
   dnd: "bg-red-500",
   offline: "bg-zinc-400",
   available: "bg-emerald-500",
   working: "bg-sky-500",
   disconnected: "bg-zinc-400",
-  off: "border-2 border-zinc-400 bg-background",
+  off: "border-2 border-zinc-400 bg-ui-bg",
 };
 
 /**
@@ -56,7 +56,7 @@ export function PresenceDot({
       title={label}
       data-presence={state}
       className={cn(
-        "absolute right-0 bottom-0 block rounded-full ring-2 ring-background",
+        "absolute right-0 bottom-0 block rounded-full ring-2 ring-ui-bg",
         size === "lg" ? "size-3.5" : "size-2.5",
         COLOR[state],
         className,

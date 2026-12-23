@@ -29,8 +29,8 @@ export function DetailCard({
     <section
       aria-labelledby={headingId}
       className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4",
-        tone === "danger" && "border-destructive/50",
+        "flex min-w-0 flex-col gap-3 rounded-ui-lg border bg-ui-card p-4",
+        tone === "danger" && "border-ui-danger-text/50",
         className,
       )}
     >
@@ -38,7 +38,7 @@ export function DetailCard({
         <h2 id={headingId} className="text-sm font-semibold">
           {title}
         </h2>
-        {count !== undefined && <span className="text-xs text-muted-foreground tabular-nums">{count}</span>}
+        {count !== undefined && <span className="text-xs text-ui-muted tabular-nums">{count}</span>}
         {action && <div className="ml-auto flex flex-wrap items-center gap-1">{action}</div>}
       </div>
       {children}
@@ -47,14 +47,14 @@ export function DetailCard({
 }
 
 const CHIP: Record<StateTone, string> = {
-  success: "bg-success/14",
-  warning: "bg-warning/16",
-  muted: "bg-muted-foreground/12",
+  success: "bg-ui-success-soft",
+  warning: "bg-ui-warn-soft",
+  muted: "bg-ui-track",
 };
 const CHIP_DOT: Record<StateTone, string> = {
-  success: "bg-success",
-  warning: "bg-warning",
-  muted: "bg-muted-foreground",
+  success: "bg-ui-success-text",
+  warning: "bg-ui-warn-text",
+  muted: "bg-ui-muted",
 };
 
 /** 상태 칩 — 점 + 글(색만으로 전하지 않는다). 바탕은 상태 토큰을 옅게 섞은 것, 강조색은 쓰지 않는다 */
@@ -71,7 +71,7 @@ export function StatusChip({
     <span
       data-tone={tone}
       className={cn(
-        "inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium text-foreground",
+        "inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium text-ui-fg",
         CHIP[tone],
         className,
       )}

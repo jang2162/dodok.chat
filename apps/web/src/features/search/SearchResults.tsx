@@ -41,14 +41,14 @@ export function SearchResults({
   // 다음 쪽 실패면 받은 결과는 둔다 — 한 줄은 목록 아래에
   if (search.isError && !search.isFetchNextPageError) {
     return (
-      <p role="alert" className="px-4 py-3 text-sm text-destructive">
+      <p role="alert" className="px-4 py-3 text-sm text-ui-danger-text">
         {searchErrorText(search.error)}
       </p>
     );
   }
   if (search.isPending) {
     return (
-      <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
+      <p role="status" className="px-4 py-3 text-sm text-ui-muted">
         찾는 중…
       </p>
     );
@@ -56,10 +56,10 @@ export function SearchResults({
   return (
     <div className="flex flex-col">
       {search.limited && (
-        <p className="px-4 pt-3 text-xs text-muted-foreground">2글자는 최근 90일에서 50개까지만 찾습니다</p>
+        <p className="px-4 pt-3 text-xs text-ui-muted">2글자는 최근 90일에서 50개까지만 찾습니다</p>
       )}
       {search.hits.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-muted-foreground">결과가 없습니다</p>
+        <p className="px-4 py-3 text-sm text-ui-muted">결과가 없습니다</p>
       ) : (
         <ul aria-label="검색 결과" className="flex flex-col py-1">
           {search.hits.map((hit) => (
@@ -67,10 +67,10 @@ export function SearchResults({
               <button
                 type="button"
                 onClick={() => onPick(hit)}
-                className="flex w-full flex-col gap-1 px-4 py-2 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                className="flex w-full flex-col gap-1 px-4 py-2 text-left outline-none hover:bg-ui-hover focus-visible:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-inset"
               >
-                <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                  <span className="font-medium text-foreground">
+                <span className="flex flex-wrap items-center gap-x-2 text-xs text-ui-muted">
+                  <span className="font-medium text-ui-fg">
                     {nameOf(hit.channelId) ?? "#알 수 없는 채널"}
                   </span>
                   <span className="max-w-48 truncate" title={hit.conversationTitle}>
@@ -78,9 +78,9 @@ export function SearchResults({
                   </span>
                   <span>{author(hit).name}</span>
                   <time dateTime={hit.createdAt}>{WHEN.format(new Date(hit.createdAt))}</time>
-                  {hit.channelArchived && <span className="rounded-sm bg-muted px-1">보관됨</span>}
+                  {hit.channelArchived && <span className="rounded-ui-sm bg-ui-sunken px-1">보관됨</span>}
                   {hit.threadRootId !== undefined && (
-                    <span className="rounded-sm bg-muted px-1">스레드 답글</span>
+                    <span className="rounded-ui-sm bg-ui-sunken px-1">스레드 답글</span>
                   )}
                 </span>
                 <span className="line-clamp-2 text-sm break-words whitespace-pre-wrap">
@@ -92,7 +92,7 @@ export function SearchResults({
         </ul>
       )}
       {search.isFetchNextPageError && (
-        <p role="alert" className="px-4 pt-2 text-sm text-destructive">
+        <p role="alert" className="px-4 pt-2 text-sm text-ui-danger-text">
           {searchErrorText(search.error)}
         </p>
       )}

@@ -9,7 +9,7 @@ export function NotFoundDetail({ message = "이 연결을 찾을 수 없습니�
   const narrow = useIsNarrow();
   return (
     <div data-testid="connection-not-found" className="flex flex-col items-start gap-3">
-      <p className="text-sm text-muted-foreground">{message}</p>
+      <p className="text-sm text-ui-muted">{message}</p>
       {!narrow && (
         <Link to="/settings/connection" className="text-sm underline underline-offset-4">
           <span aria-hidden>←</span> 연결
@@ -23,13 +23,13 @@ export function NotFoundDetail({ message = "이 연결을 찾을 수 없습니�
 export function DetailPending({ failed, retry }: { failed: boolean; retry: () => void }) {
   if (!failed)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
   return (
     <div className="flex flex-col items-start gap-3">
-      <p className="text-sm text-muted-foreground">불러오지 못했습니다</p>
+      <p className="text-sm text-ui-muted">불러오지 못했습니다</p>
       <button type="button" className="text-sm underline underline-offset-4" onClick={retry}>
         다시 시도
       </button>

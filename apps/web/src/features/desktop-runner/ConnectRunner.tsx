@@ -78,9 +78,9 @@ export function ConnectRunner() {
         }
       />
       <div className="flex flex-col gap-1 text-sm">
-        <p className="text-muted-foreground">이 컴퓨터를 에이전트의 작업 자리로 붙입니다 — 터미널 없이.</p>
-        <details aria-label="이 컴퓨터를 러너로 연결 도움말" className="text-muted-foreground">
-          <summary className="w-fit cursor-pointer text-primary-ink underline-offset-4 hover:underline">
+        <p className="text-ui-muted">이 컴퓨터를 에이전트의 작업 자리로 붙입니다 — 터미널 없이.</p>
+        <details aria-label="이 컴퓨터를 러너로 연결 도움말" className="text-ui-muted">
+          <summary className="w-fit cursor-pointer text-ui-accent-text underline-offset-4 hover:underline">
             ?
           </summary>
           <ol className="mt-1 list-decimal pl-5">
@@ -92,15 +92,15 @@ export function ConnectRunner() {
         </details>
       </div>
       {machine.info === undefined ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-ui-muted">
           {machine.failed ? "이 컴퓨터 정보를 받지 못했습니다 — 앱을 다시 띄워 보세요" : "확인 중…"}
         </p>
       ) : machine.info.runnerSupported ? (
         <RunnerSetup hostname={machine.info.hostname} />
       ) : (
         <DetailCard title="이 컴퓨터">
-          <p className="text-sm text-muted-foreground opacity-60">Windows 지원 예정</p>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-ui-muted opacity-60">Windows 지원 예정</p>
+          <p className="text-sm text-ui-muted">
             다른 컴퓨터는 「＋ 연결 추가」 → 러너로 토큰을 발급해 붙입니다.
           </p>
         </DetailCard>
@@ -259,9 +259,9 @@ function RunnerSetup({ hostname }: { hostname: string }) {
           </Button>
         }
       >
-        {checking && !check && <p className="text-sm text-muted-foreground">점검 중…</p>}
+        {checking && !check && <p className="text-sm text-ui-muted">점검 중…</p>}
         {checkError && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-ui-danger-text">
             {checkError}
           </p>
         )}
@@ -270,9 +270,9 @@ function RunnerSetup({ hostname }: { hostname: string }) {
             {lines.map((line) => (
               <li key={line.key} className="flex items-start gap-2">
                 {line.ok ? (
-                  <CheckIcon aria-label="통과" className="mt-0.5 size-4 shrink-0 text-success" />
+                  <CheckIcon aria-label="통과" className="mt-0.5 size-4 shrink-0 text-ui-success-text" />
                 ) : (
-                  <CircleAlertIcon aria-label="모자람" className="mt-0.5 size-4 shrink-0 text-warning" />
+                  <CircleAlertIcon aria-label="모자람" className="mt-0.5 size-4 shrink-0 text-ui-warn-text" />
                 )}
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <span className="break-all">{line.text}</span>
@@ -282,7 +282,7 @@ function RunnerSetup({ hostname }: { hostname: string }) {
                       href="https://nodejs.org/ko/download"
                       target="_blank"
                       rel="noreferrer"
-                      className="w-fit text-primary-ink underline-offset-4 hover:underline"
+                      className="w-fit text-ui-accent-text underline-offset-4 hover:underline"
                     >
                       Node 설치 안내
                     </a>
@@ -351,7 +351,7 @@ function ConfigCard({
     return (
       <DetailCard title="이 컴퓨터의 러너">
         <p className="text-sm">{REVOKED_TOKEN}</p>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm text-ui-muted">
           새 토큰을 발급해 이 설정({config.path})에 다시 연결합니다 — 이 컴퓨터의 천장 같은 설정은 러너가
           그대로 둡니다.
         </p>
@@ -380,7 +380,7 @@ function ConfigCard({
         </p>
         {configPath !== next && (
           <>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-ui-muted">
               그 러너는 그대로 두고 다른 설정 경로({next})로 이 서버의 러너를 새로 만듭니다.
             </p>
             <Button
@@ -427,28 +427,28 @@ function Progress({
 }) {
   return (
     <div aria-live="polite" className="flex flex-col gap-2 text-sm">
-      {phase.kind === "issuing" && <p className="text-muted-foreground">토큰을 발급하는 중…</p>}
+      {phase.kind === "issuing" && <p className="text-ui-muted">토큰을 발급하는 중…</p>}
       {phase.kind === "connecting" && (
-        <p className="text-muted-foreground">러너를 설치하고 설정·서비스를 등록하는 중…</p>
+        <p className="text-ui-muted">러너를 설치하고 설정·서비스를 등록하는 중…</p>
       )}
       {result && (
         <ul className="flex flex-col gap-1">
           {result.steps.map((s) => (
             <li key={s.name} className="flex items-center gap-2">
               {s.ok ? (
-                <CheckIcon aria-label="완료" className="size-4 text-success" />
+                <CheckIcon aria-label="완료" className="size-4 text-ui-success-text" />
               ) : (
-                <CircleAlertIcon aria-label="실패" className="size-4 text-destructive" />
+                <CircleAlertIcon aria-label="실패" className="size-4 text-ui-danger-text" />
               )}
               {STEP_LABEL[s.name]}
             </li>
           ))}
         </ul>
       )}
-      {phase.kind === "waiting" && <p className="text-muted-foreground">서버에 연결되기를 기다리는 중…</p>}
+      {phase.kind === "waiting" && <p className="text-ui-muted">서버에 연결되기를 기다리는 중…</p>}
       {phase.kind === "timeout" && (
         <>
-          <p role="alert" className="text-destructive">
+          <p role="alert" className="text-ui-danger-text">
             60초 안에 서버에 붙지 않았어요 — 로그를 확인하세요
           </p>
           <ServiceLogs configPath={configPath} />
@@ -456,7 +456,7 @@ function Progress({
       )}
       {phase.kind === "failed" && (
         <>
-          <p role="alert" className="break-words text-destructive">
+          <p role="alert" className="break-words text-ui-danger-text">
             {phase.message}
           </p>
           {phase.logs && <ServiceLogs configPath={configPath} />}
@@ -495,8 +495,8 @@ function ServiceLogs({ configPath }: { configPath: string }) {
       </Button>
       {out && (
         <pre
-          className={`max-h-64 overflow-auto rounded-md bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap ${
-            out.error ? "text-destructive" : ""
+          className={`max-h-64 overflow-auto rounded-ui bg-ui-sunken px-3 py-2 font-mono text-xs whitespace-pre-wrap ${
+            out.error ? "text-ui-danger-text" : ""
           }`}
         >
           {out.text}
@@ -540,7 +540,7 @@ function AlreadyConnected({ check }: { check: RunnerCheck }) {
         <Link
           to="/settings/connection/runner/$runnerId"
           params={{ runnerId: config.tokenId }}
-          className="w-fit text-sm text-primary-ink underline-offset-4 hover:underline"
+          className="w-fit text-sm text-ui-accent-text underline-offset-4 hover:underline"
         >
           러너 보기
         </Link>
@@ -554,7 +554,7 @@ function AlreadyConnected({ check }: { check: RunnerCheck }) {
       {out && (
         <p
           role={out.error ? "alert" : undefined}
-          className={out.error ? "text-sm text-destructive" : "text-sm"}
+          className={out.error ? "text-sm text-ui-danger-text" : "text-sm"}
         >
           {lastLine(out.text)}
         </p>
@@ -595,7 +595,7 @@ function RegisterService({
         서비스로 등록
       </Button>
       {error && (
-        <p role="alert" className="text-sm break-words text-destructive">
+        <p role="alert" className="text-sm break-words text-ui-danger-text">
           {lastLine(error)}
         </p>
       )}

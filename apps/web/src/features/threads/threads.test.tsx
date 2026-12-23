@@ -200,7 +200,7 @@ describe("채널 타임라인의 칩·메뉴", () => {
     const faces = group.querySelectorAll('[data-slot="avatar"]');
     expect(faces[0]).toHaveAttribute("aria-label", "@dev");
     expect(faces[0]).toHaveAttribute("data-active", "true");
-    expect(faces[0]).toHaveClass("ring-primary!", "motion-safe:animate-pulse");
+    expect(faces[0]).toHaveClass("ring-ui-accent!", "motion-safe:animate-pulse");
     expect(faces[1]).not.toHaveAttribute("data-active");
 
     // 끝나면(done) 링과 문구가 사라진다 — 칩은 남는다(Review Focus 2)

@@ -44,7 +44,7 @@ export function ChannelsPage() {
       </header>
       {!rows ? (
         archived.isError ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2 text-sm text-ui-muted">
             <span>목록을 불러오지 못했습니다</span>
             <Button
               variant="outline"
@@ -56,17 +56,17 @@ export function ChannelsPage() {
             </Button>
           </div>
         ) : (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-sm text-ui-muted">
             불러오는 중…
           </p>
         )
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted-foreground">보관된 채널이 없습니다</p>
+        <p className="text-sm text-ui-muted">보관된 채널이 없습니다</p>
       ) : (
         <div className="flex flex-col gap-2">
           {canManage && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-muted-foreground">보관한 채널 {rows.length}</span>
+              <span className="text-sm text-ui-muted">보관한 채널 {rows.length}</span>
               <HideAllButton
                 count={rows.length}
                 buttonRef={allButton}
@@ -79,7 +79,7 @@ export function ChannelsPage() {
               />
             </div>
           )}
-          <ul aria-label="보관한 채널" className="flex flex-col divide-y rounded-md border">
+          <ul aria-label="보관한 채널" className="flex flex-col divide-y rounded-ui border">
             {rows.map((channel) => (
               <ArchivedRow
                 key={channel.id}
@@ -122,7 +122,7 @@ function ArchivedRow({
           #{channel.name}
         </Link>
         {channel.archivedAt && (
-          <span className="text-xs text-muted-foreground">
+          <span className="text-xs text-ui-muted">
             <time dateTime={channel.archivedAt}>{DAY.format(new Date(channel.archivedAt))}</time> 보관
           </span>
         )}

@@ -49,16 +49,16 @@ export function McpTokensSection() {
       </h2>
       <div className="flex flex-col items-start gap-1.5">
         <IssueMcpTokenDialog triggerRef={issueButton} disabled={list === undefined || full} />
-        {full && <p className="text-xs text-muted-foreground">{TOKENS_FULL}</p>}
+        {full && <p className="text-xs text-ui-muted">{TOKENS_FULL}</p>}
       </div>
       {tokens.isError ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-ui-danger-text">
           토큰 목록을 불러오지 못했습니다.
         </p>
       ) : list === undefined ? (
-        <p className="text-sm text-muted-foreground">불러오는 중…</p>
+        <p className="text-sm text-ui-muted">불러오는 중…</p>
       ) : list.length === 0 ? (
-        <p className="text-sm text-muted-foreground">발급한 토큰이 없습니다.</p>
+        <p className="text-sm text-ui-muted">발급한 토큰이 없습니다.</p>
       ) : (
         <McpTokenList tokens={list} issueButton={issueButton} />
       )}
@@ -96,7 +96,7 @@ function McpTokenList({
 
   return (
     <>
-      <ul className="flex flex-col divide-y rounded-md border">
+      <ul className="flex flex-col divide-y rounded-ui border">
         {tokens.map((token) => (
           <li
             key={token.id}
@@ -106,9 +106,9 @@ function McpTokenList({
             <div className="flex min-w-0 flex-col gap-0.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium break-all">{token.label}</span>
-                <span className="font-mono text-xs text-muted-foreground">{`dpt_${token.prefix}…`}</span>
+                <span className="font-mono text-xs text-ui-muted">{`dpt_${token.prefix}…`}</span>
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-ui-muted">
                 만든 때 {when(token.createdAt)} · 마지막 사용{" "}
                 {token.lastUsedAt ? when(token.lastUsedAt) : "없음"}
               </p>
@@ -249,7 +249,7 @@ function IssueMcpTokenDialog({
             {leave.status === "blocked" && (
               <div
                 role="alert"
-                className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 p-3 text-sm"
+                className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
               >
                 <p className="font-medium">이 페이지를 떠나면 토큰 원문을 다시 볼 수 없습니다.</p>
                 <div className="flex flex-wrap gap-2">
@@ -289,7 +289,7 @@ function IssueMcpTokenDialog({
               />
             </div>
             {error !== undefined && (
-              <p id={errorId} role="alert" className="text-sm text-destructive">
+              <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
                 {error}
               </p>
             )}

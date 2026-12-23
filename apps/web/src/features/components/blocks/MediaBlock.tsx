@@ -39,7 +39,7 @@ function MediaImage({
         href={item.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-sm break-all text-primary-ink underline"
+        className="text-sm break-all text-ui-accent-text underline"
       >
         이미지: {item.alt || item.url}
       </a>
@@ -52,7 +52,7 @@ function MediaImage({
         aria-label={`${item.alt || HTTPS_IMAGE} 크게 보기`}
         onClick={(e) => onOpen(e.currentTarget)}
         className={cn(
-          "block max-w-full overflow-hidden rounded-md bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "block max-w-full overflow-hidden rounded-ui bg-ui-sunken outline-none focus-visible:ring-2 focus-visible:ring-ui-focus",
           single ? "justify-self-start" : "aspect-square w-full",
         )}
       >
@@ -145,12 +145,12 @@ export function MediaBlock({ block, attachments }: Props) {
             <div
               key={i}
               className={cn(
-                "flex flex-col items-center justify-center gap-1 rounded-md border border-dashed p-3 text-center",
+                "flex flex-col items-center justify-center gap-1 rounded-ui border border-dashed p-3 text-center",
                 !single && "aspect-square",
               )}
             >
               <Unresolved text={r.kind === "missing" ? ATTACHMENT_MISSING : LINK_BLOCKED} />
-              {item.alt && <span className="text-xs break-all text-muted-foreground">{item.alt}</span>}
+              {item.alt && <span className="text-xs break-all text-ui-muted">{item.alt}</span>}
             </div>
           );
         })}

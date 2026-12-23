@@ -55,14 +55,14 @@ export function ProjectList({
   const projects = useRunnerProjects(runner.id);
   if (projects.isPending)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
   if (!projects.data)
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <p className="text-sm text-muted-foreground">프로젝트 목록을 불러오지 못했습니다</p>
+        <p className="text-sm text-ui-muted">프로젝트 목록을 불러오지 못했습니다</p>
         <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>
           다시 시도
         </Button>
@@ -76,9 +76,9 @@ export function ProjectList({
   return (
     <>
       {active.length === 0 ? (
-        <p className="text-sm text-muted-foreground">프로젝트가 없습니다.</p>
+        <p className="text-sm text-ui-muted">프로젝트가 없습니다.</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-md border">
+        <ul className="flex flex-col divide-y rounded-ui border">
           {top.map((project) => (
             <ProjectRow
               key={project.id}
@@ -183,7 +183,7 @@ export function ProjectRow({
               )}
               {rootMissing && <Badge variant="destructive">{ROOT_MISSING}</Badge>}
             </div>
-            <p className="text-xs break-all text-muted-foreground">
+            <p className="text-xs break-all text-ui-muted">
               {isWorktree && project.branch && (
                 <>
                   <code className="font-mono">{project.branch}</code> ·{" "}
@@ -225,7 +225,7 @@ export function ProjectRow({
       />
       <p
         aria-live="polite"
-        className={cn("text-xs empty:hidden", result?.ok === false && "text-destructive")}
+        className={cn("text-xs empty:hidden", result?.ok === false && "text-ui-danger-text")}
       >
         {result?.text}
       </p>
@@ -376,7 +376,7 @@ function ArchiveProject({
           {KEEP_FOLDER}
         </Button>
       )}
-      {shown && <p className="text-xs text-destructive">{shown.text}</p>}
+      {shown && <p className="text-xs text-ui-danger-text">{shown.text}</p>}
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
@@ -447,7 +447,7 @@ function ArchivedProjects({
           ref={head}
           variant="ghost"
           size="sm"
-          className="self-start text-muted-foreground"
+          className="self-start text-ui-muted"
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((v) => !v)}
@@ -464,7 +464,7 @@ function ArchivedProjects({
         )}
       </div>
       {open && (
-        <ul id={listId} className="flex flex-col gap-1 pl-2 text-sm text-muted-foreground">
+        <ul id={listId} className="flex flex-col gap-1 pl-2 text-sm text-ui-muted">
           {projects.map((p) => (
             <li key={p.id} aria-label={a11yName(p)} className="flex items-center gap-2">
               <span className="min-w-0 flex-1">

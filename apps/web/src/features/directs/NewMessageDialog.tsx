@@ -116,11 +116,11 @@ export function NewMessageDialog({ onNavigate }: { onNavigate?: () => void }) {
           <DialogDescription>최대 {DIRECT_PICK_MAX}명</DialogDescription>
         </DialogHeader>
         {loading ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-sm text-ui-muted">
             {people.isError || agents.isError ? "목록을 불러오지 못했습니다" : "불러오는 중…"}
           </p>
         ) : humans.length + bots.length === 0 ? (
-          <p className="text-sm text-muted-foreground">대화할 수 있는 사람이나 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">대화할 수 있는 사람이나 에이전트가 없습니다.</p>
         ) : (
           <ul aria-label="상대" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
             {humans.map((p) => (
@@ -148,7 +148,7 @@ export function NewMessageDialog({ onNavigate }: { onNavigate?: () => void }) {
           </ul>
         )}
         {openDirect.isError && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-ui-danger-text">
             {openErrorText(openDirect.error, agents.data ?? [])}
           </p>
         )}
@@ -190,11 +190,11 @@ function Candidate({
         aria-pressed={on}
         disabled={locked && !on}
         onClick={onToggle}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:bg-accent"
+        className="flex w-full items-center gap-2 rounded-ui px-2 py-1.5 text-left text-sm outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50 aria-pressed:bg-ui-hover"
       >
         {avatar}
         <span className="truncate font-medium">{name}</span>
-        <span className="truncate text-muted-foreground">@{handle}</span>
+        <span className="truncate text-ui-muted">@{handle}</span>
         {on && <CheckIcon aria-hidden className="ml-auto size-4 shrink-0" />}
       </button>
     </li>

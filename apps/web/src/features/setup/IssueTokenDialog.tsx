@@ -168,7 +168,7 @@ export function IssueDialog<T extends Issued>({
               />
             </div>
             {error !== undefined && (
-              <p id={errorId} role="alert" className="text-sm text-destructive">
+              <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
                 {error}
               </p>
             )}
@@ -226,7 +226,7 @@ export function IssuedToken<T extends Issued>({
       {leave.status === "blocked" && (
         <div
           role="alert"
-          className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 p-3 text-sm"
+          className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
         >
           <p className="font-medium">이 페이지를 떠나면 토큰 원문을 다시 볼 수 없습니다.</p>
           <div className="flex flex-wrap gap-2">
@@ -283,7 +283,7 @@ export function IssueTokenDialog({
         npmRelease !== null ? (
           <div className="grid min-w-0 gap-1.5">
             <p className="text-sm font-medium">설치 명령</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-ui-muted">
               npm 판 {npmRelease} 을 registry.npmjs.org 에서 받아 서버가 알려 준 무결성으로 대조한 뒤 깝니다.
             </p>
             <CopyBlock
@@ -292,10 +292,10 @@ export function IssueTokenDialog({
               testId="plugin-install-command"
             />
             {pluginFileAvailable && (
-              <details className="rounded-md border px-3 py-2 text-sm">
+              <details className="rounded-ui border px-3 py-2 text-sm">
                 <summary className="cursor-pointer select-none">서버와 같은 빌드로 설치</summary>
                 <div className="mt-2 grid min-w-0 gap-1.5">
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-ui-muted">
                     npm 레지스트리에 닿지 못하는 Gateway 는 서버가 품은 플러그인을 받아 깝니다.
                   </p>
                   <CopyBlock
@@ -319,7 +319,7 @@ export function IssueTokenDialog({
         ) : (
           <div className="grid min-w-0 gap-1.5">
             <p className="text-sm font-medium">설치 명령</p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-ui-muted">
               서버에 플러그인 파일이 없습니다. 저장소에서 만든 뒤 서버를 재시작하고 토큰을 다시 발급하세요.
             </p>
             <CopyBlock text={PACK_COMMAND} label="만드는 명령 복사" />

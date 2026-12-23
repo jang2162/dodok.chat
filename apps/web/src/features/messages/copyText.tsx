@@ -33,7 +33,7 @@ export function SelectedField({
     readOnly: true,
     "aria-label": label,
     value,
-    className: "mt-1 w-full rounded border bg-background px-2 py-1 font-mono text-xs",
+    className: "mt-1 w-full rounded-ui-sm border bg-ui-bg px-2 py-1 font-mono text-xs",
   };
   return multiline ? (
     <textarea ref={select} rows={4} {...props} onFocus={(e) => e.currentTarget.select()} />

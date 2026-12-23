@@ -57,7 +57,7 @@ export function PersonProfile({ userId }: { userId: string }) {
         )}
         <div className="min-w-0">
           <h3 className="truncate text-lg font-semibold">{name}</h3>
-          <p className="text-sm text-muted-foreground">@{person.handle}</p>
+          <p className="text-sm text-ui-muted">@{person.handle}</p>
         </div>
       </div>
       <dl className="flex flex-col gap-3">
@@ -69,14 +69,14 @@ export function PersonProfile({ userId }: { userId: string }) {
             <>
               {stateLabel ?? "알 수 없음"}
               {entry?.kind === "user" && entry.until && (
-                <span className="text-muted-foreground"> · {untilLabel(entry.until)}</span>
+                <span className="text-ui-muted"> · {untilLabel(entry.until)}</span>
               )}
             </>
           )}
         </Field>
         {/* 방해 금지는 접속과 상관없이 살아 있다 — 오프라인이어도 보인다 */}
         {!deactivated && entry?.kind === "user" && entry.dnd && (
-          <p className="text-sm text-destructive">
+          <p className="text-sm text-ui-danger-text">
             방해 금지 중{entry.dnd.until ? ` · ${untilLabel(entry.dnd.until)}` : ""}
           </p>
         )}
@@ -116,7 +116,7 @@ export function PersonProfile({ userId }: { userId: string }) {
         )}
       </div>
       {dm.error !== undefined && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-ui-danger-text">
           {dm.error}
         </p>
       )}

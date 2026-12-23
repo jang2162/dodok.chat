@@ -72,7 +72,7 @@ export function OpenSidebarButton() {
           data-ops-dot
           aria-hidden
           className={cn(
-            "absolute size-2 rounded-full bg-destructive ring-2 ring-background",
+            "absolute size-2 rounded-full bg-ui-danger-text ring-2 ring-ui-bg",
             narrow ? "top-2 right-2" : "top-1 right-1",
           )}
         />

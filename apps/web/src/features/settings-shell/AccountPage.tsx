@@ -30,7 +30,7 @@ export function AccountPage() {
     <section data-testid="page-account" className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 sm:p-6">
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">내 계정</h1>
-        <p className="text-sm break-all text-muted-foreground">
+        <p className="text-sm break-all text-ui-muted">
           {me ? [`@${me.user.handle}`, me.user.email].filter(Boolean).join(" · ") : ""}
         </p>
       </header>
@@ -41,7 +41,7 @@ export function AccountPage() {
           {me.role === "owner" ? (
             <section className="flex flex-col gap-2">
               <h2 className="text-sm font-medium">비밀번호</h2>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-ui-muted">
                 owner 비밀번호는 로컬 토큰입니다 — 서버 <code>.env</code> 의 <code>LOCAL_AUTH_TOKEN</code>{" "}
                 으로 바꿉니다
               </p>
@@ -103,7 +103,7 @@ function DisplayNameForm({ current }: { current: string }) {
         disabled={update.isPending}
       />
       <div className="flex items-center justify-end gap-3">
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-ui-muted">
           {saved ? "저장했습니다" : ""}
         </p>
         <Button type="submit" size="sm" disabled={!valid || !changed || update.isPending}>
@@ -192,7 +192,7 @@ function PasswordForm() {
           <AlertDescription>{serverError.message}</AlertDescription>
         </Alert>
       )}
-      <p role="status" className="text-sm text-muted-foreground empty:-mt-3">
+      <p role="status" className="text-sm text-ui-muted empty:-mt-3">
         {done ? "비밀번호를 바꿨습니다 — 다른 기기의 로그인은 끊겼습니다" : ""}
       </p>
       <Button type="submit" size="sm" className="self-end" disabled={change.isPending}>

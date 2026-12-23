@@ -61,7 +61,7 @@ export function MoveGatewayDialog({
           <DialogTitle>Gateway 옮기기</DialogTitle>
         </DialogHeader>
         {targets.length === 0 ? (
-          <p className="text-sm text-muted-foreground">옮길 다른 Gateway 가 없습니다.</p>
+          <p className="text-sm text-ui-muted">옮길 다른 Gateway 가 없습니다.</p>
         ) : (
           <fieldset className="grid gap-2" disabled={move.isPending}>
             <legend className="mb-1 text-sm font-medium">옮길 Gateway</legend>
@@ -71,7 +71,7 @@ export function MoveGatewayDialog({
                   <RadioGroupItem id={`${fieldId}-${g.id}`} value={g.id} />
                   <Label htmlFor={`${fieldId}-${g.id}`} className="font-normal">
                     {g.name}
-                    {!g.enabled && <span className="text-muted-foreground"> (꺼짐)</span>}
+                    {!g.enabled && <span className="text-ui-muted"> (꺼짐)</span>}
                   </Label>
                 </div>
               ))}
@@ -79,7 +79,7 @@ export function MoveGatewayDialog({
           </fieldset>
         )}
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm text-ui-danger-text">
             {error}
           </p>
         )}

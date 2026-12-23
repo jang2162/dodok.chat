@@ -97,14 +97,14 @@ export function MembersSection({
       />
       {members === undefined ? (
         loadError ? (
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          <div className="flex items-center gap-3 text-sm text-ui-muted">
             멤버 목록을 불러오지 못했습니다
             <Button variant="outline" size="sm" onClick={onRetry}>
               다시 시도
             </Button>
           </div>
         ) : (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-sm text-ui-muted">
             불러오는 중…
           </p>
         )
@@ -113,7 +113,7 @@ export function MembersSection({
           <div className="flex flex-col gap-2">
             <h4 className="text-sm font-medium">사람</h4>
             {humans.length === 0 ? (
-              <p className="text-sm text-muted-foreground">아직 참여한 사람이 없습니다.</p>
+              <p className="text-sm text-ui-muted">아직 참여한 사람이 없습니다.</p>
             ) : (
               <ul aria-label="채널 사람" className="flex flex-col gap-1">
                 {humans.map((member) => (
@@ -132,7 +132,7 @@ export function MembersSection({
             <h4 className="text-sm font-medium">에이전트</h4>
             {agents === undefined ? (
               agentsError ? (
-                <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                <div className="flex items-center gap-3 text-sm text-ui-muted">
                   에이전트 목록을 불러오지 못했습니다
                   {onRetryAgents && (
                     <Button variant="outline" size="sm" onClick={onRetryAgents}>
@@ -141,12 +141,12 @@ export function MembersSection({
                   )}
                 </div>
               ) : (
-                <p role="status" className="text-sm text-muted-foreground">
+                <p role="status" className="text-sm text-ui-muted">
                   에이전트 목록을 불러오는 중…
                 </p>
               )
             ) : rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">아직 에이전트가 없습니다.</p>
+              <p className="text-sm text-ui-muted">아직 에이전트가 없습니다.</p>
             ) : (
               <ul aria-label="채널 에이전트" className="flex flex-col gap-2">
                 {rows.map(({ member, agent }) => (
@@ -203,7 +203,7 @@ function PersonMemberRow({
         size={24}
       />
       <span className="truncate font-medium">{name}</span>
-      {person && <span className="truncate text-muted-foreground">@{person.handle}</span>}
+      {person && <span className="truncate text-ui-muted">@{person.handle}</span>}
       {canRemove && (
         <Button
           ref={removeRef}

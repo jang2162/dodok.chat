@@ -48,7 +48,7 @@ export function AttachmentImage({ attachment: a, single, label: rawLabel = a.nam
     return <FileCard name={label} size={a.size} mime={a.mime} href={src} note={IMAGE_FAILED} />;
   const box = single ? singleBox(a) : undefined;
   const frame = cn(
-    "block max-w-full overflow-hidden rounded-md bg-muted",
+    "block max-w-full overflow-hidden rounded-ui bg-ui-sunken",
     single ? "max-h-80 max-w-[360px]" : "aspect-square w-full",
   );
   const img = (
@@ -74,7 +74,7 @@ export function AttachmentImage({ attachment: a, single, label: rawLabel = a.nam
         type="button"
         aria-label={`${label} 크게 보기`}
         onClick={(e) => onOpen(e.currentTarget)}
-        className={cn(frame, "outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+        className={cn(frame, "outline-none focus-visible:ring-2 focus-visible:ring-ui-focus")}
         style={box}
       >
         {img}

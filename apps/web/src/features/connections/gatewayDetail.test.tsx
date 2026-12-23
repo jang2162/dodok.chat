@@ -151,7 +151,7 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     renderConnection();
     const status = within(await detail()).getByRole("region", { name: "상태" });
     const band = within(status).getByText(/빌드를 알 수 없습니다/);
-    expect(band.className).toMatch(/bg-warning/);
+    expect(band.className).toMatch(/bg-ui-warn-soft/);
     const box = within(status).getByText("다시 설치 방법").closest("details");
     expect(box).not.toHaveAttribute("open");
   });

@@ -279,12 +279,10 @@ function PeerTitle({ peer }: { peer: DirectSummary["users"][number] }) {
       <span className="min-w-0 text-left">
         <span className="block truncate text-base font-semibold">
           {name}
-          {isDeactivated(peer) && (
-            <span className="ml-1 text-xs font-normal text-muted-foreground">(비활성)</span>
-          )}
+          {isDeactivated(peer) && <span className="ml-1 text-xs font-normal text-ui-muted">(비활성)</span>}
         </span>
         {peer.statusMessage && (
-          <span className="block truncate text-xs text-muted-foreground">
+          <span className="block truncate text-xs text-ui-muted">
             {peer.statusMessage.emoji && <span className="mr-1">{peer.statusMessage.emoji}</span>}
             {peer.statusMessage.text}
           </span>
@@ -299,7 +297,7 @@ function PeerTitle({ peer }: { peer: DirectSummary["users"][number] }) {
           type="button"
           aria-label={`${name} 프로필`}
           onClick={() => openProfile({ kind: "user", id: peer.id })}
-          className="flex min-w-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-w-0 items-center gap-2 rounded-ui outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
         >
           {body}
         </button>
@@ -340,7 +338,7 @@ function GroupTitle({
           setOpen(false);
           openProfile?.(target);
         }}
-        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full items-center gap-2 rounded-ui px-2 py-1.5 text-left text-sm outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
       >
         {avatar}
         <span className="truncate">{label}</span>
@@ -354,14 +352,12 @@ function GroupTitle({
           <button
             type="button"
             aria-label={`참여자 — ${names}`}
-            className="flex min-w-0 items-center gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 items-center gap-2 rounded-ui outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
           >
             <GroupAvatars direct={direct} />
             <span className="truncate text-base font-semibold">
               {names}
-              {isLoneGroup(direct) && (
-                <span className="ml-1 text-xs font-normal text-muted-foreground">(그룹)</span>
-              )}
+              {isLoneGroup(direct) && <span className="ml-1 text-xs font-normal text-ui-muted">(그룹)</span>}
             </span>
           </button>
         </DialogTrigger>

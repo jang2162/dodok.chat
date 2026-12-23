@@ -49,7 +49,7 @@ export function ConnectionsLayout() {
   const list = (
     <div className="flex flex-col gap-4">
       <ListHeader addRef={addLink} query={query} onQuery={setQuery} />
-      <p aria-live="polite" className="px-2 text-sm text-muted-foreground empty:hidden">
+      <p aria-live="polite" className="px-2 text-sm text-ui-muted empty:hidden">
         {notice}
       </p>
       {tree.tree ? (
@@ -120,7 +120,7 @@ function ListHeader({
       <div className="relative">
         <SearchIcon
           aria-hidden
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ui-muted"
         />
         <Input
           type="search"
@@ -137,5 +137,5 @@ function ListHeader({
 
 /** 넓은 화면에서 탭 주소만 열었을 때 오른쪽 — 좁은 화면은 이 자리를 그리지 않는다(트리가 첫 화면) */
 export function ConnectionIndex() {
-  return <p className="text-sm text-muted-foreground">왼쪽에서 연결이나 에이전트를 고르세요.</p>;
+  return <p className="text-sm text-ui-muted">왼쪽에서 연결이나 에이전트를 고르세요.</p>;
 }

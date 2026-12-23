@@ -33,8 +33,8 @@ function RunnerBuild({
 }) {
   if (runner.bundleSha256 === null || !file.available) return null;
   if (runner.bundleSha256 === file.bundleSha256)
-    return <p className="text-xs text-muted-foreground">서버와 같은 빌드입니다</p>;
-  return <p className="text-xs text-muted-foreground">서버와 다른 빌드입니다 — npm 판이면 정상입니다.</p>;
+    return <p className="text-xs text-ui-muted">서버와 같은 빌드입니다</p>;
+  return <p className="text-xs text-ui-muted">서버와 다른 빌드입니다 — npm 판이면 정상입니다.</p>;
 }
 
 /**
@@ -82,7 +82,7 @@ export function RunnerTokenList({
 
   return (
     <>
-      <ul className="flex flex-col divide-y rounded-md border">
+      <ul className="flex flex-col divide-y rounded-ui border">
         {tokens.map((token) => {
           const revoked = token.revokedAt !== null;
           const live = status?.runners.list.find((r) => r.tokenId === token.id);
@@ -94,16 +94,14 @@ export function RunnerTokenList({
             >
               <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={revoked ? "font-medium text-muted-foreground line-through" : "font-medium"}
-                  >
+                  <span className={revoked ? "font-medium text-ui-muted line-through" : "font-medium"}>
                     {token.label}
                   </span>
-                  <span className="font-mono text-xs text-muted-foreground">drn_{token.prefix}…</span>
+                  <span className="font-mono text-xs text-ui-muted">drn_{token.prefix}…</span>
                   {connectedIds.has(token.id) && <StatusChip tone="success" label="지금 접속 중" />}
                   {revoked && <Badge variant="outline">폐기됨</Badge>}
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-ui-muted">
                   만든 때 {when(token.createdAt)} · 마지막 사용{" "}
                   {token.lastUsedAt ? when(token.lastUsedAt) : "없음"}
                 </p>

@@ -47,7 +47,7 @@ export function SubagentRows({
         ))}
       </ol>
       {truncated && (
-        <p data-slot="subagent-truncated" className="px-3 py-1.5 text-xs text-muted-foreground">
+        <p data-slot="subagent-truncated" className="px-3 py-1.5 text-xs text-ui-muted">
           {SUBAGENT_TRUNCATED_NOTE}
         </p>
       )}
@@ -67,7 +67,7 @@ const Row = memo(function Row({ row, runId, live }: { row: ActivityRow; runId: s
     case "subagent":
       return <SubagentStartedLine runId={runId} subagentRunId={row.subagentRunId} name={row.name} />;
     case "step":
-      return <p className="px-3 py-1 text-xs text-muted-foreground">{row.name}</p>;
+      return <p className="px-3 py-1 text-xs text-ui-muted">{row.name}</p>;
     // 승인과 실행 오류에는 소속 칸이 없다 — 본 실행의 타임라인에만 선다
     case "approval":
     case "error":
@@ -80,7 +80,7 @@ function TextLine({ row }: { row: TextRow }) {
   return (
     <div data-slot="subagent-text" className="flex gap-2 px-3 py-1.5">
       <RowMarker>
-        <MessageSquareTextIcon role="img" aria-label="글" className="size-3 shrink-0 text-muted-foreground" />
+        <MessageSquareTextIcon role="img" aria-label="글" className="size-3 shrink-0 text-ui-muted" />
       </RowMarker>
       <p className="min-w-0 flex-1 px-1 pt-0.5 break-words whitespace-pre-wrap">{row.text}</p>
     </div>

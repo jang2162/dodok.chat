@@ -33,7 +33,7 @@ export function ProjectDetail() {
   const owner = listed ? (list.data?.runners.find((r) => r.id === listed.runnerId)?.owner?.id ?? null) : null;
   if (!canManageConnection(role, meId, owner))
     return (
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-ui-muted">
         권한이 없습니다 — 프로젝트는 그 러너의 주인과 관리자만 볼 수 있습니다.
       </p>
     );
@@ -80,7 +80,7 @@ function ManagedProject({ runnerHint }: { runnerHint: string | undefined }) {
             <Link
               to="/settings/connection/runner/$runnerId"
               params={{ runnerId: runner.id }}
-              className="text-foreground underline-offset-4 hover:underline"
+              className="text-ui-fg underline-offset-4 hover:underline"
             >
               {runner.label}
             </Link>{" "}
@@ -90,7 +90,7 @@ function ManagedProject({ runnerHint }: { runnerHint: string | undefined }) {
         }
       />
       {!archived && (
-        <ul className="rounded-md border">
+        <ul className="rounded-ui border">
           <ProjectRow
             project={project}
             runner={runner}
@@ -110,7 +110,7 @@ function ManagedProject({ runnerHint }: { runnerHint: string | undefined }) {
           />
         </div>
         {here.length === 0 ? (
-          <p className="text-sm text-muted-foreground">아직 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">아직 에이전트가 없습니다.</p>
         ) : (
           <AgentLinks agents={here} />
         )}

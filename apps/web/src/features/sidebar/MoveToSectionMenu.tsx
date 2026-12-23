@@ -38,7 +38,7 @@ export function MoveToSectionMenu({ itemId, label }: { itemId: string; label: st
             variant="ghost"
             size="icon-xs"
             aria-label={`${label} 메뉴`}
-            className="shrink-0 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+            className="shrink-0 text-ui-muted opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
           >
             <MoreHorizontalIcon />
           </Button>
@@ -99,7 +99,7 @@ export function SidebarRow({
     <div
       ref={dnd.rowRef}
       {...dnd.rowProps}
-      className="group/row relative flex touch-manipulation items-center gap-0.5 rounded-md data-dragging:opacity-40 data-over:ring-1 data-over:ring-sidebar-ring"
+      className="group/row relative flex touch-manipulation items-center gap-0.5 rounded-ui data-dragging:opacity-40 data-over:ring-1 data-over:ring-ui-focus"
     >
       <div className="min-w-0 flex-1">{children}</div>
       <MoveToSectionMenu itemId={itemId} label={label} />

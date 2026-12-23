@@ -134,9 +134,9 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
   const inLink = useContext(InLink);
   const url = typeof src === "string" && src ? src : undefined;
   const label = `이미지: ${alt || url || "주소 없음"}`;
-  if (!url || inLink) return <span className="text-muted-foreground">{label}</span>;
+  if (!url || inLink) return <span className="text-ui-muted">{label}</span>;
   return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="text-primary-ink underline">
+    <a href={url} target="_blank" rel="noopener noreferrer" className="text-ui-accent-text underline">
       {label}
     </a>
   );
@@ -164,7 +164,7 @@ function HashLink({ href, children }: { href: string; children: ReactNode }) {
   return (
     <a
       href={href}
-      className="text-primary-ink underline"
+      className="text-ui-accent-text underline"
       onClick={(e) => {
         if (inFile) e.preventDefault();
         const id = decodeHash(href);
@@ -193,7 +193,7 @@ const COMPONENTS: Components = {
     }
     if (href?.startsWith("#")) return <HashLink href={href}>{children}</HashLink>;
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary-ink underline">
+      <a href={href} target="_blank" rel="noopener noreferrer" className="text-ui-accent-text underline">
         <InLink.Provider value>{children}</InLink.Provider>
       </a>
     );
@@ -225,8 +225,7 @@ export const MarkdownView = memo(function MarkdownView({
       className={cn(
         "text-[15px] leading-normal break-words",
         // 커서는 Streamdown 이 마지막 블록의 ::after 로 그린다 — 깜빡임만 우리가 얹는다(모션 허용일 때만)
-        caret &&
-          "[&>*:last-child]:after:text-muted-foreground motion-safe:[&>*:last-child]:after:animate-pulse",
+        caret && "[&>*:last-child]:after:text-ui-muted motion-safe:[&>*:last-child]:after:animate-pulse",
       )}
       mode={streaming ? "streaming" : "static"}
       parseIncompleteMarkdown={!risky}

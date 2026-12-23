@@ -88,7 +88,7 @@ export function HideAllButton({
         type="button"
         variant="ghost"
         size="sm"
-        className="text-muted-foreground"
+        className="text-ui-muted"
         ref={ref}
         disabled={pending}
         onClick={() => setOpen(true)}

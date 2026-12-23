@@ -33,7 +33,7 @@ export function ConversationTitle({
   const { canManage } = useConversationPermissions(channelId);
   const archived = useChannelArchived();
   if (conversationId === NEW_CONVERSATION)
-    return <span className="truncate text-muted-foreground">{NEW_SESSION_TITLE}</span>;
+    return <span className="truncate text-ui-muted">{NEW_SESSION_TITLE}</span>;
   if (!conversation) return null;
   return (
     <span className="flex min-w-0 items-center gap-1.5">
@@ -45,7 +45,7 @@ export function ConversationTitle({
         </span>
       )}
       {conversation.closedAt !== undefined && (
-        <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+        <span className="shrink-0 rounded-ui-sm bg-ui-sunken px-1.5 py-0.5 text-xs font-normal text-ui-muted">
           닫힘
         </span>
       )}
@@ -94,7 +94,7 @@ function RenameDialog({ conversation }: { conversation: Conversation }) {
           type="button"
           data-testid="conversation-title"
           title="세션 이름 바꾸기"
-          className="min-w-0 truncate rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="min-w-0 truncate rounded-ui-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
         >
           {conversation.title}
         </button>

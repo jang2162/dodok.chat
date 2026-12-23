@@ -54,7 +54,7 @@ export function DetailHeader({
         {icon && (
           <span
             aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-md border bg-card text-muted-foreground [&_svg]:size-4"
+            className="flex size-8 shrink-0 items-center justify-center rounded-ui border bg-ui-card text-ui-muted [&_svg]:size-4"
           >
             {icon}
           </span>
@@ -73,7 +73,7 @@ export function DetailHeader({
         )}
       </div>
       {shown.length > 0 && (
-        <p className="text-sm break-words text-muted-foreground">
+        <p className="text-sm break-words text-ui-muted">
           {shown.map((fact, i) => (
             <Fragment key={i}>
               {i > 0 && " · "}
@@ -82,7 +82,7 @@ export function DetailHeader({
           ))}
         </p>
       )}
-      {meta && <div className="text-sm text-muted-foreground">{meta}</div>}
+      {meta && <div className="text-sm text-ui-muted">{meta}</div>}
       {children}
     </>
   );

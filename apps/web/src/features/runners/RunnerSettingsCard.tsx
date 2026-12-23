@@ -63,7 +63,7 @@ const APP_MCP_LABEL: Record<AppMcpMode, string> = {
 const WIDE_MODES: readonly RunnerPermissionMode[] = ["auto", "bypassPermissions"];
 
 const SELECT =
-  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+  "h-9 w-full rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50";
 
 /** 새 루트의 임시 id — 서버가 새 id 를 짓는다(있는 id 는 그대로 둔다) */
 const NEW_ROOT_PREFIX = "new-";
@@ -224,27 +224,27 @@ function SettingsBody({
 
   return (
     <form className="flex flex-col gap-4 text-sm" onSubmit={submit} aria-label="러너 설정">
-      {!view.supported && <p className="text-muted-foreground">{UNSUPPORTED}</p>}
+      {!view.supported && <p className="text-ui-muted">{UNSUPPORTED}</p>}
       {ceiling && <CeilingSummary ceiling={ceiling} />}
       <fieldset disabled={!editable || save.isPending} className="flex min-w-0 flex-col gap-4">
         <section className="flex flex-col gap-2">
           <h3 className="font-medium">루트</h3>
           {draft.roots.length === 0 ? (
-            <p className="text-muted-foreground">루트가 없습니다.</p>
+            <p className="text-ui-muted">루트가 없습니다.</p>
           ) : (
-            <ul aria-label="루트" className="flex flex-col divide-y rounded-md border">
+            <ul aria-label="루트" className="flex flex-col divide-y rounded-ui border">
               {draft.roots.map((root) => {
                 const status = statusOf(root.id);
                 return (
                   <li key={root.id} aria-label={root.label} className="flex items-center gap-2 px-3 py-2">
                     <div className="flex min-w-0 flex-1 flex-col">
                       <span className="font-medium">{root.label}</span>
-                      <span className="font-mono text-xs break-all text-muted-foreground">
+                      <span className="font-mono text-xs break-all text-ui-muted">
                         {rootPlace(root, ceiling)}
                       </span>
                     </div>
                     {status && status !== "ok" && (
-                      <span className="text-xs text-destructive">{ROOT_STATUS[status]}</span>
+                      <span className="text-xs text-ui-danger-text">{ROOT_STATUS[status]}</span>
                     )}
                     {editable && (
                       <Button
@@ -307,7 +307,7 @@ function SettingsBody({
                   </option>
                 ))}
               </select>
-              {draft.appMcp === "all" && <p className="text-xs text-destructive">{APP_MCP_ALL_WARNING}</p>}
+              {draft.appMcp === "all" && <p className="text-xs text-ui-danger-text">{APP_MCP_ALL_WARNING}</p>}
             </>
           )}
         </Field>
@@ -324,7 +324,7 @@ function SettingsBody({
       </fieldset>
 
       {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-ui-danger-text">
           <p>{error.text}</p>
           {error.conflict && (
             <Button type="button" size="sm" variant="outline" onClick={() => void reloadNow()}>
@@ -406,9 +406,9 @@ function CeilingSummary({ ceiling }: { ceiling: RunnerCeilingView }) {
     }
   }
   return (
-    <div className="flex flex-col gap-1 rounded-md border bg-muted/40 px-3 py-2">
+    <div className="flex flex-col gap-1 rounded-ui border bg-ui-sunken/40 px-3 py-2">
       <p>{CEILING_NOTE}</p>
-      <ul aria-label="머신 천장" className="flex flex-col text-xs text-muted-foreground">
+      <ul aria-label="머신 천장" className="flex flex-col text-xs text-ui-muted">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
@@ -490,7 +490,7 @@ function AddRoot({
   };
 
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-dashed p-3">
+    <div className="flex flex-col gap-2 rounded-ui border border-dashed p-3">
       <div className="flex flex-wrap items-end gap-2">
         {ceilingRoots && (
           <div className="flex flex-col gap-1">
@@ -539,9 +539,7 @@ function AddRoot({
         </Button>
       </div>
       {note && (
-        <p className={note.error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-          {note.text}
-        </p>
+        <p className={note.error ? "text-xs text-ui-danger-text" : "text-xs text-ui-muted"}>{note.text}</p>
       )}
     </div>
   );
@@ -568,7 +566,7 @@ function RunsInput({ id, value, onChange }: { id: string; value: number; onChang
 }
 
 function ClippedMark({ on }: { on: boolean }) {
-  return on ? <span className="text-xs text-warning-foreground">{CLIPPED}</span> : null;
+  return on ? <span className="text-xs text-ui-warn-text">{CLIPPED}</span> : null;
 }
 
 function Field({
@@ -632,7 +630,7 @@ function ProgramFields({
   const [allowed, setAllowed] = useState((value?.allowedToolsCeiling ?? []).join(", "));
   const ceilingId = useId();
   return (
-    <fieldset aria-label={name} className="flex min-w-0 flex-col gap-2 rounded-md border p-3">
+    <fieldset aria-label={name} className="flex min-w-0 flex-col gap-2 rounded-ui border p-3">
       <SwitchRow
         label={`${name} 켜기`}
         clipped={clipped.has(key("enabled"))}

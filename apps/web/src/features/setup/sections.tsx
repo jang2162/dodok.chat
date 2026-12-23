@@ -31,7 +31,7 @@ export function Section({
   return (
     <section
       aria-labelledby={id}
-      className={cn("flex flex-col gap-3", !bare && "rounded-lg border p-4", className)}
+      className={cn("flex flex-col gap-3", !bare && "rounded-ui-lg border p-4", className)}
     >
       <Heading id={id} className="text-sm font-semibold">
         {title}
@@ -51,13 +51,13 @@ export function Pending({
 }) {
   if (query.isPending)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
   return (
     <div className="flex flex-col items-start gap-3">
-      <p className="text-sm text-muted-foreground">{what}을 불러오지 못했습니다</p>
+      <p className="text-sm text-ui-muted">{what}을 불러오지 못했습니다</p>
       <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
         다시 시도
       </Button>
@@ -85,7 +85,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         {state === "copied" ? <CheckIcon /> : <CopyIcon />}
         복사
       </Button>
-      <span aria-live="polite" className="text-xs text-muted-foreground">
+      <span aria-live="polite" className="text-xs text-ui-muted">
         {state === "copied"
           ? "복사됨"
           : state === "failed"
@@ -117,7 +117,7 @@ export function CopyBlock({
       <pre
         data-testid={testId}
         className={cn(
-          "w-full rounded-md bg-muted px-3 py-2 font-mono text-xs select-all",
+          "w-full rounded-ui bg-ui-sunken px-3 py-2 font-mono text-xs select-all",
           wrap ? "break-all whitespace-pre-wrap" : "overflow-x-auto whitespace-pre",
         )}
       >
@@ -153,21 +153,21 @@ export function npmReleaseOf(status: SetupStatus): string | null {
  */
 export function PluginInstall({ status, open }: { status: SetupStatus; open: boolean }) {
   return (
-    <details aria-label="플러그인 설치" open={open || undefined} className="rounded-md border p-3 text-sm">
+    <details aria-label="플러그인 설치" open={open || undefined} className="rounded-ui border p-3 text-sm">
       <summary className="cursor-pointer font-medium">{open ? "플러그인 설치" : "다시 설치 방법"}</summary>
       <div className="mt-2 flex flex-col gap-1.5">
         {npmReleaseOf(status) !== null ? (
-          <p className="text-muted-foreground">
+          <p className="text-ui-muted">
             아래 「새 토큰 발급」이 주는 명령 한 줄을 Gateway 호스트에서 돌립니다 — npm 판{" "}
             {npmReleaseOf(status)} 을 받아 서버가 알려 준 무결성으로 대조한 뒤 깝니다.
           </p>
         ) : status.pluginFile.available ? (
-          <p className="text-muted-foreground">
+          <p className="text-ui-muted">
             아래 「새 토큰 발급」이 주는 명령 한 줄을 Gateway 호스트에서 돌립니다.
           </p>
         ) : (
           <>
-            <p className="text-muted-foreground">
+            <p className="text-ui-muted">
               서버에 플러그인 파일이 없습니다. 저장소에서 만든 뒤 서버를 재시작하세요.
             </p>
             <CopyBlock text={PACK_COMMAND} label="만드는 명령 복사" />

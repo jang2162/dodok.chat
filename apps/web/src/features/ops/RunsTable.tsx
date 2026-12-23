@@ -20,7 +20,7 @@ const COUNTS: Column[] = [
   { name: "차단", value: (r) => NUM.format(r.blocked) },
 ];
 const UNMEASURED = "측정 불가";
-const TAG = "ml-1 text-xs text-muted-foreground";
+const TAG = "ml-1 text-xs text-ui-muted";
 
 /** 믿는 런만 더한 부분합이면(OpenClaw 런이 섞인 채널 등) 「런 m/n개만」 — 더한 런 수는 서버 measuredRuns */
 function partialTag(r: OpsRunsRow) {
@@ -124,9 +124,9 @@ function Table({
 }) {
   return (
     <table className="w-full text-sm">
-      <caption className="pb-1 text-left text-xs font-medium text-muted-foreground">{title}</caption>
+      <caption className="pb-1 text-left text-xs font-medium text-ui-muted">{title}</caption>
       <thead>
-        <tr className="border-b text-xs text-muted-foreground">
+        <tr className="border-b text-xs text-ui-muted">
           <th scope="col" className="py-1 text-left font-medium">
             이름
           </th>
@@ -169,17 +169,17 @@ function Cards({
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="text-xs font-medium text-muted-foreground">{title}</p>
+      <p className="text-xs font-medium text-ui-muted">{title}</p>
       <ul aria-label={title} className="flex flex-col gap-2">
         {rows.map((r) => (
-          <li key={r.id} className="flex flex-col gap-1 rounded-md border px-3 py-2 text-sm">
+          <li key={r.id} className="flex flex-col gap-1 rounded-ui border px-3 py-2 text-sm">
             <span className="font-medium break-words">
               <Name row={r} channel={channel} />
             </span>
             <dl className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
               {columns.map((c) => (
                 <div key={c.name} className="flex gap-1">
-                  <dt className="text-muted-foreground">{c.name}</dt>
+                  <dt className="text-ui-muted">{c.name}</dt>
                   <dd className="tabular-nums">{c.value(r)}</dd>
                 </div>
               ))}
@@ -201,8 +201,8 @@ function Group(props: {
   if (props.rows.length === 0)
     return (
       <div className="flex flex-col gap-1">
-        <p className="text-xs font-medium text-muted-foreground">{props.title}</p>
-        <p className="text-sm text-muted-foreground">이 기간에 런이 없습니다</p>
+        <p className="text-xs font-medium text-ui-muted">{props.title}</p>
+        <p className="text-sm text-ui-muted">이 기간에 런이 없습니다</p>
       </div>
     );
   return props.narrow ? <Cards {...props} /> : <Table {...props} />;
@@ -243,20 +243,18 @@ export function RunsTable() {
         <>
           <Group title="채널별" rows={data.byChannel} columns={columns} channel narrow={narrow} />
           <Group title="에이전트별" rows={data.byAgent} columns={columns} channel={false} narrow={narrow} />
-          {!usageTrusted && <p className="text-xs text-muted-foreground">토큰·금액은 측정 불가</p>}
-          {estimated && (
-            <p className="text-xs text-muted-foreground">「환산 포함」 몫은 청구액이 아닙니다.</p>
-          )}
+          {!usageTrusted && <p className="text-xs text-ui-muted">토큰·금액은 측정 불가</p>}
+          {estimated && <p className="text-xs text-ui-muted">「환산 포함」 몫은 청구액이 아닙니다.</p>}
         </>
       ) : runs.isError ? (
         <div className="flex flex-col items-start gap-2">
-          <p className="text-sm text-muted-foreground">런 집계를 불러오지 못했습니다</p>
+          <p className="text-sm text-ui-muted">런 집계를 불러오지 못했습니다</p>
           <Button variant="outline" size="sm" onClick={() => void runs.refetch()}>
             다시 시도
           </Button>
         </div>
       ) : (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-ui-muted">
           불러오는 중…
         </p>
       )}

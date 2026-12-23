@@ -26,7 +26,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const manager = useCanManage();
   const openSearch = useOpenSearch();
   return (
-    <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
+    <div className="flex h-full min-h-0 flex-col bg-ui-sunken text-ui-fg">
       <div className="flex h-14 shrink-0 items-center px-4 text-base font-semibold">
         {/* 이름은 최대 80자다(shared Workspace) — 좁은 사이드바에서 줄이 넘치지 않게 한 줄로 자른다 */}
         <span className="truncate">{me.data?.workspace?.name ?? "dodok"}</span>
@@ -39,7 +39,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             onNavigate?.();
             openSearch();
           }}
-          className="flex h-8 w-full items-center gap-2 rounded-md border bg-background px-2 text-sm text-muted-foreground outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          className="flex h-8 w-full items-center gap-2 rounded-ui border bg-ui-bg px-2 text-sm text-ui-muted outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
         >
           <SearchIcon className="size-4 shrink-0 opacity-70" aria-hidden />
           <span className="flex-1 text-left">검색</span>
@@ -51,7 +51,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <Link
           to="/files"
           onClick={onNavigate}
-          className="mt-1 flex h-8 items-center gap-2 rounded-md px-2 text-sm text-sidebar-foreground/80 outline-none hover:not-aria-[current=page]:bg-sidebar-accent hover:not-aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar aria-[current=page]:bg-sidebar-primary aria-[current=page]:font-medium aria-[current=page]:text-sidebar-primary-foreground"
+          className="mt-1 flex h-8 items-center gap-2 rounded-ui px-2 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-1 focus-visible:ring-offset-ui-sunken aria-[current=page]:bg-ui-accent aria-[current=page]:font-medium aria-[current=page]:text-ui-on-accent"
         >
           <FolderIcon className="size-4 shrink-0 opacity-70" aria-hidden />
           파일
@@ -65,11 +65,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <ChannelsHeading />
             <ChannelList onNavigate={onNavigate} />
             <CreateChannelDialog onCreated={onNavigate}>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="justify-start px-2 font-normal text-muted-foreground"
-              >
+              <Button variant="ghost" size="sm" className="justify-start px-2 font-normal text-ui-muted">
                 <PlusIcon />
                 채널 만들기
               </Button>
@@ -84,7 +80,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <Link
           to="/settings"
           onClick={onNavigate}
-          className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground/80 outline-none hover:not-aria-[current=page]:bg-sidebar-accent hover:not-aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar aria-[current=page]:bg-sidebar-primary aria-[current=page]:font-medium aria-[current=page]:text-sidebar-primary-foreground"
+          className="flex min-w-0 items-center gap-2 rounded-ui px-2 py-1.5 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-1 focus-visible:ring-offset-ui-sunken aria-[current=page]:bg-ui-accent aria-[current=page]:font-medium aria-[current=page]:text-ui-on-accent"
         >
           <SettingsIcon className="size-4 shrink-0 opacity-70" aria-hidden />
           설정
@@ -102,7 +98,7 @@ function ChannelsHeading() {
     <p
       ref={zone.ref}
       {...zone.props}
-      className="rounded-md px-2 pt-1 text-xs font-medium text-muted-foreground data-over:bg-sidebar-accent data-over:ring-1 data-over:ring-sidebar-ring"
+      className="rounded-ui px-2 pt-1 text-xs font-medium text-ui-muted data-over:bg-ui-hover data-over:ring-1 data-over:ring-ui-focus"
     >
       채널
     </p>

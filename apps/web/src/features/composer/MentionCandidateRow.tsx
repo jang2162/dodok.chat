@@ -7,7 +7,7 @@ import type { MentionCandidate } from "./mentions";
 
 /** 두 후보 목록(@ 입력 목록·@ 단추 피커)의 줄 겉 — 바깥 요소(option·label)는 각 목록이 정한다 */
 export const CANDIDATE_ROW_CLASS =
-  "flex min-w-0 cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm";
+  "flex min-w-0 cursor-pointer items-center gap-2 rounded-ui-sm px-2 py-1.5 text-sm";
 
 /** 두 후보 목록의 줄(option·체크박스)이 함께 쓰는 화면 읽기 이름 */
 export const candidateName = (c: MentionCandidate, locked: boolean) =>
@@ -20,8 +20,8 @@ export function CheckMark({ checked }: { checked: boolean }) {
       aria-hidden
       data-checked={checked}
       className={cn(
-        "flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input",
-        checked && "border-primary bg-primary text-primary-foreground",
+        "flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-ui-control",
+        checked && "border-ui-accent bg-ui-accent text-ui-on-accent",
       )}
     >
       {checked && <CheckIcon className="size-3" />}
@@ -60,10 +60,10 @@ export function MentionCandidateRow({
       />
       <span className="flex min-w-0 flex-auto items-baseline gap-1.5" title={title}>
         <span className="min-w-0 shrink-[4] truncate font-medium whitespace-nowrap">{c.name}</span>
-        <span className="min-w-12 shrink truncate whitespace-nowrap text-muted-foreground">@{c.label}</span>
+        <span className="min-w-12 shrink truncate whitespace-nowrap text-ui-muted">@{c.label}</span>
       </span>
       {c.gateway !== undefined && (
-        <span className="min-w-0 shrink-[999] truncate text-xs text-muted-foreground" title={title}>
+        <span className="min-w-0 shrink-[999] truncate text-xs text-ui-muted" title={title}>
           {c.gateway}
         </span>
       )}
@@ -72,8 +72,8 @@ export function MentionCandidateRow({
           AI
         </Badge>
       )}
-      {c.invited && <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">초대됨</span>}
-      {locked && <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground">이미 넣음</span>}
+      {c.invited && <span className="shrink-0 text-xs whitespace-nowrap text-ui-muted">초대됨</span>}
+      {locked && <span className="shrink-0 text-xs whitespace-nowrap text-ui-muted">이미 넣음</span>}
       {!c.enabled && <span className="shrink-0 text-xs whitespace-nowrap">꺼짐</span>}
     </>
   );

@@ -53,7 +53,7 @@ export function AgentEnabledSwitch({
 }) {
   const toggle = usePatchAgent();
   return (
-    <span className="inline-flex items-center gap-2 rounded-md border px-2 py-1">
+    <span className="inline-flex items-center gap-2 rounded-ui border px-2 py-1">
       <Switch
         ref={focusRef}
         aria-label="에이전트 켜짐"
@@ -120,8 +120,8 @@ export function DmAccessField({ agent, readOnly }: { agent: Agent; readOnly: boo
 
   if (readOnly)
     return (
-      <p className="text-sm text-muted-foreground">
-        DM 허용: <span className="text-foreground">{DM_ACCESS_LABEL[value]}</span>
+      <p className="text-sm text-ui-muted">
+        DM 허용: <span className="text-ui-fg">{DM_ACCESS_LABEL[value]}</span>
       </p>
     );
   return (
@@ -130,7 +130,7 @@ export function DmAccessField({ agent, readOnly }: { agent: Agent; readOnly: boo
         role="group"
         aria-label="DM 을 열 수 있는 사람"
         aria-describedby={error ? `${id}-error` : undefined}
-        className="inline-flex w-fit rounded-md border p-0.5"
+        className="inline-flex w-fit rounded-ui border p-0.5"
       >
         {(["off", "admins", "everyone"] as const).map((option) => (
           <button
@@ -140,10 +140,8 @@ export function DmAccessField({ agent, readOnly }: { agent: Agent; readOnly: boo
             disabled={save.isPending}
             onClick={() => choose(option)}
             className={cn(
-              "rounded px-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
-              value === option
-                ? "bg-accent font-medium text-foreground"
-                : "text-muted-foreground hover:bg-accent/60",
+              "rounded-ui-sm px-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-60",
+              value === option ? "bg-ui-hover font-medium text-ui-fg" : "text-ui-muted hover:bg-ui-hover",
             )}
           >
             {DM_ACCESS_LABEL[option]}
@@ -171,8 +169,8 @@ export function RunTimeoutField({ agent, readOnly }: { agent: Agent; readOnly: b
 
   if (readOnly)
     return (
-      <p className="text-sm text-muted-foreground">
-        런 상한: <span className="text-foreground">{label}</span>
+      <p className="text-sm text-ui-muted">
+        런 상한: <span className="text-ui-fg">{label}</span>
       </p>
     );
 
@@ -196,7 +194,7 @@ export function RunTimeoutField({ agent, readOnly }: { agent: Agent; readOnly: b
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-2">
       <Label htmlFor={id}>런 상한(분)</Label>
-      <p id={`${id}-note`} className="-mt-1 text-xs text-muted-foreground">
+      <p id={`${id}-note`} className="-mt-1 text-xs text-ui-muted">
         비우면 상한 없음 — 끝나지 않는 런은 「중지」로 멈춥니다. 바꾼 값은 다음에 시계를 걸 때(새 런 시작,
         승인 뒤 재개)부터 적용되고, 승인 뒤에는 그때부터 다시 잽니다
       </p>
@@ -290,10 +288,10 @@ export function ArchiveAgentButton({ agent, onArchived }: { agent: Agent; onArch
 export function RunnerWarning({ agent }: { agent: Agent }) {
   const runner = agent.runner;
   if (agent.provider !== "runner") return null;
-  if (!runner) return <p className="text-xs font-medium text-destructive">맡을 러너가 없습니다</p>;
+  if (!runner) return <p className="text-xs font-medium text-ui-danger-text">맡을 러너가 없습니다</p>;
   if (!runner.revoked) return null;
   return (
-    <p className="text-xs font-medium text-destructive">
+    <p className="text-xs font-medium text-ui-danger-text">
       러너 {runner.label} — 토큰이 폐기돼 맡을 러너가 없습니다.{" "}
       <Link
         to="/settings/connection/runner/$runnerId"
@@ -339,9 +337,9 @@ export const OUTSIDE_WORKDIR_OUTDATED =
 export function OutsideWorkdirSwitch({ agent, readOnly }: { agent: Agent; readOnly: boolean }) {
   if (readOnly)
     return (
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-ui-muted">
         작업 디렉터리 밖 접근:{" "}
-        <span className="text-foreground">
+        <span className="text-ui-fg">
           {agent.runner?.outsideWorkdir === true ? "허용 — 프로젝트 폴더 밖의 파일에도 닿습니다" : "막음"}
         </span>
       </p>
@@ -410,7 +408,7 @@ function OutsideWorkdirToggle({ agent }: { agent: Agent }) {
       {reason ? (
         <ReasonHint id={`${id}-reason`} text={reason} />
       ) : (
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        <p id={`${id}-hint`} className="text-xs text-ui-muted">
           켜면 프로젝트 폴더 밖의 파일도 밖이라는 이유로 묻지 않습니다 — 권한 모드·금지 도구는 그대로입니다.
           그 경로는 답·승인 카드·활동 탭에서 가리지 않아 대화를 보는 사람 모두에게 보입니다
         </p>
@@ -447,7 +445,7 @@ export function RunnerSessionDefaults({
 
   if (editing)
     return (
-      <div className="flex flex-col gap-2 rounded-md border p-3">
+      <div className="flex flex-col gap-2 rounded-ui border p-3">
         <p className="text-sm font-medium">새 세션 시작값</p>
         <SessionDefaultsForm
           agent={agent}
@@ -468,7 +466,7 @@ export function RunnerSessionDefaults({
     );
   return (
     <div className="flex items-start justify-between gap-3">
-      <p className="min-w-0 text-sm break-words text-muted-foreground">
+      <p className="min-w-0 text-sm break-words text-ui-muted">
         새 세션 시작값 · 모델 {orDefault(defaults.model)} · 노력{" "}
         {defaults.effort === null ? DEFAULT_LABEL : EFFORT_LABEL[defaults.effort]} · 권한{" "}
         {orDefault(defaults.permissionMode)}
@@ -515,14 +513,14 @@ export function BasePromptEditor({ agent, readOnly }: { agent: Agent; readOnly: 
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           {copy.note && (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-ui-muted">
               {copy.name} — {copy.note}
             </p>
           )}
           <p
             className={cn(
               "line-clamp-2 min-w-0 text-sm whitespace-pre-wrap",
-              agent.basePrompt === undefined && "text-muted-foreground",
+              agent.basePrompt === undefined && "text-ui-muted",
             )}
           >
             {agent.basePrompt ?? copy.empty}
@@ -566,7 +564,7 @@ export function BasePromptEditor({ agent, readOnly }: { agent: Agent; readOnly: 
     <form onSubmit={submit} className="flex flex-col gap-2">
       <Label htmlFor={id}>{copy.name}</Label>
       {copy.note && (
-        <p id={`${id}-note`} className="-mt-1 text-xs text-muted-foreground">
+        <p id={`${id}-note`} className="-mt-1 text-xs text-ui-muted">
           {copy.note}
         </p>
       )}
@@ -582,11 +580,11 @@ export function BasePromptEditor({ agent, readOnly }: { agent: Agent; readOnly: 
         onChange={(e) => setDraft(e.target.value)}
         disabled={save.isPending}
       />
-      <p id={`${id}-count`} className="text-xs text-muted-foreground">
+      <p id={`${id}-count`} className="text-xs text-ui-muted">
         {(PROMPT_MAX - draft.length).toLocaleString("ko-KR")}자 남음
       </p>
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+        <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
           {error}
         </p>
       )}

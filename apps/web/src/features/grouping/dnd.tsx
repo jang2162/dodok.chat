@@ -237,7 +237,7 @@ export function GroupDndProvider({
           {activeData ? (
             <div
               data-dnd-overlay
-              className="truncate rounded-md border bg-sidebar px-2 py-1.5 text-sm font-medium text-sidebar-foreground shadow-md"
+              className="truncate rounded-ui border bg-ui-sunken px-2 py-1.5 text-sm font-medium text-ui-fg shadow-md"
             >
               {activeData.label}
             </div>

@@ -14,7 +14,7 @@ import { SearchResults } from "./SearchResults";
 import { SEARCH_MIN_CHARS, type SearchFilters, searchLength, useSearch } from "./useSearch";
 
 const SELECT =
-  "h-8 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "h-8 rounded-ui border bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus";
 
 /**
  * 검색 대화상자(스레드·검색 스펙 5.4) — `⌘K`/`Ctrl+K`·사이드바 검색 칸이 연다. 넓은 화면은 가운데 대화상자, 좁은 화면(390px 등)은
@@ -107,7 +107,7 @@ function SearchPanel({ onDone }: { onDone: () => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b px-4 py-3 pr-12">
-        <SearchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <SearchIcon className="size-4 shrink-0 text-ui-muted" aria-hidden />
         <Input
           type="search"
           aria-label="검색어"
@@ -165,7 +165,7 @@ function SearchPanel({ onDone }: { onDone: () => void }) {
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {short && <p className="px-4 py-3 text-sm text-muted-foreground">2글자 이상 입력하세요</p>}
+        {short && <p className="px-4 py-3 text-sm text-ui-muted">2글자 이상 입력하세요</p>}
         {!tooShort && <SearchResults search={search} onPick={pick} />}
       </div>
     </div>

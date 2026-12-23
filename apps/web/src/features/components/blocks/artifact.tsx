@@ -11,7 +11,7 @@ export const LINK_BLOCKED = "열 수 없는 링크입니다";
 /** 풀리지 않는 URL 자리 한 칸. 누를 것이 없다 — 링크도 이미지도 만들지 않는다 */
 export function Unresolved({ text, className }: { text: string; className?: string }) {
   return (
-    <span data-slot="unresolved" className={cn("text-sm text-muted-foreground", className)}>
+    <span data-slot="unresolved" className={cn("text-sm text-ui-muted", className)}>
       {text}
     </span>
   );

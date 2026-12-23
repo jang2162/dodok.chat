@@ -176,7 +176,7 @@ export function InviteMembersDialog({
           onChange={(e) => setQuery(e.target.value)}
         />
         {agents === undefined && (
-          <div role="status" className="flex items-center gap-3 text-sm text-muted-foreground">
+          <div role="status" className="flex items-center gap-3 text-sm text-ui-muted">
             {agentsError ? "에이전트 목록을 불러오지 못했습니다" : "에이전트 목록을 불러오는 중…"}
             {agentsError && onRetryAgents && (
               <Button variant="outline" size="sm" onClick={onRetryAgents}>
@@ -186,14 +186,14 @@ export function InviteMembersDialog({
           </div>
         )}
         {agents !== undefined && liveAgents.length === 0 && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-ui-muted">
             등록된 에이전트가 없습니다.
             {canManage && (
               <>
                 {" "}
                 <Link
                   to="/settings/connection"
-                  className="text-primary-ink underline-offset-4 hover:underline"
+                  className="text-ui-accent-text underline-offset-4 hover:underline"
                 >
                   설정 → 연결에서 데려오세요
                 </Link>
@@ -202,14 +202,14 @@ export function InviteMembersDialog({
           </p>
         )}
         {liveAgents.length > 0 && !all.some((c) => c.kind === "agent") && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-ui-muted">
             등록된 에이전트가 모두 채널에 있습니다.
             {canManage && (
               <>
                 {" "}
                 <Link
                   to="/settings/connection"
-                  className="text-primary-ink underline-offset-4 hover:underline"
+                  className="text-ui-accent-text underline-offset-4 hover:underline"
                 >
                   에이전트 등록
                 </Link>
@@ -218,9 +218,9 @@ export function InviteMembersDialog({
           </p>
         )}
         {all.length === 0 ? (
-          <p className="text-sm text-muted-foreground">초대할 사람이나 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">초대할 사람이나 에이전트가 없습니다.</p>
         ) : shown.length === 0 ? (
-          <p className="text-sm text-muted-foreground">찾는 사람이나 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">찾는 사람이나 에이전트가 없습니다.</p>
         ) : (
           <ul aria-label="초대 후보" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
             {shown.map((c) => (
@@ -276,7 +276,7 @@ function CandidateRow({
         aria-describedby={error === undefined ? undefined : errorId}
         disabled={disabled}
         onClick={onToggle}
-        className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-pressed:bg-accent"
+        className="flex w-full min-w-0 items-center gap-2 rounded-ui px-2 py-1.5 text-left text-sm outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50 aria-pressed:bg-ui-hover"
       >
         {c.kind === "user" ? (
           <IdentityAvatar kind="person" id={c.id} name={c.name} avatarUrl={c.person.avatarUrl} size={24} />
@@ -291,18 +291,18 @@ function CandidateRow({
           />
         )}
         <span className="truncate font-medium">{c.name}</span>
-        <span className="truncate text-muted-foreground">
+        <span className="truncate text-ui-muted">
           @{c.handle}
           {c.kind === "agent" ? gatewaySuffix(c.agent) : ""}
         </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-ui-muted">
           {c.kind === "agent" && !c.agent.enabled && <span>꺼짐</span>}
-          <span className="rounded-sm border px-1">{c.kind === "user" ? "사람" : "에이전트"}</span>
+          <span className="rounded-ui-sm border px-1">{c.kind === "user" ? "사람" : "에이전트"}</span>
           {on && <CheckIcon aria-hidden className="size-4" />}
         </span>
       </button>
       {error !== undefined && (
-        <p id={errorId} role="alert" className="px-2 text-xs text-destructive">
+        <p id={errorId} role="alert" className="px-2 text-xs text-ui-danger-text">
           {error}
         </p>
       )}

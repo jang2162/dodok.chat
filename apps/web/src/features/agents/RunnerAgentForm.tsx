@@ -44,7 +44,7 @@ import { AgentFields, HANDLE_TAKEN, handleIssue, nameProblem } from "./ManualAge
 import { type CreateRunnerAgentInput, useCreateAgent, usePatchAgent } from "./mutations";
 
 const SELECT =
-  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive";
+  "h-9 w-full rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus aria-invalid:border-ui-danger-text";
 const MODEL_MAX = 128;
 const PROMPT_MAX = 20_000;
 
@@ -107,7 +107,7 @@ function Row({
       <Label htmlFor={id}>{label}</Label>
       {children(id, describedBy)}
       {hint !== undefined && (
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        <p id={`${id}-hint`} className="text-xs text-ui-muted">
           {hint}
         </p>
       )}
@@ -243,8 +243,8 @@ export function BotDefinitionEditor({ agent, readOnly }: { agent: Agent; readOnl
     return (
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="text-xs text-muted-foreground">봇 정의</p>
-          <p className={current.purpose === "" ? "text-sm text-muted-foreground" : "line-clamp-2 text-sm"}>
+          <p className="text-xs text-ui-muted">봇 정의</p>
+          <p className={current.purpose === "" ? "text-sm text-ui-muted" : "line-clamp-2 text-sm"}>
             {current.purpose === "" ? "목적이 비어 있습니다" : current.purpose}
           </p>
         </div>
@@ -281,7 +281,7 @@ export function BotDefinitionEditor({ agent, readOnly }: { agent: Agent; readOnl
   return (
     <form onSubmit={submit} aria-label={`${handle} 봇 정의`} className="flex flex-col gap-3">
       <p className="text-sm font-medium">봇 정의</p>
-      <p className="-mt-2 text-xs text-muted-foreground">
+      <p className="-mt-2 text-xs text-ui-muted">
         저장하면 이 봇의 세션이 새 정의로 새로 열립니다. 러너 머신의 SOUL.md 도 다음 런에 이 정의로 바뀝니다.
       </p>
       <BotDefinitionFields value={draft} onChange={setDraft} disabled={save.isPending} />
@@ -293,7 +293,7 @@ export function BotDefinitionEditor({ agent, readOnly }: { agent: Agent; readOnl
         disabled={save.isPending}
       />
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-ui-danger-text">
           {error}
         </p>
       )}
@@ -479,14 +479,14 @@ export function RunnerAgentForm({
 
   if (runners.isPending)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         러너 목록을 불러오는 중…
       </p>
     );
   if (!runners.data)
     return (
       <div className="flex flex-wrap items-center gap-3">
-        <p className="text-sm text-muted-foreground">러너 목록을 가져오지 못했습니다</p>
+        <p className="text-sm text-ui-muted">러너 목록을 가져오지 못했습니다</p>
         <Button type="button" variant="outline" size="sm" onClick={() => void runners.refetch()}>
           다시 시도
         </Button>
@@ -497,7 +497,7 @@ export function RunnerAgentForm({
     <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
       <dl className="grid gap-1.5 text-sm">
         <div className="flex flex-wrap gap-x-2">
-          <dt className="text-muted-foreground">러너</dt>
+          <dt className="text-ui-muted">러너</dt>
           <dd aria-describedby={runnerIssue ? `${ids}-runner-error` : undefined}>
             {runner?.label ?? (runners.data ?? []).find((r) => r.id === runnerPick)?.label ?? "—"}
           </dd>
@@ -505,7 +505,7 @@ export function RunnerAgentForm({
         <FieldError id={`${ids}-runner-error`}>{runnerIssue}</FieldError>
         {projectId !== undefined && !asBot && (
           <div className="flex flex-wrap gap-x-2">
-            <dt className="text-muted-foreground">프로젝트</dt>
+            <dt className="text-ui-muted">프로젝트</dt>
             <dd className="min-w-0 break-all">
               {fixedProject ? (
                 <>
@@ -550,20 +550,18 @@ export function RunnerAgentForm({
               />
               <Label
                 htmlFor={`${ids}-place-bot`}
-                className={botLock ? "font-normal text-muted-foreground" : "font-normal"}
+                className={botLock ? "font-normal text-ui-muted" : "font-normal"}
               >
                 봇(폴더만)
               </Label>
             </div>
-            <p id={`${ids}-place-bot-hint`} className="pl-6 text-xs text-muted-foreground">
+            <p id={`${ids}-place-bot-hint`} className="pl-6 text-xs text-ui-muted">
               {botLock ?? BOT_PLACE_HINT}
             </p>
           </div>
         </RadioGroup>
       )}
-      {projectId === undefined && (
-        <p className="text-sm text-muted-foreground">{botLock ?? BOT_PLACE_HINT}</p>
-      )}
+      {projectId === undefined && <p className="text-sm text-ui-muted">{botLock ?? BOT_PLACE_HINT}</p>}
       <FieldError id={`${ids}-place-error`}>
         {serverError?.field === "place" ? serverError.message : undefined}
       </FieldError>
@@ -596,7 +594,7 @@ export function RunnerAgentForm({
           </RadioGroup>
           {toWorktree &&
             (madeWorktree ? (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-ui-muted">
                 워크트리 <code className="font-mono">{madeWorktree.branch}</code> 를 만들었습니다 — 이
                 워크트리에 에이전트를 만듭니다.
               </p>
@@ -615,9 +613,9 @@ export function RunnerAgentForm({
           <fieldset className="grid gap-2" disabled={pending}>
             <legend className="mb-1 text-sm font-medium">프로그램</legend>
             {!live ? (
-              <p className="text-sm text-muted-foreground">러너가 끊겨 있어 프로그램을 모릅니다.</p>
+              <p className="text-sm text-ui-muted">러너가 끊겨 있어 프로그램을 모릅니다.</p>
             ) : runner.programs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">이 러너에 켜진 프로그램이 없습니다.</p>
+              <p className="text-sm text-ui-muted">이 러너에 켜진 프로그램이 없습니다.</p>
             ) : (
               <RadioGroup
                 value={programPick ?? ""}
@@ -638,17 +636,14 @@ export function RunnerAgentForm({
                       />
                       <Label
                         htmlFor={`${ids}-program-${p.program}`}
-                        className={p.available ? "font-normal" : "font-normal text-muted-foreground"}
+                        className={p.available ? "font-normal" : "font-normal text-ui-muted"}
                       >
                         {RUNNER_PROGRAM_NAME[p.program]}
-                        {p.version && <span className="text-muted-foreground"> {p.version}</span>}
+                        {p.version && <span className="text-ui-muted"> {p.version}</span>}
                       </Label>
                     </div>
                     {!p.available && (
-                      <p
-                        id={`${ids}-program-${p.program}-reason`}
-                        className="pl-6 text-xs text-muted-foreground"
-                      >
+                      <p id={`${ids}-program-${p.program}-reason`} className="pl-6 text-xs text-ui-muted">
                         쓸 수 없음{p.reason ? ` — ${p.reason}` : ""}
                       </p>
                     )}
@@ -813,11 +808,11 @@ export function SessionDefaultsForm({
     <form onSubmit={submit} className="flex flex-col gap-3">
       <dl className="flex flex-col gap-1 text-sm">
         <div className="flex flex-wrap gap-x-2">
-          <dt className="text-muted-foreground">프로그램</dt>
+          <dt className="text-ui-muted">프로그램</dt>
           <dd>{RUNNER_PROGRAM_NAME[program]}</dd>
         </div>
         <div className="flex flex-wrap gap-x-2">
-          <dt className="text-muted-foreground">프로젝트</dt>
+          <dt className="text-ui-muted">프로젝트</dt>
           <dd className="min-w-0 break-all">
             {project ? (
               <>

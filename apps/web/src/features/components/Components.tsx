@@ -100,7 +100,7 @@ function InteractionLog({ components, interactions, focusId, onFocused }: LogPro
   });
   if (rows.length === 0) return null;
   return (
-    <div data-slot="interaction-log" className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+    <div data-slot="interaction-log" className="flex flex-col gap-0.5 text-xs text-ui-muted">
       <ul ref={listRef} aria-label="상호작용 기록" className="flex flex-col gap-0.5">
         {rows.map(({ ix, s }) => {
           const handle = mention("u", ix.userId);
@@ -110,7 +110,7 @@ function InteractionLog({ components, interactions, focusId, onFocused }: LogPro
               key={ix.id}
               data-interaction-id={ix.id}
               tabIndex={-1}
-              className="rounded-xs break-words focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-xs break-words focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
             >
               {handle ? `@${handle}` : UNKNOWN_USER} — {s.itemLabel}
               {s.valueText ? `: ${s.valueText}` : ""}

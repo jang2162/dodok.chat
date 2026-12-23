@@ -63,7 +63,7 @@ export function MentionPicker({
   const group = (title: string, list: readonly MentionCandidate[]) =>
     list.length > 0 && (
       <div role="group" aria-label={title} className="flex flex-col">
-        <p className="px-2 pt-1 pb-0.5 text-xs text-muted-foreground" aria-hidden>
+        <p className="px-2 pt-1 pb-0.5 text-xs text-ui-muted" aria-hidden>
           {title}
         </p>
         {list.map((c) => {
@@ -73,7 +73,7 @@ export function MentionPicker({
               key={c.id}
               className={cn(
                 CANDIDATE_ROW_CLASS,
-                "hover:bg-accent",
+                "hover:bg-ui-hover",
                 has && "cursor-default opacity-60 hover:bg-transparent",
                 !c.enabled && "opacity-50",
               )}
@@ -141,7 +141,7 @@ export function MentionPicker({
         />
         <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
           {shown.length === 0 ? (
-            <p className="px-2 py-1.5 text-sm text-muted-foreground">맞는 후보가 없습니다</p>
+            <p className="px-2 py-1.5 text-sm text-ui-muted">맞는 후보가 없습니다</p>
           ) : (
             <>
               {group("에이전트", agents)}

@@ -40,9 +40,7 @@ export function NewConnection() {
   const thisComputerSoon = machine.info?.runnerSupported === false;
   if (!member)
     return (
-      <p className="text-sm text-muted-foreground">
-        권한이 없습니다 — 워크스페이스 멤버만 연결을 더할 수 있습니다.
-      </p>
+      <p className="text-sm text-ui-muted">권한이 없습니다 — 워크스페이스 멤버만 연결을 더할 수 있습니다.</p>
     );
   return (
     <>
@@ -57,7 +55,7 @@ export function NewConnection() {
                 <RadioGroupItem id={`${id}-${k}`} value={k} disabled={soon} />
                 <Label htmlFor={`${id}-${k}`} className={soon ? "font-normal opacity-60" : "font-normal"}>
                   {KIND_LABEL[k]}
-                  {soon && <span className="text-muted-foreground">Windows 지원 예정</span>}
+                  {soon && <span className="text-ui-muted">Windows 지원 예정</span>}
                 </Label>
               </div>
             );
@@ -79,7 +77,7 @@ export function NewConnection() {
         </div>
       ) : kind === "this-computer" ? (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-ui-muted">
             이 컴퓨터에 러너를 설치하고 OS 서비스로 붙입니다 — 터미널 없이.
           </p>
           <Button asChild className="self-start">

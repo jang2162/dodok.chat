@@ -33,7 +33,7 @@ export function ArchivedAgents({
         ref={toggleRef}
         variant="ghost"
         size="sm"
-        className="self-start text-muted-foreground"
+        className="self-start text-ui-muted"
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((v) => !v)}
@@ -66,13 +66,13 @@ function ArchivedRow({
   const handle = `@${agent.handle}`;
 
   return (
-    <li className="flex items-center gap-3 rounded-lg border border-dashed p-3">
+    <li className="flex items-center gap-3 rounded-ui-lg border border-dashed p-3">
       <span
         aria-hidden
         className="size-2.5 shrink-0 rounded-full opacity-50"
         style={{ background: agentColorVar(agent.handle) }}
       />
-      <div className="min-w-0 flex-1 text-muted-foreground">
+      <div className="min-w-0 flex-1 text-ui-muted">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-medium">{agent.name}</span>
           <span className="text-sm">
@@ -86,7 +86,7 @@ function ArchivedRow({
       </div>
       {/* 봇은 프로젝트 없이 되살린다(러너 봇 스펙 B11) — 「되살릴 수 없음」은 옛 것만 */}
       {!readOnly && agent.runnerAgent?.projectId === null && !agent.runner?.bot ? (
-        <p className="max-w-56 text-xs text-muted-foreground">{NO_PROJECT_RESTORE}</p>
+        <p className="max-w-56 text-xs text-ui-muted">{NO_PROJECT_RESTORE}</p>
       ) : (
         !readOnly && (
           <Button

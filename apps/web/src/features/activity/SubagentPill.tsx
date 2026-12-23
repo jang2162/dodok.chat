@@ -91,9 +91,9 @@ function Pill({
         <ul
           id={listId}
           aria-label="지금 도는 일"
-          className="flex max-h-40 w-full flex-col gap-0.5 overflow-y-auto rounded-md border bg-background p-2 text-xs"
+          className="flex max-h-40 w-full flex-col gap-0.5 overflow-y-auto rounded-ui border bg-ui-bg p-2 text-xs"
         >
-          {!runnerConnected && <li className="text-muted-foreground">{RUNNER_DISCONNECTED_TEXT}</li>}
+          {!runnerConnected && <li className="text-ui-muted">{RUNNER_DISCONNECTED_TEXT}</li>}
           {items.map((item, i) => (
             <WorkRow
               key={item.key}
@@ -113,8 +113,8 @@ function Pill({
         aria-controls={open ? listId : undefined}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "inline-flex max-w-full items-center gap-1.5 rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground",
-          "hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          "inline-flex max-w-full items-center gap-1.5 rounded-full border bg-ui-bg px-3 py-1 text-xs text-ui-muted",
+          "hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
           !runnerConnected && "opacity-60",
           narrow && "min-h-11",
         )}

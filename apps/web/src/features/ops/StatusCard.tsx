@@ -27,11 +27,11 @@ function Row({ name, problem = false, children }: { name: string; problem?: bool
       data-status-row
       data-problem={problem || undefined}
       className={cn(
-        "flex flex-wrap gap-x-2 rounded-md px-2 py-1 text-sm",
-        problem && "bg-destructive/10 font-medium text-destructive",
+        "flex flex-wrap gap-x-2 rounded-ui px-2 py-1 text-sm",
+        problem && "bg-ui-danger-soft font-medium text-ui-danger-text",
       )}
     >
-      <dt className={cn(!problem && "text-muted-foreground")}>{name}</dt>
+      <dt className={cn(!problem && "text-ui-muted")}>{name}</dt>
       <dd className="min-w-0 break-words">
         {problem && <span className="sr-only">문제: </span>}
         {children}

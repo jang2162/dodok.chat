@@ -133,7 +133,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
                 <PlusIcon aria-hidden="true" />
               </StepButton>
             </div>
-            <p id={`${id}-turns-hint`} className="text-xs text-muted-foreground">
+            <p id={`${id}-turns-hint`} className="text-xs text-ui-muted">
               에이전트끼리 이어 부르는 횟수(0~32)
             </p>
           </div>
@@ -150,7 +150,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
               disabled={disabled}
               onChange={(e) => edit({ dailyRunLimit: e.target.value })}
             />
-            <p id={`${id}-daily-hint`} className="text-xs text-muted-foreground">
+            <p id={`${id}-daily-hint`} className="text-xs text-ui-muted">
               비우면 상한 없음
             </p>
           </div>
@@ -167,7 +167,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
               disabled={disabled}
               onChange={(e) => edit({ gatherTimeoutMinutes: e.target.value })}
             />
-            <p id={`${id}-gather-hint`} className="text-xs text-muted-foreground">
+            <p id={`${id}-gather-hint`} className="text-xs text-ui-muted">
               다른 에이전트에게 맡긴 일의 결과를 기다리는 시간(1~1440). 비우면 마감 없음
             </p>
           </div>
@@ -175,7 +175,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             <Label htmlFor={`${id}-all`}>모든 에이전트끼리 허용</Label>
-            <p id={`${id}-all-hint`} className="text-xs text-muted-foreground">
+            <p id={`${id}-all-hint`} className="text-xs text-ui-muted">
               끄면 아래 표에서 고른 쌍만 서로 이어 부릅니다
             </p>
           </div>
@@ -184,7 +184,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
             checked={form.allowAll}
             aria-describedby={`${id}-all-hint`}
             data-dirty={dirty.allowAll || undefined}
-            className="data-dirty:ring-2 data-dirty:ring-primary"
+            className="data-dirty:ring-2 data-dirty:ring-ui-accent"
             disabled={disabled}
             onCheckedChange={(allowAll) => edit({ allowAll })}
           />
@@ -199,7 +199,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
           />
         )}
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
             {error.message}
           </p>
         )}
@@ -280,7 +280,7 @@ function PairGrid({
 }) {
   const id = useId();
   if (agents.length < 2) {
-    return <p className="text-xs text-muted-foreground">에이전트가 둘 이상 있어야 쌍을 고를 수 있습니다.</p>;
+    return <p className="text-xs text-ui-muted">에이전트가 둘 이상 있어야 쌍을 고를 수 있습니다.</p>;
   }
   const has = (from: string, to: string) => form.pairs.some((p) => p.from === from && p.to === to);
   const others = (self: string) => agents.filter((a) => a.id !== self);
@@ -289,16 +289,16 @@ function PairGrid({
   const headButton = "h-auto px-1.5 py-0.5 font-normal whitespace-nowrap";
   return (
     <div className="flex flex-col gap-1">
-      <p id={`${id}-caption`} className="text-xs text-muted-foreground">
+      <p id={`${id}-caption`} className="text-xs text-ui-muted">
         행이 보내는 쪽, 열이 받는 쪽입니다
       </p>
       {/* relative: 폼 안 Radix 체크박스의 숨은 input(absolute)이 이 감싸개 밖을 기준 삼으면 스크롤에 안 갇혀 페이지를 넓힌다 */}
-      <div className="relative max-w-full overflow-x-auto rounded-md border">
+      <div className="relative max-w-full overflow-x-auto rounded-ui border">
         <table aria-label="허용 쌍" aria-describedby={`${id}-caption`} className="border-collapse text-sm">
           <thead>
             <tr>
-              <th scope="col" className="sticky left-0 z-10 bg-background p-1 text-left text-xs font-normal">
-                <span className="text-muted-foreground">보냄 ↓ 받음 →</span>
+              <th scope="col" className="sticky left-0 z-10 bg-ui-bg p-1 text-left text-xs font-normal">
+                <span className="text-ui-muted">보냄 ↓ 받음 →</span>
               </th>
               {agents.map((to) => (
                 <th key={to.id} scope="col" className="p-1 text-center">
@@ -320,7 +320,7 @@ function PairGrid({
           <tbody>
             {agents.map((from) => (
               <tr key={from.id} className="border-t">
-                <th scope="row" className="sticky left-0 z-10 bg-background p-1 text-left">
+                <th scope="row" className="sticky left-0 z-10 bg-ui-bg p-1 text-left">
                   <Button
                     type="button"
                     variant="ghost"
@@ -336,7 +336,7 @@ function PairGrid({
                 {agents.map((to) => (
                   <td key={to.id} className="p-1 text-center">
                     {to.id === from.id ? (
-                      <span aria-hidden="true" className="text-muted-foreground">
+                      <span aria-hidden="true" className="text-ui-muted">
                         —
                       </span>
                     ) : (

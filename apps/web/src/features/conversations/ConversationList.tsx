@@ -44,7 +44,7 @@ function ActivityTime({ iso, covered }: { iso: string; covered: boolean }) {
       dateTime={iso}
       title={FULL.format(d)}
       className={cn(
-        "shrink-0 text-xs text-muted-foreground",
+        "shrink-0 text-xs text-ui-muted",
         covered &&
           "pointer-fine:group-hover/row:opacity-0 pointer-fine:group-has-focus-visible/row:opacity-0 pointer-fine:group-has-data-[state=open]/row:opacity-0",
       )}
@@ -223,21 +223,21 @@ function ListBody({
   });
   if (list.data === undefined) {
     return list.isError ? (
-      <div className="flex flex-col items-start gap-2 px-1.5 text-sm text-muted-foreground">
+      <div className="flex flex-col items-start gap-2 px-1.5 text-sm text-ui-muted">
         세션 목록을 불러오지 못했습니다
         <Button variant="outline" size="xs" onClick={() => void list.refetch()}>
           다시 시도
         </Button>
       </div>
     ) : (
-      <p role="status" className="px-1.5 text-sm text-muted-foreground">
+      <p role="status" className="px-1.5 text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
   }
   if (!grouped && (arranged?.rest ?? list.conversations).length === 0) {
     return (
-      <p className="px-1.5 text-sm text-muted-foreground">
+      <p className="px-1.5 text-sm text-ui-muted">
         {searching
           ? "찾는 세션이 없습니다."
           : status === "open"
@@ -272,7 +272,7 @@ function ListBody({
       ? groupByDate(rows, today).map(({ group, conversations }, i) => (
           // 같은 머리가 두 번 나올 수 있다(`groupByDate`) — 자리 번호를 키에 싣는다
           <div key={`${group}:${i}`} role="group" aria-label={DATE_GROUP_LABEL[group]} className="mb-1">
-            <h3 aria-hidden className="px-1.5 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+            <h3 aria-hidden className="px-1.5 pt-2 pb-1 text-xs font-medium text-ui-muted">
               {DATE_GROUP_LABEL[group]}
             </h3>
             {items(conversations, container)}
@@ -351,7 +351,7 @@ function FoldButton({ conversation, folds }: { conversation: Conversation; folds
         aria-expanded={open}
         aria-label={`「${conversation.title}」의 서브세션 ${conversation.subsessionCount ?? 0}개`}
         onClick={() => folds.toggle(conversation.id)}
-        className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        className="flex size-6 shrink-0 items-center justify-center rounded-ui-sm text-ui-muted hover:bg-ui-hover hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
       >
         {open ? <ChevronDownIcon className="size-3.5" /> : <ChevronRightIcon className="size-3.5" />}
       </button>
@@ -392,9 +392,9 @@ function SubsessionRows({
                 aria-current={current ? "page" : undefined}
                 onClick={onPick}
                 className={cn(
-                  "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                  current && "bg-accent",
-                  c.subsession?.state === "closed" && "text-muted-foreground",
+                  "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-1.5 py-1 text-sm hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
+                  current && "bg-ui-hover",
+                  c.subsession?.state === "closed" && "text-ui-muted",
                 )}
               >
                 {c.subsession && <SubsessionStateDot state={c.subsession.state} />}
@@ -468,7 +468,7 @@ function ConversationItem({
     >
       <div
         data-over={over}
-        className="group/row relative flex items-center gap-0.5 rounded-md data-over:ring-1 data-over:ring-ring"
+        className="group/row relative flex items-center gap-0.5 rounded-ui data-over:ring-1 data-over:ring-ui-focus"
       >
         <div {...handle} className="flex min-w-0 flex-1 touch-manipulation items-center gap-0.5">
           {hasChildren && <FoldButton conversation={conversation} folds={folds} />}
@@ -479,8 +479,8 @@ function ConversationItem({
             data-unread={unread || undefined}
             onClick={onPick}
             className={cn(
-              "flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1.5 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              current && "bg-accent",
+              "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-1.5 py-1.5 text-sm hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
+              current && "bg-ui-hover",
             )}
           >
             <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>
@@ -489,14 +489,14 @@ function ConversationItem({
             {mentions > 0 && (
               <span
                 data-slot="mention-badge"
-                className="shrink-0 rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground"
+                className="shrink-0 rounded-full bg-ui-accent px-1.5 text-[11px] font-semibold text-ui-on-accent"
               >
                 <span aria-hidden>{mentions > 99 ? "99+" : mentions}</span>
                 <span className="sr-only">{`나를 멘션한 글 ${mentions}개`}</span>
               </span>
             )}
             {unread && mentions === 0 && (
-              <span data-slot="unread-dot" className="size-2 shrink-0 rounded-full bg-primary">
+              <span data-slot="unread-dot" className="size-2 shrink-0 rounded-full bg-ui-accent">
                 <span className="sr-only">읽지 않음</span>
               </span>
             )}

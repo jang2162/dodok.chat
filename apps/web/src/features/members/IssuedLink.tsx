@@ -41,7 +41,7 @@ export function IssuedLink({
       {leave.status === "blocked" && (
         <div
           role="alert"
-          className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 p-3 text-sm"
+          className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
         >
           <p className="font-medium">이 페이지를 떠나면 {noun}를 다시 볼 수 없습니다.</p>
           <div className="flex flex-wrap gap-2">

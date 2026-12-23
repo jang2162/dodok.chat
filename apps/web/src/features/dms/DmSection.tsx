@@ -49,9 +49,9 @@ export function DmSection({ onNavigate }: { onNavigate?: () => void }) {
       <div
         ref={zone.ref}
         {...zone.props}
-        className="flex items-center justify-between gap-2 rounded-md pt-2 pr-1 pl-2 data-over:bg-sidebar-accent data-over:ring-1 data-over:ring-sidebar-ring"
+        className="flex items-center justify-between gap-2 rounded-ui pt-2 pr-1 pl-2 data-over:bg-ui-hover data-over:ring-1 data-over:ring-ui-focus"
       >
-        <p className="text-xs font-medium text-muted-foreground">다이렉트 메시지</p>
+        <p className="text-xs font-medium text-ui-muted">다이렉트 메시지</p>
         <NewMessageDialog onNavigate={onNavigate} />
       </div>
       {shown.length > 0 && (
@@ -76,7 +76,7 @@ export function DmSection({ onNavigate }: { onNavigate?: () => void }) {
         </ItemsContext>
       )}
       {failed.length > 0 && (
-        <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-ui-muted">
           <span>DM 목록을 불러오지 못했습니다</span>
           <Button
             variant="ghost"

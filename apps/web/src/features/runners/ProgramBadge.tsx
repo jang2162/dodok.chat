@@ -26,7 +26,7 @@ export function ProgramBadge({
       aria-label={meta.name}
       title={meta.name}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded border font-mono font-semibold text-foreground",
+        "inline-flex shrink-0 items-center justify-center rounded-ui-sm border font-mono font-semibold text-ui-fg",
         size === "sm" ? "h-4 min-w-5 px-0.5 text-[10px]" : "h-6 min-w-7 px-1 text-xs",
         TONE_CLASS[meta.tone],
         className,

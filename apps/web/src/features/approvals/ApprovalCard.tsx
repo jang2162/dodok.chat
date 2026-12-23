@@ -74,9 +74,9 @@ const REASON_NOTE: Partial<Record<ApprovalReason, string>> = {
 };
 
 const LOOK: Record<ApprovalSeverity, { Icon: LucideIcon; label: string; tone: string; bar: string }> = {
-  info: { Icon: InfoIcon, label: "정보", tone: "text-muted-foreground", bar: "bg-border" },
-  warning: { Icon: TriangleAlertIcon, label: "주의", tone: "text-warning", bar: "bg-warning" },
-  critical: { Icon: ShieldAlertIcon, label: "위험", tone: "text-destructive", bar: "bg-destructive" },
+  info: { Icon: InfoIcon, label: "정보", tone: "text-ui-muted", bar: "bg-ui-border" },
+  warning: { Icon: TriangleAlertIcon, label: "주의", tone: "text-ui-warn-text", bar: "bg-ui-warn-text" },
+  critical: { Icon: ShieldAlertIcon, label: "위험", tone: "text-ui-danger-text", bar: "bg-ui-danger-text" },
 };
 
 /**
@@ -86,7 +86,7 @@ const LOOK: Record<ApprovalSeverity, { Icon: LucideIcon; label: string; tone: st
 const TRUNCATED = /\[\+\d+ chars hidden\]|…\(가운데 \d+자 생략\)…|…\(뒤 \d+자 생략\)$/;
 
 function TruncatedNote({ args }: { args: string }) {
-  return TRUNCATED.test(args) ? <p className="mt-1 text-xs text-muted-foreground">잘렸습니다.</p> : null;
+  return TRUNCATED.test(args) ? <p className="mt-1 text-xs text-ui-muted">잘렸습니다.</p> : null;
 }
 
 /**
@@ -207,7 +207,7 @@ export function ApprovalCard({
         // 작성기 위 알림 줄의 「보기」가 초점을 주는 자리(탭 차례에는 안 든다)
         tabIndex={-1}
         aria-label={`승인 요청 — ${approval.title}`}
-        className="relative w-full max-w-[min(100%,40rem)] overflow-hidden rounded-md border bg-background text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="relative w-full max-w-[min(100%,40rem)] overflow-hidden rounded-ui border bg-ui-bg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
       >
         <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", bar)} />
         <div className="space-y-2 py-2.5 pr-3 pl-4">
@@ -220,7 +220,7 @@ export function ApprovalCard({
             />
             <div className="min-w-0 flex-1">
               <p className="font-medium break-words">{approval.title}</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-xs text-ui-muted">
                 {agent.handle ? `@${agent.handle}` : agent.name}
                 {toolLabel ? ` · ${toolLabel}` : ""}
               </p>
@@ -234,7 +234,7 @@ export function ApprovalCard({
               ref={outcomeRef}
               tabIndex={-1}
               data-slot="approval-outcome"
-              className="shrink-0 rounded-xs pt-0.5 text-xs text-muted-foreground tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="shrink-0 rounded-xs pt-0.5 text-xs text-ui-muted tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
             >
               {outcome ?? (expired ? EXPIRED_LABEL : remaining && `${remaining} 남음`)}
             </span>
@@ -248,7 +248,7 @@ export function ApprovalCard({
               <div>
                 {toolSummary && (
                   <>
-                    <code className="block rounded bg-muted px-2 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">
+                    <code className="block rounded-ui-sm bg-ui-sunken px-2 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">
                       {toolSummary}
                     </code>
                     <TruncatedNote args={toolSummary} />
@@ -261,7 +261,7 @@ export function ApprovalCard({
             args && <Arguments args={args} />
           )}
 
-          {answerable && !canDecide && <p className="text-xs text-muted-foreground">{waitingText}</p>}
+          {answerable && !canDecide && <p className="text-xs text-ui-muted">{waitingText}</p>}
           {answerable && canDecide && (
             <div className="flex flex-wrap gap-2">
               {(control ? CONTROL_DECISIONS : (DECISIONS as DecisionChoices))
@@ -288,14 +288,14 @@ export function ApprovalCard({
             카드를 다시 찾아가지 않아도 결말을 듣게 한다(카운트다운 span 은 매초 바뀌어 라이브가 아니다)
           */}
           {(approval.status === "allowed" || approval.status === "denied") && approval.decision && (
-            <p aria-live="polite" className="text-xs text-muted-foreground">
+            <p aria-live="polite" className="text-xs text-ui-muted">
               선택:{" "}
               {(control && CONTROL_DECISION_LABEL[approval.decision]) || DECISION_LABEL[approval.decision]}
               {decider ? ` · @${decider}` : ""}
             </p>
           )}
           {pending && expired && (
-            <p aria-live="polite" className="text-xs text-muted-foreground">
+            <p aria-live="polite" className="text-xs text-ui-muted">
               시간이 지나 답할 수 없습니다.
             </p>
           )}
@@ -310,11 +310,11 @@ function ControlBody({ summary, origin }: { summary?: string; origin?: string })
   return (
     <>
       {summary && (
-        <p className="max-h-48 overflow-auto rounded bg-muted px-2 py-1.5 text-xs break-words whitespace-pre-wrap">
+        <p className="max-h-48 overflow-auto rounded-ui-sm bg-ui-sunken px-2 py-1.5 text-xs break-words whitespace-pre-wrap">
           {summary}
         </p>
       )}
-      {origin && <p className="text-xs break-words whitespace-pre-line text-muted-foreground">{origin}</p>}
+      {origin && <p className="text-xs break-words whitespace-pre-line text-ui-muted">{origin}</p>}
     </>
   );
 }
@@ -340,7 +340,7 @@ function Arguments({
       </Button>
       {open && (
         <>
-          <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted px-2 py-1.5 text-xs whitespace-pre-wrap">
+          <pre className="mt-1 max-h-48 overflow-auto rounded-ui-sm bg-ui-sunken px-2 py-1.5 text-xs whitespace-pre-wrap">
             {args}
           </pre>
           <TruncatedNote args={args} />

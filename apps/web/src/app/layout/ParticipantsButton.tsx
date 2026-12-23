@@ -201,7 +201,7 @@ export function ParticipantsButton({
         <span className="truncate text-sm font-medium">{r.name}</span>
         <span
           id={`${titleId}-${r.key}`}
-          className={cn("truncate text-xs text-muted-foreground", r.responding && "text-primary-ink")}
+          className={cn("truncate text-xs text-ui-muted", r.responding && "text-ui-accent-text")}
         >
           {r.sub}
           {r.invited && " · 초대됨"}
@@ -210,7 +210,7 @@ export function ParticipantsButton({
     </>
   );
   const row = (r: Row) => (
-    <li key={r.key} className="flex min-h-10 items-center gap-2 rounded-sm px-1.5 py-1 hover:bg-accent/50">
+    <li key={r.key} className="flex min-h-10 items-center gap-2 rounded-ui-sm px-1.5 py-1 hover:bg-ui-hover">
       {openProfile ? (
         <button
           type="button"
@@ -218,7 +218,7 @@ export function ParticipantsButton({
           aria-describedby={`${titleId}-${r.key}`}
           onClick={() => later(() => openProfile({ kind: r.kind, id: r.id }), true)}
           className={cn(
-            "flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "flex min-w-0 flex-1 items-center gap-2 rounded-ui-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ui-focus",
             narrow ? "min-h-11" : "min-h-8",
           )}
         >
@@ -302,9 +302,9 @@ export function ParticipantsButton({
     if (rows.length === 0) return null;
     return (
       <section aria-label={label} className="flex flex-col gap-0.5">
-        <h3 className="px-1.5 pt-1 text-xs font-medium text-muted-foreground">{title}</h3>
+        <h3 className="px-1.5 pt-1 text-xs font-medium text-ui-muted">{title}</h3>
         {shown.length === 0 ? (
-          <p className="px-1.5 text-xs text-muted-foreground">맞는 참여자가 없습니다</p>
+          <p className="px-1.5 text-xs text-ui-muted">맞는 참여자가 없습니다</p>
         ) : (
           <ul className="flex flex-col">{shown.map(row)}</ul>
         )}
@@ -355,7 +355,7 @@ export function ParticipantsButton({
       type="button"
       aria-label={label}
       className={cn(
-        "flex shrink-0 items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+        "flex shrink-0 items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 text-xs text-ui-muted outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus",
         narrow && "min-h-11",
       )}
     >
@@ -369,11 +369,11 @@ export function ParticipantsButton({
             handle={r.handle}
             avatarUrl={r.avatarUrl}
             size={24}
-            className="ring-2 ring-background"
+            className="ring-2 ring-ui-bg"
           />
         ))}
       </span>
-      <span className="font-medium tabular-nums text-foreground">{total}</span>
+      <span className="font-medium tabular-nums text-ui-fg">{total}</span>
     </button>
   );
 

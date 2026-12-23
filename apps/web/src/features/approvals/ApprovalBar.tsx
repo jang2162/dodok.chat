@@ -31,13 +31,11 @@ export function ApprovalBar({
   return (
     <div
       data-slot="approval-bar"
-      className="flex items-center gap-2 border-t border-warning/40 bg-warning/10 py-1 pr-2 pl-4 text-sm"
+      className="flex items-center gap-2 border-t border-ui-warn-text/40 bg-ui-warn-soft py-1 pr-2 pl-4 text-sm"
     >
       <Announced text={`${agent.handle ? `@${agent.handle}` : agent.name} 승인 대기${more}`} />
       {/* 1초마다 바뀐다 — 라이브 영역 안이면 스크린 리더가 매초 읽는다 */}
-      {remaining && (
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{remaining} 남음</span>
-      )}
+      {remaining && <span className="shrink-0 text-xs text-ui-muted tabular-nums">{remaining} 남음</span>}
       <Button
         size="sm"
         variant="outline"

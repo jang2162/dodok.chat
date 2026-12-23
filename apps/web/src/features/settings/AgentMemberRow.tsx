@@ -62,7 +62,7 @@ export function AgentMemberRow({
 
   const turnedOff = (switching ?? []).filter((s) => !s.autoRespond).map((s) => `@${handleOf(s.memberId)}`);
   return (
-    <li className="flex flex-col gap-3 rounded-lg border bg-card p-3">
+    <li className="flex flex-col gap-3 rounded-ui-lg border bg-ui-card p-3">
       <div className="flex items-start gap-2">
         {openProfile ? (
           <IconTooltip label={`${agent.name} 프로필`}>
@@ -81,7 +81,7 @@ export function AgentMemberRow({
         <div className={cn("min-w-0 flex-1", !agent.enabled && "opacity-60")}>
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="truncate font-medium">{agent.name}</span>
-            <span className="text-sm text-muted-foreground">
+            <span className="text-sm text-ui-muted">
               {handle}
               {gatewaySuffix(agent)}
             </span>
@@ -92,7 +92,7 @@ export function AgentMemberRow({
       <div className="flex items-center justify-between gap-2">
         <Label htmlFor={`${member.id}-auto`} className="font-normal">
           자동 응답
-          <span className="text-xs text-muted-foreground">멘션 없는 메시지에 답함</span>
+          <span className="text-xs text-ui-muted">멘션 없는 메시지에 답함</span>
         </Label>
         <Switch
           ref={autoRef}
@@ -186,7 +186,7 @@ function OverrideEditor({
           <p
             className={cn(
               "line-clamp-2 min-w-0 text-xs whitespace-pre-wrap",
-              member.promptOverride === undefined && "text-muted-foreground",
+              member.promptOverride === undefined && "text-ui-muted",
             )}
           >
             {member.promptOverride ?? "채널 프롬프트 오버라이드 없음"}
@@ -249,11 +249,11 @@ function OverrideEditor({
         disabled={save.isPending}
         onChange={(e) => setDraft(e.target.value)}
       />
-      <p id={`${id}-count`} className="text-xs text-muted-foreground">
+      <p id={`${id}-count`} className="text-xs text-ui-muted">
         {(PROMPT_MAX - draft.length).toLocaleString("ko-KR")}자 남음
       </p>
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+        <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
           {error}
         </p>
       )}

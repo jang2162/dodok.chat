@@ -69,7 +69,7 @@ export function ClosedNotice({
   return (
     <div
       data-testid="conversation-closed"
-      className="flex flex-wrap items-center justify-center gap-3 border-t bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+      className="flex flex-wrap items-center justify-center gap-3 border-t bg-ui-sunken/40 px-4 py-3 text-sm text-ui-muted"
     >
       <p ref={ref} tabIndex={-1} className="outline-none">
         {CONVERSATION_CLOSED_TEXT}
@@ -104,7 +104,7 @@ export function CannotCreateNotice() {
   return (
     <div
       data-testid="conversation-cannot-create"
-      className="flex flex-wrap items-center justify-center gap-3 border-t bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+      className="flex flex-wrap items-center justify-center gap-3 border-t bg-ui-sunken/40 px-4 py-3 text-sm text-ui-muted"
     >
       <p>이 채널은 세션 관리자만 새 세션을 만들 수 있습니다.</p>
     </div>

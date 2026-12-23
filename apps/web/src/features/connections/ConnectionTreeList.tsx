@@ -24,12 +24,12 @@ import {
 } from "./tree";
 
 const ROW =
-  "flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2 py-1 text-sm outline-none hover:not-aria-[current=page]:bg-accent focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-accent aria-[current=page]:font-medium";
+  "flex min-h-9 min-w-0 items-center gap-2 rounded-ui px-2 py-1 text-sm outline-none hover:not-aria-[current=page]:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus aria-[current=page]:bg-ui-hover aria-[current=page]:font-medium";
 
 const DOT: Record<StateTone, string> = {
-  success: "bg-success",
-  warning: "bg-warning",
-  muted: "bg-muted-foreground",
+  success: "bg-ui-success-text",
+  warning: "bg-ui-warn-text",
+  muted: "bg-ui-muted",
 };
 
 /** 상태 점 + 글 — 상태를 색만으로 전하지 않는다(연결 재설계 스펙 반목표). 강조색은 쓰지 않는다 */
@@ -43,9 +43,7 @@ export function StatusDot({
   className?: string;
 }) {
   return (
-    <span
-      className={cn("inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground", className)}
-    >
+    <span className={cn("inline-flex shrink-0 items-center gap-1.5 text-xs text-ui-muted", className)}>
       <span aria-hidden data-state={tone} className={cn("size-2 rounded-full", DOT[tone])} />
       {label}
     </span>
@@ -87,10 +85,10 @@ export function ConnectionTreeList({
       {empty &&
         (searching ? (
           tree.archived.length === 0 && (
-            <p className="px-2 text-sm text-muted-foreground">찾는 연결·에이전트가 없습니다</p>
+            <p className="px-2 text-sm text-ui-muted">찾는 연결·에이전트가 없습니다</p>
           )
         ) : (
-          <p className="px-2 text-sm text-muted-foreground">아직 연결이 없습니다.</p>
+          <p className="px-2 text-sm text-ui-muted">아직 연결이 없습니다.</p>
         ))}
       {grouped && <Group title="내 연결" connections={tree.mine} {...nodeProps} />}
       {(tree.others.length > 0 || !grouped) && (
@@ -130,7 +128,7 @@ type NodeProps = {
 
 function GroupHeading({ id, children }: { id?: string; children: React.ReactNode }) {
   return (
-    <h2 id={id} className="px-2 text-[11px] font-semibold tracking-wide text-muted-foreground">
+    <h2 id={id} className="px-2 text-[11px] font-semibold tracking-wide text-ui-muted">
       {children}
     </h2>
   );
@@ -160,7 +158,7 @@ function Group({
   if (!title) return kinds;
   return (
     <section aria-label={title} className="flex flex-col gap-2">
-      <h2 className="px-2 text-xs font-medium text-foreground">{title}</h2>
+      <h2 className="px-2 text-xs font-medium text-ui-fg">{title}</h2>
       {kinds}
     </section>
   );
@@ -272,11 +270,11 @@ function ConnectionNode({
   const Icon = node.kind === "gateway" ? ServerIcon : LaptopIcon;
   const inner = (
     <>
-      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <Icon aria-hidden className="size-4 shrink-0 text-ui-muted" />
       <span className="min-w-0 truncate font-medium">{name}</span>
       <span className="sr-only">{node.kind === "gateway" ? "Gateway" : "러너"}</span>
       <span className="ml-auto flex shrink-0 items-center gap-2">
-        {hasChildren && !expanded && <span className="text-xs text-muted-foreground">{summaryOf(node)}</span>}
+        {hasChildren && !expanded && <span className="text-xs text-ui-muted">{summaryOf(node)}</span>}
         {node.state !== null && <StatusDot tone={stateTone(node.state)} label={node.state} />}
       </span>
     </>
@@ -311,7 +309,7 @@ function ConnectionNode({
               aria-expanded={expanded}
               aria-label={`${name} ${expanded ? "접기" : "펼치기"}`}
               onClick={() => toggle(key)}
-              className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex size-6 shrink-0 items-center justify-center rounded-ui-sm text-ui-muted outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
             >
               <ChevronRightIcon
                 aria-hidden
@@ -352,7 +350,7 @@ function ConnectionNode({
 function BotsNode({ bots, onNavigate }: { bots: TreeAgent[]; onNavigate: () => void }) {
   return (
     <section aria-label="봇">
-      <p className="flex min-h-9 items-center gap-2 px-2 py-1 text-sm text-muted-foreground">
+      <p className="flex min-h-9 items-center gap-2 px-2 py-1 text-sm text-ui-muted">
         <BotIcon aria-hidden className="size-4 shrink-0 opacity-70" />
         <span>봇</span>
       </p>
@@ -376,7 +374,7 @@ function ProjectNode({ project, onNavigate }: { project: TreeProject; onNavigate
         onClick={onNavigate}
         className={ROW}
       >
-        <FolderIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <FolderIcon aria-hidden className="size-4 shrink-0 text-ui-muted" />
         <span className="min-w-0 truncate">{project.label}</span>
       </Link>
       {(project.agents.length > 0 || project.worktrees.length > 0) && (
@@ -414,7 +412,7 @@ function AgentLink({
       to="/settings/connection/agent/$agentId"
       params={{ agentId: agent.id }}
       onClick={onNavigate}
-      className={cn(ROW, !agent.enabled && "text-muted-foreground")}
+      className={cn(ROW, !agent.enabled && "text-ui-muted")}
     >
       <IdentityAvatar
         kind="agent"
@@ -426,9 +424,9 @@ function AgentLink({
         className={cn("size-5", !agent.enabled && "opacity-60")}
       />
       <span className="min-w-0 truncate">{agent.name}</span>
-      <span className="shrink-0 text-xs text-muted-foreground">@{agent.handle}</span>
+      <span className="shrink-0 text-xs text-ui-muted">@{agent.handle}</span>
       {!agent.enabled && <span className="shrink-0 text-xs">(꺼짐)</span>}
-      {reason && <span className="min-w-0 truncate text-xs text-destructive">— {reason}</span>}
+      {reason && <span className="min-w-0 truncate text-xs text-ui-danger-text">— {reason}</span>}
       {agent.provider === "runner" && agent.program && (
         <ProgramBadge program={agent.program} className="ml-auto" />
       )}
@@ -495,7 +493,7 @@ function ArchivedGroup({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-8 items-center gap-1 rounded-ui px-2 text-xs font-medium text-ui-muted outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
         >
           <ChevronRightIcon
             aria-hidden

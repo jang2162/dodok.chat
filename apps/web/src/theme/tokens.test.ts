@@ -8,28 +8,36 @@ const read = (path: string) => readFileSync(resolve(REPO, path), "utf8");
 type Rgb = readonly [number, number, number];
 type Theme = "light" | "dark";
 
-/** `:root` 선언 — 첫 블록이 라이트, `prefers-color-scheme: dark` 안의 것이 다크(라이트 위에 덮는다) */
+const pick = (text: string) =>
+  [...text.matchAll(/^\s*--([\w-]+):\s*([^;]+);/gm)].map((m) => [m[1], m[2]] as [string, string]);
+
+/** 첫 블록이 라이트, `prefers-color-scheme: dark` 안의 것이 다크(라이트 위에 덮는다) */
 function tokens(css: string): Record<Theme, Map<string, string>> {
   const at = css.indexOf("@media (prefers-color-scheme: dark)");
-  const pick = (text: string) =>
-    [...text.matchAll(/^\s*--([\w-]+):\s*([^;]+);/gm)].map((m) => [m[1], m[2]] as [string, string]);
   const light = pick(css.slice(css.indexOf(":root"), at));
   return { light: new Map(light), dark: new Map([...light, ...pick(css.slice(at))]) };
 }
 
-const web = tokens(read("apps/web/src/theme/tokens.css"));
+const brand = tokens(read("apps/web/src/theme/brand.css"));
+const own = tokens(read("apps/web/src/theme/tokens.css"));
+/** `develma-ui theme` 이 만든 색(`--ui-*`)과 앱만의 색 */
+const web = {
+  light: new Map([...brand.light, ...own.light]),
+  dark: new Map([...brand.dark, ...own.dark]),
+} satisfies Record<Theme, Map<string, string>>;
 
 function value(map: Map<string, string>, name: string): string {
   const raw = map.get(name);
   if (raw === undefined) throw new Error(`--${name} 이 없다`);
-  const ref = /^var\(--([\w-]+)\)$/.exec(raw)?.[1];
-  return ref ? value(map, ref) : raw;
+  return raw;
 }
 
 const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const toGamma = (c: number) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
 
 function rgb(oklch: string): Rgb {
+  if (/^#[\da-f]{6}$/.test(oklch))
+    return [1, 3, 5].map((i) => Number.parseInt(oklch.slice(i, i + 2), 16) / 255) as unknown as Rgb;
   const m = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(oklch);
   if (!m) throw new Error(`oklch 값이 아니다: ${oklch}`);
   const [L, C, h] = [Number(m[1]), Number(m[2]), (Number(m[3]) * Math.PI) / 180];
@@ -72,34 +80,39 @@ function color(theme: Theme, spec: string): Rgb {
   return c.map((x, i) => x * alpha + (base[i] as number) * (1 - alpha)) as unknown as Rgb;
 }
 
-/** 글자 4.5:1 — [글자, 바탕들] */
+/**
+ * 앱이 직접 그리는 자리의 짝만 잰다 — 부품 안의 짝은 `develma-ui theme` 이 맞춘다. 글자 4.5:1 — [글자, 바탕들]
+ */
 const TEXT: [string, string[]][] = [
-  ["foreground", ["background", "card", "sidebar", "accent", "highlight/70@card", "highlight/35@background"]],
-  ["muted-foreground", ["background", "card", "sidebar", "accent", "secondary"]],
-  ["primary-foreground", ["primary"]],
-  ["destructive-foreground", ["destructive"]],
   [
-    "primary-ink",
+    "ui-fg",
     [
-      "background",
-      "card",
-      "sidebar",
-      "accent",
-      "highlight/35@background",
-      "primary/12@background",
-      "primary/12@card",
+      "ui-bg",
+      "ui-card",
+      "ui-sunken",
+      "ui-track",
+      "ui-accent-soft",
+      "highlight/70@ui-card",
+      "highlight/35@ui-bg",
     ],
   ],
-  ["destructive", ["background", "card", "accent", "destructive/12@background", "destructive/12@card"]],
-  ["warning-foreground", ["background", "card", "warning/20@background", "warning/20@card"]],
+  ["ui-muted", ["ui-bg", "ui-card", "ui-sunken"]],
+  ["ui-accent-text", ["ui-bg", "ui-card", "ui-sunken", "ui-accent-soft", "highlight/35@ui-bg"]],
+  ["ui-danger-text", ["ui-bg", "ui-card", "ui-sunken", "ui-danger-soft"]],
+  ["ui-warn-text", ["ui-bg", "ui-card", "ui-warn-soft"]],
+  ["ui-success-text", ["ui-bg", "ui-card", "ui-success-soft"]],
 ];
-/** 아이콘·테두리·초점 고리 3:1 */
+/** 아이콘·점·테두리·초점 고리 3:1 */
 const GRAPHIC: [string, string[]][] = [
-  ["primary", ["background", "card", "sidebar"]],
-  ["ring", ["background", "card", "sidebar", "accent"]],
-  ["input", ["background", "card"]],
-  ["success", ["background", "card", "sidebar"]],
-  ["warning", ["background", "card", "sidebar"]],
+  ["ui-accent", ["ui-bg", "ui-card", "ui-sunken"]],
+  ["ui-focus", ["ui-bg", "ui-card", "ui-sunken"]],
+  ["ui-control", ["ui-bg", "ui-card"]],
+  ["ui-success-text", ["ui-sunken"]],
+  ["ui-warn-text", ["ui-sunken"]],
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((n): [string, string[]] => [
+    `agent-${n}`,
+    ["ui-bg", "ui-card", "ui-sunken"],
+  ]),
 ];
 
 describe.each(["light", "dark"] as const)("토큰 대비 — %s", (theme) => {
@@ -112,15 +125,11 @@ describe.each(["light", "dark"] as const)("토큰 대비 — %s", (theme) => {
   it.each(pairs(GRAPHIC))("그림 %s / %s ≥ 3", (fg, bg) => {
     expect(contrast(color(theme, fg), color(theme, bg))).toBeGreaterThanOrEqual(3);
   });
-
-  it.each(["primary-hover", "primary-active"])("주 버튼 %s 위의 글자 ≥ 4.5", (bg) => {
-    expect(contrast(color(theme, "primary-foreground"), color(theme, bg))).toBeGreaterThanOrEqual(4.5);
-  });
 });
 
 it("강조색은 로고 색이다", () => {
-  expect(read("assets/logo/app-icon.svg")).toContain(hex(color("light", "primary")).toUpperCase());
-  expect(read("assets/logo/app-icon.svg")).toContain(hex(color("dark", "primary")).toUpperCase());
+  expect(read("assets/logo/app-icon.svg")).toContain(hex(color("light", "ui-accent")).toUpperCase());
+  expect(read("assets/logo/app-icon.svg")).toContain(hex(color("dark", "ui-accent")).toUpperCase());
 });
 
 it("데스크톱 앱 화면의 토큰은 웹과 같다", () => {
@@ -128,14 +137,14 @@ it("데스크톱 앱 화면의 토큰은 웹과 같다", () => {
   expect(desktop.light.size).toBeGreaterThan(0);
   for (const theme of ["light", "dark"] as const)
     for (const name of desktop[theme].keys())
-      expect([theme, name, value(desktop[theme], name)]).toEqual([theme, name, value(web[theme], name)]);
+      expect([theme, name, value(desktop[theme], name)]).toEqual([theme, name, value(brand[theme], name)]);
 });
 
 it("theme-color 는 배경 토큰이다", () => {
   const meta = [...read("apps/web/index.html").matchAll(/name="theme-color" content="(#\w+)"/g)].map(
     (m) => m[1],
   );
-  expect(meta).toEqual([hex(color("light", "background")), hex(color("dark", "background"))]);
+  expect(meta).toEqual([hex(color("light", "ui-bg")), hex(color("dark", "ui-bg"))]);
   const manifest = [...read("apps/web/vite.config.ts").matchAll(/(?:theme|background)_color: "(#\w+)"/g)].map(
     (m) => m[1],
   );

@@ -15,7 +15,7 @@ export function Notice({
   retrying?: boolean;
 }) {
   return (
-    <div role="status" className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
+    <div role="status" className="flex flex-col items-start gap-2 p-4 text-sm text-ui-muted">
       <p>{children}</p>
       {onRetry && (
         <Button variant="outline" size="sm" disabled={retrying} onClick={onRetry}>

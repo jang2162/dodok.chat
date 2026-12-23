@@ -63,7 +63,7 @@ export function SessionRowMenu({
             variant="ghost"
             size="icon-xs"
             aria-label={`${title} 메뉴`}
-            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:static pointer-coarse:size-11 pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
+            className="absolute top-1/2 right-1 -translate-y-1/2 text-ui-muted opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:static pointer-coarse:size-11 pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
           >
             <MoreHorizontalIcon />
           </Button>

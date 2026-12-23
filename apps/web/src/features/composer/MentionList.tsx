@@ -98,7 +98,7 @@ export function MentionList({
 
   if (items.length === 0 && checked.size === 0) return null;
   return (
-    <div className="z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+    <div className="z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-ui border bg-ui-popover p-1 text-ui-fg shadow-md">
       <div
         id={listboxId}
         role="listbox"
@@ -122,7 +122,7 @@ export function MentionList({
               onClick={() => (multi ? toggle(c) : pickOne(c))}
               className={cn(
                 CANDIDATE_ROW_CLASS,
-                i === index && "bg-accent text-accent-foreground",
+                i === index && "bg-ui-hover text-ui-fg",
                 has && "cursor-default opacity-60",
                 !c.enabled && "opacity-50",
               )}

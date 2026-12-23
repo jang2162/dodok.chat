@@ -46,10 +46,10 @@ export function RunnerRestart({ runner }: { runner: RunnerSummary }) {
           <RotateCwIcon />
           {start.isPending ? "다시 시작하는 중…" : "다시 시작"}
         </Button>
-        {unsupported && <span className="text-muted-foreground">{RESTART_UNSUPPORTED_TEXT}</span>}
+        {unsupported && <span className="text-ui-muted">{RESTART_UNSUPPORTED_TEXT}</span>}
       </p>
       {start.isError && (
-        <p role="alert" className="font-medium text-destructive">
+        <p role="alert" className="font-medium text-ui-danger-text">
           {restartError(start.error)}
         </p>
       )}

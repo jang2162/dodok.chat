@@ -9,8 +9,8 @@ type Tone = "ok" | "warn" | "down" | "unknown";
 export type DotState = { label: string; tone: Tone; hint: string; lines?: string[] };
 
 /** 초록·회색은 점, 노랑·빨강은 경고 삼각형 — 색만으로 구분하지 않게 모양도 다르다(UI 점검 스펙 U1) */
-const DOT_TONE = { ok: "bg-success", unknown: "bg-muted-foreground/40" } as const;
-const ICON_TONE = { warn: "text-warning", down: "text-destructive" } as const;
+const DOT_TONE = { ok: "bg-ui-success-text", unknown: "bg-ui-muted/40" } as const;
+const ICON_TONE = { warn: "text-ui-warn-text", down: "text-ui-danger-text" } as const;
 
 const GATEWAY_HINT = "에이전트를 실행하는 OpenClaw Gateway";
 const BRIDGE_HINT = "Gateway 안에서 에이전트 답을 서버로 보내는 dodok 플러그인";
@@ -110,7 +110,7 @@ export function ConnectionDots() {
         <button
           type="button"
           aria-label={`${text} — Gateway: ${gateway.label}, 플러그인: ${bridge.label}`}
-          className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-sidebar-foreground/80 outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-ui px-1.5 py-1 text-xs text-ui-fg/80 outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
         >
           {tone === "ok" || tone === "unknown" ? (
             <span

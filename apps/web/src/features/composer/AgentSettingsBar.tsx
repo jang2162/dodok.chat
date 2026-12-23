@@ -143,7 +143,7 @@ export function AgentSettingsBar({
     return (
       <div
         ref={single}
-        className="flex min-w-0 flex-1 text-xs text-muted-foreground"
+        className="flex min-w-0 flex-1 text-xs text-ui-muted"
         data-testid="agent-settings-bar"
       >
         <SettingsLine
@@ -166,7 +166,7 @@ export function AgentSettingsBar({
   );
   return (
     <div
-      className={cn("flex min-w-0 text-xs text-muted-foreground", folded ? "shrink-0" : "flex-1")}
+      className={cn("flex min-w-0 text-xs text-ui-muted", folded ? "shrink-0" : "flex-1")}
       data-testid="agent-settings-bar"
     >
       <AgentPills
@@ -250,7 +250,7 @@ function SettingsLine({
     />
   );
   const alert = error && (
-    <span role="alert" className="text-destructive">
+    <span role="alert" className="text-ui-danger-text">
       {error}
     </span>
   );
@@ -261,8 +261,8 @@ function SettingsLine({
         style={{ backgroundColor: agentColorVar(agent.handle) }}
         aria-hidden
       />
-      <span className="max-w-32 truncate font-medium text-foreground">@{agent.handle}</span>
-      {invited && <span className="rounded-sm bg-muted px-1 text-xs">초대됨</span>}
+      <span className="max-w-32 truncate font-medium text-ui-fg">@{agent.handle}</span>
+      {invited && <span className="rounded-ui-sm bg-ui-sunken px-1 text-xs">초대됨</span>}
     </>
   );
   if (inToolbar)
@@ -272,7 +272,7 @@ function SettingsLine({
         className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5"
         data-testid={`agent-settings-${agent.handle}`}
       >
-        <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-2xl bg-muted/60 py-0.5 pr-0.5 pl-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 rounded-2xl bg-ui-sunken/60 py-0.5 pr-0.5 pl-2">
           {name}
           {chips}
           {alert}

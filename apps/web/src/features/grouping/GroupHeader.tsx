@@ -59,7 +59,7 @@ export function GroupHeader({
     <div
       ref={dnd.headerRef}
       {...dnd.headerProps}
-      className="group/section flex touch-manipulation items-center gap-1 rounded-md pt-2 pr-1 pl-1 data-over:bg-sidebar-accent data-over:ring-1 data-over:ring-sidebar-ring"
+      className="group/section flex touch-manipulation items-center gap-1 rounded-ui pt-2 pr-1 pl-1 data-over:bg-ui-hover data-over:ring-1 data-over:ring-ui-focus"
     >
       <button
         ref={dnd.handleRef}
@@ -73,21 +73,15 @@ export function GroupHeader({
           if (e.code === "Space") e.preventDefault();
         }}
         className={cn(
-          "flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 text-left text-xs font-medium text-muted-foreground outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+          "flex min-w-0 flex-1 items-center gap-1 rounded-ui px-1 py-0.5 text-left text-xs font-medium text-ui-muted outline-none hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus",
           roomy && "pointer-coarse:min-h-11",
         )}
       >
         <Chevron className="size-3.5 shrink-0" aria-hidden />
-        <span className={cn("truncate", showDot && "font-semibold text-sidebar-foreground")}>
-          {group.name}
-        </span>
+        <span className={cn("truncate", showDot && "font-semibold text-ui-fg")}>{group.name}</span>
         {showDot && (
           <>
-            <span
-              data-section-unread
-              aria-hidden
-              className="size-1.5 shrink-0 rounded-full bg-sidebar-foreground"
-            />
+            <span data-section-unread aria-hidden className="size-1.5 shrink-0 rounded-full bg-ui-fg" />
             <span className="sr-only"> (안 읽음)</span>
           </>
         )}
@@ -99,7 +93,7 @@ export function GroupHeader({
             size="icon-xs"
             aria-label={`${group.name} ${noun} 메뉴`}
             className={cn(
-              "text-muted-foreground opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
+              "text-ui-muted opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
               roomy && "pointer-coarse:size-11",
             )}
           >

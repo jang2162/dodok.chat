@@ -37,7 +37,7 @@ function SettingsBody({ channelId }: { channelId: string }) {
 
   if (!channel.data || channel.isPlaceholderData) {
     return (
-      <p role="status" className="p-4 text-sm text-muted-foreground">
+      <p role="status" className="p-4 text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
@@ -83,7 +83,7 @@ function ArchivedSettings() {
     if (active === null || active === document.body) ref.current?.focus();
   }, []);
   return (
-    <div data-testid="channel-settings-archived" className="px-4 py-5 text-sm text-muted-foreground">
+    <div data-testid="channel-settings-archived" className="px-4 py-5 text-sm text-ui-muted">
       <p ref={ref} tabIndex={-1} className="outline-none">
         보관된 채널입니다.
       </p>

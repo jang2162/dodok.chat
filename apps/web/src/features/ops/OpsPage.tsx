@@ -20,13 +20,13 @@ function ManagerContent() {
         </>
       ) : status.isError ? (
         <div className="flex flex-col items-start gap-3">
-          <p className="text-sm text-muted-foreground">운영 상태를 불러오지 못했습니다</p>
+          <p className="text-sm text-ui-muted">운영 상태를 불러오지 못했습니다</p>
           <Button variant="outline" size="sm" onClick={() => void status.refetch()}>
             다시 시도
           </Button>
         </div>
       ) : (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-ui-muted">
           불러오는 중…
         </p>
       )}
@@ -55,9 +55,7 @@ export function OpsPage() {
       {manager ? (
         <ManagerContent />
       ) : (
-        <p className="text-sm text-muted-foreground">
-          권한이 없습니다 — 운영 화면은 관리자만 볼 수 있습니다.
-        </p>
+        <p className="text-sm text-ui-muted">권한이 없습니다 — 운영 화면은 관리자만 볼 수 있습니다.</p>
       )}
     </section>
   );

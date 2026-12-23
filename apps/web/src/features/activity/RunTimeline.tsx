@@ -96,7 +96,7 @@ export function RunTimeline({
         <ol
           aria-label="활동 기록"
           // 세로 선 — 상태 원(px-3 + 원 반지름 10px)의 가운데를 지난다. 원이 바탕을 칠해 선은 원 뒤로 지나간다
-          className="relative py-1 text-sm before:absolute before:inset-y-3 before:left-[22px] before:w-px before:bg-border"
+          className="relative py-1 text-sm before:absolute before:inset-y-3 before:left-[22px] before:w-px before:bg-ui-border"
         >
           {joined.map((row) => (
             <li key={row.key}>
@@ -162,7 +162,7 @@ const Row = memo(function Row({
 
 function StepLine({ row }: { row: StepRow }) {
   return (
-    <p className="flex items-center gap-2 px-3 py-1.5 text-muted-foreground">
+    <p className="flex items-center gap-2 px-3 py-1.5 text-ui-muted">
       <RowMarker>
         <LayersIcon className="size-3 shrink-0" aria-hidden />
       </RowMarker>
@@ -210,7 +210,7 @@ const SubagentLine = memo(function SubagentLine({
     <>
       <span className="max-w-full shrink-0 truncate font-medium">{name}</span>
       {row.description !== undefined && row.description !== row.name && (
-        <span title={row.description} className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+        <span title={row.description} className="min-w-0 flex-1 truncate text-xs text-ui-muted">
           {row.description}
         </span>
       )}
@@ -220,7 +220,7 @@ const SubagentLine = memo(function SubagentLine({
     <div data-slot="subagent-row" data-status={status} className="flex flex-col gap-1 px-3 py-1.5">
       <div className="flex items-center gap-2">
         <RowMarker>
-          <BotIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden />
+          <BotIcon className="size-3 shrink-0 text-ui-muted" aria-hidden />
         </RowMarker>
         {tool || hasActivity ? (
           <button
@@ -230,15 +230,15 @@ const SubagentLine = memo(function SubagentLine({
             aria-label={`${name} 자세히`}
             onClick={() => setOpen((v) => !v)}
             className={cn(
-              "flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-accent",
-              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              "flex min-w-0 flex-1 items-center gap-2 rounded-ui-sm px-1 py-0.5 text-left hover:bg-ui-hover",
+              "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
             )}
           >
             {line}
             <ChevronRightIcon
               aria-hidden
               className={cn(
-                "ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+                "ml-auto size-3.5 shrink-0 text-ui-muted transition-transform motion-reduce:transition-none",
                 open && "rotate-90",
               )}
             />
@@ -246,17 +246,17 @@ const SubagentLine = memo(function SubagentLine({
         ) : (
           <span className="flex min-w-0 flex-1 items-center gap-2 px-1 py-0.5">{line}</span>
         )}
-        <span className="shrink-0 text-xs text-muted-foreground">{SUBAGENT_STATUS_LABEL[status]}</span>
+        <span className="shrink-0 text-xs text-ui-muted">{SUBAGENT_STATUS_LABEL[status]}</span>
       </div>
       {status === "failed" && row.message && (
-        <p className="ml-7 px-1 text-xs break-words text-destructive">{row.message}</p>
+        <p className="ml-7 px-1 text-xs break-words text-ui-danger-text">{row.message}</p>
       )}
       {open && (
         <div id={bodyId} className="ml-7 flex flex-col border-l border-dashed">
           <SubagentLink
             runId={runId}
             subagentRunId={subagentRunId}
-            className="self-start px-4 py-1 text-xs text-muted-foreground underline underline-offset-2"
+            className="self-start px-4 py-1 text-xs text-ui-muted underline underline-offset-2"
           >
             패널로 열기
           </SubagentLink>
@@ -299,30 +299,26 @@ function ApprovalLine({ row, tool }: { row: ApprovalRow; tool: string | undefine
       data-approval-id={row.approvalId}
       className="flex items-start gap-2 px-3 py-1.5"
     >
-      <RowMarker className={outcome === undefined ? "border-warning" : undefined}>
+      <RowMarker className={outcome === undefined ? "border-ui-warn-text" : undefined}>
         <ShieldCheckIcon
-          className={cn("size-3 shrink-0", outcome === undefined ? "text-warning" : "text-muted-foreground")}
+          className={cn("size-3 shrink-0", outcome === undefined ? "text-ui-warn-text" : "text-ui-muted")}
           aria-hidden
         />
       </RowMarker>
       <span className="min-w-0 flex-1 px-1 pt-0.5">
         <span className="font-medium">{row.title}</span>
-        {tool && <span className="block text-xs text-muted-foreground">{tool}</span>}
-        {outcome === undefined && (
-          <span className="block text-xs text-foreground">{APPROVAL_PENDING_HINT}</span>
-        )}
+        {tool && <span className="block text-xs text-ui-muted">{tool}</span>}
+        {outcome === undefined && <span className="block text-xs text-ui-fg">{APPROVAL_PENDING_HINT}</span>}
       </span>
-      {outcome !== undefined && (
-        <span className="shrink-0 pt-0.5 text-xs text-muted-foreground">{outcome}</span>
-      )}
+      {outcome !== undefined && <span className="shrink-0 pt-0.5 text-xs text-ui-muted">{outcome}</span>}
     </p>
   );
 }
 
 function ErrorLine({ row }: { row: ErrorRow }) {
   return (
-    <p className="flex items-start gap-2 px-3 py-1.5 text-destructive">
-      <RowMarker className="border-destructive/50">
+    <p className="flex items-start gap-2 px-3 py-1.5 text-ui-danger-text">
+      <RowMarker className="border-ui-danger-text/50">
         <TriangleAlertIcon className="size-3 shrink-0" aria-hidden />
       </RowMarker>
       <span className="min-w-0 flex-1 px-1 pt-0.5 break-words">{row.message}</span>

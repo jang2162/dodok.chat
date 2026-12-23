@@ -191,9 +191,9 @@ export function AuthorLine({
       {author.isAgent && (
         <Badge
           variant="outline"
-          className="gap-0.5 self-center border-transparent px-1.5 py-0 text-xs text-foreground [&>svg]:size-[13px]"
+          className="gap-0.5 self-center border-transparent px-1.5 py-0 text-xs text-ui-fg [&>svg]:size-[13px]"
           style={{
-            backgroundColor: `color-mix(in oklch, ${author.colorVar ?? "var(--muted-foreground)"} 18%, transparent)`,
+            backgroundColor: `color-mix(in oklch, ${author.colorVar ?? "var(--ui-muted)"} 18%, transparent)`,
           }}
         >
           <BotIcon aria-hidden />
@@ -201,16 +201,16 @@ export function AuthorLine({
         </Badge>
       )}
       {author.archived && (
-        <Badge variant="secondary" className="px-1.5 py-0 text-xs text-muted-foreground">
+        <Badge variant="secondary" className="px-1.5 py-0 text-xs text-ui-muted">
           삭제됨
         </Badge>
       )}
       {author.deactivated && (
-        <Badge variant="secondary" className="px-1.5 py-0 text-xs text-muted-foreground">
+        <Badge variant="secondary" className="px-1.5 py-0 text-xs text-ui-muted">
           비활성
         </Badge>
       )}
-      <span className="text-xs text-muted-foreground">{children}</span>
+      <span className="text-xs text-ui-muted">{children}</span>
     </div>
   );
 }
@@ -247,7 +247,7 @@ function AlsoInChannelLink({ message, rootId }: { message: Message; rootId: stri
       search={search}
       onClick={noteOpener}
       data-slot="also-in-channel-link"
-      className="flex max-w-full min-w-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="flex max-w-full min-w-0 items-center gap-1 text-xs text-ui-muted hover:text-ui-fg hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
     >
       <CornerDownRightIcon aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate">
@@ -309,7 +309,7 @@ function MessageMenu({
               aria-label="더보기"
               data-slot="message-menu"
               className={cn(
-                "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
+                "absolute top-1 inline-flex size-7 items-center justify-center rounded-ui border bg-ui-bg text-ui-muted opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ui-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
                 className,
               )}
             >
@@ -437,7 +437,7 @@ export function MessageItem({
   );
   return (
     <article
-      className="group relative flex gap-3 px-4 py-0.5 hover:bg-accent/40"
+      className="group relative flex gap-3 px-4 py-0.5 hover:bg-ui-hover"
       data-head={head || undefined}
     >
       <div className="flex w-9 shrink-0 justify-end">
@@ -449,7 +449,7 @@ export function MessageItem({
           <MessageTime
             iso={message.createdAt}
             short
-            className="pt-1 text-xs whitespace-nowrap tabular-nums text-muted-foreground opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+            className="pt-1 text-xs whitespace-nowrap tabular-nums text-ui-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
           />
         )}
       </div>
@@ -483,10 +483,10 @@ export function MessageItem({
           </AuthorLine>
         )}
         {!head && inThread && message.alsoInChannel && (
-          <span className="text-xs text-muted-foreground">채널에도 보냄</span>
+          <span className="text-xs text-ui-muted">채널에도 보냄</span>
         )}
         {deleted ? (
-          <p className="text-sm text-muted-foreground italic">{DELETED_MESSAGE_TEXT}</p>
+          <p className="text-sm text-ui-muted italic">{DELETED_MESSAGE_TEXT}</p>
         ) : (
           <>
             {/* 에이전트 답의 활동(스펙 「모양」) — 요약 줄만, 이벤트는 펼칠 때 */}
@@ -502,7 +502,7 @@ export function MessageItem({
                     <MessageBody bodyMd={message.bodyMd} />
                   </SubsessionAnchor>
                 )}
-                {message.editedAt && <span className="text-xs text-muted-foreground">(수정됨)</span>}
+                {message.editedAt && <span className="text-xs text-ui-muted">(수정됨)</span>}
               </>
             )}
             {/* 위임 글(에이전트 글이 다른 에이전트를 부름)의 모아 받기 상태 — 위임자는 이 글의 작성자 */}

@@ -25,7 +25,7 @@ export const RUNNER_TOKEN_COMMAND = "dodok-runner token";
 function Field({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap gap-x-2 text-sm">
-      <dt className="text-muted-foreground">{name}</dt>
+      <dt className="text-ui-muted">{name}</dt>
       <dd className="min-w-0 break-all">{children}</dd>
     </div>
   );
@@ -50,7 +50,7 @@ function SameBuildInstall({ file }: { file: SetupStatus["runners"]["runnerFile"]
   const download = useDownloadRunner();
   const fileName = file.available ? `dodok-claude-runner-${file.sha256.slice(0, 12)}.tgz` : "";
   return (
-    <details aria-label="서버와 같은 빌드로 설치" className="rounded-md border px-3 py-2">
+    <details aria-label="서버와 같은 빌드로 설치" className="rounded-ui border px-3 py-2">
       <summary className="cursor-pointer select-none">서버와 같은 빌드로 설치</summary>
       <div className="mt-2 flex flex-col gap-1.5">
         {file.available ? (
@@ -74,7 +74,7 @@ function SameBuildInstall({ file }: { file: SetupStatus["runners"]["runnerFile"]
             </dl>
             <div aria-live="polite">
               {download.isError && (
-                <p role="alert" className="text-sm text-destructive">
+                <p role="alert" className="text-sm text-ui-danger-text">
                   {downloadError(download.error)}
                 </p>
               )}
@@ -83,7 +83,7 @@ function SameBuildInstall({ file }: { file: SetupStatus["runners"]["runnerFile"]
           </>
         ) : (
           <>
-            <p className="text-muted-foreground">
+            <p className="text-ui-muted">
               서버에 러너 파일이 없습니다. 저장소에서 만든 뒤 서버를 재시작하세요.
             </p>
             <CopyBlock text={RUNNER_PACK_COMMAND} label="만드는 명령 복사" />
@@ -156,13 +156,13 @@ export function InstallSteps({ status }: { status: SetupStatus }) {
         <p>실행하면 묻는 값</p>
         <dl className="flex flex-col gap-1.5">
           <div className="flex flex-col gap-1.5">
-            <dt className="text-muted-foreground">서버 주소</dt>
+            <dt className="text-ui-muted">서버 주소</dt>
             <dd>
               <CopyBlock text={serverUrl} label="서버 주소 복사" />
             </dd>
           </div>
           <div className="flex flex-wrap gap-x-2">
-            <dt className="text-muted-foreground">러너 토큰</dt>
+            <dt className="text-ui-muted">러너 토큰</dt>
             <dd>발급할 때 받은 원문</dd>
           </div>
         </dl>

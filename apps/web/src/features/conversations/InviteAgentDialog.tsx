@@ -134,11 +134,11 @@ export function InviteAgentDialog({
           <DialogTitle>에이전트 초대</DialogTitle>
         </DialogHeader>
         {agents.data === undefined || members.data === undefined || (dmOnly && people.data === undefined) ? (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-sm text-ui-muted">
             불러오는 중…
           </p>
         ) : candidates.length === 0 ? (
-          <p className="text-sm text-muted-foreground">초대할 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">초대할 에이전트가 없습니다.</p>
         ) : (
           <ul aria-label="초대할 에이전트" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
             {candidates.map((agent) => {
@@ -152,10 +152,8 @@ export function InviteAgentDialog({
                     onClick={() => pick(agent)}
                   >
                     <span className="font-medium">{agent.name}</span>
-                    <span className="text-muted-foreground">@{agent.handle}</span>
-                    {connection && (
-                      <span className="ml-auto text-xs text-muted-foreground">{connection}</span>
-                    )}
+                    <span className="text-ui-muted">@{agent.handle}</span>
+                    {connection && <span className="ml-auto text-xs text-ui-muted">{connection}</span>}
                   </Button>
                 </li>
               );

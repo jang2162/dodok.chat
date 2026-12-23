@@ -48,9 +48,9 @@ export function SubsessionAnchor({ message, children }: { message: Message; chil
   return (
     <div
       data-slot="subsession-anchor"
-      className="my-1 flex flex-col gap-1 rounded-md border px-2.5 py-1.5 text-sm"
+      className="my-1 flex flex-col gap-1 rounded-ui border px-2.5 py-1.5 text-sm"
     >
-      <p className="text-xs font-medium text-muted-foreground">서브세션 {rows.length}개로 맡김</p>
+      <p className="text-xs font-medium text-ui-muted">서브세션 {rows.length}개로 맡김</p>
       <ul aria-label={`서브세션 ${rows.length}개`} className="flex flex-col gap-0.5">
         {rows.map((c) => {
           const ids = c.subsession?.agentIds ?? [];
@@ -68,7 +68,7 @@ export function SubsessionAnchor({ message, children }: { message: Message; chil
                   to="/c/$channelId/s/$conversationId"
                   params={{ channelId: c.channelId, conversationId: c.id }}
                   aria-label={`「${c.title}」 서브세션으로 가기`}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-ui-sm text-ui-muted hover:bg-ui-hover hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
                 >
                   <ArrowRightIcon aria-hidden className="size-3.5" />
                 </Link>

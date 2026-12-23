@@ -25,10 +25,10 @@ export const CONTEXT_DANGER_PERCENT = 90;
 /** 게이지 색 구간 — 주의(70%)·경고(90%) */
 const tone = (percent: number) =>
   percent >= CONTEXT_DANGER_PERCENT
-    ? "text-destructive"
+    ? "text-ui-danger-text"
     : percent >= CONTEXT_WARN_PERCENT
-      ? "text-warning"
-      : "text-primary";
+      ? "text-ui-warn-text"
+      : "text-ui-accent";
 
 /** 게이지의 원(지름 16px, 색 구간 포함)만 — 알약 안에서는 세부 팝오버 없이 이것만 쓴다(작성기 도구 줄 스펙 5.3) */
 export function GaugeRing({ percent, className }: { percent: number | null; className?: string }) {
@@ -81,13 +81,13 @@ export function ContextGauge({
         <TooltipTrigger asChild>
           <button
             type="button"
-            className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-xs outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
             aria-label={`컨텍스트 ${shown}`}
           >
             <GaugeRing percent={percent} />
             {label && (
               <>
-                <span className="text-muted-foreground">컨텍스트</span>{" "}
+                <span className="text-ui-muted">컨텍스트</span>{" "}
               </>
             )}
             <span className="tabular-nums">{shown}</span>
@@ -96,7 +96,7 @@ export function ContextGauge({
         <TooltipContent
           side="top"
           align="end"
-          className="min-w-52 border bg-popover px-3 py-2 text-popover-foreground shadow-md [&>span>svg]:hidden!"
+          className="min-w-52 border bg-ui-popover px-3 py-2 text-ui-fg shadow-md [&>span>svg]:hidden!"
         >
           {context === null ? (
             <p>컨텍스트 {shown}</p>
@@ -105,7 +105,7 @@ export function ContextGauge({
               <p className="font-medium tabular-nums">
                 {formatTokens(context.totalTokens)} / {formatTokens(context.maxTokens)}
               </p>
-              {context.percentage > 100 && <p className="text-destructive">{OVER_WINDOW}</p>}
+              {context.percentage > 100 && <p className="text-ui-danger-text">{OVER_WINDOW}</p>}
               {inWindow.length > 0 && (
                 <ul className="flex flex-col">
                   {inWindow.map((c, i) => (
@@ -118,7 +118,7 @@ export function ContextGauge({
               )}
               {deferred.length > 0 && (
                 <>
-                  <p className="mt-1 border-t pt-1 text-muted-foreground">{DEFERRED_HEADING}</p>
+                  <p className="mt-1 border-t pt-1 text-ui-muted">{DEFERRED_HEADING}</p>
                   <ul className="flex flex-col" aria-label={DEFERRED_HEADING}>
                     {deferred.map((c, i) => (
                       <li key={`${c.kind}:${i}`} className="flex justify-between gap-4 tabular-nums">

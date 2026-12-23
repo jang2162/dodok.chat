@@ -92,12 +92,12 @@ export function InviteDialog({ viewerRole }: { viewerRole: TeamRole }) {
                 </RadioGroup>
               </fieldset>
             ) : (
-              <p className="text-sm text-muted-foreground">
+              <p className="text-sm text-ui-muted">
                 멤버로 초대합니다. 관리자 초대는 owner 만 할 수 있습니다.
               </p>
             )}
             {error !== undefined && (
-              <p role="alert" className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-ui-danger-text">
                 {error}
               </p>
             )}

@@ -55,7 +55,7 @@ export function CommandList({ items, select, onActive, ref }: CommandListProps) 
     return (
       <div
         role="status"
-        className="z-50 max-w-80 rounded-md border bg-popover p-2 text-sm text-muted-foreground shadow-md"
+        className="z-50 max-w-80 rounded-ui border bg-ui-popover p-2 text-sm text-ui-muted shadow-md"
       >
         {COMMANDS_UNSUPPORTED_MESSAGE}
       </div>
@@ -66,7 +66,7 @@ export function CommandList({ items, select, onActive, ref }: CommandListProps) 
       id={listboxId}
       role="listbox"
       aria-label="명령 후보"
-      className="z-50 max-w-[min(28rem,calc(100vw-2rem))] min-w-56 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+      className="z-50 max-w-[min(28rem,calc(100vw-2rem))] min-w-56 rounded-ui border bg-ui-popover p-1 text-ui-fg shadow-md"
     >
       {commands.map((c, i) => (
         <div
@@ -77,13 +77,13 @@ export function CommandList({ items, select, onActive, ref }: CommandListProps) 
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => pick(i)}
           className={cn(
-            "flex cursor-pointer items-baseline gap-2 rounded-sm px-2 py-1.5 text-sm",
-            i === index && "bg-accent text-accent-foreground",
+            "flex cursor-pointer items-baseline gap-2 rounded-ui-sm px-2 py-1.5 text-sm",
+            i === index && "bg-ui-hover text-ui-fg",
           )}
         >
           <span className="shrink-0 font-medium">/{c.name}</span>
-          {c.argumentHint && <span className="shrink-0 text-xs text-muted-foreground">{c.argumentHint}</span>}
-          <span className="truncate text-muted-foreground">{c.description}</span>
+          {c.argumentHint && <span className="shrink-0 text-xs text-ui-muted">{c.argumentHint}</span>}
+          <span className="truncate text-ui-muted">{c.description}</span>
         </div>
       ))}
     </div>

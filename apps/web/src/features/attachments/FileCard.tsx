@@ -57,18 +57,18 @@ export function FileCard({
   return (
     <div
       data-slot={slot}
-      className={cn("flex flex-wrap items-center gap-2 rounded-md border px-3 py-2", className)}
+      className={cn("flex flex-wrap items-center gap-2 rounded-ui border px-3 py-2", className)}
     >
       {/* 이름 자리(11rem)가 안 남으면 단추들이 아랫줄로 내려간다 — 좁은 카드에서 단추가 이름을 밀어내지 않게 */}
       <div className="flex min-w-0 flex-1 basis-44 items-center gap-2">
-        <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <FileIcon aria-hidden className="size-4 shrink-0 text-ui-muted" />
         <div className="flex min-w-0 flex-1 flex-col">
           {/* 이름은 남이 지은 글자다 — 방향 제어 문자(U+202E 등)가 둘레의 크기·종류 글자 순서를 뒤집지 못하게 격리한다 */}
           <span className="truncate text-sm" title={shown}>
             <bdi>{shown}</bdi>
           </span>
           {(sizeText || kind) && (
-            <span className="flex gap-1.5 text-xs text-muted-foreground">
+            <span className="flex gap-1.5 text-xs text-ui-muted">
               {sizeText && (
                 <span data-slot="file-size" className="tabular-nums">
                   {sizeText}
@@ -78,7 +78,7 @@ export function FileCard({
             </span>
           )}
           {meta}
-          {line && <span className="text-xs text-muted-foreground">{line}</span>}
+          {line && <span className="text-xs text-ui-muted">{line}</span>}
         </div>
       </div>
       {(onView || href || actions) && (

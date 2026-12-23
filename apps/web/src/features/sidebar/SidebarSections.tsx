@@ -111,7 +111,7 @@ function SectionBlock({
       ref={dnd.blockRef}
       {...dnd.blockProps}
       aria-label={section.name}
-      className="relative flex flex-col gap-1 rounded-md data-dragging:opacity-40"
+      className="relative flex flex-col gap-1 rounded-ui data-dragging:opacity-40"
     >
       <SectionHeader
         section={section}
@@ -150,7 +150,7 @@ export function CreateSectionButton() {
         size="sm"
         disabled={!layout || layout.sections.length >= SIDEBAR_LIMITS.sections}
         onClick={() => setOpen(true)}
-        className="justify-start px-2 font-normal text-muted-foreground"
+        className="justify-start px-2 font-normal text-ui-muted"
       >
         <PlusIcon />
         섹션 만들기

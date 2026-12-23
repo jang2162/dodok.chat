@@ -24,6 +24,6 @@ export class MessageErrorBoundary extends Component<Props, State> {
 
   override render() {
     if (!this.state.failed) return this.props.children;
-    return <p className="px-4 py-1 pl-16 text-sm text-muted-foreground/70 italic">표시할 수 없는 메시지</p>;
+    return <p className="px-4 py-1 pl-16 text-sm text-ui-muted/70 italic">표시할 수 없는 메시지</p>;
   }
 }

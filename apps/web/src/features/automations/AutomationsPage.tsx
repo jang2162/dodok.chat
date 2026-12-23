@@ -38,7 +38,7 @@ export function AutomationsPage() {
       {manager ? (
         <AutomationList createButton={createButton} />
       ) : (
-        <p className="text-sm text-muted-foreground">권한이 없습니다 — 자동화는 관리자만 볼 수 있습니다.</p>
+        <p className="text-sm text-ui-muted">권한이 없습니다 — 자동화는 관리자만 볼 수 있습니다.</p>
       )}
     </section>
   );
@@ -95,7 +95,7 @@ function AutomationList({ createButton }: { createButton: RefObject<HTMLButtonEl
   if (!automations.data) {
     return automations.isError ? (
       <div className="flex flex-col items-start gap-3">
-        <p className="text-sm text-muted-foreground">자동화 목록을 불러오지 못했습니다</p>
+        <p className="text-sm text-ui-muted">자동화 목록을 불러오지 못했습니다</p>
         <Button
           variant="outline"
           size="sm"
@@ -106,7 +106,7 @@ function AutomationList({ createButton }: { createButton: RefObject<HTMLButtonEl
         </Button>
       </div>
     ) : (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
@@ -114,11 +114,11 @@ function AutomationList({ createButton }: { createButton: RefObject<HTMLButtonEl
   return (
     <>
       {automations.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">아직 자동화가 없습니다.</p>
+        <p className="text-sm text-ui-muted">아직 자동화가 없습니다.</p>
       ) : (
         <div className="flex flex-col gap-3">
-          {timeZone && <p className="text-xs text-muted-foreground">시간대 {timeZone}</p>}
-          <ul aria-label="자동화" className="flex flex-col divide-y rounded-lg border">
+          {timeZone && <p className="text-xs text-ui-muted">시간대 {timeZone}</p>}
+          <ul aria-label="자동화" className="flex flex-col divide-y rounded-ui-lg border">
             {automations.data.map((a) => (
               <AutomationRow
                 key={a.id}
@@ -183,13 +183,13 @@ function AutomationRow({
           {a.kind === "schedule" ? "예약" : "웹훅"}
         </Badge>
         {!a.enabled && (
-          <Badge variant="secondary" className="px-1.5 py-0 text-[10px] text-muted-foreground">
+          <Badge variant="secondary" className="px-1.5 py-0 text-[10px] text-ui-muted">
             꺼짐
           </Badge>
         )}
-        <span className="text-sm text-muted-foreground">#{channel ?? "…"}</span>
+        <span className="text-sm text-ui-muted">#{channel ?? "…"}</span>
       </div>
-      <div className="flex flex-col gap-0.5 text-sm text-muted-foreground">
+      <div className="flex flex-col gap-0.5 text-sm text-ui-muted">
         {a.kind === "schedule" && a.schedule ? (
           <p>
             {describeSchedule(a.schedule)}
@@ -211,7 +211,7 @@ function AutomationRow({
           {a.warnings.map((w) => (
             <li
               key={`${w.kind}:${w.handle ?? ""}`}
-              className="flex items-start gap-1.5 text-sm text-destructive"
+              className="flex items-start gap-1.5 text-sm text-ui-danger-text"
             >
               <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
               {warningText(w)}
@@ -253,7 +253,7 @@ function AutomationRow({
           type="button"
           size="sm"
           variant="ghost"
-          className="text-destructive"
+          className="text-ui-danger-text"
           onClick={(e) => onDelete(e.currentTarget)}
         >
           삭제

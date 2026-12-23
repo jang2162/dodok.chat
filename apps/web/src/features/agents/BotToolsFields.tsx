@@ -145,7 +145,7 @@ export function BotToolsFields({
     <fieldset className="flex min-w-0 flex-col gap-3" disabled={disabled} aria-label="도구">
       <legend className="text-sm font-medium">도구</legend>
       {noBotMcp && (
-        <p role="note" className="text-xs text-muted-foreground">
+        <p role="note" className="text-xs text-ui-muted">
           {RUNNER_BOT_MCP_UPDATE_MESSAGE}
         </p>
       )}
@@ -163,11 +163,11 @@ export function BotToolsFields({
           aria-invalid={problem !== undefined}
           onChange={(e) => edit(e.target.value)}
         />
-        <p id={`${ids}-mcp-hint`} className="text-xs text-muted-foreground">
+        <p id={`${ids}-mcp-hint`} className="text-xs text-ui-muted">
           .mcp.json 을 통째로 붙여 넣어도 됩니다. {BOT_TOOLS_SECRET_HINT}
         </p>
         {problem && (
-          <p id={`${ids}-mcp-error`} role="alert" className="text-xs text-destructive">
+          <p id={`${ids}-mcp-error`} role="alert" className="text-xs text-ui-danger-text">
             {problem}
           </p>
         )}
@@ -181,16 +181,16 @@ export function BotToolsFields({
             const verdict = live ? appMcpVerdict(ceiling, name, server, auto) : undefined;
             const kind = isStdioServer(server) ? "stdio" : server.type;
             return (
-              <li key={name} className="flex flex-col gap-1.5 rounded-md border p-2">
+              <li key={name} className="flex flex-col gap-1.5 rounded-ui border p-2">
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                   <span className="min-w-0 text-sm font-medium break-all">
-                    {name} <span className="text-xs font-normal text-muted-foreground">({kind})</span>
+                    {name} <span className="text-xs font-normal text-ui-muted">({kind})</span>
                   </span>
                   <span
                     className={
                       verdict?.ok === false
-                        ? "min-w-0 text-xs break-words text-destructive"
-                        : "min-w-0 text-xs break-words text-muted-foreground"
+                        ? "min-w-0 text-xs break-words text-ui-danger-text"
+                        : "min-w-0 text-xs break-words text-ui-muted"
                     }
                     data-testid={`mcp-verdict-${name}`}
                   >
@@ -209,7 +209,7 @@ export function BotToolsFields({
                   </Label>
                   <select
                     id={`${ids}-auto-${name}`}
-                    className="h-8 rounded-md border bg-background px-2 text-xs"
+                    className="h-8 rounded-ui border bg-ui-bg px-2 text-xs"
                     value={mode}
                     onChange={(e) => setAuto(name, e.target.value as AutoMode)}
                   >
@@ -255,7 +255,7 @@ export function BotToolsFields({
           <Label htmlFor={`${ids}-runner-control`} className="font-normal">
             {RUNNER_CONTROL_LABEL}
           </Label>
-          <p id={`${ids}-runner-control-hint`} className="text-xs text-muted-foreground">
+          <p id={`${ids}-runner-control-hint`} className="text-xs text-ui-muted">
             {noRunnerControl ? RUNNER_BOT_MCP_UPDATE_MESSAGE : RUNNER_CONTROL_HINT}
           </p>
         </div>

@@ -27,7 +27,7 @@ export function ArchiveSection({ channel }: { channel: Channel }) {
           type="button"
           aria-expanded={expanded}
           aria-controls={`${id}-body`}
-          className="flex w-full items-center justify-between gap-2 rounded-sm py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center justify-between gap-2 rounded-ui-sm py-1 text-xs font-semibold tracking-wide text-ui-muted uppercase outline-none hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus"
           onClick={() => setExpanded((v) => !v)}
         >
           채널 보관
@@ -39,14 +39,14 @@ export function ArchiveSection({ channel }: { channel: Channel }) {
       </h3>
       {expanded && (
         <div id={`${id}-body`} className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-ui-muted">
             보관하면 채널이 읽기 전용이 되고 사이드바에서 빠집니다. 「보관 해제」로 되돌릴 수 있습니다.
           </p>
           <Button
             ref={opener}
             variant="outline"
             size="sm"
-            className="self-start border-destructive text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="self-start border-ui-danger-text text-ui-danger-text hover:bg-ui-danger-soft hover:text-ui-danger-text"
             onClick={() => setOpen(true)}
           >
             이 채널 보관

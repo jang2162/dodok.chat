@@ -44,7 +44,7 @@ export function TextView({
     // 공백이나 링크 정의만 있는 글. 글자가 없어도 선과 목록의 점, 표·코드의 틀은 보인다
     if (root && !root.textContent.trim() && !root.querySelector("hr, li, th, pre")) latest.current?.("blank");
   }, [text, raw]);
-  if (!text) return <p className="p-4 text-sm text-muted-foreground">빈 파일입니다</p>;
+  if (!text) return <p className="p-4 text-sm text-ui-muted">빈 파일입니다</p>;
   const extension = extensionOf(name);
   const language = kind === "text" ? resolveLanguage(SIMILAR[extension] ?? extension) : undefined;
   if (rich && kind === "markdown" && !raw)

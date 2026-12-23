@@ -40,7 +40,7 @@ function useSession(): { channelId?: string; conversationId?: string } {
 }
 
 const LINK =
-  "rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+  "rounded-ui-sm hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none";
 
 /** 지금 보고 있는 세션의 오른쪽 패널에 그 서브에이전트를 연다. 세션 화면 밖이면 글자일 뿐이다 */
 export function SubagentLink({
@@ -115,10 +115,7 @@ export function SubagentStartedLine({
 }) {
   const text = `서브에이전트 시작됨${name ? ` · ${name}` : ""}`;
   return (
-    <p
-      data-slot="subagent-started"
-      className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground"
-    >
+    <p data-slot="subagent-started" className="flex items-center gap-2 px-3 py-1 text-xs text-ui-muted">
       <RowMarker>
         <BotIcon aria-hidden className="size-3 shrink-0" />
       </RowMarker>

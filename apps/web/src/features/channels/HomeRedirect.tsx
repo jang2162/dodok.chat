@@ -30,7 +30,7 @@ export function HomeRedirect() {
   } else if (channels.isError) {
     body = (
       <>
-        <p className="text-sm text-muted-foreground">채널 목록을 불러오지 못했습니다</p>
+        <p className="text-sm text-ui-muted">채널 목록을 불러오지 못했습니다</p>
         <Button
           variant="outline"
           size="sm"
@@ -43,7 +43,7 @@ export function HomeRedirect() {
     );
   } else {
     body = (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         불러오는 중…
       </p>
     );

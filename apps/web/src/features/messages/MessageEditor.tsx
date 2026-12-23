@@ -91,7 +91,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
         underline: false,
       }),
       Mention.configure({
-        HTMLAttributes: { class: "rounded bg-primary-tint px-0.5 font-medium text-primary-ink" },
+        HTMLAttributes: { class: "rounded-ui-sm bg-ui-accent-soft px-0.5 font-medium text-ui-accent-text" },
         renderText: ({ node }) => `@${String(node.attrs.label ?? "")}`,
         suggestion: mentionSuggestion(() => live.current.candidates, menu),
       }),
@@ -140,16 +140,16 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
 
   return (
     <div data-slot="message-editor" className="my-1 flex flex-col gap-1">
-      <div className="rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring">
+      <div className="rounded-ui border border-ui-control bg-ui-bg focus-within:ring-2 focus-within:ring-ui-focus">
         <EditorContent editor={editor} />
       </div>
       {error !== undefined && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-xs text-ui-danger-text">
           {error}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <p id={hintId} className="mr-auto text-xs text-muted-foreground">
+        <p id={hintId} className="mr-auto text-xs text-ui-muted">
           Enter 저장 · Shift+Enter 줄바꿈 · Esc 취소
         </p>
         {/* 좁은 화면에서 안내가 줄을 차지해도 두 단추는 한 줄에 붙어 다닌다 */}

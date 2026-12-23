@@ -59,7 +59,7 @@ export function IdentityAvatar({
     rootStyle = { borderColor: color };
     fillStyle = {
       backgroundColor: `color-mix(in oklch, ${color} 16%, transparent)`,
-      color: `color-mix(in oklch, ${color} 75%, var(--foreground))`,
+      color: `color-mix(in oklch, ${color} 75%, var(--ui-fg))`,
     };
   } else {
     const hue = personHue(id);

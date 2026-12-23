@@ -34,7 +34,7 @@ const withGroups = (l: SessionLayout, groups: Group[]): SessionLayout =>
   groups === l.groups ? l : { ...l, groups };
 
 const HEADING =
-  "rounded-md px-1.5 pt-2 pb-1 text-xs font-medium text-muted-foreground data-over:bg-sidebar-accent data-over:ring-1 data-over:ring-sidebar-ring";
+  "rounded-ui px-1.5 pt-2 pb-1 text-xs font-medium text-ui-muted data-over:bg-ui-hover data-over:ring-1 data-over:ring-ui-focus";
 
 /** 줄들 — container 는 끌 때의 자리(`PINNED`·그룹 id, 「나머지」는 null) */
 type RenderRows = (
@@ -172,7 +172,7 @@ function GroupBlock({
       {...dnd.blockProps}
       role="group"
       aria-label={group.name}
-      className="relative rounded-md data-dragging:opacity-40"
+      className="relative rounded-ui data-dragging:opacity-40"
     >
       <GroupHeader
         group={group}
@@ -213,7 +213,7 @@ export function CreateGroupButton({ channelId, inSheet }: { channelId: string; i
         disabled={layout.groups.length >= SESSION_LAYOUT_LIMITS.groups}
         onClick={() => setOpen(true)}
         // 좁은 화면은 누르는 자리 44px
-        className={cn("ml-auto text-muted-foreground", inSheet && "h-11 min-w-11")}
+        className={cn("ml-auto text-ui-muted", inSheet && "h-11 min-w-11")}
       >
         <PlusIcon />
         그룹

@@ -154,7 +154,7 @@ export function WorktreeFields({
           aria-describedby={draft.branchError ? `${ids}-branch-error` : `${ids}-branch-hint`}
           onChange={(e) => draft.setBranch(e.target.value)}
         />
-        <p id={`${ids}-branch-hint`} className="text-xs text-muted-foreground">
+        <p id={`${ids}-branch-hint`} className="text-xs text-ui-muted">
           없는 이름이면 이 프로젝트의 지금 커밋에서 새로 만듭니다. 있는 브랜치면 그것을 체크아웃합니다.
         </p>
         <FieldError id={`${ids}-branch-error`}>{draft.branchError}</FieldError>
@@ -218,7 +218,7 @@ function LocationEditor({ runner, onPick }: { runner: RunnerSummary; onPick: (pi
   const ids = useId();
   if (!root) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-md border p-3">
+    <div className="flex min-w-0 flex-col gap-3 rounded-ui border p-3">
       {roots.length > 1 && (
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-sm font-medium">루트</legend>
@@ -235,7 +235,7 @@ function LocationEditor({ runner, onPick }: { runner: RunnerSummary; onPick: (pi
         </fieldset>
       )}
       {browseOff ? (
-        <p role="note" className="text-sm text-muted-foreground">
+        <p role="note" className="text-sm text-ui-muted">
           {BROWSE_OFF}
         </p>
       ) : (
@@ -305,7 +305,7 @@ function TypedLocation({ rootLabel, onPick }: { rootLabel: string; onPick: (relP
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id}>루트 안의 경로</Label>
       <div className="flex items-center gap-2">
-        <span className="shrink-0 text-sm text-muted-foreground">{rootLabel}/</span>
+        <span className="shrink-0 text-sm text-ui-muted">{rootLabel}/</span>
         <Input
           id={id}
           value={raw}

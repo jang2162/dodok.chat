@@ -42,7 +42,7 @@ export function InviteInvalid({ kind }: { kind: InviteKind }) {
     <AuthScreen>
       <div className="flex w-full max-w-sm flex-col gap-4">
         <h1 className="text-xl font-semibold">링크를 쓸 수 없습니다</h1>
-        <p className="text-sm text-muted-foreground">{INVALID_TEXT[kind]}</p>
+        <p className="text-sm text-ui-muted">{INVALID_TEXT[kind]}</p>
         <Button variant="outline" asChild>
           <Link to="/login">로그인 화면으로</Link>
         </Button>
@@ -74,7 +74,7 @@ export function InviteGate({
       <div className="flex w-full max-w-sm flex-col items-center gap-3 text-center">
         {lookup.isError ? (
           <>
-            <p className="text-sm text-muted-foreground">
+            <p className="text-sm text-ui-muted">
               {lookup.error instanceof ApiRequestError && lookup.error.status === 429
                 ? authErrorText(lookup.error, "invite")
                 : "링크를 확인하지 못했습니다"}
@@ -89,7 +89,7 @@ export function InviteGate({
             </Button>
           </>
         ) : (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-sm text-ui-muted">
             링크를 확인하는 중…
           </p>
         )}

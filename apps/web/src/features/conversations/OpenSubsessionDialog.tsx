@@ -176,7 +176,7 @@ export function OpenSubsessionDialog({
             </DialogDescription>
           </DialogHeader>
           {candidates.length === 0 ? (
-            <p className="text-sm text-muted-foreground">이 세션에서 맡길 수 있는 에이전트가 없습니다.</p>
+            <p className="text-sm text-ui-muted">이 세션에서 맡길 수 있는 에이전트가 없습니다.</p>
           ) : (
             <fieldset className="flex flex-col gap-1.5">
               <legend className="mb-1 text-sm font-medium">맡길 에이전트</legend>
@@ -187,7 +187,7 @@ export function OpenSubsessionDialog({
                     onCheckedChange={(v) => toggle(a.id, v === true)}
                   />
                   <span className="font-medium">@{a.handle}</span>
-                  <span className="truncate text-muted-foreground">{a.name}</span>
+                  <span className="truncate text-ui-muted">{a.name}</span>
                 </label>
               ))}
             </fieldset>
@@ -284,7 +284,7 @@ export function OpenSubsessionButton({
           data-slot="open-subsession"
           onClick={() => setOpen(true)}
           className={cn(
-            "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-100",
+            "absolute top-1 inline-flex size-7 items-center justify-center rounded-ui border bg-ui-bg text-ui-muted opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ui-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:opacity-100",
             className,
           )}
         >

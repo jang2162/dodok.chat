@@ -34,7 +34,7 @@ export function TypingIndicator({ conversationId }: { conversationId: string }) 
   }, [active]);
 
   return (
-    <div className="h-5 truncate px-4 text-xs text-muted-foreground">
+    <div className="h-5 truncate px-4 text-xs text-ui-muted">
       {active && `${handles.join(", ")} 작성 중…`}
     </div>
   );

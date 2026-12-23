@@ -62,7 +62,7 @@ export function AgentProfile({ agentId }: { agentId: string }) {
             <h3 className="truncate text-lg font-semibold">{agent.name}</h3>
             <Badge variant="outline">에이전트</Badge>
           </div>
-          <p className="text-sm text-muted-foreground">@{agent.handle}</p>
+          <p className="text-sm text-ui-muted">@{agent.handle}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-1">
@@ -78,7 +78,7 @@ export function AgentProfile({ agentId }: { agentId: string }) {
           ) : owner ? (
             <>
               @{owner.handle}
-              {isDeactivated(owner) && <DeactivatedTag className="ml-1 text-xs text-muted-foreground" />}
+              {isDeactivated(owner) && <DeactivatedTag className="ml-1 text-xs text-ui-muted" />}
             </>
           ) : (
             "알 수 없음"
@@ -96,7 +96,7 @@ export function AgentProfile({ agentId }: { agentId: string }) {
       {canManage && !archived && <AgentAvatarField agent={agent} />}
       {canManage && agent.basePrompt && (
         <details className="text-sm">
-          <summary className="cursor-pointer text-xs text-muted-foreground">기본 프롬프트</summary>
+          <summary className="cursor-pointer text-xs text-ui-muted">기본 프롬프트</summary>
           <p className="mt-1 whitespace-pre-wrap">{agent.basePrompt}</p>
         </details>
       )}

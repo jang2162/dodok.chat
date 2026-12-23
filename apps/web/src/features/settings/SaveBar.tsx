@@ -16,13 +16,13 @@ export function SaveBar() {
     <div
       role="region"
       aria-label="저장하지 않은 변경"
-      className="sticky bottom-0 z-10 flex items-center gap-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className="sticky bottom-0 z-10 flex items-center gap-2 border-t bg-ui-bg px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onFocus={() => setHeld(true)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setHeld(false);
       }}
     >
-      <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+      <p className="min-w-0 flex-1 text-sm text-ui-muted">
         {saving ? "저장하는 중…" : total > 0 ? `바뀐 항목 ${total}개` : "모두 저장했습니다"}
       </p>
       <Button

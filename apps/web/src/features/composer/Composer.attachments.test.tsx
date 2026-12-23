@@ -161,7 +161,7 @@ it("오류 칩이 있으면 꺼지고 「올리지 못한 파일을 빼 주세�
   await pick(pngFile("큰.png", 5 * 1024 * 1024 + 1));
   expect(FakeXhr.all).toHaveLength(0);
   const chip = within(chips() as HTMLElement).getByRole("listitem");
-  expect(within(chip).getByText(TOO_BIG)).toHaveClass("text-destructive");
+  expect(within(chip).getByText(TOO_BIG)).toHaveClass("text-ui-danger-text");
   expect(sendButton()).toBeDisabled();
   expect(sendButton()).toHaveAccessibleDescription("올리지 못한 파일을 빼 주세요");
   fireEvent.keyDown(box, { key: "Enter" });
@@ -177,7 +177,7 @@ it("서버 거절도 칩에 이유 — 올리는 중 칩을 빼면 요청을 끊
   renderComposer();
   await pick(pngFile("a.png"), pngFile("b.png"));
   await act(async () => xhrAt(0).respond(400, { code: "VALIDATION", message: "빈 파일이다" }));
-  expect(screen.getByText("빈 파일이다")).toHaveClass("text-destructive");
+  expect(screen.getByText("빈 파일이다")).toHaveClass("text-ui-danger-text");
   await userEvent.click(screen.getByRole("button", { name: "b.png 빼기" }));
   expect(xhrAt(1).aborted).toBe(true);
 });
@@ -400,7 +400,7 @@ describe("붙여넣기·끌어 놓기", () => {
       dataTransfer: { files: [new File([], "notes.txt")], types: ["Files"], getData: () => "" },
     });
     const [chip] = within(chips() as HTMLElement).getAllByRole("listitem");
-    expect(within(chip as HTMLElement).getByText(EMPTY_FILE)).toHaveClass("text-destructive");
+    expect(within(chip as HTMLElement).getByText(EMPTY_FILE)).toHaveClass("text-ui-danger-text");
     expect(FakeXhr.all).toHaveLength(0);
   });
 
@@ -414,7 +414,7 @@ describe("붙여넣기·끌어 놓기", () => {
       },
     });
     const [png, pdf] = within(chips() as HTMLElement).getAllByRole("listitem");
-    expect(within(png as HTMLElement).getByText(TOO_BIG)).toHaveClass("text-destructive");
+    expect(within(png as HTMLElement).getByText(TOO_BIG)).toHaveClass("text-ui-danger-text");
     expect(
       within(pdf as HTMLElement).getByRole("progressbar", { name: "큰.pdf 올리는 중" }),
     ).toBeInTheDocument();

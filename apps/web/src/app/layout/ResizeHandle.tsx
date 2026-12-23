@@ -99,7 +99,7 @@ export function ResizeHandle({
       className={cn(
         "group absolute inset-y-0 z-10 w-[9px] cursor-col-resize touch-none outline-none select-none",
         // 초점 표시는 앱의 초점 토큰(`ring`)으로 2px 링, 흐리게 섞지 않는다(9px 칸이라 옅으면 안 보인다) — 가운데 1px 선만으로는 키보드 초점이 보이지 않는다
-        "focus-visible:ring-2 focus-visible:ring-ring",
+        "focus-visible:ring-2 focus-visible:ring-ui-focus",
         className,
       )}
       onPointerDown={(e) => {
@@ -127,7 +127,7 @@ export function ResizeHandle({
         aria-hidden
         className={cn(
           "absolute inset-y-0 left-1 w-px bg-transparent transition-colors",
-          "group-hover:bg-ring group-focus-visible:bg-ring group-data-dragging:bg-ring",
+          "group-hover:bg-ui-focus group-focus-visible:bg-ui-focus group-data-dragging:bg-ui-focus",
         )}
       />
     </div>

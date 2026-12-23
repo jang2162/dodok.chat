@@ -37,7 +37,7 @@ export function Banners() {
     <>
       <div role="alert">
         {wire === "protocol_mismatch" && (
-          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-destructive/10 px-4 py-1.5 text-sm">
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-ui-danger-soft px-4 py-1.5 text-sm">
             <span>서버가 새 버전입니다.</span>
             <span>앱을 새로고침하세요</span>
             <Button size="xs" variant="outline" onClick={() => window.location.reload()}>
@@ -46,19 +46,19 @@ export function Banners() {
           </div>
         )}
         {wire === "rejected" && (
-          <div className="bg-destructive/10 px-4 py-1.5 text-center text-sm">
+          <div className="bg-ui-danger-soft px-4 py-1.5 text-center text-sm">
             실시간 연결이 거부되었습니다 — 이 주소({window.location.origin})가 서버의 APP_ORIGIN 과 다릅니다
           </div>
         )}
       </div>
       <div role="status">
         {offline ? (
-          <div className="bg-muted px-4 py-1 text-center text-xs text-muted-foreground">
+          <div className="bg-ui-sunken px-4 py-1 text-center text-xs text-ui-muted">
             오프라인 — 저장된 내용을 보여 줍니다
           </div>
         ) : (
           wire === "reconnecting" && (
-            <div className="bg-muted px-4 py-1 text-center text-xs text-muted-foreground">
+            <div className="bg-ui-sunken px-4 py-1 text-center text-xs text-ui-muted">
               서버에 다시 연결하는 중…
             </div>
           )
@@ -74,12 +74,12 @@ export function Banners() {
                   <Link
                     to="/settings/connection/gateway/$gatewayId"
                     params={{ gatewayId: first.id }}
-                    className="text-foreground underline underline-offset-4"
+                    className="text-ui-fg underline underline-offset-4"
                   >
                     연결 설정 보기
                   </Link>
                 ) : (
-                  <Link to="/settings/connection" className="text-foreground underline underline-offset-4">
+                  <Link to="/settings/connection" className="text-ui-fg underline underline-offset-4">
                     연결 설정 보기
                   </Link>
                 ))}

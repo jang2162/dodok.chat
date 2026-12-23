@@ -816,10 +816,10 @@ describe("최근 사건", () => {
     const text = (li: HTMLElement | undefined) => within(li as HTMLElement).getByText(/런 실패/);
     expect(fresh).not.toHaveAttribute("data-acked");
     expect(text(fresh)).toHaveClass("font-medium");
-    expect(text(fresh)).not.toHaveClass("text-muted-foreground");
+    expect(text(fresh)).not.toHaveClass("text-ui-muted");
     expect(seen).toHaveAttribute("data-acked");
     expect(text(seen)).not.toHaveClass("font-medium");
-    expect(text(seen)).toHaveClass("text-muted-foreground");
+    expect(text(seen)).toHaveClass("text-ui-muted");
   });
 
   it("사건이 없으면 「사건이 없습니다」", async () => {

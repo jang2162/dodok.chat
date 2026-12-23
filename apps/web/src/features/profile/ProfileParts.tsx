@@ -4,12 +4,12 @@ import type { ReactNode } from "react";
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-ui-muted">{label}</dt>
       <dd className="text-sm break-words">{children}</dd>
     </div>
   );
 }
 
 export function NotFound() {
-  return <p className="p-4 text-sm text-muted-foreground">프로필을 찾을 수 없습니다.</p>;
+  return <p className="p-4 text-sm text-ui-muted">프로필을 찾을 수 없습니다.</p>;
 }

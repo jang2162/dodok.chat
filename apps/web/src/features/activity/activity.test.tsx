@@ -705,8 +705,8 @@ it("승인 레코드가 이벤트에 없는 toolCallId·제목을 메운다", as
   expect(within(list).queryByText("이벤트가 아는 제목")).not.toBeInTheDocument();
   // 아직 답하지 않은 승인은 위 카드를 가리킨다 — 경고색(--warning)은 글자에 쓰지 않는다(대비 4.5:1 미달). 색은 아이콘·테두리만
   const hint = within(list).getByText(APPROVAL_PENDING_HINT);
-  expect(hint).not.toHaveClass("text-warning");
-  expect(hint.closest('[data-slot="approval-row"]')?.querySelector("svg")).toHaveClass("text-warning");
+  expect(hint).not.toHaveClass("text-ui-warn-text");
+  expect(hint.closest('[data-slot="approval-row"]')?.querySelector("svg")).toHaveClass("text-ui-warn-text");
 });
 
 it("승인·오류·단계 행도 타임라인에 그려진다", async () => {
@@ -1255,13 +1255,13 @@ it("상태 칩은 상태마다 색이 다르다 — 진행 중 primary · 승인
   await within(aside).findByRole("region", { name: "@dev 런, 도구 사용 중" });
   const chip = (i: number) => card(aside, ids[i] as string).querySelector('[data-slot="run-status"]');
   expect(chip(0)).toHaveTextContent("도구 사용 중");
-  expect(chip(0)?.className).toMatch(/bg-primary-tint/);
+  expect(chip(0)?.className).toMatch(/bg-ui-accent-soft/);
   expect(chip(1)).toHaveTextContent("승인 대기");
-  expect(chip(1)?.className).toMatch(/bg-warning\//);
-  expect(chip(2)?.className).toMatch(/bg-success\//);
-  expect(chip(3)?.className).toMatch(/bg-destructive\//);
+  expect(chip(1)?.className).toMatch(/bg-ui-warn-soft/);
+  expect(chip(2)?.className).toMatch(/bg-ui-success-text\//);
+  expect(chip(3)?.className).toMatch(/bg-ui-danger-text\//);
   expect(chip(4)).toHaveTextContent("중지됨");
-  expect(chip(4)?.className).toMatch(/bg-muted\b/);
+  expect(chip(4)?.className).toMatch(/bg-ui-sunken\b/);
 });
 
 it("진행 중 카드의 「런 중지」는 run.abort { runId } 를 한 번 보내고, 끝난 카드에는 없다", async () => {

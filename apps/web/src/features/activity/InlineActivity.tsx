@@ -70,8 +70,8 @@ export function InlineActivity({
         aria-controls={bodyId}
         onClick={toggle}
         className={cn(
-          "inline-flex items-center gap-1 rounded text-xs text-muted-foreground hover:text-foreground",
-          "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          "inline-flex items-center gap-1 rounded-ui-sm text-xs text-ui-muted hover:text-ui-fg",
+          "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
         )}
       >
         <ChevronRightIcon
@@ -127,16 +127,16 @@ function InlineRow({
       return <ToolCallRow row={row} live={live} approved={approved} />;
     case "approval":
       return (
-        <p className="px-3 py-1 text-xs text-muted-foreground">
+        <p className="px-3 py-1 text-xs text-ui-muted">
           {row.title} · {approvalOutcomeLabel(row) ?? "대기 중"}
         </p>
       );
     case "step":
-      return <p className="px-3 py-1 text-xs text-muted-foreground">{row.name}</p>;
+      return <p className="px-3 py-1 text-xs text-ui-muted">{row.name}</p>;
     case "subagent":
       return <SubagentStartedLine runId={runId} subagentRunId={row.subagentRunId} name={row.name} />;
     case "error":
-      return <p className="px-3 py-1 text-xs break-words text-destructive">{row.message}</p>;
+      return <p className="px-3 py-1 text-xs break-words text-ui-danger-text">{row.message}</p>;
     case "text":
       return null;
   }
@@ -148,7 +148,7 @@ function InlineRow({
  */
 export function ReasoningLine({ row, live = true }: { row: ReasoningRow; live?: boolean }) {
   return (
-    <div data-slot="reasoning-row" className="flex gap-2 px-3 py-1.5 text-muted-foreground">
+    <div data-slot="reasoning-row" className="flex gap-2 px-3 py-1.5 text-ui-muted">
       <RowMarker>
         <BrainIcon aria-hidden className="size-3 shrink-0" />
       </RowMarker>
@@ -222,7 +222,7 @@ function InlineNotice({
   retrying?: boolean;
 }) {
   return (
-    <div role="status" className="flex flex-wrap items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
+    <div role="status" className="flex flex-wrap items-center gap-2 px-3 py-1 text-xs text-ui-muted">
       <span>{children}</span>
       {onRetry && (
         <Button variant="outline" size="xs" disabled={retrying} onClick={onRetry}>

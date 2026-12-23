@@ -54,18 +54,18 @@ function ProgressLine({ view }: { view: ReturnType<typeof useProgressView> }) {
   if (!view) return null;
   if (view.state === "updating")
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         업데이트 중…
       </p>
     );
   if (view.state === "failed")
     return (
-      <p role="alert" className="text-sm font-medium text-destructive">
+      <p role="alert" className="text-sm font-medium text-ui-danger-text">
         업데이트하지 못했습니다 — {view.message}
       </p>
     );
   return (
-    <p role="alert" className="text-sm font-medium text-destructive">
+    <p role="alert" className="text-sm font-medium text-ui-danger-text">
       {NO_RESPONSE_TEXT}
     </p>
   );
@@ -120,28 +120,24 @@ export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | 
   const { runner, latest, newer, start, open } = u;
   return (
     <div aria-label="러너 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
-      <p className="text-muted-foreground">
+      <p className="text-ui-muted">
         판 {runner.runnerVersion} · 최신 {latest ?? "알 수 없음"}
       </p>
       {latest === null && (
-        <p className="text-muted-foreground">npm 레지스트리에 닿지 않아 최신 판을 알 수 없습니다</p>
+        <p className="text-ui-muted">npm 레지스트리에 닿지 않아 최신 판을 알 수 없습니다</p>
       )}
       {newer && runner.remoteUpdate === "off" && (
-        <p className="text-muted-foreground">
-          이 머신에서 원격 업데이트를 껐습니다 — 그 머신에서 직접 올리세요
-        </p>
+        <p className="text-ui-muted">이 머신에서 원격 업데이트를 껐습니다 — 그 머신에서 직접 올리세요</p>
       )}
       {newer && runner.remoteUpdate === "unsupported" && (
         <>
-          <p className="text-muted-foreground">
-            이 러너 판은 원격 업데이트를 지원하지 않습니다 — 그 머신에서:
-          </p>
+          <p className="text-ui-muted">이 러너 판은 원격 업데이트를 지원하지 않습니다 — 그 머신에서:</p>
           <CopyBlock text={RUNNER_UPDATE_COMMAND} label="업데이트 명령 복사" />
         </>
       )}
       <ProgressLine view={u.view} />
       {start.isError && !open && (
-        <p role="alert" className="font-medium text-destructive">
+        <p role="alert" className="font-medium text-ui-danger-text">
           {updateError(start.error)}
         </p>
       )}
@@ -247,21 +243,21 @@ export function PluginUpdate({
           </Button>
         </p>
       )}
-      {npmReason && <p className="text-muted-foreground">{npmReason}</p>}
+      {npmReason && <p className="text-ui-muted">{npmReason}</p>}
       {behind && plugin.remoteUpdate === "off" && (
-        <p className="text-muted-foreground">
+        <p className="text-ui-muted">
           이 Gateway 에서 원격 업데이트를 껐습니다 — 「새 토큰 발급」의 설치 한 줄을 그 호스트에서 돌리세요
         </p>
       )}
       {behind && plugin.remoteUpdate === "unsupported" && (
-        <p className="text-muted-foreground">
+        <p className="text-ui-muted">
           이 플러그인 판은 원격 업데이트를 지원하지 않습니다 — 「새 토큰 발급」의 설치 한 줄을 그 호스트에서
           돌리세요
         </p>
       )}
       <ProgressLine view={view} />
       {start.isError && !open && (
-        <p role="alert" className="font-medium text-destructive">
+        <p role="alert" className="font-medium text-ui-danger-text">
           {updateError(start.error)}
         </p>
       )}

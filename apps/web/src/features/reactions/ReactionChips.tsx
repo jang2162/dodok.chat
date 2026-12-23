@@ -50,10 +50,10 @@ export function ReactionChips({
                     if (!archived) onToggle(r.emoji, !mine);
                   }}
                   className={cn(
-                    "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-disabled:cursor-default",
+                    "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none aria-disabled:cursor-default",
                     mine
-                      ? "border-primary bg-primary-tint text-primary-ink"
-                      : "border-input bg-background text-muted-foreground hover:bg-accent aria-disabled:hover:bg-background",
+                      ? "border-ui-accent bg-ui-accent-soft text-ui-accent-text"
+                      : "border-ui-control bg-ui-bg text-ui-muted hover:bg-ui-hover aria-disabled:hover:bg-ui-bg",
                   )}
                 >
                   <span>{r.emoji}</span>

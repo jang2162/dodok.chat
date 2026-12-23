@@ -73,7 +73,7 @@ export function SelectItem({ item, blockId, message, io, expired }: Props) {
         <DisabledHint state={state} id={hintId} />
         {/* 덜 고른 것은 보이게 말한다 — 더 고른 것은 OptionList 가 잠가 막고 「최대」 줄로 말한다 */}
         {pickHint && (
-          <span id={pickId} className="text-xs text-muted-foreground">
+          <span id={pickId} className="text-xs text-ui-muted">
             {pickMore(min)}
           </span>
         )}

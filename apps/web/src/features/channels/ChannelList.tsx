@@ -23,7 +23,7 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
 
   if (!channels.data) {
     return channels.isError ? (
-      <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-ui-muted">
         <span>목록을 불러오지 못했습니다</span>
         <Button
           variant="ghost"
@@ -35,13 +35,13 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
         </Button>
       </div>
     ) : (
-      <p className="px-2 py-1 text-xs text-muted-foreground">불러오는 중…</p>
+      <p className="px-2 py-1 text-xs text-ui-muted">불러오는 중…</p>
     );
   }
   // 서버 목록은 살아 있는 채널만 준다 — 다른 탭의 보관이 캐시에 늦게 닿는 틈에도 남지 않게 한 번 더 거른다
   const live = channels.data.filter((c) => !isChannelArchived(c));
   if (live.length === 0) {
-    return <p className="px-2 py-1 text-xs text-muted-foreground">아직 채널이 없습니다</p>;
+    return <p className="px-2 py-1 text-xs text-ui-muted">아직 채널이 없습니다</p>;
   }
   const sectioned = layout ? sectionedIds(layout) : new Set<string>();
   const shown = live.filter((channel) => !sectioned.has(channel.id));
@@ -73,16 +73,14 @@ export function ChannelLink({ channel, onNavigate }: { channel: Channel; onNavig
       to="/c/$channelId"
       params={{ channelId: channel.id }}
       onClick={onNavigate}
-      className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-sidebar-foreground/80 outline-none hover:not-aria-[current=page]:bg-sidebar-accent hover:not-aria-[current=page]:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:ring-offset-1 focus-visible:ring-offset-sidebar aria-[current=page]:bg-sidebar-primary aria-[current=page]:font-medium aria-[current=page]:text-sidebar-primary-foreground"
+      className="flex items-center gap-1.5 rounded-ui px-2 py-1.5 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-1 focus-visible:ring-offset-ui-sunken aria-[current=page]:bg-ui-accent aria-[current=page]:font-medium aria-[current=page]:text-ui-on-accent"
     >
       {({ isActive }) => {
         const bold = !isActive && state?.unread === true;
         return (
           <>
             <HashIcon className="size-3.5 shrink-0 opacity-60" aria-hidden />
-            <span className={cn("truncate", bold && "font-semibold text-sidebar-foreground")}>
-              {channel.name}
-            </span>
+            <span className={cn("truncate", bold && "font-semibold text-ui-fg")}>{channel.name}</span>
             {bold && <span className="sr-only"> (안 읽음)</span>}
             {mentions > 0 && (
               <>

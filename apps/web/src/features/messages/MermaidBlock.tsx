@@ -148,9 +148,9 @@ export function MermaidBlock({
     <div
       ref={blockRef}
       data-slot="mermaid-block"
-      className="my-4 flex w-full flex-col gap-2 rounded-xl border border-border bg-sidebar p-2"
+      className="my-4 flex w-full flex-col gap-2 rounded-ui-lg border border-ui-border bg-ui-sunken p-2"
     >
-      <div className="flex h-8 items-center gap-2 text-xs text-muted-foreground [@media(hover:none)]:h-11">
+      <div className="flex h-8 items-center gap-2 text-xs text-ui-muted [@media(hover:none)]:h-11">
         <span className="ml-1 font-mono">mermaid</span>
         {/* 왼쪽에 둔다 — 이 블록으로 시작하는 글이면 행에 뜨는 단추들이 오른쪽 위를 덮는다 */}
         {image && (
@@ -170,7 +170,7 @@ export function MermaidBlock({
         </div>
       </div>
       {image && url && !showCode ? (
-        <div className="rounded-md border border-border bg-background p-4">
+        <div className="rounded-ui border border-ui-border bg-ui-bg p-4">
           <img
             src={url}
             alt="다이어그램"
@@ -187,7 +187,7 @@ export function MermaidBlock({
       ) : (
         <div
           data-streamdown="code-block-body"
-          className="overflow-x-auto rounded-md border border-border bg-background p-4 text-sm"
+          className="overflow-x-auto rounded-ui border border-ui-border bg-ui-bg p-4 text-sm"
         >
           <pre>
             <code>{code}</code>
@@ -195,7 +195,7 @@ export function MermaidBlock({
         </div>
       )}
       {failure && (
-        <div className="ml-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <div className="ml-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ui-muted">
           <p>{FAILURES[failure].text}</p>
           {FAILURES[failure].again && (
             // `disabled` 로 잠그면 브라우저가 초점을 버린다
@@ -204,7 +204,7 @@ export function MermaidBlock({
               variant="outline"
               size="xs"
               aria-disabled={again}
-              className="text-foreground aria-disabled:opacity-50 [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11"
+              className="text-ui-fg aria-disabled:opacity-50 [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11"
               onClick={() => void drawAgain(failure)}
             >
               {FAILURES[failure].again}

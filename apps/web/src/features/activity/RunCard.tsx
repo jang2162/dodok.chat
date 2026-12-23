@@ -39,11 +39,11 @@ const FROZEN_HINT = "멈춤 — 끝난 시각을 모릅니다";
 export const UNKNOWN_AGENT = "알 수 없는 에이전트";
 
 const TONE_CLASS: Record<RunStatusTone, string> = {
-  running: "bg-primary-tint text-primary-ink",
-  approval: "bg-warning/16 text-foreground",
-  done: "bg-success/14 text-foreground",
-  error: "bg-destructive/12 text-destructive",
-  aborted: "bg-muted text-muted-foreground",
+  running: "bg-ui-accent-soft text-ui-accent-text",
+  approval: "bg-ui-warn-soft text-ui-fg",
+  done: "bg-ui-success-soft text-ui-fg",
+  error: "bg-ui-danger-soft text-ui-danger-text",
+  aborted: "bg-ui-sunken text-ui-muted",
 };
 
 type ApprovalOf = (approvalId: string) => Approval | undefined;
@@ -141,8 +141,8 @@ export function RunCard({
           aria-controls={bodyId}
           onClick={onToggle}
           className={cn(
-            "flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left text-sm hover:bg-accent",
-            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            "flex min-w-0 flex-1 items-center gap-2 rounded-ui-sm px-1 py-1 text-left text-sm hover:bg-ui-hover",
+            "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
           )}
         >
           {agent ? (
@@ -155,7 +155,7 @@ export function RunCard({
               size={24}
             />
           ) : (
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-muted text-muted-foreground">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-ui-sunken text-ui-muted">
               <BotIcon aria-hidden className="size-3.5" />
             </span>
           )}
@@ -174,12 +174,12 @@ export function RunCard({
             <span
               data-slot="background-chip"
               aria-label={backgroundChipLabel(taskCount)}
-              className="shrink-0 rounded-full bg-primary-tint px-2 py-0.5 text-[11px] font-medium text-primary-ink"
+              className="shrink-0 rounded-full bg-ui-accent-soft px-2 py-0.5 text-[11px] font-medium text-ui-accent-text"
             >
               {backgroundChipText(taskCount)}
             </span>
           )}
-          <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+          <span className="ml-auto shrink-0 text-xs tabular-nums text-ui-muted">
             {run.startedAt ? TIME.format(new Date(run.startedAt)) : "—"}
             {duration !== undefined &&
               (run.frozenAt === undefined ? (
@@ -195,7 +195,7 @@ export function RunCard({
           <ChevronDownIcon
             aria-hidden
             className={cn(
-              "size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+              "size-4 shrink-0 text-ui-muted transition-transform motion-reduce:transition-none",
               !expanded && "-rotate-90",
             )}
           />
@@ -203,19 +203,19 @@ export function RunCard({
         {running && <StopRunButton runId={run.id} />}
       </div>
       {run.backgroundOriginRunId !== undefined && (
-        <p data-slot="followup-origin" className="truncate px-3 pb-1 pl-11 text-xs text-muted-foreground">
+        <p data-slot="followup-origin" className="truncate px-3 pb-1 pl-11 text-xs text-ui-muted">
           {originStartedAt === undefined
             ? "추가 응답"
             : `추가 응답 · ${TIME.format(new Date(originStartedAt))} 런`}
         </p>
       )}
       {heldSlots !== undefined && heldSlots > 0 && (
-        <p data-slot="held-slots" className="px-3 pb-1 pl-11 text-xs text-muted-foreground">
+        <p data-slot="held-slots" className="px-3 pb-1 pl-11 text-xs text-ui-muted">
           {heldSlotsText(heldSlots)}
         </p>
       )}
       {heldSettings && (
-        <p data-slot="held-settings" className="px-3 pb-1 pl-11 text-xs text-muted-foreground">
+        <p data-slot="held-settings" className="px-3 pb-1 pl-11 text-xs text-ui-muted">
           {HELD_SETTINGS_TEXT}
         </p>
       )}
@@ -272,7 +272,7 @@ function CollapsedSummary({ runId }: { runId: string }) {
   const text = useMemo(() => cached.data && runSummaryLabel(summarizeRun(cached.data)), [cached.data]);
   if (!text) return null;
   return (
-    <p data-slot="run-summary" className="truncate px-3 pb-2 pl-11 text-xs text-muted-foreground">
+    <p data-slot="run-summary" className="truncate px-3 pb-2 pl-11 text-xs text-ui-muted">
       {text}
     </p>
   );

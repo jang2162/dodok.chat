@@ -39,9 +39,7 @@ export function MembersPage() {
           <PendingInvites viewerRole={manager} />
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          권한이 없습니다 — 멤버 관리는 관리자만 볼 수 있습니다.
-        </p>
+        <p className="text-sm text-ui-muted">권한이 없습니다 — 멤버 관리는 관리자만 볼 수 있습니다.</p>
       )}
     </section>
   );
@@ -79,7 +77,7 @@ function MembersTable({
   if (!members.data) {
     return members.isError ? (
       <div className="flex flex-col items-start gap-3">
-        <p className="text-sm text-muted-foreground">멤버 목록을 불러오지 못했습니다</p>
+        <p className="text-sm text-ui-muted">멤버 목록을 불러오지 못했습니다</p>
         <Button
           variant="outline"
           size="sm"
@@ -90,7 +88,7 @@ function MembersTable({
         </Button>
       </div>
     ) : (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
@@ -102,9 +100,9 @@ function MembersTable({
       {/* 좁은 화면에서는 표가 제 상자 안에서 가로로 스크롤한다 — 페이지가 넘치지 않게.
           relative 가 없으면 「동작」 sr-only span(absolute)의 포함 블록이 이 상자 밖(초기 포함 블록)이 되어
           표가 넓어진 만큼 문서 전체를 가로로 넓힌다(D1) */}
-      <div className="relative overflow-x-auto rounded-lg border">
+      <div className="relative overflow-x-auto rounded-ui-lg border">
         <table aria-label="멤버" className="w-full text-sm">
-          <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+          <thead className="bg-ui-sunken/50 text-left text-xs text-ui-muted">
             <tr>
               {["핸들", "이름", "이메일", "역할", "가입일"].map((h) => (
                 <th key={h} scope="col" className="px-3 py-2 font-medium whitespace-nowrap">
@@ -158,10 +156,10 @@ function MemberLine({
     <tr>
       <td className="px-3 py-2 font-medium whitespace-nowrap">
         @{member.handle}
-        {member.id === meId && <span className="ml-1 text-xs font-normal text-muted-foreground">(나)</span>}
+        {member.id === meId && <span className="ml-1 text-xs font-normal text-ui-muted">(나)</span>}
       </td>
       <td className="px-3 py-2">{member.displayName}</td>
-      <td className="px-3 py-2 text-muted-foreground">
+      <td className="px-3 py-2 text-ui-muted">
         {/* 좁은 화면에서 글자 단위로 끊지 않고 말줄임 — 전체 값은 툴팁 */}
         <span className="block max-w-48 truncate sm:max-w-64" title={member.email ?? undefined}>
           {member.email ?? "—"}
@@ -170,7 +168,7 @@ function MemberLine({
       <td className="px-3 py-2 whitespace-nowrap">
         <RoleCell member={member} viewerRole={viewerRole} />
       </td>
-      <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">{dateOf(member.createdAt)}</td>
+      <td className="px-3 py-2 whitespace-nowrap text-ui-muted">{dateOf(member.createdAt)}</td>
       <td className="px-3 py-2">
         <MemberRowActions
           member={member}
@@ -223,7 +221,7 @@ function DeactivatedMembers({
           ref={toggleRef}
           variant="ghost"
           size="sm"
-          className="self-start text-muted-foreground"
+          className="self-start text-ui-muted"
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((v) => !v)}
@@ -240,7 +238,7 @@ function DeactivatedMembers({
         )}
       </div>
       {open && (
-        <ul id={listId} className="flex flex-col divide-y rounded-lg border border-dashed">
+        <ul id={listId} className="flex flex-col divide-y rounded-ui-lg border border-dashed">
           {members.map((member) => (
             <DeactivatedLine
               key={member.id}
@@ -276,7 +274,7 @@ function DeactivatedLine({
   const reactivate = useSetMemberActive();
   const handle = `@${member.handle}`;
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm text-muted-foreground">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm text-ui-muted">
       <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
         <span className="font-medium">{handle}</span>
         <span>{member.displayName}</span>
@@ -326,7 +324,7 @@ function RoleCell({ member, viewerRole }: { member: MemberRow; viewerRole: "owne
           if (member.role === "admin" && role === "member") setConfirming(true);
           else change.mutate({ userId: member.id, role });
         }}
-        className="h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-8 rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
       >
         <option value="member">{ROLE_LABEL.member}</option>
         <option value="admin">{ROLE_LABEL.admin}</option>
@@ -360,13 +358,13 @@ function PendingInvites({ viewerRole }: { viewerRole: "owner" | "admin" }) {
         대기 중인 초대
       </h2>
       {!invites.data ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-ui-muted">
           {invites.isError ? "초대 목록을 불러오지 못했습니다" : "불러오는 중…"}
         </p>
       ) : invites.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">대기 중인 초대가 없습니다</p>
+        <p className="text-sm text-ui-muted">대기 중인 초대가 없습니다</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul className="flex flex-col divide-y rounded-ui-lg border">
           {invites.data.map((invite: Invite) => {
             const role = invite.role ?? "member";
             return (
@@ -376,8 +374,8 @@ function PendingInvites({ viewerRole }: { viewerRole: "owner" | "admin" }) {
               >
                 <span>
                   {ROLE_LABEL[role]} 초대{" "}
-                  <code className="font-mono text-xs text-muted-foreground">{invite.prefix}…</code>
-                  <span className="text-muted-foreground"> · 만료 {dateOf(invite.expiresAt)}</span>
+                  <code className="font-mono text-xs text-ui-muted">{invite.prefix}…</code>
+                  <span className="text-ui-muted"> · 만료 {dateOf(invite.expiresAt)}</span>
                 </span>
                 {(viewerRole === "owner" || role === "member") && (
                   <Button

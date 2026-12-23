@@ -41,7 +41,7 @@ export function ReactionPicker({
             aria-label="반응 추가"
             data-slot="reaction-picker"
             className={cn(
-              "absolute top-1 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
+              "absolute top-1 inline-flex size-7 items-center justify-center rounded-ui border bg-ui-bg text-ui-muted opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ui-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
               className,
             )}
           >

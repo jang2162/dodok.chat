@@ -34,7 +34,7 @@ export function PendingItem({ pending }: { pending: PendingMessage }) {
       <div className="min-w-0 flex-1 pt-1">
         <AuthorLine author={me}>
           {failed ? (
-            <span className="text-destructive">
+            <span className="text-ui-danger-text">
               {pending.reason === "rate_limited"
                 ? RATE_LIMITED_TEXT
                 : pending.reason === "channel_archived"

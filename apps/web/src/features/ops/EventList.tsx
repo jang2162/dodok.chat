@@ -12,9 +12,9 @@ import { useOpsEvents } from "./queries";
 const WHEN = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 
 const ICON: Record<OpsSeverity, { Icon: LucideIcon; tone: string }> = {
-  info: { Icon: InfoIcon, tone: "text-muted-foreground" },
-  warn: { Icon: TriangleAlertIcon, tone: "text-warning" },
-  error: { Icon: CircleXIcon, tone: "text-destructive" },
+  info: { Icon: InfoIcon, tone: "text-ui-muted" },
+  warn: { Icon: TriangleAlertIcon, tone: "text-ui-warn-text" },
+  error: { Icon: CircleXIcon, tone: "text-ui-danger-text" },
 };
 
 /** 필터 버튼 — 「모두」와 심각도 셋 */
@@ -69,18 +69,18 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
       {list === undefined ? (
         events.isError ? (
           <div className="flex flex-col items-start gap-2">
-            <p className="text-sm text-muted-foreground">사건을 불러오지 못했습니다</p>
+            <p className="text-sm text-ui-muted">사건을 불러오지 못했습니다</p>
             <Button variant="outline" size="sm" onClick={() => void events.refetch()}>
               다시 시도
             </Button>
           </div>
         ) : (
-          <p role="status" className="text-sm text-muted-foreground">
+          <p role="status" className="text-sm text-ui-muted">
             불러오는 중…
           </p>
         )
       ) : list.length === 0 ? (
-        <p className="text-sm text-muted-foreground">사건이 없습니다</p>
+        <p className="text-sm text-ui-muted">사건이 없습니다</p>
       ) : (
         <ul aria-label="사건" className="flex flex-col divide-y">
           {list.map((e) => {
@@ -103,12 +103,12 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
                   <span
                     className={cn(
                       "min-w-0 break-words",
-                      e.ackedAt === undefined ? "font-medium" : "text-muted-foreground",
+                      e.ackedAt === undefined ? "font-medium" : "text-ui-muted",
                     )}
                   >
                     {eventText(e, nameOf, gatewayOf)}
                   </span>
-                  <time dateTime={at.toISOString()} className="text-xs text-muted-foreground">
+                  <time dateTime={at.toISOString()} className="text-xs text-ui-muted">
                     {WHEN.format(at)}
                   </time>
                 </div>

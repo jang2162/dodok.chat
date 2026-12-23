@@ -114,7 +114,7 @@ export function DelegationStatus({
   const now = useNowTick(gathering);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <p role="status" className="text-xs text-muted-foreground">
+      <p role="status" className="text-xs text-ui-muted">
         {label(delegation, delegatorHandle, now, startedAt)}
       </p>
       {gathering && gather && <GatherNowButton message={gather} />}

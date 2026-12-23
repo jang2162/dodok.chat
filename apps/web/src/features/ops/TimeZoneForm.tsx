@@ -60,7 +60,7 @@ export function TimeZoneForm({ status }: { status: OpsStatus }) {
               setError(undefined);
               setSaved(false);
             }}
-            className="h-8 max-w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-8 max-w-full min-w-0 rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
           >
             {options.map((zone) => (
               <option key={zone} value={zone}>
@@ -71,12 +71,12 @@ export function TimeZoneForm({ status }: { status: OpsStatus }) {
           <Button type="submit" size="sm" disabled={save.isPending}>
             {save.isPending ? "저장 중…" : "저장"}
           </Button>
-          <span role="status" className="text-xs text-muted-foreground">
+          <span role="status" className="text-xs text-ui-muted">
             {saved ? "저장했습니다" : ""}
           </span>
         </div>
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
             {error}
           </p>
         )}

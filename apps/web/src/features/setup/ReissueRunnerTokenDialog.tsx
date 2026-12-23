@@ -101,7 +101,7 @@ export function ReissueRunnerTokenDialog({
               </DialogDescription>
             </DialogHeader>
             {revokedMeanwhile && (
-              <p role="alert" className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-ui-danger-text">
                 폐기한 토큰은 다시 발급할 수 없습니다 — 새 러너 토큰을 발급하세요.
               </p>
             )}

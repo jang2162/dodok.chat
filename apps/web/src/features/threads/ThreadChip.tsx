@@ -83,7 +83,7 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
       search={search}
       onClick={noteOpener}
       data-slot="thread-chip"
-      className="mt-1.5 inline-flex min-h-10 max-w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+      className="mt-1.5 inline-flex min-h-10 max-w-full min-w-0 items-center gap-2 rounded-ui-lg border border-ui-border bg-ui-sunken/40 px-2.5 py-1.5 text-sm transition-colors hover:bg-ui-sunken focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
     >
       {shown.length > 0 && (
         <AvatarGroup role="group" aria-label="스레드 참여자" className="shrink-0">
@@ -100,7 +100,7 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
               aria-label={f.kind === "agent" ? `@${f.handle}` : f.name}
               title={`${f.name} (@${f.handle})`}
               data-active={f.active !== undefined ? "true" : undefined}
-              className={cn("size-7", f.active !== undefined && "ring-primary! motion-safe:animate-pulse")}
+              className={cn("size-7", f.active !== undefined && "ring-ui-accent! motion-safe:animate-pulse")}
             />
           ))}
           {hidden > 0 && (
@@ -110,11 +110,11 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
           )}
         </AvatarGroup>
       )}
-      <span className="shrink-0 font-semibold text-primary-ink">
+      <span className="shrink-0 font-semibold text-ui-accent-text">
         {summary ? `답글 ${summary.count}개` : "스레드"}
       </span>{" "}
       {firstStatus !== undefined ? (
-        <span data-slot="thread-chip-active" className="truncate text-primary-ink">
+        <span data-slot="thread-chip-active" className="truncate text-ui-accent-text">
           {activeLabel(
             running.map((f) => f.handle),
             firstStatus,
@@ -122,7 +122,7 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
         </span>
       ) : (
         summary && (
-          <span className="truncate text-muted-foreground">
+          <span className="truncate text-ui-muted">
             마지막 답글{" "}
             <time dateTime={summary.lastAt} title={FULL.format(new Date(summary.lastAt))}>
               {lastReplyLabel(summary.lastAt)}
@@ -151,7 +151,7 @@ export function ReplyInThread({ message }: { message: Message }) {
         onClick={noteOpener}
         aria-label="스레드에서 답하기"
         data-slot="reply-in-thread"
-        className="absolute top-1 right-3 inline-flex size-7 items-center justify-center rounded-md border bg-background text-muted-foreground opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(hover:none)]:opacity-100"
+        className="absolute top-1 right-3 inline-flex size-7 items-center justify-center rounded-ui border bg-ui-bg text-ui-muted opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ui-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:opacity-100"
       >
         <MessageSquareReplyIcon className="size-4" aria-hidden />
       </Link>

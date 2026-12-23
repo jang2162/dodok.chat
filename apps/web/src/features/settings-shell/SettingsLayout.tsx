@@ -13,7 +13,7 @@ export const SETTINGS_SCROLL_ID = "settings-scroll";
 
 /** 탭 페이지가 머리 아래로 지나갈 때 가리는 바탕 — 머리는 스크롤해도 위에 붙어 있다 */
 const NARROW_HEADER =
-  "sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b bg-background/95 px-2 backdrop-blur supports-[backdrop-filter]:bg-background/80";
+  "sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b bg-ui-bg/95 px-2 backdrop-blur supports-[backdrop-filter]:bg-ui-bg/80";
 
 /**
  * `/settings` 레이아웃(설정 통합 스펙 「레이아웃」 절, 계획 판정 PS5). 넓은 화면은 셸의 페이지 영역 안에서 왼쪽 탭 목록(고정) +
@@ -44,7 +44,7 @@ export function SettingsLayout() {
         <div className="flex min-h-0 flex-1">
           {/* 랜드마크는 nav 하나로 — aside 로 두면 셸의 사이드바(complementary)와 이름 없이 겹친다 */}
           <div className="w-52 shrink-0 overflow-y-auto border-r p-2">
-            <p className="px-2 pt-1 pb-2 text-xs font-medium text-muted-foreground">설정</p>
+            <p className="px-2 pt-1 pb-2 text-xs font-medium text-ui-muted">설정</p>
             <SettingsNav />
           </div>
           <div
@@ -72,7 +72,7 @@ function BackLink({ rendered }: { rendered: string | undefined }) {
     <Link
       to={to}
       onClick={() => markFocus(to)}
-      className="flex h-9 items-center gap-1 rounded-md px-2 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex h-9 items-center gap-1 rounded-ui px-2 text-sm font-medium outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
     >
       <span aria-hidden>←</span> {to === "/settings" ? "설정" : "연결"}
     </Link>

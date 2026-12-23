@@ -38,10 +38,10 @@ function Usage({ status }: { status: OpsStatus }) {
         aria-valuemin={0}
         aria-valuemax={limit}
         aria-valuenow={Math.min(runsToday, limit)}
-        className="h-2 w-full overflow-hidden rounded-full bg-muted"
+        className="h-2 w-full overflow-hidden rounded-full bg-ui-sunken"
       >
         <div
-          className={pct >= 100 ? "h-full bg-destructive" : "h-full bg-primary"}
+          className={pct >= 100 ? "h-full bg-ui-danger-text" : "h-full bg-ui-accent"}
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -86,7 +86,7 @@ export function LimitForm({ status }: { status: OpsStatus }) {
     <Section title="한도">
       <Usage status={status} />
       {status.blockedToday > 0 && (
-        <p className="text-sm text-destructive">
+        <p className="text-sm text-ui-danger-text">
           오늘 워크스페이스 상한으로 막힌 런 {NUM.format(status.blockedToday)}회
         </p>
       )}
@@ -111,15 +111,15 @@ export function LimitForm({ status }: { status: OpsStatus }) {
           <Button type="submit" size="sm" disabled={save.isPending}>
             {save.isPending ? "저장 중…" : "저장"}
           </Button>
-          <span role="status" className="text-xs text-muted-foreground">
+          <span role="status" className="text-xs text-ui-muted">
             {saved ? "저장했습니다" : ""}
           </span>
         </div>
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        <p id={`${id}-hint`} className="text-xs text-ui-muted">
           비우면 무제한.
         </p>
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
             {error}
           </p>
         )}

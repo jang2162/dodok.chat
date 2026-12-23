@@ -74,11 +74,11 @@ export function PromptSection({ channel }: { channel: Channel }) {
             setSaved(false);
           }}
         />
-        <p id={`${id}-count`} className="text-xs text-muted-foreground">
+        <p id={`${id}-count`} className="text-xs text-ui-muted">
           {(PROMPT_MAX - value.length).toLocaleString("ko-KR")}자 남음
         </p>
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
             {error}
           </p>
         )}

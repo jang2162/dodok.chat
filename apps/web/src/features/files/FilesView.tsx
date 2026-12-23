@@ -18,7 +18,7 @@ import { FILES_DEBOUNCE_MS, type FileFilters, useDebounced, useFiles } from "./q
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" });
 const SELECT =
-  "h-8 min-w-0 rounded-md border bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "h-8 min-w-0 rounded-ui border bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus";
 
 type Kind = "all" | "image" | "file";
 const KINDS: ReadonlyArray<{ id: Kind; label: string }> = [
@@ -100,12 +100,12 @@ export function FilesView({
   const { open: openFile, viewer: fileViewer } = useFileViewer(sources);
 
   const body = query.isPending ? (
-    <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
+    <p role="status" className="px-4 py-3 text-sm text-ui-muted">
       불러오는 중…
     </p>
   ) : query.isError && !query.isFetchNextPageError ? (
     <div className="flex flex-col items-start gap-2 px-4 py-3">
-      <p role="alert" className="text-sm text-destructive">
+      <p role="alert" className="text-sm text-ui-danger-text">
         {errorText(query.error)}
       </p>
       <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
@@ -113,7 +113,7 @@ export function FilesView({
       </Button>
     </div>
   ) : items.length === 0 ? (
-    <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-muted-foreground">
+    <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-ui-muted">
       {filtered ? (
         <>
           <p>조건에 맞는 파일이 없습니다</p>
@@ -129,7 +129,7 @@ export function FilesView({
     <div className="flex flex-col gap-4 px-4 py-3">
       {photos.length > 0 && (
         <section aria-label="사진" className="flex flex-col gap-2">
-          {kind === "all" && <h3 className="text-xs font-medium text-muted-foreground">사진</h3>}
+          {kind === "all" && <h3 className="text-xs font-medium text-ui-muted">사진</h3>}
           <div className={cn("grid grid-cols-3 gap-2", wide && "md:grid-cols-6")}>
             {photos.map((i, n) => (
               <AttachmentImage
@@ -144,7 +144,7 @@ export function FilesView({
       )}
       {others.length > 0 && (
         <section aria-label="파일" className="flex flex-col gap-2">
-          {kind === "all" && <h3 className="text-xs font-medium text-muted-foreground">파일</h3>}
+          {kind === "all" && <h3 className="text-xs font-medium text-ui-muted">파일</h3>}
           <ul className="flex flex-col gap-2">
             {others.map((i) => {
               const place = where(i);
@@ -158,7 +158,7 @@ export function FilesView({
                     href={attachmentHref(i.attachment, { download: true })}
                     onView={sources.some((s) => s.id === id) ? (el) => openFile(id, el) : undefined}
                     meta={
-                      <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                      <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-ui-muted">
                         <span>{authorOf(i).name}</span>
                         {place && (
                           <>
@@ -170,7 +170,7 @@ export function FilesView({
                         )}
                         <span aria-hidden>·</span>
                         <time dateTime={i.createdAt}>{DAY.format(new Date(i.createdAt))}</time>
-                        {i.channelArchived && <span className="rounded-sm bg-muted px-1">보관됨</span>}
+                        {i.channelArchived && <span className="rounded-ui-sm bg-ui-sunken px-1">보관됨</span>}
                       </span>
                     }
                     actions={
@@ -186,7 +186,7 @@ export function FilesView({
         </section>
       )}
       {query.isFetchNextPageError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-ui-danger-text">
           {errorText(query.error)}
         </p>
       )}
@@ -208,7 +208,7 @@ export function FilesView({
   return (
     <div className="flex flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-        <div role="group" aria-label="종류" className="flex shrink-0 rounded-md border p-0.5">
+        <div role="group" aria-label="종류" className="flex shrink-0 rounded-ui border p-0.5">
           {KINDS.map((k) => (
             <Button
               key={k.id}
@@ -222,8 +222,8 @@ export function FilesView({
             </Button>
           ))}
         </div>
-        <div className="flex min-w-32 flex-1 items-center gap-1 rounded-md border px-2">
-          <SearchIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="flex min-w-32 flex-1 items-center gap-1 rounded-ui border px-2">
+          <SearchIcon className="size-4 shrink-0 text-ui-muted" aria-hidden />
           <Input
             type="search"
             aria-label="이름으로 찾기"

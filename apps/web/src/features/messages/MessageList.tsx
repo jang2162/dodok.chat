@@ -1086,7 +1086,7 @@ function ChannelMessages({
         {older.loading && (
           <p
             role="status"
-            className="absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
+            className="absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full border bg-ui-bg px-3 py-1 text-xs text-ui-muted shadow-sm"
           >
             이전 메시지를 불러오는 중…
           </p>
@@ -1114,7 +1114,7 @@ function ChannelMessages({
           onScroll={onScroll}
           onFocus={onFocusCapture}
           onBlur={onBlurCapture}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-inset"
         >
           <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
             {items.map((v) => {
@@ -1154,7 +1154,7 @@ function ChannelMessages({
             })}
           </div>
           {rows.length === 0 && (
-            <p className="p-6 text-center text-sm text-muted-foreground">
+            <p className="p-6 text-center text-sm text-ui-muted">
               {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
               {archived ? "메시지가 없습니다." : (emptyText ?? "아직 메시지가 없습니다.")}
             </p>
@@ -1163,7 +1163,7 @@ function ChannelMessages({
         {newer.loading && (
           <p
             role="status"
-            className="absolute inset-x-0 bottom-14 z-10 mx-auto w-fit rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"
+            className="absolute inset-x-0 bottom-14 z-10 mx-auto w-fit rounded-full border bg-ui-bg px-3 py-1 text-xs text-ui-muted shadow-sm"
           >
             다음 메시지를 불러오는 중…
           </p>
@@ -1303,9 +1303,9 @@ function RunApprovals({ approvalIds, channelId }: { approvalIds: readonly string
 function NewMessagesDivider() {
   return (
     <div role="separator" aria-label="새 메시지" className="flex items-center gap-3 px-4 py-2">
-      <div className="h-px flex-1 bg-primary/40" />
-      <span className="text-xs font-medium text-primary-ink">새 메시지</span>
-      <div className="h-px flex-1 bg-primary/40" />
+      <div className="h-px flex-1 bg-ui-accent/40" />
+      <span className="text-xs font-medium text-ui-accent-text">새 메시지</span>
+      <div className="h-px flex-1 bg-ui-accent/40" />
     </div>
   );
 }
@@ -1315,9 +1315,9 @@ function DayDivider({ date }: { date: string }) {
   const label = DAY.format(new Date(`${date}T12:00:00`));
   return (
     <div role="separator" aria-label={label} className="flex items-center gap-3 px-4 py-2">
-      <div className="h-px flex-1 bg-border" />
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <div className="h-px flex-1 bg-border" />
+      <div className="h-px flex-1 bg-ui-border" />
+      <span className="text-xs font-medium text-ui-muted">{label}</span>
+      <div className="h-px flex-1 bg-ui-border" />
     </div>
   );
 }
@@ -1332,10 +1332,10 @@ function Skeleton() {
     >
       {[0, 1, 2].map((i) => (
         <div key={i} className="flex gap-3">
-          <div className="size-9 shrink-0 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
+          <div className="size-9 shrink-0 animate-pulse rounded-full bg-ui-sunken motion-reduce:animate-none" />
           <div className="flex-1 space-y-2 pt-1">
-            <div className="h-3 w-24 rounded bg-muted" />
-            <div className="h-3 w-2/3 rounded bg-muted" />
+            <div className="h-3 w-24 rounded-ui-sm bg-ui-sunken" />
+            <div className="h-3 w-2/3 rounded-ui-sm bg-ui-sunken" />
           </div>
         </div>
       ))}

@@ -50,7 +50,7 @@ export function SessionSection({
           role="group"
           aria-labelledby={`${id}-policy`}
           aria-describedby={error === undefined ? undefined : `${id}-error`}
-          className="inline-flex self-start rounded-md bg-muted p-0.5"
+          className="inline-flex self-start rounded-ui bg-ui-sunken p-0.5"
         >
           {(["members", "managers"] as const).map((value) => (
             <Button
@@ -62,10 +62,10 @@ export function SessionSection({
               disabled={locked}
               aria-disabled={save.isPending || undefined}
               className={cn(
-                "h-7 rounded-sm px-3 font-medium aria-disabled:cursor-not-allowed",
+                "h-7 rounded-ui-sm px-3 font-medium aria-disabled:cursor-not-allowed",
                 policy === value
-                  ? "bg-background text-foreground shadow-xs hover:bg-background"
-                  : "text-muted-foreground hover:bg-transparent hover:text-foreground",
+                  ? "bg-ui-bg text-ui-fg shadow-xs hover:bg-ui-bg"
+                  : "text-ui-muted hover:bg-transparent hover:text-ui-fg",
               )}
               onClick={() => choose(value)}
             >
@@ -97,7 +97,7 @@ function Managers({
   const id = useId();
   if (members === undefined) {
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
@@ -126,7 +126,7 @@ function Managers({
     <div className="flex flex-col gap-2">
       <p className="text-sm font-medium">세션 관리자</p>
       {managers.length === 0 ? (
-        <p className="text-sm text-muted-foreground">세션 관리자가 없습니다.</p>
+        <p className="text-sm text-ui-muted">세션 관리자가 없습니다.</p>
       ) : (
         <ul aria-label="세션 관리자" className="flex flex-col gap-1">
           {managers.map((m) => (
@@ -164,8 +164,8 @@ function Managers({
                 setError(undefined);
               }}
               className={cn(
-                "h-9 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none",
-                "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                "h-9 min-w-0 flex-1 rounded-ui border border-ui-control bg-transparent px-2 text-sm shadow-xs outline-none",
+                "focus-visible:border-ui-focus focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50",
               )}
             >
               <option value="">사람 선택</option>

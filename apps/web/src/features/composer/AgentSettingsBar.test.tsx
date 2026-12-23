@@ -812,10 +812,10 @@ describe("권한 칩 [S2]", () => {
       await openPanel();
       const picked = await waitFor(() => chip("coder", "권한"));
       expect(picked).toHaveAccessibleName(`@coder 권한: ${permissionMode}`);
-      expect(picked.className).not.toContain("text-destructive");
+      expect(picked.className).not.toContain("text-ui-danger-text");
       expect(picked.querySelector("svg.lucide-triangle-alert")).toBeNull();
       expect(chip("reviewer", "권한")).toHaveAccessibleName("@reviewer 권한: 기본 · default");
-      expect(chip("reviewer", "권한").className).not.toContain("text-destructive");
+      expect(chip("reviewer", "권한").className).not.toContain("text-ui-danger-text");
     },
   );
 

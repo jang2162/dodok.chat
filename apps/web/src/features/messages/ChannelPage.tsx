@@ -441,7 +441,7 @@ function ConversationUnavailable({
       {notFound ? (
         <>
           <h2 className="text-lg font-semibold">세션을 찾을 수 없습니다</h2>
-          <p className="text-sm text-muted-foreground">삭제되었거나 주소가 잘못되었습니다.</p>
+          <p className="text-sm text-ui-muted">삭제되었거나 주소가 잘못되었습니다.</p>
           <Button asChild variant="outline" size="sm">
             <Link to="/c/$channelId" params={{ channelId }}>
               채널로 돌아가기
@@ -451,7 +451,7 @@ function ConversationUnavailable({
       ) : (
         <>
           <h2 className="text-lg font-semibold">세션을 불러오지 못했습니다</h2>
-          {cause && <p className="text-sm text-muted-foreground">{cause}</p>}
+          {cause && <p className="text-sm text-ui-muted">{cause}</p>}
           <Button variant="outline" size="sm" onClick={onRetry}>
             다시 시도
           </Button>

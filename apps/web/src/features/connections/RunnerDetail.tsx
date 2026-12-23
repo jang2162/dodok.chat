@@ -116,7 +116,7 @@ function ManagedRunnerBody({
         <UpdateQueued runner={runner} />
         <RunnerRestart runner={runner} />
       </DetailHeader>
-      {runner.revoked && <p className="text-sm text-muted-foreground">토큰이 폐기된 러너입니다.</p>}
+      {runner.revoked && <p className="text-sm text-ui-muted">토큰이 폐기된 러너입니다.</p>}
       {!runner.revoked && <ProgramsCard runner={runner} />}
       {!runner.revoked && <RunnerSettingsCard runnerId={runner.id} editable={canEdit} />}
       <DetailCard
@@ -150,7 +150,7 @@ function ManagedRunnerBody({
         {token ? (
           <RunnerTokenList tokens={[token]} status={status.data} issueButton={heading} />
         ) : tokens.data ? (
-          <p className="text-sm text-muted-foreground">이 러너의 토큰을 찾을 수 없습니다.</p>
+          <p className="text-sm text-ui-muted">이 러너의 토큰을 찾을 수 없습니다.</p>
         ) : (
           <DetailPending failed={tokens.isError} retry={() => void tokens.refetch()} />
         )}
@@ -171,7 +171,7 @@ function UpdateQueued({ runner }: { runner: RunnerSummary }) {
   if (!runner.updateQueued) return null;
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="update-queued">
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         {UPDATE_QUEUED_TEXT}
       </p>
       <Button variant="outline" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
@@ -223,7 +223,7 @@ function RunnerBots({ runner }: { runner: RunnerSummary }) {
       }
     >
       {bots.length === 0 ? (
-        <p className="text-sm text-muted-foreground">아직 봇이 없습니다.</p>
+        <p className="text-sm text-ui-muted">아직 봇이 없습니다.</p>
       ) : (
         <AgentLinks agents={bots} />
       )}
@@ -272,7 +272,7 @@ function MemberRunner({ id, entry }: { id: string; entry: ListedRunner | undefin
       />
       <DetailCard title="에이전트" count={live.length}>
         {live.length === 0 ? (
-          <p className="text-sm text-muted-foreground">아직 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">아직 에이전트가 없습니다.</p>
         ) : (
           <AgentLinks agents={live} />
         )}

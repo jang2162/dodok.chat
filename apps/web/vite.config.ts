@@ -38,7 +38,7 @@ export default defineConfig({
         start_url: "/",
         scope: "/",
         display: "standalone",
-        // 라이트 배경 토큰 --background oklch(0.975 0.002 75) 의 sRGB 값(theme/tokens.css). 다크는 index.html 의 meta 가 맡는다
+        // 라이트 바탕색 --ui-bg(theme/brand.css). 다크는 index.html 의 meta 가 맡는다
         background_color: "#f7f6f5",
         theme_color: "#f7f6f5",
         icons: [

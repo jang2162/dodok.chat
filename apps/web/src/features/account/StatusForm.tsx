@@ -33,8 +33,8 @@ const EMOJIS = ["💬", "📅", "🍱", "🚗", "🏠", "🤒", "🌴", "🎧"];
 const TEXT_MAX = 100;
 
 const SELECT = cn(
-  "h-9 rounded-md border border-input bg-transparent px-2 text-sm shadow-xs outline-none",
-  "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+  "h-9 rounded-ui border border-ui-control bg-transparent px-2 text-sm shadow-xs outline-none",
+  "focus-visible:border-ui-focus focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50",
 );
 
 function ExpiryField({
@@ -227,7 +227,7 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
           ))}
         </div>
         {tooLong && (
-          <p id={`${ids.text}-error`} className="text-sm text-destructive">
+          <p id={`${ids.text}-error`} className="text-sm text-ui-danger-text">
             상태 메시지는 {TEXT_MAX}자까지입니다
           </p>
         )}
@@ -253,7 +253,7 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
         </Label>
       </div>
       <div className="flex items-center justify-end gap-3">
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="text-sm text-ui-muted">
           {saved ? "상태를 저장했습니다" : ""}
         </p>
         <Button type="submit" size="sm" disabled={!ready || update.isPending}>
@@ -261,7 +261,7 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
         </Button>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-sm text-ui-danger-text">
           {error}
         </p>
       )}

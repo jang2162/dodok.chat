@@ -117,7 +117,7 @@ export function AddProjectDialog({
             <AlertDescription>{RUNNER_OFFLINE}</AlertDescription>
           </Alert>
         ) : !root ? (
-          <p className="text-sm text-muted-foreground">{NO_ROOTS}</p>
+          <p className="text-sm text-ui-muted">{NO_ROOTS}</p>
         ) : picked ? (
           <ConfirmStep
             picked={picked}
@@ -153,7 +153,7 @@ export function AddProjectDialog({
               </fieldset>
             )}
             {browseOff ? (
-              <p role="note" className="text-sm text-muted-foreground">
+              <p role="note" className="text-sm text-ui-muted">
                 {BROWSE_OFF}
               </p>
             ) : (
@@ -227,7 +227,7 @@ function TypedPath({ rootLabel, onPick }: { rootLabel: string; onPick: (relPath:
     <form onSubmit={submit} className="flex flex-col gap-1.5">
       <Label htmlFor={id}>루트 안의 경로</Label>
       <div className="flex items-center gap-2">
-        <span className="shrink-0 text-sm text-muted-foreground">{rootLabel}/</span>
+        <span className="shrink-0 text-sm text-ui-muted">{rootLabel}/</span>
         <Input
           id={id}
           value={raw}
@@ -243,7 +243,7 @@ function TypedPath({ rootLabel, onPick }: { rootLabel: string; onPick: (relPath:
           }}
         />
       </div>
-      <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+      <p id={`${id}-hint`} className="text-xs text-ui-muted">
         비우면 루트 자신입니다.
       </p>
       <FieldError id={`${id}-error`}>{error}</FieldError>
@@ -281,16 +281,16 @@ export function DirectoryBrowser({
   let listing;
   if (fs.isPending) {
     listing = (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm text-ui-muted">
         불러오는 중…
       </p>
     );
   } else if (fs.data) {
     listing =
       fs.data.entries.length === 0 ? (
-        <p className="text-sm text-muted-foreground">하위 디렉터리가 없습니다.</p>
+        <p className="text-sm text-ui-muted">하위 디렉터리가 없습니다.</p>
       ) : (
-        <ul aria-label="하위 디렉터리" className="flex max-h-64 flex-col overflow-y-auto rounded-md border">
+        <ul aria-label="하위 디렉터리" className="flex max-h-64 flex-col overflow-y-auto rounded-ui border">
           {fs.data.entries.map((entry) => {
             // 서버가 받지 않을 경로(\·NUL 이 든 이름)는 눌러 봐야 400 이 되풀이된다 — 잠그고 까닭을 보인다
             const usable = RunnerRelPath.safeParse(
@@ -301,10 +301,10 @@ export function DirectoryBrowser({
                 <button
                   type="button"
                   disabled={!usable}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent disabled:text-muted-foreground disabled:hover:bg-transparent"
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm outline-none hover:bg-ui-hover focus-visible:bg-ui-hover disabled:text-ui-muted disabled:hover:bg-transparent"
                   onClick={() => setTrail([...trail, { name: entry.name, git: entry.isGitRepo }])}
                 >
-                  <FolderIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  <FolderIcon aria-hidden className="size-4 shrink-0 text-ui-muted" />
                   <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                   {!usable && <span className="shrink-0 text-xs">{UNUSABLE_NAME}</span>}
                   {entry.isGitRepo && (
@@ -348,14 +348,14 @@ export function DirectoryBrowser({
             return (
               <li key={`${i}-${crumb.name}`} className="flex items-center gap-1">
                 {i > 0 && (
-                  <span aria-hidden className="text-muted-foreground">
+                  <span aria-hidden className="text-ui-muted">
                     /
                   </span>
                 )}
                 <button
                   type="button"
                   aria-current={current ? "location" : undefined}
-                  className="rounded px-1 underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring aria-[current=location]:font-medium aria-[current=location]:no-underline"
+                  className="rounded-ui-sm px-1 underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus aria-[current=location]:font-medium aria-[current=location]:no-underline"
                   onClick={() => setTrail(trail.slice(0, i))}
                 >
                   {crumb.name}
@@ -366,7 +366,7 @@ export function DirectoryBrowser({
         </ol>
       </nav>
       {listing}
-      {fs.data?.truncated && <p className="text-xs text-muted-foreground">{TRUNCATED_NOTE}</p>}
+      {fs.data?.truncated && <p className="text-xs text-ui-muted">{TRUNCATED_NOTE}</p>}
       <Button
         type="button"
         size="sm"
@@ -416,7 +416,7 @@ function ConfirmStep({
     <form onSubmit={submit} className="flex min-w-0 flex-col gap-3">
       <dl className="flex flex-col gap-1 text-sm">
         <div className="flex flex-wrap gap-x-2">
-          <dt className="text-muted-foreground">자리</dt>
+          <dt className="text-ui-muted">자리</dt>
           <dd className="min-w-0 break-all">
             <code className="font-mono">{place}</code>
             {picked.git === true && <> · git 저장소</>}

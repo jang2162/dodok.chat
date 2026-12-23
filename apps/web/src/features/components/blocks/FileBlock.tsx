@@ -37,14 +37,14 @@ export function FileBlock({ block, attachments }: Props) {
   const size = block.size === undefined ? undefined : formatSize(block.size);
   const shown = displayAttachmentName(block.name);
   return (
-    <div data-slot="file" className="flex items-center gap-2 rounded-md border px-3 py-2">
-      <FileIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    <div data-slot="file" className="flex items-center gap-2 rounded-ui border px-3 py-2">
+      <FileIcon aria-hidden className="size-4 shrink-0 text-ui-muted" />
       {/* 이름은 에이전트가 지은 글자다 — 방향 제어 문자가 둘레의 크기·「열기」 순서를 뒤집지 못하게 걷고 격리한다(FileCard 와 같다) */}
       <span className="min-w-0 flex-1 truncate text-sm" title={shown}>
         <bdi>{shown}</bdi>
       </span>
       {size && (
-        <span data-slot="file-size" className="shrink-0 text-xs text-muted-foreground tabular-nums">
+        <span data-slot="file-size" className="shrink-0 text-xs text-ui-muted tabular-nums">
           {size}
         </span>
       )}

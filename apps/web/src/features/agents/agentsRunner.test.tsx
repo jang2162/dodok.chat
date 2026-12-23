@@ -931,7 +931,7 @@ describe("에이전트 상세의 카드(연결 재설계 스펙 목표 3)", () =
     expect(within(detail).getByRole("region", { name: "프로필" })).not.toHaveTextContent("메모");
     expect(within(detail).getByRole("region", { name: "DM 허용" })).toBeInTheDocument();
     const manage = within(detail).getByRole("region", { name: "관리" });
-    expect(manage.className).toMatch(/border-destructive/);
+    expect(manage.className).toMatch(/border-ui-danger-text/);
     expect(within(manage).getByRole("button", { name: "@coder 삭제" })).toBeInTheDocument();
   });
 

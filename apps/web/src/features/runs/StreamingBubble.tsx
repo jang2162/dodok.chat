@@ -45,7 +45,7 @@ export const StreamingBubble = memo(function StreamingBubble({
       <span
         data-agent-bar
         aria-hidden
-        className="absolute inset-y-1 left-1.5 w-[3px] rounded-full bg-border"
+        className="absolute inset-y-1 left-1.5 w-[3px] rounded-full bg-ui-border"
         style={agent.colorVar ? { backgroundColor: agent.colorVar } : undefined}
       />
       <MessageErrorBoundary resetKey={`${status}:${view.lastEventSeq}`}>
@@ -66,7 +66,7 @@ export const StreamingBubble = memo(function StreamingBubble({
             {slots?.origin}
             {/* 러너 자리를 붙든 프로세스가 쥐어 기다리는 까닭(백그라운드 작업 스펙 D7) — 대기 중일 때만 */}
             {status === "queued" && view.heldSlots !== undefined && view.heldSlots > 0 && (
-              <p data-slot="held-slots" className="text-xs text-muted-foreground">
+              <p data-slot="held-slots" className="text-xs text-ui-muted">
                 {heldSlotsText(view.heldSlots)}
               </p>
             )}
@@ -137,7 +137,7 @@ function Cursor() {
     <span
       data-cursor
       aria-hidden
-      className="inline-block h-4 w-1.5 translate-y-0.5 rounded-[1px] bg-foreground/50 motion-safe:animate-pulse"
+      className="inline-block h-4 w-1.5 translate-y-0.5 rounded-[1px] bg-ui-fg/50 motion-safe:animate-pulse"
     />
   );
 }

@@ -44,7 +44,7 @@ function DesktopNotifications() {
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">알림</h1>
       </header>
-      <p className="text-sm text-muted-foreground">데스크톱 앱은 앱 알림을 씁니다</p>
+      <p className="text-sm text-ui-muted">데스크톱 앱은 앱 알림을 씁니다</p>
     </section>
   );
 }
@@ -119,10 +119,10 @@ function BrowserNotifications() {
       </header>
       <div className="grid max-w-sm gap-3 text-sm">
         {checking ? (
-          <p className="text-muted-foreground">확인 중…</p>
+          <p className="text-ui-muted">확인 중…</p>
         ) : (
           <>
-            <p className={state === "on" ? "font-medium" : "text-muted-foreground"}>{MESSAGE[state]}</p>
+            <p className={state === "on" ? "font-medium" : "text-ui-muted"}>{MESSAGE[state]}</p>
             {state === "off" && (
               <Button disabled={busy !== undefined || !userId} onClick={() => void turnOn()}>
                 푸시 알림 켜기
@@ -141,10 +141,10 @@ function BrowserNotifications() {
             )}
           </>
         )}
-        {busy === "on" && <p className="text-muted-foreground">켜는 중…</p>}
-        {busy === "off" && <p className="text-muted-foreground">끄는 중…</p>}
+        {busy === "on" && <p className="text-ui-muted">켜는 중…</p>}
+        {busy === "off" && <p className="text-ui-muted">끄는 중…</p>}
         {error && (
-          <p role="alert" className="text-destructive">
+          <p role="alert" className="text-ui-danger-text">
             {error}
           </p>
         )}

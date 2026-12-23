@@ -192,7 +192,7 @@ export function ChannelHeader({
           <HashIcon className="size-4 shrink-0 opacity-60" aria-hidden />
           <span className="truncate">{channel.data?.name}</span>
           {channel.data && isChannelArchived(channel.data) && (
-            <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+            <span className="shrink-0 rounded-ui-sm bg-ui-sunken px-1.5 py-0.5 text-xs font-normal text-ui-muted">
               보관됨
             </span>
           )}
@@ -201,10 +201,10 @@ export function ChannelHeader({
           <ConversationTitle channelId={channelId} conversationId={conversationId} />
           {!narrow && channel.data?.topic && (
             <>
-              <span aria-hidden className="shrink-0 text-muted-foreground">
+              <span aria-hidden className="shrink-0 text-ui-muted">
                 ·
               </span>
-              <span className="truncate text-muted-foreground" title={channel.data.topic}>
+              <span className="truncate text-ui-muted" title={channel.data.topic}>
                 {channel.data.topic}
               </span>
             </>

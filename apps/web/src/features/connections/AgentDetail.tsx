@@ -110,13 +110,13 @@ export function AgentDetail() {
         <AgentChips agent={agent} />
         <RunnerWarning agent={agent} />
         {openclaw && agent.gateway === null && (
-          <p className="text-xs font-medium text-destructive">
+          <p className="text-xs font-medium text-ui-danger-text">
             {canMove
               ? "Gateway 가 삭제됨 — 다른 Gateway 로 옮기세요"
               : "Gateway 가 삭제됨 — admin 이 다른 Gateway 로 옮길 때까지 답하지 못합니다"}
           </p>
         )}
-        {readOnly && <p className="text-xs text-muted-foreground">{LOCKED_NOTICE}</p>}
+        {readOnly && <p className="text-xs text-ui-muted">{LOCKED_NOTICE}</p>}
       </DetailHeader>
       {archived ? (
         <ArchivedBody agent={agent} readOnly={readOnly} onRestored={() => heading.current?.focus()} />
@@ -125,7 +125,7 @@ export function AgentDetail() {
           {agent.provider === "runner" && (
             <DetailCard title="실행">
               <dl className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                <dt className="text-muted-foreground">프로그램</dt>
+                <dt className="text-ui-muted">프로그램</dt>
                 <dd className="inline-flex items-center gap-1.5">
                   {agent.program ? (
                     <>
@@ -135,7 +135,7 @@ export function AgentDetail() {
                   ) : (
                     "모름"
                   )}
-                  <span className="text-xs text-muted-foreground">(만든 뒤에는 바꿀 수 없습니다)</span>
+                  <span className="text-xs text-ui-muted">(만든 뒤에는 바꿀 수 없습니다)</span>
                 </dd>
               </dl>
               {!readOnly && agent.sessionDefaults && (
@@ -190,7 +190,7 @@ export function AgentDetail() {
 }
 
 const CHIP = "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs";
-const CHIP_LINK = `${CHIP} text-foreground underline-offset-4 outline-none hover:bg-accent hover:underline focus-visible:ring-2 focus-visible:ring-ring`;
+const CHIP_LINK = `${CHIP} text-ui-fg underline-offset-4 outline-none hover:bg-ui-hover hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus`;
 
 /**
  * 칩 줄 — 프로그램(또는 OpenClaw) · 러너/Gateway(그 상세로) · 프로젝트(그 상세로, admin 이상만 안다 — 서버가 준다) 또는 「봇」
@@ -219,7 +219,7 @@ function AgentChips({ agent }: { agent: Agent }) {
             params={{ runnerId: agent.runner.tokenId }}
             className={CHIP_LINK}
           >
-            <LaptopIcon aria-hidden className="size-3.5 text-muted-foreground" />
+            <LaptopIcon aria-hidden className="size-3.5 text-ui-muted" />
             러너 {agent.runner.label}
           </Link>
         )}
@@ -245,7 +245,7 @@ function AgentChips({ agent }: { agent: Agent }) {
           params={{ gatewayId: agent.gateway.id }}
           className={CHIP_LINK}
         >
-          <ServerIcon aria-hidden className="size-3.5 text-muted-foreground" />
+          <ServerIcon aria-hidden className="size-3.5 text-ui-muted" />
           Gateway {agent.gateway.name}
         </Link>
       ) : (
@@ -270,14 +270,14 @@ function ArchivedBody({
   const { restore, isPending } = useRestoreAgent();
   const handle = `@${agent.handle}`;
   return (
-    <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-4 text-sm">
-      <p className="text-muted-foreground">
+    <div className="flex flex-col items-start gap-3 rounded-ui-lg border border-dashed p-4 text-sm">
+      <p className="text-ui-muted">
         {handle} · {providerIdLabel(agent.provider)}{" "}
         <code className="font-mono">{agent.providerAgentId}</code>
       </p>
       {!readOnly &&
         (agent.runnerAgent?.projectId === null && !agent.runner?.bot ? (
-          <p className="text-xs text-muted-foreground">{NO_PROJECT_RESTORE}</p>
+          <p className="text-xs text-ui-muted">{NO_PROJECT_RESTORE}</p>
         ) : (
           <Button
             variant="outline"

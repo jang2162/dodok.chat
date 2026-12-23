@@ -1,22 +1,33 @@
+@import "@develma/ui/styles.css";
+@import "./theme/brand.css";
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@develma/ui/tailwind.css";
 @import "./theme/tokens.css";
+@import "./theme/legacy.css";
 
 /* Streamdown(메시지 마크다운)이 쓰는 유틸리티 클래스를 Tailwind 가 찾게 한다 */
 @source "../node_modules/streamdown/dist/*.js";
 
 @layer base {
   * {
-    @apply border-border outline-ring;
+    @apply border-ui-border outline-ui-focus;
   }
+  /* `ui-root` 대신 여기서 정한다. 그 클래스는 어디서나 줄을 끊어(`overflow-wrap: anywhere`) 좁은 칸의 이름이 한 글자씩 접힌다 */
   body {
-    @apply bg-background font-sans text-foreground antialiased;
+    @apply bg-ui-bg font-sans text-ui-fg antialiased;
     /* 한국어는 어절 단위로 줄을 바꾼다. 긴 주소·코드처럼 한 어절이 넘치면 그 안에서 끊는다 */
     word-break: keep-all;
     overflow-wrap: break-word;
   }
   ::selection {
-    @apply bg-primary/20;
+    @apply bg-ui-accent/20;
+  }
+  /* 아이콘은 글자 옆에 두는 크기가 기본이다. 다른 크기는 `size-*` 로 준다 */
+  .lucide {
+    width: var(--ui-icon);
+    height: var(--ui-icon);
+    flex-shrink: 0;
   }
 }
 

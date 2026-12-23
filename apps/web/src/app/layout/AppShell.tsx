@@ -109,7 +109,7 @@ export function AppShell() {
       <OpenSidebarContext.Provider value={narrow ? openSidebar : collapsed ? expandSidebar : undefined}>
         <SidebarTriggerContext.Provider value={trigger}>
           <SidebarSheetOpenContext.Provider value={narrow && sheetOpen}>
-            <div data-testid="app-shell" className="flex h-dvh bg-background text-foreground">
+            <div data-testid="app-shell" className="flex h-dvh bg-ui-bg text-ui-fg">
               {narrow ? (
                 <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
                   <SheetContent

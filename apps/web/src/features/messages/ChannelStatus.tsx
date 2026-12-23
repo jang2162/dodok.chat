@@ -13,7 +13,7 @@ export function ChannelLoading() {
       <div className="flex h-14 shrink-0 items-center border-b px-2">
         <OpenSidebarButton />
       </div>
-      <p role="status" className="p-6 text-sm text-muted-foreground">
+      <p role="status" className="p-6 text-sm text-ui-muted">
         불러오는 중…
       </p>
     </>
@@ -35,7 +35,7 @@ export function ChannelOffline() {
       )}
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
         <h1 className="text-lg font-semibold">오프라인이라 이 채널을 열 수 없습니다</h1>
-        <p className="text-sm text-muted-foreground">이 기기에 저장된 세션이 없습니다.</p>
+        <p className="text-sm text-ui-muted">이 기기에 저장된 세션이 없습니다.</p>
       </div>
     </>
   );
@@ -65,7 +65,7 @@ export function ChannelUnavailable({
         {notFound ? (
           <>
             <h1 className="text-lg font-semibold">채널을 찾을 수 없습니다</h1>
-            <p className="text-sm text-muted-foreground">삭제되었거나 주소가 잘못되었습니다.</p>
+            <p className="text-sm text-ui-muted">삭제되었거나 주소가 잘못되었습니다.</p>
             <Button asChild variant="outline" size="sm">
               <Link to="/">첫 화면으로</Link>
             </Button>
@@ -73,7 +73,7 @@ export function ChannelUnavailable({
         ) : (
           <>
             <h1 className="text-lg font-semibold">채널을 불러오지 못했습니다</h1>
-            {cause && <p className="text-sm text-muted-foreground">{cause}</p>}
+            {cause && <p className="text-sm text-ui-muted">{cause}</p>}
             <Button variant="outline" size="sm" disabled={retrying} onClick={onRetry}>
               다시 시도
             </Button>

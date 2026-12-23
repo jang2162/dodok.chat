@@ -31,8 +31,8 @@ export function MentionChip({ kind, id }: { kind: "a" | "u"; id: string }) {
       data-archived={archived || undefined}
       data-deactivated={deactivated || undefined}
       className={cn(
-        "rounded bg-primary-tint px-1 font-medium whitespace-nowrap text-primary-ink",
-        !handle && "bg-muted text-muted-foreground",
+        "rounded-ui-sm bg-ui-accent-soft px-1 font-medium whitespace-nowrap text-ui-accent-text",
+        !handle && "bg-ui-sunken text-ui-muted",
       )}
     >
       {kind === "a" && handle && (
@@ -44,8 +44,8 @@ export function MentionChip({ kind, id }: { kind: "a" | "u"; id: string }) {
         />
       )}
       {`@${handle ?? "알 수 없음"}`}
-      {archived && <ArchivedTag className="ml-1 text-xs font-normal text-muted-foreground" />}
-      {deactivated && <DeactivatedTag className="ml-1 text-xs font-normal text-muted-foreground" />}
+      {archived && <ArchivedTag className="ml-1 text-xs font-normal text-ui-muted" />}
+      {deactivated && <DeactivatedTag className="ml-1 text-xs font-normal text-ui-muted" />}
     </Tag>
   );
 }

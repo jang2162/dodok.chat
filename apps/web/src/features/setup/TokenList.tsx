@@ -121,7 +121,7 @@ export function TokenList({
     <>
       {revokedIds.length > 0 && (
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">폐기됨 {revokedIds.length}</span>
+          <span className="text-xs text-ui-muted">폐기됨 {revokedIds.length}</span>
           <HideAllButton
             count={revokedIds.length}
             pending={hiding.pending}
@@ -129,7 +129,7 @@ export function TokenList({
           />
         </div>
       )}
-      <ul className="flex flex-col divide-y rounded-md border">
+      <ul className="flex flex-col divide-y rounded-ui border">
         {tokens.map((token) => {
           const revoked = token.revokedAt !== null;
           return (
@@ -140,16 +140,14 @@ export function TokenList({
             >
               <div className="flex min-w-0 flex-col gap-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={revoked ? "font-medium text-muted-foreground line-through" : "font-medium"}
-                  >
+                  <span className={revoked ? "font-medium text-ui-muted line-through" : "font-medium"}>
                     {token.label}
                   </span>
-                  <span className="font-mono text-xs text-muted-foreground">{`dbt_${token.prefix}…`}</span>
+                  <span className="font-mono text-xs text-ui-muted">{`dbt_${token.prefix}…`}</span>
                   {token.id === connectedId && <StatusChip tone="success" label="지금 접속 중" />}
                   {revoked && <Badge variant="outline">폐기됨</Badge>}
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-ui-muted">
                   만든 때 {when(token.createdAt)} · 마지막 사용{" "}
                   {token.lastUsedAt ? when(token.lastUsedAt) : "없음"}
                 </p>

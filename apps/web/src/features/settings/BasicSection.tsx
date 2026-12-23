@@ -75,7 +75,7 @@ export function BasicSection({ channel }: { channel: Channel }) {
             onChange={(e) => edit({ name: e.target.value })}
           />
           {nameMissing && (
-            <p id={`${id}-name-error`} className="text-xs text-destructive">
+            <p id={`${id}-name-error`} className="text-xs text-ui-danger-text">
               이름은 비울 수 없습니다
             </p>
           )}
@@ -95,7 +95,7 @@ export function BasicSection({ channel }: { channel: Channel }) {
           />
         </div>
         {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
             {error.message}
           </p>
         )}

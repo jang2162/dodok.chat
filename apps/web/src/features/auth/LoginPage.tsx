@@ -74,7 +74,7 @@ export function LoginPage() {
           aria-expanded={tokenOpen}
           aria-controls={tokenOpen ? "login-token-form" : undefined}
           onClick={() => setTokenOpen((open) => !open)}
-          className="flex items-center gap-1 self-start rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex items-center gap-1 self-start rounded-ui-sm text-sm text-ui-muted outline-none hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus"
         >
           <ChevronDownIcon
             aria-hidden

@@ -4,20 +4,20 @@ import { type DiffLine, lineDiff } from "./lineDiff";
 import type { ToolView } from "./toolView";
 
 // relative — 숨은 글(sr-only)이 absolute 라, 없으면 이 상자의 스크롤을 벗어나 바깥 목록의 높이를 늘린다
-const BOX = "relative max-h-60 overflow-auto rounded bg-muted py-2 font-mono text-xs";
-const NOTE = "text-[11px] text-muted-foreground";
+const BOX = "relative max-h-60 overflow-auto rounded-ui-sm bg-ui-sunken py-2 font-mono text-xs";
+const NOTE = "text-[11px] text-ui-muted";
 
 const SIGN: Record<DiffLine["type"], { mark: string; spoken?: string; className?: string }> = {
   same: { mark: " " },
-  del: { mark: "−", spoken: "지움", className: "bg-destructive/12" },
-  add: { mark: "+", spoken: "더함", className: "bg-success/14" },
+  del: { mark: "−", spoken: "지움", className: "bg-ui-danger-soft" },
+  add: { mark: "+", spoken: "더함", className: "bg-ui-success-soft" },
 };
 
 /** 수정·쓰기 도구의 펼친 자리 — 전체 경로와 바뀐 내용. 인자에 파일 안의 위치가 없어 줄 번호는 보이지 않는다 */
 export function ToolDiff({ view }: { view: Extract<ToolView, { kind: "edit" | "write" }> }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="font-mono text-xs break-all text-muted-foreground">{view.path}</span>
+      <span className="font-mono text-xs break-all text-ui-muted">{view.path}</span>
       {view.kind === "write" ? (
         <>
           <span className={NOTE}>이전 내용은 알 수 없음</span>

@@ -23,7 +23,7 @@ export function AuthField({
       <Label htmlFor={id}>{label}</Label>
       <Input id={id} ref={ref} aria-invalid={error !== undefined} aria-describedby={describedBy} {...input} />
       {hint !== undefined && error === undefined && (
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+        <p id={`${id}-hint`} className="text-xs text-ui-muted">
           {hint}
         </p>
       )}

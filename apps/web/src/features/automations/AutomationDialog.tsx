@@ -22,7 +22,7 @@ const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const NAME_TAKEN = "같은 이름의 자동화가 있습니다";
 
 const SELECT =
-  "h-9 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "h-9 w-full rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus";
 
 type Draft = {
   name: string;
@@ -321,16 +321,16 @@ export function AutomationDialog({
                     </div>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-ui-muted">
                   {timeZone ? `시간대 ${timeZone}` : "워크스페이스 시간대"}
                 </p>
               </fieldset>
             )}
             {automation?.kind === "webhook" && (
-              <div className="grid gap-2 rounded-md border p-3">
+              <div className="grid gap-2 rounded-ui border p-3">
                 <p className="text-sm font-medium">웹훅 주소</p>
                 {askReissue ? (
-                  <div className="flex flex-col gap-2 rounded-md border border-destructive bg-destructive/10 p-3 text-sm">
+                  <div className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm">
                     <p>옛 주소는 곧바로 쓸 수 없게 됩니다.</p>
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -361,7 +361,7 @@ export function AutomationDialog({
               </div>
             )}
             {error !== undefined && (
-              <p role="alert" className="text-sm text-destructive">
+              <p role="alert" className="text-sm text-ui-danger-text">
                 {error}
               </p>
             )}

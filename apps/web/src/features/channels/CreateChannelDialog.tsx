@@ -112,7 +112,7 @@ export function CreateChannelDialog({
             />
           </div>
           {formError && (
-            <p id={errorId} role="alert" className="text-sm text-destructive">
+            <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
               {formError.message}
             </p>
           )}

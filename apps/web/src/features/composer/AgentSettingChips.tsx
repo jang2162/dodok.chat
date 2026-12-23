@@ -111,14 +111,14 @@ export function modelLabelOf(row: ConversationAgentSettings, models: readonly Ru
 function ChipText({ name, value }: { name: string; value: string }) {
   return (
     <>
-      <span className="shrink-0 text-muted-foreground">{name}</span> <span className="truncate">{value}</span>
+      <span className="shrink-0 text-ui-muted">{name}</span> <span className="truncate">{value}</span>
     </>
   );
 }
 
 // 최대폭은 12rem 과 칸 폭 가운데 작은 쪽 — 패널 grid 의 열이 좁으면 칸 안에서 줄임표(채널 UI·권한 모드 스펙 2장)
 const CHIP =
-  "h-6 min-w-0 max-w-[min(12rem,100%)] gap-1 rounded-full border border-input bg-background px-2 text-xs font-normal text-foreground";
+  "h-6 min-w-0 max-w-[min(12rem,100%)] gap-1 rounded-full border border-ui-control bg-ui-bg px-2 text-xs font-normal text-ui-fg";
 
 /**
  * 작성기 위 칩 셋(작성기 칩 스펙 5.4) — 모델·노력치(effort)·권한. 칩을 누르면 그 칩의 선택지만 뜨고, 고르면 바로 저장한다(부르는 쪽이 대화면
@@ -233,12 +233,12 @@ export function AgentSettingChips({
             type="button"
             variant="ghost"
             size="sm"
-            className={cn(CHIP, effortOff && "border-warning")}
+            className={cn(CHIP, effortOff && "border-ui-warn-text")}
             disabled={saving}
             aria-label={`@${handle} 노력치: ${effortLabel}${effortOff ? ` — ${EFFORT_UNSUPPORTED}` : ""}`}
             aria-invalid={effortOff || undefined}
           >
-            {effortOff && <TriangleAlertIcon className="size-3 text-warning" aria-hidden />}
+            {effortOff && <TriangleAlertIcon className="size-3 text-ui-warn-text" aria-hidden />}
             <ChipText name="노력" value={effortLabel} />
             <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
           </Button>
@@ -296,7 +296,7 @@ export function AgentSettingChips({
             ))}
           </DropdownMenuRadioGroup>
           {reasons.length > 0 && (
-            <DropdownMenuLabel className="max-w-56 text-xs font-normal text-muted-foreground">
+            <DropdownMenuLabel className="max-w-56 text-xs font-normal text-ui-muted">
               {reasons.join(" · ")}
             </DropdownMenuLabel>
           )}

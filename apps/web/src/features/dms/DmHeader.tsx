@@ -211,7 +211,7 @@ export function DmHeader({
           <span className="truncate">{agent?.name ?? "DM"}</span>
           {!narrow && agent && (
             // 이름보다 먼저 줄어든다 — 좁은 화면에서 라벨이 자리를 쥐면 이름이 한 글자로 잘린다
-            <span className="min-w-0 shrink-1000 truncate text-xs font-normal text-muted-foreground">
+            <span className="min-w-0 shrink-1000 truncate text-xs font-normal text-ui-muted">
               {dmProviderLine(agent)}
             </span>
           )}
@@ -396,11 +396,11 @@ function DmInstructionDialog({
               setSaved(false);
             }}
           />
-          <p id={`${id}-count`} className="text-xs text-muted-foreground">
+          <p id={`${id}-count`} className="text-xs text-ui-muted">
             {(PROMPT_MAX - value.length).toLocaleString("ko-KR")}자 남음
           </p>
           {saved && (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="text-sm text-ui-muted">
               {PROMPT_SAVED_NOTICE}
             </p>
           )}
@@ -427,5 +427,5 @@ function DmInstructionDialog({
 
 function ReadOnlyLine({ channelId }: { channelId: string }) {
   const reason = useDm(channelId)?.readOnlyReason;
-  return reason ? <p className="text-sm text-muted-foreground">{DM_READ_ONLY_TEXT[reason]}</p> : null;
+  return reason ? <p className="text-sm text-ui-muted">{DM_READ_ONLY_TEXT[reason]}</p> : null;
 }

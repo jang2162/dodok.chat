@@ -41,7 +41,7 @@ export function SessionInvitePills({
       {invited.map((agent) => (
         <span
           key={agent.id}
-          className="flex shrink-0 items-center gap-0.5 rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+          className="flex shrink-0 items-center gap-0.5 rounded-full border px-2 py-0.5 text-xs text-ui-muted"
         >
           @{agent.handle}
           <span className="sr-only">,</span> 초대됨
@@ -49,7 +49,7 @@ export function SessionInvitePills({
             <IconTooltip label={isNew ? "초대 빼기" : "세션에서 내보내기"} disabled={removing}>
               <button
                 type="button"
-                className="ml-0.5 rounded-full p-0.5 hover:bg-muted"
+                className="ml-0.5 rounded-full p-0.5 hover:bg-ui-sunken"
                 aria-label={isNew ? `@${agent.handle} 초대 빼기` : `@${agent.handle} 세션에서 내보내기`}
                 disabled={removing}
                 onClick={() => remove(agent.id)}
