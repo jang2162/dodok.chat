@@ -1,4 +1,4 @@
-import { Alert, Banner, Button } from "@develma/ui";
+import { Banner, Button } from "@develma/ui";
 import { Link } from "@tanstack/react-router";
 import { UnplugIcon } from "lucide-react";
 import { useAdapterStatus, useIsOwner } from "@/api/queries";

@@ -9,23 +9,12 @@ import {
   SUBSESSION_TARGETS_MAX,
 } from "@dodok/shared";
 import { GitBranchPlusIcon } from "lucide-react";
-import {
-  createContext,
-  type FormEvent,
-  type RefObject,
-  useContext,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { createContext, type FormEvent, type RefObject, useContext, useMemo, useRef, useState } from "react";
 import { toast } from "@/ui/toast";
 import { formError } from "@/api/formErrors";
 import { useAgents, useMembers } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
-import { cn } from "@/lib/utils";
 
-import { focusBack } from "@/ui/focusBack";
 import { Field } from "@/ui/field";
 
 import { RowAction } from "@/features/messages/RowAction";
@@ -86,7 +75,6 @@ export function OpenSubsessionDialog({
   const [picked, setPicked] = useState<string[]>([]);
   const [targets, setTargets] = useState<Record<string, Target>>({});
   const [error, setError] = useState<string>();
-  const id = useId();
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);

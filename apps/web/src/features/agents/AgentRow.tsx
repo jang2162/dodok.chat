@@ -109,7 +109,6 @@ const DM_ACCESS_LABEL: Record<DmAccess, string> = { off: "끔", admins: "admin �
 export function DmAccessField({ agent, readOnly }: { agent: Agent; readOnly: boolean }) {
   const save = usePatchAgent();
   const [error, setError] = useState<string>();
-  const id = useId();
   const value = agent.dmAccess;
 
   function choose(next: DmAccess) {
@@ -158,7 +157,6 @@ export function RunTimeoutField({ agent, readOnly }: { agent: Agent; readOnly: b
   const current = agent.runTimeoutMinutes;
   const [draft, setDraft] = useState(current === null ? "" : String(current));
   const [error, setError] = useState<string>();
-  const id = useId();
   const label = current === null ? "없음" : `${current}분`;
 
   if (readOnly)
@@ -502,7 +500,6 @@ export function BasePromptEditor({ agent, readOnly }: { agent: Agent; readOnly: 
   const [error, setError] = useState<string>();
   // 편집을 닫으면(저장·취소) 다시 그려지는 편집 버튼에 초점 — 편집칸이 사라져 body 로 떨어지지 않게
   const [refocus, setRefocus] = useState(false);
-  const id = useId();
   const handle = `@${agent.handle}`;
 
   if (draft === undefined || readOnly) {

@@ -1,11 +1,10 @@
 import { Alert, Button, NativeSelect, Segment, SegmentedControl } from "@develma/ui";
 import { Field } from "@/ui/field";
 import type { Channel, ChannelMember, Person, SessionPolicy } from "@dodok/shared";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useCanManage, usePeople } from "@/api/queries";
 import { useSetSessionManager } from "@/features/conversations/mutations";
-import { cn } from "@/lib/utils";
 import { usePatchChannel } from "./mutations";
 import { Section } from "./Section";
 

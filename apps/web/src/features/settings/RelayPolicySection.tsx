@@ -5,7 +5,6 @@ import { MinusIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { formError, validationField } from "@/api/formErrors";
 import { useCanManage } from "@/api/queries";
-import { cn } from "@/lib/utils";
 
 import { usePatchChannel } from "./mutations";
 import { type RelayForm, type RelayFormField, fromForm, toForm } from "./relayPolicyForm";
@@ -24,7 +23,6 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
   const [draft, setDraft] = useState<RelayForm>();
   const [error, setError] = useState<{ message: string; field?: RelayFormField }>();
   const [saved, setSaved] = useState(false);
-  const id = useId();
   // 잠겼으면 저장되지 않은 초안이 아니라 서버 값을 보인다(강등 직후 — `OverrideEditor` 와 같은 규칙)
   const form = (locked ? undefined : draft) ?? toForm(channel.relayPolicy);
 

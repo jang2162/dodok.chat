@@ -11,7 +11,7 @@ import {
 import type { Agent } from "@dodok/shared";
 import { useNavigate } from "@tanstack/react-router";
 import { AtSignIcon, MessageSquareIcon, SettingsIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
-import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useId, useState } from "react";
 import { toast } from "@/ui/toast";
 import { useShallow } from "zustand/react/shallow";
 import { useMe, useMembers, usePeople } from "@/api/queries";

@@ -3,7 +3,6 @@ import type { Channel } from "@dodok/shared";
 import { useId, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useCanManage } from "@/api/queries";
-import { cn } from "@/lib/utils";
 
 import { usePatchChannel } from "./mutations";
 import { useRegisterDraft } from "./draft";

@@ -2,7 +2,7 @@ import { Radio, RadioGroup } from "@develma/ui";
 import { Field } from "@/ui/field";
 import { LinkButton } from "@/ui/link-button";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { roleAtLeast } from "@dodok/shared";
 import { useRole } from "@/api/queries";
 import { isDesktop } from "@/desktop/bridge";
@@ -33,7 +33,6 @@ export function NewConnection() {
   const navigate = useNavigate();
   const { focusDetail } = useConnections();
   const [kind, setKind] = useState<Kind>("gateway");
-  const id = useId();
   const desktop = isDesktop();
   const machine = useMachineInfo();
   const kinds: Kind[] = desktop ? ["gateway", "runner", "this-computer"] : ["gateway", "runner"];

@@ -68,7 +68,6 @@ export function IssueDialog<T extends Issued>({
   const [error, setError] = useState<string>();
   const [issued, setIssued] = useState<T>();
   const issue = useIssueToken<T>(path, listKey, setIssued);
-  const labelId = useId();
   const errorId = useId();
   const trimmed = label.trim();
   const stayRef = useRef<HTMLButtonElement>(null);

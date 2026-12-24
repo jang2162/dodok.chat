@@ -737,7 +737,6 @@ export function SessionDefaultsForm({
     ? runner.programs.find((p) => p.program === program)?.ceiling.maxPermissionMode
     : undefined;
   const ceilingPending = tokenId !== undefined && runners.isPending;
-  const ids = useId();
   const [draft, setDraft] = useState<DefaultsDraft>({
     model: defaults.model ?? "",
     effort: defaults.effort ?? "",

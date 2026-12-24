@@ -2,7 +2,7 @@ import { Alert, Button, Checkbox } from "@develma/ui";
 import { DownloadIcon } from "lucide-react";
 import type { Agent } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type ReactNode, useId, useMemo, useState } from "react";
+import { type FormEvent, type ReactNode, useMemo, useState } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { qk } from "@/api/queries";
 
@@ -209,7 +209,6 @@ function DiscoverList({
 }) {
   const create = useCreateAgent();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const baseId = useId();
 
   const candidates = discovered.filter((d) => !registeredIds.has(d.providerAgentId));
   const archivedOf = (c: DiscoveredAgent) => c.archivedAgentId ?? archivedIds.get(c.providerAgentId);
@@ -279,7 +278,7 @@ function DiscoverList({
       ) : (
         <div className="flex flex-col gap-2">
           <ul className="flex flex-col gap-2">
-            {candidates.map((c, i) => {
+            {candidates.map((c) => {
               const label = c.name ?? c.providerAgentId;
               const archivedId = archivedOf(c);
               if (archivedId !== undefined)

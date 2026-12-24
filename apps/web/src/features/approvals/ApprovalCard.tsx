@@ -1,4 +1,4 @@
-import { Button, Icon } from "@develma/ui";
+import { Button } from "@develma/ui";
 import type {
   ApprovalDecision,
   ApprovalKind,

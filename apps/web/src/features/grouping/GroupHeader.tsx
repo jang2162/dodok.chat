@@ -2,7 +2,7 @@ import { Button, IconButton, MenuSeparator, TextInput } from "@develma/ui";
 import { Field } from "@/ui/field";
 import { SIDEBAR_LIMITS } from "@dodok/shared";
 import { ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 
@@ -136,7 +136,6 @@ export function GroupNameDialog({
   onSubmit: (name: string) => void;
 }) {
   const [name, setName] = useState(initial);
-  const nameId = useId();
   // 열 때마다 처음 값에서 시작한다
   useEffect(() => {
     if (open) setName(initial);

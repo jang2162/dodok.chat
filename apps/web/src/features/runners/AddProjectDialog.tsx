@@ -2,7 +2,7 @@ import { Alert, Badge, Button, Radio, RadioGroup, Segment, SegmentedControl, Tex
 import { Field } from "@/ui/field";
 import { isSelectableRoot, RunnerRelPath, type RunnerSummary } from "@dodok/shared";
 import { FolderIcon, GitBranchIcon, PlusIcon } from "lucide-react";
-import { type FormEvent, type RefObject, useEffect, useId, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError } from "@/api/http";
 import { qk } from "@/api/queries";
@@ -79,7 +79,6 @@ export function AddProjectDialog({
   const root = roots.find((r) => r.id === rootId) ?? roots[0];
   const browseOff = runner.browse === false || denied;
   const typing = browseOff || mode === "type";
-  const rootFieldId = useId();
 
   function onOpenChange(next: boolean) {
     if (!next && create.isPending) return;
@@ -197,7 +196,6 @@ export function AddProjectDialog({
 function TypedPath({ rootLabel, onPick }: { rootLabel: string; onPick: (relPath: string) => void }) {
   const [raw, setRaw] = useState("");
   const [error, setError] = useState<string>();
-  const id = useId();
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -380,7 +378,6 @@ function ConfirmStep({
 }) {
   const [label, setLabel] = useState("");
   const [labelError, setLabelError] = useState<string>();
-  const id = useId();
   const place = picked.relPath === "" ? rootLabel : `${rootLabel}/${picked.relPath}`;
 
   function submit(e: FormEvent<HTMLFormElement>) {

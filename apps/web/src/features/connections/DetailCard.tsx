@@ -1,6 +1,6 @@
 import { IconButton } from "@develma/ui";
 import { EllipsisIcon } from "lucide-react";
-import { type ReactNode, type RefObject, useCallback, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import type { StateTone } from "./tree";

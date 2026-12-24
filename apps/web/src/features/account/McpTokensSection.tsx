@@ -168,7 +168,6 @@ function IssueMcpTokenDialog({
   const [error, setError] = useState<string>();
   const [issued, setIssued] = useState<PersonalTokenIssued>();
   const issue = useIssueToken<PersonalTokenIssued>("/me/tokens", qk.personalTokens, setIssued);
-  const labelId = useId();
   const errorId = useId();
   const trimmed = label.trim();
   const stayRef = useRef<HTMLButtonElement>(null);

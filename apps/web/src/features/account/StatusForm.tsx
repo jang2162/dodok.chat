@@ -1,9 +1,8 @@
 import { Button, Checkbox, NativeSelect, TextInput, ToggleButton } from "@develma/ui";
 import { Field } from "@/ui/field";
 import { type MyStatus, StatusMessage, type StatusMode } from "@dodok/shared";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { formError } from "@/api/formErrors";
-import { cn } from "@/lib/utils";
 
 import { untilLabel } from "@/features/profile/format";
 import { type ExpiryChoice, expiryOf } from "./avatarImage";
@@ -86,7 +85,6 @@ const choiceOf = (preset: Preset, custom: string, keep?: string | null): ExpiryC
  */
 export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; onSaved?: () => void }) {
   const update = useUpdateMyStatus();
-  const textId = useId();
   const initialMode = status?.mode ?? "auto";
   const keepMode = status?.modeUntil ?? undefined;
   const keepText = status?.message?.until ?? undefined;

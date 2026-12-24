@@ -28,8 +28,6 @@ export function CreateChannelDialog({
   const [formError, setFormError] = useState<{ message: string; field?: Field }>();
   const create = useCreateChannel();
   const navigate = useNavigate();
-  const nameId = useId();
-  const topicId = useId();
   const errorId = useId();
   const trimmedName = name.trim();
 

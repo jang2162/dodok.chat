@@ -2,7 +2,7 @@ import { Button as AriaButton } from "react-aria-components";
 import { Button, IconButton, TextInput } from "@develma/ui";
 import { type Conversation, ConversationTitle as TitleSchema } from "@dodok/shared";
 import { CircleSlashIcon } from "lucide-react";
-import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useRef, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useChannelArchived } from "@/features/channels/archived";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
@@ -60,7 +60,6 @@ function RenameDialog({ conversation }: { conversation: Conversation }) {
   const [draft, setDraft] = useState(conversation.title);
   const [error, setError] = useState<string>();
   const patch = usePatchConversation(conversation.id);
-  const id = useId();
 
   function change(next: boolean) {
     if (!next && patch.isPending) return;

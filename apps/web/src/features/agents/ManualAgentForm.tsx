@@ -1,7 +1,7 @@
 import { Alert, Button, TextInput, type TextInputProps } from "@develma/ui";
 import { Field } from "@/ui/field";
 import { type AdapterProvider, Handle } from "@dodok/shared";
-import { type ReactNode, type FormEvent, useId, useState } from "react";
+import { type ReactNode, type FormEvent, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 
 import { handleFrom } from "./handleFrom";

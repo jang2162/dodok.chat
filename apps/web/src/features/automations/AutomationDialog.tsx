@@ -1,4 +1,4 @@
-import { Button, NativeSelect, Radio, RadioGroup, TextInput, TimeInput } from "@develma/ui";
+import { Button, NativeSelect, Radio, RadioGroup, TextInput } from "@develma/ui";
 import { Field } from "@/ui/field";
 import type { AutomationKind, AutomationSchedule, AutomationSummary } from "@dodok/shared";
 import { type FormEvent, type ReactNode, useId, useState } from "react";

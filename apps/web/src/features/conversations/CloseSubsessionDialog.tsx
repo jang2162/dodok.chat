@@ -1,7 +1,7 @@
 import { Button, Textarea } from "@develma/ui";
 import { type Conversation, SUBSESSION_RESULT_MAX } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, type RefObject, useEffect, useId, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useAgents } from "@/api/queries";
 import { getTimeline } from "@/realtime/timelineCache";
@@ -62,7 +62,6 @@ export function CloseSubsessionDialog({
   const [cascade, setCascade] = useState<number>();
   const [armed, setArmed] = useState(false);
   const [error, setError] = useState<string>();
-  const id = useId();
   // 열 때마다 미리 채운다 — 닫은 사이 새 에이전트 글이 왔을 수 있다
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {

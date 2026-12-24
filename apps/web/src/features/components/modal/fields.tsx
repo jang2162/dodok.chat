@@ -1,7 +1,7 @@
 import { Checkbox, TextInput, Textarea } from "@develma/ui";
 import { Field } from "@/ui/field";
 import type { Field as ModalFieldSpec } from "@dodok/shared";
-import { useId, useRef } from "react";
+import { useRef } from "react";
 
 import { OptionList } from "../OptionList";
 

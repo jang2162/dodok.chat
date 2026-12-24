@@ -7,7 +7,7 @@ import {
   GatewayUrl,
   type UpdateGatewayBody,
 } from "@dodok/shared";
-import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { detailField, validationField } from "@/api/formErrors";
 

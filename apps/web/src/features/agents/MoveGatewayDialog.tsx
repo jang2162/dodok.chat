@@ -1,6 +1,6 @@
 import { Button, Radio, RadioGroup } from "@develma/ui";
 import type { Agent } from "@dodok/shared";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { useAdapterStatus } from "@/api/queries";
 
@@ -30,7 +30,6 @@ export function MoveGatewayDialog({
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string>();
   const move = useMoveAgentGateway();
-  const fieldId = useId();
   const adapter = useAdapterStatus().data;
   const targets = (adapter?.provider === "openclaw" ? adapter.gateways : []).filter(
     (g) => g.id !== agent.gateway?.id && allowed(g.id),

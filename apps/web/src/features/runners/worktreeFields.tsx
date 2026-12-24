@@ -8,7 +8,7 @@ import {
   type RunnerProjectRef,
   type RunnerSummary,
 } from "@dodok/shared";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { formError } from "@/api/formErrors";
 
@@ -120,7 +120,6 @@ export function WorktreeFields({
   runner: RunnerSummary;
   disabled?: boolean;
 }) {
-  const ids = useId();
   const [editing, setEditing] = useState(false);
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -204,7 +203,6 @@ function LocationEditor({ runner, onPick }: { runner: RunnerSummary; onPick: (pi
   const root = roots.find((r) => r.id === rootId) ?? roots[0];
   const browseOff = runner.browse === false || denied;
   const typing = browseOff || mode === "type";
-  const ids = useId();
   if (!root) return null;
   return (
     <div className="flex min-w-0 flex-col gap-3 rounded-ui border p-3">
@@ -258,7 +256,6 @@ function LocationEditor({ runner, onPick }: { runner: RunnerSummary; onPick: (pi
 function TypedLocation({ rootLabel, onPick }: { rootLabel: string; onPick: (relPath: string) => void }) {
   const [raw, setRaw] = useState("");
   const [error, setError] = useState<string>();
-  const id = useId();
 
   function apply() {
     const trimmed = raw.trim();

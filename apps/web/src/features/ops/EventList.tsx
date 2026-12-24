@@ -1,4 +1,4 @@
-import { Button, Icon, Segment, SegmentedControl } from "@develma/ui";
+import { Button, Segment, SegmentedControl } from "@develma/ui";
 import type { OpsGatewayStatus, OpsSeverity } from "@dodok/shared";
 import { CircleXIcon, InfoIcon, type LucideIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useState } from "react";

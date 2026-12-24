@@ -11,7 +11,7 @@ import {
   type RunnerSettingsRoot,
   type RunnerSettingsRootStatus,
 } from "@dodok/shared";
-import { createContext, type FormEvent, type ReactNode, use, useEffect, useId, useState } from "react";
+import { createContext, type FormEvent, type ReactNode, use, useEffect, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { DetailCard } from "@/features/connections/DetailCard";
 import { DetailPending } from "@/features/connections/NotFoundDetail";
@@ -404,7 +404,6 @@ function AddRoot({
   taken: string[];
   onAdd: (root: RunnerSettingsRoot) => void;
 }) {
-  const ids = useId();
   const check = useCheckRunnerPath(runnerId);
   const ceilingRoots = ceiling?.roots;
   const [path, setPath] = useState("");

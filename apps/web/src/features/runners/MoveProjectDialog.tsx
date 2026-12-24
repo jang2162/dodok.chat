@@ -1,6 +1,6 @@
 import { Alert, Button, Radio, RadioGroup } from "@develma/ui";
 import type { Agent, RunnerProject, RunnerSummary } from "@dodok/shared";
-import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { useAgents } from "@/api/queries";
 
@@ -85,7 +85,6 @@ export function MoveProjectDialog({
     errorLine.current?.focus();
   }, [error]);
   const moved = useRef(false);
-  const id = useId();
   const others = runners.filter((r) => r.id !== runner.id && !r.revoked);
   const picked = others.find((r) => r.id === target && r.connected);
 

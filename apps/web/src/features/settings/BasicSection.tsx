@@ -1,7 +1,7 @@
 import { Alert, TextInput } from "@develma/ui";
 import { Field } from "@/ui/field";
 import type { Channel } from "@dodok/shared";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { formError, validationField } from "@/api/formErrors";
 
 import { usePatchChannel } from "./mutations";

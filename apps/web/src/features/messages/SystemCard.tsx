@@ -1,4 +1,3 @@
-import { Icon } from "@develma/ui";
 import type { Message, SystemKind } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { CircleXIcon, InfoIcon, type LucideIcon, TriangleAlertIcon } from "lucide-react";

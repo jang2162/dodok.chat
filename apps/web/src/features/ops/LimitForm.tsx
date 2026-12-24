@@ -1,7 +1,7 @@
 import { Button, Meter, TextInput } from "@develma/ui";
 import { Field } from "@/ui/field";
 import type { OpsStatus } from "@dodok/shared";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { Section } from "@/features/setup/sections";
 

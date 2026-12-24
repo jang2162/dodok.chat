@@ -658,7 +658,7 @@ describe("브리지 토큰", () => {
       it("「폐기」 더블클릭은 DELETE 를 보내지 않는다", async () => {
         const { server, first } = await openFirst();
         await userEvent.dblClick(first);
-        const dialog = await secondStep();
+        await secondStep();
         expect(server.count("DELETE", url)).toBe(0);
       });
 
