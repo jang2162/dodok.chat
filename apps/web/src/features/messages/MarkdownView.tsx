@@ -224,8 +224,8 @@ export const MarkdownView = memo(function MarkdownView({
     <Streamdown
       className={cn(
         "text-[15px] leading-normal break-words",
-        // 커서는 Streamdown 이 마지막 블록의 ::after 로 그린다 — 깜빡임만 우리가 얹는다(모션 허용일 때만)
-        caret && "[&>*:last-child]:after:text-ui-muted motion-safe:[&>*:last-child]:after:animate-pulse",
+        // 커서는 Streamdown 이 마지막 블록의 ::after 로 그린다 — 색과 깜빡임(모션 허용일 때만)은 styles.css 가 얹는다
+        caret && "markdown-caret",
       )}
       mode={streaming ? "streaming" : "static"}
       parseIncompleteMarkdown={!risky}

@@ -7,11 +7,13 @@
 /* Streamdown(메시지 마크다운)이 쓰는 유틸리티 클래스를 Tailwind 가 찾게 한다 */
 @source "../node_modules/streamdown/dist/*.js";
 /*
- * 이 넷은 Tailwind 에 맡기지 않는다. 만들어 주는 `:where(.x > :not(:last-child))` 는 WebKit 에서 `body` 끝에 무엇이 붙을 때마다(툴팁·메뉴·창)
- * 문서 전체의 스타일을 다시 계산하게 한다. Streamdown 의 본문과 표에는 아래에서 같은 뜻으로 준다. 앱의 코드는 `gap-*` 이나
- * `[&>*:nth-last-child(n+2)]:border-b` 를 쓴다
+ * Streamdown 이 다는 이 유틸리티들은 Tailwind 에 맡기지 않는다. 만들어 주는 `> :last-child` 꼴의 규칙은 WebKit 에서 `body` 끝에 무엇이 붙을
+ * 때마다(툴팁·메뉴·창) 문서 전체의 스타일을 다시 계산하게 한다. 창 위에 메뉴를 겹쳐 연 뒤에만 그러는 것도 있다. `:nth-last-child` 로 쓰면
+ * 괜찮아 아래에서 같은 뜻으로 준다. 앱의 코드도 `divide-*`·`space-*`·`:last-child` 대신 `gap-*` 이나 `[&>*:nth-last-child(n+2)]:border-b` 를 쓴다
  */
 @source not inline("{space-y-4,space-x-2,divide-y,divide-border}");
+@source not inline("[&>*:last-child]:{mb-0,after:inline,after:align-baseline}");
+@source not inline("[&>*:last-child]:after:content-[var(--streamdown-caret)]");
 @layer utilities {
   :where(.space-y-4) > :where(:nth-last-child(n + 2)) {
     margin-block: 0 calc(var(--spacing) * 4);
@@ -21,6 +23,23 @@
   }
   :where(.divide-y) > :where(:nth-last-child(n + 2)) {
     border-block-width: 0 1px;
+  }
+  /*
+   * 본문의 마지막 덩어리 — 아래 여백을 지우고, 스트리밍 중이면 끝에 커서를 붙인다(`markdown-caret` 은 MarkdownView 가 단다).
+   * `:not(:nth-last-child(n + 2))` 는 `:last-child` 와 같은 뜻이다. `:last-child` 와 `:nth-last-child(-n + 1)` 은 재 보니 비쌌다.
+   * 커서 글자는 Streamdown 이 변수로 준다. 코드나 표로 끝나면 주지 않는다
+   */
+  .space-y-4 > :not(:nth-last-child(n + 2)) {
+    margin-bottom: 0;
+  }
+  .markdown-caret > :not(:nth-last-child(n + 2))::after {
+    content: var(--streamdown-caret, "");
+    color: var(--ui-muted);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .markdown-caret > :not(:nth-last-child(n + 2))::after {
+      animation: var(--animate-pulse);
+    }
   }
 }
 
