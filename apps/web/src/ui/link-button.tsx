@@ -1,5 +1,4 @@
 import { Button, type ButtonProps, IconButton, type IconButtonProps } from "@develma/ui";
-import { type Ref, type RefObject, useLayoutEffect, useRef } from "react";
 import { type RegisteredRouter, type ToOptions, useRouter } from "@tanstack/react-router";
 
 /**
@@ -27,41 +26,7 @@ export function LinkButton<TTo extends string>(props: To<TTo> & Rest<ButtonProps
   return <Button {...(rest as ButtonProps)} href={useHref(to)} />;
 }
 
-/**
- * ui 0.9.0 은 `href` 를 받은 단추에서 `aria-expanded` 를 버린다 — 패널을 여닫는 머리의 링크가 펼침 상태를 잃지 않게 직접 단다.
- * TODO(@develma/ui): 링크에도 남기면 지운다
- */
-function useExpanded(
-  ref: Ref<HTMLAnchorElement> | undefined,
-  expanded: boolean | undefined,
-): (el: HTMLAnchorElement | null) => void {
-  const own = useRef<HTMLAnchorElement | null>(null);
-  const outer = useRef(ref);
-  outer.current = ref;
-  useLayoutEffect(() => {
-    if (expanded === undefined) own.current?.removeAttribute("aria-expanded");
-    else own.current?.setAttribute("aria-expanded", String(expanded));
-  });
-  return useRef((el: HTMLAnchorElement | null) => {
-    own.current = el;
-    const to = outer.current;
-    if (typeof to === "function") to(el);
-    else if (to) (to as RefObject<HTMLAnchorElement | null>).current = el;
-  }).current;
-}
-
-export function LinkIconButton<TTo extends string>({
-  ref,
-  "aria-expanded": expanded,
-  ...props
-}: To<TTo> & Rest<Omit<IconButtonProps, "aria-expanded">> & { "aria-expanded"?: boolean }) {
-  const [to, rest] = split<TTo, Rest<IconButtonProps>>(props as unknown as To<TTo> & Rest<IconButtonProps>);
-  const setRef = useExpanded(ref, expanded);
-  return (
-    <IconButton
-      {...(rest as IconButtonProps)}
-      ref={setRef as unknown as Ref<HTMLButtonElement>}
-      href={useHref(to)}
-    />
-  );
+export function LinkIconButton<TTo extends string>(props: To<TTo> & Rest<IconButtonProps>) {
+  const [to, rest] = split<TTo, Rest<IconButtonProps>>(props);
+  return <IconButton {...(rest as IconButtonProps)} href={useHref(to)} />;
 }

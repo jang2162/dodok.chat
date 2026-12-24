@@ -1,7 +1,6 @@
 import { UIProvider } from "@develma/ui";
-import { type ReactNode, useCallback, useEffect } from "react";
+import { type ReactNode, useCallback } from "react";
 import { I18nProvider } from "react-aria-components";
-import { passEscapeThroughTooltip } from "./tooltipEscape";
 
 /**
  * 앱과 시험이 함께 쓰는 ui 의 뿌리 — 토스트 자리, 부품의 언어, `href` 를 받은 부품의 이동. 날짜·시각 칸의 표기는 브라우저 언어가
@@ -16,7 +15,6 @@ export function AppUI({
 }) {
   // 바뀌면 안의 화면이 새로 그려진다
   const navigate = useCallback((href: string) => void router.navigate({ href }), [router]);
-  useEffect(passEscapeThroughTooltip, []);
   return (
     <I18nProvider locale="ko-KR">
       <UIProvider navigate={navigate}>{children}</UIProvider>
