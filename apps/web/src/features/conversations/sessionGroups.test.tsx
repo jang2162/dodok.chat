@@ -20,7 +20,11 @@ const id = (n: number) => uid(5_000 + n);
 const G1 = uid(9_001);
 const G2 = uid(9_002);
 const PAGE = 20;
-const NOW = Date.now();
+/** 낮으로 고정한다 — 자정 직후면 몇십 분 전 세션이 어제 것이 되어 줄에 시각 대신 날짜가 붙고, 제목의 번호와 이어 읽힌다 */
+const NOW = new Date(2026, 11, 24, 12).getTime();
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
+});
 const conv = (n: number, over: Partial<Conversation> = {}): Conversation =>
   conversationOf(CH, {
     id: id(n),
@@ -151,6 +155,7 @@ afterEach(() => {
   useUnread.getState().reset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const zone = (name: string) => screen.queryByRole("group", { name });
@@ -247,8 +252,7 @@ describe("세션 고정과 그룹 — 그리기", () => {
     stubServer({ conversations: convs(3), layout: layoutOf([1], [group(G1, "문서", [2])]) });
     open({ byDate: true });
     await waitFor(() => expect(rows("고정")).toEqual([1]));
-    const label = new Date(NOW - 3 * 60_000).getDate() === new Date().getDate() ? "오늘" : "어제";
-    const rest = within(zone("나머지") as HTMLElement).getByRole("group", { name: label });
+    const rest = within(zone("나머지") as HTMLElement).getByRole("group", { name: "오늘" });
     expect(titlesIn(rest)).toEqual(["세션 3"]);
     expect(screen.getAllByRole("group", { name: /오늘|어제/ })).toHaveLength(1);
   });
