@@ -41,7 +41,7 @@ export const ScrollQuietContext = createContext<ScrollQuiet | null>(null);
 
 /**
  * 굴러가는 동안 새로 생긴 줄이면 멈출 때까지 false. 메시지마다 메뉴와 툴팁이 달린 단추가 셋이라, 빠르게 굴리면 지나갈 줄의 단추를 만드는
- * 데 프레임을 쓴다. 한 번 참이 되면 그대로다
+ * 데 프레임을 쓴다. 한 번 참이 되면 그대로다. ui 0.10.1 에서도 이것을 빼면 WebKit 에서 빠지는 프레임이 0.6% 에서 6.4% 가 된다
  */
 export function useSettled(): boolean {
   const quiet = use(ScrollQuietContext);

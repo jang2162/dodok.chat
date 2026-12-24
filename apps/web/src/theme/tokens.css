@@ -41,7 +41,7 @@
 :root {
   /*
    * ui 의 기본값은 `system-ui` 로 시작한다. macOS 의 Chromium 은 그 이름 아래에서 한글을 그릴 때마다 대신할 글꼴을 다시 찾아, 긴 글을
-   * 치는 동안 그리는 시간이 50배가 된다. 같은 글꼴을 `-apple-system` 으로 부른다. TODO(@develma/ui): 기본값이 바뀌면 지운다
+   * 치는 동안 그리는 시간이 50배가 된다(0.10.1 도 같다). 같은 글꼴을 `-apple-system` 으로 부른다. TODO(@develma/ui): 기본값이 바뀌면 지운다
    */
   --ui-font: -apple-system, "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", "Noto Sans KR", sans-serif;
   --highlight: oklch(0.93 0.13 102);
