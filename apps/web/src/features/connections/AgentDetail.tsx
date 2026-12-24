@@ -100,10 +100,10 @@ export function AgentDetail() {
         ]}
         primary={
           !archived && (
-            <>
+            <div className="mr-2 flex items-center gap-4">
               <AgentDmLink agent={agent} />
               <AgentEnabledSwitch agent={agent} readOnly={readOnly} />
-            </>
+            </div>
           )
         }
       >
