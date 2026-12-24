@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
@@ -10,11 +10,13 @@ import { createFakeSocket, type FakeSocket } from "../../../test/fakeSocket";
 import { FakeXhr, stubObjectUrls } from "../../../test/fakeXhr";
 import { stubMedia } from "../../../test/media";
 import { qk } from "@/api/queries";
+import { resetClientState } from "@/app/session";
 import { agentSettingsKeys } from "@/features/conversations/agentSettings";
 import { invitedAgentKeys, useNewSessionInvites } from "@/features/conversations/invitedAgents";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { AGENT, CH, CH2, uid, USER } from "../../../test/fixtures";
 import { Composer } from "./Composer";
+import { draftsOf } from "./drafts";
 import { PICKER_LABEL } from "./MentionPicker";
 import {
   confirmed,
@@ -213,6 +215,14 @@ it("초안은 채널마다 — 옮겨 가면 비고, 돌아오면 되살아난�
   expect(editor.getText()).toBe("CH 초안");
   act(() => rerender(CH2));
   expect(editor.getText()).toBe("CH2 초안");
+});
+
+it("로그아웃하면 초안을 버린다 — 그 뒤에 내려가는 작성기가 적어도 다음 사람에게 가지 않는다", () => {
+  const { editor, qc } = renderComposer(CH);
+  setDoc(editor, doc(p(t("앞사람 초안"))));
+  act(() => resetClientState(qc));
+  cleanup();
+  expect([...draftsOf(qc).keys()]).toEqual([]);
 });
 
 it("입력 상자 안 도구 줄 — 첨부·보내기 버튼과 입력이 한 상자에, 러너가 없으면 에이전트 칸 없음", () => {

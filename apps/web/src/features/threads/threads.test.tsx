@@ -109,6 +109,9 @@ function channelClient(items: Message[] = [{ ...ROOT, threadSummary: summary }])
 }
 const panel = () => screen.findByTestId("thread-panel");
 const channelList = () => screen.getByRole("region", { name: "메시지" });
+const textOf = (box: HTMLElement) => (box as unknown as { editor: Editor }).editor.getText();
+/** 세션 작성기 */
+const inSession = () => screen.findByRole("textbox", { name: "메시지 입력" });
 
 describe("채널 타임라인의 칩·메뉴", () => {
   it("루트 아래 칩 「답글 N · 마지막 답글 · 에이전트 아바타」 — 누르면 그 스레드", async () => {
@@ -686,7 +689,6 @@ describe("스레드 메인 보기(UI 시안 06)", () => {
   const main = () => screen.findByTestId("thread-main");
   const stored = () =>
     JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? "null") as Record<string, unknown> | null;
-  const textOf = (box: HTMLElement) => (box as unknown as { editor: Editor }).editor.getText();
 
   it("주소의 view=main 이면 가운데 칸 전체가 그 스레드 — 경로 머리, 세션 칸은 숨긴다", async () => {
     renderRoute(`/c/${CH}/s/${CH}/t/${ROOT.id}?view=main`, channelClient());
@@ -895,6 +897,131 @@ describe("스레드 메인 보기(UI 시안 06)", () => {
 });
 
 describe("스레드 작성기", () => {
+  /** 다른 스레드의 루트 — 서버는 그 스레드에 답글 없이 답한다 */
+  const ROOT2 = msg(5, { bodyMd: "다른 질문" });
+  const THREAD = `/c/${CH}/s/${CH}/t/${ROOT.id}`;
+  const THREAD2 = `/c/${CH}/s/${CH}/t/${ROOT2.id}`;
+  const replyBox = () => screen.findByRole("textbox", { name: "스레드 답글 입력" });
+  const write = (box: HTMLElement, content: Parameters<Editor["commands"]["setContent"]>[0]) =>
+    act(() => {
+      (box as unknown as { editor: Editor }).editor.commands.setContent(content);
+    });
+  const go = (router: ReturnType<typeof renderRoute>["router"], href: string) =>
+    act(() => router.navigate({ href }));
+  const gone = () =>
+    waitFor(() => expect(screen.queryByRole("textbox", { name: "스레드 답글 입력" })).toBeNull());
+
+  it.each([
+    ["크게 보기에서 Esc", "?view=main", async () => userEvent.keyboard("{Escape}")],
+    [
+      "크게 보기의 「채널로 돌아가기」",
+      "?view=main",
+      async () => userEvent.click(screen.getByRole("button", { name: "채널로 돌아가기" })),
+    ],
+    [
+      "패널의 「스레드 닫기」",
+      "",
+      async () => userEvent.click(screen.getByRole("link", { name: "스레드 닫기" })),
+    ],
+    [
+      "뒤로 가기",
+      "",
+      async (router: ReturnType<typeof renderRoute>["router"]) => act(() => router.history.back()),
+    ],
+    [
+      "설정으로",
+      "",
+      async (router: ReturnType<typeof renderRoute>["router"]) => go(router, "/settings/account"),
+    ],
+  ])("쓰던 답글은 %s 나갔다 와도 남는다", async (_, view, leave) => {
+    const { router } = renderRoute(`/c/${CH}/s/${CH}`, channelClient());
+    await inSession();
+    await go(router, THREAD + view);
+    const box = await replyBox();
+    write(box, "쓰던 답글");
+    act(() => box.focus());
+    await leave(router);
+    await gone();
+
+    await go(router, THREAD);
+    expect(textOf(await replyBox())).toBe("쓰던 답글");
+  });
+
+  it("초안은 스레드·세션끼리 섞이지 않는다 — 멘션도 칩 그대로 돌아온다", async () => {
+    threadReply = (url) =>
+      url.includes(ROOT2.id)
+        ? json(200, { root: ROOT2, messages: [ROOT2], hasMore: false })
+        : json(200, threadPage([ROOT, reply(2), reply(3)]));
+    const { router } = renderRoute(THREAD, channelClient([{ ...ROOT, threadSummary: summary }, ROOT2]));
+    write(await replyBox(), {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "mention", attrs: { id: `a:${AGENT}`, label: "dev" } },
+            { type: "text", text: " 첫 스레드" },
+          ],
+        },
+      ],
+    });
+    write(screen.getByRole("textbox", { name: "메시지 입력" }), "세션 글");
+    // 닫고 다른 스레드를 열면 비어 있다
+    await go(router, `/c/${CH}/s/${CH}`);
+    await gone();
+    await go(router, THREAD2);
+    await screen.findAllByText("다른 질문");
+    expect(textOf(await replyBox())).toBe("");
+    write(await replyBox(), "둘째 스레드");
+    // 닫지 않고 곧바로 옮겨도 제 것만
+    await go(router, THREAD);
+    await waitFor(async () => expect(textOf(await replyBox())).toBe("@dev 첫 스레드"));
+    expect((await replyBox()).querySelector('[data-type="mention"]')).toHaveTextContent("@dev");
+    await go(router, `/c/${CH}/s/${CH}`);
+    await gone();
+    expect(textOf(screen.getByRole("textbox", { name: "메시지 입력" }))).toBe("세션 글");
+    await go(router, THREAD2);
+    await waitFor(async () => expect(textOf(await replyBox())).toBe("둘째 스레드"));
+  });
+
+  it("되살린 초안을 보내거나 지우고 나가면 다시 열어도 비어 있다", async () => {
+    fake.onAck("message.send", (p): Result<{ message: Message }> => {
+      const { clientMsgId, bodyMd } = p as { clientMsgId: string; bodyMd: string };
+      return { ok: true, data: { message: reply(4, { clientMsgId, bodyMd }) } };
+    });
+    const { router } = renderRoute(THREAD, channelClient());
+    const reopen = async () => {
+      await go(router, `/c/${CH}/s/${CH}`);
+      await gone();
+      await go(router, THREAD);
+      return replyBox();
+    };
+    write(await replyBox(), "보낼 답글");
+    const box = await reopen();
+    expect(textOf(box)).toBe("보낼 답글");
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(fake.sentOf("message.send")).toHaveLength(1));
+    const after = await reopen();
+    expect(textOf(after)).toBe("");
+
+    write(after, "지울 답글");
+    const again = await reopen();
+    expect(textOf(again)).toBe("지울 답글");
+    act(() => {
+      (again as unknown as { editor: Editor }).editor.commands.clearContent();
+    });
+    expect(textOf(await reopen())).toBe("");
+  });
+
+  it("세션 작성기의 초안도 설정에 다녀오면 남는다", async () => {
+    const { router } = renderRoute(`/c/${CH}/s/${CH}`, channelClient());
+    write(await inSession(), "세션 글");
+    await go(router, "/settings/account");
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "메시지 입력" })).toBeNull());
+    await go(router, `/c/${CH}/s/${CH}`);
+    expect(textOf(await inSession())).toBe("세션 글");
+  });
+
   it("보내면 message.send 에 threadRootId(루트)를 싣고, 확정 답글은 스레드에만 보인다", async () => {
     const qc = channelClient();
     renderRoute(`/c/${CH}/s/${CH}/t/${ROOT.id}`, qc);

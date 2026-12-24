@@ -30,6 +30,7 @@ import { mentionedAgentIds, sameIds } from "./mentionedAgents";
 import { type MentionCandidate, mentionContent, mentionIdsIn } from "./mentions";
 import { useMentionCandidates } from "./useMentionCandidates";
 import { MentionPicker } from "./MentionPicker";
+import { draftsOf } from "./drafts";
 import { registerComposer } from "./insertMention";
 import { mentionSuggestion } from "./MentionList";
 import { AgentCommandSuggestion, type AgentCommandsLookup, commandSuggestion } from "./CommandList";
@@ -104,7 +105,7 @@ const FOLDED_EDITOR_CLASS = [
 
 /**
  * 작성기(스펙 5.1·4.4·6.1): Tiptap + @멘션. Enter 전송(토큰 본문 `toBodyMd`), `/stop` 은 메시지로 보내지 않는다.
- * wire 가 connected 가 아니면 입력은 받되 전송은 막는다. 초안은 세션마다 따로 둔다 — 채널·세션을 옮겨도 이 인스턴스가 유지된다.
+ * wire 가 connected 가 아니면 입력은 받되 전송은 막는다. 초안은 세션·스레드마다 따로 두고, 작성기가 내려가도 남는다(`draftsOf`).
  * 다만 새 세션 창의 첫 보내기가 세션을 만들어 주소가 그 세션으로 바뀔 때는 세션 전환이 아니다 — ack 를 기다리는 사이 쓰던 초안·넣은 첨부
  * 칩을 그대로 들고 간다(`settledFromNew` — 채널 세션 계획 Task 6 의 ④).
  * 파일(사진 포함)은 첨부 버튼·붙여넣기·끌어 놓기로 넣는 즉시 올린다. 올리기가 모두 끝나야(오류 칩 없이) 보낼 수 있고, 글 없이 첨부만도 된다.
@@ -227,7 +228,7 @@ export function Composer({
       menu: commandMenu,
     }),
   ).current;
-  const drafts = useRef(new Map<string, JSONContent>()).current;
+  const [drafts] = useState(() => draftsOf(qc));
 
   const editor = useEditor(
     {
@@ -321,7 +322,7 @@ export function Composer({
       (threadRootId !== undefined && alsoInChannel),
   });
 
-  // 채널을 옮기면 지금 초안을 그 채널 몫으로 두고, 옮겨 간 채널의 초안을 꺼낸다(없으면 비움). 새 세션 창에서 그 창이 만든 세션으로 옮겨
+  // 자리를 옮기거나 작성기가 내려가면 지금 초안을 그 자리 몫으로 두고, 새 자리의 초안을 꺼낸다(없으면 비움). 새 세션 창에서 그 창이 만든 세션으로 옮겨
   // 갔으면 편집기를 그대로 두고 창 몫으로 막 넣어 둔 초안만 지운다 — 다음에 새 세션 창을 열면 빈 작성기다
   useEffect(() => {
     if (carriedFrom !== undefined) drafts.delete(carriedFrom);
