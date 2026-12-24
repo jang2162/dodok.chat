@@ -57,6 +57,15 @@ describe("ImageViewer — 크게 보기(스펙 6.4)", () => {
     expect(screen.getByRole("dialog", { name: "둘.png" })).toBeInTheDocument();
   });
 
+  it("그림을 누른 뒤에도 ←·→ 가 먹는다", async () => {
+    const user = userEvent.setup();
+    render(<Harness images={IMAGES} />);
+    await user.click(screen.getByRole("button", { name: "하나.png 크게 보기" }));
+    await user.click(screen.getByRole("img", { name: "하나.png" }));
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("dialog", { name: "둘.png" })).toBeInTheDocument();
+  });
+
   it("다음 버튼으로 끝에 닿아도 초점이 그 버튼에 남고 ← 가 먹는다 — disabled 가 아니라 aria-disabled", async () => {
     // disabled 가 되면 브라우저는 초점을 body 로 빼고 ←/→ 가 DialogContent 에 닿지 않는다(jsdom 은 blur 하지 않는다 —
     // 그래서 disabled 속성이 없다는 것도 따로 단언한다)

@@ -44,7 +44,8 @@ export function SearchDialog({
       size="xl"
       // 결과를 골라 닫았으면 연 자리(작성기 등)로 돌아가지 않는다 — 도착한 메시지 행이 초점을 가져간다
       onClosed={() => {
-        if (picked.current) parkFocus();
+        // 창이 사라지는 사이 행이 이미 초점을 받았으면 두고 간다
+        if (picked.current && !document.activeElement?.closest("[data-index]")) parkFocus();
       }}
     >
       {body}

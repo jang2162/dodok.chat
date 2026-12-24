@@ -174,16 +174,24 @@ export function AuthorLine({
   children,
   onOpen,
   onMention,
+  underActions = false,
 }: {
   author: Author;
   children: ReactNode;
+  /** 오른쪽 위에 동작 버튼이 뜨는 행 — 버튼이 늘 보이는 손가락 화면에서 본문을 가리지 않게 버튼 높이만큼 자리를 둔다 */
+  underActions?: boolean;
   /** 이름을 누르면 프로필(프로필 스펙 3.1) — 세션 화면에서만 */
   onOpen?: (() => void) | undefined;
   /** 에이전트 이름을 누르면 「멘션」·「프로필」 메뉴(UI 시안 02) — 이 자리 작성기에 멘션을 넣는다 */
   onMention?: (() => void) | undefined;
 }) {
   return (
-    <div className="flex items-baseline gap-2 text-[15px] leading-snug">
+    <div
+      className={cn(
+        "flex items-baseline gap-2 text-[15px] leading-snug",
+        underActions && "[@media(hover:none)]:min-h-(--ui-h-sm)",
+      )}
+    >
       {author.isAgent && onMention ? (
         <AgentNameMenu name={author.name} onMention={onMention} onOpen={onOpen} />
       ) : onOpen ? (
@@ -451,17 +459,22 @@ export function MessageItem({
           !head &&
             !editing &&
             touchGutter(Number(replyable) + Number(pickable) + Number(subsessionable) + Number(menuable)),
-          // 마우스 기기에서는 행에 올리면 뜨는 동작 버튼(위 4px + 28px)이 코드 블록 머리의 「코드 복사」를 덮는다 — 그 높이만큼 내린다
+          // 마우스 기기에서는 행에 올리면 뜨는 동작 버튼(위 0.25rem + 단추 높이)이 코드 블록 머리의 「코드 복사」를 덮는다 — 그 높이만큼 내린다
           !head &&
             !editing &&
             !deleted &&
             STARTS_WITH_FENCE.test(message.bodyMd) &&
-            "[@media(hover:hover)]:pt-8",
+            "[@media(hover:hover)]:pt-[calc(var(--ui-h-sm)+0.25rem)]",
         )}
       >
         {alsoRootId !== undefined && <AlsoInChannelLink message={message} rootId={alsoRootId} />}
         {head && (
-          <AuthorLine author={author} onOpen={openAuthor} onMention={mentionAuthor}>
+          <AuthorLine
+            author={author}
+            onOpen={openAuthor}
+            onMention={mentionAuthor}
+            underActions={!editing && (replyable || pickable || subsessionable || menuable)}
+          >
             <MessageTime iso={message.createdAt} />
             {inThread && message.alsoInChannel && (
               <>

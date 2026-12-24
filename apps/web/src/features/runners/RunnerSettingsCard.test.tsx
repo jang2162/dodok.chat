@@ -355,7 +355,7 @@ describe("러너 설정 카드 — 저장", () => {
     expect(alert).toHaveTextContent("다른 곳에서 설정이 바뀌었습니다");
     server.setView(viewOf({ version: 4, settings: settingsWith({ maxConcurrentRuns: 7 }) }));
     await userEvent.click(within(alert).getByRole("button", { name: "다시 불러오기" }));
-    await waitFor(() => expect(within(card).getByLabelText("동시 실행 수")).toHaveValue("7"));
+    await waitFor(() => expect(within(card).getByLabelText("동시 실행 수")).toHaveValue(7));
     expect(within(card).getByLabelText("Claude Code 권한 상한")).toHaveValue("default");
     expect(within(card).queryByRole("alert")).toBeNull();
   });

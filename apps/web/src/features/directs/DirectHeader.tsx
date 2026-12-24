@@ -152,7 +152,7 @@ export function DirectHeader({
         direct={direct}
         open={participantsOpen}
         onOpenChange={(next) => {
-          // 제목 단추로 열면 ui 가 그 단추로 돌려준다 — 「더 보기」에서 연 때만 돌아갈 자리를 정한다
+          // 제목 단추로 열면 그 단추로 돌아간다 — 「더 보기」에서 연 때만 돌아갈 자리를 정한다
           if (next) participantsReturn.current = null;
           setParticipantsOpen(next);
         }}
@@ -312,10 +312,17 @@ function GroupTitle({
   /** 열림은 머리가 쥔다 — 좁은 화면 「더 보기」의 「참여자」도 같은 목록을 연다 */
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 「더 보기」에서 열었을 때 닫으면 초점이 돌아갈 자리 — 제목 단추로 열면 ui 가 그 단추로 돌려준다 */
+  /** 「더 보기」에서 열었을 때 닫으면 초점이 돌아갈 자리 — 비었으면 제목 단추로 */
   returnFocus?: RefObject<HTMLElement | null>;
 }) {
   const openProfile = useOpenProfile();
+  // Safari 는 누른 단추에 초점을 주지 않아 ui 가 돌아갈 자리를 모른다
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const [backTo] = useState(() => ({
+    get current() {
+      return returnFocus?.current ?? titleButton.current;
+    },
+  }));
   const names = directNames(direct);
   const row = (
     key: string,
@@ -342,6 +349,7 @@ function GroupTitle({
     <>
       <h1 className="flex min-w-0 items-center">
         <button
+          ref={titleButton}
           type="button"
           aria-haspopup="dialog"
           onClick={() => setOpen(true)}
@@ -355,7 +363,7 @@ function GroupTitle({
           </span>
         </button>
       </h1>
-      <AppDialog open={open} onOpenChange={setOpen} title="참여자" returnFocus={returnFocus}>
+      <AppDialog open={open} onOpenChange={setOpen} title="참여자" returnFocus={backTo}>
         <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto">
           {direct.users.map((p) =>
             row(

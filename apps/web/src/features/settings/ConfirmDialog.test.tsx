@@ -83,6 +83,48 @@ describe("ConfirmDialog", () => {
     expect(confirm).toHaveFocus();
   });
 
+  it.each([
+    ["진행 없이", false],
+    ["진행이 끝나며", true],
+  ])("%s 성공해 닫힌 뒤 다시 열어도 「취소」 한 번에 닫힌다", async (_, pends) => {
+    function Reopen() {
+      const [open, setOpen] = useState(true);
+      const [pending, setPending] = useState(false);
+      const succeed = () => {
+        setPending(false);
+        setOpen(false);
+      };
+      return (
+        <>
+          <ConfirmDialog
+            open={open}
+            onOpenChange={setOpen}
+            title="역할 바꾸기"
+            description="바로 적용됩니다"
+            confirmLabel="바꾸기"
+            pending={pending}
+            onConfirm={() => (pends ? setPending(true) : succeed())}
+          />
+          <button type="button" onClick={succeed}>
+            성공
+          </button>
+          <button type="button" onClick={() => setOpen(true)}>
+            다시 열기
+          </button>
+        </>
+      );
+    }
+    render(<Reopen />);
+    const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
+    fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+    if (pends) fireEvent.click(screen.getByRole("button", { name: "성공", hidden: true }));
+    await tick();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "다시 열기" }));
+    fireEvent.click(screen.getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
   it("되돌릴 수 없는 확인의 첫 초점은 취소다", () => {
     render(<Harness onConfirm={() => {}} />);
     expect(screen.getByRole("button", { name: "취소" })).toHaveFocus();

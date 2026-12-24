@@ -75,6 +75,11 @@ function Step({
     if (!pending) finish();
   }, [pending]);
 
+  // 성공해서 앱이 먼저 닫으면 ui 는 닫기를 다시 알리지 않는다 — 버릴 것이 남아 다음에 연 창의 첫 「취소」를 삼키지 않게
+  useEffect(() => {
+    settled.current = false;
+  }, [open]);
+
   const returnTo = useFocusBackRef(returnFocus);
   return (
     <UiConfirmDialog

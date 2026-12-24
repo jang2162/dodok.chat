@@ -313,6 +313,7 @@ export function ParticipantsButton({
       <SearchInput
         className="w-full"
         aria-label="참여자 찾기"
+        onClear={() => setQuery("")}
         placeholder="이름·핸들 찾기"
         value={query}
         onChange={(e) => setQuery(e.currentTarget.value)}

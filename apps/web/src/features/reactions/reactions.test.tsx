@@ -648,7 +648,7 @@ describe("MessageItem 안의 리액션", () => {
         unmount();
         return cls;
       };
-      const TOP = "[@media(hover:hover)]:pt-8";
+      const TOP = "[@media(hover:hover)]:pt-[calc(var(--ui-h-sm)+0.25rem)]";
       expect(gutterOf("```ts\nconst a = 1;\n```")).toContain(TOP);
       expect(gutterOf("\n~~~mermaid\nflowchart LR\n~~~")).toContain(TOP);
       expect(gutterOf("설명\n```ts\nconst a = 1;\n```")).not.toContain(TOP);

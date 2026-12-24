@@ -39,7 +39,12 @@ export function ViewerDialog({
       className="max-w-none"
     >
       {/* 창의 바깥 틈과 안쪽 여백을 뺀 높이 */}
-      <div className="flex h-[calc(100dvh-5rem)] flex-col gap-2" onKeyDown={onKeyDown}>
+      <div
+        // 그림이나 빈 곳을 누른 초점이 창이 아니라 여기에 머물러야 키를 계속 받는다
+        tabIndex={-1}
+        className="flex h-[calc(100dvh-5rem)] flex-col gap-2 outline-none"
+        onKeyDown={onKeyDown}
+      >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">{header}</div>
         {children}
       </div>

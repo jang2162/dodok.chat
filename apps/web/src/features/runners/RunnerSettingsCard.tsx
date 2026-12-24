@@ -1,4 +1,4 @@
-import { Button, Checkbox, NativeSelect, NumberInput, Switch, TextInput } from "@develma/ui";
+import { Button, Checkbox, NativeSelect, Switch, TextInput } from "@develma/ui";
 import { Field } from "@/ui/field";
 import {
   type AppMcpMode,
@@ -264,14 +264,9 @@ function SettingsBody({
           </section>
 
           <SettingField label="동시 실행 수" clipped={clipped.has("maxConcurrentRuns")}>
-            <NumberInput
-              className="w-32"
-              minValue={1}
-              maxValue={16}
+            <RunsInput
               value={draft.maxConcurrentRuns}
-              onChange={(n) => {
-                if (!Number.isNaN(n)) setDraft((d) => ({ ...d, maxConcurrentRuns: n }));
-              }}
+              onChange={(n) => setDraft((d) => ({ ...d, maxConcurrentRuns: n }))}
             />
           </SettingField>
 
@@ -511,6 +506,31 @@ function AddRoot({
         <p className={note.error ? "text-xs text-ui-danger-text" : "text-xs text-ui-muted"}>{note.text}</p>
       )}
     </div>
+  );
+}
+
+/** 1~16 이면 치는 즉시 초안에 넣는다 — ui 의 `NumberInput` 은 칸을 떠나야 알려 「저장」이 잠긴 채로 남는다 */
+function RunsInput({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  const [text, setText] = useState(String(value));
+  // 되돌리기처럼 밖에서 바뀐 값
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    if (Number(text) !== value) setText(String(value));
+  }
+  return (
+    <TextInput
+      type="number"
+      min={1}
+      max={16}
+      className="w-24"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value !== "" && Number.isInteger(n) && n >= 1 && n <= 16) onChange(n);
+      }}
+    />
   );
 }
 

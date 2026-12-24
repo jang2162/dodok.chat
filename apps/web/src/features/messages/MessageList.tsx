@@ -110,7 +110,10 @@ function focusIsFree(doc: Document, list: HTMLElement): boolean {
   if (
     active === null ||
     active === doc.body ||
-    active.matches(`[${PARKED_ATTR}], [role="dialog"]:has([${SEARCH_DIALOG_ATTR}]) *`)
+    // Safari 는 누른 단추가 아니라 창에 초점을 둔다
+    active.matches(
+      `[${PARKED_ATTR}], [role="dialog"]:has([${SEARCH_DIALOG_ATTR}]), [role="dialog"]:has([${SEARCH_DIALOG_ATTR}]) *`,
+    )
   )
     return true;
   if (

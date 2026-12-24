@@ -109,6 +109,7 @@ export function MentionPicker({
           <SearchInput
             className="w-full"
             aria-label="에이전트 찾기"
+            onClear={() => setQuery("")}
             placeholder="에이전트 찾기…"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}

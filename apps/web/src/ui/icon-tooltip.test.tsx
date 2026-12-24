@@ -1,7 +1,9 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { AppDialog } from "./app-dialog";
 import { IconTooltip } from "./icon-tooltip";
+import { passEscapeThroughTooltip } from "./tooltipEscape";
 
 const Plain = ({ label = "더 보기" }: { label?: string }) => (
   <IconTooltip label={label}>
@@ -34,4 +36,36 @@ it("label 이 없으면 자식 그대로다", () => {
     </IconTooltip>,
   );
   expect(screen.getByRole("button", { name: "글" })).toBeInTheDocument();
+});
+
+it("툴팁이 떠 있어도 Esc 한 번에 대화상자가 닫힌다", async () => {
+  const stop = passEscapeThroughTooltip();
+  const onOpenChange = vi.fn();
+  render(
+    <AppDialog open onOpenChange={onOpenChange} title="대화상자">
+      <Plain />
+    </AppDialog>,
+  );
+  await userEvent.tab();
+  act(() => screen.getByRole("button", { name: "더 보기" }).focus());
+  await screen.findByRole("tooltip");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+  stop();
+});
+
+it("Esc 는 툴팁만 닫고 아래 화면에도 그대로 간다", async () => {
+  const stop = passEscapeThroughTooltip();
+  const seen = vi.fn((e: KeyboardEvent) => e.defaultPrevented);
+  document.addEventListener("keydown", seen);
+  render(<Plain />);
+  await userEvent.tab();
+  await screen.findByRole("tooltip");
+  seen.mockClear();
+  await userEvent.keyboard("{Escape}");
+  document.removeEventListener("keydown", seen);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(seen).toHaveReturnedWith(false);
+  stop();
 });
