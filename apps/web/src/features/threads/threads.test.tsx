@@ -860,6 +860,8 @@ describe("스레드 메인 보기(UI 시안 06)", () => {
     await waitFor(() => expect(box.querySelector("[data-decoration-id]")).not.toBeNull());
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(box).not.toHaveAttribute("aria-controls");
+    // 편집기의 `focus` 는 다음 그림에야 초점을 준다 — 그 전의 키는 편집기가 아니라 body 로 간다
+    await waitFor(() => expect(box).toHaveFocus());
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(box.querySelector("[data-decoration-id]")).toBeNull());
