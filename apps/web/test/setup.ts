@@ -30,6 +30,10 @@ if (typeof window.matchMedia !== "function") {
 window.scrollTo = () => {};
 Element.prototype.scrollTo = () => {};
 
+// 초점이 없던 문서에서 초점이 옮겨 오면 브라우저는 `relatedTarget` 으로 null 을 주는데 jsdom 은 document 를 준다. ui 의 토스트가 닫히며
+// 그 자리로 초점을 돌려주려다 멈춘다
+if (!("focus" in document)) Object.defineProperty(document, "focus", { value: () => {} });
+
 // jsdom 에는 ResizeObserver 가 없다 — ui 부품이 부른다. 관찰만 받고 아무것도 알리지 않는다.
 // 테스트가 vi.stubGlobal 로 바꿨다가 vi.unstubAllGlobals() 하면 이 값으로 돌아온다
 if (typeof globalThis.ResizeObserver !== "function") {
