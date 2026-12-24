@@ -88,7 +88,7 @@ function McpTokenList({
 
   return (
     <>
-      <ul className="flex flex-col divide-y rounded-ui border">
+      <ul className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui border">
         {tokens.map((token) => (
           <li
             key={token.id}

@@ -117,7 +117,10 @@ function AutomationList({ createButton }: { createButton: RefObject<HTMLButtonEl
       ) : (
         <div className="flex flex-col gap-3">
           {timeZone && <p className="text-xs text-ui-muted">시간대 {timeZone}</p>}
-          <ul aria-label="자동화" className="flex flex-col divide-y rounded-ui-lg border">
+          <ul
+            aria-label="자동화"
+            className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui-lg border"
+          >
             {automations.data.map((a) => (
               <AutomationRow
                 key={a.id}

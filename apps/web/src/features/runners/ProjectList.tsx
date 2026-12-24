@@ -76,7 +76,7 @@ export function ProjectList({
       {active.length === 0 ? (
         <p className="text-sm text-ui-muted">프로젝트가 없습니다.</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-ui border">
+        <ul className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui border">
           {top.map((project) => (
             <ProjectRow
               key={project.id}
@@ -228,7 +228,10 @@ export function ProjectRow({
         {result?.text}
       </p>
       {worktrees.length > 0 && (
-        <ul aria-label={`${project.label} 워크트리`} className="flex flex-col divide-y border-l pl-3">
+        <ul
+          aria-label={`${project.label} 워크트리`}
+          className="flex flex-col [&>*:nth-last-child(n+2)]:border-b border-l pl-3"
+        >
           {worktrees.map((wt) => (
             <ProjectRow
               key={wt.id}

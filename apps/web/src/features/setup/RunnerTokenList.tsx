@@ -82,7 +82,7 @@ export function RunnerTokenList({
 
   return (
     <>
-      <ul className="flex flex-col divide-y rounded-ui border">
+      <ul className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui border">
         {tokens.map((token) => {
           const revoked = token.revokedAt !== null;
           const live = status?.runners.list.find((r) => r.tokenId === token.id);

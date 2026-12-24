@@ -79,7 +79,10 @@ export function ChannelsPage() {
               />
             </div>
           )}
-          <ul aria-label="보관한 채널" className="flex flex-col divide-y rounded-ui border">
+          <ul
+            aria-label="보관한 채널"
+            className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui border"
+          >
             {rows.map((channel) => (
               <ArchivedRow
                 key={channel.id}

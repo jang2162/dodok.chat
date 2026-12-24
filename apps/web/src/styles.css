@@ -6,6 +6,23 @@
 
 /* Streamdown(메시지 마크다운)이 쓰는 유틸리티 클래스를 Tailwind 가 찾게 한다 */
 @source "../node_modules/streamdown/dist/*.js";
+/*
+ * 이 넷은 Tailwind 에 맡기지 않는다. 만들어 주는 `:where(.x > :not(:last-child))` 는 WebKit 에서 `body` 끝에 무엇이 붙을 때마다(툴팁·메뉴·창)
+ * 문서 전체의 스타일을 다시 계산하게 한다. Streamdown 의 본문과 표에는 아래에서 같은 뜻으로 준다. 앱의 코드는 `gap-*` 이나
+ * `[&>*:nth-last-child(n+2)]:border-b` 를 쓴다
+ */
+@source not inline("{space-y-4,space-x-2,divide-y,divide-border}");
+@layer utilities {
+  :where(.space-y-4) > :where(:nth-last-child(n + 2)) {
+    margin-block: 0 calc(var(--spacing) * 4);
+  }
+  :where(.space-x-2) > :where(:nth-last-child(n + 2)) {
+    margin-inline: 0 calc(var(--spacing) * 2);
+  }
+  :where(.divide-y) > :where(:nth-last-child(n + 2)) {
+    border-block-width: 0 1px;
+  }
+}
 
 @layer base {
   * {

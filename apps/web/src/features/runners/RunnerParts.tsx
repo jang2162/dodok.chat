@@ -55,7 +55,7 @@ export function ProgramsCard({ runner }: { runner: RunnerSummary }) {
       {rows.kind === "disconnected" ? (
         <p className="text-sm text-ui-muted">{PROGRAMS_DISCONNECTED}</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-ui border">
+        <ul className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui border">
           {rows.rows.map((row) => (
             <ProgramRow key={row.program} program={row.program} state={row.state} status={row.status} />
           ))}

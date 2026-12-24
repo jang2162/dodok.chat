@@ -1341,12 +1341,12 @@ function Skeleton() {
       data-slot="messages"
       role="status"
       aria-label="메시지를 불러오는 중"
-      className="min-h-0 flex-1 space-y-5 p-4"
+      className="flex min-h-0 flex-1 flex-col gap-5 p-4"
     >
       {[0, 1, 2].map((i) => (
         <div key={i} className="flex gap-3">
           <div className="size-9 shrink-0 animate-pulse rounded-full bg-ui-sunken motion-reduce:animate-none" />
-          <div className="flex-1 space-y-2 pt-1">
+          <div className="flex flex-1 flex-col gap-2 pt-1">
             <div className="h-3 w-24 rounded-ui-sm bg-ui-sunken" />
             <div className="h-3 w-2/3 rounded-ui-sm bg-ui-sunken" />
           </div>

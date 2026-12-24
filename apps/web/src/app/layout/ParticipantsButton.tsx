@@ -352,7 +352,7 @@ export function ParticipantsButton({
         narrow && "min-h-11",
       )}
     >
-      <span className="flex -space-x-1.5" aria-hidden>
+      <span className="flex [&>*:nth-last-child(n+2)]:-me-1.5" aria-hidden>
         {faces.map((r) => (
           <IdentityAvatar
             key={r.key}

@@ -237,7 +237,10 @@ function DeactivatedMembers({
         )}
       </div>
       {open && (
-        <ul id={listId} className="flex flex-col divide-y rounded-ui-lg border border-dashed">
+        <ul
+          id={listId}
+          className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui-lg border border-dashed"
+        >
           {members.map((member) => (
             <DeactivatedLine
               key={member.id}
@@ -362,7 +365,7 @@ function PendingInvites({ viewerRole }: { viewerRole: "owner" | "admin" }) {
       ) : invites.data.length === 0 ? (
         <p className="text-sm text-ui-muted">대기 중인 초대가 없습니다</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-ui-lg border">
+        <ul className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui-lg border">
           {invites.data.map((invite: Invite) => {
             const role = invite.role ?? "member";
             return (

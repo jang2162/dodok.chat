@@ -221,7 +221,10 @@ function SettingsBody({
             {draft.roots.length === 0 ? (
               <p className="text-ui-muted">루트가 없습니다.</p>
             ) : (
-              <ul aria-label="루트" className="flex flex-col divide-y rounded-ui border">
+              <ul
+                aria-label="루트"
+                className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui border"
+              >
                 {draft.roots.map((root) => {
                   const status = statusOf(root.id);
                   return (

@@ -209,7 +209,7 @@ export function ApprovalCard({
         className="relative w-full max-w-[min(100%,40rem)] overflow-hidden rounded-ui border bg-ui-bg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
       >
         <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", bar)} />
-        <div className="space-y-2 py-2.5 pr-3 pl-4">
+        <div className="flex flex-col gap-2 py-2.5 pr-3 pl-4">
           <div className="flex items-start gap-2">
             <Icon
               role="img"

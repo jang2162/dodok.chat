@@ -76,7 +76,7 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
       ) : list.length === 0 ? (
         <p className="text-sm text-ui-muted">사건이 없습니다</p>
       ) : (
-        <ul aria-label="사건" className="flex flex-col divide-y">
+        <ul aria-label="사건" className="flex flex-col [&>*:nth-last-child(n+2)]:border-b">
           {list.map((e) => {
             // 모르는 severity(새 서버)면 정보 모양에 원문 라벨
             const { Icon, tone } = ICON[e.severity] ?? ICON.info;

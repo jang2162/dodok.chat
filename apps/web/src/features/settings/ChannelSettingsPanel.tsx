@@ -46,7 +46,7 @@ function SettingsBody({ channelId }: { channelId: string }) {
   return (
     <DraftProvider>
       <div className="flex min-h-full flex-col">
-        <div className="flex flex-1 flex-col divide-y">
+        <div className="flex flex-1 flex-col [&>*:nth-last-child(n+2)]:border-b">
           <BasicSection channel={channel.data} />
           <PromptSection channel={channel.data} />
           <RelayPolicySection

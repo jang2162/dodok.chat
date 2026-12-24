@@ -18,7 +18,7 @@ export function DirtyLabel({ dirty, children }: { dirty: boolean; children: Reac
 }
 
 /**
- * 설정 패널의 한 섹션 — 제목(h3)이 이름인 region. 제목은 작은 회색 글(패널 재설계 스펙 목표 6), 섹션 사이 선은 부르는 쪽(`divide-y`).
+ * 설정 패널의 한 섹션 — 제목(h3)이 이름인 region. 제목은 작은 회색 글(패널 재설계 스펙 목표 6), 섹션 사이 선은 부르는 쪽이 긋는다.
  * `locked` 면 제목 아래에 「관리자만 바꿀 수 있습니다」
  */
 export function Section({
