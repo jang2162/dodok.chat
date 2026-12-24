@@ -12,7 +12,7 @@ const SIDE = {
 
 /**
  * 좁은 화면에서 옆에서 나오는 화면 조각(채널 목록·세션 목록·오른쪽 패널) — 제 머리와 여백을 가진 화면을 통째로 담는다. ui 의
- * `Drawer` 는 본문에 여백을 두고 제목 줄을 그려 담을 수 없다. TODO(@develma/ui 0.10.0): `Drawer flush` 가 나오면 그것으로 바꾼다
+ * `Drawer` 는 본문에 여백을 두고 제목 줄을 그려 담을 수 없다. TODO: 0.10 의 `Drawer flush` 로 바꾼다
  */
 export function Sheet({
   open,

@@ -101,7 +101,7 @@ export function MentionPicker({
         <IconButton label={PICKER_LABEL} icon={<AtSignIcon />} className="shrink-0" />
       </PopoverTrigger>
       <PopoverContent
-        placement={"top start" as "top"}
+        placement="top start"
         aria-label={PICKER_LABEL}
         className="w-80 max-w-[calc(100vw-2rem)]"
       >

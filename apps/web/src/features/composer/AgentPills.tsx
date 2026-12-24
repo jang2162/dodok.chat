@@ -256,7 +256,7 @@ export function AgentPills({
     <Popover key={at} isOpen={opener?.at === at} onOpenChange={(next) => (next ? openAt(at) : close())}>
       <PopoverTrigger>{trigger}</PopoverTrigger>
       <PopoverContent
-        placement={"top start" as "top"}
+        placement="top start"
         aria-label={title}
         className="max-w-[min(40rem,calc(100vw-2rem))]"
       >

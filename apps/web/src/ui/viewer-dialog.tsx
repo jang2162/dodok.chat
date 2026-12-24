@@ -3,7 +3,7 @@ import { AppDialog } from "./app-dialog";
 
 /**
  * 화면을 거의 채우는 보기 창(이미지, 파일). 머리에 이름과 도구가 한 줄로 서므로 ui 의 제목 줄을 쓰지 않고 `header` 를 받는다.
- * TODO(@develma/ui 0.10.0): `Dialog size="window"` 와 `headerEnd` 가 나오면 크기 클래스를 지운다
+ * TODO: 0.10 의 `Dialog size="window"` 와 `headerEnd` 로 바꾸고 크기 클래스를 지운다
  */
 export function ViewerDialog({
   name,
