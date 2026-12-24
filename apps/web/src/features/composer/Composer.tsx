@@ -7,7 +7,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { PaperclipIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { type DragEvent, useEffect, useId, useRef, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "@/ui/toast";
 import { useAgents } from "@/api/queries";
 import { useComposerAttachments } from "@/features/attachments/useComposerAttachments";
@@ -307,8 +307,14 @@ export function Composer({
   });
 
   // 스레드 작성기의 「채널에도 보내기」(스레드 글 채널에도 보이기 설계) — 기본값은 초안이 서로 다른 에이전트 둘 이상을 멘션할 때 켜짐. 사람이
-  // 손대면 그 초안(draftKey)에서는 그 값을 지키고, 보내면 다시 자동으로 돌아간다
+  // 손대면 그 초안(draftKey)과 함께 그 값을 지키고, 보내면 다시 자동으로 돌아간다. 떠날 때 적는 효과가 지금 값을 읽게 ref 에도 둔다 —
+  // 다시 그려지기 전에 정리되면(StrictMode) 상태로는 막 되살린 값을 잃는다
   const [alsoChoice, setAlsoChoice] = useState<{ key: string; value: boolean } | undefined>(undefined);
+  const alsoRef = useRef<typeof alsoChoice>(undefined);
+  const chooseAlso = useCallback((choice: { key: string; value: boolean } | undefined) => {
+    alsoRef.current = choice;
+    setAlsoChoice(choice);
+  }, []);
   const alsoInChannel =
     alsoChoice !== undefined && alsoChoice.key === draftKey ? alsoChoice.value : (mentioned?.size ?? 0) >= 2;
 
@@ -328,14 +334,22 @@ export function Composer({
     if (carriedFrom !== undefined) drafts.delete(carriedFrom);
     else {
       const saved = drafts.get(draftKey);
-      if (saved) editor.commands.setContent(saved, { emitUpdate: false });
+      if (saved) editor.commands.setContent(saved.doc, { emitUpdate: false });
       else if (!editor.isEmpty) editor.commands.clearContent(false);
+      const also = saved?.alsoInChannel;
+      chooseAlso(also === undefined ? undefined : { key: draftKey, value: also });
     }
     return () => {
       if (editor.isDestroyed || editor.isEmpty) drafts.delete(draftKey);
-      else drafts.set(draftKey, editor.getJSON());
+      else {
+        const also = alsoRef.current;
+        drafts.set(draftKey, {
+          doc: editor.getJSON(),
+          ...(also?.key === draftKey ? { alsoInChannel: also.value } : {}),
+        });
+      }
     };
-  }, [editor, draftKey, drafts, carriedFrom]);
+  }, [editor, draftKey, drafts, carriedFrom, chooseAlso]);
   // 프로필 패널의 「멘션」(프로필 스펙 3.1) — 세션 작성기(스레드 답글 작성기 말고)에 `@핸들` 칩과 빈칸을 넣는다
   useEffect(() => {
     if (threadRootId !== undefined) return;
@@ -445,7 +459,7 @@ export function Composer({
     );
     if (agentSettings.length > 0) setPendingSettings({ n: place.n, byAgent: {} });
     if (invitedAgentIds.length > 0) clearInvites(channelId);
-    if (alsoChoice !== undefined) setAlsoChoice(undefined);
+    if (alsoChoice !== undefined) chooseAlso(undefined);
     attachments.clear();
     setDismissedLinks({ n: place.n, ids: new Set() });
     editor.commands.clearContent();
@@ -581,7 +595,7 @@ export function Composer({
             >
               <Checkbox
                 isSelected={alsoInChannel}
-                onChange={(v) => setAlsoChoice({ key: draftKey, value: v === true })}
+                onChange={(v) => chooseAlso({ key: draftKey, value: v === true })}
               >
                 채널에도 보내기
               </Checkbox>

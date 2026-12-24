@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { StrictMode } from "react";
 import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { useWireStatus } from "@/realtime/wire";
@@ -17,6 +18,7 @@ import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { AGENT, CH, CH2, uid, USER } from "../../../test/fixtures";
 import { Composer } from "./Composer";
 import { draftsOf } from "./drafts";
+import { mentionedAgentIds } from "./mentionedAgents";
 import { PICKER_LABEL } from "./MentionPicker";
 import {
   confirmed,
@@ -285,6 +287,107 @@ describe("스레드 작성기의 「채널에도 보내기」(스레드 글 채�
     setDoc(editor, doc(p(t("혼잣말"))));
     fireEvent.keyDown(box, { key: "Enter" });
     expect(fake.sentOf("message.send")[2]).toMatchObject({ alsoInChannel: false });
+  });
+
+  describe("손댄 선택은 초안과 함께", () => {
+    const ROOT2 = uid(501);
+    /** 스레드 자리 — `at` 은 작성기를 둔 채 옮기고(없으면 내린다), `reopen` 은 내렸다가 새로 띄운다 */
+    function renderPlace(strict = false) {
+      const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+      qc.setQueryData(qk.me, ME);
+      qc.setQueryData(qk.people, [{ id: USER, handle: "owner", displayName: "주인", role: "owner" }]);
+      qc.setQueryData(qk.agents, [DEV, FIN]);
+      qc.setQueryData(qk.members(CH), [memberOf(DEV.id), memberOf(FIN.id)]);
+      qc.setQueryData(invitedAgentKeys.of(CH), []);
+      const ui = (root: string | undefined) => {
+        const tree = (
+          <QueryClientProvider client={qc}>
+            {root !== undefined && <Composer channelId={CH} conversationId={CH} threadRootId={root} />}
+          </QueryClientProvider>
+        );
+        return strict ? <StrictMode>{tree}</StrictMode> : tree;
+      };
+      const view = render(ui(ROOT));
+      const at = (root: string | undefined) => act(() => view.rerender(ui(root)));
+      const reopen = (root: string) => {
+        at(undefined);
+        at(root);
+      };
+      const box = () => screen.getByRole("textbox", { name: "스레드 답글 입력" });
+      const editor = () => (box() as unknown as { editor: Editor }).editor;
+      return { at, reopen, box, editor, qc };
+    }
+
+    it.each([false, true])(
+      "끈 채 떠났다 오면 꺼진 그대로고, 그 값으로 나간다(StrictMode %s)",
+      async (strict) => {
+        fake.onAck("message.send", confirmed);
+        const { reopen, box, editor } = renderPlace(strict);
+        setDoc(editor(), two());
+        await userEvent.click(toggle());
+        expect(toggle()).not.toBeChecked();
+        reopen(ROOT);
+        expect(mentionedAgentIds(editor().getJSON()).size).toBe(2);
+        expect(toggle()).not.toBeChecked();
+        fireEvent.keyDown(box(), { key: "Enter" });
+        expect(fake.sentOf("message.send")[0]).toMatchObject({ threadRootId: ROOT, alsoInChannel: false });
+        // 보내면 선택도 지워진다 — 떠났다 와도 다음 글은 자동
+        reopen(ROOT);
+        setDoc(editor(), two());
+        expect(toggle()).toBeChecked();
+      },
+    );
+
+    it("켠 것도 남고, 손대지 않은 초안은 자동이다", async () => {
+      const { reopen, editor } = renderPlace();
+      setDoc(editor(), doc(p(t("혼잣말"))));
+      await userEvent.click(toggle());
+      reopen(ROOT);
+      expect(toggle()).toBeChecked();
+      reopen(ROOT2);
+      setDoc(editor(), two());
+      reopen(ROOT2);
+      expect(toggle()).toBeChecked();
+      setDoc(editor(), doc(p(t("혼잣말"))));
+      expect(toggle()).not.toBeChecked();
+    });
+
+    it.each(["작성기를 둔 채", "작성기를 내렸다가"])("%s 스레드를 오가도 각자 것이 남는다", async (how) => {
+      const { at, reopen, editor } = renderPlace();
+      const move = how === "작성기를 둔 채" ? at : reopen;
+      setDoc(editor(), two());
+      await userEvent.click(toggle()); // 첫째는 끔
+      move(ROOT2);
+      expect(toggle()).not.toBeChecked();
+      setDoc(editor(), doc(p(t("혼잣말"))));
+      await userEvent.click(toggle()); // 둘째는 켬
+      move(ROOT);
+      expect(toggle()).not.toBeChecked();
+      expect(mentionedAgentIds(editor().getJSON()).size).toBe(2);
+      move(ROOT2);
+      expect(toggle()).toBeChecked();
+    });
+
+    it("글을 다 지우고 떠나면 선택도 버린다", async () => {
+      const { reopen, editor } = renderPlace();
+      setDoc(editor(), two());
+      await userEvent.click(toggle());
+      act(() => {
+        editor().commands.clearContent();
+      });
+      reopen(ROOT);
+      setDoc(editor(), two());
+      expect(toggle()).toBeChecked();
+    });
+
+    it("로그아웃하면 초안과 함께 버린다", async () => {
+      const { at, editor, qc } = renderPlace();
+      setDoc(editor(), two());
+      await userEvent.click(toggle());
+      act(() => resetClientState(qc));
+      at(undefined);
+      expect([...draftsOf(qc).keys()]).toEqual([]);
+    });
   });
 
   it("세션 작성기에는 체크가 없다", () => {
