@@ -1,7 +1,8 @@
-import { IconButton, MenuSection, MenuSeparator } from "@develma/ui";
+import { MenuSection, MenuSeparator } from "@develma/ui";
+import { RevealButton } from "@/ui/reveal-button";
 import { type Conversation, SESSION_LAYOUT_LIMITS, type SessionLayout } from "@dodok/shared";
 import { MoreHorizontalIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { GroupNameDialog } from "@/features/grouping/GroupHeader";
 import { addGroup } from "@/features/grouping/groups";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
@@ -21,9 +22,11 @@ const MOVED_MS = 1_000;
 /**
  * 세션 줄의 「⋯」(세션 그룹 스펙 5장 「화면」) — 고정·고정 풀기, 그룹으로 옮기기(다른 그룹들·새 그룹…), 그룹에서 빼기. 마우스 화면에서는
  * 줄에 올리거나 초점이 갈 때 날짜 자리를 덮고(줄이 `relative` 와 `group/row` 를 갖는다), 터치 화면에서는 날짜 옆에 늘 보인다. 배치를
- * 받지 못했으면 그리지 않는다(빈 배치로 서버의 배치를 덮지 않게)
+ * 받지 못했으면 그리지 않는다(빈 배치로 서버의 배치를 덮지 않게).
+ * `memo` — ui 0.9.0 의 메뉴는 부모가 그려질 때마다 닫힌 채로도 통째로 다시 그려진다. 세션이 수백이면 글 하나가 올 때마다 그 수만큼이다.
+ * TODO(@develma/ui 0.10.0): 닫힌 메뉴가 가벼워지면 다시 재고 지운다
  */
-export function SessionRowMenu({
+export const SessionRowMenu = memo(function SessionRowMenu({
   channelId,
   conversation,
 }: {
@@ -51,12 +54,13 @@ export function SessionRowMenu({
     <>
       <AppMenu
         trigger={
-          <IconButton
+          <RevealButton
             label={`${title} 메뉴`}
             size="sm"
             icon={<MoreHorizontalIcon />}
             ref={trigger}
-            className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:static pointer-coarse:size-11 pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
+            className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:static pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
+            buttonClassName="flex pointer-coarse:size-11"
           />
         }
         className="max-w-64 pointer-coarse:**:[[role=menuitem]]:min-h-11"
@@ -107,4 +111,4 @@ export function SessionRowMenu({
       />
     </>
   );
-}
+});

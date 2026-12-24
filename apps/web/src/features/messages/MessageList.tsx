@@ -50,6 +50,7 @@ import { PendingItem } from "./PendingItem";
 import { ReplyBundle } from "./ReplyBundle";
 import { SystemCard } from "./SystemCard";
 import { HIGHLIGHT_MS, listKey, useJumpStore } from "./jumpTarget";
+import { ScrollQuiet, ScrollQuietContext } from "./scrollQuiet";
 import { useAuthors } from "./useAuthors";
 import { type Aim, rowHolds, useHoldAim, useJump } from "./useJump";
 import { useNewerPages } from "./useNewerPages";
@@ -382,6 +383,7 @@ function ChannelMessages({
   const awaitToEnd = useRef(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [quiet] = useState(() => new ScrollQuiet());
   // 작성기 위 알림 줄 — 내가 결정할 수 있는 대기 승인 가운데 카드가 화면 밖인 것. 판정은 카드의 단추와 같다(`ApprovalCard`)
   const cachedMe = useCachedMe();
   const dmChannel = useDmView()?.channel;
@@ -994,6 +996,7 @@ function ChannelMessages({
   // 떨어진 창의 아래 끝은 목록의 끝이 아니다 — 붙어 있지 않은 것으로 둬 새 행을 따라가지 않는다(아래로 이어 받기가 연달아 돌지 않게).
   // 이어 받기를 기다리는 동안의 끝도 아직 끝이 아니다 — 다 받으면 `finishAwait` 가 잰다
   const onScroll = () => {
+    quiet.noteScroll();
     const el = scrollRef.current;
     if (!el) return;
     const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -1092,115 +1095,122 @@ function ChannelMessages({
   if (!timeline || probing) return <Skeleton />;
   const items = virtualizer.getVirtualItems();
   return (
-    <div data-slot="messages" className="flex min-h-0 flex-1 flex-col">
-      {/* 칩·배너는 이 상자 안에 떠 있다 — 알림 줄은 밖(아래)이라 서로 겹치지 않는다 */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        {older.loading && (
-          <p
-            role="status"
-            className="absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full border bg-ui-bg px-3 py-1 text-xs text-ui-muted shadow-sm"
-          >
-            이전 메시지를 불러오는 중…
-          </p>
-        )}
-        {showBanner && (
-          <div
-            className={cn("absolute inset-x-0 z-10 flex justify-center", older.loading ? "top-11" : "top-2")}
-          >
-            <Button size="sm" color="neutral" onClick={() => void toFirstUnread()}>
-              안 읽은 메시지가 더 있어요 · 처음 안 읽은 곳으로
-            </Button>
-          </div>
-        )}
-        <div
-          ref={scrollRef}
-          data-scroller
-          role="region"
-          aria-label={threadRootId === undefined ? "메시지" : "스레드 메시지"}
-          tabIndex={0}
-          onScroll={onScroll}
-          onFocus={onFocusCapture}
-          onBlur={onBlurCapture}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-inset"
-        >
-          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-            {items.map((v) => {
-              const row = rows[v.index];
-              if (!row) return null;
-              // 결과로 가기가 도착한 메시지 — 색이 옅어지며 풀린다. 움직임을 줄이는 설정이면 색만 바뀐다
-              const lit = row.kind === "message" && row.message.id === jump.highlighted;
-              return (
-                <div
-                  key={v.key}
-                  data-index={v.index}
-                  data-highlighted={lit || undefined}
-                  tabIndex={landed !== undefined && rowHolds(row, landed, bundled.byMessage) ? -1 : undefined}
-                  ref={virtualizer.measureElement}
-                  onFocus={() => {
-                    focusedKey.current = row.key;
-                  }}
-                  className={cn(
-                    "absolute top-0 left-0 w-full transition-colors duration-700 motion-reduce:transition-none",
-                    lit && "bg-highlight/35",
-                  )}
-                  style={{ transform: `translateY(${v.start}px)` }}
-                >
-                  <MessageErrorBoundary resetKey={resetKeyOf(row)}>
-                    <RowView
-                      row={row}
-                      channelId={channelId}
-                      inThread={threadRootId !== undefined}
-                      bubble={
-                        row.kind === "bubble" ? bubbles?.(row.runId, bubbleSlots.get(row.runId)) : undefined
-                      }
-                      bundleView={row.kind === "bundle" ? bundleView : undefined}
-                    />
-                  </MessageErrorBoundary>
-                </div>
-              );
-            })}
-          </div>
-          {rows.length === 0 && (
-            <p className="p-6 text-center text-sm text-ui-muted">
-              {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
-              {archived ? "메시지가 없습니다." : (emptyText ?? "아직 메시지가 없습니다.")}
+    <ScrollQuietContext value={quiet}>
+      <div data-slot="messages" className="flex min-h-0 flex-1 flex-col">
+        {/* 칩·배너는 이 상자 안에 떠 있다 — 알림 줄은 밖(아래)이라 서로 겹치지 않는다 */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          {older.loading && (
+            <p
+              role="status"
+              className="absolute inset-x-0 top-2 z-10 mx-auto w-fit rounded-full border bg-ui-bg px-3 py-1 text-xs text-ui-muted shadow-sm"
+            >
+              이전 메시지를 불러오는 중…
             </p>
           )}
-        </div>
-        {newer.loading && (
-          <p
-            role="status"
-            className="absolute inset-x-0 bottom-14 z-10 mx-auto w-fit rounded-full border bg-ui-bg px-3 py-1 text-xs text-ui-muted shadow-sm"
+          {showBanner && (
+            <div
+              className={cn(
+                "absolute inset-x-0 z-10 flex justify-center",
+                older.loading ? "top-11" : "top-2",
+              )}
+            >
+              <Button size="sm" color="neutral" onClick={() => void toFirstUnread()}>
+                안 읽은 메시지가 더 있어요 · 처음 안 읽은 곳으로
+              </Button>
+            </div>
+          )}
+          <div
+            ref={scrollRef}
+            data-scroller
+            role="region"
+            aria-label={threadRootId === undefined ? "메시지" : "스레드 메시지"}
+            tabIndex={0}
+            onScroll={onScroll}
+            onFocus={onFocusCapture}
+            onBlur={onBlurCapture}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-inset"
           >
-            다음 메시지를 불러오는 중…
-          </p>
-        )}
-        <div
-          aria-live="polite"
-          className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
-        >
-          {hasNewer ? (
-            <Button size="sm" className="pointer-events-auto" onClick={() => void toLatest()}>
-              최신 메시지로
-              <ArrowDownIcon aria-hidden />
-            </Button>
-          ) : arrival ? (
-            <Button size="sm" className="pointer-events-auto" onClick={toArrival}>
-              @{arrivalHandle} 답 도착 — 보기
-              {arrival.below ? <ArrowDownIcon aria-hidden /> : <ArrowUpIcon aria-hidden />}
-            </Button>
-          ) : (
-            unseen > 0 && (
-              <Button size="sm" className="pointer-events-auto" onClick={toEnd}>
-                새 메시지 {unseen}개
+            <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+              {items.map((v) => {
+                const row = rows[v.index];
+                if (!row) return null;
+                // 결과로 가기가 도착한 메시지 — 색이 옅어지며 풀린다. 움직임을 줄이는 설정이면 색만 바뀐다
+                const lit = row.kind === "message" && row.message.id === jump.highlighted;
+                return (
+                  <div
+                    key={v.key}
+                    data-index={v.index}
+                    data-highlighted={lit || undefined}
+                    tabIndex={
+                      landed !== undefined && rowHolds(row, landed, bundled.byMessage) ? -1 : undefined
+                    }
+                    ref={virtualizer.measureElement}
+                    onFocus={() => {
+                      focusedKey.current = row.key;
+                    }}
+                    className={cn(
+                      "absolute top-0 left-0 w-full transition-colors duration-700 motion-reduce:transition-none",
+                      lit && "bg-highlight/35",
+                    )}
+                    style={{ transform: `translateY(${v.start}px)` }}
+                  >
+                    <MessageErrorBoundary resetKey={resetKeyOf(row)}>
+                      <RowView
+                        row={row}
+                        channelId={channelId}
+                        inThread={threadRootId !== undefined}
+                        bubble={
+                          row.kind === "bubble" ? bubbles?.(row.runId, bubbleSlots.get(row.runId)) : undefined
+                        }
+                        bundleView={row.kind === "bundle" ? bundleView : undefined}
+                      />
+                    </MessageErrorBoundary>
+                  </div>
+                );
+              })}
+            </div>
+            {rows.length === 0 && (
+              <p className="p-6 text-center text-sm text-ui-muted">
+                {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
+                {archived ? "메시지가 없습니다." : (emptyText ?? "아직 메시지가 없습니다.")}
+              </p>
+            )}
+          </div>
+          {newer.loading && (
+            <p
+              role="status"
+              className="absolute inset-x-0 bottom-14 z-10 mx-auto w-fit rounded-full border bg-ui-bg px-3 py-1 text-xs text-ui-muted shadow-sm"
+            >
+              다음 메시지를 불러오는 중…
+            </p>
+          )}
+          <div
+            aria-live="polite"
+            className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+          >
+            {hasNewer ? (
+              <Button size="sm" className="pointer-events-auto" onClick={() => void toLatest()}>
+                최신 메시지로
                 <ArrowDownIcon aria-hidden />
               </Button>
-            )
-          )}
+            ) : arrival ? (
+              <Button size="sm" className="pointer-events-auto" onClick={toArrival}>
+                @{arrivalHandle} 답 도착 — 보기
+                {arrival.below ? <ArrowDownIcon aria-hidden /> : <ArrowUpIcon aria-hidden />}
+              </Button>
+            ) : (
+              unseen > 0 && (
+                <Button size="sm" className="pointer-events-auto" onClick={toEnd}>
+                  새 메시지 {unseen}개
+                  <ArrowDownIcon aria-hidden />
+                </Button>
+              )
+            )}
+          </div>
         </div>
+        <ApprovalBar approvals={barApprovals} onGo={toApproval} />
       </div>
-      <ApprovalBar approvals={barApprovals} onGo={toApproval} />
-    </div>
+    </ScrollQuietContext>
   );
 }
 

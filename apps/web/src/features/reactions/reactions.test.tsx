@@ -114,7 +114,7 @@ describe("ReactionPicker", () => {
     const user = userEvent.setup();
     renderWithClient(<ReactionPicker onPick={vi.fn()} />);
     const trigger = screen.getByRole("button", { name: "반응 추가" });
-    expect(trigger).toHaveClass("opacity-0", "aria-expanded:opacity-100");
+    expect(trigger.parentElement).toHaveClass("opacity-0", "has-aria-expanded:opacity-100");
     await openPicker(user);
     await emojis();
     expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -602,7 +602,7 @@ describe("MessageItem 안의 리액션", () => {
 
   it("마우스가 없는 기기(hover: none)에서는 「반응 추가」가 늘 보이는 클래스를 가진다 — PR2", () => {
     renderWithClient(<MessageItem message={ROOT_MSG} head />, authorsClient(undefined, PEOPLE));
-    const cls = screen.getByRole("button", { name: "반응 추가" }).className;
+    const cls = screen.getByRole("button", { name: "반응 추가" }).parentElement?.className;
     expect(cls).toContain("[@media(hover:none)]:opacity-100");
     expect(cls).toContain("group-hover:opacity-100");
     expect(cls).toContain("group-focus-within:opacity-100");

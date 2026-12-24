@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import { Button as AriaButton } from "react-aria-components";
 import { RowAction } from "./RowAction";
+import { useSettled } from "./scrollQuiet";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { previewOf } from "./bundles";
@@ -428,6 +429,7 @@ export function MessageItem({
   const deletable = !archived && canDeleteInWeb(message, me ? { id: me, role: meData?.role } : undefined, dm);
   // 스레드 답하기 단추(오른쪽 끝) — 지운 글은 없다
   const replyable = !noThreads && !deleted;
+  const settled = useSettled();
   // 본문의 같은 앱 메시지 링크 — 본문 아래 인용 카드(메시지 링크 스펙, 최대 3). 보는 사람이 못 읽는 것은 카드가 그리지 않는다
   const linkedIds = useMemo(
     () =>
@@ -535,28 +537,32 @@ export function MessageItem({
         )}
       </div>
       {/* 고치는 동안에는 칸 위에 뜨는 동작 단추를 모두 걷는다 — 좁은 화면(hover:none)에서는 늘 보여 편집 칸의 글을 가린다 */}
-      {pickable && !editing && (
-        <ReactionPicker
-          className={ACTION_SLOT[Number(replyable)]}
-          onPick={(e) => setReaction(message.id, e, true)}
-        />
+      {settled && !editing && (
+        <>
+          {pickable && (
+            <ReactionPicker
+              className={ACTION_SLOT[Number(replyable)]}
+              onPick={(e) => setReaction(message.id, e, true)}
+            />
+          )}
+          {subsessionable && (
+            <OpenSubsessionButton
+              message={message}
+              className={ACTION_SLOT[Number(replyable) + Number(pickable)]}
+            />
+          )}
+          {menuable && (
+            <MessageMenu
+              message={message}
+              editable={editable}
+              deletable={deletable}
+              onEdit={() => setEditing(true)}
+              className={ACTION_SLOT[Number(replyable) + Number(pickable) + Number(subsessionable)]}
+            />
+          )}
+          {replyable && <ReplyInThread message={message} />}
+        </>
       )}
-      {subsessionable && !editing && (
-        <OpenSubsessionButton
-          message={message}
-          className={ACTION_SLOT[Number(replyable) + Number(pickable)]}
-        />
-      )}
-      {menuable && !editing && (
-        <MessageMenu
-          message={message}
-          editable={editable}
-          deletable={deletable}
-          onEdit={() => setEditing(true)}
-          className={ACTION_SLOT[Number(replyable) + Number(pickable) + Number(subsessionable)]}
-        />
-      )}
-      {replyable && !editing && <ReplyInThread message={message} />}
     </article>
   );
 }

@@ -1,6 +1,7 @@
-import { IconButton, type IconButtonProps } from "@develma/ui";
+import type { IconButtonProps } from "@develma/ui";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { RevealButton } from "@/ui/reveal-button";
 
 /**
  * 메시지 행의 오른쪽 위에 뜨는 동작 단추 — 마우스를 올리거나 행 안에 초점이 있을 때, 연 메뉴가 떠 있을 때 보이고, 마우스가 없는
@@ -19,7 +20,7 @@ export function RowAction({
   className?: string | undefined;
 }) {
   return (
-    <IconButton
+    <RevealButton
       {...props}
       label={label}
       icon={icon}
@@ -27,7 +28,7 @@ export function RowAction({
       buttonStyle="outline"
       data-slot={slot}
       className={cn(
-        "absolute top-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100",
+        "absolute top-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 [@media(hover:none)]:opacity-100",
         className,
       )}
     />

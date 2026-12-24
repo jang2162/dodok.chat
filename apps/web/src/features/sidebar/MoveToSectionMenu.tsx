@@ -1,7 +1,8 @@
-import { IconButton, MenuSection, MenuSeparator } from "@develma/ui";
+import { MenuSection, MenuSeparator } from "@develma/ui";
+import { RevealButton } from "@/ui/reveal-button";
 import { SIDEBAR_LIMITS } from "@dodok/shared";
 import { MoreHorizontalIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import { useItemDnd } from "@/features/grouping/dnd";
 import { addSection, moveItem, sectionOf } from "./layout";
@@ -15,7 +16,13 @@ export const newSectionId = () => crypto.randomUUID();
  * 사이드바 한 줄(채널·DM)의 「⋯」 — 「섹션으로 옮기기」: 다른 섹션들 / 새 섹션… / 섹션에서 빼기(B5). 옮기면 그 섹션의 맨 아래(B6).
  * 배치를 아직 못 받았으면 그리지 않는다(빈 배치로 서버의 배치를 덮지 않게)
  */
-export function MoveToSectionMenu({ itemId, label }: { itemId: string; label: string }) {
+export const MoveToSectionMenu = memo(function MoveToSectionMenu({
+  itemId,
+  label,
+}: {
+  itemId: string;
+  label: string;
+}) {
   const layout = useSidebarLayout().data;
   const update = useUpdateSidebar();
   const [creating, setCreating] = useState(false);
@@ -27,11 +34,11 @@ export function MoveToSectionMenu({ itemId, label }: { itemId: string; label: st
     <>
       <AppMenu
         trigger={
-          <IconButton
+          <RevealButton
             label={`${label} 메뉴`}
             size="sm"
             icon={<MoreHorizontalIcon />}
-            className="shrink-0 opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+            className="shrink-0 opacity-0 group-hover/row:opacity-100 has-focus-visible:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100"
           />
         }
       >
@@ -67,7 +74,7 @@ export function MoveToSectionMenu({ itemId, label }: { itemId: string; label: st
       />
     </>
   );
-}
+});
 
 /**
  * 사이드바 한 줄 틀 — 링크 옆에 「⋯」, 줄 전체가 끌린다(키보드는 링크에서 스페이스). 기본 두 절(`container` null)과 섹션이 함께 쓴다

@@ -92,7 +92,8 @@ const rowOf = (text: string) => screen.getByText(text).closest("article") as HTM
 
 /** 그 줄의 「더보기」 메뉴 — jsdom 에서는 메뉴를 키보드로 연다 */
 async function openMenu(text: string): Promise<HTMLElement> {
-  within(rowOf(text)).getByRole("button", { name: "더보기" }).focus();
+  // 방을 열며 굴러간 목록이 멈춘 뒤에 단추가 생긴다
+  (await within(rowOf(text)).findByRole("button", { name: "더보기" })).focus();
   await userEvent.keyboard("{Enter}");
   return screen.findByRole("menu");
 }

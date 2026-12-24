@@ -528,7 +528,7 @@ describe("MessageList", () => {
       [...container.querySelectorAll<HTMLElement>("[data-index]")].find((el) =>
         el.textContent?.includes("본문 40"),
       );
-    const button = within(row() as HTMLElement).getByRole("button", { name: "반응 추가" });
+    const button = await within(row() as HTMLElement).findByRole("button", { name: "반응 추가" });
     act(() => button.focus());
     expect(document.activeElement).toBe(button);
 
@@ -552,7 +552,8 @@ describe("MessageList", () => {
     const outside = document.createElement("button");
     document.body.append(outside);
     onTestFinished(() => outside.remove());
-    act(() => within(row).getByRole("button", { name: "반응 추가" }).focus());
+    const add = await within(row).findByRole("button", { name: "반응 추가" });
+    act(() => add.focus());
     await act(async () => {
       outside.focus();
       await Promise.resolve();
@@ -680,7 +681,7 @@ describe("MessageList", () => {
     it("글 지우기 확인도 남는다", async () => {
       const user = userEvent.setup();
       const { row, flood } = await open40();
-      const more = row.getByRole("button", { name: "더보기" });
+      const more = await row.findByRole("button", { name: "더보기" });
       // jsdom 에서는 메뉴를 키보드로 연다
       act(() => more.focus());
       await user.keyboard("{Enter}");
@@ -695,7 +696,8 @@ describe("MessageList", () => {
     it("메뉴는 붙들지 않는다 — 연 단추를 따라 화면 밖으로 나가 보이지 않는 채 열려 있게 된다", async () => {
       const user = userEvent.setup();
       const { row, flood } = await open40();
-      act(() => row.getByRole("button", { name: "더보기" }).focus());
+      const more = await row.findByRole("button", { name: "더보기" });
+      act(() => more.focus());
       await user.keyboard("{Enter}");
       // 마우스로 열면 초점이 메뉴 자신에 머문다 — 키보드로 열 때처럼 항목으로 옮겨 가며 줄을 놓지 않는다
       fireEvent.focusIn(await screen.findByRole("menu"));
@@ -709,7 +711,8 @@ describe("MessageList", () => {
       container.dataset.state = "open";
       const other = document.createElement("button");
       container.append(other);
-      act(() => row.getByRole("button", { name: "더보기" }).focus());
+      const more = await row.findByRole("button", { name: "더보기" });
+      act(() => more.focus());
       await act(async () => {
         other.focus();
         await Promise.resolve();

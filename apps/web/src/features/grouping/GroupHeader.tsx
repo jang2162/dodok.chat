@@ -1,4 +1,5 @@
-import { Button, IconButton, MenuSeparator, TextInput } from "@develma/ui";
+import { Button, MenuSeparator, TextInput } from "@develma/ui";
+import { RevealButton } from "@/ui/reveal-button";
 import { Field } from "@/ui/field";
 import { SIDEBAR_LIMITS } from "@dodok/shared";
 import { ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react";
@@ -82,14 +83,12 @@ export function GroupHeader({
       </button>
       <AppMenu
         trigger={
-          <IconButton
+          <RevealButton
             label={`${group.name} ${noun} 메뉴`}
             size="sm"
             icon={<MoreHorizontalIcon />}
-            className={cn(
-              "text-ui-muted opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100",
-              roomy && "pointer-coarse:size-11",
-            )}
+            className="opacity-0 group-hover/section:opacity-100 has-focus-visible:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100"
+            buttonClassName={cn("flex text-ui-muted", roomy && "pointer-coarse:size-11")}
           />
         }
 
