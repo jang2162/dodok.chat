@@ -268,7 +268,7 @@ function PairGrid({
       <p id={`${id}-caption`} className="text-xs text-ui-muted">
         행이 보내는 쪽, 열이 받는 쪽입니다
       </p>
-      {/* relative: 폼 안 Radix 체크박스의 숨은 input(absolute)이 이 감싸개 밖을 기준 삼으면 스크롤에 안 갇혀 페이지를 넓힌다 */}
+      {/* relative: 폼 안 체크 상자의 숨은 input(absolute)이 이 감싸개 밖을 기준 삼으면 스크롤에 안 갇혀 페이지를 넓힌다 */}
       <div className="relative max-w-full overflow-x-auto rounded-ui border">
         <table aria-label="허용 쌍" aria-describedby={`${id}-caption`} className="border-collapse text-sm">
           <thead>

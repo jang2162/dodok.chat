@@ -30,7 +30,7 @@ if (typeof window.matchMedia !== "function") {
 window.scrollTo = () => {};
 Element.prototype.scrollTo = () => {};
 
-// jsdom 에는 ResizeObserver 가 없다 — Radix Switch·Checkbox(useSize)가 부른다. 관찰만 받고 아무것도 알리지 않는다.
+// jsdom 에는 ResizeObserver 가 없다 — ui 부품이 부른다. 관찰만 받고 아무것도 알리지 않는다.
 // 테스트가 vi.stubGlobal 로 바꿨다가 vi.unstubAllGlobals() 하면 이 값으로 돌아온다
 if (typeof globalThis.ResizeObserver !== "function") {
   globalThis.ResizeObserver = class {

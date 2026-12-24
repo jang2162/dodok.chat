@@ -35,7 +35,7 @@ afterEach(() => {
 const detail = () => screen.findByTestId("runner-detail");
 /** 카드 제목(h2)의 차례 — 개수는 제목 옆 따로 */
 const cardOrder = (root: HTMLElement) => [...root.querySelectorAll("h2")].map((el) => el.textContent);
-/** 「⋯」 메뉴 — 초점을 준 뒤 Enter 로 연다(sidebar.test 의 까닭 — jsdom 의 window blur 가 Radix 메뉴를 닫는다) */
+/** 「⋯」 메뉴 — 초점을 준 뒤 Enter 로 연다(sidebar.test 의 까닭 — jsdom 의 window blur 가 메뉴를 닫는다) */
 async function openMenu(root: HTMLElement, label: string | RegExp) {
   within(root).getByRole("button", { name: label }).focus();
   await userEvent.keyboard("{Enter}");

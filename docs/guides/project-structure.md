@@ -904,7 +904,7 @@ Phase 2 ④ PWA·푸시(스펙 `docs/superpowers/specs/2026-09-23-pwa-push-desig
 Phase 3 ② 설정 마법사의 설정 → 연결(스펙 `docs/superpowers/specs/2026-09-24-setup-wizard-design.md`, 계획 `docs/superpowers/plans/2026-09-24-setup-wizard.md`, 구현과 달라진 것은 스펙 「구현과 맞춘 것」 장)와
 Phase 3 ③ 운영 화면(스펙 `docs/superpowers/specs/2026-09-25-ops-hardening-design.md`, 계획 `docs/superpowers/plans/2026-09-25-ops-hardening.md`, 구현과 달라진 것은 스펙 「구현과 맞춘 것」 장)과
 Phase 4 ① 스레드·검색(스펙 `docs/superpowers/specs/2026-09-25-threads-search-design.md`, 계획 `docs/superpowers/plans/2026-09-25-threads-search.md`, 구현과 달라진 것은 스펙 「구현과 맞춘 것」 장)이 얹혔다.
-React 19 + Vite 8 + TanStack(Query·Router·Virtual) + Tiptap 작성기 + Streamdown 렌더 + Tailwind 4·shadcn. 의존성은 전부 정확 핀이고 웹 MVP 태스크 2 에서 한 번에 넣었다(Phase 2 ③ 은 0).
+React 19 + Vite 8 + TanStack(Query·Router·Virtual) + Tiptap 작성기 + Streamdown 렌더 + Tailwind 4·`@develma/ui`(규칙은 `docs/guideline/develma-ui/`). 의존성은 전부 정확 핀이고 웹 MVP 태스크 2 에서 한 번에 넣었다(Phase 2 ③ 은 0).
 Phase 2 ④ 가 PWA·오프라인 사본 몫으로 더했다 — `vite-plugin-pwa`(dev)·`workbox-precaching`·`workbox-routing`·`workbox-window`·`@tanstack/query-persist-client-core`·`@tanstack/query-async-storage-persister`·`idb-keyval`.
 코드 하이라이트는 `shiki` — Web Worker(`features/messages/codeWorker.ts`) 안에서만 돈다. 문법의 정규식은 50자짜리 코드에서도 끝나지 않을 수 있고, 도는 정규식은 워커를 끝내야 멈춘다. 화면 쪽에서 shiki 를 부르지 않는다. 워커와 문법 조각, 워커를 부르는 조각은 `hl-` 이름을 달고 서비스 워커 사전 저장에서 빠진다(`vite.config.ts` 의 `chunkFileNames`·`worker`·`globIgnores`). `?worker&url` 을 더하면 그 이름도 `worker` 에서 정한다 — 정하지 않으면 다이어그램의 `mmd-` 가 붙는다.
 다이어그램은 `mermaid` — 확정된 본문의 ` ```mermaid ` 펜스가 처음 그려질 때 숨긴 `srcdoc` iframe 을 만들고 그 안에서만 불러 그린다(`features/messages/mermaidFrame.ts` 의 CSP, 틀 안은 `mermaidDraw.ts`). 원문은 거르지 않는다 — 막는 것은 틀의 CSP 다. 그린 SVG 는 문서에 넣지 않고 `<img>` 로 보인다. 조각은 앱과 따로 묶여(`vite.config.ts` 의 `worker`) `mmd-` 이름을 달고 사전 저장에서 빠진다. Mermaid 판을 올리면 `mermaidStuck.ts` 의 `MERMAID_VERSION` 을 함께 올리고, 빌드본에서 바깥 주소를 가리키는 원문을 열어 바깥 요청이 0 인지 Chromium·WebKit·Firefox 로 다시 잰다(`docs/guides/browser-verification.md` 「이 저장소에서 달라지는 것」).
@@ -927,7 +927,6 @@ vite.config.ts             별칭 @ → src, dev 프록시(/api·/socket.io → 
 tsconfig.sw.json           서비스 워커 타입 검사 — lib ES2023·WebWorker, include src/sw.ts·src/pwa/sw-logic.ts. 앱 tsconfig 는 sw.ts 를 뺀다(sw-logic.ts 는 둘 다).
                            typecheck·build 가 두 설정을 모두 돈다
 public/                    favicon.svg + PWA 아이콘 PNG(pwa-192·512, maskable-icon-512, apple-touch-icon-180, 알림 배지 badge-96) — `pnpm icons` 생성물(2.6 절 「아이콘」)
-components.json            shadcn 규약(new-york·neutral, 별칭 @/ui·@/lib/utils) — CLI 는 워크스페이스에서 돌리지 않는다(upstream 이 npm 패키지를 넣는다)
 src/
 ├─ main.tsx                진입점 — bootApp(createApp(), …) 뒤 virtual:pwa-register 동적 import → startPwa(렌더를 막지 않는다)
 ├─ sw.ts                   서비스 워커(Phase 2 ④) — 미리 저장(주입 자리 self.__WB_MANIFEST 는 한 번만 읽는다)·탐색 폴백(목록에 index.html 이 있을 때, `pwa/sw-logic.ts` 의 NAVIGATION_DENYLIST — /api/·/socket.io/·/llms.txt(쿼리가 붙어도) 제외)·
@@ -1096,13 +1095,13 @@ src/
 │  │                       DmSection 의 DmLink·DirectRow 를 그대로, 지금 목록에 없는 id(보관 등)는 그리지 않는다, 접힌 섹션의 안 읽음 점, 「섹션 만들기」) · SectionHeader.tsx(공용 머리에 사이드바의 저장을 물린다) ·
 │  │                       MoveToSectionMenu.tsx(줄의 「⋯」 「섹션으로 옮기기」 · SidebarRow — 기본 두 절과 섹션이 함께 쓰는 줄 틀) · dnd.tsx(SidebarDndProvider,
 │  │                       놓을 자리 계산 dropChange). 기본 두 절(ChannelList·DmSection)은 섹션에 든 id 를 빼고 그린다
-│  ├─ reactions/           리액션. ReactionPicker.tsx(「반응 추가」 버튼 + Radix DropdownMenu 의 8개 한 줄 — ↑·↓·Home·End·Enter·Esc·초점 복귀는 Radix, ←·→ 는 moveAcross, 끝에서 멈춤.
+│  ├─ reactions/           리액션. ReactionPicker.tsx(「반응 추가」 버튼 + 메뉴의 8개 한 줄 — ↑·↓·Home·End·Enter·Esc·초점 복귀는 ui, ←·→ 는 moveAcross, 끝에서 멈춤.
 │  │                       메시지 행 동작 줄에 「스레드에서 답하기」와 같은 보임 규칙(`group-hover`·`group-focus-within`, `(hover: none)` 이면 늘), 열린 동안 `data-[state=open]` 으로 붙든다) ·
 │  │                       ReactionChips.tsx(`👍 3` — 내 것은 `aria-pressed`, 툴팁은 사람 목록으로 「@mia, @owner」·비활성은 「@핸들 (비활성)」, 보관한 채널은 `aria-disabled` + 누름 무시 —
 │  │                       `disabled` 면 초점을 못 받아 키보드로 툴팁을 못 본다) · useSetReaction.ts(낙관적 갱신 → wire `reaction.set`. 나가 있는 요청은 (메시지, 이모지)마다 QueryClient 별 모듈 상태 —
 │  │                       같은 메시지를 그리는 행이 둘이거나 다시 마운트돼도 한 줄로 센다. 마지막 요청만 실패를 되돌리고, 되돌리는 값은 「반대로」가 아니라 이 탭이 서버에게서 마지막으로 들은 내 표
 │  │                       (첫 요청 직전 캐시 → 성공한 ack → 그동안 받은 message.updated). 채널 캐시는 있을 때만, 루트면 스레드 캐시도 고친다. CHANNEL_ARCHIVED 면 보관 토스트·채널 다시 받기,
-│  │                       그 밖은 「반응을 저장하지 못했습니다」). 테스트의 Radix 메뉴 열기는 키보드로 — 까닭은 reactions.test.tsx 의 openPicker 주석
+│  │                       그 밖은 「반응을 저장하지 못했습니다」). 테스트의 메뉴 열기는 키보드로 — 까닭은 reactions.test.tsx 의 openPicker 주석
 │  ├─ directs/             사람 1:1·그룹 DM. usePersonDm.ts(사람 프로필·참여자 목록이 함께 쓰는 1:1 열기와 그 조건)·queries.ts(useDirects — `GET /directs`, 에이전트 DM 목록과 같은 무효화·DIRECT_PICK_MAX)·NewMessageDialog.tsx(사이드바 「+」 「새 메시지」 —
 │  │                       사람·에이전트를 여럿, 에이전트 하나만이면 `/dm/<id>`, 그 밖은 `POST /directs` 뒤 `/c/<id>`)·DirectRow.tsx(사이드바 줄 — 1:1·그룹 꼴)·DirectHeader.tsx(머리 — 참여자 대화상자).
 │  │                       채널 화면이 `channel.kind === "direct"` 면 DM 꼴(한 줄기면 세션 목록 없이 그 대화, `DirectSummary.sessions` 로 가른다)
@@ -1270,16 +1269,13 @@ src/
 │  └─ useNowTick.ts        「지금」을 1초마다 새로 읽는 앱 공용 시계 **하나** — 구독자가 몇이든 타이머 하나·같은 틱에 같은 값(런 소요·승인 카운트다운).
 │                          흐르는 값이 없으면 구독하지 않고, 마지막 구독자가 떠나면 거둔다. 테스트는 `resetNowTick` 을 `test/setup.ts` afterEach 에서 부른다
 ├─ lib/                    josa.ts(받침에 따른 조사) · utils.ts(cn)
-├─ theme/                  agentColor.ts(핸들 → 8색 색인) · tokens.css(중립 회색 램프·강조색 하나(로고의 호박색)·상태색·에이전트 8색) · tokens.test.ts(대비, 그리고 토큰 값을 옮겨 적은 곳 — 데스크톱 앱 화면·theme-color — 이 같은지)
-└─ ui/                     shadcn 복사본(alert·avatar·badge·button·checkbox·dialog·dropdown-menu·input·label·popover·radio-group·scroll-area·
-                           separator·sheet·sonner·switch·textarea·tooltip)과 직접 만든 field-error(칸 아래 오류 라이브 영역)·identity-avatar·countBadge·
-                           icon-tooltip(아이콘 단추의 이름 툴팁)·lastInput(마지막 입력이 초점을 옮기는 키였나 — 툴팁이 키보드 초점에만 뜨게)·
+├─ theme/                  agentColor.ts(핸들 → 8색 색인) · brand.css(ui 의 색, 생성물) · tokens.css(에이전트 8색·사람 아바타·강조 표시) · tokens.test.ts(대비, 그리고 토큰 값을 옮겨 적은 곳 — 데스크톱 앱 화면·theme-color — 이 같은지)
+└─ ui/                     `@develma/ui` 부품에 앱의 규칙만 얹은 얇은 겉 — 부품 자체는 화면이 `@develma/ui` 에서 바로 가져온다. app-dialog(진행 중에는 닫히지 않기·
+                           초점 되돌리기)·app-menu(고른 뒤 초점)·sheet(좁은 화면의 서랍)·viewer-dialog·field(라벨·오류)·link-button(라우터 링크)·toast·
+                           icon-tooltip(ui 단추가 아닌 단추·링크의 이름 툴팁 — ui 의 `IconButton` 은 스스로 띄운다)·AppUI(UIProvider)·selected.ts(고른 줄의 모양)·
+                           identity-avatar·countBadge·announce·closed·useAfterClose·parkFocus·
                            focusBack(창을 닫으며 연 단추로 초점 — 메시지 목록 안이면 스크롤하지 않는다).
-                           아이콘만 있는 단추는 `Button` 의 아이콘 크기(`size="icon…"`)를 쓰면 이름이 툴팁으로 뜬다 — 글은 `tooltip` → `title` → `aria-label` 순이고
-                           `title` 은 DOM 에 남지 않는다. `Button` 을 쓰지 않는 단추·링크는 `IconTooltip` 으로 감싸고 `title` 을 달지 않는다(브라우저 설명과 겹쳐 뜬다).
-                           dialog 의 DialogContent 는 기본이 화면 높이 안(`max-h-[calc(100dvh-2rem)]`)에서 안쪽 스크롤 — 부르는 쪽 `max-h` 가 있으면 그것이 이긴다.
-                           radio-group 은 Phase 2 ② 가 더했다(이미 있던 `radix-ui` 의 RadioGroup, 의존성 추가 없음). `ui/select.tsx` 는 없다 — 옵션은 OptionList 가 그린다.
-                           손으로 두고 `@/lib/utils` 로 잇는다 — CLI 를 워크스페이스에서 돌리지 않는다
+                           색은 `--ui-*`(`bg-ui-card`·`text-ui-muted` …)를 쓴다. 값은 `theme/brand.css`(`develma-ui theme` 의 생성물)
 ```
 
 사람이 이미지가 아닌 파일을 올리는 것은 범위 밖이다(첨부 스펙 결정 1).

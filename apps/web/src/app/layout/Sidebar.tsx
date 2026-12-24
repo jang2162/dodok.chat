@@ -69,7 +69,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                 size="sm"
                 color="neutral"
                 buttonStyle="plain"
-                className="justify-start font-normal text-ui-muted"
+                className="justify-start px-2 font-normal text-ui-muted"
               >
                 <PlusIcon />
                 채널 만들기

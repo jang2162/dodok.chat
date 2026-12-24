@@ -577,7 +577,7 @@ describe("대화 화면", () => {
   });
 });
 
-/** 「더 보기」 메뉴를 연다 — 트리거에 초점을 준 뒤 Enter(jsdom 의 window blur 가 클릭으로 연 Radix 메뉴를 닫는다 — invitedAgents.test) */
+/** 「더 보기」 메뉴를 연다 — 트리거에 초점을 준 뒤 Enter(jsdom 의 window blur 가 클릭으로 연 메뉴를 닫는다 — invitedAgents.test) */
 async function openMore(user: ReturnType<typeof userEvent.setup>, header: HTMLElement) {
   const more = await within(header).findByRole("button", { name: "더 보기" });
   more.focus();

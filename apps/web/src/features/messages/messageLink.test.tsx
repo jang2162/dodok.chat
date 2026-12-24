@@ -90,7 +90,7 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 
 const rowOf = (text: string) => screen.getByText(text).closest("article") as HTMLElement;
 
-/** 그 줄의 「더보기」 메뉴 — jsdom 에서는 Radix 메뉴를 키보드로 연다 */
+/** 그 줄의 「더보기」 메뉴 — jsdom 에서는 메뉴를 키보드로 연다 */
 async function openMenu(text: string): Promise<HTMLElement> {
   within(rowOf(text)).getByRole("button", { name: "더보기" }).focus();
   await userEvent.keyboard("{Enter}");

@@ -76,7 +76,7 @@ const linkNames = (el: HTMLElement) =>
     .queryAllByRole("link")
     .map((a) => a.textContent);
 
-/** 메뉴는 트리거에 초점을 준 뒤 Enter 로 연다(reactions.test 의 까닭 — jsdom 의 window blur 가 Radix 메뉴를 닫는다) */
+/** 메뉴는 트리거에 초점을 준 뒤 Enter 로 연다(reactions.test 의 까닭 — jsdom 의 window blur 가 메뉴를 닫는다) */
 async function openMenu(user: ReturnType<typeof userEvent.setup>, label: string) {
   const trigger = await screen.findByRole("button", { name: label });
   trigger.focus();

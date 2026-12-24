@@ -59,7 +59,7 @@ export type SendOptions = {
   toast?: boolean;
   /**
    * 성공하면 그 결과 줄로 초점을 건다(기본 true, 스펙 5.7). 모달은 끄고 대화상자가 **닫힌 뒤에** `focusResult` 로 건다 —
-   * 열린 채 옮기면 Radix FocusScope 가 닫으면서 트리거로 되돌려 먹힌다
+   * 열린 채 옮기면 초점 가둠 가 닫으면서 트리거로 되돌려 먹힌다
    */
   focus?: boolean;
 };

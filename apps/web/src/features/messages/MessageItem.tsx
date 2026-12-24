@@ -195,6 +195,7 @@ export function AuthorLine({
       )}
       {author.isAgent && (
         <Badge
+          className="self-center"
           style={{
             backgroundColor: `color-mix(in oklch, ${author.colorVar ?? "var(--ui-muted)"} 18%, transparent)`,
           }}
@@ -254,15 +255,14 @@ function AlsoInChannelLink({ message, rootId }: { message: Message; rootId: stri
 
 /**
  * 마우스 없는 기기(`hover: none`)에서는 동작 버튼이 늘 보여 머리 줄이 없는 이어진 메시지의 본문 첫 줄들 위에 뜬다 —
- * 그 조건에서만 본문 칸 오른쪽을 버튼 폭만큼 비운다(행 `px-4` 를 뺀 값: 버튼이 right-3 부터 28px·간격 8px 로 놓이므로 하나면 24px,
- * 둘이면 64px, 셋이면 96px, 넷이면 132px — 스레드 답하기·반응 추가·서브세션 열기·더보기). 버튼이 없으면 비우지 않는다.
- * 클래스는 Tailwind 가 읽도록 통째로 적는다.
+ * 그 조건에서만 본문 칸 오른쪽을 버튼 폭만큼 비운다(행 `px-4` 가 이미 비운 1rem 을 뺀 값). 버튼 폭은 ui 의 작은 단추(`--ui-h-sm`, 손가락 화면에서 40px),
+ * 사이는 0.25rem — 스레드 답하기·반응 추가·서브세션 열기·더보기. 버튼이 없으면 비우지 않는다. 클래스는 Tailwind 가 읽도록 통째로 적는다.
  */
 function touchGutter(buttons: number): string | undefined {
-  if (buttons >= 4) return "[@media(hover:none)]:pr-33";
-  if (buttons === 3) return "[@media(hover:none)]:pr-24";
-  if (buttons === 2) return "[@media(hover:none)]:pr-16";
-  if (buttons === 1) return "[@media(hover:none)]:pr-6";
+  if (buttons >= 4) return "[@media(hover:none)]:pr-[calc(4*(var(--ui-h-sm)+0.25rem))]";
+  if (buttons === 3) return "[@media(hover:none)]:pr-[calc(3*(var(--ui-h-sm)+0.25rem))]";
+  if (buttons === 2) return "[@media(hover:none)]:pr-[calc(2*(var(--ui-h-sm)+0.25rem))]";
+  if (buttons === 1) return "[@media(hover:none)]:pr-(--ui-h-sm)";
   return undefined;
 }
 
@@ -270,7 +270,12 @@ function touchGutter(buttons: number): string | undefined {
 const STARTS_WITH_FENCE = /^\s*(`{3,}[^`\n]*(\n|$)|~~~)/;
 
 /** 동작 줄의 n 번째 버튼(오른쪽부터 0) 자리 — touchGutter 와 같은 간격. 클래스는 Tailwind 가 읽도록 통째로 적는다 */
-const ACTION_SLOT = ["right-3", "right-12", "right-21", "right-30"] as const;
+const ACTION_SLOT = [
+  "right-3",
+  "right-[calc(0.75rem+var(--ui-h-sm)+0.25rem)]",
+  "right-[calc(0.75rem+2*(var(--ui-h-sm)+0.25rem))]",
+  "right-[calc(0.75rem+3*(var(--ui-h-sm)+0.25rem))]",
+] as const;
 
 /**
  * 글 메뉴 — 동작 줄의 「더보기」 단추 하나에. 「글 복사」(본문이 있을 때)·「링크 복사」는 늘, 「수정」(내 사람 글)·「삭제」는 권한이 있을
@@ -423,7 +428,7 @@ export function MessageItem({
   );
   return (
     <article
-      className="group relative flex gap-3 px-4 py-0.5 hover:bg-ui-hover"
+      className="group relative flex gap-3 px-4 py-0.5 hover:bg-ui-hover/40"
       data-head={head || undefined}
     >
       <div className="flex w-9 shrink-0 justify-end">

@@ -247,6 +247,7 @@ function SettingsLine({
       canRaise={canRaise}
       saving={patch.isPending}
       onSave={save}
+      stacked={stacked}
     />
   );
   const alert = error && (
@@ -291,10 +292,7 @@ function SettingsLine({
         data-testid={`agent-settings-${agent.handle}`}
       >
         <span className="flex min-w-0 items-center gap-1.5">{name}</span>
-        <div
-          className="flex min-w-0 flex-col gap-2 [&_button]:h-11 [&_button]:max-w-full [&_button]:px-3 [&_button>svg:last-child]:ml-auto [&_input]:h-11 [&>button]:w-full [&>span>button]:flex-1 [&>span>button]:justify-start [&>button]:justify-start"
-          data-testid="agent-settings-stack"
-        >
+        <div className="flex min-w-0 flex-col items-stretch gap-2" data-testid="agent-settings-stack">
           {chips}
         </div>
         {alert}

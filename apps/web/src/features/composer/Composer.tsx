@@ -467,7 +467,7 @@ export function Composer({
   // 입력 상자 안 두 줄(작성기 도구 줄 스펙 T1·5.1) — 첨부 미리보기 → 입력(전체 폭) → 도구 줄 [첨부][@ 부르기(UI 시안 02)][에이전트 칸][보내기].
   // 접히면 도구 줄 상자를 없는 셈 치고(contents) 단추를 입력과 한 줄에 놓는다 — 첨부만 입력 앞으로
   return (
-    <div className="px-4 pb-4 max-md:pb-2">
+    <div className="@container px-4 pb-4 max-md:pb-2">
       <div
         {...boxProps}
         data-testid="composer-box"
@@ -527,7 +527,7 @@ export function Composer({
           className={cn(
             // 폰의 단추는 44px — 「에이전트 부르기」는 감싼 요소가 같은 값을 준다
             "max-md:[&>button]:size-11",
-            folded ? "contents" : "flex items-center gap-x-1.5 max-md:flex-wrap",
+            folded ? "contents" : "flex items-center gap-x-1.5 max-md:flex-wrap @max-md:flex-wrap",
           )}
         >
           <IconButton
@@ -573,10 +573,10 @@ export function Composer({
             }
           />
           {threadRootId !== undefined && !folded && (
-            // 폰에서는 도구 줄 위 한 줄 — 한 줄에 다 넣으면 설정 단추의 핸들이 0 으로 줄어든다
+            // 폰과 좁은 패널에서는 도구 줄 위 한 줄 — 한 줄에 다 넣으면 설정 칩의 값이 보이지 않게 줄어든다
             <span
               {...UNFOLDED_ONLY}
-              className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-ui-muted max-md:order-first max-md:ml-0 max-md:min-h-11 max-md:basis-full"
+              className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-ui-muted max-md:order-first max-md:ml-0 max-md:min-h-11 max-md:basis-full @max-md:order-first @max-md:ml-0 @max-md:basis-full"
             >
               <Checkbox
                 isSelected={alsoInChannel}

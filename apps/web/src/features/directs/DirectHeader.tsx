@@ -152,7 +152,7 @@ export function DirectHeader({
         direct={direct}
         open={participantsOpen}
         onOpenChange={(next) => {
-          // 제목 단추로 열면 Radix 가 그 단추로 돌려준다 — 「더 보기」에서 연 때만 돌아갈 자리를 정한다
+          // 제목 단추로 열면 ui 가 그 단추로 돌려준다 — 「더 보기」에서 연 때만 돌아갈 자리를 정한다
           if (next) participantsReturn.current = null;
           setParticipantsOpen(next);
         }}
@@ -312,7 +312,7 @@ function GroupTitle({
   /** 열림은 머리가 쥔다 — 좁은 화면 「더 보기」의 「참여자」도 같은 목록을 연다 */
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 「더 보기」에서 열었을 때 닫으면 초점이 돌아갈 자리 — 제목 단추로 열면 Radix 가 그 단추로 돌려준다 */
+  /** 「더 보기」에서 열었을 때 닫으면 초점이 돌아갈 자리 — 제목 단추로 열면 ui 가 그 단추로 돌려준다 */
   returnFocus?: RefObject<HTMLElement | null>;
 }) {
   const openProfile = useOpenProfile();

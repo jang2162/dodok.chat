@@ -87,7 +87,7 @@ let observers: StubObserver[] = [];
  * 가상 행(`[data-index]`)과 스크롤 영역(`[data-scroller]`)만 보는 ResizeObserver.
  * 브라우저에서 행은 붙은 뒤에 다시 재어지고(본문·글꼴이 늦게 자리 잡을 때) 스크롤 영역은 배너·창 크기로 줄어드는데,
  * jsdom 기본 스텁은 아무것도 알리지 않아 그 길이 아예 없다. 언제 알릴지는 테스트가 `remeasureRows`·`setViewportHeight` 로 정한다.
- * 그 밖의 것(Radix 의 useSize 등)은 관찰만 받고 무시한다 — 다른 테스트의 동작을 바꾸지 않는다
+ * 그 밖의 것(react-aria 등)은 관찰만 받고 무시한다 — 다른 테스트의 동작을 바꾸지 않는다
  */
 function stubResizeObserver(): () => void {
   const previous = globalThis.ResizeObserver;

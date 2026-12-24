@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 const menuButton = () => screen.queryByRole("button", { name: "더보기" });
-/** jsdom 에서는 Radix 메뉴를 키보드로 연다(작성기 이름 메뉴 시험과 같은 꼴) */
+/** jsdom 에서는 메뉴를 키보드로 연다(작성기 이름 메뉴 시험과 같은 꼴) */
 async function openMenu(): Promise<HTMLElement> {
   (menuButton() as HTMLElement).focus();
   await user.keyboard("{Enter}");

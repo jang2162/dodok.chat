@@ -62,7 +62,7 @@ export function matchesQuery(c: Pick<InviteCandidate, "name" | "handle">, query:
 /**
  * 채널 설정 「멤버」 칸의 「초대」(채널 UI 스펙 4장) — 사람과 에이전트를 한 검색칸으로 찾아 여럿 골라 넣는다. 넣기는 고른 차례로 하나씩
  * POST 한다(병렬 아님 — 서버의 첫 Gateway 프롬프트 동기화가 겹치지 않게). 성공한 것은 멤버 캐시에 들어가 후보에서 저절로 빠지고, 실패한 것은
- * 골라 둔 채 그 줄에 까닭을 남긴다 — 하나라도 실패하면 닫지 않는다. 전부 성공하면 닫고 초점은 Radix 가 「초대」 단추로 돌린다.
+ * 골라 둔 채 그 줄에 까닭을 남긴다 — 하나라도 실패하면 닫지 않는다. 전부 성공하면 닫고 초점은 ui 가 「초대」 단추로 돌린다.
  * 폼 오류(VALIDATION·CONFLICT·AGENT_ARCHIVED)는 그 줄에만, 그 밖은 전역 토스트도 함께 알리고 줄에는 짧은 문구
  */
 export function InviteMembersDialog({

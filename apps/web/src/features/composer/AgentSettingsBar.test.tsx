@@ -194,7 +194,7 @@ const lineOf = (handle: string) => screen.getByTestId(`agent-settings-${handle}`
 type ChipKind = "모델" | "노력치" | "권한";
 const chip = (handle: string, kind: ChipKind) =>
   within(lineOf(handle)).getByRole("button", { name: new RegExp(`^@${handle} ${kind}:`) });
-/** 칩 메뉴는 트리거에 초점을 준 뒤 Enter 로 연다 — jsdom 의 window blur 가 Radix 메뉴를 닫는다(invitedAgents.test 와 같은 까닭) */
+/** 칩 메뉴는 트리거에 초점을 준 뒤 Enter 로 연다 — jsdom 의 window blur 가 메뉴를 닫는다(invitedAgents.test 와 같은 까닭) */
 async function openChip(handle: string, kind: ChipKind) {
   const user = userEvent.setup();
   const trigger = await waitFor(() => chip(handle, kind));

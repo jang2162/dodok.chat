@@ -157,9 +157,9 @@ export function ReplyInThread({ message }: { message: Message }) {
         onClick={noteOpener}
         aria-label="스레드에서 답하기"
         data-slot="reply-in-thread"
-        className="absolute top-1 right-3 inline-flex size-7 items-center justify-center rounded-ui border bg-ui-bg text-ui-muted opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ui-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:opacity-100"
+        className="absolute top-1 right-3 inline-flex size-(--ui-h-sm) items-center justify-center rounded-ui border border-ui-control bg-ui-card text-ui-fg opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-ui-hover focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:opacity-100"
       >
-        <MessageSquareReplyIcon className="size-4" aria-hidden />
+        <MessageSquareReplyIcon aria-hidden />
       </Link>
     </IconTooltip>
   );

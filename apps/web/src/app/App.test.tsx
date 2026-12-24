@@ -171,7 +171,7 @@ it("여러 쿼리가 함께 네트워크 실패해도 화면의 토스트는 「
       .fetchQuery({ queryKey: [key], queryFn: () => api("GET", `/${key}`), retryDelay: 0 })
       .catch(() => {});
   await Promise.all([fail("channels"), fail("agents"), fail("adapter")]);
-  // sonner 는 토스트 호출마다 setTimeout 뒤에 그린다 — 큐에 쌓인 것이 다 그려진 뒤에 센다
+  // 토스트는 부른 뒤에 그려진다 — 큐에 쌓인 것이 다 그려진 뒤에 센다
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
   expect(screen.getAllByText("서버에 연결할 수 없습니다")).toHaveLength(1);

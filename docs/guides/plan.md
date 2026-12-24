@@ -374,11 +374,11 @@ SQLite(WAL)로 시작, Drizzle ORM으로 스키마 정의해 Postgres 전환 시
 | --- | --- | --- | --- |
 | **스트리밍 마크다운 렌더** | **Streamdown**(Vercel) — react-markdown 드롭인, 미완성 마크다운 처리, Shiki 코드, KaTeX, Mermaid, `rehype-harden` 보안 | react-markdown + remark-gfm + shiki 직접 조합 | AI SDK 없이 단독 사용 가능. 스트리밍 버블·최종 메시지 모두 이걸로 |
 | **AI 메시지 UI 조각** | **AI Elements**(Vercel, shadcn 레지스트리) — Message, Tool(툴 호출 카드), Reasoning, CodeBlock, PromptInput, Actions | assistant-ui(MIT, 헤드리스 프리미티브) | AI Elements는 복사-소유 방식이라 AI SDK 타입에 묶이지 않게 우리 `RunEvent`로 매핑해 사용. assistant-ui는 "단일 어시스턴트 스레드" 모델이라 멀티유저 채널과 충돌 소지 → 툴 호출 UI만 참고 |
-| **기본 UI 킷** | **shadcn/ui + Radix + Tailwind**, lucide 아이콘 | Mantine | 버튼/셀렉트/모달/시트 등 `components` v1 렌더러의 재료 |
+| **기본 UI 킷** | **`@develma/ui` + Tailwind**, lucide 아이콘(2026-12-24 shadcn/ui 에서 옮김) | Mantine | 버튼/셀렉트/모달/시트 등 `components` v1 렌더러의 재료 |
 | **메시지 목록 가상화** | **TanStack Virtual**(MIT) | react-virtuoso(기본 MIT; "Message List" 제품은 상용) | 역방향 스크롤·하단 고정 처리만 직접 |
 | **메시지 작성기(@멘션)** | **Tiptap**(MIT 코어) + Mention 확장 + 마크다운 직렬화 | Lexical(Meta, MIT) | 사람/에이전트 멘션 자동완성, 슬래시 커맨드, 이미지 붙여넣기 |
-| **JSON → 폼/모달 렌더** | 우리 `components` 스키마를 **Zod**로 정의하고 shadcn 프리미티브로 직접 렌더(규모가 작음) | react-jsonschema-form(Apache-2.0) | 모달 필드 ≤5 제약이라 자체 렌더러가 더 가벼움 |
-| **이모지/리액션** | emoji-mart | — | 쓰지 않는다 — 리액션은 고정 8종이라 피커가 Radix 메뉴 하나다(리액션 스펙 결정 2) |
+| **JSON → 폼/모달 렌더** | 우리 `components` 스키마를 **Zod**로 정의하고 `@develma/ui` 부품으로 직접 렌더(규모가 작음) | react-jsonschema-form(Apache-2.0) | 모달 필드 ≤5 제약이라 자체 렌더러가 더 가벼움 |
+| **이모지/리액션** | emoji-mart | — | 쓰지 않는다 — 리액션은 고정 8종이라 피커가 메뉴 하나다(리액션 스펙 결정 2) |
 | **에이전트 이벤트 표준** | **AG-UI**(MIT) 이벤트 모델을 내부 `RunEvent` 형식으로 채택 — TEXT_MESSAGE_*, TOOL_CALL_START/ARGS/END, STATE_*, CUSTOM | 자체 정의 | OpenClaw `chat`/`agent`(`stream:"tool"`) 이벤트를 AG-UI로 정규화하면 후속 Claude/Codex/Hermes 어댑터가 같은 형식으로 합류. CopilotKit·Pydantic AI·Mastra 등 1st-party 커넥터 존재 |
 | **선언적 UI 규약(후속)** | A2UI(Google, Apache-2.0) — OpenClaw도 `/__openclaw__/a2ui/` 호스팅 | — | v1은 Discord 미러링 규약으로 가고, 이후 A2UI 호환 레이어 검토 |
 | **실시간 전송** | **Socket.IO**(MIT) — 룸, 자동 재연결, ack, 바이너리 (확정) | `ws` + 자체 프로토콜 | Open WebUI·OpenClaw 플러그인 사례와 동일. 채널 = 룸 |
@@ -802,7 +802,7 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 
 **작성기 에이전트 칩·컨텍스트 세부(2026-11-18)** — 스펙 `docs/superpowers/specs/2026-11-17-composer-agent-chips-design.md`.
 
-- **컨텍스트 게이지 팝오버는 터치로 열리지 않는다** — Radix `Tooltip` 이라 호버·키보드 초점에만 열린다(스펙은 그 둘만 요구). 폰에서 세부를 볼 길이 없다. 누르면 열리는 팝오버로 바꾸는 꼴이 후보다(`apps/web/src/features/composer/ContextGauge.tsx`).
+- **컨텍스트 게이지 팝오버는 터치로 열리지 않는다** — 툴팁이라 호버·키보드 초점에만 열린다(스펙은 그 둘만 요구). 폰에서 세부를 볼 길이 없다. 누르면 열리는 팝오버로 바꾸는 꼴이 후보다(`apps/web/src/features/composer/ContextGauge.tsx`).
 - **모든 모델이 노력치를 안 받는 목록은 「모름」(다섯 단계)으로 읽힌다** — 러너는 목록의 어느 줄이든 effort 키를 실었을 때만 키 없는 줄을 「안 받음」으로 본다(`packages/claude-runner/src/drivers/claude/index.ts` `toModelOptions`). 그런 계정·판은 아직 보지 못했다.
 - **시험이 못 잡는 것 셋** — 모델 목록 기억 키에서 설치본 경로를 빼도 러너 시험이 통과한다, 게이지 항목의 React key 를 이름으로 되돌려도 웹 시험이 통과한다(콘솔 경고만), 서버의 `contextPercentOf`·`contextOf` export 는 시험만 부른다.
 - **러너를 0.6.0 으로 올리지 않은 머신은 세부·실제 모델 목록이 보이지 않는다** — 옛 러너는 고정 목록·퍼센트만이다(C4). 실제 CLI 로 첫 실행 3초 초과(목록 시간 초과 기억 10분)는 재지 않았다.

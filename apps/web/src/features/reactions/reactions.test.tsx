@@ -59,7 +59,7 @@ beforeEach(() => {
 });
 
 /**
- * 메뉴를 키보드(초점 + Enter)로 연다. jsdom 은 초점이 없던 문서에서 요소로 초점이 갈 때 window 에 blur 를 쏘고, Radix 메뉴는
+ * 메뉴를 키보드(초점 + Enter)로 연다. jsdom 은 초점이 없던 문서에서 요소로 초점이 갈 때 window 에 blur 를 쏘고, 메뉴는
  * window blur 에 닫힌다 — 그래서 열기 전에 트리거에 초점을 준다(키보드로 열거나 `focus()` 뒤 클릭). 그러지 않으면 파일의 둘째
  * 테스트부터 메뉴가 열리자마자 닫힌다. 마우스 열기는 파일 첫 테스트인 피커 테스트가 확인한다
  */
@@ -612,12 +612,12 @@ describe("MessageItem 안의 리액션", () => {
     const gutter = (container: HTMLElement) =>
       container.querySelector("article > div:nth-child(2)")?.className ?? "";
 
-    it("머리 줄 없는 메시지는 본문 칸 오른쪽을 비운다 — 내 글은 세 버튼(스레드 답하기·반응 추가·더보기)이라 pr-24, 보관 채널은 반응 추가가 없어 pr-16", () => {
+    it("머리 줄 없는 메시지는 본문 칸 오른쪽을 비운다 — 내 글은 세 버튼(스레드 답하기·반응 추가·더보기)이라 세 칸, 보관 채널은 반응 추가가 없어 두 칸", () => {
       const { container, unmount } = renderWithClient(
         <MessageItem message={ROOT_MSG} head={false} />,
         authorsClient(undefined, PEOPLE),
       );
-      expect(gutter(container)).toContain("[@media(hover:none)]:pr-24");
+      expect(gutter(container)).toContain("[@media(hover:none)]:pr-[calc(3*(var(--ui-h-sm)+0.25rem))]");
       unmount();
       const archived = renderWithClient(
         <ChannelArchivedContext.Provider value={true}>
@@ -625,7 +625,9 @@ describe("MessageItem 안의 리액션", () => {
         </ChannelArchivedContext.Provider>,
         authorsClient(undefined, PEOPLE),
       );
-      expect(gutter(archived.container)).toContain("[@media(hover:none)]:pr-16");
+      expect(gutter(archived.container)).toContain(
+        "[@media(hover:none)]:pr-[calc(2*(var(--ui-h-sm)+0.25rem))]",
+      );
     });
 
     it("스레드 패널의 내 글은 반응 추가·더보기 둘이라 pr-16", () => {
@@ -633,7 +635,7 @@ describe("MessageItem 안의 리액션", () => {
         <MessageItem message={ROOT_MSG} head={false} inThread />,
         authorsClient(undefined, PEOPLE),
       );
-      expect(gutter(container)).toContain("[@media(hover:none)]:pr-16");
+      expect(gutter(container)).toContain("[@media(hover:none)]:pr-[calc(2*(var(--ui-h-sm)+0.25rem))]");
     });
 
     it("마우스 기기 — 코드 블록으로 시작하는 이어진 글은 동작 버튼 줄만큼 위를 비운다(「코드 복사」를 덮지 않게). 글로 시작하거나 머리가 있으면 비우지 않는다", () => {

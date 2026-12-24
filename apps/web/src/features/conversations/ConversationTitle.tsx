@@ -54,7 +54,7 @@ export function ConversationTitle({
   );
 }
 
-/** 제목 버튼 + 「이름 바꾸기」 대화상자. 트리거라 닫으면 Radix 가 초점을 제목 버튼으로 돌려준다 */
+/** 제목 버튼 + 「이름 바꾸기」 대화상자. 트리거라 닫으면 ui 가 초점을 제목 버튼으로 돌려준다 */
 function RenameDialog({ conversation }: { conversation: Conversation }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(conversation.title);

@@ -666,7 +666,7 @@ describe("MessageList", () => {
       const { row, flood } = await open40();
       fireEvent.click(row.getByRole("button", { name: /사진\.png/ }));
       const viewer = await screen.findByRole("dialog", { name: "사진.png" });
-      // 누른 단추가 잠기면 브라우저가 초점을 body 로 뺀다. jsdom 의 blur 는 Radix 의 초점 가둠이 되돌려 흉내만 낸다
+      // 누른 단추가 잠기면 브라우저가 초점을 body 로 뺀다. jsdom 의 blur 는 초점 가둠이 되돌려 흉내만 낸다
       const active = vi.spyOn(document, "activeElement", "get").mockReturnValue(document.body);
       await act(async () => {
         fireEvent.focusOut(viewer.querySelector("button") as HTMLElement);
@@ -681,7 +681,7 @@ describe("MessageList", () => {
       const user = userEvent.setup();
       const { row, flood } = await open40();
       const more = row.getByRole("button", { name: "더보기" });
-      // jsdom 에서는 Radix 메뉴를 키보드로 연다
+      // jsdom 에서는 메뉴를 키보드로 연다
       act(() => more.focus());
       await user.keyboard("{Enter}");
       await user.click(await screen.findByRole("menuitem", { name: "삭제" }));

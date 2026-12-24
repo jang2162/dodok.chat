@@ -16,8 +16,8 @@ function releaseFocus(): void {
 }
 
 /**
- * 대화상자·시트가 하나도 남지 않으면(닫힘 애니메이션까지 끝나면) 부른다 — 상한이 지나도 부른다. Radix 는 DOM 에서 뺀 뒤 `setTimeout` 으로
- * 닫힘 초점 복귀(`onCloseAutoFocus`)를 부르므로 그 뒤 매크로태스크에서 부른다(먼저 부르면 늦은 복귀가 행의 초점을 가져간다)
+ * 대화상자·시트가 하나도 남지 않으면(닫힘 애니메이션까지 끝나면) 부른다 — 상한이 지나도 부른다. 닫힌 창은 DOM 에서
+ * 빠진 뒤에 초점을 돌려주므로 그 뒤 매크로태스크에서 부른다(먼저 부르면 늦은 복귀가 행의 초점을 가져간다)
  */
 function whenDialogsGone(done: () => void): void {
   const until = performance.now() + DIALOGS_GONE_MAX_MS;

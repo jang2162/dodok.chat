@@ -96,7 +96,7 @@ describe("모달 — 트리거와 대화상자", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     const dialog = await open();
     expect(within(dialog).getByRole("heading", { name: "새 작업" })).toBeVisible();
-    // Radix Dialog 가 초점을 안으로 가져간다 — 첫 칸
+    // 대화상자 가 초점을 안으로 가져간다 — 첫 칸
     expect(within(dialog).getByLabelText(/^제목/)).toHaveFocus();
   });
 
@@ -842,7 +842,7 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
 describe("모달 — 결정 뒤 초점", () => {
   /**
    * 제출 → 서버가 message.updated 로 싣는 결과 줄(ack 의 interactionId 와 같은 id).
-   * 1회용이면 모달이 소비되어 트리거가 잠긴다 — 잠긴 트리거로는 Radix 가 초점을 못 되돌리므로 「되돌림에 먹힘」은 재사용 카드에서 드러난다
+   * 1회용이면 모달이 소비되어 트리거가 잠긴다 — 잠긴 트리거로는 ui 가 초점을 못 되돌리므로 「되돌림에 먹힘」은 재사용 카드에서 드러난다
    */
   const submittedCard = (extra: Record<string, unknown> = {}) =>
     withModal(
@@ -863,7 +863,7 @@ describe("모달 — 결정 뒤 초점", () => {
       extra,
     );
   const line = () => document.querySelector<HTMLElement>(`[data-interaction-id="${uid(500)}"]`);
-  /** Radix FocusScope 는 닫혀 언마운트된 **다음 틱**(setTimeout 0)에 트리거로 되돌린다 — 그 틱과 뒤따르는 렌더까지 흘린다 */
+  /** 초점 가둠 는 닫혀 언마운트된 **다음 틱**(setTimeout 0)에 트리거로 되돌린다 — 그 틱과 뒤따르는 렌더까지 흘린다 */
   const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 20)));
 
   it("제출이 성공하면 대화상자가 닫힌 뒤 초점이 그 결과 줄로 간다 — 트리거로 되돌리는 것에 먹히지 않는다", async () => {

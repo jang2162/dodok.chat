@@ -1,3 +1,4 @@
+import { IconButton, SystemIcon } from "@develma/ui";
 import type { ReactNode, RefObject } from "react";
 import { Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ export function Sheet({
   side,
   title,
   className,
+  closeButton = true,
   onClosed,
   initialFocus,
   children,
@@ -30,6 +32,8 @@ export function Sheet({
   /** 화면 읽기가 읽는 이름 */
   title: string;
   className?: string;
+  /** 오른쪽 위의 닫기 단추. 담은 화면이 제 닫기 단추를 가지면 끈다 */
+  closeButton?: boolean;
   /** 닫힌 뒤 — 초점을 돌려준다 */
   onClosed: () => void;
   initialFocus?: RefObject<HTMLElement | null> | undefined;
@@ -53,6 +57,16 @@ export function Sheet({
       >
         <Dialog aria-label={title} className="flex h-full flex-col outline-none" {...props}>
           {children}
+          {closeButton && (
+            <IconButton
+              label="닫기"
+              icon={<SystemIcon name="close" />}
+              size="sm"
+              buttonStyle="plain"
+              className="absolute top-2 right-2"
+              onClick={() => onOpenChange(false)}
+            />
+          )}
           <FocusFirst target={initialFocus} />
           <Closed run={onClosed} />
         </Dialog>

@@ -29,7 +29,7 @@ const region = (name: string, root: HTMLElement = document.body) =>
 const detail = () => screen.findByTestId("gateway-detail");
 /**
  * 머리의 「<이름> 더 보기」 메뉴(연결 재설계 — 끄기·켜기·삭제는 메뉴에). 트리거에 초점을 준 뒤 Enter 로 연다(sidebar.test 의 까닭 —
- * jsdom 의 window blur 가 Radix 메뉴를 닫는다)
+ * jsdom 의 window blur 가 메뉴를 닫는다)
  */
 async function openMenu(root: HTMLElement, name: string) {
   within(root)

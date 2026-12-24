@@ -12,7 +12,7 @@ import type { Logger } from "../logger";
 
 /**
  * 모든 응답의 보안 헤더. CSP — 스크립트는 이 오리진의 파일만(인라인·eval 없음 — zod 는 웹이 jitless 로 둔다, apps/web/src/lib/zodJitless.ts).
- * 스타일만 'unsafe-inline': 라이브러리가 런타임에 <style> 을 꽂는다(Tiptap·sonner·스크롤 잠금 — 내용이 달라져 해시로 못 막는다).
+ * 스타일만 'unsafe-inline': 라이브러리가 런타임에 <style> 을 꽂는다(Tiptap·스크롤 잠금 — 내용이 달라져 해시로 못 막는다).
  * img https: 는 components media 블록의 외부 이미지, blob: 은 작성기 첨부 미리보기, data: 는 인라인 이미지.
  * connect 'self' 가 같은 오리진의 wss(Socket.IO)도 덮는다. worker 는 /sw.js, frame-ancestors 로 다른 사이트의 틀 안에 못 넣는다
  */

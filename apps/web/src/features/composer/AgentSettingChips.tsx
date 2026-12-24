@@ -13,6 +13,7 @@ import {
 import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { EFFORT_LABEL } from "@/features/conversations/agentSettings";
+import { cn } from "@/lib/utils";
 import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 
 /** 「기본」 — 모델·effort 는 프로그램 기본, 권한은 실행 때 min(default, 러너 상한)(세션 설정 스펙 S5) */
@@ -107,6 +108,8 @@ function ChipText({ name, value }: { name: string; value: string }) {
 
 // 최대폭은 12rem 과 칸 폭 가운데 작은 쪽 — 패널 grid 의 열이 좁으면 칸 안에서 줄임표(채널 UI·권한 모드 스펙 2장)
 const CHIP = "min-w-0 max-w-[min(12rem,100%)] font-normal";
+/** 좁은 화면 시트에서 세로로 쌓을 때 — 폭을 채우고 글은 왼쪽 */
+const STACKED = "w-full min-w-0 justify-start font-normal";
 /** 「기본」(null)의 메뉴 항목 id */
 const DEFAULT_KEY = "+default";
 
@@ -122,6 +125,7 @@ export function AgentSettingChips({
   canRaise,
   saving = false,
   onSave,
+  stacked = false,
 }: {
   handle: string;
   row: ConversationAgentSettings;
@@ -130,6 +134,8 @@ export function AgentSettingChips({
   canRaise: boolean;
   saving?: boolean;
   onSave: (patch: AgentSettingsPatch) => Promise<boolean>;
+  /** 칩을 세로로 쌓아 폭을 채운다(좁은 화면 시트의 1명) */
+  stacked?: boolean;
 }) {
   const [custom, setCustom] = useState<string | null>(null);
   const ceiling = row.ceiling ?? undefined;
@@ -159,16 +165,16 @@ export function AgentSettingChips({
 
   return (
     <>
-      <span className="flex min-w-0 items-center gap-1">
+      <span className={cn("flex min-w-0 items-center gap-1", stacked && "w-full")}>
         <AppMenu
           align="start"
           trigger={
             <Button
-              size="sm"
+              size={stacked ? "md" : "sm"}
               color="neutral"
               buttonStyle="outline"
               shape="pill"
-              className={CHIP}
+              className={stacked ? STACKED : CHIP}
               disabled={saving}
               aria-label={`@${handle} 모델: ${modelLabel}`}
             >
@@ -229,11 +235,11 @@ export function AgentSettingChips({
         align="start"
         trigger={
           <Button
-            size="sm"
+            size={stacked ? "md" : "sm"}
             color="neutral"
             buttonStyle="outline"
             shape="pill"
-            className={CHIP}
+            className={stacked ? STACKED : CHIP}
             disabled={saving}
             aria-label={`@${handle} 노력치: ${effortLabel}${effortOff ? ` — ${EFFORT_UNSUPPORTED}` : ""}`}
             aria-invalid={effortOff || undefined}
@@ -275,11 +281,11 @@ export function AgentSettingChips({
         align="start"
         trigger={
           <Button
-            size="sm"
+            size={stacked ? "md" : "sm"}
             color="neutral"
             buttonStyle="outline"
             shape="pill"
-            className={CHIP}
+            className={stacked ? STACKED : CHIP}
             disabled={saving}
             aria-label={`@${handle} 권한: ${permissionLabel}`}
           >

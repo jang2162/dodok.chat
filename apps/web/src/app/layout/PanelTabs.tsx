@@ -212,7 +212,7 @@ export function PanelTabs({
   // 메인 보기의 Esc — 세션으로. 가운데 칸에 캡처 단계로 단다: 작성기 편집기(ProseMirror)는 빈 채여도 Esc 를 먹어(preventDefault)
   // 버블 단계에서는 받을 수 없다. 대신 먼저 Esc 를 써야 하는 것은 여기서 양보한다 — `@`·`/` 제안이 열린 편집기(후보 0개 포함),
   // 입력 칸(작성기의 사용자 지정 칸처럼 Esc 로 닫는 것), 다른 대화상자·시트. 메뉴는 포털이라 이 칸 밖에서 Esc 를 받는다.
-  // 초점이 없을 때(body)는 문서 단계에서 — 열린 메뉴가 먼저 쓰면(Radix 가 preventDefault) 두고 간다
+  // 초점이 없을 때(body)는 문서 단계에서 — 열린 메뉴가 먼저 쓰면(ui 가 preventDefault) 두고 간다
   const mainRef = useRef(main);
   mainRef.current = mainMode ? main : undefined;
   const mainSection = useCallback((el: HTMLElement | null) => {
@@ -299,6 +299,7 @@ export function PanelTabs({
       <>
         {body}
         <Sheet
+          closeButton={false}
           open
           onOpenChange={(open) => !open && closeSheet()}
           side="right"

@@ -265,7 +265,7 @@ describe("워크트리 만들기 대화상자", () => {
 });
 
 describe("워크트리 보관", () => {
-  /** 워크트리 줄의 「⋯」 메뉴 — 초점을 준 뒤 Enter 로 연다(sidebar.test 의 까닭 — jsdom 의 window blur 가 Radix 메뉴를 닫는다) */
+  /** 워크트리 줄의 「⋯」 메뉴 — 초점을 준 뒤 Enter 로 연다(sidebar.test 의 까닭 — jsdom 의 window blur 가 메뉴를 닫는다) */
   async function worktreeMenu(row: HTMLElement) {
     within(row)
       .getByRole("button", { name: /^feat \(.+\) 더 보기$/ })

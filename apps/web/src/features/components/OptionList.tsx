@@ -49,7 +49,8 @@ export function OptionList({
 }: Props): ReactElement {
   const base = useId();
   const listClass = cn(
-    "flex flex-col gap-2",
+    // 줄마다 누르는 자리가 이미 넉넉하다(ui 의 체크 상자·라디오)
+    "flex flex-col gap-0",
     options.length > SCROLL_AFTER && "max-h-56 overflow-y-auto p-1",
   );
   // 옵션 수 이상이면 잠길 일이 없다 — 그때는 「최대」 줄도 내지 않는다
