@@ -27,7 +27,7 @@
   /*
    * 본문의 마지막 덩어리 — 아래 여백을 지우고, 스트리밍 중이면 끝에 커서를 붙인다(`markdown-caret` 은 MarkdownView 가 단다).
    * `:not(:nth-last-child(n + 2))` 는 `:last-child` 와 같은 뜻이다. `:last-child` 와 `:nth-last-child(-n + 1)` 은 재 보니 비쌌다.
-   * 커서 글자는 Streamdown 이 변수로 준다. 코드나 표로 끝나면 주지 않는다
+   * 커서 글자는 Streamdown 이 변수로 준다. 닫히지 않은 코드나 표로 끝나면 주지 않는다
    */
   .space-y-4 > :not(:nth-last-child(n + 2)) {
     margin-bottom: 0;
