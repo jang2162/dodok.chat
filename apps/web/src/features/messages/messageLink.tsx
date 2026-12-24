@@ -2,7 +2,7 @@ import { type Message, messageLinkPath } from "@dodok/shared";
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { api, ApiRequestError } from "@/api/http";
 import { copyWithToast, SelectedField } from "./copyText";
 import { requestJump } from "./jumpTarget";

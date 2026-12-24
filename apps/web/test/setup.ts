@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
+import { toast as uiToast } from "@develma/ui";
 import { afterEach, vi } from "vitest";
 import { resetNowTick } from "@/hooks/useNowTick";
 import { createdSockets } from "./fakeSocket";
@@ -7,8 +8,8 @@ import { createdSockets } from "./fakeSocket";
 // findBy*·waitFor 의 기본 예산은 1초다. 루트 `pnpm test` 는 패키지 다섯을 한꺼번에 돌리고 vitest 는 저마다
 // 코어−1 개의 워커를 띄우므로 코어 수의 몇 배가 동시에 돈다 — 앱 셸을 통째로 띄우는 테스트의 첫 렌더가
 // 그 1초를 넘겨(웹 단독이면 수십 ms) 실행마다 다른 조합이 「Unable to find …」로 무너졌다.
-// 기다리는 조건은 그대로 두고 예산만 늘린다 — 단언은 그대로이고, 없는 것은 여전히 없다고 실패한다
-configure({ asyncUtilTimeout: 5000 });
+// `defaultIgnore` — 화면 읽기용 알림 영역(`ui/announce`)은 화면의 글이 아니다. 기다리는 조건은 그대로 두고 예산만 늘린다 — 단언은 그대로이고, 없는 것은 여전히 없다고 실패한다
+configure({ asyncUtilTimeout: 5000, defaultIgnore: "script, style, [data-live-announcer]" });
 
 // jsdom 에는 matchMedia 가 없다 — Toaster(theme="system")와 prefers-* 확인이 부른다. 늘 불일치(라이트·모션 허용)로 답한다
 if (typeof window.matchMedia !== "function") {
@@ -41,6 +42,8 @@ if (typeof globalThis.ResizeObserver !== "function") {
 
 afterEach(() => {
   cleanup();
+  // 토스트 큐는 모듈 전역이다 — 실패 알림은 저절로 닫히지 않아 다음 시험의 화면에 남는다
+  uiToast.clear();
   // 공용 시계는 모듈 전역이다 — 언마운트가 못 거둔 구독자(RTL 밖 렌더)까지 비워 다음 테스트가 새 시계로 시작하게
   resetNowTick();
 });

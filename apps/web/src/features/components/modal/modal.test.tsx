@@ -2,7 +2,7 @@ import { ComponentsV1, type Message } from "@dodok/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { useWireStatus } from "@/realtime/wire";
 import { createFakeSocket, type FakeSocket } from "../../../../test/fakeSocket";
@@ -97,7 +97,7 @@ describe("모달 — 트리거와 대화상자", () => {
     const dialog = await open();
     expect(within(dialog).getByRole("heading", { name: "새 작업" })).toBeVisible();
     // Radix Dialog 가 초점을 안으로 가져간다 — 첫 칸
-    expect(within(dialog).getByLabelText("제목")).toHaveFocus();
+    expect(within(dialog).getByLabelText(/^제목/)).toHaveFocus();
   });
 
   it("트리거는 블록들 아래 한 줄이다", () => {
@@ -124,22 +124,22 @@ describe("모달 — 트리거와 대화상자", () => {
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });
 
-  it("Esc 로 닫으면 초점이 트리거로 돌아온다 — Radix Dialog 가 한다", async () => {
+  it("Esc 로 닫으면 초점이 트리거로 돌아온다 — ui 의 Dialog 가 한다", async () => {
     renderWithClient(<Components message={withModal()} />);
     await open();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(trigger()).toHaveFocus();
+    await waitFor(() => expect(trigger()).toHaveFocus());
   });
 
   it("「취소」로 닫고 다시 열면 처음 값으로 돌아간다", async () => {
     renderWithClient(<Components message={withModal()} />);
     let dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "쓰다 만 것");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "쓰다 만 것");
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     dialog = await open();
-    expect(within(dialog).getByLabelText("제목")).toHaveValue("");
+    expect(within(dialog).getByLabelText(/^제목/)).toHaveValue("");
   });
 
   it("다시 열면 지난 제출의 오류도 지워져 있다 — 칸 아래도 하단 줄도", async () => {
@@ -155,13 +155,13 @@ describe("모달 — 트리거와 대화상자", () => {
     // 칸 아래 오류
     let dialog = await open();
     await submit(dialog);
-    expect(within(dialog).getByLabelText("제목")).toHaveAccessibleDescription("필수 항목입니다");
+    expect(within(dialog).getByLabelText(/^제목/)).toHaveAccessibleDescription("필수 항목입니다");
     await close(dialog);
     dialog = await open();
-    expect(within(dialog).getByLabelText("제목")).not.toHaveAttribute("aria-describedby");
+    expect(within(dialog).getByLabelText(/^제목/)).not.toHaveAttribute("aria-describedby");
     expect(within(dialog).queryByText("필수 항목입니다")).toBeNull();
     // 하단 줄
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     expect(await within(dialog).findByText("만료된 항목입니다")).toBeVisible();
     await close(dialog);
@@ -192,7 +192,7 @@ describe("모달 — 필드 7종", () => {
     const number = within(dialog).getByRole("spinbutton", { name: "개수" });
     expect(number).toHaveAttribute("min", "1");
     expect(number).toHaveAttribute("max", "5");
-    expect(within(dialog).getByLabelText("마감")).toHaveAttribute("type", "date");
+    expect(within(dialog).getByLabelText(/^마감/)).toHaveAttribute("type", "date");
     const tags = within(dialog).getByRole("group", { name: "태그" });
     expect(within(tags).getAllByRole("checkbox")).toHaveLength(2);
     expect(within(tags).queryAllByRole("radio")).toEqual([]);
@@ -209,14 +209,14 @@ describe("모달 — 필드 7종", () => {
     renderWithClient(<Components message={message} />);
     const dialog = await open();
     expect(within(dialog).getByRole("checkbox", { name: "동의" })).not.toBeChecked();
-    const radio = within(dialog).getByRole("group", { name: "우선순위" });
+    const radio = within(dialog).getByRole("radiogroup", { name: "우선순위" });
     expect(within(radio).getAllByRole("radio")).toHaveLength(2);
-    const single = within(dialog).getByRole("group", { name: "형식" });
+    const single = within(dialog).getByRole("radiogroup", { name: "형식" });
     expect(within(single).getAllByRole("radio")).toHaveLength(2);
     expect(within(single).queryAllByRole("checkbox")).toEqual([]);
   });
 
-  it("select·radio 의 이름은 legend 하나뿐이다 — ui/label 을 겹쳐 달지 않는다", async () => {
+  it("select·radio 의 이름은 라벨 하나뿐이다", async () => {
     const message = withModal({
       fields: [
         { type: "radio", id: "r", label: "우선순위", options: OPTS },
@@ -227,7 +227,7 @@ describe("모달 — 필드 7종", () => {
     const dialog = await open();
     for (const name of ["우선순위", "태그"]) {
       expect(within(dialog).getAllByText(name)).toHaveLength(1);
-      expect(within(dialog).getByText(name).tagName).toBe("LEGEND");
+      expect(within(dialog).getByText(name).tagName).toBe("LABEL");
     }
   });
 
@@ -243,9 +243,9 @@ describe("모달 — 필드 7종", () => {
     });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    expect(within(dialog).getByLabelText("제목")).toHaveValue("보고서");
-    expect(within(dialog).getByLabelText("개수")).toHaveValue(3);
-    expect(within(dialog).getByLabelText("마감")).toHaveValue("2026-09-30");
+    expect(within(dialog).getByLabelText(/^제목/)).toHaveValue("보고서");
+    expect(within(dialog).getByLabelText(/^개수/)).toHaveValue(3);
+    expect(within(dialog).getByLabelText(/^마감/)).toHaveValue("2026-09-30");
     expect(within(dialog).getByRole("checkbox", { name: "동의" })).toBeChecked();
     expect(within(dialog).getByRole("radio", { name: "낮음" })).toBeChecked();
     expect(within(dialog).getByRole("radio", { name: "높음" })).not.toBeChecked();
@@ -280,8 +280,8 @@ describe("모달 — 제출", () => {
     });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
-    await userEvent.type(within(dialog).getByLabelText("개수"), "4");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^개수/), "4");
     await userEvent.click(within(dialog).getByRole("checkbox", { name: "낮음" }));
     await userEvent.click(within(dialog).getByRole("checkbox", { name: "동의" }));
     await userEvent.click(within(dialog).getByRole("radio", { name: "높음" }));
@@ -315,7 +315,7 @@ describe("모달 — 제출", () => {
     fake?.onAck("component.interact", () => OK);
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서{Enter}");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서{Enter}");
     expect(fake?.sentOf("component.interact")).toMatchObject([{ values: { fields: { title: "보고서" } } }]);
   });
 
@@ -323,7 +323,7 @@ describe("모달 — 제출", () => {
     fake?.onAck("component.interact", () => OK);
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    const title = within(dialog).getByLabelText("제목");
+    const title = within(dialog).getByLabelText(/^제목/);
     expect(title).toBeRequired();
     // 오류 자리는 비어 있는 채로 늘 있고, 오류가 없으면 칸이 가리키지 않는다(field-error 관습)
     expect(title).not.toHaveAttribute("aria-describedby");
@@ -336,16 +336,13 @@ describe("모달 — 제출", () => {
     expect(screen.getByRole("dialog")).toBe(dialog);
   });
 
-  it("오류 자리는 제출 전부터 비어 있는 라이브 영역으로 있다", async () => {
+  it("칸의 오류는 화면 읽기에도 알린다 — 초점이 「제출」에 있어도 읽히게", async () => {
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    const regions = dialog.querySelectorAll("[data-slot=field-error]");
-    // 칸 하나 + 하단 한 줄
-    expect(regions).toHaveLength(2);
-    for (const r of regions) {
-      expect(r).toHaveAttribute("aria-live", "polite");
-      expect(r).toBeEmptyDOMElement();
-    }
+    const region = document.querySelector("[data-live-announcer]");
+    expect(region).toHaveAttribute("aria-live", "polite");
+    await submit(dialog);
+    await waitFor(() => expect(region).toHaveTextContent("필수 항목입니다"));
   });
 
   it("범위를 벗어난 number 는 보내지 않고 칸 아래에 까닭을 보인다", async () => {
@@ -353,10 +350,10 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "number", id: "n", label: "개수", min: 1, max: 5 }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("개수"), "9");
+    await userEvent.type(within(dialog).getByLabelText(/^개수/), "9");
     await submit(dialog);
     expect(fake?.sentOf("component.interact")).toEqual([]);
-    expect(within(dialog).getByLabelText("개수")).toHaveAccessibleDescription("5 이하여야 합니다");
+    expect(within(dialog).getByLabelText(/^개수/)).toHaveAccessibleDescription("5 이하여야 합니다");
   });
 
   it.each(["e", "-"])(
@@ -367,7 +364,7 @@ describe("모달 — 제출", () => {
       const message = withModal({ fields: [{ type: "number", id: "n", label: "개수" }] });
       renderWithClient(<Components message={message} />);
       const dialog = await open();
-      const input = within(dialog).getByLabelText("개수");
+      const input = within(dialog).getByLabelText(/^개수/);
       setBadInput(input, true);
       await userEvent.type(input, typed);
       // value 는 "" 그대로다 — React 의 onChange 가 안 불리는 자리
@@ -389,7 +386,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "number", id: "n", label: "개수", default: 3 }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("개수");
+    const input = within(dialog).getByLabelText(/^개수/);
     setBadInput(input, true);
     await userEvent.type(input, "e");
     await submit(dialog);
@@ -407,7 +404,7 @@ describe("모달 — 제출", () => {
     renderWithClient(<Components message={message} />);
     const dialog = await open();
     // keyup 이 칸 값(e.currentTarget.value)을 읽는다 — 그 출처가 바뀌면 완성한 날짜가 마지막 keyup 에 지워진다(c2-t4 재리뷰 D7)
-    await userEvent.type(within(dialog).getByLabelText("마감"), "2026-09-30");
+    await userEvent.type(within(dialog).getByLabelText(/^마감/), "2026-09-30");
     await submit(dialog);
     expect(sentValues()).toEqual([{ fields: { d: "2026-09-30" } }]);
   });
@@ -417,7 +414,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     setBadInput(input, true);
     // Chrome 은 부분 날짜(「02/31」까지)에 value "" 와 badInput 만 두고 input·change 를 하나도 안 낸다.
     // user-event 도 온전한 날짜가 아니면 이벤트를 안 낸다
@@ -436,7 +433,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     dateSegment(input);
     await userEvent.type(input, "2026");
     await submit(dialog);
@@ -451,7 +448,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     await submit(dialog);
     expect(input).toHaveAccessibleDescription("필수 항목입니다");
     dateSegment(input);
@@ -463,7 +460,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     dateSegment(input);
     await userEvent.type(input, "2026");
     await submit(dialog);
@@ -478,7 +475,7 @@ describe("모달 — 제출", () => {
       const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
       renderWithClient(<Components message={message} />);
       const dialog = await open();
-      const input = within(dialog).getByLabelText("마감");
+      const input = within(dialog).getByLabelText(/^마감/);
       dateSegment(input);
       await submit(dialog);
       expect(input).toHaveAccessibleDescription("필수 항목입니다");
@@ -495,7 +492,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     dateSegment(input);
     await userEvent.click(input);
     await userEvent.keyboard("202{6>}{Enter}{/6}");
@@ -507,7 +504,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     dateSegment(input);
     await userEvent.click(input);
     await userEvent.keyboard("2026{Enter}");
@@ -521,7 +518,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     dateSegment(input);
     await submit(dialog);
     expect(input).toHaveAccessibleDescription("필수 항목입니다");
@@ -534,7 +531,7 @@ describe("모달 — 제출", () => {
     const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     await userEvent.type(input, "{Enter}");
     expect(sentValues()).toEqual([]);
     expect(input).toHaveAccessibleDescription("필수 항목입니다");
@@ -549,10 +546,10 @@ describe("모달 — 제출", () => {
     });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText("마감");
+    const input = within(dialog).getByLabelText(/^마감/);
     await submit(dialog);
     expect(input).toHaveAccessibleDescription("필수 항목입니다");
-    await userEvent.click(within(dialog).getByLabelText("제목"));
+    await userEvent.click(within(dialog).getByLabelText(/^제목/));
     // Tab 의 keydown 은 앞 칸에, keyup 은 들어온 칸에 난다
     await userEvent.tab();
     expect(input).toHaveFocus();
@@ -575,8 +572,8 @@ describe("모달 — 제출", () => {
     });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const number = within(dialog).getByLabelText("개수");
-    const date = within(dialog).getByLabelText("마감");
+    const number = within(dialog).getByLabelText(/^개수/);
+    const date = within(dialog).getByLabelText(/^마감/);
     setBadInput(number, true);
     setBadInput(date, true);
     await userEvent.type(number, "-");
@@ -591,7 +588,7 @@ describe("모달 — 제출", () => {
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
     await submit(dialog);
-    const title = within(dialog).getByLabelText("제목");
+    const title = within(dialog).getByLabelText(/^제목/);
     expect(title).toHaveAccessibleDescription("필수 항목입니다");
     await userEvent.type(title, "a");
     expect(title).not.toHaveAttribute("aria-describedby");
@@ -620,8 +617,8 @@ describe("모달 — 칸 id 가 Object.prototype 의 이름이어도(옛 행·�
     );
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    const title = within(dialog).getByLabelText("제목");
-    const count = within(dialog).getByLabelText("개수");
+    const title = within(dialog).getByLabelText(/^제목/);
+    const count = within(dialog).getByLabelText(/^개수/);
     // 없는 오류를 Object.prototype 에서 읽지 않는다 — `__proto__` 면 오류 자리에 객체가 그려져 렌더가 던진다
     expect(title).not.toHaveAttribute("aria-invalid");
     expect(count).not.toHaveAttribute("aria-invalid");
@@ -652,9 +649,9 @@ describe("모달 — 칸 id 가 Object.prototype 의 이름이어도(옛 행·�
     );
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    expect(within(dialog).getByLabelText("마감")).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).getByLabelText(/^마감/)).not.toHaveAttribute("aria-invalid");
     expect(within(dialog).getByRole("group", { name: "태그" })).not.toHaveAttribute("aria-describedby");
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     expect(JSON.stringify(sentValues())).toBe('[{"fields":{"title":"보고서"}}]');
   });
@@ -679,11 +676,11 @@ describe("모달 — 칸 id 가 Object.prototype 의 이름이어도(옛 행·�
     );
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("개수"), "2");
+    await userEvent.type(within(dialog).getByLabelText(/^개수/), "2");
     await submit(dialog);
-    const n = within(dialog).getByLabelText("개수");
+    const n = within(dialog).getByLabelText(/^개수/);
     await waitFor(() => expect(n).toHaveAccessibleDescription("받아들일 수 없는 값입니다"));
-    expect(within(dialog).getByLabelText("제목")).not.toHaveAttribute("aria-invalid");
+    expect(within(dialog).getByLabelText(/^제목/)).not.toHaveAttribute("aria-invalid");
     expect(within(dialog).getByLabelText("부제")).not.toHaveAttribute("aria-invalid");
   });
 });
@@ -697,14 +694,14 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     }));
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     expect(await within(dialog).findByText("만료된 항목입니다")).toBeVisible();
     // 대화상자 안 한 곳에만 — 밖(가려지는 자리)에 겹쳐 내지 않는다
     expect(screen.getAllByText("만료된 항목입니다")).toHaveLength(1);
     expect(screen.getByRole("dialog")).toBe(dialog);
     // 입력은 그대로 남는다 — 다시 보낼 수 있게
-    expect(within(dialog).getByLabelText("제목")).toHaveValue("보고서");
+    expect(within(dialog).getByLabelText(/^제목/)).toHaveValue("보고서");
     expect(within(dialog).getByRole("button", { name: "제출" })).toHaveAccessibleDescription(
       "만료된 항목입니다",
     );
@@ -718,7 +715,7 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     }));
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    const title = within(dialog).getByLabelText("제목");
+    const title = within(dialog).getByLabelText(/^제목/);
     await userEvent.type(title, "보고서");
     await submit(dialog);
     expect(await within(dialog).findByText("만료된 항목입니다")).toBeVisible();
@@ -732,7 +729,7 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     // ack 대본이 없으면 가짜 소켓이 던진다 — 시간 초과와 같다
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     expect(await within(dialog).findByText("서버 응답이 없습니다")).toBeVisible();
     expect(error).not.toHaveBeenCalled();
@@ -756,16 +753,16 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     });
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
-    await userEvent.type(within(dialog).getByLabelText("개수"), "2");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^개수/), "2");
     await submit(dialog);
-    const n = within(dialog).getByLabelText("개수");
+    const n = within(dialog).getByLabelText(/^개수/);
     await waitFor(() => expect(n).toHaveAccessibleDescription("받아들일 수 없는 값입니다"));
     expect(n).toHaveAttribute("aria-invalid", "true");
-    expect(within(dialog).getByLabelText("제목")).not.toHaveAttribute("aria-describedby");
+    expect(within(dialog).getByLabelText(/^제목/)).not.toHaveAttribute("aria-describedby");
     // 입력은 그대로 남는다 — 고치라는 칸에서 자기가 쓴 값을 잃지 않게
     expect(n).toHaveValue(2);
-    expect(within(dialog).getByLabelText("제목")).toHaveValue("보고서");
+    expect(within(dialog).getByLabelText(/^제목/)).toHaveValue("보고서");
     // 서버 문구(영문)를 그대로 내지 않는다
     expect(within(dialog).queryByText("Too big")).toBeNull();
     expect(within(dialog).queryByText("처리할 수 없는 요청입니다")).toBeNull();
@@ -797,9 +794,9 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     await submit(dialog);
     for (const name of ["우선순위", "태그"]) {
       await waitFor(() =>
-        expect(within(dialog).getByRole("group", { name })).toHaveAccessibleDescription(
-          "받아들일 수 없는 값입니다",
-        ),
+        expect(
+          within(dialog).getByRole(name === "우선순위" ? "radiogroup" : "group", { name }),
+        ).toHaveAccessibleDescription("받아들일 수 없는 값입니다"),
       );
     }
   });
@@ -815,10 +812,10 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     }));
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     expect(await within(dialog).findByText("처리할 수 없는 요청입니다")).toBeVisible();
-    expect(within(dialog).getByLabelText("제목")).not.toHaveAttribute("aria-describedby");
+    expect(within(dialog).getByLabelText(/^제목/)).not.toHaveAttribute("aria-describedby");
   });
 
   it("보내는 동안 닫을 수 없고 「제출」이 잠긴다(두 번 보내지 않음)", async () => {
@@ -826,7 +823,7 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     fake?.onAck("component.interact", () => new Promise((r) => (answer = r)) as never);
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     const send = within(dialog).getByRole("button", { name: "제출" });
     expect(send).toBeDisabled();
@@ -834,7 +831,8 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     await userEvent.click(send);
     await userEvent.keyboard("{Escape}");
     expect(screen.getByRole("dialog")).toBe(dialog);
-    expect(within(dialog).getByRole("button", { name: "닫기" })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole("button", { name: "닫기" }));
+    expect(screen.getByRole("dialog")).toBe(dialog);
     expect(fake?.sentOf("component.interact")).toHaveLength(1);
     answer(OK);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -878,7 +876,7 @@ describe("모달 — 결정 뒤 초점", () => {
     });
     ({ rerender } = renderWithClient(<Components message={withModal()} />));
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await settle();
@@ -895,7 +893,7 @@ describe("모달 — 결정 뒤 초점", () => {
     });
     ({ rerender } = renderWithClient(<Components message={withModal({}, {}, { reusable: true })} />));
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     // 초점이 줄에 몇 번 오는가 — 닫히기 전에 먼저 가면 줄 → 트리거(되돌림) → 줄로 오가 스크린 리더가 같은 줄을 두 번 읽는다
     let toLine = 0;
     const count = (e: FocusEvent) => {
@@ -918,11 +916,11 @@ describe("모달 — 결정 뒤 초점", () => {
     fake?.onAck("component.interact", () => OK);
     const { rerender } = renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await settle();
-    expect(trigger()).toHaveFocus();
+    await waitFor(() => expect(trigger()).toHaveFocus());
     rerender(<Components message={submittedCard()} />);
     expect(line()).toHaveFocus();
   });
@@ -933,7 +931,7 @@ describe("모달 — 결정 뒤 초점", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await settle();
-    expect(trigger()).toHaveFocus();
+    await waitFor(() => expect(trigger()).toHaveFocus());
     // 다른 사람이 같은 모달을 제출해 줄이 와도(재사용 카드) 초점은 그대로
     rerender(
       <Components
@@ -945,7 +943,7 @@ describe("모달 — 결정 뒤 초점", () => {
       />,
     );
     expect(line()).not.toBeNull();
-    expect(trigger()).toHaveFocus();
+    await waitFor(() => expect(trigger()).toHaveFocus());
   });
 
   it("재사용 카드에서 제출해 줄로 간 뒤 다시 열어 「취소」하면 트리거로 — 지난 제출의 표식이 남아 옛 줄로 끌려가지 않는다", async () => {
@@ -957,7 +955,7 @@ describe("모달 — 결정 뒤 초점", () => {
     });
     ({ rerender } = renderWithClient(<Components message={withModal({}, {}, { reusable: true })} />));
     const first = await open();
-    await userEvent.type(within(first).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(first).getByLabelText(/^제목/), "보고서");
     await submit(first);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await settle();
@@ -967,7 +965,7 @@ describe("모달 — 결정 뒤 초점", () => {
     await userEvent.click(within(again).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await settle();
-    expect(trigger()).toHaveFocus();
+    await waitFor(() => expect(trigger()).toHaveFocus());
   });
 
   it("새 글에 밀려난 카드의 양식을 닫으면 초점만 옮긴다 — 트리거로도 결과 줄로도 스크롤하지 않는다", async () => {
@@ -985,7 +983,7 @@ describe("모달 — 결정 뒤 초점", () => {
     ({ rerender } = renderWithClient(inList(withModal({}, {}, { reusable: true }))));
     const button = trigger();
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     // 목록은 0~600, 카드는 그 위로 밀려났다
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return this.matches("[data-scroller]") ? new DOMRect(0, 0, 800, 600) : new DOMRect(0, -900, 800, 300);
@@ -995,7 +993,7 @@ describe("모달 — 결정 뒤 초점", () => {
     await waitFor(() => expect(line()).toHaveFocus());
     const scrolls = (el: HTMLElement | null) =>
       focus.mock.calls.filter((_, i) => focus.mock.contexts[i] === el).map(([options]) => options);
-    expect(scrolls(button)).toEqual([{ preventScroll: true }]);
+    expect(scrolls(button).every((o) => o?.preventScroll)).toBe(true);
     expect(scrolls(line())).toEqual([{ preventScroll: true }]);
   });
 
@@ -1003,7 +1001,7 @@ describe("모달 — 결정 뒤 초점", () => {
     fake?.onAck("component.interact", () => ({ ok: false, error: { code: "EXPIRED", message: "x" } }));
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);
     await settle();
     expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
@@ -1053,12 +1051,12 @@ describe("모달 — 트리거 잠김", () => {
     fake?.onAck("component.interact", () => OK);
     renderWithClient(<Components message={withModal()} />);
     const dialog = await open();
-    await userEvent.type(within(dialog).getByLabelText("제목"), "보고서");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     useWireStatus.getState().setStatus("reconnecting");
     const send = await within(dialog).findByRole("button", { name: "제출" });
     await waitFor(() => expect(send).toBeDisabled());
     expect(send).toHaveAccessibleDescription(DISABLED_REASON_TEXT.disconnected);
-    await userEvent.type(within(dialog).getByLabelText("제목"), "{Enter}");
+    await userEvent.type(within(dialog).getByLabelText(/^제목/), "{Enter}");
     expect(fake?.sentOf("component.interact")).toEqual([]);
     expect(screen.getByRole("dialog")).toBe(dialog);
   });

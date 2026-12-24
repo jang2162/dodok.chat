@@ -1,15 +1,8 @@
+import { Button } from "@develma/ui";
 import { useBlocker } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/ui/dialog";
 import { useDrafts } from "./draft";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
  * 저장 막대에 바뀐 것이 남은 채 떠나려 하면(다른 탭·다른 채널·패널 닫기·뒤로 가기) 묻는다(패널 재설계 스펙 목표 6).
@@ -108,55 +101,44 @@ export function LeaveGuard() {
   }
 
   return (
-    <Dialog
-      open
+    <AppDialog
+      open={true}
       onOpenChange={(open) => {
         if (!open && !busy) leave.reset();
       }}
+      title={<>저장하지 않은 변경 {total}개</>}
+      description="떠나면 고친 내용이 사라집니다."
+      showCloseButton={false}
+      size="sm"
+      onClosed={() => {
+        if (leaving.current) return;
+        const back = origin.current;
+        const target =
+          back?.isConnected && back !== document.body
+            ? back
+            : document.querySelector<HTMLElement>("[data-save-bar-save]");
+        target?.focus();
+      }}
     >
-      <DialogContent
-        showCloseButton={false}
-        className="sm:max-w-sm"
-        onCloseAutoFocus={(e) => {
-          if (leaving.current) return;
-          const back = origin.current;
-          const target =
-            back?.isConnected && back !== document.body
-              ? back
-              : document.querySelector<HTMLElement>("[data-save-bar-save]");
-          if (!target) return;
-          e.preventDefault();
-          target.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>저장하지 않은 변경 {total}개</DialogTitle>
-          <DialogDescription>떠나면 고친 내용이 사라집니다.</DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={() => leave.reset()}>
-            취소
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              leaving.current = true;
-              resetAll();
-              leave.proceed();
-            }}
-          >
-            버리기
-          </Button>
-          <Button
-            aria-disabled={busy || undefined}
-            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-            onClick={() => void saveAndLeave()}
-          >
-            {busy ? "저장 중…" : "저장"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <DialogActions>
+        <Button color="neutral" disabled={busy} onClick={() => leave.reset()}>
+          취소
+        </Button>
+        <Button
+          color="neutral"
+          disabled={busy}
+          onClick={() => {
+            leaving.current = true;
+            resetAll();
+            leave.proceed();
+          }}
+        >
+          버리기
+        </Button>
+        <Button onClick={() => void saveAndLeave()} disabled={busy} disabledMode="aria">
+          {busy ? "저장 중…" : "저장"}
+        </Button>
+      </DialogActions>
+    </AppDialog>
   );
 }

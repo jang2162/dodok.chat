@@ -52,6 +52,7 @@ describe("MessageAttachments — 이미지(스펙 6.2)", () => {
     expect(img).toHaveAttribute("loading", "lazy");
     expect(img).toHaveAttribute("width", "4");
     expect(img).toHaveAttribute("height", "3");
+    fireEvent.pointerMove(document.body);
     await userEvent.hover(button);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("chart.png 크게 보기");
   });

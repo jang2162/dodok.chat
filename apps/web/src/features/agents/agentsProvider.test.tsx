@@ -3,7 +3,7 @@ import { qk } from "@/api/queries";
 import { RUNNER_OFFLINE } from "@/features/runners/copy";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderPage, stubServer } from "../../../test/agentsPage";
 import {
@@ -238,7 +238,7 @@ describe("고정한 것을 쥔다", () => {
     expect(await within(dialog).findByText(PROJECT_GONE)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "만들기" })).toBeDisabled();
     // 상세는 남아 「보관됨」 — 다른 프로젝트로 조용히 바뀌지 않는다
-    expect(screen.getByText("보관됨", { selector: "[data-slot=badge]" })).toBeInTheDocument();
+    expect(screen.getByText("보관됨")).toBeInTheDocument();
     expect(server.bodies("POST")).toEqual([]);
   });
 

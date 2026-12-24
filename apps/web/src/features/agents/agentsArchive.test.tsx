@@ -41,12 +41,12 @@ describe("삭제(보관)", () => {
     const server = stubServer({ agents: [agent] });
     const { router } = renderPage(undefined, "admin", agentPath(agent));
     await userEvent.click(await screen.findByRole("button", { name: "@dev 삭제" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(CONFIRM)).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole("button", { name: "삭제" }));
 
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(server.count("DELETE", `/api/v1/agents/${agent.id}`)).toBe(1);
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings/connection"));
     expect(screen.queryByRole("button", { name: "@dev 삭제" })).toBeNull();
@@ -66,7 +66,7 @@ describe("삭제(보관)", () => {
     });
     renderPage(undefined, "admin", agentPath(agent));
     await userEvent.click(await screen.findByRole("button", { name: "@dev 삭제" }));
-    const confirm = within(await screen.findByRole("dialog")).getByRole("button", { name: "삭제" });
+    const confirm = within(await screen.findByRole("alertdialog")).getByRole("button", { name: "삭제" });
 
     act(() => {
       fireEvent.click(confirm);
@@ -74,7 +74,7 @@ describe("삭제(보관)", () => {
     });
     held.open();
 
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(server.count("DELETE", `/api/v1/agents/${agent.id}`)).toBe(1);
   });
 
@@ -83,8 +83,10 @@ describe("삭제(보관)", () => {
     const server = stubServer({ agents: [agent] });
     renderPage(undefined, "admin", agentPath(agent));
     await userEvent.click(await screen.findByRole("button", { name: "@dev 삭제" }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "취소" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(server.count("DELETE", `/api/v1/agents/${agent.id}`)).toBe(0);
   });
 
@@ -183,7 +185,7 @@ describe("삭제된 에이전트 지우기(비활성 항목 숨김 스펙 4.4)",
     const nav = await treeNav();
     await userEvent.click(await within(nav).findByRole("button", { name: "삭제된 에이전트 2" }));
     await userEvent.click(within(nav).getByRole("button", { name: "모두 지우기" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
     expect(server.count("POST", "/api/v1/agents/hide-inactive")).toBe(0);
     await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
@@ -216,7 +218,9 @@ describe("삭제·되살리기 뒤 초점 — 누른 단추가 사라져도 body
     stubServer({ agents: [agent, fin()] });
     renderPage(undefined, "admin", agentPath(agent));
     await userEvent.click(await screen.findByRole("button", { name: "@dev 삭제" }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "삭제" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "삭제" }),
+    );
 
     const group = await within(await treeNav()).findByRole("button", { name: "삭제된 에이전트 1" });
     await waitFor(() => expect(group).toHaveFocus());
@@ -358,7 +362,7 @@ describe("직접 입력의 삭제된 자리", () => {
         json(409, { code: "AGENT_ARCHIVED", message: "삭제된 에이전트입니다", details: { agentId: goneId } }),
       restore: (id) => json(200, { agent: { ...archivedFin(), id, archivedAt: null } }),
     });
-    const toastError = vi.spyOn(await import("sonner").then((m) => m.toast), "error");
+    const toastError = vi.spyOn(await import("@/ui/toast").then((m) => m.toast), "error");
     renderPage(undefined, "admin");
     const dialog = await openDiscover();
     await userEvent.click(await within(dialog).findByRole("button", { name: "직접 입력" }));

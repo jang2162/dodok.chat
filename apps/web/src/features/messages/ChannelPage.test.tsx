@@ -1,7 +1,7 @@
 import type { Agent, ChannelMember } from "@dodok/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, expect, it, type MockInstance, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";

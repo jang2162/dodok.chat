@@ -1,7 +1,7 @@
+import { IconButton } from "@develma/ui";
 import { UserMinusIcon, UserPlusIcon, XIcon } from "lucide-react";
 import type { OverflowItem } from "@/app/layout/HeaderOverflow";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
-import { Button } from "@/ui/button";
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { useSessionInvites } from "./invitedAgents";
 import { useInviteFull } from "./InviteAgentDialog";
@@ -61,16 +61,13 @@ export function SessionInvitePills({
         </span>
       ))}
       {canInvite && (
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="에이전트 초대"
-          title="에이전트 초대"
+        <IconButton
+          label="에이전트 초대"
+          size="sm"
+          icon={<UserPlusIcon />}
           disabled={full}
           onClick={onInvite}
-        >
-          <UserPlusIcon />
-        </Button>
+        />
       )}
     </div>
   );

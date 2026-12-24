@@ -11,7 +11,7 @@ import {
   UnreadSnapshot,
 } from "@dodok/shared";
 import type { QueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { ApiRequestError, api, NetworkError } from "@/api/http";
 import { type AdapterStatusResponse, type MeResponse, meQuery, qk, refetchLatest } from "@/api/queries";
 import { useBackgroundTaskStore } from "@/features/activity/useBackgroundTasks";

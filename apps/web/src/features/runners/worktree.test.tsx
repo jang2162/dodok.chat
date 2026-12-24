@@ -172,7 +172,7 @@ describe("워크트리 만들기 대화상자", () => {
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("워크트리 이름"), "x");
     await userEvent.click(within(dialog).getByRole("button", { name: "위치 바꾸기" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "직접 입력" }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: "직접 입력" }));
     await userEvent.type(within(dialog).getByLabelText("루트 안의 경로"), "trees/x");
     await userEvent.click(within(dialog).getByRole("button", { name: "다음" }));
     expect(dialog).toHaveTextContent("내 저장소들/trees/x");
@@ -208,7 +208,7 @@ describe("워크트리 만들기 대화상자", () => {
     const dialog = await openDialog();
     await userEvent.click(within(dialog).getByRole("button", { name: "위치 바꾸기" }));
     expect(within(dialog).getByText(BROWSE_OFF)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "둘러보기" })).toBeNull();
+    expect(within(dialog).queryByRole("radio", { name: "둘러보기" })).toBeNull();
     expect(within(dialog).getByLabelText("루트 안의 경로")).toBeInTheDocument();
   });
 

@@ -7,8 +7,15 @@ export function LockedNotice() {
   return <p className="text-xs text-ui-muted">{LOCKED_NOTICE}</p>;
 }
 
-/** 저장 막대에 든 칸이 서버 값과 다를 때(`data-dirty`)의 강조 테두리 — 강조색은 선택·포커스와 같은 자리에만 쓴다(패널 재설계 스펙) */
-export const DIRTY_FIELD = "data-dirty:border-ui-accent";
+/** 칸의 이름 — 저장 막대에 든 칸이 서버 값과 다르면 점을 단다(칸 자신은 `data-dirty`) */
+export function DirtyLabel({ dirty, children }: { dirty: boolean; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {children}
+      {dirty && <span aria-hidden="true" className="size-1.5 rounded-full bg-ui-accent" />}
+    </span>
+  );
+}
 
 /**
  * 설정 패널의 한 섹션 — 제목(h3)이 이름인 region. 제목은 작은 회색 글(패널 재설계 스펙 목표 6), 섹션 사이 선은 부르는 쪽(`divide-y`).

@@ -1,3 +1,4 @@
+import { Button, NativeSelect, SearchInput } from "@develma/ui";
 import type { FileListItem } from "@dodok/shared";
 import { SearchIcon } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -11,14 +12,11 @@ import { useFileViewer } from "@/features/attachments/viewer/useFileViewer";
 import { useLoadAutomationAuthors } from "@/features/automations/queries";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Input } from "@/ui/input";
+
 import { useGoToFile } from "./goToFile";
 import { FILES_DEBOUNCE_MS, type FileFilters, useDebounced, useFiles } from "./queries";
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" });
-const SELECT =
-  "h-8 min-w-0 rounded-ui border bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus";
 
 type Kind = "all" | "image" | "file";
 const KINDS: ReadonlyArray<{ id: Kind; label: string }> = [
@@ -108,7 +106,7 @@ export function FilesView({
       <p role="alert" className="text-sm text-ui-danger-text">
         {errorText(query.error)}
       </p>
-      <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+      <Button size="sm" color="neutral" onClick={() => void query.refetch()}>
         다시 시도
       </Button>
     </div>
@@ -117,7 +115,7 @@ export function FilesView({
       {filtered ? (
         <>
           <p>조건에 맞는 파일이 없습니다</p>
-          <Button variant="outline" size="sm" onClick={clear}>
+          <Button size="sm" color="neutral" onClick={clear}>
             거름 지우기
           </Button>
         </>
@@ -174,7 +172,13 @@ export function FilesView({
                       </span>
                     }
                     actions={
-                      <Button variant="ghost" size="sm" className="shrink-0" onClick={() => go(i)}>
+                      <Button
+                        size="sm"
+                        color="neutral"
+                        buttonStyle="plain"
+                        className="shrink-0"
+                        onClick={() => go(i)}
+                      >
                         메시지로 가기
                       </Button>
                     }
@@ -193,8 +197,8 @@ export function FilesView({
       {query.hasNextPage && (
         <div className="flex justify-center">
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             disabled={query.isFetchingNextPage}
             onClick={() => void query.fetchNextPage()}
           >
@@ -210,34 +214,25 @@ export function FilesView({
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <div role="group" aria-label="종류" className="flex shrink-0 rounded-ui border p-0.5">
           {KINDS.map((k) => (
-            <Button
-              key={k.id}
-              variant={kind === k.id ? "secondary" : "ghost"}
-              size="sm"
-              className="h-7 px-2"
-              aria-pressed={kind === k.id}
-              onClick={() => setKind(k.id)}
-            >
+            <Button size="sm" key={k.id} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
               {k.label}
             </Button>
           ))}
         </div>
         <div className="flex min-w-32 flex-1 items-center gap-1 rounded-ui border px-2">
           <SearchIcon className="size-4 shrink-0 text-ui-muted" aria-hidden />
-          <Input
-            type="search"
+          <SearchInput
             aria-label="이름으로 찾기"
             placeholder="이름으로 찾기"
             maxLength={100}
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            className="h-7 border-0 px-0 shadow-none focus-visible:ring-0"
+            onClear={() => setInput("")}
           />
         </div>
         {conversations && (
-          <select
+          <NativeSelect
             aria-label="대화"
-            className={SELECT}
             value={conversation}
             onChange={(e) => setConversation(e.target.value)}
           >
@@ -247,21 +242,16 @@ export function FilesView({
                 {c.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         )}
-        <select
-          aria-label="올린 사람"
-          className={SELECT}
-          value={author}
-          onChange={(e) => setAuthor(e.target.value)}
-        >
+        <NativeSelect aria-label="올린 사람" value={author} onChange={(e) => setAuthor(e.target.value)}>
           <option value="">모두</option>
           {authors.map((a) => (
             <option key={`${a.type}:${a.id}`} value={`${a.type}:${a.id}`}>
               {authorOf({ authorType: a.type, authorId: a.id }).name}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </div>
       {body}
       {viewer}

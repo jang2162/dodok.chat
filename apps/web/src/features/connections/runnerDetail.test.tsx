@@ -1,7 +1,7 @@
 import type { ConnectionsResponse, RunnerSummary } from "@dodok/shared";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeAgent } from "../../../test/agentsPage";
 import {
@@ -73,7 +73,7 @@ describe("owner", () => {
     const runner = await detail();
     const row = await within(runner).findByRole("listitem", { name: "맥북" });
     await userEvent.click(within(row).getByRole("button", { name: "맥북 폐기" }));
-    const confirm = await screen.findByRole("dialog");
+    const confirm = await screen.findByRole("alertdialog");
     await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
     expect(await within(row).findByText("폐기됨")).toBeInTheDocument();
     await waitFor(() =>
@@ -411,7 +411,7 @@ describe("원격 업데이트(원격 업데이트 스펙 U8·U9)", () => {
       renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
       await group();
       await userEvent.click((await headButton())!);
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole(line ? "alertdialog" : "dialog");
       if (line) expect(dialog).toHaveTextContent(line);
       else expect(dialog).not.toHaveTextContent("백그라운드 작업");
     },

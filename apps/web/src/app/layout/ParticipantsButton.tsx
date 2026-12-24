@@ -1,8 +1,18 @@
+import {
+  Button,
+  Drawer,
+  IconButton,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  SearchInput,
+  Tooltip,
+} from "@develma/ui";
 import type { Agent } from "@dodok/shared";
 import { useNavigate } from "@tanstack/react-router";
 import { AtSignIcon, MessageSquareIcon, SettingsIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { useShallow } from "zustand/react/shallow";
 import { useMe, useMembers, usePeople } from "@/api/queries";
 import { insertMention, openAgentSettings, useHasComposer } from "@/features/composer/insertMention";
@@ -14,12 +24,13 @@ import { WithPresence } from "@/features/presence/PresenceDot";
 import { useOpenProfile } from "@/features/profile/openProfile";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { IdentityAvatar } from "@/ui/identity-avatar";
-import { Input } from "@/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
-import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/ui/sheet";
-import { IconTooltip } from "@/ui/icon-tooltip";
+
+import { Button as AriaButton } from "react-aria-components";
+import { FocusFirst } from "@/ui/app-dialog-focus";
+import { alignedPlacement } from "@/ui/app-menu";
+import { ICON_TOOLTIP_DELAY_MS } from "@/ui/icon-tooltip";
+import { useAfterClose } from "@/ui/useAfterClose";
 
 /** 머리 단추에 보이는 얼굴 수 */
 export const MAX_FACES = 3;
@@ -78,7 +89,7 @@ export function ParticipantsButton({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const pending = useRef<{ run: () => void; returnFocus: boolean } | null>(null);
+  const later = useAfterClose(open);
   const members = useMembers(channelId);
   const people = usePeople();
   const meData = useMe().data;
@@ -157,26 +168,18 @@ export function ParticipantsButton({
   const q = query.trim().toLowerCase();
   const match = (r: Row) => q === "" || [r.name, r.handle].some((s) => s.toLowerCase().includes(q));
   const scope = { channelId, conversationId };
-  /** 목록이 닫힌 뒤에 부른다. `returnFocus` 는 초점을 가져갈 자리가 없는 동작 — 초점을 머리 단추로 돌려준다 */
-  const later = (run: () => void, returnFocus = false) => {
-    pending.current = { run, returnFocus };
+  /** 목록이 닫힌 뒤에 부른다 — 작성기·설정 패널·초대 대화상자가 초점을 가져간다 */
+  const closeThen = (run: () => void) => {
+    later(run);
     setOpen(false);
   };
   const onOpenChange = (next: boolean) => {
     if (next) setQuery("");
     setOpen(next);
   };
-  const onCloseAutoFocus = (e: Event) => {
-    const next = pending.current;
-    pending.current = null;
-    if (!next) return;
-    if (!next.returnFocus) e.preventDefault();
-    next.run();
-  };
 
   const dm = (r: Row) => {
-    if (r.kind === "agent")
-      later(() => void navigate({ to: "/dm/$agentId", params: { agentId: r.id } }), true);
+    if (r.kind === "agent") closeThen(() => void navigate({ to: "/dm/$agentId", params: { agentId: r.id } }));
     else
       personDm.open(r.id, {
         onOpened: () => setOpen(false),
@@ -216,7 +219,7 @@ export function ParticipantsButton({
           type="button"
           aria-label={`${r.name} 프로필`}
           aria-describedby={`${titleId}-${r.key}`}
-          onClick={() => later(() => openProfile({ kind: r.kind, id: r.id }), true)}
+          onClick={() => closeThen(() => openProfile({ kind: r.kind, id: r.id }))}
           className={cn(
             "flex min-w-0 flex-1 items-center gap-2 rounded-ui-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ui-focus",
             narrow ? "min-h-11" : "min-h-8",
@@ -230,69 +233,62 @@ export function ParticipantsButton({
       <span className="flex shrink-0 items-center gap-0.5">
         <span data-slot="participant-dm" className={size}>
           {r.canDm && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
+            <IconButton
+              label={`@${r.handle} DM 보내기`}
+              tooltip="DM 보내기"
+              size="sm"
+              icon={<MessageSquareIcon />}
               className={cn(size, "aria-disabled:cursor-not-allowed aria-disabled:opacity-50")}
-              aria-label={`@${r.handle} DM 보내기`}
-              title="DM 보내기"
-              aria-disabled={(r.kind === "user" && personDm.pending) || undefined}
               onClick={() => dm(r)}
-            >
-              <MessageSquareIcon />
-            </Button>
+              disabled={r.kind === "user" && personDm.pending}
+              disabledMode="aria"
+            />
           )}
         </span>
         <span data-slot="participant-mention" className={size}>
           {!r.me && canMention && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
+            <IconButton
+              label={`@${r.handle} 멘션`}
+              tooltip="멘션"
+              size="sm"
+              icon={<AtSignIcon />}
               className={size}
-              aria-label={`@${r.handle} 멘션`}
-              title="멘션"
               onClick={() =>
-                later(() => {
+                closeThen(() => {
                   if (!insertMention(scope, r.handle))
                     toast.info(NOT_MENTIONABLE, { id: "mention-participant" });
                 })
               }
-            >
-              <AtSignIcon />
-            </Button>
+            />
           )}
         </span>
         <span data-slot="participant-settings" className={size}>
           {r.runner && (
-            <Button
-              variant="ghost"
-              size="icon-sm"
+            <IconButton
+              label={`@${r.handle} 설정`}
+              tooltip="이 세션 설정"
+              size="sm"
+              icon={<SettingsIcon />}
               className={size}
-              aria-label={`@${r.handle} 설정`}
-              title="이 세션 설정"
               onClick={() =>
-                later(() => {
+                closeThen(() => {
                   if (!openAgentSettings(scope, r.id))
                     toast.info(NO_SETTINGS, { id: "settings-participant" });
                 })
               }
-            >
-              <SettingsIcon />
-            </Button>
+            />
           )}
         </span>
         {r.invited && canInvite && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <IconButton
+            label={`@${r.handle} 세션에서 내보내기`}
+            tooltip="세션에서 내보내기"
+            size="sm"
+            icon={<UserMinusIcon />}
             className={size}
-            aria-label={`@${r.handle} 세션에서 내보내기`}
-            title="세션에서 내보내기"
             disabled={sessionInvites.removing}
             onClick={() => sessionInvites.remove(r.id)}
-          >
-            <UserMinusIcon />
-          </Button>
+          />
         )}
       </span>
     </li>
@@ -314,13 +310,11 @@ export function ParticipantsButton({
   const busyCount = allAgents.filter((r) => r.responding).length;
   const body: ReactNode = (
     <>
-      <Input
-        type="search"
+      <SearchInput
         aria-label="참여자 찾기"
         placeholder="이름·핸들 찾기"
         value={query}
         onChange={(e) => setQuery(e.currentTarget.value)}
-        className="h-8 text-sm"
       />
       <div className="flex max-h-[min(24rem,60dvh)] flex-col gap-2 overflow-y-auto">
         {section("사람", `사람 ${humans.length}`, humans)}
@@ -333,10 +327,10 @@ export function ParticipantsButton({
       </div>
       {canInvite && (
         <Button
-          variant="outline"
           size="sm"
+          color="neutral"
           disabled={inviteFull}
-          onClick={() => later(onInvite)}
+          onClick={() => closeThen(onInvite)}
           className="justify-start"
         >
           <UserPlusIcon />
@@ -348,11 +342,8 @@ export function ParticipantsButton({
 
   const label = `참여자 ${total}명`;
   const trigger = (
-    <button
-      ref={(el) => {
-        if (triggerRef) triggerRef.current = el;
-      }}
-      type="button"
+    <AriaButton
+      ref={triggerRef as RefObject<HTMLButtonElement | null> | undefined}
       aria-label={label}
       className={cn(
         "flex shrink-0 items-center gap-1 rounded-full py-0.5 pr-2 pl-0.5 text-xs text-ui-muted outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus",
@@ -374,41 +365,42 @@ export function ParticipantsButton({
         ))}
       </span>
       <span className="font-medium tabular-nums text-ui-fg">{total}</span>
-    </button>
+    </AriaButton>
   );
 
+  // 툴팁은 트리거 바깥에 둔다 — 단추 하나가 둘의 트리거다
+  const tipped = (
+    <Tooltip content={label} delay={ICON_TOOLTIP_DELAY_MS} closeDelay={0}>
+      {trigger}
+    </Tooltip>
+  );
   if (narrow)
     return (
-      <Sheet open={open} onOpenChange={onOpenChange}>
-        <IconTooltip label={label}>
-          <SheetTrigger asChild>{trigger}</SheetTrigger>
-        </IconTooltip>
-        <SheetContent
-          side="bottom"
-          className="max-h-[85dvh] gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
-          onCloseAutoFocus={onCloseAutoFocus}
-        >
-          <SheetTitle className="pr-8 text-sm font-medium">참여자 {total}</SheetTitle>
-          <SheetDescription className="sr-only">이 세션의 사람과 에이전트</SheetDescription>
-          {body}
-        </SheetContent>
-      </Sheet>
+      <Drawer
+        placement="bottom"
+        className="h-auto max-h-[85dvh]"
+        isOpen={open}
+        onOpenChange={onOpenChange}
+        isDismissable
+        trigger={tipped}
+        title={`참여자 ${total}`}
+      >
+        <div className="flex flex-col gap-3 pb-[env(safe-area-inset-bottom)]">{body}</div>
+      </Drawer>
     );
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <IconTooltip label={label}>
-        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      </IconTooltip>
+    <Popover isOpen={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger>{tipped}</PopoverTrigger>
       <PopoverContent
-        align="end"
-        aria-labelledby={titleId}
-        className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 p-2"
-        onCloseAutoFocus={onCloseAutoFocus}
+        placement={alignedPlacement("end")}
+        aria-label={`참여자 ${total}`}
+        className="w-80 max-w-[calc(100vw-2rem)]"
       >
-        <h2 id={titleId} className="px-1.5 pt-0.5 text-sm font-medium">
-          참여자 {total}
-        </h2>
-        {body}
+        <div className="flex flex-col gap-2">
+          <h2 className="text-sm font-medium">참여자 {total}</h2>
+          {body}
+        </div>
+        <FocusFirst />
       </PopoverContent>
     </Popover>
   );

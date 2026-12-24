@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
@@ -5,7 +6,6 @@ import { qk, useArchivedChannels, useCanManage } from "@/api/queries";
 import { useUnarchiveChannel } from "@/features/channels/mutations";
 import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideButton";
 import { useHide } from "@/features/hide/useHide";
-import { Button } from "@/ui/button";
 
 const DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium" });
 
@@ -47,8 +47,8 @@ export function ChannelsPage() {
           <div className="flex items-center gap-2 text-sm text-ui-muted">
             <span>목록을 불러오지 못했습니다</span>
             <Button
-              variant="outline"
               size="sm"
+              color="neutral"
               disabled={archived.isFetching}
               onClick={() => void archived.refetch()}
             >
@@ -129,8 +129,8 @@ function ArchivedRow({
       </div>
       {canManage && (
         <Button
-          variant="outline"
           size="sm"
+          color="neutral"
           aria-label={`#${channel.name} 보관 해제`}
           disabled={unarchive.isPending}
           onClick={() => void unarchive.run()}

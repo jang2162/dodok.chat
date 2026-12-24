@@ -1,9 +1,9 @@
+import { Button, NativeSelect } from "@develma/ui";
+import { Field } from "@/ui/field";
 import type { OpsStatus } from "@dodok/shared";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { Section } from "@/features/setup/sections";
-import { Button } from "@/ui/button";
-import { Label } from "@/ui/label";
 import { useSaveTimeZone } from "./mutations";
 
 /**
@@ -25,7 +25,6 @@ export function TimeZoneForm({ status }: { status: OpsStatus }) {
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
-  const id = useId();
   const value = draft ?? status.timeZone;
   const options = useMemo(() => timeZoneOptions(value), [value]);
 
@@ -48,38 +47,31 @@ export function TimeZoneForm({ status }: { status: OpsStatus }) {
   return (
     <Section title="시간대">
       <form onSubmit={submit} className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-zone`}>워크스페이스 시간대</Label>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            id={`${id}-zone`}
-            value={value}
-            aria-describedby={error ? `${id}-error` : undefined}
-            disabled={save.isPending}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setError(undefined);
-              setSaved(false);
-            }}
-            className="h-8 max-w-full min-w-0 rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
-          >
-            {options.map((zone) => (
-              <option key={zone} value={zone}>
-                {zone}
-              </option>
-            ))}
-          </select>
-          <Button type="submit" size="sm" disabled={save.isPending}>
-            {save.isPending ? "저장 중…" : "저장"}
-          </Button>
-          <span role="status" className="text-xs text-ui-muted">
-            {saved ? "저장했습니다" : ""}
-          </span>
-        </div>
-        {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
-            {error}
-          </p>
-        )}
+        <Field label="워크스페이스 시간대" errorMessage={error} isInvalid={error !== undefined}>
+          <div className="flex flex-wrap items-center gap-2">
+            <NativeSelect
+              value={value}
+              disabled={save.isPending}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setError(undefined);
+                setSaved(false);
+              }}
+            >
+              {options.map((zone) => (
+                <option key={zone} value={zone}>
+                  {zone}
+                </option>
+              ))}
+            </NativeSelect>
+            <Button size="sm" type="submit" disabled={save.isPending}>
+              {save.isPending ? "저장 중…" : "저장"}
+            </Button>
+            <span role="status" className="text-xs text-ui-muted">
+              {saved ? "저장했습니다" : ""}
+            </span>
+          </div>
+        </Field>
       </form>
     </Section>
   );

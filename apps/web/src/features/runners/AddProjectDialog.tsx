@@ -1,17 +1,12 @@
+import { Alert, Badge, Button, Radio, RadioGroup, Segment, SegmentedControl, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import { isSelectableRoot, RunnerRelPath, type RunnerSummary } from "@dodok/shared";
 import { FolderIcon, GitBranchIcon, PlusIcon } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiRequestError } from "@/api/http";
 import { qk } from "@/api/queries";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+
 import {
   BROWSE_OFF,
   CHECK_REASON,
@@ -22,6 +17,7 @@ import {
 } from "./copy";
 import { useCreateRunnerProject } from "./mutations";
 import { useRunnerFs } from "./queries";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 둘러보기 목록이 잘렸을 때(러너 fs.list 는 이름순 500개) */
 export const TRUNCATED_NOTE = "500개까지만 보입니다 — 찾는 디렉터리가 없으면 경로를 직접 입력하세요";
@@ -100,105 +96,97 @@ export function AddProjectDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>
-        <Button ref={triggerRef} type="button" size="sm" variant={triggerVariant} disabled={!live}>
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={
+        <Button
+          size="sm"
+          ref={triggerRef}
+          disabled={!live}
+          {...(triggerVariant === "ghost" ? { color: "neutral", buttonStyle: "plain" } : {})}
+        >
           <PlusIcon />
           프로젝트 추가
         </Button>
-      </DialogTrigger>
-      <DialogContent aria-describedby={undefined} closeDisabled={create.isPending} className="sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>프로젝트 추가 — {runner.label}</DialogTitle>
-        </DialogHeader>
-        {!runner.connected || runner.revoked ? (
-          // 열어 둔 사이에 러너가 끊겼다(둘러보기·확인 어느 단계든) — 다시 붙으면 고른 자리 그대로 돌아온다
-          <Alert variant="destructive">
-            <AlertDescription>{RUNNER_OFFLINE}</AlertDescription>
-          </Alert>
-        ) : !root ? (
-          <p className="text-sm text-ui-muted">{NO_ROOTS}</p>
-        ) : picked ? (
-          <ConfirmStep
-            picked={picked}
-            rootLabel={root.label}
-            pending={create.isPending}
-            error={create.isError ? createError(create.error) : undefined}
-            onBack={() => {
-              create.reset();
-              setPicked(undefined);
-            }}
-            onSubmit={(label) =>
-              create.mutate(
-                { rootId: picked.rootId, relPath: picked.relPath, ...(label ? { label } : {}) },
-                { onSuccess: () => setOpen(false) },
-              )
-            }
-          />
-        ) : (
-          <div className="flex min-w-0 flex-col gap-4">
-            {roots.length > 1 && (
-              <fieldset className="grid gap-2">
-                <legend className="mb-1 text-sm font-medium">루트</legend>
-                <RadioGroup value={root.id} onValueChange={setRootId} className="flex flex-wrap gap-4">
-                  {roots.map((r) => (
-                    <div key={r.id} className="flex items-center gap-2">
-                      <RadioGroupItem id={`${rootFieldId}-${r.id}`} value={r.id} />
-                      <Label htmlFor={`${rootFieldId}-${r.id}`} className="font-normal">
-                        {r.label}
-                      </Label>
-                    </div>
-                  ))}
-                </RadioGroup>
-              </fieldset>
-            )}
-            {browseOff ? (
-              <p role="note" className="text-sm text-ui-muted">
-                {BROWSE_OFF}
-              </p>
-            ) : (
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={mode === "browse" ? "secondary" : "ghost"}
-                  aria-pressed={mode === "browse"}
-                  onClick={() => setMode("browse")}
-                >
-                  둘러보기
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={mode === "type" ? "secondary" : "ghost"}
-                  aria-pressed={mode === "type"}
-                  onClick={() => setMode("type")}
-                >
-                  직접 입력
-                </Button>
-              </div>
-            )}
-            {typing ? (
-              <TypedPath
-                key={root.id}
-                rootLabel={root.label}
-                onPick={(relPath) => setPicked({ rootId: root.id, relPath })}
-              />
-            ) : (
-              <DirectoryBrowser
-                key={root.id}
-                runnerId={runner.id}
-                root={root}
-                onDenied={() => setDenied(true)}
-                onPick={(relPath, git) =>
-                  setPicked({ rootId: root.id, relPath, ...(git === undefined ? {} : { git }) })
-                }
-              />
-            )}
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+      }
+      title={<>프로젝트 추가 — {runner.label}</>}
+      busy={create.isPending}
+      size="xl"
+    >
+      {!runner.connected || runner.revoked ? (
+        // 열어 둔 사이에 러너가 끊겼다(둘러보기·확인 어느 단계든) — 다시 붙으면 고른 자리 그대로 돌아온다
+        <Alert color="danger" live="assertive">
+          {RUNNER_OFFLINE}
+        </Alert>
+      ) : !root ? (
+        <p className="text-sm text-ui-muted">{NO_ROOTS}</p>
+      ) : picked ? (
+        <ConfirmStep
+          picked={picked}
+          rootLabel={root.label}
+          pending={create.isPending}
+          error={create.isError ? createError(create.error) : undefined}
+          onBack={() => {
+            create.reset();
+            setPicked(undefined);
+          }}
+          onSubmit={(label) =>
+            create.mutate(
+              { rootId: picked.rootId, relPath: picked.relPath, ...(label ? { label } : {}) },
+              { onSuccess: () => setOpen(false) },
+            )
+          }
+        />
+      ) : (
+        <div className="flex min-w-0 flex-col gap-4">
+          {roots.length > 1 && (
+            <Field label="루트">
+              <RadioGroup value={root.id} onChange={setRootId} orientation="horizontal">
+                {roots.map((r) => (
+                  <Radio key={r.id} value={r.id}>
+                    {r.label}
+                  </Radio>
+                ))}
+              </RadioGroup>
+            </Field>
+          )}
+          {browseOff ? (
+            <p role="note" className="text-sm text-ui-muted">
+              {BROWSE_OFF}
+            </p>
+          ) : (
+            <SegmentedControl
+              aria-label="고르는 방법"
+              size="sm"
+              className="self-start"
+              value={mode}
+              onChange={(v) => setMode(v as "browse" | "type")}
+            >
+              <Segment value="browse">둘러보기</Segment>
+              <Segment value="type">직접 입력</Segment>
+            </SegmentedControl>
+          )}
+          {typing ? (
+            <TypedPath
+              key={root.id}
+              rootLabel={root.label}
+              onPick={(relPath) => setPicked({ rootId: root.id, relPath })}
+            />
+          ) : (
+            <DirectoryBrowser
+              key={root.id}
+              runnerId={runner.id}
+              root={root}
+              onDenied={() => setDenied(true)}
+              onPick={(relPath, git) =>
+                setPicked({ rootId: root.id, relPath, ...(git === undefined ? {} : { git }) })
+              }
+            />
+          )}
+        </div>
+      )}
+    </AppDialog>
   );
 }
 
@@ -225,29 +213,26 @@ function TypedPath({ rootLabel, onPick }: { rootLabel: string; onPick: (relPath:
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>루트 안의 경로</Label>
-      <div className="flex items-center gap-2">
-        <span className="shrink-0 text-sm text-ui-muted">{rootLabel}/</span>
-        <Input
-          id={id}
+      <Field
+        label="루트 안의 경로"
+        errorMessage={error}
+        isInvalid={error !== undefined}
+        description="비우면 루트 자신입니다."
+      >
+        <TextInput
+          prefix={`${rootLabel}/`}
           value={raw}
           placeholder="work/app"
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
-          aria-invalid={error !== undefined}
-          aria-describedby={error ? `${id}-error` : `${id}-hint`}
           onChange={(e) => {
             setRaw(e.target.value);
             setError(undefined);
           }}
         />
-      </div>
-      <p id={`${id}-hint`} className="text-xs text-ui-muted">
-        비우면 루트 자신입니다.
-      </p>
-      <FieldError id={`${id}-error`}>{error}</FieldError>
-      <Button type="submit" size="sm" className="self-end">
+      </Field>
+      <Button size="sm" type="submit" className="self-end">
         다음
       </Button>
     </form>
@@ -308,7 +293,7 @@ export function DirectoryBrowser({
                   <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                   {!usable && <span className="shrink-0 text-xs">{UNUSABLE_NAME}</span>}
                   {entry.isGitRepo && (
-                    <Badge variant="outline">
+                    <Badge>
                       <GitBranchIcon aria-hidden />
                       git
                     </Badge>
@@ -323,16 +308,14 @@ export function DirectoryBrowser({
     const code = fs.error instanceof ApiRequestError ? fs.error.code : undefined;
     listing = (
       <div className="flex flex-col items-start gap-2">
-        <Alert variant="destructive">
-          <AlertDescription>
-            {code === "NOT_FOUND"
-              ? "디렉터리를 찾지 못했습니다 — 위로 올라가거나 경로를 직접 입력하세요"
-              : code === "RATE_LIMITED"
-                ? BROWSE_RATE_LIMITED
-                : (runnerRequestError(fs.error) ?? "목록을 받지 못했습니다 — 다시 시도하세요")}
-          </AlertDescription>
+        <Alert color="danger" live="assertive">
+          {code === "NOT_FOUND"
+            ? "디렉터리를 찾지 못했습니다 — 위로 올라가거나 경로를 직접 입력하세요"
+            : code === "RATE_LIMITED"
+              ? BROWSE_RATE_LIMITED
+              : (runnerRequestError(fs.error) ?? "목록을 받지 못했습니다 — 다시 시도하세요")}
         </Alert>
-        <Button type="button" size="sm" variant="outline" onClick={() => void fs.refetch()}>
+        <Button size="sm" color="neutral" onClick={() => void fs.refetch()}>
           다시 시도
         </Button>
       </div>
@@ -368,7 +351,6 @@ export function DirectoryBrowser({
       {listing}
       {fs.data?.truncated && <p className="text-xs text-ui-muted">{TRUNCATED_NOTE}</p>}
       <Button
-        type="button"
         size="sm"
         className="self-end"
         disabled={!fs.data}
@@ -423,37 +405,32 @@ function ConfirmStep({
           </dd>
         </div>
       </dl>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={id}>이름</Label>
-        <Input
-          id={id}
+      <Field label="이름" errorMessage={labelError} isInvalid={labelError !== undefined}>
+        <TextInput
           value={label}
           maxLength={PROJECT_LABEL_MAX}
           placeholder={defaultLabel(picked, rootLabel)}
           autoComplete="off"
-          aria-invalid={labelError !== undefined}
-          aria-describedby={labelError ? `${id}-error` : undefined}
           disabled={pending}
           onChange={(e) => {
             setLabel(e.target.value);
             setLabelError(undefined);
           }}
         />
-        <FieldError id={`${id}-error`}>{labelError}</FieldError>
-      </div>
+      </Field>
       {error !== undefined && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
+        <Alert color="danger" live="assertive">
+          {error}
         </Alert>
       )}
-      <DialogFooter>
-        <Button type="button" variant="ghost" disabled={pending} onClick={onBack}>
+      <DialogActions>
+        <Button color="neutral" buttonStyle="plain" disabled={pending} onClick={onBack}>
           뒤로
         </Button>
         <Button type="submit" disabled={pending}>
           {pending ? "확인하는 중…" : "확인하고 추가"}
         </Button>
-      </DialogFooter>
+      </DialogActions>
     </form>
   );
 }

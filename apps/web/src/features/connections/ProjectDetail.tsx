@@ -1,3 +1,4 @@
+import { Badge, Button } from "@develma/ui";
 import { type Agent, roleAtLeast } from "@dodok/shared";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
@@ -8,15 +9,14 @@ import { useRunnerProjects, useRunners } from "@/features/runners/queries";
 import { projectPlace, worktreeName } from "@/features/runners/copy";
 import { ProjectRow } from "@/features/runners/ProjectList";
 import { Section } from "@/features/setup/sections";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
+
 import { AgentLinks } from "./ConnectionTreeList";
 import { DetailHeader } from "./DetailHeader";
 import { DetailPending, NotFoundDetail } from "./NotFoundDetail";
 import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
 import { useConnectionTree } from "./useConnectionTree";
+import { AppDialog } from "@/ui/app-dialog";
 
 /**
  * 프로젝트 상세(연결 탭 통합 스펙 3.3·5.2 — 그 러너의 주인과 admin 이상, 아니면 「권한이 없습니다」 한 줄. 서버가 남의 프로젝트의 자리를
@@ -74,7 +74,7 @@ function ManagedProject({ runnerHint }: { runnerHint: string | undefined }) {
       <DetailHeader
         title={worktreeName(project, projects ?? [])}
         headingRef={heading}
-        badge={archived ? <Badge variant="outline">보관됨</Badge> : undefined}
+        badge={archived ? <Badge>보관됨</Badge> : undefined}
         meta={
           <p className="break-all">
             <Link
@@ -134,26 +134,25 @@ function NewRunnerAgentDialog({
   const [open, setOpen] = useState(false);
   const takenHandles = useMemo(() => new Set(agents.map((a) => a.handle)), [agents]);
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
+    <AppDialog
+      open={open}
+      onOpenChange={setOpen}
+      trigger={
         <Button disabled={disabled}>
           <PlusIcon />
           에이전트 만들기
         </Button>
-      </DialogTrigger>
-      <DialogContent aria-describedby={undefined} className="max-h-[85svh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>러너 에이전트 만들기</DialogTitle>
-        </DialogHeader>
-        {open && (
-          <RunnerAgentForm
-            runnerId={runnerId}
-            projectId={projectId}
-            takenHandles={takenHandles}
-            onCreated={() => setOpen(false)}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+      }
+      title="러너 에이전트 만들기"
+    >
+      {open && (
+        <RunnerAgentForm
+          runnerId={runnerId}
+          projectId={projectId}
+          takenHandles={takenHandles}
+          onCreated={() => setOpen(false)}
+        />
+      )}
+    </AppDialog>
   );
 }

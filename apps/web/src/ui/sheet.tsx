@@ -1,118 +1,62 @@
-import * as React from "react";
+import type { ReactNode, RefObject } from "react";
+import { Dialog, Modal, ModalOverlay } from "react-aria-components";
 import { cn } from "@/lib/utils";
-import { XIcon } from "lucide-react";
-import { Dialog as SheetPrimitive } from "radix-ui";
-import { IconTooltip } from "./icon-tooltip";
+import { Closed } from "./closed";
+import { FocusFirst } from "./app-dialog-focus";
 
-function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />;
-}
+const SIDE = {
+  left: "inset-y-0 left-0 h-full border-r data-entering:-translate-x-full data-exiting:-translate-x-full",
+  right: "inset-y-0 right-0 h-full border-l data-entering:translate-x-full data-exiting:translate-x-full",
+} as const;
 
-function SheetTrigger({ ...props }: React.ComponentProps<typeof SheetPrimitive.Trigger>) {
-  return <SheetPrimitive.Trigger data-slot="sheet-trigger" {...props} />;
-}
-
-function SheetClose({ ...props }: React.ComponentProps<typeof SheetPrimitive.Close>) {
-  return <SheetPrimitive.Close data-slot="sheet-close" {...props} />;
-}
-
-function SheetPortal({ ...props }: React.ComponentProps<typeof SheetPrimitive.Portal>) {
-  return <SheetPrimitive.Portal data-slot="sheet-portal" {...props} />;
-}
-
-function SheetOverlay({ className, ...props }: React.ComponentProps<typeof SheetPrimitive.Overlay>) {
-  return (
-    <SheetPrimitive.Overlay
-      data-slot="sheet-overlay"
-      className={cn(
-        "fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-function SheetContent({
+/**
+ * 좁은 화면에서 옆에서 나오는 화면 조각(채널 목록·세션 목록·오른쪽 패널) — 제 머리와 여백을 가진 화면을 통째로 담는다. ui 의
+ * `Drawer` 는 본문에 여백을 두고 제목 줄을 그려 담을 수 없다. TODO(@develma/ui 0.10.0): `Drawer flush` 가 나오면 그것으로 바꾼다
+ */
+export function Sheet({
+  open,
+  onOpenChange,
+  side,
+  title,
   className,
+  onClosed,
+  initialFocus,
   children,
-  side = "right",
-  showCloseButton = true,
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content> & {
-  side?: "top" | "right" | "bottom" | "left";
-  showCloseButton?: boolean;
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  side: keyof typeof SIDE;
+  /** 화면 읽기가 읽는 이름 */
+  title: string;
+  className?: string;
+  /** 닫힌 뒤 — 초점을 돌려준다 */
+  onClosed: () => void;
+  initialFocus?: RefObject<HTMLElement | null> | undefined;
+  children: ReactNode;
+  "data-testid"?: string;
+  "data-panel-tab"?: string;
 }) {
   return (
-    <SheetPortal>
-      <SheetOverlay />
-      <SheetPrimitive.Content
-        data-slot="sheet-content"
+    <ModalOverlay
+      isOpen={open}
+      onOpenChange={onOpenChange}
+      isDismissable
+      className="fixed inset-0 z-50 bg-(--ui-scrim) transition-opacity duration-200 data-entering:opacity-0 data-exiting:opacity-0 motion-reduce:transition-none"
+    >
+      <Modal
         className={cn(
-          "fixed z-50 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=closed]:animate-out data-[state=closed]:duration-300 data-[state=open]:animate-in data-[state=open]:duration-500",
-          side === "right" &&
-            "inset-y-0 right-0 h-full w-3/4 border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-sm",
-          side === "left" &&
-            "inset-y-0 left-0 h-full w-3/4 border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-sm",
-          side === "top" &&
-            "inset-x-0 top-0 h-auto border-b data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top",
-          side === "bottom" &&
-            "inset-x-0 bottom-0 h-auto border-t data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom",
+          "fixed bg-ui-bg text-ui-fg shadow-lg transition-transform duration-200 motion-reduce:transition-none",
+          SIDE[side],
           className,
         )}
-        {...props}
       >
-        {children}
-        {showCloseButton && (
-          <IconTooltip label="닫기">
-            <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">
-              <XIcon className="size-4" />
-              <span className="sr-only">닫기</span>
-            </SheetPrimitive.Close>
-          </IconTooltip>
-        )}
-      </SheetPrimitive.Content>
-    </SheetPortal>
+        <Dialog aria-label={title} className="flex h-full flex-col outline-none" {...props}>
+          {children}
+          <FocusFirst target={initialFocus} />
+          <Closed run={onClosed} />
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }
-
-function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="sheet-header" className={cn("flex flex-col gap-1.5 p-4", className)} {...props} />;
-}
-
-function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div data-slot="sheet-footer" className={cn("mt-auto flex flex-col gap-2 p-4", className)} {...props} />
-  );
-}
-
-function SheetTitle({ className, ...props }: React.ComponentProps<typeof SheetPrimitive.Title>) {
-  return (
-    <SheetPrimitive.Title
-      data-slot="sheet-title"
-      className={cn("font-semibold text-foreground", className)}
-      {...props}
-    />
-  );
-}
-
-function SheetDescription({ className, ...props }: React.ComponentProps<typeof SheetPrimitive.Description>) {
-  return (
-    <SheetPrimitive.Description
-      data-slot="sheet-description"
-      className={cn("text-sm text-muted-foreground", className)}
-      {...props}
-    />
-  );
-}
-
-export {
-  Sheet,
-  SheetTrigger,
-  SheetClose,
-  SheetContent,
-  SheetHeader,
-  SheetFooter,
-  SheetTitle,
-  SheetDescription,
-};

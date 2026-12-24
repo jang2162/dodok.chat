@@ -1,8 +1,8 @@
+import { Button } from "@develma/ui";
 import type { SearchHit } from "@dodok/shared";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { useLoadAutomationAuthors } from "@/features/automations/queries";
 import { useAuthors } from "@/features/messages/useAuthors";
-import { Button } from "@/ui/button";
 import { useConversationNames } from "./conversationNames";
 import { Snippet } from "./highlight";
 import type { useSearch } from "./useSearch";
@@ -99,8 +99,8 @@ export function SearchResults({
       {!search.limited && search.hasNextPage && (
         <div className="flex justify-center px-4 py-2">
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             disabled={search.isFetchingNextPage}
             onClick={() => void search.fetchNextPage()}
           >

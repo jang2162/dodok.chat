@@ -1,5 +1,7 @@
+import { Button } from "@develma/ui";
+import { LinkButton } from "@/ui/link-button";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useParams } from "@tanstack/react-router";
+import { useParams } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { ArchivedNotice } from "@/features/channels/ArchivedNotice";
@@ -13,7 +15,6 @@ import { MessageList } from "@/features/messages/MessageList";
 import { type PendingActions, PendingActionsContext } from "@/features/messages/pendingActions";
 import { StreamingBubble } from "@/features/runs/StreamingBubble";
 import { useChannelBubbles } from "@/features/runs/useChannelBubbles";
-import { Button } from "@/ui/button";
 import { useTimelineState } from "@/features/messages/useTimeline";
 import { isThreadMissing, touchRecentThread } from "./queries";
 
@@ -132,17 +133,20 @@ function ThreadUnavailable({
         <>
           <h3 className="font-semibold">스레드를 찾을 수 없습니다</h3>
           <p className="text-sm text-ui-muted">삭제되었거나 주소가 잘못되었습니다.</p>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/c/$channelId/s/$conversationId" params={{ channelId, conversationId }}>
-              세션으로 돌아가기
-            </Link>
-          </Button>
+          <LinkButton
+            size="sm"
+            color="neutral"
+            to="/c/$channelId/s/$conversationId"
+            params={{ channelId, conversationId }}
+          >
+            세션으로 돌아가기
+          </LinkButton>
         </>
       ) : (
         <>
           <h3 className="font-semibold">스레드를 불러오지 못했습니다</h3>
           {cause && <p className="text-sm text-ui-muted">{cause}</p>}
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button size="sm" color="neutral" onClick={onRetry}>
             다시 시도
           </Button>
         </>

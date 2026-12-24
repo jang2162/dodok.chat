@@ -1,8 +1,8 @@
+import { Button } from "@develma/ui";
 import type { SetupStatus } from "@dodok/shared";
 import { DownloadIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { ApiRequestError } from "@/api/http";
-import { Button } from "@/ui/button";
 import { publicOriginOf } from "./llms";
 import { useDownloadRunner } from "./mutations";
 import { CopyBlock } from "./sections";
@@ -56,9 +56,8 @@ function SameBuildInstall({ file }: { file: SetupStatus["runners"]["runnerFile"]
         {file.available ? (
           <>
             <Button
-              type="button"
-              variant="outline"
               size="sm"
+              color="neutral"
               className="self-start"
               disabled={download.isPending}
               onClick={() => download.mutate(fileName)}

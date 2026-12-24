@@ -1,7 +1,7 @@
 import { onlineManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
 import { resetClientState } from "@/app/session";

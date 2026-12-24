@@ -1,3 +1,4 @@
+import { Badge, Button, TextInput } from "@develma/ui";
 import type { RunnerProject, RunnerProjectCheck, RunnerSummary } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
@@ -9,10 +10,7 @@ import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideBut
 import { useHide } from "@/features/hide/useHide";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
+
 import {
   ARCHIVE_BLOCKED,
   KEEP_FOLDER,
@@ -63,7 +61,7 @@ export function ProjectList({
     return (
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-ui-muted">프로젝트 목록을 불러오지 못했습니다</p>
-        <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>
+        <Button size="sm" color="neutral" onClick={() => void projects.refetch()}>
           다시 시도
         </Button>
       </div>
@@ -181,7 +179,7 @@ export function ProjectRow({
               ) : (
                 <span className="font-medium break-all">{project.label}</span>
               )}
-              {rootMissing && <Badge variant="destructive">{ROOT_MISSING}</Badge>}
+              {rootMissing && <Badge color="danger">{ROOT_MISSING}</Badge>}
             </div>
             <p className="text-xs break-all text-ui-muted">
               {isWorktree && project.branch && (
@@ -276,11 +274,11 @@ function RenameForm({ project, onClose }: { project: RunnerProject; onClose: () 
   return (
     <form onSubmit={submit} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
-        <Input
+        <TextInput
           aria-label={`${a11yName(project)} 새 이름`}
           aria-invalid={error !== undefined}
           aria-describedby={error ? `${id}-error` : undefined}
-          className="h-8 max-w-xs"
+          className="max-w-xs"
           value={draft}
           maxLength={PROJECT_LABEL_MAX}
           autoFocus
@@ -290,14 +288,16 @@ function RenameForm({ project, onClose }: { project: RunnerProject; onClose: () 
             setError(undefined);
           }}
         />
-        <Button type="submit" size="sm" disabled={rename.isPending}>
+        <Button size="sm" type="submit" disabled={rename.isPending}>
           {rename.isPending ? "저장 중…" : "저장"}
         </Button>
-        <Button type="button" size="sm" variant="ghost" disabled={rename.isPending} onClick={onClose}>
+        <Button size="sm" color="neutral" buttonStyle="plain" disabled={rename.isPending} onClick={onClose}>
           취소
         </Button>
       </div>
-      <FieldError id={`${id}-error`}>{error}</FieldError>
+      <p id={`${id}-error`} aria-live="polite" className="text-xs text-ui-danger-text empty:hidden">
+        {error}
+      </p>
     </form>
   );
 }
@@ -366,9 +366,8 @@ function ArchiveProject({
     <>
       {shown?.keepFolder && (
         <Button
-          type="button"
           size="sm"
-          variant="outline"
+          color="neutral"
           aria-label={`${a11yName(project)} ${KEEP_FOLDER}`}
           disabled={archive.isPending}
           onClick={() => send(true)}
@@ -444,10 +443,11 @@ function ArchivedProjects({
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <Button
-          ref={head}
-          variant="ghost"
           size="sm"
-          className="self-start text-ui-muted"
+          color="neutral"
+          buttonStyle="plain"
+          ref={head}
+          className="self-start"
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((v) => !v)}

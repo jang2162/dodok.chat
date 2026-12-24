@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -148,7 +148,7 @@ describe("JoinPage", () => {
   });
 
   it("조회 404 는 무효 화면만 — 전역 토스트가 겹치지 않는다", async () => {
-    const toastError = vi.spyOn(toast, "error").mockImplementation(() => 0);
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
     stubServer({
       lookup: () => json(404, { code: "NOT_FOUND", message: "초대가 만료됐거나 이미 쓰였습니다" }),
     });
@@ -248,7 +248,7 @@ describe("JoinPage", () => {
     expect(await screen.findByText("이 핸들은 이미 쓰이고 있습니다")).toBeInTheDocument();
     expect(screen.queryByText("handle @dev 는 이미 쓰이고 있다")).not.toBeInTheDocument();
     expect(handle).toHaveAttribute("aria-invalid", "true");
-    expect(handle).toHaveAccessibleDescription("이 핸들은 이미 쓰이고 있습니다");
+    expect(handle).toHaveAccessibleDescription(/이 핸들은 이미 쓰이고 있습니다/);
     expect(handle).toHaveFocus();
     // 비밀번호는 지우지 않는다 — 핸들만 고쳐 다시 보낸다
     expect(screen.getByLabelText("비밀번호")).toHaveValue("correct-horse-battery");
@@ -283,7 +283,7 @@ describe("JoinPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
     const handle = screen.getByLabelText("핸들");
     expect(await screen.findByText("이 핸들은 쓸 수 없습니다")).toBeInTheDocument();
-    expect(handle).toHaveAccessibleDescription("이 핸들은 쓸 수 없습니다");
+    expect(handle).toHaveAccessibleDescription(/이 핸들은 쓸 수 없습니다/);
     expect(handle).toHaveFocus();
     expect(callsTo(fetch, "/invites/accept")).toHaveLength(1);
   });

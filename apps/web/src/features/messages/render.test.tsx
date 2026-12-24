@@ -293,7 +293,6 @@ describe("MessageItem", () => {
   it("AI 배지는 12px 에 로봇 아이콘, 배경은 에이전트 색 18%", () => {
     renderWithClient(<MessageItem message={msg(1, { authorType: "agent", authorId: AGENT })} head />);
     const badge = within(screen.getByRole("article")).getByText("AI");
-    expect(badge).toHaveClass("text-xs");
     expect(badge.className).not.toContain("text-[10px]");
     expect(badge.querySelector("svg")).not.toBeNull();
     expect(badge.style.backgroundColor).toBe(`color-mix(in oklch, ${agentColorVar("dev")} 18%, transparent)`);

@@ -1,10 +1,10 @@
+import { Button, Icon, Segment, SegmentedControl } from "@develma/ui";
 import type { OpsGatewayStatus, OpsSeverity } from "@dodok/shared";
 import { CircleXIcon, InfoIcon, type LucideIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useChannels } from "@/api/queries";
 import { Section } from "@/features/setup/sections";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { SEVERITY_LABEL, eventText, eventTime } from "./copy";
 import { useAckEvents } from "./mutations";
 import { useOpsEvents } from "./queries";
@@ -31,6 +31,8 @@ const FILTERS: Array<{ value: OpsSeverity | undefined; label: string }> = [
  * 런 한도 줄의 채널 이름은 채널 목록 캐시에서(사이드바가 이미 받은 것), Gateway 사건의 이름은 운영 상태의 Gateway 목록에서 찾는다
  * (화면이 이미 받아 주기로 다시 받는 것 — 아직 없으면 사건이 남긴 이름)
  */
+const ALL = "all";
+
 export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewayStatus, "id" | "name">[] }) {
   const [severity, setSeverity] = useState<OpsSeverity>();
   const events = useOpsEvents(severity);
@@ -42,27 +44,19 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
   return (
     <Section title="최근 사건">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="group" aria-label="심각도" className="flex flex-wrap gap-1">
-          {FILTERS.map((f) => (
-            <Button
-              key={f.label}
-              type="button"
-              size="xs"
-              variant={severity === f.value ? "secondary" : "ghost"}
-              aria-pressed={severity === f.value}
-              onClick={() => setSeverity(f.value)}
-            >
-              {f.label}
-            </Button>
-          ))}
-        </div>
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          disabled={ack.isPending}
-          onClick={() => ack.mutate()}
+        <SegmentedControl
+          aria-label="심각도"
+          size="sm"
+          value={severity ?? ALL}
+          onChange={(v) => setSeverity(v === ALL ? undefined : (v as OpsSeverity))}
         >
+          {FILTERS.map((f) => (
+            <Segment key={f.label} value={f.value ?? ALL}>
+              {f.label}
+            </Segment>
+          ))}
+        </SegmentedControl>
+        <Button size="sm" color="neutral" disabled={ack.isPending} onClick={() => ack.mutate()}>
           모두 확인
         </Button>
       </div>
@@ -70,7 +64,7 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
         events.isError ? (
           <div className="flex flex-col items-start gap-2">
             <p className="text-sm text-ui-muted">사건을 불러오지 못했습니다</p>
-            <Button variant="outline" size="sm" onClick={() => void events.refetch()}>
+            <Button size="sm" color="neutral" onClick={() => void events.refetch()}>
               다시 시도
             </Button>
           </div>
@@ -119,9 +113,8 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
       )}
       {events.hasNextPage && (
         <Button
-          type="button"
-          variant="outline"
           size="sm"
+          color="neutral"
           className="self-start"
           disabled={events.isFetchingNextPage}
           onClick={() => void events.fetchNextPage()}

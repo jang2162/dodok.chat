@@ -1,9 +1,9 @@
+import { Button } from "@develma/ui";
 import type { MentionNodeAttrs } from "@tiptap/extension-mention";
 import { ReactRenderer } from "@tiptap/react";
 import type { SuggestionOptions, SuggestionProps } from "@tiptap/suggestion";
 import { type Ref, useEffect, useId, useImperativeHandle, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { CANDIDATE_ROW_CLASS, candidateName, CheckMark, MentionCandidateRow } from "./MentionCandidateRow";
 import { type MentionCandidate, matchMentions, mentionContent, mentionIdsIn } from "./mentions";
 
@@ -133,7 +133,7 @@ export function MentionList({
         })}
       </div>
       {multi && checked.size > 0 && (
-        <Button type="button" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={insertChecked}>
+        <Button size="sm" onMouseDown={(e) => e.preventDefault()} onClick={insertChecked}>
           {`${checked.size}명 넣기`}
         </Button>
       )}

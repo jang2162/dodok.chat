@@ -1,3 +1,5 @@
+import { IconButton } from "@develma/ui";
+import { LinkIconButton } from "@/ui/link-button";
 import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
 import {
   ActivityIcon,
@@ -29,8 +31,7 @@ import { otherModalOpen } from "@/features/search/openSearch";
 import type { ThreadOpener } from "@/features/threads/threadOpener";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Sheet, SheetContent, SheetTitle } from "@/ui/sheet";
+import { Sheet } from "@/ui/sheet";
 import { ResizeHandle } from "./ResizeHandle";
 import { OpenSidebarButton } from "./sidebarSheet";
 import { PANEL, layoutStore, useLayoutWidths } from "./useLayoutWidths";
@@ -243,19 +244,29 @@ export function PanelTabs({
   const navigate = useNavigate();
   const titleId = useId();
   const tabsRef = useRef<HTMLElement>(null);
+  // 지금 탭의 링크 — `aria-current` 가 아니라 `active` 로 찾는다(이동이 끝나기 전 프레임에도 어긋나지 않게)
+  const activeTab = {
+    get current() {
+      return tabsRef.current?.querySelector<HTMLElement>(`[data-tab-id="${active}"]`) ?? null;
+    },
+  };
   const [host] = useState(() => {
     const el = document.createElement("div");
     el.className = "contents";
     return el;
   });
   // 지금 그릇의 자리 — 붙을 때마다 host 를 그 안으로 옮긴다
+  // 본문은 host 가 문서에 붙은 뒤에 그린다 — react-aria 는 붙는 순간 문서에서 설명·오류의 id 를 찾아, 없으면 칸과의 연결을 끊는다
+  const [attached, setAttached] = useState(false);
   const slot = useCallback(
     (el: HTMLDivElement | null) => {
-      if (el && host.parentElement !== el) el.appendChild(host);
+      if (!el) return;
+      if (host.parentElement !== el) el.appendChild(host);
+      setAttached(true);
     },
     [host],
   );
-  const body = createPortal(children, host);
+  const body = attached && createPortal(children, host);
   const tab = tabOf(active);
   // 다른 스레드가 열렸으면(주소·검색·푸시 — 칩이 적지 않는 길) 앞 스레드를 연 자리는 잊는다. 닫는 순간에는 비교하지 않는다:
   // 주소가 먼저 바뀌어 스레드 탭의 마지막 렌더에는 rootId 가 없다
@@ -282,62 +293,45 @@ export function PanelTabs({
   const bodyClass = cn("min-h-0 flex-1", tab.scroll ? "overflow-y-auto" : "flex flex-col overflow-hidden");
 
   if (narrow) {
+    const closeSheet = () =>
+      void navigate({ to: "/c/$channelId/s/$conversationId", params: { channelId, conversationId } });
     return (
       <>
         {body}
         <Sheet
           open
-          onOpenChange={(open) => {
-            if (!open)
-              void navigate({ to: "/c/$channelId/s/$conversationId", params: { channelId, conversationId } });
-          }}
+          onOpenChange={(open) => !open && closeSheet()}
+          side="right"
+          title={tab.title}
+          className="w-full"
+          data-testid="page-channel-panel"
+          data-panel-tab={active}
+          // 탭 머리의 지금 탭에서 시작한다(브라우저 검증 D14) — 넓은 화면(aside)은 대화상자가 아니라 초점을 옮길 일이 없다
+          initialFocus={activeTab}
+          // 시트를 연 자리로 돌려준다. 라우트로 열려 돌려줄 트리거가 없다(D14)
+          onClosed={() => returnTarget()?.focus()}
         >
-          <SheetContent
-            side="right"
-            data-testid="page-channel-panel"
-            data-panel-tab={active}
-            aria-describedby={undefined}
-            className="w-full gap-0 p-0 sm:max-w-none"
-            /*
-             * 시트가 열리면 **탭 머리**에서 시작한다(브라우저 검증 D14). Radix 는 열 때 링크를 건너뛰고
-             * (`removeLinks`) 첫 입력에 초점을 줘서, 뒤에 있는 탭 링크로 가려면 Shift+Tab 이나 Tab 17회가 걸렸다.
-             * 넓은 화면(aside)은 대화상자가 아니라 초점을 옮길 일이 없다 — 링크 순서 그대로다
-             */
-            onOpenAutoFocus={(e) => {
-              // 지금 탭의 링크 — `aria-current` 가 아니라 `active` 로 찾는다(이동이 끝나기 전 프레임에도 어긋나지 않게)
-              const link = tabsRef.current?.querySelector<HTMLElement>(`[data-tab-id="${active}"]`);
-              if (!link) return;
-              e.preventDefault();
-              link.focus();
-            }}
-            /*
-             * 닫으면(Esc·닫기·탭 밖 이동) 시트를 연 자리로 돌려준다. 라우트로 열려 Radix 가 돌려줄 Trigger 가 없어
-             * 초점이 `<body>` 로 떨어졌다(D14). 사이드바 시트(AppShell)와 같은 수법이다
-             */
-            onCloseAutoFocus={(e) => {
-              const target = returnTarget();
-              if (!target) return;
-              e.preventDefault();
-              target.focus();
-            }}
-          >
-            {/* 닫기는 시트의 것(오른쪽 위 「닫기」)이라 그 자리를 비워 둔다 */}
-            <div className="flex h-12 shrink-0 items-center border-b pr-12 pl-2">
-              <SheetTitle className="sr-only">{tab.title}</SheetTitle>
-              <TabBar
-                ref={tabsRef}
-                channelId={channelId}
-                conversationId={conversationId}
-                rootId={rootId}
-                profile={profile}
-                subagent={subagent}
-                active={active}
-                only={only}
-                badges={badges}
-              />
-            </div>
-            <div ref={slot} className={bodyClass} />
-          </SheetContent>
+          <div className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
+            <TabBar
+              ref={tabsRef}
+              channelId={channelId}
+              conversationId={conversationId}
+              rootId={rootId}
+              profile={profile}
+              subagent={subagent}
+              active={active}
+              only={only}
+              badges={badges}
+            />
+            <IconButton
+              label="닫기"
+              size="sm"
+              icon={<XIcon />}
+              className="ml-auto shrink-0"
+              onClick={closeSheet}
+            />
+          </div>
+          <div ref={slot} className={bodyClass} />
         </Sheet>
       </>
     );
@@ -355,9 +349,7 @@ export function PanelTabs({
         >
           <div className="flex h-12 shrink-0 items-center gap-1 border-b px-2">
             <OpenSidebarButton />
-            <Button variant="ghost" size="icon-sm" aria-label="채널로 돌아가기" onClick={main.onBack}>
-              <ArrowLeftIcon />
-            </Button>
+            <IconButton label="채널로 돌아가기" size="sm" icon={<ArrowLeftIcon />} onClick={main.onBack} />
             <h2 id={titleId} className="flex min-w-0 flex-1 items-center gap-1 text-sm">
               <span className="truncate font-semibold">{main.channelLabel}</span>
               {main.sessionTitle !== undefined && (
@@ -369,19 +361,17 @@ export function PanelTabs({
               <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-ui-muted" />
               <span className="shrink-0">스레드</span>
             </h2>
-            <Button asChild variant="ghost" size="icon-sm" className="shrink-0">
-              <Link
-                ref={toggleRef}
-                to="/c/$channelId/s/$conversationId/t/$rootId"
-                params={{ channelId, conversationId, rootId }}
-                search={{}}
-                aria-label="패널로 보기"
-                title="패널로 보기"
-                onClick={() => layoutStore.setThreadView("panel")}
-              >
-                <PanelRightIcon />
-              </Link>
-            </Button>
+            <LinkIconButton
+              label="패널로 보기"
+              size="sm"
+              icon={<PanelRightIcon />}
+              className="shrink-0"
+              ref={toggleRef}
+              to="/c/$channelId/s/$conversationId/t/$rootId"
+              params={{ channelId, conversationId, rootId }}
+              search={{}}
+              onClick={() => layoutStore.setThreadView("panel")}
+            />
           </div>
           {/* 본문은 채널 화면과 같은 폭 — 폭을 묶으면 「크게 보기」가 넓은 화면에서 패널과 다를 바 없이 좁다 */}
           <div className="flex min-h-0 flex-1">
@@ -426,40 +416,30 @@ export function PanelTabs({
             badges={badges}
           />
           {active === "thread" && rootId !== undefined && main !== undefined && (
-            <Button asChild variant="ghost" size="icon-sm" className="shrink-0">
-              <Link
-                ref={toggleRef}
-                to="/c/$channelId/s/$conversationId/t/$rootId"
-                params={{ channelId, conversationId, rootId }}
-                search={{ view: "main" }}
-                aria-label="크게 보기"
-                title="크게 보기"
-                onClick={() => layoutStore.setThreadView("main")}
-              >
-                <Maximize2Icon />
-              </Link>
-            </Button>
+            <LinkIconButton
+              label="크게 보기"
+              size="sm"
+              icon={<Maximize2Icon />}
+              className="shrink-0"
+              ref={toggleRef}
+              to="/c/$channelId/s/$conversationId/t/$rootId"
+              params={{ channelId, conversationId, rootId }}
+              search={{ view: "main" }}
+              onClick={() => layoutStore.setThreadView("main")}
+            />
           )}
-          <Button asChild variant="ghost" size="icon-sm" className="shrink-0">
-            {/*
-             * 이 링크는 누르면 패널과 함께 언마운트돼 초점이 `<body>` 로 떨어졌다(D3·D13·D14 와 같은 부류). 패널이 내려가기
-             * **전에** 헤더의 「채널 설정」 링크로 옮긴다 — 좁은 화면 시트가 닫힐 때 돌려주는 자리와 같다(D14).
-             * 활동 탭도 같은 자리다: 헤더에 활동을 여는 자리는 따로 없고, 탭 머리는 패널과 함께 사라진다.
-             * 칩·「스레드에서 답하기」로 연 스레드만 그 자리로 돌아간다(`returnTarget`, m5).
-             * 수정자 클릭(Cmd·Ctrl·Shift·Alt)·가운데 클릭은 라우터가 옮기지 않아 패널이 그대로 남는다 — 그때는 초점도 두고 간다
-             */}
-            <Link
-              to="/c/$channelId/s/$conversationId"
-              params={{ channelId, conversationId }}
-              aria-label={`${tab.label} 닫기`}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-                returnTarget()?.focus();
-              }}
-            >
-              <XIcon />
-            </Link>
-          </Button>
+          <LinkIconButton
+            label={`${tab.label} 닫기`}
+            size="sm"
+            icon={<XIcon />}
+            className="shrink-0"
+            to="/c/$channelId/s/$conversationId"
+            params={{ channelId, conversationId }}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              returnTarget()?.focus();
+            }}
+          />
         </div>
         <div ref={slot} className={bodyClass} />
       </aside>
@@ -561,17 +541,14 @@ export function FilesTabLink({
   const params = { channelId, conversationId };
   const open = Boolean(matchRoute({ to: "/c/$channelId/s/$conversationId/files", params }));
   return (
-    <Button asChild variant="ghost" size="icon-sm">
-      <Link
-        ref={ref}
-        to={open ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/files"}
-        params={params}
-        activeOptions={{ exact: true }}
-        aria-label="파일"
-        aria-expanded={open}
-      >
-        <FolderIcon />
-      </Link>
-    </Button>
+    <LinkIconButton
+      label="파일"
+      size="sm"
+      icon={<FolderIcon />}
+      ref={ref}
+      to={open ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/files"}
+      params={params}
+      aria-expanded={open}
+    />
   );
 }

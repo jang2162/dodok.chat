@@ -2,7 +2,7 @@ import type { Agent, BackgroundTask, ChannelSubscribeResult, Result, Run, RunEve
 import type { QueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -1258,8 +1258,8 @@ it("상태 칩은 상태마다 색이 다르다 — 진행 중 primary · 승인
   expect(chip(0)?.className).toMatch(/bg-ui-accent-soft/);
   expect(chip(1)).toHaveTextContent("승인 대기");
   expect(chip(1)?.className).toMatch(/bg-ui-warn-soft/);
-  expect(chip(2)?.className).toMatch(/bg-ui-success-text\//);
-  expect(chip(3)?.className).toMatch(/bg-ui-danger-text\//);
+  expect(chip(2)?.className).toMatch(/bg-ui-success-soft/);
+  expect(chip(3)?.className).toMatch(/bg-ui-danger-soft/);
   expect(chip(4)).toHaveTextContent("중지됨");
   expect(chip(4)?.className).toMatch(/bg-ui-sunken\b/);
 });
@@ -2069,9 +2069,9 @@ it("stop follows the run stop rule — 런을 보는 사람 누구에게나 「�
   await within(aside).findByRole("region", { name: /^@dev 런/ });
   putTasks([bgTask("s1", RUN)]);
   const stop = within(card(aside, RUN)).getByRole("button", { name: "셸 pnpm dev s1 종료" });
-  expect(stop).toBeEnabled();
+  expect(stop).not.toHaveAttribute("aria-disabled");
   act(() => useWireStatus.getState().setStatus("reconnecting"));
-  expect(stop).toBeDisabled();
+  expect(stop).toHaveAttribute("aria-disabled", "true");
   await userEvent.click(stop);
   expect(fake.sentOf("task.stop")).toEqual([]);
   act(() => useWireStatus.getState().setStatus("connected"));

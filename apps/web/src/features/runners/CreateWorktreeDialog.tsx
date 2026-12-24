@@ -1,13 +1,13 @@
+import { Alert, Button } from "@develma/ui";
 import type { RunnerProject, RunnerSummary } from "@dodok/shared";
 import { GitBranchIcon } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { ReasonHint } from "@/features/components/DisabledHint";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
+
 import { worktreeLock } from "./copy";
 import { useCreateWorktree } from "./mutations";
 import { useWorktreeDraft, WorktreeFields, worktreeCreateError } from "./worktreeFields";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
  * 「워크트리 만들기」(워크트리 스펙 5.5) — git 저장소 프로젝트 줄의 단추. 이름·브랜치(기본 `dodok/<슬러그>`)·위치(기본
@@ -28,28 +28,29 @@ export function CreateWorktreeDialog({
   const lock = worktreeLock(parent, runner);
   const hintId = useId();
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          aria-label={`${a11yName} 워크트리 만들기`}
-          disabled={lock !== undefined}
-          aria-describedby={lock ? hintId : undefined}
-        >
-          <GitBranchIcon aria-hidden />
-          워크트리 만들기
-        </Button>
-      </DialogTrigger>
+    <>
       {lock && <ReasonHint id={hintId} text={lock} subject="워크트리 만들기" />}
-      <DialogContent aria-describedby={undefined} className="max-h-[85svh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>워크트리 만들기 — {parent.label}</DialogTitle>
-        </DialogHeader>
+      <AppDialog
+        open={open}
+        onOpenChange={setOpen}
+        trigger={
+          <Button
+            size="sm"
+            color="neutral"
+            aria-label={`${a11yName} 워크트리 만들기`}
+            disabled={lock !== undefined}
+            aria-describedby={lock ? hintId : undefined}
+          >
+            <GitBranchIcon aria-hidden />
+            워크트리 만들기
+          </Button>
+        }
+        title={<>워크트리 만들기 — {parent.label}</>}
+        size="xl"
+      >
         {open && <CreateWorktreeForm parent={parent} runner={runner} onDone={() => setOpen(false)} />}
-      </DialogContent>
-    </Dialog>
+      </AppDialog>
+    </>
   );
 }
 
@@ -77,21 +78,19 @@ function CreateWorktreeForm({
     <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
       <WorktreeFields draft={draft} runner={runner} disabled={create.isPending} />
       {failure && (
-        <Alert variant="destructive">
-          <AlertDescription>
-            <p>{failure.text}</p>
-            {failure.detail && <code className="font-mono text-xs break-all">{failure.detail}</code>}
-          </AlertDescription>
+        <Alert color="danger" live="assertive">
+          <p>{failure.text}</p>
+          {failure.detail && <code className="font-mono text-xs break-all">{failure.detail}</code>}
         </Alert>
       )}
-      <DialogFooter>
-        <Button type="button" variant="ghost" disabled={create.isPending} onClick={onDone}>
+      <DialogActions>
+        <Button color="neutral" buttonStyle="plain" disabled={create.isPending} onClick={onDone}>
           취소
         </Button>
         <Button type="submit" disabled={create.isPending}>
           {create.isPending ? "만드는 중…" : "만들기"}
         </Button>
-      </DialogFooter>
+      </DialogActions>
     </form>
   );
 }

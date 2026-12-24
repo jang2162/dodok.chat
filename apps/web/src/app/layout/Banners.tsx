@@ -1,10 +1,10 @@
+import { Alert, Banner, Button } from "@develma/ui";
 import { Link } from "@tanstack/react-router";
 import { UnplugIcon } from "lucide-react";
 import { useAdapterStatus, useIsOwner } from "@/api/queries";
 import { useOffline } from "@/pwa/offline";
 import { useWireStatus } from "@/realtime/wire";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
+
 import { gatewayDown } from "./gatewayHealth";
 
 /**
@@ -40,7 +40,7 @@ export function Banners() {
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-ui-danger-soft px-4 py-1.5 text-sm">
             <span>서버가 새 버전입니다.</span>
             <span>앱을 새로고침하세요</span>
-            <Button size="xs" variant="outline" onClick={() => window.location.reload()}>
+            <Button size="sm" color="neutral" onClick={() => window.location.reload()}>
               새로고침
             </Button>
           </div>
@@ -65,26 +65,28 @@ export function Banners() {
         )}
         {down.length > 0 && (
           // 바깥 status 영역이 읽는다 — Alert 의 기본 role="alert" 는 뺀다
-          <Alert role={undefined} className="rounded-none border-x-0 border-t-0">
-            <UnplugIcon />
-            <AlertDescription>
-              <p>OpenClaw Gateway {which}에 연결되지 않아 그 Gateway 의 에이전트가 답하지 못합니다.</p>
-              {owner &&
-                (down.length === 1 && first ? (
-                  <Link
-                    to="/settings/connection/gateway/$gatewayId"
-                    params={{ gatewayId: first.id }}
-                    className="text-ui-fg underline underline-offset-4"
-                  >
-                    연결 설정 보기
-                  </Link>
-                ) : (
-                  <Link to="/settings/connection" className="text-ui-fg underline underline-offset-4">
-                    연결 설정 보기
-                  </Link>
-                ))}
-            </AlertDescription>
-          </Alert>
+          <Banner
+            color="warn"
+            icon={<UnplugIcon />}
+            action={
+              owner &&
+              (down.length === 1 && first ? (
+                <Link
+                  to="/settings/connection/gateway/$gatewayId"
+                  params={{ gatewayId: first.id }}
+                  className="text-ui-fg underline underline-offset-4"
+                >
+                  연결 설정 보기
+                </Link>
+              ) : (
+                <Link to="/settings/connection" className="text-ui-fg underline underline-offset-4">
+                  연결 설정 보기
+                </Link>
+              ))
+            }
+          >
+            OpenClaw Gateway {which}에 연결되지 않아 그 Gateway 의 에이전트가 답하지 못합니다.
+          </Banner>
         )}
       </div>
     </>

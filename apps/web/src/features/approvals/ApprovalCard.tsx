@@ -1,3 +1,4 @@
+import { Button, Icon } from "@develma/ui";
 import type {
   ApprovalDecision,
   ApprovalKind,
@@ -8,14 +9,13 @@ import type {
 import { InfoIcon, type LucideIcon, ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactElement, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { meQuery, useCachedMe } from "@/api/queries";
 import { isDirectView, useDmView } from "@/features/dms/context";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
 import { emitAck, useWireStatus, WireAckError } from "@/realtime/wire";
 import { useWire } from "@/realtime/WireProvider";
-import { Button } from "@/ui/button";
 import { useApprovalStore } from "./approvalStore";
 import { EXPIRED_LABEL, useRemaining } from "./countdown";
 import { canDecideApproval } from "./decider";
@@ -335,7 +335,13 @@ function Arguments({
   const [open, setOpen] = useState(false);
   return (
     <div>
-      <Button variant="ghost" size="xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button
+        size="sm"
+        color="neutral"
+        buttonStyle="plain"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         {open ? hideLabel : showLabel}
       </Button>
       {open && (
@@ -398,7 +404,6 @@ function DecisionButton({
 
   return (
     <Button
-      variant={variant}
       size="sm"
       disabled={!socket || !connected || sending !== undefined}
       aria-busy={sending === decision || undefined}

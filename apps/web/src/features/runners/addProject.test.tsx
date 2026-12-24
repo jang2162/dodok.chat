@@ -99,7 +99,7 @@ describe("프로젝트 추가 — 둘러보기", () => {
     const dialog = await openAdd();
     expect(await within(dialog).findByText(BROWSE_OFF)).toBeInTheDocument();
     expect(within(dialog).getByLabelText("루트 안의 경로")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "둘러보기" })).toBeNull();
+    expect(within(dialog).queryByRole("radio", { name: "둘러보기" })).toBeNull();
     expect(dialog).not.toHaveTextContent("browse is off");
   });
 
@@ -126,7 +126,7 @@ describe("프로젝트 추가 — 둘러보기", () => {
 
 describe("프로젝트 추가 — 직접 입력·확인", () => {
   async function typePath(dialog: HTMLElement, path: string) {
-    await userEvent.click(within(dialog).getByRole("button", { name: "직접 입력" }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: "직접 입력" }));
     if (path) await userEvent.type(within(dialog).getByLabelText("루트 안의 경로"), path);
     await userEvent.click(within(dialog).getByRole("button", { name: "다음" }));
   }
@@ -158,7 +158,9 @@ describe("프로젝트 추가 — 직접 입력·확인", () => {
       renderRunnersPage();
       const dialog = await openAdd();
       await typePath(dialog, path);
-      expect(within(dialog).getByLabelText("루트 안의 경로")).toHaveAccessibleDescription(REL_PATH_RULE);
+      expect(within(dialog).getByLabelText("루트 안의 경로")).toHaveAccessibleDescription(
+        expect.stringContaining(REL_PATH_RULE),
+      );
       expect(server.calls.filter((c) => c.method === "POST")).toEqual([]);
     },
   );
@@ -270,7 +272,7 @@ describe("프로젝트 추가 — 열린 채 러너가 끊김", () => {
       const qc = renderRunnersPage();
       const dialog = await openAdd();
       if (step === "확인") {
-        await userEvent.click(within(dialog).getByRole("button", { name: "직접 입력" }));
+        await userEvent.click(within(dialog).getByRole("radio", { name: "직접 입력" }));
         await userEvent.type(within(dialog).getByLabelText("루트 안의 경로"), "work");
         await userEvent.click(within(dialog).getByRole("button", { name: "다음" }));
         await within(dialog).findByRole("button", { name: "확인하고 추가" });
@@ -303,7 +305,7 @@ describe("프로젝트 추가 — 루트 상태", () => {
     renderRunnersPage();
     const dialog = await openAdd();
     await waitFor(() => expect(fsCalls(server).at(-1)?.url).toContain("rootId=work&relPath="));
-    expect(within(dialog).queryByRole("radio")).toBeNull();
+    expect(within(dialog).queryByRole("radiogroup", { name: "루트" })).toBeNull();
     expect(fsCalls(server).some((c) => c.url.includes("rootId=src"))).toBe(false);
   });
 
@@ -329,7 +331,7 @@ describe("프로젝트 추가 — 이름 거절", () => {
     stub({ create: () => apiErr(400, "VALIDATION", "label too long", { field: "label" }) });
     renderRunnersPage();
     const dialog = await openAdd();
-    await userEvent.click(within(dialog).getByRole("button", { name: "직접 입력" }));
+    await userEvent.click(within(dialog).getByRole("radio", { name: "직접 입력" }));
     await userEvent.type(within(dialog).getByLabelText("루트 안의 경로"), "x");
     await userEvent.click(within(dialog).getByRole("button", { name: "다음" }));
     await userEvent.type(within(dialog).getByLabelText("이름"), "이름");

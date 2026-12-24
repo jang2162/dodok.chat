@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import {
   type Conversation,
   SESSION_LAYOUT_LIMITS,
@@ -7,7 +8,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { PlusIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import {
   type DndData,
   GroupDndProvider,
@@ -20,7 +21,6 @@ import { GroupHeader, GroupNameDialog } from "@/features/grouping/GroupHeader";
 import { addGroup, type Group, moveGroup, patchGroup, removeGroup } from "@/features/grouping/groups";
 import { useAnyConversationUnread } from "@/features/reads/useUnread";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { type arrangeSessions, canPlace, dropSession, dropTarget, PINNED } from "./sessionLayout";
 import { holdSessionLayout, useSessionLayout, useUpdateSessionLayout } from "./sessionLayoutQueries";
 import { newGroupId } from "./SessionRowMenu";
@@ -206,13 +206,12 @@ export function CreateGroupButton({ channelId, inSheet }: { channelId: string; i
   return (
     <>
       <Button
-        type="button"
-        variant="ghost"
-        size="xs"
+        size="sm"
+        color="neutral"
+        buttonStyle="plain"
         aria-label="그룹 만들기"
         disabled={layout.groups.length >= SESSION_LAYOUT_LIMITS.groups}
         onClick={() => setOpen(true)}
-        // 좁은 화면은 누르는 자리 44px
         className={cn("ml-auto text-ui-muted", inSheet && "h-11 min-w-11")}
       >
         <PlusIcon />

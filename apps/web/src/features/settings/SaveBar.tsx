@@ -1,5 +1,5 @@
+import { Button } from "@develma/ui";
 import { useState } from "react";
-import { Button } from "@/ui/button";
 import { useDrafts } from "./draft";
 
 /**
@@ -26,26 +26,25 @@ export function SaveBar() {
         {saving ? "저장하는 중…" : total > 0 ? `바뀐 항목 ${total}개` : "모두 저장했습니다"}
       </p>
       <Button
-        type="button"
-        variant="ghost"
         size="sm"
-        aria-disabled={idle || undefined}
-        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        color="neutral"
+        buttonStyle="plain"
         onClick={() => {
           if (!idle) resetAll();
         }}
+        disabled={idle}
+        disabledMode="aria"
       >
         되돌리기
       </Button>
       <Button
-        type="button"
         size="sm"
         data-save-bar-save=""
-        aria-disabled={idle || undefined}
-        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         onClick={() => {
           if (!idle) void saveAll();
         }}
+        disabled={idle}
+        disabledMode="aria"
       >
         {saving ? "저장 중…" : "저장"}
       </Button>

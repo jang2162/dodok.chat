@@ -1,4 +1,4 @@
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import type { registerSW as RegisterSW } from "virtual:pwa-register";
 
 type StartOptions = { onNeedRefresh(update: () => Promise<void>): void; register?: typeof RegisterSW };

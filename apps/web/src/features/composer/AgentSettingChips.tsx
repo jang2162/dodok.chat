@@ -1,3 +1,4 @@
+import { Button, MenuItem, MenuSection, MenuSeparator, TextInput } from "@develma/ui";
 import {
   type AgentSettingsPatch,
   type ConversationAgentSettings,
@@ -12,19 +13,7 @@ import {
 import { ChevronDownIcon, TriangleAlertIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { EFFORT_LABEL } from "@/features/conversations/agentSettings";
-import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
-import { Input } from "@/ui/input";
+import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 
 /** 「기본」 — 모델·effort 는 프로그램 기본, 권한은 실행 때 min(default, 러너 상한)(세션 설정 스펙 S5) */
 export const DEFAULT_LABEL = "기본";
@@ -117,8 +106,9 @@ function ChipText({ name, value }: { name: string; value: string }) {
 }
 
 // 최대폭은 12rem 과 칸 폭 가운데 작은 쪽 — 패널 grid 의 열이 좁으면 칸 안에서 줄임표(채널 UI·권한 모드 스펙 2장)
-const CHIP =
-  "h-6 min-w-0 max-w-[min(12rem,100%)] gap-1 rounded-full border border-ui-control bg-ui-bg px-2 text-xs font-normal text-ui-fg";
+const CHIP = "min-w-0 max-w-[min(12rem,100%)] font-normal";
+/** 「기본」(null)의 메뉴 항목 id */
+const DEFAULT_KEY = "+default";
 
 /**
  * 작성기 위 칩 셋(작성기 칩 스펙 5.4) — 모델·노력치(effort)·권한. 칩을 누르면 그 칩의 선택지만 뜨고, 고르면 바로 저장한다(부르는 쪽이 대화면
@@ -151,15 +141,14 @@ export function AgentSettingChips({
     mode,
     lock: permissionLock(mode, { canRaise, ceiling }),
   }));
-  const reasons = [...new Set(locks.flatMap((l) => (l.lock ? [l.lock] : [])))];
   const effortLabel = row.effort === null ? EFFORT_DEFAULT_LABEL : EFFORT_LABEL[row.effort];
   const permissionDefault = defaultPermissionLabel(ceiling);
   const permissionLabel = row.permissionMode ?? permissionDefault;
 
   const pick = (patch: AgentSettingsPatch) => void onSave(patch);
-  // Radix 라디오 값은 문자열이다 — 「기본」(null)을 빈 글로 싣는다
-  const toValue = (v: string | null) => v ?? "";
-  const fromValue = (v: string) => (v === "" ? null : v);
+  // 메뉴 항목의 id 는 문자열이다 — 「기본」(null)은 이 이름으로 싣는다
+  const toValue = (v: string | null) => v ?? DEFAULT_KEY;
+  const fromValue = (v: string) => (v === DEFAULT_KEY ? null : v);
 
   async function saveCustom(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -171,12 +160,14 @@ export function AgentSettingChips({
   return (
     <>
       <span className="flex min-w-0 items-center gap-1">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
+        <AppMenu
+          align="start"
+          trigger={
             <Button
-              type="button"
-              variant="ghost"
               size="sm"
+              color="neutral"
+              buttonStyle="outline"
+              shape="pill"
               className={CHIP}
               disabled={saving}
               aria-label={`@${handle} 모델: ${modelLabel}`}
@@ -184,30 +175,37 @@ export function AgentSettingChips({
               <ChipText name="모델" value={modelLabel} />
               <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuRadioGroup
-              value={toValue(row.model)}
-              onValueChange={(v) => {
-                const next = fromValue(v);
-                if (next !== row.model) pick({ model: next });
-              }}
-            >
-              {choices.map((c) => (
-                <DropdownMenuRadioItem key={c.value ?? ""} value={toValue(c.value)}>
-                  {c.label}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setCustom(row.model ?? "")}>{CUSTOM_LABEL}</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          }
+        >
+          <MenuSection
+            aria-label="모델"
+            selectionMode="single"
+            selectedKeys={[toValue(row.model)]}
+            onSelectionChange={(keys) => {
+              const [key] = keys;
+              // 고른 것을 다시 고르면 빈 묶음이 온다
+              if (key === undefined) return;
+              const v = String(key);
+              const next = fromValue(v);
+              if (next !== row.model) pick({ model: next });
+            }}
+          >
+            {choices.map((c) => (
+              <MenuItem key={toValue(c.value)} id={toValue(c.value)}>
+                {c.label}
+              </MenuItem>
+            ))}
+          </MenuSection>
+          <MenuSeparator />
+          <AppMenuItem returnFocus={false} onSelect={() => setCustom(row.model ?? "")}>
+            {CUSTOM_LABEL}
+          </AppMenuItem>
+        </AppMenu>
         {custom !== null && (
           <form className="flex items-center gap-1" onSubmit={(e) => void saveCustom(e)}>
-            <Input
+            <TextInput
               aria-label="모델 이름"
-              className="h-6 w-36 px-2 text-xs"
+              className="w-36"
               value={custom}
               maxLength={128}
               autoFocus
@@ -220,20 +218,22 @@ export function AgentSettingChips({
                 if (e.key === "Escape") setCustom(null);
               }}
             />
-            <Button type="submit" size="sm" className="h-6 px-2 text-xs" disabled={saving}>
+            <Button size="sm" type="submit" disabled={saving}>
               저장
             </Button>
           </form>
         )}
       </span>
 
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      <AppMenu
+        align="start"
+        trigger={
           <Button
-            type="button"
-            variant="ghost"
             size="sm"
-            className={cn(CHIP, effortOff && "border-ui-warn-text")}
+            color="neutral"
+            buttonStyle="outline"
+            shape="pill"
+            className={CHIP}
             disabled={saving}
             aria-label={`@${handle} 노력치: ${effortLabel}${effortOff ? ` — ${EFFORT_UNSUPPORTED}` : ""}`}
             aria-invalid={effortOff || undefined}
@@ -242,36 +242,43 @@ export function AgentSettingChips({
             <ChipText name="노력" value={effortLabel} />
             <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuRadioGroup
-            value={row.effort ?? ""}
-            onValueChange={(v) => {
-              const next = v === "" ? null : (v as RunnerEffort);
-              if (next !== row.effort) pick({ effort: next });
-            }}
-          >
-            <DropdownMenuRadioItem value="">{EFFORT_DEFAULT_LABEL}</DropdownMenuRadioItem>
-            {efforts.map((level) => (
-              <DropdownMenuRadioItem key={level} value={level}>
-                {EFFORT_LABEL[level]}
-              </DropdownMenuRadioItem>
-            ))}
-            {effortOff && row.effort !== null && (
-              <DropdownMenuRadioItem value={row.effort} disabled>
-                {EFFORT_LABEL[row.effort]} — {EFFORT_UNSUPPORTED}
-              </DropdownMenuRadioItem>
-            )}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+        }
+      >
+        <MenuSection
+          aria-label="노력"
+          selectionMode="single"
+          selectedKeys={[toValue(row.effort)]}
+          onSelectionChange={(keys) => {
+            const [key] = keys;
+            // 고른 것을 다시 고르면 빈 묶음이 온다
+            if (key === undefined) return;
+            const v = String(key);
+            const next = v === DEFAULT_KEY ? null : (v as RunnerEffort);
+            if (next !== row.effort) pick({ effort: next });
+          }}
+        >
+          <MenuItem id={DEFAULT_KEY}>{EFFORT_DEFAULT_LABEL}</MenuItem>
+          {efforts.map((level) => (
+            <MenuItem key={level} id={level}>
+              {EFFORT_LABEL[level]}
+            </MenuItem>
+          ))}
+          {effortOff && row.effort !== null && (
+            <MenuItem id={row.effort} isDisabled>
+              {EFFORT_LABEL[row.effort]} — {EFFORT_UNSUPPORTED}
+            </MenuItem>
+          )}
+        </MenuSection>
+      </AppMenu>
 
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      <AppMenu
+        align="start"
+        trigger={
           <Button
-            type="button"
-            variant="ghost"
             size="sm"
+            color="neutral"
+            buttonStyle="outline"
+            shape="pill"
             className={CHIP}
             disabled={saving}
             aria-label={`@${handle} 권한: ${permissionLabel}`}
@@ -279,29 +286,33 @@ export function AgentSettingChips({
             <ChipText name="권한" value={permissionLabel} />
             <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
-          <DropdownMenuRadioGroup
-            value={row.permissionMode ?? ""}
-            onValueChange={(v) => {
-              const next = v === "" ? null : (v as RunnerPermissionMode);
-              if (next !== row.permissionMode) pick({ permissionMode: next });
-            }}
-          >
-            <DropdownMenuRadioItem value="">{permissionDefault}</DropdownMenuRadioItem>
-            {locks.map(({ mode, lock }) => (
-              <DropdownMenuRadioItem key={mode} value={mode} disabled={lock !== undefined}>
-                {mode}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-          {reasons.length > 0 && (
-            <DropdownMenuLabel className="max-w-56 text-xs font-normal text-ui-muted">
-              {reasons.join(" · ")}
-            </DropdownMenuLabel>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        }
+      >
+        <MenuSection
+          aria-label="권한"
+          selectionMode="single"
+          selectedKeys={[toValue(row.permissionMode)]}
+          onSelectionChange={(keys) => {
+            const [key] = keys;
+            // 고른 것을 다시 고르면 빈 묶음이 온다
+            if (key === undefined) return;
+            const v = String(key);
+            const next = v === DEFAULT_KEY ? null : (v as RunnerPermissionMode);
+            if (next !== row.permissionMode) pick({ permissionMode: next });
+          }}
+        >
+          <MenuItem id={DEFAULT_KEY}>{permissionDefault}</MenuItem>
+          {locks.map(({ mode, lock }) => (
+            <MenuItem
+              key={mode}
+              id={mode}
+              {...(lock === undefined ? {} : { isDisabled: true, disabledReason: lock })}
+            >
+              {mode}
+            </MenuItem>
+          ))}
+        </MenuSection>
+      </AppMenu>
     </>
   );
 }

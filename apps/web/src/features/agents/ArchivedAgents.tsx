@@ -1,9 +1,9 @@
+import { Button } from "@develma/ui";
 import type { Agent } from "@dodok/shared";
 import { ChevronRightIcon } from "lucide-react";
 import { type RefObject, useId, useState } from "react";
 import { cn } from "@/lib/utils";
 import { agentColorVar } from "@/theme/agentColor";
-import { Button } from "@/ui/button";
 import { NO_PROJECT_RESTORE } from "@/features/runners/copy";
 import { useRestoreAgent } from "./mutations";
 import { providerIdLabel } from "./providerLabels";
@@ -30,10 +30,11 @@ export function ArchivedAgents({
   return (
     <section aria-label="삭제된 에이전트" className="flex flex-col gap-3">
       <Button
-        ref={toggleRef}
-        variant="ghost"
         size="sm"
-        className="self-start text-ui-muted"
+        color="neutral"
+        buttonStyle="plain"
+        ref={toggleRef}
+        className="self-start"
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((v) => !v)}
@@ -90,8 +91,8 @@ function ArchivedRow({
       ) : (
         !readOnly && (
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             aria-label={`${handle} 되살리기`}
             disabled={isPending}
             onClick={() => restore(agent.id, () => onRestored(agent.id))}

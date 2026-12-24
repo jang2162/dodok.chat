@@ -7,7 +7,7 @@ import { expect, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
 import { createAppRouter } from "@/app/router";
-import { TooltipProvider } from "@/ui/tooltip";
+import { AppUI } from "@/ui/AppUI";
 import { gatewayOf } from "./setupServer";
 import { ADAPTER_OK, TEST_GATEWAY, adapterStatusBody, shellGet } from "./shellApi";
 
@@ -233,9 +233,9 @@ export function renderPage(
   const router = createAppRouter(qc, history);
   render(
     <QueryClientProvider client={qc}>
-      <TooltipProvider>
+      <AppUI router={router}>
         <RouterProvider router={router} />
-      </TooltipProvider>
+      </AppUI>
     </QueryClientProvider>,
   );
   return Object.assign(qc, { router });

@@ -109,7 +109,7 @@ const SPOTS: Spot[] = [
     name: "셀렉트",
     region: () => slot("select"),
     // 목록(fieldset)과 「보내기」가 같은 사유를 가리킨다
-    controls: () => [screen.getByRole("group", { name: "형식" }), button("보내기")],
+    controls: () => [screen.getByRole("radiogroup", { name: "형식" }), button("보내기")],
     press: async () => {
       await userEvent.click(screen.getByRole("radio", { name: "PDF" }));
       await userEvent.click(button("보내기"));
@@ -169,7 +169,7 @@ function expectSeenAndSpokenOnce(spot: Spot, text: string) {
   expect(hidingClasses(hint, region)).toEqual([]);
   expect(hiddenWithin(hint, region)).toBe(true);
   for (const c of spot.controls()) {
-    expect(c).toBeDisabled();
+    expect(c.matches(":disabled, [aria-disabled='true']")).toBe(true);
     expect(c).toHaveAccessibleDescription(text);
     expect(c).not.toHaveAttribute("title");
     expect(c.getAttribute("aria-describedby")?.split(" ")).toContain(hint.id);

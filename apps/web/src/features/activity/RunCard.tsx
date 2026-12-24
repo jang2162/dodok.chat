@@ -1,8 +1,9 @@
+import { Button } from "@develma/ui";
 import type { Approval } from "@dodok/shared";
 import { useQuery } from "@tanstack/react-query";
 import { BotIcon, ChevronDownIcon, SquareIcon } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { fetchRunEvents, qk, useAgents } from "@/api/queries";
 import { ProgramBadge } from "@/features/runners/ProgramBadge";
 import { abortErrorMessage } from "@/features/runs/abortError";
@@ -11,7 +12,6 @@ import { useNowTick } from "@/hooks/useNowTick";
 import { cn } from "@/lib/utils";
 import { emitAck, useWireStatus } from "@/realtime/wire";
 import { useWire } from "@/realtime/WireProvider";
-import { Button } from "@/ui/button";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import {
   BackgroundTasks,
@@ -299,12 +299,12 @@ function StopRunButton({ runId }: { runId: string }) {
 
   return (
     <Button
-      variant="outline"
-      size="xs"
-      disabled={!socket || !connected}
-      aria-disabled={stopping || undefined}
+      size="sm"
+      color="neutral"
+      disabled={!socket || !connected || stopping}
       aria-label={stopping ? "런 중지 중" : "런 중지"}
       onClick={stop}
+      disabledMode="aria"
     >
       <SquareIcon aria-hidden />
       {stopping ? "중지 중…" : "중지"}

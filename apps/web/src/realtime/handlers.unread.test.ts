@@ -1,6 +1,6 @@
 import type { Channel, ChannelActivity, ConversationUnread, UnreadSnapshot } from "@dodok/shared";
 import { waitFor } from "@testing-library/react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -12,7 +12,7 @@ import { channelOf, json } from "../../test/shellApi";
 import { attachHandlers, UNREAD_RETRY_DELAYS_MS, UNREAD_TIMEOUT_MS } from "./handlers";
 import { createSubscriptions } from "./subscriptions";
 
-vi.mock("sonner", () => ({ toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+vi.mock("@/ui/toast", () => ({ toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 const OTHER = uid(12);
 const CH3 = uid(3);

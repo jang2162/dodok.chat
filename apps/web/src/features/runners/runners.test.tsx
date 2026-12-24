@@ -332,7 +332,9 @@ describe("프로젝트 줄", () => {
           .map((i) => i.textContent),
       ).toEqual(["확인", "이름 바꾸기", "옮기기", "보관"]);
       await userEvent.click(within(menu).getByRole("menuitem", { name: "이름 바꾸기" }));
-      expect(within(row).getByRole("textbox", { name: `dodok (${place}) 새 이름` })).toBeInTheDocument();
+      expect(
+        await within(row).findByRole("textbox", { name: `dodok (${place}) 새 이름` }),
+      ).toBeInTheDocument();
     }
   });
 
@@ -371,7 +373,7 @@ describe("프로젝트 줄", () => {
     renderRunnersPage();
     const row = await within(await card("러너-1")).findByRole("listitem", { name: /^dodok \(/ });
     await choose(row, "이름 바꾸기");
-    const input = within(row).getByRole("textbox", { name: /^dodok \(.+\) 새 이름$/ });
+    const input = await within(row).findByRole("textbox", { name: /^dodok \(.+\) 새 이름$/ });
     await userEvent.clear(input);
     await userEvent.click(within(row).getByRole("button", { name: "저장" }));
     expect(input).toHaveAccessibleDescription("이름은 1~64자로 적어 주세요");
@@ -392,7 +394,7 @@ describe("프로젝트 줄", () => {
     const row = await within(await card("러너-1")).findByRole("listitem", { name: /^dodok \(/ });
     await waitFor(() => expect(agentsCalls()).toBe(1));
     await choose(row, "이름 바꾸기");
-    const input = within(row).getByRole("textbox", { name: /^dodok \(.+\) 새 이름$/ });
+    const input = await within(row).findByRole("textbox", { name: /^dodok \(.+\) 새 이름$/ });
     await userEvent.clear(input);
     await userEvent.type(input, "도독");
     expect(agentsCalls()).toBe(1);
@@ -452,7 +454,7 @@ describe("보관한 프로젝트 지우기(비활성 항목 숨김 스펙 4.4)",
     const runner = await card("러너-1");
     await userEvent.click(await within(runner).findByRole("button", { name: "보관한 프로젝트 2" }));
     await userEvent.click(within(runner).getByRole("button", { name: "모두 지우기" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog", { name: /지/ });
     expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
     expect(server.calls.filter((c) => c.method === "POST")).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));

@@ -1,7 +1,7 @@
-import { Link } from "@tanstack/react-router";
+import { Button } from "@develma/ui";
+import { LinkButton } from "@/ui/link-button";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { OpenSidebarButton, useOpenSidebar } from "@/app/layout/sidebarSheet";
-import { Button } from "@/ui/button";
 
 /**
  * 채널을 아직 못 그리는 자리 — 채널 화면(ChannelPage)과 채널 주소의 세션 넘김(ChannelRedirect)이 같이 쓴다. 작성기·렌더러를 끌어오지
@@ -66,15 +66,15 @@ export function ChannelUnavailable({
           <>
             <h1 className="text-lg font-semibold">채널을 찾을 수 없습니다</h1>
             <p className="text-sm text-ui-muted">삭제되었거나 주소가 잘못되었습니다.</p>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/">첫 화면으로</Link>
-            </Button>
+            <LinkButton size="sm" color="neutral" to="/">
+              첫 화면으로
+            </LinkButton>
           </>
         ) : (
           <>
             <h1 className="text-lg font-semibold">채널을 불러오지 못했습니다</h1>
             {cause && <p className="text-sm text-ui-muted">{cause}</p>}
-            <Button variant="outline" size="sm" disabled={retrying} onClick={onRetry}>
+            <Button size="sm" color="neutral" disabled={retrying} onClick={onRetry}>
               다시 시도
             </Button>
           </>

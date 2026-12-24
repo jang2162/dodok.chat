@@ -2,11 +2,11 @@ import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
 import { createAppRouter } from "@/app/router";
-import { TooltipProvider } from "@/ui/tooltip";
+import { AppUI } from "@/ui/AppUI";
 import { shellGet } from "../../../test/shellApi";
 
 afterEach(() => {
@@ -47,10 +47,9 @@ function renderAt(path: string, queryClient: QueryClient = createQueryClient(() 
   const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [path] }));
   render(
     <QueryClientProvider client={queryClient}>
-      {/* App 과 같은 Provider — 로그인 뒤 셸의 연결 상태 점이 Tooltip 을 쓴다 */}
-      <TooltipProvider>
+      <AppUI router={router}>
         <RouterProvider router={router} />
-      </TooltipProvider>
+      </AppUI>
     </QueryClientProvider>,
   );
   return router;
@@ -215,7 +214,7 @@ describe("LoginPage — owner 로컬 토큰(접힘)", () => {
   });
 
   it("그 밖의 오류는 서버 message, 네트워크 실패는 「서버에 연결할 수 없습니다」 — 전역 토스트는 없다", async () => {
-    const toastError = vi.spyOn(toast, "error").mockImplementation(() => 0);
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
     let calls = 0;
     stubServer(() => {
       calls += 1;

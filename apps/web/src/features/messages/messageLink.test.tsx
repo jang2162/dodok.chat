@@ -2,7 +2,7 @@ import type { Message } from "@dodok/shared";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -23,8 +23,8 @@ vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/realtime/WireProvider")>()),
   useWire: () => ({ socket: wire.socket, subscriptions: undefined }),
 }));
-vi.mock("sonner", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("sonner")>()),
+vi.mock("@/ui/toast", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ui/toast")>()),
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), info: vi.fn() }),
 }));
 

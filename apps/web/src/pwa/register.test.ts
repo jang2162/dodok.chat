@@ -1,8 +1,8 @@
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { showUpdateToast, startPwa } from "./register";
 
-vi.mock("sonner", () => ({ toast: { info: vi.fn() } }));
+vi.mock("@/ui/toast", () => ({ toast: { info: vi.fn() } }));
 
 // jsdom 에는 navigator.serviceWorker 가 없다 — 있는 브라우저를 흉내 낼 때만 잠깐 세운다
 const savedServiceWorker = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");

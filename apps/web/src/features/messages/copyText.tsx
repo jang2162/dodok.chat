@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 
 export const TEXT_COPIED = "글을 복사했습니다";
 export const TEXT_COPY_FAILED = "글을 복사하지 못했습니다 — 아래 글을 복사하세요";

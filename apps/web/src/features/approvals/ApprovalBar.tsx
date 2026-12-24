@@ -1,8 +1,8 @@
+import { Button } from "@develma/ui";
 import type { Approval } from "@dodok/shared";
 import { type ReactElement, useEffect, useState } from "react";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { useNowTick } from "@/hooks/useNowTick";
-import { Button } from "@/ui/button";
 import { remainingLabel, remainingMs } from "./countdown";
 
 /**
@@ -38,7 +38,7 @@ export function ApprovalBar({
       {remaining && <span className="shrink-0 text-xs text-ui-muted tabular-nums">{remaining} 남음</span>}
       <Button
         size="sm"
-        variant="outline"
+        color="neutral"
         className="ml-auto max-md:h-11 max-md:min-w-11"
         onClick={() => onGo(first.id)}
       >

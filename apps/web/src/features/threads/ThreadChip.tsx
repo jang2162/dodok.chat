@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { MessageSquareReplyIcon } from "lucide-react";
 import { useMemo } from "react";
 import { useAgents, usePeople } from "@/api/queries";
-import { AvatarGroup, AvatarGroupCount } from "@/ui/avatar";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { cn } from "@/lib/utils";
@@ -86,7 +85,7 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
       className="mt-1.5 inline-flex min-h-10 max-w-full min-w-0 items-center gap-2 rounded-ui-lg border border-ui-border bg-ui-sunken/40 px-2.5 py-1.5 text-sm transition-colors hover:bg-ui-sunken focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
     >
       {shown.length > 0 && (
-        <AvatarGroup role="group" aria-label="스레드 참여자" className="shrink-0">
+        <div role="group" aria-label="스레드 참여자" className="flex shrink-0 -space-x-2">
           {shown.map((f) => (
             <IdentityAvatar
               key={`${f.kind}:${f.id}`}
@@ -100,15 +99,22 @@ export function ThreadChip({ message, summary }: { message: Message; summary?: T
               aria-label={f.kind === "agent" ? `@${f.handle}` : f.name}
               title={`${f.name} (@${f.handle})`}
               data-active={f.active !== undefined ? "true" : undefined}
-              className={cn("size-7", f.active !== undefined && "ring-ui-accent! motion-safe:animate-pulse")}
+              className={cn(
+                "size-7 ring-2",
+                f.active === undefined ? "ring-ui-bg" : "ring-ui-accent motion-safe:animate-pulse",
+              )}
             />
           ))}
           {hidden > 0 && (
-            <AvatarGroupCount role="img" className="size-7 text-xs" aria-label={`참여자 ${hidden}명 더`}>
+            <span
+              role="img"
+              aria-label={`참여자 ${hidden}명 더`}
+              className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-ui-track text-xs text-ui-muted ring-2 ring-ui-bg"
+            >
               +{hidden}
-            </AvatarGroupCount>
+            </span>
           )}
-        </AvatarGroup>
+        </div>
       )}
       <span className="shrink-0 font-semibold text-ui-accent-text">
         {summary ? `답글 ${summary.count}개` : "스레드"}

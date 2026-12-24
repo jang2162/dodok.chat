@@ -1,20 +1,13 @@
+import { Button } from "@develma/ui";
 import type { ReissueRunnerTokenResult, RunnerTokenRecord } from "@dodok/shared";
 import { useEffect, useRef, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { useLeaveGuard } from "@/hooks/useLeaveGuard";
-import { Button } from "@/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/ui/dialog";
-import { IssuedToken } from "./IssueTokenDialog";
+import { ISSUED_ONCE, IssuedToken } from "./IssueTokenDialog";
 import { llmsHandoffLine } from "./llms";
 import { useReissueRunnerToken } from "./mutations";
 import { RunnerQuickStart } from "./RunnerSection";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
  * 「다시 발급」(러너 일반화 계획 판정 PR7, owner) — 확인 → 새 원문을 한 번. 같은 러너(행)라 프로젝트·에이전트는 그대로 남고, 옛 원문의
@@ -61,29 +54,38 @@ export function ReissueRunnerTokenDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
       <Button
-        ref={trigger}
-        type="button"
         size="sm"
-        variant="outline"
+        color="neutral"
+        ref={trigger}
         aria-label={`${token.label} 다시 발급`}
         onClick={() => setOpen(true)}
       >
         다시 발급
       </Button>
-      <DialogContent
+      <AppDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={
+          issued
+            ? `「${issued.record.label}」 토큰을 다시 발급했습니다`
+            : `「${token.label}」 러너 토큰을 다시 발급할까요?`
+        }
+        description={
+          issued
+            ? ISSUED_ONCE
+            : connected
+              ? "옛 토큰은 곧바로 안 통하고 지금 붙은 러너가 끊깁니다."
+              : "옛 토큰은 곧바로 안 통합니다."
+        }
+        returnFocus={trigger}
         showCloseButton={!issued}
-        closeDisabled={isPending}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          trigger.current?.focus();
-        }}
+        busy={isPending}
       >
         {issued ? (
           <IssuedToken
             issued={issued}
-            title={`「${issued.record.label}」 토큰을 다시 발급했습니다`}
             handoff={(r) => llmsHandoffLine("runner-reissue", r.runnerConfig.serverUrl, r.token)}
             config={(r) => <RunnerQuickStart serverUrl={r.runnerConfig.serverUrl} reissue />}
             leave={leave}
@@ -92,35 +94,22 @@ export function ReissueRunnerTokenDialog({
           />
         ) : (
           <div className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>「{token.label}」 러너 토큰을 다시 발급할까요?</DialogTitle>
-              <DialogDescription>
-                {connected
-                  ? "옛 토큰은 곧바로 안 통하고 지금 붙은 러너가 끊깁니다."
-                  : "옛 토큰은 곧바로 안 통합니다."}
-              </DialogDescription>
-            </DialogHeader>
             {revokedMeanwhile && (
               <p role="alert" className="text-sm text-ui-danger-text">
                 폐기한 토큰은 다시 발급할 수 없습니다 — 새 러너 토큰을 발급하세요.
               </p>
             )}
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isPending}
-                onClick={() => onOpenChange(false)}
-              >
+            <DialogActions>
+              <Button color="neutral" disabled={isPending} onClick={() => onOpenChange(false)}>
                 취소
               </Button>
-              <Button type="button" disabled={isPending} onClick={() => reissue(token.id)}>
+              <Button disabled={isPending} onClick={() => reissue(token.id)}>
                 {isPending ? "발급하는 중…" : "다시 발급"}
               </Button>
-            </DialogFooter>
+            </DialogActions>
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+      </AppDialog>
+    </>
   );
 }

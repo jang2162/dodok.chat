@@ -2,7 +2,7 @@ import type { Agent } from "@dodok/shared";
 import { onlineManager } from "@tanstack/react-query";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { agentPath, apiErr, dev, fin, gate, renderPage, stubServer } from "../../../test/agentsPage";

@@ -1,9 +1,9 @@
+import { Button } from "@develma/ui";
 import { displayAttachmentName } from "@dodok/shared";
 import { FileIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { LINK_BLOCKED } from "@/features/components/blocks/artifact";
-import { Button } from "@/ui/button";
 import { formatSize } from "./format";
 
 /** MIME → 사람이 읽는 종류. 모르는 MIME 이면 이름의 확장자(대문자), 그것도 없으면 적지 않는다 */
@@ -85,19 +85,17 @@ export function FileCard({
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {onView && (
             <Button
-              variant="outline"
               size="sm"
+              color="neutral"
               aria-label={`${shown} 보기`}
-              onClick={(e) => onView(e.currentTarget)}
+              onClick={(e) => onView(e.currentTarget as HTMLButtonElement)}
             >
               보기
             </Button>
           )}
           {href && (
-            <Button asChild variant="outline" size="sm">
-              <a href={href} aria-label={`${shown} 내려받기`}>
-                내려받기
-              </a>
+            <Button size="sm" color="neutral" href={href} aria-label={`${shown} 내려받기`}>
+              내려받기
             </Button>
           )}
           {actions}

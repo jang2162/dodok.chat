@@ -1,3 +1,5 @@
+import { Button, Checkbox, NativeSelect, NumberInput, Switch, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import {
   type AppMcpMode,
   RUNNER_PERMISSION_MODES,
@@ -9,27 +11,16 @@ import {
   type RunnerSettingsRoot,
   type RunnerSettingsRootStatus,
 } from "@dodok/shared";
-import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
+import { createContext, type FormEvent, type ReactNode, use, useEffect, useId, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { DetailCard } from "@/features/connections/DetailCard";
 import { DetailPending } from "@/features/connections/NotFoundDetail";
-import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/ui/dialog";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { Switch } from "@/ui/switch";
+
 import { PERMISSION_MODE_LABEL, runnerRequestError } from "./copy";
 import { useCheckRunnerPath, useSaveRunnerSettings } from "./mutations";
 import { PROGRAM_META } from "./programMeta";
 import { type RunnerSettingsView, useRunnerSettings } from "./queries";
+import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 
 /** 계획 Task 6 이 고정한 문구 */
 export const CEILING_NOTE = "이 러너는 머신의 보안 천장 안에서만 바뀝니다";
@@ -61,9 +52,6 @@ const APP_MCP_LABEL: Record<AppMcpMode, string> = {
 
 /** 승인 카드 없이 도는 권한 상한 — 이것으로 올리는 저장은 확인을 거친다 */
 const WIDE_MODES: readonly RunnerPermissionMode[] = ["auto", "bypassPermissions"];
-
-const SELECT =
-  "h-9 w-full rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50";
 
 /** 새 루트의 임시 id — 서버가 새 id 를 짓는다(있는 id 는 그대로 둔다) */
 const NEW_ROOT_PREFIX = "new-";
@@ -226,78 +214,77 @@ function SettingsBody({
     <form className="flex flex-col gap-4 text-sm" onSubmit={submit} aria-label="러너 설정">
       {!view.supported && <p className="text-ui-muted">{UNSUPPORTED}</p>}
       {ceiling && <CeilingSummary ceiling={ceiling} />}
-      <fieldset disabled={!editable || save.isPending} className="flex min-w-0 flex-col gap-4">
-        <section className="flex flex-col gap-2">
-          <h3 className="font-medium">루트</h3>
-          {draft.roots.length === 0 ? (
-            <p className="text-ui-muted">루트가 없습니다.</p>
-          ) : (
-            <ul aria-label="루트" className="flex flex-col divide-y rounded-ui border">
-              {draft.roots.map((root) => {
-                const status = statusOf(root.id);
-                return (
-                  <li key={root.id} aria-label={root.label} className="flex items-center gap-2 px-3 py-2">
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="font-medium">{root.label}</span>
-                      <span className="font-mono text-xs break-all text-ui-muted">
-                        {rootPlace(root, ceiling)}
-                      </span>
-                    </div>
-                    {status && status !== "ok" && (
-                      <span className="text-xs text-ui-danger-text">{ROOT_STATUS[status]}</span>
-                    )}
-                    {editable && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`${root.label} 빼기`}
-                        onClick={() =>
-                          setDraft((d) => ({ ...d, roots: d.roots.filter((r) => r.id !== root.id) }))
-                        }
-                      >
-                        빼기
-                      </Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {editable && (
-            <AddRoot
-              runnerId={runnerId}
-              ceiling={ceiling}
-              taken={draft.roots.map((r) => r.id)}
-              onAdd={(root) => setDraft((d) => ({ ...d, roots: [...d.roots, root] }))}
-            />
-          )}
-        </section>
+      <Locked value={!editable || save.isPending}>
+        <fieldset disabled={!editable || save.isPending} className="flex min-w-0 flex-col gap-4">
+          <section className="flex flex-col gap-2">
+            <h3 className="font-medium">루트</h3>
+            {draft.roots.length === 0 ? (
+              <p className="text-ui-muted">루트가 없습니다.</p>
+            ) : (
+              <ul aria-label="루트" className="flex flex-col divide-y rounded-ui border">
+                {draft.roots.map((root) => {
+                  const status = statusOf(root.id);
+                  return (
+                    <li key={root.id} aria-label={root.label} className="flex items-center gap-2 px-3 py-2">
+                      <div className="flex min-w-0 flex-1 flex-col">
+                        <span className="font-medium">{root.label}</span>
+                        <span className="font-mono text-xs break-all text-ui-muted">
+                          {rootPlace(root, ceiling)}
+                        </span>
+                      </div>
+                      {status && status !== "ok" && (
+                        <span className="text-xs text-ui-danger-text">{ROOT_STATUS[status]}</span>
+                      )}
+                      {editable && (
+                        <Button
+                          size="sm"
+                          color="neutral"
+                          buttonStyle="plain"
+                          aria-label={`${root.label} 빼기`}
+                          onClick={() =>
+                            setDraft((d) => ({ ...d, roots: d.roots.filter((r) => r.id !== root.id) }))
+                          }
+                        >
+                          빼기
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {editable && (
+              <AddRoot
+                runnerId={runnerId}
+                ceiling={ceiling}
+                taken={draft.roots.map((r) => r.id)}
+                onAdd={(root) => setDraft((d) => ({ ...d, roots: [...d.roots, root] }))}
+              />
+            )}
+          </section>
 
-        <Field label="동시 실행 수" clipped={clipped.has("maxConcurrentRuns")}>
-          {(id) => (
-            <RunsInput
-              key={resetKey}
-              id={id}
+          <SettingField label="동시 실행 수" clipped={clipped.has("maxConcurrentRuns")}>
+            <NumberInput
+              className="w-32"
+              minValue={1}
+              maxValue={16}
               value={draft.maxConcurrentRuns}
-              onChange={(n) => setDraft((d) => ({ ...d, maxConcurrentRuns: n }))}
+              onChange={(n) => {
+                if (!Number.isNaN(n)) setDraft((d) => ({ ...d, maxConcurrentRuns: n }));
+              }}
             />
-          )}
-        </Field>
+          </SettingField>
 
-        <SwitchRow
-          label="둘러보기"
-          clipped={clipped.has("browse")}
-          checked={draft.browse}
-          onChange={(browse) => setDraft((d) => ({ ...d, browse }))}
-        />
+          <SwitchRow
+            label="둘러보기"
+            clipped={clipped.has("browse")}
+            checked={draft.browse}
+            onChange={(browse) => setDraft((d) => ({ ...d, browse }))}
+          />
 
-        <Field label="앱 MCP" clipped={clipped.has("appMcp")}>
-          {(id) => (
+          <SettingField label="앱 MCP" clipped={clipped.has("appMcp")}>
             <>
-              <select
-                id={id}
-                className={SELECT}
+              <NativeSelect
                 value={draft.appMcp}
                 onChange={(e) => setDraft((d) => ({ ...d, appMcp: e.target.value as AppMcpMode }))}
               >
@@ -306,28 +293,28 @@ function SettingsBody({
                     {APP_MCP_LABEL[mode]}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               {draft.appMcp === "all" && <p className="text-xs text-ui-danger-text">{APP_MCP_ALL_WARNING}</p>}
             </>
-          )}
-        </Field>
+          </SettingField>
 
-        {RunnerProgram.options.map((program) => (
-          <ProgramFields
-            key={`${program}-${resetKey}`}
-            program={program}
-            value={draft.programs[program]}
-            clipped={clipped}
-            onChange={(patch) => setProgram(program, patch)}
-          />
-        ))}
-      </fieldset>
+          {RunnerProgram.options.map((program) => (
+            <ProgramFields
+              key={`${program}-${resetKey}`}
+              program={program}
+              value={draft.programs[program]}
+              clipped={clipped}
+              onChange={(patch) => setProgram(program, patch)}
+            />
+          ))}
+        </fieldset>
+      </Locked>
 
       {error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-ui-danger-text">
           <p>{error.text}</p>
           {error.conflict && (
-            <Button type="button" size="sm" variant="outline" onClick={() => void reloadNow()}>
+            <Button size="sm" color="neutral" onClick={() => void reloadNow()}>
               다시 불러오기
             </Button>
           )}
@@ -336,14 +323,14 @@ function SettingsBody({
 
       {editable && (
         <div className="flex gap-2">
-          <Button type="submit" size="sm" disabled={!dirty || save.isPending}>
+          <Button size="sm" type="submit" disabled={!dirty || save.isPending}>
             {save.isPending ? "저장하는 중…" : "저장"}
           </Button>
           {dirty && (
             <Button
-              type="button"
               size="sm"
-              variant="ghost"
+              color="neutral"
+              buttonStyle="plain"
               disabled={save.isPending}
               onClick={() => reset(base)}
             >
@@ -353,30 +340,23 @@ function SettingsBody({
         </div>
       )}
 
-      <Dialog
+      <ConfirmDialog
         open={confirmLines !== null}
-        onOpenChange={(open) => !open && !save.isPending && setConfirmLines(null)}
+        onOpenChange={(open) => !open && setConfirmLines(null)}
+        title="설정을 넓힐까요?"
+        description="저장하면 이 러너에서 아래가 열립니다."
+        confirmLabel="넓혀서 저장"
+        pendingLabel="저장하는 중…"
+        pending={save.isPending}
+        destructive
+        onConfirm={send}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>설정을 넓힐까요?</DialogTitle>
-            <DialogDescription>저장하면 이 러너에서 아래가 열립니다.</DialogDescription>
-          </DialogHeader>
-          <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
-            {confirmLines?.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-          <DialogFooter>
-            <Button variant="outline" disabled={save.isPending} onClick={() => setConfirmLines(null)}>
-              취소
-            </Button>
-            <Button variant="destructive" disabled={save.isPending} onClick={send}>
-              {save.isPending ? "저장하는 중…" : "넓혀서 저장"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+          {confirmLines?.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </ConfirmDialog>
     </form>
   );
 }
@@ -493,45 +473,34 @@ function AddRoot({
     <div className="flex flex-col gap-2 rounded-ui border border-dashed p-3">
       <div className="flex flex-wrap items-end gap-2">
         {ceilingRoots && (
-          <div className="flex flex-col gap-1">
-            <Label htmlFor={`${ids}-ceiling`}>천장 루트</Label>
-            <select
-              id={`${ids}-ceiling`}
-              className={SELECT}
-              value={ceilingRootId}
-              onChange={(e) => setCeilingRootId(e.target.value)}
-            >
+          <Field label="천장 루트">
+            <NativeSelect value={ceilingRootId} onChange={(e) => setCeilingRootId(e.target.value)}>
               {ceilingRoots.map((r) => (
                 <option key={r.id} value={r.id}>
                   {r.label}
                 </option>
               ))}
-            </select>
-          </div>
+            </NativeSelect>
+          </Field>
         )}
-        <div className="flex min-w-40 flex-1 flex-col gap-1">
-          <Label htmlFor={`${ids}-path`}>{ceilingRoots ? "상대 경로" : "루트 경로"}</Label>
-          <Input
-            id={`${ids}-path`}
+        <Field label={ceilingRoots ? "상대 경로" : "루트 경로"} className="min-w-40 flex-1">
+          <TextInput
             value={path}
             placeholder={ceilingRoots ? "비우면 천장 루트 그대로" : "~/src 또는 /srv/app"}
             onChange={(e) => setPath(e.target.value)}
           />
-        </div>
-        <div className="flex w-36 flex-col gap-1">
-          <Label htmlFor={`${ids}-label`}>루트 이름</Label>
-          <Input
-            id={`${ids}-label`}
+        </Field>
+        <Field label="루트 이름" className="w-36">
+          <TextInput
             value={label}
             maxLength={64}
             placeholder="폴더 이름"
             onChange={(e) => setLabel(e.target.value)}
           />
-        </div>
+        </Field>
         <Button
-          type="button"
           size="sm"
-          variant="outline"
+          color="neutral"
           disabled={check.isPending || (!ceilingRoots && path.trim() === "")}
           onClick={add}
         >
@@ -545,48 +514,26 @@ function AddRoot({
   );
 }
 
-/** 동시 실행 수 — 지우고 다시 치는 동안의 빈 칸·범위 밖 값은 칸에만 두고, 1~16 일 때만 초안에 넣는다 */
-function RunsInput({ id, value, onChange }: { id: string; value: number; onChange: (n: number) => void }) {
-  const [text, setText] = useState(String(value));
-  return (
-    <Input
-      id={id}
-      type="number"
-      min={1}
-      max={16}
-      className="w-24"
-      value={text}
-      onChange={(e) => {
-        setText(e.target.value);
-        const n = Number(e.target.value);
-        if (e.target.value !== "" && Number.isInteger(n) && n >= 1 && n <= 16) onChange(n);
-      }}
-    />
-  );
-}
-
 function ClippedMark({ on }: { on: boolean }) {
   return on ? <span className="text-xs text-ui-warn-text">{CLIPPED}</span> : null;
 }
 
-function Field({
+/** 고칠 수 없는 사람에게는 칸을 모두 잠근다 — ui 의 부품은 바깥 `<fieldset disabled>` 를 모른다 */
+const Locked = createContext(false);
+
+function SettingField({
   label,
   clipped,
   children,
 }: {
   label: string;
   clipped: boolean;
-  children: (id: string) => ReactNode;
+  children: ReactNode;
 }) {
-  const id = useId();
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <Label htmlFor={id}>{label}</Label>
-        <ClippedMark on={clipped} />
-      </div>
-      {children(id)}
-    </div>
+    <Field label={label} isDisabled={use(Locked)} description={clipped ? <ClippedMark on /> : undefined}>
+      {children}
+    </Field>
   );
 }
 
@@ -601,11 +548,11 @@ function SwitchRow({
   checked: boolean;
   onChange: (checked: boolean) => void;
 }) {
-  const id = useId();
   return (
     <div className="flex items-center gap-2">
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
-      <Label htmlFor={id}>{label}</Label>
+      <Switch isSelected={checked} isDisabled={use(Locked)} onChange={onChange}>
+        {label}
+      </Switch>
       <ClippedMark on={clipped} />
     </div>
   );
@@ -628,7 +575,6 @@ function ProgramFields({
   const on = value?.enabled === true;
   const [disallowed, setDisallowed] = useState((value?.disallowedTools ?? []).join(", "));
   const [allowed, setAllowed] = useState((value?.allowedToolsCeiling ?? []).join(", "));
-  const ceilingId = useId();
   return (
     <fieldset aria-label={name} className="flex min-w-0 flex-col gap-2 rounded-ui border p-3">
       <SwitchRow
@@ -639,60 +585,51 @@ function ProgramFields({
       />
       {on && value && (
         <>
-          <Field label={`${name} 권한 상한`} clipped={clipped.has(key("maxPermissionMode"))}>
-            {(id) => (
-              <select
-                id={id}
-                className={SELECT}
-                value={value.maxPermissionMode}
-                onChange={(e) => onChange({ maxPermissionMode: e.target.value as RunnerPermissionMode })}
-              >
-                {RUNNER_PERMISSION_MODES.map((mode) => (
-                  <option key={mode} value={mode}>
-                    {PERMISSION_MODE_LABEL[mode]}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <Field label={`${name} 금지 도구`} clipped={clipped.has(key("disallowedTools"))}>
-            {(id) => (
-              <Input
-                id={id}
-                value={disallowed}
-                placeholder="쉼표로 가름 — 예: Bash, WebFetch"
-                onChange={(e) => {
-                  setDisallowed(e.target.value);
-                  onChange({ disallowedTools: parseTools(e.target.value) });
-                }}
-              />
-            )}
-          </Field>
+          <SettingField label={`${name} 권한 상한`} clipped={clipped.has(key("maxPermissionMode"))}>
+            <NativeSelect
+              value={value.maxPermissionMode}
+              onChange={(e) => onChange({ maxPermissionMode: e.target.value as RunnerPermissionMode })}
+            >
+              {RUNNER_PERMISSION_MODES.map((mode) => (
+                <option key={mode} value={mode}>
+                  {PERMISSION_MODE_LABEL[mode]}
+                </option>
+              ))}
+            </NativeSelect>
+          </SettingField>
+          <SettingField label={`${name} 금지 도구`} clipped={clipped.has(key("disallowedTools"))}>
+            <TextInput
+              value={disallowed}
+              placeholder="쉼표로 가름 — 예: Bash, WebFetch"
+              onChange={(e) => {
+                setDisallowed(e.target.value);
+                onChange({ disallowedTools: parseTools(e.target.value) });
+              }}
+            />
+          </SettingField>
           <div className="flex items-center gap-2">
             <Checkbox
-              id={ceilingId}
-              checked={value.allowedToolsCeiling !== null}
-              onCheckedChange={(checked) =>
+              isDisabled={use(Locked)}
+              isSelected={value.allowedToolsCeiling !== null}
+              onChange={(checked) =>
                 onChange({ allowedToolsCeiling: checked === true ? parseTools(allowed) : null })
               }
-            />
-            <Label htmlFor={ceilingId}>{name} 허용 도구 상한 두기</Label>
+            >
+              {name} 허용 도구 상한 두기
+            </Checkbox>
             <ClippedMark on={clipped.has(key("allowedToolsCeiling"))} />
           </div>
           {value.allowedToolsCeiling !== null && (
-            <Field label={`${name} 허용 도구 상한`} clipped={false}>
-              {(id) => (
-                <Input
-                  id={id}
-                  value={allowed}
-                  placeholder="쉼표로 가름 — 비우면 도구를 쓰지 않음"
-                  onChange={(e) => {
-                    setAllowed(e.target.value);
-                    onChange({ allowedToolsCeiling: parseTools(e.target.value) });
-                  }}
-                />
-              )}
-            </Field>
+            <SettingField label={`${name} 허용 도구 상한`} clipped={false}>
+              <TextInput
+                value={allowed}
+                placeholder="쉼표로 가름 — 비우면 도구를 쓰지 않음"
+                onChange={(e) => {
+                  setAllowed(e.target.value);
+                  onChange({ allowedToolsCeiling: parseTools(e.target.value) });
+                }}
+              />
+            </SettingField>
           )}
           <SwitchRow
             label={`${name} 작업 디렉터리 밖 접근 허용`}

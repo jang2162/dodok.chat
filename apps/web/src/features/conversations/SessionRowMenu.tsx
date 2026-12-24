@@ -1,17 +1,10 @@
+import { IconButton, MenuSection, MenuSeparator } from "@develma/ui";
 import { type Conversation, SESSION_LAYOUT_LIMITS, type SessionLayout } from "@dodok/shared";
 import { MoreHorizontalIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { GroupNameDialog } from "@/features/grouping/GroupHeader";
 import { addGroup } from "@/features/grouping/groups";
-import { Button } from "@/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
+import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import { canPlace, groupOf, moveToGroup, pinSession, removeFromGroup, unpinSession } from "./sessionLayout";
 import { useSessionLayout, useUpdateSessionLayout } from "./sessionLayoutQueries";
 
@@ -56,55 +49,52 @@ export function SessionRowMenu({
   const locked = !canPlace(layout, id);
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
+      <AppMenu
+        trigger={
+          <IconButton
+            label={`${title} 메뉴`}
+            size="sm"
+            icon={<MoreHorizontalIcon />}
             ref={trigger}
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`${title} 메뉴`}
-            className="absolute top-1/2 right-1 -translate-y-1/2 text-ui-muted opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 data-[state=open]:opacity-100 pointer-coarse:static pointer-coarse:size-11 pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
-          >
-            <MoreHorizontalIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="max-w-64 pointer-coarse:**:[[role=menuitem]]:min-h-11">
-          {layout.pinned.includes(id) ? (
-            <DropdownMenuItem onSelect={() => change((l) => unpinSession(l, id))}>고정 풀기</DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem disabled={locked} onSelect={() => change((l) => pinSession(l, id))}>
-              상단에 고정
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>그룹으로 옮기기</DropdownMenuLabel>
+            className="absolute top-1/2 right-1 -translate-y-1/2 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:static pointer-coarse:size-11 pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
+          />
+        }
+        className="max-w-64 pointer-coarse:**:[[role=menuitem]]:min-h-11"
+      >
+        {layout.pinned.includes(id) ? (
+          <AppMenuItem onSelect={() => change((l) => unpinSession(l, id))}>고정 풀기</AppMenuItem>
+        ) : (
+          <AppMenuItem isDisabled={locked} onSelect={() => change((l) => pinSession(l, id))}>
+            상단에 고정
+          </AppMenuItem>
+        )}
+        <MenuSeparator />
+        <MenuSection label="그룹으로 옮기기">
           {layout.groups
             .filter((g) => g.id !== current)
             .map((g) => (
-              <DropdownMenuItem
+              <AppMenuItem
                 key={g.id}
-                disabled={locked}
+                isDisabled={locked}
                 onSelect={() => change((l) => moveToGroup(l, id, g.id))}
               >
                 <span className="truncate">{g.name}</span>
-              </DropdownMenuItem>
+              </AppMenuItem>
             ))}
-          <DropdownMenuItem
-            disabled={locked || layout.groups.length >= SESSION_LAYOUT_LIMITS.groups}
+          <AppMenuItem
+            isDisabled={locked || layout.groups.length >= SESSION_LAYOUT_LIMITS.groups}
             onSelect={() => setCreating(true)}
           >
             새 그룹…
-          </DropdownMenuItem>
-          {current !== undefined && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => change((l) => removeFromGroup(l, id))}>
-                그룹에서 빼기
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </AppMenuItem>
+        </MenuSection>
+        {current !== undefined && (
+          <>
+            <MenuSeparator />
+            <AppMenuItem onSelect={() => change((l) => removeFromGroup(l, id))}>그룹에서 빼기</AppMenuItem>
+          </>
+        )}
+      </AppMenu>
       <GroupNameDialog
         open={creating}
         onOpenChange={setCreating}

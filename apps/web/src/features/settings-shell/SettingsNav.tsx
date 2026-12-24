@@ -1,12 +1,13 @@
+import { Icon } from "@develma/ui";
 import { Link } from "@tanstack/react-router";
 import { useRole } from "@/api/queries";
 import { cn } from "@/lib/utils";
 import { useMarkSettingsFocus } from "./focus";
 import { OpsBadge } from "./OpsBadge";
+import { NAV_ROW } from "@/ui/selected";
 import { SETTINGS_TABS } from "./tabs";
 
-const TAB_LINK =
-  "flex items-center gap-2 rounded-ui px-2 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus aria-[current=page]:bg-ui-hover aria-[current=page]:font-medium aria-[current=page]:text-ui-fg";
+const TAB_LINK = `flex items-center gap-2 px-2 text-sm ${NAV_ROW}`;
 
 /**
  * 설정 탭 목록 — 넓은 화면은 레이아웃 왼쪽 칸, 좁은 화면은 `/settings` 페이지 자체(`large` — 손가락으로 누르는 줄 높이).

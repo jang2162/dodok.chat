@@ -11,7 +11,7 @@ import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
 import { createAppRouter } from "@/app/router";
-import { TooltipProvider } from "@/ui/tooltip";
+import { AppUI } from "@/ui/AppUI";
 import { shellGet } from "./shellApi";
 
 /** 「러너」 탭·러너 에이전트 만들기 시험의 가짜 서버 조각 — 러너·프로젝트·둘러보기 REST(러너 일반화 태스크 4 보고 1절의 꼴) */
@@ -214,9 +214,9 @@ export function renderRunnersPage(
   const router = createAppRouter(qc, createMemoryHistory({ initialEntries: [path] }));
   render(
     <QueryClientProvider client={qc}>
-      <TooltipProvider>
+      <AppUI router={router}>
         <RouterProvider router={router} />
-      </TooltipProvider>
+      </AppUI>
     </QueryClientProvider>,
   );
   return Object.assign(qc, { router });

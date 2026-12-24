@@ -1,5 +1,5 @@
 import { fireEvent, render } from "@testing-library/react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, expect, it, vi } from "vitest";
 import { usePreventFileDrop } from "./fileDrop";
 

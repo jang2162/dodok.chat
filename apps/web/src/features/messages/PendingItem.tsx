@@ -1,10 +1,10 @@
+import { Button } from "@develma/ui";
 import { LoaderCircleIcon } from "lucide-react";
 import { CHANNEL_ARCHIVED_TEXT, CONVERSATION_CLOSED_TEXT, SEND_FORBIDDEN_TEXT } from "@/api/formErrors";
 import { useMe } from "@/api/queries";
 import { AttachmentGrid } from "@/features/attachments/AttachmentGrid";
 import { useConversationClosed } from "@/features/conversations/closed";
 import { DM_READ_ONLY_TEXT } from "@/features/dms/queries";
-import { Button } from "@/ui/button";
 import { AuthorAvatar, AuthorLine } from "./MessageItem";
 import { MessageBody } from "./MessageBody";
 import { usePendingActions } from "./pendingActions";
@@ -67,11 +67,16 @@ export function PendingItem({ pending }: { pending: PendingMessage }) {
         {failed && actions && (
           <div className="mt-1 flex gap-2">
             {!final && (
-              <Button size="xs" variant="outline" onClick={() => actions.retry(pending.clientMsgId)}>
+              <Button size="sm" color="neutral" onClick={() => actions.retry(pending.clientMsgId)}>
                 다시 보내기
               </Button>
             )}
-            <Button size="xs" variant="ghost" onClick={() => actions.discard(pending.clientMsgId)}>
+            <Button
+              size="sm"
+              color="neutral"
+              buttonStyle="plain"
+              onClick={() => actions.discard(pending.clientMsgId)}
+            >
               삭제
             </Button>
           </div>

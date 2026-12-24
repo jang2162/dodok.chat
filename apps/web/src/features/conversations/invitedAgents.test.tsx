@@ -1,5 +1,5 @@
 import type { Agent, ChannelMember, Conversation, InvitedAgent } from "@dodok/shared";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
@@ -247,6 +247,7 @@ describe("세션 머리 — 초대한 에이전트", () => {
     expect(await openParticipants(/@guest/)).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
     const remove = within(chips).getByRole("button", { name: "@guest 초대 빼기" });
+    fireEvent.pointerMove(document.body);
     await userEvent.hover(remove);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("@guest 초대 빼기");
     await userEvent.click(remove);

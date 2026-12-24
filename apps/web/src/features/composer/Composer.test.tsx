@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/core";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { useWireStatus } from "@/realtime/wire";
 import { stubEditorDom } from "../../../test/domStubs";
@@ -326,6 +326,7 @@ describe("링크한 메시지 미리보기 카드(메시지 링크 스펙)", () 
     await waitFor(() => expect(cards()).toHaveLength(1));
     expect(cards()[0]).toHaveAccessibleName(/주인: 스키마 변경안 정리했습니다/);
     expect(cards()[0]).toHaveTextContent("# dodok-dev · 스레드 UI 개선");
+    fireEvent.pointerMove(document.body);
     await userEvent.hover(screen.getByRole("button", { name: "인용 미리보기 닫기" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("인용 미리보기 닫기");
     await userEvent.click(screen.getByRole("button", { name: "인용 미리보기 닫기" }));
@@ -473,7 +474,7 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
     stubMedia(true);
     renderFold();
     await userEvent.click(button("@coder 설정"));
-    expect(await screen.findByRole("dialog")).toHaveAttribute("data-slot", "sheet-content");
+    expect(await screen.findByRole("dialog")).toHaveAttribute("role", "dialog");
     expect(folded()).toBe(true);
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -809,7 +809,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
       await userEvent.type(within(dialog).getByRole("textbox", { name: "핸들" }), "rev");
       await userEvent.click(mcpBox(dialog));
       await userEvent.paste('{"mcpServers": {"dodok": {"type":"http","url":"https://x.example/"}}}');
-      expect(within(dialog).getByRole("alert")).toHaveTextContent("dodok");
+      expect(mcpBox(dialog)).toHaveAccessibleDescription(/dodok/);
       expect(within(dialog).getByRole("button", { name: "만들기" })).toBeDisabled();
     });
 
@@ -944,8 +944,8 @@ describe("에이전트 상세의 카드(연결 재설계 스펙 목표 3)", () =
     const header = within(await agentDetail()).getByRole("banner");
     const sw = within(header).getByRole("switch", { name: "에이전트 켜짐" });
     expect(sw).not.toBeChecked();
-    expect(sw.parentElement).toHaveTextContent("꺼짐");
+    expect(sw.closest("label")).toHaveTextContent("꺼짐");
     await userEvent.click(sw);
-    await waitFor(() => expect(sw.parentElement).toHaveTextContent("켜짐"));
+    await waitFor(() => expect(sw.closest("label")).toHaveTextContent("켜짐"));
   });
 });

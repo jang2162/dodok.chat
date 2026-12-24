@@ -7,7 +7,7 @@ import { isSearchShortcut, OpenSearchContext, otherModalOpen } from "@/features/
 import { SearchDialog } from "@/features/search/SearchDialog";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
-import { Sheet, SheetContent, SheetTitle } from "@/ui/sheet";
+import { Sheet } from "@/ui/sheet";
 import { Banners } from "./Banners";
 import { ResizeHandle } from "./ResizeHandle";
 import { Sidebar } from "./Sidebar";
@@ -111,22 +111,20 @@ export function AppShell() {
           <SidebarSheetOpenContext.Provider value={narrow && sheetOpen}>
             <div data-testid="app-shell" className="flex h-dvh bg-ui-bg text-ui-fg">
               {narrow ? (
-                <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-                  <SheetContent
-                    side="left"
-                    className="w-[260px] gap-0 p-0"
-                    aria-describedby={undefined}
-                    onCloseAutoFocus={(e) => {
-                      e.preventDefault();
-                      // 링크로 닫혔으면 이동은 아직 끝나지 않았다 — 지금 버튼에 초점을 주고, 화면이 바뀌어 그 버튼이
-                      // 사라지면(초점을 잃으면) 새 화면의 버튼이 이어받게 표시해 둔다
-                      pendingFocus.current = true;
-                      triggerRef.current?.focus();
-                    }}
-                  >
-                    <SheetTitle className="sr-only">채널 목록</SheetTitle>
-                    <Sidebar onNavigate={closeSidebar} />
-                  </SheetContent>
+                <Sheet
+                  open={sheetOpen}
+                  onOpenChange={setSheetOpen}
+                  side="left"
+                  title="채널 목록"
+                  className="w-[260px]"
+                  onClosed={() => {
+                    // 링크로 닫혔으면 이동은 아직 끝나지 않았다 — 지금 버튼에 초점을 주고, 화면이 바뀌어 그 버튼이
+                    // 사라지면(초점을 잃으면) 새 화면의 버튼이 이어받게 표시해 둔다
+                    pendingFocus.current = true;
+                    triggerRef.current?.focus();
+                  }}
+                >
+                  <Sidebar onNavigate={closeSidebar} />
                 </Sheet>
               ) : (
                 <aside

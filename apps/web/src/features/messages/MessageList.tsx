@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import type { Approval, Message } from "@dodok/shared";
 import {
   defaultRangeExtractor,
@@ -35,10 +36,10 @@ import { BubbleOrigin } from "@/features/runs/BubbleOrigin";
 import { planBubbles } from "@/features/runs/bubblePhase";
 import { type RunRoot, selectChannelRuns, useRunStore } from "@/features/runs/runStore";
 import type { BubbleSlots } from "@/features/runs/StreamingBubble";
+import { PARKED_ATTR } from "@/ui/parkFocus";
 import { SEARCH_DIALOG_ATTR } from "@/features/search/openSearch";
 import { threadQuery } from "@/features/threads/queries";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { type Bundle, type BundleRun, bundleIndex, bundlesUnder, computeBundles, laneKey } from "./bundles";
 import { useBundleExpansion } from "./bundleExpansion";
 import { groupRows, type Row } from "./groupRows";
@@ -106,7 +107,12 @@ export type MessageListProps = {
  */
 function focusIsFree(doc: Document, list: HTMLElement): boolean {
   const active = doc.activeElement;
-  if (active === null || active === doc.body || active.closest(`[${SEARCH_DIALOG_ATTR}]`)) return true;
+  if (
+    active === null ||
+    active === doc.body ||
+    active.matches(`[${PARKED_ATTR}], [role="dialog"]:has([${SEARCH_DIALOG_ATTR}]) *`)
+  )
+    return true;
   if (
     active.matches(
       'input, textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])',
@@ -125,7 +131,10 @@ function inRowWindow(list: HTMLElement | null, last: Element | null): boolean {
   const active = last.ownerDocument.activeElement;
   const win = last.closest('[role="dialog"], [role="alertdialog"]');
   if (!win) return false;
-  return win.contains(active) || (active === last.ownerDocument.body && win.matches('[data-state="open"]'));
+  return (
+    win.contains(active) ||
+    (active === last.ownerDocument.body && win.isConnected && !win.closest("[data-exiting]"))
+  );
 }
 
 /** 세션 메시지 목록(스펙 5.5)·스레드 패널의 목록. 스크롤 위치·「새 메시지」 칩은 세션·스레드마다 새로 시작한다 */
@@ -1095,12 +1104,7 @@ function ChannelMessages({
           <div
             className={cn("absolute inset-x-0 z-10 flex justify-center", older.loading ? "top-11" : "top-2")}
           >
-            <Button
-              size="sm"
-              variant="secondary"
-              className="rounded-full shadow-md"
-              onClick={() => void toFirstUnread()}
-            >
+            <Button size="sm" color="neutral" onClick={() => void toFirstUnread()}>
               안 읽은 메시지가 더 있어요 · 처음 안 읽은 곳으로
             </Button>
           </div>
@@ -1173,22 +1177,18 @@ function ChannelMessages({
           className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
         >
           {hasNewer ? (
-            <Button
-              size="sm"
-              className="pointer-events-auto rounded-full shadow-md"
-              onClick={() => void toLatest()}
-            >
+            <Button size="sm" className="pointer-events-auto" onClick={() => void toLatest()}>
               최신 메시지로
               <ArrowDownIcon aria-hidden />
             </Button>
           ) : arrival ? (
-            <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toArrival}>
+            <Button size="sm" className="pointer-events-auto" onClick={toArrival}>
               @{arrivalHandle} 답 도착 — 보기
               {arrival.below ? <ArrowDownIcon aria-hidden /> : <ArrowUpIcon aria-hidden />}
             </Button>
           ) : (
             unseen > 0 && (
-              <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={toEnd}>
+              <Button size="sm" className="pointer-events-auto" onClick={toEnd}>
                 새 메시지 {unseen}개
                 <ArrowDownIcon aria-hidden />
               </Button>

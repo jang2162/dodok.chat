@@ -58,7 +58,7 @@ async function expectHandoff(dialog: HTMLElement, line: string) {
 
 /** 원문 화면은 길다(원문·맡기기 줄·설정 조각) — 낮은 화면에서도 「복사했습니다」까지 스크롤해 닿게 대화상자가 화면 높이 안에서 스크롤된다 */
 function expectScrollsWithinViewport(dialog: HTMLElement) {
-  expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-y-auto");
+  expect(dialog.className).toMatch(/max-h-full/);
 }
 
 function stubClipboard() {

@@ -1,10 +1,10 @@
+import { Button } from "@develma/ui";
 import type { RunnerSummary } from "@dodok/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { RotateCwIcon } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { ApiRequestError, api } from "@/api/http";
 import { qk } from "@/api/queries";
-import { Button } from "@/ui/button";
 
 // 러너 다시 시작(러너 다시 시작 스펙 4.4) — 러너 상세 머리 아래. 확인 없이 보낸다(되돌릴 수 없는 일이 아니다). 서버는 러너가 설정을 검사하고
 // 새 프로세스로 다시 붙을 때까지(길면 1분 남짓) 답하지 않는다 — 그동안 「다시 시작하는 중…」, 성공이면 토스트, 실패면 받은 글을 그 자리에
@@ -37,9 +37,8 @@ export function RunnerRestart({ runner }: { runner: RunnerSummary }) {
     <div aria-label="러너 다시 시작" role="group" className="flex flex-col gap-1.5 text-sm">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Button
-          type="button"
           size="sm"
-          variant="outline"
+          color="neutral"
           disabled={!runner.connected || runner.restart !== "on" || start.isPending}
           onClick={() => start.mutate()}
         >

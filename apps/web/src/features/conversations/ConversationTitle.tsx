@@ -1,3 +1,5 @@
+import { Button as AriaButton } from "react-aria-components";
+import { Button, IconButton, TextInput } from "@develma/ui";
 import { type Conversation, ConversationTitle as TitleSchema } from "@dodok/shared";
 import { CircleSlashIcon } from "lucide-react";
 import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
@@ -5,14 +7,13 @@ import { formError } from "@/api/formErrors";
 import { useChannelArchived } from "@/features/channels/archived";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
+import { Field } from "@/ui/field";
+
 import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
 import { openSubsessionsOf, usePatchConversation } from "./mutations";
 import { useConversationPermissions } from "./permissions";
 import { useConversationView } from "./queries";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 새 세션 창의 머리 — 첫 보내기가 세션을 만들기 전이다(채널 세션 스펙 결정 7) */
 export const NEW_SESSION_TITLE = "새 세션";
@@ -88,48 +89,42 @@ function RenameDialog({ conversation }: { conversation: Conversation }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={change}>
-      <DialogTrigger asChild>
-        <button
-          type="button"
+    <AppDialog
+      open={open}
+      onOpenChange={change}
+      trigger={
+        <AriaButton
+          render={(props) => <button {...props} title="세션 이름 바꾸기" />}
           data-testid="conversation-title"
-          title="세션 이름 바꾸기"
           className="min-w-0 truncate rounded-ui-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
         >
           {conversation.title}
-        </button>
-      </DialogTrigger>
-      <DialogContent aria-describedby={undefined}>
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>세션 이름 바꾸기</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-1.5">
-            <Input
-              aria-label="세션 제목"
-              value={draft}
-              maxLength={80}
-              autoFocus
-              aria-invalid={error !== undefined || undefined}
-              aria-describedby={error ? `${id}-error` : undefined}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setError(undefined);
-              }}
-            />
-            <FieldError id={`${id}-error`}>{error}</FieldError>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={patch.isPending} onClick={() => change(false)}>
-              취소
-            </Button>
-            <Button type="submit" disabled={patch.isPending}>
-              {patch.isPending ? "저장하는 중…" : "저장"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </AriaButton>
+      }
+      title="세션 이름 바꾸기"
+    >
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <Field label="세션 제목" errorMessage={error} isInvalid={error !== undefined}>
+          <TextInput
+            value={draft}
+            maxLength={80}
+            autoFocus
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setError(undefined);
+            }}
+          />
+        </Field>
+        <DialogActions>
+          <Button color="neutral" disabled={patch.isPending} onClick={() => change(false)}>
+            취소
+          </Button>
+          <Button type="submit" disabled={patch.isPending}>
+            {patch.isPending ? "저장하는 중…" : "저장"}
+          </Button>
+        </DialogActions>
+      </form>
+    </AppDialog>
   );
 }
 
@@ -149,16 +144,13 @@ export function CloseConversationButton({
   if (!useCanCloseConversation(channelId, conversationId)) return null;
   return (
     <>
-      <Button
+      <IconButton
+        label="세션 닫기"
+        size="sm"
+        icon={<CircleSlashIcon />}
         ref={opener}
-        variant="ghost"
-        size="icon-sm"
-        aria-label="세션 닫기"
-        title="세션 닫기"
         onClick={() => setOpen(true)}
-      >
-        <CircleSlashIcon />
-      </Button>
+      />
       <CloseConversationDialog
         conversationId={conversationId}
         open={open}

@@ -1,3 +1,4 @@
+import { Alert, Button, IconButton } from "@develma/ui";
 import { type Agent, MAX_INVITED_AGENTS } from "@dodok/shared";
 import { UserPlusIcon } from "lucide-react";
 import { type RefObject, useState } from "react";
@@ -6,10 +7,8 @@ import { formError } from "@/api/formErrors";
 import { useAgents, useMembers, usePeople, useRole } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
 import { canOpenDm } from "@/features/dms/queries";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { FieldError } from "@/ui/field-error";
 import { useInviteAgent, useNewSessionInvites, useSessionInvites } from "./invitedAgents";
+import { AppDialog } from "@/ui/app-dialog";
 
 /** 고를 줄의 연결 이름 — OpenClaw 는 Gateway, 러너는 러너 토큰 이름. 모르면 없다 */
 function connectionName(agent: Agent): string | undefined {
@@ -102,37 +101,26 @@ export function InviteAgentDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setError(undefined);
-      }}
-    >
+    <>
       {trigger && (
-        <DialogTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="에이전트 초대"
-            title="에이전트 초대"
-            disabled={full}
-          >
-            <UserPlusIcon />
-          </Button>
-        </DialogTrigger>
+        <IconButton
+          label="에이전트 초대"
+          size="sm"
+          icon={<UserPlusIcon />}
+          disabled={full}
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+        />
       )}
-      <DialogContent
-        onCloseAutoFocus={(e) => {
-          const el = returnFocus?.current;
-          if (!el?.isConnected) return;
-          e.preventDefault();
-          el.focus();
+      <AppDialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setError(undefined);
         }}
+        title="에이전트 초대"
+        returnFocus={returnFocus}
       >
-        <DialogHeader>
-          <DialogTitle>에이전트 초대</DialogTitle>
-        </DialogHeader>
         {agents.data === undefined || members.data === undefined || (dmOnly && people.data === undefined) ? (
           <p role="status" className="text-sm text-ui-muted">
             불러오는 중…
@@ -146,8 +134,9 @@ export function InviteAgentDialog({
               return (
                 <li key={agent.id}>
                   <Button
-                    variant="ghost"
-                    className="h-auto w-full justify-start gap-2 px-2 py-1.5 text-left"
+                    color="neutral"
+                    buttonStyle="plain"
+                    className="w-full justify-start text-left"
                     disabled={invite.isPending}
                     onClick={() => pick(agent)}
                   >
@@ -160,10 +149,12 @@ export function InviteAgentDialog({
             })}
           </ul>
         )}
-        <FieldError role="alert" className="text-sm">
-          {error}
-        </FieldError>
-      </DialogContent>
-    </Dialog>
+        {error !== undefined && (
+          <Alert color="danger" live="assertive" className="mt-3">
+            {error}
+          </Alert>
+        )}
+      </AppDialog>
+    </>
   );
 }

@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import type { SubsessionState } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, CornerLeftUpIcon } from "lucide-react";
@@ -6,7 +7,6 @@ import { previewOf } from "@/features/messages/bundles";
 import { MessageBody } from "@/features/messages/MessageBody";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { CloseSubsessionDialog } from "./CloseSubsessionDialog";
 import { useCanCloseConversation } from "./ConversationTitle";
 import { useConversationView } from "./queries";
@@ -83,8 +83,9 @@ export function SubsessionHeader({
         </Link>
         <SubsessionStateDot state={sub.state} label />
         <Button
-          variant="ghost"
-          size="xs"
+          size="sm"
+          color="neutral"
+          buttonStyle="plain"
           aria-expanded={brief}
           aria-controls={briefId}
           onClick={() => setBrief((v) => !v)}
@@ -94,7 +95,7 @@ export function SubsessionHeader({
         </Button>
         <span className="flex-1" />
         {canClose && (
-          <Button ref={opener} variant="outline" size="xs" onClick={() => setClosing(true)}>
+          <Button size="sm" color="neutral" ref={opener} onClick={() => setClosing(true)}>
             닫기
           </Button>
         )}

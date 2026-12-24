@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { type Agent, type ConnectionsResponse, type GatewaySetup, roleAtLeast } from "@dodok/shared";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { PencilIcon, PowerIcon, ServerIcon, Trash2Icon } from "lucide-react";
@@ -19,7 +20,6 @@ import {
   useUpdateGateway,
 } from "@/features/setup/mutations";
 import { useSetupStatus } from "@/features/setup/queries";
-import { Button } from "@/ui/button";
 import { AgentLinks } from "./ConnectionTreeList";
 import { useConnections } from "./context";
 import { DetailCard, OverflowMenu } from "./DetailCard";
@@ -78,7 +78,7 @@ function ManagedGateway({ id, entry }: { id: string; entry: ListedGateway | unde
           <GatewayForm
             gateway={gateway}
             trigger={
-              <Button type="button" size="sm" variant="outline">
+              <Button size="sm" color="neutral">
                 <PencilIcon />
                 이름·주소 수정
               </Button>
@@ -145,7 +145,6 @@ function Approval({ gateway }: { gateway: GatewaySetup }) {
       )}
       <div>
         <Button
-          type="button"
           size="sm"
           aria-label={`${gateway.name} 승인`}
           disabled={approve.isPending}

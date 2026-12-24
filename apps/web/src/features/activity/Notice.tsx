@@ -1,5 +1,5 @@
+import { Button } from "@develma/ui";
 import type { ReactNode } from "react";
-import { Button } from "@/ui/button";
 
 /**
  * 패널 안 상태 문구(설계 6장). 조회 실패는 **패널 안에서만** 알린다 — 쿼리가 `meta.silent` 라
@@ -18,7 +18,7 @@ export function Notice({
     <div role="status" className="flex flex-col items-start gap-2 p-4 text-sm text-ui-muted">
       <p>{children}</p>
       {onRetry && (
-        <Button variant="outline" size="sm" disabled={retrying} onClick={onRetry}>
+        <Button size="sm" color="neutral" disabled={retrying} onClick={onRetry}>
           다시 시도
         </Button>
       )}

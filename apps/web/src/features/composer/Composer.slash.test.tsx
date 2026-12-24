@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { useRunStore } from "@/features/runs/runStore";
 import { useWireStatus } from "@/realtime/wire";

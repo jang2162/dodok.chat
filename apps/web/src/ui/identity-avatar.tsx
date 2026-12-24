@@ -1,7 +1,6 @@
-import type { ComponentProps, CSSProperties } from "react";
+import { type ComponentProps, type CSSProperties, useState } from "react";
 import { cn } from "@/lib/utils";
 import { agentColorIndex, agentColorVar } from "@/theme/agentColor";
-import { Avatar, AvatarFallback, AvatarImage } from "@/ui/avatar";
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -23,6 +22,9 @@ export function personHue(id: string): number {
   return PERSON_HUE[agentColorIndex(id)] as number;
 }
 
+/** 이미 받은 사진 — 목록이 줄을 새로 그릴 때 이니셜이 비치지 않게 */
+const SEEN = new Set<string>();
+
 const ROOT_SIZE = { 24: "size-6", 32: "size-8", 36: "size-9", 64: "size-16" } as const;
 const INITIAL_SIZE = { 24: "text-xs", 32: "text-sm", 36: "text-[15px]", 64: "text-xl" } as const;
 
@@ -40,7 +42,7 @@ export function IdentityAvatar({
   size,
   className,
   ...rest
-}: Omit<ComponentProps<typeof Avatar>, "size" | "children" | "style" | "id"> & {
+}: Omit<ComponentProps<"span">, "children" | "style" | "id"> & {
   kind: "person" | "agent";
   id: string;
   name: string;
@@ -68,18 +70,51 @@ export function IdentityAvatar({
       color: `oklch(var(--person-ink-l) var(--person-ink-c) ${hue})`,
     };
   }
+  // 못 받은 사진은 그 주소만 버린다 — 주소가 바뀌면 다시 받는다. 받는 사이에도 아래의 이니셜이 보인다
+  const [failed, setFailed] = useState<string>();
+  const [loaded, setLoaded] = useState(() => (avatarUrl && SEEN.has(avatarUrl) ? avatarUrl : undefined));
+  const photo = avatarUrl && avatarUrl !== failed ? avatarUrl : undefined;
   return (
-    <Avatar
+    <span
       {...rest}
+      data-slot="avatar"
       data-kind={kind}
-      size={size === 24 ? "sm" : "default"}
-      className={cn(ROOT_SIZE[size], kind === "agent" && "border-2", className)}
+      className={cn(
+        "relative flex shrink-0 overflow-hidden rounded-full select-none",
+        ROOT_SIZE[size],
+        kind === "agent" && "border-2",
+        className,
+      )}
       style={rootStyle}
     >
-      {avatarUrl && <AvatarImage src={avatarUrl} alt={imageAlt} />}
-      <AvatarFallback className={cn("font-medium", INITIAL_SIZE[size])} style={fillStyle}>
-        {initialOf(name)}
-      </AvatarFallback>
-    </Avatar>
+      {!(photo && loaded === photo) && (
+        <span
+          data-slot="avatar-fallback"
+          className={cn(
+            "flex size-full items-center justify-center rounded-full font-medium",
+            INITIAL_SIZE[size],
+          )}
+          style={fillStyle}
+        >
+          {initialOf(name)}
+        </span>
+      )}
+      {photo && (
+        <img
+          data-slot="avatar-image"
+          src={photo}
+          alt={imageAlt}
+          className={cn(
+            "aspect-square size-full object-cover",
+            loaded !== photo && "absolute inset-0 opacity-0",
+          )}
+          onLoad={() => {
+            SEEN.add(photo);
+            setLoaded(photo);
+          }}
+          onError={() => setFailed(photo)}
+        />
+      )}
+    </span>
   );
 }

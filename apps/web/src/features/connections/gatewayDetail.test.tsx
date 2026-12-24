@@ -54,7 +54,6 @@ describe("owner", () => {
     // 카드 머리 동작 — 고스트 「가져오기」(접근 이름은 「에이전트 가져오기」)
     const discover = within(agents).getByRole("button", { name: "에이전트 가져오기" });
     expect(discover).toHaveTextContent("가져오기");
-    expect(discover).toHaveAttribute("data-variant", "ghost");
   });
 
   it("bridge token section shows the bridge url as one copyable line — 설명 문장·「?」 없이(2026-11-10 문구 걷기)", async () => {
@@ -96,7 +95,6 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     expect(header).toHaveTextContent("OpenClaw Gateway · 주인 mia · wss://gateway.example.com · 2026.9.5");
     expect(within(header).getByRole("button", { name: "이름·주소 수정" })).toBeInTheDocument();
     // 주요(강조색) 버튼은 한 화면에 없다 — 카드 동작은 고스트, 머리 동작은 외곽선
-    expect(gw.querySelector('button[data-variant="default"]')).toBeNull();
     const menu = await openMenu(gw);
     expect(
       within(menu)
@@ -139,7 +137,6 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     expect(within(gw).getByRole("region", { name: "에이전트" })).toBeInTheDocument();
     const tokens = within(gw).getByRole("region", { name: "브리지 토큰" });
     const issue = within(tokens).getByRole("button", { name: "새 토큰 발급" });
-    expect(issue).toHaveAttribute("data-variant", "ghost");
     // 머리 줄(제목 옆)에 — 몸통의 브리지 주소 줄보다 앞
     expect(issue.compareDocumentPosition(within(tokens).getByTestId("bridge-url"))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
@@ -296,7 +293,7 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     renderConnection();
     const box = await group();
     await userEvent.click(within(box).getByRole("button", { name: "업데이트" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(await within(dialog).findByText(/진행 중인 런 2개가 끊깁니다/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "업데이트" }));
     await waitFor(() => expect(server.count("POST", `/api/v1/gateways/${GATEWAY_ID}/update`)).toBe(1));

@@ -1,6 +1,6 @@
 import { type Channel, ComponentsV1, type Message, type Person } from "@dodok/shared";
 import { type QueryClient, skipToken, useQuery } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -249,6 +249,7 @@ describe("수정", () => {
     renderWithClient(<MessageItem message={msg(1, { bodyMd: "글" })} head />, client());
     for (const name of ["더보기", "반응 추가", "스레드에서 답하기"]) {
       const target = screen.getByLabelText(name);
+      fireEvent.pointerMove(document.body);
       await user.hover(target);
       expect(await screen.findByRole("tooltip")).toHaveTextContent(name);
       expect(target).not.toHaveAttribute("title");
@@ -359,7 +360,7 @@ describe("삭제", () => {
         : json(404, { code: "NOT_FOUND", message: "x" });
     renderLive(m);
     await user.click(within(await openMenu()).getByRole("menuitem", { name: "삭제" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(requests.filter((r) => r.method === "DELETE")).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
 
@@ -367,7 +368,7 @@ describe("삭제", () => {
     expect(requests.filter((r) => r.method === "DELETE").map((r) => r.url)).toEqual([
       `/api/v1/messages/${m.id}`,
     ]);
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.queryByText("지울 글")).toBeNull();
   });
 });

@@ -227,17 +227,17 @@ it("macOS: ⌘+클릭은 누르는 순간 메뉴를 열지 않고 바로 멘션,
     fireEvent.pointerDown(name, { button: 0, ctrlKey: false, pointerType: "mouse", ...over });
   // 대조 — 수정 키 없이 누르면 Radix 가 pointerdown 에서 메뉴를 연다(이 환경이 그 길을 탄다는 증거. 화면이 자리 잡기 전 첫 누름은 놓칠 수 있다)
   // waitFor 안에서 누르면 DOM 변화마다 콜백이 다시 돌아 열고 닫기를 끝없이 되풀이한다 — 몇 번만 따로 눌러 본다
-  for (let i = 0; i < 10 && name.getAttribute("data-state") !== "open"; i++) {
+  for (let i = 0; i < 10 && name.getAttribute("aria-expanded") !== "true"; i++) {
     press({});
     await act(() => new Promise((r) => setTimeout(r, 30)));
   }
-  expect(name).toHaveAttribute("data-state", "open");
+  expect(name).toHaveAttribute("aria-expanded", "true");
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(name).toHaveAttribute("data-state", "closed"));
+  await waitFor(() => expect(name).toHaveAttribute("aria-expanded", "false"));
   // ⌘ 로 누른 순간은 열리지 않는다 — 가드가 없으면 위 대조처럼 열린다
   press({ metaKey: true });
   await act(() => new Promise((r) => setTimeout(r, 20)));
-  expect(name).toHaveAttribute("data-state", "closed");
+  expect(name).toHaveAttribute("aria-expanded", "false");
   await user.keyboard("{Meta>}");
   await user.click(name);
   await user.keyboard("{/Meta}");

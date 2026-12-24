@@ -208,7 +208,7 @@ const optionsOf = (menu: HTMLElement) =>
   within(menu)
     .getAllByRole("menuitemradio")
     .map((o) => ({
-      name: o.textContent,
+      name: o.querySelector("[slot=label]")?.textContent ?? o.textContent,
       disabled: o.getAttribute("aria-disabled") === "true" || o.hasAttribute("data-disabled"),
       checked: o.getAttribute("aria-checked") === "true",
     }));
@@ -334,7 +334,6 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     renderAt(CONV);
     const settings = await screen.findByRole("button", { name: settingsLabel(2) });
     expect(settings).toHaveTextContent("에이전트 2");
-    expect(settings).toHaveAttribute("aria-haspopup", "dialog");
     expect(within(bar()).getAllByRole("button")[0]).toBe(settings);
     const reviewer = await screen.findByRole("button", { name: "@reviewer 설정 — 모델 기본, 컨텍스트 75%" });
     expect(reviewer).toHaveTextContent("@reviewer기본75%");
@@ -452,9 +451,10 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     expect(dialog).toHaveTextContent("첫 메시지와 함께 저장됩니다");
     await pick("reviewer", "노력치", "낮음");
     await waitFor(() => expect(chip("reviewer", "노력치")).toHaveTextContent("노력 낮음"));
+    await waitFor(() => expect(chip("reviewer", "노력치")).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    const box = screen.getByRole("textbox", { name: "메시지 입력" });
+    const box = await screen.findByRole("textbox", { name: "메시지 입력" });
     setDoc(editorOf(), doc(p(t("시작"))));
     fireEvent.keyDown(box, { key: "Enter" });
     await waitFor(() => expect(fake.sentOf("message.send")).toHaveLength(1));
@@ -510,7 +510,7 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     await waitFor(() => expect(chip("coder", "모델")).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByTestId("agent-pill-summary")).toHaveFocus();
+    await waitFor(() => expect(screen.getByTestId("agent-pill-summary")).toHaveFocus());
     expect(screen.getByTestId("agent-pill-summary")).toHaveAttribute("aria-expanded", "false");
   });
 });
@@ -527,11 +527,10 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     await waitFor(() => expect(summary()).toHaveTextContent("72%"));
     expect(summary()).toHaveTextContent("에이전트 3");
     expect(summary()).toHaveAccessibleName(settingsLabel(3));
-    expect(summary()).toHaveAttribute("aria-haspopup", "dialog");
     expect(screen.queryByTestId("agent-pill-coder")).toBeNull();
     await userEvent.click(summary());
     const dialog = await screen.findByRole("dialog", { name: panelTitle(3) });
-    expect(dialog).toHaveAttribute("data-slot", "sheet-content");
+    expect(dialog).toHaveAttribute("role", "dialog");
     expect(summary()).toHaveAttribute("aria-expanded", "true");
     // 줄 순서도 T4 — 70% 이상(reviewer)이 앞
     expect(
@@ -557,7 +556,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     await waitFor(() => expect(summary()).toHaveTextContent("72%"));
     await userEvent.click(summary());
     const dialog = await screen.findByRole("dialog", { name: panelTitle(3) });
-    expect(dialog).toHaveAttribute("data-slot", "popover-content");
+    expect(dialog).toHaveAttribute("role", "dialog");
   });
 
   it("좁은 화면 1명 — 칩 대신 단추 하나 「@coder 설정」, 누르면 시트에 모델·노력·권한 [대화 화면 다듬기 스펙 4.3]", async () => {
@@ -572,7 +571,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     expect(screen.queryByTestId("agent-settings-coder")).toBeNull();
     await userEvent.click(summary());
     const dialog = await screen.findByRole("dialog", { name: panelTitle(1) });
-    expect(dialog).toHaveAttribute("data-slot", "sheet-content");
+    expect(dialog).toHaveAttribute("role", "dialog");
     for (const kind of ["모델", "노력치", "권한"] as const)
       expect(dialog).toContainElement(chip("coder", kind));
   });
@@ -615,7 +614,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     await waitFor(() => expect(chip("coder", "모델")).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(summary()).toHaveFocus();
+    await waitFor(() => expect(summary()).toHaveFocus());
   });
 
   it("모은 알약도 멘션하면 이름에 「이 글에서 부름」", async () => {
@@ -638,7 +637,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     await waitFor(() => expect(chip("reviewer", "모델")).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(summary()).toHaveFocus();
+    await waitFor(() => expect(summary()).toHaveFocus());
   });
 });
 
@@ -878,7 +877,9 @@ describe("새 세션 창 [S11]", () => {
     await pick("coder", "권한", "plan");
     await waitFor(() => expect(chip("coder", "권한")).toHaveTextContent("plan"));
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
-    const box = screen.getByRole("textbox", { name: "메시지 입력" });
+    await waitFor(() => expect(chip("coder", "권한")).toHaveFocus());
+    await userEvent.keyboard("{Escape}");
+    const box = await screen.findByRole("textbox", { name: "메시지 입력" });
     const editor = (box as unknown as { editor: Editor }).editor;
     setDoc(editor, doc(p(t("시작"))));
     fireEvent.keyDown(box, { key: "Enter" });
@@ -895,7 +896,7 @@ describe("새 세션 창 [S11]", () => {
     act(() => useNewSessionInvites.getState().add(CH, REVIEWER.id));
     renderAt(NEW_CONVERSATION, { agents: [CODER, REVIEWER] });
     expect(await screen.findByRole("list", { name: "함께 초대" })).toHaveTextContent("@reviewer");
-    const box = screen.getByRole("textbox", { name: "메시지 입력" });
+    const box = await screen.findByRole("textbox", { name: "메시지 입력" });
     const editor = (box as unknown as { editor: Editor }).editor;
     setDoc(editor, doc(p(t("같이 보자"))));
     fireEvent.keyDown(box, { key: "Enter" });

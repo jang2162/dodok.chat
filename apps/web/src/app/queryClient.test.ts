@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiRequestError, NetworkError, api } from "@/api/http";
 import { qk } from "@/api/queries";
@@ -121,7 +121,7 @@ describe("createQueryClient", () => {
 describe("전역 오류 토스트(스펙 8장)", () => {
   let toastError: MockInstance<typeof toast.error>;
   beforeEach(() => {
-    toastError = vi.spyOn(toast, "error").mockImplementation(() => 0);
+    toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
   });
 
   const failQuery = (
@@ -211,7 +211,7 @@ describe("전역 오류 토스트(스펙 8장)", () => {
 describe("403 FORBIDDEN — 역할이 내려간 직후의 관리 동작(팀 스펙 6장·Review Focus 5)", () => {
   let toastError: MockInstance<typeof toast.error>;
   beforeEach(() => {
-    toastError = vi.spyOn(toast, "error").mockImplementation(() => 0);
+    toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
   });
   const forbidden = () => new ApiRequestError(403, "FORBIDDEN", "admin 초대는 owner 만 할 수 있다");
 

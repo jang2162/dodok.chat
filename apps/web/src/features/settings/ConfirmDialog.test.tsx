@@ -30,10 +30,10 @@ function Harness({ onConfirm, pends = true }: { onConfirm: () => void; pends?: b
 }
 
 describe("ConfirmDialog", () => {
-  it("확인을 같은 틱에 두 번 눌러도 한 번만 부른다 — 진행이 끝나면 다시 누를 수 있다", () => {
+  it("확인을 같은 틱에 두 번 눌러도 한 번만 부른다 — 진행이 끝나면 다시 누를 수 있다", async () => {
     const onConfirm = vi.fn();
     render(<Harness onConfirm={onConfirm} />);
-    const dialog = screen.getByRole("dialog", { name: "토큰 삭제" });
+    const dialog = screen.getByRole("alertdialog", { name: "토큰 삭제" });
     const confirm = within(dialog).getByRole("button", { name: "삭제" });
     // 다시 그리기 전 같은 틱의 두 번 — 한 act 안이라 첫 누름의 setPending 이 아직 그려지지 않았다
     act(() => {
@@ -41,9 +41,13 @@ describe("ConfirmDialog", () => {
       confirm.click();
     });
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(within(dialog).getByRole("button", { name: "삭제하는 중…" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "삭제하는 중…" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "finish", hidden: true }));
+    await act(() => new Promise((r) => setTimeout(r, 0)));
     fireEvent.click(within(dialog).getByRole("button", { name: "삭제" }));
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
@@ -51,7 +55,7 @@ describe("ConfirmDialog", () => {
   it("진행 중이 되지 않은 확인(그려지기 전에 끝난 요청 등)은 한 틱 뒤 다시 누를 수 있다", async () => {
     const onConfirm = vi.fn();
     render(<Harness onConfirm={onConfirm} pends={false} />);
-    const confirm = within(screen.getByRole("dialog", { name: "토큰 삭제" })).getByRole("button", {
+    const confirm = within(screen.getByRole("alertdialog", { name: "토큰 삭제" })).getByRole("button", {
       name: "삭제",
     });
     act(() => {
@@ -64,24 +68,29 @@ describe("ConfirmDialog", () => {
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 
-  it("실패로 진행이 끝나 대화상자가 열린 채면, 잠긴 동안 body 로 떨어진 초점을 확인 버튼으로 되돌린다", () => {
-    render(<Harness onConfirm={() => {}} />);
-    const dialog = screen.getByRole("dialog", { name: "토큰 삭제" });
+  it("진행 중에도 확인 버튼이 초점을 지키고, 실패로 끝나면 연 채로 그대로 다시 누를 수 있다", async () => {
+    const onConfirm = vi.fn();
+    render(<Harness onConfirm={onConfirm} />);
+    const dialog = screen.getByRole("alertdialog", { name: "토큰 삭제" });
     const confirm = within(dialog).getByRole("button", { name: "삭제" });
+    act(() => confirm.focus());
     fireEvent.click(confirm);
-    expect(within(dialog).getByRole("button", { name: "삭제하는 중…" })).toBeDisabled();
-    expect(confirm).not.toHaveFocus();
-    // 브라우저는 잠긴 버튼의 초점을 body 로 치운다(실제 브라우저에서 잼). jsdom 에서는 대화상자의 초점 가둠이 blur 를 되돌리므로
-    // 진행이 끝나는 순간의 activeElement 를 body 로 흉내 낸다
-    const active = vi.spyOn(document, "activeElement", "get").mockReturnValue(document.body);
+    // `disabled` 면 브라우저가 초점을 body 로 버린다 — `aria-disabled` 로만 잠근다
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(confirm).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "finish", hidden: true }));
-    active.mockRestore();
-    expect(within(dialog).getByRole("button", { name: "삭제" })).toHaveFocus();
+    await waitFor(() => expect(confirm).not.toHaveAttribute("aria-disabled"));
+    expect(confirm).toHaveFocus();
+  });
+
+  it("되돌릴 수 없는 확인의 첫 초점은 취소다", () => {
+    render(<Harness onConfirm={() => {}} />);
+    expect(screen.getByRole("button", { name: "취소" })).toHaveFocus();
   });
 
   it("진행이 끝났을 때 초점이 다른 곳에 있으면 건드리지 않는다", () => {
     render(<Harness onConfirm={() => {}} />);
-    const dialog = screen.getByRole("dialog", { name: "토큰 삭제" });
+    const dialog = screen.getByRole("alertdialog", { name: "토큰 삭제" });
     fireEvent.click(within(dialog).getByRole("button", { name: "삭제" }));
     const cancel = within(dialog).getByRole("button", { name: "취소" });
     act(() => cancel.focus());

@@ -164,7 +164,7 @@ describe("러너 토큰", () => {
     const block = await runnerRegion();
     const row = await within(block).findByRole("listitem", { name: "맥북" });
     await userEvent.click(within(row).getByRole("button", { name: "맥북 폐기" }));
-    const confirm = await screen.findByRole("dialog");
+    const confirm = await screen.findByRole("alertdialog");
     expect(confirm).toHaveTextContent("지금 붙은 러너가 곧바로 끊기고 그 러너의 에이전트가 멈춥니다.");
     expect(server.count("DELETE", `/api/v1/setup/runner-tokens/${tokenId(1)}`)).toBe(0);
     await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
@@ -178,7 +178,7 @@ describe("러너 토큰", () => {
     const row = await within(await runnerRegion()).findByRole("listitem", { name: "맥북" });
     await waitFor(() => expect(server.count("GET", "/api/v1/agents")).toBe(1));
     await userEvent.click(within(row).getByRole("button", { name: "맥북 폐기" }));
-    const confirm = await screen.findByRole("dialog");
+    const confirm = await screen.findByRole("alertdialog");
     expect(server.count("GET", "/api/v1/agents")).toBe(1);
     await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
     await waitFor(() => expect(server.count("GET", "/api/v1/agents")).toBe(2));

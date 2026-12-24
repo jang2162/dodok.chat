@@ -1,9 +1,9 @@
+import { Alert, Button } from "@develma/ui";
 import type { InviteLookup } from "@dodok/shared";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { ApiRequestError } from "@/api/http";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
+
 import { AuthCard } from "./AuthCard";
 import { AuthField, CONFIRM_MISMATCH, PASSWORD_HINT, authErrorText, passwordProblem } from "./fields";
 import { InviteGate, InviteInvalid } from "./invite";
@@ -82,8 +82,8 @@ function ResetForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
           disabled={reset.isPending}
         />
         {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
+          <Alert color="danger" live="assertive">
+            {error}
           </Alert>
         )}
         <Button type="submit" disabled={reset.isPending}>

@@ -1,14 +1,12 @@
-import type { Field } from "@dodok/shared";
+import { Checkbox, TextInput, Textarea } from "@develma/ui";
+import { Field } from "@/ui/field";
+import type { Field as ModalFieldSpec } from "@dodok/shared";
 import { useId, useRef } from "react";
-import { Checkbox } from "@/ui/checkbox";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { Textarea } from "@/ui/textarea";
+
 import { OptionList } from "../OptionList";
 
 type Props = {
-  field: Field;
+  field: ModalFieldSpec;
   /** 화면이 든 값 — 모양은 validate.ts 의 FieldValues */
   value: unknown;
   /** 칸 아래 오류 문구. 있을 때만 칸이 aria-describedby 로 가리킨다 */
@@ -43,63 +41,52 @@ export function unreadableFieldIds(form: HTMLFormElement): string[] {
 }
 
 /**
- * 모달 필드 한 칸(스펙 5.4) — 필드 7종 → 위젯, 그 아래 늘 두는 오류 자리(`ui/field-error` 관습).
- * 이름: 입력 칸은 `ui/label`. select·radio 는 `OptionList` 의 legend 가 무리의 이름이라 label 을 겹쳐 달지 않는다
- * (fieldset 은 label 로 이을 수 없어 이름이 두 벌 보이기만 한다)
+ * 모달 필드 한 칸(스펙 5.4) — 필드 7종 → 위젯. 이름·오류·필수 표시는 ui 의 `Field` 가 잇는다
  */
 export function ModalField({ field, value, error, onChange }: Props) {
-  const id = useId();
   // date 칸: 마지막 keydown 때의 칸 상태(`dateState`). 칸을 떠나면 버린다 — 다른 데서 누른 키의 keyup 을 견주지 않게
   const keyDownState = useRef<string | undefined>(undefined);
-  const errorId = `${id}-error`;
   const invalid = error !== undefined;
-  // 오류가 있을 때만 가리킨다 — 빈 오류 자리를 설명으로 읽지 않게
-  const control = {
-    id,
-    "aria-invalid": invalid || undefined,
-    "aria-describedby": invalid ? errorId : undefined,
-    "aria-required": field.required || undefined,
+  const frame = {
+    label: field.label,
+    errorMessage: error,
+    isInvalid: invalid,
+    isRequired: field.required ?? false,
   };
 
   let widget;
   switch (field.type) {
     case "text":
       widget = (
-        <>
-          <Label htmlFor={id}>{field.label}</Label>
-          <Input
-            {...control}
+        <Field {...frame}>
+          <TextInput
             value={text(value)}
             placeholder={field.placeholder}
             autoComplete="off"
             onChange={(e) => onChange(e.target.value)}
           />
-        </>
+        </Field>
       );
       break;
     case "textarea":
       widget = (
-        <>
-          <Label htmlFor={id}>{field.label}</Label>
+        <Field {...frame}>
           <Textarea
-            {...control}
             value={text(value)}
             placeholder={field.placeholder}
             onChange={(e) => onChange(e.target.value)}
           />
-        </>
+        </Field>
       );
       break;
     case "number":
       widget = (
-        <>
-          <Label htmlFor={id}>{field.label}</Label>
+        <Field {...frame}>
           {/* 빈 칸은 "" 로 그린다 — 못 읽는 입력도 value 가 "" 라 브라우저가 쥔 원문(「1e」)을 React 가 덮지 않는다.
               step 이 없으면 소수도 받는다(서버가 step 을 안 본다).
               onChange 가 아니라 onInput — 빈 칸에 「e」를 치거나 지워도 value 는 "" 그대로라 onChange 가 안 불린다.
               그래도 칸을 고친 것이니 그 칸의 오류를 내린다 */}
-          <Input
-            {...control}
+          <TextInput
             type="number"
             data-field-id={field.id}
             value={typeof value === "number" ? value : ""}
@@ -108,17 +95,15 @@ export function ModalField({ field, value, error, onChange }: Props) {
             step={field.step ?? "any"}
             onInput={(e) => onChange(numberOf(e.currentTarget))}
           />
-        </>
+        </Field>
       );
       break;
     case "date":
       widget = (
-        <>
-          <Label htmlFor={id}>{field.label}</Label>
+        <Field {...frame}>
           {/* 부분 입력(「2026」만)은 치거나 지워도 input·change 가 안 난다 — 키를 누르기 전과 뗀 뒤의 칸 상태가 다르면
               칸을 고친 것으로 알고 그 칸의 오류를 내린다(`dateState`). Tab·Shift 의 keyup 은 keydown 없이 들어온다 */}
-          <Input
-            {...control}
+          <TextInput
             type="date"
             data-field-id={field.id}
             value={text(value)}
@@ -136,7 +121,7 @@ export function ModalField({ field, value, error, onChange }: Props) {
               keyDownState.current = undefined;
             }}
           />
-        </>
+        </Field>
       );
       break;
     case "select":
@@ -147,20 +132,18 @@ export function ModalField({ field, value, error, onChange }: Props) {
           multi={field.multi}
           value={strings(value)}
           onChange={onChange}
-          describedBy={invalid ? errorId : undefined}
+          error={error}
+          required={field.required ?? false}
         />
       );
       break;
     case "checkbox":
       widget = (
-        <div className="flex items-center gap-2">
-          <Checkbox
-            {...control}
-            checked={value === true}
-            onCheckedChange={(next) => onChange(next === true)}
-          />
-          <Label htmlFor={id}>{field.label}</Label>
-        </div>
+        <Field errorMessage={error} isInvalid={invalid} isRequired={field.required ?? false}>
+          <Checkbox isSelected={value === true} onChange={(next) => onChange(next === true)}>
+            {field.label}
+          </Checkbox>
+        </Field>
       );
       break;
     case "radio":
@@ -171,16 +154,12 @@ export function ModalField({ field, value, error, onChange }: Props) {
           multi={false}
           value={typeof value === "string" && value !== "" ? [value] : []}
           onChange={(next) => onChange(next[0])}
-          describedBy={invalid ? errorId : undefined}
+          error={error}
+          required={field.required ?? false}
         />
       );
       break;
   }
 
-  return (
-    <div className="flex flex-col gap-1.5" data-slot="modal-field">
-      {widget}
-      <FieldError id={errorId}>{error}</FieldError>
-    </div>
-  );
+  return <div data-slot="modal-field">{widget}</div>;
 }

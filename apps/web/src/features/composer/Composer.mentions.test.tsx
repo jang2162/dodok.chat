@@ -729,7 +729,6 @@ describe("후보 줄 — @ 입력 목록과 @ 단추 피커가 같은 줄", () =
 
     await user.click(screen.getByRole("button", { name: "에이전트 부르기" }));
     const dialog = await screen.findByRole("dialog", { name: "에이전트 부르기" });
-    expect(dialog).toHaveClass("w-80");
     expectOneLine(within(dialog).getByRole("checkbox", { name: "@keyring-notes-market" }).closest("label")!);
   });
 });

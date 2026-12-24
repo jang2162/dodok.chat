@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { MENTION_TOKEN_RE, type Message } from "@dodok/shared";
 import { Extension, type JSONContent } from "@tiptap/core";
 import Mention from "@tiptap/extension-mention";
@@ -9,7 +10,6 @@ import { mentionSuggestion } from "@/features/composer/MentionList";
 import { SubmitKeys } from "@/features/composer/submitKeys";
 import { useMentionCandidates } from "@/features/composer/useMentionCandidates";
 import { useSessionInvites } from "@/features/conversations/invitedAgents";
-import { Button } from "@/ui/button";
 import { useAuthors } from "./useAuthors";
 import { useMessageMutations } from "./useMessageMutations";
 
@@ -154,7 +154,13 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
         </p>
         {/* 좁은 화면에서 안내가 줄을 차지해도 두 단추는 한 줄에 붙어 다닌다 */}
         <div className="ml-auto flex gap-2">
-          <Button size="sm" variant="ghost" onClick={() => live.current.cancel()} disabled={edit.isPending}>
+          <Button
+            size="sm"
+            color="neutral"
+            buttonStyle="plain"
+            onClick={() => live.current.cancel()}
+            disabled={edit.isPending}
+          >
             취소
           </Button>
           <Button size="sm" onClick={() => live.current.save()} disabled={edit.isPending}>

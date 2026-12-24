@@ -1,5 +1,5 @@
+import { Button } from "@develma/ui";
 import { useCanManage } from "@/api/queries";
-import { Button } from "@/ui/button";
 import { useUnarchiveChannel } from "./mutations";
 
 /**
@@ -14,7 +14,7 @@ export function ArchivedNotice({ channelId, unarchive = false }: { channelId: st
     <div className="flex flex-wrap items-center justify-center gap-3 border-t bg-ui-sunken/40 px-4 py-3 text-sm text-ui-muted">
       <p>보관된 채널입니다.</p>
       {unarchive && canManage && (
-        <Button variant="outline" size="sm" disabled={action.isPending} onClick={() => void action.run()}>
+        <Button size="sm" color="neutral" disabled={action.isPending} onClick={() => void action.run()}>
           보관 해제
         </Button>
       )}

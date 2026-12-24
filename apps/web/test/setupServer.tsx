@@ -19,7 +19,7 @@ import { vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
 import { createAppRouter } from "@/app/router";
-import { TooltipProvider } from "@/ui/tooltip";
+import { AppUI } from "@/ui/AppUI";
 import { ME, json, shellGet } from "./shellApi";
 
 /** 「연결」 탭의 Gateway 상세·러너 토큰 시험의 가짜 서버·렌더 도우미 */
@@ -431,9 +431,9 @@ export function renderConnection(
   const router = createAppRouter(qc, createMemoryHistory({ initialEntries: [path] }));
   render(
     <QueryClientProvider client={qc}>
-      <TooltipProvider>
+      <AppUI router={router}>
         <RouterProvider router={router} />
-      </TooltipProvider>
+      </AppUI>
     </QueryClientProvider>,
   );
   return Object.assign(qc, { router });

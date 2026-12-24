@@ -1,9 +1,9 @@
+import { Button } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
 import { Navigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import { useChannels } from "@/api/queries";
 import { OpenSidebarButton, useOpenSidebar } from "@/app/layout/sidebarSheet";
-import { Button } from "@/ui/button";
 import { CreateChannelDialog } from "./CreateChannelDialog";
 
 /**
@@ -32,8 +32,8 @@ export function HomeRedirect() {
       <>
         <p className="text-sm text-ui-muted">채널 목록을 불러오지 못했습니다</p>
         <Button
-          variant="outline"
           size="sm"
+          color="neutral"
           disabled={channels.isFetching}
           onClick={() => void channels.refetch()}
         >

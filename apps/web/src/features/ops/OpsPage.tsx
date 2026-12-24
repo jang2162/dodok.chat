@@ -1,5 +1,5 @@
+import { Button } from "@develma/ui";
 import { useCanManage } from "@/api/queries";
-import { Button } from "@/ui/button";
 import { EventList } from "./EventList";
 import { LimitForm } from "./LimitForm";
 import { useOpsStatus } from "./queries";
@@ -21,7 +21,7 @@ function ManagerContent() {
       ) : status.isError ? (
         <div className="flex flex-col items-start gap-3">
           <p className="text-sm text-ui-muted">운영 상태를 불러오지 못했습니다</p>
-          <Button variant="outline" size="sm" onClick={() => void status.refetch()}>
+          <Button size="sm" color="neutral" onClick={() => void status.refetch()}>
             다시 시도
           </Button>
         </div>

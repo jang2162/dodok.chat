@@ -1,7 +1,7 @@
 import type { Agent, DmReadOnlyReason, ErrorCode, Message } from "@dodok/shared";
 import { type QueryClient, QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { emitAck, useWireStatus, WireAckError } from "@/realtime/wire";
 import { AGENT_ARCHIVED_TEXT, CHANNEL_ARCHIVED_TEXT, CONVERSATION_CLOSED_TEXT } from "@/api/formErrors";
 import { qk } from "@/api/queries";

@@ -2,7 +2,7 @@ import type { Conversation, SessionGroup, SessionLayout } from "@dodok/shared";
 import type { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useUnread } from "@/features/reads/useUnread";
 import { attachHandlers } from "@/realtime/handlers";
@@ -168,12 +168,12 @@ const all = () => titlesIn(screen.getByTestId("conversation-list")).map((t) => N
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const menuButton = (n: number) => screen.getByRole("button", { name: `세션 ${n} 메뉴` });
 /**
- * 메뉴를 연다 — 초점을 먼저 준다. jsdom 은 초점을 가진 요소가 사라진 뒤의 첫 focus() 에서 window 에 blur 를 내고, Radix 메뉴는 그것을
- * 창을 떠난 것으로 보고 닫는다(실제 브라우저에는 없다)
+ * 메뉴를 키보드로 연다 — jsdom 은 초점을 가진 요소가 사라진 뒤의 첫 focus() 에서 엉뚱한 blur 를 내고, react-aria 는 그것을 메뉴를
+ * 떠난 것으로 보고 닫는다(실제 브라우저에는 없다)
  */
 async function openMenu(user: ReturnType<typeof userEvent.setup>, button: HTMLElement) {
   act(() => button.focus());
-  await user.click(button);
+  await user.keyboard("{Enter}");
 }
 async function pick(user: ReturnType<typeof userEvent.setup>, n: number, item: string) {
   await openMenu(user, menuButton(n));

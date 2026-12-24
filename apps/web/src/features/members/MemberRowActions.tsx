@@ -1,17 +1,10 @@
+import { Button } from "@develma/ui";
 import type { MemberRow, TeamRole } from "@dodok/shared";
-import { type RefObject, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
-import { Button } from "@/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/ui/dialog";
-import { IssuedLink } from "./IssuedLink";
+import { IssuedLink, ONCE } from "./IssuedLink";
 import { useIssueResetLink, useSetMemberActive } from "./mutations";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
  * 그 줄에 손댈 수 있는가(팀 스펙 2장·4장) — owner 는 owner 를 뺀 모두, admin 은 member 만. 서버가 같은 규칙으로 막는다
@@ -22,32 +15,41 @@ export function canActOn(viewer: TeamRole, target: TeamRole): boolean {
 
 /**
  * 멤버 줄의 「재설정 링크」·「비활성화」 — 손댈 수 없는 줄이면 아무것도 그리지 않는다. 비활성화하면 이 줄이 표에서 사라지므로
- * 초점을 어디로 옮길지는 `onDeactivated` 를 받은 페이지가 정한다. `focusRef` 는 다시 활성화한 뒤 페이지가 초점을 돌려줄 자리다
+ * 초점을 어디로 옮길지는 `onDeactivated` 를 받은 페이지가 정한다.
  */
 export function MemberRowActions({
   member,
   viewerRole,
-  focusRef,
+  focused = false,
   onDeactivated,
 }: {
   member: MemberRow;
   viewerRole: TeamRole;
-  focusRef?: RefObject<HTMLButtonElement | null>;
+  /** 다시 활성화해 표로 돌아온 줄 — 그려지면 「비활성화」가 초점을 받는다 */
+  focused?: boolean;
   onDeactivated?: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const deactivate = useSetMemberActive();
-  const ownRef = useRef<HTMLButtonElement>(null);
-  const buttonRef = focusRef ?? ownRef;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focused) return;
+    const el = buttonRef.current;
+    el?.focus();
+    // 표(react-aria)는 처음 초점이 들어오면 첫 줄로 옮긴다 — 다음 그림에 다시 준다
+    const frame = requestAnimationFrame(() => el?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [focused]);
   if (!canActOn(viewerRole, member.role)) return null;
   const handle = `@${member.handle}`;
   return (
     <div className="flex justify-end gap-1">
       <ResetLinkDialog member={member} />
       <Button
+        size="sm"
+        color="neutral"
+        buttonStyle="plain"
         ref={buttonRef}
-        variant="ghost"
-        size="xs"
         aria-label={`${handle} 비활성화`}
         onClick={() => setConfirming(true)}
       >
@@ -91,41 +93,42 @@ function ResetLinkDialog({ member }: { member: MemberRow }) {
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setOpen(true);
-        else if (!issue.isPending && !url) close();
-      }}
-    >
-      <Button variant="ghost" size="xs" aria-label={`${handle} 재설정 링크`} onClick={() => setOpen(true)}>
+    <>
+      <Button
+        size="sm"
+        color="neutral"
+        buttonStyle="plain"
+        aria-label={`${handle} 재설정 링크`}
+        onClick={() => setOpen(true)}
+      >
         재설정 링크
       </Button>
-      <DialogContent showCloseButton={!url} closeDisabled={issue.isPending}>
+      <AppDialog
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setOpen(true);
+          else if (!issue.isPending && !url) close();
+        }}
+        title={url ? "재설정 링크를 만들었습니다" : "비밀번호 재설정 링크"}
+        description={
+          url ? `${ONCE} 24시간 안에 한 번 쓸 수 있습니다.` : "앞서 만든 재설정 링크는 쓸 수 없게 됩니다."
+        }
+        showCloseButton={!url}
+        busy={issue.isPending}
+      >
         {url ? (
-          <IssuedLink
-            title="재설정 링크를 만들었습니다"
-            url={url}
-            hint="24시간 안에 한 번 쓸 수 있습니다."
-            onDone={close}
-          />
+          <IssuedLink url={url} onDone={close} />
         ) : (
-          <div className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>비밀번호 재설정 링크</DialogTitle>
-              <DialogDescription>앞서 만든 재설정 링크는 쓸 수 없게 됩니다.</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button type="button" variant="outline" disabled={issue.isPending} onClick={close}>
-                취소
-              </Button>
-              <Button type="button" disabled={issue.isPending} onClick={() => issue.mutate(undefined)}>
-                {issue.isPending ? "만드는 중…" : "링크 만들기"}
-              </Button>
-            </DialogFooter>
-          </div>
+          <DialogActions>
+            <Button color="neutral" disabled={issue.isPending} onClick={close}>
+              취소
+            </Button>
+            <Button disabled={issue.isPending} onClick={() => issue.mutate(undefined)}>
+              {issue.isPending ? "만드는 중…" : "링크 만들기"}
+            </Button>
+          </DialogActions>
         )}
-      </DialogContent>
-    </Dialog>
+      </AppDialog>
+    </>
   );
 }

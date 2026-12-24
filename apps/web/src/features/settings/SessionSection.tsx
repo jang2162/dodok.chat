@@ -1,12 +1,11 @@
+import { Alert, Button, NativeSelect, Segment, SegmentedControl } from "@develma/ui";
+import { Field } from "@/ui/field";
 import type { Channel, ChannelMember, Person, SessionPolicy } from "@dodok/shared";
 import { type FormEvent, useId, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useCanManage, usePeople } from "@/api/queries";
 import { useSetSessionManager } from "@/features/conversations/mutations";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { FieldError } from "@/ui/field-error";
-import { Label } from "@/ui/label";
 import { usePatchChannel } from "./mutations";
 import { Section } from "./Section";
 
@@ -30,7 +29,6 @@ export function SessionSection({
   const locked = !useCanManage();
   const save = usePatchChannel(channel.id);
   const [error, setError] = useState<string>();
-  const id = useId();
   const policy = channel.sessionPolicy?.create ?? "members";
 
   function choose(next: SessionPolicy["create"]) {
@@ -42,38 +40,28 @@ export function SessionSection({
   return (
     <Section title="세션" locked={locked}>
       <div className="flex flex-col gap-2">
-        <p id={`${id}-policy`} className="text-sm font-medium">
-          새 세션을 만들 수 있는 사람
-        </p>
-        {/* 세그먼트 — 누르는 즉시 저장한다(저장 막대에 들지 않는다). 저장 중 잠금은 `aria-disabled`(누른 단추의 초점을 지킨다), 권한 잠금은 `disabled` */}
-        <div
-          role="group"
-          aria-labelledby={`${id}-policy`}
-          aria-describedby={error === undefined ? undefined : `${id}-error`}
-          className="inline-flex self-start rounded-ui bg-ui-sunken p-0.5"
+        <p className="text-sm font-medium">새 세션을 만들 수 있는 사람</p>
+        {/* 누르는 즉시 저장한다(저장 막대에 들지 않는다). 저장 중 잠금은 `aria`(누른 단추의 초점을 지킨다), 권한 잠금은 `native` */}
+        <SegmentedControl
+          size="sm"
+          className="self-start"
+          aria-label="새 세션을 만들 수 있는 사람"
+          value={policy}
+          isDisabled={locked || save.isPending}
+          disabledMode={locked ? "native" : "aria"}
+          onChange={(v) => choose(v as SessionPolicy["create"])}
         >
           {(["members", "managers"] as const).map((value) => (
-            <Button
-              key={value}
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-pressed={policy === value}
-              disabled={locked}
-              aria-disabled={save.isPending || undefined}
-              className={cn(
-                "h-7 rounded-ui-sm px-3 font-medium aria-disabled:cursor-not-allowed",
-                policy === value
-                  ? "bg-ui-bg text-ui-fg shadow-xs hover:bg-ui-bg"
-                  : "text-ui-muted hover:bg-transparent hover:text-ui-fg",
-              )}
-              onClick={() => choose(value)}
-            >
+            <Segment key={value} value={value}>
               {POLICY_LABEL[value]}
-            </Button>
+            </Segment>
           ))}
-        </div>
-        <FieldError id={`${id}-error`}>{error}</FieldError>
+        </SegmentedControl>
+        {error !== undefined && (
+          <Alert color="danger" live="assertive">
+            {error}
+          </Alert>
+        )}
       </div>
       <Managers channelId={channel.id} members={members} locked={locked} />
     </Section>
@@ -94,7 +82,6 @@ function Managers({
   const set = useSetSessionManager(channelId);
   const [selected, setSelected] = useState("");
   const [error, setError] = useState<string>();
-  const id = useId();
   if (members === undefined) {
     return (
       <p role="status" className="text-sm text-ui-muted">
@@ -137,8 +124,9 @@ function Managers({
               </span>
               {!locked && (
                 <Button
-                  variant="ghost"
-                  size="xs"
+                  size="sm"
+                  color="neutral"
+                  buttonStyle="plain"
                   disabled={set.isPending}
                   aria-label={`${name(byId.get(m.memberId))} 세션 관리자 해제`}
                   onClick={() => run(m.memberId, false)}
@@ -151,37 +139,36 @@ function Managers({
         </ul>
       )}
       {!locked && candidates.length > 0 && (
-        <form onSubmit={submit} className="flex flex-col gap-1.5">
-          <Label htmlFor={id}>세션 관리자 지정</Label>
-          <div className="flex gap-2">
-            <select
-              id={id}
-              value={selected}
-              disabled={set.isPending}
-              aria-describedby={error === undefined ? undefined : `${id}-error`}
-              onChange={(e) => {
-                setSelected(e.target.value);
-                setError(undefined);
-              }}
-              className={cn(
-                "h-9 min-w-0 flex-1 rounded-ui border border-ui-control bg-transparent px-2 text-sm shadow-xs outline-none",
-                "focus-visible:border-ui-focus focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50",
-              )}
-            >
-              <option value="">사람 선택</option>
-              {candidates.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {name(p)}
-                </option>
-              ))}
-            </select>
-            <Button type="submit" size="sm" className="h-9" disabled={!selected || set.isPending}>
-              {set.isPending ? "지정하는 중…" : "지정"}
-            </Button>
-          </div>
+        <form onSubmit={submit}>
+          <Field label="세션 관리자 지정">
+            <div className="flex gap-2">
+              <NativeSelect
+                value={selected}
+                disabled={set.isPending}
+                onChange={(e) => {
+                  setSelected(e.target.value);
+                  setError(undefined);
+                }}
+              >
+                <option value="">사람 선택</option>
+                {candidates.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {name(p)}
+                  </option>
+                ))}
+              </NativeSelect>
+              <Button size="sm" type="submit" disabled={!selected || set.isPending}>
+                {set.isPending ? "지정하는 중…" : "지정"}
+              </Button>
+            </div>
+          </Field>
         </form>
       )}
-      <FieldError id={`${id}-error`}>{error}</FieldError>
+      {error !== undefined && (
+        <Alert color="danger" live="assertive">
+          {error}
+        </Alert>
+      )}
     </div>
   );
 }

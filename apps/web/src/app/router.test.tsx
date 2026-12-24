@@ -4,7 +4,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
-import { TooltipProvider } from "@/ui/tooltip";
+import { AppUI } from "@/ui/AppUI";
 import { conversationOf, shellGet } from "../../test/shellApi";
 import { LAYOUT_KEY, layoutStore } from "./layout/useLayoutWidths";
 import { RouteError } from "./RouteError";
@@ -23,10 +23,9 @@ function renderAt(path: string, queryClient: QueryClient = createQueryClient(() 
   const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [path] }));
   render(
     <QueryClientProvider client={queryClient}>
-      {/* App 과 같은 Provider — 셸의 연결 상태 점이 Tooltip 을 쓴다 */}
-      <TooltipProvider>
+      <AppUI router={router}>
         <RouterProvider router={router} />
-      </TooltipProvider>
+      </AppUI>
     </QueryClientProvider>,
   );
   return router;

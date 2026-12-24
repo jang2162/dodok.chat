@@ -1,5 +1,7 @@
+import { IconButton } from "@develma/ui";
+import { LinkIconButton } from "@/ui/link-button";
 import type { Channel, DirectSummary } from "@dodok/shared";
-import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { ActivityIcon, CircleSlashIcon, FolderIcon, ListIcon, SquarePenIcon, UsersIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { HeaderOverflow, type OverflowItem } from "@/app/layout/HeaderOverflow";
@@ -23,10 +25,9 @@ import { isDeactivated } from "@/features/members/deactivated";
 import { useOpenProfile } from "@/features/profile/openProfile";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
 import { DmAgentAvatar, GroupAvatars, PersonPresenceAvatar } from "./DirectRow";
 import { directNames, directPeer, isLoneGroup, isOneStream, personName } from "./queries";
+import { AppDialog } from "@/ui/app-dialog";
 
 /**
  * 사람 DM·그룹 DM 머리(사람 간 DM 스펙 「화면」). 1:1 은 상대 아바타·접속 점·이름·상태 메시지 — 누르면 상대 프로필. 그룹은 인원수와 이름
@@ -172,17 +173,15 @@ export function DirectHeader({
     <header data-testid="direct-header" className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
       <OpenSidebarButton />
       {sessions && (
-        <Button
+        <IconButton
+          label="세션 목록"
+          size="sm"
+          icon={<ListIcon />}
           ref={listRef}
-          variant="ghost"
-          size="icon-sm"
-          aria-label="세션 목록"
           aria-expanded={listOpen}
           onClick={onToggleList}
           className={cn(narrow && "size-11")}
-        >
-          <ListIcon />
-        </Button>
+        />
       )}
       {narrow ? (
         // 제목 두 줄 — 위 대화 이름, 아래 지금 세션 제목
@@ -229,16 +228,13 @@ export function DirectHeader({
         </>
       )}
       {!narrow && canNew && (
-        <Button asChild variant="ghost" size="icon-sm">
-          <Link
-            to="/c/$channelId/s/$conversationId"
-            params={{ channelId: channel.id, conversationId: NEW_CONVERSATION }}
-            aria-label="새 세션"
-            title="새 세션"
-          >
-            <SquarePenIcon />
-          </Link>
-        </Button>
+        <LinkIconButton
+          label="새 세션"
+          size="sm"
+          icon={<SquarePenIcon />}
+          to="/c/$channelId/s/$conversationId"
+          params={{ channelId: channel.id, conversationId: NEW_CONVERSATION }}
+        />
       )}
       {!narrow && sessions && (
         <CloseConversationButton channelId={channel.id} conversationId={conversationId} />
@@ -252,18 +248,15 @@ export function DirectHeader({
         />
       )}
       {!narrow && sessions && (
-        <Button asChild variant="ghost" size="icon-sm">
-          <Link
-            ref={activityRef}
-            to={activityOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/activity"}
-            params={params}
-            activeOptions={{ exact: true }}
-            aria-label="활동"
-            aria-expanded={activityOpen}
-          >
-            <ActivityIcon />
-          </Link>
-        </Button>
+        <LinkIconButton
+          label="활동"
+          size="sm"
+          icon={<ActivityIcon />}
+          ref={activityRef}
+          to={activityOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/activity"}
+          params={params}
+          aria-expanded={activityOpen}
+        />
       )}
     </header>
   );
@@ -346,34 +339,23 @@ function GroupTitle({
     </li>
   );
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <>
       <h1 className="flex min-w-0 items-center">
-        <DialogTrigger asChild>
-          <button
-            type="button"
-            aria-label={`참여자 — ${names}`}
-            className="flex min-w-0 items-center gap-2 rounded-ui outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
-          >
-            <GroupAvatars direct={direct} />
-            <span className="truncate text-base font-semibold">
-              {names}
-              {isLoneGroup(direct) && <span className="ml-1 text-xs font-normal text-ui-muted">(그룹)</span>}
-            </span>
-          </button>
-        </DialogTrigger>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+          aria-label={`참여자 — ${names}`}
+          className="flex min-w-0 items-center gap-2 rounded-ui outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
+        >
+          <GroupAvatars direct={direct} />
+          <span className="truncate text-base font-semibold">
+            {names}
+            {isLoneGroup(direct) && <span className="ml-1 text-xs font-normal text-ui-muted">(그룹)</span>}
+          </span>
+        </button>
       </h1>
-      <DialogContent
-        aria-describedby={undefined}
-        onCloseAutoFocus={(e) => {
-          const el = returnFocus?.current;
-          if (!el?.isConnected) return;
-          e.preventDefault();
-          el.focus();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>참여자</DialogTitle>
-        </DialogHeader>
+      <AppDialog open={open} onOpenChange={setOpen} title="참여자" returnFocus={returnFocus}>
         <ul className="flex max-h-80 flex-col gap-1 overflow-y-auto">
           {direct.users.map((p) =>
             row(
@@ -390,7 +372,7 @@ function GroupTitle({
             }),
           )}
         </ul>
-      </DialogContent>
-    </Dialog>
+      </AppDialog>
+    </>
   );
 }

@@ -1,9 +1,9 @@
+import { Button } from "@develma/ui";
 import type { Block, Message } from "@dodok/shared";
 import { useId } from "react";
 import { useMe } from "@/api/queries";
 import { resolveRef } from "@/features/attachments/resolve";
 import { attachmentHref } from "@/features/attachments/url";
-import { Button } from "@/ui/button";
 import { CARD_BUTTON_WRAP } from "../cardButton";
 import { ReasonHint } from "../DisabledHint";
 import { itemState, reasonText } from "../state";
@@ -88,9 +88,9 @@ export function ActionsBlock({ block, message, io, expired }: Props) {
         if (row.kind === "blocked") {
           return (
             <Button
-              key={row.item.id}
-              variant="outline"
               size="sm"
+              color="neutral"
+              key={row.item.id}
               className={CARD_BUTTON_WRAP}
               disabled
               aria-describedby={hintId(row.why)}
@@ -101,19 +101,24 @@ export function ActionsBlock({ block, message, io, expired }: Props) {
         }
         if (row.kind === "link") {
           return (
-            <Button key={row.item.id} asChild variant="outline" size="sm" className={CARD_BUTTON_WRAP}>
-              <a href={row.href} target="_blank" rel="noopener noreferrer">
-                {row.label}
-              </a>
+            <Button
+              size="sm"
+              color="neutral"
+              key={row.item.id}
+              className={CARD_BUTTON_WRAP}
+              href={row.href}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {row.label}
             </Button>
           );
         }
         const { item, state } = row;
         return (
           <Button
-            key={item.id}
             size="sm"
-            variant={STYLE[item.style]}
+            key={item.id}
             className={CARD_BUTTON_WRAP}
             disabled={state.disabled}
             aria-describedby={hintId(row.why)}

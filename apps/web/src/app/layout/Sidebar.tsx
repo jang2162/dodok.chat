@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { Link } from "@tanstack/react-router";
 import { FolderIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
 import { useCanManage, useMe } from "@/api/queries";
@@ -9,7 +10,6 @@ import { OpsBadge } from "@/features/settings-shell/OpsBadge";
 import { useBaseZone } from "@/features/grouping/dnd";
 import { SidebarDndProvider } from "@/features/sidebar/dnd";
 import { CreateSectionButton, SidebarSections } from "@/features/sidebar/SidebarSections";
-import { Button } from "@/ui/button";
 import { ConnectionDots } from "./ConnectionDots";
 
 /**
@@ -65,7 +65,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <ChannelsHeading />
             <ChannelList onNavigate={onNavigate} />
             <CreateChannelDialog onCreated={onNavigate}>
-              <Button variant="ghost" size="sm" className="justify-start px-2 font-normal text-ui-muted">
+              <Button size="sm" color="neutral" buttonStyle="plain" className="justify-start">
                 <PlusIcon />
                 채널 만들기
               </Button>

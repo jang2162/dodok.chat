@@ -213,7 +213,7 @@ describe("러너 설정 카드 — 루트 더하기", () => {
     expect(await within(roots).findByRole("listitem", { name: "code" })).toHaveTextContent("~/code");
     expect(server.calls.find((c) => c.method === "POST")?.body).toEqual({ path: "~/code" });
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("루트 추가 ~/code");
     expect(server.puts()).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "넓혀서 저장" }));
@@ -272,10 +272,10 @@ describe("러너 설정 카드 — 저장", () => {
     const card = await renderCard();
     await userEvent.selectOptions(within(card).getByLabelText("Claude Code 권한 상한"), "auto");
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Claude Code 권한 상한 auto");
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(server.puts()).toEqual([]);
   });
 
@@ -286,7 +286,9 @@ describe("러너 설정 카드 — 저장", () => {
       within(card).getByRole("switch", { name: "Claude Code 작업 디렉터리 밖 접근 허용" }),
     );
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent("Claude Code 작업 디렉터리 밖 접근 허용");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      "Claude Code 작업 디렉터리 밖 접근 허용",
+    );
   });
 
   it("앱 MCP all 저장은 확인 대화상자", async () => {
@@ -294,7 +296,7 @@ describe("러너 설정 카드 — 저장", () => {
     const card = await renderCard();
     await userEvent.selectOptions(within(card).getByLabelText("앱 MCP"), "all");
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
-    expect(await screen.findByRole("dialog")).toHaveTextContent("앱 MCP all");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("앱 MCP all");
   });
 
   it("좁히는 저장(권한 상한을 plan 으로·동시 실행 수)은 대화상자 없이 바로 보내고, 응답 버전을 다음 baseVersion 으로 쓴다", async () => {
@@ -353,7 +355,7 @@ describe("러너 설정 카드 — 저장", () => {
     expect(alert).toHaveTextContent("다른 곳에서 설정이 바뀌었습니다");
     server.setView(viewOf({ version: 4, settings: settingsWith({ maxConcurrentRuns: 7 }) }));
     await userEvent.click(within(alert).getByRole("button", { name: "다시 불러오기" }));
-    await waitFor(() => expect(within(card).getByLabelText("동시 실행 수")).toHaveValue(7));
+    await waitFor(() => expect(within(card).getByLabelText("동시 실행 수")).toHaveValue("7"));
     expect(within(card).getByLabelText("Claude Code 권한 상한")).toHaveValue("default");
     expect(within(card).queryByRole("alert")).toBeNull();
   });

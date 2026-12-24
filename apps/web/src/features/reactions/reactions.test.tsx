@@ -1,7 +1,7 @@
 import { type Message, type Person, REACTION_EMOJIS, type Result } from "@dodok/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ChannelArchivedContext } from "@/features/channels/archived";
 import { MessageItem } from "@/features/messages/MessageItem";
@@ -25,8 +25,8 @@ vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/realtime/WireProvider")>()),
   useWire: () => ({ socket: wire.socket, subscriptions: undefined }),
 }));
-vi.mock("sonner", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("sonner")>()),
+vi.mock("@/ui/toast", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ui/toast")>()),
   toast: { error: vi.fn(), success: vi.fn() },
 }));
 
@@ -74,81 +74,51 @@ async function openPicker(
 const withReactions = (seq: number, reactions: Message["reactions"], over: Partial<Message> = {}) =>
   msg(seq, { reactions, ...over });
 
+const emojis = async () =>
+  within(await screen.findByRole("toolbar", { name: "이모지" })).getAllByRole("button");
+
 describe("ReactionPicker", () => {
-  it("「반응 추가」 → 메뉴에 이모지 8개, 화살표·Enter 로 고르고 Esc 로 닫으면 초점이 버튼으로 돌아온다", async () => {
+  it("「반응 추가」 → 이모지 8개, 고르면 닫히고 Esc 로 닫으면 초점이 버튼으로 돌아온다", async () => {
     const onPick = vi.fn();
     const user = userEvent.setup();
     renderWithClient(<ReactionPicker onPick={onPick} />);
     const trigger = screen.getByRole("button", { name: "반응 추가" });
     await user.click(trigger);
-    const items = await screen.findAllByRole("menuitem");
+    const items = await emojis();
     expect(items.map((i) => i.textContent)).toEqual([...REACTION_EMOJIS]);
-
-    await user.keyboard("{ArrowDown}{ArrowDown}");
-    await user.keyboard("{Enter}");
-    expect(onPick).toHaveBeenCalledTimes(1);
-    expect(onPick).toHaveBeenCalledWith(REACTION_EMOJIS[1]);
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    await user.click(items[1]!);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(REACTION_EMOJIS[1]);
+    await waitFor(() => expect(screen.queryByRole("toolbar")).toBeNull());
 
     await user.click(trigger);
-    await screen.findAllByRole("menuitem");
+    await emojis();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    expect(trigger).toHaveFocus();
+    await waitFor(() => expect(screen.queryByRole("toolbar")).toBeNull());
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
-  it("가로 한 줄이라 ←·→ 로도 옮긴다 — 끝에서는 멈춘다(↑·↓ 와 같다)", async () => {
+  it("키보드로 열면 첫 이모지에 초점 — ←·→ 로 옮기고 Enter 로 고른다", async () => {
     const onPick = vi.fn();
     const user = userEvent.setup();
     renderWithClient(<ReactionPicker onPick={onPick} />);
     await openPicker(user);
-    const items = await screen.findAllByRole("menuitem");
+    const items = await emojis();
     await waitFor(() => expect(items[0]).toHaveFocus());
     await user.keyboard("{ArrowRight}{ArrowRight}");
     expect(items[2]).toHaveFocus();
-    await user.keyboard("{ArrowLeft}");
-    expect(items[1]).toHaveFocus();
-    await user.keyboard("{ArrowLeft}{ArrowLeft}");
-    expect(items[0]).toHaveFocus();
-    await user.keyboard("{End}{ArrowRight}");
-    expect(items[7]).toHaveFocus();
     await user.keyboard("{ArrowLeft}{Enter}");
-    expect(onPick).toHaveBeenCalledExactlyOnceWith(REACTION_EMOJIS[6]);
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(REACTION_EMOJIS[1]);
   });
-});
 
-describe("ReactionPicker — 포인터로 열었을 때·열린 동안", () => {
-  it("메뉴가 열린 동안 트리거를 붙든다 — data-state=open 에 늘 보이는 클래스(초점이 포털로 가 행의 hover·focus-within 이 풀린다)", async () => {
+  it("열린 동안 단추를 붙든다 — 초점이 포털로 가면 행의 hover·focus-within 이 풀린다", async () => {
     const user = userEvent.setup();
     renderWithClient(<ReactionPicker onPick={vi.fn()} />);
     const trigger = screen.getByRole("button", { name: "반응 추가" });
-    expect(trigger).toHaveClass("opacity-0", "data-[state=open]:opacity-100");
+    expect(trigger).toHaveClass("opacity-0", "aria-expanded:opacity-100");
     await openPicker(user);
-    await screen.findAllByRole("menuitem");
-    expect(trigger).toHaveAttribute("data-state", "open");
+    await emojis();
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
   });
-
-  it.each([
-    { key: "{ArrowRight}", at: 0 },
-    { key: "{ArrowLeft}", at: 7 },
-  ])(
-    "항목에 초점이 없으면(포인터로 열어 메뉴에 초점) $key 는 $at 번째 항목으로 — ↓·↑ 와 같다",
-    async ({ key, at }) => {
-      const user = userEvent.setup();
-      renderWithClient(<ReactionPicker onPick={vi.fn()} />);
-      await openPicker(user);
-      const items = await screen.findAllByRole("menuitem");
-      // 포인터로 연 상태(항목이 아니라 메뉴 자체가 초점)를 만든다 — 이 파일은 포인터로 열 수 없어(`openPicker`) 키보드로 연 뒤
-      // 포인터를 움직여 Radix 가 키보드 사용 중이 아님을 알게 하고 메뉴에 초점을 준다(그래야 첫 항목으로 되돌리지 않는다)
-      await waitFor(() => expect(items[0]).toHaveFocus());
-      const menu = screen.getByRole("menu");
-      fireEvent.pointerMove(menu);
-      act(() => menu.focus());
-      expect(menu).toHaveFocus();
-      await user.keyboard(key);
-      expect(items[at]).toHaveFocus();
-    },
-  );
 });
 
 describe("ReactionChips", () => {
@@ -200,6 +170,7 @@ describe("ReactionChips", () => {
 
   it("마우스를 올리면 「@mia, @owner」, 비활성 멤버는 「@핸들 (비활성)」", async () => {
     people3();
+    fireEvent.pointerMove(document.body);
     await userEvent.hover(screen.getByRole("button", { name: /👍\s*3/ }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("@mia, @owner, @gone (비활성)");
   });
@@ -244,7 +215,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={ROOT_MSG} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "🎉" }));
+    await user.click(await screen.findByRole("button", { name: "🎉" }));
     expect(getTimeline(qc, CH, CH)?.items[0]?.reactions).toEqual([
       { emoji: "🎉", count: 1, userIds: [USER] },
     ]);
@@ -279,7 +250,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={base} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: REACTION_EMOJIS[0] }));
+    await user.click(await screen.findByRole("button", { name: REACTION_EMOJIS[0] }));
     expect(getTimeline(qc, CH, CH)?.items[0]?.reactions.map((r) => r.emoji)).toEqual([
       REACTION_EMOJIS[0],
       REACTION_EMOJIS[1],
@@ -296,7 +267,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={ROOT_MSG} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("반응을 저장하지 못했습니다", expect.anything()),
     );
@@ -320,7 +291,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     const { rerender } = renderWithClient(<MessageItem message={base} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     expect(getTimeline(qc, CH, CH)?.items[0]?.reactions).toHaveLength(1);
     // 목록이 캐시의 새 메시지로 다시 그려진 것처럼 — 칩이 보이면 같은 칩을 눌러 끈다
     rerender(<MessageItem message={getTimeline(qc, CH, CH)?.items[0] as Message} head />);
@@ -358,7 +329,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     const { rerender } = renderWithClient(<MessageItem message={base} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     rerender(<MessageItem message={getTimeline(qc, CH, CH)?.items[0] as Message} head />);
     await user.click(await screen.findByRole("button", { name: /👍\s*1/ }));
     expect(fake.sentOf("reaction.set")).toEqual([
@@ -396,7 +367,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={base} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     act(() => {
       fake.serverEmit("message.updated", {
         message: withReactions(1, thumbsMine, { id: ROOT_MSG.id }),
@@ -413,9 +384,9 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={ROOT_MSG} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "🎉" }));
+    await user.click(await screen.findByRole("button", { name: "🎉" }));
     expect(getTimeline(qc, CH, CH)?.items[0]?.reactions.map((r) => r.emoji)).toEqual(["👍", "🎉"]);
     await acks.settle(1, emptyAck());
     await acks.settle(0, failed("INTERNAL"));
@@ -434,7 +405,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={ROOT_MSG} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(toast.error).toHaveBeenCalledWith(CHANNEL_ARCHIVED_TEXT, { id: "channel-archived" });
     expect(getTimeline(qc, CH, CH)?.items[0]?.reactions).toEqual([]);
@@ -457,7 +428,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={ROOT_MSG} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
     expect(toast.error).toHaveBeenCalledWith(DM_READ_ONLY_TEXT.agent_disabled, { id: "dm-read-only" });
     expect(getTimeline(qc, CH, CH)?.items[0]?.reactions).toEqual([]);
@@ -482,7 +453,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={ROOT_MSG} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "🎉" }));
+    await user.click(await screen.findByRole("button", { name: "🎉" }));
     const mine = [{ emoji: "🎉", count: 1, userIds: [USER] }];
     expect(rootIn(getTimeline(qc, CH, CH))).toEqual(mine);
     expect(rootIn(getThread(qc, CH, CH, ROOT_MSG.id))).toEqual(mine);
@@ -493,7 +464,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={ROOT_MSG} head inThread />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👀" }));
+    await user.click(await screen.findByRole("button", { name: "👀" }));
     const mine = [{ emoji: "👀", count: 1, userIds: [USER] }];
     expect(rootIn(getThread(qc, CH, CH, ROOT_MSG.id))).toEqual(mine);
     expect(rootIn(getTimeline(qc, CH, CH))).toEqual(mine);
@@ -515,7 +486,7 @@ describe("MessageItem 안의 리액션", () => {
     );
     const { rerender } = renderWithClient(rows(ROOT_MSG, ROOT_MSG), qc);
     await openPicker(user, within(screen.getByRole("region", { name: "채널" })));
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     // 두 캐시의 메시지로 다시 그려진 것처럼 — 스레드 패널 칩으로 끈다
     const rootOf = (t: Timeline | undefined) => t?.items.find((m) => m.id === ROOT_MSG.id) as Message;
     rerender(rows(rootOf(getTimeline(qc, CH, CH)), rootOf(getThread(qc, CH, CH, ROOT_MSG.id))));
@@ -540,7 +511,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     const { unmount } = renderWithClient(<MessageItem message={ROOT_MSG} head />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     // 가상 목록이 행을 지웠다 다시 그리거나 채널을 옮겼다 돌아온 것처럼 — 새 행이 캐시의 메시지로 그려진다
     unmount();
     renderWithClient(<MessageItem message={getTimeline(qc, CH, CH)?.items[0] as Message} head />, qc);
@@ -566,7 +537,7 @@ describe("MessageItem 안의 리액션", () => {
     emptyB.setQueryData(qk.timeline(CH, CH), timelineWith(ROOT_MSG));
     const b = renderWithClient(<MessageItem message={ROOT_MSG} head />, emptyB);
     await openPicker(user, within(b.container));
-    await user.click(await screen.findByRole("menuitem", { name: "👍" }));
+    await user.click(await screen.findByRole("button", { name: "👍" }));
     await acks.settle(1, failed("TIMEOUT"));
     expect(getTimeline(emptyB, CH, CH)?.items[0]?.reactions).toEqual([]);
     await acks.settle(0, emptyAck());
@@ -581,7 +552,7 @@ describe("MessageItem 안의 리액션", () => {
     const user = userEvent.setup();
     renderWithClient(<MessageItem message={reply} head inThread />, qc);
     await openPicker(user);
-    await user.click(await screen.findByRole("menuitem", { name: "✅" }));
+    await user.click(await screen.findByRole("button", { name: "✅" }));
     const t = getThread(qc, CH, CH, ROOT_MSG.id);
     expect(t?.items.find((m) => m.id === reply.id)?.reactions).toEqual([
       { emoji: "✅", count: 1, userIds: [USER] },

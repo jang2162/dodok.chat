@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import {
   compareVersions,
   type GatewaySetup,
@@ -12,7 +13,6 @@ import { ApiRequestError, api } from "@/api/http";
 import { qk } from "@/api/queries";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { CopyBlock } from "@/features/setup/sections";
-import { Button } from "@/ui/button";
 import { ArrowUpCircleIcon } from "lucide-react";
 
 // 원격 업데이트(원격 업데이트 스펙 U8·U9) — 러너 상세 머리의 「러너 업데이트」와 「판 X · 최신 Y」, Gateway 상세의 「[업데이트]」. 누르면 확인 → 「업데이트 중…」 →
@@ -98,10 +98,9 @@ export function RunnerUpdateButton({ update: u }: { update: RunnerUpdateState | 
   if (!u || !u.newer || u.runner.remoteUpdate !== "on") return null;
   return (
     <Button
-      ref={u.button}
-      type="button"
       size="sm"
-      variant="outline"
+      color="neutral"
+      ref={u.button}
       disabled={u.updating || u.start.isPending}
       onClick={() => {
         u.start.reset();
@@ -233,9 +232,9 @@ export function PluginUpdate({
               : `플러그인 ${plugin.version} · 최신은 서버가 품은 빌드`}
           </span>
           <Button
-            ref={button}
             size="sm"
-            variant="outline"
+            color="neutral"
+            ref={button}
             disabled={updating || start.isPending || npmLocked}
             onClick={openDialog}
           >

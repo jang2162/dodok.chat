@@ -1,18 +1,16 @@
+import { Alert, Button, Checkbox, IconButton, Switch, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import type { Agent, Channel } from "@dodok/shared";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { formError, validationField } from "@/api/formErrors";
 import { useCanManage } from "@/api/queries";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { Switch } from "@/ui/switch";
+
 import { usePatchChannel } from "./mutations";
 import { type RelayForm, type RelayFormField, fromForm, toForm } from "./relayPolicyForm";
 import { useRegisterDraft } from "./draft";
-import { DIRTY_FIELD, Saved, Section } from "./Section";
+import { DirtyLabel, Saved, Section } from "./Section";
 
 /**
  * 릴레이 정책(스펙 6.3): 턴 상한, 일일 실행 상한(빈칸 = 없음), 모아 받기 시간(빈칸 = 마감 없음 — 기본값이 없다, 서브세션 스펙 「시간 초과」), 허용 쌍. 저장은 패널 아래 저장 막대가 한다(`useRegisterDraft`). 「모든 에이전트끼리 허용」을 끄면
@@ -93,18 +91,21 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
       : { changed, save: submit, reset: () => (setDraft(undefined), setError(undefined)) },
   );
 
-  /** 그 칸의 오류면 표시와 설명을 잇는다 */
-  const fieldProps = (field: RelayFormField, hintId: string) =>
-    error?.field === field
-      ? { "aria-invalid": true as const, "aria-describedby": `${hintId} ${id}-error` }
-      : { "aria-describedby": hintId };
+  /** 칸의 이름과 바뀐 표시, 그 칸의 오류면 문구 */
+  const fieldProps = (field: Exclude<RelayFormField, "pairs">, label: string) => ({
+    label: <DirtyLabel dirty={dirty[field]}>{label}</DirtyLabel>,
+    isInvalid: error?.field === field,
+    errorMessage: error?.message,
+  });
 
   return (
     <Section title="릴레이 정책" locked={locked}>
       <div className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-turns`}>턴 상한</Label>
+          <Field
+            {...fieldProps("maxRelayTurns", "턴 상한")}
+            description="에이전트끼리 이어 부르는 횟수(0~32)"
+          >
             <div className="flex items-center gap-1">
               <StepButton
                 label="턴 상한 줄이기"
@@ -114,13 +115,11 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
               >
                 <MinusIcon aria-hidden="true" />
               </StepButton>
-              <Input
-                id={`${id}-turns`}
+              <TextInput
                 inputMode="numeric"
                 value={form.maxRelayTurns}
                 data-dirty={dirty.maxRelayTurns || undefined}
-                className={cn("text-center tabular-nums", DIRTY_FIELD)}
-                {...fieldProps("maxRelayTurns", `${id}-turns-hint`)}
+                className={"tabular-nums"}
                 disabled={disabled}
                 onChange={(e) => edit({ maxRelayTurns: e.target.value })}
               />
@@ -133,62 +132,41 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
                 <PlusIcon aria-hidden="true" />
               </StepButton>
             </div>
-            <p id={`${id}-turns-hint`} className="text-xs text-ui-muted">
-              에이전트끼리 이어 부르는 횟수(0~32)
-            </p>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-daily`}>일일 실행 상한</Label>
-            <Input
-              id={`${id}-daily`}
+          </Field>
+          <Field {...fieldProps("dailyRunLimit", "일일 실행 상한")} description="비우면 상한 없음">
+            <TextInput
               inputMode="numeric"
               value={form.dailyRunLimit}
               placeholder="없음"
               data-dirty={dirty.dailyRunLimit || undefined}
-              className={DIRTY_FIELD}
-              {...fieldProps("dailyRunLimit", `${id}-daily-hint`)}
               disabled={disabled}
               onChange={(e) => edit({ dailyRunLimit: e.target.value })}
             />
-            <p id={`${id}-daily-hint`} className="text-xs text-ui-muted">
-              비우면 상한 없음
-            </p>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-gather`}>모아 받기 시간(분)</Label>
-            <Input
-              id={`${id}-gather`}
+          </Field>
+          <Field
+            {...fieldProps("gatherTimeoutMinutes", "모아 받기 시간(분)")}
+            description="다른 에이전트에게 맡긴 일의 결과를 기다리는 시간(1~1440). 비우면 마감 없음"
+          >
+            <TextInput
               inputMode="numeric"
               value={form.gatherTimeoutMinutes}
               placeholder="마감 없음"
               data-dirty={dirty.gatherTimeoutMinutes || undefined}
-              className={DIRTY_FIELD}
-              {...fieldProps("gatherTimeoutMinutes", `${id}-gather-hint`)}
               disabled={disabled}
               onChange={(e) => edit({ gatherTimeoutMinutes: e.target.value })}
             />
-            <p id={`${id}-gather-hint`} className="text-xs text-ui-muted">
-              다른 에이전트에게 맡긴 일의 결과를 기다리는 시간(1~1440). 비우면 마감 없음
-            </p>
-          </div>
+          </Field>
         </div>
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <Label htmlFor={`${id}-all`}>모든 에이전트끼리 허용</Label>
-            <p id={`${id}-all-hint`} className="text-xs text-ui-muted">
-              끄면 아래 표에서 고른 쌍만 서로 이어 부릅니다
-            </p>
-          </div>
+        <Field description="끄면 아래 표에서 고른 쌍만 서로 이어 부릅니다">
           <Switch
-            id={`${id}-all`}
-            checked={form.allowAll}
-            aria-describedby={`${id}-all-hint`}
+            isSelected={form.allowAll}
             data-dirty={dirty.allowAll || undefined}
-            className="data-dirty:ring-2 data-dirty:ring-ui-accent"
-            disabled={disabled}
-            onCheckedChange={(allowAll) => edit({ allowAll })}
-          />
-        </div>
+            isDisabled={disabled}
+            onChange={(allowAll) => edit({ allowAll })}
+          >
+            <DirtyLabel dirty={dirty.allowAll}>모든 에이전트끼리 허용</DirtyLabel>
+          </Switch>
+        </Field>
         {!form.allowAll && (
           <PairGrid
             agents={agents}
@@ -198,10 +176,10 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
             onSetMany={setPairs}
           />
         )}
-        {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
+        {error && error.field === undefined && (
+          <Alert color="danger" live="assertive">
             {error.message}
-          </p>
+          </Alert>
         )}
         {saved && <Saved />}
       </div>
@@ -230,20 +208,18 @@ function StepButton({
   children: ReactNode;
 }) {
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="icon-sm"
-      aria-label={label}
-      disabled={disabled}
-      aria-disabled={atLimit || undefined}
-      className="shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+    <IconButton
+      label={label}
+      size="sm"
+      icon={children}
+      buttonStyle="outline"
+      disabled={disabled || atLimit}
+      className="shrink-0"
       onClick={() => {
         if (!atLimit) onStep();
       }}
-    >
-      {children}
-    </Button>
+      disabledMode="aria"
+    />
   );
 }
 
@@ -303,9 +279,9 @@ function PairGrid({
               {agents.map((to) => (
                 <th key={to.id} scope="col" className="p-1 text-center">
                   <Button
-                    type="button"
-                    variant="ghost"
                     size="sm"
+                    color="neutral"
+                    buttonStyle="plain"
                     className={headButton}
                     disabled={disabled}
                     aria-label={`@${to.handle} 가 받는 쌍 모두`}
@@ -322,9 +298,9 @@ function PairGrid({
               <tr key={from.id} className="border-t">
                 <th scope="row" className="sticky left-0 z-10 bg-ui-bg p-1 text-left">
                   <Button
-                    type="button"
-                    variant="ghost"
                     size="sm"
+                    color="neutral"
+                    buttonStyle="plain"
                     className={headButton}
                     disabled={disabled}
                     aria-label={`@${from.handle} 가 보내는 쌍 모두`}
@@ -342,9 +318,9 @@ function PairGrid({
                     ) : (
                       <Checkbox
                         aria-label={`@${from.handle} → @${to.handle}`}
-                        checked={has(from.id, to.id)}
-                        disabled={disabled}
-                        onCheckedChange={(on) => onToggle(from.id, to.id, on === true)}
+                        isSelected={has(from.id, to.id)}
+                        isDisabled={disabled}
+                        onChange={(on) => onToggle(from.id, to.id, on === true)}
                       />
                     )}
                   </td>

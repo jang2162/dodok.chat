@@ -1,21 +1,12 @@
+import { Alert, Button, Radio, RadioGroup } from "@develma/ui";
 import type { Agent, RunnerProject, RunnerSummary } from "@dodok/shared";
 import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { useAgents } from "@/api/queries";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/ui/dialog";
-import { Label } from "@/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+
 import { CHECK_REASON, projectPlace, runnerRequestError } from "./copy";
 import { useMoveRunnerProject } from "./mutations";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
  * 옮길 러너의 천장 밖 에이전트(서버 400 `details.field === "runnerId"`, `agentIds` — 러너 일반화 계획 Task 5 Step 3b′). 에이전트마다
@@ -135,32 +126,28 @@ export function MoveProjectDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
       {/* 줄의 다른 버튼과 같은 이름 꼴(ProjectList a11yName) — 라벨이 같은 두 줄을 자리로 가른다 */}
       {!controlled && (
         <Button
-          ref={trigger}
-          type="button"
           size="sm"
-          variant="outline"
+          color="neutral"
+          ref={trigger}
           aria-label={`${project.label} (${projectPlace(project)}) 옮기기`}
           onClick={() => onOpenChange(true)}
         >
           옮기기
         </Button>
       )}
-      <DialogContent
-        closeDisabled={move.isPending}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          (moved.current ? afterMove() : (returnFocus?.current ?? trigger.current))?.focus();
-        }}
+      <AppDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={<>「{project.label}」 다른 러너로 옮기기</>}
+        description="프로젝트와 그 에이전트가 함께 옮겨 갑니다."
+        onClosed={() => (moved.current ? afterMove() : (returnFocus?.current ?? trigger.current))?.focus()}
+        busy={move.isPending}
       >
         <form onSubmit={submit} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>「{project.label}」 다른 러너로 옮기기</DialogTitle>
-            <DialogDescription>프로젝트와 그 에이전트가 함께 옮겨 갑니다.</DialogDescription>
-          </DialogHeader>
           {others.length === 0 ? (
             <p className="text-sm text-ui-muted">옮길 다른 러너가 없습니다.</p>
           ) : (
@@ -168,39 +155,32 @@ export function MoveProjectDialog({
               <legend className="mb-1 text-sm font-medium">옮길 러너</legend>
               <RadioGroup
                 value={target ?? ""}
-                onValueChange={(v) => {
+                onChange={(v) => {
                   setTarget(v);
                   setError(undefined);
                 }}
-                className="flex flex-col gap-2"
               >
                 {others.map((r) => (
-                  <div key={r.id} className="flex items-center gap-2">
-                    <RadioGroupItem id={`${id}-${r.id}`} value={r.id} disabled={!r.connected} />
-                    <Label
-                      htmlFor={`${id}-${r.id}`}
-                      className={r.connected ? "font-normal" : "font-normal text-ui-muted"}
-                    >
-                      {r.label}
-                      {!r.connected && " (끊김)"}
-                    </Label>
-                  </div>
+                  <Radio key={r.id} value={r.id} isDisabled={!r.connected}>
+                    {r.label}
+                    {!r.connected && " (끊김)"}
+                  </Radio>
                 ))}
               </RadioGroup>
             </fieldset>
           )}
           {error !== undefined && (
-            <Alert ref={errorLine} tabIndex={-1} variant="destructive" className="outline-none">
-              <AlertDescription>{error}</AlertDescription>
+            <Alert color="danger" live="assertive" ref={errorLine} tabIndex={-1}>
+              {error}
             </Alert>
           )}
-          <DialogFooter>
+          <DialogActions>
             <Button type="submit" disabled={!picked || move.isPending}>
               {move.isPending ? "옮기는 중…" : "옮기기"}
             </Button>
-          </DialogFooter>
+          </DialogActions>
         </form>
-      </DialogContent>
-    </Dialog>
+      </AppDialog>
+    </>
   );
 }

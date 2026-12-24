@@ -1,3 +1,5 @@
+import { Button, Radio, RadioGroup, Segment, SegmentedControl, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import {
   type CreateWorktreeBody,
   isSelectableRoot,
@@ -9,11 +11,7 @@ import {
 import { type KeyboardEvent, useId, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { formError } from "@/api/formErrors";
-import { Button } from "@/ui/button";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+
 import { DirectoryBrowser, REL_PATH_RULE } from "./AddProjectDialog";
 import {
   BROWSE_OFF,
@@ -126,47 +124,38 @@ export function WorktreeFields({
   const [editing, setEditing] = useState(false);
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${ids}-label`}>워크트리 이름</Label>
-        <Input
-          id={`${ids}-label`}
+      <Field label="워크트리 이름" errorMessage={draft.labelError} isInvalid={draft.labelError !== undefined}>
+        <TextInput
           value={draft.label}
           maxLength={PROJECT_LABEL_MAX}
           autoComplete="off"
           disabled={disabled}
-          aria-invalid={draft.labelError !== undefined}
-          aria-describedby={draft.labelError ? `${ids}-label-error` : undefined}
           onChange={(e) => draft.setLabel(e.target.value)}
         />
-        <FieldError id={`${ids}-label-error`}>{draft.labelError}</FieldError>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${ids}-branch`}>브랜치</Label>
-        <Input
-          id={`${ids}-branch`}
+      </Field>
+      <Field
+        label="브랜치"
+        description="없는 이름이면 이 프로젝트의 지금 커밋에서 새로 만듭니다. 있는 브랜치면 그것을 체크아웃합니다."
+        errorMessage={draft.branchError}
+        isInvalid={draft.branchError !== undefined}
+      >
+        <TextInput
           value={draft.branch}
           maxLength={BRANCH_MAX}
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
           disabled={disabled}
-          aria-invalid={draft.branchError !== undefined}
-          aria-describedby={draft.branchError ? `${ids}-branch-error` : `${ids}-branch-hint`}
           onChange={(e) => draft.setBranch(e.target.value)}
         />
-        <p id={`${ids}-branch-hint`} className="text-xs text-ui-muted">
-          없는 이름이면 이 프로젝트의 지금 커밋에서 새로 만듭니다. 있는 브랜치면 그것을 체크아웃합니다.
-        </p>
-        <FieldError id={`${ids}-branch-error`}>{draft.branchError}</FieldError>
-      </div>
+      </Field>
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">위치</span>
         <div className="flex flex-wrap items-center gap-2">
           <code className="min-w-0 font-mono text-sm break-all">{placeOf(runner, draft.location)}</code>
           <Button
-            type="button"
             size="sm"
-            variant="outline"
+            color="neutral"
             disabled={disabled}
             aria-expanded={editing}
             onClick={() => setEditing((v) => !v)}
@@ -175,9 +164,9 @@ export function WorktreeFields({
           </Button>
           {draft.picked && (
             <Button
-              type="button"
               size="sm"
-              variant="ghost"
+              color="neutral"
+              buttonStyle="plain"
               disabled={disabled}
               onClick={() => {
                 draft.setPick(undefined);
@@ -220,45 +209,31 @@ function LocationEditor({ runner, onPick }: { runner: RunnerSummary; onPick: (pi
   return (
     <div className="flex min-w-0 flex-col gap-3 rounded-ui border p-3">
       {roots.length > 1 && (
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">루트</legend>
-          <RadioGroup value={root.id} onValueChange={setRootId} className="flex flex-wrap gap-4">
+        <Field label="루트">
+          <RadioGroup value={root.id} onChange={setRootId} orientation="horizontal">
             {roots.map((r) => (
-              <div key={r.id} className="flex items-center gap-2">
-                <RadioGroupItem id={`${ids}-${r.id}`} value={r.id} />
-                <Label htmlFor={`${ids}-${r.id}`} className="font-normal">
-                  {r.label}
-                </Label>
-              </div>
+              <Radio key={r.id} value={r.id}>
+                {r.label}
+              </Radio>
             ))}
           </RadioGroup>
-        </fieldset>
+        </Field>
       )}
       {browseOff ? (
         <p role="note" className="text-sm text-ui-muted">
           {BROWSE_OFF}
         </p>
       ) : (
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={mode === "browse" ? "secondary" : "ghost"}
-            aria-pressed={mode === "browse"}
-            onClick={() => setMode("browse")}
-          >
-            둘러보기
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={mode === "type" ? "secondary" : "ghost"}
-            aria-pressed={mode === "type"}
-            onClick={() => setMode("type")}
-          >
-            직접 입력
-          </Button>
-        </div>
+        <SegmentedControl
+          aria-label="고르는 방법"
+          size="sm"
+          className="self-start"
+          value={mode}
+          onChange={(v) => setMode(v as "browse" | "type")}
+        >
+          <Segment value="browse">둘러보기</Segment>
+          <Segment value="type">직접 입력</Segment>
+        </SegmentedControl>
       )}
       {typing ? (
         <TypedLocation
@@ -303,27 +278,22 @@ function TypedLocation({ rootLabel, onPick }: { rootLabel: string; onPick: (relP
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>루트 안의 경로</Label>
-      <div className="flex items-center gap-2">
-        <span className="shrink-0 text-sm text-ui-muted">{rootLabel}/</span>
-        <Input
-          id={id}
+      <Field label="루트 안의 경로" errorMessage={error} isInvalid={error !== undefined}>
+        <TextInput
+          prefix={`${rootLabel}/`}
           value={raw}
           placeholder="worktrees/feat"
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
-          aria-invalid={error !== undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
           onKeyDown={onKeyDown}
           onChange={(e) => {
             setRaw(e.target.value);
             setError(undefined);
           }}
         />
-      </div>
-      <FieldError id={`${id}-error`}>{error}</FieldError>
-      <Button type="button" size="sm" className="self-end" onClick={apply}>
+      </Field>
+      <Button size="sm" className="self-end" onClick={apply}>
         다음
       </Button>
     </div>

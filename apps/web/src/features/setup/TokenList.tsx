@@ -1,3 +1,4 @@
+import { Badge, Button } from "@develma/ui";
 import type { BridgeTokenRecord, GatewaySetup } from "@dodok/shared";
 import { type RefObject, useRef, useState } from "react";
 import { qk } from "@/api/queries";
@@ -5,8 +6,7 @@ import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideBut
 import { useHide } from "@/features/hide/useHide";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { StatusChip } from "@/features/connections/DetailCard";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
+
 import { useRevokeBridgeToken } from "./mutations";
 
 const WHEN = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
@@ -145,7 +145,7 @@ export function TokenList({
                   </span>
                   <span className="font-mono text-xs text-ui-muted">{`dbt_${token.prefix}…`}</span>
                   {token.id === connectedId && <StatusChip tone="success" label="지금 접속 중" />}
-                  {revoked && <Badge variant="outline">폐기됨</Badge>}
+                  {revoked && <Badge>폐기됨</Badge>}
                 </div>
                 <p className="text-xs text-ui-muted">
                   만든 때 {when(token.createdAt)} · 마지막 사용{" "}
@@ -159,16 +159,15 @@ export function TokenList({
               </div>
               {!revoked && (
                 <Button
-                  type="button"
                   size="sm"
-                  variant="outline"
+                  color="neutral"
                   aria-label={`${token.label} 폐기`}
                   disabled={revoke.isPending}
                   ref={(el) => {
                     if (el) revokeButtons.current.set(token.id, el);
                     else revokeButtons.current.delete(token.id);
                   }}
-                  onClick={(e) => start(token, e.currentTarget)}
+                  onClick={(e) => start(token, e.currentTarget as HTMLButtonElement)}
                 >
                   폐기
                 </Button>

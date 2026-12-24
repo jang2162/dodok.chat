@@ -7,7 +7,7 @@ import type {
 } from "@dodok/shared";
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useRef } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import type { z } from "zod";
 import { api } from "@/api/http";
 import { qk } from "@/api/queries";

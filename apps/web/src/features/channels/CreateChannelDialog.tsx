@@ -1,12 +1,12 @@
+import { Button, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { formError as serverFormError, validationField } from "@/api/formErrors";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { useCreateChannel } from "./mutations";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 const FIELDS = ["name", "topic"] as const;
 type Field = (typeof FIELDS)[number];
@@ -79,50 +79,40 @@ export function CreateChannelDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent aria-describedby={undefined}>
-        <form onSubmit={submit} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>채널 만들기</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-2">
-            <Label htmlFor={nameId}>이름</Label>
-            <Input
-              id={nameId}
-              value={name}
-              maxLength={80}
-              autoComplete="off"
-              aria-invalid={formError?.field === "name" || undefined}
-              aria-describedby={formError?.field === "name" ? errorId : undefined}
-              onChange={(e) => edit(setName, e.target.value)}
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label htmlFor={topicId}>주제</Label>
-            <Input
-              id={topicId}
-              value={topic}
-              maxLength={500}
-              autoComplete="off"
-              placeholder="선택"
-              aria-invalid={formError?.field === "topic" || undefined}
-              aria-describedby={formError?.field === "topic" ? errorId : undefined}
-              onChange={(e) => edit(setTopic, e.target.value)}
-            />
-          </div>
-          {formError && (
-            <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
-              {formError.message}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="submit" disabled={!trimmedName || create.isPending}>
-              {create.isPending ? "만드는 중…" : "만들기"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <AppDialog open={open} onOpenChange={onOpenChange} trigger={children} title="채널 만들기">
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label="이름">
+          <TextInput
+            value={name}
+            maxLength={80}
+            autoComplete="off"
+            aria-invalid={formError?.field === "name" || undefined}
+            aria-describedby={formError?.field === "name" ? errorId : undefined}
+            onChange={(e) => edit(setName, e.target.value)}
+          />
+        </Field>
+        <Field label="주제">
+          <TextInput
+            value={topic}
+            maxLength={500}
+            autoComplete="off"
+            placeholder="선택"
+            aria-invalid={formError?.field === "topic" || undefined}
+            aria-describedby={formError?.field === "topic" ? errorId : undefined}
+            onChange={(e) => edit(setTopic, e.target.value)}
+          />
+        </Field>
+        {formError && (
+          <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
+            {formError.message}
+          </p>
+        )}
+        <DialogActions>
+          <Button type="submit" disabled={!trimmedName || create.isPending}>
+            {create.isPending ? "만드는 중…" : "만들기"}
+          </Button>
+        </DialogActions>
+      </form>
+    </AppDialog>
   );
 }

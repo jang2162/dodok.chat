@@ -1,11 +1,9 @@
+import { Alert, Button, TextInput, type TextInputProps } from "@develma/ui";
+import { Field } from "@/ui/field";
 import { type AdapterProvider, Handle } from "@dodok/shared";
-import { type ComponentProps, type FormEvent, useId, useState } from "react";
+import { type ReactNode, type FormEvent, useId, useState } from "react";
 import { ApiRequestError } from "@/api/http";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { handleFrom } from "./handleFrom";
 import { PROVIDER_ID_LABEL } from "./providerLabels";
 import { AGENT_ARCHIVED_TEXT, detailField, formError, validationField } from "@/api/formErrors";
@@ -25,37 +23,17 @@ export function nameProblem(name: string): string | undefined {
   return undefined;
 }
 
-/**
- * 라벨·입력·오류 한 벌. 오류는 입력의 설명(aria-describedby)으로 잇고, 오류 자리는 늘 두는 라이브 영역이다.
- * 안내(`hint`)가 있으면 칸 아래에 늘 보이고, 오류가 없을 때의 설명이다 — 오류가 나면 설명은 오류 문구가 된다
- */
-function Field({
+/** 라벨·입력·오류·안내 한 벌 — 이름과 설명은 ui 의 `Field` 가 잇는다 */
+function TextField({
   label,
   error,
   hint,
   ...input
-}: { label: string; error?: string; hint?: string } & Omit<ComponentProps<"input">, "id">) {
-  const id = useId();
-  const describedBy = error !== undefined ? `${id}-error` : hint !== undefined ? `${id}-hint` : undefined;
+}: { label: ReactNode; error?: string; hint?: string } & Omit<TextInputProps, "id">) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        aria-invalid={error !== undefined}
-        aria-describedby={describedBy}
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
-        {...input}
-      />
-      {hint !== undefined && (
-        <p id={`${id}-hint`} className="text-xs text-ui-muted">
-          {hint}
-        </p>
-      )}
-      <FieldError id={`${id}-error`}>{error}</FieldError>
-    </div>
+    <Field label={label} errorMessage={error} isInvalid={error !== undefined} description={hint}>
+      <TextInput autoCapitalize="none" autoComplete="off" spellCheck={false} {...input} />
+    </Field>
   );
 }
 
@@ -73,20 +51,26 @@ type AgentFieldsProps = {
 
 /** 핸들·이름 입력 — 직접 입력 폼과 Gateway 목록 항목이 함께 쓴다 */
 export function AgentFields(props: AgentFieldsProps) {
-  const prefixed = (label: string) => (props.labelPrefix ? `${props.labelPrefix} ${label}` : undefined);
+  // `Field` 의 라벨이 칸의 이름이다 — 앞말은 이름에만 들고 보이지 않는다
+  const prefixed = (label: string) =>
+    props.labelPrefix ? (
+      <>
+        <span className="sr-only">{props.labelPrefix}</span> {label}
+      </>
+    ) : (
+      label
+    );
   return (
     <>
-      <Field
-        label="핸들"
-        aria-label={prefixed("핸들")}
+      <TextField
+        label={prefixed("핸들")}
         value={props.handle}
         onChange={(e) => props.onHandle(e.target.value)}
         error={props.handleError}
         disabled={props.disabled}
       />
-      <Field
-        label="이름"
-        aria-label={prefixed("이름")}
+      <TextField
+        label={prefixed("이름")}
         value={props.name}
         onChange={(e) => props.onName(e.target.value)}
         error={props.nameError}
@@ -230,7 +214,7 @@ export function ManualAgentForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
-      <Field
+      <TextField
         label={PROVIDER_ID_LABEL.openclaw}
         value={rawId}
         onChange={(e) => edit(setRawId)(e.target.value)}
@@ -249,9 +233,8 @@ export function ManualAgentForm({
       />
       {archivedId !== undefined && (
         <Button
-          type="button"
-          variant="outline"
           size="sm"
+          color="neutral"
           className="self-start"
           disabled={restoring || create.isPending}
           onClick={() => restore(archivedId, onCreated)}
@@ -260,8 +243,8 @@ export function ManualAgentForm({
         </Button>
       )}
       {serverError?.field === "form" && (
-        <Alert variant="destructive">
-          <AlertDescription>{serverError.message}</AlertDescription>
+        <Alert color="danger" live="assertive">
+          {serverError.message}
         </Alert>
       )}
       <Button type="submit" className="self-end" disabled={!ready || create.isPending}>

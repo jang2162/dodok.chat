@@ -1,10 +1,10 @@
+import { Button } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
 import { ChevronDownIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useCanManage } from "@/api/queries";
 import { useArchiveChannel } from "@/features/channels/mutations";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 /**
@@ -42,13 +42,7 @@ export function ArchiveSection({ channel }: { channel: Channel }) {
           <p className="text-sm text-ui-muted">
             보관하면 채널이 읽기 전용이 되고 사이드바에서 빠집니다. 「보관 해제」로 되돌릴 수 있습니다.
           </p>
-          <Button
-            ref={opener}
-            variant="outline"
-            size="sm"
-            className="self-start border-ui-danger-text text-ui-danger-text hover:bg-ui-danger-soft hover:text-ui-danger-text"
-            onClick={() => setOpen(true)}
-          >
+          <Button size="sm" color="neutral" ref={opener} className="self-start" onClick={() => setOpen(true)}>
             이 채널 보관
           </Button>
         </div>

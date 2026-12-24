@@ -1,13 +1,21 @@
+import { Drawer, Popover, PopoverContent, PopoverTrigger, SearchInput } from "@develma/ui";
 import type { Agent, ConversationAgentSettings } from "@dodok/shared";
-import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "@/lib/utils";
 import { agentColorVar } from "@/theme/agentColor";
 import { ChevronDownIcon, SettingsIcon } from "lucide-react";
-import { Popover, PopoverAnchor, PopoverContent } from "@/ui/popover";
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/ui/sheet";
+import { Button as AriaButton } from "react-aria-components";
+import { useAfterClose } from "@/ui/useAfterClose";
 import { modelLabelOf } from "./AgentSettingChips";
 import { CONTEXT_WARN_PERCENT, GaugeRing } from "./ContextGauge";
-import { Input } from "@/ui/input";
 
 /** 이 수 이상이면 설정 패널 위에 검색 칸(핸들·이름) */
 export const SEARCH_FROM = 5;
@@ -84,12 +92,10 @@ export function AgentPills({
   renderLine: (item: PillItem) => ReactNode;
   subscribe?: (open: (agentId: string) => void) => () => void;
 }) {
-  const [opener, setOpener] = useState<string | null>(null);
+  /** 어느 단추에서 열었나(`SUMMARY` 나 에이전트 id)와 초점을 줄 줄 */
+  const [opener, setOpener] = useState<{ at: string; line: string } | null>(null);
   const [query, setQuery] = useState("");
-  const openerEl = useRef<HTMLElement | null>(null);
-  const settingsButton = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const titleId = useId();
   const open = opener !== null;
 
   const anyMentioned = items.some((i) => mentioned.has(i.agent.id));
@@ -97,21 +103,28 @@ export function AgentPills({
   const top = percents.length === 0 ? null : Math.max(...percents);
   const attention = compact ? [] : items.filter((i) => contextWarn(i.row) || mentioned.has(i.agent.id));
 
-  const openFrom = (key: string, el: HTMLElement | null) => {
-    openerEl.current = el;
+  const openAt = (at: string, line = at) => {
     setQuery("");
-    setOpener(key);
+    setOpener({ at, line });
   };
-  const openRef = useRef(openFrom);
-  openRef.current = openFrom;
-  useEffect(() => subscribe?.((agentId) => openRef.current(agentId, settingsButton.current)), [subscribe]);
+  // 바깥(참여자 목록)에서 열면 설정 단추에 붙고, 닫으면 그 단추로 간다 — 연 자리는 이미 사라졌다
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const later = useAfterClose(open);
+  useEffect(
+    () =>
+      subscribe?.((agentId) => {
+        openAt(SUMMARY, agentId);
+        later(() => settingsButton.current?.focus());
+      }),
+    [subscribe, later],
+  );
   const close = () => {
     setOpener(null);
     setQuery("");
   };
   /** 누른 알약의 줄 — 설정 단추면 첫 줄. 그 줄의 첫 버튼(모델 칩)에 초점 */
   const focusLine = () => {
-    const target = items.find((i) => i.agent.id === opener) ?? items[0];
+    const target = items.find((i) => i.agent.id === opener?.line) ?? items[0];
     if (!target) return;
     const line = panel.current?.querySelector<HTMLElement>(
       `[data-testid="agent-settings-${CSS.escape(target.agent.handle)}"]`,
@@ -138,18 +151,14 @@ export function AgentPills({
   );
   const highlight = compact && anyMentioned && HIGHLIGHT;
   const settings = (
-    <button
+    <AriaButton
       ref={settingsButton}
-      type="button"
       // 좁은 화면은 누르는 자리만 44px — 보이는 알약은 안쪽 span 이 그린다
       className={
         sheet ? "group flex h-11 max-w-full min-w-11 items-center outline-none" : cn(PILL, highlight)
       }
       data-testid="agent-pill-summary"
       aria-label={`${only ? oneSettingsLabel(only.handle) : settingsLabel(items.length)}${tail}`}
-      aria-haspopup="dialog"
-      aria-expanded={opener === SUMMARY}
-      onClick={(e) => openFrom(SUMMARY, e.currentTarget)}
     >
       {sheet ? (
         <span
@@ -164,22 +173,19 @@ export function AgentPills({
       ) : (
         settingsFace
       )}
-    </button>
+    </AriaButton>
   );
-  const pills = attention.map((item) => {
+  const pills = attention.map((item): [string, ReactElement] => {
     const { agent, row } = item;
     const called = mentioned.has(agent.id);
     const model = modelLabelOf(row, row.models);
-    return (
-      <button
+    return [
+      agent.id,
+      <AriaButton
         key={agent.id}
-        type="button"
         className={cn(PILL, called && HIGHLIGHT)}
         data-testid={`agent-pill-${agent.handle}`}
         aria-label={`@${agent.handle} 설정 — 모델 ${model}, 컨텍스트 ${percentText(row.contextPercent)}${called ? MENTIONED_TAIL : ""}`}
-        aria-haspopup="dialog"
-        aria-expanded={opener === agent.id}
-        onClick={(e) => openFrom(agent.id, e.currentTarget)}
       >
         <span
           className="size-2 shrink-0 rounded-full"
@@ -190,101 +196,94 @@ export function AgentPills({
         <span className="max-w-24 truncate text-ui-muted">{model}</span>
         <GaugeRing percent={row.contextPercent} className="size-3.5" />
         <span className="tabular-nums">{percentText(row.contextPercent)}</span>
-      </button>
-    );
+      </AriaButton>,
+    ];
   });
-  const pillRow = (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-      {settings}
-      {pills}
-    </div>
-  );
   const q = query.trim().toLowerCase();
   const shown = items.filter((i) => matches(i, q));
   const lines = shown.map((item) => <Fragment key={item.agent.id}>{renderLine(item)}</Fragment>);
   const search = items.length >= SEARCH_FROM && (
-    <Input
-      type="search"
+    <SearchInput
       aria-label="에이전트 찾기"
       placeholder="핸들·이름 찾기"
       value={query}
       onChange={(e) => setQuery(e.currentTarget.value)}
-      className="h-8 text-xs md:text-xs"
     />
   );
   const empty = shown.length === 0 && <p className="text-ui-muted">맞는 에이전트가 없습니다</p>;
-  const autoFocus = (e: Event) => {
-    e.preventDefault();
-    focusLine();
-  };
-  const returnFocus = (e: Event) => {
-    e.preventDefault();
-    openerEl.current?.focus();
-  };
+  const hint = isNew ? HINT_NEW : HINT_SAVED;
+  const title = panelTitle(items.length);
+  const grid = (columns: string, className: string, style?: CSSProperties) => (
+    <div
+      className={cn("grid items-center gap-x-1.5 text-ui-muted", className)}
+      style={{ gridTemplateColumns: columns, ...style }}
+      data-testid="agent-panel-grid"
+    >
+      {lines}
+    </div>
+  );
 
   // 좁은 화면 — 아래에서 올라오는 시트, 줄 높이 44px 이상(T5)
   if (sheet)
     return (
-      <>
-        {pillRow}
-        <Sheet open={open} onOpenChange={(next) => !next && close()}>
-          <SheetContent
-            ref={panel}
-            side="bottom"
-            className="max-h-[85dvh] gap-3 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-xs"
-            onOpenAutoFocus={autoFocus}
-            onCloseAutoFocus={returnFocus}
-          >
-            <div className="flex flex-col gap-0.5 pr-8">
-              <SheetTitle className="text-sm font-medium">{panelTitle(items.length)}</SheetTitle>
-              <SheetDescription className="text-xs">{isNew ? HINT_NEW : HINT_SAVED}</SheetDescription>
-            </div>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        <Drawer
+          placement="bottom"
+          className="h-auto max-h-[85dvh]"
+          isDismissable
+          isOpen={open}
+          onOpenChange={(next) => (next ? openAt(SUMMARY) : close())}
+          trigger={settings}
+          title={title}
+        >
+          <div ref={panel} className="flex flex-col gap-3 pb-[env(safe-area-inset-bottom)] text-xs">
+            <p className="text-ui-muted">{hint}</p>
             {search}
             {empty}
-            <div className="-mx-4 overflow-x-auto px-4" data-testid="agent-panel-scroll">
-              <div
-                className="grid w-max min-w-full items-center gap-x-1.5 text-ui-muted"
-                style={{ gridTemplateColumns: SHEET_COLUMNS, gridAutoRows: SHEET_ROWS }}
-                data-testid="agent-panel-grid"
-              >
-                {lines}
-              </div>
+            <div className="overflow-x-auto" data-testid="agent-panel-scroll">
+              {grid(SHEET_COLUMNS, "w-max min-w-full", { gridAutoRows: SHEET_ROWS })}
             </div>
-          </SheetContent>
-        </Sheet>
-      </>
+            <OnMount run={focusLine} />
+          </div>
+        </Drawer>
+      </div>
     );
 
-  return (
-    <Popover open={open} onOpenChange={(next) => !next && close()}>
-      <PopoverAnchor asChild>{pillRow}</PopoverAnchor>
+  // 알약마다 제 자리에서 같은 패널을 연다 — 닫으면 연 단추로 돌아간다
+  const withPanel = (at: string, trigger: ReactElement) => (
+    <Popover key={at} isOpen={opener?.at === at} onOpenChange={(next) => (next ? openAt(at) : close())}>
+      <PopoverTrigger>{trigger}</PopoverTrigger>
       <PopoverContent
-        ref={panel}
-        side="top"
-        align="start"
-        aria-labelledby={titleId}
-        className="flex max-h-[min(32rem,70dvh)] w-auto max-w-[min(40rem,calc(100vw-2rem))] flex-col gap-2 overflow-y-auto p-3 text-xs"
-        onOpenAutoFocus={autoFocus}
-        onCloseAutoFocus={returnFocus}
+        placement={"top start" as "top"}
+        aria-label={title}
+        className="max-w-[min(40rem,calc(100vw-2rem))]"
       >
-        <div className="flex flex-col gap-0.5">
-          <h2 id={titleId} className="text-sm font-medium text-ui-fg">
-            {panelTitle(items.length)}
-          </h2>
-          <p className="text-ui-muted">{isNew ? HINT_NEW : HINT_SAVED}</p>
-        </div>
-        {search}
-        {empty}
-        <div
-          className="grid items-center gap-x-1.5 gap-y-1.5 text-ui-muted"
-          style={{ gridTemplateColumns: PANEL_COLUMNS }}
-          data-testid="agent-panel-grid"
-        >
-          {lines}
+        <div ref={panel} className="flex max-h-[min(30rem,66dvh)] flex-col gap-2 overflow-y-auto text-xs">
+          <div className="flex flex-col gap-0.5">
+            <h2 className="text-sm font-medium text-ui-fg">{title}</h2>
+            <p className="text-ui-muted">{hint}</p>
+          </div>
+          {search}
+          {empty}
+          {grid(PANEL_COLUMNS, "gap-y-1.5")}
+          <OnMount run={focusLine} />
         </div>
       </PopoverContent>
     </Popover>
   );
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+      {withPanel(SUMMARY, settings)}
+      {pills.map(([id, pill]) => withPanel(id, pill))}
+    </div>
+  );
+}
+
+/** 상자가 열린 뒤 한 번 */
+function OnMount({ run }: { run: () => void }) {
+  const first = useRef(run);
+  useEffect(() => first.current(), []);
+  return null;
 }
 
 const SUMMARY = "+summary";

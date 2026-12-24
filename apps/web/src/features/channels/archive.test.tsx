@@ -2,7 +2,7 @@ import { type Channel, ComponentsV1, type Message, type Result } from "@dodok/sh
 import type { Editor } from "@tiptap/core";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -203,7 +203,7 @@ describe("채널 설정 패널 「채널 보관」", () => {
     // 맨 아래 접힌 줄 — 펼친 뒤 「이 채널 보관」
     await userEvent.click(await screen.findByRole("button", { name: "채널 보관" }));
     await userEvent.click(await screen.findByRole("button", { name: "이 채널 보관" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("#general 을 보관합니다.")).toBeInTheDocument();
     const confirm = within(dialog).getByRole("button", { name: "보관" });
     fireEvent.click(confirm);

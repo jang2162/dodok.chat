@@ -1,10 +1,10 @@
+import { Button } from "@develma/ui";
 import type { Message, MessageDelegation } from "@dodok/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { api } from "@/api/http";
 import { useNowTick } from "@/hooks/useNowTick";
 import { patchTimeline, updateThread } from "@/realtime/timelineCache";
-import { Button } from "@/ui/button";
 import type { Timeline } from "./timeline";
 
 const MINUTE_MS = 60_000;
@@ -76,8 +76,8 @@ function GatherNowButton({ message }: { message: DelegationMessage }) {
   const sending = useRef(false);
   return (
     <Button
-      variant="outline"
-      size="xs"
+      size="sm"
+      color="neutral"
       disabled={gather.isPending}
       onClick={() => {
         if (sending.current) return;

@@ -375,7 +375,7 @@ describe("폐기한 러너 지우기(비활성 항목 숨김 스펙 4.4)", () =>
     renderConnectionRoute();
     const nav = await treeNav();
     await userEvent.click(await within(nav).findByRole("button", { name: "모두 지우기" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog", { name: /지/ });
     expect(dialog).toHaveTextContent("비활성 1개를 목록에서 지웁니다. 기록은 남습니다");
     expect(server.count("POST", "/api/v1/setup/runner-tokens/hide-inactive")).toBe(0);
     await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));

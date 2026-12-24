@@ -1,7 +1,7 @@
 import { type Channel, type Message, RunEvent } from "@dodok/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { useMemo } from "react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { qk } from "@/api/queries";
@@ -685,7 +685,7 @@ describe("MessageList", () => {
       act(() => more.focus());
       await user.keyboard("{Enter}");
       await user.click(await screen.findByRole("menuitem", { name: "삭제" }));
-      const confirm = await screen.findByRole("dialog", { name: "메시지 삭제" });
+      const confirm = await screen.findByRole("alertdialog", { name: "메시지 삭제" });
       await flood();
       expect(confirm.isConnected).toBe(true);
       await user.click(within(confirm).getByRole("button", { name: "취소" }));
@@ -736,7 +736,7 @@ describe("MessageList", () => {
           ),
         ),
       );
-      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     });
   });
 

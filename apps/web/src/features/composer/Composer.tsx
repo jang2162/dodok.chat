@@ -1,3 +1,4 @@
+import { Checkbox, IconButton } from "@develma/ui";
 import { findMessageLinks } from "@dodok/shared";
 import type { JSONContent } from "@tiptap/core";
 import Mention from "@tiptap/extension-mention";
@@ -7,7 +8,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { PaperclipIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type DragEvent, useEffect, useId, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { useAgents } from "@/api/queries";
 import { useComposerAttachments } from "@/features/attachments/useComposerAttachments";
 import { LinkedMessageCards } from "@/features/messages/LinkedMessageCard";
@@ -21,8 +22,7 @@ import { useConversationClosed } from "@/features/conversations/closed";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { useWire } from "@/realtime/WireProvider";
-import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
+
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { AgentSettingsBar, type PendingAgentSettings } from "./AgentSettingsBar";
 import { useNewSessionInvites, useSessionInvites } from "@/features/conversations/invitedAgents";
@@ -530,17 +530,13 @@ export function Composer({
             folded ? "contents" : "flex items-center gap-x-1.5 max-md:flex-wrap",
           )}
         >
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            aria-label="파일 첨부"
+          <IconButton
+            label="파일 첨부"
+            icon={<PaperclipIcon />}
             ref={attachButton}
             className={cn("shrink-0", folded ? "order-first" : "-ml-2")}
             onClick={() => fileInput.current?.click()}
-          >
-            <PaperclipIcon />
-          </Button>
+          />
           {canPick && !folded && (
             <span {...UNFOLDED_ONLY} className="contents max-md:[&>button]:size-11">
               <MentionPicker
@@ -578,30 +574,27 @@ export function Composer({
           />
           {threadRootId !== undefined && !folded && (
             // 폰에서는 도구 줄 위 한 줄 — 한 줄에 다 넣으면 설정 단추의 핸들이 0 으로 줄어든다
-            <label
+            <span
               {...UNFOLDED_ONLY}
               className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-ui-muted max-md:order-first max-md:ml-0 max-md:min-h-11 max-md:basis-full"
             >
               <Checkbox
-                checked={alsoInChannel}
-                onCheckedChange={(v) => setAlsoChoice({ key: draftKey, value: v === true })}
-              />
-              채널에도 보내기
-            </label>
+                isSelected={alsoInChannel}
+                onChange={(v) => setAlsoChoice({ key: draftKey, value: v === true })}
+              >
+                채널에도 보내기
+              </Checkbox>
+            </span>
           )}
           {/* 에이전트 칸이 없으면(러너 없음) ml-auto 가 보내기를 오른쪽 끝으로 민다 — 있으면 칸이 남는 폭을 차지한다 */}
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            aria-label="보내기"
+          <IconButton
+            label="보내기"
+            icon={<SendHorizontalIcon />}
             className="ml-auto shrink-0"
             aria-describedby={blocked ? hintId : undefined}
             disabled={!!blocked || (empty && attachments.ready.length === 0)}
             onClick={() => live.current.submit()}
-          >
-            <SendHorizontalIcon />
-          </Button>
+          />
         </div>
       </div>
       {views.viewer}

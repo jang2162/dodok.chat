@@ -1,3 +1,4 @@
+import { Badge, Button, Switch, Textarea } from "@develma/ui";
 import type { Agent, ChannelMember } from "@dodok/shared";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { formError } from "@/api/formErrors";
@@ -7,11 +8,7 @@ import { DmAgentAvatar } from "@/features/dms/DmSection";
 import { useOpenProfile } from "@/features/profile/openProfile";
 import { josa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
-import { Label } from "@/ui/label";
-import { Switch } from "@/ui/switch";
-import { Textarea } from "@/ui/textarea";
+
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { type AutoRespondStep, autoRespondPlan } from "./autoRespond";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -85,31 +82,32 @@ export function AgentMemberRow({
               {handle}
               {gatewaySuffix(agent)}
             </span>
-            {!agent.enabled && <Badge variant="outline">꺼짐</Badge>}
+            {!agent.enabled && <Badge>꺼짐</Badge>}
           </div>
         </div>
       </div>
       <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={`${member.id}-auto`} className="font-normal">
+        <span className="flex flex-col text-sm">
           자동 응답
           <span className="text-xs text-ui-muted">멘션 없는 메시지에 답함</span>
-        </Label>
-        <Switch
-          ref={autoRef}
-          id={`${member.id}-auto`}
-          aria-label={`${handle} 자동 응답`}
-          checked={member.autoRespond}
-          disabled={autoRespondBusy || !canManage}
-          onCheckedChange={toggleAutoRespond}
-        />
+        </span>
+        <span ref={autoRef} className="inline-flex">
+          <Switch
+            aria-label={`${handle} 자동 응답`}
+            isSelected={member.autoRespond}
+            isDisabled={autoRespondBusy || !canManage}
+            onChange={toggleAutoRespond}
+          />
+        </span>
       </div>
       <OverrideEditor channelId={channelId} member={member} handle={handle} readOnly={!canManage} />
       {!canManage && <LockedNotice />}
       <div className="flex justify-end gap-2">
         <Button
-          ref={removeRef}
-          variant="ghost"
           size="sm"
+          color="neutral"
+          buttonStyle="plain"
+          ref={removeRef}
           aria-label={`${handle} 제거`}
           onClick={() => setRemoving(true)}
         >
@@ -193,8 +191,8 @@ function OverrideEditor({
           </p>
           {!readOnly && (
             <Button
-              variant="outline"
-              size="xs"
+              size="sm"
+              color="neutral"
               aria-label={`${handle} 채널 프롬프트 편집`}
               autoFocus={refocus}
               onClick={() => {
@@ -236,9 +234,8 @@ function OverrideEditor({
   const describedBy = [`${id}-count`, error && `${id}-error`].filter(Boolean).join(" ");
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
-      <Label htmlFor={id}>채널 프롬프트 오버라이드</Label>
+      <p className="text-sm font-medium">채널 프롬프트 오버라이드</p>
       <Textarea
-        id={id}
         aria-label={`${handle} 채널 프롬프트 오버라이드`}
         aria-describedby={describedBy}
         aria-invalid={error !== undefined || undefined}
@@ -258,10 +255,10 @@ function OverrideEditor({
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={close} disabled={save.isPending}>
+        <Button size="sm" color="neutral" buttonStyle="plain" onClick={close} disabled={save.isPending}>
           취소
         </Button>
-        <Button type="submit" size="sm" disabled={save.isPending}>
+        <Button size="sm" type="submit" disabled={save.isPending}>
           {save.isPending ? "저장 중…" : "저장"}
         </Button>
       </div>

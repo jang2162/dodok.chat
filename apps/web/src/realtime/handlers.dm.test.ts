@@ -14,7 +14,7 @@ import { channelOf } from "../../test/shellApi";
 import { attachHandlers } from "./handlers";
 import { createSubscriptions } from "./subscriptions";
 
-vi.mock("sonner", () => ({ toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+vi.mock("@/ui/toast", () => ({ toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 // 에이전트 DM 계획 태스크 5 Step 0·5 — DM 의 채널 사실은 채널 목록이 아니라 DM 목록 캐시로(판정 PD3), 에이전트가 바뀌면 DM 목록을 다시 받는다
 

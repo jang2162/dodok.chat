@@ -2,7 +2,7 @@ import type { Approval, ErrorCode, Result } from "@dodok/shared";
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ReactElement, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { useWireStatus, WireAckError } from "@/realtime/wire";
@@ -20,7 +20,7 @@ vi.mock("@/realtime/WireProvider", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/realtime/WireProvider")>()),
   useWire: () => ({ socket: wire.socket, subscriptions: undefined }),
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
+vi.mock("@/ui/toast", () => ({ toast: { error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 
 const NOW = Date.parse("2027-01-15T08:00:00.000Z");
 const ok = <T,>(data: T): Result<T> => ({ ok: true, data });

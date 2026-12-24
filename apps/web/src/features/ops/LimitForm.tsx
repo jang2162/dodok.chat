@@ -1,10 +1,10 @@
+import { Button, Meter, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import type { OpsStatus } from "@dodok/shared";
 import { type FormEvent, useId, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { Section } from "@/features/setup/sections";
-import { Button } from "@/ui/button";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { useSaveRunLimit } from "./mutations";
 
 /** shared OpsSettingsPatch 와 같은 범위 — 서버 VALIDATION 보다 먼저 막는다 */
@@ -26,25 +26,17 @@ export function parseLimit(text: string): number | null | undefined {
 function Usage({ status }: { status: OpsStatus }) {
   const { runsToday, dailyRunLimit: limit } = status;
   if (limit === null) return <p className="text-sm">오늘 {NUM.format(runsToday)}회 · 무제한</p>;
-  const pct = Math.min(100, (runsToday / limit) * 100);
   return (
     <div className="flex flex-col gap-1">
       <p className="text-sm">
         오늘 {NUM.format(runsToday)} / {NUM.format(limit)}회
       </p>
-      <div
-        role="progressbar"
+      <Meter
         aria-label="오늘 사용량"
-        aria-valuemin={0}
-        aria-valuemax={limit}
-        aria-valuenow={Math.min(runsToday, limit)}
-        className="h-2 w-full overflow-hidden rounded-full bg-ui-sunken"
-      >
-        <div
-          className={pct >= 100 ? "h-full bg-ui-danger-text" : "h-full bg-ui-accent"}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+        value={Math.min(runsToday, limit)}
+        maxValue={limit}
+        color={runsToday >= limit ? "danger" : "primary"}
+      />
     </div>
   );
 }
@@ -58,7 +50,6 @@ export function LimitForm({ status }: { status: OpsStatus }) {
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState(false);
-  const id = useId();
   const value = draft ?? (status.dailyRunLimit === null ? "" : String(status.dailyRunLimit));
 
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -91,38 +82,33 @@ export function LimitForm({ status }: { status: OpsStatus }) {
         </p>
       )}
       <form onSubmit={submit} noValidate className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-limit`}>워크스페이스 일일 런 상한</Label>
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            id={`${id}-limit`}
-            inputMode="numeric"
-            placeholder="무제한"
-            className="w-32"
-            value={value}
-            aria-invalid={error === LIMIT_RANGE_ERROR || undefined}
-            aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
-            disabled={save.isPending}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setError(undefined);
-              setSaved(false);
-            }}
-          />
-          <Button type="submit" size="sm" disabled={save.isPending}>
-            {save.isPending ? "저장 중…" : "저장"}
-          </Button>
-          <span role="status" className="text-xs text-ui-muted">
-            {saved ? "저장했습니다" : ""}
-          </span>
-        </div>
-        <p id={`${id}-hint`} className="text-xs text-ui-muted">
-          비우면 무제한.
-        </p>
-        {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
-            {error}
-          </p>
-        )}
+        <Field
+          label="워크스페이스 일일 런 상한"
+          description="비우면 무제한."
+          errorMessage={error}
+          isInvalid={error !== undefined}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <TextInput
+              inputMode="numeric"
+              placeholder="무제한"
+              className="w-32"
+              value={value}
+              disabled={save.isPending}
+              onChange={(e) => {
+                setDraft(e.target.value);
+                setError(undefined);
+                setSaved(false);
+              }}
+            />
+            <Button size="sm" type="submit" disabled={save.isPending}>
+              {save.isPending ? "저장 중…" : "저장"}
+            </Button>
+            <span role="status" className="text-xs text-ui-muted">
+              {saved ? "저장했습니다" : ""}
+            </span>
+          </div>
+        </Field>
       </form>
     </Section>
   );

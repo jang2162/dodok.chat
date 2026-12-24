@@ -1,12 +1,11 @@
+import { Badge, Button, Switch } from "@develma/ui";
 import type { AutomationSummary } from "@dodok/shared";
 import { PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { type Ref, type RefObject, useId, useMemo, useRef, useState } from "react";
 import { useArchivedChannels, useCanManage, useChannels } from "@/api/queries";
 import { useOpsStatus } from "@/features/ops/queries";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
-import { Switch } from "@/ui/switch";
+
 import { AutomationDialog } from "./AutomationDialog";
 import { STATUS_LABEL, describeSchedule, formatAt, warningText } from "./copy";
 import { useDeleteAutomation, useRunAutomation, useUpdateAutomation } from "./mutations";
@@ -28,7 +27,7 @@ export function AutomationsPage() {
         <h1 className="text-xl font-semibold">자동화</h1>
         {manager && (
           <AutomationDialog>
-            <Button ref={createButton} type="button" size="sm">
+            <Button size="sm" ref={createButton}>
               <PlusIcon />
               만들기
             </Button>
@@ -97,8 +96,8 @@ function AutomationList({ createButton }: { createButton: RefObject<HTMLButtonEl
       <div className="flex flex-col items-start gap-3">
         <p className="text-sm text-ui-muted">자동화 목록을 불러오지 못했습니다</p>
         <Button
-          variant="outline"
           size="sm"
+          color="neutral"
           disabled={automations.isFetching}
           onClick={() => void automations.refetch()}
         >
@@ -179,14 +178,8 @@ function AutomationRow({
         <span id={nameId} className="font-medium break-all">
           {a.name}
         </span>
-        <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-          {a.kind === "schedule" ? "예약" : "웹훅"}
-        </Badge>
-        {!a.enabled && (
-          <Badge variant="secondary" className="px-1.5 py-0 text-[10px] text-ui-muted">
-            꺼짐
-          </Badge>
-        )}
+        <Badge>{a.kind === "schedule" ? "예약" : "웹훅"}</Badge>
+        {!a.enabled && <Badge>꺼짐</Badge>}
         <span className="text-sm text-ui-muted">#{channel ?? "…"}</span>
       </div>
       <div className="flex flex-col gap-0.5 text-sm text-ui-muted">
@@ -223,38 +216,36 @@ function AutomationRow({
         {/* 잠금은 `disabled` 가 아니라 `aria-disabled` + 누름 무시 — `disabled` 가 되면 브라우저가 초점을 버려
             키보드로 누른 사람이 자리를 잃는다(보관 채널 반응 칩과 같은 꼴) */}
         <Switch
-          aria-label={`${a.name} 켜기`}
-          checked={a.enabled}
-          aria-disabled={toggle.isPending || undefined}
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          onCheckedChange={(enabled) => {
+          isSelected={a.enabled}
+
+          onChange={(enabled) => {
             if (!toggle.isPending) toggle.mutate({ id: a.id, patch: { enabled } });
           }}
-        />
+        >
+          <span className="sr-only">{a.name} 켜기</span>
+        </Switch>
         <Button
-          type="button"
           size="sm"
-          variant="outline"
-          aria-disabled={run.isPending || undefined}
-          className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          color="neutral"
           onClick={() => {
             if (!run.isPending) run.run(a);
           }}
+          disabled={run.isPending}
+          disabledMode="aria"
         >
           {run.isPending ? "게시하는 중…" : "지금 실행"}
         </Button>
         <AutomationDialog automation={a}>
-          <Button type="button" size="sm" variant="ghost">
+          <Button size="sm" color="neutral" buttonStyle="plain">
             수정
           </Button>
         </AutomationDialog>
         <Button
-          ref={deleteRef}
-          type="button"
           size="sm"
-          variant="ghost"
-          className="text-ui-danger-text"
-          onClick={(e) => onDelete(e.currentTarget)}
+          color="danger"
+          buttonStyle="plain"
+          ref={deleteRef}
+          onClick={(e) => onDelete(e.currentTarget as HTMLButtonElement)}
         >
           삭제
         </Button>

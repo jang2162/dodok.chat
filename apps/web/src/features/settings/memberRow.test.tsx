@@ -1,7 +1,7 @@
 import type { Channel, ChannelMember } from "@dodok/shared";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -37,6 +37,7 @@ describe("자동 응답", () => {
     stubSettingsServer({ members: members([DEV, true], [FIN]) });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await agentList();
+    fireEvent.pointerMove(document.body);
     await userEvent.hover(within(list).getByRole("button", { name: "FIN 봇 프로필" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("FIN 봇 프로필");
     await userEvent.click(within(list).getByRole("switch", { name: "@fin 자동 응답" }));
@@ -131,10 +132,7 @@ describe("자동 응답", () => {
     const cached = queryClient.getQueryData<ChannelMember[]>(qk.members(CH)) ?? [];
     const on = (id: string) => cached.find((m) => m.memberId === id)?.autoRespond;
     expect({ fin: on(FIN), dev: on(DEV) }).toEqual(after);
-    expect(within(list).getByRole("switch", { name: "@fin 자동 응답" })).toHaveAttribute(
-      "aria-checked",
-      String(after.fin),
-    );
+    expect(within(list).getByRole("switch", { name: "@fin 자동 응답" })).toHaveProperty("checked", after.fin);
   });
 
   it("확인 대화상자가 열린 사이 다른 에이전트가 켜지면(wire) 확인 때 다시 계산해 그것도 끈다", async () => {
@@ -271,7 +269,7 @@ describe("에이전트 제거 확인", () => {
     const { router } = renderRoute(`/c/${CH}/s/${CH}/settings`, queryClient);
     const list = await agentList();
     await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    expect(await screen.findByRole("dialog", { name: "에이전트 제거" })).toBeInTheDocument();
+    expect(await screen.findByRole("alertdialog", { name: "에이전트 제거" })).toBeInTheDocument();
 
     const panel = screen.getByTestId("page-channel-panel");
     await router.navigate({
@@ -279,14 +277,14 @@ describe("에이전트 제거 확인", () => {
       params: { channelId: CH2, conversationId: CH2 },
     });
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "에이전트 제거" })).not.toBeInTheDocument(),
+      expect(screen.queryByRole("alertdialog", { name: "에이전트 제거" })).not.toBeInTheDocument(),
     );
     expect(screen.getByTestId("page-channel-panel")).toBe(panel);
 
     router.history.back();
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`));
     await agentList();
-    expect(screen.queryByRole("dialog", { name: "에이전트 제거" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog", { name: "에이전트 제거" })).not.toBeInTheDocument();
     expect(server.writes()).toEqual([]);
   });
 });

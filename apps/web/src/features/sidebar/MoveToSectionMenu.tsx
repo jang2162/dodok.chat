@@ -1,15 +1,8 @@
+import { IconButton, MenuSection, MenuSeparator } from "@develma/ui";
 import { SIDEBAR_LIMITS } from "@dodok/shared";
 import { MoreHorizontalIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { Button } from "@/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
+import { AppMenu, AppMenuItem } from "@/ui/app-menu";
 import { useItemDnd } from "@/features/grouping/dnd";
 import { addSection, moveItem, sectionOf } from "./layout";
 import { useSidebarLayout, useUpdateSidebar } from "./queries";
@@ -32,40 +25,36 @@ export function MoveToSectionMenu({ itemId, label }: { itemId: string; label: st
   const full = layout.sections.length >= SIDEBAR_LIMITS.sections;
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`${label} 메뉴`}
-            className="shrink-0 text-ui-muted opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-          >
-            <MoreHorizontalIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuLabel>섹션으로 옮기기</DropdownMenuLabel>
+      <AppMenu
+        trigger={
+          <IconButton
+            label={`${label} 메뉴`}
+            size="sm"
+            icon={<MoreHorizontalIcon />}
+            className="shrink-0 group-hover/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+          />
+        }
+      >
+        <MenuSection label="섹션으로 옮기기">
           {targets.map((s) => (
-            <DropdownMenuItem
+            <AppMenuItem
               key={s.id}
               onSelect={() => update((l) => moveItem(l, itemId, { sectionId: s.id, index: Infinity }))}
             >
               <span className="truncate">{s.name}</span>
-            </DropdownMenuItem>
+            </AppMenuItem>
           ))}
-          <DropdownMenuItem disabled={full} onSelect={() => setCreating(true)}>
+          <AppMenuItem isDisabled={full} onSelect={() => setCreating(true)}>
             새 섹션…
-          </DropdownMenuItem>
-          {current !== undefined && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => update((l) => moveItem(l, itemId, null))}>
-                섹션에서 빼기
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+          </AppMenuItem>
+        </MenuSection>
+        {current !== undefined && (
+          <>
+            <MenuSeparator />
+            <AppMenuItem onSelect={() => update((l) => moveItem(l, itemId, null))}>섹션에서 빼기</AppMenuItem>
+          </>
+        )}
+      </AppMenu>
       <SectionNameDialog
         open={creating}
         onOpenChange={setCreating}

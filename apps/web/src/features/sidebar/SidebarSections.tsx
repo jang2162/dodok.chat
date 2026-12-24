@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { SIDEBAR_LIMITS, type SidebarSection } from "@dodok/shared";
 import { PlusIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
@@ -10,7 +11,6 @@ import { directTitle, dmEntryChannelId, mergeDmEntries, useDirects } from "@/fea
 import { DmLink } from "@/features/dms/DmSection";
 import { useDms } from "@/features/dms/queries";
 import { useUnread } from "@/features/reads/useUnread";
-import { Button } from "@/ui/button";
 import { ItemsContext, SectionsContext, useSectionDnd } from "@/features/grouping/dnd";
 import { addSection } from "./layout";
 import { newSectionId, SidebarRow } from "./MoveToSectionMenu";
@@ -146,11 +146,12 @@ export function CreateSectionButton() {
   return (
     <>
       <Button
-        variant="ghost"
         size="sm"
+        color="neutral"
+        buttonStyle="plain"
         disabled={!layout || layout.sections.length >= SIDEBAR_LIMITS.sections}
         onClick={() => setOpen(true)}
-        className="justify-start px-2 font-normal text-ui-muted"
+        className="justify-start"
       >
         <PlusIcon />
         섹션 만들기

@@ -1,5 +1,5 @@
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { CHANNEL_ARCHIVED_TEXT, isFormErrorCode } from "@/api/formErrors";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { meQuery, qk } from "@/api/queries";

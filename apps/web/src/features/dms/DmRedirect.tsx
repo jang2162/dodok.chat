@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useParams } from "@tanstack/react-router";
@@ -6,7 +7,6 @@ import { ApiRequestError, NetworkError } from "@/api/http";
 import { qk } from "@/api/queries";
 import { OpenSidebarButton } from "@/app/layout/sidebarSheet";
 import { ChannelLoading } from "@/features/messages/ChannelStatus";
-import { Button } from "@/ui/button";
 import { invalidateDms, openDmQuery } from "./queries";
 
 /**
@@ -65,7 +65,7 @@ function DmUnavailable({
           <>
             <h1 className="text-lg font-semibold">DM 을 열지 못했습니다</h1>
             {cause && <p className="text-sm text-ui-muted">{cause}</p>}
-            <Button variant="outline" size="sm" disabled={retrying} onClick={onRetry}>
+            <Button size="sm" color="neutral" disabled={retrying} onClick={onRetry}>
               다시 시도
             </Button>
           </>

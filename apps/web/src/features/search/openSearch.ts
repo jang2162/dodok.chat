@@ -16,9 +16,9 @@ export const SEARCH_DIALOG_ATTR = "data-search-dialog";
 
 /**
  * 검색 말고 다른 모달(대화상자·시트)이 열려 있는가 — 열려 있으면 `⌘K` 를 무시한다(그 위에 겹쳐 열고 결과로 가면 밑의 모달이
- * 남는다). 앱의 모달은 모두 Radix Dialog 라 열린 동안 `role="dialog"`·`data-state="open"` 이다
+ * 남는다). 알림(토스트)도 역할은 `alertdialog` 라 `aria-modal` 로 가른다
  */
 export const otherModalOpen = (): boolean =>
-  [...document.querySelectorAll('[role="dialog"][data-state="open"]')].some(
-    (el) => !el.hasAttribute(SEARCH_DIALOG_ATTR),
+  [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]:not([aria-modal="false"])')].some(
+    (el) => el.querySelector(`[${SEARCH_DIALOG_ATTR}]`) === null,
   );

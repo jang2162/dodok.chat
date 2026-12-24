@@ -1,11 +1,11 @@
+import { Alert, Button } from "@develma/ui";
 import { AcceptInviteBody, DisplayName, Handle, type InviteLookup } from "@dodok/shared";
 import { getRouteApi } from "@tanstack/react-router";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { detailField } from "@/api/formErrors";
 import { ApiRequestError } from "@/api/http";
 import { useCachedMe } from "@/api/queries";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
+
 import { AuthCard } from "./AuthCard";
 import { AuthField, CONFIRM_MISMATCH, PASSWORD_HINT, fieldErrorText, passwordProblem } from "./fields";
 import { InviteGate, InviteInvalid } from "./invite";
@@ -158,8 +158,8 @@ function JoinForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
         />
         <AuthField label="비밀번호 확인" type="password" autoComplete="new-password" {...bind("confirm")} />
         {serverError && serverError.field === undefined && (
-          <Alert variant="destructive">
-            <AlertDescription>{serverError.message}</AlertDescription>
+          <Alert color="danger" live="assertive">
+            {serverError.message}
           </Alert>
         )}
         <Button type="submit" disabled={accept.isPending}>

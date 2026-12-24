@@ -1,5 +1,7 @@
+import { IconButton } from "@develma/ui";
+import { LinkIconButton } from "@/ui/link-button";
 import { type Agent, roleAtLeast } from "@dodok/shared";
-import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import {
   CircleSlashIcon,
   FolderIcon,
@@ -27,7 +29,6 @@ import { useConversationView } from "@/features/conversations/queries";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { HeaderOverflow, type OverflowItem } from "./HeaderOverflow";
 import { ParticipantsButton } from "./ParticipantsButton";
 import { FilesTabLink } from "./PanelTabs";
@@ -175,17 +176,15 @@ export function ChannelHeader({
     <header data-testid="channel-header" className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
       <OpenSidebarButton />
       {onToggleList && (
-        <Button
+        <IconButton
+          label="세션 목록"
+          size="sm"
+          icon={<ListIcon />}
           ref={listRef}
-          variant="ghost"
-          size="icon-sm"
           className={cn(narrow && "size-11")}
-          aria-label="세션 목록"
           aria-expanded={listOpen}
           onClick={onToggleList}
-        >
-          <ListIcon />
-        </Button>
+        />
       )}
       <div className="min-w-0 flex-1">
         <h1 className="flex items-center gap-1 text-base font-semibold">
@@ -249,35 +248,27 @@ export function ChannelHeader({
         </>
       )}
       {!narrow && canNew && (
-        <Button asChild variant="ghost" size="icon-sm">
-          <Link
-            to="/c/$channelId/s/$conversationId"
-            params={{ channelId, conversationId: NEW_CONVERSATION }}
-            aria-label="새 세션"
-            title="새 세션"
-          >
-            <SquarePenIcon />
-          </Link>
-        </Button>
+        <LinkIconButton
+          label="새 세션"
+          size="sm"
+          icon={<SquarePenIcon />}
+          to="/c/$channelId/s/$conversationId"
+          params={{ channelId, conversationId: NEW_CONVERSATION }}
+        />
       )}
       {!narrow && (
         <>
           <CloseConversationButton channelId={channelId} conversationId={conversationId} />
           <FilesTabLink channelId={channelId} conversationId={conversationId} />
-          <Button asChild variant="ghost" size="icon-sm">
-            <Link
-              ref={settingsRef}
-              to={
-                settingsOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/settings"
-              }
-              params={params}
-              activeOptions={{ exact: true }}
-              aria-label="채널 설정"
-              aria-expanded={settingsOpen}
-            >
-              <SettingsIcon />
-            </Link>
-          </Button>
+          <LinkIconButton
+            label="채널 설정"
+            size="sm"
+            icon={<SettingsIcon />}
+            ref={settingsRef}
+            to={settingsOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/settings"}
+            params={params}
+            aria-expanded={settingsOpen}
+          />
         </>
       )}
     </header>

@@ -1,10 +1,11 @@
+import { Tooltip } from "@develma/ui";
 import type { Message, ReactionEmoji } from "@dodok/shared";
 import { useChannelArchived } from "@/features/channels/archived";
 import { useDmView } from "@/features/dms/context";
 import { useConversationClosed } from "@/features/conversations/closed";
 import { UNKNOWN_NAME, useAuthors } from "@/features/messages/useAuthors";
 import { cn } from "@/lib/utils";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/ui/tooltip";
+import { Focusable } from "react-aria-components";
 
 /**
  * 메시지 아래 칩 `👍 3` — 내가 단 칩은 `aria-pressed` 로 강조, 누르면 켜기/끄기. 마우스를 올리거나 초점이 오면 단 사람을
@@ -35,36 +36,33 @@ export function ReactionChips({
     return deactivatedPerson(id) ? `@${handle} (비활성)` : `@${handle}`;
   };
   return (
-    <TooltipProvider>
-      <div className="mt-1 flex flex-wrap gap-1" data-slot="reaction-chips">
-        {message.reactions.map((r) => {
-          const mine = r.userIds.includes(me);
-          return (
-            <Tooltip key={r.emoji}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-pressed={mine}
-                  aria-disabled={archived || undefined}
-                  onClick={() => {
-                    if (!archived) onToggle(r.emoji, !mine);
-                  }}
-                  className={cn(
-                    "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none aria-disabled:cursor-default",
-                    mine
-                      ? "border-ui-accent bg-ui-accent-soft text-ui-accent-text"
-                      : "border-ui-control bg-ui-bg text-ui-muted hover:bg-ui-hover aria-disabled:hover:bg-ui-bg",
-                  )}
-                >
-                  <span>{r.emoji}</span>
-                  <span>{r.count}</span>
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{r.userIds.map(who).join(", ")}</TooltipContent>
-            </Tooltip>
-          );
-        })}
-      </div>
-    </TooltipProvider>
+    <div className="mt-1 flex flex-wrap gap-1" data-slot="reaction-chips">
+      {message.reactions.map((r) => {
+        const mine = r.userIds.includes(me);
+        return (
+          <Tooltip key={r.emoji} content={r.userIds.map(who).join(", ")} delay={0} closeDelay={0}>
+            <Focusable>
+              <button
+                type="button"
+                aria-pressed={mine}
+                aria-disabled={archived || undefined}
+                onClick={() => {
+                  if (!archived) onToggle(r.emoji, !mine);
+                }}
+                className={cn(
+                  "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none aria-disabled:cursor-default",
+                  mine
+                    ? "border-ui-accent bg-ui-accent-soft text-ui-accent-text"
+                    : "border-ui-control bg-ui-bg text-ui-muted hover:bg-ui-hover aria-disabled:hover:bg-ui-bg",
+                )}
+              >
+                <span>{r.emoji}</span>
+                <span>{r.count}</span>
+              </button>
+            </Focusable>
+          </Tooltip>
+        );
+      })}
+    </div>
   );
 }

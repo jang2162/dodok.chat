@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { notifyUnauthorized } from "@/app/session";
 import { fetchThreadPage } from "@/features/threads/queries";

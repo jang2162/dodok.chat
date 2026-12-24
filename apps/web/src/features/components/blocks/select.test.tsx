@@ -1,7 +1,7 @@
 import { ComponentsV1, type Message } from "@dodok/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWireStatus } from "@/realtime/wire";
 import { createFakeSocket, type FakeSocket } from "../../../../test/fakeSocket";
@@ -73,8 +73,8 @@ afterEach(() => {
 describe("셀렉트 — 단일", () => {
   it("단일 셀렉트는 라디오로 그리고, 고르기 전에는 「보내기」가 꺼져 있다", () => {
     renderWithClient(<Components message={withSelect(SINGLE)} />);
-    const group = screen.getByRole("group", { name: "보고서 형식" });
-    expect(within(group).getByText("보고서 형식").tagName).toBe("LEGEND");
+    const group = screen.getByRole("radiogroup", { name: "보고서 형식" });
+    expect(group).toBeInTheDocument();
     expect(within(group).getAllByRole("radio")).toHaveLength(2);
     expect(within(group).queryAllByRole("checkbox")).toEqual([]);
     expect(send()).toBeDisabled();
@@ -209,7 +209,7 @@ describe("셀렉트 — 잠김과 오류", () => {
   ])("%s이면 목록과 「보내기」가 함께 잠기고 사유를 말한다", async (_, over, item, reason) => {
     renderWithClient(<Components message={withSelect({ ...SINGLE, ...item }, over)} />);
     const text = DISABLED_REASON_TEXT[reason];
-    const group = screen.getByRole("group", { name: "보고서 형식" });
+    const group = screen.getByRole("radiogroup", { name: "보고서 형식" });
     expect(group).toHaveAccessibleDescription(text);
     for (const radio of within(group).getAllByRole("radio")) expect(radio).toBeDisabled();
     expect(send()).toBeDisabled();
@@ -226,7 +226,7 @@ describe("셀렉트 — 잠김과 오류", () => {
   it("권한 안이면(allowedUsers 에 내가 있으면) 잠기지 않는다", () => {
     renderWithClient(<Components message={withSelect({ ...SINGLE, allowedUsers: [USER] })} />);
     expect(screen.getByRole("radio", { name: "PDF" })).toBeEnabled();
-    expect(screen.getByRole("group", { name: "보고서 형식" })).not.toHaveAttribute("aria-describedby");
+    expect(screen.getByRole("radiogroup", { name: "보고서 형식" })).not.toHaveAttribute("aria-describedby");
   });
 
   it("reusable 카드는 소비된 셀렉트도 다시 고를 수 있다", () => {

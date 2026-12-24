@@ -1,7 +1,7 @@
 import type { Message, Result } from "@dodok/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { MessageList } from "@/features/messages/MessageList";
@@ -68,7 +68,7 @@ describe("StreamingBubble", () => {
     expect((container.querySelector("[data-agent-bar]") as HTMLElement).style.backgroundColor).toBe(
       agentColorVar("dev"),
     );
-    expect(stopButton()).toBeEnabled();
+    expect(stopButton()).not.toHaveAttribute("aria-disabled");
 
     delta(3, " 반가워요");
     expect(screen.getByText("안녕하세요 반가워요")).toBeInTheDocument();
@@ -206,24 +206,24 @@ describe("StreamingBubble", () => {
     await userEvent.click(stopButton() as HTMLElement);
     await waitFor(() => expect(error).toHaveBeenCalledWith(text, expect.anything()));
     expect(error).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(stopButton()).toBeEnabled());
+    await waitFor(() => expect(stopButton()).not.toHaveAttribute("aria-disabled"));
   });
 
   it("소켓이 없거나 wire 가 connected 가 아니면 중지 버튼 비활성", () => {
     run({ status: "streaming" });
     renderWithClient(<StreamingBubble runId={RUN} />);
-    expect(stopButton()).toBeEnabled();
+    expect(stopButton()).not.toHaveAttribute("aria-disabled");
     act(() => useWireStatus.getState().setStatus("reconnecting"));
-    expect(stopButton()).toBeDisabled();
+    expect(stopButton()).toHaveAttribute("aria-disabled", "true");
     act(() => useWireStatus.getState().setStatus("connected"));
-    expect(stopButton()).toBeEnabled();
+    expect(stopButton()).not.toHaveAttribute("aria-disabled");
   });
 
   it("소켓이 없으면 비활성", () => {
     wire.socket = undefined;
     run({ status: "streaming" });
     renderWithClient(<StreamingBubble runId={RUN} />);
-    expect(stopButton()).toBeDisabled();
+    expect(stopButton()).toHaveAttribute("aria-disabled", "true");
   });
 
   it("본문 렌더가 한 번 던지면 그 자리만 대체 문구 — 중지 버튼은 남고, 다음 델타에 다시 그린다", () => {
@@ -233,7 +233,7 @@ describe("StreamingBubble", () => {
     const { container } = renderWithClient(<StreamingBubble runId={RUN} />);
     expect(screen.getByText("표시할 수 없는 메시지")).toBeInTheDocument();
     expect(container.querySelector("[data-agent-bar]")).not.toBeNull();
-    expect(stopButton()).toBeEnabled();
+    expect(stopButton()).not.toHaveAttribute("aria-disabled");
 
     delta(2, " 이어서");
     expect(screen.queryByText("표시할 수 없는 메시지")).toBeNull();

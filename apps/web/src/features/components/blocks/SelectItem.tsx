@@ -1,7 +1,7 @@
+import { Button } from "@develma/ui";
 import type { Message, Select } from "@dodok/shared";
 import { useId, useState } from "react";
 import { useMe } from "@/api/queries";
-import { Button } from "@/ui/button";
 import { DisabledHint, reasonProps } from "../DisabledHint";
 import { OptionList, withinBounds } from "../OptionList";
 import { itemState } from "../state";

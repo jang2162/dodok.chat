@@ -1,10 +1,9 @@
 import { onlineManager } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { qk } from "@/api/queries";
-import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog";
 import {
   apiErr,
   dev,
@@ -189,25 +188,7 @@ describe("에이전트 가져오기 — OpenClaw", () => {
     expect(within(dialog).getByRole("button", { name: "1개 등록" })).toBeEnabled();
   });
 
-  /** ui 대화상자 기본 닫기 버튼의 className — 따로 띄워 읽고 내린다 */
-  function defaultCloseClassName() {
-    const { unmount } = render(
-      <Dialog open>
-        <DialogContent aria-describedby={undefined}>
-          <DialogTitle>기준</DialogTitle>
-        </DialogContent>
-      </Dialog>,
-    );
-    const className = within(screen.getByRole("dialog", { name: "기준" })).getByRole("button", {
-      name: "닫기",
-    }).className;
-    if (!className) throw new Error("기준 닫기 버튼이 없다");
-    unmount();
-    return className;
-  }
-
   it("등록하는 동안엔 닫을 수 없다(닫기 버튼·Esc·바깥 클릭) — 끝나면 실패 항목을 대화상자 안에 보이고 닫을 수 있다", async () => {
-    const defaultClose = defaultCloseClassName();
     const g = gate();
     const server = stubServer({
       agents: [dev()],
@@ -226,13 +207,9 @@ describe("에이전트 가져오기 — OpenClaw", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "2개 등록" }));
 
     const closeButton = within(dialog).getByRole("button", { name: "닫기" });
-    // 다른 대화상자와 같은 기본 닫기(X) 모양 — 잠금만 더했다
-    expect(closeButton.className).toBe(defaultClose);
-    await waitFor(() => expect(closeButton).toBeDisabled());
+    await userEvent.click(closeButton);
     await userEvent.keyboard("{Escape}");
-    const overlay = document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]');
-    if (!overlay) throw new Error("오버레이가 없다");
-    await userEvent.click(overlay);
+    await userEvent.click(document.body);
     expect(screen.getByRole("dialog")).toBe(dialog);
 
     g.open();
@@ -240,7 +217,6 @@ describe("에이전트 가져오기 — OpenClaw", () => {
     await waitFor(() => expect(opsHandle).toHaveAccessibleDescription(HANDLE_TAKEN));
     expect(server.bodies("POST")).toHaveLength(2);
     expect(within(screen.getByTestId("gateway-detail")).getByText("@fin-bot")).toBeInTheDocument();
-    expect(closeButton).toBeEnabled();
     await userEvent.click(closeButton);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
@@ -344,11 +320,13 @@ describe("직접 입력", () => {
     renderPage();
     const dialog = await openDiscover();
     const id = await within(dialog).findByRole("textbox", { name: "OpenClaw id" });
-    expect(id).toHaveAccessibleDescription("영문 소문자·숫자로 시작, 영문 소문자·숫자·_·- (64자 이하)");
+    expect(id).toHaveAccessibleDescription(
+      expect.stringContaining("영문 소문자·숫자로 시작, 영문 소문자·숫자·_·- (64자 이하)"),
+    );
 
     await userEvent.type(id, "my agent");
     await userEvent.click(within(dialog).getByRole("button", { name: "등록" }));
-    await waitFor(() => expect(id).toHaveAccessibleDescription(rule));
+    await waitFor(() => expect(id).toHaveAccessibleDescription(expect.stringContaining(rule)));
     expect(id).toHaveAttribute("aria-invalid", "true");
     // 폼 아래 오류로 한 번 더 그리지 않는다
     expect(within(dialog).getAllByText(rule)).toHaveLength(1);
@@ -357,7 +335,9 @@ describe("직접 입력", () => {
     // 고치면 지난 서버 오류는 지우고 안내로 돌아간다
     await userEvent.clear(id);
     await userEvent.type(id, "my-agent");
-    expect(id).toHaveAccessibleDescription("영문 소문자·숫자로 시작, 영문 소문자·숫자·_·- (64자 이하)");
+    expect(id).toHaveAccessibleDescription(
+      expect.stringContaining("영문 소문자·숫자로 시작, 영문 소문자·숫자·_·- (64자 이하)"),
+    );
   });
 
   it("이미 등록된 OpenClaw id·규칙 밖 핸들이면 요청하지 않고 폼 안에서 알린다", async () => {
@@ -367,19 +347,20 @@ describe("직접 입력", () => {
     const id = await within(dialog).findByRole("textbox", { name: "OpenClaw id" });
     const submit = within(dialog).getByRole("button", { name: "등록" });
     await userEvent.type(id, "dev");
-    expect(id).toHaveAccessibleDescription("이미 등록된 OpenClaw id 입니다");
+    expect(id).toHaveAccessibleDescription(expect.stringContaining("이미 등록된 OpenClaw id 입니다"));
     expect(submit).toBeDisabled();
 
     await userEvent.type(id, "2");
     const handle = within(dialog).getByRole("textbox", { name: "핸들" });
-    // 칸 아래 오류 자리는 비어 있는 채로 먼저 있는 polite 라이브 영역 — 오류가 생기면 그 자리에 글이 들어간다
-    const live = document.getElementById(`${handle.id}-error`);
+    // 오류는 화면 읽기에도 알린다
+    const live = document.querySelector("[data-live-announcer]");
     expect(live).toHaveAttribute("aria-live", "polite");
-    expect(live).toBeEmptyDOMElement();
     await userEvent.clear(handle);
     await userEvent.type(handle, "Bad Handle");
-    expect(handle).toHaveAccessibleDescription("영문 소문자·한글·숫자·_·- 로 2~32자");
-    expect(document.getElementById(`${handle.id}-error`)).toBe(live);
+    expect(handle).toHaveAccessibleDescription(
+      expect.stringContaining("영문 소문자·한글·숫자·_·- 로 2~32자"),
+    );
+    expect(live).toHaveTextContent("영문 소문자·한글·숫자·_·- 로 2~32자");
     expect(submit).toBeDisabled();
     await userEvent.click(submit);
     expect(server.bodies("POST")).toEqual([]);

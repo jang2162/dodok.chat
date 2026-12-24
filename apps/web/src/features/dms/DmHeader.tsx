@@ -1,6 +1,8 @@
+import { Button, IconButton, Textarea } from "@develma/ui";
+import { LinkIconButton } from "@/ui/link-button";
 import { type Agent, type Channel, RUNNER_PROGRAM_NAME } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import {
   ActivityIcon,
   CircleSlashIcon,
@@ -34,13 +36,12 @@ import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
 import { usePatchChannel } from "@/features/settings/mutations";
 import { PROMPT_MAX, PROMPT_SAVED_NOTICE } from "@/features/settings/PromptSection";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { Textarea } from "@/ui/textarea";
+
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { useOpenProfile } from "@/features/profile/openProfile";
 import { DmAgentAvatar } from "./DmSection";
 import { DM_READ_ONLY_TEXT, invalidateDms, useDm } from "./queries";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** DM 지시 칸 이름(에이전트 DM 계획 Global Constraints — 글자 그대로) */
 export const DM_INSTRUCTION_LABEL = "이 DM 의 지시";
@@ -179,17 +180,15 @@ export function DmHeader({
   return (
     <header data-testid="dm-header" className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
       <OpenSidebarButton />
-      <Button
+      <IconButton
+        label="세션 목록"
+        size="sm"
+        icon={<ListIcon />}
         ref={listRef}
-        variant="ghost"
-        size="icon-sm"
-        aria-label="세션 목록"
         aria-expanded={listOpen}
         onClick={onToggleList}
         className={cn(narrow && "size-11")}
-      >
-        <ListIcon />
-      </Button>
+      />
       {!narrow &&
         agent &&
         (openProfile ? (
@@ -261,35 +260,27 @@ export function DmHeader({
         </>
       )}
       {!narrow && canNew && (
-        <Button asChild variant="ghost" size="icon-sm">
-          <Link
-            to="/c/$channelId/s/$conversationId"
-            params={{ channelId: channel.id, conversationId: NEW_CONVERSATION }}
-            aria-label="새 세션"
-            title="새 세션"
-          >
-            <SquarePenIcon />
-          </Link>
-        </Button>
+        <LinkIconButton
+          label="새 세션"
+          size="sm"
+          icon={<SquarePenIcon />}
+          to="/c/$channelId/s/$conversationId"
+          params={{ channelId: channel.id, conversationId: NEW_CONVERSATION }}
+        />
       )}
       {!narrow && (
         <>
           <CloseConversationButton channelId={channel.id} conversationId={conversationId} />
           <FilesTabLink channelId={channel.id} conversationId={conversationId} />
-          <Button asChild variant="ghost" size="icon-sm">
-            <Link
-              ref={activityRef}
-              to={
-                activityOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/activity"
-              }
-              params={params}
-              activeOptions={{ exact: true }}
-              aria-label="활동"
-              aria-expanded={activityOpen}
-            >
-              <ActivityIcon />
-            </Link>
-          </Button>
+          <LinkIconButton
+            label="활동"
+            size="sm"
+            icon={<ActivityIcon />}
+            ref={activityRef}
+            to={activityOpen ? "/c/$channelId/s/$conversationId" : "/c/$channelId/s/$conversationId/activity"}
+            params={params}
+            aria-expanded={activityOpen}
+          />
         </>
       )}
     </header>
@@ -351,32 +342,23 @@ function DmInstructionDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
       {trigger && (
-        <DialogTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={DM_INSTRUCTION_LABEL}
-            title={DM_INSTRUCTION_LABEL}
-          >
-            <NotebookPenIcon />
-          </Button>
-        </DialogTrigger>
+        <IconButton
+          label={DM_INSTRUCTION_LABEL}
+          size="sm"
+          icon={<NotebookPenIcon />}
+          aria-haspopup="dialog"
+          onClick={() => onOpenChange(true)}
+        />
       )}
-      <DialogContent
-        aria-describedby={undefined}
-        onCloseAutoFocus={(e) => {
-          const el = returnFocus?.current;
-          if (!el?.isConnected) return;
-          e.preventDefault();
-          el.focus();
-        }}
+      <AppDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        title={DM_INSTRUCTION_LABEL}
+        returnFocus={returnFocus}
       >
         <form onSubmit={submit} className="flex flex-col gap-3">
-          <DialogHeader>
-            <DialogTitle>{DM_INSTRUCTION_LABEL}</DialogTitle>
-          </DialogHeader>
           <Textarea
             aria-label={DM_INSTRUCTION_LABEL}
             aria-describedby={`${id}-count`}
@@ -384,12 +366,10 @@ function DmInstructionDialog({
             maxLength={PROMPT_MAX}
             rows={8}
             placeholder="없음"
-            // 저장 중 잠금은 `readOnly` + `aria-disabled` — `disabled` 면 초점이 body 로 떨어진다(채널 설정 `PromptSection` 과 같은 꼴).
-            // 읽기 전용 DM 은 그대로 `disabled`
             disabled={readOnly}
-            readOnly={save.isPending}
+            // ui 0.9.0 의 입력은 `readOnly` 를 버리고 소문자만 읽는다
+            readonly={save.isPending}
             aria-disabled={save.isPending || undefined}
-            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             onChange={(e) => {
               if (save.isPending) return;
               setDraft(e.target.value);
@@ -407,21 +387,21 @@ function DmInstructionDialog({
           {readOnly ? (
             <ReadOnlyLine channelId={channel.id} />
           ) : (
-            <DialogFooter>
+            <DialogActions>
               {/* `aria-disabled` 로만 잠근다 — 저장이 끝나 초안이 비어도 초점이 이 버튼에 남게. 누름은 submit 이 거른다 */}
               <Button
-                type="submit"
                 size="sm"
-                aria-disabled={draft === undefined || save.isPending || undefined}
-                className="aria-disabled:cursor-not-allowed"
+                type="submit"
+                disabled={draft === undefined || save.isPending}
+                disabledMode="aria"
               >
                 {save.isPending ? "저장 중…" : "저장"}
               </Button>
-            </DialogFooter>
+            </DialogActions>
           )}
         </form>
-      </DialogContent>
-    </Dialog>
+      </AppDialog>
+    </>
   );
 }
 

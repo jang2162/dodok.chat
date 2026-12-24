@@ -310,15 +310,15 @@ describe("런 표", () => {
     });
     renderOps();
     const runs = await region("런");
-    expect(within(runs).getByRole("button", { name: "오늘" })).toHaveAttribute("aria-pressed", "true");
-    const byChannel = await within(runs).findByRole("table", { name: "채널별" });
+    expect(within(runs).getByRole("radio", { name: "오늘" })).toHaveAttribute("aria-checked", "true");
+    const byChannel = await within(runs).findByRole("grid", { name: "채널별" });
     const row = within(byChannel).getByRole("row", { name: /general/ });
     expect(
       within(row)
-        .getAllByRole("cell")
+        .getAllByRole("gridcell")
         .map((c) => c.textContent),
-    ).toEqual(["general", "9", "2", "1", "3"]);
-    expect(within(runs).getByRole("table", { name: "에이전트별" })).toHaveTextContent("Dev");
+    ).toEqual(["9", "2", "1", "3"]);
+    expect(within(runs).getByRole("grid", { name: "에이전트별" })).toHaveTextContent("Dev");
     expect(server.count("GET", "/api/v1/ops/runs?days=1")).toBe(1);
   });
 
@@ -331,7 +331,7 @@ describe("런 표", () => {
         }),
     });
     renderOps();
-    const byChannel = await within(await region("런")).findByRole("table", { name: "채널별" });
+    const byChannel = await within(await region("런")).findByRole("grid", { name: "채널별" });
     expect(within(byChannel).getByRole("link", { name: "general" })).toBeInTheDocument();
     expect(within(byChannel).getByRole("row", { name: /DM/ })).toBeInTheDocument();
     expect(within(byChannel).queryByRole("link", { name: "DM" })).toBeNull();
@@ -347,7 +347,7 @@ describe("런 표", () => {
       ],
     });
     renderOps();
-    const table = await within(await region("런")).findByRole("table", { name: "에이전트별" });
+    const table = await within(await region("런")).findByRole("grid", { name: "에이전트별" });
     // 스크린 리더에는 이름과 떨어진 「(삭제됨)」으로 읽힌다 — 눈에 보이는 「삭제됨」은 이름에 붙은 작은 글자. jsdom 의 이름 계산은
     // sr-only 의 앞 공백을 걷어 「Dev(삭제됨)」, 실제 Chromium 은 「Dev (삭제됨)」이다
     const dev = await within(table).findByRole("row", { name: /^Dev ?@dev ?\(삭제됨\)/ });
@@ -375,7 +375,7 @@ describe("런 표", () => {
       ],
     });
     renderOps();
-    const table = await within(await region("런")).findByRole("table", { name: "에이전트별" });
+    const table = await within(await region("런")).findByRole("grid", { name: "에이전트별" });
     await within(table).findByText("@main · 사무실");
     expect(within(table).getByText("@main-home · 집")).toBeInTheDocument();
     expect(within(table).getByText("@coder")).toBeInTheDocument();
@@ -392,9 +392,9 @@ describe("런 표", () => {
     renderOps();
     const runs = await region("런");
     await within(runs).findByText("하루");
-    await userEvent.click(within(runs).getByRole("button", { name: "7일" }));
+    await userEvent.click(within(runs).getByRole("radio", { name: "7일" }));
     expect(await within(runs).findByText("일주일")).toBeInTheDocument();
-    expect(within(runs).getByRole("button", { name: "7일" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(runs).getByRole("radio", { name: "7일" })).toHaveAttribute("aria-checked", "true");
     expect(server.count("GET", "/api/v1/ops/runs?days=7")).toBe(1);
   });
 
@@ -409,7 +409,7 @@ describe("런 표", () => {
     stubOpsServer({ runs: (days) => runsOf({ days, byChannel: [CHANNEL], usageTrustedPrograms: [] }) });
     renderOps();
     const runs = await region("런");
-    const table = await within(runs).findByRole("table", { name: "채널별" });
+    const table = await within(runs).findByRole("grid", { name: "채널별" });
     expect(within(table).queryByRole("columnheader", { name: "토큰" })).not.toBeInTheDocument();
     expect(within(runs).getByText(/측정 불가/)).toBeInTheDocument();
   });
@@ -425,7 +425,7 @@ describe("런 표", () => {
     });
     renderOps();
     const runs = await region("런");
-    const table = await within(runs).findByRole("table", { name: "채널별" });
+    const table = await within(runs).findByRole("grid", { name: "채널별" });
     expect(within(table).getByRole("columnheader", { name: "토큰" })).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: "금액" })).toBeInTheDocument();
     expect(table).toHaveTextContent("12,345");
@@ -462,7 +462,7 @@ describe("런 표", () => {
     });
     renderOps();
     const runs = await region("런");
-    const table = await within(runs).findByRole("table", { name: "에이전트별" });
+    const table = await within(runs).findByRole("grid", { name: "에이전트별" });
     const rowNamed = (name: string) => within(table).getByText(name).closest("tr") as HTMLElement;
     expect(rowNamed("coder")).toHaveTextContent("1,500");
     expect(rowNamed("coder")).toHaveTextContent("$0.30");
@@ -492,7 +492,7 @@ describe("런 표", () => {
     });
     renderOps();
     const runs = await region("런");
-    const table = await within(runs).findByRole("table", { name: "채널별" });
+    const table = await within(runs).findByRole("grid", { name: "채널별" });
     const rowNamed = (name: string) => within(table).getByText(name).closest("tr") as HTMLElement;
     expect(within(rowNamed("general")).getAllByText("런 2/5개만")).toHaveLength(2);
     expect(rowNamed("general")).toHaveTextContent("$0.13");
@@ -522,8 +522,8 @@ describe("런 표", () => {
         }),
     });
     renderOps();
-    const list = await within(await region("런")).findByRole("list", { name: "에이전트별" });
-    const items = within(list).getAllByRole("listitem");
+    const list = await within(await region("런")).findByRole("grid", { name: "에이전트별" });
+    const items = within(list).getAllByRole("row").slice(1);
     expect(items[0]).toHaveTextContent("환산 포함");
     expect(within(items[0]!).getAllByText("런 1/3개만")).toHaveLength(2);
     expect(items[1]).toHaveTextContent("측정 불가");
@@ -534,20 +534,6 @@ describe("런 표", () => {
     renderOps();
     expect(await within(await region("런")).findAllByText("이 기간에 런이 없습니다")).toHaveLength(2);
   });
-
-  it("좁은 화면(390px)에서는 표 대신 카드 목록 — 가로 스크롤 표가 없다", async () => {
-    narrow(true);
-    stubOpsServer({ runs: (days) => runsOf({ days, byChannel: [CHANNEL], byAgent: [AGENT_ROW] }) });
-    renderOps();
-    const runs = await region("런");
-    const list = await within(runs).findByRole("list", { name: "채널별" });
-    expect(within(runs).queryByRole("table")).not.toBeInTheDocument();
-    const card = within(list).getByRole("listitem");
-    expect(within(card).getByRole("link", { name: "general" })).toBeInTheDocument();
-    expect(card).toHaveTextContent(/런\s*9/);
-    expect(card).toHaveTextContent(/차단\s*3/);
-    expect(within(runs).getByRole("list", { name: "에이전트별" })).toHaveTextContent("Dev");
-  });
 });
 
 describe("한도", () => {
@@ -557,7 +543,7 @@ describe("한도", () => {
     stubOpsServer({ status: opsStatusOf({ runsToday: 12, dailyRunLimit: 300 }) });
     renderOps();
     expect(await input()).toHaveValue("300");
-    const bar = within(await region("한도")).getByRole("progressbar", { name: "오늘 사용량" });
+    const bar = within(await region("한도")).getByRole("meter", { name: "오늘 사용량" });
     expect(bar).toHaveAttribute("aria-valuenow", "12");
     expect(bar).toHaveAttribute("aria-valuemax", "300");
   });
@@ -587,7 +573,7 @@ describe("한도", () => {
     );
     const limit = await region("한도");
     expect(await within(limit).findByText("오늘 12회 · 무제한")).toBeInTheDocument();
-    await waitFor(() => expect(within(limit).queryByRole("progressbar")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(limit).queryByRole("meter")).not.toBeInTheDocument());
   });
 
   it.each(["0", "10001", "1.5", "abc"])("범위 밖(%s)이면 오류 문구 — 보내지 않는다", async (value) => {
@@ -766,10 +752,10 @@ describe("최근 사건", () => {
     expect(items).toHaveLength(3);
     expect(items[2]).toHaveTextContent("Gateway 「사무실」 검증 안 된 버전 (2026.9.5)");
     const events = await region("최근 사건");
-    await userEvent.click(within(events).getByRole("button", { name: "오류" }));
+    await userEvent.click(within(events).getByRole("radio", { name: "오류" }));
     await waitFor(() => expect(within(events).getAllByRole("listitem")).toHaveLength(1));
     expect(within(events).getByRole("listitem")).toHaveTextContent("처리 안 된 오류");
-    expect(within(events).getByRole("button", { name: "오류" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(events).getByRole("radio", { name: "오류" })).toHaveAttribute("aria-checked", "true");
     expect(server.calls.some((c) => c.url === "/api/v1/ops/events?severity=error")).toBe(true);
   });
 

@@ -1,17 +1,9 @@
+import { Textarea, type TextareaProps } from "@develma/ui";
 import type { MentionNodeAttrs } from "@tiptap/extension-mention";
-import {
-  type ComponentProps,
-  type KeyboardEvent,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAgents, useMe, useMembers, usePeople } from "@/api/queries";
 import { MentionList, type MentionListHandle } from "@/features/composer/MentionList";
 import { matchMentions, mentionCandidates } from "@/features/composer/mentions";
-import { Textarea } from "@/ui/textarea";
 
 /** 커서 바로 앞의 `@검색어` — 글자·숫자 뒤의 @(이메일 등)는 멘션이 아니다 */
 const QUERY = /(^|[^\p{L}\p{N}_])@([^\s@]*)$/u;
@@ -20,19 +12,17 @@ const QUERY = /(^|[^\p{L}\p{N}_])@([^\s@]*)$/u;
  * 자동화 문구 칸 — 작성기와 같은 @ 후보(`mentionCandidates` — 그 채널의 에이전트 다음 사람)와 같은 후보 목록(`MentionList`)을 쓴다.
  * 고르면 평문 `@핸들` 이 들어간다: 자동화 문구는 평문으로 저장되고 게시할 때 서버가 토큰화한다(계획 판정 PA1) — 작성기처럼
  * `<@a:id>` 토큰을 넣으면 수정 때 그대로 보이고 핸들이 바뀌어도 경고가 따라가지 않는다. ↑↓·Enter·Tab 은 후보가 보일 때 목록이
- * 받는다. Esc 는 후보만 닫는다 — 대화상자까지 닫히지 않게 `onMenuChange` 로 부르는 쪽(대화상자의 Esc 처리)에 알린다
+ * 받는다. Esc 는 후보만 닫는다 — 대화상자까지 가지 않게 여기서 멈춘다
  */
 export function MentionTextarea({
   channelId,
   value,
   onChange,
-  onMenuChange,
   ...props
-}: Omit<ComponentProps<"textarea">, "value" | "onChange"> & {
+}: Omit<TextareaProps, "value" | "onChange"> & {
   channelId: string;
   value: string;
   onChange: (value: string) => void;
-  onMenuChange?: (open: boolean) => void;
 }) {
   const members = useMembers(channelId, { enabled: channelId !== "" });
   const agents = useAgents();
@@ -59,11 +49,6 @@ export function MentionTextarea({
     [candidates, query],
   );
   const open = items.length > 0 && !(dismissed?.value === value && dismissed.caret === caret);
-
-  const menuChange = useRef(onMenuChange);
-  menuChange.current = onMenuChange;
-  useLayoutEffect(() => menuChange.current?.(open), [open]);
-  useLayoutEffect(() => () => menuChange.current?.(false), []);
 
   useLayoutEffect(() => {
     const at = pendingCaret.current;
@@ -109,6 +94,7 @@ export function MentionTextarea({
     if (!open) return;
     if (e.key === "Escape") {
       e.preventDefault();
+      e.stopPropagation();
       setDismissed({ value, caret });
       return;
     }

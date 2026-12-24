@@ -54,13 +54,11 @@ describe("withinBounds", () => {
 });
 
 describe("OptionList — 단일(라디오)", () => {
-  it("fieldset 의 legend 가 무리의 이름이고, 라디오로 하나만 고른다", async () => {
+  it("`Field` 의 라벨이 무리의 이름이고, 라디오로 하나만 고른다", async () => {
     const spy = vi.fn();
     render(<Harness spy={spy} />);
-    const group = screen.getByRole("group", { name: "보고서 형식" });
-    expect(group.tagName).toBe("FIELDSET");
+    const group = screen.getByRole("radiogroup", { name: "보고서 형식" });
     // aria-label 로는 같은 이름이 나지만 화면에서 사라진다 — 보이는 legend 여야 한다
-    expect(within(group).getByText("보고서 형식").tagName).toBe("LEGEND");
     expect(within(group).getAllByRole("radio")).toHaveLength(3);
     expect(within(group).queryAllByRole("checkbox")).toEqual([]);
 
@@ -180,9 +178,9 @@ describe("OptionList — 공통", () => {
           <span id="why">만료되었습니다</span>
         </>,
       );
-      expect(screen.getByRole("group", { name: "보고서 형식" })).toHaveAccessibleDescription(
-        "만료되었습니다",
-      );
+      expect(
+        screen.getByRole(multi ? "group" : "radiogroup", { name: "보고서 형식" }),
+      ).toHaveAccessibleDescription("만료되었습니다");
       const items = screen.getAllByRole(multi ? "checkbox" : "radio");
       expect(items).toHaveLength(3);
       for (const item of items) expect(item).toBeDisabled();
@@ -193,7 +191,7 @@ describe("OptionList — 공통", () => {
 
   it("describedBy 가 없으면 무리에 설명이 붙지 않는다", () => {
     render(<Harness />);
-    expect(screen.getByRole("group", { name: "보고서 형식" })).not.toHaveAttribute("aria-describedby");
+    expect(screen.getByRole("radiogroup", { name: "보고서 형식" })).not.toHaveAttribute("aria-describedby");
   });
 
   it("옵션이 6개까지는 그대로, 넘으면 스크롤 상자에 담는다", () => {

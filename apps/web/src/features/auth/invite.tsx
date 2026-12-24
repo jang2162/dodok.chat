@@ -1,9 +1,9 @@
+import { Button } from "@develma/ui";
+import { LinkButton } from "@/ui/link-button";
 import type { InviteKind, InviteLookup } from "@dodok/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { ApiRequestError, api } from "@/api/http";
-import { Button } from "@/ui/button";
 import { authErrorText } from "./fields";
 
 /** 무효 링크 안내 — 서버는 까닭(쓰임·만료·폐기·없음)을 가르지 않고 모두 404 다(팀 스펙 3.1) */
@@ -43,9 +43,9 @@ export function InviteInvalid({ kind }: { kind: InviteKind }) {
       <div className="flex w-full max-w-sm flex-col gap-4">
         <h1 className="text-xl font-semibold">링크를 쓸 수 없습니다</h1>
         <p className="text-sm text-ui-muted">{INVALID_TEXT[kind]}</p>
-        <Button variant="outline" asChild>
-          <Link to="/login">로그인 화면으로</Link>
-        </Button>
+        <LinkButton color="neutral" to="/login">
+          로그인 화면으로
+        </LinkButton>
       </div>
     </AuthScreen>
   );
@@ -80,8 +80,8 @@ export function InviteGate({
                 : "링크를 확인하지 못했습니다"}
             </p>
             <Button
-              variant="outline"
               size="sm"
+              color="neutral"
               disabled={lookup.isFetching}
               onClick={() => void lookup.refetch()}
             >

@@ -1,13 +1,12 @@
+import { Alert, Button, PasswordInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import { Navigate, type RegisteredRouter, getRouteApi } from "@tanstack/react-router";
 import { ChevronDownIcon } from "lucide-react";
 import { type FormEvent, type RefObject, useEffect, useRef, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { useMe } from "@/api/queries";
 import { cn } from "@/lib/utils";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { AuthCard } from "./AuthCard";
 import { AuthField, authErrorText } from "./fields";
 import { useLogin } from "./mutations";
@@ -46,8 +45,8 @@ function useFocusOnError(error: string | undefined, field: RefObject<HTMLInputEl
 
 function FormError({ error }: { error?: string }) {
   return error ? (
-    <Alert variant="destructive">
-      <AlertDescription>{error}</AlertDescription>
+    <Alert color="danger" live="assertive">
+      {error}
     </Alert>
   ) : null;
 }
@@ -168,21 +167,18 @@ function TokenForm() {
 
   return (
     <form id="login-token-form" onSubmit={submit} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="login-token">로컬 토큰</Label>
-        <Input
-          id="login-token"
+      <Field label="로컬 토큰">
+        <PasswordInput
           ref={tokenRef}
-          type="password"
           autoComplete="current-password"
           autoFocus
           value={token}
           onChange={(e) => setToken(e.target.value)}
           disabled={login.isPending}
         />
-      </div>
+      </Field>
       <FormError error={error} />
-      <Button type="submit" variant="outline" disabled={login.isPending || token === ""}>
+      <Button color="neutral" type="submit" disabled={login.isPending || token === ""}>
         {login.isPending ? "로그인 중…" : "토큰으로 로그인"}
       </Button>
     </form>

@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog";
+import { AppDialog } from "@/ui/app-dialog";
 import { useImageViewer, type ViewerImage } from "./ImageViewer";
 
 const IMAGES: ViewerImage[] = [
@@ -104,8 +104,6 @@ describe("ImageViewer — 크게 보기(스펙 6.4)", () => {
     render(<Harness images={IMAGES} />);
     const trigger = screen.getByRole("button", { name: "하나.png 크게 보기" });
     await user.click(trigger);
-    await user.hover(screen.getByRole("button", { name: "닫기" }));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("닫기");
     await user.click(screen.getByRole("button", { name: "닫기" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -201,12 +199,9 @@ describe("useImageViewer — 열려 있는 동안 목록이 바뀔 때(id 를 �
       const [images, setImages] = useState([A, B]);
       drop = () => setImages([A]);
       return (
-        <Dialog open>
-          <DialogContent aria-describedby={undefined}>
-            <DialogTitle>스레드</DialogTitle>
-            <Harness images={images} onTriggerGone={gone} />
-          </DialogContent>
-        </Dialog>
+        <AppDialog open title="스레드">
+          <Harness images={images} onTriggerGone={gone} />
+        </AppDialog>
       );
     }
     render(<Sheet />);

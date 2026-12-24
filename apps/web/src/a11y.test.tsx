@@ -172,7 +172,7 @@ describe("앱 셸 + 채널 화면", () => {
 
     expect(unnamed()).toEqual(NONE);
     // 셀렉트 무리·라디오·체크박스가 실제로 스윕 대상에 들어 있었다(빈 스윕이 아니다)
-    expect(screen.getByRole("group", { name: "보고서 형식" })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: "보고서 형식" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "PDF" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "태그" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "옵션 A" })).toBeInTheDocument();
@@ -229,7 +229,7 @@ describe("채널 설정 패널", () => {
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await screen.findByRole("list", { name: "채널 에이전트" });
     await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    expect(unnamed(await screen.findByRole("dialog", { name: "에이전트 제거" }))).toEqual(NONE);
+    expect(unnamed(await screen.findByRole("alertdialog", { name: "에이전트 제거" }))).toEqual(NONE);
   });
 });
 
@@ -288,7 +288,7 @@ describe("Gateway 상세", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await userEvent.click(within(page).getByRole("button", { name: "토큰-2 폐기" }));
-    const confirm = await screen.findByRole("dialog", { name: /토큰을 폐기할까요/ });
+    const confirm = await screen.findByRole("alertdialog", { name: /토큰을 폐기할까요/ });
     expect(unnamed(confirm)).toEqual(NONE);
   });
 });

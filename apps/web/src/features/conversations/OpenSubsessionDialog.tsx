@@ -1,3 +1,4 @@
+import { Alert, Button, Checkbox, CheckboxGroup, TextInput, Textarea } from "@develma/ui";
 import {
   type Agent,
   type Conversation,
@@ -18,28 +19,19 @@ import {
   useRef,
   useState,
 } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { formError } from "@/api/formErrors";
 import { useAgents, useMembers } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/ui/dialog";
+
 import { focusBack } from "@/ui/focusBack";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Textarea } from "@/ui/textarea";
-import { IconTooltip } from "@/ui/icon-tooltip";
+import { Field } from "@/ui/field";
+
+import { RowAction } from "@/features/messages/RowAction";
 import { useSessionInvitedAgents } from "./invitedAgents";
 import { useOpenSubsessions } from "./mutations";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
  * 서브세션을 맡길 수 있는 에이전트 — 그 세션에서 부를 수 있는 에이전트(채널 에이전트 멤버 + 그 세션에 초대한 에이전트, 작성기 멘션 후보와
@@ -109,11 +101,13 @@ export function OpenSubsessionDialog({
     if (!next && opening.isPending) return;
     onOpenChange(next);
   }
-  function toggle(agentId: string, on: boolean) {
+  function choose(next: string[]) {
     setError(undefined);
-    setPicked((prev) => (on ? [...prev, agentId] : prev.filter((x) => x !== agentId)));
-    if (on)
-      setTargets((prev) => ({ ...prev, [agentId]: prev[agentId] ?? { brief: defaultBrief, title: "" } }));
+    setPicked(next);
+    setTargets((prev) => ({
+      ...Object.fromEntries(next.map((id) => [id, { brief: defaultBrief, title: "" }])),
+      ...prev,
+    }));
   }
   function edit(agentId: string, patch: Partial<Target>) {
     setError(undefined);
@@ -159,83 +153,70 @@ export function OpenSubsessionDialog({
 
   const byId = new Map(candidates.map((a) => [a.id, a]));
   return (
-    <Dialog open={open} onOpenChange={change}>
-      <DialogContent
-        className="max-h-[90dvh] overflow-y-auto"
-        onCloseAutoFocus={(e) => {
-          if (!returnFocus?.current?.isConnected) return;
-          e.preventDefault();
-          focusBack(returnFocus.current);
-        }}
-      >
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>서브세션 열기</DialogTitle>
-            <DialogDescription>
-              고른 에이전트마다 서브세션이 하나씩 열립니다. 닫을 때의 결과만 이 세션으로 돌아옵니다.
-            </DialogDescription>
-          </DialogHeader>
-          {candidates.length === 0 ? (
-            <p className="text-sm text-ui-muted">이 세션에서 맡길 수 있는 에이전트가 없습니다.</p>
-          ) : (
-            <fieldset className="flex flex-col gap-1.5">
-              <legend className="mb-1 text-sm font-medium">맡길 에이전트</legend>
+    <AppDialog
+      open={open}
+      onOpenChange={change}
+      title="서브세션 열기"
+      returnFocus={returnFocus}
+      description="고른 에이전트마다 서브세션이 하나씩 열립니다. 닫을 때의 결과만 이 세션으로 돌아옵니다."
+    >
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        {candidates.length === 0 ? (
+          <p className="text-sm text-ui-muted">이 세션에서 맡길 수 있는 에이전트가 없습니다.</p>
+        ) : (
+          <Field label="맡길 에이전트">
+            <CheckboxGroup value={picked} onChange={choose}>
               {candidates.map((a) => (
-                <label key={a.id} className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={picked.includes(a.id)}
-                    onCheckedChange={(v) => toggle(a.id, v === true)}
-                  />
-                  <span className="font-medium">@{a.handle}</span>
-                  <span className="truncate text-ui-muted">{a.name}</span>
-                </label>
+                <Checkbox key={a.id} value={a.id}>
+                  <span className="font-medium">@{a.handle}</span>{" "}
+                  <span className="text-ui-muted">{a.name}</span>
+                </Checkbox>
               ))}
-            </fieldset>
-          )}
-          {picked.map((agentId) => {
-            const t = targets[agentId] ?? { brief: "", title: "" };
-            const handle = byId.get(agentId)?.handle ?? "?";
-            return (
-              <section key={agentId} aria-label={`@${handle} 에게 맡길 일`} className="flex flex-col gap-1.5">
-                <h3 className="text-sm font-medium">@{handle}</h3>
-                <Textarea
-                  aria-label={`@${handle} 브리프`}
-                  value={t.brief}
-                  rows={4}
-                  maxLength={SUBSESSION_BRIEF_MAX}
-                  onChange={(e) => edit(agentId, { brief: e.target.value })}
-                />
-                <Input
-                  aria-label={`@${handle} 서브세션 제목`}
-                  placeholder="제목(비우면 브리프로 짓는다)"
-                  value={t.title}
-                  maxLength={80}
-                  onChange={(e) => edit(agentId, { title: e.target.value })}
-                />
-              </section>
-            );
-          })}
-          <FieldError id={`${id}-error`}>{error}</FieldError>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={opening.isPending}
-              onClick={() => change(false)}
-            >
-              취소
-            </Button>
-            <Button type="submit" disabled={opening.isPending || picked.length === 0}>
-              {opening.isPending
-                ? "여는 중…"
-                : picked.length > 1
-                  ? `서브세션 ${picked.length}개 열기`
-                  : "서브세션 열기"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            </CheckboxGroup>
+          </Field>
+        )}
+        {picked.map((agentId) => {
+          const t = targets[agentId] ?? { brief: "", title: "" };
+          const handle = byId.get(agentId)?.handle ?? "?";
+          return (
+            <section key={agentId} aria-label={`@${handle} 에게 맡길 일`} className="flex flex-col gap-1.5">
+              <h3 className="text-sm font-medium">@{handle}</h3>
+              <Textarea
+                aria-label={`@${handle} 브리프`}
+                value={t.brief}
+                rows={4}
+                maxLength={SUBSESSION_BRIEF_MAX}
+                onChange={(e) => edit(agentId, { brief: e.target.value })}
+              />
+              <TextInput
+                aria-label={`@${handle} 서브세션 제목`}
+                placeholder="제목(비우면 브리프로 짓는다)"
+                value={t.title}
+                maxLength={80}
+                onChange={(e) => edit(agentId, { title: e.target.value })}
+              />
+            </section>
+          );
+        })}
+        {error !== undefined && (
+          <Alert color="danger" live="assertive">
+            {error}
+          </Alert>
+        )}
+        <DialogActions>
+          <Button color="neutral" disabled={opening.isPending} onClick={() => change(false)}>
+            취소
+          </Button>
+          <Button type="submit" disabled={opening.isPending || picked.length === 0}>
+            {opening.isPending
+              ? "여는 중…"
+              : picked.length > 1
+                ? `서브세션 ${picked.length}개 열기`
+                : "서브세션 열기"}
+          </Button>
+        </DialogActions>
+      </form>
+    </AppDialog>
   );
 }
 
@@ -276,21 +257,14 @@ export function OpenSubsessionButton({
   const opener = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <IconTooltip label="서브세션 열기">
-        <button
-          ref={opener}
-          type="button"
-          aria-label="서브세션 열기"
-          data-slot="open-subsession"
-          onClick={() => setOpen(true)}
-          className={cn(
-            "absolute top-1 inline-flex size-7 items-center justify-center rounded-ui border bg-ui-bg text-ui-muted opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ui-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none [@media(hover:none)]:opacity-100",
-            className,
-          )}
-        >
-          <GitBranchPlusIcon className="size-4" aria-hidden />
-        </button>
-      </IconTooltip>
+      <RowAction
+        ref={opener}
+        label="서브세션 열기"
+        icon={<GitBranchPlusIcon />}
+        slot="open-subsession"
+        className={className}
+        onClick={() => setOpen(true)}
+      />
       {open && (
         <OpenSubsessionDialog
           channelId={message.channelId}

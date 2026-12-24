@@ -1,7 +1,7 @@
+import { Button } from "@develma/ui";
 import type { Conversation } from "@dodok/shared";
 import { useEffect, useRef } from "react";
 import { CONVERSATION_CLOSED_TEXT } from "@/api/formErrors";
-import { Button } from "@/ui/button";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 import { usePatchConversation } from "./mutations";
 import { type ClosedZone, useClosedFocus } from "./closed";
@@ -77,11 +77,9 @@ export function ClosedNotice({
       {reopen && canManage(conversation) && ancestorClosed && <p>{PARENT_CLOSED_REOPEN_TEXT}</p>}
       {reopen && canManage(conversation) && !ancestorClosed && (
         <Button
-          variant="outline"
           size="sm"
+          color="neutral"
           disabled={patch.isPending}
-          // mutate 의 콜백이 아니라 promise 로 — 훅의 onSuccess 가 세션 캐시를 열림으로 바꾸면 이 안내가 먼저 언마운트돼 mutate 콜백은
-          // 불리지 않는다(초점이 body 로 떨어졌다). 실패는 전역 오류 처리가 알린다
           onClick={() =>
             void patch.mutateAsync({ closed: false }).then(
               () => onReopened?.(),

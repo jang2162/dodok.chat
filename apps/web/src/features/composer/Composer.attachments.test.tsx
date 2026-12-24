@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { EMPTY_FILE, TOO_BIG, TOO_BIG_FILE } from "@/features/attachments/upload";
 import { useWireStatus } from "@/realtime/wire";

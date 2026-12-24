@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import {
   type ComponentProps,
   type ReactElement,
@@ -9,7 +10,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { CodeBlockCopyButton, type CustomRendererProps } from "streamdown";
-import { Button } from "@/ui/button";
 import { IconTooltip } from "@/ui/icon-tooltip";
 import {
   MermaidError,
@@ -155,8 +155,9 @@ export function MermaidBlock({
         {/* 왼쪽에 둔다 — 이 블록으로 시작하는 글이면 행에 뜨는 단추들이 오른쪽 위를 덮는다 */}
         {image && (
           <Button
-            variant="ghost"
-            size="xs"
+            size="sm"
+            color="neutral"
+            buttonStyle="plain"
             className="[@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11"
             onClick={() => setShowCode((v) => !v)}
           >
@@ -200,12 +201,13 @@ export function MermaidBlock({
           {FAILURES[failure].again && (
             // `disabled` 로 잠그면 브라우저가 초점을 버린다
             <Button
+              size="sm"
+              color="neutral"
               ref={againRef}
-              variant="outline"
-              size="xs"
-              aria-disabled={again}
-              className="text-ui-fg aria-disabled:opacity-50 [@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11"
+              className="[@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11"
               onClick={() => void drawAgain(failure)}
+              disabled={again}
+              disabledMode="aria"
             >
               {FAILURES[failure].again}
             </Button>

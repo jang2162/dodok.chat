@@ -1,5 +1,5 @@
 import type { Agent, MemberRow, Person } from "@dodok/shared";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
@@ -281,6 +281,7 @@ describe("여는 자리", () => {
     const { router } = renderRoute(`/c/${FCH}/s/${FCH}`, withTimeline());
     const list = within(await screen.findByRole("region", { name: "메시지" }, { timeout: 5000 }));
     const name = await list.findByRole("button", { name: "에이다" });
+    fireEvent.pointerMove(document.body);
     await userEvent.hover(list.getByRole("button", { name: "에이다 프로필" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("에이다 프로필");
     await userEvent.click(name);

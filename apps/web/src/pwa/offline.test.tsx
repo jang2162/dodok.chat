@@ -12,7 +12,6 @@ import { createQueryClient } from "@/app/queryClient";
 import { resetClientState } from "@/app/session";
 import type { Timeline } from "@/features/messages/timeline";
 import { useWireStatus } from "@/realtime/wire";
-import { TooltipProvider } from "@/ui/tooltip";
 import { createdSockets } from "../../test/fakeSocket";
 import { CH, msg, uid } from "../../test/fixtures";
 import { memoryStorage } from "../../test/memoryStorage";
@@ -52,9 +51,7 @@ describe("Banners — 오프라인", () => {
   function renderBanners(qc: QueryClient) {
     render(
       <QueryClientProvider client={qc}>
-        <TooltipProvider>
-          <Banners />
-        </TooltipProvider>
+        <Banners />
       </QueryClientProvider>,
     );
   }

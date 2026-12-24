@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { type Agent, type ConnectionsResponse, type RunnerSummary, roleAtLeast } from "@dodok/shared";
 import { useParams } from "@tanstack/react-router";
 import { BookOpenIcon, LaptopIcon, PlusIcon } from "lucide-react";
@@ -13,15 +14,6 @@ import { RunnerSettingsCard } from "@/features/runners/RunnerSettingsCard";
 import { useRunnerTokens, useSetupStatus } from "@/features/setup/queries";
 import { InstallSteps } from "@/features/setup/RunnerSection";
 import { RunnerTokenList } from "@/features/setup/RunnerTokenList";
-import { Button } from "@/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/ui/dialog";
 import { AgentLinks } from "./ConnectionTreeList";
 import { DetailCard, OverflowMenu } from "./DetailCard";
 import { DetailHeader } from "./DetailHeader";
@@ -32,6 +24,7 @@ import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
 import { stateTone } from "./tree";
 import { runnerStateLabel } from "./useConnectionTree";
+import { AppDialog } from "@/ui/app-dialog";
 
 type ListedRunner = ConnectionsResponse["runners"][number];
 
@@ -134,17 +127,15 @@ function ManagedRunnerBody({
         </DetailCard>
       )}
       {status.data && (
-        <Dialog open={guideOpen} onOpenChange={setGuideOpen}>
-          <DialogContent className="max-h-[85svh] overflow-y-auto sm:max-w-xl">
-            <DialogHeader>
-              <DialogTitle>설치 안내</DialogTitle>
-              <DialogDescription>
-                러너 머신에 dodok-runner 를 깔고 이 러너의 토큰으로 붙입니다.
-              </DialogDescription>
-            </DialogHeader>
-            <InstallSteps status={status.data} />
-          </DialogContent>
-        </Dialog>
+        <AppDialog
+          open={guideOpen}
+          onOpenChange={setGuideOpen}
+          title="설치 안내"
+          description="러너 머신에 dodok-runner 를 깔고 이 러너의 토큰으로 붙입니다."
+          size="xl"
+        >
+          <InstallSteps status={status.data} />
+        </AppDialog>
       )}
       <DetailCard title="러너 토큰">
         {token ? (
@@ -174,7 +165,7 @@ function UpdateQueued({ runner }: { runner: RunnerSummary }) {
       <p role="status" className="text-sm text-ui-muted">
         {UPDATE_QUEUED_TEXT}
       </p>
-      <Button variant="outline" size="sm" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+      <Button size="sm" color="neutral" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
         취소
       </Button>
     </div>
@@ -200,26 +191,25 @@ function RunnerBots({ runner }: { runner: RunnerSummary }) {
       title="봇"
       count={bots.length}
       action={
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button type="button" size="sm" variant="ghost" disabled={!live}>
+        <AppDialog
+          open={open}
+          onOpenChange={setOpen}
+          trigger={
+            <Button size="sm" color="neutral" buttonStyle="plain" disabled={!live}>
               <PlusIcon />
               봇 만들기
             </Button>
-          </DialogTrigger>
-          <DialogContent aria-describedby={undefined} className="max-h-[85svh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>봇 만들기</DialogTitle>
-            </DialogHeader>
-            {open && (
-              <RunnerAgentForm
-                runnerId={runner.id}
-                takenHandles={takenHandles}
-                onCreated={() => setOpen(false)}
-              />
-            )}
-          </DialogContent>
-        </Dialog>
+          }
+          title="봇 만들기"
+        >
+          {open && (
+            <RunnerAgentForm
+              runnerId={runner.id}
+              takenHandles={takenHandles}
+              onCreated={() => setOpen(false)}
+            />
+          )}
+        </AppDialog>
       }
     >
       {bots.length === 0 ? (

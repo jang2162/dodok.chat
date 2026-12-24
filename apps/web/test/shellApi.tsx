@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { AdapterCapabilities, AdapterStatusList, AdapterStatusResponse } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
 import { createAppRouter } from "@/app/router";
-import { TooltipProvider } from "@/ui/tooltip";
+import { AppUI } from "@/ui/AppUI";
 
 export const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 /** 로그인한 owner — 관리 화면이 열려 있다. member·admin 을 재는 테스트는 `{ ...ME, role: "member" }` 로 덮는다 */
@@ -148,7 +148,7 @@ export function renderRoute(
   const router = createAppRouter(queryClient, history);
   render(
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider>{wrap(<RouterProvider router={router} />)}</TooltipProvider>
+      <AppUI router={router}>{wrap(<RouterProvider router={router} />)}</AppUI>
     </QueryClientProvider>,
   );
   return { router, history, queryClient };

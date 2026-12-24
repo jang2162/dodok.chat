@@ -411,7 +411,7 @@ describe("세션 목록 칸", () => {
     await userEvent.click(within(await pane()).getByRole("button", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고"]));
     await userEvent.click(within(await pane()).getByRole("button", { name: "모두 지우기" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("비활성 1개를 목록에서 지웁니다. 기록은 남습니다");
     expect(server.writes()).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
@@ -814,11 +814,11 @@ describe("채널 설정 「세션」 칸", () => {
     renderRoute(`/c/${CH}/s/${A}/settings`);
     const region = await section();
     // 세그먼트 — 누르는 즉시 저장(저장 막대에 들지 않는다)
-    const policy = within(region).getByRole("group", { name: "새 세션을 만들 수 있는 사람" });
-    const managersOnly = within(policy).getByRole("button", { name: "세션 관리자만" });
-    expect(within(policy).getByRole("button", { name: "누구나" })).toHaveAttribute("aria-pressed", "true");
+    const policy = within(region).getByRole("radiogroup", { name: "새 세션을 만들 수 있는 사람" });
+    const managersOnly = within(policy).getByRole("radio", { name: "세션 관리자만" });
+    expect(within(policy).getByRole("radio", { name: "누구나" })).toHaveAttribute("aria-checked", "true");
     await userEvent.click(managersOnly);
-    await waitFor(() => expect(managersOnly).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(managersOnly).toHaveAttribute("aria-checked", "true"));
     expect(server.writes()).toEqual([
       { method: "PATCH", url: `/api/v1/channels/${CH}`, body: { sessionPolicy: { create: "managers" } } },
     ]);
@@ -853,12 +853,12 @@ describe("채널 설정 「세션」 칸", () => {
     renderRoute(`/c/${CH}/s/${A}/settings`);
     const region = await section();
     expect(within(region).getByText("관리자만 바꿀 수 있습니다")).toBeInTheDocument();
-    const policy = within(region).getByRole("group", { name: "새 세션을 만들 수 있는 사람" });
-    const managersOnly = within(policy).getByRole("button", { name: "세션 관리자만" });
-    expect(managersOnly).toHaveAttribute("aria-pressed", "true");
+    const policy = within(region).getByRole("radiogroup", { name: "새 세션을 만들 수 있는 사람" });
+    const managersOnly = within(policy).getByRole("radio", { name: "세션 관리자만" });
+    expect(managersOnly).toHaveAttribute("aria-checked", "true");
     expect(managersOnly).toBeDisabled();
-    expect(within(policy).getByRole("button", { name: "누구나" })).toBeDisabled();
-    await userEvent.click(within(policy).getByRole("button", { name: "누구나" }));
+    expect(within(policy).getByRole("radio", { name: "누구나" })).toBeDisabled();
+    await userEvent.click(within(policy).getByRole("radio", { name: "누구나" }));
     expect(
       within(await within(region).findByRole("list", { name: "세션 관리자" })).getByText("@owner — 주인"),
     ).toBeInTheDocument();
@@ -891,7 +891,7 @@ describe("머리의 세션 제목", () => {
     await userEvent.clear(input);
     await userEvent.type(input, "  배포 준비 ");
     await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(server.writes()).toEqual([
       { method: "PATCH", url: `/api/v1/conversations/${A}`, body: { title: "배포 준비" } },
     ]);
@@ -944,10 +944,10 @@ describe("닫기·다시 열기", () => {
     await userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
     const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
-    await within(dialog).findByText(/열린 서브세션 2개도 함께 닫습니다/);
+    await screen.findByText(/열린 서브세션 2개도 함께 닫습니다/);
     // 첫 확인의 두 번째 누름이 번지지 않게 잠깐 잠긴다(ConfirmDialog escalated)
-    const again = within(dialog).getByRole("button", { name: "함께 닫기" });
-    await waitFor(() => expect(again).toBeEnabled(), { timeout: 2_000 });
+    const again = screen.getByRole("button", { name: "함께 닫기" });
+    await waitFor(() => expect(again).not.toHaveAttribute("aria-disabled"), { timeout: 2_000 });
     await userEvent.click(again);
     await screen.findByTestId("conversation-closed");
     expect(server.writes()).toEqual([
@@ -1053,7 +1053,7 @@ describe("닫힌 세션 — 권한·스레드·리액션·카드", () => {
   it("[태스크 8 리뷰 L5] 「다시 열기」가 실패(403)하면 onReopened 를 부르지 않고(초점이 숨은 작성기로 가지 않는다) 토스트로 알린다", async () => {
     const { ClosedNotice } = await import("./ClosedNotice");
     const { renderWithClient } = await import("../../../test/messages");
-    const { toast } = await import("sonner");
+    const { toast } = await import("@/ui/toast");
     const toasted = vi.spyOn(toast, "error");
     const closedA = conv(A, { closedAt: at(3), closedBy: ME.user.id });
     const server = stubServer({ conversations: [closedA] });
@@ -1370,7 +1370,7 @@ describe("좁은 화면(390px)", () => {
     expect(within(sheet).getByRole("heading", { name: "세션", level: 2 }).parentElement).toHaveClass("pr-12");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(opener).toHaveFocus();
+    await waitFor(() => expect(opener).toHaveFocus());
     expect(sheet).not.toBeInTheDocument();
 
     await userEvent.click(opener);

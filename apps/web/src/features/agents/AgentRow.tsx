@@ -1,3 +1,6 @@
+import { Button, Segment, SegmentedControl, Switch, TextInput, Textarea } from "@develma/ui";
+import { Field } from "@/ui/field";
+import { LinkButton } from "@/ui/link-button";
 import {
   type Agent,
   AGENT_RUN_TIMEOUT_MINUTES_MAX,
@@ -12,16 +15,11 @@ import { Link } from "@tanstack/react-router";
 import { MessageCircleIcon } from "lucide-react";
 import { type FormEvent, type Ref, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { Switch } from "@/ui/switch";
-import { Textarea } from "@/ui/textarea";
+
 import { detailField, formError } from "@/api/formErrors";
 import { api, ApiRequestError } from "@/api/http";
 import { useRole } from "@/api/queries";
 import { canOpenDm } from "@/features/dms/queries";
-import { FieldError } from "@/ui/field-error";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { EFFORT_LABEL } from "@/features/conversations/agentSettings";
 import { josa } from "@/lib/josa";
@@ -49,21 +47,19 @@ export function AgentEnabledSwitch({
 }: {
   agent: Agent;
   readOnly: boolean;
-  focusRef?: Ref<HTMLButtonElement>;
+  focusRef?: Ref<HTMLElement>;
 }) {
   const toggle = usePatchAgent();
   return (
-    <span className="inline-flex items-center gap-2 rounded-ui border px-2 py-1">
+    <span ref={focusRef} className="inline-flex">
       <Switch
-        ref={focusRef}
         aria-label="에이전트 켜짐"
-        checked={agent.enabled}
-        disabled={toggle.isPending || readOnly}
-        onCheckedChange={(enabled) => toggle.mutate({ id: agent.id, patch: { enabled } })}
-      />
-      <span aria-hidden className="text-sm">
+        isSelected={agent.enabled}
+        isDisabled={toggle.isPending || readOnly}
+        onChange={(enabled) => toggle.mutate({ id: agent.id, patch: { enabled } })}
+      >
         {agent.enabled ? "켜짐" : "꺼짐"}
-      </span>
+      </Switch>
     </span>
   );
 }
@@ -73,12 +69,16 @@ export function AgentDmLink({ agent }: { agent: Agent }) {
   const role = useRole();
   if (!canOpenDm(agent, role)) return null;
   return (
-    <Button asChild variant="outline" size="sm">
-      <Link to="/dm/$agentId" params={{ agentId: agent.id }} aria-label={`@${agent.handle} DM 보내기`}>
-        <MessageCircleIcon />
-        DM 보내기
-      </Link>
-    </Button>
+    <LinkButton
+      size="sm"
+      color="neutral"
+      to="/dm/$agentId"
+      params={{ agentId: agent.id }}
+      aria-label={`@${agent.handle} DM 보내기`}
+    >
+      <MessageCircleIcon />
+      DM 보내기
+    </LinkButton>
   );
 }
 
@@ -126,29 +126,23 @@ export function DmAccessField({ agent, readOnly }: { agent: Agent; readOnly: boo
     );
   return (
     <div className="flex flex-col gap-2">
-      <div
-        role="group"
+      <SegmentedControl
         aria-label="DM 을 열 수 있는 사람"
-        aria-describedby={error ? `${id}-error` : undefined}
-        className="inline-flex w-fit rounded-ui border p-0.5"
+        size="sm"
+        className="self-start"
+        value={value}
+        isDisabled={save.isPending}
+        onChange={(v) => choose(v as DmAccess)}
       >
         {(["off", "admins", "everyone"] as const).map((option) => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={value === option}
-            disabled={save.isPending}
-            onClick={() => choose(option)}
-            className={cn(
-              "rounded-ui-sm px-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-60",
-              value === option ? "bg-ui-hover font-medium text-ui-fg" : "text-ui-muted hover:bg-ui-hover",
-            )}
-          >
+          <Segment key={option} value={option}>
             {DM_ACCESS_LABEL[option]}
-          </button>
+          </Segment>
         ))}
-      </div>
-      <FieldError id={`${id}-error`}>{error}</FieldError>
+      </SegmentedControl>
+      <p aria-live="polite" className="text-xs text-ui-danger-text empty:hidden">
+        {error}
+      </p>
     </div>
   );
 }
@@ -193,38 +187,41 @@ export function RunTimeoutField({ agent, readOnly }: { agent: Agent; readOnly: b
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-2">
-      <Label htmlFor={id}>런 상한(분)</Label>
-      <p id={`${id}-note`} className="-mt-1 text-xs text-ui-muted">
-        비우면 상한 없음 — 끝나지 않는 런은 「중지」로 멈춥니다. 바꾼 값은 다음에 시계를 걸 때(새 런 시작,
-        승인 뒤 재개)부터 적용되고, 승인 뒤에는 그때부터 다시 잽니다
-      </p>
-      <div className="flex items-center gap-2">
-        <Input
-          id={id}
-          type="number"
-          inputMode="numeric"
-          min={AGENT_RUN_TIMEOUT_MINUTES_MIN}
-          max={AGENT_RUN_TIMEOUT_MINUTES_MAX}
-          step={1}
-          placeholder="없음"
-          className="w-32"
-          aria-describedby={[`${id}-note`, error && `${id}-error`].filter(Boolean).join(" ")}
-          aria-invalid={error !== undefined}
-          value={draft}
-          disabled={save.isPending}
-          onChange={(e) => setDraft(e.target.value)}
-        />
-        <Button
-          type="submit"
-          variant="outline"
-          size="sm"
-          aria-label={`@${agent.handle} 런 상한 저장`}
-          disabled={save.isPending}
-        >
-          {save.isPending ? "저장 중…" : "저장"}
-        </Button>
-      </div>
-      <FieldError id={`${id}-error`}>{error}</FieldError>
+      <Field
+        label="런 상한(분)"
+        errorMessage={error}
+        isInvalid={error !== undefined}
+        description={
+          <>
+            비우면 상한 없음 — 끝나지 않는 런은 「중지」로 멈춥니다. 바꾼 값은 다음에 시계를 걸 때(새 런 시작,
+            승인 뒤 재개)부터 적용되고, 승인 뒤에는 그때부터 다시 잽니다
+          </>
+        }
+      >
+        <div className="flex items-center gap-2">
+          <TextInput
+            type="number"
+            inputMode="numeric"
+            min={AGENT_RUN_TIMEOUT_MINUTES_MIN}
+            max={AGENT_RUN_TIMEOUT_MINUTES_MAX}
+            step={1}
+            placeholder="없음"
+            className="w-32"
+            value={draft}
+            disabled={save.isPending}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <Button
+            size="sm"
+            color="neutral"
+            type="submit"
+            aria-label={`@${agent.handle} 런 상한 저장`}
+            disabled={save.isPending}
+          >
+            {save.isPending ? "저장 중…" : "저장"}
+          </Button>
+        </div>
+      </Field>
     </form>
   );
 }
@@ -257,9 +254,9 @@ export function ArchiveAgentButton({ agent, onArchived }: { agent: Agent; onArch
   return (
     <>
       <Button
-        ref={trigger}
-        variant="outline"
         size="sm"
+        color="neutral"
+        ref={trigger}
         aria-label={`${handle} 삭제`}
         onClick={() => setOpen(true)}
       >
@@ -395,16 +392,14 @@ function OutsideWorkdirToggle({ agent }: { agent: Agent }) {
     .join(" ");
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <Switch
-          id={id}
-          checked={on}
-          disabled={save.isPending || locked}
-          aria-describedby={describedBy}
-          onCheckedChange={toggle}
-        />
-        <Label htmlFor={id}>작업 디렉터리 밖 접근 허용</Label>
-      </div>
+      <Switch
+        isSelected={on}
+        isDisabled={save.isPending || locked}
+        aria-describedby={describedBy}
+        onChange={toggle}
+      >
+        작업 디렉터리 밖 접근 허용
+      </Switch>
       {reason ? (
         <ReasonHint id={`${id}-reason`} text={reason} />
       ) : (
@@ -413,7 +408,9 @@ function OutsideWorkdirToggle({ agent }: { agent: Agent }) {
           그 경로는 답·승인 카드·활동 탭에서 가리지 않아 대화를 보는 사람 모두에게 보입니다
         </p>
       )}
-      <FieldError id={`${id}-error`}>{error}</FieldError>
+      <p id={`${id}-error`} aria-live="polite" className="text-xs text-ui-danger-text empty:hidden">
+        {error}
+      </p>
     </div>
   );
 }
@@ -472,8 +469,8 @@ export function RunnerSessionDefaults({
         {orDefault(defaults.permissionMode)}
       </p>
       <Button
-        variant="outline"
         size="sm"
+        color="neutral"
         aria-label={`${handle} 시작값 고치기`}
         autoFocus={refocus}
         onClick={() => {
@@ -528,8 +525,8 @@ export function BasePromptEditor({ agent, readOnly }: { agent: Agent; readOnly: 
         </div>
         {!readOnly && (
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             aria-label={`${handle} ${copy.name} 편집`}
             autoFocus={refocus}
             onClick={() => setDraft(agent.basePrompt ?? "")}
@@ -557,39 +554,34 @@ export function BasePromptEditor({ agent, readOnly }: { agent: Agent; readOnly: 
     );
   }
 
-  const describedBy = [copy.note && `${id}-note`, `${id}-count`, error && `${id}-error`]
-    .filter(Boolean)
-    .join(" ");
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
-      <Label htmlFor={id}>{copy.name}</Label>
-      {copy.note && (
-        <p id={`${id}-note`} className="-mt-1 text-xs text-ui-muted">
-          {copy.note}
-        </p>
-      )}
-      <Textarea
-        id={id}
-        aria-label={`${handle} ${copy.name}`}
-        aria-describedby={describedBy}
-        aria-invalid={error !== undefined}
-        value={draft}
-        maxLength={PROMPT_MAX}
-        rows={6}
-        autoFocus
-        onChange={(e) => setDraft(e.target.value)}
-        disabled={save.isPending}
-      />
-      <p id={`${id}-count`} className="text-xs text-ui-muted">
-        {(PROMPT_MAX - draft.length).toLocaleString("ko-KR")}자 남음
-      </p>
-      {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
-          {error}
-        </p>
-      )}
+      <Field
+        label={
+          <>
+            <span className="sr-only">{handle}</span> {copy.name}
+          </>
+        }
+        errorMessage={error}
+        isInvalid={error !== undefined}
+        description={
+          <>
+            {copy.note && <span className="block">{copy.note}</span>}
+            {(PROMPT_MAX - draft.length).toLocaleString("ko-KR")}자 남음
+          </>
+        }
+      >
+        <Textarea
+          value={draft}
+          maxLength={PROMPT_MAX}
+          rows={6}
+          autoFocus
+          onChange={(e) => setDraft(e.target.value)}
+          disabled={save.isPending}
+        />
+      </Field>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={close} disabled={save.isPending}>
+        <Button color="neutral" buttonStyle="plain" onClick={close} disabled={save.isPending}>
           취소
         </Button>
         <Button type="submit" disabled={save.isPending}>

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { shouldPersist } from "@/pwa/persist";
@@ -298,13 +298,12 @@ describe("목록", () => {
     const toggle = row.getByRole("switch", { name: "점검 켜기" });
     toggle.focus();
     await user().keyboard(" ");
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-disabled", "true"));
+    await waitFor(() => expect(server.writes()).toHaveLength(1));
     expect(toggle).toBeEnabled();
     expect(document.activeElement).toBe(toggle);
     await user().keyboard(" ");
     release();
     expect(await row.findByText("꺼짐")).toBeInTheDocument();
-    await waitFor(() => expect(toggle).not.toHaveAttribute("aria-disabled"));
     expect(document.activeElement).toBe(toggle);
     expect(server.writes()).toEqual([
       { method: "PATCH", url: `/api/v1/automations/${uid(501)}`, body: { enabled: false } },
@@ -331,13 +330,13 @@ describe("목록", () => {
     const server = stubAutomationsServer({ automations: [automationOf(1, { name: "점검" })] });
     renderRoute(PATH);
     await user().click((await rowOf("점검")).getByRole("button", { name: "삭제" }));
-    const ask = await screen.findByRole("dialog", { name: "자동화 삭제" });
+    const ask = await screen.findByRole("alertdialog", { name: "자동화 삭제" });
     expect(within(ask).getByText("「점검」 자동화를 삭제합니다.")).toBeInTheDocument();
     await user().click(within(ask).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.writes()).toEqual([]);
     await user().click((await rowOf("점검")).getByRole("button", { name: "삭제" }));
-    const again = await screen.findByRole("dialog", { name: "자동화 삭제" });
+    const again = await screen.findByRole("alertdialog", { name: "자동화 삭제" });
     await user().click(within(again).getByRole("button", { name: "삭제" }));
     await waitFor(() => expect(screen.queryByRole("listitem", { name: "점검" })).toBeNull());
     expect(server.writes()).toEqual([
@@ -352,14 +351,14 @@ describe("목록", () => {
     renderRoute(PATH);
     const remove = (await rowOf("다른 것")).getByRole("button", { name: "삭제" });
     await user().click(remove);
-    const ask = await screen.findByRole("dialog", { name: "자동화 삭제" });
+    const ask = await screen.findByRole("alertdialog", { name: "자동화 삭제" });
     await user().click(within(ask).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(remove).toHaveFocus());
     await user().click(remove);
-    await screen.findByRole("dialog", { name: "자동화 삭제" });
+    await screen.findByRole("alertdialog", { name: "자동화 삭제" });
     await user().keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await waitFor(() => expect(remove).toHaveFocus());
   });
 
@@ -375,7 +374,7 @@ describe("목록", () => {
     const removeOf = async (name: string) => (await rowOf(name)).getByRole("button", { name: "삭제" });
     async function remove(name: string) {
       await user().click(await removeOf(name));
-      const ask = await screen.findByRole("dialog", { name: "자동화 삭제" });
+      const ask = await screen.findByRole("alertdialog", { name: "자동화 삭제" });
       await user().click(within(ask).getByRole("button", { name: "삭제" }));
       await waitFor(() => expect(screen.queryByRole("listitem", { name })).toBeNull());
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

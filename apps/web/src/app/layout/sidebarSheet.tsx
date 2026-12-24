@@ -1,10 +1,10 @@
+import { IconButton } from "@develma/ui";
 import { MenuIcon } from "lucide-react";
 import { type RefObject, createContext, useCallback, useContext } from "react";
 import { useCanManage } from "@/api/queries";
 import { useOpsStatus } from "@/features/ops/queries";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 
 /**
  * 사이드바를 여는 함수 — 좁은 화면(768px 미만)이면 시트를 열고, 넓은 화면이면 접힌 사이드바를 편다(UI 시안 04). 사이드바가 보이는
@@ -57,26 +57,24 @@ export function OpenSidebarButton() {
   );
   if (!openSidebar) return null;
   return (
-    <Button
-      ref={ref}
-      variant="ghost"
-      size="icon-sm"
-      aria-label={n > 0 ? `채널 목록 열기 (확인 안 한 운영 사건 ${n})` : "채널 목록 열기"}
-      // 좁은 화면은 손가락 단추 44px(스펙 2026-11-19 U6), 넓은 화면(접힌 사이드바)은 머리의 다른 아이콘 단추와 같은 크기
-      className={cn("relative", narrow && "size-11")}
-      onClick={openSidebar}
-    >
-      <MenuIcon />
-      {n > 0 && (
-        <span
-          data-ops-dot
-          aria-hidden
-          className={cn(
-            "absolute size-2 rounded-full bg-ui-danger-text ring-2 ring-ui-bg",
-            narrow ? "top-2 right-2" : "top-1 right-1",
+    <IconButton
+      label={n > 0 ? `채널 목록 열기 (확인 안 한 운영 사건 ${n})` : "채널 목록 열기"}
+      size="sm"
+      icon={
+        <span className="relative flex">
+          <MenuIcon />
+          {n > 0 && (
+            <span
+              data-ops-dot
+              aria-hidden
+              className="absolute -top-1 -right-1 size-2 rounded-full bg-ui-danger-text ring-2 ring-ui-bg"
+            />
           )}
-        />
-      )}
-    </Button>
+        </span>
+      }
+      ref={ref}
+      className={cn(narrow && "size-11")}
+      onClick={openSidebar}
+    />
   );
 }

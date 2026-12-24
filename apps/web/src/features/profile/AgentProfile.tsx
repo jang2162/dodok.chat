@@ -1,5 +1,6 @@
+import { Badge, Button } from "@develma/ui";
+import { LinkButton } from "@/ui/link-button";
 import { type Agent, type DmAccess, RUNNER_PROGRAM_NAME } from "@dodok/shared";
-import { Link } from "@tanstack/react-router";
 import { useAgents, useCachedMe, useCanManage, usePeople } from "@/api/queries";
 import { AgentAvatarField } from "@/features/agents/AgentRow";
 import { isArchived } from "@/features/agents/archived";
@@ -8,8 +9,7 @@ import { DeactivatedTag } from "@/features/members/DeactivatedTag";
 import { isDeactivated } from "@/features/members/deactivated";
 import { PRESENCE_LABEL, WithPresence } from "@/features/presence/PresenceDot";
 import { usePresence } from "@/features/presence/store";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
+
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { requestMention } from "./openProfile";
 import { Field, NotFound } from "./ProfileParts";
@@ -60,14 +60,14 @@ export function AgentProfile({ agentId }: { agentId: string }) {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h3 className="truncate text-lg font-semibold">{agent.name}</h3>
-            <Badge variant="outline">에이전트</Badge>
+            <Badge>에이전트</Badge>
           </div>
           <p className="text-sm text-ui-muted">@{agent.handle}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-1">
-        {!agent.enabled && !archived && <Badge variant="outline">꺼짐</Badge>}
-        {archived && <Badge variant="secondary">보관됨</Badge>}
+        {!agent.enabled && !archived && <Badge>꺼짐</Badge>}
+        {archived && <Badge>보관됨</Badge>}
       </div>
       <dl className="flex flex-col gap-3">
         <Field label="상태">{stateLabel}</Field>
@@ -102,27 +102,28 @@ export function AgentProfile({ agentId }: { agentId: string }) {
       )}
       <div className="flex flex-wrap gap-2">
         {canOpenDm(agent, role) && (
-          <Button asChild variant="outline" size="sm">
-            <Link to="/dm/$agentId" params={{ agentId: agent.id }}>
-              DM 열기
-            </Link>
-          </Button>
+          <LinkButton size="sm" color="neutral" to="/dm/$agentId" params={{ agentId: agent.id }}>
+            DM 열기
+          </LinkButton>
         )}
         {!archived && (
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             onClick={() => requestMention({ kind: "a", id: agent.id, handle: agent.handle })}
           >
             멘션
           </Button>
         )}
         {canManage && (
-          <Button asChild variant="outline" size="sm">
-            <Link to="/settings/connection/agent/$agentId" params={{ agentId: agent.id }}>
-              에이전트 설정
-            </Link>
-          </Button>
+          <LinkButton
+            size="sm"
+            color="neutral"
+            to="/settings/connection/agent/$agentId"
+            params={{ agentId: agent.id }}
+          >
+            에이전트 설정
+          </LinkButton>
         )}
       </div>
     </div>

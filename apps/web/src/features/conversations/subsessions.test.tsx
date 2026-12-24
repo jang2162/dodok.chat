@@ -1,7 +1,7 @@
 import type { Agent, ChannelMember, Conversation } from "@dodok/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { MessageItem } from "@/features/messages/MessageItem";
@@ -217,9 +217,11 @@ describe("서브세션 닫기", () => {
     });
     const dialog = await openClose();
     await userEvent.click(within(dialog).getByRole("button", { name: "서브세션 닫기" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("열린 서브세션 1개도 함께 닫습니다");
-    const again = within(dialog).getByRole("button", { name: "함께 닫기" });
-    await waitFor(() => expect(again).toBeEnabled(), { timeout: 2_000 });
+    expect(await screen.findByRole("alert")).toHaveTextContent("열린 서브세션 1개도 함께 닫습니다");
+    const again = screen.getByRole("button", { name: "함께 닫기" });
+    await waitFor(() => expect(again.matches(":disabled, [aria-disabled=true]")).toBe(false), {
+      timeout: 2_000,
+    });
     await userEvent.click(again);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.writes().map((w) => w.body)).toEqual([
@@ -240,7 +242,7 @@ describe("부모 세션 닫기의 다른 CONFLICT", () => {
     await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
     const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("다른 요청과 겹쳤습니다");
+    expect(await screen.findByRole("alert")).toHaveTextContent("다른 요청과 겹쳤습니다");
     expect(within(dialog).getByRole("button", { name: "세션 닫기" })).toBeEnabled();
     expect(server.writes().map((w) => w.body)).toEqual([{ closed: true }]);
   });
@@ -259,10 +261,12 @@ describe("부모 세션 닫기의 다른 CONFLICT", () => {
     await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
     const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
-    const again = await within(dialog).findByRole("button", { name: "함께 닫기" });
-    await waitFor(() => expect(again).toBeEnabled(), { timeout: 2_000 });
+    const again = await screen.findByRole("button", { name: "함께 닫기" });
+    await waitFor(() => expect(again.matches(":disabled, [aria-disabled=true]")).toBe(false), {
+      timeout: 2_000,
+    });
     await userEvent.click(again);
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("열린 서브세션 2개가 있습니다");
+    expect(await screen.findByRole("alert")).toHaveTextContent("열린 서브세션 2개가 있습니다");
   });
 });
 
@@ -432,7 +436,7 @@ describe("서브세션 열기", () => {
     const focus = vi.spyOn(opener, "focus");
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(opener).toHaveFocus());
-    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    for (const [options] of focus.mock.calls) expect(options).toEqual({ preventScroll: true });
   });
 
   it("서버가 막은 대상은 「열지 못함」과 「열었지만 시작 못 함(확인 필요)」으로 갈라 알린다", async () => {

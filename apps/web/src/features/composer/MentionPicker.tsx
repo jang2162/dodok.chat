@@ -1,9 +1,18 @@
+import {
+  Button,
+  Checkbox,
+  IconButton,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  SearchInput,
+} from "@develma/ui";
 import { AtSignIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Input } from "@/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+
+import { FocusFirst } from "@/ui/app-dialog-focus";
+import { useAfterClose } from "@/ui/useAfterClose";
 import { CANDIDATE_ROW_CLASS, candidateName, MentionCandidateRow } from "./MentionCandidateRow";
 import type { MentionCandidate } from "./mentions";
 
@@ -31,7 +40,7 @@ export function MentionPicker({
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [already, setAlready] = useState<ReadonlySet<string>>(new Set());
-  const pending = useRef<MentionCandidate[] | null>(null);
+  const later = useAfterClose(open);
 
   const q = query.trim().toLowerCase();
   const shown = candidates.filter((c) => matches(c, q));
@@ -56,7 +65,7 @@ export function MentionPicker({
     });
   const insert = () => {
     if (chosen.length === 0) return;
-    pending.current = chosen;
+    later(() => onInsert(chosen));
     setOpen(false);
   };
 
@@ -69,89 +78,61 @@ export function MentionPicker({
         {list.map((c) => {
           const has = already.has(c.id);
           return (
-            <label
+            <Checkbox
               key={c.id}
-              className={cn(
-                CANDIDATE_ROW_CLASS,
-                "hover:bg-ui-hover",
-                has && "cursor-default opacity-60 hover:bg-transparent",
-                !c.enabled && "opacity-50",
-              )}
+              className={cn(CANDIDATE_ROW_CLASS, !has && "hover:bg-ui-hover", !c.enabled && "opacity-50")}
+              isSelected={has || picked.has(c.id)}
+              isDisabled={has}
+              aria-label={candidateName(c, has)}
+              onChange={(on) => toggle(c.id, on)}
             >
-              <MentionCandidateRow
-                candidate={c}
-                locked={has}
-                check={
-                  <input
-                    type="checkbox"
-                    className="size-4 shrink-0 accent-primary"
-                    checked={has || picked.has(c.id)}
-                    disabled={has}
-                    aria-label={candidateName(c, has)}
-                    onChange={(e) => toggle(c.id, e.currentTarget.checked)}
-                  />
-                }
-              />
-            </label>
+              <span className="flex min-w-0 items-center gap-2">
+                <MentionCandidateRow candidate={c} locked={has} check={null} />
+              </span>
+            </Checkbox>
           );
         })}
       </div>
     );
 
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          aria-label={PICKER_LABEL}
-          title={PICKER_LABEL}
-          className="shrink-0"
-        >
-          <AtSignIcon />
-        </Button>
+    <Popover isOpen={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger>
+        <IconButton label={PICKER_LABEL} icon={<AtSignIcon />} className="shrink-0" />
       </PopoverTrigger>
       <PopoverContent
-        side="top"
-        align="start"
+        placement={"top start" as "top"}
         aria-label={PICKER_LABEL}
-        className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 p-2"
-        onCloseAutoFocus={(e) => {
-          const run = pending.current;
-          pending.current = null;
-          if (!run) return;
-          e.preventDefault();
-          onInsert(run);
-        }}
+        className="w-80 max-w-[calc(100vw-2rem)]"
       >
-        <Input
-          type="search"
-          aria-label="에이전트 찾기"
-          placeholder="에이전트 찾기…"
-          value={query}
-          onChange={(e) => setQuery(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              insert();
-            }
-          }}
-          className="h-8 text-sm"
-        />
-        <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
-          {shown.length === 0 ? (
-            <p className="px-2 py-1.5 text-sm text-ui-muted">맞는 후보가 없습니다</p>
-          ) : (
-            <>
-              {group("에이전트", agents)}
-              {group("사람", people)}
-            </>
-          )}
+        <div className="flex flex-col gap-2">
+          <SearchInput
+            aria-label="에이전트 찾기"
+            placeholder="에이전트 찾기…"
+            value={query}
+            onChange={(e) => setQuery(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                insert();
+              }
+            }}
+          />
+          <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            {shown.length === 0 ? (
+              <p className="px-2 py-1.5 text-sm text-ui-muted">맞는 후보가 없습니다</p>
+            ) : (
+              <>
+                {group("에이전트", agents)}
+                {group("사람", people)}
+              </>
+            )}
+          </div>
+          <Button size="sm" disabled={chosen.length === 0} onClick={insert}>
+            {chosen.length === 0 ? "넣을 후보를 고르세요" : `${chosen.length}명 넣기`}
+          </Button>
         </div>
-        <Button type="button" size="sm" disabled={chosen.length === 0} onClick={insert}>
-          {chosen.length === 0 ? "넣을 후보를 고르세요" : `${chosen.length}명 넣기`}
-        </Button>
+        <FocusFirst />
       </PopoverContent>
     </Popover>
   );

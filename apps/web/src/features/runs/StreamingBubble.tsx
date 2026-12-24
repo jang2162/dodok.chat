@@ -1,6 +1,7 @@
+import { Button } from "@develma/ui";
 import { SquareIcon } from "lucide-react";
 import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { heldSlotsText } from "@/features/activity/BackgroundTasks";
 import { InlineActivity } from "@/features/activity/InlineActivity";
 import { summarizeActivity, toActivityRows } from "@/features/activity/timeline";
@@ -10,7 +11,6 @@ import { AuthorAvatar, AuthorLine } from "@/features/messages/MessageItem";
 import { useAuthors } from "@/features/messages/useAuthors";
 import { emitAck, useWireStatus } from "@/realtime/wire";
 import { useWire } from "@/realtime/WireProvider";
-import { Button } from "@/ui/button";
 import { abortErrorMessage } from "./abortError";
 import { bubblePhase } from "./bubblePhase";
 import { TERMINAL, useRunStore } from "./runStore";
@@ -177,13 +177,13 @@ function StopButton({ runId }: { runId: string }) {
   return (
     <div className="absolute top-1.5 right-4">
       <Button
+        size="sm"
+        color="neutral"
         ref={ref}
-        variant="outline"
-        size="xs"
-        disabled={!socket || !connected}
-        aria-disabled={stopping || undefined}
+        disabled={!socket || !connected || stopping}
         aria-label={stopping ? "실행 중지 중" : "실행 중지"}
         onClick={stop}
+        disabledMode="aria"
       >
         <SquareIcon aria-hidden />
         {stopping ? "중지 중…" : "중지"}

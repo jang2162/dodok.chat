@@ -1,5 +1,7 @@
+import { Button } from "@develma/ui";
+import { LinkButton } from "@/ui/link-button";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, Outlet, useMatch, useNavigate, useParams } from "@tanstack/react-router";
+import { Outlet, useMatch, useNavigate, useParams } from "@tanstack/react-router";
 import { type FocusEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { useChannel } from "@/api/queries";
@@ -37,8 +39,7 @@ import { type ThreadOpener, ThreadOpenerContext } from "@/features/threads/threa
 import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { touchRecentChannel, touchRecentConversation } from "@/pwa/persist";
 import { useChannelSubscription } from "@/realtime/WireProvider";
-import { Button } from "@/ui/button";
-import { Sheet, SheetContent, SheetTitle } from "@/ui/sheet";
+import { Sheet } from "@/ui/sheet";
 import { ChannelLoading, ChannelUnavailable } from "./ChannelStatus";
 import { requestJump } from "./jumpTarget";
 import { useMessageLinkEntry } from "./messageLink";
@@ -369,21 +370,16 @@ export function ChannelPage() {
                     </ThreadOpenerContext.Provider>
                   </PendingActionsContext.Provider>
                   {narrow && (
-                    <Sheet open={listSheet} onOpenChange={setListSheet}>
-                      <SheetContent
-                        side="left"
-                        aria-describedby={undefined}
-                        className="w-80 gap-0 p-0"
-                        onCloseAutoFocus={(e) => {
-                          // 트리거 없이 연 시트라 Radix 가 돌려줄 곳을 모른다 — 헤더의 「세션 목록」으로(패널 시트와 같은 수법, D14)
-                          if (!listRef.current?.isConnected) return;
-                          e.preventDefault();
-                          listRef.current.focus();
-                        }}
-                      >
-                        <SheetTitle className="sr-only">세션 목록</SheetTitle>
-                        {list(() => setListSheet(false))}
-                      </SheetContent>
+                    <Sheet
+                      open={listSheet}
+                      onOpenChange={setListSheet}
+                      side="left"
+                      title="세션 목록"
+                      className="w-80 max-w-[85vw]"
+                      // 트리거 없이 연 시트다 — 헤더의 「세션 목록」으로(패널 시트와 같은 수법, D14)
+                      onClosed={() => listRef.current?.focus()}
+                    >
+                      {list(() => setListSheet(false))}
                     </Sheet>
                   )}
                   {tab && (
@@ -442,17 +438,15 @@ function ConversationUnavailable({
         <>
           <h2 className="text-lg font-semibold">세션을 찾을 수 없습니다</h2>
           <p className="text-sm text-ui-muted">삭제되었거나 주소가 잘못되었습니다.</p>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/c/$channelId" params={{ channelId }}>
-              채널로 돌아가기
-            </Link>
-          </Button>
+          <LinkButton size="sm" color="neutral" to="/c/$channelId" params={{ channelId }}>
+            채널로 돌아가기
+          </LinkButton>
         </>
       ) : (
         <>
           <h2 className="text-lg font-semibold">세션을 불러오지 못했습니다</h2>
           {cause && <p className="text-sm text-ui-muted">{cause}</p>}
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button size="sm" color="neutral" onClick={onRetry}>
             다시 시도
           </Button>
         </>

@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { Button } from "@develma/ui";
+import { useEffect, useRef, useState } from "react";
 import { formError } from "@/api/formErrors";
-import { Button } from "@/ui/button";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { cropToSquare } from "./avatarImage";
 
@@ -28,7 +28,7 @@ export function AvatarPicker({
   remove: () => Promise<unknown>;
   label?: string;
 }) {
-  const inputId = useId();
+  const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<{ blob: Blob; url: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -72,17 +72,15 @@ export function AvatarPicker({
       />
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" size="sm" disabled={busy}>
-            <label htmlFor={inputId} className="cursor-pointer">
-              {label} 고르기
-            </label>
+          <Button size="sm" color="neutral" disabled={busy} onClick={() => input.current?.click()}>
+            {label} 고르기
           </Button>
           <input
-            id={inputId}
+            ref={input}
             type="file"
             accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden
             aria-label={`${label} 고르기`}
-            className="sr-only"
             disabled={busy}
             onChange={(e) => {
               void pick(e.target.files?.[0]);
@@ -95,7 +93,13 @@ export function AvatarPicker({
             </Button>
           )}
           {!draft && currentUrl && (
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(remove)}>
+            <Button
+              size="sm"
+              color="neutral"
+              buttonStyle="plain"
+              disabled={busy}
+              onClick={() => void run(remove)}
+            >
               {label} 지우기
             </Button>
           )}

@@ -1,3 +1,5 @@
+import { Button, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import type { IssueBridgeTokenResult } from "@dodok/shared";
 import type { QueryKey } from "@tanstack/react-query";
 import { KeyRoundIcon } from "lucide-react";
@@ -5,21 +7,11 @@ import { type FormEvent, type ReactNode, type RefObject, useEffect, useId, useRe
 import { qk } from "@/api/queries";
 import { ApiRequestError } from "@/api/http";
 import { useLeaveGuard } from "@/hooks/useLeaveGuard";
-import { Button } from "@/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/ui/dialog";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { llmsHandoffLine } from "./llms";
 import { useIssueToken } from "./mutations";
 import { CopyBlock, PACK_COMMAND, pluginInstallCommand } from "./sections";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 type Issued = { token: string; record: { label: string } };
 
@@ -125,64 +117,67 @@ export function IssueDialog<T extends Issued>({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>
-        <Button ref={triggerRef} type="button" size="sm" variant={triggerVariant}>
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={
+        <Button
+          size="sm"
+          ref={triggerRef}
+          {...(triggerVariant === "ghost" ? { color: "neutral", buttonStyle: "plain" } : {})}
+        >
           <KeyRoundIcon />
           {triggerLabel}
         </Button>
-      </DialogTrigger>
-      <DialogContent
-        showCloseButton={!issued}
-        closeDisabled={issue.isPending}
-        // 라벨 입력 화면에는 설명이 없다 — 발급 화면만 설명(원문 한 번)을 잇는다
-        {...(issued ? {} : { "aria-describedby": undefined })}
-      >
-        {issued ? (
-          <IssuedToken
-            issued={issued}
-            handoff={handoff}
-            config={config}
-            leave={leave}
-            stayRef={stayRef}
-            onDone={done}
-          />
-        ) : (
-          <form onSubmit={submit} className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>{title}</DialogTitle>
-            </DialogHeader>
-            <div className="grid gap-2">
-              <Label htmlFor={labelId}>라벨</Label>
-              <Input
-                id={labelId}
-                value={label}
-                maxLength={60}
-                autoComplete="off"
-                aria-invalid={error !== undefined || undefined}
-                aria-describedby={error !== undefined ? errorId : undefined}
-                onChange={(e) => {
-                  setLabel(e.target.value);
-                  setError(undefined);
-                }}
-              />
-            </div>
-            {error !== undefined && (
-              <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
-                {error}
-              </p>
-            )}
-            <DialogFooter>
-              <Button type="submit" disabled={!trimmed || issue.isPending}>
-                {issue.isPending ? "발급하는 중…" : "발급"}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+      }
+      title={issued ? issuedTitle(issued) : title}
+      description={issued ? ISSUED_ONCE : undefined}
+      showCloseButton={!issued}
+      busy={issue.isPending}
+    >
+      {issued ? (
+        <IssuedToken
+          issued={issued}
+          handoff={handoff}
+          config={config}
+          leave={leave}
+          stayRef={stayRef}
+          onDone={done}
+        />
+      ) : (
+        <form onSubmit={submit} className="grid gap-4">
+          <Field label="라벨">
+            <TextInput
+              value={label}
+              maxLength={60}
+              autoComplete="off"
+              aria-invalid={error !== undefined || undefined}
+              aria-describedby={error !== undefined ? errorId : undefined}
+              onChange={(e) => {
+                setLabel(e.target.value);
+                setError(undefined);
+              }}
+            />
+          </Field>
+          {error !== undefined && (
+            <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
+              {error}
+            </p>
+          )}
+          <DialogActions>
+            <Button type="submit" disabled={!trimmed || issue.isPending}>
+              {issue.isPending ? "발급하는 중…" : "발급"}
+            </Button>
+          </DialogActions>
+        </form>
+      )}
+    </AppDialog>
   );
 }
+
+/** 발급 결과를 보이는 창의 제목과 설명 — 본문은 `IssuedToken` */
+const issuedTitle = (issued: Issued) => `「${issued.record.label}」 토큰을 발급했습니다`;
+export const ISSUED_ONCE = "닫으면 다시 볼 수 없습니다.";
 
 /**
  * 발급·다시 발급 결과 — 원문·「AI 에게 맡기기」·설정 조각을 한 번 보이고 「복사했습니다」로만 닫는다. 떠나기 막기(`useLeaveGuard`)는 부르는
@@ -190,7 +185,6 @@ export function IssueDialog<T extends Issued>({
  */
 export function IssuedToken<T extends Issued>({
   issued,
-  title,
   handoff,
   config,
   leave,
@@ -198,8 +192,6 @@ export function IssuedToken<T extends Issued>({
   onDone,
 }: {
   issued: T;
-  /** 머리 — 기본은 「「라벨」 토큰을 발급했습니다」 */
-  title?: string;
   handoff?: (issued: T) => string;
   config: (issued: T) => ReactNode;
   leave: ReturnType<typeof useLeaveGuard>;
@@ -208,10 +200,6 @@ export function IssuedToken<T extends Issued>({
 }) {
   return (
     <div className="grid min-w-0 gap-4">
-      <DialogHeader>
-        <DialogTitle>{title ?? `「${issued.record.label}」 토큰을 발급했습니다`}</DialogTitle>
-        <DialogDescription>닫으면 다시 볼 수 없습니다.</DialogDescription>
-      </DialogHeader>
       <div className="grid min-w-0 gap-1.5">
         <p className="text-sm font-medium">토큰</p>
         <CopyBlock text={issued.token} label="토큰 복사" wrap />
@@ -230,20 +218,18 @@ export function IssuedToken<T extends Issued>({
         >
           <p className="font-medium">이 페이지를 떠나면 토큰 원문을 다시 볼 수 없습니다.</p>
           <div className="flex flex-wrap gap-2">
-            <Button ref={stayRef} type="button" size="sm" variant="outline" onClick={leave.reset}>
+            <Button size="sm" color="neutral" ref={stayRef} onClick={leave.reset}>
               머무르기
             </Button>
-            <Button type="button" size="sm" variant="destructive" onClick={onDone}>
+            <Button size="sm" color="danger" onClick={onDone}>
               원문을 버리고 떠나기
             </Button>
           </div>
         </div>
       )}
-      <DialogFooter>
-        <Button type="button" onClick={onDone}>
-          복사했습니다
-        </Button>
-      </DialogFooter>
+      <DialogActions>
+        <Button onClick={onDone}>복사했습니다</Button>
+      </DialogActions>
     </div>
   );
 }

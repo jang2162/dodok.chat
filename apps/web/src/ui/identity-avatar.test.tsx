@@ -1,9 +1,7 @@
-import { render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 import { agentColorIndex } from "@/theme/agentColor";
 import { IdentityAvatar, initialOf, personHue } from "@/ui/identity-avatar";
-
-afterEach(() => vi.unstubAllGlobals());
 
 describe("initialOf", () => {
   it("initial of odd names", () => {
@@ -84,30 +82,26 @@ describe("IdentityAvatar", () => {
   });
 
   it("image wins over initials", () => {
-    // jsdom 은 사진을 내려받지 않는다 — Radix Avatar 가 쓰는 window.Image 를 「이미 받은 사진」으로 바꾼다
-    vi.stubGlobal(
-      "Image",
-      class {
-        complete = true;
-        naturalWidth = 24;
-        src = "";
-        crossOrigin: string | null = null;
-        addEventListener() {}
-        removeEventListener() {}
-      },
-    );
     const { container } = render(
       <IdentityAvatar kind="person" id="u1" name="owner" avatarUrl="/a.png" size={24} />,
     );
-    expect(container.querySelector("img")).toHaveAttribute("src", "/a.png");
+    const img = container.querySelector("img") as HTMLImageElement;
+    expect(img).toHaveAttribute("src", "/a.png");
+    fireEvent.load(img);
     expect(screen.queryByText("O")).not.toBeInTheDocument();
   });
 
-  it("사진을 아직 못 받았으면 그 사이만 이니셜", () => {
+  it("못 받은 사진은 이니셜로 남는다", () => {
     const { container } = render(
-      <IdentityAvatar kind="person" id="u1" name="owner" avatarUrl="/a.png" size={24} />,
+      <IdentityAvatar kind="person" id="u1" name="owner" avatarUrl="/gone.png" size={24} />,
     );
+    fireEvent.error(container.querySelector("img") as HTMLImageElement);
     expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText("O")).toBeInTheDocument();
+  });
+
+  it("사진을 아직 못 받았으면 그 사이만 이니셜", () => {
+    render(<IdentityAvatar kind="person" id="u1" name="owner" avatarUrl="/b.png" size={24} />);
     expect(screen.getByText("O")).toBeInTheDocument();
   });
 });

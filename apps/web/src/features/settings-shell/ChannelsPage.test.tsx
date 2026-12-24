@@ -92,12 +92,14 @@ it("admin: 채널 「지우기」는 한 건도 확인한다 — 취소하면 �
   role = "admin";
   renderRoute("/settings/channels");
   await userEvent.click(await screen.findByRole("button", { name: "#old-news 목록에서 지우기" }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent("#old-news 을 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다");
   await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
   expect(hides).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "#old-news 목록에서 지우기" }));
-  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "지우기" }));
+  await userEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "지우기" }),
+  );
   await waitFor(() => expect(screen.queryByRole("link", { name: "#old-news" })).toBeNull());
   expect(hides).toEqual(["old"]);
   await waitFor(() =>
@@ -109,7 +111,7 @@ it("admin: 「모두 지우기」는 확인 문구를 띄우고 확인해야 보
   role = "admin";
   renderRoute("/settings/channels");
   await userEvent.click(await screen.findByRole("button", { name: "모두 지우기" }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent("보관한 채널 2개를 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다");
   expect(hides).toEqual([]);
   await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));

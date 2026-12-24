@@ -1,3 +1,5 @@
+import { Button, PasswordInput, TextInput, type TextInputProps } from "@develma/ui";
+import { Field } from "@/ui/field";
 import {
   type GatewaySetup,
   type GatewaySummary,
@@ -5,15 +7,12 @@ import {
   GatewayUrl,
   type UpdateGatewayBody,
 } from "@dodok/shared";
-import { type ComponentProps, type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { detailField, validationField } from "@/api/formErrors";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { useCreateGateway, useUpdateGateway } from "./mutations";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 type FieldName = "name" | "url" | "token";
 type Errors = Partial<Record<FieldName | "form", string>>;
@@ -63,27 +62,18 @@ function serverErrors(e: unknown): Errors | undefined {
   return undefined;
 }
 
-/** 라벨·입력·오류 한 벌 — 오류는 입력의 설명(aria-describedby)으로 잇는다 */
-function Field({
+/** 라벨·입력·오류 한 벌 */
+function TextField({
   label,
   error,
+  secret = false,
   ...input
-}: { label: string; error: string | undefined } & Omit<ComponentProps<"input">, "id">) {
-  const id = useId();
+}: { label: string; error: string | undefined; secret?: boolean } & Omit<TextInputProps, "id" | "type">) {
+  const Input = secret ? PasswordInput : TextInput;
   return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        aria-invalid={error !== undefined || undefined}
-        aria-describedby={error !== undefined ? `${id}-error` : undefined}
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
-        {...input}
-      />
-      <FieldError id={`${id}-error`}>{error}</FieldError>
-    </div>
+    <Field label={label} errorMessage={error} isInvalid={error !== undefined}>
+      <Input autoCapitalize="none" autoComplete="off" spellCheck={false} {...input} />
+    </Field>
   );
 }
 
@@ -107,16 +97,18 @@ export function GatewayForm({
     if (!next) setFormKey((k) => k + 1);
   }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent aria-describedby={undefined}>
-        {gateway ? (
-          <EditForm key={formKey} gateway={gateway} onDone={() => onOpenChange(false)} />
-        ) : (
-          <AddForm key={formKey} onDone={() => onOpenChange(false)} />
-        )}
-      </DialogContent>
-    </Dialog>
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={trigger}
+      title={gateway ? `「${gateway.name}」 수정` : "Gateway 추가"}
+    >
+      {gateway ? (
+        <EditForm key={formKey} gateway={gateway} onDone={() => onOpenChange(false)} />
+      ) : (
+        <AddForm key={formKey} onDone={() => onOpenChange(false)} />
+      )}
+    </AppDialog>
   );
 }
 
@@ -228,12 +220,7 @@ function GatewayFields({
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-4" aria-label={embedded ? title : undefined}>
-      {!embedded && (
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-      )}
-      <Field
+      <TextField
         label="이름"
         placeholder="예: 사무실"
         value={name}
@@ -241,22 +228,24 @@ function GatewayFields({
         onChange={edit("name", setName)}
         error={errors.name}
       />
-      <Field
+      <TextField
         label="주소"
         placeholder="wss://gateway.example.com"
         value={url}
         onChange={edit("url", setUrl)}
         error={errors.url}
       />
-      <Field
+      <TextField
         label="토큰"
-        type="password"
+        secret
         placeholder={tokenRequired ? undefined : "바꾸려면 입력"}
         value={token}
         onChange={edit("token", setToken)}
         error={errors.token}
       />
-      <FieldError>{errors.form}</FieldError>
+      <p aria-live="polite" className="text-xs text-ui-danger-text empty:hidden">
+        {errors.form}
+      </p>
       {embedded ? (
         <div>
           <Button type="submit" disabled={pending}>
@@ -264,11 +253,11 @@ function GatewayFields({
           </Button>
         </div>
       ) : (
-        <DialogFooter>
+        <DialogActions>
           <Button type="submit" disabled={pending}>
             {pending ? pendingLabel : submitLabel}
           </Button>
-        </DialogFooter>
+        </DialogActions>
       )}
     </form>
   );

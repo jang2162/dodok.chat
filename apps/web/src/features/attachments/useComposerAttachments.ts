@@ -1,7 +1,7 @@
 import { ATTACHMENT_LIMITS, type Attachment, isImageMime } from "@dodok/shared";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useMemo, useReducer, useRef } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { invalidateDms } from "@/features/dms/queries";
 import { checkAttachmentFile, DM_READ_ONLY_ERROR, uploadAttachment } from "./upload";
 

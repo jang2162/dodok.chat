@@ -1,21 +1,14 @@
+import { Button, Textarea } from "@develma/ui";
 import { type Conversation, SUBSESSION_RESULT_MAX } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type RefObject, useEffect, useId, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useAgents } from "@/api/queries";
 import { getTimeline } from "@/realtime/timelineCache";
-import { Button } from "@/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/ui/dialog";
-import { FieldError } from "@/ui/field-error";
-import { Textarea } from "@/ui/textarea";
+import { Field } from "@/ui/field";
+
 import { openSubsessionsOf, useCloseSubsession } from "./mutations";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 「함께 닫기」가 나타난 뒤 누를 수 없는 시간 — 첫 「닫기」의 두 번째 클릭이 확인으로 번지지 않게(`ConfirmDialog` 의 escalated 와 같다) */
 const CASCADE_ARM_MS = 600;
@@ -112,59 +105,47 @@ export function CloseSubsessionDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={change}>
-      <DialogContent
-        onCloseAutoFocus={(e) => {
-          if (!returnFocus?.current?.isConnected) return;
-          e.preventDefault();
-          returnFocus.current.focus();
-        }}
-      >
-        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-          <DialogHeader>
-            <DialogTitle>서브세션 닫기</DialogTitle>
-            <DialogDescription>
-              결과는 본 세션으로 돌아갑니다. 비워 닫으면 「(결과 없음 — 사람이 닫음)」으로 남습니다.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-1.5">
-            <Textarea
-              aria-label="결과"
-              value={draft}
-              maxLength={SUBSESSION_RESULT_MAX}
-              rows={6}
-              autoFocus
-              aria-invalid={error !== undefined || undefined}
-              aria-describedby={error ? `${id}-error` : undefined}
-              onChange={(e) => {
-                setDraft(e.target.value);
-                setError(undefined);
-              }}
-            />
-            <FieldError id={`${id}-error`}>{error}</FieldError>
-          </div>
-          {cascade !== undefined && (
-            <p role="alert" className="text-sm font-medium">
-              열린 서브세션 {cascade}개도 함께 닫습니다.
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={close.isPending} onClick={() => change(false)}>
-              취소
+    <AppDialog
+      open={open}
+      onOpenChange={change}
+      title="서브세션 닫기"
+      returnFocus={returnFocus}
+      description="결과는 본 세션으로 돌아갑니다. 비워 닫으면 「(결과 없음 — 사람이 닫음)」으로 남습니다."
+    >
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <Field label="결과" errorMessage={error} isInvalid={error !== undefined}>
+          <Textarea
+            value={draft}
+            maxLength={SUBSESSION_RESULT_MAX}
+            rows={6}
+            autoFocus
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setError(undefined);
+            }}
+          />
+        </Field>
+        {cascade !== undefined && (
+          <p role="alert" className="text-sm font-medium">
+            열린 서브세션 {cascade}개도 함께 닫습니다.
+          </p>
+        )}
+        <DialogActions>
+          <Button color="neutral" disabled={close.isPending} onClick={() => change(false)}>
+            취소
+          </Button>
+          {cascade === undefined ? (
+            <Button key="close" type="submit" disabled={close.isPending}>
+              {close.isPending ? "닫는 중…" : "서브세션 닫기"}
             </Button>
-            {cascade === undefined ? (
-              <Button key="close" type="submit" disabled={close.isPending}>
-                {close.isPending ? "닫는 중…" : "서브세션 닫기"}
-              </Button>
-            ) : (
-              // 새 요소로 그린다 — 첫 「서브세션 닫기」에 남은 포인터·초점이 그대로 이 단추를 누르지 않게
-              <Button key="cascade" type="submit" disabled={close.isPending || !armed}>
-                {close.isPending ? "닫는 중…" : "함께 닫기"}
-              </Button>
-            )}
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+          ) : (
+            // 새 요소로 그린다 — 첫 「서브세션 닫기」에 남은 포인터·초점이 그대로 이 단추를 누르지 않게
+            <Button key="cascade" type="submit" disabled={close.isPending || !armed}>
+              {close.isPending ? "닫는 중…" : "함께 닫기"}
+            </Button>
+          )}
+        </DialogActions>
+      </form>
+    </AppDialog>
   );
 }

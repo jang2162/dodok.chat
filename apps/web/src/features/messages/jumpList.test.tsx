@@ -2,7 +2,7 @@ import type { Agent, Message } from "@dodok/shared";
 import { _resetIOSDetectionForTests } from "@tanstack/react-virtual";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { getTimeline, setChannelSeq } from "@/realtime/timelineCache";

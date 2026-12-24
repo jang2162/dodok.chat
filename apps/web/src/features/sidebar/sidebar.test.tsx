@@ -1,7 +1,7 @@
 import type { Channel, ConversationUnread, DmSummary, SidebarLayout } from "@dodok/shared";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { createQueryClient } from "@/app/queryClient";
 import { useUnread } from "@/features/reads/useUnread";

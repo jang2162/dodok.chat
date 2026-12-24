@@ -1,10 +1,11 @@
+import { Badge } from "@develma/ui";
 import { findMessageLinks, type Message } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useMe } from "@/api/queries";
 import { BotIcon, CornerDownRightIcon, EllipsisIcon } from "lucide-react";
 import { type MouseEvent, type PointerEvent, type ReactNode, useMemo, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { MessageActivity } from "@/features/activity/InlineActivity";
 import { MessageAttachments } from "@/features/attachments/MessageAttachments";
 import { insertMention } from "@/features/composer/insertMention";
@@ -29,8 +30,10 @@ import { ReplyInThread, ThreadChip } from "@/features/threads/ThreadChip";
 import { useNoteThreadOpener, useThreadOpenSearch } from "@/features/threads/threadOpener";
 import { getThread, getTimeline } from "@/realtime/timelineCache";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/ui/badge";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/ui/dropdown-menu";
+
+import { AppMenu, AppMenuItem } from "@/ui/app-menu";
+import { Button as AriaButton } from "react-aria-components";
+import { RowAction } from "./RowAction";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { previewOf } from "./bundles";
@@ -122,44 +125,46 @@ function AgentNameMenu({
   onMention: () => void;
   onOpen?: (() => void) | undefined;
 }) {
-  // 항목을 골라 닫혔으면 초점을 이름에 되돌리지 않는다(작성기·프로필이 가져간다). Esc 로 닫으면 Radix 기본대로 이름 단추로
-  const picked = useRef(false);
-  const pick = (fn: () => void) => () => {
-    picked.current = true;
-    fn();
+  // 메뉴는 누르는 순간 열린다 — 바로 멘션 수정 키가 있으면 단추에 닿기 전에 막고 클릭에서 바로 멘션
+  const stopDirect = (e: PointerEvent | MouseEvent) => {
+    if (directMention(e)) e.stopPropagation();
   };
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className="truncate font-semibold hover:underline"
-          title={`${isApplePlatform() ? "⌘" : "Ctrl"}+클릭으로 바로 멘션`}
-          // 메뉴는 누르는 순간(pointerdown) 열린다 — 바로 멘션 수정 키가 있으면 막고 클릭에서 바로 멘션
-          onPointerDown={(e: PointerEvent) => {
-            if (directMention(e)) e.preventDefault();
-          }}
-          onClick={(e: MouseEvent) => {
-            if (!directMention(e)) return;
-            e.preventDefault();
-            onMention();
-          }}
-        >
-          {name}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
+    <span
+      className="contents"
+      onPointerDownCapture={stopDirect}
+      onMouseDownCapture={stopDirect}
+      onPointerUpCapture={stopDirect}
+      onClickCapture={(e) => {
+        if (!directMention(e)) return;
+        e.stopPropagation();
+        onMention();
+      }}
+    >
+      <AppMenu
         align="start"
-        onCloseAutoFocus={(e) => {
-          if (!picked.current) return;
-          picked.current = false;
-          e.preventDefault();
-        }}
+        trigger={
+          <AriaButton
+            className="truncate font-semibold outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus"
+            render={(props) => (
+              <button {...props} title={`${isApplePlatform() ? "⌘" : "Ctrl"}+클릭으로 바로 멘션`} />
+            )}
+          >
+            {name}
+          </AriaButton>
+        }
       >
-        <DropdownMenuItem onSelect={pick(onMention)}>멘션</DropdownMenuItem>
-        {onOpen && <DropdownMenuItem onSelect={pick(onOpen)}>프로필</DropdownMenuItem>}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        {/* 작성기·프로필이 초점을 가져간다 */}
+        <AppMenuItem returnFocus={false} onSelect={onMention}>
+          멘션
+        </AppMenuItem>
+        {onOpen && (
+          <AppMenuItem returnFocus={false} onSelect={onOpen}>
+            프로필
+          </AppMenuItem>
+        )}
+      </AppMenu>
+    </span>
   );
 }
 
@@ -190,8 +195,6 @@ export function AuthorLine({
       )}
       {author.isAgent && (
         <Badge
-          variant="outline"
-          className="gap-0.5 self-center border-transparent px-1.5 py-0 text-xs text-ui-fg [&>svg]:size-[13px]"
           style={{
             backgroundColor: `color-mix(in oklch, ${author.colorVar ?? "var(--ui-muted)"} 18%, transparent)`,
           }}
@@ -200,16 +203,8 @@ export function AuthorLine({
           AI
         </Badge>
       )}
-      {author.archived && (
-        <Badge variant="secondary" className="px-1.5 py-0 text-xs text-ui-muted">
-          삭제됨
-        </Badge>
-      )}
-      {author.deactivated && (
-        <Badge variant="secondary" className="px-1.5 py-0 text-xs text-ui-muted">
-          비활성
-        </Badge>
-      )}
+      {author.archived && <Badge>삭제됨</Badge>}
+      {author.deactivated && <Badge>비활성</Badge>}
       <span className="text-xs text-ui-muted">{children}</span>
     </div>
   );
@@ -300,44 +295,35 @@ function MessageMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <DropdownMenu>
-        <IconTooltip label="더보기">
-          <DropdownMenuTrigger asChild>
-            <button
-              ref={trigger}
-              type="button"
-              aria-label="더보기"
-              data-slot="message-menu"
-              className={cn(
-                "absolute top-1 inline-flex size-7 items-center justify-center rounded-ui border bg-ui-bg text-ui-muted opacity-0 shadow-xs group-focus-within:opacity-100 group-hover:opacity-100 hover:text-ui-fg focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100",
-                className,
-              )}
-            >
-              <EllipsisIcon className="size-4" aria-hidden />
-            </button>
-          </DropdownMenuTrigger>
-        </IconTooltip>
-        <DropdownMenuContent
-          align="end"
-          // 초점이 이미 다른 칸으로 갔으면(복사에 실패해 뜬 선택된 칸) 「더보기」로 되가져오지 않는다
-          onCloseAutoFocus={(e) => {
-            if (document.activeElement !== document.body) e.preventDefault();
-          }}
-        >
-          {message.bodyMd !== "" && (
-            <DropdownMenuItem onSelect={() => void copyMessageText(messageText(message.bodyMd, mention))}>
-              글 복사
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem onSelect={() => void copyMessageLink(message)}>링크 복사</DropdownMenuItem>
-          {editable && <DropdownMenuItem onSelect={onEdit}>수정</DropdownMenuItem>}
-          {deletable && (
-            <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}>
-              삭제
-            </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <AppMenu
+        trigger={
+          <RowAction
+            ref={trigger}
+            label="더보기"
+            icon={<EllipsisIcon />}
+            slot="message-menu"
+            className={className}
+          />
+        }
+      >
+        {/* 복사는 누른 그 자리에서 — 브라우저가 누름 안에서만 클립보드를 준다 */}
+        {message.bodyMd !== "" && (
+          <AppMenuItem onAction={() => void copyMessageText(messageText(message.bodyMd, mention))}>
+            글 복사
+          </AppMenuItem>
+        )}
+        <AppMenuItem onAction={() => void copyMessageLink(message)}>링크 복사</AppMenuItem>
+        {editable && (
+          <AppMenuItem returnFocus={false} onSelect={onEdit}>
+            수정
+          </AppMenuItem>
+        )}
+        {deletable && (
+          <AppMenuItem color="danger" onSelect={() => setConfirming(true)}>
+            삭제
+          </AppMenuItem>
+        )}
+      </AppMenu>
       <ConfirmDialog
         open={confirming}
         onOpenChange={(open) => {

@@ -1,6 +1,6 @@
 import { type QueryClient, type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { api } from "@/api/http";
 import { registerSessionReset } from "@/app/session";
 

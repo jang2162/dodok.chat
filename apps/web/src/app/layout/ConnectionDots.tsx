@@ -1,9 +1,10 @@
+import { Tooltip } from "@develma/ui";
 import type { OpenClawGatewayStatus } from "@dodok/shared";
 import { TriangleAlertIcon } from "lucide-react";
 import { useAdapterStatus } from "@/api/queries";
 import { cn } from "@/lib/utils";
 import { useWireStatus } from "@/realtime/wire";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+import { Button as AriaButton } from "react-aria-components";
 
 type Tone = "ok" | "warn" | "down" | "unknown";
 export type DotState = { label: string; tone: Tone; hint: string; lines?: string[] };
@@ -105,29 +106,31 @@ export function ConnectionDots() {
   const bridge = data && live ? bridgeDot(gateways) : unknown("플러그인");
   const { text, tone } = connectionSummary(gateway, bridge, gateways);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={`${text} — Gateway: ${gateway.label}, 플러그인: ${bridge.label}`}
-          className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-ui px-1.5 py-1 text-xs text-ui-fg/80 outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
-        >
-          {tone === "ok" || tone === "unknown" ? (
-            <span
-              data-slot="status-dot"
-              aria-hidden
-              className={cn("size-2 shrink-0 rounded-full", DOT_TONE[tone])}
-            />
-          ) : (
-            <TriangleAlertIcon aria-hidden className={cn("size-3.5 shrink-0", ICON_TONE[tone])} />
-          )}
-          <span className="truncate">{text}</span>
-        </button>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="flex flex-col gap-2">
-        <DotDetail {...gateway} />
-        <DotDetail {...bridge} />
-      </TooltipContent>
+    <Tooltip
+      closeDelay={0}
+      delay={0}
+      content={
+        <div className="flex flex-col gap-2">
+          <DotDetail {...gateway} />
+          <DotDetail {...bridge} />
+        </div>
+      }
+    >
+      <AriaButton
+        aria-label={`${text} — Gateway: ${gateway.label}, 플러그인: ${bridge.label}`}
+        className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-ui px-1.5 py-1 text-xs text-ui-fg/80 outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
+      >
+        {tone === "ok" || tone === "unknown" ? (
+          <span
+            data-slot="status-dot"
+            aria-hidden
+            className={cn("size-2 shrink-0 rounded-full", DOT_TONE[tone])}
+          />
+        ) : (
+          <TriangleAlertIcon aria-hidden className={cn("size-3.5 shrink-0", ICON_TONE[tone])} />
+        )}
+        <span className="truncate">{text}</span>
+      </AriaButton>
     </Tooltip>
   );
 }

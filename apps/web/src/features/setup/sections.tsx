@@ -1,8 +1,8 @@
+import { Button } from "@develma/ui";
 import { PLUGIN_INSTALL_SCRIPT_PATH, type SetupStatus } from "@dodok/shared";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 
 /** 페어링 승인을 이만큼 넘게 기다리면 강조한다(스펙 「연결 페이지」) */
 export const PAIRING_STALE_MS = 5 * 60_000;
@@ -58,7 +58,7 @@ export function Pending({
   return (
     <div className="flex flex-col items-start gap-3">
       <p className="text-sm text-ui-muted">{what}을 불러오지 못했습니다</p>
-      <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+      <Button size="sm" color="neutral" onClick={() => void query.refetch()}>
         다시 시도
       </Button>
     </div>
@@ -81,7 +81,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   }
   return (
     <span className="inline-flex items-center gap-2">
-      <Button type="button" size="xs" variant="outline" aria-label={label} onClick={() => void copy()}>
+      <Button size="sm" color="neutral" aria-label={label} onClick={() => void copy()}>
         {state === "copied" ? <CheckIcon /> : <CopyIcon />}
         복사
       </Button>

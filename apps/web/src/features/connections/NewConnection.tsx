@@ -1,14 +1,15 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Radio, RadioGroup } from "@develma/ui";
+import { Field } from "@/ui/field";
+import { LinkButton } from "@/ui/link-button";
+import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { roleAtLeast } from "@dodok/shared";
 import { useRole } from "@/api/queries";
 import { isDesktop } from "@/desktop/bridge";
 import { THIS_COMPUTER_PATH, useMachineInfo } from "@/features/desktop-runner/firstRun";
 import { GatewayFormBody } from "@/features/setup/GatewayForm";
-import { Button } from "@/ui/button";
 import { IssueRunnerTokenDialog } from "@/features/setup/IssueRunnerTokenDialog";
-import { Label } from "@/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+
 import { useConnections } from "./context";
 import { DetailHeader } from "./DetailHeader";
 
@@ -45,23 +46,19 @@ export function NewConnection() {
   return (
     <>
       <DetailHeader title="연결 추가" />
-      <fieldset className="grid gap-2">
-        <legend className="mb-1 text-sm font-medium">무엇을 붙이나요</legend>
-        <RadioGroup value={kind} onValueChange={(v) => setKind(v as Kind)} className="flex flex-wrap gap-4">
+      <Field label="무엇을 붙이나요">
+        <RadioGroup value={kind} onChange={(v) => setKind(v as Kind)} orientation="horizontal">
           {kinds.map((k) => {
             const soon = k === "this-computer" && thisComputerSoon;
             return (
-              <div key={k} className="flex items-center gap-2">
-                <RadioGroupItem id={`${id}-${k}`} value={k} disabled={soon} />
-                <Label htmlFor={`${id}-${k}`} className={soon ? "font-normal opacity-60" : "font-normal"}>
-                  {KIND_LABEL[k]}
-                  {soon && <span className="text-ui-muted">Windows 지원 예정</span>}
-                </Label>
-              </div>
+              <Radio value={k} isDisabled={soon}>
+                {KIND_LABEL[k]}
+                {soon && <span className="text-ui-muted">Windows 지원 예정</span>}
+              </Radio>
             );
           })}
         </RadioGroup>
-      </fieldset>
+      </Field>
       {kind === "gateway" ? (
         <div className="flex flex-col gap-4">
           <GatewayFormBody
@@ -80,9 +77,9 @@ export function NewConnection() {
           <p className="text-sm text-ui-muted">
             이 컴퓨터에 러너를 설치하고 OS 서비스로 붙입니다 — 터미널 없이.
           </p>
-          <Button asChild className="self-start">
-            <Link to={THIS_COMPUTER_PATH}>이 컴퓨터를 러너로 연결</Link>
-          </Button>
+          <LinkButton className="self-start" to={THIS_COMPUTER_PATH}>
+            이 컴퓨터를 러너로 연결
+          </LinkButton>
         </div>
       ) : (
         <div className="flex flex-col gap-4">

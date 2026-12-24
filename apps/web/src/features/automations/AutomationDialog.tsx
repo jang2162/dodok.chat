@@ -1,28 +1,23 @@
+import { Button, NativeSelect, Radio, RadioGroup, TextInput, TimeInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import type { AutomationKind, AutomationSchedule, AutomationSummary } from "@dodok/shared";
-import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { detailField, formError } from "@/api/formErrors";
 import { ApiRequestError } from "@/api/http";
 import { useArchivedChannels, useChannels } from "@/api/queries";
+import { IssuedLink, ONCE } from "@/features/members/IssuedLink";
 import { useOpsStatus } from "@/features/ops/queries";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+
 import { REPEAT_LABEL, WEEKDAYS } from "./copy";
 import { MentionTextarea } from "./MentionTextarea";
 import { useCreateAutomation, useReissueWebhook, useUpdateAutomation } from "./mutations";
-import { WebhookUrlOnce } from "./WebhookUrlOnce";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** shared AutomationName·AutomationBodyMd 와 같은 상한 — 칸이 먼저 막는다 */
 const NAME_MAX = 40;
 const BODY_MAX = 4000;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const NAME_TAKEN = "같은 이름의 자동화가 있습니다";
-
-const SELECT =
-  "h-9 w-full rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus";
 
 type Draft = {
   name: string;
@@ -82,7 +77,6 @@ export function AutomationDialog({
   const [error, setError] = useState<string>();
   const [nameError, setNameError] = useState<string>();
   const [askReissue, setAskReissue] = useState(false);
-  const menuOpen = useRef(false);
   const id = useId();
 
   const create = useCreateAutomation((u) => {
@@ -162,223 +156,180 @@ export function AutomationDialog({
 
   const title = automation ? "자동화 수정" : "자동화 만들기";
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent
-        showCloseButton={!url}
-        closeDisabled={pending}
-        // 입력 화면에는 설명이 없다 — 웹훅 주소 화면만 설명을 잇는다
-        {...(url ? {} : { "aria-describedby": undefined })}
-        // 문구 칸의 @ 후보가 열려 있으면 Esc 는 후보만 닫는다
-        onEscapeKeyDown={(e) => menuOpen.current && e.preventDefault()}
-      >
-        {url ? (
-          <WebhookUrlOnce
-            title={issued === "reissued" ? "새 웹훅 주소를 만들었습니다" : "웹훅 주소를 만들었습니다"}
-            url={url}
-            onDone={done}
-          />
-        ) : (
-          <form onSubmit={submit} noValidate className="grid min-w-0 gap-4">
-            <DialogHeader>
-              <DialogTitle>{title}</DialogTitle>
-            </DialogHeader>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`${id}-name`}>이름</Label>
-              <Input
-                id={`${id}-name`}
-                value={draft.name}
-                maxLength={NAME_MAX}
-                aria-invalid={nameError !== undefined || undefined}
-                aria-describedby={nameError ? `${id}-name-error` : undefined}
-                onChange={(e) => {
-                  set({ name: e.target.value });
-                  setNameError(undefined);
-                }}
-              />
-              <FieldError id={`${id}-name-error`}>{nameError}</FieldError>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={`${id}-channel`}>채널</Label>
-              <select
-                id={`${id}-channel`}
-                className={SELECT}
-                value={channelId}
-                onChange={(e) => set({ channelId: e.target.value })}
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={children}
+      title={
+        url ? (issued === "reissued" ? "새 웹훅 주소를 만들었습니다" : "웹훅 주소를 만들었습니다") : title
+      }
+      description={url ? ONCE : undefined}
+      showCloseButton={!url}
+      busy={pending}
+    >
+      {url ? (
+        <IssuedLink noun="주소" url={url} onDone={done} />
+      ) : (
+        <form onSubmit={submit} noValidate className="grid min-w-0 gap-4">
+          <Field label="이름" errorMessage={nameError} isInvalid={nameError !== undefined}>
+            <TextInput
+              value={draft.name}
+              maxLength={NAME_MAX}
+              onChange={(e) => {
+                set({ name: e.target.value });
+                setNameError(undefined);
+              }}
+            />
+          </Field>
+          <Field label="채널">
+            <NativeSelect value={channelId} onChange={(e) => set({ channelId: e.target.value })}>
+              {channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  #{c.name}
+                </option>
+              ))}
+              {missing && (
+                <option value={channelId}>
+                  {listed === undefined
+                    ? "불러오는 중…"
+                    : `#${archived?.find((c) => c.id === channelId)?.name ?? "보관된 채널"} (보관됨)`}
+                </option>
+              )}
+            </NativeSelect>
+          </Field>
+          {!automation && (
+            <Field label="종류">
+              <RadioGroup
+                value={draft.kind}
+                onChange={(v) => set({ kind: v as AutomationKind })}
+                orientation="horizontal"
               >
-                {channels.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    #{c.name}
-                  </option>
-                ))}
-                {missing && (
-                  <option value={channelId}>
-                    {listed === undefined
-                      ? "불러오는 중…"
-                      : `#${archived?.find((c) => c.id === channelId)?.name ?? "보관된 채널"} (보관됨)`}
-                  </option>
-                )}
-              </select>
-            </div>
-            {!automation && (
-              <fieldset className="grid gap-2">
-                <legend className="mb-1 text-sm font-medium">종류</legend>
-                <RadioGroup
-                  value={draft.kind}
-                  onValueChange={(v) => set({ kind: v as AutomationKind })}
-                  className="flex flex-wrap gap-4"
-                >
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem id={`${id}-schedule`} value="schedule" />
-                    <Label htmlFor={`${id}-schedule`} className="font-normal">
-                      예약
-                    </Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem id={`${id}-webhook`} value="webhook" />
-                    <Label htmlFor={`${id}-webhook`} className="font-normal">
-                      웹훅
-                    </Label>
-                  </div>
-                </RadioGroup>
-              </fieldset>
-            )}
-            <div className="grid gap-1.5">
-              <Label htmlFor={`${id}-body`}>문구</Label>
-              <MentionTextarea
-                id={`${id}-body`}
-                channelId={channelId}
-                value={draft.bodyMd}
-                maxLength={BODY_MAX}
-                onChange={(bodyMd) => set({ bodyMd })}
-                onMenuChange={(o) => {
-                  menuOpen.current = o;
-                }}
-              />
-            </div>
-            {scheduled && (
-              <fieldset className="grid gap-3">
-                <legend className="mb-1 text-sm font-medium">예약</legend>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor={`${id}-repeat`}>반복</Label>
-                    <select
-                      id={`${id}-repeat`}
-                      className={SELECT}
-                      value={draft.repeat}
-                      onChange={(e) => set({ repeat: e.target.value as Draft["repeat"] })}
+                <Radio value="schedule">예약</Radio>
+                <Radio value="webhook">웹훅</Radio>
+              </RadioGroup>
+            </Field>
+          )}
+          <div className="grid gap-1.5">
+            <label htmlFor={`${id}-body`} className="text-sm font-medium">
+              문구
+            </label>
+            <MentionTextarea
+              id={`${id}-body`}
+              channelId={channelId}
+              value={draft.bodyMd}
+              maxLength={BODY_MAX}
+              onChange={(bodyMd) => set({ bodyMd })}
+            />
+          </div>
+          {scheduled && (
+            <fieldset className="grid gap-3">
+              <legend className="mb-1 text-sm font-medium">예약</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="반복">
+                  <NativeSelect
+                    value={draft.repeat}
+                    onChange={(e) => set({ repeat: e.target.value as Draft["repeat"] })}
+                  >
+                    {(Object.keys(REPEAT_LABEL) as Draft["repeat"][]).map((r) => (
+                      <option key={r} value={r}>
+                        {REPEAT_LABEL[r]}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                {draft.repeat === "weekly" && (
+                  <Field label="요일">
+                    <NativeSelect
+                      value={draft.weekday}
+                      onChange={(e) => set({ weekday: Number(e.target.value) })}
                     >
-                      {(Object.keys(REPEAT_LABEL) as Draft["repeat"][]).map((r) => (
-                        <option key={r} value={r}>
-                          {REPEAT_LABEL[r]}
+                      {WEEKDAYS.map((w, i) => (
+                        <option key={w} value={i}>
+                          {w}요일
                         </option>
                       ))}
-                    </select>
-                  </div>
-                  {draft.repeat === "weekly" && (
-                    <div className="grid gap-1.5">
-                      <Label htmlFor={`${id}-weekday`}>요일</Label>
-                      <select
-                        id={`${id}-weekday`}
-                        className={SELECT}
-                        value={draft.weekday}
-                        onChange={(e) => set({ weekday: Number(e.target.value) })}
-                      >
-                        {WEEKDAYS.map((w, i) => (
-                          <option key={w} value={i}>
-                            {w}요일
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  {draft.repeat === "hourly" ? (
-                    <div className="grid gap-1.5">
-                      <Label htmlFor={`${id}-minute`}>분</Label>
-                      <select
-                        id={`${id}-minute`}
-                        className={SELECT}
-                        value={draft.minute}
-                        onChange={(e) => set({ minute: Number(e.target.value) })}
-                      >
-                        {Array.from({ length: 60 }, (_, m) => (
-                          <option key={m} value={m}>
-                            {m}분
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  ) : (
-                    <div className="grid gap-1.5">
-                      <Label htmlFor={`${id}-time`}>시각</Label>
-                      <Input
-                        id={`${id}-time`}
-                        type="time"
-                        step={60}
-                        value={draft.time}
-                        onChange={(e) => set({ time: e.target.value })}
-                      />
-                    </div>
-                  )}
-                </div>
-                <p className="text-xs text-ui-muted">
-                  {timeZone ? `시간대 ${timeZone}` : "워크스페이스 시간대"}
-                </p>
-              </fieldset>
-            )}
-            {automation?.kind === "webhook" && (
-              <div className="grid gap-2 rounded-ui border p-3">
-                <p className="text-sm font-medium">웹훅 주소</p>
-                {askReissue ? (
-                  <div className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm">
-                    <p>옛 주소는 곧바로 쓸 수 없게 됩니다.</p>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="destructive"
-                        disabled={pending}
-                        onClick={() => reissue.mutate(automation.id)}
-                      >
-                        다시 만들기
-                      </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => setAskReissue(false)}>
-                        취소
-                      </Button>
-                    </div>
-                  </div>
+                    </NativeSelect>
+                  </Field>
+                )}
+                {draft.repeat === "hourly" ? (
+                  <Field label="분">
+                    <NativeSelect
+                      value={draft.minute}
+                      onChange={(e) => set({ minute: Number(e.target.value) })}
+                    >
+                      {Array.from({ length: 60 }, (_, m) => (
+                        <option key={m} value={m}>
+                          {m}분
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
                 ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="justify-self-start"
-                    onClick={() => setAskReissue(true)}
-                  >
-                    주소 다시 만들기
-                  </Button>
+                  <Field label="시각">
+                    {/* ui 의 `TimeInput` 은 시만 지운 것을 알리지 않아, 비어 보이는데 옛 값이 저장된다 */}
+                    <TextInput
+                      type="time"
+                      value={draft.time}
+                      onChange={(e) => set({ time: e.target.value })}
+                    />
+                  </Field>
                 )}
               </div>
-            )}
-            {error !== undefined && (
-              <p role="alert" className="text-sm text-ui-danger-text">
-                {error}
+              <p className="text-xs text-ui-muted">
+                {timeZone ? `시간대 ${timeZone}` : "워크스페이스 시간대"}
               </p>
-            )}
-            <DialogFooter>
-              <Button type="submit" disabled={!canSubmit || pending}>
-                {automation
-                  ? update.isPending
-                    ? "저장하는 중…"
-                    : "저장"
-                  : create.isPending
-                    ? "만드는 중…"
-                    : "만들기"}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+            </fieldset>
+          )}
+          {automation?.kind === "webhook" && (
+            <div className="grid gap-2 rounded-ui border p-3">
+              <p className="text-sm font-medium">웹훅 주소</p>
+              {askReissue ? (
+                <div className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm">
+                  <p>옛 주소는 곧바로 쓸 수 없게 됩니다.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      color="danger"
+                      disabled={pending}
+                      onClick={() => reissue.mutate(automation.id)}
+                    >
+                      다시 만들기
+                    </Button>
+                    <Button size="sm" color="neutral" onClick={() => setAskReissue(false)}>
+                      취소
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  size="sm"
+                  color="neutral"
+                  className="justify-self-start"
+                  onClick={() => setAskReissue(true)}
+                >
+                  주소 다시 만들기
+                </Button>
+              )}
+            </div>
+          )}
+          {error !== undefined && (
+            <p role="alert" className="text-sm text-ui-danger-text">
+              {error}
+            </p>
+          )}
+          <DialogActions>
+            <Button type="submit" disabled={!canSubmit || pending}>
+              {automation
+                ? update.isPending
+                  ? "저장하는 중…"
+                  : "저장"
+                : create.isPending
+                  ? "만드는 중…"
+                  : "만들기"}
+            </Button>
+          </DialogActions>
+        </form>
+      )}
+    </AppDialog>
   );
 }

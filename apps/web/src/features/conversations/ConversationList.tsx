@@ -1,3 +1,5 @@
+import { Button, SearchInput } from "@develma/ui";
+import { LinkButton } from "@/ui/link-button";
 import type { Conversation } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from "lucide-react";
@@ -8,8 +10,7 @@ import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideBut
 import { useHide } from "@/features/hide/useHide";
 import { cn } from "@/lib/utils";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
-import { Button } from "@/ui/button";
-import { Input } from "@/ui/input";
+
 import { IconTooltip } from "@/ui/icon-tooltip";
 import { useConversationUnread } from "@/features/reads/useUnread";
 import { forgetConversations } from "./cache";
@@ -113,15 +114,15 @@ export function ConversationList({
       <div className={cn("flex items-center gap-2 px-3 pt-3", inSheet && "pr-12")}>
         <h2 className="flex-1 text-sm font-semibold">세션</h2>
         {canCreate && (
-          <Button asChild variant="outline" size="xs">
-            <Link
-              to="/c/$channelId/s/$conversationId"
-              params={{ channelId, conversationId: NEW_CONVERSATION }}
-              onClick={onPick}
-            >
-              <PlusIcon />새 세션
-            </Link>
-          </Button>
+          <LinkButton
+            size="sm"
+            color="neutral"
+            to="/c/$channelId/s/$conversationId"
+            params={{ channelId, conversationId: NEW_CONVERSATION }}
+            onClick={onPick}
+          >
+            <PlusIcon />새 세션
+          </LinkButton>
         )}
       </div>
       <div className="flex flex-col gap-2 px-3 py-2">
@@ -129,11 +130,9 @@ export function ConversationList({
           <div role="group" aria-label="세션 상태" className="flex gap-1">
             {(["open", "closed"] as const).map((s) => (
               <Button
+                size="sm"
                 key={s}
                 ref={s === "closed" ? closedButton : undefined}
-                type="button"
-                size="xs"
-                variant={status === s ? "secondary" : "ghost"}
                 aria-pressed={status === s}
                 onClick={() => setStatus(s)}
               >
@@ -155,14 +154,13 @@ export function ConversationList({
         <label htmlFor={searchId} className="sr-only">
           세션 제목 검색
         </label>
-        <Input
+        <SearchInput
           id={searchId}
-          type="search"
           placeholder="제목 검색"
           value={input}
           maxLength={80}
-          className="h-8"
           onChange={(e) => setInput(e.target.value)}
+          onClear={() => setInput("")}
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-3">
@@ -225,7 +223,7 @@ function ListBody({
     return list.isError ? (
       <div className="flex flex-col items-start gap-2 px-1.5 text-sm text-ui-muted">
         세션 목록을 불러오지 못했습니다
-        <Button variant="outline" size="xs" onClick={() => void list.refetch()}>
+        <Button size="sm" color="neutral" onClick={() => void list.refetch()}>
           다시 시도
         </Button>
       </div>
@@ -298,8 +296,9 @@ function ListBody({
       )}
       {list.hasNextPage && (
         <Button
-          variant="ghost"
-          size="xs"
+          size="sm"
+          color="neutral"
+          buttonStyle="plain"
           className="mt-1 w-full"
           disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}

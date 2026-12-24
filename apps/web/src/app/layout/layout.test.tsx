@@ -2,7 +2,8 @@ import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { toast, Toaster } from "sonner";
+import { toast } from "@/ui/toast";
+import { ToastRegion } from "@develma/ui";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Agent, OpenClawGatewayStatus } from "@dodok/shared";
 import { type AdapterStatusResponse, qk } from "@/api/queries";
@@ -10,7 +11,7 @@ import { RouterContextProvider, createMemoryHistory } from "@tanstack/react-rout
 import { createQueryClient } from "@/app/queryClient";
 import { createAppRouter } from "@/app/router";
 import { type WireStatus, useWireStatus } from "@/realtime/wire";
-import { TooltipProvider } from "@/ui/tooltip";
+import { AppUI } from "@/ui/AppUI";
 import { attachHandlers } from "@/realtime/handlers";
 import { createSubscriptions } from "@/realtime/subscriptions";
 import { stubNotification } from "../../../test/domStubs";
@@ -74,7 +75,7 @@ function renderWithAdapter(ui: ReactNode, gateways: OpenClawGatewayStatus[]) {
   render(
     <QueryClientProvider client={queryClient}>
       <RouterContextProvider router={router}>
-        <TooltipProvider>{ui}</TooltipProvider>
+        <AppUI router={router}>{ui}</AppUI>
       </RouterContextProvider>
     </QueryClientProvider>,
   );
@@ -485,6 +486,7 @@ describe("AppShell", () => {
     await within(header).findByRole("button", { name: "세션 닫기" });
     for (const name of ["세션 목록", "새 세션", "세션 닫기", "파일", "채널 설정"]) {
       const target = within(header).getByLabelText(name);
+      fireEvent.pointerMove(document.body);
       await userEvent.hover(target);
       expect(await screen.findByRole("tooltip")).toHaveTextContent(name);
       expect(target).not.toHaveAttribute("title");
@@ -1000,14 +1002,14 @@ describe("참여자 단추 [UI 시안 03]", () => {
             onInvite={onInvite}
             narrow={over.narrow ?? false}
           />
-          <Toaster />
+          <ToastRegion />
         </RouterContextProvider>
       </QueryClientProvider>,
     );
     return { fetch, onInvite, history, qc, router };
   }
   afterEach(() => {
-    toast.dismiss();
+    toast.clear();
     useRunStore.getState().reset();
   });
 
@@ -1092,7 +1094,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
     await userEvent.click(screen.getByRole("button", { name: "참여자 5명" }));
     await userEvent.click(await screen.findByRole("button", { name: "@mia 멘션" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(mention).toHaveBeenCalledWith("mia");
+    await waitFor(() => expect(mention).toHaveBeenCalledWith("mia"));
     await userEvent.click(screen.getByRole("button", { name: "참여자 5명" }));
     await userEvent.click(await screen.findByRole("button", { name: "@coder 설정" }));
     await waitFor(() => expect(settings).toHaveBeenCalledWith(RUNNER.id));
@@ -1300,7 +1302,7 @@ describe("참여자 단추 [UI 시안 03]", () => {
     const list = await openList();
     await release(opened());
     expect(list).toBeInTheDocument();
-    expect(list).toHaveAttribute("data-state", "open");
+    expect(list.closest("[data-exiting]")).toBeNull();
     expect(history.location.pathname).toBe(to);
   });
 
@@ -1344,8 +1346,10 @@ describe("참여자 단추 [UI 시안 03]", () => {
       ["@mia DM 보내기", "DM 보내기"],
     ] as const) {
       const button = within(list).getByRole("button", { name });
+      fireEvent.pointerMove(document.body);
       await user.hover(button);
-      expect(await screen.findByRole("tooltip")).toHaveTextContent(tooltip);
+      // 팝오버 밖에 뜨는 툴팁은 접근성 트리에서 가려진다 — 단추가 설명으로 읽는다
+      expect(await screen.findByRole("tooltip", { hidden: true })).toHaveTextContent(tooltip);
       await user.unhover(button);
       expect(button).toHaveTextContent(/^$/);
       expect(button).toHaveClass("size-7");

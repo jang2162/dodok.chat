@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import type { IssueRunnerTokenResult, RunnerTokenRecord } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -13,7 +14,6 @@ import { useRunnerTokens } from "@/features/setup/queries";
 import { CopyBlock } from "@/features/setup/sections";
 import { desktopInvoke } from "@/desktop/bridge";
 import { type ConnectResult, isDesktopError, type RunnerCheck } from "@/desktop/commands";
-import { Button } from "@/ui/button";
 import {
   canConnect,
   checkLines,
@@ -72,7 +72,7 @@ export function ConnectRunner() {
         title="이 컴퓨터를 러너로 연결"
         facts={[machine.info?.hostname]}
         actions={
-          <Button type="button" variant="ghost" size="sm" onClick={later}>
+          <Button size="sm" color="neutral" buttonStyle="plain" onClick={later}>
             나중에
           </Button>
         }
@@ -248,9 +248,9 @@ function RunnerSetup({ hostname }: { hostname: string }) {
         title="점검"
         action={
           <Button
-            type="button"
-            variant="ghost"
             size="sm"
+            color="neutral"
+            buttonStyle="plain"
             disabled={checking || busy}
             onClick={() => void runCheck()}
           >
@@ -356,7 +356,6 @@ function ConfigCard({
           그대로 둡니다.
         </p>
         <Button
-          type="button"
           className="self-start"
           disabled={!toolsReady(check) || busy || !versionKnown}
           onClick={onReconnect}
@@ -383,13 +382,7 @@ function ConfigCard({
             <p className="text-sm text-ui-muted">
               그 러너는 그대로 두고 다른 설정 경로({next})로 이 서버의 러너를 새로 만듭니다.
             </p>
-            <Button
-              type="button"
-              variant="outline"
-              className="self-start"
-              disabled={busy}
-              onClick={onNewRunner}
-            >
+            <Button color="neutral" className="self-start" disabled={busy} onClick={onNewRunner}>
               새 러너 만들기
             </Button>
           </>
@@ -405,7 +398,6 @@ function ConfigCard({
         이 러너의 에이전트는 「실행 설정」의 루트 안 파일을 읽고 고칩니다 — 루트는 좁게 정하세요.
       </p>
       <Button
-        type="button"
         className="self-start"
         disabled={!canConnect(check) || busy || !versionKnown}
         onClick={onConnect}
@@ -483,14 +475,7 @@ function ServiceLogs({ configPath }: { configPath: string }) {
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="self-start"
-        disabled={loading}
-        onClick={() => void load()}
-      >
+      <Button size="sm" color="neutral" className="self-start" disabled={loading} onClick={() => void load()}>
         로그 보기
       </Button>
       {out && (
@@ -546,7 +531,7 @@ function AlreadyConnected({ check }: { check: RunnerCheck }) {
         </Link>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void restart()}>
+        <Button size="sm" color="neutral" disabled={busy} onClick={() => void restart()}>
           다시 시작
         </Button>
       </div>
@@ -591,7 +576,7 @@ function RegisterService({
       <p className="text-sm font-medium">
         터미널에서 띄운 러너가 있으면 먼저 끄세요 — 같은 토큰으로 둘이 돌면 서로 밀어냅니다.
       </p>
-      <Button type="button" className="self-start" disabled={busy} onClick={() => void register()}>
+      <Button className="self-start" disabled={busy} onClick={() => void register()}>
         서비스로 등록
       </Button>
       {error && (

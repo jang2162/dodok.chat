@@ -1,3 +1,5 @@
+import { Button, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import {
   PERSONAL_TOKENS_MAX,
   PersonalTokenCreate,
@@ -13,19 +15,9 @@ import { useIssueToken } from "@/features/setup/mutations";
 import { CopyBlock } from "@/features/setup/sections";
 import { when } from "@/features/setup/TokenList";
 import { useLeaveGuard } from "@/hooks/useLeaveGuard";
-import { Button } from "@/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/ui/dialog";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { mcpAddCommand, usePersonalTokens, useRevokePersonalToken } from "./tokens";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 이름 칸 상한 — 서버가 받는 규칙(shared `PersonalTokenCreate`)에서 읽는다 */
 const LABEL_MAX = PersonalTokenCreate.shape.label.maxLength ?? 40;
@@ -114,9 +106,8 @@ function McpTokenList({
               </p>
             </div>
             <Button
-              type="button"
               size="sm"
-              variant="outline"
+              color="danger"
               aria-label={`${token.label} 폐기`}
               disabled={revoke.isPending}
               ref={(el) => {
@@ -124,7 +115,7 @@ function McpTokenList({
                 else revokeButtons.current.delete(token.id);
               }}
               onClick={(e) => {
-                returnFocus.current = e.currentTarget;
+                returnFocus.current = e.currentTarget as HTMLElement;
                 setTarget(token);
               }}
             >
@@ -216,91 +207,80 @@ function IssueMcpTokenDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>
-        <Button ref={triggerRef} type="button" size="sm" disabled={disabled}>
+    <AppDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      trigger={
+        <Button size="sm" ref={triggerRef} disabled={disabled}>
           <KeyRoundIcon />새 토큰 발급
         </Button>
-      </DialogTrigger>
-      <DialogContent
-        showCloseButton={!issued}
-        closeDisabled={issue.isPending}
-        // 이름 입력 화면에는 설명이 없다 — 발급 화면만 설명(원문 한 번)을 잇는다
-        {...(issued ? {} : { "aria-describedby": undefined })}
-      >
-        {issued ? (
-          <div className="grid min-w-0 gap-4">
-            <DialogHeader>
-              <DialogTitle>「{issued.token.label}」 토큰을 발급했습니다</DialogTitle>
-              <DialogDescription>닫으면 다시 볼 수 없습니다.</DialogDescription>
-            </DialogHeader>
-            <div className="grid min-w-0 gap-1.5">
-              <p className="text-sm font-medium">토큰</p>
-              <CopyBlock text={issued.raw} label="토큰 복사" wrap />
-            </div>
-            <div className="grid min-w-0 gap-1.5">
-              <p className="text-sm font-medium">Claude Code 에 붙이기</p>
-              <CopyBlock
-                text={mcpAddCommand(window.location.origin, issued.raw)}
-                label="명령 복사"
-                testId="mcp-add-command"
-              />
-            </div>
-            {leave.status === "blocked" && (
-              <div
-                role="alert"
-                className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
-              >
-                <p className="font-medium">이 페이지를 떠나면 토큰 원문을 다시 볼 수 없습니다.</p>
-                <div className="flex flex-wrap gap-2">
-                  <Button ref={stayRef} type="button" size="sm" variant="outline" onClick={leave.reset}>
-                    머무르기
-                  </Button>
-                  <Button type="button" size="sm" variant="destructive" onClick={done}>
-                    원문을 버리고 떠나기
-                  </Button>
-                </div>
-              </div>
-            )}
-            <DialogFooter>
-              <Button type="button" onClick={done}>
-                복사했습니다
-              </Button>
-            </DialogFooter>
+      }
+      title={issued ? <>「{issued.token.label}」 토큰을 발급했습니다</> : "새 MCP 토큰"}
+      description={issued ? "닫으면 다시 볼 수 없습니다." : undefined}
+      showCloseButton={!issued}
+      busy={issue.isPending}
+    >
+      {issued ? (
+        <div className="grid min-w-0 gap-4">
+          <div className="grid min-w-0 gap-1.5">
+            <p className="text-sm font-medium">토큰</p>
+            <CopyBlock text={issued.raw} label="토큰 복사" wrap />
           </div>
-        ) : (
-          <form onSubmit={submit} className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>새 MCP 토큰</DialogTitle>
-            </DialogHeader>
-            <div className="grid gap-2">
-              <Label htmlFor={labelId}>이름</Label>
-              <Input
-                id={labelId}
-                value={label}
-                maxLength={LABEL_MAX}
-                autoComplete="off"
-                aria-invalid={error !== undefined || undefined}
-                aria-describedby={error !== undefined ? errorId : undefined}
-                onChange={(e) => {
-                  setLabel(e.target.value);
-                  setError(undefined);
-                }}
-              />
+          <div className="grid min-w-0 gap-1.5">
+            <p className="text-sm font-medium">Claude Code 에 붙이기</p>
+            <CopyBlock
+              text={mcpAddCommand(window.location.origin, issued.raw)}
+              label="명령 복사"
+              testId="mcp-add-command"
+            />
+          </div>
+          {leave.status === "blocked" && (
+            <div
+              role="alert"
+              className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
+            >
+              <p className="font-medium">이 페이지를 떠나면 토큰 원문을 다시 볼 수 없습니다.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" color="neutral" ref={stayRef} onClick={leave.reset}>
+                  머무르기
+                </Button>
+                <Button size="sm" color="danger" onClick={done}>
+                  원문을 버리고 떠나기
+                </Button>
+              </div>
             </div>
-            {error !== undefined && (
-              <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
-                {error}
-              </p>
-            )}
-            <DialogFooter>
-              <Button type="submit" disabled={!trimmed || issue.isPending}>
-                {issue.isPending ? "발급하는 중…" : "발급"}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+          )}
+          <DialogActions>
+            <Button onClick={done}>복사했습니다</Button>
+          </DialogActions>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="grid gap-4">
+          <Field label="이름">
+            <TextInput
+              value={label}
+              maxLength={LABEL_MAX}
+              autoComplete="off"
+              aria-invalid={error !== undefined || undefined}
+              aria-describedby={error !== undefined ? errorId : undefined}
+              onChange={(e) => {
+                setLabel(e.target.value);
+                setError(undefined);
+              }}
+            />
+          </Field>
+          {error !== undefined && (
+            <p id={errorId} role="alert" className="text-sm text-ui-danger-text">
+              {error}
+            </p>
+          )}
+          <DialogActions>
+            <Button type="submit" disabled={!trimmed || issue.isPending}>
+              {issue.isPending ? "발급하는 중…" : "발급"}
+            </Button>
+          </DialogActions>
+        </form>
+      )}
+    </AppDialog>
   );
 }

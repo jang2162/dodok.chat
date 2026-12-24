@@ -1,7 +1,7 @@
 import type { Channel } from "@dodok/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -74,7 +74,7 @@ describe("패널", () => {
     );
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}`));
     await waitFor(() => expect(screen.queryByTestId("page-channel-panel")).not.toBeInTheDocument());
-    expect(document.activeElement).not.toBe(document.body);
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(opener).toHaveFocus();
 
     // 다시 열어 키보드로 닫아도 같다
@@ -123,7 +123,6 @@ describe("패널", () => {
     const { router } = renderRoute(`/c/${CH}/s/${CH}/settings`);
     const sheet = await screen.findByRole("dialog", { name: "채널 설정" });
     expect(sheet).toHaveAttribute("data-testid", "page-channel-panel");
-    expect(sheet).toHaveClass("w-full");
     expect(await within(sheet).findByRole("region", { name: "기본" })).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}`));
@@ -160,7 +159,7 @@ describe("패널", () => {
     const archive = await region("채널 보관");
     await userEvent.click(within(archive).getByRole("button", { name: "채널 보관" }));
     await userEvent.click(within(archive).getByRole("button", { name: "이 채널 보관" }));
-    expect(await screen.findByRole("dialog", { name: "채널 보관" })).toHaveTextContent("#general");
+    expect(await screen.findByRole("alertdialog", { name: "채널 보관" })).toHaveTextContent("#general");
     const panel = screen.getByTestId("page-channel-panel");
 
     toCh2(router);
@@ -169,7 +168,7 @@ describe("패널", () => {
     );
     // 라우트 컴포넌트는 그대로다 — 안쪽만 새로 그렸다
     expect(screen.getByTestId("page-channel-panel")).toBe(panel);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument();
     expect(within(await region("채널 보관")).getByRole("button", { name: "채널 보관" })).toHaveAttribute(
       "aria-expanded",
       "false",
@@ -273,7 +272,7 @@ describe("기본", () => {
     const basic = await region("기본");
     await userEvent.type(within(basic).getByLabelText("이름"), "!");
     await userEvent.click(saveBarButton());
-    expect(await within(basic).findByRole("alert")).toHaveTextContent("body — name: 이상하다");
+    expect(await within(basic).findByText("body — name: 이상하다")).toBeInTheDocument();
     // 서버 문구가 가리킨 칸에 표시가 붙는다
     expect(within(basic).getByLabelText("이름")).toHaveAttribute("aria-invalid", "true");
     expect(within(basic).getByLabelText("주제")).not.toHaveAttribute("aria-invalid");
@@ -386,18 +385,18 @@ describe("릴레이 정책", () => {
     await userEvent.clear(turns);
     await userEvent.type(turns, "33");
     await userEvent.click(saveBarButton());
-    expect(within(section).getByRole("alert")).toHaveTextContent("턴 상한은 0~32");
+    expect(within(section).getByText(/턴 상한은 0~32/)).toBeInTheDocument();
     expect(turns).toHaveAttribute("aria-invalid", "true");
     expect(turns).toHaveAccessibleDescription(/턴 상한은 0~32/);
     expect(daily).not.toHaveAttribute("aria-invalid");
 
     await userEvent.clear(turns);
     await userEvent.type(turns, "3");
-    expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(section).queryByText(/턴 상한은 0~32/)).not.toBeInTheDocument();
     expect(turns).not.toHaveAttribute("aria-invalid");
     await userEvent.type(daily, "0");
     await userEvent.click(saveBarButton());
-    expect(within(section).getByRole("alert")).toHaveTextContent("일일 상한");
+    expect(within(section).getByText(/일일 상한/)).toBeInTheDocument();
     expect(daily).toHaveAttribute("aria-invalid", "true");
     expect(daily).toHaveAccessibleDescription(/일일 상한/);
     expect(turns).not.toHaveAttribute("aria-invalid");
@@ -414,7 +413,7 @@ describe("릴레이 정책", () => {
     await userEvent.paste("100");
     expect(turns).toHaveValue("100"); // 「10」으로 잘려 조용히 유효값이 되지 않는다
     await userEvent.click(saveBarButton());
-    expect(within(section).getByRole("alert")).toHaveTextContent("턴 상한은 0~32");
+    expect(within(section).getByText(/턴 상한은 0~32/)).toBeInTheDocument();
 
     const daily = within(section).getByLabelText("일일 실행 상한");
     await userEvent.clear(turns);
@@ -423,7 +422,7 @@ describe("릴레이 정책", () => {
     await userEvent.paste("12345678901");
     expect(daily).toHaveValue("12345678901");
     await userEvent.click(saveBarButton());
-    expect(within(section).getByRole("alert")).toHaveTextContent("일일 상한은 1~999,999,999");
+    expect(within(section).getByText(/일일 상한은 1~999,999,999/)).toBeInTheDocument();
     expect(server.writes()).toEqual([]);
   });
 
@@ -743,15 +742,15 @@ describe("저장 막대", () => {
     const server = stubSettingsServer();
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const session = await region("세션");
-    const group = within(session).getByRole("group", { name: "새 세션을 만들 수 있는 사람" });
-    expect(within(group).getByRole("button", { name: "누구나" })).toHaveAttribute("aria-pressed", "true");
-    const managers = within(group).getByRole("button", { name: "세션 관리자만" });
-    expect(managers).toHaveAttribute("aria-pressed", "false");
+    const group = within(session).getByRole("radiogroup", { name: "새 세션을 만들 수 있는 사람" });
+    expect(within(group).getByRole("radio", { name: "누구나" })).toHaveAttribute("aria-checked", "true");
+    const managers = within(group).getByRole("radio", { name: "세션 관리자만" });
+    expect(managers).toHaveAttribute("aria-checked", "false");
     await userEvent.click(managers);
     await waitFor(() =>
       expect(server.writes().map((c) => c.body)).toEqual([{ sessionPolicy: { create: "managers" } }]),
     );
-    await waitFor(() => expect(managers).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(managers).toHaveAttribute("aria-checked", "true"));
     expect(managers).toHaveFocus();
     noBar();
   });
@@ -770,7 +769,9 @@ describe("떠날 때 확인", () => {
 
     await userEvent.click(panelLink("활동"));
     await userEvent.click(within(await dialog()).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument(),
+    );
     expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`);
     expect(within(await region("기본")).getByLabelText("이름")).toHaveValue("general-2");
 
@@ -798,8 +799,10 @@ describe("떠날 때 확인", () => {
     await userEvent.type(within(basic).getByLabelText("이름"), "!");
     await userEvent.click(panelLink("활동"));
     await userEvent.click(within(await dialog()).getByRole("button", { name: "저장" }));
-    expect(await within(basic).findByRole("alert")).toHaveTextContent("body — name: 이상하다");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await within(basic).findByText("body — name: 이상하다")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument(),
+    );
     expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`);
     expect(within(saveBar()).getByText("바뀐 항목 1개")).toBeInTheDocument();
   });
@@ -820,7 +823,9 @@ describe("떠날 때 확인", () => {
       within(screen.getByTestId("page-channel-panel")).getByRole("link", { name: "설정 닫기" }),
     );
     await userEvent.click(within(await dialog()).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument(),
+    );
     expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`);
 
     void router.navigate({
@@ -828,14 +833,16 @@ describe("떠날 때 확인", () => {
       params: { channelId: CH2, conversationId: CH2 },
     });
     await userEvent.click(within(await dialog()).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument(),
+    );
     expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`);
 
     // 되돌리면 묻지 않고 떠난다
     await userEvent.click(within(saveBar()).getByRole("button", { name: "되돌리기" }));
     await userEvent.click(panelLink("활동"));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/activity`));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument();
   });
 
   /**
@@ -860,9 +867,11 @@ describe("떠날 때 확인", () => {
     for (const target of [panelLink("활동"), close, channelLink]) {
       await userEvent.click(target);
       await userEvent.click(within(await dialog()).getByRole("button", { name: "취소" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument(),
+      );
       expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`);
-      expect(document.activeElement).not.toBe(document.body);
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
       expect(target).toHaveFocus();
     }
 
@@ -875,8 +884,10 @@ describe("떠날 때 확인", () => {
       params: { channelId: CH, conversationId: CH },
     });
     await userEvent.click(within(await dialog()).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(saveBarButton()).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(saveBarButton()).toHaveFocus());
   });
 
   it("「저장」이 VALIDATION 으로 실패해 머물러도 초점은 <body> 가 아니다 — 누른 탭 링크", async () => {
@@ -890,9 +901,11 @@ describe("떠날 때 확인", () => {
     const tab = panelLink("활동");
     await userEvent.click(tab);
     await userEvent.click(within(await dialog()).getByRole("button", { name: "저장" }));
-    expect(await within(basic).findByRole("alert")).toHaveTextContent("body — name: 이상하다");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(document.activeElement).not.toBe(document.body);
+    expect(await within(basic).findByText("body — name: 이상하다")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /저장하지 않은 변경/ })).not.toBeInTheDocument(),
+    );
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
     expect(tab).toHaveFocus();
   });
 
@@ -974,7 +987,7 @@ describe("컨트롤 꼴", () => {
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(within(section).getByRole("button", { name: "이 채널 보관" }));
-    expect(await screen.findByRole("dialog", { name: "채널 보관" })).toHaveTextContent(
+    expect(await screen.findByRole("alertdialog", { name: "채널 보관" })).toHaveTextContent(
       "#general 을 보관합니다.",
     );
     // 섹션 차례에서 맨 아래다

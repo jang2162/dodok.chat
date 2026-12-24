@@ -1,12 +1,11 @@
+import { Button, Radio, RadioGroup } from "@develma/ui";
 import type { Agent } from "@dodok/shared";
 import { useId, useState } from "react";
 import { ApiRequestError } from "@/api/http";
 import { useAdapterStatus } from "@/api/queries";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { Label } from "@/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
+
 import { useMoveAgentGateway } from "./mutations";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 옮기기 실패 — 서버 문구 대신 고정 문구. 그 밖(네트워크·5xx·403)은 전역 토스트가 알린다 */
 function moveErrorText(e: unknown): string | undefined {
@@ -50,55 +49,52 @@ export function MoveGatewayDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={change}>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" aria-label={`${handle} Gateway 옮기기`}>
+    <AppDialog
+      open={open}
+      onOpenChange={change}
+      trigger={
+        <Button size="sm" color="neutral" aria-label={`${handle} Gateway 옮기기`}>
           Gateway 옮기기
         </Button>
-      </DialogTrigger>
-      <DialogContent aria-describedby={undefined} closeDisabled={move.isPending}>
-        <DialogHeader>
-          <DialogTitle>Gateway 옮기기</DialogTitle>
-        </DialogHeader>
-        {targets.length === 0 ? (
-          <p className="text-sm text-ui-muted">옮길 다른 Gateway 가 없습니다.</p>
-        ) : (
-          <fieldset className="grid gap-2" disabled={move.isPending}>
-            <legend className="mb-1 text-sm font-medium">옮길 Gateway</legend>
-            <RadioGroup value={target ?? ""} onValueChange={setPicked} className="flex flex-col gap-2">
-              {targets.map((g) => (
-                <div key={g.id} className="flex items-center gap-2">
-                  <RadioGroupItem id={`${fieldId}-${g.id}`} value={g.id} />
-                  <Label htmlFor={`${fieldId}-${g.id}`} className="font-normal">
-                    {g.name}
-                    {!g.enabled && <span className="text-ui-muted"> (꺼짐)</span>}
-                  </Label>
-                </div>
-              ))}
-            </RadioGroup>
-          </fieldset>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-ui-danger-text">
-            {error}
-          </p>
-        )}
-        <DialogFooter>
-          <Button variant="outline" disabled={move.isPending} onClick={() => change(false)}>
-            취소
+      }
+      title="Gateway 옮기기"
+      busy={move.isPending}
+    >
+      {targets.length === 0 ? (
+        <p className="text-sm text-ui-muted">옮길 다른 Gateway 가 없습니다.</p>
+      ) : (
+        <fieldset className="grid gap-2" disabled={move.isPending}>
+          <legend className="mb-1 text-sm font-medium">옮길 Gateway</legend>
+          <RadioGroup value={target ?? ""} onChange={setPicked}>
+            {targets.map((g) => (
+              <Radio key={g.id} value={g.id}>
+                {g.name}
+                {!g.enabled && <span className="text-ui-muted"> (꺼짐)</span>}
+              </Radio>
+            ))}
+          </RadioGroup>
+        </fieldset>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-ui-danger-text">
+          {error}
+        </p>
+      )}
+      <DialogActions>
+        <Button color="neutral" disabled={move.isPending} onClick={() => change(false)}>
+          취소
+        </Button>
+        {target !== undefined && (
+          <Button
+            disabled={move.isPending}
+            onClick={() =>
+              move.mutate({ id: agent.id, gatewayId: target }, { onSuccess: () => setOpen(false) })
+            }
+          >
+            {move.isPending ? "옮기는 중…" : "옮기기"}
           </Button>
-          {target !== undefined && (
-            <Button
-              disabled={move.isPending}
-              onClick={() =>
-                move.mutate({ id: agent.id, gatewayId: target }, { onSuccess: () => setOpen(false) })
-              }
-            >
-              {move.isPending ? "옮기는 중…" : "옮기기"}
-            </Button>
-          )}
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        )}
+      </DialogActions>
+    </AppDialog>
   );
 }

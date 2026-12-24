@@ -1,3 +1,5 @@
+import { Alert, Button, NativeSelect, Radio, RadioGroup, TextInput, Textarea } from "@develma/ui";
+import { Field } from "@/ui/field";
 import {
   type Agent,
   BOT_TEMPLATES,
@@ -32,19 +34,10 @@ import {
 import { useCreateWorktree } from "@/features/runners/mutations";
 import { WorktreeFields, useWorktreeDraft, worktreeCreateError } from "@/features/runners/worktreeFields";
 import { useRunnerProjects, useRunners } from "@/features/runners/queries";
-import { ReasonHint } from "@/features/components/DisabledHint";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
-import { Textarea } from "@/ui/textarea";
+
 import { AgentFields, HANDLE_TAKEN, handleIssue, nameProblem } from "./ManualAgentForm";
 import { type CreateRunnerAgentInput, useCreateAgent, usePatchAgent } from "./mutations";
 
-const SELECT =
-  "h-9 w-full rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus aria-invalid:border-ui-danger-text";
 const MODEL_MAX = 128;
 const PROMPT_MAX = 20_000;
 
@@ -88,7 +81,7 @@ export function permissionOptions(ceiling: RunnerPermissionMode | undefined): Pe
   }));
 }
 
-/** 라벨·칸·안내·오류 한 벌 — 칸은 `children(id, describedBy)` 로 받는다(select·textarea 도 같은 꼴로) */
+/** 라벨·칸·안내·오류 한 벌 */
 function Row({
   label,
   hint,
@@ -98,21 +91,12 @@ function Row({
   label: string;
   hint?: ReactNode;
   error?: string;
-  children: (id: string, describedBy: string | undefined) => ReactNode;
+  children: ReactNode;
 }) {
-  const id = useId();
-  const describedBy = error !== undefined ? `${id}-error` : hint !== undefined ? `${id}-hint` : undefined;
   return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {children(id, describedBy)}
-      {hint !== undefined && (
-        <p id={`${id}-hint`} className="text-xs text-ui-muted">
-          {hint}
-        </p>
-      )}
-      <FieldError id={`${id}-error`}>{error}</FieldError>
-    </div>
+    <Field label={label} description={hint} errorMessage={error} isInvalid={error !== undefined}>
+      {children}
+    </Field>
   );
 }
 
@@ -169,17 +153,16 @@ export function BotDefinitionFields({
   const set = (key: keyof typeof BOT_FIELD_LABEL) => (text: string) => onChange({ ...value, [key]: text });
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1.5">
-        <span id={`${ids}-templates`} className="text-sm font-medium">
+      <div className="flex flex-col gap-1">
+        <span id={`${ids}-templates`} className="text-xs font-semibold">
           템플릿
         </span>
         <div role="group" aria-labelledby={`${ids}-templates`} className="flex flex-wrap gap-2">
           {BOT_TEMPLATES.map((t) => (
             <Button
-              key={t.id}
-              type="button"
-              variant="outline"
               size="sm"
+              color="neutral"
+              key={t.id}
               disabled={disabled}
               onClick={() => onChange({ ...t.definition })}
             >
@@ -189,30 +172,22 @@ export function BotDefinitionFields({
         </div>
       </div>
       <Row label={BOT_FIELD_LABEL.purpose}>
-        {(id, describedBy) => (
-          <Input
-            id={id}
-            value={value.purpose}
-            maxLength={RUNNER_BOT_PURPOSE_MAX}
-            aria-describedby={describedBy}
-            disabled={disabled}
-            onChange={(e) => set("purpose")(e.target.value)}
-          />
-        )}
+        <TextInput
+          value={value.purpose}
+          maxLength={RUNNER_BOT_PURPOSE_MAX}
+          disabled={disabled}
+          onChange={(e) => set("purpose")(e.target.value)}
+        />
       </Row>
       {(["watches", "does", "reports"] as const).map((key) => (
         <Row key={key} label={BOT_FIELD_LABEL[key]}>
-          {(id, describedBy) => (
-            <Textarea
-              id={id}
-              value={value[key]}
-              rows={3}
-              maxLength={RUNNER_BOT_SECTION_MAX}
-              aria-describedby={describedBy}
-              disabled={disabled}
-              onChange={(e) => set(key)(e.target.value)}
-            />
-          )}
+          <Textarea
+            value={value[key]}
+            rows={3}
+            maxLength={RUNNER_BOT_SECTION_MAX}
+            disabled={disabled}
+            onChange={(e) => set(key)(e.target.value)}
+          />
         </Row>
       ))}
     </div>
@@ -250,8 +225,8 @@ export function BotDefinitionEditor({ agent, readOnly }: { agent: Agent; readOnl
         </div>
         {!readOnly && (
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             aria-label={`${handle} 봇 정의 편집`}
             onClick={() => {
               setDraft({ ...current });
@@ -298,7 +273,12 @@ export function BotDefinitionEditor({ agent, readOnly }: { agent: Agent; readOnl
         </p>
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={() => setDraft(undefined)} disabled={save.isPending}>
+        <Button
+          color="neutral"
+          buttonStyle="plain"
+          onClick={() => setDraft(undefined)}
+          disabled={save.isPending}
+        >
           취소
         </Button>
         <Button type="submit" disabled={save.isPending || !toolsValid}>
@@ -487,7 +467,7 @@ export function RunnerAgentForm({
     return (
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-ui-muted">러너 목록을 가져오지 못했습니다</p>
-        <Button type="button" variant="outline" size="sm" onClick={() => void runners.refetch()}>
+        <Button size="sm" color="neutral" onClick={() => void runners.refetch()}>
           다시 시도
         </Button>
       </div>
@@ -502,7 +482,9 @@ export function RunnerAgentForm({
             {runner?.label ?? (runners.data ?? []).find((r) => r.id === runnerPick)?.label ?? "—"}
           </dd>
         </div>
-        <FieldError id={`${ids}-runner-error`}>{runnerIssue}</FieldError>
+        <p id={`${ids}-runner-error`} aria-live="polite" className="text-xs text-ui-danger-text empty:hidden">
+          {runnerIssue}
+        </p>
         {projectId !== undefined && !asBot && (
           <div className="flex flex-wrap gap-x-2">
             <dt className="text-ui-muted">프로젝트</dt>
@@ -518,80 +500,68 @@ export function RunnerAgentForm({
             </dd>
           </div>
         )}
-        <FieldError id={`${ids}-project-error`}>
+        <p
+          id={`${ids}-project-error`}
+          aria-live="polite"
+          className="text-xs text-ui-danger-text empty:hidden"
+        >
           {projectIssue ?? (serverError?.field === "runnerProjectId" ? serverError.message : undefined)}
-        </FieldError>
+        </p>
       </dl>
       {projectId !== undefined && (
-        <RadioGroup
-          aria-label="자리"
-          value={place}
-          disabled={pending || madeWorktree !== undefined}
-          onValueChange={(v) => {
-            clear();
-            setPlace(v as "project" | "bot");
-          }}
-          className="flex flex-col gap-2"
-        >
-          <span className="text-sm font-medium">자리</span>
-          <div className="flex items-center gap-2">
-            <RadioGroupItem id={`${ids}-place-project`} value="project" />
-            <Label htmlFor={`${ids}-place-project`} className="font-normal">
-              이 프로젝트
-            </Label>
-          </div>
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2">
-              <RadioGroupItem
-                id={`${ids}-place-bot`}
+        <Field label="자리">
+          <RadioGroup
+            value={place}
+            isDisabled={pending || madeWorktree !== undefined}
+            onChange={(v) => {
+              clear();
+              setPlace(v as "project" | "bot");
+            }}
+          >
+            <Radio value="project">이 프로젝트</Radio>
+            <div className="flex flex-col gap-0.5">
+              <Radio
                 value="bot"
-                disabled={botLock !== undefined}
+                isDisabled={botLock !== undefined}
                 aria-describedby={`${ids}-place-bot-hint`}
-              />
-              <Label
-                htmlFor={`${ids}-place-bot`}
-                className={botLock ? "font-normal text-ui-muted" : "font-normal"}
               >
                 봇(폴더만)
-              </Label>
+              </Radio>
+              <p id={`${ids}-place-bot-hint`} className="pl-6 text-xs text-ui-muted">
+                {botLock ?? BOT_PLACE_HINT}
+              </p>
             </div>
-            <p id={`${ids}-place-bot-hint`} className="pl-6 text-xs text-ui-muted">
-              {botLock ?? BOT_PLACE_HINT}
-            </p>
-          </div>
-        </RadioGroup>
+          </RadioGroup>
+        </Field>
       )}
       {projectId === undefined && <p className="text-sm text-ui-muted">{botLock ?? BOT_PLACE_HINT}</p>}
-      <FieldError id={`${ids}-place-error`}>
+      <p id={`${ids}-place-error`} aria-live="polite" className="text-xs text-ui-danger-text empty:hidden">
         {serverError?.field === "place" ? serverError.message : undefined}
-      </FieldError>
+      </p>
       {canWorktree && runner && (
         <div className="flex flex-col gap-3">
-          <RadioGroup
-            aria-label="작업 위치"
-            value={where}
-            disabled={pending || madeWorktree !== undefined}
-            onValueChange={(v) => {
-              clear();
-              setWhere(v as "here" | "worktree");
-            }}
-            className="flex flex-wrap gap-4"
-          >
-            <span className="text-sm font-medium">작업 위치</span>
-            {(
-              [
-                ["here", "이 프로젝트"],
-                ["worktree", "새 워크트리"],
-              ] as const
-            ).map(([value, text]) => (
-              <div key={value} className="flex items-center gap-2">
-                <RadioGroupItem id={`${ids}-where-${value}`} value={value} />
-                <Label htmlFor={`${ids}-where-${value}`} className="font-normal">
+          <Field label="작업 위치">
+            <RadioGroup
+              value={where}
+              isDisabled={pending || madeWorktree !== undefined}
+              onChange={(v) => {
+                clear();
+                setWhere(v as "here" | "worktree");
+              }}
+              orientation="horizontal"
+            >
+              {(
+                [
+                  ["here", "이 프로젝트"],
+                  ["worktree", "새 워크트리"],
+                ] as const
+              ).map(([value, text]) => (
+                <Radio key={value} value={value}>
                   {text}
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
+                </Radio>
+              ))}
+            </RadioGroup>
+          </Field>
           {toWorktree &&
             (madeWorktree ? (
               <p className="text-sm text-ui-muted">
@@ -602,16 +572,25 @@ export function RunnerAgentForm({
               <WorktreeFields draft={draft} runner={runner} disabled={pending} />
             ))}
           {serverError?.field === "worktree" && (
-            <Alert variant="destructive">
-              <AlertDescription>{serverError.message}</AlertDescription>
+            <Alert color="danger" live="assertive">
+              {serverError.message}
             </Alert>
           )}
         </div>
       )}
       {runner === undefined ? null : (
         <>
-          <fieldset className="grid gap-2" disabled={pending}>
-            <legend className="mb-1 text-sm font-medium">프로그램</legend>
+          <Field
+            label="프로그램"
+            isDisabled={pending}
+            errorMessage={
+              programIssue ?? (serverError?.field === "program" ? serverError.message : undefined)
+            }
+            isInvalid={
+              (programIssue ?? (serverError?.field === "program" ? serverError.message : undefined)) !==
+              undefined
+            }
+          >
             {!live ? (
               <p className="text-sm text-ui-muted">러너가 끊겨 있어 프로그램을 모릅니다.</p>
             ) : runner.programs.length === 0 ? (
@@ -619,29 +598,21 @@ export function RunnerAgentForm({
             ) : (
               <RadioGroup
                 value={programPick ?? ""}
-                onValueChange={(v) => {
+                onChange={(v) => {
                   clear();
                   setProgramPick(v as RunnerProgram);
                 }}
-                className="flex flex-col gap-2"
               >
                 {runner.programs.map((p) => (
                   <div key={p.program} className="flex flex-col gap-0.5">
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem
-                        id={`${ids}-program-${p.program}`}
-                        value={p.program}
-                        disabled={!p.available}
-                        aria-describedby={p.available ? undefined : `${ids}-program-${p.program}-reason`}
-                      />
-                      <Label
-                        htmlFor={`${ids}-program-${p.program}`}
-                        className={p.available ? "font-normal" : "font-normal text-ui-muted"}
-                      >
-                        {RUNNER_PROGRAM_NAME[p.program]}
-                        {p.version && <span className="text-ui-muted"> {p.version}</span>}
-                      </Label>
-                    </div>
+                    <Radio
+                      value={p.program}
+                      isDisabled={!p.available}
+                      aria-describedby={p.available ? undefined : `${ids}-program-${p.program}-reason`}
+                    >
+                      {RUNNER_PROGRAM_NAME[p.program]}
+                      {p.version && <span className="text-ui-muted"> {p.version}</span>}
+                    </Radio>
                     {!p.available && (
                       <p id={`${ids}-program-${p.program}-reason`} className="pl-6 text-xs text-ui-muted">
                         쓸 수 없음{p.reason ? ` — ${p.reason}` : ""}
@@ -651,10 +622,7 @@ export function RunnerAgentForm({
                 ))}
               </RadioGroup>
             )}
-            <FieldError id={`${ids}-program-error`}>
-              {programIssue ?? (serverError?.field === "program" ? serverError.message : undefined)}
-            </FieldError>
-          </fieldset>
+          </Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <AgentFields
               handle={handle}
@@ -696,41 +664,33 @@ export function RunnerAgentForm({
           )}
           {asBot ? null : (
             <Row label="지시">
-              {(id, describedBy) => (
-                <Textarea
-                  id={id}
-                  value={prompt}
-                  rows={4}
-                  maxLength={PROMPT_MAX}
-                  aria-describedby={describedBy}
-                  disabled={pending}
-                  onChange={(e) => setPrompt(e.target.value)}
-                />
-              )}
+              <Textarea
+                value={prompt}
+                rows={4}
+                maxLength={PROMPT_MAX}
+                disabled={pending}
+                onChange={(e) => setPrompt(e.target.value)}
+              />
             </Row>
           )}
-          <fieldset className="grid gap-2" disabled={pending}>
-            <legend className="mb-1 text-sm font-medium">DM 허용</legend>
+          <Field label="DM 허용" isDisabled={pending}>
             <RadioGroup
               value={dmAccess}
-              onValueChange={(v) => setDmAccess(v as DmAccess)}
-              className="flex flex-wrap gap-4"
+              onChange={(v) => setDmAccess(v as DmAccess)}
+              orientation="horizontal"
             >
               {(["off", "admins", "everyone"] as const).map((option) => (
-                <div key={option} className="flex items-center gap-2">
-                  <RadioGroupItem id={`${ids}-dm-${option}`} value={option} />
-                  <Label htmlFor={`${ids}-dm-${option}`} className="font-normal">
-                    {DM_ACCESS_LABEL[option]}
-                  </Label>
-                </div>
+                <Radio key={option} value={option}>
+                  {DM_ACCESS_LABEL[option]}
+                </Radio>
               ))}
             </RadioGroup>
-          </fieldset>
+          </Field>
         </>
       )}
       {serverError?.field === "form" && (
-        <Alert variant="destructive">
-          <AlertDescription>{serverError.message}</AlertDescription>
+        <Alert color="danger" live="assertive">
+          {serverError.message}
         </Alert>
       )}
       <Button type="submit" className="self-end" disabled={!ready}>
@@ -825,75 +785,60 @@ export function SessionDefaultsForm({
         </div>
       </dl>
       <Row label="모델">
-        {(id, describedBy) => (
-          <Input
-            id={id}
-            value={draft.model}
-            placeholder={DEFAULT_LABEL}
-            maxLength={MODEL_MAX}
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            aria-describedby={describedBy}
-            disabled={pending}
-            onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}
-          />
-        )}
+        <TextInput
+          value={draft.model}
+          placeholder={DEFAULT_LABEL}
+          maxLength={MODEL_MAX}
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          disabled={pending}
+          onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}
+        />
       </Row>
       <Row label="노력치">
-        {(id, describedBy) => (
-          <select
-            id={id}
-            className={SELECT}
-            value={draft.effort}
-            aria-describedby={describedBy}
-            disabled={pending}
-            onChange={(e) => setDraft((d) => ({ ...d, effort: e.target.value as DefaultsDraft["effort"] }))}
+        <NativeSelect
+          value={draft.effort}
+          disabled={pending}
+          onChange={(e) => setDraft((d) => ({ ...d, effort: e.target.value as DefaultsDraft["effort"] }))}
+        >
+          <option value="">{DEFAULT_LABEL}</option>
+          {EFFORT_OPTIONS.map((level) => (
+            <option key={level} value={level}>
+              {EFFORT_LABEL[level]}
+            </option>
+          ))}
+        </NativeSelect>
+      </Row>
+      <Row
+        label="권한 모드"
+        error={permissionError}
+        hint={blocked && ceiling ? ABOVE_CEILING(ceiling) : undefined}
+      >
+        <>
+          <NativeSelect
+            value={draft.permissionMode}
+            disabled={pending || ceilingPending}
+            onChange={(e) =>
+              setDraft((d) => ({ ...d, permissionMode: e.target.value as DefaultsDraft["permissionMode"] }))
+            }
           >
             <option value="">{DEFAULT_LABEL}</option>
-            {EFFORT_OPTIONS.map((level) => (
-              <option key={level} value={level}>
-                {EFFORT_LABEL[level]}
+            {options.map(({ mode, disabled }) => (
+              <option key={mode} value={mode} disabled={disabled}>
+                {PERMISSION_MODE_LABEL[mode]}
               </option>
             ))}
-          </select>
-        )}
-      </Row>
-      <Row label="권한 모드" error={permissionError}>
-        {(id, describedBy) => (
-          <>
-            <select
-              id={id}
-              className={SELECT}
-              value={draft.permissionMode}
-              aria-invalid={permissionError !== undefined}
-              aria-describedby={
-                [describedBy, blocked && ceiling ? `${ids}-ceiling` : undefined].filter(Boolean).join(" ") ||
-                undefined
-              }
-              disabled={pending || ceilingPending}
-              onChange={(e) =>
-                setDraft((d) => ({ ...d, permissionMode: e.target.value as DefaultsDraft["permissionMode"] }))
-              }
-            >
-              <option value="">{DEFAULT_LABEL}</option>
-              {options.map(({ mode, disabled }) => (
-                <option key={mode} value={mode} disabled={disabled}>
-                  {PERMISSION_MODE_LABEL[mode]}
-                </option>
-              ))}
-            </select>
-            {blocked && ceiling && <ReasonHint id={`${ids}-ceiling`} text={ABOVE_CEILING(ceiling)} />}
-          </>
-        )}
+          </NativeSelect>
+        </>
       </Row>
       {serverError !== undefined && server === undefined && formError(serverError) !== undefined && (
-        <Alert variant="destructive">
-          <AlertDescription>{formError(serverError)}</AlertDescription>
+        <Alert color="danger" live="assertive">
+          {formError(serverError)}
         </Alert>
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>
+        <Button color="neutral" buttonStyle="plain" disabled={pending} onClick={onCancel}>
           취소
         </Button>
         <Button type="submit" disabled={pending}>

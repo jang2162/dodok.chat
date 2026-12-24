@@ -200,6 +200,6 @@ it("resize while menu open", async () => {
   // 넓은 화면의 「에이전트 초대」는 참여자 팝오버 맨 아래(UI 시안 03)
   await user.click(within(header).getByRole("button", { name: "참여자 0명" }));
   const participants = await screen.findByRole("dialog", { name: "참여자 0" });
-  expect(participants).toHaveAttribute("data-slot", "popover-content");
+  expect(participants).toHaveAttribute("role", "dialog");
   expect(within(participants).getByRole("button", { name: "에이전트 초대" })).toBeInTheDocument();
 });

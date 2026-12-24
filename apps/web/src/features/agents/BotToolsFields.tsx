@@ -1,3 +1,5 @@
+import { Checkbox, NativeSelect, TextInput, Textarea } from "@develma/ui";
+import { Field } from "@/ui/field";
 import {
   appMcpBlockText,
   appMcpCeilingOf,
@@ -14,10 +16,6 @@ import {
   type RunnerSummary,
 } from "@dodok/shared";
 import { useId, useState } from "react";
-import { Checkbox } from "@/ui/checkbox";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
-import { Textarea } from "@/ui/textarea";
 
 // 봇의 「도구」(러너 봇 2부 스펙 T1·T3·T4·T7·T15) — `.mcp.json` 붙여넣기(통째로든 mcpServers 값만이든), 서버마다 「쓸 수 있음 / 이 러너가
 // 막음 — 사유」(러너 hello 의 appMcp 천장 + shared appMcpVerdict — 러너가 런 때 하는 판정과 같다), 서버마다 「묻지 않음」, 내장 도구
@@ -149,29 +147,22 @@ export function BotToolsFields({
           {RUNNER_BOT_MCP_UPDATE_MESSAGE}
         </p>
       )}
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${ids}-mcp`}>MCP 서버(.mcp.json)</Label>
+      <Field
+        label="MCP 서버(.mcp.json)"
+        isDisabled={disabled}
+        errorMessage={problem}
+        isInvalid={problem !== undefined}
+        description={<>.mcp.json 을 통째로 붙여 넣어도 됩니다. {BOT_TOOLS_SECRET_HINT}</>}
+      >
         <Textarea
-          id={`${ids}-mcp`}
           value={text}
           rows={6}
           spellCheck={false}
-          // field-sizing: fixed — 내용 크기 맞춤이면 긴 JSON 한 줄의 폭이 대화상자 폭을 밀어낸다(390px 에서 실측)
-          className="field-sizing-fixed min-w-0 font-mono text-xs"
+          className="min-w-0"
           placeholder={'{ "mcpServers": { "github": { "type": "http", "url": "https://…" } } }'}
-          aria-describedby={`${ids}-mcp-hint${problem ? ` ${ids}-mcp-error` : ""}`}
-          aria-invalid={problem !== undefined}
           onChange={(e) => edit(e.target.value)}
         />
-        <p id={`${ids}-mcp-hint`} className="text-xs text-ui-muted">
-          .mcp.json 을 통째로 붙여 넣어도 됩니다. {BOT_TOOLS_SECRET_HINT}
-        </p>
-        {problem && (
-          <p id={`${ids}-mcp-error`} role="alert" className="text-xs text-ui-danger-text">
-            {problem}
-          </p>
-        )}
-      </div>
+      </Field>
       {names.length > 0 && (
         <ul className="flex flex-col gap-2" aria-label="MCP 서버">
           {names.map((name) => {
@@ -204,12 +195,13 @@ export function BotToolsFields({
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Label htmlFor={`${ids}-auto-${name}`} className="text-xs font-normal">
+                  <span aria-hidden className="text-xs">
                     묻지 않음
-                  </Label>
-                  <select
-                    id={`${ids}-auto-${name}`}
-                    className="h-8 rounded-ui border bg-ui-bg px-2 text-xs"
+                  </span>
+                  <NativeSelect
+                    size="sm"
+                    aria-label="묻지 않음"
+                    disabled={disabled}
                     value={mode}
                     onChange={(e) => setAuto(name, e.target.value as AutoMode)}
                   >
@@ -218,11 +210,11 @@ export function BotToolsFields({
                         {AUTO_LABEL[m]}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   {mode === "tools" && (
-                    <Input
+                    <TextInput
                       aria-label={`${name} 묻지 않을 도구(쉼표로)`}
-                      className="h-8 min-w-0 flex-1 text-xs"
+                      className="min-w-0 flex-1"
                       value={toolText[name] ?? ""}
                       placeholder="search_issues, get_issue"
                       onChange={(e) => {
@@ -237,28 +229,24 @@ export function BotToolsFields({
           })}
         </ul>
       )}
-      <div className="flex items-start gap-2">
+      <div className="flex flex-col gap-0.5">
         <Checkbox
-          id={`${ids}-runner-control`}
-          checked={value.builtinTools.includes("runnerControl")}
-          disabled={disabled || (noRunnerControl && !value.builtinTools.includes("runnerControl"))}
+          isSelected={value.builtinTools.includes("runnerControl")}
+          isDisabled={disabled || (noRunnerControl && !value.builtinTools.includes("runnerControl"))}
           aria-describedby={`${ids}-runner-control-hint`}
-          onCheckedChange={(on) =>
+          onChange={(on) =>
             onChange({
               ...value,
               builtinTools:
                 on === true ? ["runnerControl"] : value.builtinTools.filter((t) => t !== "runnerControl"),
             })
           }
-        />
-        <div className="flex flex-col gap-0.5">
-          <Label htmlFor={`${ids}-runner-control`} className="font-normal">
-            {RUNNER_CONTROL_LABEL}
-          </Label>
-          <p id={`${ids}-runner-control-hint`} className="text-xs text-ui-muted">
-            {noRunnerControl ? RUNNER_BOT_MCP_UPDATE_MESSAGE : RUNNER_CONTROL_HINT}
-          </p>
-        </div>
+        >
+          {RUNNER_CONTROL_LABEL}
+        </Checkbox>
+        <p id={`${ids}-runner-control-hint`} className="pl-6 text-xs text-ui-muted">
+          {noRunnerControl ? RUNNER_BOT_MCP_UPDATE_MESSAGE : RUNNER_CONTROL_HINT}
+        </p>
       </div>
     </fieldset>
   );

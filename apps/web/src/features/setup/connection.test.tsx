@@ -469,7 +469,7 @@ describe("브리지 토큰", () => {
     renderConnection();
     const br = await region("브리지 토큰");
     await userEvent.click(await within(br).findByRole("button", { name: "모두 지우기" }));
-    const dialog = await screen.findByRole("dialog");
+    const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
     expect(server.count("POST", `${TOKENS_PATH}/hide-inactive`)).toBe(0);
     await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
@@ -549,7 +549,7 @@ describe("브리지 토큰", () => {
       const br = await region("브리지 토큰");
       const row = await within(br).findByRole("listitem", { name: "토큰-1" });
       await userEvent.click(within(row).getByRole("button", { name: "토큰-1 폐기" }));
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole("alertdialog");
       expect(dialog).not.toHaveTextContent("에이전트가 멈춥니다");
       await userEvent.click(within(dialog).getByRole("button", { name: "폐기" }));
       await waitFor(() => expect(row).toHaveTextContent("폐기됨"));
@@ -565,7 +565,7 @@ describe("브리지 토큰", () => {
       const br = await region("브리지 토큰");
       const row = await within(br).findByRole("listitem", { name: "토큰-1" });
       await userEvent.click(within(row).getByRole("button", { name: "토큰-1 폐기" }));
-      const confirm = within(await screen.findByRole("dialog")).getByRole("button", { name: "폐기" });
+      const confirm = within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" });
       act(() => {
         confirm.click();
         confirm.click();
@@ -583,7 +583,7 @@ describe("브리지 토큰", () => {
       const br = await region("브리지 토큰");
       const row = await within(br).findByRole("listitem", { name: "토큰-1" });
       await userEvent.click(within(row).getByRole("button", { name: "토큰-1 폐기" }));
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole("alertdialog");
       expect(dialog).toHaveTextContent("에이전트가 멈춥니다");
       await userEvent.click(within(dialog).getByRole("button", { name: "폐기" }));
       await waitFor(() => expect(server.count("DELETE", `${TOKENS_PATH}/${tokenId(1)}`)).toBe(1));
@@ -600,21 +600,25 @@ describe("브리지 토큰", () => {
       const url = `${TOKENS_PATH}/${tokenId(1)}`;
 
       await userEvent.click(within(row).getByRole("button", { name: "토큰-1 폐기" }));
-      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "폐기" }));
-      const second = await screen.findByRole("dialog");
+      await userEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
+      );
+      const second = await screen.findByRole("alertdialog");
       await waitFor(() => expect(second).toHaveTextContent("활성 토큰이 하나도 남지 않습니다"));
       expect(server.count("DELETE", url)).toBe(0);
       await userEvent.click(within(second).getByRole("button", { name: "취소" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
       expect(server.count("DELETE", url)).toBe(0);
 
       await userEvent.click(within(row).getByRole("button", { name: "토큰-1 폐기" }));
-      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "폐기" }));
-      await waitFor(() =>
-        expect(screen.getByRole("dialog")).toHaveTextContent("활성 토큰이 하나도 남지 않습니다"),
+      await userEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
       );
-      const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: "그래도 폐기" });
-      await waitFor(() => expect(confirm).toBeEnabled(), { timeout: 2000 });
+      await waitFor(() =>
+        expect(screen.getByRole("alertdialog")).toHaveTextContent("활성 토큰이 하나도 남지 않습니다"),
+      );
+      const confirm = within(screen.getByRole("alertdialog")).getByRole("button", { name: "그래도 폐기" });
+      await waitFor(() => expect(confirm).not.toHaveAttribute("aria-disabled"), { timeout: 2000 });
       await userEvent.click(confirm);
       await waitFor(() => expect(server.count("DELETE", url)).toBe(1));
     });
@@ -630,42 +634,38 @@ describe("브리지 토큰", () => {
         const br = await region("브리지 토큰");
         const row = await within(br).findByRole("listitem", { name: "토큰-1" });
         await userEvent.click(within(row).getByRole("button", { name: "토큰-1 폐기" }));
-        const dialog = await screen.findByRole("dialog");
-        return { server, dialog, first: within(dialog).getByRole("button", { name: "폐기" }) };
+        const dialog = await screen.findByRole("alertdialog");
+        return { server, first: within(dialog).getByRole("button", { name: "폐기" }) };
       }
 
-      it("두 번째 단계 — 확인 버튼은 새 요소로 취소의 반대편에, 잠깐 잠겨 있고, 초점은 취소", async () => {
-        const { server, dialog, first } = await openFirst();
+      // 두 번째 단계는 새 창이다 — 화면 읽기가 새 물음을 처음부터 읽는다
+      const secondStep = () => screen.findByRole("alertdialog", { name: "활성 토큰이 하나도 남지 않습니다" });
+
+      it("두 번째 단계 — 확인 버튼은 새 요소로, 잠깐 잠겨 있고, 초점은 취소", async () => {
+        const { server, first } = await openFirst();
         const footer = first.parentElement;
         expect([...(footer?.children ?? [])].map((b) => b.textContent)).toEqual(["취소", "폐기"]);
         await userEvent.click(first);
-        await waitFor(() => expect(dialog).toHaveTextContent("활성 토큰이 하나도 남지 않습니다"));
+        const dialog = await secondStep();
         const confirm = within(dialog).getByRole("button", { name: "그래도 폐기" });
         expect(confirm).not.toBe(first);
-        expect([...(confirm.parentElement?.children ?? [])].map((b) => b.textContent)).toEqual([
-          "그래도 폐기",
-          "취소",
-        ]);
-        expect(confirm).toBeDisabled();
+        expect(confirm).toHaveAttribute("aria-disabled", "true");
         await waitFor(() => expect(within(dialog).getByRole("button", { name: "취소" })).toHaveFocus());
-        // 새 제목을 알린다 — 열린 대화상자의 제목이 바뀌는 것만으로는 다시 읽히지 않는다
-        expect(dialog.querySelector('[aria-live="assertive"]')).toHaveTextContent(
-          "활성 토큰이 하나도 남지 않습니다",
-        );
-        await waitFor(() => expect(confirm).toBeEnabled(), { timeout: 2000 });
+        await waitFor(() => expect(confirm).not.toHaveAttribute("aria-disabled"), { timeout: 2000 });
         expect(server.count("DELETE", url)).toBe(0);
       });
 
       it("「폐기」 더블클릭은 DELETE 를 보내지 않는다", async () => {
-        const { server, dialog, first } = await openFirst();
+        const { server, first } = await openFirst();
         await userEvent.dblClick(first);
-        await waitFor(() => expect(dialog).toHaveTextContent("활성 토큰이 하나도 남지 않습니다"));
+        const dialog = await secondStep();
         expect(server.count("DELETE", url)).toBe(0);
       });
 
       it("잠긴 동안 「그래도 폐기」를 눌러도 보내지 않는다", async () => {
-        const { server, dialog, first } = await openFirst();
+        const { server, first } = await openFirst();
         await userEvent.click(first);
+        const dialog = await secondStep();
         await userEvent.click(await within(dialog).findByRole("button", { name: "그래도 폐기" }));
         expect(server.count("DELETE", url)).toBe(0);
       });
@@ -700,13 +700,17 @@ describe("브리지 토큰", () => {
 
       // 바로 아래(3)는 폐기된 줄이라 건너뛴다
       await userEvent.click(revokeOf(2));
-      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "폐기" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await userEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
       await waitFor(() => expect(revokeOf(4)).toHaveFocus());
 
       await userEvent.click(revokeOf(4));
-      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "폐기" }));
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+      await userEvent.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
       await waitFor(() => expect(within(br).getByRole("button", { name: "새 토큰 발급" })).toHaveFocus());
     });
   });

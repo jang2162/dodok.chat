@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { getThread, getTimeline } from "@/realtime/timelineCache";
 import { useBundleExpansion } from "./bundleExpansion";
 import { type Bundle, bundlePath, laneKey, laneOfMessage } from "./bundles";

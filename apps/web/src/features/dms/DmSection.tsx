@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import type { DmSummary } from "@dodok/shared";
 import { useRouterState } from "@tanstack/react-router";
 import { DmAgentAvatar, DirectRow, DmRowLink } from "@/features/directs/DirectRow";
@@ -13,7 +14,6 @@ import { sectionedIds } from "@/features/sidebar/layout";
 import { ItemsContext, useBaseZone } from "@/features/grouping/dnd";
 import { SidebarRow } from "@/features/sidebar/MoveToSectionMenu";
 import { useSidebarLayout } from "@/features/sidebar/queries";
-import { Button } from "@/ui/button";
 import { useDms } from "./queries";
 
 export { DmAgentAvatar };
@@ -79,8 +79,9 @@ export function DmSection({ onNavigate }: { onNavigate?: () => void }) {
         <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-ui-muted">
           <span>DM 목록을 불러오지 못했습니다</span>
           <Button
-            variant="ghost"
-            size="xs"
+            size="sm"
+            color="neutral"
+            buttonStyle="plain"
             disabled={failed.some((q) => q.isFetching)}
             onClick={() => {
               for (const q of failed) void q.refetch();

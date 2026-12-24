@@ -1,7 +1,7 @@
+import { Button, IconButton } from "@develma/ui";
 import { EyeOffIcon } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
-import { Button } from "@/ui/button";
 
 // 「목록에서 지우기」(비활성 항목 숨김 스펙 4.4) — 비활성 줄마다 아이콘 단추, 묶음 머리에 「모두 지우기」. 한 건은 확인 없이(채널만 예외 —
 // 부르는 쪽이 `confirm` 을 준다), 모두 지우기는 늘 확인. 기록은 서버에 남는다
@@ -29,21 +29,18 @@ export function HideButton({
   const own = useRef<HTMLButtonElement | null>(null);
   return (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        title="목록에서 지우기"
-        aria-label={`${name} 목록에서 지우기`}
+      <IconButton
+        label={`${name} 목록에서 지우기`}
+        tooltip="목록에서 지우기"
+        size="sm"
+        icon={<EyeOffIcon aria-hidden />}
         disabled={pending}
         ref={(el) => {
           own.current = el;
           buttonRef?.(el);
         }}
         onClick={() => (confirm ? setOpen(true) : onHide())}
-      >
-        <EyeOffIcon aria-hidden />
-      </Button>
+      />
       {confirm && (
         <ConfirmDialog
           open={open}
@@ -85,10 +82,9 @@ export function HideAllButton({
   return (
     <>
       <Button
-        type="button"
-        variant="ghost"
         size="sm"
-        className="text-ui-muted"
+        color="neutral"
+        buttonStyle="plain"
         ref={ref}
         disabled={pending}
         onClick={() => setOpen(true)}

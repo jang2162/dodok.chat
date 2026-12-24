@@ -1,11 +1,11 @@
+import { Button } from "@develma/ui";
 import type { Agent, ChannelMember, Person } from "@dodok/shared";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { formError } from "@/api/formErrors";
 import { usePeople, useRole } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
 import { josa } from "@/lib/josa";
-import { Button } from "@/ui/button";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { AgentMemberRow } from "./AgentMemberRow";
 import type { AutoRespondStep } from "./autoRespond";
@@ -99,7 +99,7 @@ export function MembersSection({
         loadError ? (
           <div className="flex items-center gap-3 text-sm text-ui-muted">
             멤버 목록을 불러오지 못했습니다
-            <Button variant="outline" size="sm" onClick={onRetry}>
+            <Button size="sm" color="neutral" onClick={onRetry}>
               다시 시도
             </Button>
           </div>
@@ -135,7 +135,7 @@ export function MembersSection({
                 <div className="flex items-center gap-3 text-sm text-ui-muted">
                   에이전트 목록을 불러오지 못했습니다
                   {onRetryAgents && (
-                    <Button variant="outline" size="sm" onClick={onRetryAgents}>
+                    <Button size="sm" color="neutral" onClick={onRetryAgents}>
                       다시 시도
                     </Button>
                   )}
@@ -206,9 +206,10 @@ function PersonMemberRow({
       {person && <span className="truncate text-ui-muted">@{person.handle}</span>}
       {canRemove && (
         <Button
+          size="sm"
+          color="neutral"
+          buttonStyle="plain"
           ref={removeRef}
-          variant="ghost"
-          size="xs"
           className="ml-auto"
           aria-label={`${label} 빼기`}
           onClick={() => setRemoving(true)}

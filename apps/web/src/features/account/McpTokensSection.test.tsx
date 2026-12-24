@@ -7,8 +7,8 @@ import type { MeResponse } from "@/api/queries";
 
 // 토스트 호출을 모두 적는다 — 원문이 토스트로 새지 않는지 본다(renderRoute 는 Toaster 를 그리지 않아 DOM 으로는 못 본다)
 const toasted = vi.hoisted(() => [] as unknown[][]);
-vi.mock("sonner", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("sonner")>();
+vi.mock("@/ui/toast", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/ui/toast")>();
   const record =
     <A extends unknown[], R>(fn: (...args: A) => R) =>
     (...args: A): R => {
@@ -205,7 +205,9 @@ describe("MCP 토큰", () => {
 
     // 하나를 폐기하면 다시 열린다
     await userEvent.click(within(section).getByRole("button", { name: "토큰 3 폐기" }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "폐기" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
+    );
     await waitFor(() => expect(within(section).queryByRole("listitem", { name: "토큰 3" })).toBeNull());
     expect(within(section).getByRole("button", { name: "새 토큰 발급" })).toBeEnabled();
     expect(within(section).queryByText(/10개까지 발급할 수 있습니다/)).toBeNull();
@@ -231,13 +233,13 @@ describe("MCP 토큰", () => {
     renderRoute("/settings/account");
     const section = await openSection();
     await userEvent.click(await within(section).findByRole("button", { name: "토큰 1 폐기" }));
-    let confirm = await screen.findByRole("dialog");
+    let confirm = await screen.findByRole("alertdialog");
     expect(confirm).toHaveTextContent("「토큰 1」 토큰을 폐기할까요?");
     await userEvent.click(within(confirm).getByRole("button", { name: "취소" }));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
 
     await userEvent.click(within(section).getByRole("button", { name: "토큰 1 폐기" }));
-    confirm = await screen.findByRole("dialog");
+    confirm = await screen.findByRole("alertdialog");
     await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
     await waitFor(() => expect(within(section).queryByRole("listitem", { name: "토큰 1" })).toBeNull());
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual([
@@ -251,7 +253,9 @@ describe("MCP 토큰", () => {
     renderRoute("/settings/account");
     const section = await openSection();
     await userEvent.click(await within(section).findByRole("button", { name: "토큰 1 폐기" }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "폐기" }));
+    await userEvent.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
+    );
     expect(await within(section).findByText("발급한 토큰이 없습니다.")).toBeInTheDocument();
     await waitFor(() => expect(within(section).getByRole("button", { name: "새 토큰 발급" })).toHaveFocus());
   });

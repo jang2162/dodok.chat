@@ -1,11 +1,12 @@
+import { Alert, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import type { Channel } from "@dodok/shared";
 import { useId, useState } from "react";
 import { formError, validationField } from "@/api/formErrors";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { usePatchChannel } from "./mutations";
 import { useRegisterDraft } from "./draft";
-import { DIRTY_FIELD, Saved, Section } from "./Section";
+import { DirtyLabel, Saved, Section } from "./Section";
 
 /** shared Channel 과 같은 한계 — 서버 VALIDATION(영문 message)보다 먼저 막는다 */
 const NAME_MAX = 80;
@@ -23,7 +24,6 @@ export function BasicSection({ channel }: { channel: Channel }) {
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState<{ message: string; field?: "name" | "topic" }>();
   const [saved, setSaved] = useState(false);
-  const id = useId();
   const server = { name: channel.name, topic: channel.topic ?? "" };
   const value = draft ?? server;
   const nameMissing = value.name.trim() === "";
@@ -60,44 +60,35 @@ export function BasicSection({ channel }: { channel: Channel }) {
   return (
     <Section title="기본">
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-name`}>이름</Label>
-          <Input
-            id={`${id}-name`}
+        <Field
+          label={<DirtyLabel dirty={dirty.name}>이름</DirtyLabel>}
+          isInvalid={nameMissing || error?.field === "name"}
+          errorMessage={nameMissing ? "이름은 비울 수 없습니다" : error?.message}
+        >
+          <TextInput
             value={value.name}
             maxLength={NAME_MAX}
             data-dirty={dirty.name || undefined}
-            aria-invalid={nameMissing || error?.field === "name" || undefined}
-            aria-describedby={
-              nameMissing ? `${id}-name-error` : error?.field === "name" ? `${id}-error` : undefined
-            }
-            className={DIRTY_FIELD}
             onChange={(e) => edit({ name: e.target.value })}
           />
-          {nameMissing && (
-            <p id={`${id}-name-error`} className="text-xs text-ui-danger-text">
-              이름은 비울 수 없습니다
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-topic`}>주제</Label>
-          <Input
-            id={`${id}-topic`}
+        </Field>
+        <Field
+          label={<DirtyLabel dirty={dirty.topic}>주제</DirtyLabel>}
+          isInvalid={error?.field === "topic"}
+          errorMessage={error?.message}
+        >
+          <TextInput
             value={value.topic}
             maxLength={TOPIC_MAX}
             placeholder="없음"
             data-dirty={dirty.topic || undefined}
-            aria-invalid={error?.field === "topic" || undefined}
-            aria-describedby={error?.field === "topic" ? `${id}-error` : undefined}
-            className={DIRTY_FIELD}
             onChange={(e) => edit({ topic: e.target.value })}
           />
-        </div>
-        {error && (
-          <p id={`${id}-error`} role="alert" className="text-sm text-ui-danger-text">
+        </Field>
+        {error && error.field === undefined && (
+          <Alert color="danger" live="assertive">
             {error.message}
-          </p>
+          </Alert>
         )}
         {saved && <Saved />}
       </div>

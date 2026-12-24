@@ -2,7 +2,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterContextProvider, createMemoryHistory } from "@tanstack/react-router";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { App } from "@/app/App";
@@ -149,7 +149,7 @@ it("세션이 이미 끊겨 로그아웃이 401 이어도 로그인 화면으로
 });
 
 it("로그아웃이 실패해도(500) 토스트 없이 로그인 화면으로 간다", async () => {
-  const toastError = vi.spyOn(toast, "error").mockImplementation(() => 0);
+  const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
   const { history, logout } = await loggedInAt("/settings/connection", () =>
     json(500, { code: "INTERNAL", message: "서버 내부 오류" }),
   );

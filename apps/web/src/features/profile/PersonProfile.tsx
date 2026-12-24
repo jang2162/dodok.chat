@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { MemberRow } from "@dodok/shared";
@@ -10,7 +11,6 @@ import { isDeactivated } from "@/features/members/deactivated";
 import { PRESENCE_LABEL, SELF_INVISIBLE_LABEL, WithPresence } from "@/features/presence/PresenceDot";
 import { useDot } from "@/features/presence/store";
 import { IdentityAvatar } from "@/ui/identity-avatar";
-import { Button } from "@/ui/button";
 import { untilLabel } from "./format";
 import { requestMention } from "./openProfile";
 import { Field, NotFound } from "./ProfileParts";
@@ -91,8 +91,8 @@ export function PersonProfile({ userId }: { userId: string }) {
       <div className="flex flex-wrap gap-2">
         {!deactivated && (
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             onClick={() => requestMention({ kind: "u", id: person.id, handle: person.handle })}
           >
             멘션
@@ -100,17 +100,17 @@ export function PersonProfile({ userId }: { userId: string }) {
         )}
         {canMessagePerson(person, me?.user.id) && (
           <Button
-            variant="outline"
             size="sm"
-            aria-disabled={dm.pending || undefined}
-            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            color="neutral"
             onClick={() => dm.open(person.id)}
+            disabled={dm.pending}
+            disabledMode="aria"
           >
             메시지 보내기
           </Button>
         )}
         {mine && (
-          <Button variant="outline" size="sm" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
+          <Button size="sm" color="neutral" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
             상태 바꾸기
           </Button>
         )}

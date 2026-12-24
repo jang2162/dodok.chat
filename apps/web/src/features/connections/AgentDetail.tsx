@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { type Agent, roleAtLeast } from "@dodok/shared";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { LaptopIcon, ServerIcon } from "lucide-react";
@@ -24,7 +25,6 @@ import { ProgramBadge } from "@/features/runners/ProgramBadge";
 import { PROGRAM_META } from "@/features/runners/programMeta";
 import { useRunnerProjects } from "@/features/runners/queries";
 import { LOCKED_NOTICE } from "@/features/settings/Section";
-import { Button } from "@/ui/button";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { useConnections } from "./context";
 import { DetailCard } from "./DetailCard";
@@ -280,8 +280,8 @@ function ArchivedBody({
           <p className="text-xs text-ui-muted">{NO_PROJECT_RESTORE}</p>
         ) : (
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             aria-label={`${handle} 되살리기`}
             disabled={isPending}
             onClick={() => restore(agent.id, onRestored)}

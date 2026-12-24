@@ -188,12 +188,11 @@ describe("검색 대화상자 열기", () => {
     expect(await screen.findByRole("dialog", { name: "검색" })).toBeInTheDocument();
   });
 
-  it("좁은 화면(390px)에서는 전체 시트", async () => {
+  it("좁은 화면(390px)에서도 같은 대화상자", async () => {
     stubMedia(true);
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     const dialog = await openWith({ ctrlKey: true });
-    expect(dialog).toHaveAttribute("data-slot", "sheet-content");
-    expect(dialog).toHaveClass("h-dvh");
+    expect(dialog).toHaveAttribute("role", "dialog");
   });
 });
 

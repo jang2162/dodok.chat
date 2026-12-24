@@ -1,7 +1,8 @@
+import { Badge } from "@develma/ui";
 import { CheckIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/ui/badge";
+
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import type { MentionCandidate } from "./mentions";
 
@@ -67,11 +68,7 @@ export function MentionCandidateRow({
           {c.gateway}
         </span>
       )}
-      {c.kind === "agent" && (
-        <Badge variant="outline" className="shrink-0 px-1.5 py-0 text-[10px]">
-          AI
-        </Badge>
-      )}
+      {c.kind === "agent" && <Badge>AI</Badge>}
       {c.invited && <span className="shrink-0 text-xs whitespace-nowrap text-ui-muted">초대됨</span>}
       {locked && <span className="shrink-0 text-xs whitespace-nowrap text-ui-muted">이미 넣음</span>}
       {!c.enabled && <span className="shrink-0 text-xs whitespace-nowrap">꺼짐</span>}

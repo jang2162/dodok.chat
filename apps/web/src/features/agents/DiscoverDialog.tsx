@@ -1,14 +1,11 @@
+import { Alert, Button, Checkbox } from "@develma/ui";
 import { DownloadIcon } from "lucide-react";
 import type { Agent } from "@dodok/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { qk } from "@/api/queries";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/ui/dialog";
-import { Label } from "@/ui/label";
+
 import { handleFrom } from "./handleFrom";
 import {
   AgentFields,
@@ -21,6 +18,7 @@ import {
 import { formError } from "@/api/formErrors";
 import { isArchived } from "./archived";
 import { type DiscoveredAgent, useCreateAgent, useDiscover, useRestoreAgent } from "./mutations";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
  * 목록을 못 받았을 때의 문구 — 서버 문구는 보이지 않는다. OpenClaw(스펙 6.1): 503 은 Gateway 끊김, 403 은 agents.list 권한 없음.
@@ -99,7 +97,13 @@ export function DiscoverDialog({
     body = (
       <div className="flex flex-col gap-4">
         {manualForm}
-        <Button variant="ghost" size="sm" className="self-start" onClick={() => setManual(false)}>
+        <Button
+          size="sm"
+          color="neutral"
+          buttonStyle="plain"
+          className="self-start"
+          onClick={() => setManual(false)}
+        >
           목록으로
         </Button>
       </div>
@@ -128,11 +132,11 @@ export function DiscoverDialog({
   } else if (discover.isError) {
     body = (
       <div className="flex flex-col gap-4">
-        <Alert variant="destructive">
-          <AlertDescription>{discoverErrorText(discover.error)}</AlertDescription>
+        <Alert color="danger" live="assertive">
+          {discoverErrorText(discover.error)}
         </Alert>
         <div className="flex items-center justify-end gap-3">
-          <Button variant="outline" size="sm" onClick={() => void discover.refetch()}>
+          <Button size="sm" color="neutral" onClick={() => void discover.refetch()}>
             다시 시도
           </Button>
         </div>
@@ -142,29 +146,33 @@ export function DiscoverDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogTrigger asChild>
-        {compact ? (
-          <Button type="button" variant="ghost" size="sm" disabled={disabled} aria-label="에이전트 가져오기">
-            <DownloadIcon />
-            가져오기
-          </Button>
-        ) : (
-          <Button disabled={disabled}>에이전트 가져오기</Button>
-        )}
-      </DialogTrigger>
+    <>
       {/* 등록 중엔 기본 닫기(X)를 잠근다 — Esc·바깥 클릭은 onOpenChange 가 무시 */}
-      <DialogContent
-        aria-describedby={undefined}
-        closeDisabled={busy}
-        className="max-h-[85svh] overflow-y-auto"
+      <AppDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        trigger={
+          compact ? (
+            <Button
+              size="sm"
+              color="neutral"
+              buttonStyle="plain"
+              disabled={disabled}
+              aria-label="에이전트 가져오기"
+            >
+              <DownloadIcon />
+              가져오기
+            </Button>
+          ) : (
+            <Button disabled={disabled}>에이전트 가져오기</Button>
+          )
+        }
+        title="에이전트 가져오기"
+        busy={busy}
       >
-        <DialogHeader>
-          <DialogTitle>에이전트 가져오기</DialogTitle>
-        </DialogHeader>
         {body}
-      </DialogContent>
-    </Dialog>
+      </AppDialog>
+    </>
   );
 }
 
@@ -285,19 +293,17 @@ function DiscoverList({
                   />
                 );
               const draft = drafts[c.providerAgentId];
-              const checkboxId = `${baseId}-${i}`;
               return (
                 <li key={c.providerAgentId} className="rounded-ui border bg-ui-card p-3">
                   <div className="flex items-center gap-3">
                     <Checkbox
-                      id={checkboxId}
-                      checked={draft !== undefined}
-                      onCheckedChange={(checked) => choose(c, checked === true)}
-                      disabled={busy}
-                    />
-                    <Label htmlFor={checkboxId} className="min-w-0 flex-1 truncate">
+                      className="min-w-0 flex-1"
+                      isSelected={draft !== undefined}
+                      onChange={(checked) => choose(c, checked === true)}
+                      isDisabled={busy}
+                    >
                       {label}
-                    </Label>
+                    </Checkbox>
                     {label !== c.providerAgentId && (
                       <code className="truncate font-mono text-xs text-ui-muted">{c.providerAgentId}</code>
                     )}
@@ -322,8 +328,8 @@ function DiscoverList({
           </ul>
         </div>
       )}
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onManual} disabled={busy}>
+      <DialogActions>
+        <Button color="neutral" buttonStyle="plain" onClick={onManual} disabled={busy}>
           직접 입력
         </Button>
         {registrable.length > 0 && (
@@ -331,7 +337,7 @@ function DiscoverList({
             {busy ? "등록 중…" : chosen.length > 0 ? `${chosen.length}개 등록` : "등록"}
           </Button>
         )}
-      </DialogFooter>
+      </DialogActions>
     </form>
   );
 }
@@ -359,9 +365,8 @@ function ArchivedCandidate({
         <code className="truncate font-mono text-xs text-ui-muted">{providerAgentId}</code>
       )}
       <Button
-        type="button"
-        variant="outline"
         size="sm"
+        color="neutral"
         aria-label={`${label} 삭제됨 — 되살리기`}
         disabled={disabled || isPending}
         onClick={() => restore(archivedId)}

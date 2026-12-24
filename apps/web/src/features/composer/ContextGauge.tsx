@@ -1,6 +1,7 @@
+import { Tooltip } from "@develma/ui";
 import type { RunnerContextBreakdown } from "@dodok/shared";
 import { cn } from "@/lib/utils";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/ui/tooltip";
+import { Button as AriaButton } from "react-aria-components";
 
 /** 창 밖(불러올 때만 창에 드는) 줄의 머리 — deferred 도구 스키마 */
 export const DEFERRED_HEADING = "불러올 때만";
@@ -76,63 +77,58 @@ export function ContextGauge({
   const share = (tokens: number) => `${((tokens / (context?.maxTokens ?? 1)) * 100).toFixed(1)}%`;
 
   return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-xs outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
-            aria-label={`컨텍스트 ${shown}`}
-          >
-            <GaugeRing percent={percent} />
-            {label && (
-              <>
-                <span className="text-ui-muted">컨텍스트</span>{" "}
-              </>
+    <Tooltip
+      delay={0}
+      closeDelay={0}
+      className="max-w-none min-w-52"
+      content={
+        context === null ? (
+          <p>컨텍스트 {shown}</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            <p className="font-medium tabular-nums">
+              {formatTokens(context.totalTokens)} / {formatTokens(context.maxTokens)}
+            </p>
+            {context.percentage > 100 && <p className="text-ui-danger-text">{OVER_WINDOW}</p>}
+            {inWindow.length > 0 && (
+              <ul className="flex flex-col">
+                {inWindow.map((c, i) => (
+                  <li key={`${c.kind}:${i}`} className="flex justify-between gap-4 tabular-nums">
+                    <span>{c.name}</span>
+                    <span>{share(c.tokens)}</span>
+                  </li>
+                ))}
+              </ul>
             )}
-            <span className="tabular-nums">{shown}</span>
-          </button>
-        </TooltipTrigger>
-        <TooltipContent
-          side="top"
-          align="end"
-          className="min-w-52 border bg-ui-popover px-3 py-2 text-ui-fg shadow-md [&>span>svg]:hidden!"
-        >
-          {context === null ? (
-            <p>컨텍스트 {shown}</p>
-          ) : (
-            <div className="flex flex-col gap-1">
-              <p className="font-medium tabular-nums">
-                {formatTokens(context.totalTokens)} / {formatTokens(context.maxTokens)}
-              </p>
-              {context.percentage > 100 && <p className="text-ui-danger-text">{OVER_WINDOW}</p>}
-              {inWindow.length > 0 && (
-                <ul className="flex flex-col">
-                  {inWindow.map((c, i) => (
+            {deferred.length > 0 && (
+              <>
+                <p className="mt-1 border-t pt-1 text-ui-muted">{DEFERRED_HEADING}</p>
+                <ul className="flex flex-col" aria-label={DEFERRED_HEADING}>
+                  {deferred.map((c, i) => (
                     <li key={`${c.kind}:${i}`} className="flex justify-between gap-4 tabular-nums">
                       <span>{c.name}</span>
-                      <span>{share(c.tokens)}</span>
+                      <span>{formatTokens(c.tokens)}</span>
                     </li>
                   ))}
                 </ul>
-              )}
-              {deferred.length > 0 && (
-                <>
-                  <p className="mt-1 border-t pt-1 text-ui-muted">{DEFERRED_HEADING}</p>
-                  <ul className="flex flex-col" aria-label={DEFERRED_HEADING}>
-                    {deferred.map((c, i) => (
-                      <li key={`${c.kind}:${i}`} className="flex justify-between gap-4 tabular-nums">
-                        <span>{c.name}</span>
-                        <span>{formatTokens(c.tokens)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
-          )}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+              </>
+            )}
+          </div>
+        )
+      }
+    >
+      <AriaButton
+        className="inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-xs outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
+        aria-label={`컨텍스트 ${shown}`}
+      >
+        <GaugeRing percent={percent} />
+        {label && (
+          <>
+            <span className="text-ui-muted">컨텍스트</span>{" "}
+          </>
+        )}
+        <span className="tabular-nums">{shown}</span>
+      </AriaButton>
+    </Tooltip>
   );
 }

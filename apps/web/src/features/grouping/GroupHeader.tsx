@@ -1,20 +1,14 @@
+import { Button, IconButton, MenuSeparator, TextInput } from "@develma/ui";
+import { Field } from "@/ui/field";
 import { SIDEBAR_LIMITS } from "@dodok/shared";
 import { ChevronDownIcon, ChevronRightIcon, MoreHorizontalIcon } from "lucide-react";
 import { type FormEvent, useEffect, useId, useState } from "react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+import { AppMenu, AppMenuItem } from "@/ui/app-menu";
+
 import type { useSectionDnd } from "./dnd";
 import type { Group } from "./groups";
+import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
  * 묶음 머리(사이드바 개인 섹션·세션 그룹) — 이름(누르면 접기·펴기), 접혔을 때 안 읽은 것이 있으면 점, 「⋯」(이름 바꾸기·위로·아래로·
@@ -86,37 +80,33 @@ export function GroupHeader({
           </>
         )}
       </button>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`${group.name} ${noun} 메뉴`}
+      <AppMenu
+        trigger={
+          <IconButton
+            label={`${group.name} ${noun} 메뉴`}
+            size="sm"
+            icon={<MoreHorizontalIcon />}
             className={cn(
-              "text-ui-muted opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100",
+              "text-ui-muted opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100",
               roomy && "pointer-coarse:size-11",
             )}
-          >
-            <MoreHorizontalIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="end"
-          className={cn(roomy && "pointer-coarse:**:[[role=menuitem]]:min-h-11")}
-        >
-          <DropdownMenuItem onSelect={() => setRenaming(true)}>이름 바꾸기</DropdownMenuItem>
-          <DropdownMenuItem disabled={index === 0} onSelect={() => onMove(index - 1)}>
-            위로
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={index === count - 1} onSelect={() => onMove(index + 1)}>
-            아래로
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => onRemove()}>
-            지우기
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          />
+        }
+
+        className={cn(roomy && "pointer-coarse:**:[[role=menuitem]]:min-h-11")}
+      >
+        <AppMenuItem onSelect={() => setRenaming(true)}>이름 바꾸기</AppMenuItem>
+        <AppMenuItem isDisabled={index === 0} onSelect={() => onMove(index - 1)}>
+          위로
+        </AppMenuItem>
+        <AppMenuItem isDisabled={index === count - 1} onSelect={() => onMove(index + 1)}>
+          아래로
+        </AppMenuItem>
+        <MenuSeparator />
+        <AppMenuItem color="danger" onSelect={() => onRemove()}>
+          지우기
+        </AppMenuItem>
+      </AppMenu>
       <GroupNameDialog
         open={renaming}
         onOpenChange={setRenaming}
@@ -159,29 +149,22 @@ export function GroupNameDialog({
     onOpenChange(false);
   }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent aria-describedby={undefined}>
-        <form onSubmit={submit} className="grid gap-4">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-2">
-            <Label htmlFor={nameId}>이름</Label>
-            <Input
-              id={nameId}
-              value={name}
-              maxLength={SIDEBAR_LIMITS.nameMax}
-              autoComplete="off"
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
-          <DialogFooter>
-            <Button type="submit" disabled={!trimmed}>
-              {submitLabel}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <AppDialog open={open} onOpenChange={onOpenChange} title={title}>
+      <form onSubmit={submit} className="grid gap-4">
+        <Field label="이름">
+          <TextInput
+            value={name}
+            maxLength={SIDEBAR_LIMITS.nameMax}
+            autoComplete="off"
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        <DialogActions>
+          <Button type="submit" disabled={!trimmed}>
+            {submitLabel}
+          </Button>
+        </DialogActions>
+      </form>
+    </AppDialog>
   );
 }

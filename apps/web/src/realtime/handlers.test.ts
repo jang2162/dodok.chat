@@ -12,7 +12,7 @@ import {
   type SubsessionState,
 } from "@dodok/shared";
 import { type QueryClient, QueryObserver } from "@tanstack/react-query";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type AdapterStatusResponse, qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -52,7 +52,7 @@ import { createSubscriptions } from "./subscriptions";
 import { getChannelSeq, getThread, getTimeline, setChannelSeq, updateTimeline } from "./timelineCache";
 import { typingActors, useTypingStore } from "./typing";
 
-vi.mock("sonner", () => ({ toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+vi.mock("@/ui/toast", () => ({ toast: { info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 const ok = <T>(data: T): Result<T> => ({ ok: true, data });
 const seqs = (qc: QueryClient, channelId = CH) =>

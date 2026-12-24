@@ -1,7 +1,7 @@
 import { type Message, type MessageReaction, REACTION_EMOJIS, type ReactionEmoji } from "@dodok/shared";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { useMe } from "@/api/queries";
 import { refreshArchivedChannel } from "@/features/channels/archived";
 import { DM_READ_ONLY_TEXT, dmReadOnlyReasonOf, invalidateDms } from "@/features/dms/queries";

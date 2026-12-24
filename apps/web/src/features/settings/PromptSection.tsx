@@ -1,12 +1,13 @@
+import { Textarea } from "@develma/ui";
 import type { Channel } from "@dodok/shared";
 import { useId, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { useCanManage } from "@/api/queries";
 import { cn } from "@/lib/utils";
-import { Textarea } from "@/ui/textarea";
+
 import { usePatchChannel } from "./mutations";
 import { useRegisterDraft } from "./draft";
-import { DIRTY_FIELD, Saved, Section } from "./Section";
+import { Saved, Section } from "./Section";
 
 export const PROMPT_MAX = 20_000;
 
@@ -61,12 +62,10 @@ export function PromptSection({ channel }: { channel: Channel }) {
           rows={8}
           placeholder="없음"
           data-dirty={dirty || undefined}
-          // 저장 중 잠금은 `disabled` 가 아니라 `readOnly` + `aria-disabled` — `disabled` 가 되면 브라우저가 초점을 버려
-          // 이 칸에 있던 사람이 자리를 잃는다(보관 채널 반응 칩·자동화 「지금 실행」과 같은 꼴). 권한 잠금은 그대로 `disabled`
           disabled={locked}
-          readOnly={save.isPending}
+          // ui 0.9.0 의 입력은 `readOnly` 를 버리고 소문자만 읽는다
+          readonly={save.isPending}
           aria-disabled={save.isPending || undefined}
-          className={cn("aria-disabled:cursor-not-allowed aria-disabled:opacity-50", DIRTY_FIELD)}
           onChange={(e) => {
             if (save.isPending) return;
             setDraft(e.target.value);
@@ -74,7 +73,8 @@ export function PromptSection({ channel }: { channel: Channel }) {
             setSaved(false);
           }}
         />
-        <p id={`${id}-count`} className="text-xs text-ui-muted">
+        <p id={`${id}-count`} className="flex items-center gap-1.5 text-xs text-ui-muted">
+          {dirty && <span aria-hidden="true" className="size-1.5 rounded-full bg-ui-accent" />}
           {(PROMPT_MAX - value.length).toLocaleString("ko-KR")}자 남음
         </p>
         {error && (

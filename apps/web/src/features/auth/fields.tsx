@@ -1,34 +1,25 @@
+import { PasswordInput, TextInput, type TextInputProps } from "@develma/ui";
+import { Field } from "@/ui/field";
 import { Password } from "@dodok/shared";
-import { type ComponentProps, useId } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
-import { FieldError } from "@/ui/field-error";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
 
 /**
- * 로그인 전 폼(로그인·가입·재설정)과 「내 계정」의 칸 하나 — 라벨·입력·오류. 오류는 입력의 설명(aria-describedby)이고
- * 오류 자리는 늘 두는 라이브 영역이다(FieldError). 안내(`hint`)는 오류가 없을 때의 설명이다
+ * 로그인 전 폼(로그인·가입·재설정)과 「내 계정」의 칸 하나 — 라벨·입력·오류·안내(`hint`). 이름과 설명은 ui 의 `Field` 가 잇는다
  */
 export function AuthField({
   label,
   error,
   hint,
-  ref,
+  type,
   ...input
-}: { label: string; error?: string; hint?: string } & Omit<ComponentProps<"input">, "id">) {
-  const id = useId();
-  const describedBy = error !== undefined ? `${id}-error` : hint !== undefined ? `${id}-hint` : undefined;
+}: { label: string; error?: string; hint?: string; type?: "email" | "password" | "text" } & Omit<
+  TextInputProps,
+  "id" | "type"
+>) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} ref={ref} aria-invalid={error !== undefined} aria-describedby={describedBy} {...input} />
-      {hint !== undefined && error === undefined && (
-        <p id={`${id}-hint`} className="text-xs text-ui-muted">
-          {hint}
-        </p>
-      )}
-      <FieldError id={`${id}-error`}>{error}</FieldError>
-    </div>
+    <Field label={label} errorMessage={error} isInvalid={error !== undefined} description={hint}>
+      {type === "password" ? <PasswordInput {...input} /> : <TextInput type={type} {...input} />}
+    </Field>
   );
 }
 

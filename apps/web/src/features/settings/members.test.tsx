@@ -1,7 +1,7 @@
 import type { Person } from "@dodok/shared";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { toast } from "sonner";
+import { toast } from "@/ui/toast";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { createQueryClient } from "@/app/queryClient";
@@ -271,7 +271,7 @@ describe("멤버 칸 — 사람·에이전트 두 묶음", () => {
     expect(within(await agentList()).getByText("@dev")).toBeInTheDocument();
 
     await userEvent.click(within(people).getByRole("button", { name: "@mia 빼기" }));
-    const dialog = await screen.findByRole("dialog", { name: "사람 빼기" });
+    const dialog = await screen.findByRole("alertdialog", { name: "사람 빼기" });
     expect(dialog).toHaveTextContent("@mia 를 이 채널에서 뺍니다");
     await userEvent.click(within(dialog).getByRole("button", { name: "빼기" }));
     await waitFor(() => expect(within(people).queryByText("@mia")).not.toBeInTheDocument());
@@ -307,19 +307,25 @@ describe("추가·제거", () => {
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await agentList();
     await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    let dialog = await screen.findByRole("dialog", { name: "에이전트 제거" });
+    let dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+      ).not.toBeInTheDocument(),
+    );
     expect(server.writes()).toEqual([]);
 
     await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    dialog = await screen.findByRole("dialog", { name: "에이전트 제거" });
+    dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
     expect(dialog).toHaveTextContent("@dev 를 이 채널에서 뺍니다");
     await userEvent.click(within(dialog).getByRole("button", { name: "제거" }));
     await waitFor(() => expect(within(list).queryByText("@dev")).not.toBeInTheDocument());
     expect(server.writes()).toEqual([{ method: "DELETE", url: memberUrl(DEV), body: undefined }]);
     expect(within(list).getByText("@fin")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -334,17 +340,21 @@ describe("제거 실패·초점·목록 상태", () => {
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await agentList();
     await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    const dialog = await screen.findByRole("dialog", { name: "에이전트 제거" });
+    const dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
     await userEvent.click(within(dialog).getByRole("button", { name: "제거" }));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("지우지 못했다"));
     expect(toastError).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("dialog", { name: "에이전트 제거" })).toBe(dialog);
+    expect(screen.getByRole("alertdialog", { name: "에이전트 제거" })).toBe(dialog);
     expect(within(list).getByText("@dev")).toBeInTheDocument();
 
     fail = false;
     await userEvent.click(within(dialog).getByRole("button", { name: "제거" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+      ).not.toBeInTheDocument(),
+    );
     expect(server.writes()).toHaveLength(2);
   });
 
@@ -356,12 +366,12 @@ describe("제거 실패·초점·목록 상태", () => {
     const removeButton = within(list).getByRole("button", { name: "@dev 제거" });
 
     await userEvent.click(removeButton);
-    let dialog = await screen.findByRole("dialog", { name: "에이전트 제거" });
+    let dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(removeButton).toHaveFocus());
 
     await userEvent.click(removeButton);
-    dialog = await screen.findByRole("dialog", { name: "에이전트 제거" });
+    dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
     await userEvent.click(within(dialog).getByRole("button", { name: "제거" }));
     await waitFor(() => expect(within(section).getByRole("button", { name: "초대" })).toHaveFocus());
   });

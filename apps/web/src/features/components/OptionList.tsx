@@ -1,9 +1,8 @@
+import { Checkbox, CheckboxGroup, Radio, RadioGroup } from "@develma/ui";
+import { Field } from "@/ui/field";
 import type { SelectOption } from "@dodok/shared";
 import { type ReactElement, useId } from "react";
 import { cn } from "@/lib/utils";
-import { Checkbox } from "@/ui/checkbox";
-import { Label } from "@/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/ui/radio-group";
 
 /** 옵션이 이보다 많으면 스크롤 상자에 담는다(스펙 5.3) */
 const SCROLL_AFTER = 6;
@@ -14,7 +13,7 @@ export function withinBounds(count: number, min: number, max: number): boolean {
 }
 
 type Props = {
-  /** fieldset 의 legend. 비면 legend 없이 그린다(셀렉트에 placeholder 가 없을 때) */
+  /** 무리의 이름. 비면 이름 줄 없이 그린다(셀렉트에 placeholder 가 없을 때) */
   name: string;
   options: SelectOption[];
   /** false → 라디오(하나), true → 체크박스(여럿) */
@@ -23,15 +22,18 @@ type Props = {
   onChange(next: string[]): void;
   /** 목록 전체를 잠근다 — 부르는 쪽의 itemState */
   disabled?: boolean;
-  /** 무리(fieldset)를 설명하는 요소 id — 비활성 사유·필드 오류 */
+  /** 무리를 설명하는 요소 id — 비활성 사유 */
   describedBy?: string;
+  /** 목록 아래 오류 문구 */
+  error?: string | undefined;
+  required?: boolean;
   /** 다중에서 고를 수 있는 최대 개수 — 다다르면 안 고른 항목을 잠그고 까닭을 보인다. 없으면 제한 없음, 단일에서는 무시 */
   max?: number;
 };
 
 /**
  * 옵션 목록 한 렌더러(스펙 결정 7) — 셀렉트 블록과 모달의 select·radio 필드가 함께 쓴다.
- * 단일은 라디오, 다중은 체크박스. 무리의 이름은 fieldset + legend 로 말한다(스펙 5.7)
+ * 단일은 라디오, 다중은 체크박스. 무리의 이름은 `Field` 의 라벨이 말한다(스펙 5.7)
  */
 export function OptionList({
   name,
@@ -41,6 +43,8 @@ export function OptionList({
   onChange,
   disabled = false,
   describedBy,
+  error,
+  required = false,
   max,
 }: Props): ReactElement {
   const base = useId();
@@ -53,91 +57,83 @@ export function OptionList({
   const full = capped && value.length >= max;
   const maxId = `${base}-max`;
 
-  const text = (o: SelectOption, i: number) => ({
-    id: `${base}-${i}`,
-    descId: o.description ? `${base}-${i}-desc` : undefined,
-  });
-
+  const group = {
+    className: listClass,
+    isDisabled: disabled,
+    ...(describedBy ? { "aria-describedby": describedBy } : {}),
+  };
   return (
-    <fieldset data-slot="option-list" className="min-w-0" disabled={disabled} aria-describedby={describedBy}>
-      {name && <legend className="mb-2 text-sm leading-none font-medium">{name}</legend>}
-      {capped && (
-        <p id={maxId} className="mb-2 text-xs text-ui-muted">
-          {`최대 ${max}개까지 고를 수 있습니다`}
-        </p>
-      )}
-      {multi ? (
-        <div className={listClass}>
-          {options.map((o, i) => {
-            const { id, descId } = text(o, i);
-            const checked = value.includes(o.value);
-            // 고른 항목은 끌 수 있어야 한다 — 잠그는 것은 안 고른 항목뿐
-            const locked = full && !checked;
-            const described = [descId, locked ? maxId : undefined].filter(Boolean).join(" ");
-            return (
-              <OptionRow key={o.value} option={o} id={id} descId={descId} disabled={disabled || locked}>
-                <Checkbox
-                  id={id}
-                  className="mt-px"
-                  checked={checked}
-                  disabled={disabled || locked}
-                  aria-describedby={described || undefined}
-                  onCheckedChange={(next) =>
-                    onChange(next === true ? [...value, o.value] : value.filter((v) => v !== o.value))
-                  }
-                />
-              </OptionRow>
-            );
-          })}
-        </div>
-      ) : (
-        <RadioGroup
-          className={listClass}
-          value={value[0] ?? ""}
-          onValueChange={(next) => onChange([next])}
-          disabled={disabled}
-        >
-          {options.map((o, i) => {
-            const { id, descId } = text(o, i);
-            return (
-              <OptionRow key={o.value} option={o} id={id} descId={descId} disabled={disabled}>
-                <RadioGroupItem id={id} className="mt-px" value={o.value} aria-describedby={descId} />
-              </OptionRow>
-            );
-          })}
-        </RadioGroup>
-      )}
-    </fieldset>
+    <div data-slot="option-list" className="min-w-0">
+      <Field
+        label={name || undefined}
+        errorMessage={error}
+        isInvalid={error !== undefined}
+        isRequired={required}
+      >
+        {capped && (
+          <p id={maxId} className="text-xs text-ui-muted">
+            {`최대 ${max}개까지 고를 수 있습니다`}
+          </p>
+        )}
+        {multi ? (
+          <CheckboxGroup {...group} value={[...value]} onChange={onChange}>
+            {options.map((o, i) => {
+              const descId = o.description ? `${base}-${i}-desc` : undefined;
+              // 고른 항목은 끌 수 있어야 한다 — 잠그는 것은 안 고른 항목뿐
+              const locked = full && !value.includes(o.value);
+              const described = [descId, locked ? maxId : undefined].filter(Boolean).join(" ");
+              return (
+                <OptionRow key={o.value} description={o.description} descId={descId}>
+                  <Checkbox
+                    value={o.value}
+                    isDisabled={disabled || locked}
+                    aria-describedby={described || undefined}
+                  >
+                    {labelOf(o)}
+                  </Checkbox>
+                </OptionRow>
+              );
+            })}
+          </CheckboxGroup>
+        ) : (
+          <RadioGroup {...group} value={value[0] ?? ""} onChange={(next) => onChange([next])}>
+            {options.map((o, i) => {
+              const descId = o.description ? `${base}-${i}-desc` : undefined;
+              return (
+                <OptionRow key={o.value} description={o.description} descId={descId}>
+                  <Radio value={o.value} aria-describedby={descId}>
+                    {labelOf(o)}
+                  </Radio>
+                </OptionRow>
+              );
+            })}
+          </RadioGroup>
+        )}
+      </Field>
+    </div>
   );
 }
 
-/** 컨트롤 하나 + 라벨(이모지는 앞) + 설명. value 는 화면에 내지 않는다 */
+/** 이모지는 라벨 앞. value 는 화면에 내지 않는다 */
+const labelOf = (o: SelectOption) => (o.emoji ? `${o.emoji} ${o.label}` : o.label);
+
+/** 항목 하나와 그 아래 설명 — 설명은 이름에 섞이지 않게 항목 밖에 둔다 */
 function OptionRow({
-  option,
-  id,
+  description,
   descId,
-  disabled,
   children,
 }: {
-  option: SelectOption;
-  id: string;
+  description: string | undefined;
   descId: string | undefined;
-  disabled: boolean;
   children: ReactElement;
 }) {
+  if (!description) return children;
   return (
-    <div className="group flex items-start gap-2" data-disabled={disabled ? "true" : undefined}>
+    <div className="grid gap-0.5">
       {children}
-      <div className="grid gap-1">
-        <Label htmlFor={id} className="font-normal">
-          {option.emoji ? `${option.emoji} ${option.label}` : option.label}
-        </Label>
-        {option.description && (
-          <span id={descId} className="text-xs text-ui-muted group-data-[disabled=true]:opacity-50">
-            {option.description}
-          </span>
-        )}
-      </div>
+      <span id={descId} className="pl-6 text-xs text-ui-muted">
+        {description}
+      </span>
     </div>
   );
 }

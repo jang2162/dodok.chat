@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import type { BackgroundTask } from "@dodok/shared";
 import { SquareIcon } from "lucide-react";
 import { type ReactNode, type Ref, useState } from "react";
@@ -5,7 +6,6 @@ import { useNowTick } from "@/hooks/useNowTick";
 import { cn } from "@/lib/utils";
 import { emitAck, useWireStatus, WireAckError } from "@/realtime/wire";
 import { useWire } from "@/realtime/WireProvider";
-import { Button } from "@/ui/button";
 import { useBackgroundTaskStore } from "./useBackgroundTasks";
 
 // 문구(백그라운드 작업 스펙 5.7·D6·D7 원문)
@@ -258,12 +258,12 @@ export function StopTaskButton({
         </span>
       )}
       <Button
-        variant="outline"
-        size="xs"
-        disabled={!socket || !connected}
-        aria-disabled={stopping || undefined}
+        size="sm"
+        color="neutral"
+        disabled={!socket || !connected || stopping}
         aria-label={stopping ? `${label} 종료 중` : `${label} 종료`}
         onClick={stop}
+        disabledMode="aria"
       >
         <SquareIcon aria-hidden />
         {stopping ? "종료 중…" : "종료"}

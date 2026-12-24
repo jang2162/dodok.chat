@@ -1,3 +1,4 @@
+import { IconButton } from "@develma/ui";
 import { displayAttachmentName } from "@dodok/shared";
 import { FileIcon, XIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
@@ -7,7 +8,6 @@ import type { ComposerAttachment } from "@/features/attachments/useComposerAttac
 import { localSource } from "@/features/attachments/viewer/source";
 import { useFileViewer } from "@/features/attachments/viewer/useFileViewer";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 
 /** 칩의 앞면 — 그림과 이름 */
 const FACE = "col-span-2 col-start-1 row-span-2 row-start-1 grid grid-cols-subgrid grid-rows-subgrid";
@@ -149,19 +149,16 @@ export function PendingAttachments({
                 <ChipStatus item={item} name={name} />
               </div>
             </div>
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost"
-              aria-label={`${name} 빼기`}
+            <IconButton
+              label={`${name} 빼기`}
+              size="sm"
+              icon={<XIcon />}
               ref={(el) => {
                 if (el) buttons.current.set(item.key, el);
                 else buttons.current.delete(item.key);
               }}
               onClick={() => removeAndMoveFocus(item.key)}
-            >
-              <XIcon />
-            </Button>
+            />
           </li>
         );
       })}

@@ -1,3 +1,4 @@
+import { Button, Cell, Column, NativeSelect, Row, Table, TableBody, TableHeader } from "@develma/ui";
 import type { Invite, MemberRow, TeamRole } from "@dodok/shared";
 import { ChevronRightIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
@@ -6,7 +7,6 @@ import { HideAllButton, HideButton, useHideFocus } from "@/features/hide/HideBut
 import { useHide } from "@/features/hide/useHide";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { isDeactivated } from "./deactivated";
 import { InviteDialog } from "./InviteDialog";
 import { MemberRowActions, canActOn } from "./MemberRowActions";
@@ -64,13 +64,18 @@ function MembersTable({
   useEffect(() => {
     if (deactivatedAt > 0) groupRef.current?.focus();
   }, [deactivatedAt]);
-  // 다시 활성화하면 그 줄이 묶음에서 빠진다 — 묶음이 남으면 묶음 단추로, 마지막 하나였으면(묶음도 사라진다) 표에 돌아온 그 줄로
+  // 다시 활성화하면 그 줄이 묶음에서 빠진다 — 묶음이 남으면 묶음 단추로, 마지막 하나였으면(묶음도 사라진다) 표에 돌아온 그 줄로.
+  // 표의 줄은 표가 한 번 더 그린 뒤에야 생기므로 그 줄이 스스로 초점을 받는다(`MemberRowActions` 의 `focused`)
   const [reactivatedId, setReactivatedId] = useState<string | null>(null);
-  const reactivatedRef = useRef<HTMLButtonElement>(null);
+  const lastBack =
+    reactivatedId !== null && members.data !== undefined && !members.data.some(isDeactivated)
+      ? reactivatedId
+      : null;
   useEffect(() => {
     const data = members.data ?? [];
     if (reactivatedId === null || !data.some((m) => m.id === reactivatedId && !isDeactivated(m))) return;
-    (data.some(isDeactivated) ? groupRef.current : reactivatedRef.current)?.focus();
+    if (!data.some(isDeactivated)) return;
+    groupRef.current?.focus();
     setReactivatedId(null);
   }, [reactivatedId, members.data]);
 
@@ -79,8 +84,8 @@ function MembersTable({
       <div className="flex flex-col items-start gap-3">
         <p className="text-sm text-ui-muted">멤버 목록을 불러오지 못했습니다</p>
         <Button
-          variant="outline"
           size="sm"
+          color="neutral"
           disabled={members.isFetching}
           onClick={() => void members.refetch()}
         >
@@ -97,36 +102,29 @@ function MembersTable({
   const deactivated = members.data.filter(isDeactivated);
   return (
     <>
-      {/* 좁은 화면에서는 표가 제 상자 안에서 가로로 스크롤한다 — 페이지가 넘치지 않게.
-          relative 가 없으면 「동작」 sr-only span(absolute)의 포함 블록이 이 상자 밖(초기 포함 블록)이 되어
-          표가 넓어진 만큼 문서 전체를 가로로 넓힌다(D1) */}
-      <div className="relative overflow-x-auto rounded-ui-lg border">
-        <table aria-label="멤버" className="w-full text-sm">
-          <thead className="bg-ui-sunken/50 text-left text-xs text-ui-muted">
-            <tr>
-              {["핸들", "이름", "이메일", "역할", "가입일"].map((h) => (
-                <th key={h} scope="col" className="px-3 py-2 font-medium whitespace-nowrap">
-                  {h}
-                </th>
-              ))}
-              <th scope="col" className="px-3 py-2 text-right font-medium">
-                <span className="sr-only">동작</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {active.map((m) => (
-              <MemberLine
-                key={m.id}
-                member={m}
-                viewerRole={viewerRole}
-                onDeactivated={() => setDeactivatedAt((n) => n + 1)}
-                {...(m.id === reactivatedId ? { focusRef: reactivatedRef } : {})}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Table aria-label="멤버" narrow="stack">
+        <TableHeader>
+          <Column isRowHeader>핸들</Column>
+          <Column>이름</Column>
+          <Column>이메일</Column>
+          <Column>역할</Column>
+          <Column>가입일</Column>
+          <Column align="end">
+            <span className="sr-only">동작</span>
+          </Column>
+        </TableHeader>
+        <TableBody>
+          {active.map((m) => (
+            <MemberLine
+              key={m.id}
+              member={m}
+              viewerRole={viewerRole}
+              onDeactivated={() => setDeactivatedAt((n) => n + 1)}
+              focused={m.id === lastBack}
+            />
+          ))}
+        </TableBody>
+      </Table>
       {deactivated.length > 0 && (
         <DeactivatedMembers
           members={deactivated}
@@ -143,41 +141,41 @@ function MembersTable({
 function MemberLine({
   member,
   viewerRole,
-  focusRef,
+  focused,
   onDeactivated,
 }: {
   member: MemberRow;
   viewerRole: "owner" | "admin";
-  focusRef?: RefObject<HTMLButtonElement | null>;
+  focused: boolean;
   onDeactivated: () => void;
 }) {
   const meId = useCachedMe()?.user.id;
   return (
-    <tr>
-      <td className="px-3 py-2 font-medium whitespace-nowrap">
+    <Row id={member.id}>
+      <Cell nowrap>
         @{member.handle}
         {member.id === meId && <span className="ml-1 text-xs font-normal text-ui-muted">(나)</span>}
-      </td>
-      <td className="px-3 py-2">{member.displayName}</td>
-      <td className="px-3 py-2 text-ui-muted">
+      </Cell>
+      <Cell>{member.displayName}</Cell>
+      <Cell>
         {/* 좁은 화면에서 글자 단위로 끊지 않고 말줄임 — 전체 값은 툴팁 */}
         <span className="block max-w-48 truncate sm:max-w-64" title={member.email ?? undefined}>
           {member.email ?? "—"}
         </span>
-      </td>
-      <td className="px-3 py-2 whitespace-nowrap">
+      </Cell>
+      <Cell nowrap>
         <RoleCell member={member} viewerRole={viewerRole} />
-      </td>
-      <td className="px-3 py-2 whitespace-nowrap text-ui-muted">{dateOf(member.createdAt)}</td>
-      <td className="px-3 py-2">
+      </Cell>
+      <Cell nowrap>{dateOf(member.createdAt)}</Cell>
+      <Cell label="" align="end">
         <MemberRowActions
           member={member}
           viewerRole={viewerRole}
           onDeactivated={onDeactivated}
-          {...(focusRef ? { focusRef } : {})}
+          focused={focused}
         />
-      </td>
-    </tr>
+      </Cell>
+    </Row>
   );
 }
 
@@ -218,10 +216,11 @@ function DeactivatedMembers({
     <section aria-label="비활성 멤버" className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <Button
-          ref={toggleRef}
-          variant="ghost"
           size="sm"
-          className="self-start text-ui-muted"
+          color="neutral"
+          buttonStyle="plain"
+          ref={toggleRef}
+          className="self-start"
           aria-expanded={open}
           aria-controls={listId}
           onClick={() => setOpen((v) => !v)}
@@ -285,8 +284,8 @@ function DeactivatedLine({
       </div>
       {canActOn(viewerRole, member.role) && (
         <Button
-          variant="outline"
           size="sm"
+          color="neutral"
           aria-label={`${handle} 다시 활성화`}
           disabled={reactivate.isPending}
           onClick={() => reactivate.setActive(member.id, true, () => onReactivated(member.id))}
@@ -314,7 +313,7 @@ function RoleCell({ member, viewerRole }: { member: MemberRow; viewerRole: "owne
   const handle = `@${member.handle}`;
   return (
     <>
-      <select
+      <NativeSelect
         ref={selectRef}
         aria-label={`${handle} 역할`}
         value={member.role}
@@ -324,11 +323,10 @@ function RoleCell({ member, viewerRole }: { member: MemberRow; viewerRole: "owne
           if (member.role === "admin" && role === "member") setConfirming(true);
           else change.mutate({ userId: member.id, role });
         }}
-        className="h-8 rounded-ui border border-ui-control bg-ui-bg px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
       >
         <option value="member">{ROLE_LABEL.member}</option>
         <option value="admin">{ROLE_LABEL.admin}</option>
-      </select>
+      </NativeSelect>
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
@@ -379,8 +377,9 @@ function PendingInvites({ viewerRole }: { viewerRole: "owner" | "admin" }) {
                 </span>
                 {(viewerRole === "owner" || role === "member") && (
                   <Button
-                    variant="ghost"
-                    size="xs"
+                    size="sm"
+                    color="neutral"
+                    buttonStyle="plain"
                     aria-label={`${invite.prefix} 초대 폐기`}
                     disabled={revoke.isPending && revoke.variables === invite.id}
                     onClick={() => revoke.mutate(invite.id)}

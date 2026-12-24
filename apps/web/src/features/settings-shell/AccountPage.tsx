@@ -1,3 +1,4 @@
+import { Alert, Button, Divider } from "@develma/ui";
 import { DisplayName } from "@dodok/shared";
 import { LogOutIcon } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -15,9 +16,6 @@ import {
   passwordProblem,
 } from "@/features/auth/fields";
 import { useLogout } from "@/features/auth/mutations";
-import { Alert, AlertDescription } from "@/ui/alert";
-import { Button } from "@/ui/button";
-import { Separator } from "@/ui/separator";
 
 /**
  * 설정 「내 계정」 탭(`/settings/account`, 팀 스펙 3.5·6장) — 프로필(사진·표시 이름·상태, 프로필 스펙 3.8), 비밀번호 바꾸기, MCP 토큰(제어 MCP 스펙 「웹」 장), 로그아웃. owner 는 비밀번호 칸 대신 안내만:
@@ -37,7 +35,7 @@ export function AccountPage() {
       {me && (
         <div className="flex max-w-md flex-col gap-6">
           <ProfileSection displayName={<DisplayNameForm current={me.user.displayName} />} />
-          <Separator />
+          <Divider />
           {me.role === "owner" ? (
             <section className="flex flex-col gap-2">
               <h2 className="text-sm font-medium">비밀번호</h2>
@@ -49,13 +47,13 @@ export function AccountPage() {
           ) : (
             <PasswordForm />
           )}
-          <Separator />
+          <Divider />
           <McpTokensSection />
-          <Separator />
+          <Divider />
           {/* /login 이동·상태 비우기는 훅이 한다 */}
           <Button
-            variant="outline"
             size="sm"
+            color="neutral"
             className="self-start"
             disabled={logout.isPending}
             onClick={() => logout.mutate()}
@@ -106,7 +104,7 @@ function DisplayNameForm({ current }: { current: string }) {
         <p role="status" className="text-sm text-ui-muted">
           {saved ? "저장했습니다" : ""}
         </p>
-        <Button type="submit" size="sm" disabled={!valid || !changed || update.isPending}>
+        <Button size="sm" type="submit" disabled={!valid || !changed || update.isPending}>
           {update.isPending ? "저장 중…" : "저장"}
         </Button>
       </div>
@@ -145,7 +143,7 @@ function PasswordForm() {
     ref: (el: HTMLInputElement | null) => {
       fieldRefs.current[field] = el;
     },
-    type: "password",
+    type: "password" as const,
     value: values[field],
     onChange: (e: { target: { value: string } }) => {
       setDone(false);
@@ -188,14 +186,14 @@ function PasswordForm() {
       <AuthField label="새 비밀번호" autoComplete="new-password" hint={PASSWORD_HINT} {...bind("next")} />
       <AuthField label="새 비밀번호 확인" autoComplete="new-password" {...bind("confirm")} />
       {serverError && serverError.field === undefined && (
-        <Alert variant="destructive">
-          <AlertDescription>{serverError.message}</AlertDescription>
+        <Alert color="danger" live="assertive">
+          {serverError.message}
         </Alert>
       )}
       <p role="status" className="text-sm text-ui-muted empty:-mt-3">
         {done ? "비밀번호를 바꿨습니다 — 다른 기기의 로그인은 끊겼습니다" : ""}
       </p>
-      <Button type="submit" size="sm" className="self-end" disabled={change.isPending}>
+      <Button size="sm" type="submit" className="self-end" disabled={change.isPending}>
         {change.isPending ? "바꾸는 중…" : "비밀번호 바꾸기"}
       </Button>
     </form>

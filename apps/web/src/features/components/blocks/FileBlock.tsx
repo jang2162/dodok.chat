@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { type Attachment, type Block, displayAttachmentName } from "@dodok/shared";
 import { FileIcon } from "lucide-react";
 import { FileCard } from "@/features/attachments/FileCard";
@@ -6,7 +7,6 @@ import { resolveRef } from "@/features/attachments/resolve";
 import { attachmentHref } from "@/features/attachments/url";
 import { attachmentSource } from "@/features/attachments/viewer/source";
 import { useFileViewer } from "@/features/attachments/viewer/useFileViewer";
-import { Button } from "@/ui/button";
 import { ATTACHMENT_MISSING, LINK_BLOCKED, Unresolved } from "./artifact";
 
 type Props = { block: Extract<Block, { type: "file" }>; attachments: readonly Attachment[] };
@@ -49,10 +49,16 @@ export function FileBlock({ block, attachments }: Props) {
         </span>
       )}
       {r.kind === "https" ? (
-        <Button asChild variant="outline" size="sm" className="shrink-0">
-          <a href={r.url} target="_blank" rel="noopener noreferrer" aria-label={`${shown} 열기`}>
-            열기
-          </a>
+        <Button
+          size="sm"
+          color="neutral"
+          className="shrink-0"
+          href={r.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`${shown} 열기`}
+        >
+          열기
         </Button>
       ) : (
         <Unresolved

@@ -1,7 +1,7 @@
+import { Button } from "@develma/ui";
 import type { GatewaySetup } from "@dodok/shared";
 import { useEffect, useId, useRef } from "react";
 import { useAgents } from "@/api/queries";
-import { Button } from "@/ui/button";
 import { useDeleteGateway } from "./mutations";
 import { useBridgeTokens } from "./queries";
 import { Pending } from "./sections";
@@ -67,23 +67,10 @@ export function DeleteGatewayConfirm({
         <Pending what="토큰 목록" query={tokens} />
       )}
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="destructive"
-          disabled={!ready || remove.isPending}
-          onClick={confirm}
-        >
+        <Button size="sm" color="danger" disabled={!ready || remove.isPending} onClick={confirm}>
           {remove.isPending ? "삭제하는 중…" : "삭제"}
         </Button>
-        <Button
-          ref={cancelRef}
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={remove.isPending}
-          onClick={onCancel}
-        >
+        <Button size="sm" color="neutral" ref={cancelRef} disabled={remove.isPending} onClick={onCancel}>
           취소
         </Button>
       </div>

@@ -1,9 +1,9 @@
+import { Badge, Button } from "@develma/ui";
 import type { RunnerConnection, RunnerTokenRecord, SetupStatus } from "@dodok/shared";
 import { type RefObject, useRef, useState } from "react";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 import { StatusChip } from "@/features/connections/DetailCard";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
+
 import { useRevokeRunnerToken } from "./mutations";
 import { ReissueRunnerTokenDialog } from "./ReissueRunnerTokenDialog";
 import { when } from "./TokenList";
@@ -99,7 +99,7 @@ export function RunnerTokenList({
                   </span>
                   <span className="font-mono text-xs text-ui-muted">drn_{token.prefix}…</span>
                   {connectedIds.has(token.id) && <StatusChip tone="success" label="지금 접속 중" />}
-                  {revoked && <Badge variant="outline">폐기됨</Badge>}
+                  {revoked && <Badge>폐기됨</Badge>}
                 </div>
                 <p className="text-xs text-ui-muted">
                   만든 때 {when(token.createdAt)} · 마지막 사용{" "}
@@ -111,16 +111,15 @@ export function RunnerTokenList({
                 <div className="flex flex-wrap gap-1.5">
                   <ReissueRunnerTokenDialog token={token} connected={connectedIds.has(token.id)} />
                   <Button
-                    type="button"
                     size="sm"
-                    variant="outline"
+                    color="neutral"
                     aria-label={`${token.label} 폐기`}
                     disabled={revoke.isPending}
                     ref={(el) => {
                       if (el) revokeButtons.current.set(token.id, el);
                       else revokeButtons.current.delete(token.id);
                     }}
-                    onClick={(e) => start(token, e.currentTarget)}
+                    onClick={(e) => start(token, e.currentTarget as HTMLButtonElement)}
                   >
                     폐기
                   </Button>

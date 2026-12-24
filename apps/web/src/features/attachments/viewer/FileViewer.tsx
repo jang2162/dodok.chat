@@ -1,3 +1,4 @@
+import { Button, IconButton } from "@develma/ui";
 import { displayAttachmentName } from "@dodok/shared";
 import { DownloadIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import {
@@ -9,14 +10,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Button } from "@/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/dialog";
 import { returnFocus } from "../ImageViewer";
 import type { PdfDoc } from "./pdf";
 import type { PdfView } from "./PdfView";
 import { decodeText, NotText, TEXT_MAX_BYTES, type TextContent } from "./readText";
 import { FileMissing, type FileSource } from "./source";
 import type { PlainReason, TextView } from "./TextView";
+import { ViewerDialog } from "@/ui/viewer-dialog";
 
 /** 마우스 없는 기기와 좁은 화면에서는 누르는 자리 44px */
 const TOUCH_ICON = "max-md:size-11 [@media(hover:none)]:size-11";
@@ -47,26 +47,18 @@ function ViewerFrame({
 }): ReactElement {
   const name = displayAttachmentName(source.name);
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent
-        showCloseButton={false}
-        aria-describedby={undefined}
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          contentRef.current?.focus();
-        }}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          onClosed();
-        }}
-        className="flex h-[calc(100dvh-2rem)] flex-col gap-2 p-3 sm:max-w-[calc(100%-2rem)]"
-      >
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+    <ViewerDialog
+      name={name}
+      onClose={onClose}
+      onClosed={onClosed}
+      initialFocus={contentRef}
+      header={
+        <>
           <div className="flex min-w-0 flex-1 items-baseline gap-2">
-            <DialogTitle className="truncate text-base" title={name}>
+            <h2 className="truncate text-base font-semibold" title={name}>
               {/* 남이 지은 이름 — 방향 제어 문자가 옆의 쪽 번호 순서를 뒤집지 못하게 격리한다 */}
               <bdi>{name}</bdi>
-            </DialogTitle>
+            </h2>
             {position}
           </div>
           {/* 좁으면 조작은 다음 줄로 — 이름 자리를 남긴다 */}
@@ -76,33 +68,39 @@ function ViewerFrame({
             </div>
           )}
           {source.downloadHref && (
-            <Button asChild variant="ghost" size="sm" className={TOUCH_TEXT}>
-              <a href={source.downloadHref}>
-                <DownloadIcon aria-hidden />
-                <span className="max-sm:sr-only">내려받기</span>
-              </a>
+            <Button
+              size="sm"
+              color="neutral"
+              buttonStyle="plain"
+              className={TOUCH_TEXT}
+              href={source.downloadHref}
+            >
+              <DownloadIcon aria-hidden />
+              <span className="max-sm:sr-only">내려받기</span>
             </Button>
           )}
-          <DialogClose asChild>
-            <Button variant="ghost" size="icon-sm" tooltip="닫기" className={TOUCH_ICON}>
-              <XIcon aria-hidden />
-              <span className="sr-only">닫기</span>
-            </Button>
-          </DialogClose>
-        </div>
-        {notice && <p className="text-xs text-ui-muted">{notice}</p>}
-        {/* 초점을 받아야 화살표·PageDown 으로 스크롤한다. 쪽 크기가 바뀔 때의 자리는 PdfView 가 맞춘다(브라우저의 scroll anchoring 을 끈다) */}
-        <div
-          ref={contentRef}
-          role="region"
-          aria-label="파일 내용"
-          tabIndex={0}
-          className="min-h-0 flex-1 overflow-auto rounded-ui border outline-none [overflow-anchor:none] [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ui-focus"
-        >
-          {children}
-        </div>
-      </DialogContent>
-    </Dialog>
+          <IconButton
+            label="닫기"
+            size="sm"
+            icon={<XIcon aria-hidden />}
+            className={TOUCH_ICON}
+            onClick={onClose}
+          />
+        </>
+      }
+    >
+      {notice && <p className="text-xs text-ui-muted">{notice}</p>}
+      {/* 초점을 받아야 화살표·PageDown 으로 스크롤한다. 쪽 크기가 바뀔 때의 자리는 PdfView 가 맞춘다(브라우저의 scroll anchoring 을 끈다) */}
+      <div
+        ref={contentRef}
+        role="region"
+        aria-label="파일 내용"
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-auto rounded-ui border outline-none [overflow-anchor:none] [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ui-focus"
+      >
+        {children}
+      </div>
+    </ViewerDialog>
   );
 }
 
@@ -122,7 +120,7 @@ function ViewerProblem({ text, onRetry }: { text: string; onRetry?: () => void }
         {text}
       </p>
       {onRetry && (
-        <Button variant="outline" size="sm" className={TOUCH_TEXT} onClick={onRetry}>
+        <Button size="sm" color="neutral" className={TOUCH_TEXT} onClick={onRetry}>
           다시 시도
         </Button>
       )}
@@ -283,7 +281,13 @@ export function FileViewer({
             </ZoomButton>
           </>
         ) : source.kind === "markdown" && content?.rich && content.text && !plainWhy ? (
-          <Button variant="ghost" size="sm" className={TOUCH_TEXT} onClick={() => setRaw((v) => !v)}>
+          <Button
+            size="sm"
+            color="neutral"
+            buttonStyle="plain"
+            className={TOUCH_TEXT}
+            onClick={() => setRaw((v) => !v)}
+          >
             {raw ? "꾸며 보기" : "원문"}
           </Button>
         ) : undefined
@@ -321,15 +325,14 @@ function ZoomButton({
   children: ReactElement;
 }) {
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={label}
-      aria-disabled={end || undefined}
+    <IconButton
+      label={label}
+      size="sm"
+      icon={children}
       onClick={onClick}
-      className={`${TOUCH_ICON} aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent`}
-    >
-      {children}
-    </Button>
+      className={TOUCH_ICON}
+      disabled={end}
+      disabledMode="aria"
+    />
   );
 }

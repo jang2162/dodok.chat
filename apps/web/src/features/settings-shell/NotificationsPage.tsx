@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { DownloadIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useMe } from "@/api/queries";
@@ -16,7 +17,6 @@ import {
   pushPermission,
   pushStateOf,
 } from "@/pwa/push";
-import { Button } from "@/ui/button";
 
 /** 상태별 안내 한 줄(스펙 6장 표). 꺼짐은 버튼이 곧 안내다 */
 const MESSAGE = {
@@ -129,13 +129,13 @@ function BrowserNotifications() {
               </Button>
             )}
             {state === "on" && (
-              <Button variant="outline" disabled={busy !== undefined} onClick={() => void turnOff()}>
+              <Button color="neutral" disabled={busy !== undefined} onClick={() => void turnOff()}>
                 끄기
               </Button>
             )}
             {/* 푸시가 없는 브라우저 — 탭이 열려 있을 때의 승인 알림만(설계 5.4). 묻지 않았을 때만 */}
             {state === "unsupported" && tabPermission === "default" && (
-              <Button variant="outline" disabled={busy !== undefined} onClick={() => void allowTab()}>
+              <Button color="neutral" disabled={busy !== undefined} onClick={() => void allowTab()}>
                 탭이 열려 있을 때만 알림 켜기
               </Button>
             )}
@@ -149,7 +149,7 @@ function BrowserNotifications() {
           </p>
         )}
         {install.canInstall && (
-          <Button variant="outline" onClick={() => void install.install()}>
+          <Button color="neutral" onClick={() => void install.install()}>
             <DownloadIcon aria-hidden />앱 설치
           </Button>
         )}

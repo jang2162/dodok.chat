@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { Dialog, DialogContent, DialogTitle } from "@/ui/dialog";
+import { AppDialog } from "@/ui/app-dialog";
 import type { PdfDoc } from "./pdf";
 import { FileMissing, type FileSource } from "./source";
 import { useFileViewer } from "./useFileViewer";
@@ -363,12 +363,9 @@ describe("useFileViewer", () => {
       const [sources, setSources] = useState([A, B]);
       drop = () => setSources([A]);
       return (
-        <Dialog open>
-          <DialogContent aria-describedby={undefined}>
-            <DialogTitle>스레드</DialogTitle>
-            <Buttons sources={sources} onTriggerGone={gone} />
-          </DialogContent>
-        </Dialog>
+        <AppDialog open title="스레드">
+          <Buttons sources={sources} onTriggerGone={gone} />
+        </AppDialog>
       );
     }
     render(<Sheet />);

@@ -1,3 +1,4 @@
+import { Button } from "@develma/ui";
 import { COUNT_BADGE } from "@/ui/countBadge";
 import type { Channel } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
@@ -9,7 +10,6 @@ import { ItemsContext } from "@/features/grouping/dnd";
 import { SidebarRow } from "@/features/sidebar/MoveToSectionMenu";
 import { useSidebarLayout } from "@/features/sidebar/queries";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { isChannelArchived } from "./archived";
 
 /**
@@ -26,8 +26,9 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
       <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-ui-muted">
         <span>목록을 불러오지 못했습니다</span>
         <Button
-          variant="ghost"
-          size="xs"
+          size="sm"
+          color="neutral"
+          buttonStyle="plain"
           disabled={channels.isFetching}
           onClick={() => void channels.refetch()}
         >

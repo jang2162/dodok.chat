@@ -1,11 +1,10 @@
+import { Button, Checkbox, NativeSelect, TextInput, ToggleButton } from "@develma/ui";
+import { Field } from "@/ui/field";
 import { type MyStatus, StatusMessage, type StatusMode } from "@dodok/shared";
 import { type FormEvent, useId, useState } from "react";
 import { formError } from "@/api/formErrors";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+
 import { untilLabel } from "@/features/profile/format";
 import { type ExpiryChoice, expiryOf } from "./avatarImage";
 import { useUpdateMyStatus } from "./mutations";
@@ -32,11 +31,6 @@ const PRESETS = Object.keys(EXPIRY_LABEL) as Array<Exclude<Preset, "keep">>;
 const EMOJIS = ["💬", "📅", "🍱", "🚗", "🏠", "🤒", "🌴", "🎧"];
 const TEXT_MAX = 100;
 
-const SELECT = cn(
-  "h-9 rounded-ui border border-ui-control bg-transparent px-2 text-sm shadow-xs outline-none",
-  "focus-visible:border-ui-focus focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50",
-);
-
 function ExpiryField({
   label,
   preset,
@@ -55,36 +49,27 @@ function ExpiryField({
   keep?: string;
   disabled?: boolean;
 }) {
-  const id = useId();
   return (
-    <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <div className="flex flex-wrap gap-2">
-        <select
-          id={id}
-          className={SELECT}
-          value={preset}
-          disabled={disabled}
-          onChange={(e) => onPreset(e.target.value as Preset)}
-        >
+    <div className="flex flex-wrap items-end gap-2">
+      <Field label={label}>
+        <NativeSelect value={preset} disabled={disabled} onChange={(e) => onPreset(e.target.value as Preset)}>
           {keep && <option value="keep">그대로 · {untilLabel(keep)}</option>}
           {PRESETS.map((p) => (
             <option key={p} value={p}>
               {EXPIRY_LABEL[p]}
             </option>
           ))}
-        </select>
-        {preset === "custom" && (
-          <Input
-            type="datetime-local"
-            aria-label={`${label} 시각`}
-            className="w-auto"
-            value={custom}
-            disabled={disabled}
-            onChange={(e) => onCustom(e.target.value)}
-          />
-        )}
-      </div>
+        </NativeSelect>
+      </Field>
+      {preset === "custom" && (
+        <TextInput
+          type="datetime-local"
+          aria-label={`${label} 시각`}
+          value={custom}
+          disabled={disabled}
+          onChange={(e) => onCustom(e.target.value)}
+        />
+      )}
     </div>
   );
 }
@@ -101,7 +86,7 @@ const choiceOf = (preset: Preset, custom: string, keep?: string | null): ExpiryC
  */
 export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; onSaved?: () => void }) {
   const update = useUpdateMyStatus();
-  const ids = { mode: useId(), emoji: useId(), text: useId(), approvals: useId() };
+  const textId = useId();
   const initialMode = status?.mode ?? "auto";
   const keepMode = status?.modeUntil ?? undefined;
   const keepText = status?.message?.until ?? undefined;
@@ -162,11 +147,8 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-3" aria-label="상태 바꾸기">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={ids.mode}>상태</Label>
-        <select
-          id={ids.mode}
-          className={SELECT}
+      <Field label="상태">
+        <NativeSelect
           value={mode}
           onChange={(e) => {
             const next = e.target.value as StatusMode;
@@ -179,8 +161,8 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
               {MODE_LABEL[m]}
             </option>
           ))}
-        </select>
-      </div>
+        </NativeSelect>
+      </Field>
       {mode !== "auto" && (
         <ExpiryField
           label="상태 만료"
@@ -192,45 +174,36 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
         />
       )}
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={ids.text}>상태 메시지</Label>
-        <div className="flex gap-2">
-          <Input
-            id={ids.emoji}
-            aria-label="상태 이모지"
-            className="w-14 text-center"
-            value={emoji}
-            maxLength={16}
-            placeholder="🙂"
-            onChange={(e) => setEmoji(e.target.value)}
-          />
-          <Input
-            id={ids.text}
-            value={text}
-            placeholder="무엇을 하고 있나요?"
-            aria-invalid={tooLong || undefined}
-            aria-describedby={tooLong ? `${ids.text}-error` : undefined}
-            onChange={(e) => setText(e.target.value)}
-          />
+        <div className="flex items-start gap-2">
+          <Field label="이모지">
+            <TextInput
+              className="w-14 text-center"
+              value={emoji}
+              maxLength={16}
+              placeholder="🙂"
+              onChange={(e) => setEmoji(e.target.value)}
+            />
+          </Field>
+          <Field
+            label="상태 메시지"
+            className="min-w-0 flex-1"
+            errorMessage={`상태 메시지는 ${TEXT_MAX}자까지입니다`}
+            isInvalid={tooLong}
+          >
+            <TextInput
+              value={text}
+              placeholder="무엇을 하고 있나요?"
+              onChange={(e) => setText(e.target.value)}
+            />
+          </Field>
         </div>
         <div className="flex flex-wrap gap-1" role="group" aria-label="이모지 고르기">
           {EMOJIS.map((e) => (
-            <Button
-              key={e}
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-pressed={emoji === e}
-              onClick={() => setEmoji(e)}
-            >
+            <ToggleButton key={e} size="sm" isSelected={emoji === e} onChange={() => setEmoji(e)}>
               {e}
-            </Button>
+            </ToggleButton>
           ))}
         </div>
-        {tooLong && (
-          <p id={`${ids.text}-error`} className="text-sm text-ui-danger-text">
-            상태 메시지는 {TEXT_MAX}자까지입니다
-          </p>
-        )}
       </div>
       {trimmed !== "" && (
         <ExpiryField
@@ -242,21 +215,14 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
           {...(keepText ? { keep: keepText } : {})}
         />
       )}
-      <div className="flex items-center gap-2">
-        <Checkbox
-          id={ids.approvals}
-          checked={allowApprovals}
-          onCheckedChange={(v) => setAllowApprovals(v === true)}
-        />
-        <Label htmlFor={ids.approvals} className="font-normal">
-          도구 승인 요청은 계속 받기
-        </Label>
-      </div>
+      <Checkbox isSelected={allowApprovals} onChange={(v) => setAllowApprovals(v === true)}>
+        도구 승인 요청은 계속 받기
+      </Checkbox>
       <div className="flex items-center justify-end gap-3">
         <p role="status" className="text-sm text-ui-muted">
           {saved ? "상태를 저장했습니다" : ""}
         </p>
-        <Button type="submit" size="sm" disabled={!ready || update.isPending}>
+        <Button size="sm" type="submit" disabled={!ready || update.isPending}>
           {update.isPending ? "저장 중…" : "상태 저장"}
         </Button>
       </div>

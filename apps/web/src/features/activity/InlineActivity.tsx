@@ -1,8 +1,8 @@
+import { Button } from "@develma/ui";
 import { BrainIcon, ChevronRightIcon, LoaderIcon } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import {
   type ActivityRow,
   type ActivitySummary,
@@ -225,7 +225,7 @@ function InlineNotice({
     <div role="status" className="flex flex-wrap items-center gap-2 px-3 py-1 text-xs text-ui-muted">
       <span>{children}</span>
       {onRetry && (
-        <Button variant="outline" size="xs" disabled={retrying} onClick={onRetry}>
+        <Button size="sm" color="neutral" disabled={retrying} onClick={onRetry}>
           다시 시도
         </Button>
       )}
