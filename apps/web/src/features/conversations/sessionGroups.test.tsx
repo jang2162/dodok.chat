@@ -236,7 +236,7 @@ describe("세션 고정과 그룹 — 그리기", () => {
     expect(menuButton(2)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "그룹 만들기" })).toBeNull();
     await user.clear(screen.getByRole("searchbox"));
-    await user.click(screen.getByRole("button", { name: "닫힘" }));
+    await user.click(screen.getByRole("radio", { name: "닫힘" }));
     await waitFor(() => expect(all()).toEqual([4]));
     for (const name of ["고정", "문서", "나머지"]) expect(zone(name)).toBeNull();
     expect(screen.queryByRole("button", { name: "세션 4 메뉴" })).toBeNull();
@@ -719,7 +719,7 @@ describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () =>
     expect(linkTo(2)).not.toHaveAttribute("aria-roledescription");
     expect(linkTo(2)).not.toHaveAttribute("aria-describedby");
     await user.clear(screen.getByRole("searchbox"));
-    await user.click(screen.getByRole("button", { name: "닫힘" }));
+    await user.click(screen.getByRole("radio", { name: "닫힘" }));
     await waitFor(() => expect(all()).toEqual([7]));
     expect(linkTo(7)).not.toHaveAttribute("aria-roledescription");
   });
@@ -912,8 +912,8 @@ describe("세션 고정과 그룹 — 끌어다 놓기(키보드 센서)", () =>
     act(() => linkTo(5).focus());
     await user.keyboard("[Space]");
     await waitFor(() => expect(live()).toMatch(/들기/));
-    await user.click(screen.getByRole("button", { name: "닫힘" }));
-    await user.click(screen.getByRole("button", { name: "열림" }));
+    await user.click(screen.getByRole("radio", { name: "닫힘" }));
+    await user.click(screen.getByRole("radio", { name: "열림" }));
     await waitFor(() => expect(rows("고정")).toEqual([1]));
     emit("me.sessionLayout", { channelId: CH, layout: layoutOf([1, 4]) });
     await waitFor(() => expect(rows("고정")).toEqual([1, 4]));

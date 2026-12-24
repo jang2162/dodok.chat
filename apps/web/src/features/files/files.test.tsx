@@ -141,7 +141,7 @@ const lastCall = () => filesCalls.at(-1) as URL;
 const panel = () => screen.findByTestId("page-channel-panel");
 const photos = () => screen.queryByRole("region", { name: "사진" });
 const fileRows = () => screen.queryByRole("region", { name: "파일" });
-const segment = (name: string) => screen.getByRole("button", { name });
+const segment = (name: string) => screen.getByRole("radio", { name });
 
 let restoreDom: Array<() => void>;
 beforeEach(() => {
@@ -203,12 +203,12 @@ describe("목록 꼴", () => {
       );
     renderRoute(`/c/${CH}/s/${CH}/files`);
     await waitFor(() => expect(fileRows()).not.toBeNull());
-    expect(segment("전체")).toHaveAttribute("aria-pressed", "true");
+    expect(segment("전체")).toHaveAttribute("aria-checked", "true");
     await userEvent.click(segment("사진"));
     await waitFor(() => expect(lastCall().searchParams.get("kind")).toBe("image"));
     await waitFor(() => expect(fileRows()).toBeNull());
     expect(photos()).not.toBeNull();
-    expect(segment("사진")).toHaveAttribute("aria-pressed", "true");
+    expect(segment("사진")).toHaveAttribute("aria-checked", "true");
     await userEvent.click(segment("파일"));
     await waitFor(() => expect(lastCall().searchParams.get("kind")).toBe("file"));
     await waitFor(() => expect(photos()).toBeNull());
@@ -277,7 +277,7 @@ describe("목록 꼴", () => {
     expect(await screen.findByText("조건에 맞는 파일이 없습니다")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "거름 지우기" }));
     expect(await screen.findByText("아직 주고받은 파일이 없습니다")).toBeInTheDocument();
-    expect(segment("전체")).toHaveAttribute("aria-pressed", "true");
+    expect(segment("전체")).toHaveAttribute("aria-checked", "true");
     expect(lastCall().searchParams.has("kind")).toBe(false);
   });
 });
@@ -519,7 +519,7 @@ describe("[Review Focus 5] 파일 탭을 연 채 채널을 옮김", () => {
     expect(await panel()).toHaveAttribute("data-panel-tab", "files");
     expect(screen.queryByText("report.pdf")).toBeNull();
     expect(screen.queryByRole("img", { name: "사진.png" })).toBeNull();
-    expect(segment("전체")).toHaveAttribute("aria-pressed", "true");
+    expect(segment("전체")).toHaveAttribute("aria-checked", "true");
     expect(lastCall().searchParams.has("kind")).toBe(false);
     await act(async () => release());
     expect(await screen.findByText("새.pdf")).toBeInTheDocument();

@@ -22,9 +22,9 @@ import { canDecideApproval } from "./decider";
 
 /** 버튼 차례와 글. `allowedDecisions` 에 있는 것만 그린다 — 목록 밖 값은 Gateway 가 조용히 거절로 확정한다(스파이크 4.4) */
 const DECISIONS = [
-  { decision: "allow-once", label: "이번만 허용", variant: "default" },
-  { decision: "allow-always", label: "항상 허용", variant: "secondary" },
-  { decision: "deny", label: "거절", variant: "outline" },
+  { decision: "deny", label: "거절" },
+  { decision: "allow-once", label: "이번만 허용" },
+  { decision: "allow-always", label: "항상 허용" },
 ] as const;
 
 const DECISION_LABEL: Record<ApprovalDecision, string> = {
@@ -38,14 +38,13 @@ const DECISION_LABEL: Record<ApprovalDecision, string> = {
  * (제어 MCP 스펙 「확인 카드」 장). `allowedDecisions` 에 실려 와도 이 목록 밖이면 그리지 않는다
  */
 const CONTROL_DECISIONS = [
-  { decision: "allow-once", label: "허용", variant: "default" },
-  { decision: "deny", label: "거절", variant: "outline" },
+  { decision: "deny", label: "거절" },
+  { decision: "allow-once", label: "허용" },
 ] as const;
 
 type DecisionChoices = ReadonlyArray<{
   decision: ApprovalDecision;
   label: string;
-  variant: "default" | "secondary" | "outline";
 }>;
 
 const CONTROL_DECISION_LABEL: Partial<Record<ApprovalDecision, string>> = {
@@ -273,7 +272,6 @@ export function ApprovalCard({
                     kind={approval.kind}
                     decision={d.decision}
                     label={d.label}
-                    variant={d.variant}
                     sending={sending}
                     onActed={(yes) => {
                       acted.current = yes ? approvalId : undefined;
@@ -366,7 +364,6 @@ function DecisionButton({
   kind,
   decision,
   label,
-  variant,
   sending,
   onActed,
 }: {
@@ -374,7 +371,6 @@ function DecisionButton({
   kind: ApprovalKind;
   decision: ApprovalDecision;
   label: string;
-  variant: "default" | "secondary" | "outline";
   sending?: ApprovalDecision;
   /**
    * 이 카드에서 눌렀는가 — 부모가 **그 승인 id** 로 적어 둔다. 확정이 오면 카드가 초점을 결과 줄로
@@ -403,8 +399,10 @@ function DecisionButton({
   }
 
   return (
+    // 허용과 거절은 같은 무게다. 거절이 앞에 서서 키보드도 거절에 먼저 닿는다(주인 결정)
     <Button
       size="sm"
+      color="neutral"
       disabled={!socket || !connected || sending !== undefined}
       aria-busy={sending === decision || undefined}
       onClick={resolve}

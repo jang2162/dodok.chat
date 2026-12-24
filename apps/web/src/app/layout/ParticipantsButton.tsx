@@ -311,6 +311,7 @@ export function ParticipantsButton({
   const body: ReactNode = (
     <>
       <SearchInput
+        className="w-full"
         aria-label="참여자 찾기"
         placeholder="이름·핸들 찾기"
         value={query}

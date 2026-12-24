@@ -56,7 +56,7 @@ export function SessionRowMenu({
             size="sm"
             icon={<MoreHorizontalIcon />}
             ref={trigger}
-            className="absolute top-1/2 right-1 -translate-y-1/2 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:static pointer-coarse:size-11 pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
+            className="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:static pointer-coarse:size-11 pointer-coarse:translate-y-0 pointer-coarse:opacity-100"
           />
         }
         className="max-w-64 pointer-coarse:**:[[role=menuitem]]:min-h-11"

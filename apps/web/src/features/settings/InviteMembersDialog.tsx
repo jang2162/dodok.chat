@@ -1,4 +1,4 @@
-import { Button, TextInput } from "@develma/ui";
+import { Button, SearchInput } from "@develma/ui";
 import type { Agent, ChannelMember, Person } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
 import { CheckIcon } from "lucide-react";
@@ -161,11 +161,13 @@ export function InviteMembersDialog({
       title="채널에 초대"
       description="사람과 에이전트를 여럿 골라 한 번에 넣습니다."
     >
-      <TextInput
+      <SearchInput
+        className="w-full"
         aria-label="사람·에이전트 찾기"
         placeholder="핸들이나 이름"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
+        onClear={() => setQuery("")}
       />
       {agents === undefined && (
         <div role="status" className="flex items-center gap-3 text-sm text-ui-muted">

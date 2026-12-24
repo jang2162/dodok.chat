@@ -1,6 +1,5 @@
-import { Button, NativeSelect, SearchInput } from "@develma/ui";
+import { Button, NativeSelect, SearchInput, Segment, SegmentedControl } from "@develma/ui";
 import type { FileListItem } from "@dodok/shared";
-import { SearchIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ApiRequestError, NetworkError } from "@/api/http";
 import { AttachmentImage } from "@/features/attachments/AttachmentGrid";
@@ -212,26 +211,31 @@ export function FilesView({
   return (
     <div className="flex flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
-        <div role="group" aria-label="종류" className="flex shrink-0 rounded-ui border p-0.5">
+        <SegmentedControl
+          size="sm"
+          aria-label="종류"
+          value={kind}
+          onChange={(v) => setKind(v as typeof kind)}
+        >
           {KINDS.map((k) => (
-            <Button size="sm" key={k.id} aria-pressed={kind === k.id} onClick={() => setKind(k.id)}>
+            <Segment key={k.id} value={k.id}>
               {k.label}
-            </Button>
+            </Segment>
           ))}
-        </div>
-        <div className="flex min-w-32 flex-1 items-center gap-1 rounded-ui border px-2">
-          <SearchIcon className="size-4 shrink-0 text-ui-muted" aria-hidden />
-          <SearchInput
-            aria-label="이름으로 찾기"
-            placeholder="이름으로 찾기"
-            maxLength={100}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onClear={() => setInput("")}
-          />
-        </div>
+        </SegmentedControl>
+        <SearchInput
+          size="sm"
+          className="min-w-32 flex-1"
+          aria-label="이름으로 찾기"
+          placeholder="이름으로 찾기"
+          maxLength={100}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onClear={() => setInput("")}
+        />
         {conversations && (
           <NativeSelect
+            size="sm"
             aria-label="대화"
             value={conversation}
             onChange={(e) => setConversation(e.target.value)}

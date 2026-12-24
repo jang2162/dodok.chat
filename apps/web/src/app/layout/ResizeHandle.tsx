@@ -1,20 +1,12 @@
-import { type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { ResizeHandle as UiResizeHandle } from "@develma/ui";
+import { type PointerEvent, type RefObject, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
-import { KEY_STEP, type Range } from "./useLayoutWidths";
-
-/** 끄는 동안 문서 어디서나 col-resize 커서, 텍스트 선택 없음 — 손이 손잡이 밖으로 나가도 */
-function lockDocument(on: boolean) {
-  const style = document.documentElement.style;
-  style.cursor = on ? "col-resize" : "";
-  style.userSelect = on ? "none" : "";
-}
+import type { Range } from "./useLayoutWidths";
 
 /**
- * 칸 경계의 끌기 손잡이(UI 시안 04) — 사이드바·오른쪽 패널이 같이 쓴다. 폭 9px(보이는 선은 가운데 1px, 호버·끌기·초점 때 진해진다).
- * `grow` 는 오른쪽으로 끌 때 늘어나는가 — 사이드바는 오른쪽(+1), 패널은 왼쪽(-1)이 늘어난다. ←/→ 는 손잡이가 움직이는 쪽이다.
- *
- * 끄는 동안은 `onDrag`(상태만), 놓을 때 `onCommit`(저장). 포인터를 잡아(pointer capture) 끄는 동안 iframe·텍스트가 포인터를
- * 가져가지 않게 하고, 문서 전체의 커서·텍스트 선택을 막는다(`lockDocument`). 더블클릭·Enter 는 기본값, Home/End 는 최소/최대
+ * 칸 경계의 끌기 손잡이 — ui 의 손잡이를 경계 위에 얹는다. ui 는 최소·최대에서 멈춘 값만 주는데 사이드바는 최소보다 더 끌면 접히므로,
+ * 끄는 동안의 너비는 바깥에서 재어 `onDrag` 로 넘긴다(범위는 저장소가 지킨다). 키보드와 두 번 누르기는 ui 의 값 그대로 `onSet`.
+ * `grow` 는 오른쪽으로 끌 때 늘어나는가 — 사이드바는 오른쪽(+1), 패널은 왼쪽(-1)이 늘어난다
  */
 export function ResizeHandle({
   label,
@@ -38,97 +30,51 @@ export function ResizeHandle({
   /** 키보드·더블클릭 — 바로 저장한다 */
   onSet: (value: number) => void;
   className?: string;
-  ref?: RefObject<HTMLDivElement | null>;
+  ref?: RefObject<HTMLElement | null>;
 }) {
-  // `moved` — 손이 실제로 움직였는가. 단순 클릭(이동 0)은 상태도 저장값도 건드리지 않는다: `value` 는 창에 맞춰 줄인 그린 값일 수
-  // 있어(가운데 최소 폭) 그대로 적으면 저장된 너비가 줄어든 값으로 덮인다
-  const start = useRef<{ x: number; value: number; id: number; moved: boolean } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  // 끄는 중에 사라지면(최솟값 아래로 끌어 사이드바가 접혔다) 놓기가 오지 않는다 — 잠금을 풀고 그때까지를 저장한다
-  useEffect(
-    () => () => {
-      const s = start.current;
-      if (!s) return;
-      start.current = null;
-      lockDocument(false);
-      if (s.moved) onCommit();
-    },
-    [onCommit],
-  );
-
-  const end = (e: PointerEvent<HTMLDivElement>) => {
-    const s = start.current;
-    if (s?.id !== e.pointerId) return;
-    start.current = null;
-    setDragging(false);
-    lockDocument(false);
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    if (s.moved) onCommit();
+  // `moved` — 단순 클릭은 저장값을 건드리지 않는다: `value` 는 창에 맞춰 줄인 그린 값일 수 있어 그대로 적으면 저장된 너비가 줄어든다
+  const drag = useRef<{ x: number; value: number; id: number; moved: boolean } | null>(null);
+  const finish = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.moved) onCommit();
   };
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const next =
-      e.key === "ArrowRight"
-        ? value + KEY_STEP * grow
-        : e.key === "ArrowLeft"
-          ? value - KEY_STEP * grow
-          : e.key === "Home"
-            ? range.min
-            : e.key === "End"
-              ? range.max
-              : e.key === "Enter"
-                ? range.initial
-                : undefined;
-    if (next === undefined) return;
-    e.preventDefault();
-    onSet(next);
+  // 끄는 중에 사라지면(사이드바가 접혔다) 놓기가 오지 않는다 — 그때까지를 저장한다
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  useEffect(() => () => finishRef.current(), []);
+  const onEnd = (e: PointerEvent) => {
+    if (drag.current?.id === e.pointerId) finish();
   };
-
   return (
-    // 폭을 바꾸는 손잡이는 초점을 받는 separator 다(WAI-ARIA Window Splitter)
     <div
-      ref={ref}
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={label}
-      aria-valuenow={value}
-      aria-valuemin={range.min}
-      aria-valuemax={range.max}
-      tabIndex={0}
-      data-dragging={dragging || undefined}
-      className={cn(
-        "group absolute inset-y-0 z-10 w-[9px] cursor-col-resize touch-none outline-none select-none",
-        // 초점 표시는 앱의 초점 토큰(`ring`)으로 2px 링, 흐리게 섞지 않는다(9px 칸이라 옅으면 안 보인다) — 가운데 1px 선만으로는 키보드 초점이 보이지 않는다
-        "focus-visible:ring-2 focus-visible:ring-ui-focus",
-        className,
-      )}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        start.current = { x: e.clientX, value, id: e.pointerId, moved: false };
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        lockDocument(true);
-        setDragging(true);
+      ref={(el) => {
+        if (ref) ref.current = el?.querySelector<HTMLElement>('[role="separator"]') ?? null;
       }}
-      onPointerMove={(e) => {
-        const s = start.current;
-        if (s?.id !== e.pointerId) return;
-        if (!s.moved && e.clientX === s.x) return;
-        s.moved = true;
-        onDrag(s.value + (e.clientX - s.x) * grow, s.value);
+      className={cn("absolute inset-y-0 z-10 flex", className)}
+      onPointerDownCapture={(e) => {
+        if (e.button === 0) drag.current = { x: e.clientX, value, id: e.pointerId, moved: false };
       }}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onLostPointerCapture={end}
-      onDoubleClick={() => onSet(range.initial)}
-      onKeyDown={onKeyDown}
+      onPointerMoveCapture={(e) => {
+        const d = drag.current;
+        if (d?.id !== e.pointerId || (!d.moved && e.clientX === d.x)) return;
+        d.moved = true;
+        onDrag(d.value + (e.clientX - d.x) * grow, d.value);
+      }}
+      onPointerUp={onEnd}
+      onPointerCancel={onEnd}
+      onLostPointerCapture={onEnd}
     >
-      <span
-        aria-hidden
-        className={cn(
-          "absolute inset-y-0 left-1 w-px bg-transparent transition-colors",
-          "group-hover:bg-ui-focus group-focus-visible:bg-ui-focus group-data-dragging:bg-ui-focus",
-        )}
+      <UiResizeHandle
+        label={label}
+        value={value}
+        minValue={range.min}
+        maxValue={range.max}
+        defaultValue={range.initial}
+        panel={grow === 1 ? "start" : "end"}
+        onChange={(next) => {
+          if (!drag.current) onSet(next);
+        }}
       />
     </div>
   );

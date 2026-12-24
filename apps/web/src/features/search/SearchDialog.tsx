@@ -81,6 +81,7 @@ function SearchPanel({ onDone }: { onDone: () => void }) {
   return (
     <div className="flex flex-col gap-3" {...{ [SEARCH_DIALOG_ATTR]: "" }}>
       <SearchInput
+        className="w-full"
         aria-label="검색어"
         placeholder="메시지 검색"
         maxLength={200}

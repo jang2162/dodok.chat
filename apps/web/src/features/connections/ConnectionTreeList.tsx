@@ -9,6 +9,7 @@ import { ProgramBadge } from "@/features/runners/ProgramBadge";
 import { cn } from "@/lib/utils";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { IconTooltip } from "@/ui/icon-tooltip";
+import { NAV_ROW } from "@/ui/selected";
 import { useConnections } from "./context";
 import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
@@ -23,8 +24,7 @@ import {
   stateTone,
 } from "./tree";
 
-const ROW =
-  "flex min-h-9 min-w-0 items-center gap-2 rounded-ui px-2 py-1 text-sm outline-none hover:not-aria-[current=page]:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus aria-[current=page]:bg-ui-hover aria-[current=page]:font-medium";
+const ROW = `flex min-h-9 min-w-0 items-center gap-2 px-2 py-1 text-sm ${NAV_ROW}`;
 
 const DOT: Record<StateTone, string> = {
   success: "bg-ui-success-text",

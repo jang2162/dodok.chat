@@ -121,8 +121,14 @@ describe("아는 도구의 줄과 펼친 자리", () => {
   };
   /** getByText 는 공백을 접는다 — 원문은 글자 그대로 견준다 */
   const pres = () => [...document.querySelectorAll("pre")].map((el) => el.textContent);
-  const lineOf = (type: "same" | "del" | "add") =>
-    [...document.querySelectorAll(`[data-line=${type}]`)].map((el) => el.textContent);
+  /** 이어진 같은 종류는 한 묶음 — 첫 칸은 낭독기가 읽는 말, 나머지가 줄이다 */
+  const runsOf = (type: "same" | "del" | "add") =>
+    [
+      ...document.querySelectorAll(
+        `[data-slot=tool-diff] > [role=group] > ${{ same: "span", del: "del", add: "ins" }[type]}`,
+      ),
+    ].map((run) => [...run.children].map((el) => el.textContent));
+  const lineOf = (type: "same" | "del" | "add") => runsOf(type).flatMap(([, ...lines]) => lines);
 
   it("Edit 줄은 「수정 +2 −2」, 펼치면 전체 경로와 지운 줄·더한 줄, 「원문 보기」로 인자 JSON", async () => {
     const { args } = show("Edit", EDIT, { result: "updated" });
@@ -134,9 +140,11 @@ describe("아는 도구의 줄과 펼친 자리", () => {
 
     await userEvent.click(row);
     expect(screen.getByText(FILE)).toBeInTheDocument();
-    expect(lineOf("del")).toEqual(["지움−  if (revoked) return;", "지움−  return at < now;"]);
-    expect(lineOf("add")).toEqual(["더함+  if (revoked !== null) return;", "더함+  return at <= now;"]);
-    expect(lineOf("same")).toEqual([" open {", " }"]);
+    expect(lineOf("del")).toEqual(["  if (revoked) return;", "  return at < now;"]);
+    expect(runsOf("del")[0]?.[0]).toBe("지움");
+    expect(runsOf("add")[0]?.[0]).toBe("더함");
+    expect(lineOf("add")).toEqual(["  if (revoked !== null) return;", "  return at <= now;"]);
+    expect(lineOf("same")).toEqual(["open {", "}"]);
     expect(screen.getByText("updated").tagName).toBe("PRE");
 
     const raw = screen.getByRole("button", { name: "원문 보기" });
@@ -180,7 +188,7 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     });
     await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 · 모두 바꿈 자세히" }));
     expect(document.querySelectorAll("[data-slot=tool-diff]")).toHaveLength(2);
-    expect(lineOf("del")).toEqual(["지움−a", "지움−c"]);
+    expect(lineOf("del")).toEqual(["a", "c"]);
     expect(screen.getAllByText("같은 곳 모두 바꿈")).toHaveLength(1);
   });
 
@@ -197,7 +205,7 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 +1 −1 자세히" }));
     const second = document.querySelectorAll("[data-slot=tool-diff]")[1];
     expect(screen.getByText(note).nextElementSibling).toBe(second);
-    expect(lineOf("same")).toEqual([" FROM node", " WORKDIR <작업 디렉터리 밖>"]);
+    expect(lineOf("same")).toEqual(["FROM node", "WORKDIR <작업 디렉터리 밖>"]);
   });
 
   it("Write 는 새 내용과 「이전 내용은 알 수 없음」 — 더한 줄로 보이지 않는다", async () => {

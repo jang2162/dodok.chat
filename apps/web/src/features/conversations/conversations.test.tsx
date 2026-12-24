@@ -365,13 +365,10 @@ describe("세션 목록 칸", () => {
     });
     renderRoute(`/c/${CH}/s/${A}`);
     await waitFor(async () => expect(await itemTitles()).toEqual(["배포"]));
-    await userEvent.click(within(await pane()).getByRole("button", { name: "닫힘" }));
+    await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고"]));
-    expect(within(await pane()).getByRole("button", { name: "닫힘" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await userEvent.click(within(await pane()).getByRole("button", { name: "열림" }));
+    expect(within(await pane()).getByRole("radio", { name: "닫힘" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.click(within(await pane()).getByRole("radio", { name: "열림" }));
     await userEvent.type(within(await pane()).getByRole("searchbox", { name: "세션 제목 검색" }), "없는");
     expect(await within(await pane()).findByText("찾는 세션이 없습니다.")).toBeInTheDocument();
     // 화면 목록은 받아 둔 쪽을 검색어로도 거르므로 안내가 요청보다 먼저 뜰 수 있다 — 요청은 따로 기다린다
@@ -392,7 +389,7 @@ describe("세션 목록 칸", () => {
     await waitFor(async () => expect(await itemTitles()).toEqual(["배포"]));
     expect(within(await pane()).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
     expect(within(await pane()).queryByRole("button", { name: "모두 지우기" })).toBeNull();
-    await userEvent.click(within(await pane()).getByRole("button", { name: "닫힘" }));
+    await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고", "옛일"]));
     await userEvent.click(within(await pane()).getByRole("button", { name: "회고 목록에서 지우기" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -408,7 +405,7 @@ describe("세션 목록 칸", () => {
       conversations: [conv(A, { title: "배포" }), conv(B, { title: "회고", closedAt: at(2) })],
     });
     renderRoute(`/c/${CH}/s/${A}`);
-    await userEvent.click(within(await pane()).getByRole("button", { name: "닫힘" }));
+    await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고"]));
     await userEvent.click(within(await pane()).getByRole("button", { name: "모두 지우기" }));
     const dialog = await screen.findByRole("alertdialog");
@@ -430,7 +427,7 @@ describe("세션 목록 칸", () => {
       ],
     });
     renderRoute(`/c/${CH}/s/${A}`);
-    await userEvent.click(within(await pane()).getByRole("button", { name: "닫힘" }));
+    await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고"]));
     expect(within(await pane()).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
     expect(within(await pane()).queryByRole("button", { name: "모두 지우기" })).toBeNull();
@@ -537,6 +534,7 @@ describe("세션 목록 칸", () => {
     // 다른 부모는 접혀 있고 아직 받지 않았다 — 펼치면 그때 parentId 로 받는다
     const other = within(list).getByRole("button", { name: "「다른 세션」의 서브세션 1개" });
     expect(other).toHaveAttribute("aria-expanded", "false");
+    fireEvent.pointerMove(document.body);
     await userEvent.hover(other);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("「다른 세션」의 서브세션 1개");
     const childGets = () => server.calls.filter((c) => c.url.includes(`parentId=${B}`)).length;

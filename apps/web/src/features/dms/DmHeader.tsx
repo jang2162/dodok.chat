@@ -364,7 +364,7 @@ function DmInstructionDialog({
             aria-describedby={`${id}-count`}
             value={value}
             maxLength={PROMPT_MAX}
-            rows={8}
+            rows={5}
             placeholder="없음"
             disabled={readOnly}
             // ui 0.9.0 의 입력은 `readOnly` 를 버리고 소문자만 읽는다

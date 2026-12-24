@@ -59,7 +59,7 @@ export function PromptSection({ channel }: { channel: Channel }) {
           aria-invalid={error !== undefined || undefined}
           value={value}
           maxLength={PROMPT_MAX}
-          rows={8}
+          rows={5}
           placeholder="없음"
           data-dirty={dirty || undefined}
           disabled={locked}

@@ -119,7 +119,7 @@ describe("초대 대화상자", () => {
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const { dialog } = await openInvite();
     await waitFor(() => expect(candidateHandles(dialog)).toEqual(["@mia", "@jo", "@dev", "@fin"]));
-    const search = within(dialog).getByRole("textbox", { name: "사람·에이전트 찾기" });
+    const search = within(dialog).getByRole("searchbox", { name: "사람·에이전트 찾기" });
     await userEvent.type(search, "@F");
     expect(candidateHandles(dialog)).toEqual(["@fin"]);
     await userEvent.clear(search);

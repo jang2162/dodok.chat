@@ -31,7 +31,7 @@ export function MoveToSectionMenu({ itemId, label }: { itemId: string; label: st
             label={`${label} 메뉴`}
             size="sm"
             icon={<MoreHorizontalIcon />}
-            className="shrink-0 group-hover/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
+            className="shrink-0 opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100"
           />
         }
       >

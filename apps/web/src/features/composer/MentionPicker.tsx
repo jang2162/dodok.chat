@@ -107,6 +107,7 @@ export function MentionPicker({
       >
         <div className="flex flex-col gap-2">
           <SearchInput
+            className="w-full"
             aria-label="에이전트 찾기"
             placeholder="에이전트 찾기…"
             value={query}

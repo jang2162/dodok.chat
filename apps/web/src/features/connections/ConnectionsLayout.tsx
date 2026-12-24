@@ -1,7 +1,7 @@
 import { SearchInput } from "@develma/ui";
 import { LinkButton } from "@/ui/link-button";
 import { Outlet, useRouterState } from "@tanstack/react-router";
-import { PlusIcon, SearchIcon } from "lucide-react";
+import { PlusIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { roleAtLeast } from "@dodok/shared";
 import { useRole } from "@/api/queries";
@@ -116,20 +116,14 @@ function ListHeader({
         )}
       </div>
       {/* 이름·핸들로 트리를 거른다(연결 재설계 스펙 목표 1) — 찾는 동안은 접힌 연결도 펼친다 */}
-      <div className="relative">
-        <SearchIcon
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-ui-muted"
-        />
-        <SearchInput
-          aria-label="연결·에이전트 찾기"
-          placeholder="연결·에이전트 찾기"
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          className="pl-8"
-          onClear={() => onQuery("")}
-        />
-      </div>
+      <SearchInput
+        aria-label="연결·에이전트 찾기"
+        placeholder="연결·에이전트 찾기"
+        value={query}
+        onChange={(e) => onQuery(e.target.value)}
+        className="w-full"
+        onClear={() => onQuery("")}
+      />
     </header>
   );
 }

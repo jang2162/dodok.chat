@@ -51,7 +51,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <Link
           to="/files"
           onClick={onNavigate}
-          className="mt-1 flex h-8 items-center gap-2 rounded-ui px-2 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-1 focus-visible:ring-offset-ui-sunken aria-[current=page]:bg-ui-accent aria-[current=page]:font-medium aria-[current=page]:text-ui-on-accent"
+          className="mt-1 flex h-8 items-center gap-2 rounded-ui px-2 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus aria-[current=page]:bg-ui-accent-soft aria-[current=page]:font-semibold aria-[current=page]:text-ui-accent-text"
         >
           <FolderIcon className="size-4 shrink-0 opacity-70" aria-hidden />
           파일
@@ -65,7 +65,12 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
             <ChannelsHeading />
             <ChannelList onNavigate={onNavigate} />
             <CreateChannelDialog onCreated={onNavigate}>
-              <Button size="sm" color="neutral" buttonStyle="plain" className="justify-start">
+              <Button
+                size="sm"
+                color="neutral"
+                buttonStyle="plain"
+                className="justify-start font-normal text-ui-muted"
+              >
                 <PlusIcon />
                 채널 만들기
               </Button>
@@ -80,7 +85,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         <Link
           to="/settings"
           onClick={onNavigate}
-          className="flex min-w-0 items-center gap-2 rounded-ui px-2 py-1.5 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-1 focus-visible:ring-offset-ui-sunken aria-[current=page]:bg-ui-accent aria-[current=page]:font-medium aria-[current=page]:text-ui-on-accent"
+          className="flex min-w-0 items-center gap-2 rounded-ui px-2 py-1.5 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus aria-[current=page]:bg-ui-accent-soft aria-[current=page]:font-semibold aria-[current=page]:text-ui-accent-text"
         >
           <SettingsIcon className="size-4 shrink-0 opacity-70" aria-hidden />
           설정

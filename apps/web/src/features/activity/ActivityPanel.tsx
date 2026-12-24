@@ -1,3 +1,4 @@
+import { Segment, SegmentedControl } from "@develma/ui";
 import { useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -208,7 +209,7 @@ const EMPTY: Record<RunFilter, string> = {
   failed: "실패한 런이 없습니다.",
 };
 
-/** 거르기 칩 — 고른 칩만 `aria-pressed`. 수는 늘 전체에서 센 것이라 거른 채로도 다른 칩의 수가 는다 */
+/** 런 거르기 — 수는 늘 전체에서 센 것이라 거른 채로도 다른 칩의 수가 는다 */
 function FilterChips({
   value,
   counts,
@@ -219,27 +220,19 @@ function FilterChips({
   onChange: (f: RunFilter) => void;
 }) {
   return (
-    <div role="group" aria-label="런 거르기" className="flex shrink-0 flex-wrap gap-1.5 border-b px-3 py-2">
-      {RUN_FILTERS.map((f) => {
-        const pressed = f === value;
-        return (
-          <button
-            key={f}
-            type="button"
-            aria-pressed={pressed}
-            onClick={() => onChange(f)}
-            className={cn(
-              "rounded-full border px-2.5 py-0.5 text-xs",
-              "focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
-              pressed
-                ? "border-ui-accent bg-ui-accent-soft font-medium text-ui-accent-text"
-                : "border-ui-control text-ui-muted hover:bg-ui-hover hover:text-ui-fg",
-            )}
-          >
+    <div className="flex shrink-0 overflow-x-auto border-b px-3 py-2">
+      <SegmentedControl
+        size="sm"
+        aria-label="런 거르기"
+        value={value}
+        onChange={(v) => onChange(v as RunFilter)}
+      >
+        {RUN_FILTERS.map((f) => (
+          <Segment key={f} value={f}>
             {FILTER_LABEL[f]} <span className="tabular-nums">{counts[f]}</span>
-          </button>
-        );
-      })}
+          </Segment>
+        ))}
+      </SegmentedControl>
     </div>
   );
 }

@@ -204,6 +204,7 @@ export function AgentPills({
   const lines = shown.map((item) => <Fragment key={item.agent.id}>{renderLine(item)}</Fragment>);
   const search = items.length >= SEARCH_FROM && (
     <SearchInput
+      className="w-full"
       aria-label="에이전트 찾기"
       placeholder="핸들·이름 찾기"
       value={query}

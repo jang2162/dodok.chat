@@ -1,4 +1,4 @@
-import { Alert, Button, IconButton } from "@develma/ui";
+import { Alert, IconButton } from "@develma/ui";
 import { type Agent, MAX_INVITED_AGENTS } from "@dodok/shared";
 import { UserPlusIcon } from "lucide-react";
 import { type RefObject, useState } from "react";
@@ -133,17 +133,16 @@ export function InviteAgentDialog({
               const connection = connectionName(agent);
               return (
                 <li key={agent.id}>
-                  <Button
-                    color="neutral"
-                    buttonStyle="plain"
-                    className="w-full justify-start text-left"
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-ui px-2 py-2 text-left text-sm outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus disabled:opacity-50"
                     disabled={invite.isPending}
                     onClick={() => pick(agent)}
                   >
                     <span className="font-medium">{agent.name}</span>
                     <span className="text-ui-muted">@{agent.handle}</span>
                     {connection && <span className="ml-auto text-xs text-ui-muted">{connection}</span>}
-                  </Button>
+                  </button>
                 </li>
               );
             })}

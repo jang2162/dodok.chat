@@ -11,11 +11,12 @@ import type { Interact } from "../useInteract";
 import { ATTACHMENT_MISSING, LINK_BLOCKED } from "./artifact";
 import { SelectItem } from "./SelectItem";
 
+/** 계약의 단추 꼴 → ui 의 색. 위험한 단추도 테두리만 — 채운 빨강은 마지막 확인에만 쓴다 */
 const STYLE = {
-  primary: "default",
-  secondary: "secondary",
-  success: "default",
-  danger: "destructive",
+  primary: { color: "primary" },
+  secondary: { color: "neutral" },
+  success: { color: "primary" },
+  danger: { color: "danger", buttonStyle: "outline" },
 } as const;
 
 type Props = { block: Extract<Block, { type: "actions" }>; message: Message; io: Interact; expired: boolean };
@@ -119,6 +120,7 @@ export function ActionsBlock({ block, message, io, expired }: Props) {
           <Button
             size="sm"
             key={item.id}
+            {...STYLE[item.style]}
             className={CARD_BUTTON_WRAP}
             disabled={state.disabled}
             aria-describedby={hintId(row.why)}

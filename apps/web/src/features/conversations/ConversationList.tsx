@@ -1,4 +1,4 @@
-import { Button, SearchInput } from "@develma/ui";
+import { Button, SearchInput, Segment, SegmentedControl } from "@develma/ui";
 import { LinkButton } from "@/ui/link-button";
 import type { Conversation } from "@dodok/shared";
 import { Link } from "@tanstack/react-router";
@@ -25,6 +25,7 @@ import {
 import { CreateGroupButton, SessionGroups } from "./SessionGroups";
 import { arrangeSessions } from "./sessionLayout";
 import { useSessionLayout, useSessionLayoutLease } from "./sessionLayoutQueries";
+import { SELECTED_ROW } from "@/ui/selected";
 import { SessionRowMenu } from "./SessionRowMenu";
 import { SubsessionStateDot } from "./SubsessionHeader";
 import { useFillRest } from "./useFillRest";
@@ -47,7 +48,7 @@ function ActivityTime({ iso, covered }: { iso: string; covered: boolean }) {
       className={cn(
         "shrink-0 text-xs text-ui-muted",
         covered &&
-          "pointer-fine:group-hover/row:opacity-0 pointer-fine:group-has-focus-visible/row:opacity-0 pointer-fine:group-has-data-[state=open]/row:opacity-0",
+          "pointer-fine:group-hover/row:opacity-0 pointer-fine:group-has-focus-visible/row:opacity-0 pointer-fine:group-has-aria-expanded/row:opacity-0",
       )}
     >
       {today ? TIME.format(d) : DAY.format(d)}
@@ -94,8 +95,9 @@ export function ConversationList({
   const folds = useSubsessionFolds(conversationId);
   const { canCreate, canManage } = useConversationPermissions(channelId);
   const searchId = useId();
-  const closedButton = useRef<HTMLButtonElement>(null);
-  const focus = useHideFocus(() => closedButton.current);
+  const statusRef = useRef<HTMLDivElement>(null);
+  // 줄이 모두 사라지면 고른 「닫힘」으로
+  const focus = useHideFocus(() => statusRef.current?.querySelector<HTMLElement>('[aria-checked="true"]'));
   const hiding = useHide({
     one: (id) => `/conversations/${id}/hide`,
     all: `/channels/${channelId}/conversations/hide-inactive`,
@@ -127,18 +129,16 @@ export function ConversationList({
       </div>
       <div className="flex flex-col gap-2 px-3 py-2">
         <div className="flex items-center gap-1">
-          <div role="group" aria-label="세션 상태" className="flex gap-1">
-            {(["open", "closed"] as const).map((s) => (
-              <Button
-                size="sm"
-                key={s}
-                ref={s === "closed" ? closedButton : undefined}
-                aria-pressed={status === s}
-                onClick={() => setStatus(s)}
-              >
-                {s === "open" ? "열림" : "닫힘"}
-              </Button>
-            ))}
+          <div ref={statusRef}>
+            <SegmentedControl
+              size="sm"
+              aria-label="세션 상태"
+              value={status}
+              onChange={(v) => setStatus(v as typeof status)}
+            >
+              <Segment value="open">열림</Segment>
+              <Segment value="closed">닫힘</Segment>
+            </SegmentedControl>
           </div>
           {status === "open" && q === "" && <CreateGroupButton channelId={channelId} inSheet={inSheet} />}
           {hideable.length > 0 && (
@@ -155,6 +155,7 @@ export function ConversationList({
           세션 제목 검색
         </label>
         <SearchInput
+          className="w-full"
           id={searchId}
           placeholder="제목 검색"
           value={input}
@@ -391,8 +392,8 @@ function SubsessionRows({
                 aria-current={current ? "page" : undefined}
                 onClick={onPick}
                 className={cn(
-                  "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-1.5 py-1 text-sm hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
-                  current && "bg-ui-hover",
+                  "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-1.5 py-1 text-sm hover:not-aria-[current=page]:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
+                  current && SELECTED_ROW,
                   c.subsession?.state === "closed" && "text-ui-muted",
                 )}
               >
@@ -478,8 +479,8 @@ function ConversationItem({
             data-unread={unread || undefined}
             onClick={onPick}
             className={cn(
-              "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-1.5 py-1.5 text-sm hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
-              current && "bg-ui-hover",
+              "flex min-w-0 flex-1 items-center gap-2 rounded-ui px-1.5 py-1.5 text-sm hover:not-aria-[current=page]:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none",
+              current && SELECTED_ROW,
             )}
           >
             <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>

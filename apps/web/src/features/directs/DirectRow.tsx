@@ -95,7 +95,7 @@ export function DmRowLink({
       params={{ channelId }}
       onClick={onNavigate}
       data-dim={dim || undefined}
-      className="flex items-center gap-1.5 rounded-ui px-2 py-1 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:ring-offset-1 focus-visible:ring-offset-ui-sunken aria-[current=page]:bg-ui-accent aria-[current=page]:font-medium aria-[current=page]:text-ui-on-accent data-dim:opacity-60"
+      className="flex items-center gap-1.5 rounded-ui px-2 py-1 text-sm text-ui-fg/80 outline-none hover:not-aria-[current=page]:bg-ui-hover hover:not-aria-[current=page]:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus aria-[current=page]:bg-ui-accent-soft aria-[current=page]:font-semibold aria-[current=page]:text-ui-accent-text data-dim:opacity-60"
     >
       {({ isActive }) => {
         const bold = !isActive && state?.unread === true;

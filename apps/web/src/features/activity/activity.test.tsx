@@ -1070,11 +1070,11 @@ it("처음엔 가장 최근 런만 펼치고, 접힌 카드는 이벤트를 부�
 });
 
 const chip = (aside: HTMLElement, name: string) =>
-  within(within(aside).getByRole("group", { name: "런 거르기" })).getByRole("button", {
+  within(within(aside).getByRole("radiogroup", { name: "런 거르기" })).getByRole("radio", {
     name: new RegExp(`^${name} \\d+$`),
   });
 
-it("거르기 칩은 「전체 N · 진행 중 N · 승인 대기 N · 실패 N」 — 고른 칩만 aria-pressed, 비면 거르기마다 문구", async () => {
+it("거르기 칩은 「전체 N · 진행 중 N · 승인 대기 N · 실패 N」 — 고른 칩만 aria-checked, 비면 거르기마다 문구", async () => {
   const FAILED = uid(120);
   const ABORTED = uid(121);
   stubServer({
@@ -1092,12 +1092,12 @@ it("거르기 칩은 「전체 N · 진행 중 N · 승인 대기 N · 실패 N�
   expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 1");
   expect(chip(aside, "승인 대기")).toHaveTextContent("승인 대기 0");
   expect(chip(aside, "실패")).toHaveTextContent("실패 1");
-  expect(chip(aside, "전체")).toHaveAttribute("aria-pressed", "true");
-  expect(chip(aside, "실패")).toHaveAttribute("aria-pressed", "false");
+  expect(chip(aside, "전체")).toHaveAttribute("aria-checked", "true");
+  expect(chip(aside, "실패")).toHaveAttribute("aria-checked", "false");
 
   await userEvent.click(chip(aside, "실패"));
-  expect(chip(aside, "실패")).toHaveAttribute("aria-pressed", "true");
-  expect(chip(aside, "전체")).toHaveAttribute("aria-pressed", "false");
+  expect(chip(aside, "실패")).toHaveAttribute("aria-checked", "true");
+  expect(chip(aside, "전체")).toHaveAttribute("aria-checked", "false");
   expect(runIds(aside)).toEqual([FAILED]);
   // 수는 거르기와 상관없이 전체에서 센다
   expect(chip(aside, "전체")).toHaveTextContent("전체 4");
@@ -1128,7 +1128,7 @@ it("실패로 거른 채 비면 「실패한 런이 없습니다.」, 승인 카
     if (!el) throw new Error("승인 카드가 없다");
     return el;
   });
-  expect(box.compareDocumentPosition(within(aside).getByRole("group", { name: "런 거르기" }))).toBe(
+  expect(box.compareDocumentPosition(within(aside).getByRole("radiogroup", { name: "런 거르기" }))).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 });
@@ -1501,7 +1501,7 @@ it("채널을 옮기면 선택도 목록도 옮겨 간 채널 것으로 새로 �
   expect(moved).toBe(aside);
   expect(runIds(moved)).toEqual([OTHER_CH_RUN]);
   expect(openRuns(moved)).toEqual([OTHER_CH_RUN]);
-  expect(chip(moved, "전체")).toHaveAttribute("aria-pressed", "true");
+  expect(chip(moved, "전체")).toHaveAttribute("aria-checked", "true");
 });
 
 /**

@@ -95,9 +95,9 @@ describe("ApprovalCard", () => {
     renderCard(approval({ allowedDecisions: ["deny", "allow-always", "allow-once"] }));
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       "인자 보기",
+      "거절",
       "이번만 허용",
       "항상 허용",
-      "거절",
     ]);
   });
 
@@ -489,15 +489,15 @@ describe("ApprovalCard — 도구 승인(kind tool, 러너 스펙 6장)", () => 
 
   it("allow-always 가 없는 요청은 버튼 둘 — allowedDecisions 그대로", () => {
     renderCard(tool({ allowedDecisions: ["allow-once", "deny"] }));
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["이번만 허용", "거절"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "이번만 허용"]);
   });
 
   it("allow-always 가 있으면 셋", () => {
     renderCard(tool({ allowedDecisions: ["allow-once", "allow-always", "deny"] }));
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "거절",
       "이번만 허용",
       "항상 허용",
-      "거절",
     ]);
   });
 
@@ -631,7 +631,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
     fake.onAck("approval.resolve", () => ok(null));
     renderControl(control(), controlClient("owner"));
 
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["허용", "거절"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "허용"]);
     expect(screen.getByText("새 프롬프트: 짧게 답한다")).toBeInTheDocument();
     expect(screen.getByText(/시킨 사람: @owner/)).toBeInTheDocument();
     expect(screen.queryByText("관리자가 결정합니다")).toBeNull();
@@ -646,7 +646,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
       controlClient("owner"),
     );
     expect(screen.queryByRole("button", { name: "항상 허용" })).toBeNull();
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["허용", "거절"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "허용"]);
   });
 
   it("남에게는 역할과 상관없이 버튼 대신 「@<시킨 사람> 의 확인을 기다립니다」", () => {
@@ -659,7 +659,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
 
   it("member 라도 자기가 시킨 일이면 버튼이 있다", () => {
     renderControl(control({ requestedBy: MIA }), controlClient("mia"));
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["허용", "거절"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "허용"]);
   });
 
   it("시킨 사람이 비어 있으면 아무에게도 버튼이 없다", () => {

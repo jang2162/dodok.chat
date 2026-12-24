@@ -151,7 +151,7 @@ export function CreateSectionButton() {
         buttonStyle="plain"
         disabled={!layout || layout.sections.length >= SIDEBAR_LIMITS.sections}
         onClick={() => setOpen(true)}
-        className="justify-start"
+        className="justify-start font-normal text-ui-muted"
       >
         <PlusIcon />
         섹션 만들기
