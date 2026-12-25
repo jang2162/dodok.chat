@@ -134,7 +134,9 @@ describe("delegations store", () => {
     const d = await newDelegation(s, { conversationId: other });
     await updateDelegation(s.db, b.id, { status: "summarizing" });
     await updateDelegation(s.db, c.id, { status: "done", closedAt: T0 });
-    expect((await listOpenDelegations(s.db)).map((x) => x.id).sort()).toEqual([a.id, b.id, d.id].sort());
+    expect((await listOpenDelegations(s.db, { workspaceId: s.workspaceId })).map((x) => x.id).sort()).toEqual(
+      [a.id, b.id, d.id].sort(),
+    );
     expect((await listOpenDelegations(s.db, { conversationId: other })).map((x) => x.id)).toEqual([d.id]);
   });
 

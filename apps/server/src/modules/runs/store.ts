@@ -422,12 +422,28 @@ export async function listRunsWithOpenSubagents(
   ).filter(({ open }) => open.size > 0);
 }
 
-export async function listOpenRuns(db: DbOrTx): Promise<Run[]> {
+/** 끝나지 않은 런, 만든 차례로 — 무엇의 런인지 꼭 좁힌다(DB 에는 여러 조직의 런이 함께 있다) */
+export async function listOpenRuns(
+  db: DbOrTx,
+  of:
+    | { workspaceId: string }
+    | { channelId: string }
+    | { agentId: string }
+    | { conversationId: string; agentId?: string },
+): Promise<Run[]> {
   return (
     await db
       .select()
       .from(runs)
-      .where(notInArray(runs.status, TERMINAL))
+      .where(
+        and(
+          notInArray(runs.status, TERMINAL),
+          "workspaceId" in of ? inWorkspace(db, of.workspaceId) : undefined,
+          "channelId" in of ? eq(runs.channelId, of.channelId) : undefined,
+          "conversationId" in of ? eq(runs.conversationId, of.conversationId) : undefined,
+          "agentId" in of && of.agentId !== undefined ? eq(runs.agentId, of.agentId) : undefined,
+        ),
+      )
       .orderBy(asc(runs.createdAt), asc(runs.id))
       .all()
   ).map(rowToRun);
@@ -444,10 +460,22 @@ export async function countRunsToday(db: DbOrTx, channelId: string, now: Date): 
   return row?.n ?? 0;
 }
 
-/** 서버 현지 자정 이후 만든 런 수(상태 무관) — 서버는 워크스페이스 하나라 runs 전체를 센다 */
-export async function countRunsTodayInWorkspace(db: DbOrTx, now: Date): Promise<number> {
+/** runs 에는 워크스페이스 칸이 없다 — 채널로 좁힌다 */
+function inWorkspace(db: DbOrTx, workspaceId: string) {
+  return inArray(
+    runs.channelId,
+    db.select({ id: channels.id }).from(channels).where(eq(channels.workspaceId, workspaceId)),
+  );
+}
+
+/** 서버 현지 자정 이후 그 워크스페이스에서 만든 런 수(상태 무관) */
+export async function countRunsTodayInWorkspace(db: DbOrTx, workspaceId: string, now: Date): Promise<number> {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const row = await db.select({ n: count() }).from(runs).where(gte(runs.createdAt, midnight)).get();
+  const row = await db
+    .select({ n: count() })
+    .from(runs)
+    .where(and(gte(runs.createdAt, midnight), inWorkspace(db, workspaceId)))
+    .get();
   return row?.n ?? 0;
 }
 

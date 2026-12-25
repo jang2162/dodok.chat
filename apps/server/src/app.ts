@@ -1118,7 +1118,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       workspaceId,
       presence,
       connectedAgentIds,
-      workingAgentIds: async () => openRunAgentIds(db),
+      workingAgentIds: async () => openRunAgentIds(db, workspaceId),
       emit: async (entries) => bus.emit("presence.changed", { entries }),
     });
     presenceHub = hub;
@@ -1214,8 +1214,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 지난 부팅의 것으로 보고 닫는다
     const automationTicks = startAttachmentSweeper(
       () =>
-        tick({ ...automationPost, ops, timeZone: workspaceTimeZone }, new Date()).catch((err: unknown) =>
-          logger.error({ err }, "automation tick failed"),
+        tick({ ...automationPost, ops, workspaceId, timeZone: workspaceTimeZone }, new Date()).catch(
+          (err: unknown) => logger.error({ err }, "automation tick failed"),
         ),
       deps.automationTickMs ?? AUTOMATION_TICK_INTERVAL_MS,
     );

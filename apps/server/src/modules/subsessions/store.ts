@@ -7,6 +7,7 @@ import {
   delegations,
   runs,
   subsessionAgents,
+  channels,
 } from "../../db/schema.sqlite";
 import { rowToConversation } from "../conversations/store";
 import { TERMINAL_STATUSES } from "../runs/machine";
@@ -179,12 +180,22 @@ export async function finalizeClose(
 }
 
 /** 닫기 예약 중인 서브세션 — 재시작 뒤 확정할 것(부른 런이 이미 끝났으면) */
-export async function pendingCloses(db: DbOrTx): Promise<{ conversationId: string; runId: string }[]> {
+export async function pendingCloses(
+  db: DbOrTx,
+  workspaceId: string,
+): Promise<{ conversationId: string; runId: string }[]> {
   return (
     await db
       .select({ conversationId: conversations.id, runId: conversations.closePendingRunId })
       .from(conversations)
-      .where(and(isNotNull(conversations.closePendingRunId), isNull(conversations.closedAt)))
+      .innerJoin(channels, eq(channels.id, conversations.channelId))
+      .where(
+        and(
+          eq(channels.workspaceId, workspaceId),
+          isNotNull(conversations.closePendingRunId),
+          isNull(conversations.closedAt),
+        ),
+      )
       .orderBy(asc(conversations.createdAt), asc(conversations.id))
       .all()
   ).flatMap((r) => (r.runId === null ? [] : [{ conversationId: r.conversationId, runId: r.runId }]));

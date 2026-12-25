@@ -302,7 +302,7 @@ describe("DELETE /conversations/:id/agents/:agentId — 내보내기 [Review Foc
     await t.mention(t.sessionA, "@guest 아직 있어?");
     await settle();
     expect(t.adapter.calls.send).toHaveLength(sent);
-    expect(await listOpenRuns(t.app.db)).toEqual([]);
+    expect(await listOpenRuns(t.app.db, { workspaceId: t.app.workspaceId })).toEqual([]);
   });
 
   it("초대하지 않은 에이전트를 내보내면 404", async () => {

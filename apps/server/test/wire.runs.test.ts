@@ -320,7 +320,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       expect(messages.find((m) => m.id === card.id)?.interactions).toEqual(updated.interactions);
     } finally {
       // 상호작용 런 둘을 닫는다 — 같은 세션에 남으면 뒤 테스트의 멘션 런이 줄을 선다
-      for (const run of (await listOpenRuns(app.db)).filter(
+      for (const run of (await listOpenRuns(app.db, { workspaceId: app.workspaceId })).filter(
         (r) => r.channelId === channel.id && r.id !== source.id,
       )) {
         await socket.emitWithAck("run.abort", { runId: run.id });

@@ -397,7 +397,7 @@ describe("fakeAgentScript", () => {
     for (const text of own)
       for (const keyword of DEV_FAKE_KEYWORDS)
         expect(text, `${JSON.stringify(text)} ⊃ ${keyword}`).not.toContain(keyword);
-  });
+  }, 30_000); // 대본을 키워드마다 끝까지 돌린다 — 바쁜 머신에서 기본 5초를 넘긴다
 
   it("한글 핸들 멘션도 릴레이한다 — 붙여 쓴 조사는 뗀다", () => {
     const reply = fakeAgentScript(

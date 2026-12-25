@@ -110,7 +110,7 @@ describe("countRunsTodayInWorkspace", () => {
     await fill(b.id, 3);
     await fill(a.id, 4, DAY(0, 0, 0));
     await fill(b.id, 5, new Date(DAY(0).getTime() - 1));
-    expect(await countRunsTodayInWorkspace(db, clock)).toBe(9);
+    expect(await countRunsTodayInWorkspace(db, workspaceId, clock)).toBe(9);
   });
 });
 

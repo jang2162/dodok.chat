@@ -571,7 +571,7 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
         rootMessageId: message.id,
       });
       expect((await t.services.runs.activeRuns(t.channel.id)).map((r) => r.id)).toEqual(
-        (await listOpenRuns(t.db)).map((r) => r.id),
+        (await listOpenRuns(t.db, { workspaceId: t.workspaceId })).map((r) => r.id),
       );
     } finally {
       await t.services.orchestrator.stop();

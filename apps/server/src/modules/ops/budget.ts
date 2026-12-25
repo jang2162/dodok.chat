@@ -62,7 +62,7 @@ export function createRunGate(deps: {
   // 워크스페이스 상한을 먼저 본다 — 둘 다 넘었으면 사람에게는 더 넓은 쪽이 원인이다
   async function hitOf(channelId: string, at: Date): Promise<LimitHit | null> {
     const workspaceLimit = (await getOpsSettings(db, workspaceId)).dailyRunLimit;
-    if (workspaceLimit !== null && (await countRunsTodayInWorkspace(db, at)) >= workspaceLimit) {
+    if (workspaceLimit !== null && (await countRunsTodayInWorkspace(db, workspaceId, at)) >= workspaceLimit) {
       return { scope: "workspace", limit: workspaceLimit };
     }
     // 채널 한도는 일반 채널에만 — DM·direct 는 워크스페이스 상한만 센다(에이전트 DM 계획 판정 PD6). 그래서 DM 에서 막혀도 운영 사건

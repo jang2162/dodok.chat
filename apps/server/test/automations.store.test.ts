@@ -169,12 +169,14 @@ describe("dueSchedules", () => {
     const { db, a, b } = await setup();
     const token = issueWebhookToken();
     const late = await insertAutomation(db, scheduleRow(a, { name: "늦게", nextRunAt: at(0) }));
-    const early = await insertAutomation(db, scheduleRow(b, { name: "일찍", nextRunAt: at(-5) }));
+    const early = await insertAutomation(db, scheduleRow(a, { name: "일찍", nextRunAt: at(-5) }));
     await insertAutomation(db, scheduleRow(a, { name: "아직", nextRunAt: at(1) }));
     await insertAutomation(db, scheduleRow(a, { name: "꺼짐", enabled: false, nextRunAt: at(-1) }));
     await insertAutomation(db, scheduleRow(a, { name: "시각 없음", nextRunAt: null }));
     await insertAutomation(db, webhookRow(a, token, { nextRunAt: at(-1) }));
-    expect((await dueSchedules(db, at(0))).map((r) => r.id)).toEqual([early.id, late.id]);
+    const elsewhere = await insertAutomation(db, scheduleRow(b, { name: "남의 것", nextRunAt: at(-5) }));
+    expect((await dueSchedules(db, a.workspaceId, at(0))).map((r) => r.id)).toEqual([early.id, late.id]);
+    expect((await dueSchedules(db, b.workspaceId, at(0))).map((r) => r.id)).toEqual([elsewhere.id]);
   });
 });
 

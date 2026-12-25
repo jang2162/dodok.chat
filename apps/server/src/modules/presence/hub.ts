@@ -16,13 +16,14 @@ export const PRESENCE_GRACE_MS = 20_000;
 const TERMINAL = [...TERMINAL_STATUSES];
 
 /** 끝나지 않은 런이 있는 에이전트 — 어느 채널·대화의 런인지는 돌려주지 않는다(남의 DM 런이 드러나지 않게) */
-export async function openRunAgentIds(db: DbOrTx): Promise<Set<string>> {
+export async function openRunAgentIds(db: DbOrTx, workspaceId: string): Promise<Set<string>> {
   return new Set(
     (
       await db
         .selectDistinct({ agentId: runs.agentId })
         .from(runs)
-        .where(notInArray(runs.status, TERMINAL))
+        .innerJoin(agents, eq(agents.id, runs.agentId))
+        .where(and(eq(agents.workspaceId, workspaceId), notInArray(runs.status, TERMINAL)))
         .all()
     ).map((r) => r.agentId),
   );

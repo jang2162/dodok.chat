@@ -726,7 +726,7 @@ export async function archiveAgent(
       .where(and(eq(agents.id, id), eq(agents.workspaceId, workspaceId)))
       .get());
   if (!current) throw apiError("NOT_FOUND", "agent not found");
-  const open = (await listOpenRuns(db)).filter((run) => run.agentId === id);
+  const open = await listOpenRuns(db, { agentId: id });
   for (const run of open.reverse()) await deps.orchestrator.abort(run.id);
   return apiAgent(db, current);
 }

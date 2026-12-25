@@ -98,6 +98,7 @@ async function setup(
   bus.on("run.event", (p) => events.push(p.event));
   const orch = createOrchestrator({
     db,
+    workspaceId: ids.workspaceId,
     bus,
     registry: createAdapterRegistry([adapter]),
     logger: logger as unknown as OrchestratorLogger,
@@ -2009,6 +2010,7 @@ describe("orchestrator", () => {
     const rebootAdapter = new FakeAdapter();
     const rebooted = createOrchestrator({
       db: t.db,
+      workspaceId: t.workspaceId,
       bus: t.bus,
       registry: createAdapterRegistry([rebootAdapter]),
       logger: t.logger as unknown as OrchestratorLogger,

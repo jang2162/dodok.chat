@@ -259,7 +259,7 @@ describe("runs store", () => {
   });
 
   it("findOpenRunBySession 은 그 연결·세션의 가장 오래된 미종료 런, listOpenRuns 는 미종료 전부", async () => {
-    const { db, newRun, sessionKey } = await setup();
+    const { workspaceId, db, newRun, sessionKey } = await setup();
     const t = (s: number) => new Date(Date.UTC(2026, 8, 15, 0, 0, s));
     const done = await newRun({ createdAt: t(1), connectionId: "g1" });
     await updateRun(db, done.id, { status: "done" });
@@ -278,7 +278,12 @@ describe("runs store", () => {
     expect((await findOpenRunBySession(db, "g2", sessionKey))?.id).toBe(elsewhere.id);
     expect(await findOpenRunBySession(db, "g1", "agent:nobody:dodok:channel:x")).toBeUndefined();
     expect(await findOpenRunBySession(db, "g3", sessionKey)).toBeUndefined();
-    expect((await listOpenRuns(db)).map((r) => r.id)).toEqual([elsewhere.id, head.id, waiting.id, other.id]);
+    expect((await listOpenRuns(db, { workspaceId })).map((r) => r.id)).toEqual([
+      elsewhere.id,
+      head.id,
+      waiting.id,
+      other.id,
+    ]);
   });
 
   it("findRunByTriggerMessage 는 트리거 메시지(와 에이전트)로 가장 최근 런을 찾는다", async () => {

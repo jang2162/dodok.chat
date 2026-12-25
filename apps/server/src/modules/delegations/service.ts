@@ -96,6 +96,7 @@ const BLOCKED_TEXT: Record<string, string> = {
 
 export function createDelegationService(deps: {
   db: Db;
+  workspaceId: string;
   bus: ServerBus;
   enqueue: GatherEnqueue;
   /** 오케스트레이터의 abort — 위임자 런을 중지하면 아직 큐에 있는 깨우기 런을 멈춘다(스펙 「사람이 중지할 때」) */
@@ -105,7 +106,7 @@ export function createDelegationService(deps: {
   setTimer?: typeof setTimeout;
   clearTimer?: typeof clearTimeout;
 }): DelegationService {
-  const { db, bus, logger } = deps;
+  const { db, bus, logger, workspaceId } = deps;
   const now = deps.now ?? (() => new Date());
   // 부를 때 고른다 — 시험의 가짜 타이머가 서비스를 만든 뒤에 깔려도 따른다
   const setTimer = (fn: () => void, ms: number) => (deps.setTimer ?? setTimeout)(fn, ms);
@@ -595,7 +596,7 @@ export function createDelegationService(deps: {
 
     async recoverOnBoot() {
       return db.section(async () => {
-        const open = await listOpenDelegations(db);
+        const open = await listOpenDelegations(db, { workspaceId });
         for (const d of open) {
           // 깨우기를 잡아 둔 채 꺼졌다 — 런이 기록되지 않았으니 같은 본문으로 다시 넣는다
           if (d.status === "summarizing" && !d.wakeRunId && d.resultText !== null) {
@@ -607,7 +608,7 @@ export function createDelegationService(deps: {
         for (const conversationId of new Set(open.map((d) => d.conversationId))) {
           await guarded("delegation recover failed", async () => evaluateConversation(conversationId));
         }
-        for (const d of await listOpenDelegations(db)) {
+        for (const d of await listOpenDelegations(db, { workspaceId })) {
           if (d.status === "gathering") arm(d);
         }
       });

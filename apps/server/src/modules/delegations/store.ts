@@ -2,7 +2,7 @@ import { DelegationStatus } from "@dodok/shared";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { DbOrTx } from "../../db/client";
-import { delegationMembers, delegations } from "../../db/schema.sqlite";
+import { channels, delegationMembers, delegations } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 
@@ -132,17 +132,27 @@ export async function listMembers(db: DbOrTx, id: string): Promise<DelegationMem
   ).map(rowToMember);
 }
 
-/** 열린(gathering·summarizing) 위임 — 대화로 거를 수 있다 */
+/** 열린(gathering·summarizing) 위임 — 대화 하나나 워크스페이스 하나의 것 */
 export async function listOpenDelegations(
   db: DbOrTx,
-  filter: { conversationId?: string } = {},
+  of: { conversationId: string } | { workspaceId: string },
 ): Promise<Delegation[]> {
   const open = inArray(delegations.status, [...OPEN_DELEGATION_STATUSES]);
   return (
     await db
       .select()
       .from(delegations)
-      .where(filter.conversationId ? and(open, eq(delegations.conversationId, filter.conversationId)) : open)
+      .where(
+        and(
+          open,
+          "conversationId" in of
+            ? eq(delegations.conversationId, of.conversationId)
+            : inArray(
+                delegations.channelId,
+                db.select({ id: channels.id }).from(channels).where(eq(channels.workspaceId, of.workspaceId)),
+              ),
+        ),
+      )
       .orderBy(asc(delegations.createdAt), asc(delegations.id))
       .all()
   ).map(rowToDelegation);

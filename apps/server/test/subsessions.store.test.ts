@@ -233,11 +233,13 @@ describe("subsessions store", () => {
     const s = await setup();
     const child = await s.open(s.conversationId, s.web);
     await reserveClose(s.db, child.id, { runId: uuid(), resultText: "예약 결과" });
-    expect(await pendingCloses(s.db)).toEqual([{ conversationId: child.id, runId: expect.any(String) }]);
+    expect(await pendingCloses(s.db, s.workspaceId)).toEqual([
+      { conversationId: child.id, runId: expect.any(String) },
+    ]);
     expect(await finalizeClose(s.db, child.id, { resultText: "사람 결과", byUserId: s.userId })).toBe(true);
     expect(await finalizeClose(s.db, child.id, { resultText: "또" })).toBe(false);
     expect((await getConversation(s.db, child.id))?.subsession?.resultText).toBe("사람 결과");
-    expect(await pendingCloses(s.db)).toEqual([]);
+    expect(await pendingCloses(s.db, s.workspaceId)).toEqual([]);
     const row = await s.db.select().from(conversations).where(eq(conversations.id, child.id)).get();
     expect(row?.closePendingRunId).toBeNull();
   });

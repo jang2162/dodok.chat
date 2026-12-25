@@ -52,7 +52,7 @@ export async function buildOpsStatus(ctx: OpsStatusContext): Promise<OpsStatus> 
     disk: ctx.disk(),
     adapter,
     gateways,
-    runsToday: await countRunsTodayInWorkspace(ctx.db, at),
+    runsToday: await countRunsTodayInWorkspace(ctx.db, ctx.workspaceId, at),
     dailyRunLimit: settings.dailyRunLimit,
     timeZone: settings.timeZone,
     blockedToday: (await ctx.ops.countsSince("run_limit", midnight)).get("workspace") ?? 0,

@@ -86,13 +86,18 @@ export async function deleteAutomation(db: DbOrTx, workspaceId: string, id: stri
   if (deleted.length === 0) throw apiError("NOT_FOUND", "automation not found");
 }
 
-/** 켜진 예약 가운데 next_run_at 이 now 이하인 행, 이른 차례로 */
-export async function dueSchedules(db: DbOrTx, now: Date): Promise<AutomationRow[]> {
+/** 그 워크스페이스의 켜진 예약 가운데 next_run_at 이 now 이하인 행, 이른 차례로 */
+export async function dueSchedules(db: DbOrTx, workspaceId: string, now: Date): Promise<AutomationRow[]> {
   return db
     .select()
     .from(automations)
     .where(
-      and(eq(automations.enabled, true), eq(automations.kind, "schedule"), lte(automations.nextRunAt, now)),
+      and(
+        eq(automations.workspaceId, workspaceId),
+        eq(automations.enabled, true),
+        eq(automations.kind, "schedule"),
+        lte(automations.nextRunAt, now),
+      ),
     )
     .orderBy(asc(automations.nextRunAt), asc(automations.id))
     .all();

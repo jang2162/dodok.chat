@@ -223,6 +223,7 @@ export type OrchestratorLogger = Pick<Logger, "debug" | "info" | "warn" | "error
 
 export type OrchestratorDeps = {
   db: Db;
+  workspaceId: string;
   bus: ServerBus;
   /** 런은 에이전트 행의 provider 어댑터로 보낸다. 이벤트는 모든 어댑터에서 받는다 */
   registry: AdapterRegistry;
@@ -370,7 +371,7 @@ function withMessageChanges(inbound: InboundDeliver, pending: PendingMessageChan
 export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   type SendResult = Awaited<ReturnType<AgentAdapter["send"]>>;
   type SentRun = NonNullable<Awaited<ReturnType<typeof sendRun>>>;
-  const { db, bus, registry, logger } = deps;
+  const { db, bus, registry, logger, workspaceId } = deps;
   const now = deps.now ?? (() => new Date());
   const overrides = Object.entries(deps.timeouts ?? {}).filter(([, v]) => v !== undefined);
   const timeouts: RunTimeouts = { ...DEFAULT_RUN_TIMEOUTS, ...Object.fromEntries(overrides) };
@@ -2058,19 +2059,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
     async abortConversation(conversationId) {
       // 대기 런(뒤)부터 거꾸로 — 앞 런을 멈추는 사이 pump 가 뒤 런을 꺼내지 않게(channels/service.ts archiveChannel 과 같다)
-      const open = await db.section(async () =>
-        (await store.listOpenRuns(db)).filter((run) => run.conversationId === conversationId),
-      );
+      const open = await db.section(async () => store.listOpenRuns(db, { conversationId }));
       for (const run of open.reverse()) await api.abort(run.id);
     },
 
     async abortConversationAgent(conversationId, agentId) {
       // abortConversation 과 같이 대기 런(뒤)부터 거꾸로
-      const open = await db.section(async () =>
-        (await store.listOpenRuns(db)).filter(
-          (run) => run.conversationId === conversationId && run.agentId === agentId,
-        ),
-      );
+      const open = await db.section(async () => store.listOpenRuns(db, { conversationId, agentId }));
       for (const run of open.reverse()) await api.abort(run.id);
     },
 
@@ -2087,15 +2082,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async activeRuns(channelId) {
-      return (await store.listOpenRuns(db))
-        .filter((run) => run.channelId === channelId)
-        .map(store.toRunState);
+      return (await store.listOpenRuns(db, { channelId })).map(store.toRunState);
     },
 
     async recoverOnBoot() {
       return db.section(async () => {
         // 부팅 시 메모리 큐는 비어 있다 — 대기 중이던 런도 다시 보내지 않고 닫는다
-        const open = (await store.listOpenRuns(db)).filter((run) => !pending.has(run.id));
+        const open = (await store.listOpenRuns(db, { workspaceId })).filter((run) => !pending.has(run.id));
         for (const run of open) {
           try {
             await applySignal(run.id, {

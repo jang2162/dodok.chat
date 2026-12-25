@@ -98,7 +98,7 @@ describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
 describe("expireStatuses·startStatusExpiry", () => {
   it("지난 값을 DB 에서 지우고 바뀐 사람을 돌려준다 — 메시지·모드를 따로", async () => {
     const { db, workspaceId, userId } = setup();
-    const other = seedWorkspace(db, { userHandle: "other" }).userId;
+    const { userId: other, workspaceId: otherWorkspaceId } = seedWorkspace(db, { userHandle: "other" });
     await updateMyStatus(
       db,
       userId,
@@ -106,9 +106,20 @@ describe("expireStatuses·startStatusExpiry", () => {
       T0,
     );
     await updateMyStatus(db, other, { mode: "away", modeUntil: at(HOUR).toISOString() }, T0);
-    expect(await expireStatuses(db, at(HOUR - 1))).toEqual({ messageUserIds: [], modeUserIds: [] });
-    expect(await expireStatuses(db, at(HOUR))).toEqual({ messageUserIds: [userId], modeUserIds: [other] });
-    expect(await expireStatuses(db, at(HOUR))).toEqual({ messageUserIds: [], modeUserIds: [] });
+    expect(await expireStatuses(db, workspaceId, at(HOUR - 1))).toEqual({
+      messageUserIds: [],
+      modeUserIds: [],
+    });
+    // 다른 워크스페이스의 사람은 그쪽이 지운다
+    expect(await expireStatuses(db, workspaceId, at(HOUR))).toEqual({
+      messageUserIds: [userId],
+      modeUserIds: [],
+    });
+    expect(await expireStatuses(db, workspaceId, at(HOUR))).toEqual({ messageUserIds: [], modeUserIds: [] });
+    expect(await expireStatuses(db, otherWorkspaceId, at(HOUR))).toEqual({
+      messageUserIds: [],
+      modeUserIds: [other],
+    });
     expect(
       (await listPeople(db, workspaceId, at(HOUR))).find((p) => p.id === userId)?.statusMessage,
     ).toBeNull();

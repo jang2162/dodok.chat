@@ -589,7 +589,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     await vi.waitFor(() => expect(runsOf(dm.id)).toHaveLength(2));
     // 워크스페이스 상한 — 지금까지 센 수로 막는다
     await patchOpsSettings(app.db, app.workspaceId, {
-      dailyRunLimit: await countRunsTodayInWorkspace(app.db, new Date()),
+      dailyRunLimit: await countRunsTodayInWorkspace(app.db, app.workspaceId, new Date()),
     });
     await send(socket, { channelId: dm.id, conversationId: message.conversationId, bodyMd: "셋째" });
     await vi.waitFor(() =>

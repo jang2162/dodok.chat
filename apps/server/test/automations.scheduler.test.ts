@@ -66,7 +66,15 @@ async function setup() {
   const record = vi.fn();
   const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as unknown as Logger;
   let timeZone = SEOUL;
-  const deps: SchedulerDeps = { db, bus, route, logger, ops: { record }, timeZone: async () => timeZone };
+  const deps: SchedulerDeps = {
+    db,
+    bus,
+    route,
+    logger,
+    ops: { record },
+    workspaceId: seed.workspaceId,
+    timeZone: async () => timeZone,
+  };
   let n = 0;
   const add = async (over: Partial<NewAutomationRow> = {}) =>
     insertAutomation(db, {
@@ -246,19 +254,19 @@ describe("tick", () => {
 
   it("[Review Focus 5] 보관한 채널의 예약 — 게시 0·error·사건 automation_failed(code CHANNEL_ARCHIVED)·다음 시각으로, 같은 틱의 다른 예약은 게시", async () => {
     const t = await setup();
-    const other = await seedChannelWithAgent(t.db, { channelName: "other" });
-    const archived = await t.add({
-      channelId: other.channelId,
-      workspaceId: other.workspaceId,
-      createdBy: other.userId,
+    const other = await createChannel(t.db, {
+      workspaceId: t.seed.workspaceId,
+      createdBy: t.seed.userId,
+      name: "other",
     });
+    const archived = await t.add({ channelId: other.id });
     const fine = await t.add({ nextRunAt: kst("2026-10-07T09:01") });
-    archive(t.db, other.channelId);
+    archive(t.db, other.id);
 
     await tick(t.deps, NOW);
 
     expect(t.posted(archived.id)).toHaveLength(0);
-    expect(await getAutomation(t.db, other.workspaceId, archived.id)).toMatchObject({
+    expect(await getAutomation(t.db, t.seed.workspaceId, archived.id)).toMatchObject({
       lastStatus: "error",
       nextRunAt: kst("2026-10-08T09:00"),
     });
@@ -649,6 +657,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
 
   const deps = (): SchedulerDeps => ({
     db: app.db,
+    workspaceId: app.workspaceId,
     bus: app.bus,
     logger: app.logger,
     ops: app.ops,
@@ -733,7 +742,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
     const { channelId, automation } = await due("@dev 한도 확인");
     const filler = await due("채우기용");
     await patchOpsSettings(app.db, app.workspaceId, {
-      dailyRunLimit: (await countRunsTodayInWorkspace(app.db, new Date())) + 1,
+      dailyRunLimit: (await countRunsTodayInWorkspace(app.db, app.workspaceId, new Date())) + 1,
     });
     try {
       // 다른 채널의 사람 멘션 하나로 한도를 채운다 — 이 채널의 한도 알림은 자동화 글의 멘션이 막혀서만 생긴다

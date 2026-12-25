@@ -116,9 +116,10 @@ export async function updateMyStatus(
   });
 }
 
-/** 지난 수동 모드·상태 메시지를 DB 에서 지우고 바뀐 사람을 돌려준다 */
+/** 그 워크스페이스의 지난 수동 모드·상태 메시지를 DB 에서 지우고 바뀐 사람을 돌려준다 */
 export async function expireStatuses(
   db: Db,
+  workspaceId: string,
   now: Date,
 ): Promise<{ messageUserIds: string[]; modeUserIds: string[] }> {
   return db.tx(async (tx) => {
@@ -126,7 +127,13 @@ export async function expireStatuses(
       await tx
         .update(users)
         .set({ statusEmoji: null, statusText: null, statusTextUntil: null })
-        .where(and(isNotNull(users.statusTextUntil), lte(users.statusTextUntil, now)))
+        .where(
+          and(
+            eq(users.workspaceId, workspaceId),
+            isNotNull(users.statusTextUntil),
+            lte(users.statusTextUntil, now),
+          ),
+        )
         .returning({ id: users.id })
         .all()
     ).map((r) => r.id);
@@ -134,7 +141,13 @@ export async function expireStatuses(
       await tx
         .update(users)
         .set({ statusMode: "auto", statusModeUntil: null })
-        .where(and(isNotNull(users.statusModeUntil), lte(users.statusModeUntil, now)))
+        .where(
+          and(
+            eq(users.workspaceId, workspaceId),
+            isNotNull(users.statusModeUntil),
+            lte(users.statusModeUntil, now),
+          ),
+        )
         .returning({ id: users.id })
         .all()
     ).map((r) => r.id);
@@ -163,7 +176,7 @@ export function startStatusExpiry(deps: {
   const tick = async () => {
     return deps.db.section(async () => {
       const at = now();
-      const { messageUserIds, modeUserIds } = await expireStatuses(deps.db, at);
+      const { messageUserIds, modeUserIds } = await expireStatuses(deps.db, deps.workspaceId, at);
       if (messageUserIds.length > 0) await broadcastPeople(deps.bus, deps.db, deps.workspaceId);
       for (const userId of new Set([...messageUserIds, ...modeUserIds]))
         await deps.bus.emit("me.status", { userId, status: await readMyStatus(deps.db, userId, at) });

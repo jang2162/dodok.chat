@@ -106,6 +106,7 @@ export type SubsessionService = {
 
 export function createSubsessionService(deps: {
   db: Db;
+  workspaceId: string;
   bus: ServerBus;
   enqueue: RunGate["enqueue"];
   delegations: Pick<
@@ -594,7 +595,7 @@ export function createSubsessionService(deps: {
 
     async recoverOnBoot() {
       return db.section(async () => {
-        for (const { conversationId, runId } of await pendingCloses(db)) {
+        for (const { conversationId, runId } of await pendingCloses(db, deps.workspaceId)) {
           const run = await getRun(db, runId);
           if (run && !TERMINAL_STATUSES.has(run.status)) continue;
           try {

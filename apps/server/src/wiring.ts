@@ -105,6 +105,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
   // 정리 런도 관문을 지난다(스펙 「깨우기」 — 일일 한도). 런 종료마다 열린 위임을 다시 잰다
   const delegations = createDelegationService({
     db,
+    workspaceId,
     bus,
     enqueue: gate.enqueue,
     abortRun: (runId) => orchestrator.abort(runId),
@@ -114,6 +115,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
   // 서브세션 열기·닫기 예약·확인 필요(서브세션 스펙) — 브리프 런도 관문을 지난다. 위임 구독 뒤에 — 위임이 먼저 그 대화를 잰다
   const subsessions = createSubsessionService({
     db,
+    workspaceId,
     bus,
     enqueue: gate.enqueue,
     delegations,
@@ -146,6 +148,7 @@ export async function createServices(deps: ServicesDeps): Promise<Services> {
   });
   orchestrator = createOrchestrator({
     db,
+    workspaceId,
     bus,
     registry,
     logger,

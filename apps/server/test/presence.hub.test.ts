@@ -171,8 +171,8 @@ describe("openRunAgentIds", () => {
       sessionKey: dodokSessionKey("dev", seed.conversationId),
       createdAt: new Date(),
     });
-    expect(await openRunAgentIds(db)).toEqual(new Set([seed.agentId]));
+    expect(await openRunAgentIds(db, seed.workspaceId)).toEqual(new Set([seed.agentId]));
     await updateRun(db, run.id, { status: "done", endedAt: new Date() });
-    expect(await openRunAgentIds(db)).toEqual(new Set());
+    expect(await openRunAgentIds(db, seed.workspaceId)).toEqual(new Set());
   });
 });

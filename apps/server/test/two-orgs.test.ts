@@ -1,0 +1,129 @@
+import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
+import type { RunState } from "@dodok/shared";
+import { eq } from "drizzle-orm";
+import pino from "pino";
+import { v7 as uuid } from "uuid";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createAdapterRegistry } from "../src/adapters/registry";
+import type { Db } from "../src/db/client";
+import { messages, opsEvents, runs } from "../src/db/schema.sqlite";
+import { buildOpsStatus, type OpsStatusContext } from "../src/modules/ops/status";
+import { patchOpsSettings } from "../src/modules/ops/settings";
+import { sendUserMessage } from "../src/modules/messages/service";
+import { insertRun, listOpenRuns, updateRun } from "../src/modules/runs/store";
+import { ServerBus } from "../src/realtime/bus";
+import { createServices, type Services } from "../src/wiring";
+import { newTestDb } from "./helpers/db";
+import { insertGateway } from "./helpers/gateways";
+import { seedChannelWithAgent } from "./helpers/seed";
+
+/** 한 DB 에 조직 둘 — 서비스 묶음은 자기 조직의 것만 세고, 닫고, 알린다 */
+describe("한 서버의 두 조직", () => {
+  const logger = pino({ level: "silent" });
+  let db: Db;
+  type Side = Awaited<ReturnType<typeof side>>;
+  let a: Side;
+  let b: Side;
+
+  async function side(name: string) {
+    const ids = await seedChannelWithAgent(db, { agentHandle: name, channelName: name });
+    const bus = new ServerBus();
+    const states: RunState[] = [];
+    bus.on("run.state", ({ run }) => void states.push(run));
+    const adapter = new FakeAdapter();
+    adapter.upsertGateway(insertGateway(db, ids.workspaceId, { id: uuid(), name }));
+    const services: Services = await createServices({
+      db,
+      bus,
+      logger,
+      registry: createAdapterRegistry([adapter]),
+      workspaceId: ids.workspaceId,
+    });
+    const run = async () =>
+      insertRun(db, {
+        channelId: ids.channelId,
+        conversationId: ids.conversationId,
+        agentId: ids.agentId,
+        triggerKind: "mention",
+        rootMessageId: uuid(),
+        relayDepth: 0,
+        sessionKey: `k:${name}`,
+        createdAt: new Date(),
+      });
+    const post = async (bodyMd: string) =>
+      (
+        await sendUserMessage(db, bus, {
+          conversationId: ids.conversationId,
+          authorId: ids.userId,
+          clientMsgId: uuid(),
+          bodyMd,
+        })
+      ).message;
+    const ask = async () => services.router.routeMessage(await post(`<@a:${ids.agentId}> 부탁`));
+    return { ...ids, bus, states, services, adapter, run, ask };
+  }
+
+  beforeEach(async () => {
+    db = newTestDb();
+    a = await side("alpha");
+    b = await side("beta");
+  });
+  afterEach(async () => {
+    for (const s of [a, b]) {
+      s.services.delegations.stop();
+      s.services.background.close();
+      await s.services.orchestrator.stop();
+    }
+  });
+
+  const runsOf = async (s: Side) => db.select().from(runs).where(eq(runs.channelId, s.channelId)).all();
+
+  it("하루 한도는 자기 조직의 런만 센다", async () => {
+    await patchOpsSettings(db, a.workspaceId, { dailyRunLimit: 3 });
+    await patchOpsSettings(db, b.workspaceId, { dailyRunLimit: 3 });
+    for (let i = 0; i < 3; i++) await updateRun(db, (await b.run()).id, { status: "done" });
+    await a.ask();
+    await b.ask();
+    await db.idle();
+    expect(await runsOf(a)).toHaveLength(1);
+    expect(await runsOf(b)).toHaveLength(3);
+    const hits = await db.select().from(opsEvents).where(eq(opsEvents.kind, "run_limit")).all();
+    expect(hits.map((e) => e.workspaceId)).toEqual([b.workspaceId]);
+  });
+
+  it("운영 상태의 오늘 런도 자기 조직만", async () => {
+    await b.run();
+    await b.run();
+    const status = (s: Side) =>
+      buildOpsStatus({
+        db,
+        workspaceId: s.workspaceId,
+        adapter: s.adapter,
+        ops: s.services.ops,
+        disk: () => ({ level: "unknown" }),
+        serverVersion: "test",
+        startedAt: new Date(),
+        previousClean: () => null,
+      } satisfies OpsStatusContext);
+    expect((await status(a)).runsToday).toBe(0);
+    expect((await status(b)).runsToday).toBe(2);
+  });
+
+  it("부팅 정리는 남의 열린 런을 닫지 않고, 그 이벤트가 남의 버스로 가지 않는다", async () => {
+    const mine = await a.run();
+    const theirs = await b.run();
+    expect(await a.services.orchestrator.recoverOnBoot()).toBe(1);
+    expect((await listOpenRuns(db, { workspaceId: a.workspaceId })).map((r) => r.id)).toEqual([]);
+    expect((await listOpenRuns(db, { workspaceId: b.workspaceId })).map((r) => r.id)).toEqual([theirs.id]);
+    expect(a.states.map((s) => s.id)).toEqual([mine.id]);
+    expect(b.states).toEqual([]);
+  });
+
+  it("한 조직에 온 글은 다른 조직에 글도 런도 만들지 않는다", async () => {
+    await a.ask();
+    await db.idle();
+    expect(await runsOf(b)).toEqual([]);
+    expect(await db.select().from(messages).where(eq(messages.channelId, b.channelId)).all()).toEqual([]);
+    expect(b.states).toEqual([]);
+  });
+});

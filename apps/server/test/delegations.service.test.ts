@@ -83,6 +83,7 @@ async function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeo
   const make = (): DelegationService =>
     createDelegationService({
       db,
+      workspaceId: seed.workspaceId,
       bus,
       enqueue,
       abortRun,

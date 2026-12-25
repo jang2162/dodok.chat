@@ -76,7 +76,7 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
     };
     // 열린 런(만든 순서) — 대기 런도 든다
     const runIdsOf = async (conversationId: string) =>
-      (await listOpenRuns(app.db)).filter((r) => r.conversationId === conversationId).map((r) => r.id);
+      (await listOpenRuns(app.db, { conversationId })).map((r) => r.id);
 
     await mention(a);
     await mention(b);
