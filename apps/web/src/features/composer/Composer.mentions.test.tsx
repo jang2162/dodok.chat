@@ -318,14 +318,14 @@ const mentionsIn = (json: JSONContent): string[] => {
 };
 
 describe("@ 단추 — 클릭으로 멘션 [UI 시안 02]", () => {
-  it("검색·체크박스로 둘을 골라 「2명 넣기」 — 커서 자리에 자동완성과 같은 멘션 칩 둘, 칩마다 공백", async () => {
+  it("검색·체크박스로 둘을 골라 「2명 멘션」 — 커서 자리에 자동완성과 같은 멘션 칩 둘, 칩마다 공백", async () => {
     const user = userEvent.setup();
     const { editor } = renderComposer();
     setDoc(editor, doc(p(t("안녕 "))));
     // 편집기의 미뤄 둔 focus 프레임이 열린 팝오버의 초점을 뺏어 닫지 않게 먼저 돌린다
     await flushEditorFrames();
-    await user.click(screen.getByRole("button", { name: "에이전트 부르기" }));
-    const dialog = await screen.findByRole("dialog", { name: "에이전트 부르기" });
+    await user.click(screen.getByRole("button", { name: "에이전트 멘션" }));
+    const dialog = await screen.findByRole("dialog", { name: "에이전트 멘션" });
     // 후보는 @ 자동완성과 같은 목록 — 에이전트(멤버 순) 다음 사람
     expect(
       within(within(dialog).getByRole("group", { name: "에이전트" }))
@@ -334,16 +334,16 @@ describe("@ 단추 — 클릭으로 멘션 [UI 시안 02]", () => {
     ).toEqual(["@dev", "@fin"]);
     expect(within(dialog).getByRole("group", { name: "사람" })).toHaveTextContent("@owner");
     // 검색은 핸들·이름·별칭
-    await user.type(within(dialog).getByRole("searchbox", { name: "에이전트 찾기" }), "fin");
+    await user.type(within(dialog).getByRole("searchbox", { name: "에이전트 검색" }), "fin");
     expect(
       within(dialog)
         .getAllByRole("checkbox")
         .map((c) => c.getAttribute("aria-label")),
     ).toEqual(["@fin"]);
     await user.click(within(dialog).getByRole("checkbox", { name: "@fin" }));
-    await user.clear(within(dialog).getByRole("searchbox", { name: "에이전트 찾기" }));
+    await user.clear(within(dialog).getByRole("searchbox", { name: "에이전트 검색" }));
     await user.click(within(dialog).getByRole("checkbox", { name: "@dev" }));
-    await user.click(within(dialog).getByRole("button", { name: "2명 넣기" }));
+    await user.click(within(dialog).getByRole("button", { name: "2명 멘션" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await flushEditorFrames();
     // 고른 순서가 아니라 목록 순서(dev → fin)
@@ -362,13 +362,13 @@ describe("@ 단추 — 클릭으로 멘션 [UI 시안 02]", () => {
     const { editor } = renderComposer();
     setDoc(editor, doc(p(mention(`a:${DEV.id}`, "dev"), t(" 봐 줘"))));
     await flushEditorFrames();
-    await user.click(screen.getByRole("button", { name: "에이전트 부르기" }));
-    const dialog = await screen.findByRole("dialog", { name: "에이전트 부르기" });
-    const dev = within(dialog).getByRole("checkbox", { name: "@dev — 이미 넣음" });
+    await user.click(screen.getByRole("button", { name: "에이전트 멘션" }));
+    const dialog = await screen.findByRole("dialog", { name: "에이전트 멘션" });
+    const dev = within(dialog).getByRole("checkbox", { name: "@dev, 추가됨" });
     expect(dev).toBeChecked();
     expect(dev).toBeDisabled();
     expect(within(dialog).getByRole("checkbox", { name: "@fin" })).not.toBeChecked();
-    expect(within(dialog).getByRole("button", { name: "넣을 후보를 고르세요" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "멘션할 대상을 선택하세요" })).toBeDisabled();
   });
 
   it("1:1 에이전트 DM 에는 @ 단추가 없다", () => {
@@ -377,7 +377,7 @@ describe("@ 단추 — 클릭으로 멘션 [UI 시안 02]", () => {
         {children}
       </DmViewContext.Provider>
     ));
-    expect(screen.queryByRole("button", { name: "에이전트 부르기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "에이전트 멘션" })).toBeNull();
   });
 });
 
@@ -408,15 +408,15 @@ describe("@ 단추 — 넣을 에이전트가 있을 때만 [UI 시안 02]", () 
   it("사람 1:1 DM(에이전트 후보 0명)에는 @ 단추가 없다", async () => {
     await renderDirect(people);
     // 사람 후보(mia)는 있어도 그리지 않는다
-    expect(screen.queryByRole("button", { name: "에이전트 부르기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "에이전트 멘션" })).toBeNull();
   });
 
   it("그룹 DM 에 에이전트가 있으면 단추가 있고, 에이전트 갈래가 위·사람은 「사람」 갈래로 아래", async () => {
     const user = userEvent.setup();
     await renderDirect([memberOf(DEV.id), ...people]);
     await flushEditorFrames();
-    await user.click(await screen.findByRole("button", { name: "에이전트 부르기" }));
-    const dialog = await screen.findByRole("dialog", { name: "에이전트 부르기" });
+    await user.click(await screen.findByRole("button", { name: "에이전트 멘션" }));
+    const dialog = await screen.findByRole("dialog", { name: "에이전트 멘션" });
     const groups = within(dialog).getAllByRole("group");
     expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["에이전트", "사람"]);
     expect(
@@ -527,7 +527,7 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "true"));
     expect(screen.getByRole("listbox", { name: "멘션 후보" })).toBeInTheDocument();
     expect(mentionsIn(editor.getJSON())).toEqual([]);
-    expect(screen.getByRole("button", { name: "1명 넣기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1명 멘션" })).toBeInTheDocument();
     fireEvent.keyDown(box, { key: "Tab" });
     await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "false"));
     expect(screen.queryByRole("button", { name: /명 넣기$/ })).toBeNull();
@@ -540,7 +540,7 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     fireEvent.keyDown(box, { key: "Tab" }); // fin
     fireEvent.keyDown(box, { key: "ArrowUp" });
     fireEvent.keyDown(box, { key: "Tab" }); // dev
-    await waitFor(() => expect(screen.getByRole("button", { name: "2명 넣기" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "2명 멘션" })).toBeInTheDocument());
     fireEvent.keyDown(box, { key: "Enter" });
     await closed();
     expect(fake.sentOf("message.send")).toEqual([]);
@@ -562,7 +562,7 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     expect(editor.getText()).toBe("@fin ");
   });
 
-  it("클릭은 체크를 켜고 끄고, 「N명 넣기」가 넣는다", async () => {
+  it("클릭은 체크를 켜고 끄고, 「N명 멘션」가 넣는다", async () => {
     const user = userEvent.setup();
     const { editor } = await openAt();
     await user.click(option("owner"));
@@ -571,7 +571,7 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     await user.click(option("owner"));
     expect(option("dev")).toHaveAttribute("aria-checked", "true");
     expect(mentionsIn(editor.getJSON())).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "2명 넣기" }));
+    await user.click(screen.getByRole("button", { name: "2명 멘션" }));
     await closed();
     expect(mentionsIn(editor.getJSON())).toEqual(["dev", "owner"]);
   });
@@ -582,13 +582,13 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     await waitFor(() => expect(option("dev")).toHaveAttribute("aria-checked", "true"));
     act(() => void editor.commands.insertContent("f"));
     await waitFor(() => expect(screen.getAllByRole("option").map(rowText)).toEqual(["Finance@finAI꺼짐"]));
-    expect(screen.getByRole("button", { name: "1명 넣기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1명 멘션" })).toBeInTheDocument();
     fireEvent.keyDown(box, { key: "Tab" }); // fin
-    await waitFor(() => expect(screen.getByRole("button", { name: "2명 넣기" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: "2명 멘션" })).toBeInTheDocument());
     // 맞는 줄이 없어도 체크가 있으면 목록(넣기 단추)은 남고 Enter 는 넣기
     act(() => void editor.commands.insertContent("zz"));
     await waitFor(() => expect(screen.queryAllByRole("option")).toEqual([]));
-    expect(screen.getByRole("button", { name: "2명 넣기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2명 멘션" })).toBeInTheDocument();
     fireEvent.keyDown(box, { key: "Enter" });
     await closed();
     expect(fake.sentOf("message.send")).toEqual([]);
@@ -605,13 +605,13 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
       // false = preventDefault 됨
       expect(fireEvent.keyDown(box, { key }), key).toBe(false);
     }
-    expect(screen.getByRole("button", { name: "1명 넣기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1명 멘션" })).toBeInTheDocument();
     fireEvent.keyDown(box, { key: "Enter" });
     await closed();
     expect(editor.getText()).toBe("@dev ");
   });
 
-  it("이미 초안에 든 후보는 체크된 채 잠기고 「이미 넣음」 — Tab·클릭으로 바뀌지 않는다", async () => {
+  it("이미 초안에 든 후보는 체크된 채 잠기고 「추가됨」 — Tab·클릭으로 바뀌지 않는다", async () => {
     const user = userEvent.setup();
     const view = renderComposer();
     setDoc(view.editor, doc(p(mention(`a:${DEV.id}`, "dev"), t(" "))));
@@ -622,14 +622,14 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     await flushEditorFrames();
     await screen.findByRole("listbox", { name: "멘션 후보" });
     expect(option("dev")).toHaveAttribute("aria-checked", "true");
-    expect(option("dev")).toHaveTextContent("이미 넣음");
+    expect(option("dev")).toHaveTextContent("추가됨");
     fireEvent.keyDown(view.box, { key: "Tab" });
     await user.click(option("dev"));
     expect(option("dev")).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByRole("button", { name: /명 넣기$/ })).toBeNull();
   });
 
-  it("줄의 화면 읽기 이름은 @ 단추 피커와 같다 — `@핸들`, 이미 든 것은 「— 이미 넣음」", async () => {
+  it("줄의 화면 읽기 이름은 @ 단추 피커와 같다 — `@핸들`, 이미 든 것은 「, 추가됨」", async () => {
     const user = userEvent.setup();
     const view = renderComposer();
     setDoc(view.editor, doc(p(mention(`a:${DEV.id}`, "dev"), t(" "))));
@@ -639,13 +639,13 @@ describe("@ 입력 목록 — 여럿 고르기", () => {
     });
     await flushEditorFrames();
     const list = await screen.findByRole("listbox", { name: "멘션 후보" });
-    const names = ["@dev — 이미 넣음", "@fin", "@owner"];
+    const names = ["@dev, 추가됨", "@fin", "@owner"];
     for (const name of names) expect(within(list).getByRole("option", { name })).toBeInTheDocument();
     fireEvent.keyDown(view.box, { key: "Escape" });
     await closed();
 
-    await user.click(screen.getByRole("button", { name: "에이전트 부르기" }));
-    const dialog = await screen.findByRole("dialog", { name: "에이전트 부르기" });
+    await user.click(screen.getByRole("button", { name: "에이전트 멘션" }));
+    const dialog = await screen.findByRole("dialog", { name: "에이전트 멘션" });
     for (const name of names) expect(within(dialog).getByRole("checkbox", { name })).toBeInTheDocument();
   });
 
@@ -727,8 +727,8 @@ describe("후보 줄 — @ 입력 목록과 @ 단추 피커가 같은 줄", () =
     fireEvent.keyDown(view.box, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
 
-    await user.click(screen.getByRole("button", { name: "에이전트 부르기" }));
-    const dialog = await screen.findByRole("dialog", { name: "에이전트 부르기" });
+    await user.click(screen.getByRole("button", { name: "에이전트 멘션" }));
+    const dialog = await screen.findByRole("dialog", { name: "에이전트 멘션" });
     expectOneLine(within(dialog).getByRole("checkbox", { name: "@keyring-notes-market" }).closest("label")!);
   });
 });

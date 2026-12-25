@@ -38,8 +38,8 @@ import { agentOwnerOf, connectionOwnerMaps } from "./useConnectionTree";
  * 에이전트 상세(연결 탭 통합 스펙 3.3, 연결 재설계 스펙 목표 3). 머리: 큰 아바타 · 이름 · 값 줄(핸들·제공자 id) · 칩 줄(프로그램 또는
  * OpenClaw · 러너/Gateway 링크 · 프로젝트 링크), 오른쪽에 「DM 보내기」와 이름표 있는 켜기 스위치. 카드: 「실행」(러너 에이전트만 —
  * 프로그램(읽기 전용 — 만든 뒤 바꾸는 API 가 없다)·새 세션 시작값·작업 디렉터리 밖 허용·지시, 봇이면 지시 자리에 봇 정의) · 「프로필」(사진, OpenClaw 는 메모 —
- * 에이전트에게 전달되지 않음) · 「DM 허용」(세그먼트) · 「런 상한」(분, 비우면 없음) · 「관리」(Gateway 옮기기·삭제, 붉은 테두리). 고칠 수 없는 사람(그 에이전트 연결의
- * 주인도 admin 이상도 아니다 — 연결 탭 통합 스펙 5.2)에게는 값만 보인다. 보관(삭제)한 에이전트면 「삭제된 에이전트」 칩과 「되살리기」.
+ * 에이전트에게 전달되지 않음) · 「DM 허용」(세그먼트) · 「실행 시간 제한」(분, 비우면 없음) · 「관리」(Gateway 옮기기·삭제, 붉은 테두리). 고칠 수 없는 사람(그 에이전트 연결의
+ * 주인도 admin 이상도 아니다 — 연결 탭 통합 스펙 5.2)에게는 값만 보인다. 보관(삭제)한 에이전트면 「삭제된 에이전트」 칩과 「복원」.
  * 보관하면 트리로 돌아가 「삭제된 에이전트 N」 단추로, 되살리면 이 상세의 제목으로 초점이 간다
  */
 export function AgentDetail() {
@@ -112,8 +112,8 @@ export function AgentDetail() {
         {openclaw && agent.gateway === null && (
           <p className="text-xs font-medium text-ui-danger-text">
             {canMove
-              ? "Gateway 가 삭제됨 — 다른 Gateway 로 옮기세요"
-              : "Gateway 가 삭제됨 — admin 이 다른 Gateway 로 옮길 때까지 답하지 못합니다"}
+              ? "Gateway가 삭제되었습니다. 다른 Gateway로 이동하세요."
+              : "Gateway가 삭제되어 답할 수 없습니다. 관리자에게 다른 Gateway로 이동을 요청하세요."}
           </p>
         )}
         {readOnly && <p className="text-xs text-ui-muted">{LOCKED_NOTICE}</p>}
@@ -133,9 +133,9 @@ export function AgentDetail() {
                       {PROGRAM_META[agent.program].name}
                     </>
                   ) : (
-                    "모름"
+                    "알 수 없음"
                   )}
-                  <span className="text-xs text-ui-muted">(만든 뒤에는 바꿀 수 없습니다)</span>
+                  <span className="text-xs text-ui-muted">(만든 뒤에는 변경할 수 없습니다)</span>
                 </dd>
               </dl>
               {!readOnly && agent.sessionDefaults && (
@@ -164,7 +164,7 @@ export function AgentDetail() {
           <DetailCard title="DM 허용">
             <DmAccessField agent={agent} readOnly={readOnly} />
           </DetailCard>
-          <DetailCard title="런 상한">
+          <DetailCard title="실행 시간 제한">
             <RunTimeoutField agent={agent} readOnly={readOnly} />
           </DetailCard>
           {(!readOnly || canMove) && (
@@ -256,7 +256,7 @@ function AgentChips({ agent }: { agent: Agent }) {
 }
 
 /**
- * 보관한 에이전트 — 제공자 id 와 「되살리기」(admin 이상). 프로젝트가 없는 옛 러너 에이전트는 되살릴 수 없다(서버도 막는다)
+ * 보관한 에이전트 — 제공자 id 와 「복원」(admin 이상). 프로젝트가 없는 옛 러너 에이전트는 되살릴 수 없다(서버도 막는다)
  */
 function ArchivedBody({
   agent,
@@ -282,11 +282,11 @@ function ArchivedBody({
           <Button
             size="sm"
             color="neutral"
-            aria-label={`${handle} 되살리기`}
+            aria-label={`${handle} 복원`}
             disabled={isPending}
             onClick={() => restore(agent.id, onRestored)}
           >
-            {isPending ? "되살리는 중…" : "되살리기"}
+            {isPending ? "복원하는 중…" : "복원"}
           </Button>
         ))}
     </div>

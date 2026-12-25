@@ -106,7 +106,7 @@ function ActivityBody({ channelId }: { channelId: string }) {
   );
 
   /**
-   * `?run=` — 알약의 셸 줄·서브에이전트 패널의 「띄운 실행 보기」. 그 카드를 펼쳐 보이고, 같은 줄을 다시 눌러도 듣게 주소에서 지운다.
+   * `?run=` — 알약의 셸 줄·서브에이전트 패널의 「시작한 실행 보기」. 그 카드를 펼쳐 보이고, 같은 줄을 다시 눌러도 듣게 주소에서 지운다.
    * 목록(최근 50) 밖의 런이면 카드가 없다 — 그 작업은 맨 위 묶음에 있다
    */
   const { conversationId } = useParams({ strict: false }) as { conversationId: string };
@@ -161,7 +161,7 @@ function ActivityBody({ channelId }: { channelId: string }) {
       {cardId && <ApprovalCard approvalId={cardId} channelId={channelId} />}
       {rest.isError && (
         <Notice onRetry={() => void rest.refetch()} retrying={rest.isFetching}>
-          런 목록을 불러오지 못했습니다.
+          실행 목록을 불러오지 못했습니다
         </Notice>
       )}
       {/*
@@ -189,7 +189,7 @@ function ActivityBody({ channelId }: { channelId: string }) {
           )}
         </>
       ) : (
-        !rest.isError && <Notice>{rest.isPending ? "불러오는 중…" : "아직 실행 기록이 없습니다."}</Notice>
+        !rest.isError && <Notice>{rest.isPending ? "불러오는 중…" : "실행 기록이 없습니다"}</Notice>
       )}
     </div>
   );
@@ -202,10 +202,10 @@ const FILTER_LABEL: Record<RunFilter, string> = {
   failed: "실패",
 };
 const EMPTY: Record<RunFilter, string> = {
-  all: "아직 실행 기록이 없습니다.",
-  running: "진행 중인 런이 없습니다.",
-  approval: "승인을 기다리는 런이 없습니다.",
-  failed: "실패한 런이 없습니다.",
+  all: "실행 기록이 없습니다",
+  running: "진행 중인 실행이 없습니다",
+  approval: "승인을 기다리는 실행이 없습니다",
+  failed: "실패한 실행이 없습니다",
 };
 
 /** 런 거르기 — 수는 늘 전체에서 센 것이라 거른 채로도 다른 칩의 수가 는다 */
@@ -222,13 +222,19 @@ function FilterChips({
     <div className="flex shrink-0 overflow-x-auto border-b px-3 py-2">
       <SegmentedControl
         size="sm"
-        aria-label="런 거르기"
+        aria-label="실행 필터"
         value={value}
         onChange={(v) => onChange(v as RunFilter)}
       >
         {RUN_FILTERS.map((f) => (
           <Segment key={f} value={f}>
-            {FILTER_LABEL[f]} <span className="tabular-nums">{counts[f]}</span>
+            {FILTER_LABEL[f]}
+            {counts[f] > 0 && (
+              <>
+                {" "}
+                <span className="tabular-nums">{counts[f]}</span>
+              </>
+            )}
           </Segment>
         ))}
       </SegmentedControl>

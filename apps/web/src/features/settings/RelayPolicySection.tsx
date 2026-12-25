@@ -12,7 +12,7 @@ import { useRegisterDraft } from "./draft";
 import { DirtyLabel, Saved, Section } from "./Section";
 
 /**
- * 릴레이 정책(스펙 6.3): 턴 상한, 일일 실행 상한(빈칸 = 없음), 모아 받기 시간(빈칸 = 마감 없음 — 기본값이 없다, 서브세션 스펙 「시간 초과」), 허용 쌍. 저장은 패널 아래 저장 막대가 한다(`useRegisterDraft`). 「모든 에이전트끼리 허용」을 끄면
+ * 릴레이 정책(스펙 6.3): 턴 상한, 일일 실행 상한(빈칸 = 없음), 모아 받기 시간(빈칸 = 마감 없음 — 기본값이 없다, 서브세션 스펙 「시간 초과」), 허용 쌍. 저장은 패널 아래 저장 막대가 한다(`useRegisterDraft`). 「모든 에이전트 간 호출 허용」을 끄면
  * 채널 에이전트의 보내는 쪽(행) × 받는 쪽(열) 격자(대각선 없음). 검증 오류·서버 VALIDATION·CONFLICT 는 섹션 안, 그 밖은 전역 토스트.
  * admin 미만이면 값만 보이고 잠근다(팀 스펙 2장 — 릴레이 정책·일일 한도는 비용 설정이다)
  */
@@ -101,12 +101,12 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
       <div className="flex flex-col gap-3">
         <div className="grid grid-cols-2 gap-3">
           <Field
-            {...fieldProps("maxRelayTurns", "턴 상한")}
-            description="에이전트끼리 이어 부르는 횟수(0~32)"
+            {...fieldProps("maxRelayTurns", "턴 한도")}
+            description="에이전트끼리 이어서 호출하는 횟수(0~32)"
           >
             <div className="flex items-center gap-1">
               <StepButton
-                label="턴 상한 줄이기"
+                label="턴 한도 줄이기"
                 disabled={disabled}
                 atLimit={turnsValue <= 0}
                 onStep={() => edit({ maxRelayTurns: String(turnsValue - 1) })}
@@ -122,7 +122,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
                 onChange={(e) => edit({ maxRelayTurns: e.target.value })}
               />
               <StepButton
-                label="턴 상한 늘리기"
+                label="턴 한도 늘리기"
                 disabled={disabled}
                 atLimit={turnsValue >= MAX_TURNS}
                 onStep={() => edit({ maxRelayTurns: String(turnsValue + 1) })}
@@ -131,7 +131,7 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
               </StepButton>
             </div>
           </Field>
-          <Field {...fieldProps("dailyRunLimit", "일일 실행 상한")} description="비우면 상한 없음">
+          <Field {...fieldProps("dailyRunLimit", "일일 실행 한도")} description="비우면 제한 없음">
             <TextInput
               inputMode="numeric"
               value={form.dailyRunLimit}
@@ -142,27 +142,27 @@ export function RelayPolicySection({ channel, agents }: { channel: Channel; agen
             />
           </Field>
           <Field
-            {...fieldProps("gatherTimeoutMinutes", "모아 받기 시간(분)")}
-            description="다른 에이전트에게 맡긴 일의 결과를 기다리는 시간(1~1440). 비우면 마감 없음"
+            {...fieldProps("gatherTimeoutMinutes", "결과 대기 시간(분)")}
+            description="다른 에이전트의 결과를 기다리는 시간(1~1440). 비우면 제한 없음"
           >
             <TextInput
               inputMode="numeric"
               value={form.gatherTimeoutMinutes}
-              placeholder="마감 없음"
+              placeholder="제한 없음"
               data-dirty={dirty.gatherTimeoutMinutes || undefined}
               disabled={disabled}
               onChange={(e) => edit({ gatherTimeoutMinutes: e.target.value })}
             />
           </Field>
         </div>
-        <Field description="끄면 아래 표에서 고른 쌍만 서로 이어 부릅니다">
+        <Field description="끄면 선택한 조합만 호출할 수 있습니다">
           <Switch
             isSelected={form.allowAll}
             data-dirty={dirty.allowAll || undefined}
             isDisabled={disabled}
             onChange={(allowAll) => edit({ allowAll })}
           >
-            <DirtyLabel dirty={dirty.allowAll}>모든 에이전트끼리 허용</DirtyLabel>
+            <DirtyLabel dirty={dirty.allowAll}>모든 에이전트 간 호출 허용</DirtyLabel>
           </Switch>
         </Field>
         {!form.allowAll && (
@@ -254,7 +254,7 @@ function PairGrid({
 }) {
   const id = useId();
   if (agents.length < 2) {
-    return <p className="text-xs text-ui-muted">에이전트가 둘 이상 있어야 쌍을 고를 수 있습니다.</p>;
+    return <p className="text-xs text-ui-muted">에이전트가 둘 이상일 때 선택할 수 있습니다.</p>;
   }
   const has = (from: string, to: string) => form.pairs.some((p) => p.from === from && p.to === to);
   const others = (self: string) => agents.filter((a) => a.id !== self);
@@ -264,15 +264,15 @@ function PairGrid({
   return (
     <div className="flex flex-col gap-1">
       <p id={`${id}-caption`} className="text-xs text-ui-muted">
-        행이 보내는 쪽, 열이 받는 쪽입니다
+        행이 호출하는 에이전트, 열이 호출받는 에이전트입니다
       </p>
       {/* relative: 폼 안 체크 상자의 숨은 input(absolute)이 이 감싸개 밖을 기준 삼으면 스크롤에 안 갇혀 페이지를 넓힌다 */}
       <div className="relative max-w-full overflow-x-auto rounded-ui border">
-        <table aria-label="허용 쌍" aria-describedby={`${id}-caption`} className="border-collapse text-sm">
+        <table aria-label="허용 조합" aria-describedby={`${id}-caption`} className="border-collapse text-sm">
           <thead>
             <tr>
               <th scope="col" className="sticky left-0 z-10 bg-ui-bg p-1 text-left text-xs font-normal">
-                <span className="text-ui-muted">보냄 ↓ 받음 →</span>
+                <span className="text-ui-muted">호출 ↓ 대상 →</span>
               </th>
               {agents.map((to) => (
                 <th key={to.id} scope="col" className="p-1 text-center">
@@ -282,7 +282,7 @@ function PairGrid({
                     buttonStyle="plain"
                     className={headButton}
                     disabled={disabled}
-                    aria-label={`@${to.handle} 가 받는 쌍 모두`}
+                    aria-label={`@${to.handle}을 대상으로 하는 조합 모두`}
                     onClick={() => onSetMany(null, to.id, !colFull(to.id))}
                   >
                     @{to.handle}
@@ -301,7 +301,7 @@ function PairGrid({
                     buttonStyle="plain"
                     className={headButton}
                     disabled={disabled}
-                    aria-label={`@${from.handle} 가 보내는 쌍 모두`}
+                    aria-label={`@${from.handle}에서 호출하는 조합 모두`}
                     onClick={() => onSetMany(from.id, null, !rowFull(from.id))}
                   >
                     @{from.handle}

@@ -122,8 +122,8 @@ describe("notificationFromPush", () => {
     expect(n.options).toEqual({ body: "b", data: { url: "/" } });
   });
 
-  it("파싱 실패는 「dodok — 새 알림」, url /", () => {
-    const fallback = { title: "dodok — 새 알림", options: { body: "", data: { url: "/" } } };
+  it("파싱 실패는 「dodok 새 알림」, url /", () => {
+    const fallback = { title: "dodok 새 알림", options: { body: "", data: { url: "/" } } };
     expect(notificationFromPush("garbage")).toEqual(fallback);
     expect(notificationFromPush(undefined)).toEqual(fallback);
     expect(

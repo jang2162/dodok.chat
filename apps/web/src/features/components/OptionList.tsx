@@ -73,7 +73,7 @@ export function OptionList({
       >
         {capped && (
           <p id={maxId} className="text-xs text-ui-muted">
-            {`최대 ${max}개까지 고를 수 있습니다`}
+            {`최대 ${max}개까지 선택할 수 있습니다`}
           </p>
         )}
         {multi ? (

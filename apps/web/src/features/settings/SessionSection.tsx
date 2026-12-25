@@ -96,7 +96,7 @@ function Managers({
     (p) => p.role !== undefined && p.deactivatedAt === null && !managerIds.has(p.id),
   );
   const name = (person: Person | undefined) =>
-    person ? `@${person.handle} — ${person.displayName}` : "알 수 없는 사람";
+    person ? `@${person.handle} · ${person.displayName}` : "알 수 없는 사람";
 
   function run(userId: string, on: boolean, done?: () => void) {
     setError(undefined);
@@ -112,7 +112,7 @@ function Managers({
     <div className="flex flex-col gap-2">
       <p className="text-sm font-medium">세션 관리자</p>
       {managers.length === 0 ? (
-        <p className="text-sm text-ui-muted">세션 관리자가 없습니다.</p>
+        <p className="text-sm text-ui-muted">세션 관리자가 없습니다</p>
       ) : (
         <ul aria-label="세션 관리자" className="flex flex-col gap-1">
           {managers.map((m) => (

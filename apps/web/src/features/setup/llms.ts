@@ -13,11 +13,11 @@ export function llmsHandoffLine(
 ): string {
   switch (kind) {
     case "bridge":
-      return `${origin}/llms.txt 를 읽고 「${SECTION.bridge}」 절대로 이 호스트에 dodok 플러그인을 설치해 줘. 브리지 토큰: ${token}`;
+      return `${origin}/llms.txt를 읽고 ‘${SECTION.bridge}’ 절에 따라 이 호스트에 dodok 플러그인을 설치해 줘. 브리지 토큰: ${token}`;
     case "runner":
-      return `${origin}/llms.txt 를 읽고 「${SECTION.runner}」 절대로 이 머신에 dodok 러너를 설치해 줘. 러너 토큰: ${token}`;
+      return `${origin}/llms.txt를 읽고 ‘${SECTION.runner}’ 절에 따라 이 머신에 dodok 러너를 설치해 줘. 러너 토큰: ${token}`;
     case "runner-reissue":
-      return `${origin}/llms.txt 를 읽고 「${SECTION.runner}」 절대로 이 머신의 dodok 러너 토큰만 바꿔 줘 — dodok-runner 를 멈추고 1번처럼 새 토큰을 토큰 파일에 덮어쓴 뒤 다시 띄운다(설치·설정은 그대로). 러너 토큰: ${token}`;
+      return `${origin}/llms.txt를 읽고 ‘${SECTION.runner}’ 절에 따라 이 머신의 dodok 러너 토큰만 변경해 줘. dodok-runner를 중지하고 1번처럼 새 토큰을 토큰 파일에 덮어쓴 뒤 다시 실행해 줘. 설치와 설정은 그대로 둬. 러너 토큰: ${token}`;
   }
 }
 

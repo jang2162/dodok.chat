@@ -267,16 +267,16 @@ describe("목록 꼴", () => {
     expect(screen.queryByRole("button", { name: "더 보기" })).toBeNull();
   });
 
-  it("빈 상태 — 거름 없으면 「아직 주고받은 파일이 없습니다」, 거름이 있으면 「조건에 맞는 파일이 없습니다」 + 「거름 지우기」", async () => {
+  it("빈 상태 — 거름 없으면 「파일이 없습니다」, 거름이 있으면 「검색 결과가 없습니다」 + 「필터 초기화」", async () => {
     stubServer();
     files = () => list([]);
     renderRoute(`/c/${CH}/s/${CH}/files`);
-    expect(await screen.findByText("아직 주고받은 파일이 없습니다")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "거름 지우기" })).toBeNull();
+    expect(await screen.findByText("파일이 없습니다")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "필터 초기화" })).toBeNull();
     await userEvent.click(segment("사진"));
-    expect(await screen.findByText("조건에 맞는 파일이 없습니다")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "거름 지우기" }));
-    expect(await screen.findByText("아직 주고받은 파일이 없습니다")).toBeInTheDocument();
+    expect(await screen.findByText("검색 결과가 없습니다")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "필터 초기화" }));
+    expect(await screen.findByText("파일이 없습니다")).toBeInTheDocument();
     expect(segment("전체")).toHaveAttribute("aria-checked", "true");
     expect(lastCall().searchParams.has("kind")).toBe(false);
   });
@@ -290,7 +290,7 @@ describe("거름", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      await user.type(screen.getByRole("searchbox", { name: "이름으로 찾기" }), "보고");
+      await user.type(screen.getByRole("searchbox", { name: "이름 검색" }), "보고");
       expect(filesCalls.some((u) => u.searchParams.has("q"))).toBe(false);
       await act(() => vi.advanceTimersByTimeAsync(FILES_DEBOUNCE_MS));
       await waitFor(() => expect(lastCall().searchParams.get("q")).toBe("보고"));
@@ -308,7 +308,7 @@ describe("거름", () => {
       ],
     });
     renderRoute(`/c/${CH}/s/${CH}/files`);
-    const select = await screen.findByRole("combobox", { name: "올린 사람" });
+    const select = await screen.findByRole("combobox", { name: "업로드한 사람" });
     await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(3));
     expect(
       within(select)
@@ -323,7 +323,7 @@ describe("거름", () => {
   it("에이전트 DM 의 후보는 나와 그 에이전트", async () => {
     stubServer();
     renderRoute(`/c/${DM}/s/${uid(43)}/files`);
-    const select = await screen.findByRole("combobox", { name: "올린 사람" });
+    const select = await screen.findByRole("combobox", { name: "업로드한 사람" });
     await waitFor(() =>
       expect(
         within(select)
@@ -336,7 +336,7 @@ describe("거름", () => {
   it("direct 의 후보는 나 + 참여자(users·agents)", async () => {
     stubServer();
     renderRoute(`/c/${ONE}/s/${ONE_CONV}/files`);
-    const select = await screen.findByRole("combobox", { name: "올린 사람" });
+    const select = await screen.findByRole("combobox", { name: "업로드한 사람" });
     await waitFor(() =>
       expect(
         within(select)
@@ -349,7 +349,7 @@ describe("거름", () => {
   it("전체 화면 — 후보는 워크스페이스 사람·에이전트, 대화 고르기는 channelId", async () => {
     stubServer();
     renderRoute("/files");
-    const author = await screen.findByRole("combobox", { name: "올린 사람" });
+    const author = await screen.findByRole("combobox", { name: "업로드한 사람" });
     await waitFor(() =>
       expect(
         within(author)
@@ -380,18 +380,18 @@ describe("거름", () => {
 });
 
 describe("이동", () => {
-  it("「메시지로 가기」 — requestJump 뒤 /c/<ch>/s/<conv>, 「내려받기」는 ?download=1", async () => {
+  it("「메시지로 이동」 — requestJump 뒤 /c/<ch>/s/<conv>, 「다운로드」는 ?download=1", async () => {
     stubServer();
     // 세션 id 를 채널 id 와 다르게 — 둘을 바꿔 써도 통과하지 않게
     const report = { ...REPORT, conversationId: SESSION };
     files = () => list([report]);
     const { router } = renderRoute(`/c/${CH}/s/${CH}/files`);
     const row = await within(await panel()).findByRole("listitem");
-    expect(within(row).getByRole("link", { name: "report.pdf 내려받기" })).toHaveAttribute(
+    expect(within(row).getByRole("link", { name: "report.pdf 다운로드" })).toHaveAttribute(
       "href",
       `/api/v1/attachments/${REPORT.attachment.id}?download=1`,
     );
-    await userEvent.click(within(row).getByRole("button", { name: "메시지로 가기" }));
+    await userEvent.click(within(row).getByRole("button", { name: "메시지로 이동" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${SESSION}`));
     expect(useJumpStore.getState().targets[`${SESSION}:`]).toEqual({
       messageId: report.messageId,
@@ -405,16 +405,16 @@ describe("이동", () => {
     files = () => list([item(att(10, "file", "답.pdf"), { conversationId: SESSION, threadRootId: ROOT })]);
     const { router } = renderRoute("/files");
     const row = await within(await screen.findByTestId("page-files")).findByRole("listitem");
-    await userEvent.click(within(row).getByRole("button", { name: "메시지로 가기" }));
+    await userEvent.click(within(row).getByRole("button", { name: "메시지로 이동" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${SESSION}/t/${ROOT}`));
   });
 
-  it("좁은 화면 — 「메시지로 가기」를 누르면 패널 시트가 닫힌다", async () => {
+  it("좁은 화면 — 「메시지로 이동」를 누르면 패널 시트가 닫힌다", async () => {
     stubMedia(true);
     stubServer();
     renderRoute(`/c/${CH}/s/${CH}/files`);
     const sheet = await panel();
-    await userEvent.click(await within(sheet).findByRole("button", { name: "메시지로 가기" }));
+    await userEvent.click(await within(sheet).findByRole("button", { name: "메시지로 이동" }));
     await waitFor(() => expect(screen.queryByTestId("page-channel-panel")).toBeNull());
   });
 
@@ -432,7 +432,7 @@ describe("이동", () => {
       if (t)
         seen.push({ focus: t.focus === true, sheetOpen: document.querySelector('[role="dialog"]') !== null });
     });
-    await userEvent.click(await within(sheet).findByRole("button", { name: "메시지로 가기" }));
+    await userEvent.click(await within(sheet).findByRole("button", { name: "메시지로 이동" }));
     await waitFor(() => expect(screen.queryByTestId("page-channel-panel")).toBeNull());
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${SESSION}`));
     await waitFor(() =>
@@ -447,23 +447,23 @@ describe("이동", () => {
     expect(seen[0]).toEqual({ focus: false, sheetOpen: true });
   });
 
-  it("사진을 누르면 크게 보기 — 그 안의 「메시지로 가기」로 간다", async () => {
+  it("사진을 누르면 크게 보기 — 그 안의 「메시지로 이동」로 간다", async () => {
     stubServer();
     const { router } = renderRoute(`/c/${CH}/s/${CH}/files`);
     await userEvent.click(await screen.findByRole("button", { name: "사진.png 크게 보기" }));
     const dialog = await screen.findByRole("dialog", { name: "사진.png" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "메시지로 가기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "메시지로 이동" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}`));
     expect(useJumpStore.getState().targets[`${CH}:`]?.messageId).toBe(PHOTO.messageId);
   });
 });
 
-it("PDF·텍스트 줄에는 「보기」 — 창으로 열고, 「메시지로 가기」도 그대로. 그 밖의 파일에는 없다", async () => {
+it("PDF·텍스트 줄에는 「보기」 — 창으로 열고, 「메시지로 이동」도 그대로. 그 밖의 파일에는 없다", async () => {
   stubServer();
   files = () => list([REPORT, item(att(12, "file", "data.zip", { mime: "application/zip" }))]);
   renderRoute(`/c/${CH}/s/${CH}/files`);
   const [pdf, zip] = await within(await panel()).findAllByRole("listitem");
-  expect(within(pdf as HTMLElement).getByRole("button", { name: "메시지로 가기" })).toBeInTheDocument();
+  expect(within(pdf as HTMLElement).getByRole("button", { name: "메시지로 이동" })).toBeInTheDocument();
   expect(within(zip as HTMLElement).queryByRole("button", { name: "data.zip 보기" })).toBeNull();
   await userEvent.click(within(pdf as HTMLElement).getByRole("button", { name: "report.pdf 보기" }));
   expect(screen.getByRole("dialog", { name: "report.pdf" })).toBeInTheDocument();

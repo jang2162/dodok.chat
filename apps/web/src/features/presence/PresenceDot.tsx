@@ -17,7 +17,7 @@ export const PRESENCE_LABEL: Record<State, string> = {
   disconnected: "연결 끊김",
   off: "꺼짐",
 };
-export const SELF_INVISIBLE_LABEL = "오프라인으로 보이기";
+export const SELF_INVISIBLE_LABEL = "오프라인으로 표시";
 
 const COLOR: Record<State, string> = {
   online: "bg-emerald-500",

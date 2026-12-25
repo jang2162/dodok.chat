@@ -70,7 +70,7 @@ export function SystemCard({ message }: { message: Message }) {
           <Components message={message} />
           {limitScope === "workspace" && (
             <Link to="/settings/operations" className={LIMIT_LINK}>
-              운영에서 한도 바꾸기
+              운영에서 한도 변경
             </Link>
           )}
           {limitScope === "channel" && (
@@ -79,7 +79,7 @@ export function SystemCard({ message }: { message: Message }) {
               params={{ channelId: message.channelId, conversationId: message.conversationId }}
               className={LIMIT_LINK}
             >
-              채널 설정에서 한도 바꾸기
+              채널 설정에서 한도 변경
             </Link>
           )}
         </div>

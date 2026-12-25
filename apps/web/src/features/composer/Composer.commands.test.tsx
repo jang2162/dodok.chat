@@ -82,9 +82,9 @@ describe("commandBlock — 러너 내장 허용 목록·스킬 별칭", () => {
   const listed: AgentCommandsResponse["agents"] = [{ agentId: AGENT, supported: true, commands: COMMANDS }];
 
   it("막는 내장은 목록이 없어도, 목록 밖 이름은 목록이 있으면 막는다", () => {
-    expect(block("/insights")).toBe("이 명령은 dodok 에서 쓸 수 없습니다");
+    expect(block("/insights")).toBe("dodok에서 사용할 수 없는 명령입니다");
     expect(block("/nope")).toBeNull();
-    expect(block("/nope", listed)).toBe("이 명령은 dodok 에서 쓸 수 없습니다");
+    expect(block("/nope", listed)).toBe("dodok에서 사용할 수 없는 명령입니다");
   });
 
   it("허용 내장·사람 명령·스킬 별칭은 보낸다", () => {
@@ -102,7 +102,7 @@ describe("commandBlock — 러너 내장 허용 목록·스킬 별칭", () => {
     ];
     expect(block("/my-skill", failed)).toBeNull();
     // 늘 막는 내장은 그래도 막는다
-    expect(block("/insights", failed)).toBe("이 명령은 dodok 에서 쓸 수 없습니다");
+    expect(block("/insights", failed)).toBe("dodok에서 사용할 수 없는 명령입니다");
   });
 
   it("내장 usage 는 별칭 cost 로도 자동완성에 나온다(재리뷰 N6)", () => {
@@ -240,7 +240,7 @@ describe("작성기 `/` 명령(에이전트 명령 스펙 5.5)", () => {
     setDoc(editor, doc(p(mention(`a:${AGENT}`, "dev"), t(" /restart"))));
     fireEvent.keyDown(box, { key: "Enter" });
     expect(fake.sentOf("message.send")).toEqual([]);
-    expect(await screen.findByRole("alert")).toHaveTextContent("이 명령은 dodok 에서 쓸 수 없습니다");
+    expect(await screen.findByRole("alert")).toHaveTextContent("dodok에서 사용할 수 없는 명령입니다");
     expect(editor.isEmpty).toBe(false); // 입력은 그대로
     // 고치면 사유가 지워지고 보낼 수 있다
     setDoc(editor, doc(p(mention(`a:${AGENT}`, "dev"), t(" /status"))));
@@ -256,7 +256,7 @@ describe("작성기 `/` 명령(에이전트 명령 스펙 5.5)", () => {
     seed(qc, { supported: false, commands: [] });
     await typeAfterChip(editor, "/");
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "이 에이전트는 명령을 지원하지 않습니다 — 러너·플러그인을 업데이트하세요",
+      "명령을 지원하지 않는 에이전트입니다. 러너나 플러그인을 업데이트하세요.",
     );
     expect(screen.queryByRole("listbox", { name: "명령 후보" })).not.toBeInTheDocument();
   });

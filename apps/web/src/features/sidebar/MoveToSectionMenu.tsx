@@ -13,7 +13,7 @@ import { SectionNameDialog } from "./SectionHeader";
 export const newSectionId = () => crypto.randomUUID();
 
 /**
- * 사이드바 한 줄(채널·DM)의 「⋯」 — 「섹션으로 옮기기」: 다른 섹션들 / 새 섹션… / 섹션에서 빼기(B5). 옮기면 그 섹션의 맨 아래(B6).
+ * 사이드바 한 줄(채널·DM)의 「⋯」 — 「섹션으로 이동」: 다른 섹션들 / 새 섹션… / 섹션에서 빼기(B5). 옮기면 그 섹션의 맨 아래(B6).
  * 배치를 아직 못 받았으면 그리지 않는다(빈 배치로 서버의 배치를 덮지 않게)
  */
 export const MoveToSectionMenu = memo(function MoveToSectionMenu({
@@ -42,7 +42,7 @@ export const MoveToSectionMenu = memo(function MoveToSectionMenu({
           />
         }
       >
-        <MenuSection label="섹션으로 옮기기">
+        <MenuSection label="섹션으로 이동">
           {targets.map((s) => (
             <AppMenuItem
               key={s.id}
@@ -58,7 +58,7 @@ export const MoveToSectionMenu = memo(function MoveToSectionMenu({
         {current !== undefined && (
           <>
             <MenuSeparator />
-            <AppMenuItem onSelect={() => update((l) => moveItem(l, itemId, null))}>섹션에서 빼기</AppMenuItem>
+            <AppMenuItem onSelect={() => update((l) => moveItem(l, itemId, null))}>섹션에서 제거</AppMenuItem>
           </>
         )}
       </AppMenu>

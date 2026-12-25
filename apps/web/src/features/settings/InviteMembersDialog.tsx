@@ -159,12 +159,11 @@ export function InviteMembersDialog({
         </Button>
       }
       title="채널에 초대"
-      description="사람과 에이전트를 여럿 골라 한 번에 넣습니다."
     >
       <SearchInput
         className="w-full"
-        aria-label="사람·에이전트 찾기"
-        placeholder="핸들이나 이름"
+        aria-label="사람·에이전트 검색"
+        placeholder="이름, 핸들"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onClear={() => setQuery("")}
@@ -181,7 +180,7 @@ export function InviteMembersDialog({
       )}
       {agents !== undefined && liveAgents.length === 0 && (
         <p className="text-sm text-ui-muted">
-          등록된 에이전트가 없습니다.
+          등록된 에이전트가 없습니다
           {canManage && (
             <>
               {" "}
@@ -189,7 +188,7 @@ export function InviteMembersDialog({
                 to="/settings/connection"
                 className="text-ui-accent-text underline-offset-4 hover:underline"
               >
-                설정 → 연결에서 데려오세요
+                설정의 연결에서 추가하세요
               </Link>
             </>
           )}
@@ -212,9 +211,9 @@ export function InviteMembersDialog({
         </p>
       )}
       {all.length === 0 ? (
-        <p className="text-sm text-ui-muted">초대할 사람이나 에이전트가 없습니다.</p>
+        <p className="text-sm text-ui-muted">초대할 사람이나 에이전트가 없습니다</p>
       ) : shown.length === 0 ? (
-        <p className="text-sm text-ui-muted">찾는 사람이나 에이전트가 없습니다.</p>
+        <p className="text-sm text-ui-muted">검색 결과가 없습니다</p>
       ) : (
         <ul aria-label="초대 후보" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
           {shown.map((c) => (

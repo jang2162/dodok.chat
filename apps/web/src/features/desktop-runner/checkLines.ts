@@ -22,12 +22,12 @@ export function checkLines(check: RunnerCheck): CheckLine[] {
 
 function nodeLine(node: RunnerCheck["node"]): CheckLine {
   if (node.status === "ok")
-    return { key: "node", ok: true, text: `Node ${node.version ?? ""} — ${node.path ?? ""}` };
+    return { key: "node", ok: true, text: `Node ${node.version ?? ""}: ${node.path ?? ""}` };
   const found =
     node.status === "too_old"
-      ? `찾은 것 ${node.version ?? "판 모름"} — ${node.path ?? ""}`
+      ? `설치된 버전: ${node.version ?? "알 수 없음"}, ${node.path ?? ""}`
       : "찾지 못했습니다";
-  return { key: "node", ok: false, text: `Node ${NODE_MIN} 이상이 필요합니다 — ${found}` };
+  return { key: "node", ok: false, text: `Node ${NODE_MIN} 이상이 필요합니다. ${found}` };
 }
 
 function npmLine(npm: RunnerCheck["npm"]): CheckLine {
@@ -36,17 +36,17 @@ function npmLine(npm: RunnerCheck["npm"]): CheckLine {
       key: "npm",
       ok: true,
       text: npm.runnerVersion
-        ? `러너 ${npm.runnerVersion} 이 설치돼 있습니다 — ${npm.prefix ?? ""}`
-        : `npm 전역 설치 가능 — ${npm.prefix ?? ""}`,
+        ? `러너 ${npm.runnerVersion} 설치됨: ${npm.prefix ?? ""}`
+        : `npm 전역 설치 가능: ${npm.prefix ?? ""}`,
     };
   if (npm.status === "needs_admin")
     return {
       key: "npm",
       ok: false,
-      text: `관리자 권한이 필요한 자리입니다 — ${npm.prefix ?? ""}. 터미널에서 설치한 뒤 「다시 점검」을 누르세요`,
+      text: `설치하려면 관리자 권한이 필요합니다: ${npm.prefix ?? ""}. 터미널에서 설치한 뒤 ‘다시 점검’을 누르세요.`,
       command: NPM_INSTALL,
     };
-  return { key: "npm", ok: false, text: "npm 을 찾지 못했습니다 — Node 와 함께 설치하세요" };
+  return { key: "npm", ok: false, text: "npm을 찾지 못했습니다. Node와 함께 설치하세요." };
 }
 
 function claudeLine(claude: RunnerCheck["claude"]): CheckLine {
@@ -54,33 +54,33 @@ function claudeLine(claude: RunnerCheck["claude"]): CheckLine {
     return {
       key: "claude",
       ok: false,
-      text: "Claude 로그인이 필요합니다 — 터미널에서 claude 로 로그인한 뒤 「다시 점검」을 누르세요",
+      text: "Claude 로그인이 필요합니다. 터미널에서 claude로 로그인한 뒤 ‘다시 점검’을 누르세요.",
       command: "claude",
     };
   if (claude.status === "installed")
-    return { key: "claude", ok: true, text: `claude ${claude.version ?? ""} — ${claude.path ?? ""}` };
-  return { key: "claude", ok: true, text: "claude 설치본이 없어 러너에 든 CLI 로 돕니다" };
+    return { key: "claude", ok: true, text: `claude ${claude.version ?? ""}: ${claude.path ?? ""}` };
+  return { key: "claude", ok: true, text: "claude가 설치되어 있지 않아 러너에 포함된 CLI를 사용합니다" };
 }
 
 function configLine(config: RunnerCheck["config"]): CheckLine {
   switch (config.state) {
     case "absent":
-      return { key: "config", ok: true, text: `새 러너 설정 — ${config.path}` };
+      return { key: "config", ok: true, text: `새 러너 설정: ${config.path}` };
     case "same_server":
       return config.tokenStatus === "revoked"
-        ? { key: "config", ok: false, text: `${REVOKED_TOKEN} — ${config.path}` }
-        : { key: "config", ok: true, text: `이 서버의 러너 — ${config.tokenLabel ?? config.path}` };
+        ? { key: "config", ok: false, text: `${REVOKED_TOKEN}: ${config.path}` }
+        : { key: "config", ok: true, text: `이 서버의 러너: ${config.tokenLabel ?? config.path}` };
     case "other_server":
       return {
         key: "config",
         ok: false,
-        text: `다른 서버(${config.serverUrl ?? "주소 모름"})의 러너 — ${config.path}`,
+        text: `다른 서버(${config.serverUrl ?? "주소 알 수 없음"})의 러너: ${config.path}`,
       };
     case "unreadable":
       return {
         key: "config",
         ok: false,
-        text: `설정 파일을 읽지 못했습니다 — ${config.reason ?? config.path}`,
+        text: `설정 파일을 읽지 못했습니다. ${config.reason ?? config.path}`,
       };
   }
 }
@@ -98,7 +98,7 @@ export function toolsReady(check: RunnerCheck): boolean {
   return check.node.status === "ok" && check.npm.status === "ok";
 }
 
-export const REVOKED_TOKEN = "이 컴퓨터의 러너 토큰이 폐기됐거나 이 서버에서 찾을 수 없어요";
+export const REVOKED_TOKEN = "이 컴퓨터의 러너 토큰이 폐기되었거나 이 서버에 없습니다";
 
 /**
  * 이 서버의 설정인데 서버가 그 토큰을 모른다(폐기·토큰 파일 없음) — 그 설정으로는 러너가 붙지 못하니 새 토큰으로 다시 연결한다.

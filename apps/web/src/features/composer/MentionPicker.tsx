@@ -16,7 +16,7 @@ import { useAfterClose } from "@/ui/useAfterClose";
 import { CANDIDATE_ROW_CLASS, candidateName, MentionCandidateRow } from "./MentionCandidateRow";
 import type { MentionCandidate } from "./mentions";
 
-export const PICKER_LABEL = "에이전트 부르기";
+export const PICKER_LABEL = "에이전트 멘션";
 
 const matches = (c: MentionCandidate, q: string) =>
   q === "" || [c.label, c.name, ...c.aliases].some((s) => s.toLowerCase().includes(q));
@@ -108,9 +108,9 @@ export function MentionPicker({
         <div className="flex flex-col gap-2">
           <SearchInput
             className="w-full"
-            aria-label="에이전트 찾기"
+            aria-label="에이전트 검색"
             onClear={() => setQuery("")}
-            placeholder="에이전트 찾기…"
+            placeholder="에이전트 검색…"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}
             onKeyDown={(e) => {
@@ -122,7 +122,7 @@ export function MentionPicker({
           />
           <div className="flex max-h-72 flex-col gap-1 overflow-y-auto">
             {shown.length === 0 ? (
-              <p className="px-2 py-1.5 text-sm text-ui-muted">맞는 후보가 없습니다</p>
+              <p className="px-2 py-1.5 text-sm text-ui-muted">검색 결과가 없습니다</p>
             ) : (
               <>
                 {group("에이전트", agents)}
@@ -131,7 +131,7 @@ export function MentionPicker({
             )}
           </div>
           <Button size="sm" disabled={chosen.length === 0} onClick={insert}>
-            {chosen.length === 0 ? "넣을 후보를 고르세요" : `${chosen.length}명 넣기`}
+            {chosen.length === 0 ? "멘션할 대상을 선택하세요" : `${chosen.length}명 멘션`}
           </Button>
         </div>
         <FocusFirst />

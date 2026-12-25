@@ -13,17 +13,17 @@ const MODE_LABEL: Record<StatusMode, string> = {
   away: "자리 비움",
   busy: "다른 용무 중",
   dnd: "방해 금지",
-  invisible: "오프라인으로 보이기",
+  invisible: "오프라인으로 표시",
 };
 const MODES: StatusMode[] = ["auto", "away", "busy", "dnd", "invisible"];
 type Preset = Exclude<ExpiryChoice, { at: Date }> | "custom" | "keep";
 const EXPIRY_LABEL: Record<Exclude<Preset, "keep">, string> = {
-  never: "안 지움",
+  never: "만료 없음",
   "30m": "30분",
   "1h": "1시간",
   "4h": "4시간",
   today: "오늘",
-  custom: "직접 고른 시각",
+  custom: "직접 선택",
 };
 const PRESETS = Object.keys(EXPIRY_LABEL) as Array<Exclude<Preset, "keep">>;
 /** 자주 쓰는 이모지 — 직접 넣어도 된다(저장은 문자열 하나) */
@@ -52,7 +52,7 @@ function ExpiryField({
     <div className="flex flex-wrap items-end gap-2">
       <Field label={label}>
         <NativeSelect value={preset} disabled={disabled} onChange={(e) => onPreset(e.target.value as Preset)}>
-          {keep && <option value="keep">그대로 · {untilLabel(keep)}</option>}
+          {keep && <option value="keep">현재 · {untilLabel(keep)}</option>}
           {PRESETS.map((p) => (
             <option key={p} value={p}>
               {EXPIRY_LABEL[p]}
@@ -81,7 +81,7 @@ const choiceOf = (preset: Preset, custom: string, keep?: string | null): ExpiryC
 
 /**
  * 상태 고르기(프로필 스펙 3.2·3.8) — 상태 다섯 + 만료, 상태 메시지(이모지 + 글 + 만료), 방해 금지 옵션. 「내 계정」 프로필 섹션과
- * 내 프로필 패널의 「상태 바꾸기」가 같은 폼을 쓴다. 저장하면 `PUT /me/status` 한 번
+ * 내 프로필 패널의 「상태 변경」가 같은 폼을 쓴다. 저장하면 `PUT /me/status` 한 번
  */
 export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; onSaved?: () => void }) {
   const update = useUpdateMyStatus();
@@ -144,7 +144,7 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3" aria-label="상태 바꾸기">
+    <form onSubmit={submit} className="flex flex-col gap-3" aria-label="상태 변경">
       <Field label="상태">
         <NativeSelect
           value={mode}
@@ -188,14 +188,10 @@ export function StatusForm({ status, onSaved }: { status: MyStatus | undefined; 
             errorMessage={`상태 메시지는 ${TEXT_MAX}자까지입니다`}
             isInvalid={tooLong}
           >
-            <TextInput
-              value={text}
-              placeholder="무엇을 하고 있나요?"
-              onChange={(e) => setText(e.target.value)}
-            />
+            <TextInput value={text} placeholder="예: 회의 중" onChange={(e) => setText(e.target.value)} />
           </Field>
         </div>
-        <div className="flex flex-wrap gap-1" role="group" aria-label="이모지 고르기">
+        <div className="flex flex-wrap gap-1" role="group" aria-label="이모지 선택">
           {EMOJIS.map((e) => (
             <ToggleButton key={e} size="sm" isSelected={emoji === e} onChange={() => setEmoji(e)}>
               {e}

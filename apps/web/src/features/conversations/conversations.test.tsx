@@ -370,14 +370,14 @@ describe("세션 목록 칸", () => {
     expect(within(await pane()).getByRole("radio", { name: "닫힘" })).toHaveAttribute("aria-checked", "true");
     await userEvent.click(within(await pane()).getByRole("radio", { name: "열림" }));
     await userEvent.type(within(await pane()).getByRole("searchbox", { name: "세션 제목 검색" }), "없는");
-    expect(await within(await pane()).findByText("찾는 세션이 없습니다.")).toBeInTheDocument();
+    expect(await within(await pane()).findByText("검색 결과가 없습니다")).toBeInTheDocument();
     // 화면 목록은 받아 둔 쪽을 검색어로도 거르므로 안내가 요청보다 먼저 뜰 수 있다 — 요청은 따로 기다린다
     await waitFor(() =>
       expect(server.calls.some((c) => c.url.includes("status=open&q=%EC%97%86%EB%8A%94"))).toBe(true),
     );
   });
 
-  it("닫힌 세션 줄에만 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「지우기」로", async () => {
+  it("닫힌 세션 줄에만 「제거」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「제거」로", async () => {
     const server = stubServer({
       conversations: [
         conv(A, { title: "배포" }),
@@ -387,38 +387,38 @@ describe("세션 목록 칸", () => {
     });
     renderRoute(`/c/${CH}/s/${A}`);
     await waitFor(async () => expect(await itemTitles()).toEqual(["배포"]));
-    expect(within(await pane()).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
-    expect(within(await pane()).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+    expect(within(await pane()).queryByRole("button", { name: /목록에서 제거/ })).toBeNull();
+    expect(within(await pane()).queryByRole("button", { name: "모두 제거" })).toBeNull();
     await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고", "옛일"]));
-    await userEvent.click(within(await pane()).getByRole("button", { name: "회고 목록에서 지우기" }));
+    await userEvent.click(within(await pane()).getByRole("button", { name: "회고 목록에서 제거" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(async () => expect(await itemTitles()).toEqual(["옛일"]));
     expect(server.writes()).toEqual([{ method: "POST", url: `/api/v1/conversations/${B}/hide` }]);
     await waitFor(async () =>
-      expect(within(await pane()).getByRole("button", { name: "옛일 목록에서 지우기" })).toHaveFocus(),
+      expect(within(await pane()).getByRole("button", { name: "옛일 목록에서 제거" })).toHaveFocus(),
     );
   });
 
-  it("「모두 지우기」는 확인 뒤에만 POST — 다 지우면 「닫힌 세션이 없습니다」", async () => {
+  it("「모두 제거」는 확인 뒤에만 POST — 다 지우면 「닫힌 세션이 없습니다」", async () => {
     const server = stubServer({
       conversations: [conv(A, { title: "배포" }), conv(B, { title: "회고", closedAt: at(2) })],
     });
     renderRoute(`/c/${CH}/s/${A}`);
     await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고"]));
-    await userEvent.click(within(await pane()).getByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(within(await pane()).getByRole("button", { name: "모두 제거" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("비활성 1개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(dialog).toHaveTextContent("1개를 목록에서 제거합니다. 기록은 남습니다.");
     expect(server.writes()).toEqual([]);
-    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
-    expect(await within(await pane()).findByText("닫힌 세션이 없습니다.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 제거" }));
+    expect(await within(await pane()).findByText("닫힌 세션이 없습니다")).toBeInTheDocument();
     expect(server.writes()).toEqual([
       { method: "POST", url: `/api/v1/channels/${CH}/conversations/hide-inactive` },
     ]);
   });
 
-  it("member 는 남의 닫힌 세션을 지우지 못한다 — 「지우기」·「모두 지우기」가 없다", async () => {
+  it("member 는 남의 닫힌 세션을 지우지 못한다 — 「제거」·「모두 제거」가 없다", async () => {
     stubServer({
       role: "member",
       conversations: [
@@ -429,8 +429,8 @@ describe("세션 목록 칸", () => {
     renderRoute(`/c/${CH}/s/${A}`);
     await userEvent.click(within(await pane()).getByRole("radio", { name: "닫힘" }));
     await waitFor(async () => expect(await itemTitles()).toEqual(["회고"]));
-    expect(within(await pane()).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
-    expect(within(await pane()).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+    expect(within(await pane()).queryByRole("button", { name: /목록에서 제거/ })).toBeNull();
+    expect(within(await pane()).queryByRole("button", { name: "모두 제거" })).toBeNull();
   });
 
   it("칸이 떠 있는 동안 새 글이 그 세션을 맨 위로 — 시스템 메시지(닫기·한도 알림)는 올리지 않는다(PS11)", async () => {
@@ -524,7 +524,7 @@ describe("세션 목록 칸", () => {
       `/c/${CH}/s/${S1}`,
     );
     expect(rows[0]?.querySelector('[data-state="needs_attention"]')).toHaveTextContent("확인 필요");
-    expect(within(parentRow).getByRole("button", { name: "「본 세션」의 서브세션 2개" })).toHaveAttribute(
+    expect(within(parentRow).getByRole("button", { name: "‘본 세션’의 서브세션 2개" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
@@ -532,11 +532,11 @@ describe("세션 목록 칸", () => {
     expect(within(list).getAllByRole("link", { name: /검토 맡김/ })).toHaveLength(1);
 
     // 다른 부모는 접혀 있고 아직 받지 않았다 — 펼치면 그때 parentId 로 받는다
-    const other = within(list).getByRole("button", { name: "「다른 세션」의 서브세션 1개" });
+    const other = within(list).getByRole("button", { name: "‘다른 세션’의 서브세션 1개" });
     expect(other).toHaveAttribute("aria-expanded", "false");
     fireEvent.pointerMove(document.body);
     await userEvent.hover(other);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("「다른 세션」의 서브세션 1개");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("‘다른 세션’의 서브세션 1개");
     const childGets = () => server.calls.filter((c) => c.url.includes(`parentId=${B}`)).length;
     expect(childGets()).toBe(0);
     await userEvent.click(other);
@@ -615,7 +615,7 @@ describe("세션 목록 칸", () => {
       expect(within(b).getByText("읽지 않음")).toBeInTheDocument();
       const c = screen.getByRole("link", { name: /세션-3/ });
       expect(within(c).getByText("99+")).toBeInTheDocument();
-      expect(within(c).getByText("나를 멘션한 글 120개")).toBeInTheDocument();
+      expect(within(c).getByText("나를 멘션한 메시지 120개")).toBeInTheDocument();
       expect(screen.getByRole("link", { name: /세션-1/ })).not.toHaveAttribute("data-unread");
     } finally {
       useUnread.getState().reset();
@@ -641,7 +641,7 @@ describe("세션 목록 칸", () => {
       renderRoute(`/c/${CH}/s/${A}`);
       const b = await within(await pane()).findByRole("link", { name: /세션-2/ });
       expect(b).toHaveAttribute("data-unread", "true");
-      expect(within(b).getByText("나를 멘션한 글 2개")).toBeInTheDocument();
+      expect(within(b).getByText("나를 멘션한 메시지 2개")).toBeInTheDocument();
       const c = within(await pane()).getByRole("link", { name: /세션-3/ });
       expect(c).not.toHaveAttribute("data-unread");
       expect(c.querySelector('[data-slot="unread-dot"], [data-slot="mention-badge"]')).toBeNull();
@@ -652,7 +652,7 @@ describe("세션 목록 칸", () => {
       // [태스크 8 리뷰 L2] 스냅숏 전·실패·끊김(ready false)이면 값이 남아 있어도 그리지 않는다 — 끊김·실패의 `failSnapshot` 은 ready 만
       // 내리고 byConversation 을 남긴다(낡은 점·배지)
       act(() => useUnread.setState({ byConversation: { [B]: entry(true, 2), [C]: entry(true, 0) } }));
-      await waitFor(() => expect(within(b).getByText("나를 멘션한 글 2개")).toBeInTheDocument());
+      await waitFor(() => expect(within(b).getByText("나를 멘션한 메시지 2개")).toBeInTheDocument());
       act(() => useUnread.setState({ ready: false }));
       await waitFor(() => expect(b).not.toHaveAttribute("data-unread"));
       expect(b.querySelector('[data-slot="unread-dot"], [data-slot="mention-badge"]')).toBeNull();
@@ -821,20 +821,20 @@ describe("채널 설정 「세션」 칸", () => {
       { method: "PATCH", url: `/api/v1/channels/${CH}`, body: { sessionPolicy: { create: "managers" } } },
     ]);
 
-    expect(within(region).getByText("세션 관리자가 없습니다.")).toBeInTheDocument();
+    expect(within(region).getByText("세션 관리자가 없습니다")).toBeInTheDocument();
     const select = within(region).getByRole("combobox", { name: "세션 관리자 지정" });
     // 비활성 멤버는 고를 수 없다
     expect(
       within(select)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["사람 선택", "@owner — 주인", "@mia — 미아"]);
+    ).toEqual(["사람 선택", "@owner · 주인", "@mia · 미아"]);
     await userEvent.selectOptions(select, "mia");
     await userEvent.click(within(region).getByRole("button", { name: "지정" }));
     const list = await within(region).findByRole("list", { name: "세션 관리자" });
-    expect(within(list).getByText("@mia — 미아")).toBeInTheDocument();
-    await userEvent.click(within(list).getByRole("button", { name: "@mia — 미아 세션 관리자 해제" }));
-    await waitFor(() => expect(within(region).getByText("세션 관리자가 없습니다.")).toBeInTheDocument());
+    expect(within(list).getByText("@mia · 미아")).toBeInTheDocument();
+    await userEvent.click(within(list).getByRole("button", { name: "@mia · 미아 세션 관리자 해제" }));
+    await waitFor(() => expect(within(region).getByText("세션 관리자가 없습니다")).toBeInTheDocument());
     expect(server.writes().slice(1)).toEqual([
       { method: "PUT", url: `/api/v1/channels/${CH}/session-managers/mia` },
       { method: "DELETE", url: `/api/v1/channels/${CH}/session-managers/mia` },
@@ -850,7 +850,7 @@ describe("채널 설정 「세션」 칸", () => {
     });
     renderRoute(`/c/${CH}/s/${A}/settings`);
     const region = await section();
-    expect(within(region).getByText("관리자만 바꿀 수 있습니다")).toBeInTheDocument();
+    expect(within(region).getByText("관리자만 변경할 수 있습니다")).toBeInTheDocument();
     const policy = within(region).getByRole("radiogroup", { name: "새 세션을 만들 수 있는 사람" });
     const managersOnly = within(policy).getByRole("radio", { name: "세션 관리자만" });
     expect(managersOnly).toHaveAttribute("aria-checked", "true");
@@ -858,7 +858,7 @@ describe("채널 설정 「세션」 칸", () => {
     expect(within(policy).getByRole("radio", { name: "누구나" })).toBeDisabled();
     await userEvent.click(within(policy).getByRole("radio", { name: "누구나" }));
     expect(
-      within(await within(region).findByRole("list", { name: "세션 관리자" })).getByText("@owner — 주인"),
+      within(await within(region).findByRole("list", { name: "세션 관리자" })).getByText("@owner · 주인"),
     ).toBeInTheDocument();
     expect(within(region).queryByRole("button", { name: /해제/ })).toBeNull();
     expect(within(region).queryByRole("combobox", { name: "세션 관리자 지정" })).toBeNull();
@@ -905,7 +905,7 @@ describe("머리의 세션 제목", () => {
     const dialog = await screen.findByRole("dialog");
     await userEvent.clear(within(dialog).getByRole("textbox", { name: "세션 제목" }));
     await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
-    expect(within(dialog).getByText("제목은 1~80자로 씁니다")).toBeInTheDocument();
+    expect(within(dialog).getByText("제목은 1~80자로 입력하세요")).toBeInTheDocument();
     expect(server.writes()).toEqual([]);
   });
 });
@@ -915,7 +915,7 @@ describe("닫기·다시 열기", () => {
     const server = stubServer({ conversations: [conv(A)] });
     renderRoute(`/c/${CH}/s/${A}`);
     await userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
-    const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
+    const dialog = await screen.findByRole("dialog", { name: `‘세션-${A.slice(-1)}’ 세션을 닫을까요?` });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
     const notice = await screen.findByTestId("conversation-closed");
     expect(server.writes()).toEqual([
@@ -940,9 +940,9 @@ describe("닫기·다시 열기", () => {
     const server = stubServer({ conversations: [conv(A)], openSubsessions: 2 });
     renderRoute(`/c/${CH}/s/${A}`);
     await userEvent.click(await within(await header()).findByRole("button", { name: "세션 닫기" }));
-    const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
+    const dialog = await screen.findByRole("dialog", { name: `‘세션-${A.slice(-1)}’ 세션을 닫을까요?` });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
-    await screen.findByText(/열린 서브세션 2개도 함께 닫습니다/);
+    await screen.findByText(/열린 서브세션 2개도 결과 없이 함께 닫힙니다/);
     // 첫 확인의 두 번째 누름이 번지지 않게 잠깐 잠긴다(ConfirmDialog escalated)
     const again = screen.getByRole("button", { name: "함께 닫기" });
     await waitFor(() => expect(again).not.toHaveAttribute("aria-disabled"), { timeout: 2_000 });

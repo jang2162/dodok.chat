@@ -110,7 +110,7 @@ describe("러너 토큰 — 이 러너의 토큰 한 줄", () => {
     stubSetupServer(opts);
     renderConnection(undefined, 2);
     const desk = await within(await runnerRegion()).findByRole("listitem", { name: "데스크톱" });
-    expect(desk).toHaveTextContent("서버와 다른 빌드입니다 — npm 판이면 정상입니다.");
+    expect(desk).toHaveTextContent("서버와 다른 빌드입니다. npm 버전이면 정상입니다.");
     expect(desk).not.toHaveTextContent("다시 설치하세요");
     expect(within(desk).queryByRole("alert")).not.toBeInTheDocument();
     cleanup();
@@ -137,16 +137,16 @@ describe("러너 토큰", () => {
     renderConnection(undefined, 1);
     const mac = await within(await runnerRegion()).findByRole("listitem", { name: "맥북" });
     expect(mac).toHaveTextContent("drn_mac123…");
-    expect(mac).not.toHaveTextContent("지금 접속 중");
-    expect(mac).toHaveTextContent("마지막 사용 없음");
+    expect(mac).not.toHaveTextContent("사용 중");
+    expect(mac).toHaveTextContent("사용 기록 없음");
     cleanup();
     stubSetupServer(opts);
     renderConnection(undefined, 2);
     const desk = await within(await runnerRegion()).findByRole("listitem", { name: "데스크톱" });
-    expect(desk).toHaveTextContent("지금 접속 중");
+    expect(desk).toHaveTextContent("사용 중");
     // 상태 색(success 점 + 글) — 강조색 배지가 아니다(연결 재설계 스펙 「상태 색」)
-    expect(within(desk).getByText("지금 접속 중")).toHaveAttribute("data-tone", "success");
-    expect(desk).not.toHaveTextContent("마지막 사용 없음");
+    expect(within(desk).getByText("사용 중")).toHaveAttribute("data-tone", "success");
+    expect(desk).not.toHaveTextContent("사용 기록 없음");
     cleanup();
     stubSetupServer(opts);
     renderConnection(undefined, 3);
@@ -165,7 +165,7 @@ describe("러너 토큰", () => {
     const row = await within(block).findByRole("listitem", { name: "맥북" });
     await userEvent.click(within(row).getByRole("button", { name: "맥북 폐기" }));
     const confirm = await screen.findByRole("alertdialog");
-    expect(confirm).toHaveTextContent("지금 붙은 러너가 곧바로 끊기고 그 러너의 에이전트가 멈춥니다.");
+    expect(confirm).toHaveTextContent("연결된 러너가 바로 끊기고 그 러너의 에이전트가 중지됩니다.");
     expect(server.count("DELETE", `/api/v1/setup/runner-tokens/${tokenId(1)}`)).toBe(0);
     await userEvent.click(within(confirm).getByRole("button", { name: "폐기" }));
     await waitFor(() => expect(server.count("DELETE", `/api/v1/setup/runner-tokens/${tokenId(1)}`)).toBe(1));
@@ -194,20 +194,20 @@ describe("러너 토큰 다시 발급", () => {
     const qc = renderConnection();
     const block = await runnerRegion();
     const row = await within(block).findByRole("listitem", { name: "맥북" });
-    await userEvent.click(within(row).getByRole("button", { name: "맥북 다시 발급" }));
+    await userEvent.click(within(row).getByRole("button", { name: "맥북 재발급" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("옛 토큰은 곧바로 안 통하고 지금 붙은 러너가 끊깁니다.");
+    expect(dialog).toHaveTextContent("기존 토큰은 바로 폐기되고 연결된 러너가 끊깁니다.");
     expect(server.count("POST", `/api/v1/setup/runner-tokens/${tokenId(1)}/reissue`)).toBe(0);
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "다시 발급" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "재발급" }));
     expect(await within(dialog).findByText(RAW_REISSUED_TOKEN)).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("「맥북」 토큰을 다시 발급했습니다");
+    expect(dialog).toHaveTextContent("‘맥북’ 토큰을 재발급했습니다");
     // 이미 설치·설정한 러너 — 설치·서버 주소는 빼고 토큰만 바꾸는 명령(설정·루트 id 는 그대로)
     expect(within(dialog).getByTestId("runner-run-command")).toHaveTextContent(RUNNER_TOKEN_COMMAND);
     expect(within(dialog).queryByTestId("runner-server-url")).not.toBeInTheDocument();
     expect(within(dialog).queryByText(RUNNER_NPM_INSTALL_COMMAND)).not.toBeInTheDocument();
     expect(dialog).not.toHaveTextContent("chmod");
-    // 「AI 에게 맡기기」는 설치가 아니라 토큰 교체·다시 띄우기(태스크 5 리뷰 L10)
+    // 「AI에게 설치 요청」는 설치가 아니라 토큰 교체·다시 띄우기(태스크 5 리뷰 L10)
     expect(within(dialog).getByTestId("llms-handoff")).toHaveTextContent(
       llmsHandoffLine("runner-reissue", RUNNER_SERVER_URL, RAW_REISSUED_TOKEN),
     );
@@ -240,9 +240,9 @@ describe("러너 토큰 다시 발급", () => {
     });
     renderConnection();
     const row = await within(await runnerRegion()).findByRole("listitem", { name: "맥북" });
-    await userEvent.click(within(row).getByRole("button", { name: "맥북 다시 발급" }));
+    await userEvent.click(within(row).getByRole("button", { name: "맥북 재발급" }));
     const dialog = await screen.findByRole("dialog");
-    const confirm = within(dialog).getByRole("button", { name: "다시 발급" });
+    const confirm = within(dialog).getByRole("button", { name: "재발급" });
     await userEvent.dblClick(confirm);
     expect(await within(dialog).findByRole("button", { name: "발급하는 중…" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
@@ -256,9 +256,9 @@ describe("러너 토큰 다시 발급", () => {
     const server = stubSetupServer({ runnerTokens: [tokenOf(1, { label: "맥북" })] });
     renderConnection();
     const row = await within(await runnerRegion()).findByRole("listitem", { name: "맥북" });
-    await userEvent.click(within(row).getByRole("button", { name: "맥북 다시 발급" }));
+    await userEvent.click(within(row).getByRole("button", { name: "맥북 재발급" }));
     const dialog = await screen.findByRole("dialog");
-    const confirm = within(dialog).getByRole("button", { name: "다시 발급" });
+    const confirm = within(dialog).getByRole("button", { name: "재발급" });
     act(() => {
       confirm.click();
       confirm.click();
@@ -274,20 +274,18 @@ describe("러너 토큰 다시 발급", () => {
     });
     renderConnection();
     const row = await within(await runnerRegion()).findByRole("listitem", { name: "맥북" });
-    await userEvent.click(within(row).getByRole("button", { name: "맥북 다시 발급" }));
+    await userEvent.click(within(row).getByRole("button", { name: "맥북 재발급" }));
     const dialog = await screen.findByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "다시 발급" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "폐기한 토큰은 다시 발급할 수 없습니다",
-    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "재발급" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("폐기한 토큰은 재발급할 수 없습니다");
     expect(dialog).not.toHaveTextContent("runner token revoked");
   });
 
-  it("폐기한 줄에는 「다시 발급」이 없다", async () => {
+  it("폐기한 줄에는 「재발급」이 없다", async () => {
     stubSetupServer({ runnerTokens: [tokenOf(1, { label: "옛것", revokedAt: "2026-09-24T00:00:00.000Z" })] });
     renderConnection();
     const row = await within(await runnerRegion()).findByRole("listitem", { name: "옛것" });
-    expect(within(row).queryByRole("button", { name: /다시 발급/ })).not.toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /재발급/ })).not.toBeInTheDocument();
   });
 });
 
@@ -315,7 +313,7 @@ describe("러너 설치 안내", () => {
     expect(alt).not.toBeNull();
     expect(alt?.open).toBe(false);
     expect(within(alt as HTMLElement).getByText("서버와 같은 빌드로 설치")).toBeInTheDocument();
-    expect(within(alt as HTMLElement).getByRole("button", { name: "러너 받기" })).toBeInTheDocument();
+    expect(within(alt as HTMLElement).getByRole("button", { name: "러너 다운로드" })).toBeInTheDocument();
     expect(alt).toHaveTextContent("npm install -g ./dodok-claude-runner-ffffffffffff.tgz");
     await userEvent.click(within(alt as HTMLElement).getByText("서버와 같은 빌드로 설치"));
     expect(alt?.open).toBe(true);
@@ -337,7 +335,7 @@ describe("러너 설치 안내", () => {
     expect(steps.map((li) => li.firstElementChild?.textContent)).toEqual([
       "설치",
       "실행",
-      "실행하면 묻는 값",
+      "실행할 때 입력할 값",
     ]);
     // 접힌 「서버와 같은 빌드로 설치」 밖의 복사 블록
     const outer = first.closest('details[aria-label="설치 안내"]');
@@ -381,7 +379,7 @@ describe("러너 설치 안내", () => {
     });
     renderConnection();
     const block = await runnerRegion();
-    const button = await within(block).findByRole("button", { name: "러너 받기" });
+    const button = await within(block).findByRole("button", { name: "러너 다운로드" });
     expect(block).toHaveTextContent(SHA_FILE);
     // 받은 파일 이름 그대로 설치한다
     expect(block).toHaveTextContent("npm install -g ./dodok-claude-runner-ffffffffffff.tgz");
@@ -402,9 +400,9 @@ describe("러너 설치 안내", () => {
     });
     renderConnection();
     const block = await runnerRegion();
-    await userEvent.click(await within(block).findByRole("button", { name: "러너 받기" }));
+    await userEvent.click(await within(block).findByRole("button", { name: "러너 다운로드" }));
     const alert = await within(block).findByRole("alert");
-    expect(alert).toHaveTextContent(/서버에서 러너 파일을 찾지 못했습니다/);
+    expect(alert).toHaveTextContent(/서버에 러너 파일이 없습니다/);
     expect(alert).toHaveTextContent("pack:runner");
     expect(alert).not.toHaveTextContent("RUNNER_FILE_MISSING");
   });
@@ -414,6 +412,6 @@ describe("러너 설치 안내", () => {
     renderConnection();
     const block = await runnerRegion();
     expect(await within(block).findByText("pnpm -F @dodok/runner run pack:runner")).toBeInTheDocument();
-    expect(within(block).queryByRole("button", { name: "러너 받기" })).not.toBeInTheDocument();
+    expect(within(block).queryByRole("button", { name: "러너 다운로드" })).not.toBeInTheDocument();
   });
 });

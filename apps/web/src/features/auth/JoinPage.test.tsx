@@ -91,12 +91,13 @@ function expectAuthCard(heading: HTMLElement) {
   const card = heading.closest("[data-slot=auth-card]");
   expect(card).not.toBeNull();
   expect(card).toHaveTextContent("dodok");
-  expect(card).toHaveTextContent("사람과 AI 에이전트가 같은 채널에서 대화합니다");
+  // 소개 문구는 두지 않는다
+  expect(card).not.toHaveTextContent("같은 채널에서 대화합니다");
   expect(card?.querySelector('img[src="/favicon.svg"]')).toHaveAttribute("alt", "");
 }
 
 describe("JoinPage", () => {
-  it("카드에 dodok 과 소개 한 줄", async () => {
+  it("카드에 dodok 과 화면 제목 — 소개 문구는 없다", async () => {
     stubServer();
     renderRoute(`/join/${TOKEN}`);
     expectAuthCard(await screen.findByRole("heading", { level: 1, name: "도독 팀에 가입" }));
@@ -153,7 +154,7 @@ describe("JoinPage", () => {
       lookup: () => json(404, { code: "NOT_FOUND", message: "초대가 만료됐거나 이미 쓰였습니다" }),
     });
     renderRoute(`/join/${TOKEN}`);
-    expect(await screen.findByText(/초대한 사람에게 새 링크를 받으세요/)).toBeInTheDocument();
+    expect(await screen.findByText(/초대한 사람에게 새 링크를 요청하세요/)).toBeInTheDocument();
     expect(toastError).not.toHaveBeenCalled();
   });
 
@@ -176,7 +177,7 @@ describe("JoinPage", () => {
     });
     renderRoute(`/join/${TOKEN}`);
     expect(
-      await screen.findByText("초대가 만료됐거나 이미 쓰였습니다 — 초대한 사람에게 새 링크를 받으세요"),
+      await screen.findByText("만료되었거나 이미 사용한 초대입니다. 초대한 사람에게 새 링크를 요청하세요."),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("핸들")).not.toBeInTheDocument();
   });
@@ -184,7 +185,7 @@ describe("JoinPage", () => {
   it("재설정 링크를 가입 주소로 열면 만료 안내와 같다", async () => {
     stubServer({ lookup: () => json(200, { workspaceName: "도독 팀", kind: "reset" }) });
     renderRoute(`/join/${TOKEN}`);
-    expect(await screen.findByText(/초대가 만료됐거나 이미 쓰였습니다/)).toBeInTheDocument();
+    expect(await screen.findByText(/만료되었거나 이미 사용한 초대입니다/)).toBeInTheDocument();
     expect(screen.queryByLabelText("핸들")).not.toBeInTheDocument();
   });
 
@@ -220,8 +221,8 @@ describe("JoinPage", () => {
     renderRoute(`/join/${TOKEN}`);
     await fillForm({ 핸들: "Mia!", 이메일: "mia", 비밀번호: "short", "비밀번호 확인": "short" });
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
-    expect(await screen.findByText("영문 소문자·한글·숫자·_·- 로 2~32자")).toBeInTheDocument();
-    expect(screen.getByText("이메일 모양이 아닙니다")).toBeInTheDocument();
+    expect(await screen.findByText("영문 소문자, 한글, 숫자, _, -로 2~32자")).toBeInTheDocument();
+    expect(screen.getByText("이메일 형식이 올바르지 않습니다")).toBeInTheDocument();
     expect(screen.getByText("비밀번호는 12자 이상입니다")).toBeInTheDocument();
     expect(callsTo(fetch, "/invites/accept")).toHaveLength(0);
   });
@@ -245,19 +246,19 @@ describe("JoinPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
 
     const handle = screen.getByLabelText("핸들");
-    expect(await screen.findByText("이 핸들은 이미 쓰이고 있습니다")).toBeInTheDocument();
+    expect(await screen.findByText("이미 사용 중인 핸들입니다")).toBeInTheDocument();
     expect(screen.queryByText("handle @dev 는 이미 쓰이고 있다")).not.toBeInTheDocument();
     expect(handle).toHaveAttribute("aria-invalid", "true");
-    expect(handle).toHaveAccessibleDescription(/이 핸들은 이미 쓰이고 있습니다/);
+    expect(handle).toHaveAccessibleDescription(/이미 사용 중인 핸들입니다/);
     expect(handle).toHaveFocus();
     // 비밀번호는 지우지 않는다 — 핸들만 고쳐 다시 보낸다
     expect(screen.getByLabelText("비밀번호")).toHaveValue("correct-horse-battery");
 
     await userEvent.type(handle, "2");
-    expect(screen.queryByText("이 핸들은 이미 쓰이고 있습니다")).not.toBeInTheDocument();
+    expect(screen.queryByText("이미 사용 중인 핸들입니다")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
     const email = screen.getByLabelText("이메일");
-    await waitFor(() => expect(email).toHaveAccessibleDescription("이 이메일은 이미 가입돼 있습니다"));
+    await waitFor(() => expect(email).toHaveAccessibleDescription("이미 가입된 이메일입니다"));
     expect(email).toHaveFocus();
     expect(callsTo(fetch, "/invites/accept")).toHaveLength(2);
     expect(JSON.parse(String(callsTo(fetch, "/invites/accept")[1]?.[1]?.body))).toEqual({
@@ -282,8 +283,8 @@ describe("JoinPage", () => {
     await fillForm({ 핸들: "dev" });
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
     const handle = screen.getByLabelText("핸들");
-    expect(await screen.findByText("이 핸들은 쓸 수 없습니다")).toBeInTheDocument();
-    expect(handle).toHaveAccessibleDescription(/이 핸들은 쓸 수 없습니다/);
+    expect(await screen.findByText("사용할 수 없는 핸들입니다")).toBeInTheDocument();
+    expect(handle).toHaveAccessibleDescription(/사용할 수 없는 핸들입니다/);
     expect(handle).toHaveFocus();
     expect(callsTo(fetch, "/invites/accept")).toHaveLength(1);
   });
@@ -301,7 +302,7 @@ describe("JoinPage", () => {
     await fillForm({ 이메일: "gone@example.com" });
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
     const email = screen.getByLabelText("이메일");
-    const text = "비활성 멤버의 이메일입니다 — 관리자에게 다시 활성화를 요청하세요";
+    const text = "비활성화된 멤버의 이메일입니다. 관리자에게 활성화를 요청하세요.";
     await waitFor(() => expect(email).toHaveAccessibleDescription(text));
     expect(email).toHaveAttribute("aria-invalid", "true");
     expect(email).toHaveFocus();
@@ -321,7 +322,7 @@ describe("JoinPage", () => {
     await fillForm();
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
     await waitFor(() =>
-      expect(screen.getByLabelText("이메일")).toHaveAccessibleDescription("이 이메일은 이미 가입돼 있습니다"),
+      expect(screen.getByLabelText("이메일")).toHaveAccessibleDescription("이미 가입된 이메일입니다"),
     );
     await waitFor(() => expect(mutationStates(queryClient)).not.toContain("correct-horse-battery"));
     expect(mutationStates(queryClient)).not.toContain(TOKEN);
@@ -349,7 +350,7 @@ describe("JoinPage", () => {
     renderRoute(`/join/${TOKEN}`);
     await fillForm();
     await userEvent.click(screen.getByRole("button", { name: "가입" }));
-    expect(await screen.findByText(/초대한 사람에게 새 링크를 받으세요/)).toBeInTheDocument();
+    expect(await screen.findByText(/초대한 사람에게 새 링크를 요청하세요/)).toBeInTheDocument();
     expect(screen.queryByLabelText("핸들")).not.toBeInTheDocument();
   });
 
@@ -409,7 +410,7 @@ describe("JoinPage", () => {
     renderRoute(`/join/${TOKEN}`, queryClient);
     expect(
       await screen.findByText(
-        "지금 @alice 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다",
+        "현재 @alice 계정으로 로그인되어 있습니다. 가입하면 새 계정으로 다시 로그인됩니다.",
       ),
     ).toBeInTheDocument();
   });
@@ -418,7 +419,7 @@ describe("JoinPage", () => {
     stubServer();
     renderRoute(`/join/${TOKEN}`);
     expect(await screen.findByRole("heading", { name: "도독 팀에 가입" })).toBeInTheDocument();
-    expect(screen.queryByText(/로그인돼 있습니다/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/로그인되어 있습니다/)).not.toBeInTheDocument();
   });
 
   it("390px 폭에서도 폼이 화면 폭을 넘지 않게 w-full·max-w 로만 잡는다", async () => {

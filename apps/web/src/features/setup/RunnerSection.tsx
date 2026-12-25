@@ -35,11 +35,11 @@ function Field({ name, children }: { name: string; children: ReactNode }) {
 function downloadError(e: unknown): string {
   if (e instanceof ApiRequestError) {
     if (e.message === "RUNNER_FILE_MISSING")
-      return `서버에서 러너 파일을 찾지 못했습니다 — 저장소에서 ${RUNNER_PACK_COMMAND} 로 만든 뒤 서버를 재시작하세요.`;
+      return `서버에 러너 파일이 없습니다. 저장소에서 ${RUNNER_PACK_COMMAND} 명령으로 만든 뒤 서버를 재시작하세요.`;
     if (e.message.startsWith("RUNNER_FILE_CHANGED"))
-      return "러너 파일이 그새 다시 빌드됐습니다 — 서버를 재시작하면 새 파일을 받습니다.";
+      return "러너 파일이 변경되었습니다. 서버를 재시작하세요.";
   }
-  return "러너 파일을 받지 못했습니다 — 서버 연결을 확인하세요.";
+  return "러너 파일을 받지 못했습니다. 서버 연결을 확인하세요.";
 }
 
 /**
@@ -63,7 +63,7 @@ function SameBuildInstall({ file }: { file: SetupStatus["runners"]["runnerFile"]
               onClick={() => download.mutate(fileName)}
             >
               <DownloadIcon />
-              러너 받기
+              러너 다운로드
             </Button>
             <dl className="flex flex-col gap-1 text-xs">
               <Field name="파일 sha256">
@@ -152,7 +152,7 @@ export function InstallSteps({ status }: { status: SetupStatus }) {
         <CopyBlock text={RUNNER_RUN_COMMAND} label="실행 명령 복사" />
       </li>
       <li className="flex flex-col gap-1.5">
-        <p>실행하면 묻는 값</p>
+        <p>실행할 때 입력할 값</p>
         <dl className="flex flex-col gap-1.5">
           <div className="flex flex-col gap-1.5">
             <dt className="text-ui-muted">서버 주소</dt>
@@ -162,7 +162,7 @@ export function InstallSteps({ status }: { status: SetupStatus }) {
           </div>
           <div className="flex flex-wrap gap-x-2">
             <dt className="text-ui-muted">러너 토큰</dt>
-            <dd>발급할 때 받은 원문</dd>
+            <dd>발급할 때 표시된 토큰</dd>
           </div>
         </dl>
       </li>

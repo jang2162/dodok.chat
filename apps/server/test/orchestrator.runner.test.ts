@@ -209,7 +209,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       expect(secondStart.agent.bot?.soul).toContain("테스트를 돌린다");
     });
 
-    it("능력 bots 가 없는 옛 러너 — 봇 런을 보내지 않고 「러너를 업데이트하세요(봇은 0.9.0 부터)」 카드 [Review Focus 4]", async () => {
+    it("능력 bots 가 없는 옛 러너 — 봇 런을 보내지 않고 「러너를 업데이트하세요(봇은 0.9.0부터)」 카드 [Review Focus 4]", async () => {
       const { runner, coder, log, channel } = await start({ agent: { bot: DEF } });
       await sendMessage(log.socket, channel.id, "@coder 봐줘");
       const run = await runOf(log, coder.id);
@@ -218,7 +218,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
         () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
         "옛 러너 카드",
       );
-      expect(card.bodyMd).toContain("러너를 업데이트하세요(봇은 0.9.0 부터)");
+      expect(card.bodyMd).toContain("러너를 업데이트하세요(봇은 0.9.0부터)");
       expect(runner.runStarts).toHaveLength(0);
     });
 
@@ -229,7 +229,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       headers: { Authorization: "Bearer RAW" },
     };
 
-    it("botMcp 없는 러너 + MCP 봇 — 보내지 않고 「러너를 업데이트하세요(봇 도구는 0.10.0 부터)」 카드", async () => {
+    it("botMcp 없는 러너 + MCP 봇 — 보내지 않고 「러너를 업데이트하세요(봇 도구는 0.10.0부터)」 카드", async () => {
       const { runner, coder, log, channel } = await start({
         agent: { bot: { ...DEF, mcpServers: { gh: GH } } },
         hello: BOT_HELLO,
@@ -241,7 +241,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
         () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
         "봇 도구 카드",
       );
-      expect(card.bodyMd).toContain("러너를 업데이트하세요(봇 도구는 0.10.0 부터)");
+      expect(card.bodyMd).toContain("러너를 업데이트하세요(봇 도구는 0.10.0부터)");
       expect(runner.runStarts).toHaveLength(0);
     });
 

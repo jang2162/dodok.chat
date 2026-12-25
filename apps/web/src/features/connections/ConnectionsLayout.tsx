@@ -117,8 +117,8 @@ function ListHeader({
       </div>
       {/* 이름·핸들로 트리를 거른다(연결 재설계 스펙 목표 1) — 찾는 동안은 접힌 연결도 펼친다 */}
       <SearchInput
-        aria-label="연결·에이전트 찾기"
-        placeholder="연결·에이전트 찾기"
+        aria-label="연결, 에이전트 검색"
+        placeholder="연결, 에이전트 검색"
         value={query}
         onChange={(e) => onQuery(e.target.value)}
         className="w-full"
@@ -130,5 +130,5 @@ function ListHeader({
 
 /** 넓은 화면에서 탭 주소만 열었을 때 오른쪽 — 좁은 화면은 이 자리를 그리지 않는다(트리가 첫 화면) */
 export function ConnectionIndex() {
-  return <p className="text-sm text-ui-muted">왼쪽에서 연결이나 에이전트를 고르세요.</p>;
+  return <p className="text-sm text-ui-muted">연결이나 에이전트를 선택하세요</p>;
 }

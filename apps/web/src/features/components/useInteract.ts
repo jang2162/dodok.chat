@@ -1,3 +1,4 @@
+import { josa } from "@/lib/josa";
 import type { Agent, DmReadOnlyReason, ErrorCode, Message } from "@dodok/shared";
 import { type QueryClient, QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useState } from "react";
@@ -20,11 +21,11 @@ import { DISABLED_REASON_TEXT } from "./state";
 const ERR: Partial<Record<ErrorCode, string>> = {
   EXPIRED: "만료된 항목입니다",
   CONSUMED: "이미 처리된 항목입니다",
-  FORBIDDEN: "이 항목을 쓸 권한이 없습니다",
+  FORBIDDEN: "이 항목을 사용할 권한이 없습니다",
   VALIDATION: "처리할 수 없는 요청입니다",
   TIMEOUT: "서버 응답이 없습니다",
   // 「다시 실행」이 런 한도에 걸린 것 — 버튼은 소비되지 않아 한도가 풀리면 다시 누른다(채널에는 한도 시스템 메시지가 따로 뜬다)
-  RUN_LIMIT: "오늘 런 한도에 도달했습니다 — 한도가 풀리면 다시 누를 수 있습니다",
+  RUN_LIMIT: "오늘 실행 한도를 초과했습니다. 한도가 초기화되면 다시 시도하세요.",
   // 「다시 실행」의 에이전트가 삭제(보관)됨 — 버튼은 소비되지 않는다(스펙 「오류」 절)
   AGENT_ARCHIVED: AGENT_ARCHIVED_TEXT,
   // 카드의 채널이 보관됨 — 저장·소비 전에 거절하므로 보관 해제 뒤 다시 누른다(채널 보관 스펙 「오류」 장)
@@ -95,7 +96,7 @@ export type Interact = {
 function blockedText(e: WireAckError, qc: QueryClient | undefined): string | null {
   if (e.code !== "FORBIDDEN" || typeof e.details?.agentId !== "string") return null;
   const agent = qc?.getQueryData<Agent[]>(qk.agents)?.find((a) => a.id === e.details?.agentId);
-  return agent ? `@${agent.handle} 는 이 요청에 답하지 않았습니다 — ${e.message}` : null;
+  return agent ? `@${agent.handle}${josa(agent.handle, "이", "가")} 답하지 않았습니다. ${e.message}` : null;
 }
 
 function failureOf(e: unknown, qc: QueryClient | undefined): SendFailure {

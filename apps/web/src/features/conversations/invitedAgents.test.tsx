@@ -246,10 +246,10 @@ describe("세션 머리 — 초대한 에이전트", () => {
     expect(chips).toHaveTextContent("@guest");
     expect(await openParticipants(/@guest/)).toBeInTheDocument();
     await userEvent.keyboard("{Escape}");
-    const remove = within(chips).getByRole("button", { name: "@guest 초대 빼기" });
+    const remove = within(chips).getByRole("button", { name: "@guest 초대 취소" });
     fireEvent.pointerMove(document.body);
     await userEvent.hover(remove);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("@guest 초대 빼기");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("@guest 초대 취소");
     await userEvent.click(remove);
     await waitFor(() => expect(screen.queryByRole("list", { name: "함께 초대" })).toBeNull());
   });

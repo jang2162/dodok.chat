@@ -66,14 +66,14 @@ export const SessionRowMenu = memo(function SessionRowMenu({
         className="max-w-64 pointer-coarse:**:[[role=menuitem]]:min-h-11"
       >
         {layout.pinned.includes(id) ? (
-          <AppMenuItem onSelect={() => change((l) => unpinSession(l, id))}>고정 풀기</AppMenuItem>
+          <AppMenuItem onSelect={() => change((l) => unpinSession(l, id))}>고정 해제</AppMenuItem>
         ) : (
           <AppMenuItem isDisabled={locked} onSelect={() => change((l) => pinSession(l, id))}>
             상단에 고정
           </AppMenuItem>
         )}
         <MenuSeparator />
-        <MenuSection label="그룹으로 옮기기">
+        <MenuSection label="그룹으로 이동">
           {layout.groups
             .filter((g) => g.id !== current)
             .map((g) => (
@@ -95,7 +95,7 @@ export const SessionRowMenu = memo(function SessionRowMenu({
         {current !== undefined && (
           <>
             <MenuSeparator />
-            <AppMenuItem onSelect={() => change((l) => removeFromGroup(l, id))}>그룹에서 빼기</AppMenuItem>
+            <AppMenuItem onSelect={() => change((l) => removeFromGroup(l, id))}>그룹에서 제거</AppMenuItem>
           </>
         )}
       </AppMenu>

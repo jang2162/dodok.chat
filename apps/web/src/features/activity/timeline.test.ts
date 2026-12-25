@@ -127,14 +127,14 @@ describe("toActivityRows", () => {
         expiresAt: "2027-01-15T08:02:00.000Z",
       }),
       runEvent({ type: "SUBAGENT_STARTED", seq: 4, subagentRunId: SUB, label: "조사" }),
-      runEvent({ type: "RUN_ERROR", seq: 5, message: "Gateway 끊김", code: "GATEWAY" }),
+      runEvent({ type: "RUN_ERROR", seq: 5, message: "Gateway 연결 끊김", code: "GATEWAY" }),
       runEvent({ type: "STEP_FINISHED", seq: 6, stepName: "계획" }),
     ]);
     expect(rows.map((r) => r.kind)).toEqual(["step", "tool", "approval", "subagent", "error"]);
     expect(rows[0]).toEqual({ kind: "step", key: "step:1", name: "계획", state: "finished" });
     expect(rows[2]).toMatchObject({ kind: "approval", approvalId: APPROVAL, toolCallId: "t1" });
     expect(rows[3]).toMatchObject({ kind: "subagent", name: "조사", state: "started" });
-    expect(rows[4]).toEqual({ kind: "error", key: "error:5", message: "Gateway 끊김" });
+    expect(rows[4]).toEqual({ kind: "error", key: "error:5", message: "Gateway 연결 끊김" });
   });
 
   it("서브에이전트 오류는 그 행에 붙는다", () => {
@@ -532,7 +532,7 @@ describe("approvalOutcomeLabel", () => {
     expect(approvalOutcomeLabel({ decision: "allow-once", reason: "user" })).toBe("허용됨");
     expect(approvalOutcomeLabel({ decision: "allow-always", reason: "user" })).toBe("허용됨");
     expect(approvalOutcomeLabel({ decision: "deny", reason: "user" })).toBe("거절됨");
-    expect(approvalOutcomeLabel({ decision: "deny", reason: "no-route" })).toBe("처리하지 못함");
+    expect(approvalOutcomeLabel({ decision: "deny", reason: "no-route" })).toBe("처리 실패");
   });
 });
 

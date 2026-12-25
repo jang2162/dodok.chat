@@ -10,7 +10,7 @@ import {
   BridgeTokensCard,
   GatewayStatusCard,
   gatewayFacts,
-  gatewayStateLabel,
+  gatewayState,
 } from "@/features/setup/GatewayCard";
 import { GatewayForm } from "@/features/setup/GatewayForm";
 import {
@@ -27,13 +27,13 @@ import { DetailHeader } from "./DetailHeader";
 import { DetailPending, NotFoundDetail } from "./NotFoundDetail";
 import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
-import { stateTone, wireGatewayStateLabel } from "./tree";
+import { stateChip, wireGatewayState } from "./tree";
 
 type ListedGateway = ConnectionsResponse["gateways"][number];
 
 /**
  * Gateway 상세(연결 탭 통합 스펙 3.3·5장, 연결 재설계 스펙 목표 2·3). 관리할 수 있는 사람(그 Gateway 의 주인·admin 이상): 머리(아이콘·이름·
- * 상태 칩·값 줄 — 주인·주소·판, 「이름·주소 수정」, 「⋯」 메뉴의 끄기/켜기·삭제)·승인 대기 줄·카드 「상태」(Gateway·플러그인)·「에이전트」
+ * 상태 칩·값 줄 — 주인·주소·판, 「편집」, 「⋯」 메뉴의 끄기/켜기·삭제)·승인 대기 줄·카드 「상태」(Gateway·플러그인)·「에이전트」
  * (머리 동작 「가져오기」가 이 Gateway 로 고정)·「브리지 토큰」. 그 밖의 사람은 머리(이름·상태·주인)와 「에이전트」만 — 주소·토큰·설치
  * 명령은 걸러진 설정 상태에만 있다. 없는 id·지워진 Gateway 는 「이 연결을 찾을 수 없습니다」
  */
@@ -66,13 +66,12 @@ function ManagedGateway({ id, entry }: { id: string; entry: ListedGateway | unde
   const gateway = status.data?.gateways.find((g) => g.id === id);
   // 설정 상태에 없으면(받지 못했거나 막 지워졌다) 누구나 보는 꼴로 — 거기에도 없으면 「찾을 수 없습니다」
   if (!status.data || !gateway) return <WireGateway id={id} entry={entry} canManage />;
-  const label = gatewayStateLabel(gateway);
   return (
     <div data-testid="gateway-detail" className="flex flex-col gap-4">
       <DetailHeader
         icon={<ServerIcon />}
         title={gateway.name}
-        state={{ tone: stateTone(label), label }}
+        state={stateChip(gatewayState(gateway))}
         facts={gatewayFacts(gateway, entry?.owner?.name)}
         primary={
           <GatewayForm
@@ -80,7 +79,7 @@ function ManagedGateway({ id, entry }: { id: string; entry: ListedGateway | unde
             trigger={
               <Button size="sm" color="neutral">
                 <PencilIcon />
-                이름·주소 수정
+                편집
               </Button>
             }
           />
@@ -113,7 +112,7 @@ function ManagedGateway({ id, entry }: { id: string; entry: ListedGateway | unde
           }}
           onDeleted={() => {
             // 상세가 사라진다 — 알림은 트리 머리의 라이브 영역에, 초점은 「연결 추가」로
-            announce(`「${gateway.name}」 Gateway 를 삭제했습니다`);
+            announce(`‘${gateway.name}’ Gateway를 삭제했습니다`);
             focusTree("add");
             void navigate({ to: "/settings/connection" });
           }}
@@ -136,7 +135,7 @@ function Approval({ gateway }: { gateway: GatewaySetup }) {
   if (!admin) return null;
   return (
     <div role="group" aria-label="승인 대기" className="flex flex-col gap-2 rounded-ui border p-3">
-      <p className="text-sm font-medium">승인 대기 — 승인하면 서버가 이 주소에 접속합니다</p>
+      <p className="text-sm font-medium">승인하면 서버가 이 주소에 접속합니다</p>
       <code className="font-mono text-base break-all">{gateway.url}</code>
       {isUrlChanged(approve.error) && (
         <p role="alert" className="text-sm text-ui-danger-text">
@@ -176,14 +175,14 @@ function WireGateway({
   const wire = adapter.data?.gateways.find((g) => g.id === id);
   const name = entry?.name ?? wire?.name;
   if (name === undefined) return <NotFoundDetail />;
-  const label = entry && !entry.approved ? "승인 대기" : wire ? wireGatewayStateLabel(wire) : null;
+  const state = entry && !entry.approved ? "approval" : wire ? wireGatewayState(wire) : null;
   return (
     <div data-testid="gateway-detail" className="flex flex-col gap-4">
       <DetailHeader
         icon={<ServerIcon />}
         title={name}
-        state={label === null ? undefined : { tone: stateTone(label), label }}
-        facts={["OpenClaw Gateway", entry?.owner ? `주인 ${entry.owner.name}` : null]}
+        state={state === null ? undefined : stateChip(state)}
+        facts={["OpenClaw Gateway", entry?.owner ? `소유자 ${entry.owner.name}` : null]}
       />
       <GatewayAgents gateway={{ id, name }} canManage={canManage} />
     </div>
@@ -213,7 +212,7 @@ function GatewayAgents({
       }
     >
       {here.length === 0 ? (
-        <p className="text-sm text-ui-muted">아직 에이전트가 없습니다.</p>
+        <p className="text-sm text-ui-muted">에이전트가 없습니다</p>
       ) : (
         <AgentLinks agents={here} />
       )}

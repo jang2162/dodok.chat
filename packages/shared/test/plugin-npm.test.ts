@@ -116,12 +116,14 @@ describe("releaseInstallableOn — 그 판을 이 Gateway 판에 깔 수 있나(
   });
   it("문구", () => {
     expect(gatewayTooOldMessage("2026.9.30")).toBe(
-      "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
+      "이 Gateway 버전(2026.9.30)에는 설치할 수 없습니다. Gateway를 업데이트하세요.",
     );
-    expect(PLUGIN_NPM_NONE_MESSAGE).toBe("이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요");
+    expect(PLUGIN_NPM_NONE_MESSAGE).toBe(
+      "이 서버와 호환되는 npm 버전이 없습니다. 서버와 같은 빌드로 설치하세요.",
+    );
     expect(pluginProtocolMismatchMessage("0.9.0")).toContain(
-      "이 플러그인 판(0.9.0)은 서버와 프로토콜이 다릅니다",
+      "이 플러그인 버전(0.9.0)은 서버와 프로토콜이 다릅니다",
     );
-    expect(PLUGIN_NPM_BUILD_NOTE).toBe("서버와 다른 빌드입니다 — npm 판이면 정상입니다");
+    expect(PLUGIN_NPM_BUILD_NOTE).toBe("서버와 다른 빌드입니다. npm 버전이면 정상입니다.");
   });
 });

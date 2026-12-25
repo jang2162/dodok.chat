@@ -176,7 +176,7 @@ it("활동 탭은 런 카드를 보이고 가장 최근 런은 펼친 채다 —
   expect(within(aside).getByRole("link", { name: "활동" })).toHaveAttribute("aria-current", "page");
 
   // 카드는 접근 이름 「@핸들 런, 상태」의 영역이고, 머리 단추가 펼침을 쥔다
-  expect(await within(aside).findByRole("region", { name: "@dev 런, 완료" })).toBe(card(aside, RUN));
+  expect(await within(aside).findByRole("region", { name: "@dev 실행, 완료" })).toBe(card(aside, RUN));
   const head = within(aside).getByRole("button", { name: /@dev/ });
   expect(head).toHaveAttribute("aria-expanded", "true");
   expect(await within(aside).findByText("Read")).toBeInTheDocument();
@@ -229,7 +229,7 @@ it("잘린 결과에는 잘림 표시가 붙는다", async () => {
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  expect(await within(aside).findByText("잘렸습니다")).toBeInTheDocument();
+  expect(await within(aside).findByText("일부만 표시")).toBeInTheDocument();
 });
 
 it("진행 중 런은 새 이벤트가 오면 끝에 붙는다", async () => {
@@ -399,7 +399,7 @@ it("실시간 run.state 로 시작한 런도 목록에 든다 — 그때 REST �
   const { calls } = stubServer({ runs: [] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByText("아직 실행 기록이 없습니다.");
+  await within(aside).findByText("실행 기록이 없습니다");
   const listCalls = () => calls.filter((c) => /\/runs\?/.test(c)).length;
   expect(listCalls()).toBe(1);
 
@@ -425,7 +425,7 @@ it("실시간 run.state 로 시작한 런도 목록에 든다 — 그때 REST �
   await act(async () => {
     useRunStore.getState().remove(RUN2);
   });
-  expect(within(aside).getByRole("button", { name: /@dev/ })).toHaveTextContent("완료");
+  expect(within(aside).getByRole("region", { name: "@dev 실행, 완료" })).toBeInTheDocument();
   expect(listCalls()).toBe(2);
 });
 
@@ -440,7 +440,7 @@ it("런 조회 실패는 패널 안에 알리고 「다시 시도」로 되살�
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  expect(await within(aside).findByText("런 목록을 불러오지 못했습니다.")).toBeInTheDocument();
+  expect(await within(aside).findByText("실행 목록을 불러오지 못했습니다")).toBeInTheDocument();
   fail = false;
   await userEvent.click(within(aside).getByRole("button", { name: "다시 시도" }));
   expect(await within(aside).findByRole("button", { name: /@dev/ })).toBeInTheDocument();
@@ -456,7 +456,7 @@ it("타임라인 조회 실패도 패널 안에 알린다", async () => {
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  expect(await within(aside).findByText("활동 기록을 불러오지 못했습니다.")).toBeInTheDocument();
+  expect(await within(aside).findByText("활동 기록을 불러오지 못했습니다")).toBeInTheDocument();
 });
 
 it("설정 탭으로 가도 같은 틀(패널·시트)이 유지된다", async () => {
@@ -590,7 +590,7 @@ it("미해결 승인이 없으면 카드도 없고, 오면 런 목록보다 위�
   });
   expect(card).toHaveAttribute("data-status", "pending");
   // 목록보다 위에 있다
-  expect(card.compareDocumentPosition(within(aside).getByRole("list", { name: "런 목록" }))).toBe(
+  expect(card.compareDocumentPosition(within(aside).getByRole("list", { name: "실행 목록" }))).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 
@@ -896,7 +896,7 @@ describe("서브에이전트를 띄운 도구 줄(서브에이전트 보기 스�
     // 화면은 쿼리의 바뀐 상태를 다음 틱에 그린다
     await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(within(aside).getByRole("button", { name: "서브에이전트 · Explore 자세히" })).toBeInTheDocument();
-    expect(within(aside).queryByText("활동 기록을 불러오지 못했습니다.")).toBeNull();
+    expect(within(aside).queryByText("활동 기록을 불러오지 못했습니다")).toBeNull();
   });
 
   it("끝난 실행의 끝나지 않은 서브에이전트는 작업 목록에 있을 때만 도는 중이다", async () => {
@@ -906,7 +906,7 @@ describe("서브에이전트를 띄운 도구 줄(서브에이전트 보기 스�
     await userEvent.click(
       await within(aside).findByRole("button", { name: "서브에이전트 · Explore 자세히" }),
     );
-    expect(subRow(aside)).toHaveTextContent("끝났는지 알 수 없음");
+    expect(subRow(aside)).toHaveTextContent("종료 여부 알 수 없음");
     expect(within(aside).queryByRole("img", { name: "실행 중" })).toBeNull();
     act(() =>
       useBackgroundTaskStore.getState().apply(CH, {
@@ -977,10 +977,10 @@ it("도구를 안 쓴 런의 빈 타임라인은 진행 중과 끝남을 다르�
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
   // 기본 선택은 가장 최근 런 — 아직 진행 중이라 기다리는 문구
-  expect(await within(aside).findByText("아직 도구를 쓰지 않았습니다.")).toBeInTheDocument();
+  expect(await within(aside).findByText("도구를 사용하지 않았습니다")).toBeInTheDocument();
   const buttons = await within(aside).findAllByRole("button", { name: /@dev/ });
   await userEvent.click(buttons[1] as HTMLElement);
-  expect(await within(aside).findByText("도구 기록이 없습니다.")).toBeInTheDocument();
+  expect(await within(aside).findByText("도구 사용 기록이 없습니다")).toBeInTheDocument();
 });
 
 // 이월 5 — 카드마다 타임라인을 따로 세운다(`key={runId}`). 툴 id 가 겹치면 행 key 도 같아, 한 타임라인이면 펼침이 따라온다
@@ -1070,8 +1070,8 @@ it("처음엔 가장 최근 런만 펼치고, 접힌 카드는 이벤트를 부�
 });
 
 const chip = (aside: HTMLElement, name: string) =>
-  within(within(aside).getByRole("radiogroup", { name: "런 거르기" })).getByRole("radio", {
-    name: new RegExp(`^${name} \\d+$`),
+  within(within(aside).getByRole("radiogroup", { name: "실행 필터" })).getByRole("radio", {
+    name: new RegExp(`^${name}( \\d+)?$`),
   });
 
 it("거르기 칩은 「전체 N · 진행 중 N · 승인 대기 N · 실패 N」 — 고른 칩만 aria-checked, 비면 거르기마다 문구", async () => {
@@ -1087,10 +1087,10 @@ it("거르기 칩은 「전체 N · 진행 중 N · 승인 대기 N · 실패 N�
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findAllByRole("region", { name: /^@dev 런/ });
+  await within(aside).findAllByRole("region", { name: /^@dev 실행/ });
   expect(chip(aside, "전체")).toHaveTextContent("전체 4");
   expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 1");
-  expect(chip(aside, "승인 대기")).toHaveTextContent("승인 대기 0");
+  expect(chip(aside, "승인 대기")).toHaveTextContent(/^승인 대기$/);
   expect(chip(aside, "실패")).toHaveTextContent("실패 1");
   expect(chip(aside, "전체")).toHaveAttribute("aria-checked", "true");
   expect(chip(aside, "실패")).toHaveAttribute("aria-checked", "false");
@@ -1107,20 +1107,20 @@ it("거르기 칩은 「전체 N · 진행 중 N · 승인 대기 N · 실패 N�
 
   await userEvent.click(chip(aside, "승인 대기"));
   expect(runIds(aside)).toEqual([]);
-  expect(within(aside).getByText("승인을 기다리는 런이 없습니다.")).toBeInTheDocument();
+  expect(within(aside).getByText("승인을 기다리는 실행이 없습니다")).toBeInTheDocument();
 
   // 멈춘 런(aborted)은 실패가 아니다 — 전체에만
   await userEvent.click(chip(aside, "전체"));
   expect(runIds(aside)).toEqual([FAILED, ABORTED, RUN2, RUN].sort().reverse());
 });
 
-it("실패로 거른 채 비면 「실패한 런이 없습니다.」, 승인 카드는 거르기와 무관하게 맨 위", async () => {
+it("실패로 거른 채 비면 「실패한 실행이 없습니다」, 승인 카드는 거르기와 무관하게 맨 위", async () => {
   stubServer({ runs: [runOf(RUN)], events: TOOL_EVENTS });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
   await within(aside).findByText("Read");
   await userEvent.click(chip(aside, "실패"));
-  expect(within(aside).getByText("실패한 런이 없습니다.")).toBeInTheDocument();
+  expect(within(aside).getByText("실패한 실행이 없습니다")).toBeInTheDocument();
 
   act(() => useApprovalStore.getState().apply(approval()));
   const box = await waitFor(() => {
@@ -1128,7 +1128,7 @@ it("실패로 거른 채 비면 「실패한 런이 없습니다.」, 승인 카
     if (!el) throw new Error("승인 카드가 없다");
     return el;
   });
-  expect(box.compareDocumentPosition(within(aside).getByRole("radiogroup", { name: "런 거르기" }))).toBe(
+  expect(box.compareDocumentPosition(within(aside).getByRole("radiogroup", { name: "실행 필터" }))).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 });
@@ -1137,7 +1137,7 @@ it("아무 카드도 손대지 않았으면 새 런이 올 때 기본 펼침이 
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: "@dev 런, 완료" });
+  await within(aside).findByRole("region", { name: "@dev 실행, 완료" });
   expect(openRuns(aside)).toEqual([RUN]);
 
   act(() => useRunStore.getState().applyState(runState({ id: RUN2, status: "streaming" })));
@@ -1167,7 +1167,7 @@ it("거르기를 고른 채 새 런이 오면 — 맞으면 나타나고 수가 
   stubServer({ runs: [runOf(RUN, { status: "error" })] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: "@dev 런, 실패" });
+  await within(aside).findByRole("region", { name: "@dev 실행, 실패" });
   await userEvent.click(chip(aside, "실패"));
 
   act(() => useRunStore.getState().applyState(runState({ id: RUN2, status: "streaming" })));
@@ -1182,17 +1182,17 @@ it("거르기를 고른 채 새 런이 오면 — 맞으면 나타나고 수가 
   expect(runIds(aside)).toEqual([THIRD, RUN]);
 });
 
-it("「승인 대기」로 거른 채 승인이 끝나면 그 런은 빠지고 펼친 다른 카드는 그대로, 비면 「승인을 기다리는 런이 없습니다.」", async () => {
+it("「승인 대기」로 거른 채 승인이 끝나면 그 런은 빠지고 펼친 다른 카드는 그대로, 비면 「승인을 기다리는 실행이 없습니다」", async () => {
   const B = uid(131);
   stubServer({ runs: [], events: { [RUN2]: TOOL_EVENTS, [B]: OTHER_RUN } });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByText("아직 실행 기록이 없습니다.");
+  await within(aside).findByText("실행 기록이 없습니다");
   act(() => {
     useRunStore.getState().applyState(runState({ id: RUN2, status: "awaiting_approval" }));
     useRunStore.getState().applyState(runState({ id: B, status: "awaiting_approval" }));
   });
-  await within(aside).findAllByRole("region", { name: "@dev 런, 승인 대기" });
+  await within(aside).findAllByRole("region", { name: "@dev 실행, 승인 대기" });
   await userEvent.click(chip(aside, "승인 대기"));
   expect(runIds(aside)).toEqual([B, RUN2]);
   // 가장 최근 런(B)은 기본으로 펼쳐 있고, RUN2 도 손으로 편다
@@ -1211,7 +1211,7 @@ it("「승인 대기」로 거른 채 승인이 끝나면 그 런은 빠지고 �
   expect(chip(aside, "승인 대기")).toHaveTextContent("승인 대기 1");
 
   act(() => useRunStore.getState().applyState(runState({ id: RUN2, status: "done" })));
-  expect(await within(aside).findByText("승인을 기다리는 런이 없습니다.")).toBeInTheDocument();
+  expect(await within(aside).findByText("승인을 기다리는 실행이 없습니다")).toBeInTheDocument();
   expect(runIds(aside)).toEqual([]);
 });
 
@@ -1229,12 +1229,12 @@ it("러너 에이전트 런 카드에는 프로그램 배지, OpenClaw 에이전
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  const coder = await within(aside).findByRole("region", { name: "@coder 런, 완료" });
+  const coder = await within(aside).findByRole("region", { name: "@coder 실행, 완료" });
   expect(within(coder).getByRole("img", { name: "Claude Code" })).toHaveTextContent("CC");
-  const dev = within(aside).getByRole("region", { name: "@dev 런, 완료" });
+  const dev = within(aside).getByRole("region", { name: "@dev 실행, 완료" });
   expect(within(dev).queryByRole("img", { name: "Claude Code" })).not.toBeInTheDocument();
   expect(dev.querySelector('[role="img"][title]')).toBeNull();
-  const gone = within(aside).getByRole("region", { name: "알 수 없는 에이전트 런, 완료" });
+  const gone = within(aside).getByRole("region", { name: "알 수 없는 에이전트 실행, 완료" });
   expect(gone).toBe(card(aside, GONE));
   expect(gone.querySelector('[role="img"][title]')).toBeNull();
 });
@@ -1252,19 +1252,21 @@ it("상태 칩은 상태마다 색이 다르다 — 진행 중 primary · 승인
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: "@dev 런, 도구 사용 중" });
+  await within(aside).findByRole("region", { name: "@dev 실행, 도구 사용 중" });
   const chip = (i: number) => card(aside, ids[i] as string).querySelector('[data-slot="run-status"]');
   expect(chip(0)).toHaveTextContent("도구 사용 중");
   expect(chip(0)?.className).toMatch(/bg-ui-accent-soft/);
   expect(chip(1)).toHaveTextContent("승인 대기");
   expect(chip(1)?.className).toMatch(/bg-ui-warn-soft/);
-  expect(chip(2)?.className).toMatch(/bg-ui-success-soft/);
+  // 완료는 정상이라 배지를 그리지 않는다 — 카드 이름에는 남는다
+  expect(chip(2)).toBeNull();
+  expect(card(aside, ids[2] as string)).toHaveAccessibleName("@dev 실행, 완료");
   expect(chip(3)?.className).toMatch(/bg-ui-danger-soft/);
   expect(chip(4)).toHaveTextContent("중지됨");
   expect(chip(4)?.className).toMatch(/bg-ui-sunken\b/);
 });
 
-it("진행 중 카드의 「런 중지」는 run.abort { runId } 를 한 번 보내고, 끝난 카드에는 없다", async () => {
+it("진행 중 카드의 「실행 중지」는 run.abort { runId } 를 한 번 보내고, 끝난 카드에는 없다", async () => {
   fake.onAck("run.abort", () => ({ ok: true, data: null }));
   stubServer({
     runs: [
@@ -1274,13 +1276,13 @@ it("진행 중 카드의 「런 중지」는 run.abort { runId } 를 한 번 보
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: "@dev 런, 도구 사용 중" });
-  expect(within(card(aside, RUN)).queryByRole("button", { name: /런 중지/ })).not.toBeInTheDocument();
-  const stop = within(card(aside, RUN2)).getByRole("button", { name: "런 중지" });
+  await within(aside).findByRole("region", { name: "@dev 실행, 도구 사용 중" });
+  expect(within(card(aside, RUN)).queryByRole("button", { name: /실행 중지/ })).not.toBeInTheDocument();
+  const stop = within(card(aside, RUN2)).getByRole("button", { name: "실행 중지" });
   await userEvent.click(stop);
   expect(fake.sentOf("run.abort")).toEqual([{ runId: RUN2 }]);
   // 런이 끝날 때까지 「중지 중」으로 잠근다 — 다시 눌러도 보내지 않는다
-  const locked = within(card(aside, RUN2)).getByRole("button", { name: "런 중지 중" });
+  const locked = within(card(aside, RUN2)).getByRole("button", { name: "실행 중지 중" });
   expect(locked).toHaveAttribute("aria-disabled", "true");
   await userEvent.click(locked);
   expect(fake.sentOf("run.abort")).toHaveLength(1);
@@ -1307,7 +1309,7 @@ it("끝나 접힌 카드는 받아 둔 이벤트가 있으면 「생각 N · 도
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`, queryClient);
   const aside = await panel();
-  await within(aside).findAllByRole("region", { name: /^@dev 런/ });
+  await within(aside).findAllByRole("region", { name: /^@dev 실행/ });
   expect(openRuns(aside)).toEqual([RUN2]);
   await waitFor(() =>
     expect(card(aside, RUN).querySelector('[data-slot="run-summary"]')).toHaveTextContent(
@@ -1361,7 +1363,7 @@ it("조회 실패를 전역 토스트로 이중 표시하지 않는다(meta.sile
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByText("런 목록을 불러오지 못했습니다.");
+  await within(aside).findByText("실행 목록을 불러오지 못했습니다");
   expect(toastError).not.toHaveBeenCalled();
 });
 
@@ -1436,7 +1438,7 @@ it("목록 조회가 실패해도 방금 끝난 런은 목록에서 사라지지
 
   end();
 
-  await within(aside).findByText("런 목록을 불러오지 못했습니다.");
+  await within(aside).findByText("실행 목록을 불러오지 못했습니다");
   expect(runIds(aside)).toEqual([RUN2]);
   expect(openRuns(aside)).toEqual([RUN2]);
   expect(within(aside).getByText("Read")).toBeInTheDocument();
@@ -1486,7 +1488,7 @@ it("채널을 옮기면 선택도 목록도 옮겨 간 채널 것으로 새로 �
   // 펼침·거르기도 이 채널 것이다 — 옛 런을 손으로 펴고 「실패」로 거른 채 옮긴다
   await userEvent.click(within(card(aside, RUN)).getByRole("button", { name: /@dev/ }));
   await userEvent.click(chip(aside, "실패"));
-  expect(within(aside).getByText("실패한 런이 없습니다.")).toBeInTheDocument();
+  expect(within(aside).getByText("실패한 실행이 없습니다")).toBeInTheDocument();
 
   await act(() =>
     router.navigate({
@@ -1548,7 +1550,7 @@ it("카드 목록이 스크롤을 맡고, 펼친 타임라인은 높이를 묶�
   const aside = await panel();
   await within(aside).findByText("Read");
 
-  const list = within(aside).getByRole("list", { name: "런 목록" });
+  const list = within(aside).getByRole("list", { name: "실행 목록" });
   expect(list).toHaveClass("min-h-0", "flex-1", "overflow-y-auto");
   expect(timelineBox(aside)).toHaveClass("max-h-96", "overflow-y-auto");
   // 타임라인은 목록 안에 있다 — 목록과 자리를 다투지 않는다
@@ -1564,7 +1566,7 @@ it("끝난 런이 런 스토어에서 빠져도 목록에 남는다 — 끝날 �
   const { state, calls } = stubServer({ runs: [] });
   const { queryClient } = renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByText("아직 실행 기록이 없습니다.");
+  await within(aside).findByText("실행 기록이 없습니다");
   const listCalls = () => calls.filter((c) => /\/runs\?/.test(c)).length;
   expect(listCalls()).toBe(1);
 
@@ -1575,13 +1577,13 @@ it("끝난 런이 런 스토어에서 빠져도 목록에 남는다 — 끝날 �
   expect(listCalls()).toBe(1);
   state.runs = [runOf(RUN2, { status: "done" })];
   act(() => useRunStore.getState().applyState(runState({ id: RUN2, status: "done" })));
-  await waitFor(() => expect(within(aside).getByRole("button", { name: /@dev/ })).toHaveTextContent("완료"));
+  expect(await within(aside).findByRole("region", { name: "@dev 실행, 완료" })).toBeInTheDocument();
   await waitFor(() => expect(listCalls()).toBe(2));
   // 그 재조회가 캐시에 남아 다음 마운트가 이 런을 곧바로 본다
   expect(queryClient.getQueryData(qk.channelRuns(CH))).toMatchObject([{ id: RUN2, status: "done" }]);
 
   act(() => useRunStore.getState().remove(RUN2));
-  expect(await within(aside).findByRole("button", { name: /@dev/ })).toHaveTextContent("완료");
+  expect(await within(aside).findByRole("region", { name: "@dev 실행, 완료" })).toBeInTheDocument();
 });
 
 /**
@@ -1598,13 +1600,13 @@ it("런 목록 조회가 실패해도 실시간으로 아는 런은 그린다", 
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByText("런 목록을 불러오지 못했습니다.");
+  await within(aside).findByText("실행 목록을 불러오지 못했습니다");
 
   act(() => useRunStore.getState().applyState(runState({ id: RUN2, status: "streaming" })));
 
   expect(await within(aside).findByRole("button", { name: /@dev/ })).toHaveTextContent("응답 중");
   // 실패 문구도 함께 남는다 — 목록이 낡았다는 사실을 감추지 않는다
-  expect(within(aside).getByText("런 목록을 불러오지 못했습니다.")).toBeInTheDocument();
+  expect(within(aside).getByText("실행 목록을 불러오지 못했습니다")).toBeInTheDocument();
 });
 
 /**
@@ -1663,9 +1665,7 @@ it("끊긴 사이 끝난 런은 재접속 뒤에도 목록에 남고 선택·타
   expect(within(aside).getByText("Read")).toBeInTheDocument();
   expect(within(aside).queryByText("옛도구")).not.toBeInTheDocument();
   // 자리값은 마지막으로 본 상태다 — 재조회가 서버 사실을 받아 오면 그쪽이 덮는다(「승인 대기」 → 「완료」)
-  await waitFor(() =>
-    expect(within(aside).getAllByRole("button", { name: /@dev/ })[0]).toHaveTextContent("완료"),
-  );
+  await waitFor(() => expect(card(aside, RUN2)).toHaveAccessibleName("@dev 실행, 완료"));
 });
 
 it("끊긴 사이 끝난 런의 타임라인은 재접속 뒤 다시 받는다 — 새로 빠진 런만(plan.md 이월)", async () => {
@@ -1701,7 +1701,7 @@ it("재접속 목록 조회가 실패해도 끊긴 사이 끝난 런은 사라�
 
   await reconnect(queryClient);
 
-  await within(aside).findByText("런 목록을 불러오지 못했습니다.");
+  await within(aside).findByText("실행 목록을 불러오지 못했습니다");
   expect(runIds(aside)).toContain(RUN2);
   expect(openRuns(aside)).toEqual([RUN2]);
   expect(within(aside).getByText("Read")).toBeInTheDocument();
@@ -1754,7 +1754,7 @@ it("채널을 옮기면 「빠진 런」 기억도 버린다(D12 ④)", async ()
 
   const moved = await panel();
   expect(moved).toBe(aside);
-  await within(moved).findByText("아직 실행 기록이 없습니다.");
+  await within(moved).findByText("실행 기록이 없습니다");
   expect(runIds(moved)).toEqual([]);
 });
 
@@ -1806,7 +1806,7 @@ async function vanishedWhileFailing({ known = false } = {}) {
   });
   await reconnect(queryClient);
   await act(() => vi.advanceTimersByTimeAsync(5_000));
-  await within(aside).findByText("런 목록을 불러오지 못했습니다.");
+  await within(aside).findByText("실행 목록을 불러오지 못했습니다");
   return { aside, row, tick: ticks[0]?.value as unknown, clears };
 }
 
@@ -1998,9 +1998,9 @@ it("멈춘 자리값 줄의 소요는 흐리게 보이고 「멈춤」 까닭을
   const row = (id: string) => document.querySelector<HTMLElement>(`[data-run-id="${id}"]`)!;
   const mark = row(RUN2).querySelector<HTMLElement>('[data-frozen="true"]');
   expect(mark).not.toBeNull();
-  expect(mark).toHaveAttribute("title", "멈춤 — 끝난 시각을 모릅니다");
+  expect(mark).toHaveAttribute("title", "중지됨. 종료 시각을 알 수 없습니다.");
   expect(mark).toHaveClass("opacity-60");
-  expect(within(row(RUN2)).getByText("(멈춤 — 끝난 시각을 모릅니다)", { exact: false })).toHaveClass(
+  expect(within(row(RUN2)).getByText("(중지됨. 종료 시각을 알 수 없습니다.)", { exact: false })).toHaveClass(
     "sr-only",
   );
   expect(seconds(row(RUN2))).toBe(20);
@@ -2028,7 +2028,7 @@ it("shows background rows on a collapsed card — 접힌 끝난 카드에도 작
   stubServer({ runs: [runOf(RUN2, { createdAt: "2027-01-15T08:10:00.000Z" }), runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findAllByRole("region", { name: /^@dev 런/ });
+  await within(aside).findAllByRole("region", { name: /^@dev 실행/ });
   expect(openRuns(aside)).toEqual([RUN2]);
   putTasks([
     bgTask("s1", RUN),
@@ -2066,7 +2066,7 @@ it("stop follows the run stop rule — 런을 보는 사람 누구에게나 「�
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: /^@dev 런/ });
+  await within(aside).findByRole("region", { name: /^@dev 실행/ });
   putTasks([bgTask("s1", RUN)]);
   const stop = within(card(aside, RUN)).getByRole("button", { name: "셸 pnpm dev s1 종료" });
   expect(stop).not.toHaveAttribute("aria-disabled");
@@ -2084,7 +2084,7 @@ it("stop sends task.stop and disables the button — 원래 런 id 로 보내고
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: /^@dev 런/ });
+  await within(aside).findByRole("region", { name: /^@dev 실행/ });
   putTasks([bgTask("s1", RUN), bgTask("s2", RUN)]);
 
   await userEvent.click(within(card(aside, RUN)).getByRole("button", { name: "셸 pnpm dev s1 종료" }));
@@ -2097,7 +2097,7 @@ it("stop sends task.stop and disables the button — 원래 런 id 로 보내고
   // 러너가 끊겼거나 끄지 못했다 — 그 줄에 짧게 알리고 다시 연다
   await act(async () => release({ ok: false, error: { code: "ADAPTER_UNAVAILABLE", message: "x" } }));
   const row = taskRows(card(aside, RUN))[0]!;
-  expect(within(row).getByRole("alert")).toHaveTextContent("러너에 닿지 않아 작업을 종료하지 못했습니다");
+  expect(within(row).getByRole("alert")).toHaveTextContent("러너에 연결하지 못해 작업을 종료하지 못했습니다");
   expect(within(row).getByRole("button", { name: "셸 pnpm dev s1 종료" })).not.toHaveAttribute(
     "aria-disabled",
   );
@@ -2115,14 +2115,14 @@ it("stop sends task.stop and disables the button — 원래 런 id 로 보내고
   await act(async () => release({ ok: false, error: { code: "NOT_FOUND", message: "x" } }));
   expect(taskRows(card(aside, RUN))).toHaveLength(0);
   expect(card(aside, RUN).querySelector('[data-slot="background-chip"]')).toBeNull();
-  expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 0");
+  expect(chip(aside, "진행 중")).toHaveTextContent(/^진행 중$/);
 });
 
 it("stop buttons of same-named tasks have distinct names — 같은 종류·설명 작업 둘이면 「종료」 이름에 순번", async () => {
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: /^@dev 런/ });
+  await within(aside).findByRole("region", { name: /^@dev 실행/ });
   putTasks([
     bgTask("d1", RUN, { description: "pnpm dev" }),
     bgTask("d2", RUN, { description: "pnpm dev" }),
@@ -2144,17 +2144,17 @@ it("shows tasks of runs outside the loaded list at the top — 카드 없는 원
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: /^@dev 런/ });
+  await within(aside).findByRole("region", { name: /^@dev 실행/ });
   expect(earlierGroup(aside)).toBeNull();
   putTasks([bgTask("o1", EARLIER), bgTask("o2", EARLIER, { kind: "subagent", description: "훑기" })]);
 
   const group = earlierGroup(aside)!;
   expect(group).not.toBeNull();
-  expect(group).toHaveAccessibleName("이전 런의 백그라운드 작업 2개");
-  expect(within(group).getByRole("heading")).toHaveTextContent("이전 런의 백그라운드 작업2");
+  expect(group).toHaveAccessibleName("이전 실행의 백그라운드 작업 2개");
+  expect(within(group).getByRole("heading")).toHaveTextContent("이전 실행의 백그라운드 작업2");
   expect(taskRows(group).map((r) => r.dataset.taskId)).toEqual(["o1", "o2"]);
   // 런 카드 목록 위에 있다
-  const list = within(aside).getByRole("list", { name: "런 목록" });
+  const list = within(aside).getByRole("list", { name: "실행 목록" });
   expect(group.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // 카드 안 줄과 같은 「종료」 — 원래 런 id 로 보낸다
   await userEvent.click(within(group).getByRole("button", { name: "셸 pnpm dev o1 종료" }));
@@ -2175,36 +2175,36 @@ it("in progress count includes runs outside the loaded list — 묶음의 원래
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: /^@dev 런/ });
+  await within(aside).findByRole("region", { name: /^@dev 실행/ });
   putTasks([bgTask("o1", EARLIER), bgTask("o2", EARLIER), bgTask("o3", uid(141))]);
   // 원래 런 둘
   expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 2");
   await userEvent.click(chip(aside, "진행 중"));
   expect(taskRows(earlierGroup(aside)!)).toHaveLength(3);
   expect(runIds(aside)).toEqual([]);
-  expect(within(aside).queryByText("진행 중인 런이 없습니다.")).not.toBeInTheDocument();
+  expect(within(aside).queryByText("진행 중인 실행이 없습니다")).not.toBeInTheDocument();
   // 「실패」를 고르면 묶음은 숨는다
   await userEvent.click(chip(aside, "실패"));
   expect(earlierGroup(aside)).toBeNull();
   await userEvent.click(chip(aside, "진행 중"));
   putTasks([]);
-  expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 0");
+  expect(chip(aside, "진행 중")).toHaveTextContent(/^진행 중$/);
   expect(earlierGroup(aside)).toBeNull();
-  expect(within(aside).getByText("진행 중인 런이 없습니다.")).toBeInTheDocument();
+  expect(within(aside).getByText("진행 중인 실행이 없습니다")).toBeInTheDocument();
 });
 
 it("all count includes runs outside the loaded list — 묶음의 원래 런도 「전체」에 세어 「진행 중」보다 작지 않다", async () => {
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: /^@dev 런/ });
+  await within(aside).findByRole("region", { name: /^@dev 실행/ });
   expect(chip(aside, "전체")).toHaveTextContent("전체 1");
   putTasks([bgTask("o1", EARLIER), bgTask("o2", EARLIER), bgTask("o3", uid(141))]);
   // 받은 런 하나 + 묶음의 원래 런 둘
   expect(chip(aside, "전체")).toHaveTextContent("전체 3");
   expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 2");
-  expect(chip(aside, "실패")).toHaveTextContent("실패 0");
-  expect(chip(aside, "승인 대기")).toHaveTextContent("승인 대기 0");
+  expect(chip(aside, "실패")).toHaveTextContent(/^실패$/);
+  expect(chip(aside, "승인 대기")).toHaveTextContent(/^승인 대기$/);
   putTasks([]);
   expect(chip(aside, "전체")).toHaveTextContent("전체 1");
 });
@@ -2213,11 +2213,11 @@ it("shows earlier run tasks when the run list is empty — 런 목록이 비어�
   stubServer({ runs: [] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByText("아직 실행 기록이 없습니다.");
+  await within(aside).findByText("실행 기록이 없습니다");
   putTasks([bgTask("o1", EARLIER)]);
   expect(taskRows(earlierGroup(aside)!)).toHaveLength(1);
   expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 1");
-  expect(within(aside).queryByText("아직 실행 기록이 없습니다.")).not.toBeInTheDocument();
+  expect(within(aside).queryByText("실행 기록이 없습니다")).not.toBeInTheDocument();
 });
 
 it("task elapsed ticks without re-rendering run cards — 작업이 있어도 끝난 런 카드 목록은 매초 다시 그리지 않는다(리뷰 M1)", async () => {
@@ -2262,7 +2262,7 @@ it("marks disconnected runner rows — 줄을 흐리고 「러너 연결 끊김�
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: /^@dev 런/ });
+  await within(aside).findByRole("region", { name: /^@dev 실행/ });
   putTasks([bgTask("s1", RUN)], false);
   const list = card(aside, RUN).querySelector<HTMLElement>('[data-slot="background-tasks"]')!;
   expect(list).toHaveClass("opacity-60");
@@ -2278,19 +2278,19 @@ it("in progress filter includes finished runs with tasks — 작업이 남은 �
   stubServer({ runs: [runOf(RUN2, { createdAt: "2027-01-15T08:10:00.000Z" }), runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findAllByRole("region", { name: /^@dev 런/ });
-  expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 0");
+  await within(aside).findAllByRole("region", { name: /^@dev 실행/ });
+  expect(chip(aside, "진행 중")).toHaveTextContent(/^진행 중$/);
   putTasks([bgTask("s1", RUN)]);
   expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 1");
   await userEvent.click(chip(aside, "진행 중"));
   expect(runIds(aside)).toEqual([RUN]);
   // 작업이 끝나면 빠진다
   putTasks([]);
-  expect(chip(aside, "진행 중")).toHaveTextContent("진행 중 0");
-  expect(within(aside).getByText("진행 중인 런이 없습니다.")).toBeInTheDocument();
+  expect(chip(aside, "진행 중")).toHaveTextContent(/^진행 중$/);
+  expect(within(aside).getByText("진행 중인 실행이 없습니다")).toBeInTheDocument();
 });
 
-it("follow-up card names its origin run — 「추가 응답 · <원래 런 시작 시각> 런」, 원래 런을 모르면 「추가 응답」", async () => {
+it("follow-up card names its origin run — 「추가 응답 · <원래 런 시작 시각> 실행」, 원래 런을 모르면 「추가 응답」", async () => {
   const FOLLOWUP = uid(130);
   const ORPHAN = uid(131);
   const startedAt = "2027-01-15T08:00:01.000Z";
@@ -2303,12 +2303,12 @@ it("follow-up card names its origin run — 「추가 응답 · <원래 런 시�
   });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findAllByRole("region", { name: /^@dev 런/ });
+  await within(aside).findAllByRole("region", { name: /^@dev 실행/ });
   const time = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit" }).format(
     new Date(startedAt),
   );
   expect(card(aside, FOLLOWUP).querySelector('[data-slot="followup-origin"]')).toHaveTextContent(
-    `추가 응답 · ${time} 런`,
+    `추가 응답 · ${time} 실행`,
   );
   expect(card(aside, ORPHAN).querySelector('[data-slot="followup-origin"]')?.textContent).toBe("추가 응답");
   expect(card(aside, RUN).querySelector('[data-slot="followup-origin"]')).toBeNull();
@@ -2318,7 +2318,7 @@ it("follow-up card names its origin run from live run.state — 실시간 상태
   stubServer({ runs: [runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByRole("region", { name: /^@dev 런/ });
+  await within(aside).findByRole("region", { name: /^@dev 실행/ });
   act(() =>
     useRunStore
       .getState()
@@ -2326,7 +2326,7 @@ it("follow-up card names its origin run from live run.state — 실시간 상태
   );
   await waitFor(() =>
     expect(card(aside, RUN2).querySelector('[data-slot="followup-origin"]')).toHaveTextContent(
-      /^추가 응답 · .+ 런$/,
+      /^추가 응답 · .+ 실행$/,
     ),
   );
 });
@@ -2340,7 +2340,7 @@ it("held settings note — CUSTOM dodok.held_settings 가 있는 런 카드에 D
   stubServer({ runs: [runOf(RUN2, { createdAt: "2027-01-15T08:10:00.000Z" }), runOf(RUN)] });
   renderRoute(`/c/${CH}/s/${CH}/activity`, queryClient);
   const aside = await panel();
-  await within(aside).findAllByRole("region", { name: /^@dev 런/ });
+  await within(aside).findAllByRole("region", { name: /^@dev 실행/ });
   await waitFor(() =>
     expect(card(aside, RUN).querySelector('[data-slot="held-settings"]')).toHaveTextContent(
       "백그라운드 작업 때문에 일부 설정은 이전 값으로 실행",
@@ -2355,7 +2355,7 @@ it("held settings note — 실시간으로 본 런도 D6 문구", async () => {
   stubServer({ runs: [] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByText("아직 실행 기록이 없습니다.");
+  await within(aside).findByText("실행 기록이 없습니다");
   act(() => {
     useRunStore.getState().applyState(runState({ id: RUN2, status: "queued" }));
     useRunStore.getState().applyState(runState({ id: RUN2, status: "streaming" }));
@@ -2376,7 +2376,7 @@ it("queued card explains held slots — 기다리는 런 카드에 D7 문구, �
   stubServer({ runs: [] });
   renderRoute(`/c/${CH}/s/${CH}/activity`);
   const aside = await panel();
-  await within(aside).findByText("아직 실행 기록이 없습니다.");
+  await within(aside).findByText("실행 기록이 없습니다");
   act(() => {
     useRunStore.getState().applyState(runState({ id: RUN2, status: "queued" }));
     useRunStore.getState().applyEvent(runEvent({ runId: RUN2, type: "RUN_QUEUED", seq: 1, heldSlots: 2 }));
@@ -2387,7 +2387,7 @@ it("queued card explains held slots — 기다리는 런 카드에 D7 문구, �
     return el;
   });
   expect(held).toHaveTextContent(
-    "백그라운드 작업 2개가 러너 자리를 쓰는 중 — 활동 탭에서 종료하면 이어집니다",
+    "백그라운드 작업 2개가 끝나기를 기다리는 중입니다. 활동 탭에서 종료하면 바로 이어집니다.",
   );
   act(() => useRunStore.getState().applyState(runState({ id: RUN2, status: "streaming" })));
   expect(card(aside, RUN2).querySelector('[data-slot="held-slots"]')).toBeNull();

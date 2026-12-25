@@ -118,16 +118,16 @@ describe("validateFields — 서버 fieldSchema 와 같은 빡빡함", () => {
   it("select 는 required 면 하나 이상", () => {
     expect(
       validateFields([f({ type: "select", required: true, multi: true, options: OPTS })], { x: [] }),
-    ).toEqual({ x: "하나 이상 고르세요" });
+    ).toEqual({ x: "하나 이상 선택하세요" });
     expect(validateFields([f({ type: "select", required: true, options: OPTS })], { x: [] })).toEqual({
-      x: "하나를 고르세요",
+      x: "하나를 선택하세요",
     });
     expect(validateFields([f({ type: "select", options: OPTS })], { x: [] })).toEqual({});
   });
 
   it("select — 단일은 하나까지, 다중은 상한이 없다", () => {
     expect(validateFields([f({ type: "select", options: OPTS })], { x: ["a", "b"] })).toEqual({
-      x: "하나만 고를 수 있습니다",
+      x: "하나만 선택할 수 있습니다",
     });
     expect(validateFields([f({ type: "select", multi: true, options: OPTS })], { x: ["a", "b"] })).toEqual(
       {},
@@ -145,7 +145,7 @@ describe("validateFields — 서버 fieldSchema 와 같은 빡빡함", () => {
 
   it("radio 는 required 면 골라야 한다", () => {
     expect(validateFields([f({ type: "radio", required: true, options: OPTS })], { x: undefined })).toEqual({
-      x: "하나를 고르세요",
+      x: "하나를 선택하세요",
     });
     expect(validateFields([f({ type: "radio", required: true, options: OPTS })], { x: "b" })).toEqual({});
     expect(validateFields([f({ type: "radio", options: OPTS })], { x: undefined })).toEqual({});

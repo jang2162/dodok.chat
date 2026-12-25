@@ -12,7 +12,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const card = () => screen.findByRole("region", { name: "런 상한" });
+const card = () => screen.findByRole("region", { name: "실행 시간 제한" });
 
 describe("런 상한", () => {
   it("상한이 없는 에이전트 — 칸이 비어 있고, 분을 넣어 저장하면 PATCH { runTimeoutMinutes }", async () => {
@@ -20,10 +20,10 @@ describe("런 상한", () => {
     const server = stubServer({ agents: [agent] });
     renderPage(undefined, "admin", agentPath(agent));
     const region = await card();
-    const input = within(region).getByRole("spinbutton", { name: "런 상한(분)" });
+    const input = within(region).getByRole("spinbutton", { name: "실행 시간 제한(분)" });
     expect(input).toHaveValue(null);
     await userEvent.type(input, "180");
-    await userEvent.click(within(region).getByRole("button", { name: "@dev 런 상한 저장" }));
+    await userEvent.click(within(region).getByRole("button", { name: "@dev 실행 시간 제한 저장" }));
     await waitFor(() => expect(server.bodies("PATCH")).toEqual([{ runTimeoutMinutes: 180 }]));
   });
 
@@ -32,10 +32,10 @@ describe("런 상한", () => {
     const server = stubServer({ agents: [agent] });
     renderPage(undefined, "admin", agentPath(agent));
     const region = await card();
-    const input = within(region).getByRole("spinbutton", { name: "런 상한(분)" });
+    const input = within(region).getByRole("spinbutton", { name: "실행 시간 제한(분)" });
     expect(input).toHaveValue(30);
     await userEvent.clear(input);
-    await userEvent.click(within(region).getByRole("button", { name: "@dev 런 상한 저장" }));
+    await userEvent.click(within(region).getByRole("button", { name: "@dev 실행 시간 제한 저장" }));
     await waitFor(() => expect(server.bodies("PATCH")).toEqual([{ runTimeoutMinutes: null }]));
   });
 
@@ -44,10 +44,10 @@ describe("런 상한", () => {
     const server = stubServer({ agents: [agent] });
     renderPage(undefined, "admin", agentPath(agent));
     const region = await card();
-    const input = within(region).getByRole("spinbutton", { name: "런 상한(분)" });
+    const input = within(region).getByRole("spinbutton", { name: "실행 시간 제한(분)" });
     await userEvent.type(input, "2000");
-    await userEvent.click(within(region).getByRole("button", { name: "@dev 런 상한 저장" }));
-    expect(await within(region).findByText("1~1440 분 사이의 정수로 넣으세요")).toBeInTheDocument();
+    await userEvent.click(within(region).getByRole("button", { name: "@dev 실행 시간 제한 저장" }));
+    expect(await within(region).findByText("1~1440 사이의 정수를 입력하세요")).toBeInTheDocument();
     expect(server.bodies("PATCH")).toEqual([]);
   });
 

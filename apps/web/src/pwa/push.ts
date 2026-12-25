@@ -125,12 +125,11 @@ export async function enablePush(userId: string): Promise<EnableResult> {
   if (state === "unsupported") return { ok: false, reason: "이 브라우저는 푸시 알림을 지원하지 않습니다" };
 
   const permission = await requestPermission();
-  if (permission === "denied") return { ok: false, reason: "브라우저 설정에서 알림을 허용해 주세요" };
+  if (permission === "denied") return { ok: false, reason: "브라우저 설정에서 알림을 허용하세요" };
   if (permission !== "granted") return { ok: false, reason: "알림 권한을 허용해야 켤 수 있습니다" };
 
   const reg = await readyRegistration().catch(() => undefined);
-  if (!reg)
-    return { ok: false, reason: "서비스 워커가 준비되지 않았습니다 — 새로고침한 뒤 다시 시도해 주세요" };
+  if (!reg) return { ok: false, reason: "서비스 워커가 준비되지 않았습니다. 새로고침한 뒤 다시 시도하세요." };
 
   let key: Uint8Array<ArrayBuffer>;
   try {
@@ -155,7 +154,7 @@ export async function enablePush(userId: string): Promise<EnableResult> {
   } catch (e) {
     await sub.unsubscribe().catch(() => false);
     writeFlag(null);
-    return { ok: false, reason: `구독을 등록하지 못했습니다 — ${reasonOf(e, "잠시 뒤 다시 시도해 주세요")}` };
+    return { ok: false, reason: `알림을 등록하지 못했습니다. ${reasonOf(e, "잠시 뒤 다시 시도하세요.")}` };
   }
   writeFlag(userId);
   return { ok: true };

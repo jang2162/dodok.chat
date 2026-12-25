@@ -27,7 +27,7 @@ export function ArchiveSection({ channel }: { channel: Channel }) {
           type="button"
           aria-expanded={expanded}
           aria-controls={`${id}-body`}
-          className="flex w-full items-center justify-between gap-2 rounded-ui-sm py-1 text-xs font-semibold tracking-wide text-ui-muted uppercase outline-none hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus"
+          className="flex w-full items-center justify-between gap-2 rounded-ui-sm py-1 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
           onClick={() => setExpanded((v) => !v)}
         >
           채널 보관
@@ -40,7 +40,7 @@ export function ArchiveSection({ channel }: { channel: Channel }) {
       {expanded && (
         <div id={`${id}-body`} className="flex flex-col gap-3">
           <p className="text-sm text-ui-muted">
-            보관하면 채널이 읽기 전용이 되고 사이드바에서 빠집니다. 「보관 해제」로 되돌릴 수 있습니다.
+            보관하면 채널이 읽기 전용이 되고 사이드바에서 빠집니다. ‘보관 해제’로 되돌릴 수 있습니다.
           </p>
           <Button size="sm" color="neutral" ref={opener} className="self-start" onClick={() => setOpen(true)}>
             이 채널 보관
@@ -50,8 +50,8 @@ export function ArchiveSection({ channel }: { channel: Channel }) {
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title="채널 보관"
-        description={`#${channel.name} 을 보관합니다.`}
+        title={`#${channel.name} 채널을 보관할까요?`}
+        description="채널이 읽기 전용이 됩니다."
         confirmLabel="보관"
         pendingLabel="보관하는 중…"
         pending={archive.isPending}

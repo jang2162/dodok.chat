@@ -24,7 +24,7 @@ const KIND_LABEL: Record<Kind, string> = {
  * 연결 추가(연결 탭 통합 스펙 3.3·5.2 — 멤버 누구나, 만든 사람이 그 연결의 주인). 「OpenClaw Gateway」·「러너」(앱 안이면 「이 컴퓨터」도) 중 하나.
  * member 가 만든 Gateway 는 admin 이 승인할 때까지 서버가 접속하지 않는다(5.4 — 상세 머리에 「승인 대기」).
  * Gateway: 이름·주소·토큰 → 저장하면 그 Gateway 상세(플러그인 설치 상자가 펼쳐진 채). 러너: 토큰을
- * 발급(원문 한 번·「AI 에게 맡기기」)해 「복사했습니다」를 누르면 그 러너 상세(설치 안내 펼침)로. 데스크톱 앱 안이면 셋째로 「이 컴퓨터」
+ * 발급(원문 한 번·「AI에게 설치 요청」)해 「복사했습니다」를 누르면 그 러너 상세(설치 안내 펼침)로. 데스크톱 앱 안이면 셋째로 「이 컴퓨터」
  * (데스크톱 스펙 6.6) — 「이 컴퓨터를 러너로 연결」 화면으로 간다. Windows 앱이면 「Windows 지원 예정」으로 잠근다
  */
 export function NewConnection() {
@@ -40,12 +40,12 @@ export function NewConnection() {
   const thisComputerSoon = machine.info?.runnerSupported === false;
   if (!member)
     return (
-      <p className="text-sm text-ui-muted">권한이 없습니다 — 워크스페이스 멤버만 연결을 더할 수 있습니다.</p>
+      <p className="text-sm text-ui-muted">권한이 없습니다. 워크스페이스 멤버만 연결을 추가할 수 있습니다.</p>
     );
   return (
     <>
       <DetailHeader title="연결 추가" />
-      <Field label="무엇을 붙이나요">
+      <Field label="종류">
         <RadioGroup value={kind} onChange={(v) => setKind(v as Kind)} orientation="horizontal">
           {kinds.map((k) => {
             const soon = k === "this-computer" && thisComputerSoon;
@@ -73,9 +73,7 @@ export function NewConnection() {
         </div>
       ) : kind === "this-computer" ? (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-ui-muted">
-            이 컴퓨터에 러너를 설치하고 OS 서비스로 붙입니다 — 터미널 없이.
-          </p>
+          <p className="text-sm text-ui-muted">이 컴퓨터에 러너를 설치하고 OS 서비스로 등록합니다.</p>
           <LinkButton className="self-start" to={THIS_COMPUTER_PATH}>
             이 컴퓨터를 러너로 연결
           </LinkButton>

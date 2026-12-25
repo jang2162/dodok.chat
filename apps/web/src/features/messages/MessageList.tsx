@@ -1115,7 +1115,7 @@ function ChannelMessages({
               )}
             >
               <Button size="sm" color="neutral" onClick={() => void toFirstUnread()}>
-                안 읽은 메시지가 더 있어요 · 처음 안 읽은 곳으로
+                읽지 않은 메시지로 이동
               </Button>
             </div>
           )}
@@ -1172,7 +1172,7 @@ function ChannelMessages({
             {rows.length === 0 && (
               <p className="p-6 text-center text-sm text-ui-muted">
                 {/* 보관한 채널에는 멘션을 보낼 수 없다 — 부르라는 안내를 빼고 */}
-                {archived ? "메시지가 없습니다." : (emptyText ?? "아직 메시지가 없습니다.")}
+                {archived ? "메시지가 없습니다" : (emptyText ?? "메시지가 없습니다")}
               </p>
             )}
           </div>
@@ -1190,12 +1190,12 @@ function ChannelMessages({
           >
             {hasNewer ? (
               <Button size="sm" className="pointer-events-auto" onClick={() => void toLatest()}>
-                최신 메시지로
+                최신 메시지로 이동
                 <ArrowDownIcon aria-hidden />
               </Button>
             ) : arrival ? (
               <Button size="sm" className="pointer-events-auto" onClick={toArrival}>
-                @{arrivalHandle} 답 도착 — 보기
+                @{arrivalHandle} 새 답변 보기
                 {arrival.below ? <ArrowDownIcon aria-hidden /> : <ArrowUpIcon aria-hidden />}
               </Button>
             ) : (

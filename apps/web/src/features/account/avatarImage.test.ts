@@ -10,7 +10,7 @@ describe("expiryOf", () => {
   it("「오늘」은 같은 날 24:00(다음 날 0시) 로컬의 ISO", () => {
     expect(expiryOf("today", now)).toBe(new Date(2026, 10, 3, 0, 0, 0).toISOString());
   });
-  it("「안 지움」은 null", () => {
+  it("「만료 없음」은 null", () => {
     expect(expiryOf("never", now)).toBeNull();
   });
   it("30분·1시간·4시간은 지금부터", () => {

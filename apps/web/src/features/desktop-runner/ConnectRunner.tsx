@@ -31,7 +31,7 @@ export const CONNECTED_TIMEOUT_MS = 60_000;
 const STEP_LABEL: Record<ConnectResult["steps"][number]["name"], string> = {
   install: "러너 설치",
   token: "토큰 저장",
-  setup: "설정 쓰기",
+  setup: "설정 저장",
   service: "서비스 등록",
 };
 
@@ -39,7 +39,7 @@ const STEP_LABEL: Record<ConnectResult["steps"][number]["name"], string> = {
 function reason(e: unknown): string {
   if (isDesktopError(e)) return e.message;
   if (e instanceof Error) return e.message;
-  return "알 수 없는 오류가 났습니다";
+  return "알 수 없는 오류가 발생했습니다";
 }
 
 /** 러너 출력의 마지막 줄 — 실패 단계는 이 한 줄만 보이고 나머지는 「로그 보기」로 */
@@ -78,31 +78,29 @@ export function ConnectRunner() {
         }
       />
       <div className="flex flex-col gap-1 text-sm">
-        <p className="text-ui-muted">이 컴퓨터를 에이전트의 작업 자리로 붙입니다 — 터미널 없이.</p>
+        <p className="text-ui-muted">에이전트가 이 컴퓨터에서 작업합니다.</p>
         <details aria-label="이 컴퓨터를 러너로 연결 도움말" className="text-ui-muted">
           <summary className="w-fit cursor-pointer text-ui-accent-text underline-offset-4 hover:underline">
             ?
           </summary>
           <ol className="mt-1 list-decimal pl-5">
-            <li>필요하면 이 컴퓨터의 npm 으로 러너(@dodok/runner)를 설치합니다.</li>
-            <li>이 서버에서 러너 토큰을 발급합니다 — 라벨은 이 컴퓨터 이름, 주인은 나.</li>
-            <li>러너 설정을 쓰고 OS 서비스로 등록합니다 — 앱을 꺼도 러너는 돕니다.</li>
-            <li>이 컴퓨터에 이미 있는 러너 설정은 덮지 않습니다.</li>
+            <li>필요하면 이 컴퓨터의 npm으로 러너(@dodok/runner)를 설치합니다.</li>
+            <li>이 컴퓨터 이름으로 러너 토큰을 발급합니다. 소유자는 나입니다.</li>
+            <li>러너를 OS 서비스로 등록합니다. 앱을 종료해도 러너는 계속 실행됩니다.</li>
+            <li>이 컴퓨터의 기존 러너 설정은 덮어쓰지 않습니다.</li>
           </ol>
         </details>
       </div>
       {machine.info === undefined ? (
         <p className="text-sm text-ui-muted">
-          {machine.failed ? "이 컴퓨터 정보를 받지 못했습니다 — 앱을 다시 띄워 보세요" : "확인 중…"}
+          {machine.failed ? "이 컴퓨터의 정보를 불러오지 못했습니다. 앱을 다시 실행하세요." : "확인 중…"}
         </p>
       ) : machine.info.runnerSupported ? (
         <RunnerSetup hostname={machine.info.hostname} />
       ) : (
         <DetailCard title="이 컴퓨터">
           <p className="text-sm text-ui-muted opacity-60">Windows 지원 예정</p>
-          <p className="text-sm text-ui-muted">
-            다른 컴퓨터는 「＋ 연결 추가」 → 러너로 토큰을 발급해 붙입니다.
-          </p>
+          <p className="text-sm text-ui-muted">다른 컴퓨터는 연결 추가에서 러너를 선택해 연결하세요.</p>
         </DetailCard>
       )}
     </article>
@@ -272,7 +270,10 @@ function RunnerSetup({ hostname }: { hostname: string }) {
                 {line.ok ? (
                   <CheckIcon aria-label="통과" className="mt-0.5 size-4 shrink-0 text-ui-success-text" />
                 ) : (
-                  <CircleAlertIcon aria-label="모자람" className="mt-0.5 size-4 shrink-0 text-ui-warn-text" />
+                  <CircleAlertIcon
+                    aria-label="확인 필요"
+                    className="mt-0.5 size-4 shrink-0 text-ui-warn-text"
+                  />
                 )}
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                   <span className="break-all">{line.text}</span>
@@ -346,14 +347,14 @@ function ConfigCard({
   onService: (state: RunnerCheck["config"]["service"]) => void;
 }) {
   const { config } = check;
-  // 그 설정으로는 러너가 붙지 못한다 — 「이미 연결돼 있어요」·폐기된 토큰으로 「서비스로 등록」 대신 새 토큰으로 다시 연결
+  // 그 설정으로는 러너가 붙지 못한다 — 「이미 연결되어 있습니다」·폐기된 토큰으로 「서비스로 등록」 대신 새 토큰으로 다시 연결
   if (tokenRevoked(check))
     return (
       <DetailCard title="이 컴퓨터의 러너">
         <p className="text-sm">{REVOKED_TOKEN}</p>
         <p className="text-sm text-ui-muted">
-          새 토큰을 발급해 이 설정({config.path})에 다시 연결합니다 — 이 컴퓨터의 천장 같은 설정은 러너가
-          그대로 둡니다.
+          새 토큰을 발급해 이 설정({config.path})으로 다시 연결합니다. 보안 제한 등 이 컴퓨터의 설정은
+          유지됩니다.
         </p>
         <Button
           className="self-start"
@@ -375,12 +376,12 @@ function ConfigCard({
     return (
       <DetailCard title="이 컴퓨터의 러너">
         <p className="text-sm">
-          {`이 컴퓨터의 기본 러너는 다른 서버(${config.serverUrl ?? "주소 모름"})에 붙어 있어요`}
+          {`이 컴퓨터의 기본 러너는 다른 서버(${config.serverUrl ?? "주소 알 수 없음"})에 연결되어 있습니다`}
         </p>
         {configPath !== next && (
           <>
             <p className="text-sm text-ui-muted">
-              그 러너는 그대로 두고 다른 설정 경로({next})로 이 서버의 러너를 새로 만듭니다.
+              기존 러너는 그대로 두고 다른 설정 경로({next})로 이 서버의 러너를 새로 만듭니다.
             </p>
             <Button color="neutral" className="self-start" disabled={busy} onClick={onNewRunner}>
               새 러너 만들기
@@ -395,7 +396,7 @@ function ConfigCard({
   return (
     <DetailCard title="연결">
       <p className="text-sm font-medium">
-        이 러너의 에이전트는 「실행 설정」의 루트 안 파일을 읽고 고칩니다 — 루트는 좁게 정하세요.
+        이 러너의 에이전트는 실행 설정의 루트에 있는 파일을 읽고 수정합니다. 필요한 폴더만 루트로 지정하세요.
       </p>
       <Button
         className="self-start"
@@ -441,7 +442,7 @@ function Progress({
       {phase.kind === "timeout" && (
         <>
           <p role="alert" className="text-ui-danger-text">
-            60초 안에 서버에 붙지 않았어요 — 로그를 확인하세요
+            60초 안에 서버에 연결하지 못했습니다. 로그를 확인하세요.
           </p>
           <ServiceLogs configPath={configPath} />
         </>
@@ -512,14 +513,14 @@ function AlreadyConnected({ check }: { check: RunnerCheck }) {
   return (
     <DetailCard title="이 컴퓨터의 러너">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span>이미 연결돼 있어요</span>
+        <span>이미 연결되어 있습니다</span>
         {token && (
           <StatusChip
             tone={token.connected ? "success" : "warning"}
-            label={token.connected ? "연결됨" : "끊김"}
+            label={token.connected ? "연결됨" : "연결 끊김"}
           />
         )}
-        {config.service === "stopped" && <StatusChip tone="warning" label="서비스 멈춤" />}
+        {config.service === "stopped" && <StatusChip tone="warning" label="서비스 중지됨" />}
       </div>
       {config.tokenId && (
         <Link
@@ -572,9 +573,10 @@ function RegisterService({
   }
   return (
     <DetailCard title="이 컴퓨터의 러너">
-      <p className="text-sm">이 서버의 러너 설정이 있지만 서비스로 등록돼 있지 않아요</p>
+      <p className="text-sm">이 서버의 러너 설정이 있지만 서비스로 등록되어 있지 않습니다</p>
       <p className="text-sm font-medium">
-        터미널에서 띄운 러너가 있으면 먼저 끄세요 — 같은 토큰으로 둘이 돌면 서로 밀어냅니다.
+        터미널에서 실행한 러너가 있으면 먼저 종료하세요. 같은 토큰으로 두 러너를 실행하면 서로 연결을
+        끊습니다.
       </p>
       <Button className="self-start" disabled={busy} onClick={() => void register()}>
         서비스로 등록

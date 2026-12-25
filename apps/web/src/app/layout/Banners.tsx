@@ -14,7 +14,7 @@ import { gatewayDown } from "./gatewayHealth";
  * wire 가 UNAUTHORIZED 일 때라(`realtime/handlers.ts` `verifySession`) 원인은 브라우저 주소와 서버 APP_ORIGIN 의 불일치뿐이다 —
  * 그래서 지금 연 주소를 그대로 보인다(운영 주소는 배포마다 달라 박을 수 없다).
  * OpenClaw 배너는 연결 상태 단추(ConnectionDots)와 같은 규칙을 따른다 — wire 가 끊기면 `adapter.status` 가 더는 오지 않아
- * 마지막 값이 남으므로 「모름」으로 보고 띄우지 않는다. 그 사정은 끊김 배너가 이미 알린다(브라우저 재검증 걱정 3).
+ * 마지막 값이 남으므로 「알 수 없음」으로 보고 띄우지 않는다. 그 사정은 끊김 배너가 이미 알린다(브라우저 재검증 걱정 3).
  * 오프라인(스펙 4장 — 브라우저 오프라인이거나 me 가 네트워크 오류)이면 「오프라인」 배너 하나만 — 그동안 wire 도
  * `reconnecting` 이지만 같은 사실을 두 번 말하지 않는다. OpenClaw 배너는 wire 가 붙어 있을 때만이라 겹치지 않는다.
  * 라이브 영역(alert — 할 일이 있는 것, status — 기다리면 되는 것)은 비어 있는 채로 늘 두고 안의 배너만 바꾼다 —
@@ -31,15 +31,15 @@ export function Banners() {
   const down =
     wire === "connected" && adapter?.provider === "openclaw" ? adapter.gateways.filter(gatewayDown) : [];
   const [first] = down;
-  const which = down.length === 1 && first ? `「${first.name}」` : `${down.length}개`;
+  const which = down.length === 1 && first ? `‘${first.name}’` : `${down.length}개`;
 
   return (
     <>
       <div role="alert">
         {wire === "protocol_mismatch" && (
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-ui-danger-soft px-4 py-1.5 text-sm">
-            <span>서버가 새 버전입니다.</span>
-            <span>앱을 새로고침하세요</span>
+            <span>새 버전이 있습니다.</span>
+            <span>새로고침하세요</span>
             <Button size="sm" color="neutral" onClick={() => window.location.reload()}>
               새로고침
             </Button>
@@ -47,14 +47,14 @@ export function Banners() {
         )}
         {wire === "rejected" && (
           <div className="bg-ui-danger-soft px-4 py-1.5 text-center text-sm">
-            실시간 연결이 거부되었습니다 — 이 주소({window.location.origin})가 서버의 APP_ORIGIN 과 다릅니다
+            실시간으로 연결하지 못했습니다. 이 주소({window.location.origin})가 서버의 APP_ORIGIN과 다릅니다.
           </div>
         )}
       </div>
       <div role="status">
         {offline ? (
           <div className="bg-ui-sunken px-4 py-1 text-center text-xs text-ui-muted">
-            오프라인 — 저장된 내용을 보여 줍니다
+            오프라인입니다. 저장된 내용이 표시됩니다.
           </div>
         ) : (
           wire === "reconnecting" && (
@@ -85,7 +85,7 @@ export function Banners() {
               ))
             }
           >
-            OpenClaw Gateway {which}에 연결되지 않아 그 Gateway 의 에이전트가 답하지 못합니다.
+            OpenClaw Gateway {which}에 연결되지 않아 그 Gateway의 에이전트가 답하지 못합니다.
           </Banner>
         )}
       </div>

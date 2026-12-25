@@ -119,7 +119,7 @@ describe("기존 러너", () => {
           : { state: "running", output: "" },
     );
     renderScreen();
-    expect(await screen.findByText("이미 연결돼 있어요")).toBeInTheDocument();
+    expect(await screen.findByText("이미 연결되어 있습니다")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "러너 보기" })).toHaveAttribute(
       "href",
       runnerDetailPath(tokenId(3)),
@@ -142,13 +142,13 @@ describe("기존 러너", () => {
     );
     renderScreen();
     const register = await screen.findByRole("button", { name: "서비스로 등록" });
-    expect(screen.getByText(/터미널에서 띄운 러너가 있으면 먼저 끄세요/)).toBeInTheDocument();
+    expect(screen.getByText(/터미널에서 실행한 러너가 있으면 먼저 종료하세요/)).toBeInTheDocument();
     await userEvent.click(register);
     await waitFor(() =>
       expect(tauri.argsOf("runner_service")).toContainEqual({ action: "install", configPath: DEFAULT_PATH }),
     );
     expect(server.count("POST", "/api/v1/setup/runner-tokens")).toBe(0);
-    expect(await screen.findByText("이미 연결돼 있어요")).toBeInTheDocument();
+    expect(await screen.findByText("이미 연결되어 있습니다")).toBeInTheDocument();
   });
 
   it("등록 전에 시작한 점검이 늦게 와도 등록 결과를 덮지 않는다", async () => {
@@ -168,9 +168,9 @@ describe("기존 러너", () => {
     const register = await screen.findByRole("button", { name: "서비스로 등록" });
     await userEvent.click(screen.getByRole("button", { name: "다시 점검" }));
     await userEvent.click(register);
-    expect(await screen.findByText("이미 연결돼 있어요")).toBeInTheDocument();
+    expect(await screen.findByText("이미 연결되어 있습니다")).toBeInTheDocument();
     await act(async () => release(undefined));
-    expect(screen.getByText("이미 연결돼 있어요")).toBeInTheDocument();
+    expect(screen.getByText("이미 연결되어 있습니다")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "서비스로 등록" })).toBeNull();
   });
 
@@ -188,7 +188,9 @@ describe("기존 러너", () => {
     });
     renderScreen();
     expect(
-      await screen.findByText("이 컴퓨터의 기본 러너는 다른 서버(https://other.example.com)에 붙어 있어요"),
+      await screen.findByText(
+        "이 컴퓨터의 기본 러너는 다른 서버(https://other.example.com)에 연결되어 있습니다",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "연결" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "새 러너 만들기" }));
@@ -218,10 +220,10 @@ describe("기존 러너", () => {
     const { router } = renderScreen();
     const reconnect = await screen.findByRole("button", { name: "다시 연결" });
     expect(
-      screen.getAllByText(/이 컴퓨터의 러너 토큰이 폐기됐거나 이 서버에서 찾을 수 없어요/).length,
+      screen.getAllByText(/이 컴퓨터의 러너 토큰이 폐기되었거나 이 서버에 없습니다/).length,
     ).toBeGreaterThan(0);
-    // 막다른 길이던 것 — 폐기된 토큰으로 「이미 연결돼 있어요」·「서비스로 등록」을 보이지 않는다
-    expect(screen.queryByText("이미 연결돼 있어요")).toBeNull();
+    // 막다른 길이던 것 — 폐기된 토큰으로 「이미 연결되어 있습니다」·「서비스로 등록」을 보이지 않는다
+    expect(screen.queryByText("이미 연결되어 있습니다")).toBeNull();
     expect(screen.queryByRole("button", { name: "서비스로 등록" })).toBeNull();
     await userEvent.click(reconnect);
     await waitFor(() => expect(tauri.argsOf("runner_connect")).toHaveLength(1));
@@ -264,7 +266,7 @@ describe("연결", () => {
     connectAfterIssue();
     const { router } = renderScreen();
     // 점검 줄
-    expect(await screen.findByText("Node v24.21.0 — /opt/homebrew/bin/node")).toBeInTheDocument();
+    expect(await screen.findByText("Node v24.21.0: /opt/homebrew/bin/node")).toBeInTheDocument();
     await userEvent.click(await connectButton());
     await waitFor(() => expect(tauri.argsOf("runner_connect")).toHaveLength(1));
     const post = server.calls.find((c) => c.method === "POST" && c.url === "/api/v1/setup/runner-tokens");

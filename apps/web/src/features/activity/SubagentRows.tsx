@@ -10,7 +10,7 @@ import { RowMarker, ToolCallRow } from "./ToolCallRow";
 import { useReusedRows } from "./useLiveRunEvents";
 
 /** 상한(2,000개)에 닿은 서브에이전트의 맨 끝 줄 */
-export const SUBAGENT_TRUNCATED_NOTE = "이후 활동은 생략됨";
+export const SUBAGENT_TRUNCATED_NOTE = "이후 활동 생략됨";
 
 /** 그 서브에이전트의 행 — `events` 는 그것의 목록(`OwnedEvents.bySubagent`) */
 export function useSubagentRows(events: readonly RunEvent[], subagentRunId: string): readonly ActivityRow[] {
@@ -80,7 +80,7 @@ function TextLine({ row }: { row: TextRow }) {
   return (
     <div data-slot="subagent-text" className="flex gap-2 px-3 py-1.5">
       <RowMarker>
-        <MessageSquareTextIcon role="img" aria-label="글" className="size-3 shrink-0 text-ui-muted" />
+        <MessageSquareTextIcon role="img" aria-label="텍스트" className="size-3 shrink-0 text-ui-muted" />
       </RowMarker>
       <p className="min-w-0 flex-1 px-1 pt-0.5 break-words whitespace-pre-wrap">{row.text}</p>
     </div>

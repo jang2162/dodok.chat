@@ -238,7 +238,7 @@ describe("검색하기", () => {
     release();
     await new Promise((r) => setTimeout(r, 100));
     expect(within(dialog).queryByText("옛 결과")).toBeNull();
-    expect(within(dialog).queryByText("2글자는 최근 90일에서 50개까지만 찾습니다")).toBeNull();
+    expect(within(dialog).queryByText("두 글자 검색은 최근 90일에서 50개까지 표시합니다")).toBeNull();
   });
 
   it("스니펫의 일치 부분은 <mark>, HTML 주입 문자열은 글자 그대로(Review Focus 4)", async () => {
@@ -318,14 +318,14 @@ describe("검색하기", () => {
   it("더 보기 — 커서로 다음 쪽을 이어 붙인다", async () => {
     search = (u) =>
       u.searchParams.get("cursor") === "c2"
-        ? json(200, { hits: [hitOf(msg(71), { snippet: "둘째 쪽" })], limited: false })
-        : json(200, { hits: [hitOf(msg(70), { snippet: "첫째 쪽" })], nextCursor: "c2", limited: false });
+        ? json(200, { hits: [hitOf(msg(71), { snippet: "둘째 페이지" })], limited: false })
+        : json(200, { hits: [hitOf(msg(70), { snippet: "첫째 페이지" })], nextCursor: "c2", limited: false });
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     const dialog = await openWith({ metaKey: true });
     await typeQuery("배포를");
     await userEvent.click(await within(dialog).findByRole("button", { name: "더 보기" }));
-    expect(await within(dialog).findByText("둘째 쪽")).toBeInTheDocument();
-    expect(within(dialog).getByText("첫째 쪽")).toBeInTheDocument();
+    expect(await within(dialog).findByText("둘째 페이지")).toBeInTheDocument();
+    expect(within(dialog).getByText("첫째 페이지")).toBeInTheDocument();
     expect(params(searchCalls().at(-1)!)).toEqual({ q: "배포를", cursor: "c2" });
     expect(within(dialog).queryByRole("button", { name: "더 보기" })).toBeNull();
   });
@@ -334,14 +334,14 @@ describe("검색하기", () => {
     search = (u) =>
       u.searchParams.get("cursor") === "c2"
         ? json(429, { code: "RATE_LIMITED", message: "검색 요청이 너무 많습니다" })
-        : json(200, { hits: [hitOf(msg(70), { snippet: "첫째 쪽" })], nextCursor: "c2", limited: false });
+        : json(200, { hits: [hitOf(msg(70), { snippet: "첫째 페이지" })], nextCursor: "c2", limited: false });
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     const dialog = await openWith({ metaKey: true });
     await typeQuery("배포를");
     await userEvent.click(await within(dialog).findByRole("button", { name: "더 보기" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("검색 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요");
-    expect(within(dialog).getByText("첫째 쪽")).toBeInTheDocument();
+    expect(alert).toHaveTextContent("검색 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.");
+    expect(within(dialog).getByText("첫째 페이지")).toBeInTheDocument();
     // 한 줄은 목록 아래
     const list = within(dialog).getByRole("list", { name: "검색 결과" });
     expect(list.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -353,7 +353,9 @@ describe("검색하기", () => {
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     const dialog = await openWith({ metaKey: true });
     await typeQuery("배포");
-    expect(await within(dialog).findByText("2글자는 최근 90일에서 50개까지만 찾습니다")).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText("두 글자 검색은 최근 90일에서 50개까지 표시합니다"),
+    ).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "더 보기" })).toBeNull();
   });
 
@@ -363,7 +365,7 @@ describe("검색하기", () => {
     const dialog = await openWith({ metaKey: true });
     const input = await typeQuery("배포를");
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "검색 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요",
+      "검색 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.",
     );
     expect(input).toHaveValue("배포를");
     // 재시도하지 않는다(되풀이해도 같은 한도)
@@ -375,7 +377,7 @@ describe("검색하기", () => {
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     const dialog = await openWith({ metaKey: true });
     await typeQuery("배포를");
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("검색하지 못했습니다 — 서버 오류");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("검색하지 못했습니다. 서버 오류");
   });
 });
 
@@ -558,7 +560,7 @@ describe("결과로 가기", () => {
     expect(await within(dialog).findByRole("button", { name: /배포/ })).toHaveTextContent("Dev");
   });
 
-  it("결과 줄에 작성자 이름 — 자동화 결과는 admin 이상에게 「⚙ 자동화 · <이름>」", async () => {
+  it("결과 줄에 작성자 이름 — 자동화 결과는 admin 이상에게 「자동화 · <이름>」", async () => {
     const morning = automationOf(1, { name: "아침 점검" });
     routes.set("/api/v1/automations", () => json(200, [morning]));
     search = () =>
@@ -570,6 +572,6 @@ describe("결과로 가기", () => {
     const dialog = await openWith({ metaKey: true });
     await typeQuery("배포를");
     const hit = await within(dialog).findByRole("button", { name: /배포/ });
-    await waitFor(() => expect(hit).toHaveTextContent("⚙ 자동화 · 아침 점검"));
+    await waitFor(() => expect(hit).toHaveTextContent("자동화 · 아침 점검"));
   });
 });

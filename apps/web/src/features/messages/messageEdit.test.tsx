@@ -64,7 +64,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const menuButton = () => screen.queryByRole("button", { name: "더보기" });
+const menuButton = () => screen.queryByRole("button", { name: "더 보기" });
 /** jsdom 에서는 메뉴를 키보드로 연다(작성기 이름 메뉴 시험과 같은 꼴) */
 async function openMenu(): Promise<HTMLElement> {
   (menuButton() as HTMLElement).focus();
@@ -88,7 +88,7 @@ const inDm = (view: DmView, ui: ReactElement) => (
 );
 
 /** 권한과 상관없이 늘 맨 위에 있는 둘 */
-const COPY = ["글 복사", "링크 복사"];
+const COPY = ["텍스트 복사", "링크 복사"];
 
 describe("메뉴 — 권한 표시", () => {
   it("내 글에는 글 복사·링크 복사·수정·삭제 순서", async () => {
@@ -200,7 +200,7 @@ describe("메뉴 — 권한 표시", () => {
     expect(await menuItems()).toEqual(COPY);
   });
 
-  it("본문 없는 글(첨부만)에는 「글 복사」가 없다", async () => {
+  it("본문 없는 글(첨부만)에는 「텍스트 복사」가 없다", async () => {
     renderWithClient(<MessageItem message={msg(1, { bodyMd: "" })} head />, client());
     expect(await menuItems()).toEqual(["링크 복사", "수정", "삭제"]);
   });
@@ -247,7 +247,7 @@ describe("수정", () => {
 
   it("동작 줄의 단추에 올리면 이름이 뜬다", async () => {
     renderWithClient(<MessageItem message={msg(1, { bodyMd: "글" })} head />, client());
-    for (const name of ["더보기", "반응 추가", "스레드에서 답하기"]) {
+    for (const name of ["더 보기", "반응 추가", "스레드에서 답하기"]) {
       const target = screen.getByLabelText(name);
       fireEvent.pointerMove(document.body);
       await user.hover(target);
@@ -262,7 +262,7 @@ describe("수정", () => {
     expect(screen.getByRole("button", { name: "반응 추가" })).toBeInTheDocument();
     await user.click(within(await openMenu()).getByRole("menuitem", { name: "수정" }));
     await screen.findByRole("textbox", { name: "메시지 수정" });
-    for (const name of ["반응 추가", "더보기", "스레드에서 답하기"]) {
+    for (const name of ["반응 추가", "더 보기", "스레드에서 답하기"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
@@ -381,7 +381,7 @@ describe("지운 글 렌더", () => {
     renderWithClient(<MessageItem message={deleted()} head />, client());
     expect(screen.getByText("삭제된 메시지입니다")).toBeInTheDocument();
     expect(screen.getByText("주인")).toBeInTheDocument();
-    for (const name of ["더보기", "반응 추가", "스레드에서 답하기"])
+    for (const name of ["더 보기", "반응 추가", "스레드에서 답하기"])
       expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByRole("link", { name: "스레드에서 답하기" })).toBeNull();
   });

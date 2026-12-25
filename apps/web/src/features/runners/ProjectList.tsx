@@ -74,7 +74,7 @@ export function ProjectList({
   return (
     <>
       {active.length === 0 ? (
-        <p className="text-sm text-ui-muted">프로젝트가 없습니다.</p>
+        <p className="text-sm text-ui-muted">프로젝트가 없습니다</p>
       ) : (
         <ul className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui border">
           {top.map((project) => (
@@ -99,7 +99,7 @@ export function ProjectList({
 /**
  * 프로젝트 한 줄. 자리는 `루트 라벨/relPath` — 붙은 러너가 그 루트를 알리지 않으면 「루트 없음」(Review Focus 2: 머신 주인이 루트 id 를
  * 바꾸거나 지움). 끊긴 러너에는 「루트 없음」을 달지 않는다 — 앱 설정 러너는 서버에 저장된 루트라 끊겨도 라벨이 있고, 옛 러너는
- * 루트를 hello 로만 알려 끊기면 라벨을 모를 뿐이다(카드에 「끊김」이 있다).
+ * 루트를 hello 로만 알려 끊기면 라벨을 모를 뿐이다(카드에 「연결 끊김」이 있다).
  * git 여부는 프로젝트 행에 없다 — 「확인」(러너 project.check) 결과로 보인다
  */
 export function ProjectRow({
@@ -129,7 +129,7 @@ export function ProjectRow({
   const live = runner.connected && !runner.revoked;
   const rootMissing = live && project.rootLabel === null;
   const isWorktree = project.parentProjectId !== null;
-  // 러너가 폐기된 워크트리는 폴더를 지울 수 없다 — 「보관」 대신 「폴더를 남기고 보관」만(ArchiveProject)
+  // 러너가 폐기된 워크트리는 폴더를 지울 수 없다 — 「보관」 대신 「폴더를 유지하고 보관」만(ArchiveProject)
   const archiveBlocked = isWorktree && runner.revoked;
   const menuItems: OverflowMenuItem[] = [
     {
@@ -139,7 +139,7 @@ export function ProjectRow({
     },
     { label: "이름 바꾸기", onSelect: () => setRenaming(true) },
     // 워크트리는 옮기지 않는다(W9)
-    ...(isWorktree ? [] : [{ label: "옮기기", onSelect: () => setMoving(true) }]),
+    ...(isWorktree ? [] : [{ label: "이동", onSelect: () => setMoving(true) }]),
     ...(archiveBlocked ? [] : [{ label: "보관", danger: true, onSelect: () => setArchiving(true) }]),
   ];
 
@@ -149,7 +149,7 @@ export function ProjectRow({
     check.mutate(project.id, {
       onSuccess: (r: RunnerProjectCheck) => setResult({ ok: r.ok, text: checkText(r) }),
       onError: (e) =>
-        setResult({ ok: false, text: runnerRequestError(e) ?? "확인하지 못했습니다 — 다시 시도하세요" }),
+        setResult({ ok: false, text: runnerRequestError(e) ?? "확인하지 못했습니다. 다시 시도하세요." }),
     });
   }
 
@@ -307,7 +307,7 @@ function RenameForm({ project, onClose }: { project: RunnerProject; onClose: () 
 
 /**
  * 보관 — 줄의 「⋯」 메뉴가 열고 확인을 거친다. 일반 프로젝트의 이미 있는 에이전트는 남고 계속 답한다(스펙 8장) — 멈추려면 에이전트를 삭제한다. 워크트리는
- * 러너가 폴더를 지워야 보관된다(W7) — 정리가 실패하면(409) 그 줄에 사유와 「폴더를 남기고 보관」(W12). 러너가 폐기됐으면 처음부터
+ * 러너가 폴더를 지워야 보관된다(W7) — 정리가 실패하면(409) 그 줄에 사유와 「폴더를 유지하고 보관」(W12). 러너가 폐기됐으면 처음부터
  * 그 단추만. 보관이 막힌 사유(워크트리·에이전트가 남음)도 그 줄에
  */
 function ArchiveProject({
@@ -382,16 +382,16 @@ function ArchiveProject({
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title={`「${project.label}」 ${isWorktree ? "워크트리" : "프로젝트"}를 보관할까요?`}
+        title={`‘${project.label}’ ${isWorktree ? "워크트리" : "프로젝트"}를 보관할까요?`}
         description={
           isWorktree
             ? WORKTREE_ARCHIVE_NOTE
             : project.agentCount > 0
-              ? `보관하면 이 프로젝트에 새 에이전트를 만들 수 없습니다(있는 에이전트 ${project.agentCount}개는 계속 답합니다).`
-              : "보관하면 이 프로젝트에 새 에이전트를 만들 수 없습니다."
+              ? `새 에이전트를 만들 수 없습니다. 기존 에이전트 ${project.agentCount}개는 계속 답합니다.`
+              : "보관하면 이 프로젝트에 새 에이전트를 만들 수 없습니다"
         }
         confirmLabel="보관"
-        pendingLabel={isWorktree ? "폴더를 지우는 중…" : "보관하는 중…"}
+        pendingLabel={isWorktree ? "폴더를 삭제하는 중…" : "보관하는 중…"}
         pending={archive.isPending}
         returnFocus={returnFocus}
         onConfirm={() => send(false)}
@@ -400,7 +400,7 @@ function ArchiveProject({
   );
 }
 
-/** 보관 실패 — 정리 실패(409 details.reason)는 「폴더를 남기고 보관」과 함께, 막힘(워크트리·에이전트가 남음)은 사유만 */
+/** 보관 실패 — 정리 실패(409 details.reason)는 「폴더를 유지하고 보관」과 함께, 막힘(워크트리·에이전트가 남음)은 사유만 */
 function archiveFailure(err: unknown): { text: string; keepFolder: boolean } {
   const transport = runnerRequestError(err);
   if (transport) return { text: transport, keepFolder: false };
@@ -411,11 +411,11 @@ function archiveFailure(err: unknown): { text: string; keepFolder: boolean } {
     if (reason && reason in ARCHIVE_BLOCKED)
       return { text: ARCHIVE_BLOCKED[reason] ?? err.message, keepFolder: false };
   }
-  return { text: "보관하지 못했습니다 — 다시 시도하세요", keepFolder: false };
+  return { text: "보관하지 못했습니다. 다시 시도하세요.", keepFolder: false };
 }
 
 /**
- * 보관한 프로젝트 — 이름·자리만. 되돌리는 경로는 없다(같은 자리에 프로젝트를 새로 더한다). 줄마다 「지우기」, 머리에 「모두 지우기」
+ * 보관한 프로젝트 — 이름·자리만. 되돌리는 경로는 없다(같은 자리에 프로젝트를 새로 더한다). 줄마다 「제거」, 머리에 「모두 제거」
  * (비활성 항목 숨김 스펙 4.4) — 이 목록은 그 러너를 관리하는 사람에게만 보인다(ManagedRunner)
  */
 function ArchivedProjects({

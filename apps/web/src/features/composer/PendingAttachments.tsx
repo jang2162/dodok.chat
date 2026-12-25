@@ -150,7 +150,7 @@ export function PendingAttachments({
               </div>
             </div>
             <IconButton
-              label={`${name} 빼기`}
+              label={`${name} 제거`}
               size="sm"
               icon={<XIcon />}
               ref={(el) => {
@@ -176,7 +176,7 @@ function ChipStatus({ item, name }: { item: ComposerAttachment; name: string }) 
       aria-valuenow={Math.round(item.progress * 100)}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-label={`${name} 올리는 중`}
+      aria-label={`${name} 업로드 중`}
       className="mt-1 h-1 overflow-hidden rounded-full bg-ui-sunken"
     >
       <div className="h-full bg-ui-accent transition-[width]" style={{ width: `${item.progress * 100}%` }} />

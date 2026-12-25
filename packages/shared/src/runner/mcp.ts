@@ -136,19 +136,19 @@ export function appMcpBlockText(reason: AppMcpBlockReason, detail?: string): str
     case "appMcpOff":
       return "앱 MCP 꺼짐";
     case "stdioNotAllowed":
-      return "이 러너는 stdio 서버를 받지 않음";
+      return "stdio 서버를 허용하지 않는 러너";
     case "commandNotAllowed":
-      return `명령 ${detail ?? "?"} 이 허용 목록에 없음`;
+      return `명령 ${detail ?? "?"}: 허용 목록에 없음`;
     case "privateAddress":
-      return "로컬·사설 주소는 받지 않음";
+      return "로컬과 사설 주소는 허용 안 함";
     case "envKeyNotAllowed":
-      return `env ${detail ?? "?"} 는 받지 않음`;
+      return `env ${detail ?? "?"}: 허용 안 함`;
   }
 }
 
 /** ok 판정의 outsideCeiling 문구 — 「이 러너가 막음 — <문구>」. 서버는 붙고 그 이름의 자동 허용만 막힌다 */
 export function appMcpCeilingText(outsideCeiling: readonly string[]): string {
-  return `도구 상한 밖: ${outsideCeiling.join(", ")}(자동 허용만 막힘)`;
+  return `허용하지 않는 도구: ${outsideCeiling.join(", ")}(승인을 받으면 사용 가능)`;
 }
 
 /** 명령 목록을 비켜 가는 쉬운 길(T18) — 이 env 키는 "all" 에서도 받지 않는다 */

@@ -27,10 +27,10 @@ import { AppDialog, DialogActions } from "@/ui/app-dialog";
 function discoverErrorText(e: Error): string {
   if (e instanceof NetworkError) return "서버에 연결할 수 없습니다";
   if (e instanceof ApiRequestError) {
-    if (e.code === "ADAPTER_UNAVAILABLE") return "Gateway 에 연결되지 않았습니다";
+    if (e.code === "ADAPTER_UNAVAILABLE") return "Gateway에 연결되지 않았습니다";
     if (e.code === "FORBIDDEN") return "Gateway 권한(agents.list)이 없습니다";
   }
-  return "Gateway 에서 목록을 가져오지 못했습니다";
+  return "Gateway에서 목록을 가져오지 못했습니다";
 }
 
 /**
@@ -111,7 +111,7 @@ export function DiscoverDialog({
   } else if (discover.isPending) {
     body = (
       <p role="status" className="text-sm text-ui-muted">
-        Gateway 에서 불러오는 중…
+        Gateway에서 불러오는 중…
       </p>
     );
   } else if (discover.data) {
@@ -181,7 +181,7 @@ type Draft = { handle: string; name: string; error?: string };
 
 /**
  * 등록 안 된 것(같은 providerAgentId 가 없는 것 — OpenClaw 는 그 Gateway 안에서)만 체크 목록으로. 같은 자리의 보관(삭제)한 에이전트가
- * 있는 항목(서버 `archivedAgentId`, 또는 이 화면이 아는 보관한 에이전트)은 체크 대신 「삭제됨 — 되살리기」 — 되살리면 등록된 것이 되어 빠진다. 핸들 칸은 id 로 채우고, 이미 쓰이는
+ * 있는 항목(서버 `archivedAgentId`, 또는 이 화면이 아는 보관한 에이전트)은 체크 대신 「삭제됨 · 복원」 — 되살리면 등록된 것이 되어 빠진다. 핸들 칸은 id 로 채우고, 이미 쓰이는
  * 핸들이면 고정 문구로 막는다. 고른 것을 하나씩 POST 하고, 등록된 것은 목록에서 빠진다.
  * 폼 오류는 그 항목 핸들 칸 아래에 두고 다음 항목을 계속한다. 그 밖의 오류는 전역 토스트가 알리니 거기서 멈춘다.
  * 모두 등록되면 닫는다. busy 는 대화상자가 든다 — 도는 동안 닫지 못하게
@@ -273,7 +273,7 @@ function DiscoverList({
     <form onSubmit={(e) => void register(e)} className="flex flex-col gap-4">
       {candidates.length === 0 ? (
         <p className="text-sm text-ui-muted">
-          {discovered.length === 0 ? "Gateway 에 에이전트가 없습니다" : "새로 등록할 에이전트가 없습니다"}
+          {discovered.length === 0 ? "Gateway에 에이전트가 없습니다" : "새로 등록할 에이전트가 없습니다"}
         </p>
       ) : (
         <div className="flex flex-col gap-2">
@@ -342,7 +342,7 @@ function DiscoverList({
 }
 
 /**
- * 보관(삭제)한 에이전트와 같은 자리의 항목 — 등록하면 서버가 409 AGENT_ARCHIVED 로 막으므로 「삭제됨 — 되살리기」 하나만 둔다.
+ * 보관(삭제)한 에이전트와 같은 자리의 항목 — 등록하면 서버가 409 AGENT_ARCHIVED 로 막으므로 「삭제됨 · 복원」 하나만 둔다.
  * 되살리면 등록된 것이 되어 목록에서 빠진다
  */
 function ArchivedCandidate({
@@ -366,11 +366,11 @@ function ArchivedCandidate({
       <Button
         size="sm"
         color="neutral"
-        aria-label={`${label} 삭제됨 — 되살리기`}
+        aria-label={`${label} 삭제됨, 복원`}
         disabled={disabled || isPending}
         onClick={() => restore(archivedId)}
       >
-        {isPending ? "되살리는 중…" : "삭제됨 — 되살리기"}
+        {isPending ? "복원하는 중…" : "삭제됨 · 복원"}
       </Button>
     </li>
   );

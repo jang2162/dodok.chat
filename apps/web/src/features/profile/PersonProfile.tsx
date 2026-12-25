@@ -17,7 +17,7 @@ import { Field, NotFound } from "./ProfileParts";
 
 /**
  * 사람 프로필(프로필 스펙 3.1) — 큰 아바타 + 점, 표시 이름, @핸들, 역할, 상태 줄, 상태 메시지, admin 이상이면 이메일. 비활성 멤버는
- * 「비활성」만(점 없음). 내 패널이면 「상태 바꾸기」, 남의 활성 멤버면 「메시지 보내기」(그 사람과 1:1 — 사람 간 DM 스펙 「열기」. 실패하면 서버
+ * 「비활성」만(점 없음). 내 패널이면 「상태 변경」, 남의 활성 멤버면 「메시지 보내기」(그 사람과 1:1 — 사람 간 DM 스펙 「열기」. 실패하면 서버
  * 문구를 단추 아래 한 줄로)
  */
 export function PersonProfile({ userId }: { userId: string }) {
@@ -111,7 +111,7 @@ export function PersonProfile({ userId }: { userId: string }) {
         )}
         {mine && (
           <Button size="sm" color="neutral" aria-expanded={editing} onClick={() => setEditing((v) => !v)}>
-            상태 바꾸기
+            상태 변경
           </Button>
         )}
       </div>

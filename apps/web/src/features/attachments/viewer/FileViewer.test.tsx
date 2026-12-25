@@ -76,7 +76,7 @@ describe("내용과 까닭", () => {
     expect(await screen.findByText("로그 내용")).toBeInTheDocument();
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.getByRole("dialog", { name: "a.log" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "내려받기" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "다운로드" })).toHaveAttribute(
       "href",
       "/api/v1/attachments/a?download=1",
     );
@@ -100,23 +100,23 @@ describe("내용과 까닭", () => {
     [
       "글이 아닌 것",
       { load: async () => ({ bytes: new Uint8Array([80, 75, 3, 4, 0]), truncated: false }) },
-      "글자로 읽을 수 없는 파일입니다",
+      "텍스트로 표시할 수 없는 파일입니다",
     ],
   ])("%s — 까닭과 내려받기, 다시 시도는 없다", async (_, over, text) => {
     render(show(source(over)));
     expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "다운로드" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 
   test.each([
     ["암호", () => new PdfLocked(), "암호가 걸린 PDF라 열 수 없습니다"],
-    ["깨짐", () => new PdfBroken(), "PDF를 읽지 못했습니다"],
+    ["깨짐", () => new PdfBroken(), "PDF를 표시하지 못했습니다"],
   ])("PDF — %s", async (_, error, text) => {
     openPdf.mockRejectedValue(error());
     render(show(source({ kind: "pdf", name: "a.pdf" })));
     expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "다운로드" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 
@@ -130,11 +130,13 @@ describe("내용과 까닭", () => {
   test("글은 1MB 까지만 청하고, 잘렸으면 알린다 — 보내기 전이면 내려받으라고 하지 않는다", async () => {
     const load = vi.fn(() => ok("앞", true));
     const { rerender } = render(show(source({ load })));
-    expect(await screen.findByText("앞부분 1MB만 보입니다. 전체는 내려받아 확인하세요")).toBeInTheDocument();
+    expect(
+      await screen.findByText("앞부분 1MB만 표시합니다. 전체 내용은 다운로드해 확인하세요."),
+    ).toBeInTheDocument();
     expect(load).toHaveBeenCalledWith(expect.any(AbortSignal), 1_048_576);
     rerender(show(source({ id: "b", load, downloadHref: undefined })));
-    expect(await screen.findByText("앞부분 1MB만 보입니다")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "내려받기" })).toBeNull();
+    expect(await screen.findByText("앞부분 1MB만 표시합니다")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "다운로드" })).toBeNull();
   });
 
   test("「원문」은 꾸밀 수 있는 마크다운에만", async () => {
@@ -144,7 +146,7 @@ describe("내용과 까닭", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "제목" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "원문" }));
     expect(screen.getByText("# 제목")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "꾸며 보기" }));
+    await user.click(screen.getByRole("button", { name: "서식 보기" }));
     expect(screen.getByRole("heading", { level: 1, name: "제목" })).toBeInTheDocument();
 
     rerender(show(source({ ...md, id: "big", load: () => ok("가".repeat(40_000)) })));
@@ -162,7 +164,7 @@ describe("내용과 까닭", () => {
 });
 
 describe("꾸미지 못하는 글과 그리다 난 예외", () => {
-  const SLOW = "꾸미면 화면이 느려져 글자 그대로 보입니다";
+  const SLOW = "파일이 커서 원문으로 표시합니다";
   const md = { name: "a.md", kind: "markdown" as const };
 
   test("화면을 멈출 글은 글자 그대로 보이고 까닭을 알린다 — 「원문」은 없고, 다음 파일은 꾸민다", async () => {
@@ -188,7 +190,7 @@ describe("꾸미지 못하는 글과 그리다 난 예외", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     render(show(source({ ...md, load: () => ok(THROWS) })));
     expect(await screen.findByText(THROWS, { selector: "pre" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "다운로드" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "닫기" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "원문" })).toBeNull();
     expect(screen.getByRole("region", { name: "파일 내용" })).toHaveFocus();
@@ -200,10 +202,10 @@ describe("꾸미지 못하는 글과 그리다 난 예외", () => {
     const broken = doc({ pageCount: THROWS_AT });
     openPdf.mockResolvedValue(broken);
     render(show(source({ kind: "pdf", name: "a.pdf" })));
-    expect(await screen.findByText("PDF를 읽지 못했습니다")).toBeInTheDocument();
+    expect(await screen.findByText("PDF를 표시하지 못했습니다")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "확대" })).toBeNull();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
-    expect(screen.getByRole("link", { name: "내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "다운로드" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "파일 내용" })).toHaveFocus();
     cleanup();
     expect(broken.close).toHaveBeenCalledTimes(1);

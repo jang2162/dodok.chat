@@ -49,17 +49,17 @@ export function DeleteGatewayConfirm({
     <div
       id={id}
       role="group"
-      aria-label={`「${gateway.name}」 Gateway 삭제`}
+      aria-label={`‘${gateway.name}’ Gateway 삭제`}
       // 묻는 말과 지워지는 것(수)이 그 줄의 설명 — 초점이 「취소」로 와도 무엇을 묻는지 읽힌다
       aria-describedby={`${questionId} ${effectId}`}
       className="flex flex-col gap-3 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
     >
       <p id={questionId} className="font-medium">
-        「{gateway.name}」 Gateway 를 삭제할까요?
+        ‘{gateway.name}’ Gateway를 삭제할까요?
       </p>
       {ready ? (
         <p id={effectId}>
-          이 Gateway 의 에이전트 {agentCount}개는 남고 브리지 토큰 {tokenCount}개가 지워집니다
+          이 Gateway의 에이전트 {agentCount}개는 유지되고 브리지 토큰 {tokenCount}개가 삭제됩니다
         </p>
       ) : agents.data === undefined ? (
         <Pending what="에이전트 목록" query={agents} />

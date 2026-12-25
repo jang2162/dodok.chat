@@ -10,7 +10,7 @@ import { useSaveRunLimit } from "./mutations";
 /** shared OpsSettingsPatch 와 같은 범위 — 서버 VALIDATION 보다 먼저 막는다 */
 const MIN = 1;
 const MAX = 10_000;
-export const LIMIT_RANGE_ERROR = `${MIN}~${MAX} 사이 정수로 적거나 비워 두세요(비우면 무제한)`;
+export const LIMIT_RANGE_ERROR = `${MIN}~${MAX} 사이의 정수를 입력하세요. 비우면 제한이 없습니다.`;
 
 const NUM = new Intl.NumberFormat("ko-KR");
 
@@ -25,7 +25,7 @@ export function parseLimit(text: string): number | null | undefined {
 
 function Usage({ status }: { status: OpsStatus }) {
   const { runsToday, dailyRunLimit: limit } = status;
-  if (limit === null) return <p className="text-sm">오늘 {NUM.format(runsToday)}회 · 무제한</p>;
+  if (limit === null) return <p className="text-sm">오늘 {NUM.format(runsToday)}회 · 제한 없음</p>;
   return (
     <div className="flex flex-col gap-1">
       <p className="text-sm">
@@ -68,7 +68,7 @@ export function LimitForm({ status }: { status: OpsStatus }) {
       },
       onError: (err) =>
         setError(
-          `저장하지 못했습니다 — ${err instanceof ApiRequestError ? err.message : "서버 연결을 확인하세요"}`,
+          `저장하지 못했습니다. ${err instanceof ApiRequestError ? err.message : "서버 연결을 확인하세요"}`,
         ),
     });
   }
@@ -78,20 +78,20 @@ export function LimitForm({ status }: { status: OpsStatus }) {
       <Usage status={status} />
       {status.blockedToday > 0 && (
         <p className="text-sm text-ui-danger-text">
-          오늘 워크스페이스 상한으로 막힌 런 {NUM.format(status.blockedToday)}회
+          한도 초과로 차단된 실행 {NUM.format(status.blockedToday)}회
         </p>
       )}
       <form onSubmit={submit} noValidate className="flex flex-col gap-1.5">
         <Field
-          label="워크스페이스 일일 런 상한"
-          description="비우면 무제한."
+          label="워크스페이스 일일 실행 한도"
+          description="비우면 제한 없음"
           errorMessage={error}
           isInvalid={error !== undefined}
         >
           <div className="flex flex-wrap items-center gap-2">
             <TextInput
               inputMode="numeric"
-              placeholder="무제한"
+              placeholder="제한 없음"
               className="w-32"
               value={value}
               disabled={save.isPending}

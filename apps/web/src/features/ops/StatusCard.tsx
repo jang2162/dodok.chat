@@ -51,7 +51,7 @@ function Disk({ disk }: { disk: OpsStatus["disk"] }) {
 }
 
 const SHUTDOWN = (clean: boolean | null) =>
-  clean === null ? "알 수 없음" : clean ? "정상" : "비정상 종료 — 서버 로그를 확인하세요";
+  clean === null ? "알 수 없음" : clean ? "정상" : "비정상 종료. 서버 로그를 확인하세요.";
 
 /** 상태 카드의 Gateway 묶음 하나 — 연결 상태와 버전 */
 type GatewayLine = {
@@ -118,13 +118,13 @@ export function StatusCard({ status }: { status: OpsStatus }) {
         ))}
         {runners && (
           <Row name="러너">
-            {runners.connected}대 붙음 / 토큰 {runners.tokens}개
+            {runners.connected}대 연결됨 / 토큰 {runners.tokens}개
           </Row>
         )}
         <Row name="디스크 여유" problem={disk.level === "warn" || disk.level === "error"}>
           <Disk disk={disk} />
         </Row>
-        <Row name="직전 종료" problem={server.previousClean === false}>
+        <Row name="이전 종료" problem={server.previousClean === false}>
           {SHUTDOWN(server.previousClean)}
         </Row>
         <Row name="서버">
@@ -138,7 +138,7 @@ export function StatusCard({ status }: { status: OpsStatus }) {
 
 /** Gateway 하나의 세 줄 — 줄 이름에 Gateway 이름을 넣어 묶음을 가른다 */
 function GatewayRows({ line }: { line: GatewayLine }) {
-  const label = `「${line.name}」`;
+  const label = `‘${line.name}’`;
   const { version, pinned, drift } = line.version;
   return (
     <>
@@ -149,8 +149,8 @@ function GatewayRows({ line }: { line: GatewayLine }) {
         {PLUGIN_STATE[line.plugin]}
       </Row>
       <Row name={`Gateway ${label} 버전`} problem={drift}>
-        {version ?? "모름"}
-        {drift && <> — 저장소가 검증한 버전({pinned})과 다릅니다</>}
+        {version ?? "알 수 없음"}
+        {drift && <>: 검증한 버전({pinned})과 다릅니다</>}
       </Row>
     </>
   );

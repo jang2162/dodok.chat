@@ -109,7 +109,7 @@ export function CloseSubsessionDialog({
       onOpenChange={change}
       title="서브세션 닫기"
       returnFocus={returnFocus}
-      description="결과는 본 세션으로 돌아갑니다. 비워 닫으면 「(결과 없음 — 사람이 닫음)」으로 남습니다."
+      description="결과를 본 세션에 남깁니다. 비워 두면 결과 없음으로 표시됩니다."
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <Field label="결과" errorMessage={error} isInvalid={error !== undefined}>

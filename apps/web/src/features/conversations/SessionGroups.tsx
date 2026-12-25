@@ -36,7 +36,7 @@ const withGroups = (l: SessionLayout, groups: Group[]): SessionLayout =>
 const HEADING =
   "rounded-ui px-1.5 pt-2 pb-1 text-xs font-medium text-ui-muted data-over:bg-ui-hover data-over:ring-1 data-over:ring-ui-focus";
 
-/** 줄들 — container 는 끌 때의 자리(`PINNED`·그룹 id, 「나머지」는 null) */
+/** 줄들 — container 는 끌 때의 자리(`PINNED`·그룹 id, 「기타」는 null) */
 type RenderRows = (
   conversations: readonly Conversation[],
   container: string | null,
@@ -57,7 +57,7 @@ export function SessionGroups({
   /** 접힌 그룹에서도 보일 줄(G11) — 지금 세션, 지금 세션이 서브세션이면 그 조상 */
   visibleWhenCollapsed: readonly string[];
   renderRows: RenderRows;
-  /** 「나머지」의 줄들 — DM 은 날짜 묶음째 */
+  /** 「기타」의 줄들 — DM 은 날짜 묶음째 */
   renderRest: (conversations: readonly Conversation[]) => ReactNode;
 }) {
   const qc = useQueryClient();
@@ -99,8 +99,8 @@ export function SessionGroups({
           />
         ))}
       </SectionsContext>
-      {/* 머리가 있든 없든 같은 자리의 같은 요소다 — 첫 고정·첫 그룹에 「나머지」 줄들이 새로 마운트되지 않게 */}
-      <div {...(grouped ? { role: "group", "aria-label": "나머지" } : {})}>
+      {/* 머리가 있든 없든 같은 자리의 같은 요소다 — 첫 고정·첫 그룹에 「기타」 줄들이 새로 마운트되지 않게 */}
+      <div {...(grouped ? { role: "group", "aria-label": "기타" } : {})}>
         {grouped && <RestHeading />}
         {renderRest(rest)}
       </div>
@@ -130,12 +130,12 @@ function PinnedBlock({ pinned, renderRows }: { pinned: readonly Conversation[]; 
   );
 }
 
-/** 「나머지」 머리 — 놓으면 고정도 그룹도 풀린다 */
+/** 「기타」 머리 — 놓으면 고정도 그룹도 풀린다 */
 function RestHeading() {
-  const zone = useBaseZone("나머지");
+  const zone = useBaseZone("기타");
   return (
     <h3 aria-hidden ref={zone.ref} {...zone.props} className={HEADING}>
-      나머지
+      기타
     </h3>
   );
 }

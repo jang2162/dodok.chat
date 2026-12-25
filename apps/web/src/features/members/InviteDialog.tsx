@@ -57,7 +57,7 @@ export function InviteDialog({ viewerRole }: { viewerRole: TeamRole }) {
         </Button>
       }
       title={url ? "초대 링크를 만들었습니다" : "멤버 초대"}
-      description={url ? `${ONCE} 7일 안에 한 번 쓸 수 있습니다.` : undefined}
+      description={url ? `${ONCE} 7일 안에 한 번만 사용할 수 있습니다.` : undefined}
       showCloseButton={!url}
       busy={issue.isPending}
     >
@@ -73,7 +73,7 @@ export function InviteDialog({ viewerRole }: { viewerRole: TeamRole }) {
               </RadioGroup>
             </Field>
           ) : (
-            <p className="text-sm text-ui-muted">멤버로 초대합니다. 관리자 초대는 owner 만 할 수 있습니다.</p>
+            <p className="text-sm text-ui-muted">관리자는 소유자만 초대할 수 있습니다.</p>
           )}
           {error !== undefined && (
             <p role="alert" className="text-sm text-ui-danger-text">

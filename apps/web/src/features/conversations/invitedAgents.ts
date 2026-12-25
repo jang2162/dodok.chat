@@ -121,7 +121,7 @@ export function useNewSessionInviteIds(channelId: string): readonly string[] {
 }
 
 /**
- * 그 자리의 초대 — 세션이면 서버의 초대(`useSessionInvitedAgents`)와 「세션에서 내보내기」, 새 세션 창이면 고른 것과 「빼기」. 머리(채널·DM·
+ * 그 자리의 초대 — 세션이면 서버의 초대(`useSessionInvitedAgents`)와 「세션에서 내보내기」, 새 세션 창이면 고른 것과 「제거」. 머리(채널·DM·
  * 그룹 DM)와 작성기가 같은 목록을 본다
  */
 export function useSessionInvites(

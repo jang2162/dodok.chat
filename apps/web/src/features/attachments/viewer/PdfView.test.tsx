@@ -62,14 +62,14 @@ test("300쪽에서 보이는 근처만 그리고, 멀어지면 그림을 놓되 
   render(view(doc));
   await settle();
   expect(slots()).toHaveLength(300);
-  expect(drawn()[0]).toBe("1쪽");
+  expect(drawn()[0]).toBe("1페이지");
   expect(drawn().length).toBeLessThan(6);
   const firstHeight = heightOf(1);
-  const canvas = screen.getByRole("img", { name: "1쪽" }) as HTMLCanvasElement;
+  const canvas = screen.getByRole("img", { name: "1페이지" }) as HTMLCanvasElement;
 
   await scrollToPage(150);
-  expect(drawn()).toContain("150쪽");
-  expect(drawn()).not.toContain("1쪽");
+  expect(drawn()).toContain("150페이지");
+  expect(drawn()).not.toContain("1페이지");
   expect(drawn().length).toBeLessThan(6);
   expect(canvas.width).toBe(0);
   expect(heightOf(1)).toBe(firstHeight);
@@ -135,8 +135,8 @@ test("잇달아 확대하면 앞 그리기를 끊고 마지막 폭으로만 그�
   expect(pages.at(-1)).toBe(20);
   for (const d of live) d.done();
   await settle();
-  expect(screen.getByRole("img", { name: "20쪽" })).toBeInTheDocument();
-  expect(screen.queryByText("이 쪽을 그리지 못했습니다")).toBeNull();
+  expect(screen.getByRole("img", { name: "20페이지" })).toBeInTheDocument();
+  expect(screen.queryByText("페이지를 표시하지 못했습니다")).toBeNull();
 });
 
 test("한 쪽을 못 그리면 그 자리에만 알리고, 다른 쪽은 그려진다", async () => {
@@ -147,8 +147,8 @@ test("한 쪽을 못 그리면 그 자리에만 알리고, 다른 쪽은 그려�
     draws.find((d) => d.n === 1)!.fail();
     draws.find((d) => d.n === 2)!.done();
   });
-  expect(slots()[0]).toHaveTextContent("이 쪽을 그리지 못했습니다");
-  expect(drawn()).toEqual(["2쪽"]);
+  expect(slots()[0]).toHaveTextContent("페이지를 표시하지 못했습니다");
+  expect(drawn()).toEqual(["2페이지"]);
 });
 
 test("떠나면 그리던 것을 끊고 그림을 놓는다", async () => {

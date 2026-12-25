@@ -44,16 +44,16 @@ import { UNFOLDED_ONLY, useComposerFold } from "./useComposerFold";
 import { forgetSettled, settledFromNew, useSendMessage } from "./useSendMessage";
 import { useTyping } from "./useTyping";
 
-const PLACEHOLDER = "메시지 보내기 — @로 에이전트 부르기";
-const THREAD_PLACEHOLDER = "스레드에 답하기 — @로 에이전트 부르기";
+const PLACEHOLDER = "메시지 입력. @로 에이전트 멘션";
+const THREAD_PLACEHOLDER = "답글 입력. @로 에이전트 멘션";
 /** 에이전트 DM 에는 멘션이 없다(에이전트 DM 계획 판정 PD6) — 모든 글이 그 에이전트에게 간다. 에이전트 없는 사람 DM 도 이 문구 */
 const DM_PLACEHOLDER = "메시지 보내기";
 
 /** 보내기를 막는 사유 — 우선순위 순(끊김이 먼저) */
 const BLOCKED = {
   disconnected: "연결되면 보낼 수 있습니다",
-  uploading: "파일을 올리는 중입니다",
-  failed: "올리지 못한 파일을 빼 주세요",
+  uploading: "파일을 업로드하는 중입니다",
+  failed: "업로드하지 못한 파일을 제거하세요",
 } as const;
 
 const draggingFiles = (e: { dataTransfer: DataTransfer | null }) =>
@@ -519,11 +519,11 @@ export function Composer({
                 className="flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-ui-muted"
               >
                 @{agent.handle}
-                <IconTooltip label={`@${agent.handle} 초대 빼기`}>
+                <IconTooltip label={`@${agent.handle} 초대 취소`}>
                   <button
                     type="button"
                     className="ml-0.5 rounded-full p-0.5 hover:bg-ui-sunken"
-                    aria-label={`@${agent.handle} 초대 빼기`}
+                    aria-label={`@${agent.handle} 초대 취소`}
                     onClick={() => sessionInvites.remove(agent.id)}
                   >
                     <XIcon className="size-3" />
@@ -540,7 +540,7 @@ export function Composer({
         <div
           data-testid="composer-toolbar"
           className={cn(
-            // 폰의 단추는 44px — 「에이전트 부르기」는 감싼 요소가 같은 값을 준다
+            // 폰의 단추는 44px — 「에이전트 멘션」는 감싼 요소가 같은 값을 준다
             "max-md:[&>button]:size-11",
             folded ? "contents" : "flex items-center gap-x-1.5 max-md:flex-wrap @max-md:flex-wrap",
           )}

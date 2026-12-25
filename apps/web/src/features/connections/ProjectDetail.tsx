@@ -34,7 +34,7 @@ export function ProjectDetail() {
   if (!canManageConnection(role, meId, owner))
     return (
       <p className="text-sm text-ui-muted">
-        권한이 없습니다 — 프로젝트는 그 러너의 주인과 관리자만 볼 수 있습니다.
+        권한이 없습니다. 프로젝트는 러너 소유자와 관리자만 볼 수 있습니다.
       </p>
     );
   return <ManagedProject runnerHint={listed?.runnerId} />;
@@ -110,7 +110,7 @@ function ManagedProject({ runnerHint }: { runnerHint: string | undefined }) {
           />
         </div>
         {here.length === 0 ? (
-          <p className="text-sm text-ui-muted">아직 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">에이전트가 없습니다</p>
         ) : (
           <AgentLinks agents={here} />
         )}

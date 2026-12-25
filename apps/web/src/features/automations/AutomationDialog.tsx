@@ -58,7 +58,7 @@ function scheduleOf(d: Draft): AutomationSchedule {
 
 /**
  * 자동화 만들기·수정 대화상자(자동화 스펙 「웹」 장): 이름·채널·종류(만들 때만)·문구(작성기의 @ 후보)·예약(반복·요일·시각, 매시간이면
- * 분). 웹훅이면 만든 직후와 「주소 다시 만들기」 뒤에 URL 을 한 번 보인다 — 원문은 이 컴포넌트 상태(`url`)에만 있고 「복사했습니다」로
+ * 분). 웹훅이면 만든 직후와 「주소 재발급」 뒤에 URL 을 한 번 보인다 — 원문은 이 컴포넌트 상태(`url`)에만 있고 「복사했습니다」로
  * 버린다. 보내는 중·URL 이 보이는 동안은 닫지 않는다(Esc·바깥 클릭·X 없음). 수정은 채널을 바꾸지 않았으면 같은 채널을 그대로
  * 보낸다 — 보관된 채널이어도 서버는 옮길 때만 막는다
  */
@@ -161,7 +161,7 @@ export function AutomationDialog({
       onOpenChange={onOpenChange}
       trigger={children}
       title={
-        url ? (issued === "reissued" ? "새 웹훅 주소를 만들었습니다" : "웹훅 주소를 만들었습니다") : title
+        url ? (issued === "reissued" ? "웹훅 주소를 재발급했습니다" : "웹훅 주소를 발급했습니다") : title
       }
       description={url ? ONCE : undefined}
       showCloseButton={!url}
@@ -211,7 +211,7 @@ export function AutomationDialog({
           )}
           <div className="grid gap-1.5">
             <label htmlFor={`${id}-body`} className="text-sm font-medium">
-              문구
+              메시지
             </label>
             <MentionTextarea
               id={`${id}-body`}
@@ -285,7 +285,7 @@ export function AutomationDialog({
               <p className="text-sm font-medium">웹훅 주소</p>
               {askReissue ? (
                 <div className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm">
-                  <p>옛 주소는 곧바로 쓸 수 없게 됩니다.</p>
+                  <p>기존 주소는 바로 사용할 수 없게 됩니다.</p>
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
@@ -293,7 +293,7 @@ export function AutomationDialog({
                       disabled={pending}
                       onClick={() => reissue.mutate(automation.id)}
                     >
-                      다시 만들기
+                      재발급
                     </Button>
                     <Button size="sm" color="neutral" onClick={() => setAskReissue(false)}>
                       취소
@@ -307,7 +307,7 @@ export function AutomationDialog({
                   className="justify-self-start"
                   onClick={() => setAskReissue(true)}
                 >
-                  주소 다시 만들기
+                  주소 재발급
                 </Button>
               )}
             </div>

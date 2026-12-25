@@ -34,8 +34,8 @@ import { useAfterClose } from "@/ui/useAfterClose";
 
 /** 머리 단추에 보이는 얼굴 수 */
 export const MAX_FACES = 3;
-export const NOT_MENTIONABLE = "이 자리의 작성기에서 부를 수 없습니다";
-export const NO_SETTINGS = "이 자리의 작성기에 에이전트 설정이 없습니다";
+export const NOT_MENTIONABLE = "여기에서는 멘션할 수 없습니다";
+export const NO_SETTINGS = "여기에서는 에이전트를 설정할 수 없습니다";
 const RESPONDING = "응답 중…";
 
 type Row = {
@@ -300,7 +300,7 @@ export function ParticipantsButton({
       <section aria-label={label} className="flex flex-col gap-0.5">
         <h3 className="px-1.5 pt-1 text-xs font-medium text-ui-muted">{title}</h3>
         {shown.length === 0 ? (
-          <p className="px-1.5 text-xs text-ui-muted">맞는 참여자가 없습니다</p>
+          <p className="px-1.5 text-xs text-ui-muted">검색 결과가 없습니다</p>
         ) : (
           <ul className="flex flex-col">{shown.map(row)}</ul>
         )}
@@ -312,9 +312,9 @@ export function ParticipantsButton({
     <>
       <SearchInput
         className="w-full"
-        aria-label="참여자 찾기"
+        aria-label="참여자 검색"
         onClear={() => setQuery("")}
-        placeholder="이름·핸들 찾기"
+        placeholder="이름, 핸들 검색"
         value={query}
         onChange={(e) => setQuery(e.currentTarget.value)}
       />

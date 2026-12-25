@@ -24,7 +24,7 @@ function openErrorText(e: unknown, agents: readonly Agent[]): string {
     const agent = agents.find((a) => a.id === e.details?.agentId);
     if (agent) {
       const handle = `@${agent.handle}`;
-      return `${handle} ${josa(agent.handle, "과", "와")} 대화를 열 수 없습니다 — 에이전트가 꺼져 있거나, 참여자 가운데 이 에이전트의 DM 허용 범위 밖인 사람이 있습니다`;
+      return `${handle}${josa(agent.handle, "과", "와")} 대화할 수 없습니다. 에이전트가 꺼져 있거나 이 에이전트에게 DM을 보낼 수 없는 참여자가 있습니다.`;
     }
   }
   if (e instanceof ApiRequestError || e instanceof NetworkError) return e.message;
@@ -108,7 +108,7 @@ export function NewMessageDialog({ onNavigate }: { onNavigate?: () => void }) {
           {people.isError || agents.isError ? "목록을 불러오지 못했습니다" : "불러오는 중…"}
         </p>
       ) : humans.length + bots.length === 0 ? (
-        <p className="text-sm text-ui-muted">대화할 수 있는 사람이나 에이전트가 없습니다.</p>
+        <p className="text-sm text-ui-muted">대화할 수 있는 사람이나 에이전트가 없습니다</p>
       ) : (
         <ul aria-label="상대" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
           {humans.map((p) => (

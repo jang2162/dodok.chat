@@ -5,7 +5,6 @@ import { toast } from "@/ui/toast";
 import { formError } from "@/api/formErrors";
 import { usePeople, useRole } from "@/api/queries";
 import { isArchived } from "@/features/agents/archived";
-import { josa } from "@/lib/josa";
 import { IdentityAvatar } from "@/ui/identity-avatar";
 import { AgentMemberRow } from "./AgentMemberRow";
 import type { AutoRespondStep } from "./autoRespond";
@@ -113,7 +112,7 @@ export function MembersSection({
           <div className="flex flex-col gap-2">
             <h4 className="text-sm font-medium">사람</h4>
             {humans.length === 0 ? (
-              <p className="text-sm text-ui-muted">아직 참여한 사람이 없습니다.</p>
+              <p className="text-sm text-ui-muted">참여한 사람이 없습니다</p>
             ) : (
               <ul aria-label="채널 사람" className="flex flex-col gap-1">
                 {humans.map((member) => (
@@ -146,7 +145,7 @@ export function MembersSection({
                 </p>
               )
             ) : rows.length === 0 ? (
-              <p className="text-sm text-ui-muted">아직 에이전트가 없습니다.</p>
+              <p className="text-sm text-ui-muted">에이전트가 없습니다</p>
             ) : (
               <ul aria-label="채널 에이전트" className="flex flex-col gap-2">
                 {rows.map(({ member, agent }) => (
@@ -172,7 +171,7 @@ export function MembersSection({
 }
 
 /**
- * 채널의 사람 한 줄 — 아바타·이름·@핸들과 「빼기」. 빼기는 누구나(팀 스펙 「역할과 권한」 — 서버 authorizeChannelMemberRemove 가
+ * 채널의 사람 한 줄 — 아바타·이름·@핸들과 「내보내기」. 빼기는 누구나(팀 스펙 「역할과 권한」 — 서버 authorizeChannelMemberRemove 가
  * member 이상), 역할을 모르면(옛 me·guest) 숨긴다. 뺀 사람도 그 채널에 다시 쓰거나 멘션되면 저절로 참여한다(「채널 참여」).
  * 사람 목록에 없으면 「알 수 없는 사람」
  */
@@ -211,19 +210,19 @@ function PersonMemberRow({
           buttonStyle="plain"
           ref={removeRef}
           className="ml-auto"
-          aria-label={`${label} 빼기`}
+          aria-label={`${label} 내보내기`}
           onClick={() => setRemoving(true)}
         >
-          빼기
+          내보내기
         </Button>
       )}
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title="사람 빼기"
-        description={`${label} ${josa(label, "을", "를")} 이 채널에서 뺍니다. 이 채널에 다시 쓰거나 멘션되면 다시 참여합니다`}
-        confirmLabel="빼기"
-        pendingLabel="빼는 중…"
+        title={`${label} 멤버를 내보낼까요?`}
+        description={`이 채널에 메시지를 보내거나 멘션되면 다시 참여합니다.`}
+        confirmLabel="내보내기"
+        pendingLabel="내보내는 중…"
         pending={remove.isPending}
         destructive
         returnFocus={removeRef}

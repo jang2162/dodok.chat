@@ -85,7 +85,7 @@ export function ChannelHeader({
     return agent && !isArchived(agent) ? [agent] : [];
   });
   // 이 세션에만 초대한 에이전트(세션 에이전트 초대 스펙 5.4) — 「초대됨」을 달고, 얼굴 메뉴에 「세션에서 내보내기」. 새 세션 창이면 첫 글과
-  // 함께 보낼 고른 것(I20 — 「빼기」는 담아 둔 것만 지운다)
+  // 함께 보낼 고른 것(I20 — 「제거」는 담아 둔 것만 지운다)
   const isSession = conversationId !== NEW_CONVERSATION;
   const sessionInvites = useSessionInvites(channelId, conversationId);
   const invited = sessionInvites.invited.filter((agent) => !channelAgents.some((a) => a.id === agent.id));

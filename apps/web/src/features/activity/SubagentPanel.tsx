@@ -15,8 +15,8 @@ import { useOwnedRunEvents } from "./useLiveRunEvents";
 import { useLinger } from "./useLinger";
 import { useStickToEnd } from "./useStickToEnd";
 
-export const SUBAGENT_NOT_FOUND = "서브에이전트를 찾을 수 없습니다.";
-export const LEGACY_RUNNER_NOTE = "이 러너 판은 서브에이전트 활동을 보내지 않습니다";
+export const SUBAGENT_NOT_FOUND = "서브에이전트를 찾을 수 없습니다";
+export const LEGACY_RUNNER_NOTE = "이 러너 버전은 서브에이전트 활동을 보내지 않습니다";
 
 const NO_EVENTS: readonly RunEvent[] = [];
 
@@ -61,7 +61,7 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
       return <Notice>{SUBAGENT_NOT_FOUND}</Notice>;
     return (
       <Notice onRetry={() => void rest.refetch()} retrying={rest.isFetching}>
-        활동 기록을 불러오지 못했습니다.
+        활동 기록을 불러오지 못했습니다
       </Notice>
     );
   }
@@ -103,14 +103,14 @@ function SubagentBody({ channelId, runId, subagentRunId }: Params) {
           ) : (
             <span className={status === "failed" ? "text-ui-danger-text" : undefined}>
               {SUBAGENT_STATUS_LABEL[status]}
-              {status === "failed" && info?.message ? ` — ${info.message}` : ""}
+              {status === "failed" && info?.message ? `: ${info.message}` : ""}
             </span>
           )}
           {task && !runnerConnected && ` · ${RUNNER_DISCONNECTED_TEXT}`}
         </p>
         {description !== undefined && description !== name && <p className="break-words">{description}</p>}
         <RunCardLink runId={runId} className="self-start text-xs text-ui-muted underline underline-offset-2">
-          띄운 실행 보기
+          시작한 실행 보기
         </RunCardLink>
       </header>
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-y-auto py-1">
@@ -155,7 +155,7 @@ function EmptyActivity({
   running: boolean;
   task: BackgroundTask | undefined;
 }) {
-  if (!legacy) return <Notice>{running ? "아직 활동이 없습니다." : "활동 기록이 없습니다."}</Notice>;
+  if (!legacy) return <Notice>{running ? "활동이 없습니다" : "활동 기록이 없습니다"}</Notice>;
   const summary = [task?.summary, task?.lastToolName].filter(Boolean).join(" · ");
   return (
     <>

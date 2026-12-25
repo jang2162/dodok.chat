@@ -761,7 +761,7 @@ describe("러너 봇 REST(러너 봇 스펙 B2·B6·B7·B12)", () => {
     expect(refused.statusCode).toBe(400);
     expect(refused.json()).toMatchObject({
       code: "VALIDATION",
-      message: "러너를 업데이트하세요(봇은 0.9.0 부터)",
+      message: "러너를 업데이트하세요(봇은 0.9.0부터)",
       details: { field: "bot" },
     });
   });

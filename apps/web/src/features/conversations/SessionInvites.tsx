@@ -20,7 +20,7 @@ export function useCanInviteHere(conversationId: string, writable: boolean): boo
 
 /**
  * DM·그룹 DM 머리의 초대 줄(넓은 화면) — 초대한 에이전트마다 「@핸들 초대됨」 알약(누를 수 있으면 「세션에서 내보내기」, 새 세션 창이면
- * 「빼기」)과 「에이전트 초대」 단추. 대화상자는 머리가 쥔다(좁은 화면 「더 보기」와 같은 것을 연다)
+ * 「제거」)과 「에이전트 초대」 단추. 대화상자는 머리가 쥔다(좁은 화면 「더 보기」와 같은 것을 연다)
  */
 export function SessionInvitePills({
   channelId,
@@ -46,11 +46,11 @@ export function SessionInvitePills({
           @{agent.handle}
           <span className="sr-only">,</span> 초대됨
           {canInvite && (
-            <IconTooltip label={isNew ? "초대 빼기" : "세션에서 내보내기"} disabled={removing}>
+            <IconTooltip label={isNew ? "초대 취소" : "세션에서 내보내기"} disabled={removing}>
               <button
                 type="button"
                 className="ml-0.5 rounded-full p-0.5 hover:bg-ui-sunken"
-                aria-label={isNew ? `@${agent.handle} 초대 빼기` : `@${agent.handle} 세션에서 내보내기`}
+                aria-label={isNew ? `@${agent.handle} 초대 취소` : `@${agent.handle} 세션에서 내보내기`}
                 disabled={removing}
                 onClick={() => remove(agent.id)}
               >
@@ -86,7 +86,7 @@ export function useSessionInviteOverflow(
   return [
     ...invited.map((agent): OverflowItem => ({
       key: `remove:${agent.id}`,
-      label: isNew ? `@${agent.handle} 초대 빼기` : `@${agent.handle} 세션에서 내보내기`,
+      label: isNew ? `@${agent.handle} 초대 취소` : `@${agent.handle} 세션에서 내보내기`,
       icon: <UserMinusIcon />,
       disabled: removing,
       onSelect: () => remove(agent.id),

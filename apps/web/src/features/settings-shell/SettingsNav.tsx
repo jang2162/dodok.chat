@@ -18,14 +18,13 @@ export function SettingsNav({ large = false }: { large?: boolean }) {
   return (
     <nav aria-label="설정">
       <ul className={cn("flex flex-col", large ? "gap-1" : "gap-0.5")}>
-        {SETTINGS_TABS.filter((tab) => tab.visible(role)).map(({ path, label, icon: Icon }) => (
+        {SETTINGS_TABS.filter((tab) => tab.visible(role)).map(({ path, label }) => (
           <li key={path}>
             <Link
               to={path}
               onClick={() => markFocus(path)}
               className={cn(TAB_LINK, large ? "h-11 px-3 text-base" : "py-1.5")}
             >
-              <Icon className="size-4 shrink-0 opacity-70" aria-hidden />
               {label}
               {path === "/settings/operations" && <OpsBadge />}
             </Link>

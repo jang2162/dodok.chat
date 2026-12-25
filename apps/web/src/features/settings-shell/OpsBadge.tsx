@@ -18,7 +18,7 @@ export function OpsBadge() {
       <span data-ops-badge aria-hidden className={COUNT_BADGE}>
         {n > BADGE_MAX ? `${BADGE_MAX}+` : n}
       </span>
-      <span className="sr-only"> (확인 안 한 사건 {n}건)</span>
+      <span className="sr-only"> (확인하지 않은 이벤트 {n}건)</span>
     </>
   );
 }

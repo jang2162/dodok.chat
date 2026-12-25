@@ -2,7 +2,7 @@ import { type QueryClient, type QueryKey, useMutation, useQueryClient } from "@t
 import { api } from "@/api/http";
 
 /**
- * 「목록에서 지우기」 두 요청(비활성 항목 숨김 스펙 4.3) — 한 건 `POST <one(id)>`, 모두 `POST <all>`. 성공하면 `apply` 가 캐시에서 그 줄을
+ * 「목록에서 제거」 두 요청(비활성 항목 숨김 스펙 4.3) — 한 건 `POST <one(id)>`, 모두 `POST <all>`. 성공하면 `apply` 가 캐시에서 그 줄을
  * 곧바로 빼고(초점을 옮길 수 있게), 끝나면 `invalidate` 를 다시 받는다. 실패는 전역 토스트
  */
 export function useHide({

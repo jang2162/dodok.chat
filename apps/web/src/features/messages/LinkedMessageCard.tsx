@@ -54,7 +54,7 @@ export function LinkedMessageCard({ messageId, onDismiss }: { messageId: string;
       <button
         type="button"
         onClick={open}
-        aria-label={`링크한 메시지 — ${who.name}: ${preview}`}
+        aria-label={`링크한 메시지, ${who.name}: ${preview}`}
         className="flex min-w-0 flex-1 gap-2 p-2 pr-8 text-left hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
       >
         <IdentityAvatar

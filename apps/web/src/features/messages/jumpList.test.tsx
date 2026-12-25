@@ -137,7 +137,7 @@ describe("결과로 가기 — 채널 목록", () => {
     expect(row("본문 5")).toHaveClass("motion-reduce:transition-none");
   });
 
-  it("가지지 않은 메시지면 around 페이지로 갈아 끼우고 강조 — 더 새것이 있으면 「최신 메시지로」", async () => {
+  it("가지지 않은 메시지면 around 페이지로 갈아 끼우고 강조 — 더 새것이 있으면 「최신 메시지로 이동」", async () => {
     routes.set(url("limit=50&around=10"), () =>
       json(200, { messages: range(1, 20), hasMore: false, hasMoreAfter: true }),
     );
@@ -472,7 +472,7 @@ describe("간 글을 붙든다", () => {
     expect(ends).not.toContain(true);
   });
 
-  it("「최신 메시지로」를 누르면 받는 동안 이미 놓았다 — 받은 뒤 행이 커져도 끝에 선다", async () => {
+  it("「최신 메시지로 이동」를 누르면 받는 동안 이미 놓았다 — 받은 뒤 행이 커져도 끝에 선다", async () => {
     let answer = () => {};
     routes.set(
       url("limit=50"),
@@ -497,7 +497,7 @@ describe("간 글을 붙든다", () => {
     expect(atEnd()).toBe(true);
   });
 
-  it("「최신 메시지로」가 받지 못해도 놓은 채다", async () => {
+  it("「최신 메시지로 이동」가 받지 못해도 놓은 채다", async () => {
     const error = vi.spyOn(toast, "error");
     onTestFinished(() => error.mockRestore());
     routes.set(url("limit=50"), () => json(500, { code: "INTERNAL", message: "서버 오류" }));
@@ -545,7 +545,7 @@ describe("간 글을 붙든다", () => {
 describe("떨어진 창(hasNewer)", () => {
   const detached = () => timelineOf(range(1, 20), { hasNewer: true, lastSeq: 100 });
 
-  it("「최신 메시지로」 — 최신 페이지로 새로 시작하고 단추가 사라진다", async () => {
+  it("「최신 메시지로 이동」 — 최신 페이지로 새로 시작하고 단추가 사라진다", async () => {
     routes.set(url("limit=50"), () => json(200, { messages: range(51, 100), hasMore: true }));
     const { qc } = setup(detached());
     await userEvent.click(screen.getByRole("button", { name: /최신 메시지로/ }));

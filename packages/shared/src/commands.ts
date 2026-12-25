@@ -42,14 +42,18 @@ export type CommandVerdict =
 
 export type CommandProgram = "claude" | "openclaw";
 
-export const COMMAND_BLOCKED_MESSAGE = "이 명령은 dodok 에서 쓸 수 없습니다";
+export const COMMAND_BLOCKED_MESSAGE = "dodok에서 사용할 수 없는 명령입니다";
 const BLOCKED: CommandVerdict = { ok: false, reason: "blocked", message: COMMAND_BLOCKED_MESSAGE };
-const USE_STOP: CommandVerdict = { ok: false, reason: "use_stop", message: "중지는 `/stop` 만 쓰세요" };
+const USE_STOP: CommandVerdict = {
+  ok: false,
+  reason: "use_stop",
+  message: "중지하려면 `/stop`만 입력하세요",
+};
 const NEW_SESSION: CommandVerdict = { ok: false, reason: "new_session", message: "새 세션을 여세요" };
 const USE_CHIPS: CommandVerdict = {
   ok: false,
   reason: "use_chips",
-  message: "모델은 작성기 칩에서 바꾸세요",
+  message: "모델은 입력칸 아래에서 변경하세요",
 };
 
 const NESTED: CommandVerdict = {
@@ -94,29 +98,29 @@ export type CheckCommandOptions = {
  */
 export const OPENCLAW_COMMANDS: ReadonlyArray<{ name: string; description: string; argumentHint?: string }> =
   [
-    { name: "status", description: "실행·런타임 상태, Gateway 가동 시간, 플러그인 상태, 사용량" },
+    { name: "status", description: "실행과 런타임 상태, Gateway 가동 시간, 플러그인 상태, 사용량" },
     { name: "help", description: "짧은 도움말" },
     { name: "commands", description: "명령 목록" },
     { name: "whoami", description: "내 발신자 id" },
     {
       name: "usage",
-      description: "답마다 붙는 사용량 표시를 바꾸거나 비용 요약을 본다",
+      description: "답변의 사용량 표시 변경, 비용 요약",
       argumentHint: "off|tokens|full|reset|cost",
     },
-    { name: "compact", description: "세션 컨텍스트를 압축한다", argumentHint: "[지시]" },
-    { name: "skill", description: "이름으로 스킬을 실행한다", argumentHint: "<이름> [입력]" },
+    { name: "compact", description: "세션 컨텍스트 압축", argumentHint: "[지시]" },
+    { name: "skill", description: "스킬 실행", argumentHint: "<이름> [입력]" },
     {
       name: "think",
-      description: "생각 수준을 정하거나 세션 설정을 지운다",
+      description: "추론 강도 변경, 세션 설정 초기화",
       argumentHint: "<level|default>",
     },
-    { name: "fast", description: "빠른 모드를 보거나 정한다", argumentHint: "[status|auto|on|off|default]" },
-    { name: "verbose", description: "자세한 출력을 켜고 끈다", argumentHint: "on|off|full" },
-    { name: "reasoning", description: "추론 보이기를 켜고 끈다", argumentHint: "[on|off|stream]" },
-    { name: "queue", description: "실행 중 대기열 동작을 정한다", argumentHint: "<mode>" },
+    { name: "fast", description: "빠른 모드 확인, 변경", argumentHint: "[status|auto|on|off|default]" },
+    { name: "verbose", description: "자세한 출력 켜기, 끄기", argumentHint: "on|off|full" },
+    { name: "reasoning", description: "추론 표시 켜기, 끄기", argumentHint: "[on|off|stream]" },
+    { name: "queue", description: "실행 중 대기열 동작 변경", argumentHint: "<mode>" },
     {
       name: "model",
-      description: "이 세션의 모델을 보거나 고른다",
+      description: "이 세션의 모델 확인, 변경",
       argumentHint: "[name|default|list|status]",
     },
   ];
@@ -204,7 +208,7 @@ export type AgentCommandsResponse = z.infer<typeof AgentCommandsResponse>;
 
 /** 옛 러너·플러그인(능력 commands 없음)의 시스템 줄(C7) */
 export const COMMANDS_UNSUPPORTED_MESSAGE =
-  "이 에이전트는 명령을 지원하지 않습니다 — 러너·플러그인을 업데이트하세요";
+  "명령을 지원하지 않는 에이전트입니다. 러너나 플러그인을 업데이트하세요.";
 
 /** 답 글이 없는 명령 런을 닫는 한 줄(C13) */
 export function commandDoneText(name: string): string {

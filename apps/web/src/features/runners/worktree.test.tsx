@@ -114,7 +114,7 @@ describe("worktreeDefaults·worktreeLock", () => {
     expect(worktreeLock(parent({ archivedAt: "2026-11-18T00:00:00.000Z" }), live)).toBe(
       WORKTREE_LOCK.archived,
     );
-    expect(WORKTREE_LOCK.outdated).toBe("러너를 업데이트하세요(워크트리는 0.7.0 부터)");
+    expect(WORKTREE_LOCK.outdated).toBe("러너를 업데이트하세요(워크트리는 0.7.0부터)");
   });
 });
 
@@ -171,7 +171,7 @@ describe("워크트리 만들기 대화상자", () => {
     renderRunnersPage("admin");
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("워크트리 이름"), "x");
-    await userEvent.click(within(dialog).getByRole("button", { name: "위치 바꾸기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "위치 변경" }));
     await userEvent.click(within(dialog).getByRole("radio", { name: "직접 입력" }));
     await userEvent.type(within(dialog).getByLabelText("루트 안의 경로"), "trees/x");
     await userEvent.click(within(dialog).getByRole("button", { name: "다음" }));
@@ -193,9 +193,9 @@ describe("워크트리 만들기 대화상자", () => {
     renderRunnersPage("admin");
     const dialog = await openDialog();
     await userEvent.type(within(dialog).getByLabelText("워크트리 이름"), "Feat");
-    await userEvent.click(within(dialog).getByRole("button", { name: "위치 바꾸기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "위치 변경" }));
     await userEvent.click(await within(dialog).findByRole("button", { name: /trees/ }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "이 디렉터리로" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "선택" }));
     expect(dialog).toHaveTextContent("내 저장소들/trees/feat");
     await userEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(server.hits).toHaveLength(1));
@@ -206,7 +206,7 @@ describe("워크트리 만들기 대화상자", () => {
     serve({ runners: [runnerOf(1, { browse: false })], projects: [parent()] });
     renderRunnersPage("admin");
     const dialog = await openDialog();
-    await userEvent.click(within(dialog).getByRole("button", { name: "위치 바꾸기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "위치 변경" }));
     expect(within(dialog).getByText(BROWSE_OFF)).toBeInTheDocument();
     expect(within(dialog).queryByRole("radio", { name: "둘러보기" })).toBeNull();
     expect(within(dialog).getByLabelText("루트 안의 경로")).toBeInTheDocument();
@@ -284,7 +284,7 @@ describe("워크트리 보관", () => {
     ).toEqual(["확인", "이름 바꾸기", "보관"]);
     await userEvent.click(within(menu).getByRole("menuitem", { name: "보관" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("무시된 파일(node_modules 등)은 함께 지워집니다");
+    expect(dialog).toHaveTextContent("node_modules처럼 git이 무시하는 파일도 함께 삭제됩니다");
     await userEvent.click(within(dialog).getByRole("button", { name: "보관" }));
     return row;
   }
@@ -301,7 +301,7 @@ describe("워크트리 보관", () => {
     await archiveWorktree();
     const row = await rowOf(/^feat \(/);
     expect(await within(row).findByText(WORKTREE_CLEANUP_REASON.dirty!)).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: /^feat \(.+\) 폴더를 남기고 보관$/ })).toHaveTextContent(
+    expect(within(row).getByRole("button", { name: /^feat \(.+\) 폴더를 유지하고 보관$/ })).toHaveTextContent(
       KEEP_FOLDER,
     );
   });
@@ -312,7 +312,7 @@ describe("워크트리 보관", () => {
     const row = await rowOf(/^feat \(/);
     // 지난 시도의 사유가 줄에 남아 있다
     expect(within(row).getByText(WORKTREE_CLEANUP_REASON.dirty!)).toBeInTheDocument();
-    await userEvent.click(within(row).getByRole("button", { name: /^feat \(.+\) 폴더를 남기고 보관$/ }));
+    await userEvent.click(within(row).getByRole("button", { name: /^feat \(.+\) 폴더를 유지하고 보관$/ }));
     await waitFor(() =>
       expect(server.hits).toContainEqual({
         method: "POST",
@@ -327,7 +327,7 @@ describe("워크트리 보관", () => {
     serve({ runners: [runnerOf(1, { revoked: true, connected: false })], projects: [parent(), worktree()] });
     renderRunnersPage("admin");
     const row = await rowOf(/^feat \(/);
-    expect(within(row).getByRole("button", { name: /^feat \(.+\) 폴더를 남기고 보관$/ })).toBeEnabled();
+    expect(within(row).getByRole("button", { name: /^feat \(.+\) 폴더를 유지하고 보관$/ })).toBeEnabled();
     expect(within(row).queryByRole("button", { name: /^feat \(.+\) 보관$/ })).toBeNull();
     // 폴더를 지울 수 없으니 「⋯」 메뉴에도 「보관」이 없다
     const menu = await worktreeMenu(row);

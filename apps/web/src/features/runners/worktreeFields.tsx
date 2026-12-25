@@ -27,11 +27,11 @@ import {
 // 워크트리 칸 셋(이름·브랜치·위치) — 「워크트리 만들기」 대화상자와 에이전트 폼의 「새 워크트리」가 함께 쓴다(워크트리 스펙 5.5)
 
 const BRANCH_MAX = 200;
-export const WORKTREE_LABEL_REQUIRED = "워크트리 이름을 적어 주세요";
-export const WORKTREE_BRANCH_REQUIRED = "브랜치 이름을 1~200자로 적어 주세요";
+export const WORKTREE_LABEL_REQUIRED = "워크트리 이름을 입력하세요";
+export const WORKTREE_BRANCH_REQUIRED = "브랜치 이름을 1~200자로 입력하세요";
 /** 같은 자리의 프로젝트가 이미 있다(서버 409, 러너에 묻기 전) */
-export const WORKTREE_PLACE_TAKEN = "그 위치에 프로젝트가 이미 있습니다 — 다른 위치를 고르세요";
-const WORKTREE_CREATE_FAILED = "워크트리를 만들지 못했습니다 — 다시 시도하세요";
+export const WORKTREE_PLACE_TAKEN = "이 위치에 이미 프로젝트가 있습니다. 다른 위치를 선택하세요.";
+const WORKTREE_CREATE_FAILED = "워크트리를 만들지 못했습니다. 다시 시도하세요.";
 
 /** 바꾼 위치 — exact 는 적은 경로 그대로, under 는 고른 디렉터리 아래에 이름 슬러그를 붙인다 */
 type LocationPick = { kind: "exact"; ref: RunnerProjectRef } | { kind: "under"; ref: RunnerProjectRef };
@@ -134,7 +134,7 @@ export function WorktreeFields({
       </Field>
       <Field
         label="브랜치"
-        description="없는 이름이면 이 프로젝트의 지금 커밋에서 새로 만듭니다. 있는 브랜치면 그것을 체크아웃합니다."
+        description="없는 브랜치면 현재 커밋에서 새로 만듭니다."
         errorMessage={draft.branchError}
         isInvalid={draft.branchError !== undefined}
       >
@@ -159,7 +159,7 @@ export function WorktreeFields({
             aria-expanded={editing}
             onClick={() => setEditing((v) => !v)}
           >
-            위치 바꾸기
+            위치 변경
           </Button>
           {draft.picked && (
             <Button
@@ -172,7 +172,7 @@ export function WorktreeFields({
                 setEditing(false);
               }}
             >
-              기본 위치로
+              기본 위치 사용
             </Button>
           )}
         </div>
@@ -223,7 +223,7 @@ function LocationEditor({ runner, onPick }: { runner: RunnerSummary; onPick: (pi
         </p>
       ) : (
         <SegmentedControl
-          aria-label="고르는 방법"
+          aria-label="선택 방법"
           size="sm"
           className="self-start"
           value={mode}

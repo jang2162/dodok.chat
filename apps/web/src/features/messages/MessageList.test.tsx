@@ -114,7 +114,7 @@ describe("MessageList", () => {
     const { qc } = setup(undefined);
     expect(screen.getByRole("status", { name: "메시지를 불러오는 중" })).toBeInTheDocument();
     act(() => qc.setQueryData(qk.timeline(CH, CH), emptyTimeline()));
-    expect(await screen.findByText(/아직 메시지가 없습니다/)).toBeInTheDocument();
+    expect(await screen.findByText(/메시지가 없습니다/)).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "메시지를 불러오는 중" })).toBeNull();
   });
 
@@ -681,12 +681,12 @@ describe("MessageList", () => {
     it("글 지우기 확인도 남는다", async () => {
       const user = userEvent.setup();
       const { row, flood } = await open40();
-      const more = await row.findByRole("button", { name: "더보기" });
+      const more = await row.findByRole("button", { name: "더 보기" });
       // jsdom 에서는 메뉴를 키보드로 연다
       act(() => more.focus());
       await user.keyboard("{Enter}");
       await user.click(await screen.findByRole("menuitem", { name: "삭제" }));
-      const confirm = await screen.findByRole("alertdialog", { name: "메시지 삭제" });
+      const confirm = await screen.findByRole("alertdialog", { name: "메시지를 삭제할까요?" });
       await flood();
       expect(confirm.isConnected).toBe(true);
       await user.click(within(confirm).getByRole("button", { name: "취소" }));
@@ -696,7 +696,7 @@ describe("MessageList", () => {
     it("메뉴는 붙들지 않는다 — 연 단추를 따라 화면 밖으로 나가 보이지 않는 채 열려 있게 된다", async () => {
       const user = userEvent.setup();
       const { row, flood } = await open40();
-      const more = await row.findByRole("button", { name: "더보기" });
+      const more = await row.findByRole("button", { name: "더 보기" });
       act(() => more.focus());
       await user.keyboard("{Enter}");
       // 마우스로 열면 초점이 메뉴 자신에 머문다 — 키보드로 열 때처럼 항목으로 옮겨 가며 줄을 놓지 않는다
@@ -711,7 +711,7 @@ describe("MessageList", () => {
       container.dataset.state = "open";
       const other = document.createElement("button");
       container.append(other);
-      const more = await row.findByRole("button", { name: "더보기" });
+      const more = await row.findByRole("button", { name: "더 보기" });
       act(() => more.focus());
       await act(async () => {
         other.focus();
@@ -861,7 +861,7 @@ describe("MessageList 승인 카드", () => {
       subscribedWith(qc, qk.timeline(CH, CH), timelineOf([question, second]));
       return { ...renderWithClient(<Live />, qc), qc };
     }
-    const card = (title: string) => screen.getByRole("group", { name: `승인 요청 — ${title}` });
+    const card = (title: string) => screen.getByRole("group", { name: `승인 요청: ${title}` });
     const bubble = (root: HTMLElement, runId: string) =>
       root.querySelector<HTMLElement>(`[data-run-id="${runId}"]`);
     const allow = (over: Parameters<typeof approval>[0] = {}) =>
@@ -902,7 +902,7 @@ describe("MessageList 승인 카드", () => {
       await waitFor(() => expect(bubble(container, RUN)).toBeNull());
       const row = screen.getByText("답 A").closest("[data-index]");
       expect(row).toContainElement(card("카드 A"));
-      expect(screen.getAllByRole("group", { name: "승인 요청 — 카드 A" })).toHaveLength(1);
+      expect(screen.getAllByRole("group", { name: "승인 요청: 카드 A" })).toHaveLength(1);
       expect(document.activeElement).toBe(card("카드 A").querySelector('[data-slot="approval-outcome"]'));
     });
 
@@ -1140,7 +1140,7 @@ describe("MessageList 승인 카드", () => {
       const { container } = drawTwo();
       await waitFor(() => expect(bubble(container, RUN)).not.toBeNull());
       const origin = within(bubble(container, RUN) as HTMLElement).getByRole("button", {
-        name: "부른 글로 가기",
+        name: "호출한 메시지로 이동",
       });
       expect(origin).toHaveTextContent("↳ @owner: @dev 봐줘");
       await userEvent.click(origin);
@@ -1244,7 +1244,7 @@ describe("MessageList 승인 알림 줄", () => {
     await waitFor(() => expect(bar()).toBeInTheDocument());
     expect(screen.queryByRole("group", { name: /^승인 요청/ })).toBeNull();
     expect(await screen.findByText("@dev 승인 대기")).toBeInTheDocument();
-    // 스크롤 영역 밖(아래) — 「최신 메시지로」 같은 칩과 겹치지 않게 흐름 안에 선다
+    // 스크롤 영역 밖(아래) — 「최신 메시지로 이동」 같은 칩과 겹치지 않게 흐름 안에 선다
     expect(scroller()).not.toContainElement(bar());
 
     await userEvent.click(bar() as HTMLElement);
@@ -1513,7 +1513,7 @@ describe("MessageList 읽음 전송", () => {
     expect(isViewingAtEnd(CH)).toBe(true);
   });
 
-  it("Review Focus 2 — 떨어진 창(결과로 가기)의 아래 끝은 진짜 끝이 아니다: 보내지 않다가 「최신 메시지로」 뒤에 보낸다", async () => {
+  it("Review Focus 2 — 떨어진 창(결과로 가기)의 아래 끝은 진짜 끝이 아니다: 보내지 않다가 「최신 메시지로 이동」 뒤에 보낸다", async () => {
     fetchMock.mockImplementation(async (input) =>
       String(input) === latestUrl
         ? new Response(JSON.stringify({ messages: range(51, 100), hasMore: true }), { status: 200 })
@@ -1644,7 +1644,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     return { ...view, qc, sender, scroller, scrollTo, fromEnd };
   }
   const separator = () => screen.queryByRole("separator", { name: "새 메시지" });
-  const banner = () => screen.queryByRole("button", { name: /안 읽은 메시지가 더 있어요/ });
+  const banner = () => screen.queryByRole("button", { name: /읽지 않은 메시지로 이동/ });
   const items = (qc: ReturnType<typeof authorsClient>) =>
     qc.getQueryData<Timeline>(qk.timeline(CH, CH))?.items;
 
@@ -1716,7 +1716,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     await screen.findByText("본문 100");
     expect(banner()).toBeNull();
     act(() => setChannelSeq(qc, CH, 100));
-    expect(await screen.findByRole("button", { name: /안 읽은 메시지가 더 있어요/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /읽지 않은 메시지로 이동/ })).toBeInTheDocument();
   });
 
   it("다시 받는 중(낡은 것으로 둔 세션)에는 배너가 없다 — 받고 나면 뜬다", async () => {
@@ -1737,7 +1737,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(banner()).toBeNull();
     release();
-    expect(await screen.findByRole("button", { name: /안 읽은 메시지가 더 있어요/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /읽지 않은 메시지로 이동/ })).toBeInTheDocument();
   });
 
   it("배너를 누르면 entryReadSeq 뒤 첫 루트를 물어 그 seq 를 가운데로 받고(답글 seq 가 아니라), 구분선으로 간다", async () => {
@@ -1757,7 +1757,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     expect(banner()).toBeNull();
   });
 
-  it("배너는 한 번 누르면 사라진다 — 「최신 메시지로」로 돌아와 조건이 다시 참이어도 다시 뜨지 않는다", async () => {
+  it("배너는 한 번 누르면 사라진다 — 「최신 메시지로 이동」로 돌아와 조건이 다시 참이어도 다시 뜨지 않는다", async () => {
     serve({
       [firstRootUrl(11)]: { messages: range(12, 12), hasMore: true },
       [aroundUrl(12)]: { messages: range(1, 36), hasMore: false, hasMoreAfter: true },
@@ -1773,7 +1773,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     expect(banner()).toBeNull();
   });
 
-  it("받은 창에 안 읽은 글이 없으면 이동을 거둔다 — 「최신 메시지로」 뒤에는 끝에 붙고 읽음을 보낸다", async () => {
+  it("받은 창에 안 읽은 글이 없으면 이동을 거둔다 — 「최신 메시지로 이동」 뒤에는 끝에 붙고 읽음을 보낸다", async () => {
     // 첫 루트를 가운데 둔 창이 와도 그 안이 다 읽은 글이면(경합 등) 구분선 행이 없다
     serve({
       [firstRootUrl(30)]: { messages: range(31, 31), hasMore: true },
@@ -1850,7 +1850,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     expect(scroller().scrollTop).toBe(50 * ROW - RECT.height);
   });
 
-  it("첫 루트 뒤에 루트가 없으면(안 읽은 것이 답글뿐) 「최신 메시지로」처럼 끝으로 간다", async () => {
+  it("첫 루트 뒤에 루트가 없으면(안 읽은 것이 답글뿐) 「최신 메시지로 이동」처럼 끝으로 간다", async () => {
     serve({
       [firstRootUrl(11)]: { messages: [], hasMore: false },
       [latestUrl]: { messages: range(51, 100), hasMore: true },
@@ -1858,7 +1858,7 @@ describe("MessageList 「새 메시지」 구분선·페이지 밖 배너", () =
     const { fromEnd, scrollTo } = setupEntry(timelineOf(range(51, 100), true), 11);
     await screen.findByText("본문 100");
     await pastVirtualizerReconcile();
-    // 위로 올려 본 채 누른다 — 끝으로 가는 것은 받은 페이지가 아니라 「최신 메시지로」와 같은 이동이다
+    // 위로 올려 본 채 누른다 — 끝으로 가는 것은 받은 페이지가 아니라 「최신 메시지로 이동」와 같은 이동이다
     await scrollTo(1000);
     expect(fromEnd()).toBeGreaterThan(0);
     await userEvent.click(banner() as HTMLElement);
@@ -2003,7 +2003,7 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
       const o = open(timelineOf(range(51, 100), true), 11);
       return { ...o, atEnd: () => o.fromEnd() === 0 };
     })();
-    await screen.findByRole("button", { name: /안 읽은 메시지가 더 있어요/ });
+    await screen.findByRole("button", { name: /읽지 않은 메시지로 이동/ });
     await waitFor(() => expect(atEnd()).toBe(true));
   });
 
@@ -2018,7 +2018,7 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
         const messages = first === undefined ? [] : range(first, first);
         return new Response(JSON.stringify({ messages, hasMore: false }), { status: 200 });
       });
-    const banner = () => screen.queryByRole("button", { name: /안 읽은 메시지가 더 있어요/ });
+    const banner = () => screen.queryByRole("button", { name: /읽지 않은 메시지로 이동/ });
 
     it("① 경계가 맞으면(답 = 받은 맨 앞 루트) 배너 없이 구분선에서 열고 읽음을 보내지 않는다", async () => {
       // 12~50 은 답글뿐(세션 페이지에 없다) — 받은 맨 앞 51 이 바로 첫 안 읽은 루트다
@@ -2039,7 +2039,7 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
     it("② 답이 받은 맨 앞보다 앞이면(그 사이 루트가 있다) 지금처럼 끝에서 열고 배너", async () => {
       answer(14);
       const { sender, fromEnd } = open(timelineOf(range(51, 100), true), 11);
-      await screen.findByRole("button", { name: /안 읽은 메시지가 더 있어요/ });
+      await screen.findByRole("button", { name: /읽지 않은 메시지로 이동/ });
       await waitFor(() => expect(fromEnd()).toBe(0));
       expect(separator()).toBeNull();
       await waitFor(() => expect(sender.request).toHaveBeenCalledWith(CH, 100));
@@ -2048,7 +2048,7 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
     it("② 답이 없으면(뒤에 루트가 없다) 끝에서 열고 배너", async () => {
       answer(undefined);
       const { fromEnd } = open(timelineOf(range(51, 100), true), 11);
-      await screen.findByRole("button", { name: /안 읽은 메시지가 더 있어요/ });
+      await screen.findByRole("button", { name: /읽지 않은 메시지로 이동/ });
       await waitFor(() => expect(fromEnd()).toBe(0));
       expect(separator()).toBeNull();
     });
@@ -2057,7 +2057,7 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
       const error = vi.spyOn(toast, "error");
       answer("fail");
       const { fromEnd, sender } = open(timelineOf(range(51, 100), true), 11);
-      await screen.findByRole("button", { name: /안 읽은 메시지가 더 있어요/ });
+      await screen.findByRole("button", { name: /읽지 않은 메시지로 이동/ });
       await waitFor(() => expect(fromEnd()).toBe(0));
       await waitFor(() => expect(sender.request).toHaveBeenCalledWith(CH, 100));
       expect(error).not.toHaveBeenCalled();
@@ -2122,7 +2122,7 @@ describe("MessageList 첫 안 읽은 곳에서 열기", () => {
       return body ? new Response(JSON.stringify(body), { status: 200 }) : new Response("{}", { status: 500 });
     });
     const { sender } = open(timelineOf(range(51, 100), true), 11);
-    const button = await screen.findByRole("button", { name: /안 읽은 메시지가 더 있어요/ });
+    const button = await screen.findByRole("button", { name: /읽지 않은 메시지로 이동/ });
     sender.request.mockClear();
     await userEvent.click(button);
     await screen.findByRole("separator", { name: "새 메시지" });
@@ -2616,7 +2616,7 @@ describe("MessageList 응답 안의 활동", () => {
     expect(eventCalls()).toBe(1);
   });
 
-  it("빈 응답이면 「활동 기록이 없습니다.」", async () => {
+  it("빈 응답이면 「활동 기록이 없습니다」", async () => {
     fetchMock.mockImplementation(async (url) =>
       String(url).includes(`/runs/${RUN}/events`)
         ? Response.json({ events: [] })
@@ -2624,7 +2624,7 @@ describe("MessageList 응답 안의 활동", () => {
     );
     setup(timelineOf([answer()]));
     await userEvent.click(await screen.findByRole("button", { name: /^활동/ }));
-    expect(await screen.findByText("활동 기록이 없습니다.")).toBeInTheDocument();
+    expect(await screen.findByText("활동 기록이 없습니다")).toBeInTheDocument();
   });
 
   it("실패면 그 자리에 「활동을 불러오지 못했습니다」+「다시 시도」, 전역 토스트 없음", async () => {
@@ -2908,7 +2908,7 @@ describe("MessageList 「답 도착」 칩", () => {
     await waitFor(() => expect(atEnd()).toBe(true));
     expect(screen.queryByRole("group", { name: /답$/ })).toBeNull();
     act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, answer(61, FIN, RB, "fin 둘째 답"))));
-    const chip = await screen.findByRole("button", { name: "@fin 답 도착 — 보기" });
+    const chip = await screen.findByRole("button", { name: "@fin 새 답변 보기" });
     // 묶음이 위에 있으면 위 화살표
     expect(chip.querySelector(".lucide-arrow-up")).not.toBeNull();
     // 바닥 따라가기·「새 메시지」 칩은 없다 — 묶음 안 글은 루트 자리에 있다
@@ -2945,7 +2945,7 @@ describe("MessageList 「답 도착」 칩", () => {
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(screen.queryByRole("button", { name: /답 도착/ })).toBeNull();
     act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, old(161, FIN, RB))));
-    expect(await screen.findByRole("button", { name: "@fin 답 도착 — 보기" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "@fin 새 답변 보기" })).toBeInTheDocument();
   });
 
   it("떨어진 창을 아래로 이어 받는 동안 옛 답에 칩이 없다 — 다 붙은 뒤 실시간 답에는 뜬다", async () => {
@@ -2988,7 +2988,7 @@ describe("MessageList 「답 도착」 칩", () => {
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(screen.queryByRole("button", { name: /답 도착/ })).toBeNull();
     act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, old(161, FIN, RB))));
-    expect(await screen.findByRole("button", { name: "@fin 답 도착 — 보기" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "@fin 새 답변 보기" })).toBeInTheDocument();
   });
 
   it("묶음이 화면 아래에 있으면 칩 화살표가 아래", async () => {
@@ -3015,7 +3015,7 @@ describe("MessageList 「답 도착」 칩", () => {
       await new Promise((r) => setTimeout(r, 10));
     });
     act(() => updateTimeline(qc, CH, CH, (t) => upsert(t, a(63, FIN, RB))));
-    const chip = await screen.findByRole("button", { name: "@fin 답 도착 — 보기" });
+    const chip = await screen.findByRole("button", { name: "@fin 새 답변 보기" });
     expect(chip.querySelector(".lucide-arrow-down")).not.toBeNull();
     expect(chip.querySelector(".lucide-arrow-up")).toBeNull();
   });

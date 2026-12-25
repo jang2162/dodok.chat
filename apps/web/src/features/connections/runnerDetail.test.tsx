@@ -171,7 +171,7 @@ describe("연결의 주인(2단계)", () => {
       "설치 안내",
       "러너 토큰",
     ]);
-    expect(runner).toHaveTextContent("주인 나");
+    expect(runner).toHaveTextContent("소유자 나");
   });
 
   it("member opening another's runner sees no install steps or token — 그 요청도 없다", async () => {
@@ -183,7 +183,7 @@ describe("연결의 주인(2단계)", () => {
     renderConnection(MEMBER, undefined, runnerDetailPath(tokenId(1)));
     const runner = await detail();
     expect(within(runner).getByRole("heading", { level: 1, name: "맥북" })).toBeInTheDocument();
-    expect(runner).toHaveTextContent("주인 mia");
+    expect(runner).toHaveTextContent("소유자 mia");
     expect(within(runner).queryByRole("region", { name: "설치 안내" })).toBeNull();
     expect(within(runner).queryByRole("button", { name: /더 보기/ })).toBeNull();
     expect(within(runner).queryByRole("region", { name: "러너 토큰" })).toBeNull();
@@ -391,10 +391,10 @@ describe("원격 업데이트(원격 업데이트 스펙 U8·U9)", () => {
     });
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
     const box = await group();
-    expect(box).toHaveTextContent("판 0.8.0 · 최신 0.9.0");
+    expect(box).toHaveTextContent("버전 0.8.0 · 최신 0.9.0");
     await userEvent.click((await headButton())!);
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("러너를 0.9.0 로 업데이트할까요?");
+    expect(dialog).toHaveTextContent("러너를 0.9.0 버전으로 업데이트할까요?");
     await userEvent.click(within(dialog).getByRole("button", { name: "업데이트" }));
     expect(await within(box).findByText("업데이트 중…")).toBeInTheDocument();
     expect(server.count("POST", `/api/v1/runners/${tokenId(1)}/update`)).toBe(1);
@@ -402,10 +402,10 @@ describe("원격 업데이트(원격 업데이트 스펙 U8·U9)", () => {
   });
 
   it.each([
-    [3, "백그라운드 작업 3개가 꺼집니다"],
+    [3, "백그라운드 작업 3개가 종료됩니다."],
     [0, undefined],
   ])(
-    "백그라운드 작업 %i 개 — 확인에 「백그라운드 작업 N개가 꺼집니다」, 없으면 그 문장이 없다(백그라운드 작업 스펙 5.6)",
+    "백그라운드 작업 %i 개 — 확인에 「백그라운드 작업 N개가 종료됩니다.」, 없으면 그 문장이 없다(백그라운드 작업 스펙 5.6)",
     async (backgroundTasks, line) => {
       stubRunner({ backgroundTasks });
       renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
@@ -422,28 +422,28 @@ describe("원격 업데이트(원격 업데이트 스펙 U8·U9)", () => {
     stubRunner({ latestVersion: null });
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
     const box = await group();
-    expect(box).toHaveTextContent("판 0.8.0 · 최신 알 수 없음");
-    expect(box).toHaveTextContent("최신 판을 알 수 없습니다");
+    expect(box).toHaveTextContent("버전 0.8.0 · 최신 알 수 없음");
+    expect(box).toHaveTextContent("최신 버전을 확인할 수 없습니다");
     expect(await headButton()).toBeNull();
   });
 
   it("끈 머신은 안내만, 옛 판은 명령 한 줄, 이미 최신이면 단추가 없다", async () => {
     stubRunner({ remoteUpdate: "off" });
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
-    expect(await group()).toHaveTextContent("이 머신에서 원격 업데이트를 껐습니다");
+    expect(await group()).toHaveTextContent("원격 업데이트가 꺼져 있습니다");
     expect(await headButton()).toBeNull();
     cleanup();
     vi.unstubAllGlobals();
     stubRunner({ remoteUpdate: "unsupported" });
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
     const box = await group();
-    expect(box).toHaveTextContent("이 러너 판은 원격 업데이트를 지원하지 않습니다");
+    expect(box).toHaveTextContent("이 러너 버전은 원격 업데이트를 지원하지 않습니다");
     expect(box).toHaveTextContent("npm i -g @dodok/runner@latest");
     cleanup();
     vi.unstubAllGlobals();
     stubRunner({ runnerVersion: "0.9.0" });
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
-    expect(await group()).toHaveTextContent("판 0.9.0 · 최신 0.9.0");
+    expect(await group()).toHaveTextContent("버전 0.9.0 · 최신 0.9.0");
     expect(await headButton()).toBeNull();
   });
 
@@ -467,7 +467,7 @@ describe("원격 업데이트(원격 업데이트 스펙 U8·U9)", () => {
     expect(await within(dialog).findByText("런이 끝난 뒤 다시 시도하세요")).toBeInTheDocument();
   });
 
-  it("실패면 사유 한 줄, 상한이 지났으면 「응답이 없습니다 — 그 머신에서 확인하세요」", async () => {
+  it("실패면 사유 한 줄, 상한이 지났으면 「응답이 없습니다. 러너 머신에서 확인하세요.」", async () => {
     stubRunner({ update: { state: "failed", message: "npm 설치에 실패했습니다(E404)", at: PAST } });
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
     expect(await within(await group()).findByRole("alert")).toHaveTextContent(
@@ -478,7 +478,7 @@ describe("원격 업데이트(원격 업데이트 스펙 U8·U9)", () => {
     stubRunner({ update: { state: "updating", targetVersion: "0.9.0", startedAt: PAST, deadline: PAST } });
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
     expect(await within(await group()).findByRole("alert")).toHaveTextContent(
-      "응답이 없습니다 — 그 머신에서 확인하세요",
+      "응답이 없습니다. 러너 머신에서 확인하세요.",
     );
   });
 });
@@ -584,11 +584,11 @@ describe("다시 시작(러너 다시 시작 스펙 4.4)", () => {
     );
   });
 
-  it("옛 러너(능력 없음)는 꺼진 단추와 「러너를 업데이트하면 쓸 수 있어요」", async () => {
+  it("옛 러너(능력 없음)는 꺼진 단추와 「러너를 업데이트하면 사용할 수 있습니다」", async () => {
     const server = stubRunner({ restart: "unsupported" });
     renderConnection(OWNER, undefined, runnerDetailPath(tokenId(1)));
     expect(await restartButton()).toBeDisabled();
-    expect(await detail()).toHaveTextContent("러너를 업데이트하면 쓸 수 있어요");
+    expect(await detail()).toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
     expect(server.count("POST", `/api/v1/runners/${tokenId(1)}/restart`)).toBe(0);
   });
 
@@ -603,7 +603,7 @@ describe("다시 시작(러너 다시 시작 스펙 4.4)", () => {
 });
 
 describe("업데이트 대기(러너 봇 2부 스펙 T16)", () => {
-  it("대기가 있으면 「업데이트 대기 — 런이 끝나면 올립니다」와 「취소」 — 누르면 DELETE /runners/:id/update-queue", async () => {
+  it("대기가 있으면 「실행이 끝나면 업데이트합니다」와 「취소」 — 누르면 DELETE /runners/:id/update-queue", async () => {
     let queued = true;
     const calls: string[] = [];
     const routes = stubRunners({ runners: [runnerOf(1, { label: "맥북" })] });
@@ -632,7 +632,7 @@ describe("업데이트 대기(러너 봇 2부 스펙 T16)", () => {
     renderRunnersPage("admin", undefined, runnerPath());
     const runner = await detail();
     const box = await within(runner).findByTestId("update-queued");
-    expect(box).toHaveTextContent("업데이트 대기 — 런이 끝나면 올립니다");
+    expect(box).toHaveTextContent("실행이 끝나면 업데이트합니다");
     await userEvent.click(within(box).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(calls).toEqual([`DELETE /api/v1/runners/${runnerId(1)}/update-queue`]));
     await waitFor(() => expect(within(runner).queryByTestId("update-queued")).toBeNull());

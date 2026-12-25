@@ -6,7 +6,6 @@ import { useCanManage } from "@/api/queries";
 import { gatewaySuffix } from "@/features/agents/gatewaySuffix";
 import { DmAgentAvatar } from "@/features/dms/DmSection";
 import { useOpenProfile } from "@/features/profile/openProfile";
-import { josa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 
 import { IconTooltip } from "@/ui/icon-tooltip";
@@ -108,19 +107,19 @@ export function AgentMemberRow({
           color="neutral"
           buttonStyle="plain"
           ref={removeRef}
-          aria-label={`${handle} 제거`}
+          aria-label={`${handle} 내보내기`}
           onClick={() => setRemoving(true)}
         >
-          제거
+          내보내기
         </Button>
       </div>
 
       <ConfirmDialog
         open={switching !== undefined}
         onOpenChange={(open) => !open && setSwitching(undefined)}
-        title="자동 응답 바꾸기"
-        description={`${turnedOff.join(", ")} 의 자동 응답을 끄고 ${handle} ${josa(handle, "을", "를")} 켭니다`}
-        confirmLabel="바꾸기"
+        title="자동 응답 에이전트를 변경할까요?"
+        description={`${turnedOff.join(", ")}의 자동 응답은 꺼지고 ${handle}의 자동 응답이 켜집니다.`}
+        confirmLabel="변경"
         returnFocus={autoRef}
         onConfirm={() => {
           // 대화상자가 열린 사이 멤버가 바뀌었을 수 있다 — 지금 멤버로 다시 세운 계획을 보낸다
@@ -131,10 +130,10 @@ export function AgentMemberRow({
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title="에이전트 제거"
-        description={`${handle} ${josa(handle, "을", "를")} 이 채널에서 뺍니다. 채널 프롬프트 오버라이드와 자동 응답 설정도 사라집니다`}
-        confirmLabel="제거"
-        pendingLabel="제거하는 중…"
+        title={`${handle} 에이전트를 내보낼까요?`}
+        description={`${handle}의 채널 프롬프트와 자동 응답 설정도 삭제됩니다.`}
+        confirmLabel="내보내기"
+        pendingLabel="내보내는 중…"
         pending={remove.isPending}
         destructive
         returnFocus={removeRef}
@@ -187,7 +186,7 @@ function OverrideEditor({
               member.promptOverride === undefined && "text-ui-muted",
             )}
           >
-            {member.promptOverride ?? "채널 프롬프트 오버라이드 없음"}
+            {member.promptOverride ?? "에이전트별 프롬프트 없음"}
           </p>
           {!readOnly && (
             <Button
@@ -234,9 +233,9 @@ function OverrideEditor({
   const describedBy = [`${id}-count`, error && `${id}-error`].filter(Boolean).join(" ");
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
-      <p className="text-sm font-medium">채널 프롬프트 오버라이드</p>
+      <p className="text-sm font-medium">에이전트별 프롬프트</p>
       <Textarea
-        aria-label={`${handle} 채널 프롬프트 오버라이드`}
+        aria-label={`${handle} 에이전트별 프롬프트`}
         aria-describedby={describedBy}
         aria-invalid={error !== undefined || undefined}
         value={draft}

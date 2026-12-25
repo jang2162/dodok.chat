@@ -60,7 +60,7 @@ export function copyMessageLink(
   return copyWithToast(url, {
     id: "message-link-copy",
     copied: LINK_COPIED,
-    failed: "링크를 복사하지 못했습니다 — 아래 주소를 복사하세요",
+    failed: "링크를 복사하지 못했습니다. 아래 주소를 복사하세요.",
     fallback: <SelectedField label="메시지 링크" value={url} />,
   });
 }

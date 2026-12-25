@@ -384,7 +384,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
      * 워크스페이스 방으로 온다 — 구독하지 않은 채널도. 보관하면 사이드바에서 빠지고 열린 화면은 상세 캐시로 읽기 전용이 된다(`applyChannel`)
      */
     "channel.updated": ({ channel }) => {
-      // DM(「이 DM 의 지시」)은 상세만 바꾸고 DM 목록을 다시 받는다 — 채널 목록·보관 목록에 넣지 않는다. DM 에는 보관이 없다
+      // DM(「이 DM의 지시」)은 상세만 바꾸고 DM 목록을 다시 받는다 — 채널 목록·보관 목록에 넣지 않는다. DM 에는 보관이 없다
       if (isDmChannel(channel)) {
         qc.setQueryData<Channel>(qk.channel(channel.id), channel);
         void invalidateDms(qc);
@@ -402,7 +402,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       if (needsResync(channel)) void loadUnread();
     },
     /**
-     * 누가 채널을 목록에서 지웠다(워크스페이스 방 — 비활성 항목 숨김 스펙 4.3). 사이드바·「보관한 채널」 목록·상세 캐시에서 뺀다. 서버가
+     * 누가 채널을 목록에서 지웠다(워크스페이스 방 — 비활성 항목 숨김 스펙 4.3). 사이드바·「보관된 채널」 목록·상세 캐시에서 뺀다. 서버가
      * 그 채널 룸에서 이미 내보냈으니 구독은 화면이 닫힐 때 정리된다. 지울 수 있는 것은 보관한 일반 채널뿐이라 읽지 않음 현황에는 없다
      */
     "channel.hidden": ({ channelIds }) => forgetChannels(qc, channelIds),
@@ -483,7 +483,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
         const prev = qc.getQueryData<AdapterStatusResponse>(qk.adapter);
         qc.setQueryData<AdapterStatusResponse>(qk.adapter, (prev) => prev && { ...prev, ...status });
         // 에이전트 줄·멘션 후보는 Gateway 이름을 에이전트 목록(`Agent.gateway`)에서 읽는다 — 다른 탭에서 Gateway 를 지우거나
-        // 이름을 바꾸면 그 목록을 다시 받아야 「Gateway 가 삭제됨」·새 이름이 보인다. exact: 찾기 목록도 [agents] 아래라,
+        // 이름을 바꾸면 그 목록을 다시 받아야 「Gateway가 삭제됨」·새 이름이 보인다. exact: 찾기 목록도 [agents] 아래라,
         // 지운 Gateway 의 찾기를 다시 부르면 404 가 난다
         if (prev && gatewayNames(prev.gateways) !== gatewayNames(status.gateways))
           void qc.invalidateQueries({ queryKey: qk.agents, exact: true });
@@ -509,7 +509,7 @@ export function attachHandlers(socket: WireSocket, deps: Deps): () => void {
       void qc.invalidateQueries({ queryKey: qk.runnerProjectsAll });
     },
     /**
-     * 연결 설정 상태(admin 이상에게는 전체, member 에게는 그 사람의 연결만 온다) — 통째로 바꾼다. 토큰 목록의 「지금 접속 중」·마지막 사용은 목록 응답에 있어
+     * 연결 설정 상태(admin 이상에게는 전체, member 에게는 그 사람의 연결만 온다) — 통째로 바꾼다. 토큰 목록의 「사용 중」·마지막 사용은 목록 응답에 있어
      * 다시 받게 낡은 것으로 둔다(보고 있는 화면만 곧바로 다시 부른다)
      */
     "setup.status": ({ status }) => {

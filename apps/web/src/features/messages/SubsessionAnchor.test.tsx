@@ -98,7 +98,7 @@ describe("SubsessionAnchor", () => {
     expect(screen.queryByText("다른 앵커의 일")).toBeNull();
     // 본문(앵커 글 원문)은 카드가 대신한다 — 상태 줄은 그대로
     expect(screen.queryByText(/- web-agent · oxc 지침 검토/)).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("모으는 중 1/3");
+    expect(screen.getByRole("status")).toHaveTextContent("결과 1/3");
   });
 
   it("기본 제목(`@핸들 · 브리프`)이면 줄에 핸들을 한 번만 — 제목의 핸들 머리를 뺀다", async () => {
@@ -122,11 +122,11 @@ describe("SubsessionAnchor", () => {
     expect(items[1]).toHaveTextContent(/@api-agent.*API 조사/);
     // 링크 이름은 제목 그대로
     const link = within(items[0] as HTMLElement).getByRole("link");
-    expect(link).toHaveAccessibleName("「@web-agent · 맡은 몫을 살펴보고」 서브세션으로 가기");
+    expect(link).toHaveAccessibleName("‘@web-agent · 맡은 몫을 살펴보고’ 서브세션으로 이동");
     fireEvent.pointerMove(document.body);
     await userEvent.hover(link);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "「@web-agent · 맡은 몫을 살펴보고」 서브세션으로 가기",
+      "‘@web-agent · 맡은 몫을 살펴보고’ 서브세션으로 이동",
     );
   });
 

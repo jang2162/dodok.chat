@@ -25,13 +25,13 @@ describe("DM 허용", () => {
     const server = stubServer({ agents: [agent] });
     renderPage(undefined, "admin", agentPath(agent));
     const card = await screen.findByRole("region", { name: "DM 허용" });
-    const group = within(card).getByRole("radiogroup", { name: "DM 을 열 수 있는 사람" });
+    const group = within(card).getByRole("radiogroup", { name: "DM을 보낼 수 있는 사람" });
     expect(
       within(group)
         .getAllByRole("radio")
         .map((b) => b.textContent),
-    ).toEqual(["끔", "admin 이상", "모두"]);
-    expect(within(group).getByRole("radio", { name: "admin 이상" })).toHaveAttribute("aria-checked", "true");
+    ).toEqual(["끔", "관리자 이상", "모두"]);
+    expect(within(group).getByRole("radio", { name: "관리자 이상" })).toHaveAttribute("aria-checked", "true");
     expect(within(group).getByRole("radio", { name: "모두" })).toHaveAttribute("aria-checked", "false");
     // 「모두」 아래 설명 줄은 걷었다(2026-11-10 문구 걷기)
     expect(within(group).getByRole("radio", { name: "모두" })).not.toHaveAttribute("aria-describedby");
@@ -47,14 +47,14 @@ describe("DM 허용", () => {
     const agent = dev();
     stubServer({ agents: [agent], patch: () => apiErr(409, "AGENT_ARCHIVED", "agent archived") });
     renderPage(undefined, "admin", agentPath(agent));
-    const group = await screen.findByRole("radiogroup", { name: "DM 을 열 수 있는 사람" });
+    const group = await screen.findByRole("radiogroup", { name: "DM을 보낼 수 있는 사람" });
     await userEvent.click(within(group).getByRole("radio", { name: "끔" }));
     expect(await screen.findByText("삭제된 에이전트입니다")).toBeInTheDocument();
   });
 
   it("member 는 값만 본다 — 선택지가 없다", async () => {
-    expect(await open([dev()], 0, "member")).toHaveTextContent("DM 허용: admin 이상");
-    expect(screen.queryByRole("radiogroup", { name: "DM 을 열 수 있는 사람" })).toBeNull();
+    expect(await open([dev()], 0, "member")).toHaveTextContent("DM 허용: 관리자 이상");
+    expect(screen.queryByRole("radiogroup", { name: "DM을 보낼 수 있는 사람" })).toBeNull();
   });
 });
 

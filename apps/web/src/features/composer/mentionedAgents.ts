@@ -2,7 +2,7 @@ import type { JSONContent } from "@tiptap/core";
 
 /**
  * 초안이 부르는 에이전트 id — `mention` 노드의 `attrs.id` 가 `a:<id>` 인 것(목록·인용 안 중첩 포함). 사람(`u:`)과 손으로 친
- * `@글자` 는 뺀다. 작성기 알약의 「이 글에서 부름」 강조가 쓴다(작성기 도구 줄 스펙 T6)
+ * `@글자` 는 뺀다. 작성기 알약의 「이 메시지에서 멘션」 강조가 쓴다(작성기 도구 줄 스펙 T6)
  */
 export function mentionedAgentIds(doc: JSONContent): ReadonlySet<string> {
   const ids = new Set<string>();

@@ -112,7 +112,7 @@ function InteractionLog({ components, interactions, focusId, onFocused }: LogPro
               tabIndex={-1}
               className="rounded-xs break-words focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
             >
-              {handle ? `@${handle}` : UNKNOWN_USER} — {s.itemLabel}
+              {handle ? `@${handle}` : UNKNOWN_USER} · {s.itemLabel}
               {s.valueText ? `: ${s.valueText}` : ""}
             </li>
           );

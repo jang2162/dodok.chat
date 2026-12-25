@@ -8,8 +8,8 @@ import { authErrorText } from "./fields";
 
 /** 무효 링크 안내 — 서버는 까닭(쓰임·만료·폐기·없음)을 가르지 않고 모두 404 다(팀 스펙 3.1) */
 export const INVALID_TEXT: Record<InviteKind, string> = {
-  invite: "초대가 만료됐거나 이미 쓰였습니다 — 초대한 사람에게 새 링크를 받으세요",
-  reset: "링크가 만료됐거나 이미 쓰였습니다 — 관리자에게 새 링크를 받으세요",
+  invite: "만료되었거나 이미 사용한 초대입니다. 초대한 사람에게 새 링크를 요청하세요.",
+  reset: "만료되었거나 이미 사용한 링크입니다. 관리자에게 새 링크를 요청하세요.",
 };
 
 /**
@@ -41,7 +41,7 @@ export function InviteInvalid({ kind }: { kind: InviteKind }) {
   return (
     <AuthScreen>
       <div className="flex w-full max-w-sm flex-col gap-4">
-        <h1 className="text-xl font-semibold">링크를 쓸 수 없습니다</h1>
+        <h1 className="text-xl font-semibold">사용할 수 없는 링크입니다</h1>
         <p className="text-sm text-ui-muted">{INVALID_TEXT[kind]}</p>
         <LinkButton color="neutral" to="/login">
           로그인 화면으로

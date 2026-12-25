@@ -45,46 +45,50 @@ describe("에이전트 줄 — Gateway(멀티 Gateway 스펙 「웹」 절)", ()
     expect(within(await agentDetail()).getByText("main", { selector: "code" })).toBeInTheDocument();
   });
 
-  // 「Gateway 옮기기」는 admin 이상(연결 탭 통합 스펙 5.2 — owner 만이던 것을 넓혔다). member 는 두 Gateway 가 다 자기 것일 때만인데,
+  // 「다른 Gateway로 이동」는 admin 이상(연결 탭 통합 스펙 5.2 — owner 만이던 것을 넓혔다). member 는 두 Gateway 가 다 자기 것일 때만인데,
   // 연결이 빈 에이전트는 원래 Gateway 가 없어 admin 이상만
   it.each(["owner", "admin"])(
-    "연결이 빈 OpenClaw 에이전트 — %s 에게는 「다른 Gateway 로 옮기세요」와 「Gateway 옮기기」",
-    async (role) => {
-      const orphan = makeAgent({ providerAgentId: "main", handle: "main", name: "Main", gateway: null });
-      stubServer({ agents: [orphan] });
-      renderPage(undefined, role, agentPath(orphan));
-      expect(await screen.findByText("Gateway 가 삭제됨 — 다른 Gateway 로 옮기세요")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "@main Gateway 옮기기" })).toBeInTheDocument();
-    },
-  );
-
-  it.each(["member"])(
-    "연결이 빈 OpenClaw 에이전트 — %s 에게는 할 수 없는 조치를 권하지 않고 「Gateway 옮기기」도 없다",
+    "연결이 빈 OpenClaw 에이전트 — %s 에게는 「다른 Gateway 로 옮기세요」와 「다른 Gateway로 이동」",
     async (role) => {
       const orphan = makeAgent({ providerAgentId: "main", handle: "main", name: "Main", gateway: null });
       stubServer({ agents: [orphan] });
       renderPage(undefined, role, agentPath(orphan));
       expect(
-        await screen.findByText("Gateway 가 삭제됨 — admin 이 다른 Gateway 로 옮길 때까지 답하지 못합니다"),
+        await screen.findByText("Gateway가 삭제되었습니다. 다른 Gateway로 이동하세요."),
       ).toBeInTheDocument();
-      expect(within(await agentDetail()).getByText("@main")).toBeInTheDocument();
-      expect(screen.queryByText(/다른 Gateway 로 옮기세요/)).toBeNull();
-      expect(screen.queryByRole("button", { name: "@main Gateway 옮기기" })).toBeNull();
+      expect(screen.getByRole("button", { name: "@main 다른 Gateway로 이동" })).toBeInTheDocument();
     },
   );
 
-  it("owner 는 「Gateway 옮기기」로 다른 Gateway 를 골라 PUT — 줄이 새 Gateway 이름으로 바뀐다", async () => {
+  it.each(["member"])(
+    "연결이 빈 OpenClaw 에이전트 — %s 에게는 할 수 없는 조치를 권하지 않고 「다른 Gateway로 이동」도 없다",
+    async (role) => {
+      const orphan = makeAgent({ providerAgentId: "main", handle: "main", name: "Main", gateway: null });
+      stubServer({ agents: [orphan] });
+      renderPage(undefined, role, agentPath(orphan));
+      expect(
+        await screen.findByText(
+          "Gateway가 삭제되어 답할 수 없습니다. 관리자에게 다른 Gateway로 이동을 요청하세요.",
+        ),
+      ).toBeInTheDocument();
+      expect(within(await agentDetail()).getByText("@main")).toBeInTheDocument();
+      expect(screen.queryByText(/다른 Gateway로 옮기세요/)).toBeNull();
+      expect(screen.queryByRole("button", { name: "@main 다른 Gateway로 이동" })).toBeNull();
+    },
+  );
+
+  it("owner 는 「다른 Gateway로 이동」로 다른 Gateway 를 골라 PUT — 줄이 새 Gateway 이름으로 바뀐다", async () => {
     const orphan = makeAgent({ providerAgentId: "main", handle: "main", name: "Main", gateway: null });
     const server = stubServer({ agents: [orphan], gateways: [TEST_GATEWAY, HOME_GATEWAY] });
     renderPage(undefined, "owner", agentPath(orphan));
-    await userEvent.click(await screen.findByRole("button", { name: "@main Gateway 옮기기" }));
-    const dialog = await screen.findByRole("dialog", { name: "Gateway 옮기기" });
+    await userEvent.click(await screen.findByRole("button", { name: "@main 다른 Gateway로 이동" }));
+    const dialog = await screen.findByRole("dialog", { name: "다른 Gateway로 이동" });
     await userEvent.click(within(dialog).getByRole("radio", { name: "집" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "옮기기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "이동" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(server.bodies("PUT")).toEqual([{ gatewayId: HOME_GATEWAY.id }]);
     expect(await handleLine("@main · 집")).toBeInTheDocument();
-    expect(screen.queryByText(/Gateway 가 삭제됨/)).toBeNull();
+    expect(screen.queryByText(/Gateway가 삭제됨/)).toBeNull();
   });
 
   it("옮길 Gateway 에 같은 id 가 있으면(409) 대화상자 안에 고정 문구 — 서버 문구는 보이지 않는다", async () => {
@@ -94,11 +98,11 @@ describe("에이전트 줄 — Gateway(멀티 Gateway 스펙 「웹」 절)", ()
       move: () => apiErr(409, "CONFLICT", "providerAgentId main 는 그 Gateway 에 이미 등록돼 있다"),
     });
     renderPage(undefined, "owner", agentPath(orphan));
-    await userEvent.click(await screen.findByRole("button", { name: "@main Gateway 옮기기" }));
-    const dialog = await screen.findByRole("dialog", { name: "Gateway 옮기기" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "옮기기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "@main 다른 Gateway로 이동" }));
+    const dialog = await screen.findByRole("dialog", { name: "다른 Gateway로 이동" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "이동" }));
     expect(
-      await within(dialog).findByText("옮길 Gateway 에 같은 id 의 에이전트가 이미 있습니다"),
+      await within(dialog).findByText("이동할 Gateway에 같은 id의 에이전트가 이미 있습니다"),
     ).toBeInTheDocument();
     expect(within(dialog).queryByText(/이미 등록돼 있다/)).toBeNull();
   });
@@ -110,11 +114,11 @@ describe("에이전트 줄 — Gateway(멀티 Gateway 스펙 「웹」 절)", ()
       move: () => apiErr(400, "VALIDATION", "body — gatewayId: gateway not found"),
     });
     renderPage(undefined, "owner", agentPath(orphan));
-    await userEvent.click(await screen.findByRole("button", { name: "@main Gateway 옮기기" }));
-    const dialog = await screen.findByRole("dialog", { name: "Gateway 옮기기" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "옮기기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "@main 다른 Gateway로 이동" }));
+    const dialog = await screen.findByRole("dialog", { name: "다른 Gateway로 이동" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "이동" }));
     expect(
-      await within(dialog).findByText("그 Gateway 를 찾지 못했습니다 — 다시 고르세요"),
+      await within(dialog).findByText("Gateway를 찾지 못했습니다. 다시 선택하세요."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/gateway not found/)).toBeNull();
   });
@@ -123,8 +127,8 @@ describe("에이전트 줄 — Gateway(멀티 Gateway 스펙 「웹」 절)", ()
     const office = mainOffice();
     stubServer({ agents: [office], gateways: [TEST_GATEWAY, HOME_GATEWAY] });
     renderPage(undefined, "owner", agentPath(office));
-    await userEvent.click(await screen.findByRole("button", { name: "@main-office Gateway 옮기기" }));
-    const dialog = await screen.findByRole("dialog", { name: "Gateway 옮기기" });
+    await userEvent.click(await screen.findByRole("button", { name: "@main-office 다른 Gateway로 이동" }));
+    const dialog = await screen.findByRole("dialog", { name: "다른 Gateway로 이동" });
     expect(dialog).not.toHaveAttribute("aria-describedby");
   });
 
@@ -132,8 +136,8 @@ describe("에이전트 줄 — Gateway(멀티 Gateway 스펙 「웹」 절)", ()
     const office = mainOffice();
     stubServer({ agents: [office], gateways: [TEST_GATEWAY, HOME_GATEWAY] });
     renderPage(undefined, "owner", agentPath(office));
-    await userEvent.click(await screen.findByRole("button", { name: "@main-office Gateway 옮기기" }));
-    const dialog = await screen.findByRole("dialog", { name: "Gateway 옮기기" });
+    await userEvent.click(await screen.findByRole("button", { name: "@main-office 다른 Gateway로 이동" }));
+    const dialog = await screen.findByRole("dialog", { name: "다른 Gateway로 이동" });
     expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
     expect(within(dialog).getByRole("radio", { name: "집" })).toBeChecked();
   });
@@ -182,7 +186,7 @@ describe("에이전트 가져오기 — 그 Gateway 상세에 고정", () => {
     await userEvent.click(await within(dialog).findByRole("checkbox", { name: "Main" }));
     const handle = within(dialog).getByRole("textbox", { name: "Main 핸들" });
     expect(handle).toHaveValue("main");
-    expect(handle).toHaveAccessibleDescription("이미 쓰이는 핸들입니다 — 다른 핸들을 입력하세요");
+    expect(handle).toHaveAccessibleDescription("이미 사용 중인 핸들입니다. 다른 핸들을 입력하세요.");
     expect(within(dialog).getByRole("button", { name: "1개 등록" })).toBeDisabled();
 
     await userEvent.clear(handle);
@@ -215,7 +219,7 @@ describe("에이전트 가져오기 — 그 Gateway 상세에 고정", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "1개 등록" }));
     const handle = within(dialog).getByRole("textbox", { name: "ops 핸들" });
     await waitFor(() =>
-      expect(handle).toHaveAccessibleDescription("이미 쓰이는 핸들입니다 — 다른 핸들을 입력하세요"),
+      expect(handle).toHaveAccessibleDescription("이미 사용 중인 핸들입니다. 다른 핸들을 입력하세요."),
     );
     expect(within(dialog).queryByText(/이미 쓰이고 있다/)).toBeNull();
   });
@@ -226,7 +230,7 @@ describe("에이전트 가져오기 — 그 Gateway 상세에 고정", () => {
       const server = stubServer({ gateways: [] });
       renderPage(undefined, role);
       const nav = await screen.findByRole("navigation", { name: "연결 목록" });
-      expect(await within(nav).findByText("아직 연결이 없습니다.")).toBeInTheDocument();
+      expect(await within(nav).findByText("연결이 없습니다")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "에이전트 가져오기" })).toBeNull();
       // 연결 추가는 멤버 누구나(연결 탭 통합 스펙 5.2)
       expect(screen.getByRole("link", { name: "연결 추가" })).toBeInTheDocument();
@@ -258,17 +262,19 @@ describe("에이전트 가져오기 — 그 Gateway 상세에 고정", () => {
 });
 
 describe("OpenClaw 에이전트 상세의 카드(연결 재설계 스펙 목표 3)", () => {
-  it("「실행」 카드가 없고, 「프로필」 카드에 「메모 — 에이전트에게 전달되지 않음」, 「관리」에 Gateway 옮기기·삭제", async () => {
+  it("「실행」 카드가 없고, 「프로필」 카드에 「메모(에이전트에게 전달되지 않음)」, 「관리」에 Gateway 옮기기·삭제", async () => {
     const office = mainOffice();
     stubServer({ agents: [office], gateways: [TEST_GATEWAY, HOME_GATEWAY] });
     renderPage(undefined, "owner", agentPath(office));
     const detail = await agentDetail();
     expect(within(detail).queryByRole("region", { name: "실행" })).toBeNull();
     const profile = within(detail).getByRole("region", { name: "프로필" });
-    expect(profile).toHaveTextContent("메모 — 에이전트에게 전달되지 않음");
+    expect(profile).toHaveTextContent("메모(에이전트에게 전달되지 않음)");
     expect(within(detail).getByRole("banner")).toHaveTextContent("OpenClaw");
     const manage = within(detail).getByRole("region", { name: "관리" });
-    expect(within(manage).getByRole("button", { name: "@main-office Gateway 옮기기" })).toBeInTheDocument();
+    expect(
+      within(manage).getByRole("button", { name: "@main-office 다른 Gateway로 이동" }),
+    ).toBeInTheDocument();
     expect(within(manage).getByRole("button", { name: "@main-office 삭제" })).toBeInTheDocument();
   });
 });

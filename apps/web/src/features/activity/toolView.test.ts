@@ -108,7 +108,7 @@ describe("toolLabel", () => {
     ["Edit", edit, done, "auth/session.ts 수정 +2 −2"],
     ["Edit", edit, running, "auth/session.ts 수정 중"],
     ["Edit", edit, failed, "auth/session.ts 수정 실패"],
-    ["Edit", { ...edit, replace_all: true }, done, "auth/session.ts 수정 · 모두 바꿈"],
+    ["Edit", { ...edit, replace_all: true }, done, "auth/session.ts 수정 · 모두 변경"],
     ["Edit", { ...edit, replace_all: true }, running, "auth/session.ts 수정 중"],
     ["Edit", { ...edit, replace_all: true }, failed, "auth/session.ts 수정 실패"],
     ["Write", { file_path: PATH, content }, done, "auth/session.ts 쓰기 · 48줄"],
@@ -126,10 +126,10 @@ describe("toolLabel", () => {
     ["Read", { file_path: PATH }, missing, "auth/session.ts 읽기 · 결과 없음"],
     // 명령과 찾기는 상태를 글에 섞지 않는다 — 상태 원이 말한다
     ["Bash", { command: "pnpm test" }, missing, "pnpm test"],
-    ["Grep", { pattern: "TODO" }, missing, '"TODO" 찾기'],
+    ["Grep", { pattern: "TODO" }, missing, '"TODO" 검색'],
     ["Bash", { command: "pnpm test \\\n  --run" }, done, "pnpm test \\ --run"],
-    ["Grep", { pattern: "TODO" }, done, '"TODO" 찾기'],
-    ["Glob", { pattern: "**/*.ts" }, done, '"**/*.ts" 찾기'],
+    ["Grep", { pattern: "TODO" }, done, '"TODO" 검색'],
+    ["Glob", { pattern: "**/*.ts" }, done, '"**/*.ts" 검색'],
   ])("%s %j %j", (name, args, outcome, text) => {
     expect(label(name, args, outcome)).toBe(text);
   });
@@ -150,7 +150,7 @@ describe("toolLabel", () => {
       "auth/session.ts 수정 +1 −1",
     );
     expect(label("Edit", { file_path: PATH, ...same, replace_all: true })).toBe(
-      "auth/session.ts 수정 · 모두 바꿈",
+      "auth/session.ts 수정 · 모두 변경",
     );
   });
 
@@ -167,6 +167,6 @@ describe("toolLabel", () => {
       { old_string: "a", new_string: "b" },
       { old_string: "x", new_string: "y", replace_all: true },
     ];
-    expect(label("MultiEdit", { file_path: PATH, edits })).toBe("auth/session.ts 수정 · 모두 바꿈");
+    expect(label("MultiEdit", { file_path: PATH, edits })).toBe("auth/session.ts 수정 · 모두 변경");
   });
 });

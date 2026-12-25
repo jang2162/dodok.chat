@@ -39,7 +39,7 @@ import {
 // 사라지지 않게)
 
 /**
- * 끌 수 있는 것·놓을 자리. container·sectionId 가 null 이면 묶지 않은 줄들의 자리(사이드바의 기본 절, 세션의 「나머지」). `rising` 은 끄는
+ * 끌 수 있는 것·놓을 자리. container·sectionId 가 null 이면 묶지 않은 줄들의 자리(사이드바의 기본 절, 세션의 「기타」). `rising` 은 끄는
  * 동안에만 생기는 자리
  */
 export type DndData =
@@ -66,22 +66,22 @@ const nameOf = (data: unknown) => (data as DndData | undefined)?.label ?? "";
 /** 스크린 리더 안내(라이브 영역) */
 const announcements: Announcements = {
   onDragStart: ({ active }) =>
-    `${nameOf(active.data.current)} 들기. 화살표로 옮기고 스페이스로 놓습니다. Esc 는 취소`,
+    `${nameOf(active.data.current)} 선택함. 화살표로 이동하고 스페이스로 놓으세요. 취소하려면 Esc를 누르세요.`,
   // 들자마자 제자리 위에 있다는 알림은 하지 않는다 — 「들기」 안내를 덮지 않게
   onDragOver: ({ active, over }) =>
     over?.id === active.id
       ? undefined
       : over
         ? `${nameOf(active.data.current)} → ${nameOf(over.data.current)}`
-        : `${nameOf(active.data.current)} — 놓을 자리 없음`,
+        : `${nameOf(active.data.current)}, 놓을 수 없는 위치`,
   onDragEnd: ({ active, over }) =>
     over
-      ? `${nameOf(active.data.current)} 놓음 — ${nameOf(over.data.current)}`
-      : `${nameOf(active.data.current)} 그대로`,
-  onDragCancel: ({ active }) => `${nameOf(active.data.current)} 끌기 취소`,
+      ? `${nameOf(active.data.current)} 이동함: ${nameOf(over.data.current)}`
+      : `${nameOf(active.data.current)} 변경 없음`,
+  onDragCancel: ({ active }) => `${nameOf(active.data.current)} 이동 취소`,
 };
 const screenReaderInstructions = {
-  draggable: "스페이스로 들고, 화살표로 옮기고, 스페이스로 놓습니다. Esc 는 취소입니다",
+  draggable: "스페이스로 선택하고 화살표로 이동한 뒤 스페이스로 놓으세요. 취소하려면 Esc를 누르세요.",
 };
 
 const REMEASURE = { droppable: { strategy: MeasuringStrategy.Always } };

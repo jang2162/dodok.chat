@@ -28,7 +28,7 @@ export function usePresence(kind: "user" | "agent", id: string): PresenceEntry |
 }
 
 /**
- * 점 하나에 필요한 것 — 남에게는 오프라인인 「오프라인으로 보이기」도 본인 화면에서는 그 이름으로 보인다(스펙 3.2)
+ * 점 하나에 필요한 것 — 남에게는 오프라인인 「오프라인으로 표시」도 본인 화면에서는 그 이름으로 보인다(스펙 3.2)
  */
 export function useDot(
   kind: "user" | "agent",

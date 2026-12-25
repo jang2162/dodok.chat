@@ -35,7 +35,7 @@ const PROMPT_MAX = 20_000;
  * 에이전트 상세(「연결」 탭 — 연결 재설계 스펙 목표 3)가 카드에 나눠 담는 칸들. 머리의 켜기 스위치(`AgentEnabledSwitch`)·「DM 보내기」
  * (`AgentDmLink`), 「실행」 카드의 새 세션 시작값(`RunnerSessionDefaults`)·작업 디렉터리 밖 허용(`OutsideWorkdirSwitch`)·지시
  * (`BasePromptEditor` — OpenClaw 에서는 「프로필」 카드의 메모), 「프로필」 카드의 사진(`AgentAvatarField`), 「DM 허용」 카드(`DmAccessField`),
- * 「런 상한」 카드(`RunTimeoutField`), 「관리」 카드의 삭제(`ArchiveAgentButton`).
+ * 「실행 시간 제한」 카드(`RunTimeoutField`), 「관리」 카드의 삭제(`ArchiveAgentButton`).
  * 토글·저장은 낙관적 갱신 없이 요청 중에만 잠근다(실패는 전역 토스트). `readOnly`(그 연결의 주인도 admin 이상도 아님)면 값만 보인다
  */
 
@@ -99,7 +99,7 @@ export function AgentAvatarField({ agent }: { agent: Agent }) {
 }
 
 /** `dmAccess` 선택지(에이전트 DM 계획 Global Constraints — 글자 그대로) */
-const DM_ACCESS_LABEL: Record<DmAccess, string> = { off: "끔", admins: "admin 이상", everyone: "모두" };
+const DM_ACCESS_LABEL: Record<DmAccess, string> = { off: "끔", admins: "관리자 이상", everyone: "모두" };
 
 /**
  * DM 허용 범위(에이전트 DM 스펙 결정 4) — 누가 이 에이전트와 새 DM 을 여나. 세그먼트(끔 / admin 이상 / 모두), 고르는 즉시 저장한다(채널의
@@ -126,7 +126,7 @@ export function DmAccessField({ agent, readOnly }: { agent: Agent; readOnly: boo
   return (
     <div className="flex flex-col gap-2">
       <SegmentedControl
-        aria-label="DM 을 열 수 있는 사람"
+        aria-label="DM을 보낼 수 있는 사람"
         size="sm"
         className="self-start"
         value={value}
@@ -146,7 +146,7 @@ export function DmAccessField({ agent, readOnly }: { agent: Agent; readOnly: boo
   );
 }
 
-const RUN_TIMEOUT_RANGE_ERROR = `${AGENT_RUN_TIMEOUT_MINUTES_MIN}~${AGENT_RUN_TIMEOUT_MINUTES_MAX} 분 사이의 정수로 넣으세요`;
+const RUN_TIMEOUT_RANGE_ERROR = `${AGENT_RUN_TIMEOUT_MINUTES_MIN}~${AGENT_RUN_TIMEOUT_MINUTES_MAX} 사이의 정수를 입력하세요`;
 
 /**
  * 런 상한(분) — 이 시간이 지나도 끝나지 않은 런을 서버가 닫는다. 기본은 비어 있음(상한 없음 — 몇 시간 도는 런이 있다), 비워 저장하면
@@ -162,7 +162,7 @@ export function RunTimeoutField({ agent, readOnly }: { agent: Agent; readOnly: b
   if (readOnly)
     return (
       <p className="text-sm text-ui-muted">
-        런 상한: <span className="text-ui-fg">{label}</span>
+        실행 시간 제한: <span className="text-ui-fg">{label}</span>
       </p>
     );
 
@@ -186,13 +186,13 @@ export function RunTimeoutField({ agent, readOnly }: { agent: Agent; readOnly: b
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-2">
       <Field
-        label="런 상한(분)"
+        label="실행 시간 제한(분)"
         errorMessage={error}
         isInvalid={error !== undefined}
         description={
           <>
-            비우면 상한 없음 — 끝나지 않는 런은 「중지」로 멈춥니다. 바꾼 값은 다음에 시계를 걸 때(새 런 시작,
-            승인 뒤 재개)부터 적용되고, 승인 뒤에는 그때부터 다시 잽니다
+            비우면 제한 없음. 변경한 값은 다음 실행이나 승인 후 재개할 때부터 적용됩니다. 승인을 받으면 시간을
+            처음부터 다시 셉니다.
           </>
         }
       >
@@ -213,7 +213,7 @@ export function RunTimeoutField({ agent, readOnly }: { agent: Agent; readOnly: b
             size="sm"
             color="neutral"
             type="submit"
-            aria-label={`@${agent.handle} 런 상한 저장`}
+            aria-label={`@${agent.handle} 실행 시간 제한 저장`}
             disabled={save.isPending}
           >
             {save.isPending ? "저장 중…" : "저장"}
@@ -263,8 +263,8 @@ export function ArchiveAgentButton({ agent, onArchived }: { agent: Agent; onArch
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
-        title="에이전트 삭제"
-        description={`${handle} ${josa(agent.handle, "을", "를")} 삭제합니다.`}
+        title={`${handle} 에이전트를 삭제할까요?`}
+        description={`${handle}${josa(agent.handle, "이", "가")} 더 이상 답하지 않습니다. 삭제한 뒤에도 복원할 수 있습니다.`}
         confirmLabel="삭제"
         pendingLabel="삭제하는 중…"
         pending={archive.isPending}
@@ -283,19 +283,19 @@ export function ArchiveAgentButton({ agent, onArchived }: { agent: Agent; onArch
 export function RunnerWarning({ agent }: { agent: Agent }) {
   const runner = agent.runner;
   if (agent.provider !== "runner") return null;
-  if (!runner) return <p className="text-xs font-medium text-ui-danger-text">맡을 러너가 없습니다</p>;
+  if (!runner) return <p className="text-xs font-medium text-ui-danger-text">실행할 러너가 없습니다</p>;
   if (!runner.revoked) return null;
   return (
     <p className="text-xs font-medium text-ui-danger-text">
-      러너 {runner.label} — 토큰이 폐기돼 맡을 러너가 없습니다.{" "}
+      러너 {runner.label}: 토큰이 폐기되어 실행할 러너가 없습니다.{" "}
       <Link
         to="/settings/connection/runner/$runnerId"
         params={{ runnerId: runner.tokenId }}
         className="underline underline-offset-4"
       >
-        그 러너 화면
+        러너 설정
       </Link>
-      에서 프로젝트를 다른 러너로 옮기세요
+      에서 프로젝트를 다른 러너로 이동하세요
     </p>
   );
 }
@@ -306,10 +306,9 @@ export function RunnerWarning({ agent }: { agent: Agent }) {
  */
 export const OUTSIDE_WORKDIR_BLOCKED = "러너 설정이 막고 있습니다";
 /** 앱 설정의 그 프로그램 「작업 디렉터리 밖 접근 허용」이 꺼져 있다 */
-export const OUTSIDE_WORKDIR_APP_OFF =
-  "러너 상세의 실행 설정에서 작업 디렉터리 밖 접근을 켜야 켤 수 있습니다";
+export const OUTSIDE_WORKDIR_APP_OFF = "러너의 실행 설정에서 작업 디렉터리 밖 접근을 먼저 허용하세요";
 /** 앱 설정은 켰는데 머신 천장이 깎았거나(보고 clipped), 앱 설정을 모르는 옛 러너(설정 파일 전체가 천장) */
-export const OUTSIDE_WORKDIR_CEILING = "러너 머신의 보안 천장이 막고 있습니다";
+export const OUTSIDE_WORKDIR_CEILING = "러너 머신의 보안 제한이 막고 있습니다";
 
 function outsideBlockedReason(view: RunnerSettingsView | undefined, program: RunnerProgram): string {
   if (!view) return OUTSIDE_WORKDIR_BLOCKED;
@@ -321,7 +320,7 @@ function outsideBlockedReason(view: RunnerSettingsView | undefined, program: Run
 }
 /** 상한을 알리지 않는 옛 러너 — 켜도 그 러너는 밖을 계속 묻는다(서버가 런을 보내지 않고 닫는다) */
 export const OUTSIDE_WORKDIR_OUTDATED =
-  "러너를 업데이트하세요 — 이 러너 판본은 작업 디렉터리 밖 허용을 모릅니다";
+  "이 러너 버전은 작업 디렉터리 밖 접근을 지원하지 않습니다. 러너를 업데이트하세요.";
 
 /**
  * 「작업 디렉터리 밖 접근 허용」 — 켜면 프로젝트(봇은 봇 폴더) 밖 경로를 밖이라는 이유로 묻거나 막지 않는다. 권한 모드·금지 도구는 그대로.
@@ -335,7 +334,7 @@ export function OutsideWorkdirSwitch({ agent, readOnly }: { agent: Agent; readOn
       <p className="text-sm text-ui-muted">
         작업 디렉터리 밖 접근:{" "}
         <span className="text-ui-fg">
-          {agent.runner?.outsideWorkdir === true ? "허용 — 프로젝트 폴더 밖의 파일에도 닿습니다" : "막음"}
+          {agent.runner?.outsideWorkdir === true ? "허용(프로젝트 폴더 밖의 파일에도 접근)" : "허용 안 함"}
         </span>
       </p>
     );
@@ -402,8 +401,8 @@ function OutsideWorkdirToggle({ agent }: { agent: Agent }) {
         <ReasonHint id={`${id}-reason`} text={reason} />
       ) : (
         <p id={`${id}-hint`} className="text-xs text-ui-muted">
-          켜면 프로젝트 폴더 밖의 파일도 밖이라는 이유로 묻지 않습니다 — 권한 모드·금지 도구는 그대로입니다.
-          그 경로는 답·승인 카드·활동 탭에서 가리지 않아 대화를 보는 사람 모두에게 보입니다
+          프로젝트 폴더 밖의 파일도 따로 묻지 않고 사용합니다. 파일 경로는 이 대화를 보는 모든 사람에게
+          보입니다. 권한 모드와 금지 도구는 그대로 적용됩니다.
         </p>
       )}
       <p id={`${id}-error`} aria-live="polite" className="text-xs text-ui-danger-text empty:hidden">
@@ -417,8 +416,8 @@ function OutsideWorkdirToggle({ agent }: { agent: Agent }) {
 const orDefault = (v: string | null) => v ?? DEFAULT_LABEL;
 
 /**
- * 러너 에이전트의 「새 세션 시작값」(세션 설정 스펙 S10 — 그 연결의 주인·admin 이상, 읽기 전용이면 그리지 않는다): 요약 한 줄과
- * 「시작값 고치기」. 고치면 그 뒤 새 세션부터 — 이미 있는 대화는 그 대화의 설정을 따른다
+ * 러너 에이전트의 「새 세션 기본값」(세션 설정 스펙 S10 — 그 연결의 주인·admin 이상, 읽기 전용이면 그리지 않는다): 요약 한 줄과
+ * 「기본값 편집」. 고치면 그 뒤 새 세션부터 — 이미 있는 대화는 그 대화의 설정을 따른다
  */
 export function RunnerSessionDefaults({
   agent,
@@ -441,7 +440,7 @@ export function RunnerSessionDefaults({
   if (editing)
     return (
       <div className="flex flex-col gap-2 rounded-ui border p-3">
-        <p className="text-sm font-medium">새 세션 시작값</p>
+        <p className="text-sm font-medium">새 세션 기본값</p>
         <SessionDefaultsForm
           agent={agent}
           defaults={defaults}
@@ -462,21 +461,21 @@ export function RunnerSessionDefaults({
   return (
     <div className="flex items-start justify-between gap-3">
       <p className="min-w-0 text-sm break-words text-ui-muted">
-        새 세션 시작값 · 모델 {orDefault(defaults.model)} · 노력{" "}
+        새 세션 기본값 · 모델 {orDefault(defaults.model)} · 추론 강도{" "}
         {defaults.effort === null ? DEFAULT_LABEL : EFFORT_LABEL[defaults.effort]} · 권한{" "}
         {orDefault(defaults.permissionMode)}
       </p>
       <Button
         size="sm"
         color="neutral"
-        aria-label={`${handle} 시작값 고치기`}
+        aria-label={`${handle} 기본값 편집`}
         autoFocus={refocus}
         onClick={() => {
           save.reset();
           setEditing(true);
         }}
       >
-        시작값 고치기
+        기본값 편집
       </Button>
     </div>
   );
@@ -508,7 +507,7 @@ export function BasePromptEditor({ agent, readOnly }: { agent: Agent; readOnly: 
         <div className="flex min-w-0 flex-col gap-0.5">
           {copy.note && (
             <p className="text-xs text-ui-muted">
-              {copy.name} — {copy.note}
+              {copy.name}({copy.note})
             </p>
           )}
           <p

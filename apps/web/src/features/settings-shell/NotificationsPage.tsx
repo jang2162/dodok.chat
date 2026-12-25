@@ -21,9 +21,9 @@ import {
 /** 상태별 안내 한 줄(스펙 6장 표). 꺼짐은 버튼이 곧 안내다 */
 const MESSAGE = {
   unsupported: "이 브라우저는 푸시 알림을 지원하지 않습니다",
-  "install-needed": "홈 화면에 추가하면 알림을 받을 수 있습니다 — 공유 → 홈 화면에 추가",
-  denied: "브라우저 설정에서 알림을 허용해 주세요",
-  off: "멘션·승인 요청·에이전트 대화 한도를 이 기기로 알립니다",
+  "install-needed": "알림을 받으려면 공유 메뉴에서 홈 화면에 추가하세요",
+  denied: "브라우저 설정에서 알림을 허용하세요",
+  off: "멘션, 승인 요청, 에이전트 대화 한도를 이 기기에 알립니다",
   on: "이 기기에서 알림을 받습니다",
 } as const;
 
@@ -44,7 +44,7 @@ function DesktopNotifications() {
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">알림</h1>
       </header>
-      <p className="text-sm text-ui-muted">데스크톱 앱은 앱 알림을 씁니다</p>
+      <p className="text-sm text-ui-muted">데스크톱 앱은 앱 알림을 사용합니다</p>
     </section>
   );
 }

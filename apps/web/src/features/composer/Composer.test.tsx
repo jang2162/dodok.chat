@@ -420,7 +420,7 @@ describe("링크한 메시지 미리보기 카드(메시지 링크 스펙)", () 
       channelName: "dodok-dev",
       conversationTitle: "스레드 UI 개선",
     });
-  const cards = () => screen.queryAllByRole("button", { name: /^링크한 메시지 — / });
+  const cards = () => screen.queryAllByRole("button", { name: /^링크한 메시지, / });
 
   it("링크를 붙여넣으면 작성기 위에 카드, ✕ 는 카드만 닫고 본문 링크는 남는다", async () => {
     fake.onAck("message.send", confirmed);
@@ -565,7 +565,7 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
       const file = new File(["x"], "a.pdf", { type: "application/pdf" });
       fireEvent.change(box().querySelector('input[type="file"]')!, { target: { files: [file] } });
       expect(folded()).toBe(false);
-      await userEvent.click(button("a.pdf 빼기"));
+      await userEvent.click(button("a.pdf 제거"));
       expect(folded()).toBe(true);
     } finally {
       urls.restore();
@@ -829,7 +829,7 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
     expect(folded()).toBe(true);
   });
 
-  it("스레드 — 끈 「채널에도 보내기」에서 「에이전트 부르기」로 가도 펼친 채 — 그 단추도 접으면 사라진다", async () => {
+  it("스레드 — 끈 「채널에도 보내기」에서 「에이전트 멘션」로 가도 펼친 채 — 그 단추도 접으면 사라진다", async () => {
     stubMedia(true);
     const { input } = renderFold({ threadRootId: ROOT });
     const also = () => screen.getByRole("checkbox", { name: "채널에도 보내기" });
@@ -874,7 +874,7 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
     await waitFor(() => expect(folded()).toBe(true));
   });
 
-  it("「에이전트 부르기」를 열어 초점이 목록으로 가도 펼친 채 — 고르는 동안 목록이 사라지지 않는다", async () => {
+  it("「에이전트 멘션」를 열어 초점이 목록으로 가도 펼친 채 — 고르는 동안 목록이 사라지지 않는다", async () => {
     stubMedia(true);
     const { input, editor } = renderFold();
     focus(input);
@@ -883,7 +883,7 @@ describe("좁은 화면의 빈 작성기는 한 줄(대화 화면 다듬기 스�
     await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
     expect(folded()).toBe(false);
     await userEvent.click(within(picker).getByRole("checkbox", { name: /dev/ }));
-    await userEvent.click(within(picker).getByRole("button", { name: "1명 넣기" }));
+    await userEvent.click(within(picker).getByRole("button", { name: "1명 멘션" }));
     await waitFor(() => expect(editor.getText()).toContain("@dev"));
   });
 

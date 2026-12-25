@@ -136,14 +136,14 @@ describe("media", () => {
     expect(container.querySelector(`[src="artifact://chart.png"]`)).toBeNull();
     await user.click(screen.getByRole("button", { name: "월간 도표 크게 보기" }));
     expect(screen.getByRole("dialog", { name: "월간 도표" })).toHaveAccessibleDescription("1 / 2");
-    expect(screen.getByRole("link", { name: "원본 내려받기" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "원본 다운로드" })).toHaveAttribute(
       "href",
       `/api/v1/attachments/${ID1}?download=1`,
     );
     // 이 블록 안의 https 이미지로 넘어간다 — 내려받기 링크는 없다(결정 8)
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("dialog", { name: "고양이" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "원본 내려받기" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "원본 다운로드" })).toBeNull();
   });
 
   it("https 이미지도 크게 보기가 된다 — alt 가 없으면 「이미지」", async () => {
@@ -159,7 +159,7 @@ describe("media", () => {
   it("artifact:// 가 파일 첨부로 풀리면 그 칸은 파일 카드", () => {
     const { container } = show([{ type: "media", items: [{ url: `artifact://${ID2}` }] }], [DATA]);
     expect(container.querySelector("img")).toBeNull();
-    expect(screen.getByRole("link", { name: "data.csv 내려받기" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "data.csv 다운로드" })).toHaveAttribute(
       "href",
       `/api/v1/attachments/${ID2}`,
     );
@@ -196,7 +196,7 @@ describe("media", () => {
       [{ type: "media", items: [{ url: "artifact://data.zip" }] }],
       [{ ...DATA, name: "data.zip", mime: "application/zip" }],
     );
-    expect(screen.getByRole("link", { name: "data.zip 내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "data.zip 다운로드" })).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -283,7 +283,7 @@ describe("file", () => {
     expect(row).toHaveTextContent("3분기 자료");
     expect(within(row).getByText("20 B")).toBeInTheDocument();
     expect(within(row).getByText("텍스트")).toBeInTheDocument();
-    expect(within(row).getByRole("link", { name: "3분기 자료 내려받기" })).toHaveAttribute(
+    expect(within(row).getByRole("link", { name: "3분기 자료 다운로드" })).toHaveAttribute(
       "href",
       `/api/v1/attachments/${ID2}`,
     );
@@ -307,7 +307,7 @@ describe("file", () => {
       [zip],
     );
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByRole("link", { name: "보고서.md 내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "보고서.md 다운로드" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "report.pdf 열기" })).toBeInTheDocument();
   });
 

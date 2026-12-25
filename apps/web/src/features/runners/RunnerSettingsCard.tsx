@@ -23,31 +23,30 @@ import { type RunnerSettingsView, useRunnerSettings } from "./queries";
 import { ConfirmDialog } from "@/features/settings/ConfirmDialog";
 
 /** 계획 Task 6 이 고정한 문구 */
-export const CEILING_NOTE = "이 러너는 머신의 보안 천장 안에서만 바뀝니다";
-export const CLIPPED = "천장으로 제한됨";
-export const UNSUPPORTED = "이 러너 판본은 앱 설정을 받지 않습니다 — 러너를 업데이트하세요";
-export const PATH_UNCHECKED = "러너가 꺼져 있어 확인하지 못했습니다 — 저장하면 다시 붙을 때 확인합니다";
-export const APP_MCP_ALL_WARNING =
-  "앱의 러너 주인·admin 을 이 머신에서 코드를 돌려도 되는 사람으로 믿는다는 뜻입니다";
-export const CEILING_ROOT_AS_IS = "천장 루트 그대로";
-export const CONFLICT = "다른 곳에서 설정이 바뀌었습니다 — 다시 불러온 뒤 고쳐 주세요";
+export const CEILING_NOTE = "러너 머신의 보안 제한 안에서만 변경할 수 있습니다";
+export const CLIPPED = "보안 제한으로 조정됨";
+export const UNSUPPORTED = "이 러너 버전은 앱 설정을 받지 않습니다. 러너를 업데이트하세요.";
+export const PATH_UNCHECKED = "러너가 연결되어 있지 않습니다. 저장하면 다시 연결될 때 확인합니다.";
+export const APP_MCP_ALL_WARNING = "이 러너의 소유자와 관리자가 이 머신에서 코드를 실행할 수 있게 됩니다";
+export const CEILING_ROOT_AS_IS = "보안 제한과 같음";
+export const CONFLICT = "다른 곳에서 변경했습니다. 다시 불러온 뒤 수정하세요.";
 
 const ROOT_STATUS: Record<Exclude<RunnerSettingsRootStatus, "ok">, string> = {
-  outside_ceiling: "천장 밖",
+  outside_ceiling: "보안 제한 밖",
   missing: "루트 없음",
   not_directory: "디렉터리 아님",
 };
 
 const PATH_REASON: Record<"missing" | "not_directory" | "outside_ceiling", string> = {
-  missing: "그 경로가 러너 머신에 없습니다",
-  not_directory: "그 경로는 디렉터리가 아닙니다",
-  outside_ceiling: "그 경로는 머신의 보안 천장 밖입니다",
+  missing: "러너 머신에 없는 경로입니다",
+  not_directory: "디렉터리가 아닙니다",
+  outside_ceiling: "보안 제한에서 허용하지 않는 경로입니다",
 };
 
 const APP_MCP_LABEL: Record<AppMcpMode, string> = {
-  off: "off — 앱 MCP 를 붙이지 않음",
-  http: "http — 앱 MCP 를 HTTP 로만",
-  all: "all — 명령 실행 MCP 까지",
+  off: "off: 사용 안 함",
+  http: "http: HTTP 서버만",
+  all: "all: 명령 실행 서버 포함",
 };
 
 /** 승인 카드 없이 도는 권한 상한 — 이것으로 올리는 저장은 확인을 거친다 */
@@ -86,18 +85,18 @@ export function wideningLines(
   const savedRootIds = new Set(saved.roots.map((r) => r.id));
   for (const root of draft.roots)
     if (!savedRootIds.has(root.id))
-      lines.push(`루트 추가 ${rootPlace(root, ceiling)} — 에이전트가 이 폴더에서 돌 수 있습니다`);
+      lines.push(`루트 ${rootPlace(root, ceiling)}: 에이전트가 이 폴더에서 실행될 수 있습니다`);
   for (const program of RunnerProgram.options) {
     const next = draft.programs[program];
     if (!next?.enabled) continue;
     const before = saved.programs[program]?.enabled ? saved.programs[program] : undefined;
     const name = PROGRAM_META[program].name;
     if (WIDE_MODES.includes(next.maxPermissionMode) && before?.maxPermissionMode !== next.maxPermissionMode)
-      lines.push(`${name} 권한 상한 ${next.maxPermissionMode} — 승인 카드 없이 도구를 씁니다`);
+      lines.push(`${name} 최대 권한 ${next.maxPermissionMode}: 승인 없이 도구를 사용합니다`);
     if (next.allowOutsideWorkdir && !before?.allowOutsideWorkdir)
-      lines.push(`${name} 작업 디렉터리 밖 접근 허용 — 프로젝트 폴더 밖 파일에 닿을 수 있습니다`);
+      lines.push(`${name} 작업 디렉터리 밖 접근 허용: 프로젝트 폴더 밖의 파일에도 접근합니다`);
   }
-  if (draft.appMcp === "all" && saved.appMcp !== "all") lines.push(`앱 MCP all — ${APP_MCP_ALL_WARNING}`);
+  if (draft.appMcp === "all" && saved.appMcp !== "all") lines.push(`앱 MCP all: ${APP_MCP_ALL_WARNING}`);
   return lines;
 }
 
@@ -110,7 +109,7 @@ const parseTools = (text: string) =>
 
 /**
  * 러너 상세의 「실행 설정」 카드(러너 설정 앱 스펙 「동작」, 계획 Task 6) — 서버가 정본인 러너 설정을 고친다. 실효값 판정은 러너가 하고
- * (report), 천장으로 깎인 칸은 「천장으로 제한됨」. 고친 것은 초안에 모았다가 「저장」으로 한 번에 보낸다 — 넓히는 저장은 확인
+ * (report), 천장으로 깎인 칸은 「보안 제한으로 조정됨」. 고친 것은 초안에 모았다가 「저장」으로 한 번에 보낸다 — 넓히는 저장은 확인
  * 대화상자를 거친다. 옛 러너(supported false)·편집 권한 없는 사람은 읽기 전용
  */
 export function RunnerSettingsCard({ runnerId, editable }: { runnerId: string; editable: boolean }) {
@@ -219,7 +218,7 @@ function SettingsBody({
           <section className="flex flex-col gap-2">
             <h3 className="font-medium">루트</h3>
             {draft.roots.length === 0 ? (
-              <p className="text-ui-muted">루트가 없습니다.</p>
+              <p className="text-ui-muted">루트가 없습니다</p>
             ) : (
               <ul
                 aria-label="루트"
@@ -243,12 +242,12 @@ function SettingsBody({
                           size="sm"
                           color="neutral"
                           buttonStyle="plain"
-                          aria-label={`${root.label} 빼기`}
+                          aria-label={`${root.label} 제거`}
                           onClick={() =>
                             setDraft((d) => ({ ...d, roots: d.roots.filter((r) => r.id !== root.id) }))
                           }
                         >
-                          빼기
+                          제거
                         </Button>
                       )}
                     </li>
@@ -332,7 +331,7 @@ function SettingsBody({
               disabled={save.isPending}
               onClick={() => reset(base)}
             >
-              되돌리기
+              변경 사항 버리기
             </Button>
           )}
         </div>
@@ -341,9 +340,9 @@ function SettingsBody({
       <ConfirmDialog
         open={confirmLines !== null}
         onOpenChange={(open) => !open && setConfirmLines(null)}
-        title="설정을 넓힐까요?"
-        description="저장하면 이 러너에서 아래가 열립니다."
-        confirmLabel="넓혀서 저장"
+        title="권한을 확대할까요?"
+        description="이 러너에 다음 권한이 추가됩니다."
+        confirmLabel="저장"
         pendingLabel="저장하는 중…"
         pending={save.isPending}
         destructive
@@ -363,7 +362,7 @@ function SettingsBody({
 function CeilingSummary({ ceiling }: { ceiling: RunnerCeilingView }) {
   const items: string[] = [];
   if (ceiling.roots)
-    items.push(`루트 ${ceiling.roots.length === 0 ? "금지" : ceiling.roots.map((r) => r.label).join(" · ")}`);
+    items.push(`루트 ${ceiling.roots.length === 0 ? "금지" : ceiling.roots.map((r) => r.label).join(", ")}`);
   if (ceiling.maxConcurrentRuns !== undefined) items.push(`동시 실행 수 ${ceiling.maxConcurrentRuns}`);
   if (ceiling.browse !== undefined) items.push(`둘러보기 ${ceiling.browse ? "켜짐" : "꺼짐"}`);
   if (ceiling.appMcp !== undefined) items.push(`앱 MCP ${ceiling.appMcp}`);
@@ -375,18 +374,18 @@ function CeilingSummary({ ceiling }: { ceiling: RunnerCeilingView }) {
         items.push(`${name} 금지`);
         continue;
       }
-      if (p.maxPermissionMode) items.push(`${name} 권한 상한 ${p.maxPermissionMode}`);
+      if (p.maxPermissionMode) items.push(`${name} 최대 권한 ${p.maxPermissionMode}`);
       if (p.disallowedTools?.length) items.push(`${name} 금지 도구 ${p.disallowedTools.join(", ")}`);
       if (p.allowedToolsCeiling)
-        items.push(`${name} 허용 도구 상한 ${p.allowedToolsCeiling.join(", ") || "없음"}`);
+        items.push(`${name} 허용 도구 ${p.allowedToolsCeiling.join(", ") || "없음"}`);
       if (p.allowOutsideWorkdir !== undefined)
-        items.push(`${name} 작업 디렉터리 밖 접근 ${p.allowOutsideWorkdir ? "허용" : "막음"}`);
+        items.push(`${name} 작업 디렉터리 밖 접근 ${p.allowOutsideWorkdir ? "허용" : "허용 안 함"}`);
     }
   }
   return (
     <div className="flex flex-col gap-1 rounded-ui border bg-ui-sunken/40 px-3 py-2">
       <p>{CEILING_NOTE}</p>
-      <ul aria-label="머신 천장" className="flex flex-col text-xs text-ui-muted">
+      <ul aria-label="머신 보안 제한" className="flex flex-col text-xs text-ui-muted">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
@@ -470,7 +469,7 @@ function AddRoot({
     <div className="flex flex-col gap-2 rounded-ui border border-dashed p-3">
       <div className="flex flex-wrap items-end gap-2">
         {ceilingRoots && (
-          <Field label="천장 루트">
+          <Field label="허용된 루트">
             <NativeSelect value={ceilingRootId} onChange={(e) => setCeilingRootId(e.target.value)}>
               {ceilingRoots.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -483,7 +482,7 @@ function AddRoot({
         <Field label={ceilingRoots ? "상대 경로" : "루트 경로"} className="min-w-40 flex-1">
           <TextInput
             value={path}
-            placeholder={ceilingRoots ? "비우면 천장 루트 그대로" : "~/src 또는 /srv/app"}
+            placeholder={ceilingRoots ? "비우면 루트 전체" : "~/src 또는 /srv/app"}
             onChange={(e) => setPath(e.target.value)}
           />
         </Field>
@@ -501,7 +500,7 @@ function AddRoot({
           disabled={check.isPending || (!ceilingRoots && path.trim() === "")}
           onClick={add}
         >
-          {check.isPending ? "확인하는 중…" : "루트 더하기"}
+          {check.isPending ? "확인하는 중…" : "루트 추가"}
         </Button>
       </div>
       {note && (
@@ -607,7 +606,7 @@ function ProgramFields({
       />
       {on && value && (
         <>
-          <SettingField label={`${name} 권한 상한`} clipped={clipped.has(key("maxPermissionMode"))}>
+          <SettingField label={`${name} 최대 권한`} clipped={clipped.has(key("maxPermissionMode"))}>
             <NativeSelect
               value={value.maxPermissionMode}
               onChange={(e) => onChange({ maxPermissionMode: e.target.value as RunnerPermissionMode })}
@@ -622,7 +621,7 @@ function ProgramFields({
           <SettingField label={`${name} 금지 도구`} clipped={clipped.has(key("disallowedTools"))}>
             <TextInput
               value={disallowed}
-              placeholder="쉼표로 가름 — 예: Bash, WebFetch"
+              placeholder="쉼표로 구분. 예: Bash, WebFetch"
               onChange={(e) => {
                 setDisallowed(e.target.value);
                 onChange({ disallowedTools: parseTools(e.target.value) });
@@ -637,15 +636,15 @@ function ProgramFields({
                 onChange({ allowedToolsCeiling: checked === true ? parseTools(allowed) : null })
               }
             >
-              {name} 허용 도구 상한 두기
+              {name} 허용 도구 제한
             </Checkbox>
             <ClippedMark on={clipped.has(key("allowedToolsCeiling"))} />
           </div>
           {value.allowedToolsCeiling !== null && (
-            <SettingField label={`${name} 허용 도구 상한`} clipped={false}>
+            <SettingField label={`${name} 허용 도구`} clipped={false}>
               <TextInput
                 value={allowed}
-                placeholder="쉼표로 가름 — 비우면 도구를 쓰지 않음"
+                placeholder="쉼표로 구분. 비우면 도구를 사용하지 않음"
                 onChange={(e) => {
                   setAllowed(e.target.value);
                   onChange({ allowedToolsCeiling: parseTools(e.target.value) });

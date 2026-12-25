@@ -12,7 +12,7 @@ export type ViewerImage = {
   name: string;
   /** 원본 내려받기(`?download=1`) — 자기 서버 첨부만. https 이미지는 없다 */
   downloadHref?: string;
-  /** 있으면 「메시지로 가기」 단추 — 파일함 격자만 준다(메시지 본문의 격자는 이미 그 메시지 곁이다) */
+  /** 있으면 「메시지로 이동」 단추 — 파일함 격자만 준다(메시지 본문의 격자는 이미 그 메시지 곁이다) */
   onGoToMessage?: () => void;
 };
 
@@ -82,7 +82,7 @@ export function ImageViewer({ images, index, onIndexChange, onClose, trigger, on
           {image.downloadHref && (
             <Button size="sm" color="neutral" buttonStyle="plain" href={image.downloadHref}>
               <DownloadIcon aria-hidden />
-              원본 내려받기
+              원본 다운로드
             </Button>
           )}
           {image.onGoToMessage && (
@@ -97,7 +97,7 @@ export function ImageViewer({ images, index, onIndexChange, onClose, trigger, on
               }}
             >
               <MessageSquareIcon aria-hidden />
-              메시지로 가기
+              메시지로 이동
             </Button>
           )}
           <IconButton label="닫기" size="sm" icon={<XIcon aria-hidden />} onClick={onClose} />

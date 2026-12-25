@@ -18,17 +18,17 @@ import {
 import { useId, useState } from "react";
 
 // 봇의 「도구」(러너 봇 2부 스펙 T1·T3·T4·T7·T15) — `.mcp.json` 붙여넣기(통째로든 mcpServers 값만이든), 서버마다 「쓸 수 있음 / 이 러너가
-// 막음 — 사유」(러너 hello 의 appMcp 천장 + shared appMcpVerdict — 러너가 런 때 하는 판정과 같다), 서버마다 「묻지 않음」, 내장 도구
+// 막음 — 사유」(러너 hello 의 appMcp 천장 + shared appMcpVerdict — 러너가 런 때 하는 판정과 같다), 서버마다 「자동 승인」, 내장 도구
 // 「이 러너 설정 제어」. 헤더·env 값은 서버가 ••••로 돌려준다 — 그 자리를 그대로 두면 저장 때 원래 값이 남는다
 
 export type BotTools = Required<Pick<RunnerBotDefinition, "mcpServers" | "mcpAutoAllow" | "builtinTools">>;
 export const EMPTY_BOT_TOOLS: BotTools = { mcpServers: {}, mcpAutoAllow: {}, builtinTools: [] };
 
-export const BOT_TOOLS_SECRET_HINT = `헤더·env 값은 ${MCP_SECRET_MASK} 로 보입니다 — 그대로 두면 원래 값이 남습니다`;
+export const BOT_TOOLS_SECRET_HINT = `헤더와 env 값은 ${MCP_SECRET_MASK}로 표시됩니다. 그대로 두면 기존 값이 유지됩니다.`;
 export const RUNNER_CONTROL_LABEL = "이 러너 설정 제어";
 export const RUNNER_CONTROL_HINT =
-  "이 봇이 대화로 이 러너의 프로젝트·에이전트·세션 시작값·업데이트를 다룹니다(바꾸기는 시킨 사람의 확인 카드). 러너 머신의 config.json 은 바꾸지 못합니다";
-export const MCP_JSON_INVALID = "JSON 을 읽을 수 없습니다";
+  "이 봇이 대화에서 이 러너의 프로젝트, 에이전트, 세션 기본값, 업데이트를 관리합니다. 변경할 때는 요청한 사람이 확인해야 합니다. 러너 머신의 config.json은 변경할 수 없습니다.";
+export const MCP_JSON_INVALID = "JSON을 읽을 수 없습니다";
 
 /** 봇 정의에서 도구 세 칸을 꺼낸다 — 없는 것은 빈 값 */
 export function botToolsOf(def: RunnerBotDefinition | undefined): BotTools {
@@ -66,9 +66,9 @@ type AutoMode = McpAutoAllow["mode"];
 const toolsFilled = (autoAllow: McpAutoAllowMap) =>
   Object.values(autoAllow).every((a) => a.mode !== "tools" || a.tools.length > 0);
 const AUTO_LABEL: Record<AutoMode, string> = {
-  none: "묻기(기본)",
-  all: "전부 묻지 않음",
-  tools: "이 도구만 묻지 않음",
+  none: "승인 후 사용(기본)",
+  all: "모두 자동 승인",
+  tools: "선택한 도구만 자동 승인",
 };
 
 export function BotToolsFields({
@@ -152,7 +152,7 @@ export function BotToolsFields({
         isDisabled={disabled}
         errorMessage={problem}
         isInvalid={problem !== undefined}
-        description={<>.mcp.json 을 통째로 붙여 넣어도 됩니다. {BOT_TOOLS_SECRET_HINT}</>}
+        description={<>.mcp.json 전체를 붙여넣어도 됩니다. {BOT_TOOLS_SECRET_HINT}</>}
       >
         <Textarea
           value={text}
@@ -186,21 +186,21 @@ export function BotToolsFields({
                     data-testid={`mcp-verdict-${name}`}
                   >
                     {verdict === undefined
-                      ? "러너가 붙으면 판정합니다"
+                      ? "러너가 연결되면 확인합니다"
                       : !verdict.ok
-                        ? `이 러너가 막음 — ${appMcpBlockText(verdict.reason, verdict.detail)}`
+                        ? `차단됨: ${appMcpBlockText(verdict.reason, verdict.detail)}`
                         : verdict.outsideCeiling.length > 0
-                          ? `쓸 수 있음 · 이 러너가 막음 — ${appMcpCeilingText(verdict.outsideCeiling)}`
-                          : "쓸 수 있음"}
+                          ? `사용 가능. 일부 차단됨: ${appMcpCeilingText(verdict.outsideCeiling)}`
+                          : "사용 가능"}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span aria-hidden className="text-xs">
-                    묻지 않음
+                    자동 승인
                   </span>
                   <NativeSelect
                     size="sm"
-                    aria-label="묻지 않음"
+                    aria-label="자동 승인"
                     disabled={disabled}
                     value={mode}
                     onChange={(e) => setAuto(name, e.target.value as AutoMode)}
@@ -213,7 +213,7 @@ export function BotToolsFields({
                   </NativeSelect>
                   {mode === "tools" && (
                     <TextInput
-                      aria-label={`${name} 묻지 않을 도구(쉼표로)`}
+                      aria-label={`${name} 자동 승인할 도구(쉼표로 구분)`}
                       className="min-w-0 flex-1"
                       value={toolText[name] ?? ""}
                       placeholder="search_issues, get_issue"

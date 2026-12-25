@@ -50,11 +50,11 @@ export function moveToGroup(l: SessionLayout, id: string, groupId: string, index
 export const removeFromGroup = (l: SessionLayout, id: string): SessionLayout =>
   withGroups(l, moveItem(l.groups, id, null));
 
-/** 고정도 그룹도 뺀다 — 「나머지」로 */
+/** 고정도 그룹도 뺀다 — 「기타」로 */
 export const toRest = (l: SessionLayout, id: string): SessionLayout =>
   unpinSession(removeFromGroup(l, id), id);
 
-/** 세션을 놓은 자리가 어디인가 — `PINNED`·그룹 id, 「나머지」면 null */
+/** 세션을 놓은 자리가 어디인가 — `PINNED`·그룹 id, 「기타」면 null */
 export const dropTarget = (over: DndData): string | null =>
   over.kind === "item" ? over.container : over.kind === "zone" ? over.sectionId : over.id;
 
@@ -92,7 +92,7 @@ export function dropSession(
 
 /**
  * 화면에 그릴 묶음(G3) — 고정, 그룹, 나머지(최근 활동순). 열린 세션은 어딘가에 꼭 있다: 배치와 함께 받은 세션(`known`)은 아직 받지
- * 않은 쪽의 것이라도, 배치에서 빠졌어도 「나머지」에 둔다. 닫힌 세션은 그리지 않고 배치에만 남는다(G6). 같은 세션이 양쪽에 있으면 목록의
+ * 않은 쪽의 것이라도, 배치에서 빠졌어도 「기타」에 둔다. 닫힌 세션은 그리지 않고 배치에만 남는다(G6). 같은 세션이 양쪽에 있으면 목록의
  * 값을 쓴다
  */
 export function arrangeSessions({

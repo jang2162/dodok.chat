@@ -210,7 +210,7 @@ describe("채널 설정 패널", () => {
     const panel = await screen.findByTestId("page-channel-panel");
     await within(panel).findByRole("list", { name: "채널 에이전트" });
     await userEvent.click(within(panel).getByRole("button", { name: "@dev 채널 프롬프트 편집" }));
-    expect(within(panel).getByRole("textbox", { name: "@dev 채널 프롬프트 오버라이드" })).toBeInTheDocument();
+    expect(within(panel).getByRole("textbox", { name: "@dev 에이전트별 프롬프트" })).toBeInTheDocument();
     expect(within(panel).getByRole("checkbox", { name: "@dev → @fin" })).toBeInTheDocument();
     expect(unnamed(panel)).toEqual(NONE);
   });
@@ -224,12 +224,14 @@ describe("채널 설정 패널", () => {
     expect(unnamed(sheet)).toEqual(NONE);
   });
 
-  it("「에이전트 제거」 확인 대화상자에 제목이 있다", async () => {
+  it("「내보내기」 확인 대화상자에 제목이 있다", async () => {
     stubSettingsServer({ members: [memberOf("agent", DEV_AGENT.id)] });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await screen.findByRole("list", { name: "채널 에이전트" });
-    await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    expect(unnamed(await screen.findByRole("alertdialog", { name: "에이전트 제거" }))).toEqual(NONE);
+    await userEvent.click(within(list).getByRole("button", { name: "@dev 내보내기" }));
+    expect(unnamed(await screen.findByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" }))).toEqual(
+      NONE,
+    );
   });
 });
 

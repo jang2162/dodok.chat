@@ -90,7 +90,7 @@ export const SUBAGENT_STATUS_LABEL: Record<SubagentStatus, string> = {
   finished: "완료",
   stopped: "중지됨",
   failed: "실패",
-  unknown: "끝났는지 알 수 없음",
+  unknown: "종료 여부 알 수 없음",
 };
 
 /** 결과가 오지 않은 도구·끝나지 않은 생각을 도는 중으로 그릴까 — 상한에 닿은 뒤의 결과는 오지 않는다 */

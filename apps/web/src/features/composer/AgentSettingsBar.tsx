@@ -26,7 +26,7 @@ import { ContextGauge } from "./ContextGauge";
 import { onAgentSettingsRequest } from "./insertMention";
 
 const SAVE_FAILED = "저장하지 못했습니다";
-const CEILING_REFUSED = "러너 상한 위의 권한 모드입니다";
+const CEILING_REFUSED = "러너의 최대 권한보다 높은 권한 모드입니다";
 
 /** 새 세션 창에서 바꾼 값(에이전트 id → 바꾼 칸) — 첫 글과 함께 간다(S11) */
 export type PendingAgentSettings = Readonly<Record<string, AgentSettingsPatch>>;

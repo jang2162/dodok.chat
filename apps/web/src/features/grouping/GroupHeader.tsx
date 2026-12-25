@@ -96,14 +96,14 @@ export function GroupHeader({
       >
         <AppMenuItem onSelect={() => setRenaming(true)}>이름 바꾸기</AppMenuItem>
         <AppMenuItem isDisabled={index === 0} onSelect={() => onMove(index - 1)}>
-          위로
+          위로 이동
         </AppMenuItem>
         <AppMenuItem isDisabled={index === count - 1} onSelect={() => onMove(index + 1)}>
-          아래로
+          아래로 이동
         </AppMenuItem>
         <MenuSeparator />
         <AppMenuItem color="danger" onSelect={() => onRemove()}>
-          지우기
+          삭제
         </AppMenuItem>
       </AppMenu>
       <GroupNameDialog

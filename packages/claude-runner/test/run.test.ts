@@ -1447,7 +1447,7 @@ describe("에이전트 명령(에이전트 명령 스펙 5.3·C14·C15·C17)", (
       expect(fake.calls[0]!.supportedCommandsCalls).toBe(1);
       expect(fake.calls[0]!.prompt).toBeUndefined();
       expect(errors(emitted)).toEqual([
-        expect.objectContaining({ code: "VALIDATION", message: "이 명령은 dodok 에서 쓸 수 없습니다" }),
+        expect.objectContaining({ code: "VALIDATION", message: "dodok에서 사용할 수 없는 명령입니다" }),
       ]);
       expect(finals(emitted)).toEqual([]);
     }

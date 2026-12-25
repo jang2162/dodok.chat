@@ -7,22 +7,22 @@ import { ProgramBadge } from "./ProgramBadge";
 import { PROGRAM_META, type ProgramRowState, programRows } from "./programMeta";
 
 /** 러너가 띄우는 CLI(hello `programs[].cli`) — 판본 뒤 괄호. 옛 러너는 싣지 않아 붙지 않는다 */
-const CLI_LABEL = { installed: "설치본", bundled: "내장" } as const;
+const CLI_LABEL = { installed: "설치됨", bundled: "내장" } as const;
 
 /** 끊긴 러너의 프로그램 카드 — programs 가 빈 목록으로 온다(「지원 예정」 줄을 만들지 않는다) */
-export const PROGRAMS_DISCONNECTED = "끊김 — 다시 접속하면 프로그램이 보입니다";
+export const PROGRAMS_DISCONNECTED = "러너가 연결되면 프로그램이 표시됩니다";
 
 /** 줄 끝 상태 칩 — 「로그인 확인 안 됨」(auth unknown)은 칩 없이 판 줄에 */
 const ROW_CHIP: Record<Exclude<ProgramRowState, "unknown-auth">, { tone: StateTone; label: string }> = {
-  available: { tone: "success", label: "쓸 수 있음" },
+  available: { tone: "success", label: "사용 가능" },
   login: { tone: "warning", label: "로그인 필요" },
-  "not-installed": { tone: "muted", label: "설치 안 됨" },
+  "not-installed": { tone: "muted", label: "설치되지 않음" },
   unsupported: { tone: "muted", label: "지원 예정" },
 };
 
 /** 쓸 수 없다고 보고된 루트의 덧붙임 — 「실행 설정」 카드의 루트 상태와 같은 말 */
 const ROOT_STATE_NOTE: Partial<Record<RunnerRootState, string>> = {
-  outside_ceiling: "천장 밖",
+  outside_ceiling: "보안 제한 밖",
   missing: "루트 없음",
   not_directory: "디렉터리 아님",
 };
@@ -76,9 +76,9 @@ function summaryOf(status: RunnerProgramStatus): ReactNode {
       {status.version}
       {status.cli && <> ({CLI_LABEL[status.cli]})</>} ·{" "}
       {status.auth === "unknown" ? "로그인 확인 안 됨" : AUTH_LABEL[status.auth]}
-      {status.login && <> ({LOGIN_LABEL[status.login]})</>} · 권한 상한{" "}
+      {status.login && <> ({LOGIN_LABEL[status.login]})</>} · 최대 권한{" "}
       <code className="font-mono text-xs">{status.ceiling.maxPermissionMode}</code>
-      {tools !== null && <> · 허용 도구 상한 {tools.length === 0 ? "없음" : tools.join(", ")}</>}
+      {tools !== null && <> · 허용 도구 {tools.length === 0 ? "없음" : tools.join(", ")}</>}
       {status.ceiling.allowOutsideWorkdir === true && <> · 작업 디렉터리 밖 접근 허용</>}
     </>
   );
@@ -107,26 +107,29 @@ function ProgramRow({
               ? // hello 에 실린 프로그램이면 러너는 그 프로그램을 안다 — 드라이버가 없다는 사유만 아래에 둔다
                 status
                 ? null
-                : "이 러너 판은 아직 모릅니다"
+                : "이 러너 버전에서 지원하지 않습니다"
               : status && state !== "not-installed"
                 ? summaryOf(status)
                 : null}
           </span>
         </p>
-        {status?.reason && <p className="text-xs break-words text-ui-muted">{status.reason}</p>}
+        {status?.reason && status.reason !== chip?.label && (
+          <p className="text-xs break-words text-ui-muted">{status.reason}</p>
+        )}
         {state === "not-installed" && (
           <details className="text-xs">
             <summary className="cursor-pointer text-ui-accent-text underline-offset-4 hover:underline">
               설치 방법
             </summary>
             <p className="mt-1 text-ui-muted">
-              러너 머신에 {name} 을(를) 설치한 뒤 러너를 다시 띄우면 이 줄이 「쓸 수 있음」으로 바뀝니다. 러너
-              설정의 프로그램 목록에서 켜져 있는지도 확인하세요.
+              러너 머신에 {name} 설치 후 러너를 다시 시작하세요. 실행 설정에서 프로그램이 켜져 있는지도
+              확인하세요.
             </p>
           </details>
         )}
       </div>
-      {chip && <StatusChip tone={chip.tone} label={chip.label} />}
+      {state === "available" && <span className="sr-only">사용 가능</span>}
+      {chip && state !== "available" && <StatusChip tone={chip.tone} label={chip.label} />}
     </li>
   );
 }

@@ -37,7 +37,7 @@ export function AutomationsPage() {
       {manager ? (
         <AutomationList createButton={createButton} />
       ) : (
-        <p className="text-sm text-ui-muted">권한이 없습니다 — 자동화는 관리자만 볼 수 있습니다.</p>
+        <p className="text-sm text-ui-muted">권한이 없습니다. 관리자만 볼 수 있습니다.</p>
       )}
     </section>
   );
@@ -113,7 +113,7 @@ function AutomationList({ createButton }: { createButton: RefObject<HTMLButtonEl
   return (
     <>
       {automations.data.length === 0 ? (
-        <p className="text-sm text-ui-muted">아직 자동화가 없습니다.</p>
+        <p className="text-sm text-ui-muted">자동화가 없습니다</p>
       ) : (
         <div className="flex flex-col gap-3">
           {timeZone && <p className="text-xs text-ui-muted">시간대 {timeZone}</p>}
@@ -141,8 +141,8 @@ function AutomationList({ createButton }: { createButton: RefObject<HTMLButtonEl
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
-        title="자동화 삭제"
-        description={`「${target?.name ?? ""}」 자동화를 삭제합니다.`}
+        title={`‘${target?.name ?? ""}’ 자동화를 삭제할까요?`}
+        description={"되돌릴 수 없습니다."}
         confirmLabel="삭제"
         pendingLabel="삭제하는 중…"
         pending={remove.isPending}
@@ -199,7 +199,7 @@ function AutomationRow({
         <p>
           {a.lastRunAt
             ? `마지막 실행 ${at(a.lastRunAt)}${a.lastStatus ? ` · ${STATUS_LABEL[a.lastStatus]}` : ""}`
-            : "아직 실행하지 않았습니다"}
+            : "실행 기록 없음"}
         </p>
       </div>
       {a.warnings.length > 0 && (

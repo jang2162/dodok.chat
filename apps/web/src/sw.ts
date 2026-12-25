@@ -42,7 +42,7 @@ self.addEventListener("push", (event) => {
   try {
     data = event.data?.json();
   } catch {
-    data = undefined; // JSON 이 아니면 「dodok — 새 알림」
+    data = undefined; // JSON 이 아니면 「dodok 새 알림」
   }
   const { title, options } = notificationFromPush(data);
   event.waitUntil(

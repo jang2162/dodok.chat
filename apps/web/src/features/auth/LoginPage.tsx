@@ -15,7 +15,7 @@ const route = getRouteApi("/login");
 
 /** 토큰 모양의 401 은 서버 문구(「토큰이 맞지 않는다」) 대신 화면 말투로 */
 function tokenErrorText(error: Error): string {
-  if (error instanceof ApiRequestError && error.status === 401) return "토큰이 맞지 않습니다";
+  if (error instanceof ApiRequestError && error.status === 401) return "토큰이 올바르지 않습니다";
   return authErrorText(error);
 }
 
@@ -24,7 +24,8 @@ function tokenErrorText(error: Error): string {
  * 비활성 멤버(403 MEMBER_DEACTIVATED)는 비밀번호가 맞을 때만 온다 — 틀리면 서버가 위 401 을 그대로 준다
  */
 function emailErrorText(error: Error): string {
-  if (error instanceof ApiRequestError && error.status === 401) return "이메일 또는 비밀번호가 맞지 않습니다";
+  if (error instanceof ApiRequestError && error.status === 401)
+    return "이메일 또는 비밀번호가 올바르지 않습니다";
   if (error instanceof ApiRequestError && error.code === "MEMBER_DEACTIVATED")
     return "비활성화된 계정입니다. 관리자에게 문의하세요.";
   return authErrorText(error);
@@ -52,7 +53,7 @@ function FormError({ error }: { error?: string }) {
 }
 
 /**
- * 로그인(팀 스펙 6장): 이메일·비밀번호가 기본, 아래 접힌 「owner 로컬 토큰으로 로그인」. 두 폼은 뮤테이션을 따로 쥔다 —
+ * 로그인(팀 스펙 6장): 이메일·비밀번호가 기본, 아래 접힌 「소유자 로컬 토큰으로 로그인」. 두 폼은 뮤테이션을 따로 쥔다 —
  * 제출 중 표시·오류가 서로 섞이지 않게
  */
 export function LoginPage() {
@@ -79,7 +80,7 @@ export function LoginPage() {
             aria-hidden
             className={cn("size-4 transition-transform", tokenOpen ? "rotate-0" : "-rotate-90")}
           />
-          owner 로컬 토큰으로 로그인
+          소유자 로컬 토큰으로 로그인
         </button>
         {tokenOpen && <TokenForm />}
       </div>

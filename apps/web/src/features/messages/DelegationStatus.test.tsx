@@ -33,14 +33,14 @@ describe("DelegationStatus", () => {
   it("상태별 문구", () => {
     vi.useFakeTimers({ now: NOW });
     const cases: [MessageDelegation, string][] = [
-      [of(), "모으는 중 3/7 · 42분 남음"],
-      [of({ status: "summarizing" }), "모두 끝남 · @dev 정리 중"],
+      [of(), "결과 3/7 · 42분 남음"],
+      [of({ status: "summarizing" }), "모두 완료 · @dev 정리 중"],
       [of({ status: "summarizing", timedOut: true }), "시간 초과 · @dev 정리 중"],
       [of({ status: "done" }), "정리 완료"],
       [of({ status: "failed" }), "정리 실패"],
-      [of({ status: "stopped" }), "중지됨 — 정리하지 않음"],
-      [of({ status: "no_delegator" }), "정리할 에이전트가 없어 끝남"],
-      [of({ status: "wake_blocked" }), "한도에 막혀 정리하지 못함"],
+      [of({ status: "stopped" }), "중지됨"],
+      [of({ status: "no_delegator" }), "정리할 에이전트 없음"],
+      [of({ status: "wake_blocked" }), "한도 초과로 정리하지 못함"],
     ];
     for (const [delegation, text] of cases) {
       const { unmount } = render(<DelegationStatus delegation={delegation} delegatorHandle="dev" />);
@@ -54,11 +54,11 @@ describe("DelegationStatus", () => {
     render(
       <DelegationStatus delegation={of({ deadline: deadline(2 * MIN + 10_000) })} delegatorHandle="dev" />,
     );
-    expect(line()).toHaveTextContent("모으는 중 3/7 · 2분 남음");
+    expect(line()).toHaveTextContent("결과 3/7 · 2분 남음");
     act(() => vi.advanceTimersByTime(MIN));
     expect(line()).toHaveTextContent("1분 남음");
     act(() => vi.advanceTimersByTime(MIN));
-    expect(line()).toHaveTextContent("모으는 중 3/7 · 곧 마감");
+    expect(line()).toHaveTextContent("결과 3/7 · 곧 마감");
     // 마감이 지나도(서버가 아직 닫지 않음) 음수를 보이지 않는다
     act(() => vi.advanceTimersByTime(5 * MIN));
     expect(line()).toHaveTextContent("곧 마감");
@@ -72,7 +72,7 @@ describe("DelegationStatus", () => {
       delegation: of({ status: "summarizing" }),
     });
     const view = renderWithClient(<MessageItem message={delegated} head />);
-    expect(screen.getByRole("status")).toHaveTextContent("모두 끝남 · @dev 정리 중");
+    expect(screen.getByRole("status")).toHaveTextContent("모두 완료 · @dev 정리 중");
     view.unmount();
     renderWithClient(<MessageItem message={msg(2, { authorType: "agent", authorId: AGENT })} head />);
     expect(screen.queryByRole("status")).toBeNull();
@@ -83,26 +83,26 @@ describe("DelegationStatus", () => {
     const startedAt = new Date(NOW - 12 * MIN - 5_000).toISOString();
     const { deadline: _none, ...open } = of();
     render(<DelegationStatus delegation={open} delegatorHandle="dev" startedAt={startedAt} />);
-    expect(line()).toHaveTextContent("모으는 중 3/7 · 12분째");
+    expect(line()).toHaveTextContent("결과 3/7 · 12분째");
     act(() => vi.advanceTimersByTime(MIN));
-    expect(line()).toHaveTextContent("모으는 중 3/7 · 13분째");
+    expect(line()).toHaveTextContent("결과 3/7 · 13분째");
   });
 
-  it("[서브세션] 사람이 「지금까지로 정리」로 깨웠으면 「모두 끝남」이 아니라 「사람이 정리함」", () => {
+  it("[서브세션] 사람이 「받은 결과로 정리」로 깨웠으면 「모두 완료」이 아니라 「직접 정리함」", () => {
     vi.useFakeTimers({ now: NOW });
     const cases: [MessageDelegation, string][] = [
-      [of({ status: "summarizing", gatheredByPerson: true }), "사람이 정리함 · @dev 정리 중"],
-      [of({ status: "done", gatheredByPerson: true }), "사람이 정리함 · 정리 완료"],
+      [of({ status: "summarizing", gatheredByPerson: true }), "직접 정리함 · @dev 정리 중"],
+      [of({ status: "done", gatheredByPerson: true }), "직접 정리함 · 정리 완료"],
     ];
     for (const [delegation, text] of cases) {
       const { unmount } = render(<DelegationStatus delegation={delegation} delegatorHandle="dev" />);
       expect(line()).toHaveTextContent(text);
-      expect(line()).not.toHaveTextContent("모두 끝남");
+      expect(line()).not.toHaveTextContent("모두 완료");
       unmount();
     }
   });
 
-  it("[서브세션] 「지금까지로 정리」 — 누르면 POST gather-now 한 번, 응답 요약으로 글이 바뀌어 단추가 사라진다", async () => {
+  it("[서브세션] 「받은 결과로 정리」 — 누르면 POST gather-now 한 번, 응답 요약으로 글이 바뀌어 단추가 사라진다", async () => {
     const delegated = msg(1, {
       authorType: "agent",
       authorId: AGENT,
@@ -136,17 +136,17 @@ describe("DelegationStatus", () => {
       return m ? <MessageItem message={m} head /> : null;
     }
     renderWithClient(<FromCache />, qc);
-    const button = screen.getByRole("button", { name: "지금까지로 정리" });
+    const button = screen.getByRole("button", { name: "받은 결과로 정리" });
     await userEvent.click(button);
     // 응답을 기다리는 동안 두 번째 누름은 요청을 보내지 않는다
     await userEvent.click(button);
     release();
-    await waitFor(() => expect(screen.queryByRole("button", { name: "지금까지로 정리" })).toBeNull());
-    expect(screen.getByRole("status")).toHaveTextContent("사람이 정리함 · @dev 정리 중");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "받은 결과로 정리" })).toBeNull());
+    expect(screen.getByRole("status")).toHaveTextContent("직접 정리함 · @dev 정리 중");
     expect(calls).toEqual([{ method: "POST", url: `/api/v1/delegations/${delegated.id}/gather-now` }]);
   });
 
-  it("[서브세션] 「지금까지로 정리」는 모으는 중일 때만, 글을 쓸 수 없는 자리(닫힌 세션)에는 없다", () => {
+  it("[서브세션] 「받은 결과로 정리」는 모으는 중일 때만, 글을 쓸 수 없는 자리(닫힌 세션)에는 없다", () => {
     const view = renderWithClient(
       <MessageItem
         message={msg(1, {
@@ -157,7 +157,7 @@ describe("DelegationStatus", () => {
         head
       />,
     );
-    expect(screen.queryByRole("button", { name: "지금까지로 정리" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "받은 결과로 정리" })).toBeNull();
     view.unmount();
     // 닫힌 세션(서버가 409) — 모으는 중이어도 없다
     const closed = renderWithClient(
@@ -168,11 +168,11 @@ describe("DelegationStatus", () => {
         />
       </ConversationClosedContext.Provider>,
     );
-    expect(screen.getByRole("status")).toHaveTextContent("모으는 중 3/7");
-    expect(screen.queryByRole("button", { name: "지금까지로 정리" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("결과 3/7");
+    expect(screen.queryByRole("button", { name: "받은 결과로 정리" })).toBeNull();
     closed.unmount();
     render(<DelegationStatus delegation={of()} delegatorHandle="dev" />);
     // 단독 상태 줄(쓸 수 있는가를 모르는 자리)은 단추를 그리지 않는다
-    expect(screen.queryByRole("button", { name: "지금까지로 정리" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "받은 결과로 정리" })).toBeNull();
   });
 });

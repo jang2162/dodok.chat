@@ -107,16 +107,16 @@ export function OpenSubsessionDialog({
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (opening.isPending) return;
-    if (picked.length === 0) return setError("맡길 에이전트를 하나 이상 고릅니다");
+    if (picked.length === 0) return setError("맡길 에이전트를 하나 이상 선택하세요");
     if (picked.length > SUBSESSION_TARGETS_MAX)
-      return setError(`한 번에 ${SUBSESSION_TARGETS_MAX}개까지 엽니다`);
+      return setError(`한 번에 ${SUBSESSION_TARGETS_MAX}개까지 열 수 있습니다`);
     const body = [];
     for (const agentId of picked) {
       const t = targets[agentId] ?? { brief: "", title: "" };
-      if (t.brief.trim() === "") return setError("브리프를 씁니다");
+      if (t.brief.trim() === "") return setError("요청 내용을 입력하세요");
       const title = t.title.trim();
       if (title !== "" && !ConversationTitle.safeParse(title).success)
-        return setError("제목은 1~80자로 씁니다");
+        return setError("제목은 1~80자로 입력하세요");
       body.push({ agentId, brief: t.brief, ...(title === "" ? {} : { title }) });
     }
     opening.mutate(
@@ -130,9 +130,8 @@ export function OpenSubsessionDialog({
           const handles = (bs: typeof result.blocked) => bs.map((b) => `@${b.handle}`).join(", ");
           const notOpened = result.blocked.filter((b) => b.conversationId === undefined);
           const stalled = result.blocked.filter((b) => b.conversationId !== undefined);
-          if (notOpened.length > 0) toast.warning(`열지 못한 대상: ${handles(notOpened)}`);
-          if (stalled.length > 0)
-            toast.warning(`열었지만 시작하지 못한 대상(확인 필요): ${handles(stalled)}`);
+          if (notOpened.length > 0) toast.warning(`열지 못한 에이전트: ${handles(notOpened)}`);
+          if (stalled.length > 0) toast.warning(`시작하지 못한 에이전트: ${handles(stalled)}`);
         },
         onError: (err) => setError(formError(err) ?? "서브세션을 열지 못했습니다"),
       },
@@ -146,11 +145,11 @@ export function OpenSubsessionDialog({
       onOpenChange={change}
       title="서브세션 열기"
       returnFocus={returnFocus}
-      description="고른 에이전트마다 서브세션이 하나씩 열립니다. 닫을 때의 결과만 이 세션으로 돌아옵니다."
+      description="에이전트마다 서브세션이 하나씩 열립니다. 이 세션에는 결과만 남습니다."
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         {candidates.length === 0 ? (
-          <p className="text-sm text-ui-muted">이 세션에서 맡길 수 있는 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">이 세션에서 맡길 수 있는 에이전트가 없습니다</p>
         ) : (
           <Field label="맡길 에이전트">
             <CheckboxGroup value={picked} onChange={choose}>
@@ -167,10 +166,14 @@ export function OpenSubsessionDialog({
           const t = targets[agentId] ?? { brief: "", title: "" };
           const handle = byId.get(agentId)?.handle ?? "?";
           return (
-            <section key={agentId} aria-label={`@${handle} 에게 맡길 일`} className="flex flex-col gap-1.5">
+            <section
+              key={agentId}
+              aria-label={`@${handle}에게 요청할 내용`}
+              className="flex flex-col gap-1.5"
+            >
               <h3 className="text-sm font-medium">@{handle}</h3>
               <Textarea
-                aria-label={`@${handle} 브리프`}
+                aria-label={`@${handle} 요청 내용`}
                 value={t.brief}
                 rows={4}
                 maxLength={SUBSESSION_BRIEF_MAX}
@@ -178,7 +181,7 @@ export function OpenSubsessionDialog({
               />
               <TextInput
                 aria-label={`@${handle} 서브세션 제목`}
-                placeholder="제목(비우면 브리프로 짓는다)"
+                placeholder="제목(비우면 자동 생성)"
                 value={t.title}
                 maxLength={80}
                 onChange={(e) => edit(agentId, { title: e.target.value })}

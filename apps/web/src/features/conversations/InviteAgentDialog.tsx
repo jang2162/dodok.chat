@@ -126,7 +126,7 @@ export function InviteAgentDialog({
             불러오는 중…
           </p>
         ) : candidates.length === 0 ? (
-          <p className="text-sm text-ui-muted">초대할 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">초대할 에이전트가 없습니다</p>
         ) : (
           <ul aria-label="초대할 에이전트" className="flex max-h-80 flex-col gap-1 overflow-y-auto">
             {candidates.map((agent) => {

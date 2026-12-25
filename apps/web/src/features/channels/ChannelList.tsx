@@ -42,7 +42,7 @@ export function ChannelList({ onNavigate }: { onNavigate?: () => void }) {
   // 서버 목록은 살아 있는 채널만 준다 — 다른 탭의 보관이 캐시에 늦게 닿는 틈에도 남지 않게 한 번 더 거른다
   const live = channels.data.filter((c) => !isChannelArchived(c));
   if (live.length === 0) {
-    return <p className="px-2 py-1 text-xs text-ui-muted">아직 채널이 없습니다</p>;
+    return <p className="px-2 py-1 text-xs text-ui-muted">채널이 없습니다</p>;
   }
   const sectioned = layout ? sectionedIds(layout) : new Set<string>();
   const shown = live.filter((channel) => !sectioned.has(channel.id));

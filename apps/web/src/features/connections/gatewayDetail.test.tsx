@@ -92,8 +92,8 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     const header = within(gw).getByRole("banner");
     expect(within(header).getByRole("heading", { level: 1, name: "사무실" })).toBeInTheDocument();
     expect(within(header).getByText("연결됨")).toHaveAttribute("data-tone", "success");
-    expect(header).toHaveTextContent("OpenClaw Gateway · 주인 mia · wss://gateway.example.com · 2026.9.5");
-    expect(within(header).getByRole("button", { name: "이름·주소 수정" })).toBeInTheDocument();
+    expect(header).toHaveTextContent("OpenClaw Gateway · 소유자 mia · wss://gateway.example.com · 2026.9.5");
+    expect(within(header).getByRole("button", { name: "편집" })).toBeInTheDocument();
     // 주요(강조색) 버튼은 한 화면에 없다 — 카드 동작은 고스트, 머리 동작은 외곽선
     const menu = await openMenu(gw);
     expect(
@@ -109,7 +109,7 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     const gw = await detail();
     const menu = await openMenu(gw);
     await userEvent.click(within(menu).getByRole("menuitem", { name: "삭제" }));
-    expect(await within(gw).findByRole("group", { name: "「사무실」 Gateway 삭제" })).toBeInTheDocument();
+    expect(await within(gw).findByRole("group", { name: "‘사무실’ Gateway 삭제" })).toBeInTheDocument();
   });
 
   it("확인 줄이 열려 있으면 「⋯」는 메뉴가 닫힌 동안만 그 줄을 aria-controls 로 가리킨다 — 열린 동안은 메뉴", async () => {
@@ -118,7 +118,7 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     const gw = await detail();
     const trigger = within(gw).getByRole("button", { name: "사무실 더 보기" });
     await userEvent.click(within(await openMenu(gw)).getByRole("menuitem", { name: "삭제" }));
-    const confirm = await within(gw).findByRole("group", { name: "「사무실」 Gateway 삭제" });
+    const confirm = await within(gw).findByRole("group", { name: "‘사무실’ Gateway 삭제" });
     expect(confirm.id).not.toBe("");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(trigger).toHaveAttribute("aria-controls", confirm.id);
@@ -147,7 +147,7 @@ describe("머리·메뉴·카드(연결 재설계 스펙 목표 2·3)", () => {
     stubSetupServer({ status: statusOf({ plugin: { bundleSha256: null }, pluginMatches: null }) });
     renderConnection();
     const status = within(await detail()).getByRole("region", { name: "상태" });
-    const band = within(status).getByText(/빌드를 알 수 없습니다/);
+    const band = within(status).getByText(/빌드를 확인할 수 없습니다/);
     expect(band.className).toMatch(/bg-ui-warn-soft/);
     const box = within(status).getByText("다시 설치 방법").closest("details");
     expect(box).not.toHaveAttribute("open");
@@ -164,7 +164,7 @@ describe("연결의 주인·승인(2단계)", () => {
     renderConnection(ADMIN, undefined, gatewayDetailPath(GATEWAY_ID));
     const gw = await detail();
     expect(within(gw).getByRole("heading", { level: 1, name: "사무실" })).toBeInTheDocument();
-    expect(gw).toHaveTextContent("주인 mia");
+    expect(gw).toHaveTextContent("소유자 mia");
     const approval = within(gw).getByRole("group", { name: "승인 대기" });
     // 무엇을 승인하는지 — 주소를 한 줄로
     expect(within(approval).getByText("wss://gateway.example.com")).toBeInTheDocument();
@@ -205,7 +205,7 @@ describe("연결의 주인·승인(2단계)", () => {
     await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBe(1));
     await userEvent.click(within(approval).getByRole("button", { name: "사무실 승인" }));
     expect(await within(approval).findByRole("alert")).toHaveTextContent(
-      "주소가 바뀌었습니다 — 다시 확인하세요",
+      "주소가 변경되었습니다. 다시 확인하세요.",
     );
     await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBe(2));
   });
@@ -228,7 +228,7 @@ describe("연결의 주인·승인(2단계)", () => {
         .map((h) => h.textContent),
     ).toEqual(["상태", "에이전트", "브리지 토큰"]);
     // 자기 Gateway 는 관리한다 — 머리의 수정과 「⋯」 메뉴
-    expect(within(gw).getByRole("button", { name: "이름·주소 수정" })).toBeInTheDocument();
+    expect(within(gw).getByRole("button", { name: "편집" })).toBeInTheDocument();
     expect(within(gw).getByRole("button", { name: "사무실 더 보기" })).toBeInTheDocument();
   });
 
@@ -251,7 +251,7 @@ describe("연결의 주인·승인(2단계)", () => {
     });
     renderConnection(MEMBER, undefined, gatewayDetailPath(TEST_GATEWAY.id));
     const gw = await detail();
-    expect(gw).toHaveTextContent("주인 mia");
+    expect(gw).toHaveTextContent("소유자 mia");
     expect(
       within(gw)
         .getAllByRole("heading", { level: 2 })
@@ -271,7 +271,7 @@ describe("owner 가 아니면", () => {
     const gw = await detail();
     expect(within(gw).getByRole("heading", { level: 1, name: "사무실" })).toBeInTheDocument();
     expect(within(gw).queryByRole("button", { name: "에이전트 가져오기" })).toBeNull();
-    expect(within(gw).getByText("아직 에이전트가 없습니다.")).toBeInTheDocument();
+    expect(within(gw).getByText("에이전트가 없습니다")).toBeInTheDocument();
   });
 
   it("unknown gateway id shows not found", async () => {
@@ -294,7 +294,7 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     const box = await group();
     await userEvent.click(within(box).getByRole("button", { name: "업데이트" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(await within(dialog).findByText(/진행 중인 런 2개가 끊깁니다/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/진행 중인 실행 2개가 끊깁니다/)).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "업데이트" }));
     await waitFor(() => expect(server.count("POST", `/api/v1/gateways/${GATEWAY_ID}/update`)).toBe(1));
     expect(server.count("GET", `/api/v1/gateways/${GATEWAY_ID}/update`)).toBe(1);
@@ -308,13 +308,13 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     vi.unstubAllGlobals();
     stubSetupServer({ status: statusOf({ plugin: { remoteUpdate: "off" }, pluginMatches: false }) });
     renderConnection();
-    expect(await group()).toHaveTextContent("이 Gateway 에서 원격 업데이트를 껐습니다");
+    expect(await group()).toHaveTextContent("원격 업데이트가 꺼져 있습니다");
     expect(within(await group()).queryByRole("button", { name: "업데이트" })).toBeNull();
     cleanup();
     vi.unstubAllGlobals();
     stubSetupServer({ status: statusOf({ plugin: { remoteUpdate: "unsupported" }, pluginMatches: false }) });
     renderConnection();
-    expect(await group()).toHaveTextContent("이 플러그인 판은 원격 업데이트를 지원하지 않습니다");
+    expect(await group()).toHaveTextContent("이 플러그인 버전은 원격 업데이트를 지원하지 않습니다");
   });
 
   it("다시 붙은 플러그인이 실패를 알리면 그 사유, 상한이 지나면 「응답이 없습니다」", async () => {
@@ -344,7 +344,7 @@ describe("플러그인 원격 업데이트(원격 업데이트 스펙 U4·U6·U9
     });
     renderConnection();
     expect(await within(await group()).findByRole("alert")).toHaveTextContent(
-      "응답이 없습니다 — 그 머신에서 확인하세요",
+      "응답이 없습니다. 러너 머신에서 확인하세요.",
     );
   });
 });

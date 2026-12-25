@@ -56,14 +56,14 @@ function DmUnavailable({
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
         {status === 403 ? (
           <>
-            <h1 className="text-lg font-semibold">이 에이전트와 DM 을 열 수 없습니다</h1>
-            <p className="text-sm text-ui-muted">DM 이 허용되지 않았거나 보관·꺼진 에이전트입니다.</p>
+            <h1 className="text-lg font-semibold">이 에이전트와 DM을 열 수 없습니다</h1>
+            <p className="text-sm text-ui-muted">DM이 허용되지 않았거나 보관·꺼진 에이전트입니다.</p>
           </>
         ) : status === 404 || (error instanceof ApiRequestError && error.code === "VALIDATION") ? (
           <h1 className="text-lg font-semibold">에이전트를 찾을 수 없습니다</h1>
         ) : (
           <>
-            <h1 className="text-lg font-semibold">DM 을 열지 못했습니다</h1>
+            <h1 className="text-lg font-semibold">DM을 열지 못했습니다</h1>
             {cause && <p className="text-sm text-ui-muted">{cause}</p>}
             <Button size="sm" color="neutral" disabled={retrying} onClick={onRetry}>
               다시 시도

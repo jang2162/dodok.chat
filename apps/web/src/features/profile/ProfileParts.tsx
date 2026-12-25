@@ -11,5 +11,5 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 }
 
 export function NotFound() {
-  return <p className="p-4 text-sm text-ui-muted">프로필을 찾을 수 없습니다.</p>;
+  return <p className="p-4 text-sm text-ui-muted">프로필을 찾을 수 없습니다</p>;
 }

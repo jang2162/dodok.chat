@@ -1520,7 +1520,7 @@ describe("승인 알림", () => {
     fake.serverEmit("approval.requested", { approval: approval() });
 
     expect(stub.made).toHaveLength(1);
-    expect(stub.made[0]?.title).toBe("승인 필요 — @dev 가 Write 를 실행하려 합니다");
+    expect(stub.made[0]?.title).toBe("승인 필요. @dev가 Write를 실행하려고 합니다");
     expect(stub.made[0]?.options?.body).toBe("일반 채널");
     // jsdom 에는 창을 앞으로 내는 동작이 없다 — 가짜로 둬야 「구현되지 않음」 잡음이 나지 않는다
     vi.spyOn(window, "focus").mockImplementation(() => {});
@@ -1704,7 +1704,7 @@ describe("승인 알림", () => {
     queryClient.setQueryData(qk.channel(CH), channel());
     screenNow.channelId = CH2;
     fake.serverEmit("approval.requested", { approval: approval({ toolName: undefined }) });
-    expect(stub.made[0]?.title).toBe("승인 필요 — 에이전트가 도구를 실행하려 합니다");
+    expect(stub.made[0]?.title).toBe("승인 필요. 에이전트가 도구를 실행하려고 합니다");
     expect(stub.made[0]?.options?.body).toBeUndefined();
   });
 });
@@ -2057,7 +2057,7 @@ describe("캐시 패치", () => {
     });
     expect(agentsStale()).toBe(true);
 
-    // 지움 — 다른 탭의 에이전트 줄이 「Gateway 가 삭제됨」을 보이게
+    // 지움 — 다른 탭의 에이전트 줄이 「Gateway가 삭제됨」을 보이게
     queryClient.setQueryData(qk.agents, []);
     fake.serverEmit("adapter.status", { provider: "openclaw", gateways: [TEST_GATEWAY] });
     expect(agentsStale()).toBe(true);

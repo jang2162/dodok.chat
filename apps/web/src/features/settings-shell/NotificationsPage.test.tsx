@@ -99,7 +99,7 @@ describe("상태 다섯(스펙 6장)", () => {
     await userEvent.click(await within(panel).findByRole("button", { name: "푸시 알림 켜기" }));
 
     expect(await within(panel).findByRole("alert")).toHaveTextContent(
-      "구독을 등록하지 못했습니다 — 서버 내부 오류",
+      "알림을 등록하지 못했습니다. 서버 내부 오류",
     );
     expect(within(panel).getByRole("button", { name: "푸시 알림 켜기" })).toBeEnabled();
     expect(pushStub.current).toBeNull();
@@ -121,7 +121,7 @@ describe("상태 다섯(스펙 6장)", () => {
   it("거절됨 — 브라우저 설정 안내, 켜기 버튼 없음", async () => {
     push = stubPush({ permission: "denied" });
     const panel = renderPanel();
-    expect(await within(panel).findByText("브라우저 설정에서 알림을 허용해 주세요")).toBeInTheDocument();
+    expect(await within(panel).findByText("브라우저 설정에서 알림을 허용하세요")).toBeInTheDocument();
     expect(within(panel).queryByRole("button", { name: "푸시 알림 켜기" })).not.toBeInTheDocument();
   });
 
@@ -134,7 +134,7 @@ describe("상태 다섯(스펙 6장)", () => {
     await waitFor(() =>
       expect(within(panel).queryByRole("button", { name: "푸시 알림 켜기" })).not.toBeInTheDocument(),
     );
-    expect(within(panel).getAllByText("브라우저 설정에서 알림을 허용해 주세요")).toHaveLength(1);
+    expect(within(panel).getAllByText("브라우저 설정에서 알림을 허용하세요")).toHaveLength(1);
     expect(within(panel).queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -175,7 +175,7 @@ describe("상태 다섯(스펙 6장)", () => {
     notification = stubNotification("default");
     const panel = renderPanel();
     expect(
-      await within(panel).findByText("홈 화면에 추가하면 알림을 받을 수 있습니다 — 공유 → 홈 화면에 추가"),
+      await within(panel).findByText("알림을 받으려면 공유 메뉴에서 홈 화면에 추가하세요"),
     ).toBeInTheDocument();
     // iOS 에서는 탭 안 알림 버튼도 내지 않는다 — 설치해야 알림이 된다
     expect(within(panel).queryByRole("button")).toBeNull();

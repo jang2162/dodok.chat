@@ -46,12 +46,12 @@ describe("messageText", () => {
 });
 
 describe("copyMessageText", () => {
-  it("클립보드에 쓰고 「글을 복사했습니다」", async () => {
+  it("클립보드에 쓰고 「텍스트를 복사했습니다」", async () => {
     const write = stubClipboard(async () => {});
     render(<ToastRegion />);
     await copyMessageText("# 원문\n둘째 줄");
     expect(write).toHaveBeenCalledWith("# 원문\n둘째 줄");
-    expect(TEXT_COPIED).toBe("글을 복사했습니다");
+    expect(TEXT_COPIED).toBe("텍스트를 복사했습니다");
     expect(await screen.findByText(TEXT_COPIED)).toBeInTheDocument();
   });
 
@@ -59,20 +59,20 @@ describe("copyMessageText", () => {
     stubClipboard(denied);
     render(<ToastRegion />);
     await copyMessageText("# 원문\n둘째 줄");
-    expect(TEXT_COPY_FAILED).toBe("글을 복사하지 못했습니다 — 아래 글을 복사하세요");
+    expect(TEXT_COPY_FAILED).toBe("텍스트를 복사하지 못했습니다. 아래에서 직접 복사하세요.");
     expect(await screen.findByText(TEXT_COPY_FAILED)).toBeInTheDocument();
-    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "메시지 글" });
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "메시지 텍스트" });
     expect(field).toHaveValue("# 원문\n둘째 줄");
     expect(field).toHaveAttribute("readonly");
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, "# 원문\n둘째 줄".length]);
   });
 });
 
-describe("「더보기」의 「글 복사」", () => {
+describe("「더 보기」의 「텍스트 복사」", () => {
   async function pickCopy(user: ReturnType<typeof userEvent.setup>) {
-    screen.getByRole("button", { name: "더보기" }).focus();
+    screen.getByRole("button", { name: "더 보기" }).focus();
     await user.keyboard("{Enter}");
-    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "글 복사" }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "텍스트 복사" }));
   }
 
   it("화면 글이 아니라 마크다운 원문을 복사한다", async () => {
@@ -83,7 +83,7 @@ describe("「더보기」의 「글 복사」", () => {
     expect(write).toHaveBeenCalledWith("@dev **굵게**");
   });
 
-  it("막혔을 때 메뉴가 닫히며 초점을 「더보기」로 되가져가지 않는다 — 선택된 칸에 남는다", async () => {
+  it("막혔을 때 메뉴가 닫히며 초점을 「더 보기」로 되가져가지 않는다 — 선택된 칸에 남는다", async () => {
     const user = userEvent.setup();
     stubClipboard(denied);
     renderWithClient(
@@ -94,7 +94,7 @@ describe("「더보기」의 「글 복사」", () => {
       authorsClient(),
     );
     await pickCopy(user);
-    const field = await screen.findByRole("textbox", { name: "메시지 글" });
+    const field = await screen.findByRole("textbox", { name: "메시지 텍스트" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     // 메뉴의 초점 되돌리기는 언마운트 뒤 다음 그림에 온다
     await new Promise((r) => setTimeout(r, 100));

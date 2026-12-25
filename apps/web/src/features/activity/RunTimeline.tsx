@@ -36,7 +36,7 @@ const NO_TASKS: readonly BackgroundTask[] = [];
 const NO_EVENTS: readonly RunEvent[] = [];
 
 /** 펼친 런 카드 안 타임라인의 승인 줄 — 답하는 카드는 패널 맨 위에 있다(재설계 스펙 「정한 것」) */
-export const APPROVAL_PENDING_HINT = "승인 대기 — 위 카드에서 답하세요";
+export const APPROVAL_PENDING_HINT = "승인 대기. 위 카드에서 결정하세요.";
 
 /**
  * 펼친 런 카드의 타임라인(설계 5.2·재설계 스펙 목표 7). REST 바탕(`GET /runs/:id/events`)에 실시간 `run.event` 를 합쳐 그린다 —
@@ -76,7 +76,7 @@ export function RunTimeline({
   if (rest.isError && rest.data === undefined) {
     return (
       <Notice onRetry={() => void rest.refetch()} retrying={rest.isFetching}>
-        활동 기록을 불러오지 못했습니다.
+        활동 기록을 불러오지 못했습니다
       </Notice>
     );
   }
@@ -91,7 +91,7 @@ export function RunTimeline({
       className="max-h-96 overflow-y-auto"
     >
       {rows.length === 0 ? (
-        <Notice>{running ? "아직 도구를 쓰지 않았습니다." : "도구 기록이 없습니다."}</Notice>
+        <Notice>{running ? "도구를 사용하지 않았습니다" : "도구 사용 기록이 없습니다"}</Notice>
       ) : (
         <ol
           aria-label="활동 기록"

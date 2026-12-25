@@ -116,12 +116,12 @@ describe("보관한 채널 화면", () => {
     expect(screen.getByRole("button", { name: "보관 해제" })).toBeInTheDocument();
   });
 
-  it("빈 보관 채널의 안내는 「메시지가 없습니다.」 — 멘션을 권하지 않는다", async () => {
+  it("빈 보관 채널의 안내는 「메시지가 없습니다」 — 멘션을 권하지 않는다", async () => {
     const queryClient = createQueryClient(() => {});
     // 타임라인이 있어야 빈 상태 문구가 그려진다 — 구독은 가짜라 받아 오지 않는다
     queryClient.setQueryData<Timeline>(qk.timeline(CH2, CH2), emptyTimeline());
     renderRoute(`/c/${CH2}/s/${CH2}`, queryClient);
-    expect(await screen.findByText("메시지가 없습니다.")).toBeInTheDocument();
+    expect(await screen.findByText("메시지가 없습니다")).toBeInTheDocument();
     expect(screen.queryByText(/@멘션으로/)).toBeNull();
   });
 
@@ -204,7 +204,7 @@ describe("채널 설정 패널 「채널 보관」", () => {
     await userEvent.click(await screen.findByRole("button", { name: "채널 보관" }));
     await userEvent.click(await screen.findByRole("button", { name: "이 채널 보관" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("#general 을 보관합니다.")).toBeInTheDocument();
+    expect(within(dialog).getByText("채널이 읽기 전용이 됩니다.")).toBeInTheDocument();
     const confirm = within(dialog).getByRole("button", { name: "보관" });
     fireEvent.click(confirm);
     fireEvent.click(confirm);

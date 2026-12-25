@@ -91,13 +91,13 @@ describe("서브세션 머리", () => {
     const qc = client([parent, subsession()]);
     const view = renderWithClient(<SubsessionHeader channelId={CH} conversationId={SUB} />, qc);
     const bar = screen.getByTestId("subsession-header");
-    expect(within(bar).getByRole("link", { name: /본 세션 『배포 회의』/ })).toHaveAttribute(
+    expect(within(bar).getByRole("link", { name: /본 세션 ‘배포 회의’/ })).toHaveAttribute(
       "href",
       `/c/${CH}/s/${PARENT}`,
     );
     expect(within(bar).getByText("확인 필요")).toBeInTheDocument();
     expect(within(bar).queryByText("배포 로그를 확인해 줘")).toBeNull();
-    const toggle = within(bar).getByRole("button", { name: "브리프" });
+    const toggle = within(bar).getByRole("button", { name: "요청 내용" });
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(within(bar).getByText("배포 로그를 확인해 줘")).toBeInTheDocument();
@@ -240,7 +240,7 @@ describe("부모 세션 닫기의 다른 CONFLICT", () => {
     );
     renderWithClient(<CloseConversationButton channelId={CH} conversationId={PARENT} />, client([parent]));
     await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
-    const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
+    const dialog = await screen.findByRole("dialog", { name: "‘배포 회의’ 세션을 닫을까요?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("다른 요청과 겹쳤습니다");
     expect(within(dialog).getByRole("button", { name: "세션 닫기" })).toBeEnabled();
@@ -259,7 +259,7 @@ describe("부모 세션 닫기의 다른 CONFLICT", () => {
     );
     renderWithClient(<CloseConversationButton channelId={CH} conversationId={PARENT} />, client([parent]));
     await userEvent.click(screen.getByRole("button", { name: "세션 닫기" }));
-    const dialog = await screen.findByRole("dialog", { name: "세션 닫기" });
+    const dialog = await screen.findByRole("dialog", { name: "‘배포 회의’ 세션을 닫을까요?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "세션 닫기" }));
     const again = await screen.findByRole("button", { name: "함께 닫기" });
     await waitFor(() => expect(again.matches(":disabled, [aria-disabled=true]")).toBe(false), {
@@ -291,7 +291,7 @@ describe("닫힌 부모 아래 서브세션 다시 열기", () => {
       client([closedParent, closedSub]),
     );
     expect(screen.queryByRole("button", { name: "다시 열기" })).toBeNull();
-    expect(screen.getByText("부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요")).toBeInTheDocument();
+    expect(screen.getByText("본 세션이 닫혀 있습니다. 본 세션을 먼저 다시 여세요.")).toBeInTheDocument();
   });
 
   it("조부모가 닫혀 있어도 같다(손자)", () => {
@@ -310,7 +310,7 @@ describe("닫힌 부모 아래 서브세션 다시 열기", () => {
       client([closedParent, openSub, grand]),
     );
     expect(screen.queryByRole("button", { name: "다시 열기" })).toBeNull();
-    expect(screen.getByText("부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요")).toBeInTheDocument();
+    expect(screen.getByText("본 세션이 닫혀 있습니다. 본 세션을 먼저 다시 여세요.")).toBeInTheDocument();
   });
 });
 
@@ -396,10 +396,10 @@ describe("서브세션 열기", () => {
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /@dev/ }));
     await userEvent.click(within(dialog).getByRole("checkbox", { name: /@ops/ }));
     // 브리프는 그 글로 채워 두고 대상마다 고친다
-    expect(within(dialog).getByRole("textbox", { name: "@dev 브리프" })).toHaveValue(
+    expect(within(dialog).getByRole("textbox", { name: "@dev 요청 내용" })).toHaveValue(
       "배포가 왜 느린지 봐야 한다",
     );
-    const opsBrief = within(dialog).getByRole("textbox", { name: "@ops 브리프" });
+    const opsBrief = within(dialog).getByRole("textbox", { name: "@ops 요청 내용" });
     await userEvent.clear(opsBrief);
     await userEvent.type(opsBrief, "DB 쿼리만 본다");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "@ops 서브세션 제목" }), "DB 조사");
@@ -466,8 +466,8 @@ describe("서브세션 열기", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "서브세션 2개 열기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(warn.mock.calls.map((c) => c[0])).toEqual([
-      "열지 못한 대상: @dev",
-      "열었지만 시작하지 못한 대상(확인 필요): @ops",
+      "열지 못한 에이전트: @dev",
+      "시작하지 못한 에이전트: @ops",
     ]);
   });
 

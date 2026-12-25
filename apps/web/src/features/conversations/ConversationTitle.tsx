@@ -74,7 +74,7 @@ function RenameDialog({ conversation }: { conversation: Conversation }) {
     if (patch.isPending) return;
     const parsed = TitleSchema.safeParse(draft);
     if (!parsed.success) {
-      setError("제목은 1~80자로 씁니다");
+      setError("제목은 1~80자로 입력하세요");
       return;
     }
     if (parsed.data === conversation.title) {
@@ -209,11 +209,11 @@ export function CloseConversationDialog({
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="세션 닫기"
+      title={`‘${conversation.title}’ 세션을 닫을까요?`}
       description={
         cascade === undefined
-          ? `「${conversation.title}」 세션을 닫습니다 — 진행 중인 실행은 멈춥니다.`
-          : `열린 서브세션 ${cascade}개도 함께 닫습니다 — 결과는 「(부모 세션이 닫힘)」으로 남고 맡긴 에이전트를 깨우지 않습니다.`
+          ? `진행 중인 실행이 중지됩니다.`
+          : `열린 서브세션 ${cascade}개도 결과 없이 함께 닫힙니다.`
       }
       confirmLabel={cascade === undefined ? "세션 닫기" : "함께 닫기"}
       pendingLabel="닫는 중…"

@@ -44,7 +44,7 @@ import { DM_READ_ONLY_TEXT, invalidateDms, useDm } from "./queries";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** DM 지시 칸 이름(에이전트 DM 계획 Global Constraints — 글자 그대로) */
-export const DM_INSTRUCTION_LABEL = "이 DM 의 지시";
+export const DM_INSTRUCTION_LABEL = "이 DM의 지시";
 
 /**
  * DM 머리의 제공자 줄 — OpenClaw 는 「OpenClaw」, 러너 에이전트는 「러너 · <프로그램> · <러너 라벨> · <프로젝트>」(러너 일반화 계획 Task 5
@@ -66,7 +66,7 @@ export function dmProviderLine(agent: Agent): string {
 }
 
 /**
- * DM 머리(에이전트 DM 스펙 3.2): 에이전트 아바타·이름·제공자 줄(`dmProviderLine`), 지금 세션 제목(바꾸기·닫기는 채널과 같은 것), 「이 DM 의 지시」,
+ * DM 머리(에이전트 DM 스펙 3.2): 에이전트 아바타·이름·제공자 줄(`dmProviderLine`), 지금 세션 제목(바꾸기·닫기는 채널과 같은 것), 「이 DM의 지시」,
  * 「새 세션」, 「활동」 패널 여닫기. 채널 머리의 참여 에이전트 묶음·채널 설정은 없다 — DM 에서는 채널 관리를 하지 않는다(서버 VALIDATION, 계획 판정 PD9).
  * `activityRef` 는 「활동」 링크 — 패널을 닫으면 초점이 여기로 돌아온다(채널 머리의 설정 링크 자리). 읽기 전용이면 「새 세션」을 두지 않고
  * 지시는 읽기만 한다. 「에이전트 초대」와 이 세션에만 초대한 에이전트의 알약(세션 에이전트 초대 I14 — 새 세션 창에서도)이 지시 단추 앞에 있다. 좁은 화면은 `[채널 목록 열기] [세션 목록] [이름·세션 제목 두 줄] [더 보기]` — 아바타(프로필)·제공자 줄은 숨기고
@@ -288,7 +288,7 @@ export function DmHeader({
 }
 
 /**
- * 「이 DM 의 지시」 — DM 채널의 `prompt`(에이전트에게는 채널 프롬프트 자리로 간다, 계획 판정 PD8). 주인이 쓴다(역할 무관 — 서버는 DM PATCH
+ * 「이 DM의 지시」 — DM 채널의 `prompt`(에이전트에게는 채널 프롬프트 자리로 간다, 계획 판정 PD8). 주인이 쓴다(역할 무관 — 서버는 DM PATCH
  * 에서 `prompt` 만 받는다, PD9). 공백뿐이면 지운다(null). 읽기 전용 DM 이면 값만 보인다(서버가 409 DM_READ_ONLY).
  * 저장이 409 로 거절되면(이 탭이 읽기 전용을 아직 모른다) 전역 토스트가 사유를 알리고, DM 목록을 다시 받아 읽기만 하게 바뀐다
  */

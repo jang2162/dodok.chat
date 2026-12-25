@@ -64,7 +64,7 @@ export function useUpdateAutomation() {
   });
 }
 
-/** 삭제 — 게시한 메시지는 남고 「⚙ 지운 자동화」로 보인다 */
+/** 삭제 — 게시한 메시지는 남고 「삭제된 자동화」로 보인다 */
 export function useDeleteAutomation() {
   const qc = useQueryClient();
   return useMutation({
@@ -86,7 +86,7 @@ export function useRunAutomation() {
     mutationFn: (a: Pick<AutomationSummary, "id" | "name">) =>
       api<AutomationPosted>("POST", `/automations/${a.id}/run`),
     onSuccess: (_posted, a) => {
-      toast.success(`「${a.name}」${josa(a.name, "을", "를")} 게시했습니다`);
+      toast.success(`‘${a.name}’${josa(a.name, "을", "를")} 게시했습니다`);
       void qc.invalidateQueries({ queryKey: qk.automations });
     },
   });

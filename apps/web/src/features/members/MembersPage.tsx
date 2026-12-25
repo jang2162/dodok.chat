@@ -39,7 +39,7 @@ export function MembersPage() {
           <PendingInvites viewerRole={manager} />
         </>
       ) : (
-        <p className="text-sm text-ui-muted">권한이 없습니다 — 멤버 관리는 관리자만 볼 수 있습니다.</p>
+        <p className="text-sm text-ui-muted">권한이 없습니다. 관리자만 볼 수 있습니다.</p>
       )}
     </section>
   );
@@ -180,9 +180,9 @@ function MemberLine({
 }
 
 /**
- * 「비활성 멤버 N」 접힌 묶음 — 줄마다 핸들·이름·이메일·역할, 손댈 수 있는 줄(비활성화와 같은 권한)이면 「다시 활성화」·「지우기」.
+ * 「비활성 멤버 N」 접힌 묶음 — 줄마다 핸들·이름·이메일·역할, 손댈 수 있는 줄(비활성화와 같은 권한)이면 「활성화」·「제거」.
  * 역할 바꾸기·재설정 링크는 없다 — 서버가 비활성 대상을 없는 사람(404)으로 본다. 다시 활성화하면 줄이 표로 옮겨 간다.
- * 「모두 지우기」는 손댈 수 있는 줄만 센다 — 서버도 그 역할만 숨긴다(비활성 항목 숨김 스펙 4.3·4.4)
+ * 「모두 제거」는 손댈 수 있는 줄만 센다 — 서버도 그 역할만 숨긴다(비활성 항목 숨김 스펙 4.3·4.4)
  */
 function DeactivatedMembers({
   members,
@@ -289,11 +289,11 @@ function DeactivatedLine({
         <Button
           size="sm"
           color="neutral"
-          aria-label={`${handle} 다시 활성화`}
+          aria-label={`${handle} 활성화`}
           disabled={reactivate.isPending}
           onClick={() => reactivate.setActive(member.id, true, () => onReactivated(member.id))}
         >
-          {reactivate.isPending ? "활성화하는 중…" : "다시 활성화"}
+          {reactivate.isPending ? "활성화하는 중…" : "활성화"}
         </Button>
       )}
       {canActOn(viewerRole, member.role) && (
@@ -333,10 +333,10 @@ function RoleCell({ member, viewerRole }: { member: MemberRow; viewerRole: "owne
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title={`${handle} 을 ${ROLE_LABEL.member}로 바꿀까요?`}
-        description={`이 사람이 만든 쓰이지 않은 초대·재설정 링크는 쓸 수 없게 되고, 다시 ${ROLE_LABEL.admin}로 올려도 살아나지 않습니다.`}
-        confirmLabel={`${ROLE_LABEL.member}로 바꾸기`}
-        pendingLabel="바꾸는 중…"
+        title={`${handle}의 역할을 ${ROLE_LABEL.member}로 변경할까요?`}
+        description={`이 사람이 만든 초대 링크와 재설정 링크가 폐기됩니다. 다시 ${ROLE_LABEL.admin}로 변경해도 복원되지 않습니다.`}
+        confirmLabel={`${ROLE_LABEL.member}로 변경`}
+        pendingLabel="변경하는 중…"
         pending={change.isPending}
         destructive
         returnFocus={selectRef}

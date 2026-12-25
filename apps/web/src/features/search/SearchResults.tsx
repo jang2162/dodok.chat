@@ -12,9 +12,9 @@ const WHEN = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: 
 /** 검색 실패 한 줄 — 429 는 기다리라고, 그 밖은 원인. 입력은 대화상자가 그대로 둔다 */
 export function searchErrorText(e: unknown): string {
   if (e instanceof ApiRequestError && e.code === "RATE_LIMITED")
-    return "검색 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요";
+    return "검색 요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.";
   if (e instanceof NetworkError) return "서버에 연결할 수 없습니다";
-  if (e instanceof ApiRequestError) return `검색하지 못했습니다 — ${e.message}`;
+  if (e instanceof ApiRequestError) return `검색하지 못했습니다. ${e.message}`;
   return "검색하지 못했습니다";
 }
 
@@ -49,14 +49,14 @@ export function SearchResults({
   if (search.isPending) {
     return (
       <p role="status" className="px-4 py-3 text-sm text-ui-muted">
-        찾는 중…
+        검색하는 중…
       </p>
     );
   }
   return (
     <div className="flex flex-col">
       {search.limited && (
-        <p className="px-4 pt-3 text-xs text-ui-muted">2글자는 최근 90일에서 50개까지만 찾습니다</p>
+        <p className="px-4 pt-3 text-xs text-ui-muted">두 글자 검색은 최근 90일에서 50개까지 표시합니다</p>
       )}
       {search.hits.length === 0 ? (
         <p className="px-4 py-3 text-sm text-ui-muted">결과가 없습니다</p>

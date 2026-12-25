@@ -176,7 +176,7 @@ describe("사이드바 개인 섹션 — 메뉴", () => {
     );
     expect(linkNames(work)).toEqual(["dev"]);
 
-    await choose(user, "general 메뉴", "섹션에서 빼기");
+    await choose(user, "general 메뉴", "섹션에서 제거");
     await waitFor(() =>
       expect(linkNames(screen.getByRole("navigation", { name: "채널" }))).toEqual([
         "general",
@@ -217,7 +217,10 @@ describe("사이드바 개인 섹션 — 메뉴", () => {
     await nav("업무");
 
     const first = await openMenu(user, "업무 섹션 메뉴");
-    expect(within(first).getByRole("menuitem", { name: "위로" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(first).getByRole("menuitem", { name: "위로 이동" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     await user.click(within(first).getByRole("menuitem", { name: "이름 바꾸기" }));
     const input = await screen.findByLabelText("이름");
     expect(input).toHaveValue("업무");
@@ -226,12 +229,12 @@ describe("사이드바 개인 섹션 — 메뉴", () => {
     await user.click(screen.getByRole("button", { name: "저장" }));
     await nav("회사");
 
-    await choose(user, "회사 섹션 메뉴", "아래로");
+    await choose(user, "회사 섹션 메뉴", "아래로 이동");
     await waitFor(() => expect(server.puts.at(-1)?.sections.map((s) => s.name)).toEqual(["개인", "회사"]));
-    await choose(user, "회사 섹션 메뉴", "위로");
+    await choose(user, "회사 섹션 메뉴", "위로 이동");
     await waitFor(() => expect(server.puts.at(-1)?.sections.map((s) => s.name)).toEqual(["회사", "개인"]));
 
-    await choose(user, "회사 섹션 메뉴", "지우기");
+    await choose(user, "회사 섹션 메뉴", "삭제");
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "회사" })).toBeNull());
     expect(linkNames(await nav("채널"))).toEqual(["general", "random", "dev", "lobby"]);
     expect(server.current().sections.map((s) => s.name)).toEqual(["개인"]);
@@ -459,11 +462,11 @@ describe("사이드바 개인 섹션 — 끌어다 놓기(키보드 센서)", ()
         .getAllByRole("status")
         .map((el) => el.textContent ?? "")
         .join(" ");
-    await waitFor(() => expect(live()).toMatch(/dev 들기/));
+    await waitFor(() => expect(live()).toMatch(/dev 선택함/));
     await user.keyboard("[ArrowDown]");
     await waitFor(() => expect(live()).toMatch(/dev → general/));
     await user.keyboard("[Escape]");
-    await waitFor(() => expect(live()).toMatch(/dev 끌기 취소/));
+    await waitFor(() => expect(live()).toMatch(/dev 이동 취소/));
     expect(server.puts).toHaveLength(0);
   });
 

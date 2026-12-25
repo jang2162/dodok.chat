@@ -23,7 +23,7 @@ const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
 
 type ColumnSpec = { name: string; value: (r: OpsRunsRow) => ReactNode };
 const COUNTS: ColumnSpec[] = [
-  { name: "런", value: (r) => NUM.format(r.runs) },
+  { name: "실행", value: (r) => NUM.format(r.runs) },
   { name: "실패", value: (r) => NUM.format(r.failed) },
   { name: "중지", value: (r) => NUM.format(r.aborted) },
   { name: "차단", value: (r) => NUM.format(r.blocked) },
@@ -34,7 +34,7 @@ const TAG = "ml-1 text-xs text-ui-muted";
 /** 믿는 런만 더한 부분합이면(OpenClaw 런이 섞인 채널 등) 「런 m/n개만」 — 더한 런 수는 서버 measuredRuns */
 function partialTag(r: OpsRunsRow) {
   return r.measuredRuns !== undefined && r.measuredRuns < r.runs
-    ? `런 ${r.measuredRuns}/${r.runs}개만`
+    ? `${r.measuredRuns}/${r.runs}개만`
     : undefined;
 }
 
@@ -135,7 +135,7 @@ function Group({
     <div className="flex flex-col gap-1">
       <p className="text-xs font-medium text-ui-muted">{title}</p>
       {rows.length === 0 ? (
-        <p className="text-sm text-ui-muted">이 기간에 런이 없습니다</p>
+        <p className="text-sm text-ui-muted">이 기간에 실행이 없습니다</p>
       ) : (
         <Table aria-label={title} narrow="stack">
           <TableHeader>
@@ -180,7 +180,7 @@ export function RunsTable() {
   const estimated = rows.some((r) => r.costEstimated);
   const columns = usageTrusted ? [...COUNTS, ...USAGE] : COUNTS;
   return (
-    <Section title="런">
+    <Section title="실행">
       <SegmentedControl
         aria-label="기간"
         size="sm"
@@ -196,11 +196,11 @@ export function RunsTable() {
           <Group title="채널별" rows={data.byChannel} columns={columns} channel />
           <Group title="에이전트별" rows={data.byAgent} columns={columns} channel={false} />
           {!usageTrusted && <p className="text-xs text-ui-muted">토큰·금액은 측정 불가</p>}
-          {estimated && <p className="text-xs text-ui-muted">「환산 포함」 몫은 청구액이 아닙니다.</p>}
+          {estimated && <p className="text-xs text-ui-muted">‘환산 포함’은 실제 청구액이 아닙니다.</p>}
         </>
       ) : runs.isError ? (
         <div className="flex flex-col items-start gap-2">
-          <p className="text-sm text-ui-muted">런 집계를 불러오지 못했습니다</p>
+          <p className="text-sm text-ui-muted">실행 집계를 불러오지 못했습니다</p>
           <Button size="sm" color="neutral" onClick={() => void runs.refetch()}>
             다시 시도
           </Button>

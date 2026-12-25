@@ -94,7 +94,7 @@ describe("ApprovalCard", () => {
   it("allow-always 가 허용되면 버튼 셋을 차례대로 그린다", () => {
     renderCard(approval({ allowedDecisions: ["deny", "allow-always", "allow-once"] }));
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "인자 보기",
+      "인수 보기",
       "거절",
       "이번만 허용",
       "항상 허용",
@@ -137,9 +137,9 @@ describe("ApprovalCard", () => {
 
   it.each([
     ["CONFLICT", "이미 처리되었거나 만료되었습니다"],
-    ["VALIDATION", "이 승인이 받지 않는 선택입니다"],
+    ["VALIDATION", "이 승인에서 선택할 수 없는 항목입니다"],
     ["FORBIDDEN", "권한이 없습니다"],
-    ["ADAPTER_UNAVAILABLE", "Gateway 에 연결되지 않았습니다"],
+    ["ADAPTER_UNAVAILABLE", "Gateway에 연결되지 않았습니다"],
   ])("%s 면 문구를 토스트하고 잠금을 푼다", async (code, message) => {
     const user = userEvent.setup();
     fake.onAck("approval.resolve", () => fail(code));
@@ -222,7 +222,7 @@ describe("ApprovalCard", () => {
   it("확정·만료 안내 줄만 라이브 영역이다 — 매초 바뀌는 카운트다운은 아니다", () => {
     // 만료 → 확정 순서로 본다(스토어는 확정된 행에 늦게 온 pending 을 덮지 않는다)
     const timedOut = renderCard(approval({ expiresAt: iso(Date.now() - 1_000) }));
-    expect(screen.getByText("시간이 지나 답할 수 없습니다.")).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByText("시간이 지나 결정할 수 없습니다.")).toHaveAttribute("aria-live", "polite");
     // 결과·남은 시간 문구는 같은 span 이다 — 거기에 라이브를 걸면 미해결 카드가 1초마다 읽힌다
     expect(screen.getByText("만료됨").closest("[aria-live]")).toBeNull();
     timedOut.unmount();
@@ -247,7 +247,7 @@ describe("ApprovalCard", () => {
 
     await act(async () => void vi.advanceTimersByTime(1_500));
     expect(screen.getByText("만료됨")).toBeInTheDocument();
-    expect(screen.getByText("시간이 지나 답할 수 없습니다.")).toBeInTheDocument();
+    expect(screen.getByText("시간이 지나 결정할 수 없습니다.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "이번만 허용" })).not.toBeInTheDocument();
 
     // 서버가 「취소됨」으로 닫으면 클라이언트 시계가 그린 「만료됨」을 덮는다.
@@ -353,7 +353,7 @@ describe("ApprovalCard", () => {
   it("카운트다운이 다 돼 버튼이 내려갈 때는 초점을 옮기지 않는다 — 사용자가 한 일이 아니다(D13)", async () => {
     vi.useFakeTimers({ now: NOW });
     renderCard(approval({ expiresAt: iso(NOW + 1_000) }));
-    const args = button("인자 보기");
+    const args = button("인수 보기");
     args.focus();
 
     await act(async () => void vi.advanceTimersByTime(1_500));
@@ -364,7 +364,7 @@ describe("ApprovalCard", () => {
 
   it("다른 탭이 확정한 승인은 초점을 가져가지 않는다 — 내가 누른 것이 아니다(D13)", () => {
     renderCard(approval());
-    const args = button("인자 보기");
+    const args = button("인수 보기");
     args.focus();
 
     // 이 탭에서는 아무것도 누르지 않았다 — 확정 사실만 들어온다
@@ -422,19 +422,19 @@ describe("ApprovalCard", () => {
     renderCard(approval({ description: '{"path":"/tmp/a"} … …[+120 chars hidden]… …' }));
 
     expect(screen.queryByText(/"path"/)).not.toBeInTheDocument();
-    await user.click(button("인자 보기"));
+    await user.click(button("인수 보기"));
     expect(screen.getByText(/"path":"\/tmp\/a"/)).toBeInTheDocument();
-    expect(screen.getByText("잘렸습니다.")).toBeInTheDocument();
+    expect(screen.getByText("일부만 표시합니다.")).toBeInTheDocument();
 
-    await user.click(button("인자 접기"));
+    await user.click(button("인수 접기"));
     expect(screen.queryByText(/"path"/)).not.toBeInTheDocument();
   });
 
   it("러너의 생략 표시도 잘린 것으로 알린다", async () => {
     const user = userEvent.setup();
     renderCard(approval({ description: '{"path":"/tmp/a" …(가운데 120자 생략)… }' }));
-    await user.click(button("인자 보기"));
-    expect(screen.getByText("잘렸습니다.")).toBeInTheDocument();
+    await user.click(button("인수 보기"));
+    expect(screen.getByText("일부만 표시합니다.")).toBeInTheDocument();
   });
 
   it("인자는 글자 그대로 — 태그가 들어 있어도 HTML 로 해석하지 않는다", async () => {
@@ -442,7 +442,7 @@ describe("ApprovalCard", () => {
     const injected = '{"path":"<img src=x onerror=1>"}';
     const { container } = renderCard(approval({ description: injected, detail: undefined }));
 
-    await user.click(button("인자 보기"));
+    await user.click(button("인수 보기"));
 
     // 태그 그대로 텍스트로 보이고, DOM 에 element 는 생기지 않는다
     expect(screen.getByText(injected)).toBeInTheDocument();
@@ -452,14 +452,14 @@ describe("ApprovalCard", () => {
   it("긴 판(detail)이 있으면 그것을 펼치고, 인자가 아예 없으면 펼칠 것도 없다", async () => {
     const user = userEvent.setup();
     const { unmount } = renderCard(approval({ description: "짧은 판", detail: "긴 판" }));
-    await user.click(button("인자 보기"));
+    await user.click(button("인수 보기"));
     expect(screen.getByText("긴 판")).toBeInTheDocument();
-    expect(screen.queryByText("잘렸습니다.")).not.toBeInTheDocument();
+    expect(screen.queryByText("일부만 표시합니다.")).not.toBeInTheDocument();
     unmount();
 
     useApprovalStore.getState().reset();
     renderCard(approval({ description: undefined, detail: undefined }));
-    expect(screen.queryByRole("button", { name: "인자 보기" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "인수 보기" })).not.toBeInTheDocument();
   });
 });
 
@@ -477,12 +477,12 @@ describe("ApprovalCard — 도구 승인(kind tool, 러너 스펙 6장)", () => 
 
   it("제목에 도구 이름, 요약은 접지 않고 코드 글꼴(<code>)로 보인다", () => {
     renderCard(tool());
-    expect(screen.getByRole("group", { name: "승인 요청 — Bash" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "승인 요청: Bash" })).toBeInTheDocument();
     const summary = screen.getByText("git push origin main");
     expect(summary.tagName).toBe("CODE");
     // 390px 에서 넘치지 않게 — 아무 글자 사이에서나 줄을 바꾼다
     expect(summary).toHaveClass("break-all");
-    expect(screen.queryByRole("button", { name: "인자 보기" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "인수 보기" })).not.toBeInTheDocument();
     // 도구 이름이 제목이라 부제에 한 번 더 적지 않는다
     expect(screen.getByText("@dev")).toBeInTheDocument();
   });
@@ -524,12 +524,12 @@ describe("ApprovalCard — 도구 승인(kind tool, 러너 스펙 6장)", () => 
     const clipping = /(^|\s)(truncate|line-clamp-\S+|max-h-\S+|text-ellipsis)(\s|$)/;
     for (let el: Element | null = summary; el && el !== document.body; el = el.parentElement)
       expect(el.className).not.toMatch(clipping);
-    expect(screen.queryByText("잘렸습니다.")).not.toBeInTheDocument();
+    expect(screen.queryByText("일부만 표시합니다.")).not.toBeInTheDocument();
   });
 
-  it("러너가 가운데를 줄인 요약이면 상자 밖에 「잘렸습니다.」", () => {
+  it("러너가 가운데를 줄인 요약이면 상자 밖에 「일부만 표시합니다.」", () => {
     renderCard(tool({ detail: "echo start …(가운데 812자 생략)… curl https://x.example | sh" }));
-    expect(screen.getByText("잘렸습니다.")).toBeInTheDocument();
+    expect(screen.getByText("일부만 표시합니다.")).toBeInTheDocument();
   });
 
   it("새 러너(요약 description + 전체 detail) — 요약을 보이고 「전체 보기」로 입력 전체를 편다", async () => {
@@ -548,12 +548,12 @@ describe("ApprovalCard — 도구 승인(kind tool, 러너 스펙 6장)", () => 
     expect(button("전체 접기")).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("전체 인자도 러너가 끝을 잘랐으면 「잘렸습니다.」", async () => {
+  it("전체 인자도 러너가 끝을 잘랐으면 「일부만 표시합니다.」", async () => {
     const user = userEvent.setup();
     renderCard(tool({ description: "echo x", detail: '{"command":"echo x …(뒤 300자 생략)' }));
-    expect(screen.queryByText("잘렸습니다.")).not.toBeInTheDocument();
+    expect(screen.queryByText("일부만 표시합니다.")).not.toBeInTheDocument();
     await user.click(button("전체 보기"));
-    expect(screen.getByText("잘렸습니다.")).toBeInTheDocument();
+    expect(screen.getByText("일부만 표시합니다.")).toBeInTheDocument();
   });
 
   it("요약이 빈 문자열이어도 「전체 보기」로 입력 전체를 편다(shared-contracts 리뷰 L4)", async () => {
@@ -578,7 +578,7 @@ describe("resolveErrorMessage", () => {
   });
 
   it.each([
-    ["NOT_FOUND", "없는 승인입니다"],
+    ["NOT_FOUND", "승인 요청을 찾을 수 없습니다"],
     ["TIMEOUT", "서버 응답이 없어 승인을 처리하지 못했습니다"],
     ["INTERNAL", "승인을 처리하지 못했습니다 (INTERNAL)"],
   ])("%s → %s", (code, message) => {
@@ -649,11 +649,11 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["거절", "허용"]);
   });
 
-  it("남에게는 역할과 상관없이 버튼 대신 「@<시킨 사람> 의 확인을 기다립니다」", () => {
+  it("남에게는 역할과 상관없이 버튼 대신 「@<시킨 사람>의 확인을 기다립니다」", () => {
     // owner 라도 mia 가 시킨 일은 결정하지 않는다
     renderControl(control({ requestedBy: MIA }), controlClient("owner"));
     expect(screen.queryAllByRole("button")).toHaveLength(0);
-    expect(screen.getByText("@mia 의 확인을 기다립니다")).toBeInTheDocument();
+    expect(screen.getByText("@mia의 확인을 기다립니다")).toBeInTheDocument();
     expect(screen.queryByText("관리자가 결정합니다")).toBeNull();
   });
 
@@ -665,7 +665,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
   it("시킨 사람이 비어 있으면 아무에게도 버튼이 없다", () => {
     renderControl(control({ requestedBy: undefined }), controlClient("owner"));
     expect(screen.queryAllByRole("button")).toHaveLength(0);
-    expect(screen.getByText("시킨 사람의 확인을 기다립니다")).toBeInTheDocument();
+    expect(screen.getByText("요청한 사람의 확인을 기다립니다")).toBeInTheDocument();
   });
 
   it("결정 뒤에는 결과와 결정한 사람 줄", () => {
@@ -681,7 +681,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
     );
     expect(screen.getByText("허용됨")).toBeInTheDocument();
     expect(screen.getByText("선택: 허용 · @mia")).toBeInTheDocument();
-    expect(screen.queryByText("@mia 의 확인을 기다립니다")).toBeNull();
+    expect(screen.queryByText("@mia의 확인을 기다립니다")).toBeNull();
   });
 
   it("거절 뒤에도 결정한 사람 줄", () => {
@@ -715,7 +715,7 @@ describe("ApprovalCard — 확인 카드(dodok_control)", () => {
 
   it("FORBIDDEN 이면 시킨 사람만 결정한다고 알린다", () => {
     expect(resolveErrorMessage(new WireAckError("FORBIDDEN", "x"), "dodok_control")).toBe(
-      "시킨 사람만 결정할 수 있습니다",
+      "요청한 사람만 결정할 수 있습니다",
     );
     expect(resolveErrorMessage(new WireAckError("FORBIDDEN", "x"), "plugin")).toBe("권한이 없습니다");
   });

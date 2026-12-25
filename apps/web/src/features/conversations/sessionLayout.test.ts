@@ -120,7 +120,7 @@ describe("arrangeSessions", () => {
     expect(arranged(l, reopened)).toEqual({ pinned: [A, B], groups: [[C, D, E]], rest: [] });
   });
 
-  it("고정·그룹 안은 배치 순서(활동 시각과 무관), 「나머지」는 최근 활동순", () => {
+  it("고정·그룹 안은 배치 순서(활동 시각과 무관), 「기타」는 최근 활동순", () => {
     const listed = [conv(A, 1), conv(B, 9), conv(C, 2), conv(D, 8), conv(E, 5)];
     expect(arranged(layout([], [A, B]), [], listed)).toEqual({
       pinned: [],
@@ -130,7 +130,7 @@ describe("arrangeSessions", () => {
     expect(arranged(layout([C, D]), [], listed).pinned).toEqual([C, D]);
   });
 
-  it("known 에만 있고 배치에서 빠진 세션은 「나머지」에 — 받지 않은 쪽의 것이라도 사라지지 않는다", () => {
+  it("known 에만 있고 배치에서 빠진 세션은 「기타」에 — 받지 않은 쪽의 것이라도 사라지지 않는다", () => {
     expect(arranged(layout([], []), [conv(A, 1)], [conv(B, 9)])).toEqual({
       pinned: [],
       groups: [[]],

@@ -83,7 +83,7 @@ function subscribedClient() {
 }
 
 const linkTo = (m: Message) => `${window.location.origin}/c/${m.channelId}/s/${m.conversationId}?m=${m.id}`;
-const cards = () => screen.queryAllByRole("button", { name: /^링크한 메시지 — / });
+const cards = () => screen.queryAllByRole("button", { name: /^링크한 메시지, / });
 
 /** 맨 아래(101)에 링크 글을 둔 채널 */
 function withLinkPost(bodyMd: string) {
@@ -112,7 +112,7 @@ describe("보낸 글의 인용 카드", () => {
       return found;
     });
     expect(card).toHaveTextContent("# general · 이전 대화 ·");
-    expect(card).toHaveAccessibleName(`링크한 메시지 — 주인: 스키마 변경안 @dev\n둘째 줄`);
+    expect(card).toHaveAccessibleName(`링크한 메시지, 주인: 스키마 변경안 @dev\n둘째 줄`);
     await userEvent.click(card!);
     await waitFor(() =>
       expect(screen.getByText("본문 80").closest("[data-index]")).toHaveAttribute("data-highlighted", "true"),
@@ -133,7 +133,7 @@ describe("보낸 글의 인용 카드", () => {
       return found;
     });
     expect(card).toHaveTextContent("삭제된 메시지입니다");
-    expect(card).toHaveAccessibleName("링크한 메시지 — 주인: 삭제된 메시지입니다");
+    expect(card).toHaveAccessibleName("링크한 메시지, 주인: 삭제된 메시지입니다");
   });
 
   it("카드를 띄운 뒤 그 글이 고쳐지거나 지워지면(wire message.updated) 카드가 새 본문·「삭제된 메시지입니다」로 바뀐다 — 다시 받지 않는다", async () => {
@@ -161,14 +161,14 @@ describe("보낸 글의 인용 카드", () => {
         message: { ...target, bodyMd: "고친 본문", editedAt: "2027-01-15T09:00:00.000Z" },
       }),
     );
-    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지 — 주인: 고친 본문"));
+    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지, 주인: 고친 본문"));
 
     act(() =>
       fake.serverEmit("message.updated", {
         message: { ...target, bodyMd: "", deletedAt: "2027-01-15T09:01:00.000Z" },
       }),
     );
-    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지 — 주인: 삭제된 메시지입니다"));
+    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지, 주인: 삭제된 메시지입니다"));
     expect(cards()[0]).not.toHaveTextContent("옛 본문");
     expect(fetched()).toBe(1);
   });
@@ -180,7 +180,7 @@ describe("보낸 글의 인용 카드", () => {
     renderRoute(`/c/${CH}/s/${CH}`, qc);
     await waitFor(() => expect(cards()[0]).toHaveTextContent("옛 본문"));
     act(() => applyMessageResult(qc, { ...target, bodyMd: "", deletedAt: "2027-01-15T09:01:00.000Z" }));
-    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지 — 주인: 삭제된 메시지입니다"));
+    await waitFor(() => expect(cards()[0]).toHaveAccessibleName("링크한 메시지, 주인: 삭제된 메시지입니다"));
   });
 
   it("보는 사람이 못 읽는 메시지(404)면 카드 없이 링크 글만", async () => {

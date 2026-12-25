@@ -23,7 +23,7 @@ export function SaveBar() {
       }}
     >
       <p className="min-w-0 flex-1 text-sm text-ui-muted">
-        {saving ? "저장하는 중…" : total > 0 ? `바뀐 항목 ${total}개` : "모두 저장했습니다"}
+        {saving ? "저장하는 중…" : total > 0 ? `변경 사항 ${total}개` : "저장했습니다"}
       </p>
       <Button
         size="sm"
@@ -35,7 +35,7 @@ export function SaveBar() {
         disabled={idle}
         disabledMode="aria"
       >
-        되돌리기
+        변경 사항 버리기
       </Button>
       <Button
         size="sm"

@@ -64,7 +64,7 @@ describe("DM 의 채널 사실", () => {
     expect(invalidated(queryClient, qk.dms)).toBe(true);
   });
 
-  it("channel.updated(DM — 「이 DM 의 지시」)는 상세만 바꾸고 채널·보관 목록에 넣지 않는다, DM 목록은 다시 받는다", () => {
+  it("channel.updated(DM — 「이 DM의 지시」)는 상세만 바꾸고 채널·보관 목록에 넣지 않는다, DM 목록은 다시 받는다", () => {
     const { fake, queryClient } = setup();
     queryClient.setQueryData(qk.channels, [channelOf(CH)]);
     queryClient.setQueryData(qk.archivedChannels, []);

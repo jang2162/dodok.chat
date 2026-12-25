@@ -164,9 +164,9 @@ it("좁은 화면 「더 보기」 — Esc 로 닫으면 초점이 단추로, �
   // 「세션 닫기」 → 확인 대화상자, 취소하면 초점이 「더 보기」로
   let { menu } = await openMore(user, header);
   await user.click(within(menu).getByRole("menuitem", { name: "세션 닫기" }));
-  const confirm = await screen.findByRole("dialog", { name: "세션 닫기" });
+  const confirm = await screen.findByRole("dialog", { name: /세션을 닫을까요\?$/ });
   await user.click(within(confirm).getByRole("button", { name: "취소" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "세션 닫기" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: /세션을 닫을까요\?$/ })).toBeNull());
   await waitFor(() => expect(more).toHaveFocus());
 
   // 「에이전트 초대」 → 초대 대화상자, Esc 로 닫으면 초점이 「더 보기」로

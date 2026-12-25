@@ -72,7 +72,7 @@ function syncOf(channelId: string): LayoutSync<SessionLayout> {
 
 /**
  * 배치 바꾸기 — 낙관적으로 그리고 저장한다. conversation 을 주면 저장 전에 받은 세션에 더한다: 옮긴 줄이 곧바로 그려지고, 첫 쪽에
- * 없던 세션을 나중에 빼도 「나머지」에 보인다
+ * 없던 세션을 나중에 빼도 「기타」에 보인다
  */
 export function useUpdateSessionLayout(
   channelId: string,
