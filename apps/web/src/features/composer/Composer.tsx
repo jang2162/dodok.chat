@@ -17,6 +17,7 @@ import { abortErrorMessage } from "@/features/runs/abortError";
 import { selectScopeRuns, TERMINAL, useRunStore } from "@/features/runs/runStore";
 import { emitAck, useWireStatus, type WireSocket } from "@/realtime/wire";
 import { useDmView } from "@/features/dms/context";
+import { registerReplyBox } from "@/features/threads/threadOpener";
 import { useChannelArchived } from "@/features/channels/archived";
 import { useConversationClosed } from "@/features/conversations/closed";
 import { useIsNarrow } from "@/hooks/useIsNarrow";
@@ -125,10 +126,13 @@ export function Composer({
   channelId,
   conversationId,
   threadRootId,
+  loading = false,
 }: {
   channelId: string;
   conversationId: string;
   threadRootId?: string;
+  /** 스레드를 아직 받는 중 — 쓸 수는 있고 보내지는 않는다(없는 스레드일 수 있고, 실패해도 보일 목록이 없다) */
+  loading?: boolean;
 }) {
   const { socket } = useWire();
   const qc = useQueryClient();
@@ -352,6 +356,15 @@ export function Composer({
       }
     };
   }, [editor, draftKey, drafts, carriedFrom, chooseAlso]);
+  // 「스레드에서 답하기」 — 남은 초안을 꺼낸 뒤(위 효과) 그 끝에서 이어 쓴다. 다음 프레임으로 미루지 않는다(그사이 친 글자를 잃는다)
+  useEffect(() => {
+    if (threadRootId === undefined) return;
+    return registerReplyBox(threadRootId, () => {
+      if (editor.isDestroyed) return;
+      if (!editor.isFocused) editor.commands.setTextSelection(editor.state.doc.content.size);
+      editor.view.focus();
+    });
+  }, [editor, threadRootId]);
   // 프로필 패널의 「멘션」(프로필 스펙 3.1) — 세션 작성기(스레드 답글 작성기 말고)에 `@핸들` 칩과 빈칸을 넣는다
   useEffect(() => {
     if (threadRootId !== undefined) return;
@@ -436,7 +449,7 @@ export function Composer({
       return;
     }
     // 명령이 아니면 메시지 — 올리기가 끝나지 않았거나 오류 칩이 있으면 보내지 않는다(입력·칩은 그대로)
-    if (blocked) return;
+    if (blocked || loading) return;
     const bodyMd = toBodyMd(doc);
     if (!bodyMd && attachments.ready.length === 0) return;
     // 막는 명령(에이전트 명령 C4·C10)은 보내지 않고 작성기 아래에 사유 — 서버도 막는다. 입력은 그대로 둔다
@@ -610,7 +623,7 @@ export function Composer({
             icon={<SendHorizontalIcon />}
             className="ml-auto shrink-0"
             aria-describedby={blocked ? hintId : undefined}
-            disabled={!!blocked || (empty && attachments.ready.length === 0)}
+            disabled={!!blocked || loading || (empty && attachments.ready.length === 0)}
             onClick={() => live.current.submit()}
           />
         </div>

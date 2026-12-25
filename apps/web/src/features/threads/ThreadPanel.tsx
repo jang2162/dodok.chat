@@ -17,6 +17,7 @@ import { StreamingBubble } from "@/features/runs/StreamingBubble";
 import { useChannelBubbles } from "@/features/runs/useChannelBubbles";
 import { useTimelineState } from "@/features/messages/useTimeline";
 import { isThreadMissing, touchRecentThread } from "./queries";
+import { registerReplyBox } from "./threadOpener";
 
 /**
  * 스레드 패널(`/c/$channelId/s/$conversationId/t/$rootId`, 스레드·검색 스펙 4.2) — 그 세션의 스레드. 바깥 틀(넓은 화면 오른쪽 패널 ↔ 좁은 화면 전체 시트·탭 머리·
@@ -51,34 +52,35 @@ function ThreadBody({ channelId, conversationId, rootId }: ThreadProps) {
     if (known) touchRecentThread(qc, channelId, conversationId, rootId);
   }, [known, qc, channelId, conversationId, rootId]);
 
-  if (!thread.timeline) {
-    return thread.error ? (
+  if (!known && thread.error)
+    return (
       <ThreadUnavailable
         channelId={channelId}
         conversationId={conversationId}
         error={thread.error}
         onRetry={thread.refetch}
       />
-    ) : (
-      <p role="status" className="p-4 text-sm text-ui-muted">
-        불러오는 중…
-      </p>
     );
-  }
-  return <ThreadView channelId={channelId} conversationId={conversationId} rootId={rootId} />;
+  return (
+    <ThreadView channelId={channelId} conversationId={conversationId} rootId={rootId} loading={!known} />
+  );
 }
 
 /**
  * 루트·답글 목록(스트리밍 버블·카드·첨부·승인 — 채널 목록과 같은 행), 스레드 작성기.
+ * 받는 중에도 작성기는 그린다 — 「스레드에서 답하기」 뒤 곧바로 친 글이 갈 곳이 있게(받은 뒤에도 같은 작성기다).
  * 보관한 채널이면 작성기 대신 안내만(채널 보관 스펙 「웹」 절), 닫힌 세션도 안내만(「다시 열기」는 세션 작성기 자리 하나에만)
  */
-function ThreadView({ channelId, conversationId, rootId }: ThreadProps) {
+function ThreadView({ channelId, conversationId, rootId, loading }: ThreadProps & { loading: boolean }) {
   const archived = useChannelArchived();
   const closed = useConversationClosed();
   const closedFocus = useClosedFocus();
   const conversation = useConversationView(conversationId).data;
   const bubbleRunIds = useChannelBubbles(channelId, conversationId, rootId);
   const { retry, discard } = useSendMessage(channelId, conversationId, rootId);
+  // 쓸 수 없는 스레드에서 누른 「스레드에서 답하기」 는 여기서 끝난다 — 나중에 다시 열렸을 때 답글 칸이 뒤늦게 초점을 가져가지 않게
+  const writable = !archived && !(closed && conversation !== undefined);
+  useEffect(() => (writable ? undefined : registerReplyBox(rootId, () => {})), [writable, rootId]);
   // 스레드의 보내는 중 항목 — 채널 목록의 것(ChannelPage)과 따로 둔다
   const pendingActions = useMemo<PendingActions>(
     () => ({ retry: (id) => void retry(id).catch(() => undefined), discard }),
@@ -87,13 +89,19 @@ function ThreadView({ channelId, conversationId, rootId }: ThreadProps) {
   return (
     <PendingActionsContext.Provider value={pendingActions}>
       <div data-testid="thread-panel" className="flex min-h-0 flex-1 flex-col">
-        <MessageList
-          channelId={channelId}
-          conversationId={conversationId}
-          threadRootId={rootId}
-          bubbleRunIds={bubbleRunIds}
-          bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
-        />
+        {loading ? (
+          <p role="status" className="min-h-0 flex-1 p-4 text-sm text-ui-muted">
+            불러오는 중…
+          </p>
+        ) : (
+          <MessageList
+            channelId={channelId}
+            conversationId={conversationId}
+            threadRootId={rootId}
+            bubbleRunIds={bubbleRunIds}
+            bubbles={(runId, slots) => <StreamingBubble runId={runId} slots={slots} />}
+          />
+        )}
         <div data-slot="composer">
           {archived ? (
             <ArchivedNotice channelId={channelId} />
@@ -106,7 +114,12 @@ function ThreadView({ channelId, conversationId, rootId }: ThreadProps) {
               focusOnMount={closedFocus?.seenOpen === true}
             />
           ) : (
-            <Composer channelId={channelId} conversationId={conversationId} threadRootId={rootId} />
+            <Composer
+              channelId={channelId}
+              conversationId={conversationId}
+              threadRootId={rootId}
+              loading={loading}
+            />
           )}
         </div>
       </div>
