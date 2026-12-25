@@ -703,7 +703,7 @@ Gateway 0개 부팅, 검증 함수가 던지면 거절, 거절 로그 주소(TRU
 `bootTestApp`·`bootLiveApp` 은 `deps.pushSend` 가 없으면 가짜 발송기 `noExternalPush` 를 넣고(APNs·FCM 은 테스트 `DATA_DIR` 에 자격 증명이 없으니 꺼져 실제 Apple·Google 로는 나가지 않는다), `env.ts` 의 `testEnv` 는 프로세스마다 만든 VAPID 키를 환경변수로 준다 — 테스트가 밖으로 푸시를 보내거나 `data/vapid.json` 을 만들지 않는다).
 가짜 플러그인은 브리지 HTTP 로 첨부를 받고 올리며(`uploadAttachment`·`downloadAttachment`), 대본 `ScenarioScript` 에 `attachments`·`attachmentIds`·`withholdCanonical` 이 있다.
 가짜 플러그인 hello(`FAKE_PLUGIN_HELLO`)는 `threads` 를 싣고, `hello` 옵션·`reconnect({ hello })` 로 옛 플러그인·재설치를 흉내 낸다. 대본은 정본에 `delivery.threadId` 를 싣는다.
-손으로 두드리는 실연 도구는 루트 `scripts/wire-cli.ts`(`pnpm wire-cli`, `docs/guides/live-smoke.md`).
+손으로 두드리는 실연 도구는 루트 `scripts/wire-cli.ts`(`pnpm wire-cli`, `docs/guides/live-smoke.md`). 이미 공개한 러너·플러그인·데스크톱 앱과의 약속은 `scripts/compat-loop.mts`(`pnpm compat-loop`, 같은 문서)가 본다. 옛 판이 남긴 데이터 폴더의 표본은 `apps/server/test/fixtures/<판>/` 이고 `apps/server/scripts/make-fixture.ts` 가 만든다(`test/fixture-0.1.0.test.ts` 가 사본으로 띄운다).
 
 개발 모드 `apps/server/scripts/dev-fake.ts`(`pnpm -F @dodok/server dev:fake`, 웹 MVP 스펙 9.2): 위 `test/fakes/` 를 그대로 가져다 가짜 Gateway·가짜 플러그인·대본과 함께 서버를 띄운다 —
 실제 `OpenClawAdapter` 가 가짜 Gateway 에 붙으므로 모델 런·실제 Gateway 없이 웹 전체를 돌릴 수 있다.

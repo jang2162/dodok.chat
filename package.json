@@ -9,6 +9,7 @@
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "wire-cli": "tsx scripts/wire-cli.ts",
+    "compat-loop": "node scripts/compat-loop.mts",
     "icons": "tsx scripts/build-icons.ts",
     "prepare": "guideline apply"
   },

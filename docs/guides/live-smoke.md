@@ -13,6 +13,7 @@
 | --- | --- |
 | dev Gateway·서버를 띄우고 Gateway·브리지를 붙이기 | 「전제」·「절차」 |
 | REST·wire 를 손으로 두드리기 | 「`wire-cli`」 |
+| 이미 공개한 러너·플러그인이 지금 서버에 그대로 붙는지(모델 런 0회) | 「`compat-loop`」 |
 | 웹을 얹어 화면으로 보기 | 「웹을 얹을 때」 |
 | 승인 카드를 실물에서 일으키기 | 「승인(Phase 2 ①)을 실물에서 보기 — 절차」 |
 | 사람만 볼 수 있는 것(소리·팝업·잠금 화면·VoiceOver·OS 클립보드) | 「사람이 눈·귀로 확인할 것」 |
@@ -227,6 +228,20 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 - `W send` 두 개를 같이 띄우면 두 연결이 같은 채널을 구독해 **양쪽 시간표에 두 런이 다 찍힌다** — 판정은 `runs` 의 `startedAt`·`endedAt` 으로 한다.
 시간표 형식: 첫 줄 `# t0 <ISO> (epoch <ms>)` — 서버 pino `time`(epoch ms)·Gateway 로그 시각과 맞춰 볼 때 쓴다. `TEXT_MESSAGE_CONTENT` 는 런별 첫 델타만 바로 찍고,
 나머지는 그 런의 다른 이벤트가 오거나 watch 가 끝날 때 `TEXT_MESSAGE_CONTENT×N (첫 델타 +ms) "…"`(100자) 한 줄로 뭉친다. 그 밖의 서버 이벤트(`approval.requested` 등)는 JSON 앞 300자.
+
+### `compat-loop`
+
+`DODOK_LOCAL_TOKEN=<토큰> pnpm compat-loop <origin> [--runner 0.19.0] [--plugin 0.2.0] [--only runner|plugin|surface]` — `scripts/compat-loop.mts`. **서버의 REST·wire·`/runner`·`/bridge` 나 설정을 고친 뒤** 이미 나간 것과의 약속이 그대로인지 본다. 셋을 함께 돌리면 1분쯤이다.
+
+| 부분 | 하는 일 |
+| --- | --- |
+| `surface` | 데스크톱 앱이 서버를 알아보는 답, 오류 모양, 첨부 링크의 앞부분, 웹훅, `/mcp`, `/healthz` |
+| `runner` | npm 의 러너를 설치해 붙이고 글·파일 올리기·이미지·승인 런을 돌린다. CLI 는 그 설치본의 번들 claude, 모델 자리는 `fake-messages-api.ts` |
+| `plugin` | npm 의 플러그인을 저장소가 핀한 진짜 OpenClaw Gateway 에 설치해 `/status` 와 글 하나를 주고받는다. claude 자리는 정한 글만 답하는 가짜 |
+
+- 버릴 `DATA_DIR` 로 띄운 서버에만 쓴다 — 채널·에이전트·연결이 남는다. 서버는 「절차」 절 (d) 끝 줄처럼 띄운다.
+- 사람의 `~/.openclaw`·`~/.claude`·`~/.dodok-runner` 를 읽지 않는다(HOME 과 환경을 새로 만든다). 만든 것은 mktemp 폴더 하나이고 끝나면 지운다.
+- 데스크톱 앱은 띄우지 않는다 — 앱이 부르는 주소와 답만 본다. 실패하면 자식 프로세스의 출력 끝을 찍는다(`COMPAT_TAIL=<글자 수>` 로 늘린다).
 
 ## 5. 원격 Gateway 에서 같은 절차를 돌릴 때 다른 점
 
