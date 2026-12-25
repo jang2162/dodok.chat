@@ -278,7 +278,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       externalId: uuid(),
       bodyMd: "맡김",
     });
-    insertDelegation(
+    await insertDelegation(
       app.db,
       {
         id: m.id,

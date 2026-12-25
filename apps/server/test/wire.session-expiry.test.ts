@@ -56,9 +56,9 @@ describe("세션 만료 청소", () => {
     app = await bootTestApp({}, { sessionSweepIntervalMs: 3600_000 });
     const u = await userWithRole(app, "alive1", "member");
     const row = sessionOf(app, u.id);
-    expect(sessionAlive(app.db, row.id)).toBe(true);
+    expect(await sessionAlive(app.db, row.id)).toBe(true);
     setExpiry(app, row.id, new Date(Date.now() - 1_000));
-    expect(sessionAlive(app.db, row.id)).toBe(false);
-    expect(sessionAlive(app.db, uuidv7())).toBe(false);
+    expect(await sessionAlive(app.db, row.id)).toBe(false);
+    expect(await sessionAlive(app.db, uuidv7())).toBe(false);
   });
 });

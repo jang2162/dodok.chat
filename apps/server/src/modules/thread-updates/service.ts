@@ -112,7 +112,7 @@ export async function pendingThreadUpdatesFor(
       ? []
       : sessionParticipants(db, { channelId, conversationId: q.conversationId }, { includeInactive: true });
   const authorOf = resolveAuthors(db, [...recentOf.values()].flat());
-  const handleOf = mentionHandles(
+  const handleOf = await mentionHandles(
     db,
     [...roots.values()].flatMap((r) => [
       ...r.mentions.agents.map((id) => `a:${id}`),

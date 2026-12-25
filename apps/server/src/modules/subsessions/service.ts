@@ -125,7 +125,7 @@ export function createSubsessionService(deps: {
   };
   const emitMessage = async (id: string) => {
     const m = getMessage(db, id);
-    const [message] = m ? hydrateForClient(db, [m]) : [];
+    const [message] = m ? await hydrateForClient(db, [m]) : [];
     if (message) await bus.emit("message.updated", { message });
   };
 
@@ -362,7 +362,11 @@ export function createSubsessionService(deps: {
     if (c?.subsession === undefined || c.closedAt !== undefined) return;
     if ((await subsessionStateOf(db, c)) !== "needs_attention") return;
     // 정리 런을 관문에 넣는 중(비동기)이면 곧 런이 선다 — 그 사이를 「확인 필요」로 읽지 않는다
-    if (listOpenDelegations(db, { conversationId }).some((d) => d.status === "summarizing" && !d.wakeRunId))
+    if (
+      (await listOpenDelegations(db, { conversationId })).some(
+        (d) => d.status === "summarizing" && !d.wakeRunId,
+      )
+    )
       return;
     const marked = await db
       .update(conversations)
@@ -380,7 +384,7 @@ export function createSubsessionService(deps: {
   /** 「확인 필요」 알림을 받을 사람 — 맡긴 위임자 런을 시킨 사람·사람이 연 서브세션이면 연 사람, 그리고 그 서브세션에 글을 쓴 사람 */
   async function attentionTargets(c: Conversation): Promise<string[]> {
     const ids = new Set<string>();
-    for (const d of delegationsOfSubsession(db, c.id)) {
+    for (const d of await delegationsOfSubsession(db, c.id)) {
       const by = getRunRequestedBy(db, d.delegatorRunId);
       if (by) ids.add(by);
     }
@@ -461,7 +465,7 @@ export function createSubsessionService(deps: {
   const closeHooks: SubsessionCloseHooks = {
     async closeDelegationsIn(conversationIds) {
       for (const id of conversationIds) {
-        for (const d of listOpenDelegations(db, { conversationId: id }))
+        for (const d of await listOpenDelegations(db, { conversationId: id }))
           await deps.delegations.closeWithoutWake(d.id);
       }
     },

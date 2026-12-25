@@ -35,7 +35,7 @@ export function registerDelegationRoutes(fastify: FastifyInstance, ctx: Delegati
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(DelegationParams, request.params);
       const user = sessionUser(request);
-      const d = getDelegation(ctx.db, id);
+      const d = await getDelegation(ctx.db, id);
       const readable =
         d === undefined
           ? undefined
@@ -43,7 +43,7 @@ export function registerDelegationRoutes(fastify: FastifyInstance, ctx: Delegati
       if (!d || !readable) throw apiError("NOT_FOUND", "delegation not found");
       assertConversationWritable(ctx.db, readable.id, user.workspaceId);
       await ctx.delegations.gatherNow(d.id, user.id);
-      return { delegation: delegationSummary(ctx.db, d.id) };
+      return { delegation: await delegationSummary(ctx.db, d.id) };
     }),
   );
 }

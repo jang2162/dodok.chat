@@ -193,7 +193,7 @@ describe("setReaction", () => {
 });
 
 describe("withReactions", () => {
-  it("이모지는 REACTION_EMOJIS 순, userIds 는 단 순서, 리액션 없는 메시지는 []", () => {
+  it("이모지는 REACTION_EMOJIS 순, userIds 는 단 순서, 리액션 없는 메시지는 []", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const bare = post(c.db, { channelId: c.channelId, authorId: c.agentId });
@@ -202,7 +202,7 @@ describe("withReactions", () => {
     react(c.db, m, c.userId, "👍", at(2));
     react(c.db, m, c.mia, "👍", at(3));
 
-    const out = withReactions(
+    const out = await withReactions(
       c.db,
       [m, bare].map((id) => rowToMessage(c.db.select().from(messages).where(eq(messages.id, id)).get()!)),
     );
@@ -214,24 +214,24 @@ describe("withReactions", () => {
     expect(REACTION_EMOJIS.indexOf("👍")).toBeLessThan(REACTION_EMOJIS.indexOf("❓"));
   });
 
-  it("같은 시각에 단 것은 넣은 순서다(rowid) — 사람 id 순도, 거꾸로도 아니다", () => {
+  it("같은 시각에 단 것은 넣은 순서다(rowid) — 사람 id 순도, 거꾸로도 아니다", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     // mia 의 id 가 owner 보다 크다(uuid v7, 나중에 만듦) — mia 를 먼저 넣어 id 순과 넣은 순서를 가른다
     react(c.db, m, c.mia, "👍", at(1));
     react(c.db, m, c.userId, "👍", at(1));
-    const row = c.db.select().from(messages).where(eq(messages.id, m)).get()!;
-    expect(withReactions(c.db, [rowToMessage(row)])[0]?.reactions).toEqual([
+    const row = (await c.db.select().from(messages).where(eq(messages.id, m)).get())!;
+    expect((await withReactions(c.db, [rowToMessage(row)]))[0]?.reactions).toEqual([
       { emoji: "👍", count: 2, userIds: [c.mia, c.userId] },
     ]);
   });
 
-  it("hydrateForClient 가 리액션을 붙인다", () => {
+  it("hydrateForClient 가 리액션을 붙인다", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     react(c.db, m, c.mia, "🎉", at(1));
-    const row = c.db.select().from(messages).where(eq(messages.id, m)).get()!;
-    expect(hydrateForClient(c.db, [rowToMessage(row)])[0]?.reactions).toEqual([
+    const row = (await c.db.select().from(messages).where(eq(messages.id, m)).get())!;
+    expect((await hydrateForClient(c.db, [rowToMessage(row)]))[0]?.reactions).toEqual([
       { emoji: "🎉", count: 1, userIds: [c.mia] },
     ]);
   });
@@ -246,15 +246,17 @@ describe("withReactions", () => {
     });
     await setReaction(c.db, c.bus, c.workspaceId, c.mia, { messageId: m.id, emoji: "👀", on: true }, at(1));
     expect(c.updated.map((u) => u.id)).toEqual([m.id]);
-    expect(hydrateForClient(c.db, [m])[0]?.reactions).toEqual([{ emoji: "👀", count: 1, userIds: [c.mia] }]);
+    expect((await hydrateForClient(c.db, [m]))[0]?.reactions).toEqual([
+      { emoji: "👀", count: 1, userIds: [c.mia] },
+    ]);
     const scope = { conversationId: c.conversationId, threadRootId: null, since: at(0) };
-    expect(pendingReactionsFor(c.db, { ...scope, agentId: c.agentId })).toEqual({ reactions: [] });
-    expect(pendingReactionsFor(c.db, { ...scope, agentId: automationId })).toEqual({ reactions: [] });
+    expect(await pendingReactionsFor(c.db, { ...scope, agentId: c.agentId })).toEqual({ reactions: [] });
+    expect(await pendingReactionsFor(c.db, { ...scope, agentId: automationId })).toEqual({ reactions: [] });
   });
 
-  it("메시지가 없으면 질의 없이 그대로 돌려준다", () => {
+  it("메시지가 없으면 질의 없이 그대로 돌려준다", async () => {
     const c = setup();
-    expect(withReactions(c.db, [])).toEqual([]);
+    expect(await withReactions(c.db, [])).toEqual([]);
   });
 });
 
@@ -266,17 +268,17 @@ describe("pendingReactionsFor", () => {
     since,
   });
 
-  it("since 가 null 이면 빈 결과(실을 것이 없다)", () => {
+  it("since 가 null 이면 빈 결과(실을 것이 없다)", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     react(c.db, m, c.mia, "👍", at(5));
-    expect(pendingReactionsFor(c.db, channelScope(c, null))).toEqual({ reactions: [] });
+    expect(await pendingReactionsFor(c.db, channelScope(c, null))).toEqual({ reactions: [] });
   });
 
-  it("채널 범위는 그 에이전트의 최상위 메시지만 — 스레드 루트 포함, 스레드 답글·사람·다른 에이전트 메시지·시스템 제외", () => {
+  it("채널 범위는 그 에이전트의 최상위 메시지만 — 스레드 루트 포함, 스레드 답글·사람·다른 에이전트 메시지·시스템 제외", async () => {
     const c = setup();
     const otherAgent = uuid();
-    c.db
+    await c.db
       .insert(agents)
       .values({
         id: otherAgent,
@@ -298,12 +300,12 @@ describe("pendingReactionsFor", () => {
     for (const [i, id] of [top, root, reply, human, other, foreignChannel].entries())
       react(c.db, id, c.mia, "👍", at(10 + i));
 
-    const out = pendingReactionsFor(c.db, channelScope(c, at(0)));
+    const out = await pendingReactionsFor(c.db, channelScope(c, at(0)));
     expect(out.reactions.map((r) => r.messageId)).toEqual([top, root]);
     expect(out.omitted).toBeUndefined();
   });
 
-  it("같은 채널의 다른 세션(대화)에 단 리액션은 이 세션 몫이 아니다 — 세션마다 커서가 따로라 좁히지 않으면 두 세션에 다 실린다", () => {
+  it("같은 채널의 다른 세션(대화)에 단 리액션은 이 세션 몫이 아니다 — 세션마다 커서가 따로라 좁히지 않으면 두 세션에 다 실린다", async () => {
     const c = setup();
     const mine = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const otherSession = seedConversation(c.db, c.channelId, { createdBy: c.userId, createdAt: T0 });
@@ -311,14 +313,17 @@ describe("pendingReactionsFor", () => {
     react(c.db, mine, c.mia, "👍", at(10));
     react(c.db, theirs, c.mia, "👀", at(11));
 
-    expect(pendingReactionsFor(c.db, channelScope(c, at(0))).reactions.map((r) => r.messageId)).toEqual([
-      mine,
-    ]);
-    const other = pendingReactionsFor(c.db, { ...channelScope(c, at(0)), conversationId: otherSession });
+    expect(
+      (await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions.map((r) => r.messageId),
+    ).toEqual([mine]);
+    const other = await pendingReactionsFor(c.db, {
+      ...channelScope(c, at(0)),
+      conversationId: otherSession,
+    });
     expect(other.reactions.map((r) => r.messageId)).toEqual([theirs]);
   });
 
-  it("스레드 범위는 루트 + 그 스레드 답글 — 다른 스레드·최상위 글 제외", () => {
+  it("스레드 범위는 루트 + 그 스레드 답글 — 다른 스레드·최상위 글 제외", async () => {
     const c = setup();
     const root = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const reply = post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: root });
@@ -327,7 +332,7 @@ describe("pendingReactionsFor", () => {
     for (const [i, id] of [root, reply, otherRoot, otherReply].entries())
       react(c.db, id, c.mia, "👀", at(10 + i));
 
-    const out = pendingReactionsFor(c.db, {
+    const out = await pendingReactionsFor(c.db, {
       conversationId: c.conversationId,
       agentId: c.agentId,
       threadRootId: root,
@@ -361,7 +366,7 @@ describe("pendingReactionsFor", () => {
         threadRootId: root,
       })
     ).session;
-    const out = pendingReactionsFor(c.db, {
+    const out = await pendingReactionsFor(c.db, {
       conversationId: c.conversationId,
       agentId: c.agentId,
       threadRootId: root,
@@ -370,12 +375,12 @@ describe("pendingReactionsFor", () => {
     expect(out.reactions.map((r) => [r.messageId, r.emoji])).toEqual([[root, "👍"]]);
   });
 
-  it("since 와 같거나 이른 리액션은 뺀다 — 이후만", () => {
+  it("since 와 같거나 이른 리액션은 뺀다 — 이후만", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     react(c.db, m, c.mia, "👍", at(5));
     react(c.db, m, c.userId, "👍", at(6));
-    const out = pendingReactionsFor(c.db, channelScope(c, at(5)));
+    const out = await pendingReactionsFor(c.db, channelScope(c, at(5)));
     expect(out.reactions.map((r) => r.by)).toEqual(["owner"]);
     expect(out.latestAt).toEqual(at(6));
   });
@@ -385,10 +390,10 @@ describe("pendingReactionsFor", () => {
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     await set(c, c.mia, m, "👍", true, at(5));
     await set(c, c.mia, m, "👍", false, at(6));
-    expect(pendingReactionsFor(c.db, channelScope(c, at(0))).reactions).toEqual([]);
+    expect((await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions).toEqual([]);
   });
 
-  it("25개면 최근 20개를 at 오름차순으로, omitted 5, latestAt 은 가장 늦은 것", () => {
+  it("25개면 최근 20개를 at 오름차순으로, omitted 5, latestAt 은 가장 늦은 것", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const emojis = [...REACTION_EMOJIS];
@@ -396,7 +401,7 @@ describe("pendingReactionsFor", () => {
     const users25 = Array.from({ length: 25 }, (_, i) => c.addUser(`u${String(i).padStart(2, "0")}`));
     users25.forEach((u, i) => react(c.db, m, u, emojis[i % emojis.length] as string, at(i + 1)));
 
-    const out = pendingReactionsFor(c.db, channelScope(c, at(0)));
+    const out = await pendingReactionsFor(c.db, channelScope(c, at(0)));
     expect(out.reactions).toHaveLength(20);
     expect(out.omitted).toBe(5);
     expect(out.reactions.map((r) => r.by)).toEqual(
@@ -406,7 +411,7 @@ describe("pendingReactionsFor", () => {
     expect(out.latestAt).toEqual(at(25));
   });
 
-  it("omitted 는 고른 것과 같은 조건으로 센다 — since 이전·범위 밖 리액션이 섞여도 범위 안 22개면 2", () => {
+  it("omitted 는 고른 것과 같은 조건으로 센다 — since 이전·범위 밖 리액션이 섞여도 범위 안 22개면 2", async () => {
     const c = setup();
     const top = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const reply = post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: top });
@@ -424,27 +429,27 @@ describe("pendingReactionsFor", () => {
     react(c.db, human, c.mia, "👍", at(41));
     react(c.db, foreignChannel, c.mia, "👍", at(42));
 
-    const out = pendingReactionsFor(c.db, channelScope(c, at(5)));
+    const out = await pendingReactionsFor(c.db, channelScope(c, at(5)));
     expect(out.reactions).toHaveLength(20);
     expect(out.omitted).toBe(2);
     expect(out.reactions[0]?.at).toBe(at(12).toISOString());
     expect(out.latestAt).toEqual(at(31));
   });
 
-  it("비활성 멤버의 리액션도 by 가 그 핸들이다", () => {
+  it("비활성 멤버의 리액션도 by 가 그 핸들이다", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const gone = c.addUser("gone");
     // 멤버 비활성화는 membership 에 시각만 적고 users 행(계정·핸들)은 남긴다 — 질의는 u.handle 을 읽는다
-    c.db
+    await c.db
       .insert(memberships)
       .values({ id: uuid(), workspaceId: c.workspaceId, userId: gone, role: "member", deactivatedAt: at(3) })
       .run();
     react(c.db, m, gone, "✅", at(2));
-    expect(pendingReactionsFor(c.db, channelScope(c, at(0))).reactions[0]?.by).toBe("gone");
+    expect((await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0]?.by).toBe("gone");
   });
 
-  it("excerpt 는 멘션 토큰이 @핸들로 풀리고 마크다운 표시가 걷힌 앞 60자다", () => {
+  it("excerpt 는 멘션 토큰이 @핸들로 풀리고 마크다운 표시가 걷힌 앞 60자다", async () => {
     const c = setup();
     const m = post(c.db, {
       channelId: c.channelId,
@@ -453,12 +458,12 @@ describe("pendingReactionsFor", () => {
       mentionUsers: [c.mia],
     });
     react(c.db, m, c.userId, "👍", at(5));
-    const excerpt = pendingReactionsFor(c.db, channelScope(c, at(0))).reactions[0]?.excerpt;
+    const excerpt = (await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0]?.excerpt;
     expect(excerpt?.startsWith("@mia 님, 가가")).toBe(true);
     expect(excerpt?.length).toBe(60);
   });
 
-  it("excerpt 는 에이전트 멘션 토큰도 @핸들로 푼다", () => {
+  it("excerpt 는 에이전트 멘션 토큰도 @핸들로 푼다", async () => {
     const c = setup();
     const m = post(c.db, {
       channelId: c.channelId,
@@ -467,16 +472,16 @@ describe("pendingReactionsFor", () => {
       mentionAgents: [c.agentId],
     });
     react(c.db, m, c.userId, "👍", at(5));
-    expect(pendingReactionsFor(c.db, channelScope(c, at(0))).reactions[0]?.excerpt).toBe(
+    expect((await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0]?.excerpt).toBe(
       "@dev 에게 넘깁니다",
     );
   });
 
-  it("excerpt 는 UTF-16 60 안에서 글자 단위로 자른다 — 서로게이트 쌍을 가르지 않고 계약 스키마를 지난다", () => {
+  it("excerpt 는 UTF-16 60 안에서 글자 단위로 자른다 — 서로게이트 쌍을 가르지 않고 계약 스키마를 지난다", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId, bodyMd: `가${"😀".repeat(40)}` });
     react(c.db, m, c.userId, "👍", at(5));
-    const reaction = pendingReactionsFor(c.db, channelScope(c, at(0))).reactions[0];
+    const reaction = (await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0];
     // 가(1) + 😀 29개(58) = 59 — 30번째 😀 를 넣으면 61 이라 멈춘다
     expect(reaction?.excerpt).toBe(`가${"😀".repeat(29)}`);
     expect(InboundReaction.safeParse(reaction).success).toBe(true);
@@ -484,10 +489,10 @@ describe("pendingReactionsFor", () => {
 });
 
 describe("advanceReactionCursor", () => {
-  it("올리기만 하고 뒤로 가지 않는다", () => {
+  it("올리기만 하고 뒤로 가지 않는다", async () => {
     const c = setup();
     const sessionId = uuid();
-    c.db
+    await c.db
       .insert(agentSessions)
       .values({
         id: sessionId,
@@ -502,16 +507,16 @@ describe("advanceReactionCursor", () => {
     const read = () =>
       c.db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).get()?.reactionsSeenAt;
 
-    advanceReactionCursor(c.db, sessionId, at(20));
+    await advanceReactionCursor(c.db, sessionId, at(20));
     expect(read()).toEqual(at(20));
-    advanceReactionCursor(c.db, sessionId, at(15));
+    await advanceReactionCursor(c.db, sessionId, at(15));
     expect(read()).toEqual(at(20));
   });
 
-  it("커서가 null 인 행은 주어진 시각으로 채운다", () => {
+  it("커서가 null 인 행은 주어진 시각으로 채운다", async () => {
     const c = setup();
     const sessionId = uuid();
-    c.db
+    await c.db
       .insert(agentSessions)
       .values({
         id: sessionId,
@@ -522,8 +527,8 @@ describe("advanceReactionCursor", () => {
         promptRevisionAtStart: 1,
       })
       .run();
-    advanceReactionCursor(c.db, sessionId, at(7));
-    expect(c.db.select().from(agentSessions).get()?.reactionsSeenAt).toEqual(at(7));
+    await advanceReactionCursor(c.db, sessionId, at(7));
+    expect((await c.db.select().from(agentSessions).get())?.reactionsSeenAt).toEqual(at(7));
   });
 });
 

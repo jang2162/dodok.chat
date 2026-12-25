@@ -309,7 +309,7 @@ describe("router service", () => {
     await router.routeMessage(plain);
 
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(listMessages(t.db, t.channel.id, { limit: 50 }).messages.map((m) => m.id)).toEqual(
+    expect((await listMessages(t.db, t.channel.id, { limit: 50 })).messages.map((m) => m.id)).toEqual(
       expect.arrayContaining([mention.id, plain.id]),
     );
     expect(t.systemMessages().map((m) => m.bodyMd)).toEqual([
@@ -736,8 +736,8 @@ describe("createServices — 위임 모아 받기", () => {
 });
 
 describe("router service — 에이전트 명령", () => {
-  const created = (t: Awaited<ReturnType<typeof setup>>) =>
-    listMessages(t.db, t.channel.id, { limit: 50 }).messages;
+  const created = async (t: Awaited<ReturnType<typeof setup>>) =>
+    (await listMessages(t.db, t.channel.id, { limit: 50 })).messages;
   it("@dev /status → command 런 하나에 명령을 싣는다", async () => {
     const t = await setup();
     await t.router.routeMessage(await t.human("@dev /status"));
@@ -756,7 +756,7 @@ describe("router service — 에이전트 명령", () => {
     await t.router.routeMessage(message);
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.systemMessages().map((m) => m.bodyMd)).toEqual(["dodok에서 사용할 수 없는 명령입니다"]);
-    expect(created(t).some((m) => m.id === message.id)).toBe(true);
+    expect((await created(t)).some((m) => m.id === message.id)).toBe(true);
   });
 
   it("러너 명령 — 이름이 사람 명령·허용 내장이 아닐 때만 스킬 별칭을 묻고, 별칭이 아니면 막는다", async () => {
@@ -989,7 +989,7 @@ describe("subsession", () => {
       await t.reply(t.latest(t.fin), "@dev 이 부분 봐 줘");
       const devRun = t.latest(t.dev);
       expect(devRun).toMatchObject({ conversationId: sub, triggerKind: "relay" });
-      const inside = listOpenDelegations(t.db, { conversationId: sub });
+      const inside = await listOpenDelegations(t.db, { conversationId: sub });
       expect(inside).toHaveLength(1);
       expect(inside[0]).toMatchObject({ delegatorAgentId: t.fin.id, status: "gathering" });
     } finally {

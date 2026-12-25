@@ -172,7 +172,7 @@ export function createRouter(deps: RouterDeps): Router {
 
   async function suppressed(sourceRun: Run, agentId: string): Promise<boolean> {
     try {
-      return deps.delegations?.suppressesRelay(sourceRun, agentId) ?? false;
+      return (await deps.delegations?.suppressesRelay(sourceRun, agentId)) ?? false;
     } catch (err) {
       logger.error({ err, runId: sourceRun.id, agentId }, "route: delegation suppress check failed");
       return false;

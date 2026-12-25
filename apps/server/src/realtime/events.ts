@@ -51,12 +51,12 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
   /** runId → 이번 막힘에서 이미 resync 를 받은 socket id */
   const resynced = new Map<string, Set<string>>();
 
-  const storedState = (runId: string): RunState | undefined => {
+  const storedState = async (runId: string): Promise<RunState | undefined> => {
     const run = getRun(opts.db, runId);
     return run && toRunState(run);
   };
 
-  const fanoutRunEvent = (event: RunEvent, channelId: string): void => {
+  const fanoutRunEvent = async (event: RunEvent, channelId: string): Promise<void> => {
     const room = channelRoom(channelId);
     const members = io.sockets.adapter.rooms.get(room);
     if (!members) return;
@@ -92,7 +92,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       if (sent.has(socket.id)) continue;
       sent.add(socket.id);
       // 끝난 런은 lastState 에 없다 — 그 뒤에 이어 붙은 서브에이전트 활동이면 저장된 상태로 이어 받게 한다
-      const run = lastState.get(event.runId) ?? storedState(event.runId);
+      const run = lastState.get(event.runId) ?? (await storedState(event.runId));
       if (!run) {
         opts.logger.warn(
           { runId: event.runId, socketId: socket.id },
@@ -105,33 +105,34 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
   };
 
   // 팬아웃 예외가 bus.emit 을 부른 쓰기 경로(서비스·오케스트레이터)로 번지지 않게 가둔다
-  const on = <K extends keyof BusEvents>(event: K, handler: (payload: BusEvents[K]) => void) =>
-    bus.on(event, (payload) => {
+  const on = <K extends keyof BusEvents>(event: K, handler: (payload: BusEvents[K]) => Promise<unknown>) =>
+    bus.on(event, async (payload) => {
       try {
-        handler(payload);
+        await handler(payload);
       } catch (err) {
         opts.logger.error({ err, event }, "wire fanout failed");
       }
     });
 
   // 받을 사람은 보낼 때마다 membership 에서 읽는다 — 역할이 바뀌면 재접속 없이 다음 이벤트부터 따른다. 없으면 아무에게도 안 간다
-  const roleRooms = (roles: TeamRole[]): string[] => roleUsers(roles).map(userRoom);
-  const roleUsers = (roles: TeamRole[]): string[] =>
-    opts.db
-      .select({ userId: memberships.userId })
-      .from(memberships)
-      .where(
-        and(
-          eq(memberships.workspaceId, opts.workspaceId),
-          inArray(memberships.role, roles),
-          isNull(memberships.deactivatedAt),
-        ),
-      )
-      .all()
-      .map((row) => row.userId);
+  const roleRooms = async (roles: TeamRole[]): Promise<string[]> => (await roleUsers(roles)).map(userRoom);
+  const roleUsers = async (roles: TeamRole[]): Promise<string[]> =>
+    (
+      await opts.db
+        .select({ userId: memberships.userId })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.workspaceId, opts.workspaceId),
+            inArray(memberships.role, roles),
+            isNull(memberships.deactivatedAt),
+          ),
+        )
+        .all()
+    ).map((row) => row.userId);
 
   // 채널 사실(존재·이름·활동·승인)을 실을 룸 — 페이로드에 채널 행이 없는 이벤트는 매번 읽는다. 없는 채널이면 아무에게도 안 보낸다
-  const audienceRow = (channelId: string) =>
+  const audienceRow = async (channelId: string) =>
     opts.db
       .select({
         id: channels.id,
@@ -142,9 +143,9 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       .from(channels)
       .where(eq(channels.id, channelId))
       .get();
-  const audienceOf = (channelId: string): string[] => {
-    const row = audienceRow(channelId);
-    return row ? channelAudience(opts.db, row) : [];
+  const audienceOf = async (channelId: string): Promise<string[]> => {
+    const row = await audienceRow(channelId);
+    return row ? await channelAudience(opts.db, row) : [];
   };
   // 룸이 비면 io.to([]) 는 전체로 내보낸다 — 받을 사람이 없으면 아예 내지 않는다
   const toAudience = (rooms: string[]) => (rooms.length > 0 ? io.to(rooms) : undefined);
@@ -152,21 +153,22 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
   // 자동화 이름도 붙인다 — 안 붙이면 member 화면의 새 자동화 글이 다시 불러오기 전까지 「⚙ 자동화」로만 보인다. 런 루트(runRoot)도 —
   // 웹이 run.state 를 못 받은 탭(오프라인 사본 복원 직후 등)에서도 실시간 답을 루트 아래 묶는다(답 묶음 설계). 대상이 아니면 질의 없음.
   // 루트 글의 rootRuns 는 싣지 않는다 — 새 글에는 아직 런이 없고 뒤 상태는 run.state 가 맡는다
-  const hydrate = (message: Message): Message =>
+  const hydrate = async (message: Message): Promise<Message> =>
     withRunRoots(
       opts.db,
-      withAutomationNames(opts.db, withReactions(opts.db, withInteractions(opts.db, [message]))),
+      withAutomationNames(opts.db, await withReactions(opts.db, withInteractions(opts.db, [message]))),
     )[0] ?? message;
   // 갱신은 루트일 수 있다(카드 상호작용 등) — 요약을 빼고 보내면 웹 칩이 사라진다. 새 메시지는 답글이 있을 수 없어 요약을 보지 않는다
-  const hydrateUpdated = (message: Message): Message => hydrateForClient(opts.db, [message])[0] ?? message;
+  const hydrateUpdated = async (message: Message): Promise<Message> =>
+    (await hydrateForClient(opts.db, [message]))[0] ?? message;
 
   const offs = [
-    on("message.created", ({ message }) => {
+    on("message.created", async ({ message }) => {
       // 하이드레이션(상호작용·리액션 질의)이 던지면 원본으로 낸다 — 방금 저장한 글에는 붙일 행이 아직 없어 잃는 것이 없고, 안 내면
       // 채널 룸 구독자는 그 글을 다시 불러오기 전까지 못 본다
       let hydrated: Message;
       try {
-        hydrated = hydrate(message);
+        hydrated = await hydrate(message);
       } catch (err) {
         opts.logger.warn(
           { err, messageId: message.id },
@@ -178,7 +180,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
     }),
     // 구독하지 않은 채널의 새 글을 사이드바가 알도록 본문 없는 신호를 channelAudience 로 낸다. silent 메시지도 저장된 것이라 안 읽은 것이다.
     // 위와 따로 등록한다 — 위 처리기의 다른 예외(룸 emit 등)가 이 신호를 막지 않게. 버스는 등록 순서대로 부르므로 순서는 위가 먼저다
-    on("message.created", ({ message }) => {
+    on("message.created", async ({ message }) => {
       const { authorType } = message;
       if (
         message.kind !== "normal" ||
@@ -186,7 +188,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       )
         return;
       if (!message.authorId) return;
-      const row = audienceRow(message.channelId);
+      const row = await audienceRow(message.channelId);
       if (row === undefined) return;
       // DM 의 mentions 는 늘 비지만 에이전트의 보통 메시지는 주인을 부른 것으로 센다 — 스냅숏(reads/store.ts unreadFor)과 같은
       // 규칙이라야 배지가 새로고침 전후로 같다(에이전트 DM 계획 판정 PD10). DM 에는 스레드가 없어 답글 갈래는 따로 두지 않는다.
@@ -195,9 +197,9 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
         row.kind === "dm" && authorType === "agent" && row.dmOwnerId !== null
           ? [row.dmOwnerId]
           : row.kind === "direct"
-            ? humanParticipantIds(opts.db, row.id).filter((id) => id !== message.authorId)
+            ? (await humanParticipantIds(opts.db, row.id)).filter((id) => id !== message.authorId)
             : message.mentions.users;
-      toAudience(channelAudience(opts.db, row))?.emit("channel.activity", {
+      toAudience(await channelAudience(opts.db, row))?.emit("channel.activity", {
         channelId: message.channelId,
         conversationId: message.conversationId,
         seq: message.seq,
@@ -208,15 +210,15 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
         mentionedUserIds,
       });
     }),
-    on("conversation.read", ({ userId, ...update }) =>
+    on("conversation.read", async ({ userId, ...update }) =>
       io.to(userRoom(userId)).emit("conversation.read", update),
     ),
-    on("message.updated", (p) =>
+    on("message.updated", async (p) =>
       io
         .to(channelRoom(p.message.channelId))
-        .emit("message.updated", { ...p, message: hydrateUpdated(p.message) }),
+        .emit("message.updated", { ...p, message: await hydrateUpdated(p.message) }),
     ),
-    on("run.state", (p) => {
+    on("run.state", async (p) => {
       if (TERMINAL_STATUSES.has(p.run.status)) {
         lastState.delete(p.run.id);
         resynced.delete(p.run.id);
@@ -225,74 +227,82 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       }
       io.to(channelRoom(p.run.channelId)).emit("run.state", p);
     }),
-    on("run.event", ({ event, channelId }) => {
-      fanoutRunEvent(event, channelId);
+    on("run.event", async ({ event, channelId }) => {
+      await fanoutRunEvent(event, channelId);
       // 끝난 런에는 종료 run.state 가 다시 오지 않는다 — 늦은 활동은 서브에이전트의 끝으로 닫히므로 그때 지운다
       const ended = event.type === "SUBAGENT_FINISHED" || event.type === "SUBAGENT_ERROR";
       if (ended && !lastState.has(event.runId)) resynced.delete(event.runId);
     }),
-    on("tasks.updated", (p) => io.to(channelRoom(p.channelId)).emit("tasks.updated", p)),
+    on("tasks.updated", async (p) => io.to(channelRoom(p.channelId)).emit("tasks.updated", p)),
     // 승인은 채널 룸이 아니다 — 웹은 한 번에 한 채널만 구독하므로 채널 룸이면 다른 채널을 보고 있을 때 승인 카드도 알림도 아예
     // 닿지 않는다(브라우저 검증 D1·판정 7). 일반 채널은 워크스페이스 룸이어도 노출이 늘지 않는다: 누구나 그 채널을 구독해 같은
     // 페이로드를 받을 수 있다. DM 은 주인만, direct 는 참여자만 구독할 수 있으므로 그들에게만(channelAudience)
-    on("approval.requested", (p) =>
-      toAudience(audienceOf(p.approval.channelId))?.emit("approval.requested", p),
+    on("approval.requested", async (p) =>
+      toAudience(await audienceOf(p.approval.channelId))?.emit("approval.requested", p),
     ),
-    on("approval.resolved", (p) =>
-      toAudience(audienceOf(p.approval.channelId))?.emit("approval.resolved", p),
+    on("approval.resolved", async (p) =>
+      toAudience(await audienceOf(p.approval.channelId))?.emit("approval.resolved", p),
     ),
-    on("channel.created", (p) => toAudience(channelAudience(opts.db, p.channel))?.emit("channel.created", p)),
+    on("channel.created", async (p) =>
+      toAudience(await channelAudience(opts.db, p.channel))?.emit("channel.created", p),
+    ),
     // 구독하지 않은 탭의 사이드바에도 닿게(채널 보관 스펙 「채널 보관」 절의 API). 일반 채널은 channel.created 와 목록 REST 가 이미
     // 워크스페이스의 모든 채널을 주므로 노출이 늘지 않는다
-    on("channel.updated", (p) => toAudience(channelAudience(opts.db, p.channel))?.emit("channel.updated", p)),
+    on("channel.updated", async (p) =>
+      toAudience(await channelAudience(opts.db, p.channel))?.emit("channel.updated", p),
+    ),
     // 목록에서 지운 채널은 누구에게나 없는 채널이다(비활성 항목 숨김 스펙 4.3) — 구독은 subscribe 때만 판정하므로 룸에 남은 소켓은
     // 그 채널의 이벤트를 계속 받는다. 룸을 먼저 비우고 알린다. 지울 수 있는 것은 일반 채널뿐이라 받는 쪽은 워크스페이스 방이다
     // (channelAudience 의 channel 갈래 — 행을 다시 읽지 않는다)
-    on("channel.hidden", (p) => {
+    on("channel.hidden", async (p) => {
       if (p.channelIds.length === 0) return;
       const rooms = p.channelIds.map(channelRoom);
       io.in(rooms).socketsLeave(rooms);
       io.to(workspaceRoom(opts.workspaceId)).emit("channel.hidden", p);
     }),
-    on("channel.member.changed", (p) => io.to(channelRoom(p.channelId)).emit("channel.member.changed", p)),
-    on("conversation.created", (p) =>
+    on("channel.member.changed", async (p) =>
+      io.to(channelRoom(p.channelId)).emit("channel.member.changed", p),
+    ),
+    on("conversation.created", async (p) =>
       io.to(channelRoom(p.conversation.channelId)).emit("conversation.created", p),
     ),
-    on("conversation.agent_settings", (p) =>
+    on("conversation.agent_settings", async (p) =>
       io.to(channelRoom(p.channelId)).emit("conversation.agent_settings", p),
     ),
-    on("conversation.agents", (p) => io.to(channelRoom(p.channelId)).emit("conversation.agents", p)),
-    on("conversation.updated", (p) =>
+    on("conversation.agents", async (p) => io.to(channelRoom(p.channelId)).emit("conversation.agents", p)),
+    on("conversation.updated", async (p) =>
       io.to(channelRoom(p.conversation.channelId)).emit("conversation.updated", p),
     ),
-    on("people.changed", (p) => io.to(workspaceRoom(opts.workspaceId)).emit("people.changed", p)),
-    on("me.status", ({ userId, ...p }) => io.to(userRoom(userId)).emit("me.status", p)),
-    on("me.sidebar", ({ userId, ...p }) => io.to(userRoom(userId)).emit("me.sidebar", p)),
-    on("me.sessionLayout", ({ userId, ...p }) => io.to(userRoom(userId)).emit("me.sessionLayout", p)),
-    on("me.notify", ({ userId, ...p }) => io.to(userRoom(userId)).emit("me.notify", p)),
-    on("presence.changed", (p) => io.to(workspaceRoom(opts.workspaceId)).emit("presence.changed", p)),
-    on("agents.changed", (p) => io.to(workspaceRoom(opts.workspaceId)).emit("agents.changed", p)),
-    on("typing", (p) => io.to(channelRoom(p.channelId)).emit("typing", p)),
-    on("adapter.status", (p) => io.emit("adapter.status", p)),
-    on("system.notice", ({ userId, ...notice }) =>
+    on("people.changed", async (p) => io.to(workspaceRoom(opts.workspaceId)).emit("people.changed", p)),
+    on("me.status", async ({ userId, ...p }) => io.to(userRoom(userId)).emit("me.status", p)),
+    on("me.sidebar", async ({ userId, ...p }) => io.to(userRoom(userId)).emit("me.sidebar", p)),
+    on("me.sessionLayout", async ({ userId, ...p }) => io.to(userRoom(userId)).emit("me.sessionLayout", p)),
+    on("me.notify", async ({ userId, ...p }) => io.to(userRoom(userId)).emit("me.notify", p)),
+    on("presence.changed", async (p) => io.to(workspaceRoom(opts.workspaceId)).emit("presence.changed", p)),
+    on("agents.changed", async (p) => io.to(workspaceRoom(opts.workspaceId)).emit("agents.changed", p)),
+    on("typing", async (p) => io.to(channelRoom(p.channelId)).emit("typing", p)),
+    on("adapter.status", async (p) => io.emit("adapter.status", p)),
+    on("system.notice", async ({ userId, ...notice }) =>
       (userId === undefined ? io : io.to(userRoom(userId))).emit("system.notice", notice),
     ),
     // 연결 상태는 admin 이상에게 전체, member 에게는 그 사람의 연결만(연결 탭 통합 스펙 5.3) — 운영 화면은 admin 이상(팀 스펙 「역할과
     // 권한」 표)
-    on("setup.status", (p) => {
-      const rooms = roleRooms(["owner", "admin"]);
+    on("setup.status", async (p) => {
+      const rooms = await roleRooms(["owner", "admin"]);
       if (rooms.length > 0) io.to(rooms).emit("setup.status", p);
       // 연결을 하나라도 가진 member 에게만 — 가진 것이 없으면 걸러진 상태가 비어 보낼 것이 없다
       const owners = connectionOwners(opts.db, opts.workspaceId);
       const holders = new Set([...owners.gateways.values(), ...owners.runners.values()]);
-      for (const userId of roleUsers(["member"]).filter((id) => holders.has(id)))
+      for (const userId of (await roleUsers(["member"])).filter((id) => holders.has(id)))
         io.to(userRoom(userId)).emit("setup.status", {
           status: setupStatusFor(p.status, readableConnections(owners, { id: userId, role: "member" })),
         });
     }),
-    on("connections.changed", (p) => io.to(workspaceRoom(opts.workspaceId)).emit("connections.changed", p)),
-    on("ops.event", (p) => {
-      const rooms = roleRooms(["owner", "admin"]);
+    on("connections.changed", async (p) =>
+      io.to(workspaceRoom(opts.workspaceId)).emit("connections.changed", p),
+    ),
+    on("ops.event", async (p) => {
+      const rooms = await roleRooms(["owner", "admin"]);
       if (rooms.length > 0) io.to(rooms).emit("ops.event", p);
     }),
   ];
@@ -311,19 +321,19 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
  * PD4), direct 는 비활성이 아닌 사람 참여자 각자(사람 간 DM 스펙 7.3), 모르는 kind 는 아무도(빈 목록). DM 이 있는지·이름·활동·승인을
  * 남에게 보내지 않는다. 채널 사실을 workspace 룸으로 내는 새 이벤트는 이 함수를 거친다 — 빈 목록이면 내보내지 않는다(io.to([]) 는 전체다)
  */
-export function channelAudience(
+export async function channelAudience(
   db: DbOrTx,
   channel: { id: string; workspaceId: string; kind: string; dmOwnerId: string | null },
-): string[] {
+): Promise<string[]> {
   if (channel.kind === "channel") return [workspaceRoom(channel.workspaceId)];
   // 주인이 없는 DM 은 없다(스키마 판정). 그래도 비면 아무에게도 — workspace 룸으로 새지 않게
   if (channel.kind === "dm") return channel.dmOwnerId === null ? [] : [userRoom(channel.dmOwnerId)];
-  if (channel.kind === "direct") return humanParticipantIds(db, channel.id).map(userRoom);
+  if (channel.kind === "direct") return (await humanParticipantIds(db, channel.id)).map(userRoom);
   return [];
 }
 
 /** 비활성이 아닌 사람 참여자 id — 비활성 멤버는 어떤 대화도 못 읽는다(사람 간 DM 스펙 4.1) */
-function humanParticipantIds(db: DbOrTx, channelId: string): string[] {
+async function humanParticipantIds(db: DbOrTx, channelId: string): Promise<string[]> {
   return channelParticipants(db, channelId)
     .filter((p) => p.type === "user")
     .map((p) => p.id);

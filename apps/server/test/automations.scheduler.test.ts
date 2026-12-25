@@ -680,13 +680,15 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
   };
   const runsFor = (messageId: string) =>
     app.db.select().from(runs).where(eq(runs.triggerMessageId, messageId)).all();
-  const automationPosts = (channelId: string) =>
-    listMessages(app.db, channelId, { limit: 50 }).messages.filter((m) => m.authorType === "automation");
+  const automationPosts = async (channelId: string) =>
+    (await listMessages(app.db, channelId, { limit: 50 })).messages.filter(
+      (m) => m.authorType === "automation",
+    );
 
   it("문구의 @dev 는 멘션 런 하나 — 인바운드 보낸 사람은 system:automation 「자동화 <이름>」", async () => {
     const { channelId, automation } = await due("@dev 점검해 줘");
     await tick(deps(), new Date());
-    const [posted] = automationPosts(channelId);
+    const [posted] = await automationPosts(channelId);
     expect(posted).toBeDefined();
     expect(runsFor(posted?.id as string)).toEqual([
       expect.objectContaining({ agentId, triggerKind: "mention", relayDepth: 0 }),
@@ -708,7 +710,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
       .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, agentId)))
       .run();
     await tick(deps(), new Date());
-    const [posted] = automationPosts(channelId);
+    const [posted] = await automationPosts(channelId);
     expect(posted).toBeDefined();
     expect(runsFor(posted?.id as string)).toEqual([]);
   });
@@ -722,7 +724,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
       automation,
       `\`\`\`\`text\n<@a:${agentId}>\n\`\`\` @dev\n\`\`\`\``,
     );
-    expect(automationPosts(channelId).map((m) => m.id)).toEqual([posted.id]);
+    expect((await automationPosts(channelId)).map((m) => m.id)).toEqual([posted.id]);
     expect(runsFor(posted.id)).toEqual([]);
     expect(adapter.calls.send.some((s) => s.message.id === posted.id)).toBe(false);
   });
@@ -746,11 +748,11 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
 
       await tick(deps(), new Date());
 
-      const [posted] = automationPosts(channelId);
+      const [posted] = await automationPosts(channelId);
       expect(posted).toBeDefined();
       expect((await getAutomation(app.db, app.workspaceId, automation.id))?.lastStatus).toBe("ok");
       expect(runsFor(posted?.id as string)).toEqual([]);
-      const notices = listMessages(app.db, channelId, { limit: 50 }).messages.filter(
+      const notices = (await listMessages(app.db, channelId, { limit: 50 })).messages.filter(
         (m) => m.systemMeta?.kind === "run_limit",
       );
       expect(notices).toHaveLength(1);

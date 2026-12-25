@@ -190,7 +190,7 @@ describe("messages service", () => {
       }),
     ).rejects.toThrow(expect.objectContaining({ status: 400 }));
     expect(created).toHaveLength(0);
-    expect(listMessages(db, channelId, { limit: 10 }).messages).toEqual([]);
+    expect((await listMessages(db, channelId, { limit: 10 })).messages).toEqual([]);
   });
 
   it("평문 멘션은 워크스페이스의 가장 긴 핸들로 가른다 — 그것이 채널 밖·보관·다른 채널 별칭이면 채널의 짧은 핸들로 내려가지 않고 글자로 남는다(사람·에이전트·자동화 글)", async () => {
@@ -543,25 +543,25 @@ describe("messages service", () => {
     }
     const seqs = (page: { messages: Message[] }) => page.messages.map((m) => m.seq);
 
-    const before = listMessages(db, channelId, { beforeSeq: 3, limit: 2 });
+    const before = await listMessages(db, channelId, { beforeSeq: 3, limit: 2 });
     expect(seqs(before)).toEqual([1, 2]);
     expect(before.hasMore).toBe(false);
 
-    const olderMore = listMessages(db, channelId, { beforeSeq: 5, limit: 2 });
+    const olderMore = await listMessages(db, channelId, { beforeSeq: 5, limit: 2 });
     expect(seqs(olderMore)).toEqual([3, 4]);
     expect(olderMore.hasMore).toBe(true);
 
-    const latest = listMessages(db, channelId, { limit: 2 });
+    const latest = await listMessages(db, channelId, { limit: 2 });
     expect(seqs(latest)).toEqual([4, 5]);
     expect(latest.hasMore).toBe(true);
 
-    const after = listMessages(db, channelId, { afterSeq: 1, limit: 2 });
+    const after = await listMessages(db, channelId, { afterSeq: 1, limit: 2 });
     expect(seqs(after)).toEqual([2, 3]);
     expect(after.hasMore).toBe(true);
-    expect(listMessages(db, channelId, { afterSeq: 3, limit: 2 })).toMatchObject({ hasMore: false });
-    expect(seqs(listMessages(db, channelId, { afterSeq: 0, limit: 200 }))).toEqual([1, 2, 3, 4, 5]);
-    expect(seqs(listMessages(db, channelId, { afterSeq: 1, beforeSeq: 4, limit: 50 }))).toEqual([2, 3]);
-    expect(listMessages(db, uuid(), { limit: 10 })).toEqual({ messages: [], hasMore: false });
+    expect(await listMessages(db, channelId, { afterSeq: 3, limit: 2 })).toMatchObject({ hasMore: false });
+    expect(seqs(await listMessages(db, channelId, { afterSeq: 0, limit: 200 }))).toEqual([1, 2, 3, 4, 5]);
+    expect(seqs(await listMessages(db, channelId, { afterSeq: 1, beforeSeq: 4, limit: 50 }))).toEqual([2, 3]);
+    expect(await listMessages(db, uuid(), { limit: 10 })).toEqual({ messages: [], hasMore: false });
   });
 
   it("withInteractions — components 있는 메시지에만 붙고, 최신 20건이 오름차순", async () => {
@@ -673,7 +673,7 @@ describe("messages service", () => {
     });
     insertInteraction(db, card, userId, "ok", new Date());
 
-    const [user, listed] = listMessages(db, channelId, { limit: 50 }).messages;
+    const [user, listed] = (await listMessages(db, channelId, { limit: 50 })).messages;
     expect(user?.interactions).toEqual([]);
     expect(listed?.interactions).toMatchObject([{ userId, itemId: "ok", componentId: card.components?.id }]);
     // 서버 내부 읽기(getMessage)는 거치지 않는다
@@ -690,7 +690,7 @@ describe("messages service", () => {
         clientMsgId: `c${i}`,
       });
     }
-    const page = listMessages(db, channelId, { afterSeq: 0, limit: 1000 });
+    const page = await listMessages(db, channelId, { afterSeq: 0, limit: 1000 });
     expect(page.messages).toHaveLength(200);
     expect(page.hasMore).toBe(true);
   });
@@ -732,7 +732,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
   it("hydrateForClient 는 에이전트 메시지에 runRoot 를 붙인다", async () => {
     const { db, root, devId, run, say } = await chain();
     const r = run(devId, root.id);
-    const [m] = hydrateForClient(db, [await say(devId, r.id, "o1")]);
+    const [m] = await hydrateForClient(db, [await say(devId, r.id, "o1")]);
     expect(m?.runRoot).toEqual({
       runId: r.id,
       agentId: devId,
@@ -747,7 +747,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
     const m1 = await say(devId, a.id, "o1");
     const b = run(finId, m1.id, { parentRunId: a.id, relayDepth: 1 });
     const m2 = await say(finId, b.id, "o2");
-    const [h1, h2] = hydrateForClient(db, [m1, m2]);
+    const [h1, h2] = await hydrateForClient(db, [m1, m2]);
     expect(h1?.runRoot?.rootMessageId).toBe(root.id);
     expect(h2?.runRoot).toEqual({
       runId: b.id,
@@ -766,7 +766,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
       bodyMd: "@dev 실행이 실패했습니다",
       systemMeta: { runId: r.id },
     });
-    const [m] = hydrateForClient(db, [sys]);
+    const [m] = await hydrateForClient(db, [sys]);
     expect(m?.runRoot).toEqual({
       runId: r.id,
       agentId: devId,
@@ -778,7 +778,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
   it("사람 글·info 시스템 글에는 붙지 않는다", async () => {
     const { db, bus, conversationId, root } = await chain();
     const info = await createSystemMessage(db, bus, { conversationId, kind: "info", bodyMd: "알림" });
-    const [a, b] = hydrateForClient(db, [root, info]);
+    const [a, b] = await hydrateForClient(db, [root, info]);
     expect(a?.runRoot).toBeUndefined();
     expect(b?.runRoot).toBeUndefined();
   });
@@ -789,7 +789,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
     const m1 = await say(devId, a.id, "o1");
     const b = run(finId, root.id);
     updateRun(db, b.id, { status: "aborted" });
-    const [h, agent] = hydrateForClient(db, [root, m1]);
+    const [h, agent] = await hydrateForClient(db, [root, m1]);
     expect(h?.rootRuns).toEqual([
       { runId: a.id, agentId: devId, status: "queued", triggerMessageId: root.id },
       { runId: b.id, agentId: finId, status: "aborted", triggerMessageId: root.id },
@@ -803,7 +803,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
     const m1 = await say(devId, a.id, "o1");
     const b = run(finId, m1.id, { parentRunId: a.id, relayDepth: 1 });
     const c = run(devId, m1.id, { parentRunId: a.id, relayDepth: 1 });
-    const [h, agent] = hydrateForClient(db, [root, m1]);
+    const [h, agent] = await hydrateForClient(db, [root, m1]);
     expect(h?.rootRuns?.map((r) => r.runId)).toEqual([a.id]);
     expect(agent?.rootRuns?.map((r) => r.runId)).toEqual([b.id, c.id]);
   });
@@ -821,7 +821,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
       sessionKey: `agent:${devId}:dodok:channel:${conversationId}`,
       createdAt: new Date(),
     });
-    const [h] = hydrateForClient(db, [root]);
+    const [h] = await hydrateForClient(db, [root]);
     expect(h?.rootRuns).toEqual([{ runId: r.id, agentId: devId, status: "queued" }]);
   });
 
@@ -841,7 +841,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
       clientMsgId: "b",
     });
     const made = Array.from({ length: ROOT_RUNS_MAX + 2 }, () => run(devId, root.id).id);
-    const [h, t, n] = hydrateForClient(db, [root, reply, bare]);
+    const [h, t, n] = await hydrateForClient(db, [root, reply, bare]);
     expect(t?.rootRuns).toBeUndefined();
     expect(n?.rootRuns).toBeUndefined();
     expect(h?.rootRuns?.map((r) => r.runId)).toEqual(made.slice(2));
@@ -886,7 +886,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
     });
     const rf = run(fin.id, "relay", m.id, 1);
     const deadline = new Date("2026-12-02T05:00:00.000Z");
-    insertDelegation(
+    await insertDelegation(
       db,
       {
         id: m.id,
@@ -909,19 +909,19 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
   it("listMessages carries the delegation summary on the delegation message", async () => {
     const t = await delegated();
     updateRun(t.db, t.ra.id, { status: "done", endedAt: new Date() });
-    const page = () => listMessages(t.db, t.channelId, { limit: 50 }).messages;
-    const find = (id: string) => page().find((m) => m.id === id);
-    expect(find(t.m.id)?.delegation).toEqual({
+    const page = async () => (await listMessages(t.db, t.channelId, { limit: 50 })).messages;
+    const find = async (id: string) => (await page()).find((m) => m.id === id);
+    expect((await find(t.m.id))?.delegation).toEqual({
       status: "gathering",
       total: 2,
       finished: 1, // 막힌 칸은 처음부터 끝남
       deadline: t.deadline.toISOString(),
     });
-    expect(find(t.human.id)?.delegation).toBeUndefined();
+    expect((await find(t.human.id))?.delegation).toBeUndefined();
     updateRun(t.db, t.rf.id, { status: "done", endedAt: new Date() });
     const wake = t.run(t.devId, "gather", t.m.id, 1);
-    updateDelegation(t.db, t.m.id, { status: "summarizing", timedOut: true, wakeRunId: wake.id });
-    expect(find(t.m.id)?.delegation).toEqual({
+    await updateDelegation(t.db, t.m.id, { status: "summarizing", timedOut: true, wakeRunId: wake.id });
+    expect((await find(t.m.id))?.delegation).toEqual({
       status: "summarizing",
       total: 2,
       finished: 2,
@@ -941,7 +941,10 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
       externalId: "o-wake",
       bodyMd: "정리",
     });
-    const [hydratedReply, hydratedM] = hydrateForClient(t.db, [reply, getMessage(t.db, t.m.id) as Message]);
+    const [hydratedReply, hydratedM] = await hydrateForClient(t.db, [
+      reply,
+      getMessage(t.db, t.m.id) as Message,
+    ]);
     expect(hydratedReply?.runRoot).toMatchObject({ runId: wake.id, triggerMessageId: t.m.id, gather: true });
     expect(hydratedM?.rootRuns).toEqual([
       { runId: t.rf.id, agentId: t.finId, status: "queued", triggerMessageId: t.m.id },
@@ -956,8 +959,8 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
   it("withDelegations does not query without agent messages", async () => {
     const t = await delegated();
     const spy = vi.spyOn(t.db, "select");
-    expect(withDelegations(t.db, [t.human])).toEqual([t.human]);
-    expect(withDelegations(t.db, [])).toEqual([]);
+    expect(await withDelegations(t.db, [t.human])).toEqual([t.human]);
+    expect(await withDelegations(t.db, [])).toEqual([]);
     expect(spy).not.toHaveBeenCalled();
     // 에이전트 글이 있으면 질의 한 번으로 위임 없음을 안다
     const plain = await createAgentMessage(t.db, t.bus, {
@@ -968,7 +971,7 @@ describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기
       bodyMd: "그냥",
     });
     spy.mockClear();
-    expect(withDelegations(t.db, [plain])).toEqual([plain]);
+    expect(await withDelegations(t.db, [plain])).toEqual([plain]);
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
   });
@@ -1040,7 +1043,7 @@ describe("createAutomationMessage", () => {
       bodyMd: "사람",
       clientMsgId: "h1",
     });
-    const [a, b, c] = hydrateForClient(db, [live, gone, human]);
+    const [a, b, c] = await hydrateForClient(db, [live, gone, human]);
     expect(a?.automationName).toBe("아침 점검");
     expect(Message.parse(a)).toEqual(a);
     expect(b).not.toHaveProperty("automationName");
@@ -1084,7 +1087,7 @@ describe("createAutomationMessage", () => {
       expect.objectContaining({ status: 409, body: expect.objectContaining({ code: "CHANNEL_ARCHIVED" }) }),
     );
     expect(created).toHaveLength(0);
-    expect(listMessages(db, channelId, { limit: 10 }).messages).toEqual([]);
+    expect((await listMessages(db, channelId, { limit: 10 })).messages).toEqual([]);
   });
 });
 

@@ -1,3 +1,4 @@
+import { filterAsync } from "../../async";
 import type { MessageDelegation, Run } from "@dodok/shared";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
@@ -24,32 +25,32 @@ export const MAX_HOPS = 32;
 export const isTerminal = (status: Run["status"]) => TERMINAL_STATUSES.has(status);
 export const isOpen = (d: Delegation) => OPEN_DELEGATION_STATUSES.includes(d.status);
 
-const hasOpenBackground = (db: DbOrTx, runId: string) =>
-  db
+const hasOpenBackground = async (db: DbOrTx, runId: string) =>
+  (await db
     .select({ id: runs.id })
     .from(runs)
     .where(and(eq(runs.backgroundOriginRunId, runId), notInArray(runs.status, [...TERMINAL_STATUSES])))
-    .get() !== undefined;
+    .get()) !== undefined;
 
 /**
  * 스펙 「끝났다의 판정」 — 종료 상태이고, 추가 응답 런이 남지 않았고, 그 런이 연 위임이 모두 닫혔고, 그 위임들의 정리 런도 같은
  * 방식으로 끝났을 때
  */
-export function runSettled(db: DbOrTx, runId: string, hops = 0): boolean {
+export async function runSettled(db: DbOrTx, runId: string, hops = 0): Promise<boolean> {
   if (hops > MAX_HOPS) return true;
   const run = getRun(db, runId);
   if (!run) return true;
-  if (!isTerminal(run.status) || hasOpenBackground(db, run.id)) return false;
-  for (const d of delegationsOpenedByRun(db, run.id)) {
+  if (!isTerminal(run.status) || (await hasOpenBackground(db, run.id))) return false;
+  for (const d of await delegationsOpenedByRun(db, run.id)) {
     if (isOpen(d)) return false;
-    if (d.wakeRunId && !runSettled(db, d.wakeRunId, hops + 1)) return false;
+    if (d.wakeRunId && !(await runSettled(db, d.wakeRunId, hops + 1))) return false;
   }
   return true;
 }
 
 /** 서브세션 칸은 그 대화가 닫혔을 때 끝남(서브세션 스펙 「닫기와 결과」) — 대화를 읽지 못하면(지워졌다) 끝난 것으로 본다 */
-export function subsessionClosed(db: DbOrTx, conversationId: string): boolean {
-  const row = db
+export async function subsessionClosed(db: DbOrTx, conversationId: string): Promise<boolean> {
+  const row = await db
     .select({ closedAt: conversations.closedAt })
     .from(conversations)
     .where(eq(conversations.id, conversationId))
@@ -58,19 +59,19 @@ export function subsessionClosed(db: DbOrTx, conversationId: string): boolean {
 }
 
 /** 런 칸은 runSettled, 서브세션 칸은 닫혔을 때, 막힌 칸은 처음부터 끝남 */
-export const memberSettled = (db: DbOrTx, m: DelegationMember) =>
+export const memberSettled = async (db: DbOrTx, m: DelegationMember) =>
   m.runId !== null
-    ? runSettled(db, m.runId)
+    ? await runSettled(db, m.runId)
     : m.subsessionId !== null
-      ? subsessionClosed(db, m.subsessionId)
+      ? await subsessionClosed(db, m.subsessionId)
       : true;
 
-function summaryOf(db: DbOrTx, d: Delegation): MessageDelegation {
-  const members = listMembers(db, d.id);
+async function summaryOf(db: DbOrTx, d: Delegation): Promise<MessageDelegation> {
+  const members = await listMembers(db, d.id);
   return {
     status: d.status,
     total: members.length,
-    finished: members.filter((m) => memberSettled(db, m)).length,
+    finished: (await filterAsync(members, async (m) => memberSettled(db, m))).length,
     ...(d.deadlineAt === null ? {} : { deadline: d.deadlineAt.toISOString() }),
     ...(d.timedOut ? { timedOut: true as const } : {}),
     ...(d.wakeRunId ? { wakeRunId: d.wakeRunId } : {}),
@@ -80,18 +81,25 @@ function summaryOf(db: DbOrTx, d: Delegation): MessageDelegation {
 }
 
 /** 위임 글 M 의 요약(위임 상태 줄) — 위임이 없으면 undefined */
-export function delegationSummary(db: DbOrTx, id: string): MessageDelegation | undefined {
-  const d = getDelegation(db, id);
-  return d ? summaryOf(db, d) : undefined;
+export async function delegationSummary(db: DbOrTx, id: string): Promise<MessageDelegation | undefined> {
+  const d = await getDelegation(db, id);
+  return d ? await summaryOf(db, d) : undefined;
 }
 
 /** 여러 글의 위임 요약 — 위임이 있는 글을 질의 한 번으로 고르고, 그 글만 위임·구성원·런을 더 읽는다 */
-export function delegationSummaries(db: DbOrTx, ids: string[]): Map<string, MessageDelegation> {
+export async function delegationSummaries(
+  db: DbOrTx,
+  ids: string[],
+): Promise<Map<string, MessageDelegation>> {
   const out = new Map<string, MessageDelegation>();
   if (ids.length === 0) return out;
-  const found = db.select({ id: delegations.id }).from(delegations).where(inArray(delegations.id, ids)).all();
+  const found = await db
+    .select({ id: delegations.id })
+    .from(delegations)
+    .where(inArray(delegations.id, ids))
+    .all();
   for (const { id } of found) {
-    const summary = delegationSummary(db, id);
+    const summary = await delegationSummary(db, id);
     if (summary) out.set(id, summary);
   }
   return out;

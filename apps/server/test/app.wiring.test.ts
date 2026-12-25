@@ -192,7 +192,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
           status: memberStatus,
           ...(memberStatus === "done" ? { endedAt: new Date() } : {}),
         });
-        insertDelegation(
+        await insertDelegation(
           first.db,
           {
             id: m.id,
@@ -215,12 +215,12 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
 
       const second = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()] });
       try {
-        await vi.waitFor(() => {
-          expect(getDelegation(second.db, open)?.wakeRunId).toEqual(expect.any(String));
-          expect(getDelegation(second.db, settled)?.wakeRunId).toEqual(expect.any(String));
+        await vi.waitFor(async () => {
+          expect((await getDelegation(second.db, open))?.wakeRunId).toEqual(expect.any(String));
+          expect((await getDelegation(second.db, settled))?.wakeRunId).toEqual(expect.any(String));
         });
         for (const id of [open, settled]) {
-          const d = getDelegation(second.db, id);
+          const d = await getDelegation(second.db, id);
           expect(d?.status).toBe("summarizing");
           expect(getRun(second.db, d?.wakeRunId ?? "")).toMatchObject({
             agentId: devId,
@@ -228,7 +228,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
             triggerMessageId: id,
           });
         }
-        expect(getDelegation(second.db, open)?.resultText).toContain("- @fin · 실패");
+        expect((await getDelegation(second.db, open))?.resultText).toContain("- @fin · 실패");
       } finally {
         await second.close();
       }
@@ -262,8 +262,8 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       });
       await first.close();
 
-      const posted = (app: App) =>
-        listMessages(app.db, channelId, { limit: 200 }).messages.filter(
+      const posted = async (app: App) =>
+        (await listMessages(app.db, channelId, { limit: 200 })).messages.filter(
           (m) => m.authorType === "automation" && m.authorId === automation.id,
         );
       const secondAdapter = new FakeAdapter();
@@ -281,13 +281,13 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       let runId: string | undefined;
       try {
         expect(postedAtConnect).toBe(0);
-        await vi.waitFor(() => expect(posted(second)).toHaveLength(1));
+        await vi.waitFor(async () => expect(await posted(second)).toHaveLength(1));
         await vi.waitFor(() => expect(secondAdapter.calls.send).toHaveLength(1));
         runId = secondAdapter.calls.send[0]?.runId;
         // 부팅 틱이 recoverOnBoot 뒤라 그 런은 이 부팅이 닫지 않는다
         expect(getRun(second.db, runId as string)).toMatchObject({
           status: "queued",
-          triggerMessageId: posted(second)[0]?.id,
+          triggerMessageId: (await posted(second))[0]?.id,
         });
       } finally {
         await second.close();
@@ -297,7 +297,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       await third.close(); // 닫기는 진행 중인 틱을 기다린다
       const reopened = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
       try {
-        expect(posted(reopened)).toHaveLength(1);
+        expect(await posted(reopened)).toHaveLength(1);
         expect(await getAutomation(reopened.db, reopened.workspaceId, automation.id)).toMatchObject({
           lastStatus: "ok",
           nextRunAt: expect.any(Date),
@@ -333,7 +333,9 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         expect((await getAutomation(app.db, app.workspaceId, automation.id))?.lastStatus).toBe("ok"),
       );
       expect(
-        listMessages(app.db, channelId, { limit: 10 }).messages.filter((m) => m.authorType === "automation"),
+        (await listMessages(app.db, channelId, { limit: 10 })).messages.filter(
+          (m) => m.authorType === "automation",
+        ),
       ).toHaveLength(1);
     } finally {
       await app.close();
@@ -797,7 +799,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
         ts: new Date().toISOString(),
       })) as { ok: boolean; data?: { messageId: string } };
       expect(ack.ok).toBe(true);
-      const stored = listMessages(app.db, channelId, { limit: 10 }).messages;
+      const stored = (await listMessages(app.db, channelId, { limit: 10 })).messages;
       expect(stored).toEqual([
         expect.objectContaining({ id: ack.data?.messageId, authorId: agentId, bodyMd: "정본" }),
       ]);
@@ -822,7 +824,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
         ok: false,
         error: { code: "FORBIDDEN", message: "이 대화에만 보낼 수 있습니다" },
       });
-      expect(listMessages(app.db, archived, { limit: 10 }).messages).toEqual([]);
+      expect((await listMessages(app.db, archived, { limit: 10 })).messages).toEqual([]);
 
       const notice = new Promise((resolve) => plugin.once("system.notice", resolve));
       const started = performance.now();

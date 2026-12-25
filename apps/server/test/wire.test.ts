@@ -661,7 +661,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
       });
       expect(res).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
     }
-    expect(listMessages(app.db, channel.id, { limit: 10 }).messages).toEqual([]);
+    expect((await listMessages(app.db, channel.id, { limit: 10 })).messages).toEqual([]);
     expect(route).not.toHaveBeenCalled();
 
     // 거절된 두 번이 seq 를 먹지 않았다 — 다음 메시지가 seq 1
@@ -713,7 +713,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     const again = await socket.emitWithAck("message.send", payload);
     expect(again).toEqual(first);
     expect(route).toHaveBeenCalledTimes(1);
-    expect(listMessages(app.db, channel.id, { limit: 10 }).messages).toHaveLength(1);
+    expect((await listMessages(app.db, channel.id, { limit: 10 })).messages).toHaveLength(1);
   });
 
   it("런 핸들러 — runs 로 위임(userId 포함), HttpError 는 그 코드, 그 밖 예외는 INTERNAL + 로그", async () => {

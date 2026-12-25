@@ -252,7 +252,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         bodyMd: "맡김",
         externalId: `ext-${++n}`,
       });
-      insertDelegation(
+      await insertDelegation(
         app.db,
         {
           id: delegation.id,

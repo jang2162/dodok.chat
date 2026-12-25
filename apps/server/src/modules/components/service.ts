@@ -265,7 +265,7 @@ async function retryTarget(tx: DbOrTx, message: Message): Promise<Target> {
  */
 async function gatherTriggerOf(tx: DbOrTx, run: Run) {
   const id = run.triggerMessageId;
-  const text = id === undefined ? null : (getDelegation(tx, id)?.resultText ?? null);
+  const text = id === undefined ? null : ((await getDelegation(tx, id))?.resultText ?? null);
   if (id === undefined || text === null) throw apiError("VALIDATION", "run is not retryable");
   return { delegationId: id, messageId: id, text };
 }

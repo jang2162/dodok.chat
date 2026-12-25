@@ -1182,7 +1182,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 리액션은 그 판정 뒤에 세션 행을 다시 읽어 고른다(리액션 계획 판정 PR1) — 새 세션으로 열었으면 커서가 지금으로 올라 그 전에
     // 달린 것을 싣지 않는다. ensureSession 이 돌려준 행의 커서는 판정 전 값이다
     const reactionsSince = (await getSessionRow(db, session.id))?.reactionsSeenAt ?? null;
-    const reactions = pendingReactionsFor(db, {
+    const reactions = await pendingReactionsFor(db, {
       conversationId: run.conversationId,
       agentId: run.agentId,
       threadRootId: run.threadRootId ?? null,
@@ -1317,7 +1317,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 것 가운데 가장 늦은 시각이라 ack 를 기다리는 사이 달린 것도 다음 런에 남는다. null 이던 커서(싣지 않았다)는 지금으로 채운다 —
     // 옛 리액션을 한꺼번에 싣지 않게(리액션 스펙 「`agent_sessions.reactions_seen_at`」 절)
     const reactionCursor = reactions.latestAt ?? (reactionsSince === null ? now() : undefined);
-    if (reactionCursor !== undefined) advanceReactionCursor(db, session.id, reactionCursor);
+    if (reactionCursor !== undefined) await advanceReactionCursor(db, session.id, reactionCursor);
     // 스레드 답글 커서도 같은 자리·같은 규칙 — 고려한 답글(밀린 스레드 것까지)의 가장 늦은 시각, null 이던 커서는 지금으로
     if (threadUpdates !== undefined && threadUpdatesSince !== undefined) {
       const threadCursor = threadUpdates.latestAt ?? (threadUpdatesSince.since === null ? now() : undefined);

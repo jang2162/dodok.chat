@@ -89,7 +89,11 @@ function rowToMember(row: MemberRow): DelegationMember {
   };
 }
 
-export function insertDelegation(db: DbOrTx, d: NewDelegation, members: NewMember[]): Delegation {
+export async function insertDelegation(
+  db: DbOrTx,
+  d: NewDelegation,
+  members: NewMember[],
+): Promise<Delegation> {
   // 칸의 종류는 셋 가운데 하나 — 둘이 섞이면 끝남 판정(summary.ts memberSettled)이 어느 쪽을 볼지 모른다. 위임 행보다 먼저 본다
   for (const m of members) {
     const kinds = [m.runId, m.subsessionId ?? null, m.blockedReason].filter((v) => v !== null).length;
@@ -98,101 +102,116 @@ export function insertDelegation(db: DbOrTx, d: NewDelegation, members: NewMembe
         `delegation member ${m.position}: runId·subsessionId·blockedReason 가운데 정확히 하나가 있어야 한다`,
       );
   }
-  const row = db
+  const row = await db
     .insert(delegations)
     .values({ ...d, status: "gathering", timedOut: false })
     .returning()
     .get();
   if (members.length > 0) {
-    db.insert(delegationMembers)
+    await db
+      .insert(delegationMembers)
       .values(members.map((m) => ({ ...m, subsessionId: m.subsessionId ?? null, delegationId: d.id })))
       .run();
   }
   return rowToDelegation(row);
 }
 
-export function getDelegation(db: DbOrTx, id: string): Delegation | undefined {
-  const row = db.select().from(delegations).where(eq(delegations.id, id)).get();
+export async function getDelegation(db: DbOrTx, id: string): Promise<Delegation | undefined> {
+  const row = await db.select().from(delegations).where(eq(delegations.id, id)).get();
   return row ? rowToDelegation(row) : undefined;
 }
 
-export function listMembers(db: DbOrTx, id: string): DelegationMember[] {
-  return db
-    .select()
-    .from(delegationMembers)
-    .where(eq(delegationMembers.delegationId, id))
-    .orderBy(asc(delegationMembers.position))
-    .all()
-    .map(rowToMember);
+export async function listMembers(db: DbOrTx, id: string): Promise<DelegationMember[]> {
+  return (
+    await db
+      .select()
+      .from(delegationMembers)
+      .where(eq(delegationMembers.delegationId, id))
+      .orderBy(asc(delegationMembers.position))
+      .all()
+  ).map(rowToMember);
 }
 
 /** 열린(gathering·summarizing) 위임 — 대화로 거를 수 있다 */
-export function listOpenDelegations(db: DbOrTx, filter: { conversationId?: string } = {}): Delegation[] {
+export async function listOpenDelegations(
+  db: DbOrTx,
+  filter: { conversationId?: string } = {},
+): Promise<Delegation[]> {
   const open = inArray(delegations.status, [...OPEN_DELEGATION_STATUSES]);
-  return db
-    .select()
-    .from(delegations)
-    .where(filter.conversationId ? and(open, eq(delegations.conversationId, filter.conversationId)) : open)
-    .orderBy(asc(delegations.createdAt), asc(delegations.id))
-    .all()
-    .map(rowToDelegation);
+  return (
+    await db
+      .select()
+      .from(delegations)
+      .where(filter.conversationId ? and(open, eq(delegations.conversationId, filter.conversationId)) : open)
+      .orderBy(asc(delegations.createdAt), asc(delegations.id))
+      .all()
+  ).map(rowToDelegation);
 }
 
 /** 이 런이 구성원 칸에 든 위임(닫힌 것 포함) */
-export function delegationsOfMemberRun(db: DbOrTx, runId: string): Delegation[] {
-  return db
-    .select({ d: delegations })
-    .from(delegationMembers)
-    .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
-    .where(eq(delegationMembers.runId, runId))
-    .orderBy(asc(delegations.createdAt), asc(delegations.id))
-    .all()
-    .map((r) => rowToDelegation(r.d));
+export async function delegationsOfMemberRun(db: DbOrTx, runId: string): Promise<Delegation[]> {
+  return (
+    await db
+      .select({ d: delegations })
+      .from(delegationMembers)
+      .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
+      .where(eq(delegationMembers.runId, runId))
+      .orderBy(asc(delegations.createdAt), asc(delegations.id))
+      .all()
+  ).map((r) => rowToDelegation(r.d));
 }
 
 /** 이 서브세션이 구성원 칸에 든 위임(닫힌 것 포함) */
-export function delegationsOfSubsession(db: DbOrTx, conversationId: string): Delegation[] {
-  return db
-    .select({ d: delegations })
-    .from(delegationMembers)
-    .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
-    .where(eq(delegationMembers.subsessionId, conversationId))
-    .orderBy(asc(delegations.createdAt), asc(delegations.id))
-    .all()
-    .map((r) => rowToDelegation(r.d));
+export async function delegationsOfSubsession(db: DbOrTx, conversationId: string): Promise<Delegation[]> {
+  return (
+    await db
+      .select({ d: delegations })
+      .from(delegationMembers)
+      .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
+      .where(eq(delegationMembers.subsessionId, conversationId))
+      .orderBy(asc(delegations.createdAt), asc(delegations.id))
+      .all()
+  ).map((r) => rowToDelegation(r.d));
 }
 
 /** 이 런(위임자 런)이 연 위임(닫힌 것 포함) */
-export function delegationsOpenedByRun(db: DbOrTx, runId: string): Delegation[] {
-  return db
-    .select()
-    .from(delegations)
-    .where(eq(delegations.delegatorRunId, runId))
-    .orderBy(asc(delegations.createdAt), asc(delegations.id))
-    .all()
-    .map(rowToDelegation);
+export async function delegationsOpenedByRun(db: DbOrTx, runId: string): Promise<Delegation[]> {
+  return (
+    await db
+      .select()
+      .from(delegations)
+      .where(eq(delegations.delegatorRunId, runId))
+      .orderBy(asc(delegations.createdAt), asc(delegations.id))
+      .all()
+  ).map(rowToDelegation);
 }
 
-export function delegationByWakeRun(db: DbOrTx, runId: string): Delegation | undefined {
-  const row = db.select().from(delegations).where(eq(delegations.wakeRunId, runId)).get();
+export async function delegationByWakeRun(db: DbOrTx, runId: string): Promise<Delegation | undefined> {
+  const row = await db.select().from(delegations).where(eq(delegations.wakeRunId, runId)).get();
   return row ? rowToDelegation(row) : undefined;
 }
 
-export function updateDelegation(
+export async function updateDelegation(
   db: DbOrTx,
   id: string,
   patch: Partial<
     Pick<Delegation, "status" | "timedOut" | "wakeRunId" | "resultText" | "gatheredBy" | "closedAt">
   >,
-): Delegation {
-  const row = db.update(delegations).set(patch).where(eq(delegations.id, id)).returning().get();
+): Promise<Delegation> {
+  const row = await db.update(delegations).set(patch).where(eq(delegations.id, id)).returning().get();
   if (!row) throw apiError("NOT_FOUND", "delegation not found");
   return rowToDelegation(row);
 }
 
 /** 다시 실행·이어 가기 — 그 칸을 새 런으로 갈아 끼운다(막힘 사유는 지운다) */
-export function replaceMemberRun(db: DbOrTx, delegationId: string, position: number, runId: string): void {
-  db.update(delegationMembers)
+export async function replaceMemberRun(
+  db: DbOrTx,
+  delegationId: string,
+  position: number,
+  runId: string,
+): Promise<void> {
+  await db
+    .update(delegationMembers)
     .set({ runId, blockedReason: null })
     .where(and(eq(delegationMembers.delegationId, delegationId), eq(delegationMembers.position, position)))
     .run();

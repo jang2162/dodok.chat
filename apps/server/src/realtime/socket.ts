@@ -148,12 +148,12 @@ export function disconnectSessions(io: WireServer, sessionIds: readonly string[]
 }
 
 /** 세션 행이 아직 있고 만료 전인가 — connection 이 방에 든 뒤에 본다 */
-export function sessionAlive(db: Db, sessionId: string, now: Date = new Date()): boolean {
-  return !!db
+export async function sessionAlive(db: Db, sessionId: string, now: Date = new Date()): Promise<boolean> {
+  return !!(await db
     .select({ id: authSession.id })
     .from(authSession)
     .where(and(eq(authSession.id, sessionId), gt(authSession.expiresAt, now)))
-    .get();
+    .get());
 }
 
 /**
@@ -161,13 +161,18 @@ export function sessionAlive(db: Db, sessionId: string, now: Date = new Date()):
  * 쓰는 탭은 이것이 없으면 만료 뒤에도 산다. 지운 뒤에 끊는다(connection 은 방에 먼저 들고 확인한다).
  * REST 호출로 늘어난 세션은 expires_at 이 이미 뒤로 가 있어 걸리지 않는다. 앱이 SESSION_SWEEP_INTERVAL_MS 마다 부른다
  */
-export function sweepExpiredSessions(io: WireServer, db: Db, now: Date = new Date()): string[] {
-  const ids = db
-    .delete(authSession)
-    .where(lte(authSession.expiresAt, now))
-    .returning({ id: authSession.id })
-    .all()
-    .map((r) => r.id);
+export async function sweepExpiredSessions(
+  io: WireServer,
+  db: Db,
+  now: Date = new Date(),
+): Promise<string[]> {
+  const ids = (
+    await db
+      .delete(authSession)
+      .where(lte(authSession.expiresAt, now))
+      .returning({ id: authSession.id })
+      .all()
+  ).map((r) => r.id);
   disconnectSessions(io, ids);
   return ids;
 }
@@ -234,7 +239,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     const admission = ctx.db.section(async () => {
       try {
         void socket.join([userRoom(userId), sessionRoom(sessionId)]);
-        if (!roleOf(ctx.db, ctx.workspaceId, userId) || !sessionAlive(ctx.db, sessionId)) {
+        if (!roleOf(ctx.db, ctx.workspaceId, userId) || !(await sessionAlive(ctx.db, sessionId))) {
           socket.disconnect(true);
           return false;
         }
@@ -290,7 +295,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           const page =
             lastSeq === undefined
               ? { messages: [], hasMore: false }
-              : listMessages(ctx.db, channel.id, {
+              : await listMessages(ctx.db, channel.id, {
                   afterSeq: lastSeq,
                   limit: MESSAGE_PAGE_MAX,
                   scope: "all",
@@ -305,7 +310,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
             // 끊긴 사이 옛 루트에 붙은 답글이면 그 루트의 새 요약 — 루트 message.updated 를 못 받았다
             ...(lastSeq === undefined
               ? {}
-              : { threadRoots: threadRootsOf(ctx.db, channel.id, page.messages) }),
+              : { threadRoots: await threadRootsOf(ctx.db, channel.id, page.messages) }),
           };
         }),
       );

@@ -263,7 +263,7 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     expect(endpoints()).not.toContain("https://push.example/exp-stale");
     expect(rowOf("https://push.example/exp-stale")).toBeDefined();
 
-    sweepExpiredSessions(app.io, app.db);
+    await sweepExpiredSessions(app.io, app.db);
     expect(rowOf("https://push.example/exp-stale")).toBeUndefined();
     expect(rowOf("https://push.example/exp-live")).toMatchObject({ sessionId: live.id });
   });

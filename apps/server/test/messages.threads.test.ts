@@ -264,7 +264,7 @@ describe("스레드 답글 저장·요약", () => {
     expect(t.updated.at(-1)).toMatchObject({ id: root.id });
     expect(t.updated.at(-1)?.threadSummary?.participants).toEqual(expected);
     // 목록 경로 — 타임라인 읽기(withThreadSummaries)
-    const page = listMessages(t.db, t.channel.id, { limit: 50 });
+    const page = await listMessages(t.db, t.channel.id, { limit: 50 });
     expect(page.messages.find((m) => m.id === root.id)?.threadSummary?.participants).toEqual(expected);
   });
 
@@ -283,7 +283,9 @@ describe("스레드 답글 저장·요약", () => {
     const t = setup();
     const root = await t.human("루트");
     expect(threadSummaryOf(t.db, root.id)).toBeUndefined();
-    expect(listMessages(t.db, t.channel.id, { limit: 50 }).messages[0]).not.toHaveProperty("threadSummary");
+    expect((await listMessages(t.db, t.channel.id, { limit: 50 })).messages[0]).not.toHaveProperty(
+      "threadSummary",
+    );
   });
 
   it("threadRootId 가 답글·다른 채널 메시지·없는 id 면 VALIDATION, 아무것도 저장·발행하지 않는다(Review Focus 1)", async () => {
@@ -307,7 +309,7 @@ describe("스레드 답글 저장·요약", () => {
       ).rejects.toThrow(invalid);
     }
     expect({ created: t.created.length, updated: t.updated.length }).toEqual(before);
-    expect(listMessages(t.db, t.channel.id, { limit: 50, scope: "all" }).messages).toHaveLength(2);
+    expect((await listMessages(t.db, t.channel.id, { limit: 50, scope: "all" })).messages).toHaveLength(2);
   });
 
   it("같은 clientMsgId 재전송은 처음 답글 그대로 — 이벤트 없음", async () => {
@@ -416,7 +418,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     expect(await markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
     expect(t.updated).toHaveLength(1);
     // 채널(세션) 타임라인에 든다
-    const page = listMessages(t.db, t.channel.id, { limit: 50, scope: "channel" });
+    const page = await listMessages(t.db, t.channel.id, { limit: 50, scope: "channel" });
     expect(page.messages.map((m) => m.id)).toEqual([root.id, reply.id]);
   });
 
@@ -472,39 +474,43 @@ describe("listMessages 스코프·around", () => {
 
   it("기본(roots)은 루트만, 루트에 threadSummary", async () => {
     const t = await seeded();
-    const page = listMessages(t.db, t.channel.id, { limit: 50 });
+    const page = await listMessages(t.db, t.channel.id, { limit: 50 });
     expect(seqs(page)).toEqual([1, 3, 5, 7]);
     expect(page.messages[0]?.threadSummary?.count).toBe(2);
     expect(page.messages[1]?.threadSummary?.count).toBe(1);
     expect(page.messages[2]).not.toHaveProperty("threadSummary");
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 2, beforeSeq: 7 }))).toEqual([3, 5]);
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 2, afterSeq: 1 }))).toEqual([3, 5]);
+    expect(seqs(await listMessages(t.db, t.channel.id, { limit: 2, beforeSeq: 7 }))).toEqual([3, 5]);
+    expect(seqs(await listMessages(t.db, t.channel.id, { limit: 2, afterSeq: 1 }))).toEqual([3, 5]);
   });
 
   it("all 은 답글까지 seq 순, 답글에는 threadRootId", async () => {
     const t = await seeded();
-    const page = listMessages(t.db, t.channel.id, { limit: 50, scope: "all" });
+    const page = await listMessages(t.db, t.channel.id, { limit: 50, scope: "all" });
     expect(seqs(page)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(page.messages[1]?.threadRootId).toBe(t.r1.id);
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 3, afterSeq: 1, scope: "all" }))).toEqual([
+    expect(seqs(await listMessages(t.db, t.channel.id, { limit: 3, afterSeq: 1, scope: "all" }))).toEqual([
       2, 3, 4,
     ]);
   });
 
   it("thread 스코프는 루트 + 그 답글, 오래된 순·before/after", async () => {
     const t = await seeded();
-    const thread = listMessages(t.db, t.channel.id, { limit: 50, scope: { threadRootId: t.r1.id } });
+    const thread = await listMessages(t.db, t.channel.id, { limit: 50, scope: { threadRootId: t.r1.id } });
     expect(seqs(thread)).toEqual([1, 2, 6]);
     expect(thread.messages[0]?.threadSummary?.count).toBe(2);
     expect(thread.hasMore).toBe(false);
-    const latest = listMessages(t.db, t.channel.id, { limit: 2, scope: { threadRootId: t.r1.id } });
+    const latest = await listMessages(t.db, t.channel.id, { limit: 2, scope: { threadRootId: t.r1.id } });
     expect(seqs(latest)).toEqual([2, 6]);
     expect(latest.hasMore).toBe(true);
     expect(
-      seqs(listMessages(t.db, t.channel.id, { limit: 50, beforeSeq: 6, scope: { threadRootId: t.r1.id } })),
+      seqs(
+        await listMessages(t.db, t.channel.id, { limit: 50, beforeSeq: 6, scope: { threadRootId: t.r1.id } }),
+      ),
     ).toEqual([1, 2]);
     expect(
-      seqs(listMessages(t.db, t.channel.id, { limit: 50, afterSeq: 1, scope: { threadRootId: t.r1.id } })),
+      seqs(
+        await listMessages(t.db, t.channel.id, { limit: 50, afterSeq: 1, scope: { threadRootId: t.r1.id } }),
+      ),
     ).toEqual([2, 6]);
   });
 
@@ -513,28 +519,28 @@ describe("listMessages 스코프·around", () => {
     const also = await t.human("a4", { threadRootId: t.r3.id, alsoInChannel: true });
     await t.human("r9");
     expect(also.seq).toBe(8);
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 50, scope: "channel" }))).toEqual([
+    expect(seqs(await listMessages(t.db, t.channel.id, { limit: 50, scope: "channel" }))).toEqual([
       1, 3, 5, 7, 8, 9,
     ]);
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 50 }))).toEqual([1, 3, 5, 7, 9]);
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 2, beforeSeq: 9, scope: "channel" }))).toEqual([
-      7, 8,
-    ]);
+    expect(seqs(await listMessages(t.db, t.channel.id, { limit: 50 }))).toEqual([1, 3, 5, 7, 9]);
+    expect(
+      seqs(await listMessages(t.db, t.channel.id, { limit: 2, beforeSeq: 9, scope: "channel" })),
+    ).toEqual([7, 8]);
   });
 
   it("channel 의 around — 채널에도 보낸 답글 seq 면 그 글이 가운데, 보통 답글 seq 면 루트", async () => {
     const t = await seeded();
     const also = await t.human("a4", { threadRootId: t.r1.id, alsoInChannel: true });
     for (let i = 0; i < 3; i++) await t.human(`n${i}`);
-    const at = listMessages(t.db, t.channel.id, { limit: 2, aroundSeq: also.seq, scope: "channel" });
+    const at = await listMessages(t.db, t.channel.id, { limit: 2, aroundSeq: also.seq, scope: "channel" });
     expect(seqs(at)).toEqual([8, 9]);
     expect(at.messages.find((m) => m.seq === also.seq)?.alsoInChannel).toBe(true);
     // 보통 답글(seq 2 → 루트 1)
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 2, aroundSeq: 2, scope: "channel" }))).toEqual([
-      1, 3,
-    ]);
+    expect(
+      seqs(await listMessages(t.db, t.channel.id, { limit: 2, aroundSeq: 2, scope: "channel" })),
+    ).toEqual([1, 3]);
     // roots 범위에서는 채널에도 보낸 답글도 그 루트 자리
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 2, aroundSeq: also.seq }))).toEqual([1, 3]);
+    expect(seqs(await listMessages(t.db, t.channel.id, { limit: 2, aroundSeq: also.seq }))).toEqual([1, 3]);
   });
 
   it("스레드 답글은 채널에도 보냈든 아니든 그 글이 부른 런(rootRuns)을 싣는다 — 패널 안 묶음(부른 글 기준 설계 덧붙임)", async () => {
@@ -556,7 +562,7 @@ describe("listMessages 스코프·around", () => {
       });
     const r = run(also.id);
     const p = run(plain.id);
-    const page = listMessages(t.db, t.channel.id, { limit: 50, scope: "all" });
+    const page = await listMessages(t.db, t.channel.id, { limit: 50, scope: "all" });
     expect(page.messages.find((m) => m.id === also.id)?.rootRuns).toEqual([
       { runId: r.id, agentId: dev.id, status: "queued", triggerMessageId: also.id },
     ]);
@@ -568,16 +574,16 @@ describe("listMessages 스코프·around", () => {
   it("around 는 그 seq 앞뒤 절반 — hasMore 는 더 옛것, hasMoreAfter 는 더 새것", async () => {
     const t = setup();
     for (let i = 1; i <= 9; i++) await t.human(`m${i}`);
-    const mid = listMessages(t.db, t.channel.id, { limit: 4, aroundSeq: 5 });
+    const mid = await listMessages(t.db, t.channel.id, { limit: 4, aroundSeq: 5 });
     expect(seqs(mid)).toEqual([4, 5, 6, 7]);
     expect(mid).toMatchObject({ hasMore: true, hasMoreAfter: true });
-    const head = listMessages(t.db, t.channel.id, { limit: 4, aroundSeq: 1 });
+    const head = await listMessages(t.db, t.channel.id, { limit: 4, aroundSeq: 1 });
     expect(seqs(head)).toEqual([1, 2, 3]);
     expect(head).toMatchObject({ hasMore: false, hasMoreAfter: true });
-    const tail = listMessages(t.db, t.channel.id, { limit: 4, aroundSeq: 9 });
+    const tail = await listMessages(t.db, t.channel.id, { limit: 4, aroundSeq: 9 });
     expect(seqs(tail)).toEqual([8, 9]);
     expect(tail).toMatchObject({ hasMore: true, hasMoreAfter: false });
-    const one = listMessages(t.db, t.channel.id, { limit: 1, aroundSeq: 5 });
+    const one = await listMessages(t.db, t.channel.id, { limit: 1, aroundSeq: 5 });
     expect(seqs(one)).toEqual([5]);
     expect(one).toMatchObject({ hasMore: true, hasMoreAfter: true });
   });
@@ -585,13 +591,13 @@ describe("listMessages 스코프·around", () => {
   it("roots 스코프 around 가 답글 seq 면 그 루트를 가운데로", async () => {
     const t = await seeded();
     // seq 6 은 r1(seq 1) 의 답글
-    const page = listMessages(t.db, t.channel.id, { limit: 3, aroundSeq: 6 });
+    const page = await listMessages(t.db, t.channel.id, { limit: 3, aroundSeq: 6 });
     expect(seqs(page)).toEqual([1, 3]);
     expect(page).toMatchObject({ hasMore: false, hasMoreAfter: true });
     // 4 는 r3 의 답글 → r3 가운데
-    expect(seqs(listMessages(t.db, t.channel.id, { limit: 3, aroundSeq: 4 }))).toEqual([1, 3, 5]);
+    expect(seqs(await listMessages(t.db, t.channel.id, { limit: 3, aroundSeq: 4 }))).toEqual([1, 3, 5]);
     // thread 스코프에서는 답글 자리 그대로 — 6 이하 2개, 초과 1개(없음)
-    const thread = listMessages(t.db, t.channel.id, {
+    const thread = await listMessages(t.db, t.channel.id, {
       limit: 3,
       aroundSeq: 6,
       scope: { threadRootId: t.r1.id },
@@ -610,17 +616,17 @@ describe("listMessages 스코프·around", () => {
       await big.human("a", { threadRootId: root.id });
       await big.human("b", { threadRootId: root.id });
     }
-    const count = (db: Db, channelId: string) => {
+    const count = async (db: Db, channelId: string) => {
       const spy = countMessageReads(db);
       try {
-        const page = listMessages(db, channelId, { limit: 50 });
+        const page = await listMessages(db, channelId, { limit: 50 });
         return { reads: spy.count(), roots: page.messages.filter((m) => m.threadSummary).length };
       } finally {
         spy.restore();
       }
     };
-    const a = count(small.db, small.channel.id);
-    const b = count(big.db, big.channel.id);
+    const a = await count(small.db, small.channel.id);
+    const b = await count(big.db, big.channel.id);
     expect(a.roots).toBe(1);
     expect(b.roots).toBe(6);
     expect(b.reads).toBe(a.reads);
@@ -634,10 +640,10 @@ describe("listMessages 스코프·around", () => {
       for (let i = 0; i < roots; i++) ids.push((await t.human(`r${i}`)).id);
       const cut = (await t.human("경계")).seq;
       for (const id of [...ids].reverse()) await t.human("답", { threadRootId: id });
-      const page = listMessages(t.db, t.channel.id, { afterSeq: cut, limit: 50, scope: "all" });
+      const page = await listMessages(t.db, t.channel.id, { afterSeq: cut, limit: 50, scope: "all" });
       const spy = countMessageReads(t.db);
       try {
-        const got = threadRootsOf(t.db, t.channel.id, page.messages);
+        const got = await threadRootsOf(t.db, t.channel.id, page.messages);
         expect(got.map((m) => m.id)).toEqual(ids);
         expect(got.every((m) => m.threadSummary?.count === 1)).toBe(true);
         return spy.count();
@@ -868,7 +874,7 @@ describe("wire·REST — 스레드", () => {
       });
       expect(res).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
     }
-    const all = listMessages(app.db, channel.id, { limit: 50, scope: "all" });
+    const all = await listMessages(app.db, channel.id, { limit: 50, scope: "all" });
     expect(all.messages).toHaveLength(2);
   });
 

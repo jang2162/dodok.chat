@@ -438,7 +438,7 @@ describe("components service — interact", () => {
     });
     const reads = countInteractionReads(t.db);
     try {
-      const page = listMessages(t.db, t.channel.id, { limit: 50 });
+      const page = await listMessages(t.db, t.channel.id, { limit: 50 });
       expect(page.messages).toHaveLength(2);
       expect(page.messages.map((m) => m.interactions)).toEqual([[], []]);
       expect(reads.count()).toBe(0);
@@ -516,7 +516,7 @@ describe("components service — interact", () => {
       externalId: "out-m",
       bodyMd: "@fin 맡김",
     });
-    insertDelegation(
+    await insertDelegation(
       t.db,
       {
         id: m.id,
@@ -530,7 +530,7 @@ describe("components service — interact", () => {
       },
       [{ position: 0, agentId: t.fin.id, runId: null, blockedReason: "run_limit" }],
     );
-    updateDelegation(t.db, m.id, { status: "failed", resultText: "[위임 결과] 맡긴 글: @fin 맡김" });
+    await updateDelegation(t.db, m.id, { status: "failed", resultText: "[위임 결과] 맡긴 글: @fin 맡김" });
     const wake = insertRun(t.db, {
       channelId: t.channel.id,
       conversationId,
@@ -899,10 +899,12 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
     await expect(interact(t.deps, t.click(card, "go"))).rejects.toMatchObject({
       body: { code: "RUN_LIMIT" },
     });
-    const notices = listMessages(t.db, t.channel.id, {
-      limit: 50,
-      scope: { threadRootId: t.root.id },
-    }).messages.filter((m) => m.systemMeta?.kind === "run_limit");
+    const notices = (
+      await listMessages(t.db, t.channel.id, {
+        limit: 50,
+        scope: { threadRootId: t.root.id },
+      })
+    ).messages.filter((m) => m.systemMeta?.kind === "run_limit");
     expect(notices).toHaveLength(1);
   });
 });
@@ -962,7 +964,7 @@ describe("components service — 채널의 둘째 대화에 있는 카드", () =
     await expect(interact(t.deps, t.click(t.card, "go"))).rejects.toMatchObject({
       body: { code: "RUN_LIMIT" },
     });
-    const notices = listMessages(t.db, t.channel.id, { limit: 50 }).messages.filter(
+    const notices = (await listMessages(t.db, t.channel.id, { limit: 50 })).messages.filter(
       (m) => m.systemMeta?.kind === "run_limit",
     );
     expect(notices.map((m) => m.conversationId)).toEqual([t.conversationId]);

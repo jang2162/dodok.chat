@@ -425,7 +425,7 @@ export const HANDLERS: Handlers = {
         const root = getThreadRoot(ctx.db, conversation.channelId, input.threadRootId);
         if (!root || root.conversationId !== conversation.id) throw apiError("NOT_FOUND", "thread not found");
       }
-      const page = listMessages(ctx.db, conversation.channelId, {
+      const page = await listMessages(ctx.db, conversation.channelId, {
         conversationId: conversation.id,
         limit: input.limit,
         ...(input.beforeSeq === undefined ? {} : { beforeSeq: input.beforeSeq }),

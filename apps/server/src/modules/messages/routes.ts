@@ -84,13 +84,13 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
       const root = getThreadRoot(ctx.db, conversation.channelId, rootId);
       if (!root || root.conversationId !== conversation.id) throw apiError("NOT_FOUND", "thread not found");
-      const page = listMessages(ctx.db, conversation.channelId, {
+      const page = await listMessages(ctx.db, conversation.channelId, {
         ...query,
         aroundSeq: around,
         scope: { threadRootId: rootId },
         conversationId: conversation.id,
       });
-      return { root: hydrateForClient(ctx.db, [root])[0], ...page };
+      return { root: (await hydrateForClient(ctx.db, [root]))[0], ...page };
     }),
   );
   /**
@@ -105,7 +105,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
       const user = sessionUser(request);
       const found = getReadableMessage(ctx.db, id, user.workspaceId, user.id);
       if (!found) throw apiError("NOT_FOUND", "message not found");
-      return { ...found, message: hydrateForClient(ctx.db, [found.message])[0] };
+      return { ...found, message: (await hydrateForClient(ctx.db, [found.message]))[0] };
     }),
   );
 

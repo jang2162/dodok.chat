@@ -81,7 +81,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
       sessionKey: `k:${++n}`,
       createdAt: new Date(),
     });
-    insertDelegation(
+    await insertDelegation(
       app.db,
       {
         id: m.id,
@@ -113,11 +113,11 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     expect(res.statusCode).toBe(200);
     const body = res.json() as { delegation: MessageDelegation };
     expect(body.delegation.gatheredByPerson).toBe(true);
-    expect(getDelegation(app.db, id)?.gatheredBy).toBe(member.id);
-    expect(getDelegation(app.db, id)?.status).not.toBe("gathering");
+    expect((await getDelegation(app.db, id))?.gatheredBy).toBe(member.id);
+    expect((await getDelegation(app.db, id))?.status).not.toBe("gathering");
     // 두 번째 누름도 200 — 이미 정리로 넘어갔으면 아무것도 안 한다
     expect((await post(owner, id)).statusCode).toBe(200);
-    expect(getDelegation(app.db, id)?.gatheredBy).toBe(member.id);
+    expect((await getDelegation(app.db, id))?.gatheredBy).toBe(member.id);
   });
 
   it("없는 위임은 404", async () => {
@@ -134,7 +134,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     const conversationId = seedConversation(app.db, direct.id, { createdBy: app.ownerUserId });
     const id = await delegationIn(direct.id, conversationId);
     expect((await post(outsider.token, id)).statusCode).toBe(404);
-    expect(getDelegation(app.db, id)?.gatheredBy).toBeNull();
+    expect((await getDelegation(app.db, id))?.gatheredBy).toBeNull();
     expect((await post(member.token, id)).statusCode).toBe(200);
   });
 
@@ -148,6 +148,6 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     const res = await post(member.token, id);
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CONVERSATION_CLOSED" });
-    expect(getDelegation(app.db, id)?.status).toBe("gathering");
+    expect((await getDelegation(app.db, id))?.status).toBe("gathering");
   });
 });

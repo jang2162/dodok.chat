@@ -1,4 +1,4 @@
-import { mapAsync } from "../../async";
+import { everyAsync, mapAsync } from "../../async";
 import { type Message, RelayPolicy, type Run, type RunState } from "@dodok/shared";
 import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../../db/client";
@@ -77,7 +77,7 @@ export type DelegationService = {
   /** 열린 위임을 깨우지 않고 stopped 로 닫는다 — 큐에 선 정리 런도 멈춘다(부모 세션 연쇄 닫기) */
   closeWithoutWake(delegationId: string): Promise<void>;
   /** 이 글(sourceRun 의 글)이 targetAgentId 를 부른 것을 억제할까 — sourceRun 이 target 이 연 열린 위임의 아래에 있으면 true */
-  suppressesRelay(sourceRun: Run, targetAgentId: string): boolean;
+  suppressesRelay(sourceRun: Run, targetAgentId: string): Promise<boolean>;
   /** run.state 구독자 — 종료면 그 대화의 열린 위임을 다시 잰다. queued 이고 parentRunId 가 구성원이면 칸을 갈아 끼운다 */
   onRunState(run: RunState): Promise<void>;
   recoverOnBoot(): Promise<void>;
@@ -112,8 +112,8 @@ export function createDelegationService(deps: {
   const clearTimer = (h: ReturnType<typeof setTimeout>) => (deps.clearTimer ?? clearTimeout)(h);
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  const policyOf = (channelId: string) => {
-    const row = db
+  const policyOf = async (channelId: string) => {
+    const row = await db
       .select({ relayPolicy: channels.relayPolicy, archivedAt: channels.archivedAt })
       .from(channels)
       .where(eq(channels.id, channelId))
@@ -128,52 +128,52 @@ export function createDelegationService(deps: {
   const emitUpdated = async (id: string) => {
     try {
       const m = getMessage(db, id);
-      const [message] = m ? hydrateForClient(db, [m]) : [];
+      const [message] = m ? await hydrateForClient(db, [m]) : [];
       if (message) await bus.emit("message.updated", { message });
     } catch (err) {
       logger.error({ err, delegationId: id }, "delegation message emit failed");
     }
   };
 
-  const runSettled = (runId: string) => runSettledIn(db, runId);
-  const memberSettled = (m: DelegationMember) => memberSettledIn(db, m);
+  const runSettled = async (runId: string) => runSettledIn(db, runId);
+  const memberSettled = async (m: DelegationMember) => memberSettledIn(db, m);
 
   /** 그 런 아래(구성원·중첩 정리 런)의 가장 깊은 relayDepth */
-  const deepest = (runId: string, hops = 0): number => {
+  const deepest = async (runId: string, hops = 0): Promise<number> => {
     const run = getRun(db, runId);
     if (!run) return 0;
     let depth = run.relayDepth;
     if (hops > MAX_HOPS) return depth;
-    for (const d of delegationsOpenedByRun(db, run.id)) {
-      if (d.wakeRunId) depth = Math.max(depth, deepest(d.wakeRunId, hops + 1));
-      for (const m of listMembers(db, d.id)) {
-        if (m.runId) depth = Math.max(depth, deepest(m.runId, hops + 1));
+    for (const d of await delegationsOpenedByRun(db, run.id)) {
+      if (d.wakeRunId) depth = Math.max(depth, await deepest(d.wakeRunId, hops + 1));
+      for (const m of await listMembers(db, d.id)) {
+        if (m.runId) depth = Math.max(depth, await deepest(m.runId, hops + 1));
       }
     }
     return depth;
   };
 
   /** 스펙 「깨우기」 — 위임 한 번 = 릴레이 한 턴. 아래 런이 하나도 없으면(전부 막힘) 위임자 런 + 1 */
-  const wakeDepth = (d: Delegation): number => {
+  const wakeDepth = async (d: Delegation): Promise<number> => {
     let depth = (getRun(db, d.delegatorRunId)?.relayDepth ?? 0) + 1;
-    for (const m of listMembers(db, d.id)) {
-      if (m.runId) depth = Math.max(depth, deepest(m.runId));
+    for (const m of await listMembers(db, d.id)) {
+      if (m.runId) depth = Math.max(depth, await deepest(m.runId));
     }
     return depth;
   };
 
   /** 중첩이면 그 런이 연 마지막 위임의 정리 런(다시 중첩이면 그 정리 런) */
-  const finalRunOf = (run: Run, hops = 0): Run => {
+  const finalRunOf = async (run: Run, hops = 0): Promise<Run> => {
     if (hops > MAX_HOPS) return run;
-    const woken = delegationsOpenedByRun(db, run.id).filter((d) => d.wakeRunId !== null);
+    const woken = (await delegationsOpenedByRun(db, run.id)).filter((d) => d.wakeRunId !== null);
     const last = woken.at(-1);
     const wake = last?.wakeRunId ? getRun(db, last.wakeRunId) : undefined;
-    return wake ? finalRunOf(wake, hops + 1) : run;
+    return wake ? await finalRunOf(wake, hops + 1) : run;
   };
 
   /** 그 런의 마지막 답 — 지워졌으면 에이전트 쪽 다른 자리처럼 「(삭제된 메시지)」(메시지 수정·삭제 스펙 5.4) */
-  const lastAgentBody = (runId: string): string | undefined => {
-    const row = db
+  const lastAgentBody = async (runId: string): Promise<string | undefined> => {
+    const row = await db
       .select({ bodyMd: messages.bodyMd, deletedAt: messages.deletedAt })
       .from(messages)
       .where(and(eq(messages.runId, runId), eq(messages.kind, "normal")))
@@ -207,15 +207,15 @@ export function createDelegationService(deps: {
     }
     const run = getRun(db, m.runId);
     if (!run) return { handle, state: "error", reason: "런을 찾을 수 없음" };
-    if (!runSettled(run.id)) {
+    if (!(await runSettled(run.id))) {
       return {
         handle,
         state: "timed_out",
         reason: isTerminal(run.status) ? "아래 일 기다리는 중" : "아직 실행 중",
       };
     }
-    const final = finalRunOf(run);
-    const body = lastAgentBody(final.id) ?? lastAgentBody(run.id);
+    const final = await finalRunOf(run);
+    const body = (await lastAgentBody(final.id)) ?? (await lastAgentBody(run.id));
     const state = final.status === "done" ? "done" : final.status === "aborted" ? "aborted" : "error";
     const reason = state === "error" ? final.error?.message : undefined;
     return { handle, state, ...(body ? { body } : {}), ...(reason ? { reason } : {}) };
@@ -238,7 +238,7 @@ export function createDelegationService(deps: {
         db.later(
           async () => {
             await evaluateConversation(d.conversationId);
-            const after = getDelegation(db, d.id);
+            const after = await getDelegation(db, d.id);
             if (after?.status === "gathering") arm(after);
           },
           (err) => logger.error({ err, delegationId: d.id }, "delegation deadline failed"),
@@ -249,7 +249,7 @@ export function createDelegationService(deps: {
 
   const close = async (id: string, patch: Parameters<typeof updateDelegation>[2]) => {
     disarm(id);
-    updateDelegation(db, id, { ...patch, closedAt: now() });
+    await updateDelegation(db, id, { ...patch, closedAt: now() });
     await emitUpdated(id);
   };
 
@@ -286,7 +286,7 @@ export function createDelegationService(deps: {
       agentId: d.delegatorAgentId,
       triggerKind: "gather",
       rootMessageId: delegator?.rootMessageId ?? d.id,
-      relayDepth: wakeDepth(d),
+      relayDepth: await wakeDepth(d),
       channelId: d.channelId,
       conversationId: d.conversationId,
       ...(d.threadRootId ? { threadRootId: d.threadRootId } : {}),
@@ -303,7 +303,7 @@ export function createDelegationService(deps: {
     }
     try {
       // enqueue 를 기다리는 사이 깨우지 않고 닫혔다(closeWithoutWake — 부모 세션 연쇄 닫기) — 선 런은 멈추고 닫힌 상태를 덮지 않는다
-      if (getDelegation(db, d.id)?.status !== "summarizing") {
+      if ((await getDelegation(db, d.id))?.status !== "summarizing") {
         if (run) {
           const stray = run.id;
           db.detached(() => deps.abortRun(stray)).catch((err: unknown) => {
@@ -313,7 +313,7 @@ export function createDelegationService(deps: {
         return;
       }
       if (run) {
-        const recorded = updateDelegation(db, d.id, { wakeRunId: run.id });
+        const recorded = await updateDelegation(db, d.id, { wakeRunId: run.id });
         await emitUpdated(d.id);
         // enqueue 를 기다리는 사이 위임자 런이 중지됐을 수 있다
         await stopQueuedWake(recorded);
@@ -331,16 +331,17 @@ export function createDelegationService(deps: {
   };
 
   /** 구성원이 모두 처음부터 막혔다(막힘 사유는 무엇이든) — 아무도 일하지 않았다. 서브세션 칸은 막힘이 아니다 */
-  const allBlocked = (d: Delegation) => listMembers(db, d.id).every((m) => m.blockedReason !== null);
+  const allBlocked = async (d: Delegation) =>
+    (await listMembers(db, d.id)).every((m) => m.blockedReason !== null);
 
   /**
    * 전부 막힌 위임은 위임자를 한 번 깨워 막힘을 알린다(스펙 「위임과 구성원」). 그 정리 런이 다시 위임해 또 전부 막히면 더 깨우지 않는다 —
    * 막힌 위임의 깨우기는 깊이(RA + 1)만 늘 뿐 같은 한도·허용 목록에 늘 다시 막혀 끝없이 돈다. 사람은 카드의 이어가기·멘션으로 잇는다
    */
-  const loopsOnBlocked = (d: Delegation) => {
-    if (!allBlocked(d)) return false;
-    const previous = delegationByWakeRun(db, d.delegatorRunId);
-    return previous !== undefined && allBlocked(previous);
+  const loopsOnBlocked = async (d: Delegation) => {
+    if (!(await allBlocked(d))) return false;
+    const previous = await delegationByWakeRun(db, d.delegatorRunId);
+    return previous !== undefined && (await allBlocked(previous));
   };
 
   /**
@@ -355,21 +356,21 @@ export function createDelegationService(deps: {
   const wake = async (d: Delegation, timedOut: boolean) => {
     if (await stopIfConversationClosed(d, timedOut)) return;
     const agent = getAgent(db, d.delegatorAgentId);
-    const { policy, archived } = policyOf(d.channelId);
+    const { policy, archived } = await policyOf(d.channelId);
     if (!agent || !isAgentActive(agent) || archived) {
       await close(d.id, { status: "no_delegator", ...(timedOut ? { timedOut } : {}) });
       return;
     }
-    if (loopsOnBlocked(d)) {
+    if (await loopsOnBlocked(d)) {
       await close(d.id, { status: "wake_blocked" });
       return;
     }
     const text = buildResultText({
       delegationMessage: { bodyMd: getMessage(db, d.id)?.bodyMd ?? "" },
-      members: await mapAsync(listMembers(db, d.id), async (m) => resultOf(m, policy.maxRelayTurns)),
+      members: await mapAsync(await listMembers(db, d.id), async (m) => resultOf(m, policy.maxRelayTurns)),
     });
     disarm(d.id);
-    const claimed = updateDelegation(db, d.id, {
+    const claimed = await updateDelegation(db, d.id, {
       status: "summarizing",
       resultText: text,
       ...(timedOut ? { timedOut } : {}),
@@ -384,7 +385,7 @@ export function createDelegationService(deps: {
       await close(d.id, { status: "stopped" });
       return true;
     }
-    if (listMembers(db, d.id).every(memberSettled)) {
+    if (await everyAsync(await listMembers(db, d.id), memberSettled)) {
       await wake(d, false);
       return true;
     }
@@ -400,7 +401,7 @@ export function createDelegationService(deps: {
    * 바뀐 것이 없을 때까지 돈다
    */
   async function evaluateConversation(conversationId: string) {
-    for (const d of listOpenDelegations(db, { conversationId })) {
+    for (const d of await listOpenDelegations(db, { conversationId })) {
       if (d.status !== "summarizing" || !d.wakeRunId) continue;
       const wakeRun = getRun(db, d.wakeRunId);
       if (wakeRun && isTerminal(wakeRun.status)) {
@@ -409,7 +410,7 @@ export function createDelegationService(deps: {
     }
     for (let pass = 0; pass <= MAX_HOPS; pass++) {
       let changed = false;
-      for (const d of listOpenDelegations(db, { conversationId })) {
+      for (const d of await listOpenDelegations(db, { conversationId })) {
         if (d.status === "gathering" && (await evaluateGathering(d))) changed = true;
       }
       if (!changed) return;
@@ -432,16 +433,16 @@ export function createDelegationService(deps: {
     )?.messageId;
     const relay = cardId === undefined ? undefined : getMessage(db, cardId)?.systemMeta?.relay;
     if (!relay || relay.toAgentId !== run.agentId) return false;
-    for (const d of delegationsOpenedByRun(db, relay.sourceRunId).reverse()) {
+    for (const d of (await delegationsOpenedByRun(db, relay.sourceRunId)).reverse()) {
       if (d.status !== "gathering") continue;
-      const slot = listMembers(db, d.id).find(
+      const slot = (await listMembers(db, d.id)).find(
         (m) =>
           m.runId === null &&
           m.agentId === run.agentId &&
           (m.blockedReason === "max_turns" || m.blockedReason === "repeat"),
       );
       if (!slot) continue;
-      replaceMemberRun(db, d.id, slot.position, run.id);
+      await replaceMemberRun(db, d.id, slot.position, run.id);
       await emitUpdated(d.id);
       return true;
     }
@@ -449,8 +450,8 @@ export function createDelegationService(deps: {
   };
 
   /** 채널 정책의 모아 받기 시간 — 없으면 마감 없음(null, 서브세션 스펙 「시간 초과」) */
-  const deadlineFor = (channelId: string, createdAt: Date): Date | null => {
-    const minutes = policyOf(channelId).policy.gatherTimeoutMinutes;
+  const deadlineFor = async (channelId: string, createdAt: Date): Promise<Date | null> => {
+    const minutes = (await policyOf(channelId)).policy.gatherTimeoutMinutes;
     return minutes === undefined ? null : new Date(createdAt.getTime() + minutes * 60_000);
   };
 
@@ -460,9 +461,9 @@ export function createDelegationService(deps: {
     sourceRun: Run,
     members: Omit<NewMember, "position">[],
   ) => {
-    if (members.length === 0 || getDelegation(db, message.id)) return;
+    if (members.length === 0 || (await getDelegation(db, message.id))) return;
     const createdAt = now();
-    const d = insertDelegation(
+    const d = await insertDelegation(
       db,
       {
         id: message.id,
@@ -471,14 +472,14 @@ export function createDelegationService(deps: {
         threadRootId: message.threadRootId ?? null,
         delegatorAgentId: sourceRun.agentId,
         delegatorRunId: sourceRun.id,
-        deadlineAt: deadlineFor(message.channelId, createdAt),
+        deadlineAt: await deadlineFor(message.channelId, createdAt),
         createdAt,
       },
       members.map((m, position) => ({ ...m, position })),
     );
     await emitUpdated(d.id);
     await evaluateConversation(d.conversationId);
-    const after = getDelegation(db, d.id);
+    const after = await getDelegation(db, d.id);
     if (after?.status === "gathering") arm(after);
   };
 
@@ -515,7 +516,7 @@ export function createDelegationService(deps: {
     async onSubsessionClosed(conversationId) {
       let delegationOpen = false;
       await guarded("delegation subsession close failed", async () => {
-        for (const d of delegationsOfSubsession(db, conversationId)) {
+        for (const d of await delegationsOfSubsession(db, conversationId)) {
           if (d.status !== "gathering") continue;
           delegationOpen = true;
           // 끝난 칸 수가 바뀌었다 — 깨우기로 넘어가지 않아도 상태 줄을 갈아 끼운다
@@ -528,18 +529,18 @@ export function createDelegationService(deps: {
 
     async gatherNow(delegationId, byUserId) {
       await guarded("delegation gather now failed", async () => {
-        const d = getDelegation(db, delegationId);
+        const d = await getDelegation(db, delegationId);
         if (d?.status !== "gathering") return;
         if (getRun(db, d.delegatorRunId)?.status === "aborted") {
           await close(d.id, { status: "stopped" });
           return;
         }
-        await wake(updateDelegation(db, d.id, { gatheredBy: byUserId }), false);
+        await wake(await updateDelegation(db, d.id, { gatheredBy: byUserId }), false);
       });
     },
 
     async closeWithoutWake(delegationId) {
-      const d = getDelegation(db, delegationId);
+      const d = await getDelegation(db, delegationId);
       if (!d || !isOpen(d)) return;
       await close(d.id, { status: "stopped" });
       const wakeRunId = d.wakeRunId;
@@ -551,18 +552,18 @@ export function createDelegationService(deps: {
       });
     },
 
-    suppressesRelay(sourceRun, targetAgentId) {
+    async suppressesRelay(sourceRun, targetAgentId) {
       const queue = [sourceRun.id];
       const seen = new Set<string>();
       for (let hops = 0; queue.length > 0 && hops <= MAX_HOPS; hops++) {
         const id = queue.shift() as string;
         if (seen.has(id)) continue;
         seen.add(id);
-        for (const d of delegationsOfMemberRun(db, id)) {
+        for (const d of await delegationsOfMemberRun(db, id)) {
           if (d.status === "gathering" && d.delegatorAgentId === targetAgentId) return true;
           queue.push(d.delegatorRunId);
         }
-        const woken = delegationByWakeRun(db, id);
+        const woken = await delegationByWakeRun(db, id);
         if (woken) queue.push(woken.delegatorRunId);
         const run = id === sourceRun.id ? sourceRun : getRun(db, id);
         if (run?.backgroundOriginRunId) queue.push(run.backgroundOriginRunId);
@@ -576,17 +577,17 @@ export function createDelegationService(deps: {
         if (run.status === "queued" && !run.parentRunId && (await fillBlockedSlot(run.id))) return;
         if (run.status === "queued" && run.parentRunId) {
           const parentRunId = run.parentRunId;
-          for (const d of delegationsOfMemberRun(db, parentRunId)) {
+          for (const d of await delegationsOfMemberRun(db, parentRunId)) {
             if (d.status !== "gathering") continue;
-            const slot = listMembers(db, d.id).find((m) => m.runId === parentRunId);
+            const slot = (await listMembers(db, d.id)).find((m) => m.runId === parentRunId);
             if (!slot) continue;
-            replaceMemberRun(db, d.id, slot.position, run.id);
+            await replaceMemberRun(db, d.id, slot.position, run.id);
             await emitUpdated(d.id);
           }
           return;
         }
         if (run.status === "aborted") {
-          for (const d of delegationsOpenedByRun(db, run.id)) await stopQueuedWake(d);
+          for (const d of await delegationsOpenedByRun(db, run.id)) await stopQueuedWake(d);
         }
         if (isTerminal(run.status)) await evaluateConversation(run.conversationId);
       });
@@ -594,7 +595,7 @@ export function createDelegationService(deps: {
 
     async recoverOnBoot() {
       return db.section(async () => {
-        const open = listOpenDelegations(db);
+        const open = await listOpenDelegations(db);
         for (const d of open) {
           // 깨우기를 잡아 둔 채 꺼졌다 — 런이 기록되지 않았으니 같은 본문으로 다시 넣는다
           if (d.status === "summarizing" && !d.wakeRunId && d.resultText !== null) {
@@ -606,7 +607,7 @@ export function createDelegationService(deps: {
         for (const conversationId of new Set(open.map((d) => d.conversationId))) {
           await guarded("delegation recover failed", async () => evaluateConversation(conversationId));
         }
-        for (const d of listOpenDelegations(db)) {
+        for (const d of await listOpenDelegations(db)) {
           if (d.status === "gathering") arm(d);
         }
       });

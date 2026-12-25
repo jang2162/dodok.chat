@@ -507,6 +507,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     undo.push({ step: "delegations", run: async () => services.delegations.stop() });
     undo.push({ step: "background", run: async () => services.background.close() });
     // 운영 사건 보존: 30일 지난 줄을 지금 한 번, 그 뒤 하루 한 번 지운다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
+    const sweepFailed = (err: unknown) => logger.error({ err }, "sweep failed");
     const sweepOps = async () => {
       try {
         await services.ops.sweep();
@@ -515,7 +516,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       }
     };
     await sweepOps();
-    const opsSweepTimer = setInterval(() => later(sweepOps, eventFailed), OPS_SWEEP_INTERVAL_MS);
+    const opsSweepTimer = setInterval(() => db.later(sweepOps, sweepFailed), OPS_SWEEP_INTERVAL_MS);
     opsSweepTimer.unref();
     const closeOps = async () => {
       clearInterval(opsSweepTimer);
@@ -525,7 +526,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 만료 세션: 지금 한 번, 그 뒤 주기마다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
     const sweepSessions = async () => {
       try {
-        const ids = sweepExpiredSessions(io, db);
+        const ids = await sweepExpiredSessions(io, db);
         if (ids.length > 0) logger.info({ count: ids.length }, "expired sessions swept");
       } catch (err) {
         logger.error({ err }, "session sweep failed");
@@ -533,7 +534,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     };
     await sweepSessions();
     const sessionSweepTimer = setInterval(
-      () => later(sweepSessions, eventFailed),
+      () => db.later(sweepSessions, sweepFailed),
       deps.sessionSweepIntervalMs ?? SESSION_SWEEP_INTERVAL_MS,
     );
     sessionSweepTimer.unref();

@@ -204,7 +204,7 @@ describe("subsessions store", () => {
       requestedBy: s.userId,
       createdAt: at(4),
     });
-    insertDelegation(
+    await insertDelegation(
       s.db,
       {
         id: uuid(),
@@ -251,19 +251,19 @@ describe("subsessions store", () => {
       createdAt: T0,
     };
     const rejected = uuid();
-    expect(() =>
+    await expect(async () =>
       insertDelegation(s.db, { ...base, id: rejected }, [
         { position: 0, agentId: s.web, runId: uuid(), subsessionId: child.id, blockedReason: null },
       ]),
-    ).toThrow();
+    ).rejects.toThrow();
     // 검사는 위임 행을 넣기 전이다 — 실패하면 아무것도 남지 않는다
-    expect(getDelegation(s.db, rejected)).toBeUndefined();
-    expect(() =>
+    expect(await getDelegation(s.db, rejected)).toBeUndefined();
+    await expect(async () =>
       insertDelegation(s.db, { ...base, id: uuid() }, [
         { position: 0, agentId: s.web, runId: null, subsessionId: null, blockedReason: null },
       ]),
-    ).toThrow();
-    const d = insertDelegation(s.db, { ...base, id: uuid() }, [
+    ).rejects.toThrow();
+    const d = await insertDelegation(s.db, { ...base, id: uuid() }, [
       { position: 0, agentId: s.web, runId: null, subsessionId: child.id, blockedReason: null },
       { position: 1, agentId: s.api, runId: null, blockedReason: "disabled" },
     ]);

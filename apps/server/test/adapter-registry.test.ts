@@ -316,7 +316,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
       "fake-runner",
     );
 
-    const stored = listMessages(app.db, channel.id, { limit: 50 }).messages;
+    const stored = (await listMessages(app.db, channel.id, { limit: 50 })).messages;
     expect(stored.find((m) => m.id === late.messageId)).toMatchObject({
       authorId: coder.id,
       runId: sent.input.runId,
@@ -458,8 +458,8 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
         });
         if (!sent.ok) throw new Error(sent.error.code);
 
-        await vi.waitFor(() => {
-          const card = listMessages(bare.db, channel.id, { limit: 50 }).messages.find(
+        await vi.waitFor(async () => {
+          const card = (await listMessages(bare.db, channel.id, { limit: 50 })).messages.find(
             (m) => m.systemMeta?.kind === "run_error",
           );
           expect(card?.bodyMd).toContain("ADAPTER_UNAVAILABLE");

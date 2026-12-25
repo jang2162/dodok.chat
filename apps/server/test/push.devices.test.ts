@@ -112,7 +112,7 @@ describe("푸시 기기 저장소", () => {
     expect(tokens).toContain("live-token");
     expect(tokens).not.toContain("stale-token");
     expect(rowOf("stale-token")).toBeDefined();
-    sweepExpiredSessions(app.io, app.db);
+    await sweepExpiredSessions(app.io, app.db);
     expect(rowOf("stale-token")).toBeUndefined();
     expect(rowOf("live-token")).toBeDefined();
   });

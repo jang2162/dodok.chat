@@ -23,7 +23,7 @@ function setup() {
   return { db, ...seed };
 }
 
-function newDelegation(
+async function newDelegation(
   s: ReturnType<typeof setup>,
   opts: {
     conversationId?: string;
@@ -53,10 +53,10 @@ function newDelegation(
 }
 
 describe("delegations store", () => {
-  it("넣고 읽기 — 새 위임은 gathering, 구성원은 position 순", () => {
+  it("넣고 읽기 — 새 위임은 gathering, 구성원은 position 순", async () => {
     const s = setup();
     const runB = uuid();
-    const d = newDelegation(s, {
+    const d = await newDelegation(s, {
       members: [
         { agentId: uuid(), runId: runB },
         { agentId: uuid(), blockedReason: "max_turns" },
@@ -69,18 +69,18 @@ describe("delegations store", () => {
     expect(d.closedAt).toBeNull();
     expect(d.deadlineAt?.toISOString()).toBe(DEADLINE.toISOString());
     expect(d.gatheredBy).toBeNull();
-    expect(getDelegation(s.db, d.id)).toEqual(d);
-    const members = listMembers(s.db, d.id);
+    expect(await getDelegation(s.db, d.id)).toEqual(d);
+    const members = await listMembers(s.db, d.id);
     expect(members.map((m) => [m.position, m.runId, m.blockedReason])).toEqual([
       [0, runB, null],
       [1, null, "max_turns"],
     ]);
-    expect(getDelegation(s.db, uuid())).toBeUndefined();
+    expect(await getDelegation(s.db, uuid())).toBeUndefined();
   });
 
-  it("마감 없는 위임 — deadlineAt null 왕복, 사람 정리(gatheredBy)도 왕복", () => {
+  it("마감 없는 위임 — deadlineAt null 왕복, 사람 정리(gatheredBy)도 왕복", async () => {
     const s = setup();
-    const d = insertDelegation(
+    const d = await insertDelegation(
       s.db,
       {
         id: uuid(),
@@ -95,18 +95,18 @@ describe("delegations store", () => {
       [{ position: 0, agentId: uuid(), runId: uuid(), blockedReason: null }],
     );
     expect(d.deadlineAt).toBeNull();
-    expect(getDelegation(s.db, d.id)?.deadlineAt).toBeNull();
-    expect(updateDelegation(s.db, d.id, { gatheredBy: s.userId }).gatheredBy).toBe(s.userId);
-    expect(getDelegation(s.db, d.id)?.gatheredBy).toBe(s.userId);
+    expect((await getDelegation(s.db, d.id))?.deadlineAt).toBeNull();
+    expect((await updateDelegation(s.db, d.id, { gatheredBy: s.userId })).gatheredBy).toBe(s.userId);
+    expect((await getDelegation(s.db, d.id))?.gatheredBy).toBe(s.userId);
   });
 
-  it("구성원 칸의 서브세션 — subsessionId 왕복, 런 칸은 null", () => {
+  it("구성원 칸의 서브세션 — subsessionId 왕복, 런 칸은 null", async () => {
     const s = setup();
     const child = seedConversation(s.db, s.channelId);
     const runB = uuid();
-    const d = newDelegation(s, { members: [{ agentId: uuid(), runId: runB }] });
-    expect(listMembers(s.db, d.id)[0]?.subsessionId).toBeNull();
-    const e = insertDelegation(
+    const d = await newDelegation(s, { members: [{ agentId: uuid(), runId: runB }] });
+    expect((await listMembers(s.db, d.id))[0]?.subsessionId).toBeNull();
+    const e = await insertDelegation(
       s.db,
       {
         id: uuid(),
@@ -120,43 +120,35 @@ describe("delegations store", () => {
       },
       [{ position: 0, agentId: uuid(), runId: null, subsessionId: child, blockedReason: null }],
     );
-    expect(listMembers(s.db, e.id).map((m) => [m.runId, m.subsessionId, m.blockedReason])).toEqual([
+    expect((await listMembers(s.db, e.id)).map((m) => [m.runId, m.subsessionId, m.blockedReason])).toEqual([
       [null, child, null],
     ]);
   });
 
-  it("listOpenDelegations 는 gathering·summarizing 만, 대화로 거른다", () => {
+  it("listOpenDelegations 는 gathering·summarizing 만, 대화로 거른다", async () => {
     const s = setup();
     const other = seedConversation(s.db, s.channelId);
-    const a = newDelegation(s);
-    const b = newDelegation(s);
-    const c = newDelegation(s);
-    const d = newDelegation(s, { conversationId: other });
-    updateDelegation(s.db, b.id, { status: "summarizing" });
-    updateDelegation(s.db, c.id, { status: "done", closedAt: T0 });
-    expect(
-      listOpenDelegations(s.db)
-        .map((x) => x.id)
-        .sort(),
-    ).toEqual([a.id, b.id, d.id].sort());
-    expect(listOpenDelegations(s.db, { conversationId: other }).map((x) => x.id)).toEqual([d.id]);
+    const a = await newDelegation(s);
+    const b = await newDelegation(s);
+    const c = await newDelegation(s);
+    const d = await newDelegation(s, { conversationId: other });
+    await updateDelegation(s.db, b.id, { status: "summarizing" });
+    await updateDelegation(s.db, c.id, { status: "done", closedAt: T0 });
+    expect((await listOpenDelegations(s.db)).map((x) => x.id).sort()).toEqual([a.id, b.id, d.id].sort());
+    expect((await listOpenDelegations(s.db, { conversationId: other })).map((x) => x.id)).toEqual([d.id]);
   });
 
-  it("구성원 런·위임자 런·깨우기 런으로 찾는다", () => {
+  it("구성원 런·위임자 런·깨우기 런으로 찾는다", async () => {
     const s = setup();
     const runB = uuid();
     const runA = uuid();
-    const d1 = newDelegation(s, { delegatorRunId: runA, members: [{ agentId: uuid(), runId: runB }] });
-    const d2 = newDelegation(s, { delegatorRunId: runA });
-    expect(delegationsOfMemberRun(s.db, runB).map((x) => x.id)).toEqual([d1.id]);
-    expect(
-      delegationsOpenedByRun(s.db, runA)
-        .map((x) => x.id)
-        .sort(),
-    ).toEqual([d1.id, d2.id].sort());
-    expect(delegationByWakeRun(s.db, "nope")).toBeUndefined();
+    const d1 = await newDelegation(s, { delegatorRunId: runA, members: [{ agentId: uuid(), runId: runB }] });
+    const d2 = await newDelegation(s, { delegatorRunId: runA });
+    expect((await delegationsOfMemberRun(s.db, runB)).map((x) => x.id)).toEqual([d1.id]);
+    expect((await delegationsOpenedByRun(s.db, runA)).map((x) => x.id).sort()).toEqual([d1.id, d2.id].sort());
+    expect(await delegationByWakeRun(s.db, "nope")).toBeUndefined();
     const wake = uuid();
-    const updated = updateDelegation(s.db, d2.id, {
+    const updated = await updateDelegation(s.db, d2.id, {
       status: "summarizing",
       wakeRunId: wake,
       resultText: "r",
@@ -165,22 +157,22 @@ describe("delegations store", () => {
     expect(updated.wakeRunId).toBe(wake);
     expect(updated.timedOut).toBe(true);
     expect(updated.resultText).toBe("r");
-    expect(delegationByWakeRun(s.db, wake)?.id).toBe(d2.id);
+    expect((await delegationByWakeRun(s.db, wake))?.id).toBe(d2.id);
   });
 
-  it("replaceMemberRun 뒤 그 칸의 runId 가 바뀌고 막힘 사유는 지워진다", () => {
+  it("replaceMemberRun 뒤 그 칸의 runId 가 바뀌고 막힘 사유는 지워진다", async () => {
     const s = setup();
-    const d = newDelegation(s, {
+    const d = await newDelegation(s, {
       members: [
         { agentId: uuid(), runId: uuid() },
         { agentId: uuid(), blockedReason: "max_turns" },
       ],
     });
     const fresh = uuid();
-    replaceMemberRun(s.db, d.id, 1, fresh);
-    const m = listMembers(s.db, d.id)[1];
+    await replaceMemberRun(s.db, d.id, 1, fresh);
+    const m = (await listMembers(s.db, d.id))[1];
     expect(m?.runId).toBe(fresh);
     expect(m?.blockedReason).toBeNull();
-    expect(delegationsOfMemberRun(s.db, fresh).map((x) => x.id)).toEqual([d.id]);
+    expect((await delegationsOfMemberRun(s.db, fresh)).map((x) => x.id)).toEqual([d.id]);
   });
 });

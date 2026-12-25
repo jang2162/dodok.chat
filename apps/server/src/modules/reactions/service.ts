@@ -94,9 +94,9 @@ export async function setReaction(
  * 메시지에 리액션 집계를 붙인다 — 질의 한 번. 이모지는 REACTION_EMOJIS 순서, userIds 는 단 순서.
  * 이미 실려 있던 값은 덮어쓴다(정본은 표다)
  */
-export function withReactions(db: DbOrTx, msgs: Message[]): Message[] {
+export async function withReactions(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   if (msgs.length === 0) return msgs;
-  const rows = db
+  const rows = await db
     .select({
       messageId: messageReactions.messageId,
       userId: messageReactions.userId,
@@ -154,7 +154,7 @@ export type PendingReactions = { reactions: InboundReaction[]; omitted?: number;
  * 그 에이전트가 쓴 메시지 가운데 이 세션 범위의 것에 since 뒤로 달린 리액션 — 최근 20개를 at 오름차순으로,
  * 20개 밖은 omitted 로 센다. latestAt 은 고른 것 가운데 가장 늦은 시각(send 가 받아들여지면 커서를 이 시각으로 올린다)
  */
-export function pendingReactionsFor(db: DbOrTx, q: PendingReactionsQuery): PendingReactions {
+export async function pendingReactionsFor(db: DbOrTx, q: PendingReactionsQuery): Promise<PendingReactions> {
   if (q.since === null) return { reactions: [] };
   const scope = q.threadRootId
     ? or(eq(messages.id, q.threadRootId), eq(messages.threadRootId, q.threadRootId))
@@ -167,7 +167,7 @@ export function pendingReactionsFor(db: DbOrTx, q: PendingReactionsQuery): Pendi
     gt(messageReactions.createdAt, q.since),
     scope,
   );
-  const rows = db
+  const rows = await db
     .select({
       messageId: messageReactions.messageId,
       emoji: messageReactions.emoji,
@@ -185,14 +185,16 @@ export function pendingReactionsFor(db: DbOrTx, q: PendingReactionsQuery): Pendi
     .all();
   if (rows.length === 0) return { reactions: [] };
   const total =
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(messageReactions)
-      .innerJoin(messages, eq(messages.id, messageReactions.messageId))
-      .where(where)
-      .get()?.n ?? rows.length;
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(messageReactions)
+        .innerJoin(messages, eq(messages.id, messageReactions.messageId))
+        .where(where)
+        .get()
+    )?.n ?? rows.length;
 
-  const handleOf = mentionHandles(
+  const handleOf = await mentionHandles(
     db,
     rows.flatMap((r) => [
       ...r.mentions.agents.map((id) => `a:${id}`),
@@ -231,19 +233,19 @@ export function excerptOf(bodyMd: string, handleOf: HandleOf): string {
 }
 
 /** "a:<id>"·"u:<id>" 키 → 핸들. 질의 한 번씩(에이전트·사람) — 멘션이 없으면 질의하지 않는다 */
-export function mentionHandles(db: DbOrTx, keys: string[]): HandleOf {
+export async function mentionHandles(db: DbOrTx, keys: string[]): Promise<HandleOf> {
   const agentIds = [...new Set(keys.filter((k) => k.startsWith("a:")).map((k) => k.slice(2)))];
   const userIds = [...new Set(keys.filter((k) => k.startsWith("u:")).map((k) => k.slice(2)))];
   const byKey = new Map<string, string>();
   if (agentIds.length > 0)
-    for (const a of db
+    for (const a of await db
       .select({ id: agents.id, handle: agents.handle })
       .from(agents)
       .where(inArray(agents.id, agentIds))
       .all())
       byKey.set(`a:${a.id}`, a.handle);
   if (userIds.length > 0)
-    for (const u of db
+    for (const u of await db
       .select({ id: users.id, handle: users.handle })
       .from(users)
       .where(inArray(users.id, userIds))
@@ -253,8 +255,9 @@ export function mentionHandles(db: DbOrTx, keys: string[]): HandleOf {
 }
 
 /** 세션의 리액션 커서를 올린다 — 뒤로 가지 않는다. null 이던 행은 to 로 채운다 */
-export function advanceReactionCursor(db: DbOrTx, sessionRowId: string, to: Date): void {
-  db.update(agentSessions)
+export async function advanceReactionCursor(db: DbOrTx, sessionRowId: string, to: Date): Promise<void> {
+  await db
+    .update(agentSessions)
     .set({ reactionsSeenAt: to })
     .where(
       and(

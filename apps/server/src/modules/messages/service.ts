@@ -501,12 +501,12 @@ export function withRootRuns(db: DbOrTx, msgs: Message[]): Message[] {
  * 위임 글에 위임 요약(delegation)을 붙인다(위임 모아 받기 스펙 「진행 상태」) — 위임 글은 런이 낸 에이전트 글뿐이라 그런 글이 없으면
  * 질의하지 않고, 있으면 위임이 있는 글을 질의 한 번으로 고른 뒤 그 글마다 위임·구성원·런을 읽는다(한 페이지에 위임은 몇 개다)
  */
-export function withDelegations(db: DbOrTx, msgs: Message[]): Message[] {
+export async function withDelegations(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   const ids = msgs.flatMap((m) =>
     m.authorType === "agent" && m.kind === "normal" && m.runId !== undefined ? [m.id] : [],
   );
   if (ids.length === 0) return msgs;
-  const summaries = delegationSummaries(db, ids);
+  const summaries = await delegationSummaries(db, ids);
   if (summaries.size === 0) return msgs;
   return msgs.map((m) => {
     const delegation = summaries.get(m.id);
@@ -515,14 +515,14 @@ export function withDelegations(db: DbOrTx, msgs: Message[]): Message[] {
 }
 
 /** 클라이언트가 볼 Message — 상호작용 기록·리액션·스레드 요약·자동화 이름·런 루트·위임 요약. REST·구독 ack·wire 팬아웃이 쓴다 */
-export function hydrateForClient(db: DbOrTx, msgs: Message[]): Message[] {
+export async function hydrateForClient(db: DbOrTx, msgs: Message[]): Promise<Message[]> {
   return withDelegations(
     db,
     withRootRuns(
       db,
       withRunRoots(
         db,
-        withAutomationNames(db, withThreadSummaries(db, withReactions(db, withInteractions(db, msgs)))),
+        withAutomationNames(db, withThreadSummaries(db, await withReactions(db, withInteractions(db, msgs)))),
       ),
     ),
   );
@@ -532,13 +532,13 @@ export function hydrateForClient(db: DbOrTx, msgs: Message[]): Message[] {
  * 페이지 답글이 가리키는 루트 중 페이지에 없는 것 — 요약을 실어 seq 순. lastSeq 재동기화가 쓴다: 루트는 seq ≤ lastSeq 라
  * 페이지에 없고, 끊긴 사이 발행된 루트 message.updated 는 소켓이 못 받았다. 루트 읽기는 질의 한 번(N+1 없음)
  */
-export function threadRootsOf(db: DbOrTx, channelId: string, page: Message[]): Message[] {
+export async function threadRootsOf(db: DbOrTx, channelId: string, page: Message[]): Promise<Message[]> {
   const inPage = new Set(page.map((m) => m.id));
   const rootIds = [
     ...new Set(page.flatMap((m) => (m.threadRootId && !inPage.has(m.threadRootId) ? [m.threadRootId] : []))),
   ];
   if (rootIds.length === 0) return [];
-  const rows = db
+  const rows = await db
     .select()
     .from(messages)
     .where(
@@ -822,7 +822,7 @@ export async function editMessage(db: Db, bus: ServerBus, input: EditMessageInpu
     return rowToMessage(row);
   });
   await bus.emit("message.updated", { message: updated });
-  return hydrateForClient(db, [updated])[0] ?? updated;
+  return (await hydrateForClient(db, [updated]))[0] ?? updated;
 }
 
 export type DeleteMessageInput = { messageId: string; userId: string };
@@ -929,7 +929,7 @@ export async function deleteMessage(
         );
       }
     }
-    return hydrateForClient(db, [result.deleted])[0] ?? result.deleted;
+    return (await hydrateForClient(db, [result.deleted]))[0] ?? result.deleted;
   });
 }
 
@@ -1094,7 +1094,11 @@ export function storeSystemMessage(tx: DbOrTx, input: CreateSystemMessageInput):
  * 보낸 답글은 그 글 자리).
  * REST 히스토리와 구독 ack 가 쓰는 클라이언트 경로라 상호작용 기록·스레드 요약을 붙여 돌려준다.
  */
-export function listMessages(db: DbOrTx, channelId: string, opts: ListMessagesOptions): MessagePage {
+export async function listMessages(
+  db: DbOrTx,
+  channelId: string,
+  opts: ListMessagesOptions,
+): Promise<MessagePage> {
   const limit = Number.isFinite(opts.limit)
     ? Math.min(Math.max(Math.trunc(opts.limit), 1), MESSAGE_PAGE_MAX)
     : MESSAGE_PAGE_MAX;
@@ -1126,7 +1130,7 @@ export function listMessages(db: DbOrTx, channelId: string, opts: ListMessagesOp
     const newer = page(gt(messages.seq, center), true, newerN);
     const rows = [...older.slice(0, olderN).reverse(), ...newer.slice(0, newerN)];
     return {
-      messages: hydrateForClient(db, rows.map(rowToMessage)),
+      messages: await hydrateForClient(db, rows.map(rowToMessage)),
       hasMore: older.length > olderN,
       hasMoreAfter: newer.length > newerN,
     };
@@ -1144,7 +1148,7 @@ export function listMessages(db: DbOrTx, channelId: string, opts: ListMessagesOp
   const hasMore = rows.length > limit;
   const slice = rows.slice(0, limit);
   if (!oldestFirst) slice.reverse();
-  return { messages: hydrateForClient(db, slice.map(rowToMessage)), hasMore };
+  return { messages: await hydrateForClient(db, slice.map(rowToMessage)), hasMore };
 }
 
 function scopeFilter(scope: MessageScope): SQL | undefined {
