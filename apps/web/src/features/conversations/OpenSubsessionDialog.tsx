@@ -17,6 +17,8 @@ import { isArchived } from "@/features/agents/archived";
 
 import { Field } from "@/ui/field";
 
+import { useAuthors } from "@/features/messages/useAuthors";
+import { messageText } from "@/features/messages/copyText";
 import { RowAction } from "@/features/messages/RowAction";
 import { useSessionInvitedAgents } from "./invitedAgents";
 import { useOpenSubsessions } from "./mutations";
@@ -71,6 +73,7 @@ export function OpenSubsessionDialog({
 }) {
   const candidates = useSubsessionCandidates(channelId, conversationId);
   const opening = useOpenSubsessions(conversationId);
+  const { mention } = useAuthors();
   // 고른 순서대로 — 본문 targets 도 이 순서
   const [picked, setPicked] = useState<string[]>([]);
   const [targets, setTargets] = useState<Record<string, Target>>({});
@@ -92,8 +95,10 @@ export function OpenSubsessionDialog({
   function choose(next: string[]) {
     setError(undefined);
     setPicked(next);
+    // 평문 칸이라 멘션 토큰을 `@핸들` 로 푼다 — 서버가 받은 글의 `@핸들` 을 다시 토큰으로 만든다
+    const brief = messageText(defaultBrief, mention);
     setTargets((prev) => ({
-      ...Object.fromEntries(next.map((id) => [id, { brief: defaultBrief, title: "" }])),
+      ...Object.fromEntries(next.map((id) => [id, { brief, title: "" }])),
       ...prev,
     }));
   }

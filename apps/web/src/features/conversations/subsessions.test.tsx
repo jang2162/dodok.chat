@@ -420,6 +420,34 @@ describe("서브세션 열기", () => {
     ]);
   });
 
+  it("요청 내용의 멘션은 내부 코드(`<@a:…>`)가 아니라 「@핸들」 로 채우고 그대로 보낸다", async () => {
+    const server = stubFetch(({ url, method }) =>
+      method === "POST" && url.endsWith("/subsessions")
+        ? json(201, { anchorMessageId: uid(9_100), subsessions: [], blocked: [] })
+        : undefined,
+    );
+    renderWithClient(
+      <SubsessionOpenContext.Provider value={true}>
+        <MessageItem
+          message={msg(5, { conversationId: PARENT, bodyMd: `<@a:${OPS_ID}> 로그를 **먼저** 봐 줘` })}
+          head
+        />
+      </SubsessionOpenContext.Provider>,
+      client([parent]),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "서브세션 열기" }));
+    const dialog = await screen.findByRole("dialog", { name: "서브세션 열기" });
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: /@dev/ }));
+    expect(within(dialog).getByRole("textbox", { name: "@dev 요청 내용" })).toHaveValue(
+      "@ops 로그를 **먼저** 봐 줘",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "서브세션 열기" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(server.writes()[0]?.body).toMatchObject({
+      targets: [{ agentId: AGENT, brief: "@ops 로그를 **먼저** 봐 줘" }],
+    });
+  });
+
   it("메시지 목록에서 열고 닫으면 초점만 연 단추로 — 새 글에 밀려난 글로 스크롤하지 않는다", async () => {
     stubFetch();
     renderWithClient(
