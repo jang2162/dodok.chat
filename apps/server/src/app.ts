@@ -1137,7 +1137,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       db,
       logger,
       presence,
-      dnd: (userId) => dndState(db, userId, new Date()),
+      dnd: async (userId) => dndState(db, userId, new Date()),
       transports: pushTransports,
       ops,
       onDeliver: (userId, payload) => bus.emit("me.notify", { userId, notification: payload }),
@@ -1218,6 +1218,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       // 진행 중인 푸시가 구독 정리(404·410)로 db 를 쓸 수 있다 — 짧게만 기다린다(응답 없는 푸시 서비스가 종료를 막지 않게)
       await step("push-drain", () => pushDispatcher.drain(PUSH_DRAIN_TIMEOUT_MS));
       await step("apns", async () => apns?.close()); // 발송이 끝난 뒤에 세션을 닫는다
+      await step("sections", () => db.idle()); // 타이머가 이미 시작한 구역이 닫힌 DB 에 쓰지 않게
       await step("db", () => db.$client.close()); // ⑥ (리뷰 sc-t1 이월 1)
     };
     let closing: Promise<void> | undefined;

@@ -51,23 +51,23 @@ function statusOf(row: StatusRow, now: Date): MyStatus {
   return { ...modeOf(row, now), message: messageOf(row, now), dndAllowApprovals: row.dndAllowApprovals };
 }
 
-function rowOf(db: DbOrTx, userId: string): StatusRow {
-  const row = db.select(statusColumns).from(users).where(eq(users.id, userId)).get();
+async function rowOf(db: DbOrTx, userId: string): Promise<StatusRow> {
+  const row = await db.select(statusColumns).from(users).where(eq(users.id, userId)).get();
   if (!row) throw apiError("NOT_FOUND", "user not found");
   return row;
 }
 
-export function readMyStatus(db: DbOrTx, userId: string, now: Date): MyStatus {
-  return statusOf(rowOf(db, userId), now);
+export async function readMyStatus(db: DbOrTx, userId: string, now: Date): Promise<MyStatus> {
+  return statusOf(await rowOf(db, userId), now);
 }
 
 /** 방해 금지인가(만료가 지났으면 아니다) — 접속과 상관없다. 푸시 거르기(push/service.ts forUser)가 쓴다 */
-export function dndState(
+export async function dndState(
   db: DbOrTx,
   userId: string,
   now: Date,
-): { active: boolean; allowApprovals: boolean } {
-  const row = db.select(statusColumns).from(users).where(eq(users.id, userId)).get();
+): Promise<{ active: boolean; allowApprovals: boolean }> {
+  const row = await db.select(statusColumns).from(users).where(eq(users.id, userId)).get();
   if (!row) return { active: false, allowApprovals: true };
   return { active: modeOf(row, now).mode === "dnd", allowApprovals: row.dndAllowApprovals };
 }
@@ -81,14 +81,14 @@ function assertFuture(iso: string | null | undefined, field: string, now: Date):
  * 보낸 칸만 바꾼다. mode 를 보내면 modeUntil 도 그 값(없으면 null)으로 — 이전 만료가 새 모드에 남지 않는다. 과거 만료는 VALIDATION.
  * messageChanged·modeChanged 는 읽히는 값(만료 반영)이 바뀌었는가 — people.changed·presence 재계산을 부를지 가른다
  */
-export function updateMyStatus(
+export async function updateMyStatus(
   db: Db,
   userId: string,
   body: UpdateMyStatusBody,
   now: Date,
-): { status: MyStatus; messageChanged: boolean; modeChanged: boolean } {
-  return db.transaction((tx) => {
-    const before = statusOf(rowOf(tx, userId), now);
+): Promise<{ status: MyStatus; messageChanged: boolean; modeChanged: boolean }> {
+  return db.tx(async (tx) => {
+    const before = statusOf(await rowOf(tx, userId), now);
     const set: Partial<typeof users.$inferInsert> = {};
     if (body.mode !== undefined || body.modeUntil !== undefined) {
       const mode = body.mode ?? before.mode;
@@ -106,8 +106,8 @@ export function updateMyStatus(
       set.statusTextUntil = body.message?.until ? new Date(body.message.until) : null;
     }
     if (body.dndAllowApprovals !== undefined) set.dndAllowApprovals = body.dndAllowApprovals;
-    if (Object.keys(set).length > 0) tx.update(users).set(set).where(eq(users.id, userId)).run();
-    const status = statusOf(rowOf(tx, userId), now);
+    if (Object.keys(set).length > 0) await tx.update(users).set(set).where(eq(users.id, userId)).run();
+    const status = statusOf(await rowOf(tx, userId), now);
     return {
       status,
       messageChanged: JSON.stringify(before.message) !== JSON.stringify(status.message),
@@ -117,22 +117,27 @@ export function updateMyStatus(
 }
 
 /** 지난 수동 모드·상태 메시지를 DB 에서 지우고 바뀐 사람을 돌려준다 */
-export function expireStatuses(db: Db, now: Date): { messageUserIds: string[]; modeUserIds: string[] } {
-  return db.transaction((tx) => {
-    const messageUserIds = tx
-      .update(users)
-      .set({ statusEmoji: null, statusText: null, statusTextUntil: null })
-      .where(and(isNotNull(users.statusTextUntil), lte(users.statusTextUntil, now)))
-      .returning({ id: users.id })
-      .all()
-      .map((r) => r.id);
-    const modeUserIds = tx
-      .update(users)
-      .set({ statusMode: "auto", statusModeUntil: null })
-      .where(and(isNotNull(users.statusModeUntil), lte(users.statusModeUntil, now)))
-      .returning({ id: users.id })
-      .all()
-      .map((r) => r.id);
+export async function expireStatuses(
+  db: Db,
+  now: Date,
+): Promise<{ messageUserIds: string[]; modeUserIds: string[] }> {
+  return db.tx(async (tx) => {
+    const messageUserIds = (
+      await tx
+        .update(users)
+        .set({ statusEmoji: null, statusText: null, statusTextUntil: null })
+        .where(and(isNotNull(users.statusTextUntil), lte(users.statusTextUntil, now)))
+        .returning({ id: users.id })
+        .all()
+    ).map((r) => r.id);
+    const modeUserIds = (
+      await tx
+        .update(users)
+        .set({ statusMode: "auto", statusModeUntil: null })
+        .where(and(isNotNull(users.statusModeUntil), lte(users.statusModeUntil, now)))
+        .returning({ id: users.id })
+        .all()
+    ).map((r) => r.id);
     return { messageUserIds, modeUserIds };
   });
 }
@@ -153,19 +158,21 @@ export function startStatusExpiry(deps: {
   onError?: (err: unknown) => void;
   now?: () => Date;
   intervalMs?: number;
-}): { tick(): void; close(): void } {
+}): { tick(): Promise<void>; close(): void } {
   const now = deps.now ?? (() => new Date());
-  const tick = () => {
-    const at = now();
-    const { messageUserIds, modeUserIds } = expireStatuses(deps.db, at);
-    if (messageUserIds.length > 0) broadcastPeople(deps.bus, deps.db, deps.workspaceId);
-    for (const userId of new Set([...messageUserIds, ...modeUserIds]))
-      deps.bus.emit("me.status", { userId, status: readMyStatus(deps.db, userId, at) });
-    for (const userId of modeUserIds) deps.onModeChanged?.(userId);
+  const tick = async () => {
+    return deps.db.section(async () => {
+      const at = now();
+      const { messageUserIds, modeUserIds } = await expireStatuses(deps.db, at);
+      if (messageUserIds.length > 0) broadcastPeople(deps.bus, deps.db, deps.workspaceId);
+      for (const userId of new Set([...messageUserIds, ...modeUserIds]))
+        deps.bus.emit("me.status", { userId, status: await readMyStatus(deps.db, userId, at) });
+      for (const userId of modeUserIds) deps.onModeChanged?.(userId);
+    });
   };
-  const timer = setInterval(() => {
+  const timer = setInterval(async () => {
     try {
-      tick();
+      await tick();
     } catch (err) {
       deps.onError?.(err);
     }

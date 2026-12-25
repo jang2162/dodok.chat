@@ -176,7 +176,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
       logger: cap.logger,
       transports: { webpush: webPushTransport(send) },
       presence,
-      dnd: (userId) => dndOf.get(userId) ?? { active: false, allowApprovals: true },
+      dnd: async (userId) => dndOf.get(userId) ?? { active: false, allowApprovals: true },
       ops: { record: () => null },
       ...(onDeliver === undefined ? {} : { onDeliver }),
     });
@@ -575,7 +575,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
       logger: cap.logger,
       transports: { webpush: webPushTransport(send) },
       ops: { record: () => null },
-      dnd: () => ({ active: false, allowApprovals: true }),
+      dnd: async () => ({ active: false, allowApprovals: true }),
       presence: {
         isWatching: () => {
           throw leaky;
@@ -776,7 +776,7 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
       logger: cap.logger,
       transports,
       presence,
-      dnd: () => ({ active: false, allowApprovals: true }),
+      dnd: async () => ({ active: false, allowApprovals: true }),
       ops: {
         record: (input) => {
           recorded.push(input);

@@ -81,19 +81,17 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
 
     /** 사람 행을 바꾼다 — 파일을 먼저 쓰고 성공한 뒤 행을 바꾼다(쓰기 실패면 행은 그대로). 옛 파일은 참조가 없으면 지운다 */
     async function setUserAvatar(userId: string, bytes: Buffer | null) {
-      const previous = ctx.db
-        .select({ url: users.avatarUrl })
-        .from(users)
-        .where(eq(users.id, userId))
-        .get()?.url;
+      const previous = (
+        await ctx.db.select({ url: users.avatarUrl }).from(users).where(eq(users.id, userId)).get()
+      )?.url;
       if (bytes === null) {
-        ctx.db.update(users).set({ avatarUrl: null }).where(eq(users.id, userId)).run();
+        await ctx.db.update(users).set({ avatarUrl: null }).where(eq(users.id, userId)).run();
       } else {
         const { file, url } = prepareAvatar(bytes);
         // 쓰기와 행 바꾸기를 그 파일의 잠금 안에서 — 같은 그림을 놓는 정리(releaseAvatar)가 사이에 끼어 지우지 않게
         await avatarLocks.run(file, async () => {
           await writeAvatarFile(ctx.dir, file, bytes);
-          ctx.db.update(users).set({ avatarUrl: url }).where(eq(users.id, userId)).run();
+          await ctx.db.update(users).set({ avatarUrl: url }).where(eq(users.id, userId)).run();
         });
       }
       if (previous) await releaseAvatar(ctx.db, ctx.dir, previous);

@@ -28,9 +28,9 @@ function setup() {
 }
 
 describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
-  it("처음 사람은 auto·메시지 없음·방해 금지 중 승인 받기", () => {
+  it("처음 사람은 auto·메시지 없음·방해 금지 중 승인 받기", async () => {
     const { db, userId } = setup();
-    expect(readMyStatus(db, userId, T0)).toEqual({
+    expect(await readMyStatus(db, userId, T0)).toEqual({
       mode: "auto",
       modeUntil: null,
       message: null,
@@ -38,9 +38,9 @@ describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
     } satisfies MyStatus);
   });
 
-  it("만료가 지난 수동 모드·상태 메시지·방해 금지는 타이머가 돌기 전에도 없는 것으로 읽는다", () => {
+  it("만료가 지난 수동 모드·상태 메시지·방해 금지는 타이머가 돌기 전에도 없는 것으로 읽는다", async () => {
     const { db, userId } = setup();
-    updateMyStatus(
+    await updateMyStatus(
       db,
       userId,
       {
@@ -50,64 +50,75 @@ describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
       },
       T0,
     );
-    expect(dndState(db, userId, at(HOUR - 1)).active).toBe(true);
+    expect((await dndState(db, userId, at(HOUR - 1))).active).toBe(true);
     const later = at(HOUR + 1);
-    expect(readMyStatus(db, userId, later)).toMatchObject({ mode: "auto", modeUntil: null, message: null });
-    expect(dndState(db, userId, later)).toEqual({ active: false, allowApprovals: true });
+    expect(await readMyStatus(db, userId, later)).toMatchObject({
+      mode: "auto",
+      modeUntil: null,
+      message: null,
+    });
+    expect(await dndState(db, userId, later)).toEqual({ active: false, allowApprovals: true });
   });
 
-  it("과거 만료는 VALIDATION — 모드와 상태 메시지 둘 다", () => {
+  it("과거 만료는 VALIDATION — 모드와 상태 메시지 둘 다", async () => {
     const { db, userId } = setup();
     const past = at(-1).toISOString();
-    expect(() => updateMyStatus(db, userId, { mode: "busy", modeUntil: past }, T0)).toThrow(
+    await expect(async () =>
+      updateMyStatus(db, userId, { mode: "busy", modeUntil: past }, T0),
+    ).rejects.toThrow(
       expect.objectContaining({ status: 400, body: expect.objectContaining({ code: "VALIDATION" }) }),
     );
-    expect(() =>
+    await expect(async () =>
       updateMyStatus(db, userId, { message: { emoji: null, text: "x", until: past } }, T0),
-    ).toThrow(expect.objectContaining({ status: 400 }));
-    expect(readMyStatus(db, userId, T0).mode).toBe("auto");
+    ).rejects.toThrow(expect.objectContaining({ status: 400 }));
+    expect((await readMyStatus(db, userId, T0)).mode).toBe("auto");
   });
 
-  it("바뀐 것을 가른다 — 메시지만이면 messageChanged, 모드만이면 modeChanged, 같은 값은 둘 다 false", () => {
+  it("바뀐 것을 가른다 — 메시지만이면 messageChanged, 모드만이면 modeChanged, 같은 값은 둘 다 false", async () => {
     const { db, userId } = setup();
-    const msg = updateMyStatus(db, userId, { message: { emoji: null, text: "회의", until: null } }, T0);
+    const msg = await updateMyStatus(db, userId, { message: { emoji: null, text: "회의", until: null } }, T0);
     expect([msg.messageChanged, msg.modeChanged]).toEqual([true, false]);
-    const mode = updateMyStatus(db, userId, { mode: "busy", modeUntil: null }, T0);
+    const mode = await updateMyStatus(db, userId, { mode: "busy", modeUntil: null }, T0);
     expect([mode.messageChanged, mode.modeChanged]).toEqual([false, true]);
-    const same = updateMyStatus(db, userId, { mode: "busy", modeUntil: null }, T0);
+    const same = await updateMyStatus(db, userId, { mode: "busy", modeUntil: null }, T0);
     expect([same.messageChanged, same.modeChanged]).toEqual([false, false]);
-    const option = updateMyStatus(db, userId, { dndAllowApprovals: false }, T0);
+    const option = await updateMyStatus(db, userId, { dndAllowApprovals: false }, T0);
     expect(option.status.dndAllowApprovals).toBe(false);
     expect([option.messageChanged, option.modeChanged]).toEqual([false, false]);
   });
 
-  it("auto 로 돌아가면 남은 만료를 지운다", () => {
+  it("auto 로 돌아가면 남은 만료를 지운다", async () => {
     const { db, userId } = setup();
-    updateMyStatus(db, userId, { mode: "away", modeUntil: at(HOUR).toISOString() }, T0);
-    updateMyStatus(db, userId, { mode: "auto" }, T0);
-    expect(readMyStatus(db, userId, T0)).toMatchObject({ mode: "auto", modeUntil: null });
+    await updateMyStatus(db, userId, { mode: "away", modeUntil: at(HOUR).toISOString() }, T0);
+    await updateMyStatus(db, userId, { mode: "auto" }, T0);
+    expect(await readMyStatus(db, userId, T0)).toMatchObject({ mode: "auto", modeUntil: null });
   });
 });
 
 describe("expireStatuses·startStatusExpiry", () => {
-  it("지난 값을 DB 에서 지우고 바뀐 사람을 돌려준다 — 메시지·모드를 따로", () => {
+  it("지난 값을 DB 에서 지우고 바뀐 사람을 돌려준다 — 메시지·모드를 따로", async () => {
     const { db, workspaceId, userId } = setup();
     const other = seedWorkspace(db, { userHandle: "other" }).userId;
-    updateMyStatus(db, userId, { message: { emoji: null, text: "a", until: at(HOUR).toISOString() } }, T0);
-    updateMyStatus(db, other, { mode: "away", modeUntil: at(HOUR).toISOString() }, T0);
-    expect(expireStatuses(db, at(HOUR - 1))).toEqual({ messageUserIds: [], modeUserIds: [] });
-    expect(expireStatuses(db, at(HOUR))).toEqual({ messageUserIds: [userId], modeUserIds: [other] });
-    expect(expireStatuses(db, at(HOUR))).toEqual({ messageUserIds: [], modeUserIds: [] });
+    await updateMyStatus(
+      db,
+      userId,
+      { message: { emoji: null, text: "a", until: at(HOUR).toISOString() } },
+      T0,
+    );
+    await updateMyStatus(db, other, { mode: "away", modeUntil: at(HOUR).toISOString() }, T0);
+    expect(await expireStatuses(db, at(HOUR - 1))).toEqual({ messageUserIds: [], modeUserIds: [] });
+    expect(await expireStatuses(db, at(HOUR))).toEqual({ messageUserIds: [userId], modeUserIds: [other] });
+    expect(await expireStatuses(db, at(HOUR))).toEqual({ messageUserIds: [], modeUserIds: [] });
     expect(listPeople(db, workspaceId, at(HOUR)).find((p) => p.id === userId)?.statusMessage).toBeNull();
   });
 
-  it("타이머 한 번 — 메시지가 지면 people.changed 한 번, 사람마다 me.status, 모드가 지면 onModeChanged", () => {
+  it("타이머 한 번 — 메시지가 지면 people.changed 한 번, 사람마다 me.status, 모드가 지면 onModeChanged", async () => {
     const { db, workspaceId, userId } = setup();
     const bus = new ServerBus();
     const seen: string[] = [];
     bus.on("people.changed", () => seen.push("people"));
     bus.on("me.status", (p) => seen.push(`me:${p.userId}:${p.status.mode}`));
-    updateMyStatus(
+    await updateMyStatus(
       db,
       userId,
       {
@@ -127,11 +138,11 @@ describe("expireStatuses·startStatusExpiry", () => {
       onModeChanged: (id) => modeChanged.push(id),
     });
     try {
-      expiry.tick();
+      await expiry.tick();
       expect(seen).toEqual(["people", `me:${userId}:auto`]);
       expect(modeChanged).toEqual([userId]);
       clock = at(HOUR + 2);
-      expiry.tick();
+      await expiry.tick();
       expect(seen).toHaveLength(2);
     } finally {
       expiry.close();

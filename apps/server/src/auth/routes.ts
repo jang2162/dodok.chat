@@ -118,7 +118,7 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
       // 그 워크스페이스 membership 의 역할 — 웹이 역할별 진입점을 가른다. 행이 없으면 requireSession 이 이미 401 로 막았다
       role: sessionUser(request).role,
       // 본인의 상태 — 수동 모드·만료·방해 금지 옵션은 여기와 user 룸 me.status 로만 간다(프로필 스펙 2장)
-      status: readMyStatus(ctx.db, sessionUser(request).id, new Date()),
+      status: await readMyStatus(ctx.db, sessionUser(request).id, new Date()),
     })),
   );
 

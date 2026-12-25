@@ -142,7 +142,7 @@ export function createPushDispatcher(deps: {
   transports: PushTransports;
   presence: Pick<Presence, "isWatching">;
   /** 방해 금지(프로필 스펙 3.5) — 접속과 상관없다. 만료가 지났으면 active 가 아니다(profile/status.ts dndState) */
-  dnd: (userId: string) => { active: boolean; allowApprovals: boolean };
+  dnd: (userId: string) => Promise<{ active: boolean; allowApprovals: boolean }>;
   ops: Pick<OpsService, "record">;
   /**
    * 거르기를 지난 알림 하나마다 — 웹 구독·기기가 없어도 부른다. app.ts 가 그 사람의 wire 로 보낸다(me.notify, 데스크톱 스펙 6.5).
@@ -213,7 +213,7 @@ export function createPushDispatcher(deps: {
       return;
     }
     // 멈추는 것은 푸시뿐 — 배지·타임라인·앱 안 승인 알림은 그대로다. 승인은 옵션이 켜져 있으면 보낸다(놓치면 런이 멈춰 기다린다)
-    const dnd = deps.dnd(userId);
+    const dnd = await deps.dnd(userId);
     if (dnd.active && !(payload.kind === "approval" && dnd.allowApprovals)) {
       logger.debug(
         { userId, channelId: payload.channelId, conversationId, kind: payload.kind },

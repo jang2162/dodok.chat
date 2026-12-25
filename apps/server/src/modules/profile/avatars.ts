@@ -73,10 +73,10 @@ export async function writeAvatarFile(dir: string, file: string, bytes: Uint8Arr
   await rename(tmp, path);
 }
 
-function referenced(db: DbOrTx, url: string): boolean {
+async function referenced(db: DbOrTx, url: string): Promise<boolean> {
   return (
-    db.select({ id: users.id }).from(users).where(eq(users.avatarUrl, url)).get() !== undefined ||
-    db.select({ id: agents.id }).from(agents).where(eq(agents.avatarUrl, url)).get() !== undefined
+    (await db.select({ id: users.id }).from(users).where(eq(users.avatarUrl, url)).get()) !== undefined ||
+    (await db.select({ id: agents.id }).from(agents).where(eq(agents.avatarUrl, url)).get()) !== undefined
   );
 }
 
@@ -85,7 +85,7 @@ export async function releaseAvatar(db: DbOrTx, dir: string, url: string | null 
   const file = avatarFileOf(url);
   if (file === null || !url) return;
   await avatarLocks.run(file, async () => {
-    if (!referenced(db, url)) await rm(join(dir, file), { force: true });
+    if (!(await referenced(db, url))) await rm(join(dir, file), { force: true });
   });
 }
 
@@ -94,8 +94,8 @@ export async function sweepAvatars(db: DbOrTx, dir: string): Promise<number> {
   if (!existsSync(dir)) return 0;
   const used = new Set(
     [
-      ...db.select({ url: users.avatarUrl }).from(users).where(isNotNull(users.avatarUrl)).all(),
-      ...db.select({ url: agents.avatarUrl }).from(agents).where(isNotNull(agents.avatarUrl)).all(),
+      ...(await db.select({ url: users.avatarUrl }).from(users).where(isNotNull(users.avatarUrl)).all()),
+      ...(await db.select({ url: agents.avatarUrl }).from(agents).where(isNotNull(agents.avatarUrl)).all()),
     ]
       .map((r) => avatarFileOf(r.url))
       .filter((f): f is string => f !== null),
