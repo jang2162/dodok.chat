@@ -19,6 +19,8 @@ OpenClaw Gateway 와 러너의 연결은 여기서 정하지 않습니다. 앱�
 | `PUBLIC_URL` | URL | 사람들이 브라우저에서 여는 정확한 주소. 예: `https://chat.example.com`. 끝에 슬래시를 붙이지 않습니다 |
 | `LOCAL_AUTH_TOKEN` | 16자 이상의 글자 | 소유자의 로그인 토큰. 바꾸면 소유자가 로그아웃됩니다 |
 | `AUTH_SECRET` | 32자 이상의 글자 | 로그인 세션에 서명하는 비밀값 |
+| `POSTGRES_PASSWORD` | 글자 | DB 비밀번호. 처음 시작할 때 DB 에 저장되므로, 여기만 바꾸면 서버가 접속하지 못합니다. `$` 나 `#` 이 들어가면 작은따옴표로 감싸세요 |
+| `SECRET_ENCRYPTION_KEYS` | `이름:base64`(32바이트) | Gateway 토큰과 MCP 비밀값을 암호화하는 키. 서버 밖에도 보관하세요. 잃으면 그 값들을 다시 넣어야 합니다 |
 
 ## 네트워크
 

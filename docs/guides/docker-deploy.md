@@ -1,6 +1,6 @@
 # 배포 — Docker 로 dodok 앱을 올리고 원격 Gateway·폰까지 잇기
 
-dodok 은 **앱 컨테이너 하나**다 — 서버가 웹 화면·API·실시간(Socket.IO)·브리지·러너·웹훅·`/mcp`·`/llms.txt` 를 한 포트로 낸다. 저장소 루트의 `compose.yaml` 로 한 호스트에 올리고, HTTPS·도메인은 그 호스트의 리버스 프록시(Caddy·nginx 등)가 맡는다. 웹의 「설정 → 연결」에서 원격 OpenClaw Gateway 를 하나 이상 추가하면 서버가 Gateway 마다 붙고, Gateway 마다 설치한 플러그인이 그 도메인의 브리지로 붙고, 폰이 PWA·푸시로 붙는다. 사람의 머신에서 Claude Code 같은 에이전트를 돌리는 러너도 같은 도메인으로 붙는다(「러너 설치」 절).
+dodok 은 **앱 컨테이너 하나와 PostgreSQL** 이다 — 서버가 웹 화면·API·실시간(Socket.IO)·브리지·러너·웹훅·`/mcp`·`/llms.txt` 를 한 포트로 낸다. 저장소 루트의 `compose.yaml` 로 한 호스트에 올리고, HTTPS·도메인은 그 호스트의 리버스 프록시(Caddy·nginx 등)가 맡는다. 웹의 「설정 → 연결」에서 원격 OpenClaw Gateway 를 하나 이상 추가하면 서버가 Gateway 마다 붙고, Gateway 마다 설치한 플러그인이 그 도메인의 브리지로 붙고, 폰이 PWA·푸시로 붙는다. 사람의 머신에서 Claude Code 같은 에이전트를 돌리는 러너도 같은 도메인으로 붙는다(「러너 설치」 절).
 설계는 `docs/superpowers/specs/2026-10-20-app-only-docker-design.md`(앱 컨테이너 하나), 웹의 「설정 → 연결」(브리지 토큰·플러그인 설치 명령)는 `docs/superpowers/specs/2026-09-24-setup-wizard-design.md`, Gateway 여럿은 `docs/superpowers/specs/2026-10-04-multi-gateway-design.md` 다(구현과 달라진 것은 각 스펙의 「구현과 맞춘 것」 장). 각 파일이 **왜 그렇게 생겼는지는 그 파일의 머리 주석이 정본**이다 — `compose.yaml`·`Dockerfile`·`scripts/check-deploy.sh`, 서버가 웹을 내는 규칙은 `apps/server/src/http/web-static.ts`.
 본문은 `docker compose` 기준이다. Komodo 의 Git Repo Stack 으로 올릴 때 Komodo 안에만 남는 설정은 끝의 「부록 — Komodo Git Repo Stack」 절이다.
 
@@ -9,9 +9,11 @@ dodok 은 **앱 컨테이너 하나**다 — 서버가 웹 화면·API·실시�
 
 ## 무엇이 뜨나
 
-- **서비스 `app` 하나.** 이미지는 저장소 루트 `Dockerfile` 로 [A] 에서 빌드한다(레지스트리 없음 — `pull_policy: build`). 이미지가 서버 번들·마이그레이션·플러그인 tgz·러너 tgz·빌드된 웹을 함께 품는다.
+- **떠 있는 서비스는 둘** — `app`(서버)과 `postgres`(PostgreSQL 17, 바깥에 열지 않는다). `docker compose up -d` 한 번이 `postgres` → `backup` → `migrate` → `grant` → `app` 의 순서로 띄우고, 가운데 셋은 할 일을 하고 끝난다(`Exited (0)` 이 정상이다). 하나라도 실패하면 `app` 을 새로 띄우지 않는다.
+  - `backup` — 이미 자료가 있으면 마이그레이션 앞에서 백업을 남긴다. `migrate` — DB 를 최신 스키마로 올린다. `grant` — 서버의 DB 로그인(`dodok_app`)을 맞춘다.
+- **이미지** — 저장소 루트 `Dockerfile` 로 [A] 에서 빌드한다(레지스트리 없음). 빌드하는 서비스는 `migrate` 하나이고 `grant`·`app` 이 그 이미지를 쓴다. 이미지가 서버 번들·마이그레이션·플러그인 tgz·러너 tgz·빌드된 웹을 함께 품는다.
 - **포트** — 컨테이너 3000. 호스트에는 `127.0.0.1:${DODOK_HTTP_PORT:-3000}` 루프백에만 연다 — 프록시 없이 바깥에 드러나지 않게. 프록시가 컨테이너면 서버 덮어쓰기 파일로 이 포트도 닫는다(「프록시 붙이기」).
-- **데이터** — 볼륨 `dodok_dodok-data` 하나(`/data` — DB·첨부·VAPID 키·Gateway 디바이스·백업).
+- **데이터** — 볼륨 둘. `dodok_dodok-pgdata`(DB)와 `dodok_dodok-data`(`/data` — 첨부·사진·Gateway 디바이스는 `orgs/<조직 id>/` 아래, 그리고 VAPID 키·백업).
 - **서버가 웹을 내는 규칙** — `/api/*`·`/socket.io/*`·`/bridge/*`·`/runner/*`·`/hooks/*`·`/mcp`·`/healthz`·`/health`·`/ready`·`/llms.txt` 는 서버 라우트이고 없는 경로는 서버의 JSON 404 다(웹 화면으로 떨어지지 않는다). `/assets/*` 는 있는 파일만 `Cache-Control: public, max-age=31536000, immutable`, 없는 청크는 404. 나머지 GET·HEAD 는 파일이 있으면 그 파일, 없으면 `index.html` 이고 둘 다 `no-cache`(`sw.js`·매니페스트 포함 — 서비스 워커가 캐시되면 새 버전이 안 뜬다). 텍스트 파일은 이미지 빌드가 미리 만든 `.br`·`.gz` 를 `Accept-Encoding` 에 맞춰 낸다. 모든 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`·CSP(아래 「보안」), `PUBLIC_URL` 이 `https:` 면 `Strict-Transport-Security: max-age=31536000` 도.
 - **HTTPS·인증서·도메인은 프록시 몫**이다. 앱은 TLS 를 하지 않는다.
 
@@ -36,8 +38,9 @@ dodok 은 **앱 컨테이너 하나**다 — 서버가 웹 화면·API·실시�
 
 ```bash
 cp .env.example .env && chmod 600 .env
-for k in LOCAL_AUTH_TOKEN AUTH_SECRET; do
-  sed -i.bak "s/^$k=\$/$k=$(openssl rand -hex 32)/" .env; done; rm .env.bak
+for k in LOCAL_AUTH_TOKEN AUTH_SECRET POSTGRES_PASSWORD; do
+  sed -i.bak "s/^$k=\$/$k=$(openssl rand -hex 32)/" .env; done
+sed -i.bak "s|^SECRET_ENCRYPTION_KEYS=\$|SECRET_ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)|" .env; rm .env.bak
 ${EDITOR:-vi} .env      # 아래 표의 나머지 값
 ```
 
@@ -48,6 +51,8 @@ OpenClaw Gateway 의 주소·공유 토큰과 브리지 토큰은 `.env` 에 두
 | `PUBLIC_URL` | **필수** | `https://<도메인>` — 슬래시 없이 정확히. 쿠키(`Secure`)·wire 핸드셰이크 `Origin` 검사·HSTS 의 기준이라 브라우저 주소와 다르면 웹이 「실시간 연결이 거부되었습니다 — …」 배너로 막힌다 |
 | `LOCAL_AUTH_TOKEN` | **필수**(≥16자) | 로그인 토큰 = owner 비밀번호. 바꾸면 기존 세션이 끊긴다 |
 | `AUTH_SECRET` | **필수**(≥32자) | 세션 서명 비밀 |
+| `POSTGRES_PASSWORD` | **필수** | DB 비밀번호. 이 하나를 관리자와 서버의 로그인이 함께 쓴다. **첫 기동 때 DB 에 새겨지므로 나중에 여기만 바꾸면 접속하지 못한다**(「DB 비밀번호 바꾸기」). `$` 나 `#` 이 들어가면 작은따옴표로 감싼다 |
+| `SECRET_ENCRYPTION_KEYS` | **필수** | Gateway 토큰과 봇의 MCP 비밀값을 암호화하는 키. `이름:base64(32바이트)` 꼴. **DB 백업과 다른 곳에도 보관한다.** 잃으면 그 값들을 다시 넣어야 한다(대화는 잃지 않는다) |
 | `TRUST_PROXY` | **프록시 뒤면 필수** | 믿는 프록시 주소 — IP·CIDR 쉼표 목록, 프록시 하나면 그 주소 `/32`. 비우거나 `false` 면 아무도 믿지 않는다(모든 요청이 연결 주소로 — 프록시 뒤면 모두가 프록시 주소 하나로 묶인다). `true` 는 받지 않는다(부팅 때 설정 오류). 정하는 법은 「신뢰 주소 — `TRUST_PROXY`」 |
 | `DODOK_PROXY_NETWORK` | 프록시가 컨테이너면 필수 | 프록시와 함께 쓰는 Docker 네트워크 이름 — 「컨테이너 프록시」의 덮어쓰기 파일이 읽는다 |
 | `DODOK_HTTP_PORT` | 선택(기본 `3000`) | 호스트 루프백 포트(compose 치환만 — 컨테이너는 늘 3000). 호스트에 깐 프록시가 다른 포트로 보낼 때 |
@@ -59,17 +64,17 @@ OpenClaw Gateway 의 주소·공유 토큰과 브리지 토큰은 `.env` 에 두
 | `DODOK_APNS_KEY_PATH` · `DODOK_APNS_KEY_ID` · `DODOK_APNS_TEAM_ID` | 선택(iOS 앱 푸시) | APNs 인증 키(.p8)의 **컨테이너 안 경로**·키 id·팀 id. 비우면 `/data/apns/key.p8`·`/data/apns/config.json`(`{ "keyId": …, "teamId": … }`)을 본다 — 둘 다 없으면 iOS 통로는 꺼진다. 절차는 아래 「네이티브 푸시 자격 증명」 |
 | `DODOK_FCM_SERVICE_ACCOUNT_PATH` | 선택(Android 앱 푸시) | Firebase 서비스 계정 JSON 의 컨테이너 안 경로. 비우면 `/data/fcm/service-account.json`. 없으면 Android 통로는 꺼진다 |
 | `DODOK_DB_PATH` · `DODOK_ATTACHMENTS_DIR` | **비워 둔다** | 기본값이 `/data` 아래다. 볼륨 밖 경로를 주면 컨테이너를 다시 만들 때 그 데이터가 사라진다 |
-| `STORAGE_DRIVER` | 선택(기본 `fs`) | 첨부 블롭을 둘 곳 — `fs` 는 볼륨의 `/data/attachments`, `s3` 는 S3 호환 버킷(아래 「S3 저장소」). 바꿔도 이미 있는 블롭은 옮기지 않는다 |
+| `STORAGE_DRIVER` | 선택(기본 `fs`) | 첨부 블롭을 둘 곳 — `fs` 는 볼륨의 `/data/orgs/<조직 id>/attachments`, `s3` 는 S3 호환 버킷(아래 「S3 저장소」). 바꿔도 이미 있는 블롭은 옮기지 않는다 |
 | `S3_REGION` · `S3_BUCKET` · `S3_ACCESS_KEY_ID` · `S3_SECRET_ACCESS_KEY` | `s3` 모드면 **필수** | 리전·버킷·접근 키. 하나라도 비면 부팅 때 그 이름이 든 설정 오류로 멈춘다(값은 싣지 않는다). 키는 `.env` 에만 |
-| `S3_ENDPOINT` · `DODOK_S3_PREFIX` · `S3_FORCE_PATH_STYLE` | 선택 | S3 호환 엔드포인트(비우면 AWS 기본)·키 접두사(기본 빈 값 — 객체 키는 `<DODOK_S3_PREFIX><sha 앞 2자>/<sha>`, 앞의 `/` 는 떼고 끝은 `/` 하나로 맞춘다 — `dodok`·`/dodok/` 모두 `dodok/`)·경로 방식 주소 `true`/`false`(기본 `false`, MinIO 는 보통 `true`) |
-| `HOST` · `PORT` · `DODOK_DATA_DIR` · `DODOK_MIGRATIONS_DIR` · `DODOK_PLUGIN_DIR` · `DODOK_RUNNER_DIR` · `DODOK_WEB_DIR` | 무시된다 | compose 가 `environment` 로 `0.0.0.0`·`3000`·`/data`·`/app/drizzle`·`/app/plugin`(이미지가 품은 플러그인 tgz)·`/app/runner`(러너 tgz)·`/app/web`(빌드된 웹)을 고정한다. `.env.example` 을 복사해 생긴 빈 줄(`HOST=`)이 그대로 있어도 된다 — 이미지 ENV 로만 두면 그 빈 줄이 값을 덮는다 |
+| `S3_ENDPOINT` · `DODOK_S3_PREFIX` · `S3_FORCE_PATH_STYLE` | 선택 | S3 호환 엔드포인트(비우면 AWS 기본)·키 접두사(기본 빈 값 — 객체 키는 `<DODOK_S3_PREFIX>orgs/<조직 id>/attachments/<sha 앞 2자>/<sha>`, 앞의 `/` 는 떼고 끝은 `/` 하나로 맞춘다 — `dodok`·`/dodok/` 모두 `dodok/`)·경로 방식 주소 `true`/`false`(기본 `false`, MinIO 는 보통 `true`) |
+| `HOST` · `PORT` · `DATABASE_URL` · `DODOK_DATA_DIR` · `DODOK_MIGRATIONS_DIR` · `DODOK_PLUGIN_DIR` · `DODOK_RUNNER_DIR` · `DODOK_WEB_DIR` | 무시된다 | compose 가 `environment` 로 `0.0.0.0`·`3000`·DB 의 주소·`/data`·`/app/drizzle-pg`·`/app/plugin`(이미지가 품은 플러그인 tgz)·`/app/runner`(러너 tgz)·`/app/web`(빌드된 웹)을 고정한다. `.env.example` 을 복사해 생긴 빈 줄(`HOST=`)이 그대로 있어도 된다 — 이미지 ENV 로만 두면 그 빈 줄이 값을 덮는다 |
 | `DODOK_OPENCLAW_FRAME_DUMP_PATH` · `BRIDGE_URL` | 쓰지 않는다 | 진단·스파이크 전용 |
 
-compose 가 `.env` 와 상관없이 더 고정하는 것 — 로그 로테이션(`json-file`, 파일 10 MB × 5개 — 최대 50 MB)과 `stop_grace_period: 15s`(앱의 종료 상한 10초보다 길게 — 짧으면 SIGKILL 이 먼저 와 깨끗한 종료 표지를 못 쓰고, 다음 부팅의 운영 화면에 사건 「이전에 비정상 종료됨」이 뜬다). 컨테이너에 먹었는지는 `docker inspect <컨테이너> --format '{{json .HostConfig.LogConfig}} {{.Config.StopTimeout}}'`.
+compose 가 `.env` 와 상관없이 더 고정하는 것 — 로그 로테이션(`json-file`, 파일 10 MB × 5개 — 최대 50 MB)과 `stop_grace_period: 30s`(앱의 종료 상한 10초보다 길게 — 짧으면 SIGKILL 이 먼저 와 깨끗한 종료 표지를 못 쓰고, 다음 부팅의 운영 화면에 사건 「이전에 비정상 종료됨」이 뜬다). 컨테이너에 먹었는지는 `docker inspect <컨테이너> --format '{{json .HostConfig.LogConfig}} {{.Config.StopTimeout}}'`.
 
 `DODOK_WEB_BUILD_ID` 는 `.env` 에 두지 않는다 — 넘기지 않으면 이미지 빌드가 웹 입력의 내용 해시로 정한다(아래 「기동」). `.env` 에 고정하면 웹이 바뀌어도 ID 가 그대로라 클라이언트가 옛 오프라인 사본을 버리지 않는다. `DODOK_ENV_FILE` 도 운영에서는 두지 않는다 — `compose.yaml` 이 `.env` 대신 읽을 파일을 정하는 손잡이로, 로컬 검사(`scripts/check-deploy.sh`)가 개발용 `.env` 와 부딪히지 않게 쓴다(변수 치환도 같은 파일을 읽게 `--env-file` 과 함께).
 
-`PUBLIC_URL`·`LOCAL_AUTH_TOKEN`·`AUTH_SECRET` 이 비어 있으면 `docker compose` 가 빌드 전에 `.env 에 … 이 없다` 로 멈춘다. 길이·꼴이 틀린 값은 서버가 부팅 때 설정 오류로 알린다.
+`PUBLIC_URL`·`LOCAL_AUTH_TOKEN`·`AUTH_SECRET`·`POSTGRES_PASSWORD`·`SECRET_ENCRYPTION_KEYS` 가 비어 있으면 `docker compose` 가 빌드 전에 `.env 에 … 이 없다` 로 멈춘다. 길이·꼴이 틀린 값은 서버가 부팅 때 설정 오류로 알린다.
 전체 변수 목록과 기본값은 [설정 문서](configuration.md), 형식은 `.env.example`. 0.2.0 전에 만든 `.env` 는 이름을 바꿔야 한다(「0.2.0 에서 바꿀 이름」).
 
 ## 체크리스트 — 처음 배포
@@ -86,7 +91,7 @@ git clone <저장소 URL> dodok.chat && cd dodok.chat
 
 ```bash
 docker compose up -d --build
-docker compose ps                                  # app (healthy)
+docker compose ps                                  # app, postgres (healthy)
 curl -fsS http://127.0.0.1:3000/healthz            # {"ok":true,"db":"ok"} — 컨테이너 프록시 꼴(포트를 닫음)이면 건너뛴다
 ```
 
@@ -113,7 +118,7 @@ Gateway 는 dodok 웹의 **설정 → 연결**(`https://<도메인>/settings/con
 
 - **이름** — 화면에 보일 이름(예: 사무실). 1~32자, 워크스페이스 안에서 겹치지 않는다(겹치면 「이미 사용 중인 이름입니다. 다른 이름을 입력하세요.」).
 - **주소** — [B] Gateway 의 WS 주소. `ws://` 또는 `wss://` 만(원격이면 `wss://…`), 주소에 사용자 이름·비밀번호를 넣을 수 없다.
-- **토큰** — [B] Gateway 의 공유 토큰. 서버는 DB 에 평문으로 두고 화면·API·로그 어디에도 다시 내보내지 않는다(같은 볼륨에 그것만으로 Gateway 에 붙는 디바이스 아이덴티티가 평문으로 있어, 토큰만 암호화해도 방어가 늘지 않는다). 상세의 「수정」 대화상자에서 토큰 칸은 「변경하려면 입력」이고, 비워 두면 그대로다.
+- **토큰** — [B] Gateway 의 공유 토큰. 서버는 DB 에 암호문으로 두고(`SECRET_ENCRYPTION_KEYS`) 화면·API·로그 어디에도 다시 내보내지 않는다. 디바이스 아이덴티티는 볼륨에 평문으로 있으니 볼륨도 비밀로 다룬다. 상세의 「수정」 대화상자에서 토큰 칸은 「변경하려면 입력」이고, 비워 두면 그대로다.
 
 저장하면 서버가 재시작 없이 곧바로 붙는다. 상세 머리의 배지가 상태다 — 「연결됨」·「재연결 중」·「페어링 대기」·「꺼짐」·「연결 안 됨」. 그 아래 한 줄에 「OpenClaw Gateway · <주소> · <버전>」이 보이고, 버전이 저장소 핀(`packages/openclaw-adapter/src/version.ts` 의 `OPENCLAW_PINNED_VERSION`)과 다르면 「<버전> — 저장소가 검증한 버전(<핀>)과 다릅니다」가 붙는다. 「연결 안 됨」이면 카드가 「Gateway 주소·토큰과 서버 로그를 확인하세요.」라고 한다. 카드 머리의 「수정」·「끄기」(꺼져 있으면 「켜기」)·「삭제」는 아래 「Gateway 수정·끄기·삭제」 절.
 
@@ -208,8 +213,8 @@ docker compose logs app | grep -E 'bridge plugin hello|bridge connection rejecte
 ### 7. [A] 백업 한 번
 
 ```bash
-docker compose exec app node dist/backup.js
-# 백업 완료: /data/backups/<UTC 시각> (<N> bytes, <M> ms, 지움 <K>)
+docker compose run --rm backup now
+# 백업 완료: /data/backups/<UTC 시각> (<N>바이트)
 ```
 
 정기 백업은 아래 「백업」 절의 cron 줄.
@@ -687,7 +692,7 @@ iOS·Android **앱**(모바일 하위 프로젝트)에 알림을 보내려면 �
 **iOS — APNs 인증 키(.p8)**
 
 1. Apple Developer → Certificates, Identifiers & Profiles → **Keys** → 「+」 → 이름을 정하고 **Apple Push Notifications service (APNs)** 를 체크해 만든다.
-2. **키 id**(10자)를 적어 두고 `.p8` 파일을 받는다. ⚠ **`.p8` 은 이때 한 번만 받을 수 있다.** 서버 백업(`node dist/backup.js`)은 이 파일을 담지 않으므로 저장소 밖 안전한 곳에 따로 둔다.
+2. **키 id**(10자)를 적어 두고 `.p8` 파일을 받는다. ⚠ **`.p8` 은 이때 한 번만 받을 수 있다.** 서버 백업은 이 파일을 담지 않으므로 저장소 밖 안전한 곳에 따로 둔다.
 3. **팀 id**(10자)는 Developer 계정 → Membership details 에 있다.
 4. 서버의 데이터 볼륨에 둔다. 컨테이너는 `node`(1000:1000)로 도니 파일이 그 사용자 몫이어야 읽힌다(`docker cp` 로 넣은 파일은 root 소유가 되고 권한 비트는 원본을 따른다 — 원본이 0600 이면 서버가 못 읽어 부팅 로그가 APNs 는 `off(key unreadable)`, FCM 은 `off(no service account)` 가 된다. 아래 `chown`·`chmod` 로 늘 맞춰 둔다):
    ```bash
@@ -842,76 +847,73 @@ S3_FORCE_PATH_STYLE=true
 ## 백업
 
 ```bash
-docker compose exec app node dist/backup.js [--keep N]
+docker compose run --rm backup now [--keep 개수]
 ```
 
-- 서버를 멈추지 않는다 — better-sqlite3 온라인 백업을 **한 번에 전부** 복사한다(한 읽기 트랜잭션의 스냅숏이라 쓰기와 겹쳐도 온전하다). 그동안 서버는 계속 쓰고, WAL 이 잠시 자랄 수 있다.
-- 결과는 `/data/backups/<UTC 시각>/` 에 `dodok.sqlite` 와 `vapid.json` 사본, 그리고 `gateways/` 디렉터리 통째(Gateway 마다 디바이스 아이덴티티·디바이스 토큰)와 `avatars/` 디렉터리 통째(사람·에이전트 사진 — 빠지면 복원 뒤 사진이 이니셜로 돌아간다). 파일은 0600, 디렉터리는 0700.
-- **보관**: 최근 7개(기본), `--keep N` 으로 바꾼다. 넘친 것은 오래된 것부터 지운다. 보관 개수는 **백업 이름 형식(`YYYY-MM-DDTHH-MM-SS-mmmZ`)** 인 디렉터리만 센다 — 오래 둘 백업은 다른 이름으로 옮겨 둔다(그대로 두면 정리가 센다).
-- **`.partial-*`**: 백업은 `backups/.partial-<시각>-XXXXXX/` 에서 만든 뒤 다 되면 `<시각>/` 으로 옮긴다. 중단(Ctrl-C·`SIGTERM` 은 스스로 지운다, `SIGKILL`·전원 끊김은 남는다)으로 남은 `.partial-*` 는 **복원에 쓰지 않는다** — 1시간이 지나면 다음 백업이 지운다.
-- 출력은 한 줄(시크릿 없음), 실패는 exit 1 과 `백업 실패: <사유>` 한 줄(디스크 부족이면 부분 디렉터리를 지운다).
-- **네이티브 푸시 자격 증명(`/data/apns/`·`/data/fcm/`)도 들어가지 않는다** — 백업이 담는 부수 파일은 `vapid.json`·`gateways/`·`avatars/` 뿐이다. 볼륨을 잃으면 APNs `.p8`(Apple 에서 다시 받을 수 없다)·서비스 계정 JSON 은 원본 보관본에서 다시 놓아야 한다(위 「네이티브 푸시 자격 증명」).
-- **첨부는 백업에 들어가지 않는다** — 내용 주소(sha256) 블롭이라 백업마다 복사하지 않는다. 첨부까지 옮기려면 아래 「볼륨째 옮기기」. **S3 모드면 첨부는 버킷 쪽이다** — 볼륨에도 백업에도 없고, 보존은 버킷의 버전 관리·복제(위 「S3 저장소」)로 한다. DB 를 백업에서 되돌리면 그 뒤에 올린 첨부의 객체는 행이 없어 다음 하루 훑기가 지운다.
-- **봇의 MCP 비밀값(헤더·env 값)이 DB 에 평문으로 있고 백업에도 그대로 들어간다**(러너 봇 2부 스펙 T4) — 서버가 러너로 원문을 보내야 해서 해시로 둘 수 없다. 웹·REST·로그에는 `••••` 로만 나가지만 `dodok.sqlite` 와 그 백업 사본을 가진 사람은 읽는다. 백업을 호스트 밖으로 옮길 때 그만큼 보호하고, 새면 그 MCP 쪽 토큰을 다시 발급한다.
-- 백업은 같은 볼륨 안에 있다 — 호스트가 죽으면 같이 잃는다. 다른 곳으로 보내는 것은 사람 몫이다: `docker compose cp app:/data/backups/<이름> ./<이름>` 로 호스트에 꺼낸 뒤 옮긴다.
+- 서버를 멈추지 않는다. `pg_dump` 가 한 시점의 모습을 그대로 뜬다.
+- 결과는 `/data/backups/<UTC 시각>/` 이다. `dodok.dump`(DB), `vapid.json`, `orgs/<조직 id>/gateways/`(Gateway 마다 디바이스 아이덴티티·디바이스 토큰), `orgs/<조직 id>/avatars/`(사진)가 든다. 파일은 0600, 디렉터리는 0700.
+- **보관**: 최근 7개(기본), `--keep` 으로 바꾼다. 넘친 것은 오래된 것부터 지운다. 이름이 `YYYY-MM-DDTHH-MM-SS-mmmZ` 꼴이고 `dodok.dump` 가 든 디렉터리만 센다. 오래 둘 백업은 다른 이름으로 옮겨 둔다. 0.2.x 의 백업(`dodok.sqlite`)은 세지도 지우지도 않는다.
+- **배포할 때마다** `backup` 서비스가 마이그레이션 앞에서 `before-deploy-<UTC 시각>/` 을 남긴다. 최근 셋만 두고, 위의 보관 개수와 따로 센다. 디스크가 모자라 이 백업이 실패하면 배포도 멈춘다.
+- 만드는 중인 것은 `.partial-…` 이다. 중단돼 남은 것은 **복원에 쓰지 않는다** — 1시간이 지나면 다음 백업이 지운다.
+- **첨부는 들어가지 않는다.** 내용이 바뀌지 않는 파일이라 백업마다 복사하지 않는다. 첨부까지 옮기려면 아래 「볼륨째 옮기기」. S3 모드면 첨부는 버킷 쪽이고, 보존은 버킷의 버전 관리·복제로 한다. DB 를 되돌리면 그 뒤에 올린 첨부의 객체는 행이 없어 다음 하루 훑기가 지운다.
+- **`SECRET_ENCRYPTION_KEYS` 도 들어가지 않는다.** 백업에는 Gateway 토큰과 봇의 MCP 비밀값이 암호문으로만 있어, 이 키 없이 복원하면 그 값들을 다시 넣어야 한다. 키는 백업과 다른 곳에 보관한다.
+- 네이티브 푸시 자격 증명(`/data/apns/`·`/data/fcm/`)도 들어가지 않는다. 원본 보관본에서 다시 놓는다(위 「네이티브 푸시 자격 증명」).
+- 백업은 같은 호스트의 볼륨에 있다 — 호스트가 죽으면 같이 잃는다. `docker compose cp app:/data/backups/<이름> ./<이름>` 으로 꺼내 다른 곳에 둔다.
+- 0.2.x 의 명령 `node dist/backup.js` 는 **0.3.0 에서 새 명령을 알리고 실패한다.** cron 에 적어 두었으면 바꾼다.
 
 **cron 예시**(매일 04:00, 14개 보관). cron 에는 TTY 가 없으므로 `-T`. 저장소 루트에서 부르면 `.env`·덮어쓰기 파일을 compose 가 함께 읽는다.
 
 ```cron
-0 4 * * * cd <저장소 경로> && docker compose exec -T app node dist/backup.js --keep 14 >> "$HOME/dodok-backup.log" 2>&1
+0 4 * * * cd <저장소 경로> && docker compose run --rm -T backup now --keep 14 >> "$HOME/dodok-backup.log" 2>&1
 ```
 
 ### 볼륨째 옮기기(첨부 포함)
 
-데이터는 볼륨 `dodok_dodok-data` 하나다(`dodok.sqlite`·WAL·`attachments/`·`avatars/`·`vapid.json`·`gateways/`·`backups/`). 통째로 옮기면 서버를 옮길 수 있다. S3 모드면 첨부는 버킷에 있으니 볼륨만 옮기고 새 호스트의 `.env` 에 같은 `S3_*` 를 둔다.
+DB 는 백업으로, 첨부는 볼륨 `dodok_dodok-data` 로 옮긴다. DB 의 볼륨을 파일째 복사하지 않는다 — 떠 있는 채로 복사하면 깨진다.
 
 ```bash
+docker compose run --rm backup now                 # 이 이름을 적어 둔다
 docker compose stop app
 docker compose run --rm --no-deps -u 0 -v "$PWD":/out --entrypoint tar app czf /out/dodok-data.tgz -C /data .
 docker compose start app
 ```
 
-새 호스트에서는 같은 저장소·`.env`·덮어쓰기 파일을 두고 `up` 전에 풀어 놓는다(`… run --rm --no-deps -u 0 -v "$PWD":/in --entrypoint tar app xzf /in/dodok-data.tgz -C /data` 뒤 `… run --rm -u 0 app chown -R 1000:1000 /data`). 이 두 명령은 아직 한 번도 돌려 보지 않았다 — 처음 쓰는 사람이 결과를 「사람이 한 번 따라 한 결과」 절에 적는다.
+새 호스트에서는 같은 저장소·`.env`·덮어쓰기 파일을 두고 `docker compose build migrate` 뒤 파일을 푼다(`docker compose run --rm --no-deps -u 0 -v "$PWD":/in --entrypoint sh app -c 'tar xzf /in/dodok-data.tgz -C /data && chown -R 1000:1000 /data'`). 그다음 「복원」 대로 `restore` 와 `up -d` 를 한다. S3 모드면 첨부는 버킷에 있으니 새 호스트의 `.env` 에 같은 `S3_*` 를 둔다. 이 절은 아직 끝까지 돌려 보지 않았다 — 처음 쓰는 사람이 결과를 「사람이 한 번 따라 한 결과」 절에 적는다.
+
+### DB 비밀번호 바꾸기
+
+`POSTGRES_PASSWORD` 는 빈 볼륨을 처음 초기화할 때만 DB 에 새겨진다. DB 부터 바꾸고 `.env` 를 바꾼다. 서버의 로그인은 `grant` 가 맞춘다.
+
+```bash
+docker compose exec postgres psql -U postgres -c '\password postgres'   # 새 비밀번호를 두 번 묻는다
+${EDITOR:-vi} .env                                                     # POSTGRES_PASSWORD 를 같은 값으로
+docker compose up -d
+```
+
+### 암호화 키 바꾸기
+
+새 키를 **앞에** 더한다: `SECRET_ENCRYPTION_KEYS=k2:<새 키>,k1:<옛 키>`. `docker compose up -d` 로 뜰 때 모두 새 키로 다시 잠근다(로그 `secrets re-encrypted with the first key`). 그 뒤에 옛 키를 뺀다. 옛 백업을 되돌릴 일이 있으면 옛 키도 보관한다.
 
 ## 복원
 
-일회용 컨테이너 안에서 한다.
-
 ```bash
 docker compose stop app
-docker compose run --rm --entrypoint sh app
-```
-
-컨테이너 안:
-
-```sh
-ls /data/backups                       # .partial-* 는 고르지 않는다
-B=/data/backups/<고른 이름>
-cp "$B/dodok.sqlite" /data/dodok.sqlite
-rm -f /data/dodok.sqlite-wal /data/dodok.sqlite-shm
-# 사진 — 덮어 합친다(아바타 전 백업에는 avatars/ 가 없다)
-if [ -d "$B/avatars" ]; then mkdir -p /data/avatars && cp -pR "$B/avatars/." /data/avatars/; fi
-# 필요할 때만: cp -p "$B/vapid.json" /data/   ·   rm -rf /data/gateways && cp -pR "$B/gateways" /data/
-exit
-```
-
-```bash
-docker compose start app
+docker compose run --rm backup restore <백업 이름>      # 이름 없이 부르면 있는 것을 보여 준다
+docker compose up -d
 docker compose ps     # app (healthy)
 ```
 
-⚠ **WAL·SHM 삭제(`rm -f …-wal …-shm`)를 절대 빼먹지 않는다.** 남아 있으면 서버가 뜰 때 그 WAL 을 **방금 되돌린 파일 위에 재생해 복원이 조용히 무효가 된다** — 오류도 경고도 없고 `integrity_check` 도 `ok` 다.
-다시 재는 법: 백업 → 메시지 몇 건 더 쓰기 → `docker kill` 로 WAL 을 남긴 채 멈추기 → `dodok.sqlite` 만 덮어 기동하면 백업 뒤의 메시지까지 보이고, WAL·SHM 을 지우고 같은 절차면 백업 시점 메시지 수다.
-정상 정지(`docker compose stop`)는 서버가 DB 를 닫으며 WAL 을 합치고 지우므로 **지울 WAL 이 없는 게 정상**이다. WAL 이 남는 것은 비정상 종료(kill·크래시·OOM·전원) 뒤다 — 그래서 늘 지운다(없으면 `rm -f` 는 아무 일도 하지 않는다).
-
-- `vapid.json` 을 되돌리면 그 백업 뒤에 켠 기기의 푸시 구독이 무효가 된다(키가 바뀐다). 키를 잃은 경우에만 되돌린다.
-- DB 를 되돌리면 같은 백업의 `avatars/` 도 함께 되돌린다(위 명령의 기본 줄). 빼면 백업 뒤에 사진을 바꾼 사람·에이전트는 되돌린 DB 가 가리키는 옛 파일이 이미 지워져 있고, 부팅 청소가 되돌린 DB 가 안 가리키는 지금 파일을 지워 사진이 이니셜로 돌아간다. 덮어 합치므로 남는 파일은 다음 부팅 청소가 치운다.
-- `gateways/<Gateway id>/` 를 되돌리지 않고 지우면 그 Gateway 와 다시 페어링한다(체크리스트 3). 디바이스 디렉터리는 DB 의 Gateway 행과 짝이라, DB 를 되돌리면 같은 백업의 `gateways/` 를 함께 되돌리는 것이 안전하다 — 그 백업 뒤에 추가한 Gateway 는 DB 에 없으니 디렉터리가 남아도 쓰이지 않는다.
+- 새 DB 에 다 넣은 뒤 이름을 바꾼다. 도중에 실패하면 지금 DB 는 그대로다.
+- **지금까지 쓰던 DB 는 지우지 않는다.** `dodok_before_restore_<시각>` 으로 남고, 지우는 명령을 끝에 알려 준다. 확인한 뒤 지운다.
+- Gateway 의 디바이스와 사진은 백업의 것으로 덮어 합친다. `vapid.json` 은 없을 때만 되돌린다 — 바꾸면 그 뒤에 켠 기기의 푸시 구독이 무효가 된다.
+- 서버가 떠 있으면 하지 않는다.
+- 빈 서버에도 그대로 된다. `/data/backups/` 에 백업을 놓고 위를 한다.
+- 배포가 잘못됐을 때는 `before-deploy-…` 를 고른다. 이때는 아래 「되돌리기」의 순서를 따른다.
 
 ## 업데이트
 
 ```bash
-docker compose exec app node dist/backup.js     # 이 백업의 이름을 적어 둔다
+docker compose run --rm backup now              # 이 백업의 이름을 적어 둔다(배포가 하나 더 남긴다)
 git rev-parse --short HEAD                      # 되돌아갈 커밋을 적어 둔다
 git pull --ff-only
 docker compose up -d --build
@@ -948,6 +950,48 @@ docker compose ps                               # app (healthy)
 
 **러너 일반화 판(마이그레이션 `0030_runner_provider`·`0031_runner_projects`)으로 올릴 때는 `dodok-runner` 를 다시 설치하고 설정 파일을 새 꼴로 바꿔야 한다.** 러너 프로토콜이 2 로 올라 옛 러너는 `PROTOCOL_MISMATCH` 로 끝나고, 새 러너는 `agents` 키가 든 옛 설정을 거절한다(「러너 설치」 4). 서버는 기존 러너 에이전트의 작업 디렉터리를 모르므로(러너 설정에만 있었다) **0031 이 프로젝트 없는 러너 에이전트를 모두 보관한다** — 메시지·런의 작성자로 남고, 「보관한 에이전트」 줄은 「프로젝트가 없어 복원할 수 없습니다. 새로 만드세요.」다. 순서: 서버를 올린다 → [R] 에서 러너를 다시 설치하고(「러너 설치」 2) 설정을 `roots`·`programs` 로 바꿔 띄운다 → 설정 → 연결의 그 러너 상세에서 그 디렉터리를 프로젝트로 더하고 에이전트를 새로 만든다(핸들은 보관한 에이전트가 쥐고 있으니 다른 핸들로) → 채널에 넣는다. 플러그인은 그대로다.
 
+### 0.3.0 으로 올리기
+
+0.3.0 은 자료를 SQLite 에서 PostgreSQL 로 옮긴다. **0.2.0 을 먼저 거친다** — 환경 변수의 옛 이름을 0.2.0 에서 바꾸었기 때문이다(아래 「0.2.0 에서 바꿀 이름」. 자료는 어느 0.x 의 것이든 옮겨진다). 덮어쓰기 파일, 프록시, 포트, 러너, 플러그인의 설정은 고칠 것이 없다.
+
+옮기기는 원본을 읽기만 한다. 넣은 뒤 다시 읽어 줄 수와 내용을 원본과 견주고, 하나라도 다르면 모두 되돌린다.
+
+**1. 옛 서버를 켜 둔 채 미리 본다.** 아무것도 저장하지 않는다.
+
+```bash
+git pull --ff-only
+# .env 에 두 값을 더한다. 있던 값은 바꾸지 않는다(AUTH_SECRET 이 바뀌면 모두 로그아웃된다)
+printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
+printf 'SECRET_ENCRYPTION_KEYS=k1:%s\n' "$(openssl rand -base64 32)" >> .env
+docker compose build migrate
+docker compose run --rm --no-deps migrate dodok-server sqlite check     # 「가져올 수 있습니다.」
+docker compose run --rm --no-deps migrate dodok-server config check     # 비밀은 가려서 보여 준다
+docker compose exec app node dist/backup.js                             # 0.2.x 의 마지막 백업
+```
+
+`sqlite check` 가 문제를 말하면 여기서 멈춘다. 옛 서버는 그대로 돈다. `SECRET_ENCRYPTION_KEYS` 를 다른 곳에도 보관한다.
+
+**자리** — 옮기는 동안 컨테이너의 `/tmp`(Docker 의 디스크)에 SQLite 크기의 두 배와 100 MB, DB 볼륨에 SQLite 만큼이 필요하다. 첨부는 하드 링크라 자리를 더 쓰지 않는다. `/tmp` 가 모자라면 시작하기 전에 얼마가 필요한지 말하고 멈춘다. 그때는 `.env` 에 `TMPDIR=/data` 를 잠시 두면 볼륨을 쓴다. S3 모드면 버킷 안에서 새 키로 복사하므로 첨부만큼이 더 든다.
+
+**2. 옛 서버를 멈추고 올린다.**
+
+```bash
+docker compose stop app
+docker compose up -d
+docker compose logs migrate      # 테이블마다 「일치」, 「SQLite 데이터를 모두 가져왔습니다」
+docker compose ps                # app, postgres (healthy)
+```
+
+자료 270 MB 에 1분쯤 걸린다. 멈추지 않고 올려도 자료를 잃지는 않는다. 다만 옮기는 동안 글이 오면 `migrate` 나 `app` 이 까닭을 말하고 멈추므로, 옛 서버를 멈춘 뒤 `up -d` 를 다시 해야 한다.
+
+**3. 그날 확인한다.** 로그인이 그대로인지, 지난 대화와 첨부와 사진, 검색, Gateway 와 러너가 「연결됨」인지(다시 페어링하지 않는다), 멘션에 답이 오는지. 로그에 `주의: DB에는 있는데 파일이 없는 것` 이 있으면 전부터 열리지 않던 첨부다.
+
+**4. 백업의 cron 을 바꾼다**(「백업」). 바꾸지 않으면 그날부터 실패한다.
+
+**되돌리기** — `git checkout <0.2.x 의 커밋>` 뒤 `docker compose up -d --build --remove-orphans`. 옛 SQLite 와 첨부가 제자리에 있어 **옮기기 직전의 모습으로 뜬다. 옮긴 뒤에 나눈 대화는 0.2.x 에서 보이지 않는다.** PostgreSQL 볼륨은 그대로 남는다. 다시 0.3.0 으로 올리면 양쪽이 갈라진 것이라 `migrate` 가 멈추고, 어느 쪽을 남길지와 그 방법을 말한다(옛 서버는 뜨기만 해도 SQLite 에 기록을 남긴다).
+
+옛 파일(`/data/dodok.sqlite`, `/data/attachments/`, `/data/avatars/`, `/data/gateways/`)은 서버가 지우지 않는다. 1.0.0 으로 올린 뒤 지운다. **`/data/sqlite-import.json` 은 지우지 않는다** — DB 를 잃었을 때 옛 자료를 지금 것으로 되살리지 않게 하는 표지다.
+
 ### 0.2.0 에서 바꿀 이름
 
 **0.2.0 으로 올리기 전에 `.env`(Komodo 면 Stack 의 Environment)에서 아래 이름을 바꾼다.** 옛 이름은 받지 않는다. 값이 남아 있으면 서버가 바꿀 이름을 모두 말하고, DB 와 파일을 열기 전에 멈춘다. 빈 줄(`APNS_KEY_ID=`)은 그대로 두어도 된다.
@@ -980,7 +1024,7 @@ docker compose ps                               # app (healthy)
 `PUSH_RELAY_URL` 은 없어졌다. 남아 있으면 경고만 한다. 새 이름을 넣고 옛 줄을 지운 뒤, 컨테이너를 바꾸기 전에 확인한다.
 
 ```bash
-docker compose build app
+docker compose build
 docker compose run --rm --no-deps app dodok-server config check   # 비밀은 가려서 보여 준다
 ```
 
@@ -990,25 +1034,14 @@ docker compose run --rm --no-deps app dodok-server config check   # 비밀은 �
 
 부팅에 실패하면(`app` 이 unhealthy·재시작 반복 — `docker compose logs app`):
 
-순서가 중요하다 — **옛 이미지를 먼저 빌드하고, `app` 을 멈춘 채 DB 를 되돌리고, 그 뒤에야 `app` 을 시작한다.** 위 「복원」 절을 통째로 따르지 않는다: 그 절의 마지막 `start app` 은 아직 새 이미지로 뜨고, 새 코드가 되돌린 DB 에 마이그레이션을 다시 올려 되돌리기가 조용히 무효가 된다.
+**0.3.0 에서 0.2.x 로** 되돌리는 것은 위 「0.3.0 으로 올리기」의 「되돌리기」다. 아래는 0.3.x 끼리의 순서다.
+
+순서가 중요하다 — **서버를 멈춘 채 옛 커밋으로 가서 DB 를 되돌리고, 그 뒤에 띄운다.** 새 커밋인 채로 `up` 을 하면 새 코드가 되돌린 DB 에 마이그레이션을 다시 올려 되돌리기가 조용히 무효가 된다.
 
 ```bash
 docker compose stop app
 git checkout <적어 둔 커밋>
-docker compose build
-docker compose run --rm --entrypoint sh app    # 방금 빌드한 옛 이미지
-```
-
-컨테이너 안(「복원」 절과 같다 — **업데이트 직전 백업**을 고른다):
-
-```sh
-B=/data/backups/<업데이트 직전 백업 이름>
-cp "$B/dodok.sqlite" /data/dodok.sqlite
-rm -f /data/dodok.sqlite-wal /data/dodok.sqlite-shm
-exit
-```
-
-```bash
+docker compose run --rm backup restore <업데이트 직전 백업 이름>    # before-deploy-… 도 된다
 docker compose up -d
 docker compose ps     # app (healthy)
 ```
@@ -1058,7 +1091,13 @@ docker compose ps     # app (healthy)
 | 설치 명령이 「…서비스로 깔려 있지 않아 설치하지 않았습니다」·「Gateway 서비스를 내리지 못해 설치하지 않았습니다」로 멈춤 | [B] 의 Gateway 가 systemd·launchd 서비스가 아니다(`openclaw gateway status` 의 `service.loaded` 가 false, 또는 `stop` 실패) | Gateway 를 직접 내리고 bash 앞에 `DODOK_GATEWAY_SERVICE=0` 을 붙여 다시, 끝나면 직접 올린다(체크리스트 4) |
 | 폰에 푸시가 안 옴(앱의 알림 설정이 꺼져 보임) | 푸시 구독은 등록한 세션에 묶인다 — 그 세션이 끝나면(로그아웃·비밀번호 변경·재설정·비활성화·30일 미사용 만료) 서버가 구독을 지우고, 웹도 401 을 보면 기기 구독을 해지한다 | 다시 로그인한 뒤 「설정」 → 「알림」 탭에서 「푸시 알림 켜기」 |
 | 폰에 푸시가 안 옴(iOS) | `DODOK_VAPID_SUBJECT` 가 로컬 자리값이면 Apple 이 `403 BadJwtToken` — 서버 시작 로그에 warn 한 줄 | 실제 연락처로 바꾸고 `up -d` |
-| 백업 `백업 실패: …` exit 1 | 한 줄 사유(디스크 부족이면 부분 디렉터리는 지워진다) | 공간 확보 뒤 다시 |
+| `docker compose` 가 `.env 에 POSTGRES_PASSWORD 가 없다`·`SECRET_ENCRYPTION_KEYS 가 없다` 로 멈춤 | 0.3.0 에서 생긴 값이다 | 「0.3.0 으로 올리기」 1 |
+| `migrate` 가 `password authentication failed`(또는 `DB 오류 28P01`)로 끝남 | `.env` 의 `POSTGRES_PASSWORD` 가 DB 를 처음 만들 때의 값과 다르다 | 옛 값으로 되돌리거나 「DB 비밀번호 바꾸기」 |
+| `migrate` 가 `자리가 모자랍니다` 로 끝남 | 임시 사본을 만들 디스크가 모자란다. 아무것도 바꾸지 않았다 | 자리를 비우거나 `.env` 에 `TMPDIR=/data` 를 잠시 두고 다시 `up -d` |
+| `migrate` 나 `app` 이 `이전 서버를 중지하고 …다시 실행하세요` 로 끝남 | 옮기는 사이나 옮긴 뒤에 옛 서버가 글을 더 썼다 | `docker compose stop app` 뒤 `docker compose up -d` |
+| `app` 이 `같은 DB로 실행 중인 dodok 서버가 있습니다` 로 멈춤 | 서버는 한 DB 에 하나만 돈다. 앞의 것이 아직 내려가는 중이거나 둘을 띄웠다 | 앞의 것을 내린다. 60초까지는 스스로 기다린다 |
+| 로그 `stored secrets cannot be decrypted`, Gateway 가 인증에 실패 | `SECRET_ENCRYPTION_KEYS` 가 저장할 때의 키와 다르다 | 옛 키를 되찾아 넣는다. 잃었으면 Gateway 의 토큰과 봇의 MCP 비밀값을 다시 넣는다 |
+| 백업이 `실패: …` exit 1 | 한 줄 사유. 만들던 것은 지워진다 | 공간 확보 뒤 다시 |
 | 앱(iOS·Android)이 기기 등록에서 503 `PUSH_UNAVAILABLE` · 부팅 로그 `push transport apns: off(…)`·`fcm: off(…)` | 그 플랫폼의 자격 증명이 없거나 못 읽는다 — 사유가 고정 문구다(`no key`·`no key id`·`no team id`·`key unreadable`·`config unreadable`·`invalid key`·`invalid config`·`no service account`·`invalid service account`). 원본이 0600 이던 파일을 `docker cp` 로 넣으면 root 소유라 못 읽는다 — APNs 는 `key unreadable`, FCM 은 못 읽어도 `no service account` 로 보인다(파일이 있는데 이 사유면 소유자·권한부터 본다) | 위 「네이티브 푸시 자격 증명」 절 그대로 파일을 놓고 소유자를 1000:1000 으로 맞춘 뒤 `up -d --force-recreate app` |
 | 첨부 업로드가 507 `INSUFFICIENT_STORAGE`, 운영 화면 「디스크 여유 부족」(오류) | 데이터 볼륨의 여유가 256 MiB 미만 | 공간 확보(`backups/` 의 오래된 백업, 호스트의 다른 파일) → 최대 10분 뒤 또는 `docker compose restart app`. 위 「운영 화면」 |
 | 멘션해도 답이 없고 채널에 「오늘 런 한도(N)에 도달했습니다 — 내일 0시에 풀립니다」 | 워크스페이스 또는 채널 일일 런 상한 | 운영 화면 「한도」 또는 채널 설정 「일일 실행 한도」. 자정이 예상과 다르면 `TZ` |
@@ -1095,7 +1134,7 @@ docker compose ps     # app (healthy)
 - ⚠ **`docker image prune`·`volume prune`·`system prune`·`builder prune` 을 쓰지 않는다 — 어떤 필터로도.** 남의 dangling 이미지·빌드 캐시·볼륨이 함께 지워지고 되돌릴 수 없다.
 - 지울 때는 **자기가 만든 것만, 이름이나 ID 로** 지운다. dangling 이미지는 `docker image ls --filter dangling=true --format '{{.ID}} {{.CreatedAt}}'` 로 생성 시각을 보고, 자기 작업 시간대의 것만 ID 로 `docker image rm`(지우면 그 부모 층이 새로 dangling 으로 보이니 같은 기준으로 되풀이한다).
 - 다른 compose 프로젝트의 컨테이너·볼륨·네트워크는 읽기만 한다. 작업 전후로 `docker ps -a`·`docker volume ls`·`docker image ls -a` 를 떠 두고 대조하면 무엇을 남겼는지 안다.
-- 이 저장소가 만드는 이름: 이미지 `dodok-app`, 볼륨 `dodok_dodok-data`, 네트워크 `dodok_default`. `scripts/check-deploy.sh proxy` 는 `dodok-check-<pid>` 로 시작하는 프로젝트·네트워크·컨테이너를 만들고 끝나면(trap) 이름으로 지운다. 베이스 이미지(`node:24.21.0-bookworm`·`node:24.21.0-bookworm-slim`·`caddy:2.11.4` — 마지막은 검사 스크립트의 임시 프록시)는 다음 빌드의 캐시라 두는 것이 기본이다.
+- 이 저장소가 만드는 이름: 이미지 `dodok-app:local`(0.2.x 까지는 `dodok-app`), 볼륨 `dodok_dodok-data`·`dodok_dodok-pgdata`, 네트워크 `dodok_default`. `scripts/check-deploy.sh proxy` 는 `dodok-check-<pid>` 로 시작하는 프로젝트·네트워크·컨테이너를 만들고 끝나면(trap) 이름으로 지운다. 베이스 이미지(`node:24.21.0-bookworm`·`node:24.21.0-bookworm-slim`·`caddy:2.11.4` — 마지막은 검사 스크립트의 임시 프록시)는 다음 빌드의 캐시라 두는 것이 기본이다.
 - ⚠ 운영 호스트에서 `down -v` 는 **데이터 볼륨을 지운다.** 운영에서는 `-v` 를 붙이지 않는다.
 - ⚠ **zsh 는 따옴표 없는 변수를 낱말로 쪼개지 않는다** — `IDS=$(…); for id in $IDS` 는 목록 전체를 한 번에 넘겨 아무것도 지우지 않고 오류도 내지 않는다. ID 목록은 배열(`ids=(${(f)"$(…)"})`)로 받거나 `${=IDS}` 로 돌린다. 지운 뒤 `docker image ls -a` 를 시작 스냅숏과 diff 해 실제로 사라졌는지 본다.
 
@@ -1104,13 +1143,13 @@ docker compose ps     # app (healthy)
 앱이 웹·백엔드를 바르게 내는지 curl 로 단언한다. 줄마다 `PASS`/`FAIL`/`SKIP`, 끝 줄 `check-deploy <모드>: PASS n / FAIL n / SKIP n`, FAIL 이 있으면 종료 1. 확인 항목과 각 항목의 까닭은 그 스크립트가 정본이다.
 
 - **`app <오리진> [컨테이너]`** — 떠 있는 앱을 두드린다(프록시 앞이든 앱 직결이든). `/healthz`·`/`·SPA 깊은 경로·`HEAD /`·`sw.js`·매니페스트의 `no-cache`, `/assets/<빌드 파일>` 의 `immutable` 과 미리 압축한 `br`, 없는 청크 404, 백엔드 경로가 서버로 가는지(없는 API JSON 404·Socket.IO 폴링 핸드셰이크·`/bridge`·`/runner` 첨부 401·`/hooks` 404·`/mcp` 401·`/llms.txt`), 보안 헤더(https 오리진이면 HSTS, 아니면 없음)와 CSP. 컨테이너 이름·id 를 주면 웹훅·`dpt_` 토큰을 실은 요청을 보낸 뒤 그 컨테이너 로그(`docker logs`)에 원문이 없고 가린 줄이 있는지 본다(`LOG_LEVEL=info` 이상).
-- **`proxy`** — 이 머신에서 프록시 뒤 꼴을 흉내 낸다. 임시 네트워크(서브넷 지정)·Caddy 컨테이너(고정 IP, 내부 CA HTTPS, 받은 XFF 뒤에 덧붙이게 둠)·앱(`-f compose.yaml` + 「컨테이너 프록시」 꼴의 임시 덮어쓰기 파일, `TRUST_PROXY=<Caddy IP>/32`)을 만들고 `app` 모드 검사에 더해 `config` 에 호스트 포트가 없는지, HTTPS 로그인 쿠키 `Secure`, WebSocket 업그레이드 101, 20 MiB 첨부 업로드(Gateway·채널·브리지 토큰을 만들어 `/bridge/attachments` 로), XFF 위조(위 「보안」)를 잰 뒤 만든 것만 지운다. 개발용 `.env` 와 부딪히지 않게 임시 env 파일을 `DODOK_ENV_FILE` 과 `--env-file` 로 준다. 호스트 포트 `127.0.0.1:8443`(이미 쓰이면 `DODOK_CHECK_HTTPS_PORT`) 하나를 쓰고, 이미지를 빌드하므로 처음이면 몇 분 걸린다.
+- **`proxy`** — 이 머신에서 프록시 뒤 꼴을 흉내 낸다. 0.1.0 의 자료가 든 볼륨 위에 올려 `migrate` 가 옮기는지, 떠 있는 채로 백업되는지도 본다. 임시 네트워크(서브넷 지정)·Caddy 컨테이너(고정 IP, 내부 CA HTTPS, 받은 XFF 뒤에 덧붙이게 둠)·앱(`-f compose.yaml` + 「컨테이너 프록시」 꼴의 임시 덮어쓰기 파일, `TRUST_PROXY=<Caddy IP>/32`)을 만들고 `app` 모드 검사에 더해 `config` 에 호스트 포트가 없는지, HTTPS 로그인 쿠키 `Secure`, WebSocket 업그레이드 101, 20 MiB 첨부 업로드(Gateway·채널·브리지 토큰을 만들어 `/bridge/attachments` 로), XFF 위조(위 「보안」)를 잰 뒤 만든 것만 지운다. 개발용 `.env` 와 부딪히지 않게 임시 env 파일을 `DODOK_ENV_FILE` 과 `--env-file` 로 준다. 호스트 포트 `127.0.0.1:8443`(이미 쓰이면 `DODOK_CHECK_HTTPS_PORT`) 하나를 쓰고, 이미지를 빌드하므로 처음이면 몇 분 걸린다.
 - **로컬에서 운영 이미지를 띄워 볼 때** — 개발용 `.env`(`PUBLIC_URL` 이 Vite 5173)와 부딪히지 않게 임시 env 파일과 프로젝트 이름을 따로 준다:
   ```bash
-  cp .env.example /tmp/dodok-local.env      # PUBLIC_URL=http://localhost:3000 · LOCAL_AUTH_TOKEN · AUTH_SECRET · DODOK_VAPID_SUBJECT 를 채운다
+  cp .env.example /tmp/dodok-local.env      # PUBLIC_URL=http://localhost:3000 · LOCAL_AUTH_TOKEN · AUTH_SECRET · POSTGRES_PASSWORD · SECRET_ENCRYPTION_KEYS · DODOK_VAPID_SUBJECT 를 채운다
   DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml up -d --build --wait
   bash scripts/check-deploy.sh app http://localhost:3000 "$(docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml ps -q app)"
-  DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml down -v --rmi local
+  DODOK_ENV_FILE=/tmp/dodok-local.env docker compose --env-file /tmp/dodok-local.env -p dodok-local -f compose.yaml down -v && docker image rm dodok-local-app:local
   ```
   브라우저는 `PUBLIC_URL` 과 같은 주소로 연다(`localhost` 는 보안 컨텍스트라 서비스 워커·푸시 구독도 된다).
 
@@ -1153,7 +1192,7 @@ Komodo 의 Periphery 는 저장소를 `<stack_dir>/<Stack 이름>/<clone_path>` 
 ```
 docker compose -p <Stack 이름> -f <File Paths 1> [-f <File Paths 2>] --env-file .env config
 docker compose -p <Stack 이름> -f … --env-file .env build        # Run Build 를 켰을 때만
-docker compose -p <Stack 이름> -f … --env-file .env pull         # Auto Pull(기본 켬) — pull_policy: build 라 「No image to be pulled」로 건너뛴다
+docker compose -p <Stack 이름> -f … --env-file .env pull         # Auto Pull(기본 켬) — postgres 만 받는다. 나머지는 pull_policy 가 build·never 라 건너뛴다
 docker compose -p <Stack 이름> -f … --env-file .env up -d
 ```
 
@@ -1178,14 +1217,15 @@ docker compose -p <Stack 이름> -f … --env-file .env up -d
 | File Paths | 호스트에 깐 프록시(포트 그대로): `compose.yaml` 하나. 컨테이너 프록시(또는 포트·네트워크를 바꾸는 서버): `compose.yaml` **다음에** `compose.override.yaml` — 순서가 바뀌면 기본 파일이 덮어쓰기를 덮어 호스트 포트가 다시 열린다 |
 | Env File Path | 기본 `.env` 그대로 |
 | Run Build | 끈다 — `pull_policy: build` 라 `up` 이 빌드한다(켜면 빌드를 한 번 더 부를 뿐이다) |
-| Auto Pull | 기본(켬) 그대로 — `app` 을 건너뛴다 |
+| Auto Pull | 기본(켬) 그대로 — `postgres:17` 의 보안 갱신을 받는다. 큰 판(17)은 바뀌지 않는다 |
+| Ignore Services | `backup`, `migrate`, `grant` — 할 일을 마치고 끝나는 컨테이너라, 빼지 않으면 Stack 이 비정상으로 보일 수 있다 |
 | Destroy Before Deploy | 끈다 — 켜면 배포마다 `down` 뒤 `up` 이라 끊김이 길어진다 |
 | Reclone | 끈다(기본) — 켜면 배포마다 clone 디렉터리를 지우고 다시 받아 서버 덮어쓰기 파일이 매번 사라진다 |
 | Webhook | **끈다**(Komodo 기본은 켬) — 까닭은 아래 |
 | Environment | 아래 표 |
 | 덮어쓰기 파일 | `compose.override.yaml`(서버에서 직접 쓴다 — 아래 「서버 덮어쓰기 파일」) |
 
-**Webhook 을 끄는 까닭** — push 마다 재배포하면 `app` 컨테이너가 다시 만들어지며 그때 돌던 에이전트 런이 `ADAPTER_UNAVAILABLE`(「다시 실행」 카드)로 닫히고, 웹·Gateway 플러그인·러너의 연결이 모두 끊겼다 다시 붙는다(`stop_grace_period` 15초 안에 깨끗이 내린다). 마이그레이션도 배포 때 돈다 — 본문 「업데이트」는 그 전에 백업을 남기라고 한다. 사람이 백업을 남기고 Komodo 에서 Deploy 한다.
+**Webhook 을 끄는 까닭** — push 마다 재배포하면 `app` 컨테이너가 다시 만들어지며 그때 돌던 에이전트 런이 `ADAPTER_UNAVAILABLE`(「다시 실행」 카드)로 닫히고, 웹·Gateway 플러그인·러너의 연결이 모두 끊겼다 다시 붙는다(`stop_grace_period` 30초 안에 깨끗이 내린다). 마이그레이션도 배포 때 돈다. 사람이 보고 있을 때 Komodo 에서 Deploy 한다.
 
 ### Environment
 
@@ -1196,6 +1236,8 @@ Komodo 가 위 `.env` 로 쓴다 — compose 변수 치환과 앱의 `env_file` 
 | `PUBLIC_URL` | 필수 | `https://<도메인>` |
 | `LOCAL_AUTH_TOKEN` | 필수(비밀) | `[[DODOK_LOCAL_AUTH_TOKEN]]` |
 | `AUTH_SECRET` | 필수(비밀) | `[[DODOK_BETTER_AUTH_SECRET]]` |
+| `POSTGRES_PASSWORD` | 필수(비밀, 0.3.0 부터) | `[[DODOK_POSTGRES_PASSWORD]]` — 첫 Deploy 뒤에는 여기만 바꾸지 않는다(본문 「DB 비밀번호 바꾸기」) |
+| `SECRET_ENCRYPTION_KEYS` | 필수(비밀, 0.3.0 부터) | `[[DODOK_SECRET_ENCRYPTION_KEYS]]` — 다른 곳에도 보관한다 |
 | `DODOK_VAPID_SUBJECT` | 필수 | `mailto:<실제 주소>` |
 | `TRUST_PROXY` | 프록시 뒤면 필수 | 프록시 주소 `/32`(본문 「신뢰 주소 — `TRUST_PROXY`」 — 서브넷 전체를 주지 않는다). 호스트에 깐 프록시면 `dodok_default` 게이트웨이 `/32` — 첫 Deploy 는 비우고, 게이트웨이를 본 뒤 넣고 다시 Deploy. 컨테이너 프록시의 덮어쓰기 파일은 이 값이 없으면 `config` 에서 멈춘다 |
 | `DODOK_PROXY_NETWORK` | 컨테이너 프록시면 필수 | 공유 네트워크 이름(본문 「컨테이너 프록시」) — 덮어쓰기 파일이 읽는다 |
@@ -1221,25 +1263,23 @@ Komodo 가 위 `.env` 로 쓴다 — compose 변수 치환과 앱의 `env_file` 
 
 ### 호스트에서 운영 명령 부르기
 
-백업·로그·`exec` 는 파일 없이 프로젝트 이름만으로 돈다(Compose 가 컨테이너 라벨로 찾는다 — 어느 디렉터리에서든). 본문의 `docker compose <명령>` 을 아래 꼴로 읽는다.
+로그·`exec` 는 파일 없이 프로젝트 이름만으로 돈다(Compose 가 컨테이너 라벨로 찾는다 — 어느 디렉터리에서든). 본문의 `docker compose <명령>` 을 아래 꼴로 읽는다.
 
 ```bash
 docker compose -p dodok ps
 docker compose -p dodok logs app
-docker compose -p dodok exec app node dist/backup.js
-```
-
-cron(매일 04:00, 14개 보관 — `cd` 가 필요 없다):
-
-```cron
-0 4 * * * docker compose -p dodok exec -T app node dist/backup.js --keep 14 >> "$HOME/dodok-backup.log" 2>&1
 ```
 
 - `up`·`run`·`build`·`config` 는 파일이 필요하다. 본문의 「복원」·「되돌리기」·「볼륨째 옮기기」처럼 `run --rm` 을 쓰는 절차는 clone 디렉터리에서 Komodo 와 같은 꼴로 부른다:
   ```bash
   kc() { docker compose -p dodok -f compose.yaml -f compose.override.yaml --env-file .env "$@"; }   # 덮어쓰기 파일이 없는 서버는 둘째 -f 를 뺀다
   ```
+  백업은 `kc run --rm backup now` 다. cron(매일 04:00, 14개 보관):
+  ```cron
+  0 4 * * * cd <clone 디렉터리> && docker compose -p dodok -f compose.yaml -f compose.override.yaml --env-file .env run --rm -T backup now --keep 14 >> "$HOME/dodok-backup.log" 2>&1
+  ```
   `.env` 는 Komodo 가 마지막 배포 때 쓴 파일이다. ⚠ `kc config` 는 그 값을 찍는다(본문 「시크릿 규칙」).
+- **0.3.0 으로 올릴 때** 「0.3.0 으로 올리기」 1 의 `sqlite check` 는 clone 디렉터리가 0.3.0 이어야 돈다. Komodo 에서 Environment 에 두 비밀을 더하고 저장한 뒤, 서버에서 `git pull --ff-only` 와 `kc build migrate`, `kc run --rm --no-deps migrate dodok-server sqlite check` 를 한다. 두 비밀이 아직 `.env` 에 없으면 이 명령에만 `POSTGRES_PASSWORD=x SECRET_ENCRYPTION_KEYS=x` 를 앞에 붙인다(검사는 이 값을 쓰지 않는다). 그다음 Stack 을 Stop 하고 Deploy 한다.
 - 「되돌리기」의 `git checkout <커밋>` 은 Komodo 의 clone 을 옮긴다 — 다음 Deploy 의 갱신이 Branch 로 되돌린다(Periphery 의 갱신은 `git checkout -f`·`git pull`). 되돌린 채 두려면 Komodo 의 Stack 설정에서 Commit 을 그 커밋으로 고정하고 Deploy 한다.
 
 확인 못 한 것: Komodo 화면의 버튼 이름·위치는 판마다 다를 수 있어 필드 이름(`file_paths`·`run_directory`·`env_file_path`·`webhook_enabled`·`run_build`·`auto_pull`·`destroy_before_deploy`·`reclone`·`commit`)으로 적었다. 실제 Komodo 서버에 이 Stack 을 만들어 배포해 본 사람이 결과를 본문 「사람이 한 번 따라 한 결과」 표에 적는다.

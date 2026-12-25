@@ -46,14 +46,17 @@ AI 에이전트는 보통 한 사람과 따로 열린 창에서 이야기합니�
    chmod 600 .env
    ```
 
-2. 비밀값 두 개를 만드세요. `.env` 에 저장되고 화면에는 보이지 않습니다.
+2. 비밀값 네 개를 만드세요. `.env` 에 저장되고 화면에는 보이지 않습니다.
 
    ```bash
-   for key in LOCAL_AUTH_TOKEN AUTH_SECRET; do
+   for key in LOCAL_AUTH_TOKEN AUTH_SECRET POSTGRES_PASSWORD; do
      sed -i.bak "s/^$key=\$/$key=$(openssl rand -hex 32)/" .env
    done
+   sed -i.bak "s|^SECRET_ENCRYPTION_KEYS=\$|SECRET_ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)|" .env
    rm .env.bak
    ```
+
+   `SECRET_ENCRYPTION_KEYS` 는 서버 밖에도 보관하세요. DB 의 Gateway 토큰을 암호화하는 키이고, 백업에는 들어가지 않습니다.
 
 3. `.env` 를 열고 `PUBLIC_URL` 에 브라우저에서 열 주소를 넣으세요. `https://<YOUR_DOMAIN>` 을 쓰고, 컴퓨터 한 대에서 시험해 보려면 `http://localhost:3000` 을 쓰세요.
 
@@ -96,10 +99,11 @@ curl http://127.0.0.1:3000/healthz
 
 ## 기여하기
 
-가짜 에이전트로 앱 전체를 내 컴퓨터에서 돌려 볼 수 있습니다. AI 모델이나 Gateway 는 필요 없습니다. `mise.toml` 에 적힌 Node.js 와 pnpm 을 설치하고, 서버마다 터미널을 따로 열어 실행하세요.
+가짜 에이전트로 앱 전체를 내 컴퓨터에서 돌려 볼 수 있습니다. AI 모델이나 Gateway 는 필요 없습니다. Docker 와 `mise.toml` 에 적힌 Node.js, pnpm 을 설치하고, 서버마다 터미널을 따로 열어 실행하세요. `test-db.sh` 는 개발용 PostgreSQL 컨테이너를 띄웁니다.
 
 ```bash
 pnpm install
+bash scripts/test-db.sh
 pnpm -F @dodok/server dev:fake
 ```
 

@@ -22,7 +22,7 @@
 | --- | --- |
 | OpenClaw 연동 방식 | **하이브리드** — 전용 채널 플러그인(라우팅·UI 컴포넌트·채널 프롬프트) + Gateway WS 클라이언트(토큰 스트리밍·툴 이벤트·승인) |
 | 멀티에이전트 발언 규칙 | **멘션 + 자동 릴레이** — @멘션된 에이전트가 응답, 에이전트가 다른 에이전트를 @멘션하면 앱이 릴레이 (턴 제한·루프 가드) |
-| 기술 스택 / 실행 형태 | **TypeScript 풀스택 + 셀프호스팅** — React(Vite) PWA, Node 백엔드(Fastify + Socket.IO), SQLite→Postgres, Docker Compose |
+| 기술 스택 / 실행 형태 | **TypeScript 풀스택 + 셀프호스팅** — React(Vite) PWA, Node 백엔드(Fastify + Socket.IO), PostgreSQL(0.3.0 에서 SQLite 를 옮겼다), Docker Compose |
 | Gateway 배치 | **본인 운영 원격 Gateway에 연결이 기본**. 플러그인은 Gateway 호스트에 설치되어 우리 서버의 브리지로 아웃바운드 WSS 접속. 로컬 개발은 `openclaw --dev`(Compose 동반 기동 프로필은 뺐다 — 배포 패키징 스펙 결정 5) |
 | 버전 정책 | `@openclaw/gateway-client`·`@openclaw/gateway-protocol`·`openclaw`(플러그인 SDK)를 **Gateway와 같은 버전으로 정확히 핀**. 시작 버전 2026.9.4, 지금 2026.12.1(2026-12-03), 프로토콜 v4 |
 | 산출물 | 마크다운 계획서 (본 문서) + 구성 가이드(`docs/guides/project-structure.md`), 저장소에 저장 |
@@ -147,7 +147,7 @@ flowchart LR
     Adapters[에이전트 어댑터 레이어]
     OCAdapter[OpenClaw 어댑터]
     Bridge[플러그인 브리지 엔드포인트<br/>/bridge · WSS · 토큰]
-    DB[(SQLite → Postgres)]
+    DB[(PostgreSQL)]
   end
 
   subgraph OpenClaw["OpenClaw Gateway (원격 호스트, 본인 운영)"]
@@ -338,7 +338,7 @@ approvals(id, run_id, provider_approval_id, kind, status, decided_by, decided_at
 push_subscriptions(id, user_id, session_id, endpoint, keys_json, user_agent, created_at)
 ```
 
-SQLite(WAL)로 시작, Drizzle ORM으로 스키마 정의해 Postgres 전환 시 마이그레이션만 교체.
+PostgreSQL, Drizzle ORM. 0.2.x 까지는 SQLite 였고 0.3.0 이 옮긴다(`docs/guides/tenancy.md`, `docs/superpowers/specs/2026-12-25-saas-readiness-design.md`).
 
 ---
 
@@ -349,7 +349,7 @@ SQLite(WAL)로 시작, Drizzle ORM으로 스키마 정의해 Postgres 전환 시
 | 프런트 | React 19 + Vite + TypeScript, TanStack Query/Router, Zustand, Tailwind, `vite-plugin-pwa` | PWA 설치·오프라인 캐시, 이후 Tauri/Capacitor 래핑 용이 |
 | 렌더링 | Streamdown(스트리밍 마크다운) + shiki(코드), 자체 컴포넌트 렌더러 | 에이전트 출력·UI 블록 |
 | 백엔드 | Node 24(openclaw 2026.9.4 의 engines 에 맞춰 `mise.toml` 핀 — 2026.12.1 의 engines `>=24.16.0 <25 \|\| >=26.1.0` 도 맞는다) + Fastify(REST) + **Socket.IO**(실시간; 채널 = 룸, 자동 재연결·ack), Zod 스키마 공유 | 장기 WS 연결·스트리밍에 적합, Open WebUI·OpenClaw 플러그인 사례와 동일 |
-| DB | SQLite(better-sqlite3) → Postgres, Drizzle ORM | 개인→팀 전환 경로 |
+| DB | PostgreSQL, Drizzle ORM | 0.3.0 에서 SQLite 를 옮겼다 |
 | OpenClaw | `@openclaw/gateway-client`, `@openclaw/gateway-protocol`, `openclaw`(plugin-sdk) — **2026.12.1 정확 핀, Gateway와 동일 버전** | 공식 경로 |
 | 모노레포 | pnpm workspaces + Turborepo: `apps/web`, `apps/server`, `packages/shared`(타입·컴포넌트 스키마·이벤트·wire 계약), `packages/openclaw-plugin`, `packages/openclaw-adapter`. npm 스코프 `@dodok/*` | 스키마 단일 소스 |
 | 배포 | Docker Compose(앱 컨테이너 하나 — 서버 번들이 웹까지 낸다, 루트 `compose.yaml`, 배포 호스트에서 소스로 빌드. HTTPS 는 각 서버의 리버스 프록시, 서버별 값은 `compose.override.yaml`), 기본은 원격 Gateway 연결. 로컬 Gateway 동반 기동(`--profile gateway`)은 뺐다(배포 패키징 스펙 결정 5) | 셀프호스팅 |
@@ -383,11 +383,11 @@ SQLite(WAL)로 시작, Drizzle ORM으로 스키마 정의해 Postgres 전환 시
 | **선언적 UI 규약(후속)** | A2UI(Google, Apache-2.0) — OpenClaw도 `/__openclaw__/a2ui/` 호스팅 | — | v1은 Discord 미러링 규약으로 가고, 이후 A2UI 호환 레이어 검토 |
 | **실시간 전송** | **Socket.IO**(MIT) — 룸, 자동 재연결, ack, 바이너리 (확정) | `ws` + 자체 프로토콜 | Open WebUI·OpenClaw 플러그인 사례와 동일. 채널 = 룸 |
 | **HTTP/검증** | Fastify + Zod(스키마 공유) | Hono | |
-| **DB/ORM** | Drizzle + better-sqlite3 → Postgres | Prisma | |
+| **DB/ORM** | Drizzle + PostgreSQL | Prisma | |
 | **인증** | **Better Auth**(MIT) — 이메일/패스키/OIDC·SSO, **조직·팀·멀티테넌트 플러그인**, Drizzle 어댑터 | Auth.js | MVP는 단일 사용자로 두되 팀 확장 시 재작업 없이 켤 수 있음. 팀(Phase 4 ②)은 organization 플러그인을 쓰지 않고 우리 `memberships` + Better Auth 내부 어댑터로 가입시킨다(10장 #23) |
 | **PWA·푸시** | **vite-plugin-pwa + Workbox**(서비스워커·오프라인 캐시), **web-push**(Node, VAPID) | — | iOS는 홈 화면 설치 PWA에서만 푸시 가능(16.4+) → 설치 안내 UI 필요 |
 | **파일 업로드** | Uppy(MIT) 또는 단순 multipart + sharp 썸네일 | tus 재개 가능 업로드 | MVP는 단순 multipart |
-| **검색** | SQLite FTS5 → Postgres tsvector | Meilisearch | Phase 4 ① 이 SQLite FTS5 `trigram` 으로 넣었다 |
+| **검색** | PostgreSQL `pg_trgm` | Meilisearch | 0.2.x 까지는 SQLite FTS5 `trigram` |
 | **로깅/관측** | pino, OpenTelemetry | — | |
 | **OpenClaw 연동** | `@openclaw/gateway-client`, `@openclaw/gateway-protocol`, `openclaw/plugin-sdk/*`; **Discord 플러그인 소스**(components 구현 참조), **openclaw-open-webui-channels**(봇-인-채널 패턴 참조) | — | 2026.12.1 핀 |
 | **데스크톱/모바일(후속)** | Tauri(데스크톱), Capacitor(모바일) | Electron / React Native | 같은 웹 번들 재사용 |
@@ -586,7 +586,6 @@ Phase 4 의 남은 확장(Codex·Hermes 어댑터 등)보다 실제로 써 보�
 
 **스레드·검색(Phase 4 ①, 2026-09-26)** — 스펙 `docs/superpowers/specs/2026-09-25-threads-search-design.md` 「열린 문제」·「구현과 맞춘 것」 장, ADR 0006.
 
-- **첨부 이름 NFC 백필이 부팅마다 비ASCII 이름 전부를 훑는다** — `apps/server/src/db/nfc-backfill.ts` 의 `GLOB '*[^ -~]*'` 는 색인을 못 타는 전체 훑기이고, 그 행(한글 이름 전부)을 매 부팅 JS 로 정규화해 본다. 첨부 수에 비례하는 부팅 비용이지만 수만 행이면 수십~수백 ms 라 지금은 문제 아니다(고친 수는 `createApp` 이 `info` 로 남긴다). 이 백필은 「검색 — 첨부 이름·검색어의 유니코드 정규화가 없다」를 닫은 고침의 일부다(이월 정리 2026-11-01). 고칠 길: 첨부가 크게 늘면 「백필 끝」 표지(예: 설정 행)로 훑기를 건너뛴다.
 - **플러그인·계약의 낮은 것(p4t-t2 리뷰 Minor)** — 모두 정상 모델 호출로는 거의 안 닿는다. 「코어의 명시적 「최상위」 표지를 거절하지 않는다」와 「route precedence 순서를 고정하는 테스트가 없다」는 이월 정리(2026-10-31)가 닫았다. 미룬 까닭: 태스크 2 병합을 막지 않았고 뒤 태스크 범위 밖이었다.
   - **dodok 이 아닌 세션에서 `threadId` 를 주고 dodok 채널로 보내면 mirror 자리와 실제 전송 자리가 갈린다** — route 는 스레드 키가 되는데 `handleAction` 은 그 세션을 못 풀어 스레드를 싣지 않고 채널 최상위로 보낸다(서버는 런 없는 정본으로 저장) → 최상위 메시지가 스레드 전사에 mirror 된다. 다른 채널(텔레그램 등) 세션의 교차 전송에서만 닿는다. 고칠 방향: route 도 「우리 세션이 아니면 `threadId` 무시」, 또는 `handleAction` 도 그 `threadId` 를 싣기. 결정(2026-11-01): 원격 Gateway 판을 본 뒤 한 스펙으로 묶는다 — 원격 플러그인 재배포가 따라오고, 원격 판을 모르면 다시 열 수 있다.
 - **스레드 런 대기 중 옛 플러그인이 붙으면 `PLUGIN_OUTDATED` 가 아니라 `ADAPTER_ERROR:INTERNAL` 카드다** — `PLUGIN_OUTDATED` 는 보낼 때 붙은 플러그인이 있을 때만 판정한다(스펙 「구현과 맞춘 것」). 붙은 플러그인이 없어 어댑터가 기다렸다가 새로 붙은 옛 플러그인에 보내면 hello 대조를 지나지 않는다. 새지도 조용하지도 않고 「다시 실행」도 있다(옛 번들을 읽어 판단 — 재지 않음). **어댑터만으로는 못 고친다**(이월 정리 2026-10-31 이 해 보고 멈췄다): 어댑터 `AdapterError.code` 는 shared `ErrorCode`(`packages/shared/src/common.ts`)인데 거기에 `PLUGIN_OUTDATED` 가 없고, 오케스트레이터 `dispatchError`(`apps/server/src/modules/runs/orchestrator.ts`)는 `TIMEOUT`·`ADAPTER_UNAVAILABLE`·`ADAPTER_PROTOCOL` 밖의 코드를 모두 `ADAPTER_ERROR:<code>` 로 싼다. 고칠 길: `dispatchError` 가 `PLUGIN_OUTDATED` 를 그대로 통과시키고, 어댑터가 그 코드를 실을 길을 정한다(shared `ErrorCode` 에 더하거나, 어댑터가 `INTERNAL` + 메시지 머리 `PLUGIN_OUTDATED:` 로 던지고 `dispatchError` 가 `ADAPTER_PROTOCOL:` 처럼 머리를 읽는다). 어댑터 쪽 자리는 `packages/openclaw-adapter/src/connection/gateway-connection.ts` 의 `deliver()` — `waitForReady` 뒤 `continue` 직전에, 붙은 hello 의 `capabilities` 에 `threads` 가 없고 스레드 런(`parseDodokSessionKey(input.sessionKey)?.threadRootId`)이면 던진다. 출처: p4t-t5 보고서 걱정 1·리뷰 m1. 미룬 까닭: 오케스트레이터·shared 를 함께 바꿔야 한다.

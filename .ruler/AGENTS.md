@@ -20,6 +20,7 @@ packages/openclaw-adapter(서버 측 브리지 서버+Gateway WS 클라이언트
 - OpenClaw 패키지 3종은 배포 Gateway와 같은 버전으로 정확 핀(현재 2026.12.1, 프로토콜 v4 — 플러그인 pluginApi 하한은 >=2026.9.4).
 - Claude Agent SDK(`@anthropic-ai/claude-agent-sdk`)는 claude-runner 의 dependencies 에만 정확 핀, 번들에 넣지 않는다. 러너 CLI env 는 허용 목록(ANTHROPIC_* 를 넘기지 않는다). 모델 런은 실행 직전 사용자 승인 — 하네스는 설치본 또는 내장 CLI + 로컬 가짜 Messages API(docs/guides/live-smoke.md 「Claude 러너 런 0회 하네스」).
 - components v1 제약(액션 로우 버튼≤5 또는 셀렉트 1, 옵션≤25, 모달 필드≤5)은 shared 스키마가 강제.
+- 자료는 조직 하나에 속한다. DB 의 질의는 `db.section` 안에서만 하고, 그 안에서 어댑터·네트워크·파일을 기다리지 않는다(`released`). 새 테이블에는 `org_id` 와 RLS 를 함께 둔다(docs/guides/tenancy.md).
 - 외부 입력은 경계에서 Zod 파싱. shared는 Node 전용 API 금지.
 - 시크릿·디바이스 아이덴티티·브리지 토큰은 data/ 와 .env 에만. 커밋 금지.
 
@@ -41,10 +42,11 @@ pnpm test · pnpm typecheck · pnpm lint · pnpm lint:fix · pnpm fmt · pnpm fm
 Node 24.21.0 · pnpm 11.16.0 은 mise.toml 핀(`mise install`). Bash 도구는 SessionStart 훅(.claude/hooks/node-env.sh)이 PATH 를 잡는다. `node -v` 가 24 가 아니면 `export PATH="$(mise where node)/bin:$PATH"`.
 scripts/orca-worker.sh status|spawn|attach|wait|reap|stop|keep|sync-config · bash scripts/test/orca-worker.test.sh
 CI: `.github/workflows/ci.yml` — `main` 푸시·PR 마다 잡 셋. check 는 `pnpm install --frozen-lockfile` → lint → fmt:check → typecheck → `bash scripts/test/orca-worker.test.sh`·`npm-release-check.test.sh`·`release-check.test.sh` → 서버 번들 스모크(build·bundle:smoke), test 는 `pnpm exec turbo run test --continue --concurrency=1`(실제 시간 시험이 typecheck 와 다른 머신에서 패키지 하나씩), desktop 은 Tauri 시스템 의존성 → `mise.toml` 의 rust → `apps/desktop/src-tauri` 의 `cargo fmt --check`·`cargo clippy --all-targets -- -D warnings`·`cargo test`(ubuntu). 같은 브랜치의 새 푸시는 앞 실행을 취소한다. 액션은 커밋 SHA 핀(옆에 판 주석) — `runner-publish.yml`·`desktop-release.yml` 도 같다. Node·pnpm 판은 `mise.toml` 과 대조한다
-서버 단독: pnpm -F @dodok/server dev(루트 .env, 이미 있는 env 는 안 덮음) · pnpm wire-cli <origin> [localToken] <명령>(REST·wire 손 점검) · dev Gateway 실연 절차 docs/guides/live-smoke.md(지난 결과 docs/superpowers/reports/*-live-smoke-report.md)
+시험용 PostgreSQL: `bash scripts/test-db.sh`(컨테이너 `dodok-test-db`, 600 MB) — 서버 시험·`dev:fake`·`bundle:smoke` 가 쓴다. 먼저 띄운다. 백업·복원 시험은 `bash scripts/test/backup.test.sh`(서버 빌드 뒤, 컨테이너를 스스로 띄운다)
+서버 단독: pnpm -F @dodok/server dev(루트 .env 의 `DATABASE_URL` 에 먼저 `pnpm -F @dodok/server exec tsx src/main.ts migrate`, 루트 .env, 이미 있는 env 는 안 덮음) · pnpm wire-cli <origin> [localToken] <명령>(REST·wire 손 점검) · dev Gateway 실연 절차 docs/guides/live-smoke.md(지난 결과 docs/superpowers/reports/*-live-smoke-report.md)
 러너: pnpm -F @dodok/runner pack:runner(서버가 부팅 때 dist 의 tgz 를 잰다 — 서버보다 먼저) · 런 0회 하네스 node packages/claude-runner/scripts/fake-messages-api.ts(live-smoke 「Claude 러너 런 0회 하네스」 절). 러너 전용 로그인 ~/.dodok-runner/claude 는 하네스에서 쓰지 않는다.
 데스크톱: pnpm -F @dodok/desktop dev · 디버그 번들 pnpm -F @dodok/desktop build:debug(띄우는 법·정리는 live-smoke 「데스크톱 앱 스모크」 — 실제 launchd 등록·알림 허용은 사람에게 묻는다) · Rust 검사는 `apps/desktop/src-tauri` 에서 `cargo fmt --check`·`cargo clippy --all-targets -- -D warnings`·`cargo test` · 릴리스는 `desktop-v<판>` 태그 → `.github/workflows/desktop-release.yml`(서명·공증·업데이트 `desktop-latest` 의 `latest.json`, 사람 절차 docs/guides/desktop-release.md — 태그·비밀·업데이트 서명 키는 사람 몫)
-웹 손 확인: `pnpm -F @dodok/server dev:fake`(가짜 Gateway·러너·대본, 모델 런 없음 — 포트 3000, 그 체크아웃의 `data/dev-fake.sqlite` 를 시작마다 새로 만든다) + `pnpm -F @dodok/web dev`(5173). 브라우저는 `http://localhost:5173` 으로 연다(`127.0.0.1` 은 Origin 이 달라 거부). 로그인 토큰·씨앗 대화·대본 키워드·개발 훅·PWA 빌드본은 docs/guides/dev-fake.md
+웹 손 확인: `pnpm -F @dodok/server dev:fake`(가짜 Gateway·러너·대본, 모델 런 없음 — 포트 3000, 시험용 PostgreSQL 의 `dodok_dev_fake` 를 시작마다 새로 만든다) + `pnpm -F @dodok/web dev`(5173). 브라우저는 `http://localhost:5173` 으로 연다(`127.0.0.1` 은 Origin 이 달라 거부). 로그인 토큰·씨앗 대화·대본 키워드·개발 훅·PWA 빌드본은 docs/guides/dev-fake.md
 배포: 루트 `compose.yaml` 로 `docker compose up -d --build` · 로컬 검증 `bash scripts/check-deploy.sh app <origin> [컨테이너]`·`… proxy` · 서버 번들 `pnpm -F @dodok/server build && pnpm -F @dodok/server bundle:smoke`. 절차·`.env`·프록시(`TRUST_PROXY` 는 프록시 `/32`)·Komodo 는 docs/guides/docker-deploy.md. Docker 는 다른 프로젝트와 데몬을 같이 쓴다 — `docker … prune` 금지, 자기가 만든 것만 이름·ID 로 지운다.
 
 ## 현재 단계
@@ -54,7 +56,7 @@ CI: `.github/workflows/ci.yml` — `main` 푸시·PR 마다 잡 셋. check 는 `
 - 팀·운영: owner·admin·member, 초대·재설정 링크, 멤버 비활성화, 채널·에이전트 보관, 런 한도·「다시 실행」·운영 사건·레이트리밋(설정 → 운영).
 - 알림: PWA 설치·오프라인 사본·웹 푸시, 서버의 APNs·FCM 통로(앱 쪽 토큰 등록은 아직 없다), 데스크톱 앱의 네이티브 알림(서버가 그 사람의 wire 로 보낸 `me.notify`).
 - 데스크톱 앱(Tauri 2, 0.1.0 릴리스됨 — 사람 확인 전): 서버 주소 화면, 트레이·배지·전역 단축키·자동 실행, 앱 안에서 이 컴퓨터를 러너(OS 서비스)로 연결(macOS·Linux), 앱 자체 업데이트.
-- 배포: 루트 Dockerfile·compose.yaml 앱 컨테이너 하나(HTTPS 는 각 서버의 프록시) — 로컬 검증(scripts/check-deploy.sh)까지.
+- 배포: 루트 Dockerfile·compose.yaml 의 앱과 PostgreSQL(HTTPS 는 각 서버의 프록시) — 로컬 검증(scripts/check-deploy.sh)까지.
 - 문서: README·docs/manual/(쓰는 사람 — 영어 원본 `README.md`·`docs/manual/en/` 을 고치면 같은 커밋에서 `README.ko.md`·`docs/manual/ko/` 도 맞춘다)·docs/guides/web-behavior.md(화면 동작의 자세한 정본)·docs/guides/agent-guide.md(에이전트가 받는 것)·docs/guides/docker-deploy.md(설치·운영)·docs/guides/live-smoke.md(실연 절차·런 0회 하네스).
 - 로컬 dev Gateway 는 스크래치에 설치한 openclaw CLI(`--dev`)로 돌린다 — 글로벌 설치 금지, 원격 Gateway 호스트는 사람이 만진다(live-smoke 「전제」·「원격 Gateway 에서 같은 절차를 돌릴 때 다른 점」).
 

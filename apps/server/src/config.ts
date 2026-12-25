@@ -34,6 +34,9 @@ const core = extendFragment(coreBase, { HOST: { selfhostDefault: "127.0.0.1" } }
   TELEMETRY_DISABLED: true,
 });
 
+/** MIGRATE_ON_START 는 뺀다 — 서버의 로그인은 권한이 좁아 마이그레이션을 할 수 없고, `migrate` 를 따로 돌린다 */
+const db = dbConfig.omit({ MIGRATE_ON_START: true });
+
 const TEST_ONLY = "시험과 개발에서만 쓴다.";
 
 const service = z.object({
@@ -177,10 +180,17 @@ const service = z.object({
 });
 
 /** 서버가 읽는 변수 전부 — 설정 문서(docs/guides/configuration.md)도 이것에서 만든다 */
-export const configSchema = mergeFragments([core, dbConfig, encryptionConfig], service);
+export const configSchema = mergeFragments([core, db, encryptionConfig], service);
 
 /** compose 와 이미지 빌드만 읽는 이름 — env_file 로 컨테이너에 딸려 온다. 모르는 변수라고 경고하지 않는다 */
-const COMPOSE_ONLY = ["DODOK_HTTP_PORT", "DODOK_PROXY_NETWORK", "DODOK_ENV_FILE", "DODOK_WEB_BUILD_ID"];
+const COMPOSE_ONLY = [
+  "POSTGRES_PASSWORD",
+  "PGPASSWORD",
+  "DODOK_HTTP_PORT",
+  "DODOK_PROXY_NETWORK",
+  "DODOK_ENV_FILE",
+  "DODOK_WEB_BUILD_ID",
+];
 
 type CoreValues = {
   DEPLOYMENT_MODE: "selfhost" | "cloud";
@@ -239,7 +249,7 @@ function check(source: Env): CheckResult<typeof service> {
   const renamed = renamedEnvIssues(source);
   if (renamed.length > 0) return { ok: false, issues: renamed, warnings: [] };
   const known = Object.fromEntries(Object.entries(source).filter(([name]) => !COMPOSE_ONLY.includes(name)));
-  const result = checkConfig({ core: [core, dbConfig, encryptionConfig], service, env: known });
+  const result = checkConfig({ core: [core, db, encryptionConfig], service, env: known });
   const issues: ConfigIssue[] = result.ok
     ? []
     : result.issues.map((issue) =>

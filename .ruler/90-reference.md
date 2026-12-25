@@ -5,6 +5,7 @@
 | 언제 | 읽을 파일 |
 | --- | --- |
 | 기능의 목적·확정된 결정·이월을 확인하거나, 단계를 마치고 이월을 갱신할 때 | `docs/guides/plan.md` |
+| 서버의 DB 를 읽고 쓰는 코드, 테이블, 파일의 자리, 실시간 룸, API 주소를 더하거나 고칠 때 | `docs/guides/tenancy.md` |
 | 코드를 어디에 둘지 정하거나, 패키지·모듈의 책임을 확인할 때 | `docs/guides/project-structure.md` |
 | 배포·설치 절차, `.env`, 백업·복원·업데이트를 다루거나 바꿀 때 | `docs/guides/docker-deploy.md` |
 | `dev:fake` 로 웹 화면을 손이나 자동화로 확인하거나, 그 대본·씨앗·훅을 바꿀 때 | `docs/guides/dev-fake.md` |

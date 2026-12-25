@@ -195,13 +195,13 @@ src/
 │                         DODOK_DATA_DIR 쓰기 검사(못 쓰면 한 줄 설정 오류로 exit 1) → createApp → 종료 표지 startRunState(`<DODOK_DATA_DIR>/run-state.json`) → app.setPreviousClean →
 │                         installProcessHandlers → listen
 ├─ process-handlers.ts    installProcessHandlers: SIGINT/SIGTERM → close → 표지 clean → exit 0(close 가 PROCESS_EXIT_TIMEOUT_MS 10s 를 넘으면 exit 1, 두 번째 신호는 다시 안 닫음) ·
-│                         unhandledRejection → error 로그 + 사건 crash_rejection, 계속 돈다 · uncaughtException → 사건 crash_exception 을 close **전에** 동기로 → close → exit 1(표지는 clean:false 그대로).
+│                         unhandledRejection → error 로그 + 사건 crash_rejection, 계속 돈다 · uncaughtException → 사건 crash_exception 을 줄에 세우고 → close(줄이 빌 때까지 기다린다) → exit 1(표지는 clean:false 그대로).
 │                         listen 실패(포트 충돌)도 Node 24 ESM 에서는 uncaughtException 으로 와 같은 길이다
-├─ runtime.ts             실행 모드: isBundled(esbuild define __DODOK_BUNDLED__)·migrationsFolder(DODOK_MIGRATIONS_DIR, 없으면 apps/server/drizzle)·
+├─ runtime.ts             실행 모드: isBundled(esbuild define __DODOK_BUNDLED__)·migrationsFolder(DODOK_MIGRATIONS_DIR, 없으면 apps/server/drizzle-pg)·
 │                         unwritableDataPath·dataDirErrorMessage(비루트 컨테이너 + 다른 UID 볼륨 → chown 명령이 든 한 줄)
-├─ backup.ts              runBackup: 온라인 백업을 한 번에 전부 복사(읽기 트랜잭션 스냅숏) → <DODOK_DATA_DIR>/backups/.partial-* 에서 만들고 rename,
-│                         vapid.json 사본(0600)·`gateways/` 디렉터리 통째(Gateway 마다 디바이스 아이덴티티·디바이스 토큰 — 파일 0600·디렉터리 0700), 보관 개수(기본 7, 백업 이름 형식만 센다), 1시간 넘은 .partial-* 정리
-├─ backup-main.ts         백업 CLI(번들 dist/backup.js — `docker compose exec app node dist/backup.js [--keep N]`), 한 줄 출력·실패 exit 1, SIGINT·SIGTERM 에 자기 .partial-* 삭제(복사 도중의 신호는 복사가 끝난 뒤 완료·exit 0)
+├─ db-cli.ts              DB 를 다루는 명령 — migrate·migrate status·sqlite check·grant-app-login. 오류에는 넣던 값을 싣지 않는다
+├─ backup-main.ts         옛 백업 명령의 자리(dist/backup.js) — 새 명령을 알리고 실패한다. 백업과 복원은 루트 `compose.yaml` 의 `backup` 서비스(시험 `scripts/test/backup.test.sh`)
+├─ org.ts · orgs.ts       조직 하나의 서비스 묶음과 그 목록 · org-files.ts 조직의 파일이 놓이는 자리 — 「조직과 자료의 격리」 는 docs/guides/tenancy.md
 ├─ app.ts                 createApp: 부팅 순서(DB → 워크스페이스 → 인증·owner → Fastify → Socket.IO → 어댑터 → 서비스 → 라우트 → wire → 부팅 정리 → adapter.connect),
 │                         종료 순서(새 wire 거부 → 푸시 트리거 떼기 → 오케스트레이터 stop → adapter.close → io.close → Fastify → 진행 중 푸시 발송 최대 2s(PUSH_DRAIN_TIMEOUT_MS) → DB, 10s 상한),
 │                         /healthz(`{ok, db}` 뿐 — 워크스페이스 id·어댑터 상세는 ops/status), `@sillplate/http` 의 /health·/ready·/api/config(자기 플러그인 안 — 새 오류 형식이 옛 주소에 번지지 않게), Gateway 마다 재접속 60s 알림(Gateway 이름을 넣은 system.notice).
@@ -1215,9 +1215,9 @@ src/
 ---
 
 운영 번들 스크립트(`apps/server/scripts/`, Phase 3 ① — 정본은 각 파일 머리 주석):
-- `build.mjs`(`pnpm -F @dodok/server build`) — esbuild 로 `src/main.ts` → `dist/main.js`, `src/backup-main.ts` → `dist/backup.js`(ESM, 소스맵). external 은 `better-sqlite3` 하나, `@sillplate/db` 의 마이그레이션은 `dist/core-migrations/` 에 담는다, 번들 밖에서 런타임에 찾는 것의 목록 `runtimeDeps`(`better-sqlite3`·`ws`)를 `dist/runtime-deps.json` 으로 쓴다. 배너가 CommonJS 의존성용 `require`·`__filename`·`__dirname` 을 만든다.
+- `build.mjs`(`pnpm -F @dodok/server build`) — esbuild 로 `src/main.ts` → `dist/main.js`, `src/backup-main.ts` → `dist/backup.js`(옛 명령의 자리)(ESM, 소스맵). external 은 `better-sqlite3` 하나, `@sillplate/db` 의 마이그레이션은 `dist/core-migrations/` 에 담는다, 번들 밖에서 런타임에 찾는 것의 목록 `runtimeDeps`(`better-sqlite3`·`ws`)를 `dist/runtime-deps.json` 으로 쓴다. 배너가 CommonJS 의존성용 `require`·`__filename`·`__dirname` 을 만든다.
 - `prune-runtime-deps.mjs` — `pnpm deploy --prod` 산출물에서 `runtime-deps.json` 이름들의 닫힘(dependencies·optional·peer)만 평평한 `node_modules` 로 옮긴다. 루트 `Dockerfile` 의 `deploy` 단계와 `bundle-smoke` 가 같은 명령으로 쓴다.
-- `bundle-smoke.mjs`(`pnpm -F @dodok/server bundle:smoke`, build 뒤) — 저장소 밖 임시 디렉터리에 매니페스트 사본으로 `pnpm deploy --prod --legacy --offline` → 가지치기 → 번들을 띄워 ① `/healthz` 200·`/socket.io/socket.io.js` 400 뒤 생존 ② `DODOK_MIGRATIONS_DIR` 없으면 설정 오류 ③ `dist/backup.js` 성공·실패 한 줄을 본다. 원본 워크스페이스 상태는 바꾸지 않고, 중단에도 임시 디렉터리를 지운다.
+- `bundle-smoke.mjs`(`pnpm -F @dodok/server bundle:smoke`, build 뒤, 시험용 PostgreSQL 이 떠 있어야 한다) — 저장소 밖 임시 디렉터리에 이미지와 같은 배치를 만들어 0.1.0 의 표본을 `migrate` 로 옮기고, `grant-app-login` 한 로그인으로 띄워 `/healthz`·`/mcp`·정상 종료를 본다. 자세한 단계는 그 파일의 머리 주석.
 - `precompress-web.mjs <dir>` — 빌드된 웹의 텍스트 파일(1 KiB 이상, `.js .mjs .css .html .svg .json .webmanifest .txt .map`) 옆에 `.br`·`.gz` 를 쓴다(원본보다 작을 때만). 루트 `Dockerfile` 의 web 단계가 부르고, 서버(`http/web-static.ts`)는 요청마다 압축하지 않고 이 형제 파일을 고른다.
 - dev:fake 는 `DEV_FAKE_HOST`(기본 `127.0.0.1`)로 리슨 주소를 받는다 — 로컬 검증의 `devfake` 컨테이너가 `0.0.0.0` 을 준다.
 
@@ -1259,12 +1259,14 @@ OpenClaw Gateway 주소·공유 토큰과 브리지 토큰은 env 가 아니라 
 | `PUBLIC_URL` | (필수) | 웹 앱 오리진 — Socket.IO CORS·wire 쿠키 인증·Better Auth `trustedOrigins`(셋 다 `http/origins.ts` 의 `allowedOrigins`)·Better Auth `baseURL`·세션 쿠키 Secure(https 일 때)·초대·재설정 링크(`<PUBLIC_URL>/join/<token>`·`/reset/<token>`). 로컬 `http://localhost:5173` |
 | `TRUST_PROXY` | `false` | 믿는 리버스 프록시 주소 — IP·CIDR 쉼표 목록(프록시 하나면 `/32`). 그 주소에서 온 연결만 X-Forwarded-For 를 오른쪽부터 읽어 레이트리밋·브리지 실패 카운터·브리지 거절 로그의 주소로 쓴다(`http/client-address.ts`). 비우거나 `false` 면 아무도 안 믿는다, `true`·이름 붙은 범위·`/0` 은 설정 오류. compose 는 고정하지 않는다(`.env`·서버 덮어쓰기 파일) |
 | `TZ` | 프로세스 기본(컨테이너는 UTC) | 「하루」의 경계 — 일일 런 상한이 이 시간대의 자정에 풀리고 운영 화면 「오늘」·「7일」 집계도 그 자정을 따른다(`docs/guides/docker-deploy.md` 「설정 — `.env`」). `.env.example` 에는 없다 — Node 가 읽는 표준 변수라 config.ts 가 검증하지 않는다 |
-| `DODOK_DATA_DIR` | `./data` | 런타임 데이터(DB·첨부 블롭·VAPID 키 `vapid.json`·Gateway 마다 Ed25519 디바이스 아이덴티티와 디바이스 토큰 `gateways/<Gateway id>/`(`device.json`·`device-tokens.json`)) |
-| `DODOK_DB_PATH` | `<DODOK_DATA_DIR>/dodok.sqlite` | SQLite 파일 |
-| `DODOK_ATTACHMENTS_DIR` | `<DODOK_DATA_DIR>/attachments` | 첨부 블롭 디렉터리(`<sha 앞 2자>/<sha256>`). `fs` 모드에서만 쓰고 부팅 때 만든다. 한 서버 프로세스만 쓴다 — sha 잠금이 프로세스 안에서만 맞다 |
+| `DATABASE_URL` | (필수) | PostgreSQL 접속 주소. 서버는 권한이 좁은 로그인으로 붙는다(`grant-app-login`). 비밀번호는 `PGPASSWORD` 로 따로 줄 수 있다 |
+| `SECRET_ENCRYPTION_KEYS` | (필수) | 비밀값을 잠그는 키 `이름:base64(32바이트)` 의 쉼표 목록. 첫 키로 잠근다(`db/secrets.ts`) |
+| `DODOK_DATA_DIR` | `./data` | 조직의 파일 `orgs/<조직 id>/`(첨부 `attachments/`, 사진 `avatars/`, Gateway 마다 Ed25519 디바이스 아이덴티티와 디바이스 토큰 `gateways/<Gateway id>/`)과 VAPID 키 `vapid.json` |
+| `DODOK_DB_PATH` | `<DODOK_DATA_DIR>/dodok.sqlite` | 0.3.0 앞의 SQLite 파일 — `migrate` 가 여기서 가져온다 |
+| `DODOK_ATTACHMENTS_DIR` | `<DODOK_DATA_DIR>` | 첨부를 다른 디스크에 둘 때 그 폴더. 이 아래 `orgs/<조직 id>/attachments/` 에 쌓인다. `fs` 모드에서만 쓴다. 한 서버 프로세스만 쓴다 — sha 잠금이 프로세스 안에서만 맞다 |
 | `STORAGE_DRIVER` | `fs` | 첨부 블롭 저장소 `fs`\|`s3`(`modules/attachments/blob-store.ts`·`s3-store.ts`). 바꿔도 이미 있는 블롭은 옮기지 않는다. 배포 절차는 `docs/guides/docker-deploy.md` 「S3 저장소」 |
 | `S3_REGION` · `S3_BUCKET` · `S3_ACCESS_KEY_ID` · `S3_SECRET_ACCESS_KEY` | — (`s3` 모드 필수) | 리전·버킷·접근 키. 하나라도 없으면 그 이름만 든 설정 오류(값은 싣지 않는다). 부팅 때 `HeadBucket` 으로 닿는지 보고, 안 닿으면 부팅 실패(`BlobStoreCheckError` — main 이 한 줄로 끝낸다) |
-| `S3_ENDPOINT` · `DODOK_S3_PREFIX` · `S3_FORCE_PATH_STYLE` | AWS 기본 · `""` · `false` | S3 호환 엔드포인트·키 접두사(객체 키 `<DODOK_S3_PREFIX><sha 앞 2자>/<sha>`)·경로 방식 주소. `dev:fake` 도 셸의 `STORAGE_DRIVER`·`S3_*` 만은 넘겨받는다(손 확인용) |
+| `S3_ENDPOINT` · `DODOK_S3_PREFIX` · `S3_FORCE_PATH_STYLE` | AWS 기본 · `""` · `false` | S3 호환 엔드포인트·키 접두사(객체 키 `<DODOK_S3_PREFIX>orgs/<조직 id>/attachments/<sha 앞 2자>/<sha>`)·경로 방식 주소. `dev:fake` 도 셸의 `STORAGE_DRIVER`·`S3_*` 만은 넘겨받는다(손 확인용) |
 | `LOG_LEVEL` | `info` | `fatal`~`trace` (pino, 토큰 키는 redact) |
 | `DODOK_WORKSPACE_NAME` | `dodok` | 부팅 때 워크스페이스가 없으면 이 이름으로 만든다 |
 | `OWNER_HANDLE` | `owner` | owner 핸들 |

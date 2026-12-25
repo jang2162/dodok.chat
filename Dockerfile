@@ -1,6 +1,6 @@
 # dodok 앱 이미지 — 서버 번들과 빌드된 웹을 컨테이너 하나에(앱 컨테이너 하나 스펙 3.1). 빌드 컨텍스트는 저장소 루트(compose.yaml)
 #   source  pnpm 스토어(lockfile 만으로)와 소스 — 아래 단계들이 이 층을 나눠 쓴다
-#   build   서버 설치·번들(dist/main.js·dist/backup.js + 소스맵)
+#   build   서버 설치·번들(dist/main.js·dist/core-migrations + 소스맵)
 #   deploy  lockfile 의 운영 의존성 배치에서 번들이 런타임에 찾는 것의 닫힘만 남긴 node_modules(/runtime/node_modules)
 #   plugin  설정 마법사가 내려 주는 플러그인 tgz(pack:plugin)
 #   runner  연결 페이지가 내려 주는 Claude 러너 tgz(pack:runner)
@@ -93,13 +93,16 @@ RUN set -- apps/server apps/web packages pnpm-lock.yaml tsconfig.base.json packa
 
 FROM node:24.21.0-bookworm-slim AS runtime
 # 소스맵을 싣고 켠다 — 운영 로그의 스택이 원본 TS 줄을 가리키게
-ENV NODE_ENV=production DODOK_DATA_DIR=/data HOST=0.0.0.0 PORT=3000 DODOK_MIGRATIONS_DIR=/app/drizzle \
+ENV NODE_ENV=production DODOK_DATA_DIR=/data HOST=0.0.0.0 PORT=3000 DODOK_MIGRATIONS_DIR=/app/drizzle-pg \
+    DODOK_SQLITE_MIGRATIONS_DIR=/app/drizzle \
     DODOK_PLUGIN_DIR=/app/plugin DODOK_RUNNER_DIR=/app/runner DODOK_WEB_DIR=/app/web NODE_OPTIONS=--enable-source-maps
 WORKDIR /app
 COPY --from=deploy --chown=node:node /runtime/node_modules ./node_modules
 # "type": "module" — dist/main.js 가 ESM 으로 읽히게
 COPY --from=deploy --chown=node:node /deploy/package.json ./package.json
 COPY --from=build --chown=node:node /repo/apps/server/dist ./dist
+COPY --from=build --chown=node:node /repo/apps/server/drizzle-pg ./drizzle-pg
+# 0.3.0 앞의 SQLite 를 옮길 때 쓰는 옛 마이그레이션
 COPY --from=build --chown=node:node /repo/apps/server/drizzle ./drizzle
 # tgz 가 없으면 COPY 가 실패한다(no source files were specified) — 파일 없는 이미지가 조용히 나가지 않는다
 COPY --from=plugin --chown=node:node /repo/packages/openclaw-plugin/dist/*.tgz ./plugin/
@@ -116,5 +119,5 @@ RUN printf '#!/bin/sh\nexec node /app/dist/main.js "$@"\n' > /usr/local/bin/dodo
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3000/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "dist/main.js"]

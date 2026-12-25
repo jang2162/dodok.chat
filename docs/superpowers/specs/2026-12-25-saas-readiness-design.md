@@ -2,7 +2,7 @@
 
 dodok.chat 을 sillplate(`@sillplate/*`) 규칙에 맞춰, 직접 설치해 쓰는 지금의 기능과 데이터를 지키면서 나중에 SaaS 로도 운영할 수 있는 구조로 바꾸는 계획이다. 이 문서는 조사와 계획이고, 끝난 단계의 결과를 아래에 적는다.
 
-> **진행.** 0~5단계(0.2.0)의 코드가 끝났다. 주인이 PostgreSQL 로 옮기기로 정했다. 릴리스와 배포는 하지 않았다. 0.3.0 은 6~9단계의 코드가 끝나 서버가 PostgreSQL 로 돈다. 다음은 10단계다.
+> **진행.** 0~5단계(0.2.0)의 코드가 끝났다. 주인이 PostgreSQL 로 옮기기로 정했다. 릴리스와 배포는 하지 않았다. 0.3.0 도 6~11단계의 코드가 끝났다. 릴리스와 배포는 하지 않았다.
 > 계획과 다르게 한 것은 「0.2.0 의 결과」 에 있다.
 
 기준: dodok.chat `950275d5`(로컬 `main`), sillplate `4de84ce`. npm 의 config 0.2.0, db 0.2.0, http 0.2.1, telemetry 0.1.1, testing 0.1.2 를 쓴다.
@@ -600,6 +600,19 @@ mintage-stamp 의 `sqlite-import/` 방식을 따른다. 원본은 읽기만 하�
 - **파일:** `Dockerfile`, `compose.yaml`, `.env.example`, `scripts/check-deploy.sh`, `apps/server/scripts/`, `.github/workflows/ci.yml`, `docs/`, `README.md`, `README.ko.md`
 - **위험:** 서버에만 있는 override 와 어긋나는 것.
 - **검증:** 0.2.0 으로 띄운 표본에 새 compose 를 올리고, 되돌리고, 다시 올린다. 이때 `docs/guides/docker-deploy.md` 의 override 조각을 그대로 쓴다. 비밀번호에 `@`, `/`, `:`, `$` 가 있어도 된다. 옛 `app` 이 글을 쓰는 동안 올려 본다. npm 의 러너와 플러그인이 다시 붙어 런을 끝낸다.
+
+**10, 11단계의 결과.** 계획과 다르게 한 것이다.
+
+- **백업과 복원은 `compose.yaml` 안의 셸 스크립트 하나다.** `postgres:17` 이미지로 돌아 서버와 같은 판의 `pg_dump` 를 쓴다. 손으로 하는 명령은 `docker compose run --rm backup now` 다. `now` 없이 도는 것은 배포가 마이그레이션 앞에서 남기는 백업이고 최근 셋만 둔다.
+- **복원은 지금 DB 를 지우지 않는다.** 새 DB 에 다 넣은 뒤 이름을 바꾸고, 쓰던 것은 다른 이름으로 남긴다.
+- `MIGRATE_ON_START` 는 받지 않는다. 서버의 로그인은 권한이 좁아 마이그레이션을 할 수 없다.
+- 번들이 core 의 SQL 을 함께 담는다(`dist/core-migrations/`).
+
+돌려 확인한 것이다.
+
+- 0.1.0 의 자료가 든 볼륨에 새 compose 를 올려 41개를 확인했다(`scripts/check-deploy.sh proxy`). 옮긴 채널이 보이고, 떠 있는 채로 백업되고, `docs/guides/docker-deploy.md` 의 override 조각이 그대로 맞는다. 비밀번호에 `@/:#$` 를 넣었다.
+- 백업한 DB 를 망가뜨린 뒤 되돌리고, 역할도 DB 도 없는 새 서버에도 되돌렸다. 덤프가 글자까지 같다(`scripts/test/backup.test.sh`). 덤프에 토큰의 원문이 없다.
+- npm 의 러너 0.19.0 과 플러그인 0.2.0 이 옮긴 자료 위에서 21개를 모두 통과했다.
 
 **여기까지가 0.3.0 이다.**
 

@@ -45,14 +45,17 @@ Requirements: a Linux or macOS host with Git, OpenSSL, and Docker with Compose v
    chmod 600 .env
    ```
 
-2. Create the two secrets. They are written to `.env` and not shown.
+2. Create the four secrets. They are written to `.env` and not shown.
 
    ```bash
-   for key in LOCAL_AUTH_TOKEN AUTH_SECRET; do
+   for key in LOCAL_AUTH_TOKEN AUTH_SECRET POSTGRES_PASSWORD; do
      sed -i.bak "s/^$key=\$/$key=$(openssl rand -hex 32)/" .env
    done
+   sed -i.bak "s|^SECRET_ENCRYPTION_KEYS=\$|SECRET_ENCRYPTION_KEYS=k1:$(openssl rand -base64 32)|" .env
    rm .env.bak
    ```
+
+   Keep a copy of `SECRET_ENCRYPTION_KEYS` outside the server. It encrypts the Gateway tokens in the database, and a backup does not include it.
 
 3. Open `.env` and set `PUBLIC_URL` to the address you will open in the browser. Use `https://<YOUR_DOMAIN>`, or `http://localhost:3000` to try it on one computer.
 
@@ -95,10 +98,11 @@ Server settings are in `.env`. See [Configuration](docs/manual/en/configuration.
 
 ## Contributing
 
-You can run the whole app on your computer with fake agents. No AI model or Gateway is needed. Install the Node.js and pnpm versions in `mise.toml`, then run each server in its own terminal:
+You can run the whole app on your computer with fake agents. No AI model or Gateway is needed. Install Docker and the Node.js and pnpm versions in `mise.toml`, then run each server in its own terminal. `test-db.sh` starts a PostgreSQL container for development:
 
 ```bash
 pnpm install
+bash scripts/test-db.sh
 pnpm -F @dodok/server dev:fake
 ```
 

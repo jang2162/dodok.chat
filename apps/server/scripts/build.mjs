@@ -45,7 +45,7 @@ const coreMigrations = {
 };
 
 await build({
-  // backup: 스펙 3.2 백업 CLI(docker compose exec app node dist/backup.js)
+  // backup: 옛 백업 명령의 자리 — 새 명령을 알리고 실패한다
   entryPoints: { main: "src/main.ts", backup: "src/backup-main.ts" },
   outdir: "dist",
   bundle: true,

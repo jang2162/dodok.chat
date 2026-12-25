@@ -18,6 +18,8 @@ Connections to OpenClaw Gateways and runners are not set here. Add them in the a
 | `PUBLIC_URL` | URL | The exact address people open in the browser, for example `https://chat.example.com`. No slash at the end |
 | `LOCAL_AUTH_TOKEN` | Text, 16 characters or more | The owner's sign-in token. Changing it signs the owner out |
 | `AUTH_SECRET` | Text, 32 characters or more | The secret that signs sessions |
+| `POSTGRES_PASSWORD` | Text | The database password. It is stored in the database on the first start, so changing it here alone locks the server out. Put it in single quotes if it contains `$` or `#` |
+| `SECRET_ENCRYPTION_KEYS` | `name:base64` of 32 bytes | The key that encrypts Gateway tokens and MCP secrets. Keep a copy outside the server. Without it you have to enter those values again |
 
 ## Network
 

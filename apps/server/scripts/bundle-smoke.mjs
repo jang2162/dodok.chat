@@ -1,6 +1,6 @@
 // apps/server/scripts/bundle-smoke.mjs — 운영 번들을 실행 이미지와 같은 배치로 띄워 본다(스펙 8장). 사용: build 뒤 pnpm -F @dodok/server bundle:smoke
 // 배치: `pnpm deploy --prod` 산출물을 scripts/prune-runtime-deps.mjs 로 dist/runtime-deps.json 의 닫힘만 남긴 node_modules 위에
-// dist/·drizzle/ 을 놓는다 — 루트 Dockerfile 의 runtime 이미지와 같은 명령·같은 배치다. 그래서 build.mjs 의 runtimeDeps 에
+// dist/·drizzle-pg/·drizzle/ 을 놓는다 — 루트 Dockerfile 의 runtime 이미지와 같은 명령·같은 배치다. 그래서 build.mjs 의 runtimeDeps 에
 // 빠진 것이 있으면 여기서 부팅이 깨진다.
 // 저장소 밖 임시 디렉터리에서 띄운다 — 저장소 안이면 워크스페이스 node_modules(devDependency 포함)가 모든 것을 해석해
 // 빠진 prod 의존성이 가려진다(번들이 런타임에 찾는 ws 가 devDependency 였던 결함을 그렇게 놓쳤다).
@@ -8,10 +8,12 @@
 //   DODOK_DATA_DIR/run-state.json clean:true(종료 표지 — 처리기가 번들 main 에 걸렸는지) · /mcp 를 개인 토큰으로 불러 initialize·tools/call 이
 //   200 — MCP SDK 는 요청 경로에서야 적재되므로 부팅만으로는 번들·배치에서 풀리는지 모른다
 // 단계 2: DODOK_MIGRATIONS_DIR 없이 띄우면 설정 오류로 죽는다 — 번들이 자기를 번들로 알아보는지(define·isBundled)를 이것으로 본다
-// 단계 3: dist/backup.js — 단계 1 서버가 떠 있는 동안 그 DODOK_DATA_DIR 을 백업하면 exit 0·한 줄·사본, DB 없는 디렉터리면 exit 1·사유 한 줄.
-//   better-sqlite3 가 external 이라 번들 혼자로는 모른다 — 프로드 설치 위에서 실제로 적재되는지를 본다
+// 단계 1 앞: 0.1.0 의 표본을 `migrate` 로 옮기고(better-sqlite3 가 external 이라 프로드 설치 위에서 실제로 적재되는지는 이것으로만 안다)
+//   `grant-app-login` 한 로그인으로 띄운다. 시험용 PostgreSQL 이 있어야 한다(scripts/test-db.sh)
+// 단계 3: dist/backup.js 는 새 명령을 알리고 exit 1
 // deploy 는 --prefer-offline 이다 — legacy deploy 는 패키지 메타데이터 캐시를 찾는데 install·fetch 는 그 캐시를 채우지 않아,
 // 캐시가 빈 머신(새 CI 러너)에서 --offline 이면 ERR_PNPM_NO_OFFLINE_META 로 실패한다. 판본은 lockfile 을 따른다(Dockerfile 도 같은 까닭으로 --offline 을 뺐다)
+import pg from "pg";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
@@ -22,7 +24,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -49,6 +50,31 @@ const work = mkdtempSync(join(tmpdir(), "dodok-bundle-"));
 const appDir = join(work, "app");
 const dataDir = join(work, "data");
 const failures = [];
+
+const adminUrl = process.env.TEST_DATABASE_URL ?? "postgres://postgres:dodok-test@127.0.0.1:55417/postgres";
+const dbName = `bundle_smoke_${randomBytes(5).toString("hex")}`;
+const appLogin = `${dbName}_app`;
+const appPassword = randomBytes(16).toString("hex");
+async function admin(...statements) {
+  const client = new pg.Client({ connectionString: adminUrl });
+  await client.connect();
+  try {
+    for (const sql of statements) await client.query(sql);
+  } finally {
+    await client.end();
+  }
+}
+const dbUrl = (user) => {
+  const url = new URL(adminUrl);
+  url.pathname = `/${dbName}`;
+  if (user) {
+    url.username = user;
+    url.password = "";
+  }
+  return url.href;
+};
+const dropDb = () =>
+  admin(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`, `DROP ROLE IF EXISTS ${appLogin}`).catch(() => {});
 // 루트 Dockerfile 의 deploy 줄과 같은 명령이다(그쪽은 --prefer-offline 도 없이 네트워크를 쓴다) — 바꾸면 거기도 함께
 const deployArgs = ["--filter", "@dodok/server", "deploy", "--prod", "--legacy", "--prefer-offline"];
 
@@ -78,6 +104,7 @@ async function abort(signal) {
     ),
   );
   rmSync(work, { recursive: true, force: true });
+  await dropDb();
   console.log(`bundle smoke: ${signal} 로 중단 — 임시 디렉터리를 지웠다`);
   process.exit(signal === "SIGINT" ? 130 : signal === "SIGHUP" ? 129 : 143);
 }
@@ -150,7 +177,8 @@ async function prepareApp() {
   rmSync(join(work, "deploy"), { recursive: true, force: true });
   rmSync(src, { recursive: true, force: true });
   cpSync(join(serverDir, "dist"), join(appDir, "dist"), { recursive: true });
-  cpSync(join(serverDir, "drizzle"), join(appDir, "drizzle"), { recursive: true });
+  for (const dir of ["drizzle", "drizzle-pg"])
+    cpSync(join(serverDir, dir), join(appDir, dir), { recursive: true });
   // 조상 디렉터리에 node_modules 가 있으면 Node 가 거기까지 올라가 해석하므로 격리가 깨진다
   for (let d = dirname(appDir); ; d = dirname(d)) {
     if (existsSync(join(d, "node_modules"))) throw new Error(`격리 불가: ${d}/node_modules 가 있다`);
@@ -158,10 +186,10 @@ async function prepareApp() {
   }
 }
 
-function startBundle(port, extraEnv) {
-  mkdirSync(dataDir, { recursive: true });
+const secretKeys = `smoke:${randomBytes(32).toString("base64")}`;
+function bundleEnv(port, extraEnv) {
   const secret = () => randomBytes(24).toString("hex");
-  const env = {
+  return {
     PATH: process.env.PATH,
     HOST: "127.0.0.1",
     PORT: String(port),
@@ -172,8 +200,38 @@ function startBundle(port, extraEnv) {
     // OpenClaw Gateway·브리지 토큰 변수는 없다 — Gateway 0개로 뜬다(멀티 Gateway 스펙 「.env」 절)
     DODOK_VAPID_SUBJECT: "mailto:smoke@example.com",
     LOG_LEVEL: "warn",
+    SECRET_ENCRYPTION_KEYS: secretKeys,
+    DATABASE_URL: dbUrl(appLogin),
+    PGPASSWORD: appPassword,
     ...extraEnv,
   };
+}
+const migrations = {
+  DODOK_MIGRATIONS_DIR: join(appDir, "drizzle-pg"),
+  DODOK_SQLITE_MIGRATIONS_DIR: join(appDir, "drizzle"),
+};
+
+// 이미지의 migrate·grant 와 같은 순서
+async function prepareDb() {
+  await admin(`CREATE DATABASE ${dbName}`);
+  cpSync(join(serverDir, "test/fixtures/0.1.0/clean"), dataDir, { recursive: true });
+  const migrated = await runChild(process.execPath, ["dist/main.js", "migrate"], {
+    cwd: appDir,
+    env: { ...bundleEnv(3000, migrations), DATABASE_URL: dbUrl(), PGPASSWORD: "" },
+  });
+  if (migrated.code !== 0 || !migrated.output.includes("SQLite 데이터를 모두 가져왔습니다"))
+    throw new Error(`migrate 가 exit ${migrated.code ?? migrated.signal} — ${migrated.output.slice(-600)}`);
+  await admin(`CREATE ROLE ${appLogin} LOGIN PASSWORD '${appPassword}'`);
+  const granted = await runChild(process.execPath, ["dist/main.js", "grant-app-login", appLogin], {
+    cwd: appDir,
+    env: { ...bundleEnv(3000, migrations), DATABASE_URL: dbUrl(), PGPASSWORD: "" },
+  });
+  if (granted.code !== 0) throw new Error(`grant-app-login 이 실패했다 — ${granted.output.slice(-600)}`);
+}
+
+function startBundle(port, extraEnv) {
+  mkdirSync(dataDir, { recursive: true });
+  const env = bundleEnv(port, extraEnv);
   const child = track(
     spawn(process.execPath, ["dist/main.js"], { cwd: appDir, env, stdio: ["ignore", "pipe", "pipe"] }),
   );
@@ -181,7 +239,7 @@ function startBundle(port, extraEnv) {
   const run = {
     child,
     startedAt: Date.now(),
-    secrets: [env.LOCAL_AUTH_TOKEN, env.AUTH_SECRET],
+    secrets: [env.LOCAL_AUTH_TOKEN, env.AUTH_SECRET, env.SECRET_ENCRYPTION_KEYS, env.PGPASSWORD],
     exited: false,
     code: null,
     signal: null,
@@ -232,7 +290,7 @@ async function stage1() {
   const base = `http://127.0.0.1:${port}`;
   const localToken = randomBytes(24).toString("hex");
   const run = startBundle(port, {
-    DODOK_MIGRATIONS_DIR: join(appDir, "drizzle"),
+    ...migrations,
     LOCAL_AUTH_TOKEN: localToken,
     // 부팅 이정표(Gateway·푸시·플러그인·러너 파일·listening)가 info 에 시각과 함께 찍힌다 — 실패 때만 bootDiagnosis 가 낸다
     LOG_LEVEL: "info",
@@ -259,7 +317,6 @@ async function stage1() {
     if (run.exited || !(await healthz()))
       failures.push("단계 1: GET /socket.io/socket.io.js 뒤 서버가 죽었다");
     await mcpLive(base, localToken);
-    await backupLive();
   }
   await stop(run);
   if (ok) {
@@ -324,33 +381,14 @@ async function mcpLive(base, localToken) {
     failures.push(`단계 1: /mcp tools/call list_channels 가 ${call.status} ${JSON.stringify(call.body)}`);
 }
 
-// 단계 3 앞 절반 — 운영에서처럼 서버가 쓰고 있는 DB 를 다른 프로세스가 백업한다
-async function backupLive() {
-  const r = await runChild(process.execPath, ["dist/backup.js"], {
-    cwd: appDir,
-    env: { PATH: process.env.PATH, DODOK_DATA_DIR: dataDir },
-  });
-  const copies = existsSync(join(dataDir, "backups"))
-    ? readdirSync(join(dataDir, "backups")).map((d) => join(dataDir, "backups", d, "dodok.sqlite"))
-    : [];
-  if (r.code !== 0)
-    failures.push(`단계 3: 떠 있는 서버의 DB 백업이 exit ${r.code ?? r.signal} — ${r.output.trim()}`);
-  else if (!/^백업 완료: \S+ \(\d+ bytes, \d+ ms, 지움 0\)\n$/.test(r.output))
-    failures.push(`단계 3: 백업 출력이 한 줄 형식이 아니다 — ${JSON.stringify(r.output)}`);
-  else if (copies.length !== 1 || !existsSync(copies[0]) || statSync(copies[0]).size === 0)
-    failures.push(`단계 3: backups/ 에 사본이 하나 있어야 하는데 ${copies.length}개`);
-}
-
+// 단계 3: 옛 백업 명령은 새 명령을 말하고 실패한다 — 조용히 옛 SQLite 를 복사하지 않는다. 진짜 백업은 scripts/test/backup.test.sh
 async function stage3() {
-  const empty = join(work, "empty-data");
-  mkdirSync(empty);
   const r = await runChild(process.execPath, ["dist/backup.js"], {
     cwd: appDir,
-    env: { PATH: process.env.PATH, DODOK_DATA_DIR: empty },
+    env: { PATH: process.env.PATH },
   });
-  if (r.code !== 1) failures.push(`단계 3: DB 없는 디렉터리에서 exit ${r.code ?? r.signal}(1 이어야 한다)`);
-  if (r.output !== `백업 실패: 백업할 DB 가 없다: ${join(empty, "dodok.sqlite")}\n`)
-    failures.push(`단계 3: DB 없음의 출력이 사유 한 줄이 아니다 — ${JSON.stringify(r.output)}`);
+  if (r.code !== 1 || !r.output.includes("docker compose run --rm backup now"))
+    failures.push(`단계 3: 옛 백업 명령이 exit ${r.code ?? r.signal} — ${JSON.stringify(r.output)}`);
 }
 
 // 단계 4: `config check` 가 비밀을 가려 보이고 exit 0, 옛 이름이 남으면 새 이름을 알리고 exit 1 이며 데이터 폴더를 건드리지 않는다
@@ -362,11 +400,13 @@ async function stage4() {
     PUBLIC_URL: "https://dodok.example.com",
     LOCAL_AUTH_TOKEN: randomBytes(32).toString("hex"),
     AUTH_SECRET: randomBytes(32).toString("hex"),
+    SECRET_ENCRYPTION_KEYS: secretKeys,
+    DATABASE_URL: "postgres://u:url-password@127.0.0.1:1/x",
   };
   const ok = await runChild(process.execPath, ["dist/main.js", "config", "check"], { cwd: appDir, env });
   if (ok.code !== 0 || !ok.output.includes("PUBLIC_URL=https://dodok.example.com"))
     failures.push(`단계 4: config check 가 exit ${ok.code ?? ok.signal}`);
-  if (ok.output.includes(env.AUTH_SECRET) || ok.output.includes(env.LOCAL_AUTH_TOKEN))
+  if ([env.AUTH_SECRET, env.LOCAL_AUTH_TOKEN, secretKeys, "url-password"].some((s) => ok.output.includes(s)))
     failures.push("단계 4: config check 의 출력에 비밀이 있다");
   const { AUTH_SECRET, ...rest } = env;
   const old = await runChild(process.execPath, ["dist/main.js"], {
@@ -391,6 +431,7 @@ async function stage2() {
 
 try {
   await prepareApp();
+  await prepareDb();
   await stage1();
   rmSync(dataDir, { recursive: true, force: true });
   await stage2();
@@ -400,12 +441,13 @@ try {
   failures.push(e instanceof Error ? e.message : String(e));
 } finally {
   rmSync(work, { recursive: true, force: true });
+  await dropDb();
 }
 // 중단됐으면 판정과 종료 코드는 abort 가 낸다 — 자식이 죽어 생긴 실패를 결과로 보고하지 않게
 if (!interrupted) {
   console.log(
     failures.length === 0
-      ? "bundle smoke: 1) /healthz 200 · /socket.io/socket.io.js 400 · /mcp 401·initialize·tools/call · SIGTERM exit 0·clean 표지  2) DODOK_MIGRATIONS_DIR 없으면 설정 오류로 종료  3) backup.js 떠 있는 DB exit 0 · DB 없음 exit 1  4) config check · 옛 이름이면 exit 1"
+      ? "bundle smoke: 0) 0.1.0 의 표본을 옮긴다  1) /healthz 200 · /socket.io/socket.io.js 400 · /mcp 401·initialize·tools/call · SIGTERM exit 0·clean 표지  2) DODOK_MIGRATIONS_DIR 없으면 설정 오류로 종료  3) 옛 백업 명령은 exit 1  4) config check · 옛 이름이면 exit 1"
       : `bundle smoke: FAILED — ${failures.join(", ")}`,
   );
   process.exit(failures.length === 0 ? 0 : 1);

@@ -239,10 +239,16 @@ describe("loadConfig", () => {
   });
   it("compose 가 넘기는 이름을 서버가 모두 안다", () => {
     const compose = readFileSync(resolve(import.meta.dirname, "../../../compose.yaml"), "utf8");
-    const block = compose.split(/^ {4}environment:\n/m)[1]?.split(/^ {4}\S/m)[0] ?? "";
-    const names = [...block.matchAll(/^ {6}([A-Z0-9_]+):/gm)].map((m) => m[1] as string);
+    // 앱의 셋이 함께 쓰는 값(x-env)
+    const block = compose.split(/^x-env: &env\n/m)[1]?.split(/^\S/m)[0] ?? "";
+    const names = [...block.matchAll(/^ {2}([A-Z0-9_]+):/gm)].map((m) => m[1] as string);
     expect(names.length).toBeGreaterThan(5);
-    for (const name of names) expect(configSchema.shape, name).toHaveProperty(name);
+    const warnings: string[] = [];
+    loadConfig({ ...testEnv, PGPASSWORD: "x", POSTGRES_PASSWORD: "x" }, (m) => void warnings.push(m));
+    expect(warnings).toEqual([]);
+    // libpq 의 이름이라 스키마에 없다
+    for (const name of names.filter((n) => n !== "PGPASSWORD"))
+      expect(configSchema.shape, name).toHaveProperty(name);
   });
   it("설정 문서가 스키마와 같다 — 다르면 pnpm -F @dodok/server config:docs", () => {
     expect(readFileSync(CONFIG_DOCS, "utf8")).toBe(configDocs());
