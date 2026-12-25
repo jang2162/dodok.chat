@@ -10,7 +10,7 @@ export function remainingMs(expiresAt: string, now: number): number {
 }
 
 /**
- * 남은 시간 문구 — 「1분 58초」·「12초」·「만료됨」. 1분이 넘으면 분·초를 함께 보인다(TTL 은 최대 600초라 시는 없다).
+ * 남은 시간 문구 — 큰 단위 둘로 「6일 23시간」·「3시간 5분」·「1분 58초」, 1분이 안 남으면 「12초」, 지났으면 「만료됨」.
  * 만료 시각을 읽을 수 없으면(형식 오류) 만료로 보지 않고 빈 문구를 돌려준다 — 카드가 카운트다운만 감춘다
  */
 export function remainingLabel(expiresAt: string, now: number): string {
@@ -19,6 +19,10 @@ export function remainingLabel(expiresAt: string, now: number): string {
   if (ms <= 0) return EXPIRED_LABEL;
   const total = Math.floor(ms / 1000);
   const minutes = Math.floor(total / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `${days}일 ${hours % 24}시간`;
+  if (hours > 0) return `${hours}시간 ${minutes % 60}분`;
   return minutes > 0 ? `${minutes}분 ${total % 60}초` : `${total}초`;
 }
 
