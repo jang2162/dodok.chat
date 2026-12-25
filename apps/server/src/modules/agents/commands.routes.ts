@@ -70,10 +70,13 @@ export function registerAgentCommandRoutes(fastify: FastifyInstance, ctx: AgentC
     async (request) => {
       const { id } = parseParams(Params, request.params);
       const user = sessionUser(request);
-      const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
-      if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-      const ids = sessionAgentIds(ctx.db, { channelId: conversation.channelId, conversationId: id });
-      return service.list(ctx.db, activeAgents(ctx.db, ids));
+      const list = await ctx.db.section(async () => {
+        const conversation = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+        if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
+        const ids = sessionAgentIds(ctx.db, { channelId: conversation.channelId, conversationId: id });
+        return activeAgents(ctx.db, ids);
+      });
+      return service.list(ctx.db, list);
     },
   );
 
@@ -84,11 +87,14 @@ export function registerAgentCommandRoutes(fastify: FastifyInstance, ctx: AgentC
     async (request) => {
       const { id } = parseParams(Params, request.params);
       const user = sessionUser(request);
-      loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
-      const ids = listMembers(ctx.db, id)
-        .filter((m) => m.memberType === "agent")
-        .map((m) => m.memberId);
-      return service.list(ctx.db, activeAgents(ctx.db, ids));
+      const list = await ctx.db.section(async () => {
+        loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
+        const ids = listMembers(ctx.db, id)
+          .filter((m) => m.memberType === "agent")
+          .map((m) => m.memberId);
+        return activeAgents(ctx.db, ids);
+      });
+      return service.list(ctx.db, list);
     },
   );
 }

@@ -3,6 +3,7 @@
  * 러너만)·디렉터리 둘러보기·프로젝트 더하기·이름 바꾸기·보관·확인·옮기기(두 러너가 다 자기 것이거나 admin 이상). 러너 토큰 발급·다시
  * 발급·폐기는 routes.ts, 러너 에이전트 만들기·고치기는 POST·PATCH /agents(agents/routes.ts). 연결 상태·hello 내용은 메모리에만 있다 — 끊긴 러너는 null·빈 목록으로 보인다(스펙 5장)
  */
+import { released } from "../../db/section";
 import {
   ArchiveRunnerProjectBody,
   compareVersions,
@@ -249,23 +250,25 @@ export async function addRunnerProject(
   body: CreateRunnerProjectBody,
   userId: string,
 ): Promise<RunnerProject> {
-  activeRunnerOf(ctx, tokenId);
-  assertSelectableRoot(ctx, tokenId, body.rootId, "VALIDATION");
-  const check = await checkPlaceOf(ctx, tokenId, body);
-  const rootLabel = rootsOf(ctx, tokenId).find((r) => r.id === body.rootId)?.label;
-  const row = createProject(ctx.db, {
-    workspaceId: ctx.workspaceId,
-    runnerTokenId: tokenId,
-    rootId: body.rootId,
-    relPath: body.relPath,
-    ...(body.label === undefined ? {} : { label: body.label }),
-    ...(rootLabel === undefined ? {} : { rootLabel }),
-    createdBy: userId,
-    isGit: check.isGitTop ?? false,
+  return ctx.db.section(async () => {
+    activeRunnerOf(ctx, tokenId);
+    assertSelectableRoot(ctx, tokenId, body.rootId, "VALIDATION");
+    const check = await checkPlaceOf(ctx, tokenId, body);
+    const rootLabel = rootsOf(ctx, tokenId).find((r) => r.id === body.rootId)?.label;
+    const row = createProject(ctx.db, {
+      workspaceId: ctx.workspaceId,
+      runnerTokenId: tokenId,
+      rootId: body.rootId,
+      relPath: body.relPath,
+      ...(body.label === undefined ? {} : { label: body.label }),
+      ...(rootLabel === undefined ? {} : { rootLabel }),
+      createdBy: userId,
+      isGit: check.isGitTop ?? false,
+    });
+    ctx.logger.info({ runnerId: tokenId, projectId: row.id, rootId: row.rootId }, "runner project added");
+    connectionsChangedOf(ctx)();
+    return apiProjectOf(ctx, row);
   });
-  ctx.logger.info({ runnerId: tokenId, projectId: row.id, rootId: row.rootId }, "runner project added");
-  connectionsChangedOf(ctx)();
-  return apiProjectOf(ctx, row);
 }
 
 export function renameRunnerProject(ctx: RunnerOpsContext, id: string, label: string): RunnerProject {
@@ -286,23 +289,28 @@ export async function addRunnerWorktree(
   body: CreateWorktreeBody,
   userId: string,
 ): Promise<RunnerProject> {
-  activeRunnerOf(ctx, parent.runnerTokenId);
-  const row = await createWorktreeProject(
-    ctx.db,
-    ctx.runners,
-    {
-      workspaceId: ctx.workspaceId,
-      parentId: parent.id,
-      label: body.label,
-      ...(body.branch === undefined ? {} : { branch: body.branch }),
-      ...(body.location === undefined ? {} : { location: body.location }),
-      createdBy: userId,
-    },
-    viaRunnerOf(ctx),
-  );
-  ctx.logger.info({ projectId: row.id, parentId: parent.id, rootId: row.rootId }, "runner worktree created");
-  connectionsChangedOf(ctx)();
-  return apiProjectOf(ctx, row);
+  return ctx.db.section(async () => {
+    activeRunnerOf(ctx, parent.runnerTokenId);
+    const row = await createWorktreeProject(
+      ctx.db,
+      ctx.runners,
+      {
+        workspaceId: ctx.workspaceId,
+        parentId: parent.id,
+        label: body.label,
+        ...(body.branch === undefined ? {} : { branch: body.branch }),
+        ...(body.location === undefined ? {} : { location: body.location }),
+        createdBy: userId,
+      },
+      viaRunnerOf(ctx),
+    );
+    ctx.logger.info(
+      { projectId: row.id, parentId: parent.id, rootId: row.rootId },
+      "runner worktree created",
+    );
+    connectionsChangedOf(ctx)();
+    return apiProjectOf(ctx, row);
+  });
 }
 
 export async function archiveRunnerProjectAndNotify(
@@ -310,20 +318,22 @@ export async function archiveRunnerProjectAndNotify(
   id: string,
   keepFolder: boolean,
 ): Promise<RunnerProject> {
-  try {
-    const archived = await archiveRunnerProject(
-      ctx.db,
-      ctx.runners,
-      { workspaceId: ctx.workspaceId, id, ...(keepFolder ? { keepFolder: true } : {}) },
-      viaRunnerOf(ctx),
-    );
-    connectionsChangedOf(ctx)();
-    return apiProjectOf(ctx, archived);
-  } catch (err) {
-    // 정리 실패 사유가 그 줄에 남았다 — 열린 「연결」 탭이 다시 받게
-    connectionsChangedOf(ctx)();
-    throw err;
-  }
+  return ctx.db.section(async () => {
+    try {
+      const archived = await archiveRunnerProject(
+        ctx.db,
+        ctx.runners,
+        { workspaceId: ctx.workspaceId, id, ...(keepFolder ? { keepFolder: true } : {}) },
+        viaRunnerOf(ctx),
+      );
+      connectionsChangedOf(ctx)();
+      return apiProjectOf(ctx, archived);
+    } catch (err) {
+      // 정리 실패 사유가 그 줄에 남았다 — 열린 「연결」 탭이 다시 받게
+      connectionsChangedOf(ctx)();
+      throw err;
+    }
+  });
 }
 
 /**
@@ -335,27 +345,29 @@ export async function startRunnerUpdate(
   id: string,
   userId: string | null,
 ): Promise<RemoteUpdateProgress> {
-  const row = runnerRowOf(ctx, id);
-  if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
-  const target = await updateTarget(ctx, id);
-  const key = runnerUpdateKey(id);
-  const { view, startedAt } = ctx.remoteUpdates.begin(key, {
-    targetVersion: target.latest,
-    deadlineMs: RUNNER_UPDATE_DEADLINE_MS,
+  return ctx.db.section(async () => {
+    const row = runnerRowOf(ctx, id);
+    if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
+    const target = await updateTarget(ctx, id);
+    const key = runnerUpdateKey(id);
+    const { view, startedAt } = ctx.remoteUpdates.begin(key, {
+      targetVersion: target.latest,
+      deadlineMs: RUNNER_UPDATE_DEADLINE_MS,
+    });
+    ctx.logger.info(
+      { userId, runnerId: id, from: target.from, to: target.latest },
+      "runner remote update requested",
+    );
+    await sendUpdate({
+      updates: ctx.remoteUpdates,
+      key,
+      startedAt,
+      send: () => askRunner(ctx.runners, (api) => api.runnerUpdate(id, target.latest)),
+      onLate: connectionsChangedOf(ctx),
+    });
+    connectionsChangedOf(ctx)();
+    return view;
   });
-  ctx.logger.info(
-    { userId, runnerId: id, from: target.from, to: target.latest },
-    "runner remote update requested",
-  );
-  await sendUpdate({
-    updates: ctx.remoteUpdates,
-    key,
-    startedAt,
-    send: () => askRunner(ctx.runners, (api) => api.runnerUpdate(id, target.latest)),
-    onLate: connectionsChangedOf(ctx),
-  });
-  connectionsChangedOf(ctx)();
-  return view;
 }
 
 /** 올릴 판 — 붙어 있고 지원하고 켜져 있고 latest 가 지금보다 높을 때만(아니면 그 사유의 오류) */
@@ -373,7 +385,7 @@ export async function updateTarget(
     );
   if (support === "off")
     throw apiError("CONFLICT", "이 머신에서 원격 업데이트를 껐습니다", { reason: "disabled" });
-  const latest = await ctx.latest.get();
+  const latest = await released(() => ctx.latest.get());
   if (latest === null)
     throw apiError("ADAPTER_UNAVAILABLE", "최신 판을 알 수 없습니다 — npm 레지스트리에 닿지 않습니다");
   if (!(compareVersions(latest, hello.runnerVersion) > 0))
@@ -457,7 +469,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   fastify.get(
     "/api/v1/runners",
     { preHandler: session },
-    async (request): Promise<{ runners: RunnerSummary[] }> => {
+    inSection(ctx.db, async (request): Promise<{ runners: RunnerSummary[] }> => {
       const user = sessionUser(request);
       const projectCounts = activeProjectCounts(ctx.db, ctx.workspaceId);
       // 레지스트리를 기다리지 않는다(리뷰 L2) — 쥔 값이 없거나 낡았으면 뒤에서 묻고, 값이 바뀌면 연결 변경으로 웹이 다시 받는다. 한 번도
@@ -473,7 +485,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
           .filter((token) => canReadConnection(user, token.ownerUserId))
           .map((token) => runnerSummaryOf(ctx, token, projectCounts.get(token.id) ?? 0, latestVersion)),
       };
-    },
+    }),
   );
 
   /**
@@ -484,12 +496,12 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   fastify.post(
     "/api/v1/runners/:id/update",
     { preHandler: session },
-    async (request, reply): Promise<RemoteUpdateStarted> => {
+    inSection(ctx.db, async (request, reply): Promise<RemoteUpdateStarted> => {
       const { id } = parseParams(RunnerParams, request.params);
       manageRunner(request, id);
       const view = await startRunnerUpdate(ctx, id, sessionUser(request).id);
       return reply.status(202).send({ update: view });
-    },
+    }),
   );
 
   /**
@@ -499,44 +511,52 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * (RUNNER_RESTART_RECONNECT_TIMEOUT_MS) 더 기다린다 — 다른 bootId 면 새 프로세스라 200 ok, 같은 bootId 면 다시 띄우기(서비스 다시
    * 시작)가 실패해 지금 프로세스가 다시 붙은 것이라 409 failed, 상한 안에 안 붙으면 504. 운영 사건은 남기지 않는다
    */
-  fastify.post("/api/v1/runners/:id/restart", { preHandler: session }, async (request) => {
-    const { id } = parseParams(RunnerParams, request.params);
-    const row = manageRunner(request, id);
-    if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
-    liveRunner(ctx.runners, id);
-    if (runnerRestartSupport((c) => ctx.runners?.hasCapability(id, c) ?? false) === "unsupported")
-      throw apiError("CONFLICT", "이 러너 판은 원격 다시 시작을 지원하지 않습니다 — 러너를 업데이트하세요", {
-        reason: "unsupported",
+  fastify.post(
+    "/api/v1/runners/:id/restart",
+    { preHandler: session },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(RunnerParams, request.params);
+      const row = manageRunner(request, id);
+      if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
+      liveRunner(ctx.runners, id);
+      if (runnerRestartSupport((c) => ctx.runners?.hasCapability(id, c) ?? false) === "unsupported")
+        throw apiError(
+          "CONFLICT",
+          "이 러너 판은 원격 다시 시작을 지원하지 않습니다 — 러너를 업데이트하세요",
+          {
+            reason: "unsupported",
+          },
+        );
+      ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "runner remote restart requested");
+      const runners = ctx.runners;
+      if (!runners) throw apiError("ADAPTER_UNAVAILABLE", "runner adapter not configured");
+      const before = runners.runnerBootId(id);
+      // 504 는 두 갈래다 — ack 시간 초과와 다시 붙기 대기 시간 초과. 화면이 글을 그대로 보이므로 둘 다 한국어로 싣는다(어댑터 공용
+      // 문구는 영어 그대로 둔다)
+      const result = await askRunner(runners, (api) => api.runnerRestart(id)).catch((err: unknown) => {
+        if (err instanceof HttpError && err.body.code === "TIMEOUT")
+          throw apiError("TIMEOUT", "러너가 다시 시작 요청에 답하지 않았습니다");
+        throw err;
       });
-    ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "runner remote restart requested");
-    const runners = ctx.runners;
-    if (!runners) throw apiError("ADAPTER_UNAVAILABLE", "runner adapter not configured");
-    const before = runners.runnerBootId(id);
-    // 504 는 두 갈래다 — ack 시간 초과와 다시 붙기 대기 시간 초과. 화면이 글을 그대로 보이므로 둘 다 한국어로 싣는다(어댑터 공용
-    // 문구는 영어 그대로 둔다)
-    const result = await askRunner(runners, (api) => api.runnerRestart(id)).catch((err: unknown) => {
-      if (err instanceof HttpError && err.body.code === "TIMEOUT")
-        throw apiError("TIMEOUT", "러너가 다시 시작 요청에 답하지 않았습니다");
-      throw err;
-    });
-    if (!result.ok)
-      throw apiError("CONFLICT", result.message ?? `다시 시작하지 않았습니다(${result.reason})`, {
-        reason: result.reason,
-      });
-    // ok 는 러너가 다시 띄우기 전에 보낸다 — 그 뒤의 실패는 ack 로 오지 않으므로 다시 붙은 프로세스로 가른다. bootId 를 싣지 않는 러너는
-    // 가를 수 없어 다시 붙으면 성공으로 본다(능력 remoteRestart 를 내는 러너는 늘 싣는다)
-    const next = await runners.nextHello(id, RUNNER_RESTART_RECONNECT_TIMEOUT_MS);
-    if (!next) throw apiError("TIMEOUT", "다시 시작을 요청했지만 아직 다시 붙지 않았습니다");
-    if (before !== null && next.bootId === before) {
-      ctx.logger.warn({ runnerId: id }, "runner remote restart failed — the same process reconnected");
-      throw apiError(
-        "CONFLICT",
-        "다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다. 그 머신의 러너 로그를 보세요",
-        { reason: "failed" },
-      );
-    }
-    return { ok: true as const };
-  });
+      if (!result.ok)
+        throw apiError("CONFLICT", result.message ?? `다시 시작하지 않았습니다(${result.reason})`, {
+          reason: result.reason,
+        });
+      // ok 는 러너가 다시 띄우기 전에 보낸다 — 그 뒤의 실패는 ack 로 오지 않으므로 다시 붙은 프로세스로 가른다. bootId 를 싣지 않는 러너는
+      // 가를 수 없어 다시 붙으면 성공으로 본다(능력 remoteRestart 를 내는 러너는 늘 싣는다)
+      const next = await released(() => runners.nextHello(id, RUNNER_RESTART_RECONNECT_TIMEOUT_MS));
+      if (!next) throw apiError("TIMEOUT", "다시 시작을 요청했지만 아직 다시 붙지 않았습니다");
+      if (before !== null && next.bootId === before) {
+        ctx.logger.warn({ runnerId: id }, "runner remote restart failed — the same process reconnected");
+        throw apiError(
+          "CONFLICT",
+          "다시 시작하지 못했습니다 — 지금 러너로 다시 붙었습니다. 그 머신의 러너 로그를 보세요",
+          { reason: "failed" },
+        );
+      }
+      return { ok: true as const };
+    }),
+  );
 
   /** 「업데이트 대기」 취소(러너 봇 2부 스펙 T16) — 그 러너의 주인·admin 이상. 대기가 없으면 404 */
   fastify.delete(
@@ -558,7 +578,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   fastify.get(
     "/api/v1/runners/:id/fs",
     { preHandler: [session, browseGuard, browseLimit] },
-    async (request): Promise<RunnerFsListing> => {
+    inSection(ctx.db, async (request): Promise<RunnerFsListing> => {
       const { id } = parseParams(RunnerParams, request.params);
       const { rootId, relPath } = parseQuery(RunnerFsQuery, request.query);
       ctx.logger.info({ userId: sessionUser(request).id, runnerId: id, rootId }, "runner fs browse");
@@ -567,7 +587,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       if (result.ok) return { entries: result.entries, truncated: result.truncated };
       if (result.code === "FORBIDDEN") throw apiError("FORBIDDEN", "this runner does not allow browsing");
       throw apiError("NOT_FOUND", "directory not found");
-    },
+    }),
   );
 
   fastify.get(
@@ -587,13 +607,17 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   );
 
   /** 프로젝트 더하기 — 러너에 project.check 를 먼저 묻는다(붙어 있지 않으면 503) */
-  fastify.post("/api/v1/runners/:id/projects", { preHandler: session }, async (request, reply) => {
-    const { id } = parseParams(RunnerParams, request.params);
-    manageRunner(request, id);
-    const body = parseBody(CreateRunnerProjectBody, request.body);
-    const project = await addRunnerProject(ctx, id, body, sessionUser(request).id);
-    return reply.code(201).send({ project });
-  });
+  fastify.post(
+    "/api/v1/runners/:id/projects",
+    { preHandler: session },
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(RunnerParams, request.params);
+      manageRunner(request, id);
+      const body = parseBody(CreateRunnerProjectBody, request.body);
+      const project = await addRunnerProject(ctx, id, body, sessionUser(request).id);
+      return reply.code(201).send({ project });
+    }),
+  );
 
   fastify.patch(
     "/api/v1/runner-projects/:id",
@@ -610,24 +634,32 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * 워크트리 만들기(워크트리 스펙 5.4) — 부모(git 저장소 프로젝트)를 다룰 수 있는 사람(W10), 폐기하지 않은 러너. 러너에
    * worktree.create 를 묻고 성공해야 행을 만든다. 실패면 400(details.reason 은 러너 사유), 끊김·같은 자리면 409
    */
-  fastify.post("/api/v1/runner-projects/:id/worktrees", { preHandler: session }, async (request, reply) => {
-    const { id } = parseParams(ProjectParams, request.params);
-    const parent = manageProject(request, id);
-    const body = parseBody(CreateWorktreeBody, request.body);
-    const project = await addRunnerWorktree(ctx, parent, body, sessionUser(request).id);
-    return reply.code(201).send({ project });
-  });
+  fastify.post(
+    "/api/v1/runner-projects/:id/worktrees",
+    { preHandler: session },
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(ProjectParams, request.params);
+      const parent = manageProject(request, id);
+      const body = parseBody(CreateWorktreeBody, request.body);
+      const project = await addRunnerWorktree(ctx, parent, body, sessionUser(request).id);
+      return reply.code(201).send({ project });
+    }),
+  );
 
   /**
    * 보관 — 일반 프로젝트는 목록 정리일 뿐 이미 있는 에이전트는 남고 런도 돈다(스펙 8장). 워크트리는 러너가 폴더를 지워야 보관한다(W7),
    * 본문 { keepFolder: true } 면 묻지 않고 행만(W12). 정리 실패는 409 details.reason, 그 줄의 cleanupIssue 로 남는다
    */
-  fastify.post("/api/v1/runner-projects/:id/archive", { preHandler: session }, async (request) => {
-    const { id } = parseParams(ProjectParams, request.params);
-    manageProject(request, id);
-    const body = parseBody(ArchiveRunnerProjectBody, request.body ?? {});
-    return { project: await archiveRunnerProjectAndNotify(ctx, id, body.keepFolder === true) };
-  });
+  fastify.post(
+    "/api/v1/runner-projects/:id/archive",
+    { preHandler: session },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ProjectParams, request.params);
+      manageProject(request, id);
+      const body = parseBody(ArchiveRunnerProjectBody, request.body ?? {});
+      return { project: await archiveRunnerProjectAndNotify(ctx, id, body.keepFolder === true) };
+    }),
+  );
 
   /** 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 그 러너의 주인·admin 이상(보관과 같다). 보관한 프로젝트만(살아 있으면 409) */
   fastify.post(
@@ -659,7 +691,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   fastify.post(
     "/api/v1/runner-projects/:id/check",
     { preHandler: session },
-    async (request): Promise<RunnerProjectCheck> => {
+    inSection(ctx.db, async (request): Promise<RunnerProjectCheck> => {
       const { id } = parseParams(ProjectParams, request.params);
       const project = manageProject(request, id);
       const check = await askRunner(ctx.runners, (api) =>
@@ -674,7 +706,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
         }
       }
       return check;
-    },
+    }),
   );
 
   /**
@@ -683,62 +715,66 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
    * project.check 를 지날 때만. 천장 밖이면 400 VALIDATION details { field: "runnerId", agentIds, item(첫 에이전트의 항목) } — 아무것도
    * 옮기지 않는다
    */
-  fastify.post("/api/v1/runner-projects/:id/move", { preHandler: session }, async (request) => {
-    const { id } = parseParams(ProjectParams, request.params);
-    const { runnerId } = parseBody(MoveRunnerProjectBody, request.body);
-    const project = projectOr404(id);
-    const from = runnerRow(project.runnerTokenId);
-    const to = runnerRow(runnerId);
-    const userId = sessionUser(request).id;
-    // 남의 러너로 밀어 넣으면 남의 컴퓨터가 일을 떠맡는다 — 두 러너가 다 자기 것이거나 admin 이상(스펙 5.2)
-    authorizeProjectMove(
-      sessionUser(request).role,
-      isOwner(from.ownerUserId, userId) && isOwner(to.ownerUserId, userId),
-    );
-    assertMovable(ctx.db, project);
-    if (project.runnerTokenId === runnerId) return { project: apiProject(project) };
-    activeRunner(runnerId);
-    const target = liveRunner(ctx.runners, runnerId);
-    const misses = activeProjectAgents(ctx.db, id).flatMap((agent) => {
-      const item =
-        agent.program === null
-          ? null
-          : ceilingMiss(
-              target,
-              agent.program,
-              {
-                ...(agent.permissionMode === null ? {} : { permissionMode: agent.permissionMode }),
-                ...(agent.allowOutsideWorkdir ? { allowOutsideWorkdir: true } : {}),
-              },
-              { requireAvailable: true },
-            );
-      return item ? [{ agentId: agent.id, item }] : [];
-    });
-    const first = misses[0];
-    if (first)
-      throw apiError(
-        "VALIDATION",
-        `옮길 러너의 설정이 이 프로젝트의 에이전트를 허용하지 않습니다(${first.item})`,
-        {
-          field: "runnerId",
-          agentIds: misses.map((m) => m.agentId),
-          item: first.item,
-        },
+  fastify.post(
+    "/api/v1/runner-projects/:id/move",
+    { preHandler: session },
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ProjectParams, request.params);
+      const { runnerId } = parseBody(MoveRunnerProjectBody, request.body);
+      const project = projectOr404(id);
+      const from = runnerRow(project.runnerTokenId);
+      const to = runnerRow(runnerId);
+      const userId = sessionUser(request).id;
+      // 남의 러너로 밀어 넣으면 남의 컴퓨터가 일을 떠맡는다 — 두 러너가 다 자기 것이거나 admin 이상(스펙 5.2)
+      authorizeProjectMove(
+        sessionUser(request).role,
+        isOwner(from.ownerUserId, userId) && isOwner(to.ownerUserId, userId),
       );
-    assertSelectableRoot(ctx, runnerId, project.rootId, "VALIDATION");
-    await checkPlace(runnerId, project);
-    const { project: moved, agentIds } = moveProject(ctx.db, {
-      workspaceId: ctx.workspaceId,
-      id,
-      runnerTokenId: runnerId,
-    });
-    ctx.logger.info(
-      { projectId: id, from: project.runnerTokenId, to: runnerId, agents: agentIds.length },
-      "runner project moved",
-    );
-    // 에이전트 응답의 runner(묶인 러너 라벨)가 바뀌었다
-    if (agentIds.length > 0) ctx.bus.emit("agents.changed", {});
-    connectionsChanged();
-    return { project: apiProject(moved) };
-  });
+      assertMovable(ctx.db, project);
+      if (project.runnerTokenId === runnerId) return { project: apiProject(project) };
+      activeRunner(runnerId);
+      const target = liveRunner(ctx.runners, runnerId);
+      const misses = activeProjectAgents(ctx.db, id).flatMap((agent) => {
+        const item =
+          agent.program === null
+            ? null
+            : ceilingMiss(
+                target,
+                agent.program,
+                {
+                  ...(agent.permissionMode === null ? {} : { permissionMode: agent.permissionMode }),
+                  ...(agent.allowOutsideWorkdir ? { allowOutsideWorkdir: true } : {}),
+                },
+                { requireAvailable: true },
+              );
+        return item ? [{ agentId: agent.id, item }] : [];
+      });
+      const first = misses[0];
+      if (first)
+        throw apiError(
+          "VALIDATION",
+          `옮길 러너의 설정이 이 프로젝트의 에이전트를 허용하지 않습니다(${first.item})`,
+          {
+            field: "runnerId",
+            agentIds: misses.map((m) => m.agentId),
+            item: first.item,
+          },
+        );
+      assertSelectableRoot(ctx, runnerId, project.rootId, "VALIDATION");
+      await checkPlace(runnerId, project);
+      const { project: moved, agentIds } = moveProject(ctx.db, {
+        workspaceId: ctx.workspaceId,
+        id,
+        runnerTokenId: runnerId,
+      });
+      ctx.logger.info(
+        { projectId: id, from: project.runnerTokenId, to: runnerId, agents: agentIds.length },
+        "runner project moved",
+      );
+      // 에이전트 응답의 runner(묶인 러너 라벨)가 바뀌었다
+      if (agentIds.length > 0) ctx.bus.emit("agents.changed", {});
+      connectionsChanged();
+      return { project: apiProject(moved) };
+    }),
+  );
 }

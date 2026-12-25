@@ -97,14 +97,18 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
     ["deactivate", deactivateMember],
     ["reactivate", reactivateMember],
   ] as const) {
-    fastify.post(`/api/v1/members/:userId/${path}`, admin, async (request) => {
-      const { userId } = parseParams(MemberParams, request.params);
-      const actor = sessionUser(request);
-      await change({ ...ctx, workspaceId: actor.workspaceId }, actor.id, userId);
-      broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
-      const member = listMembers(ctx.db, actor.workspaceId).find((m) => m.id === userId);
-      if (!member) throw apiError("NOT_FOUND", "member not found");
-      return { member };
-    });
+    fastify.post(
+      `/api/v1/members/:userId/${path}`,
+      admin,
+      inSection(ctx.db, async (request) => {
+        const { userId } = parseParams(MemberParams, request.params);
+        const actor = sessionUser(request);
+        await change({ ...ctx, workspaceId: actor.workspaceId }, actor.id, userId);
+        broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
+        const member = listMembers(ctx.db, actor.workspaceId).find((m) => m.id === userId);
+        if (!member) throw apiError("NOT_FOUND", "member not found");
+        return { member };
+      }),
+    );
   }
 }

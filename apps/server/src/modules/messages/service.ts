@@ -848,76 +848,81 @@ export async function deleteMessage(
   deps: DeleteMessageDeps,
   input: DeleteMessageInput,
 ): Promise<Message> {
-  const result = db.transaction((tx) => {
-    const { message, channel } = readableForChange(tx, input.messageId, input.userId);
-    assertChangeable(message);
-    if (message.authorType !== "user" && message.authorType !== "agent")
-      throw apiError("VALIDATION", "사람·에이전트가 쓴 글만 지울 수 있다");
-    // 위임 글(서브세션 앵커 포함)은 위임 상태가 걸린 글이다 — 위임 id 가 그 글의 id 다(delegations/summary.ts)
-    if (tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)).get())
-      throw apiError("VALIDATION", "위임 글은 지울 수 없다");
-    // 서브세션을 연 글(앵커)도 상태 글이다 — 위임 행이 없어도(위임 기록은 실패를 삼킨다) 서브세션이 그 글을 가리키면 막는다
-    if (
-      tx
-        .select({ id: conversations.id })
-        .from(conversations)
-        .where(eq(conversations.originMessageId, message.id))
-        .get()
-    )
-      throw apiError("VALIDATION", "서브세션을 연 글은 지울 수 없다");
-    if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 지운 글이다");
-    if (!canDeleteMessage(tx, message, channel, input.userId))
-      throw apiError("FORBIDDEN", "이 글을 지울 수 없다");
-    assertMessageWritable(tx, message);
-    const now = new Date();
-    tx.delete(attachments).where(eq(attachments.messageId, message.id)).run();
-    tx.delete(messageReactions).where(eq(messageReactions.messageId, message.id)).run();
-    const row = tx
-      .update(messages)
-      .set({
-        bodyMd: "",
-        mentions: { users: [], agents: [] },
-        attachments: [],
-        deletedAt: now,
-        deletedBy: input.userId,
-      })
-      .where(and(eq(messages.id, message.id), isNull(messages.deletedAt)))
-      .returning()
-      .get();
-    if (!row) throw apiError("CONFLICT", "이미 지운 글이다");
-    const deleted = rowToMessage(row);
-    const queued = tx
-      .select({ id: runs.id })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.status, "queued"),
-          or(
-            eq(runs.triggerMessageId, message.id),
-            and(isNull(runs.triggerMessageId), eq(runs.rootMessageId, message.id)),
-          ),
-        ),
+  return db.section(async () => {
+    const result = db.transaction((tx) => {
+      const { message, channel } = readableForChange(tx, input.messageId, input.userId);
+      assertChangeable(message);
+      if (message.authorType !== "user" && message.authorType !== "agent")
+        throw apiError("VALIDATION", "사람·에이전트가 쓴 글만 지울 수 있다");
+      // 위임 글(서브세션 앵커 포함)은 위임 상태가 걸린 글이다 — 위임 id 가 그 글의 id 다(delegations/summary.ts)
+      if (tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)).get())
+        throw apiError("VALIDATION", "위임 글은 지울 수 없다");
+      // 서브세션을 연 글(앵커)도 상태 글이다 — 위임 행이 없어도(위임 기록은 실패를 삼킨다) 서브세션이 그 글을 가리키면 막는다
+      if (
+        tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.originMessageId, message.id))
+          .get()
       )
-      .all()
-      .map((r) => r.id);
-    return {
-      deleted,
-      root: updatedRoot(tx, deleted),
-      queued,
-      conversation: deps.resetAutoTitle(tx, message),
-    };
-  });
-  bus.emit("message.updated", { message: result.deleted });
-  if (result.root) bus.emit("message.updated", { message: result.root });
-  if (result.conversation) bus.emit("conversation.updated", { conversation: result.conversation });
-  for (const runId of result.queued) {
-    try {
-      await deps.abortRun(runId);
-    } catch (err) {
-      deps.logger.error({ err, runId, messageId: input.messageId }, "aborting run of deleted message failed");
+        throw apiError("VALIDATION", "서브세션을 연 글은 지울 수 없다");
+      if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 지운 글이다");
+      if (!canDeleteMessage(tx, message, channel, input.userId))
+        throw apiError("FORBIDDEN", "이 글을 지울 수 없다");
+      assertMessageWritable(tx, message);
+      const now = new Date();
+      tx.delete(attachments).where(eq(attachments.messageId, message.id)).run();
+      tx.delete(messageReactions).where(eq(messageReactions.messageId, message.id)).run();
+      const row = tx
+        .update(messages)
+        .set({
+          bodyMd: "",
+          mentions: { users: [], agents: [] },
+          attachments: [],
+          deletedAt: now,
+          deletedBy: input.userId,
+        })
+        .where(and(eq(messages.id, message.id), isNull(messages.deletedAt)))
+        .returning()
+        .get();
+      if (!row) throw apiError("CONFLICT", "이미 지운 글이다");
+      const deleted = rowToMessage(row);
+      const queued = tx
+        .select({ id: runs.id })
+        .from(runs)
+        .where(
+          and(
+            eq(runs.status, "queued"),
+            or(
+              eq(runs.triggerMessageId, message.id),
+              and(isNull(runs.triggerMessageId), eq(runs.rootMessageId, message.id)),
+            ),
+          ),
+        )
+        .all()
+        .map((r) => r.id);
+      return {
+        deleted,
+        root: updatedRoot(tx, deleted),
+        queued,
+        conversation: deps.resetAutoTitle(tx, message),
+      };
+    });
+    bus.emit("message.updated", { message: result.deleted });
+    if (result.root) bus.emit("message.updated", { message: result.root });
+    if (result.conversation) bus.emit("conversation.updated", { conversation: result.conversation });
+    for (const runId of result.queued) {
+      try {
+        await deps.abortRun(runId);
+      } catch (err) {
+        deps.logger.error(
+          { err, runId, messageId: input.messageId },
+          "aborting run of deleted message failed",
+        );
+      }
     }
-  }
-  return hydrateForClient(db, [result.deleted])[0] ?? result.deleted;
+    return hydrateForClient(db, [result.deleted])[0] ?? result.deleted;
+  });
 }
 
 /**

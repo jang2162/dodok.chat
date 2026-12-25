@@ -94,7 +94,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
   fastify.delete(
     "/api/v1/conversations/:id/agents/:agentId",
     { preHandler: requireSession(ctx) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id, agentId } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
       const session = loadInvitable(ctx, id, user);
@@ -118,7 +118,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
         verb: "이 세션에서 내보냈습니다",
       });
       return { invited: emitInvited(ctx, session) };
-    },
+    }),
   );
 }
 

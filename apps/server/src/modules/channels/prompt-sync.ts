@@ -11,7 +11,7 @@
 import { eq } from "drizzle-orm";
 import type { AdapterRegistry } from "../../adapters/registry";
 import { type GatewaySetupEntry, hasGateways } from "../../adapters/types";
-import type { DbOrTx } from "../../db/client";
+import type { Db, DbOrTx } from "../../db/client";
 import { agents, gateways } from "../../db/schema.sqlite";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
@@ -24,7 +24,7 @@ import {
 } from "./service";
 
 export type PromptSyncContext = {
-  db: DbOrTx;
+  db: Db;
   bus: ServerBus;
   logger: Logger;
   registry: Pick<AdapterRegistry, "forProvider">;
@@ -48,13 +48,17 @@ function promptFor(db: DbOrTx, channel: ChannelRecord, gatewayId: string): strin
 function send(ctx: PromptSyncContext, channel: ChannelRecord, gatewayId: string): void {
   const openclaw = ctx.registry.forProvider("openclaw");
   if (!openclaw) return;
-  void openclaw
-    .syncChannelConfig(channel.id, { systemPrompt: promptFor(ctx.db, channel, gatewayId) }, gatewayId)
-    .catch((err: unknown) => {
-      ctx.logger.warn({ err, channelId: channel.id, gatewayId }, "syncChannelConfig failed");
-      const reason = err instanceof Error ? err.message : String(err);
-      for (const notice of failureNotices(ctx.db, channel, reason)) ctx.bus.emit("system.notice", notice);
-    });
+  const config = { systemPrompt: promptFor(ctx.db, channel, gatewayId) };
+  void ctx.db
+    .detached(() => openclaw.syncChannelConfig(channel.id, config, gatewayId))
+    .catch((err: unknown) =>
+      ctx.db.section(async () => {
+        ctx.logger.warn({ err, channelId: channel.id, gatewayId }, "syncChannelConfig failed");
+        const reason = err instanceof Error ? err.message : String(err);
+        for (const notice of failureNotices(ctx.db, channel, reason)) ctx.bus.emit("system.notice", notice);
+      }),
+    )
+    .catch((err: unknown) => ctx.logger.error({ err, channelId: channel.id }, "prompt sync notice failed"));
 }
 
 /**

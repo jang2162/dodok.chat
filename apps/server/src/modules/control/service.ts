@@ -1,3 +1,4 @@
+import { released } from "../../db/section";
 import {
   type Approval,
   type ControlAccess,
@@ -181,51 +182,56 @@ export function createControlService(deps: ControlDeps): ControlService {
   }
 
   async function run(p: Principal, toolName: string, args: unknown): Promise<unknown> {
-    const found = toolFor(p, toolName);
-    // 채널 안 에이전트 런 전용 도구(access agent — 서브세션)는 그 밖의 주체에게 모르는 도구와 같다 — 입력 파싱·레이트보다 먼저 거절해
-    // 바깥 클라이언트에 VALIDATION 으로 도구의 존재가 드러나지 않고, 그 호출이 버킷을 쓰지 않게
-    if (found?.tool.access === "agent" && (p.via !== "agent" || p.runId === undefined))
-      throw apiError("NOT_FOUND", `unknown tool: ${toolName}`);
-    if (limited(allCalls, p)) throw apiError("RATE_LIMITED", "제어 도구 호출이 너무 많습니다");
-    if (!found) throw apiError("NOT_FOUND", `unknown tool: ${toolName}`);
-    const { tool, handler } = found;
-    // agent 접근은 쓰기 버킷·쓰기 역할(시킨 사람 필수)을 지나지만 확인 카드와 변경 기록(운영 사건·시스템 줄)은 없다 — 자기 대화 안의
-    // 일이고 언제든 닫을 수 있다(서브세션 스펙). 카드·기록은 write 만
-    const write = tool.access !== "read";
-    const confirmed = tool.access === "write";
-    if (write && limited(writeCalls, p)) throw apiError("RATE_LIMITED", "제어 도구 쓰기가 너무 많습니다");
-    const input = parsePayload(tool.input, args);
-    const raw = args as Record<string, unknown>;
-    // 접근 판정(남의 DM 은 NOT_FOUND)이 역할 판정보다 먼저다 — auth/channel-access.ts
-    handler.access?.(ctx, input, p);
-    authorize(handler, p, roleFor(p, write), raw);
-    handler.check?.(ctx, input);
-    if (confirmed && p.via === "agent") {
-      await confirm(p, tool.name, handler, input);
-      // 허용 때 다시 — 기다리는 사이 강등·비활성화·보관이 있었을 수 있다(결정 7). 「이 러너 설정 제어」를 웹에서 껐을 수도 있다(T7)
-      if (findRunnerControlTool(tool.name) && !hasRunnerControl(ctx, p))
-        throw apiError("FORBIDDEN", "이 봇의 「이 러너 설정 제어」가 꺼졌습니다");
+    return db.section(async () => {
+      const found = toolFor(p, toolName);
+      // 채널 안 에이전트 런 전용 도구(access agent — 서브세션)는 그 밖의 주체에게 모르는 도구와 같다 — 입력 파싱·레이트보다 먼저 거절해
+      // 바깥 클라이언트에 VALIDATION 으로 도구의 존재가 드러나지 않고, 그 호출이 버킷을 쓰지 않게
+      if (found?.tool.access === "agent" && (p.via !== "agent" || p.runId === undefined))
+        throw apiError("NOT_FOUND", `unknown tool: ${toolName}`);
+      if (limited(allCalls, p)) throw apiError("RATE_LIMITED", "제어 도구 호출이 너무 많습니다");
+      if (!found) throw apiError("NOT_FOUND", `unknown tool: ${toolName}`);
+      const { tool, handler } = found;
+      // agent 접근은 쓰기 버킷·쓰기 역할(시킨 사람 필수)을 지나지만 확인 카드와 변경 기록(운영 사건·시스템 줄)은 없다 — 자기 대화 안의
+      // 일이고 언제든 닫을 수 있다(서브세션 스펙). 카드·기록은 write 만
+      const write = tool.access !== "read";
+      const confirmed = tool.access === "write";
+      if (write && limited(writeCalls, p)) throw apiError("RATE_LIMITED", "제어 도구 쓰기가 너무 많습니다");
+      const input = parsePayload(tool.input, args);
+      const raw = args as Record<string, unknown>;
+      // 접근 판정(남의 DM 은 NOT_FOUND)이 역할 판정보다 먼저다 — auth/channel-access.ts
+      handler.access?.(ctx, input, p);
       authorize(handler, p, roleFor(p, write), raw);
       handler.check?.(ctx, input);
-    }
-    const data = await handler.run(ctx, input, p);
-    if (confirmed) recordChange(p, tool.name, handler, input, data);
-    return data;
+      if (confirmed && p.via === "agent") {
+        await confirm(p, tool.name, handler, input);
+        // 허용 때 다시 — 기다리는 사이 강등·비활성화·보관이 있었을 수 있다(결정 7). 「이 러너 설정 제어」를 웹에서 껐을 수도 있다(T7)
+        if (findRunnerControlTool(tool.name) && !hasRunnerControl(ctx, p))
+          throw apiError("FORBIDDEN", "이 봇의 「이 러너 설정 제어」가 꺼졌습니다");
+        authorize(handler, p, roleFor(p, write), raw);
+        handler.check?.(ctx, input);
+      }
+      const data = await handler.run(ctx, input, p);
+      if (confirmed) recordChange(p, tool.name, handler, input, data);
+      return data;
+    });
   }
 
   async function confirm(p: Principal, toolName: string, handler: AnyHandler, input: unknown) {
     if (p.userId === null || p.runId === undefined || p.agentId === undefined)
       throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
+    const { userId: requestedBy, runId, agentId } = p;
     const wording = handler.wording?.(ctx, input);
-    const settled = await confirmations.request({
-      runId: p.runId,
-      requestedBy: p.userId,
-      agentId: p.agentId,
-      bridge: p.bridge === true,
-      toolName,
-      want: wording?.want ?? `${toolName} 을 부르려 합니다`,
-      summary: handler.summary?.(ctx, input),
-    });
+    const settled = await released(() =>
+      confirmations.request({
+        runId,
+        requestedBy,
+        agentId,
+        bridge: p.bridge === true,
+        toolName,
+        want: wording?.want ?? `${toolName} 을 부르려 합니다`,
+        summary: handler.summary?.(ctx, input),
+      }),
+    );
     switch (settled.status) {
       case "allowed":
         return;

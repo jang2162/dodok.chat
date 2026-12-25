@@ -146,58 +146,63 @@ export async function deactivateMember(
   actorId: string,
   userId: string,
 ): Promise<void> {
-  const { db, workspaceId } = deps;
-  const now = new Date();
-  const changed = await db.tx(async (tx) => {
-    const target = membershipOf(tx, workspaceId, userId);
-    assertCanManage(roleOf(tx, workspaceId, actorId), target?.role);
-    if (!target || target.deactivatedAt !== null) return false;
-    await tx
-      .update(memberships)
-      .set({ deactivatedAt: now })
-      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
-      .run();
-    await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).run();
-    await tx.delete(pushDevices).where(eq(pushDevices.userId, userId)).run();
-    // 개인 토큰은 다시 활성화해도 되살리지 않는다 — 비활성 중에 새어 나간 토큰이 되살아나지 않게(새로 발급한다)
-    await revokeAllPersonalTokens(tx, userId, now);
-    await tx
-      .update(invites)
-      .set({ revokedAt: now })
-      .where(
-        and(
-          or(and(eq(invites.kind, "reset"), eq(invites.targetUserId, userId)), eq(invites.createdBy, userId)),
-          isNull(invites.usedBy),
-          isNull(invites.revokedAt),
-        ),
-      )
-      .run();
-    return true;
-  });
-  // 쓰기와 같은 동기 구간에서 끊는다 — 핸드셰이크를 지나던 소켓은 connection 에서 membership 을 다시 본다(socket.ts)
-  deps.disconnectUser(userId);
-  try {
-    await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
-  } catch (err) {
-    deps.ops.record({
-      kind: "member_deactivate_failed",
-      key: `member:${userId}`,
-      severity: "error",
-      detail: { userId },
+  return deps.db.section(async () => {
+    const { db, workspaceId } = deps;
+    const now = new Date();
+    const changed = await db.tx(async (tx) => {
+      const target = membershipOf(tx, workspaceId, userId);
+      assertCanManage(roleOf(tx, workspaceId, actorId), target?.role);
+      if (!target || target.deactivatedAt !== null) return false;
+      await tx
+        .update(memberships)
+        .set({ deactivatedAt: now })
+        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+        .run();
+      await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).run();
+      await tx.delete(pushDevices).where(eq(pushDevices.userId, userId)).run();
+      // 개인 토큰은 다시 활성화해도 되살리지 않는다 — 비활성 중에 새어 나간 토큰이 되살아나지 않게(새로 발급한다)
+      await revokeAllPersonalTokens(tx, userId, now);
+      await tx
+        .update(invites)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            or(
+              and(eq(invites.kind, "reset"), eq(invites.targetUserId, userId)),
+              eq(invites.createdBy, userId),
+            ),
+            isNull(invites.usedBy),
+            isNull(invites.revokedAt),
+          ),
+        )
+        .run();
+      return true;
     });
-    const cause = (err as { cause?: { code?: unknown } } | undefined)?.cause;
-    // 오류 객체를 통째로 싣지 않는다 — 드라이버 문구에 무엇이 실리는지 보증할 수 없다(accept.ts internal 과 같은 까닭)
-    deps.logger.error(
-      {
-        userId,
-        errName: err instanceof Error ? err.name : typeof err,
-        code: (err as { code?: unknown } | undefined)?.code ?? cause?.code,
-      },
-      "member deactivate failed",
-    );
-    throw apiError("INTERNAL", "요청을 마치지 못했다");
-  }
-  if (changed) emitMemberChannels(deps, userId);
+    // 쓰기와 같은 동기 구간에서 끊는다 — 핸드셰이크를 지나던 소켓은 connection 에서 membership 을 다시 본다(socket.ts)
+    deps.disconnectUser(userId);
+    try {
+      await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
+    } catch (err) {
+      deps.ops.record({
+        kind: "member_deactivate_failed",
+        key: `member:${userId}`,
+        severity: "error",
+        detail: { userId },
+      });
+      const cause = (err as { cause?: { code?: unknown } } | undefined)?.cause;
+      // 오류 객체를 통째로 싣지 않는다 — 드라이버 문구에 무엇이 실리는지 보증할 수 없다(accept.ts internal 과 같은 까닭)
+      deps.logger.error(
+        {
+          userId,
+          errName: err instanceof Error ? err.name : typeof err,
+          code: (err as { code?: unknown } | undefined)?.code ?? cause?.code,
+        },
+        "member deactivate failed",
+      );
+      throw apiError("INTERNAL", "요청을 마치지 못했다");
+    }
+    if (changed) emitMemberChannels(deps, userId);
+  });
 }
 
 /**
@@ -209,24 +214,26 @@ export async function reactivateMember(
   actorId: string,
   userId: string,
 ): Promise<void> {
-  const { db, workspaceId } = deps;
-  const target = membershipOf(db, workspaceId, userId);
-  assertCanManage(roleOf(db, workspaceId, actorId), target?.role);
-  if (!target || target.deactivatedAt === null) return;
-  await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
-  const changed = db.transaction((tx) => {
-    // await 사이 역할이 바뀌었거나 같은 요청이 먼저 끝났을 수 있다 — 다시 본다
-    const current = membershipOf(tx, workspaceId, userId);
-    assertCanManage(roleOf(tx, workspaceId, actorId), current?.role);
-    if (!current || current.deactivatedAt === null) return false;
-    // 다시 활성이 된 사람은 멤버 표에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2)
-    tx.update(memberships)
-      .set({ deactivatedAt: null, hiddenAt: null })
-      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
-      .run();
-    return true;
+  return deps.db.section(async () => {
+    const { db, workspaceId } = deps;
+    const target = membershipOf(db, workspaceId, userId);
+    assertCanManage(roleOf(db, workspaceId, actorId), target?.role);
+    if (!target || target.deactivatedAt === null) return;
+    await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
+    const changed = db.transaction((tx) => {
+      // await 사이 역할이 바뀌었거나 같은 요청이 먼저 끝났을 수 있다 — 다시 본다
+      const current = membershipOf(tx, workspaceId, userId);
+      assertCanManage(roleOf(tx, workspaceId, actorId), current?.role);
+      if (!current || current.deactivatedAt === null) return false;
+      // 다시 활성이 된 사람은 멤버 표에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2)
+      tx.update(memberships)
+        .set({ deactivatedAt: null, hiddenAt: null })
+        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
+        .run();
+      return true;
+    });
+    if (changed) emitMemberChannels(deps, userId);
   });
-  if (changed) emitMemberChannels(deps, userId);
 }
 
 /** 비활성 멤버 하나를 멤버 표에서 지운다(비활성 항목 숨김 스펙 4.2) — 권한은 다시 활성화와 같다. 활성이면 409 */

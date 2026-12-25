@@ -8,11 +8,37 @@ const { setTimeout: realSetTimeout, clearTimeout: realClearTimeout } = globalThi
 export const SLOW_SECTION_MS = 10_000;
 
 type Scope = {
+  /** 어느 줄의 구역인가 — 시험은 연결을 여럿 연다 */
+  line: object;
+  /** 자리를 비웠다가 다시 줄을 선다(released) */
+  leave(): () => Promise<void>;
+  follow<T>(work: () => T): T;
   open: boolean;
   /** 0 이면 트랜잭션 밖 — 문장마다 저장된다 */
   depth: number;
   after: (() => void)[];
 };
+
+const current = new AsyncLocalStorage<Scope | undefined>();
+
+/**
+ * 바깥 일(어댑터·네트워크·파일·비밀번호 해시)을 기다리는 동안 구역을 비운다 — 시작은 구역 안에서 하고, 끝나면 줄 뒤에 다시 서서 이어
+ * 돈다. 돌아온 뒤에는 그사이 상태가 바뀌었을 수 있다. 구역 밖에서 부르면 그냥 한다. 트랜잭션 안에서는 쓸 수 없다. `next` 면 `work` 가
+ * 곧바로 여는 구역이 줄의 맨 앞에 선다 — 저장한 글의 라우팅처럼 사이에 아무도 끼면 안 되지만 오래 걸려도 줄을 막으면 안 되는 일
+ */
+export async function released<T>(work: () => Promise<T> | T, opts: { next?: boolean } = {}): Promise<T> {
+  const scope = current.getStore();
+  if (!scope?.open) return work();
+  if (scope.depth > 0) throw new Error("트랜잭션 안에서 바깥 일을 기다릴 수 없다");
+  const started = (async () => (opts.next ? scope.follow(work) : current.run(undefined, work)))();
+  started.catch(() => {}); // 거절은 아래에서 받는다 — 다시 줄을 서는 사이 「처리 안 된 거절」 로 세지 않게
+  const back = scope.leave();
+  try {
+    return await started;
+  } finally {
+    await back();
+  }
+}
 
 export type Sections = {
   /**
@@ -29,6 +55,8 @@ export type Sections = {
    * 밖에서 오래 걸릴 때 줄을 막지 않는다. 지금 구역 안에서 그 결과를 기다리지 않는다(서로 기다린다)
    */
   follow<T>(work: () => T): T;
+  /** 줄 뒤에 세우고 기다리지 않는다 — 타이머·이벤트처럼 받아 줄 사람이 없는 일. 던지면 `failed` 로 간다 */
+  later(work: () => Promise<unknown>, failed: (err: unknown) => void): void;
   /** 구역 안에서 시작하지만 그 구역에 들지 않는 일 — 기다리지 않고 띄우는 일(`void send()`)이 남의 구역에 섞이지 않게 */
   detached<T>(work: () => T): T;
   /** 문장 하나를 지금 보내도 되는가 — 열린 구역 안이면 참 */
@@ -44,7 +72,6 @@ export type Sections = {
  * 지키는 것이 구역이다. 조직이 여럿이 되면 조직마다 하나씩 둔다
  */
 export function createSections(sqlite: Database): Sections {
-  const current = new AsyncLocalStorage<Scope | undefined>();
   const line: (() => void)[] = [];
   let busy = false;
   let first = false;
@@ -52,28 +79,62 @@ export function createSections(sqlite: Database): Sections {
 
   const openScope = (): Scope | undefined => {
     const scope = current.getStore();
-    return scope?.open ? scope : undefined;
+    return scope?.open && scope.line === line ? scope : undefined;
   };
+
+  async function enter(ahead = false): Promise<void> {
+    if (busy) await new Promise<void>((resolve) => (ahead ? line.unshift(resolve) : line.push(resolve)));
+    else busy = true;
+  }
+  /** 줄이 있으면 자리를 넘긴다(busy 는 그대로) — 풀었다 다시 잡으면 그 틈에 온 일이 새치기한다 */
+  function leave(): void {
+    const next = line.shift();
+    if (next) next();
+    else busy = false;
+  }
+
+  function follow<T>(work: () => T): T {
+    first = true;
+    try {
+      return current.run(undefined, work);
+    } finally {
+      first = false;
+    }
+  }
 
   async function section<T>(work: () => Promise<T>): Promise<T> {
     if (openScope()) return work();
     const entered = new Error("slow section");
-    if (busy) {
-      const ahead = first;
-      await new Promise<void>((resolve) => (ahead ? line.unshift(resolve) : line.push(resolve)));
-    } else busy = true;
-    const scope: Scope = { open: true, depth: 0, after: [] };
-    const watch = realSetTimeout(() => slow?.(entered), SLOW_SECTION_MS);
-    watch.unref?.();
+    await enter(first);
+    const watched = () => {
+      const timer = realSetTimeout(() => slow?.(entered), SLOW_SECTION_MS);
+      timer.unref?.();
+      return timer;
+    };
+    let watch = watched();
+    const scope: Scope = {
+      line,
+      open: true,
+      depth: 0,
+      after: [],
+      follow,
+      leave() {
+        scope.open = false;
+        realClearTimeout(watch);
+        leave();
+        return async () => {
+          await enter();
+          scope.open = true;
+          watch = watched();
+        };
+      },
+    };
     try {
       return await current.run(scope, work);
     } finally {
       realClearTimeout(watch);
       scope.open = false;
-      // 줄이 있으면 자리를 넘긴다(busy 는 그대로) — 풀었다 다시 잡으면 그 틈에 온 일이 새치기한다
-      const next = line.shift();
-      if (next) next();
-      else busy = false;
+      leave();
     }
   }
 
@@ -110,13 +171,9 @@ export function createSections(sqlite: Database): Sections {
       if (scope && scope.depth > 0) scope.after.push(work);
       else work();
     },
-    follow(work) {
-      first = true;
-      try {
-        return current.run(undefined, work);
-      } finally {
-        first = false;
-      }
+    follow,
+    later(work, failed) {
+      current.run(undefined, () => section(work)).catch(failed);
     },
     detached: (work) => current.run(undefined, work),
     inside: () => openScope() !== undefined,

@@ -121,9 +121,11 @@ export async function archiveChannelAndNotify(
   id: string,
   workspaceId: string,
 ): Promise<ChannelRecord> {
-  const channel = await archiveChannel(ctx, id, workspaceId);
-  ctx.bus.emit("channel.updated", { channel });
-  return channel;
+  return ctx.db.section(async () => {
+    const channel = await archiveChannel(ctx, id, workspaceId);
+    ctx.bus.emit("channel.updated", { channel });
+    return channel;
+  });
 }
 
 /** 보관 해제 — 같은 멤버·세션으로 돌아온다. 살아 있으면 그대로 */

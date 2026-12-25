@@ -78,27 +78,32 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     return { adapter, set };
   }
 
-  it("50초 끊김 → 붙음을 다섯 번 되풀이하면 사건 0줄", () => {
+  it("50초 끊김 → 붙음을 다섯 번 되풀이하면 사건 0줄", async () => {
     const { adapter, set } = setup();
     const watch = watchConnections(adapter, ops);
     for (let i = 0; i < 5; i++) {
       set({ gateway: "reconnecting", bridge: "down" });
-      vi.advanceTimersByTime(50 * SEC);
+      await db.idle();
+      await vi.advanceTimersByTimeAsync(50 * SEC);
       set({ gateway: "connected", bridge: "connected" });
-      vi.advanceTimersByTime(5 * SEC);
+      await db.idle();
+      await vi.advanceTimersByTimeAsync(5 * SEC);
     }
-    vi.advanceTimersByTime(10 * DISCONNECT_EVENT_MS);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
     expect(rows()).toEqual([]);
     watch.close();
   });
 
-  it("61초 끊김이면 한 줄이 열리고, 붙으면 그 줄이 닫히며(downMs), 다시 61초 끊기면 새 줄", () => {
+  it("61초 끊김이면 한 줄이 열리고, 붙으면 그 줄이 닫히며(downMs), 다시 61초 끊기면 새 줄", async () => {
     const { adapter, set } = setup();
     const watch = watchConnections(adapter, ops);
     set({ gateway: "reconnecting" });
-    vi.advanceTimersByTime(30 * SEC);
-    set({ gateway: "down" }); // reconnecting ↔ down 은 끊김이 이어지는 것이다 — 다시 재지 않는다
-    vi.advanceTimersByTime(31 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(30 * SEC);
+    set({ gateway: "down" });
+    await db.idle(); // reconnecting ↔ down 은 끊김이 이어지는 것이다 — 다시 재지 않는다
+    await vi.advanceTimersByTimeAsync(31 * SEC);
     expect(rowsOf("gateway_down")).toEqual([
       expect.objectContaining({
         key: KEY,
@@ -110,72 +115,82 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     ]);
     expect(rowsOf("plugin_down")).toEqual([]);
 
-    vi.advanceTimersByTime(20 * SEC);
+    await vi.advanceTimersByTimeAsync(20 * SEC);
     set({ gateway: "connected" });
+    await db.idle();
     const [closed] = rowsOf("gateway_down");
     expect(closed?.resolvedAt).not.toBeNull();
     // 줄은 끊긴 지 60초에 열리지만 downMs 는 실제로 끊긴 때부터다 — 30 + 31 + 20초
     expect(closed?.detail).toMatchObject({ downMs: 81 * SEC });
 
     set({ gateway: "reconnecting" });
-    vi.advanceTimersByTime(61 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(61 * SEC);
     expect(rowsOf("gateway_down")).toHaveLength(2);
     expect(rowsOf("gateway_down").filter((r) => r.resolvedAt === null)).toHaveLength(1);
     watch.close();
   });
 
-  it("90초 끊겼다 붙으면 downMs 는 90초 — 임계 60초를 빼지 않는다", () => {
+  it("90초 끊겼다 붙으면 downMs 는 90초 — 임계 60초를 빼지 않는다", async () => {
     const { adapter, set } = setup();
     const watch = watchConnections(adapter, ops);
     set({ bridge: "down" });
-    vi.advanceTimersByTime(90 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(90 * SEC);
     set({ bridge: "connected" });
+    await db.idle();
     expect(rowsOf("plugin_down")[0]?.detail).toMatchObject({ downMs: 90 * SEC });
     watch.close();
   });
 
-  it("브리지 down 61초 → plugin_down(key 는 그 Gateway), 복구 때 닫힘. Gateway 와 따로 잰다", () => {
+  it("브리지 down 61초 → plugin_down(key 는 그 Gateway), 복구 때 닫힘. Gateway 와 따로 잰다", async () => {
     const { adapter, set } = setup();
     const watch = watchConnections(adapter, ops);
     set({ bridge: "down" });
-    vi.advanceTimersByTime(40 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(40 * SEC);
     set({ gateway: "reconnecting" });
-    vi.advanceTimersByTime(21 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(21 * SEC);
     expect(rows().map((r) => [r.kind, r.key])).toEqual([["plugin_down", KEY]]);
     set({ bridge: "connected" });
+    await db.idle();
     expect(rowsOf("plugin_down")[0]?.resolvedAt).not.toBeNull();
-    vi.advanceTimersByTime(40 * SEC);
+    await vi.advanceTimersByTimeAsync(40 * SEC);
     expect(rowsOf("gateway_down")).toHaveLength(1);
     watch.close();
   });
 
-  it("부팅 뒤 한 번도 붙지 않은 채 61초면 gateway_down 1줄", () => {
+  it("부팅 뒤 한 번도 붙지 않은 채 61초면 gateway_down 1줄", async () => {
     const { adapter } = setup({ gateway: "down" });
     const watch = watchConnections(adapter, ops);
-    vi.advanceTimersByTime(60 * SEC - 1);
+    await vi.advanceTimersByTimeAsync(60 * SEC - 1);
     expect(rows()).toEqual([]);
-    vi.advanceTimersByTime(1 * SEC);
+    await vi.advanceTimersByTimeAsync(1 * SEC);
     expect(rowsOf("gateway_down")).toHaveLength(1);
     watch.close();
   });
 
-  it("close 뒤에는 타이머가 남지 않고 사건을 남기지 않는다", () => {
+  it("close 뒤에는 타이머가 남지 않고 사건을 남기지 않는다", async () => {
     const { adapter, set } = setup();
     const watch = watchConnections(adapter, ops);
     set({ gateway: "down", bridge: "down" });
+    await db.idle();
     watch.close();
-    vi.advanceTimersByTime(10 * DISCONNECT_EVENT_MS);
+    await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
     expect(rows()).toEqual([]);
     set({ gateway: "reconnecting" });
-    vi.advanceTimersByTime(10 * DISCONNECT_EVENT_MS);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
     expect(rows()).toEqual([]);
   });
 
-  it("앞 프로세스가 열어 둔 끊김 줄도 붙는 순간 닫는다", () => {
+  it("앞 프로세스가 열어 둔 끊김 줄도 붙는 순간 닫는다", async () => {
     ops.record({ kind: "gateway_down", key: KEY, severity: "warn" });
     const { adapter, set } = setup({ gateway: "reconnecting" });
     const watch = watchConnections(adapter, ops);
     set({ gateway: "connected" });
+    await db.idle();
     expect(rowsOf("gateway_down")[0]?.resolvedAt).not.toBeNull();
     watch.close();
   });
@@ -425,7 +440,7 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
 describe("watchGatewayVersion", () => {
   beforeEach(() => void insertGateway(db, ws, { id: GW.id, name: GW.name }));
 
-  it("Gateway 가 connected 일 때 setup·status 이벤트에서 바뀐 버전만 대조한다", () => {
+  it("Gateway 가 connected 일 때 setup·status 이벤트에서 바뀐 버전만 대조한다", async () => {
     const adapter = new FakeAdapter();
     adapter.upsertGateway(GW);
     const detail = openclawDetail(adapter);
@@ -437,20 +452,25 @@ describe("watchGatewayVersion", () => {
     setVersion("2026.9.5");
     const watch = watchGatewayVersion(adapter, { db, workspaceId: ws, ops, logger });
     adapter.emit({ kind: "setup" });
+    await db.idle();
     expect(lastVersion()).toBeNull(); // 붙기 전에는 보지 않는다
 
     adapter.setGatewayState({ gateway: "connected" });
     adapter.emitStatus();
+    await db.idle();
     expect(lastVersion()).toBe("2026.9.5");
     adapter.emit({ kind: "setup" });
+    await db.idle();
     expect(rowsOf("gateway_version_untested")).toHaveLength(1);
 
     setVersion("2026.9.6");
     adapter.emit({ kind: "setup" });
+    await db.idle();
     expect(rowsOf("gateway_version_changed")).toHaveLength(1);
     watch.close();
     setVersion("2026.9.7");
     adapter.emit({ kind: "setup" });
+    await db.idle();
     expect(lastVersion()).toBe("2026.9.6");
   });
 

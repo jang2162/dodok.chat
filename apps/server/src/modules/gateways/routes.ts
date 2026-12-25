@@ -4,6 +4,7 @@
  * 응답·로그 어디에도 싣지 않는다. 브리지 토큰은 Gateway 아래에서 발급·목록·폐기한다(계획 판정 PG6) — 원문은 발급 응답에만 싣고
  * 그 응답은 `Cache-Control: no-store`.
  */
+import { released } from "../../db/section";
 import {
   ApproveGatewayBody,
   compareVersions,
@@ -206,21 +207,25 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     }),
   );
 
-  fastify.delete("/api/v1/gateways/:id", session, async (request) => {
-    const { id } = parseParams(GatewayParams, request.params);
-    manageable(request, id);
-    const result: DeleteGatewayResult = deleteGateway(ctx.db, ctx.workspaceId, id);
-    // 행은 이미 지워졌다 — 끊기가 실패해도 다음 부팅에는 없는 Gateway 다. 그 토큰들은 행이 없어 핸드셰이크에서 거절된다
-    try {
-      await ctx.gateways.removeGateway(id);
-    } catch (err) {
-      ctx.logger.warn({ err, gatewayId: id }, "gateway connection removal failed");
-    }
-    ctx.logger.info({ gatewayId: id, ...result }, "gateway removed");
-    ctx.changed();
-    if (result.unboundAgents > 0) ctx.agentsChanged();
-    return result;
-  });
+  fastify.delete(
+    "/api/v1/gateways/:id",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(GatewayParams, request.params);
+      manageable(request, id);
+      const result: DeleteGatewayResult = deleteGateway(ctx.db, ctx.workspaceId, id);
+      // 행은 이미 지워졌다 — 끊기가 실패해도 다음 부팅에는 없는 Gateway 다. 그 토큰들은 행이 없어 핸드셰이크에서 거절된다
+      try {
+        await released(() => ctx.gateways.removeGateway(id));
+      } catch (err) {
+        ctx.logger.warn({ err, gatewayId: id }, "gateway connection removal failed");
+      }
+      ctx.logger.info({ gatewayId: id, ...result }, "gateway removed");
+      ctx.changed();
+      if (result.unboundAgents > 0) ctx.agentsChanged();
+      return result;
+    }),
+  );
 
   /** 업데이트 확인 대화상자의 「진행 중인 런 N개가 끊깁니다」(원격 업데이트 스펙 U6) — 그 Gateway 의 주인·admin 이상 */
   fastify.get(
@@ -242,7 +247,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
   fastify.post(
     "/api/v1/gateways/:id/update",
     session,
-    async (request, reply): Promise<RemoteUpdateStarted> => {
+    inSection(ctx.db, async (request, reply): Promise<RemoteUpdateStarted> => {
       const { id } = parseParams(GatewayParams, request.params);
       const { row } = manageable(request, id);
       if (!row.enabled || row.approvedAt === null)
@@ -259,7 +264,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
         );
       let payload: PluginUpdate;
       if (plugin.npmUpdate) {
-        const release = await ctx.latestPlugin.get();
+        const release = await released(() => ctx.latestPlugin.get());
         const gate = npmGate(release, plugin.gatewayVersion, ctx.latestPlugin.peek().failed);
         if (!release || !gate.installable)
           throw apiError("CONFLICT", gate.reason ?? PLUGIN_NPM_NONE_MESSAGE, { reason: "unsupported" });
@@ -296,7 +301,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
       });
       ctx.changed();
       return reply.status(202).send({ update: view });
-    },
+    }),
   );
 
   fastify.get(

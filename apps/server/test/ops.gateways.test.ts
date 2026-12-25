@@ -57,12 +57,13 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     return adapter;
   };
 
-  it("Gateway 둘 중 1 만 60초 넘게 끊기면 gateway_down 은 그 Gateway 의 한 줄(이름 포함), 2 는 사건 없음", () => {
+  it("Gateway 둘 중 1 만 60초 넘게 끊기면 gateway_down 은 그 Gateway 의 한 줄(이름 포함), 2 는 사건 없음", async () => {
     const adapter = twoGateways();
     const watch = watchConnections(adapter, ops);
     adapter.setGatewayState({ gateway: "reconnecting" }, G1.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(DISCONNECT_EVENT_MS + SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
     expect(rows().map((r) => [r.kind, r.key, r.detail])).toEqual([
       ["gateway_down", key(G1), { thresholdMs: DISCONNECT_EVENT_MS, gatewayName: "사무실" }],
     ]);
@@ -70,7 +71,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     // 2 의 플러그인만 끊겨도 1 의 줄과 따로 묶인다
     adapter.setGatewayState({ bridge: "down" }, G2.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(DISCONNECT_EVENT_MS + SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
     expect(rows().map((r) => [r.kind, r.key])).toEqual([
       ["gateway_down", key(G1)],
       ["plugin_down", key(G2)],
@@ -79,6 +81,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     // 1 이 붙으면 1 의 줄만 닫힌다
     adapter.setGatewayState({ gateway: "connected" }, G1.id);
     adapter.emitStatus();
+    await db.idle();
     expect(rows().map((r) => [r.key, r.resolvedAt !== null])).toEqual([
       [key(G1), true],
       [key(G2), false],
@@ -86,7 +89,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     watch.close();
   });
 
-  it("Gateway 0개면 아무리 지나도 사건·재연결 알림이 없다(Review Focus 5)", () => {
+  it("Gateway 0개면 아무리 지나도 사건·재연결 알림이 없다(Review Focus 5)", async () => {
     const adapter = new FakeAdapter();
     const bus = new ServerBus();
     const notices: unknown[] = [];
@@ -94,7 +97,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     const connections = watchConnections(adapter, ops);
     const reconnecting = watchGatewayReconnecting(adapter, bus, { warn: vi.fn() });
     adapter.emitStatus();
-    vi.advanceTimersByTime(10 * DISCONNECT_EVENT_MS);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
     expect(adapter.status()).toEqual({ provider: "openclaw", gateways: [] });
     expect(rows()).toEqual([]);
     expect(notices).toEqual([]);
@@ -103,7 +107,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     reconnecting.close();
   });
 
-  it("꺼진 Gateway 는 down 사건을 내지 않고, 끄면 재던 끊김을 버리고 열린 줄을 닫는다", () => {
+  it("꺼진 Gateway 는 down 사건을 내지 않고, 끄면 재던 끊김을 버리고 열린 줄을 닫는다", async () => {
     const adapter = twoGateways();
     ops.record({ kind: "plugin_down", key: key(G2), severity: "warn" }); // 앞 프로세스가 열어 둔 줄
     adapter.upsertGateway({ ...G2, enabled: false });
@@ -112,7 +116,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
 
     adapter.setGatewayState({ gateway: "down", bridge: "down" }, G1.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(DISCONNECT_EVENT_MS + SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
     expect(
       rows()
         .filter((r) => r.resolvedAt === null)
@@ -127,10 +132,11 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     // 꺼진 동안 끊김을 재지 않는다 — 다시 켜서 끊겨 있으면 그때부터 잰다
     adapter.setGatewayState({ gateway: "down" }, G2.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(10 * DISCONNECT_EVENT_MS);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
     expect(rows().filter((r) => r.resolvedAt === null)).toEqual([]);
     adapter.upsertGateway(G2);
-    vi.advanceTimersByTime(DISCONNECT_EVENT_MS + SEC);
+    await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
     expect(
       rows()
         .filter((r) => r.resolvedAt === null)
@@ -145,7 +151,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     adapter.setGatewayState({ gateway: "down" }, G1.id);
     adapter.setGatewayState({ bridge: "down" }, G2.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(DISCONNECT_EVENT_MS + SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
     expect(rows()).toHaveLength(2);
     await adapter.removeGateway(G1.id);
     expect(rows().map((r) => [r.key, r.resolvedAt !== null])).toEqual([
@@ -153,12 +160,12 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
       [key(G2), false],
     ]);
     // 지운 뒤에는 그 Gateway 의 줄이 다시 열리지 않는다
-    vi.advanceTimersByTime(10 * DISCONNECT_EVENT_MS);
+    await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
     expect(rows()).toHaveLength(2);
     watch.close();
   });
 
-  it("재연결 알림은 Gateway 마다, 문구에 그 Gateway 이름 — 꺼진 Gateway 는 재지 않는다", () => {
+  it("재연결 알림은 Gateway 마다, 문구에 그 Gateway 이름 — 꺼진 Gateway 는 재지 않는다", async () => {
     const adapter = twoGateways();
     const bus = new ServerBus();
     const notices: Array<{ message: string }> = [];
@@ -167,10 +174,12 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     const watch = watchGatewayReconnecting(adapter, bus, logger);
     adapter.setGatewayState({ gateway: "reconnecting" }, G1.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(30 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(30 * SEC);
     adapter.setGatewayState({ gateway: "reconnecting" }, G2.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(30 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(30 * SEC);
     expect(notices.map((n) => n.message)).toEqual(["OpenClaw Gateway 「사무실」에 연결하지 못하고 있습니다"]);
     expect(logger.warn).toHaveBeenCalledWith(
       expect.objectContaining({ gatewayId: G1.id }),
@@ -179,7 +188,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
 
     // 2 를 끄면 2 의 알림은 나가지 않는다
     adapter.upsertGateway({ ...G2, enabled: false });
-    vi.advanceTimersByTime(60 * SEC);
+    await vi.advanceTimersByTimeAsync(60 * SEC);
     expect(notices).toHaveLength(1);
     watch.close();
   });
@@ -192,9 +201,10 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     const watch = watchGatewayReconnecting(adapter, bus, { warn: vi.fn() });
     adapter.setGatewayState({ gateway: "reconnecting" }, G1.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(30 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(30 * SEC);
     await adapter.removeGateway(G1.id);
-    vi.advanceTimersByTime(60 * SEC);
+    await vi.advanceTimersByTimeAsync(60 * SEC);
     expect(notices).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
     watch.close();
@@ -209,15 +219,16 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     const watch = watchGatewayReconnecting(adapter, bus, { warn: vi.fn() });
     adapter.setGatewayState({ gateway: "reconnecting" }, G1.id);
     adapter.emitStatus();
-    vi.advanceTimersByTime(30 * SEC);
+    await db.idle();
+    await vi.advanceTimersByTimeAsync(30 * SEC);
     await adapter.removeGateway(G1.id);
-    vi.advanceTimersByTime(60 * SEC);
+    await vi.advanceTimersByTimeAsync(60 * SEC);
     expect(notices).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
     watch.close();
   });
 
-  it("버전 사건은 Gateway 마다 — 둘의 버전이 다르면 각자, 기억은 그 Gateway 행에", () => {
+  it("버전 사건은 Gateway 마다 — 둘의 버전이 다르면 각자, 기억은 그 Gateway 행에", async () => {
     insertGateway(db, ws, G1);
     insertGateway(db, ws, G2);
     const adapter = twoGateways();
@@ -241,6 +252,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     // 1 만 바뀌면 changed 는 1 의 줄 하나
     setVersion(G1.id, "2026.9.6");
     adapter.emit({ kind: "setup" });
+    await db.idle();
     expect(
       rows()
         .filter((r) => r.kind === "gateway_version_changed")
@@ -343,6 +355,7 @@ describe("앱 — 운영 상태·사건 줄을 Gateway 마다(가짜 어댑터, 
     adapter.setGatewayState({ gateway: "down" }, a.id);
     adapter.setGatewayState({ gateway: "down" }, b.id);
     adapter.emitStatus();
+    await app.db.idle();
     await vi.waitFor(() => expect(rows()).toHaveLength(2), { timeout: DISCONNECT_MS * 40 });
 
     expect((await api("DELETE", `/gateways/${a.id}`)).statusCode).toBe(200);

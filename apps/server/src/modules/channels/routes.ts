@@ -202,12 +202,16 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
   );
 
   /** 보관(admin) — 이미 보관했으면 200 그대로 */
-  fastify.post("/api/v1/channels/:id/archive", authed, async (request) => {
-    const { id } = parseParams(ChannelParams, request.params);
-    loadManageable(request, id);
-    authorizeRole(request, authorizeChannelArchive);
-    return { channel: await archiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
-  });
+  fastify.post(
+    "/api/v1/channels/:id/archive",
+    authed,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(ChannelParams, request.params);
+      loadManageable(request, id);
+      authorizeRole(request, authorizeChannelArchive);
+      return { channel: await archiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
+    }),
+  );
 
   /** 보관 해제(admin) — 살아 있으면 200 그대로 */
   fastify.post(
@@ -259,14 +263,18 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     ["put", true],
     ["delete", false],
   ] as const) {
-    fastify[method]("/api/v1/channels/:id/session-managers/:userId", authed, async (request) => {
-      const { id, userId } = parseParams(ManagerParams, request.params);
-      loadManageable(request, id);
-      authorizeRole(request, authorizeSessionManagers);
-      loadWritable(request, id);
-      const member = setSessionManager(ctx.db, id, userId, on);
-      ctx.bus.emit("channel.member.changed", { channelId: id, members: listMembers(ctx.db, id) });
-      return { member };
-    });
+    fastify[method](
+      "/api/v1/channels/:id/session-managers/:userId",
+      authed,
+      inSection(ctx.db, async (request) => {
+        const { id, userId } = parseParams(ManagerParams, request.params);
+        loadManageable(request, id);
+        authorizeRole(request, authorizeSessionManagers);
+        loadWritable(request, id);
+        const member = setSessionManager(ctx.db, id, userId, on);
+        ctx.bus.emit("channel.member.changed", { channelId: id, members: listMembers(ctx.db, id) });
+        return { member };
+      }),
+    );
   }
 }

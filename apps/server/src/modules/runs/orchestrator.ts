@@ -1,3 +1,4 @@
+import { released } from "../../db/section";
 import {
   type Agent,
   commandDoneText,
@@ -1079,8 +1080,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
       if (!pick) return;
       inflight.add(pick.runId);
-      const { runId } = pick;
-      void db.detached(() => dispatch(runId));
+      // 보내기 시작까지는 지금 구역에서 이어 돈다 — 런을 세운 쪽이 다음 일을 하기 전에 이 런이 나가 있다
+      void dispatch(pick.runId);
     }
   }
 
@@ -1911,7 +1912,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       });
       if (target === undefined) return;
       try {
-        await target.aborting;
+        await released(() => target.aborting);
       } catch (err) {
         logger.warn({ err, runId }, "adapter abort failed");
       }

@@ -1,3 +1,4 @@
+import { released } from "../../db/section";
 import { type ProviderApproval, parseSessionKey } from "@dodok/openclaw-adapter";
 import type { Approval, ApprovalDecision, ApprovalReason, ApprovalStatus, RunSignal } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
@@ -346,7 +347,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
       });
       if (checked.marked !== undefined) return checked.marked;
       const { approval, adapter, connectionId } = checked;
-      const snapshot = await resolveOnAdapter(adapter, approval, decision, connectionId);
+      const snapshot = await released(() => resolveOnAdapter(adapter, approval, decision, connectionId));
 
       return db.section(async () => {
         // 기다리는 사이 Gateway 가 같은 사실을 이벤트로 먼저 줬을 수 있다 — 결과는 먼저 온 쪽이 이긴다(설계 4.4).

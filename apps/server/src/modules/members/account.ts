@@ -2,6 +2,7 @@
  * 「내 계정」(팀 스펙 3.5). Better Auth 의 /change-password·/update-user 는 닫아 둔 채 우리 경로가 내부 어댑터로 바꾼다 —
  * users 행 동기화와 「owner 비밀번호 = 로컬 토큰」 불변식을 우리 쪽 한곳에서 지키려고.
  */
+import { released } from "../../db/section";
 import type { ChangePasswordBody } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import type { Auth } from "../../auth";
@@ -28,11 +29,13 @@ export async function changePassword(
   const ctx = await auth.$context;
   const adapter = ctx.internalAdapter;
   const credential = await adapter.findCredentialAccount(userId);
-  const ok = credential?.password
-    ? await ctx.password.verify({ hash: credential.password, password: body.current })
+  const stored = credential?.password;
+  const ok = stored
+    ? await released(() => ctx.password.verify({ hash: stored, password: body.current }))
     : false;
   if (!ok) throw apiError("VALIDATION", "현재 비밀번호가 맞지 않는다", { field: "current" });
-  await adapter.updatePassword(userId, await ctx.password.hash(body.next));
+  const hash = await released(() => ctx.password.hash(body.next));
+  await adapter.updatePassword(userId, hash);
   const others = (await adapter.listSessions(userId)).filter((s) => s.token !== keepSessionToken);
   if (others.length === 0) return;
   await adapter.deleteSessions(others.map((s) => s.token));

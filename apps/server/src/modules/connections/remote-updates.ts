@@ -3,6 +3,7 @@
  * 두 번째 요청은 409(Review Focus 4). 끝은 다시 붙은 연결의 hello 로 가른다 — 러너는 새 판으로 붙으면 끝, 플러그인은 hello 의
  * lastUpdate(요청 때 본 것과 다른 결과)나 같은 빌드로 붙으면 끝. 상한(러너 3분·플러그인 5분) 안에 다시 붙지 않으면 timeout
  */
+import { released } from "../../db/section";
 import type {
   RemoteUpdateAck,
   RemoteUpdateOutcome,
@@ -11,7 +12,7 @@ import type {
   RunnerCapability,
 } from "@dodok/shared";
 import { and, eq, isNotNull, notInArray, sql } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
+import type { Db } from "../../db/client";
 import { runnerTokens, runs } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
@@ -191,6 +192,10 @@ export async function sendUpdate(input: {
   onLate: () => void;
   quickMs?: number;
 }): Promise<void> {
+  return released(() => sendOutside(input));
+}
+
+async function sendOutside(input: Parameters<typeof sendUpdate>[0]): Promise<void> {
   const sent = input.send();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const early = await Promise.race([
@@ -236,7 +241,7 @@ export async function sendUpdate(input: {
 export type RunnerUpdateQueue = ReturnType<typeof createRunnerUpdateQueue>;
 
 export function createRunnerUpdateQueue(deps: {
-  db: DbOrTx;
+  db: Db;
   workspaceId: string;
   logger: Pick<Logger, "info" | "warn">;
   /** 그 러너가 붙어 있나 */
@@ -288,30 +293,32 @@ export function createRunnerUpdateQueue(deps: {
       .get()?.n ?? 0;
 
   async function check(tokenId: string): Promise<void> {
-    if (closed || inFlight.has(tokenId)) return;
-    const queued = row(tokenId);
-    if (!queued?.at) return;
-    if (!deps.connected(tokenId) || openRuns(tokenId) > 0) return;
-    inFlight.add(tokenId);
-    try {
-      const cleared = db
-        .update(runnerTokens)
-        .set({ updateQueuedAt: null, updateQueuedBy: null })
-        .where(and(eq(runnerTokens.id, tokenId), isNotNull(runnerTokens.updateQueuedAt)))
-        .returning({ id: runnerTokens.id })
-        .all();
-      if (cleared.length === 0) return;
-      deps.onChanged();
-      deps.logger.info({ runnerId: tokenId, userId: queued.by }, "queued runner update sending");
+    return db.section(async () => {
+      if (closed || inFlight.has(tokenId)) return;
+      const queued = row(tokenId);
+      if (!queued?.at) return;
+      if (!deps.connected(tokenId) || openRuns(tokenId) > 0) return;
+      inFlight.add(tokenId);
       try {
-        await deps.start(tokenId, queued.by);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        deps.logger.warn({ runnerId: tokenId, message }, "queued runner update not sent");
+        const cleared = db
+          .update(runnerTokens)
+          .set({ updateQueuedAt: null, updateQueuedBy: null })
+          .where(and(eq(runnerTokens.id, tokenId), isNotNull(runnerTokens.updateQueuedAt)))
+          .returning({ id: runnerTokens.id })
+          .all();
+        if (cleared.length === 0) return;
+        deps.onChanged();
+        deps.logger.info({ runnerId: tokenId, userId: queued.by }, "queued runner update sending");
+        try {
+          await deps.start(tokenId, queued.by);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          deps.logger.warn({ runnerId: tokenId, message }, "queued runner update not sent");
+        }
+      } finally {
+        inFlight.delete(tokenId);
       }
-    } finally {
-      inFlight.delete(tokenId);
-    }
+    });
   }
 
   return {

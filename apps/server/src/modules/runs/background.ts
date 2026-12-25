@@ -3,6 +3,7 @@
  * 끝나 스스로 연 턴(run.followup)을 추가 응답 런으로 받는다. 작업 목록은 DB 에 두지 않는다(러너 연결의 RunnerLive 와 같은 결) — 서버를
  * 다시 띄우면 비고, 러너가 다시 붙으며 다시 보낸다
  */
+import { released as outside } from "../../db/section";
 import {
   BACKGROUND_TASKS_MAX,
   type BackgroundTask,
@@ -162,6 +163,10 @@ export function createBackgroundService(deps: {
     publish(entry.channelId, entry.conversationId);
   }
 
+  /** 러너·타이머가 띄우는 일 — 온 순서대로 구역 하나씩 */
+  const queue = (failed: string, work: () => Promise<void>) =>
+    db.later(work, (err) => logger.error({ err }, failed));
+
   // ── 자리 ────────────────────────────────────────────────────
 
   /**
@@ -272,7 +277,7 @@ export function createBackgroundService(deps: {
     clearTimeout(resyncTimers.get(connectionId));
     const timer = setTimeout(() => {
       resyncTimers.delete(connectionId);
-      expire(connectionId);
+      queue("background resync failed", async () => expire(connectionId));
     }, resyncMs);
     timer.unref?.();
     resyncTimers.set(connectionId, timer);
@@ -317,13 +322,14 @@ export function createBackgroundService(deps: {
       if (attached.has(connectionId)) continue;
       const listed = new Set<string>();
       const timer = setTimeout(() => {
-        try {
-          closeLostSubagents(connectionId, new Date(connectedAt), listed);
-        } catch (err) {
-          logger.error({ err, connectionId }, "closing lost subagents failed");
-        }
-        const entry = attached.get(connectionId);
-        if (entry) entry.listed = undefined;
+        queue("closing lost subagents failed", async () => {
+          try {
+            closeLostSubagents(connectionId, new Date(connectedAt), listed);
+          } finally {
+            const entry = attached.get(connectionId);
+            if (entry) entry.listed = undefined;
+          }
+        });
       }, resyncMs);
       timer.unref?.();
       attached.set(connectionId, { connectedAt, timer, listed });
@@ -360,11 +366,15 @@ export function createBackgroundService(deps: {
 
   /** 러너가 붙거나 끊겼다(어댑터 setup 이벤트) — 끊겼던 러너가 다시 붙었으면 resync 를 시작한다 */
   const offSetup = registry.onEvent((event) => {
-    if (event.kind !== "setup" || closed) return;
-    watchAttached();
-    const api = runner();
-    // 순회 중 현재 항목 삭제(beginResync)는 안전하다
-    for (const connectionId of down) if (api?.runnerInfo(connectionId)) beginResync(connectionId);
+    if (event.kind !== "setup") return;
+    // 끊김(onTasks)과 같은 줄에 선다 — 먼저 처리되면 끊긴 줄 모르고 다시 붙음을 놓친다
+    queue("background setup event failed", async () => {
+      if (closed) return;
+      watchAttached();
+      const api = runner();
+      // 순회 중 현재 항목 삭제(beginResync)는 안전하다
+      for (const connectionId of down) if (api?.runnerInfo(connectionId)) beginResync(connectionId);
+    });
   });
 
   // ── 놓기 ────────────────────────────────────────────────────
@@ -422,141 +432,148 @@ export function createBackgroundService(deps: {
   }
 
   function onSubagentEvents(connectionId: string, p: RunnerSubagentEvents): void {
-    if (closed) return;
-    const run = ownRun(connectionId, p.originRunId, p.sessionKey);
-    if (!run) {
-      logger.warn(
-        { connectionId, originRunId: p.originRunId },
-        "runner subagent events for a run of another runner or session — dropped",
-      );
-      return;
-    }
-    deps.orchestrator.appendLateSubagentEvents(run, p.events);
+    queue("runner subagent events failed", async () => {
+      if (closed) return;
+      const run = ownRun(connectionId, p.originRunId, p.sessionKey);
+      if (!run) {
+        logger.warn(
+          { connectionId, originRunId: p.originRunId },
+          "runner subagent events for a run of another runner or session — dropped",
+        );
+        return;
+      }
+      deps.orchestrator.appendLateSubagentEvents(run, p.events);
+    });
   }
 
   async function onFollowup(connectionId: string, req: RunnerFollowupRequest): Promise<RunnerFollowupResult> {
-    const origin = ownRun(connectionId, req.originRunId, req.sessionKey);
-    if (!origin) {
-      logger.warn(
-        { connectionId, originRunId: req.originRunId },
-        "runner followup for a run of another runner or session — refused",
-      );
-      return { ok: false, reason: "unknown" };
-    }
-    const threadRootId = replyThreadOf(origin);
-    if (threadRootId === undefined) return { ok: false, reason: "unknown" };
-    const at = { conversationId: origin.conversationId, threadRootId };
-    if (isConversationClosed(db, origin.conversationId)) return refuse("closed", at);
-    if (isChannelArchived(db, origin.channelId)) return refuse("archived", at);
-    const agent = getAgent(db, origin.agentId);
-    if (!agent || !isAgentActive(agent)) return refuse("inactive", at);
-    // 관문의 run_limit 알림은 남기지 않는다 — 거절 글이 「오늘 런 한도」 사유를 이미 말해 같은 스레드에 글이 둘이 된다
-    if (deps.gate.check(origin.conversationId, threadRootId, { announce: false })) return refuse("limit", at);
-    const message: Message | undefined =
-      (origin.triggerMessageId === undefined ? undefined : getMessage(db, origin.triggerMessageId)) ??
-      getMessage(db, threadRootId);
-    if (!message) return { ok: false, reason: "unknown" };
-    let run: Run;
-    try {
-      run = await deps.orchestrator.adoptRun(
-        {
-          agentId: origin.agentId,
-          channelId: origin.channelId,
+    return db.section(async () => {
+      const origin = ownRun(connectionId, req.originRunId, req.sessionKey);
+      if (!origin) {
+        logger.warn(
+          { connectionId, originRunId: req.originRunId },
+          "runner followup for a run of another runner or session — refused",
+        );
+        return { ok: false, reason: "unknown" };
+      }
+      const threadRootId = replyThreadOf(origin);
+      if (threadRootId === undefined) return { ok: false, reason: "unknown" };
+      const at = { conversationId: origin.conversationId, threadRootId };
+      if (isConversationClosed(db, origin.conversationId)) return refuse("closed", at);
+      if (isChannelArchived(db, origin.channelId)) return refuse("archived", at);
+      const agent = getAgent(db, origin.agentId);
+      if (!agent || !isAgentActive(agent)) return refuse("inactive", at);
+      // 관문의 run_limit 알림은 남기지 않는다 — 거절 글이 「오늘 런 한도」 사유를 이미 말해 같은 스레드에 글이 둘이 된다
+      if (deps.gate.check(origin.conversationId, threadRootId, { announce: false }))
+        return refuse("limit", at);
+      const message: Message | undefined =
+        (origin.triggerMessageId === undefined ? undefined : getMessage(db, origin.triggerMessageId)) ??
+        getMessage(db, threadRootId);
+      if (!message) return { ok: false, reason: "unknown" };
+      let run: Run;
+      try {
+        run = await deps.orchestrator.adoptRun(
+          {
+            agentId: origin.agentId,
+            channelId: origin.channelId,
+            conversationId: origin.conversationId,
+            triggerKind: "background",
+            rootMessageId: origin.rootMessageId,
+            relayDepth: origin.relayDepth,
+          },
+          {
+            message,
+            requestedBy: store.getRunRequestedBy(db, origin.id),
+            backgroundOriginRunId: origin.id,
+            threadRootId,
+            sessionKey: origin.sessionKey,
+            connectionId,
+          },
+        );
+      } catch (err) {
+        logger.warn({ err, originRunId: origin.id }, "follow-up run refused");
+        return { ok: false, reason: "unknown" };
+      }
+      try {
+        const session = findSessionRow(db, {
           conversationId: origin.conversationId,
-          triggerKind: "background",
-          rootMessageId: origin.rootMessageId,
-          relayDepth: origin.relayDepth,
-        },
-        {
-          message,
-          requestedBy: store.getRunRequestedBy(db, origin.id),
-          backgroundOriginRunId: origin.id,
-          threadRootId,
-          sessionKey: origin.sessionKey,
-          connectionId,
-        },
-      );
-    } catch (err) {
-      logger.warn({ err, originRunId: origin.id }, "follow-up run refused");
-      return { ok: false, reason: "unknown" };
-    }
-    try {
-      const session = findSessionRow(db, {
-        conversationId: origin.conversationId,
-        agentId: origin.agentId,
-        threadRootId: parseDodokSessionKey(origin.sessionKey)?.threadRootId,
-      });
-      if (!session) throw apiError("NOT_FOUND", "session of the origin run not found");
-      const built = buildInboundDeliver(db, {
-        run,
-        trigger: { message },
-        session,
-        needsPromptContext: false,
-        now: now(),
-      });
-      logger.info(
-        { runId: run.id, originRunId: origin.id, tasks: req.taskIds.length },
-        "follow-up run adopted",
-      );
-      return {
-        ok: true,
-        runId: run.id,
-        deliver: { ...built, kind: "background", sessionKey: origin.sessionKey },
-      };
-    } catch (err) {
-      logger.error({ err, runId: run.id }, "follow-up deliver build failed");
-      await deps.orchestrator.signal(run.id, {
-        kind: "gateway_error",
-        code: "INTERNAL",
-        message: "follow-up deliver build failed",
-      });
-      return { ok: false, reason: "unknown" };
-    }
+          agentId: origin.agentId,
+          threadRootId: parseDodokSessionKey(origin.sessionKey)?.threadRootId,
+        });
+        if (!session) throw apiError("NOT_FOUND", "session of the origin run not found");
+        const built = buildInboundDeliver(db, {
+          run,
+          trigger: { message },
+          session,
+          needsPromptContext: false,
+          now: now(),
+        });
+        logger.info(
+          { runId: run.id, originRunId: origin.id, tasks: req.taskIds.length },
+          "follow-up run adopted",
+        );
+        return {
+          ok: true,
+          runId: run.id,
+          deliver: { ...built, kind: "background", sessionKey: origin.sessionKey },
+        };
+      } catch (err) {
+        logger.error({ err, runId: run.id }, "follow-up deliver build failed");
+        await deps.orchestrator.signal(run.id, {
+          kind: "gateway_error",
+          code: "INTERNAL",
+          message: "follow-up deliver build failed",
+        });
+        return { ok: false, reason: "unknown" };
+      }
+    });
   }
 
   // ── 작업 목록 ────────────────────────────────────────────────
 
   function onTasks(connectionId: string, update: RunnerTasksUpdate | { disconnected: true }): void {
-    if (closed) return;
-    if ("disconnected" in update) {
-      onDisconnected(connectionId);
-      return;
-    }
-    const target = ownedSession(connectionId, update.sessionKey);
-    if (!target) {
-      logger.warn({ connectionId }, "runner tasks.update for a session of another runner — dropped");
-      return;
-    }
-    // 끊겼던 러너가 보낸 첫 목록 — setup 이벤트보다 먼저 올 수 있다
-    if (down.has(connectionId)) beginResync(connectionId);
-    const key = keyOf(connectionId, update.sessionKey);
-    const tasks = update.tasks.filter((task) => {
-      if (ownTask(task, target)) return true;
-      logger.warn({ connectionId, taskId: task.taskId }, "background task of another run dropped");
-      return false;
+    queue("runner tasks update failed", async () => {
+      if (closed) return;
+      if ("disconnected" in update) {
+        onDisconnected(connectionId);
+        return;
+      }
+      const target = ownedSession(connectionId, update.sessionKey);
+      if (!target) {
+        logger.warn({ connectionId }, "runner tasks.update for a session of another runner — dropped");
+        return;
+      }
+      // 끊겼던 러너가 보낸 첫 목록 — setup 이벤트보다 먼저 올 수 있다
+      if (down.has(connectionId)) beginResync(connectionId);
+      const key = keyOf(connectionId, update.sessionKey);
+      const tasks = update.tasks.filter((task) => {
+        if (ownTask(task, target)) return true;
+        logger.warn({ connectionId, taskId: task.taskId }, "background task of another run dropped");
+        return false;
+      });
+      // 놓을 세션의 것도 센다 — 살아 있는 러너가 스스로 끝을 보낸다
+      for (const task of tasks) attached.get(connectionId)?.listed?.add(task.originRunId);
+      if (released(target)) {
+        // 닫힌·보관한 자리의 작업 — 러너에 그 세션을 놓으라고 한다(끊긴 사이 닫았다)
+        if (update.tasks.length > 0) runner()?.releaseSession(connectionId, update.sessionKey);
+        remove(key);
+        return;
+      }
+      if (tasks.length === 0) {
+        // 빈 목록 — 끝났거나 끊긴 사이 비워졌다. 알림 없이 지운다
+        if (entries.has(key)) remove(key);
+        return;
+      }
+      entries.set(key, {
+        connectionId,
+        sessionKey: update.sessionKey,
+        ...target,
+        tasks,
+        runnerConnected: true,
+        resynced: true,
+      });
+      publish(target.channelId, target.conversationId);
     });
-    // 놓을 세션의 것도 센다 — 살아 있는 러너가 스스로 끝을 보낸다
-    for (const task of tasks) attached.get(connectionId)?.listed?.add(task.originRunId);
-    if (released(target)) {
-      // 닫힌·보관한 자리의 작업 — 러너에 그 세션을 놓으라고 한다(끊긴 사이 닫았다)
-      if (update.tasks.length > 0) runner()?.releaseSession(connectionId, update.sessionKey);
-      remove(key);
-      return;
-    }
-    if (tasks.length === 0) {
-      // 빈 목록 — 끝났거나 끊긴 사이 비워졌다. 알림 없이 지운다
-      if (entries.has(key)) remove(key);
-      return;
-    }
-    entries.set(key, {
-      connectionId,
-      sessionKey: update.sessionKey,
-      ...target,
-      tasks,
-      runnerConnected: true,
-      resynced: true,
-    });
-    publish(target.channelId, target.conversationId);
   }
 
   return {
@@ -576,7 +593,9 @@ export function createBackgroundService(deps: {
       if (!entry) return;
       if (!entry.runnerConnected) throw apiError("ADAPTER_UNAVAILABLE", "runner is not connected");
       const api = runner();
-      const ok = api ? await api.stopTask(entry.connectionId, entry.sessionKey, taskId) : false;
+      const ok = api
+        ? await outside(() => api.stopTask(entry.connectionId, entry.sessionKey, taskId))
+        : false;
       if (!ok) throw apiError("ADAPTER_UNAVAILABLE", "runner did not stop the task");
     },
     releaseConversation(conversationId, agentId) {

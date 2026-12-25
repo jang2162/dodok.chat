@@ -44,6 +44,8 @@ export function createPresenceHub(deps: {
   workingAgentIds: () => ReadonlySet<string>;
   emit: (entries: PresenceEntry[]) => void;
   graceMs?: number;
+  /** 유예가 끝난 뒤의 계산이 던졌다 — 받아 줄 사람이 없는 타이머다 */
+  onError?: (err: unknown) => void;
   now?: () => Date;
 }): PresenceHub {
   const { db, workspaceId } = deps;
@@ -99,9 +101,14 @@ export function createPresenceHub(deps: {
     } else if (lastVisible.has(row.id) && !grace.has(row.id)) {
       // 막 끊겼다 — 유예가 지나면 다시 계산한다(그 안에 붙으면 위에서 타이머를 지운다)
       const timer = setTimeout(() => {
-        grace.delete(row.id);
-        lastVisible.delete(row.id);
-        recomputeUser(row.id);
+        db.later(
+          async () => {
+            grace.delete(row.id);
+            lastVisible.delete(row.id);
+            recomputeUser(row.id);
+          },
+          deps.onError ?? (() => {}),
+        );
       }, graceMs);
       timer.unref?.();
       grace.set(row.id, timer);

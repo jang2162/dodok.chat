@@ -164,6 +164,7 @@ describe("tick", () => {
     );
     // 앞 틱은 두 행을 읽고 first 를 게시한 뒤 route 에서 멈춘다 — second 는 아직 가져가지 않았다
     const slow = tick({ ...t.deps, route: slowRoute }, NOW);
+    await t.db.idle();
     expect(t.posted(first.id)).toHaveLength(1);
     // 뒤 틱이 second 를 가져가 게시한다
     await tick(t.deps, NOW);

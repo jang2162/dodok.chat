@@ -157,7 +157,7 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
     return () => spy.mock.calls.filter(([q]) => /count\(\*\)/i.test(String(q))).length;
   };
 
-  it(`1000번 record — DB 는 매번 count 가 오르고, emit·로그는 첫 번 즉시 1 + ${OPS_EMIT_COALESCE_MS}ms 뒤 마지막 상태 1, unacked 집계 0회`, () => {
+  it(`1000번 record — DB 는 매번 count 가 오르고, emit·로그는 첫 번 즉시 1 + ${OPS_EMIT_COALESCE_MS}ms 뒤 마지막 상태 1, unacked 집계 0회`, async () => {
     ops.record({ kind: "ratelimit", key: "k", severity: "warn" }); // 새 줄 — 여기서만 센다
     const unackedQueries = countQueries();
     for (let i = 0; i < 999; i++) ops.record({ kind: "ratelimit", key: "k", severity: "warn" });
@@ -166,7 +166,7 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
     expect(emitted).toHaveLength(1);
     expect(opsLines()).toHaveLength(1);
 
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS);
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted).toHaveLength(2);
     expect(emitted[1]).toEqual({
       event: expect.objectContaining({ count: 1000 }),
@@ -175,7 +175,7 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
     expect(opsLines().at(-1)).toMatchObject({ count: 1000, coalesced: 999 });
     expect(unackedQueries()).toBe(0);
 
-    vi.advanceTimersByTime(10 * OPS_EMIT_COALESCE_MS); // 조용해지면 더 보내지 않는다
+    await vi.advanceTimersByTimeAsync(10 * OPS_EMIT_COALESCE_MS); // 조용해지면 더 보내지 않는다
     expect(emitted).toHaveLength(2);
     expect(opsLines()).toHaveLength(2);
 
@@ -187,18 +187,18 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
     expect(unackedQueries()).toBe(0);
   });
 
-  it("창이 계속 이어져도 같은 줄은 창마다 한 번만 — 조용한 창 뒤의 record 는 다시 즉시", () => {
+  it("창이 계속 이어져도 같은 줄은 창마다 한 번만 — 조용한 창 뒤의 record 는 다시 즉시", async () => {
     const rec = () => ops.record({ kind: "ratelimit", key: "k", severity: "info" });
     rec(); // 즉시
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS / 2);
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS / 2);
     rec(); // 보류
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS / 2); // 창 끝 → 보류분(count 2)
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS / 2); // 창 끝 → 보류분(count 2)
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2]);
     rec(); // 방금 보냈으니 다시 보류
     expect(emitted).toHaveLength(2);
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS);
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2, 3]);
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS); // 보류 없는 창 → 창을 닫는다
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS); // 보류 없는 창 → 창을 닫는다
     rec();
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2, 3, 4]); // 즉시
   });
@@ -209,28 +209,28 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
     expect(emitted.map((p) => p.event.key)).toEqual(["a", "b"]);
   });
 
-  it("severity 가 오르면 창 안이어도 즉시 보내고 unacked 를 다시 센다", () => {
+  it("severity 가 오르면 창 안이어도 즉시 보내고 unacked 를 다시 센다", async () => {
     ops.record({ kind: "disk_low", key: "data", severity: "warn" });
     ops.record({ kind: "disk_low", key: "data", severity: "error" });
     expect(emitted.at(-1)).toMatchObject({
       event: { severity: "error", count: 2 },
       unacked: { warn: 0, error: 1 },
     });
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS);
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted).toHaveLength(2);
   });
 
-  it("resolve 는 즉시 보내고, 그 줄의 보류분(옛 상태)을 버린다", () => {
+  it("resolve 는 즉시 보내고, 그 줄의 보류분(옛 상태)을 버린다", async () => {
     ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" });
     ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" }); // 보류
     const closed = ops.resolve("gateway_down", "gateway");
     expect(emitted.at(-1)?.event).toEqual(closed);
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS);
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.at(-1)?.event).toEqual(closed);
     expect(emitted).toHaveLength(2);
   });
 
-  it("ack 는 즉시 보내고, 그 줄의 보류분(옛 상태)을 버린다", () => {
+  it("ack 는 즉시 보내고, 그 줄의 보류분(옛 상태)을 버린다", async () => {
     ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
     ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" }); // 보류
     expect(ops.ack()).toBe(1);
@@ -239,40 +239,40 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
       event: { count: 2, ackedAt: clock.toISOString() },
       unacked: { warn: 0, error: 0 },
     });
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS);
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.at(-1)).toEqual(acked);
     expect(emitted).toHaveLength(2);
   });
 
-  it("resolve 는 다른 줄의 보류분을 건드리지 않는다 — 그 줄은 창 끝에 마지막 상태로 나간다", () => {
+  it("resolve 는 다른 줄의 보류분을 건드리지 않는다 — 그 줄은 창 끝에 마지막 상태로 나간다", async () => {
     ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" });
     ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" }); // 보류(닫을 줄)
     ops.record({ kind: "ratelimit", key: "other", severity: "info" });
     ops.record({ kind: "ratelimit", key: "other", severity: "info" }); // 보류(다른 줄)
     ops.resolve("gateway_down", "gateway");
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS);
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.at(-1)?.event).toMatchObject({ key: "other", count: 2 });
     expect(emitted.filter((p) => p.event.key === "other").map((p) => p.event.count)).toEqual([1, 2]);
   });
 
-  it("ack 는 확인하지 않은 다른 줄의 보류분을 건드리지 않는다", () => {
+  it("ack 는 확인하지 않은 다른 줄의 보류분을 건드리지 않는다", async () => {
     ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
     ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" }); // 보류(확인할 줄)
     clock = new Date(T0.getTime() + 2 * MIN);
     ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" });
     ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" }); // 보류(upTo 뒤라 남는 줄)
     expect(ops.ack(new Date(T0.getTime() + MIN))).toBe(1);
-    vi.advanceTimersByTime(OPS_EMIT_COALESCE_MS);
+    await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.filter((p) => p.event.key === "agent:b").map((p) => p.event.count)).toEqual([1, 2]);
     expect(emitted.filter((p) => p.event.key === "agent:a").at(-1)?.event.ackedAt).not.toBeNull();
   });
 
-  it("창 길이는 1초다 — 999ms 에는 보류분이 남고 1000ms 에 나간다", () => {
+  it("창 길이는 1초다 — 999ms 에는 보류분이 남고 1000ms 에 나간다", async () => {
     ops.record({ kind: "ratelimit", key: "k", severity: "info" });
     ops.record({ kind: "ratelimit", key: "k", severity: "info" });
-    vi.advanceTimersByTime(999);
+    await vi.advanceTimersByTimeAsync(999);
     expect(emitted).toHaveLength(1);
-    vi.advanceTimersByTime(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2]);
   });
 

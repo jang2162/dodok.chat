@@ -287,57 +287,59 @@ export async function setConversationClosed(
     resultText?: string;
   },
 ): Promise<Conversation> {
-  const { db, bus } = deps;
-  const current = getConversation(db, input.conversationId);
-  if (!current) throw apiError("NOT_FOUND", "conversation not found");
-  assertHasSessions(db, assertChannelWritable(db, current.channelId));
-  // 닫힌 조상 아래 서브세션을 다시 열면 닫힌 부모에 결과 글이 서게 된다 — 부모부터 다시 열게 한다
-  if (!input.closed && current.closedAt !== undefined && hasClosedAncestor(db, current))
-    throw apiError("CONFLICT", PARENT_CLOSED_REOPEN);
-  if (input.closed !== (current.closedAt !== undefined)) {
-    const openDescendants = input.closed
-      ? descendantsOf(db, current.id).filter((c) => c.closedAt === undefined)
-      : [];
-    if (openDescendants.length > 0 && input.cascade !== true)
-      throw apiError("CONFLICT", `열린 서브세션 ${openDescendants.length}개가 있습니다`, {
-        openSubsessions: openDescendants.length,
-      });
-    if (openDescendants.length > 0)
-      await closeOpenDescendants(deps, {
-        conversationId: current.id,
-        descendants: openDescendants,
-        byUserId: input.byUserId,
-      });
-  }
-  const changed = input.closed
-    ? closeRow(db, current, input)
-    : db
-        .update(conversations)
-        // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2). 「확인 필요」 알림
-        // 표시도 비운다 — 다시 연 뒤 닫지 않고 런이 끝나면 다시 알린다(subsessions/service.ts checkAttention)
-        .set({ closedAt: null, closedBy: null, hiddenAt: null, attentionNotifiedAt: null })
-        .where(and(eq(conversations.id, input.conversationId), isNotNull(conversations.closedAt)))
-        .returning({ id: conversations.id })
-        .get() !== undefined;
-  if (!changed) return hydrateSubsession(db, current);
-  if (input.closed) await deps.runs?.abortConversation(input.conversationId);
-  const who = db
-    .select({ handle: users.handle })
-    .from(users)
-    .where(eq(users.id, input.byUserId))
-    .get()?.handle;
-  const handle = who ?? "알 수 없음";
-  createSystemMessage(db, bus, {
-    conversationId: input.conversationId,
-    kind: "info",
-    bodyMd: `@${handle} ${josa(handle, "이", "가")} 이 세션을 ${input.closed ? "닫았습니다" : "다시 열었습니다"}`,
+  return deps.db.section(async () => {
+    const { db, bus } = deps;
+    const current = getConversation(db, input.conversationId);
+    if (!current) throw apiError("NOT_FOUND", "conversation not found");
+    assertHasSessions(db, assertChannelWritable(db, current.channelId));
+    // 닫힌 조상 아래 서브세션을 다시 열면 닫힌 부모에 결과 글이 서게 된다 — 부모부터 다시 열게 한다
+    if (!input.closed && current.closedAt !== undefined && hasClosedAncestor(db, current))
+      throw apiError("CONFLICT", PARENT_CLOSED_REOPEN);
+    if (input.closed !== (current.closedAt !== undefined)) {
+      const openDescendants = input.closed
+        ? descendantsOf(db, current.id).filter((c) => c.closedAt === undefined)
+        : [];
+      if (openDescendants.length > 0 && input.cascade !== true)
+        throw apiError("CONFLICT", `열린 서브세션 ${openDescendants.length}개가 있습니다`, {
+          openSubsessions: openDescendants.length,
+        });
+      if (openDescendants.length > 0)
+        await closeOpenDescendants(deps, {
+          conversationId: current.id,
+          descendants: openDescendants,
+          byUserId: input.byUserId,
+        });
+    }
+    const changed = input.closed
+      ? closeRow(db, current, input)
+      : db
+          .update(conversations)
+          // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2). 「확인 필요」 알림
+          // 표시도 비운다 — 다시 연 뒤 닫지 않고 런이 끝나면 다시 알린다(subsessions/service.ts checkAttention)
+          .set({ closedAt: null, closedBy: null, hiddenAt: null, attentionNotifiedAt: null })
+          .where(and(eq(conversations.id, input.conversationId), isNotNull(conversations.closedAt)))
+          .returning({ id: conversations.id })
+          .get() !== undefined;
+    if (!changed) return hydrateSubsession(db, current);
+    if (input.closed) await deps.runs?.abortConversation(input.conversationId);
+    const who = db
+      .select({ handle: users.handle })
+      .from(users)
+      .where(eq(users.id, input.byUserId))
+      .get()?.handle;
+    const handle = who ?? "알 수 없음";
+    createSystemMessage(db, bus, {
+      conversationId: input.conversationId,
+      kind: "info",
+      bodyMd: `@${handle} ${josa(handle, "이", "가")} 이 세션을 ${input.closed ? "닫았습니다" : "다시 열었습니다"}`,
+    });
+    const row = getConversation(db, input.conversationId);
+    if (!row) throw apiError("NOT_FOUND", "conversation not found");
+    const conversation = hydrateSubsession(db, row);
+    bus.emit("conversation.updated", { conversation });
+    if (input.closed && current.subsession !== undefined) deps.subsessions?.afterClosed(current.id);
+    return conversation;
   });
-  const row = getConversation(db, input.conversationId);
-  if (!row) throw apiError("NOT_FOUND", "conversation not found");
-  const conversation = hydrateSubsession(db, row);
-  bus.emit("conversation.updated", { conversation });
-  if (input.closed && current.subsession !== undefined) deps.subsessions?.afterClosed(current.id);
-  return conversation;
 }
 
 const depthOf = (c: Conversation) => c.subsession?.depth ?? 0;
@@ -366,36 +368,39 @@ export async function closeOpenDescendants(
   deps: CloseDeps,
   input: { conversationId: string; descendants: Conversation[]; byUserId?: string },
 ): Promise<void> {
-  const { db, bus } = deps;
-  let batch = input.descendants;
-  // 위임 정리는 바퀴마다 지금까지의 대화 전부에 — 앞 바퀴에서 멈추길 기다리는 사이 아직 열린 하위의 런이 위임을 열 수 있다
-  const closingIds = new Set([input.conversationId]);
-  // 런을 멈추고 기다리는 사이 아직 열린 하위에서 새 서브세션이 열릴 수 있다 — 한 바퀴 닫은 뒤 열린 자손을 다시 찾아 없어질 때까지
-  // 닫는다. 중첩 상한(2단)이라 보통 두 바퀴 안에 끝난다 — 바퀴 상한은 고리가 생겨도 멈추게 하는 그물이다
-  for (let round = 0; batch.length > 0 && round < CASCADE_ROUNDS; round++) {
-    for (const c of batch) closingIds.add(c.id);
-    deps.subsessions?.closeDelegationsIn([...closingIds]);
-    // 깊은 것부터 — 손자가 자식보다 먼저 닫힌다
-    for (const child of [...batch].sort((a, b) => depthOf(b) - depthOf(a))) {
-      if (
-        !finalizeClose(db, child.id, {
-          ...(input.byUserId === undefined ? {} : { byUserId: input.byUserId }),
-          resultText: PARENT_CLOSED_RESULT,
-        })
-      )
-        continue;
-      await deps.runs?.abortConversation(child.id);
-      createSystemMessage(db, bus, {
-        conversationId: child.id,
-        kind: "info",
-        bodyMd: "부모 세션이 닫혀 이 서브세션도 닫았습니다",
-        systemMeta: { kind: "info" },
-      });
-      const closedChild = getConversation(db, child.id);
-      if (closedChild) bus.emit("conversation.updated", { conversation: hydrateSubsession(db, closedChild) });
+  return deps.db.section(async () => {
+    const { db, bus } = deps;
+    let batch = input.descendants;
+    // 위임 정리는 바퀴마다 지금까지의 대화 전부에 — 앞 바퀴에서 멈추길 기다리는 사이 아직 열린 하위의 런이 위임을 열 수 있다
+    const closingIds = new Set([input.conversationId]);
+    // 런을 멈추고 기다리는 사이 아직 열린 하위에서 새 서브세션이 열릴 수 있다 — 한 바퀴 닫은 뒤 열린 자손을 다시 찾아 없어질 때까지
+    // 닫는다. 중첩 상한(2단)이라 보통 두 바퀴 안에 끝난다 — 바퀴 상한은 고리가 생겨도 멈추게 하는 그물이다
+    for (let round = 0; batch.length > 0 && round < CASCADE_ROUNDS; round++) {
+      for (const c of batch) closingIds.add(c.id);
+      deps.subsessions?.closeDelegationsIn([...closingIds]);
+      // 깊은 것부터 — 손자가 자식보다 먼저 닫힌다
+      for (const child of [...batch].sort((a, b) => depthOf(b) - depthOf(a))) {
+        if (
+          !finalizeClose(db, child.id, {
+            ...(input.byUserId === undefined ? {} : { byUserId: input.byUserId }),
+            resultText: PARENT_CLOSED_RESULT,
+          })
+        )
+          continue;
+        await deps.runs?.abortConversation(child.id);
+        createSystemMessage(db, bus, {
+          conversationId: child.id,
+          kind: "info",
+          bodyMd: "부모 세션이 닫혀 이 서브세션도 닫았습니다",
+          systemMeta: { kind: "info" },
+        });
+        const closedChild = getConversation(db, child.id);
+        if (closedChild)
+          bus.emit("conversation.updated", { conversation: hydrateSubsession(db, closedChild) });
+      }
+      batch = descendantsOf(db, input.conversationId).filter((c) => c.closedAt === undefined);
     }
-    batch = descendantsOf(db, input.conversationId).filter((c) => c.closedAt === undefined);
-  }
+  });
 }
 
 /** 연쇄 닫기가 열린 자손을 다시 찾는 바퀴 상한 */

@@ -1,4 +1,5 @@
 /** 자동화 게시(자동화 스펙 「게시」 절) — 예약 틱·웹훅·「지금 실행」이 모두 여기로 게시한다 */
+import { released } from "../../db/section";
 import type { Message } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import type { Db, DbOrTx } from "../../db/client";
@@ -96,7 +97,9 @@ export async function postAutomationMessage(
   automation: AutomationRow,
   extraMd?: string,
 ): Promise<Message> {
-  const message = storeAutomationMessage(deps, automation, extraMd);
-  await deps.route(message);
-  return message;
+  return deps.db.section(async () => {
+    const message = storeAutomationMessage(deps, automation, extraMd);
+    await released(() => deps.route(message), { next: true });
+    return message;
+  });
 }

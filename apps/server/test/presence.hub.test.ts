@@ -62,26 +62,26 @@ describe("presence hub", () => {
     expect(snap).toContainEqual({ kind: "agent", id: agent.id, state: "disconnected" });
   });
 
-  it("[Review Focus 2] 끊긴 뒤 1초 안에 다시 붙으면 offline 을 내지 않는다", () => {
+  it("[Review Focus 2] 끊긴 뒤 1초 안에 다시 붙으면 offline 을 내지 않는다", async () => {
     const { alice, presence, hub, emitted } = setup();
     hub.snapshot();
     presence.set("s1", alice, { visible: true });
     expect(emitted).toEqual([[{ kind: "user", id: alice, state: "online" }]]);
     presence.drop("s1");
-    vi.advanceTimersByTime(1_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     presence.set("s2", alice, { visible: true });
-    vi.advanceTimersByTime(GRACE * 2);
+    await vi.advanceTimersByTimeAsync(GRACE * 2);
     expect(emitted).toHaveLength(1);
   });
 
-  it("끊긴 뒤 유예가 지나면 offline 한 번", () => {
+  it("끊긴 뒤 유예가 지나면 offline 한 번", async () => {
     const { alice, presence, hub, emitted } = setup();
     hub.snapshot();
     presence.set("s1", alice, { visible: true });
     presence.drop("s1");
-    vi.advanceTimersByTime(GRACE - 1);
+    await vi.advanceTimersByTimeAsync(GRACE - 1);
     expect(emitted).toHaveLength(1);
-    vi.advanceTimersByTime(2);
+    await vi.advanceTimersByTimeAsync(2);
     expect(emitted.at(-1)).toEqual([{ kind: "user", id: alice, state: "offline" }]);
   });
 

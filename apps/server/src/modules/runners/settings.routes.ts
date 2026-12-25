@@ -3,6 +3,7 @@
  * 허용」 스위치(authorizeAgentPatch)와 같은 requireConnection 판정). 설정은 러너가 꺼져 있어도 저장되고, 다시 붙으면 hello 결과로
  * 간다. 제어 MCP 도구로는 바꾸지 않는다(에이전트가 자기 천장을 넓히지 못하게)
  */
+import { released } from "../../db/section";
 import {
   DEFAULT_RUNNER_SETTINGS,
   Id,
@@ -119,20 +120,26 @@ export function registerRunnerSettingsRoutes(
     }),
   );
 
-  fastify.put("/api/v1/runners/:id/settings", session, async (request): Promise<RunnerSettingsView> => {
-    const { id } = parseParams(RunnerParams, request.params);
-    const row = manageRunner(request, id);
-    if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
-    const { settings, baseVersion } = parseBody(PutRunnerSettingsBody, request.body);
-    const saved = saveRunnerSettings(ctx.db, id, settings, sessionUser(request).id, baseVersion);
-    ctx.logger.info(
-      { userId: sessionUser(request).id, runnerId: id, version: saved.version },
-      "runner settings saved",
-    );
-    // 붙은 러너에는 바로 보낸다 — 꺼져 있거나 답이 없으면 저장만 된 채로, 다시 붙으면 hello 결과로 간다
-    const report = capable(id) ? ((await ctx.runners?.pushSettings(id, saved)) ?? null) : null;
-    return viewOf(id, report);
-  });
+  fastify.put(
+    "/api/v1/runners/:id/settings",
+    session,
+    inSection(ctx.db, async (request): Promise<RunnerSettingsView> => {
+      const { id } = parseParams(RunnerParams, request.params);
+      const row = manageRunner(request, id);
+      if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
+      const { settings, baseVersion } = parseBody(PutRunnerSettingsBody, request.body);
+      const saved = saveRunnerSettings(ctx.db, id, settings, sessionUser(request).id, baseVersion);
+      ctx.logger.info(
+        { userId: sessionUser(request).id, runnerId: id, version: saved.version },
+        "runner settings saved",
+      );
+      // 붙은 러너에는 바로 보낸다 — 꺼져 있거나 답이 없으면 저장만 된 채로, 다시 붙으면 hello 결과로 간다
+      const report = capable(id)
+        ? ((await released(() => ctx.runners?.pushSettings(id, saved))) ?? null)
+        : null;
+      return viewOf(id, report);
+    }),
+  );
 
   /**
    * 앱이 루트(경로 모양)를 더하기 전 확인 — 러너가 붙어 있고 앱 설정을 받으면 그 경로가 디렉터리인지(목록은 받지 않는다), 아니면
@@ -141,20 +148,20 @@ export function registerRunnerSettingsRoutes(
   fastify.post(
     "/api/v1/runners/:id/path-check",
     { preHandler: [session.preHandler, pathCheckLimit] },
-    async (request): Promise<RunnerPathCheckResult | { ok: null }> => {
+    inSection(ctx.db, async (request): Promise<RunnerPathCheckResult | { ok: null }> => {
       const { id } = parseParams(RunnerParams, request.params);
       manageRunner(request, id);
       const req = parseBody(RunnerPathCheck, request.body);
       const runners = ctx.runners;
       if (!runners || !capable(id)) return { ok: null };
       try {
-        return await runners.pathCheck(id, req);
+        return await released(() => runners.pathCheck(id, req));
       } catch (err) {
         // 기다리는 사이 끊겼으면 「확인 못 함」, 늦은 답·계약 밖 답은 askRunner(live.ts)와 같은 API 오류로
         if (err instanceof AdapterError && err.code === "ADAPTER_UNAVAILABLE") return { ok: null };
         if (err instanceof AdapterError) throw apiError(err.code, err.message);
         throw err;
       }
-    },
+    }),
   );
 }

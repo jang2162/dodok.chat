@@ -189,12 +189,16 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
   );
 
   /** 보관 — 그 에이전트 연결의 주인·admin 이상. 이미 보관했으면 200 그대로 */
-  fastify.delete("/api/v1/agents/:id", session, async (request) => {
-    const { id } = parseParams(AgentParams, request.params);
-    const user = sessionUser(request);
-    authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
-    return { agent: await archiveAgentAndNotify(ctx, id, user.workspaceId) };
-  });
+  fastify.delete(
+    "/api/v1/agents/:id",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { id } = parseParams(AgentParams, request.params);
+      const user = sessionUser(request);
+      authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
+      return { agent: await archiveAgentAndNotify(ctx, id, user.workspaceId) };
+    }),
+  );
 
   /**
    * 되살리기 — 같은 채널·세션으로 이어 답한다. 살아 있으면 200 그대로. 그 에이전트 연결의 주인·admin 이상 — 연결이 지워졌으면 admin
@@ -283,11 +287,15 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
   );
 
   /** 가져올 에이전트 목록 — 그 Gateway 의 주인·admin 이상. 검사·보관한 에이전트 표시는 discoverAgents */
-  fastify.get("/api/v1/agents/discover", session, async (request) => {
-    const { workspaceId, id: userId, role } = sessionUser(request);
-    const query = parseQuery(DiscoverAgentsQuery, request.query);
-    const owner = query.gatewayId === undefined ? null : gatewayOwner(ctx.db, workspaceId, query.gatewayId);
-    authorizeAgentDiscover({ role, ownsConnection: isOwner(owner, userId) });
-    return discoverAgents(ctx, query, workspaceId);
-  });
+  fastify.get(
+    "/api/v1/agents/discover",
+    session,
+    inSection(ctx.db, async (request) => {
+      const { workspaceId, id: userId, role } = sessionUser(request);
+      const query = parseQuery(DiscoverAgentsQuery, request.query);
+      const owner = query.gatewayId === undefined ? null : gatewayOwner(ctx.db, workspaceId, query.gatewayId);
+      authorizeAgentDiscover({ role, ownsConnection: isOwner(owner, userId) });
+      return discoverAgents(ctx, query, workspaceId);
+    }),
+  );
 }

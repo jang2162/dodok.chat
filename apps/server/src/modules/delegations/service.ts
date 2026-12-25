@@ -574,21 +574,23 @@ export function createDelegationService(deps: {
     },
 
     async recoverOnBoot() {
-      const open = listOpenDelegations(db);
-      for (const d of open) {
-        // 깨우기를 잡아 둔 채 꺼졌다 — 런이 기록되지 않았으니 같은 본문으로 다시 넣는다
-        if (d.status === "summarizing" && !d.wakeRunId && d.resultText !== null) {
-          guarded("delegation wake resend failed", () => {
-            if (!stopIfConversationClosed(d)) sendWake(d, d.resultText as string);
-          });
+      return db.section(async () => {
+        const open = listOpenDelegations(db);
+        for (const d of open) {
+          // 깨우기를 잡아 둔 채 꺼졌다 — 런이 기록되지 않았으니 같은 본문으로 다시 넣는다
+          if (d.status === "summarizing" && !d.wakeRunId && d.resultText !== null) {
+            guarded("delegation wake resend failed", () => {
+              if (!stopIfConversationClosed(d)) sendWake(d, d.resultText as string);
+            });
+          }
         }
-      }
-      for (const conversationId of new Set(open.map((d) => d.conversationId))) {
-        guarded("delegation recover failed", () => evaluateConversation(conversationId));
-      }
-      for (const d of listOpenDelegations(db)) {
-        if (d.status === "gathering") arm(d);
-      }
+        for (const conversationId of new Set(open.map((d) => d.conversationId))) {
+          guarded("delegation recover failed", () => evaluateConversation(conversationId));
+        }
+        for (const d of listOpenDelegations(db)) {
+          if (d.status === "gathering") arm(d);
+        }
+      });
     },
 
     stop() {

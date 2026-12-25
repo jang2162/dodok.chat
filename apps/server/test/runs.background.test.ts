@@ -551,8 +551,10 @@ describe("러너 백그라운드 작업 — 서버", () => {
       );
       background.onSubagentEvents(ctx.tokenId, frame(randomUUID(), "모르는 것"));
       background.onSubagentEvents(ctx.tokenId, { ...frame(sub, "없는 런"), originRunId: randomUUID() });
+      await live.app.db.idle();
       expect(storedOf(run.id)).toHaveLength(before);
       background.onSubagentEvents(ctx.tokenId, frame(sub, "내 것"));
+      await live.app.db.idle();
       expect(storedOf(run.id)).toHaveLength(before + 1);
     });
 

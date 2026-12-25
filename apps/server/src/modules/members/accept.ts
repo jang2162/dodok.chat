@@ -4,6 +4,7 @@
  * 뒤가 실패하면 만든 Better Auth 사용자를 지우고 초대를 되돌린다. 그 사이에서 프로세스가 죽어 남은 고아 Better Auth 사용자는
  * 같은 이메일의 다음 수락이 지운다(clearOrphanAndAssertEmailFree).
  */
+import { released } from "../../db/section";
 import type { AcceptInviteBody, ResetPasswordBody } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
@@ -83,14 +84,14 @@ function acceptingSet(db: DbOrTx): Set<string> {
 async function clearOrphanAndAssertEmailFree(deps: AcceptDeps, email: string): Promise<void> {
   assertEmailUnused(deps.db, deps.workspaceId, email);
   const adapter = (await deps.auth.$context).internalAdapter;
-  const found = await adapter.findUserByEmail(email);
+  const found = await released(() => adapter.findUserByEmail(email));
   if (!found) return;
   const orphanId = found.user.id;
   const ours = deps.db.select({ id: users.id }).from(users).where(eq(users.id, orphanId)).get();
   if (ours || email === OWNER_EMAIL) throw emailConflict();
-  await adapter.deleteUserSessions(orphanId);
-  await adapter.deleteAccounts(orphanId);
-  await adapter.deleteUser(orphanId);
+  await released(() => adapter.deleteUserSessions(orphanId));
+  await released(() => adapter.deleteAccounts(orphanId));
+  await released(() => adapter.deleteUser(orphanId));
   deps.logger.warn({ userId: orphanId }, "orphan auth user removed before invite accept");
 }
 
@@ -122,18 +123,20 @@ export async function acceptInvite(
   deps: AcceptDeps,
   body: AcceptInviteBody,
 ): Promise<{ userId: string; sessionToken: string }> {
-  const email = normalizeEmail(body.email);
-  const invite = validInvite(deps, body.token, "invite", deps.now());
-  // 같은 이메일의 다른 수락이 이 프로세스에서 진행 중이면 409 — 그쪽이 만든 Better Auth 사용자를 고아로 지우지 않게.
-  // 표시는 첫 await 전에 건다(검사와 표시 사이에 다른 수락이 끼지 않는다). 이 요청의 초대는 잡기 전이라 소비되지 않는다
-  const accepting = acceptingSet(deps.db);
-  if (accepting.has(email)) throw emailConflict();
-  accepting.add(email);
-  try {
-    return await acceptHoldingEmail(deps, body, email, invite);
-  } finally {
-    accepting.delete(email);
-  }
+  return deps.db.section(async () => {
+    const email = normalizeEmail(body.email);
+    const invite = validInvite(deps, body.token, "invite", deps.now());
+    // 같은 이메일의 다른 수락이 이 프로세스에서 진행 중이면 409 — 그쪽이 만든 Better Auth 사용자를 고아로 지우지 않게.
+    // 표시는 첫 await 전에 건다(검사와 표시 사이에 다른 수락이 끼지 않는다). 이 요청의 초대는 잡기 전이라 소비되지 않는다
+    const accepting = acceptingSet(deps.db);
+    if (accepting.has(email)) throw emailConflict();
+    accepting.add(email);
+    try {
+      return await acceptHoldingEmail(deps, body, email, invite);
+    } finally {
+      accepting.delete(email);
+    }
+  });
 }
 
 async function acceptHoldingEmail(
@@ -146,7 +149,7 @@ async function acceptHoldingEmail(
   const ctx = await deps.auth.$context;
   const adapter = ctx.internalAdapter;
   await clearOrphanAndAssertEmailFree(deps, email);
-  const passwordHash = await ctx.password.hash(body.password);
+  const passwordHash = await released(() => ctx.password.hash(body.password));
 
   // 여기서 claim 까지는 await 가 없다 — 검사와 잡기 사이에 다른 가입이 끼지 않는다. 그 전의 await 사이에 낀 경합은
   // 아래 유일 인덱스가 막고 catch 의 재검사(assertHandleFree·assertEmailFree)가 409 로 바꾼다
@@ -157,17 +160,21 @@ async function acceptHoldingEmail(
   const userId = uuidv7();
   let created = false;
   try {
-    await adapter.createUser(
-      { id: userId, email, name: body.displayName, emailVerified: true },
-      { method: "email-password" },
+    await released(() =>
+      adapter.createUser(
+        { id: userId, email, name: body.displayName, emailVerified: true },
+        { method: "email-password" },
+      ),
     );
     created = true;
-    await adapter.linkAccount({
-      userId,
-      providerId: "credential",
-      accountId: userId,
-      password: passwordHash,
-    });
+    await released(() =>
+      adapter.linkAccount({
+        userId,
+        providerId: "credential",
+        accountId: userId,
+        password: passwordHash,
+      }),
+    );
     const now = deps.now();
     db.transaction((tx) => {
       tx.insert(users)
@@ -193,7 +200,7 @@ async function acceptHoldingEmail(
     await assertEmailFree(deps, email);
     throw internal(deps, err, "invite accept failed", { inviteId: invite.id });
   }
-  const session = await adapter.createSession(userId);
+  const session = await released(() => adapter.createSession(userId));
   deps.logger.info({ userId, inviteId: invite.id, role: invite.role }, "invite accepted");
   return { userId, sessionToken: session.token };
 }
@@ -241,42 +248,45 @@ export async function resetPassword(
   deps: ResetDeps,
   body: ResetPasswordBody,
 ): Promise<{ userId: string; sessionToken: string }> {
-  const invite = validInvite(deps, body.token, "reset", deps.now());
-  const userId = invite.targetUserId;
-  // 발급 뒤 발급자·대상의 역할이 바뀌었으면(대상이 owner·admin 으로 오름, 비활성화) 발급 규칙으로 다시 본다 — 링크는 소비하지 않는다
-  if (!userId || !resetLinkUsable(deps.db, deps.workspaceId, invite)) throw inviteNotFound();
-  const ctx = await deps.auth.$context;
-  const adapter = ctx.internalAdapter;
-  const passwordHash = await ctx.password.hash(body.password);
-  if (!claimInvite(deps.db, invite.id, deps.now())) throw inviteNotFound();
-  // 위 검사와 claim 사이의 await(hash) 동안 발급자·대상의 역할이 바뀌었을 수 있다 — claim 과 같은 동기 구간에서 다시 보고,
-  // 이제 못 쓰는 링크면 잡은 것을 되돌린다(링크는 소비하지 않는다)
-  if (!resetLinkUsable(deps.db, deps.workspaceId, invite)) {
-    unclaimInvite(deps.db, invite.id);
-    throw inviteNotFound();
-  }
-  try {
-    if (await adapter.findCredentialAccount(userId)) await adapter.updatePassword(userId, passwordHash);
-    else
-      await adapter.linkAccount({
-        userId,
-        providerId: "credential",
-        accountId: userId,
-        password: passwordHash,
-      });
-    await adapter.deleteUserSessions(userId);
-    // 지운 바로 뒤 같은 동기 구간에서 — 아래가 실패해도 세션은 이미 없다. 핸드셰이크를 지나던 소켓은 connection 에서 세션을 다시 본다
-    deps.disconnectUser(userId);
-    deps.db.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id)).run();
-  } catch (err) {
-    try {
+  return deps.db.section(async () => {
+    const invite = validInvite(deps, body.token, "reset", deps.now());
+    const userId = invite.targetUserId;
+    // 발급 뒤 발급자·대상의 역할이 바뀌었으면(대상이 owner·admin 으로 오름, 비활성화) 발급 규칙으로 다시 본다 — 링크는 소비하지 않는다
+    if (!userId || !resetLinkUsable(deps.db, deps.workspaceId, invite)) throw inviteNotFound();
+    const ctx = await deps.auth.$context;
+    const adapter = ctx.internalAdapter;
+    const passwordHash = await released(() => ctx.password.hash(body.password));
+    if (!claimInvite(deps.db, invite.id, deps.now())) throw inviteNotFound();
+    // 위 검사와 claim 사이의 await(hash) 동안 발급자·대상의 역할이 바뀌었을 수 있다 — claim 과 같은 동기 구간에서 다시 보고,
+    // 이제 못 쓰는 링크면 잡은 것을 되돌린다(링크는 소비하지 않는다)
+    if (!resetLinkUsable(deps.db, deps.workspaceId, invite)) {
       unclaimInvite(deps.db, invite.id);
-    } catch {
-      // 링크가 잡힌 채 남으면 발급자가 새 링크를 내면 된다 — 원래 오류를 낸다
+      throw inviteNotFound();
     }
-    throw internal(deps, err, "password reset failed", { inviteId: invite.id, userId });
-  }
-  const session = await adapter.createSession(userId);
-  deps.logger.info({ userId, inviteId: invite.id }, "password reset");
-  return { userId, sessionToken: session.token };
+    try {
+      if (await released(() => adapter.findCredentialAccount(userId)))
+        await released(() => adapter.updatePassword(userId, passwordHash));
+      else
+        await adapter.linkAccount({
+          userId,
+          providerId: "credential",
+          accountId: userId,
+          password: passwordHash,
+        });
+      await released(() => adapter.deleteUserSessions(userId));
+      // 지운 바로 뒤 같은 동기 구간에서 — 아래가 실패해도 세션은 이미 없다. 핸드셰이크를 지나던 소켓은 connection 에서 세션을 다시 본다
+      deps.disconnectUser(userId);
+      deps.db.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id)).run();
+    } catch (err) {
+      try {
+        unclaimInvite(deps.db, invite.id);
+      } catch {
+        // 링크가 잡힌 채 남으면 발급자가 새 링크를 내면 된다 — 원래 오류를 낸다
+      }
+      throw internal(deps, err, "password reset failed", { inviteId: invite.id, userId });
+    }
+    const session = await released(() => adapter.createSession(userId));
+    deps.logger.info({ userId, inviteId: invite.id }, "password reset");
+    return { userId, sessionToken: session.token };
+  });
 }

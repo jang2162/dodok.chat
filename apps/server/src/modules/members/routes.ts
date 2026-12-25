@@ -185,23 +185,31 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     }),
   );
 
-  fastify.post("/api/v1/invites/accept", { onRequest: ctx.invitePublicLimit }, async (request, reply) => {
-    const body = parseBody(AcceptInviteBody, request.body);
-    const { userId, sessionToken } = await acceptInvite(acceptDeps, body);
-    broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-    setSessionCookie(reply, sessionToken, ctx.secureCookie);
-    return { sessionToken, user: loadUser(ctx.db, userId) };
-  });
+  fastify.post(
+    "/api/v1/invites/accept",
+    { onRequest: ctx.invitePublicLimit },
+    inSection(ctx.db, async (request, reply) => {
+      const body = parseBody(AcceptInviteBody, request.body);
+      const { userId, sessionToken } = await acceptInvite(acceptDeps, body);
+      broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
+      setSessionCookie(reply, sessionToken, ctx.secureCookie);
+      return { sessionToken, user: loadUser(ctx.db, userId) };
+    }),
+  );
 
-  fastify.post("/api/v1/invites/reset", { onRequest: ctx.invitePublicLimit }, async (request, reply) => {
-    const body = parseBody(ResetPasswordBody, request.body);
-    const { userId, sessionToken } = await resetPassword(
-      { ...acceptDeps, disconnectUser: ctx.disconnectUser },
-      body,
-    );
-    setSessionCookie(reply, sessionToken, ctx.secureCookie);
-    return { sessionToken, user: loadUser(ctx.db, userId) };
-  });
+  fastify.post(
+    "/api/v1/invites/reset",
+    { onRequest: ctx.invitePublicLimit },
+    inSection(ctx.db, async (request, reply) => {
+      const body = parseBody(ResetPasswordBody, request.body);
+      const { userId, sessionToken } = await resetPassword(
+        { ...acceptDeps, disconnectUser: ctx.disconnectUser },
+        body,
+      );
+      setSessionCookie(reply, sessionToken, ctx.secureCookie);
+      return { sessionToken, user: loadUser(ctx.db, userId) };
+    }),
+  );
 
   fastify.patch(
     "/api/v1/me",
@@ -219,7 +227,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
   fastify.post(
     "/api/v1/me/password",
     { onRequest: ctx.loginLimit, preHandler: requireSession(ctx) },
-    async (request, reply) => {
+    inSection(ctx.db, async (request, reply) => {
       const me = sessionUser(request);
       if (me.role === "owner") throw apiError("FORBIDDEN", "owner 비밀번호는 로컬 토큰이다 — .env 로 바꾼다");
       const body = parseBody(ChangePasswordBody, request.body);
@@ -230,6 +238,6 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       revokePendingResetLinks(ctx.db, { workspaceId: ctx.workspaceId, targetUserId: me.id, now: now() });
       ctx.logger.info({ userId: me.id }, "password changed");
       return reply.status(204).send();
-    },
+    }),
   );
 }

@@ -45,36 +45,38 @@ export async function tick(deps: SchedulerDeps, now: Date): Promise<void> {
 }
 
 async function runDue(deps: SchedulerDeps, a: AutomationRow, timeZone: string, now: Date): Promise<void> {
-  // dueSchedules 가 next_run_at <= now 로 골랐으므로 비어 있지 않다
-  const seen = a.nextRunAt as Date;
-  let next: Date;
-  try {
-    next = nextRunAt(a.scheduleJson as AutomationSchedule, timeZone, now);
-  } catch (err) {
-    // 다음 시각을 셀 수 없다(DB 를 직접 고친 예약 등) — 그대로 두면 매분 같은 실패를 되풀이하므로 그 예약을 멈춘다.
-    // 예약을 고치거나 켜면(rescheduleOne), 시간대를 바꾸면(rescheduleAll) 다시 센다
-    if (claimRun(deps.db, a.id, seen, null, now)) markFailed(deps, a, err);
-    return;
-  }
-  if (!claimRun(deps.db, a.id, seen, next, now)) return; // 다른 틱이 가져갔거나 그사이 끄기·예약 변경
-  const lateMs = now.getTime() - seen.getTime();
-  if (lateMs > MISSED_GRACE_MS) {
-    updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "skipped" });
-    deps.ops.record({
-      kind: "automation_skipped",
-      key: `automation:${a.id}`,
-      severity: "warn",
-      detail: { automationId: a.id, lateMs },
-    });
-    return;
-  }
-  try {
-    await postAutomationMessage(deps, a);
-  } catch (err) {
-    markFailed(deps, a, err);
-    return;
-  }
-  updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "ok" });
+  return deps.db.section(async () => {
+    // dueSchedules 가 next_run_at <= now 로 골랐으므로 비어 있지 않다
+    const seen = a.nextRunAt as Date;
+    let next: Date;
+    try {
+      next = nextRunAt(a.scheduleJson as AutomationSchedule, timeZone, now);
+    } catch (err) {
+      // 다음 시각을 셀 수 없다(DB 를 직접 고친 예약 등) — 그대로 두면 매분 같은 실패를 되풀이하므로 그 예약을 멈춘다.
+      // 예약을 고치거나 켜면(rescheduleOne), 시간대를 바꾸면(rescheduleAll) 다시 센다
+      if (claimRun(deps.db, a.id, seen, null, now)) markFailed(deps, a, err);
+      return;
+    }
+    if (!claimRun(deps.db, a.id, seen, next, now)) return; // 다른 틱이 가져갔거나 그사이 끄기·예약 변경
+    const lateMs = now.getTime() - seen.getTime();
+    if (lateMs > MISSED_GRACE_MS) {
+      updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "skipped" });
+      deps.ops.record({
+        kind: "automation_skipped",
+        key: `automation:${a.id}`,
+        severity: "warn",
+        detail: { automationId: a.id, lateMs },
+      });
+      return;
+    }
+    try {
+      await postAutomationMessage(deps, a);
+    } catch (err) {
+      markFailed(deps, a, err);
+      return;
+    }
+    updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "ok" });
+  });
 }
 
 /**

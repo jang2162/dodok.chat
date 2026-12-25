@@ -1,3 +1,4 @@
+import { inSection } from "../../http/in-section";
 import { CloseSubsessionBody, Id, OpenSubsessionsBody } from "@dodok/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -29,7 +30,7 @@ export function registerSubsessionRoutes(fastify: FastifyInstance, ctx: Subsessi
   fastify.post(
     "/api/v1/conversations/:id/subsessions",
     { preHandler: requireSession(ctx) },
-    async (request, reply) => {
+    inSection(ctx.db, async (request, reply) => {
       const user = sessionUser(request);
       const { id } = parseParams(Params, request.params);
       const body = parseBody(OpenSubsessionsBody, request.body);
@@ -42,13 +43,13 @@ export function registerSubsessionRoutes(fastify: FastifyInstance, ctx: Subsessi
         targets: body.targets,
       });
       return reply.code(201).send(result);
-    },
+    }),
   );
 
   fastify.post(
     "/api/v1/conversations/:id/close-subsession",
     { preHandler: requireSession(ctx) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
       const { id } = parseParams(Params, request.params);
       const body = parseBody(CloseSubsessionBody, request.body ?? {});
@@ -63,6 +64,6 @@ export function registerSubsessionRoutes(fastify: FastifyInstance, ctx: Subsessi
         ...(body.cascade === undefined ? {} : { cascade: body.cascade }),
       });
       return { conversation };
-    },
+    }),
   );
 }

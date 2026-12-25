@@ -99,7 +99,14 @@ export function createOpsService(deps: {
   let closed = false;
   const openWindow = (id: string) => {
     if (closed) return;
-    const timer = setTimeout(() => flushWindow(id), OPS_EMIT_COALESCE_MS);
+    const timer = setTimeout(
+      () =>
+        db.later(
+          async () => flushWindow(id),
+          (err) => logger.error({ err }, "ops window flush failed"),
+        ),
+      OPS_EMIT_COALESCE_MS,
+    );
     timer.unref();
     windows.set(id, { timer });
   };

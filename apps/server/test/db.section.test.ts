@@ -1,6 +1,6 @@
 import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createSections, type Sections } from "../src/db/section";
+import { createSections, released, type Sections } from "../src/db/section";
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -129,6 +129,65 @@ describe("구역", () => {
     });
     await late;
     expect(order).toEqual(["다른 구역 시작", "다른 구역 끝", "늦은 일"]);
+  });
+  it("바깥 일을 기다리는 동안 자리를 비우고, 끝나면 이어 돈다", async () => {
+    const order: string[] = [];
+    let answer = () => {};
+    const slow = s.section(async () => {
+      order.push("묻기");
+      await released(() => new Promise<void>((resolve) => (answer = resolve)));
+      order.push("받음");
+      await tick();
+      order.push("받아 씀");
+    });
+    await s.section(async () => void order.push("그사이"));
+    answer();
+    const after = s.section(async () => void order.push("다음"));
+    await Promise.all([slow, after]);
+    expect(order[0]).toBe("묻기");
+    expect(order[1]).toBe("그사이");
+    expect(order.indexOf("받아 씀") - order.indexOf("받음")).toBe(1);
+  });
+  it("next 로 비운 자리는 그 일이 여는 구역이 먼저 받는다", async () => {
+    const order: string[] = [];
+    const post = s.section(async () => {
+      order.push("저장");
+      await tick();
+      await released(() => s.section(async () => void order.push("라우팅")), { next: true });
+      order.push("결과");
+    });
+    const other = s.section(async () => void order.push("다른 일"));
+    await Promise.all([post, other]);
+    expect(order).toEqual(["저장", "라우팅", "다른 일", "결과"]);
+  });
+  it("바깥 일이 답을 넣으려고 여는 구역과 서로 기다리지 않는다", async () => {
+    const got = await s.section(async () => released(() => s.section(async () => "답")));
+    expect(got).toBe("답");
+  });
+  it("바깥 일이 던지면 자리를 되찾은 뒤 던진다", async () => {
+    const order: string[] = [];
+    await s.section(async () => {
+      await released(async () => {
+        throw new Error("끊김");
+      }).catch((err: Error) => order.push(err.message));
+      expect(s.inside()).toBe(true);
+    });
+    expect(order).toEqual(["끊김"]);
+  });
+  it("트랜잭션 안에서는 자리를 비울 수 없다", async () => {
+    await expect(s.tx(async () => released(async () => 1))).rejects.toThrow("트랜잭션 안에서");
+    expect(sqlite.inTransaction).toBe(false);
+  });
+  it("later 는 던진 것을 받아 줄 곳으로 보낸다", async () => {
+    const failed: unknown[] = [];
+    s.later(
+      async () => {
+        throw new Error("x");
+      },
+      (err) => failed.push((err as Error).message),
+    );
+    await s.idle();
+    expect(failed).toEqual(["x"]);
   });
   it("이어 도는 일은 먼저 와 있던 줄보다 앞선다", async () => {
     const order: string[] = [];

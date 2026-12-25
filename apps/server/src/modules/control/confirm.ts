@@ -5,7 +5,7 @@ import {
   type Message,
 } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
+import type { Db, DbOrTx } from "../../db/client";
 import { approvals as approvalsTable, componentInteractions, users } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
@@ -28,7 +28,7 @@ const ORIGIN_EXCERPT_MAX = 120;
 const ORIGIN_HOPS_MAX = 40;
 
 export type ConfirmDeps = {
-  db: DbOrTx;
+  db: Db;
   logger: Pick<Logger, "warn" | "error">;
   approvals: Pick<ApprovalsService, "openControl" | "closeControl">;
   workspaceId: string;
@@ -98,7 +98,14 @@ export function createConfirmations(deps: ConfirmDeps): Confirmations {
         expiresAt: new Date(createdAt.getTime() + ttlMs),
       });
       return new Promise<Approval>((resolve) => {
-        const timer = setTimeout(() => expire(approval.id), ttlMs);
+        const timer = setTimeout(
+          () =>
+            db.later(
+              async () => expire(approval.id),
+              (err) => logger.error({ err }, "control confirmation expire failed"),
+            ),
+          ttlMs,
+        );
         timer.unref?.();
         waiters.set(approval.id, { runId: run.id, settle: resolve, timer });
       });

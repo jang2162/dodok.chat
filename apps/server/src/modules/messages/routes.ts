@@ -133,7 +133,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
   fastify.delete(
     "/api/v1/messages/:id",
     { preHandler: requirePolicy(ctx, authorizeRead) },
-    async (request) => {
+    inSection(ctx.db, async (request) => {
       const { id } = parseParams(MessageParams, request.params);
       const user = sessionUser(request);
       if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
@@ -149,6 +149,6 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
         { messageId: id, userId: user.id },
       );
       return { message };
-    },
+    }),
   );
 }

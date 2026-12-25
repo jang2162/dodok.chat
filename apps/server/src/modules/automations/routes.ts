@@ -197,13 +197,17 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
 
   // 지금 실행 — 종류·켜짐과 무관하게 문구만 게시한다(웹훅 원문 블록 없음). 요청 하나에 게시 하나이고 next_run_at 은 건드리지 않는다
   // (틱의 회차와 따로 센다). 보관한 채널이면 CHANNEL_ARCHIVED 를 그대로 돌려주고 결과는 남기지 않는다 — 누른 사람이 그 자리에서 본다
-  fastify.post("/api/v1/automations/:id/run", admin, async (request, reply) => {
-    const { id } = parseParams(AutomationParams, request.params);
-    const message = await postAutomationMessage(ctx.post, requireAutomation(ctx.db, id));
-    // 게시는 라우터를 기다린다 — 그사이 지워졌으면 결과를 남길 행이 없다(웹훅과 같다). 글은 올랐으니 202 로 답한다
-    if (getAutomation(ctx.db, ctx.workspaceId, id) !== undefined)
-      updateAutomation(ctx.db, ctx.workspaceId, id, { lastRunAt: now(), lastStatus: "ok" });
-    const result: AutomationPosted = { messageId: message.id };
-    return reply.status(202).send(result);
-  });
+  fastify.post(
+    "/api/v1/automations/:id/run",
+    admin,
+    inSection(ctx.db, async (request, reply) => {
+      const { id } = parseParams(AutomationParams, request.params);
+      const message = await postAutomationMessage(ctx.post, requireAutomation(ctx.db, id));
+      // 게시는 라우터를 기다린다 — 그사이 지워졌으면 결과를 남길 행이 없다(웹훅과 같다). 글은 올랐으니 202 로 답한다
+      if (getAutomation(ctx.db, ctx.workspaceId, id) !== undefined)
+        updateAutomation(ctx.db, ctx.workspaceId, id, { lastRunAt: now(), lastStatus: "ok" });
+      const result: AutomationPosted = { messageId: message.id };
+      return reply.status(202).send(result);
+    }),
+  );
 }

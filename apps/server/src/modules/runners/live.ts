@@ -2,6 +2,7 @@
  * 붙은 러너에 묻는 REST 쪽 도우미 — 러너 어댑터의 hello 내용(메모리)·fs.list·project.check, 그리고 러너 천장과의 대조. 천장은
  * 러너가 런마다 다시 본다(RUNNER_CEILING) — 여기 대조는 만들고 고칠 때 화면에 바로 알리는 몫이다(러너 일반화 계획 Task 4)
  */
+import { released } from "../../db/section";
 import {
   permissionModeRank,
   type RunnerCeilingItem,
@@ -113,7 +114,7 @@ export async function askRunner<T>(
 ): Promise<T> {
   if (!runners) throw apiError("ADAPTER_UNAVAILABLE", "runner adapter not configured");
   try {
-    return await ask(runners);
+    return await released(() => ask(runners));
   } catch (err) {
     if (err instanceof AdapterError) throw apiError(err.code, err.message);
     throw err;

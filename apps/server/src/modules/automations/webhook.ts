@@ -8,6 +8,8 @@
  * 재발급·삭제됐으면 404 — 본문을 받는 데는 시한이 없다).
  * 404 는 모두 같은 본문이다 — 토큰이 맞았는지·꺼졌는지를 응답으로 드러내지 않는다(막힌 주소에서는 둘 다 같은 429)
  */
+import { released } from "../../db/section";
+import { inSection } from "../../http/in-section";
 import type { AutomationPosted, BridgeAuthGuard, Message } from "@dodok/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Db } from "../../db/client";
@@ -90,7 +92,7 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
     scope.post(
       "/hooks/:token",
       { onRequest: authorize, bodyLimit: WEBHOOK_BODY_MAX },
-      async (request, reply) => {
+      inSection(ctx.db, async (request, reply) => {
         const verified = accepted.get(request) as LiveWebhook;
         const raw = typeof request.body === "string" ? request.body : "";
         const block = webhookBlock(raw, request.headers["content-type"]);
@@ -115,7 +117,7 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
         }
         const result: AutomationPosted = { messageId: message.id };
         try {
-          await ctx.post.route(message);
+          await released(() => ctx.post.route(message), { next: true });
         } catch (err) {
           // 글은 이미 올랐다 — 오류로 답하면 보낸 쪽이 다시 보내 같은 글이 두 번 오른다. 받은 것으로 답하고 결과만 error 로
           failed(err);
@@ -127,7 +129,7 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
             lastStatus: "ok",
           });
         return reply.status(202).send(result);
-      },
+      }),
     );
   });
 }

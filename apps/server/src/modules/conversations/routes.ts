@@ -98,32 +98,36 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
   );
 
   /** 제목 바꾸기·닫기·다시 열기 — 만든 사람·세션 관리자·admin 이상(authorizeConversationManage). 둘 다 오면 제목부터 */
-  fastify.patch("/api/v1/conversations/:id", { preHandler: requireSession(ctx) }, async (request) => {
-    const user = sessionUser(request);
-    const { id } = parseParams(ConversationParams, request.params);
-    const patch = parseBody(ConversationPatch, request.body);
-    // 남의 DM 의 세션은 역할 판정(403)보다 먼저 404 — auth/channel-access.ts
-    const current = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
-    if (!current) throw apiError("NOT_FOUND", "conversation not found");
-    authorizeConversationManage(user.role, conversationActor(ctx.db, current, user.id));
-    let conversation = current;
-    if (patch.title !== undefined) conversation = renameConversation(ctx.db, ctx.bus, id, patch.title);
-    if (patch.closed !== undefined) {
-      conversation = await setConversationClosed(
-        {
-          db: ctx.db,
-          bus: ctx.bus,
-          runs: ctx.orchestrator,
-          ...(ctx.subsessions ? { subsessions: ctx.subsessions.closeHooks } : {}),
-        },
-        {
-          conversationId: id,
-          byUserId: user.id,
-          closed: patch.closed,
-          ...(patch.cascade === undefined ? {} : { cascade: patch.cascade }),
-        },
-      );
-    }
-    return { conversation: hydrateSubsession(ctx.db, conversation) };
-  });
+  fastify.patch(
+    "/api/v1/conversations/:id",
+    { preHandler: requireSession(ctx) },
+    inSection(ctx.db, async (request) => {
+      const user = sessionUser(request);
+      const { id } = parseParams(ConversationParams, request.params);
+      const patch = parseBody(ConversationPatch, request.body);
+      // 남의 DM 의 세션은 역할 판정(403)보다 먼저 404 — auth/channel-access.ts
+      const current = getReadableConversation(ctx.db, id, user.workspaceId, user.id);
+      if (!current) throw apiError("NOT_FOUND", "conversation not found");
+      authorizeConversationManage(user.role, conversationActor(ctx.db, current, user.id));
+      let conversation = current;
+      if (patch.title !== undefined) conversation = renameConversation(ctx.db, ctx.bus, id, patch.title);
+      if (patch.closed !== undefined) {
+        conversation = await setConversationClosed(
+          {
+            db: ctx.db,
+            bus: ctx.bus,
+            runs: ctx.orchestrator,
+            ...(ctx.subsessions ? { subsessions: ctx.subsessions.closeHooks } : {}),
+          },
+          {
+            conversationId: id,
+            byUserId: user.id,
+            closed: patch.closed,
+            ...(patch.cascade === undefined ? {} : { cascade: patch.cascade }),
+          },
+        );
+      }
+      return { conversation: hydrateSubsession(ctx.db, conversation) };
+    }),
+  );
 }
