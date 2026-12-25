@@ -148,8 +148,8 @@ importers:
   apps/web:
     dependencies:
       '@develma/ui':
-        specifier: 0.11.0
-        version: 0.11.0(@tailwindcss/vite@4.3.5(vite@8.3.8(@types/node@24.13.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)))(react-aria-components@1.23.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-aria@3.54.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.5)(typescript@5.9.3)
+        specifier: 0.12.0
+        version: 0.12.0(@tailwindcss/vite@4.3.5(vite@8.3.8(@types/node@24.13.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)))(react-aria-components@1.23.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-aria@3.54.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.5)(typescript@5.9.3)
       '@dnd-kit/core':
         specifier: 6.3.1
         version: 6.3.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -1284,8 +1284,8 @@ packages:
     resolution: {integrity: sha512-QxULHAm7cNu72w97JUNCBFODFaXpbDg+dP8b/oWFAZ2MTRppA3U00Y2L1HqaS4J6yBqxwa/Y3nMBaxVKbB/NsA==}
     engines: {node: '>=20.19.0'}
 
-  '@develma/ui@0.11.0':
-    resolution: {integrity: sha512-+rRD01N95FFU9oAS/hTl9pH/aHBhSo3b8zfuwNP1AXms7pHFPEHchqdsCwM85Mg8GEIKQ91lMOZ9DY9FzY8iuw==}
+  '@develma/ui@0.12.0':
+    resolution: {integrity: sha512-tSvOb7DyvNSRo7P0LSSUscZPP+axWUP72r4kh5mA+v8EO1a4SjAHPkjaWxY2b3p9vpZsK+NpON/Re/14fBso4A==}
     hasBin: true
     peerDependencies:
       '@storybook/addon-docs': '>=10.5.10'
@@ -8583,7 +8583,7 @@ snapshots:
 
   '@csstools/css-tokenizer@4.0.0': {}
 
-  '@develma/ui@0.11.0(@tailwindcss/vite@4.3.5(vite@8.3.8(@types/node@24.13.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)))(react-aria-components@1.23.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-aria@3.54.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.5)(typescript@5.9.3)':
+  '@develma/ui@0.12.0(@tailwindcss/vite@4.3.5(vite@8.3.8(@types/node@24.13.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.13)(yaml@2.9.1)))(react-aria-components@1.23.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-aria@3.54.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.5)(typescript@5.9.3)':
     dependencies:
       '@internationalized/date': 3.12.4
       cva: 1.0.0-beta.12(typescript@5.9.3)
