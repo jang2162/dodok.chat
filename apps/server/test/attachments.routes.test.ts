@@ -7,7 +7,7 @@ import { rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { Readable } from "node:stream";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import Fastify from "fastify";
 import pino from "pino";
 import { eq } from "drizzle-orm";
@@ -16,14 +16,14 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type App, createApp, startAttachmentSweeper } from "../src/app";
 import { SESSION_COOKIE } from "../src/auth";
 import { attachments, channels } from "../src/db/schema";
-import { BlobStoreCheckError, localBlobPath as blobPath } from "../src/modules/attachments/blob-store";
+import { BlobStoreCheckError } from "../src/modules/attachments/blob-store";
 import { createS3BlobStore } from "../src/modules/attachments/s3-store";
 import { type BlobLocks, createBlobLocks, sha256Of } from "../src/modules/attachments/store";
 import { registerAttachmentRoutes } from "../src/modules/attachments/routes";
 import { markBound, uploadAttachment } from "../src/modules/attachments/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { issueBridgeToken } from "../src/modules/setup/tokens";
-import { attachmentsDirOf, bootTestApp, login, testConfig } from "./helpers/app";
+import { attachmentsDirOf, bootTestApp, orgBlobPath as blobPath, login, testConfig } from "./helpers/app";
 import { testEnv } from "./helpers/env";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { MEMORY_S3_CONFIG, type MemoryS3, memoryS3 } from "./helpers/memory-s3";
@@ -899,7 +899,7 @@ describe("첨부 정리 배선 (스펙 4.7)", () => {
   it("앱: 부팅 때 고아 블롭을 치우고, 업로드와 정리가 같은 잠금 객체를 지난다", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-att-sweep-"));
     const orphan = sha256Of(Buffer.from("orphan"));
-    mkdirSync(join(dir, orphan.slice(0, 2)), { recursive: true });
+    mkdirSync(dirname(blobPath(dir, orphan)), { recursive: true });
     writeFileSync(blobPath(dir, orphan), "orphan");
     const inner = createBlobLocks();
     const seen: string[] = [];
@@ -956,7 +956,7 @@ describe("첨부 정리 배선 (스펙 4.7)", () => {
   }
   const writeOrphan = (dir: string, label: string) => {
     const sha = sha256Of(Buffer.from(label));
-    mkdirSync(join(dir, sha.slice(0, 2)), { recursive: true });
+    mkdirSync(dirname(blobPath(dir, sha)), { recursive: true });
     writeFileSync(blobPath(dir, sha), label);
     return sha;
   };

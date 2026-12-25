@@ -4,6 +4,7 @@
  * 로그로 나가지 않게
  */
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -84,6 +85,56 @@ export function s3ClientConfig(
     // NodeHttpHandler 옵션 객체 꼴 — requestTimeout 은 throwOnRequestTimeout 이 없으면 경고만 찍고 계속 기다린다
     requestHandler: { ...timeouts, throwOnRequestTimeout: true },
   };
+}
+
+/** 한꺼번에 보내는 복사의 수 */
+const COPY_AT_ONCE = 8;
+
+/**
+ * 블롭을 같은 버킷의 다른 앞부분으로 복사한다(0.3.0 으로 옮길 때). 저장소 안에서 복사하므로 내려받지 않는다. 옛 객체는 지우지 않는다.
+ * 이미 있는 것은 건너뛰고, 원본이 없는 것은 이름을 돌려준다
+ */
+export async function copyS3Blobs(
+  cfg: S3Config,
+  toPrefix: string,
+  shas: string[],
+  client?: S3Client,
+): Promise<{ copied: number; missing: string[] }> {
+  const s3 = client ?? new S3Client(s3ClientConfig(cfg));
+  const Bucket = cfg.bucket;
+  const has = async (Key: string): Promise<boolean> => {
+    try {
+      await s3.send(new HeadObjectCommand({ Bucket, Key }));
+      return true;
+    } catch (err) {
+      if (isNotFound(err)) return false;
+      throw new Error(`S3 HeadObject 실패: ${describe(err)}`);
+    }
+  };
+  const waiting = [...shas];
+  const missing: string[] = [];
+  let copied = 0;
+  const worker = async () => {
+    for (let sha = waiting.pop(); sha !== undefined; sha = waiting.pop()) {
+      const tail = `${sha.slice(0, 2)}/${sha}`;
+      if (await has(toPrefix + tail)) continue;
+      const from = cfg.prefix + tail;
+      if (!(await has(from))) {
+        missing.push(sha);
+        continue;
+      }
+      try {
+        // CopySource 는 URL 로 적는다 — 앞부분에 한글이나 빈칸이 있을 수 있다
+        const CopySource = `${Bucket}/${from.split("/").map(encodeURIComponent).join("/")}`;
+        await s3.send(new CopyObjectCommand({ Bucket, Key: toPrefix + tail, CopySource }));
+      } catch (err) {
+        throw new Error(`S3 CopyObject 실패: ${describe(err)}`);
+      }
+      copied++;
+    }
+  };
+  await Promise.all(Array.from({ length: COPY_AT_ONCE }, worker));
+  return { copied, missing };
 }
 
 export function createS3BlobStore(

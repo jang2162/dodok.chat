@@ -7,6 +7,9 @@ import { type App, type AppDeps, createApp } from "../../src/app";
 import { createLatestRunnerVersion } from "../../src/modules/runners/latest";
 import { createLatestPluginRelease } from "../../src/modules/setup/plugin-latest";
 import { loadConfig, type ServerConfig } from "../../src/config";
+import { DEFAULT_ORG_ID } from "../../src/default-org";
+import { localBlobPath } from "../../src/modules/attachments/blob-store";
+import { attachmentsDirOf as orgAttachmentsDir } from "../../src/org-files";
 import { memberships, users } from "../../src/db/schema";
 import type { PushTransport, TransportKind } from "../../src/modules/push/transports/types";
 import type { PushSend } from "../../src/modules/push/transports/webpush";
@@ -47,7 +50,11 @@ export function avatarsDirOf(app: App): string | undefined {
   return avatarsDirs.get(app);
 }
 
-/** bootTestApp 으로 띄운 앱의 첨부 디렉터리 — 블롭 파일을 디스크에서 직접 볼 때(blobPath(dir, sha)) 쓴다 */
+/** 기본 조직의 블롭 파일 자리 — `dir` 은 앱에 준 DODOK_ATTACHMENTS_DIR */
+export const orgBlobPath = (dir: string, sha: string): string =>
+  localBlobPath(orgAttachmentsDir({ DODOK_ATTACHMENTS_DIR: dir, DODOK_DATA_DIR: dir }, DEFAULT_ORG_ID), sha);
+
+/** bootTestApp 으로 띄운 앱의 DODOK_ATTACHMENTS_DIR — 블롭 파일을 디스크에서 직접 볼 때(orgBlobPath(dir, sha)) 쓴다 */
 export function attachmentsDirOf(app: App): string | undefined {
   return attachmentsDirs.get(app);
 }

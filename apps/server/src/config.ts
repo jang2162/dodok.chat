@@ -78,7 +78,8 @@ const service = z.object({
       "0.3.0 앞의 SQLite 파일. `migrate` 가 여기서 가져온다. 비우면 `<DODOK_DATA_DIR>/dodok.sqlite`.",
   }),
   DODOK_ATTACHMENTS_DIR: env(z.string().optional(), {
-    description: "첨부 폴더. 비우면 `<DODOK_DATA_DIR>/attachments`. `STORAGE_DRIVER=fs` 에서만 쓴다.",
+    description:
+      "첨부를 다른 디스크에 둘 때 그 폴더. 비우면 `DODOK_DATA_DIR`. 첨부는 이 아래 `orgs/<조직>/attachments` 에 쌓인다. `STORAGE_DRIVER=fs` 에서만 쓴다.",
   }),
   STORAGE_DRIVER: env(z.enum(["fs", "s3"]).default("fs"), {
     description: "첨부를 두는 곳. `s3` 면 아래 `S3_*` 의 버킷이다. 바꿔도 이미 있는 첨부는 옮기지 않는다.",
@@ -213,6 +214,7 @@ export type ServerConfig = Values & {
   database: { url: string; poolMax: number };
   /** 0.3.0 앞의 SQLite 파일 — 옮길 자료가 남았는지 볼 때만 쓴다 */
   dbPath: string;
+  /** 0.3.0 앞의 첨부 폴더 — 옮길 때만 읽는다. 지금의 자리는 org-files.ts */
   attachmentsDir: string;
   attachmentsStorage: "fs" | "s3";
   s3?: S3Config;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, createReadStream, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, createReadStream, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
@@ -7,6 +7,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { sqliteMigrationsFolder } from "../runtime";
 import { SqliteImportError } from "./error";
 import { openSqlite, type SqliteDb } from "./open";
+import { assertSpace, type FreeBytes } from "./space";
 import {
   convert,
   convertPlain,
@@ -60,7 +61,10 @@ export class SqliteSource {
   ) {}
 
   /** 복사하는 동안 원본이 바뀌었거나, 손상됐거나, 이 판보다 새로운 DB 면 던진다 */
-  static async open(file: string): Promise<SqliteSource> {
+  static async open(file: string, free?: FreeBytes): Promise<SqliteSource> {
+    const size = SUFFIXES.reduce((sum, x) => sum + (existsSync(file + x) ? statSync(file + x).size : 0), 0);
+    // 사본만큼에, 옛 마이그레이션이 테이블을 다시 만들며 쓰는 만큼을 더한다
+    assertSpace(tmpdir(), size * 2, "SQLite 사본을 만들", free);
     const dir = mkdtempSync(join(tmpdir(), "dodok-sqlite-"));
     try {
       const copy = join(dir, "dodok.sqlite");

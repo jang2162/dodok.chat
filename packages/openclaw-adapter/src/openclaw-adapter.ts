@@ -50,8 +50,8 @@ export type {
 } from "./connection/gateway-connection";
 
 export type OpenClawAdapterOptions = {
-  /** 디바이스 아이덴티티·토큰은 Gateway 마다 `${dataDir}/gateways/<id>/` (스펙 3.3) */
-  dataDir: string;
+  /** 디바이스 아이덴티티·토큰은 Gateway 마다 `${gatewaysDir}/<id>/` (스펙 3.3) */
+  gatewaysDir: string;
   /**
    * 플러그인 핸드셰이크 인증은 `verifyToken`(통과면 토큰 id 와 그 토큰의 Gateway — 세션이 기억하고 폐기 때 그 id 로 끊는다).
    * 꺼졌거나 없는 Gateway 의 토큰은 거절한다. `clientAddress` 는 거절 로그의 원격 주소(없으면 `handshake.address`) —
@@ -184,7 +184,7 @@ export function createOpenClawAdapter(opts: OpenClawAdapterOptions): OpenClawAda
   });
 
   const manager = createGatewayManager({
-    dataDir: opts.dataDir,
+    gatewaysDir: opts.gatewaysDir,
     bridge,
     connector: opts.connector ?? connectGateway,
     logger,

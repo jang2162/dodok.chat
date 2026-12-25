@@ -2,6 +2,7 @@
  * Gateway API(멀티 Gateway 스펙 「Gateway API」 절·계획 판정 PG6·PG7·PG9) — `.env` 없이 Gateway 0개로 뜨고, 연결 페이지 API 로 추가·수정·삭제하면
  * 재시작 없이 어댑터가 따라온다. 공유 토큰 원문은 응답·목록·로그·설정 상태 어디에도 없다. 브리지 토큰은 Gateway 아래.
  */
+import { DEFAULT_ORG_ID } from "../src/default-org";
 import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
@@ -189,7 +190,9 @@ describe("Gateway 추가·브리지 토큰·삭제 — 실제 어댑터 + 가짜
       expect(body).not.toContain(gw.token);
     }
     // 디바이스 아이덴티티는 그 Gateway 의 디렉터리에(멀티 Gateway 스펙 「디바이스 아이덴티티」 절)
-    expect(existsSync(join(live.dir, "gateways", summary.id, "device.json"))).toBe(true);
+    expect(existsSync(join(live.dir, "orgs", DEFAULT_ORG_ID, "gateways", summary.id, "device.json"))).toBe(
+      true,
+    );
   });
 
   it("이름 겹침 409(이름 칸), http(s) 주소·빈 이름·33자 이름·빈 토큰 400, 없는 id 404", async () => {
@@ -319,7 +322,9 @@ describe("Gateway 추가·브리지 토큰·삭제 — 실제 어댑터 + 가짜
     const [office, home] = [await agent("main-office", a.id), await agent("main-home", b.id)];
     const pluginA = await plugin(live.app, tokenA.token);
     await plugin(live.app, tokenB.token);
-    await vi.waitFor(() => expect(existsSync(join(live.dir, "gateways", a.id, "device.json"))).toBe(true));
+    await vi.waitFor(() =>
+      expect(existsSync(join(live.dir, "orgs", DEFAULT_ORG_ID, "gateways", a.id, "device.json"))).toBe(true),
+    );
     await vi.waitFor(async () =>
       expect((await setupStatus(live)).gateways.map((g) => g.bridge.state)).toEqual([
         "connected",
@@ -339,7 +344,7 @@ describe("Gateway 추가·브리지 토큰·삭제 — 실제 어댑터 + 가짜
     );
     expect(byId.get(office.id)).toBeNull();
     expect(byId.get(home.id)).toBe(b.id);
-    expect(existsSync(join(live.dir, "gateways", a.id))).toBe(false);
+    expect(existsSync(join(live.dir, "orgs", DEFAULT_ORG_ID, "gateways", a.id))).toBe(false);
     // 그 Gateway 의 토큰 행이 없어 다시 붙지 못한다(끊기 자체는 어댑터 테스트 multi-gateway 가 본다)
     expect(await tryBridge(live.app.url, tokenA.token)).toBe("UNAUTHORIZED");
     await expect(pluginA.reconnect()).rejects.toThrow(/UNAUTHORIZED/);

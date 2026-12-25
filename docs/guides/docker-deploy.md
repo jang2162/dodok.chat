@@ -127,7 +127,7 @@ docker compose logs app | grep -E 'gateway connected|pairing required'
 
 - `"gateway connected"` 줄의 `gatewayVersion` 이 저장소가 핀한 OpenClaw 버전(`packages/openclaw-adapter/package.json` 의 `@openclaw/gateway-client`)과 같은지 본다. 원격이 `2026.9.5` 이상이면 플러그인은 ADR 0004 이후 번들이어야 한다(`docs/guides/live-smoke.md` 「원격 Gateway 에서 같은 절차를」 절).
 - `"gateway pairing required; retrying"` 줄이 **계속** 나오면 그 줄의 `requestId` 필드 값으로 [B] 에서 `openclaw devices approve <requestId>`.
-- 디바이스 아이덴티티와 디바이스 토큰은 Gateway 마다 `/data/gateways/<Gateway id>/` 에 생긴다 — `device.json`, 그리고 Gateway 가 디바이스 토큰을 내주면 `device-tokens.json`(볼륨 — 재시작해도 다시 페어링하지 않는다). 주소를 바꾸면 그 Gateway 의 `device-tokens.json` 이 지워져 다시 페어링하고, Gateway 를 지우면 그 디렉터리가 지워진다.
+- 디바이스 아이덴티티와 디바이스 토큰은 Gateway 마다 `/data/orgs/<조직 id>/gateways/<Gateway id>/` 에 생긴다 — `device.json`, 그리고 Gateway 가 디바이스 토큰을 내주면 `device-tokens.json`(볼륨 — 재시작해도 다시 페어링하지 않는다). 주소를 바꾸면 그 Gateway 의 `device-tokens.json` 이 지워져 다시 페어링하고, Gateway 를 지우면 그 디렉터리가 지워진다.
 
 ### 4. [웹 → B] 플러그인 설치·브리지 토큰
 
@@ -391,7 +391,7 @@ bash scripts/check-deploy.sh app https://<도메인> "$(docker compose ps -q app
 
 - **수정** — 이름·주소·토큰. 이름만 바꾸면 다시 붙지 않는다. 주소나 토큰을 바꾸면 이 Gateway 만 다시 붙고, 진행 중인 런은 「다시 실행」 카드로 닫힌다. 주소를 바꾸면 디바이스 토큰이 지워져 다시 페어링한다(체크리스트 3 「페어링」). 플러그인과 브리지 토큰은 그대로다 — 브리지 토큰은 Gateway 주소와 상관없다.
 - **끄기** — 확인 없이 바로 끈다. Gateway 연결과 그 Gateway 플러그인의 브리지 세션을 끊고, 진행 중인 런은 `ADAPTER_UNAVAILABLE` run_error 카드(「다시 실행」)로 닫는다. 꺼진 동안 그 Gateway 의 에이전트를 부르면 곧바로 같은 카드가 남는다. 꺼진 Gateway 의 브리지 토큰은 핸드셰이크·첨부 HTTP 모두 거절된다(인증 실패로는 세지 않는다). 꺼진 Gateway 는 연결 상태 단추·배너·운영 화면 상태 카드·끊김 사건에서 빠진다. 「켜기」로 다시 붙으면 그 Gateway 의 플러그인이 hello 할 때 그 Gateway 에 에이전트를 둔 채널의 프롬프트를 다시 보낸다.
-- **삭제** — 상세 안에서 한 번 더 묻는다: 「「<이름>」 Gateway 를 삭제할까요?」 + 「이 Gateway 의 에이전트 N개는 남고 연결이 비어 옮기기를 기다립니다 · 브리지 토큰 M개가 지워집니다」(M 은 폐기된 토큰도 센다). 지우면 그 Gateway 의 브리지 토큰과 디바이스 디렉터리(`/data/gateways/<Gateway id>/`)가 지워지고, 에이전트는 남아 연결이 빈다 — 「연결」 목록의 「연결 없음」에 서고, 그 에이전트 상세에 「Gateway가 삭제되었습니다. 다른 Gateway로 이동하세요.」.
+- **삭제** — 상세 안에서 한 번 더 묻는다: 「「<이름>」 Gateway 를 삭제할까요?」 + 「이 Gateway 의 에이전트 N개는 남고 연결이 비어 옮기기를 기다립니다 · 브리지 토큰 M개가 지워집니다」(M 은 폐기된 토큰도 센다). 지우면 그 Gateway 의 브리지 토큰과 디바이스 디렉터리(`/data/orgs/<조직 id>/gateways/<Gateway id>/`)가 지워지고, 에이전트는 남아 연결이 빈다 — 「연결」 목록의 「연결 없음」에 서고, 그 에이전트 상세에 「Gateway가 삭제되었습니다. 다른 Gateway로 이동하세요.」.
   - **옮기기** — 그 에이전트 상세의 「다른 Gateway로 이동」(admin 이상 — member 는 원래 Gateway 와 옮길 Gateway 가 둘 다 자기 것일 때만)에서 옮길 Gateway 를 고른다. 그 Gateway 의 OpenClaw 에 같은 id 의 에이전트가 있어야 답하고, 그 Gateway 로 이미 등록된 같은 id 가 있으면 옮길 수 없다(「이동할 Gateway에 같은 id의 에이전트가 이미 있습니다」). 옮긴 뒤 그 에이전트의 run_error 카드 「다시 실행」은 새 Gateway 로 간다. 「다른 Gateway로 이동」는 연결된 에이전트 상세에도 있다 — 잘못 고른 Gateway 를 바로잡는 길도 같다.
   - 지운 Gateway 의 [B] 플러그인은 계속 다시 붙으려다 `token mismatch` 로 거절된다(카운터에는 세지 않는다) — [B] 에서 플러그인을 내리거나 계정 설정을 지운다.
 

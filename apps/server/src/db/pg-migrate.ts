@@ -14,6 +14,7 @@ import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import pg from "pg";
 import { migrationsFolder } from "../runtime";
 import { importIfNeeded, importState, assertUsable } from "../sqlite-import/import";
+import type { RelocateFiles } from "../sqlite-import/files";
 import type { Pg } from "./pg";
 
 const SOURCES: MigrationSource[] = [coreDbSource];
@@ -23,7 +24,7 @@ const RECORDS = { migrationsSchema: "drizzle", migrationsTable: "__drizzle_migra
 
 type Log = (line: string) => void;
 /** `sqliteFile` 은 0.3.0 앞의 DB 파일 — 있으면 스키마 다음에 옮긴다 */
-export type MigrateOptions = { sqliteFile: string; dir?: string };
+export type MigrateOptions = { sqliteFile: string; dir?: string; files?: RelocateFiles };
 
 /**
  * 아직 적용하지 않은 파일. Drizzle 처럼 마지막 기록보다 늦은 것으로 센다 — 개수로 견주면 더 새로운 판이 올린 DB 에서 되돌린 앱이 뜨지
@@ -55,7 +56,7 @@ function serviceMigrator(db: Pg, opts: MigrateOptions, log: Log = () => {}): Ser
       const pending = await pendingFiles(pool, dir);
       await drizzleMigrate(drizzle(pool), { migrationsFolder: dir, ...RECORDS });
       log(pending.length === 0 ? "dodok: 적용할 것이 없습니다" : `dodok: ${pending.length}건 적용`);
-      await importIfNeeded(db, opts.sqliteFile, log);
+      await importIfNeeded(db, opts.sqliteFile, log, opts.files);
     },
     async pending({ pool }) {
       const state = await importState(db, opts.sqliteFile);

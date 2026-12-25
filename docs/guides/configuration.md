@@ -28,7 +28,7 @@
 | `DODOK_BRIDGE_URL` | 아니오 | - | 아니오 | 아니오 | 플러그인이 붙을 공개 주소. 비우면 `PUBLIC_URL` 에서 만든다(`https:` → `wss:`, `/bridge`). |
 | `DODOK_DATA_DIR` | 아니오 | `./data` | 아니오 | 아니오 | 첨부·Gateway 신원을 두는 폴더. 이미지는 `/data` 로 고정한다. |
 | `DODOK_DB_PATH` | 아니오 | - | 아니오 | 아니오 | 0.3.0 앞의 SQLite 파일. `migrate` 가 여기서 가져온다. 비우면 `<DODOK_DATA_DIR>/dodok.sqlite`. |
-| `DODOK_ATTACHMENTS_DIR` | 아니오 | - | 아니오 | 아니오 | 첨부 폴더. 비우면 `<DODOK_DATA_DIR>/attachments`. `STORAGE_DRIVER=fs` 에서만 쓴다. |
+| `DODOK_ATTACHMENTS_DIR` | 아니오 | - | 아니오 | 아니오 | 첨부를 다른 디스크에 둘 때 그 폴더. 비우면 `DODOK_DATA_DIR`. 첨부는 이 아래 `orgs/<조직>/attachments` 에 쌓인다. `STORAGE_DRIVER=fs` 에서만 쓴다. |
 | `STORAGE_DRIVER` | 아니오 | `fs` | 아니오 | 아니오 | 첨부를 두는 곳. `s3` 면 아래 `S3_*` 의 버킷이다. 바꿔도 이미 있는 첨부는 옮기지 않는다. |
 | `S3_ENDPOINT` | 아니오 | - | 아니오 | 아니오 | S3 호환 저장소의 주소. 비우면 AWS. |
 | `S3_REGION` | 아니오 | - | 아니오 | 아니오 | 리전. `STORAGE_DRIVER=s3` 면 필수. |

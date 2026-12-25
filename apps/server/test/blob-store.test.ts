@@ -1,3 +1,4 @@
+import { DEFAULT_ORG_ID } from "../src/default-org";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -247,7 +248,9 @@ describe("S3 BlobStore", () => {
 
 describe("createBlobStore", () => {
   it("기본(local)은 DODOK_ATTACHMENTS_DIR 의 로컬 저장소, s3 면 S3 저장소", () => {
-    expect(createBlobStore(loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: "/tmp/x" })).kind).toBe("fs");
+    expect(
+      createBlobStore(loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: "/tmp/x" }), DEFAULT_ORG_ID).kind,
+    ).toBe("fs");
     const s3 = loadConfig({
       ...testEnv,
       STORAGE_DRIVER: "s3",
@@ -256,7 +259,7 @@ describe("createBlobStore", () => {
       S3_ACCESS_KEY_ID: "id",
       S3_SECRET_ACCESS_KEY: "secret",
     });
-    expect(createBlobStore(s3).kind).toBe("s3");
+    expect(createBlobStore(s3, DEFAULT_ORG_ID).kind).toBe("s3");
   });
 });
 
@@ -434,7 +437,10 @@ describe("createBlobStore — local 모드는 S3 SDK 를 읽지 않는다", () =
     const fresh = await import("../src/modules/attachments/blob-store");
     const dir = mkdtempSync(join(tmpdir(), "dodok-blob-lazy-"));
     try {
-      const store = fresh.createBlobStore(loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: dir }));
+      const store = fresh.createBlobStore(
+        loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: dir }),
+        DEFAULT_ORG_ID,
+      );
       await store.check();
       await store.put(sha("l"), bytes("l"));
       expect(store.kind).toBe("fs");
@@ -458,6 +464,7 @@ describe("createBlobStore — local 모드는 S3 SDK 를 읽지 않는다", () =
         S3_ACCESS_KEY_ID: "id",
         S3_SECRET_ACCESS_KEY: "secret",
       }),
+      DEFAULT_ORG_ID,
     );
     expect(store.kind).toBe("s3");
     // 앞 시험의 resetModules 로 s3-store 가 새 blob-store 를 읽어 클래스가 다를 수 있다 — 이름으로 본다

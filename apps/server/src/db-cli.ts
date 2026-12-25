@@ -5,7 +5,9 @@ import { loadConfig, type ServerConfig, sqliteFileOf } from "./config";
 import { openPg, type Pg } from "./db/pg";
 import { grantAppLogin, migratePg, pgMigrationStatus } from "./db/pg-migrate";
 import { useSecretKeys } from "./db/secrets";
+import { DEFAULT_ORG_ID } from "./default-org";
 import { SqliteImportError } from "./sqlite-import/error";
+import { createRelocator } from "./sqlite-import/files";
 import { assertImportable, formatDigests, type ImportState, importState } from "./sqlite-import/import";
 import { SqliteSource } from "./sqlite-import/source";
 
@@ -54,7 +56,9 @@ export async function runDbCommand(
     if (command === "migrate") {
       const config = loadConfig(env, () => {});
       useSecretKeys(config.SECRET_ENCRYPTION_KEYS);
-      await withPg(config, { limits: false }, (pg) => migratePg(pg, { sqliteFile: config.dbPath }, io.out));
+      await withPg(config, { limits: false }, (pg) =>
+        migratePg(pg, { sqliteFile: config.dbPath, files: createRelocator(config, DEFAULT_ORG_ID) }, io.out),
+      );
       return 0;
     }
     if (command === "migrate status")

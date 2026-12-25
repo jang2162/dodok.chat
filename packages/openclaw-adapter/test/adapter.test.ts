@@ -33,7 +33,7 @@ type Ack = (res: unknown) => void;
 
 let app: FastifyInstance;
 let ioServer: Server;
-let dataDir: string;
+let gatewaysDir: string;
 let adapter: OpenClawAdapter;
 let url: string;
 let events: AdapterEvent[];
@@ -61,9 +61,9 @@ beforeEach(async () => {
   gatewayHello = undefined;
   app = Fastify({ logger: false });
   ioServer = new Server(app.server, { transports: ["websocket"] });
-  dataDir = mkdtempSync(join(tmpdir(), "dodok-adapter-"));
+  gatewaysDir = mkdtempSync(join(tmpdir(), "dodok-adapter-"));
   adapter = createOpenClawAdapter({
-    dataDir,
+    gatewaysDir,
     bridge: {
       io: ioServer,
       verifyToken: (presented) => {
@@ -117,7 +117,7 @@ afterEach(async () => {
     vi.useRealTimers();
     ioServer.close();
     await app.close();
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(gatewaysDir, { recursive: true, force: true });
   }
 });
 
@@ -554,7 +554,7 @@ describe("createOpenClawAdapter — bridge.clientAddress", () => {
     const ownIo = new Server(ownApp.server, { transports: ["websocket"] });
     const ownLogger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
     const own = createOpenClawAdapter({
-      dataDir,
+      gatewaysDir,
       bridge: {
         io: ownIo,
         verifyToken: () => null,
@@ -1248,7 +1248,7 @@ describe("Gateway 프레임 덤프(frameDumpPath)", () => {
     const io = new Server();
     let onEvent: ((frame: EventFrame) => void) | undefined;
     const dumping = createOpenClawAdapter({
-      dataDir: dir,
+      gatewaysDir: dir,
       bridge: { io, verifyToken: () => ({ tokenId: "t1", gatewayId: CONNECTION_ID }), serverVersion: "test" },
       logger,
       onCanonical: async () => ({}),

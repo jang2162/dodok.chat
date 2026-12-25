@@ -74,7 +74,9 @@ async function serve(): Promise<void> {
   const unwritable = unwritableDataPath({
     dataDir: config.DODOK_DATA_DIR,
     dbPath: config.dbPath,
-    ...(config.attachmentsStorage === "s3" ? {} : { attachmentsDir: config.attachmentsDir }),
+    ...(config.attachmentsStorage === "s3" || config.DODOK_ATTACHMENTS_DIR === undefined
+      ? {}
+      : { attachmentsDir: config.DODOK_ATTACHMENTS_DIR }),
   });
   if (unwritable) {
     console.error(dataDirErrorMessage(unwritable));

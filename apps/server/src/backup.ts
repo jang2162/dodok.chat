@@ -2,7 +2,6 @@
 import {
   chmodSync,
   copyFileSync,
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -13,6 +12,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import { copyPrivateTree } from "./private-tree";
 
 const SIDE_FILES = ["vapid.json"];
 // Gateway 마다 디바이스 아이덴티티·디바이스 토큰 디렉터리(멀티 Gateway 스펙 「디바이스 아이덴티티」 절) — 통째로 담는다. 빠지면 복원 뒤 Gateway 마다 다시
@@ -101,18 +101,6 @@ export async function runBackup(opts: {
   const removed = older.slice(0, Math.max(0, older.length - (keep - 1))).map((d) => join(root, d));
   for (const d of removed) rmSync(d, { recursive: true, force: true });
   return { dir, dbBytes, ms: Date.now() - started, removed, removedPartials };
-}
-
-/** 디렉터리를 통째로 복사하고 사본을 주인만 읽게(디렉터리 0700·파일 0600) 둔다 */
-function copyPrivateTree(from: string, to: string): void {
-  cpSync(from, to, { recursive: true });
-  const walk = (p: string) => {
-    if (statSync(p).isDirectory()) {
-      chmodSync(p, 0o700);
-      for (const f of readdirSync(p)) walk(join(p, f));
-    } else chmodSync(p, 0o600);
-  };
-  walk(to);
 }
 
 /** 디렉터리와 그 안 파일의 mtime 이 모두 STALE_PARTIAL_MS 보다 오래된 .partial-* 를 지운다.

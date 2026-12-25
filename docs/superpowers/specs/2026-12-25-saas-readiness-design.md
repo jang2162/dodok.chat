@@ -2,7 +2,7 @@
 
 dodok.chat 을 sillplate(`@sillplate/*`) 규칙에 맞춰, 직접 설치해 쓰는 지금의 기능과 데이터를 지키면서 나중에 SaaS 로도 운영할 수 있는 구조로 바꾸는 계획이다. 이 문서는 조사와 계획이고, 끝난 단계의 결과를 아래에 적는다.
 
-> **진행.** 0~5단계(0.2.0)의 코드가 끝났다. 주인이 PostgreSQL 로 옮기기로 정했다. 릴리스와 배포는 하지 않았다. 0.3.0 은 6~8단계의 코드가 끝나 서버가 PostgreSQL 로 돈다. 다음은 9단계다.
+> **진행.** 0~5단계(0.2.0)의 코드가 끝났다. 주인이 PostgreSQL 로 옮기기로 정했다. 릴리스와 배포는 하지 않았다. 0.3.0 은 6~9단계의 코드가 끝나 서버가 PostgreSQL 로 돈다. 다음은 10단계다.
 > 계획과 다르게 한 것은 「0.2.0 의 결과」 에 있다.
 
 기준: dodok.chat `950275d5`(로컬 `main`), sillplate `4de84ce`. npm 의 config 0.2.0, db 0.2.0, http 0.2.1, telemetry 0.1.1, testing 0.1.2 를 쓴다.
@@ -145,7 +145,7 @@ compose 만 읽는 값: `DODOK_HTTP_PORT`, `DODOK_PROXY_NETWORK`, `DODOK_ENV_FIL
 | 종류 | 지금의 자리 | 바꾼 뒤 |
 | --- | --- | --- |
 | 첨부 | `<DATA_DIR>/attachments/<2자>/<sha256>` 또는 S3 의 `<접두사><2자>/<sha256>` | `orgs/{orgId}/attachments/…`, S3 도 같은 모양 |
-| 아바타 | `<DATA_DIR>/avatars/<sha256>.<확장자>`. DB 에는 `/api/v1/avatars/<파일>` 로 적힌다 | `orgs/{orgId}/avatars/…`. DB 에는 파일 이름만 적고 주소는 답할 때 만든다 |
+| 아바타 | `<DATA_DIR>/avatars/<sha256>.<확장자>`. DB 에는 `/api/v1/avatars/<파일>` 로 적힌다 | `orgs/{orgId}/avatars/…`. DB 의 주소는 그대로 두고 1.0.0 에서 SQL 한 문장으로 바꾼다 |
 | Gateway 의 기기 신원과 토큰 | `<DATA_DIR>/gateways/<Gateway ID>/` | `orgs/{orgId}/gateways/<Gateway ID>/` |
 | 서버의 것 | `vapid.json`, `apns/`, `fcm/`, 실행 표지, `backups/` | 그대로. 조직의 것이 아니다 |
 | DB 안의 비밀 원문 | `gateways.token`, 봇의 MCP 헤더와 환경 변수(`agents.runner_bot`) | `SECRET_ENCRYPTION_KEYS` 로 암호화한다 |
@@ -577,6 +577,15 @@ mintage-stamp 의 `sqlite-import/` 방식을 따른다. 원본은 읽기만 하�
 - **파일:** `modules/attachments/`, `modules/profile/avatars.ts`, `avatar-routes.ts`, `modules/gateways/service.ts`, `modules/agents/service.ts`, `packages/openclaw-adapter/src/`(신원 폴더의 자리), 새 `db/relocate-files.ts`, 새 `db/secrets.ts`
 - **위험:** 첨부 정리가 새 폴더를 「아무도 안 쓰는 파일」 로 보고 지우는 것. 신원 폴더를 못 찾으면 Gateway 마다 다시 페어링해야 한다.
 - **검증:** 표본의 파일이 모두 새 자리에서 읽힌다. 옮긴 직후 정리를 돌려도 지운 것이 0이다. 0.2.0 으로 되돌린 서버의 정리도 새 폴더를 건드리지 않는다. DB 덤프에 토큰의 원문이 없다. 다시 페어링하지 않는다.
+
+**9단계의 결과.** 계획과 다르게 한 것이다.
+
+- **비밀값은 열의 형이 잠그고 푼다.** 부르는 쪽이 빠뜨릴 수 없다. 키를 잃어도 서버는 뜬다. 못 푸는 값은 빈 글자로 읽고 부팅 로그에 수를 남긴다. 다시 넣거나 키를 되찾으면 된다.
+- 새 키를 앞에 더하면(`새:…,옛:…`) 부팅 때 모두 다시 잠근다. 그 뒤에 옛 키를 뺀다.
+- **파일은 DB 의 옮기기를 확정하기 전에 잇는다.** 파일에서 실패하면 DB 도 되돌아간다. 원본에도 없던 파일은 멈추지 않고 알린다.
+- 아바타의 주소는 DB 에서 바꾸지 않았다. 지금의 주소가 0.3.x 에서 그대로 열리고, 바꾸면 옮긴 내용을 원본과 견줄 수 없다.
+- `sqlite check` 는 새 변수를 하나도 채우지 않아도 돈다. 옛 서버가 도는 동안 미리 볼 수 있다.
+- 사본은 임시 폴더에 만든다. 자료 381MB 에 임시 자리 363MB, 메모리 340MB, 5초가 들었다. **SQLite 크기의 두 배에 100MB 를 더한 자리가 없으면 시작하기 전에 멈춘다.** 첨부를 복사해야 할 때도 먼저 자리를 본다.
 
 #### 10. 백업과 복원
 

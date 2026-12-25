@@ -10,7 +10,6 @@ import Fastify, {
   type FastifyRequest,
 } from "fastify";
 import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { Server } from "socket.io";
 import { type AdapterRegistry, createAdapterRegistry } from "./adapters/registry";
 import { type AgentAdapter, hasGateways } from "./adapters/types";
@@ -21,6 +20,7 @@ import { isLocalVapidSubject, type ServerConfig } from "./config";
 import { createOrgDb, type Db } from "./db/client";
 import { openPg } from "./db/pg";
 import { assertMigrated } from "./db/pg-migrate";
+import { avatarsDirOf, gatewaysDirOf } from "./org-files";
 import { renewSecrets } from "./db/renew-secrets";
 import { useSecretKeys } from "./db/secrets";
 import { acquireServerLock } from "./db/server-lock";
@@ -120,7 +120,7 @@ export type AppDeps = {
   sessionSweepIntervalMs?: number;
   /** 상태 만료 확인 주기(기본 STATUS_EXPIRY_INTERVAL_MS) — 테스트가 낮춘다 */
   statusExpiryIntervalMs?: number;
-  /** 아바타 디렉터리(기본 DODOK_DATA_DIR/avatars) — 테스트가 앱마다 임시 디렉터리를 준다(부팅 청소가 남의 파일을 지우지 않게) */
+  /** 아바타 디렉터리(기본 DODOK_DATA_DIR/orgs/<조직>/avatars) — 테스트가 앱마다 임시 디렉터리를 준다(부팅 청소가 남의 파일을 지우지 않게) */
   avatarsDir?: string;
   /** 예약 자동화 틱 주기(기본 AUTOMATION_TICK_INTERVAL_MS) — 테스트가 낮추거나 부팅 틱만 보려고 늘린다 */
   automationTickMs?: number;
@@ -219,7 +219,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
   const undo: Array<{ step: string; run: () => unknown }> = [];
   try {
     // 첨부 저장소를 먼저 확인한다 — 틀린 S3 설정이면 서버가 뜨지 않는다(업로드만 조용히 실패하지 않게, S3 스펙 S3). 로컬은 디렉터리를 만든다
-    const blobStore = deps.blobStore ?? createBlobStore(config);
+    const blobStore = deps.blobStore ?? createBlobStore(config, DEFAULT_ORG_ID);
     await blobStore.check();
     useSecretKeys(config.SECRET_ENCRYPTION_KEYS);
     // DODOK_DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다
@@ -371,7 +371,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       : [
           // Gateway 연결은 아래 bootGateways 가 DB 에서 넣는다 — 0개여도 뜬다(멀티 Gateway 스펙 「.env」 절)
           createOpenClawAdapter({
-            dataDir: config.DODOK_DATA_DIR,
+            gatewaysDir: gatewaysDirOf(config, DEFAULT_ORG_ID),
             bridge: {
               io,
               verifyToken: verifyBridgeToken,
@@ -480,7 +480,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     if (!openclaw) throw new Error("an OpenClaw adapter is required");
     if (!hasGateways(openclaw)) throw new Error("the OpenClaw adapter does not manage gateways");
     // 아바타(프로필 스펙 3.6) — 첨부 디렉터리와 따로. 부팅 때 한 번 어느 행도 안 가리키는 파일을 치운다(첨부 청소와 따로)
-    const avatarsDir = deps.avatarsDir ?? join(config.DODOK_DATA_DIR, "avatars");
+    const avatarsDir = deps.avatarsDir ?? avatarsDirOf(config, workspaceId);
     const sweptAvatars = await db.section(() => sweepAvatars(db, avatarsDir));
     if (sweptAvatars > 0) logger.info({ removed: sweptAvatars }, "avatars swept");
     // 푸시: 키는 환경변수 둘 또는 DODOK_DATA_DIR/vapid.json(스펙 5.1). 망가진 키 파일은 부팅을 막는다(덮어쓰면 모든 구독이 무효)

@@ -64,7 +64,7 @@ let app: FastifyInstance;
 let ioServer: Server;
 let adapter: OpenClawAdapter;
 let url: string;
-let dataDir: string;
+let gatewaysDir: string;
 let events: AdapterEvent[];
 let gateways: Map<string, FakeGateway>;
 // 가짜 Gateway 요청·stop 과 PG5 신호의 차례 — `<주소> <메서드>`·`<주소> stop`·`signal <런 id>`
@@ -100,11 +100,11 @@ beforeEach(async () => {
   order = [];
   writeIdentityOnConnect = false;
   authGuard = new BridgeAuthGuard({ maxFailures: 3 });
-  dataDir = mkdtempSync(join(tmpdir(), "dodok-mgw-"));
+  gatewaysDir = mkdtempSync(join(tmpdir(), "dodok-mgw-"));
   app = Fastify({ logger: false });
   ioServer = new Server(app.server, { transports: ["websocket"] });
   adapter = createOpenClawAdapter({
-    dataDir,
+    gatewaysDir,
     bridge: {
       io: ioServer,
       verifyToken: (presented) => (typeof presented === "string" ? (BRIDGE_TOKENS[presented] ?? null) : null),
@@ -156,7 +156,7 @@ afterEach(async () => {
   } finally {
     ioServer.close();
     await app.close();
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(gatewaysDir, { recursive: true, force: true });
   }
 });
 
@@ -291,12 +291,10 @@ describe("멀티 Gateway — 연결 둘", () => {
     expect(fakeGateway(G1.url).connects[0]).toMatchObject({
       url: G1.url,
       token: "gw-1",
-      deviceIdentityPath: join(dataDir, "gateways", "g1", "device.json"),
-      deviceTokenStorePath: join(dataDir, "gateways", "g1", "device-tokens.json"),
+      deviceIdentityPath: join(gatewaysDir, "g1", "device.json"),
+      deviceTokenStorePath: join(gatewaysDir, "g1", "device-tokens.json"),
     });
-    expect(fakeGateway(G2.url).connects[0]?.deviceIdentityPath).toBe(
-      join(dataDir, "gateways", "g2", "device.json"),
-    );
+    expect(fakeGateway(G2.url).connects[0]?.deviceIdentityPath).toBe(join(gatewaysDir, "g2", "device.json"));
   });
 
   it("Gateway 1 이 내려가면 연결 1 만 재접속 루프, 연결 2 로 send 가 통하고 이벤트의 연결 id 가 g2", async () => {
@@ -530,8 +528,8 @@ describe("멀티 Gateway — upsertGateway·removeGateway", () => {
   });
 
   it("주소를 바꾸면 연결 1 만 다시 붙고 그 디바이스 토큰 파일이 지워지며, 연결 1 의 열린 런만 닫힌다", async () => {
-    const dir1 = join(dataDir, "gateways", "g1");
-    const dir2 = join(dataDir, "gateways", "g2");
+    const dir1 = join(gatewaysDir, "g1");
+    const dir2 = join(gatewaysDir, "g2");
     for (const dir of [dir1, dir2]) {
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, "device.json"), "{}");
@@ -559,7 +557,7 @@ describe("멀티 Gateway — upsertGateway·removeGateway", () => {
   });
 
   it("토큰을 바꾸면 연결 1 만 다시 붙고 열린 런이 닫히지만 디바이스 토큰은 남는다", async () => {
-    const dir1 = join(dataDir, "gateways", "g1");
+    const dir1 = join(gatewaysDir, "g1");
     mkdirSync(dir1, { recursive: true });
     writeFileSync(join(dir1, "device-tokens.json"), "{}");
     const { r1, r2 } = await openRuns();
@@ -576,7 +574,7 @@ describe("멀티 Gateway — upsertGateway·removeGateway", () => {
   });
 
   it("removeGateway 는 디바이스 디렉터리를 지우고, 열린 런을 PG5 신호로 닫고, 상태에서 빼고, 그 토큰을 거절한다", async () => {
-    const dir1 = join(dataDir, "gateways", "g1");
+    const dir1 = join(gatewaysDir, "g1");
     mkdirSync(dir1, { recursive: true });
     writeFileSync(join(dir1, "device.json"), "{}");
     const { p1, p2, r1, r2 } = await openRuns();
@@ -688,9 +686,9 @@ describe("멀티 Gateway — upsertGateway·removeGateway", () => {
   });
 
   it("frameDumpPath 는 연결마다 <path>.<id> 파일", async () => {
-    const dumpPath = join(dataDir, "frames.jsonl");
+    const dumpPath = join(gatewaysDir, "frames.jsonl");
     const dumping = createOpenClawAdapter({
-      dataDir,
+      gatewaysDir,
       bridge: { io: ioServer, verifyToken: () => null, serverVersion: "test" },
       logger,
       onCanonical: async () => ({}),
@@ -886,7 +884,7 @@ describe("멀티 Gateway — 연결을 닫을 때 Gateway 안의 런 멈추기(�
 
 describe("멀티 Gateway — 지우기·디바이스 파일 경합(리뷰 M1·M2·M3)", () => {
   it("주소를 바꿀 때 디바이스 토큰 파일을 못 지워도 warn 만 남기고 새 주소로 붙는다(탐침 P7)", async () => {
-    const dir1 = join(dataDir, "gateways", "g1");
+    const dir1 = join(gatewaysDir, "g1");
     // 파일 자리에 비지 않은 디렉터리 — rmSync(force) 도 던진다
     mkdirSync(join(dir1, "device-tokens.json", "x"), { recursive: true });
     await bothConnected();
@@ -903,7 +901,7 @@ describe("멀티 Gateway — 지우기·디바이스 파일 경합(리뷰 M1·M2
 
   it("removeGateway 가 디바이스 디렉터리를 못 지워도 끝까지 간다 — 목록에서 빠지고 warn", async () => {
     await bothConnected();
-    const dir1 = join(dataDir, "gateways", "g1");
+    const dir1 = join(gatewaysDir, "g1");
     mkdirSync(join(dir1, "sub"), { recursive: true });
     writeFileSync(join(dir1, "sub", "f"), "x");
     // sub 를 읽기·실행만으로 — 그 안의 파일을 지울 수 없어 rmSync 가 던진다
@@ -943,7 +941,7 @@ describe("멀티 Gateway — 지우기·디바이스 파일 경합(리뷰 M1·M2
       await removing;
     }
     await until(() => gatewayOf("g1")?.gateway === "connected", "g1 added again after removal");
-    expect(existsSync(join(dataDir, "gateways", "g1", "device.json"))).toBe(true);
+    expect(existsSync(join(gatewaysDir, "g1", "device.json"))).toBe(true);
   });
 
   it("지우는 사이 미뤄 둔 같은 id 의 upsert 는 어댑터 close() 뒤에 적용되지 않는다 — 닫힌 어댑터에 연결이 되살아나지 않는다(탐침 PF)", async () => {

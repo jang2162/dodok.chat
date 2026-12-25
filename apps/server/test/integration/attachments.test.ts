@@ -24,12 +24,11 @@ import {
   sweepAttachments,
   uploadAttachment,
 } from "../../src/modules/attachments/service";
-import { localBlobPath as blobPath } from "../../src/modules/attachments/blob-store";
 import { sha256Of } from "../../src/modules/attachments/store";
 import { createAgentMessage } from "../../src/modules/messages/service";
 import { prepareInboundMedia } from "../../../../packages/openclaw-plugin/src/inbound-media";
 import { createScenario } from "../fakes/scenario";
-import { userWithRole } from "../helpers/app";
+import { orgBlobPath as blobPath, userWithRole } from "../helpers/app";
 import { bootLiveApp, type LiveApp, type LiveAppOptions } from "../helpers/live-app";
 import { HTML_BYTES, makePng, PDF_BYTES, SVG_BYTES } from "../helpers/png";
 import {

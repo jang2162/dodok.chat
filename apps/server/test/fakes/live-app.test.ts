@@ -66,7 +66,9 @@ describe("서버 통합 스모크 — 실제 OpenClawAdapter + 가짜 Gateway + 
         expect.arrayContaining(["connect", "sessions.subscribe"]),
       ),
     );
-    expect(existsSync(join(dir, "gateways", live.gatewayId, "device.json"))).toBe(true);
+    expect(
+      existsSync(join(dir, "orgs", live.app.workspaceId, "gateways", live.gatewayId, "device.json")),
+    ).toBe(true);
     expect(plugin.helloResult?.protocol).toBe(1);
 
     await live.close();

@@ -3,7 +3,9 @@ import { dirname, join } from "node:path";
 import { getDbMode, withSystem } from "@sillplate/db";
 import { CompiledQuery, type Transaction } from "kysely";
 import type { Pg } from "../db/pg";
+import { avatarFileOf } from "../modules/profile/avatars";
 import { SqliteImportError } from "./error";
+import type { FileRefs, RelocateFiles } from "./files";
 import { hashSourceFiles, type PgRow, type SourceCheck, SqliteSource } from "./source";
 import { canonicalPg, Digester, overallDigest, TABLES, type TableDigest, type TableSpec } from "./tables";
 
@@ -140,6 +142,18 @@ export function formatDigests(source: TableDigest[], target?: TableDigest[]): st
   });
 }
 
+async function fileRefs(trx: Trx): Promise<FileRefs> {
+  const list = async (text: string) => (await query<{ x: string }>(trx, text)).rows.map((r) => r.x);
+  const urls = await list(
+    "SELECT DISTINCT avatar_url AS x FROM (SELECT avatar_url FROM public.users UNION ALL SELECT avatar_url FROM public.agents) a WHERE avatar_url IS NOT NULL",
+  );
+  return {
+    attachments: await list("SELECT DISTINCT sha256 AS x FROM public.attachments"),
+    avatars: urls.map(avatarFileOf).filter((f) => f !== null),
+    gateways: await list("SELECT id::text AS x FROM public.gateways"),
+  };
+}
+
 const REFUSED = "SQLite 데이터를 가져오지 않았습니다. PostgreSQL에는 아무것도 저장하지 않았습니다.";
 
 export function assertImportable({ problems }: SourceCheck): void {
@@ -150,6 +164,8 @@ export function assertImportable({ problems }: SourceCheck): void {
 }
 
 export type ImportHooks = {
+  /** 파일을 조직의 폴더로 잇는다(files.ts). 던지면 DB 도 되돌린다 */
+  files?: RelocateFiles;
   /** 시험용 — 넣은 뒤 견주기 전에 부른다 */
   beforeCompare?: (trx: Trx) => Promise<void>;
 };
@@ -209,6 +225,7 @@ export async function importSqlite(
             `${REFUSED} 가져온 내용이 원본과 다릅니다: ${different.map((d) => d.table).join(", ")}.`,
           );
         }
+        await opts.files?.(await fileRefs(trx), log);
         if ((await hashSourceFiles(file)) !== source.files) {
           throw new SqliteImportError(
             `${REFUSED} 가져오는 동안 원본이 변경됐습니다. 이전 서버를 중지하고 다시 실행하세요.`,
@@ -239,10 +256,13 @@ function writeMarker(file: string): void {
 }
 
 /** `migrate` 가 스키마를 적용한 뒤 부른다. 옮길 것이 없으면 아무것도 하지 않는다 */
-export async function importIfNeeded(pg: Pg, file: string, log: Log): Promise<void> {
+export async function importIfNeeded(pg: Pg, file: string, log: Log, files?: RelocateFiles): Promise<void> {
   const state = await importState(pg, file);
   if (state === "pending" || state === "stale")
-    return importSqlite(pg, file, log, { replace: state === "stale" });
+    return importSqlite(pg, file, log, {
+      replace: state === "stale",
+      ...(files === undefined ? {} : { files }),
+    });
   assertUsable(state, file);
   // 커밋한 뒤 표지를 남기기 전에 꺼졌으면 여기서 남긴다
   if (state === "done" && !existsSync(markerOf(file))) writeMarker(file);

@@ -153,7 +153,7 @@ EOF
 
 - `DODOK_BRIDGE_URL` 은 발급 조각의 `bridgeUrl` 이 된다 — 비우면 `PUBLIC_URL`(웹 5173)에서 만들어져, (e) 에서 조각을 patch 하면 플러그인이 Vite 포트로 붙으려다 실패한다.
 - 첫 부팅 로그에 `"url":"http://127.0.0.1:<PORT>"` 와, Gateway 가 아직 없으면 `no OpenClaw gateway configured — add one in the connection page` 한 줄.
-- 디바이스 아이덴티티·디바이스 토큰은 Gateway 마다 `data/gateways/<Gateway id>/` 에 생긴다(`device.json`, Gateway 가 디바이스 토큰을 내주면 `device-tokens.json`) — 환경 변수로 옮기지 않는다. dev Gateway 와 원격 Gateway 는 서로 다른 Gateway 행이라 페어링이 섞이지 않는다. 실연 DB 를 새로 만들면 Gateway 행도 새로 생기므로 그 Gateway 와 처음부터 다시 페어링한다.
+- 디바이스 아이덴티티·디바이스 토큰은 Gateway 마다 `data/orgs/<조직 id>/gateways/<Gateway id>/` 에 생긴다(`device.json`, Gateway 가 디바이스 토큰을 내주면 `device-tokens.json`) — 환경 변수로 옮기지 않는다. dev Gateway 와 원격 Gateway 는 서로 다른 Gateway 행이라 페어링이 섞이지 않는다. 실연 DB 를 새로 만들면 Gateway 행도 새로 생기므로 그 Gateway 와 처음부터 다시 페어링한다.
 - 스크래치 `DODOK_DATA_DIR` 로 서버를 새로 띄울 때(사람의 `data/`·`.env` 를 건드리지 않을 때)는 소스 실행 `node --import tsx src/main.ts`(`apps/server`)에 **설정 키를 전부 환경으로** 준다 — 빈 값은 「설정 안 함」이고 루트 `.env` 가 덮지 못한다. 로컬 로그인 토큰·`AUTH_SECRET` 은 스크래치에서 새로 만든 0600 파일에서 읽는다. 러너를 붙일 거면 기동 전에 `pnpm -F @dodok/runner pack:runner`, 서버가 내려줄 플러그인을 쓸 거면 `pnpm -F @dodok/openclaw-plugin run pack:plugin`.
 
 ### (e) Gateway 추가·브리지 토큰·연결 확인
@@ -196,7 +196,7 @@ kill -INT "$(tree "$(cat data/live-smoke-server.pid)" | tail -1)"   # 맨 안쪽
 kill "$(cat data/live-smoke-server.pid)"                            # pnpm 과 tsx watch — tsx watch 는 자식이 끝나도 남는다
 kill "$(cat data/dev-gateway.pid)"                                  # Gateway
 rm data/live-smoke-server.pid data/dev-gateway.pid
-# 실연 DB(data/live-smoke.sqlite*)를 지우면 data/gateways/ 아래 그 Gateway 의 디렉터리도 지운다 — 설정 → 연결에서 Gateway 를 지우면 서버가 지운다
+# 실연 DB(data/live-smoke.sqlite*)를 지우면 data/orgs/<조직 id>/gateways/ 아래 그 Gateway 의 디렉터리도 지운다 — 설정 → 연결에서 Gateway 를 지우면 서버가 지운다
 oc --dev config unset channels.dodok.channels
 oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loaded"
 ```
@@ -246,7 +246,7 @@ oc --dev plugins inspect dodok --json | jq .plugin.status     # 여전히 "loade
 ## 5. 원격 Gateway 에서 같은 절차를 돌릴 때 다른 점
 
 - 플러그인은 **사용자가 Gateway 호스트에 설치**한다(ADR 0002 9.2~9.5: `pack:plugin` → tarball 복사 → `openclaw plugins install … --force --accept-capabilities` → 계정 설정은 패치 파일). 워커는 원격 호스트를 만지지 않는다.
-- 서버: 설정 → 연결의 「＋ 연결 추가」(OpenClaw Gateway)로 원격 주소(`wss://…`)·공유 토큰을 넣는다. 디바이스 디렉터리는 그 Gateway 행의 것(`data/gateways/<Gateway id>/`)이라 dev Gateway 와 따로다.
+- 서버: 설정 → 연결의 「＋ 연결 추가」(OpenClaw Gateway)로 원격 주소(`wss://…`)·공유 토큰을 넣는다. 디바이스 디렉터리는 그 Gateway 행의 것(`data/orgs/<조직 id>/gateways/<Gateway id>/`)이라 dev Gateway 와 따로다.
   원격 공유 토큰은 `operator.admin` 을 부여한다(계획서 10장 #15 — 스코프 승급 자동 승인).
 - 브리지: 플러그인이 **아웃바운드로** 서버에 붙는다. 개발 PC 서버면 터널(cloudflared 등)로 `wss://…/bridge` 를 만들고, 그 주소를 `DODOK_BRIDGE_URL` 에 적고 호스트의 계정 `bridgeUrl` 에 넣는다. 토큰은 설정 → 연결의 그 원격 Gateway 상세에서 발급한 것 — 브리지 토큰의 정본은 DB 고 Gateway 마다 따로다(이 문서 「브리지 토큰 교체 — 사람이 따라 할 절차」 절 · `docs/guides/docker-deploy.md` 「브리지 토큰 교체」).
 - 원격은 루프백이 아니므로 페어링 자동 승인·지연 수치가 다를 수 있다. 지연(사람 메시지 → 플러그인 ack → 첫 델타 → 정본)을 다시 재고 결과는 `docs/superpowers/reports/` 의 리포트로 남긴다.

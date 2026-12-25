@@ -70,6 +70,13 @@ export function memoryS3(opts: { bucket?: string } = {}): MemoryS3 {
           ContentLength: o.bytes.length,
         };
       }
+      case "CopyObject": {
+        const [from, ...rest] = (input.CopySource as string).split("/").map(decodeURIComponent);
+        const o = from === bucket ? state.objects.get(rest.join("/")) : undefined;
+        if (!o) throw sdkError("NoSuchKey", 404);
+        state.objects.set(key, { bytes: o.bytes, lastModified: state.clock() });
+        return {};
+      }
       case "DeleteObject":
         state.objects.delete(key);
         return {};

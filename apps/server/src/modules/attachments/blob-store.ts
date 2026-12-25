@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdir, open, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ServerConfig } from "../../config";
+import { attachmentsDirOf, attachmentsPrefixOf } from "../../org-files";
 
 export type OpenedBlob = {
   size: number;
@@ -135,11 +136,11 @@ function lazyS3BlobStore(s3: NonNullable<ServerConfig["s3"]>): BlobStore {
   };
 }
 
-/** 설정의 모드(S1)대로 고른다 */
-export function createBlobStore(config: ServerConfig): BlobStore {
+/** 조직 하나의 저장소 — 설정의 모드(S1)대로 고른다 */
+export function createBlobStore(config: ServerConfig, orgId: string): BlobStore {
   if (config.attachmentsStorage === "s3") {
     if (!config.s3) throw new Error("설정 오류: STORAGE_DRIVER=s3 인데 S3 설정이 없다");
-    return lazyS3BlobStore(config.s3);
+    return lazyS3BlobStore({ ...config.s3, prefix: attachmentsPrefixOf(config.s3.prefix, orgId) });
   }
-  return createLocalBlobStore(config.attachmentsDir);
+  return createLocalBlobStore(attachmentsDirOf(config, orgId));
 }

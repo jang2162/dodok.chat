@@ -50,7 +50,7 @@ dodok.chat/
 │  └─ hooks/orca-worker-check.sh   # 미정리 워커·워크트리 현황을 세션에 알림
 ├─ orca.yaml                 # Orca 워크트리 셋업(mise·pnpm install·guideline apply·.env 복사·codegraph init, wait-for-setup) — 커밋된 것만 돈다
 ├─ .worktrees/dodok.chat/     # Orca 워크트리 자리 — git 제외 (docs/guides/worktree-workflow.md)
-├─ data/                      # 런타임 데이터 (SQLite, 첨부 블롭 attachments/, 디바이스 아이덴티티, VAPID 키 vapid.json) — git 제외
+├─ data/                      # 런타임 데이터 (조직의 파일 orgs/<조직 id>/{attachments,avatars,gateways}, VAPID 키 vapid.json) — git 제외
 ├─ README.md                  # 저장소 첫 화면 — 영어 원본(번역본 README.ko.md) — 소개·기능·설치·빠른 시작·문서 링크
 ├─ .ruler/                    # 에이전트 지침 소스 — AGENTS.md(이 프로젝트 고유)·ruler.project.toml 만 커밋, <스택>/·skills/·ruler.toml 은 guideline apply 생성물 (7장)
 ├─ AGENTS.md                  # ruler 생성물 — git 제외 (pnpm exec guideline apply)
@@ -238,6 +238,7 @@ src/
 │  ├─ tenant-tx.ts        core 의 `withTenant` 로 조직의 트랜잭션을 연다 — 이 앱은 `SET ROLE` 도 `app.org_id` 도 직접 쓰지 않는다
 │  ├─ server-lock.ts      한 DB 에 서버 하나(자문 잠금). DB 가 재시작하면 다시 잡고, 남이 잡았으면 스스로 내려간다
 │  ├─ storable.ts         PostgreSQL 이 받지 않는 글자(NUL·짝 없는 서로게이트)를 U+FFFD 로 바꾼다
+│  ├─ secrets.ts          비밀값(Gateway 토큰, 봇의 MCP 헤더·환경 변수)을 잠그고 푼다. 열의 형이 부른다. 키를 바꾸면 `renew-secrets.ts` 가 부팅 때 다시 잠근다
 │  ├─ pg.ts               풀과 제한 시간
 │  └─ pg-migrate.ts       migrate·migrate status·grant-app-login 의 속
 ├─ sqlite-import/         0.3.0 앞의 SQLite 를 옮긴다. 옛 스키마와 `drizzle/`(옛 마이그레이션)은 여기서만 쓴다. 옛 스키마를 고치지 않는다
@@ -283,7 +284,7 @@ src/
 │  │                      SECURITY_HEADERS(nosniff·Referrer-Policy·CSP)를 onSend 로 모든 응답에, HSTS 는 PUBLIC_URL 이 https 일 때만. index.html 이 없으면 error 한 줄 뒤 끈다
 │  └─ validate.ts         경계 Zod 파싱(body·query·params·wire payload·저장값)
 ├─ modules/
-│  ├─ attachments/        Phase 2 ③. 첨부의 정본 — 블롭(`BlobStore`(blob-store.ts) — 로컬 `<DODOK_ATTACHMENTS_DIR>/<sha 앞 2자>/<sha256>` 또는 S3 `<DODOK_S3_PREFIX><sha 앞 2자>/<sha256>`(s3-store.ts), 같은 내용은 한 번) + attachments 행, 경계를 넘는 꼴은 `artifact://<id>`.
+│  ├─ attachments/        Phase 2 ③. 첨부의 정본 — 블롭(`BlobStore`(blob-store.ts) — 로컬 `<DODOK_ATTACHMENTS_DIR 이나 DODOK_DATA_DIR>/orgs/<조직 id>/attachments/<sha 앞 2자>/<sha256>` 또는 S3 `<DODOK_S3_PREFIX>orgs/<조직 id>/attachments/<sha 앞 2자>/<sha256>` — 자리는 `src/org-files.ts` 만 만든다(s3-store.ts), 같은 내용은 한 번) + attachments 행, 경계를 넘는 꼴은 `artifact://<id>`.
 │  │                      sniff.ts(순수: 매직 바이트 → kind·mime, 이미지면 image-size 로 가로·세로 — EXIF 회전 5~8 은 바꿔서, 못 읽으면 file. SVG 는 늘 file) ·
 │  │                      store.ts(sha256·블롭 쓰기(임시 파일 → rename)·지우기, sha 별 잠금 BlobLocks — 업로드와 정리가 같은 잠금을 지난다) ·
 │  │                      service.ts(올리기(사람은 판별이 image 면 5 MB·그 밖 20 MiB, 브리지 파일 20 MiB)·잡기 claimUser/claimBridge·묶기·읽기 권한 findReadable·정리 sweepAttachments —
@@ -444,7 +445,7 @@ src/
 │  │                      apns.ts(Node `http2` — 호스트마다 연결 하나를 재사용, ES256 JWT 50분 캐시, 403 은 모두 credentials·토픽 문제는 400, GOAWAY·REFUSED_STREAM 으로 **처리되지 않은** 요청만 한 번 다시, 응답 없이 끝난 스트림은 retry) ·
 │  │                      fcm.ts(내장 `fetch` — 서비스 계정 RS256 JWT → OAuth 토큰 55분 캐시·진행 중 교환 공유·실패는 캐시하지 않음·교환 제한 시간))
 │  │                      디스패처는 대상(웹 구독 + 기기)마다 통로를 골라 결과만 본다: gone 은 행 삭제 · rejected 는 error · credentials 는 행 유지 + 운영 사건 `push_credentials_invalid`(key `push:<통로>`) · retry·던짐은 warn(재시도 없음). 디스패처 로그는 `transport`·`result` 만, 거절 사유(`statusCode`·고정 `reason`)는 각 통로가 warn 으로 남긴다. 토큰·endpoint·키·본문은 로그에 없다
-│  ├─ gateways/           멀티 Gateway. OpenClaw Gateway 저장소·API — 전부 owner 세션(`requireOwner`, 아니면 403). 공유 토큰은 DB 평문, 응답·로그에 없다.
+│  ├─ gateways/           멀티 Gateway. OpenClaw Gateway 저장소·API — 전부 owner 세션(`requireOwner`, 아니면 403). 공유 토큰은 DB 에 암호문(`db/secrets.ts`), 응답·로그에 없다.
 │  │                      service.ts(listGatewayRows(더한 차례) · createGateway·updateGateway(이름은 워크스페이스 안 유일 — CONFLICT details.field name,
 │  │                      빈 토큰은 그대로, 바뀐 것이 없으면 쓰지 않음) · deleteGateway(한 트랜잭션 — 에이전트 gateway_id 비움, 행 삭제, 브리지 토큰은 FK cascade) ·
 │  │                      gatewayConfig(어댑터에 넘기는 설정 — 공유 토큰이 나가는 유일한 자리) · bootGateways) ·
@@ -703,7 +704,7 @@ src/
 ├─ connection/
 │  ├─ manager.ts          Gateway 연결 목록 — 만들기·바꾸기·지우기·연결 id 로 찾기. 연결 id 는 디렉터리 이름이 되므로 영숫자로 시작하고 영숫자·`.`·`_`·`-` 만.
 │                         같은 id 를 지우는 중에 온 upsert 는 지우기(디렉터리 삭제까지)가 끝난 뒤에 적용한다
-│  └─ gateway-connection.ts  Gateway 연결 하나: WS 루프(gateway/connection-manager)·디바이스 디렉터리 `<DODOK_DATA_DIR>/gateways/<id>/`(device.json·device-tokens.json)·
+│  └─ gateway-connection.ts  Gateway 연결 하나: WS 루프(gateway/connection-manager)·디바이스 디렉터리 `<DODOK_DATA_DIR>/orgs/<조직 id>/gateways/<id>/`(device.json·device-tokens.json)·
 │                         이벤트 매퍼·승인 병합(기억은 연결마다 — 두 Gateway 가 같은 승인 id 를 내도 따로)·프레임 덤프(`<path>.<id>`)·브리지 자리.
 │                         send = 런 id 등록 → 세션 구독 → inbound.deliver(플러그인 미접속 120s 대기, ack 타임아웃 10s + 트리거 이미지 첨부당 30s·재시도 1s·4s·16s) → admission.
 │                         abort(chat.abort)·listAgents(그 Gateway 의 agents.list — FORBIDDEN 이면 capability 내림)·syncChannelConfig·forgetRun. 세션 리셋(sessions.reset)은 부르지 않는다.

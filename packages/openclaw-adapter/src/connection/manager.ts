@@ -18,7 +18,7 @@ import {
 } from "./gateway-connection";
 
 export type GatewayManagerOptions = {
-  dataDir: string;
+  gatewaysDir: string;
   bridge: BridgeHandle;
   connector: GatewayConnector;
   logger: AdapterLogger;
@@ -71,7 +71,7 @@ export function createGatewayManager(opts: GatewayManagerOptions): GatewayManage
     const recover = opts.sessionKeysToRecover;
     return createGatewayConnection({
       config,
-      deviceDir: join(opts.dataDir, "gateways", id),
+      deviceDir: join(opts.gatewaysDir, id),
       bridge: opts.bridge,
       connector: opts.connector,
       gatewayLogger: withGateway(opts.logger, id),
