@@ -1412,7 +1412,9 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         clearTimeout(helloTimer);
         helloTimers.delete(helloTimer);
       }
-      onHello(socket, auth, payload, ack);
+      onHello(socket, auth, payload, ack).catch((error: unknown) =>
+        logger.error({ err: error, tokenId }, "runner hello failed"),
+      );
     });
     on("run.session", onRunSession);
     on("run.event", onRunEvent);

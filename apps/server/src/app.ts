@@ -275,8 +275,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     const { userId: ownerUserId } = await bootstrapOwner(db, auth, config, workspaceId);
     // 핸드셰이크와 첨부 HTTP 가 같은 검증을 쓴다 — 토큰 id 와 그 토큰의 Gateway. 꺼진·승인 전 Gateway 의 토큰은 핸드셰이크에서
     // 어댑터가, 첨부 HTTP 에서 acceptBridgeGateway 가 거절한다. DB 오류는 던지고, 부르는 쪽이 거절로 본다
-    const verifyBridgeToken = async (presented: unknown) => verifyBridgeTokenDb(db, presented);
-    const verifyRunnerToken: RunnerTokenVerifier = async (presented) => verifyRunnerTokenDb(db, presented);
+    const verifyBridgeToken = (presented: unknown) => db.section(() => verifyBridgeTokenDb(db, presented));
+    const verifyRunnerToken: RunnerTokenVerifier = (presented) =>
+      db.section(() => verifyRunnerTokenDb(db, presented));
     const bus = new ServerBus();
     const limits: Limits = { ...LIMITS, ...deps.limits };
     const limitClock = deps.limitClock ?? monotonicNow;
@@ -403,7 +404,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
               orchestrator.onCanonical(message, "openclaw", connectionId),
             onControlCall: async (connectionId, call, peer) =>
               controlCall(
-                await principalForBridge(db, connectionId, call.sessionKey, call.runId, peer.outOfScope),
+                await db.section(() =>
+                  principalForBridge(db, connectionId, call.sessionKey, call.runId, peer.outOfScope),
+                ),
                 call,
               ),
             sessionKeysToRecover: (connectionId) =>
@@ -442,7 +445,10 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         },
         tokenCount: () => runnerTokenCount,
         onControlCall: async (connectionId, call, peer) =>
-          controlCall(await principalForRunner(db, connectionId, call.runId, peer.outOfScope), call),
+          controlCall(
+            await db.section(() => principalForRunner(db, connectionId, call.runId, peer.outOfScope)),
+            call,
+          ),
         // 백그라운드 작업(백그라운드 작업 스펙 5.5) — 둘 다 있어야 어댑터가 hello 결과에 backgroundTasks 를 알린다
         onFollowup: (connectionId, req) => background.onFollowup(connectionId, req),
         onTasks: (connectionId, update) => background.onTasks(connectionId, update),
@@ -870,7 +876,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         guard: agentTokenGuard,
         path: "bridge",
         route: "installer",
-        accept: async (result) => acceptInstallerGateway((result as { gatewayId: string }).gatewayId),
+        accept: (result) =>
+          db.section(() => acceptInstallerGateway((result as { gatewayId: string }).gatewayId)),
       }),
       llmsTxt,
       llmsLimit: createIpLimit(fastify, { perMin: limits.llmsTxtPerMin, ops }),
@@ -912,7 +919,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       runnerTokenSelf: (verified) =>
         requireAgentToken({
           // 자기 확인은 러너가 붙은 것이 아니다 — lastUsedAt 을 건드리지 않는다
-          verify: async (presented) => verifyRunnerTokenDb(db, presented, new Date(), { touch: false }),
+          verify: (presented) =>
+            db.section(() => verifyRunnerTokenDb(db, presented, new Date(), { touch: false })),
           guard: agentTokenGuard,
           path: "runner",
           route: "self",
@@ -1047,7 +1055,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
             name: "database",
             check: async () => {
               if (shuttingDown) throw new Error("shutting down");
-              if (!(await pingDb(db, logger))) throw new Error("database unavailable");
+              if (!(await db.section(() => pingDb(db, logger)))) throw new Error("database unavailable");
             },
           },
         ],

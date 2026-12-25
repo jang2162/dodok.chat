@@ -4,7 +4,8 @@
   "scripts": {
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
-    "lint": "oxlint",
+    "lint": "oxlint && pnpm lint:async",
+    "lint:async": "oxlint --type-aware -c .oxlintrc.async.json apps/server/src packages/runner-adapter/src",
     "lint:fix": "oxlint --fix",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
@@ -18,6 +19,7 @@
     "guideline-manage": "0.30.0",
     "oxfmt": "0.68.0",
     "oxlint": "1.83.0",
+    "oxlint-tsgolint": "7.1.2000",
     "socket.io-client": "4.8.3",
     "tsx": "4.23.13",
     "turbo": "2.10.12",

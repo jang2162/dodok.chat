@@ -169,7 +169,8 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
       path: "bridge",
       route: "attachments",
       verified,
-      accept: async (result) => ctx.acceptBridgeGateway((result as { gatewayId: string }).gatewayId),
+      accept: (result) =>
+        ctx.db.section(() => ctx.acceptBridgeGateway((result as { gatewayId: string }).gatewayId)),
     });
     // 업로드 상한은 본문을 받기 전에 — 세션(REST 상한) 뒤에 한 번 더
     const uploadLimit = async (request: FastifyRequest): Promise<void> =>
@@ -223,11 +224,9 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
       const { id } = parseParams(IdParams, request.params);
       const { download } = parseQuery(DownloadQuery, request.query);
       const user = sessionUser(request);
-      const found = await findReadable(deps, id, {
-        type: "user",
-        userId: user.id,
-        workspaceId: user.workspaceId,
-      });
+      const found = await ctx.db.section(() =>
+        findReadable(deps, id, { type: "user", userId: user.id, workspaceId: user.workspaceId }),
+      );
       if (!found) throw apiError("NOT_FOUND", "attachment not found");
       return sendBlob(reply, ctx.store, found, download === "1");
     });
@@ -288,7 +287,9 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
           // 첨부는 그 대화의 채널로 묶는다(채널 세션 계획 판정 PS2)
           const conversationId = Id.safeParse(request.headers[H.conversationId]);
           if (!conversationId.success) throw apiError("VALIDATION", `${H.conversationId} 헤더가 필요하다`);
-          const conversation = await getConversation(ctx.db, conversationId.data, ctx.workspaceId);
+          const conversation = await ctx.db.section(() =>
+            getConversation(ctx.db, conversationId.data, ctx.workspaceId),
+          );
           if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
           return uploadAttachment(deps, {
             channelId: conversation.channelId,
@@ -302,7 +303,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
 
       scope.get(`${path}/:id`, { onRequest: agent }, async (request, reply) => {
         const { id } = parseParams(IdParams, request.params);
-        const found = await findReadable(deps, id, viewer(request));
+        const found = await ctx.db.section(() => findReadable(deps, id, viewer(request)));
         if (!found) throw apiError("NOT_FOUND", "attachment not found");
         return sendBlob(reply, ctx.store, found, true);
       });

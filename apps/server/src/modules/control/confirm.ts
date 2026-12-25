@@ -78,37 +78,43 @@ export function createConfirmations(deps: ConfirmDeps): Confirmations {
 
   return {
     async request(req) {
-      const run = await getRun(db, req.runId);
-      // 끝난 런에 카드를 열면 닫아 줄 런 종료가 다시 오지 않는다 — 주체를 만든 뒤 런이 끝났으면 여기서 거절한다
-      if (!run || TERMINAL_STATUSES.has(run.status)) throw apiError("NOT_FOUND", "run is not open");
-      const ttlMs = req.bridge === true ? bridgeTtlMs : defaultTtlMs;
-      const agent = (await getAgent(db, req.agentId))?.handle ?? "unknown";
-      const createdAt = deps.now();
-      const approval = await deps.approvals.openControl({
-        runId: run.id,
-        channelId: run.channelId,
-        conversationId: run.conversationId,
-        agentId: run.agentId,
-        requestedBy: req.requestedBy,
-        toolName: req.toolName,
-        title: clip(`@${agent} ${josa(agent, "이", "가")} ${req.want}`, 200),
-        description: req.summary === undefined ? undefined : clip(req.summary, 512),
-        detail: await originText(db, deps.workspaceId, run.id, req.requestedBy),
-        createdAt,
-        expiresAt: new Date(createdAt.getTime() + ttlMs),
+      // 카드를 여는 것과 기다림을 적는 것이 한 구역 — 사이에 온 결정이 기다리는 쪽을 찾지 못하는 일이 없게. 약속은 감싸 돌려준다
+      // (그대로 돌려주면 결정될 때까지 구역이 열려 있다)
+      const { settled } = await db.section(async () => {
+        const run = await getRun(db, req.runId);
+        // 끝난 런에 카드를 열면 닫아 줄 런 종료가 다시 오지 않는다 — 주체를 만든 뒤 런이 끝났으면 여기서 거절한다
+        if (!run || TERMINAL_STATUSES.has(run.status)) throw apiError("NOT_FOUND", "run is not open");
+        const ttlMs = req.bridge === true ? bridgeTtlMs : defaultTtlMs;
+        const agent = (await getAgent(db, req.agentId))?.handle ?? "unknown";
+        const createdAt = deps.now();
+        const approval = await deps.approvals.openControl({
+          runId: run.id,
+          channelId: run.channelId,
+          conversationId: run.conversationId,
+          agentId: run.agentId,
+          requestedBy: req.requestedBy,
+          toolName: req.toolName,
+          title: clip(`@${agent} ${josa(agent, "이", "가")} ${req.want}`, 200),
+          description: req.summary === undefined ? undefined : clip(req.summary, 512),
+          detail: await originText(db, deps.workspaceId, run.id, req.requestedBy),
+          createdAt,
+          expiresAt: new Date(createdAt.getTime() + ttlMs),
+        });
+        const settled = new Promise<Approval>((resolve) => {
+          const timer = setTimeout(
+            () =>
+              db.later(
+                async () => expire(approval.id),
+                (err) => logger.error({ err }, "control confirmation expire failed"),
+              ),
+            ttlMs,
+          );
+          timer.unref?.();
+          waiters.set(approval.id, { runId: run.id, settle: resolve, timer });
+        });
+        return { settled };
       });
-      return new Promise<Approval>((resolve) => {
-        const timer = setTimeout(
-          () =>
-            db.later(
-              async () => expire(approval.id),
-              (err) => logger.error({ err }, "control confirmation expire failed"),
-            ),
-          ttlMs,
-        );
-        timer.unref?.();
-        waiters.set(approval.id, { runId: run.id, settle: resolve, timer });
-      });
+      return settled;
     },
 
     onApprovalSettled(approval) {

@@ -64,7 +64,9 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
     // 에이전트 수정(PATCH /agents/:id)과 같은 정책(그 에이전트 연결의 주인·admin 이상) — 세션 뒤, 본문을 받기 전에
     const agentPolicy = async (request: FastifyRequest): Promise<void> => {
       const { id } = parseParams(AgentParams, request.params);
-      authorizeAgentPatch(await agentActor(ctx.db, ctx.workspaceId, id, sessionUser(request)));
+      authorizeAgentPatch(
+        await ctx.db.section(() => agentActor(ctx.db, ctx.workspaceId, id, sessionUser(request))),
+      );
     };
     const limiter = new KeyedLimiter({ perMin: ctx.perMin, now: ctx.limitNow });
     // 본문을 받기 전에 — 세션(REST 상한) 뒤에 한 번 더
@@ -79,24 +81,31 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
     };
     const upload = { onRequest: [session, uploadLimit], bodyLimit: AVATAR_MAX_BYTES };
 
+    const setUrl = (userId: string, avatarUrl: string | null) =>
+      ctx.db.section(async () => ctx.db.update(users).set({ avatarUrl }).where(eq(users.id, userId)).run());
+
     /** 사람 행을 바꾼다 — 파일을 먼저 쓰고 성공한 뒤 행을 바꾼다(쓰기 실패면 행은 그대로). 옛 파일은 참조가 없으면 지운다 */
     async function setUserAvatar(userId: string, bytes: Buffer | null) {
       const previous = (
-        await ctx.db.select({ url: users.avatarUrl }).from(users).where(eq(users.id, userId)).get()
+        await ctx.db.section(async () =>
+          ctx.db.select({ url: users.avatarUrl }).from(users).where(eq(users.id, userId)).get(),
+        )
       )?.url;
       if (bytes === null) {
-        await ctx.db.update(users).set({ avatarUrl: null }).where(eq(users.id, userId)).run();
+        await setUrl(userId, null);
       } else {
         const { file, url } = prepareAvatar(bytes);
         // 쓰기와 행 바꾸기를 그 파일의 잠금 안에서 — 같은 그림을 놓는 정리(releaseAvatar)가 사이에 끼어 지우지 않게
         await avatarLocks.run(file, async () => {
           await writeAvatarFile(ctx.dir, file, bytes);
-          await ctx.db.update(users).set({ avatarUrl: url }).where(eq(users.id, userId)).run();
+          await setUrl(userId, url);
         });
       }
       if (previous) await releaseAvatar(ctx.db, ctx.dir, previous);
-      await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-      return { user: await loadUser(ctx.db, userId) };
+      return ctx.db.section(async () => {
+        await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
+        return { user: await loadUser(ctx.db, userId) };
+      });
     }
 
     async function setAgentAvatar(request: FastifyRequest, bytes: Buffer | null) {
@@ -104,14 +113,15 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
       const me = sessionUser(request);
       let result: Awaited<ReturnType<typeof setAgentAvatarAndNotify>>;
       if (bytes === null) {
-        result = await setAgentAvatarAndNotify(ctx, id, null, ctx.workspaceId);
+        result = await ctx.db.section(() => setAgentAvatarAndNotify(ctx, id, null, ctx.workspaceId));
       } else {
         // 파일을 쓰기 전에 — 없는 에이전트면 404 만 내고 디스크에 아무것도 남기지 않는다
-        if (!(await getAgent(ctx.db, id, ctx.workspaceId))) throw apiError("NOT_FOUND", "agent not found");
+        if (!(await ctx.db.section(() => getAgent(ctx.db, id, ctx.workspaceId))))
+          throw apiError("NOT_FOUND", "agent not found");
         const { file, url } = prepareAvatar(bytes);
         result = await avatarLocks.run(file, async () => {
           await writeAvatarFile(ctx.dir, file, bytes);
-          return setAgentAvatarAndNotify(ctx, id, url, ctx.workspaceId);
+          return ctx.db.section(() => setAgentAvatarAndNotify(ctx, id, url, ctx.workspaceId));
         });
       }
       if (result.previous) await releaseAvatar(ctx.db, ctx.dir, result.previous);
@@ -119,7 +129,7 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
         agent: agentForRole(
           result.agent,
           me.role,
-          (await agentActor(ctx.db, ctx.workspaceId, id, me)).ownsConnection,
+          (await ctx.db.section(() => agentActor(ctx.db, ctx.workspaceId, id, me))).ownsConnection,
         ),
       };
     }

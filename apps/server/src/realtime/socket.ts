@@ -214,7 +214,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     const user = sessionToken ? await verifySessionToken(ctx.auth, sessionToken) : null;
     if (!user) return next(connectError("UNAUTHORIZED", "invalid session"));
     // membership 이 없거나 비활성인 세션은 REST 처럼 401 이다(roleOf)
-    if (!(await roleOf(ctx.db, ctx.workspaceId, user.userId)))
+    if (!(await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, user.userId))))
       return next(connectError("UNAUTHORIZED", "not a member"));
     // 방에는 connection 에서 들어간다 — 동시에 도착한 핸드셰이크는 서로를 못 봐 상한을 조금 넘길 수 있다(느슨한 상한)
     const open = await io.in(userRoom(user.userId)).fetchSockets();

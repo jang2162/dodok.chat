@@ -85,28 +85,30 @@ export async function uploadAttachment(
   const fallback = s.kind === "image" ? `image.${EXT[s.mime] ?? "bin"}` : "file";
   const row = await (deps.locks ?? defaultBlobLocks).run(sha, async () => {
     await deps.store.put(sha, input.bytes);
-    return deps.db
-      .insert(attachments)
-      .values({
-        id: uuidv7(),
-        channelId: input.channelId,
-        uploaderType: input.uploader.type,
-        uploaderId:
-          input.uploader.type === "user" ? input.uploader.userId : (input.uploader.runnerTokenId ?? null),
-        gatewayId: input.uploader.type === "bridge" ? (input.uploader.gatewayId ?? null) : null,
-        kind: s.kind,
-        // macOS 는 한글 파일 이름을 NFD 로 보낸다 — NFC 검색어로 찾히게 저장 경계에서 NFC 로(옛 행은 db/nfc-backfill)
-        name: sanitizeAttachmentName((input.nameHint ?? fallback).normalize("NFC")),
-        mime: s.mime,
-        size: input.bytes.length,
-        width: s.width ?? null,
-        height: s.height ?? null,
-        sha256: sha,
-        messageId: null,
-        createdAt: (deps.now ?? (() => new Date()))(),
-      })
-      .returning()
-      .get();
+    return deps.db.section(async () =>
+      deps.db
+        .insert(attachments)
+        .values({
+          id: uuidv7(),
+          channelId: input.channelId,
+          uploaderType: input.uploader.type,
+          uploaderId:
+            input.uploader.type === "user" ? input.uploader.userId : (input.uploader.runnerTokenId ?? null),
+          gatewayId: input.uploader.type === "bridge" ? (input.uploader.gatewayId ?? null) : null,
+          kind: s.kind,
+          // macOS 는 한글 파일 이름을 NFD 로 보낸다 — NFC 검색어로 찾히게 저장 경계에서 NFC 로(옛 행은 db/nfc-backfill)
+          name: sanitizeAttachmentName((input.nameHint ?? fallback).normalize("NFC")),
+          mime: s.mime,
+          size: input.bytes.length,
+          width: s.width ?? null,
+          height: s.height ?? null,
+          sha256: sha,
+          messageId: null,
+          createdAt: (deps.now ?? (() => new Date()))(),
+        })
+        .returning()
+        .get(),
+    );
   });
   return toAttachment(row);
 }
@@ -262,15 +264,17 @@ export async function sweepAttachments(
   const locks = deps.locks ?? defaultBlobLocks;
   const { store } = deps;
   const cutoff = new Date(now.getTime() - (opts.unboundTtlMs ?? UNBOUND_TTL_MS));
-  const stale = await deps.db
-    .delete(attachments)
-    .where(and(isNull(attachments.messageId), lt(attachments.createdAt, cutoff)))
-    .returning({ sha: attachments.sha256 })
-    .all();
+  const stale = await deps.db.section(async () =>
+    deps.db
+      .delete(attachments)
+      .where(and(isNull(attachments.messageId), lt(attachments.createdAt, cutoff)))
+      .returning({ sha: attachments.sha256 })
+      .all(),
+  );
   let blobs = 0;
   const removeIfUnused = (sha: string) =>
     locks.run(sha, async () => {
-      if ((await countRows(deps.db, sha)) > 0) return;
+      if ((await deps.db.section(() => countRows(deps.db, sha))) > 0) return;
       await store.remove(sha);
       blobs++;
     });

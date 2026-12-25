@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { eq, isNotNull } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
+import type { Db, DbOrTx } from "../../db/client";
 import { agents, users } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import { sniff } from "../attachments/sniff";
@@ -81,11 +81,11 @@ async function referenced(db: DbOrTx, url: string): Promise<boolean> {
 }
 
 /** 옛 주소를 놓는다 — users·agents 어디서도 안 가리키면 파일을 지운다. 바깥 URL·null 은 할 일이 없다 */
-export async function releaseAvatar(db: DbOrTx, dir: string, url: string | null | undefined): Promise<void> {
+export async function releaseAvatar(db: Db, dir: string, url: string | null | undefined): Promise<void> {
   const file = avatarFileOf(url);
   if (file === null || !url) return;
   await avatarLocks.run(file, async () => {
-    if (!(await referenced(db, url))) await rm(join(dir, file), { force: true });
+    if (!(await db.section(() => referenced(db, url)))) await rm(join(dir, file), { force: true });
   });
 }
 

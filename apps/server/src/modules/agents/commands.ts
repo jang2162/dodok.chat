@@ -18,7 +18,7 @@ import type { RunnerAdapter } from "@dodok/runner-adapter";
 import { eq } from "drizzle-orm";
 import { agentConnectionId } from "../../adapters/connection";
 import type { AdapterRegistry } from "../../adapters/registry";
-import type { DbOrTx } from "../../db/client";
+import type { Db, DbOrTx } from "../../db/client";
 import { agents, runnerProjects } from "../../db/schema.sqlite";
 import type { Logger } from "../../logger";
 import { commandProgramOf } from "../router/decide";
@@ -48,7 +48,7 @@ type CacheEntry = {
 
 export type AgentCommandsService = {
   /** 에이전트마다 목록 — 차례는 받은 차례 그대로 */
-  list(db: DbOrTx, agentList: Agent[]): Promise<AgentCommandsResponse>;
+  list(db: Db, agentList: Agent[]): Promise<AgentCommandsResponse>;
   /**
    * 러너 에이전트의 사람 스킬 별칭(checkCommand 의 skillAliases — 에이전트 명령 C4). 같은 캐시에 답이 와 있을 때만 그것으로 —
    * 비었거나 아직 묻는 중이면 기다리지 않고 undefined(모른다 — 러너가 그 런의 목록으로 다시 본다)이고, 다음을 위해 묻기만 걸어 둔다
@@ -138,11 +138,12 @@ export function createAgentCommandsService(deps: AgentCommandsDeps): AgentComman
   }
 
   /** 러너 에이전트의 목록 — undefined 면 맡은 쪽이 없다(끊김·옛 판·프로젝트 없음), null 이면 묻기가 실패했다 */
-  async function runnerAgentCommands(db: DbOrTx, agent: Agent): Promise<AgentCommand[] | null | undefined> {
-    return (await runnerAgentEntry(db, agent))?.commands;
+  async function runnerAgentCommands(db: Db, agent: Agent): Promise<AgentCommand[] | null | undefined> {
+    // 묻기(러너의 답)는 구역 밖에서 기다린다
+    return (await db.section(() => runnerAgentEntry(db, agent)))?.commands;
   }
 
-  async function forAgent(db: DbOrTx, agent: Agent) {
+  async function forAgent(db: Db, agent: Agent) {
     const none = { agentId: agent.id, commands: [] as AgentCommand[], supported: false };
     if (agent.provider === "runner") {
       const commands = await runnerAgentCommands(db, agent);
@@ -157,7 +158,7 @@ export function createAgentCommandsService(deps: AgentCommandsDeps): AgentComman
     try {
       supported = deps.registry
         .forAgent(agent)
-        .supports(agent.providerAgentId, await agentConnectionId(db, agent.id), "commands");
+        .supports(agent.providerAgentId, await db.section(() => agentConnectionId(db, agent.id)), "commands");
     } catch {
       supported = false;
     }

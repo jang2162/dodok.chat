@@ -104,7 +104,7 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
         ? await signIn(ctx, request, OWNER_EMAIL, body.data.token, "토큰이 맞지 않는다")
         : await signInMember(ctx, request, body.data.email, body.data.password);
     setSessionCookie(reply, signed.token, ctx.secureCookie);
-    return { sessionToken: signed.token, user: await loadUser(ctx.db, signed.user.id) };
+    return { sessionToken: signed.token, user: await ctx.db.section(() => loadUser(ctx.db, signed.user.id)) };
   });
 
   fastify.get(
@@ -150,7 +150,7 @@ async function signInMember(
   const email = normalizeEmail(rawEmail);
   if (email === OWNER_EMAIL) throw apiError("UNAUTHORIZED", WRONG_LOGIN);
   const signed = await signIn(ctx, request, email, password, WRONG_LOGIN);
-  const membership = await membershipOf(ctx.db, ctx.workspaceId, signed.user.id);
+  const membership = await ctx.db.section(() => membershipOf(ctx.db, ctx.workspaceId, signed.user.id));
   if (!membership || membership.deactivatedAt !== null) {
     await (await ctx.auth.$context).internalAdapter.deleteSession(signed.token);
     if (!membership) throw apiError("UNAUTHORIZED", WRONG_LOGIN);

@@ -64,7 +64,7 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
     const address = request.ip;
     const at = ctx.now();
     const { token } = request.params as { token: string };
-    const row = await findWebhookByToken(ctx.db, token);
+    const row = await ctx.db.section(() => findWebhookByToken(ctx.db, token));
     if (!row || !isLive(row)) {
       // 막힘은 받지 못할 토큰에만 — 맞는 토큰은 막아도 지키는 것이 없고(256비트라 맞혀 보기는 막힘 없이도 안 된다), 막으면 발신
       // 주소를 나눠 쓰는 서비스(GitHub 등)에서 남의 틀린 토큰이 정상 웹훅을 막는다. 막힌 주소에서는 모르는 토큰과 꺼진 토큰이 같은 429 다

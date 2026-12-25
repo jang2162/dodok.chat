@@ -33,8 +33,11 @@ export type SchedulerDeps = PostDeps & {
 
 /** 켜진 예약 가운데 next_run_at 이 now 이하인 것을 이른 차례로 돈다 */
 export async function tick(deps: SchedulerDeps, now: Date): Promise<void> {
-  const timeZone = await deps.timeZone();
-  for (const automation of await dueSchedules(deps.db, now)) {
+  const { timeZone, due } = await deps.db.section(async () => ({
+    timeZone: await deps.timeZone(),
+    due: await dueSchedules(deps.db, now),
+  }));
+  for (const automation of due) {
     try {
       await runDue(deps, automation, timeZone, now);
     } catch (err) {

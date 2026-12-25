@@ -1,7 +1,7 @@
 import { TeamRole } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { DbOrTx } from "../db/client";
+import type { Db, DbOrTx } from "../db/client";
 import { memberships } from "../db/schema.sqlite";
 import { apiError } from "../http/errors";
 import { type Auth, SESSION_COOKIE, verifySessionToken } from "./index";
@@ -18,7 +18,7 @@ declare module "fastify" {
   }
 }
 
-type GuardContext = { auth: Auth; db: DbOrTx; workspaceId: string };
+type GuardContext = { auth: Auth; db: Db; workspaceId: string };
 
 /**
  * membership 그대로 — 비활성도 낸다. 멤버 관리(비활성화·다시 활성화·멤버 표)와 로그인의 403 처럼 비활성을 가려 봐야 하는 자리만 쓴다.
@@ -67,7 +67,7 @@ export function requireSession(ctx: GuardContext) {
     const token = sessionTokenOf(request);
     const session = token ? await verifySessionToken(ctx.auth, token) : null;
     if (!session) throw apiError("UNAUTHORIZED", "로그인이 필요하다");
-    const role = await roleOf(ctx.db, ctx.workspaceId, session.userId);
+    const role = await ctx.db.section(() => roleOf(ctx.db, ctx.workspaceId, session.userId));
     if (!role) throw apiError("UNAUTHORIZED", "워크스페이스 멤버가 아니다");
     request.user = { id: session.userId, workspaceId: ctx.workspaceId, role, sessionId: session.sessionId };
     request.server.restLimits?.rest(request, session.userId);

@@ -225,7 +225,8 @@ export function createControlService(deps: ControlDeps): ControlService {
       throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
     const { userId: requestedBy, runId, agentId } = p;
     const wording = await handler.wording?.(ctx, input);
-    const settled = await released(async () =>
+    const summary = await handler.summary?.(ctx, input);
+    const settled = await released(() =>
       confirmations.request({
         runId,
         requestedBy,
@@ -233,7 +234,7 @@ export function createControlService(deps: ControlDeps): ControlService {
         bridge: p.bridge === true,
         toolName,
         want: wording?.want ?? `${toolName} 을 부르려 합니다`,
-        summary: await handler.summary?.(ctx, input),
+        summary,
       }),
     );
     switch (settled.status) {

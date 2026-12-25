@@ -466,7 +466,8 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   };
   /** 둘러보기 — 상한은 판정을 지난 요청만 센다(거절된 요청이 버킷을 쓰지 않게) */
   const browseGuard = async (request: FastifyRequest): Promise<void> => {
-    await manageRunner(request, parseParams(RunnerParams, request.params).id);
+    const { id } = parseParams(RunnerParams, request.params);
+    await ctx.db.section(() => manageRunner(request, id));
   };
   const apiProject = async (row: RunnerProjectRow): Promise<RunnerProject> => apiProjectOf(ctx, row);
   const checkPlace = (tokenId: string, place: { rootId: string; relPath: string }) =>
