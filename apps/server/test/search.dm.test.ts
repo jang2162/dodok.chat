@@ -38,7 +38,7 @@ async function setup() {
     })
     .run();
   const agent = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
-  const dm = createDmChannelForTest(db, { workspaceId, ownerId: mia, agentId: agent.id });
+  const dm = await createDmChannelForTest(db, { workspaceId, ownerId: mia, agentId: agent.id });
   const channel = createChannel(db, { workspaceId, createdBy: other, name: "general" });
   const dmConversation = seedConversation(db, dm.id, { createdBy: mia });
   const channelConversation = seedConversation(db, channel.id);

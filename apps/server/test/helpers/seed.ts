@@ -135,11 +135,11 @@ export function seedConversation(
  * (주인, 에이전트) DM 채널 — 실제 서비스(modules/dms/service.ts findOrCreateDm)로 만든다, 허용 검사 없이. 대화는 만들지 않는다(첫
  * 보내기가 만든다). 이미 있으면 그 DM
  */
-export function createDmChannelForTest(
+export async function createDmChannelForTest(
   db: Db,
   opts: { workspaceId: string; ownerId: string; agentId: string },
-): ChannelRecord {
-  return findOrCreateDm(db, opts).channel;
+): Promise<ChannelRecord> {
+  return (await findOrCreateDm(db, opts)).channel;
 }
 
 /**

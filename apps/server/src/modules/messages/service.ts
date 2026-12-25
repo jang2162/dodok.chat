@@ -759,9 +759,9 @@ function assertChangeable(message: Message): void {
  * 고치기·지우기의 쓰기 판정 — 보내기(wire message.send)와 같은 거절: 보관한 채널 CHANNEL_ARCHIVED → 읽기 전용 DM DM_READ_ONLY → 닫힌 세션
  * CONVERSATION_CLOSED. 관리자도 같다(보관은 「그대로 얼린다」 — 스펙 5.2)
  */
-function assertMessageWritable(tx: DbOrTx, message: Message): void {
+async function assertMessageWritable(tx: DbOrTx, message: Message): Promise<void> {
   const channel = assertChannelWritable(tx, message.channelId);
-  assertDmWritable(tx, channel);
+  await assertDmWritable(tx, channel);
   assertConversationWritable(tx, message.conversationId);
 }
 
@@ -792,14 +792,14 @@ function readableForChange(
  * (보내기와 같은 규칙으로 다시 센다)·edited_at 을 바꾸고 커밋 뒤 message.updated. 고치기는 런·알림·채널 참여를 만들지 않는다(스펙 2.1 —
  * 라우터를 부르지 않고 message.created 도 내지 않는다). 검색 색인은 FTS 트리거(messages_fts_au)가 따라간다. 클라이언트 모양으로 돌려준다
  */
-export function editMessage(db: Db, bus: ServerBus, input: EditMessageInput): Message {
-  const updated = db.transaction((tx) => {
+export async function editMessage(db: Db, bus: ServerBus, input: EditMessageInput): Promise<Message> {
+  const updated = await db.tx(async (tx) => {
     const { message } = readableForChange(tx, input.messageId, input.userId);
     assertChangeable(message);
     if (message.authorType !== "user") throw apiError("VALIDATION", "사람이 쓴 글만 고칠 수 있다");
     if (message.deletedAt !== undefined) throw apiError("CONFLICT", "지운 글은 고칠 수 없다");
     if (!canEditMessage(message, input.userId)) throw apiError("FORBIDDEN", "자기 글만 고칠 수 있다");
-    assertMessageWritable(tx, message);
+    await assertMessageWritable(tx, message);
     if (input.bodyMd.trim() === "" && message.attachments.length === 0)
       throw apiError("VALIDATION", "본문이나 첨부 중 하나는 있어야 한다", { field: "bodyMd" });
     const { bodyMd, mentions } = userMentions(
@@ -807,7 +807,7 @@ export function editMessage(db: Db, bus: ServerBus, input: EditMessageInput): Me
       { channelId: message.channelId, conversationId: message.conversationId },
       input.bodyMd,
     );
-    const row = tx
+    const row = await tx
       .update(messages)
       .set({ bodyMd, mentions, editedAt: new Date() })
       .where(eq(messages.id, message.id))
@@ -849,17 +849,19 @@ export async function deleteMessage(
   input: DeleteMessageInput,
 ): Promise<Message> {
   return db.section(async () => {
-    const result = db.transaction((tx) => {
+    const result = await db.tx(async (tx) => {
       const { message, channel } = readableForChange(tx, input.messageId, input.userId);
       assertChangeable(message);
       if (message.authorType !== "user" && message.authorType !== "agent")
         throw apiError("VALIDATION", "사람·에이전트가 쓴 글만 지울 수 있다");
       // 위임 글(서브세션 앵커 포함)은 위임 상태가 걸린 글이다 — 위임 id 가 그 글의 id 다(delegations/summary.ts)
-      if (tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)).get())
+      if (
+        await tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)).get()
+      )
         throw apiError("VALIDATION", "위임 글은 지울 수 없다");
       // 서브세션을 연 글(앵커)도 상태 글이다 — 위임 행이 없어도(위임 기록은 실패를 삼킨다) 서브세션이 그 글을 가리키면 막는다
       if (
-        tx
+        await tx
           .select({ id: conversations.id })
           .from(conversations)
           .where(eq(conversations.originMessageId, message.id))
@@ -869,11 +871,11 @@ export async function deleteMessage(
       if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 지운 글이다");
       if (!canDeleteMessage(tx, message, channel, input.userId))
         throw apiError("FORBIDDEN", "이 글을 지울 수 없다");
-      assertMessageWritable(tx, message);
+      await assertMessageWritable(tx, message);
       const now = new Date();
-      tx.delete(attachments).where(eq(attachments.messageId, message.id)).run();
-      tx.delete(messageReactions).where(eq(messageReactions.messageId, message.id)).run();
-      const row = tx
+      await tx.delete(attachments).where(eq(attachments.messageId, message.id)).run();
+      await tx.delete(messageReactions).where(eq(messageReactions.messageId, message.id)).run();
+      const row = await tx
         .update(messages)
         .set({
           bodyMd: "",
@@ -887,20 +889,21 @@ export async function deleteMessage(
         .get();
       if (!row) throw apiError("CONFLICT", "이미 지운 글이다");
       const deleted = rowToMessage(row);
-      const queued = tx
-        .select({ id: runs.id })
-        .from(runs)
-        .where(
-          and(
-            eq(runs.status, "queued"),
-            or(
-              eq(runs.triggerMessageId, message.id),
-              and(isNull(runs.triggerMessageId), eq(runs.rootMessageId, message.id)),
+      const queued = (
+        await tx
+          .select({ id: runs.id })
+          .from(runs)
+          .where(
+            and(
+              eq(runs.status, "queued"),
+              or(
+                eq(runs.triggerMessageId, message.id),
+                and(isNull(runs.triggerMessageId), eq(runs.rootMessageId, message.id)),
+              ),
             ),
-          ),
-        )
-        .all()
-        .map((r) => r.id);
+          )
+          .all()
+      ).map((r) => r.id);
       return {
         deleted,
         root: updatedRoot(tx, deleted),

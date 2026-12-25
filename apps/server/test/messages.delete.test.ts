@@ -154,7 +154,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     it("에이전트 DM — 주인이 에이전트 글을 지운다, 남은 읽지 못해 404", async () => {
       // 주인은 admin — 에이전트 dmAccess 기본값(admins)이라 member 주인의 DM 은 읽기 전용(DM_READ_ONLY)이다
       const agent = newAgent();
-      const dm = createDmChannelForTest(app.db, {
+      const dm = await createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
         ownerId: admin.id,
         agentId: agent.id,
@@ -169,7 +169,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
 
     it("읽기 전용 DM 은 주인도 DM_READ_ONLY — 보내기와 같은 거절", async () => {
       const agent = newAgent();
-      const dm = createDmChannelForTest(app.db, {
+      const dm = await createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
         ownerId: mia.id,
         agentId: agent.id,
@@ -399,7 +399,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const { channel, conversationId } = newChannel();
     const fileId = upload(channel.id, mia.id, "비밀사진.png");
     const m = await post(conversationId, mia.id, "지울비밀 낱말", { attachments: [fileId] });
-    setReaction(
+    await setReaction(
       app.db,
       app.bus,
       app.workspaceId,

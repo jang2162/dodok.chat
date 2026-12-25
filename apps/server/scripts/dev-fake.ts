@@ -2689,7 +2689,7 @@ async function ensureDevFakeDm(app: App, opts: { keep: boolean; officeConnected:
     app.logger.warn("dev:fake dm seed skipped — office dev is archived or disabled");
     return;
   }
-  const { channel } = findOrCreateDm(db, { workspaceId, ownerId: mia.id, agentId: agent.id });
+  const { channel } = await findOrCreateDm(db, { workspaceId, ownerId: mia.id, agentId: agent.id });
   if (!hasConversation(app, channel.id))
     await sendAndAwaitReply(app, {
       channelId: channel.id,

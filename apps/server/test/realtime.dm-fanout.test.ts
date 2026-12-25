@@ -72,9 +72,9 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       handle: `fan${n}`,
       name: `fan${n}`,
     });
-  const dm = () => {
+  const dm = async () => {
     const agent = newAgent();
-    const channel = createDmChannelForTest(app.db, {
+    const channel = await createDmChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       ownerId: ids.mia,
       agentId: agent.id,
@@ -100,7 +100,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     event: keyof ServerToClientEvents,
     emit: (channelId: string, conversationId: string) => void,
   ) => {
-    const d = dm();
+    const d = await dm();
     const p = plain();
     const pConversation = seedConversation(app.db, p.id);
     const arrived = WHO.map((who) =>
@@ -115,7 +115,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     "%s — DM 은 주인만, 일반 채널은 모두",
     async (event) => {
       await connectAll();
-      const d = dm();
+      const d = await dm();
       const p = plain();
       const arrived = WHO.map((who) =>
         waitFor(sockets[who], event, (payload) => payload.channel.id === p.id),
@@ -132,7 +132,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     "%s — 채널 룸 이벤트라 DM 은 주인 말고 아무도 받지 않는다(제목이 첫 글로 지어지므로 새면 본문이 샌다)",
     async (event) => {
       await connectAll();
-      const d = dm();
+      const d = await dm();
       const p = plain();
       const pConversation = seedConversation(app.db, p.id);
       // 모두 일반 채널을 구독하고 DM 도 구독하려 한다 — 주인만 붙고 나머지는 NOT_FOUND
@@ -178,7 +178,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("channel.activity — DM 에이전트 글은 mentionedUserIds 가 [주인], 사람 글·일반 채널 에이전트 글은 메시지의 멘션 그대로", async () => {
     await connectAll();
-    const d = dm();
+    const d = await dm();
     const p = plain();
     const pConversation = seedConversation(app.db, p.id);
     const activity = (
@@ -247,7 +247,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("system.notice — DM 의 지시 반영 실패는 주인에게만 「DM」 으로, 일반 채널은 모두에게 #이름으로", async () => {
     await connectAll();
-    const d = dm();
+    const d = await dm();
     const p = plain();
     // 일반 채널에도 OpenClaw 에이전트가 있어야 보낼 Gateway 가 생긴다
     const plainAgent = newAgent();
@@ -283,7 +283,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("ops.event control_change — DM 의 제어 쓰기는 VALIDATION 이고 운영 사건이 생기지 않는다(일반 채널은 채널 id 를 싣는다)", async () => {
     await connectAll();
-    const d = dm();
+    const d = await dm();
     const p = plain();
     const changed = (who: "owner" | "admin", userId: string) =>
       waitFor(
@@ -316,7 +316,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("확인 카드 — DM 런의 제어 쓰기 카드는 주인만 받고, 출처 줄은 #dm 이 아니라 「DM」", async () => {
     await connectAll();
-    const d = dm();
+    const d = await dm();
     const root = await createUserMessage(app.db, app.bus, {
       conversationId: d.conversationId,
       authorId: ids.mia,

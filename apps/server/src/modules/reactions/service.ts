@@ -34,16 +34,16 @@ const EXCERPT_MAX = REACTION_EXCERPT_MAX;
  * 상태면 성공이고 이벤트는 없다 — 두 번 눌리거나 다시 보내도 결과가 같다.
  * message.updated 는 하이드레이션 전의 메시지로 낸다 — 리액션은 wire 팬아웃(realtime/events.ts)이 붙인다
  */
-export function setReaction(
+export async function setReaction(
   db: Db,
   bus: ServerBus,
   workspaceId: string,
   userId: string,
   input: ReactionSet,
   now: Date,
-): void {
+): Promise<void> {
   const { messageId, emoji, on } = input;
-  const row = db
+  const row = await db
     .select({
       message: messages,
       id: channels.id,
@@ -61,27 +61,31 @@ export function setReaction(
     throw apiError("NOT_FOUND", "message not found");
   if (row.message.kind !== "normal") throw apiError("VALIDATION", "system messages cannot be reacted to");
   assertConversationWritable(db, row.message.conversationId, workspaceId);
-  assertDmWritable(db, row);
+  await assertDmWritable(db, row);
 
   const changed = on
-    ? db
-        .insert(messageReactions)
-        // 이미 달려 있으면 처음 단 시각을 지킨다 — 다시 눌러 커서 비교에서 새 리액션으로 되살아나지 않게
-        .values({ messageId, userId, emoji, createdAt: now })
-        .onConflictDoNothing()
-        .returning({ id: messageReactions.messageId })
-        .all().length
-    : db
-        .delete(messageReactions)
-        .where(
-          and(
-            eq(messageReactions.messageId, messageId),
-            eq(messageReactions.userId, userId),
-            eq(messageReactions.emoji, emoji),
-          ),
-        )
-        .returning({ id: messageReactions.messageId })
-        .all().length;
+    ? (
+        await db
+          .insert(messageReactions)
+          // 이미 달려 있으면 처음 단 시각을 지킨다 — 다시 눌러 커서 비교에서 새 리액션으로 되살아나지 않게
+          .values({ messageId, userId, emoji, createdAt: now })
+          .onConflictDoNothing()
+          .returning({ id: messageReactions.messageId })
+          .all()
+      ).length
+    : (
+        await db
+          .delete(messageReactions)
+          .where(
+            and(
+              eq(messageReactions.messageId, messageId),
+              eq(messageReactions.userId, userId),
+              eq(messageReactions.emoji, emoji),
+            ),
+          )
+          .returning({ id: messageReactions.messageId })
+          .all()
+      ).length;
   if (changed === 0) return;
   bus.emit("message.updated", { message: rowToMessage(row.message) });
 }

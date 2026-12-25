@@ -21,7 +21,7 @@ export function registerDmRoutes(fastify: FastifyInstance, ctx: DmRouteContext):
     read,
     inSection(ctx.db, async (request): Promise<DmList> => {
       const user = sessionUser(request);
-      return { dms: listDms(ctx.db, user.workspaceId, user.id, user.role) };
+      return { dms: await listDms(ctx.db, user.workspaceId, user.id, user.role) };
     }),
   );
 
@@ -32,7 +32,7 @@ export function registerDmRoutes(fastify: FastifyInstance, ctx: DmRouteContext):
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
       const { agentId } = parseBody(CreateDmBody, request.body);
-      const { channel, created } = openDm(ctx.db, {
+      const { channel, created } = await openDm(ctx.db, {
         workspaceId: user.workspaceId,
         userId: user.id,
         role: user.role,

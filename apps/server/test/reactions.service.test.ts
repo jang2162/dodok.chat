@@ -94,103 +94,100 @@ function post(db: Db, p: Post): string {
 const react = (db: Db, messageId: string, userId: string, emoji: string, when: Date) =>
   db.insert(messageReactions).values({ messageId, userId, emoji, createdAt: when }).run();
 
-const set = (c: Ctx, userId: string, messageId: string, emoji: string, on: boolean, now = at(1)) =>
+const set = async (c: Ctx, userId: string, messageId: string, emoji: string, on: boolean, now = at(1)) =>
   setReaction(c.db, c.bus, c.workspaceId, userId, { messageId, emoji: emoji as never, on }, now);
 
 describe("setReaction", () => {
-  it("켜기 → 행 1·이벤트 1, 같은 켜기 다시 → 이벤트 없음, 끄기 → 행 0·이벤트 1, 같은 끄기 다시 → 이벤트 없음", () => {
+  it("켜기 → 행 1·이벤트 1, 같은 켜기 다시 → 이벤트 없음, 끄기 → 행 0·이벤트 1, 같은 끄기 다시 → 이벤트 없음", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const rows = () => c.db.select().from(messageReactions).all();
 
-    set(c, c.mia, m, "👍", true);
+    await set(c, c.mia, m, "👍", true);
     expect(rows()).toHaveLength(1);
     expect(c.updated.map((u) => u.id)).toEqual([m]);
 
-    set(c, c.mia, m, "👍", true);
+    await set(c, c.mia, m, "👍", true);
     expect(rows()).toHaveLength(1);
     expect(c.updated).toHaveLength(1);
 
-    set(c, c.mia, m, "👍", false);
+    await set(c, c.mia, m, "👍", false);
     expect(rows()).toHaveLength(0);
     expect(c.updated).toHaveLength(2);
 
-    set(c, c.mia, m, "👍", false);
+    await set(c, c.mia, m, "👍", false);
     expect(c.updated).toHaveLength(2);
   });
 
-  it("끄기는 그 (메시지, 사람, 이모지) 한 행만 지운다 — 남의 같은 이모지·자기 다른 이모지·다른 메시지의 것은 남는다", () => {
+  it("끄기는 그 (메시지, 사람, 이모지) 한 행만 지운다 — 남의 같은 이모지·자기 다른 이모지·다른 메시지의 것은 남는다", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const other = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    set(c, c.mia, m, "👍", true);
-    set(c, c.mia, m, "👎", true);
-    set(c, c.userId, m, "👍", true);
-    set(c, c.mia, other, "👍", true);
+    await set(c, c.mia, m, "👍", true);
+    await set(c, c.mia, m, "👎", true);
+    await set(c, c.userId, m, "👍", true);
+    await set(c, c.mia, other, "👍", true);
 
-    set(c, c.mia, m, "👍", false);
+    await set(c, c.mia, m, "👍", false);
     const who = (id: string) => (id === c.mia ? "mia" : "owner");
-    const left = c.db
-      .select()
-      .from(messageReactions)
-      .all()
+    const left = (await c.db.select().from(messageReactions).all())
       .map((r) => `${r.messageId === m ? "m" : "other"} ${who(r.userId)} ${r.emoji}`)
       .sort();
     expect(left).toEqual(["m mia 👎", "m owner 👍", "other mia 👍"]);
   });
 
-  it("같은 켜기를 다시 해도 처음 단 시각이 남는다(커서 비교가 되살아나지 않게)", () => {
+  it("같은 켜기를 다시 해도 처음 단 시각이 남는다(커서 비교가 되살아나지 않게)", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    set(c, c.mia, m, "👍", true, at(1));
-    set(c, c.mia, m, "👍", true, at(50));
-    expect(c.db.select().from(messageReactions).get()?.createdAt).toEqual(at(1));
+    await set(c, c.mia, m, "👍", true, at(1));
+    await set(c, c.mia, m, "👍", true, at(50));
+    expect((await c.db.select().from(messageReactions).get())?.createdAt).toEqual(at(1));
   });
 
-  it("시스템 메시지는 VALIDATION, 없는 메시지·다른 워크스페이스는 NOT_FOUND", () => {
+  it("시스템 메시지는 VALIDATION, 없는 메시지·다른 워크스페이스는 NOT_FOUND", async () => {
     const c = setup();
     const sys = post(c.db, { channelId: c.channelId, authorType: "system", authorId: "" });
-    expect(() => set(c, c.mia, sys, "👍", true)).toThrow(
+    await expect(async () => set(c, c.mia, sys, "👍", true)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "VALIDATION" }) }),
     );
-    expect(() => set(c, c.mia, uuid(), "👍", true)).toThrow(
+    await expect(async () => set(c, c.mia, uuid(), "👍", true)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
 
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    expect(() =>
+    await expect(async () =>
       setReaction(c.db, c.bus, uuid(), c.mia, { messageId: m, emoji: "👍", on: true }, at(1)),
-    ).toThrow(expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }));
-    expect(c.db.select().from(messageReactions).all()).toHaveLength(0);
+    ).rejects.toThrow(expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }));
+    expect(await c.db.select().from(messageReactions).all()).toHaveLength(0);
   });
 
-  it("다른 워크스페이스의 시스템 메시지는 VALIDATION 이 아니라 NOT_FOUND — 존재를 알리지 않는다", () => {
+  it("다른 워크스페이스의 시스템 메시지는 VALIDATION 이 아니라 NOT_FOUND — 존재를 알리지 않는다", async () => {
     const c = setup();
     const foreign = seedChannelWithAgent(c.db, { agentHandle: "dev2" });
     const sys = post(c.db, { channelId: foreign.channelId, authorType: "system", authorId: "" });
-    expect(() => set(c, c.mia, sys, "👍", true)).toThrow(
+    await expect(async () => set(c, c.mia, sys, "👍", true)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
   });
 
-  it("보관한 채널의 메시지는 켜기·끄기 모두 CHANNEL_ARCHIVED 이고 이미 달린 것은 그대로다", () => {
+  it("보관한 채널의 메시지는 켜기·끄기 모두 CHANNEL_ARCHIVED 이고 이미 달린 것은 그대로다", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    set(c, c.mia, m, "👍", true);
+    await set(c, c.mia, m, "👍", true);
     c.updated.length = 0;
-    c.db
+    await c.db
       .update(channels)
       .set({ archivedAt: at(5) })
       .where(eq(channels.id, c.channelId))
       .run();
 
-    expect(() => set(c, c.mia, m, "👎", true)).toThrow(
+    await expect(async () => set(c, c.mia, m, "👎", true)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "CHANNEL_ARCHIVED" }) }),
     );
-    expect(() => set(c, c.mia, m, "👍", false)).toThrow(
+    await expect(async () => set(c, c.mia, m, "👍", false)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "CHANNEL_ARCHIVED" }) }),
     );
-    expect(c.db.select().from(messageReactions).all()).toHaveLength(1);
+    expect(await c.db.select().from(messageReactions).all()).toHaveLength(1);
     expect(c.updated).toHaveLength(0);
   });
 });
@@ -239,7 +236,7 @@ describe("withReactions", () => {
     ]);
   });
 
-  it("자동화 글(kind normal)에도 사람이 반응을 단다 — 켜기·집계가 되고 에이전트 몫(pendingReactionsFor)에는 들지 않는다", () => {
+  it("자동화 글(kind normal)에도 사람이 반응을 단다 — 켜기·집계가 되고 에이전트 몫(pendingReactionsFor)에는 들지 않는다", async () => {
     const c = setup();
     const automationId = uuid();
     const m = createAutomationMessage(c.db, c.bus, {
@@ -247,7 +244,7 @@ describe("withReactions", () => {
       automationId,
       bodyMd: "알림",
     });
-    setReaction(c.db, c.bus, c.workspaceId, c.mia, { messageId: m.id, emoji: "👀", on: true }, at(1));
+    await setReaction(c.db, c.bus, c.workspaceId, c.mia, { messageId: m.id, emoji: "👀", on: true }, at(1));
     expect(c.updated.map((u) => u.id)).toEqual([m.id]);
     expect(hydrateForClient(c.db, [m])[0]?.reactions).toEqual([{ emoji: "👀", count: 1, userIds: [c.mia] }]);
     const scope = { conversationId: c.conversationId, threadRootId: null, since: at(0) };
@@ -379,11 +376,11 @@ describe("pendingReactionsFor", () => {
     expect(out.latestAt).toEqual(at(6));
   });
 
-  it("알리기 전에 지운 리액션은 없다", () => {
+  it("알리기 전에 지운 리액션은 없다", async () => {
     const c = setup();
     const m = post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    set(c, c.mia, m, "👍", true, at(5));
-    set(c, c.mia, m, "👍", false, at(6));
+    await set(c, c.mia, m, "👍", true, at(5));
+    await set(c, c.mia, m, "👍", false, at(6));
     expect(pendingReactionsFor(c.db, channelScope(c, at(0))).reactions).toEqual([]);
   });
 

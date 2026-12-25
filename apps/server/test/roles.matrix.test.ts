@@ -1879,7 +1879,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       // mia(member)가 쓰기까지 하도록 dmAccess everyone — 기본 admins 면 주인의 쓰기가 409 DM_READ_ONLY 다(dms.test.ts)
       const agent = newAgent();
       await app.db.update(agents).set({ dmAccess: "everyone" }).where(eq(agents.id, agent.id)).run();
-      const dm = createDmChannelForTest(app.db, {
+      const dm = await createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
         ownerId: mia.id,
         agentId: agent.id,

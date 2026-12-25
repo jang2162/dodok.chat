@@ -226,7 +226,7 @@ describe("제어 도구 통로", () => {
       }),
     );
     // 시킨 사람(owner)의 DM — owner 는 읽지만 일반 채널 런의 범위 밖이다
-    const dm = createDmChannelForTest(live.app.db, {
+    const dm = await createDmChannelForTest(live.app.db, {
       workspaceId: live.app.workspaceId,
       ownerId: live.app.ownerUserId,
       agentId: dev.id,
@@ -278,11 +278,13 @@ describe("제어 도구 통로", () => {
       runnerTokenId: issued.record.id,
     });
     // 시킨 사람(owner)의 DM — owner 는 읽지만 일반 채널 런의 범위 밖이다
-    dmId = createDmChannelForTest(live.app.db, {
-      workspaceId: live.app.workspaceId,
-      ownerId: live.app.ownerUserId,
-      agentId: coder.id,
-    }).id;
+    dmId = (
+      await createDmChannelForTest(live.app.db, {
+        workspaceId: live.app.workspaceId,
+        ownerId: live.app.ownerUserId,
+        agentId: coder.id,
+      })
+    ).id;
     const channel = await channelWith(coder);
     const log = await openChannelWire(live, channel.id, sockets);
 

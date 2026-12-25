@@ -104,16 +104,16 @@ describe("canReadChannel", () => {
 });
 
 describe("readableChannelSql", () => {
-  it("주인 A·B 의 DM 과 일반 채널 하나 중 A 에게는 채널과 A 의 DM 만", () => {
+  it("주인 A·B 의 DM 과 일반 채널 하나 중 A 에게는 채널과 A 의 DM 만", async () => {
     const db = newTestDb();
     const s = seedChannelWithAgent(db);
     const other = addUser(db, s.workspaceId, "mia");
-    const dmA = createDmChannelForTest(db, {
+    const dmA = await createDmChannelForTest(db, {
       workspaceId: s.workspaceId,
       ownerId: s.userId,
       agentId: s.agentId,
     });
-    const dmB = createDmChannelForTest(db, {
+    const dmB = await createDmChannelForTest(db, {
       workspaceId: s.workspaceId,
       ownerId: other,
       agentId: s.agentId,
@@ -131,13 +131,17 @@ describe("readableChannelSql", () => {
     expect(visible("")).toEqual([s.channelId]);
   });
 
-  it("채널·mia 의 DM·(mia, jun) direct·(jun, kai) direct·모르는 kind 가운데 mia 에게는 채널 + DM + 첫 direct 만", () => {
+  it("채널·mia 의 DM·(mia, jun) direct·(jun, kai) direct·모르는 kind 가운데 mia 에게는 채널 + DM + 첫 direct 만", async () => {
     const db = newTestDb();
     const s = seedChannelWithAgent(db);
     const mia = addUser(db, s.workspaceId, "mia");
     const jun = addUser(db, s.workspaceId, "jun");
     const kai = addUser(db, s.workspaceId, "kai");
-    const dm = createDmChannelForTest(db, { workspaceId: s.workspaceId, ownerId: mia, agentId: s.agentId });
+    const dm = await createDmChannelForTest(db, {
+      workspaceId: s.workspaceId,
+      ownerId: mia,
+      agentId: s.agentId,
+    });
     const miaJun = createDirectChannelForTest(db, {
       workspaceId: s.workspaceId,
       createdBy: mia,
@@ -168,13 +172,17 @@ describe("readableChannelSql", () => {
 });
 
 describe("readableChannelSqlFor — 제어 도구 주체의 읽기 범위(사람 간 DM 스펙 4.4)", () => {
-  it("direct 런의 에이전트는 일반 채널 + 그 direct 하나(시킨 사람이 참여자일 때), 바깥 MCP 는 참여한 direct 전부", () => {
+  it("direct 런의 에이전트는 일반 채널 + 그 direct 하나(시킨 사람이 참여자일 때), 바깥 MCP 는 참여한 direct 전부", async () => {
     const db = newTestDb();
     const s = seedChannelWithAgent(db);
     const mia = addUser(db, s.workspaceId, "mia");
     const jun = addUser(db, s.workspaceId, "jun");
     const kai = addUser(db, s.workspaceId, "kai");
-    const dm = createDmChannelForTest(db, { workspaceId: s.workspaceId, ownerId: mia, agentId: s.agentId });
+    const dm = await createDmChannelForTest(db, {
+      workspaceId: s.workspaceId,
+      ownerId: mia,
+      agentId: s.agentId,
+    });
     const group = createDirectChannelForTest(db, {
       workspaceId: s.workspaceId,
       createdBy: mia,

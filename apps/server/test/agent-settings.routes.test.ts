@@ -239,7 +239,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         handle: `dm${++n}`,
         runnerTokenId: runner.mine,
       });
-      const dm = createDmChannelForTest(app.db, {
+      const dm = await createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
         ownerId: mia.id,
         agentId: agent.id,
@@ -300,7 +300,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         handle: `dc${++n}`,
         runnerTokenId: runner.mine,
       });
-      const dm = createDmChannelForTest(app.db, {
+      const dm = await createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
         ownerId: mia.id,
         agentId: agent.id,

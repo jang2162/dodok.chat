@@ -189,9 +189,10 @@ describe("runsSummary 합계", () => {
 
 // DM 은 채널 이름·주인 없이 「DM」 한 줄로(에이전트 DM 계획 판정 PD5) — owner·admin 이 누구의 DM 이 몇 개인지 알 수 없게
 describe("runsSummary DM", () => {
-  it("주인이 다른 DM 둘의 런은 「DM」 한 줄로 합쳐진다 — 채널 id·이름·주인 id 가 응답에 없다", () => {
+  it("주인이 다른 DM 둘의 런은 「DM」 한 줄로 합쳐진다 — 채널 id·이름·주인 id 가 응답에 없다", async () => {
     const other = uuid();
-    db.insert(users)
+    await db
+      .insert(users)
       .values({
         id: other,
         workspaceId,
@@ -201,9 +202,9 @@ describe("runsSummary DM", () => {
         createdAt: NOW,
       })
       .run();
-    const mine = createDmChannelForTest(db, { workspaceId, ownerId: userId, agentId: dev });
-    const theirs = createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: fin });
-    const quiet = createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: dev });
+    const mine = await createDmChannelForTest(db, { workspaceId, ownerId: userId, agentId: dev });
+    const theirs = await createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: fin });
+    const quiet = await createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: dev });
     run(general, dev, DAY(25, 9));
     run(mine.id, dev, DAY(25, 9), "done");
     run(theirs.id, fin, DAY(25, 10), "error");
@@ -245,7 +246,7 @@ describe("runsSummary DM", () => {
     return id;
   };
 
-  it("direct 런과 dm 런은 같은 「DM」 한 줄에 합쳐진다 — 채널 id·이름·참여자 id 가 응답에 없다", () => {
+  it("direct 런과 dm 런은 같은 「DM」 한 줄에 합쳐진다 — 채널 id·이름·참여자 id 가 응답에 없다", async () => {
     const other = mia();
     const group = createDirectChannelForTest(db, {
       workspaceId,
@@ -253,7 +254,7 @@ describe("runsSummary DM", () => {
       userIds: [other],
       agentIds: [dev],
     });
-    const dm = createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: fin });
+    const dm = await createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: fin });
     run(general, dev, DAY(25, 9));
     run(group.id, dev, DAY(25, 9), "error");
     run(dm.id, fin, DAY(25, 10));

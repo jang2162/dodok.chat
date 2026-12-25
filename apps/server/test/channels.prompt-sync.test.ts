@@ -259,7 +259,7 @@ describe("채널 프롬프트 — 세션에 초대한 OpenClaw 에이전트의 G
   it("DM 의 지시는 원래 에이전트의 Gateway 에만 — 초대한 에이전트만 둔 Gateway 에는 빈 값(초대·hello 모두) [I17]", async () => {
     const { app, adapter, agent, inviteTo, takeSyncs } = await setup();
     const dev = agent(FAKE_GATEWAY_ID);
-    const dm = createDmChannelForTest(app.db, {
+    const dm = await createDmChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       ownerId: app.ownerUserId,
       agentId: dev.id,

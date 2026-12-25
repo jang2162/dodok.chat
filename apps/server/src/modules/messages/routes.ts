@@ -122,7 +122,7 @@ export function registerMessageRoutes(fastify: FastifyInstance, ctx: MessageRout
       const user = sessionUser(request);
       if (!getReadableMessage(ctx.db, id, user.workspaceId, user.id))
         throw apiError("NOT_FOUND", "message not found");
-      return { message: editMessage(ctx.db, ctx.bus, { messageId: id, userId: user.id, bodyMd }) };
+      return { message: await editMessage(ctx.db, ctx.bus, { messageId: id, userId: user.id, bodyMd }) };
     }),
   );
 

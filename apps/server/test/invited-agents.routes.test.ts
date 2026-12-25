@@ -182,7 +182,7 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
   it("읽을 수 없는 대화(남의 DM)는 404 — 역할 판정보다 먼저", async () => {
     const t = await setup();
     const mia = await userWithRole(t.app, "mia", "member");
-    const dm = createDmChannelForTest(t.app.db, {
+    const dm = await createDmChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       ownerId: t.app.ownerUserId,
       agentId: t.dev.id,

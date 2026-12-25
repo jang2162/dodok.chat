@@ -148,11 +148,13 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
 
   it("남의 에이전트 DM 은 GET·PUT 모두 404 이고 행이 생기지 않는다 — 주인은 쓴다", async () => {
     const agent = newAgent(app);
-    const dm = createDmChannelForTest(app.db, {
-      workspaceId: app.workspaceId,
-      ownerId: mia.id,
-      agentId: agent.id,
-    }).id;
+    const dm = (
+      await createDmChannelForTest(app.db, {
+        workspaceId: app.workspaceId,
+        ownerId: mia.id,
+        agentId: agent.id,
+      })
+    ).id;
     const session = seedConversation(app.db, dm, { createdBy: mia.id });
     expect((await get(dm)).statusCode).toBe(404);
     expect((await put(dm, layoutOf([session]))).statusCode).toBe(404);

@@ -397,7 +397,14 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
       if (limited("reaction.set")) return reply(ack, RATE_LIMITED);
       const res = await ctx.db.section(() =>
         settle(ctx.logger, "reaction.set", async () => {
-          setReaction(ctx.db, ctx.bus, ctx.workspaceId, userId, parsePayload(ReactionSet, raw), new Date());
+          await setReaction(
+            ctx.db,
+            ctx.bus,
+            ctx.workspaceId,
+            userId,
+            parsePayload(ReactionSet, raw),
+            new Date(),
+          );
           return null;
         }),
       );
@@ -524,7 +531,7 @@ async function sendMessage(
   const channel = assertChannelWritable(ctx.db, input.channelId, ctx.workspaceId);
   const role = roleOf(ctx.db, ctx.workspaceId, userId);
   // 읽기 전용 DM(에이전트 보관·꺼짐·허용 철회)이면 409 DM_READ_ONLY — 주인은 보낸 사람 자신이다(접근 판정이 주인만 들인다)
-  assertDmWritable(ctx.db, channel, role);
+  await assertDmWritable(ctx.db, channel, role);
   const now = new Date();
   const gatewaysBefore = channelGatewayIds(ctx.db, input.channelId);
   // 첨부는 서비스가 같은 트랜잭션에서 검사하고 묶는다(스펙 4.4) — 버리고 저장하면 「본문 없음 + 첨부」가 빈 메시지로 남는다

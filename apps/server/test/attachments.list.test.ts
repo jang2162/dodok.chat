@@ -159,7 +159,8 @@ beforeAll(async () => {
   generalS2 = seedConversation(app.db, general, { title: "둘째 세션" });
   const arch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "old" }).id;
   const archS = seedConversation(app.db, arch);
-  miaDm = createDmChannelForTest(app.db, { workspaceId: app.workspaceId, ownerId: mia.id, agentId }).id;
+  miaDm = (await createDmChannelForTest(app.db, { workspaceId: app.workspaceId, ownerId: mia.id, agentId }))
+    .id;
   const miaDmS = seedConversation(app.db, miaDm, { createdBy: mia.id });
   miaJun = createDirectChannelForTest(app.db, {
     workspaceId: app.workspaceId,

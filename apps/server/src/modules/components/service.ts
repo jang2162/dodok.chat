@@ -175,7 +175,7 @@ async function checkInteraction(
     throw apiError("NOT_FOUND", "message not found");
   }
   assertConversationWritable(tx, message.conversationId, workspaceId);
-  assertDmWritable(tx, channel);
+  await assertDmWritable(tx, channel);
   const checked = validateInteraction({
     message,
     componentId: input.componentId,

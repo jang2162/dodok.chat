@@ -46,7 +46,7 @@ async function setup() {
     });
   const dev = agent("dev", { dmAccess: "everyone" });
   const guest = agent("guest", { dmAccess: "everyone" });
-  const dm = createDmChannelForTest(app.db, {
+  const dm = await createDmChannelForTest(app.db, {
     workspaceId: app.workspaceId,
     ownerId: app.ownerUserId,
     agentId: dev.id,
@@ -160,7 +160,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
     const t = await setup();
     const mia = await userWithRole(t.app, "mia", "member");
     const asMia = t.as({ authorization: `Bearer ${mia.token}` });
-    const miaDm = createDmChannelForTest(t.app.db, {
+    const miaDm = await createDmChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       ownerId: mia.id,
       agentId: t.dev.id,
@@ -653,7 +653,7 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
 
   it("DM — 첫 글이 초대 에이전트를 멘션하면 둘 다 답한다", async () => {
     const t = await setup();
-    const fresh = createDmChannelForTest(t.app.db, {
+    const fresh = await createDmChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       ownerId: t.app.ownerUserId,
       agentId: t.agent("solo", { dmAccess: "everyone" }).id,
@@ -669,7 +669,7 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
 
   it("같은 clientMsgId 재전송 — 새 세션·초대·시스템 글이 다시 생기지 않는다", async () => {
     const t = await setup();
-    const fresh = createDmChannelForTest(t.app.db, {
+    const fresh = await createDmChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       ownerId: t.app.ownerUserId,
       agentId: t.agent("solo", { dmAccess: "everyone" }).id,

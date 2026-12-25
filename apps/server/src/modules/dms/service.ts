@@ -1,3 +1,4 @@
+import { mapAsync } from "../../async";
 import {
   type Agent,
   type Channel,
@@ -39,13 +40,13 @@ export function dmAccessAllows(access: DmAccess, role: TeamRole | undefined): bo
  * 읽기 전용, 되돌리면 이어 쓴다 — Review Focus 3). 에이전트 DM 이 아니면 늘 null — 모르는 kind 는 이보다 앞의 접근 판정이 404 로 막는다.
  * 주인 역할을 넘기지 않으면 읽는다
  */
-export function dmReadOnlyReason(
+export async function dmReadOnlyReason(
   db: DbOrTx,
   channel: Pick<Channel, "kind" | "workspaceId" | "dmOwnerId" | "dmAgentId">,
   ownerRole: TeamRole | undefined = channel.dmOwnerId === null
     ? undefined
     : roleOf(db, channel.workspaceId, channel.dmOwnerId),
-): DmReadOnlyReason | null {
+): Promise<DmReadOnlyReason | null> {
   if (channel.kind !== "dm") return null;
   const agent = channel.dmAgentId === null ? undefined : getAgent(db, channel.dmAgentId);
   // 에이전트 행은 지우지 않는다(보관만) — 없으면 보관과 같게 둔다
@@ -60,17 +61,17 @@ export function dmReadOnlyReason(
  * (details.reason). 에이전트 DM 은 dmReadOnlyReason(ownerRole 은 주인의 역할), direct 는 directReadOnlyReason(1:1 상대 비활성 — 사람 간
  * DM 스펙 4.3). 일반 채널은 그대로 지난다
  */
-export function assertDmWritable(
+export async function assertDmWritable(
   db: DbOrTx,
   channel: Pick<Channel, "id" | "kind" | "workspaceId" | "dmOwnerId" | "dmAgentId">,
   ownerRole?: TeamRole,
-): void {
+): Promise<void> {
   const reason =
     channel.kind === "direct"
       ? directReadOnlyReason(db, channel)
       : ownerRole === undefined
-        ? dmReadOnlyReason(db, channel)
-        : dmReadOnlyReason(db, channel, ownerRole);
+        ? await dmReadOnlyReason(db, channel)
+        : await dmReadOnlyReason(db, channel, ownerRole);
   if (reason !== null) throw apiError("DM_READ_ONLY", READ_ONLY_TEXT[reason], { reason });
 }
 
@@ -94,15 +95,15 @@ export function assertDmPatchBody(body: unknown): void {
  * 동시에 두 번 열어도 행은 하나다. 채널 행 값은 계획 Global Constraints 「DM 채널 행」, 멤버는 주인(member) + 에이전트(autoRespond)
  * 둘뿐. 세션은 만들지 않는다 — 첫 보내기(message.send newConversation)가 만든다
  */
-export function findOrCreateDm(
+export async function findOrCreateDm(
   db: Db,
   input: { workspaceId: string; ownerId: string; agentId: string },
   now = new Date(),
-): { channel: ChannelRecord; created: boolean } {
-  return db.transaction((tx) => {
-    const found = findDm(tx, input.workspaceId, input.ownerId, input.agentId);
+): Promise<{ channel: ChannelRecord; created: boolean }> {
+  return db.tx(async (tx) => {
+    const found = await findDm(tx, input.workspaceId, input.ownerId, input.agentId);
     if (found) return { channel: found, created: false };
-    const row = tx
+    const row = await tx
       .insert(channels)
       .values({
         id: uuidv7(),
@@ -121,11 +122,12 @@ export function findOrCreateDm(
       .returning()
       .get();
     if (!row) {
-      const raced = findDm(tx, input.workspaceId, input.ownerId, input.agentId);
+      const raced = await findDm(tx, input.workspaceId, input.ownerId, input.agentId);
       if (!raced) throw apiError("INTERNAL", "dm channel conflict without a row");
       return { channel: raced, created: false };
     }
-    tx.insert(channelMembers)
+    await tx
+      .insert(channelMembers)
       .values([
         {
           id: uuidv7(),
@@ -149,13 +151,13 @@ export function findOrCreateDm(
   });
 }
 
-function findDm(
+async function findDm(
   db: DbOrTx,
   workspaceId: string,
   ownerId: string,
   agentId: string,
-): ChannelRecord | undefined {
-  const row = db
+): Promise<ChannelRecord | undefined> {
+  const row = await db
     .select()
     .from(channels)
     .where(
@@ -174,13 +176,13 @@ function findDm(
  * POST /dms — 이미 있으면 그 DM(읽기 전용이어도 — 기록은 주인이 계속 읽는다), 없으면 에이전트가 살아 있고 dmAccess 가 지금 역할을
  * 들일 때만 만든다(아니면 403 FORBIDDEN). 없는 에이전트·다른 워크스페이스의 에이전트는 404
  */
-export function openDm(
+export async function openDm(
   db: Db,
   input: { workspaceId: string; userId: string; role: TeamRole | undefined; agentId: string },
-): { channel: ChannelRecord; created: boolean } {
+): Promise<{ channel: ChannelRecord; created: boolean }> {
   const agent = getAgent(db, input.agentId, input.workspaceId);
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
-  const existing = findDm(db, input.workspaceId, input.userId, agent.id);
+  const existing = await findDm(db, input.workspaceId, input.userId, agent.id);
   if (existing) return { channel: existing, created: false };
   if (!canStartDm(agent, input.role)) throw apiError("FORBIDDEN", "이 에이전트와 DM 을 열 수 없다");
   return findOrCreateDm(db, { workspaceId: input.workspaceId, ownerId: input.userId, agentId: agent.id });
@@ -198,14 +200,14 @@ export function canStartDm(
  * GET /dms — 내 DM 전부(아직 글이 없는 것도 — 웹이 lastMessageAt 으로 가른다, 계획 판정 PD1), 최근 활동순. lastMessageAt 은 세션
  * 가운데 가장 최근 글 시각, 없으면 DM 을 연 시각으로 줄을 세운다
  */
-export function listDms(
+export async function listDms(
   db: DbOrTx,
   workspaceId: string,
   userId: string,
   role: TeamRole | undefined,
-): DmSummary[] {
+): Promise<DmSummary[]> {
   const lastAt = max(conversations.lastMessageAt);
-  const rows = db
+  const rows = await db
     .select({ channel: channels, agent: agents, lastAt })
     .from(channels)
     .innerJoin(agents, eq(agents.id, channels.dmAgentId))
@@ -216,13 +218,13 @@ export function listDms(
     .groupBy(channels.id)
     .orderBy(desc(sql`coalesce(${lastAt}, ${channels.createdAt})`), desc(channels.id))
     .all();
-  return rows.map(({ channel: row, agent, lastAt: at }) => {
+  return mapAsync(rows, async ({ channel: row, agent, lastAt: at }) => {
     const channel = rowToChannel(row);
     return {
       channel,
       agent: agentForRole(apiAgent(db, agent), role),
       lastMessageAt: at === null ? null : new Date(at).toISOString(),
-      readOnlyReason: dmReadOnlyReason(db, channel, role),
+      readOnlyReason: await dmReadOnlyReason(db, channel, role),
     };
   });
 }

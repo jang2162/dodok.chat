@@ -1046,7 +1046,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 읽기 전용이 된 DM 의 런 — 주인의 지금 역할로 본 사유(dmAccess 철회·꺼짐)가 있으면 보내지 않는다. 철회 전에 줄 선 런도 그 머신에
    * 일을 시키지 않게(에이전트 DM 스펙 결정 4). 어댑터로 이미 간 런은 보지 않는다 — 일반 채널의 끄기와 같다
    */
-  function dmClosedTarget(run: Pick<Run, "id" | "channelId" | "agentId">): boolean {
+  async function dmClosedTarget(run: Pick<Run, "id" | "channelId" | "agentId">): Promise<boolean> {
     const channel = getChannel(db, run.channelId);
     if (channel === undefined) return false;
     // 그룹 DM 은 줄 선 사이 시킨 사람이 강등·비활성화되거나 dmAccess 가 좁아졌으면 같은 꼴로 닫는다(사람 간 DM 스펙 6.3 — 라우터와 같은 관문)
@@ -1060,7 +1060,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       );
     // 에이전트 DM 의 초대 에이전트는 주인의 지금 허용도 본다(세션 에이전트 초대 I15 — directRunBlock)
     return (
-      dmReadOnlyReason(db, channel) !== null ||
+      (await dmReadOnlyReason(db, channel)) !== null ||
       directRunBlock(db, { channelId: run.channelId, agentId: run.agentId, requestedBy: null }) !== null
     );
   }
@@ -1121,7 +1121,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
     // 대기하는 사이 에이전트나 채널을 보관했다 — 보관의 훑기(agents/service.ts archiveAgent·channels/service.ts archiveChannel)와
     // 같은 「중지」로 닫고 보내지 않는다. DM 이 읽기 전용이 됐어도 같다(dmClosedTarget)
-    if (archivedTarget(run) || dmClosedTarget(run)) {
+    if (archivedTarget(run) || (await dmClosedTarget(run))) {
       applySignal(runId, { kind: "abort_requested" });
       return undefined;
     }
@@ -1770,7 +1770,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           conversationId: plan.conversationId,
         };
         // 원래 런의 시킨 사람으로 dmClosedTarget 이 그룹 DM 관문을 본다 — 새 런은 아직 없다
-        if (archivedTarget(target) || dmClosedTarget(target))
+        if (archivedTarget(target) || (await dmClosedTarget(target)))
           throw apiError("FORBIDDEN", "the follow-up target is archived, closed or read-only");
         const queueKey = queueKeyOf(trigger.connectionId, trigger.sessionKey);
         const run = db.transaction((tx) => {

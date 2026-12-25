@@ -148,7 +148,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       if (channel.kind === "dm") assertDmPatchBody(request.body);
       else assertNotDm(channel);
       const patch = parseBody(UpdateChannelBody, request.body);
-      if (channel.kind === "dm") assertDmWritable(ctx.db, channel, sessionUser(request).role);
+      if (channel.kind === "dm") await assertDmWritable(ctx.db, channel, sessionUser(request).role);
       else authorizeBody(request, authorizeChannelPatch);
       return { channel: patchChannelAndNotify(ctx, id, patch) };
     }),

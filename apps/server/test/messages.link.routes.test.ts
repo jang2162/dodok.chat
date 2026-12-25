@@ -65,7 +65,7 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
       name: "linkdm",
     });
     const mia = await userWithRole(app, "mia-link", "member");
-    const dm = createDmChannelForTest(app.db, {
+    const dm = await createDmChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       ownerId: mia.id,
       agentId: agent.id,

@@ -216,7 +216,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
 
   it("남의 DM 404 — 주인은 200", async () => {
     const agent = openclawAgent();
-    const dm = createDmChannelForTest(app.db, {
+    const dm = await createDmChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       ownerId: mia.id,
       agentId: agent.id,

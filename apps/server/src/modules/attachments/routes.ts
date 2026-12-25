@@ -190,7 +190,11 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
         // 막지 않는다 — 보관 직전에 시작한 런의 늦은 정본이 파일을 싣고 와도 저장만 하는 규칙(runs/orchestrator.ts onCanonical)을 따른다
         await ctx.db.section(async () => {
           loadReadableChannel(ctx.db, channelId, user.workspaceId, user.id);
-          assertDmWritable(ctx.db, assertChannelWritable(ctx.db, channelId, user.workspaceId), user.role);
+          await assertDmWritable(
+            ctx.db,
+            assertChannelWritable(ctx.db, channelId, user.workspaceId),
+            user.role,
+          );
         });
         return uploadAttachment(deps, {
           channelId,

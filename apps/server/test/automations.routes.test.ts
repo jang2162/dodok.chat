@@ -432,12 +432,14 @@ describe("자동화 관리 API", () => {
     beforeAll(async () => {
       mia = await userWithRole(app, "auto-mia", "member");
     });
-    const dmOf = (ownerId: string) =>
-      createDmChannelForTest(app.db, {
-        workspaceId: app.workspaceId,
-        ownerId,
-        agentId: newAgent(`autodm${++n}`).id,
-      }).id;
+    const dmOf = async (ownerId: string) =>
+      (
+        await createDmChannelForTest(app.db, {
+          workspaceId: app.workspaceId,
+          ownerId,
+          agentId: newAgent(`autodm${++n}`).id,
+        })
+      ).id;
     const missing = "01990000-0000-7000-8000-00000000dead";
 
     it("만들기 — 남의 DM 은 없는 채널과 같은 404, 내 DM 은 400 VALIDATION, 행이 생기지 않는다", async () => {
@@ -449,14 +451,18 @@ describe("자동화 관리 API", () => {
         bodyMd: "엿보기",
         schedule: DAILY_NINE,
       });
-      const foreign = await call({ method: "POST", url: "/automations", payload: payload(dmOf(mia.id)) });
+      const foreign = await call({
+        method: "POST",
+        url: "/automations",
+        payload: payload(await dmOf(mia.id)),
+      });
       const unknown = await call({ method: "POST", url: "/automations", payload: payload(missing) });
       expect(foreign.statusCode).toBe(404);
       expect(foreign.json()).toEqual(unknown.json());
       const own = await call({
         method: "POST",
         url: "/automations",
-        payload: payload(dmOf(app.ownerUserId)),
+        payload: payload(await dmOf(app.ownerUserId)),
       });
       expect(own.statusCode, own.body).toBe(400);
       expect(own.json()).toMatchObject({ code: "VALIDATION" });
@@ -468,19 +474,19 @@ describe("자동화 관리 API", () => {
       const { automation } = await schedule(channel.id);
       const move = (channelId: string) =>
         call({ method: "PATCH", url: `/automations/${automation.id}`, payload: { channelId } });
-      const foreign = await move(dmOf(mia.id));
+      const foreign = await move(await dmOf(mia.id));
       expect(foreign.statusCode).toBe(404);
       expect(foreign.json()).toEqual((await move(missing)).json());
-      const own = await move(dmOf(app.ownerUserId));
+      const own = await move(await dmOf(app.ownerUserId));
       expect(own.statusCode, own.body).toBe(400);
       expect(own.json()).toMatchObject({ code: "VALIDATION" });
       expect(getAutomation(app.db, app.workspaceId, automation.id)?.channelId).toBe(channel.id);
     });
 
     it("판정 순서 — 보관된 DM(DB 로 직접 — DM 은 보관할 길이 없다)도 남이면 404(409 가 아니다), 내 것이면 VALIDATION(409 보다 먼저)", async () => {
-      const archivedDm = (ownerId: string) => {
-        const id = dmOf(ownerId);
-        app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id)).run();
+      const archivedDm = async (ownerId: string) => {
+        const id = await dmOf(ownerId);
+        await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id)).run();
         return id;
       };
       const payload = (channelId: string) => ({
@@ -494,14 +500,14 @@ describe("자동화 관리 API", () => {
       const foreign = await call({
         method: "POST",
         url: "/automations",
-        payload: payload(archivedDm(mia.id)),
+        payload: payload(await archivedDm(mia.id)),
       });
       expect(foreign.statusCode, foreign.body).toBe(404);
       expect(foreign.json()).toEqual(unknown.json());
       const own = await call({
         method: "POST",
         url: "/automations",
-        payload: payload(archivedDm(app.ownerUserId)),
+        payload: payload(await archivedDm(app.ownerUserId)),
       });
       expect(own.statusCode, own.body).toBe(400);
       expect(own.json()).toMatchObject({ code: "VALIDATION" });
@@ -509,14 +515,14 @@ describe("자동화 관리 API", () => {
       const moved = await call({
         method: "PATCH",
         url: `/automations/${automation.id}`,
-        payload: { channelId: archivedDm(mia.id) },
+        payload: { channelId: await archivedDm(mia.id) },
       });
       expect(moved.statusCode, moved.body).toBe(404);
       expect(moved.json()).toEqual(unknown.json());
     });
 
     it("방어선 — DM 을 가리키게 된 자동화는 「지금 실행」·웹훅이 게시하지 않고, DM 에 세션도 만들지 않는다", async () => {
-      const dm = dmOf(app.ownerUserId);
+      const dm = await dmOf(app.ownerUserId);
       const sched = (await schedule(newChannel().id)).automation;
       const hooked = await webhook(newChannel().id);
       for (const id of [sched.id, hooked.automation.id])
