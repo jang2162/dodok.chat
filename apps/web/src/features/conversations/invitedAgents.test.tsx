@@ -6,6 +6,8 @@ import { createQueryClient } from "@/app/queryClient";
 import { ME, channelOf, conversationOf, json, renderRoute, shellGet } from "../../../test/shellApi";
 import { stubMedia } from "../../../test/media";
 import { invitedAgentKeys } from "./invitedAgents";
+// 라우터가 늦게 불러오는 화면 — 미리 불러 두지 않으면 첫 시험이 그 변환 시간까지 waitFor 예산으로 기다린다
+import "@/features/messages/ChannelPage";
 
 // 세션에 에이전트 초대(세션 에이전트 초대 스펙 5.4) — 머리의 「초대됨」·「에이전트 초대」 대화상자·「세션에서 내보내기」·wire 반영
 
@@ -100,16 +102,18 @@ afterEach(() => {
 });
 
 const header = () => screen.findByTestId("channel-header");
-/** 머리의 참여자 단추(UI 시안 03)를 눌러 팝오버를 연다 — `waitText` 가 보일 때까지(초대 목록은 늦게 온다) 다시 연다 */
+/** 머리의 참여자 단추(UI 시안 03)를 눌러 팝오버를 연다(열려 있으면 그대로) — `waitText` 가 보일 때까지 기다린다(초대 목록은 늦게 온다) */
 async function openParticipants(waitText?: RegExp) {
-  const user = userEvent.setup();
-  return waitFor(async () => {
-    if (!screen.queryByRole("dialog", { name: /^참여자 \d+$/ }))
-      await user.click(await within(await header()).findByRole("button", { name: /^참여자 \d+명$/ }));
-    const dialog = await screen.findByRole("dialog", { name: /^참여자 \d+$/ });
-    if (waitText) expect(dialog).toHaveTextContent(waitText);
-    return dialog;
-  });
+  if (!screen.queryByRole("dialog", { name: /^참여자 \d+$/ }))
+    await userEvent.click(await within(await header()).findByRole("button", { name: /^참여자 \d+명$/ }));
+  const dialog = await screen.findByRole("dialog", { name: /^참여자 \d+$/ });
+  if (waitText) await waitFor(() => expect(dialog).toHaveTextContent(waitText));
+  return dialog;
+}
+/** 초대 대화상자가 닫히고 초점이 참여자 단추로 돌아올 때까지 — 초점은 다음 프레임에 온다. 그 전에 팝오버를 열면 초점을 빼앗겨 닫힌다 */
+async function inviteClosed() {
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.getByRole("button", { name: /^참여자 \d+명$/ })).toHaveFocus());
 }
 
 describe("세션 머리 — 초대한 에이전트", () => {
@@ -144,7 +148,7 @@ describe("세션 머리 — 초대한 에이전트", () => {
         .map((b) => b.textContent),
     ).toEqual(["GUEST@guest집", "SPARE@spare"]);
     await userEvent.click(within(options).getByRole("button", { name: /GUEST/ }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await inviteClosed();
     expect(
       fetch.mock.calls.some(
         ([url, init]) =>
@@ -239,7 +243,7 @@ describe("세션 머리 — 초대한 에이전트", () => {
     await userEvent.click(within(draft).getByRole("button", { name: "에이전트 초대" }));
     const picker = await screen.findByRole("dialog", { name: "에이전트 초대" });
     await userEvent.click(within(picker).getByRole("button", { name: /GUEST/ }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "에이전트 초대" })).toBeNull());
+    await inviteClosed();
     // 세션이 아직 없다 — 서버에 묻지 않고 그 창에 담는다. 작성기 위 「함께 초대」 칩과 참여자의 「이 세션에만 초대」에 보인다
     expect(posts()).toBe(before);
     const chips = await screen.findByRole("list", { name: "함께 초대" });
