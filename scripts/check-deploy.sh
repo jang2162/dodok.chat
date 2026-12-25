@@ -178,6 +178,8 @@ app_checks() {
 # ── proxy 모드 ──────────────────────────────────────────────────────────────────────────────────────────────
 name="dodok-check-$$"
 net="$name-net"
+# 빌드 안의 Node 힙 상한(MB)
+build_node_options="--max-old-space-size=${DODOK_CHECK_BUILD_HEAP_MB:-1024}"
 compose() { docker compose --env-file "$tmp/check.env" -p "$name" --project-directory "$here" -f "$here/compose.yaml" -f "$tmp/override.yaml" "$@"; }
 cleanup() {
   if [[ "$mode" == proxy ]]; then
@@ -185,6 +187,7 @@ cleanup() {
     docker rm -f "$name-caddy" >/dev/null 2>&1 || true
     DODOK_ENV_FILE="$tmp/check.env" compose down -v --rmi local >/dev/null 2>&1 || true
     docker network rm "$net" >/dev/null 2>&1 || true
+    docker image rm "$name-stage" >/dev/null 2>&1 || true
   fi
   rm -rf "$tmp"
 }
@@ -194,7 +197,7 @@ trap cleanup EXIT
 # (node 가 있다). XFF 는 요청마다 다른 문서용 주소(198.51.100.x)로 꾸민다
 from_neighbor() {
   local ip="$1" url="$2" count="$3"
-  docker run --rm --network "$net" --ip "$ip" --entrypoint node "$image" -e '
+  docker run --rm --memory 128m --network "$net" --ip "$ip" --entrypoint node "$image" -e '
     const [url, count] = process.argv.slice(1);
     (async () => {
       const codes = [];
@@ -246,6 +249,9 @@ EOF
   cat >"$tmp/override.yaml" <<EOF
 services:
   app:
+    build:
+      args: { NODE_OPTIONS: "$build_node_options" }
+    mem_limit: 700m
     ports: !reset []
     environment:
       TRUST_PROXY: "$caddy_ip/32"
@@ -294,6 +300,17 @@ EOF
     pass "compose config 에 호스트 포트가 없다(ports !reset)"
   fi
 
+  # 단계를 하나씩 먼저 빌드해 캐시에 둔다 — compose 에 맡기면 BuildKit 이 설치와 빌드를 한꺼번에 돌려, 데몬이 작은 VM(4GB)이면 메모리가
+  # 바닥나 함께 쓰는 다른 프로젝트의 컨테이너까지 죽는다(2026-12-25)
+  local stage
+  for stage in source build deploy plugin runner web server-id; do
+    printf '…빌드 단계 %s\n' "$stage"
+    if ! docker build --target "$stage" --build-arg "NODE_OPTIONS=$build_node_options" --build-arg VITE_BUILD_ID= \
+      -t "$name-stage" -f "$here/Dockerfile" "$here" >"$tmp/build.log" 2>&1; then
+      fail "이미지 빌드 단계 $stage" "$(tail -c 600 "$tmp/build.log")"
+      return
+    fi
+  done
   printf '…앱을 빌드하고 띄운다(%s)\n' "$name"
   if ! DODOK_ENV_FILE="$tmp/check.env" compose up -d --build --wait --wait-timeout 180 >"$tmp/up.log" 2>&1; then
     fail "앱 컨테이너 healthy" "$(tail -c 600 "$tmp/up.log")"
@@ -303,7 +320,7 @@ EOF
   container="$(DODOK_ENV_FILE="$tmp/check.env" compose ps -q app)"
   image="$(docker inspect -f '{{.Image}}' "$container")"
   # 설정은 bind 마운트 대신 docker cp 로 넣는다 — 데몬이 VM(colima 등)·원격이면 이 임시 디렉터리가 그쪽에 없다
-  if ! docker create --name "$name-caddy" --network "$net" --ip "$caddy_ip" -p "127.0.0.1:$port:443" caddy:2.11.4 \
+  if ! docker create --name "$name-caddy" --memory 128m --network "$net" --ip "$caddy_ip" -p "127.0.0.1:$port:443" caddy:2.11.4 \
     >/dev/null 2>"$tmp/caddy.err" ||
     ! docker cp "$tmp/Caddyfile" "$name-caddy:/etc/caddy/Caddyfile" >/dev/null 2>>"$tmp/caddy.err" ||
     ! docker start "$name-caddy" >/dev/null 2>>"$tmp/caddy.err"; then
@@ -338,18 +355,25 @@ EOF
     skip "20 MiB 첨부 업로드" "로그인이 안 돼 못 했다"
   else
     local auth=(-H "Authorization: Bearer $session" -H 'Content-Type: application/json')
-    local gateway channel bridge
+    local gateway channel conversation bridge hook
     req /api/v1/gateways -X POST "${auth[@]}" --data-binary '{"name":"check","url":"wss://host.invalid:9","token":"t"}' >/dev/null
     gateway="$(node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).id??"")}catch{}' <"$tmp/b")"
     req /api/v1/channels -X POST "${auth[@]}" --data-binary '{"name":"check-deploy"}' >/dev/null
     channel="$(node -e 'try{const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write((j.channel??j).id??"")}catch{}' <"$tmp/b")"
+    # 새 채널에는 대화가 없다 — 웹훅 자동화로 글 하나를 올려 연다
+    req /api/v1/automations -X POST "${auth[@]}" \
+      --data-binary "{\"kind\":\"webhook\",\"name\":\"check-deploy\",\"channelId\":\"$channel\",\"bodyMd\":\"check\"}" >/dev/null
+    hook="$(node -e 'try{process.stdout.write(new URL(JSON.parse(require("fs").readFileSync(0,"utf8")).webhookUrl).pathname)}catch{}' <"$tmp/b")"
+    req "${hook:-/hooks/none}" -X POST -H 'Content-Type: application/json' --data-binary '{}' >/dev/null
+    req "/api/v1/channels/$channel/conversations?status=open" "${auth[@]}" >/dev/null
+    conversation="$(node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).conversations[0].id)}catch{}' <"$tmp/b")"
     req "/api/v1/gateways/$gateway/bridge-tokens" -X POST "${auth[@]}" --data-binary '{"label":"check-deploy"}' >/dev/null
     bridge="$(node -e 'try{process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).token??"")}catch{}' <"$tmp/b")"
-    if [[ -z "$gateway" || -z "$channel" || -z "$bridge" ]]; then
-      fail "20 MiB 첨부 업로드" "준비 실패 gateway='$gateway' channel='$channel' 토큰 $([[ -n "$bridge" ]] && echo 있음 || echo 없음) — 마지막 본문 '$(body_head)'"
+    if [[ -z "$gateway" || -z "$channel" || -z "$conversation" || -z "$bridge" ]]; then
+      fail "20 MiB 첨부 업로드" "준비 실패 gateway='$gateway' channel='$channel' conversation='$conversation' 토큰 $([[ -n "$bridge" ]] && echo 있음 || echo 없음) — 마지막 본문 '$(body_head)'"
     else
       head -c $((20 * 1024 * 1024)) /dev/urandom >"$tmp/big.bin"
-      code="$(req /bridge/attachments -X POST -H "Authorization: Bearer $bridge" -H "x-dodok-conversation-id: $channel" \
+      code="$(req /bridge/attachments -X POST -H "Authorization: Bearer $bridge" -H "x-dodok-conversation-id: $conversation" \
         -H 'x-dodok-file-name: big.bin' -H 'Content-Type: application/octet-stream' --data-binary "@$tmp/big.bin")"
       if [[ "$code" == 200 ]] && grep -qF '"size":20971520' "$tmp/b"; then
         pass "20 MiB 첨부 업로드(프록시 → 앱 저장)"
