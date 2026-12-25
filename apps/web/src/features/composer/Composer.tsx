@@ -39,6 +39,7 @@ import { PendingAttachments, usePendingViews } from "./PendingAttachments";
 import { onMentionRequest } from "@/features/profile/openProfile";
 import { toBodyMd } from "./serialize";
 import { parseSlash } from "./slash";
+import { BrokenHangul, mendBrokenHangul } from "./brokenHangul";
 import { SubmitKeys } from "./submitKeys";
 import { UNFOLDED_ONLY, useComposerFold } from "./useComposerFold";
 import { forgetSettled, settledFromNew, useSendMessage } from "./useSendMessage";
@@ -242,6 +243,7 @@ export function Composer({
           suggestion: mentionSuggestion(() => live.current.candidates, menu),
         }),
         AgentCommandSuggestion.configure({ suggestion: commandsUi.suggestion }),
+        BrokenHangul,
         SubmitKeys.configure({
           onSubmit: () => live.current.submit(),
           menuOpen: () => menu.open || commandMenu.open,
@@ -423,6 +425,7 @@ export function Composer({
         ? BLOCKED.failed
         : undefined;
   live.current.submit = () => {
+    mendBrokenHangul(editor);
     const doc: JSONContent = editor.getJSON();
     const cmd = parseSlash(doc);
     // 메시지·/stop 은 wire 로 간다 — 붙어 있을 때만(입력은 그대로 둔다)
