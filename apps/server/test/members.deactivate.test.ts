@@ -202,7 +202,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         clientMsgId: `c${++n}`,
       });
       const extra = await (await app.auth.$context).internalAdapter.createSession(target.id);
-      upsertSubscription(
+      await upsertSubscription(
         app.db,
         { userId: target.id, sessionId: extra.id },
         { endpoint: `https://push.example/${target.handle}`, keys: { p256dh: "p", auth: "a" } },
@@ -359,12 +359,12 @@ describe("멤버 비활성화·다시 활성화", () => {
       const member = await person("member");
       const session = sessionsOf(member.id)[0];
       if (!session) throw new Error("session not found");
-      upsertSubscription(
+      await upsertSubscription(
         app.db,
         { userId: member.id, sessionId: session.id },
         { endpoint: `https://push.example/${member.handle}`, keys: { p256dh: "p", auth: "a" } },
       );
-      upsertDevice(
+      await upsertDevice(
         app.db,
         member.id,
         session.id,
@@ -401,7 +401,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(
         app.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, member.id)).all(),
       ).toHaveLength(0);
-      expect(listDevices(app.db, member.id)).toHaveLength(0);
+      expect(await listDevices(app.db, member.id)).toHaveLength(0);
 
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect(sessionsOf(member.id)).toHaveLength(0);
@@ -503,7 +503,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect((await members()).some((m) => m.memberId === member.id)).toBe(false);
       const lookups = createTriggerLookups(app.db, app.workspaceId);
-      expect(lookups.humanMembers(ch.id)).not.toContain(member.id);
+      expect(await lookups.humanMembers(ch.id)).not.toContain(member.id);
 
       // 사람이 @그 사람 을 부르면 멘션이 되지 않는다 — 푸시 대상도 없다
       const mention = await createUserMessage(app.db, app.bus, {
@@ -513,7 +513,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         clientMsgId: `c${++n}`,
       });
       expect(mention.mentions.users).not.toContain(member.id);
-      expect(targetsForMessage(mention, lookups).map((t) => t.userId)).not.toContain(member.id);
+      expect((await targetsForMessage(mention, lookups)).map((t) => t.userId)).not.toContain(member.id);
       await app.services.router.routeMessage(mention);
       await vi.waitFor(async () =>
         expect(
@@ -551,7 +551,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
       expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect((await members()).some((m) => m.memberId === member.id)).toBe(true);
-      expect(createTriggerLookups(app.db, app.workspaceId).humanMembers(ch.id)).toContain(member.id);
+      expect(await createTriggerLookups(app.db, app.workspaceId).humanMembers(ch.id)).toContain(member.id);
       const again = await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
@@ -652,9 +652,9 @@ describe("멤버 비활성화·다시 활성화", () => {
 
     it("비활성 admin 에게는 승인 푸시가 가지 않는다", async () => {
       const admin = await person("admin");
-      expect(createTriggerLookups(app.db, app.workspaceId).admins()).toContain(admin.id);
+      expect(await createTriggerLookups(app.db, app.workspaceId).admins()).toContain(admin.id);
       expect((await deactivate(ownerToken, admin.id)).statusCode).toBe(200);
-      expect(createTriggerLookups(app.db, app.workspaceId).admins()).not.toContain(admin.id);
+      expect(await createTriggerLookups(app.db, app.workspaceId).admins()).not.toContain(admin.id);
     });
   });
 

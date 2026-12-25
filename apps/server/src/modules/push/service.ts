@@ -1,4 +1,5 @@
 /** 푸시 구독 저장(스펙 5.1)·발송(5.4)·버스 배선 */
+import { filterAsync } from "../../async";
 import type { PushCapabilities, PushPayload, PushSubscriptionInput } from "@dodok/shared";
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { createHash } from "node:crypto";
@@ -40,16 +41,17 @@ import {
  * 앞 사람에게 뒷사람의 알림이 가지 않게(Review Focus 1). 등록한 세션도 지금 세션으로 옮긴다 — 구독은 그 세션이 사는 동안만
  * 쓰인다(스키마 pushSubscriptions 주석). 행 id 는 처음 것을 그대로 둔다
  */
-export function upsertSubscription(
+export async function upsertSubscription(
   db: DbOrTx,
   owner: { userId: string; sessionId: string },
   input: PushSubscriptionInput,
   userAgent?: string,
-): void {
+): Promise<void> {
   const { userId, sessionId } = owner;
   const now = new Date();
   const userAgentValue = userAgent ?? null;
-  db.insert(pushSubscriptions)
+  await db
+    .insert(pushSubscriptions)
     .values({
       id: uuidv7(),
       userId,
@@ -67,8 +69,9 @@ export function upsertSubscription(
 }
 
 /** 세션 사용자의 것만 지운다 — 남의 endpoint·없는 endpoint 는 아무 일도 없다(멱등) */
-export function removeSubscription(db: DbOrTx, userId: string, endpoint: string): void {
-  db.delete(pushSubscriptions)
+export async function removeSubscription(db: DbOrTx, userId: string, endpoint: string): Promise<void> {
+  await db
+    .delete(pushSubscriptions)
     .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)))
     .run();
 }
@@ -77,11 +80,11 @@ export function removeSubscription(db: DbOrTx, userId: string, endpoint: string)
  * 발송 대상 — 등록한 세션이 아직 만료 전인 구독만. 만료 세션 행은 청소(sweepExpiredSessions)가 지울 때 구독도 함께 지워지지만,
  * 청소 주기 사이에도 만료된 세션의 기기로는 보내지 않는다
  */
-export function listSubscriptions(
+export async function listSubscriptions(
   db: DbOrTx,
   userId: string,
   now: Date = new Date(),
-): Array<{ id: string; endpoint: string; keys: { p256dh: string; auth: string } }> {
+): Promise<Array<{ id: string; endpoint: string; keys: { p256dh: string; auth: string } }>> {
   return db
     .select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys })
     .from(pushSubscriptions)
@@ -91,8 +94,8 @@ export function listSubscriptions(
 }
 
 /** 발송이 404·410 을 받았을 때 그 구독 하나를 지운다 */
-export function deleteSubscriptionById(db: DbOrTx, id: string): void {
-  db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, id)).run();
+export async function deleteSubscriptionById(db: DbOrTx, id: string): Promise<void> {
+  await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, id)).run();
 }
 
 /** 푸시 서비스가 보관하는 시간(초). 한 시간 넘게 꺼져 있던 기기에는 지난 알림을 띄우지 않는다 — 통로마다 같은 값을 쓴다 */
@@ -182,10 +185,10 @@ export function createPushDispatcher(deps: {
         return;
       case "gone":
         if (target.kind === "web") {
-          deleteSubscriptionById(db, target.id);
+          await db.section(() => deleteSubscriptionById(db, target.id));
           logger.info({ ...at, result }, "push subscription gone — removed");
         } else {
-          deleteDeviceById(db, target.id);
+          await db.section(() => deleteDeviceById(db, target.id));
           logger.info({ ...at, result }, "push device gone — removed");
         }
         return;
@@ -207,7 +210,10 @@ export function createPushDispatcher(deps: {
     }
   };
 
-  const forUser = async (target: PushTarget): Promise<void> => {
+  /** 보낼지 가르고 받을 기기를 읽는다 — 구역 하나. 보내기는 그 밖에서 기다린다(푸시 서비스가 느려도 줄을 막지 않는다) */
+  const plan = async (
+    target: PushTarget,
+  ): Promise<{ to: (WebTarget | DeviceTarget)[]; n: PushNotification } | undefined> => {
     const { userId, conversationId, payload } = target;
     if (presence.isWatching(userId, conversationId)) {
       logger.debug(
@@ -233,8 +239,8 @@ export function createPushDispatcher(deps: {
       }
     }
     const n: PushNotification = { payload, urgency: payload.kind === "approval" ? "high" : "normal" };
-    const webTargets = listSubscriptions(db, userId).map((s): WebTarget => ({ kind: "web", ...s }));
-    const deviceTargets = listDevices(db, userId).map((d): DeviceTarget => ({
+    const webTargets = (await listSubscriptions(db, userId)).map((s): WebTarget => ({ kind: "web", ...s }));
+    const deviceTargets = (await listDevices(db, userId)).map((d): DeviceTarget => ({
       kind: "device",
       id: d.id,
       platform: d.platform,
@@ -242,7 +248,13 @@ export function createPushDispatcher(deps: {
       appId: d.appId,
       ...(d.environment === null ? {} : { environment: d.environment }),
     }));
-    await Promise.all([...webTargets, ...deviceTargets].map((t) => sendOne(userId, t, n)));
+    return { to: [...webTargets, ...deviceTargets], n };
+  };
+
+  const forUser = async (target: PushTarget): Promise<void> => {
+    const planned = await db.section(() => plan(target));
+    if (!planned) return;
+    await Promise.all(planned.to.map((t) => sendOne(target.userId, t, planned.n)));
   };
 
   const run = async (targets: PushTarget[]): Promise<void> => {
@@ -261,7 +273,8 @@ export function createPushDispatcher(deps: {
   return {
     dispatch(targets) {
       if (targets.length === 0) return Promise.resolve();
-      const work = run(targets).finally(() => inflight.delete(work));
+      // 이벤트를 낸 구역에 바로 잇는다 — 보고 있는지·방해 금지는 그 이벤트 때의 것으로 가른다
+      const work = db.follow(() => run(targets)).finally(() => inflight.delete(work));
       inflight.add(work);
       return work;
     },
@@ -289,52 +302,57 @@ export type PushLookups = TriggerLookups & Required<Pick<TriggerLookups, "direct
 /** 트리거가 부르는 이름 풀기 — 서버의 풀기라 트리거가 쓰는 것을 모두 채운다. DB 에서 매번 읽는다(이벤트마다 몇 줄) */
 export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<TriggerLookups> {
   return {
-    channelName: (id) => getChannel(db, id, workspaceId)?.name,
-    userHandle: (id) => db.select({ handle: users.handle }).from(users).where(eq(users.id, id)).get()?.handle,
-    userName: (id) => db.select({ name: users.displayName }).from(users).where(eq(users.id, id)).get()?.name,
-    agentHandle: (id) =>
-      db.select({ handle: agents.handle }).from(agents).where(eq(agents.id, id)).get()?.handle,
-    automationName: (id) =>
-      db
-        .select({ name: automations.name })
-        .from(automations)
-        .where(and(eq(automations.id, id), eq(automations.workspaceId, workspaceId)))
-        .get()?.name,
-    humanMembers: (channelId) =>
+    channelName: async (id) => getChannel(db, id, workspaceId)?.name,
+    userHandle: async (id) =>
+      (await db.select({ handle: users.handle }).from(users).where(eq(users.id, id)).get())?.handle,
+    userName: async (id) =>
+      (await db.select({ name: users.displayName }).from(users).where(eq(users.id, id)).get())?.name,
+    agentHandle: async (id) =>
+      (await db.select({ handle: agents.handle }).from(agents).where(eq(agents.id, id)).get())?.handle,
+    automationName: async (id) =>
+      (
+        await db
+          .select({ name: automations.name })
+          .from(automations)
+          .where(and(eq(automations.id, id), eq(automations.workspaceId, workspaceId)))
+          .get()
+      )?.name,
+    humanMembers: async (channelId) =>
       channelParticipants(db, channelId)
         .filter((p) => p.type === "user")
         .map((p) => p.id),
-    admins: () =>
-      db
-        .select({ userId: memberships.userId })
-        .from(memberships)
-        .where(
-          and(
-            eq(memberships.workspaceId, workspaceId),
-            inArray(memberships.role, ["owner", "admin"]),
-            isNull(memberships.deactivatedAt),
-          ),
-        )
-        .all()
-        .map((row) => row.userId),
-    channelArchived: (id) => isChannelArchived(db, id),
-    dmOwner: (id) => {
+    admins: async () =>
+      (
+        await db
+          .select({ userId: memberships.userId })
+          .from(memberships)
+          .where(
+            and(
+              eq(memberships.workspaceId, workspaceId),
+              inArray(memberships.role, ["owner", "admin"]),
+              isNull(memberships.deactivatedAt),
+            ),
+          )
+          .all()
+      ).map((row) => row.userId),
+    channelArchived: async (id) => isChannelArchived(db, id),
+    dmOwner: async (id) => {
       const channel = getChannel(db, id, workspaceId);
       return channel?.kind === "dm" ? (channel.dmOwnerId ?? "") : null;
     },
-    dmAgent: (id) => {
+    dmAgent: async (id) => {
       const channel = getChannel(db, id, workspaceId);
       return channel?.kind === "dm" ? channel.dmAgentId : null;
     },
-    runFacts: (runId) =>
+    runFacts: async (runId) =>
       db
         .select({ agentId: runs.agentId, requestedBy: runs.requestedBy })
         .from(runs)
         .where(eq(runs.id, runId))
         .get(),
-    directParticipants: (id) => {
+    directParticipants: async (id) => {
       // kind 는 행에서 바로 읽는다 — getChannel 은 모르는 kind 의 행에서 던진다
-      const row = db
+      const row = await db
         .select({ kind: channels.kind })
         .from(channels)
         .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId)))
@@ -365,37 +383,42 @@ export function attachPushTriggers(
   // 보관한 채널을 겨눈 알림은 트리거마다 따로 보지 않고 여기서 한 번 거른다 — 정본·승인이 보관과 엇갈려 와도 사람을 부르지 않게.
   // DM 을 겨눈 알림도 여기서 주인 말고는 모두 걷는다 — 어느 트리거 갈래가 받을 사람을 잘못 골라도 남에게 DM 이 드러나지 않게(PD7).
   // direct 는 사람 참여자 말고 모두, 모르는 kind 는 모두 걷는다(사람 간 DM 스펙 7.1)
-  const reachable = (t: PushTarget) => {
-    const owner = lookups.dmOwner(t.payload.channelId);
+  const reachable = async (t: PushTarget) => {
+    const owner = await lookups.dmOwner(t.payload.channelId);
     if (owner !== null) return owner === t.userId;
-    const participants = lookups.directParticipants(t.payload.channelId);
+    const participants = await lookups.directParticipants(t.payload.channelId);
     return participants === null || participants.includes(t.userId);
   };
-  const guard = (event: string, targets: () => PushTarget[]) => {
+  const guard = async (event: string, targets: () => Promise<PushTarget[]>) => {
     try {
       void dispatcher.dispatch(
-        targets().filter((t) => !lookups.channelArchived(t.payload.channelId) && reachable(t)),
+        await filterAsync(
+          await targets(),
+          async (t) => !(await lookups.channelArchived(t.payload.channelId)) && (await reachable(t)),
+        ),
       );
     } catch (err) {
       logger.error({ event, reason: shortReason(err) }, "push trigger failed");
     }
   };
   const offs = [
-    bus.on("message.created", ({ message, silent }) => {
+    bus.on("message.created", async ({ message, silent }) => {
       if (silent) return;
-      guard("message.created", () => targetsForMessage(message, lookups));
+      await guard("message.created", async () => targetsForMessage(message, lookups));
     }),
-    bus.on("subsession.attention", ({ conversation, userIds }) => {
-      guard("subsession.attention", () => targetsForSubsessionAttention(conversation, userIds, lookups));
+    bus.on("subsession.attention", async ({ conversation, userIds }) => {
+      await guard("subsession.attention", async () =>
+        targetsForSubsessionAttention(conversation, userIds, lookups),
+      );
     }),
-    bus.on("approval.requested", ({ approval }) => {
+    bus.on("approval.requested", async ({ approval }) => {
       if (seenApprovals.has(approval.id)) return;
       seenApprovals.add(approval.id);
       if (seenApprovals.size > SEEN_APPROVALS_MAX) {
         const oldest = seenApprovals.values().next().value;
         if (oldest !== undefined) seenApprovals.delete(oldest);
       }
-      guard("approval.requested", () => targetsForApproval(approval, lookups));
+      await guard("approval.requested", async () => targetsForApproval(approval, lookups));
     }),
   ];
   return {

@@ -3,7 +3,7 @@ import { IosToken, type PushDeviceInput } from "@dodok/shared";
 import { and, eq, gt, ne } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { session } from "../../db/auth-schema";
-import type { DbOrTx } from "../../db/client";
+import type { Db, DbOrTx } from "../../db/client";
 import { pushDevices } from "../../db/schema.sqlite";
 
 export type PushDeviceRow = typeof pushDevices.$inferSelect;
@@ -12,18 +12,19 @@ export type PushDeviceRow = typeof pushDevices.$inferSelect;
  * token 으로 upsert. 이미 다른 사용자에게 묶여 있으면 지금 사용자·세션으로 옮긴다 — 같은 폰에서 계정이 바뀌면
  * 앞 사람에게 뒷사람의 알림이 가지 않게(Review Focus 1). 행 id·created_at 은 처음 것을 둔다
  */
-export function upsertDevice(
-  db: DbOrTx,
+export async function upsertDevice(
+  db: Db,
   userId: string,
   sessionId: string,
   input: PushDeviceInput,
   now: Date,
-): PushDeviceRow {
+): Promise<PushDeviceRow> {
   const environment = input.platform === "ios" ? input.environment : null;
   // 지우기와 upsert 를 한 트랜잭션으로 — upsert 가 던졌을 때 그 세션의 옛 행까지 사라져 기기가 0개로 남지 않게
-  return db.transaction((tx) => {
+  return db.tx(async (tx) => {
     // 세션당 기기 1행(PN5) — 토큰이 돌았거나 거절된 옛 토큰이 세션에 쌓이지 않게
-    tx.delete(pushDevices)
+    await tx
+      .delete(pushDevices)
       .where(and(eq(pushDevices.sessionId, sessionId), ne(pushDevices.token, input.token)))
       .run();
     return tx
@@ -56,25 +57,31 @@ export function upsertDevice(
 }
 
 /** 세션 사용자의 것만 지운다 — 남의 토큰·없는 토큰은 아무 일도 없다(멱등) */
-export function removeDevice(db: DbOrTx, userId: string, token: string): void {
+export async function removeDevice(db: DbOrTx, userId: string, token: string): Promise<void> {
   const key = IosToken.safeParse(token);
-  db.delete(pushDevices)
+  await db
+    .delete(pushDevices)
     .where(and(eq(pushDevices.userId, userId), eq(pushDevices.token, key.success ? key.data : token)))
     .run();
 }
 
 /** 발송 대상 — 등록한 세션이 아직 만료 전인 기기만(listSubscriptions 와 같은 규칙) */
-export function listDevices(db: DbOrTx, userId: string, now: Date = new Date()): PushDeviceRow[] {
-  return db
-    .select({ device: pushDevices })
-    .from(pushDevices)
-    .innerJoin(session, eq(session.id, pushDevices.sessionId))
-    .where(and(eq(pushDevices.userId, userId), gt(session.expiresAt, now)))
-    .all()
-    .map((r) => r.device);
+export async function listDevices(
+  db: DbOrTx,
+  userId: string,
+  now: Date = new Date(),
+): Promise<PushDeviceRow[]> {
+  return (
+    await db
+      .select({ device: pushDevices })
+      .from(pushDevices)
+      .innerJoin(session, eq(session.id, pushDevices.sessionId))
+      .where(and(eq(pushDevices.userId, userId), gt(session.expiresAt, now)))
+      .all()
+  ).map((r) => r.device);
 }
 
 /** 발송이 기기 없음(gone)을 받았을 때 그 행 하나를 지운다 */
-export function deleteDeviceById(db: DbOrTx, id: string): void {
-  db.delete(pushDevices).where(eq(pushDevices.id, id)).run();
+export async function deleteDeviceById(db: DbOrTx, id: string): Promise<void> {
+  await db.delete(pushDevices).where(eq(pushDevices.id, id)).run();
 }

@@ -45,7 +45,7 @@ export function registerPushRoutes(fastify: FastifyInstance, ctx: PushRouteConte
       const input = parseBody(PushSubscriptionInput, request.body);
       const userAgent = request.headers["user-agent"]?.slice(0, USER_AGENT_MAX);
       const { id: userId, sessionId } = sessionUser(request);
-      upsertSubscription(ctx.db, { userId, sessionId }, input, userAgent);
+      await upsertSubscription(ctx.db, { userId, sessionId }, input, userAgent);
       return reply.code(204).send();
     }),
   );
@@ -55,7 +55,7 @@ export function registerPushRoutes(fastify: FastifyInstance, ctx: PushRouteConte
     authed,
     inSection(ctx.db, async (request, reply) => {
       const { endpoint } = parseBody(PushUnsubscribeInput, request.body);
-      removeSubscription(ctx.db, sessionUser(request).id, endpoint);
+      await removeSubscription(ctx.db, sessionUser(request).id, endpoint);
       return reply.code(204).send();
     }),
   );
@@ -75,7 +75,7 @@ export function registerPushRoutes(fastify: FastifyInstance, ctx: PushRouteConte
         throw apiError("PUSH_UNAVAILABLE", `${input.platform} push is not configured on this server`);
       }
       const { id: userId, sessionId } = sessionUser(request);
-      return { id: upsertDevice(ctx.db, userId, sessionId, input, new Date()).id };
+      return { id: (await upsertDevice(ctx.db, userId, sessionId, input, new Date())).id };
     }),
   );
 
@@ -84,7 +84,7 @@ export function registerPushRoutes(fastify: FastifyInstance, ctx: PushRouteConte
     authed,
     inSection(ctx.db, async (request, reply) => {
       const { token } = parseBody(PushDeviceRemove, request.body);
-      removeDevice(ctx.db, sessionUser(request).id, token);
+      await removeDevice(ctx.db, sessionUser(request).id, token);
       return reply.code(204).send();
     }),
   );

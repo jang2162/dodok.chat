@@ -82,14 +82,14 @@ const agentMessage = (over: Partial<Message>): Message =>
 describe("DM 푸시 — 주인에게만", () => {
   it("DM 의 도구 승인은 owner·admin 이 아니라 주인 mia(member)에게만, 본문은 「DM」", async () => {
     const t = await setup();
-    const dm = targetsForApproval(
+    const dm = await targetsForApproval(
       approvalOf({ channelId: t.dm.id, conversationId: t.dmConversation }),
       t.lookups,
     );
     expect(dm.map((x) => x.userId)).toEqual([t.mia]);
     expect(dm[0]?.payload.body).toBe("DM에 승인 요청이 있습니다");
     // 일반 채널은 지금 규칙 그대로 — owner·admin 전원, #이름
-    const plain = targetsForApproval(
+    const plain = await targetsForApproval(
       approvalOf({ channelId: t.channelId, conversationId: t.conversationId }),
       t.lookups,
     );
@@ -144,11 +144,11 @@ describe("DM 푸시 — 주인에게만", () => {
     let filtering = false;
     const lying = {
       ...db.lookups,
-      channelArchived: (id: string) => {
+      channelArchived: async (id: string) => {
         filtering = true;
         return db.lookups.channelArchived(id);
       },
-      dmOwner: (id: string) => (filtering ? db.lookups.dmOwner(id) : null),
+      dmOwner: async (id: string) => (filtering ? await db.lookups.dmOwner(id) : null),
     };
     const bus = new ServerBus();
     const got: PushTarget[][] = [];
@@ -176,11 +176,11 @@ describe("DM 푸시 — 주인에게만", () => {
 
   it("dmOwner·dmAgent 풀기 — DM 이면 주인·에이전트, 일반 채널·없는 채널이면 null", async () => {
     const t = await setup();
-    expect(t.lookups.dmOwner(t.dm.id)).toBe(t.mia);
-    expect(t.lookups.dmOwner(t.channelId)).toBeNull();
-    expect(t.lookups.dmOwner(uuid())).toBeNull();
-    expect(t.lookups.dmAgent(t.dm.id)).toBe(t.agentId);
-    expect(t.lookups.dmAgent(t.channelId)).toBeNull();
+    expect(await t.lookups.dmOwner(t.dm.id)).toBe(t.mia);
+    expect(await t.lookups.dmOwner(t.channelId)).toBeNull();
+    expect(await t.lookups.dmOwner(uuid())).toBeNull();
+    expect(await t.lookups.dmAgent(t.dm.id)).toBe(t.agentId);
+    expect(await t.lookups.dmAgent(t.channelId)).toBeNull();
   });
 
   it("발송 직전 거름 — 트리거가 direct 를 일반 채널로 잘못 보고 owner·admin 을 골라도 사람 참여자 말고는 가지 않는다(사람 간 DM 스펙 7.1)", async () => {
@@ -223,7 +223,7 @@ describe("DM 푸시 — 주인에게만", () => {
       agentIds: [t.agentId],
     });
     const conversationId = await seedConversation(t.db, direct.id, { createdBy: t.mia });
-    const human = targetsForMessage(
+    const human = await targetsForMessage(
       agentMessage({ channelId: direct.id, conversationId, authorType: "user", authorId: t.mia }),
       t.lookups,
     );
@@ -236,20 +236,22 @@ describe("DM 푸시 — 주인에게만", () => {
       url: `/c/${direct.id}/s/${conversationId}`,
       tag: `direct:${conversationId}`,
     });
-    const agent = targetsForMessage(
+    const agent = await targetsForMessage(
       agentMessage({ channelId: direct.id, conversationId, authorId: t.agentId }),
       t.lookups,
     );
     expect(agent.map((x) => x.userId).sort()).toEqual([t.admin, t.mia].sort());
     expect(agent[0]?.payload.title).toBe("@dev가 답했습니다");
     // 승인 요청은 그 런을 시킨 사람에게만 — 시킨 사람이 비었으면 아무에게도(사람 간 DM 스펙 7.1)
-    const approval = targetsForApproval(
+    const approval = await targetsForApproval(
       approvalOf({ channelId: direct.id, conversationId, requestedBy: t.mia }),
       t.lookups,
     );
     expect(approval.map((x) => x.userId)).toEqual([t.mia]);
     expect(approval[0]?.payload.body).toBe("DM에 승인 요청이 있습니다");
-    expect(targetsForApproval(approvalOf({ channelId: direct.id, conversationId }), t.lookups)).toEqual([]);
+    expect(await targetsForApproval(approvalOf({ channelId: direct.id, conversationId }), t.lookups)).toEqual(
+      [],
+    );
   });
 
   it("발송 직전 거름 — 비활성화된 참여자에게도, 모르는 kind 의 채널을 겨눈 알림은 누구에게도 가지 않는다", async () => {
@@ -275,11 +277,11 @@ describe("DM 푸시 — 주인에게만", () => {
       }),
     });
     expect(db.got.map((batch) => batch.map((x) => x.userId))).toEqual([[db.mia]]);
-    expect(db.lookups.directParticipants(direct.id)).toEqual([db.mia]);
-    expect(db.lookups.directParticipants(db.channelId)).toBeNull();
-    expect(db.lookups.directParticipants(db.dm.id)).toBeNull();
-    expect(db.lookups.directParticipants(uuid())).toBeNull();
+    expect(await db.lookups.directParticipants(direct.id)).toEqual([db.mia]);
+    expect(await db.lookups.directParticipants(db.channelId)).toBeNull();
+    expect(await db.lookups.directParticipants(db.dm.id)).toBeNull();
+    expect(await db.lookups.directParticipants(uuid())).toBeNull();
     await db.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${db.channelId}`);
-    expect(db.lookups.directParticipants(db.channelId)).toEqual([]);
+    expect(await db.lookups.directParticipants(db.channelId)).toEqual([]);
   });
 });

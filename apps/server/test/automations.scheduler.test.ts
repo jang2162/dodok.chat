@@ -480,7 +480,7 @@ describe("postAutomationMessage", () => {
         .all()
         .some((m) => m.memberId === mia),
     ).toBe(false);
-    expect(targetsForMessage(message, createTriggerLookups(t.db, t.seed.workspaceId))).toEqual([]);
+    expect(await targetsForMessage(message, createTriggerLookups(t.db, t.seed.workspaceId))).toEqual([]);
   });
 
   it("문구의 멘션은 원문 블록과 함께여도 그대로 — 멘션은 문구에서만 나온다", async () => {

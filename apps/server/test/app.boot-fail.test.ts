@@ -38,7 +38,7 @@ describe("부팅이 실패해 되돌릴 때", () => {
         name: "boot-fail",
       });
       addMember(first.db, channel.id, { memberType: "agent", memberId: dev.id }, first.logger);
-      upsertSubscription(first.db, seedSession(first.db, first.ownerUserId), {
+      await upsertSubscription(first.db, seedSession(first.db, first.ownerUserId), {
         endpoint: "https://push.example.test/owner",
         keys: KEYS,
       });

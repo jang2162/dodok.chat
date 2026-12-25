@@ -109,8 +109,8 @@ describe("푸시 경로 /api/v1/push", () => {
     expect(all[0]).toMatchObject({ userId: b.id, keys: KEYS2 });
 
     // A 의 발송 목록에는 그 endpoint 가 없고 B 의 목록에만 있다 — A 에게 B 의 알림이 가지 않는다
-    expect(listSubscriptions(app.db, a.id).map((s) => s.endpoint)).not.toContain(ENDPOINT);
-    expect(listSubscriptions(app.db, b.id)).toContainEqual(
+    expect((await listSubscriptions(app.db, a.id)).map((s) => s.endpoint)).not.toContain(ENDPOINT);
+    expect(await listSubscriptions(app.db, b.id)).toContainEqual(
       expect.objectContaining({ endpoint: ENDPOINT, keys: KEYS2 }),
     );
 
@@ -119,7 +119,7 @@ describe("푸시 경로 /api/v1/push", () => {
     expect(rows().filter((r) => r.endpoint === ENDPOINT)).toEqual([
       expect.objectContaining({ userId: b.id, keys: KEYS2 }),
     ]);
-    expect(listSubscriptions(app.db, b.id)).toContainEqual(
+    expect(await listSubscriptions(app.db, b.id)).toContainEqual(
       expect.objectContaining({ endpoint: ENDPOINT, keys: KEYS2 }),
     );
   });
@@ -197,10 +197,7 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     });
     expect(res.statusCode).toBe(204);
   };
-  const endpoints = () =>
-    listSubscriptions(app.db, userId)
-      .map((s) => s.endpoint)
-      .sort();
+  const endpoints = async () => (await listSubscriptions(app.db, userId)).map((s) => s.endpoint).sort();
   const rowOf = (endpoint: string) =>
     app.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).get();
 
@@ -259,8 +256,8 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
       .set({ expiresAt: new Date(Date.now() - 1000) })
       .where(eq(authSession.id, stale.id))
       .run();
-    expect(endpoints()).toContain("https://push.example/exp-live");
-    expect(endpoints()).not.toContain("https://push.example/exp-stale");
+    expect(await endpoints()).toContain("https://push.example/exp-live");
+    expect(await endpoints()).not.toContain("https://push.example/exp-stale");
     expect(rowOf("https://push.example/exp-stale")).toBeDefined();
 
     await sweepExpiredSessions(app.io, app.db);

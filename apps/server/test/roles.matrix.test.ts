@@ -1872,7 +1872,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it("승인 푸시는 워크스페이스의 owner·admin 에게만 — member 가 채널 참여자여도 안 간다", async () => {
       const { approval, channel } = await pendingApproval();
       addMember(app.db, channel.id, { memberType: "user", memberId: ids.member }, app.logger);
-      const targets = targetsForApproval(approval, createTriggerLookups(app.db, app.workspaceId));
+      const targets = await targetsForApproval(approval, createTriggerLookups(app.db, app.workspaceId));
       expect(targets.map((t) => t.userId).sort()).toEqual([ids.owner, ids.admin].sort());
     });
   });

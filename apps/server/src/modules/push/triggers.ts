@@ -3,30 +3,30 @@ import type { Approval, Conversation, Message, PushPayload } from "@dodok/shared
 import { josa } from "../../util/josa";
 
 export type TriggerLookups = {
-  channelName(id: string): string | undefined;
-  userHandle(id: string): string | undefined;
-  agentHandle(id: string): string | undefined;
+  channelName(id: string): Promise<string | undefined>;
+  userHandle(id: string): Promise<string | undefined>;
+  agentHandle(id: string): Promise<string | undefined>;
   /** 자동화 이름 — 지운 자동화면 undefined */
-  automationName(id: string): string | undefined;
+  automationName(id: string): Promise<string | undefined>;
   /** 채널의 사람 멤버 id */
-  humanMembers(channelId: string): string[];
+  humanMembers(channelId: string): Promise<string[]>;
   /** 워크스페이스의 owner·admin id — 승인은 관리 일이라 채널 참여와 무관하게 이들에게만 간다 */
-  admins(): string[];
+  admins(): Promise<string[]>;
   /** 보관한 채널이면 true — 그 채널을 겨눈 알림은 보내지 않는다(채널 보관 스펙 「보관할 때 서버가 하는 일」 절) */
-  channelArchived(id: string): boolean;
+  channelArchived(id: string): Promise<boolean>;
   /** DM 이면 그 주인 id, 일반 채널·없는 채널이면 null — DM 의 알림은 주인에게만 간다(에이전트 DM 계획 판정 PD7) */
-  dmOwner(channelId: string): string | null;
+  dmOwner(channelId: string): Promise<string | null>;
   /** DM 이면 그 에이전트 id, 일반 채널·없는 채널이면 null — run_error 알림의 「누가」 */
-  dmAgent(channelId: string): string | null;
+  dmAgent(channelId: string): Promise<string | null>;
   /**
    * direct 면 비활성이 아닌 사람 참여자 id, 모르는 kind 면 [](아무도), 일반 채널·DM·없는 채널이면 null. 손으로 짠 풀기(시험)가 빼면
    * direct 가 없는 것으로 읽는다 — 서버의 풀기(push/service.ts createTriggerLookups)는 늘 채운다
    */
-  directParticipants?(channelId: string): string[] | null;
+  directParticipants?(channelId: string): Promise<string[] | null>;
   /** 사람의 표시 이름 — direct 사람 글 알림의 제목. 없으면 핸들로 */
-  userName?(id: string): string | undefined;
+  userName?(id: string): Promise<string | undefined>;
   /** 런의 에이전트와 시킨 사람 — direct 의 run_error 알림이 「누가」·「누구에게」로 쓴다. 없는 런이면 undefined */
-  runFacts?(runId: string): { agentId: string; requestedBy: string | null } | undefined;
+  runFacts?(runId: string): Promise<{ agentId: string; requestedBy: string | null } | undefined>;
 };
 /**
  * `conversationId` 는 거르기(「그 세션을 보고 있으면 안 보냄」 — 채널 세션 계획 판정 PS7)에만 쓰고 페이로드에는 싣지 않는다 — 같은 채널의
@@ -35,32 +35,34 @@ export type TriggerLookups = {
 export type PushTarget = { userId: string; conversationId: string; payload: PushPayload };
 
 const TITLE = "dodok";
-const directOf = (l: TriggerLookups, id: string) => l.directParticipants?.(id) ?? null;
+const directOf = async (l: TriggerLookups, id: string) => (await l.directParticipants?.(id)) ?? null;
 /** 알림 본문의 자리 — 일반 채널은 「#이름」, 에이전트 DM·direct 는 「DM」(이름은 내부용이다) */
-const channelLabel = (l: TriggerLookups, id: string) =>
-  l.dmOwner(id) === null && directOf(l, id) === null ? `#${l.channelName(id) ?? "채널"}` : "DM";
+const channelLabel = async (l: TriggerLookups, id: string) =>
+  (await l.dmOwner(id)) === null && (await directOf(l, id)) === null
+    ? `#${(await l.channelName(id)) ?? "채널"}`
+    : "DM";
 /** 누르면 그 세션(웹 /c/<채널>/s/<세션>) — 꼴을 바꾸면 서비스 워커의 허용 꼴(apps/web/src/pwa/sw-logic.ts SAFE_URL)도 함께 바꾼다 */
 const sessionUrl = (channelId: string, conversationId: string) => `/c/${channelId}/s/${conversationId}`;
 /** 스레드 안 메시지면 「#채널 스레드」, 누르면 그 세션의 그 스레드(…/t/<rootId>) */
-const placeOf = (l: TriggerLookups, m: Message) => {
+const placeOf = async (l: TriggerLookups, m: Message) => {
   const session = sessionUrl(m.channelId, m.conversationId);
   return m.threadRootId === undefined
-    ? { label: channelLabel(l, m.channelId), url: session }
-    : { label: `${channelLabel(l, m.channelId)} 스레드`, url: `${session}/t/${m.threadRootId}` };
+    ? { label: await channelLabel(l, m.channelId), url: session }
+    : { label: `${await channelLabel(l, m.channelId)} 스레드`, url: `${session}/t/${m.threadRootId}` };
 };
 
 /** 멘션 알림의 보낸 이 — 사람·에이전트는 「@핸들이」, 자동화는 「자동화 <이름>이」(지웠으면 「자동화가」), 모르면 「누군가가」 */
-function whoOf(m: Message, l: TriggerLookups): string {
+async function whoOf(m: Message, l: TriggerLookups): Promise<string> {
   if (m.authorType === "automation") {
-    const name = m.authorId === undefined ? undefined : l.automationName(m.authorId);
+    const name = m.authorId === undefined ? undefined : await l.automationName(m.authorId);
     return name ? `자동화 ${name}${josa(name, "이", "가")}` : "자동화가";
   }
   const author =
     m.authorId === undefined
       ? undefined
       : m.authorType === "agent"
-        ? l.agentHandle(m.authorId)
-        : l.userHandle(m.authorId);
+        ? await l.agentHandle(m.authorId)
+        : await l.userHandle(m.authorId);
   return author ? `@${author}${josa(author, "이", "가")}` : "누군가가";
 }
 
@@ -68,12 +70,12 @@ function whoOf(m: Message, l: TriggerLookups): string {
  * DM 의 알림 — 에이전트의 최상위 보통 메시지(정본)와 run_error 만, 주인에게(에이전트 DM 계획 판정 PD11). DM 메시지에는 멘션이 없다
  * (messages/service.ts plainInDm). 제목이 「누가」(`@<핸들>이 답했습니다`), 본문이 「어디」(「DM」) — 본문은 싣지 않는다. tag 는 세션마다
  */
-function targetsForDm(m: Message, l: TriggerLookups, owner: string): PushTarget[] {
+async function targetsForDm(m: Message, l: TriggerLookups, owner: string): Promise<PushTarget[]> {
   if (m.threadRootId !== undefined) return [];
   const reply = m.kind === "normal" && m.authorType === "agent";
   const failed = m.kind === "system" && m.systemMeta?.kind === "run_error";
   if (!reply && !failed) return [];
-  const title = repliedTitle(l, reply ? m.authorId : (l.dmAgent(m.channelId) ?? undefined));
+  const title = await repliedTitle(l, reply ? m.authorId : ((await l.dmAgent(m.channelId)) ?? undefined));
   return [
     {
       userId: owner,
@@ -82,7 +84,7 @@ function targetsForDm(m: Message, l: TriggerLookups, owner: string): PushTarget[
         kind: "mention",
         channelId: m.channelId,
         title,
-        body: channelLabel(l, m.channelId),
+        body: await channelLabel(l, m.channelId),
         url: sessionUrl(m.channelId, m.conversationId),
         tag: `dm:${m.conversationId}`,
       },
@@ -91,8 +93,8 @@ function targetsForDm(m: Message, l: TriggerLookups, owner: string): PushTarget[
 }
 
 /** 에이전트 답 알림의 제목 — 「@<핸들>이 답했습니다」, 핸들을 모르면 「에이전트가 답했습니다」 */
-function repliedTitle(l: TriggerLookups, agentId: string | undefined): string {
-  const handle = agentId === undefined ? undefined : l.agentHandle(agentId);
+async function repliedTitle(l: TriggerLookups, agentId: string | undefined): Promise<string> {
+  const handle = agentId === undefined ? undefined : await l.agentHandle(agentId);
   return handle ? `@${handle}${josa(handle, "이", "가")} 답했습니다` : "에이전트가 답했습니다";
 }
 
@@ -100,9 +102,9 @@ function repliedTitle(l: TriggerLookups, agentId: string | undefined): string {
  * direct 의 run_error — 그 런을 시킨 사람에게만(사람 간 DM 스펙 7.1). 꼴은 에이전트 답 알림과 같다(에이전트 DM 의 run_error 와 같은 기대).
  * 시킨 사람이 없거나 런을 모르면 아무에게도 가지 않는다
  */
-function targetsForDirectRunError(m: Message, l: TriggerLookups): PushTarget[] {
+async function targetsForDirectRunError(m: Message, l: TriggerLookups): Promise<PushTarget[]> {
   const runId = m.systemMeta?.runId;
-  const facts = runId === undefined ? undefined : l.runFacts?.(runId);
+  const facts = runId === undefined ? undefined : await l.runFacts?.(runId);
   if (!facts?.requestedBy) return [];
   return [
     {
@@ -111,9 +113,9 @@ function targetsForDirectRunError(m: Message, l: TriggerLookups): PushTarget[] {
       payload: {
         kind: "mention",
         channelId: m.channelId,
-        title: repliedTitle(l, facts.agentId),
+        title: await repliedTitle(l, facts.agentId),
         body: "DM",
-        url: placeOf(l, m).url,
+        url: (await placeOf(l, m)).url,
         tag: `direct:${m.conversationId}`,
       },
     },
@@ -124,17 +126,21 @@ function targetsForDirectRunError(m: Message, l: TriggerLookups): PushTarget[] {
  * direct 의 보통 글(최상위·스레드, 사람·에이전트) — 멘션과 무관하게 작성자를 뺀 사람 참여자 전원에게(사람 간 DM 스펙 7.1). 제목이 「누가」
  * (사람은 `<이름> 님의 메시지`, 에이전트는 `@<핸들>이 답했습니다`), 본문은 「DM」 — 본문은 싣지 않는다. tag 는 세션마다
  */
-function targetsForDirect(m: Message, l: TriggerLookups, participants: string[]): PushTarget[] {
+async function targetsForDirect(
+  m: Message,
+  l: TriggerLookups,
+  participants: string[],
+): Promise<PushTarget[]> {
   const receivers = participants.filter((userId) => !(m.authorType === "user" && userId === m.authorId));
   const author = m.authorId;
   let title = TITLE;
   if (author !== undefined && m.authorType === "user") {
-    const name = l.userName?.(author) ?? l.userHandle(author);
+    const name = (await l.userName?.(author)) ?? (await l.userHandle(author));
     if (name) title = `${name} 님의 메시지`;
   } else if (author !== undefined && m.authorType === "agent") {
-    title = repliedTitle(l, author);
+    title = await repliedTitle(l, author);
   }
-  const { url } = placeOf(l, m);
+  const { url } = await placeOf(l, m);
   return receivers.map((userId) => ({
     userId,
     conversationId: m.conversationId,
@@ -149,20 +155,20 @@ function targetsForDirect(m: Message, l: TriggerLookups, participants: string[])
   }));
 }
 
-export function targetsForMessage(m: Message, l: TriggerLookups): PushTarget[] {
-  const dmOwner = l.dmOwner(m.channelId);
+export async function targetsForMessage(m: Message, l: TriggerLookups): Promise<PushTarget[]> {
+  const dmOwner = await l.dmOwner(m.channelId);
   if (dmOwner !== null) return targetsForDm(m, l, dmOwner);
-  const direct = directOf(l, m.channelId);
+  const direct = await directOf(l, m.channelId);
   // direct 의 run_error 는 시킨 사람에게만, 그 밖의 시스템 메시지는 아래 일반 갈래(relay_limit 만 사람 멤버에게)를 그대로 지난다
   if (direct !== null && m.kind === "normal") return targetsForDirect(m, l, direct);
   if (direct !== null && m.kind === "system" && m.systemMeta?.kind === "run_error")
     return targetsForDirectRunError(m, l);
   if (m.kind === "system") {
     if (m.systemMeta?.kind !== "relay_limit") return [];
-    const place = placeOf(l, m);
+    const place = await placeOf(l, m);
     const body = `${place.label}의 에이전트 대화가 한도에 닿았습니다`;
     // 릴레이 사슬은 세션 안에서만 이어진다 — 세션마다 따로 바꿔 끼운다(uuid 라 80자 안)
-    return l.humanMembers(m.channelId).map((userId) => ({
+    return (await l.humanMembers(m.channelId)).map((userId) => ({
       userId,
       conversationId: m.conversationId,
       payload: {
@@ -180,8 +186,8 @@ export function targetsForMessage(m: Message, l: TriggerLookups): PushTarget[] {
     (userId) => !(m.authorType === "user" && userId === m.authorId),
   );
   if (receivers.length === 0) return [];
-  const place = placeOf(l, m);
-  const body = `${whoOf(m, l)} ${place.label}에서 불렀습니다`;
+  const place = await placeOf(l, m);
+  const body = `${await whoOf(m, l)} ${place.label}에서 불렀습니다`;
   // 같은 tag 는 푸시 서비스가 바꿔 끼운다 — 세션·스레드마다 따로 둔다(80자 상한이라 채널 id 는 빼고 세션 id·루트 id 만)
   const tag = m.threadRootId === undefined ? `mention:${m.conversationId}` : `mention:t:${m.threadRootId}`;
   return receivers.map((userId) => ({
@@ -198,20 +204,20 @@ export function targetsForMessage(m: Message, l: TriggerLookups): PushTarget[] {
   }));
 }
 
-export function targetsForApproval(a: Approval, l: TriggerLookups): PushTarget[] {
-  const body = `${channelLabel(l, a.channelId)}에 승인 요청이 있습니다`;
+export async function targetsForApproval(a: Approval, l: TriggerLookups): Promise<PushTarget[]> {
+  const body = `${await channelLabel(l, a.channelId)}에 승인 요청이 있습니다`;
   // 확인 카드(dodok_control)는 그 일을 시킨 사람 본인만 결정한다 — 알림도 그 사람에게만(제어 MCP 스펙 「확인 카드」 장).
   // DM 의 승인은 종류와 무관하게 주인만 결정한다 — owner·admin 은 그 DM 을 볼 수 없다(에이전트 DM 계획 판정 PD7).
   // 그룹 DM(direct)의 승인은 종류와 무관하게 그 런을 시킨 사람만 결정한다 — 알림도 그 사람에게만(사람 간 DM 결정 7·스펙 7.1)
-  const dmOwner = l.dmOwner(a.channelId);
+  const dmOwner = await l.dmOwner(a.channelId);
   const receivers =
     dmOwner !== null
       ? [dmOwner]
-      : a.kind === "dodok_control" || directOf(l, a.channelId) !== null
+      : a.kind === "dodok_control" || (await directOf(l, a.channelId)) !== null
         ? a.requestedBy === undefined
           ? []
           : [a.requestedBy]
-        : l.admins();
+        : await l.admins();
   return receivers.map((userId) => ({
     userId,
     conversationId: a.conversationId,
@@ -231,12 +237,12 @@ export function targetsForApproval(a: Approval, l: TriggerLookups): PushTarget[]
  * 사람·연 사람·그 서브세션에 글을 쓴 사람). 꼴은 멘션 알림, 누르면 그 서브세션. 본문은 「어디」만 — 제목·결과는 싣지 않는다. tag 는
  * 서브세션마다(다시 들어서면 바꿔 끼운다)
  */
-export function targetsForSubsessionAttention(
+export async function targetsForSubsessionAttention(
   conversation: Conversation,
   userIds: readonly string[],
   l: TriggerLookups,
-): PushTarget[] {
-  const body = `${channelLabel(l, conversation.channelId)}의 서브세션에 확인이 필요합니다`;
+): Promise<PushTarget[]> {
+  const body = `${await channelLabel(l, conversation.channelId)}의 서브세션에 확인이 필요합니다`;
   return [...new Set(userIds)].map((userId) => ({
     userId,
     conversationId: conversation.id,

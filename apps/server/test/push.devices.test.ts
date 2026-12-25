@@ -36,11 +36,11 @@ describe("푸시 기기 저장소", () => {
   });
 
   it("새 등록은 행을 만든다(iOS environment 보존, Android 는 null)", async () => {
-    const android = upsertDevice(app.db, a.id, await newSession(a.id), ANDROID, new Date());
+    const android = await upsertDevice(app.db, a.id, await newSession(a.id), ANDROID, new Date());
     expect(android.environment).toBeNull();
     app.db.delete(pushDevices).where(eq(pushDevices.token, ANDROID.token)).run();
     const now = new Date(1_000_000);
-    const ios = upsertDevice(app.db, a.id, a.sessionId, IOS, now);
+    const ios = await upsertDevice(app.db, a.id, a.sessionId, IOS, now);
     expect(ios).toMatchObject({
       userId: a.id,
       sessionId: a.sessionId,
@@ -54,17 +54,17 @@ describe("푸시 기기 저장소", () => {
     expect(rows()).toHaveLength(1);
   });
 
-  it("같은 사용자가 같은 토큰을 다시 등록하면 last_seen_at 만 바뀐다(id·created_at 유지)", () => {
+  it("같은 사용자가 같은 토큰을 다시 등록하면 last_seen_at 만 바뀐다(id·created_at 유지)", async () => {
     const first = rowOf(TOKEN);
     const later = new Date(2_000_000);
-    const again = upsertDevice(app.db, a.id, a.sessionId, IOS, later);
+    const again = await upsertDevice(app.db, a.id, a.sessionId, IOS, later);
     expect(again).toMatchObject({ id: first?.id, createdAt: first?.createdAt, lastSeenAt: later });
     expect(rows().filter((r) => r.token === TOKEN)).toHaveLength(1);
   });
 
-  it("[Review Focus 1] 같은 토큰을 다른 사용자·세션이 등록하면 행이 옮겨 가고 옛 사용자 목록은 비는다", () => {
+  it("[Review Focus 1] 같은 토큰을 다른 사용자·세션이 등록하면 행이 옮겨 가고 옛 사용자 목록은 비는다", async () => {
     const first = rowOf(TOKEN);
-    const moved = upsertDevice(
+    const moved = await upsertDevice(
       app.db,
       b.id,
       b.sessionId,
@@ -79,21 +79,21 @@ describe("푸시 기기 저장소", () => {
       appId: "chat.dodok.app.beta",
     });
     expect(rows().filter((r) => r.token === TOKEN)).toHaveLength(1);
-    expect(listDevices(app.db, a.id).map((d) => d.token)).not.toContain(TOKEN);
-    expect(listDevices(app.db, b.id).map((d) => d.token)).toEqual([TOKEN]);
+    expect((await listDevices(app.db, a.id)).map((d) => d.token)).not.toContain(TOKEN);
+    expect((await listDevices(app.db, b.id)).map((d) => d.token)).toEqual([TOKEN]);
   });
 
-  it("removeDevice 는 남의 행을 지우지 않고, 자기 행은 지우고, 없는 토큰은 조용하다", () => {
-    removeDevice(app.db, a.id, TOKEN); // 지금은 b 의 행
+  it("removeDevice 는 남의 행을 지우지 않고, 자기 행은 지우고, 없는 토큰은 조용하다", async () => {
+    await removeDevice(app.db, a.id, TOKEN); // 지금은 b 의 행
     expect(rowOf(TOKEN)).toBeDefined();
-    removeDevice(app.db, a.id, "없는-토큰");
-    removeDevice(app.db, b.id, TOKEN);
+    await removeDevice(app.db, a.id, "없는-토큰");
+    await removeDevice(app.db, b.id, TOKEN);
     expect(rowOf(TOKEN)).toBeUndefined();
   });
 
   it("세션을 지우면 그 세션의 기기가 cascade 로 지워진다", async () => {
     const sid = await newSession(a.id);
-    upsertDevice(app.db, a.id, sid, { ...ANDROID, token: "cascade-token" }, new Date());
+    await upsertDevice(app.db, a.id, sid, { ...ANDROID, token: "cascade-token" }, new Date());
     app.db.delete(authSession).where(eq(authSession.id, sid)).run();
     expect(rowOf("cascade-token")).toBeUndefined();
   });
@@ -101,14 +101,14 @@ describe("푸시 기기 저장소", () => {
   it("만료된 세션의 기기는 청소 전에도 listDevices 에서 빠지고, 청소가 행을 지운다", async () => {
     const live = await newSession(a.id);
     const stale = await newSession(a.id);
-    upsertDevice(app.db, a.id, live, { ...ANDROID, token: "live-token" }, new Date());
-    upsertDevice(app.db, a.id, stale, { ...ANDROID, token: "stale-token" }, new Date());
+    await upsertDevice(app.db, a.id, live, { ...ANDROID, token: "live-token" }, new Date());
+    await upsertDevice(app.db, a.id, stale, { ...ANDROID, token: "stale-token" }, new Date());
     app.db
       .update(authSession)
       .set({ expiresAt: new Date(Date.now() - 1000) })
       .where(eq(authSession.id, stale))
       .run();
-    const tokens = listDevices(app.db, a.id).map((d) => d.token);
+    const tokens = (await listDevices(app.db, a.id)).map((d) => d.token);
     expect(tokens).toContain("live-token");
     expect(tokens).not.toContain("stale-token");
     expect(rowOf("stale-token")).toBeDefined();
@@ -118,28 +118,34 @@ describe("푸시 기기 저장소", () => {
   });
 
   it("deleteDeviceById 는 그 행 하나만 지운다", async () => {
-    const x = upsertDevice(app.db, a.id, await newSession(a.id), { ...ANDROID, token: "del-x" }, new Date());
-    upsertDevice(app.db, a.id, await newSession(a.id), { ...ANDROID, token: "del-y" }, new Date());
-    deleteDeviceById(app.db, x.id);
+    const x = await upsertDevice(
+      app.db,
+      a.id,
+      await newSession(a.id),
+      { ...ANDROID, token: "del-x" },
+      new Date(),
+    );
+    await upsertDevice(app.db, a.id, await newSession(a.id), { ...ANDROID, token: "del-y" }, new Date());
+    await deleteDeviceById(app.db, x.id);
     expect(rowOf("del-x")).toBeUndefined();
     expect(rowOf("del-y")).toBeDefined();
   });
 
-  it("대소문자만 다른 iOS 토큰을 다른 사용자가 등록하면 행 하나가 옮겨 간다(정규화 경계)", () => {
+  it("대소문자만 다른 iOS 토큰을 다른 사용자가 등록하면 행 하나가 옮겨 간다(정규화 경계)", async () => {
     const upper = PushDeviceInput.parse({ ...IOS, token: "AB".repeat(32) });
-    upsertDevice(app.db, a.id, a.sessionId, PushDeviceInput.parse(IOS), new Date(1));
-    upsertDevice(app.db, b.id, b.sessionId, upper, new Date(2));
+    await upsertDevice(app.db, a.id, a.sessionId, PushDeviceInput.parse(IOS), new Date(1));
+    await upsertDevice(app.db, b.id, b.sessionId, upper, new Date(2));
     expect(rows().filter((r) => r.token === TOKEN)).toHaveLength(1);
-    expect(listDevices(app.db, a.id).filter((d) => d.token === TOKEN)).toHaveLength(0);
-    expect(listDevices(app.db, b.id).filter((d) => d.token === TOKEN)).toHaveLength(1);
-    removeDevice(app.db, b.id, "AB".repeat(32));
+    expect((await listDevices(app.db, a.id)).filter((d) => d.token === TOKEN)).toHaveLength(0);
+    expect((await listDevices(app.db, b.id)).filter((d) => d.token === TOKEN)).toHaveLength(1);
+    await removeDevice(app.db, b.id, "AB".repeat(32));
     expect(rowOf(TOKEN)).toBeUndefined();
   });
 
   it("세션당 기기 1행 — 같은 세션이 토큰 A 뒤 B 를 등록하면 B 하나", async () => {
     const sid = await newSession(a.id);
-    upsertDevice(app.db, a.id, sid, { ...ANDROID, token: "tok-A" }, new Date(1));
-    upsertDevice(app.db, a.id, sid, { ...ANDROID, token: "tok-B" }, new Date(2));
+    await upsertDevice(app.db, a.id, sid, { ...ANDROID, token: "tok-A" }, new Date(1));
+    await upsertDevice(app.db, a.id, sid, { ...ANDROID, token: "tok-B" }, new Date(2));
     expect(
       rows()
         .filter((r) => r.sessionId === sid)
@@ -150,22 +156,22 @@ describe("푸시 기기 저장소", () => {
   it("세션당 1행은 세션 단위다 — 같은 사용자의 다른 세션 기기는 남는다", async () => {
     const s1 = await newSession(a.id);
     const s2 = await newSession(a.id);
-    upsertDevice(app.db, a.id, s1, { ...ANDROID, token: "tok-S1" }, new Date(1));
-    upsertDevice(app.db, a.id, s2, { ...ANDROID, token: "tok-S2" }, new Date(2));
+    await upsertDevice(app.db, a.id, s1, { ...ANDROID, token: "tok-S1" }, new Date(1));
+    await upsertDevice(app.db, a.id, s2, { ...ANDROID, token: "tok-S2" }, new Date(2));
     expect(rowOf("tok-S1")).toMatchObject({ userId: a.id, sessionId: s1 });
     expect(rowOf("tok-S2")).toMatchObject({ userId: a.id, sessionId: s2 });
-    expect(listDevices(app.db, a.id).map((d) => d.token)).toEqual(
+    expect((await listDevices(app.db, a.id)).map((d) => d.token)).toEqual(
       expect.arrayContaining(["tok-S1", "tok-S2"]),
     );
   });
 
   it("upsert 가 던지면 그 세션의 옛 행을 지운 것도 되돌린다 — 세션의 기기가 0개로 남지 않는다", async () => {
     const sid = await newSession(a.id);
-    upsertDevice(app.db, a.id, sid, { ...ANDROID, token: "tok-keep" }, new Date(1));
+    await upsertDevice(app.db, a.id, sid, { ...ANDROID, token: "tok-keep" }, new Date(1));
     // 없는 사용자 → user_id 외래 키로 insert 가 던진다(지우기는 그 앞에서 이미 돌았다)
-    expect(() =>
+    await expect(async () =>
       upsertDevice(app.db, "no-such-user", sid, { ...ANDROID, token: "tok-fail" }, new Date(2)),
-    ).toThrow();
+    ).rejects.toThrow();
     expect(rowOf("tok-keep")).toMatchObject({ userId: a.id, sessionId: sid });
     expect(rowOf("tok-fail")).toBeUndefined();
   });

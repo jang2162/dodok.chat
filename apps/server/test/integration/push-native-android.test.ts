@@ -145,7 +145,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     );
   }
 
-  const devices = () => (live ? listDevices(live.app.db, live.app.ownerUserId) : []);
+  const devices = async () => (live ? await listDevices(live.app.db, live.app.ownerUserId) : []);
 
   it("서비스 계정이 있으면 능력 android 가 켜지고, 멘션은 FCM 요청 하나(스펙 꼴·토큰 교환 한 번)로 간다", async () => {
     await boot();
@@ -196,7 +196,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     };
     const { setup, log } = await startChannel();
     await devTurn(log, setup, 0);
-    await untilTrue(async () => devices().length === 0, "기기 삭제");
+    await untilTrue(async () => (await devices()).length === 0, "기기 삭제");
     expect(sends).toHaveLength(1);
   });
 
@@ -218,7 +218,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     );
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ key: "push:fcm", severity: "error" });
-    expect(devices()).toHaveLength(1);
+    expect(await devices()).toHaveLength(1);
   });
 
   it("iOS·Android·웹 구독을 가진 한 사람에게 셋 다 간다", async () => {

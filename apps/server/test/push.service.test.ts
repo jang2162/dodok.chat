@@ -57,12 +57,13 @@ describe("push service — listSubscriptions·deleteSubscriptionById", () => {
   const byEndpoint = <T extends { endpoint: string }>(xs: T[]) =>
     [...xs].sort((x, y) => x.endpoint.localeCompare(y.endpoint));
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = newTestDb();
     const seeded = seedWorkspace(db, { userHandle: "alice" });
     alice = seeded.userId;
     bob = uuid();
-    db.insert(users)
+    await db
+      .insert(users)
       .values({
         id: bob,
         workspaceId: seeded.workspaceId,
@@ -72,35 +73,35 @@ describe("push service — listSubscriptions·deleteSubscriptionById", () => {
         createdAt: new Date(),
       })
       .run();
-    upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A }, "ua-a1");
-    upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
-    upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B }, "ua-b");
+    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A }, "ua-a1");
+    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
+    await upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B }, "ua-b");
   });
 
-  it("사용자마다 자기 구독만 { id, endpoint, keys } 로 낸다(남의 구독·user_agent 는 없다)", () => {
-    expect(byEndpoint(listSubscriptions(db, alice))).toEqual(
+  it("사용자마다 자기 구독만 { id, endpoint, keys } 로 낸다(남의 구독·user_agent 는 없다)", async () => {
+    expect(byEndpoint(await listSubscriptions(db, alice))).toEqual(
       byEndpoint([
         { id: idOf(EP_A1), endpoint: EP_A1, keys: KEYS_A },
         { id: idOf(EP_A2), endpoint: EP_A2, keys: KEYS_A2 },
       ]),
     );
-    expect(listSubscriptions(db, bob)).toEqual([{ id: idOf(EP_B), endpoint: EP_B, keys: KEYS_B }]);
-    expect(listSubscriptions(db, uuid())).toEqual([]);
+    expect(await listSubscriptions(db, bob)).toEqual([{ id: idOf(EP_B), endpoint: EP_B, keys: KEYS_B }]);
+    expect(await listSubscriptions(db, uuid())).toEqual([]);
   });
 
-  it("deleteSubscriptionById 는 그 행 하나만 지운다 — 같은 사용자의 다른 구독·남의 구독은 남는다", () => {
+  it("deleteSubscriptionById 는 그 행 하나만 지운다 — 같은 사용자의 다른 구독·남의 구독은 남는다", async () => {
     const target = idOf(EP_A1);
     expect(target).toBeDefined();
-    deleteSubscriptionById(db, target as string);
+    await deleteSubscriptionById(db, target as string);
 
-    expect(listSubscriptions(db, alice)).toEqual([{ id: idOf(EP_A2), endpoint: EP_A2, keys: KEYS_A2 }]);
-    expect(listSubscriptions(db, bob)).toEqual([{ id: idOf(EP_B), endpoint: EP_B, keys: KEYS_B }]);
-    expect(db.select().from(pushSubscriptions).all()).toHaveLength(2);
+    expect(await listSubscriptions(db, alice)).toEqual([{ id: idOf(EP_A2), endpoint: EP_A2, keys: KEYS_A2 }]);
+    expect(await listSubscriptions(db, bob)).toEqual([{ id: idOf(EP_B), endpoint: EP_B, keys: KEYS_B }]);
+    expect(await db.select().from(pushSubscriptions).all()).toHaveLength(2);
 
     // 없는 id(이미 지운 것 포함)는 아무 일도 없다
-    deleteSubscriptionById(db, target as string);
-    deleteSubscriptionById(db, uuid());
-    expect(db.select().from(pushSubscriptions).all()).toHaveLength(2);
+    await deleteSubscriptionById(db, target as string);
+    await deleteSubscriptionById(db, uuid());
+    expect(await db.select().from(pushSubscriptions).all()).toHaveLength(2);
   });
 });
 
@@ -180,19 +181,18 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
       ops: { record: async () => null },
       ...(onDeliver === undefined ? {} : { onDeliver }),
     });
-  const endpoints = (userId: string) =>
-    listSubscriptions(db, userId)
-      .map((s) => s.endpoint)
-      .sort();
+  const endpoints = async (userId: string) =>
+    (await listSubscriptions(db, userId)).map((s) => s.endpoint).sort();
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = newTestDb();
     const seeded = seedWorkspace(db, { userHandle: "alice" });
     alice = seeded.userId;
     workspaceId = seeded.workspaceId;
     dndOf = new Map();
     bob = uuid();
-    db.insert(users)
+    await db
+      .insert(users)
       .values({
         id: bob,
         workspaceId: seeded.workspaceId,
@@ -202,9 +202,9 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
         createdAt: new Date(),
       })
       .run();
-    upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
-    upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
-    upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B });
+    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
+    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
+    await upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B });
     calls = [];
     respond = async () => ({ statusCode: 201 });
     cap = captureLogger();
@@ -370,15 +370,15 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
       { userId: alice, conversationId: CONV, payload: mention() },
       { userId: bob, conversationId: CONV, payload: mention() },
     ]);
-    expect(endpoints(alice)).toEqual([]);
-    expect(endpoints(bob)).toEqual([EP_B]);
+    expect(await endpoints(alice)).toEqual([]);
+    expect(await endpoints(bob)).toEqual([EP_B]);
 
     // 하나만 410
-    upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
-    upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
+    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
+    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
     respond = async (c) => ({ statusCode: c.endpoint === EP_A2 ? 410 : 201 });
     await dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
-    expect(endpoints(alice)).toEqual([EP_A1]);
+    expect(await endpoints(alice)).toEqual([EP_A1]);
   });
 
   it("400·403·413 → error 로그, 구독은 지우지 않는다(403 은 VAPID 주체·키 문제)", async () => {
@@ -386,7 +386,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
       cap = captureLogger();
       respond = async () => ({ statusCode });
       await dispatcher().dispatch([{ userId: bob, conversationId: CONV, payload: mention() }]);
-      expect(endpoints(bob)).toEqual([EP_B]);
+      expect(await endpoints(bob)).toEqual([EP_B]);
       const errors = cap.lines.filter((l) => l.level === 50);
       expect(errors).toHaveLength(1);
       expect(errors[0]).toMatchObject({
@@ -414,7 +414,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
         dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]),
       ).resolves.toBeUndefined();
       expect(calls.map((c) => c.endpoint).sort()).toEqual([EP_A1, EP_A2].sort());
-      expect(endpoints(alice)).toEqual([EP_A1, EP_A2].sort());
+      expect(await endpoints(alice)).toEqual([EP_A1, EP_A2].sort());
       const warns = cap.lines.filter((l) => l.level === 40);
       expect(warns).toHaveLength(1);
       expect(cap.lines.filter((l) => Number(l.level) >= 50)).toEqual([]);
@@ -550,7 +550,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     for (const c of cases) {
       cap = captureLogger();
       respond = c.respond;
-      upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B }); // 410 이 지운 뒤에도 다음 경우를 위해
+      await upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B }); // 410 이 지운 뒤에도 다음 경우를 위해
       await dispatcher().dispatch([{ userId: bob, conversationId: CONV, payload: mention() }]);
       expect(cap.lines, c.name).toHaveLength(1);
       expect(cap.lines[0], c.name).toMatchObject({
@@ -619,8 +619,8 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
           createdAt: new Date(),
         })
         .run();
-      expect(listSubscriptions(db, carol)).toEqual([]);
-      expect(listDevices(db, carol)).toEqual([]);
+      expect(await listSubscriptions(db, carol)).toEqual([]);
+      expect(await listDevices(db, carol)).toEqual([]);
       const delivered: Array<[string, PushPayload]> = [];
       await dispatcher(async (userId, payload) => void delivered.push([userId, payload])).dispatch([
         { userId: alice, conversationId: CONV, payload: mention() },
@@ -784,23 +784,20 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
         },
       },
     });
-  const tokens = () =>
-    listDevices(db, alice)
-      .map((d) => d.token)
-      .sort();
+  const tokens = async () => (await listDevices(db, alice)).map((d) => d.token).sort();
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = newTestDb();
     alice = seedWorkspace(db, { userHandle: "alice" }).userId;
-    upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
-    upsertDevice(
+    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
+    await upsertDevice(
       db,
       alice,
       seedSession(db, alice).sessionId,
       { platform: "ios", token: IOS_TOKEN, appId: "chat.dodok.app", environment: "sandbox" },
       new Date(),
     );
-    upsertDevice(
+    await upsertDevice(
       db,
       alice,
       seedSession(db, alice).sessionId,
@@ -847,8 +844,8 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
   it("gone → 그 기기 행만 지운다(다른 기기·웹 구독은 남는다), info", async () => {
     results.apns = async () => "gone";
     await dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
-    expect(tokens()).toEqual([ANDROID_TOKEN]);
-    expect(listSubscriptions(db, alice).map((x) => x.endpoint)).toEqual([EP_A1]);
+    expect(await tokens()).toEqual([ANDROID_TOKEN]);
+    expect((await listSubscriptions(db, alice)).map((x) => x.endpoint)).toEqual([EP_A1]);
     const gone = cap.lines.filter((l) => l.msg === "push device gone — removed");
     expect(gone).toHaveLength(1);
     expect(gone[0]).toMatchObject({
@@ -864,7 +861,7 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
     results.apns = async () => "credentials";
     results.fcm = async () => "credentials";
     await dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
-    expect(tokens()).toEqual([ANDROID_TOKEN, IOS_TOKEN].sort());
+    expect(await tokens()).toEqual([ANDROID_TOKEN, IOS_TOKEN].sort());
     expect([...recorded].sort((x, y) => x.key.localeCompare(y.key))).toEqual([
       { kind: "push_credentials_invalid", key: "push:apns", severity: "error" },
       { kind: "push_credentials_invalid", key: "push:fcm", severity: "error" },
@@ -888,7 +885,7 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
       cap = captureLogger();
       results.apns = outcome;
       await dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
-      expect(tokens()).toEqual([ANDROID_TOKEN, IOS_TOKEN].sort());
+      expect(await tokens()).toEqual([ANDROID_TOKEN, IOS_TOKEN].sort());
       const apnsLines = cap.lines.filter((l) => l.transport === "apns");
       expect(apnsLines).toHaveLength(1);
       expect(apnsLines[0]?.level).toBe(level);
@@ -901,7 +898,7 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
       { userId: alice, conversationId: CONV, payload: mention() },
     ]);
     expect(sent.map((x) => x.transport).sort()).toEqual(["fcm", "webpush"]);
-    expect(tokens()).toEqual([ANDROID_TOKEN, IOS_TOKEN].sort());
+    expect(await tokens()).toEqual([ANDROID_TOKEN, IOS_TOKEN].sort());
     const skipped = cap.lines.filter((l) => l.msg === "push skipped — transport off");
     expect(skipped).toHaveLength(1);
     expect(skipped[0]).toMatchObject({ level: 20, userId: alice, kind: "mention" });
@@ -913,14 +910,14 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
       results.apns = async () => r;
       results.fcm = async () => r;
       await dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
-      upsertDevice(
+      await upsertDevice(
         db,
         alice,
         seedSession(db, alice).sessionId,
         { platform: "ios", token: IOS_TOKEN, appId: "chat.dodok.app", environment: "sandbox" },
         new Date(),
       );
-      upsertDevice(
+      await upsertDevice(
         db,
         alice,
         seedSession(db, alice).sessionId,
@@ -1003,16 +1000,16 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
       })
       .run();
     const l = createTriggerLookups(db, s.workspaceId);
-    expect(l.channelName(s.channelId)).toBe("프로젝트");
-    expect(l.userHandle(s.userId)).toBe("owner");
-    expect(l.agentHandle(s.agentId)).toBe("dev");
-    expect(l.humanMembers(s.channelId).sort()).toEqual([s.userId, other].sort());
-    expect(l.channelName(uuid())).toBeUndefined();
-    expect(l.userHandle(s.agentId)).toBeUndefined();
-    expect(l.agentHandle(s.userId)).toBeUndefined();
-    expect(l.humanMembers(uuid())).toEqual([]);
+    expect(await l.channelName(s.channelId)).toBe("프로젝트");
+    expect(await l.userHandle(s.userId)).toBe("owner");
+    expect(await l.agentHandle(s.agentId)).toBe("dev");
+    expect((await l.humanMembers(s.channelId)).sort()).toEqual([s.userId, other].sort());
+    expect(await l.channelName(uuid())).toBeUndefined();
+    expect(await l.userHandle(s.agentId)).toBeUndefined();
+    expect(await l.agentHandle(s.userId)).toBeUndefined();
+    expect(await l.humanMembers(uuid())).toEqual([]);
     // 다른 워크스페이스 채널은 이름을 풀지 않는다
-    expect(createTriggerLookups(db, uuid()).channelName(s.channelId)).toBeUndefined();
+    expect(await createTriggerLookups(db, uuid()).channelName(s.channelId)).toBeUndefined();
   });
 
   it("automationName — 그 워크스페이스의 자동화 이름, 지웠거나 다른 워크스페이스면 undefined", async () => {
@@ -1031,10 +1028,10 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
       createdAt: now,
       updatedAt: now,
     });
-    expect(createTriggerLookups(db, s.workspaceId).automationName(automation.id)).toBe("아침 점검");
-    expect(createTriggerLookups(db, uuid()).automationName(automation.id)).toBeUndefined();
+    expect(await createTriggerLookups(db, s.workspaceId).automationName(automation.id)).toBe("아침 점검");
+    expect(await createTriggerLookups(db, uuid()).automationName(automation.id)).toBeUndefined();
     await deleteAutomation(db, s.workspaceId, automation.id);
-    expect(createTriggerLookups(db, s.workspaceId).automationName(automation.id)).toBeUndefined();
+    expect(await createTriggerLookups(db, s.workspaceId).automationName(automation.id)).toBeUndefined();
   });
 
   it("admins — 그 워크스페이스 membership 의 owner·admin 만(member·다른 워크스페이스·membership 없음은 빼고)", async () => {
@@ -1064,7 +1061,7 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
     person(s.workspaceId, "mem", "member");
     person(s.workspaceId, "nom", null);
     person(other.workspaceId, "farad", "admin");
-    expect(createTriggerLookups(db, s.workspaceId).admins().sort()).toEqual([s.userId, admin].sort());
+    expect((await createTriggerLookups(db, s.workspaceId).admins()).sort()).toEqual([s.userId, admin].sort());
   });
 });
 
@@ -1073,17 +1070,17 @@ describe("attachPushTriggers — 버스 배선", () => {
   const ALICE_ID = "0199a000-0000-7000-8000-00000000a11c";
   const DEV_ID = "0199a000-0000-7000-8000-000000000de0";
   const lookups = {
-    channelName: () => "프로젝트",
-    userHandle: () => "alice",
-    agentHandle: () => "dev",
-    automationName: () => undefined,
-    humanMembers: () => [ALICE_ID],
-    admins: () => [ALICE_ID],
-    channelArchived: () => false,
-    dmOwner: () => null,
-    dmAgent: () => null,
-    directParticipants: () => null,
-    userName: () => "alice",
+    channelName: async () => "프로젝트",
+    userHandle: async () => "alice",
+    agentHandle: async () => "dev",
+    automationName: async () => undefined,
+    humanMembers: async () => [ALICE_ID],
+    admins: async () => [ALICE_ID],
+    channelArchived: async () => false,
+    dmOwner: async () => null,
+    dmAgent: async () => null,
+    directParticipants: async () => null,
+    userName: async () => "alice",
   };
   const message = {
     id: uuid(),
@@ -1178,7 +1175,7 @@ describe("attachPushTriggers — 버스 배선", () => {
       { dispatch: async () => undefined },
       {
         ...lookups,
-        channelName: () => {
+        channelName: async () => {
           throw new Error("db closed");
         },
       },

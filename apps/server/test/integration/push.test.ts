@@ -241,9 +241,11 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     await devTurn(log, setup, 0);
     await untilSent(2, "두 구독");
     const deadline = Date.now() + WAIT_MS;
-    while (listSubscriptions(live.app.db, live.app.ownerUserId).length !== 1 && Date.now() < deadline)
+    while ((await listSubscriptions(live.app.db, live.app.ownerUserId)).length !== 1 && Date.now() < deadline)
       await new Promise((r) => setTimeout(r, 10));
-    expect(listSubscriptions(live.app.db, live.app.ownerUserId).map((s) => s.endpoint)).toEqual([EP2]);
+    expect((await listSubscriptions(live.app.db, live.app.ownerUserId)).map((s) => s.endpoint)).toEqual([
+      EP2,
+    ]);
 
     // 지운 뒤에는 남은 구독으로만 간다
     await devTurn(log, setup, 1);
