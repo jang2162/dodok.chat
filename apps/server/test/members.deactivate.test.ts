@@ -2,6 +2,8 @@
  * 멤버 비활성화·다시 활성화(채널 보관·멤버 비활성화 스펙 「멤버 비활성화」 절, 계획 판정 PC3·PC4, Review Focus 2·3).
  * 비활성화는 계정·핸들·이메일·역할·비밀번호·채널 참여를 남기고 로그인과 요청만 막는다.
  */
+import { rawSql } from "./helpers/db";
+import { one } from "../src/db/client";
 import { filterAsync, someAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
@@ -16,7 +18,7 @@ import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import * as authSchema from "../src/db/auth-schema";
+import * as authSchema from "../src/db/schema";
 import {
   channelMembers,
   conversationReads,
@@ -27,7 +29,7 @@ import {
   personalTokens,
   pushSubscriptions,
   users,
-} from "../src/db/schema.sqlite";
+} from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { claimInvite, findValidInvite, unclaimInvite } from "../src/modules/members/invites";
@@ -118,10 +120,10 @@ describe("멤버 비활성화·다시 활성화", () => {
     new Promise<void>((resolve) =>
       socket.emit("channel.unsubscribe", { channelId: uuid() }, () => resolve()),
     );
-  const membership = (userId: string) =>
-    app.db.select().from(memberships).where(eq(memberships.userId, userId)).get();
-  const sessionsOf = (userId: string) =>
-    app.db.select().from(authSchema.session).where(eq(authSchema.session.userId, userId)).all();
+  const membership = async (userId: string) =>
+    one(app.db.select().from(memberships).where(eq(memberships.userId, userId)));
+  const sessionsOf = async (userId: string) =>
+    app.db.login.select().from(authSchema.session).where(eq(authSchema.session.userId, userId));
   const serviceDeps = () => ({
     db: app.db,
     auth: app.auth,
@@ -165,11 +167,11 @@ describe("멤버 비활성화·다시 활성화", () => {
         expect(row).toMatchObject({ id: member.id, role: "member" });
         expect(row.deactivatedAt === null).toBe(send === reactivate);
         expect((await send(ownerToken, otherAdmin.id)).statusCode).toBe(200);
-        expect(membership(otherAdmin.id)?.deactivatedAt === null).toBe(send === reactivate);
+        expect((await membership(otherAdmin.id))?.deactivatedAt === null).toBe(send === reactivate);
         // 같은 상태로 다시 불러도 200(멱등) — 시각은 그대로
-        const before = membership(member.id)?.deactivatedAt;
+        const before = (await membership(member.id))?.deactivatedAt;
         expect((await send(admin.token, member.id)).statusCode).toBe(200);
-        expect(membership(member.id)?.deactivatedAt).toEqual(before);
+        expect((await membership(member.id))?.deactivatedAt).toEqual(before);
       });
     }
 
@@ -179,13 +181,13 @@ describe("멤버 비활성화·다시 활성화", () => {
       const adminSession = await (await app.auth.$context).internalAdapter.createSession(admin.id);
       expect((await deactivate(ownerToken, admin.id)).statusCode).toBe(200);
       expect((await deactivate(adminSession.token, member.id)).statusCode).toBe(401);
-      expect(membership(member.id)?.deactivatedAt).toBeNull();
+      expect((await membership(member.id))?.deactivatedAt).toBeNull();
     });
 
     it("DELETE /members/:userId 는 없다(404) — membership 은 그대로", async () => {
       const member = await person("member");
       expect((await call(ownerToken, "DELETE", `/api/v1/members/${member.id}`)).statusCode).toBe(404);
-      expect(membership(member.id)).toMatchObject({ role: "member", deactivatedAt: null });
+      expect(await membership(member.id)).toMatchObject({ role: "member", deactivatedAt: null });
     });
   });
 
@@ -214,7 +216,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const othersInvite = IssuedInvite.parse(
         (await call(admin.token, "POST", "/api/v1/invites", { role: "member" })).json(),
       ).token;
-      const emailBefore = app.db.select().from(users).where(eq(users.id, target.id)).get()?.email;
+      const emailBefore = (await one(app.db.select().from(users).where(eq(users.id, target.id))))?.email;
 
       const victim = await wire(target.token);
       const disconnected = new Promise<string>((resolve) => victim.once("disconnect", resolve));
@@ -230,31 +232,32 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await call(target.token, "GET", "/api/v1/people")).statusCode).toBe(401);
       expect((await call(extra.token, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
       await expect(connectWire(app, target.token)).rejects.toMatchObject({ data: { code: "UNAUTHORIZED" } });
-      expect(sessionsOf(target.id)).toHaveLength(0);
+      expect(await sessionsOf(target.id)).toHaveLength(0);
       expect(
-        app.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, target.id)).all(),
+        await app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, target.id)),
       ).toHaveLength(0);
       for (const token of [issuedInvite, issuedReset, aimedReset])
         expect((await open("/api/v1/invites/lookup", { token })).statusCode).toBe(404);
       expect((await open("/api/v1/invites/lookup", { token: othersInvite })).statusCode).toBe(200);
 
       // 남는 것 — Better Auth 사용자·계정은 지우지 않는다(다시 활성화하면 예전 비밀번호로)
-      expect(membership(target.id)).toMatchObject({ role: "admin", deactivatedAt: expect.any(Date) });
-      expect(app.db.select().from(users).where(eq(users.id, target.id)).get()).toMatchObject({
+      expect(await membership(target.id)).toMatchObject({ role: "admin", deactivatedAt: expect.any(Date) });
+      expect(await one(app.db.select().from(users).where(eq(users.id, target.id)))).toMatchObject({
         handle: target.handle,
         email: emailBefore ?? null,
       });
       expect(
-        app.db.select().from(authSchema.user).where(eq(authSchema.user.id, target.id)).all(),
+        await app.db.login.select().from(authSchema.user).where(eq(authSchema.user.id, target.id)),
       ).toHaveLength(1);
       expect(
-        app.db
+        await app.db
           .select()
           .from(channelMembers)
-          .where(and(eq(channelMembers.channelId, ch.id), eq(channelMembers.memberId, target.id)))
-          .all(),
+          .where(and(eq(channelMembers.channelId, ch.id), eq(channelMembers.memberId, target.id))),
       ).toHaveLength(1);
-      expect(app.db.select().from(messages).where(eq(messages.id, said.id)).get()?.authorId).toBe(target.id);
+      expect((await one(app.db.select().from(messages).where(eq(messages.id, said.id))))?.authorId).toBe(
+        target.id,
+      );
 
       await roundTrip(watcher);
       const people = seen.filter((e) => e.event === "people.changed");
@@ -301,19 +304,18 @@ describe("멤버 비활성화·다시 활성화", () => {
       );
       victim.connect();
       expect((await refused).data?.code).toBe("UNAUTHORIZED");
-      expect(app.db.select().from(messages).where(eq(messages.channelId, ch.id)).all()).toHaveLength(0);
+      expect(await app.db.select().from(messages).where(eq(messages.channelId, ch.id))).toHaveLength(0);
     });
 
     it("핸드셰이크를 지나는 사이 비활성화되면 connection 에서 끊는다(Review Focus 2)", async () => {
       const member = await person("member");
       // 인증 미들웨어 뒤에 붙는다 — 인증은 지났고 방에는 아직 안 들어간 틈에 비활성화를 끼운다
-      app.io.use((socket, next) => {
+      app.io.use(async (socket, next) => {
         if (socket.data.userId === member.id)
-          app.db
+          await app.db
             .update(memberships)
             .set({ deactivatedAt: new Date() })
-            .where(eq(memberships.userId, member.id))
-            .run();
+            .where(eq(memberships.userId, member.id));
         next();
       });
       const socket = openWire(app, { token: member.token, protocol: WIRE_PROTOCOL });
@@ -348,16 +350,18 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await deactivate(ownerToken, admin.id)).statusCode).toBe(200);
 
       expect(
-        app.db.select().from(invites).where(eq(invites.id, claimingRow.id)).get()?.revokedAt,
+        (await one(app.db.select().from(invites).where(eq(invites.id, claimingRow.id))))?.revokedAt,
       ).toBeInstanceOf(Date);
-      expect(app.db.select().from(invites).where(eq(invites.id, doneRow.id)).get()?.revokedAt).toBeNull();
+      expect(
+        (await one(app.db.select().from(invites).where(eq(invites.id, doneRow.id))))?.revokedAt,
+      ).toBeNull();
       await unclaimInvite(app.db, claimingRow.id);
       expect((await open("/api/v1/invites/lookup", { token: claiming })).statusCode).toBe(404);
     });
 
     it("세션 지우기가 실패하면 운영 사건 member_deactivate_failed 와 500 — 그래도 이미 막혀 있고, 다시 부르면 세션이 지워진다", async () => {
       const member = await person("member");
-      const session = sessionsOf(member.id)[0];
+      const session = (await sessionsOf(member.id))[0];
       if (!session) throw new Error("session not found");
       await upsertSubscription(
         app.db,
@@ -387,24 +391,23 @@ describe("멤버 비활성화·다시 활성화", () => {
         ),
       ).rejects.toMatchObject({ status: 500, body: { code: "INTERNAL" } });
       expect(cut).toEqual([member.id]);
-      expect(membership(member.id)?.deactivatedAt).toBeInstanceOf(Date);
+      expect((await membership(member.id))?.deactivatedAt).toBeInstanceOf(Date);
       expect((await call(member.token, "GET", "/api/v1/people")).statusCode).toBe(401);
-      const events = app.db
+      const events = await app.db
         .select()
         .from(opsEvents)
-        .where(eq(opsEvents.kind, "member_deactivate_failed"))
-        .all();
+        .where(eq(opsEvents.kind, "member_deactivate_failed"));
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ severity: "error", detail: { userId: member.id } });
-      expect(sessionsOf(member.id)).toHaveLength(1);
+      expect(await sessionsOf(member.id)).toHaveLength(1);
       // 세션이 남아도 푸시 구독은 트랜잭션이 지웠다 — 세션 cascade 에만 기대지 않는다
       expect(
-        app.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, member.id)).all(),
+        await app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, member.id)),
       ).toHaveLength(0);
       expect(await listDevices(app.db, member.id)).toHaveLength(0);
 
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
-      expect(sessionsOf(member.id)).toHaveLength(0);
+      expect(await sessionsOf(member.id)).toHaveLength(0);
     });
 
     it("같은 사람을 두 번 동시에 비활성화해도 둘 다 성공하고 시각은 처음 것 그대로", async () => {
@@ -414,7 +417,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         deactivateMember(serviceDeps(), app.ownerUserId, member.id),
       ]);
       expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
-      expect(membership(member.id)?.deactivatedAt).toBeInstanceOf(Date);
+      expect((await membership(member.id))?.deactivatedAt).toBeInstanceOf(Date);
     });
   });
 
@@ -431,7 +434,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         message: "비활성화된 계정입니다. 관리자에게 문의하세요.",
       });
       expect(right.headers["set-cookie"]).toBeUndefined();
-      expect(sessionsOf(member.id)).toHaveLength(0);
+      expect(await sessionsOf(member.id)).toHaveLength(0);
 
       const wrong = await loginWith(member.email, "wrong-password-here");
       const wrongActive = await loginWith(active.email, "wrong-password-here");
@@ -533,11 +536,10 @@ describe("멤버 비활성화·다시 활성화", () => {
         handle: member.handle,
       });
       expect(
-        app.db
+        await app.db
           .select()
           .from(channelMembers)
-          .where(and(eq(channelMembers.channelId, ch.id), eq(channelMembers.memberId, member.id)))
-          .all(),
+          .where(and(eq(channelMembers.channelId, ch.id), eq(channelMembers.memberId, member.id))),
       ).toHaveLength(1);
 
       // GET /members·people 에 deactivatedAt
@@ -618,11 +620,10 @@ describe("멤버 비활성화·다시 활성화", () => {
       });
       expect(msg.mentions.users).toEqual([]);
       expect(
-        app.db
+        await app.db
           .select()
           .from(channelMembers)
-          .where(and(eq(channelMembers.channelId, ch.id), eq(channelMembers.memberId, member.id)))
-          .all(),
+          .where(and(eq(channelMembers.channelId, ch.id), eq(channelMembers.memberId, member.id))),
       ).toHaveLength(0);
       const added = await call(ownerToken, "POST", `/api/v1/channels/${ch.id}/members`, {
         memberType: "user",
@@ -638,12 +639,11 @@ describe("멤버 비활성화·다시 활성화", () => {
       const seen = recordEvents(socket, ["ops.event"]);
       const ownerSeen = recordEvents(owner, ["ops.event"]);
       // 비활성화는 쓰기와 끊기가 한 동기 구간이라 이 틈을 REST 로는 못 만든다 — 행만 바꿔 흉내 낸다
-      app.db
+      await app.db
         .update(memberships)
         .set({ deactivatedAt: new Date() })
-        .where(eq(memberships.userId, admin.id))
-        .run();
-      await app.bus.emit("ops.event", { event: { id: uuid() } } as never);
+        .where(eq(memberships.userId, admin.id));
+      await app.db.section(async () => app.bus.emit("ops.event", { event: { id: uuid() } } as never));
       await roundTrip(owner);
       await roundTrip(socket);
       expect(ownerSeen).toHaveLength(1);
@@ -674,7 +674,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect(
-        app.db.select().from(invites).where(eq(invites.id, resetRow.id)).get()?.revokedAt,
+        (await one(app.db.select().from(invites).where(eq(invites.id, resetRow.id))))?.revokedAt,
       ).toBeInstanceOf(Date);
       // 비활성 중에는 새 재설정 링크도 못 낸다
       expect((await call(ownerToken, "POST", `/api/v1/members/${member.id}/reset-link`)).statusCode).toBe(
@@ -715,14 +715,13 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("남은 세션을 먼저 지운다 — 비활성화 때 세션 지우기가 실패했어도 옛 세션은 되살아나지 않는다", async () => {
       const member = await person("member");
       // 비활성화가 세션을 못 지운 상태를 흉내 낸다
-      app.db
+      await app.db
         .update(memberships)
         .set({ deactivatedAt: new Date() })
-        .where(eq(memberships.userId, member.id))
-        .run();
-      expect(sessionsOf(member.id)).toHaveLength(1);
+        .where(eq(memberships.userId, member.id));
+      expect(await sessionsOf(member.id)).toHaveLength(1);
       expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
-      expect(sessionsOf(member.id)).toHaveLength(0);
+      expect(await sessionsOf(member.id)).toHaveLength(0);
       expect((await call(member.token, "GET", "/api/v1/auth/me")).statusCode).toBe(401);
     });
 
@@ -734,13 +733,13 @@ describe("멤버 비활성화·다시 활성화", () => {
       const demoting = Object.create(real) as typeof real;
       demoting.deleteUserSessions = async (userId: string) => {
         await real.deleteUserSessions(userId);
-        app.db.update(memberships).set({ role: "member" }).where(eq(memberships.userId, actor.id)).run();
+        await app.db.update(memberships).set({ role: "member" }).where(eq(memberships.userId, actor.id));
       };
       const auth = { $context: Promise.resolve({ internalAdapter: demoting }) } as unknown as App["auth"];
       await expect(reactivateMember({ ...serviceDeps(), auth }, actor.id, target.id)).rejects.toMatchObject({
         status: 403,
       });
-      expect(membership(target.id)?.deactivatedAt).toBeInstanceOf(Date);
+      expect((await membership(target.id))?.deactivatedAt).toBeInstanceOf(Date);
     });
 
     it("읽음 행은 비활성화에도 남고 다시 활성화한 뒤 /me/unread 가 비활성화 전과 같다(읽지 않음 스펙 「오류 처리」 장)", async () => {
@@ -766,11 +765,11 @@ describe("멤버 비활성화·다시 활성화", () => {
       };
       const before = await unread();
       expect(before).toMatchObject({ lastReadSeq: 2, unread: true });
-      const rows = () =>
-        app.db.select().from(conversationReads).where(eq(conversationReads.userId, target.id)).all();
-      const rowsBefore = rows();
+      const rows = async () =>
+        app.db.select().from(conversationReads).where(eq(conversationReads.userId, target.id));
+      const rowsBefore = await rows();
       expect((await deactivate(ownerToken, target.id)).statusCode).toBe(200);
-      expect(rows()).toEqual(rowsBefore);
+      expect(await rows()).toEqual(rowsBefore);
       expect((await reactivate(ownerToken, target.id)).statusCode).toBe(200);
       // 비활성화가 세션을 지웠다 — 비밀번호로 다시 로그인한다
       const relogin = await loginWith(target.email, PASSWORD);
@@ -814,7 +813,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await deactivate(ownerToken, target.id)).statusCode).toBe(200);
       for (const raw of mine) expect(await verifyPersonalToken(app.db, raw)).toBeUndefined();
       expect(await verifyPersonalToken(app.db, theirs)).toMatchObject({ userId: other.id });
-      const rows = app.db.select().from(personalTokens).where(eq(personalTokens.userId, target.id)).all();
+      const rows = await app.db.select().from(personalTokens).where(eq(personalTokens.userId, target.id));
       expect(rows).toHaveLength(2);
       expect(rows.every((r) => r.revokedAt !== null)).toBe(true);
 
@@ -858,8 +857,11 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(res.statusCode).toBe(409);
     });
 
-    it("users 에 left_handle 열이 없다", () => {
-      const columns = app.db.$client.prepare("SELECT name FROM pragma_table_info('users')").all() as {
+    it("users 에 left_handle 열이 없다", async () => {
+      const columns = (await rawSql(
+        app.db,
+        "SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'users'",
+      )) as {
         name: string;
       }[];
       expect(columns.map((c) => c.name)).not.toContain("left_handle");
@@ -922,7 +924,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(await listed()).not.toContain(member.id);
       expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect(await listed()).toContain(member.id);
-      expect(membership(member.id)?.hiddenAt).toBeNull();
+      expect((await membership(member.id))?.hiddenAt).toBeNull();
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect(await listed()).toContain(member.id);
     });

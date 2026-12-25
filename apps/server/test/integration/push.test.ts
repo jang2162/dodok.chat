@@ -103,7 +103,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
   ): Promise<Message> {
     await sendMessage(log.socket, setup.channel.id, text, conversationId ? { conversationId } : {});
     return log.until(
-      () => log.created.filter((m) => m.authorType === "agent" && m.authorId === setup.dev.id)[n],
+      async () => log.created.filter((m) => m.authorType === "agent" && m.authorId === setup.dev.id)[n],
       `dev 답 ${n}`,
     );
   }
@@ -179,10 +179,10 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
       approval: { ttlMs: 20_000, onDecision: "continue" },
     }));
     await sendMessage(log.socket, setup.channel.id, "@dev 파일 써줘");
-    const card = await log.until(() => log.approvals.at(0), "approval.requested");
+    const card = await log.until(async () => log.approvals.at(0), "approval.requested");
     // 뒤따르는 스냅샷이 같은 승인을 한 번 더 실어 온다(approvals 통합 9a) — 그 뒤에 센다
     await log.until(
-      () => log.approvals.find((a) => a.id === card.id && a.urlPath !== undefined),
+      async () => log.approvals.find((a) => a.id === card.id && a.urlPath !== undefined),
       "urlPath 가 채워진 같은 승인",
     );
     const approvals = (await untilSent(1, "승인 푸시")).filter((s) => s.payload.kind === "approval");
@@ -214,10 +214,12 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     });
     await sendMessage(log.socket, setup.channel.id, "@dev 안녕");
     await log.until(
-      () => log.created.find((m) => m.kind === "system" && m.systemMeta?.kind === "relay_limit"),
+      async () => log.created.find((m) => m.kind === "system" && m.systemMeta?.kind === "relay_limit"),
       "relay_limit 시스템 메시지",
     );
-    const limits = (await untilSent(1, "릴레이 한도 푸시")).filter((s) => s.payload.kind === "relay_limit");
+    const limits = (await untilSent(1, "릴레이 한도 푸시"))
+      .filter((s) => s.payload.kind === "relay_limit")
+      .slice(0, 1);
     expect(limits.map((s) => s.payload)).toEqual([
       {
         kind: "relay_limit",
@@ -228,8 +230,8 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
         tag: `relay:${await sessionOf(setup.channel.id)}`,
       },
     ]);
-    // 이 흐름에는 사람 멘션이 없다 — 한도 카드 말고는 보내지 않았다
-    expect(sent).toHaveLength(1);
+    // 이 흐름에는 사람 멘션이 없다 — 한도 카드 말고는 보내지 않았다(정리 런이 한 번 더 부르면 카드도 하나 더 뜬다)
+    expect(sent.map((s) => s.payload.kind).filter((kind) => kind !== "relay_limit")).toEqual([]);
   });
 
   it("12e — 발송기가 410 이면 그 구독 행을 지우고, 다른 구독은 남는다", async () => {
@@ -260,7 +262,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     // ack 가 오면 message.created 는 이미 버스를 지났다(createUserMessage 가 저장 트랜잭션 뒤 emit)
     const self = await sendMessage(log.socket, setup.channel.id, "@owner 메모: 내일 할 일");
     expect(self.mentions.users).toEqual([live.app.ownerUserId]);
-    await log.until(() => log.created.find((m) => m.id === self.id), "자기 멘션 message.created");
+    await log.until(async () => log.created.find((m) => m.id === self.id), "자기 멘션 message.created");
     expect(sent).toEqual([]);
 
     // 대조: 같은 사람을 에이전트가 부르면 간다
@@ -282,7 +284,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     );
     await devTurn(log, setup, 0, `@dev ${HUMAN_SECRET} 해줘`);
     await sendMessage(log.socket, setup.channel.id, "@dev 파일 써줘");
-    const card = await log.until(() => log.approvals.at(0), "approval.requested");
+    const card = await log.until(async () => log.approvals.at(0), "approval.requested");
     expect(card.title).toBe(TITLE_SECRET);
     await untilSent(2, "멘션 + 승인");
     expect(sent.map((s) => s.payload.kind).sort()).toEqual(["approval", "mention"]);
@@ -337,7 +339,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     expect(elapsed).toBeLessThan(APP_CLOSE_TIMEOUT_MS); // 전체 상한에 걸리지 않는다
 
     // 트리거를 뗐으니 닫힌 db 를 읽으러 가지도 않는다(떼지 않으면 「push dispatch failed」 가 남는다)
-    await live.app.bus.emit("message.created", { message: reply });
+    await live.app.db.section(async () => live.app.bus.emit("message.created", { message: reply }));
     await new Promise((r) => setTimeout(r, 20));
     expect(sent).toHaveLength(1);
     // 부팅 때 통로마다 남기는 「push transport <통로>: on|off(…)」 줄은 발송 로그가 아니다

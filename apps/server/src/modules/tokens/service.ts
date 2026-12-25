@@ -11,8 +11,8 @@ import {
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
-import type { Db, DbOrTx } from "../../db/client";
-import { personalTokens } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { personalTokens } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 /** lastUsedAt 갱신 간격 — 도구 호출마다 쓰기가 나지 않게 */
@@ -20,7 +20,7 @@ export const PERSONAL_TOKEN_LAST_USED_INTERVAL_MS = 60_000;
 
 const TOKEN_PREFIX = "dpt_";
 
-type Row = typeof personalTokens.$inferSelect;
+type Row = Omit<typeof personalTokens.$inferSelect, "workspaceId">;
 
 const hashOf = (token: string): string => createHash("sha256").update(token).digest("hex");
 
@@ -61,15 +61,16 @@ export async function issuePersonalToken(
   await db.tx(async (tx) => {
     const active =
       (
-        await tx
-          .select({ n: count() })
-          .from(personalTokens)
-          .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)))
-          .get()
+        await one(
+          tx
+            .select({ n: count() })
+            .from(personalTokens)
+            .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt))),
+        )
       )?.n ?? 0;
     if (active >= PERSONAL_TOKENS_MAX)
       throw apiError("CONFLICT", `토큰은 ${PERSONAL_TOKENS_MAX}개까지 — 쓰지 않는 것을 폐기한 뒤 만든다`);
-    await tx.insert(personalTokens).values(row).run();
+    await tx.insert(personalTokens).values(row);
   });
   return { token: toSummary(row), raw };
 }
@@ -82,7 +83,6 @@ export async function listPersonalTokens(db: DbOrTx, userId: string): Promise<Pe
       .from(personalTokens)
       .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)))
       .orderBy(desc(personalTokens.createdAt), desc(personalTokens.id))
-      .all()
   ).map(toSummary);
 }
 
@@ -94,13 +94,9 @@ export async function revokePersonalToken(
   now = new Date(),
 ): Promise<void> {
   const where = and(eq(personalTokens.id, id), eq(personalTokens.userId, userId));
-  const row = await db
-    .select({ revokedAt: personalTokens.revokedAt })
-    .from(personalTokens)
-    .where(where)
-    .get();
+  const row = await one(db.select({ revokedAt: personalTokens.revokedAt }).from(personalTokens).where(where));
   if (!row) throw apiError("NOT_FOUND", "token not found");
-  if (row.revokedAt === null) await db.update(personalTokens).set({ revokedAt: now }).where(where).run();
+  if (row.revokedAt === null) await db.update(personalTokens).set({ revokedAt: now }).where(where);
 }
 
 /** 그 사람의 살아 있는 토큰을 모두 폐기한다 — 멤버 비활성화(members/service.ts deactivateMember)가 같은 트랜잭션에서 부른다 */
@@ -108,8 +104,7 @@ export async function revokeAllPersonalTokens(db: DbOrTx, userId: string, now: D
   await db
     .update(personalTokens)
     .set({ revokedAt: now })
-    .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)))
-    .run();
+    .where(and(eq(personalTokens.userId, userId), isNull(personalTokens.revokedAt)));
 }
 
 /**
@@ -124,15 +119,16 @@ export async function verifyPersonalToken(
 ): Promise<{ tokenId: string; userId: string } | undefined> {
   if (typeof presented !== "string" || !presented.startsWith(TOKEN_PREFIX)) return undefined;
   const hash = hashOf(presented);
-  const row = await db
-    .select()
-    .from(personalTokens)
-    .where(and(eq(personalTokens.hash, hash), isNull(personalTokens.revokedAt)))
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(personalTokens)
+      .where(and(eq(personalTokens.hash, hash), isNull(personalTokens.revokedAt))),
+  );
   if (!row || !timingSafeEqual(Buffer.from(row.hash, "hex"), Buffer.from(hash, "hex"))) return undefined;
   const last = row.lastUsedAt?.getTime();
   if (last === undefined || now.getTime() - last >= PERSONAL_TOKEN_LAST_USED_INTERVAL_MS) {
-    await db.update(personalTokens).set({ lastUsedAt: now }).where(eq(personalTokens.id, row.id)).run();
+    await db.update(personalTokens).set({ lastUsedAt: now }).where(eq(personalTokens.id, row.id));
   }
   return { tokenId: row.id, userId: row.userId };
 }

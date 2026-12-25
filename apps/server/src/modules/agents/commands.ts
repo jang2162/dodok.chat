@@ -18,8 +18,8 @@ import type { RunnerAdapter } from "@dodok/runner-adapter";
 import { eq } from "drizzle-orm";
 import { agentConnectionId } from "../../adapters/connection";
 import type { AdapterRegistry } from "../../adapters/registry";
-import type { Db, DbOrTx } from "../../db/client";
-import { agents, runnerProjects } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agents, runnerProjects } from "../../db/schema";
 import type { Logger } from "../../logger";
 import { commandProgramOf } from "../router/decide";
 
@@ -113,19 +113,20 @@ export function createAgentCommandsService(deps: AgentCommandsDeps): AgentComman
 
   /** 러너 에이전트의 캐시 항목(없으면 묻기를 건다) — undefined 면 맡은 쪽이 없다(끊김·옛 판·프로젝트 없음) */
   async function runnerAgentEntry(db: DbOrTx, agent: Agent): Promise<CacheEntry | undefined> {
-    const row = await db
-      .select({
-        tokenId: agents.runnerTokenId,
-        providerAgentId: agents.providerAgentId,
-        bot: agents.runnerBot,
-        projectId: runnerProjects.id,
-        rootId: runnerProjects.rootId,
-        relPath: runnerProjects.relPath,
-      })
-      .from(agents)
-      .leftJoin(runnerProjects, eq(runnerProjects.id, agents.runnerProjectId))
-      .where(eq(agents.id, agent.id))
-      .get();
+    const row = await one(
+      db
+        .select({
+          tokenId: agents.runnerTokenId,
+          providerAgentId: agents.providerAgentId,
+          bot: agents.runnerBot,
+          projectId: runnerProjects.id,
+          rootId: runnerProjects.rootId,
+          relPath: runnerProjects.relPath,
+        })
+        .from(agents)
+        .leftJoin(runnerProjects, eq(runnerProjects.id, agents.runnerProjectId))
+        .where(eq(agents.id, agent.id)),
+    );
     if (!row || row.tokenId === null) return undefined;
     if (row.bot !== null) {
       const id = row.providerAgentId.toLowerCase();

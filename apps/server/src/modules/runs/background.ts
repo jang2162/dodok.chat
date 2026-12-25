@@ -22,8 +22,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { agentConnectionId } from "../../adapters/connection";
 import type { AdapterRegistry } from "../../adapters/registry";
 import type { AgentAdapter } from "../../adapters/types";
-import type { Db } from "../../db/client";
-import { agentSessions, agents, conversations, runs } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { agentSessions, agents, conversations, runs } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
@@ -209,40 +209,43 @@ export function createBackgroundService(deps: {
     connectionId: string,
     sessionKey: string,
   ): Promise<{ conversationId: string; channelId: string; agentId: string } | undefined> {
-    const row = await db
-      .select({ agentId: agentSessions.agentId, conversationId: agentSessions.conversationId })
-      .from(agentSessions)
-      .innerJoin(agents, eq(agents.id, agentSessions.agentId))
-      .where(
-        and(
-          sql`lower(${agentSessions.sessionKey}) = ${sessionKey.toLowerCase()}`,
-          eq(agents.provider, "runner"),
+    const row = await one(
+      db
+        .select({ agentId: agentSessions.agentId, conversationId: agentSessions.conversationId })
+        .from(agentSessions)
+        .innerJoin(agents, eq(agents.id, agentSessions.agentId))
+        .where(
+          and(
+            sql`lower(${agentSessions.sessionKey}) = ${sessionKey.toLowerCase()}`,
+            eq(agents.provider, "runner"),
+          ),
         ),
-      )
-      .get();
+    );
     if (!row) return undefined;
     const bound = (await agentConnectionId(db, row.agentId)) === connectionId;
     const ranHere =
       bound ||
-      (await db
-        .select({ id: runs.id })
-        .from(runs)
-        .where(
-          and(
-            eq(runs.connectionId, connectionId),
-            eq(runs.agentId, row.agentId),
-            sql`lower(${runs.sessionKey}) = ${sessionKey.toLowerCase()}`,
-          ),
-        )
-        .limit(1)
-        .get()) !== undefined;
+      (await one(
+        db
+          .select({ id: runs.id })
+          .from(runs)
+          .where(
+            and(
+              eq(runs.connectionId, connectionId),
+              eq(runs.agentId, row.agentId),
+              sql`lower(${runs.sessionKey}) = ${sessionKey.toLowerCase()}`,
+            ),
+          )
+          .limit(1),
+      )) !== undefined;
     if (!ranHere) return undefined;
     const channelId = (
-      await db
-        .select({ channelId: conversations.channelId })
-        .from(conversations)
-        .where(eq(conversations.id, row.conversationId))
-        .get()
+      await one(
+        db
+          .select({ channelId: conversations.channelId })
+          .from(conversations)
+          .where(eq(conversations.id, row.conversationId)),
+      )
     )?.channelId;
     if (channelId === undefined) return undefined;
     return { conversationId: row.conversationId, channelId, agentId: row.agentId };

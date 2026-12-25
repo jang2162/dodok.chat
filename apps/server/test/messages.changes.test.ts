@@ -3,6 +3,7 @@
  * 직접 넣어 시계 없이 재고, 런에 싣기·커서·능력 판정은 실제 서버(실제 OpenClawAdapter) + 가짜 Gateway·플러그인으로 잰다. 에이전트 쪽
  * 경로가 지운 글을 「(삭제된 메시지)」 한 줄로 싣는 것(최근 대화·스레드 소식)도 여기서 본다
  */
+import { one } from "../src/db/client";
 import { mapAsync } from "../src/async";
 import {
   type Channel,
@@ -15,7 +16,7 @@ import {
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agentSessions, messages, users } from "../src/db/schema.sqlite";
+import { agentSessions, messages, users } from "../src/db/schema";
 import { advanceMessageChangesCursor, pendingMessageChangesFor } from "../src/modules/messages/changes";
 import { allocateSeq } from "../src/modules/messages/seq";
 import { ensureSession, getSessionRow } from "../src/modules/sessions/service";
@@ -35,20 +36,17 @@ const T0 = new Date("2026-12-16T08:00:00.000Z");
 const at = (sec: number) => new Date(T0.getTime() + sec * 1000);
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const seeded = await seedChannelWithAgent(db);
   const mia = uuid();
-  await db
-    .insert(users)
-    .values({
-      id: mia,
-      workspaceId: seeded.workspaceId,
-      handle: "mia",
-      displayName: "Mia",
-      authProvider: "local",
-      createdAt: T0,
-    })
-    .run();
+  await db.insert(users).values({
+    id: mia,
+    workspaceId: seeded.workspaceId,
+    handle: "mia",
+    displayName: "Mia",
+    authProvider: "local",
+    createdAt: T0,
+  });
   return { db, mia, ...seeded };
 }
 type Ctx = Awaited<ReturnType<typeof setup>>;
@@ -66,26 +64,23 @@ type Post = {
 async function post(c: Ctx, p: Post = {}): Promise<string> {
   return c.db.tx(async (tx) => {
     const id = uuid();
-    await tx
-      .insert(messages)
-      .values({
-        id,
-        channelId: c.channelId,
-        conversationId: c.conversationId,
-        seq: await allocateSeq(tx, c.channelId),
-        kind: "normal",
-        authorType: p.authorType ?? "user",
-        authorId: p.authorId ?? c.mia,
-        bodyMd: p.deletedAt === undefined ? (p.bodyMd ?? "글") : "",
-        mentions: { agents: [], users: [] },
-        attachments: [],
-        threadRootId: p.threadRootId ?? null,
-        createdAt: at(p.when ?? 0),
-        editedAt: p.editedAt === undefined ? null : at(p.editedAt),
-        deletedAt: p.deletedAt === undefined ? null : at(p.deletedAt),
-        deletedBy: p.deletedBy ?? (p.deletedAt === undefined ? null : (p.authorId ?? c.mia)),
-      })
-      .run();
+    await tx.insert(messages).values({
+      id,
+      channelId: c.channelId,
+      conversationId: c.conversationId,
+      seq: await allocateSeq(tx, c.channelId),
+      kind: "normal",
+      authorType: p.authorType ?? "user",
+      authorId: p.authorId ?? c.mia,
+      bodyMd: p.deletedAt === undefined ? (p.bodyMd ?? "글") : "",
+      mentions: { agents: [], users: [] },
+      attachments: [],
+      threadRootId: p.threadRootId ?? null,
+      createdAt: at(p.when ?? 0),
+      editedAt: p.editedAt === undefined ? null : at(p.editedAt),
+      deletedAt: p.deletedAt === undefined ? null : at(p.deletedAt),
+      deletedBy: p.deletedBy ?? (p.deletedAt === undefined ? null : (p.authorId ?? c.mia)),
+    });
     return id;
   });
 }
@@ -271,12 +266,15 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
   async function turn(t: Started, body: string): Promise<Turn> {
     const seen = new Set(t.owner.states.map((s) => s.id));
     await sendMessage(t.owner.socket, t.channel.id, body, { conversationId: t.conversationId });
-    const started = await t.owner.until(() => t.owner.states.find((s) => !seen.has(s.id)), `「${body}」 런`);
+    const started = await t.owner.until(
+      async () => t.owner.states.find((s) => !seen.has(s.id)),
+      `「${body}」 런`,
+    );
     const run = await t.owner.terminal(started.id);
     const answer =
       run.status === "done"
         ? await t.owner.until(
-            () => t.owner.created.find((m) => m.authorType === "agent" && m.runId === run.id),
+            async () => t.owner.created.find((m) => m.authorType === "agent" && m.runId === run.id),
             `「${body}」 답`,
           )
         : undefined;
@@ -296,9 +294,12 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
     live.app.fastify.inject({ method: "DELETE", url: `/api/v1/messages/${id}`, headers: live.auth.headers });
   const changes = (d: InboundDeliver | undefined) =>
     d?.context.messageChanges?.map((x) => [x.kind, x.author.handle, x.by?.handle, x.text]);
-  const ownerHandle = () =>
-    live.app.db.select({ handle: users.handle }).from(users).where(eq(users.id, live.app.ownerUserId)).get()
-      ?.handle;
+  const ownerHandle = async () =>
+    (
+      await one(
+        live.app.db.select({ handle: users.handle }).from(users).where(eq(users.id, live.app.ownerUserId)),
+      )
+    )?.handle;
 
   it("받은 글을 고치면 다음 런에 한 번 실리고 그다음 런에는 없다", async () => {
     const t = await start();
@@ -307,7 +308,7 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
     expect((await edit(plain.id, "고친 글")).statusCode).toBe(200);
 
     const second = await turn(t, "@dev 둘째");
-    expect(changes(second.delivery)).toEqual([["edited", ownerHandle(), undefined, "고친 글"]]);
+    expect(changes(second.delivery)).toEqual([["edited", await ownerHandle(), undefined, "고친 글"]]);
     const third = await turn(t, "@dev 셋째");
     expect(third.delivery?.context).not.toHaveProperty("messageChanges");
   });
@@ -319,7 +320,7 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
     expect((await remove(answer.id)).statusCode).toBe(200);
 
     const second = await turn(t, "@dev 둘째");
-    expect(changes(second.delivery)).toEqual([["deleted", "dev", ownerHandle(), undefined]]);
+    expect(changes(second.delivery)).toEqual([["deleted", "dev", await ownerHandle(), undefined]]);
     const recent = second.delivery?.context.recentMessages.map((m) => m.text) ?? [];
     expect(recent).toContain("(삭제된 메시지)");
     expect(recent).not.toContain("답 0");
@@ -339,25 +340,28 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
     const t = await start({ pluginHello: OLD_PLUGIN_HELLO });
     const plain = await say(t, "원래 글");
     await turn(t, "@dev 시작");
-    const cursor = () =>
-      live.app.db
-        .select({ seen: agentSessions.editsSeenAt })
-        .from(agentSessions)
-        .where(eq(agentSessions.conversationId, t.conversationId))
-        .get()?.seen;
-    const filled = cursor();
+    const cursor = async () =>
+      (
+        await one(
+          live.app.db
+            .select({ seen: agentSessions.editsSeenAt })
+            .from(agentSessions)
+            .where(eq(agentSessions.conversationId, t.conversationId)),
+        )
+      )?.seen;
+    const filled = await cursor();
     expect(filled).toBeInstanceOf(Date);
     expect((await edit(plain.id, "옛 플러그인 동안 고침")).statusCode).toBe(200);
 
     const old = await turn(t, "@dev 옛 플러그인");
     expect(old.delivery?.context).not.toHaveProperty("messageChanges");
-    expect(cursor()).toEqual(filled);
+    expect(await cursor()).toEqual(filled);
 
     await live.plugin.reconnect({ hello: FAKE_PLUGIN_HELLO });
     await waitForAdapterConnected(live.app);
     const upgraded = await turn(t, "@dev 새 플러그인");
     expect(changes(upgraded.delivery)).toEqual([
-      ["edited", ownerHandle(), undefined, "옛 플러그인 동안 고침"],
+      ["edited", await ownerHandle(), undefined, "옛 플러그인 동안 고침"],
     ]);
   });
   /**
@@ -383,7 +387,7 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
     const second = await turn(t, "@dev 둘째");
     expect(second.delivery?.context).not.toHaveProperty("messageChanges");
     const third = await turn(t, "@dev 셋째");
-    expect(changes(third.delivery)).toEqual([["edited", ownerHandle(), undefined, "ack 전 고침"]]);
+    expect(changes(third.delivery)).toEqual([["edited", await ownerHandle(), undefined, "ack 전 고침"]]);
   });
 
   it("옛 플러그인 런이 빈 커서를 채울 때도 만든 시각 — ack 전의 고침은 능력을 알린 뒤 첫 런에 실린다", async () => {
@@ -396,7 +400,7 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
     await live.plugin.reconnect({ hello: FAKE_PLUGIN_HELLO });
     await waitForAdapterConnected(live.app);
     const upgraded = await turn(t, "@dev 새 플러그인");
-    expect(changes(upgraded.delivery)).toEqual([["edited", ownerHandle(), undefined, "ack 전 고침"]]);
+    expect(changes(upgraded.delivery)).toEqual([["edited", await ownerHandle(), undefined, "ack 전 고침"]]);
   });
 
   it("전달 커서 뒤에 쓰고 런 전에 고친 글 — 다음 런은 새 본문을 최근 대화로 받고, 그다음 런에 「고침」으로 다시 오지 않는다", async () => {
@@ -430,11 +434,10 @@ describe("통합 — 고쳐지거나 지워진 글", () => {
     const plain = await say(t, "원래 글");
     await turn(t, "@dev 시작");
     expect((await edit(plain.id, "고친 글")).statusCode).toBe(200);
-    live.app.db
+    await live.app.db
       .update(agentSessions)
       .set({ deliveredUpTo: null })
-      .where(eq(agentSessions.conversationId, t.conversationId))
-      .run();
+      .where(eq(agentSessions.conversationId, t.conversationId));
 
     const reset = await turn(t, "@dev 리셋 뒤");
     expect(reset.delivery?.context).not.toHaveProperty("messageChanges");

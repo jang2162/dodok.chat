@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client";
-import { agents } from "../src/db/schema.sqlite";
+import { agents } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { runnerAgentDefinition } from "../src/modules/runners/definition";
 import { issueRunnerToken } from "../src/modules/runners/tokens";
@@ -11,9 +11,9 @@ import { createRunnerAgentForTest, seedWorkspace } from "./helpers/seed";
 let db: Db;
 let ws: string;
 
-beforeEach(() => {
-  db = newTestDb();
-  ws = seedWorkspace(db).workspaceId;
+beforeEach(async () => {
+  db = await newTestDb();
+  ws = (await seedWorkspace(db)).workspaceId;
 });
 
 describe("에이전트↔러너 토큰 묶임 저장소", () => {
@@ -29,7 +29,7 @@ describe("에이전트↔러너 토큰 묶임 저장소", () => {
       name: "Dev",
     });
     expect(dev.runner).toBeUndefined();
-    expect((await db.select({ t: agents.runnerTokenId }).from(agents).all()).map((r) => r.t).sort()).toEqual(
+    expect((await db.select({ t: agents.runnerTokenId }).from(agents)).map((r) => r.t).sort()).toEqual(
       [a, null].sort(),
     );
   });
@@ -48,7 +48,7 @@ describe("에이전트↔러너 토큰 묶임 저장소", () => {
       relPath: "proj-a",
     });
     // 옛 「이 러너로 묶기」가 하던 것 — 에이전트 토큰만 바꾼다. b 로 가면 b 머신의 같은 이름 루트에서 돌았다
-    await db.update(agents).set({ runnerTokenId: b }).where(eq(agents.id, agent.id)).run();
+    await db.update(agents).set({ runnerTokenId: b }).where(eq(agents.id, agent.id));
     expect(await runnerAgentDefinition(db, ws, agent.providerAgentId, b)).toBeNull();
     expect(await runnerAgentDefinition(db, ws, agent.providerAgentId, a)).toBeNull();
   });

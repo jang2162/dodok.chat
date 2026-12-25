@@ -140,7 +140,7 @@ describe("통합 — 네이티브 푸시: FCM", () => {
   async function devTurn(log: WireLog, setup: RelayChannel, n: number): Promise<Message> {
     await sendMessage(log.socket, setup.channel.id, "@dev 봐줘");
     return log.until(
-      () => log.created.filter((m) => m.authorType === "agent" && m.authorId === setup.dev.id)[n],
+      async () => log.created.filter((m) => m.authorType === "agent" && m.authorId === setup.dev.id)[n],
       `dev 답 ${n}`,
     );
   }
@@ -210,7 +210,10 @@ describe("통합 — 네이티브 푸시: FCM", () => {
     await untilTrue(async () => sends.length >= 2, "두 번째 발송");
     const l = live as LiveApp;
     await untilTrue(
-      async () => (await l.app.ops.list({})).events.some((e) => e.kind === "push_credentials_invalid"),
+      async () =>
+        (await l.app.db.section(async () => l.app.ops.list({}))).events.some(
+          (e) => e.kind === "push_credentials_invalid",
+        ),
       "운영 사건",
     );
     const events = OpsEventsPage.parse((await rest<unknown>(l, "GET", "/ops/events")).body).events.filter(

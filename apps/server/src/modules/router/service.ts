@@ -7,9 +7,9 @@ import {
   type Run,
   type SystemKind,
 } from "@dodok/shared";
-import { inArray } from "drizzle-orm";
+import { inArray, asc } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { agents } from "../../db/schema.sqlite";
+import { agents } from "../../db/schema";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
@@ -88,7 +88,9 @@ export function createRouter(deps: RouterDeps): Router {
 
   async function channelAgents(agentIds: string[]): Promise<Agent[]> {
     if (agentIds.length === 0) return [];
-    return (await db.select().from(agents).where(inArray(agents.id, agentIds)).all()).map(rowToAgent);
+    return (await db.select().from(agents).where(inArray(agents.id, agentIds)).orderBy(asc(agents.id))).map(
+      rowToAgent,
+    );
   }
 
   /**

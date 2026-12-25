@@ -2,6 +2,8 @@
  * 제어 서비스(제어 MCP 스펙 「실행 흐름」 장) — 도구마다 REST 와 같은 결과·버스 이벤트, 역할은 그때 읽은 시킨 사람의 것, 보관한 채널의
  * 미리 거절, 시킨 사람 없는 런은 읽기만, 쓰기 뒤 운영 사건·시스템 메시지, 레이트 둘. 확인 카드의 흐름은 control.confirm.test.ts
  */
+import { rawSql } from "./helpers/db";
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   CONTROL_TOOLS,
@@ -13,7 +15,7 @@ import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { agents, approvals, conversations, messages, opsEvents } from "../src/db/schema.sqlite";
+import { agents, approvals, conversations, messages, opsEvents } from "../src/db/schema";
 import { getAgent } from "../src/modules/agents/service";
 import { addMember, getChannel } from "../src/modules/channels/service";
 import { userHandle } from "../src/modules/control/confirm";
@@ -62,7 +64,7 @@ describe("제어 서비스", () => {
 
   const call = (principal: Parameters<App["control"]["call"]>[0], tool: string, args: unknown = {}) =>
     app.control.call(principal, tool, args);
-  const controlRows = () => app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control")).all();
+  const controlRows = async () => app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control"));
 
   it("처리기가 CONTROL_TOOLS 전부에 하나씩 있다", () => {
     expect(Object.keys(HANDLERS).sort()).toEqual(CONTROL_TOOLS.map((t) => t.name).sort());
@@ -202,9 +204,11 @@ describe("제어 서비스", () => {
       const recent = await seedConversation(app.db, channel.id, { title: "새 기획", createdAt: at(2_000) });
       const closed = await seedConversation(app.db, channel.id, { title: "닫은 회의", createdAt: at(3_000) });
       await seedConversation(app.db, other.id, { title: "다른 채널", createdAt: at(4_000) });
-      app.db.$client
-        .prepare("UPDATE conversations SET closed_at = ?, closed_by = ? WHERE id = ?")
-        .run(Date.now(), owner, closed);
+      await rawSql(app.db, "UPDATE conversations SET closed_at = $1, closed_by = $2 WHERE id = $3", [
+        new Date(),
+        owner,
+        closed,
+      ]);
       const ids = async (args: object) =>
         (
           expectOk(await call(pat(owner), "list_conversations", { channelId: channel.id, ...args })) as {
@@ -231,9 +235,11 @@ describe("제어 서비스", () => {
     it("목록에서 지운 채널은 제어 도구에도 없는 채널 — list_conversations·get_channel·list_channels 모두(비활성 항목 숨김 스펙 4.3)", async () => {
       const channel = await newChannel(app);
       expectOk(await call(pat(owner), "list_conversations", { channelId: channel.id }));
-      app.db.$client
-        .prepare("UPDATE channels SET archived_at = ?, hidden_at = ? WHERE id = ?")
-        .run(Date.now(), Date.now(), channel.id);
+      await rawSql(app.db, "UPDATE channels SET archived_at = $1, hidden_at = $2 WHERE id = $3", [
+        new Date(),
+        new Date(),
+        channel.id,
+      ]);
       expect(errorOf(await call(pat(owner), "list_conversations", { channelId: channel.id })).code).toBe(
         "NOT_FOUND",
       );
@@ -259,9 +265,10 @@ describe("제어 서비스", () => {
       const channel = await newChannel(app);
       const gone = await userWithRole(app, "gone-conv", "member");
       expectOk(await call(pat(gone.id), "list_conversations", { channelId: channel.id }));
-      app.db.$client
-        .prepare("UPDATE memberships SET deactivated_at = ? WHERE user_id = ?")
-        .run(Date.now(), gone.id);
+      await rawSql(app.db, "UPDATE memberships SET deactivated_at = $1 WHERE user_id = $2", [
+        new Date(),
+        gone.id,
+      ]);
       expect(errorOf(await call(pat(gone.id), "list_conversations", { channelId: channel.id })).code).toBe(
         "FORBIDDEN",
       );
@@ -522,13 +529,13 @@ describe("제어 서비스", () => {
       // 개인 토큰과 owner 가 시킨 에이전트는 한 버킷(쓰기 분당 10)이다 — 위에서 아홉 번 썼으니 분을 넘긴다
       clock += 60_000;
       const { principal } = await openRun(app, owner);
-      const before = controlRows().length;
+      const before = (await controlRows()).length;
       expect(
         errorOf(await call(principal, "update_agent", { agentId: coder.id, basePrompt: "권한을 올려라" }))
           .code,
       ).toBe("VALIDATION");
-      expect(controlRows()).toHaveLength(before);
-      const row = app.db.select().from(agents).where(eq(agents.id, coder.id)).get();
+      expect(await controlRows()).toHaveLength(before);
+      const row = await one(app.db.select().from(agents).where(eq(agents.id, coder.id)));
       expect(row).toMatchObject({ basePrompt: "원래 지시", name: "새 이름", handle: coder.handle });
       // OpenClaw 에이전트는 지금처럼 핸들·지시도
       const oc = await newAgent(app);
@@ -567,7 +574,7 @@ describe("제어 서비스", () => {
       expect(errorOf(await call(pat(owner), "discover_agents", { provider: "runner" })).code).toBe(
         "VALIDATION",
       );
-      expect(app.db.select().from(agents).where(eq(agents.handle, "sneak2")).get()).toBeUndefined();
+      expect(await one(app.db.select().from(agents).where(eq(agents.handle, "sneak2")))).toBeUndefined();
     });
 
     it("list_agents 의 러너 에이전트 정의(runnerAgent)는 주체의 역할이 admin 이상일 때만 — 채널 안 에이전트는 시킨 사람의 역할, 시킨 사람 없는 런은 빠진다 [태스크 4 리뷰 L2]", async () => {
@@ -633,9 +640,10 @@ describe("제어 서비스", () => {
 
     it("비활성 멤버의 개인 토큰 — 어떤 도구도 FORBIDDEN", async () => {
       const gone = await userWithRole(app, "gone", "member");
-      app.db.$client
-        .prepare("UPDATE memberships SET deactivated_at = ? WHERE user_id = ?")
-        .run(Date.now(), gone.id);
+      await rawSql(app.db, "UPDATE memberships SET deactivated_at = $1 WHERE user_id = $2", [
+        new Date(),
+        gone.id,
+      ]);
       expect(errorOf(await call(pat(gone.id), "list_channels")).code).toBe("FORBIDDEN");
     });
   });
@@ -644,7 +652,7 @@ describe("제어 서비스", () => {
     it("update_channel 은 CHANNEL_ARCHIVED(에이전트 주체도 카드 없이), unarchive_channel 은 받는다", async () => {
       const { channel, principal } = await openRun(app, owner);
       expectOk(await call(pat(owner), "archive_channel", { channelId: channel.id }));
-      const before = controlRows().length;
+      const before = (await controlRows()).length;
       expect(
         errorOf(await call(principal, "update_channel", { channelId: channel.id, name: "x" })).code,
       ).toBe("CHANNEL_ARCHIVED");
@@ -654,7 +662,7 @@ describe("제어 서비스", () => {
       expect(errorOf(await call(pat(owner), "archive_channel", { channelId: channel.id })).code).toBe(
         "CHANNEL_ARCHIVED",
       );
-      expect(controlRows()).toHaveLength(before);
+      expect(await controlRows()).toHaveLength(before);
       expectOk(await call(pat(owner), "unarchive_channel", { channelId: channel.id }));
       expect((await getChannel(app.db, channel.id))?.archivedAt).toBeNull();
     });
@@ -672,7 +680,7 @@ describe("제어 서비스", () => {
       const target = await newAgent(app);
       expectOk(await call(pat(owner), "archive_agent", { agentId: target.id }));
       const { principal } = await openRun(app, owner);
-      const before = controlRows().length;
+      const before = (await controlRows()).length;
       expect(errorOf(await call(pat(owner), "update_agent", { agentId: target.id, name: "되살림" }))).toEqual(
         {
           code: "AGENT_ARCHIVED",
@@ -682,8 +690,10 @@ describe("제어 서비스", () => {
       expect(
         errorOf(await call(principal, "update_agent", { agentId: target.id, name: "되살림" })).code,
       ).toBe("AGENT_ARCHIVED");
-      expect(controlRows()).toHaveLength(before);
-      expect(app.db.select().from(agents).where(eq(agents.id, target.id)).get()?.name).toBe(target.name);
+      expect(await controlRows()).toHaveLength(before);
+      expect((await one(app.db.select().from(agents).where(eq(agents.id, target.id))))?.name).toBe(
+        target.name,
+      );
     });
   });
 
@@ -695,7 +705,7 @@ describe("제어 서비스", () => {
         message: "사람이 시킨 런에서만 바꿀 수 있습니다",
       });
       expectOk(await call(principal, "get_channel", { channelId: channel.id }));
-      expect(controlRows().filter((r) => r.runId === principal.runId)).toHaveLength(0);
+      expect((await controlRows()).filter((r) => r.runId === principal.runId)).toHaveLength(0);
     });
 
     it("Review Focus 1 — mia(member)가 시킨 런의 set_channel_prompt 는 카드 없이 FORBIDDEN, 시킨 사람을 밝힌다", async () => {
@@ -705,7 +715,7 @@ describe("제어 서비스", () => {
         code: "FORBIDDEN",
         message: "이 일은 admin 이상만 할 수 있습니다(시킨 사람: @mia, member)",
       });
-      expect(controlRows().filter((r) => r.runId === principal.runId)).toHaveLength(0);
+      expect((await controlRows()).filter((r) => r.runId === principal.runId)).toHaveLength(0);
       expect((await getChannel(app.db, channel.id))?.prompt).toBeUndefined();
     });
   });
@@ -717,22 +727,26 @@ describe("제어 서비스", () => {
       await channelConversation(app.db, channel.id);
       const secret = "아주-비밀스러운-프롬프트-원문";
       expectOk(await call(pat(owner), "set_channel_prompt", { channelId: channel.id, prompt: secret }));
-      const notice = app.db
-        .select()
-        .from(messages)
-        .where(and(eq(messages.channelId, channel.id), eq(messages.kind, "system")))
-        .all()
-        .at(-1);
+      const notice = (
+        await app.db
+          .select()
+          .from(messages)
+          .where(and(eq(messages.channelId, channel.id), eq(messages.kind, "system")))
+      ).at(-1);
       expect(notice?.bodyMd).toBe(
         `@${ownerHandle} ${josa(ownerHandle, "이", "가")} MCP 로 채널 프롬프트를 바꿨습니다`,
       );
-      const event = app.db
-        .select()
-        .from(opsEvents)
-        .where(
-          and(eq(opsEvents.kind, "control_change"), eq(opsEvents.key, `control:set_channel_prompt:${owner}`)),
-        )
-        .get();
+      const event = await one(
+        app.db
+          .select()
+          .from(opsEvents)
+          .where(
+            and(
+              eq(opsEvents.kind, "control_change"),
+              eq(opsEvents.key, `control:set_channel_prompt:${owner}`),
+            ),
+          ),
+      );
       expect(event?.detail).toEqual({
         userId: owner,
         via: "pat",
@@ -745,30 +759,35 @@ describe("제어 서비스", () => {
     });
 
     it("개인 토큰(바깥 /mcp — 런 없음): 그 채널의 최근 열린 세션에 남고, 열린 세션이 없으면 메시지 없이 운영 사건만", async () => {
-      const notices = (conversationId: string) =>
+      const notices = async (conversationId: string) =>
         app.db
           .select()
           .from(messages)
-          .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")))
-          .all();
+          .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")));
       const channel = await newChannel(app);
       const older = await seedConversation(app.db, channel.id, { createdAt: new Date(Date.now() - 60_000) });
       const recent = await seedConversation(app.db, channel.id);
       expectOk(await call(pat(owner), "update_channel", { channelId: channel.id, name: "mcp-새" }));
-      expect(notices(recent)).toHaveLength(1);
-      expect(notices(older)).toHaveLength(0);
+      expect(await notices(recent)).toHaveLength(1);
+      expect(await notices(older)).toHaveLength(0);
 
       const empty = await newChannel(app);
       expectOk(await call(pat(owner), "update_channel", { channelId: empty.id, name: "mcp-빈" }));
-      expect(app.db.select().from(messages).where(eq(messages.channelId, empty.id)).all()).toEqual([]);
+      expect(await app.db.select().from(messages).where(eq(messages.channelId, empty.id))).toEqual([]);
       expect(
-        app.db
-          .select()
-          .from(opsEvents)
-          .where(
-            and(eq(opsEvents.kind, "control_change"), eq(opsEvents.key, `control:update_channel:${owner}`)),
+        (
+          await one(
+            app.db
+              .select()
+              .from(opsEvents)
+              .where(
+                and(
+                  eq(opsEvents.kind, "control_change"),
+                  eq(opsEvents.key, `control:update_channel:${owner}`),
+                ),
+              ),
           )
-          .get()?.detail,
+        )?.detail,
       ).toMatchObject({ channelId: empty.id });
     });
 
@@ -777,11 +796,14 @@ describe("제어 서비스", () => {
       expectOk(
         await call(pat(owner), "update_agent", { agentId: target.id, basePrompt: "비밀-기본-프롬프트" }),
       );
-      const event = app.db
-        .select()
-        .from(opsEvents)
-        .where(and(eq(opsEvents.kind, "control_change"), eq(opsEvents.key, `control:update_agent:${owner}`)))
-        .get();
+      const event = await one(
+        app.db
+          .select()
+          .from(opsEvents)
+          .where(
+            and(eq(opsEvents.kind, "control_change"), eq(opsEvents.key, `control:update_agent:${owner}`)),
+          ),
+      );
       expect(event?.detail).toEqual({
         userId: owner,
         via: "pat",
@@ -794,9 +816,9 @@ describe("제어 서비스", () => {
     });
 
     it("읽기는 사건을 남기지 않는다", async () => {
-      const before = app.db.select().from(opsEvents).where(eq(opsEvents.kind, "control_change")).all();
+      const before = await app.db.select().from(opsEvents).where(eq(opsEvents.kind, "control_change"));
       expectOk(await call(pat(owner), "list_agents"));
-      expect(app.db.select().from(opsEvents).where(eq(opsEvents.kind, "control_change")).all()).toEqual(
+      expect(await app.db.select().from(opsEvents).where(eq(opsEvents.kind, "control_change"))).toEqual(
         before,
       );
     });
@@ -876,7 +898,7 @@ describe("서브세션 도구", () => {
 
   const call = (principal: Principal, tool: string, args: unknown = {}) =>
     app.control.call(principal, tool, args);
-  const controlRows = () => app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control")).all();
+  const controlRows = async () => app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control"));
 
   /** 위임자 런 하나와 같은 채널의 다른 에이전트 하나 */
   async function delegator(requestedBy: string | null = owner) {
@@ -888,7 +910,7 @@ describe("서브세션 도구", () => {
 
   it("open_subsessions from an agent run opens without a confirmation card", async () => {
     const { run, principal, target } = await delegator();
-    const before = controlRows().length;
+    const before = (await controlRows()).length;
     const data = expectOk(
       await call(principal, "open_subsessions", {
         targets: [{ handle: target.handle, brief: "검토해 줘", title: "검토" }],
@@ -898,17 +920,18 @@ describe("서브세션 도구", () => {
       subsessions: Array<{ handle: string; conversationId: string; title: string }>;
       blocked: Array<{ handle: string; reason: string }>;
     };
-    expect(controlRows()).toHaveLength(before);
+    expect(await controlRows()).toHaveLength(before);
     expect(data.subsessions).toEqual([
       { handle: target.handle, conversationId: expect.any(String), title: "검토" },
     ]);
     expect(data.blocked).toEqual([]);
     expect(Object.keys(data).sort()).toEqual(["anchorMessageId", "blocked", "subsessions"]);
-    const child = app.db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.id, data.subsessions[0]?.conversationId ?? ""))
-      .get();
+    const child = await one(
+      app.db
+        .select()
+        .from(conversations)
+        .where(eq(conversations.id, data.subsessions[0]?.conversationId ?? "")),
+    );
     expect(child).toMatchObject({
       parentConversationId: run.conversationId,
       originMessageId: data.anchorMessageId,
@@ -958,14 +981,14 @@ describe("서브세션 도구", () => {
     ) as { subsessions: Array<{ conversationId: string }> };
     const sub = opened.subsessions[0]?.conversationId as string;
     const inside = await openRun(app, owner, { channel, agent: target, conversationId: sub });
-    const before = controlRows().length;
+    const before = (await controlRows()).length;
     expect(expectOk(await call(inside.principal, "close_subsession", { result: "다 봤어요" }))).toEqual({
       closing: true,
       conversationId: sub,
       openDescendants: 0,
     });
-    expect(controlRows()).toHaveLength(before);
-    const row = app.db.select().from(conversations).where(eq(conversations.id, sub)).get();
+    expect(await controlRows()).toHaveLength(before);
+    const row = await one(app.db.select().from(conversations).where(eq(conversations.id, sub)));
     expect(row).toMatchObject({ closePendingRunId: inside.run.id, resultText: "다 봤어요" });
   });
 });
@@ -1080,18 +1103,21 @@ describe("러너 제어 도구", () => {
   let seq = 0;
   const pendingCard = async (runId: string) => {
     let id: string | undefined;
-    await vi.waitFor(() => {
-      id = app.db
-        .select({ id: approvals.id, status: approvals.status })
-        .from(approvals)
-        .where(
-          and(
-            eq(approvals.runId, runId),
-            eq(approvals.kind, "dodok_control"),
-            eq(approvals.status, "pending"),
-          ),
+    await vi.waitFor(async () => {
+      id = (
+        await one(
+          app.db
+            .select({ id: approvals.id, status: approvals.status })
+            .from(approvals)
+            .where(
+              and(
+                eq(approvals.runId, runId),
+                eq(approvals.kind, "dodok_control"),
+                eq(approvals.status, "pending"),
+              ),
+            ),
         )
-        .get()?.id;
+      )?.id;
       expect(id).toBeDefined();
     });
     return id!;
@@ -1104,12 +1130,11 @@ describe("러너 제어 도구", () => {
       decision: "allow-once",
     } as never);
   };
-  const cards = (runId: string) =>
+  const cards = async (runId: string) =>
     app.db
       .select()
       .from(approvals)
-      .where(and(eq(approvals.runId, runId), eq(approvals.kind, "dodok_control")))
-      .all();
+      .where(and(eq(approvals.runId, runId), eq(approvals.kind, "dodok_control")));
   /** 쓰기 — 카드를 허용하고 결과를 받는다 */
   const write = async (p: Principal, runId: string, tool: string, args: object) => {
     const result = app.control.call(p, tool, args);
@@ -1202,7 +1227,7 @@ describe("러너 제어 도구", () => {
         }),
       ),
     ).toMatchObject({ code: "FORBIDDEN" });
-    expect(cards(on.run.id)).toEqual([]);
+    expect(await cards(on.run.id)).toEqual([]);
     // 그 러너의 에이전트 목록에는 다른 러너의 봇이 없다
     const agentsListed = expectOk(await app.control.call(on.principal, "list_runner_agents", {})) as {
       agents: Array<{ id: string }>;
@@ -1218,8 +1243,11 @@ describe("러너 제어 도구", () => {
       await write(on.principal, on.run.id, "create_runner_project", { rootId: "src", relPath: "via-bot" }),
     ) as { project: { id: string; runnerId: string; relPath: string } };
     expect(added.project).toMatchObject({ runnerId: a.id, relPath: "via-bot" });
-    expect(cards(on.run.id).at(-1)).toMatchObject({ status: "allowed", toolName: "create_runner_project" });
-    expect(cards(on.run.id).at(-1)?.title).toContain("러너 프로젝트(src/via-bot)를 더하려 합니다");
+    expect((await cards(on.run.id)).at(-1)).toMatchObject({
+      status: "allowed",
+      toolName: "create_runner_project",
+    });
+    expect((await cards(on.run.id)).at(-1)?.title).toContain("러너 프로젝트(src/via-bot)를 더하려 합니다");
     const renamed = expectOk(
       await write(on.principal, on.run.id, "update_runner_project", {
         projectId: added.project.id,
@@ -1258,7 +1286,7 @@ describe("러너 제어 도구", () => {
       label: "바뀌면 안 됨",
     });
     await pendingCard(on.run.id);
-    app.db.update(agents).set({ runnerBot: DEF }).where(eq(agents.id, on.agent.id)).run();
+    await app.db.update(agents).set({ runnerBot: DEF }).where(eq(agents.id, on.agent.id));
     await allow(on.run.id);
     expect(errorOf(await pending)).toMatchObject({ code: "FORBIDDEN" });
     const listed = (await inject("GET", `/runners/${a.id}/projects`)).json() as {
@@ -1280,7 +1308,7 @@ describe("러너 제어 도구", () => {
     expect(errorOf(await app.control.call(auto.principal, "request_runner_update", {}))).toMatchObject({
       code: "FORBIDDEN",
     });
-    expect(cards(auto.run.id)).toEqual([]);
+    expect(await cards(auto.run.id)).toEqual([]);
   });
 
   it("list_runner_agents 에 MCP 헤더 값 원문이 없다 [Review Focus 2]", async () => {
@@ -1326,8 +1354,10 @@ describe("러너 제어 도구", () => {
 
     // 오케스트레이터 순서 그대로 — onRunEnded 뒤 같은 틱에 종료 쓰기
     const end = async (runId: string) => {
-      await app.control.onRunEnded(runId);
-      await updateRun(app.db, runId, { status: "done", endedAt: new Date() });
+      await app.db.section(async () => {
+        await app.control.onRunEnded(runId);
+        await updateRun(app.db, runId, { status: "done", endedAt: new Date() });
+      });
     };
     await end(on.run.id);
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -1344,8 +1374,10 @@ describe("러너 제어 도구", () => {
     expectOk(await write(on.principal, on.run.id, "request_runner_update", {}));
     expect((await inject("DELETE", `/runners/${a.id}/update-queue`)).statusCode).toBe(204);
     expect((await inject("DELETE", `/runners/${a.id}/update-queue`)).statusCode).toBe(404);
-    await app.control.onRunEnded(on.run.id);
-    await updateRun(app.db, on.run.id, { status: "done", endedAt: new Date() });
+    await app.db.section(async () => {
+      await app.control.onRunEnded(on.run.id);
+      await updateRun(app.db, on.run.id, { status: "done", endedAt: new Date() });
+    });
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(a.fake.updateRequests).toEqual([]);
   });
@@ -1359,7 +1391,7 @@ describe("러너 제어 도구", () => {
     expect(errorOf(await app.control.call(onOld.principal, "request_runner_update", {}))).toMatchObject({
       code: "CONFLICT",
     });
-    expect(cards(onOld.run.id)).toEqual([]);
+    expect(await cards(onOld.run.id)).toEqual([]);
     const fresh = await runnerWith("ctl-fresh");
     const onFresh = await botRun(fresh.id);
     latest = "0.0.0-fake";

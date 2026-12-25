@@ -1,10 +1,11 @@
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import type { Message } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { attachments, channels, conversations, messages, runs } from "../src/db/schema.sqlite";
+import { attachments, channels, conversations, messages, runs } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createAgentMessage, createSystemMessage, createUserMessage } from "../src/modules/messages/service";
@@ -58,7 +59,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     });
   const patch = (id: string, bodyMd: unknown, headers = mia.headers) =>
     app.fastify.inject({ method: "PATCH", url: `/api/v1/messages/${id}`, headers, payload: { bodyMd } });
-  const row = (id: string) => app.db.select().from(messages).where(eq(messages.id, id)).get();
+  const row = async (id: string) => one(app.db.select().from(messages).where(eq(messages.id, id)));
   const newAgent = async () =>
     createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
@@ -77,8 +78,8 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     const body = res.json() as { message: Message };
     expect(body.message).toMatchObject({ id: m.id, bodyMd: "고친 글" });
     expect(body.message.editedAt).toEqual(expect.any(String));
-    expect(row(m.id)?.bodyMd).toBe("고친 글");
-    expect(row(m.id)?.editedAt).toBeInstanceOf(Date);
+    expect((await row(m.id))?.bodyMd).toBe("고친 글");
+    expect((await row(m.id))?.editedAt).toBeInstanceOf(Date);
     expect(updated.filter((u) => u.id === m.id)).toHaveLength(1);
     expect(updated[0]).toMatchObject({ id: m.id, bodyMd: "고친 글" });
   });
@@ -92,8 +93,8 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
       expect(res.statusCode, res.body).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
     }
-    expect(row(m.id)?.bodyMd).toBe("mia 의 글");
-    expect(row(m.id)?.editedAt).toBeNull();
+    expect((await row(m.id))?.bodyMd).toBe("mia 의 글");
+    expect((await row(m.id))?.editedAt).toBeNull();
   });
 
   it("에이전트 글·시스템 글·카드는 VALIDATION", async () => {
@@ -126,32 +127,30 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     }
     // 사람이 쓴 글에 카드가 붙는 길은 없다 — 행에 components 를 직접 넣어 카드 판정이 작성자 판정보다 먼저인 것을 본다
     const mine = await post(conversationId, mia.id, "내 글");
-    app.db
+    await app.db
       .update(messages)
       .set({ components: card.components ?? null, componentState: card.componentState ?? null })
-      .where(eq(messages.id, mine.id))
-      .run();
+      .where(eq(messages.id, mine.id));
     const res = await patch(mine.id, "고침");
     expect(res.statusCode, res.body).toBe(400);
-    expect(row(mine.id)?.bodyMd).toBe("내 글");
+    expect((await row(mine.id))?.bodyMd).toBe("내 글");
   });
 
   it("보관한 채널은 CHANNEL_ARCHIVED, 닫힌 세션은 CONVERSATION_CLOSED", async () => {
     const a = await newChannel();
     const inArchived = await post(a.conversationId, mia.id, "보관 전");
-    app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, a.channel.id)).run();
+    await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, a.channel.id));
     const archived = await patch(inArchived.id, "보관 뒤 고침");
     expect(archived.statusCode, archived.body).toBe(409);
     expect(archived.json()).toMatchObject({ code: "CHANNEL_ARCHIVED" });
-    expect(row(inArchived.id)?.bodyMd).toBe("보관 전");
+    expect((await row(inArchived.id))?.bodyMd).toBe("보관 전");
 
     const b = await newChannel();
     const inClosed = await post(b.conversationId, mia.id, "닫기 전");
-    app.db
+    await app.db
       .update(conversations)
       .set({ closedAt: new Date() })
-      .where(eq(conversations.id, b.conversationId))
-      .run();
+      .where(eq(conversations.id, b.conversationId));
     const closed = await patch(inClosed.id, "닫은 뒤 고침");
     expect(closed.statusCode, closed.body).toBe(409);
     expect(closed.json()).toMatchObject({ code: "CONVERSATION_CLOSED" });
@@ -166,10 +165,10 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     created.length = 0;
     const res = await patch(m.id, `@${agent.handle} 이것 좀`);
     expect(res.statusCode, res.body).toBe(200);
-    expect(row(m.id)?.mentions.agents).toEqual([agent.id]);
-    expect(row(m.id)?.bodyMd).toContain(`<@a:${agent.id}>`);
+    expect((await row(m.id))?.mentions.agents).toEqual([agent.id]);
+    expect((await row(m.id))?.bodyMd).toContain(`<@a:${agent.id}>`);
     await new Promise((r) => setTimeout(r, 50));
-    expect(app.db.select().from(runs).where(eq(runs.channelId, channel.id)).all()).toEqual([]);
+    expect(await app.db.select().from(runs).where(eq(runs.channelId, channel.id))).toEqual([]);
     expect(created).toEqual([]);
   });
 
@@ -198,32 +197,29 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     const res = await patch(plain.id, "   \n ");
     expect(res.statusCode, res.body).toBe(400);
     expect(res.json()).toMatchObject({ code: "VALIDATION" });
-    expect(row(plain.id)?.bodyMd).toBe("글만");
+    expect((await row(plain.id))?.bodyMd).toBe("글만");
 
     const attachmentId = uuid();
-    app.db
-      .insert(attachments)
-      .values({
-        id: attachmentId,
-        channelId: channel.id,
-        uploaderType: "user",
-        uploaderId: mia.id,
-        kind: "image",
-        name: "a.png",
-        mime: "image/png",
-        size: 10,
-        width: 4,
-        height: 3,
-        sha256: "0".repeat(64),
-        messageId: null,
-        createdAt: new Date(),
-      })
-      .run();
+    await app.db.insert(attachments).values({
+      id: attachmentId,
+      channelId: channel.id,
+      uploaderType: "user",
+      uploaderId: mia.id,
+      kind: "image",
+      name: "a.png",
+      mime: "image/png",
+      size: 10,
+      width: 4,
+      height: 3,
+      sha256: "0".repeat(64),
+      messageId: null,
+      createdAt: new Date(),
+    });
     const withFile = await post(conversationId, mia.id, "사진", [attachmentId]);
     const ok = await patch(withFile.id, "  ");
     expect(ok.statusCode, ok.body).toBe(200);
-    expect(row(withFile.id)?.bodyMd).toBe("  ");
-    expect(row(withFile.id)?.attachments).toHaveLength(1);
+    expect((await row(withFile.id))?.bodyMd).toBe("  ");
+    expect((await row(withFile.id))?.attachments).toHaveLength(1);
   });
 
   it("못 읽는 대화의 글·없는 글은 NOT_FOUND, 본문이 너무 길면 VALIDATION", async () => {

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { Writable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { approvals, memberships, opsEvents } from "../src/db/schema.sqlite";
+import { approvals, memberships, opsEvents } from "../src/db/schema";
 import { createLogger } from "../src/logger";
 import { getChannel } from "../src/modules/channels/service";
 import { issueBridgeToken } from "../src/modules/setup/tokens";
@@ -134,10 +134,7 @@ describe("/mcp", () => {
     expect((await bridgeGet("/api/v1/setup/plugin.tgz")).statusCode).toBe(404);
     expect((await bridgeGet(`/bridge/attachments/${randomUUID()}`)).statusCode).toBe(404);
     // 사건은 그대로 bridge_auth_blocked, 막히게 한 쪽 detail.path "mcp"
-    const paths = app.db
-      .select()
-      .from(opsEvents)
-      .all()
+    const paths = (await app.db.select().from(opsEvents))
       .filter((r) => r.kind === "bridge_auth_blocked")
       .map((r) => (r.detail as { path?: unknown } | null)?.path);
     expect(paths).toContain("mcp");
@@ -194,11 +191,10 @@ describe("/mcp", () => {
   it("membership 이 비활성이면 폐기되지 않은 토큰도 401 — 역할은 요청마다 읽는다", async () => {
     const kim = await userWithRole(app, `mcp-kim${++n}`, "member");
     const token = await tokenFor(kim.id);
-    app.db
+    await app.db
       .update(memberships)
       .set({ deactivatedAt: new Date() })
-      .where(and(eq(memberships.userId, kim.id), eq(memberships.workspaceId, app.workspaceId)))
-      .run();
+      .where(and(eq(memberships.userId, kim.id), eq(memberships.workspaceId, app.workspaceId)));
     const res = await post(token, initialize);
     expect(res.statusCode).toBe(401);
   });
@@ -281,7 +277,7 @@ describe("/mcp", () => {
     });
     expect(isError).toBe(false);
     expect((await getChannel(app.db, channel.id, app.workspaceId))?.name).toBe(name);
-    expect(app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control")).all()).toEqual([]);
+    expect(await app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control"))).toEqual([]);
   });
 
   it("입력이 틀리면 isError + VALIDATION, 모르는 도구는 NOT_FOUND", async () => {

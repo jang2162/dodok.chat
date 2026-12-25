@@ -1,8 +1,8 @@
 import { Conversation } from "@dodok/shared";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import type { DbOrTx } from "../../db/client";
-import { channels, conversations } from "../../db/schema.sqlite";
+import { type DbOrTx, one, sole } from "../../db/client";
+import { channels, conversations } from "../../db/schema";
 import { type ChannelReader, readerSql } from "../../auth/channel-access";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
@@ -51,17 +51,18 @@ export async function getConversation(
   id: string,
   workspaceId?: string,
 ): Promise<Conversation | undefined> {
-  const row = await db
-    .select({ conversation: conversations })
-    .from(conversations)
-    .innerJoin(channels, eq(channels.id, conversations.channelId))
-    .where(
-      and(
-        eq(conversations.id, id),
-        workspaceId === undefined ? undefined : eq(channels.workspaceId, workspaceId),
+  const row = await one(
+    db
+      .select({ conversation: conversations })
+      .from(conversations)
+      .innerJoin(channels, eq(channels.id, conversations.channelId))
+      .where(
+        and(
+          eq(conversations.id, id),
+          workspaceId === undefined ? undefined : eq(channels.workspaceId, workspaceId),
+        ),
       ),
-    )
-    .get();
+  );
   return row ? rowToConversation(row.conversation) : undefined;
 }
 
@@ -72,12 +73,13 @@ export async function getReadableConversation(
   workspaceId: string,
   reader: ChannelReader,
 ): Promise<Conversation | undefined> {
-  const row = await db
-    .select({ conversation: conversations })
-    .from(conversations)
-    .innerJoin(channels, eq(channels.id, conversations.channelId))
-    .where(and(eq(conversations.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader)))
-    .get();
+  const row = await one(
+    db
+      .select({ conversation: conversations })
+      .from(conversations)
+      .innerJoin(channels, eq(channels.id, conversations.channelId))
+      .where(and(eq(conversations.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader))),
+  );
   return row ? rowToConversation(row.conversation) : undefined;
 }
 
@@ -88,22 +90,23 @@ export async function getReadableConversation(
  */
 export async function latestOpenConversation(db: DbOrTx, channelId: string): Promise<string | undefined> {
   return (
-    await db
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.channelId, channelId),
-          isNull(conversations.closedAt),
-          isNull(conversations.parentConversationId),
-        ),
-      )
-      .orderBy(
-        desc(sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`),
-        desc(conversations.id),
-      )
-      .limit(1)
-      .get()
+    await one(
+      db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(
+          and(
+            eq(conversations.channelId, channelId),
+            isNull(conversations.closedAt),
+            isNull(conversations.parentConversationId),
+          ),
+        )
+        .orderBy(
+          desc(sql`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`),
+          desc(conversations.id),
+        )
+        .limit(1),
+    )
   )?.id;
 }
 
@@ -124,8 +127,7 @@ export async function touchConversation(
         ? { lastSeq: message.seq }
         : { lastSeq: message.seq, lastMessageAt: message.createdAt },
     )
-    .where(eq(conversations.id, conversationId))
-    .run();
+    .where(eq(conversations.id, conversationId));
 }
 
 export type NewConversationRow = {
@@ -138,29 +140,31 @@ export type NewConversationRow = {
 
 /** 대화 한 행을 만든다 — 권한은 부르는 쪽이 본다(conversations/service.ts resolveSendConversation) */
 export async function createConversation(tx: DbOrTx, input: NewConversationRow): Promise<Conversation> {
-  const row = await tx
-    .insert(conversations)
-    .values({
-      id: uuidv7(),
-      channelId: input.channelId,
-      title: input.title,
-      titleSource: input.titleSource,
-      createdByType: input.createdBy.type,
-      createdById: input.createdBy.id,
-      createdAt: input.createdAt,
-    })
-    .returning()
-    .get();
+  const row = await sole(
+    tx
+      .insert(conversations)
+      .values({
+        id: uuidv7(),
+        channelId: input.channelId,
+        title: input.title,
+        titleSource: input.titleSource,
+        createdByType: input.createdBy.type,
+        createdById: input.createdBy.id,
+        createdAt: input.createdAt,
+      })
+      .returning(),
+  );
   return rowToConversation(row);
 }
 
 /** 닫힌 대화인가 — 늦은 정본·디스패치처럼 던지지 않고 가르는 자리가 쓴다. 없는 대화는 false */
 export async function isConversationClosed(db: DbOrTx, conversationId: string): Promise<boolean> {
-  const row = await db
-    .select({ closedAt: conversations.closedAt })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .get();
+  const row = await one(
+    db
+      .select({ closedAt: conversations.closedAt })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId)),
+  );
   return row?.closedAt != null;
 }
 

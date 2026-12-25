@@ -76,7 +76,7 @@ export async function createOpsService(deps: {
       logger.error({ err }, "ops unacked count failed");
     }
   };
-  await refreshUnacked();
+  await db.section(refreshUnacked);
 
   // 팬아웃이 던져도(owner 조회 실패 등) 기록은 이미 끝났다 — 부른 쪽의 동작을 막지 않는다
   const emit = async (events: OpsEvent[]) => {
@@ -197,14 +197,15 @@ export async function createOpsService(deps: {
 
     unacked: currentUnacked,
 
-    async sweep(at = now()) {
-      const removed = await store.sweepEvents(db, workspaceId, at);
-      if (removed > 0) {
-        logger.info({ event: "ops.sweep", removed }, "ops events swept");
-        await refreshUnacked();
-      }
-      return removed;
-    },
+    sweep: (at = now()) =>
+      db.section(async () => {
+        const removed = await store.sweepEvents(db, workspaceId, at);
+        if (removed > 0) {
+          logger.info({ event: "ops.sweep", removed }, "ops events swept");
+          await refreshUnacked();
+        }
+        return removed;
+      }),
 
     async close() {
       closed = true;
@@ -213,7 +214,8 @@ export async function createOpsService(deps: {
         windows.delete(id);
         if (window.pending) {
           log(window.pending.event, { coalesced: window.pending.coalesced });
-          await emit([window.pending.event]);
+          const { event } = window.pending;
+          await db.section(() => emit([event]));
         }
       }
     },

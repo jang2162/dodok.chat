@@ -3,12 +3,13 @@
  * DM 의 「멘션만 + 릴레이 허용」(원래 에이전트는 모든 글, 초대 에이전트는 멘션만, 그 세션 안 릴레이·턴 한도), 런마다 다시 보는 허용,
  * 새 세션 첫 글과 함께 보내는 초대(한 트랜잭션 — 하나라도 잘못이면 통째로 거절)
  */
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { type Agent, type Conversation, type Message, MessageSend, messageLinkPath } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { conversations, messages, runs } from "../src/db/schema.sqlite";
+import { conversations, messages, runs } from "../src/db/schema";
 import { createAgent, updateAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { insertInvite, listInvited } from "../src/modules/conversations/invited-agents";
@@ -80,7 +81,7 @@ async function setup() {
     await app.services.router.routeMessage(message);
     return message;
   };
-  const runsOf = (agentId: string, conversationId?: string) =>
+  const runsOf = async (agentId: string, conversationId?: string) =>
     app.db
       .select()
       .from(runs)
@@ -89,15 +90,14 @@ async function setup() {
           eq(runs.agentId, agentId),
           conversationId === undefined ? undefined : eq(runs.conversationId, conversationId),
         ),
-      )
-      .all();
-  const systemLines = (conversationId: string) =>
-    app.db
-      .select({ bodyMd: messages.bodyMd })
-      .from(messages)
-      .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")))
-      .all()
-      .map((r) => r.bodyMd);
+      );
+  const systemLines = async (conversationId: string) =>
+    (
+      await app.db
+        .select({ bodyMd: messages.bodyMd })
+        .from(messages)
+        .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")))
+    ).map((r) => r.bodyMd);
   return {
     app,
     adapter,
@@ -124,7 +124,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
     expect(res.statusCode).toBe(200);
     expect((await listInvited(t.app.db, t.dmA)).map((r) => r.agentId)).toEqual([t.guest.id]);
     expect(await listInvited(t.app.db, t.dmB)).toEqual([]);
-    expect(t.systemLines(t.dmA)).toEqual(["@owner 가 @guest 를 이 세션에 초대했습니다"]);
+    expect(await t.systemLines(t.dmA)).toEqual(["@owner 가 @guest 를 이 세션에 초대했습니다"]);
     expect((await t.owner.kick(t.dmA, t.guest.id)).statusCode).toBe(200);
     expect(await listInvited(t.app.db, t.dmA)).toEqual([]);
   });
@@ -210,11 +210,14 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
       createdBy: t.app.ownerUserId,
       userIds: [mia.id],
     });
-    const only = t.app.db
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(eq(conversations.channelId, line.id))
-      .get()?.id as string;
+    const only = (
+      await one(
+        t.app.db
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.channelId, line.id)),
+      )
+    )?.id as string;
     const res = await t.owner.invite(only, t.guest.id);
     expect(res.statusCode).toBe(400);
     expect(res.json()).toMatchObject({ code: "VALIDATION" });
@@ -235,10 +238,10 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
     await t.say(a, "멘션 없는 글");
     const other = await t.say(b, "@guest 여기는?");
     await settle();
-    expect(t.runsOf(t.guest.id)).toEqual([]);
+    expect(await t.runsOf(t.guest.id)).toEqual([]);
     expect(other.mentions.agents).toEqual([]);
     await t.say(a, "@guest 봐 줘", mia.id);
-    await vi.waitFor(() => expect(t.runsOf(t.guest.id, a)).toHaveLength(1));
+    await vi.waitFor(async () => expect(await t.runsOf(t.guest.id, a)).toHaveLength(1));
   });
 });
 
@@ -255,8 +258,8 @@ describe("그룹 DM 세션 안 릴레이 [I18]", () => {
     const session = await seedConversation(t.app.db, group.id);
     await t.owner.invite(session, t.guest.id);
     const human = await t.say(session, "@guest 보고 dev 에게 넘겨", mia.id);
-    await vi.waitFor(() => expect(t.runsOf(t.guest.id, session)).toHaveLength(1));
-    const source = t.runsOf(t.guest.id, session)[0] as typeof runs.$inferSelect;
+    await vi.waitFor(async () => expect(await t.runsOf(t.guest.id, session)).toHaveLength(1));
+    const source = (await t.runsOf(t.guest.id, session))[0] as typeof runs.$inferSelect;
     expect(source.requestedBy).toBe(mia.id);
     const reply = await createAgentMessage(t.app.db, t.app.bus, {
       conversationId: session,
@@ -267,7 +270,7 @@ describe("그룹 DM 세션 안 릴레이 [I18]", () => {
     });
     expect(reply.mentions.agents).toEqual([t.dev.id]);
     await t.app.services.router.routeMessage(reply);
-    const relays = t.runsOf(t.dev.id, session).filter((r) => r.triggerKind === "relay");
+    const relays = (await t.runsOf(t.dev.id, session)).filter((r) => r.triggerKind === "relay");
     expect(relays).toHaveLength(1);
     expect(relays[0]?.rootMessageId).toBe(human.id);
   });
@@ -278,18 +281,18 @@ describe("DM 의 「멘션만 + 릴레이 허용」 [I16]", () => {
     const t = await setup();
     await t.owner.invite(t.dmA, t.guest.id);
     await t.say(t.dmA, "그냥 글");
-    await vi.waitFor(() => expect(t.runsOf(t.dev.id, t.dmA)).toHaveLength(1));
-    expect(t.runsOf(t.guest.id)).toEqual([]);
+    await vi.waitFor(async () => expect(await t.runsOf(t.dev.id, t.dmA)).toHaveLength(1));
+    expect(await t.runsOf(t.guest.id)).toEqual([]);
     const mentioned = await t.say(t.dmA, "@guest 봐 줘");
     expect(mentioned.mentions.agents).toEqual([t.guest.id]);
-    await vi.waitFor(() => expect(t.runsOf(t.guest.id, t.dmA)).toHaveLength(1));
-    expect(t.runsOf(t.dev.id, t.dmA)).toHaveLength(2);
+    await vi.waitFor(async () => expect(await t.runsOf(t.guest.id, t.dmA)).toHaveLength(1));
+    expect(await t.runsOf(t.dev.id, t.dmA)).toHaveLength(2);
     // 다른 세션 — 멘션이 토큰이 되지 않고 DM 에이전트만
     const elsewhere = await t.say(t.dmB, "@guest 여기도?");
     expect(elsewhere.mentions.agents).toEqual([]);
-    await vi.waitFor(() => expect(t.runsOf(t.dev.id, t.dmB)).toHaveLength(1));
+    await vi.waitFor(async () => expect(await t.runsOf(t.dev.id, t.dmB)).toHaveLength(1));
     await settle();
-    expect(t.runsOf(t.guest.id, t.dmB)).toEqual([]);
+    expect(await t.runsOf(t.guest.id, t.dmB)).toEqual([]);
   });
 
   it("초대가 없는 DM 은 그대로 — 사람 글의 멘션은 토큰이 되지 않는다", async () => {
@@ -326,7 +329,7 @@ describe("DM 의 「멘션만 + 릴레이 허용」 [I16]", () => {
     const first = await relayFrom(0, "@dev 이어서 해 줘");
     expect(first.reply.mentions.agents).toEqual([t.dev.id]);
     await t.app.services.router.routeMessage(first.reply);
-    expect(t.runsOf(t.dev.id, t.dmA).filter((r) => r.triggerKind === "relay")).toHaveLength(1);
+    expect((await t.runsOf(t.dev.id, t.dmA)).filter((r) => r.triggerKind === "relay")).toHaveLength(1);
     // 사람 @멘션은 DM 에서 여전히 글자 — 에이전트 글도 같다
     expect(
       (
@@ -341,8 +344,8 @@ describe("DM 의 「멘션만 + 릴레이 허용」 [I16]", () => {
 
     const last = await relayFrom(4, "@dev 또 넘길게");
     await t.app.services.router.routeMessage(last.reply);
-    expect(t.runsOf(t.dev.id, t.dmA).filter((r) => r.triggerKind === "relay")).toHaveLength(1);
-    expect(t.systemLines(t.dmA).some((l) => l.startsWith("릴레이 한도(4턴)"))).toBe(true);
+    expect((await t.runsOf(t.dev.id, t.dmA)).filter((r) => r.triggerKind === "relay")).toHaveLength(1);
+    expect((await t.systemLines(t.dmA)).some((l) => l.startsWith("릴레이 한도(4턴)"))).toBe(true);
   });
 
   it("런마다 주인의 지금 허용을 다시 본다 — 초대 뒤 dmAccess 를 끄면 멘션해도 런 없이 안내 한 줄", async () => {
@@ -350,11 +353,11 @@ describe("DM 의 「멘션만 + 릴레이 허용」 [I16]", () => {
     await t.owner.invite(t.dmA, t.guest.id);
     await updateAgent(t.app.db, t.guest.id, { dmAccess: "off" });
     await t.say(t.dmA, "@guest 아직 돼?");
-    await vi.waitFor(() => expect(t.runsOf(t.dev.id, t.dmA)).toHaveLength(1));
-    expect(t.runsOf(t.guest.id)).toEqual([]);
-    expect(t.systemLines(t.dmA).some((l) => l.startsWith("@guest 는 이 요청에 답하지 않았습니다"))).toBe(
-      true,
-    );
+    await vi.waitFor(async () => expect(await t.runsOf(t.dev.id, t.dmA)).toHaveLength(1));
+    expect(await t.runsOf(t.guest.id)).toEqual([]);
+    expect(
+      (await t.systemLines(t.dmA)).some((l) => l.startsWith("@guest 는 이 요청에 답하지 않았습니다")),
+    ).toBe(true);
   });
 });
 
@@ -655,16 +658,16 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
     const conversation = res.data.conversation as Conversation;
     const message = res.data.message as Message;
     expect((await listInvited(t.app.db, conversation.id)).map((r) => r.agentId)).toEqual([t.guest.id]);
-    const rows = t.app.db
-      .select({ kind: messages.kind, bodyMd: messages.bodyMd, seq: messages.seq })
-      .from(messages)
-      .where(eq(messages.conversationId, conversation.id))
-      .all()
-      .sort((a, b) => a.seq - b.seq);
+    const rows = (
+      await t.app.db
+        .select({ kind: messages.kind, bodyMd: messages.bodyMd, seq: messages.seq })
+        .from(messages)
+        .where(eq(messages.conversationId, conversation.id))
+    ).sort((a, b) => a.seq - b.seq);
     expect(rows.map((r) => r.kind)).toEqual(["system", "normal"]);
     expect(rows[0]?.bodyMd).toBe("@owner 가 @guest 를 이 세션에 초대했습니다");
     expect(message.mentions.agents).toEqual([t.guest.id]);
-    await vi.waitFor(() => expect(t.runsOf(t.guest.id, conversation.id)).toHaveLength(1));
+    await vi.waitFor(async () => expect(await t.runsOf(t.guest.id, conversation.id)).toHaveLength(1));
   });
 
   it("DM — 첫 글이 초대 에이전트를 멘션하면 둘 다 답한다", async () => {
@@ -679,8 +682,10 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
     if (!res.ok) throw new Error(`${res.error.code} ${res.error.message}`);
     const conversation = res.data.conversation as Conversation;
     expect((await listInvited(t.app.db, conversation.id)).map((r) => r.agentId)).toEqual([t.guest.id]);
-    await vi.waitFor(() => expect(t.runsOf(t.guest.id, conversation.id)).toHaveLength(1));
-    await vi.waitFor(() => expect(t.runsOf(fresh.dmAgentId as string, conversation.id)).toHaveLength(1));
+    await vi.waitFor(async () => expect(await t.runsOf(t.guest.id, conversation.id)).toHaveLength(1));
+    await vi.waitFor(async () =>
+      expect(await t.runsOf(fresh.dmAgentId as string, conversation.id)).toHaveLength(1),
+    );
   });
 
   it("같은 clientMsgId 재전송 — 새 세션·초대·시스템 글이 다시 생기지 않는다", async () => {
@@ -698,25 +703,25 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
     if (!again.ok) throw new Error(`${again.error.code} ${again.error.message}`);
     expect((again.data.message as Message).id).toBe((first.data.message as Message).id);
     expect(
-      t.app.db.select().from(conversations).where(eq(conversations.channelId, fresh.id)).all(),
+      await t.app.db.select().from(conversations).where(eq(conversations.channelId, fresh.id)),
     ).toHaveLength(1);
     expect((await listInvited(t.app.db, conversation.id)).map((r) => r.agentId)).toEqual([t.guest.id]);
-    expect(t.systemLines(conversation.id)).toEqual(["@owner 가 @guest 를 이 세션에 초대했습니다"]);
+    expect(await t.systemLines(conversation.id)).toEqual(["@owner 가 @guest 를 이 세션에 초대했습니다"]);
   });
 
   it("잘못된 초대가 하나라도 섞이면 통째로 거절 — 세션·글·초대가 남지 않는다", async () => {
     const t = await setup();
     const closed = await t.agent("closed", { dmAccess: "off" });
     const socket = await wire(t.app, t.token, t.dm.id);
-    const before = t.app.db.select().from(conversations).where(eq(conversations.channelId, t.dm.id)).all();
+    const before = await t.app.db.select().from(conversations).where(eq(conversations.channelId, t.dm.id));
     const res = await firstSend(socket, t.dm.id, [t.guest.id, closed.id], "같이");
     expect(res).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-    const after = t.app.db.select().from(conversations).where(eq(conversations.channelId, t.dm.id)).all();
+    const after = await t.app.db.select().from(conversations).where(eq(conversations.channelId, t.dm.id));
     expect(after).toHaveLength(before.length);
     const dupe = await firstSend(socket, t.dm.id, [t.dev.id], "자기 자신");
     expect(dupe).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
     expect(
-      t.app.db.select().from(conversations).where(eq(conversations.channelId, t.dm.id)).all(),
+      await t.app.db.select().from(conversations).where(eq(conversations.channelId, t.dm.id)),
     ).toHaveLength(before.length);
   });
 

@@ -56,7 +56,7 @@ describe("제어 도구 통로", () => {
 
   const runOf = (log: WireLog, agentId: string, n = 0) =>
     log.until(
-      () =>
+      async () =>
         log.states
           .filter((s) => s.agentId === agentId)
           .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i)[n],
@@ -66,7 +66,7 @@ describe("제어 도구 통로", () => {
   /** 확인 카드를 기다려 시킨 사람(owner — 이 wire 소켓의 주인)이 허용한다 */
   async function allowCard(log: WireLog, runId: string): Promise<Approval> {
     const card = await log.until(
-      () => log.approvals.find((a) => a.kind === "dodok_control" && a.runId === runId),
+      async () => log.approvals.find((a) => a.kind === "dodok_control" && a.runId === runId),
       "확인 카드",
     );
     expect(card.requestedBy).toBe(live.app.ownerUserId);
@@ -76,7 +76,7 @@ describe("제어 도구 통로", () => {
 
   const infoNotice = (log: WireLog, channelId: string, needle: string) =>
     log.until(
-      () =>
+      async () =>
         log.created.find(
           (m) => m.channelId === channelId && m.systemMeta?.kind === "info" && m.bodyMd.includes(needle),
         ),
@@ -155,7 +155,7 @@ describe("제어 도구 통로", () => {
 
     await sendMessage(log.socket, channel.id, "@dev 채널 이름 바꿔 줘");
     const first = await runOf(log, dev.id);
-    await log.until(() => live.plugin.received.some((d) => d.runId === first.id), "인바운드");
+    await log.until(async () => live.plugin.received.some((d) => d.runId === first.id), "인바운드");
     expect(
       await live.plugin.control({
         sessionKey,
@@ -190,7 +190,7 @@ describe("제어 도구 통로", () => {
     await log.terminal(first.id);
     await sendMessage(log.socket, channel.id, "@dev 한 번 더");
     const second = await runOf(log, dev.id, 1);
-    await log.until(() => live.plugin.received.some((d) => d.runId === second.id), "두 번째 인바운드");
+    await log.until(async () => live.plugin.received.some((d) => d.runId === second.id), "두 번째 인바운드");
     expect(second.id).not.toBe(first.id);
 
     const late = (runId: string) =>
@@ -237,7 +237,7 @@ describe("제어 도구 통로", () => {
 
     await sendMessage(log.socket, channel.id, "@dev DM 읽어 줘");
     const run = await runOf(log, dev.id);
-    await log.until(() => live.plugin.received.some((d) => d.runId === run.id), "인바운드");
+    await log.until(async () => live.plugin.received.some((d) => d.runId === run.id), "인바운드");
     expect(
       await live.plugin.control({
         sessionKey,

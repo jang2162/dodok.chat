@@ -7,7 +7,7 @@
 import type { Message, Result } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { componentInteractions, opsEvents, runs } from "../../src/db/schema.sqlite";
+import { componentInteractions, opsEvents, runs } from "../../src/db/schema";
 import { getMessage } from "../../src/modules/messages/service";
 import { patchOpsSettings } from "../../src/modules/ops/settings";
 import { createScenario, type ScenarioAgent } from "../fakes/scenario";
@@ -62,12 +62,13 @@ describe("런 관문·다시 실행", () => {
   async function failedMention(setup: RelayChannel, log: WireLog, body = "@dev 해줘") {
     const trigger = await sendMessage(log.socket, setup.channel.id, body);
     const queued = await log.until(
-      () => log.states.find((s) => s.agentId === setup.dev.id && s.status === "queued"),
+      async () => log.states.find((s) => s.agentId === setup.dev.id && s.status === "queued"),
       "dev 런",
     );
     const final = await log.terminal(queued.id);
     const notice = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === queued.id),
+      async () =>
+        log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === queued.id),
       "run_error 시스템 메시지",
     );
     return { trigger, runId: queued.id, final, notice };
@@ -84,16 +85,12 @@ describe("런 관문·다시 실행", () => {
     });
   }
 
-  const childrenOf = (runId: string) =>
-    live.app.db.select().from(runs).where(eq(runs.parentRunId, runId)).all();
-  const interactionsOf = (messageId: string) =>
-    live.app.db
-      .select()
-      .from(componentInteractions)
-      .where(eq(componentInteractions.messageId, messageId))
-      .all();
-  const runLimitEvents = () =>
-    live.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "run_limit")).all();
+  const childrenOf = async (runId: string) =>
+    live.app.db.select().from(runs).where(eq(runs.parentRunId, runId));
+  const interactionsOf = async (messageId: string) =>
+    live.app.db.select().from(componentInteractions).where(eq(componentInteractions.messageId, messageId));
+  const runLimitEvents = async () =>
+    live.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "run_limit"));
 
   function expectOk(res: Result<{ interactionId: string }>) {
     if (!res.ok) throw new Error(`component.interact 실패: ${res.error.code} ${res.error.message}`);
@@ -105,7 +102,7 @@ describe("런 관문·다시 실행", () => {
       { timeouts: SHORT_TIMEOUTS },
     );
     live.plugin.disconnect();
-    await log.until(() => log.adapterStatus.find((s) => s.bridge === "down"), "bridge down");
+    await log.until(async () => log.adapterStatus.find((s) => s.bridge === "down"), "bridge down");
     const { trigger, runId, final, notice } = await failedMention(setup, log);
     expect(final).toMatchObject({ status: "error", error: { code: "ADAPTER_UNAVAILABLE" } });
     expect(notice.components).toMatchObject(RETRY_COMPONENTS);
@@ -116,11 +113,11 @@ describe("런 관문·다시 실행", () => {
     );
 
     await live.plugin.reconnect();
-    await log.until(() => log.adapterStatus.find((s) => s.bridge === "connected"), "bridge connected");
+    await log.until(async () => log.adapterStatus.find((s) => s.bridge === "connected"), "bridge connected");
     expectOk(await pressRetry(log.socket, notice));
 
     const reply = await log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === "다시 했어요"),
+      async () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === "다시 했어요"),
       "다시 실행 런의 정본",
     );
     const retried = await getRunRest(live, reply.runId as string);
@@ -153,11 +150,11 @@ describe("런 관문·다시 실행", () => {
     expect(await pressRetry(log.socket, notice)).toMatchObject({ ok: false, error: { code: "CONSUMED" } });
 
     await log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === "했어요"),
+      async () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === "했어요"),
       "다시 실행 런의 정본",
     );
-    expect(childrenOf(runId)).toHaveLength(1);
-    expect(interactionsOf(notice.id)).toHaveLength(1);
+    expect(await childrenOf(runId)).toHaveLength(1);
+    expect(await interactionsOf(notice.id)).toHaveLength(1);
   });
 
   it("워크스페이스 한도에 걸린 채 누르면 RUN_LIMIT — 상호작용 0·버튼 미소비, 한도를 올리면 다시 눌러 통과", async () => {
@@ -168,11 +165,11 @@ describe("런 관문·다시 실행", () => {
     await patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 1 }); // 오늘 런 1개 — 이미 찼다
 
     expect(await pressRetry(log.socket, notice)).toMatchObject({ ok: false, error: { code: "RUN_LIMIT" } });
-    expect(interactionsOf(notice.id)).toEqual([]);
+    expect(await interactionsOf(notice.id)).toEqual([]);
     expect((await getMessage(live.app.db, notice.id))?.componentState?.consumed).toEqual([]);
-    expect(childrenOf(runId)).toEqual([]);
+    expect(await childrenOf(runId)).toEqual([]);
     const limitNotice = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_limit"),
+      async () => log.created.find((m) => m.systemMeta?.kind === "run_limit"),
       "run_limit 시스템 메시지",
     );
     expect(limitNotice.bodyMd).toBe(WORKSPACE_LIMIT_BODY(1));
@@ -180,10 +177,10 @@ describe("런 관문·다시 실행", () => {
     await patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 2 });
     expectOk(await pressRetry(log.socket, notice));
     await log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === "했어요"),
+      async () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === "했어요"),
       "다시 실행 런의 정본",
     );
-    expect(childrenOf(runId)).toHaveLength(1);
+    expect(await childrenOf(runId)).toHaveLength(1);
   });
 
   it("다시 실행 대상 런이 error 가 아니면(되돌려진 상태) VALIDATION — 버튼은 남는다", async () => {
@@ -191,11 +188,11 @@ describe("런 관문·다시 실행", () => {
       dev: () => ({ reply: "안 보냄", drop: TEST_DROP }),
     });
     const { runId, notice } = await failedMention(setup, log);
-    live.app.db.update(runs).set({ status: "done" }).where(eq(runs.id, runId)).run();
+    await live.app.db.update(runs).set({ status: "done" }).where(eq(runs.id, runId));
 
     expect(await pressRetry(log.socket, notice)).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
     expect((await getMessage(live.app.db, notice.id))?.componentState?.consumed).toEqual([]);
-    expect(childrenOf(runId)).toEqual([]);
+    expect(await childrenOf(runId)).toEqual([]);
   });
 
   it("bot-loop-protection 으로 떨어진 런은 트리거 메시지가 있어도 run_error 에 버튼이 없다", async () => {
@@ -222,7 +219,7 @@ describe("런 관문·다시 실행", () => {
     );
     await sendMessage(log.socket, setup.channel.id, "@dev 시작");
     const card = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "relay_limit"),
+      async () => log.created.find((m) => m.systemMeta?.kind === "relay_limit"),
       "relay_limit 카드",
     );
     const res = await log.socket.emitWithAck("component.interact", {
@@ -233,12 +230,12 @@ describe("런 관문·다시 실행", () => {
     });
     expectOk(res);
     const continued = await log.until(
-      () => log.states.find((s) => s.agentId === setup.fin.id), // fin 은 릴레이가 막혀 이어가기 런만 받는다
+      async () => log.states.find((s) => s.agentId === setup.fin.id), // fin 은 릴레이가 막혀 이어가기 런만 받는다
       "fin continue 런",
     );
     await log.terminal(continued.id);
     const notice = await log.until(
-      () =>
+      async () =>
         log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === continued.id),
       "continue 런의 run_error",
     );
@@ -251,12 +248,12 @@ describe("런 관문·다시 실행", () => {
     await patchOpsSettings(live.app.db, live.app.workspaceId, { dailyRunLimit: 1 });
     // 한도를 채울 런 하나 — 관문을 지난 첫 멘션
     await sendMessage(log.socket, setup.channel.id, "@dev 첫 번째");
-    const first = await log.until(() => log.states.find((s) => s.agentId === setup.dev.id), "첫 런");
+    const first = await log.until(async () => log.states.find((s) => s.agentId === setup.dev.id), "첫 런");
     await log.terminal(first.id);
 
     const blocked = await sendMessage(log.socket, setup.channel.id, "@dev 두 번째");
     const notice = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_limit"),
+      async () => log.created.find((m) => m.systemMeta?.kind === "run_limit"),
       "run_limit 시스템 메시지",
     );
     const again = await sendMessage(log.socket, setup.channel.id, "@dev 세 번째");
@@ -271,7 +268,9 @@ describe("런 관문·다시 실행", () => {
     expect((await listRunsRest(live, setup.channel.id)).map((r) => r.id)).toEqual([first.id]);
     const page = await subscribe(log.socket, setup.channel.id, 0);
     expect(page.messages.map((m) => m.id)).toEqual(expect.arrayContaining([blocked.id, again.id]));
-    expect(runLimitEvents().map((e) => [e.key, e.count, e.detail])).toEqual([["workspace", 2, { limit: 1 }]]);
+    expect((await runLimitEvents()).map((e) => [e.key, e.count, e.detail])).toEqual([
+      ["workspace", 2, { limit: 1 }],
+    ]);
     expect(scenario.turns).toHaveLength(1);
   });
 });

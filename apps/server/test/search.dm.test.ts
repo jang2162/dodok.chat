@@ -1,7 +1,7 @@
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
-import { channelMembers, messages, users } from "../src/db/schema.sqlite";
+import { channelMembers, messages, users } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
@@ -22,21 +22,18 @@ const NOW = new Date();
 const WORD = "배포절차";
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
-  const { workspaceId, userId: other } = seedWorkspace(db, { userHandle: "jang" });
+  const { workspaceId, userId: other } = await seedWorkspace(db, { userHandle: "jang" });
   const mia = uuid();
-  await db
-    .insert(users)
-    .values({
-      id: mia,
-      workspaceId,
-      handle: "mia",
-      displayName: "mia",
-      authProvider: "email",
-      createdAt: NOW,
-    })
-    .run();
+  await db.insert(users).values({
+    id: mia,
+    workspaceId,
+    handle: "mia",
+    displayName: "mia",
+    authProvider: "email",
+    createdAt: NOW,
+  });
   const agent = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
   const dm = await createDmChannelForTest(db, { workspaceId, ownerId: mia, agentId: agent.id });
   const channel = await createChannel(db, { workspaceId, createdBy: other, name: "general" });
@@ -111,8 +108,7 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
     await db
       .update(channelMembers)
       .set({ aliases: ["secretnick"] })
-      .where(and(eq(channelMembers.channelId, dm.id), eq(channelMembers.memberId, agent.id)))
-      .run();
+      .where(and(eq(channelMembers.channelId, dm.id), eq(channelMembers.memberId, agent.id)));
     // 일반 채널의 그 에이전트 멘션 — 본문에는 토큰만 있어 글자 「@secretnick」 로는 걸리지 않는다
     const mention = await createUserMessage(db, bus, {
       conversationId: channelConversation,
@@ -123,8 +119,7 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
     await db
       .update(messages)
       .set({ bodyMd: `<@a:${agent.id}> 회의록` })
-      .where(eq(messages.id, mention.id))
-      .run();
+      .where(eq(messages.id, mention.id));
     const hits = async (userId: string) =>
       (await searchMessages(db, workspaceId, userId, { q: "@secretnick" }, NOW)).hits.map((h) => [
         h.messageId,
@@ -135,18 +130,18 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
   });
 
   it("그룹 direct 에 120개·채널에 30개 → 참여하지 않은 사람은 채널 30개를 꽉 찬 페이지로, 참여자는 150개", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
-    const { workspaceId, userId: other } = seedWorkspace(db, { userHandle: "jang" });
-    const person = (handle: string) => {
+    const { workspaceId, userId: other } = await seedWorkspace(db, { userHandle: "jang" });
+    const person = async (handle: string) => {
       const id = uuid();
-      db.insert(users)
-        .values({ id, workspaceId, handle, displayName: handle, authProvider: "email", createdAt: NOW })
-        .run();
+      await db
+        .insert(users)
+        .values({ id, workspaceId, handle, displayName: handle, authProvider: "email", createdAt: NOW });
       return id;
     };
-    const mia = person("mia");
-    const jun = person("jun");
+    const mia = await person("mia");
+    const jun = await person("jun");
     const agent = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
     const direct = await createDirectChannelForTest(db, {
       workspaceId,

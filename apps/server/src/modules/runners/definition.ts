@@ -6,8 +6,8 @@
 import type { RunnerAgentDefinition } from "@dodok/runner-adapter";
 import { renderBotSoul } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { agents, runnerProjects } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { agents, runnerProjects } from "../../db/schema";
 import { normalizeBot, providerAgentIdIs } from "../agents/service";
 import { getEffectiveSettings, sessionDefaultsOf } from "../conversations/agent-settings";
 
@@ -26,19 +26,20 @@ export async function runnerAgentDefinition(
   runnerTokenId: string,
   conversationId?: string,
 ): Promise<RunnerAgentDefinition | null> {
-  const row = await db
-    .select({ agent: agents, project: runnerProjects })
-    .from(agents)
-    .leftJoin(runnerProjects, eq(runnerProjects.id, agents.runnerProjectId))
-    .where(
-      and(
-        eq(agents.workspaceId, workspaceId),
-        eq(agents.provider, "runner"),
-        providerAgentIdIs(providerAgentId),
-        eq(agents.runnerTokenId, runnerTokenId),
+  const row = await one(
+    db
+      .select({ agent: agents, project: runnerProjects })
+      .from(agents)
+      .leftJoin(runnerProjects, eq(runnerProjects.id, agents.runnerProjectId))
+      .where(
+        and(
+          eq(agents.workspaceId, workspaceId),
+          eq(agents.provider, "runner"),
+          providerAgentIdIs(providerAgentId),
+          eq(agents.runnerTokenId, runnerTokenId),
+        ),
       ),
-    )
-    .get();
+  );
   if (!row || row.agent.program === null) return null;
   const bot = row.agent.runnerBot;
   let place: Pick<RunnerAgentDefinition["agent"], "project" | "bot">;

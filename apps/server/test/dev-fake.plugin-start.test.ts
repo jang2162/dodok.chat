@@ -1,3 +1,4 @@
+import { startFake } from "./helpers/dev-fake";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,6 @@ import {
   DEV_FAKE_LOCAL_TOKEN,
   DEV_FAKE_OFFICE_GATEWAY_ID,
   type DevFake,
-  startDevFake,
 } from "../scripts/dev-fake";
 import { openclawOf } from "./helpers/openclaw";
 
@@ -69,23 +69,23 @@ const lineOf = (app: DevFake["app"], id: string) => {
 describe("startDevFake — 고정 짝의 가짜 플러그인이 못 붙으면(태스크 7 재리뷰 N1)", () => {
   it("새 DB·사람 손 0 인데 못 붙으면 시작이 실패한다 — 어느 Gateway 인지 오류에 싣는다", async () => {
     corrupt.on = true;
-    await expect(startDevFake({ port: 0, dataDir: dir, logLevel: "fatal" })).rejects.toThrow(
+    await expect(startFake({ port: 0, dataDir: dir, logLevel: "fatal" })).rejects.toThrow(
       /dev:fake plugin for fixed Gateway 사무실 could not connect/,
     );
   }, 30_000);
 
   it("--keep 이어도 사람이 바꾼 것이 없으면 실패한다 — 켜진 Gateway·살아 있는 고정 토큰", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "fatal" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "fatal" });
     await dev.close();
     dev = undefined;
     corrupt.on = true;
-    await expect(startDevFake({ port: 0, dataDir: dir, keep: true, logLevel: "fatal" })).rejects.toThrow(
+    await expect(startFake({ port: 0, dataDir: dir, keep: true, logLevel: "fatal" })).rejects.toThrow(
       /could not connect/,
     );
   }, 30_000);
 
   it("--keep 으로 사람이 폐기한 고정 토큰을 이어받으면 그대로 뜬다 — 그 짝만 플러그인 없이, 다른 짝은 붙는다", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "fatal" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "fatal" });
     const cookie = await ownerCookie(dev.url);
     const { tokens } = (await call(
       dev.url,
@@ -104,7 +104,7 @@ describe("startDevFake — 고정 짝의 가짜 플러그인이 못 붙으면(�
     await dev.close();
     dev = undefined;
 
-    dev = await startDevFake({ port: 0, dataDir: dir, keep: true, logLevel: "fatal" });
+    dev = await startFake({ port: 0, dataDir: dir, keep: true, logLevel: "fatal" });
     expect(lineOf(dev.app, DEV_FAKE_OFFICE_GATEWAY_ID)).toEqual(["connected", "connected"]);
     expect(lineOf(dev.app, DEV_FAKE_HOME_GATEWAY_ID)[1]).not.toBe("connected");
   }, 30_000);

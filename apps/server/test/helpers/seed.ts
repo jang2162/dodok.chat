@@ -8,21 +8,22 @@ import {
 } from "@dodok/shared";
 import { randomBytes } from "node:crypto";
 import { v7 as uuid } from "uuid";
-import { session, user } from "../../src/db/auth-schema";
-import type { Db, DbOrTx } from "../../src/db/client";
+import { session, user } from "../../src/db/schema";
+import { type Db, type DbOrTx, one } from "../../src/db/client";
 import { eq } from "drizzle-orm";
 import {
   agents,
   channelMembers,
   channels,
-  gateways,
   messages,
   runnerTokens,
   users,
   workspaces,
-} from "../../src/db/schema.sqlite";
+} from "../../src/db/schema";
 import { createAgent, getAgent } from "../../src/modules/agents/service";
 import { createProject, listProjects } from "../../src/modules/runners/projects";
+import { DEFAULT_ORG_ID } from "../../src/default-org";
+import { inOrg } from "./db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./gateways";
 import { createConversation, latestOpenConversation } from "../../src/modules/conversations/store";
 import { ensureSession } from "../../src/modules/sessions/service";
@@ -30,20 +31,41 @@ import type { ChannelRecord } from "../../src/modules/channels/service";
 import { findOrCreateDirect } from "../../src/modules/directs/service";
 import { findOrCreateDm } from "../../src/modules/dms/service";
 
+/** 이 DB 에 첫 조직이면 그 조직, 이미 있으면 다른 조직 — 두 번째 시드는 「남의 워크스페이스」다 */
+async function orgToSeed(db: Db): Promise<Db> {
+  const taken = await one(db.select({ id: workspaces.id }).from(workspaces));
+  return taken ? inOrg(db, uuid()) : db;
+}
+
 /** workspace·user 만 삽입한다 — 채널·에이전트는 서비스로 만드는 테스트용 */
-export function seedWorkspace(
-  db: DbOrTx,
+export async function seedWorkspace(
+  first: Db,
   opts: { userHandle?: string } = {},
-): { workspaceId: string; userId: string } {
+): Promise<{ workspaceId: string; userId: string }> {
+  const db = await orgToSeed(first);
   const now = new Date();
-  const workspaceId = uuid();
+  const workspaceId = db.orgId;
   const userId = uuid();
   const handle = opts.userHandle ?? "owner";
-  db.insert(workspaces).values({ id: workspaceId, name: "w", createdAt: now }).run();
-  db.insert(users)
-    .values({ id: userId, workspaceId, handle, displayName: handle, authProvider: "local", createdAt: now })
-    .run();
+  await db.insert(workspaces).values({ id: workspaceId, name: "w", createdAt: now });
+  await db
+    .insert(users)
+    .values({ id: userId, workspaceId, handle, displayName: handle, authProvider: "local", createdAt: now });
   return { workspaceId, userId };
+}
+
+/** 이 조직에 사람 하나 — membership 은 없다 */
+export async function addTestUser(db: Db, handle: string): Promise<string> {
+  const id = uuid();
+  await db.insert(users).values({
+    id,
+    workspaceId: db.orgId,
+    handle,
+    displayName: handle,
+    authProvider: "local",
+    createdAt: new Date(),
+  });
+  return id;
 }
 
 /**
@@ -51,8 +73,14 @@ export function seedWorkspace(
  * (FAKE_GATEWAY_ID — 없으면 넣는다)에 묶인다. opts.gatewayId 가 null 이면 연결이 빈 에이전트
  */
 export async function seedChannelWithAgent(
-  db: DbOrTx,
-  opts: { agentHandle?: string; channelName?: string; gatewayId?: string | null } = {},
+  first: Db,
+  opts: {
+    agentHandle?: string;
+    channelName?: string;
+    gatewayId?: string | null;
+    /** 이미 시드한 조직에 채널과 에이전트만 더한다(사람은 새로) — `agentHandle` 을 다르게 준다 */
+    sameOrg?: boolean;
+  } = {},
 ): Promise<{
   workspaceId: string;
   userId: string;
@@ -60,60 +88,53 @@ export async function seedChannelWithAgent(
   channelId: string;
   conversationId: string;
 }> {
+  const db = opts.sameOrg ? first : await orgToSeed(first);
   const agentHandle = opts.agentHandle ?? "dev";
   const now = new Date();
-  const workspaceId = uuid();
+  const workspaceId = db.orgId;
   const userId = uuid();
   const agentId = uuid();
   const channelId = uuid();
 
-  await db.insert(workspaces).values({ id: workspaceId, name: "w", createdAt: now }).run();
-  await db
-    .insert(users)
-    .values({
-      id: userId,
-      workspaceId,
-      handle: "owner",
-      displayName: "owner",
-      authProvider: "local",
-      createdAt: now,
-    })
-    .run();
-  const gatewayId = opts.gatewayId === undefined ? ownGateway(db, workspaceId) : opts.gatewayId;
-  if (gatewayId !== null) insertGateway(db, workspaceId, { id: gatewayId });
-  await db
-    .insert(agents)
-    .values({
-      id: agentId,
-      workspaceId,
-      provider: "openclaw",
-      providerAgentId: agentHandle,
-      handle: agentHandle,
-      name: agentHandle,
-      createdAt: now,
-      gatewayId,
-    })
-    .run();
-  await db
-    .insert(channels)
-    .values({
-      id: channelId,
-      workspaceId,
-      name: opts.channelName ?? "general",
-      relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
-      visibility: "public",
-      createdBy: userId,
-      createdAt: now,
-    })
-    .run();
+  if (!opts.sameOrg) await db.insert(workspaces).values({ id: workspaceId, name: "w", createdAt: now });
+  await db.insert(users).values({
+    id: userId,
+    workspaceId,
+    handle: opts.sameOrg ? `owner-${agentHandle}` : "owner",
+    displayName: "owner",
+    authProvider: "local",
+    createdAt: now,
+  });
+  const gatewayId = opts.gatewayId === undefined ? ownGateway(workspaceId) : opts.gatewayId;
+  if (gatewayId !== null)
+    await insertGateway(db, workspaceId, {
+      id: gatewayId,
+      ...(opts.sameOrg && gatewayId !== FAKE_GATEWAY_ID ? { name: `Gateway ${agentHandle}` } : {}),
+    });
+  await db.insert(agents).values({
+    id: agentId,
+    workspaceId,
+    provider: "openclaw",
+    providerAgentId: agentHandle,
+    handle: agentHandle,
+    name: agentHandle,
+    createdAt: now,
+    gatewayId,
+  });
+  await db.insert(channels).values({
+    id: channelId,
+    workspaceId,
+    name: opts.channelName ?? "general",
+    relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
+    visibility: "public",
+    createdBy: userId,
+    createdAt: now,
+  });
   const conversationId = await seedConversation(db, channelId, { createdBy: userId, createdAt: now });
-  await db
-    .insert(channelMembers)
-    .values([
-      { id: uuid(), channelId, memberType: "user", memberId: userId, joinedAt: now },
-      { id: uuid(), channelId, memberType: "agent", memberId: agentId, joinedAt: now },
-    ])
-    .run();
+  await db.insert(channelMembers).values([
+    { id: uuid(), channelId, memberType: "user", memberId: userId, joinedAt: now },
+    { id: uuid(), channelId, memberType: "agent", memberId: agentId, joinedAt: now },
+  ]);
 
   return { workspaceId, userId, agentId, channelId, conversationId };
 }
@@ -129,13 +150,8 @@ export async function seedConversation(
 ): Promise<string> {
   const createdBy =
     opts.createdBy ??
-    (
-      await db
-        .select({ createdBy: channels.createdBy })
-        .from(channels)
-        .where(eq(channels.id, channelId))
-        .get()
-    )?.createdBy;
+    (await one(db.select({ createdBy: channels.createdBy }).from(channels).where(eq(channels.id, channelId))))
+      ?.createdBy;
   if (createdBy === undefined) throw new Error(`seedConversation: no channel ${channelId}`);
   return (
     await createConversation(db, {
@@ -182,33 +198,27 @@ export async function createDirectChannelForTest(
  * 그 워크스페이스가 쓸 Gateway id — FakeAdapter 기본 연결(FAKE_GATEWAY_ID)이 비었거나 이 워크스페이스 것이면 그것, 다른 워크스페이스가
  * 이미 가졌으면 새 id(Gateway 는 한 워크스페이스의 것이고, 같은 Gateway 에 같은 id 에이전트는 하나뿐이다)
  */
-function ownGateway(db: DbOrTx, workspaceId: string): string {
-  const row = db
-    .select({ workspaceId: gateways.workspaceId })
-    .from(gateways)
-    .where(eq(gateways.id, FAKE_GATEWAY_ID))
-    .get();
-  return row === undefined || row.workspaceId === workspaceId ? FAKE_GATEWAY_ID : uuid();
-}
+const ownGateway = (workspaceId: string): string =>
+  workspaceId === DEFAULT_ORG_ID ? FAKE_GATEWAY_ID : uuid();
 
 /**
  * 푸시 구독의 주인(사용자 + 등록한 세션). 구독은 세션 FK 가 있어야 들어간다 — Better Auth user 행이 없으면 넣고(이메일은 id 로
  * 만든 자리값) 세션 행을 새로 만든다. 부를 때마다 새 세션이다
  */
-export function seedSession(
+export async function seedSession(
   db: DbOrTx,
   userId: string,
   expiresAt: Date = new Date(Date.now() + 30 * 24 * 3600_000),
-): { userId: string; sessionId: string } {
+): Promise<{ userId: string; sessionId: string }> {
   const now = new Date();
-  db.insert(user)
+  await db.login
+    .insert(user)
     .values({ id: userId, name: userId, email: `${userId}@seed.local`, createdAt: now, updatedAt: now })
-    .onConflictDoNothing()
-    .run();
+    .onConflictDoNothing();
   const sessionId = uuid();
-  db.insert(session)
-    .values({ id: sessionId, token: uuid(), userId, expiresAt, createdAt: now, updatedAt: now })
-    .run();
+  await db.login
+    .insert(session)
+    .values({ id: sessionId, token: uuid(), userId, expiresAt, createdAt: now, updatedAt: now });
   return { userId, sessionId };
 }
 
@@ -231,11 +241,12 @@ export async function sendTarget(
   threadRootId?: string,
 ): Promise<{ conversationId: string }> {
   if (threadRootId !== undefined) {
-    const root = await db
-      .select({ conversationId: messages.conversationId })
-      .from(messages)
-      .where(eq(messages.id, threadRootId))
-      .get();
+    const root = await one(
+      db
+        .select({ conversationId: messages.conversationId })
+        .from(messages)
+        .where(eq(messages.id, threadRootId)),
+    );
     // 없는 루트 — 서버가 답할 오류(VALIDATION)를 보게 그 채널의 세션을 싣는다
     if (root) return { conversationId: root.conversationId };
   }
@@ -278,7 +289,7 @@ export async function createRunnerAgentForTest(
     bot?: RunnerBotDefinition;
   },
 ): Promise<{ agent: Agent; runnerTokenId: string; projectId: string }> {
-  const runnerTokenId = opts.runnerTokenId ?? insertRunnerToken(db, opts.workspaceId);
+  const runnerTokenId = opts.runnerTokenId ?? (await insertRunnerToken(db, opts.workspaceId));
   if (opts.bot !== undefined) {
     const bot = await createAgent(db, {
       workspaceId: opts.workspaceId,
@@ -324,8 +335,7 @@ export async function createRunnerAgentForTest(
         ...(opts.effort === undefined ? {} : { sessionDefaultEffort: opts.effort }),
         ...(opts.permissionMode === undefined ? {} : { sessionDefaultPermissionMode: opts.permissionMode }),
       })
-      .where(eq(agents.id, agent.id))
-      .run();
+      .where(eq(agents.id, agent.id));
     const fresh = await getAgent(db, agent.id, opts.workspaceId);
     if (!fresh) throw new Error("createRunnerAgentForTest: agent vanished");
     return {
@@ -338,19 +348,17 @@ export async function createRunnerAgentForTest(
 }
 
 /** 러너 토큰 행 하나 — 원문 없이(해시는 임의값). 실제 러너를 붙일 테스트는 issueRunnerToken 으로 만든다 */
-export function insertRunnerToken(db: DbOrTx, workspaceId: string, label = "laptop"): string {
+export async function insertRunnerToken(db: DbOrTx, workspaceId: string, label = "laptop"): Promise<string> {
   const id = uuid();
-  db.insert(runnerTokens)
-    .values({
-      id,
-      workspaceId,
-      label,
-      hash: randomBytes(32).toString("hex"),
-      prefix: "abcdef",
-      createdAt: new Date(),
-      lastUsedAt: null,
-      revokedAt: null,
-    })
-    .run();
+  await db.insert(runnerTokens).values({
+    id,
+    workspaceId,
+    label,
+    hash: randomBytes(32).toString("hex"),
+    prefix: "abcdef",
+    createdAt: new Date(),
+    lastUsedAt: null,
+    revokedAt: null,
+  });
   return id;
 }

@@ -3,6 +3,7 @@
  * (RunSignal gateway_error connectionClosed)은 Gateway 안에서 끝까지 돌 수 있다. 그 정본은 그 런의 답으로 저장하되 릴레이·푸시는
  * 하지 않고, 그 런의 「다시 실행」 카드를 쓴 것으로 닫는다. 표지는 런 행에 있어 재시작 뒤에도 가른다.
  */
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { dodokSessionKey, type Message, type OutboundMessage } from "@dodok/shared";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -16,7 +17,7 @@ import { setConversationClosed } from "../src/modules/conversations/service";
 import { createUserMessage, getMessage, runErrorMessages } from "../src/modules/messages/service";
 import { RETRY_RUN_ITEM } from "../src/modules/router/service";
 import { getRun } from "../src/modules/runs/store";
-import { agents, messages, runs } from "../src/db/schema.sqlite";
+import { agents, messages, runs } from "../src/db/schema";
 import { eq } from "drizzle-orm";
 import { bootTestApp, login } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
@@ -59,12 +60,10 @@ async function boot(overrides: Record<string, string> = {}) {
 }
 
 /** dev·fin 이 든 채널, owner 의 푸시 구독 하나 */
-function agentIdByProvider(app: App, providerAgentId: string): string {
-  const row = app.db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(eq(agents.providerAgentId, providerAgentId))
-    .get();
+async function agentIdByProvider(app: App, providerAgentId: string): Promise<string> {
+  const row = await one(
+    app.db.select({ id: agents.id }).from(agents).where(eq(agents.providerAgentId, providerAgentId)),
+  );
   if (!row) throw new Error(`no agent ${providerAgentId}`);
   return row.id;
 }
@@ -142,13 +141,8 @@ const retryCard = async (app: App, channelId: string, runId: string): Promise<Me
   return card;
 };
 
-const runIdsIn = (app: App, channelId: string) =>
-  app.db
-    .select({ id: runs.id })
-    .from(runs)
-    .where(eq(runs.channelId, channelId))
-    .all()
-    .map((r) => r.id);
+const runIdsIn = async (app: App, channelId: string) =>
+  (await app.db.select({ id: runs.id }).from(runs).where(eq(runs.channelId, channelId))).map((r) => r.id);
 
 /** 늦게 끝나는 일(릴레이 enqueue·푸시 발송)이 있으면 닿을 만큼 기다린다 */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
@@ -186,7 +180,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
     expect(await getMessage(app.db, ack.messageId ?? "")).toMatchObject({ runId, authorType: "agent" });
     expect(created).toEqual([expect.objectContaining({ silent: true })]);
     // 릴레이 런 없음 — 이 채널의 런은 닫힌 그 하나뿐이고 어댑터에도 더 나가지 않았다
-    expect(runIdsIn(app, s.channelId)).toEqual([runId]);
+    expect(await runIdsIn(app, s.channelId)).toEqual([runId]);
     expect(adapter.calls.send).toHaveLength(1);
     expect(pushes).toEqual([]);
     expect((await getMessage(app.db, card.id))?.componentState?.consumed).toEqual([RETRY_RUN_ITEM]);
@@ -247,7 +241,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
     const { app, adapter, pushes } = await boot({ DODOK_DB_PATH });
     await app.orchestrator.onCanonical(late(seeded, runId), "openclaw", FAKE_GATEWAY_ID);
     await settle();
-    expect(runIdsIn(app, seeded.channelId)).toEqual([runId]);
+    expect(await runIdsIn(app, seeded.channelId)).toEqual([runId]);
     expect(adapter.calls.send).toHaveLength(0);
     expect(pushes).toEqual([]);
     expect((await getMessage(app.db, cardId))?.componentState?.consumed).toEqual([RETRY_RUN_ITEM]);
@@ -274,7 +268,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
     });
 
     // dev 가 두 세션에서 불린 적이 있다 — 런 없는 정본은 서버가 만든 세션의 키로만 받는다
-    const devId = agentIdByProvider(app, "dev");
+    const devId = await agentIdByProvider(app, "dev");
     await seedAgentSession(app.db, { conversationId: s.conversationId, agentId: devId });
     const ack = await app.orchestrator.onCanonical(
       runless(s.conversationId, "runless-closed"),
@@ -289,7 +283,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
     expect((await getMessage(app.db, ack.messageId ?? ""))?.runId).toBeUndefined();
     expect(created.find((p) => p.message.id === ack.messageId)?.silent).toBe(true);
     expect(pushes).toEqual([]);
-    expect(runIdsIn(app, s.channelId)).toEqual([]);
+    expect(await runIdsIn(app, s.channelId)).toEqual([]);
 
     // 대조 — 같은 채널의 열린 세션이면 런 없는 정본도 푸시된다(이 사례가 푸시 경로를 실제로 탄다)
     const open = await seedConversation(app.db, s.channelId);
@@ -331,7 +325,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
           FAKE_GATEWAY_ID,
         ),
       ).rejects.toMatchObject({ code: "FORBIDDEN", message: "이 대화에만 보낼 수 있습니다" });
-      expect(app.db.select().from(messages).where(eq(messages.externalId, outboundId)).all()).toEqual([]);
+      expect(await app.db.select().from(messages).where(eq(messages.externalId, outboundId))).toEqual([]);
     }
   });
 
@@ -356,7 +350,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
     const { headers } = await login(app);
     const removed = await app.fastify.inject({
       method: "DELETE",
-      url: `/api/v1/channels/${s.channelId}/members/${agentIdByProvider(app, "dev")}`,
+      url: `/api/v1/channels/${s.channelId}/members/${await agentIdByProvider(app, "dev")}`,
       headers,
     });
     expect(removed.statusCode).toBe(200);
@@ -368,7 +362,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
 
     expect(await getMessage(app.db, ack.messageId ?? "")).toMatchObject({ runId, authorType: "agent" });
     expect(created).toEqual([expect.objectContaining({ silent: true })]);
-    expect(runIdsIn(app, s.channelId)).toEqual([runId]);
+    expect(await runIdsIn(app, s.channelId)).toEqual([runId]);
     expect(adapter.calls.send).toHaveLength(1);
     expect(pushes).toEqual([]);
   });

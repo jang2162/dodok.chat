@@ -14,8 +14,8 @@ import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { GatewayConnectionConfig, OpenClawGateways } from "../../adapters/types";
 import { canApproveGateway } from "../../auth/policies";
-import type { Db, DbOrTx } from "../../db/client";
-import { agents, bridgeTokens, gateways } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one, changed, sole } from "../../db/client";
+import { agents, bridgeTokens, gateways } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 export type GatewayRow = typeof gateways.$inferSelect;
@@ -57,8 +57,7 @@ export async function listGatewayRows(db: DbOrTx, workspaceId: string): Promise<
     .select()
     .from(gateways)
     .where(eq(gateways.workspaceId, workspaceId))
-    .orderBy(asc(gateways.createdAt), asc(gateways.id))
-    .all();
+    .orderBy(asc(gateways.createdAt), asc(gateways.id));
 }
 
 export async function getGatewayRow(
@@ -66,11 +65,12 @@ export async function getGatewayRow(
   workspaceId: string,
   id: string,
 ): Promise<GatewayRow | undefined> {
-  return db
-    .select()
-    .from(gateways)
-    .where(and(eq(gateways.id, id), eq(gateways.workspaceId, workspaceId)))
-    .get();
+  return one(
+    db
+      .select()
+      .from(gateways)
+      .where(and(eq(gateways.id, id), eq(gateways.workspaceId, workspaceId))),
+  );
 }
 
 async function requireGatewayRow(db: DbOrTx, workspaceId: string, id: string): Promise<GatewayRow> {
@@ -86,17 +86,18 @@ async function assertNameFree(
   name: string,
   exceptId?: string,
 ): Promise<void> {
-  const taken = await tx
-    .select({ id: gateways.id })
-    .from(gateways)
-    .where(
-      and(
-        eq(gateways.workspaceId, workspaceId),
-        eq(gateways.name, name),
-        exceptId === undefined ? undefined : ne(gateways.id, exceptId),
+  const taken = await one(
+    tx
+      .select({ id: gateways.id })
+      .from(gateways)
+      .where(
+        and(
+          eq(gateways.workspaceId, workspaceId),
+          eq(gateways.name, name),
+          exceptId === undefined ? undefined : ne(gateways.id, exceptId),
+        ),
       ),
-    )
-    .get();
+  );
   if (taken) throw apiError("CONFLICT", "gateway name is already used", { field: "name" });
 }
 
@@ -111,24 +112,25 @@ export async function createGateway(
   const approved = canApproveGateway(actor.role);
   return db.tx(async (tx) => {
     await assertNameFree(tx, workspaceId, body.name);
-    return tx
-      .insert(gateways)
-      .values({
-        id: uuidv7(),
-        workspaceId,
-        name: body.name,
-        url: body.url,
-        token: body.token,
-        enabled: true,
-        ownerUserId: actor.userId,
-        approvedAt: approved ? now : null,
-        approvedBy: approved ? actor.userId : null,
-        lastVersion: null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .returning()
-      .get();
+    return sole(
+      tx
+        .insert(gateways)
+        .values({
+          id: uuidv7(),
+          workspaceId,
+          name: body.name,
+          url: body.url,
+          token: body.token,
+          enabled: true,
+          ownerUserId: actor.userId,
+          approvedAt: approved ? now : null,
+          approvedBy: approved ? actor.userId : null,
+          lastVersion: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning(),
+    );
   });
 }
 
@@ -162,12 +164,13 @@ export async function updateGateway(
       set.token = patch.token;
     if (patch.enabled !== undefined && patch.enabled !== current.enabled) set.enabled = patch.enabled;
     if (Object.keys(set).length === 0) return { before: current, row: current, changed: false };
-    const row = await tx
-      .update(gateways)
-      .set({ ...set, updatedAt: now })
-      .where(eq(gateways.id, id))
-      .returning()
-      .get();
+    const row = await sole(
+      tx
+        .update(gateways)
+        .set({ ...set, updatedAt: now })
+        .where(eq(gateways.id, id))
+        .returning(),
+    );
     return { before: current, row, changed: true };
   });
 }
@@ -190,12 +193,13 @@ export async function approveGateway(
     if (current.url !== seenUrl)
       throw apiError("CONFLICT", "gateway url changed — review it again", { field: "url" });
     if (current.approvedAt !== null) return { row: current, approved: false };
-    const row = await tx
-      .update(gateways)
-      .set({ approvedAt: now, approvedBy: actor.userId })
-      .where(eq(gateways.id, id))
-      .returning()
-      .get();
+    const row = await sole(
+      tx
+        .update(gateways)
+        .set({ approvedAt: now, approvedBy: actor.userId })
+        .where(eq(gateways.id, id))
+        .returning(),
+    );
     return { row, approved: true };
   });
 }
@@ -209,16 +213,17 @@ export async function deleteGateway(db: Db, workspaceId: string, id: string): Pr
     await requireGatewayRow(tx, workspaceId, id);
     const deletedTokens =
       (
-        await tx
-          .select({ n: sql<number>`count(*)` })
-          .from(bridgeTokens)
-          .where(eq(bridgeTokens.gatewayId, id))
-          .get()
+        await one(
+          tx
+            .select({ n: sql<number>`count(*)::int` })
+            .from(bridgeTokens)
+            .where(eq(bridgeTokens.gatewayId, id)),
+        )
       )?.n ?? 0;
-    const unboundAgents = (
-      await tx.update(agents).set({ gatewayId: null }).where(eq(agents.gatewayId, id)).run()
-    ).changes;
-    await tx.delete(gateways).where(eq(gateways.id, id)).run();
+    const unboundAgents = await changed(
+      tx.update(agents).set({ gatewayId: null }).where(eq(agents.gatewayId, id)),
+    );
+    await tx.delete(gateways).where(eq(gateways.id, id));
     return { unboundAgents, deletedTokens };
   });
 }
@@ -257,6 +262,5 @@ export async function setGatewayLastVersion(
   await db
     .update(gateways)
     .set({ lastVersion: version })
-    .where(and(eq(gateways.workspaceId, workspaceId), eq(gateways.id, id)))
-    .run();
+    .where(and(eq(gateways.workspaceId, workspaceId), eq(gateways.id, id)));
 }

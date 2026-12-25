@@ -1,3 +1,4 @@
+import { inOrg } from "./helpers/db";
 import { BridgeAuthGuard } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { ATTACHMENT_LIMITS, type Attachment } from "@dodok/shared";
@@ -13,9 +14,8 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type App, createApp, startAttachmentSweeper } from "../src/app";
-import { loadConfig } from "../src/config";
 import { SESSION_COOKIE } from "../src/auth";
-import { attachments, channels, workspaces } from "../src/db/schema.sqlite";
+import { attachments, channels } from "../src/db/schema";
 import { BlobStoreCheckError, localBlobPath as blobPath } from "../src/modules/attachments/blob-store";
 import { createS3BlobStore } from "../src/modules/attachments/s3-store";
 import { type BlobLocks, createBlobLocks, sha256Of } from "../src/modules/attachments/store";
@@ -23,12 +23,12 @@ import { registerAttachmentRoutes } from "../src/modules/attachments/routes";
 import { markBound, uploadAttachment } from "../src/modules/attachments/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { issueBridgeToken } from "../src/modules/setup/tokens";
-import { attachmentsDirOf, bootTestApp, login } from "./helpers/app";
+import { attachmentsDirOf, bootTestApp, login, testConfig } from "./helpers/app";
 import { testEnv } from "./helpers/env";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { MEMORY_S3_CONFIG, type MemoryS3, memoryS3 } from "./helpers/memory-s3";
 import { makePng, PDF_BYTES } from "./helpers/png";
-import { channelConversation, seedConversation } from "./helpers/seed";
+import { channelConversation, seedConversation, seedWorkspace } from "./helpers/seed";
 
 /** 그 테스트의 앱 가짜 Gateway 에 발급한 브리지 토큰 — beforeEach 가 채운다 */
 let BRIDGE_TOKEN: string;
@@ -123,14 +123,14 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
       payload,
     });
   /** 메시지 하나를 만들어 ids 를 묶는다 */
-  const bind = async (ids: string[], channelId = ch) => {
-    const m = await createUserMessage(app.db, app.bus, {
-      conversationId: await channelConversation(app.db, channelId),
-      authorId: app.ownerUserId,
+  const bind = async (ids: string[], channelId = ch, db = app.db, authorId = app.ownerUserId) => {
+    const m = await createUserMessage(db, app.bus, {
+      conversationId: await channelConversation(db, channelId),
+      authorId,
       bodyMd: "첨부",
       clientMsgId: `att-${++seq}`,
     });
-    await markBound(app.db, ids, m.id);
+    await markBound(db, ids, m.id);
   };
 
   it("사람: PNG 올리기 → 200 Attachment, 받기는 inline·nosniff·CSP·immutable", async () => {
@@ -275,10 +275,9 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     expect(missing.statusCode).toBe(404);
     expect(missing.json()).toMatchObject({ code: "NOT_FOUND" });
 
-    const ws = uuid();
-    app.db.insert(workspaces).values({ id: ws, name: "other", createdAt: new Date() }).run();
+    const { workspaceId: ws, userId: stranger } = await seedWorkspace(app.db);
     const other = uuid();
-    app.db
+    await inOrg(app.db, ws)
       .insert(channels)
       .values({
         id: other,
@@ -286,18 +285,17 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
         name: "other",
         relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
         visibility: "public",
-        createdBy: app.ownerUserId,
+        createdBy: stranger,
         createdAt: new Date(),
-      })
-      .run();
-    await seedConversation(app.db, other, { createdBy: app.ownerUserId, createdAt: new Date() });
+      });
+    await seedConversation(inOrg(app.db, ws), other, { createdBy: stranger, createdAt: new Date() });
     expect((await upload(makePng(1, 1), {}, other)).statusCode).toBe(404);
     // 다른 워크스페이스 채널 메시지에 묶인 첨부도 이 워크스페이스 사람에게는 없는 것이다
     const foreign = await uploadAttachment(
-      { db: app.db, store: app.blobStore },
-      { channelId: other, uploader: { type: "user", userId: app.ownerUserId }, bytes: makePng(8, 1) },
+      { db: inOrg(app.db, ws), store: app.blobStore },
+      { channelId: other, uploader: { type: "user", userId: stranger }, bytes: makePng(8, 1) },
     );
-    await bind([foreign.id], other);
+    await bind([foreign.id], other, inOrg(app.db, ws), stranger);
     const foreignGet = await app.fastify.inject({
       method: "GET",
       url: `/api/v1/attachments/${foreign.id}`,
@@ -306,7 +304,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     expect(foreignGet.statusCode).toBe(404);
     expect(foreignGet.json()).toMatchObject({ code: "NOT_FOUND" });
     const viaBridge = await bridgeUpload(PDF_BYTES, {
-      "x-dodok-conversation-id": await channelConversation(app.db, other),
+      "x-dodok-conversation-id": await channelConversation(inOrg(app.db, ws), other),
     });
     expect(viaBridge.statusCode).toBe(404);
 
@@ -404,7 +402,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
   it("저장값이 헤더로 못 쓰는 문자면(mime 에 개행) 파일을 열기 전에 500 — 블롭 fd 가 남지 않는다", async () => {
     const png = makePng(12, 12);
     const a = (await upload(png)).json() as Attachment;
-    app.db.update(attachments).set({ mime: "image/png\n" }).where(eq(attachments.id, a.id)).run();
+    await app.db.update(attachments).set({ mime: "image/png\n" }).where(eq(attachments.id, a.id));
     const path = blobPath(dir, sha256Of(png));
     const gets = s3?.count("GetObject");
     const r = await app.fastify.inject({
@@ -1077,7 +1075,7 @@ describe("테스트 헬퍼의 첨부 디렉터리", () => {
   });
 
   it("testEnv 만으로 createApp 을 부르면 부팅이 실패한다 — 앱끼리 디렉터리를 나눠 쓰거나 저장소에 쓰지 않게", async () => {
-    await expect(createApp(loadConfig(testEnv), { adapters: [new FakeAdapter()] })).rejects.toThrow(
+    await expect(createApp(await testConfig(testEnv), { adapters: [new FakeAdapter()] })).rejects.toThrow(
       /ENOTDIR/,
     );
   });

@@ -2,8 +2,8 @@ import { BridgeTokenRecord } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Db } from "../src/db/client";
-import { bridgeTokens } from "../src/db/schema.sqlite";
+import { type Db, one } from "../src/db/client";
+import { bridgeTokens } from "../src/db/schema";
 import { HttpError } from "../src/http/errors";
 import {
   BRIDGE_TOKEN_LAST_USED_INTERVAL_MS,
@@ -12,7 +12,7 @@ import {
   revokeBridgeToken as revokeFor,
   verifyBridgeTokenDb,
 } from "../src/modules/setup/tokens";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, rawSql, inOrg } from "./helpers/db";
 import { insertGateway } from "./helpers/gateways";
 import { seedWorkspace } from "./helpers/seed";
 
@@ -24,11 +24,11 @@ const at = (ms: number) => new Date(T0.getTime() + ms);
 let db: Db;
 let ws: string;
 
-beforeEach(() => {
-  db = newTestDb();
-  ws = seedWorkspace(db).workspaceId;
-  insertGateway(db, ws, { id: GW, name: "사무실" });
-  insertGateway(db, ws, { id: GW2, name: "집" });
+beforeEach(async () => {
+  db = await newTestDb();
+  ws = (await seedWorkspace(db)).workspaceId;
+  await insertGateway(db, ws, { id: GW, name: "사무실" });
+  await insertGateway(db, ws, { id: GW2, name: "집" });
 });
 
 // 대부분은 Gateway 하나(GW)로 본다 — Gateway 를 가르는 것은 아래 「Gateway 단위」
@@ -38,7 +38,8 @@ const listBridgeTokens = async (d: Db, w: string, connected: string | null) =>
   listFor(d, w, GW, new Set(connected === null ? [] : [connected]));
 const revokeBridgeToken = async (d: Db, w: string, id: string, now?: Date) => revokeFor(d, w, GW, id, now);
 
-const rows = () => db.select().from(bridgeTokens).all();
+const rowsOf = async (org: string) => inOrg(db, org).select().from(bridgeTokens);
+const rows = () => rowsOf(ws);
 
 describe("issueBridgeToken", () => {
   it("원문은 dbt_ + base64url 43자, 기록은 계약 모양이고 prefix 는 dbt_ 뒤 6자", async () => {
@@ -57,8 +58,8 @@ describe("issueBridgeToken", () => {
 
   it("DB 에는 원문이 없다 — 행 전체 JSON 에 원문의 어떤 12자 조각도 없고 hash 는 sha256(원문)", async () => {
     const { token } = await issueBridgeToken(db, ws, "a", T0);
-    const [row] = rows();
-    const dump = JSON.stringify(db.$client.prepare("SELECT * FROM bridge_tokens").all());
+    const [row] = await rows();
+    const dump = JSON.stringify(await rawSql(db, "SELECT * FROM bridge_tokens"));
     for (let i = 0; i + 12 <= token.length; i += 1) expect(dump).not.toContain(token.slice(i, i + 12));
     expect(row?.hash).toBe(createHash("sha256").update(token).digest("hex"));
   });
@@ -80,7 +81,7 @@ describe("issueBridgeToken", () => {
       expect(error).toBeInstanceOf(HttpError);
       expect((error as HttpError).body.code).toBe("VALIDATION");
     }
-    expect(rows()).toHaveLength(0);
+    expect(await rows()).toHaveLength(0);
     expect((await issueBridgeToken(db, ws, "x".repeat(60))).record.label).toHaveLength(60);
   });
 });
@@ -97,17 +98,17 @@ describe("verifyBridgeTokenDb", () => {
 
   it("lastUsedAt 은 처음 쓸 때 채우고, 그 뒤로는 1분에 한 번만 갱신한다", async () => {
     const { token, record } = await issueBridgeToken(db, ws, "a", T0);
-    const lastUsed = () =>
-      db.select().from(bridgeTokens).where(eq(bridgeTokens.id, record.id)).get()?.lastUsedAt;
+    const lastUsed = async () =>
+      (await one(db.select().from(bridgeTokens).where(eq(bridgeTokens.id, record.id))))?.lastUsedAt;
     await verifyBridgeTokenDb(db, token, at(1_000));
-    expect(lastUsed()).toEqual(at(1_000));
+    expect(await lastUsed()).toEqual(at(1_000));
     await verifyBridgeTokenDb(db, token, at(1_000 + BRIDGE_TOKEN_LAST_USED_INTERVAL_MS - 1));
-    expect(lastUsed()).toEqual(at(1_000));
+    expect(await lastUsed()).toEqual(at(1_000));
     await verifyBridgeTokenDb(db, token, at(1_000 + BRIDGE_TOKEN_LAST_USED_INTERVAL_MS));
-    expect(lastUsed()).toEqual(at(1_000 + BRIDGE_TOKEN_LAST_USED_INTERVAL_MS));
+    expect(await lastUsed()).toEqual(at(1_000 + BRIDGE_TOKEN_LAST_USED_INTERVAL_MS));
     // 틀린 토큰은 어느 행도 건드리지 않는다
     await verifyBridgeTokenDb(db, "dbt_wrong", at(10 * BRIDGE_TOKEN_LAST_USED_INTERVAL_MS));
-    expect(lastUsed()).toEqual(at(1_000 + BRIDGE_TOKEN_LAST_USED_INTERVAL_MS));
+    expect(await lastUsed()).toEqual(at(1_000 + BRIDGE_TOKEN_LAST_USED_INTERVAL_MS));
   });
 
   it("검증한 토큰의 행만 lastUsedAt 을 채운다 — 다른 행은 그대로", async () => {
@@ -115,7 +116,7 @@ describe("verifyBridgeTokenDb", () => {
     const b = await issueBridgeToken(db, ws, "b", T0);
     await issueFor(db, ws, GW2, "c", T0);
     await verifyBridgeTokenDb(db, a.token, at(1_000));
-    const byId = new Map(rows().map((r) => [r.id, r.lastUsedAt]));
+    const byId = new Map((await rows()).map((r) => [r.id, r.lastUsedAt]));
     expect(byId.get(a.record.id)).toEqual(at(1_000));
     expect(byId.get(b.record.id)).toBeNull();
     expect([...byId.values()].filter((v) => v !== null)).toHaveLength(1);
@@ -135,22 +136,31 @@ describe("listBridgeTokens·revokeBridgeToken", () => {
     for (const t of list) expect(BridgeTokenRecord.strict().parse(t)).toEqual(t);
     const dump = JSON.stringify(list);
     expect(dump).not.toContain(a.token);
-    expect(dump).not.toContain(rows()[0]?.hash);
+    expect(dump).not.toContain((await rows())[0]?.hash);
     expect((await listBridgeTokens(db, ws, null)).every((t) => !t.connected)).toBe(true);
   });
 
   it("없는 id·다른 워크스페이스 id 는 false, 두 번 폐기해도 처음 revokedAt 을 지킨다", async () => {
-    const other = seedWorkspace(db, { userHandle: "o" }).workspaceId;
-    insertGateway(db, other, { id: "0f0f0f0f-0000-4000-8000-0000000000a3", name: "남의 것" });
-    const { record } = await issueFor(db, other, "0f0f0f0f-0000-4000-8000-0000000000a3", "o", T0);
+    const other = (await seedWorkspace(db, { userHandle: "o" })).workspaceId;
+    await insertGateway(inOrg(db, other), other, {
+      id: "0f0f0f0f-0000-4000-8000-0000000000a3",
+      name: "남의 것",
+    });
+    const { record } = await issueFor(
+      inOrg(db, other),
+      other,
+      "0f0f0f0f-0000-4000-8000-0000000000a3",
+      "o",
+      T0,
+    );
     expect(await revokeBridgeToken(db, ws, record.id, at(1))).toBe(false);
-    expect(rows()[0]?.revokedAt).toBeNull();
+    expect((await rowsOf(other))[0]?.revokedAt).toBeNull();
     expect(await revokeBridgeToken(db, ws, "01999999-0000-7000-8000-000000000000", at(1))).toBe(false);
     const revokeOther = async (now: Date) =>
-      revokeFor(db, other, "0f0f0f0f-0000-4000-8000-0000000000a3", record.id, now);
+      revokeFor(inOrg(db, other), other, "0f0f0f0f-0000-4000-8000-0000000000a3", record.id, now);
     expect(await revokeOther(at(2))).toBe(true);
     expect(await revokeOther(at(3))).toBe(true);
-    expect(rows()[0]?.revokedAt).toEqual(at(2));
+    expect((await rowsOf(other))[0]?.revokedAt).toEqual(at(2));
   });
 });
 
@@ -176,7 +186,7 @@ describe("Gateway 단위(멀티 Gateway 스펙 「바뀌는 표」 절)", () => 
   it("Gateway 를 지우면 그 Gateway 의 토큰 행도 지워진다(FK cascade)", async () => {
     await issueFor(db, ws, GW, "a", T0);
     const b = await issueFor(db, ws, GW2, "b", T0);
-    db.$client.prepare("DELETE FROM gateways WHERE id = ?").run(GW);
-    expect(rows().map((r) => r.id)).toEqual([b.record.id]);
+    await rawSql(db, "DELETE FROM gateways WHERE id = $1", [GW]);
+    expect((await rows()).map((r) => r.id)).toEqual([b.record.id]);
   });
 });

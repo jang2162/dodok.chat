@@ -1,8 +1,8 @@
 import { OpsEvent, type OpsEventKind, type OpsSeverity, type OpsUnacked } from "@dodok/shared";
 import { and, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import type { Db, DbOrTx } from "../../db/client";
-import { opsEvents } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one, changed, sole } from "../../db/client";
+import { opsEvents } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { OpsRecordInput } from "./service";
 
@@ -96,45 +96,41 @@ export async function recordEventChange(
           isNull(opsEvents.ackedAt),
           gte(opsEvents.lastAt, new Date(now.getTime() - OPS_GROUP_WINDOW_MS)),
         );
-    const found = await tx
-      .select()
-      .from(opsEvents)
-      .where(open)
-      .orderBy(desc(opsEvents.lastAt))
-      .limit(1)
-      .get();
+    const found = await one(tx.select().from(opsEvents).where(open).orderBy(desc(opsEvents.lastAt)).limit(1));
     if (found) {
       const raised = SEVERITY_RANK[input.severity] > SEVERITY_RANK[found.severity];
       const merged = { ...found.detail, ...detail };
       assertStorable(input.key, merged);
-      const updated = await tx
-        .update(opsEvents)
-        .set({
-          count: sql`${opsEvents.count} + 1`,
-          lastAt: now,
-          severity: raised ? input.severity : found.severity,
-          detail: merged,
-        })
-        .where(eq(opsEvents.id, found.id))
-        .returning()
-        .get();
+      const updated = await sole(
+        tx
+          .update(opsEvents)
+          .set({
+            count: sql`${opsEvents.count} + 1`,
+            lastAt: now,
+            severity: raised ? input.severity : found.severity,
+            detail: merged,
+          })
+          .where(eq(opsEvents.id, found.id))
+          .returning(),
+      );
       return { event: toOpsEvent(updated), change: raised ? "raised" : "grouped" };
     }
-    const inserted = await tx
-      .insert(opsEvents)
-      .values({
-        id: uuidv7(),
-        workspaceId,
-        kind: input.kind,
-        severity: input.severity,
-        key: input.key,
-        detail,
-        count: 1,
-        firstAt: now,
-        lastAt: now,
-      })
-      .returning()
-      .get();
+    const inserted = await sole(
+      tx
+        .insert(opsEvents)
+        .values({
+          id: uuidv7(),
+          workspaceId,
+          kind: input.kind,
+          severity: input.severity,
+          key: input.key,
+          detail,
+          count: 1,
+          firstAt: now,
+          lastAt: now,
+        })
+        .returning(),
+    );
     return { event: toOpsEvent(inserted), change: "created" };
   });
 }
@@ -152,30 +148,32 @@ export async function resolveEvent(
   at: Date,
 ): Promise<OpsEvent | null> {
   return db.tx(async (tx) => {
-    const found = await tx
-      .select()
-      .from(opsEvents)
-      .where(
-        and(
-          eq(opsEvents.workspaceId, workspaceId),
-          eq(opsEvents.kind, kind),
-          eq(opsEvents.key, key),
-          isNull(opsEvents.resolvedAt),
-        ),
-      )
-      .orderBy(desc(opsEvents.lastAt))
-      .limit(1)
-      .get();
+    const found = await one(
+      tx
+        .select()
+        .from(opsEvents)
+        .where(
+          and(
+            eq(opsEvents.workspaceId, workspaceId),
+            eq(opsEvents.kind, kind),
+            eq(opsEvents.key, key),
+            isNull(opsEvents.resolvedAt),
+          ),
+        )
+        .orderBy(desc(opsEvents.lastAt))
+        .limit(1),
+    );
     if (!found) return null;
     const threshold = typeof found.detail.thresholdMs === "number" ? found.detail.thresholdMs : 0;
     const detail = { ...found.detail, downMs: at.getTime() - found.firstAt.getTime() + threshold };
     assertStorable(found.key, detail);
-    const updated = await tx
-      .update(opsEvents)
-      .set({ resolvedAt: at, lastAt: at, detail })
-      .where(eq(opsEvents.id, found.id))
-      .returning()
-      .get();
+    const updated = await sole(
+      tx
+        .update(opsEvents)
+        .set({ resolvedAt: at, lastAt: at, detail })
+        .where(eq(opsEvents.id, found.id))
+        .returning(),
+    );
     return toOpsEvent(updated);
   });
 }
@@ -190,18 +188,16 @@ export async function ackEvents(db: DbOrTx, workspaceId: string, upTo: Date, at:
         and(eq(opsEvents.workspaceId, workspaceId), isNull(opsEvents.ackedAt), lte(opsEvents.lastAt, upTo)),
       )
       .returning()
-      .all()
   ).map(toOpsEvent);
 }
 
 /** 확인 안 한 warn·error 줄 수(count 합이 아니라 줄 수). info 는 세지 않는다 */
 export async function unackedCounts(db: DbOrTx, workspaceId: string): Promise<OpsUnacked> {
   const counts = await db
-    .select({ severity: opsEvents.severity, n: sql<number>`count(*)` })
+    .select({ severity: opsEvents.severity, n: sql<number>`count(*)::int` })
     .from(opsEvents)
     .where(and(eq(opsEvents.workspaceId, workspaceId), isNull(opsEvents.ackedAt)))
-    .groupBy(opsEvents.severity)
-    .all();
+    .groupBy(opsEvents.severity);
   const of = (severity: OpsSeverity) => counts.find((c) => c.severity === severity)?.n ?? 0;
   return { warn: of("warn"), error: of("error") };
 }
@@ -217,13 +213,12 @@ export async function sumCountsSince(
   since: Date,
 ): Promise<Map<string, number>> {
   const rows = await db
-    .select({ key: opsEvents.key, n: sql<number>`sum(${opsEvents.count})` })
+    .select({ key: opsEvents.key, n: sql<number>`sum(${opsEvents.count})::float8` })
     .from(opsEvents)
     .where(
       and(eq(opsEvents.workspaceId, workspaceId), eq(opsEvents.kind, kind), gte(opsEvents.lastAt, since)),
     )
-    .groupBy(opsEvents.key)
-    .all();
+    .groupBy(opsEvents.key);
   return new Map(rows.map((r) => [r.key, r.n]));
 }
 
@@ -254,8 +249,7 @@ export async function listEvents(
       ),
     )
     .orderBy(desc(opsEvents.lastAt), desc(opsEvents.id))
-    .limit(limit + 1)
-    .all();
+    .limit(limit + 1);
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -266,17 +260,16 @@ export async function listEvents(
 
 /** last_at 이 now - 30일 보다 앞인 줄을 지우고 그 수를 돌려준다 */
 export async function sweepEvents(db: DbOrTx, workspaceId: string, now: Date): Promise<number> {
-  return (
-    await db
+  return await changed(
+    db
       .delete(opsEvents)
       .where(
         and(
           eq(opsEvents.workspaceId, workspaceId),
           lt(opsEvents.lastAt, new Date(now.getTime() - OPS_RETENTION_MS)),
         ),
-      )
-      .run()
-  ).changes;
+      ),
+  );
 }
 
 function parseCursor(cursor: string): { lastAt: Date; id: string } {

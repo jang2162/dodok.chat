@@ -1,39 +1,33 @@
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { createDb } from "../src/db/client";
-import { channels, messages, users, workspaces } from "../src/db/schema.sqlite";
+import { newTestDb } from "./helpers/db";
+import { channels, messages, users, workspaces } from "../src/db/schema";
 import { allocateSeq } from "../src/modules/messages/seq";
 import { channelConversation, seedConversation } from "./helpers/seed";
 
 async function seed() {
-  const db = createDb(":memory:");
-  const ws = uuid();
+  const db = await newTestDb();
+  const ws = db.orgId;
   const user = uuid();
   const ch = uuid();
-  await db.insert(workspaces).values({ id: ws, name: "w", createdAt: new Date() }).run();
-  await db
-    .insert(users)
-    .values({
-      id: user,
-      workspaceId: ws,
-      handle: "jang",
-      displayName: "장",
-      authProvider: "local",
-      createdAt: new Date(),
-    })
-    .run();
-  await db
-    .insert(channels)
-    .values({
-      id: ch,
-      workspaceId: ws,
-      name: "g",
-      relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
-      visibility: "public",
-      createdBy: user,
-      createdAt: new Date(),
-    })
-    .run();
+  await db.insert(workspaces).values({ id: ws, name: "w", createdAt: new Date() });
+  await db.insert(users).values({
+    id: user,
+    workspaceId: ws,
+    handle: "jang",
+    displayName: "장",
+    authProvider: "local",
+    createdAt: new Date(),
+  });
+  await db.insert(channels).values({
+    id: ch,
+    workspaceId: ws,
+    name: "g",
+    relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
+    visibility: "public",
+    createdBy: user,
+    createdAt: new Date(),
+  });
   await seedConversation(db, ch, { createdBy: user, createdAt: new Date() });
   return { db, ch };
 }
@@ -45,20 +39,17 @@ describe("allocateSeq", () => {
     for (let i = 0; i < 100; i++) {
       await db.tx(async (tx) => {
         const seq = await allocateSeq(tx, ch);
-        await tx
-          .insert(messages)
-          .values({
-            id: uuid(),
-            channelId: ch,
-            conversationId: await channelConversation(db, ch),
-            seq,
-            kind: "normal",
-            authorType: "user",
-            bodyMd: "m",
-            mentions: { agents: [], users: [] },
-            createdAt: new Date(),
-          })
-          .run();
+        await tx.insert(messages).values({
+          id: uuid(),
+          channelId: ch,
+          conversationId: await channelConversation(db, ch),
+          seq,
+          kind: "normal",
+          authorType: "user",
+          bodyMd: "m",
+          mentions: { agents: [], users: [] },
+          createdAt: new Date(),
+        });
         seqs.push(seq);
       });
     }

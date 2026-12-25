@@ -1,12 +1,15 @@
 import { ConfigError } from "@sillplate/config";
+import { MigrationError, MigrationPendingError } from "@sillplate/db";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createApp } from "./app";
 import { configCheck, loadConfig } from "./config";
+import { ServerLockError } from "./db/server-lock";
 import { DB_USAGE, runDbCommand } from "./db-cli";
 import { BlobStoreCheckError } from "./modules/attachments/blob-store";
 import { startRunState } from "./modules/ops/health";
 import { installProcessHandlers } from "./process-handlers";
+import { SqliteImportError } from "./sqlite-import/error";
 import { dataDirErrorMessage, isBundled, unwritableDataPath } from "./runtime";
 
 /**
@@ -52,6 +55,9 @@ async function run(argv: readonly string[]): Promise<void> {
   process.exitCode = command === "--help" ? 0 : 2;
 }
 
+/** 고치는 법을 담은 부팅 오류 — 스택 없이 그 문구만 낸다 */
+const SHORT_BOOT_ERRORS = [MigrationError, MigrationPendingError, SqliteImportError, ServerLockError];
+
 async function serve(): Promise<void> {
   // 자료를 열기 전에 — 틀린 설정(남은 옛 이름 포함)이면 스택 없이 무엇을 고칠지만 찍고 끝낸다
   const config = (() => {
@@ -78,6 +84,10 @@ async function serve(): Promise<void> {
     // 첨부 저장소(S3)에 닿지 않으면 한 줄로 끝낸다 — 문구에 키·시크릿이 없다(blob-store.ts). 나머지 부팅 오류는 그대로 던진다
     if (err instanceof BlobStoreCheckError) {
       console.error(err.message);
+      process.exit(1);
+    }
+    if (SHORT_BOOT_ERRORS.some((type) => err instanceof type)) {
+      console.error((err as Error).message);
       process.exit(1);
     }
     throw err;

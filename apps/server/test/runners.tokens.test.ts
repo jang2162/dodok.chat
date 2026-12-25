@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { SESSION_COOKIE } from "../src/auth";
 import type { Db } from "../src/db/client";
-import { bridgeTokens, opsEvents, runnerTokens, users } from "../src/db/schema.sqlite";
+import { bridgeTokens, opsEvents, runnerTokens, users } from "../src/db/schema";
 import { HttpError } from "../src/http/errors";
 import {
   activeRunnerTokenCount,
@@ -17,7 +17,7 @@ import {
 } from "../src/modules/runners/tokens";
 import { issueBridgeToken, verifyBridgeTokenDb } from "../src/modules/setup/tokens";
 import { bootTestApp, login } from "./helpers/app";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, rawSql, inOrg } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { seedWorkspace } from "./helpers/seed";
 
@@ -27,34 +27,32 @@ const at = (ms: number) => new Date(T0.getTime() + ms);
 let db: Db;
 let ws: string;
 
-beforeEach(() => {
-  db = newTestDb();
-  ws = seedWorkspace(db).workspaceId;
+beforeEach(async () => {
+  db = await newTestDb();
+  ws = (await seedWorkspace(db)).workspaceId;
 });
 
 /** 이 워크스페이스의 두 번째 사용자 — 주인 칸이 users 를 가리킨다 */
-function seedWorkspaceUser(): { userId: string } {
+async function seedWorkspaceUser(): Promise<{ userId: string }> {
   const userId = randomUUID();
-  db.insert(users)
-    .values({
-      id: userId,
-      workspaceId: ws,
-      handle: "mia",
-      displayName: "mia",
-      authProvider: "local",
-      createdAt: T0,
-    })
-    .run();
+  await db.insert(users).values({
+    id: userId,
+    workspaceId: ws,
+    handle: "mia",
+    displayName: "mia",
+    authProvider: "local",
+    createdAt: T0,
+  });
   return { userId };
 }
 
-const rows = () => db.select().from(runnerTokens).all();
+const rows = async () => db.select().from(runnerTokens);
 
 describe("issueRunnerToken", () => {
   it("발급한 러너 토큰은 주인(발급한 사람)을 행과 기록에 남긴다", async () => {
-    const { userId } = seedWorkspaceUser();
+    const { userId } = await seedWorkspaceUser();
     const { record } = await issueRunnerToken(db, ws, "mac", userId, T0);
-    expect(rows()[0]?.ownerUserId).toBe(userId);
+    expect((await rows())[0]?.ownerUserId).toBe(userId);
     expect(record.ownerUserId).toBe(userId);
   });
 
@@ -74,14 +72,14 @@ describe("issueRunnerToken", () => {
 
   it("DB 에는 원문이 없다 — 행 전체 JSON 에 원문의 어떤 12자 조각도 없고 hash 는 sha256(원문)", async () => {
     const { token } = await issueRunnerToken(db, ws, "a", null, T0);
-    const dump = JSON.stringify(db.$client.prepare("SELECT * FROM runner_tokens").all());
+    const dump = JSON.stringify(await rawSql(db, "SELECT * FROM runner_tokens"));
     for (let i = 0; i + 12 <= token.length; i += 1) expect(dump).not.toContain(token.slice(i, i + 12));
-    expect(rows()[0]?.hash).toBe(createHash("sha256").update(token).digest("hex"));
+    expect((await rows())[0]?.hash).toBe(createHash("sha256").update(token).digest("hex"));
   });
 
   it("브리지 토큰 표에는 쓰지 않는다", async () => {
     await issueRunnerToken(db, ws, "a", null, T0);
-    expect(await db.select().from(bridgeTokens).all()).toEqual([]);
+    expect(await db.select().from(bridgeTokens)).toEqual([]);
   });
 
   it("라벨이 비었거나 61자면 VALIDATION", async () => {
@@ -94,7 +92,7 @@ describe("issueRunnerToken", () => {
         expect((err as HttpError).body.code).toBe("VALIDATION");
       }
     }
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
   });
 });
 
@@ -108,7 +106,7 @@ describe("verifyRunnerTokenDb", () => {
   });
 
   it("브리지 토큰으로는 러너가 못 붙고, 러너 토큰으로는 브리지가 못 붙는다", async () => {
-    insertGateway(db, ws);
+    await insertGateway(db, ws);
     const bridge = (await issueBridgeToken(db, ws, FAKE_GATEWAY_ID, "gw", T0)).token;
     const runner = (await issueRunnerToken(db, ws, "laptop", null, T0)).token;
     expect(await verifyRunnerTokenDb(db, bridge, T0)).toBeNull();
@@ -124,11 +122,11 @@ describe("verifyRunnerTokenDb", () => {
   it("통과하면 lastUsedAt 을 채우고, 간격 안의 재검증은 쓰지 않는다", async () => {
     const { token } = await issueRunnerToken(db, ws, "laptop", null, T0);
     await verifyRunnerTokenDb(db, token, at(10));
-    expect(rows()[0]?.lastUsedAt).toEqual(at(10));
+    expect((await rows())[0]?.lastUsedAt).toEqual(at(10));
     await verifyRunnerTokenDb(db, token, at(10 + RUNNER_TOKEN_LAST_USED_INTERVAL_MS - 1));
-    expect(rows()[0]?.lastUsedAt).toEqual(at(10));
+    expect((await rows())[0]?.lastUsedAt).toEqual(at(10));
     await verifyRunnerTokenDb(db, token, at(10 + RUNNER_TOKEN_LAST_USED_INTERVAL_MS));
-    expect(rows()[0]?.lastUsedAt).toEqual(at(10 + RUNNER_TOKEN_LAST_USED_INTERVAL_MS));
+    expect((await rows())[0]?.lastUsedAt).toEqual(at(10 + RUNNER_TOKEN_LAST_USED_INTERVAL_MS));
   });
 
   it("touch: false 면 통과해도 lastUsedAt 을 쓰지 않는다", async () => {
@@ -137,7 +135,7 @@ describe("verifyRunnerTokenDb", () => {
       tokenId: record.id,
       label: "laptop",
     });
-    expect(rows()[0]?.lastUsedAt).toBeNull();
+    expect((await rows())[0]?.lastUsedAt).toBeNull();
   });
 });
 
@@ -157,20 +155,20 @@ describe("listRunnerTokens·revokeRunnerToken·activeRunnerTokenCount", () => {
   });
 
   it("다른 워크스페이스의 토큰은 목록·폐기·개수에서 빠진다", async () => {
-    const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
-    const theirs = (await issueRunnerToken(db, other, "theirs", null, T0)).record;
+    const other = (await seedWorkspace(db, { userHandle: "other" })).workspaceId;
+    const theirs = (await issueRunnerToken(inOrg(db, other), other, "theirs", null, T0)).record;
     await issueRunnerToken(db, ws, "mine", null, T0);
     expect((await listRunnerTokens(db, ws, new Set())).map((r) => r.label)).toEqual(["mine"]);
     expect(await revokeRunnerToken(db, ws, theirs.id, T0)).toBe(false);
     expect(await activeRunnerTokenCount(db, ws)).toBe(1);
-    expect(await activeRunnerTokenCount(db, other)).toBe(1);
+    expect(await activeRunnerTokenCount(inOrg(db, other), other)).toBe(1);
   });
 
   it("이미 폐기된 행은 처음 revokedAt 을 지키고 true, 없는 id 는 false", async () => {
     const { record } = await issueRunnerToken(db, ws, "a", null, T0);
     expect(await revokeRunnerToken(db, ws, record.id, at(1))).toBe(true);
     expect(await revokeRunnerToken(db, ws, record.id, at(2))).toBe(true);
-    expect(rows()[0]?.revokedAt).toEqual(at(1));
+    expect((await rows())[0]?.revokedAt).toEqual(at(1));
     expect(await revokeRunnerToken(db, ws, "01a09fc9-d204-7551-89d6-38544d07a101", at(3))).toBe(false);
   });
 });
@@ -211,7 +209,7 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
     await revokeRunnerToken(app.db, app.workspaceId, record.id);
     expect((await self(bearer(revoked))).statusCode).toBe(401);
     expect((await self(bearer(`drn_${"x".repeat(43)}`))).statusCode).toBe(401);
-    expect(app.db.select().from(opsEvents).all()).toEqual([]);
+    expect(await app.db.select().from(opsEvents)).toEqual([]);
     // 셋째 실패로 막힌다 — 핸드셰이크·첨부와 같은 카운터라 그 뒤에는 맞는 토큰도 429
     expect((await self(bearer("wrong"))).statusCode).toBe(401);
     const blocked = await self(bearer(live));
@@ -224,7 +222,7 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
       headers: bearer(live),
     });
     expect(attachment.statusCode).toBe(429);
-    const events = app.db.select().from(opsEvents).all();
+    const events = await app.db.select().from(opsEvents);
     expect(events.filter((e) => e.kind === "bridge_auth_blocked").map((e) => e.detail)).toEqual([
       { ipPrefix: "127.0.0.0/24", path: "runner" },
     ]);
@@ -242,7 +240,7 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
     // Bearer 가 아예 없으면 맞혀 보는 시도가 아니다 — 한도(3)만큼 불러도 공용 실패 카운터가 차지 않는다
     for (let i = 0; i < 3; i++) expect((await self(cookie)).statusCode).toBe(401);
     expect((await self(bearer(live))).statusCode).toBe(200);
-    expect(app.db.select().from(opsEvents).all()).toEqual([]);
+    expect(await app.db.select().from(opsEvents)).toEqual([]);
     // 세션 토큰을 Bearer 로 내밀면 틀린 러너 토큰이다
     expect((await self(bearer(session))).statusCode).toBe(401);
   });
@@ -250,11 +248,7 @@ describe("GET /api/v1/setup/runner-tokens/self — 러너 토큰이 자기 id �
   it("self does not update lastUsedAt", async () => {
     const { token, record } = await issueRunnerToken(app.db, app.workspaceId, "macbook", null);
     expect((await self(bearer(token))).statusCode).toBe(200);
-    const row = app.db
-      .select()
-      .from(runnerTokens)
-      .all()
-      .find((r) => r.id === record.id);
+    const row = (await app.db.select().from(runnerTokens)).find((r) => r.id === record.id);
     // 앱의 러너 점검이 한 번도 붙지 않은 러너를 「설치됨」으로 만들지 않는다(웹 RunnerDetail 은 lastUsedAt 으로 본다)
     expect(row?.lastUsedAt).toBeNull();
   });

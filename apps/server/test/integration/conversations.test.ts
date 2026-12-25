@@ -4,6 +4,7 @@
  * 닫는 순간 도는 런은 멈추고(가짜 Gateway 에 chat.abort), 그 뒤 온 늦은 정본은 그 세션에 저장만 된다(릴레이·푸시 없음).
  * 한 채널의 두 세션은 세션 키·맥락이 따로이고 병렬로 돌며, 릴레이는 그 세션 안에서만 잇고, 세션 키의 대화 밖으로 온 정본은 저장하지 않는다
  */
+import { one } from "../../src/db/client";
 import { randomUUID } from "node:crypto";
 import {
   type Channel,
@@ -17,7 +18,7 @@ import {
 } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { conversations, messages, runs, users } from "../../src/db/schema.sqlite";
+import { conversations, messages, runs, users } from "../../src/db/schema";
 import { getRun } from "../../src/modules/runs/store";
 import { createScenario } from "../fakes/scenario";
 import { bootLiveApp, type LiveApp } from "../helpers/live-app";
@@ -61,7 +62,7 @@ describe("통합 — 세션 닫기", () => {
     const trigger = await sendMessage(log.socket, channel.id, "@dev 길게 봐줘");
     const conversationId = trigger.conversationId;
     const run = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
+      async () => log.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
       "dev 런 streaming",
     );
 
@@ -82,7 +83,7 @@ describe("통합 — 세션 닫기", () => {
       ),
     ).toBe(true);
     const notice = await log.until(
-      () => log.created.find((m) => m.kind === "system" && m.bodyMd.endsWith("이 세션을 닫았습니다")),
+      async () => log.created.find((m) => m.kind === "system" && m.bodyMd.endsWith("이 세션을 닫았습니다")),
       "닫기 시스템 메시지",
     );
     expect(notice.conversationId).toBe(conversationId);
@@ -106,7 +107,7 @@ describe("통합 — 세션 닫기", () => {
       text: "@fin 늦었지만 답",
       attachmentIds: [],
     });
-    const stored = await log.until(() => log.created.find((m) => m.id === late.messageId), "늦은 정본");
+    const stored = await log.until(async () => log.created.find((m) => m.id === late.messageId), "늦은 정본");
     expect(stored).toMatchObject({ conversationId, authorId: dev.id, runId: run.id });
     expect(silent.find((p) => p.message.id === late.messageId)?.silent).toBe(true);
     await scenario.idle();
@@ -169,13 +170,14 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
 
     const inA = await sendIn(log.socket, channel.id, "@dev A 질문", { conversationId: a.id });
     const runA = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
+      async () => log.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
       "A 런 streaming",
     );
     expect(runA.conversationId).toBe(a.id);
     await sendIn(log.socket, channel.id, "@dev B 질문", { conversationId: b.id });
     const runB = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.conversationId === b.id && s.status === "done"),
+      async () =>
+        log.states.find((s) => s.agentId === dev.id && s.conversationId === b.id && s.status === "done"),
       "B 런 done",
     );
     // B 가 끝나는 동안 A 는 여전히 돈다 — 세션 큐가 따로다
@@ -200,7 +202,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
 
     // 스레드는 그 세션 안의 하위 세션 — 루트는 A 의 글
     await sendIn(log.socket, channel.id, "@dev 스레드에서", { conversationId: a.id }, inA.message.id);
-    const turnThread = await log.until(() => scenario.turns[2], "스레드 인바운드");
+    const turnThread = await log.until(async () => scenario.turns[2], "스레드 인바운드");
     expect(turnThread.delivery).toMatchObject({
       conversationId: a.id,
       threadId: inA.message.id,
@@ -223,12 +225,16 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
     const a = (await sendIn(log.socket, channel.id, "@dev A 부탁", { newConversation: { title: "세션 A" } }))
       .conversation;
     if (!a) throw new Error("세션이 없다");
-    await log.until(() => log.states.find((s) => s.agentId === fin.id && s.status === "done"), "A 의 fin 런");
+    await log.until(
+      async () => log.states.find((s) => s.agentId === fin.id && s.status === "done"),
+      "A 의 fin 런",
+    );
     const b = (await sendIn(log.socket, channel.id, "@dev B 부탁", { newConversation: { title: "세션 B" } }))
       .conversation;
     if (!b) throw new Error("세션이 없다");
     await log.until(
-      () => log.states.filter((s) => s.agentId === fin.id && s.status === "done").length >= 2 || undefined,
+      async () =>
+        log.states.filter((s) => s.agentId === fin.id && s.status === "done").length >= 2 || undefined,
       "B 의 fin 런",
     );
     await scenario.idle();
@@ -257,18 +263,18 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       .conversation;
     if (!b) throw new Error("세션이 없다");
     // B 가 「최근 열린 대화」 1순위가 되게 — 릴레이가 그 함수로 자리를 고르면 fin 런이 B 로 간다
-    live.app.db
+    await live.app.db
       .update(conversations)
       .set({ lastMessageAt: new Date(Date.now() + 3600_000) })
-      .where(eq(conversations.id, b.id))
-      .run();
+      .where(eq(conversations.id, b.id));
     const a = (await sendIn(log.socket, channel.id, "@dev A 부탁", { newConversation: { title: "세션 A" } }))
       .conversation;
     if (!a) throw new Error("세션이 없다");
     const finRun = await log.until(
-      () => log.states.find((s) => s.agentId === fin.id && s.status === "done"),
+      async () => log.states.find((s) => s.agentId === fin.id && s.status === "done"),
       "fin 릴레이 런 done",
     );
+    await vi.waitFor(() => expect(scenario.turns).toHaveLength(3), 5_000);
     await scenario.idle();
     expect(finRun.conversationId).toBe(a.id);
     expect(log.states.some((s) => s.conversationId === b.id)).toBe(false);
@@ -294,7 +300,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
     });
     const doneIn = (conversationId: string, n: number) =>
       log.until(
-        () =>
+        async () =>
           log.states.filter(
             (s) => s.agentId === dev.id && s.conversationId === conversationId && s.status === "done",
           ).length >= n || undefined,
@@ -313,11 +319,12 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
     await doneIn(b.id, 1);
     await scenario.idle();
 
-    const answerA = live.app.db
-      .select()
-      .from(messages)
-      .where(and(eq(messages.conversationId, a.id), eq(messages.authorType, "agent")))
-      .get();
+    const answerA = await one(
+      live.app.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.conversationId, a.id), eq(messages.authorType, "agent"))),
+    );
     if (!answerA) throw new Error("A 의 답이 없다");
     const reacted = await (log.socket.emitWithAck as (e: string, p: unknown) => Promise<{ ok: boolean }>)(
       "reaction.set",
@@ -356,14 +363,14 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       .conversation;
     if (!a || !b) throw new Error("세션이 없다");
     const runA = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
+      async () => log.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
       "A 런 streaming",
     );
     const other = await rest<{ channel: { id: string } }>(live, "POST", "/channels", { name: "other" });
     const otherConversation = await channelConversation(live.app.db, other.body.channel.id);
     const keyA = dodokSessionKey("dev", a.id);
-    const storedFor = (outboundId: string) =>
-      live.app.db.select().from(messages).where(eq(messages.externalId, outboundId)).all();
+    const storedFor = async (outboundId: string) =>
+      live.app.db.select().from(messages).where(eq(messages.externalId, outboundId));
 
     for (const [label, conversationId] of [
       ["같은 채널의 다른 세션", b.id],
@@ -383,15 +390,14 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
             attachmentIds: [],
           }),
         ).rejects.toThrow("FORBIDDEN: 이 대화에만 보낼 수 있습니다");
-        expect(storedFor(outboundId)).toEqual([]);
+        expect(await storedFor(outboundId)).toEqual([]);
       }
     }
     expect(
-      live.app.db
+      await live.app.db
         .select()
         .from(messages)
-        .where(and(eq(messages.conversationId, b.id), eq(messages.authorType, "agent")))
-        .all(),
+        .where(and(eq(messages.conversationId, b.id), eq(messages.authorType, "agent"))),
     ).toEqual([]);
     // 런은 그대로 돈다 — 거절은 그 정본만
     expect((await getRun(live.app.db, runA.id))?.status).toBe("streaming");
@@ -432,8 +438,8 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
     const created: Array<{ message: Message; silent?: true }> = [];
     live.app.bus.on("message.created", (p) => created.push(p));
     const doneRuns = () => log.states.filter((s) => s.agentId === dev.id && s.status === "done");
-    const storedFor = (outboundId: string) =>
-      live.app.db.select().from(messages).where(eq(messages.externalId, outboundId)).all();
+    const storedFor = async (outboundId: string) =>
+      live.app.db.select().from(messages).where(eq(messages.externalId, outboundId));
     const runless = (
       outboundId: string,
       fields: { conversationId: string; agentId: string; sessionKey: string },
@@ -442,9 +448,9 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
     const inA = await sendIn(log.socket, channel.id, "@dev A 질문", { newConversation: { title: "세션 A" } });
     const a = inA.conversation;
     if (!a) throw new Error("세션이 없다");
-    await log.until(() => doneRuns().length >= 1 || undefined, "A 런 done");
+    await log.until(async () => doneRuns().length >= 1 || undefined, "A 런 done");
     await sendIn(log.socket, channel.id, "@dev 스레드에서", { conversationId: a.id }, inA.message.id);
-    await log.until(() => doneRuns().length >= 2 || undefined, "스레드 런 done");
+    await log.until(async () => doneRuns().length >= 2 || undefined, "스레드 런 done");
     const keyA = dodokSessionKey("dev", a.id);
     const threadKeyA = dodokSessionKey("dev", a.id, inA.message.id);
 
@@ -473,7 +479,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
         () => "stored",
         (err: Error) => err.message,
       );
-      refusals.push([outboundId, outcome, storedFor(outboundId).length]);
+      refusals.push([outboundId, outcome, (await storedFor(outboundId)).length]);
     }
     const refused = "FORBIDDEN: 이 대화에만 보낼 수 있습니다";
     expect(refusals).toEqual([
@@ -484,7 +490,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
 
     // 통과 — 런이 끝난 뒤 자기 세션·자기 스레드 하위 세션으로 온 늦은 글
     const late = await runless("late-own", { conversationId: a.id, agentId: "dev", sessionKey: keyA });
-    expect(storedFor("late-own")).toEqual([
+    expect(await storedFor("late-own")).toEqual([
       expect.objectContaining({ id: late.messageId, conversationId: a.id, authorId: dev.id, runId: null }),
     ]);
     const lateThread = await live.plugin.sendOutbound({
@@ -496,18 +502,20 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       text: "스레드에 늦게",
       attachmentIds: [],
     });
-    expect(storedFor("late-thread")).toEqual([
+    expect(await storedFor("late-thread")).toEqual([
       expect.objectContaining({ id: lateThread.messageId, threadRootId: inA.message.id, runId: null }),
     ]);
 
     // 통과 — 런이 열린 동안은 런 갈래(세션의 미종료 런에 붙는다)
     const hold = await sendIn(log.socket, channel.id, "@dev 붙잡아 둬", { conversationId: a.id });
-    const held = await log.until(() => {
-      const run = live.app.db.select().from(runs).where(eq(runs.triggerMessageId, hold.message.id)).get();
+    const held = await log.until(async () => {
+      const run = await one(
+        live.app.db.select().from(runs).where(eq(runs.triggerMessageId, hold.message.id)),
+      );
       return run?.status === "streaming" ? run : undefined;
     }, "붙잡은 런 streaming");
     await runless("while-open", { conversationId: a.id, agentId: "dev", sessionKey: keyA });
-    expect(storedFor("while-open")).toEqual([expect.objectContaining({ runId: held.id })]);
+    expect(await storedFor("while-open")).toEqual([expect.objectContaining({ runId: held.id })]);
 
     // 통과 — 닫힌 자기 세션의 늦은 글은 저장만(silent)
     const closed = await rest(live, "PATCH", `/conversations/${a.id}`, { closed: true });
@@ -521,7 +529,8 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       .conversation;
     if (!b) throw new Error("세션이 없다");
     await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.conversationId === b.id && s.status === "done"),
+      async () =>
+        log.states.find((s) => s.agentId === dev.id && s.conversationId === b.id && s.status === "done"),
       "B 런 done",
     );
     const archived = await rest(live, "POST", `/channels/${channel.id}/archive`);
@@ -565,18 +574,19 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
     ).conversation;
     if (!inDm || !inChannel) throw new Error("세션이 없다");
     const dmRun = await dmLog.until(
-      () => dmLog.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
+      async () => dmLog.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
       "DM 런 streaming",
     );
     const channelRun = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
+      async () => log.states.find((s) => s.agentId === dev.id && s.status === "streaming"),
       "채널 런 streaming",
     );
-    const owner = live.app.db
-      .select({ handle: users.handle })
-      .from(users)
-      .where(eq(users.id, dm.dmOwnerId ?? ""))
-      .get();
+    const owner = await one(
+      live.app.db
+        .select({ handle: users.handle })
+        .from(users)
+        .where(eq(users.id, dm.dmOwnerId ?? "")),
+    );
     expect(delivered).toEqual([
       // 이 앱의 Gateway 주인이 DM 주인이다 — 주인 DM 이라 OpenClaw 에 direct 로 넘긴다
       { conversationId: inDm.id, dm: { ownerHandle: owner?.handle, direct: true } },
@@ -585,8 +595,8 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
 
     const dmKey = dodokSessionKey("dev", inDm.id);
     const channelKey = dodokSessionKey("dev", inChannel.id);
-    const storedFor = (outboundId: string) =>
-      live.app.db.select().from(messages).where(eq(messages.externalId, outboundId)).all();
+    const storedFor = async (outboundId: string) =>
+      live.app.db.select().from(messages).where(eq(messages.externalId, outboundId));
     // 사례마다 결과를 모아 한 번에 견준다 — 하나가 새면 어느 것인지 diff 에 다 보이게
     const outcomes: Array<[string, string, number]> = [];
     for (const [label, fields] of [
@@ -627,7 +637,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
           () => "stored",
           (err: Error) => err.message,
         );
-      outcomes.push([label, outcome, storedFor(outboundId).length]);
+      outcomes.push([label, outcome, (await storedFor(outboundId)).length]);
     }
     const refused = "FORBIDDEN: 이 대화에만 보낼 수 있습니다";
     expect(outcomes).toEqual([
@@ -651,7 +661,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       text: "DM 에",
       attachmentIds: [],
     });
-    expect(storedFor("dm-own")).toEqual([
+    expect(await storedFor("dm-own")).toEqual([
       expect.objectContaining({ conversationId: inDm.id, channelId: dm.id, runId: dmRun.id }),
     ]);
 
@@ -672,7 +682,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
         () => "stored",
         (err: Error) => err.message,
       );
-    expect([othersKey, storedFor("dm-boundary-fin-others-dm-key").length]).toEqual([refused, 0]);
+    expect([othersKey, (await storedFor("dm-boundary-fin-others-dm-key")).length]).toEqual([refused, 0]);
   });
 
   it("[사람 간 DM 스펙 6.3] 그룹 DM 과 일반 채널·에이전트 DM 사이 — 어느 쪽 런의 정본이 다른 쪽 대화로 오면 FORBIDDEN·저장 0", async () => {
@@ -715,7 +725,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       .conversation;
     if (!inDirect || !inChannel || !inDm) throw new Error("세션이 없다");
     const streaming = (l: typeof log, label: string) =>
-      l.until(() => l.states.find((x) => x.agentId === dev.id && x.status === "streaming"), label);
+      l.until(async () => l.states.find((x) => x.agentId === dev.id && x.status === "streaming"), label);
     const directRun = await streaming(directLog, "그룹 DM 런 streaming");
     const channelRun = await streaming(log, "채널 런 streaming");
     const dmRun = await streaming(dmLog, "DM 런 streaming");
@@ -731,8 +741,8 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       channel: dodokSessionKey("dev", inChannel.id),
       dm: dodokSessionKey("dev", inDm.id),
     };
-    const storedFor = (outboundId: string) =>
-      live.app.db.select().from(messages).where(eq(messages.externalId, outboundId)).all();
+    const storedFor = async (outboundId: string) =>
+      live.app.db.select().from(messages).where(eq(messages.externalId, outboundId));
     const outcomes: Array<[string, string, number]> = [];
     for (const [label, fields] of [
       ["direct→channel run", { conversationId: inChannel.id, sessionKey: keys.direct, runId: directRun.id }],
@@ -751,7 +761,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
           () => "stored",
           (err: Error) => err.message,
         );
-      outcomes.push([label, outcome, storedFor(outboundId).length]);
+      outcomes.push([label, outcome, (await storedFor(outboundId)).length]);
     }
     const refused = "FORBIDDEN: 이 대화에만 보낼 수 있습니다";
     expect(outcomes).toEqual([
@@ -775,7 +785,7 @@ describe("통합 — 런과 에이전트가 세션 단위로", () => {
       text: "그룹 DM 에",
       attachmentIds: [],
     });
-    expect(storedFor("direct-own")).toEqual([
+    expect(await storedFor("direct-own")).toEqual([
       expect.objectContaining({ conversationId: inDirect.id, channelId: direct.id, runId: directRun.id }),
     ]);
   });
@@ -850,7 +860,7 @@ describe("통합 — 완료 기준(스펙 9장)", () => {
     }
     for (const [i, s] of opened.entries())
       await sendIn(log.socket, channel.id, s.ask, { conversationId: ids[i] as string });
-    const replies = await log.until(() => {
+    const replies = await log.until(async () => {
       const got = log.created.filter((m) => m.authorType === "agent" && m.authorId === dev.id);
       return got.length === opened.length && got;
     }, "dev 답 셋");

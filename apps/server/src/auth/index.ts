@@ -1,7 +1,7 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { bearer } from "better-auth/plugins/bearer";
-import * as authSchema from "../db/auth-schema";
+import * as authSchema from "../db/schema";
 import type { Db } from "../db/client";
 import { allowedOrigins } from "../http/origins";
 import type { Logger } from "../logger";
@@ -23,8 +23,8 @@ export function createAuth(db: Db, config: { AUTH_SECRET: string; PUBLIC_URL: st
     baseURL: config.PUBLIC_URL,
     basePath: "/api/auth",
     trustedOrigins: allowedOrigins(config),
-    // auth-schema 를 명시한다 — db 의 schema 에는 우리 users 도 있어 모델 이름 추론에 맡기면 안 된다
-    database: drizzleAdapter(db, { provider: "sqlite", schema: authSchema }),
+    // 넷만 명시한다 — db 의 schema 에는 우리 users 도 있어 모델 이름 추론에 맡기면 안 된다
+    database: drizzleAdapter(db.login, { provider: "pg", schema: authSchema }),
     // 가입은 막는다. owner 는 bootstrapOwner 가 내부 어댑터로 만든다.
     emailAndPassword: {
       enabled: true,

@@ -24,7 +24,7 @@ vi.mock("../src/modules/reactions/service", async (importOriginal) => {
 type Emitted = { room: string | string[]; event: string; payload: unknown };
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
   const ids = await seedChannelWithAgent(db);
   const emitted: Emitted[] = [];
@@ -141,7 +141,7 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
   type Sent = { id: string; event: string; payload: unknown };
   /** 채널 룸의 소켓 — 이름이 aware 로 시작하면 소속 칸을 안다. queued 는 미전송 큐의 길이 */
   async function setupRoom(members: Record<string, { queued?: number }>) {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
     const ids = await seedChannelWithAgent(db);
     const sent: Sent[] = [];

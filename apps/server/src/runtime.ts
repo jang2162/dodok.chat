@@ -9,19 +9,21 @@ export function isBundled(): boolean {
   return typeof __DODOK_BUNDLED__ !== "undefined" && __DODOK_BUNDLED__ === true;
 }
 
-/** drizzle 마이그레이션 폴더. 번들에서는 import.meta.url 기준 상대 경로가 바뀌므로 이미지가 DODOK_MIGRATIONS_DIR 를 준다 */
-export function migrationsFolder(env: NodeJS.ProcessEnv = process.env): string {
-  const fromEnv = env.DODOK_MIGRATIONS_DIR;
+function folder(env: NodeJS.ProcessEnv, name: string, source: string): string {
+  const fromEnv = env[name];
   if (fromEnv) return fromEnv;
-  return fileURLToPath(new URL("../drizzle", import.meta.url));
+  // 번들에서는 import.meta.url 기준 상대 경로가 바뀐다
+  if (isBundled()) throw new Error(`설정 오류: 운영 번들에는 ${name} 가 필요하다(이미지가 준다)`);
+  return fileURLToPath(new URL(source, import.meta.url));
 }
 
-/** PostgreSQL 의 마이그레이션 폴더(drizzle-pg) — 위와 같은 까닭으로 이미지가 DODOK_PG_MIGRATIONS_DIR 를 준다 */
-export function pgMigrationsFolder(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.DODOK_PG_MIGRATIONS_DIR) return env.DODOK_PG_MIGRATIONS_DIR;
-  if (isBundled()) throw new Error("설정 오류: 운영 번들에는 DODOK_PG_MIGRATIONS_DIR 가 필요하다");
-  return fileURLToPath(new URL("../drizzle-pg", import.meta.url));
-}
+/** PostgreSQL 의 마이그레이션 폴더 */
+export const migrationsFolder = (env: NodeJS.ProcessEnv = process.env): string =>
+  folder(env, "DODOK_MIGRATIONS_DIR", "../drizzle-pg");
+
+/** 0.3.0 앞의 SQLite 마이그레이션 — 옛 자료를 옮길 때 사본에 돌린다 */
+export const sqliteMigrationsFolder = (env: NodeJS.ProcessEnv = process.env): string =>
+  folder(env, "DODOK_SQLITE_MIGRATIONS_DIR", "../drizzle");
 
 export type UnwritablePath = { path: string; code: string };
 

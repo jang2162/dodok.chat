@@ -1,6 +1,6 @@
 import { type Conversation, SUBSESSION_MAX_DEPTH, type SubsessionState } from "@dodok/shared";
 import { and, asc, count, eq, inArray, isNotNull, isNull, notInArray } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
+import { type DbOrTx, one, sole } from "../../db/client";
 import {
   conversations,
   delegationMembers,
@@ -8,7 +8,7 @@ import {
   runs,
   subsessionAgents,
   channels,
-} from "../../db/schema.sqlite";
+} from "../../db/schema";
 import { rowToConversation } from "../conversations/store";
 import { TERMINAL_STATUSES } from "../runs/machine";
 
@@ -37,28 +37,28 @@ const LIVE_RUN = notInArray(runs.status, [...TERMINAL_STATUSES]);
 
 /** 서브세션 하나를 만든다 — 대화 행과 참여 에이전트. 권한·대상 검사는 부르는 쪽(서비스)이 본다 */
 export async function insertSubsession(tx: DbOrTx, input: NewSubsession): Promise<Conversation> {
-  const row = await tx
-    .insert(conversations)
-    .values({
-      id: input.id,
-      channelId: input.channelId,
-      title: input.title,
-      titleSource: input.titleSource ?? "auto",
-      createdByType: input.createdBy.type,
-      createdById: input.createdBy.id,
-      createdAt: input.createdAt,
-      parentConversationId: input.parentConversationId,
-      originMessageId: input.originMessageId,
-      depth: input.depth,
-      brief: input.brief,
-    })
-    .returning()
-    .get();
+  const row = await sole(
+    tx
+      .insert(conversations)
+      .values({
+        id: input.id,
+        channelId: input.channelId,
+        title: input.title,
+        titleSource: input.titleSource ?? "auto",
+        createdByType: input.createdBy.type,
+        createdById: input.createdBy.id,
+        createdAt: input.createdAt,
+        parentConversationId: input.parentConversationId,
+        originMessageId: input.originMessageId,
+        depth: input.depth,
+        brief: input.brief,
+      })
+      .returning(),
+  );
   if (input.agents.length > 0) {
     await tx
       .insert(subsessionAgents)
-      .values(input.agents.map((a) => ({ conversationId: input.id, agentId: a.agentId, role: a.role })))
-      .run();
+      .values(input.agents.map((a) => ({ conversationId: input.id, agentId: a.agentId, role: a.role })));
   }
   const c = rowToConversation(row);
   return { ...c, subsession: { ...c.subsession!, agentIds: input.agents.map((a) => a.agentId) } };
@@ -71,18 +71,21 @@ export async function subsessionAgentIds(db: DbOrTx, conversationId: string): Pr
       .select({ agentId: subsessionAgents.agentId })
       .from(subsessionAgents)
       .where(eq(subsessionAgents.conversationId, conversationId))
-      .all()
+      .orderBy(asc(subsessionAgents.agentId))
   ).map((r) => r.agentId);
 }
 
 /** 서브세션을 맡긴 에이전트 — 사람이 연 서브세션이면 undefined */
 export async function delegatorOf(db: DbOrTx, conversationId: string): Promise<string | undefined> {
   return (
-    await db
-      .select({ agentId: subsessionAgents.agentId })
-      .from(subsessionAgents)
-      .where(and(eq(subsessionAgents.conversationId, conversationId), eq(subsessionAgents.role, "delegator")))
-      .get()
+    await one(
+      db
+        .select({ agentId: subsessionAgents.agentId })
+        .from(subsessionAgents)
+        .where(
+          and(eq(subsessionAgents.conversationId, conversationId), eq(subsessionAgents.role, "delegator")),
+        ),
+    )
   )?.agentId;
 }
 
@@ -103,7 +106,6 @@ export async function childrenOf(
         ),
       )
       .orderBy(asc(conversations.createdAt), asc(conversations.id))
-      .all()
   ).map(rowToConversation);
 }
 
@@ -142,7 +144,6 @@ export async function reserveClose(
           ),
         )
         .returning({ id: conversations.id })
-        .all()
     ).length > 0
   );
 }
@@ -174,7 +175,6 @@ export async function finalizeClose(
           ),
         )
         .returning({ id: conversations.id })
-        .all()
     ).length > 0
   );
 }
@@ -197,25 +197,26 @@ export async function pendingCloses(
         ),
       )
       .orderBy(asc(conversations.createdAt), asc(conversations.id))
-      .all()
   ).flatMap((r) => (r.runId === null ? [] : [{ conversationId: r.conversationId, runId: r.runId }]));
 }
 
 /** 서브세션 하나의 지금 상태 — 행을 다시 읽고 대기·실행 중 런을 잰다 */
 export async function subsessionStateOf(db: DbOrTx, c: Conversation): Promise<SubsessionState> {
-  const row = await db
-    .select({ closedAt: conversations.closedAt, pending: conversations.closePendingRunId })
-    .from(conversations)
-    .where(eq(conversations.id, c.id))
-    .get();
+  const row = await one(
+    db
+      .select({ closedAt: conversations.closedAt, pending: conversations.closePendingRunId })
+      .from(conversations)
+      .where(eq(conversations.id, c.id)),
+  );
   if (!row || row.closedAt !== null) return "closed";
   if (row.pending !== null) return "closing";
-  const live = await db
-    .select({ id: runs.id })
-    .from(runs)
-    .where(and(eq(runs.conversationId, c.id), LIVE_RUN))
-    .limit(1)
-    .get();
+  const live = await one(
+    db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.conversationId, c.id), LIVE_RUN))
+      .limit(1),
+  );
   return live ? "open" : "needs_attention";
 }
 
@@ -241,7 +242,6 @@ export async function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Promis
           ),
         )
         .groupBy(conversations.parentConversationId)
-        .all()
     ).map((r) => [r.parentId, r.n]),
   );
   const counted = cs.map((c) => {
@@ -255,7 +255,7 @@ export async function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Promis
     .select({ conversationId: subsessionAgents.conversationId, agentId: subsessionAgents.agentId })
     .from(subsessionAgents)
     .where(inArray(subsessionAgents.conversationId, ids))
-    .all()) {
+    .orderBy(asc(subsessionAgents.agentId))) {
     agentsOf.set(r.conversationId, [...(agentsOf.get(r.conversationId) ?? []), r.agentId]);
   }
   const live = new Set(
@@ -264,7 +264,6 @@ export async function hydrateSubsessions(db: DbOrTx, cs: Conversation[]): Promis
         .selectDistinct({ conversationId: runs.conversationId })
         .from(runs)
         .where(and(inArray(runs.conversationId, ids), LIVE_RUN))
-        .all()
     ).map((r) => r.conversationId),
   );
   const requesters = await subsessionRequesters(
@@ -303,8 +302,7 @@ export async function subsessionRequesters(db: DbOrTx, ids: string[]): Promise<M
     .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
     .innerJoin(runs, eq(runs.id, delegations.delegatorRunId))
     .where(and(inArray(delegationMembers.subsessionId, ids), isNotNull(runs.requestedBy)))
-    .orderBy(asc(delegations.createdAt), asc(delegations.id))
-    .all()) {
+    .orderBy(asc(delegations.createdAt), asc(delegations.id))) {
     if (r.subsessionId === null || r.requestedBy === null) continue;
     const list = out.get(r.subsessionId) ?? [];
     if (!list.includes(r.requestedBy)) out.set(r.subsessionId, [...list, r.requestedBy]);
@@ -316,11 +314,12 @@ export async function subsessionRequesters(db: DbOrTx, ids: string[]): Promise<M
 export async function closePendingRunOf(db: DbOrTx, conversationId: string): Promise<string | undefined> {
   return (
     (
-      await db
-        .select({ pending: conversations.closePendingRunId })
-        .from(conversations)
-        .where(and(eq(conversations.id, conversationId), isNull(conversations.closedAt)))
-        .get()
+      await one(
+        db
+          .select({ pending: conversations.closePendingRunId })
+          .from(conversations)
+          .where(and(eq(conversations.id, conversationId), isNull(conversations.closedAt))),
+      )
     )?.pending ?? undefined
   );
 }

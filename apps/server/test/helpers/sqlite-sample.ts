@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { v7 as uuidv7 } from "uuid";
-import { createDb } from "../../src/db/client";
+import { openSqlite } from "../../src/sqlite-import/open";
 
 /** JSON 열에 넣을 값 — 열쇠의 순서, 큰 수, 이스케이프, 겹친 구조 */
 export const TRICKY_JSON = `{"z":1,"a":{"d":[1.50,-0.1,1e3,12345678901234567890],"c":null},"글":"가\\"\\\\u0000나\\n","빈":""}`;
@@ -10,7 +10,7 @@ export const TRICKY_JSON = `{"z":1,"a":{"d":[1.50,-0.1,1e3,12345678901234567890]
  * NULL 이 되는 열은 줄마다 번갈아 비운다. 글자에는 PostgreSQL 이 다르게 다룰 만한 것을 섞는다
  */
 export function writeSample(file: string, perTable = 4): void {
-  const db = createDb(file);
+  const db = openSqlite(file);
   const sqlite = db.$client;
   const ids = new Map<string, unknown[]>();
   const org = uuidv7();

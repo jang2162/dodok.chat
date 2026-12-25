@@ -6,7 +6,7 @@ import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Pg } from "../src/db/pg";
 import { migratePg } from "../src/db/pg-migrate";
-import * as schema from "../src/db/schema.pg";
+import * as schema from "../src/db/schema";
 import { appLogin, createDatabase, createLogin, type TestDb } from "./helpers/pg";
 
 const NO_SQLITE = { sqliteFile: ":memory:" };

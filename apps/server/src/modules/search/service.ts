@@ -10,7 +10,7 @@ import {
 import { and, eq, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DbOrTx } from "../../db/client";
-import { agents, channelMembers, channels, users } from "../../db/schema.sqlite";
+import { agents, asUuid, channelMembers, channels, users } from "../../db/schema";
 import { type ChannelReader, readerSql } from "../../auth/channel-access";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
@@ -25,7 +25,7 @@ import {
   type Span,
 } from "./readable";
 
-/** 전문 검색(스레드·검색 스펙 5장). 색인은 drizzle/*_search_fts.sql 의 FTS5 가상 테이블·트리거가 채운다 */
+/** 전문 검색(스레드·검색 스펙 5장). 색인과 검색 함수는 drizzle-pg/0001_tenant_search.sql 에 있다 */
 
 export const SEARCH_PAGE_SIZE = 20;
 /** 2글자 검색어 — trigram 색인을 못 타 LIKE 로 훑으므로 범위를 좁힌다(스펙 결정 8) */
@@ -54,25 +54,24 @@ type HitRow = {
   authorId: string | null;
   createdAt: number;
   bodyMd: string;
-  attachmentsJson: string;
+  attachments: { name?: unknown }[];
   threadRootId: string | null;
-  /** 보관한 채널의 메시지면 1 — SQLite 는 불을 정수로 준다 */
-  channelArchived: number;
+  channelArchived: boolean;
   rank?: number;
 };
 
 const MatchCursor = z.object({ rank: z.number(), createdAt: z.int(), id: z.string() });
 type MatchCursor = z.infer<typeof MatchCursor>;
 
-const SELECT_HIT = sql`m.id AS id, m.channel_id AS channelId, m.conversation_id AS conversationId,
-  (SELECT v.title FROM conversations v WHERE v.id = m.conversation_id) AS conversationTitle,
-  m.seq AS seq, m.author_type AS authorType, m.author_id AS authorId,
-  m.created_at AS createdAt, m.body_md AS bodyMd, m.attachments_json AS attachmentsJson,
-  m.thread_root_id AS threadRootId,
-  (SELECT c.archived_at IS NOT NULL FROM channels c WHERE c.id = m.channel_id) AS channelArchived`;
+const SELECT_HIT = sql`m.id AS id, m.channel_id AS "channelId", m.conversation_id AS "conversationId",
+  (SELECT v.title FROM conversations v WHERE v.id = m.conversation_id) AS "conversationTitle",
+  m.seq AS seq, m.author_type AS "authorType", m.author_id AS "authorId",
+  (extract(epoch from m.created_at) * 1000)::float8 AS "createdAt", m.body_md AS "bodyMd", m.attachments_json AS "attachments",
+  m.thread_root_id AS "threadRootId",
+  (SELECT c.archived_at IS NOT NULL FROM channels c WHERE c.id = m.channel_id) AS "channelArchived"`;
 
 /**
- * 3글자 이상은 FTS MATCH(bm25 다음 최신순, 커서 페이지), 2글자는 LIKE(최근 90일·50개, 커서 없음 — `limited: true`).
+ * 3글자 이상은 색인(bm25 다음 최신순, 커서 페이지), 2글자는 LIKE(최근 90일·50개, 커서 없음 — `limited: true`).
  * 글자 수는 코드 포인트로 센다 — trigram 토큰이 코드 포인트 셋이고, SearchQuery 의 2~200 도 zod 4 가 코드 포인트로 잰다
  */
 export async function searchMessages(
@@ -82,33 +81,37 @@ export async function searchMessages(
   q: SearchQuery,
   now: Date,
 ): Promise<SearchResult> {
-  // 첨부 이름은 NFC 로 저장한다(attachments/service·db/nfc-backfill) — NFD 로 온 검색어(macOS 조합형)도 같은 꼴로. 2글자 판정·LIKE·FTS 가
+  // 첨부 이름은 NFC 로 저장한다(attachments/service·sqlite-import/nfc-backfill) — NFD 로 온 검색어(macOS 조합형)도 같은 꼴로. 2글자 판정·LIKE·FTS 가
   // 모두 이 값을 쓴다
   q = { ...q, q: q.q.normalize("NFC") };
-  // FTS5 쿼리 파서는 NUL 에서 문자열을 끝내 「unterminated string」 500 이 되고, LIKE 는 패턴이 NUL 에서 잘려 더 넓게 찾는다
+  // PostgreSQL 의 글자는 NUL 을 담지 못해 DB 오류(500)가 된다
   if (q.q.includes("\u0000")) throw apiError("VALIDATION", "검색어에 NUL 문자를 쓸 수 없다");
   const where = [sql`m.kind = 'normal'`, readableChannels(workspaceId, reader), ...filters(q)];
   const mentions = await mentionDirectory(db, workspaceId, reader, q.channelId);
   const needles = expandHandles(q.q, mentions, await workspaceHandles(db, { workspaceId }, q.q));
   const hit = (r: HitRow) => toHit(r, needles, mentions.handleOf);
   if ([...q.q].length === 2) {
-    const since = now.getTime() - SHORT_QUERY_LIMITS.maxAgeDays * DAY_MS;
+    const since = new Date(now.getTime() - SHORT_QUERY_LIMITS.maxAgeDays * DAY_MS);
     // 2글자 검색어에는 `@핸들`(핸들 2자 이상)이 들어갈 수 없어 needles 는 늘 [q] 다 — 경로 문턱이 바뀌어도 두 경로가 같은 규칙으로 찾게 같은 needles 를 쓴다
     const like = sql.join(
-      needles.map((n) => sql`m.body_md LIKE ${likePattern(n)} ESCAPE '\\'`),
+      needles.map((n) => sql`m.body_md ILIKE ${likePattern(n)} ESCAPE '\\'`),
       sql` OR `,
     );
-    const rows = await db.all<HitRow>(sql`SELECT ${SELECT_HIT} FROM messages m
+    const { rows } = await db.execute<HitRow>(sql`SELECT ${SELECT_HIT} FROM messages m
       WHERE ${sql.join(where, sql` AND `)} AND m.created_at >= ${since} AND (${like})
       ORDER BY m.created_at DESC, m.id DESC LIMIT ${SHORT_QUERY_LIMITS.maxHits}`);
     return { hits: rows.map(hit), limited: true };
   }
   if (q.cursor !== undefined) where.push(afterCursor(decodeCursor(q.cursor)));
-  // MATERIALIZED — bm25 를 일치 행마다 한 번만 계산하고, 바깥 WHERE 가 보조 함수를 다시 부르지 않게
-  const rows = await db.all<HitRow>(sql`WITH hits AS MATERIALIZED (
-      SELECT rowid AS rid, bm25(messages_fts) AS rank FROM messages_fts WHERE messages_fts MATCH ${needles.map(ftsPhrase).join(" OR ")}
+  // 색인은 이 함수로만 탄다(RLS 아래의 LIKE 는 색인의 조건이 되지 못한다 — drizzle-pg/0001). 읽을 수 있는 채널은 함수에 주고, 바깥의
+  // messages 는 RLS 를 거친다. 순위는 반올림한다 — 더하는 순서에 따른 끝자리 차이가 쪽 사이에서 같은 글을 빼거나 두 번 싣지 않게
+  const inChannels = q.channelId === undefined ? sql`true` : eq(channels.id, q.channelId);
+  const { rows } = await db.execute<HitRow>(sql`WITH hits AS MATERIALIZED (
+      SELECT f.id, round(f.rank::numeric, 9)::float8 AS rank
+      FROM public.search_message_ids(${sql.param(needles)}::text[],
+        ARRAY(SELECT ${channels.id} FROM ${channels} WHERE ${channels.workspaceId} = ${workspaceId} AND ${readerSql(reader)} AND ${inChannels})) f
     )
-    SELECT ${SELECT_HIT}, h.rank AS rank FROM hits h JOIN messages m ON m.rowid = h.rid
+    SELECT ${SELECT_HIT}, h.rank AS rank FROM hits h JOIN messages m ON m.id = h.id
     WHERE ${sql.join(where, sql` AND `)}
     ORDER BY h.rank ASC, m.created_at DESC, m.id DESC LIMIT ${SEARCH_PAGE_SIZE + 1}`);
   const page = rows.slice(0, SEARCH_PAGE_SIZE);
@@ -154,8 +157,7 @@ async function mentionDirectory(
   const bots = await db
     .select({ id: agents.id, handle: agents.handle })
     .from(agents)
-    .where(eq(agents.workspaceId, workspaceId))
-    .all();
+    .where(eq(agents.workspaceId, workspaceId));
   for (const a of bots) {
     byId.set(`a:${a.id}`, a.handle);
     add(a.handle, `<@a:${a.id}>`);
@@ -163,8 +165,7 @@ async function mentionDirectory(
   const people = await db
     .select({ id: users.id, handle: users.handle })
     .from(users)
-    .where(eq(users.workspaceId, workspaceId))
-    .all();
+    .where(eq(users.workspaceId, workspaceId));
   for (const p of people) {
     byId.set(`u:${p.id}`, p.handle);
     add(p.handle, `<@u:${p.id}>`);
@@ -180,8 +181,7 @@ async function mentionDirectory(
         eq(channelMembers.memberType, "agent"),
         ...(channelId ? [eq(channelMembers.channelId, channelId)] : []),
       ),
-    )
-    .all();
+    );
   for (const m of aliased) for (const alias of m.aliases) add(alias, `<@a:${m.memberId}>`);
   return {
     handleOf: (kind, id) => byId.get(`${kind}:${id}`),
@@ -234,24 +234,19 @@ function readableChannels(workspaceId: string, reader: ChannelReader): SQL {
 
 function filters(q: SearchQuery): SQL[] {
   const out: SQL[] = [];
-  if (q.channelId) out.push(sql`m.channel_id = ${q.channelId}`);
-  if (q.conversationId) out.push(sql`m.conversation_id = ${q.conversationId}`);
+  if (q.channelId) out.push(sql`m.channel_id = ${asUuid(q.channelId)}`);
+  if (q.conversationId) out.push(sql`m.conversation_id = ${asUuid(q.conversationId)}`);
   if (q.authorType) out.push(sql`m.author_type = ${q.authorType}`);
-  if (q.authorId) out.push(sql`m.author_id = ${q.authorId}`);
+  if (q.authorId) out.push(sql`m.author_id = ${asUuid(q.authorId)}`);
   // from·to 는 서버 현지 날짜 — to 는 그날 끝까지(다음 날 자정 미만)
   if (q.from) out.push(sql`m.created_at >= ${localMidnight(q.from, 0)}`);
   if (q.to) out.push(sql`m.created_at < ${localMidnight(q.to, 1)}`);
   return out;
 }
 
-function localMidnight(isoDate: string, addDays: number): number {
+function localMidnight(isoDate: string, addDays: number): Date {
   const [y, m, d] = isoDate.split("-").map(Number) as [number, number, number];
-  return new Date(y, m - 1, d + addDays).getTime();
-}
-
-/** 입력 전체를 따옴표 구절 하나로 — 연산자(OR·NEAR·*·^·열 필터)가 문법으로 읽히지 않는다. 구절 안 따옴표는 두 겹으로 */
-function ftsPhrase(q: string): string {
-  return `"${q.replaceAll('"', '""')}"`;
+  return new Date(y, m - 1, d + addDays);
 }
 
 function likePattern(q: string): string {
@@ -259,8 +254,8 @@ function likePattern(q: string): string {
 }
 
 function afterCursor(c: MatchCursor): SQL {
-  return sql`(h.rank > ${c.rank} OR (h.rank = ${c.rank} AND (m.created_at < ${c.createdAt}
-    OR (m.created_at = ${c.createdAt} AND m.id < ${c.id}))))`;
+  return sql`(h.rank > ${c.rank} OR (h.rank = ${c.rank} AND (m.created_at < ${new Date(c.createdAt)}
+    OR (m.created_at = ${new Date(c.createdAt)} AND m.id < ${asUuid(c.id)}))))`;
 }
 
 // 커서는 불투명 문자열이다 — 웹은 받은 그대로 되돌려 준다. bm25 는 말뭉치 통계라 페이지 사이에 메시지가 늘면 순위가 조금 흔들린다
@@ -293,7 +288,7 @@ function toHit(row: HitRow, needles: string[], handleOf: HandleOf): SearchHit {
       authorType: row.authorType,
       authorId: row.authorId ?? undefined,
       threadRootId: row.threadRootId ?? undefined,
-      channelArchived: row.channelArchived === 1,
+      channelArchived: row.channelArchived,
       createdAt: new Date(row.createdAt).toISOString(),
       snippet: snippetOf(row, needles, handleOf),
     },
@@ -308,7 +303,7 @@ function toHit(row: HitRow, needles: string[], handleOf: HandleOf): SearchHit {
  */
 function snippetOf(row: HitRow, needles: string[], handleOf: HandleOf): string {
   const body = stripMarks(row.bodyMd);
-  const names = stripMarks(attachmentNames(row.attachmentsJson));
+  const names = stripMarks(attachmentNames(row.attachments));
   const bodyIn = (w: Span) => readableGlyphs(body, handleOf, w);
   const whole = (s: string): Span => ({ from: 0, to: s.length });
   return (
@@ -323,13 +318,8 @@ function snippetOf(row: HitRow, needles: string[], handleOf: HandleOf): string {
   );
 }
 
-function attachmentNames(json: string): string {
-  try {
-    const list = JSON.parse(json) as Array<{ name?: unknown }>;
-    return Array.isArray(list) ? list.map((a) => (typeof a?.name === "string" ? a.name : "")).join(" ") : "";
-  } catch {
-    return "";
-  }
+function attachmentNames(list: HitRow["attachments"]): string {
+  return list.map((a) => (typeof a.name === "string" ? a.name : "")).join(" ");
 }
 
 /**

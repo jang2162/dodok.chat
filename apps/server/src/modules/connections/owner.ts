@@ -6,8 +6,8 @@
 import type { Agent, TeamRole } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { authorizeConnectionRead, type ConnectionActor } from "../../auth/policies";
-import type { DbOrTx } from "../../db/client";
-import { agents, gateways, runnerProjects, runnerTokens } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { agents, gateways, runnerProjects, runnerTokens } from "../../db/schema";
 
 export async function gatewayOwner(
   db: DbOrTx,
@@ -16,11 +16,12 @@ export async function gatewayOwner(
 ): Promise<string | null> {
   return (
     (
-      await db
-        .select({ owner: gateways.ownerUserId })
-        .from(gateways)
-        .where(and(eq(gateways.id, gatewayId), eq(gateways.workspaceId, workspaceId)))
-        .get()
+      await one(
+        db
+          .select({ owner: gateways.ownerUserId })
+          .from(gateways)
+          .where(and(eq(gateways.id, gatewayId), eq(gateways.workspaceId, workspaceId))),
+      )
     )?.owner ?? null
   );
 }
@@ -31,11 +32,12 @@ export async function findRunner(
   workspaceId: string,
   runnerTokenId: string,
 ): Promise<{ owner: string | null } | undefined> {
-  return db
-    .select({ owner: runnerTokens.ownerUserId })
-    .from(runnerTokens)
-    .where(and(eq(runnerTokens.id, runnerTokenId), eq(runnerTokens.workspaceId, workspaceId)))
-    .get();
+  return one(
+    db
+      .select({ owner: runnerTokens.ownerUserId })
+      .from(runnerTokens)
+      .where(and(eq(runnerTokens.id, runnerTokenId), eq(runnerTokens.workspaceId, workspaceId))),
+  );
 }
 
 /** 러너의 주인 — 러너 id 는 러너 토큰 id 다. 폐기한 러너도 주인은 그대로(보기·보관은 된다) */
@@ -53,11 +55,12 @@ export async function projectOwner(
   workspaceId: string,
   projectId: string,
 ): Promise<string | null> {
-  const project = await db
-    .select({ runner: runnerProjects.runnerTokenId })
-    .from(runnerProjects)
-    .where(and(eq(runnerProjects.id, projectId), eq(runnerProjects.workspaceId, workspaceId)))
-    .get();
+  const project = await one(
+    db
+      .select({ runner: runnerProjects.runnerTokenId })
+      .from(runnerProjects)
+      .where(and(eq(runnerProjects.id, projectId), eq(runnerProjects.workspaceId, workspaceId))),
+  );
   return project ? await runnerOwner(db, workspaceId, project.runner) : null;
 }
 
@@ -67,11 +70,12 @@ export async function agentConnectionOwner(
   workspaceId: string,
   agentId: string,
 ): Promise<string | null> {
-  const agent = await db
-    .select({ gatewayId: agents.gatewayId, runnerTokenId: agents.runnerTokenId })
-    .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
-    .get();
+  const agent = await one(
+    db
+      .select({ gatewayId: agents.gatewayId, runnerTokenId: agents.runnerTokenId })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId))),
+  );
   if (!agent) return null;
   if (agent.gatewayId !== null) return gatewayOwner(db, workspaceId, agent.gatewayId);
   if (agent.runnerTokenId !== null) return runnerOwner(db, workspaceId, agent.runnerTokenId);
@@ -117,13 +121,11 @@ export async function connectionOwners(
   const gatewayRows = await db
     .select({ id: gateways.id, owner: gateways.ownerUserId })
     .from(gateways)
-    .where(eq(gateways.workspaceId, workspaceId))
-    .all();
+    .where(eq(gateways.workspaceId, workspaceId));
   const runnerRows = await db
     .select({ id: runnerTokens.id, owner: runnerTokens.ownerUserId })
     .from(runnerTokens)
-    .where(eq(runnerTokens.workspaceId, workspaceId))
-    .all();
+    .where(eq(runnerTokens.workspaceId, workspaceId));
   return {
     gateways: new Map(gatewayRows.map((row) => [row.id, row.owner])),
     runners: new Map(runnerRows.map((row) => [row.id, row.owner])),

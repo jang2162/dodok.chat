@@ -10,7 +10,7 @@ import {
 import { eq } from "drizzle-orm";
 import { v7 as uuid, version } from "uuid";
 import { describe, expect, it, vi } from "vitest";
-import type { DbOrTx } from "../src/db/client";
+import { type DbOrTx, one, sole } from "../src/db/client";
 import {
   agents,
   attachments,
@@ -20,7 +20,7 @@ import {
   gateways,
   memberships,
   users,
-} from "../src/db/schema.sqlite";
+} from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { toAttachment } from "../src/modules/attachments/service";
 import { addMember, updateAgentMember, updateChannel } from "../src/modules/channels/service";
@@ -46,7 +46,7 @@ import { deleteInvite, insertInvite } from "../src/modules/conversations/invited
 import { ensureSession } from "../src/modules/sessions/service";
 import { insertSubsession } from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg, tid } from "./helpers/db";
 import {
   channelConversation,
   createDirectChannelForTest,
@@ -60,10 +60,10 @@ const rule = (turns: number) =>
   `다른 에이전트에게 일을 넘길 때만 @핸들을 쓰세요 — @멘션하면 그 에이전트가 이어받습니다(최대 ${turns}턴). 언급만 할 때는 @ 없이 이름만 쓰세요.`;
 
 /** 브리지 첨부를 올린 러너 토큰 — 에이전트 정본은 uploadedBy 로 이 토큰을 대야 묶는다 */
-const RUNNER = "runner-token-1";
+const RUNNER = tid("runner-token-1");
 
 /** 첨부 행을 바로 넣는다 — 블롭 없이 묶기·문맥만 볼 때 */
-function insertAttachment(
+async function insertAttachment(
   db: DbOrTx,
   opts: {
     channelId: string;
@@ -72,38 +72,39 @@ function insertAttachment(
     kind?: "image" | "file";
     name?: string;
   },
-): Attachment {
+): Promise<Attachment> {
   const file = opts.kind === "file";
-  const row = db
-    .insert(attachments)
-    .values({
-      id: uuid(),
-      channelId: opts.channelId,
-      uploaderType: opts.uploaderType ?? "user",
-      uploaderId: opts.uploaderType === "bridge" ? RUNNER : (opts.uploaderId ?? null),
-      kind: opts.kind ?? "image",
-      name: opts.name ?? "a.png",
-      mime: file ? "application/pdf" : "image/png",
-      size: 10,
-      width: file ? null : 4,
-      height: file ? null : 3,
-      sha256: "0".repeat(64),
-      messageId: null,
-      createdAt: new Date(),
-    })
-    .returning()
-    .get();
+  const row = await sole(
+    db
+      .insert(attachments)
+      .values({
+        id: uuid(),
+        channelId: opts.channelId,
+        uploaderType: opts.uploaderType ?? "user",
+        uploaderId: opts.uploaderType === "bridge" ? RUNNER : (opts.uploaderId ?? null),
+        kind: opts.kind ?? "image",
+        name: opts.name ?? "a.png",
+        mime: file ? "application/pdf" : "image/png",
+        size: 10,
+        width: file ? null : 4,
+        height: file ? null : 3,
+        sha256: "0".repeat(64),
+        messageId: null,
+        createdAt: new Date(),
+      })
+      .returning(),
+  );
   return toAttachment(row);
 }
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
   const adapter = new FakeAdapter();
   const logger = { warn: vi.fn() };
   const { workspaceId, userId, agentId: devId, channelId } = await seedChannelWithAgent(db);
   // providerAgentId·name 을 handle 과 다르게 두어 각 필드의 출처를 가른다
-  await db.update(agents).set({ providerAgentId: "dev-main", name: "Dev" }).where(eq(agents.id, devId)).run();
+  await db.update(agents).set({ providerAgentId: "dev-main", name: "Dev" }).where(eq(agents.id, devId));
   const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
   await addMember(db, channelId, { memberType: "agent", memberId: fin.id }, logger);
 
@@ -160,11 +161,11 @@ async function setup() {
     return { inbound, run, session };
   };
 
-  const interactionOn = (messageId: string, componentId: string) => {
+  const interactionOn = async (messageId: string, componentId: string) => {
     const id = uuid();
-    db.insert(componentInteractions)
-      .values({ id, messageId, componentId, userId, itemId: "ok", values: {}, createdAt: new Date() })
-      .run();
+    await db
+      .insert(componentInteractions)
+      .values({ id, messageId, componentId, userId, itemId: "ok", values: {}, createdAt: new Date() });
     return id;
   };
 
@@ -274,7 +275,7 @@ describe("buildInboundDeliver", () => {
   describe("첨부(스펙 4.5)", () => {
     it("트리거 메시지의 첨부는 message.attachments 에 그대로 — 사람 이미지도, 릴레이된 에이전트 이미지도", async () => {
       const { db, bus, channelId, userId, devId, finId, deliver } = await setup();
-      const img = insertAttachment(db, { channelId, uploaderId: userId });
+      const img = await insertAttachment(db, { channelId, uploaderId: userId });
       const mine = await createUserMessage(db, bus, {
         conversationId: await channelConversation(db, channelId),
         authorId: userId,
@@ -287,7 +288,7 @@ describe("buildInboundDeliver", () => {
       // [Review Focus 3] 본문이 비어도 이미지는 실린다 — 트리거 텍스트에 자리표시를 붙이지 않는다(플러그인 몫, 스펙 5.1-4)
       expect(inbound.message).toMatchObject({ text: "", attachments: [img] });
 
-      const chart = insertAttachment(db, { channelId, uploaderType: "bridge", name: "chart.png" });
+      const chart = await insertAttachment(db, { channelId, uploaderType: "bridge", name: "chart.png" });
       const relay = await createAgentMessage(db, bus, {
         conversationId: await channelConversation(db, channelId),
         agentId: devId,
@@ -311,9 +312,9 @@ describe("buildInboundDeliver", () => {
         externalId: "o1",
         bodyMd: "본문",
         attachmentIds: [
-          insertAttachment(db, { channelId, uploaderType: "bridge", name: "x.png" }).id,
-          insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name: "a.pdf" }).id,
-          insertAttachment(db, { channelId, uploaderType: "bridge", name: "y.png" }).id,
+          (await insertAttachment(db, { channelId, uploaderType: "bridge", name: "x.png" })).id,
+          (await insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name: "a.pdf" })).id,
+          (await insertAttachment(db, { channelId, uploaderType: "bridge", name: "y.png" })).id,
         ],
         uploadedBy: { runnerTokenId: RUNNER },
       });
@@ -324,14 +325,14 @@ describe("buildInboundDeliver", () => {
         externalId: "o2",
         bodyMd: "",
         attachmentIds: [
-          insertAttachment(db, { channelId, uploaderType: "bridge", name: "x.png" }).id,
-          insertAttachment(db, { channelId, uploaderType: "bridge", name: "y.png" }).id,
-          insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name: "a.pdf" }).id,
+          (await insertAttachment(db, { channelId, uploaderType: "bridge", name: "x.png" })).id,
+          (await insertAttachment(db, { channelId, uploaderType: "bridge", name: "y.png" })).id,
+          (await insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name: "a.pdf" })).id,
         ],
         uploadedBy: { runnerTokenId: RUNNER },
       });
       await say("글만");
-      const img = insertAttachment(db, { channelId, uploaderId: userId });
+      const img = await insertAttachment(db, { channelId, uploaderId: userId });
       const trigger = await createUserMessage(db, bus, {
         conversationId: await channelConversation(db, channelId),
         authorId: userId,
@@ -353,12 +354,12 @@ describe("buildInboundDeliver", () => {
 
     it("attachmentPlaceholder — 이미지는 장 수 하나로, 파일은 이름마다, 없으면 빈 문자열", async () => {
       const { db, channelId } = await setup();
-      const image = insertAttachment(db, { channelId, uploaderType: "bridge" });
-      const file = (name: string) =>
+      const image = await insertAttachment(db, { channelId, uploaderType: "bridge" });
+      const file = async (name: string) =>
         insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name });
       expect(attachmentPlaceholder([])).toBe("");
       expect(attachmentPlaceholder([image])).toBe("[이미지 1장]");
-      expect(attachmentPlaceholder([file("보고서 최종.pdf"), file("b.csv")])).toBe(
+      expect(attachmentPlaceholder([await file("보고서 최종.pdf"), await file("b.csv")])).toBe(
         "[파일: 보고서 최종.pdf] [파일: b.csv]",
       );
     });
@@ -511,7 +512,7 @@ describe("buildInboundDeliver", () => {
       {
         run: {
           triggerKind: "interaction",
-          triggerInteractionId: interactionOn(card.id, card.components?.id ?? ""),
+          triggerInteractionId: await interactionOn(card.id, card.components?.id ?? ""),
         },
         now,
       },
@@ -547,7 +548,7 @@ describe("buildInboundDeliver", () => {
           agentId: finId,
           triggerKind: "continue",
           rootMessageId: limit.id,
-          triggerInteractionId: interactionOn(limit.id, limit.components?.id ?? ""),
+          triggerInteractionId: await interactionOn(limit.id, limit.components?.id ?? ""),
         },
         now,
       },
@@ -637,7 +638,7 @@ describe("buildInboundDeliver", () => {
           run: {
             triggerKind: "interaction",
             threadRootId: root.id,
-            triggerInteractionId: interactionOn(card.id, card.components?.id ?? ""),
+            triggerInteractionId: await interactionOn(card.id, card.components?.id ?? ""),
           },
         },
       );
@@ -826,11 +827,11 @@ describe("buildInboundDeliver — 세션에 초대한 에이전트 [세션 에�
 
 describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
   async function dmSetup() {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
     const adapter = new FakeAdapter();
     const { workspaceId, userId, agentId, channelId: generalId } = await seedChannelWithAgent(db);
-    await db.update(users).set({ handle: "mia" }).where(eq(users.id, userId)).run();
+    await db.update(users).set({ handle: "mia" }).where(eq(users.id, userId));
     const dm = await createDmChannelForTest(db, { workspaceId, ownerId: userId, agentId });
     const conversationId = await seedConversation(db, dm.id, { title: "DM 세션" });
     const deliver = async (
@@ -886,18 +887,15 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
   it("그룹 DM 런에는 channelName 이 없다 — 라벨은 groupDm 이 만든다", async () => {
     const { db, workspaceId, userId, agentId, deliver } = await dmSetup();
     const otherId = uuid();
-    await db
-      .insert(users)
-      .values({
-        id: otherId,
-        workspaceId,
-        handle: "kai",
-        displayName: "kai",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    await db.insert(memberships).values({ id: uuid(), workspaceId, userId: otherId, role: "member" }).run();
+    await db.insert(users).values({
+      id: otherId,
+      workspaceId,
+      handle: "kai",
+      displayName: "kai",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await db.insert(memberships).values({ id: uuid(), workspaceId, userId: otherId, role: "member" });
     const direct = await createDirectChannelForTest(db, {
       workspaceId,
       createdBy: userId,
@@ -912,14 +910,14 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
   it("DM 주인이 그 에이전트 Gateway 의 주인일 때만 dm.direct — 주인이 없거나(옛 Gateway) 다른 사람이면 싣지 않는다", async () => {
     const { db, workspaceId, userId, agentId, dm, conversationId, generalId, deliver } = await dmSetup();
     const gatewayId = (
-      await db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, agentId)).get()
+      await one(db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, agentId)))
     )?.gatewayId as string;
-    const setOwner = (ownerUserId: string | null) =>
-      db.update(gateways).set({ ownerUserId }).where(eq(gateways.id, gatewayId)).run();
+    const setOwner = async (ownerUserId: string | null) =>
+      db.update(gateways).set({ ownerUserId }).where(eq(gateways.id, gatewayId));
 
     expect((await deliver(dm.id, conversationId, "주인 없음")).dm).toEqual({ ownerHandle: "mia" });
 
-    setOwner(userId);
+    await setOwner(userId);
     expect((await deliver(dm.id, conversationId, "주인 같음")).dm).toEqual({
       ownerHandle: "mia",
       direct: true,
@@ -930,32 +928,29 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
     ).not.toHaveProperty("dm");
 
     const other = uuid();
-    await db
-      .insert(users)
-      .values({
-        id: other,
-        workspaceId,
-        handle: "kai",
-        displayName: "Kai",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    setOwner(other);
+    await db.insert(users).values({
+      id: other,
+      workspaceId,
+      handle: "kai",
+      displayName: "Kai",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await setOwner(other);
     expect((await deliver(dm.id, conversationId, "다른 주인")).dm).toEqual({ ownerHandle: "mia" });
 
     // Gateway 가 없는 에이전트(러너 — gatewayId null)는 direct 가 없다
-    setOwner(userId);
-    await db.update(agents).set({ gatewayId: null }).where(eq(agents.id, agentId)).run();
+    await setOwner(userId);
+    await db.update(agents).set({ gatewayId: null }).where(eq(agents.id, agentId));
     expect((await deliver(dm.id, conversationId, "러너")).dm).toEqual({ ownerHandle: "mia" });
   });
 
   it("초대가 있는 DM 세션은 1:1 이 아니다 — dm.direct 없음·참여자에 초대됨·릴레이 규칙은 relayRulesFor, 내보내면 다시 direct [I17]", async () => {
     const { db, workspaceId, userId, agentId, dm, conversationId, deliver } = await dmSetup();
     const gatewayId = (
-      await db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, agentId)).get()
+      await one(db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, agentId)))
     )?.gatewayId as string;
-    await db.update(gateways).set({ ownerUserId: userId }).where(eq(gateways.id, gatewayId)).run();
+    await db.update(gateways).set({ ownerUserId: userId }).where(eq(gateways.id, gatewayId));
     const guest = await createAgent(db, {
       gatewayId,
       workspaceId,
@@ -991,9 +986,9 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
 
   it("DM 의 지시(채널 프롬프트)는 원래 에이전트에게만 — 그 세션에 초대한 에이전트의 런에는 싣지 않는다 [I17]", async () => {
     const { db, workspaceId, userId, agentId, dm, conversationId, deliver } = await dmSetup();
-    await db.update(channels).set({ prompt: "주인의 지시" }).where(eq(channels.id, dm.id)).run();
+    await db.update(channels).set({ prompt: "주인의 지시" }).where(eq(channels.id, dm.id));
     const gatewayId = (
-      await db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, agentId)).get()
+      await one(db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, agentId)))
     )?.gatewayId as string;
     const guest = await createAgent(db, {
       gatewayId,
@@ -1017,17 +1012,14 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
   it("DM 멤버 행에 다른 사람·에이전트가 섞여 있어도 헤더 참여자에는 싣지 않는다", async () => {
     const { db, workspaceId, dm, conversationId, deliver } = await dmSetup();
     const other = uuid();
-    await db
-      .insert(users)
-      .values({
-        id: other,
-        workspaceId,
-        handle: "kim",
-        displayName: "Kim",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
+    await db.insert(users).values({
+      id: other,
+      workspaceId,
+      handle: "kim",
+      displayName: "Kim",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
     const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
     for (const [memberType, memberId] of [
       ["user", other],
@@ -1035,8 +1027,7 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
     ] as const) {
       await db
         .insert(channelMembers)
-        .values({ id: uuid(), channelId: dm.id, memberType, memberId, joinedAt: new Date() })
-        .run();
+        .values({ id: uuid(), channelId: dm.id, memberType, memberId, joinedAt: new Date() });
     }
     expect((await deliver(dm.id, conversationId, "안녕")).context.participants.map((p) => p.handle)).toEqual([
       "mia",
@@ -1066,14 +1057,14 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
   const ORIGIN = "https://app.test";
 
   async function linkSetup() {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
     const adapter = new FakeAdapter();
     const { workspaceId, userId, agentId, channelId } = await seedChannelWithAgent(db, {
       channelName: "dodok-dev",
     });
     // DM 링크 판정은 시킨 사람이 활성 멤버인지 본다(linkedConversationIds 의 roleOf) — 시드에는 membership 이 없다
-    await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" }).run();
+    await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" });
     const general = await channelConversation(db, channelId);
     const dm = await createDmChannelForTest(db, { workspaceId, ownerId: userId, agentId });
     const dmConv = await seedConversation(db, dm.id, { title: "DM 세션" });
@@ -1203,18 +1194,15 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
   it("시킨 사람이 참여한 그룹 DM 링크도 실리고, 시킨 사람이 아닌 사람이 쓴 글이면 빠진다", async () => {
     const { db, workspaceId, userId, general, post, url, expand } = await linkSetup();
     const otherId = uuid();
-    await db
-      .insert(users)
-      .values({
-        id: otherId,
-        workspaceId,
-        handle: "mia",
-        displayName: "mia",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    await db.insert(memberships).values({ id: uuid(), workspaceId, userId: otherId, role: "member" }).run();
+    await db.insert(users).values({
+      id: otherId,
+      workspaceId,
+      handle: "mia",
+      displayName: "mia",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await db.insert(memberships).values({ id: uuid(), workspaceId, userId: otherId, role: "member" });
     const direct = await createDirectChannelForTest(db, {
       workspaceId,
       createdBy: userId,
@@ -1231,7 +1219,7 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
     const { db, bus, general, post, url, expand } = await linkSetup();
     const ok = await post(general, "남는 글");
     const foreign = await seedChannelWithAgent(db, { agentHandle: "dev2" });
-    const theirs = await createUserMessage(db, bus, {
+    const theirs = await createUserMessage(inOrg(db, foreign.workspaceId), bus, {
       conversationId: foreign.conversationId,
       authorId: foreign.userId,
       bodyMd: "남의 워크스페이스",
@@ -1353,7 +1341,7 @@ describe("전달 커서 — deliveredCursorOf·withDeliveredUpTo", () => {
 describe("buildInboundDeliver — 서브세션 [서브세션 계획 Task 7]", () => {
   async function subsessionOf(t: Awaited<ReturnType<typeof setup>>, opts: { delegator: boolean }) {
     const { db, channelId, devId } = t;
-    const fin = (await db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "fin")).get())
+    const fin = (await one(db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "fin"))))
       ?.id as string;
     const sub = uuid();
     await insertSubsession(db, {

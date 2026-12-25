@@ -1,7 +1,7 @@
 import type { ConversationUnread } from "@dodok/shared";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { channels, conversationReads, conversations } from "../../db/schema.sqlite";
+import { and, eq, isNull, sql, asc } from "drizzle-orm";
+import { type DbOrTx, one, sole } from "../../db/client";
+import { channels, conversationReads, conversations } from "../../db/schema";
 import { readableChannelSql } from "../../auth/channel-access";
 import { apiError } from "../../http/errors";
 
@@ -23,31 +23,33 @@ export async function markRead(
   seq: number,
   now: Date,
 ): Promise<number> {
-  const conversation = await db
-    .select({ lastSeq: conversations.lastSeq })
-    .from(conversations)
-    .innerJoin(channels, eq(channels.id, conversations.channelId))
-    .where(
-      and(
-        eq(conversations.id, conversationId),
-        eq(channels.workspaceId, workspaceId),
-        readableChannelSql(userId),
+  const conversation = await one(
+    db
+      .select({ lastSeq: conversations.lastSeq })
+      .from(conversations)
+      .innerJoin(channels, eq(channels.id, conversations.channelId))
+      .where(
+        and(
+          eq(conversations.id, conversationId),
+          eq(channels.workspaceId, workspaceId),
+          readableChannelSql(userId),
+        ),
       ),
-    )
-    .get();
+  );
   if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-  const row = await db
-    .insert(conversationReads)
-    .values({ userId, conversationId, lastReadSeq: Math.min(seq, conversation.lastSeq), updatedAt: now })
-    .onConflictDoUpdate({
-      target: [conversationReads.userId, conversationReads.conversationId],
-      set: {
-        lastReadSeq: sql`max(${conversationReads.lastReadSeq}, excluded.last_read_seq)`,
-        updatedAt: now,
-      },
-    })
-    .returning({ lastReadSeq: conversationReads.lastReadSeq })
-    .get();
+  const row = await sole(
+    db
+      .insert(conversationReads)
+      .values({ userId, conversationId, lastReadSeq: Math.min(seq, conversation.lastSeq), updatedAt: now })
+      .onConflictDoUpdate({
+        target: [conversationReads.workspaceId, conversationReads.userId, conversationReads.conversationId],
+        set: {
+          lastReadSeq: sql`greatest(${conversationReads.lastReadSeq}, excluded.last_read_seq)`,
+          updatedAt: now,
+        },
+      })
+      .returning({ lastReadSeq: conversationReads.lastReadSeq }),
+  );
   return row.lastReadSeq;
 }
 
@@ -56,7 +58,7 @@ type UnreadRow = {
   channelId: string;
   lastReadSeq: number;
   latestSeq: number;
-  unread: number;
+  unread: boolean;
   mentions: number;
 };
 
@@ -69,38 +71,40 @@ type UnreadRow = {
  * DM 스펙 7.2). 지운 글(deleted_at)은 굵게·배지 어디에도 세지 않는다(메시지 수정·삭제 스펙 5.5).
  * 굵게 하위 질의는 부분 인덱스 messages_conversation_channel_seq (conversation_id, seq — 조건이 그 인덱스와 같다)를, 배지 하위 질의는 channel_id 를 함께
  * 걸어 messages_channel_seq (channel_id, seq)를 범위로 탄다 — conversation_id 로만 걸면 (conversation_id, thread_root_id, seq) 의
- * 앞머리만 써 그 대화를 처음부터 훑는다. 다시 재려면 마이그레이션을 다 적용한 DB 에서 이 질의 앞에 EXPLAIN QUERY PLAN 을 붙여
- * SEARCH m USING INDEX 줄 둘의 `seq>?` 를 본다
+ * 앞머리만 써 그 대화를 처음부터 훑는다. 다시 재려면 마이그레이션을 다 적용한 DB 에서 이 질의 앞에 EXPLAIN 을 붙여
+ * Index Cond 둘의 `seq >` 를 본다
  */
 export async function unreadFor(
   db: DbOrTx,
   workspaceId: string,
   userId: string,
 ): Promise<ConversationUnread[]> {
-  const rows = await db.all<UnreadRow>(sql`
-    SELECT v.id AS conversationId, v.channel_id AS channelId,
-      COALESCE(r.last_read_seq, 0) AS lastReadSeq,
-      v.last_seq AS latestSeq,
+  const rows = (
+    await db.execute<UnreadRow>(sql`
+    SELECT v.id AS "conversationId", v.channel_id AS "channelId",
+      COALESCE(r.last_read_seq, 0) AS "lastReadSeq",
+      v.last_seq AS "latestSeq",
       EXISTS (SELECT 1 FROM messages m
         WHERE m.conversation_id = v.id AND (m.thread_root_id IS NULL OR m.also_in_channel = 1)
           AND m.seq > COALESCE(r.last_read_seq, 0)
           AND m.kind = 'normal' AND m.deleted_at IS NULL
           AND NOT (m.author_type = 'user' AND m.author_id = ${userId})) AS unread,
-      (SELECT COUNT(*) FROM (SELECT 1 FROM messages m
+      (SELECT COUNT(*)::int FROM (SELECT 1 FROM messages m
         WHERE m.channel_id = v.channel_id AND m.seq > COALESCE(r.last_read_seq, 0) AND m.conversation_id = v.id
           AND m.kind = 'normal' AND m.deleted_at IS NULL
           AND NOT (m.author_type = 'user' AND m.author_id = ${userId})
-          AND (EXISTS (SELECT 1 FROM json_each(m.mentions_json, '$.users') j WHERE j.value = ${userId})
+          AND (m.mentions_json -> 'users' ? ${userId}::text
             OR (channels.kind = 'dm' AND m.author_type = 'agent')
             OR channels.kind = 'direct')
         LIMIT ${MENTIONS_CAP})) AS mentions
     FROM conversations v
     JOIN channels ON channels.id = v.channel_id
     LEFT JOIN conversation_reads r ON r.conversation_id = v.id AND r.user_id = ${userId}
-    WHERE channels.workspace_id = ${workspaceId} AND channels.archived_at IS NULL
+    WHERE channels.org_id = ${workspaceId} AND channels.archived_at IS NULL
       AND ${readableChannelSql(userId)}
-  `);
-  return rows.map((r) => ({ ...r, unread: r.unread === 1 }));
+  `)
+  ).rows;
+  return rows;
 }
 
 /** 보관하지 않은, 그 사용자가 읽을 수 있는 채널 id — 스냅숏의 `channels`(대화가 없는 채널도 든다, shared UnreadSnapshot 주석) */
@@ -112,6 +116,6 @@ export async function listedChannelIds(db: DbOrTx, workspaceId: string, userId: 
       .where(
         and(eq(channels.workspaceId, workspaceId), isNull(channels.archivedAt), readableChannelSql(userId)),
       )
-      .all()
+      .orderBy(asc(channels.id))
   ).map((r) => r.id);
 }

@@ -1,7 +1,7 @@
 import { ConfigError } from "@sillplate/config";
 import { getDbMode, MigrationError, MigrationPendingError } from "@sillplate/db";
 import { existsSync } from "node:fs";
-import { type DatabaseSettings, loadConfig, loadDatabaseConfig } from "./config";
+import { loadConfig, type ServerConfig } from "./config";
 import { openPg, type Pg } from "./db/pg";
 import { grantAppLogin, migratePg, pgMigrationStatus } from "./db/pg-migrate";
 import { SqliteImportError } from "./sqlite-import/error";
@@ -29,11 +29,11 @@ const IMPORT_STATE: Record<ImportState, string> = {
 };
 
 async function withPg<T>(
-  config: DatabaseSettings,
+  config: ServerConfig,
   opts: { limits?: boolean },
   work: (pg: Pg) => Promise<T>,
 ): Promise<T> {
-  const pg = openPg(config, opts);
+  const pg = openPg(config.database, opts);
   try {
     return await work(pg);
   } finally {
@@ -51,16 +51,20 @@ export async function runDbCommand(
   const [name, login] = argv;
   try {
     if (command === "migrate") {
-      const config = loadDatabaseConfig(env);
+      const config = loadConfig(env, () => {});
       await withPg(config, { limits: false }, (pg) => migratePg(pg, { sqliteFile: config.dbPath }, io.out));
       return 0;
     }
-    if (command === "migrate status") return await status(loadDatabaseConfig(env), io);
+    if (command === "migrate status")
+      return await status(
+        loadConfig(env, () => {}),
+        io,
+      );
     if (command === "sqlite check") return await sqliteCheck(loadConfig(env, () => {}).dbPath, io);
     if (name === "grant-app-login" && login !== undefined && argv.length === 2) {
-      const config = loadDatabaseConfig(env);
+      const config = loadConfig(env, () => {});
       // 주소에 비밀번호가 있으면 서버의 주소도 따로 있는 설치라 로그인을 건드리지 않는다
-      const password = new URL(config.url).password === "" ? env.PGPASSWORD : undefined;
+      const password = new URL(config.database.url).password === "" ? env.PGPASSWORD : undefined;
       await withPg(config, { limits: false }, (pg) => grantAppLogin(pg, login, password || undefined));
       io.out(`권한을 주었습니다: ${login}`);
       return 0;
@@ -89,7 +93,7 @@ function brief(err: unknown): string {
   return e.message ?? String(err);
 }
 
-function status(config: DatabaseSettings, io: CliIo): Promise<number> {
+function status(config: ServerConfig, io: CliIo): Promise<number> {
   return withPg(config, {}, async (pg) => {
     const result = await pgMigrationStatus(pg, { sqliteFile: config.dbPath });
     const names = (list: { name: string }[]) => list.map((e) => e.name).join(", ") || "없음";

@@ -1,11 +1,12 @@
+import { one } from "../src/db/client";
 import { IssuedInvite, User, WIRE_PROTOCOL } from "@dodok/shared";
-import { and, eq } from "drizzle-orm";
+import { and, eq, type SQL } from "drizzle-orm";
 import pino from "pino";
 import { v7 as uuidv7 } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { session as authSession } from "../src/db/auth-schema";
-import { memberships } from "../src/db/schema.sqlite";
+import { session as authSession } from "../src/db/schema";
+import { memberships } from "../src/db/schema";
 import { bootTestApp, login, TEST_LOCAL_TOKEN } from "./helpers/app";
 import { connectWire, openWire } from "./helpers/wire";
 
@@ -59,6 +60,10 @@ async function join(
 
 const roomy = { limits: { localLoginPerMin: 100 } };
 
+async function sessionRowsOf(a: App, which: SQL): Promise<number> {
+  return (await a.db.login.select().from(authSession).where(which)).length;
+}
+
 /**
  * app.io.in 을 감싸 호출마다 그 룸이 가리키는 세션 행이 그 순간 몇 개 있는지 남긴다(지우기 → 끊기 순서 확인 — m5·T2).
  * 소켓을 실제로 연결하지 않아도 disconnectUser·disconnectSessions·연결 미들웨어는 모두 io.in 을 거친다.
@@ -70,16 +75,15 @@ function watchSessionRoomCalls(a: App): { room: string; sessionRows: number }[] 
     for (const r of Array.isArray(room) ? room : [room]) {
       if (r.startsWith("session:")) {
         const id = r.slice("session:".length);
-        snapshots.push({
-          room: r,
-          sessionRows: a.db.select().from(authSession).where(eq(authSession.id, id)).all().length,
-        });
+        // 끊는 그 순간에 읽기를 시작한다 — 답은 조금 뒤에 온다
+        const seen = { room: r, sessionRows: Number.NaN };
+        snapshots.push(seen);
+        void sessionRowsOf(a, eq(authSession.id, id)).then((n) => (seen.sessionRows = n));
       } else if (r.includes(":user:")) {
         const userId = r.slice(r.lastIndexOf(":") + 1);
-        snapshots.push({
-          room: r,
-          sessionRows: a.db.select().from(authSession).where(eq(authSession.userId, userId)).all().length,
-        });
+        const seen = { room: r, sessionRows: Number.NaN };
+        snapshots.push(seen);
+        void sessionRowsOf(a, eq(authSession.userId, userId)).then((n) => (seen.sessionRows = n));
       }
     }
     return originalIn(room);
@@ -122,22 +126,19 @@ describe("POST /api/v1/auth/local 두 모양", () => {
       expect(res.json()).toEqual(WRONG_LOGIN);
     }
 
-    app.db
+    await app.db
       .delete(memberships)
-      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, joined.user.id)))
-      .run();
-    const sessionsBefore = app.db
-      .select()
-      .from(authSession)
-      .where(eq(authSession.userId, joined.user.id))
-      .all().length;
+      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, joined.user.id)));
+    const sessionsBefore = (
+      await app.db.login.select().from(authSession).where(eq(authSession.userId, joined.user.id))
+    ).length;
     const noMembership = await local(app, { email: "bee@example.com", password: PASSWORD });
     expect(noMembership.statusCode).toBe(401);
     expect(noMembership.json()).toEqual(WRONG_LOGIN);
     // 막힌 로그인은 세션을 남기지 않는다
-    expect(app.db.select().from(authSession).where(eq(authSession.userId, joined.user.id)).all().length).toBe(
-      sessionsBefore,
-    );
+    expect(
+      (await app.db.login.select().from(authSession).where(eq(authSession.userId, joined.user.id))).length,
+    ).toBe(sessionsBefore);
 
     // 토큰 모양은 지금 문구 그대로
     expect((await local(app, { token: "wrong-token-xxxx" })).json()).toEqual({
@@ -431,9 +432,9 @@ describe("「내 계정」", () => {
     const joined = await join(app, owner.headers);
     const db = app.db;
     // attachWire 의 인증 미들웨어 뒤에 붙는다 — 세션은 확인했고 방에는 아직 안 들어간 틈을 흉내 낸다
-    app.io.use((socket, next) => {
+    app.io.use(async (socket, next) => {
       if (socket.data.userId === joined.user.id) {
-        db.delete(authSession).where(eq(authSession.userId, joined.user.id)).run();
+        await db.login.delete(authSession).where(eq(authSession.userId, joined.user.id));
       }
       next();
     });
@@ -465,7 +466,7 @@ describe("「내 계정」", () => {
     expect(res.statusCode).toBe(200);
     const hit = snapshots.find((s) => s.room === `org:${app?.workspaceId}:user:${joined.user.id}`);
     expect(hit).toBeDefined();
-    expect(hit?.sessionRows).toBe(0);
+    await vi.waitFor(() => expect(hit?.sessionRows).toBe(0));
   });
 
   it("me/password — 소켓을 끊는 순간엔 이미 그 세션 행이 없다(지우기 → 끊기 순서)", async () => {
@@ -475,11 +476,14 @@ describe("「내 계정」", () => {
     const other = (await local(app, { email: "bee@example.com", password: PASSWORD })).json() as {
       sessionToken: string;
     };
-    const otherSessionId = app.db
-      .select({ id: authSession.id })
-      .from(authSession)
-      .where(eq(authSession.token, other.sessionToken))
-      .get()?.id;
+    const otherSessionId = (
+      await one(
+        app.db.login
+          .select({ id: authSession.id })
+          .from(authSession)
+          .where(eq(authSession.token, other.sessionToken)),
+      )
+    )?.id;
     if (!otherSessionId) throw new Error("세션 행을 못 찾았다");
     const snapshots = watchSessionRoomCalls(app);
     const res = await app.fastify.inject({
@@ -491,18 +495,21 @@ describe("「내 계정」", () => {
     expect(res.statusCode).toBe(204);
     const hit = snapshots.find((s) => s.room === `session:${otherSessionId}`);
     expect(hit).toBeDefined();
-    expect(hit?.sessionRows).toBe(0);
+    await vi.waitFor(() => expect(hit?.sessionRows).toBe(0));
   });
 
   it("로그아웃 — 소켓을 끊는 순간엔 이미 그 세션 행이 없다(지우기 → 끊기 순서)", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const joined = await join(app, owner.headers);
-    const sessionId = app.db
-      .select({ id: authSession.id })
-      .from(authSession)
-      .where(eq(authSession.token, joined.sessionToken))
-      .get()?.id;
+    const sessionId = (
+      await one(
+        app.db.login
+          .select({ id: authSession.id })
+          .from(authSession)
+          .where(eq(authSession.token, joined.sessionToken)),
+      )
+    )?.id;
     if (!sessionId) throw new Error("세션 행을 못 찾았다");
     const snapshots = watchSessionRoomCalls(app);
     const res = await app.fastify.inject({
@@ -513,7 +520,7 @@ describe("「내 계정」", () => {
     expect(res.statusCode).toBe(200);
     const hit = snapshots.find((s) => s.room === `session:${sessionId}`);
     expect(hit).toBeDefined();
-    expect(hit?.sessionRows).toBe(0);
+    await vi.waitFor(() => expect(hit?.sessionRows).toBe(0));
   });
 });
 
@@ -602,9 +609,15 @@ describe("로그 위생", () => {
 });
 
 describe("Better Auth 세션의 클라이언트 IP — 서버의 신뢰 프록시 판정(request.ip)과 같다", () => {
-  const ipOf = (a: App, token: string) =>
-    a.db.select({ ip: authSession.ipAddress }).from(authSession).where(eq(authSession.token, token)).get()
-      ?.ip;
+  const ipOf = async (a: App, token: string) =>
+    (
+      await one(
+        a.db.login
+          .select({ ip: authSession.ipAddress })
+          .from(authSession)
+          .where(eq(authSession.token, token)),
+      )
+    )?.ip;
   const signIn = (a: App, remoteAddress: string, headers: Record<string, string>) =>
     a.fastify.inject({
       method: "POST",
@@ -621,7 +634,7 @@ describe("Better Auth 세션의 클라이언트 IP — 서버의 신뢰 프록�
       "x-dodok-client-ip": "5.6.7.8",
     });
     expect(res.statusCode).toBe(200);
-    expect(ipOf(app, res.json().sessionToken)).toBe("203.0.113.50");
+    expect(await ipOf(app, res.json().sessionToken)).toBe("203.0.113.50");
   });
 
   it("믿는 프록시 뒤면 그 프록시가 덧붙인 오른쪽 값 — 클라이언트가 꾸민 왼쪽 값이 아니다", async () => {
@@ -631,6 +644,6 @@ describe("Better Auth 세션의 클라이언트 IP — 서버의 신뢰 프록�
       "x-dodok-client-ip": "5.6.7.8",
     });
     expect(res.statusCode).toBe(200);
-    expect(ipOf(app, res.json().sessionToken)).toBe("198.51.100.9");
+    expect(await ipOf(app, res.json().sessionToken)).toBe("198.51.100.9");
   });
 });

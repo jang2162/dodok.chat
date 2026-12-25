@@ -1,7 +1,7 @@
 import { EMPTY_SESSION_LAYOUT, type SessionLayout, type SessionLayoutView } from "@dodok/shared";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { conversations, userSessionLayouts } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { conversations, userSessionLayouts } from "../../db/schema";
 import { rowToConversation } from "../conversations/store";
 import { hydrateSubsessions } from "../subsessions/store";
 
@@ -21,8 +21,7 @@ async function placeableRows(db: DbOrTx, channelId: string, layout: SessionLayou
         isNull(conversations.parentConversationId),
         isNull(conversations.hiddenAt),
       ),
-    )
-    .all();
+    );
 }
 
 /** 배치에서 keep 에 있는 세션만 남긴다 — 빈 그룹은 그대로 둔다 */
@@ -38,11 +37,12 @@ export async function getSessionLayout(
   channelId: string,
 ): Promise<SessionLayoutView> {
   const stored = (
-    await db
-      .select({ layout: userSessionLayouts.layoutJson })
-      .from(userSessionLayouts)
-      .where(and(eq(userSessionLayouts.userId, userId), eq(userSessionLayouts.channelId, channelId)))
-      .get()
+    await one(
+      db
+        .select({ layout: userSessionLayouts.layoutJson })
+        .from(userSessionLayouts)
+        .where(and(eq(userSessionLayouts.userId, userId), eq(userSessionLayouts.channelId, channelId))),
+    )
   )?.layout;
   if (stored === undefined) return { layout: EMPTY_SESSION_LAYOUT, conversations: [] };
   const rows = await placeableRows(db, channelId, stored);
@@ -65,9 +65,8 @@ export async function saveSessionLayout(
     .insert(userSessionLayouts)
     .values({ userId, channelId, layoutJson: saved, updatedAt: now })
     .onConflictDoUpdate({
-      target: [userSessionLayouts.userId, userSessionLayouts.channelId],
+      target: [userSessionLayouts.workspaceId, userSessionLayouts.userId, userSessionLayouts.channelId],
       set: { layoutJson: saved, updatedAt: now },
-    })
-    .run();
+    });
   return saved;
 }

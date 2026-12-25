@@ -8,7 +8,7 @@ import { authorizeRead } from "../../auth/policies";
 import { requirePolicy } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
 import type { Db, DbOrTx } from "../../db/client";
-import { agents } from "../../db/schema.sqlite";
+import { agents } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseParams } from "../../http/validate";
 import type { Logger } from "../../logger";
@@ -37,7 +37,7 @@ const Params = z.object({ id: Id });
 async function activeAgents(db: DbOrTx, ids: string[]): Promise<Agent[]> {
   if (ids.length === 0) return [];
   const byId = new Map(
-    (await db.select().from(agents).where(inArray(agents.id, ids)).all()).map(
+    (await db.select().from(agents).where(inArray(agents.id, ids))).map(
       (row) => [row.id, rowToAgent(row)] as const,
     ),
   );

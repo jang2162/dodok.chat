@@ -1,7 +1,8 @@
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { agentSessions, agents } from "../src/db/schema.sqlite";
+import { agentSessions, agents } from "../src/db/schema";
 import { updateChannel } from "../src/modules/channels/service";
 import {
   ensureProviderSessionId,
@@ -12,11 +13,11 @@ import { newTestDb } from "./helpers/db";
 import { channelConversation, seedChannelWithAgent } from "./helpers/seed";
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const adapter = new FakeAdapter();
   const ids = await seedChannelWithAgent(db);
   // handle 과 다른 값으로 두어 세션 키가 agents.providerAgentId 에서 오는지 가른다
-  await db.update(agents).set({ providerAgentId: "dev-main" }).where(eq(agents.id, ids.agentId)).run();
+  await db.update(agents).set({ providerAgentId: "dev-main" }).where(eq(agents.id, ids.agentId));
   return { db, adapter, ...ids };
 }
 
@@ -41,7 +42,7 @@ describe("sessions service", () => {
     });
     expect(again.session.id).toBe(first.session.id);
     expect(again.needsPromptContext).toBe(false);
-    expect(await db.select().from(agentSessions).all()).toHaveLength(1);
+    expect(await db.select().from(agentSessions)).toHaveLength(1);
   });
 
   it("세션이 생긴 뒤 채널 promptRevision 이 오르면 needsPromptContext=true", async () => {
@@ -97,7 +98,7 @@ describe("sessions service", () => {
     await updateChannel(db, channelId, { prompt: "짧게 답해" });
 
     expect(await renewSessionOnPromptChange(db, session.id)).toBe(true);
-    const row = await db.select().from(agentSessions).where(eq(agentSessions.id, session.id)).get();
+    const row = await one(db.select().from(agentSessions).where(eq(agentSessions.id, session.id)));
     expect(row).toMatchObject({
       providerSessionId: null,
       promptRevisionAtStart: 2,
@@ -153,11 +154,9 @@ describe("sessions service", () => {
     await updateChannel(db, channelId, { prompt: "짧게 답해" });
 
     expect(await renewSessionOnPromptChange(db, channelSession.id)).toBe(true);
-    const threadRow = await db
-      .select()
-      .from(agentSessions)
-      .where(eq(agentSessions.id, threadSession.id))
-      .get();
+    const threadRow = await one(
+      db.select().from(agentSessions).where(eq(agentSessions.id, threadSession.id)),
+    );
     expect(threadRow).toMatchObject({ providerSessionId: threadId, promptRevisionAtStart: 1 });
     expect(await renewSessionOnPromptChange(db, threadSession.id)).toBe(true);
   });
@@ -208,15 +207,15 @@ describe("sessions service", () => {
         })
       ).session.id,
     ).toBe(channel.id);
-    expect(await db.select().from(agentSessions).all()).toHaveLength(3);
+    expect(await db.select().from(agentSessions)).toHaveLength(3);
   });
 
   describe("리액션 커서(reactions_seen_at) — 새 세션은 그 전에 달린 리액션을 받지 않는다", () => {
     const LONG_AGO = new Date("2000-01-01T00:00:00.000Z");
-    const cursorOf = (db: Awaited<ReturnType<typeof setup>>["db"], id: string) =>
-      db.select().from(agentSessions).where(eq(agentSessions.id, id)).get()?.reactionsSeenAt;
-    const rewind = (db: Awaited<ReturnType<typeof setup>>["db"], id: string) =>
-      db.update(agentSessions).set({ reactionsSeenAt: LONG_AGO }).where(eq(agentSessions.id, id)).run();
+    const cursorOf = async (db: Awaited<ReturnType<typeof setup>>["db"], id: string) =>
+      (await one(db.select().from(agentSessions).where(eq(agentSessions.id, id))))?.reactionsSeenAt;
+    const rewind = async (db: Awaited<ReturnType<typeof setup>>["db"], id: string) =>
+      db.update(agentSessions).set({ reactionsSeenAt: LONG_AGO }).where(eq(agentSessions.id, id));
 
     it("ensureSession 이 만든 행(채널·스레드)은 만든 시각", async () => {
       const { db, adapter, channelId, agentId } = await setup();
@@ -236,7 +235,7 @@ describe("sessions service", () => {
       ).session;
       for (const row of [channel, thread]) {
         expect(row.reactionsSeenAt?.getTime()).toBeGreaterThanOrEqual(before);
-        expect(cursorOf(db, row.id)?.getTime()).toBeGreaterThanOrEqual(before);
+        expect((await cursorOf(db, row.id))?.getTime()).toBeGreaterThanOrEqual(before);
       }
     });
 
@@ -246,7 +245,7 @@ describe("sessions service", () => {
         conversationId: await channelConversation(db, channelId),
         agentId,
       });
-      rewind(db, session.id);
+      await rewind(db, session.id);
       expect(
         (
           await ensureSession(db, adapter, {
@@ -261,7 +260,7 @@ describe("sessions service", () => {
       const { db, adapter, channelId, agentId } = await setup();
       const conversationId = await channelConversation(db, channelId);
       const channel = (await ensureSession(db, adapter, { conversationId, agentId })).session;
-      rewind(db, channel.id);
+      await rewind(db, channel.id);
       const thread = (
         await ensureSession(db, adapter, {
           conversationId,
@@ -270,7 +269,7 @@ describe("sessions service", () => {
         })
       ).session;
       expect(thread.reactionsSeenAt).toEqual(LONG_AGO);
-      expect(cursorOf(db, channel.id)).toEqual(LONG_AGO);
+      expect(await cursorOf(db, channel.id)).toEqual(LONG_AGO);
     });
 
     it("채널 세션 행이 없거나 커서가 비었으면 새 스레드 행은 지금", async () => {
@@ -287,11 +286,7 @@ describe("sessions service", () => {
       expect(lone.reactionsSeenAt?.getTime()).toBeGreaterThanOrEqual(before);
 
       const channel = (await ensureSession(db, adapter, { conversationId, agentId })).session;
-      await db
-        .update(agentSessions)
-        .set({ reactionsSeenAt: null })
-        .where(eq(agentSessions.id, channel.id))
-        .run();
+      await db.update(agentSessions).set({ reactionsSeenAt: null }).where(eq(agentSessions.id, channel.id));
       const after = Date.now();
       const thread = (
         await ensureSession(db, adapter, {
@@ -310,24 +305,24 @@ describe("sessions service", () => {
         agentId,
       });
       await ensureProviderSessionId(db, session.id);
-      rewind(db, session.id);
+      await rewind(db, session.id);
 
       expect(await renewSessionOnPromptChange(db, session.id)).toBe(false);
-      expect(cursorOf(db, session.id)).toEqual(LONG_AGO);
+      expect(await cursorOf(db, session.id)).toEqual(LONG_AGO);
 
       await updateChannel(db, channelId, { prompt: "짧게 답해" });
       const before = Date.now();
       expect(await renewSessionOnPromptChange(db, session.id)).toBe(true);
-      expect(cursorOf(db, session.id)?.getTime()).toBeGreaterThanOrEqual(before);
+      expect((await cursorOf(db, session.id))?.getTime()).toBeGreaterThanOrEqual(before);
     });
   });
 
   it("규칙 밖 providerAgentId 는 세션 키를 만들지 않고 던진다(빌더 규칙)", async () => {
     const { db, adapter, channelId, agentId } = await setup();
-    await db.update(agents).set({ providerAgentId: "dev:main" }).where(eq(agents.id, agentId)).run();
+    await db.update(agents).set({ providerAgentId: "dev:main" }).where(eq(agents.id, agentId));
     await expect(async () =>
       ensureSession(db, adapter, { conversationId: await channelConversation(db, channelId), agentId }),
     ).rejects.toThrow();
-    expect(await db.select().from(agentSessions).all()).toHaveLength(0);
+    expect(await db.select().from(agentSessions)).toHaveLength(0);
   });
 });

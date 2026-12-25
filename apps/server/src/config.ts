@@ -70,10 +70,11 @@ const service = z.object({
     example: "wss://dodok.example.com/bridge",
   }),
   DODOK_DATA_DIR: env(z.string().default("./data"), {
-    description: "DB·첨부·Gateway 신원을 두는 폴더. 이미지는 `/data` 로 고정한다.",
+    description: "첨부·Gateway 신원을 두는 폴더. 이미지는 `/data` 로 고정한다.",
   }),
   DODOK_DB_PATH: env(z.string().optional(), {
-    description: "SQLite 파일. 비우면 `<DODOK_DATA_DIR>/dodok.sqlite`.",
+    description:
+      "0.3.0 앞의 SQLite 파일. `migrate` 가 여기서 가져온다. 비우면 `<DODOK_DATA_DIR>/dodok.sqlite`.",
   }),
   DODOK_ATTACHMENTS_DIR: env(z.string().optional(), {
     description: "첨부 폴더. 비우면 `<DODOK_DATA_DIR>/attachments`. `STORAGE_DRIVER=fs` 에서만 쓴다.",
@@ -142,10 +143,11 @@ const service = z.object({
     description: "Android 앱 푸시 서비스 계정 JSON 의 경로. 비우면 데이터 폴더의 `fcm/service-account.json`.",
   }),
   DODOK_MIGRATIONS_DIR: env(z.string().optional(), {
-    description: "마이그레이션 폴더. 이미지가 `/app/drizzle` 로 고정한다.",
-  }),
-  DODOK_PG_MIGRATIONS_DIR: env(z.string().optional(), {
     description: "PostgreSQL 마이그레이션 폴더. 이미지가 `/app/drizzle-pg` 로 고정한다.",
+  }),
+  DODOK_SQLITE_MIGRATIONS_DIR: env(z.string().optional(), {
+    description:
+      "0.3.0 앞의 SQLite 마이그레이션 폴더. 옛 자료를 옮길 때 쓴다. 이미지가 `/app/drizzle` 로 고정한다.",
   }),
   DODOK_PLUGIN_DIR: env(z.string().optional(), {
     description: "내려 줄 플러그인 파일의 폴더. 이미지가 `/app/plugin` 으로 고정한다.",
@@ -173,7 +175,7 @@ const service = z.object({
 });
 
 /** 서버가 읽는 변수 전부 — 설정 문서(docs/guides/configuration.md)도 이것에서 만든다 */
-export const configSchema = mergeFragments([core], service);
+export const configSchema = mergeFragments([core, dbConfig], service);
 
 /** compose 와 이미지 빌드만 읽는 이름 — env_file 로 컨테이너에 딸려 온다. 모르는 변수라고 경고하지 않는다 */
 const COMPOSE_ONLY = ["DODOK_HTTP_PORT", "DODOK_PROXY_NETWORK", "DODOK_ENV_FILE", "DODOK_WEB_BUILD_ID"];
@@ -200,9 +202,11 @@ export type S3Config = {
 /** s3 모드에 없으면 부팅 실패인 env(S2) — 오류에는 이름만 싣는다 */
 const S3_REQUIRED = ["S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const;
 
-type Values = CoreValues & z.infer<typeof service>;
+type Values = CoreValues & { DATABASE_URL: string; DATABASE_POOL_MAX: number } & z.infer<typeof service>;
 
 export type ServerConfig = Values & {
+  database: { url: string; poolMax: number };
+  /** 0.3.0 앞의 SQLite 파일 — 옮길 자료가 남았는지 볼 때만 쓴다 */
   dbPath: string;
   attachmentsDir: string;
   attachmentsStorage: "fs" | "s3";
@@ -218,7 +222,7 @@ function check(source: Env): CheckResult<typeof service> {
   const renamed = renamedEnvIssues(source);
   if (renamed.length > 0) return { ok: false, issues: renamed, warnings: [] };
   const known = Object.fromEntries(Object.entries(source).filter(([name]) => !COMPOSE_ONLY.includes(name)));
-  const result = checkConfig({ core: [core], service, env: known });
+  const result = checkConfig({ core: [core, dbConfig], service, env: known });
   const issues: ConfigIssue[] = result.ok ? [] : [...result.issues];
   if (source.STORAGE_DRIVER === "s3")
     for (const key of S3_REQUIRED)
@@ -253,6 +257,7 @@ export function loadConfig(
   const c = result.values as unknown as Values;
   return {
     ...c,
+    database: { url: c.DATABASE_URL, poolMax: c.DATABASE_POOL_MAX },
     dbPath: c.DODOK_DB_PATH ?? join(c.DODOK_DATA_DIR, "dodok.sqlite"),
     attachmentsDir: c.DODOK_ATTACHMENTS_DIR ?? join(c.DODOK_DATA_DIR, "attachments"),
     attachmentsStorage: c.STORAGE_DRIVER,
@@ -277,21 +282,6 @@ export function loadConfig(
     },
     publicValues: publicConfig(result.values, configSchema),
   };
-}
-
-/** DB 를 다루는 명령(`migrate` 등)의 설정 — 0.3.0 에서 서버가 PostgreSQL 로 옮기면 configSchema 에 합친다 */
-export type DatabaseSettings = { url: string; poolMax: number; dbPath: string };
-
-export function loadDatabaseConfig(source: Env = process.env): DatabaseSettings {
-  const base = check(source);
-  const db = checkConfig({ core: [dbConfig], service: z.object({}), env: source });
-  const issues = [...(base.ok ? [] : base.issues), ...(db.ok ? [] : db.issues)];
-  if (!base.ok || !db.ok) throw new ConfigError(issues);
-  const { DATABASE_URL, DATABASE_POOL_MAX } = db.values as unknown as {
-    DATABASE_URL: string;
-    DATABASE_POOL_MAX: number;
-  };
-  return { url: DATABASE_URL, poolMax: DATABASE_POOL_MAX, dbPath: loadConfig(source, () => {}).dbPath };
 }
 
 /** `dodok-server config check` — 결과와 비밀을 가린 최종 값 */

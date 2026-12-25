@@ -7,7 +7,7 @@ import { join } from "node:path";
 import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/client";
-import { opsEvents } from "../src/db/schema.sqlite";
+import { opsEvents } from "../src/db/schema";
 import {
   createDiskMonitor,
   DISCONNECT_EVENT_MS,
@@ -23,7 +23,7 @@ import {
 import { createOpsService, type OpsService } from "../src/modules/ops/service";
 import { getGatewayRow } from "../src/modules/gateways/service";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, breakDb } from "./helpers/db";
 import { insertGateway } from "./helpers/gateways";
 import { openclawDetail } from "./helpers/openclaw";
 import { seedWorkspace } from "./helpers/seed";
@@ -54,8 +54,8 @@ let ops: OpsService;
 
 beforeEach(async () => {
   vi.useFakeTimers({ now: new Date("2026-09-25T00:00:00.000Z") });
-  db = newTestDb();
-  ws = seedWorkspace(db).workspaceId;
+  db = await newTestDb();
+  ws = (await seedWorkspace(db)).workspaceId;
   ops = await createOpsService({
     db,
     bus: new ServerBus(),
@@ -68,8 +68,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-const rows = () => db.select().from(opsEvents).all();
-const rowsOf = (kind: string) => rows().filter((r) => r.kind === kind);
+const rows = async () => db.select().from(opsEvents);
+const rowsOf = async (kind: string) => (await rows()).filter((r) => r.kind === kind);
 
 describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", () => {
   function setup(initial: Partial<FakeGatewayState> = {}) {
@@ -96,7 +96,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     }
     await db.idle();
     await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     watch.close();
   });
 
@@ -109,7 +109,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     set({ gateway: "down" });
     await db.idle(); // reconnecting ↔ down 은 끊김이 이어지는 것이다 — 다시 재지 않는다
     await vi.advanceTimersByTimeAsync(31 * SEC);
-    expect(rowsOf("gateway_down")).toEqual([
+    expect(await rowsOf("gateway_down")).toEqual([
       expect.objectContaining({
         key: KEY,
         severity: "warn",
@@ -118,12 +118,12 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
         detail: { thresholdMs: DISCONNECT_EVENT_MS, gatewayName: "사무실" },
       }),
     ]);
-    expect(rowsOf("plugin_down")).toEqual([]);
+    expect(await rowsOf("plugin_down")).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(20 * SEC);
     set({ gateway: "connected" });
     await db.idle();
-    const [closed] = rowsOf("gateway_down");
+    const [closed] = await rowsOf("gateway_down");
     expect(closed?.resolvedAt).not.toBeNull();
     // 줄은 끊긴 지 60초에 열리지만 downMs 는 실제로 끊긴 때부터다 — 30 + 31 + 20초
     expect(closed?.detail).toMatchObject({ downMs: 81 * SEC });
@@ -131,8 +131,8 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     set({ gateway: "reconnecting" });
     await db.idle();
     await vi.advanceTimersByTimeAsync(61 * SEC);
-    expect(rowsOf("gateway_down")).toHaveLength(2);
-    expect(rowsOf("gateway_down").filter((r) => r.resolvedAt === null)).toHaveLength(1);
+    expect(await rowsOf("gateway_down")).toHaveLength(2);
+    expect((await rowsOf("gateway_down")).filter((r) => r.resolvedAt === null)).toHaveLength(1);
     watch.close();
   });
 
@@ -144,7 +144,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     await vi.advanceTimersByTimeAsync(90 * SEC);
     set({ bridge: "connected" });
     await db.idle();
-    expect(rowsOf("plugin_down")[0]?.detail).toMatchObject({ downMs: 90 * SEC });
+    expect((await rowsOf("plugin_down"))[0]?.detail).toMatchObject({ downMs: 90 * SEC });
     watch.close();
   });
 
@@ -157,12 +157,12 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     set({ gateway: "reconnecting" });
     await db.idle();
     await vi.advanceTimersByTimeAsync(21 * SEC);
-    expect(rows().map((r) => [r.kind, r.key])).toEqual([["plugin_down", KEY]]);
+    expect((await rows()).map((r) => [r.kind, r.key])).toEqual([["plugin_down", KEY]]);
     set({ bridge: "connected" });
     await db.idle();
-    expect(rowsOf("plugin_down")[0]?.resolvedAt).not.toBeNull();
+    expect((await rowsOf("plugin_down"))[0]?.resolvedAt).not.toBeNull();
     await vi.advanceTimersByTimeAsync(40 * SEC);
-    expect(rowsOf("gateway_down")).toHaveLength(1);
+    expect(await rowsOf("gateway_down")).toHaveLength(1);
     watch.close();
   });
 
@@ -170,9 +170,9 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     const { adapter } = setup({ gateway: "down" });
     const watch = await watchConnections(adapter, ops, undefined, db.later);
     await vi.advanceTimersByTimeAsync(60 * SEC - 1);
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1 * SEC);
-    expect(rowsOf("gateway_down")).toHaveLength(1);
+    expect(await rowsOf("gateway_down")).toHaveLength(1);
     watch.close();
   });
 
@@ -183,11 +183,11 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     await db.idle();
     watch.close();
     await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     set({ gateway: "reconnecting" });
     await db.idle();
     await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
   });
 
   it("앞 프로세스가 열어 둔 끊김 줄도 붙는 순간 닫는다", async () => {
@@ -196,7 +196,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
     const watch = await watchConnections(adapter, ops, undefined, db.later);
     set({ gateway: "connected" });
     await db.idle();
-    expect(rowsOf("gateway_down")[0]?.resolvedAt).not.toBeNull();
+    expect((await rowsOf("gateway_down"))[0]?.resolvedAt).not.toBeNull();
     watch.close();
   });
 });
@@ -230,7 +230,7 @@ describe("createDiskMonitor", () => {
     await disk.ready;
     expect(statfs).toHaveBeenCalledWith("/data");
     expect(disk.current()).toEqual({ level: "warn", freeBytes: 900 * MIB, totalBytes: 100 * GIB });
-    expect(rowsOf("disk_low")).toEqual([
+    expect(await rowsOf("disk_low")).toEqual([
       expect.objectContaining({ key: "data", severity: "warn", detail: { freeBytes: 900 * MIB } }),
     ]);
 
@@ -238,7 +238,7 @@ describe("createDiskMonitor", () => {
     await vi.advanceTimersByTimeAsync(DISK_CHECK_INTERVAL_MS);
     expect(statfs).toHaveBeenCalledTimes(2);
     expect(disk.current().level).toBe("error");
-    expect(rowsOf("disk_low").map((r) => r.severity)).toEqual(["error"]); // 같은 줄이 error 로 오른다
+    expect((await rowsOf("disk_low")).map((r) => r.severity)).toEqual(["error"]); // 같은 줄이 error 로 오른다
     disk.close();
   });
 
@@ -251,7 +251,7 @@ describe("createDiskMonitor", () => {
     });
     await disk.ready;
     expect(disk.current().level).toBe("ok");
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     disk.close();
   });
 
@@ -263,7 +263,7 @@ describe("createDiskMonitor", () => {
     const disk = createDiskMonitor({ dataDir: "/data", ops, statfs, logger });
     await disk.ready;
     expect(disk.current()).toEqual({ level: "unknown" });
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     expect(logged).toContainEqual(
       expect.objectContaining({ level: 40, msg: "disk check failed", code: "ENOENT" }),
     );
@@ -328,7 +328,7 @@ describe("createDiskMonitor", () => {
     await disk.check();
     expect(statfs).toHaveBeenCalledTimes(2);
     expect(disk.current().level).toBe("error");
-    expect(rowsOf("disk_low").map((r) => r.severity)).toEqual(["error"]);
+    expect((await rowsOf("disk_low")).map((r) => r.severity)).toEqual(["error"]);
     disk.close();
   });
 
@@ -368,7 +368,7 @@ describe("createDiskMonitor", () => {
     await disk.ready;
     await vi.advanceTimersByTimeAsync(3 * DISK_CHECK_INTERVAL_MS);
     expect(statfs).toHaveBeenCalledTimes(1);
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
   });
 });
 
@@ -380,7 +380,7 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
     const deps = { db, workspaceId: ws, ops };
     const updatedAt = (await getGatewayRow(db, ws, GW.id))?.updatedAt;
     await observeGatewayVersion(GW, "2026.9.5", deps);
-    expect(rows().map((r) => [r.kind, r.key, r.severity, r.detail])).toEqual([
+    expect((await rows()).map((r) => [r.kind, r.key, r.severity, r.detail])).toEqual([
       ["gateway_version_untested", `${KEY}:2026.9.5`, "info", { gatewayName: "사무실", version: "2026.9.5" }],
     ]);
     expect(await lastVersion()).toBe("2026.9.5");
@@ -388,17 +388,17 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
     expect((await getGatewayRow(db, ws, GW.id))?.updatedAt).toEqual(updatedAt);
 
     await observeGatewayVersion(GW, "2026.9.5", deps);
-    expect(rows()).toHaveLength(1);
+    expect(await rows()).toHaveLength(1);
 
     await observeGatewayVersion(GW, "2026.9.6", deps);
-    expect(rowsOf("gateway_version_changed")).toEqual([
+    expect(await rowsOf("gateway_version_changed")).toEqual([
       expect.objectContaining({
         key: KEY,
         severity: "warn",
         detail: { from: "2026.9.5", to: "2026.9.6", gatewayName: "사무실" },
       }),
     ]);
-    expect(rowsOf("gateway_version_untested").map((r) => r.key)).toEqual([
+    expect((await rowsOf("gateway_version_untested")).map((r) => r.key)).toEqual([
       `${KEY}:2026.9.5`,
       `${KEY}:2026.9.6`,
     ]);
@@ -410,14 +410,13 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
     await observeGatewayVersion(GW, null, deps);
     expect(await lastVersion()).toBeNull();
     await observeGatewayVersion(GW, OPENCLAW_PINNED_VERSION, deps);
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     expect(await lastVersion()).toBe(OPENCLAW_PINNED_VERSION);
     await observeGatewayVersion(GW, "2026.9.5", deps);
-    expect(
-      rows()
-        .map((r) => r.kind)
-        .sort(),
-    ).toEqual(["gateway_version_changed", "gateway_version_untested"]);
+    expect((await rows()).map((r) => r.kind).sort()).toEqual([
+      "gateway_version_changed",
+      "gateway_version_untested",
+    ]);
   });
 
   it("사건을 쓰다 던지면 기억하지 않는다 — 다음 관측이 다시 쓴다", async () => {
@@ -431,7 +430,7 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
     ).rejects.toThrow("boom");
     expect(await lastVersion()).toBeNull();
     await observeGatewayVersion(GW, "2026.9.5", { db, workspaceId: ws, ops });
-    expect(rowsOf("gateway_version_untested")).toHaveLength(1);
+    expect(await rowsOf("gateway_version_untested")).toHaveLength(1);
     expect(await lastVersion()).toBe("2026.9.5");
   });
 
@@ -441,7 +440,7 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
       workspaceId: ws,
       ops,
     });
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     expect(await getGatewayRow(db, ws, OTHER_GW.id)).toBeUndefined();
   });
 });
@@ -470,12 +469,12 @@ describe("watchGatewayVersion", () => {
     expect(await lastVersion()).toBe("2026.9.5");
     adapter.emit({ kind: "setup" });
     await db.idle();
-    expect(rowsOf("gateway_version_untested")).toHaveLength(1);
+    expect(await rowsOf("gateway_version_untested")).toHaveLength(1);
 
     setVersion("2026.9.6");
     adapter.emit({ kind: "setup" });
     await db.idle();
-    expect(rowsOf("gateway_version_changed")).toHaveLength(1);
+    expect(await rowsOf("gateway_version_changed")).toHaveLength(1);
     watch.close();
     setVersion("2026.9.7");
     adapter.emit({ kind: "setup" });
@@ -489,7 +488,7 @@ describe("watchGatewayVersion", () => {
     const detail = openclawDetail(adapter);
     adapter.setSetupDetail({ ...detail, gateway: { ...detail.gateway, version: "2026.9.5" } });
     const { logger, lines: logged } = captureLogger();
-    db.$client.close();
+    breakDb(db);
     await expect(
       watchGatewayVersion(adapter, { db, workspaceId: ws, ops, logger, later: db.later }),
     ).resolves.not.toThrow();
@@ -506,10 +505,10 @@ describe("startRunState — 종료 표지", () => {
   const file = () => join(dir, "run-state.json");
   const silent = pino({ level: "silent" });
 
-  it("파일이 없으면 previousClean null·사건 0, 새 표지 {clean:false, startedAt} 를 쓴다", () => {
+  it("파일이 없으면 previousClean null·사건 0, 새 표지 {clean:false, startedAt} 를 쓴다", async () => {
     const state = startRunState(dir, ops, silent);
     expect(state.previousClean).toBeNull();
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     expect(JSON.parse(readFileSync(file(), "utf8"))).toEqual({
       clean: false,
       startedAt: "2026-09-25T00:00:00.000Z",
@@ -521,25 +520,25 @@ describe("startRunState — 종료 표지", () => {
     const state = startRunState(dir, ops, silent);
     expect(state.previousClean).toBe(false);
     await db.idle();
-    expect(rows()).toEqual([
+    expect(await rows()).toEqual([
       expect.objectContaining({ kind: "unclean_shutdown", key: "process", severity: "warn" }),
     ]);
   });
 
-  it("markClean 뒤 다시 시작하면 사건 0", () => {
+  it("markClean 뒤 다시 시작하면 사건 0", async () => {
     startRunState(dir, ops, silent).markClean();
     expect(JSON.parse(readFileSync(file(), "utf8"))).toMatchObject({ clean: true });
     const again = startRunState(dir, ops, silent);
     expect(again.previousClean).toBe(true);
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
   });
 
-  it("망가진 JSON 이면 warn·사건 0·새로 쓴다", () => {
+  it("망가진 JSON 이면 warn·사건 0·새로 쓴다", async () => {
     const { logger, lines: logged } = captureLogger();
     writeFileSync(file(), "{not json");
     const state = startRunState(dir, ops, logger);
     expect(state.previousClean).toBeNull();
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     expect(logged).toContainEqual(expect.objectContaining({ level: 40, msg: "run state unreadable" }));
     expect(JSON.parse(readFileSync(file(), "utf8"))).toMatchObject({ clean: false });
   });
@@ -573,12 +572,12 @@ describe("watchRunFailures", () => {
     const watch = watchRunFailures(bus, ops);
     await bus.emit("run.state", { run: run("r1", "queued") });
     await bus.emit("run.state", { run: run("r1", "streaming") });
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     await bus.emit("run.state", { run: run("r1", "error", "TIMEOUT") });
     await bus.emit("run.state", { run: run("r1", "error", "TIMEOUT") });
     await bus.emit("run.state", { run: run("r2", "done") });
     await bus.emit("run.state", { run: run("r3", "error") });
-    expect(rowsOf("run_failed")).toEqual([
+    expect(await rowsOf("run_failed")).toEqual([
       expect.objectContaining({
         key: "agent:01a09fc9-d204-7551-89d6-38544d07a103",
         severity: "warn",
@@ -587,14 +586,14 @@ describe("watchRunFailures", () => {
     ]);
     watch.close();
     await bus.emit("run.state", { run: run("r4", "error", "X") });
-    expect(rowsOf("run_failed")[0]?.count).toBe(2);
+    expect((await rowsOf("run_failed"))[0]?.count).toBe(2);
   });
 
   it("detail 에는 code 만 싣고 200자로 자른다", async () => {
     const bus = new ServerBus();
     const watch = watchRunFailures(bus, ops);
     await bus.emit("run.state", { run: run("r1", "error", `DROPPED:${"x".repeat(300)}`) });
-    const detail = rowsOf("run_failed")[0]?.detail ?? {};
+    const detail = (await rowsOf("run_failed"))[0]?.detail ?? {};
     expect(Object.keys(detail)).toEqual(["code"]);
     expect(detail.code).toHaveLength(200);
     watch.close();

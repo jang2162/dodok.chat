@@ -3,6 +3,7 @@
  * 런이 받은 트리거 첨부와 그 Gateway 가 올린 첨부뿐이고, 정본에 묶을 수 있는 것은 그 Gateway 가 올린 첨부뿐이다. 범위 밖은 없는
  * id 와 같은 404 다.
  */
+import { rawSql } from "./helpers/db";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { type Attachment, dodokSessionKey, type OutboundMessage } from "@dodok/shared";
 import { eq } from "drizzle-orm";
@@ -12,7 +13,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { hasGateways } from "../src/adapters/types";
 import type { App } from "../src/app";
-import { attachments, gateways } from "../src/db/schema.sqlite";
+import { attachments, gateways } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { createLocalBlobStore } from "../src/modules/attachments/blob-store";
 import { uploadAttachment } from "../src/modules/attachments/service";
@@ -37,7 +38,7 @@ afterEach(async () => {
 async function setup() {
   const app = await bootTestApp({}, { adapters: [new FakeAdapter()] });
   apps.push(app);
-  const home = insertGateway(app.db, app.workspaceId, { id: HOME_ID, name: "집" });
+  const home = await insertGateway(app.db, app.workspaceId, { id: HOME_ID, name: "집" });
   const openclaw = app.registry.forProvider("openclaw");
   if (openclaw && hasGateways(openclaw)) openclaw.upsertGateway(home);
   const tokens = {
@@ -107,18 +108,20 @@ async function setup() {
       attachments: [image.id],
     });
     await app.services.router.routeMessage(message);
-    const run = app.db.$client.prepare("SELECT id FROM runs WHERE trigger_message_id = ?").get(message.id) as
-      | { id: string }
-      | undefined;
+    const run = (
+      await rawSql(app.db, "SELECT id FROM runs WHERE trigger_message_id = $1", [message.id])
+    )[0] as { id: string } | undefined;
     expect(run).toBeDefined();
     return { image, runId: run?.id as string };
   };
   /** 그 연결의 플러그인이 보낸 정본(어댑터가 onCanonical 을 부르는 길) — 저장된 메시지의 첨부 id */
   const canonical = async (connectionId: string, attachmentIds: string[]) => {
     // 그 연결의 main 이 이 채널 세션에서 불린 적이 있다 — 런 없는 정본은 서버가 만든 세션의 키로만 받는다
-    const main = app.db.$client
-      .prepare("SELECT id FROM agents WHERE gateway_id = ? AND provider_agent_id = 'main'")
-      .get(connectionId) as { id: string };
+    const main = (
+      await rawSql(app.db, "SELECT id FROM agents WHERE gateway_id = $1 AND provider_agent_id = 'main'", [
+        connectionId,
+      ])
+    )[0] as { id: string };
     await seedAgentSession(app.db, {
       conversationId: await channelConversation(app.db, channel.id),
       agentId: main.id,
@@ -167,11 +170,7 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
   it("업로드 행에 올린 Gateway 가 남는다", async () => {
     const { app, tokens, bridgeUpload } = await setup();
     const own = await bridgeUpload(tokens.home);
-    const row = app.db
-      .select()
-      .from(attachments)
-      .all()
-      .find((r) => r.id === own.id);
+    const row = (await app.db.select().from(attachments)).find((r) => r.id === own.id);
     expect(row).toMatchObject({ uploaderType: "bridge", gatewayId: HOME_ID });
   });
 
@@ -187,11 +186,7 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
     const orphan = await bridgeUpload(tokens.home);
     const del = await app.fastify.inject({ method: "DELETE", url: `/api/v1/gateways/${HOME_ID}`, headers });
     expect(del.statusCode).toBe(200);
-    const row = app.db
-      .select()
-      .from(attachments)
-      .all()
-      .find((r) => r.id === orphan.id);
+    const row = (await app.db.select().from(attachments)).find((r) => r.id === orphan.id);
     expect(row).toMatchObject({ gatewayId: null, uploaderId: null });
 
     const runner = (await issueRunnerToken(app.db, app.workspaceId, "laptop", null)).record.id;
@@ -277,9 +272,9 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
     const { app, tokens, channel, bridgeUpload, bridgeGet } = await setup();
     const own = await bridgeUpload(tokens.home);
     // 주인이 주소를 바꿔 승인이 풀린 꼴 — 행의 승인만 걷는다(켜짐은 그대로)
-    const setApproved = (at: Date | null) =>
-      app.db.update(gateways).set({ approvedAt: at }).where(eq(gateways.id, HOME_ID)).run();
-    setApproved(null);
+    const setApproved = async (at: Date | null) =>
+      app.db.update(gateways).set({ approvedAt: at }).where(eq(gateways.id, HOME_ID));
+    await setApproved(null);
 
     const post = await app.fastify.inject({
       method: "POST",
@@ -302,7 +297,7 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
     expect(await bridgeGet(tokens.office, (await bridgeUpload(tokens.office)).id)).toBe(200);
     // 승인 대기는 고장이 아니다 — 거듭 거절돼도 주소가 막히지 않아 승인하면 곧바로 통한다
     for (let i = 0; i < 30; i++) expect(await bridgeGet(tokens.home, own.id)).toBe(401);
-    setApproved(new Date());
+    await setApproved(new Date());
     expect(await bridgeGet(tokens.home, own.id)).toBe(200);
   });
 });

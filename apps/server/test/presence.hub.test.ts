@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/client";
-import { memberships, users } from "../src/db/schema.sqlite";
+import { memberships, users } from "../src/db/schema";
 import { createAgent, updateAgent } from "../src/modules/agents/service";
 import { createPresenceHub, openRunAgentIds } from "../src/modules/presence/hub";
 import { createPresence } from "../src/modules/push/presence";
@@ -16,19 +16,19 @@ import { seedChannelWithAgent, seedWorkspace } from "./helpers/seed";
 const GRACE = 20_000;
 const T0 = new Date("2026-11-02T10:00:00.000Z");
 
-function addMember(db: Db, workspaceId: string, handle: string): string {
+async function addMember(db: Db, workspaceId: string, handle: string): Promise<string> {
   const id = uuid();
-  db.insert(users)
-    .values({ id, workspaceId, handle, displayName: handle, authProvider: "local", createdAt: T0 })
-    .run();
-  db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role: "member" }).run();
+  await db
+    .insert(users)
+    .values({ id, workspaceId, handle, displayName: handle, authProvider: "local", createdAt: T0 });
+  await db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role: "member" });
   return id;
 }
 
-function setup() {
-  const db = newTestDb();
-  const { workspaceId } = seedWorkspace(db);
-  const alice = addMember(db, workspaceId, "alice");
+async function setup() {
+  const db = await newTestDb();
+  const { workspaceId } = await seedWorkspace(db);
+  const alice = await addMember(db, workspaceId, "alice");
   const presence = createPresence({
     onChange: (id) =>
       db.later(
@@ -63,7 +63,7 @@ describe("presence hub", () => {
   });
 
   it("스냅숏은 사람·에이전트를 함께 싣는다 — 소켓이 없으면 offline", async () => {
-    const { db, workspaceId, alice, hub } = setup();
+    const { db, workspaceId, alice, hub } = await setup();
     const agent = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
     const snap = await hub.snapshot();
     expect(snap).toContainEqual({ kind: "user", id: alice, state: "offline" });
@@ -71,7 +71,7 @@ describe("presence hub", () => {
   });
 
   it("[Review Focus 2] 끊긴 뒤 1초 안에 다시 붙으면 offline 을 내지 않는다", async () => {
-    const { db, alice, presence, hub, emitted } = setup();
+    const { db, alice, presence, hub, emitted } = await setup();
     await hub.snapshot();
     presence.set("s1", alice, { visible: true });
     await db.idle();
@@ -86,7 +86,7 @@ describe("presence hub", () => {
   });
 
   it("끊긴 뒤 유예가 지나면 offline 한 번", async () => {
-    const { db, alice, presence, hub, emitted } = setup();
+    const { db, alice, presence, hub, emitted } = await setup();
     await hub.snapshot();
     presence.set("s1", alice, { visible: true });
     await db.idle();
@@ -99,7 +99,7 @@ describe("presence hub", () => {
   });
 
   it("탭을 숨기면 away, 같은 값으로 다시 계산하면 emit 하지 않는다", async () => {
-    const { db, alice, presence, hub, emitted } = setup();
+    const { db, alice, presence, hub, emitted } = await setup();
     await hub.snapshot();
     presence.set("s1", alice, { visible: true });
     await db.idle();
@@ -113,15 +113,14 @@ describe("presence hub", () => {
   });
 
   it("[Review Focus 1] invisible 은 접속해도 offline — 스냅숏·변화 어디에도 만료·dnd 가 없다", async () => {
-    const { db, alice, presence, hub, emitted } = setup();
+    const { db, alice, presence, hub, emitted } = await setup();
     await hub.snapshot();
     presence.set("s1", alice, { visible: true });
     await db.idle();
     await db
       .update(users)
       .set({ statusMode: "invisible", statusModeUntil: new Date(T0.getTime() + 3_600_000) })
-      .where(eq(users.id, alice))
-      .run();
+      .where(eq(users.id, alice));
     await hub.recomputeUser(alice);
     expect(emitted.at(-1)).toEqual([{ kind: "user", id: alice, state: "offline" }]);
     expect((await hub.snapshot()).find((e) => e.id === alice)).toEqual({
@@ -132,8 +131,8 @@ describe("presence hub", () => {
   });
 
   it("비활성 멤버는 점 없음(state null)", async () => {
-    const { db, alice, hub } = setup();
-    await db.update(memberships).set({ deactivatedAt: T0 }).where(eq(memberships.userId, alice)).run();
+    const { db, alice, hub } = await setup();
+    await db.update(memberships).set({ deactivatedAt: T0 }).where(eq(memberships.userId, alice));
     expect((await hub.snapshot()).find((e) => e.id === alice)).toEqual({
       kind: "user",
       id: alice,
@@ -142,7 +141,7 @@ describe("presence hub", () => {
   });
 
   it("[Review Focus 5] 에이전트가 working 이 되면 그 줄만, 키는 kind·id·state 셋뿐", async () => {
-    const { db, workspaceId, hub, emitted, connected, working } = setup();
+    const { db, workspaceId, hub, emitted, connected, working } = await setup();
     const agent = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
     connected.add(agent.id);
     await hub.snapshot();
@@ -159,7 +158,7 @@ describe("presence hub", () => {
 
 describe("openRunAgentIds", () => {
   it("끝나지 않은 런의 에이전트만", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const seed = await seedChannelWithAgent(db);
     const run = await insertRun(db, {
       channelId: seed.channelId,

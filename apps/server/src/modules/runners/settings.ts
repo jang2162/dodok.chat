@@ -15,8 +15,8 @@ import {
 } from "@dodok/shared";
 import { firstRunnerSettings, settingsWithCeiling, withCeilingRoots } from "@dodok/runner-adapter";
 import { eq } from "drizzle-orm";
-import type { Db } from "../../db/client";
-import { runnerSettings } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { runnerSettings } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 type Stored = RunnerSettingsApply & {
@@ -27,7 +27,7 @@ type Stored = RunnerSettingsApply & {
 };
 
 async function readRow(db: Pick<Db, "select">, tokenId: string): Promise<Stored | undefined> {
-  const row = await db.select().from(runnerSettings).where(eq(runnerSettings.runnerTokenId, tokenId)).get();
+  const row = await one(db.select().from(runnerSettings).where(eq(runnerSettings.runnerTokenId, tokenId)));
   if (!row) return undefined;
   return {
     version: row.version,
@@ -55,8 +55,7 @@ async function writeRow(
   await db
     .insert(runnerSettings)
     .values({ runnerTokenId: tokenId, ...set })
-    .onConflictDoUpdate({ target: runnerSettings.runnerTokenId, set })
-    .run();
+    .onConflictDoUpdate({ target: [runnerSettings.workspaceId, runnerSettings.runnerTokenId], set });
   return { version: value.version, settings: value.settings };
 }
 

@@ -5,7 +5,7 @@
 import type { InvitedAgent, Participant } from "@dodok/shared";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
-import { agents, conversationAgents, conversations } from "../../db/schema.sqlite";
+import { agents, conversationAgents, conversations } from "../../db/schema";
 import { agentNotArchived } from "../agents/service";
 import { channelParticipants, listMembers, userMessageParticipants } from "../channels/service";
 
@@ -17,7 +17,6 @@ export async function listInvited(db: DbOrTx, conversationId: string): Promise<I
       .from(conversationAgents)
       .where(eq(conversationAgents.conversationId, conversationId))
       .orderBy(asc(conversationAgents.invitedAt), asc(conversationAgents.agentId))
-      .all()
   ).map((row) => ({
     agentId: row.agentId,
     invitedBy: row.invitedBy,
@@ -34,7 +33,6 @@ export async function invitedAgentIds(db: DbOrTx, conversationId: string): Promi
       .innerJoin(agents, eq(agents.id, conversationAgents.agentId))
       .where(and(eq(conversationAgents.conversationId, conversationId), agentNotArchived))
       .orderBy(asc(conversationAgents.invitedAt), asc(conversationAgents.agentId))
-      .all()
   ).map((row) => row.agentId);
 }
 
@@ -43,15 +41,12 @@ export async function insertInvite(
   db: DbOrTx,
   input: { conversationId: string; agentId: string; invitedBy: string | null; invitedAt?: Date },
 ): Promise<void> {
-  await db
-    .insert(conversationAgents)
-    .values({
-      conversationId: input.conversationId,
-      agentId: input.agentId,
-      invitedBy: input.invitedBy,
-      invitedAt: input.invitedAt ?? new Date(),
-    })
-    .run();
+  await db.insert(conversationAgents).values({
+    conversationId: input.conversationId,
+    agentId: input.agentId,
+    invitedBy: input.invitedBy,
+    invitedAt: input.invitedAt ?? new Date(),
+  });
 }
 
 /** 지웠으면 true */
@@ -67,8 +62,7 @@ export async function deleteInvite(
         eq(conversationAgents.agentId, key.agentId),
       ),
     )
-    .returning({ conversationId: conversationAgents.conversationId })
-    .all();
+    .returning({ conversationId: conversationAgents.conversationId });
   return removed.length > 0;
 }
 
@@ -94,7 +88,6 @@ export async function deleteInvitesForChannelAgent(
         ),
       )
       .returning({ conversationId: conversationAgents.conversationId })
-      .all()
   ).map((row) => row.conversationId);
 }
 
@@ -135,7 +128,6 @@ async function invitedParticipants(
         ),
       )
       .orderBy(asc(conversationAgents.invitedAt), asc(conversationAgents.agentId))
-      .all()
   )
     .filter((row) => !exclude.has(row.id))
     .map((row): Participant => ({ type: "agent", ...row }));

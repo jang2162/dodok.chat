@@ -8,8 +8,8 @@ import type { Auth } from "../../auth";
 import { authorizeAgentPatch } from "../../auth/policies";
 import { requireSession, sessionUser } from "../../auth/roles";
 import { loadUser } from "../../auth/routes";
-import type { Db } from "../../db/client";
-import { users } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseParams } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
@@ -82,13 +82,13 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
     const upload = { onRequest: [session, uploadLimit], bodyLimit: AVATAR_MAX_BYTES };
 
     const setUrl = (userId: string, avatarUrl: string | null) =>
-      ctx.db.section(async () => ctx.db.update(users).set({ avatarUrl }).where(eq(users.id, userId)).run());
+      ctx.db.section(async () => ctx.db.update(users).set({ avatarUrl }).where(eq(users.id, userId)));
 
     /** 사람 행을 바꾼다 — 파일을 먼저 쓰고 성공한 뒤 행을 바꾼다(쓰기 실패면 행은 그대로). 옛 파일은 참조가 없으면 지운다 */
     async function setUserAvatar(userId: string, bytes: Buffer | null) {
       const previous = (
         await ctx.db.section(async () =>
-          ctx.db.select({ url: users.avatarUrl }).from(users).where(eq(users.id, userId)).get(),
+          one(ctx.db.select({ url: users.avatarUrl }).from(users).where(eq(users.id, userId))),
         )
       )?.url;
       if (bytes === null) {

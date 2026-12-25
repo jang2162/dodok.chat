@@ -106,7 +106,7 @@ describe("GET /llms.txt — 노드 설치 안내서", () => {
     // 토큰·다른 Gateway·사람이 있는 상태에서도 본문에 실리지 않아야 한다
     bridgeToken = (await issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw")).token;
     runnerToken = (await issueRunnerToken(app.db, app.workspaceId, "mac", null)).token;
-    insertGateway(app.db, app.workspaceId, { id: uuid(), name: OTHER_GATEWAY, enabled: true });
+    await insertGateway(app.db, app.workspaceId, { id: uuid(), name: OTHER_GATEWAY, enabled: true });
     await userWithRole(app, "bee", "member");
   });
   afterAll(async () => {
@@ -745,7 +745,7 @@ describe("설치 파일을 발급 토큰으로 받기 [Review Focus 5]", () => {
 
   it("plugin.tgz — 꺼진 Gateway 의 토큰은 401 이되 세지 않는다", async () => {
     const ip = freshIp();
-    const off = insertGateway(app.db, app.workspaceId, { id: uuid(), name: "꺼짐", enabled: false });
+    const off = await insertGateway(app.db, app.workspaceId, { id: uuid(), name: "꺼짐", enabled: false });
     const offToken = (await issueBridgeToken(app.db, app.workspaceId, off.id, "off")).token;
     for (let i = 0; i < 3; i++) expect((await download("plugin.tgz", offToken, ip)).statusCode).toBe(401);
     expect((await download("plugin.tgz", (await bridge()).token, ip)).statusCode).toBe(200);

@@ -1,7 +1,7 @@
 import type { MyStatus, StatusMessage, StatusMode, UpdateMyStatusBody } from "@dodok/shared";
 import { and, eq, isNotNull, lte } from "drizzle-orm";
-import type { Db, DbOrTx } from "../../db/client";
-import { users } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
 import { broadcastPeople } from "../members/people";
@@ -52,7 +52,7 @@ function statusOf(row: StatusRow, now: Date): MyStatus {
 }
 
 async function rowOf(db: DbOrTx, userId: string): Promise<StatusRow> {
-  const row = await db.select(statusColumns).from(users).where(eq(users.id, userId)).get();
+  const row = await one(db.select(statusColumns).from(users).where(eq(users.id, userId)));
   if (!row) throw apiError("NOT_FOUND", "user not found");
   return row;
 }
@@ -67,7 +67,7 @@ export async function dndState(
   userId: string,
   now: Date,
 ): Promise<{ active: boolean; allowApprovals: boolean }> {
-  const row = await db.select(statusColumns).from(users).where(eq(users.id, userId)).get();
+  const row = await one(db.select(statusColumns).from(users).where(eq(users.id, userId)));
   if (!row) return { active: false, allowApprovals: true };
   return { active: modeOf(row, now).mode === "dnd", allowApprovals: row.dndAllowApprovals };
 }
@@ -106,7 +106,7 @@ export async function updateMyStatus(
       set.statusTextUntil = body.message?.until ? new Date(body.message.until) : null;
     }
     if (body.dndAllowApprovals !== undefined) set.dndAllowApprovals = body.dndAllowApprovals;
-    if (Object.keys(set).length > 0) await tx.update(users).set(set).where(eq(users.id, userId)).run();
+    if (Object.keys(set).length > 0) await tx.update(users).set(set).where(eq(users.id, userId));
     const status = statusOf(await rowOf(tx, userId), now);
     return {
       status,
@@ -135,7 +135,6 @@ export async function expireStatuses(
           ),
         )
         .returning({ id: users.id })
-        .all()
     ).map((r) => r.id);
     const modeUserIds = (
       await tx
@@ -149,7 +148,6 @@ export async function expireStatuses(
           ),
         )
         .returning({ id: users.id })
-        .all()
     ).map((r) => r.id);
     return { messageUserIds, modeUserIds };
   });

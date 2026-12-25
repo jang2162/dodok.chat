@@ -1,8 +1,10 @@
 import { defineConfig } from "drizzle-kit";
 
+/** PostgreSQL 의 마이그레이션(0.3.0) — `pnpm -F @dodok/server db:generate`. SQLite 의 것(drizzle/)은 옮길 때만 쓴다 */
 export default defineConfig({
-  dialect: "sqlite",
-  schema: ["./src/db/schema.sqlite.ts", "./src/db/auth-schema.ts"],
-  out: "./drizzle",
-  dbCredentials: { url: "./data/app.db" },
+  dialect: "postgresql",
+  schema: "./src/db/schema.ts",
+  out: "./drizzle-pg",
+  // core 스키마는 @sillplate/db 의 것이다
+  schemaFilter: ["public"],
 });

@@ -27,8 +27,8 @@ import { getRun, insertRun, listOpenRuns } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
 import { createAdapterRegistry } from "../src/adapters/registry";
 import { createServices } from "../src/wiring";
-import { memberships, runs as runsTable } from "../src/db/schema.sqlite";
-import { newTestDb } from "./helpers/db";
+import { memberships, runs as runsTable } from "../src/db/schema";
+import { newTestDb, quiet } from "./helpers/db";
 import {
   channelConversation,
   createRunnerAgentForTest,
@@ -49,11 +49,11 @@ const CONTINUE_COMPONENTS = {
 };
 
 async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
   const logger = { warn: vi.fn(), error: vi.fn() };
-  const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
-  insertGateway(db, workspaceId);
+  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "jang" });
+  await insertGateway(db, workspaceId);
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general", relayPolicy });
   const member = async (handle: string): Promise<Agent> => {
     const agent = await createAgent(db, {
@@ -615,8 +615,7 @@ describe("createServices — 위임 모아 받기", () => {
           .select({ id: runsTable.id })
           .from(runsTable)
           .where(eq(runsTable.agentId, agent.id))
-          .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
-          .all(),
+          .orderBy(asc(runsTable.createdAt), asc(runsTable.id)),
         async (r) => (await getRun(t.db, r.id)) as Run,
       );
     const latest = async (agent: Agent) => (await runsOf(agent)).at(-1) as Run;
@@ -641,10 +640,7 @@ describe("createServices — 위임 모아 받기", () => {
       if (opts.final !== false) await services.orchestrator.signal(run.id, { kind: "gateway_final" });
       await settle();
     };
-    const settle = async () => {
-      for (let i = 0; i < 30; i++) await Promise.resolve();
-      await new Promise((r) => setTimeout(r, 0));
-    };
+    const settle = () => quiet(t.db);
     const sentRunIds = () => adapter.calls.send.map((d) => d.runId);
     return { ...t, adapter, services, runsOf, latest, reply, settle, sentRunIds };
   }
@@ -906,8 +902,7 @@ describe("subsession", () => {
     // 서브세션을 여는 런을 시킨 사람은 세션을 만들 수 있어야 한다
     await t.db
       .insert(memberships)
-      .values({ id: uuid(), workspaceId: t.workspaceId, userId: t.userId, role: "owner" })
-      .run();
+      .values({ id: uuid(), workspaceId: t.workspaceId, userId: t.userId, role: "owner" });
     const adapter = new FakeAdapter();
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
     const services = await createServices({
@@ -924,15 +919,11 @@ describe("subsession", () => {
           .select({ id: runsTable.id })
           .from(runsTable)
           .where(eq(runsTable.agentId, agent.id))
-          .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
-          .all(),
+          .orderBy(asc(runsTable.createdAt), asc(runsTable.id)),
         async (r) => (await getRun(t.db, r.id)) as Run,
       );
     const latest = async (agent: Agent) => (await runsOf(agent)).at(-1) as Run;
-    const settle = async () => {
-      for (let i = 0; i < 30; i++) await Promise.resolve();
-      await new Promise((r) => setTimeout(r, 0));
-    };
+    const settle = () => quiet(t.db);
     /** 그 런이 자기 대화에 정본 하나를 내고 끝난다 */
     const reply = async (run: Run, text: string) => {
       const agent = [t.dev, t.fin, t.ops].find((a) => a.id === run.agentId) as Agent;

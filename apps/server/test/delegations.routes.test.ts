@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { agents, conversations } from "../src/db/schema.sqlite";
+import { agents, conversations } from "../src/db/schema";
 import { createChannel } from "../src/modules/channels/service";
 import { getDelegation, insertDelegation } from "../src/modules/delegations/store";
 import { createAgentMessage } from "../src/modules/messages/service";
@@ -27,19 +27,16 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     Object.assign(member, await userWithRole(app, "mia", "member"));
     Object.assign(outsider, await userWithRole(app, "noah", "member"));
     agentId = uuid();
-    app.db
-      .insert(agents)
-      .values({
-        id: agentId,
-        workspaceId: app.workspaceId,
-        provider: "openclaw",
-        providerAgentId: "guideline",
-        handle: "guideline",
-        name: "guideline",
-        createdAt: new Date(),
-        gatewayId: null,
-      })
-      .run();
+    await app.db.insert(agents).values({
+      id: agentId,
+      workspaceId: app.workspaceId,
+      provider: "openclaw",
+      providerAgentId: "guideline",
+      handle: "guideline",
+      name: "guideline",
+      createdAt: new Date(),
+      gatewayId: null,
+    });
   });
   afterAll(async () => {
     await app.close();
@@ -140,11 +137,10 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
 
   it("닫힌 대화의 위임은 409 CONVERSATION_CLOSED", async () => {
     const { conversationId, id } = await inChannel();
-    app.db
+    await app.db
       .update(conversations)
       .set({ closedAt: new Date(), closedBy: app.ownerUserId })
-      .where(eq(conversations.id, conversationId))
-      .run();
+      .where(eq(conversations.id, conversationId));
     const res = await post(member.token, id);
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CONVERSATION_CLOSED" });

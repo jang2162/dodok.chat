@@ -1,8 +1,10 @@
+import { dumpText } from "./helpers/db";
 /**
  * 러너 일반화 계획 태스크 3 — 서버 런타임 왕복. 실제 서버(실제 러너 어댑터) + 가짜 러너(`/runner` 에 붙는 socket.io-client) + wire.
  * run.start.agent 가 에이전트·프로젝트 행 그대로인지, 지시 틀·지시 리비전(PR1·PR2), RUNNER_CEILING 카드(Review Focus 2·3),
  * run.session(PR3), 호스트 경로가 DB·로그에 없는지(완료 기준 4)를 잰다. 모델 런 0
  */
+import { one } from "../src/db/client";
 import {
   type Channel,
   IssueRunnerTokenResult,
@@ -11,14 +13,14 @@ import {
   type RunnerRunStart,
 } from "@dodok/shared";
 import { eq } from "drizzle-orm";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import pino from "pino";
 import { io } from "socket.io-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agentSessions, agents } from "../src/db/schema.sqlite";
+import { agentSessions, agents } from "../src/db/schema";
 import { upsertSettings } from "../src/modules/conversations/agent-settings";
 import {
   FAKE_CLAUDE_PROGRAM,
@@ -96,7 +98,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
 
   const runOf = (log: WireLog, agentId: string, n = 0) =>
     log.until(
-      () =>
+      async () =>
         log.states
           .filter((s) => s.agentId === agentId)
           .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i)[n],
@@ -215,7 +217,8 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       const run = await runOf(log, coder.id);
       expect((await log.terminal(run.id)).status).toBe("error");
       const card = await log.until(
-        () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
+        async () =>
+          log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
         "옛 러너 카드",
       );
       expect(card.bodyMd).toContain("러너를 업데이트하세요(봇은 0.9.0부터)");
@@ -238,7 +241,8 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       const run = await runOf(log, coder.id);
       expect((await log.terminal(run.id)).status).toBe("error");
       const card = await log.until(
-        () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
+        async () =>
+          log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
         "봇 도구 카드",
       );
       expect(card.bodyMd).toContain("러너를 업데이트하세요(봇 도구는 0.10.0부터)");
@@ -296,7 +300,8 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     const run = await runOf(log, coder.id);
     expect(await log.terminal(run.id)).toMatchObject({ status: "error", error: { code: "RUNNER_CEILING" } });
     const card = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
+      async () =>
+        log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
       "천장 카드",
     );
     expect(card.bodyMd).toBe(CEILING_CARD("root"));
@@ -310,7 +315,8 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     const odd = await runOf(log, coder.id, 1);
     await log.terminal(odd.id);
     const oddCard = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === odd.id),
+      async () =>
+        log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === odd.id),
       "항목 밖 카드",
     );
     expect(oddCard.bodyMd).toBe(
@@ -334,11 +340,10 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
 
   it("모델·effort·권한은 그 대화의 세션 설정 — 행이 있는 대화는 그 값, 없는 대화는 에이전트 시작값 [세션 설정 스펙 S5·S10]", async () => {
     const { runner, coder, log, channel } = await start();
-    live.app.db
+    await live.app.db
       .update(agents)
       .set({ sessionDefaultModel: "sonnet", sessionDefaultEffort: null, sessionDefaultPermissionMode: null })
-      .where(eq(agents.id, coder.id))
-      .run();
+      .where(eq(agents.id, coder.id));
     const a = await seedConversation(live.app.db, channel.id, { title: "A" });
     const b = await seedConversation(live.app.db, channel.id, { title: "B" });
     await upsertSettings(live.app.db, {
@@ -375,11 +380,10 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       },
       tree: { src: { children: { dodok: { git: true } } } },
     });
-    live.app.db
+    await live.app.db
       .update(agents)
       .set({ sessionDefaultPermissionMode: null })
-      .where(eq(agents.id, coder.id))
-      .run();
+      .where(eq(agents.id, coder.id));
     const chosen = await seedConversation(live.app.db, channel.id, { title: "고른 값" });
     const basic = await seedConversation(live.app.db, channel.id, { title: "기본" });
     await upsertSettings(live.app.db, {
@@ -397,7 +401,8 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     await log.terminal(refused.id);
     expect(startOf(runner, refused.id).agent.permissionMode).toBe("acceptEdits");
     const card = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === refused.id),
+      async () =>
+        log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === refused.id),
       "천장 카드",
     );
     expect(card.bodyMd).toBe(CEILING_CARD("permissionMode"));
@@ -422,7 +427,8 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       const run = await runOf(log, coder.id);
       await log.terminal(run.id);
       const card = await log.until(
-        () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
+        async () =>
+          log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
         "카드",
       );
       expect(card.bodyMd).toBe(CEILING_CARD(item));
@@ -470,13 +476,16 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     const first = await runOf(log, coder.id, 0);
     expect((await log.terminal(first.id)).status).toBe("done");
     expect(startOf(runner, first.id)).not.toHaveProperty("providerSessionId");
-    await vi.waitFor(() =>
+    await vi.waitFor(async () =>
       expect(
-        live.app.db
-          .select({ id: agentSessions.providerSessionId })
-          .from(agentSessions)
-          .where(eq(agentSessions.agentId, coder.id))
-          .get()?.id,
+        (
+          await one(
+            live.app.db
+              .select({ id: agentSessions.providerSessionId })
+              .from(agentSessions)
+              .where(eq(agentSessions.agentId, coder.id)),
+          )
+        )?.id,
       ).toBe("thread_codex_1"),
     );
     await sendMessage(log.socket, channel.id, "@coder 둘");
@@ -531,15 +540,18 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     await sendMessage(log.socket, channel.id, "@coder 하나");
     const run = await runOf(log, coder.id);
     expect((await log.terminal(run.id)).status).toBe("done");
-    const stored = live.app.db
-      .select({ id: agentSessions.providerSessionId })
-      .from(agentSessions)
-      .where(eq(agentSessions.agentId, coder.id))
-      .get()?.id;
+    const stored = (
+      await one(
+        live.app.db
+          .select({ id: agentSessions.providerSessionId })
+          .from(agentSessions)
+          .where(eq(agentSessions.agentId, coder.id)),
+      )
+    )?.id;
     expect(stored).toBe(startOf(runner, run.id).providerSessionId);
   });
 
-  it("호스트 경로는 DB 파일·서버 로그 어디에도 없다 — 경로를 실은 hello 는 거절되고, 런은 루트 id·상대 경로로만 [완료 기준 4]", async () => {
+  it("호스트 경로는 DB·서버 로그 어디에도 없다 — 경로를 실은 hello 는 거절되고, 런은 루트 id·상대 경로로만 [완료 기준 4]", async () => {
     const secret = `/tmp/dodok-secret-root-${randomUUID()}`;
     const dbDir = mkdtempSync(join(tmpdir(), "dodok-hostpath-"));
     cleanup.push(() => rmSync(dbDir, { recursive: true, force: true }));
@@ -583,22 +595,15 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
     const run = await runOf(log, coder.id);
     expect((await log.terminal(run.id)).status).toBe("done");
     await log.until(
-      () => log.created.find((m: Message) => m.authorType === "agent" && m.runId === run.id),
+      async () => log.created.find((m: Message) => m.authorType === "agent" && m.runId === run.id),
       "답",
     );
     await live.close();
-    const bytes = readFileSync(dbPath).toString("latin1");
-    const wal = (() => {
-      try {
-        return readFileSync(`${dbPath}-wal`).toString("latin1");
-      } catch {
-        return "";
-      }
-    })();
+    const bytes = await dumpText(dbPath);
     expect(bytes.length).toBeGreaterThan(0);
     expect(lines.length).toBeGreaterThan(0);
     expect(lines.some((l) => l.includes('"runner hello rejected"'))).toBe(true);
-    for (const haystack of [bytes, wal, lines.join("\n")]) {
+    for (const haystack of [bytes, lines.join("\n")]) {
       expect(haystack).not.toContain(secret);
       expect(haystack).not.toContain("dodok-secret-root");
     }

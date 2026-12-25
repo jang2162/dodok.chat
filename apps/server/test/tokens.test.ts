@@ -2,13 +2,14 @@
  * 개인 토큰(제어 MCP 스펙 「개인 토큰(PAT)」 절) — 발급·목록·폐기·검증. 비활성화 때 폐기는 members.deactivate.test.ts,
  * 세 역할의 REST 허용은 roles.matrix.test.ts
  */
+import { one } from "../src/db/client";
 import { mapAsync } from "../src/async";
 import { PERSONAL_TOKENS_MAX, PersonalTokenIssued, PersonalTokenSummary } from "@dodok/shared";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { personalTokens } from "../src/db/schema.sqlite";
+import { personalTokens } from "../src/db/schema";
 import {
   issuePersonalToken,
   listPersonalTokens,
@@ -30,7 +31,8 @@ describe("개인 토큰", () => {
   });
 
   const someone = () => userWithRole(app, `pat${++n}`, "member");
-  const rowOf = (id: string) => app.db.select().from(personalTokens).where(eq(personalTokens.id, id)).get();
+  const rowOf = async (id: string) =>
+    one(app.db.select().from(personalTokens).where(eq(personalTokens.id, id)));
   const call = (token: string, method: "GET" | "POST" | "DELETE", url: string, payload?: object) =>
     app.fastify.inject({
       method,
@@ -46,7 +48,7 @@ describe("개인 토큰", () => {
       expect(issued.raw).toMatch(/^dpt_[A-Za-z0-9_-]{43}$/);
       expect(issued.token).toMatchObject({ label: "laptop", prefix: issued.raw.slice(4, 10) });
       expect(issued.token.lastUsedAt).toBeUndefined();
-      const row = rowOf(issued.token.id);
+      const row = await rowOf(issued.token.id);
       expect(row?.hash).toBe(createHash("sha256").update(issued.raw).digest("hex"));
       expect(
         Object.values(row ?? {}).some((v) => typeof v === "string" && v.includes(issued.raw.slice(4))),
@@ -79,7 +81,7 @@ describe("개인 토큰", () => {
       const user = await someone();
       const { raw, token } = await issuePersonalToken(app.db, user.id, "cli");
       expect(await verifyPersonalToken(app.db, raw)).toEqual({ tokenId: token.id, userId: user.id });
-      const hash = rowOf(token.id)?.hash ?? "";
+      const hash = (await rowOf(token.id))?.hash ?? "";
       for (const wrong of [`${raw}x`, raw.slice(0, -1), hash, raw.slice(4), "", undefined, 42])
         expect(await verifyPersonalToken(app.db, wrong)).toBeUndefined();
       await revokePersonalToken(app.db, user.id, token.id);
@@ -91,16 +93,16 @@ describe("개인 토큰", () => {
       const { raw, token } = await issuePersonalToken(app.db, user.id, "cli");
       const t0 = new Date("2026-10-12T00:00:00.000Z");
       await verifyPersonalToken(app.db, raw, t0);
-      expect(rowOf(token.id)?.lastUsedAt).toEqual(t0);
+      expect((await rowOf(token.id))?.lastUsedAt).toEqual(t0);
       await verifyPersonalToken(
         app.db,
         raw,
         new Date(t0.getTime() + PERSONAL_TOKEN_LAST_USED_INTERVAL_MS - 1),
       );
-      expect(rowOf(token.id)?.lastUsedAt).toEqual(t0);
+      expect((await rowOf(token.id))?.lastUsedAt).toEqual(t0);
       const t1 = new Date(t0.getTime() + PERSONAL_TOKEN_LAST_USED_INTERVAL_MS);
       await verifyPersonalToken(app.db, raw, t1);
-      expect(rowOf(token.id)?.lastUsedAt).toEqual(t1);
+      expect((await rowOf(token.id))?.lastUsedAt).toEqual(t1);
       expect((await listPersonalTokens(app.db, user.id))[0]?.lastUsedAt).toBe(t1.toISOString());
     });
 
@@ -115,7 +117,7 @@ describe("개인 토큰", () => {
       const first = new Date("2026-10-12T01:00:00.000Z");
       await revokePersonalToken(app.db, owner.id, token.id, first);
       await revokePersonalToken(app.db, owner.id, token.id, new Date("2026-10-12T02:00:00.000Z"));
-      expect(rowOf(token.id)?.revokedAt).toEqual(first);
+      expect((await rowOf(token.id))?.revokedAt).toEqual(first);
     });
   });
 

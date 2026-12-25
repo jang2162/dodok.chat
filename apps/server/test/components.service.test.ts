@@ -3,8 +3,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
-import type { Db } from "../src/db/client";
-import { componentInteractions, conversations } from "../src/db/schema.sqlite";
+import { componentInteractions, conversations } from "../src/db/schema";
 import { createAgent, updateAgent } from "../src/modules/agents/service";
 import { addMember, createChannel, removeMember, updateChannel } from "../src/modules/channels/service";
 import { insertDelegation, updateDelegation } from "../src/modules/delegations/store";
@@ -25,7 +24,7 @@ import { createRouter } from "../src/modules/router/service";
 import type { EnqueueTrigger } from "../src/modules/runs/orchestrator";
 import { insertRun, updateRun } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, watchQueries, inOrg } from "./helpers/db";
 import { channelConversation, seedWorkspace } from "./helpers/seed";
 
 type CardComponents = Parameters<typeof createAgentMessage>[2]["components"];
@@ -57,20 +56,20 @@ const PICKER: CardComponents = {
   ],
 };
 
-/** component_interactions 를 읽는 질의 수를 센다 — 트랜잭션 안(tx)의 질의도 같은 연결의 prepare 를 거친다. 쓰기(insert into)는 세지 않는다 */
-function countInteractionReads(db: Db): { count(): number; restore(): void } {
-  const spy = vi.spyOn(db.$client, "prepare");
+/** component_interactions 를 읽는 질의 수를 센다 — 쓰기(insert into)는 세지 않는다 */
+function countInteractionReads(): { count(): number; restore(): void } {
+  const seen = watchQueries();
   return {
-    count: () => spy.mock.calls.filter(([sql]) => /from "component_interactions"/.test(String(sql))).length,
-    restore: () => spy.mockRestore(),
+    count: () => seen.texts.filter((sql) => /from "component_interactions"/.test(sql)).length,
+    restore: seen.restore,
   };
 }
 
 async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
   const logger = { warn: vi.fn(), error: vi.fn() };
-  const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
+  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "jang" });
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general", relayPolicy });
   const member = async (handle: string): Promise<Agent> => {
     const agent = await createAgent(db, { workspaceId, providerAgentId: handle, handle, name: handle });
@@ -124,7 +123,7 @@ async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
     itemId,
     values,
   });
-  const interactionRows = () => db.select().from(componentInteractions).all();
+  const interactionRows = async () => db.select().from(componentInteractions);
   return {
     db,
     bus,
@@ -222,7 +221,7 @@ describe("components service — interact", () => {
       body: { code: "VALIDATION" },
     });
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(t.interactionRows()).toHaveLength(0);
+    expect(await t.interactionRows()).toHaveLength(0);
     expect(t.updated).toHaveLength(0);
     expect((await getMessage(t.db, system.id))?.componentState?.consumed ?? []).toEqual([]);
 
@@ -239,7 +238,7 @@ describe("components service — interact", () => {
       body: { code: "VALIDATION" },
     });
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(t.interactionRows()).toHaveLength(0);
+    expect(await t.interactionRows()).toHaveLength(0);
     expect(t.updated).toHaveLength(0);
   });
   it("그 세션에 초대한 에이전트의 카드는 그 에이전트에게 간다 — 내보내면 VALIDATION [세션 에이전트 초대 스펙 5.2]", async () => {
@@ -311,7 +310,7 @@ describe("components service — interact", () => {
       },
       { interactionId, interactionText, interactionMessageId: system.id },
     );
-    expect(t.interactionRows()).toEqual([
+    expect(await t.interactionRows()).toEqual([
       expect.objectContaining({
         id: interactionId,
         messageId: system.id,
@@ -331,7 +330,7 @@ describe("components service — interact", () => {
       body: { code: "CONSUMED" },
     });
     expect(t.enqueue).toHaveBeenCalledTimes(1);
-    expect(t.interactionRows()).toHaveLength(1);
+    expect(await t.interactionRows()).toHaveLength(1);
     expect(t.updated).toHaveLength(1);
   });
 
@@ -355,7 +354,7 @@ describe("components service — interact", () => {
         interactionMessageId: message.id,
       },
     );
-    expect(t.interactionRows()).toEqual([
+    expect(await t.interactionRows()).toEqual([
       expect.objectContaining({
         id: interactionId,
         itemId: "target",
@@ -365,7 +364,7 @@ describe("components service — interact", () => {
     ]);
 
     const button = await interact(t.deps, t.click(await t.card(t.dev), "go"));
-    expect(t.interactionRows().find((r) => r.id === button.interactionId)?.blockId).toBe("row1");
+    expect((await t.interactionRows()).find((r) => r.id === button.interactionId)?.blockId).toBe("row1");
     expect(t.enqueue.mock.calls[1]?.[0]).toMatchObject({ agentId: t.dev.id, triggerKind: "interaction" });
   });
 
@@ -384,7 +383,7 @@ describe("components service — interact", () => {
     await expect(interact(t.deps, t.click(message, "go"))).rejects.toMatchObject({
       body: { code: "EXPIRED" },
     });
-    expect(t.interactionRows()).toEqual([]);
+    expect(await t.interactionRows()).toEqual([]);
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.updated).toEqual([]);
   });
@@ -395,7 +394,7 @@ describe("components service — interact", () => {
     await interact(t.deps, t.click(message, "go"));
     await interact(t.deps, t.click(message, "go"));
     expect(t.enqueue).toHaveBeenCalledTimes(2);
-    expect(t.interactionRows()).toHaveLength(2);
+    expect(await t.interactionRows()).toHaveLength(2);
     expect(t.updated.map((m) => m.id)).toEqual([message.id, message.id]);
     // 소비 규칙은 그대로 — reusable 은 consumed 가 비어 있다
     expect(t.updated[1]?.componentState?.consumed).toEqual([]);
@@ -409,7 +408,7 @@ describe("components service — interact", () => {
     const t = await setup();
     const message = await t.card(t.dev, { ...PICKER, reusable: true });
     await interact(t.deps, t.click(message, "go"));
-    const reads = countInteractionReads(t.db);
+    const reads = countInteractionReads();
     try {
       await interact(t.deps, t.click(message, "go"));
       expect(reads.count()).toBe(0);
@@ -420,7 +419,7 @@ describe("components service — interact", () => {
       reads.restore();
     }
     // DB 에는 2건이 있어도 버스로 나간 Message 는 비어 있다 — 붙이는 것은 팬아웃(클라이언트 경계)의 몫
-    expect(t.interactionRows()).toHaveLength(2);
+    expect(await t.interactionRows()).toHaveLength(2);
     expect(t.updated[1]?.interactions).toEqual([]);
   });
 
@@ -438,7 +437,7 @@ describe("components service — interact", () => {
       externalId: "p",
       bodyMd: "네",
     });
-    const reads = countInteractionReads(t.db);
+    const reads = countInteractionReads();
     try {
       const page = await listMessages(t.db, t.channel.id, { limit: 50 });
       expect(page.messages).toHaveLength(2);
@@ -465,7 +464,7 @@ describe("components service — interact", () => {
       body: { code: "CONSUMED" },
     });
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(t.interactionRows()).toHaveLength(1); // 앞서 소비한 것뿐
+    expect(await t.interactionRows()).toHaveLength(1); // 앞서 소비한 것뿐
     expect(t.updated).toEqual([]);
     expect((await getMessage(t.db, message.id))?.componentState?.consumed).toEqual([]);
     expect(t.ops.record).toHaveBeenCalledWith(
@@ -629,7 +628,7 @@ describe("components service — interact", () => {
       expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
     }
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(t.interactionRows()).toEqual([]);
+    expect(await t.interactionRows()).toEqual([]);
   });
 
   it("retry_run 대상 에이전트가 비활성이면 VALIDATION — 저장·소비·런 없음(되살리면 다시 누를 수 있다)", async () => {
@@ -640,7 +639,7 @@ describe("components service — interact", () => {
       body: { code: "VALIDATION" },
     });
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(t.interactionRows()).toEqual([]);
+    expect(await t.interactionRows()).toEqual([]);
     expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
 
     await updateAgent(t.db, t.dev.id, { enabled: true });
@@ -656,7 +655,7 @@ describe("components service — interact", () => {
       body: { code: "VALIDATION" },
     });
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(t.interactionRows()).toEqual([]);
+    expect(await t.interactionRows()).toEqual([]);
     expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
   });
 
@@ -696,7 +695,7 @@ describe("components service — interact", () => {
       body: { code: "VALIDATION" },
     });
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(t.interactionRows()).toEqual([]);
+    expect(await t.interactionRows()).toEqual([]);
     expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
 
     await updateChannel(t.db, t.channel.id, {
@@ -723,7 +722,7 @@ describe("components service — interact", () => {
     expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     const rejected = results.find((r) => r.status === "rejected");
     expect(rejected?.reason).toMatchObject({ body: { code: "CONSUMED" } });
-    expect(t.interactionRows()).toHaveLength(1);
+    expect(await t.interactionRows()).toHaveLength(1);
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(t.updated).toHaveLength(1);
     expect((await getMessage(t.db, message.id))?.componentState?.consumed).toEqual(["go"]);
@@ -766,20 +765,20 @@ describe("components service — interact", () => {
 
   it("다른 워크스페이스 채널의 메시지는 NOT_FOUND", async () => {
     const t = await setup();
-    const other = seedWorkspace(t.db, { userHandle: "stranger" });
-    const channel = await createChannel(t.db, {
+    const other = await seedWorkspace(t.db, { userHandle: "stranger" });
+    const channel = await createChannel(inOrg(t.db, other.workspaceId), {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "x",
     });
-    const agent = await createAgent(t.db, {
+    const agent = await createAgent(inOrg(t.db, other.workspaceId), {
       workspaceId: other.workspaceId,
       providerAgentId: "ext",
       handle: "ext",
       name: "ext",
     });
-    const message = await createAgentMessage(t.db, t.bus, {
-      conversationId: await channelConversation(t.db, channel.id),
+    const message = await createAgentMessage(inOrg(t.db, other.workspaceId), t.bus, {
+      conversationId: await channelConversation(inOrg(t.db, other.workspaceId), channel.id),
       agentId: agent.id,
       externalId: "other-ws",
       bodyMd: "남의 카드",
@@ -788,7 +787,7 @@ describe("components service — interact", () => {
     await expect(interact(t.deps, t.click(message, "go"))).rejects.toMatchObject({
       body: { code: "NOT_FOUND" },
     });
-    expect(t.interactionRows()).toEqual([]);
+    expect(await t.interactionRows()).toEqual([]);
   });
 });
 
@@ -915,20 +914,17 @@ describe("components service — 채널의 둘째 대화에 있는 카드", () =
   /** 채널에 둘째 대화 B 와 B 의 카드 — 카드를 낸 런이 오늘 런 1개다. legacy 가 false 면 「이전 대화」가 없는 채널 */
   async function conversationSetup(opts: { legacy: boolean }) {
     const t = await setup();
-    if (!opts.legacy) await t.db.delete(conversations).where(eq(conversations.id, t.channel.id)).run();
+    if (!opts.legacy) await t.db.delete(conversations).where(eq(conversations.id, t.channel.id));
     const conversationId = uuid();
-    await t.db
-      .insert(conversations)
-      .values({
-        id: conversationId,
-        channelId: t.channel.id,
-        title: "세션 B",
-        titleSource: "user",
-        createdByType: "user",
-        createdById: t.userId,
-        createdAt: new Date(),
-      })
-      .run();
+    await t.db.insert(conversations).values({
+      id: conversationId,
+      channelId: t.channel.id,
+      title: "세션 B",
+      titleSource: "user",
+      createdByType: "user",
+      createdById: t.userId,
+      createdAt: new Date(),
+    });
     const run = await insertRun(t.db, {
       channelId: t.channel.id,
       conversationId,
@@ -956,7 +952,7 @@ describe("components service — 채널의 둘째 대화에 있는 카드", () =
     await expect(interact(t.deps, t.click(t.card, "go"))).rejects.toMatchObject({
       body: { code: "RUN_LIMIT" },
     });
-    expect(t.interactionRows()).toEqual([]);
+    expect(await t.interactionRows()).toEqual([]);
     expect((await getMessage(t.db, t.card.id))?.componentState?.consumed).toEqual([]);
     expect(t.enqueue).not.toHaveBeenCalled();
   });

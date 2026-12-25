@@ -2,6 +2,7 @@
  * 서브세션 서비스(서브세션 스펙 「열기」·「닫기와 결과」·「부모 세션이 닫히거나」·「확인 필요와 알림」) — 실제 라우터·관문·오케스트레이터·위임
  * 서비스를 묶은 createServices 위에서 FakeAdapter 로 런을 돌린다
  */
+import { one } from "../src/db/client";
 import { mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { type Agent, type Conversation, parseDodokSessionKey, type Run } from "@dodok/shared";
@@ -17,7 +18,7 @@ import {
   messages,
   runs as runsTable,
   users,
-} from "../src/db/schema.sqlite";
+} from "../src/db/schema";
 import { HttpError } from "../src/http/errors";
 import type { Logger } from "../src/logger";
 import { createAgent } from "../src/modules/agents/service";
@@ -44,7 +45,7 @@ import {
 } from "../src/modules/subsessions/store";
 import { ServerBus } from "../src/realtime/bus";
 import { createServices, type Services } from "../src/wiring";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, quiet } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { seedConversation, seedWorkspace } from "./helpers/seed";
 
@@ -54,12 +55,12 @@ afterEach(async () => {
 });
 
 async function boot() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
-  const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
-  await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" }).run();
-  insertGateway(db, workspaceId);
+  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "jang" });
+  await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" });
+  await insertGateway(db, workspaceId);
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "guide" });
   const member = async (handle: string): Promise<Agent> => {
     const agent = await createAgent(db, {
@@ -104,16 +105,12 @@ async function boot() {
             conversationId === undefined ? undefined : eq(runsTable.conversationId, conversationId),
           ),
         )
-        .orderBy(asc(runsTable.createdAt), asc(runsTable.id))
-        .all(),
+        .orderBy(asc(runsTable.createdAt), asc(runsTable.id)),
       async (r) => (await getRun(db, r.id)) as Run,
     );
   const latest = async (agent: Agent, conversationId?: string) =>
     (await runsOf(agent, conversationId)).at(-1) as Run;
-  const settle = async () => {
-    for (let i = 0; i < 30; i++) await Promise.resolve();
-    await new Promise((r) => setTimeout(r, 0));
-  };
+  const settle = () => quiet(db);
   let n = 0;
   /** 그 런이 정본 하나를 낸다(final 이면 끝난다) */
   const reply = async (run: Run, text: string, opts: { final?: boolean } = {}) => {
@@ -159,13 +156,13 @@ async function boot() {
     return latest(dev, main);
   };
   const conv = async (id: string) => hydrateSubsession(db, (await getConversation(db, id)) as Conversation);
-  const systemTexts = (conversationId: string) =>
-    db
-      .select({ bodyMd: messages.bodyMd })
-      .from(messages)
-      .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")))
-      .all()
-      .map((m) => m.bodyMd);
+  const systemTexts = async (conversationId: string) =>
+    (
+      await db
+        .select({ bodyMd: messages.bodyMd })
+        .from(messages)
+        .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")))
+    ).map((m) => m.bodyMd);
   return {
     db,
     bus,
@@ -235,7 +232,7 @@ describe("openByAgent", () => {
       name: "OLD",
     });
     await addMember(t.db, t.channel.id, { memberType: "agent", memberId: archived.id }, { warn: vi.fn() });
-    t.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, archived.id)).run();
+    await t.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, archived.id));
     const ra = await t.delegatorRun();
 
     const result = await t.services.subsessions.openByAgent({
@@ -321,11 +318,10 @@ describe("openByAgent", () => {
     // 그 서브세션 안에서 멘션으로 다시 부를 수 있다
     await t.human(sub, "@guest 하나 더");
     expect(
-      t.db
+      await t.db
         .select({ id: runsTable.id })
         .from(runsTable)
-        .where(and(eq(runsTable.agentId, guest.id), eq(runsTable.conversationId, sub)))
-        .all(),
+        .where(and(eq(runsTable.agentId, guest.id), eq(runsTable.conversationId, sub))),
     ).toHaveLength(2);
   });
 
@@ -376,14 +372,13 @@ describe("openByAgent", () => {
   it("a run at the channel's relay turn limit cannot open subsessions, one below it can", async () => {
     const t = await boot();
     const ra = await t.delegatorRun();
-    t.db
+    await t.db
       .update(channels)
       .set({ relayPolicy: { maxRelayTurns: 2, allowPairs: "all" } })
-      .where(eq(channels.id, t.channel.id))
-      .run();
+      .where(eq(channels.id, t.channel.id));
     // 위임자가 깨어난 깊이를 흉내 낸다 — 정리 런은 위임자 런 깊이 + 1 이다
     const atDepth = async (relayDepth: number) => {
-      await t.db.update(runsTable).set({ relayDepth }).where(eq(runsTable.id, ra.id)).run();
+      await t.db.update(runsTable).set({ relayDepth }).where(eq(runsTable.id, ra.id));
       return (await getRun(t.db, ra.id)) as Run;
     };
     const err = await t.services.subsessions
@@ -412,7 +407,7 @@ describe("openByAgent", () => {
     const t = await boot();
     const ra = await t.delegatorRun();
     // 오늘 런 수 = 지금 런 수 — 다음 런부터 막힌다
-    const count = t.db.select({ id: runsTable.id }).from(runsTable).all().length;
+    const count = (await t.db.select({ id: runsTable.id }).from(runsTable)).length;
     await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: count });
     const result = await t.services.subsessions.openByAgent({
       run: ra,
@@ -448,7 +443,7 @@ describe("openByAgent", () => {
     expect(result.subsessions.map((s) => s.handle)).toEqual(["fin", "ops"]);
     expect(result.blocked).toEqual([{ agentId: qa.id, handle: "qa", reason: "open_failed" }]);
     expect(
-      t.db.select().from(conversationsTable).where(eq(conversationsTable.title, FAILING_TITLE)).all(),
+      await t.db.select().from(conversationsTable).where(eq(conversationsTable.title, FAILING_TITLE)),
     ).toHaveLength(0);
     // 나머지 둘은 브리프 런이 섰다
     for (const s of result.subsessions)
@@ -536,15 +531,14 @@ describe("closing", () => {
     // 그 사이 사람 글은 받되 새 런은 서지 않는다
     await t.human(sub, "@fin 하나 더 봐 줘");
     expect(await t.runsOf(t.fin, sub)).toHaveLength(1);
-    expect(t.systemTexts(sub)).toContain(CLOSING_NOTICE);
+    expect(await t.systemTexts(sub)).toContain(CLOSING_NOTICE);
 
     // 같은 런의 마지막 답이 저장되고, 런이 끝난 뒤에 닫힌다
     await t.reply(rb, "검토 끝 — 바꿀 것 없음");
-    const last = t.db
+    const last = await t.db
       .select({ bodyMd: messages.bodyMd })
       .from(messages)
-      .where(and(eq(messages.runId, rb.id), eq(messages.kind, "normal")))
-      .all();
+      .where(and(eq(messages.runId, rb.id), eq(messages.kind, "normal")));
     expect(last.map((m) => m.bodyMd)).toEqual(["검토 끝 — 바꿀 것 없음"]);
     const closed = await t.conv(sub);
     expect(closed.closedAt).toBeDefined();
@@ -620,13 +614,16 @@ describe("closing", () => {
     };
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: sub });
     await setConversationClosed(deps, { conversationId: sub, byUserId: t.userId, closed: false });
-    const notified = () =>
-      t.db
-        .select({ at: conversationsTable.attentionNotifiedAt })
-        .from(conversationsTable)
-        .where(eq(conversationsTable.id, sub))
-        .get()?.at;
-    expect(notified()).toBeNull();
+    const notified = async () =>
+      (
+        await one(
+          t.db
+            .select({ at: conversationsTable.attentionNotifiedAt })
+            .from(conversationsTable)
+            .where(eq(conversationsTable.id, sub)),
+        )
+      )?.at;
+    expect(await notified()).toBeNull();
     // 다시 연 뒤 런 없이 끝남을 다시 재도(늦게 온 종료) 알림이 간다 — 앞 알림 표시가 막지 않는다
     await t.services.subsessions.onRunState(toRunState((await getRun(t.db, rb.id)) as Run));
     expect(t.attention).toHaveLength(2);
@@ -1016,7 +1013,9 @@ describe("closing", () => {
     });
     await t.settle();
     expect((await t.runsOf(t.dev, t.main)).filter((r) => r.triggerKind === "gather")).toHaveLength(1);
-    expect(t.systemTexts(t.main)).toContain(`서브세션 「${(await t.conv(sub)).title}」 결과\n\n고친 결과`);
+    expect(await t.systemTexts(t.main)).toContain(
+      `서브세션 「${(await t.conv(sub)).title}」 결과\n\n고친 결과`,
+    );
   });
 
   it("a person closing without a result leaves the default result", async () => {
@@ -1085,24 +1084,24 @@ describe("openByPerson", () => {
     expect(brief).toMatchObject({ authorType: "user", authorId: t.userId });
 
     await t.services.subsessions.closeByPerson({ userId: t.userId, conversationId: sub, result: "끝" });
-    const results = t.db
-      .select({ bodyMd: messages.bodyMd, threadRootId: messages.threadRootId })
-      .from(messages)
-      .where(and(eq(messages.conversationId, t.main), eq(messages.kind, "system")))
-      .all()
-      .filter((m) => m.bodyMd.startsWith("서브세션 「"));
+    const results = (
+      await t.db
+        .select({ bodyMd: messages.bodyMd, threadRootId: messages.threadRootId })
+        .from(messages)
+        .where(and(eq(messages.conversationId, t.main), eq(messages.kind, "system")))
+    ).filter((m) => m.bodyMd.startsWith("서브세션 「"));
     expect(results).toEqual([
       { bodyMd: `서브세션 「${(await t.conv(sub)).title}」 결과\n\n끝`, threadRootId: root.id },
     ]);
   });
 
-  const subsessionTitles = (t: Awaited<ReturnType<typeof boot>>) =>
-    t.db
-      .select({ title: conversationsTable.title })
-      .from(conversationsTable)
-      .where(eq(conversationsTable.parentConversationId, t.main))
-      .all()
-      .map((c) => c.title);
+  const subsessionTitles = async (t: Awaited<ReturnType<typeof boot>>) =>
+    (
+      await t.db
+        .select({ title: conversationsTable.title })
+        .from(conversationsTable)
+        .where(eq(conversationsTable.parentConversationId, t.main))
+    ).map((c) => c.title);
 
   it("a target whose subsession insert fails is blocked open_failed and the others still open", async () => {
     const t = await boot();
@@ -1124,7 +1123,7 @@ describe("openByPerson", () => {
 
     expect(result.subsessions.map((s) => s.handle)).toEqual(["fin", "ops"]);
     expect(result.blocked).toEqual([{ agentId: qa.id, handle: "qa", reason: "open_failed" }]);
-    expect(subsessionTitles(t)).not.toContain(FAILING_TITLE);
+    expect(await subsessionTitles(t)).not.toContain(FAILING_TITLE);
     for (const s of result.subsessions)
       expect(await t.runsOf(s.handle === "fin" ? t.fin : t.ops, s.conversationId)).toHaveLength(1);
     expect(t.attention).toEqual([]);
@@ -1134,9 +1133,9 @@ describe("openByPerson", () => {
     const t = await boot();
     const { qa, targets } = await threeTargets(t);
     // qa 의 서브세션 행이 들어간 뒤(브리프 글 전) 채널이 보관된다 — 사람의 브리프 글이 CHANNEL_ARCHIVED 로 막힌다
-    t.bus.on("conversation.created", ({ conversation }) => {
+    t.bus.on("conversation.created", async ({ conversation }) => {
       if (conversation.title === FAILING_TITLE)
-        t.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, t.channel.id)).run();
+        await t.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, t.channel.id));
     });
 
     expect(
@@ -1147,7 +1146,7 @@ describe("openByPerson", () => {
     await t.settle();
 
     // 보관을 만난 뒤에는 서브세션 행을 더 만들지 않는다 — ops 의 서브세션은 없다
-    const titles = subsessionTitles(t);
+    const titles = await subsessionTitles(t);
     expect(titles).toHaveLength(2);
     expect(titles).toContain(FAILING_TITLE);
     expect(await t.runsOf(t.fin)).toHaveLength(1);
@@ -1160,26 +1159,21 @@ describe("openByPerson", () => {
   it("session policy managers keeps a plain member from opening", async () => {
     const t = await boot();
     const mia = uuid();
-    t.db
-      .insert(users)
-      .values({
-        id: mia,
-        workspaceId: t.workspaceId,
-        handle: "mia",
-        displayName: "mia",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    t.db
+    await t.db.insert(users).values({
+      id: mia,
+      workspaceId: t.workspaceId,
+      handle: "mia",
+      displayName: "mia",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await t.db
       .insert(memberships)
-      .values({ id: uuid(), workspaceId: t.workspaceId, userId: mia, role: "member" })
-      .run();
-    t.db
+      .values({ id: uuid(), workspaceId: t.workspaceId, userId: mia, role: "member" });
+    await t.db
       .update(channels)
       .set({ sessionPolicy: { create: "managers" } })
-      .where(eq(channels.id, t.channel.id))
-      .run();
+      .where(eq(channels.id, t.channel.id));
     expect(
       await codeOf(
         t.services.subsessions.openByPerson({

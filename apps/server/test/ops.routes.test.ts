@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { opsEvents, runs, workspaces } from "../src/db/schema.sqlite";
+import { opsEvents, runs, workspaces } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { createChannel } from "../src/modules/channels/service";
 import { getOpsSettings } from "../src/modules/ops/settings";
@@ -41,8 +41,8 @@ describe("운영 API /api/v1/ops", () => {
   });
   // 테스트마다 사건을 비운다 — 먼저 서비스로 확인 처리해 unacked 캐시를 0 으로 맞춘 뒤 지운다(확인한 줄은 unacked 에 없다)
   beforeEach(async () => {
-    await app.ops.ack();
-    await app.db.delete(opsEvents).run();
+    await app.db.section(async () => app.ops.ack());
+    await app.db.delete(opsEvents);
   });
 
   const call = (headers: Record<string, string> | undefined, method: Method, url: string, payload?: object) =>
@@ -74,7 +74,7 @@ describe("운영 API /api/v1/ops", () => {
       expect((await call(undefined, method, url, body)).statusCode, `${method} ${url}`).toBe(401);
     }
     expect((await getOpsSettings(app.db, app.workspaceId)).dailyRunLimit).toBe(300);
-    expect(await app.ops.unacked()).toEqual({ warn: 1, error: 0 });
+    expect(await app.db.section(async () => app.ops.unacked())).toEqual({ warn: 1, error: 0 });
   });
 
   it("admin 은 다섯 경로 모두 통과한다(팀 스펙 「역할과 권한」 — 운영 화면은 admin 이상)", async () => {
@@ -89,7 +89,7 @@ describe("운영 API /api/v1/ops", () => {
       expect((await call(admin, method, url, body)).statusCode, `${method} ${url}`).toBe(200);
     }
     expect((await getOpsSettings(app.db, app.workspaceId)).dailyRunLimit).toBe(7);
-    expect(await app.ops.unacked()).toEqual({ warn: 0, error: 0 });
+    expect(await app.db.section(async () => app.ops.unacked())).toEqual({ warn: 0, error: 0 });
     await call(owner, "PATCH", "/settings", { dailyRunLimit: 300 });
   });
 
@@ -185,26 +185,23 @@ describe("운영 API /api/v1/ops", () => {
       // 어제 끝난 워크스페이스 차단 줄 — 오늘 수에 들어가지 않는다. 확인한 줄로 넣어 unacked 캐시와 어긋나지 않게 한다
       const now = new Date();
       const lastNight = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
-      app.db
-        .insert(opsEvents)
-        .values({
-          id: uuid(),
-          workspaceId: app.workspaceId,
-          kind: "run_limit",
-          severity: "warn",
-          key: "workspace",
-          detail: { limit: 1 },
-          count: 5,
-          firstAt: lastNight,
-          lastAt: lastNight,
-          ackedAt: lastNight,
-        })
-        .run();
+      await app.db.insert(opsEvents).values({
+        id: uuid(),
+        workspaceId: app.workspaceId,
+        kind: "run_limit",
+        severity: "warn",
+        key: "workspace",
+        detail: { limit: 1 },
+        count: 5,
+        firstAt: lastNight,
+        lastAt: lastNight,
+        ackedAt: lastNight,
+      });
       const status = OpsStatus.parse((await call(owner, "GET", "/status")).json());
       expect(status.runsToday).toBe(before + 2);
       expect(status.blockedToday).toBe(2); // 채널 한도 차단은 런 표의 행에만
       expect(status.unacked).toEqual({ warn: 2, error: 1 });
-      app.db.delete(runs).run();
+      await app.db.delete(runs);
     });
 
     it("응답이 계약을 어기면 500 INTERNAL(서버 버그) — 어긴 값을 내보내지 않는다", async () => {
@@ -342,11 +339,10 @@ describe("운영 API /api/v1/ops", () => {
 
     it("저장된 시간대가 이 서버가 모르는 이름이어도 한도만 바꾸는 PATCH 는 200 — 응답은 읽기와 같은 폴백, 예약 시각 그대로", async () => {
       const on = await addAutomation(`모르는-${uuid()}`);
-      app.db
+      await app.db
         .update(workspaces)
         .set({ opsJson: JSON.stringify({ dailyRunLimit: 300, timeZone: "Mars/Base" }) })
-        .where(eq(workspaces.id, app.workspaceId))
-        .run();
+        .where(eq(workspaces.id, app.workspaceId));
       const res = await call(owner, "PATCH", "/settings", { dailyRunLimit: 7 });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul" });
@@ -468,7 +464,7 @@ describe("운영 API /api/v1/ops", () => {
         blocked: 0,
       });
       expect(summary.byAgent.find((r) => r.id === agent.id)).toMatchObject({ name: "B", runs: 1 });
-      app.db.delete(runs).run();
+      await app.db.delete(runs);
     });
   });
 });

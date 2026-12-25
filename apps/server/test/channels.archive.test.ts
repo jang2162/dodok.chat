@@ -2,6 +2,7 @@
  * 채널 보관·보관 해제(채널 보관·멤버 비활성화 스펙 「채널 보관」 절, 계획 판정 PC1·PC2, Review Focus 1·4). 보관은 기록을 남기고
  * 쓰기만 막는다 — 누구나 읽고, 보관 해제하면 같은 세션으로 이어 답한다.
  */
+import { rawSql, inOrg } from "./helpers/db";
 import { mapAsync } from "../src/async";
 import { AdapterError, type ProviderApproval } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
@@ -16,7 +17,6 @@ import {
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App, AppDeps } from "../src/app";
-import { workspaces } from "../src/db/schema.sqlite";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, assertChannelWritable, createChannel } from "../src/modules/channels/service";
 import {
@@ -33,7 +33,7 @@ import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { connectWire, recordEvents, waitFor } from "./helpers/wire";
 import { makePng } from "./helpers/png";
-import { channelConversation, seedAgentSession, sendTarget } from "./helpers/seed";
+import { channelConversation, seedAgentSession, sendTarget, seedWorkspace } from "./helpers/seed";
 
 const apps: App[] = [];
 afterEach(async () => {
@@ -83,9 +83,7 @@ async function setup(deps: Pick<AppDeps, "pushSend"> = {}) {
   };
   const runs = async () =>
     mapAsync(
-      app.db.$client
-        .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
-        .all(channel.id),
+      await rawSql(app.db, "SELECT id FROM runs WHERE channel_id = $1 ORDER BY created_at, id", [channel.id]),
       async (r) => getRun(app.db, (r as { id: string }).id),
     );
   const openRuns = async () =>
@@ -131,25 +129,24 @@ describe("보관·보관 해제 REST", () => {
 
   it("다른 워크스페이스의 채널은 보관·보관 해제 모두 404 이고 그 채널은 바뀌지 않는다", async () => {
     const { app, archive, unarchive } = await setup();
-    const otherWorkspace = uuid();
-    app.db.insert(workspaces).values({ id: otherWorkspace, name: "other", createdAt: new Date() }).run();
-    const foreign = await createChannel(app.db, {
+    const { workspaceId: otherWorkspace, userId: stranger } = await seedWorkspace(app.db);
+    const foreign = await createChannel(inOrg(app.db, otherWorkspace), {
       workspaceId: otherWorkspace,
-      createdBy: app.ownerUserId,
+      createdBy: stranger,
       name: "foreign",
     });
-    const archivedAt = () =>
+    const archivedAt = async () =>
       (
-        app.db.$client.prepare("SELECT archived_at AS a FROM channels WHERE id = ?").get(foreign.id) as {
+        (await rawSql(app.db, "SELECT archived_at AS a FROM channels WHERE id = $1", [foreign.id]))[0] as {
           a: number | null;
         }
       ).a;
 
     expect((await archive(foreign.id)).statusCode).toBe(404);
-    expect(archivedAt()).toBeNull();
-    app.db.$client.prepare("UPDATE channels SET archived_at = ? WHERE id = ?").run(Date.now(), foreign.id);
+    expect(await archivedAt()).toBeNull();
+    await rawSql(app.db, "UPDATE channels SET archived_at = $1 WHERE id = $2", [new Date(), foreign.id]);
     expect((await unarchive(foreign.id)).statusCode).toBe(404);
-    expect(archivedAt()).not.toBeNull();
+    expect(await archivedAt()).not.toBeNull();
   });
 
   it("목록은 기본이 살아 있는 채널만, ?archived=1 은 보관한 채널만 — member 도 읽는다", async () => {
@@ -227,11 +224,13 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
         threadRootId: root.id,
       });
       expect(reply).toMatchObject({ ok: false, error: archivedError });
-      const stored = app.db.$client
-        .prepare(
-          "SELECT count(*) AS n FROM messages WHERE channel_id = ? AND client_msg_id LIKE 'after-archive-%'",
+      const stored = (
+        await rawSql(
+          app.db,
+          "SELECT count(*) AS n FROM messages WHERE channel_id = $1 AND client_msg_id LIKE 'after-archive-%'",
+          [channel.id],
         )
-        .get(channel.id) as { n: number };
+      )[0] as { n: number };
       expect(stored.n).toBe(0);
     } finally {
       socket.close();
@@ -312,9 +311,11 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
     ] as const) {
       await expect(press(itemId, values)).rejects.toMatchObject({ status: 409, body: archivedError });
     }
-    const interactions = app.db.$client
-      .prepare("SELECT count(*) AS n FROM component_interactions WHERE message_id = ?")
-      .get(card.id) as { n: number };
+    const interactions = (
+      await rawSql(app.db, "SELECT count(*) AS n FROM component_interactions WHERE message_id = $1", [
+        card.id,
+      ])
+    )[0] as { n: number };
     expect(interactions.n).toBe(0);
     expect(await runs()).toHaveLength(0);
 
@@ -343,9 +344,11 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
         userId: app.ownerUserId,
       });
     await expect(press()).rejects.toMatchObject({ status: 409, body: archivedError });
-    const consumed = app.db.$client
-      .prepare("SELECT count(*) AS n FROM component_interactions WHERE message_id = ?")
-      .get(card?.id) as { n: number };
+    const consumed = (
+      await rawSql(app.db, "SELECT count(*) AS n FROM component_interactions WHERE message_id = $1", [
+        card?.id,
+      ])
+    )[0] as { n: number };
     expect(consumed.n).toBe(0);
     expect(await runs()).toHaveLength(1);
 
@@ -406,19 +409,19 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
       expect(res.statusCode).toBe(409);
       expect(res.json()).toMatchObject(archivedError);
     }
-    const row = app.db.$client.prepare("SELECT name FROM channels WHERE id = ?").get(channel.id) as {
+    const row = (await rawSql(app.db, "SELECT name FROM channels WHERE id = $1", [channel.id]))[0] as {
       name: string;
     };
     expect(row.name).toBe("archive");
-    const members = app.db.$client
-      .prepare(
-        "SELECT member_id AS id, auto_respond AS a FROM channel_members WHERE channel_id = ? ORDER BY joined_at, id",
-      )
-      .all(channel.id);
+    const members = await rawSql(
+      app.db,
+      "SELECT member_id AS id, auto_respond AS a FROM channel_members WHERE channel_id = $1 ORDER BY joined_at, id",
+      [channel.id],
+    );
     expect(members).toEqual([
-      { id: app.ownerUserId, a: 0 },
-      { id: dev.id, a: 0 },
-      { id: fin.id, a: 0 },
+      { id: app.ownerUserId, a: false },
+      { id: dev.id, a: false },
+      { id: fin.id, a: false },
     ]);
   });
 
@@ -528,9 +531,9 @@ describe("보관과 런(계획 판정 PC2)", () => {
 
     await archive();
     await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
-    const rows = app.db.$client
-      .prepare("SELECT status FROM approvals WHERE run_id = ?")
-      .all((await runs())[0]?.id) as Array<{ status: string }>;
+    const rows = (await rawSql(app.db, "SELECT status FROM approvals WHERE run_id = $1", [
+      (await runs())[0]?.id,
+    ])) as Array<{ status: string }>;
     expect(rows).toEqual([{ status: "cancelled" }]);
   });
 
@@ -564,7 +567,7 @@ describe("보관과 런(계획 판정 PC2)", () => {
     await say("@dev 하나");
     await say("@dev 둘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    app.db.$client.prepare("UPDATE channels SET archived_at = ? WHERE id = ?").run(Date.now(), channel.id);
+    await rawSql(app.db, "UPDATE channels SET archived_at = $1 WHERE id = $2", [new Date(), channel.id]);
     const [inflight] = await runs();
     await app.services.orchestrator.signal(inflight?.id ?? "", {
       kind: "gateway_error",
@@ -670,8 +673,10 @@ describe("보관과 런(계획 판정 PC2)", () => {
       attachmentIds: [],
       ts: new Date().toISOString(),
     });
-    const stored = (outboundId: string) =>
-      app.db.$client.prepare("SELECT count(*) AS n FROM messages WHERE external_id = ?").get(outboundId) as {
+    const stored = async (outboundId: string) =>
+      (
+        await rawSql(app.db, "SELECT count(*) AS n FROM messages WHERE external_id = $1", [outboundId])
+      )[0] as {
         n: number;
       };
 
@@ -682,12 +687,12 @@ describe("보관과 런(계획 판정 PC2)", () => {
         FAKE_GATEWAY_ID,
       ),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(stored("cross-channel").n).toBe(0);
+    expect((await stored("cross-channel")).n).toBe(0);
     // 세션 키를 풀 수 없으면 어느 채널의 답인지 모른다 — 새 글로 보고 거절한다
     await expect(
       app.orchestrator.onCanonical(await post("unparsable", "agent:dev:main"), "openclaw", FAKE_GATEWAY_ID),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(stored("unparsable").n).toBe(0);
+    expect((await stored("unparsable")).n).toBe(0);
     expect(created).toEqual([]);
 
     await app.orchestrator.onCanonical(
@@ -699,7 +704,7 @@ describe("보관과 런(계획 판정 PC2)", () => {
       "openclaw",
       FAKE_GATEWAY_ID,
     );
-    expect(stored("same-thread").n).toBe(1);
+    expect((await stored("same-thread")).n).toBe(1);
     expect(created).toEqual([expect.objectContaining({ silent: true })]);
   });
 
@@ -725,24 +730,26 @@ describe("보관과 런(계획 판정 PC2)", () => {
     );
     const request = async () => {
       const now = new Date().toISOString();
-      await app.bus.emit("approval.requested", {
-        approval: {
-          id: uuid(),
-          providerApprovalId: `plugin:${uuid()}`,
-          runId: uuid(),
-          channelId: channel.id,
-          conversationId: await channelConversation(app.db, channel.id),
-          agentId: uuid(),
-          kind: "plugin",
-          toolName: "Write",
-          title: "Write",
-          severity: "warning",
-          allowedDecisions: ["allow-once", "deny"],
-          status: "pending",
-          createdAt: now,
-          expiresAt: now,
-        },
-      });
+      await app.db.section(async () =>
+        app.bus.emit("approval.requested", {
+          approval: {
+            id: uuid(),
+            providerApprovalId: `plugin:${uuid()}`,
+            runId: uuid(),
+            channelId: channel.id,
+            conversationId: await channelConversation(app.db, channel.id),
+            agentId: uuid(),
+            kind: "plugin",
+            toolName: "Write",
+            title: "Write",
+            severity: "warning",
+            allowedDecisions: ["allow-once", "deny"],
+            status: "pending",
+            createdAt: now,
+            expiresAt: now,
+          },
+        }),
+      );
     };
     // 살아 있는 채널이면 간다 — 아래 「안 감」이 구독 탓이 아님을 먼저 본다
     await request();
@@ -756,23 +763,23 @@ describe("보관과 런(계획 판정 PC2)", () => {
     const { app, adapter, dev, channel, say, runs, archive, unarchive } = await setup();
     await say("@dev 처음");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    const sessionRows = () =>
-      app.db.$client
-        .prepare(
-          "SELECT id, session_key AS sessionKey FROM agent_sessions WHERE channel_id = ? AND agent_id = ?",
-        )
-        .all(channel.id, dev.id);
-    const before = sessionRows();
+    const sessionRows = async () =>
+      await rawSql(
+        app.db,
+        'SELECT id, session_key AS "sessionKey" FROM agent_sessions WHERE channel_id = $1 AND agent_id = $2',
+        [channel.id, dev.id],
+      );
+    const before = await sessionRows();
     expect(before).toHaveLength(1);
 
     await archive();
     await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
-    expect(sessionRows()).toEqual(before);
+    expect(await sessionRows()).toEqual(before);
     expect((await unarchive()).statusCode).toBe(200);
 
     await say("@dev 다시");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(2));
-    expect(sessionRows()).toEqual(before);
+    expect(await sessionRows()).toEqual(before);
     const { sessionKey } = (before as Array<{ sessionKey: string }>)[0] ?? { sessionKey: "" };
     expect((await runs())[1]?.sessionKey).toBe(sessionKey);
   });
@@ -886,8 +893,12 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
       expect((await hide(inject, channel.id)).statusCode).toBe(200);
       expect([channel.id, second.id, live.id].map(roomSize)).toEqual([0, 2, 2]);
       const seen = recordEvents(sockets[1]!, ["channel.member.changed"]);
-      await app.bus.emit("channel.member.changed", { channelId: channel.id, members: [] });
-      await app.bus.emit("channel.member.changed", { channelId: live.id, members: [] });
+      await app.db.section(async () =>
+        app.bus.emit("channel.member.changed", { channelId: channel.id, members: [] }),
+      );
+      await app.db.section(async () =>
+        app.bus.emit("channel.member.changed", { channelId: live.id, members: [] }),
+      );
       await waitFor(sockets[1]!, "channel.member.changed", (p) => p.channelId === live.id);
       expect(seen.map((e) => (e.payload as { channelId: string }).channelId)).toEqual([live.id]);
 

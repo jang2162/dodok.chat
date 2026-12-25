@@ -6,8 +6,8 @@ import {
 } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import type { DbOrTx } from "../../db/client";
-import { workspaces } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { workspaces } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import { assertTimeZone } from "../automations/schedule";
@@ -51,8 +51,7 @@ export async function patchOpsSettings(
   await db
     .update(workspaces)
     .set({ opsJson: JSON.stringify(parsed.data) })
-    .where(eq(workspaces.id, workspaceId))
-    .run();
+    .where(eq(workspaces.id, workspaceId));
   return withKnownTimeZone(toSettings(parsed.data), workspaceId);
 }
 
@@ -77,11 +76,9 @@ async function readStored(
   logger?: Pick<Logger, "warn">,
 ): Promise<StoredOps> {
   const raw = (
-    await db
-      .select({ opsJson: workspaces.opsJson })
-      .from(workspaces)
-      .where(eq(workspaces.id, workspaceId))
-      .get()
+    await one(
+      db.select({ opsJson: workspaces.opsJson }).from(workspaces).where(eq(workspaces.id, workspaceId)),
+    )
   )?.opsJson;
   if (raw === undefined) return {};
   let value: unknown;

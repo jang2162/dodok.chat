@@ -3,10 +3,10 @@ import { Agent } from "@dodok/shared";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { agents } from "../src/db/schema.sqlite";
+import { agents } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { bootTestApp, login } from "./helpers/app";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { createRunnerAgentForTest, seedWorkspace } from "./helpers/seed";
 
@@ -22,14 +22,14 @@ const conflictOn = (field: string) =>
 
 describe("createAgent — providerAgentId 는 같은 제공자 안에서 유일하다", () => {
   /** 워크스페이스 하나와 그 Gateway 하나 — OpenClaw 에이전트의 id 는 같은 Gateway 안에서 유일하다 */
-  const setup = () => {
-    const db = newTestDb();
-    const workspaceId = seedWorkspace(db).workspaceId;
-    return { db, workspaceId, gatewayId: insertGateway(db, workspaceId, { id: uuid() }).id };
+  const setup = async () => {
+    const db = await newTestDb();
+    const workspaceId = (await seedWorkspace(db)).workspaceId;
+    return { db, workspaceId, gatewayId: (await insertGateway(db, workspaceId, { id: uuid() })).id };
   };
 
   it("러너 에이전트의 id 는 서버가 짓는다 — r- + 소문자 hex 10, 에이전트마다 다르고 세션 키 규칙 안", async () => {
-    const { db, workspaceId } = setup();
+    const { db, workspaceId } = await setup();
     const a = (await createRunnerAgentForTest(db, { workspaceId, handle: "aa" })).agent;
     const b = (await createRunnerAgentForTest(db, { workspaceId, handle: "bb" })).agent;
     expect(a.providerAgentId).toMatch(/^r-[0-9a-f]{10}$/);
@@ -39,7 +39,7 @@ describe("createAgent — providerAgentId 는 같은 제공자 안에서 유일�
   });
 
   it("같은 Gateway 의 같은 OpenClaw id 는 409(providerAgentId)", async () => {
-    const { db, workspaceId, gatewayId } = setup();
+    const { db, workspaceId, gatewayId } = await setup();
     await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev", gatewayId });
     await expect(async () =>
       createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev2", name: "x", gatewayId }),
@@ -47,31 +47,33 @@ describe("createAgent — providerAgentId 는 같은 제공자 안에서 유일�
   });
 
   it("대소문자만 다른 옛 행(Dev)도 같은 id 로 본다 — 세션 키는 소문자로 접힌다", async () => {
-    const { db, workspaceId, gatewayId } = setup();
-    await db
-      .insert(agents)
-      .values({
-        id: uuid(),
-        workspaceId,
-        provider: "openclaw",
-        providerAgentId: "Dev",
-        handle: "legacy",
-        name: "Legacy",
-        createdAt: new Date(),
-        gatewayId,
-      })
-      .run();
+    const { db, workspaceId, gatewayId } = await setup();
+    await db.insert(agents).values({
+      id: uuid(),
+      workspaceId,
+      provider: "openclaw",
+      providerAgentId: "Dev",
+      handle: "legacy",
+      name: "Legacy",
+      createdAt: new Date(),
+      gatewayId,
+    });
     await expect(async () =>
       createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "x", gatewayId }),
     ).rejects.toThrow(conflictOn("providerAgentId"));
   });
 
   it("다른 워크스페이스의 같은 id 는 막지 않는다", async () => {
-    const { db, workspaceId } = setup();
+    const { db, workspaceId } = await setup();
     await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
-    const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
+    const other = (await seedWorkspace(db, { userHandle: "other" })).workspaceId;
     expect(
-      await createAgent(db, { workspaceId: other, providerAgentId: "dev", handle: "dev", name: "x" }),
+      await createAgent(inOrg(db, other), {
+        workspaceId: other,
+        providerAgentId: "dev",
+        handle: "dev",
+        name: "x",
+      }),
     ).toMatchObject({ provider: "openclaw", providerAgentId: "dev" });
   });
 });

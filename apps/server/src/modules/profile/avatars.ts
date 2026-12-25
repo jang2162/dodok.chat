@@ -4,8 +4,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { eq, isNotNull } from "drizzle-orm";
-import type { Db, DbOrTx } from "../../db/client";
-import { agents, users } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agents, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { sniff } from "../attachments/sniff";
 import { createBlobLocks } from "../attachments/store";
@@ -75,8 +75,8 @@ export async function writeAvatarFile(dir: string, file: string, bytes: Uint8Arr
 
 async function referenced(db: DbOrTx, url: string): Promise<boolean> {
   return (
-    (await db.select({ id: users.id }).from(users).where(eq(users.avatarUrl, url)).get()) !== undefined ||
-    (await db.select({ id: agents.id }).from(agents).where(eq(agents.avatarUrl, url)).get()) !== undefined
+    (await one(db.select({ id: users.id }).from(users).where(eq(users.avatarUrl, url)))) !== undefined ||
+    (await one(db.select({ id: agents.id }).from(agents).where(eq(agents.avatarUrl, url)))) !== undefined
   );
 }
 
@@ -94,8 +94,8 @@ export async function sweepAvatars(db: DbOrTx, dir: string): Promise<number> {
   if (!existsSync(dir)) return 0;
   const used = new Set(
     [
-      ...(await db.select({ url: users.avatarUrl }).from(users).where(isNotNull(users.avatarUrl)).all()),
-      ...(await db.select({ url: agents.avatarUrl }).from(agents).where(isNotNull(agents.avatarUrl)).all()),
+      ...(await db.select({ url: users.avatarUrl }).from(users).where(isNotNull(users.avatarUrl))),
+      ...(await db.select({ url: agents.avatarUrl }).from(agents).where(isNotNull(agents.avatarUrl))),
     ]
       .map((r) => avatarFileOf(r.url))
       .filter((f): f is string => f !== null),

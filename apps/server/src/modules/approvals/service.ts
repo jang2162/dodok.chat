@@ -12,8 +12,8 @@ import {
   type AgentAdapter,
   type RunEventBody,
 } from "../../adapters/types";
-import type { Db, DbOrTx } from "../../db/client";
-import { agents } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agents } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
@@ -512,18 +512,19 @@ async function findAgentId(
   providerAgentId: string,
 ): Promise<string | undefined> {
   return (
-    await db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(
-        and(
-          eq(agents.workspaceId, workspaceId),
-          eq(agents.provider, provider),
-          agentOnConnection(provider, connectionId),
-          providerAgentIdIs(providerAgentId),
+    await one(
+      db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, workspaceId),
+            eq(agents.provider, provider),
+            agentOnConnection(provider, connectionId),
+            providerAgentIdIs(providerAgentId),
+          ),
         ),
-      )
-      .get()
+    )
   )?.id;
 }
 

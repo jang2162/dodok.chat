@@ -98,8 +98,8 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
   /** `@dev …` 를 보내고 그 런과 첫 승인 카드를 돌려준다 */
   async function askAndWaitForCard(log: WireLog, setup: RelayChannel) {
     await sendMessage(log.socket, setup.channel.id, "@dev 파일 써줘");
-    const run = await log.until(() => log.states.find((s) => s.agentId === setup.dev.id), "dev 런");
-    const card = await log.until(() => log.approvals.at(0), "approval.requested");
+    const run = await log.until(async () => log.states.find((s) => s.agentId === setup.dev.id), "dev 런");
+    const card = await log.until(async () => log.approvals.at(0), "approval.requested");
     return { run, card };
   }
 
@@ -130,7 +130,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     expect(card.urlPath).toBeUndefined();
     // …그리고 뒤따라온 스냅샷이 그 자리를 채워 같은 행에 병합된다(p2-t6 C). 두 경로의 값이 한 승인에 다 남는다
     const merged = await log.until(
-      () => log.approvals.find((a) => a.id === card.id && a.urlPath !== undefined),
+      async () => log.approvals.find((a) => a.id === card.id && a.urlPath !== undefined),
       "urlPath 가 채워진 같은 승인",
     );
     expect(merged).toMatchObject({
@@ -156,12 +156,12 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     ]);
 
     await log.until(
-      () => log.statesOf(run.id).some((s) => s.status === "awaiting_approval"),
+      async () => log.statesOf(run.id).some((s) => s.status === "awaiting_approval"),
       "awaiting_approval 런 상태",
     );
 
     await resolveApproval(log.socket, card.id, "allow-once");
-    const resolved = await log.until(() => log.resolvedApprovals.at(0), "approval.resolved");
+    const resolved = await log.until(async () => log.resolvedApprovals.at(0), "approval.resolved");
     expect(resolved).toMatchObject({
       id: card.id,
       status: "allowed",
@@ -201,7 +201,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     expect(result).toMatchObject({ ok: true });
 
     const agentMessage = await log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.runId === run.id),
+      async () => log.created.find((m) => m.authorType === "agent" && m.runId === run.id),
       "에이전트 정본",
     );
     expect(agentMessage.bodyMd).toBe("다했어요");
@@ -217,7 +217,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     const { run, card } = await askAndWaitForCard(log, setup);
 
     await resolveApproval(log.socket, card.id, "deny");
-    const resolved = await log.until(() => log.resolvedApprovals.at(0), "approval.resolved");
+    const resolved = await log.until(async () => log.resolvedApprovals.at(0), "approval.resolved");
     expect(resolved).toMatchObject({
       id: card.id,
       status: "denied",
@@ -256,7 +256,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
 
     // ⚠ 실측 — 확정도 **짝**으로 온다(3.4·5.2). 먼저 오는 `session.approval(terminal)` 에는 `status:"expired"`·
     // `reason:"timeout"` 만 있고 `decision` 이 없다 — 첫 중계가 여기까지인 것은 실물 그대로다
-    const expired = await log.until(() => log.resolvedApprovals.at(0), "만료된 approval.resolved");
+    const expired = await log.until(async () => log.resolvedApprovals.at(0), "만료된 approval.resolved");
     expect(expired).toMatchObject({ id: card.id, status: "expired", reason: "timeout" });
     expect(expired.decidedBy).toBeUndefined();
     // 런 이벤트에서만 계약이 요구하는 값으로 정규화된다(설계 3.2)
@@ -299,7 +299,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     const { run, card } = await askAndWaitForCard(log, setup);
 
     const expired = await log.until(
-      () => log.resolvedApprovals.at(0),
+      async () => log.resolvedApprovals.at(0),
       "서버 감시가 닫은 approval.resolved",
       EXPIRY_WAIT_MS,
     );
@@ -338,7 +338,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
       ],
     });
     const { run } = await askAndWaitForCard(log, setup);
-    const [sessionFirst, pluginFirst] = await log.until(() => {
+    const [sessionFirst, pluginFirst] = await log.until(async () => {
       const cards = distinctById(log.approvals);
       return cards.length === 2 ? cards : undefined;
     }, "승인 카드 둘");
@@ -378,7 +378,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
       ],
     });
     const { run } = await askAndWaitForCard(log, setup);
-    const [allowed, denied] = await log.until(() => {
+    const [allowed, denied] = await log.until(async () => {
       const cards = distinctById(log.approvals);
       return cards.length === 2 ? cards : undefined;
     }, "승인 카드 둘");
@@ -418,7 +418,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     });
     const { run } = await askAndWaitForCard(log, setup);
     // `log.approvals` 는 도착 순서 그대로다 — 같은 승인이 두 프레임으로 와 두 번 실린다. 카드는 id 로 센다
-    const [first, second] = await log.until(() => {
+    const [first, second] = await log.until(async () => {
       const cards = distinctById(log.approvals);
       return cards.length === 2 ? cards : undefined;
     }, "승인 카드 둘");
@@ -427,7 +427,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     expect([first?.runId, second?.runId]).toEqual([run.id, run.id]);
 
     const expired = await log.until(
-      () => log.resolvedApprovals.at(0),
+      async () => log.resolvedApprovals.at(0),
       "먼저 만료된 approval.resolved",
       EXPIRY_WAIT_MS,
     );
@@ -442,7 +442,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     ]);
 
     await resolveApproval(log.socket, second?.id as string, "allow-once");
-    const allowed = await log.until(() => log.resolvedApprovals.at(1), "두 번째 approval.resolved");
+    const allowed = await log.until(async () => log.resolvedApprovals.at(1), "두 번째 approval.resolved");
     expect(allowed).toMatchObject({
       id: second?.id,
       status: "allowed",
@@ -465,14 +465,14 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     const { setup, log, scenario } = await startTurn({ approval: WRITE_APPROVAL });
     const { run, card } = await askAndWaitForCard(log, setup);
     await log.until(
-      () => log.statesOf(run.id).some((s) => s.status === "awaiting_approval"),
+      async () => log.statesOf(run.id).some((s) => s.status === "awaiting_approval"),
       "awaiting_approval 런 상태",
     );
 
     const stop = await log.socket.emitWithAck("run.abort", { runId: run.id });
     expect(stop.ok).toBe(true);
 
-    const cancelled = await log.until(() => log.resolvedApprovals.at(0), "취소된 approval.resolved");
+    const cancelled = await log.until(async () => log.resolvedApprovals.at(0), "취소된 approval.resolved");
     expect(cancelled).toMatchObject({ id: card.id, status: "cancelled", reason: "run-aborted" });
     expect((await log.terminal(run.id)).status).toBe("aborted");
     // ⚠ 실측 — 이 둘은 **어느 쪽이 먼저인지 보장되지 않는다**. 로컬 abort 신호(`orchestrator.abort` 가 스스로 적용)와
@@ -505,8 +505,8 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
       agents: { dev: () => scriptOf({ approval: WRITE_APPROVAL }) },
     });
     await sendMessage(log.socket, group.id, "@dev 파일 써줘");
-    const run = await log.until(() => log.states.find((s) => s.agentId === setup.dev.id), "dev 런");
-    const card = await log.until(() => log.approvals.at(0), "approval.requested");
+    const run = await log.until(async () => log.states.find((s) => s.agentId === setup.dev.id), "dev 런");
+    const card = await log.until(async () => log.approvals.at(0), "approval.requested");
     expect(card).toMatchObject({ channelId: group.id, runId: run.id, requestedBy: live.app.ownerUserId });
 
     const miaSocket = await connectWire(live.app, mia.token);
@@ -516,7 +516,7 @@ describe("통합 시나리오 9 — 승인 허용·거절·만료·겹침", () =
     ).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
 
     await resolveApproval(log.socket, card.id, "allow-once");
-    const resolved = await log.until(() => log.resolvedApprovals.at(0), "approval.resolved");
+    const resolved = await log.until(async () => log.resolvedApprovals.at(0), "approval.resolved");
     expect(resolved).toMatchObject({ id: card.id, status: "allowed", decidedBy: live.app.ownerUserId });
     expect((await log.terminal(run.id)).status).toBe("done");
     expectNoScenarioErrors(scenario);

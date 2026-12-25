@@ -2,6 +2,7 @@
  * Gateway API(멀티 Gateway 스펙 「Gateway API」 절·계획 판정 PG6·PG7·PG9) — `.env` 없이 Gateway 0개로 뜨고, 연결 페이지 API 로 추가·수정·삭제하면
  * 재시작 없이 어댑터가 따라온다. 공유 토큰 원문은 응답·목록·로그·설정 상태 어디에도 없다. 브리지 토큰은 Gateway 아래.
  */
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   DeleteGatewayResult,
@@ -23,8 +24,7 @@ import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hasGateways, type OpenClawGateways } from "../src/adapters/types";
 import { type App, createApp } from "../src/app";
-import { loadConfig } from "../src/config";
-import { agents, bridgeTokens, gateways } from "../src/db/schema.sqlite";
+import { agents, bridgeTokens, gateways } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { createLatestRunnerVersion } from "../src/modules/runners/latest";
 import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
@@ -38,8 +38,16 @@ import {
 } from "../src/modules/gateways/service";
 import { type FakeGateway, startFakeGateway } from "./fakes/fake-gateway";
 import { type FakePlugin, startFakePlugin } from "./fakes/fake-plugin";
-import { bootTestApp, login, noExternalPush, plentyOfDisk, userWithRole } from "./helpers/app";
-import { newTestDb } from "./helpers/db";
+import {
+  bootTestApp,
+  login,
+  noExternalPush,
+  plentyOfDisk,
+  userWithRole,
+  testConfig,
+  openForTest,
+} from "./helpers/app";
+import { newTestDb, inOrg } from "./helpers/db";
 import { testEnv } from "./helpers/env";
 import { openclawOf, openclawStatus } from "./helpers/openclaw";
 import { seedChannelWithAgent, seedWorkspace } from "./helpers/seed";
@@ -95,7 +103,7 @@ async function bootReal(): Promise<Live> {
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const { logger, lines } = captureLogger();
   const app = await createApp(
-    loadConfig({ ...testEnv, DODOK_DATA_DIR: dir, DODOK_ATTACHMENTS_DIR: join(dir, "attachments") }),
+    await testConfig({ ...testEnv, DODOK_DATA_DIR: dir, DODOK_ATTACHMENTS_DIR: join(dir, "attachments") }),
     {
       logger,
       pushSend: noExternalPush,
@@ -104,6 +112,7 @@ async function bootReal(): Promise<Live> {
       latestRunner: createLatestRunnerVersion({ fixed: null }),
     },
   );
+  openForTest(app);
   cleanups.push(() => app.close());
   await app.fastify.listen({ host: "127.0.0.1", port: 0 });
   return { app, dir, lines, headers: (await login(app)).headers };
@@ -323,14 +332,10 @@ describe("Gateway 추가·브리지 토큰·삭제 — 실제 어댑터 + 가짜
     expect(DeleteGatewayResult.parse(res.json())).toEqual({ unboundAgents: 1, deletedTokens: 2 });
 
     const db = live.app.db;
-    expect(db.select().from(gateways).where(eq(gateways.id, a.id)).all()).toEqual([]);
-    expect(db.select({ id: bridgeTokens.id }).from(bridgeTokens).all()).toEqual([{ id: tokenB.record.id }]);
+    expect(await db.select().from(gateways).where(eq(gateways.id, a.id))).toEqual([]);
+    expect(await db.select({ id: bridgeTokens.id }).from(bridgeTokens)).toEqual([{ id: tokenB.record.id }]);
     const byId = new Map(
-      db
-        .select({ id: agents.id, g: agents.gatewayId })
-        .from(agents)
-        .all()
-        .map((r) => [r.id, r.g]),
+      (await db.select({ id: agents.id, g: agents.gatewayId }).from(agents)).map((r) => [r.id, r.g]),
     );
     expect(byId.get(office.id)).toBeNull();
     expect(byId.get(home.id)).toBe(b.id);
@@ -432,8 +437,8 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
       ).json(),
     );
     live.adapter.calls.upsertGateway.length = 0;
-    const tokenRow = () =>
-      live.app.db.select({ t: gateways.token }).from(gateways).where(eq(gateways.id, id)).get()?.t;
+    const tokenRow = async () =>
+      (await one(live.app.db.select({ t: gateways.token }).from(gateways).where(eq(gateways.id, id))))?.t;
 
     const renamed = await api(live, "PATCH", `/gateways/${id}`, { name: "본사", token: "" });
     expect(renamed.statusCode).toBe(200);
@@ -442,11 +447,11 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
     expect(live.adapter.calls.upsertGateway).toEqual([
       { id, name: "본사", url: "ws://gw:1", token: SHARED_TOKEN, enabled: true },
     ]);
-    expect(tokenRow()).toBe(SHARED_TOKEN);
+    expect(await tokenRow()).toBe(SHARED_TOKEN);
 
     // 공백만 든 토큰도 「바꾸지 않음」
     await api(live, "PATCH", `/gateways/${id}`, { token: "   " });
-    expect(tokenRow()).toBe(SHARED_TOKEN);
+    expect(await tokenRow()).toBe(SHARED_TOKEN);
 
     // 같은 값·빈 토큰뿐이면 아무것도 넣지 않는다
     await api(live, "PATCH", `/gateways/${id}`, { name: "본사", token: "" });
@@ -459,7 +464,7 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
       { id, name: "본사", url: "wss://gw:2", token: "rotated", enabled: true },
       { id, name: "본사", url: "wss://gw:2", token: "rotated", enabled: false },
     ]);
-    expect(tokenRow()).toBe("rotated");
+    expect(await tokenRow()).toBe("rotated");
   });
 
   it("이름이 바뀌면 agents.changed 를 한 번 보낸다 — 주소·켜기만 바뀌거나 같은 이름이면 보내지 않는다", async () => {
@@ -518,11 +523,10 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
         t(3),
       ),
     ];
-    first.app.db
+    await first.app.db
       .update(gateways)
       .set({ enabled: false })
-      .where(eq(gateways.id, rows[2]?.id ?? ""))
-      .run();
+      .where(eq(gateways.id, rows[2]?.id ?? ""));
     await first.app.close();
 
     const second = await bootFake({ DODOK_DB_PATH });
@@ -542,15 +546,15 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
 
 describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)", () => {
   const T = new Date(Date.UTC(2026, 10, 2, 0, 0, 0));
-  function fresh() {
-    const db = newTestDb();
-    const { workspaceId, userId } = seedWorkspace(db);
+  async function fresh() {
+    const db = await newTestDb();
+    const { workspaceId, userId } = await seedWorkspace(db);
     return { db, workspaceId, userId };
   }
   const body = { name: "사무실", url: "ws://gw:1", token: "t" };
 
   it("member 가 만든 Gateway 는 그 사람이 주인이고 미승인 — 어댑터에는 꺼진 채로 간다", async () => {
-    const { db, workspaceId, userId } = fresh();
+    const { db, workspaceId, userId } = await fresh();
     const row = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
     expect(row).toMatchObject({ ownerUserId: userId, approvedAt: null, approvedBy: null, enabled: true });
     expect(gatewayConfig(row).enabled).toBe(false);
@@ -558,7 +562,7 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
   });
 
   it("admin 이상이 만든 Gateway 는 만들 때 승인된다", async () => {
-    const { db, workspaceId, userId } = fresh();
+    const { db, workspaceId, userId } = await fresh();
     const row = await createGateway(db, workspaceId, body, { userId, role: "admin" }, T);
     expect(row).toMatchObject({ ownerUserId: userId, approvedAt: T, approvedBy: userId });
     expect(gatewayConfig(row).enabled).toBe(true);
@@ -566,7 +570,7 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
   });
 
   it("member 가 승인된 Gateway 의 주소를 바꾸면 승인이 풀린다 — 같은 수정에 enabled:true 를 실어도 어댑터에는 꺼진 채로", async () => {
-    const { db, workspaceId, userId } = fresh();
+    const { db, workspaceId, userId } = await fresh();
     const created = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
     const { row: approved } = await approveGateway(
       db,
@@ -590,7 +594,7 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
   });
 
   it("member 가 이름·토큰만 바꾸면 승인이 남는다", async () => {
-    const { db, workspaceId, userId } = fresh();
+    const { db, workspaceId, userId } = await fresh();
     const created = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
     await approveGateway(db, workspaceId, created.id, created.url, { userId, role: "owner" }, T);
     const { row } = await updateGateway(
@@ -606,7 +610,7 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
   });
 
   it("admin 이상이 주소를 바꾸면 승인이 남는다", async () => {
-    const { db, workspaceId, userId } = fresh();
+    const { db, workspaceId, userId } = await fresh();
     const created = await createGateway(db, workspaceId, body, { userId, role: "admin" }, T);
     const { row } = await updateGateway(
       db,
@@ -620,7 +624,7 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
   });
 
   it("승인하면 어댑터 설정이 켜진다 — 꺼 둔 Gateway 는 승인해도 꺼진 채", async () => {
-    const { db, workspaceId, userId } = fresh();
+    const { db, workspaceId, userId } = await fresh();
     const created = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
     const { row: approved, approved: changed } = await approveGateway(
       db,
@@ -645,7 +649,7 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
   });
 
   it("승인은 본 주소를 묶는다 — 지금 주소와 다르면 CONFLICT, 행은 승인되지 않은 채(같은 주소면 승인, 이미 승인됐으면 그대로)", async () => {
-    const { db, workspaceId, userId } = fresh();
+    const { db, workspaceId, userId } = await fresh();
     const created = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
     await updateGateway(
       db,
@@ -977,9 +981,9 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
           headers: t.owner,
         });
       expect((await preview()).json()).toEqual({ activeRuns: 0 });
-      const seeded = await seedChannelWithAgent(t.app.db, { agentHandle: "upd" });
+      const seeded = await seedChannelWithAgent(t.app.db, { agentHandle: "upd", sameOrg: true });
       const runOf = async () =>
-        insertRun(t.app.db, {
+        insertRun(inOrg(t.app.db, seeded.workspaceId), {
           channelId: seeded.channelId,
           conversationId: seeded.conversationId,
           agentId: seeded.agentId,

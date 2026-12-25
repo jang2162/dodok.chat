@@ -1,8 +1,9 @@
+import { one } from "../src/db/client";
 import { Invite, IssuedInvite } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { invites } from "../src/db/schema.sqlite";
+import { invites } from "../src/db/schema";
 import {
   canIssueResetLink,
   claimInvite,
@@ -50,7 +51,7 @@ describe("invites service", () => {
     expect(Invite.parse(invite)).toEqual(invite);
     expect(invite).toMatchObject({ kind: "invite", role: "member", prefix: token.slice(0, 8) });
     expect(invite.expiresAt).toBe(new Date(now.getTime() + 7 * DAY).toISOString());
-    const row = app.db.select().from(invites).where(eq(invites.id, invite.id)).get();
+    const row = await one(app.db.select().from(invites).where(eq(invites.id, invite.id)));
     expect(row?.tokenHash).toBe(hashToken(token));
     expect(JSON.stringify(row)).not.toContain(token);
 

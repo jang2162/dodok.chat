@@ -7,9 +7,9 @@ import { type BridgeTokenRecord, IssueBridgeTokenInput } from "@dodok/shared";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
-import type { Db, DbOrTx } from "../../db/client";
+import { type Db, type DbOrTx, one } from "../../db/client";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
-import { bridgeTokens } from "../../db/schema.sqlite";
+import { bridgeTokens } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 /** lastUsedAt 갱신 간격 — 재접속·첨부마다 쓰기가 나지 않게 */
@@ -36,11 +36,12 @@ function toRecord(row: Row, connectedTokenIds: ReadonlySet<string>): BridgeToken
 async function findActive(db: DbOrTx, presented: unknown): Promise<Row | undefined> {
   if (typeof presented !== "string" || presented === "") return undefined;
   const hash = hashOf(presented);
-  const row = await db
-    .select()
-    .from(bridgeTokens)
-    .where(and(eq(bridgeTokens.hash, hash), isNull(bridgeTokens.revokedAt)))
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(bridgeTokens)
+      .where(and(eq(bridgeTokens.hash, hash), isNull(bridgeTokens.revokedAt))),
+  );
   if (!row) return undefined;
   return timingSafeEqual(Buffer.from(row.hash, "hex"), Buffer.from(hash, "hex")) ? row : undefined;
 }
@@ -68,7 +69,7 @@ export async function issueBridgeToken(
     hiddenAt: null,
     gatewayId,
   };
-  await db.insert(bridgeTokens).values(row).run();
+  await db.insert(bridgeTokens).values(row);
   return { token, record: toRecord(row, new Set()) };
 }
 
@@ -86,7 +87,7 @@ export async function verifyBridgeTokenDb(
   if (!row) return null;
   const last = row.lastUsedAt?.getTime();
   if (last === undefined || now.getTime() - last >= BRIDGE_TOKEN_LAST_USED_INTERVAL_MS) {
-    await db.update(bridgeTokens).set({ lastUsedAt: now }).where(eq(bridgeTokens.id, row.id)).run();
+    await db.update(bridgeTokens).set({ lastUsedAt: now }).where(eq(bridgeTokens.id, row.id));
   }
   return { tokenId: row.id, gatewayId: row.gatewayId };
 }
@@ -113,7 +114,6 @@ export async function listBridgeTokens(
         ),
       )
       .orderBy(desc(bridgeTokens.createdAt), desc(bridgeTokens.id))
-      .all()
   ).map((row) => toRecord(row, connectedTokenIds));
 }
 
@@ -164,8 +164,8 @@ export async function revokeBridgeToken(
     eq(bridgeTokens.workspaceId, workspaceId),
     eq(bridgeTokens.gatewayId, gatewayId),
   );
-  const row = await db.select({ revokedAt: bridgeTokens.revokedAt }).from(bridgeTokens).where(where).get();
+  const row = await one(db.select({ revokedAt: bridgeTokens.revokedAt }).from(bridgeTokens).where(where));
   if (!row) return false;
-  if (row.revokedAt === null) await db.update(bridgeTokens).set({ revokedAt: now }).where(where).run();
+  if (row.revokedAt === null) await db.update(bridgeTokens).set({ revokedAt: now }).where(where);
   return true;
 }

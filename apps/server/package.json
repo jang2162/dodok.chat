@@ -11,8 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "config:docs": "tsx scripts/gen-config-docs.ts",
-    "db:generate": "drizzle-kit generate",
-    "db:generate:pg": "drizzle-kit generate --config drizzle.pg.config.ts"
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1175.0",

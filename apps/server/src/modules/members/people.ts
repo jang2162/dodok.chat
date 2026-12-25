@@ -1,7 +1,7 @@
 import { Person, TeamRole } from "@dodok/shared";
 import { and, asc, eq } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
-import { memberships, users } from "../../db/schema.sqlite";
+import { memberships, users } from "../../db/schema";
 import { parseStored } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
 import { messageOf } from "../profile/status";
@@ -29,7 +29,6 @@ export async function listPeople(db: DbOrTx, workspaceId: string, now: Date = ne
       .leftJoin(memberships, and(eq(memberships.userId, users.id), eq(memberships.workspaceId, workspaceId)))
       .where(eq(users.workspaceId, workspaceId))
       .orderBy(asc(users.createdAt), asc(users.id))
-      .all()
   ).map((row) => {
     const role = TeamRole.safeParse(row.role);
     return parseStored(

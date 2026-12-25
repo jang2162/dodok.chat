@@ -12,8 +12,8 @@ import type {
   RunnerCapability,
 } from "@dodok/shared";
 import { and, eq, isNotNull, notInArray, sql } from "drizzle-orm";
-import type { Db } from "../../db/client";
-import { runnerTokens, runs } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { runnerTokens, runs } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import { TERMINAL_STATUSES } from "../runs/machine";
@@ -271,7 +271,8 @@ export function createRunnerUpdateQueue(deps: {
   const later = (tokenId: string) =>
     defer(() => {
       if (closed) return;
-      check(tokenId).catch((err: unknown) =>
+      // 타이머는 자기를 건 구역의 문맥을 물려받는다 — 끊지 않으면 아직 열린 그 구역에 끼어든다
+      db.detached(() => check(tokenId)).catch((err: unknown) =>
         deps.logger.warn({ runnerId: tokenId, err }, "queued runner update check failed"),
       );
     });
@@ -279,19 +280,21 @@ export function createRunnerUpdateQueue(deps: {
   const inFlight = new Set<string>();
 
   const row = async (tokenId: string) =>
-    db
-      .select({ at: runnerTokens.updateQueuedAt, by: runnerTokens.updateQueuedBy })
-      .from(runnerTokens)
-      .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, workspaceId)))
-      .get();
+    one(
+      db
+        .select({ at: runnerTokens.updateQueuedAt, by: runnerTokens.updateQueuedBy })
+        .from(runnerTokens)
+        .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, workspaceId))),
+    );
 
   const openRuns = async (tokenId: string): Promise<number> =>
     (
-      await db
-        .select({ n: sql<number>`count(*)` })
-        .from(runs)
-        .where(and(eq(runs.connectionId, tokenId), notInArray(runs.status, [...TERMINAL_STATUSES])))
-        .get()
+      await one(
+        db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(runs)
+          .where(and(eq(runs.connectionId, tokenId), notInArray(runs.status, [...TERMINAL_STATUSES]))),
+      )
     )?.n ?? 0;
 
   async function check(tokenId: string): Promise<void> {
@@ -306,8 +309,7 @@ export function createRunnerUpdateQueue(deps: {
           .update(runnerTokens)
           .set({ updateQueuedAt: null, updateQueuedBy: null })
           .where(and(eq(runnerTokens.id, tokenId), isNotNull(runnerTokens.updateQueuedAt)))
-          .returning({ id: runnerTokens.id })
-          .all();
+          .returning({ id: runnerTokens.id });
         if (cleared.length === 0) return;
         await deps.onChanged();
         deps.logger.info({ runnerId: tokenId, userId: queued.by }, "queued runner update sending");
@@ -329,11 +331,10 @@ export function createRunnerUpdateQueue(deps: {
       await db
         .update(runnerTokens)
         .set({
-          updateQueuedAt: sql`coalesce(${runnerTokens.updateQueuedAt}, ${Date.now()})`,
+          updateQueuedAt: sql`coalesce(${runnerTokens.updateQueuedAt}, ${new Date()}::timestamptz)`,
           updateQueuedBy: userId,
         })
-        .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, workspaceId)))
-        .run();
+        .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, workspaceId)));
       await deps.onChanged();
       later(tokenId);
     },
@@ -349,8 +350,7 @@ export function createRunnerUpdateQueue(deps: {
             isNotNull(runnerTokens.updateQueuedAt),
           ),
         )
-        .returning({ id: runnerTokens.id })
-        .all();
+        .returning({ id: runnerTokens.id });
       if (cleared.length > 0) await deps.onChanged();
       return cleared.length > 0;
     },
@@ -370,8 +370,7 @@ export function createRunnerUpdateQueue(deps: {
       const pending = await db
         .select({ id: runnerTokens.id })
         .from(runnerTokens)
-        .where(and(eq(runnerTokens.workspaceId, workspaceId), isNotNull(runnerTokens.updateQueuedAt)))
-        .all();
+        .where(and(eq(runnerTokens.workspaceId, workspaceId), isNotNull(runnerTokens.updateQueuedAt)));
       if (closed) return;
       for (const { id } of pending) later(id);
     },

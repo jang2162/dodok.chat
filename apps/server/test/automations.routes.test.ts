@@ -6,7 +6,7 @@ import { type AutomationCreated, type AutomationSchedule, type AutomationSummary
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { agents, automations, channels, conversations, messages } from "../src/db/schema.sqlite";
+import { agents, automations, channels, conversations, messages } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { nextRunAt } from "../src/modules/automations/schedule";
 import { deleteAutomation, getAutomation, updateAutomation } from "../src/modules/automations/store";
@@ -87,12 +87,11 @@ describe("자동화 관리 API", () => {
       headers: { "content-type": "text/plain" },
       payload,
     });
-  const postsOf = (automationId: string) =>
+  const postsOf = async (automationId: string) =>
     app.db
       .select()
       .from(messages)
-      .where(and(eq(messages.authorType, "automation"), eq(messages.authorId, automationId)))
-      .all();
+      .where(and(eq(messages.authorType, "automation"), eq(messages.authorId, automationId)));
   const firstRunAround = (before: Date, after: Date, s: AutomationSchedule = DAILY_NINE) => [
     nextRunAt(s, SEOUL, before).toISOString(),
     nextRunAt(s, SEOUL, after).toISOString(),
@@ -162,8 +161,8 @@ describe("자동화 관리 API", () => {
 
     it("보관한 채널을 겨누면 409 CHANNEL_ARCHIVED, 없는 채널은 404 — 행이 생기지 않는다", async () => {
       const archived = await newChannel();
-      app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived.id)).run();
-      const before = app.db.select().from(automations).all().length;
+      await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived.id));
+      const before = (await app.db.select().from(automations)).length;
       const res = await call({
         method: "POST",
         url: "/automations",
@@ -182,7 +181,7 @@ describe("자동화 관리 API", () => {
         },
       });
       expect(missing.statusCode).toBe(404);
-      expect(app.db.select().from(automations).all()).toHaveLength(before);
+      expect(await app.db.select().from(automations)).toHaveLength(before);
     });
 
     it("본문은 shared 스키마로 — 이름 41자·예약 없는 schedule 은 400 VALIDATION", async () => {
@@ -273,7 +272,7 @@ describe("자동화 관리 API", () => {
     it("보관한 채널로 옮기면 409 CHANNEL_ARCHIVED — 채널은 그대로", async () => {
       const home = await newChannel();
       const archived = await newChannel();
-      app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived.id)).run();
+      await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived.id));
       const { automation } = await webhook(home.id);
       const res = await call({
         method: "PATCH",
@@ -319,11 +318,10 @@ describe("자동화 관리 API", () => {
       const row = await getAutomation(app.db, app.workspaceId, automation.id);
       expect(row?.tokenHash).not.toBe(oldHash);
       expect(
-        app.db
+        await app.db
           .select()
           .from(automations)
-          .where(eq(automations.tokenHash, oldHash as string))
-          .all(),
+          .where(eq(automations.tokenHash, oldHash as string)),
       ).toEqual([]);
       expect((await hook(oldToken)).statusCode).toBe(404);
       expect((await hook(newToken)).statusCode).toBe(202);
@@ -344,7 +342,7 @@ describe("자동화 관리 API", () => {
       const res = await call({ method: "POST", url: `/automations/${automation.id}/run` });
       expect(res.statusCode, res.body).toBe(202);
       const { messageId } = res.json() as { messageId: string };
-      expect(postsOf(automation.id).map((m) => [m.id, m.bodyMd])).toEqual([[messageId, "지금 점검"]]);
+      expect((await postsOf(automation.id)).map((m) => [m.id, m.bodyMd])).toEqual([[messageId, "지금 점검"]]);
       const row = await getAutomation(app.db, app.workspaceId, automation.id);
       expect(row?.nextRunAt).toEqual(nextBefore);
       expect(row?.lastStatus).toBe("ok");
@@ -358,7 +356,7 @@ describe("자동화 관리 API", () => {
           202,
         );
       }
-      expect(postsOf(automation.id)).toHaveLength(2);
+      expect(await postsOf(automation.id)).toHaveLength(2);
     });
 
     it("웹훅·꺼진 자동화도 문구만 게시한다(원문 블록 없음)", async () => {
@@ -368,7 +366,7 @@ describe("자동화 관리 API", () => {
       });
       const res = await call({ method: "POST", url: `/automations/${automation.id}/run` });
       expect(res.statusCode, res.body).toBe(202);
-      expect(postsOf(automation.id).map((m) => m.bodyMd)).toEqual(["손으로 실행"]);
+      expect((await postsOf(automation.id)).map((m) => m.bodyMd)).toEqual(["손으로 실행"]);
     });
 
     it("게시하는 동안(라우터를 기다리는 사이) 지워지면 게시는 남고 202 — 결과를 남길 행이 없어도 404 가 아니다", async () => {
@@ -381,7 +379,7 @@ describe("자동화 관리 API", () => {
       try {
         const res = await call({ method: "POST", url: `/automations/${automation.id}/run` });
         expect(res.statusCode, res.body).toBe(202);
-        expect(postsOf(automation.id).map((m) => m.id)).toEqual([
+        expect((await postsOf(automation.id)).map((m) => m.id)).toEqual([
           (res.json() as { messageId: string }).messageId,
         ]);
         expect(await getAutomation(app.db, app.workspaceId, automation.id)).toBeUndefined();
@@ -393,11 +391,11 @@ describe("자동화 관리 API", () => {
     it("보관한 채널이면 409 CHANNEL_ARCHIVED — 게시하지 않는다", async () => {
       const channel = await newChannel();
       const { automation } = await schedule(channel.id);
-      app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id)).run();
+      await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id));
       const res = await call({ method: "POST", url: `/automations/${automation.id}/run` });
       expect(res.statusCode).toBe(409);
       expect(res.json()).toMatchObject({ code: "CHANNEL_ARCHIVED" });
-      expect(postsOf(automation.id)).toEqual([]);
+      expect(await postsOf(automation.id)).toEqual([]);
     });
   });
 
@@ -407,11 +405,10 @@ describe("자동화 관리 API", () => {
       const { automation: broken } = await schedule((await newChannel()).id);
       const { automation: fine } = await schedule((await newChannel()).id);
       // DB 를 직접 고친 예약 — weekday 가 빠진 weekly 는 맞는 날이 없어 다음 시각을 셀 수 없다
-      app.db
+      await app.db
         .update(automations)
         .set({ scheduleJson: { repeat: "weekly", time: "09:00" } as unknown as AutomationSchedule })
-        .where(eq(automations.id, broken.id))
-        .run();
+        .where(eq(automations.id, broken.id));
       const fineBefore = (await getAutomation(app.db, app.workspaceId, fine.id))?.nextRunAt;
       const zone = before.timeZone === "America/New_York" ? "Europe/Berlin" : "America/New_York";
       try {
@@ -489,7 +486,7 @@ describe("자동화 관리 API", () => {
     it("판정 순서 — 보관된 DM(DB 로 직접 — DM 은 보관할 길이 없다)도 남이면 404(409 가 아니다), 내 것이면 VALIDATION(409 보다 먼저)", async () => {
       const archivedDm = async (ownerId: string) => {
         const id = await dmOf(ownerId);
-        await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id)).run();
+        await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id));
         return id;
       };
       const payload = (channelId: string) => ({
@@ -529,15 +526,15 @@ describe("자동화 관리 API", () => {
       const sched = (await schedule((await newChannel()).id)).automation;
       const hooked = await webhook((await newChannel()).id);
       for (const id of [sched.id, hooked.automation.id])
-        app.db.update(automations).set({ channelId: dm }).where(eq(automations.id, id)).run();
+        await app.db.update(automations).set({ channelId: dm }).where(eq(automations.id, id));
       const run = await call({ method: "POST", url: `/automations/${sched.id}/run` });
       expect(run.statusCode, run.body).toBe(400);
       expect(run.json()).toMatchObject({ code: "VALIDATION" });
       const res = await hook(tokenOf(hooked.webhookUrl));
       expect(res.statusCode, res.body).toBe(400);
-      expect(postsOf(sched.id)).toEqual([]);
-      expect(postsOf(hooked.automation.id)).toEqual([]);
-      expect(app.db.select().from(conversations).where(eq(conversations.channelId, dm)).all()).toEqual([]);
+      expect(await postsOf(sched.id)).toEqual([]);
+      expect(await postsOf(hooked.automation.id)).toEqual([]);
+      expect(await app.db.select().from(conversations).where(eq(conversations.channelId, dm))).toEqual([]);
       expect((await getAutomation(app.db, app.workspaceId, hooked.automation.id))?.lastStatus).toBe("error");
     });
 
@@ -567,11 +564,11 @@ describe("자동화 관리 API", () => {
       expect(own.json()).toMatchObject({ code: "VALIDATION" });
 
       const sched = (await schedule((await newChannel()).id)).automation;
-      app.db.update(automations).set({ channelId: ownDirect }).where(eq(automations.id, sched.id)).run();
+      await app.db.update(automations).set({ channelId: ownDirect }).where(eq(automations.id, sched.id));
       const run = await call({ method: "POST", url: `/automations/${sched.id}/run` });
       expect(run.statusCode, run.body).toBe(400);
       expect(run.json()).toMatchObject({ code: "VALIDATION" });
-      expect(postsOf(sched.id)).toEqual([]);
+      expect(await postsOf(sched.id)).toEqual([]);
     });
   });
 
@@ -582,7 +579,7 @@ describe("자동화 관리 API", () => {
       const res = await call({ method: "DELETE", url: `/automations/${automation.id}` });
       expect(res.statusCode).toBe(204);
       expect(await listed(automation.id)).toBeUndefined();
-      expect(postsOf(automation.id)).toHaveLength(1);
+      expect(await postsOf(automation.id)).toHaveLength(1);
       expect((await call({ method: "DELETE", url: `/automations/${automation.id}` })).statusCode).toBe(404);
     });
   });
@@ -598,8 +595,8 @@ describe("자동화 관리 API", () => {
       for (const agent of [live, off, gone]) {
         await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
       }
-      app.db.update(agents).set({ enabled: false }).where(eq(agents.id, off.id)).run();
-      app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, gone.id)).run();
+      await app.db.update(agents).set({ enabled: false }).where(eq(agents.id, off.id));
+      await app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, gone.id));
       await userWithRole(app, `person${k}`, "member");
       const bodyMd = [
         `@${live.handle} @${outside.handle.toUpperCase()} 점검`,
@@ -659,16 +656,15 @@ describe("자동화 관리 API", () => {
       const { automation } = await schedule(channel.id, { bodyMd: `@${agent.handle} 점검` });
       expect(automation.warnings).toEqual([]);
 
-      app.db
+      await app.db
         .update(agents)
         .set({ handle: `moved${n}` })
-        .where(eq(agents.id, agent.id))
-        .run();
+        .where(eq(agents.id, agent.id));
       expect((await listed(automation.id))?.warnings).toEqual([
         { kind: "unknown_handle", handle: agent.handle },
       ]);
 
-      app.db.update(agents).set({ handle: agent.handle }).where(eq(agents.id, agent.id)).run();
+      await app.db.update(agents).set({ handle: agent.handle }).where(eq(agents.id, agent.id));
       const removed = await call({ method: "DELETE", url: `/channels/${channel.id}/members/${agent.id}` });
       expect(removed.statusCode, removed.body).toBe(200);
       expect((await listed(automation.id))?.warnings).toEqual([
@@ -680,7 +676,7 @@ describe("자동화 관리 API", () => {
     it("[Review Focus 5] 채널을 보관하면 「channel_archived」 경고", async () => {
       const channel = await newChannel();
       const { automation } = await webhook(channel.id);
-      app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id)).run();
+      await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id));
       expect((await listed(automation.id))?.warnings).toEqual([{ kind: "channel_archived" }]);
     });
   });

@@ -1,7 +1,7 @@
 import type { PresenceEntry } from "@dodok/shared";
-import { and, eq, notInArray } from "drizzle-orm";
+import { and, eq, notInArray, asc } from "drizzle-orm";
 import type { Db, DbOrTx } from "../../db/client";
-import { agents, memberships, runs, users } from "../../db/schema.sqlite";
+import { agents, memberships, runs, users } from "../../db/schema";
 import { modeOf } from "../profile/status";
 import type { Presence } from "../push/presence";
 import { TERMINAL_STATUSES } from "../runs/machine";
@@ -24,7 +24,6 @@ export async function openRunAgentIds(db: DbOrTx, workspaceId: string): Promise<
         .from(runs)
         .innerJoin(agents, eq(agents.id, runs.agentId))
         .where(and(eq(agents.workspaceId, workspaceId), notInArray(runs.status, TERMINAL)))
-        .all()
     ).map((r) => r.agentId),
   );
 }
@@ -91,7 +90,7 @@ export function createPresenceHub(deps: {
       .from(users)
       .leftJoin(memberships, and(eq(memberships.userId, users.id), eq(memberships.workspaceId, workspaceId)))
       .where(userId === undefined ? eq(users.workspaceId, workspaceId) : eq(users.id, userId))
-      .all();
+      .orderBy(asc(users.id));
 
   function userEntry(row: Awaited<ReturnType<typeof userRows>>[number], at: Date): PresenceEntry {
     const sockets = deps.presence.socketsOf(row.id);
@@ -139,7 +138,7 @@ export function createPresenceHub(deps: {
         .select({ id: agents.id, enabled: agents.enabled, archivedAt: agents.archivedAt })
         .from(agents)
         .where(eq(agents.workspaceId, workspaceId))
-        .all()
+        .orderBy(asc(agents.id))
     ).map((a) => ({
       kind: "agent" as const,
       id: a.id,

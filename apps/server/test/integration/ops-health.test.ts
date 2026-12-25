@@ -6,7 +6,7 @@
 import { OPENCLAW_PINNED_VERSION } from "@dodok/openclaw-adapter";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { opsEvents } from "../../src/db/schema.sqlite";
+import { opsEvents } from "../../src/db/schema";
 import { getGatewayRow } from "../../src/modules/gateways/service";
 import { bootLiveApp, type LiveApp, type LiveAppOptions } from "../helpers/live-app";
 import { makePng } from "../helpers/png";
@@ -34,12 +34,11 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
     live = await bootLiveApp(opts);
     return live;
   }
-  const eventsOf = (l: LiveApp, kind: string) =>
+  const eventsOf = async (l: LiveApp, kind: string) =>
     l.app.db
       .select()
       .from(opsEvents)
-      .where(eq(opsEvents.kind, kind as never))
-      .all();
+      .where(eq(opsEvents.kind, kind as never));
   const until = async <T>(read: () => Promise<T | undefined>, what: string, ms = 5_000): Promise<T> => {
     const end = Date.now() + ms;
     for (;;) {
@@ -56,11 +55,14 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
     sockets.push(owner);
 
     // 임계가 300ms 라 병렬 부하에서는 부팅 때 Gateway·플러그인 첫 접속이 늦어 끊김 줄이 열렸다 닫힐 수 있다.
-    // bootLiveApp 은 두 쪽이 모두 connected 가 된 뒤 돌아오고 닫힘은 같은 status 이벤트에서 동기로 끝난다 —
+    // bootLiveApp 은 두 쪽이 모두 connected 가 된 뒤 돌아오고 닫힘은 같은 status 이벤트의 구역에서 곧 끝난다 —
     // 부팅 때 줄은 여기서 닫혀 있어야 하고, 워크스페이스 전체 수(unacked)가 아니라 이 끊김이 연 줄 하나만 본다
-    const bootRows = eventsOf(l, "plugin_down");
-    const bootGatewayRows = eventsOf(l, "gateway_down");
-    expect([...bootRows, ...bootGatewayRows].filter((r) => r.resolvedAt === null)).toEqual([]);
+    const { plugin: bootRows, gateway: bootGatewayRows } = await vi.waitFor(async () => {
+      const plugin = await eventsOf(l, "plugin_down");
+      const gateway = await eventsOf(l, "gateway_down");
+      expect([...plugin, ...gateway].filter((r) => r.resolvedAt === null)).toEqual([]);
+      return { plugin, gateway };
+    }, 5_000);
     const opened = waitFor(
       owner,
       "ops.event",
@@ -75,7 +77,7 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
       count: 1,
     });
     expect(payload.unacked.warn).toBeGreaterThanOrEqual(1);
-    const rows = eventsOf(l, "plugin_down");
+    const rows = await eventsOf(l, "plugin_down");
     expect(rows).toHaveLength(bootRows.length + 1);
     expect(rows.find((r) => r.id === payload.event.id)).toMatchObject({
       ackedAt: null,
@@ -93,9 +95,9 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
     expect(resolved.event.id).toBe(payload.event.id);
     // 줄은 끊긴 지 임계(300ms)에 열린다 — downMs 는 끊긴 때부터라 임계보다 짧을 수 없다
     expect(resolved.event.detail.downMs).toBeGreaterThanOrEqual(300);
-    expect(eventsOf(l, "plugin_down")).toHaveLength(bootRows.length + 1);
+    expect(await eventsOf(l, "plugin_down")).toHaveLength(bootRows.length + 1);
     // 플러그인 끊김은 Gateway 줄을 열지 않는다 — 부팅 때 열렸다 닫힌 줄 말고는 없다
-    expect(eventsOf(l, "gateway_down")).toEqual(bootGatewayRows);
+    expect(await eventsOf(l, "gateway_down")).toEqual(bootGatewayRows);
   });
 
   it("임계보다 짧게 끊겼다 붙기를 되풀이하면 사건이 없다", async () => {
@@ -105,7 +107,7 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
       await l.plugin.reconnect();
     }
     await new Promise((r) => setTimeout(r, 2_300));
-    expect(eventsOf(l, "plugin_down")).toEqual([]);
+    expect(await eventsOf(l, "plugin_down")).toEqual([]);
   });
 
   it("런이 error 로 끝나면 run_failed 1줄(agent:<id>, detail.code)", async () => {
@@ -113,15 +115,16 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
     const setup = await setupRelayChannel(l, RELAY_POLICY);
     const log = await openChannelWire(l, setup.channel.id, sockets);
     l.plugin.disconnect();
-    await log.until(() => log.adapterStatus.find((s) => s.bridge === "down"), "bridge down");
+    await log.until(async () => log.adapterStatus.find((s) => s.bridge === "down"), "bridge down");
     await sendMessage(log.socket, setup.channel.id, "@dev 해줘");
     const queued = await log.until(
-      () => log.states.find((s) => s.agentId === setup.dev.id && s.status === "queued"),
+      async () => log.states.find((s) => s.agentId === setup.dev.id && s.status === "queued"),
       "dev 런",
     );
     expect(await log.terminal(queued.id)).toMatchObject({ status: "error" });
     const [row] = await until(
-      async () => (eventsOf(l, "run_failed").length > 0 ? eventsOf(l, "run_failed") : undefined),
+      async () =>
+        (await eventsOf(l, "run_failed")).length > 0 ? await eventsOf(l, "run_failed") : undefined,
       "run_failed",
     );
     expect(row).toMatchObject({
@@ -138,14 +141,14 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
     const pinned = await boot();
     await until(async () => lastVersion(pinned), "기억");
     expect(await lastVersion(pinned)).toBe(OPENCLAW_PINNED_VERSION);
-    expect(eventsOf(pinned, "gateway_version_untested")).toEqual([]);
+    expect(await eventsOf(pinned, "gateway_version_untested")).toEqual([]);
     await pinned.close();
 
     const drifted = await boot({ serverVersion: "2026.9.5" });
     const [row] = await until(
       async () =>
-        eventsOf(drifted, "gateway_version_untested").length > 0
-          ? eventsOf(drifted, "gateway_version_untested")
+        (await eventsOf(drifted, "gateway_version_untested")).length > 0
+          ? await eventsOf(drifted, "gateway_version_untested")
           : undefined,
       "untested",
     );
@@ -179,7 +182,7 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
     }));
     const l = await boot({ deps: { statfs, limits: { uploadPerMin: 1 } } });
     expect(l.app.disk()).toMatchObject({ level: "error", freeBytes: 100 * MIB });
-    expect(eventsOf(l, "disk_low")).toEqual([
+    expect(await eventsOf(l, "disk_low")).toEqual([
       expect.objectContaining({ key: "data", severity: "error", detail: { freeBytes: 100 * MIB } }),
     ]);
     const setup = await setupRelayChannel(l, RELAY_POLICY);

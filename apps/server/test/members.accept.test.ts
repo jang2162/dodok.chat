@@ -1,11 +1,14 @@
+import { rawSql } from "./helpers/db";
+import type { Db } from "../src/db/client";
+import { one } from "../src/db/client";
 import { IssuedInvite, User } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import pino from "pino";
 import { v7 as uuidv7 } from "uuid";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { account as authAccount, session as authSession, user as authUser } from "../src/db/auth-schema";
-import { agents, invites, memberships, opsEvents, users } from "../src/db/schema.sqlite";
+import { account as authAccount, session as authSession, user as authUser } from "../src/db/schema";
+import { agents, invites, memberships, opsEvents, users } from "../src/db/schema";
 import { findValidInvite } from "../src/modules/members/invites";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { connectWire } from "./helpers/wire";
@@ -40,16 +43,28 @@ const joinBody = (token: string, over: Record<string, unknown> = {}) => ({
 const me = (a: App, token: string) =>
   a.fastify.inject({ method: "GET", url: "/api/v1/auth/me", headers: bearer(token) });
 
-function counts(a: App) {
+async function counts(a: App) {
   return {
-    users: a.db.select().from(users).all().length,
-    memberships: a.db.select().from(memberships).all().length,
-    authUsers: a.db.select().from(authUser).all().length,
+    users: (await a.db.select().from(users)).length,
+    memberships: (await a.db.select().from(memberships)).length,
+    authUsers: (await a.db.login.select().from(authUser)).length,
   };
 }
 
 /** 로그인 버킷(5회/분)을 넉넉히 — 이 파일은 로그인을 여러 번 한다. 수락·재설정은 초대 경로 버킷(invitePublicPerMin)이라 따로다 */
 const roomy = { limits: { localLoginPerMin: 100 } };
+
+/** 그 테이블에 쓰면 DB 가 거절하게 한다 */
+async function failOn(db: Db, event: "INSERT" | "UPDATE", table: string, when = "true"): Promise<void> {
+  await rawSql(
+    db,
+    `CREATE OR REPLACE FUNCTION boom() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$`,
+  );
+  await rawSql(
+    db,
+    `CREATE TRIGGER boom BEFORE ${event} ON ${table} FOR EACH ROW WHEN (${when}) EXECUTE FUNCTION boom()`,
+  );
+}
 
 describe("POST /api/v1/invites/lookup·accept", () => {
   it("정상 가입 → 쿠키·sessionToken, /auth/me 의 role 이 초대의 역할, 초대는 소비·used_by", async () => {
@@ -79,7 +94,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     expect(meRes.statusCode).toBe(200);
     expect(meRes.json()).toMatchObject({ role: "admin", user: { id: user.id } });
 
-    const row = app.db.select().from(invites).where(eq(invites.id, issued.invite.id)).get();
+    const row = await one(app.db.select().from(invites).where(eq(invites.id, issued.invite.id)));
     expect(row?.usedAt).toBeInstanceOf(Date);
     expect(row?.usedBy).toBe(user.id);
     // 재사용 404 — 조회도 수락도
@@ -97,11 +112,10 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const expired = await issue(app, owner.headers);
-    app.db
+    await app.db
       .update(invites)
       .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(invites.id, expired.invite.id))
-      .run();
+      .where(eq(invites.id, expired.invite.id));
     const revoked = await issue(app, owner.headers);
     await app.fastify.inject({
       method: "DELETE",
@@ -123,20 +137,20 @@ describe("POST /api/v1/invites/lookup·accept", () => {
       bodies.push(res.json());
     }
     expect(new Set(bodies.map((b) => JSON.stringify(b))).size).toBe(1);
-    expect(counts(app).users).toBe(2);
+    expect((await counts(app)).users).toBe(2);
   });
 
   it("Review Focus 1 — 같은 링크를 거의 동시에 두 번 제출하면 한 명만, 다른 쪽 404", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const issued = await issue(app, owner.headers);
-    const before = counts(app);
+    const before = await counts(app);
     const [a, b] = await Promise.all([
       accept(app, joinBody(issued.token)),
       accept(app, joinBody(issued.token, { handle: "wasp", email: "wasp@example.com" })),
     ]);
     expect([a.statusCode, b.statusCode].sort()).toEqual([200, 404]);
-    expect(counts(app)).toEqual({
+    expect(await counts(app)).toEqual({
       users: before.users + 1,
       memberships: before.memberships + 1,
       authUsers: before.authUsers + 1,
@@ -146,24 +160,21 @@ describe("POST /api/v1/invites/lookup·accept", () => {
   it("Review Focus 2 — 에이전트 핸들 dev 로 가입하면 409 field:handle, 초대 미소비, 고쳐서 성공", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    app.db
-      .insert(agents)
-      .values({
-        id: uuidv7(),
-        workspaceId: app.workspaceId,
-        provider: "openclaw",
-        providerAgentId: "dev",
-        handle: "dev",
-        name: "Dev",
-        createdAt: new Date(),
-      })
-      .run();
+    await app.db.insert(agents).values({
+      id: uuidv7(),
+      workspaceId: app.workspaceId,
+      provider: "openclaw",
+      providerAgentId: "dev",
+      handle: "dev",
+      name: "Dev",
+      createdAt: new Date(),
+    });
     const issued = await issue(app, owner.headers);
-    const before = counts(app);
+    const before = await counts(app);
     const clash = await accept(app, joinBody(issued.token, { handle: "dev" }));
     expect(clash.statusCode).toBe(409);
     expect(clash.json()).toMatchObject({ code: "CONFLICT", details: { field: "handle" } });
-    expect(counts(app)).toEqual(before);
+    expect(await counts(app)).toEqual(before);
     expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
     // 사람 핸들(owner)과 겹쳐도 409
     const human = await accept(app, joinBody(issued.token, { handle: "owner" }));
@@ -176,18 +187,15 @@ describe("POST /api/v1/invites/lookup·accept", () => {
   it("한글 핸들로 가입한다 — NFD(조합형)로 와도 NFC 로 저장하고, 같은 NFC 핸들의 에이전트와는 409 로 겹친다", async () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
-    app.db
-      .insert(agents)
-      .values({
-        id: uuidv7(),
-        workspaceId: app.workspaceId,
-        provider: "openclaw",
-        providerAgentId: "devbot",
-        handle: "개발봇",
-        name: "개발봇",
-        createdAt: new Date(),
-      })
-      .run();
+    await app.db.insert(agents).values({
+      id: uuidv7(),
+      workspaceId: app.workspaceId,
+      provider: "openclaw",
+      providerAgentId: "devbot",
+      handle: "개발봇",
+      name: "개발봇",
+      createdAt: new Date(),
+    });
     const issued = await issue(app, owner.headers);
     const clash = await accept(app, joinBody(issued.token, { handle: "개발봇".normalize("NFD") }));
     expect(clash.statusCode).toBe(409);
@@ -197,11 +205,9 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     expect(nfd).not.toBe("지은");
     const ok = await accept(app, joinBody(issued.token, { handle: nfd }));
     expect(ok.statusCode, ok.body).toBe(200);
-    const stored = app.db
-      .select({ handle: users.handle })
-      .from(users)
-      .where(eq(users.email, "bee@example.com"))
-      .get();
+    const stored = await one(
+      app.db.select({ handle: users.handle }).from(users).where(eq(users.email, "bee@example.com")),
+    );
     expect(stored?.handle).toBe("지은");
   });
 
@@ -255,19 +261,17 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const issued = await issue(app, owner.headers);
-    const before = counts(app);
-    app.db.$client.exec(
-      "CREATE TRIGGER fail_membership BEFORE INSERT ON memberships BEGIN SELECT RAISE(ABORT, 'boom'); END;",
-    );
+    const before = await counts(app);
+    await failOn(app.db, "INSERT", "memberships");
     const res = await accept(app, joinBody(issued.token));
     expect(res.statusCode).toBe(500);
-    expect(counts(app)).toEqual(before);
+    expect(await counts(app)).toEqual(before);
     expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
-    expect(app.db.select().from(opsEvents).where(eq(opsEvents.kind, "invite_accept_failed")).all()).toEqual(
+    expect(await app.db.select().from(opsEvents).where(eq(opsEvents.kind, "invite_accept_failed"))).toEqual(
       [],
     );
 
-    app.db.$client.exec("DROP TRIGGER fail_membership;");
+    await rawSql(app.db, "DROP TRIGGER boom ON memberships");
     expect((await accept(app, joinBody(issued.token))).statusCode).toBe(200);
   });
 
@@ -277,13 +281,11 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     app = await bootTestApp({}, { ...roomy, logger });
     const owner = await login(app);
     const issued = await issue(app, owner.headers);
-    const before = counts(app);
-    app.db.$client.exec(
-      "CREATE TRIGGER fail_users BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'boom'); END;",
-    );
+    const before = await counts(app);
+    await failOn(app.db, "INSERT", "users");
     const res = await accept(app, joinBody(issued.token, { handle: "secret-handle" }));
     expect(res.statusCode).toBe(500);
-    expect(counts(app)).toEqual(before);
+    expect(await counts(app)).toEqual(before);
     expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
     const logText = lines.join("\n");
     expect(logText).toContain("invite accept failed");
@@ -299,15 +301,11 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     const owner = await login(app);
     const issued = await issue(app, owner.headers);
     // users INSERT 의 파라미터에 이메일·핸들이 실린다 — drizzle 쿼리 오류 문구가 로그로 새지 않는지 본다
-    app.db.$client.exec(
-      "CREATE TRIGGER fail_users BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'boom'); END;",
-    );
-    app.db.$client.exec(
-      "CREATE TRIGGER fail_unclaim BEFORE UPDATE ON invites WHEN NEW.used_at IS NULL BEGIN SELECT RAISE(ABORT, 'boom'); END;",
-    );
+    await failOn(app.db, "INSERT", "users");
+    await failOn(app.db, "UPDATE", "invites", "NEW.used_at IS NULL");
     const res = await accept(app, joinBody(issued.token));
     expect(res.statusCode).toBe(500);
-    const events = app.db.select().from(opsEvents).where(eq(opsEvents.kind, "invite_accept_failed")).all();
+    const events = await app.db.select().from(opsEvents).where(eq(opsEvents.kind, "invite_accept_failed"));
     expect(events).toHaveLength(1);
     const text = JSON.stringify(events);
     expect(text).not.toContain(issued.token);
@@ -324,25 +322,22 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     app = await bootTestApp({}, roomy);
     const owner = await login(app);
     const issued = await issue(app, owner.headers);
-    const before = counts(app);
+    const before = await counts(app);
     const ctx = await app.auth.$context;
     const createUser = ctx.internalAdapter.createUser.bind(ctx.internalAdapter);
     // assertHandleFree·claimInvite 는 이미 동기로 지났다 — Better Auth 사용자를 만드는 await 중간에
     // 다른 요청이 같은 핸들로 먼저 커밋했다고 흉내 낸다. Promise.all 로 두 accept 를 동시에 내면 앞선 요청의 행이
     // 동기 검사보다 먼저 들어가 이 catch 경로에 닿지 않는다(리뷰 p4m-t3-review.md m1-2) — 그래서 직접 끼워 넣는다
     ctx.internalAdapter.createUser = (async (...args: Parameters<typeof createUser>) => {
-      app!.db
-        .insert(users)
-        .values({
-          id: uuidv7(),
-          workspaceId: app!.workspaceId,
-          handle: "bee",
-          displayName: "Rival",
-          email: "rival@example.com",
-          authProvider: "local",
-          createdAt: new Date(),
-        })
-        .run();
+      await app!.db.insert(users).values({
+        id: uuidv7(),
+        workspaceId: app!.workspaceId,
+        handle: "bee",
+        displayName: "Rival",
+        email: "rival@example.com",
+        authProvider: "local",
+        createdAt: new Date(),
+      });
       return createUser(...args);
     }) as typeof createUser;
 
@@ -351,7 +346,7 @@ describe("POST /api/v1/invites/lookup·accept", () => {
     expect(res.json()).toMatchObject({ code: "CONFLICT", details: { field: "handle" } });
     expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
     // Better Auth 사용자는 만들어졌다가 되돌리기로 지워진다 — rival 의 users 행 하나만 늘어난다
-    expect(counts(app)).toEqual({
+    expect(await counts(app)).toEqual({
       users: before.users + 1,
       memberships: before.memberships,
       authUsers: before.authUsers,
@@ -377,10 +372,10 @@ describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음
     const session = await ctx.internalAdapter.createSession(id);
     return { id, sessionToken: session.token };
   }
-  const authRows = (a: App, userId: string) => ({
-    user: a.db.select().from(authUser).where(eq(authUser.id, userId)).all().length,
-    accounts: a.db.select().from(authAccount).where(eq(authAccount.userId, userId)).all().length,
-    sessions: a.db.select().from(authSession).where(eq(authSession.userId, userId)).all().length,
+  const authRows = async (a: App, userId: string) => ({
+    user: (await a.db.login.select().from(authUser).where(eq(authUser.id, userId))).length,
+    accounts: (await a.db.login.select().from(authAccount).where(eq(authAccount.userId, userId))).length,
+    sessions: (await a.db.login.select().from(authSession).where(eq(authSession.userId, userId))).length,
   });
 
   it("같은 이메일의 고아가 있으면 그 사용자·계정·세션을 지우고 가입한다 — 새 비밀번호로 로그인되고 고아의 것은 안 된다", async () => {
@@ -388,14 +383,14 @@ describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음
     const owner = await login(app);
     const ghost = await orphan(app, "bee@example.com");
     const issued = await issue(app, owner.headers);
-    const before = counts(app);
+    const before = await counts(app);
 
     const res = await accept(app, joinBody(issued.token, { email: "Bee@Example.com" }));
     expect(res.statusCode).toBe(200);
     const { user } = res.json() as { user: User };
     expect(user.id).not.toBe(ghost.id);
-    expect(authRows(app, ghost.id)).toEqual({ user: 0, accounts: 0, sessions: 0 });
-    expect(counts(app)).toEqual({
+    expect(await authRows(app, ghost.id)).toEqual({ user: 0, accounts: 0, sessions: 0 });
+    expect(await counts(app)).toEqual({
       users: before.users + 1,
       memberships: before.memberships + 1,
       authUsers: before.authUsers,
@@ -423,12 +418,12 @@ describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음
       password: await ctx.password.hash(PASSWORD),
     });
     const issued = await issue(app, owner.headers);
-    const before = authRows(app, member.id);
+    const before = await authRows(app, member.id);
 
     const res = await accept(app, joinBody(issued.token, { email: "mem@dodok.local" }));
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CONFLICT", details: { field: "email" } });
-    expect(authRows(app, member.id)).toEqual(before);
+    expect(await authRows(app, member.id)).toEqual(before);
     expect(before).toEqual({ user: 1, accounts: 1, sessions: 1 });
     expect((await me(app, member.token)).statusCode).toBe(200);
     expect((await findValidInvite(app.db, issued.token, new Date()))?.id).toBe(issued.invite.id);
@@ -439,15 +434,16 @@ describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음
     const owner = await login(app);
     const issued = await issue(app, owner.headers);
     // owner 부트스트랩 중간(Better Auth 사용자만 있고 users 행 전)을 흉내 낸다 — 다음 부팅이 그 사용자로 users 행을 채운다
-    app.db.delete(memberships).where(eq(memberships.userId, app.ownerUserId)).run();
-    app.db.$client.pragma("foreign_keys = OFF");
-    app.db.delete(users).where(eq(users.id, app.ownerUserId)).run();
-    app.db.$client.pragma("foreign_keys = ON");
+    await app.db.delete(memberships).where(eq(memberships.userId, app.ownerUserId));
+    // 외래 키를 보지 않고 지운다
+    await rawSql(app.db, "SET session_replication_role = replica");
+    await rawSql(app.db, "DELETE FROM users WHERE id = $1", [app.ownerUserId]);
+    await rawSql(app.db, "RESET session_replication_role");
 
     const res = await accept(app, joinBody(issued.token, { email: "owner@dodok.local" }));
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CONFLICT", details: { field: "email" } });
-    expect(authRows(app, app.ownerUserId).user).toBe(1);
+    expect((await authRows(app, app.ownerUserId)).user).toBe(1);
   });
 
   it("같은 이메일의 수락이 진행 중이면(Better Auth 생성 뒤·우리 행 앞) 그 사용자를 고아로 보지 않는다 — 뒤 요청 409, 앞 요청 성공", async () => {
@@ -479,7 +475,7 @@ describe("초대 수락 — 고아 Better Auth 사용자(우리 users 행 없음
     const res = await pending;
     expect(res.statusCode).toBe(200);
     const { user, sessionToken } = res.json() as { user: User; sessionToken: string };
-    expect(authRows(app, user.id)).toEqual({ user: 1, accounts: 1, sessions: 1 });
+    expect(await authRows(app, user.id)).toEqual({ user: 1, accounts: 1, sessions: 1 });
     expect((await me(app, sessionToken)).statusCode).toBe(200);
   });
 });
@@ -598,10 +594,9 @@ describe("POST /api/v1/invites/reset", () => {
       headers: owner.headers,
     });
     const { token } = link.json() as { token: string };
-    app.db
+    await app.db
       .delete(memberships)
-      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, member.id)))
-      .run();
+      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, member.id)));
     const res = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/invites/reset",
@@ -626,10 +621,9 @@ describe("POST /api/v1/invites/reset", () => {
     const ctx = await app.auth.$context;
     const hash = ctx.password.hash;
     ctx.password.hash = async (password: string) => {
-      app!.db
+      await app!.db
         .delete(memberships)
-        .where(and(eq(memberships.workspaceId, app!.workspaceId), eq(memberships.userId, userId)))
-        .run();
+        .where(and(eq(memberships.workspaceId, app!.workspaceId), eq(memberships.userId, userId)));
       return hash(password);
     };
     try {
@@ -657,10 +651,9 @@ describe("POST /api/v1/invites/reset", () => {
       headers: owner.headers,
     });
     const { token } = link.json() as { token: string };
-    app.db
+    await app.db
       .delete(memberships)
-      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, member.id)))
-      .run();
+      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, member.id)));
     const lookup = await app.fastify.inject({
       method: "POST",
       url: "/api/v1/invites/lookup",

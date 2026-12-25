@@ -1,7 +1,7 @@
 import { type Message, roleAtLeast } from "@dodok/shared";
 import { eq } from "drizzle-orm";
-import type { DbOrTx } from "../db/client";
-import { channels } from "../db/schema.sqlite";
+import { type DbOrTx, one } from "../db/client";
+import { channels } from "../db/schema";
 import type { canReadChannel } from "./channel-access";
 import { roleOf } from "./roles";
 
@@ -29,11 +29,9 @@ export async function canDeleteMessage(
   if (canEditMessage(msg, userId)) return true;
   if (msg.authorType !== "user" && msg.authorType !== "agent") return false;
   if (channel.kind === "channel") {
-    const row = await db
-      .select({ workspaceId: channels.workspaceId })
-      .from(channels)
-      .where(eq(channels.id, channel.id))
-      .get();
+    const row = await one(
+      db.select({ workspaceId: channels.workspaceId }).from(channels).where(eq(channels.id, channel.id)),
+    );
     return row !== undefined && roleAtLeast(await roleOf(db, row.workspaceId, userId), "admin");
   }
   if (channel.kind === "dm") return channel.dmOwnerId === userId;

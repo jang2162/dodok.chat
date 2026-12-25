@@ -40,8 +40,8 @@ import {
   authorizeRunnerManage,
 } from "../../auth/policies";
 import { roleOf } from "../../auth/roles";
-import type { Db } from "../../db/client";
-import { agents, runnerTokens } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { agents, runnerTokens } from "../../db/schema";
 import { apiError, HttpError } from "../../http/errors";
 import { josa } from "../../util/josa";
 import {
@@ -935,11 +935,12 @@ async function projectOfRunner(
 
 /** 그 러너의 러너 에이전트·봇 — 다른 러너의 것·OpenClaw 에이전트는 NOT_FOUND, 부른 봇 자신은 FORBIDDEN(T14) */
 async function otherAgentOfRunner(ctx: HandlerContext, agentId: string, p: Principal): Promise<void> {
-  const row = await ctx.db
-    .select({ runnerTokenId: agents.runnerTokenId })
-    .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, ctx.workspaceId)))
-    .get();
+  const row = await one(
+    ctx.db
+      .select({ runnerTokenId: agents.runnerTokenId })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.workspaceId, ctx.workspaceId))),
+  );
   if (!row || row.runnerTokenId === null || row.runnerTokenId !== p.runnerTokenId)
     throw apiError("NOT_FOUND", "agent not found");
   if (agentId === p.agentId)
@@ -956,11 +957,12 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     authorize: async (role, _raw, owns) => manageRunner(role, owns),
     run: async (ctx, _input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
-      const token = await ctx.db
-        .select({ id: runnerTokens.id, label: runnerTokens.label, revokedAt: runnerTokens.revokedAt })
-        .from(runnerTokens)
-        .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, ctx.workspaceId)))
-        .get();
+      const token = await one(
+        ctx.db
+          .select({ id: runnerTokens.id, label: runnerTokens.label, revokedAt: runnerTokens.revokedAt })
+          .from(runnerTokens)
+          .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, ctx.workspaceId))),
+      );
       if (!token) throw apiError("NOT_FOUND", "runner not found");
       const counts = await activeProjectCounts(ctx.db, ctx.workspaceId);
       return { runner: await runnerSummaryOf(ops, token, counts.get(tokenId) ?? 0, ops.latest.peek().value) };
@@ -1182,10 +1184,11 @@ export async function hasRunnerControl(
   p: Principal,
 ): Promise<boolean> {
   if (p.agentId === undefined || p.runnerTokenId === undefined) return false;
-  const row = await ctx.db
-    .select({ bot: agents.runnerBot, runnerTokenId: agents.runnerTokenId })
-    .from(agents)
-    .where(and(eq(agents.id, p.agentId), eq(agents.workspaceId, ctx.workspaceId)))
-    .get();
+  const row = await one(
+    ctx.db
+      .select({ bot: agents.runnerBot, runnerTokenId: agents.runnerTokenId })
+      .from(agents)
+      .where(and(eq(agents.id, p.agentId), eq(agents.workspaceId, ctx.workspaceId))),
+  );
   return row?.runnerTokenId === p.runnerTokenId && row.bot?.builtinTools?.includes("runnerControl") === true;
 }

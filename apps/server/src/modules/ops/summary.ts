@@ -2,7 +2,7 @@
 import { OPS_DM_ROW_ID, type OpsRunsRow, type OpsRunsSummary, type RunnerProgram } from "@dodok/shared";
 import { and, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
-import { agents, channels, runs } from "../../db/schema.sqlite";
+import { agents, channels, runs } from "../../db/schema";
 import type { OpsService } from "./service";
 
 /**
@@ -43,7 +43,6 @@ export async function programsWithAgents(
           isNotNull(agents.program),
         ),
       )
-      .all()
   )
     .flatMap((r) => (r.program === null ? [] : [r.program]))
     .sort();
@@ -71,17 +70,17 @@ export async function runsSummary(
   const since = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
 
   // 런의 에이전트가 믿는 프로그램인가 — 채널 행도 에이전트를 조인해 그 런만 더한다. program 이 null(OpenClaw)이면 IN 이 거짓이다
-  const trusted = trustedPrograms.length > 0 ? inArray(agents.program, trustedPrograms) : sql`0`;
+  const trusted = trustedPrograms.length > 0 ? inArray(agents.program, trustedPrograms) : sql`false`;
   const tally = {
-    runs: sql<number>`count(*)`,
-    failed: sql<number>`coalesce(sum(${runs.status} = 'error'), 0)`,
-    aborted: sql<number>`coalesce(sum(${runs.status} = 'aborted'), 0)`,
-    trustedRuns: sql<number>`coalesce(sum(${trusted}), 0)`,
+    runs: sql<number>`count(*)::int`,
+    failed: sql<number>`(count(*) filter (where ${runs.status} = 'error'))::int`,
+    aborted: sql<number>`(count(*) filter (where ${runs.status} = 'aborted'))::int`,
+    trustedRuns: sql<number>`(count(*) filter (where ${trusted}))::int`,
     // usage 가 없는 런·빠진 필드는 0 으로 더한다
-    tokens: sql<number>`coalesce(sum(case when ${trusted} then coalesce(json_extract(${runs.usage}, '$.inputTokens'), 0) + coalesce(json_extract(${runs.usage}, '$.outputTokens'), 0) else 0 end), 0)`,
-    costUsd: sql<number>`coalesce(total(case when ${trusted} then json_extract(${runs.usage}, '$.costUsd') end), 0)`,
+    tokens: sql<number>`coalesce(sum(coalesce((${runs.usage} ->> 'inputTokens')::numeric, 0) + coalesce((${runs.usage} ->> 'outputTokens')::numeric, 0)) filter (where ${trusted}), 0)::float8`,
+    costUsd: sql<number>`coalesce(sum((${runs.usage} ->> 'costUsd')::float8) filter (where ${trusted}), 0)`,
     // 믿는 런 가운데 구독 로그인의 공시 단가 환산값(러너 스펙 7장 「환산값」) — 청구액이 아니다
-    estimatedRuns: sql<number>`coalesce(sum(${trusted} and json_extract(${runs.usage}, '$.costKind') = 'subscription_estimate'), 0)`,
+    estimatedRuns: sql<number>`(count(*) filter (where ${trusted} and ${runs.usage} ->> 'costKind' = 'subscription_estimate'))::int`,
   };
   type Tally = { id: string; name: string; kind?: string } & { [K in keyof typeof tally]: number };
 
@@ -91,15 +90,13 @@ export async function runsSummary(
     .innerJoin(channels, eq(runs.channelId, channels.id))
     .innerJoin(agents, eq(runs.agentId, agents.id))
     .where(and(eq(channels.workspaceId, workspaceId), gte(runs.createdAt, since)))
-    .groupBy(channels.id)
-    .all();
+    .groupBy(channels.id);
   const agentRows: Tally[] = await db
     .select({ id: agents.id, name: agents.name, ...tally })
     .from(runs)
     .innerJoin(agents, eq(runs.agentId, agents.id))
     .where(and(eq(agents.workspaceId, workspaceId), gte(runs.createdAt, since)))
-    .groupBy(agents.id)
-    .all();
+    .groupBy(agents.id);
 
   const blocked = new Map<string, number>();
   for (const [key, n] of await opts.ops.countsSince("run_limit", since))
@@ -112,8 +109,7 @@ export async function runsSummary(
     for (const ch of await db
       .select({ id: channels.id, name: channels.name, kind: channels.kind })
       .from(channels)
-      .where(and(eq(channels.workspaceId, workspaceId), inArray(channels.id, blockedOnly)))
-      .all())
+      .where(and(eq(channels.workspaceId, workspaceId), inArray(channels.id, blockedOnly))))
       channelRows.push({ ...ch, ...zero });
   }
 

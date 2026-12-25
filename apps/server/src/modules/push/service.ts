@@ -1,20 +1,12 @@
 /** 푸시 구독 저장(스펙 5.1)·발송(5.4)·버스 배선 */
 import { filterAsync } from "../../async";
 import type { PushCapabilities, PushPayload, PushSubscriptionInput } from "@dodok/shared";
-import { and, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, asc } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
-import { session } from "../../db/auth-schema";
-import type { Db, DbOrTx } from "../../db/client";
-import {
-  agents,
-  automations,
-  channels,
-  memberships,
-  pushSubscriptions,
-  runs,
-  users,
-} from "../../db/schema.sqlite";
+import { session } from "../../db/schema";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agents, automations, channels, memberships, pushSubscriptions, runs, users } from "../../db/schema";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import { channelParticipants, getChannel, isChannelArchived } from "../channels/service";
@@ -50,7 +42,7 @@ export async function upsertSubscription(
   const { userId, sessionId } = owner;
   const now = new Date();
   const userAgentValue = userAgent ?? null;
-  await db
+  await db.login
     .insert(pushSubscriptions)
     .values({
       id: uuidv7(),
@@ -64,16 +56,14 @@ export async function upsertSubscription(
     .onConflictDoUpdate({
       target: pushSubscriptions.endpoint,
       set: { userId, sessionId, keys: input.keys, userAgent: userAgentValue, createdAt: now },
-    })
-    .run();
+    });
 }
 
 /** 세션 사용자의 것만 지운다 — 남의 endpoint·없는 endpoint 는 아무 일도 없다(멱등) */
 export async function removeSubscription(db: DbOrTx, userId: string, endpoint: string): Promise<void> {
-  await db
+  await db.login
     .delete(pushSubscriptions)
-    .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)))
-    .run();
+    .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
 }
 
 /**
@@ -85,17 +75,17 @@ export async function listSubscriptions(
   userId: string,
   now: Date = new Date(),
 ): Promise<Array<{ id: string; endpoint: string; keys: { p256dh: string; auth: string } }>> {
-  return db
+  return db.login
     .select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys })
     .from(pushSubscriptions)
     .innerJoin(session, eq(session.id, pushSubscriptions.sessionId))
     .where(and(eq(pushSubscriptions.userId, userId), gt(session.expiresAt, now)))
-    .all();
+    .orderBy(asc(pushSubscriptions.id));
 }
 
 /** 발송이 404·410 을 받았을 때 그 구독 하나를 지운다 */
 export async function deleteSubscriptionById(db: DbOrTx, id: string): Promise<void> {
-  await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, id)).run();
+  await db.login.delete(pushSubscriptions).where(eq(pushSubscriptions.id, id));
 }
 
 /** 푸시 서비스가 보관하는 시간(초). 한 시간 넘게 꺼져 있던 기기에는 지난 알림을 띄우지 않는다 — 통로마다 같은 값을 쓴다 */
@@ -304,18 +294,19 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
   return {
     channelName: async (id) => (await getChannel(db, id, workspaceId))?.name,
     userHandle: async (id) =>
-      (await db.select({ handle: users.handle }).from(users).where(eq(users.id, id)).get())?.handle,
+      (await one(db.select({ handle: users.handle }).from(users).where(eq(users.id, id))))?.handle,
     userName: async (id) =>
-      (await db.select({ name: users.displayName }).from(users).where(eq(users.id, id)).get())?.name,
+      (await one(db.select({ name: users.displayName }).from(users).where(eq(users.id, id))))?.name,
     agentHandle: async (id) =>
-      (await db.select({ handle: agents.handle }).from(agents).where(eq(agents.id, id)).get())?.handle,
+      (await one(db.select({ handle: agents.handle }).from(agents).where(eq(agents.id, id))))?.handle,
     automationName: async (id) =>
       (
-        await db
-          .select({ name: automations.name })
-          .from(automations)
-          .where(and(eq(automations.id, id), eq(automations.workspaceId, workspaceId)))
-          .get()
+        await one(
+          db
+            .select({ name: automations.name })
+            .from(automations)
+            .where(and(eq(automations.id, id), eq(automations.workspaceId, workspaceId))),
+        )
       )?.name,
     humanMembers: async (channelId) =>
       (await channelParticipants(db, channelId)).filter((p) => p.type === "user").map((p) => p.id),
@@ -331,7 +322,6 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
               isNull(memberships.deactivatedAt),
             ),
           )
-          .all()
       ).map((row) => row.userId),
     channelArchived: async (id) => isChannelArchived(db, id),
     dmOwner: async (id) => {
@@ -343,18 +333,20 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
       return channel?.kind === "dm" ? channel.dmAgentId : null;
     },
     runFacts: async (runId) =>
-      db
-        .select({ agentId: runs.agentId, requestedBy: runs.requestedBy })
-        .from(runs)
-        .where(eq(runs.id, runId))
-        .get(),
+      one(
+        db
+          .select({ agentId: runs.agentId, requestedBy: runs.requestedBy })
+          .from(runs)
+          .where(eq(runs.id, runId)),
+      ),
     directParticipants: async (id) => {
       // kind 는 행에서 바로 읽는다 — getChannel 은 모르는 kind 의 행에서 던진다
-      const row = await db
-        .select({ kind: channels.kind })
-        .from(channels)
-        .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId)))
-        .get();
+      const row = await one(
+        db
+          .select({ kind: channels.kind })
+          .from(channels)
+          .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId))),
+      );
       if (row === undefined || row.kind === "channel" || row.kind === "dm") return null;
       if (row.kind !== "direct") return [];
       return (await channelParticipants(db, id)).filter((p) => p.type === "user").map((p) => p.id);

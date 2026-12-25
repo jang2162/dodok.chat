@@ -12,7 +12,7 @@ import pino from "pino";
 import type { Logger } from "../../src/logger";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/app";
-import { opsEvents, pushDevices } from "../../src/db/schema.sqlite";
+import { opsEvents, pushDevices } from "../../src/db/schema";
 import { addMember, createChannel } from "../../src/modules/channels/service";
 import { createUserMessage } from "../../src/modules/messages/service";
 import { type FakeApns, startFakeApns } from "../fakes/fake-apns";
@@ -31,7 +31,7 @@ type Booted = {
   mia: { id: string };
   channelId: string;
   mention(n?: number): Promise<void>;
-  deviceRows(): Array<typeof pushDevices.$inferSelect>;
+  deviceRows(): Promise<Array<typeof pushDevices.$inferSelect>>;
 };
 
 async function bootNative(env: Record<string, string>, logger?: Logger): Promise<Booted> {
@@ -59,7 +59,7 @@ async function bootNative(env: Record<string, string>, logger?: Logger): Promise
           clientMsgId: `native-${++n}`,
         });
     },
-    deviceRows: () => app.db.select().from(pushDevices).all(),
+    deviceRows: async () => app.db.login.select().from(pushDevices),
   };
 }
 
@@ -113,8 +113,8 @@ describe("네이티브 푸시 통합 — APNs", () => {
       interval: 10,
     });
   const idle = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
-  const events = () =>
-    b.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "push_credentials_invalid")).all();
+  const events = async () =>
+    b.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "push_credentials_invalid"));
 
   it("능력에 ios 가 켜지고, 멘션을 받으면 가짜 APNs 가 요청 하나를 받는다", async () => {
     const caps = await b.app.fastify.inject({
@@ -166,7 +166,7 @@ describe("네이티브 푸시 통합 — APNs", () => {
     fake.reply(() => ({ status: 410, reason: "Unregistered" }));
     await b.mention();
     await untilRequests(1);
-    await vi.waitFor(() => expect(b.deviceRows()).toEqual([]), { timeout: 5_000, interval: 10 });
+    await vi.waitFor(async () => expect(await b.deviceRows()).toEqual([]), { timeout: 5_000, interval: 10 });
   });
 
   it("[Review Focus 5] 400 BadDeviceToken(환경을 잘못 등록한 기기) → 기기 행 삭제, 다른 400 은 행을 둔다", async () => {
@@ -175,11 +175,11 @@ describe("네이티브 푸시 통합 — APNs", () => {
     await b.mention();
     await untilRequests(1);
     await idle();
-    expect(b.deviceRows()).toHaveLength(1);
+    expect(await b.deviceRows()).toHaveLength(1);
     fake.reply(() => ({ status: 400, reason: "BadDeviceToken" }));
     await b.mention();
     await untilRequests(2);
-    await vi.waitFor(() => expect(b.deviceRows()).toEqual([]), { timeout: 5_000, interval: 10 });
+    await vi.waitFor(async () => expect(await b.deviceRows()).toEqual([]), { timeout: 5_000, interval: 10 });
   });
 
   it("[Review Focus 2] 403 InvalidProviderToken 멘션이 연달아 와도 기기는 남고, 사건은 한 줄로 묶이고, JWT 는 하나다", async () => {
@@ -187,8 +187,11 @@ describe("네이티브 푸시 통합 — APNs", () => {
     fake.reply(() => ({ status: 403, reason: "InvalidProviderToken" }));
     await b.mention(4);
     await untilRequests(4);
-    await vi.waitFor(() => expect(events()[0]?.count).toBe(4), { timeout: 5_000, interval: 10 });
-    expect(events()).toEqual([
+    await vi.waitFor(async () => expect((await events())[0]?.count).toBe(4), {
+      timeout: 5_000,
+      interval: 10,
+    });
+    expect(await events()).toEqual([
       expect.objectContaining({
         kind: "push_credentials_invalid",
         key: "push:apns",
@@ -196,7 +199,7 @@ describe("네이티브 푸시 통합 — APNs", () => {
         count: 4,
       }),
     ]);
-    expect(b.deviceRows()).toHaveLength(1);
+    expect(await b.deviceRows()).toHaveLength(1);
     expect(new Set(fake.requests.map((r) => r.headers.authorization)).size).toBe(1);
     // app.ts 가 APNs 통로에 앱 로거를 넘긴다 — 거부 사유는 고정된 reason 만, 토큰은 없다
     expect(logLines.find((l) => l.msg === "apns refused the push")).toMatchObject({

@@ -17,8 +17,8 @@ import {
 } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { RunEventBody } from "../../adapters/types";
-import type { DbOrTx } from "../../db/client";
-import { channels, messages, runEvents, runs } from "../../db/schema.sqlite";
+import { type DbOrTx, one, sole } from "../../db/client";
+import { channels, messages, runEvents, runs } from "../../db/schema";
 import { type ChannelReader, readerSql } from "../../auth/channel-access";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
@@ -109,56 +109,57 @@ export function toRunState(run: Run): RunState {
 }
 
 export async function insertRun(db: DbOrTx, input: InsertRunInput): Promise<Run> {
-  const row = await db
-    .insert(runs)
-    .values({
-      id: uuidv7(),
-      channelId: input.channelId,
-      conversationId: input.conversationId,
-      agentId: input.agentId,
-      triggerKind: input.triggerKind,
-      triggerMessageId: input.triggerMessageId ?? null,
-      triggerInteractionId: input.triggerInteractionId ?? null,
-      rootMessageId: input.rootMessageId,
-      relayDepth: input.relayDepth,
-      relayHash: input.relayHash ?? null,
-      parentRunId: input.parentRunId ?? null,
-      sessionKey: input.sessionKey,
-      threadRootId: input.threadRootId ?? null,
-      connectionId: input.connectionId ?? null,
-      requestedBy: input.requestedBy ?? null,
-      backgroundOriginRunId: input.backgroundOriginRunId ?? null,
-      providerRunId: input.providerRunId ?? null,
-      status: "queued",
-      hasCanonical: false,
-      createdAt: input.createdAt,
-    })
-    .returning()
-    .get();
+  const row = await sole(
+    db
+      .insert(runs)
+      .values({
+        id: uuidv7(),
+        channelId: input.channelId,
+        conversationId: input.conversationId,
+        agentId: input.agentId,
+        triggerKind: input.triggerKind,
+        triggerMessageId: input.triggerMessageId ?? null,
+        triggerInteractionId: input.triggerInteractionId ?? null,
+        rootMessageId: input.rootMessageId,
+        relayDepth: input.relayDepth,
+        relayHash: input.relayHash ?? null,
+        parentRunId: input.parentRunId ?? null,
+        sessionKey: input.sessionKey,
+        threadRootId: input.threadRootId ?? null,
+        connectionId: input.connectionId ?? null,
+        requestedBy: input.requestedBy ?? null,
+        backgroundOriginRunId: input.backgroundOriginRunId ?? null,
+        providerRunId: input.providerRunId ?? null,
+        status: "queued",
+        hasCanonical: false,
+        createdAt: input.createdAt,
+      })
+      .returning(),
+  );
   return rowToRun(row);
 }
 
 export async function updateRun(db: DbOrTx, id: string, patch: RunRowPatch): Promise<Run> {
-  const row = await db.update(runs).set(patch).where(eq(runs.id, id)).returning().get();
+  const row = await one(db.update(runs).set(patch).where(eq(runs.id, id)).returning());
   if (!row) throw apiError("NOT_FOUND", "run not found");
   return rowToRun(row);
 }
 
 export async function getRun(db: DbOrTx, id: string): Promise<Run | undefined> {
-  const row = await db.select().from(runs).where(eq(runs.id, id)).get();
+  const row = await one(db.select().from(runs).where(eq(runs.id, id)));
   return row ? rowToRun(row) : undefined;
 }
 
 /** 그 런을 맡은 연결(runs.connection_id) — 공유 Run 에는 싣지 않는다(REST·wire 로 나가지 않게). 런이 없거나 비었으면 null */
 export async function getRunConnectionId(db: DbOrTx, id: string): Promise<string | null> {
-  return (await db.select({ c: runs.connectionId }).from(runs).where(eq(runs.id, id)).get())?.c ?? null;
+  return (await one(db.select({ c: runs.connectionId }).from(runs).where(eq(runs.id, id))))?.c ?? null;
 }
 
 /**
  * 그 런을 시킨 사람(runs.requested_by) — connectionId 처럼 공유 Run 에는 싣지 않는다(REST·wire 로 나가지 않게). 런이 없거나 비었으면 null
  */
 export async function getRunRequestedBy(db: DbOrTx, id: string): Promise<string | null> {
-  return (await db.select({ r: runs.requestedBy }).from(runs).where(eq(runs.id, id)).get())?.r ?? null;
+  return (await one(db.select({ r: runs.requestedBy }).from(runs).where(eq(runs.id, id))))?.r ?? null;
 }
 
 /**
@@ -171,12 +172,13 @@ export async function getRunInWorkspace(
   workspaceId: string,
   reader: ChannelReader,
 ): Promise<Run | undefined> {
-  const row = await db
-    .select({ run: runs })
-    .from(runs)
-    .innerJoin(channels, eq(channels.id, runs.channelId))
-    .where(and(eq(runs.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader)))
-    .get();
+  const row = await one(
+    db
+      .select({ run: runs })
+      .from(runs)
+      .innerJoin(channels, eq(channels.id, runs.channelId))
+      .where(and(eq(runs.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader))),
+  );
   return row ? rowToRun(row.run) : undefined;
 }
 
@@ -189,19 +191,20 @@ export async function findOpenRunBySession(
   connectionId: string,
   sessionKey: string,
 ): Promise<Run | undefined> {
-  const row = await db
-    .select()
-    .from(runs)
-    .where(
-      and(
-        eq(runs.connectionId, connectionId),
-        eq(runs.sessionKey, sessionKey),
-        notInArray(runs.status, TERMINAL),
-      ),
-    )
-    .orderBy(asc(runs.createdAt), asc(runs.id))
-    .limit(1)
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(runs)
+      .where(
+        and(
+          eq(runs.connectionId, connectionId),
+          eq(runs.sessionKey, sessionKey),
+          notInArray(runs.status, TERMINAL),
+        ),
+      )
+      .orderBy(asc(runs.createdAt), asc(runs.id))
+      .limit(1),
+  );
   return row ? rowToRun(row) : undefined;
 }
 
@@ -214,7 +217,6 @@ export async function listChannelRuns(db: DbOrTx, channelId: string, limit: numb
       .where(eq(runs.channelId, channelId))
       .orderBy(desc(runs.createdAt), desc(runs.id))
       .limit(limit)
-      .all()
   ).map(rowToRun);
 }
 
@@ -224,18 +226,19 @@ export async function findRunByTriggerMessage(
   messageId: string,
   agentId?: string,
 ): Promise<Run | undefined> {
-  const row = await db
-    .select()
-    .from(runs)
-    .where(
-      and(
-        eq(runs.triggerMessageId, messageId),
-        agentId === undefined ? undefined : eq(runs.agentId, agentId),
-      ),
-    )
-    .orderBy(desc(runs.createdAt), desc(runs.id))
-    .limit(1)
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(runs)
+      .where(
+        and(
+          eq(runs.triggerMessageId, messageId),
+          agentId === undefined ? undefined : eq(runs.agentId, agentId),
+        ),
+      )
+      .orderBy(desc(runs.createdAt), desc(runs.id))
+      .limit(1),
+  );
   return row ? rowToRun(row) : undefined;
 }
 
@@ -246,17 +249,17 @@ export async function appendRunEvent(
   event: RunEventBody,
   now: Date,
 ): Promise<RunEvent> {
-  const last = await db
-    .select({ seq: max(runEvents.seq) })
-    .from(runEvents)
-    .where(eq(runEvents.runId, runId))
-    .get();
+  const last = await one(
+    db
+      .select({ seq: max(runEvents.seq) })
+      .from(runEvents)
+      .where(eq(runEvents.runId, runId)),
+  );
   const seq = (last?.seq ?? 0) + 1;
   const full = RunEvent.parse({ ...event, runId, seq, ts: now.toISOString() });
   await db
     .insert(runEvents)
-    .values({ id: uuidv7(), runId, seq, type: full.type, payload: full, createdAt: now })
-    .run();
+    .values({ id: uuidv7(), runId, seq, type: full.type, payload: full, createdAt: now });
   return full;
 }
 
@@ -280,7 +283,6 @@ export async function listRunEvents(
       .from(runEvents)
       .where(and(eq(runEvents.runId, runId), gt(runEvents.seq, afterSeq)))
       .orderBy(asc(runEvents.seq))
-      .all()
   ).map((r) => parseStored(RunEvent, r.payload, "run event"));
   const visible = opts.attributed ? events : events.flatMap((e) => withoutAttribution(e) ?? []);
   return withoutDeletedBody(db, runId, visible);
@@ -299,12 +301,13 @@ export function withoutAttribution(event: RunEvent): RunEvent | undefined {
 
 async function runHasDeletedMessage(db: DbOrTx, runId: string): Promise<boolean> {
   return (
-    (await db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(and(eq(messages.runId, runId), isNotNull(messages.deletedAt)))
-      .limit(1)
-      .get()) !== undefined
+    (await one(
+      db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(and(eq(messages.runId, runId), isNotNull(messages.deletedAt)))
+        .limit(1),
+    )) !== undefined
   );
 }
 
@@ -319,17 +322,18 @@ function withoutBody(event: RunEvent): RunEvent[] {
 /** 그 런에 이 type 의 이벤트가 이미 있는가 */
 export async function hasRunEvent(db: DbOrTx, runId: string, type: RunEvent["type"]): Promise<boolean> {
   return (
-    (await db
-      .select({ id: runEvents.id })
-      .from(runEvents)
-      .where(and(eq(runEvents.runId, runId), eq(runEvents.type, type)))
-      .limit(1)
-      .get()) !== undefined
+    (await one(
+      db
+        .select({ id: runEvents.id })
+        .from(runEvents)
+        .where(and(eq(runEvents.runId, runId), eq(runEvents.type, type)))
+        .limit(1),
+    )) !== undefined
   );
 }
 
 const SUBAGENT_LIFECYCLE = ["SUBAGENT_STARTED", "SUBAGENT_FINISHED", "SUBAGENT_ERROR"] as const;
-const subagentRunIdSql = sql<string | null>`json_extract(${runEvents.payload}, '$.subagentRunId')`;
+const subagentRunIdSql = sql<string | null>`${runEvents.payload} ->> 'subagentRunId'`;
 
 /**
  * 그 런에서 시작했고 아직 끝나지 않은 서브에이전트(시작한 차례). exceptLegacy 면 시작에 label 이 실린 것(옛 러너의 기록)을 뺀다 —
@@ -344,12 +348,11 @@ export async function openSubagents(
     .select({
       type: runEvents.type,
       id: subagentRunIdSql,
-      label: sql<string | null>`json_extract(${runEvents.payload}, '$.label')`,
+      label: sql<string | null>`${runEvents.payload} ->> 'label'`,
     })
     .from(runEvents)
     .where(and(eq(runEvents.runId, runId), inArray(runEvents.type, [...SUBAGENT_LIFECYCLE])))
-    .orderBy(asc(runEvents.seq))
-    .all();
+    .orderBy(asc(runEvents.seq));
   const open = new Set<string>();
   for (const { type, id, label } of rows) {
     if (id === null) continue;
@@ -362,18 +365,19 @@ export async function openSubagents(
 /** 그 런의 기록에 이 서브에이전트의 시작이 있는가 — 끝났어도 참 */
 export async function hasSubagent(db: DbOrTx, runId: string, subagentRunId: string): Promise<boolean> {
   return (
-    (await db
-      .select({ id: runEvents.id })
-      .from(runEvents)
-      .where(
-        and(
-          eq(runEvents.runId, runId),
-          eq(runEvents.type, "SUBAGENT_STARTED"),
-          eq(subagentRunIdSql, subagentRunId),
-        ),
-      )
-      .limit(1)
-      .get()) !== undefined
+    (await one(
+      db
+        .select({ id: runEvents.id })
+        .from(runEvents)
+        .where(
+          and(
+            eq(runEvents.runId, runId),
+            eq(runEvents.type, "SUBAGENT_STARTED"),
+            eq(subagentRunIdSql, subagentRunId),
+          ),
+        )
+        .limit(1),
+    )) !== undefined
   );
 }
 
@@ -381,11 +385,12 @@ export async function hasSubagent(db: DbOrTx, runId: string, subagentRunId: stri
 export async function countSubagentEvents(db: DbOrTx, runId: string, subagentRunId: string): Promise<number> {
   return (
     (
-      await db
-        .select({ n: count() })
-        .from(runEvents)
-        .where(and(eq(runEvents.runId, runId), eq(subagentRunIdSql, subagentRunId)))
-        .get()
+      await one(
+        db
+          .select({ n: count() })
+          .from(runEvents)
+          .where(and(eq(runEvents.runId, runId), eq(subagentRunIdSql, subagentRunId))),
+      )
     )?.n ?? 0
   );
 }
@@ -413,7 +418,7 @@ export async function listRunsWithOpenSubagents(
             lt(runs.createdAt, range.createdBefore),
           ),
         )
-        .all(),
+        .orderBy(asc(runs.createdAt), asc(runs.id)),
       async ({ run }) => ({
         run: rowToRun(run),
         open: await openSubagents(db, run.id, { exceptLegacy: true }),
@@ -445,18 +450,18 @@ export async function listOpenRuns(
         ),
       )
       .orderBy(asc(runs.createdAt), asc(runs.id))
-      .all()
   ).map(rowToRun);
 }
 
 /** 서버 로컬 자정 이후 그 채널에서 만든 런 수 */
 export async function countRunsToday(db: DbOrTx, channelId: string, now: Date): Promise<number> {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const row = await db
-    .select({ n: count() })
-    .from(runs)
-    .where(and(eq(runs.channelId, channelId), gte(runs.createdAt, midnight)))
-    .get();
+  const row = await one(
+    db
+      .select({ n: count() })
+      .from(runs)
+      .where(and(eq(runs.channelId, channelId), gte(runs.createdAt, midnight))),
+  );
   return row?.n ?? 0;
 }
 
@@ -471,11 +476,12 @@ function inWorkspace(db: DbOrTx, workspaceId: string) {
 /** 서버 현지 자정 이후 그 워크스페이스에서 만든 런 수(상태 무관) */
 export async function countRunsTodayInWorkspace(db: DbOrTx, workspaceId: string, now: Date): Promise<number> {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const row = await db
-    .select({ n: count() })
-    .from(runs)
-    .where(and(gte(runs.createdAt, midnight), inWorkspace(db, workspaceId)))
-    .get();
+  const row = await one(
+    db
+      .select({ n: count() })
+      .from(runs)
+      .where(and(gte(runs.createdAt, midnight), inWorkspace(db, workspaceId))),
+  );
   return row?.n ?? 0;
 }
 
@@ -484,8 +490,7 @@ export async function chainHashes(db: DbOrTx, rootMessageId: string): Promise<Se
   const rows = await db
     .select({ relayHash: runs.relayHash })
     .from(runs)
-    .where(and(eq(runs.rootMessageId, rootMessageId), isNotNull(runs.relayHash)))
-    .all();
+    .where(and(eq(runs.rootMessageId, rootMessageId), isNotNull(runs.relayHash)));
   return new Set(rows.flatMap((r) => (r.relayHash === null ? [] : [r.relayHash])));
 }
 
@@ -497,6 +502,5 @@ export async function listRunMessageIds(db: DbOrTx, runId: string): Promise<stri
       .from(messages)
       .where(eq(messages.runId, runId))
       .orderBy(asc(messages.seq))
-      .all()
   ).map((r) => r.id);
 }

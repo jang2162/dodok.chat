@@ -26,8 +26,8 @@ import { and, eq, gt, lte } from "drizzle-orm";
 import { z } from "zod";
 import { type Auth, verifySessionToken } from "../auth";
 import { roleOf } from "../auth/roles";
-import { session as authSession } from "../db/auth-schema";
-import type { Db } from "../db/client";
+import { session as authSession } from "../db/schema";
+import { type Db, one } from "../db/client";
 import { apiError, HttpError } from "../http/errors";
 import { parsePayload } from "../http/validate";
 import type { Logger } from "../logger";
@@ -144,11 +144,12 @@ export function disconnectSessions(io: WireServer, sessionIds: readonly string[]
 
 /** 세션 행이 아직 있고 만료 전인가 — connection 이 방에 든 뒤에 본다 */
 export async function sessionAlive(db: Db, sessionId: string, now: Date = new Date()): Promise<boolean> {
-  return !!(await db
-    .select({ id: authSession.id })
-    .from(authSession)
-    .where(and(eq(authSession.id, sessionId), gt(authSession.expiresAt, now)))
-    .get());
+  return !!(await one(
+    db.login
+      .select({ id: authSession.id })
+      .from(authSession)
+      .where(and(eq(authSession.id, sessionId), gt(authSession.expiresAt, now))),
+  ));
 }
 
 /**
@@ -162,11 +163,10 @@ export async function sweepExpiredSessions(
   now: Date = new Date(),
 ): Promise<string[]> {
   const ids = (
-    await db
+    await db.login
       .delete(authSession)
       .where(lte(authSession.expiresAt, now))
       .returning({ id: authSession.id })
-      .all()
   ).map((r) => r.id);
   disconnectSessions(io, ids);
   return ids;

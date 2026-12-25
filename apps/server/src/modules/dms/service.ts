@@ -11,8 +11,8 @@ import {
 import { and, desc, eq, max, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { roleOf } from "../../auth/roles";
-import type { Db, DbOrTx } from "../../db/client";
-import { agents, channelMembers, channels, conversations } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agents, channelMembers, channels, conversations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { agentForRole, apiAgent, getAgent, isAgentActive } from "../agents/service";
 import { type ChannelRecord, rowToChannel } from "../channels/service";
@@ -104,50 +104,48 @@ export async function findOrCreateDm(
   return db.tx(async (tx) => {
     const found = await findDm(tx, input.workspaceId, input.ownerId, input.agentId);
     if (found) return { channel: found, created: false };
-    const row = await tx
-      .insert(channels)
-      .values({
-        id: uuidv7(),
-        workspaceId: input.workspaceId,
-        name: "dm",
-        relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
-        visibility: "private",
-        createdBy: input.ownerId,
-        createdAt: now,
-        sessionPolicy: { create: "members" },
-        kind: "dm",
-        dmOwnerId: input.ownerId,
-        dmAgentId: input.agentId,
-      })
-      .onConflictDoNothing()
-      .returning()
-      .get();
+    const row = await one(
+      tx
+        .insert(channels)
+        .values({
+          id: uuidv7(),
+          workspaceId: input.workspaceId,
+          name: "dm",
+          relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
+          visibility: "private",
+          createdBy: input.ownerId,
+          createdAt: now,
+          sessionPolicy: { create: "members" },
+          kind: "dm",
+          dmOwnerId: input.ownerId,
+          dmAgentId: input.agentId,
+        })
+        .onConflictDoNothing()
+        .returning(),
+    );
     if (!row) {
       const raced = await findDm(tx, input.workspaceId, input.ownerId, input.agentId);
       if (!raced) throw apiError("INTERNAL", "dm channel conflict without a row");
       return { channel: raced, created: false };
     }
-    await tx
-      .insert(channelMembers)
-      .values([
-        {
-          id: uuidv7(),
-          channelId: row.id,
-          memberType: "user",
-          memberId: input.ownerId,
-          role: "member",
-          joinedAt: now,
-        },
-        {
-          id: uuidv7(),
-          channelId: row.id,
-          memberType: "agent",
-          memberId: input.agentId,
-          autoRespond: true,
-          joinedAt: now,
-        },
-      ])
-      .run();
+    await tx.insert(channelMembers).values([
+      {
+        id: uuidv7(),
+        channelId: row.id,
+        memberType: "user",
+        memberId: input.ownerId,
+        role: "member",
+        joinedAt: now,
+      },
+      {
+        id: uuidv7(),
+        channelId: row.id,
+        memberType: "agent",
+        memberId: input.agentId,
+        autoRespond: true,
+        joinedAt: now,
+      },
+    ]);
     return { channel: rowToChannel(row), created: true };
   });
 }
@@ -158,18 +156,19 @@ async function findDm(
   ownerId: string,
   agentId: string,
 ): Promise<ChannelRecord | undefined> {
-  const row = await db
-    .select()
-    .from(channels)
-    .where(
-      and(
-        eq(channels.workspaceId, workspaceId),
-        eq(channels.kind, "dm"),
-        eq(channels.dmOwnerId, ownerId),
-        eq(channels.dmAgentId, agentId),
+  const row = await one(
+    db
+      .select()
+      .from(channels)
+      .where(
+        and(
+          eq(channels.workspaceId, workspaceId),
+          eq(channels.kind, "dm"),
+          eq(channels.dmOwnerId, ownerId),
+          eq(channels.dmAgentId, agentId),
+        ),
       ),
-    )
-    .get();
+  );
   return row ? rowToChannel(row) : undefined;
 }
 
@@ -216,9 +215,8 @@ export async function listDms(
     .where(
       and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "dm"), eq(channels.dmOwnerId, userId)),
     )
-    .groupBy(channels.id)
-    .orderBy(desc(sql`coalesce(${lastAt}, ${channels.createdAt})`), desc(channels.id))
-    .all();
+    .groupBy(channels.id, agents.id)
+    .orderBy(desc(sql`coalesce(${lastAt}, ${channels.createdAt})`), desc(channels.id));
   return mapAsync(rows, async ({ channel: row, agent, lastAt: at }) => {
     const channel = rowToChannel(row);
     return {

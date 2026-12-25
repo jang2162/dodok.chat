@@ -1,8 +1,8 @@
 import { DelegationStatus } from "@dodok/shared";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
-import type { DbOrTx } from "../../db/client";
-import { channels, delegationMembers, delegations } from "../../db/schema.sqlite";
+import { type DbOrTx, one, sole } from "../../db/client";
+import { channels, delegationMembers, delegations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 
@@ -102,22 +102,22 @@ export async function insertDelegation(
         `delegation member ${m.position}: runId·subsessionId·blockedReason 가운데 정확히 하나가 있어야 한다`,
       );
   }
-  const row = await db
-    .insert(delegations)
-    .values({ ...d, status: "gathering", timedOut: false })
-    .returning()
-    .get();
+  const row = await sole(
+    db
+      .insert(delegations)
+      .values({ ...d, status: "gathering", timedOut: false })
+      .returning(),
+  );
   if (members.length > 0) {
     await db
       .insert(delegationMembers)
-      .values(members.map((m) => ({ ...m, subsessionId: m.subsessionId ?? null, delegationId: d.id })))
-      .run();
+      .values(members.map((m) => ({ ...m, subsessionId: m.subsessionId ?? null, delegationId: d.id })));
   }
   return rowToDelegation(row);
 }
 
 export async function getDelegation(db: DbOrTx, id: string): Promise<Delegation | undefined> {
-  const row = await db.select().from(delegations).where(eq(delegations.id, id)).get();
+  const row = await one(db.select().from(delegations).where(eq(delegations.id, id)));
   return row ? rowToDelegation(row) : undefined;
 }
 
@@ -128,7 +128,6 @@ export async function listMembers(db: DbOrTx, id: string): Promise<DelegationMem
       .from(delegationMembers)
       .where(eq(delegationMembers.delegationId, id))
       .orderBy(asc(delegationMembers.position))
-      .all()
   ).map(rowToMember);
 }
 
@@ -154,7 +153,6 @@ export async function listOpenDelegations(
         ),
       )
       .orderBy(asc(delegations.createdAt), asc(delegations.id))
-      .all()
   ).map(rowToDelegation);
 }
 
@@ -167,7 +165,6 @@ export async function delegationsOfMemberRun(db: DbOrTx, runId: string): Promise
       .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
       .where(eq(delegationMembers.runId, runId))
       .orderBy(asc(delegations.createdAt), asc(delegations.id))
-      .all()
   ).map((r) => rowToDelegation(r.d));
 }
 
@@ -180,7 +177,6 @@ export async function delegationsOfSubsession(db: DbOrTx, conversationId: string
       .innerJoin(delegations, eq(delegations.id, delegationMembers.delegationId))
       .where(eq(delegationMembers.subsessionId, conversationId))
       .orderBy(asc(delegations.createdAt), asc(delegations.id))
-      .all()
   ).map((r) => rowToDelegation(r.d));
 }
 
@@ -192,12 +188,11 @@ export async function delegationsOpenedByRun(db: DbOrTx, runId: string): Promise
       .from(delegations)
       .where(eq(delegations.delegatorRunId, runId))
       .orderBy(asc(delegations.createdAt), asc(delegations.id))
-      .all()
   ).map(rowToDelegation);
 }
 
 export async function delegationByWakeRun(db: DbOrTx, runId: string): Promise<Delegation | undefined> {
-  const row = await db.select().from(delegations).where(eq(delegations.wakeRunId, runId)).get();
+  const row = await one(db.select().from(delegations).where(eq(delegations.wakeRunId, runId)));
   return row ? rowToDelegation(row) : undefined;
 }
 
@@ -208,7 +203,7 @@ export async function updateDelegation(
     Pick<Delegation, "status" | "timedOut" | "wakeRunId" | "resultText" | "gatheredBy" | "closedAt">
   >,
 ): Promise<Delegation> {
-  const row = await db.update(delegations).set(patch).where(eq(delegations.id, id)).returning().get();
+  const row = await one(db.update(delegations).set(patch).where(eq(delegations.id, id)).returning());
   if (!row) throw apiError("NOT_FOUND", "delegation not found");
   return rowToDelegation(row);
 }
@@ -223,6 +218,5 @@ export async function replaceMemberRun(
   await db
     .update(delegationMembers)
     .set({ runId, blockedReason: null })
-    .where(and(eq(delegationMembers.delegationId, delegationId), eq(delegationMembers.position, position)))
-    .run();
+    .where(and(eq(delegationMembers.delegationId, delegationId), eq(delegationMembers.position, position)));
 }

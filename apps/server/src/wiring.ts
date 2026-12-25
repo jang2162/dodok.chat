@@ -1,9 +1,9 @@
 import type { OpenClawAdapterOptions } from "@dodok/openclaw-adapter";
-import { eq } from "drizzle-orm";
+import { eq, asc } from "drizzle-orm";
 import { connectionIdOf } from "./adapters/connection";
 import type { AdapterRegistry } from "./adapters/registry";
 import type { Db, DbOrTx } from "./db/client";
-import { agentSessions, agents } from "./db/schema.sqlite";
+import { agentSessions, agents } from "./db/schema";
 import { apiError } from "./http/errors";
 import type { Logger } from "./logger";
 import { type ApprovalsService, createApprovalsService } from "./modules/approvals/service";
@@ -78,7 +78,7 @@ export async function sessionRecoverTargets(db: DbOrTx): Promise<Map<string, Ses
     .from(agentSessions)
     .innerJoin(agents, eq(agents.id, agentSessions.agentId))
     .where(eq(agents.provider, "openclaw"))
-    .all();
+    .orderBy(asc(agentSessions.id));
   const byConnection = new Map<string, SessionRecoverTarget[]>();
   for (const { cursor, provider, gatewayId, ...target } of rows) {
     const connectionId = connectionIdOf({ provider, gatewayId, runnerTokenId: null });

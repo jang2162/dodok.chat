@@ -103,12 +103,15 @@ describe("통합 — 리액션", () => {
   ): Promise<Turn> {
     const seen = new Set(t.owner.states.map((s) => s.id));
     await sendMessage(t.owner.socket, t.channel.id, body, threadRootId === undefined ? {} : { threadRootId });
-    const started = await t.owner.until(() => t.owner.states.find((s) => !seen.has(s.id)), `「${body}」 런`);
+    const started = await t.owner.until(
+      async () => t.owner.states.find((s) => !seen.has(s.id)),
+      `「${body}」 런`,
+    );
     const run = await t.owner.terminal(started.id);
     const answer =
       run.status === "done"
         ? await t.owner.until(
-            () => t.owner.created.find((m) => m.authorType === "agent" && m.runId === run.id),
+            async () => t.owner.created.find((m) => m.authorType === "agent" && m.runId === run.id),
             `「${body}」 답`,
           )
         : undefined;
@@ -127,7 +130,7 @@ describe("통합 — 리액션", () => {
     expect(await react(t.mia, answer.id, "👍")).toEqual(OK);
     for (const log of [t.owner, t.mia]) {
       const updated = await log.until(
-        () => log.updated.find((m) => m.id === answer.id && m.reactions.length > 0),
+        async () => log.updated.find((m) => m.id === answer.id && m.reactions.length > 0),
         "👍 message.updated",
       );
       expect(updated.reactions).toEqual([{ emoji: "👍", count: 1, userIds: [t.miaId] }]);
@@ -179,7 +182,7 @@ describe("통합 — 리액션", () => {
     };
     const seen = new Set(t.owner.states.map((s) => s.id));
     await sendMessage(t.owner.socket, t.channel.id, "@dev 멈출 거야");
-    const run = await t.owner.until(() => t.owner.states.find((s) => !seen.has(s.id)), "멈출 런");
+    const run = await t.owner.until(async () => t.owner.states.find((s) => !seen.has(s.id)), "멈출 런");
     await vi.waitFor(() => expect(live.plugin.received.some((d) => d.runId === run.id)).toBe(true));
     expect(facts(live.plugin.received.find((d) => d.runId === run.id))).toEqual([`mia 👍 ${answer.id}`]);
 
@@ -199,7 +202,7 @@ describe("통합 — 리액션", () => {
     expect(await react(t.mia, answer.id, "👍")).toEqual(OK);
 
     live.plugin.disconnect();
-    await t.owner.until(() => t.owner.adapterStatus.find((s) => s.bridge === "down"), "bridge down");
+    await t.owner.until(async () => t.owner.adapterStatus.find((s) => s.bridge === "down"), "bridge down");
     const failed = await turn(t, "@dev 안 닿음");
     expect(failed.run).toMatchObject({ status: "error", error: { code: "ADAPTER_UNAVAILABLE" } });
     expect(failed.delivery).toBeUndefined();

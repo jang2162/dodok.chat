@@ -1,3 +1,6 @@
+import { startFake } from "./helpers/dev-fake";
+import { one } from "../src/db/client";
+import { mapAsync } from "../src/async";
 import { sendTarget } from "./helpers/seed";
 import {
   type Attachment,
@@ -101,20 +104,11 @@ import {
   RUNNER_CONTROL_PROMPT,
   RUNNER_CONTROL_TOPIC,
   RUNNER_POST_TEXT,
-  startDevFake,
 } from "../scripts/dev-fake";
 import { hasGateways } from "../src/adapters/types";
 import type { App } from "../src/app";
 import { findItem, formatInteractionText } from "../src/modules/components/interact";
-import {
-  agents,
-  channels,
-  messages,
-  runnerProjects,
-  runnerTokens,
-  runs,
-  users,
-} from "../src/db/schema.sqlite";
+import { agents, channels, messages, runnerProjects, runnerTokens, runs, users } from "../src/db/schema";
 import { normalizeEmail } from "../src/modules/members/accept";
 import { DISCONNECT_EVENT_MS } from "../src/modules/ops/health";
 import type { FakeRunnerRun } from "./fakes/fake-runner";
@@ -1177,7 +1171,7 @@ describe("startDevFake", () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-"));
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     // /auth/local 은 5회/분 레이트리밋 — 한 번만 로그인해 두 테스트가 같이 쓴다
     const login = await fetch(`${dev.url}/api/v1/auth/local`, {
       method: "POST",
@@ -1299,11 +1293,10 @@ describe("startDevFake", () => {
     // 대본은 받은 글(멘션은 핸들로 풀린다)을 @ 없이 인용한다
     expect(replies.get(devId)).toMatch(/^\*\*dev\*\*: 「dev 사무실에」/);
     expect(replies.get(devHomeId)).toMatch(/^\*\*dev-home\*\*: 「dev-home 집에」/);
-    const connections = dev.app.db
+    const connections = await dev.app.db
       .select({ agentId: runs.agentId, connectionId: runs.connectionId })
       .from(runs)
-      .where(eq(runs.channelId, channelId))
-      .all();
+      .where(eq(runs.channelId, channelId));
     expect(connections).toEqual(
       expect.arrayContaining([
         { agentId: devId, connectionId: DEV_FAKE_OFFICE_GATEWAY_ID },
@@ -1496,7 +1489,7 @@ describe("startDevFake 푸시 — 「나 불러」", () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-push-"));
-    dev = await startDevFake({
+    dev = await startFake({
       port: 0,
       dataDir: dir,
       logLevel: "warn",
@@ -1569,7 +1562,7 @@ describe("startDevFake 푸시 — 「나 불러」", () => {
 describe("startDevFake VAPID", () => {
   let dir: string;
   const running: DevFake[] = [];
-  const noSend: NonNullable<Parameters<typeof startDevFake>[0]>["pushSend"] = async () => ({
+  const noSend: NonNullable<Parameters<typeof startFake>[0]>["pushSend"] = async () => ({
     statusCode: 201,
   });
 
@@ -1583,7 +1576,7 @@ describe("startDevFake VAPID", () => {
   });
 
   async function boot(): Promise<DevFake> {
-    const dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn", pushSend: noSend });
+    const dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", pushSend: noSend });
     running.push(dev);
     return dev;
   }
@@ -1643,13 +1636,13 @@ describe("startDevFake host", () => {
   const listenAddress = (dev: DevFake) => (dev.app.fastify.server.address() as AddressInfo).address;
 
   it("host 를 안 주면 127.0.0.1 에서만 듣는다", async () => {
-    const dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    const dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     running.push(dev);
     expect(listenAddress(dev)).toBe("127.0.0.1");
   }, 20_000);
 
   it("host 0.0.0.0 이면 모든 주소에서 듣고, 가짜 플러그인은 그래도 127.0.0.1 로 붙는다(어댑터가 bridge connected 까지 간다)", async () => {
-    const dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn", host: "0.0.0.0" });
+    const dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", host: "0.0.0.0" });
     running.push(dev);
     expect(listenAddress(dev)).toBe("0.0.0.0");
     expect(dev.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -1664,7 +1657,7 @@ describe("startDevFake appOrigin", () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-origin-"));
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn", appOrigin: "http://localhost:5180" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", appOrigin: "http://localhost:5180" });
     const login = await fetch(`${dev.url}/api/v1/auth/local`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1716,7 +1709,7 @@ describe("startDevFake 가짜 플러그인 토큰 바꾸기 — POST /__devfake/
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-token-"));
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const login = await fetch(`${dev.url}/api/v1/auth/local`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1837,7 +1830,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-ops-"));
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn", disconnectEventMs: DISCONNECT_MS });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn", disconnectEventMs: DISCONNECT_MS });
     const login = await fetch(`${dev.url}/api/v1/auth/local`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -1860,7 +1853,9 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
   ) => fetch(`${dev.url}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
 
   const events = async (kind: string) =>
-    (await dev.app.ops.list({ limit: 100 })).events.filter((e) => e.kind === kind);
+    (await dev.app.db.section(async () => dev.app.ops.list({ limit: 100 }))).events.filter(
+      (e) => e.kind === kind,
+    );
   const HOME = DEV_FAKE_HOME_GATEWAY_ID;
 
   describe.each([
@@ -1931,7 +1926,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
   });
 
   it("ops/event — app.ops.record 로 남긴다: 사건 목록·unacked 에 곧바로 보이고, 같은 kind·key 는 묶인다", async () => {
-    const before = await dev.app.ops.unacked();
+    const before = await dev.app.db.section(async () => dev.app.ops.unacked());
     const res = await post(DEV_FAKE_OPS_EVENT_PATH, {
       kind: "bridge_auth_blocked",
       key: "ip:127.0.0",
@@ -1944,7 +1939,7 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
       ok: true,
       event: { kind: "bridge_auth_blocked", key: "ip:127.0.0", severity: "error", count: 1 },
     });
-    expect((await dev.app.ops.unacked()).error).toBe(before.error + 1);
+    expect((await dev.app.db.section(async () => dev.app.ops.unacked())).error).toBe(before.error + 1);
     const again = await post(DEV_FAKE_OPS_EVENT_PATH, {
       kind: "bridge_auth_blocked",
       key: "ip:127.0.0",
@@ -1957,7 +1952,8 @@ describe("startDevFake 운영 훅 — /__devfake/ops/event·gateway·disk", () =
   });
 
   it("ops/event — 모르는 kind·severity·빈 key·중첩 detail 은 400(VALIDATION), 사건을 남기지 않는다", async () => {
-    const count = async () => (await dev.app.ops.list({ limit: 100 })).events.length;
+    const count = async () =>
+      (await dev.app.db.section(async () => dev.app.ops.list({ limit: 100 }))).events.length;
     const before = await count();
     for (const bad of [
       { kind: "nope", key: "k", severity: "warn" },
@@ -2075,7 +2071,7 @@ describe("startDevFake 스레드 — 스레드 답·스레드 릴레이·동시 
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-threads-"));
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     ({ sessionToken, cookie } = await loginOwner(dev.url));
     for (const handle of ["dev", "fin"] as const)
       agentIds[handle] = await agentIdByHandle(dev.url, cookie, handle);
@@ -2325,14 +2321,14 @@ describe("startDevFake 종료 표지 — 운영 화면 「직전 종료」", () 
   }
 
   it("처음은 null, 닫고 다시 띄우면 true — 표지는 dataDir 의 dev-fake 전용 자리(운영 서버의 run-state.json 을 건드리지 않는다)", async () => {
-    const first = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    const first = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     try {
       expect(await previousClean(first)).toBeNull();
       expect(existsSync(join(dir, "run-state.json"))).toBe(false);
     } finally {
       await first.close();
     }
-    const second = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    const second = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     try {
       expect(await previousClean(second)).toBe(true);
     } finally {
@@ -2359,7 +2355,7 @@ describe("startDevFake 세션 — 씨앗 채널에 「이전 대화」와 새 �
     restAs<Listed>(url, cookie, "GET", `/channels/${channelId}/conversations?status=open`);
 
   it("새 DB 는 씨앗 채널(dev·fin·coder)에 세션 둘 — 하나는 id 가 채널 id 인 「이전 대화」, 둘 다 글 하나. --keep 은 이어받은 채널(씨앗·UI 로 만든 것·보관한 것)을 건드리지 않는다", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const owner = await loginOwner(dev.url);
     const { channels } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
       dev.url,
@@ -2387,10 +2383,7 @@ describe("startDevFake 세션 — 씨앗 채널에 「이전 대화」와 새 �
       "GET",
       `/channels/${seed.id}/members`,
     );
-    const handles = dev.app.db
-      .select({ id: agents.id, handle: agents.handle })
-      .from(agents)
-      .all()
+    const handles = (await dev.app.db.select({ id: agents.id, handle: agents.handle }).from(agents))
       .filter((a) => members.some((m) => m.memberType === "agent" && m.memberId === a.id))
       .map((a) => a.handle)
       .sort();
@@ -2402,20 +2395,20 @@ describe("startDevFake 세션 — 씨앗 채널에 「이전 대화」와 새 �
     const bare = await create("빈 채널");
     const shelved = await create("보관한 채널");
     await restAs(url, owner.cookie, "POST", `/channels/${shelved.id}/archive`);
-    const messageCount = (app: App) => app.db.select({ id: messages.id }).from(messages).all().length;
-    const before = messageCount(dev.app);
+    const messageCount = async (app: App) => (await app.db.select({ id: messages.id }).from(messages)).length;
+    const before = await messageCount(dev.app);
     await dev.close();
     dev = undefined;
 
     // 보관한 채널에 세션·글을 넣으려 들면 CHANNEL_ARCHIVED 로 시작이 죽는다 — 시작이 되고 아무것도 더하지 않는다
-    dev = await startDevFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
+    dev = await startFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
     const again = await loginOwner(dev.url);
     expect((await sessionsOf(dev.url, again.cookie, seed.id)).conversations.map((c) => c.id)).toEqual(
       first.conversations.map((c) => c.id),
     );
     expect((await sessionsOf(dev.url, again.cookie, bare.id)).conversations).toEqual([]);
     expect((await sessionsOf(dev.url, again.cookie, shelved.id)).conversations).toEqual([]);
-    expect(messageCount(dev.app)).toBe(before);
+    expect(await messageCount(dev.app)).toBe(before);
     const live = await restAs<{ channels: Array<{ id: string }> }>(dev.url, again.cookie, "GET", "/channels");
     expect(live.channels.map((c) => c.id).sort()).toEqual([seed.id, bare.id].sort());
     // 살아 있는 채널을 모두 보관하면 다음 시작이 새 씨앗 채널을 만든다 — 보관한 채널은 「살아 있는 채널」로 치지 않는다
@@ -2424,7 +2417,7 @@ describe("startDevFake 세션 — 씨앗 채널에 「이전 대화」와 새 �
     await dev.close();
     dev = undefined;
 
-    dev = await startDevFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
+    dev = await startFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
     const third = await loginOwner(dev.url);
     const { channels: reseeded } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
       dev.url,
@@ -2455,7 +2448,7 @@ describe("startDevFake 위임 — 씨앗 채널 새 세션에서 모아 받기(�
   });
 
   it("@dev 위임 → dev 답이 fin·coder 를 부르고, 둘이 dev 를 되불러도 런이 서지 않으며, dev 의 정리 런(gather) 하나가 마지막 글 — dev 런 수 = 2", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const owner = await loginOwner(dev.url);
     const { channels } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
       dev.url,
@@ -2501,18 +2494,18 @@ describe("startDevFake 위임 — 씨앗 채널 새 세션에서 모아 받기(�
     // 정리 뒤 되부름 릴레이가 늦게 서지 않는지 잠깐 더 본다
     await new Promise((r) => setTimeout(r, 1_500));
 
-    const devRuns = dev.app.db
+    const devRuns = await dev.app.db
       .select({ triggerKind: runs.triggerKind, status: runs.status })
       .from(runs)
-      .where(and(eq(runs.agentId, devId), eq(runs.conversationId, conversationId)))
-      .all();
+      .where(and(eq(runs.agentId, devId), eq(runs.conversationId, conversationId)));
     expect(devRuns.map((r) => r.triggerKind).sort()).toEqual(["gather", "mention"]);
     expect(devRuns.every((r) => r.status === "done")).toBe(true);
-    const inSession = dev.app.db
-      .select({ id: messages.id, authorType: messages.authorType })
-      .from(messages)
-      .where(eq(messages.conversationId, conversationId))
-      .all()
+    const inSession = (
+      await dev.app.db
+        .select({ id: messages.id, authorType: messages.authorType })
+        .from(messages)
+        .where(eq(messages.conversationId, conversationId))
+    )
       .filter((m) => m.authorType !== "system")
       .sort((a, b) => a.id.localeCompare(b.id));
     expect(inSession.at(-1)?.id).toBe(summaryId);
@@ -2540,7 +2533,7 @@ describe("startDevFake 서브세션 — 씨앗 채널 새 세션에서 @dev 서�
   };
 
   it("@dev 서브세션 → 자식 둘(fin·coder): fin 은 곧바로 닫혀 결과가 남고, coder 는 @dev 에게 묻고 끝나 needs_attention, 앵커 위임 1/2 — dev 는 본 세션에서 다시 깨지 않는다", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const owner = await loginOwner(dev.url);
     const { channels } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
       dev.url,
@@ -2634,18 +2627,17 @@ describe("startDevFake 서브세션 — 씨앗 채널 새 세션에서 @dev 서�
       subsessions: true,
     });
 
-    const runsOf = (agentId: string, conversation: string) =>
-      dev?.app.db
+    const runsOf = async (agentId: string, conversation: string) =>
+      (await dev?.app.db
         .select({ triggerKind: runs.triggerKind, status: runs.status })
         .from(runs)
-        .where(and(eq(runs.agentId, agentId), eq(runs.conversationId, conversation)))
-        .all() ?? [];
+        .where(and(eq(runs.agentId, agentId), eq(runs.conversationId, conversation)))) ?? [];
     // 본 세션의 dev 런은 사람이 부른 하나뿐 — 모두 닫히기 전에는 깨우지 않는다
-    expect(runsOf(devId, conversationId).map((r) => r.triggerKind)).toEqual(["mention"]);
+    expect((await runsOf(devId, conversationId)).map((r) => r.triggerKind)).toEqual(["mention"]);
     // coder 의 질문으로 위임자 dev 가 그 서브세션에서 깨어났다(본 세션이 아니라)
-    expect(runsOf(devId, coder?.id ?? "").length).toBeGreaterThanOrEqual(1);
+    expect((await runsOf(devId, coder?.id ?? "")).length).toBeGreaterThanOrEqual(1);
     // every 는 런 0개여도 참이다 — 런을 먼저 센다: 브리프로 선 런, @dev 에게 물은 멘션 위임의 정리 런
-    const coderRuns = runsOf(coderId, coder?.id ?? "");
+    const coderRuns = await runsOf(coderId, coder?.id ?? "");
     expect(coderRuns.map((r) => r.triggerKind)).toEqual(["mention", "gather"]);
     expect(coderRuns.every((r) => r.status === "done")).toBe(true);
   }, 60_000);
@@ -2667,7 +2659,7 @@ describe("startDevFake 서브세션 — 릴레이 턴 한도에 걸린 open_subs
   });
 
   it("maxRelayTurns 0 인 채널에서 @dev 서브세션 → 서버가 CONFLICT 로 거절하고, 가짜 시나리오가 그 거절을 warn 으로 찍는다 — 서브세션은 열리지 않는다", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const owner = await loginOwner(dev.url);
     const { channels: list } = await restAs<{ channels: Array<{ id: string; name: string }> }>(
       dev.url,
@@ -2685,11 +2677,10 @@ describe("startDevFake 서브세션 — 릴레이 턴 한도에 걸린 open_subs
     );
     const conversationId = sessions.find((c) => c.title === DEV_FAKE_SESSION_TITLE)?.id;
     if (!conversationId) throw new Error("no seed session");
-    dev.app.db
+    await dev.app.db
       .update(channels)
       .set({ relayPolicy: { maxRelayTurns: 0, allowPairs: "all" } })
-      .where(eq(channels.id, seed.id))
-      .run();
+      .where(eq(channels.id, seed.id));
     const devId = await agentIdByHandle(dev.url, owner.cookie, "dev");
 
     const s: WireSocket = io(dev.url, {
@@ -2744,7 +2735,7 @@ describe("startDevFake --keep — 고정 Gateway 를 지우고 같은 이름을 
   });
 
   it("죽지 않고 고정 「집」을 겹치지 않는 이름으로 되살린다 — 사람이 만든 「집」은 그대로, 가짜 플러그인도 붙는다", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const owner = await loginOwner(dev.url);
     const del = await fetch(`${dev.url}/api/v1/gateways/${DEV_FAKE_HOME_GATEWAY_ID}`, {
       method: "DELETE",
@@ -2764,7 +2755,7 @@ describe("startDevFake --keep — 고정 Gateway 를 지우고 같은 이름을 
     await dev.close();
     dev = undefined;
 
-    dev = await startDevFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
+    dev = await startFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
     const again = await loginOwner(dev.url);
     const listed = await restAs<Array<{ id: string; name: string; enabled: boolean }>>(
       dev.url,
@@ -2804,7 +2795,7 @@ describe("startDevFake — Gateway 를 지우고 다른 Gateway 로 옮긴 에�
   });
 
   it("사무실 삭제 → @fin 을 집으로 옮기기 → @fin 멘션에 집 플러그인이 기본 대본(이름표 fin)으로 답한다 — 핸들을 바꾸면 이름표도 그 핸들", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "error" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "error" });
     const owner = await loginOwner(dev.url);
     const del = await fetch(`${dev.url}/api/v1/gateways/${DEV_FAKE_OFFICE_GATEWAY_ID}`, {
       method: "DELETE",
@@ -2853,11 +2844,10 @@ describe("startDevFake — Gateway 를 지우고 다른 Gateway 로 옮긴 에�
     });
     expect(sent.ok).toBe(true);
     await expect(reply).resolves.toMatch(/^\*\*fin\*\*: 「fin 집에서도」/);
-    const [run] = dev.app.db
+    const [run] = await dev.app.db
       .select({ connectionId: runs.connectionId })
       .from(runs)
-      .where(eq(runs.channelId, channel.id))
-      .all();
+      .where(eq(runs.channelId, channel.id));
     expect(run?.connectionId).toBe(DEV_FAKE_HOME_GATEWAY_ID);
 
     // 이름표는 채널 참여자 가운데 자기 핸들이다 — 핸들을 providerAgentId(fin)와 다르게 바꾸면 그 핸들로 답한다
@@ -2889,7 +2879,7 @@ describe("startDevFake 고정 member 계정 — mia", () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-member-"));
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
   });
 
   afterAll(async () => {
@@ -2932,7 +2922,7 @@ describe("startDevFake 고정 member 계정 — mia", () => {
     expect(miaBefore).toHaveLength(1);
 
     await dev.close();
-    dev = await startDevFake({ port: 0, dataDir: dir, keep: true, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, keep: true, logLevel: "warn" });
 
     expect((await memberLogin()).status).toBe(200);
     const owner2 = await loginOwner(dev.url);
@@ -2982,7 +2972,7 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
   type Listed = { messages: Array<{ authorType: string; bodyMd: string; conversationId: string }> };
 
   it("dmAccess 는 dev 만 everyone · mia 의 DM 목록에 dev 하나, 그 세션에 mia 글과 대본 답 · owner 에게는 없음 · --keep 은 더하지 않는다", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     const owner = await loginOwner(dev.url);
     const { agents: list } = await restAs<{ agents: Array<{ handle: string; dmAccess: string }> }>(
       dev.url,
@@ -3209,12 +3199,12 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
     info.mockRestore();
     socket.close();
     socket = undefined;
-    const count = dev.app.db.select({ id: messages.id }).from(messages).all().length;
+    const count = (await dev.app.db.select({ id: messages.id }).from(messages)).length;
     await dev.close();
     dev = undefined;
 
-    dev = await startDevFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
-    expect(dev.app.db.select({ id: messages.id }).from(messages).all().length).toBe(count);
+    dev = await startFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
+    expect((await dev.app.db.select({ id: messages.id }).from(messages)).length).toBe(count);
     const again = await loginMia(dev.url);
     expect((await restAs<Dms>(dev.url, again.cookie, "GET", "/dms")).dms.map((d) => d.channel.id)).toEqual([
       dmId,
@@ -3225,22 +3215,24 @@ describe("startDevFake DM — dev 는 모두에게 열리고 새 DB 는 mia ↔ 
     const keepDir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-dm-keep-"));
     let kept: DevFake | undefined;
     try {
-      kept = await startDevFake({ port: 0, dataDir: keepDir, logLevel: "error" });
+      kept = await startFake({ port: 0, dataDir: keepDir, logLevel: "error" });
       const { db } = kept.app;
-      const devId = db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "dev")).get()?.id ?? "";
-      const finId = db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "fin")).get()?.id ?? "";
+      const devId =
+        (await one(db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "dev"))))?.id ?? "";
+      const finId =
+        (await one(db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "fin"))))?.id ?? "";
       // 이 판 이전 DB 흉내 — mia ↔ dev DM 이 없다(씨앗 DM 을 fin 의 것으로 돌려 둔다). 사람이 채널을 모두 보관하고 dev 를 보관했다
-      db.update(channels).set({ dmAgentId: finId }).where(eq(channels.dmAgentId, devId)).run();
-      db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.kind, "channel")).run();
-      db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, devId)).run();
+      await db.update(channels).set({ dmAgentId: finId }).where(eq(channels.dmAgentId, devId));
+      await db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.kind, "channel"));
+      await db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, devId));
       await kept.close();
       kept = undefined;
 
       const started = Date.now();
-      kept = await startDevFake({ port: 0, dataDir: keepDir, keep: true, logLevel: "error" });
+      kept = await startFake({ port: 0, dataDir: keepDir, keep: true, logLevel: "error" });
       expect(Date.now() - started).toBeLessThan(DM_SEED_WAIT_MS);
       expect(
-        kept.app.db.select({ id: channels.id }).from(channels).where(eq(channels.dmAgentId, devId)).all(),
+        await kept.app.db.select({ id: channels.id }).from(channels).where(eq(channels.dmAgentId, devId)),
       ).toEqual([]);
     } finally {
       await kept?.close();
@@ -3258,7 +3250,7 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-runner-"));
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     owner = await loginOwner(dev.url);
   });
 
@@ -3311,18 +3303,20 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
   }
 
   it("시작하면 고정 러너 토큰 둘(고정 id — dev-fake·dev-fake 제한)로 가짜 러너 둘이 붙어 있고, coder 는 첫 러너의 프로젝트 src/dodok 의 러너 에이전트다", async () => {
-    const row = dev.app.db
-      .select()
-      .from(runnerTokens)
-      .where(eq(runnerTokens.hash, sha256(DEV_FAKE_RUNNER_TOKEN)))
-      .get();
-    expect(row).toMatchObject({ id: DEV_FAKE_RUNNER_ID, label: DEV_FAKE_RUNNER_LABEL, revokedAt: null });
-    expect(
+    const row = await one(
       dev.app.db
         .select()
         .from(runnerTokens)
-        .where(eq(runnerTokens.hash, sha256(DEV_FAKE_LIMITED_RUNNER_TOKEN)))
-        .get(),
+        .where(eq(runnerTokens.hash, sha256(DEV_FAKE_RUNNER_TOKEN))),
+    );
+    expect(row).toMatchObject({ id: DEV_FAKE_RUNNER_ID, label: DEV_FAKE_RUNNER_LABEL, revokedAt: null });
+    expect(
+      await one(
+        dev.app.db
+          .select()
+          .from(runnerTokens)
+          .where(eq(runnerTokens.hash, sha256(DEV_FAKE_LIMITED_RUNNER_TOKEN))),
+      ),
     ).toMatchObject({
       id: DEV_FAKE_LIMITED_RUNNER_ID,
       label: DEV_FAKE_LIMITED_RUNNER_LABEL,
@@ -3353,21 +3347,19 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
       }),
     ]);
     expect(runnerAgents[0]?.providerAgentId).toMatch(/^r-[0-9a-f]{10}$/);
-    const project = dev.app.db
+    const project = await dev.app.db
       .select()
       .from(runnerProjects)
-      .where(eq(runnerProjects.runnerTokenId, row?.id ?? ""))
-      .all();
+      .where(eq(runnerProjects.runnerTokenId, row?.id ?? ""));
     expect(project).toEqual([
       expect.objectContaining({ rootId: "src", relPath: "dodok", label: "dodok", archivedAt: null }),
     ]);
     // 제한 러너는 프로젝트 sandbox/demo 만(에이전트 없음)
     expect(
-      dev.app.db
+      await dev.app.db
         .select()
         .from(runnerProjects)
-        .where(eq(runnerProjects.runnerTokenId, DEV_FAKE_LIMITED_RUNNER_ID))
-        .all(),
+        .where(eq(runnerProjects.runnerTokenId, DEV_FAKE_LIMITED_RUNNER_ID)),
     ).toEqual([expect.objectContaining({ rootId: "sandbox", relPath: "demo", archivedAt: null })]);
   });
 
@@ -3464,14 +3456,14 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
 
     const demo = (await projectsOf(DEV_FAKE_LIMITED_RUNNER_ID)).find((p) => p.relPath === "demo");
     // 제한 러너는 옛 러너 흉내 — isGitTop 을 싣지 않아 git 여부를 모른다. 능력 검사만 보려고 행을 git 으로 둔다
-    dev.app.db.update(runnerProjects).set({ isGit: true }).where(eq(runnerProjects.id, demo!.id)).run();
+    await dev.app.db.update(runnerProjects).set({ isGit: true }).where(eq(runnerProjects.id, demo!.id));
     const refused = await rest("POST", `/runner-projects/${demo!.id}/worktrees`, { label: "x" }).then(
       () => "ok",
       (err: Error) => err.message,
     );
     expect(refused).toContain("→ 400");
     expect(refused).toContain("러너를 업데이트하세요(워크트리는 0.7.0 부터)");
-    dev.app.db.update(runnerProjects).set({ isGit: false }).where(eq(runnerProjects.id, demo!.id)).run();
+    await dev.app.db.update(runnerProjects).set({ isGit: false }).where(eq(runnerProjects.id, demo!.id));
   });
 
   it("main fake runner hello has models, limited has none [작성기 칩 스펙 C3·C4]", async () => {
@@ -3759,11 +3751,12 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
       { timeout: 10_000 },
     );
     const final = ch.created.find((m) => m.authorType === "agent" && m.bodyMd.startsWith("허용받아"));
-    const stored = dev.app.db
-      .select()
-      .from(runs)
-      .where(eq(runs.id, final?.runId ?? ""))
-      .get();
+    const stored = await one(
+      dev.app.db
+        .select()
+        .from(runs)
+        .where(eq(runs.id, final?.runId ?? "")),
+    );
     expect(stored?.usage).toMatchObject({ costUsd: 0.02, costKind: "api" });
   }, 20_000);
 
@@ -3775,13 +3768,16 @@ describe("startDevFake 가짜 러너 — 고정 러너 토큰·coder·/__devfake
     await vi.waitFor(() => expect(answers()).toHaveLength(1), { timeout: 10_000 });
     expect((await ch.send(`<@a:${ch.coderId}> 둘`)).ok).toBe(true);
     await vi.waitFor(() => expect(answers()).toHaveLength(2), { timeout: 10_000 });
-    const usageOf = (runId: string | null | undefined) =>
-      dev.app.db
-        .select()
-        .from(runs)
-        .where(eq(runs.id, runId ?? ""))
-        .get()?.usage;
-    const [first, second] = answers().map((m) => usageOf(m.runId));
+    const usageOf = async (runId: string | null | undefined) =>
+      (
+        await one(
+          dev.app.db
+            .select()
+            .from(runs)
+            .where(eq(runs.id, runId ?? "")),
+        )
+      )?.usage;
+    const [first, second] = await mapAsync(answers(), async (m) => usageOf(m.runId));
     expect(first).toMatchObject({ contextWindow: DEV_FAKE_CONTEXT_WINDOW });
     expect(second?.contextTokens ?? 0).toBeGreaterThan(first?.contextTokens ?? 0);
     const conversationId = answers()[1]?.conversationId ?? "";
@@ -3962,7 +3958,7 @@ describe("startDevFake 가짜 러너 — 다시 발급 뒤 --keep", () => {
   };
 
   it("연결 페이지에서 다시 발급하면 그 자리에서는 새 원문으로 붙고, --keep 으로 다시 띄우면 같은 행이 고정 토큰으로 돌아와 coder 가 그 러너에 남는다", async () => {
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "error" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "error" });
     const owner = await loginOwner(dev.url);
     const reissued = await restAs<{ token: string; record: { id: string } }>(
       dev.url,
@@ -3982,12 +3978,12 @@ describe("startDevFake 가짜 러너 — 다시 발급 뒤 --keep", () => {
     expect(connectedRunners(dev)).toBe(2);
     await dev.close();
 
-    dev = await startDevFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
-    const rows = dev.app.db.select().from(runnerTokens).all();
+    dev = await startFake({ port: 0, dataDir: dir, keep: true, logLevel: "error" });
+    const rows = await dev.app.db.select().from(runnerTokens);
     expect(rows.map((r) => r.id).sort()).toEqual([DEV_FAKE_RUNNER_ID, DEV_FAKE_LIMITED_RUNNER_ID].sort());
     expect(rows.find((r) => r.id === DEV_FAKE_RUNNER_ID)?.hash).toBe(sha256(DEV_FAKE_RUNNER_TOKEN));
     expect(connectedRunners(dev)).toBe(2);
-    const coder = dev.app.db.select().from(agents).where(eq(agents.handle, "coder")).get();
+    const coder = await one(dev.app.db.select().from(agents).where(eq(agents.handle, "coder")));
     expect(coder).toMatchObject({ runnerTokenId: DEV_FAKE_RUNNER_ID, archivedAt: null });
   }, 45_000);
 });
@@ -4022,20 +4018,23 @@ describe("운영 createApp 에는 dev:fake 경로가 없다", () => {
     expect(res.status).toBe(404);
   });
 
-  it("dev:fake 고정 member 계정도 없다 — 그 이메일의 users 행이 없다", () => {
+  it("dev:fake 고정 member 계정도 없다 — 그 이메일의 users 행이 없다", async () => {
     const email = normalizeEmail(DEV_FAKE_MEMBER_EMAIL);
-    const row = app.db
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.workspaceId, app.workspaceId), eq(users.email, email)))
-      .get();
+    const row = await one(
+      app.db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.workspaceId, app.workspaceId), eq(users.email, email))),
+    );
     expect(row).toBeUndefined();
   });
 
-  it("dev:fake 고정 러너 토큰·coder 에이전트도 없다", () => {
+  it("dev:fake 고정 러너 토큰·coder 에이전트도 없다", async () => {
     const hash = createHash("sha256").update(DEV_FAKE_RUNNER_TOKEN).digest("hex");
-    expect(app.db.select().from(runnerTokens).where(eq(runnerTokens.hash, hash)).get()).toBeUndefined();
-    expect(app.db.select().from(agents).where(eq(agents.providerAgentId, "coder")).get()).toBeUndefined();
+    expect(await one(app.db.select().from(runnerTokens).where(eq(runnerTokens.hash, hash)))).toBeUndefined();
+    expect(
+      await one(app.db.select().from(agents).where(eq(agents.providerAgentId, "coder"))),
+    ).toBeUndefined();
   });
 });
 
@@ -4046,7 +4045,7 @@ describe("startDevFake 원격 업데이트 — 가짜 러너·플러그인이 �
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "dodok-dev-fake-update-"));
-    dev = await startDevFake({ port: 0, dataDir: dir, logLevel: "warn" });
+    dev = await startFake({ port: 0, dataDir: dir, logLevel: "warn" });
     owner = await loginOwner(dev.url);
   });
   afterAll(async () => {

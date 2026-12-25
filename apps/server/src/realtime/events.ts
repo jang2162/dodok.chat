@@ -1,7 +1,7 @@
 import type { Message, RunEvent, RunState, TeamRole } from "@dodok/shared";
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import type { Db, DbOrTx } from "../db/client";
-import { channels, memberships } from "../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../db/client";
+import { channels, memberships } from "../db/schema";
 import type { Logger } from "../logger";
 import { channelParticipants } from "../modules/channels/service";
 import { connectionOwners, readableConnections } from "../modules/connections/owner";
@@ -57,7 +57,24 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
     return run && toRunState(run);
   };
 
+  /**
+   * 저장된 뒤에 보낸다 — 받은 쪽이 곧바로 다시 읽어도 같은 것을 보고, 되돌린 일은 알리지 않는다. 구역 밖의 알림(접속 점 등)은 바로 나간다.
+   * 순서는 저장된 순서와 같다(db/section.ts afterCommit)
+   */
+  const sendTo = (to: string | string[]): Pick<ReturnType<WireServer["to"]>, "emit"> => ({
+    emit: (...args) => {
+      opts.db.afterCommit(() => void io.to(to).emit(...args));
+      return true;
+    },
+  });
+
   const fanoutRunEvent = async (event: RunEvent, channelId: string): Promise<void> => {
+    if (!io.sockets.adapter.rooms.has(rooms.channel(channelId))) return;
+    // 끝난 런은 lastState 에 없다 — 그 뒤에 이어 붙은 서브에이전트 활동이면 저장된 상태로 이어 받게 한다
+    const run = lastState.get(event.runId) ?? (await storedState(event.runId));
+    opts.db.afterCommit(() => sendRunEvent(event, channelId, run));
+  };
+  const sendRunEvent = (event: RunEvent, channelId: string, run: RunState | undefined): void => {
     const room = rooms.channel(channelId);
     const members = io.sockets.adapter.rooms.get(room);
     if (!members) return;
@@ -92,8 +109,6 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
     for (const socket of congested) {
       if (sent.has(socket.id)) continue;
       sent.add(socket.id);
-      // 끝난 런은 lastState 에 없다 — 그 뒤에 이어 붙은 서브에이전트 활동이면 저장된 상태로 이어 받게 한다
-      const run = lastState.get(event.runId) ?? (await storedState(event.runId));
       if (!run) {
         opts.logger.warn(
           { runId: event.runId, socketId: socket.id },
@@ -129,27 +144,27 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
             isNull(memberships.deactivatedAt),
           ),
         )
-        .all()
     ).map((row) => row.userId);
 
   // 채널 사실(존재·이름·활동·승인)을 실을 룸 — 페이로드에 채널 행이 없는 이벤트는 매번 읽는다. 없는 채널이면 아무에게도 안 보낸다
   const audienceRow = async (channelId: string) =>
-    opts.db
-      .select({
-        id: channels.id,
-        workspaceId: channels.workspaceId,
-        kind: channels.kind,
-        dmOwnerId: channels.dmOwnerId,
-      })
-      .from(channels)
-      .where(eq(channels.id, channelId))
-      .get();
+    one(
+      opts.db
+        .select({
+          id: channels.id,
+          workspaceId: channels.workspaceId,
+          kind: channels.kind,
+          dmOwnerId: channels.dmOwnerId,
+        })
+        .from(channels)
+        .where(eq(channels.id, channelId)),
+    );
   const audienceOf = async (channelId: string): Promise<string[]> => {
     const row = await audienceRow(channelId);
     return row ? await channelAudience(opts.db, row) : [];
   };
   // 룸이 비면 io.to([]) 는 전체로 내보낸다 — 받을 사람이 없으면 아예 내지 않는다
-  const toAudience = (to: string[]) => (to.length > 0 ? io.to(to) : undefined);
+  const toAudience = (to: string[]) => (to.length > 0 ? sendTo(to) : undefined);
 
   // 자동화 이름도 붙인다 — 안 붙이면 member 화면의 새 자동화 글이 다시 불러오기 전까지 「⚙ 자동화」로만 보인다. 런 루트(runRoot)도 —
   // 웹이 run.state 를 못 받은 탭(오프라인 사본 복원 직후 등)에서도 실시간 답을 루트 아래 묶는다(답 묶음 설계). 대상이 아니면 질의 없음.
@@ -182,7 +197,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
         );
         hydrated = message;
       }
-      io.to(rooms.channel(message.channelId)).emit("message.created", { message: hydrated });
+      sendTo(rooms.channel(message.channelId)).emit("message.created", { message: hydrated });
     }),
     // 구독하지 않은 채널의 새 글을 사이드바가 알도록 본문 없는 신호를 channelAudience 로 낸다. silent 메시지도 저장된 것이라 안 읽은 것이다.
     // 위와 따로 등록한다 — 위 처리기의 다른 예외(룸 emit 등)가 이 신호를 막지 않게. 버스는 등록 순서대로 부르므로 순서는 위가 먼저다
@@ -217,12 +232,13 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       });
     }),
     on("conversation.read", async ({ userId, ...update }) =>
-      io.to(rooms.user(userId)).emit("conversation.read", update),
+      sendTo(rooms.user(userId)).emit("conversation.read", update),
     ),
     on("message.updated", async (p) =>
-      io
-        .to(rooms.channel(p.message.channelId))
-        .emit("message.updated", { ...p, message: await hydrateUpdated(p.message) }),
+      sendTo(rooms.channel(p.message.channelId)).emit("message.updated", {
+        ...p,
+        message: await hydrateUpdated(p.message),
+      }),
     ),
     on("run.state", async (p) => {
       if (TERMINAL_STATUSES.has(p.run.status)) {
@@ -231,7 +247,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       } else {
         lastState.set(p.run.id, p.run);
       }
-      io.to(rooms.channel(p.run.channelId)).emit("run.state", p);
+      sendTo(rooms.channel(p.run.channelId)).emit("run.state", p);
     }),
     on("run.event", async ({ event, channelId }) => {
       await fanoutRunEvent(event, channelId);
@@ -239,7 +255,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       const ended = event.type === "SUBAGENT_FINISHED" || event.type === "SUBAGENT_ERROR";
       if (ended && !lastState.has(event.runId)) resynced.delete(event.runId);
     }),
-    on("tasks.updated", async (p) => io.to(rooms.channel(p.channelId)).emit("tasks.updated", p)),
+    on("tasks.updated", async (p) => sendTo(rooms.channel(p.channelId)).emit("tasks.updated", p)),
     // 승인은 채널 룸이 아니다 — 웹은 한 번에 한 채널만 구독하므로 채널 룸이면 다른 채널을 보고 있을 때 승인 카드도 알림도 아예
     // 닿지 않는다(브라우저 검증 D1·판정 7). 일반 채널은 워크스페이스 룸이어도 노출이 늘지 않는다: 누구나 그 채널을 구독해 같은
     // 페이로드를 받을 수 있다. DM 은 주인만, direct 는 참여자만 구독할 수 있으므로 그들에게만(channelAudience)
@@ -263,51 +279,53 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
     on("channel.hidden", async (p) => {
       if (p.channelIds.length === 0) return;
       const hidden = p.channelIds.map(rooms.channel);
-      io.in(hidden).socketsLeave(hidden);
-      io.to(rooms.everyone).emit("channel.hidden", p);
+      opts.db.afterCommit(() => io.in(hidden).socketsLeave(hidden));
+      sendTo(rooms.everyone).emit("channel.hidden", p);
     }),
     on("channel.member.changed", async (p) =>
-      io.to(rooms.channel(p.channelId)).emit("channel.member.changed", p),
+      sendTo(rooms.channel(p.channelId)).emit("channel.member.changed", p),
     ),
     on("conversation.created", async (p) =>
-      io.to(rooms.channel(p.conversation.channelId)).emit("conversation.created", p),
+      sendTo(rooms.channel(p.conversation.channelId)).emit("conversation.created", p),
     ),
     on("conversation.agent_settings", async (p) =>
-      io.to(rooms.channel(p.channelId)).emit("conversation.agent_settings", p),
+      sendTo(rooms.channel(p.channelId)).emit("conversation.agent_settings", p),
     ),
-    on("conversation.agents", async (p) => io.to(rooms.channel(p.channelId)).emit("conversation.agents", p)),
+    on("conversation.agents", async (p) => sendTo(rooms.channel(p.channelId)).emit("conversation.agents", p)),
     on("conversation.updated", async (p) =>
-      io.to(rooms.channel(p.conversation.channelId)).emit("conversation.updated", p),
+      sendTo(rooms.channel(p.conversation.channelId)).emit("conversation.updated", p),
     ),
-    on("people.changed", async (p) => io.to(rooms.everyone).emit("people.changed", p)),
-    on("me.status", async ({ userId, ...p }) => io.to(rooms.user(userId)).emit("me.status", p)),
-    on("me.sidebar", async ({ userId, ...p }) => io.to(rooms.user(userId)).emit("me.sidebar", p)),
-    on("me.sessionLayout", async ({ userId, ...p }) => io.to(rooms.user(userId)).emit("me.sessionLayout", p)),
-    on("me.notify", async ({ userId, ...p }) => io.to(rooms.user(userId)).emit("me.notify", p)),
-    on("presence.changed", async (p) => io.to(rooms.everyone).emit("presence.changed", p)),
-    on("agents.changed", async (p) => io.to(rooms.everyone).emit("agents.changed", p)),
-    on("typing", async (p) => io.to(rooms.channel(p.channelId)).emit("typing", p)),
-    on("adapter.status", async (p) => io.to(rooms.everyone).emit("adapter.status", p)),
+    on("people.changed", async (p) => sendTo(rooms.everyone).emit("people.changed", p)),
+    on("me.status", async ({ userId, ...p }) => sendTo(rooms.user(userId)).emit("me.status", p)),
+    on("me.sidebar", async ({ userId, ...p }) => sendTo(rooms.user(userId)).emit("me.sidebar", p)),
+    on("me.sessionLayout", async ({ userId, ...p }) =>
+      sendTo(rooms.user(userId)).emit("me.sessionLayout", p),
+    ),
+    on("me.notify", async ({ userId, ...p }) => sendTo(rooms.user(userId)).emit("me.notify", p)),
+    on("presence.changed", async (p) => sendTo(rooms.everyone).emit("presence.changed", p)),
+    on("agents.changed", async (p) => sendTo(rooms.everyone).emit("agents.changed", p)),
+    on("typing", async (p) => sendTo(rooms.channel(p.channelId)).emit("typing", p)),
+    on("adapter.status", async (p) => sendTo(rooms.everyone).emit("adapter.status", p)),
     on("system.notice", async ({ userId, ...notice }) =>
-      io.to(userId === undefined ? rooms.everyone : rooms.user(userId)).emit("system.notice", notice),
+      sendTo(userId === undefined ? rooms.everyone : rooms.user(userId)).emit("system.notice", notice),
     ),
     // 연결 상태는 admin 이상에게 전체, member 에게는 그 사람의 연결만(연결 탭 통합 스펙 5.3) — 운영 화면은 admin 이상(팀 스펙 「역할과
     // 권한」 표)
     on("setup.status", async (p) => {
       const admins = await roleRooms(["owner", "admin"]);
-      if (admins.length > 0) io.to(admins).emit("setup.status", p);
+      if (admins.length > 0) sendTo(admins).emit("setup.status", p);
       // 연결을 하나라도 가진 member 에게만 — 가진 것이 없으면 걸러진 상태가 비어 보낼 것이 없다
       const owners = await connectionOwners(opts.db, opts.workspaceId);
       const holders = new Set([...owners.gateways.values(), ...owners.runners.values()]);
       for (const userId of (await roleUsers(["member"])).filter((id) => holders.has(id)))
-        io.to(rooms.user(userId)).emit("setup.status", {
+        sendTo(rooms.user(userId)).emit("setup.status", {
           status: setupStatusFor(p.status, readableConnections(owners, { id: userId, role: "member" })),
         });
     }),
-    on("connections.changed", async (p) => io.to(rooms.everyone).emit("connections.changed", p)),
+    on("connections.changed", async (p) => sendTo(rooms.everyone).emit("connections.changed", p)),
     on("ops.event", async (p) => {
       const admins = await roleRooms(["owner", "admin"]);
-      if (admins.length > 0) io.to(admins).emit("ops.event", p);
+      if (admins.length > 0) sendTo(admins).emit("ops.event", p);
     }),
   ];
 

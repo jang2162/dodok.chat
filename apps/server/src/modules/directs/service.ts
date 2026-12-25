@@ -12,12 +12,12 @@ import {
   type TeamRole,
   tokenize,
 } from "@dodok/shared";
-import { and, desc, eq, max, sql } from "drizzle-orm";
+import { and, desc, eq, max, sql, asc } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { readableChannelSql } from "../../auth/channel-access";
 import { membershipOf, roleOf } from "../../auth/roles";
-import type { Db, DbOrTx } from "../../db/client";
-import { agents, channelMembers, channels, conversations } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agents, channelMembers, channels, conversations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { agentForRole, apiAgent, getAgent } from "../agents/service";
 import { type ChannelRecord, rowToChannel } from "../channels/service";
@@ -44,21 +44,21 @@ export function directKey(participants: Participants): string {
 }
 
 async function findDirect(db: DbOrTx, workspaceId: string, key: string): Promise<ChannelRecord | undefined> {
-  const row = await db
-    .select()
-    .from(channels)
-    .where(
-      and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "direct"), eq(channels.directKey, key)),
-    )
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(channels)
+      .where(
+        and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "direct"), eq(channels.directKey, key)),
+      ),
+  );
   return row ? rowToChannel(row) : undefined;
 }
 
 /**
  * 그 묶음의 direct 를 찾거나 만든다 — 검사 없이(검사는 openDirect). userIds 는 연 사람을 포함한다. 유일 색인에 걸리면 넣지 않고 다시
- * 읽는다: 동시에 두 번 열어도 행은 하나다(findOrCreateDm 과 같은 꼴). 이 갈래는 한 프로세스에서는 방어용이다 — better-sqlite3 의
- * 트랜잭션은 동기라 앞의 findDirect 와 insert 사이에 다른 요청이 끼지 못하고, 색인에 걸리는 행은 늘 findDirect 가 먼저 찾는다.
- * DB 를 여럿이 쓰게 되면 그때 쓰인다. 에이전트 참여자가 없으면(한 줄기) 그 대화 하나를 같은 트랜잭션에 만든다 — 세션이 있는 묶음은
+ * 읽는다: 동시에 두 번 열어도 행은 하나다(findOrCreateDm 과 같은 꼴). 이 갈래는 방어용이다 — 구역이 하나씩만
+ * 돌아 앞의 findDirect 와 insert 사이에 다른 요청이 끼지 못한다. 에이전트 참여자가 없으면(한 줄기) 그 대화 하나를 같은 트랜잭션에 만든다 — 세션이 있는 묶음은
  * 첫 보내기(newConversation)가 만든다
  */
 export async function findOrCreateDirect(
@@ -70,49 +70,47 @@ export async function findOrCreateDirect(
   return db.tx(async (tx) => {
     const found = await findDirect(tx, input.workspaceId, key);
     if (found) return { channel: found, created: false };
-    const row = await tx
-      .insert(channels)
-      .values({
-        id: uuidv7(),
-        workspaceId: input.workspaceId,
-        name: "direct",
-        relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
-        visibility: "private",
-        createdBy: input.createdBy,
-        createdAt: now,
-        sessionPolicy: { create: "members" },
-        kind: "direct",
-        directKey: key,
-      })
-      .onConflictDoNothing()
-      .returning()
-      .get();
+    const row = await one(
+      tx
+        .insert(channels)
+        .values({
+          id: uuidv7(),
+          workspaceId: input.workspaceId,
+          name: "direct",
+          relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
+          visibility: "private",
+          createdBy: input.createdBy,
+          createdAt: now,
+          sessionPolicy: { create: "members" },
+          kind: "direct",
+          directKey: key,
+        })
+        .onConflictDoNothing()
+        .returning(),
+    );
     if (!row) {
       const raced = await findDirect(tx, input.workspaceId, key);
       if (!raced) throw apiError("INTERNAL", "direct channel conflict without a row");
       return { channel: raced, created: false };
     }
-    await tx
-      .insert(channelMembers)
-      .values([
-        ...input.userIds.map((memberId) => ({
-          id: uuidv7(),
-          channelId: row.id,
-          memberType: "user",
-          memberId,
-          role: "member",
-          joinedAt: now,
-        })),
-        ...input.agentIds.map((memberId) => ({
-          id: uuidv7(),
-          channelId: row.id,
-          memberType: "agent",
-          memberId,
-          autoRespond: false,
-          joinedAt: now,
-        })),
-      ])
-      .run();
+    await tx.insert(channelMembers).values([
+      ...input.userIds.map((memberId) => ({
+        id: uuidv7(),
+        channelId: row.id,
+        memberType: "user",
+        memberId,
+        role: "member",
+        joinedAt: now,
+      })),
+      ...input.agentIds.map((memberId) => ({
+        id: uuidv7(),
+        channelId: row.id,
+        memberType: "agent",
+        memberId,
+        autoRespond: false,
+        joinedAt: now,
+      })),
+    ]);
     if (input.agentIds.length === 0) {
       await createConversation(tx, {
         channelId: row.id,
@@ -192,8 +190,7 @@ export async function directHumanRoles(
     await db
       .select({ memberId: channelMembers.memberId })
       .from(channelMembers)
-      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "user")))
-      .all(),
+      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "user"))),
     async (row) => roleOf(db, workspaceId, row.memberId),
   );
 }
@@ -220,16 +217,17 @@ export async function directRunBlock(
   db: DbOrTx,
   input: { channelId: string; agentId: string; requestedBy: string | null },
 ): Promise<DirectRunBlock | null> {
-  const channel = await db
-    .select({
-      kind: channels.kind,
-      workspaceId: channels.workspaceId,
-      dmOwnerId: channels.dmOwnerId,
-      dmAgentId: channels.dmAgentId,
-    })
-    .from(channels)
-    .where(eq(channels.id, input.channelId))
-    .get();
+  const channel = await one(
+    db
+      .select({
+        kind: channels.kind,
+        workspaceId: channels.workspaceId,
+        dmOwnerId: channels.dmOwnerId,
+        dmAgentId: channels.dmAgentId,
+      })
+      .from(channels)
+      .where(eq(channels.id, input.channelId)),
+  );
   // 에이전트 DM 의 세션에 초대한 에이전트(세션 에이전트 초대 I15) — 주인의 지금 역할로 본다(DM 의 사람은 주인 하나라 시킨 사람과 같다. 늦은
   // 정본의 릴레이처럼 시킨 사람이 없는 런도 주인이 부른 것이다). DM 의 원래 에이전트는 dmReadOnlyReason 이 맡는다
   if (channel?.kind === "dm") {
@@ -251,7 +249,7 @@ async function participantRows(db: DbOrTx, channelId: string): Promise<Participa
     .select({ type: channelMembers.memberType, id: channelMembers.memberId })
     .from(channelMembers)
     .where(eq(channelMembers.channelId, channelId))
-    .all();
+    .orderBy(asc(channelMembers.joinedAt), asc(channelMembers.id));
   return {
     userIds: rows.filter((r) => r.type === "user").map((r) => r.id),
     agentIds: rows.filter((r) => r.type === "agent").map((r) => r.id),
@@ -263,11 +261,12 @@ async function participantRows(db: DbOrTx, channelId: string): Promise<Participa
  * 동안 바뀌지 않으므로 열로 두지 않고 읽는다. 보관한 에이전트도 센다 — 보관으로 한 줄기·세션이 갈리면 이미 있는 세션이 갈 곳을 잃는다
  */
 export async function directHasAgents(db: DbOrTx, channelId: string): Promise<boolean> {
-  const row = await db
-    .select({ id: channelMembers.id })
-    .from(channelMembers)
-    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "agent")))
-    .get();
+  const row = await one(
+    db
+      .select({ id: channelMembers.id })
+      .from(channelMembers)
+      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "agent"))),
+  );
   return row !== undefined;
 }
 
@@ -331,8 +330,7 @@ export async function listDirects(
       and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "direct"), readableChannelSql(userId)),
     )
     .groupBy(channels.id)
-    .orderBy(desc(sql`coalesce(${lastAt}, ${channels.createdAt})`), desc(channels.id))
-    .all();
+    .orderBy(desc(sql`coalesce(${lastAt}, ${channels.createdAt})`), desc(channels.id));
   if (rows.length === 0) return [];
   const people = new Map((await listPeople(db, workspaceId)).map((p) => [p.id, p]));
   return mapAsync(rows, async ({ channel: row, lastAt: at }) => {
@@ -342,7 +340,7 @@ export async function listDirects(
       channel,
       users: userIds.filter((id) => id !== userId).flatMap((id) => people.get(id) ?? []),
       agents: await flatMapAsync(agentIds, async (id) => {
-        const agentRow = await db.select().from(agents).where(eq(agents.id, id)).get();
+        const agentRow = await one(db.select().from(agents).where(eq(agents.id, id)));
         return agentRow && agentRow.archivedAt === null
           ? [agentForRole(await apiAgent(db, agentRow), role)]
           : [];

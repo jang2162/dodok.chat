@@ -5,7 +5,7 @@ import { v7 as uuid } from "uuid";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
 import type { Db } from "../src/db/client";
-import { channels, conversations, opsEvents, runs, users } from "../src/db/schema.sqlite";
+import { channels, conversations, opsEvents, runs, users } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
@@ -40,8 +40,8 @@ let gate: RunGate;
 let bus: ServerBus;
 
 beforeEach(async () => {
-  db = newTestDb();
-  ({ workspaceId, userId } = seedWorkspace(db));
+  db = await newTestDb();
+  ({ workspaceId, userId } = await seedWorkspace(db));
   agentId = (await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" })).id;
   clock = DAY(12);
   bus = new ServerBus();
@@ -56,18 +56,16 @@ beforeEach(async () => {
 });
 
 /** 같은 워크스페이스의 사람 하나 더 — direct 의 상대 */
-function seedWorkspaceUser(): string {
+async function seedWorkspaceUser(): Promise<string> {
   const id = uuid();
-  db.insert(users)
-    .values({
-      id,
-      workspaceId,
-      handle: `p${Math.random()}`,
-      displayName: "p",
-      authProvider: "local",
-      createdAt: clock,
-    })
-    .run();
+  await db.insert(users).values({
+    id,
+    workspaceId,
+    handle: `p${Math.random()}`,
+    displayName: "p",
+    authProvider: "local",
+    createdAt: clock,
+  });
   return id;
 }
 
@@ -77,18 +75,21 @@ async function channel(relayPolicy?: z.input<typeof RelayPolicy>) {
 
 /** 관문을 거치지 않고 오늘 런 n 개를 깐다 */
 async function fill(channelId: string, n: number, at = clock) {
-  for (let i = 0; i < n; i++) {
-    await insertRun(db, {
-      channelId,
-      conversationId: await channelConversation(db, channelId),
-      agentId,
-      triggerKind: "mention",
-      rootMessageId: ROOT,
-      relayDepth: 0,
-      sessionKey: "k",
-      createdAt: at,
-    });
-  }
+  const conversationId = await channelConversation(db, channelId);
+  // 구역 하나로 — 하나씩 저장하면 천 개에 몇 초가 걸린다
+  await db.section(async () => {
+    for (let i = 0; i < n; i++)
+      await insertRun(db, {
+        channelId,
+        conversationId,
+        agentId,
+        triggerKind: "mention",
+        rootMessageId: ROOT,
+        relayDepth: 0,
+        sessionKey: "k",
+        createdAt: at,
+      });
+  });
 }
 
 const plan = async (channelId: string) => ({
@@ -100,7 +101,7 @@ const plan = async (channelId: string) => ({
   relayDepth: 0,
 });
 const limitMessages = () => created.filter((m) => m.systemMeta?.kind === "run_limit");
-const events = () => db.select().from(opsEvents).where(eq(opsEvents.kind, "run_limit")).all();
+const events = async () => db.select().from(opsEvents).where(eq(opsEvents.kind, "run_limit"));
 
 describe("countRunsTodayInWorkspace", () => {
   it("현지 자정 이후 모든 채널의 런을 센다", async () => {
@@ -123,7 +124,7 @@ describe("RunGate", () => {
     expect(run).not.toBeNull();
     expect(await gate.check(await channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 300 });
     expect(await gate.enqueue(await plan(c.id), {})).toBeNull();
-    expect(db.select().from(runs).all()).toHaveLength(300);
+    expect(await db.select().from(runs)).toHaveLength(300);
   });
 
   it("워크스페이스 설정이 null 이면 1000개여도 통과", async () => {
@@ -160,7 +161,7 @@ describe("RunGate", () => {
       ],
       [c.id, "오늘 런 한도(3)에 도달했습니다 — 내일 0시에 풀립니다", { scope: "workspace", limit: 3 }],
     ]);
-    const rows = events();
+    const rows = await events();
     expect(rows.map((r) => [r.key, r.count, r.severity, r.detail])).toEqual(
       expect.arrayContaining([
         [`channel:${c.id}`, 2, "warn", { limit: 2 }],
@@ -197,14 +198,13 @@ describe("RunGate", () => {
   });
 
   it("채널 한도는 일반 채널에만 — relay_policy 에 한도가 남은 direct 라도 채널 한도로 막히지 않는다", async () => {
-    const peer = seedWorkspaceUser();
+    const peer = await seedWorkspaceUser();
     const direct = await createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [peer] });
     // direct 는 한도를 바꿀 길이 없다(채널 관리 VALIDATION) — 행을 직접 고쳐 일반 채널 갈래로 새지 않는지 본다
     await db
       .update(channels)
       .set({ relayPolicy: { maxRelayTurns: 4, allowPairs: "all", dailyRunLimit: 1 } })
-      .where(eq(channels.id, direct.id))
-      .run();
+      .where(eq(channels.id, direct.id));
     await fill(direct.id, 3);
     expect(await gate.check(await channelConversation(db, direct.id))).toBeNull();
   });
@@ -235,7 +235,7 @@ describe("RunGate", () => {
       [c.id, b],
     ]);
     // 사건은 채널 단위 한 줄 그대로
-    expect(events().map((r) => [r.key, r.count])).toEqual([[`channel:${c.id}`, 4]]);
+    expect((await events()).map((r) => [r.key, r.count])).toEqual([[`channel:${c.id}`, 4]]);
   });
 
   it("하루 한 번은 (세션, 스레드) 단위 — 스레드에 먼저 남아도 최상위에 한 번 더, 같은 스레드에는 두 번 남지 않는다", async () => {
@@ -270,7 +270,7 @@ describe("RunGate", () => {
       limit: 1,
     });
     expect(limitMessages()).toEqual([]);
-    expect(events().map((r) => [r.key, r.count])).toEqual([[`channel:${c.id}`, 1]]);
+    expect((await events()).map((r) => [r.key, r.count])).toEqual([[`channel:${c.id}`, 1]]);
     expect(await gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
     expect(limitMessages().map((m) => m.threadRootId ?? null)).toEqual([root.id]);
   });
@@ -347,7 +347,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
     await bus.emit("conversation.updated", {
       conversation: (await getConversation(db, sub.id)) as Conversation,
     });
-    db.update(conversations).set({ closedAt: null }).where(eq(conversations.id, sub.id)).run();
+    await db.update(conversations).set({ closedAt: null }).where(eq(conversations.id, sub.id));
     await reserveClose(db, sub.id, { runId: uuid(), resultText: "다시" });
     await gate.enqueue(inSub, { message });
     expect(notices()).toBe(2);

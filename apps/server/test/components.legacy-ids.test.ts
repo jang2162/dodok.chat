@@ -2,7 +2,7 @@ import type { ComponentsV1, Message } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { messages } from "../src/db/schema.sqlite";
+import { messages } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
@@ -69,8 +69,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
     await app.db
       .update(messages)
       .set({ components: JSON.parse(json) as ComponentsV1, componentState: { ...state, consumed } })
-      .where(eq(messages.id, created.id))
-      .run();
+      .where(eq(messages.id, created.id));
     return { channel, message: created };
   }
 

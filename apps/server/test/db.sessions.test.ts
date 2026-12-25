@@ -1,47 +1,44 @@
-import { eq, sql } from "drizzle-orm";
+import { one } from "../src/db/client";
+import { eq } from "drizzle-orm";
+import { v7 as uuidv7 } from "uuid";
 import { describe, expect, it } from "vitest";
-import { agentSessions, agents, channelMembers, channels, users, workspaces } from "../src/db/schema.sqlite";
-import { newTestDb } from "./helpers/db";
+import { agentSessions, agents, channelMembers, channels, users, workspaces } from "../src/db/schema";
+import { newTestDb, rawSql } from "./helpers/db";
 import { channelConversation, seedChannelWithAgent } from "./helpers/seed";
 
 describe("agent_sessions", () => {
   it("채널·에이전트당 한 행이고 promptRevision 기본값은 1", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const { channelId, agentId } = await seedChannelWithAgent(db);
-    expect((await db.select().from(channels).where(eq(channels.id, channelId)).get())?.promptRevision).toBe(
-      1,
-    );
-    await db
-      .insert(agentSessions)
-      .values({
-        id: "01",
+    expect((await one(db.select().from(channels).where(eq(channels.id, channelId))))?.promptRevision).toBe(1);
+    await db.insert(agentSessions).values({
+      id: uuidv7(),
+      channelId,
+      conversationId: await channelConversation(db, channelId),
+      agentId,
+      sessionKey: "k",
+      promptRevisionAtStart: 1,
+    });
+    await expect(async () =>
+      db.insert(agentSessions).values({
+        id: uuidv7(),
         channelId,
         conversationId: await channelConversation(db, channelId),
         agentId,
         sessionKey: "k",
         promptRevisionAtStart: 1,
-      })
-      .run();
-    await expect(async () =>
-      db
-        .insert(agentSessions)
-        .values({
-          id: "02",
-          channelId,
-          conversationId: await channelConversation(db, channelId),
-          agentId,
-          sessionKey: "k",
-          promptRevisionAtStart: 1,
-        })
-        .run(),
-    ).rejects.toThrow(/UNIQUE/);
+      }),
+    ).rejects.toMatchObject({ cause: { code: "23505" } });
   });
 
-  it("Better Auth 테이블이 마이그레이션에 포함된다", () => {
-    const db = newTestDb();
-    const names = db
-      .all<{ name: string }>(sql`select name from sqlite_master where type='table'`)
-      .map((r) => r.name);
+  it("Better Auth 테이블이 마이그레이션에 포함된다", async () => {
+    const db = await newTestDb();
+    const names = (
+      await rawSql<{ name: string }>(
+        db,
+        "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public'",
+      )
+    ).map((r) => r.name);
     expect(names).toEqual(
       expect.arrayContaining(["user", "session", "account", "verification", "agent_sessions"]),
     );
@@ -50,21 +47,21 @@ describe("agent_sessions", () => {
 
 describe("seedChannelWithAgent", () => {
   it("workspaces·users·agents·channels·channel_members 에 행을 만든다", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const ids = await seedChannelWithAgent(db, { agentHandle: "fin", channelName: "ops" });
-    expect((await db.select().from(workspaces).all()).map((r) => r.id)).toEqual([ids.workspaceId]);
-    expect(await db.select().from(users).get()).toMatchObject({
+    expect((await db.select().from(workspaces)).map((r) => r.id)).toEqual([ids.workspaceId]);
+    expect(await one(db.select().from(users))).toMatchObject({
       id: ids.userId,
       workspaceId: ids.workspaceId,
       authProvider: "local",
     });
-    expect(await db.select().from(agents).get()).toMatchObject({
+    expect(await one(db.select().from(agents))).toMatchObject({
       id: ids.agentId,
       provider: "openclaw",
       providerAgentId: "fin",
       handle: "fin",
     });
-    expect(await db.select().from(channels).get()).toMatchObject({
+    expect(await one(db.select().from(channels))).toMatchObject({
       id: ids.channelId,
       name: "ops",
       relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
@@ -73,8 +70,7 @@ describe("seedChannelWithAgent", () => {
     const members = await db
       .select({ memberType: channelMembers.memberType, memberId: channelMembers.memberId })
       .from(channelMembers)
-      .where(eq(channelMembers.channelId, ids.channelId))
-      .all();
+      .where(eq(channelMembers.channelId, ids.channelId));
     expect(members).toEqual(
       expect.arrayContaining([
         { memberType: "user", memberId: ids.userId },

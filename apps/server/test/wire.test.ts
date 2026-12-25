@@ -1,3 +1,5 @@
+import { inOrg, MANY_ROUND_TRIPS_MS } from "./helpers/db";
+import { sole } from "../src/db/client";
 import {
   type AdapterStatus,
   ApiError,
@@ -15,7 +17,7 @@ import { Server } from "socket.io";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { attachments, componentInteractions, messageReactions } from "../src/db/schema.sqlite";
+import { attachments, componentInteractions, messageReactions } from "../src/db/schema";
 import { apiError } from "../src/http/errors";
 import type { Logger } from "../src/logger";
 import { createAgent } from "../src/modules/agents/service";
@@ -166,6 +168,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
 
   it("(a) 접속하면 조직 룸에 들어간다", async () => {
     const socket = await connect();
+    await roundTrip(socket);
     const serverSocket = app.io.sockets.sockets.get(socket.id as string);
     expect(serverSocket?.rooms.has(`org:${app.workspaceId}`)).toBe(true);
   });
@@ -203,8 +206,8 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const missing = await socket.emitWithAck("channel.subscribe", { channelId: uuid() });
     expect(missing).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 
-    const other = seedWorkspace(app.db, { userHandle: "stranger" });
-    const foreign = await createChannel(app.db, {
+    const other = await seedWorkspace(app.db, { userHandle: "stranger" });
+    const foreign = await createChannel(inOrg(app.db, other.workspaceId), {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "x",
@@ -255,8 +258,8 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
 
   it("(c) message.send — 없는 채널·다른 워크스페이스 채널 NOT_FOUND, 잘못된 입력 VALIDATION", async () => {
     const socket = await connect();
-    const other = seedWorkspace(app.db, { userHandle: "stranger2" });
-    const foreign = await createChannel(app.db, {
+    const other = await seedWorkspace(app.db, { userHandle: "stranger2" });
+    const foreign = await createChannel(inOrg(app.db, other.workspaceId), {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "y",
@@ -298,24 +301,28 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     expect(first).toMatchObject({ messages: [], hasMore: false, latestSeq: 2 });
   });
 
-  it("(d) 201개면 lastSeq: 0 은 가장 오래된 200개와 hasMore·latestSeq 201, lastSeq 없으면 메시지 없이 latestSeq 만", async () => {
-    const socket = await connect();
-    const channel = await newChannel("wire-d-many");
-    for (let n = 1; n <= 201; n++) {
-      await createUserMessage(app.db, app.bus, {
-        conversationId: await channelConversation(app.db, channel.id),
-        authorId: app.ownerUserId,
-        bodyMd: `m${n}`,
-        clientMsgId: `dm-${n}`,
-      });
-    }
-    const recent = await subscribe(socket, channel.id);
-    expect(recent).toMatchObject({ messages: [], hasMore: false, latestSeq: 201 });
-    const oldest = await subscribe(socket, channel.id, 0);
-    expect(oldest.messages.map((m) => m.seq)).toEqual(Array.from({ length: 200 }, (_, i) => i + 1));
-    expect(oldest.hasMore).toBe(true);
-    expect(oldest.latestSeq).toBe(201);
-  });
+  it(
+    "(d) 201개면 lastSeq: 0 은 가장 오래된 200개와 hasMore·latestSeq 201, lastSeq 없으면 메시지 없이 latestSeq 만",
+    async () => {
+      const socket = await connect();
+      const channel = await newChannel("wire-d-many");
+      for (let n = 1; n <= 201; n++) {
+        await createUserMessage(app.db, app.bus, {
+          conversationId: await channelConversation(app.db, channel.id),
+          authorId: app.ownerUserId,
+          bodyMd: `m${n}`,
+          clientMsgId: `dm-${n}`,
+        });
+      }
+      const recent = await subscribe(socket, channel.id);
+      expect(recent).toMatchObject({ messages: [], hasMore: false, latestSeq: 201 });
+      const oldest = await subscribe(socket, channel.id, 0);
+      expect(oldest.messages.map((m) => m.seq)).toEqual(Array.from({ length: 200 }, (_, i) => i + 1));
+      expect(oldest.hasMore).toBe(true);
+      expect(oldest.latestSeq).toBe(201);
+    },
+    MANY_ROUND_TRIPS_MS,
+  );
 
   it("(e) typing 은 보낸 사람을 뺀 구독자에게 사람 타이핑으로 중계(그 세션을 싣고), 구독하지 않은 채널로는 안 보낸다", async () => {
     const a = await connect();
@@ -401,18 +408,15 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       bodyMd: "card",
       components: { blocks: [{ type: "actions", items: [{ type: "button", id: "ok", label: "OK" }] }] },
     });
-    app.db
-      .insert(componentInteractions)
-      .values({
-        id: uuid(),
-        messageId: card.id,
-        componentId: card.components?.id ?? "",
-        userId: app.ownerUserId,
-        itemId: "ok",
-        values: {},
-        createdAt: new Date(),
-      })
-      .run();
+    await app.db.insert(componentInteractions).values({
+      id: uuid(),
+      messageId: card.id,
+      componentId: card.components?.id ?? "",
+      userId: app.ownerUserId,
+      itemId: "ok",
+      values: {},
+      createdAt: new Date(),
+    });
 
     const expected = Promise.all([
       waitFor(member, "message.created", (p) => p.message.id === card.id),
@@ -428,24 +432,28 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       // 채널을 구독하지 않은 탭도 받는다 — 보관·이름 바꾸기가 사이드바에 닿게
       waitFor(outsider, "channel.updated"),
     ]);
-    await app.bus.emit("message.created", { message: card });
-    await app.bus.emit("message.updated", { message });
-    await app.bus.emit("run.state", { run });
-    await app.bus.emit("run.event", { event, channelId: channel.id });
-    await app.bus.emit("channel.updated", { channel: record });
-    await app.bus.emit("channel.member.changed", { channelId: channel.id, members });
-    await app.bus.emit("typing", {
-      channelId: channel.id,
-      conversationId: run.conversationId,
-      actorType: "agent",
-      actorId: run.agentId,
-    });
+    await app.db.section(async () => app.bus.emit("message.created", { message: card }));
+    await app.db.section(async () => app.bus.emit("message.updated", { message }));
+    await app.db.section(async () => app.bus.emit("run.state", { run }));
+    await app.db.section(async () => app.bus.emit("run.event", { event, channelId: channel.id }));
+    await app.db.section(async () => app.bus.emit("channel.updated", { channel: record }));
+    await app.db.section(async () =>
+      app.bus.emit("channel.member.changed", { channelId: channel.id, members }),
+    );
+    await app.db.section(async () =>
+      app.bus.emit("typing", {
+        channelId: channel.id,
+        conversationId: run.conversationId,
+        actorType: "agent",
+        actorId: run.agentId,
+      }),
+    );
     const adapterStatus: AdapterStatus = {
       provider: "openclaw",
       gateways: [fakeGatewayStatus({ gateway: "reconnecting", bridge: "down" })],
     };
-    await app.bus.emit("adapter.status", adapterStatus);
-    await app.bus.emit("system.notice", { level: "warn", message: "notice" });
+    await app.db.section(async () => app.bus.emit("adapter.status", adapterStatus));
+    await app.db.section(async () => app.bus.emit("system.notice", { level: "warn", message: "notice" }));
 
     const [
       cardCreated,
@@ -494,13 +502,12 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       bodyMd: "반응",
       clientMsgId: "r-1",
     });
-    app.db
+    await app.db
       .insert(messageReactions)
-      .values({ messageId: message.id, userId: app.ownerUserId, emoji: "👍", createdAt: new Date() })
-      .run();
+      .values({ messageId: message.id, userId: app.ownerUserId, emoji: "👍", createdAt: new Date() });
 
     const created = waitFor(member, "message.created", (p) => p.message.id === message.id);
-    await app.bus.emit("message.created", { message });
+    await app.db.section(async () => app.bus.emit("message.created", { message }));
     expect((await created).message.reactions).toEqual([
       { emoji: "👍", count: 1, userIds: [app.ownerUserId] },
     ]);
@@ -698,25 +705,26 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     const route = vi.fn(async () => {});
     const socket = await start({ route });
     const channel = await newChannel("solo-attach-ok");
-    const row = app.db
-      .insert(attachments)
-      .values({
-        id: uuid(),
-        channelId: channel.id,
-        uploaderType: "user",
-        uploaderId: app.ownerUserId,
-        kind: "image",
-        name: "a.png",
-        mime: "image/png",
-        size: 10,
-        width: 4,
-        height: 3,
-        sha256: "0".repeat(64),
-        messageId: null,
-        createdAt: new Date(),
-      })
-      .returning()
-      .get();
+    const row = await sole(
+      app.db
+        .insert(attachments)
+        .values({
+          id: uuid(),
+          channelId: channel.id,
+          uploaderType: "user",
+          uploaderId: app.ownerUserId,
+          kind: "image",
+          name: "a.png",
+          mime: "image/png",
+          size: 10,
+          width: 4,
+          height: 3,
+          sha256: "0".repeat(64),
+          messageId: null,
+          createdAt: new Date(),
+        })
+        .returning(),
+    );
     const payload = {
       channelId: channel.id,
       ...(await sendTarget(app.db, channel.id)),
@@ -848,7 +856,9 @@ describe("wire 백프레셔 (wireMaxPending: 3)", () => {
     const seenFast = recordEvents(fast, ["run.event"]);
     const run = runState(channel.id);
     const emitEvent = async (seq: number) =>
-      app.bus.emit("run.event", { event: textDelta(run.id, seq), channelId: channel.id });
+      app.db.section(async () =>
+        app.bus.emit("run.event", { event: textDelta(run.id, seq), channelId: channel.id }),
+      );
     const serverSlow = app.io.sockets.sockets.get(slow.id as string);
     if (!serverSlow) throw new Error("server socket");
     // engine.io Socket 의 writeBuffer — flush 때 새 배열로 바뀌므로 매번 프로퍼티로 읽는다
@@ -862,10 +872,10 @@ describe("wire 백프레셔 (wireMaxPending: 3)", () => {
       );
 
     const started = waitFor(slow, "run.state");
-    await app.bus.emit("run.state", { run });
+    await app.db.section(async () => app.bus.emit("run.state", { run }));
     await started;
     const latest: RunState = { ...run, status: "tool" };
-    await app.bus.emit("run.state", { run: latest });
+    await app.db.section(async () => app.bus.emit("run.state", { run: latest }));
     const first = waitFor(slow, "run.event", (p) => p.event.seq === 1);
     await emitEvent(1);
     await first;

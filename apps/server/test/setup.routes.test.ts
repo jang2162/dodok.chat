@@ -9,7 +9,7 @@ import { v7 as uuid } from "uuid";
 import { gzipSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { memberships, users } from "../src/db/schema.sqlite";
+import { memberships, users } from "../src/db/schema";
 import { PLUGIN_BUNDLE_ENTRY } from "../src/modules/setup/plugin-file";
 import { createLatestPluginRelease } from "../src/modules/setup/plugin-latest";
 import { bootTestApp, login } from "./helpers/app";
@@ -43,19 +43,16 @@ async function userWithRole(app: App, handle: string, role: string | null) {
     { id, email: `${handle}@dodok.local`, name: handle, emailVerified: true },
     { method: "email-password" },
   );
-  app.db
-    .insert(users)
-    .values({
-      id,
-      workspaceId: app.workspaceId,
-      handle,
-      displayName: handle,
-      authProvider: "local",
-      createdAt: new Date(),
-    })
-    .run();
+  await app.db.insert(users).values({
+    id,
+    workspaceId: app.workspaceId,
+    handle,
+    displayName: handle,
+    authProvider: "local",
+    createdAt: new Date(),
+  });
   if (role !== null)
-    app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role }).run();
+    await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
   const session = await ctx.internalAdapter.createSession(id);
   return { id, headers: { authorization: `Bearer ${session.token}` } };
 }

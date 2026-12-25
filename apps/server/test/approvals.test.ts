@@ -1,3 +1,4 @@
+import type { Db } from "../src/db/client";
 import { AdapterError, type ProviderApproval } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { type Agent, Approval, type ApprovalDecision, type RunState } from "@dodok/shared";
@@ -17,7 +18,7 @@ import type { RunTimeouts } from "../src/modules/runs/orchestrator";
 import { createAdapterRegistry } from "../src/adapters/registry";
 import { createServices } from "../src/wiring";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { channelConversation, seedChannelWithAgent, sendTarget } from "./helpers/seed";
 import { connectWire, recordEvents, type WireClient, waitFor } from "./helpers/wire";
@@ -109,8 +110,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await app.close();
   });
 
-  const sessionKeyOf = async (providerAgentId: string, channelId: string) =>
-    adapter.sessionKeyFor(providerAgentId, await channelConversation(app.db, channelId));
+  const sessionKeyOf = async (providerAgentId: string, channelId: string, db: Db = app.db) =>
+    adapter.sessionKeyFor(providerAgentId, await channelConversation(db, channelId));
 
   async function newChannel(): Promise<ChannelRecord> {
     const created = await createChannel(app.db, {
@@ -664,7 +665,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const approvalId = (await requested).approval.id;
     const resolved = waitFor(socket, "approval.resolved");
 
-    await app.services.approvals.cancelForRun(run.id, "run-aborted");
+    await app.db.section(async () => app.services.approvals.cancelForRun(run.id, "run-aborted"));
 
     expect((await resolved).approval).toMatchObject({
       id: approvalId,
@@ -716,7 +717,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     // 다른 워크스페이스의 승인 — 존재는 알리지 않는다
     const other = await seedChannelWithAgent(app.db, { channelName: "other-ws" });
     const foreign = (
-      await approvalStore.upsertApproval(app.db, {
+      await approvalStore.upsertApproval(inOrg(app.db, other.workspaceId), {
         providerApprovalId: `plugin:${uuid()}`,
         kind: "plugin",
         channelId: other.channelId,
@@ -732,7 +733,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     ).approval;
     expect(await resolve(socket, foreign.id, "allow-once")).toMatchObject({
       ok: false,
-      error: { code: "FORBIDDEN" },
+      error: { code: "NOT_FOUND" },
     });
 
     expect(await resolve(socket, uuid(), "allow-once")).toMatchObject({
@@ -971,12 +972,16 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await app.db.idle();
     await vi.waitFor(async () => expect((await stored(soon))?.status).toBe("pending"));
 
-    expect((await app.services.approvals.earliestPendingExpiry(run.id))?.toISOString()).toBe(soon.expiresAt);
+    expect(
+      (await app.db.section(async () => app.services.approvals.earliestPendingExpiry(run.id)))?.toISOString(),
+    ).toBe(soon.expiresAt);
 
     adapter.emitApproval({ ...soon, status: "denied", decision: "deny", reason: "user" });
     await app.db.idle();
     await vi.waitFor(async () => expect((await stored(soon))?.status).toBe("denied"));
-    expect((await app.services.approvals.earliestPendingExpiry(run.id))?.toISOString()).toBe(late.expiresAt);
+    expect(
+      (await app.db.section(async () => app.services.approvals.earliestPendingExpiry(run.id)))?.toISOString(),
+    ).toBe(late.expiresAt);
   });
 
   it("Gateway 가 우리 결정과 다르게 확정하면 그대로 적고 해결자는 비운다", async () => {
@@ -1071,7 +1076,9 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const socket = await connect();
     const warn = vi.spyOn(app.logger, "warn");
     const other = await seedChannelWithAgent(app.db, { channelName: "other-ws-ingest" });
-    const foreign = providerApproval(await sessionKeyOf("dev", other.channelId));
+    const foreign = providerApproval(
+      await sessionKeyOf("dev", other.channelId, inOrg(app.db, other.workspaceId)),
+    );
 
     adapter.emitApproval(foreign);
     await app.db.idle();
@@ -1105,7 +1112,7 @@ describe("승인 store (메모리 DB)", () => {
   });
 
   async function setup() {
-    const db = newTestDb();
+    const db = await newTestDb();
     const { channelId, agentId, userId } = await seedChannelWithAgent(db);
     const input = async (patch: Partial<approvalStore.ApprovalRowInput> = {}) =>
       base({ channelId, conversationId: await channelConversation(db, channelId), agentId, ...patch });
@@ -1380,7 +1387,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   });
 
   async function setup(timeouts: Partial<RunTimeouts> = {}) {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
     const adapter = new FakeAdapter();
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };

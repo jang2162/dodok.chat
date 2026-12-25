@@ -8,8 +8,8 @@ import {
 } from "@dodok/shared";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import type { Db, DbOrTx } from "../../db/client";
-import { approvals } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one, sole } from "../../db/client";
+import { approvals } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 
@@ -112,11 +112,9 @@ export async function upsertApproval(
   db: Db,
   input: ApprovalRowInput,
 ): Promise<{ approval: Approval; changed: boolean; created: boolean; filled: boolean }> {
-  const existing = await db
-    .select()
-    .from(approvals)
-    .where(byProviderId(input.providerApprovalId, input.connectionId))
-    .get();
+  const existing = await one(
+    db.select().from(approvals).where(byProviderId(input.providerApprovalId, input.connectionId)),
+  );
 
   if (!existing) {
     // 삽입과 계약 확인을 한 트랜잭션에 묶는다 — 읽을 수 없는 행을 남기면 그 채널의 pendingApprovals 가 통째로 막힌다
@@ -134,7 +132,7 @@ export async function upsertApproval(
     return { approval: rowToApproval(existing), changed: false, created: false, filled: false };
   }
   return db.tx(async (tx) => {
-    const row = await tx.update(approvals).set(patch).where(eq(approvals.id, existing.id)).returning().get();
+    const row = await one(tx.update(approvals).set(patch).where(eq(approvals.id, existing.id)).returning());
     if (!row) throw apiError("NOT_FOUND", "approval not found");
     return { approval: rowToApproval(row), changed: true, created: false, filled };
   });
@@ -153,37 +151,38 @@ function fillOutcome(existing: ApprovalRow, input: ApprovalRowInput): Partial<Ap
 }
 
 async function insertApproval(db: DbOrTx, input: ApprovalRowInput): Promise<ApprovalRow> {
-  return db
-    .insert(approvals)
-    .values({
-      id: uuidv7(),
-      providerApprovalId: input.providerApprovalId,
-      connectionId: input.connectionId ?? null,
-      kind: input.kind,
-      channelId: input.channelId,
-      conversationId: input.conversationId,
-      agentId: input.agentId,
-      runId: input.runId ?? null,
-      toolCallId: input.toolCallId ?? null,
-      toolName: input.toolName ?? null,
-      pluginId: input.pluginId ?? null,
-      title: input.title,
-      description: input.description ?? null,
-      detail: input.detail ?? null,
-      severity: input.severity,
-      allowedDecisions: input.allowedDecisions,
-      urlPath: input.urlPath ?? null,
-      status: input.status,
-      decision: input.decision ?? null,
-      reason: input.reason ?? null,
-      decidedBy: null,
-      decidedAt: input.decidedAt ?? null,
-      expiresAt: input.expiresAt ?? input.createdAt,
-      createdAt: input.createdAt,
-      requestedBy: input.requestedBy ?? null,
-    })
-    .returning()
-    .get();
+  return sole(
+    db
+      .insert(approvals)
+      .values({
+        id: uuidv7(),
+        providerApprovalId: input.providerApprovalId,
+        connectionId: input.connectionId ?? null,
+        kind: input.kind,
+        channelId: input.channelId,
+        conversationId: input.conversationId,
+        agentId: input.agentId,
+        runId: input.runId ?? null,
+        toolCallId: input.toolCallId ?? null,
+        toolName: input.toolName ?? null,
+        pluginId: input.pluginId ?? null,
+        title: input.title,
+        description: input.description ?? null,
+        detail: input.detail ?? null,
+        severity: input.severity,
+        allowedDecisions: input.allowedDecisions,
+        urlPath: input.urlPath ?? null,
+        status: input.status,
+        decision: input.decision ?? null,
+        reason: input.reason ?? null,
+        decidedBy: null,
+        decidedAt: input.decidedAt ?? null,
+        expiresAt: input.expiresAt ?? input.createdAt,
+        createdAt: input.createdAt,
+        requestedBy: input.requestedBy ?? null,
+      })
+      .returning(),
+  );
 }
 
 /** 값이 온 열 중 저장된 것과 다른 것만. 빈 객체면 새 사실이 없다. */
@@ -220,11 +219,11 @@ function same(stored: unknown, next: unknown): boolean {
 }
 
 export async function getApproval(db: DbOrTx, id: string): Promise<Approval | undefined> {
-  const row = await db.select().from(approvals).where(eq(approvals.id, id)).get();
+  const row = await one(db.select().from(approvals).where(eq(approvals.id, id)));
   return row ? rowToApproval(row) : undefined;
 }
 
-/** connectionId 를 주지 않으면 연결이 빈 행만 찾는다 — SQLite 유일 인덱스는 NULL 끼리를 다르게 봐서 이 조건이 중복을 막는다 */
+/** connectionId 를 주지 않으면 연결이 빈 행만 찾는다 — 유일 인덱스는 NULL 끼리를 다르게 봐서 이 조건이 중복을 막는다 */
 function byProviderId(providerApprovalId: string, connectionId: string | undefined) {
   return and(
     eq(approvals.providerApprovalId, providerApprovalId),
@@ -238,22 +237,23 @@ export async function getApprovalByProviderId(
   providerApprovalId: string,
   connectionId?: string,
 ): Promise<Approval | undefined> {
-  const row = await db
-    .select()
-    .from(approvals)
-    .where(
-      connectionId === undefined
-        ? eq(approvals.providerApprovalId, providerApprovalId)
-        : byProviderId(providerApprovalId, connectionId),
-    )
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(approvals)
+      .where(
+        connectionId === undefined
+          ? eq(approvals.providerApprovalId, providerApprovalId)
+          : byProviderId(providerApprovalId, connectionId),
+      ),
+  );
   return row ? rowToApproval(row) : undefined;
 }
 
 /** 승인이 온 연결(approvals.connection_id) — 공유 Approval 에는 싣지 않는다(wire 로 나가지 않게). 없거나 비었으면 null */
 export async function getApprovalConnectionId(db: DbOrTx, id: string): Promise<string | null> {
   return (
-    (await db.select({ c: approvals.connectionId }).from(approvals).where(eq(approvals.id, id)).get())?.c ??
+    (await one(db.select({ c: approvals.connectionId }).from(approvals).where(eq(approvals.id, id))))?.c ??
     null
   );
 }
@@ -272,7 +272,6 @@ export async function listPendingApprovals(db: DbOrTx, channelId: string, now: D
         ),
       )
       .orderBy(asc(approvals.createdAt), asc(approvals.id))
-      .all()
   ).map(rowToApproval);
 }
 
@@ -284,7 +283,6 @@ export async function listRunApprovals(db: DbOrTx, runId: string): Promise<Appro
       .from(approvals)
       .where(eq(approvals.runId, runId))
       .orderBy(asc(approvals.createdAt), asc(approvals.id))
-      .all()
   ).map(rowToApproval);
 }
 
@@ -296,7 +294,6 @@ export async function listPendingApprovalsByRun(db: DbOrTx, runId: string): Prom
       .from(approvals)
       .where(and(eq(approvals.runId, runId), eq(approvals.status, "pending")))
       .orderBy(asc(approvals.createdAt), asc(approvals.id))
-      .all()
   ).map(rowToApproval);
 }
 
@@ -306,30 +303,32 @@ export async function listPendingApprovalsByRun(db: DbOrTx, runId: string): Prom
  * 이미 다른 사용자가 먼저 채웠으면(두 사람이 거의 동시에 눌렀을 때) 덮지 않고 그 행 그대로 돌려준다.
  */
 export async function claimDecidedBy(db: DbOrTx, id: string, userId: string): Promise<Approval | undefined> {
-  const claimed = await db
-    .update(approvals)
-    .set({ decidedBy: userId })
-    .where(and(eq(approvals.id, id), isNull(approvals.decidedBy)))
-    .returning()
-    .get();
+  const claimed = await one(
+    db
+      .update(approvals)
+      .set({ decidedBy: userId })
+      .where(and(eq(approvals.id, id), isNull(approvals.decidedBy)))
+      .returning(),
+  );
   if (claimed) return rowToApproval(claimed);
-  const existing = await db.select().from(approvals).where(eq(approvals.id, id)).get();
+  const existing = await one(db.select().from(approvals).where(eq(approvals.id, id)));
   return existing ? rowToApproval(existing) : undefined;
 }
 
 export async function markApproval(db: DbOrTx, id: string, patch: ApprovalPatch): Promise<Approval> {
-  const row = await db
-    .update(approvals)
-    .set({
-      status: patch.status,
-      decision: patch.decision ?? null,
-      reason: patch.reason ?? null,
-      decidedBy: patch.decidedBy ?? null,
-      decidedAt: patch.decidedAt,
-    })
-    .where(eq(approvals.id, id))
-    .returning()
-    .get();
+  const row = await one(
+    db
+      .update(approvals)
+      .set({
+        status: patch.status,
+        decision: patch.decision ?? null,
+        reason: patch.reason ?? null,
+        decidedBy: patch.decidedBy ?? null,
+        decidedAt: patch.decidedAt,
+      })
+      .where(eq(approvals.id, id))
+      .returning(),
+  );
   if (!row) throw apiError("NOT_FOUND", "approval not found");
   return rowToApproval(row);
 }

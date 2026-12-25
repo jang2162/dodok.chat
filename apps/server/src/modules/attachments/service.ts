@@ -5,8 +5,8 @@
 import { ATTACHMENT_LIMITS, type Attachment, artifactUrl, sanitizeAttachmentName } from "@dodok/shared";
 import { and, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import type { Db, DbOrTx } from "../../db/client";
-import { attachments, runs } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one, sole } from "../../db/client";
+import { attachments, runs } from "../../db/schema";
 import { canReadChannel } from "../../auth/channel-access";
 import { apiError, HttpError } from "../../http/errors";
 import { getChannel } from "../channels/service";
@@ -86,28 +86,29 @@ export async function uploadAttachment(
   const row = await (deps.locks ?? defaultBlobLocks).run(sha, async () => {
     await deps.store.put(sha, input.bytes);
     return deps.db.section(async () =>
-      deps.db
-        .insert(attachments)
-        .values({
-          id: uuidv7(),
-          channelId: input.channelId,
-          uploaderType: input.uploader.type,
-          uploaderId:
-            input.uploader.type === "user" ? input.uploader.userId : (input.uploader.runnerTokenId ?? null),
-          gatewayId: input.uploader.type === "bridge" ? (input.uploader.gatewayId ?? null) : null,
-          kind: s.kind,
-          // macOS 는 한글 파일 이름을 NFD 로 보낸다 — NFC 검색어로 찾히게 저장 경계에서 NFC 로(옛 행은 db/nfc-backfill)
-          name: sanitizeAttachmentName((input.nameHint ?? fallback).normalize("NFC")),
-          mime: s.mime,
-          size: input.bytes.length,
-          width: s.width ?? null,
-          height: s.height ?? null,
-          sha256: sha,
-          messageId: null,
-          createdAt: (deps.now ?? (() => new Date()))(),
-        })
-        .returning()
-        .get(),
+      sole(
+        deps.db
+          .insert(attachments)
+          .values({
+            id: uuidv7(),
+            channelId: input.channelId,
+            uploaderType: input.uploader.type,
+            uploaderId:
+              input.uploader.type === "user" ? input.uploader.userId : (input.uploader.runnerTokenId ?? null),
+            gatewayId: input.uploader.type === "bridge" ? (input.uploader.gatewayId ?? null) : null,
+            kind: s.kind,
+            // macOS 는 한글 파일 이름을 NFD 로 보낸다 — NFC 검색어로 찾히게 저장 경계에서 NFC 로(옛 행은 sqlite-import/nfc-backfill)
+            name: sanitizeAttachmentName((input.nameHint ?? fallback).normalize("NFC")),
+            mime: s.mime,
+            size: input.bytes.length,
+            width: s.width ?? null,
+            height: s.height ?? null,
+            sha256: sha,
+            messageId: null,
+            createdAt: (deps.now ?? (() => new Date()))(),
+          })
+          .returning(),
+      ),
     );
   });
   return toAttachment(row);
@@ -115,7 +116,7 @@ export async function uploadAttachment(
 
 async function rowsInOrder(tx: DbOrTx, ids: string[]): Promise<Map<string, Row>> {
   if (ids.length === 0) return new Map();
-  const rows = await tx.select().from(attachments).where(inArray(attachments.id, ids)).all();
+  const rows = await tx.select().from(attachments).where(inArray(attachments.id, ids));
   return new Map(rows.map((r) => [r.id, r]));
 }
 
@@ -184,7 +185,7 @@ export async function claimBridgeAttachments(
 
 export async function markBound(tx: DbOrTx, ids: string[], messageId: string): Promise<void> {
   if (ids.length === 0) return;
-  await tx.update(attachments).set({ messageId }).where(inArray(attachments.id, ids)).run();
+  await tx.update(attachments).set({ messageId }).where(inArray(attachments.id, ids));
 }
 
 export async function findReadable(
@@ -192,7 +193,7 @@ export async function findReadable(
   id: string,
   viewer: { type: "user"; userId: string; workspaceId: string } | BridgeViewer | RunnerViewer,
 ): Promise<{ attachment: Attachment; sha: string } | undefined> {
-  const row = await deps.db.select().from(attachments).where(eq(attachments.id, id)).get();
+  const row = await one(deps.db.select().from(attachments).where(eq(attachments.id, id)));
   if (!row) return undefined;
   const ok =
     viewer.type === "runner"
@@ -222,28 +223,30 @@ async function readableBy(
 /** 그 메시지를 트리거로 그 연결에서 열린 런이 있는가 — 런의 연결은 맡을 때 정해져 플러그인이 deliver 를 받기 전에 있다 */
 async function triggersOpenRun(db: DbOrTx, messageId: string, connectionId: string): Promise<boolean> {
   return (
-    (await db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(
-        and(
-          eq(runs.connectionId, connectionId),
-          eq(runs.triggerMessageId, messageId),
-          notInArray(runs.status, [...TERMINAL_STATUSES]),
+    (await one(
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(
+          and(
+            eq(runs.connectionId, connectionId),
+            eq(runs.triggerMessageId, messageId),
+            notInArray(runs.status, [...TERMINAL_STATUSES]),
+          ),
         ),
-      )
-      .get()) !== undefined
+    )) !== undefined
   );
 }
 
 async function countRows(db: Db, sha: string): Promise<number> {
   return (
     (
-      await db
-        .select({ n: sql<number>`count(*)` })
-        .from(attachments)
-        .where(eq(attachments.sha256, sha))
-        .get()
+      await one(
+        db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(attachments)
+          .where(eq(attachments.sha256, sha)),
+      )
     )?.n ?? 0
   );
 }
@@ -268,8 +271,7 @@ export async function sweepAttachments(
     deps.db
       .delete(attachments)
       .where(and(isNull(attachments.messageId), lt(attachments.createdAt, cutoff)))
-      .returning({ sha: attachments.sha256 })
-      .all(),
+      .returning({ sha: attachments.sha256 }),
   );
   let blobs = 0;
   const removeIfUnused = (sha: string) =>

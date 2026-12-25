@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { channels, conversations, userSessionLayouts } from "../src/db/schema.sqlite";
+import { channels, conversations, userSessionLayouts } from "../src/db/schema";
 import { addMember } from "../src/modules/channels/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { newAgent, newChannel } from "./helpers/control";
@@ -53,10 +53,10 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
   const view = async (channelId: string, t = token): Promise<SessionLayoutView> =>
     (await get(channelId, t)).json();
   const seenIds = (v: SessionLayoutView) => v.conversations.map((c) => c.id).sort();
-  const set = (id: string, change: Partial<typeof conversations.$inferInsert>) =>
-    app.db.update(conversations).set(change).where(eq(conversations.id, id)).run();
-  const rowsOf = (channelId: string) =>
-    app.db.select().from(userSessionLayouts).where(eq(userSessionLayouts.channelId, channelId)).all();
+  const set = async (id: string, change: Partial<typeof conversations.$inferInsert>) =>
+    app.db.update(conversations).set(change).where(eq(conversations.id, id));
+  const rowsOf = async (channelId: string) =>
+    app.db.select().from(userSessionLayouts).where(eq(userSessionLayouts.channelId, channelId));
 
   it("처음 GET 은 빈 배치, PUT 뒤 GET 은 같은 배치와 그 세션들", async () => {
     const ch = (await newChannel(app)).id;
@@ -84,9 +84,9 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     const ch = (await newChannel(app)).id;
     const keep = await seedConversation(app.db, ch);
     const sub = await seedConversation(app.db, ch);
-    set(sub, { parentConversationId: keep, depth: 1 });
+    await set(sub, { parentConversationId: keep, depth: 1 });
     const hidden = await seedConversation(app.db, ch);
-    set(hidden, { closedAt: new Date(), hiddenAt: new Date() });
+    await set(hidden, { closedAt: new Date(), hiddenAt: new Date() });
     const elsewhere = await seedConversation(app.db, (await newChannel(app)).id);
     const bad = [uuid(), elsewhere, sub, hidden];
     for (const layout of [layoutOf([...bad, keep]), layoutOf([], [[...bad, keep]])]) {
@@ -106,7 +106,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
   it("닫힌 세션 id 는 남고 conversations 에 closedAt 과 함께 온다(G6)", async () => {
     const ch = (await newChannel(app)).id;
     const closed = await seedConversation(app.db, ch);
-    set(closed, { closedAt: new Date("2026-12-01T00:00:00.000Z") });
+    await set(closed, { closedAt: new Date("2026-12-01T00:00:00.000Z") });
     const layout = layoutOf([], [[closed]]);
     expect((await put(ch, layout)).json()).toEqual(layout);
     const after = await view(ch);
@@ -122,7 +122,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
       await seedConversation(app.db, ch),
     ];
     await put(ch, layoutOf([a, gone, b], [[gone, a]]));
-    set(gone, { closedAt: new Date(), hiddenAt: new Date() });
+    await set(gone, { closedAt: new Date(), hiddenAt: new Date() });
     const after = await view(ch);
     expect(after.layout.pinned).toEqual([a, b]);
     expect(after.layout.groups[0]?.items).toEqual([a]);
@@ -158,16 +158,16 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     const session = await seedConversation(app.db, dm, { createdBy: mia.id });
     expect((await get(dm)).statusCode).toBe(404);
     expect((await put(dm, layoutOf([session]))).statusCode).toBe(404);
-    expect(rowsOf(dm)).toHaveLength(0);
+    expect(await rowsOf(dm)).toHaveLength(0);
     expect((await get(uuid())).statusCode).toBe(404);
     expect((await put(dm, layoutOf([session]), mia.token)).statusCode).toBe(200);
-    expect(rowsOf(dm).map((r) => r.userId)).toEqual([mia.id]);
+    expect((await rowsOf(dm)).map((r) => r.userId)).toEqual([mia.id]);
   });
 
   it("보관한 채널에서도 자기 배치는 읽고 바꾼다", async () => {
     const ch = (await newChannel(app)).id;
     const a = await seedConversation(app.db, ch);
-    app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, ch)).run();
+    await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, ch));
     expect((await put(ch, layoutOf([a]))).statusCode).toBe(200);
     const res = await get(ch);
     expect(res.statusCode).toBe(200);
@@ -201,7 +201,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
     const agent = await newAgent(app);
     await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const a = await seedConversation(app.db, channel.id);
-    set(await seedConversation(app.db, channel.id), { parentConversationId: a, depth: 1 });
+    await set(await seedConversation(app.db, channel.id), { parentConversationId: a, depth: 1 });
     await put(channel.id, layoutOf([a]));
     expect((await view(channel.id)).conversations[0]).toMatchObject({ id: a, subsessionCount: 1 });
   });

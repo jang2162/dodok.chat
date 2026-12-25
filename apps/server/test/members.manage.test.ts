@@ -1,9 +1,10 @@
+import { one } from "../src/db/client";
 import { IssuedInvite, type MemberRow, type Person } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { invites, memberships, users } from "../src/db/schema.sqlite";
+import { invites, memberships, users } from "../src/db/schema";
 import { findValidInvite } from "../src/modules/members/invites";
 import { changeRole } from "../src/modules/members/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
@@ -43,11 +44,10 @@ describe("멤버 관리 REST", () => {
   const person = async (role: "admin" | "member", prefix = role) => {
     const handle = `${prefix}${++n}`;
     const user = await userWithRole(app, handle, role);
-    app.db
+    await app.db
       .update(users)
       .set({ email: `${handle}@dodok.local` })
-      .where(eq(users.id, user.id))
-      .run();
+      .where(eq(users.id, user.id));
     return { ...user, handle, email: `${handle}@dodok.local` };
   };
   const wire = async (token: string) => {
@@ -129,16 +129,16 @@ describe("멤버 관리 REST", () => {
       const member = await person("member");
       const res = await call(admin.token, "PATCH", `/api/v1/members/${member.id}`, { role: "admin" });
       expect(res.statusCode).toBe(403);
-      expect(app.db.select().from(memberships).where(eq(memberships.userId, member.id)).get()?.role).toBe(
-        "member",
-      );
+      expect(
+        (await one(app.db.select().from(memberships).where(eq(memberships.userId, member.id))))?.role,
+      ).toBe("member");
     });
 
     it("owner 대상은 403 — owner 자신도", async () => {
       const res = await call(ownerToken, "PATCH", `/api/v1/members/${app.ownerUserId}`, { role: "member" });
       expect(res.statusCode).toBe(403);
       expect(
-        app.db.select().from(memberships).where(eq(memberships.userId, app.ownerUserId)).get()?.role,
+        (await one(app.db.select().from(memberships).where(eq(memberships.userId, app.ownerUserId))))?.role,
       ).toBe("owner");
     });
 
@@ -177,7 +177,9 @@ describe("멤버 관리 REST", () => {
       );
       expect((await open("/api/v1/invites/lookup", { token: keptInvite })).statusCode).toBe(200);
       // 이미 수락이 끝난(used_by 있음) 링크는 발급자를 강등해도 폐기되지 않는다
-      expect(app.db.select().from(invites).where(eq(invites.id, usedRow.id)).get()?.revokedAt).toBeNull();
+      expect(
+        (await one(app.db.select().from(invites).where(eq(invites.id, usedRow.id))))?.revokedAt,
+      ).toBeNull();
     });
 
     it("admin 이 member 에게 낸 재설정 링크는 대상이 admin 으로 오르면 조회·수락 모두 404 — 대상의 옛 세션은 살고 링크는 소비되지 않는다", async () => {
@@ -199,7 +201,7 @@ describe("멤버 관리 REST", () => {
         404,
       );
       expect((await call(target.token, "GET", "/api/v1/auth/me")).statusCode).toBe(200);
-      expect(app.db.select().from(invites).where(eq(invites.id, row.id)).get()).toMatchObject({
+      expect(await one(app.db.select().from(invites).where(eq(invites.id, row.id)))).toMatchObject({
         usedAt: null,
         usedBy: null,
       });
@@ -220,7 +222,9 @@ describe("멤버 관리 REST", () => {
           200,
         );
       }
-      expect(app.db.select().from(invites).where(eq(invites.id, row.id)).get()?.revokedAt).not.toBeNull();
+      expect(
+        (await one(app.db.select().from(invites).where(eq(invites.id, row.id))))?.revokedAt,
+      ).not.toBeNull();
       expect((await open("/api/v1/invites/lookup", { token: reset })).statusCode).toBe(404);
       expect((await open("/api/v1/invites/reset", { token: reset, password: PASSWORD })).statusCode).toBe(
         404,
@@ -254,9 +258,9 @@ describe("멤버 관리 REST", () => {
         thrown = err;
       }
       expect(thrown).toMatchObject({ status: 403 });
-      expect(app.db.select().from(memberships).where(eq(memberships.userId, member.id)).get()?.role).toBe(
-        "member",
-      );
+      expect(
+        (await one(app.db.select().from(memberships).where(eq(memberships.userId, member.id))))?.role,
+      ).toBe("member");
     });
 
     it("역할을 바꾸면 워크스페이스 방에 people.changed 가 한 번 간다", async () => {

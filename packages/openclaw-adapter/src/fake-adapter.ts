@@ -56,10 +56,13 @@ export type FakeAdapterEvent =
  */
 export const FAKE_GATEWAY_ID = "00000000-0000-4000-8000-0000000000f1";
 
+/** 러너 흉내의 기본 연결 id — 실제 러너의 토큰 id 처럼 uuid 다(runs.connection_id 에 저장된다) */
+export const FAKE_RUNNER_TOKEN_ID = "00000000-0000-4000-8000-0000000000f2";
+
 /** 연결 하나짜리 어댑터의 기본 연결 id */
 const DEFAULT_CONNECTION: Record<AdapterProvider, ConnectionId> = {
   openclaw: FAKE_GATEWAY_ID,
-  runner: "fake-runner",
+  runner: FAKE_RUNNER_TOKEN_ID,
 };
 
 type StatusOf<P extends AdapterProvider> = P extends "runner" ? RunnerAdapterStatus : OpenClawAdapterStatus;

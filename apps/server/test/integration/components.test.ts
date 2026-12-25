@@ -76,7 +76,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
     });
     const asked = await sendMessage(log.socket, setup.channel.id, "@dev 물어봐줘");
     const card = await log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.components !== undefined),
+      async () => log.created.find((m) => m.authorType === "agent" && m.components !== undefined),
       "카드가 실린 에이전트 메시지",
     );
     return { setup, log, scenario, card, ownerId: asked.authorId };
@@ -94,7 +94,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
   /** 카드 뒤 n 번째 턴(상호작용 런)의 정본 */
   const replyOf = (log: WireLog, index: number) =>
     log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === `받았어요 ${index}`),
+      async () => log.created.find((m) => m.authorType === "agent" && m.bodyMd === `받았어요 ${index}`),
       `상호작용 런 ${index} 의 정본`,
     );
 
@@ -153,7 +153,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
     const interactionId = interactionIdOf(await press(log.socket, card, "lunch", { values: ["ramen"] }));
 
     // 같은 소켓에는 결과 줄이 실린 message.updated 가 오고, 1회용이라 그 아이템은 소비됐다
-    const updated = await log.until(() => updatesOf(log, card).at(0), "카드 message.updated");
+    const updated = await log.until(async () => updatesOf(log, card).at(0), "카드 message.updated");
     expect(updated.componentState?.consumed).toEqual(["lunch"]);
     expect(updated.interactions).toEqual([
       {
@@ -218,7 +218,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
     const fields = { reason: "가족 여행", days: 3, start: "2026-10-01", urgent: true, kind: "annual" };
     const interactionId = interactionIdOf(await press(log.socket, card, "leave", { fields }));
 
-    const updated = await log.until(() => updatesOf(log, card).at(0), "카드 message.updated");
+    const updated = await log.until(async () => updatesOf(log, card).at(0), "카드 message.updated");
     expect(updated.componentState?.consumed).toEqual(["leave"]);
     expect(updated.interactions).toEqual([
       expect.objectContaining({ id: interactionId, userId: ownerId, itemId: "leave", values: { fields } }),
@@ -339,7 +339,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
     };
 
     const last = await log.until(
-      () => updatesOf(log, card).length === ids.length && updatesOf(log, card).at(-1),
+      async () => updatesOf(log, card).length === ids.length && updatesOf(log, card).at(-1),
       `카드 message.updated ${ids.length}건`,
     );
     expectNewest(
@@ -403,7 +403,7 @@ describe("통합 시나리오 10 — components 상호작용이 그 에이전트
     });
     await sendMessage(log.socket, setup.channel.id, "@dev 버튼 여섯");
     await log.until(
-      () => log.states.find((s) => s.agentId === setup.dev.id && s.status !== "queued"),
+      async () => log.states.find((s) => s.agentId === setup.dev.id && s.status !== "queued"),
       "dev 런 시작",
     );
     await scenario.idle();

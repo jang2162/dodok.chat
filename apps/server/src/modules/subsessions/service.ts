@@ -11,8 +11,8 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { authorizeConversationCreate } from "../../auth/policies";
 import { roleOf } from "../../auth/roles";
-import type { Db } from "../../db/client";
-import { agents, conversations, messages } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { agents, conversations, messages } from "../../db/schema";
 import { apiError, HttpError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
@@ -131,11 +131,12 @@ export function createSubsessionService(deps: {
   };
 
   const agentByHandle = async (workspaceId: string, handle: string): Promise<Agent | undefined> => {
-    const row = await db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle.replace(/^@/, ""))))
-      .get();
+    const row = await one(
+      db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle.replace(/^@/, "")))),
+    );
     return row ? await getAgent(db, row.id) : undefined;
   };
 
@@ -369,12 +370,13 @@ export function createSubsessionService(deps: {
       )
     )
       return;
-    const marked = await db
-      .update(conversations)
-      .set({ attentionNotifiedAt: now() })
-      .where(and(eq(conversations.id, conversationId), isNull(conversations.attentionNotifiedAt)))
-      .returning({ id: conversations.id })
-      .get();
+    const marked = await one(
+      db
+        .update(conversations)
+        .set({ attentionNotifiedAt: now() })
+        .where(and(eq(conversations.id, conversationId), isNull(conversations.attentionNotifiedAt)))
+        .returning({ id: conversations.id }),
+    );
     if (!marked) return;
     const conversation = await hydrateSubsession(db, c);
     await bus.emit("subsession.attention", { conversation, userIds: await attentionTargets(c) });
@@ -393,8 +395,7 @@ export function createSubsessionService(deps: {
     for (const row of await db
       .selectDistinct({ authorId: messages.authorId })
       .from(messages)
-      .where(and(eq(messages.conversationId, c.id), eq(messages.authorType, "user")))
-      .all()) {
+      .where(and(eq(messages.conversationId, c.id), eq(messages.authorType, "user")))) {
       if (row.authorId) ids.add(row.authorId);
     }
     return [...ids];
@@ -402,12 +403,13 @@ export function createSubsessionService(deps: {
 
   /** 새 런이 섰다 — 「확인 필요」를 벗어난다(다음에 다시 들어서면 다시 알린다) */
   async function clearAttention(conversationId: string) {
-    const cleared = await db
-      .update(conversations)
-      .set({ attentionNotifiedAt: null })
-      .where(and(eq(conversations.id, conversationId), isNotNull(conversations.attentionNotifiedAt)))
-      .returning({ id: conversations.id })
-      .get();
+    const cleared = await one(
+      db
+        .update(conversations)
+        .set({ attentionNotifiedAt: null })
+        .where(and(eq(conversations.id, conversationId), isNotNull(conversations.attentionNotifiedAt)))
+        .returning({ id: conversations.id }),
+    );
     if (cleared) {
       await emitConversation(conversationId);
       const origin = (await getConversation(db, conversationId))?.subsession?.originMessageId;
@@ -575,11 +577,12 @@ export function createSubsessionService(deps: {
           return;
         }
         const pending = (
-          await db
-            .select({ runId: conversations.closePendingRunId })
-            .from(conversations)
-            .where(eq(conversations.id, c.id))
-            .get()
+          await one(
+            db
+              .select({ runId: conversations.closePendingRunId })
+              .from(conversations)
+              .where(eq(conversations.id, c.id)),
+          )
         )?.runId;
         if (pending === run.id) {
           db.follow(() => finalizeReserved(c.id, run.id)).catch((err: unknown) => {

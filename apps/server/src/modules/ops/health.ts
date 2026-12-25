@@ -19,7 +19,7 @@ export const DISK_CHECK_INTERVAL_MS = 600_000;
 export const DISK_CHECK_TIMEOUT_MS = 5_000;
 
 const MIB = 1024 * 1024;
-/** 이보다 적으면 error — 첨부 업로드를 507 로 거절해 SQLite 가 쓸 자리를 남긴다 */
+/** 이보다 적으면 error — 첨부 업로드를 507 로 거절해 서버와 DB 가 쓸 자리를 남긴다 */
 export const DISK_ERROR_FREE_BYTES = 256 * MIB;
 export const DISK_WARN_FREE_BYTES = 1024 * MIB;
 export const DISK_WARN_FREE_RATIO = 0.05;

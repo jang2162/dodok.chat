@@ -14,9 +14,9 @@ import {
 import type { RunnerAdapter } from "@dodok/runner-adapter";
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notInArray } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import type { Db, DbOrTx } from "../../db/client";
+import { type Db, type DbOrTx, one, sole } from "../../db/client";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
-import { agents, agentSessions, runnerProjects, runnerTokens, runs } from "../../db/schema.sqlite";
+import { agents, agentSessions, runnerProjects, runnerTokens, runs } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { TERMINAL_STATUSES } from "../runs/machine";
 
@@ -73,54 +73,60 @@ export async function createProject(
       ? defaultLabel(relPath.data, rootId.data, input.rootLabel)
       : cleanLabel(input.label);
   return db.tx(async (tx) => {
-    const token = await tx
-      .select({ revokedAt: runnerTokens.revokedAt })
-      .from(runnerTokens)
-      .where(and(eq(runnerTokens.id, input.runnerTokenId), eq(runnerTokens.workspaceId, input.workspaceId)))
-      .get();
+    const token = await one(
+      tx
+        .select({ revokedAt: runnerTokens.revokedAt })
+        .from(runnerTokens)
+        .where(
+          and(eq(runnerTokens.id, input.runnerTokenId), eq(runnerTokens.workspaceId, input.workspaceId)),
+        ),
+    );
     if (!token || token.revokedAt !== null)
       throw apiError("VALIDATION", "runner not found", { field: "runnerTokenId" });
-    const taken = await tx
-      .select({ id: runnerProjects.id })
-      .from(runnerProjects)
-      .where(
-        and(
-          eq(runnerProjects.runnerTokenId, input.runnerTokenId),
-          eq(runnerProjects.rootId, rootId.data),
-          eq(runnerProjects.relPath, relPath.data),
-          isNull(runnerProjects.archivedAt),
+    const taken = await one(
+      tx
+        .select({ id: runnerProjects.id })
+        .from(runnerProjects)
+        .where(
+          and(
+            eq(runnerProjects.runnerTokenId, input.runnerTokenId),
+            eq(runnerProjects.rootId, rootId.data),
+            eq(runnerProjects.relPath, relPath.data),
+            isNull(runnerProjects.archivedAt),
+          ),
         ),
-      )
-      .get();
+    );
     if (taken) throw apiError("CONFLICT", "같은 자리의 프로젝트가 이미 있다", { projectId: taken.id });
     // 워크트리 — 러너를 기다리는 사이 부모가 보관됐으면 행을 만들지 않는다(W9). 러너에 만든 폴더는 다시 만들 때 받아들이기(W13)로 이어진다
     if (input.parentProjectId !== undefined) {
-      const parent = await tx
-        .select({ archivedAt: runnerProjects.archivedAt })
-        .from(runnerProjects)
-        .where(eq(runnerProjects.id, input.parentProjectId))
-        .get();
+      const parent = await one(
+        tx
+          .select({ archivedAt: runnerProjects.archivedAt })
+          .from(runnerProjects)
+          .where(eq(runnerProjects.id, input.parentProjectId)),
+      );
       if (!parent || parent.archivedAt !== null)
         throw apiError("VALIDATION", WORKTREE_PARENT_ARCHIVED, { field: "parentId" });
     }
-    return tx
-      .insert(runnerProjects)
-      .values({
-        id: uuidv7(),
-        workspaceId: input.workspaceId,
-        runnerTokenId: input.runnerTokenId,
-        rootId: rootId.data,
-        relPath: relPath.data,
-        label,
-        createdBy: input.createdBy ?? null,
-        createdAt: now,
-        archivedAt: null,
-        parentProjectId: input.parentProjectId ?? null,
-        branch: input.branch ?? null,
-        isGit: input.isGit ?? false,
-      })
-      .returning()
-      .get();
+    return sole(
+      tx
+        .insert(runnerProjects)
+        .values({
+          id: uuidv7(),
+          workspaceId: input.workspaceId,
+          runnerTokenId: input.runnerTokenId,
+          rootId: rootId.data,
+          relPath: relPath.data,
+          label,
+          createdBy: input.createdBy ?? null,
+          createdAt: now,
+          archivedAt: null,
+          parentProjectId: input.parentProjectId ?? null,
+          branch: input.branch ?? null,
+          isGit: input.isGit ?? false,
+        })
+        .returning(),
+    );
   });
 }
 
@@ -130,8 +136,7 @@ export async function listProjects(db: DbOrTx, runnerTokenId: string): Promise<R
     .select()
     .from(runnerProjects)
     .where(and(eq(runnerProjects.runnerTokenId, runnerTokenId), isNull(runnerProjects.hiddenAt)))
-    .orderBy(asc(runnerProjects.createdAt), asc(runnerProjects.id))
-    .all();
+    .orderBy(asc(runnerProjects.createdAt), asc(runnerProjects.id));
 }
 
 /** 보관한 프로젝트 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409 */
@@ -165,11 +170,12 @@ export async function getProject(
   workspaceId: string,
   id: string,
 ): Promise<RunnerProjectRow | undefined> {
-  return db
-    .select()
-    .from(runnerProjects)
-    .where(and(eq(runnerProjects.id, id), eq(runnerProjects.workspaceId, workspaceId)))
-    .get();
+  return one(
+    db
+      .select()
+      .from(runnerProjects)
+      .where(and(eq(runnerProjects.id, id), eq(runnerProjects.workspaceId, workspaceId))),
+  );
 }
 
 export async function renameProject(
@@ -177,12 +183,13 @@ export async function renameProject(
   input: { workspaceId: string; id: string; label: string },
 ): Promise<RunnerProjectRow> {
   const label = cleanLabel(input.label);
-  const row = await db
-    .update(runnerProjects)
-    .set({ label })
-    .where(and(eq(runnerProjects.id, input.id), eq(runnerProjects.workspaceId, input.workspaceId)))
-    .returning()
-    .get();
+  const row = await one(
+    db
+      .update(runnerProjects)
+      .set({ label })
+      .where(and(eq(runnerProjects.id, input.id), eq(runnerProjects.workspaceId, input.workspaceId)))
+      .returning(),
+  );
   if (!row) throw apiError("NOT_FOUND", "runner project not found");
   return row;
 }
@@ -211,11 +218,12 @@ export const ARCHIVE_AGENTS_FIRST = "에이전트를 먼저 보관하세요";
 
 /** 그 부모 아래 보관하지 않은 워크트리가 있으면 409(W9) */
 async function assertNoActiveWorktrees(db: DbOrTx, projectId: string): Promise<void> {
-  const child = await db
-    .select({ id: runnerProjects.id })
-    .from(runnerProjects)
-    .where(and(eq(runnerProjects.parentProjectId, projectId), isNull(runnerProjects.archivedAt)))
-    .get();
+  const child = await one(
+    db
+      .select({ id: runnerProjects.id })
+      .from(runnerProjects)
+      .where(and(eq(runnerProjects.parentProjectId, projectId), isNull(runnerProjects.archivedAt))),
+  );
   if (child) throw apiError("CONFLICT", ARCHIVE_WORKTREES_FIRST, { reason: "active_worktrees" });
 }
 
@@ -224,19 +232,21 @@ async function assertNoActiveWorktrees(db: DbOrTx, projectId: string): Promise<v
  * 천장 검사 path 로 깨진다. 「폴더를 남기고 보관」도 같다(되살리기가 막혀 그 에이전트가 고아가 된다)
  */
 export async function assertWorktreeIdle(db: DbOrTx, projectId: string): Promise<void> {
-  const agent = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.runnerProjectId, projectId), isNull(agents.archivedAt)))
-    .get();
+  const agent = await one(
+    db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.runnerProjectId, projectId), isNull(agents.archivedAt))),
+  );
   const running =
     agent ??
-    (await db
-      .select({ id: runs.id })
-      .from(runs)
-      .innerJoin(agents, eq(agents.id, runs.agentId))
-      .where(and(eq(agents.runnerProjectId, projectId), notInArray(runs.status, [...TERMINAL_STATUSES])))
-      .get());
+    (await one(
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .innerJoin(agents, eq(agents.id, runs.agentId))
+        .where(and(eq(agents.runnerProjectId, projectId), notInArray(runs.status, [...TERMINAL_STATUSES]))),
+    ));
   if (running) throw apiError("CONFLICT", ARCHIVE_AGENTS_FIRST, { reason: "active_agents" });
 }
 
@@ -256,12 +266,13 @@ export async function archiveProject(
     if (current.archivedAt !== null) return current;
     if (current.parentProjectId === null) await assertNoActiveWorktrees(tx, current.id);
     else await assertWorktreeIdle(tx, current.id);
-    const row = await tx
-      .update(runnerProjects)
-      .set({ archivedAt: now, worktreeCleanup: null })
-      .where(and(eq(runnerProjects.id, input.id), isNull(runnerProjects.archivedAt)))
-      .returning()
-      .get();
+    const row = await one(
+      tx
+        .update(runnerProjects)
+        .set({ archivedAt: now, worktreeCleanup: null })
+        .where(and(eq(runnerProjects.id, input.id), isNull(runnerProjects.archivedAt)))
+        .returning(),
+    );
     return row ?? current;
   });
 }
@@ -287,35 +298,40 @@ export async function moveProject(
     const project = await getProject(tx, input.workspaceId, input.id);
     if (!project) throw apiError("NOT_FOUND", "runner project not found");
     await assertMovable(tx, project);
-    const token = await tx
-      .select({ revokedAt: runnerTokens.revokedAt })
-      .from(runnerTokens)
-      .where(and(eq(runnerTokens.id, input.runnerTokenId), eq(runnerTokens.workspaceId, input.workspaceId)))
-      .get();
+    const token = await one(
+      tx
+        .select({ revokedAt: runnerTokens.revokedAt })
+        .from(runnerTokens)
+        .where(
+          and(eq(runnerTokens.id, input.runnerTokenId), eq(runnerTokens.workspaceId, input.workspaceId)),
+        ),
+    );
     if (!token || token.revokedAt !== null)
       throw apiError("VALIDATION", "runner not found", { field: "runnerId" });
     if (project.runnerTokenId === input.runnerTokenId) return { project, agentIds: [] };
-    const taken = await tx
-      .select({ id: runnerProjects.id })
-      .from(runnerProjects)
-      .where(
-        and(
-          eq(runnerProjects.runnerTokenId, input.runnerTokenId),
-          eq(runnerProjects.rootId, project.rootId),
-          eq(runnerProjects.relPath, project.relPath),
-          isNull(runnerProjects.archivedAt),
-          ne(runnerProjects.id, project.id),
+    const taken = await one(
+      tx
+        .select({ id: runnerProjects.id })
+        .from(runnerProjects)
+        .where(
+          and(
+            eq(runnerProjects.runnerTokenId, input.runnerTokenId),
+            eq(runnerProjects.rootId, project.rootId),
+            eq(runnerProjects.relPath, project.relPath),
+            isNull(runnerProjects.archivedAt),
+            ne(runnerProjects.id, project.id),
+          ),
         ),
-      )
-      .get();
+    );
     if (taken)
       throw apiError("CONFLICT", "옮길 러너에 같은 자리의 프로젝트가 이미 있다", { projectId: taken.id });
-    const moved = await tx
-      .update(runnerProjects)
-      .set({ runnerTokenId: input.runnerTokenId })
-      .where(eq(runnerProjects.id, project.id))
-      .returning()
-      .get();
+    const moved = await one(
+      tx
+        .update(runnerProjects)
+        .set({ runnerTokenId: input.runnerTokenId })
+        .where(eq(runnerProjects.id, project.id))
+        .returning(),
+    );
     if (!moved) throw apiError("NOT_FOUND", "runner project not found");
     const agentIds = (
       await tx
@@ -323,15 +339,13 @@ export async function moveProject(
         .set({ runnerTokenId: input.runnerTokenId })
         .where(and(eq(agents.workspaceId, input.workspaceId), eq(agents.runnerProjectId, project.id)))
         .returning({ id: agents.id })
-        .all()
     ).map((r) => r.id);
     if (agentIds.length > 0)
       await tx
         .update(agentSessions)
         // 다른 러너는 그 전사가 없다 — 새 세션으로 열고 전달 커서도 비워 다음 런이 최근 대화를 전부 싣는다
         .set({ providerSessionId: null, deliveredUpTo: null })
-        .where(inArray(agentSessions.agentId, agentIds))
-        .run();
+        .where(inArray(agentSessions.agentId, agentIds));
     return { project: moved, agentIds };
   });
 }
@@ -359,8 +373,7 @@ export async function activeProjectAgents(
     })
     .from(agents)
     .where(and(eq(agents.runnerProjectId, projectId), isNull(agents.archivedAt)))
-    .orderBy(asc(agents.createdAt), asc(agents.id))
-    .all();
+    .orderBy(asc(agents.createdAt), asc(agents.id));
 }
 
 /** 프로젝트마다 보관하지 않은 에이전트 수 — 없는 프로젝트는 0 */
@@ -370,8 +383,7 @@ export async function activeAgentCounts(db: DbOrTx, projectIds: string[]): Promi
     .select({ projectId: agents.runnerProjectId, n: count() })
     .from(agents)
     .where(and(inArray(agents.runnerProjectId, projectIds), isNull(agents.archivedAt)))
-    .groupBy(agents.runnerProjectId)
-    .all();
+    .groupBy(agents.runnerProjectId);
   return new Map(rows.flatMap((r) => (r.projectId === null ? [] : [[r.projectId, r.n] as const])));
 }
 
@@ -381,8 +393,7 @@ export async function activeProjectCounts(db: DbOrTx, workspaceId: string): Prom
     .select({ runnerTokenId: runnerProjects.runnerTokenId, n: count() })
     .from(runnerProjects)
     .where(and(eq(runnerProjects.workspaceId, workspaceId), isNull(runnerProjects.archivedAt)))
-    .groupBy(runnerProjects.runnerTokenId)
-    .all();
+    .groupBy(runnerProjects.runnerTokenId);
   return new Map(rows.map((r) => [r.runnerTokenId, r.n]));
 }
 
@@ -501,18 +512,19 @@ export async function createWorktreeProject(
   if (sameRoot && location.relPath === parent.relPath)
     throw apiError("VALIDATION", "저장소 자신에는 워크트리를 만들 수 없습니다", { field: "location" });
   const taken = async () =>
-    db
-      .select({ id: runnerProjects.id })
-      .from(runnerProjects)
-      .where(
-        and(
-          eq(runnerProjects.runnerTokenId, parent.runnerTokenId),
-          eq(runnerProjects.rootId, location.rootId),
-          eq(runnerProjects.relPath, location.relPath),
-          isNull(runnerProjects.archivedAt),
+    one(
+      db
+        .select({ id: runnerProjects.id })
+        .from(runnerProjects)
+        .where(
+          and(
+            eq(runnerProjects.runnerTokenId, parent.runnerTokenId),
+            eq(runnerProjects.rootId, location.rootId),
+            eq(runnerProjects.relPath, location.relPath),
+            isNull(runnerProjects.archivedAt),
+          ),
         ),
-      )
-      .get();
+    );
   const existing = await taken();
   if (existing) throw apiError("CONFLICT", "같은 자리의 프로젝트가 이미 있다", { projectId: existing.id });
   const result = await ask(() =>
@@ -543,7 +555,7 @@ export async function createWorktreeProject(
 }
 
 async function saveCleanupIssue(db: Db, id: string, reason: string): Promise<void> {
-  await db.update(runnerProjects).set({ worktreeCleanup: reason }).where(eq(runnerProjects.id, id)).run();
+  await db.update(runnerProjects).set({ worktreeCleanup: reason }).where(eq(runnerProjects.id, id));
 }
 
 /**
@@ -586,11 +598,12 @@ async function removeAndArchive(
     await saveCleanupIssue(db, project.id, reason);
     throw apiError("CONFLICT", message, { reason, ...extra });
   };
-  const token = await db
-    .select({ revokedAt: runnerTokens.revokedAt })
-    .from(runnerTokens)
-    .where(eq(runnerTokens.id, project.runnerTokenId))
-    .get();
+  const token = await one(
+    db
+      .select({ revokedAt: runnerTokens.revokedAt })
+      .from(runnerTokens)
+      .where(eq(runnerTokens.id, project.runnerTokenId)),
+  );
   if (!token || token.revokedAt !== null) return fail("runner_revoked", WORKTREE_CLEANUP_REVOKED);
   if (!runners || runners.runnerInfo(project.runnerTokenId) === null)
     return fail("runner_offline", WORKTREE_CLEANUP_OFFLINE);
@@ -630,22 +643,23 @@ async function removeAndArchive(
 
 /** 「확인」·만들기 때 러너 project.check 의 isGitTop 을 저장한다(W14) */
 export async function setProjectIsGit(db: Db, id: string, isGit: boolean): Promise<void> {
-  await db.update(runnerProjects).set({ isGit }).where(eq(runnerProjects.id, id)).run();
+  await db.update(runnerProjects).set({ isGit }).where(eq(runnerProjects.id, id));
 }
 
 /** 보관한 워크트리면 그 에이전트는 되살리지 않는다(W11 — 폴더가 없다) */
 export async function isArchivedWorktree(db: DbOrTx, projectId: string): Promise<boolean> {
   return (
-    (await db
-      .select({ id: runnerProjects.id })
-      .from(runnerProjects)
-      .where(
-        and(
-          eq(runnerProjects.id, projectId),
-          isNotNull(runnerProjects.parentProjectId),
-          isNotNull(runnerProjects.archivedAt),
+    (await one(
+      db
+        .select({ id: runnerProjects.id })
+        .from(runnerProjects)
+        .where(
+          and(
+            eq(runnerProjects.id, projectId),
+            isNotNull(runnerProjects.parentProjectId),
+            isNotNull(runnerProjects.archivedAt),
+          ),
         ),
-      )
-      .get()) !== undefined
+    )) !== undefined
   );
 }

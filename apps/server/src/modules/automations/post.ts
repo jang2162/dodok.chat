@@ -2,8 +2,8 @@
 import { released } from "../../db/section";
 import type { Message } from "@dodok/shared";
 import { eq } from "drizzle-orm";
-import type { Db, DbOrTx } from "../../db/client";
-import { automations } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { automations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
@@ -46,11 +46,12 @@ function clipUtf16(text: string, max: number): string {
 function ownSession(automation: AutomationRow): PickConversation {
   return async (tx: DbOrTx) => {
     const current =
-      (await tx
-        .select({ channelId: automations.channelId, conversationId: automations.conversationId })
-        .from(automations)
-        .where(eq(automations.id, automation.id))
-        .get()) ?? automation;
+      (await one(
+        tx
+          .select({ channelId: automations.channelId, conversationId: automations.conversationId })
+          .from(automations)
+          .where(eq(automations.id, automation.id)),
+      )) ?? automation;
     // 일반 채널에만 게시한다(DM·direct 는 아니다) — 만들기·바꾸기가 막으므로 여기는 방어선이다(에이전트 DM 계획 판정 PD5). 아무것도
     // 남기지 않고 던진다
     if ((await assertChannelWritable(tx, current.channelId)).kind !== "channel")

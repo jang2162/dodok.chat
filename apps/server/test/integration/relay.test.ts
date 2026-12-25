@@ -68,26 +68,27 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     const human = await sendMessage(log.socket, channel.id, "@dev 안녕");
 
     const devFirst = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
+      async () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
       "dev 첫 런",
     );
     const finRun = await log.until(
-      () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 1),
+      async () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 1),
       "fin 릴레이 런(relayDepth 1)",
     );
     const wake = (depth: number) =>
       log.until(
-        () => log.states.find((s) => s.agentId === dev.id && s.gather === true && s.relayDepth === depth),
+        async () =>
+          log.states.find((s) => s.agentId === dev.id && s.gather === true && s.relayDepth === depth),
         `dev 정리 런(relayDepth ${depth})`,
       );
     const wake1 = await wake(1);
     const finSecond = await log.until(
-      () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 2),
+      async () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 2),
       "fin 릴레이 런(relayDepth 2)",
     );
     const wake2 = await wake(2);
     const limit = await log.until(
-      () => log.created.find((m) => m.kind === "system" && m.systemMeta?.kind === "relay_limit"),
+      async () => log.created.find((m) => m.kind === "system" && m.systemMeta?.kind === "relay_limit"),
       "relay_limit 시스템 메시지",
     );
     const wake3 = await wake(3);
@@ -150,10 +151,13 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     const human = await sendMessage(log.socket, channel.id, "@dev 안녕");
     expect(human.mentions.agents).toEqual([dev.id]);
 
-    const queued = await log.until(() => log.states.find((s) => s.agentId === dev.id), "dev 런 run.state");
+    const queued = await log.until(
+      async () => log.states.find((s) => s.agentId === dev.id),
+      "dev 런 run.state",
+    );
     const final = await log.terminal(queued.id);
     const agentMessage = await log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.runId === queued.id),
+      async () => log.created.find((m) => m.authorType === "agent" && m.runId === queued.id),
       "에이전트 message.created",
     );
     // 같은 연결의 ack 왕복 — 이 뒤로 이 런의 run.state·run.event 가 더 오지 않는다
@@ -304,7 +308,7 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     expect(interactionId).toEqual(expect.any(String));
 
     const continued = await log.until(
-      () => log.states.find((s) => s.agentId === fin.id && s.id !== finRun.id && s.id !== finSecond.id),
+      async () => log.states.find((s) => s.agentId === fin.id && s.id !== finRun.id && s.id !== finSecond.id),
       "fin continue 런",
     );
     expect((await log.terminal(continued.id)).status).toBe("done");
@@ -317,7 +321,7 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     });
 
     const consumed = await log.until(
-      () => log.updated.find((m) => m.id === limit.id),
+      async () => log.updated.find((m) => m.id === limit.id),
       "relay_limit 카드 message.updated",
     );
     expect(consumed.componentState?.consumed).toEqual(["continue_relay"]);
@@ -325,7 +329,7 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     const delivery = live.plugin.received.find((d) => d.runId === continued.id);
     expect(delivery).toMatchObject({ kind: "continue", agentId: "fin", message: { id: limit.id } });
     const reply = await log.until(
-      () => log.created.find((m) => m.runId === continued.id),
+      async () => log.created.find((m) => m.runId === continued.id),
       "continue 런의 에이전트 메시지",
     );
     expect(reply.bodyMd).toBe("이어서 확인했습니다");
@@ -358,10 +362,14 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     });
 
     const human = await sendMessage(log.socket, channel.id, "@dev 시작");
-    const limit = await log.until(() => log.created.find((m) => m.kind === "system"), "repeat 시스템 메시지");
+    const limit = await log.until(
+      async () => log.created.find((m) => m.kind === "system"),
+      "repeat 시스템 메시지",
+    );
     const wake = (depth: number) =>
       log.until(
-        () => log.states.find((s) => s.agentId === dev.id && s.gather === true && s.relayDepth === depth),
+        async () =>
+          log.states.find((s) => s.agentId === dev.id && s.gather === true && s.relayDepth === depth),
         `dev 정리 런(relayDepth ${depth})`,
       );
     const devSecond = await wake(1);
@@ -414,18 +422,18 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
 
     const human = await sendMessage(log.socket, channel.id, "@fin 시작");
     const finRun = await log.until(
-      () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 0),
+      async () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 0),
       "fin 런(사람이 부름)",
     );
     const denied = await log.until(
-      () => log.created.find((m) => m.kind === "system"),
+      async () => log.created.find((m) => m.kind === "system"),
       "relay_denied 시스템 메시지",
     );
     const finState: RunState = await log.terminal(finRun.id);
     expect(finState.status).toBe("done");
     // 전부 막힌 위임 — fin 을 정리 런으로 한 번 깨워 막힘을 알린다
     const wake = await log.until(
-      () => log.states.find((s) => s.agentId === fin.id && s.gather === true),
+      async () => log.states.find((s) => s.agentId === fin.id && s.gather === true),
       "fin 정리 런",
     );
     await log.terminal(wake.id);
@@ -453,15 +461,15 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     // 허용된 쌍(dev→fin)은 그대로 릴레이된다
     const human2 = await sendMessage(log.socket, channel.id, "@dev 시작");
     const devRun = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
+      async () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
       "dev 런(사람이 부름)",
     );
     const finRelay = await log.until(
-      () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 1 && s.gather !== true),
+      async () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 1 && s.gather !== true),
       "fin 릴레이 런(허용 쌍 dev→fin)",
     );
     const devWake = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.gather === true),
+      async () => log.states.find((s) => s.agentId === dev.id && s.gather === true),
       "dev 정리 런",
     );
     for (const run of [devRun, finRelay, devWake]) expect((await log.terminal(run.id)).status).toBe("done");
@@ -515,16 +523,16 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
       conversationId: quiet.conversationId,
     });
     const devRun = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
+      async () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
       "dev 런",
     );
     const finRun = await log.until(
-      () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 1),
+      async () => log.states.find((s) => s.agentId === fin.id && s.relayDepth === 1),
       "fin 릴레이 런",
     );
     // fin 이 끝나면 위임자 dev 가 정리 런으로 한 번 깬다 — 시킨 사람도 물려받는다
     const devWake = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.gather === true),
+      async () => log.states.find((s) => s.agentId === dev.id && s.gather === true),
       "dev 정리 런",
     );
     for (const run of [devRun, finRun, devWake]) expect((await log.terminal(run.id)).status).toBe("done");
@@ -542,7 +550,7 @@ describe("통합 시나리오 1~5 — 릴레이·상한·이어가기·차단", 
     sockets.push(kaiSocket);
     await sendMessage(kaiSocket, group.id, "@dev 저도요", { conversationId: human.conversationId });
     const blocked = await log.until(
-      () => log.created.find((m) => m.kind === "system"),
+      async () => log.created.find((m) => m.kind === "system"),
       "시킨 사람 관문 시스템 메시지",
     );
     expect(blocked).toMatchObject({

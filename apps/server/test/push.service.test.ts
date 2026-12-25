@@ -4,8 +4,8 @@ import pino from "pino";
 import { v7 as uuid } from "uuid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import webpush from "web-push";
-import type { Db } from "../src/db/client";
-import { channelMembers, memberships, pushSubscriptions, users } from "../src/db/schema.sqlite";
+import { type Db, one } from "../src/db/client";
+import { channelMembers, memberships, pushSubscriptions, users } from "../src/db/schema";
 import { createPresence } from "../src/modules/push/presence";
 import {
   attachPushTriggers,
@@ -30,7 +30,7 @@ import { listDevices, upsertDevice } from "../src/modules/push/devices";
 import { deleteAutomation, insertAutomation } from "../src/modules/automations/store";
 import { ServerBus } from "../src/realtime/bus";
 import type { PushTarget } from "../src/modules/push/triggers";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, breakDb, inOrg } from "./helpers/db";
 import { seedChannelWithAgent, seedSession, seedWorkspace } from "./helpers/seed";
 
 const KEYS_A = {
@@ -48,60 +48,66 @@ describe("push service — listSubscriptions·deleteSubscriptionById", () => {
   let alice: string;
   let bob: string;
 
-  const idOf = (endpoint: string) =>
-    db
-      .select({ id: pushSubscriptions.id })
-      .from(pushSubscriptions)
-      .where(eq(pushSubscriptions.endpoint, endpoint))
-      .get()?.id;
+  const idOf = async (endpoint: string) =>
+    (
+      await one(
+        db.login
+          .select({ id: pushSubscriptions.id })
+          .from(pushSubscriptions)
+          .where(eq(pushSubscriptions.endpoint, endpoint)),
+      )
+    )?.id;
   const byEndpoint = <T extends { endpoint: string }>(xs: T[]) =>
     [...xs].sort((x, y) => x.endpoint.localeCompare(y.endpoint));
 
   beforeEach(async () => {
-    db = newTestDb();
-    const seeded = seedWorkspace(db, { userHandle: "alice" });
+    db = await newTestDb();
+    const seeded = await seedWorkspace(db, { userHandle: "alice" });
     alice = seeded.userId;
     bob = uuid();
-    await db
-      .insert(users)
-      .values({
-        id: bob,
-        workspaceId: seeded.workspaceId,
-        handle: "bob",
-        displayName: "bob",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A }, "ua-a1");
-    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
-    await upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B }, "ua-b");
+    await db.insert(users).values({
+      id: bob,
+      workspaceId: seeded.workspaceId,
+      handle: "bob",
+      displayName: "bob",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await upsertSubscription(db, await seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A }, "ua-a1");
+    await upsertSubscription(db, await seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
+    await upsertSubscription(db, await seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B }, "ua-b");
   });
 
   it("사용자마다 자기 구독만 { id, endpoint, keys } 로 낸다(남의 구독·user_agent 는 없다)", async () => {
     expect(byEndpoint(await listSubscriptions(db, alice))).toEqual(
       byEndpoint([
-        { id: idOf(EP_A1), endpoint: EP_A1, keys: KEYS_A },
-        { id: idOf(EP_A2), endpoint: EP_A2, keys: KEYS_A2 },
+        { id: await idOf(EP_A1), endpoint: EP_A1, keys: KEYS_A },
+        { id: await idOf(EP_A2), endpoint: EP_A2, keys: KEYS_A2 },
       ]),
     );
-    expect(await listSubscriptions(db, bob)).toEqual([{ id: idOf(EP_B), endpoint: EP_B, keys: KEYS_B }]);
+    expect(await listSubscriptions(db, bob)).toEqual([
+      { id: await idOf(EP_B), endpoint: EP_B, keys: KEYS_B },
+    ]);
     expect(await listSubscriptions(db, uuid())).toEqual([]);
   });
 
   it("deleteSubscriptionById 는 그 행 하나만 지운다 — 같은 사용자의 다른 구독·남의 구독은 남는다", async () => {
-    const target = idOf(EP_A1);
+    const target = await idOf(EP_A1);
     expect(target).toBeDefined();
     await deleteSubscriptionById(db, target as string);
 
-    expect(await listSubscriptions(db, alice)).toEqual([{ id: idOf(EP_A2), endpoint: EP_A2, keys: KEYS_A2 }]);
-    expect(await listSubscriptions(db, bob)).toEqual([{ id: idOf(EP_B), endpoint: EP_B, keys: KEYS_B }]);
-    expect(await db.select().from(pushSubscriptions).all()).toHaveLength(2);
+    expect(await listSubscriptions(db, alice)).toEqual([
+      { id: await idOf(EP_A2), endpoint: EP_A2, keys: KEYS_A2 },
+    ]);
+    expect(await listSubscriptions(db, bob)).toEqual([
+      { id: await idOf(EP_B), endpoint: EP_B, keys: KEYS_B },
+    ]);
+    expect(await db.login.select().from(pushSubscriptions)).toHaveLength(2);
 
     // 없는 id(이미 지운 것 포함)는 아무 일도 없다
     await deleteSubscriptionById(db, target as string);
     await deleteSubscriptionById(db, uuid());
-    expect(await db.select().from(pushSubscriptions).all()).toHaveLength(2);
+    expect(await db.login.select().from(pushSubscriptions)).toHaveLength(2);
   });
 });
 
@@ -185,26 +191,23 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     (await listSubscriptions(db, userId)).map((s) => s.endpoint).sort();
 
   beforeEach(async () => {
-    db = newTestDb();
-    const seeded = seedWorkspace(db, { userHandle: "alice" });
+    db = await newTestDb();
+    const seeded = await seedWorkspace(db, { userHandle: "alice" });
     alice = seeded.userId;
     workspaceId = seeded.workspaceId;
     dndOf = new Map();
     bob = uuid();
-    await db
-      .insert(users)
-      .values({
-        id: bob,
-        workspaceId: seeded.workspaceId,
-        handle: "bob",
-        displayName: "bob",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
-    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
-    await upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B });
+    await db.insert(users).values({
+      id: bob,
+      workspaceId: seeded.workspaceId,
+      handle: "bob",
+      displayName: "bob",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await upsertSubscription(db, await seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
+    await upsertSubscription(db, await seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
+    await upsertSubscription(db, await seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B });
     calls = [];
     respond = async () => ({ statusCode: 201 });
     cap = captureLogger();
@@ -374,8 +377,8 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     expect(await endpoints(bob)).toEqual([EP_B]);
 
     // 하나만 410
-    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
-    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
+    await upsertSubscription(db, await seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
+    await upsertSubscription(db, await seedSession(db, alice), { endpoint: EP_A2, keys: KEYS_A2 });
     respond = async (c) => ({ statusCode: c.endpoint === EP_A2 ? 410 : 201 });
     await dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
     expect(await endpoints(alice)).toEqual([EP_A1]);
@@ -487,7 +490,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
   });
 
   it("DB 가 닫혀 있어도 dispatch 는 던지지 않고 error 로그만 남긴다", async () => {
-    db.$client.close();
+    breakDb(db);
     await expect(
       dispatcher().dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]),
     ).resolves.toBeUndefined();
@@ -550,7 +553,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     for (const c of cases) {
       cap = captureLogger();
       respond = c.respond;
-      await upsertSubscription(db, seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B }); // 410 이 지운 뒤에도 다음 경우를 위해
+      await upsertSubscription(db, await seedSession(db, bob), { endpoint: EP_B, keys: KEYS_B }); // 410 이 지운 뒤에도 다음 경우를 위해
       await dispatcher().dispatch([{ userId: bob, conversationId: CONV, payload: mention() }]);
       expect(cap.lines, c.name).toHaveLength(1);
       expect(cap.lines[0], c.name).toMatchObject({
@@ -609,16 +612,14 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
   describe("onDeliver — 거르기를 지난 알림을 그 사람의 wire 로도(데스크톱 스펙 6.5)", () => {
     it("calls onDeliver once per user that passes watching and dnd filters, even with no web subscriptions", async () => {
       const carol = uuid();
-      db.insert(users)
-        .values({
-          id: carol,
-          workspaceId,
-          handle: "carol",
-          displayName: "carol",
-          authProvider: "local",
-          createdAt: new Date(),
-        })
-        .run();
+      await db.insert(users).values({
+        id: carol,
+        workspaceId,
+        handle: "carol",
+        displayName: "carol",
+        authProvider: "local",
+        createdAt: new Date(),
+      });
       expect(await listSubscriptions(db, carol)).toEqual([]);
       expect(await listDevices(db, carol)).toEqual([]);
       const delivered: Array<[string, PushPayload]> = [];
@@ -787,20 +788,20 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
   const tokens = async () => (await listDevices(db, alice)).map((d) => d.token).sort();
 
   beforeEach(async () => {
-    db = newTestDb();
-    alice = seedWorkspace(db, { userHandle: "alice" }).userId;
-    await upsertSubscription(db, seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
+    db = await newTestDb();
+    alice = (await seedWorkspace(db, { userHandle: "alice" })).userId;
+    await upsertSubscription(db, await seedSession(db, alice), { endpoint: EP_A1, keys: KEYS_A });
     await upsertDevice(
       db,
       alice,
-      seedSession(db, alice).sessionId,
+      (await seedSession(db, alice)).sessionId,
       { platform: "ios", token: IOS_TOKEN, appId: "chat.dodok.app", environment: "sandbox" },
       new Date(),
     );
     await upsertDevice(
       db,
       alice,
-      seedSession(db, alice).sessionId,
+      (await seedSession(db, alice)).sessionId,
       { platform: "android", token: ANDROID_TOKEN, appId: "chat.dodok.android" },
       new Date(),
     );
@@ -913,14 +914,14 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
       await upsertDevice(
         db,
         alice,
-        seedSession(db, alice).sessionId,
+        (await seedSession(db, alice)).sessionId,
         { platform: "ios", token: IOS_TOKEN, appId: "chat.dodok.app", environment: "sandbox" },
         new Date(),
       );
       await upsertDevice(
         db,
         alice,
-        seedSession(db, alice).sessionId,
+        (await seedSession(db, alice)).sessionId,
         { platform: "android", token: ANDROID_TOKEN, appId: "chat.dodok.android" },
         new Date(),
       );
@@ -975,30 +976,24 @@ describe("webPushSender — 실제 web-push 로 넘기는 모양(네트워크 �
 
 describe("createTriggerLookups — DB 로 이름 풀기", () => {
   it("채널 이름·사용자 핸들·에이전트 핸들·사람 멤버(에이전트 멤버는 빼고), 없는 id 는 undefined·빈 목록", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const s = await seedChannelWithAgent(db, { agentHandle: "dev", channelName: "프로젝트" });
     const other = uuid();
-    await db
-      .insert(users)
-      .values({
-        id: other,
-        workspaceId: s.workspaceId,
-        handle: "sam",
-        displayName: "sam",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    await db
-      .insert(channelMembers)
-      .values({
-        id: uuid(),
-        channelId: s.channelId,
-        memberType: "user",
-        memberId: other,
-        joinedAt: new Date(),
-      })
-      .run();
+    await db.insert(users).values({
+      id: other,
+      workspaceId: s.workspaceId,
+      handle: "sam",
+      displayName: "sam",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await db.insert(channelMembers).values({
+      id: uuid(),
+      channelId: s.channelId,
+      memberType: "user",
+      memberId: other,
+      joinedAt: new Date(),
+    });
     const l = createTriggerLookups(db, s.workspaceId);
     expect(await l.channelName(s.channelId)).toBe("프로젝트");
     expect(await l.userHandle(s.userId)).toBe("owner");
@@ -1013,7 +1008,7 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
   });
 
   it("automationName — 그 워크스페이스의 자동화 이름, 지웠거나 다른 워크스페이스면 undefined", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const s = await seedChannelWithAgent(db);
     const now = new Date();
     const automation = await insertAutomation(db, {
@@ -1035,32 +1030,32 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
   });
 
   it("admins — 그 워크스페이스 membership 의 owner·admin 만(member·다른 워크스페이스·membership 없음은 빼고)", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const s = await seedChannelWithAgent(db);
-    const other = seedWorkspace(db, { userHandle: "far" });
-    const person = (workspaceId: string, handle: string, role: string | null) => {
+    const other = await seedWorkspace(db, { userHandle: "far" });
+    const person = async (workspaceId: string, handle: string, role: string | null) => {
       const id = uuid();
-      db.insert(users)
-        .values({
-          id,
-          workspaceId,
-          handle,
-          displayName: handle,
-          authProvider: "local",
-          createdAt: new Date(),
-        })
-        .run();
-      if (role !== null) db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role }).run();
+      await inOrg(db, workspaceId).insert(users).values({
+        id,
+        workspaceId,
+        handle,
+        displayName: handle,
+        authProvider: "local",
+        createdAt: new Date(),
+      });
+      if (role !== null)
+        await inOrg(db, workspaceId)
+          .insert(memberships)
+          .values({ id: uuid(), workspaceId, userId: id, role });
       return id;
     };
     await db
       .insert(memberships)
-      .values({ id: uuid(), workspaceId: s.workspaceId, userId: s.userId, role: "owner" })
-      .run();
-    const admin = person(s.workspaceId, "adm", "admin");
-    person(s.workspaceId, "mem", "member");
-    person(s.workspaceId, "nom", null);
-    person(other.workspaceId, "farad", "admin");
+      .values({ id: uuid(), workspaceId: s.workspaceId, userId: s.userId, role: "owner" });
+    const admin = await person(s.workspaceId, "adm", "admin");
+    await person(s.workspaceId, "mem", "member");
+    await person(s.workspaceId, "nom", null);
+    await person(other.workspaceId, "farad", "admin");
     expect((await createTriggerLookups(db, s.workspaceId).admins()).sort()).toEqual([s.userId, admin].sort());
   });
 });

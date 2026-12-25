@@ -11,8 +11,8 @@
 import { eq } from "drizzle-orm";
 import type { AdapterRegistry } from "../../adapters/registry";
 import { type GatewaySetupEntry, hasGateways } from "../../adapters/types";
-import type { Db, DbOrTx } from "../../db/client";
-import { agents, gateways } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agents, gateways } from "../../db/schema";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
 import {
@@ -37,11 +37,9 @@ export type PromptSyncContext = {
  */
 async function promptFor(db: DbOrTx, channel: ChannelRecord, gatewayId: string): Promise<string> {
   if (channel.kind !== "dm" || channel.dmAgentId === null) return channel.prompt ?? "";
-  const dmAgent = await db
-    .select({ gatewayId: agents.gatewayId })
-    .from(agents)
-    .where(eq(agents.id, channel.dmAgentId))
-    .get();
+  const dmAgent = await one(
+    db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, channel.dmAgentId)),
+  );
   return dmAgent?.gatewayId === gatewayId ? (channel.prompt ?? "") : "";
 }
 
@@ -110,11 +108,9 @@ export async function syncPromptToGateway(
 ): Promise<void> {
   const channel = await getChannel(ctx.db, channelId);
   if (!channel) return;
-  const gateway = await ctx.db
-    .select({ enabled: gateways.enabled })
-    .from(gateways)
-    .where(eq(gateways.id, gatewayId))
-    .get();
+  const gateway = await one(
+    ctx.db.select({ enabled: gateways.enabled }).from(gateways).where(eq(gateways.id, gatewayId)),
+  );
   if (gateway?.enabled !== true) return;
   await send(ctx, channel, gatewayId);
 }

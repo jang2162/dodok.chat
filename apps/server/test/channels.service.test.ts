@@ -1,8 +1,9 @@
+import { one } from "../src/db/client";
 import { Channel, ChannelMember } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it, vi } from "vitest";
-import { channels, memberships } from "../src/db/schema.sqlite";
+import { channels, memberships } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import {
   addMember,
@@ -15,26 +16,26 @@ import {
   updateAgentMember,
   updateChannel,
 } from "../src/modules/channels/service";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { seedWorkspace } from "./helpers/seed";
 
-function setup() {
-  const db = newTestDb();
-  const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
+async function setup() {
+  const db = await newTestDb();
+  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "jang" });
   // addMember 는 사람 멤버의 membership 을 본다 — seed 는 membership 을 넣지 않는다
-  db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" }).run();
+  await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" });
   const logger = { warn: vi.fn() };
   const agent = async (handle: string) =>
     createAgent(db, { workspaceId, providerAgentId: handle, handle, name: handle.toUpperCase() });
   return { db, workspaceId, userId, logger, agent };
 }
 
-const revisionOf = (db: ReturnType<typeof newTestDb>, id: string) =>
-  db.select({ r: channels.promptRevision }).from(channels).where(eq(channels.id, id)).get()?.r;
+const revisionOf = async (db: Awaited<ReturnType<typeof newTestDb>>, id: string) =>
+  (await one(db.select({ r: channels.promptRevision }).from(channels).where(eq(channels.id, id))))?.r;
 
 describe("channels service", () => {
   it("createChannel 은 relayPolicy·visibility 기본값을 채우고 만든 사람을 멤버로 넣는다", async () => {
-    const { db, workspaceId, userId } = setup();
+    const { db, workspaceId, userId } = await setup();
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     expect(Channel.parse(channel)).toMatchObject({ name: "general", workspaceId, createdBy: userId });
     expect(channel.relayPolicy).toEqual({ maxRelayTurns: 4, allowPairs: "all" });
@@ -49,8 +50,8 @@ describe("channels service", () => {
   });
 
   it("다른 워크스페이스의 채널은 getChannel·listChannels 에 보이지 않는다", async () => {
-    const { db, workspaceId, userId } = setup();
-    const other = seedWorkspace(db, { userHandle: "other" });
+    const { db, workspaceId, userId } = await setup();
+    const other = await seedWorkspace(db, { userHandle: "other" });
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     expect(await getChannel(db, channel.id, workspaceId)).toEqual(channel);
     expect(await getChannel(db, channel.id, other.workspaceId)).toBeUndefined();
@@ -59,12 +60,12 @@ describe("channels service", () => {
   });
 
   it("updateChannel 은 prompt 가 바뀔 때만 promptRevision 을 올린다", async () => {
-    const { db, workspaceId, userId } = setup();
+    const { db, workspaceId, userId } = await setup();
     const { id } = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
 
     const a = await updateChannel(db, id, { prompt: "짧게 답해" });
     expect(a).toMatchObject({ promptChanged: true, channel: { prompt: "짧게 답해", promptRevision: 2 } });
-    expect(revisionOf(db, id)).toBe(2);
+    expect(await revisionOf(db, id)).toBe(2);
 
     const b = await updateChannel(db, id, { name: "renamed", topic: "t" });
     expect(b).toMatchObject({
@@ -74,7 +75,7 @@ describe("channels service", () => {
 
     const same = await updateChannel(db, id, { prompt: "짧게 답해" });
     expect(same.promptChanged).toBe(false);
-    expect(revisionOf(db, id)).toBe(2);
+    expect(await revisionOf(db, id)).toBe(2);
 
     const cleared = await updateChannel(db, id, { prompt: null, topic: null });
     expect(cleared.promptChanged).toBe(true);
@@ -84,7 +85,7 @@ describe("channels service", () => {
   });
 
   it("updateChannel 은 relayPolicy 가 값으로 달라질 때만 리비전을 올린다", async () => {
-    const { db, workspaceId, userId } = setup();
+    const { db, workspaceId, userId } = await setup();
     const { id } = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     expect(
       (await updateChannel(db, id, { relayPolicy: { allowPairs: "all", maxRelayTurns: 4 } })).promptChanged,
@@ -96,14 +97,14 @@ describe("channels service", () => {
   });
 
   it("updateChannel 은 없는 채널이면 NOT_FOUND", async () => {
-    const { db } = setup();
+    const { db } = await setup();
     await expect(async () => updateChannel(db, uuid(), { name: "x" })).rejects.toThrow(
       expect.objectContaining({ status: 404, body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
   });
 
   it("autoRespond=true 에이전트가 둘이 되면 저장은 하되 경고한다", async () => {
-    const { db, workspaceId, userId, logger, agent } = setup();
+    const { db, workspaceId, userId, logger, agent } = await setup();
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const dev = await agent("dev");
     const fin = await agent("fin");
@@ -123,7 +124,7 @@ describe("channels service", () => {
   });
 
   it("addMember 는 중복이면 CONFLICT, 없는·다른 워크스페이스 에이전트면 NOT_FOUND", async () => {
-    const { db, workspaceId, userId, logger, agent } = setup();
+    const { db, workspaceId, userId, logger, agent } = await setup();
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const dev = await agent("dev");
     await addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, logger);
@@ -138,8 +139,8 @@ describe("channels service", () => {
       addMember(db, channel.id, { memberType: "user", memberId: userId, aliases: ["boss"] }, logger),
     ).rejects.toThrow(expect.objectContaining({ status: 400 }));
 
-    const other = seedWorkspace(db, { userHandle: "other" });
-    const foreign = await createAgent(db, {
+    const other = await seedWorkspace(db, { userHandle: "other" });
+    const foreign = await createAgent(inOrg(db, other.workspaceId), {
       workspaceId: other.workspaceId,
       providerAgentId: "x",
       handle: "x1",
@@ -149,7 +150,12 @@ describe("channels service", () => {
       addMember(db, channel.id, { memberType: "agent", memberId: foreign.id }, logger),
     ).rejects.toThrow(expect.objectContaining({ status: 404 }));
     await expect(async () =>
-      addMember(db, channel.id, { memberType: "user", memberId: other.userId }, logger),
+      addMember(
+        inOrg(db, other.workspaceId),
+        channel.id,
+        { memberType: "user", memberId: other.userId },
+        logger,
+      ),
     ).rejects.toThrow(expect.objectContaining({ status: 404 }));
     await expect(async () =>
       addMember(db, uuid(), { memberType: "agent", memberId: dev.id }, logger),
@@ -157,7 +163,7 @@ describe("channels service", () => {
   });
 
   it("updateAgentMember 는 promptOverride 가 바뀔 때만 채널 리비전을 올리고, autoRespond 중복을 경고한다", async () => {
-    const { db, workspaceId, userId, logger, agent } = setup();
+    const { db, workspaceId, userId, logger, agent } = await setup();
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const dev = await agent("dev");
     const fin = await agent("fin");
@@ -169,7 +175,7 @@ describe("channels service", () => {
       promptChanged: true,
       member: { memberId: dev.id, promptOverride: "너는 리뷰어" },
     });
-    expect(revisionOf(db, channel.id)).toBe(2);
+    expect(await revisionOf(db, channel.id)).toBe(2);
 
     const b = await updateAgentMember(db, channel.id, dev.id, { aliases: ["reviewer"] }, logger);
     expect(b).toMatchObject({ promptChanged: false, member: { aliases: ["reviewer"] } });
@@ -177,12 +183,12 @@ describe("channels service", () => {
       (await updateAgentMember(db, channel.id, dev.id, { promptOverride: "너는 리뷰어" }, logger))
         .promptChanged,
     ).toBe(false);
-    expect(revisionOf(db, channel.id)).toBe(2);
+    expect(await revisionOf(db, channel.id)).toBe(2);
 
     const cleared = await updateAgentMember(db, channel.id, dev.id, { promptOverride: null }, logger);
     expect(cleared.promptChanged).toBe(true);
     expect(cleared.member.promptOverride).toBeUndefined();
-    expect(revisionOf(db, channel.id)).toBe(3);
+    expect(await revisionOf(db, channel.id)).toBe(3);
 
     expect(logger.warn).not.toHaveBeenCalled();
     await updateAgentMember(db, channel.id, fin.id, { autoRespond: true }, logger);
@@ -194,7 +200,7 @@ describe("channels service", () => {
   });
 
   it("removeMember 는 멤버를 빼고, 없으면 NOT_FOUND", async () => {
-    const { db, workspaceId, userId, logger, agent } = setup();
+    const { db, workspaceId, userId, logger, agent } = await setup();
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const dev = await agent("dev");
     await addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, logger);
@@ -206,7 +212,7 @@ describe("channels service", () => {
   });
 
   it("channelParticipants 는 사람 handle 과 에이전트 handle·aliases 를 낸다", async () => {
-    const { db, workspaceId, userId, logger, agent } = setup();
+    const { db, workspaceId, userId, logger, agent } = await setup();
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const dev = await agent("dev");
     await agent("outsider");

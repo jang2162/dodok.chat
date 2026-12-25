@@ -216,7 +216,7 @@ export type WireLog = {
   statesOf(runId: string): RunState[];
   eventsOf(runId: string): RunEvent[];
   /** pick 이 undefined·false 가 아닌 값을 낼 때까지 — 받은 것부터 보고, 이후 wire 이벤트마다 다시 잰다 */
-  until<T>(pick: () => T | undefined | false, what: string, timeoutMs?: number): Promise<T>;
+  until<T>(pick: () => Promise<T | undefined | false>, what: string, timeoutMs?: number): Promise<T>;
   /** 그 런의 종료 run.state 를 기다려 돌려준다 */
   terminal(runId: string): Promise<RunState>;
 };
@@ -300,16 +300,19 @@ export function recordWire(socket: WireClient): WireLog {
           clearTimeout(timer);
           waiters.delete(check);
         };
-        const check = () => {
-          let value: ReturnType<typeof pick>;
+        let done = false;
+        const check = async () => {
+          let value: Awaited<ReturnType<typeof pick>>;
           try {
-            value = pick();
+            value = await pick();
           } catch (error) {
             cleanup();
             reject(error);
             return;
           }
-          if (value === undefined || value === false) return;
+          // 겹쳐 돈 확인 가운데 먼저 찾은 것만 쓴다
+          if (done || value === undefined || value === false) return;
+          done = true;
           cleanup();
           resolve(value);
         };
@@ -318,11 +321,11 @@ export function recordWire(socket: WireClient): WireLog {
           reject(new Error(`wire 대기 ${timeoutMs}ms 초과: ${what}`));
         }, timeoutMs);
         waiters.add(check);
-        check();
+        void check();
       });
     },
     terminal(runId) {
-      return log.until(() => log.statesOf(runId).find(isTerminal), `런 ${runId} 종료 run.state`);
+      return log.until(async () => log.statesOf(runId).find(isTerminal), `런 ${runId} 종료 run.state`);
     },
   };
   return log;

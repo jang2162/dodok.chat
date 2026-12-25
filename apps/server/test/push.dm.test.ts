@@ -8,7 +8,7 @@ import pino from "pino";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { memberships, users } from "../src/db/schema.sqlite";
+import { memberships, users } from "../src/db/schema";
 import { attachPushTriggers, createTriggerLookups } from "../src/modules/push/service";
 import { type PushTarget, targetsForApproval, targetsForMessage } from "../src/modules/push/triggers";
 import { ServerBus } from "../src/realtime/bus";
@@ -21,29 +21,26 @@ import {
 } from "./helpers/seed";
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const s = await seedChannelWithAgent(db, { agentHandle: "dev", channelName: "프로젝트" });
-  const person = (handle: string, role: string) => {
+  const person = async (handle: string, role: string) => {
     const id = uuid();
-    db.insert(users)
-      .values({
-        id,
-        workspaceId: s.workspaceId,
-        handle,
-        displayName: handle,
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    db.insert(memberships).values({ id: uuid(), workspaceId: s.workspaceId, userId: id, role }).run();
+    await db.insert(users).values({
+      id,
+      workspaceId: s.workspaceId,
+      handle,
+      displayName: handle,
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await db.insert(memberships).values({ id: uuid(), workspaceId: s.workspaceId, userId: id, role });
     return id;
   };
   await db
     .insert(memberships)
-    .values({ id: uuid(), workspaceId: s.workspaceId, userId: s.userId, role: "owner" })
-    .run();
-  const admin = person("adm", "admin");
-  const mia = person("mia", "member");
+    .values({ id: uuid(), workspaceId: s.workspaceId, userId: s.userId, role: "owner" });
+  const admin = await person("adm", "admin");
+  const mia = await person("mia", "member");
   const dm = await createDmChannelForTest(db, {
     workspaceId: s.workspaceId,
     ownerId: mia,
@@ -266,8 +263,7 @@ describe("DM 푸시 — 주인에게만", () => {
     await db.db
       .update(memberships)
       .set({ deactivatedAt: new Date() })
-      .where(eq(memberships.userId, db.admin))
-      .run();
+      .where(eq(memberships.userId, db.admin));
     await db.bus.emit("message.created", {
       message: agentMessage({
         channelId: direct.id,
@@ -281,7 +277,7 @@ describe("DM 푸시 — 주인에게만", () => {
     expect(await db.lookups.directParticipants(db.channelId)).toBeNull();
     expect(await db.lookups.directParticipants(db.dm.id)).toBeNull();
     expect(await db.lookups.directParticipants(uuid())).toBeNull();
-    await db.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${db.channelId}`);
+    await db.db.execute(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${db.channelId}`);
     expect(await db.lookups.directParticipants(db.channelId)).toEqual([]);
   });
 });

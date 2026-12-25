@@ -5,14 +5,7 @@ import type { Auth } from "../../auth";
 import { assertRole, membershipOf, roleOf } from "../../auth/roles";
 import type { Db, DbOrTx } from "../../db/client";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
-import {
-  channelMembers,
-  invites,
-  memberships,
-  pushDevices,
-  pushSubscriptions,
-  users,
-} from "../../db/schema.sqlite";
+import { channelMembers, invites, memberships, pushDevices, pushSubscriptions, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 import type { Logger } from "../../logger";
@@ -52,7 +45,6 @@ export async function listMembers(
         ),
       )
       .orderBy(asc(users.createdAt), asc(users.id))
-      .all()
   ).map((row) =>
     parseStored(
       MemberRow,
@@ -92,14 +84,12 @@ export async function changeRole(
     await tx
       .update(memberships)
       .set({ role })
-      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
-      .run();
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)));
     if (current === "admin" && role === "member") {
       await tx
         .update(invites)
         .set({ revokedAt: new Date() })
-        .where(and(eq(invites.createdBy, userId), isNull(invites.usedBy), isNull(invites.revokedAt)))
-        .run();
+        .where(and(eq(invites.createdBy, userId), isNull(invites.usedBy), isNull(invites.revokedAt)));
     }
     if (current === "member" && role === "admin") {
       const ids = (
@@ -115,13 +105,12 @@ export async function changeRole(
                 isNull(invites.usedBy),
                 isNull(invites.revokedAt),
               ),
-            )
-            .all(),
+            ),
           async (r) => (await roleOf(tx, workspaceId, r.createdBy)) !== "owner",
         )
       ).map((r) => r.id);
       if (ids.length > 0)
-        await tx.update(invites).set({ revokedAt: new Date() }).where(inArray(invites.id, ids)).run();
+        await tx.update(invites).set({ revokedAt: new Date() }).where(inArray(invites.id, ids));
     }
     const row = (await listMembers(tx, workspaceId)).find((m) => m.id === userId);
     if (!row) throw apiError("NOT_FOUND", "member not found");
@@ -142,9 +131,9 @@ export type MemberStateDeps = {
 
 /**
  * 비활성화(채널 보관·멤버 비활성화 스펙 「멤버 비활성화」 절). admin 은 member 만, owner 는 owner 를 뺀 모두. membership 이 없으면 404,
- * 이미 비활성이면 쓰기 없이 세션 지우기만 다시 한다(멱등 — 앞선 호출의 세션 지우기가 실패했으면 이어진다).
- * 한 트랜잭션으로 deactivated_at·푸시 구독·개인 토큰 폐기·그 사람이 발급했거나 그 사람을 겨눈 쓰이지 않은 링크 폐기를 쓰고, 같은 동기 구간에서 열린 소켓을
- * 끊는다 — 그 순간부터 roleOf 가 undefined 라 REST·핸드셰이크·connection 이 모두 막는다. 그 뒤 Better Auth 세션을 지운다(사용자·계정은
+ * 이미 비활성이면 쓰기 없이 기기와 세션 지우기만 다시 한다(멱등 — 앞선 호출의 세션 지우기가 실패했으면 이어진다).
+ * 한 트랜잭션으로 deactivated_at·개인 토큰 폐기·그 사람이 발급했거나 그 사람을 겨눈 쓰이지 않은 링크 폐기를 쓰고, 같은 구역에서 열린 소켓을
+ * 끊는다 — 그 순간부터 roleOf 가 undefined 라 REST·핸드셰이크·connection 이 모두 막는다. 그 뒤 푸시 구독과 Better Auth 세션을 지운다(로그인 쪽 테이블이라 트랜잭션이 따로다)(사용자·계정은
  * 남긴다 — 다시 활성화하면 예전 비밀번호로 들어온다). 세션 지우기가 실패하면 운영 사건을 남기고 500 — 남은 세션은 비활성이라 쓸 수 없고,
  * 다시 부르거나 다시 활성화하면 지운다. 채널 참여 행은 남기고 읽을 때 거른다(channels/service.ts listMembers). people.changed 는 호출자(라우트)가 낸다
  */
@@ -163,10 +152,7 @@ export async function deactivateMember(
       await tx
         .update(memberships)
         .set({ deactivatedAt: now })
-        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
-        .run();
-      await tx.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).run();
-      await tx.delete(pushDevices).where(eq(pushDevices.userId, userId)).run();
+        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)));
       // 개인 토큰은 다시 활성화해도 되살리지 않는다 — 비활성 중에 새어 나간 토큰이 되살아나지 않게(새로 발급한다)
       await revokeAllPersonalTokens(tx, userId, now);
       await tx
@@ -181,13 +167,14 @@ export async function deactivateMember(
             isNull(invites.usedBy),
             isNull(invites.revokedAt),
           ),
-        )
-        .run();
+        );
       return true;
     });
-    // 쓰기와 같은 동기 구간에서 끊는다 — 핸드셰이크를 지나던 소켓은 connection 에서 membership 을 다시 본다(socket.ts)
+    // 쓰기와 같은 구역에서 끊는다 — 핸드셰이크를 지나던 소켓은 connection 에서 membership 을 다시 본다(socket.ts)
     deps.disconnectUser(userId);
     try {
+      await db.login.delete(pushSubscriptions).where(eq(pushSubscriptions.userId, userId));
+      await db.login.delete(pushDevices).where(eq(pushDevices.userId, userId));
       await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
     } catch (err) {
       await deps.ops.record({
@@ -236,8 +223,7 @@ export async function reactivateMember(
       await tx
         .update(memberships)
         .set({ deactivatedAt: null, hiddenAt: null })
-        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
-        .run();
+        .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)));
       return true;
     });
     if (changed) await emitMemberChannels(deps, userId);
@@ -280,8 +266,7 @@ async function emitMemberChannels(deps: Pick<MemberStateDeps, "db" | "bus">, use
   const rows = await deps.db
     .select({ channelId: channelMembers.channelId })
     .from(channelMembers)
-    .where(and(eq(channelMembers.memberType, "user"), eq(channelMembers.memberId, userId)))
-    .all();
+    .where(and(eq(channelMembers.memberType, "user"), eq(channelMembers.memberId, userId)));
   for (const { channelId } of rows) {
     await deps.bus.emit("channel.member.changed", {
       channelId,

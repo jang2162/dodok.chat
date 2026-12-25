@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { channels } from "../src/db/schema.sqlite";
+import { channels } from "../src/db/schema";
 import { getSidebarLayout, saveSidebarLayout } from "../src/modules/sidebar/store";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { connectWire, recordEvents, waitFor, type WireClient } from "./helpers/wire";
@@ -19,8 +19,8 @@ const layoutOf = (items: string[][]): SidebarLayout => ({
 
 describe("store — getSidebarLayout·saveSidebarLayout", () => {
   it("행이 없으면 빈 배치, 저장하면 그대로 읽는다 — DB 에 없는 채널 id 만 걷는다", async () => {
-    const db = newTestDb();
-    const { workspaceId, userId } = seedWorkspace(db);
+    const db = await newTestDb();
+    const { workspaceId, userId } = await seedWorkspace(db);
     expect(await getSidebarLayout(db, userId)).toEqual({ sections: [] });
     const real = (await createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [] })).id;
     const gone = uuid();
@@ -115,7 +115,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
     const kept = (await newChannel(app)).id;
     const layout = layoutOf([[kept, archived, othersDm]]);
     expect((await put(layout)).statusCode).toBe(200);
-    app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived)).run();
+    await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived));
     // 보관 중에 다른 항목을 옮기는 PUT — 보관 채널 id 가 그 자리에 남는다
     const moved = { sections: [{ ...layout.sections[0]!, items: [archived, othersDm, kept] }] };
     const res = await put(moved);
@@ -156,11 +156,10 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
         )
       ).statusCode,
     ).toBe(200);
-    app.db
+    await app.db
       .update(channels)
       .set({ archivedAt: new Date(), hiddenAt: new Date() })
-      .where(eq(channels.id, hidden))
-      .run();
+      .where(eq(channels.id, hidden));
     const itemsOf = (layout: SidebarLayout) => layout.sections.map((s) => s.items);
     // 지우기 전에 저장한 배치 — 읽을 때 뺀다
     expect(itemsOf((await get()).json())).toEqual([

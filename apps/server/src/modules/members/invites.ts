@@ -6,8 +6,8 @@ import type { Invite, TeamRole } from "@dodok/shared";
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { roleOf } from "../../auth/roles";
-import type { Db, DbOrTx } from "../../db/client";
-import { invites } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one, changed } from "../../db/client";
+import { invites } from "../../db/schema";
 import { hashToken, newToken, sameHash } from "./tokens";
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -51,7 +51,7 @@ export async function issueInvite(
     usedBy: null,
     revokedAt: null,
   };
-  await db.insert(invites).values(row).run();
+  await db.insert(invites).values(row);
   return { invite: toInvite(row), token };
 }
 
@@ -97,7 +97,7 @@ export async function issueResetLink(
   };
   await db.tx(async (tx) => {
     await revokePendingResetLinks(tx, input);
-    await tx.insert(invites).values(row).run();
+    await tx.insert(invites).values(row);
   });
   return { invite: toInvite(row), token };
 }
@@ -121,8 +121,7 @@ export async function revokePendingResetLinks(
         isNull(invites.usedAt),
         isNull(invites.revokedAt),
       ),
-    )
-    .run();
+    );
 }
 
 /** 대기 중인 초대(kind invite)만 — 재설정 링크는 멤버 줄의 일이라 싣지 않는다 */
@@ -133,7 +132,6 @@ export async function listPendingInvites(db: DbOrTx, workspaceId: string, now: D
       .from(invites)
       .where(and(eq(invites.workspaceId, workspaceId), eq(invites.kind, "invite"), valid(now)))
       .orderBy(desc(invites.createdAt), desc(invites.id))
-      .all()
   ).map(toInvite);
 }
 
@@ -144,13 +142,14 @@ export async function getPendingInvite(
   id: string,
   now: Date,
 ): Promise<Invite | undefined> {
-  const row = await db
-    .select()
-    .from(invites)
-    .where(
-      and(eq(invites.id, id), eq(invites.workspaceId, workspaceId), eq(invites.kind, "invite"), valid(now)),
-    )
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(invites)
+      .where(
+        and(eq(invites.id, id), eq(invites.workspaceId, workspaceId), eq(invites.kind, "invite"), valid(now)),
+      ),
+  );
   return row ? toInvite(row) : undefined;
 }
 
@@ -161,14 +160,15 @@ export async function revokeInvite(
   id: string,
   now: Date,
 ): Promise<Invite | undefined> {
-  const row = await db
-    .update(invites)
-    .set({ revokedAt: now })
-    .where(
-      and(eq(invites.id, id), eq(invites.workspaceId, workspaceId), eq(invites.kind, "invite"), valid(now)),
-    )
-    .returning()
-    .get();
+  const row = await one(
+    db
+      .update(invites)
+      .set({ revokedAt: now })
+      .where(
+        and(eq(invites.id, id), eq(invites.workspaceId, workspaceId), eq(invites.kind, "invite"), valid(now)),
+      )
+      .returning(),
+  );
   return row ? toInvite(row) : undefined;
 }
 
@@ -176,11 +176,12 @@ export async function revokeInvite(
 export async function findValidInvite(db: DbOrTx, token: string, now: Date): Promise<InviteRow | undefined> {
   if (typeof token !== "string" || token === "") return undefined;
   const hash = hashToken(token);
-  const row = await db
-    .select()
-    .from(invites)
-    .where(and(eq(invites.tokenHash, hash), valid(now)))
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(invites)
+      .where(and(eq(invites.tokenHash, hash), valid(now))),
+  );
   return row && sameHash(row.tokenHash, hash) ? row : undefined;
 }
 
@@ -190,16 +191,15 @@ export async function findValidInvite(db: DbOrTx, token: string, now: Date): Pro
  */
 export async function claimInvite(db: DbOrTx, id: string, now: Date): Promise<boolean> {
   return (
-    (
-      await db
+    (await changed(
+      db
         .update(invites)
         .set({ usedAt: now })
-        .where(and(eq(invites.id, id), valid(now)))
-        .run()
-    ).changes === 1
+        .where(and(eq(invites.id, id), valid(now))),
+    )) === 1
   );
 }
 
 export async function unclaimInvite(db: DbOrTx, id: string): Promise<void> {
-  await db.update(invites).set({ usedAt: null, usedBy: null }).where(eq(invites.id, id)).run();
+  await db.update(invites).set({ usedAt: null, usedBy: null }).where(eq(invites.id, id));
 }

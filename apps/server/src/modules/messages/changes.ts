@@ -4,9 +4,9 @@ import {
   type InboundMessageChange,
   renderForAgent,
 } from "@dodok/shared";
-import { and, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { agentSessions, messages, users } from "../../db/schema.sqlite";
+import { and, desc, eq, inArray, isNull, ne, or, sql, lt } from "drizzle-orm";
+import { type DbOrTx, one } from "../../db/client";
+import { agentSessions, messages, users } from "../../db/schema";
 import { sessionParticipants } from "../conversations/invited-agents";
 import { clip, resolveAuthors } from "../runs/context";
 
@@ -28,7 +28,7 @@ export type PendingMessageChangesQuery = {
 export type PendingMessageChanges = { changes: InboundMessageChange[]; omitted?: number; latestAt?: Date };
 
 /** 고친 글은 고친 시각, 지운 글은 지운 시각 — 지우기는 마지막이라(지운 글은 고칠 수 없다) 둘 중 지운 시각이 먼저다 */
-const changedAt = sql<number>`coalesce(${messages.deletedAt}, ${messages.editedAt})`;
+const changedAt = sql<Date>`coalesce(${messages.deletedAt}, ${messages.editedAt})`;
 
 /**
  * 그 세션이 이미 받았을 수 있는 글 가운데 since 뒤로 고쳐지거나 지워진 것(메시지 수정·삭제 스펙 5.4) — 최근 INBOUND_MESSAGE_CHANGES_MAX
@@ -52,10 +52,10 @@ export async function pendingMessageChangesFor(
     scope,
     q.excludeMessageId === undefined ? undefined : ne(messages.id, q.excludeMessageId),
     or(
-      sql`${messages.createdAt} <= ${q.deliveredUpTo.getTime()}`,
+      sql`${messages.createdAt} <= ${q.deliveredUpTo}`,
       and(eq(messages.authorType, "agent"), eq(messages.authorId, q.agentId)),
     ),
-    sql`${changedAt} > ${q.since.getTime()}`,
+    sql`${changedAt} > ${q.since}`,
   );
   const rows = await db
     .select({
@@ -71,16 +71,16 @@ export async function pendingMessageChangesFor(
     .from(messages)
     .where(where)
     .orderBy(desc(changedAt), desc(messages.seq))
-    .limit(INBOUND_MESSAGE_CHANGES_MAX)
-    .all();
+    .limit(INBOUND_MESSAGE_CHANGES_MAX);
   if (rows.length === 0) return { changes: [] };
   const total =
     (
-      await db
-        .select({ n: sql<number>`count(*)` })
-        .from(messages)
-        .where(where)
-        .get()
+      await one(
+        db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(messages)
+          .where(where),
+      )
     )?.n ?? rows.length;
 
   const authorOf = await resolveAuthors(db, rows);
@@ -95,7 +95,6 @@ export async function pendingMessageChangesFor(
             .select({ id: users.id, handle: users.handle })
             .from(users)
             .where(inArray(users.id, deleters))
-            .all()
         ).map((u) => [u.id, u.handle]),
   );
   const channelId = rows[0]?.channelId;
@@ -148,8 +147,7 @@ export async function advanceMessageChangesCursor(db: DbOrTx, sessionRowId: stri
     .where(
       and(
         eq(agentSessions.id, sessionRowId),
-        or(isNull(agentSessions.editsSeenAt), sql`${agentSessions.editsSeenAt} < ${to.getTime()}`),
+        or(isNull(agentSessions.editsSeenAt), lt(agentSessions.editsSeenAt, to)),
       ),
-    )
-    .run();
+    );
 }

@@ -1,17 +1,11 @@
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { type Conversation, type Message, messageLinkPath } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import {
-  attachments,
-  channels,
-  conversations,
-  messageReactions,
-  messages,
-  runs,
-} from "../src/db/schema.sqlite";
+import { attachments, channels, conversations, messageReactions, messages, runs } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { insertDelegation } from "../src/modules/delegations/store";
@@ -99,27 +93,24 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     createAgentMessage(app.db, app.bus, { conversationId, agentId, bodyMd, externalId: `ext-${++n}` });
   const del = (id: string, headers: { authorization: string }) =>
     app.fastify.inject({ method: "DELETE", url: `/api/v1/messages/${id}`, headers });
-  const row = (id: string) => app.db.select().from(messages).where(eq(messages.id, id)).get();
-  const upload = (channelId: string, uploaderId: string, name: string) => {
+  const row = async (id: string) => one(app.db.select().from(messages).where(eq(messages.id, id)));
+  const upload = async (channelId: string, uploaderId: string, name: string) => {
     const id = uuid();
-    app.db
-      .insert(attachments)
-      .values({
-        id,
-        channelId,
-        uploaderType: "user",
-        uploaderId,
-        kind: "image",
-        name,
-        mime: "image/png",
-        size: 10,
-        width: 4,
-        height: 3,
-        sha256: "0".repeat(64),
-        messageId: null,
-        createdAt: new Date(),
-      })
-      .run();
+    await app.db.insert(attachments).values({
+      id,
+      channelId,
+      uploaderType: "user",
+      uploaderId,
+      kind: "image",
+      name,
+      mime: "image/png",
+      size: 10,
+      width: 4,
+      height: 3,
+      sha256: "0".repeat(64),
+      messageId: null,
+      createdAt: new Date(),
+    });
     return id;
   };
 
@@ -136,8 +127,8 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       const res = await del(byOther.id, bob.headers);
       expect(res.statusCode, res.body).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
-      expect(row(byOther.id)?.deletedAt).toBeNull();
-      expect(row(byOther.id)?.bodyMd).toBe("남이 지움");
+      expect((await row(byOther.id))?.deletedAt).toBeNull();
+      expect((await row(byOther.id))?.bodyMd).toBe("남이 지움");
     });
 
     it("일반 채널 — admin 은 에이전트 글을 지우고 member 는 못 지운다", async () => {
@@ -148,7 +139,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       expect((await del(a.id, mia.headers)).statusCode).toBe(403);
       const res = await del(a.id, admin.headers);
       expect(res.statusCode, res.body).toBe(200);
-      expect(row(a.id)?.deletedBy).toBe(admin.id);
+      expect((await row(a.id))?.deletedBy).toBe(admin.id);
     });
 
     it("에이전트 DM — 주인이 에이전트 글을 지운다, 남은 읽지 못해 404", async () => {
@@ -164,7 +155,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       expect((await del(a.id, owner)).statusCode).toBe(404);
       const res = await del(a.id, admin.headers);
       expect(res.statusCode, res.body).toBe(200);
-      expect(row(a.id)?.deletedAt).toBeInstanceOf(Date);
+      expect((await row(a.id))?.deletedAt).toBeInstanceOf(Date);
     });
 
     it("읽기 전용 DM 은 주인도 DM_READ_ONLY — 보내기와 같은 거절", async () => {
@@ -179,34 +170,33 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       const res = await del(a.id, mia.headers);
       expect(res.statusCode, res.body).toBe(409);
       expect(res.json()).toMatchObject({ code: "DM_READ_ONLY" });
-      expect(row(a.id)?.deletedAt).toBeNull();
+      expect((await row(a.id))?.deletedAt).toBeNull();
     });
 
     it("admin·owner·작성자도 보관 채널은 CHANNEL_ARCHIVED, 닫힌 세션은 CONVERSATION_CLOSED — 행은 그대로", async () => {
       const a = await newChannel();
       const inArchived = await post(a.conversationId, mia.id, "보관 전");
-      app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, a.channel.id)).run();
+      await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, a.channel.id));
       for (const headers of [admin.headers, owner, mia.headers]) {
         const res = await del(inArchived.id, headers);
         expect(res.statusCode, res.body).toBe(409);
         expect(res.json()).toMatchObject({ code: "CHANNEL_ARCHIVED" });
       }
-      expect(row(inArchived.id)?.deletedAt).toBeNull();
-      expect(row(inArchived.id)?.bodyMd).toBe("보관 전");
+      expect((await row(inArchived.id))?.deletedAt).toBeNull();
+      expect((await row(inArchived.id))?.bodyMd).toBe("보관 전");
 
       const b = await newChannel();
       const inClosed = await post(b.conversationId, mia.id, "닫기 전");
-      app.db
+      await app.db
         .update(conversations)
         .set({ closedAt: new Date() })
-        .where(eq(conversations.id, b.conversationId))
-        .run();
+        .where(eq(conversations.id, b.conversationId));
       for (const headers of [admin.headers, owner, mia.headers]) {
         const res = await del(inClosed.id, headers);
         expect(res.statusCode, res.body).toBe(409);
         expect(res.json()).toMatchObject({ code: "CONVERSATION_CLOSED" });
       }
-      expect(row(inClosed.id)?.deletedAt).toBeNull();
+      expect((await row(inClosed.id))?.deletedAt).toBeNull();
     });
 
     it("사람 간 DM(direct) — 작성자만, 참여한 owner 여도 남의 글은 FORBIDDEN", async () => {
@@ -220,7 +210,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       const res = await del(m.id, owner);
       expect(res.statusCode, res.body).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
-      expect(row(m.id)?.bodyMd).toBe("mia 의 direct 글");
+      expect((await row(m.id))?.bodyMd).toBe("mia 의 direct 글");
       expect((await del(m.id, mia.headers)).statusCode).toBe(200);
     });
 
@@ -276,7 +266,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         const res = await del(id, owner);
         expect(res.statusCode, res.body).toBe(400);
         expect(res.json()).toMatchObject({ code: "VALIDATION" });
-        expect(row(id)?.deletedAt).toBeNull();
+        expect((await row(id))?.deletedAt).toBeNull();
       }
     });
   });
@@ -301,7 +291,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const res = await del(anchorMsg.id, owner);
     expect(res.statusCode, res.body).toBe(400);
     expect(res.json()).toMatchObject({ code: "VALIDATION" });
-    expect(row(anchorMsg.id)?.deletedAt).toBeNull();
+    expect((await row(anchorMsg.id))?.deletedAt).toBeNull();
   });
 
   describe("자동 제목", () => {
@@ -405,7 +395,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
 
   it("지운 뒤 — 흔적 행, 첨부·반응 행 없음, message.updated 한 번, 목록·단건·검색·파일함에 옛 본문·첨부가 없다", async () => {
     const { channel, conversationId } = await newChannel();
-    const fileId = upload(channel.id, mia.id, "비밀사진.png");
+    const fileId = await upload(channel.id, mia.id, "비밀사진.png");
     const m = await post(conversationId, mia.id, "지울비밀 낱말", { attachments: [fileId] });
     await setReaction(
       app.db,
@@ -423,14 +413,14 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     expect(body.message).toMatchObject({ id: m.id, bodyMd: "", attachments: [], reactions: [] });
     expect(body.message.deletedAt).toEqual(expect.any(String));
 
-    const r = row(m.id);
+    const r = await row(m.id);
     expect(r?.deletedAt).toBeInstanceOf(Date);
     expect(r?.deletedBy).toBe(mia.id);
     expect(r?.bodyMd).toBe("");
     expect(r?.attachments).toEqual([]);
     expect(r?.mentions).toEqual({ users: [], agents: [] });
-    expect(app.db.select().from(attachments).where(eq(attachments.id, fileId)).all()).toEqual([]);
-    expect(app.db.select().from(messageReactions).where(eq(messageReactions.messageId, m.id)).all()).toEqual(
+    expect(await app.db.select().from(attachments).where(eq(attachments.id, fileId))).toEqual([]);
+    expect(await app.db.select().from(messageReactions).where(eq(messageReactions.messageId, m.id))).toEqual(
       [],
     );
     expect(updated.filter((u) => u.id === m.id)).toHaveLength(1);
@@ -463,7 +453,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const { conversationId } = await newChannel();
     const m = await post(conversationId, mia.id, "한 번만");
     expect((await del(m.id, mia.headers)).statusCode).toBe(200);
-    const before = row(m.id);
+    const before = await row(m.id);
     const again = await del(m.id, mia.headers);
     expect(again.statusCode, again.body).toBe(409);
     expect(again.json()).toMatchObject({ code: "CONFLICT" });
@@ -475,7 +465,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     });
     expect(edit.statusCode, edit.body).toBe(409);
     expect(edit.json()).toMatchObject({ code: "CONFLICT" });
-    expect(row(m.id)).toEqual(before);
+    expect(await row(m.id)).toEqual(before);
   });
 
   it("스레드 — 루트를 지워도 답글은 남고 수는 그대로, 답글을 지우면 수가 준다", async () => {
@@ -484,8 +474,8 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const r1 = await post(conversationId, mia.id, "답 하나", { threadRootId: root.id });
     const r2 = await post(conversationId, bob.id, "답 둘", { threadRootId: root.id });
     expect((await del(root.id, mia.headers)).statusCode).toBe(200);
-    expect(row(r1.id)?.bodyMd).toBe("답 하나");
-    expect(row(r2.id)?.bodyMd).toBe("답 둘");
+    expect((await row(r1.id))?.bodyMd).toBe("답 하나");
+    expect((await row(r2.id))?.bodyMd).toBe("답 둘");
     expect((await threadSummaryOf(app.db, root.id))?.count).toBe(2);
     const thread = await app.fastify.inject({
       method: "GET",
@@ -535,7 +525,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       });
     const queued = await run(m.id);
     const running = await run(m.id);
-    app.db.update(runs).set({ status: "streaming" }).where(eq(runs.id, running.id)).run();
+    await app.db.update(runs).set({ status: "streaming" }).where(eq(runs.id, running.id));
     const other = await post(conversationId, mia.id, "다른 글");
     const untouched = await run(other.id);
 
@@ -640,7 +630,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       "TEXT_MESSAGE_REPLACE",
       "TEXT_MESSAGE_END",
     ]);
-    const wire = await app.services.runs.replay(r.id, 0, bob.id);
+    const wire = await app.db.section(async () => app.services.runs.replay(r.id, 0, bob.id));
     expect(JSON.stringify(wire.events)).not.toContain("비밀스트림본문");
     expect(JSON.stringify(wire.events)).not.toContain("비밀추론");
   });

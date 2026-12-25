@@ -21,7 +21,7 @@ import { v7 as uuidv7 } from "uuid";
 import type { z } from "zod";
 import { assertChannelReadable, type ChannelReader, readerSql } from "../../auth/channel-access";
 import { canDeleteMessage, canEditMessage } from "../../auth/message-access";
-import type { Db, DbOrTx } from "../../db/client";
+import { type Db, type DbOrTx, one, sole } from "../../db/client";
 import {
   attachments,
   automations,
@@ -32,7 +32,7 @@ import {
   messageReactions,
   messages,
   runs,
-} from "../../db/schema.sqlite";
+} from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 import type { ServerBus } from "../../realtime/bus";
@@ -193,7 +193,7 @@ export async function markMultiCallInChannel(
   bus: ServerBus,
   messageId: string,
 ): Promise<Message | undefined> {
-  const row = await db.select().from(messages).where(eq(messages.id, messageId)).get();
+  const row = await one(db.select().from(messages).where(eq(messages.id, messageId)));
   if (!row || row.threadRootId === null || row.alsoInChannel === 1 || row.kind !== "normal") return undefined;
   if (row.authorType !== "user" && row.authorType !== "agent") return undefined;
   const message = rowToMessage(row);
@@ -202,15 +202,15 @@ export async function markMultiCallInChannel(
   const called = await db
     .selectDistinct({ agentId: runs.agentId })
     .from(runs)
-    .where(eq(runs.triggerMessageId, messageId))
-    .all();
+    .where(eq(runs.triggerMessageId, messageId));
   if (called.length < ALSO_IN_CHANNEL_AUTO_AGENTS) return undefined;
-  const updated = await db
-    .update(messages)
-    .set({ alsoInChannel: 1 })
-    .where(and(eq(messages.id, messageId), eq(messages.alsoInChannel, 0)))
-    .returning()
-    .get();
+  const updated = await one(
+    db
+      .update(messages)
+      .set({ alsoInChannel: 1 })
+      .where(and(eq(messages.id, messageId), eq(messages.alsoInChannel, 0)))
+      .returning(),
+  );
   if (!updated) return undefined;
   const result = rowToMessage(updated);
   await bus.emit("message.updated", { message: result });
@@ -330,8 +330,7 @@ export async function withInteractions(db: DbOrTx, msgs: Message[]): Promise<Mes
     .select()
     .from(componentInteractions)
     .where(inArray(componentInteractions.messageId, ids))
-    .orderBy(asc(componentInteractions.createdAt), asc(componentInteractions.id))
-    .all();
+    .orderBy(asc(componentInteractions.createdAt), asc(componentInteractions.id));
   const byMessage = new Map<string, MessageInteraction[]>();
   for (const r of rows) {
     const list = byMessage.get(r.messageId) ?? [];
@@ -392,7 +391,6 @@ export async function withAutomationNames(db: DbOrTx, msgs: Message[]): Promise<
         .select({ id: automations.id, name: automations.name })
         .from(automations)
         .where(inArray(automations.id, ids))
-        .all()
     ).map((r) => [r.id, r.name]),
   );
   return msgs.map((m) => {
@@ -427,7 +425,6 @@ export async function withRunRoots(db: DbOrTx, msgs: Message[]): Promise<Message
         })
         .from(runs)
         .where(inArray(runs.id, ids))
-        .all()
     ).map((r) => [r.id, r]),
   );
   return msgs.map((m) => {
@@ -480,8 +477,7 @@ export async function withRootRuns(db: DbOrTx, msgs: Message[]): Promise<Message
         and(isNull(runs.triggerMessageId), inArray(runs.rootMessageId, ids)),
       ),
     )
-    .orderBy(desc(runs.id))
-    .all();
+    .orderBy(desc(runs.id));
   for (const r of rows) {
     const anchor = r.triggerMessageId ?? r.rootMessageId;
     const list = byAnchor.get(anchor) ?? [];
@@ -551,18 +547,18 @@ export async function threadRootsOf(db: DbOrTx, channelId: string, page: Message
     .where(
       and(eq(messages.channelId, channelId), inArray(messages.id, rootIds), isNull(messages.threadRootId)),
     )
-    .orderBy(asc(messages.seq))
-    .all();
+    .orderBy(asc(messages.seq));
   return hydrateForClient(db, rows.map(rowToMessage));
 }
 
 /** 루트의 스레드 요약. 답글이 없거나 루트가 없으면 undefined */
 export async function threadSummaryOf(db: DbOrTx, rootId: string): Promise<ThreadSummary | undefined> {
-  const root = await db
-    .select({ channelId: messages.channelId, authorType: messages.authorType, authorId: messages.authorId })
-    .from(messages)
-    .where(eq(messages.id, rootId))
-    .get();
+  const root = await one(
+    db
+      .select({ channelId: messages.channelId, authorType: messages.authorType, authorId: messages.authorId })
+      .from(messages)
+      .where(eq(messages.id, rootId)),
+  );
   if (!root) return undefined;
   return (
     await summarizeThreads(db, root.channelId, [
@@ -590,8 +586,8 @@ async function summarizeThreads(
       rootId: messages.threadRootId,
       authorType: messages.authorType,
       authorId: messages.authorId,
-      count: sql<number>`count(*)`,
-      lastAt: sql<number>`max(${messages.createdAt})`,
+      count: sql<number>`count(*)::int`,
+      lastAt: sql<Date>`max(${messages.createdAt})`.mapWith(messages.createdAt),
       lastSeq: sql<number>`max(${messages.seq})`,
     })
     .from(messages)
@@ -603,8 +599,7 @@ async function summarizeThreads(
         isNull(messages.deletedAt),
       ),
     )
-    .groupBy(messages.threadRootId, messages.authorType, messages.authorId)
-    .all();
+    .groupBy(messages.threadRootId, messages.authorType, messages.authorId);
   const byRoot = new Map<string, typeof rows>();
   for (const r of rows) {
     if (r.rootId === null) continue;
@@ -637,7 +632,7 @@ async function summarizeThreads(
     }
     out.set(rootId, {
       count: group.reduce((sum, r) => sum + r.count, 0),
-      lastAt: new Date(Math.max(...group.map((r) => r.lastAt))).toISOString(),
+      lastAt: new Date(Math.max(...group.map((r) => r.lastAt.getTime()))).toISOString(),
       agentIds,
       participants: participants.slice(0, THREAD_SUMMARY_PARTICIPANTS),
     });
@@ -667,11 +662,12 @@ export async function sendUserMessage(
   input: CreateUserMessageInput,
 ): Promise<{ message: Message; created: boolean; conversation?: Conversation }> {
   const result = await db.tx(async (tx) => {
-    const existing = await tx
-      .select()
-      .from(messages)
-      .where(and(eq(messages.authorId, input.authorId), eq(messages.clientMsgId, input.clientMsgId)))
-      .get();
+    const existing = await one(
+      tx
+        .select()
+        .from(messages)
+        .where(and(eq(messages.authorId, input.authorId), eq(messages.clientMsgId, input.clientMsgId))),
+    );
     // 재전송(ack 유실)은 잡기 전에 돌아간다 — 처음 메시지가 이미 묶은 첨부를 「쓸 수 없는 첨부」로 거절하지 않게
     if (existing)
       return {
@@ -789,14 +785,15 @@ async function readableForChange(
   messageId: string,
   userId: string,
 ): Promise<{ message: Message; channel: { id: string; kind: string; dmOwnerId: string | null } }> {
-  const row = await tx.select().from(messages).where(eq(messages.id, messageId)).get();
+  const row = await one(tx.select().from(messages).where(eq(messages.id, messageId)));
   const channel =
     row &&
-    (await tx
-      .select({ id: channels.id, kind: channels.kind, dmOwnerId: channels.dmOwnerId })
-      .from(channels)
-      .where(eq(channels.id, row.channelId))
-      .get());
+    (await one(
+      tx
+        .select({ id: channels.id, kind: channels.kind, dmOwnerId: channels.dmOwnerId })
+        .from(channels)
+        .where(eq(channels.id, row.channelId)),
+    ));
   if (!row || !channel) throw apiError("NOT_FOUND", "message not found");
   await assertChannelReadable(tx, channel, userId);
   return { message: rowToMessage(row), channel };
@@ -823,12 +820,13 @@ export async function editMessage(db: Db, bus: ServerBus, input: EditMessageInpu
       { channelId: message.channelId, conversationId: message.conversationId },
       input.bodyMd,
     );
-    const row = await tx
-      .update(messages)
-      .set({ bodyMd, mentions, editedAt: new Date() })
-      .where(eq(messages.id, message.id))
-      .returning()
-      .get();
+    const row = await one(
+      tx
+        .update(messages)
+        .set({ bodyMd, mentions, editedAt: new Date() })
+        .where(eq(messages.id, message.id))
+        .returning(),
+    );
     if (!row) throw apiError("NOT_FOUND", "message not found");
     return rowToMessage(row);
   });
@@ -872,16 +870,17 @@ export async function deleteMessage(
         throw apiError("VALIDATION", "사람·에이전트가 쓴 글만 지울 수 있다");
       // 위임 글(서브세션 앵커 포함)은 위임 상태가 걸린 글이다 — 위임 id 가 그 글의 id 다(delegations/summary.ts)
       if (
-        await tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)).get()
+        await one(tx.select({ id: delegations.id }).from(delegations).where(eq(delegations.id, message.id)))
       )
         throw apiError("VALIDATION", "위임 글은 지울 수 없다");
       // 서브세션을 연 글(앵커)도 상태 글이다 — 위임 행이 없어도(위임 기록은 실패를 삼킨다) 서브세션이 그 글을 가리키면 막는다
       if (
-        await tx
-          .select({ id: conversations.id })
-          .from(conversations)
-          .where(eq(conversations.originMessageId, message.id))
-          .get()
+        await one(
+          tx
+            .select({ id: conversations.id })
+            .from(conversations)
+            .where(eq(conversations.originMessageId, message.id)),
+        )
       )
         throw apiError("VALIDATION", "서브세션을 연 글은 지울 수 없다");
       if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 지운 글이다");
@@ -889,20 +888,21 @@ export async function deleteMessage(
         throw apiError("FORBIDDEN", "이 글을 지울 수 없다");
       await assertMessageWritable(tx, message);
       const now = new Date();
-      await tx.delete(attachments).where(eq(attachments.messageId, message.id)).run();
-      await tx.delete(messageReactions).where(eq(messageReactions.messageId, message.id)).run();
-      const row = await tx
-        .update(messages)
-        .set({
-          bodyMd: "",
-          mentions: { users: [], agents: [] },
-          attachments: [],
-          deletedAt: now,
-          deletedBy: input.userId,
-        })
-        .where(and(eq(messages.id, message.id), isNull(messages.deletedAt)))
-        .returning()
-        .get();
+      await tx.delete(attachments).where(eq(attachments.messageId, message.id));
+      await tx.delete(messageReactions).where(eq(messageReactions.messageId, message.id));
+      const row = await one(
+        tx
+          .update(messages)
+          .set({
+            bodyMd: "",
+            mentions: { users: [], agents: [] },
+            attachments: [],
+            deletedAt: now,
+            deletedBy: input.userId,
+          })
+          .where(and(eq(messages.id, message.id), isNull(messages.deletedAt)))
+          .returning(),
+      );
       if (!row) throw apiError("CONFLICT", "이미 지운 글이다");
       const deleted = rowToMessage(row);
       const queued = (
@@ -918,7 +918,7 @@ export async function deleteMessage(
               ),
             ),
           )
-          .all()
+          .orderBy(asc(runs.createdAt), asc(runs.id))
       ).map((r) => r.id);
       return {
         deleted,
@@ -955,7 +955,7 @@ export async function createAgentMessage(
   opts: { onDroppedAttachments?: (ids: string[]) => void; silent?: boolean } = {},
 ): Promise<Message> {
   const result = await db.tx(async (tx) => {
-    const existing = await tx.select().from(messages).where(eq(messages.externalId, input.externalId)).get();
+    const existing = await one(tx.select().from(messages).where(eq(messages.externalId, input.externalId)));
     if (existing) return { message: rowToMessage(existing), created: false, dropped: [], root: undefined };
     const conversation = await requireConversation(tx, input.conversationId);
     const { channelId } = conversation;
@@ -1134,8 +1134,7 @@ export async function listMessages(
         ),
       )
       .orderBy(oldestFirst ? asc(messages.seq) : desc(messages.seq))
-      .limit(n + 1)
-      .all();
+      .limit(n + 1);
 
   if (opts.aroundSeq !== undefined) {
     const center =
@@ -1185,18 +1184,17 @@ async function rootSeqAt(
   seq: number,
   scope: "roots" | "channel",
 ): Promise<number> {
-  const row = await db
-    .select({ threadRootId: messages.threadRootId, alsoInChannel: messages.alsoInChannel })
-    .from(messages)
-    .where(and(eq(messages.channelId, channelId), eq(messages.seq, seq)))
-    .get();
+  const row = await one(
+    db
+      .select({ threadRootId: messages.threadRootId, alsoInChannel: messages.alsoInChannel })
+      .from(messages)
+      .where(and(eq(messages.channelId, channelId), eq(messages.seq, seq))),
+  );
   if (!row?.threadRootId) return seq;
   if (scope === "channel" && row.alsoInChannel === 1) return seq;
-  const root = await db
-    .select({ seq: messages.seq })
-    .from(messages)
-    .where(eq(messages.id, row.threadRootId))
-    .get();
+  const root = await one(
+    db.select({ seq: messages.seq }).from(messages).where(eq(messages.id, row.threadRootId)),
+  );
   return root?.seq ?? seq;
 }
 
@@ -1207,12 +1205,13 @@ async function rootSeqAt(
 export async function consumeComponentItem(tx: DbOrTx, message: Message, itemId: string): Promise<Message> {
   const state = message.componentState;
   if (!state || state.consumed.includes(itemId)) return message;
-  const row = await tx
-    .update(messages)
-    .set({ componentState: { ...state, consumed: [...state.consumed, itemId] } })
-    .where(eq(messages.id, message.id))
-    .returning()
-    .get();
+  const row = await one(
+    tx
+      .update(messages)
+      .set({ componentState: { ...state, consumed: [...state.consumed, itemId] } })
+      .where(eq(messages.id, message.id))
+      .returning(),
+  );
   return row ? rowToMessage(row) : message;
 }
 
@@ -1226,16 +1225,16 @@ export async function runErrorMessages(db: DbOrTx, channelId: string, runId: str
         and(
           eq(messages.channelId, channelId),
           eq(messages.kind, "system"),
-          sql`json_extract(${messages.systemMeta}, '$.kind') = 'run_error'`,
-          sql`json_extract(${messages.systemMeta}, '$.runId') = ${runId}`,
+          sql`${messages.systemMeta} ->> 'kind' = 'run_error'`,
+          sql`${messages.systemMeta} ->> 'runId' = ${runId}`,
         ),
       )
-      .all()
+      .orderBy(asc(messages.seq))
   ).map(rowToMessage);
 }
 
 export async function getMessage(db: DbOrTx, id: string): Promise<Message | undefined> {
-  const row = await db.select().from(messages).where(eq(messages.id, id)).get();
+  const row = await one(db.select().from(messages).where(eq(messages.id, id)));
   return row ? rowToMessage(row) : undefined;
 }
 
@@ -1257,18 +1256,19 @@ export async function getReadableMessage(
   workspaceId: string,
   reader: ChannelReader,
 ): Promise<ReadableMessage | undefined> {
-  const row = await db
-    .select({
-      message: messages,
-      channelKind: channels.kind,
-      channelName: channels.name,
-      conversationTitle: conversations.title,
-    })
-    .from(messages)
-    .innerJoin(channels, eq(channels.id, messages.channelId))
-    .innerJoin(conversations, eq(conversations.id, messages.conversationId))
-    .where(and(eq(messages.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader)))
-    .get();
+  const row = await one(
+    db
+      .select({
+        message: messages,
+        channelKind: channels.kind,
+        channelName: channels.name,
+        conversationTitle: conversations.title,
+      })
+      .from(messages)
+      .innerJoin(channels, eq(channels.id, messages.channelId))
+      .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+      .where(and(eq(messages.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader))),
+  );
   if (!row) return undefined;
   const kind = row.channelKind as ReadableMessage["channelKind"];
   return {
@@ -1285,11 +1285,12 @@ export async function getThreadRoot(
   channelId: string,
   rootId: string,
 ): Promise<Message | undefined> {
-  const row = await db
-    .select()
-    .from(messages)
-    .where(and(eq(messages.id, rootId), eq(messages.channelId, channelId), isNull(messages.threadRootId)))
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.id, rootId), eq(messages.channelId, channelId), isNull(messages.threadRootId))),
+  );
   return row ? rowToMessage(row) : undefined;
 }
 
@@ -1299,11 +1300,12 @@ export async function findUserMessage(
   authorId: string,
   clientMsgId: string,
 ): Promise<Message | undefined> {
-  const row = await db
-    .select()
-    .from(messages)
-    .where(and(eq(messages.authorId, authorId), eq(messages.clientMsgId, clientMsgId)))
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.authorId, authorId), eq(messages.clientMsgId, clientMsgId))),
+  );
   return row ? rowToMessage(row) : undefined;
 }
 
@@ -1312,12 +1314,13 @@ async function requireConversation(
   tx: DbOrTx,
   conversationId: string,
 ): Promise<{ id: string; channelId: string }> {
-  const row = await tx
-    .select({ id: conversations.id, channelId: conversations.channelId })
-    .from(conversations)
-    .innerJoin(channels, eq(channels.id, conversations.channelId))
-    .where(eq(conversations.id, conversationId))
-    .get();
+  const row = await one(
+    tx
+      .select({ id: conversations.id, channelId: conversations.channelId })
+      .from(conversations)
+      .innerJoin(channels, eq(channels.id, conversations.channelId))
+      .where(eq(conversations.id, conversationId)),
+  );
   if (!row) throw apiError("NOT_FOUND", "conversation not found");
   return row;
 }
@@ -1347,18 +1350,19 @@ async function storeMessage(
     throw apiError("VALIDATION", "threadRootId 는 이 대화의 루트 메시지여야 한다");
   }
   const seq = await allocateSeq(tx, channelId);
-  const row = await tx
-    .insert(messages)
-    .values({
-      id: uuidv7(),
-      channelId,
-      conversationId,
-      seq,
-      ...(await build()),
-      threadRootId: threadRootId ?? null,
-    })
-    .returning()
-    .get();
+  const row = await sole(
+    tx
+      .insert(messages)
+      .values({
+        id: uuidv7(),
+        channelId,
+        conversationId,
+        seq,
+        ...(await build()),
+        threadRootId: threadRootId ?? null,
+      })
+      .returning(),
+  );
   await touchConversation(tx, conversationId, row);
   return rowToMessage(row);
 }
@@ -1366,7 +1370,7 @@ async function storeMessage(
 /** 답글이면 새 요약을 실은 루트 — 커밋 뒤 message.updated 로 보낸다. 트랜잭션 안에서 불러 저장과 같은 시점의 수를 센다 */
 async function updatedRoot(tx: DbOrTx, message: Message): Promise<Message | undefined> {
   if (message.threadRootId === undefined) return undefined;
-  const row = await tx.select().from(messages).where(eq(messages.id, message.threadRootId)).get();
+  const row = await one(tx.select().from(messages).where(eq(messages.id, message.threadRootId)));
   if (!row) return undefined;
   const summary = (
     await summarizeThreads(tx, row.channelId, [

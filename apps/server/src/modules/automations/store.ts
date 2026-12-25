@@ -3,12 +3,12 @@
  * 스케줄러 쪽(dueSchedules·claimRun)은 워크스페이스를 가리지 않는다 — 틱 하나가 서버의 모든 예약을 돈다.
  */
 import { and, asc, eq, lte, ne } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { automations } from "../../db/schema.sqlite";
+import { type DbOrTx, one, sole, changed } from "../../db/client";
+import { automations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 export type AutomationRow = typeof automations.$inferSelect;
-export type NewAutomationRow = typeof automations.$inferInsert;
+export type NewAutomationRow = typeof automations.$inferInsert & { workspaceId: string };
 /** 바꿀 수 있는 칸 — id·워크스페이스는 옮기지 않는다 */
 export type AutomationPatch = Partial<Omit<NewAutomationRow, "id" | "workspaceId">>;
 
@@ -19,17 +19,18 @@ async function assertNameFree(
   name: string,
   exceptId?: string,
 ): Promise<void> {
-  const taken = await db
-    .select({ id: automations.id })
-    .from(automations)
-    .where(
-      and(
-        eq(automations.workspaceId, workspaceId),
-        eq(automations.name, name),
-        exceptId === undefined ? undefined : ne(automations.id, exceptId),
+  const taken = await one(
+    db
+      .select({ id: automations.id })
+      .from(automations)
+      .where(
+        and(
+          eq(automations.workspaceId, workspaceId),
+          eq(automations.name, name),
+          exceptId === undefined ? undefined : ne(automations.id, exceptId),
+        ),
       ),
-    )
-    .get();
+  );
   if (taken) throw apiError("CONFLICT", "automation name is already used", { field: "name" });
 }
 
@@ -42,8 +43,7 @@ export async function listAutomations(db: DbOrTx, workspaceId: string): Promise<
     .select()
     .from(automations)
     .where(eq(automations.workspaceId, workspaceId))
-    .orderBy(asc(automations.createdAt), asc(automations.id))
-    .all();
+    .orderBy(asc(automations.createdAt), asc(automations.id));
 }
 
 export async function getAutomation(
@@ -51,13 +51,13 @@ export async function getAutomation(
   workspaceId: string,
   id: string,
 ): Promise<AutomationRow | undefined> {
-  return db.select().from(automations).where(inWorkspace(workspaceId, id)).get();
+  return one(db.select().from(automations).where(inWorkspace(workspaceId, id)));
 }
 
 /** 이름이 겹치면 CONFLICT(details.field = "name") */
 export async function insertAutomation(db: DbOrTx, row: NewAutomationRow): Promise<AutomationRow> {
   await assertNameFree(db, row.workspaceId, row.name);
-  return db.insert(automations).values(row).returning().get();
+  return sole(db.insert(automations).values(row).returning());
 }
 
 /** 준 칸만 바꾼다(undefined 칸은 두고, updatedAt 도 부르는 쪽이 준다). 없으면 NOT_FOUND, 다른 행의 이름이면 CONFLICT */
@@ -70,7 +70,7 @@ export async function updateAutomation(
   if (patch.name !== undefined) await assertNameFree(db, workspaceId, patch.name, id);
   // 바꿀 칸이 없으면 drizzle 이 「No values to set」 으로 던진다 — 빈 PATCH 본문도 통과하는 계약이라 읽기로 대신한다
   const row = Object.values(patch).some((v) => v !== undefined)
-    ? await db.update(automations).set(patch).where(inWorkspace(workspaceId, id)).returning().get()
+    ? await one(db.update(automations).set(patch).where(inWorkspace(workspaceId, id)).returning())
     : await getAutomation(db, workspaceId, id);
   if (!row) throw apiError("NOT_FOUND", "automation not found");
   return row;
@@ -81,8 +81,7 @@ export async function deleteAutomation(db: DbOrTx, workspaceId: string, id: stri
   const deleted = await db
     .delete(automations)
     .where(inWorkspace(workspaceId, id))
-    .returning({ id: automations.id })
-    .all();
+    .returning({ id: automations.id });
   if (deleted.length === 0) throw apiError("NOT_FOUND", "automation not found");
 }
 
@@ -99,8 +98,7 @@ export async function dueSchedules(db: DbOrTx, workspaceId: string, now: Date): 
         lte(automations.nextRunAt, now),
       ),
     )
-    .orderBy(asc(automations.nextRunAt), asc(automations.id))
-    .all();
+    .orderBy(asc(automations.nextRunAt), asc(automations.id));
 }
 
 /**
@@ -115,12 +113,13 @@ export async function claimRun(
   next: Date | null,
   now: Date,
 ): Promise<boolean> {
-  const result = await db
-    .update(automations)
-    .set({ nextRunAt: next, lastRunAt: now })
-    .where(and(eq(automations.id, id), eq(automations.nextRunAt, seen)))
-    .run();
-  return result.changes === 1;
+  const moved = await changed(
+    db
+      .update(automations)
+      .set({ nextRunAt: next, lastRunAt: now })
+      .where(and(eq(automations.id, id), eq(automations.nextRunAt, seen))),
+  );
+  return moved === 1;
 }
 
 /** 자동화의 자기 세션을 바꿔 단다 — 게시가 대화를 새로 만든 트랜잭션 안에서 부른다(automations/post.ts) */
@@ -129,5 +128,5 @@ export async function setAutomationConversation(
   id: string,
   conversationId: string,
 ): Promise<void> {
-  await db.update(automations).set({ conversationId }).where(eq(automations.id, id)).run();
+  await db.update(automations).set({ conversationId }).where(eq(automations.id, id));
 }

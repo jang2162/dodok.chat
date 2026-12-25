@@ -3,6 +3,7 @@
  * + 가짜 러너(`/runner` 에 붙는 socket.io-client) + wire 클라이언트. 모델 런 0, 실제 시계 — 승인 기한·끊김 임계만 줄인다.
  * 기다림은 wire 이벤트(WireLog.until)와 vi.waitFor 로 한다
  */
+import { one } from "../../src/db/client";
 import {
   type Agent,
   BRIDGE_ATTACHMENTS_PATH,
@@ -22,7 +23,7 @@ import { join } from "node:path";
 import pino from "pino";
 import { io } from "socket.io-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { opsEvents, runs } from "../../src/db/schema.sqlite";
+import { opsEvents, runs } from "../../src/db/schema";
 import { createScenario } from "../fakes/scenario";
 import { type FakeRunner, type FakeRunnerScript, startFakeRunner } from "../fakes/fake-runner";
 import { bootLiveApp, type LiveApp, type LiveAppOptions } from "../helpers/live-app";
@@ -103,7 +104,7 @@ describe("러너 통합 시나리오", () => {
 
   const runOf = (log: WireLog, agentId: string, n = 0) =>
     log.until(
-      () =>
+      async () =>
         log.states
           .filter((s) => s.agentId === agentId)
           .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i)[n],
@@ -112,13 +113,13 @@ describe("러너 통합 시나리오", () => {
 
   const agentMessage = (log: WireLog, runId: string) =>
     log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.runId === runId),
+      async () => log.created.find((m) => m.authorType === "agent" && m.runId === runId),
       `런 ${runId} 의 에이전트 메시지`,
     );
 
   const runErrorNotice = (log: WireLog, runId: string) =>
     log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === runId),
+      async () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === runId),
       `런 ${runId} 의 run_error 카드`,
     );
 
@@ -174,7 +175,7 @@ describe("러너 통합 시나리오", () => {
     expect(startFrame?.providerSessionId).toMatch(/^[0-9a-f-]{36}$/);
     expect(startFrame?.channelRulesAppend).toContain("runner");
     expect(startFrame?.sessionTitle).toBe("runner · Coder");
-    const stored = live.app.db.select().from(runs).where(eq(runs.id, run.id)).get();
+    const stored = await one(live.app.db.select().from(runs).where(eq(runs.id, run.id)));
     expect(stored?.usage).toMatchObject({
       inputTokens: 100,
       outputTokens: 20,
@@ -212,9 +213,9 @@ describe("러너 통합 시나리오", () => {
     );
 
     const cardFor = async (runId: string) =>
-      log.until(() => log.approvals.find((a) => a.runId === runId), `런 ${runId} 승인 카드`);
+      log.until(async () => log.approvals.find((a) => a.runId === runId), `런 ${runId} 승인 카드`);
     const resolvedFor = (id: string) =>
-      log.until(() => log.resolvedApprovals.find((a) => a.id === id), `승인 ${id} 해결`);
+      log.until(async () => log.resolvedApprovals.find((a) => a.id === id), `승인 ${id} 해결`);
     const resolve = async (approvalId: string, decision: "allow-once" | "allow-always" | "deny") => {
       const res = await log.socket.emitWithAck("approval.resolve", { approvalId, decision });
       if (!res.ok) throw new Error(`approval.resolve 실패: ${res.error.code} ${res.error.message}`);
@@ -232,7 +233,7 @@ describe("러너 통합 시나리오", () => {
       expect(card).toMatchObject({ kind: "tool", toolName: "Bash", status: "pending" });
       expect(card.allowedDecisions).toEqual(["allow-once", "allow-always", "deny"]);
       await log.until(
-        () => log.statesOf(run.id).some((s) => s.status === "awaiting_approval"),
+        async () => log.statesOf(run.id).some((s) => s.status === "awaiting_approval"),
         "awaiting_approval",
       );
       await resolve(card.id, c.decision);
@@ -276,13 +277,13 @@ describe("러너 통합 시나리오", () => {
     });
     await sendMessage(log.socket, channel.id, "@coder 노트 써줘");
     const run = await runOf(log, coder.id);
-    const card = await log.until(() => log.approvals.find((a) => a.runId === run.id), "승인 카드");
+    const card = await log.until(async () => log.approvals.find((a) => a.runId === run.id), "승인 카드");
 
     runner.disconnect();
     const final = await log.terminal(run.id);
     expect(final).toMatchObject({ status: "error", error: { code: "ADAPTER_UNAVAILABLE" } });
     expect(
-      await log.until(() => log.resolvedApprovals.find((a) => a.id === card.id), "승인 철회"),
+      await log.until(async () => log.resolvedApprovals.find((a) => a.id === card.id), "승인 철회"),
     ).toMatchObject({ status: "cancelled" });
     const notice = await runErrorNotice(log, run.id);
     expect(notice.components).toMatchObject(RETRY_COMPONENTS);
@@ -573,25 +574,26 @@ describe("러너 통합 시나리오", () => {
 
     await sendMessage(log.socket, channel.id, "@dev 시작");
     const devFirst = await log.until(
-      () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
+      async () => log.states.find((s) => s.agentId === dev.id && s.relayDepth === 0),
       "dev 첫 런",
     );
     const coderRun = await log.until(
-      () => log.states.find((s) => s.agentId === coder.id && s.relayDepth === 1),
+      async () => log.states.find((s) => s.agentId === coder.id && s.relayDepth === 1),
       "coder 릴레이 런(relayDepth 1)",
     );
     const coderSecond = await log.until(
-      () => log.states.find((s) => s.agentId === coder.id && s.relayDepth === 2),
+      async () => log.states.find((s) => s.agentId === coder.id && s.relayDepth === 2),
       "coder 릴레이 런(relayDepth 2)",
     );
     const wake = (depth: number) =>
       log.until(
-        () => log.states.find((s) => s.agentId === dev.id && s.gather === true && s.relayDepth === depth),
+        async () =>
+          log.states.find((s) => s.agentId === dev.id && s.gather === true && s.relayDepth === depth),
         `dev 정리 런(relayDepth ${depth})`,
       );
     const wakes = [await wake(1), await wake(2)];
     const limit = await log.until(
-      () => log.created.find((m) => m.kind === "system" && m.systemMeta?.kind === "relay_limit"),
+      async () => log.created.find((m) => m.kind === "system" && m.systemMeta?.kind === "relay_limit"),
       "relay_limit 시스템 메시지",
     );
     wakes.push(await wake(3));
@@ -642,15 +644,15 @@ describe("러너 통합 시나리오", () => {
 
   it("시나리오 9 — 러너가 임계 넘게 끊겼다 다시 붙어도 운영 사건을 남기지 않는다 — 노트북을 덮으면 끊기는 것은 예상한 일이다", async () => {
     const { issued, runner } = await start(undefined, { deps: { disconnectEventMs: 300 } });
-    const runnerRows = () =>
-      live.app.db.select().from(opsEvents).where(like(opsEvents.kind, "runner%")).all();
+    const runnerRows = async () =>
+      live.app.db.select().from(opsEvents).where(like(opsEvents.kind, "runner%"));
     runner.disconnect();
     // 임계(300ms)의 세 배를 넘겨 기다린다 — 감시가 있었다면 이 사이에 줄이 열렸다
     await new Promise((resolve) => setTimeout(resolve, 1_000));
-    expect(runnerRows()).toEqual([]);
+    expect(await runnerRows()).toEqual([]);
     await runner.reconnect();
-    expect(runnerRows()).toEqual([]);
-    expect(live.app.db.select().from(opsEvents).where(eq(opsEvents.key, issued.record.id)).all()).toEqual([]);
+    expect(await runnerRows()).toEqual([]);
+    expect(await live.app.db.select().from(opsEvents).where(eq(opsEvents.key, issued.record.id))).toEqual([]);
   });
 
   it("서버 재시작 → 러너는 transport close 로 받고 러너 규칙대로 다시 붙어 hello 까지, 토큰 폐기는 io server disconnect 라 돌아오지 않는다 [R4]", async () => {
@@ -752,7 +754,9 @@ describe("러너 통합 시나리오", () => {
     await sendMessage(log.socket, channel.id, "@coder 둘");
     const second = await runOf(log, coder.id, 1);
     expect((await log.terminal(second.id)).status).toBe("aborted");
-    expect(live.app.db.select().from(runs).where(eq(runs.id, second.id)).get()?.usage ?? null).toBeNull();
+    expect(
+      (await one(live.app.db.select().from(runs).where(eq(runs.id, second.id))))?.usage ?? null,
+    ).toBeNull();
 
     const summary = OpsRunsSummary.parse(ok("GET /ops/runs", await rest(live, "GET", "/ops/runs?days=1")));
     const row = summary.byAgent.find((r) => r.id === coder.id);
@@ -826,7 +830,7 @@ describe("러너 통합 시나리오", () => {
       headers: live.auth.headers,
     });
     expect(res.statusCode).toBe(204);
-    expect(live.app.db.select().from(opsEvents).all()).toEqual([
+    expect(await live.app.db.select().from(opsEvents)).toEqual([
       expect.objectContaining({ id: other?.id, kind: "gateway_down", resolvedAt: null }),
     ]);
   });
@@ -859,11 +863,14 @@ describe("러너 통합 시나리오", () => {
 
     await sendMessage(log.socket, channel.id, "@coder 첫째");
     const first = await runOf(log, coder.id);
-    await log.until(() => log.statesOf(first.id).some((s) => s.status === "streaming"), "첫 런 streaming");
+    await log.until(
+      async () => log.statesOf(first.id).some((s) => s.status === "streaming"),
+      "첫 런 streaming",
+    );
     await sendMessage(otherLog.socket, other.id, "@coder 둘째");
     const second = await runOf(otherLog, coder.id);
     await otherLog.until(
-      () => otherLog.eventsOf(second.id).find((e) => e.type === "RUN_QUEUED"),
+      async () => otherLog.eventsOf(second.id).find((e) => e.type === "RUN_QUEUED"),
       "둘째 런 RUN_QUEUED",
     );
 

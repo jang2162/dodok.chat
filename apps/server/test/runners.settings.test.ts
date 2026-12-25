@@ -85,10 +85,10 @@ describe("러너 설정 저장소", () => {
   afterAll(async () => {
     await app.close();
   });
-  const runner = () => insertRunnerToken(app.db, app.workspaceId);
+  const runner = async () => insertRunnerToken(app.db, app.workspaceId);
 
   it("seed 가 hello 의 루트(천장 루트 그대로)·프로그램 상한·둘러보기·앱 MCP 를 옮기고, 있으면 그대로 둔다", async () => {
-    const id = runner();
+    const id = await runner();
     const seeded = await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     expect(seeded).toEqual({
       version: 1,
@@ -119,7 +119,7 @@ describe("러너 설정 저장소", () => {
   it("seed without ceiling capability uses safe defaults", async () => {
     // 천장 없는 러너의 hello 루트·상한은 캐시(앱 설정)의 실효값 — 행이 없는 서버(예: 이 기능 전 백업 복원)가 천장으로 오인하면 루트가
     // 전부 「루트 없음」인 ceiling 모양이 되고 넓힌 상한이 첫 값이 된다
-    const id = runner();
+    const id = await runner();
     const hello: RunnerHello = { ...LEGACY_HELLO, capabilities: ["threads", "appSettings"] };
     expect(await seedRunnerSettings(app.db, id, hello)).toEqual({
       version: 1,
@@ -137,7 +137,7 @@ describe("러너 설정 저장소", () => {
   });
 
   it("보고마다 천장 보기를 적고, 천장이 사라지면 지운다", async () => {
-    const id = runner();
+    const id = await runner();
     await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     expect(await getRunnerCeilingView(app.db, id)).toEqual({ roots: LEGACY_HELLO.roots });
     const view: RunnerCeilingView = { roots: LEGACY_HELLO.roots, browse: false };
@@ -150,7 +150,7 @@ describe("러너 설정 저장소", () => {
   });
 
   it("사람이 고치지 않은 첫 값은 첫 보고의 천장 보기로 맞춘다 — 금지 도구·동시 실행 수·켤 수 있는 프로그램까지", async () => {
-    const id = runner();
+    const id = await runner();
     await seedRunnerSettings(app.db, id, {
       ...LEGACY_HELLO,
       programs: [
@@ -188,7 +188,7 @@ describe("러너 설정 저장소", () => {
   });
 
   it("사람이 저장한 설정은 보고가 와도 새 천장 루트만 더한다(지우지 않는다)", async () => {
-    const id = runner();
+    const id = await runner();
     await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     const mine: RunnerSettings = {
       ...(await getRunnerSettings(app.db, id))!.settings,
@@ -220,7 +220,7 @@ describe("러너 설정 저장소", () => {
   });
 
   it("deleted ceiling root is not re-added", async () => {
-    const id = runner();
+    const id = await runner();
     await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     const ceiling: RunnerCeilingView = {
       roots: [
@@ -240,7 +240,7 @@ describe("러너 설정 저장소", () => {
   });
 
   it("newly added ceiling root on the machine is added once", async () => {
-    const id = runner();
+    const id = await runner();
     await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     const mine: RunnerSettings = { ...(await getRunnerSettings(app.db, id))!.settings, roots: [] };
     expect((await saveRunnerSettings(app.db, id, mine, editorId, 1)).version).toBe(2);
@@ -289,7 +289,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
     });
 
   it("설정이 없으면 version 0 과 새 러너의 첫 값 — 꺼진 러너라 report 는 null, supported 는 false", async () => {
-    const id = insertRunnerToken(app.db, app.workspaceId);
+    const id = await insertRunnerToken(app.db, app.workspaceId);
     const res = await get(owner, id);
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toEqual({
@@ -303,7 +303,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
   });
 
   it("PUT — 저장하면 version+1, 새 루트는 서버가 id 를 짓고 기존 id 는 그대로, 본 버전이 다르면 409", async () => {
-    const id = insertRunnerToken(app.db, app.workspaceId);
+    const id = await insertRunnerToken(app.db, app.workspaceId);
     const first = await put(admin, id, {
       baseVersion: 0,
       settings: {
@@ -343,7 +343,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
   it("offline runner with ceiling roots rejects path-shaped roots", async () => {
     // 천장 루트를 둔 러너가 꺼져 있다 — report 는 없지만 마지막으로 알린 천장 보기가 남아 화면이 천장 루트 고르기를 띄우고, 서버도
     // 새 경로 모양 루트(호스트 절대 경로)를 받지 않는다
-    const id = insertRunnerToken(app.db, app.workspaceId);
+    const id = await insertRunnerToken(app.db, app.workspaceId);
     await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     const before = (await get(owner, id)).json() as {
       version: number;
@@ -378,7 +378,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
   });
 
   it("천장 루트가 생기기 전에 저장한 경로 루트는 그대로 두고 저장할 수 있다", async () => {
-    const id = insertRunnerToken(app.db, app.workspaceId);
+    const id = await insertRunnerToken(app.db, app.workspaceId);
     const first = await put(owner, id, {
       baseVersion: 0,
       settings: {
@@ -408,7 +408,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
   });
 
   it("member 는 남의 러너를 보지도 고치지도 못하고(403), 없는 러너는 404", async () => {
-    const id = insertRunnerToken(app.db, app.workspaceId);
+    const id = await insertRunnerToken(app.db, app.workspaceId);
     expect((await get(member, id)).statusCode).toBe(403);
     expect((await put(member, id, { baseVersion: 0, settings: DEFAULT_RUNNER_SETTINGS })).statusCode).toBe(
       403,
@@ -417,7 +417,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
   });
 
   it("잘못된 설정은 400 VALIDATION — 동시 실행 수 범위·루트 모양", async () => {
-    const id = insertRunnerToken(app.db, app.workspaceId);
+    const id = await insertRunnerToken(app.db, app.workspaceId);
     for (const settings of [
       { ...DEFAULT_RUNNER_SETTINGS, maxConcurrentRuns: 17 },
       { ...DEFAULT_RUNNER_SETTINGS, roots: [{ id: "x", label: "x", source: { kind: "path", path: "" } }] },
@@ -939,7 +939,7 @@ describe("path-check 레이트리밋 — 둘러보기와 같은 사용자당 한
   it("path-check is rate limited per user", async () => {
     const owner = (await login(app)).headers;
     const admin = { authorization: `Bearer ${(await userWithRole(app, "lim", "admin")).token}` };
-    const id = insertRunnerToken(app.db, app.workspaceId);
+    const id = await insertRunnerToken(app.db, app.workspaceId);
     const check = (headers: object) =>
       app.fastify.inject({
         method: "POST",

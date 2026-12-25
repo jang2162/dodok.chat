@@ -1,6 +1,6 @@
 /**
  * 초대 수락·재설정 수락(팀 스펙 3.3). 가입은 공개 경로가 아니라 Better Auth 내부 어댑터로 한다 — bootstrapOwner 와 같은 길.
- * SQLite 동기 드라이버라 Better Auth 호출과 우리 행을 한 트랜잭션으로 묶을 수 없다 — 초대를 먼저 원자적으로 잡고,
+ * Better Auth 는 다른 연결로 쓰므로 그 호출과 우리 행을 한 트랜잭션으로 묶을 수 없다 — 초대를 먼저 원자적으로 잡고,
  * 뒤가 실패하면 만든 Better Auth 사용자를 지우고 초대를 되돌린다. 그 사이에서 프로세스가 죽어 남은 고아 Better Auth 사용자는
  * 같은 이메일의 다음 수락이 지운다(clearOrphanAndAssertEmailFree).
  */
@@ -10,8 +10,8 @@ import { and, eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { type Auth, OWNER_EMAIL } from "../../auth";
 import { membershipOf } from "../../auth/roles";
-import type { Db, DbOrTx } from "../../db/client";
-import { invites, memberships, users } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { invites, memberships, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import type { OpsService } from "../ops/service";
@@ -45,11 +45,12 @@ const emailConflict = () => apiError("CONFLICT", "이미 가입된 이메일입�
  * 아니면 CONFLICT. 초대 링크에는 이메일이 없어 이 검사는 수락 때 한다
  */
 async function assertEmailUnused(db: DbOrTx, workspaceId: string, email: string): Promise<void> {
-  const taken = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.workspaceId, workspaceId), eq(users.email, email)))
-    .get();
+  const taken = await one(
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.workspaceId, workspaceId), eq(users.email, email))),
+  );
   if (!taken) return;
   if ((await membershipOf(db, workspaceId, taken.id))?.deactivatedAt)
     throw apiError("MEMBER_DEACTIVATED", "비활성 멤버입니다 — 다시 활성화하세요", { userId: taken.id });
@@ -87,7 +88,7 @@ async function clearOrphanAndAssertEmailFree(deps: AcceptDeps, email: string): P
   const found = await released(() => adapter.findUserByEmail(email));
   if (!found) return;
   const orphanId = found.user.id;
-  const ours = await deps.db.select({ id: users.id }).from(users).where(eq(users.id, orphanId)).get();
+  const ours = await one(deps.db.select({ id: users.id }).from(users).where(eq(users.id, orphanId)));
   if (ours || email === OWNER_EMAIL) throw emailConflict();
   await released(() => adapter.deleteUserSessions(orphanId));
   await released(() => adapter.deleteAccounts(orphanId));
@@ -108,7 +109,7 @@ async function validInvite(
 
 /**
  * 오류 객체를 통째로 로그·응답에 싣지 않고 이름·코드만 남긴다(스펙 7장 — 로그에 이메일 없음). 이 자리는 Better Auth 어댑터와
- * 드라이버 오류를 함께 받는데 그 문구에 무엇이 실리는지 여기서 보증할 수 없다(better-sqlite3 SqliteError 는 파라미터를 싣지 않는다 —
+ * 드라이버 오류를 함께 받는데 그 문구에 무엇이 실리는지 여기서 보증할 수 없다(Drizzle 의 질의 오류는 넣던 값을 싣는다 —
  * members.accept.test 의 users 트리거 실패 테스트가 로그를 본다)
  */
 function internal(deps: AcceptDeps, err: unknown, what: string, ids: Record<string, string>) {
@@ -182,23 +183,19 @@ async function acceptHoldingEmail(
     );
     const now = deps.now();
     await db.tx(async (tx) => {
-      await tx
-        .insert(users)
-        .values({
-          id: userId,
-          workspaceId,
-          handle: body.handle,
-          displayName: body.displayName,
-          email,
-          authProvider: "local",
-          createdAt: now,
-        })
-        .run();
+      await tx.insert(users).values({
+        id: userId,
+        workspaceId,
+        handle: body.handle,
+        displayName: body.displayName,
+        email,
+        authProvider: "local",
+        createdAt: now,
+      });
       await tx
         .insert(memberships)
-        .values({ id: uuidv7(), workspaceId, userId, role: invite.role ?? "member" })
-        .run();
-      await tx.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id)).run();
+        .values({ id: uuidv7(), workspaceId, userId, role: invite.role ?? "member" });
+      await tx.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id));
     });
   } catch (err) {
     await undoAccept(deps, invite.id, created ? userId : undefined);
@@ -227,7 +224,7 @@ async function undoAccept(
     }
   }
   try {
-    await unclaimInvite(deps.db, inviteId);
+    await deps.db.tx((tx) => unclaimInvite(tx, inviteId));
   } catch (err) {
     failed ??= err;
   }
@@ -264,10 +261,10 @@ export async function resetPassword(
     const adapter = ctx.internalAdapter;
     const passwordHash = await released(() => ctx.password.hash(body.password));
     if (!(await claimInvite(deps.db, invite.id, deps.now()))) throw inviteNotFound();
-    // 위 검사와 claim 사이의 await(hash) 동안 발급자·대상의 역할이 바뀌었을 수 있다 — claim 과 같은 동기 구간에서 다시 보고,
+    // 위 검사와 claim 사이의 await(hash) 동안 발급자·대상의 역할이 바뀌었을 수 있다 — claim 과 같은 구역에서 다시 보고,
     // 이제 못 쓰는 링크면 잡은 것을 되돌린다(링크는 소비하지 않는다)
     if (!(await resetLinkUsable(deps.db, deps.workspaceId, invite))) {
-      await unclaimInvite(deps.db, invite.id);
+      await deps.db.tx((tx) => unclaimInvite(tx, invite.id));
       throw inviteNotFound();
     }
     try {
@@ -281,12 +278,12 @@ export async function resetPassword(
           password: passwordHash,
         });
       await released(() => adapter.deleteUserSessions(userId));
-      // 지운 바로 뒤 같은 동기 구간에서 — 아래가 실패해도 세션은 이미 없다. 핸드셰이크를 지나던 소켓은 connection 에서 세션을 다시 본다
+      // 지운 바로 뒤 같은 구역에서 — 아래가 실패해도 세션은 이미 없다. 핸드셰이크를 지나던 소켓은 connection 에서 세션을 다시 본다
       deps.disconnectUser(userId);
-      await deps.db.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id)).run();
+      await deps.db.update(invites).set({ usedBy: userId }).where(eq(invites.id, invite.id));
     } catch (err) {
       try {
-        await unclaimInvite(deps.db, invite.id);
+        await deps.db.tx((tx) => unclaimInvite(tx, invite.id));
       } catch {
         // 링크가 잡힌 채 남으면 발급자가 새 링크를 내면 된다 — 원래 오류를 낸다
       }

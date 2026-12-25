@@ -6,7 +6,7 @@ import { type AgentAdapter } from "./adapters/types";
 import { type Auth } from "./auth";
 import { type ServerConfig } from "./config";
 import { type Db } from "./db/client";
-import { agents as agentsTable } from "./db/schema.sqlite";
+import { agents as agentsTable } from "./db/schema";
 import { type Logger } from "./logger";
 import { registerAdapterRoutes } from "./modules/adapter/routes";
 import { createAgentCommandsService } from "./modules/agents/commands";
@@ -125,11 +125,13 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
   const { config, deps, logger, db, auth, io, limits, limitClock, openclaw, runnerAdapter, undo } = server;
   const { pushTransports, pluginFile, runnerFile, publicUrl, serverUrl, serverVersion } = server;
   const { latestRunner, latestPlugin, avatarsDir, startedAt } = server;
-  const bus = new ServerBus();
+  const bus = new ServerBus(db.section);
   const registry = scopeRegistry(server.registry, (id) => server.ownerOfConnection(id) === workspaceId);
   // DB 의 Gateway 를 모두 넣는다(꺼진 것은 enabled: false) — 연결은 아래 connect() 가 시작한다
-  const gatewayCount = await bootGateways(db, workspaceId, openclaw, (gatewayId, err) =>
-    logger.error({ err, gatewayId }, "gateway config rejected by the adapter"),
+  const gatewayCount = await db.section(() =>
+    bootGateways(db, workspaceId, openclaw, (gatewayId, err) =>
+      logger.error({ err, gatewayId }, "gateway config rejected by the adapter"),
+    ),
   );
   if (gatewayCount === 0) logger.info("no OpenClaw gateway configured — add one in the connection page");
   // 명령 목록 캐시는 하나 — 작성기 목록(라우트)과 라우터의 스킬 별칭 판정(에이전트 명령 C4)이 같이 쓴다
@@ -346,7 +348,6 @@ export async function createOrg(server: OrgServer, workspaceId: string) {
           })
           .from(agentsTable)
           .where(eq(agentsTable.workspaceId, workspaceId))
-          .all()
       )
         .filter((a) =>
           a.provider === "runner"

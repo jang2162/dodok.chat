@@ -1,7 +1,7 @@
 import { findConversationLinks, type RunTriggerKind } from "@dodok/shared";
 import { and, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
-import type { DbOrTx } from "../db/client";
-import { channelMembers, channels, conversations, messages, runs } from "../db/schema.sqlite";
+import { type DbOrTx, one } from "../db/client";
+import { channelMembers, channels, conversations, messages, runs } from "../db/schema";
 import { apiError, type HttpError } from "../http/errors";
 import { roleOf } from "./roles";
 
@@ -21,17 +21,18 @@ export function membersOnly(channel: { kind: string }): boolean {
 
 /** 그 채널의 사람 참여자(channel_members 의 user 행)인가 — 에이전트 id 를 넣어도 user 행이 아니라 false */
 async function isHumanParticipant(db: DbOrTx, channelId: string, userId: string): Promise<boolean> {
-  const row = await db
-    .select({ id: channelMembers.id })
-    .from(channelMembers)
-    .where(
-      and(
-        eq(channelMembers.channelId, channelId),
-        eq(channelMembers.memberType, "user"),
-        eq(channelMembers.memberId, userId),
+  const row = await one(
+    db
+      .select({ id: channelMembers.id })
+      .from(channelMembers)
+      .where(
+        and(
+          eq(channelMembers.channelId, channelId),
+          eq(channelMembers.memberType, "user"),
+          eq(channelMembers.memberId, userId),
+        ),
       ),
-    )
-    .get();
+  );
   return row !== undefined;
 }
 
@@ -57,11 +58,9 @@ export async function canReadChannel(
  * 없는 채널과 같다. 행·메시지·첨부는 DB 에 남는다. 없는 채널은 false
  */
 export async function isChannelHidden(db: DbOrTx, channelId: string): Promise<boolean> {
-  const row = await db
-    .select({ hiddenAt: channels.hiddenAt })
-    .from(channels)
-    .where(eq(channels.id, channelId))
-    .get();
+  const row = await one(
+    db.select({ hiddenAt: channels.hiddenAt }).from(channels).where(eq(channels.id, channelId)),
+  );
   return row?.hiddenAt != null;
 }
 
@@ -72,7 +71,7 @@ const notHiddenSql: SQL = isNull(channels.hiddenAt);
 function participantSql(userId: string): SQL {
   return and(
     eq(channels.kind, "direct"),
-    sql`EXISTS (SELECT 1 FROM ${channelMembers} WHERE ${channelMembers.channelId} = ${channels.id} AND ${channelMembers.memberType} = 'user' AND ${channelMembers.memberId} = ${userId})`,
+    sql`EXISTS (SELECT 1 FROM ${channelMembers} WHERE ${channelMembers.channelId} = ${channels.id} AND ${channelMembers.memberType} = 'user' AND ${eq(channelMembers.memberId, userId)})`,
   )!;
 }
 
@@ -145,22 +144,23 @@ export async function linkedConversationIds(
   origin: string | undefined,
 ): Promise<string[]> {
   if (origin === undefined) return [];
-  const row = await db
-    .select({
-      triggerKind: runs.triggerKind,
-      requestedBy: runs.requestedBy,
-      authorType: messages.authorType,
-      authorId: messages.authorId,
-      bodyMd: messages.bodyMd,
-      editedAt: messages.editedAt,
-      runCreatedAt: runs.createdAt,
-      workspaceId: channels.workspaceId,
-    })
-    .from(runs)
-    .innerJoin(messages, eq(messages.id, runs.triggerMessageId))
-    .innerJoin(channels, eq(channels.id, runs.channelId))
-    .where(eq(runs.id, runId))
-    .get();
+  const row = await one(
+    db
+      .select({
+        triggerKind: runs.triggerKind,
+        requestedBy: runs.requestedBy,
+        authorType: messages.authorType,
+        authorId: messages.authorId,
+        bodyMd: messages.bodyMd,
+        editedAt: messages.editedAt,
+        runCreatedAt: runs.createdAt,
+        workspaceId: channels.workspaceId,
+      })
+      .from(runs)
+      .innerJoin(messages, eq(messages.id, runs.triggerMessageId))
+      .innerJoin(channels, eq(channels.id, runs.channelId))
+      .where(eq(runs.id, runId)),
+  );
   if (!row || row.requestedBy === null) return [];
   if (!LINK_GRANT_RUNS.has(row.triggerKind as RunTriggerKind)) return [];
   if (row.authorType !== "user" || row.authorId !== row.requestedBy) return [];
@@ -232,23 +232,22 @@ export async function unreadableError(
   if (channelId === undefined) return notFound;
   // 런 도중 비활성화된 시킨 사람 — 그 사람의 DM 이 있다는 것도 알리지 않는다
   if ((await roleOf(db, workspaceId, principal.userId)) === undefined) return notFound;
-  const row = await db
-    .select({ id: channels.id })
-    .from(channels)
-    .where(
-      and(
-        eq(channels.id, channelId),
-        eq(channels.workspaceId, workspaceId),
-        readableChannelSql(principal.userId),
+  const row = await one(
+    db
+      .select({ id: channels.id })
+      .from(channels)
+      .where(
+        and(
+          eq(channels.id, channelId),
+          eq(channels.workspaceId, workspaceId),
+          readableChannelSql(principal.userId),
+        ),
       ),
-    )
-    .get();
+  );
   if (!row) return notFound;
-  const runChannel = await db
-    .select({ channelId: runs.channelId })
-    .from(runs)
-    .where(eq(runs.id, principal.runId))
-    .get();
+  const runChannel = await one(
+    db.select({ channelId: runs.channelId }).from(runs).where(eq(runs.id, principal.runId)),
+  );
   return apiError(
     "OUT_OF_SCOPE",
     runChannel?.channelId === channelId ? INVITED_OUT_OF_SCOPE_MESSAGE : OUT_OF_SCOPE_MESSAGE,

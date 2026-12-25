@@ -6,9 +6,9 @@ import { OpsEvent, OpsUnacked } from "@dodok/shared";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/app";
-import { createDb } from "../../src/db/client";
+import { openTestDb } from "../helpers/db";
 import { eq } from "drizzle-orm";
-import { memberships, opsEvents, workspaces } from "../../src/db/schema.sqlite";
+import { memberships, opsEvents, workspaces } from "../../src/db/schema";
 import { bootTestApp, login, userWithRole } from "../helpers/app";
 import { connectWire, recordEvents, waitFor, type WireClient } from "../helpers/wire";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -67,30 +67,30 @@ describe("운영 사건 통합 — ops.event 팬아웃", () => {
     const socket = await connectWire(app, bee.token);
     sockets.push(socket);
     const seen = recordEvents(socket, ["ops.event"]);
-    const setRole = (role: string) =>
-      app?.db.update(memberships).set({ role }).where(eq(memberships.userId, bee.id)).run();
+    const setRole = async (role: string) =>
+      app?.db.update(memberships).set({ role }).where(eq(memberships.userId, bee.id));
     const keys = () => seen.map((e) => (e.payload as { event: { key: string } }).event.key);
 
     await app.ops.record({ kind: "run_failed", key: "before", severity: "warn" });
     await roundTrip(socket);
     expect(seen).toHaveLength(0);
 
-    setRole("owner");
+    await setRole("owner");
     const got = waitFor(socket, "ops.event");
     await app.ops.record({ kind: "run_failed", key: "promoted", severity: "warn" });
     expect((await got).event.key).toBe("promoted");
 
-    setRole("member");
+    await setRole("member");
     await app.ops.record({ kind: "run_failed", key: "demoted", severity: "warn" });
     await roundTrip(socket);
     expect(keys()).toEqual(["promoted"]);
 
-    setRole("admin");
+    await setRole("admin");
     const gotAdmin = waitFor(socket, "ops.event");
     await app.ops.record({ kind: "run_failed", key: "admin", severity: "warn" });
     expect((await gotAdmin).event.key).toBe("admin");
 
-    setRole("member");
+    await setRole("member");
     await app.ops.record({ kind: "run_failed", key: "admin-demoted", severity: "warn" });
     await roundTrip(socket);
     expect(keys()).toEqual(["promoted", "admin"]);
@@ -102,29 +102,22 @@ describe("운영 사건 통합 — 부팅 정리", () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-ops-"));
     const dbPath = join(dir, "app.db");
     try {
-      const db = createDb(dbPath);
-      const workspaceId = uuid();
+      const db = await openTestDb(dbPath);
+      const workspaceId = db.orgId;
       const old = new Date(Date.now() - 31 * 24 * 3_600_000);
-      db.insert(workspaces).values({ id: workspaceId, name: "w", createdAt: old }).run();
+      await db.insert(workspaces).values({ id: workspaceId, name: "w", createdAt: old });
       const row = { workspaceId, kind: "ratelimit", severity: "info", detail: {}, firstAt: old } as const;
-      db.insert(opsEvents)
-        .values([
-          { ...row, id: uuid(), key: "old", lastAt: old },
-          { ...row, id: uuid(), key: "fresh", lastAt: new Date() },
-        ])
-        .run();
-      db.$client.close();
+      await db.insert(opsEvents).values([
+        { ...row, id: uuid(), key: "old", lastAt: old },
+        { ...row, id: uuid(), key: "fresh", lastAt: new Date() },
+      ]);
 
       const booted = await bootTestApp({ DODOK_DB_PATH: dbPath }, { pluginDirs: [] });
       try {
         expect(booted.workspaceId).toBe(workspaceId);
-        expect(
-          booted.db
-            .select({ key: opsEvents.key })
-            .from(opsEvents)
-            .all()
-            .map((r) => r.key),
-        ).toEqual(["fresh"]);
+        expect((await booted.db.select({ key: opsEvents.key }).from(opsEvents)).map((r) => r.key)).toEqual([
+          "fresh",
+        ]);
       } finally {
         await booted.close();
       }

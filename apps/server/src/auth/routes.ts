@@ -3,8 +3,8 @@ import { isAPIError } from "better-auth/api";
 import { fromNodeHeaders } from "better-auth/node";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest, onRequestHookHandler } from "fastify";
-import type { Db } from "../db/client";
-import { users, workspaces } from "../db/schema.sqlite";
+import { type Db, one } from "../db/client";
+import { users, workspaces } from "../db/schema";
 import { apiError, HttpError } from "../http/errors";
 import type { Logger } from "../logger";
 import { normalizeEmail } from "../modules/members/accept";
@@ -206,18 +206,16 @@ function bearerHeaders(token: string): Headers {
 }
 
 export async function loadWorkspace(db: Db, id: string): Promise<{ id: string; name: string }> {
-  const row = await db
-    .select({ id: workspaces.id, name: workspaces.name })
-    .from(workspaces)
-    .where(eq(workspaces.id, id))
-    .get();
+  const row = await one(
+    db.select({ id: workspaces.id, name: workspaces.name }).from(workspaces).where(eq(workspaces.id, id)),
+  );
   // 부팅이 ensureWorkspace 로 보장한다 — 없으면 DB 가 갈린 것이다
   if (!row) throw apiError("INTERNAL", "workspace not found");
   return row;
 }
 
 export async function loadUser(db: Db, id: string): Promise<User> {
-  const row = await db.select().from(users).where(eq(users.id, id)).get();
+  const row = await one(db.select().from(users).where(eq(users.id, id)));
   // Better Auth 세션은 있는데 users 행이 없으면 dodok 사용자가 아니다
   if (!row) throw apiError("UNAUTHORIZED", "사용자를 찾을 수 없다");
   return {

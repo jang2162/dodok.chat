@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { is, type Table } from "drizzle-orm";
 import { getTableConfig as pgConfig, type PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
-import * as authSchema from "../db/auth-schema";
-import * as pgSchema from "../db/schema.pg";
-import * as sqliteSchema from "../db/schema.sqlite";
+import * as authSchema from "./auth-schema";
+import { storable, storableJson } from "../db/storable";
+import * as pgSchema from "../db/schema";
+import * as sqliteSchema from "./schema.sqlite";
 import { DEFAULT_ORG_ID } from "../default-org";
 
 /** 값의 종류 — 두 DB 의 값을 같은 글자로 바꿔 견준다 */
@@ -30,18 +31,18 @@ export type TableSpec = {
 const quote = (name: string): string => `"${name}"`;
 
 const KINDS: Record<string, Kind> = {
-  PgCustomColumn: "text",
-  PgUUID: "uuid",
-  PgInteger: "integer",
-  PgBigInt53: "bigint",
-  PgBoolean: "boolean",
-  PgTimestamp: "time",
-  PgJsonb: "json",
+  'text COLLATE "C"': "text",
+  uuid: "uuid",
+  integer: "integer",
+  bigint: "bigint",
+  boolean: "boolean",
+  "timestamp (3) with time zone": "time",
+  jsonb: "json",
 };
 
 function kindOf(column: PgColumn): Kind {
-  const kind = KINDS[column.columnType];
-  if (!kind) throw new Error(`옮길 줄 모르는 열의 형이다: ${column.columnType}`);
+  const kind = KINDS[column.getSQLType()];
+  if (!kind) throw new Error(`옮길 줄 모르는 열의 형이다: ${column.getSQLType()}`);
   return kind;
 }
 
@@ -126,16 +127,6 @@ export type Converted = { value: unknown; canonical: string | null; replaced: bo
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MAX_TIME = 8_640_000_000_000_000;
-
-/** PostgreSQL 은 NUL 과 짝 없는 서로게이트를 담지 못한다. 에이전트의 도구 출력에 섞일 수 있다 */
-const storable = (text: string): string => text.toWellFormed().replaceAll("\0", "\uFFFD");
-
-function storableJson(value: unknown): unknown {
-  if (typeof value === "string") return storable(value);
-  if (Array.isArray(value)) return value.map(storableJson);
-  if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [storable(k), storableJson(v)]));
-}
 
 /** 열쇠의 순서와 빈칸이 달라도 같은 글자 — jsonb 는 둘 다 바꾼다 */
 export function canonicalJson(value: unknown): string {

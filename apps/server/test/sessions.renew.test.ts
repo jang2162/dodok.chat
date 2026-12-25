@@ -1,7 +1,8 @@
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { agentSessions } from "../src/db/schema.sqlite";
+import { agentSessions } from "../src/db/schema";
 import { updateAgent } from "../src/modules/agents/service";
 import {
   advanceDeliveredCursor,
@@ -17,7 +18,7 @@ import { channelConversation, seedChannelWithAgent } from "./helpers/seed";
 // 러너 일반화 계획 판정 PR2·PR3 — 에이전트 지시 리비전도 러너 세션을 새로 열고, 프로그램이 지은 세션 id 는 세션 행에 둔다
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const ids = await seedChannelWithAgent(db);
   const { session } = await ensureSession(db, new FakeAdapter(), {
     conversationId: await channelConversation(db, ids.channelId),
@@ -28,7 +29,7 @@ async function setup() {
 
 describe("renewSessionOnPromptChange — 지시 리비전", () => {
   it("새 세션 행은 에이전트의 지금 지시 리비전으로 시작한다", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const ids = await seedChannelWithAgent(db);
     await updateAgent(db, ids.agentId, { basePrompt: "하나" });
     await updateAgent(db, ids.agentId, { basePrompt: "둘" });
@@ -95,7 +96,7 @@ describe("storeProgramSessionId — 프로그램이 지은 세션 id(run.session
     expect(await storeProgramSessionId(db, sessionId, "thread_a")).toBe(true);
     expect(await storeProgramSessionId(db, sessionId, "thread_b")).toBe(false);
     expect(
-      (await db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).get())?.providerSessionId,
+      (await one(db.select().from(agentSessions).where(eq(agentSessions.id, sessionId))))?.providerSessionId,
     ).toBe("thread_a");
   });
 });
@@ -108,8 +109,7 @@ describe("ensureProviderSessionId — 서버가 짓는 세션 id 는 UUID 다 [�
     await db
       .update(agentSessions)
       .set({ providerSessionId: "thread_codex_1" })
-      .where(eq(agentSessions.id, sessionId))
-      .run();
+      .where(eq(agentSessions.id, sessionId));
     const fresh = await ensureProviderSessionId(db, sessionId);
     expect(fresh).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect((await getSessionRow(db, sessionId))?.providerSessionId).toBe(fresh);

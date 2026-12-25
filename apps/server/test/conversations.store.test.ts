@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { conversations } from "../src/db/schema.sqlite";
+import { conversations } from "../src/db/schema";
 import { createChannel } from "../src/modules/channels/service";
 import { getConversation, latestOpenConversation } from "../src/modules/conversations/store";
 import { createSystemMessage, createUserMessage } from "../src/modules/messages/service";
@@ -14,34 +14,31 @@ const T0 = new Date("2026-10-25T00:00:00.000Z");
 const at = (s: number) => new Date(T0.getTime() + s * 1000);
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
-  const { workspaceId, userId } = seedWorkspace(db, { userHandle: "mia" });
+  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "mia" });
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   // 채널의 첫 대화 — 채널을 만들어도 대화는 생기지 않는다(채널 세션 스펙 결정 7)
   const first = await seedConversation(db, channel.id, { createdAt: at(0) });
   /** 같은 채널의 둘째 대화 — 저장소 테스트라 행만 넣는다 */
-  const addConversation = (createdAt: Date) => {
+  const addConversation = async (createdAt: Date) => {
     const id = uuid();
-    db.insert(conversations)
-      .values({
-        id,
-        channelId: channel.id,
-        title: "둘째",
-        titleSource: "user",
-        createdByType: "user",
-        createdById: userId,
-        createdAt,
-      })
-      .run();
+    await db.insert(conversations).values({
+      id,
+      channelId: channel.id,
+      title: "둘째",
+      titleSource: "user",
+      createdByType: "user",
+      createdById: userId,
+      createdAt,
+    });
     return id;
   };
-  const close = (id: string) =>
+  const close = async (id: string) =>
     db
       .update(conversations)
       .set({ closedAt: at(100), closedBy: userId })
-      .where(eq(conversations.id, id))
-      .run();
+      .where(eq(conversations.id, id));
   let n = 0;
   const say = async (conversationId: string, threadRootId?: string) =>
     createUserMessage(db, bus, {
@@ -56,12 +53,10 @@ async function setup() {
 
 describe("conversations store", () => {
   it("createChannel 은 대화를 만들지 않는다 — 빈 세션은 없다. getConversation 은 워크스페이스로 가린다", async () => {
-    const db = newTestDb();
-    const { workspaceId, userId } = seedWorkspace(db, { userHandle: "mia" });
+    const db = await newTestDb();
+    const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "mia" });
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "empty" });
-    expect(
-      await db.select().from(conversations).where(eq(conversations.channelId, channel.id)).all(),
-    ).toEqual([]);
+    expect(await db.select().from(conversations).where(eq(conversations.channelId, channel.id))).toEqual([]);
     expect(await latestOpenConversation(db, channel.id)).toBeUndefined();
 
     const id = await seedConversation(db, channel.id, { createdAt: at(0), title: "배포" });
@@ -82,19 +77,18 @@ describe("conversations store", () => {
   it("latestOpenConversation 은 닫힌 대화를 건너뛰고 최근 활동(last_message_at, 없으면 created_at)순으로 고른다", async () => {
     const { db, channel, first: legacy, addConversation, close, say } = await setup();
     // 둘째 대화가 더 늦게 만들어졌다 — 메시지가 없으면 만든 시각으로 견준다
-    const second = addConversation(at(10_000));
+    const second = await addConversation(at(10_000));
     expect(await latestOpenConversation(db, channel.id)).toBe(second);
     // 「이전 대화」에 글이 오면 그쪽이 최근이다
     await say(legacy);
     await db
       .update(conversations)
       .set({ lastMessageAt: at(20_000) })
-      .where(eq(conversations.id, legacy))
-      .run();
+      .where(eq(conversations.id, legacy));
     expect(await latestOpenConversation(db, channel.id)).toBe(legacy);
-    close(legacy);
+    await close(legacy);
     expect(await latestOpenConversation(db, channel.id)).toBe(second);
-    close(second);
+    await close(second);
     expect(await latestOpenConversation(db, channel.id)).toBeUndefined();
     expect(await latestOpenConversation(db, uuid())).toBeUndefined();
   });
@@ -118,7 +112,7 @@ describe("conversations store", () => {
 
   it("메시지를 저장하면 그 대화의 last_seq·last_message_at 이 오른다 — 스레드 답글도. 시스템 메시지는 last_seq 만", async () => {
     const { db, bus, workspaceId, first: conversation, addConversation, say } = await setup();
-    const second = addConversation(at(1));
+    const second = await addConversation(at(1));
     const first = await say(conversation);
     expect(await getConversation(db, conversation, workspaceId)).toMatchObject({
       lastSeq: first.seq,
@@ -146,7 +140,7 @@ describe("conversations store", () => {
 
   it("다른 대화의 루트로 답글을 저장하면 VALIDATION 이고 아무것도 남지 않는다", async () => {
     const { db, workspaceId, first, addConversation, say } = await setup();
-    const second = addConversation(at(1));
+    const second = await addConversation(at(1));
     const root = await say(first);
     await expect(async () => say(second, root.id)).rejects.toThrow(expect.objectContaining({ status: 400 }));
     expect((await getConversation(db, second, workspaceId))?.lastSeq).toBe(0);
@@ -163,22 +157,19 @@ describe("conversations store", () => {
     expect((await getConversation(db, first, workspaceId))?.subsession).toBeUndefined();
     const child = uuid();
     const origin = uuid();
-    await db
-      .insert(conversations)
-      .values({
-        id: child,
-        channelId: channel.id,
-        title: "@web · 검토",
-        titleSource: "auto",
-        createdByType: "user",
-        createdById: userId,
-        createdAt: at(1),
-        parentConversationId: first,
-        originMessageId: origin,
-        depth: 1,
-        brief: "검토해 줘",
-      })
-      .run();
+    await db.insert(conversations).values({
+      id: child,
+      channelId: channel.id,
+      title: "@web · 검토",
+      titleSource: "auto",
+      createdByType: "user",
+      createdById: userId,
+      createdAt: at(1),
+      parentConversationId: first,
+      originMessageId: origin,
+      depth: 1,
+      brief: "검토해 줘",
+    });
     expect((await getConversation(db, child, workspaceId))?.subsession).toEqual({
       parentConversationId: first,
       originMessageId: origin,
@@ -190,13 +181,12 @@ describe("conversations store", () => {
     await db
       .update(conversations)
       .set({ closePendingRunId: uuid(), resultText: "끝" })
-      .where(eq(conversations.id, child))
-      .run();
+      .where(eq(conversations.id, child));
     expect((await getConversation(db, child, workspaceId))?.subsession).toMatchObject({
       state: "closing",
       resultText: "끝",
     });
-    close(child);
+    await close(child);
     expect((await getConversation(db, child, workspaceId))?.subsession?.state).toBe("closed");
   });
 });

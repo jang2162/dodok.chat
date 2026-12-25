@@ -1,4 +1,4 @@
-import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
+import { FakeAdapter, FAKE_RUNNER_TOKEN_ID } from "@dodok/openclaw-adapter/fake";
 import {
   AdapterError,
   type AdapterStatus,
@@ -11,7 +11,7 @@ import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAdapterRegistry } from "../src/adapters/registry";
 import type { App } from "../src/app";
-import { agents } from "../src/db/schema.sqlite";
+import { agents } from "../src/db/schema";
 import * as approvalStore from "../src/modules/approvals/store";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, type ChannelRecord, createChannel } from "../src/modules/channels/service";
@@ -105,7 +105,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
       ...(provider === "openclaw" ? { gatewayId: FAKE_GATEWAY_ID } : {}),
     });
     const program = provider === "runner" ? "claude" : null;
-    await app.db.update(agents).set({ provider, program }).where(eq(agents.id, agent.id)).run();
+    await app.db.update(agents).set({ provider, program }).where(eq(agents.id, agent.id));
     return { ...agent, provider, program };
   }
 
@@ -270,7 +270,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
         ts: new Date().toISOString(),
       },
       "runner",
-      "fake-runner",
+      FAKE_RUNNER_TOKEN_ID,
     );
     const back = await nextSend(openclaw, openclawBefore);
     expect(back.input).toMatchObject({ kind: "message", agentId: "dev" });
@@ -300,7 +300,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
         ts: new Date().toISOString(),
       },
       "runner",
-      "fake-runner",
+      FAKE_RUNNER_TOKEN_ID,
     );
     const orphan = await app.orchestrator.onCanonical(
       {
@@ -313,7 +313,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
         ts: new Date().toISOString(),
       },
       "runner",
-      "fake-runner",
+      FAKE_RUNNER_TOKEN_ID,
     );
 
     const stored = (await listMessages(app.db, channel.id, { limit: 50 })).messages;

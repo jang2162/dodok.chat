@@ -2,19 +2,19 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeF
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { dataDirErrorMessage, isBundled, migrationsFolder, unwritableDataPath } from "../src/runtime";
+import { dataDirErrorMessage, isBundled, sqliteMigrationsFolder, unwritableDataPath } from "../src/runtime";
 
 describe("runtime", () => {
   it("테스트(소스 실행)에서는 번들이 아니다", () => {
     expect(isBundled()).toBe(false);
   });
-  it("DODOK_MIGRATIONS_DIR 가 있으면 그것을 쓴다", () => {
-    expect(migrationsFolder({ DODOK_MIGRATIONS_DIR: "/app/drizzle" })).toBe("/app/drizzle");
+  it("DODOK_SQLITE_MIGRATIONS_DIR 가 있으면 그것을 쓴다", () => {
+    expect(sqliteMigrationsFolder({ DODOK_SQLITE_MIGRATIONS_DIR: "/app/drizzle" })).toBe("/app/drizzle");
   });
   it("없거나 비었으면 소스 기준 apps/server/drizzle", () => {
-    const dir = migrationsFolder({});
+    const dir = sqliteMigrationsFolder({});
     expect(dir.endsWith(join("apps", "server", "drizzle"))).toBe(true);
-    expect(migrationsFolder({ DODOK_MIGRATIONS_DIR: "" })).toBe(dir);
+    expect(sqliteMigrationsFolder({ DODOK_SQLITE_MIGRATIONS_DIR: "" })).toBe(dir);
   });
 });
 

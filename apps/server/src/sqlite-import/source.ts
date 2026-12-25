@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type Database from "better-sqlite3";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { createDb } from "../db/client";
-import { migrationsFolder } from "../runtime";
+import { sqliteMigrationsFolder } from "../runtime";
 import { SqliteImportError } from "./error";
+import { openSqlite, type SqliteDb } from "./open";
 import { convert, Digester, TABLES, type TableDigest, type TableSpec, unmovedColumns } from "./tables";
 
 /** `-wal` 에는 강제로 꺼진 서버의 마지막 저장이 남아 있다. `-shm` 은 열 때 다시 만들어진다 */
@@ -200,16 +200,16 @@ function openCopy(copy: string): Database.Database {
   const refuse = (why: string): never => {
     throw new SqliteImportError(`SQLite 데이터를 가져올 수 없습니다. ${why}`);
   };
-  let db: ReturnType<typeof createDb> | undefined;
+  let db: SqliteDb | undefined;
   try {
-    db = createDb(copy);
+    db = openSqlite(copy);
     const damage = (db.$client.pragma("integrity_check(5)") as { integrity_check: string }[])
       .map((r) => r.integrity_check)
       .filter((m) => m !== "ok");
     if (damage.length > 0) refuse(`파일이 손상됐습니다: ${damage.join("; ")}`);
     // Drizzle 은 자기가 모르는 더 새로운 기록을 말없이 지나친다
     const known = Math.max(
-      ...readMigrationFiles({ migrationsFolder: migrationsFolder() }).map((m) => m.folderMillis),
+      ...readMigrationFiles({ migrationsFolder: sqliteMigrationsFolder() }).map((m) => m.folderMillis),
     );
     const last = db.$client.prepare("SELECT max(created_at) FROM __drizzle_migrations").pluck().get();
     if (Number(last) > known) refuse("이 버전보다 새로운 서버가 만든 파일입니다.");

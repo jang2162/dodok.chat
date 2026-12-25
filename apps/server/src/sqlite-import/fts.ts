@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 
 /**
- * better-sqlite3 가 번들한 SQLite 에 FTS5 trigram·contentless_delete 가 있는지. createDb 가 마이그레이션 **전에** 부른다 —
+ * better-sqlite3 가 번들한 SQLite 에 FTS5 trigram·contentless_delete 가 있는지. openSqlite 가 마이그레이션 **전에** 부른다 —
  * 없으면 검색 마이그레이션(drizzle/*_search_fts.sql)이 drizzle 오류 여러 줄로 죽어 사유가 안 읽힌다.
  * temp 스키마에 만들었다 지우므로 DB 파일은 그대로다
  */

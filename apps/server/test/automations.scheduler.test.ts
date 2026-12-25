@@ -8,7 +8,7 @@ import { and, eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import type { Db } from "../src/db/client";
+import { type Db, one } from "../src/db/client";
 import {
   channelMembers,
   channels,
@@ -17,7 +17,7 @@ import {
   messages,
   runs,
   users,
-} from "../src/db/schema.sqlite";
+} from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createUserMessage, listMessages } from "../src/modules/messages/service";
@@ -43,7 +43,7 @@ import {
 } from "../src/modules/automations/store";
 import { ServerBus } from "../src/realtime/bus";
 import { bootTestApp } from "./helpers/app";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { FAKE_GATEWAY_ID } from "./helpers/gateways";
 import { channelConversation, seedChannelWithAgent } from "./helpers/seed";
 
@@ -54,7 +54,7 @@ const kst = (iso: string) => new Date(`${iso}+09:00`);
 const daily = (time: string): AutomationSchedule => ({ repeat: "daily", time });
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const seed = await seedChannelWithAgent(db);
   const bus = new ServerBus();
   const created: Message[] = [];
@@ -77,7 +77,7 @@ async function setup() {
   };
   let n = 0;
   const add = async (over: Partial<NewAutomationRow> = {}) =>
-    insertAutomation(db, {
+    insertAutomation(inOrg(db, over.workspaceId ?? db.orgId), {
       id: uuid(),
       workspaceId: seed.workspaceId,
       name: `자동화 ${++n}`,
@@ -93,12 +93,10 @@ async function setup() {
       ...over,
     });
   const row = async (id: string) => getAutomation(db, seed.workspaceId, id);
-  const posted = (automationId: string) =>
-    db
-      .select()
-      .from(messages)
-      .all()
-      .filter((m) => m.authorType === "automation" && m.authorId === automationId);
+  const posted = async (automationId: string) =>
+    (await db.select().from(messages)).filter(
+      (m) => m.authorType === "automation" && m.authorId === automationId,
+    );
   const eventsOf = (kind: string) =>
     record.mock.calls.map(([input]) => input).filter((input) => input.kind === kind);
   return {
@@ -121,11 +119,11 @@ async function setup() {
   };
 }
 
-const channelConversations = (db: Db, channelId: string) =>
-  db.select({ id: conversations.id }).from(conversations).where(eq(conversations.channelId, channelId)).all();
+const channelConversations = async (db: Db, channelId: string) =>
+  db.select({ id: conversations.id }).from(conversations).where(eq(conversations.channelId, channelId));
 
-const archive = (db: Db, channelId: string) =>
-  db.update(channels).set({ archivedAt: NOW }).where(eq(channels.id, channelId)).run();
+const archive = async (db: Db, channelId: string) =>
+  db.update(channels).set({ archivedAt: NOW }).where(eq(channels.id, channelId));
 
 describe("tick", () => {
   it("[Review Focus 1] 09:05 에 켜짐 — 09:00(5분 놓침)은 한 번 게시, 08:30(35분 놓침)은 skipped·사건 하나, 둘 다 다음 날로", async () => {
@@ -135,13 +133,13 @@ describe("tick", () => {
 
     await tick(t.deps, NOW);
 
-    expect(t.posted(nine.id)).toHaveLength(1);
+    expect(await t.posted(nine.id)).toHaveLength(1);
     expect(await t.row(nine.id)).toMatchObject({
       lastStatus: "ok",
       lastRunAt: NOW,
       nextRunAt: kst("2026-10-08T09:00"),
     });
-    expect(t.posted(early.id)).toHaveLength(0);
+    expect(await t.posted(early.id)).toHaveLength(0);
     expect(await t.row(early.id)).toMatchObject({
       lastStatus: "skipped",
       nextRunAt: kst("2026-10-08T08:30"),
@@ -161,7 +159,7 @@ describe("tick", () => {
     // 같은 now 로 다시(틱 겹침), 새 deps 로 또 다시(재부팅 두 번) — 09:00 은 여전히 한 번
     await tick(t.deps, NOW);
     await tick({ ...t.deps, route: vi.fn(async () => undefined) }, NOW);
-    expect(t.posted(nine.id)).toHaveLength(1);
+    expect(await t.posted(nine.id)).toHaveLength(1);
     expect(t.eventsOf("automation_skipped")).toHaveLength(1);
   });
 
@@ -176,15 +174,15 @@ describe("tick", () => {
     // 앞 틱은 두 행을 읽고 first 를 게시한 뒤 route 에서 멈춘다 — second 는 아직 가져가지 않았다
     const slow = tick({ ...t.deps, route: slowRoute }, NOW);
     await t.db.idle();
-    expect(t.posted(first.id)).toHaveLength(1);
+    expect(await t.posted(first.id)).toHaveLength(1);
     // 뒤 틱이 second 를 가져가 게시한다
     await tick(t.deps, NOW);
-    expect(t.posted(second.id)).toHaveLength(1);
+    expect(await t.posted(second.id)).toHaveLength(1);
     // 앞 틱이 이어 가며 읽어 둔 second 를 가져가려 하지만 next_run_at 이 이미 올라 있다
     release();
     await slow;
-    expect(t.posted(first.id)).toHaveLength(1);
-    expect(t.posted(second.id)).toHaveLength(1);
+    expect(await t.posted(first.id)).toHaveLength(1);
+    expect(await t.posted(second.id)).toHaveLength(1);
     expect((await t.row(second.id))?.nextRunAt).toEqual(kst("2026-10-08T09:00"));
   });
 
@@ -196,9 +194,9 @@ describe("tick", () => {
 
     await tick(t.deps, NOW);
 
-    expect(t.posted(onEdge.id)).toHaveLength(1);
+    expect(await t.posted(onEdge.id)).toHaveLength(1);
     expect((await t.row(onEdge.id))?.lastStatus).toBe("ok");
-    expect(t.posted(past.id)).toHaveLength(0);
+    expect(await t.posted(past.id)).toHaveLength(0);
     expect((await t.row(past.id))?.lastStatus).toBe("skipped");
   });
 
@@ -206,7 +204,7 @@ describe("tick", () => {
     const t = await setup();
     const later = await t.add({ nextRunAt: new Date(NOW.getTime() + 1) });
     await tick(t.deps, NOW);
-    expect(t.posted(later.id)).toHaveLength(0);
+    expect(await t.posted(later.id)).toHaveLength(0);
     expect(await t.row(later.id)).toMatchObject({
       lastStatus: null,
       lastRunAt: null,
@@ -221,7 +219,7 @@ describe("tick", () => {
 
     await tick(t.deps, NOW);
 
-    expect(t.posted(a.id)).toHaveLength(1);
+    expect(await t.posted(a.id)).toHaveLength(1);
     expect(await t.row(a.id)).toMatchObject({ lastStatus: "error", nextRunAt: kst("2026-10-08T09:00") });
     expect(t.eventsOf("automation_failed")).toEqual([
       expect.objectContaining({
@@ -232,7 +230,7 @@ describe("tick", () => {
     ]);
     // 다음 틱(같은 now)에 다시 돌지 않는다
     await tick(t.deps, NOW);
-    expect(t.posted(a.id)).toHaveLength(1);
+    expect(await t.posted(a.id)).toHaveLength(1);
     expect(t.eventsOf("automation_failed")).toHaveLength(1);
   });
 
@@ -246,8 +244,8 @@ describe("tick", () => {
       tokenPrefix: "abcdef",
     });
     await tick(t.deps, NOW);
-    expect(t.posted(off.id)).toHaveLength(0);
-    expect(t.posted(hook.id)).toHaveLength(0);
+    expect(await t.posted(off.id)).toHaveLength(0);
+    expect(await t.posted(hook.id)).toHaveLength(0);
     expect(await t.row(off.id)).toMatchObject({ lastStatus: null, nextRunAt: off.nextRunAt });
     expect(await t.row(hook.id)).toMatchObject({ lastStatus: null, nextRunAt: hook.nextRunAt });
   });
@@ -261,11 +259,11 @@ describe("tick", () => {
     });
     const archived = await t.add({ channelId: other.id });
     const fine = await t.add({ nextRunAt: kst("2026-10-07T09:01") });
-    archive(t.db, other.id);
+    await archive(t.db, other.id);
 
     await tick(t.deps, NOW);
 
-    expect(t.posted(archived.id)).toHaveLength(0);
+    expect(await t.posted(archived.id)).toHaveLength(0);
     expect(await getAutomation(t.db, t.seed.workspaceId, archived.id)).toMatchObject({
       lastStatus: "error",
       nextRunAt: kst("2026-10-08T09:00"),
@@ -276,7 +274,7 @@ describe("tick", () => {
         detail: { automationId: archived.id, code: "CHANNEL_ARCHIVED" },
       }),
     ]);
-    expect(t.posted(fine.id)).toHaveLength(1);
+    expect(await t.posted(fine.id)).toHaveLength(1);
     expect((await t.row(fine.id))?.lastStatus).toBe("ok");
   });
 
@@ -290,12 +288,12 @@ describe("tick", () => {
 
     await tick(t.deps, NOW);
 
-    expect(t.posted(broken.id)).toHaveLength(0);
+    expect(await t.posted(broken.id)).toHaveLength(0);
     expect(await t.row(broken.id)).toMatchObject({ lastStatus: "error", nextRunAt: null });
     expect(t.eventsOf("automation_failed")).toEqual([
       expect.objectContaining({ key: `automation:${broken.id}` }),
     ]);
-    expect(t.posted(fine.id)).toHaveLength(1);
+    expect(await t.posted(fine.id)).toHaveLength(1);
 
     await tick(t.deps, new Date(NOW.getTime() + 60_000));
     expect(t.eventsOf("automation_failed")).toHaveLength(1);
@@ -306,14 +304,14 @@ describe("tick", () => {
     const other = await seedChannelWithAgent(t.db, { channelName: "other" });
     await t.add({ channelId: other.channelId, workspaceId: other.workspaceId, createdBy: other.userId });
     const fine = await t.add({ nextRunAt: kst("2026-10-07T09:01") });
-    archive(t.db, other.channelId);
+    await archive(inOrg(t.db, other.workspaceId), other.channelId);
     t.record.mockImplementationOnce(() => {
       throw new Error("record boom");
     });
 
     await expect(tick(t.deps, NOW)).resolves.toBeUndefined();
 
-    expect(t.posted(fine.id)).toHaveLength(1);
+    expect(await t.posted(fine.id)).toHaveLength(1);
     expect((await t.row(fine.id))?.lastStatus).toBe("ok");
   });
 
@@ -325,8 +323,8 @@ describe("tick", () => {
 
     await expect(tick(t.deps, NOW)).resolves.toBeUndefined();
 
-    expect(t.posted(a.id)).toHaveLength(0);
-    expect(t.posted(b.id)).toHaveLength(0);
+    expect(await t.posted(a.id)).toHaveLength(0);
+    expect(await t.posted(b.id)).toHaveLength(0);
     expect((await t.row(a.id))?.lastStatus).toBe("error");
     expect((await t.row(b.id))?.lastStatus).toBe("error");
     expect(t.eventsOf("automation_failed").map((e) => e.key)).toEqual([
@@ -347,7 +345,7 @@ describe("rescheduleOne", () => {
 
     expect((await t.row(a.id))?.nextRunAt).toEqual(kst("2026-10-08T09:30"));
     await tick(t.deps, tenAm);
-    expect(t.posted(a.id)).toHaveLength(0);
+    expect(await t.posted(a.id)).toHaveLength(0);
   });
 
   it("꺼졌거나 웹훅이면 null, 켜진 예약이면 now 뒤 첫 회차", async () => {
@@ -391,9 +389,9 @@ describe("rescheduleAll", () => {
     expect((await t.row(on.id))?.nextRunAt).toEqual(new Date("2026-10-07T13:00:00.000Z"));
     expect((await t.row(off.id))?.nextRunAt).toBeNull();
     expect((await t.row(hook.id))?.nextRunAt).toBeNull();
-    expect((await getAutomation(t.db, other.workspaceId, elsewhere.id))?.nextRunAt).toEqual(
-      elsewhere.nextRunAt,
-    );
+    expect(
+      (await getAutomation(inOrg(t.db, other.workspaceId), other.workspaceId, elsewhere.id))?.nextRunAt,
+    ).toEqual(elsewhere.nextRunAt);
   });
 
   it("다음 시각이 비어 있던 켜진 예약(셀 수 없어 멈춘 것)도 다시 센다", async () => {
@@ -446,21 +444,17 @@ describe("postAutomationMessage", () => {
   it("웹훅 원문은 멘션이 아니다 — 블록 안의 리터럴 토큰은 멘션으로 읽히지 않고, 늘린 펜스 안의 @핸들은 토큰화하지 않는다(참여·푸시 0)", async () => {
     const t = await setup();
     const mia = uuid();
-    t.db
-      .insert(users)
-      .values({
-        id: mia,
-        workspaceId: t.seed.workspaceId,
-        handle: "mia",
-        displayName: "mia",
-        authProvider: "local",
-        createdAt: NOW,
-      })
-      .run();
-    t.db
+    await t.db.insert(users).values({
+      id: mia,
+      workspaceId: t.seed.workspaceId,
+      handle: "mia",
+      displayName: "mia",
+      authProvider: "local",
+      createdAt: NOW,
+    });
+    await t.db
       .insert(memberships)
-      .values({ id: uuid(), workspaceId: t.seed.workspaceId, userId: mia, role: "member" })
-      .run();
+      .values({ id: uuid(), workspaceId: t.seed.workspaceId, userId: mia, role: "member" });
     const joins: string[] = [];
     t.bus.on("channel.member.changed", (p) => joins.push(p.channelId));
     const hook = await t.add({
@@ -481,13 +475,7 @@ describe("postAutomationMessage", () => {
     // 보이는 글자는 원문 그대로 — 멘션 토큰 꼴만 읽히지 않게 바뀐다
     expect(message.bodyMd.replaceAll("\u2060", "")).toBe(`새 이벤트\n\n${extraMd}`);
     expect(joins).toEqual([]);
-    expect(
-      t.db
-        .select()
-        .from(channelMembers)
-        .all()
-        .some((m) => m.memberId === mia),
-    ).toBe(false);
+    expect((await t.db.select().from(channelMembers)).some((m) => m.memberId === mia)).toBe(false);
     expect(await targetsForMessage(message, createTriggerLookups(t.db, t.seed.workspaceId))).toEqual([]);
   });
 
@@ -513,15 +501,15 @@ describe("postAutomationMessage", () => {
   it("보관한 채널이면 CHANNEL_ARCHIVED 로 던지고 저장·라우팅이 없다 — 자기 세션도 만들지 않는다", async () => {
     const t = await setup();
     const a = await t.add();
-    const before = channelConversations(t.db, t.seed.channelId);
-    archive(t.db, t.seed.channelId);
+    const before = await channelConversations(t.db, t.seed.channelId);
+    await archive(t.db, t.seed.channelId);
     await expect(postAutomationMessage(t.deps, a)).rejects.toMatchObject({
       status: 409,
       body: { code: "CHANNEL_ARCHIVED" },
     });
-    expect(t.posted(a.id)).toHaveLength(0);
+    expect(await t.posted(a.id)).toHaveLength(0);
     expect(t.route).not.toHaveBeenCalled();
-    expect(channelConversations(t.db, t.seed.channelId)).toEqual(before);
+    expect(await channelConversations(t.db, t.seed.channelId)).toEqual(before);
     expect((await t.row(a.id))?.conversationId).toBeNull();
   });
 
@@ -542,11 +530,12 @@ describe("postAutomationMessage", () => {
       expect(own).toBe(first.conversationId);
       expect(own).not.toBe(t.seed.conversationId);
       expect(
-        t.db
-          .select()
-          .from(conversations)
-          .where(eq(conversations.id, own ?? ""))
-          .get(),
+        await one(
+          t.db
+            .select()
+            .from(conversations)
+            .where(eq(conversations.id, own ?? "")),
+        ),
       ).toMatchObject({
         channelId: t.seed.channelId,
         title: "⚙ 아침 점검",
@@ -570,7 +559,7 @@ describe("postAutomationMessage", () => {
       const third = await postAutomationMessage(t.deps, a);
       expect(third.conversationId).toBe(own);
       expect(seen.filter((e) => e.startsWith("conversation:"))).toHaveLength(1);
-      expect(channelConversations(t.db, t.seed.channelId)).toHaveLength(2);
+      expect(await channelConversations(t.db, t.seed.channelId)).toHaveLength(2);
     });
 
     it("세션 제목은 UTF-16 80 단위 안 — 이모지가 든 40자 이름(「⚙ 」를 붙이면 81)은 서로게이트 쌍을 가르지 않고 자른다", async () => {
@@ -589,11 +578,10 @@ describe("postAutomationMessage", () => {
       const t = await setup();
       const a = await t.add({ name: "주간" });
       const first = await postAutomationMessage(t.deps, a);
-      t.db
+      await t.db
         .update(conversations)
         .set({ closedAt: NOW, closedBy: t.seed.userId })
-        .where(eq(conversations.id, first.conversationId))
-        .run();
+        .where(eq(conversations.id, first.conversationId));
       const seen = events(t.bus);
       const next = await postAutomationMessage(t.deps, a);
       expect(next.conversationId).not.toBe(first.conversationId);
@@ -619,11 +607,10 @@ describe("postAutomationMessage", () => {
 
     it("세션 정책이 「세션 관리자만」인 채널에도 게시한다 — 정책은 자동화에 걸지 않는다", async () => {
       const t = await setup();
-      t.db
+      await t.db
         .update(channels)
         .set({ sessionPolicy: { create: "managers" } })
-        .where(eq(channels.id, t.seed.channelId))
-        .run();
+        .where(eq(channels.id, t.seed.channelId));
       const a = await t.add();
       const message = await postAutomationMessage(t.deps, a);
       expect((await t.row(a.id))?.conversationId).toBe(message.conversationId);
@@ -687,8 +674,8 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
     });
     return { channelId: channel.id, automation };
   };
-  const runsFor = (messageId: string) =>
-    app.db.select().from(runs).where(eq(runs.triggerMessageId, messageId)).all();
+  const runsFor = async (messageId: string) =>
+    app.db.select().from(runs).where(eq(runs.triggerMessageId, messageId));
   const automationPosts = async (channelId: string) =>
     (await listMessages(app.db, channelId, { limit: 50 })).messages.filter(
       (m) => m.authorType === "automation",
@@ -699,7 +686,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
     await tick(deps(), new Date());
     const [posted] = await automationPosts(channelId);
     expect(posted).toBeDefined();
-    expect(runsFor(posted?.id as string)).toEqual([
+    expect(await runsFor(posted?.id as string)).toEqual([
       expect.objectContaining({ agentId, triggerKind: "mention", relayDepth: 0 }),
     ]);
     await vi.waitFor(() =>
@@ -713,15 +700,14 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
 
   it("멘션 없는 문구 + 자동 응답 에이전트 → 게시는 되고 런 없음", async () => {
     const { channelId } = await due("오늘도 좋은 하루");
-    app.db
+    await app.db
       .update(channelMembers)
       .set({ autoRespond: true })
-      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, agentId)))
-      .run();
+      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, agentId)));
     await tick(deps(), new Date());
     const [posted] = await automationPosts(channelId);
     expect(posted).toBeDefined();
-    expect(runsFor(posted?.id as string)).toEqual([]);
+    expect(await runsFor(posted?.id as string)).toEqual([]);
   });
 
   it("웹훅 원문 속 멘션(리터럴 토큰·늘린 펜스의 @dev)은 런을 만들지 않는다", async () => {
@@ -734,7 +720,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
       `\`\`\`\`text\n<@a:${agentId}>\n\`\`\` @dev\n\`\`\`\``,
     );
     expect((await automationPosts(channelId)).map((m) => m.id)).toEqual([posted.id]);
-    expect(runsFor(posted.id)).toEqual([]);
+    expect(await runsFor(posted.id)).toEqual([]);
     expect(adapter.calls.send.some((s) => s.message.id === posted.id)).toBe(false);
   });
 
@@ -753,14 +739,14 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
         clientMsgId: uuid(),
       });
       await app.services.router.routeMessage(human);
-      expect(runsFor(human.id)).toHaveLength(1);
+      expect(await runsFor(human.id)).toHaveLength(1);
 
       await tick(deps(), new Date());
 
       const [posted] = await automationPosts(channelId);
       expect(posted).toBeDefined();
       expect((await getAutomation(app.db, app.workspaceId, automation.id))?.lastStatus).toBe("ok");
-      expect(runsFor(posted?.id as string)).toEqual([]);
+      expect(await runsFor(posted?.id as string)).toEqual([]);
       const notices = (await listMessages(app.db, channelId, { limit: 50 })).messages.filter(
         (m) => m.systemMeta?.kind === "run_limit",
       );

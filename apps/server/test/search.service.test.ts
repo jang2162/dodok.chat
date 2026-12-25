@@ -5,19 +5,11 @@ import {
   SearchQuery,
   SearchResult,
 } from "@dodok/shared";
-import Database from "better-sqlite3";
 import { eq, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { v7 as uuid } from "uuid";
-import { afterEach, describe, expect, it } from "vitest";
-import type { Db } from "../src/db/client";
-import * as authSchema from "../src/db/auth-schema";
-import * as schema from "../src/db/schema.sqlite";
-import { agents, memberships, messages, users } from "../src/db/schema.sqlite";
+import { describe, expect, it } from "vitest";
+import { type Db, one } from "../src/db/client";
+import { agents, memberships, messages, users } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import {
@@ -28,17 +20,16 @@ import {
 } from "../src/modules/messages/service";
 import { searchMessages } from "../src/modules/search/service";
 import { ServerBus } from "../src/realtime/bus";
-import { migrationsFolder } from "../src/runtime";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { seedConversation, seedWorkspace } from "./helpers/seed";
 
 const NOW = new Date("2026-09-25T12:00:00+09:00");
 const DAY = 86_400_000;
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
-  const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
+  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "jang" });
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const other = await createChannel(db, { workspaceId, createdBy: userId, name: "random" });
   const dev = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
@@ -56,7 +47,7 @@ async function setup() {
       bodyMd,
       clientMsgId: `c${n++}`,
     });
-    if (opts.at) at(db, m.id, opts.at);
+    if (opts.at) await at(db, m.id, opts.at);
     return m;
   };
   const agentSays = async (bodyMd: string, opts: { at?: Date } = {}) => {
@@ -66,7 +57,7 @@ async function setup() {
       externalId: `e${n++}`,
       bodyMd,
     });
-    if (opts.at) at(db, m.id, opts.at);
+    if (opts.at) await at(db, m.id, opts.at);
     return m;
   };
   const search = async (q: string, rest: Record<string, string> = {}) =>
@@ -86,76 +77,37 @@ async function setup() {
   };
 }
 
-function at(db: Db, id: string, createdAt: Date) {
-  db.update(messages).set({ createdAt }).where(eq(messages.id, id)).run();
+async function at(db: Db, id: string, createdAt: Date) {
+  await db.update(messages).set({ createdAt }).where(eq(messages.id, id));
 }
 
 // 짝 없는 서로게이트가 없는가 — String.prototype.isWellFormed(ES2024)는 이 패키지의 lib 밖이다
 const wellFormed = (s: string) =>
   !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(s);
 const ids = (r: SearchResult) => r.hits.map((h) => h.messageId);
-const ftsCount = (db: Db) => db.get<{ n: number }>(sql`SELECT count(*) AS n FROM messages_fts`)?.n;
-
-describe("색인 트리거 (스펙 5.1)", () => {
+describe("색인 (스펙 5.1)", () => {
   it("삽입하면 찾히고, 본문을 고치면 옛 말은 안 찾히고 새 말이 찾히고, 지우면 안 찾힌다", async () => {
     const t = await setup();
     const m = await t.say("오늘 배포를 마쳤다");
     expect(ids(await t.search("배포를"))).toEqual([m.id]);
-    await t.db.update(messages).set({ bodyMd: "내일 회고를 한다" }).where(eq(messages.id, m.id)).run();
+    await t.db.update(messages).set({ bodyMd: "내일 회고를 한다" }).where(eq(messages.id, m.id));
     expect(ids(await t.search("배포를"))).toEqual([]);
     expect(ids(await t.search("회고를"))).toEqual([m.id]);
-    await t.db.delete(messages).where(eq(messages.id, m.id)).run();
+    await t.db.delete(messages).where(eq(messages.id, m.id));
     expect(ids(await t.search("회고를"))).toEqual([]);
-  });
-
-  it("맨 끝 메시지를 지우고 새 메시지를 넣어도(rowid 재사용) 지운 말로 새 메시지가 찾히지 않는다", async () => {
-    const t = await setup();
-    const gone = await t.say("지워질유령단어 메시지");
-    const rowidOf = (id: string) =>
-      t.db.get<{ r: number }>(sql`SELECT rowid AS r FROM messages WHERE id = ${id}`)?.r;
-    const oldRowid = rowidOf(gone.id);
-    await t.db.delete(messages).where(eq(messages.id, gone.id)).run();
-    const next = await t.say("전혀 다른 본문");
-    // text PK 라 rowid 는 별명이 아니다 — 맨 끝 행을 지우면 다음 INSERT 가 같은 rowid 를 다시 쓴다
-    expect(rowidOf(next.id)).toBe(oldRowid);
-    expect(ids(await t.search("지워질유령단어"))).toEqual([]);
-    expect(ids(await t.search("다른 본문"))).toEqual([next.id]);
   });
 
   it("kind 를 normal → system → normal 로 바꾸면 안 찾혔다가 다시 찾힌다", async () => {
     const t = await setup();
     const m = await t.say("종류전환 메시지");
-    const setKind = (kind: string) =>
-      t.db.run(sql`UPDATE messages SET kind = ${kind}, author_type = ${kind === "system" ? "system" : "user"}
+    const setKind = async (kind: string) =>
+      t.db
+        .execute(sql`UPDATE messages SET kind = ${kind}, author_type = ${kind === "system" ? "system" : "user"}
         WHERE id = ${m.id}`);
-    setKind("system");
+    await setKind("system");
     expect(ids(await t.search("종류전환"))).toEqual([]);
-    expect(ftsCount(t.db)).toBe(0);
-    setKind("normal");
+    await setKind("normal");
     expect(ids(await t.search("종류전환"))).toEqual([m.id]);
-    expect(ftsCount(t.db)).toBe(1);
-  });
-
-  it("색인 행 수는 normal 메시지 수와 같다 — 시스템 메시지와 그 본문 수정은 색인에 들지 않는다", async () => {
-    const t = await setup();
-    await t.say("사람 메시지 하나");
-    await t.agentSays("에이전트 메시지 하나");
-    const sys = await createSystemMessage(t.db, t.bus, {
-      conversationId: t.conversationId,
-      kind: "info",
-      bodyMd: "시스템 공지",
-    });
-    await createSystemMessage(t.db, t.bus, {
-      conversationId: t.conversationId,
-      kind: "info",
-      bodyMd: "또 공지",
-    });
-    await t.db.update(messages).set({ bodyMd: "고친 시스템 공지" }).where(eq(messages.id, sys.id)).run();
-    const normal = (
-      await t.db.get<{ n: number }>(sql`SELECT count(*) AS n FROM messages WHERE kind = 'normal'`)
-    )?.n;
-    expect(normal).toBe(2);
-    expect(ftsCount(t.db)).toBe(normal);
   });
 
   it("본문·첨부가 그대로인 UPDATE(components 상태 등)는 색인을 흔들지 않는다", async () => {
@@ -164,8 +116,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
     await t.db
       .update(messages)
       .set({ componentState: { disabled: true } as never })
-      .where(eq(messages.id, m.id))
-      .run();
+      .where(eq(messages.id, m.id));
     expect(ids(await t.search("바뀌는"))).toEqual([m.id]);
   });
 
@@ -193,8 +144,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
     await t.db
       .update(messages)
       .set({ attachments: [a] })
-      .where(eq(messages.id, m.id))
-      .run();
+      .where(eq(messages.id, m.id));
     expect(ids(await t.search("분기보고서"))).toEqual([m.id]);
   });
 
@@ -213,8 +163,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
     await t.db
       .update(messages)
       .set({ attachments: [a] })
-      .where(eq(messages.id, f.id))
-      .run();
+      .where(eq(messages.id, f.id));
     const nfd = (s: string) => s.normalize("NFD");
     expect(nfd("회의록")).not.toBe("회의록");
     expect(ids(await t.search(nfd("회의록"))).sort()).toEqual([m.id, f.id].sort());
@@ -316,10 +265,14 @@ describe("3글자 이상 — MATCH", () => {
   it("다른 워크스페이스의 메시지는 나오지 않는다", async () => {
     const t = await setup();
     const mine = await t.say("워크스페이스경계");
-    const w2 = seedWorkspace(t.db, { userHandle: "other" });
-    const ch2 = await createChannel(t.db, { workspaceId: w2.workspaceId, createdBy: w2.userId, name: "x" });
-    await createUserMessage(t.db, t.bus, {
-      conversationId: await seedConversation(t.db, ch2.id),
+    const w2 = await seedWorkspace(t.db, { userHandle: "other" });
+    const ch2 = await createChannel(inOrg(t.db, w2.workspaceId), {
+      workspaceId: w2.workspaceId,
+      createdBy: w2.userId,
+      name: "x",
+    });
+    await createUserMessage(inOrg(t.db, w2.workspaceId), t.bus, {
+      conversationId: await seedConversation(inOrg(t.db, w2.workspaceId), ch2.id),
       authorId: w2.userId,
       bodyMd: "워크스페이스경계",
       clientMsgId: "z",
@@ -470,8 +423,7 @@ describe("스니펫", () => {
     await t.db
       .update(messages)
       .set({ attachments: [a] })
-      .where(eq(messages.id, m.id))
-      .run();
+      .where(eq(messages.id, m.id));
     expect((await t.search("회의록")).hits[0]?.snippet).toBe(`${O}회의록${C}.pdf`);
   });
 
@@ -486,8 +438,8 @@ describe("스니펫", () => {
 describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   const O = SEARCH_SNIPPET_OPEN;
   const C = SEARCH_SNIPPET_CLOSE;
-  const setBody = (t: Awaited<ReturnType<typeof setup>>, id: string, bodyMd: string) =>
-    t.db.update(messages).set({ bodyMd }).where(eq(messages.id, id)).run();
+  const setBody = async (t: Awaited<ReturnType<typeof setup>>, id: string, bodyMd: string) =>
+    t.db.update(messages).set({ bodyMd }).where(eq(messages.id, id));
 
   it("멘션 토큰은 자르지 않고 @핸들로 푼다 — 앞뒤 64자는 푼 글자로 센다", async () => {
     const t = await setup();
@@ -503,14 +455,13 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
     const m = await t.say("@jang 님 확인 부탁");
     expect((await t.search("확인 부탁")).hits[0]?.snippet).toBe(`@jang 님 ${O}확인 부탁${C}`);
     const workspaceId =
-      (await t.db.select().from(users).where(eq(users.id, t.userId)).get())?.workspaceId ?? "";
-    await t.db.delete(memberships).where(eq(memberships.userId, t.userId)).run();
+      (await one(t.db.select().from(users).where(eq(users.id, t.userId))))?.workspaceId ?? "";
+    await t.db.delete(memberships).where(eq(memberships.userId, t.userId));
     await t.db
       .insert(memberships)
-      .values({ id: uuid(), workspaceId, userId: t.userId, role: "member", deactivatedAt: new Date() })
-      .run();
+      .values({ id: uuid(), workspaceId, userId: t.userId, role: "member", deactivatedAt: new Date() });
     expect((await t.search("확인 부탁")).hits[0]?.snippet).toBe(`@jang 님 ${O}확인 부탁${C}`);
-    setBody(t, m.id, `<@a:${uuid()}> 님 확인 부탁`);
+    await setBody(t, m.id, `<@a:${uuid()}> 님 확인 부탁`);
     expect((await t.search("확인 부탁")).hits[0]?.snippet).toBe(`@알 수 없음 님 ${O}확인 부탁${C}`);
   });
 
@@ -576,7 +527,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
     for (const unit of ["*a ", "![a"]) {
       const m = await t.say("임시");
       const body = `${unit.repeat(16_000)}목표어${unit.repeat(16_000)}`;
-      setBody(t, m.id, body);
+      await setBody(t, m.id, body);
       const snippet = (await t.search("목표어")).hits.find((h) => h.messageId === m.id)?.snippet ?? "";
       expect(snippet).toContain(`${O}목표어${C}`);
       expect(snippet.startsWith("…")).toBe(true);
@@ -593,7 +544,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
     ];
     for (const [body, want] of cases) {
       const m = await t.say("임시");
-      setBody(t, m.id, body);
+      await setBody(t, m.id, body);
       const snippet = (await t.search("목표어")).hits.find((h) => h.messageId === m.id)?.snippet ?? "";
       expect(wellFormed(snippet)).toBe(true);
       expect(snippet).toBe(want);
@@ -603,11 +554,11 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   it("옆 줄이 길어도 일치 앞뒤 문맥을 버리지 않는다", async () => {
     const t = await setup();
     const before = await t.say("임시");
-    setBody(t, before.id, `${"가".repeat(3000)}\n목표어 뒤`);
+    await setBody(t, before.id, `${"가".repeat(3000)}\n목표어 뒤`);
     const after = await t.say("임시");
-    setBody(t, after.id, `앞 목표어\n${"나".repeat(3000)}`);
+    await setBody(t, after.id, `앞 목표어\n${"나".repeat(3000)}`);
     const head = await t.say("임시");
-    setBody(t, head.id, `제목\n${"다".repeat(3000)} [x](http://a/숨은말)`);
+    await setBody(t, head.id, `제목\n${"다".repeat(3000)} [x](http://a/숨은말)`);
     const snippetOf = async (q: string, id: string) =>
       (await t.search(q)).hits.find((h) => h.messageId === id)?.snippet;
     expect(await snippetOf("목표어", before.id)).toBe(`…${"가".repeat(63)} ${O}목표어${C} 뒤`);
@@ -618,7 +569,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   it("2글자(LIKE) 경로의 스니펫도 읽는 글로", async () => {
     const t = await setup();
     const m = await t.say("임시");
-    setBody(t, m.id, "## **머리** <@a:00000000-0000-4000-8000-000000000000> 끝");
+    await setBody(t, m.id, "## **머리** <@a:00000000-0000-4000-8000-000000000000> 끝");
     expect((await t.search("머리")).hits[0]?.snippet).toBe(`${O}머리${C} @알 수 없음 끝`);
   });
 });
@@ -652,7 +603,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   it("핸들이 바뀐 뒤에도 옛 메시지를 지금 핸들로 찾는다", async () => {
     const t = await setup();
     const hit = await t.say("@dev 보고서 줘");
-    await t.db.update(agents).set({ handle: "devops" }).where(eq(agents.id, t.devId)).run();
+    await t.db.update(agents).set({ handle: "devops" }).where(eq(agents.id, t.devId));
     expect(ids(await t.search("@devops"))).toEqual([hit.id]);
     expect((await t.search("@devops")).hits[0]?.snippet).toBe(`${O}@devops${C} 보고서 줘`);
     expect(ids(await t.search("@dev 보고서"))).toEqual([]);
@@ -728,8 +679,8 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
 
   it("다른 워크스페이스의 같은 핸들은 바꾸지 않는다", async () => {
     const t = await setup();
-    const otherWs = seedWorkspace(t.db, { userHandle: "ghost" });
-    await createAgent(t.db, {
+    const otherWs = await seedWorkspace(t.db, { userHandle: "ghost" });
+    await createAgent(inOrg(t.db, otherWs.workspaceId), {
       workspaceId: otherWs.workspaceId,
       providerAgentId: "ghostbot",
       handle: "ghostbot",
@@ -742,24 +693,20 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   it("같은 핸들이 사람·에이전트 둘이면 둘 다 찾는다", async () => {
     const t = await setup();
     const person = uuid();
-    await t.db
-      .insert(users)
-      .values({
-        id: person,
-        workspaceId: t.workspaceId,
-        handle: "dev",
-        displayName: "Dev 사람",
-        authProvider: "local",
-        createdAt: NOW,
-      })
-      .run();
+    await t.db.insert(users).values({
+      id: person,
+      workspaceId: t.workspaceId,
+      handle: "dev",
+      displayName: "Dev 사람",
+      authProvider: "local",
+      createdAt: NOW,
+    });
     const toAgent = await t.say("@dev 에이전트에게");
     const toPerson = await t.say("임시");
     await t.db
       .update(messages)
       .set({ bodyMd: `<@u:${person}> 사람에게` })
-      .where(eq(messages.id, toPerson.id))
-      .run();
+      .where(eq(messages.id, toPerson.id));
     expect(ids(await t.search("@dev")).sort()).toEqual([toAgent.id, toPerson.id].sort());
     expect((await t.search("@dev 사람")).hits[0]?.snippet).toBe(`${O}@dev 사람${C}에게`);
   });
@@ -795,7 +742,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
     const token = await t.say("@dev 보고서 줘");
     // random 에는 dev 가 없어 tokenize 가 풀지 않는다 — 본문에 글자 @dev 로 남는다
     const outside = await t.say("@dev 보고서 여기 없어", { channelId: t.otherId });
-    expect((await t.db.select().from(messages).where(eq(messages.id, outside.id)).get())?.bodyMd).toBe(
+    expect((await one(t.db.select().from(messages).where(eq(messages.id, outside.id))))?.bodyMd).toBe(
       "@dev 보고서 여기 없어",
     );
     const code = await t.say("`@dev` 코드 안");
@@ -815,24 +762,20 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   it("두 대체 검색어가 다 든 본문은 원문에서 더 앞에 있는 일치를 감싼다", async () => {
     const t = await setup();
     const person = uuid();
-    await t.db
-      .insert(users)
-      .values({
-        id: person,
-        workspaceId: t.workspaceId,
-        handle: "dev",
-        displayName: "Dev 사람",
-        authProvider: "local",
-        createdAt: NOW,
-      })
-      .run();
+    await t.db.insert(users).values({
+      id: person,
+      workspaceId: t.workspaceId,
+      handle: "dev",
+      displayName: "Dev 사람",
+      authProvider: "local",
+      createdAt: NOW,
+    });
     const m = await t.say("임시");
     // 대체 검색어는 에이전트 토큰이 먼저다 — 원문에서는 사람 토큰이 앞에 있다
     await t.db
       .update(messages)
       .set({ bodyMd: `<@u:${person}> 먼저 그리고 <@a:${t.devId}> 나중` })
-      .where(eq(messages.id, m.id))
-      .run();
+      .where(eq(messages.id, m.id));
     expect((await t.search("@dev")).hits[0]?.snippet).toBe(`${O}@dev${C} 먼저 그리고 @dev 나중`);
   });
 
@@ -854,8 +797,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
     await t.db
       .update(messages)
       .set({ bodyMd: `<@a:${writer.id}> 초안 부탁` })
-      .where(eq(messages.id, m.id))
-      .run();
+      .where(eq(messages.id, m.id));
     expect(ids(await t.search("@wr", { channelId: t.otherId }))).toEqual([]);
     expect(ids(await t.search("@wr"))).toEqual([m.id]);
   });
@@ -863,30 +805,25 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   it("대체 검색어가 상한을 채워도 원래 검색어(글자 그대로)는 늘 찾는다", async () => {
     const t = await setup();
     const person = uuid();
-    await t.db
-      .insert(users)
-      .values({
-        id: person,
-        workspaceId: t.workspaceId,
-        handle: "dev",
-        displayName: "Dev 사람",
-        authProvider: "local",
-        createdAt: NOW,
-      })
-      .run();
+    await t.db.insert(users).values({
+      id: person,
+      workspaceId: t.workspaceId,
+      handle: "dev",
+      displayName: "Dev 사람",
+      authProvider: "local",
+      createdAt: NOW,
+    });
     const q = "@dev @dev @dev";
     const plain = await t.say("임시", { channelId: t.otherId });
     await t.db
       .update(messages)
       .set({ bodyMd: `${q} 끝` })
-      .where(eq(messages.id, plain.id))
-      .run();
+      .where(eq(messages.id, plain.id));
     const mixed = await t.say("임시");
     await t.db
       .update(messages)
       .set({ bodyMd: `<@u:${person}> <@a:${t.devId}> @dev 끝` })
-      .where(eq(messages.id, mixed.id))
-      .run();
+      .where(eq(messages.id, mixed.id));
     expect(ids(await t.search(q)).sort()).toEqual([plain.id, mixed.id].sort());
   });
 
@@ -938,108 +875,5 @@ describe("결과 모양", () => {
     expect((await t.search("답글")).hits).toEqual([
       expect.objectContaining({ messageId: reply.id, seq: reply.seq, threadRootId: root.id }),
     ]);
-  });
-});
-
-describe("마이그레이션 — 기존 DB 에 색인을 채운다", () => {
-  let dir: string | undefined;
-  afterEach(() => {
-    if (dir) rmSync(dir, { recursive: true, force: true });
-    dir = undefined;
-  });
-
-  it("직전 마이그레이션까지 적용된 DB 의 normal 메시지를 백필한다(시스템 제외) — rowid 구멍·뒤 마이그레이션에도 트리거·행이 맞다", async () => {
-    dir = mkdtempSync(join(tmpdir(), "dodok-search-mig-"));
-    const src = migrationsFolder();
-    const journal = JSON.parse(readFileSync(join(src, "meta/_journal.json"), "utf8")) as {
-      entries: Array<{ tag: string }>;
-    };
-    const idx = journal.entries.findIndex((e) => e.tag.endsWith("_search_fts"));
-    expect(idx).toBeGreaterThan(0);
-    const older = join(dir, "older");
-    mkdirSync(join(older, "meta"), { recursive: true });
-    writeFileSync(
-      join(older, "meta/_journal.json"),
-      JSON.stringify({ ...journal, entries: journal.entries.slice(0, idx) }),
-    );
-    for (const e of journal.entries.slice(0, idx))
-      copyFileSync(join(src, `${e.tag}.sql`), join(older, `${e.tag}.sql`));
-
-    const sqlite = new Database(join(dir, "app.db"));
-    try {
-      const db = drizzle(sqlite, { schema: { ...schema, ...authSchema } });
-      migrate(db, { migrationsFolder: older });
-      // 스키마 객체로 넣으면 drizzle 이 뒤 마이그레이션의 열까지 싣는다 — 옛 DB 에는 SQL 로 넣는다
-      const workspaceId = uuid();
-      const userId = uuid();
-      await db.run(
-        sql`INSERT INTO workspaces (id, name, created_at) VALUES (${workspaceId}, 'w', ${NOW.getTime()})`,
-      );
-      await db.run(sql`INSERT INTO users (id, workspace_id, handle, display_name, auth_provider, created_at)
-        VALUES (${userId}, ${workspaceId}, 'owner', 'owner', 'local', ${NOW.getTime()})`);
-      const ch = { id: uuid() };
-      await db.run(sql`INSERT INTO channels (id, workspace_id, name, relay_policy_json, visibility, created_by, created_at)
-        VALUES (${ch.id}, ${workspaceId}, 'g', '{"maxRelayTurns":4,"allowPairs":"all"}', 'public', ${userId}, ${NOW.getTime()})`);
-      let seq = 0;
-      const insert = (id: string, kind: string, body: string, attachmentsJson = "[]") =>
-        db.run(sql`INSERT INTO messages (id, channel_id, seq, kind, author_type, author_id, body_md, mentions_json,
-          attachments_json, created_at) VALUES (${id}, ${ch.id}, ${++seq}, ${kind},
-          ${kind === "system" ? "system" : "user"}, ${kind === "system" ? null : userId}, ${body},
-          '{"agents":[],"users":[]}', ${attachmentsJson}, ${NOW.getTime()})`);
-      const normal = uuid();
-      const holed = uuid();
-      const afterHole = uuid();
-      const withFile = uuid();
-      insert(normal, "normal", "예전에 쓴 백필대상 메시지 첫행고유");
-      insert(holed, "normal", "가운데 지울 행 구멍고유");
-      insert(afterHole, "normal", "구멍 뒤 행 뒤행고유");
-      insert(uuid(), "system", "예전 시스템 백필대상");
-      insert(withFile, "normal", "", JSON.stringify([{ name: "옛첨부파일.png" }, { name: "둘째.txt" }]));
-      // 가운데 normal 행을 지워 rowid 에 구멍을 낸다 — messages 를 다시 만드는 마이그레이션이 rowid 를 새로 매기면
-      // 구멍 뒤 행들이 엉뚱한 메시지를 가리킨다
-      await db.run(sql`DELETE FROM messages WHERE id = ${holed}`);
-
-      migrate(db, { migrationsFolder: src });
-      // 모든 마이그레이션 뒤에도 트리거 셋이 messages 에 걸려 있다 — 뒤 마이그레이션이 messages 를 다시 만들며
-      // 트리거·백필을 다시 넣지 않으면 여기서 깨진다
-      const triggers = sqlite
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'messages' ORDER BY name",
-        )
-        .all()
-        .map((r) => (r as { name: string }).name);
-      expect(triggers).toEqual(
-        expect.arrayContaining(["messages_fts_ad", "messages_fts_ai", "messages_fts_au"]),
-      );
-      const found = async (q: string) =>
-        (
-          await searchMessages(db as unknown as Db, workspaceId, userId, SearchQuery.parse({ q }), NOW)
-        ).hits.map((h) => h.messageId);
-      expect(await found("백필대상")).toEqual([normal]);
-      expect(await found("첫행고유")).toEqual([normal]);
-      expect(await found("구멍고유")).toEqual([]);
-      expect(await found("뒤행고유")).toEqual([afterHole]);
-      expect(await found("옛첨부파일")).toEqual([withFile]);
-      expect(await found("둘째.txt")).toEqual([withFile]);
-      const fresh = uuid();
-      // 마이그레이션 뒤의 messages 에는 conversation_id 가 있다 — 「이전 대화」 id 는 채널 id 와 같다
-      await db.run(sql`INSERT INTO messages (id, channel_id, conversation_id, seq, kind, author_type, author_id, body_md,
-        mentions_json, created_at) VALUES (${fresh}, ${ch.id}, ${ch.id}, ${++seq}, 'normal', 'user', ${userId},
-        '마이그레이션 뒤 새행고유', '{"agents":[],"users":[]}', ${NOW.getTime()})`);
-      expect(await found("새행고유")).toEqual([fresh]);
-
-      // VACUUM 뒤에도 행마다 제 id 로만 찾힌다(m1) — text PK 테이블(messages)은 SQLite 문서상 VACUUM 이 rowid 를
-      // 바꿀 수 있다. 지금 번들 판은 안 바뀌지만, 판이 올라가 이 가정이 깨지면 여기서 잡는다
-      sqlite.exec("VACUUM");
-      expect(await found("백필대상")).toEqual([normal]);
-      expect(await found("첫행고유")).toEqual([normal]);
-      expect(await found("구멍고유")).toEqual([]);
-      expect(await found("뒤행고유")).toEqual([afterHole]);
-      expect(await found("옛첨부파일")).toEqual([withFile]);
-      expect(await found("둘째.txt")).toEqual([withFile]);
-      expect(await found("새행고유")).toEqual([fresh]);
-    } finally {
-      sqlite.close();
-    }
   });
 });

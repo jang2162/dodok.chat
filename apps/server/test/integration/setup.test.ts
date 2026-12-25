@@ -3,6 +3,7 @@
  * 겹침 교체(A → B 발급 → B 로 재접속 → A 폐기), 폐기된 토큰의 핸드셰이크·첨부 HTTP 거절, 접속 중 폐기의 즉시 끊김,
  * setup.status 가 owner 소켓에만, 원문이 로그·목록·wire 에 없음, 검증 함수가 던질 때 거절, 거절 로그 주소(TRUST_PROXY).
  */
+import { rawSql } from "../helpers/db";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   type Attachment,
@@ -16,7 +17,7 @@ import { io as connectIo } from "socket.io-client";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/app";
-import { bridgeTokens, memberships, users } from "../../src/db/schema.sqlite";
+import { bridgeTokens, memberships, users } from "../../src/db/schema";
 import { type FakePlugin, startFakePlugin } from "../fakes/fake-plugin";
 import { issueBridgeToken } from "../../src/modules/setup/tokens";
 import { bootTestApp, login } from "../helpers/app";
@@ -43,18 +44,15 @@ async function userWithRole(app: App, handle: string, role: string): Promise<{ t
     { id, email: `${handle}@dodok.local`, name: handle, emailVerified: true },
     { method: "email-password" },
   );
-  app.db
-    .insert(users)
-    .values({
-      id,
-      workspaceId: app.workspaceId,
-      handle,
-      displayName: handle,
-      authProvider: "local",
-      createdAt: new Date(),
-    })
-    .run();
-  app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role }).run();
+  await app.db.insert(users).values({
+    id,
+    workspaceId: app.workspaceId,
+    handle,
+    displayName: handle,
+    authProvider: "local",
+    createdAt: new Date(),
+  });
+  await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
   return { token: (await ctx.internalAdapter.createSession(id)).token };
 }
 
@@ -203,7 +201,7 @@ describe("설정 마법사 통합 — 브리지 토큰 겹침 교체·폐기", (
   it("Gateway 0개로 부팅 — 브리지 토큰 0, 설정 상태의 Gateway 목록은 비었다", async () => {
     const app = await bootTestApp({}, { pluginDirs: [] }, { gateway: false });
     try {
-      expect(app.db.select().from(bridgeTokens).all()).toHaveLength(0);
+      expect(await app.db.select().from(bridgeTokens)).toHaveLength(0);
       const { headers } = await login(app);
       const res = await app.fastify.inject({ method: "GET", url: "/api/v1/setup/status", headers });
       expect(res.statusCode).toBe(200);
@@ -217,7 +215,7 @@ describe("설정 마법사 통합 — 브리지 토큰 겹침 교체·폐기", (
     const { logger, lines } = captureLogger();
     live = await bootLiveApp({ deps: { logger, pluginDirs: [] } });
     const { app, plugin } = live;
-    app.db.$client.exec("DROP TABLE bridge_tokens");
+    await rawSql(app.db, "DROP TABLE bridge_tokens");
     expect(await tryBridge(app.url, live.bridgeToken)).toBe("UNAUTHORIZED");
     const res = await plugin.downloadAttachment(uuid());
     expect(res.status).toBe(401);

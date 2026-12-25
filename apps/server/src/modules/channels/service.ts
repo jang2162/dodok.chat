@@ -8,7 +8,7 @@ import {
   TeamRole,
 } from "@dodok/shared";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import type { SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import {
@@ -19,7 +19,7 @@ import {
 } from "../../auth/channel-access";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
 import { roleOf } from "../../auth/roles";
-import type { Db, DbOrTx } from "../../db/client";
+import { type Db, type DbOrTx, one, sole } from "../../db/client";
 import {
   agents,
   channelMembers,
@@ -29,7 +29,7 @@ import {
   gateways,
   memberships,
   users,
-} from "../../db/schema.sqlite";
+} from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 import type { Logger } from "../../logger";
@@ -129,32 +129,30 @@ export function rowToMember(row: MemberRow): ChannelMember {
 export async function createChannel(db: Db, input: CreateChannelInput): Promise<ChannelRecord> {
   const now = new Date();
   return db.tx(async (tx) => {
-    const row = await tx
-      .insert(channels)
-      .values({
-        id: uuidv7(),
-        workspaceId: input.workspaceId,
-        name: input.name,
-        topic: input.topic ?? null,
-        prompt: input.prompt ?? null,
-        relayPolicy: RelayPolicy.parse(input.relayPolicy ?? {}),
-        visibility: input.visibility ?? "public",
-        createdBy: input.createdBy,
-        createdAt: now,
-      })
-      .returning()
-      .get();
-    await tx
-      .insert(channelMembers)
-      .values({
-        id: uuidv7(),
-        channelId: row.id,
-        memberType: "user",
-        memberId: input.createdBy,
-        role: "member",
-        joinedAt: now,
-      })
-      .run();
+    const row = await sole(
+      tx
+        .insert(channels)
+        .values({
+          id: uuidv7(),
+          workspaceId: input.workspaceId,
+          name: input.name,
+          topic: input.topic ?? null,
+          prompt: input.prompt ?? null,
+          relayPolicy: RelayPolicy.parse(input.relayPolicy ?? {}),
+          visibility: input.visibility ?? "public",
+          createdBy: input.createdBy,
+          createdAt: now,
+        })
+        .returning(),
+    );
+    await tx.insert(channelMembers).values({
+      id: uuidv7(),
+      channelId: row.id,
+      memberType: "user",
+      memberId: input.createdBy,
+      role: "member",
+      joinedAt: now,
+    });
     return rowToChannel(row);
   });
 }
@@ -166,9 +164,9 @@ export async function updateChannel(
   patch: ChannelPatch,
 ): Promise<{ channel: ChannelRecord; promptChanged: boolean }> {
   return db.tx(async (tx) => {
-    const current = await tx.select().from(channels).where(eq(channels.id, id)).get();
+    const current = await one(tx.select().from(channels).where(eq(channels.id, id)));
     if (!current) throw apiError("NOT_FOUND", "channel not found");
-    const set: SQLiteUpdateSetSource<typeof channels> = {};
+    const set: PgUpdateSetSource<typeof channels> = {};
     let promptChanged = false;
     if (patch.name !== undefined) set.name = patch.name;
     if (patch.topic !== undefined) set.topic = patch.topic;
@@ -186,7 +184,7 @@ export async function updateChannel(
     }
     if (promptChanged) set.promptRevision = sql`${channels.promptRevision} + 1`;
     if (Object.keys(set).length === 0) return { channel: rowToChannel(current), promptChanged };
-    const row = await tx.update(channels).set(set).where(eq(channels.id, id)).returning().get();
+    const row = await one(tx.update(channels).set(set).where(eq(channels.id, id)).returning());
     if (!row) throw apiError("NOT_FOUND", "channel not found");
     return { channel: rowToChannel(row), promptChanged };
   });
@@ -215,7 +213,6 @@ export async function listChannels(
         ),
       )
       .orderBy(asc(channels.createdAt), asc(channels.id))
-      .all()
   ).map(rowToChannel);
 }
 
@@ -225,13 +222,17 @@ export async function getChannel(
   id: string,
   workspaceId?: string,
 ): Promise<ChannelRecord | undefined> {
-  const row = await db
-    .select()
-    .from(channels)
-    .where(
-      and(eq(channels.id, id), workspaceId === undefined ? undefined : eq(channels.workspaceId, workspaceId)),
-    )
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(channels)
+      .where(
+        and(
+          eq(channels.id, id),
+          workspaceId === undefined ? undefined : eq(channels.workspaceId, workspaceId),
+        ),
+      ),
+  );
   return row ? rowToChannel(row) : undefined;
 }
 
@@ -246,11 +247,12 @@ export async function loadReadableChannel(
   reader: ChannelReader,
 ): Promise<ChannelRecord> {
   // 조회가 먼저 거른다 — 못 읽는 행(모르는 kind 포함)은 계약 파싱(rowToChannel)에 닿기 전에 없는 채널이 된다
-  const row = await db
-    .select()
-    .from(channels)
-    .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader)))
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(channels)
+      .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), readerSql(reader))),
+  );
   if (!row) throw apiError("NOT_FOUND", "channel not found");
   const channel = rowToChannel(row);
   if (typeof reader === "string") await assertChannelReadable(db, channel, reader);
@@ -275,11 +277,9 @@ export async function assertChannelWritable(
 
 /** 보관한 채널인가 — 런 관문·늦은 정본·푸시처럼 던지지 않고 가르는 자리가 쓴다. 없는 채널은 false */
 export async function isChannelArchived(db: DbOrTx, channelId: string): Promise<boolean> {
-  const row = await db
-    .select({ archivedAt: channels.archivedAt })
-    .from(channels)
-    .where(eq(channels.id, channelId))
-    .get();
+  const row = await one(
+    db.select({ archivedAt: channels.archivedAt }).from(channels).where(eq(channels.id, channelId)),
+  );
   return row?.archivedAt != null;
 }
 
@@ -302,12 +302,13 @@ export async function archiveChannel(
   workspaceId: string,
 ): Promise<ChannelRecord> {
   const { db } = deps;
-  const row = await db
-    .update(channels)
-    .set({ archivedAt: new Date() })
-    .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), isNull(channels.archivedAt)))
-    .returning()
-    .get();
+  const row = await one(
+    db
+      .update(channels)
+      .set({ archivedAt: new Date() })
+      .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), isNull(channels.archivedAt)))
+      .returning(),
+  );
   const current = row ? rowToChannel(row) : await getChannel(db, id, workspaceId);
   if (!current) throw apiError("NOT_FOUND", "channel not found");
   for (const run of (await deps.orchestrator.activeRuns(id)).reverse()) await deps.orchestrator.abort(run.id);
@@ -319,12 +320,13 @@ export async function archiveChannel(
  * 채널은 없는 채널과 같다 — 되살릴 길이 없다(비활성 항목 숨김 스펙 4.2)
  */
 export async function unarchiveChannel(db: DbOrTx, id: string, workspaceId: string): Promise<ChannelRecord> {
-  const row = await db
-    .update(channels)
-    .set({ archivedAt: null })
-    .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), isNull(channels.hiddenAt)))
-    .returning()
-    .get();
+  const row = await one(
+    db
+      .update(channels)
+      .set({ archivedAt: null })
+      .where(and(eq(channels.id, id), eq(channels.workspaceId, workspaceId), isNull(channels.hiddenAt)))
+      .returning(),
+  );
   if (!row) throw apiError("NOT_FOUND", "channel not found");
   return rowToChannel(row);
 }
@@ -341,7 +343,7 @@ export async function hideChannel(db: DbOrTx, id: string, workspaceId: string): 
 }
 
 /**
- * 보관한 일반 채널을 모두 목록에서 지운다 — 지운 채널 id(알림·룸 비우기가 쓴다). 고르기와 지우기는 같은 동기 구간이라 그 사이에 보관이
+ * 보관한 일반 채널을 모두 목록에서 지운다 — 지운 채널 id(알림·룸 비우기가 쓴다). 고르기와 지우기는 같은 구역이라 그 사이에 보관이
  * 바뀌지 않는다
  */
 export async function hideArchivedChannels(db: DbOrTx, workspaceId: string): Promise<string[]> {
@@ -351,7 +353,6 @@ export async function hideArchivedChannels(db: DbOrTx, workspaceId: string): Pro
       .select({ id: channels.id })
       .from(channels)
       .where(and(scope, isNotNull(channels.archivedAt), isNull(channels.hiddenAt)))
-      .all()
   ).map((r) => r.id);
   await hideAllInactive(db, channels, channels.archivedAt, scope);
   return ids;
@@ -365,61 +366,63 @@ export async function addMember(
   logger: WarnLogger,
 ): Promise<ChannelMember> {
   const member = await db.tx(async (tx) => {
-    const channel = await tx
-      .select({ workspaceId: channels.workspaceId })
-      .from(channels)
-      .where(eq(channels.id, channelId))
-      .get();
+    const channel = await one(
+      tx.select({ workspaceId: channels.workspaceId }).from(channels).where(eq(channels.id, channelId)),
+    );
     if (!channel) throw apiError("NOT_FOUND", "channel not found");
     if (input.memberType === "user") {
       if (input.promptOverride !== undefined || input.autoRespond || (input.aliases?.length ?? 0) > 0) {
         throw apiError("VALIDATION", "promptOverride·autoRespond·aliases 는 에이전트 멤버만 가진다");
       }
-      const user = await tx
-        .select({ id: users.id })
-        .from(users)
-        .where(and(eq(users.id, input.memberId), eq(users.workspaceId, channel.workspaceId)))
-        .get();
+      const user = await one(
+        tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.id, input.memberId), eq(users.workspaceId, channel.workspaceId))),
+      );
       // membership 이 없거나 비활성인 사람은 넣지 않는다(roleOf)
       if (!user || !(await roleOf(tx, channel.workspaceId, input.memberId)))
         throw apiError("NOT_FOUND", "user not found");
     } else {
-      const agent = await tx
-        .select({ id: agents.id, archivedAt: agents.archivedAt })
-        .from(agents)
-        .where(and(eq(agents.id, input.memberId), eq(agents.workspaceId, channel.workspaceId)))
-        .get();
+      const agent = await one(
+        tx
+          .select({ id: agents.id, archivedAt: agents.archivedAt })
+          .from(agents)
+          .where(and(eq(agents.id, input.memberId), eq(agents.workspaceId, channel.workspaceId))),
+      );
       if (!agent) throw apiError("NOT_FOUND", "agent not found");
       if (agent.archivedAt !== null)
         throw apiError("AGENT_ARCHIVED", "삭제된 에이전트입니다", { agentId: agent.id });
     }
-    const existing = await tx
-      .select({ id: channelMembers.id })
-      .from(channelMembers)
-      .where(
-        and(
-          eq(channelMembers.channelId, channelId),
-          eq(channelMembers.memberType, input.memberType),
-          eq(channelMembers.memberId, input.memberId),
+    const existing = await one(
+      tx
+        .select({ id: channelMembers.id })
+        .from(channelMembers)
+        .where(
+          and(
+            eq(channelMembers.channelId, channelId),
+            eq(channelMembers.memberType, input.memberType),
+            eq(channelMembers.memberId, input.memberId),
+          ),
         ),
-      )
-      .get();
+    );
     if (existing) throw apiError("CONFLICT", "이미 채널 멤버다");
-    const row = await tx
-      .insert(channelMembers)
-      .values({
-        id: uuidv7(),
-        channelId,
-        memberType: input.memberType,
-        memberId: input.memberId,
-        promptOverride: input.promptOverride ?? null,
-        autoRespond: input.autoRespond ?? false,
-        aliases: input.aliases ?? [],
-        role: input.memberType === "user" ? "member" : null,
-        joinedAt: new Date(),
-      })
-      .returning()
-      .get();
+    const row = await sole(
+      tx
+        .insert(channelMembers)
+        .values({
+          id: uuidv7(),
+          channelId,
+          memberType: input.memberType,
+          memberId: input.memberId,
+          promptOverride: input.promptOverride ?? null,
+          autoRespond: input.autoRespond ?? false,
+          aliases: input.aliases ?? [],
+          role: input.memberType === "user" ? "member" : null,
+          joinedAt: new Date(),
+        })
+        .returning(),
+    );
     return rowToMember(row);
   });
   if (member.autoRespond) await warnIfManyAutoRespond(db, channelId, logger);
@@ -440,9 +443,9 @@ export async function updateAgentMember(
       eq(channelMembers.memberType, "agent"),
       eq(channelMembers.memberId, memberId),
     );
-    const current = await tx.select().from(channelMembers).where(where).get();
+    const current = await one(tx.select().from(channelMembers).where(where));
     if (!current) throw apiError("NOT_FOUND", "agent member not found");
-    const set: SQLiteUpdateSetSource<typeof channelMembers> = {};
+    const set: PgUpdateSetSource<typeof channelMembers> = {};
     let promptChanged = false;
     if (patch.promptOverride !== undefined) {
       set.promptOverride = patch.promptOverride;
@@ -454,11 +457,10 @@ export async function updateAgentMember(
       await tx
         .update(channels)
         .set({ promptRevision: sql`${channels.promptRevision} + 1` })
-        .where(eq(channels.id, channelId))
-        .run();
+        .where(eq(channels.id, channelId));
     }
     if (Object.keys(set).length === 0) return { member: rowToMember(current), promptChanged };
-    const row = await tx.update(channelMembers).set(set).where(where).returning().get();
+    const row = await one(tx.update(channelMembers).set(set).where(where).returning());
     if (!row) throw apiError("NOT_FOUND", "agent member not found");
     return { member: rowToMember(row), promptChanged };
   });
@@ -471,8 +473,7 @@ export async function removeMember(db: DbOrTx, channelId: string, memberId: stri
   const removed = await db
     .delete(channelMembers)
     .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, memberId)))
-    .returning({ id: channelMembers.id })
-    .all();
+    .returning({ id: channelMembers.id });
   if (removed.length === 0) throw apiError("NOT_FOUND", "member not found");
 }
 
@@ -487,10 +488,14 @@ export async function joinChannelIfAbsent(
     .insert(channelMembers)
     .values({ id: uuidv7(), channelId, memberType: "user", memberId: userId, role: "member", joinedAt: now })
     .onConflictDoNothing({
-      target: [channelMembers.channelId, channelMembers.memberType, channelMembers.memberId],
+      target: [
+        channelMembers.workspaceId,
+        channelMembers.channelId,
+        channelMembers.memberType,
+        channelMembers.memberId,
+      ],
     })
-    .returning({ id: channelMembers.id })
-    .all();
+    .returning({ id: channelMembers.id });
   return inserted.length > 0;
 }
 
@@ -499,18 +504,19 @@ export async function joinChannelIfAbsent(
  * (roleOf)이 먼저 막는다
  */
 export async function isSessionManager(db: DbOrTx, channelId: string, userId: string): Promise<boolean> {
-  return !!(await db
-    .select({ id: channelMembers.id })
-    .from(channelMembers)
-    .where(
-      and(
-        eq(channelMembers.channelId, channelId),
-        eq(channelMembers.memberType, "user"),
-        eq(channelMembers.memberId, userId),
-        eq(channelMembers.role, "manager"),
+  return !!(await one(
+    db
+      .select({ id: channelMembers.id })
+      .from(channelMembers)
+      .where(
+        and(
+          eq(channelMembers.channelId, channelId),
+          eq(channelMembers.memberType, "user"),
+          eq(channelMembers.memberId, userId),
+          eq(channelMembers.role, "manager"),
+        ),
       ),
-    )
-    .get());
+  ));
 }
 
 /**
@@ -525,32 +531,32 @@ export async function setSessionManager(
   on: boolean,
 ): Promise<ChannelMember> {
   return db.tx(async (tx) => {
-    const channel = await tx
-      .select({ workspaceId: channels.workspaceId })
-      .from(channels)
-      .where(eq(channels.id, channelId))
-      .get();
+    const channel = await one(
+      tx.select({ workspaceId: channels.workspaceId }).from(channels).where(eq(channels.id, channelId)),
+    );
     if (!channel) throw apiError("NOT_FOUND", "channel not found");
-    const user = await tx
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.id, userId), eq(users.workspaceId, channel.workspaceId)))
-      .get();
+    const user = await one(
+      tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.id, userId), eq(users.workspaceId, channel.workspaceId))),
+    );
     if (!user || !(await roleOf(tx, channel.workspaceId, userId)))
       throw apiError("NOT_FOUND", "user not found");
     if (on) await joinChannelIfAbsent(tx, channelId, userId, new Date());
-    const row = await tx
-      .update(channelMembers)
-      .set({ role: on ? "manager" : "member" })
-      .where(
-        and(
-          eq(channelMembers.channelId, channelId),
-          eq(channelMembers.memberType, "user"),
-          eq(channelMembers.memberId, userId),
-        ),
-      )
-      .returning()
-      .get();
+    const row = await one(
+      tx
+        .update(channelMembers)
+        .set({ role: on ? "manager" : "member" })
+        .where(
+          and(
+            eq(channelMembers.channelId, channelId),
+            eq(channelMembers.memberType, "user"),
+            eq(channelMembers.memberId, userId),
+          ),
+        )
+        .returning(),
+    );
     if (!row) throw apiError("NOT_FOUND", "member not found");
     return rowToMember(row);
   });
@@ -581,7 +587,6 @@ export async function listMembers(db: DbOrTx, channelId: string): Promise<Channe
         ),
       )
       .orderBy(asc(channelMembers.joinedAt), asc(channelMembers.id))
-      .all()
   ).map(({ member }) => rowToMember(member));
 }
 
@@ -598,16 +603,14 @@ export async function channelGatewayIds(db: DbOrTx, channelId: string): Promise<
     .from(channelMembers)
     .innerJoin(agents, eq(agents.id, channelMembers.memberId))
     .innerJoin(gateways, eq(gateways.id, agents.gatewayId))
-    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "agent"), live))
-    .all();
+    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "agent"), live));
   const viaInvites = await db
     .selectDistinct({ gatewayId: agents.gatewayId })
     .from(conversationAgents)
     .innerJoin(conversations, eq(conversations.id, conversationAgents.conversationId))
     .innerJoin(agents, eq(agents.id, conversationAgents.agentId))
     .innerJoin(gateways, eq(gateways.id, agents.gatewayId))
-    .where(and(eq(conversations.channelId, channelId), live))
-    .all();
+    .where(and(eq(conversations.channelId, channelId), live));
   const ids = [...viaMembers, ...viaInvites].flatMap((row) =>
     row.gatewayId === null ? [] : [row.gatewayId],
   );
@@ -624,15 +627,13 @@ export async function channelsOnGateway(db: DbOrTx, gatewayId: string): Promise<
     .selectDistinct({ channelId: channelMembers.channelId })
     .from(channelMembers)
     .innerJoin(agents, eq(agents.id, channelMembers.memberId))
-    .where(and(eq(channelMembers.memberType, "agent"), onGateway))
-    .all();
+    .where(and(eq(channelMembers.memberType, "agent"), onGateway));
   const viaInvites = await db
     .selectDistinct({ channelId: conversations.channelId })
     .from(conversationAgents)
     .innerJoin(conversations, eq(conversations.id, conversationAgents.conversationId))
     .innerJoin(agents, eq(agents.id, conversationAgents.agentId))
-    .where(onGateway)
-    .all();
+    .where(onGateway);
   return [...new Set([...viaMembers, ...viaInvites].map((row) => row.channelId))];
 }
 
@@ -647,14 +648,12 @@ export async function agentChannelGateways(
   const viaMembers = await db
     .select({ channelId: channelMembers.channelId })
     .from(channelMembers)
-    .where(and(eq(channelMembers.memberType, "agent"), eq(channelMembers.memberId, agentId)))
-    .all();
+    .where(and(eq(channelMembers.memberType, "agent"), eq(channelMembers.memberId, agentId)));
   const viaInvites = await db
     .selectDistinct({ channelId: conversations.channelId })
     .from(conversationAgents)
     .innerJoin(conversations, eq(conversations.id, conversationAgents.conversationId))
-    .where(eq(conversationAgents.agentId, agentId))
-    .all();
+    .where(eq(conversationAgents.agentId, agentId));
   return mapAsync(
     [...new Set([...viaMembers, ...viaInvites].map((row) => row.channelId))],
     async (channelId) => ({
@@ -690,8 +689,7 @@ export async function channelParticipants(
         opts.includeInactive ? undefined : memberNotDeactivated,
       ),
     )
-    .orderBy(asc(channelMembers.joinedAt), asc(channelMembers.id))
-    .all();
+    .orderBy(asc(channelMembers.joinedAt), asc(channelMembers.id));
   const bots = await db
     .select({
       id: agents.id,
@@ -708,8 +706,7 @@ export async function channelParticipants(
         opts.includeInactive ? undefined : agentNotArchived,
       ),
     )
-    .orderBy(asc(channelMembers.joinedAt), asc(channelMembers.id))
-    .all();
+    .orderBy(asc(channelMembers.joinedAt), asc(channelMembers.id));
   return [
     ...people.map((p): Participant => ({ type: "user", ...p })),
     ...bots.map((b): Participant => ({ type: "agent", ...b })),
@@ -722,11 +719,9 @@ export async function channelParticipants(
  */
 export async function userMessageParticipants(db: DbOrTx, channelId: string): Promise<Participant[]> {
   const inChannel = await channelParticipants(db, channelId);
-  const channel = await db
-    .select({ workspaceId: channels.workspaceId })
-    .from(channels)
-    .where(eq(channels.id, channelId))
-    .get();
+  const channel = await one(
+    db.select({ workspaceId: channels.workspaceId }).from(channels).where(eq(channels.id, channelId)),
+  );
   if (!channel) return inChannel;
   const joined = new Set(inChannel.filter((p) => p.type === "user").map((p) => p.id));
   const others = (
@@ -745,7 +740,6 @@ export async function userMessageParticipants(db: DbOrTx, channelId: string): Pr
       )
       .where(eq(users.workspaceId, channel.workspaceId))
       .orderBy(asc(users.createdAt), asc(users.id))
-      .all()
   )
     .filter((p) => !joined.has(p.id))
     .map((p): Participant => ({ type: "user", ...p }));
@@ -768,11 +762,12 @@ export async function workspaceHandles(
       "workspaceId" in scope
         ? scope.workspaceId
         : (
-            await db
-              .select({ workspaceId: channels.workspaceId })
-              .from(channels)
-              .where(eq(channels.id, scope.channelId))
-              .get()
+            await one(
+              db
+                .select({ workspaceId: channels.workspaceId })
+                .from(channels)
+                .where(eq(channels.id, scope.channelId)),
+            )
           )?.workspaceId;
     const out = new Set<string>();
     if (workspaceId === undefined) return out;
@@ -780,21 +775,18 @@ export async function workspaceHandles(
     for (const u of await db
       .select({ handle: users.handle })
       .from(users)
-      .where(eq(users.workspaceId, workspaceId))
-      .all())
+      .where(eq(users.workspaceId, workspaceId)))
       add(u.handle);
     for (const a of await db
       .select({ handle: agents.handle })
       .from(agents)
-      .where(eq(agents.workspaceId, workspaceId))
-      .all())
+      .where(eq(agents.workspaceId, workspaceId)))
       add(a.handle);
     for (const m of await db
       .select({ aliases: channelMembers.aliases })
       .from(channelMembers)
       .innerJoin(channels, eq(channels.id, channelMembers.channelId))
-      .where(and(eq(channels.workspaceId, workspaceId), eq(channelMembers.memberType, "agent")))
-      .all())
+      .where(and(eq(channels.workspaceId, workspaceId), eq(channelMembers.memberType, "agent"))))
       for (const alias of m.aliases) add(alias);
     return out;
   };
@@ -814,7 +806,6 @@ async function warnIfManyAutoRespond(db: DbOrTx, channelId: string, logger: Warn
           eq(channelMembers.autoRespond, true),
         ),
       )
-      .all()
   ).map((r) => r.id);
   if (agentIds.length > 1) {
     logger.warn(

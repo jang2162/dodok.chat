@@ -1,3 +1,4 @@
+import { isClosed, inOrg } from "./helpers/db";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   type Agent,
@@ -13,7 +14,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { messages as messagesTable } from "../src/db/schema.sqlite";
+import { messages as messagesTable } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, type ChannelRecord, createChannel } from "../src/modules/channels/service";
 import { createAgentMessage } from "../src/modules/messages/service";
@@ -483,7 +484,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       );
     };
     expect(await messages()).toEqual([[["비밀", "failed"]], [["비밀", "failed"]]]);
-    app.db.update(messagesTable).set({ deletedAt: now }).where(eq(messagesTable.id, reply.id)).run();
+    await app.db.update(messagesTable).set({ deletedAt: now }).where(eq(messagesTable.id, reply.id));
     expect(await messages()).toEqual([[["", "failed"]], [["", "failed"]]]);
   });
 
@@ -525,21 +526,21 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     expect((await api(`/runs/not-a-uuid`)).statusCode).toBe(400);
     expect((await api(`/runs/${target.id}`, false)).statusCode).toBe(401);
 
-    const other = seedWorkspace(app.db, { userHandle: "stranger" });
-    const otherChannel = await createChannel(app.db, {
+    const other = await seedWorkspace(app.db, { userHandle: "stranger" });
+    const otherChannel = await createChannel(inOrg(app.db, other.workspaceId), {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "x",
     });
-    const otherAgent = await createAgent(app.db, {
+    const otherAgent = await createAgent(inOrg(app.db, other.workspaceId), {
       workspaceId: other.workspaceId,
       providerAgentId: "ext",
       handle: "ext",
       name: "ext",
     });
-    const otherRun = await insertRun(app.db, {
+    const otherRun = await insertRun(inOrg(app.db, other.workspaceId), {
       channelId: otherChannel.id,
-      conversationId: await channelConversation(app.db, otherChannel.id),
+      conversationId: await channelConversation(inOrg(app.db, other.workspaceId), otherChannel.id),
       agentId: otherAgent.id,
       triggerKind: "mention",
       rootMessageId: uuid(),
@@ -599,6 +600,6 @@ describe("app.close — 배선된 오케스트레이터", () => {
     adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "abort_requested" } });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(signal).not.toHaveBeenCalled();
-    expect(app.db.$client.open).toBe(false);
+    expect(isClosed(app.db)).toBe(true);
   });
 });

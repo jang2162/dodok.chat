@@ -18,7 +18,7 @@ import {
 import { and, desc, eq, inArray, isNull, lt, lte } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import { linkedConversationIds, readableConversationSqlFor } from "../../auth/channel-access";
-import type { DbOrTx } from "../../db/client";
+import { type DbOrTx, one } from "../../db/client";
 import {
   agents,
   automations,
@@ -27,7 +27,7 @@ import {
   gateways,
   messages,
   users,
-} from "../../db/schema.sqlite";
+} from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { getAgent } from "../agents/service";
 import { getChannel } from "../channels/service";
@@ -85,11 +85,12 @@ export async function requesterOf(db: DbOrTx, trigger: RequesterTrigger): Promis
   if (trigger.interactionId !== undefined) {
     return (
       (
-        await db
-          .select({ userId: componentInteractions.userId })
-          .from(componentInteractions)
-          .where(eq(componentInteractions.id, trigger.interactionId))
-          .get()
+        await one(
+          db
+            .select({ userId: componentInteractions.userId })
+            .from(componentInteractions)
+            .where(eq(componentInteractions.id, trigger.interactionId)),
+        )
       )?.userId ?? null
     );
   }
@@ -129,12 +130,13 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
   if (!channel) throw apiError("NOT_FOUND", "channel not found");
   const conversation = await getConversation(db, run.conversationId);
   if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-  const agent = await db
-    .select({ providerAgentId: agents.providerAgentId, gatewayOwnerId: gateways.ownerUserId })
-    .from(agents)
-    .leftJoin(gateways, eq(gateways.id, agents.gatewayId))
-    .where(eq(agents.id, run.agentId))
-    .get();
+  const agent = await one(
+    db
+      .select({ providerAgentId: agents.providerAgentId, gatewayOwnerId: gateways.ownerUserId })
+      .from(agents)
+      .leftJoin(gateways, eq(gateways.id, agents.gatewayId))
+      .where(eq(agents.id, run.agentId)),
+  );
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
   const dmOwner = channel.kind === "dm" ? await dmOwnerOf(db, channel.dmOwnerId) : undefined;
   // 그 세션(대화)에 초대한 에이전트 — 일반 채널·DM·그룹 DM 모두(세션 에이전트 초대 스펙 5.2·I14). 다른 세션의 초대는 실리지 않는다
@@ -169,13 +171,14 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
     };
     recentUpTo = { seq: m.seq, inclusive: false };
   } else if (trigger.interactionText !== undefined && trigger.interactionMessageId !== undefined) {
-    const target = await db
-      .select({ seq: messages.seq })
-      .from(messages)
-      .where(
-        and(eq(messages.id, trigger.interactionMessageId), eq(messages.conversationId, run.conversationId)),
-      )
-      .get();
+    const target = await one(
+      db
+        .select({ seq: messages.seq })
+        .from(messages)
+        .where(
+          and(eq(messages.id, trigger.interactionMessageId), eq(messages.conversationId, run.conversationId)),
+        ),
+    );
     if (!target) throw apiError("NOT_FOUND", "interaction message not found");
     message = {
       id: trigger.interactionMessageId,
@@ -223,7 +226,6 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
       )
       .orderBy(desc(messages.seq))
       .limit(RECENT_MESSAGES_MAX)
-      .all()
   ).reverse();
   const root = run.threadRootId === undefined ? undefined : await threadRootRow(db, run);
   const authorOf = await resolveAuthors(db, root ? [...rows, root] : rows);
@@ -235,17 +237,18 @@ export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput):
   const rootLine = root ? toContext(root) : undefined;
 
   const override = (
-    await db
-      .select({ promptOverride: channelMembers.promptOverride })
-      .from(channelMembers)
-      .where(
-        and(
-          eq(channelMembers.channelId, run.channelId),
-          eq(channelMembers.memberType, "agent"),
-          eq(channelMembers.memberId, run.agentId),
+    await one(
+      db
+        .select({ promptOverride: channelMembers.promptOverride })
+        .from(channelMembers)
+        .where(
+          and(
+            eq(channelMembers.channelId, run.channelId),
+            eq(channelMembers.memberType, "agent"),
+            eq(channelMembers.memberId, run.agentId),
+          ),
         ),
-      )
-      .get()
+    )
   )?.promptOverride;
 
   return InboundDeliver.parse({
@@ -419,34 +422,31 @@ async function dmOwnerOf(db: DbOrTx, ownerId: string | null): Promise<{ id: stri
   const owner =
     ownerId === null
       ? undefined
-      : await db
-          .select({ id: users.id, handle: users.handle })
-          .from(users)
-          .where(eq(users.id, ownerId))
-          .get();
+      : await one(db.select({ id: users.id, handle: users.handle }).from(users).where(eq(users.id, ownerId)));
   if (!owner) throw apiError("INTERNAL", "dm channel without an owner");
   return owner;
 }
 
 async function threadRootRow(db: DbOrTx, run: Run) {
-  const root = await db
-    .select({
-      authorType: messages.authorType,
-      authorId: messages.authorId,
-      bodyMd: messages.bodyMd,
-      attachments: messages.attachments,
-      createdAt: messages.createdAt,
-      deletedAt: messages.deletedAt,
-    })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.id, run.threadRootId ?? ""),
-        eq(messages.channelId, run.channelId),
-        isNull(messages.threadRootId),
+  const root = await one(
+    db
+      .select({
+        authorType: messages.authorType,
+        authorId: messages.authorId,
+        bodyMd: messages.bodyMd,
+        attachments: messages.attachments,
+        createdAt: messages.createdAt,
+        deletedAt: messages.deletedAt,
+      })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.id, run.threadRootId ?? ""),
+          eq(messages.channelId, run.channelId),
+          isNull(messages.threadRootId),
+        ),
       ),
-    )
-    .get();
+  );
   if (!root) throw apiError("NOT_FOUND", "thread root not found");
   return root;
 }
@@ -533,8 +533,7 @@ export async function resolveAuthors(
     for (const u of await db
       .select({ id: users.id, handle: users.handle, displayName: users.displayName })
       .from(users)
-      .where(inArray(users.id, userIds))
-      .all()) {
+      .where(inArray(users.id, userIds))) {
       byKey.set(`user:${u.id}`, { type: "user", handle: u.handle, displayName: u.displayName });
     }
   }
@@ -542,8 +541,7 @@ export async function resolveAuthors(
     for (const a of await db
       .select({ id: agents.id, handle: agents.handle, name: agents.name })
       .from(agents)
-      .where(inArray(agents.id, agentIds))
-      .all()) {
+      .where(inArray(agents.id, agentIds))) {
       byKey.set(`agent:${a.id}`, { type: "agent", handle: a.handle, displayName: a.name });
     }
   }
@@ -551,8 +549,7 @@ export async function resolveAuthors(
     for (const a of await db
       .select({ id: automations.id, name: automations.name })
       .from(automations)
-      .where(inArray(automations.id, automationIds))
-      .all()) {
+      .where(inArray(automations.id, automationIds))) {
       byKey.set(`automation:${a.id}`, {
         type: "system",
         handle: "automation",
@@ -588,12 +585,13 @@ async function interactionAuthor(db: DbOrTx, run: Run): Promise<InboundAuthor> {
   if (run.triggerInteractionId === undefined) {
     throw apiError("INTERNAL", "interaction run has no triggerInteractionId");
   }
-  const user = await db
-    .select({ handle: users.handle, displayName: users.displayName })
-    .from(componentInteractions)
-    .innerJoin(users, eq(users.id, componentInteractions.userId))
-    .where(eq(componentInteractions.id, run.triggerInteractionId))
-    .get();
+  const user = await one(
+    db
+      .select({ handle: users.handle, displayName: users.displayName })
+      .from(componentInteractions)
+      .innerJoin(users, eq(users.id, componentInteractions.userId))
+      .where(eq(componentInteractions.id, run.triggerInteractionId)),
+  );
   if (!user) throw apiError("NOT_FOUND", "interaction not found");
   return { type: "user", ...user };
 }

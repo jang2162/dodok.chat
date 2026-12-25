@@ -7,8 +7,8 @@ export const PROCESS_EXIT_TIMEOUT_MS = 10_000;
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
 
 /**
- * 운영 보강 스펙 5.1 — 처리 안 된 예외·신호. unhandledRejection 은 기록하고 계속 돈다. uncaughtException 은 기록(동기 —
- * better-sqlite3 라 record 가 끝나면 DB 에 있다)한 뒤 닫고 exit(1). SIGINT·SIGTERM 은 닫은 뒤 깨끗한 표지를 쓰고 exit(0).
+ * 운영 보강 스펙 5.1 — 처리 안 된 예외·신호. unhandledRejection 은 기록하고 계속 돈다. uncaughtException 은 기록을 줄에
+ * 세우고(close 가 줄이 빌 때까지 기다려 저장된다) 닫은 뒤 exit(1). SIGINT·SIGTERM 은 닫은 뒤 깨끗한 표지를 쓰고 exit(0).
  * 종료는 한 번만 시작한다 — 도중의 신호는 무시하고, 도중의 예외는 기록만 하고 종료 코드를 1 로 바꾼다
  */
 export function installProcessHandlers(deps: {

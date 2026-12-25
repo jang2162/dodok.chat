@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { agents, conversationAgents, conversations } from "../src/db/schema.sqlite";
+import { agents, conversationAgents, conversations } from "../src/db/schema";
 import { archiveAgent, createAgent } from "../src/modules/agents/service";
 import { createChannel } from "../src/modules/channels/service";
 import {
@@ -17,9 +17,9 @@ import { createRunnerAgentForTest, seedChannelWithAgent, seedConversation } from
 import { newTestDb } from "./helpers/db";
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const base = await seedChannelWithAgent(db, { agentHandle: "dev" });
-  const gatewayId = insertGateway(db, base.workspaceId, { id: uuid(), name: "home" }).id;
+  const gatewayId = (await insertGateway(db, base.workspaceId, { id: uuid(), name: "home" })).id;
   const guest = await createAgent(db, {
     workspaceId: base.workspaceId,
     provider: "openclaw",
@@ -62,15 +62,15 @@ describe("세션 초대 저장소 [세션 에이전트 초대 스펙 5.1·5.2]",
     const { db, conversationId, other, guestId, userId } = await setup();
     await insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
     await insertInvite(db, { conversationId: other, agentId: guestId, invitedBy: userId });
-    await db.delete(conversations).where(eq(conversations.id, conversationId)).run();
-    expect((await db.select().from(conversationAgents).all()).map((r) => r.conversationId)).toEqual([other]);
+    await db.delete(conversations).where(eq(conversations.id, conversationId));
+    expect((await db.select().from(conversationAgents)).map((r) => r.conversationId)).toEqual([other]);
   });
 
   it("에이전트 행을 지우면 초대 행도 지워진다 [Review Focus 3]", async () => {
     const { db, conversationId, guestId, userId } = await setup();
     await insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
-    await db.delete(agents).where(eq(agents.id, guestId)).run();
-    expect(await db.select().from(conversationAgents).all()).toEqual([]);
+    await db.delete(agents).where(eq(agents.id, guestId));
+    expect(await db.select().from(conversationAgents)).toEqual([]);
   });
 
   it("보관한 에이전트는 invitedAgentIds·sessionAgentIds 에서 빠지고 listInvited 에는 남는다 — 되살리면 돌아온다 [Review Focus 3]", async () => {
@@ -80,7 +80,7 @@ describe("세션 초대 저장소 [세션 에이전트 초대 스펙 5.1·5.2]",
     expect(await invitedAgentIds(db, conversationId)).toEqual([]);
     expect(await sessionAgentIds(db, { channelId, conversationId })).toEqual([agentId]);
     expect((await listInvited(db, conversationId)).map((r) => r.agentId)).toEqual([guestId]);
-    db.update(agents).set({ archivedAt: null }).where(eq(agents.id, guestId)).run();
+    await db.update(agents).set({ archivedAt: null }).where(eq(agents.id, guestId));
     expect(await invitedAgentIds(db, conversationId)).toEqual([guestId]);
   });
 

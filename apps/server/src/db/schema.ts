@@ -33,14 +33,13 @@ import {
   foreignKey,
   index,
   integer,
-  jsonb,
   pgTable,
   primaryKey,
   timestamp,
   unique,
   uniqueIndex,
-  uuid,
 } from "drizzle-orm/pg-core";
+import { jsonText, storable } from "./storable";
 
 /**
  * PostgreSQL 의 스키마(0.3.0). 규칙은 계획서(docs/superpowers/specs/2026-12-25-saas-readiness-design.md) 「PostgreSQL 스키마」 절이다.
@@ -49,11 +48,38 @@ import {
  * - `ON DELETE SET NULL` 은 drizzle-kit 이 만든 SQL 을 `SET NULL (부모 열)` 로 고친다 — 그대로 두면 `org_id` 까지 비우려다 실패한다
  */
 
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** 주소나 본문으로 온 ID 를 `uuid` 열과 견줄 때 — 모양이 틀리면 NULL 이라 어느 줄과도 같지 않다(없는 것으로 답한다) */
+export const asUuid = (value: string): string | null => (UUID_RE.test(value) ? value : null);
+/**
+ * drizzle 의 `uuid` 는 모양이 틀린 값에 DB 오류(500)를 낸다. 견주는 값은 `asUuid` 처럼 「없음」이 된다. 넣을 때도 NULL 이 되므로, 꼭 있어야 하는
+ * 열은 DB 가 막는다
+ */
+const uuid = customType<{ data: string; driverData: string | null }>({
+  dataType: () => "uuid",
+  toDriver: asUuid,
+});
+
 /** 글자는 바이트 순으로 줄 세운다 — SQLite 와 같고, DB 의 로캘에 따라 달라지지 않는다 */
-const str = customType<{ data: string }>({ dataType: () => 'text COLLATE "C"' });
+const str = customType<{ data: string }>({ dataType: () => 'text COLLATE "C"', toDriver: storable });
+const INT_MAX = 2 ** 31 - 1;
+/** 순번 — 클라이언트가 준 커서와 견준다. `integer` 를 넘는 수를 그대로 보내면 DB 오류(500)라 끝값으로 줄인다. 견주는 결과는 같다 */
+const seqNumber = customType<{ data: number }>({
+  dataType: () => "integer",
+  toDriver: (n) => Math.min(Math.max(Math.trunc(n), -INT_MAX), INT_MAX),
+});
 /** 밀리초까지만 — JS Date 와 정확히 오간다 */
 const ts = (name: string) => timestamp(name, { withTimezone: true, precision: 3, mode: "date" });
+const jsonb = customType<{ data: unknown }>({ dataType: () => "jsonb", toDriver: jsonText });
 const json = <T>(name: string) => jsonb(name).$type<T>();
+/**
+ * 조직 — 코드에서는 지금까지처럼 `workspaceId` 라고 부른다(API 계약의 이름이다). 적지 않고 넣으면 지금 트랜잭션의 조직이다. DB 의 기본값이
+ * 아니라 문장에 들어가는 식이라, 조직 없이 넣으면 NOT NULL 과 정책이 막는다
+ */
+const orgId = () =>
+  uuid("org_id")
+    .notNull()
+    .$default(() => sql`nullif(current_setting('app.org_id', true), '')::uuid`);
 
 // 로그인(Better Auth)의 넷은 사람의 것이라 org_id 가 없다. id 는 user 만 우리가 정한 UUID 다 — users.id 와 같다
 export const user = pgTable("user", {
@@ -141,7 +167,7 @@ export const users = pgTable(
   "users",
   {
     id: uuid("id").notNull(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     handle: str("handle").notNull(),
     displayName: str("display_name").notNull(),
     email: str("email"),
@@ -158,11 +184,11 @@ export const users = pgTable(
     dndAllowApprovals: boolean("dnd_allow_approvals").notNull().default(true),
   },
   (t) => [
-    uniqueIndex("users_ws_handle").on(t.orgId, t.handle),
-    // email 이 NULL 인 행은 여럿이어도 된다 — SQLite 는 유일 인덱스에서 NULL 을 서로 다르게 본다
-    uniqueIndex("users_ws_email").on(t.orgId, t.email),
-    primaryKey({ columns: [t.orgId, t.id] }),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    uniqueIndex("users_ws_handle").on(t.workspaceId, t.handle),
+    // email 이 NULL 인 행은 여럿이어도 된다 — 유일 인덱스는 NULL 을 서로 다르게 본다
+    uniqueIndex("users_ws_email").on(t.workspaceId, t.email),
+    primaryKey({ columns: [t.workspaceId, t.id] }),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
   ],
 );
 
@@ -170,7 +196,7 @@ export const memberships = pgTable(
   "memberships",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     userId: uuid("user_id").notNull(),
     role: str("role").notNull(),
     /**
@@ -182,9 +208,9 @@ export const memberships = pgTable(
     hiddenAt: ts("hidden_at"),
   },
   (t) => [
-    uniqueIndex("memberships_ws_user").on(t.orgId, t.userId),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
-    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+    uniqueIndex("memberships_ws_user").on(t.workspaceId, t.userId),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.workspaceId, t.userId], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -197,7 +223,7 @@ export const gateways = pgTable(
   "gateways",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     name: str("name").notNull(),
     url: str("url").notNull(),
     token: str("token").notNull(),
@@ -210,11 +236,11 @@ export const gateways = pgTable(
     updatedAt: ts("updated_at").notNull(),
   },
   (t) => [
-    uniqueIndex("gateways_ws_name").on(t.orgId, t.name),
-    unique("gateways_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
-    foreignKey({ columns: [t.orgId, t.ownerUserId], foreignColumns: [users.orgId, users.id] }),
-    foreignKey({ columns: [t.orgId, t.approvedBy], foreignColumns: [users.orgId, users.id] }),
+    uniqueIndex("gateways_ws_name").on(t.workspaceId, t.name),
+    unique("gateways_org_id_id").on(t.workspaceId, t.id),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.workspaceId, t.ownerUserId], foreignColumns: [users.workspaceId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.approvedBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -222,7 +248,7 @@ export const agents = pgTable(
   "agents",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     provider: str("provider").notNull(),
     providerAgentId: str("provider_agent_id").notNull(),
     handle: str("handle").notNull(),
@@ -265,29 +291,30 @@ export const agents = pgTable(
     hiddenAt: ts("hidden_at"),
   },
   (t) => [
-    uniqueIndex("agents_ws_handle").on(t.orgId, t.handle),
+    uniqueIndex("agents_ws_handle").on(t.workspaceId, t.handle),
     // 에이전트의 정체는 「연결 + 제공자 쪽 id」다 — 두 Gateway 의 main 은 둘 다 등록된다. 러너는 id 로 에이전트를 가져가므로 워크스페이스에 하나.
     // 대소문자 무시는 등록(createAgent)이 본다
     uniqueIndex("agents_openclaw_gateway_agent")
-      .on(t.orgId, t.gatewayId, t.providerAgentId)
+      .on(t.workspaceId, t.gatewayId, t.providerAgentId)
       .where(sql`provider = 'openclaw'`),
     uniqueIndex("agents_runner_ws_agent")
-      .on(t.orgId, t.provider, t.providerAgentId)
+      .on(t.workspaceId, t.provider, t.providerAgentId)
       .where(sql`provider = 'runner'`),
-    unique("agents_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    unique("agents_org_id_id").on(t.workspaceId, t.id),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
     foreignKey({
-      columns: [t.orgId, t.runnerTokenId],
-      foreignColumns: [runnerTokens.orgId, runnerTokens.id],
+      columns: [t.workspaceId, t.runnerTokenId],
+      foreignColumns: [runnerTokens.workspaceId, runnerTokens.id],
     }),
-    foreignKey({ columns: [t.orgId, t.gatewayId], foreignColumns: [gateways.orgId, gateways.id] }).onDelete(
-      "set null",
-    ),
     foreignKey({
-      columns: [t.orgId, t.runnerProjectId],
-      foreignColumns: [runnerProjects.orgId, runnerProjects.id],
+      columns: [t.workspaceId, t.gatewayId],
+      foreignColumns: [gateways.workspaceId, gateways.id],
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [t.workspaceId, t.runnerProjectId],
+      foreignColumns: [runnerProjects.workspaceId, runnerProjects.id],
     }),
-    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.createdBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -295,14 +322,14 @@ export const channels = pgTable(
   "channels",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     name: str("name").notNull(),
     topic: str("topic"),
     prompt: str("prompt"),
     relayPolicy: json<RelayPolicy>("relay_policy_json").notNull(),
     visibility: str("visibility").notNull(),
     createdBy: uuid("created_by").notNull(),
-    lastSeq: integer("last_seq").notNull().default(0), // 메시지 seq 카운터
+    lastSeq: seqNumber("last_seq").notNull().default(0), // 메시지 seq 카운터
     promptRevision: integer("prompt_revision").notNull().default(1), // prompt·promptOverride·relayPolicy 가 바뀔 때마다 +1
     createdAt: ts("created_at").notNull(),
     // 보관한 시각 — null 이면 살아 있다. 보관해도 메시지·스레드·런·멤버·세션·첨부는 남아 보관 해제하면 그대로 돌아온다
@@ -321,16 +348,16 @@ export const channels = pgTable(
   // (주인, 에이전트)마다 DM 하나, 참여자 묶음마다 direct 하나 — 동시에 두 번 열어도 행은 하나다
   (t) => [
     uniqueIndex("channels_dm_pair")
-      .on(t.orgId, t.dmOwnerId, t.dmAgentId)
+      .on(t.workspaceId, t.dmOwnerId, t.dmAgentId)
       .where(sql`kind = 'dm'`),
     uniqueIndex("channels_direct_key")
-      .on(t.orgId, t.directKey)
+      .on(t.workspaceId, t.directKey)
       .where(sql`kind = 'direct'`),
-    unique("channels_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
-    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
-    foreignKey({ columns: [t.orgId, t.dmOwnerId], foreignColumns: [users.orgId, users.id] }),
-    foreignKey({ columns: [t.orgId, t.dmAgentId], foreignColumns: [agents.orgId, agents.id] }),
+    unique("channels_org_id_id").on(t.workspaceId, t.id),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.workspaceId, t.createdBy], foreignColumns: [users.workspaceId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.dmOwnerId], foreignColumns: [users.workspaceId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.dmAgentId], foreignColumns: [agents.workspaceId, agents.id] }),
   ],
 );
 
@@ -341,7 +368,7 @@ export const channels = pgTable(
 export const conversations = pgTable(
   "conversations",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     channelId: uuid("channel_id").notNull(),
     title: str("title").notNull(),
@@ -350,7 +377,7 @@ export const conversations = pgTable(
     createdById: uuid("created_by_id").notNull(), // 사용자 id 또는 자동화 id — FK 가 아니다(자동화를 지워도 대화는 남는다)
     createdAt: ts("created_at").notNull(),
     lastMessageAt: ts("last_message_at"), // 목록 정렬(최근 활동순). 메시지가 없으면 null
-    lastSeq: integer("last_seq").notNull().default(0), // 이 대화에 마지막으로 저장된 메시지의 seq(채널 seq 를 같이 쓴다)
+    lastSeq: seqNumber("last_seq").notNull().default(0), // 이 대화에 마지막으로 저장된 메시지의 seq(채널 seq 를 같이 쓴다)
     closedAt: ts("closed_at"), // null 이면 열림
     closedBy: uuid("closed_by"),
     // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
@@ -365,13 +392,16 @@ export const conversations = pgTable(
     attentionNotifiedAt: ts("attention_notified_at"), // 「확인 필요」 알림을 보낸 시각 — 새 런이 서면 비운다(알림 중복 방지)
   },
   (t) => [
-    index("conversations_channel_open_recent").on(t.orgId, t.channelId, t.closedAt, t.lastMessageAt),
-    index("conversations_parent").on(t.orgId, t.parentConversationId),
-    unique("conversations_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    index("conversations_channel_open_recent").on(t.workspaceId, t.channelId, t.closedAt, t.lastMessageAt),
+    index("conversations_parent").on(t.workspaceId, t.parentConversationId),
+    unique("conversations_org_id_id").on(t.workspaceId, t.id),
     foreignKey({
-      columns: [t.orgId, t.parentConversationId],
-      foreignColumns: [t.orgId, t.id],
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }),
+    foreignKey({
+      columns: [t.workspaceId, t.parentConversationId],
+      foreignColumns: [t.workspaceId, t.id],
     }),
   ],
 );
@@ -383,27 +413,28 @@ export const conversations = pgTable(
 export const subsessionAgents = pgTable(
   "subsession_agents",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     conversationId: uuid("conversation_id").notNull(),
     agentId: uuid("agent_id").notNull(),
     role: str("role").notNull().$type<"delegatee" | "delegator">(),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.conversationId, t.agentId] }),
+    primaryKey({ columns: [t.workspaceId, t.conversationId, t.agentId] }),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
     }).onDelete("cascade"),
-    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete(
-      "cascade",
-    ),
+    foreignKey({
+      columns: [t.workspaceId, t.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
   ],
 );
 
 export const agentSessions = pgTable(
   "agent_sessions",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     channelId: uuid("channel_id").notNull(),
     conversationId: uuid("conversation_id").notNull(),
@@ -429,22 +460,25 @@ export const agentSessions = pgTable(
   },
   (t) => [
     uniqueIndex("agent_sessions_conversation_agent_thread").on(
-      t.orgId,
+      t.workspaceId,
       t.conversationId,
       t.agentId,
       t.threadRootId,
     ),
-    // SQLite 유일 인덱스는 NULL 끼리를 서로 다르다고 봐서 위 인덱스만으로는 대화 세션 행이 둘 생길 수 있다 — 대화 세션만 따로 막는다.
+    // 유일 인덱스는 NULL 끼리를 서로 다르다고 봐서 위 인덱스만으로는 대화 세션 행이 둘 생길 수 있다 — 대화 세션만 따로 막는다.
     // coalesce 표현식 인덱스는 drizzle-kit 이 쉼표에서 SQL 을 깨뜨린다. onConflict 는 targetWhere 로 이 인덱스를 고른다(sessions/service.ts)
     uniqueIndex("agent_sessions_conversation_session")
-      .on(t.orgId, t.conversationId, t.agentId)
+      .on(t.workspaceId, t.conversationId, t.agentId)
       .where(sql`thread_root_id IS NULL`),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
     }),
-    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.agentId], foreignColumns: [agents.workspaceId, agents.id] }),
   ],
 );
 
@@ -455,7 +489,7 @@ export const agentSessions = pgTable(
 export const conversationAgentSettings = pgTable(
   "conversation_agent_settings",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     conversationId: uuid("conversation_id").notNull(),
     agentId: uuid("agent_id").notNull(),
     model: str("model"),
@@ -465,17 +499,19 @@ export const conversationAgentSettings = pgTable(
     updatedAt: ts("updated_at").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.conversationId, t.agentId] }),
+    primaryKey({ columns: [t.workspaceId, t.conversationId, t.agentId] }),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
     }).onDelete("cascade"),
-    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete(
-      "cascade",
-    ),
-    foreignKey({ columns: [t.orgId, t.updatedBy], foreignColumns: [users.orgId, users.id] }).onDelete(
-      "set null",
-    ),
+    foreignKey({
+      columns: [t.workspaceId, t.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.updatedBy],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("set null"),
   ],
 );
 
@@ -487,31 +523,33 @@ export const conversationAgentSettings = pgTable(
 export const conversationAgents = pgTable(
   "conversation_agents",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     conversationId: uuid("conversation_id").notNull(),
     agentId: uuid("agent_id").notNull(),
     invitedBy: uuid("invited_by"),
     invitedAt: ts("invited_at").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.conversationId, t.agentId] }),
+    primaryKey({ columns: [t.workspaceId, t.conversationId, t.agentId] }),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
     }).onDelete("cascade"),
-    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete(
-      "cascade",
-    ),
-    foreignKey({ columns: [t.orgId, t.invitedBy], foreignColumns: [users.orgId, users.id] }).onDelete(
-      "set null",
-    ),
+    foreignKey({
+      columns: [t.workspaceId, t.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.invitedBy],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("set null"),
   ],
 );
 
 export const channelMembers = pgTable(
   "channel_members",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     channelId: uuid("channel_id").notNull(),
     memberType: str("member_type").notNull(),
@@ -524,8 +562,11 @@ export const channelMembers = pgTable(
     joinedAt: ts("joined_at").notNull(),
   },
   (t) => [
-    uniqueIndex("channel_members_unique").on(t.orgId, t.channelId, t.memberType, t.memberId),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    uniqueIndex("channel_members_unique").on(t.workspaceId, t.channelId, t.memberType, t.memberId),
+    foreignKey({
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }),
   ],
 );
 
@@ -537,18 +578,21 @@ export const channelMembers = pgTable(
 export const conversationReads = pgTable(
   "conversation_reads",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     userId: uuid("user_id").notNull(),
     conversationId: uuid("conversation_id").notNull(),
-    lastReadSeq: integer("last_read_seq").notNull(),
+    lastReadSeq: seqNumber("last_read_seq").notNull(),
     updatedAt: ts("updated_at").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.userId, t.conversationId] }),
-    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }).onDelete("cascade"),
+    primaryKey({ columns: [t.workspaceId, t.userId, t.conversationId] }),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
     }).onDelete("cascade"),
   ],
 );
@@ -556,11 +600,11 @@ export const conversationReads = pgTable(
 export const messages = pgTable(
   "messages",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     channelId: uuid("channel_id").notNull(),
     conversationId: uuid("conversation_id").notNull(),
-    seq: integer("seq").notNull(),
+    seq: seqNumber("seq").notNull(),
     kind: str("kind").notNull(),
     authorType: str("author_type").notNull(),
     authorId: uuid("author_id"),
@@ -585,21 +629,24 @@ export const messages = pgTable(
     deletedBy: uuid("deleted_by"),
   },
   (t) => [
-    uniqueIndex("messages_channel_seq").on(t.orgId, t.channelId, t.seq),
-    uniqueIndex("messages_author_client_msg").on(t.orgId, t.authorId, t.clientMsgId),
-    uniqueIndex("messages_external_id").on(t.orgId, t.externalId),
-    index("messages_run").on(t.orgId, t.runId),
-    index("messages_channel_thread_seq").on(t.orgId, t.channelId, t.threadRootId, t.seq),
-    index("messages_conversation_thread_seq").on(t.orgId, t.conversationId, t.threadRootId, t.seq),
-    // 세션 타임라인(listMessages channel 범위) — 루트 + 채널에도 보낸 답글을 대화 안 seq 순으로. 조건이 질의와 같아야 SQLite 가 탄다
+    uniqueIndex("messages_channel_seq").on(t.workspaceId, t.channelId, t.seq),
+    uniqueIndex("messages_author_client_msg").on(t.workspaceId, t.authorId, t.clientMsgId),
+    uniqueIndex("messages_external_id").on(t.workspaceId, t.externalId),
+    index("messages_run").on(t.workspaceId, t.runId),
+    index("messages_channel_thread_seq").on(t.workspaceId, t.channelId, t.threadRootId, t.seq),
+    index("messages_conversation_thread_seq").on(t.workspaceId, t.conversationId, t.threadRootId, t.seq),
+    // 세션 타임라인(listMessages channel 범위) — 루트 + 채널에도 보낸 답글을 대화 안 seq 순으로. 조건이 질의와 같아야 색인을 탄다
     index("messages_conversation_channel_seq")
-      .on(t.orgId, t.conversationId, t.seq)
+      .on(t.workspaceId, t.conversationId, t.seq)
       .where(sql`thread_root_id IS NULL OR also_in_channel = 1`),
-    unique("messages_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    unique("messages_org_id_id").on(t.workspaceId, t.id),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
     }),
   ],
 );
@@ -608,7 +655,7 @@ export const messages = pgTable(
 export const attachments = pgTable(
   "attachments",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     channelId: uuid("channel_id").notNull(),
     uploaderType: str("uploader_type").notNull(), // "user" | "bridge"
@@ -627,23 +674,30 @@ export const attachments = pgTable(
     createdAt: ts("created_at").notNull(),
   },
   (t) => [
-    index("attachments_message").on(t.orgId, t.messageId),
-    index("attachments_sha256").on(t.orgId, t.sha256),
-    index("attachments_unbound").on(t.orgId, t.messageId, t.createdAt),
+    index("attachments_message").on(t.workspaceId, t.messageId),
+    index("attachments_sha256").on(t.workspaceId, t.sha256),
+    index("attachments_unbound").on(t.workspaceId, t.messageId, t.createdAt),
     // 파일함 목록(GET /attachments)의 채널 거름 — 읽을 수 있는 채널 IN (…) 으로 첨부를 고르고 메시지에 잇는다
-    index("attachments_channel_message").on(t.orgId, t.channelId, t.messageId),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
-    foreignKey({ columns: [t.orgId, t.gatewayId], foreignColumns: [gateways.orgId, gateways.id] }).onDelete(
-      "set null",
-    ),
-    foreignKey({ columns: [t.orgId, t.messageId], foreignColumns: [messages.orgId, messages.id] }),
+    index("attachments_channel_message").on(t.workspaceId, t.channelId, t.messageId),
+    foreignKey({
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }),
+    foreignKey({
+      columns: [t.workspaceId, t.gatewayId],
+      foreignColumns: [gateways.workspaceId, gateways.id],
+    }).onDelete("set null"),
+    foreignKey({
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [messages.workspaceId, messages.id],
+    }),
   ],
 );
 
 export const runs = pgTable(
   "runs",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     channelId: uuid("channel_id").notNull(),
     conversationId: uuid("conversation_id").notNull(),
@@ -678,21 +732,24 @@ export const runs = pgTable(
   },
   (t) => [
     // 제공자 런 id 는 연결 안에서만 유일하다 — 두 Gateway 가 같은 id 를 낼 수 있다
-    uniqueIndex("runs_connection_provider_run").on(t.orgId, t.connectionId, t.providerRunId),
-    index("runs_channel_created").on(t.orgId, t.channelId, t.createdAt),
-    index("runs_conversation_created").on(t.orgId, t.conversationId, t.createdAt),
-    index("runs_root").on(t.orgId, t.rootMessageId),
+    uniqueIndex("runs_connection_provider_run").on(t.workspaceId, t.connectionId, t.providerRunId),
+    index("runs_channel_created").on(t.workspaceId, t.channelId, t.createdAt),
+    index("runs_conversation_created").on(t.workspaceId, t.conversationId, t.createdAt),
+    index("runs_root").on(t.workspaceId, t.rootMessageId),
     // 묶음 rootRuns — 그 글이 부른 런(service withRootRuns)
-    index("runs_trigger").on(t.orgId, t.triggerMessageId),
-    index("runs_session_status").on(t.orgId, t.sessionKey, t.status),
-    index("runs_connection_session_status").on(t.orgId, t.connectionId, t.sessionKey, t.status),
-    unique("runs_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    index("runs_trigger").on(t.workspaceId, t.triggerMessageId),
+    index("runs_session_status").on(t.workspaceId, t.sessionKey, t.status),
+    index("runs_connection_session_status").on(t.workspaceId, t.connectionId, t.sessionKey, t.status),
+    unique("runs_org_id_id").on(t.workspaceId, t.id),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
     }),
-    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.agentId], foreignColumns: [agents.workspaceId, agents.id] }),
   ],
 );
 
@@ -701,7 +758,7 @@ export const runs = pgTable(
 export const delegations = pgTable(
   "delegations",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     channelId: uuid("channel_id").notNull(),
     conversationId: uuid("conversation_id").notNull(),
@@ -718,16 +775,22 @@ export const delegations = pgTable(
     closedAt: ts("closed_at"),
   },
   (t) => [
-    index("delegations_conversation_status").on(t.orgId, t.conversationId, t.status),
-    index("delegations_delegator_run").on(t.orgId, t.delegatorRunId),
-    index("delegations_wake_run").on(t.orgId, t.wakeRunId),
-    unique("delegations_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    index("delegations_conversation_status").on(t.workspaceId, t.conversationId, t.status),
+    index("delegations_delegator_run").on(t.workspaceId, t.delegatorRunId),
+    index("delegations_wake_run").on(t.workspaceId, t.wakeRunId),
+    unique("delegations_org_id_id").on(t.workspaceId, t.id),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
     }),
-    foreignKey({ columns: [t.orgId, t.delegatorAgentId], foreignColumns: [agents.orgId, agents.id] }),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
+    }),
+    foreignKey({
+      columns: [t.workspaceId, t.delegatorAgentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
   ],
 );
 
@@ -736,7 +799,7 @@ export const delegations = pgTable(
 export const delegationMembers = pgTable(
   "delegation_members",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     delegationId: uuid("delegation_id").notNull(),
     position: integer("position").notNull(),
     agentId: uuid("agent_id").notNull(),
@@ -745,12 +808,12 @@ export const delegationMembers = pgTable(
     blockedReason: str("blocked_reason"),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.delegationId, t.position] }),
-    index("delegation_members_run").on(t.orgId, t.runId),
-    index("delegation_members_subsession").on(t.orgId, t.subsessionId),
+    primaryKey({ columns: [t.workspaceId, t.delegationId, t.position] }),
+    index("delegation_members_run").on(t.workspaceId, t.runId),
+    index("delegation_members_subsession").on(t.workspaceId, t.subsessionId),
     foreignKey({
-      columns: [t.orgId, t.delegationId],
-      foreignColumns: [delegations.orgId, delegations.id],
+      columns: [t.workspaceId, t.delegationId],
+      foreignColumns: [delegations.workspaceId, delegations.id],
     }).onDelete("cascade"),
   ],
 );
@@ -758,24 +821,24 @@ export const delegationMembers = pgTable(
 export const runEvents = pgTable(
   "run_events",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     runId: uuid("run_id").notNull(),
-    seq: integer("seq").notNull(),
+    seq: seqNumber("seq").notNull(),
     type: str("type").notNull(),
     payload: json<RunEvent>("payload_json").notNull(),
     createdAt: ts("created_at").notNull(),
   },
   (t) => [
-    uniqueIndex("run_events_run_seq").on(t.orgId, t.runId, t.seq),
-    foreignKey({ columns: [t.orgId, t.runId], foreignColumns: [runs.orgId, runs.id] }),
+    uniqueIndex("run_events_run_seq").on(t.workspaceId, t.runId, t.seq),
+    foreignKey({ columns: [t.workspaceId, t.runId], foreignColumns: [runs.workspaceId, runs.id] }),
   ],
 );
 
 export const componentInteractions = pgTable(
   "component_interactions",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     messageId: uuid("message_id").notNull(),
     componentId: str("component_id").notNull(),
@@ -787,9 +850,12 @@ export const componentInteractions = pgTable(
     deliveredAt: ts("delivered_at"),
   },
   (t) => [
-    index("component_interactions_message").on(t.orgId, t.messageId),
-    foreignKey({ columns: [t.orgId, t.messageId], foreignColumns: [messages.orgId, messages.id] }),
-    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+    index("component_interactions_message").on(t.workspaceId, t.messageId),
+    foreignKey({
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [messages.workspaceId, messages.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.userId], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -800,7 +866,7 @@ export const componentInteractions = pgTable(
 export const messageReactions = pgTable(
   "message_reactions",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     messageId: uuid("message_id").notNull(),
     userId: uuid("user_id").notNull(),
     emoji: str("emoji").notNull(),
@@ -809,13 +875,17 @@ export const messageReactions = pgTable(
     createdAt: ts("created_at").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.messageId, t.userId, t.emoji] }),
-    index("message_reactions_message").on(t.orgId, t.messageId),
-    index("message_reactions_created").on(t.orgId, t.createdAt),
-    foreignKey({ columns: [t.orgId, t.messageId], foreignColumns: [messages.orgId, messages.id] }).onDelete(
-      "cascade",
-    ),
-    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }).onDelete("cascade"),
+    primaryKey({ columns: [t.workspaceId, t.messageId, t.userId, t.emoji] }),
+    index("message_reactions_message").on(t.workspaceId, t.messageId),
+    index("message_reactions_created").on(t.workspaceId, t.createdAt),
+    foreignKey({
+      columns: [t.workspaceId, t.messageId],
+      foreignColumns: [messages.workspaceId, messages.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -823,7 +893,7 @@ export const messageReactions = pgTable(
 export const approvals = pgTable(
   "approvals",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     providerApprovalId: str("provider_approval_id").notNull(),
     kind: str("kind").notNull(),
@@ -854,16 +924,19 @@ export const approvals = pgTable(
   },
   (t) => [
     // 제공자 승인 id 는 연결 안에서만 유일하다(runs 와 같은 까닭)
-    uniqueIndex("approvals_connection_provider").on(t.orgId, t.connectionId, t.providerApprovalId),
-    index("approvals_channel_status").on(t.orgId, t.channelId, t.status),
-    index("approvals_run").on(t.orgId, t.runId),
+    uniqueIndex("approvals_connection_provider").on(t.workspaceId, t.connectionId, t.providerApprovalId),
+    index("approvals_channel_status").on(t.workspaceId, t.channelId, t.status),
+    index("approvals_run").on(t.workspaceId, t.runId),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
     }),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
-    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }),
-    foreignKey({ columns: [t.orgId, t.runId], foreignColumns: [runs.orgId, runs.id] }),
+    foreignKey({
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.agentId], foreignColumns: [agents.workspaceId, agents.id] }),
+    foreignKey({ columns: [t.workspaceId, t.runId], foreignColumns: [runs.workspaceId, runs.id] }),
   ],
 );
 
@@ -904,11 +977,11 @@ export const pushDevices = pgTable(
     sessionId: str("session_id")
       .notNull()
       .references(() => session.id, { onDelete: "cascade" }),
-    platform: str("platform", { enum: ["ios", "android"] }).notNull(),
+    platform: str("platform").$type<"ios" | "android">().notNull(),
     token: str("token").notNull(),
     appId: str("app_id").notNull(),
     /** iOS 만 — APNs 호스트(production·sandbox)를 가른다 */
-    environment: str("environment", { enum: ["sandbox", "production"] }),
+    environment: str("environment").$type<"sandbox" | "production">(),
     createdAt: ts("created_at").notNull(),
     lastSeenAt: ts("last_seen_at").notNull(),
   },
@@ -928,7 +1001,7 @@ export const bridgeTokens = pgTable(
   "bridge_tokens",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     label: str("label").notNull(),
     hash: str("hash").notNull(),
     prefix: str("prefix").notNull(),
@@ -942,11 +1015,12 @@ export const bridgeTokens = pgTable(
   },
   (t) => [
     uniqueIndex("bridge_tokens_hash").on(t.hash),
-    index("bridge_tokens_ws_created").on(t.orgId, t.createdAt),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
-    foreignKey({ columns: [t.orgId, t.gatewayId], foreignColumns: [gateways.orgId, gateways.id] }).onDelete(
-      "cascade",
-    ),
+    index("bridge_tokens_ws_created").on(t.workspaceId, t.createdAt),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
+    foreignKey({
+      columns: [t.workspaceId, t.gatewayId],
+      foreignColumns: [gateways.workspaceId, gateways.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -955,7 +1029,7 @@ export const runnerTokens = pgTable(
   "runner_tokens",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     label: str("label").notNull(),
     hash: str("hash").notNull(),
     prefix: str("prefix").notNull(),
@@ -975,11 +1049,11 @@ export const runnerTokens = pgTable(
   },
   (t) => [
     uniqueIndex("runner_tokens_hash").on(t.hash),
-    index("runner_tokens_ws_created").on(t.orgId, t.createdAt),
-    unique("runner_tokens_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
-    foreignKey({ columns: [t.orgId, t.ownerUserId], foreignColumns: [users.orgId, users.id] }),
-    foreignKey({ columns: [t.orgId, t.updateQueuedBy], foreignColumns: [users.orgId, users.id] }),
+    index("runner_tokens_ws_created").on(t.workspaceId, t.createdAt),
+    unique("runner_tokens_org_id_id").on(t.workspaceId, t.id),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.workspaceId, t.ownerUserId], foreignColumns: [users.workspaceId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.updateQueuedBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -990,7 +1064,7 @@ export const runnerTokens = pgTable(
 export const runnerSettings = pgTable(
   "runner_settings",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     runnerTokenId: uuid("runner_token_id").notNull(),
     version: integer("version").notNull(),
     settingsJson: str("settings_json").notNull(),
@@ -1003,12 +1077,12 @@ export const runnerSettings = pgTable(
     ceilingJson: str("ceiling_json"),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.runnerTokenId] }),
+    primaryKey({ columns: [t.workspaceId, t.runnerTokenId] }),
     foreignKey({
-      columns: [t.orgId, t.runnerTokenId],
-      foreignColumns: [runnerTokens.orgId, runnerTokens.id],
+      columns: [t.workspaceId, t.runnerTokenId],
+      foreignColumns: [runnerTokens.workspaceId, runnerTokens.id],
     }).onDelete("cascade"),
-    foreignKey({ columns: [t.orgId, t.updatedBy], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.updatedBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -1020,7 +1094,7 @@ export const runnerProjects = pgTable(
   "runner_projects",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     runnerTokenId: uuid("runner_token_id").notNull(),
     rootId: str("root_id").notNull(),
     relPath: str("rel_path").notNull(),
@@ -1040,18 +1114,18 @@ export const runnerProjects = pgTable(
   },
   (t) => [
     uniqueIndex("runner_projects_runner_root_path")
-      .on(t.orgId, t.runnerTokenId, t.rootId, t.relPath)
+      .on(t.workspaceId, t.runnerTokenId, t.rootId, t.relPath)
       .where(sql`archived_at IS NULL`),
-    unique("runner_projects_org_id_id").on(t.orgId, t.id),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    unique("runner_projects_org_id_id").on(t.workspaceId, t.id),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
     foreignKey({
-      columns: [t.orgId, t.runnerTokenId],
-      foreignColumns: [runnerTokens.orgId, runnerTokens.id],
+      columns: [t.workspaceId, t.runnerTokenId],
+      foreignColumns: [runnerTokens.workspaceId, runnerTokens.id],
     }),
-    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.createdBy], foreignColumns: [users.workspaceId, users.id] }),
     foreignKey({
-      columns: [t.orgId, t.parentProjectId],
-      foreignColumns: [t.orgId, t.id],
+      columns: [t.workspaceId, t.parentProjectId],
+      foreignColumns: [t.workspaceId, t.id],
     }),
   ],
 );
@@ -1063,7 +1137,7 @@ export const runnerProjects = pgTable(
 export const personalTokens = pgTable(
   "personal_tokens",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     id: uuid("id").primaryKey(),
     userId: uuid("user_id").notNull(),
     label: str("label").notNull(),
@@ -1077,8 +1151,8 @@ export const personalTokens = pgTable(
   },
   (t) => [
     uniqueIndex("personal_tokens_hash").on(t.hash),
-    index("personal_tokens_user_created").on(t.orgId, t.userId, t.createdAt),
-    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+    index("personal_tokens_user_created").on(t.workspaceId, t.userId, t.createdAt),
+    foreignKey({ columns: [t.workspaceId, t.userId], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -1090,7 +1164,7 @@ export const opsEvents = pgTable(
   "ops_events",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     kind: str("kind").$type<OpsEventKind>().notNull(),
     severity: str("severity").$type<OpsSeverity>().notNull(),
     key: str("key").notNull(),
@@ -1102,9 +1176,9 @@ export const opsEvents = pgTable(
     ackedAt: ts("acked_at"),
   },
   (t) => [
-    index("ops_events_ws_last").on(t.orgId, t.lastAt),
-    index("ops_events_open").on(t.orgId, t.kind, t.key, t.ackedAt),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    index("ops_events_ws_last").on(t.workspaceId, t.lastAt),
+    index("ops_events_open").on(t.workspaceId, t.kind, t.key, t.ackedAt),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
   ],
 );
 
@@ -1116,7 +1190,7 @@ export const invites = pgTable(
   "invites",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     kind: str("kind").$type<"invite" | "reset">().notNull(),
     role: str("role").$type<"admin" | "member">(), // kind = 'invite' 일 때만
     targetUserId: uuid("target_user_id"), // kind = 'reset' 일 때만
@@ -1131,9 +1205,9 @@ export const invites = pgTable(
   },
   (t) => [
     uniqueIndex("invites_token_hash").on(t.tokenHash),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
-    foreignKey({ columns: [t.orgId, t.targetUserId], foreignColumns: [users.orgId, users.id] }),
-    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.workspaceId, t.targetUserId], foreignColumns: [users.workspaceId, users.id] }),
+    foreignKey({ columns: [t.workspaceId, t.createdBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -1147,7 +1221,7 @@ export const automations = pgTable(
   "automations",
   {
     id: uuid("id").primaryKey(),
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     name: str("name").notNull(),
     channelId: uuid("channel_id").notNull(),
     // 자동화가 게시하는 자기 세션(채널 세션 스펙 「자동화」 절) — 첫 게시가 만든다. 닫혔거나 다른 채널의 것이면 게시가 새 세션으로 바꿔 단다(automations/post.ts)
@@ -1167,18 +1241,21 @@ export const automations = pgTable(
     updatedAt: ts("updated_at").notNull(),
   },
   (t) => [
-    uniqueIndex("automations_ws_name").on(t.orgId, t.name),
-    // 예약 종류는 NULL — SQLite 는 유일 인덱스에서 NULL 을 서로 다르게 본다
+    uniqueIndex("automations_ws_name").on(t.workspaceId, t.name),
+    // 예약 종류는 NULL — 유일 인덱스는 NULL 을 서로 다르게 본다
     uniqueIndex("automations_token_hash").on(t.tokenHash),
     // 스케줄러 틱의 dueSchedules(enabled AND kind = 'schedule' AND next_run_at <= now)
-    index("automations_due").on(t.orgId, t.enabled, t.kind, t.nextRunAt),
-    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    index("automations_due").on(t.workspaceId, t.enabled, t.kind, t.nextRunAt),
+    foreignKey({ columns: [t.workspaceId], foreignColumns: [workspaces.id] }),
     foreignKey({
-      columns: [t.orgId, t.conversationId],
-      foreignColumns: [conversations.orgId, conversations.id],
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
     }),
-    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({
+      columns: [t.workspaceId, t.conversationId],
+      foreignColumns: [conversations.workspaceId, conversations.id],
+    }),
+    foreignKey({ columns: [t.workspaceId, t.createdBy], foreignColumns: [users.workspaceId, users.id] }),
   ],
 );
 
@@ -1189,14 +1266,17 @@ export const automations = pgTable(
 export const userSidebarLayouts = pgTable(
   "user_sidebar_layouts",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     userId: uuid("user_id").notNull(),
     layoutJson: json<SidebarLayout>("layout_json").notNull(),
     updatedAt: ts("updated_at").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.userId] }),
-    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }).onDelete("cascade"),
+    primaryKey({ columns: [t.workspaceId, t.userId] }),
+    foreignKey({
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -1204,18 +1284,22 @@ export const userSidebarLayouts = pgTable(
 export const userSessionLayouts = pgTable(
   "user_session_layouts",
   {
-    orgId: uuid("org_id").notNull(),
+    workspaceId: orgId(),
     userId: uuid("user_id").notNull(),
     channelId: uuid("channel_id").notNull(),
     layoutJson: json<SessionLayout>("layout_json").notNull(),
     updatedAt: ts("updated_at").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.orgId, t.userId, t.channelId] }),
-    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }).onDelete("cascade"),
-    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete(
-      "cascade",
-    ),
+    primaryKey({ columns: [t.workspaceId, t.userId, t.channelId] }),
+    foreignKey({
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [users.workspaceId, users.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.workspaceId, t.channelId],
+      foreignColumns: [channels.workspaceId, channels.id],
+    }).onDelete("cascade"),
   ],
 );
 

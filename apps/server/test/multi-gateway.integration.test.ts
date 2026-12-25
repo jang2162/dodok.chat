@@ -3,11 +3,12 @@
  * 두 Gateway 에 같은 id `main` 을 두고 핸들 main-office·main-home 으로 같은 채널에서 부른다(세션 키가 글자까지 같다).
  * 실제 시계. 기다림은 전부 wire 이벤트(WireLog.until)로 한다.
  */
+import { one } from "../src/db/client";
 import { type Agent, type Channel, dodokSessionKey, type Message } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { approvals, messages, runs } from "../src/db/schema.sqlite";
+import { approvals, messages, runs } from "../src/db/schema";
 import { createScenario, type ScenarioAgent } from "./fakes/scenario";
 import { bootLiveApp, type LiveApp, type LiveGateway } from "./helpers/live-app";
 import { PDF_BYTES } from "./helpers/png";
@@ -118,15 +119,16 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
   /** 그 에이전트의 아직 안 본 런(queued 로 처음 보인 것) */
   function runOf(log: WireLog, agentId: string, seen: ReadonlySet<string> = new Set()) {
     return log.until(
-      () => log.states.find((s) => s.agentId === agentId && !seen.has(s.id)),
+      async () => log.states.find((s) => s.agentId === agentId && !seen.has(s.id)),
       `에이전트 ${agentId} 의 런`,
     );
   }
 
-  const runRow = (runId: string) => live.app.db.select().from(runs).where(eq(runs.id, runId)).get();
+  const runRow = async (runId: string) => one(live.app.db.select().from(runs).where(eq(runs.id, runId)));
   const agentReply = (log: WireLog, agentId: string, body: string) =>
     log.until(
-      () => log.created.find((m) => m.authorType === "agent" && m.authorId === agentId && m.bodyMd === body),
+      async () =>
+        log.created.find((m) => m.authorType === "agent" && m.authorId === agentId && m.bodyMd === body),
       `${agentId} 의 답 「${body}」`,
     );
   const approvalResolves = (gateway: LiveGateway) =>
@@ -143,23 +145,22 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
     await sendMessage(log.socket, channel.id, "@main-office 해 주세요");
     const officeRun = await runOf(log, mainOffice.id);
     const officeApproval = await log.until(
-      () => log.approvals.find((a) => a.runId === officeRun.id),
+      async () => log.approvals.find((a) => a.runId === officeRun.id),
       "사무실 승인 요청",
     );
     // 사무실 런은 승인을 기다리는 채 — 같은 세션 키의 집 런이 그 뒤에 줄 서지 않는다
     await sendMessage(log.socket, channel.id, "@main-home 해 주세요");
     const homeRun = await runOf(log, mainHome.id);
     const homeApproval = await log.until(
-      () => log.approvals.find((a) => a.runId === homeRun.id),
+      async () => log.approvals.find((a) => a.runId === homeRun.id),
       "집 승인 요청",
     );
     expect(officeApproval.id).not.toBe(homeApproval.id);
     expect([officeApproval.agentId, homeApproval.agentId]).toEqual([mainOffice.id, mainHome.id]);
-    const approvalRows = live.app.db
+    const approvalRows = await live.app.db
       .select()
       .from(approvals)
-      .where(eq(approvals.providerApprovalId, SAME_APPROVAL_ID))
-      .all();
+      .where(eq(approvals.providerApprovalId, SAME_APPROVAL_ID));
     expect(approvalRows.map((r) => [r.connectionId, r.runId]).sort()).toEqual(
       [
         [office.gatewayId, officeRun.id],
@@ -188,8 +189,8 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
     expect(office.plugin.received.map((d) => [d.agentId, d.runId])).toEqual([["main", officeRun.id]]);
     expect(home.plugin.received.map((d) => [d.agentId, d.runId])).toEqual([["main", homeRun.id]]);
     expect(office.plugin.received[0]?.sessionKey).toBe(home.plugin.received[0]?.sessionKey);
-    expect(runRow(officeRun.id)?.connectionId).toBe(office.gatewayId);
-    expect(runRow(homeRun.id)?.connectionId).toBe(home.gatewayId);
+    expect((await runRow(officeRun.id))?.connectionId).toBe(office.gatewayId);
+    expect((await runRow(homeRun.id))?.connectionId).toBe(home.gatewayId);
     // 런 이벤트(델타)도 자기 런으로 — 상대 Gateway 의 델타가 섞이지 않는다
     const deltas = (runId: string) =>
       log
@@ -213,7 +214,7 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
     const officeRun = await runOf(log, mainOffice.id);
     expect((await log.terminal(officeRun.id)).status).toBe("done");
     const relay = await log.until(
-      () => log.states.find((s) => s.agentId === mainHome.id && s.relayDepth === 1),
+      async () => log.states.find((s) => s.agentId === mainHome.id && s.relayDepth === 1),
       "main-home 릴레이 런",
     );
     expect((await log.terminal(relay.id)).status).toBe("done");
@@ -226,7 +227,7 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
       message: { author: { type: "agent", handle: "main-office" } },
     });
     expect(office.plugin.received.map((d) => d.runId)).toEqual([officeRun.id]);
-    expect(runRow(relay.id)?.connectionId).toBe(home.gatewayId);
+    expect((await runRow(relay.id))?.connectionId).toBe(home.gatewayId);
     expect(sc.office.errors).toEqual([]);
     expect(sc.home.errors).toEqual([]);
   });
@@ -249,7 +250,7 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
     if (!sent.ok || !sent.data.conversation) throw new Error("DM 세션이 없다");
     const conversationId = sent.data.conversation.id;
     const dmRun = await log.until(
-      () => log.states.find((s) => s.agentId === devOffice.id && s.status === "streaming"),
+      async () => log.states.find((s) => s.agentId === devOffice.id && s.status === "streaming"),
       "사무실 dev 의 DM 런 streaming",
     );
 
@@ -268,9 +269,9 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
         () => "stored",
         (err: Error) => err.message,
       );
-    const stored = live.app.db.select().from(messages).where(eq(messages.externalId, outboundId)).all();
+    const stored = await live.app.db.select().from(messages).where(eq(messages.externalId, outboundId));
     expect([outcome, stored.length]).toEqual(["FORBIDDEN: 이 대화에만 보낼 수 있습니다", 0]);
-    expect(runRow(dmRun.id)?.status).toBe("streaming");
+    expect((await runRow(dmRun.id))?.status).toBe("streaming");
   });
 
   it("Gateway 삭제 → 열린 런 ADAPTER_UNAVAILABLE·에이전트 연결 비움, 같은 id 가 있는 곳으로는 못 옮기고, 옮긴 뒤 「다시 실행」이 새 Gateway 에서 돈다(Review Focus 4)", async () => {
@@ -285,7 +286,10 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
 
     const trigger = await sendMessage(log.socket, channel.id, "@dev 오래 걸리는 일");
     const devRun = await runOf(log, devOffice.id);
-    await log.until(() => log.statesOf(devRun.id).find((s) => s.status === "streaming"), "dev 런 streaming");
+    await log.until(
+      async () => log.statesOf(devRun.id).find((s) => s.status === "streaming"),
+      "dev 런 streaming",
+    );
 
     const removed = await ok(
       "DELETE /gateways office",
@@ -297,7 +301,8 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
       error: { code: "ADAPTER_UNAVAILABLE" },
     });
     const notice = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === devRun.id),
+      async () =>
+        log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === devRun.id),
       "run_error 카드",
     );
     expect(notice.components?.blocks).toContainEqual(
@@ -346,7 +351,7 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
     });
     if (!pressed.ok) throw new Error(`다시 실행 실패: ${pressed.error.code} ${pressed.error.message}`);
     const reply = await agentReply(log, devOffice.id, "집에서 다시 했어요");
-    const retried = runRow(reply.runId as string);
+    const retried = await runRow(reply.runId as string);
     expect(retried).toMatchObject({
       parentRunId: devRun.id,
       triggerMessageId: trigger.id,
@@ -427,13 +432,13 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
     await sendMessage(log.socket, channel.id, "@main-office 오래 걸려요");
     const officeRun = await runOf(log, mainOffice.id);
     await log.until(
-      () => log.statesOf(officeRun.id).find((s) => s.status === "streaming"),
+      async () => log.statesOf(officeRun.id).find((s) => s.status === "streaming"),
       "사무실 런 streaming",
     );
     await sendMessage(log.socket, channel.id, "@main-home 해 주세요");
     const homeRun = await runOf(log, mainHome.id);
     const homeApproval = await log.until(
-      () => log.approvals.find((a) => a.runId === homeRun.id),
+      async () => log.approvals.find((a) => a.runId === homeRun.id),
       "집 승인 요청",
     );
     const homeHello = home.plugin.helloResult;
@@ -445,7 +450,7 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
       error: { code: "ADAPTER_UNAVAILABLE" },
     });
     await log.until(
-      () =>
+      async () =>
         log.adapterStatus
           .slice(statusFrom)
           .find((s) => s.gatewayId === office.gatewayId && s.bridge !== "connected"),
@@ -460,7 +465,7 @@ describe("멀티 Gateway 통합 — 가짜 Gateway·플러그인 둘", () => {
 
     await ok("PATCH office on", api("PATCH", `/gateways/${office.gatewayId}`, { enabled: true }));
     await log.until(
-      () =>
+      async () =>
         log.adapterStatus
           .slice(statusFrom)
           .find((s) => s.gatewayId === office.gatewayId && s.gateway === "connected"),

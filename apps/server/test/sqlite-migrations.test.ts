@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { v7 as uuid } from "uuid";
 import { dodokSessionKey } from "@dodok/shared";
 import { describe, expect, it } from "vitest";
-import * as authSchema from "../src/db/auth-schema";
-import { createDb, type Db } from "../src/db/client";
-import * as schema from "../src/db/schema.sqlite";
+import * as authSchema from "../src/sqlite-import/auth-schema";
+import { openSqlite, type SqliteDb } from "../src/sqlite-import/open";
+import * as schema from "../src/sqlite-import/schema.sqlite";
 import {
   agents,
   bridgeTokens,
@@ -22,12 +22,12 @@ import {
   runnerTokens,
   users,
   workspaces,
-} from "../src/db/schema.sqlite";
-import { migrationsFolder } from "../src/runtime";
+} from "../src/sqlite-import/schema.sqlite";
+import { sqliteMigrationsFolder } from "../src/runtime";
 
 /** 저장소 마이그레이션 가운데 태그가 suffix 로 끝나는 것까지만 담은 폴더를 dir 아래에 만든다 — 옛 DB 를 흉내 낼 때 */
 function migrationsUpTo(dir: string, suffix: string): string {
-  const src = migrationsFolder();
+  const src = sqliteMigrationsFolder();
   const journal = JSON.parse(readFileSync(join(src, "meta/_journal.json"), "utf8")) as {
     entries: Array<{ tag: string }>;
   };
@@ -44,7 +44,7 @@ function migrationsUpTo(dir: string, suffix: string): string {
   return older;
 }
 
-function seed(db: Db) {
+function seed(db: SqliteDb) {
   const ws = uuid();
   const user = uuid();
   const ch = uuid();
@@ -100,7 +100,7 @@ const msg = (ch: string, seq: number, extra: Partial<typeof messages.$inferInser
 
 describe("db", () => {
   it("마이그레이션이 39개 테이블을 만든다(FTS5 그림자 테이블 제외)", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     const rows = db.all<{ name: string }>(sql`select name from sqlite_master where type = 'table'`);
     const names = rows
       .map((r) => r.name)
@@ -150,14 +150,14 @@ describe("db", () => {
   });
 
   it("messages (channel_id, seq)는 UNIQUE", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     const { ch } = seed(db);
     db.insert(messages).values(msg(ch, 1)).run();
     expect(() => db.insert(messages).values(msg(ch, 1)).run()).toThrow(/UNIQUE/);
   });
 
   it("client_msg_id: NULL은 여러 개, 같은 (author_id, client_msg_id)는 거부", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     const { ch, user } = seed(db);
     db.insert(messages).values(msg(ch, 1)).run();
     db.insert(messages).values(msg(ch, 2)).run();
@@ -173,7 +173,7 @@ describe("db", () => {
   });
 
   it("JSON·timestamp 컬럼이 왕복한다", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     const { ch } = seed(db);
     const row = db.select().from(channels).get();
     expect(row?.id).toBe(ch);
@@ -183,13 +183,13 @@ describe("db", () => {
   });
 
   it("foreign_keys ON: 없는 채널에 메시지 삽입 거부", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     seed(db);
     expect(() => db.insert(messages).values(msg(uuid(), 1)).run()).toThrow(/FOREIGN KEY/);
   });
 
   it("users (workspace_id, email): NULL 은 여러 개, 같은 이메일은 거부", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     const { ws } = seed(db);
     const user = (handle: string, email: string | null) =>
       db
@@ -211,7 +211,7 @@ describe("db", () => {
   });
 
   it("invites token_hash 는 UNIQUE, 초대를 만든 사람·대상은 users 를 가리킨다", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     const { ws, user } = seed(db);
     const row = (tokenHash: string, createdBy = user) => ({
       id: uuid(),
@@ -233,7 +233,7 @@ describe("db", () => {
   it("0007 까지 적용된 DB(owner 한 명)에 뒤 마이그레이션을 얹어도 owner 행이 그대로다", () => {
     const dir = mkdtempSync(join(tmpdir(), "dodok-db-mig-"));
     try {
-      const src = migrationsFolder();
+      const src = sqliteMigrationsFolder();
       const older = migrationsUpTo(dir, "_search_fts");
 
       const sqlite = new Database(join(dir, "app.db"));
@@ -362,7 +362,7 @@ describe("db", () => {
         db.run(sql`INSERT INTO push_subscriptions (id, user_id, endpoint, keys_json, user_agent, created_at)
           VALUES (${uuid()}, ${userId}, 'https://push.example/old', '{"p256dh":"p","auth":"a"}', NULL, ${at})`);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(db.select().from(schema.pushSubscriptions).all()).toEqual([]);
         const now = new Date();
@@ -420,7 +420,7 @@ describe("db", () => {
         insertAgent.run(coderId, ws, "claude", "coder", "coder", "Coder", createdAt.getTime());
         insertAgent.run(devId, ws, "openclaw", "dev", "dev", "Dev", createdAt.getTime());
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const rows = db
           .select({ id: agents.id, provider: agents.provider, runnerTokenId: agents.runnerTokenId })
@@ -556,7 +556,7 @@ describe("db", () => {
         insertToken(bound, "a".repeat(64), gw);
         insertToken(uuid(), "b".repeat(64), null); // .env 에서 이어받은 꼴
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(
           db.select({ id: bridgeTokens.id, g: bridgeTokens.gatewayId }).from(bridgeTokens).all(),
@@ -597,7 +597,7 @@ describe("db", () => {
           .prepare("INSERT INTO memberships (id, workspace_id, user_id, role) VALUES (?, ?, ?, 'member')")
           .run(uuid(), ws, left);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const columns = sqlite.prepare("SELECT name FROM pragma_table_info('users')").all() as {
           name: string;
@@ -659,7 +659,7 @@ describe("db", () => {
           )
           .run(old, ws, user, createdAt.getTime());
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(db.select({ id: channels.id, a: channels.archivedAt }).from(channels).all()).toEqual([
           { id: old, a: null },
@@ -791,7 +791,7 @@ describe("db", () => {
   });
 
   it("conversation_reads 는 대화·사용자와 함께 지워지고(cascade), 없는 사용자·대화는 FK 가 거절한다", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     const { ws, user, ch } = seed(db);
     const other = uuid();
     db.insert(users)
@@ -830,7 +830,7 @@ describe("db", () => {
   });
 
   it("runs·approvals 의 제공자 id 는 연결 안에서만 유일하다", () => {
-    const db = createDb(":memory:");
+    const db = openSqlite(":memory:");
     const { ws, ch } = seed(db);
     const agentId = uuid();
     db.insert(agents)
@@ -909,7 +909,7 @@ describe("message_reactions 마이그레이션", () => {
         insertSession.run("s2", ch, ag, "k2", uuid());
         const before = Date.now();
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const rows = db
           .select({ id: schema.agentSessions.id, at: schema.agentSessions.reactionsSeenAt })
@@ -1021,7 +1021,7 @@ describe("세션 정책 마이그레이션", () => {
         member.run(userRow, ch, "user", user, t);
         member.run(agentRow, ch, "agent", uuid(), t);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(db.select({ p: channels.sessionPolicy }).from(channels).all()).toEqual([
           { p: { create: "members" } },
@@ -1073,7 +1073,7 @@ describe("자동화 세션 마이그레이션", () => {
           )
           .run(auto, ws, ch, user, t, t);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(
           db
@@ -1103,7 +1103,7 @@ describe("conversations 마이그레이션", () => {
     try {
       const older = migrationsUpTo(dir, "_approval_requested_by");
       const sqlite = new Database(join(dir, "app.db"));
-      // 서버(createDb)처럼 FK 를 켠 채로 — 마이그레이터 트랜잭션 안의 PRAGMA foreign_keys=OFF 는 아무 일도 하지 않는다
+      // 서버(openSqlite)처럼 FK 를 켠 채로 — 마이그레이터 트랜잭션 안의 PRAGMA foreign_keys=OFF 는 아무 일도 하지 않는다
       sqlite.pragma("foreign_keys = ON");
       try {
         const db = drizzle(sqlite, { schema: { ...schema, ...authSchema } });
@@ -1186,7 +1186,7 @@ describe("conversations 마이그레이션", () => {
         insertSession.run(uuid(), busy, agent, `agent:dev:dodok:channel:${busy}`, null);
         insertSession.run(uuid(), busy, agent, `agent:dev:dodok:channel:${busy}:thread:${m1}`, m1);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const convs = db.select().from(schema.conversations).all();
         expect(convs.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())).toEqual([
@@ -1383,7 +1383,7 @@ describe("conversation_reads 마이그레이션", () => {
         insertConversation.run(d, z, "D", stranger, t, 2);
 
         const before = Date.now();
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const rows = db.select().from(schema.conversationReads).all();
         const simple = rows.map((r) => ({ u: r.userId, c: r.conversationId, seq: r.lastReadSeq }));
@@ -1448,7 +1448,7 @@ describe("agent dms 마이그레이션", () => {
           )
           .run(agent, ws, t);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(
           db
@@ -1523,7 +1523,7 @@ describe("러너 제공자 마이그레이션(0030)", () => {
         const coder = insertAgent("coder", "claude", "coder");
         const dev = insertAgent("dev", "openclaw", "dev");
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const rows = db
           .select({ id: agents.id, provider: agents.provider, program: agents.program })
@@ -1588,7 +1588,7 @@ describe("러너 프로젝트 마이그레이션(0031)", () => {
         const dev = insertAgent("dev", "openclaw", null);
 
         const before = Date.now();
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const rows = new Map(
           db
@@ -1661,7 +1661,7 @@ describe("세션 리셋 열 걷기 마이그레이션(0032)", () => {
           .run(id, uuid(), conv, uuid(), `agent:dev:dodok:channel:${conv}`, Date.UTC(2026, 8, 15));
         sqlite.pragma("foreign_keys = ON");
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(cols()).not.toContain("session_started_at");
         expect(cols()).not.toContain("lifecycle_revision");
@@ -1719,7 +1719,7 @@ describe("프로필·접속 상태 마이그레이션(0033)", () => {
         }
         sqlite.pragma("foreign_keys = ON");
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const expected: Record<string, string | null> = {
           http: null,
@@ -1786,7 +1786,7 @@ describe("연결 주인·Gateway 승인 마이그레이션(0034)", () => {
           )
           .run("r-1", ws, at);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(
           sqlite
@@ -1829,7 +1829,7 @@ describe("사람 간 DM 마이그레이션(0035)", () => {
         );
         insertChannel.run("c-old", ws, "general", at, "channel");
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(sqlite.prepare("SELECT direct_key AS k FROM channels WHERE id = 'c-old'").get()).toEqual({
           k: null,
@@ -1910,7 +1910,7 @@ describe("세션 설정 마이그레이션(0037)", () => {
         session(c1, dev, null);
         sqlite.pragma("foreign_keys = ON");
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(agentCols()).not.toEqual(expect.arrayContaining(["model"]));
         expect(agentCols()).not.toContain("permission_mode");
@@ -1970,7 +1970,7 @@ describe("러너 끊김 사건 걷기 마이그레이션(0052)", () => {
         event.run(uuid(), ws, "runner_down", "tok-b", t, t, null);
         event.run(gatewayDown, ws, "gateway_down", "gw", t, t, null);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(
           db.select({ id: schema.opsEvents.id, kind: schema.opsEvents.kind }).from(schema.opsEvents).all(),
@@ -2003,7 +2003,7 @@ describe("목록에서 지우기 마이그레이션(hidden_at)", () => {
           )
           .run(tok, ws, t, t);
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         const tables = [
           "memberships",
@@ -2085,7 +2085,7 @@ describe("서브세션 마이그레이션(0054)", () => {
         member.run(d, 0, agent, run, null);
         member.run(d, 1, agent, null, "max_turns");
 
-        migrate(db, { migrationsFolder: migrationsFolder() });
+        migrate(db, { migrationsFolder: sqliteMigrationsFolder() });
 
         expect(db.select().from(schema.delegations).where(eq(schema.delegations.id, d)).get()).toMatchObject({
           status: "gathering",

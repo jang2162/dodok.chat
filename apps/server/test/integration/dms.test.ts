@@ -157,7 +157,8 @@ describe("에이전트 DM 통합 — 완료 기준 1~4", () => {
 
   const agentReplyIn = (log: WireLog, conversationId: string, after = 0): Promise<Message> =>
     log.until(
-      () => log.created.filter((m) => m.conversationId === conversationId && m.authorType === "agent")[after],
+      async () =>
+        log.created.filter((m) => m.conversationId === conversationId && m.authorType === "agent")[after],
       `dev 답 ${after}(${conversationId})`,
     );
 
@@ -414,7 +415,7 @@ describe("에이전트 DM 통합 — 완료 기준 1~4", () => {
       bodyMd: "메모 파일 하나 써 줘",
     });
     expect(res.ok).toBe(true);
-    const card: Approval = await log.until(() => log.approvals.at(0), "approval.requested(주인)");
+    const card: Approval = await log.until(async () => log.approvals.at(0), "approval.requested(주인)");
     expect(card).toMatchObject({ channelId: dm.id, status: "pending", kind: "plugin" });
 
     for (const [name, other] of [
@@ -435,7 +436,7 @@ describe("에이전트 DM 통합 — 완료 기준 1~4", () => {
     });
     expect(allowed.ok).toBe(true);
     const resolved = await log.until(
-      () => log.resolvedApprovals.find((a) => a.id === card.id && a.status !== "pending"),
+      async () => log.resolvedApprovals.find((a) => a.id === card.id && a.status !== "pending"),
       "approval.resolved",
     );
     expect(resolved).toMatchObject({ decision: "allow-once", decidedBy: mia.id });

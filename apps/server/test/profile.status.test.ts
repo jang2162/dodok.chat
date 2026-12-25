@@ -12,7 +12,7 @@ import {
 import { ServerBus } from "../src/realtime/bus";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
 import { recordBus } from "./helpers/control";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { seedWorkspace } from "./helpers/seed";
 
 // 사람의 상태·상태 메시지(프로필 스펙 3.2·3.3) — 수동 모드는 본인에게만, 상태 메시지는 사람 목록에
@@ -21,15 +21,15 @@ const T0 = new Date("2026-11-02T10:00:00.000Z");
 const at = (ms: number) => new Date(T0.getTime() + ms);
 const HOUR = 3_600_000;
 
-function setup() {
-  const db = newTestDb();
-  const { workspaceId, userId } = seedWorkspace(db);
+async function setup() {
+  const db = await newTestDb();
+  const { workspaceId, userId } = await seedWorkspace(db);
   return { db, workspaceId, userId };
 }
 
 describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
   it("처음 사람은 auto·메시지 없음·방해 금지 중 승인 받기", async () => {
-    const { db, userId } = setup();
+    const { db, userId } = await setup();
     expect(await readMyStatus(db, userId, T0)).toEqual({
       mode: "auto",
       modeUntil: null,
@@ -39,7 +39,7 @@ describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
   });
 
   it("만료가 지난 수동 모드·상태 메시지·방해 금지는 타이머가 돌기 전에도 없는 것으로 읽는다", async () => {
-    const { db, userId } = setup();
+    const { db, userId } = await setup();
     await updateMyStatus(
       db,
       userId,
@@ -61,7 +61,7 @@ describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
   });
 
   it("과거 만료는 VALIDATION — 모드와 상태 메시지 둘 다", async () => {
-    const { db, userId } = setup();
+    const { db, userId } = await setup();
     const past = at(-1).toISOString();
     await expect(async () =>
       updateMyStatus(db, userId, { mode: "busy", modeUntil: past }, T0),
@@ -75,7 +75,7 @@ describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
   });
 
   it("바뀐 것을 가른다 — 메시지만이면 messageChanged, 모드만이면 modeChanged, 같은 값은 둘 다 false", async () => {
-    const { db, userId } = setup();
+    const { db, userId } = await setup();
     const msg = await updateMyStatus(db, userId, { message: { emoji: null, text: "회의", until: null } }, T0);
     expect([msg.messageChanged, msg.modeChanged]).toEqual([true, false]);
     const mode = await updateMyStatus(db, userId, { mode: "busy", modeUntil: null }, T0);
@@ -88,7 +88,7 @@ describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
   });
 
   it("auto 로 돌아가면 남은 만료를 지운다", async () => {
-    const { db, userId } = setup();
+    const { db, userId } = await setup();
     await updateMyStatus(db, userId, { mode: "away", modeUntil: at(HOUR).toISOString() }, T0);
     await updateMyStatus(db, userId, { mode: "auto" }, T0);
     expect(await readMyStatus(db, userId, T0)).toMatchObject({ mode: "auto", modeUntil: null });
@@ -97,15 +97,20 @@ describe("status 저장 — readMyStatus·updateMyStatus·dndState", () => {
 
 describe("expireStatuses·startStatusExpiry", () => {
   it("지난 값을 DB 에서 지우고 바뀐 사람을 돌려준다 — 메시지·모드를 따로", async () => {
-    const { db, workspaceId, userId } = setup();
-    const { userId: other, workspaceId: otherWorkspaceId } = seedWorkspace(db, { userHandle: "other" });
+    const { db, workspaceId, userId } = await setup();
+    const { userId: other, workspaceId: otherWorkspaceId } = await seedWorkspace(db, { userHandle: "other" });
     await updateMyStatus(
       db,
       userId,
       { message: { emoji: null, text: "a", until: at(HOUR).toISOString() } },
       T0,
     );
-    await updateMyStatus(db, other, { mode: "away", modeUntil: at(HOUR).toISOString() }, T0);
+    await updateMyStatus(
+      inOrg(db, otherWorkspaceId),
+      other,
+      { mode: "away", modeUntil: at(HOUR).toISOString() },
+      T0,
+    );
     expect(await expireStatuses(db, workspaceId, at(HOUR - 1))).toEqual({
       messageUserIds: [],
       modeUserIds: [],
@@ -116,7 +121,7 @@ describe("expireStatuses·startStatusExpiry", () => {
       modeUserIds: [],
     });
     expect(await expireStatuses(db, workspaceId, at(HOUR))).toEqual({ messageUserIds: [], modeUserIds: [] });
-    expect(await expireStatuses(db, otherWorkspaceId, at(HOUR))).toEqual({
+    expect(await expireStatuses(inOrg(db, otherWorkspaceId), otherWorkspaceId, at(HOUR))).toEqual({
       messageUserIds: [],
       modeUserIds: [other],
     });
@@ -126,7 +131,7 @@ describe("expireStatuses·startStatusExpiry", () => {
   });
 
   it("타이머 한 번 — 메시지가 지면 people.changed 한 번, 사람마다 me.status, 모드가 지면 onModeChanged", async () => {
-    const { db, workspaceId, userId } = setup();
+    const { db, workspaceId, userId } = await setup();
     const bus = new ServerBus();
     const seen: string[] = [];
     bus.on("people.changed", () => seen.push("people"));

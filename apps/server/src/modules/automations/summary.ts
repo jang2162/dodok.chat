@@ -10,7 +10,7 @@ import {
 } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
-import { agents, channelMembers, channels, users } from "../../db/schema.sqlite";
+import { agents, channelMembers, channels, users } from "../../db/schema";
 import { parseStored } from "../../http/validate";
 import { isAgentActive } from "../agents/service";
 import { isChannelArchived, userMessageParticipants, workspaceHandles } from "../channels/service";
@@ -61,8 +61,7 @@ export async function automationWarnings(
   const workspaceAgents = await db
     .select({ id: agents.id, handle: agents.handle, enabled: agents.enabled, archivedAt: agents.archivedAt })
     .from(agents)
-    .where(eq(agents.workspaceId, row.workspaceId))
-    .all();
+    .where(eq(agents.workspaceId, row.workspaceId));
   const active = (agent: (typeof workspaceAgents)[number]) =>
     isAgentActive({ enabled: agent.enabled, archivedAt: agent.archivedAt?.toISOString() ?? null });
   const agentById = new Map(workspaceAgents.map((a) => [a.id, a]));
@@ -71,11 +70,7 @@ export async function automationWarnings(
   const isPerson = async (handle: string) => {
     peopleHandles ??= new Set(
       (
-        await db
-          .select({ handle: users.handle })
-          .from(users)
-          .where(eq(users.workspaceId, row.workspaceId))
-          .all()
+        await db.select({ handle: users.handle }).from(users).where(eq(users.workspaceId, row.workspaceId))
       ).map((u) => u.handle.toLowerCase()),
     );
     return peopleHandles.has(handle);
@@ -86,8 +81,7 @@ export async function automationWarnings(
     .select({ memberId: channelMembers.memberId, aliases: channelMembers.aliases })
     .from(channelMembers)
     .innerJoin(channels, eq(channels.id, channelMembers.channelId))
-    .where(and(eq(channels.workspaceId, row.workspaceId), eq(channelMembers.memberType, "agent")))
-    .all()) {
+    .where(and(eq(channels.workspaceId, row.workspaceId), eq(channelMembers.memberType, "agent")))) {
     const agent = agentById.get(m.memberId);
     if (agent) for (const alias of m.aliases) aliasAgent.set(alias.normalize("NFC").toLowerCase(), agent);
   }

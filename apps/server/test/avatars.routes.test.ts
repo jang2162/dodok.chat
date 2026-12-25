@@ -1,9 +1,10 @@
+import { one } from "../src/db/client";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { users } from "../src/db/schema.sqlite";
+import { users } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { sweepAvatars } from "../src/modules/profile/avatars";
 import { avatarsDirOf, bootTestApp, login, userWithRole } from "./helpers/app";
@@ -158,11 +159,9 @@ describe("아바타 REST", () => {
     expect(await sweepAvatars(app.db, dir)).toBe(1);
     expect(existsSync(join(dir, orphan))).toBe(false);
     expect(readdirSync(dir)).toContain(keptFile);
-    const owned = app.db
-      .select({ url: users.avatarUrl })
-      .from(users)
-      .where(eq(users.id, app.ownerUserId))
-      .get();
+    const owned = await one(
+      app.db.select({ url: users.avatarUrl }).from(users).where(eq(users.id, app.ownerUserId)),
+    );
     expect(owned?.url).toBe(kept.json().user.avatarUrl);
   });
 });

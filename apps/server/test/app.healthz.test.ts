@@ -1,10 +1,11 @@
+import { breakDb } from "./helpers/db";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { workspaces } from "../src/db/schema.sqlite";
+import { workspaces } from "../src/db/schema";
 import { bootTestApp } from "./helpers/app";
 
 let app: App | undefined;
@@ -27,7 +28,7 @@ describe("createApp", () => {
   });
   it("/healthz 는 db 가 닫혀 있으면 503 {ok:false, db:error}", async () => {
     app = await bootTestApp();
-    app.db.$client.close();
+    breakDb(app.db);
     const res = await app.fastify.inject({ method: "GET", url: "/healthz" });
     expect(res.statusCode).toBe(503);
     expect(res.json()).toEqual({ ok: false, db: "error" });
@@ -38,9 +39,8 @@ describe("createApp", () => {
     expect([health.statusCode, health.json()]).toEqual([200, { status: "ok" }]);
     const ready = await app.fastify.inject({ method: "GET", url: "/ready" });
     expect([ready.statusCode, ready.json()]).toEqual([200, { status: "ready", checks: { database: "ok" } }]);
-
-    app.db.$client.close();
     expect((await app.fastify.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
+    breakDb(app.db);
     const down = await app.fastify.inject({ method: "GET", url: "/ready" });
     expect(down.statusCode).toBe(503);
     expect(down.headers["content-type"]).toContain("application/problem+json");
@@ -69,7 +69,7 @@ describe("createApp", () => {
   });
   it("워크스페이스가 없으면 부팅 때 하나 만든다", async () => {
     app = await bootTestApp();
-    const rows = app.db.select().from(workspaces).all();
+    const rows = await app.db.select().from(workspaces);
     expect(rows).toHaveLength(1);
     expect(rows[0]?.name).toBe("dodok");
     expect(rows[0]?.id).toBe(app.workspaceId);
@@ -91,10 +91,10 @@ describe("createApp", () => {
   });
   it("DODOK_DATA_DIR 이 없으면 부팅 때 만든다", async () => {
     const base = mkdtempSync(join(tmpdir(), "dodok-app-"));
-    const dbPath = join(base, "nested", "dodok.sqlite");
+    const dir = join(base, "nested");
     try {
-      app = await bootTestApp({ DODOK_DB_PATH: dbPath });
-      expect(existsSync(dbPath)).toBe(true);
+      app = await bootTestApp({ DODOK_DATA_DIR: dir });
+      expect(existsSync(dir)).toBe(true);
     } finally {
       await app?.close();
       app = undefined;

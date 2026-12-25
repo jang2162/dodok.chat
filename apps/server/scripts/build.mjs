@@ -1,6 +1,8 @@
 // apps/server/scripts/build.mjs — 운영 번들(스펙 2.1). 사용: pnpm -F @dodok/server build
 import { build } from "esbuild";
-import { writeFileSync } from "node:fs";
+import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // 네이티브 애드온(.node)이라 묶을 수 없다 — 실행 이미지가 lockfile 로 설치한다.
 // 번들이 런타임에 node_modules 에서 찾는 것이 external 말고 하나 더 있다: ws. @openclaw/gateway-client 가
@@ -18,6 +20,30 @@ const external = ["better-sqlite3"];
 // 이 목록의 닫힘만 싣는다(scripts/prune-runtime-deps.mjs)
 const runtimeDeps = [...external, "ws"];
 
+/**
+ * @sillplate/db 는 자기 마이그레이션 폴더를 파일 옆(`../migrations`)에서 찾는데, 번들 뒤에는 그 자리가 dist/ 의 옆이 된다. SQL 을
+ * dist/core-migrations 에 담고 그쪽을 보게 바꾼다. 라이브러리를 올려 그 글이 달라지면 빌드가 멈춘다
+ */
+const CORE_FROM = "../migrations";
+const coreMigrations = {
+  name: "core-migrations",
+  setup(b) {
+    b.onLoad({ filter: /@sillplate[\\/]db[\\/]dist[\\/]sources\.js$/ }, ({ path }) => {
+      const code = readFileSync(path, "utf8");
+      if (code.split(`'${CORE_FROM}'`).length !== 2)
+        throw new Error("@sillplate/db 의 마이그레이션 경로를 찾지 못했다 — build.mjs 를 맞춘다");
+      rmSync("dist/core-migrations", { recursive: true, force: true });
+      cpSync(join(dirname(path), CORE_FROM), "dist/core-migrations", { recursive: true });
+      return { contents: code.replace(`'${CORE_FROM}'`, "'./core-migrations'"), loader: "js" };
+    });
+    b.onEnd(() => {
+      readFileSync(
+        fileURLToPath(new URL("../dist/core-migrations/0001_core_foundation.sql", import.meta.url)),
+      );
+    });
+  },
+};
+
 await build({
   // backup: 스펙 3.2 백업 CLI(docker compose exec app node dist/backup.js)
   entryPoints: { main: "src/main.ts", backup: "src/backup-main.ts" },
@@ -28,6 +54,7 @@ await build({
   format: "esm",
   sourcemap: true,
   external,
+  plugins: [coreMigrations],
   define: { __DODOK_BUNDLED__: "true" },
   // ESM 번들 안의 CommonJS 의존성이 require·__filename·__dirname 을 쓸 수 있게.
   // __dirname 이 없으면 socket.io 의 클라이언트 파일 서빙이 요청 하나로 ReferenceError 를 내 프로세스를 죽였다 — 지금은

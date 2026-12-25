@@ -1,8 +1,8 @@
 import { everyAsync, mapAsync } from "../../async";
 import { type Message, RelayPolicy, type Run, type RunState } from "@dodok/shared";
 import { and, desc, eq } from "drizzle-orm";
-import type { Db } from "../../db/client";
-import { channels, componentInteractions, messages } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { channels, componentInteractions, messages } from "../../db/schema";
 import type { ServerBus } from "../../realtime/bus";
 import { getAgent, isAgentActive } from "../agents/service";
 import { getConversation } from "../conversations/store";
@@ -114,11 +114,12 @@ export function createDelegationService(deps: {
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
   const policyOf = async (channelId: string) => {
-    const row = await db
-      .select({ relayPolicy: channels.relayPolicy, archivedAt: channels.archivedAt })
-      .from(channels)
-      .where(eq(channels.id, channelId))
-      .get();
+    const row = await one(
+      db
+        .select({ relayPolicy: channels.relayPolicy, archivedAt: channels.archivedAt })
+        .from(channels)
+        .where(eq(channels.id, channelId)),
+    );
     const parsed = RelayPolicy.safeParse(row?.relayPolicy ?? {});
     return {
       policy: parsed.success ? parsed.data : RelayPolicy.parse({}),
@@ -174,13 +175,14 @@ export function createDelegationService(deps: {
 
   /** 그 런의 마지막 답 — 지워졌으면 에이전트 쪽 다른 자리처럼 「(삭제된 메시지)」(메시지 수정·삭제 스펙 5.4) */
   const lastAgentBody = async (runId: string): Promise<string | undefined> => {
-    const row = await db
-      .select({ bodyMd: messages.bodyMd, deletedAt: messages.deletedAt })
-      .from(messages)
-      .where(and(eq(messages.runId, runId), eq(messages.kind, "normal")))
-      .orderBy(desc(messages.seq))
-      .limit(1)
-      .get();
+    const row = await one(
+      db
+        .select({ bodyMd: messages.bodyMd, deletedAt: messages.deletedAt })
+        .from(messages)
+        .where(and(eq(messages.runId, runId), eq(messages.kind, "normal")))
+        .orderBy(desc(messages.seq))
+        .limit(1),
+    );
     return row?.deletedAt ? DELETED_MESSAGE_TEXT : row?.bodyMd;
   };
 
@@ -426,11 +428,12 @@ export function createDelegationService(deps: {
     const run = await getRun(db, runId);
     if (run?.triggerKind !== "continue" || run.triggerInteractionId === undefined) return false;
     const cardId = (
-      await db
-        .select({ messageId: componentInteractions.messageId })
-        .from(componentInteractions)
-        .where(eq(componentInteractions.id, run.triggerInteractionId))
-        .get()
+      await one(
+        db
+          .select({ messageId: componentInteractions.messageId })
+          .from(componentInteractions)
+          .where(eq(componentInteractions.id, run.triggerInteractionId)),
+      )
     )?.messageId;
     const relay = cardId === undefined ? undefined : (await getMessage(db, cardId))?.systemMeta?.relay;
     if (!relay || relay.toAgentId !== run.agentId) return false;

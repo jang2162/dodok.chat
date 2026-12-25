@@ -4,8 +4,8 @@
  */
 import { eq } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { DbOrTx } from "../../db/client";
-import { automations } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { automations } from "../../db/schema";
 import type { AutomationRow } from "./store";
 
 const TOKEN_PREFIX = "whk_";
@@ -25,7 +25,7 @@ export function issueWebhookToken(): { raw: string; hash: string; prefix: string
 export async function findWebhookByToken(db: DbOrTx, raw: string): Promise<AutomationRow | undefined> {
   if (raw === "") return undefined;
   const hash = hashOf(raw);
-  const row = await db.select().from(automations).where(eq(automations.tokenHash, hash)).get();
+  const row = await one(db.select().from(automations).where(eq(automations.tokenHash, hash)));
   if (!row?.tokenHash) return undefined;
   return timingSafeEqual(Buffer.from(row.tokenHash, "hex"), Buffer.from(hash, "hex")) ? row : undefined;
 }

@@ -6,7 +6,7 @@ import type { Conversation, ConversationList } from "@dodok/shared";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { channels as channelsTable, runs as runsTable } from "../src/db/schema.sqlite";
+import { channels as channelsTable, runs as runsTable } from "../src/db/schema";
 import { addMember } from "../src/modules/channels/service";
 import { insertRun, updateRun } from "../src/modules/runs/store";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
@@ -78,11 +78,10 @@ describe("서브세션 REST", () => {
 
   it("session policy managers keeps a plain member out (403), a non-participant of a group DM sees 404", async () => {
     const { channel, a, conversationId } = await session();
-    app.db
+    await app.db
       .update(channelsTable)
       .set({ sessionPolicy: { create: "managers" } })
-      .where(eq(channelsTable.id, channel.id))
-      .run();
+      .where(eq(channelsTable.id, channel.id));
     expect((await open(mia.token, conversationId, [{ agentId: a.id, brief: "x" }])).statusCode).toBe(403);
 
     const group = await createDirectChannelForTest(app.db, {
@@ -244,11 +243,10 @@ describe("서브세션 REST", () => {
     };
     const sub = opened.subsessions[0]?.conversationId as string;
     // 브리프 런이 답 없이 끝났다 — 열림 + 도는 런 없음
-    for (const r of app.db
+    for (const r of await app.db
       .select({ id: runsTable.id })
       .from(runsTable)
-      .where(eq(runsTable.conversationId, sub))
-      .all())
+      .where(eq(runsTable.conversationId, sub)))
       await updateRun(app.db, r.id, { status: "done", endedAt: new Date() });
     const want = { state: "needs_attention", agentIds: [a.id] };
 

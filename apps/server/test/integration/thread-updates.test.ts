@@ -6,7 +6,7 @@
 import type { Channel, InboundDeliver, Message, RunState } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { agentSessions } from "../../src/db/schema.sqlite";
+import { agentSessions } from "../../src/db/schema";
 import { FAKE_PLUGIN_HELLO } from "../fakes/fake-plugin";
 import { createScenario, type Scenario } from "../fakes/scenario";
 import { bootLiveApp, type LiveApp, type LiveAppOptions, waitForAdapterConnected } from "../helpers/live-app";
@@ -60,12 +60,15 @@ describe("통합 — 스레드 소식", () => {
       ...(opts.threadRootId === undefined ? { conversationId: opts.conversationId ?? t.conversationId } : {}),
       ...(opts.threadRootId === undefined ? {} : { threadRootId: opts.threadRootId }),
     });
-    const started = await t.owner.until(() => t.owner.states.find((s) => !seen.has(s.id)), `「${body}」 런`);
+    const started = await t.owner.until(
+      async () => t.owner.states.find((s) => !seen.has(s.id)),
+      `「${body}」 런`,
+    );
     const run = await t.owner.terminal(started.id);
     const answer =
       run.status === "done"
         ? await t.owner.until(
-            () => t.owner.created.find((m) => m.authorType === "agent" && m.runId === run.id),
+            async () => t.owner.created.find((m) => m.authorType === "agent" && m.runId === run.id),
             `「${body}」 답`,
           )
         : undefined;
@@ -172,7 +175,7 @@ describe("통합 — 스레드 소식", () => {
     };
     const seen = new Set(t.owner.states.map((s) => s.id));
     await sendMessage(t.owner.socket, t.channel.id, "@dev 현황", { conversationId: t.conversationId });
-    const held = await t.owner.until(() => t.owner.states.find((s) => !seen.has(s.id)), "붙잡힌 런");
+    const held = await t.owner.until(async () => t.owner.states.find((s) => !seen.has(s.id)), "붙잡힌 런");
     await vi.waitFor(() => expect(live.plugin.received.some((d) => d.runId === held.id)).toBe(true));
     expect(texts(live.plugin.received.find((d) => d.runId === held.id))).toEqual([[root, 1, ["실린 답글"]]]);
 
@@ -181,7 +184,7 @@ describe("통합 — 스레드 소식", () => {
     live.plugin.onInbound = play;
     expect((await t.owner.terminal(held.id)).status).toBe("done");
     await t.owner.until(
-      () => t.owner.created.find((m) => m.authorType === "agent" && m.runId === held.id),
+      async () => t.owner.created.find((m) => m.authorType === "agent" && m.runId === held.id),
       "붙잡힌 런의 답",
     );
 
@@ -193,19 +196,17 @@ describe("통합 — 스레드 소식", () => {
     const t = await start();
     await turn(t, "@dev 시작");
     const root = await thread(t, "루트", ["옛 답글"]);
-    live.app.db
+    await live.app.db
       .update(agentSessions)
       .set({ threadRepliesSeenAt: null })
-      .where(eq(agentSessions.conversationId, t.conversationId))
-      .run();
+      .where(eq(agentSessions.conversationId, t.conversationId));
 
     const first = await turn(t, "@dev 커서 없음");
     expect(first.delivery?.context).not.toHaveProperty("threadUpdates");
-    const row = live.app.db
+    const row = await live.app.db
       .select({ seen: agentSessions.threadRepliesSeenAt })
       .from(agentSessions)
-      .where(eq(agentSessions.conversationId, t.conversationId))
-      .all();
+      .where(eq(agentSessions.conversationId, t.conversationId));
     expect(row.map((r) => r.seen)).not.toContain(null);
 
     await say(t, "새 답글", { threadRootId: root });

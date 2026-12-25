@@ -16,14 +16,17 @@
 | `HOST` | 아니오 | `127.0.0.1` (cloud: 0.0.0.0) | 아니오 | 아니오 | 서버가 바인딩할 주소. |
 | `PORT` | 아니오 | `3000` | 아니오 | 아니오 | 서버가 듣는 포트(1~65535). |
 | `LOG_LEVEL` | 아니오 | `info` | 아니오 | 아니오 | 로그 수준(fatal, error, warn, info, debug, trace). |
+| `DATABASE_URL` | 예 | - | 예 | 아니오 | PostgreSQL 접속 URL. 비밀번호를 담는다. |
+| `DATABASE_POOL_MAX` | 아니오 | `10` | 아니오 | 아니오 | DB 연결 풀의 최대 연결 수. |
+| `MIGRATE_ON_START` | 아니오 | `false` | 아니오 | 아니오 | true면 시작할 때 마이그레이션을 먼저 실행한다. 기본은 별도 migrate 단계. |
 | `TRUST_PROXY` | 아니오 | - | 아니오 | 아니오 | 믿는 리버스 프록시의 IP·CIDR(쉼표 목록, 프록시 하나면 `/32`). 비우거나 `false` 면 아무도 믿지 않는다. `true` 와 대역 이름은 받지 않는다. |
 | `AUTH_SECRET` | 예 | - | 예 | 아니오 | 세션 서명 비밀(32자 이상). |
 | `LOCAL_AUTH_TOKEN` | 예 | - | 예 | 아니오 | 로그인 토큰이자 owner 의 비밀번호(16자 이상). 바꾸면 기존 세션이 끊긴다. |
 | `OWNER_HANDLE` | 아니오 | `owner` | 아니오 | 아니오 | owner 의 핸들. |
 | `DODOK_WORKSPACE_NAME` | 아니오 | `dodok` | 아니오 | 아니오 | 처음 뜰 때 만드는 워크스페이스의 이름. |
 | `DODOK_BRIDGE_URL` | 아니오 | - | 아니오 | 아니오 | 플러그인이 붙을 공개 주소. 비우면 `PUBLIC_URL` 에서 만든다(`https:` → `wss:`, `/bridge`). |
-| `DODOK_DATA_DIR` | 아니오 | `./data` | 아니오 | 아니오 | DB·첨부·Gateway 신원을 두는 폴더. 이미지는 `/data` 로 고정한다. |
-| `DODOK_DB_PATH` | 아니오 | - | 아니오 | 아니오 | SQLite 파일. 비우면 `<DODOK_DATA_DIR>/dodok.sqlite`. |
+| `DODOK_DATA_DIR` | 아니오 | `./data` | 아니오 | 아니오 | 첨부·Gateway 신원을 두는 폴더. 이미지는 `/data` 로 고정한다. |
+| `DODOK_DB_PATH` | 아니오 | - | 아니오 | 아니오 | 0.3.0 앞의 SQLite 파일. `migrate` 가 여기서 가져온다. 비우면 `<DODOK_DATA_DIR>/dodok.sqlite`. |
 | `DODOK_ATTACHMENTS_DIR` | 아니오 | - | 아니오 | 아니오 | 첨부 폴더. 비우면 `<DODOK_DATA_DIR>/attachments`. `STORAGE_DRIVER=fs` 에서만 쓴다. |
 | `STORAGE_DRIVER` | 아니오 | `fs` | 아니오 | 아니오 | 첨부를 두는 곳. `s3` 면 아래 `S3_*` 의 버킷이다. 바꿔도 이미 있는 첨부는 옮기지 않는다. |
 | `S3_ENDPOINT` | 아니오 | - | 아니오 | 아니오 | S3 호환 저장소의 주소. 비우면 AWS. |
@@ -40,8 +43,8 @@
 | `DODOK_APNS_KEY_ID` | 아니오 | - | 아니오 | 아니오 | 그 키의 ID. |
 | `DODOK_APNS_TEAM_ID` | 아니오 | - | 아니오 | 아니오 | Apple 팀 ID. |
 | `DODOK_FCM_SERVICE_ACCOUNT_PATH` | 아니오 | - | 아니오 | 아니오 | Android 앱 푸시 서비스 계정 JSON 의 경로. 비우면 데이터 폴더의 `fcm/service-account.json`. |
-| `DODOK_MIGRATIONS_DIR` | 아니오 | - | 아니오 | 아니오 | 마이그레이션 폴더. 이미지가 `/app/drizzle` 로 고정한다. |
-| `DODOK_PG_MIGRATIONS_DIR` | 아니오 | - | 아니오 | 아니오 | PostgreSQL 마이그레이션 폴더. 이미지가 `/app/drizzle-pg` 로 고정한다. |
+| `DODOK_MIGRATIONS_DIR` | 아니오 | - | 아니오 | 아니오 | PostgreSQL 마이그레이션 폴더. 이미지가 `/app/drizzle-pg` 로 고정한다. |
+| `DODOK_SQLITE_MIGRATIONS_DIR` | 아니오 | - | 아니오 | 아니오 | 0.3.0 앞의 SQLite 마이그레이션 폴더. 옛 자료를 옮길 때 쓴다. 이미지가 `/app/drizzle` 로 고정한다. |
 | `DODOK_PLUGIN_DIR` | 아니오 | - | 아니오 | 아니오 | 내려 줄 플러그인 파일의 폴더. 이미지가 `/app/plugin` 으로 고정한다. |
 | `DODOK_RUNNER_DIR` | 아니오 | - | 아니오 | 아니오 | 내려 줄 러너 파일의 폴더. 이미지가 `/app/runner` 로 고정한다. |
 | `DODOK_WEB_DIR` | 아니오 | - | 아니오 | 아니오 | 빌드된 웹의 폴더. 이미지가 `/app/web` 으로 고정한다. 없으면 웹을 내지 않는다. |

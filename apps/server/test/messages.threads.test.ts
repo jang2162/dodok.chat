@@ -1,12 +1,12 @@
 import { mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { dodokSessionKey, Message } from "@dodok/shared";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
 import type { Db } from "../src/db/client";
-import { agentSessions, channelMembers, memberships, users } from "../src/db/schema.sqlite";
+import { agentSessions, channelMembers, memberships, users } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import {
@@ -25,12 +25,12 @@ import { insertRun } from "../src/modules/runs/store";
 import { ensureSession } from "../src/modules/sessions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { bootTestApp, login } from "./helpers/app";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, watchQueries, rawSql, inOrg, tid } from "./helpers/db";
 import { channelConversation, createDirectChannelForTest, seedWorkspace, sendTarget } from "./helpers/seed";
 import { connectWire, recordEvents, type WireClient, waitFor } from "./helpers/wire";
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
   const created: Message[] = [];
   const updated: Message[] = [];
@@ -43,7 +43,7 @@ async function setup() {
     updated.push(message);
     order.push(`updated:${message.id}`);
   });
-  const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
+  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "jang" });
   const logger = { warn: vi.fn() };
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const other = await createChannel(db, { workspaceId, createdBy: userId, name: "other" });
@@ -76,13 +76,12 @@ async function setup() {
   return { db, bus, created, updated, order, workspaceId, userId, channel, other, agent, human, agentSays };
 }
 
-/** messages 를 읽는 질의 수 — 트랜잭션 안(tx)의 질의도 같은 연결의 prepare 를 거친다. 쓰기(insert into)는 세지 않는다 */
-function countMessageReads(db: Db): { count(): number; restore(): void } {
-  const spy = vi.spyOn(db.$client, "prepare");
+/** messages 를 읽는 질의 수 — 쓰기(insert into)는 세지 않는다 */
+function countMessageReads(): { count(): number; restore(): void } {
+  const seen = watchQueries();
   return {
-    count: () =>
-      spy.mock.calls.filter(([s]) => /^select/i.test(String(s)) && /from "messages"/.test(String(s))).length,
-    restore: () => spy.mockRestore(),
+    count: () => seen.texts.filter((s) => /^select/i.test(s) && /from "messages"/.test(s)).length,
+    restore: seen.restore,
   };
 }
 
@@ -156,23 +155,19 @@ describe("스레드 답글 저장·요약", () => {
     expect(summary?.agentIds[0]).toBe(agents[10]?.id);
   });
 
-  function person(t: Awaited<ReturnType<typeof setup>>, handle: string): string {
+  async function person(t: Awaited<ReturnType<typeof setup>>, handle: string): Promise<string> {
     const id = uuid();
-    t.db
-      .insert(users)
-      .values({
-        id,
-        workspaceId: t.workspaceId,
-        handle,
-        displayName: handle,
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    t.db
+    await t.db.insert(users).values({
+      id,
+      workspaceId: t.workspaceId,
+      handle,
+      displayName: handle,
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await t.db
       .insert(memberships)
-      .values({ id: uuid(), workspaceId: t.workspaceId, userId: id, role: "member" })
-      .run();
+      .values({ id: uuid(), workspaceId: t.workspaceId, userId: id, role: "member" });
     return id;
   }
   const personSays = async (
@@ -192,7 +187,7 @@ describe("스레드 답글 저장·요약", () => {
   it("summary participants are recent-first, deduped, root author last", async () => {
     const t = await setup();
     const dev = await t.agent("dev");
-    const mia = person(t, "mia");
+    const mia = await person(t, "mia");
     const root = await t.human("루트");
     await t.agentSays(dev.id, "dev 답", root.id);
     await personSays(t, mia, "mia 답", root.id);
@@ -617,7 +612,7 @@ describe("listMessages 스코프·around", () => {
       await big.human("b", { threadRootId: root.id });
     }
     const count = async (db: Db, channelId: string) => {
-      const spy = countMessageReads(db);
+      const spy = countMessageReads();
       try {
         const page = await listMessages(db, channelId, { limit: 50 });
         return { reads: spy.count(), roots: page.messages.filter((m) => m.threadSummary).length };
@@ -641,7 +636,7 @@ describe("listMessages 스코프·around", () => {
       const cut = (await t.human("경계")).seq;
       for (const id of [...ids].reverse()) await t.human("답", { threadRootId: id });
       const page = await listMessages(t.db, t.channel.id, { afterSeq: cut, limit: 50, scope: "all" });
-      const spy = countMessageReads(t.db);
+      const spy = countMessageReads();
       try {
         const got = await threadRootsOf(t.db, t.channel.id, page.messages);
         expect(got.map((m) => m.id)).toEqual(ids);
@@ -671,45 +666,30 @@ describe("DB — 스레드 열·세션 유일성", () => {
       promptRevisionAtStart: 1,
       threadRootId,
     });
-    await t.db
-      .insert(agentSessions)
-      .values(await row("s1", null))
-      .run();
+    await t.db.insert(agentSessions).values(await row(tid("s1"), null));
     await expect(async () =>
-      t.db
-        .insert(agentSessions)
-        .values(await row("s2", null))
-        .run(),
-    ).rejects.toThrow(/UNIQUE/);
-    await t.db
-      .insert(agentSessions)
-      .values(await row("s3", root.id))
-      .run();
+      t.db.insert(agentSessions).values(await row(tid("s2"), null)),
+    ).rejects.toMatchObject({ cause: { code: "23505" } });
+    await t.db.insert(agentSessions).values(await row(tid("s3"), root.id));
     await expect(async () =>
-      t.db
-        .insert(agentSessions)
-        .values(await row("s4", root.id))
-        .run(),
-    ).rejects.toThrow(/UNIQUE/);
-    expect(await t.db.select().from(agentSessions).all()).toHaveLength(2);
+      t.db.insert(agentSessions).values(await row(tid("s4"), root.id)),
+    ).rejects.toMatchObject({ cause: { code: "23505" } });
+    expect(await t.db.select().from(agentSessions)).toHaveLength(2);
   });
 
   it("ensureSession 은 스레드 행이 있어도 채널 세션 행을 따로 만든다", async () => {
     const t = await setup();
     const dev = await t.agent("dev");
     const root = await t.human("루트");
-    await t.db
-      .insert(agentSessions)
-      .values({
-        id: "thread-row",
-        channelId: t.channel.id,
-        conversationId: await channelConversation(t.db, t.channel.id),
-        agentId: dev.id,
-        sessionKey: "thread-key",
-        promptRevisionAtStart: 1,
-        threadRootId: root.id,
-      })
-      .run();
+    await t.db.insert(agentSessions).values({
+      id: tid("thread-row"),
+      channelId: t.channel.id,
+      conversationId: await channelConversation(t.db, t.channel.id),
+      agentId: dev.id,
+      sessionKey: "thread-key",
+      promptRevisionAtStart: 1,
+      threadRootId: root.id,
+    });
     const adapter = { sessionKeyFor: dodokSessionKey };
     const { session } = await ensureSession(t.db, adapter, {
       conversationId: await channelConversation(t.db, t.channel.id),
@@ -719,7 +699,7 @@ describe("DB — 스레드 열·세션 유일성", () => {
       threadRootId: null,
       sessionKey: `agent:dev:dodok:channel:${await channelConversation(t.db, t.channel.id)}`,
     });
-    expect(session.id).not.toBe("thread-row");
+    expect(session.id).not.toBe(tid("thread-row"));
     expect(
       (
         await ensureSession(t.db, adapter, {
@@ -728,14 +708,17 @@ describe("DB — 스레드 열·세션 유일성", () => {
         })
       ).session.id,
     ).toBe(session.id);
-    expect(await t.db.select().from(agentSessions).all()).toHaveLength(2);
+    expect(await t.db.select().from(agentSessions)).toHaveLength(2);
   });
 
   it("runs 에 thread_root_id 열이 있다", async () => {
     const t = await setup();
-    const cols = (await t.db.all<{ name: string }>(sql`select name from pragma_table_info('runs')`)).map(
-      (c) => c.name,
-    );
+    const cols = (
+      await rawSql<{ name: string }>(
+        t.db,
+        "SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'runs'",
+      )
+    ).map((c) => c.name);
     expect(cols).toContain("thread_root_id");
   });
 });
@@ -1012,14 +995,14 @@ describe("wire·REST — 스레드", () => {
     const root = await post(channel.id, "루트");
     const reply = await post(channel.id, "답", root.id);
     const elsewhere = await post(other.id, "다른 채널 루트");
-    const stranger = seedWorkspace(app.db, { userHandle: "thread-stranger" });
-    const foreignChannel = await createChannel(app.db, {
+    const stranger = await seedWorkspace(app.db, { userHandle: "thread-stranger" });
+    const foreignChannel = await createChannel(inOrg(app.db, stranger.workspaceId), {
       workspaceId: stranger.workspaceId,
       createdBy: stranger.userId,
       name: "foreign",
     });
-    const foreignRoot = await createUserMessage(app.db, app.bus, {
-      conversationId: await channelConversation(app.db, foreignChannel.id),
+    const foreignRoot = await createUserMessage(inOrg(app.db, stranger.workspaceId), app.bus, {
+      conversationId: await channelConversation(inOrg(app.db, stranger.workspaceId), foreignChannel.id),
       authorId: stranger.userId,
       bodyMd: "남의 워크스페이스",
       clientMsgId: "foreign-1",
@@ -1055,7 +1038,7 @@ describe("wire·REST — 스레드", () => {
     const updated = waitFor(socket, "message.updated", (p) => p.message.id === root.id);
     const bare = await getMessage(app.db, root.id);
     expect(bare?.threadSummary).toBeUndefined();
-    await app.bus.emit("message.updated", { message: bare as Message });
+    await app.db.section(async () => app.bus.emit("message.updated", { message: bare as Message }));
     expect((await updated).message.threadSummary).toMatchObject({ count: 1 });
   });
 
@@ -1081,26 +1064,24 @@ describe("wire·REST — 스레드", () => {
 // direct(사람 간 DM) 의 글 — 스레드는 채널처럼 열리고(사람 간 DM 스펙 결정 10), 멘션은 일반 채널에서만 토큰이 된다(기본이 닫힘)
 describe("direct 의 글", () => {
   async function directSetup() {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
-    const { workspaceId, userId: mia } = seedWorkspace(db, { userHandle: "mia" });
-    const person = (handle: string) => {
+    const { workspaceId, userId: mia } = await seedWorkspace(db, { userHandle: "mia" });
+    const person = async (handle: string) => {
       const id = uuid();
-      db.insert(users)
-        .values({
-          id,
-          workspaceId,
-          handle,
-          displayName: handle,
-          authProvider: "local",
-          createdAt: new Date(),
-        })
-        .run();
-      db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role: "member" }).run();
+      await db.insert(users).values({
+        id,
+        workspaceId,
+        handle,
+        displayName: handle,
+        authProvider: "local",
+        createdAt: new Date(),
+      });
+      await db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role: "member" });
       return id;
     };
-    const jun = person("jun");
-    const outsider = person("kai");
+    const jun = await person("jun");
+    const outsider = await person("kai");
     const direct = await createDirectChannelForTest(db, { workspaceId, createdBy: mia, userIds: [jun] });
     return { db, bus, mia, jun, outsider, direct, conversationId: await channelConversation(db, direct.id) };
   }
@@ -1125,15 +1106,16 @@ describe("direct 의 글", () => {
 
   it("참여자가 아닌 사람의 멘션 토큰은 멘션이 되지 않고 그 사람을 멤버로 들이지 않는다", async () => {
     const { db, bus, mia, outsider, direct, conversationId } = await directSetup();
-    const members = () =>
-      db
-        .select({ id: channelMembers.memberId })
-        .from(channelMembers)
-        .where(eq(channelMembers.channelId, direct.id))
-        .all()
+    const members = async () =>
+      (
+        await db
+          .select({ id: channelMembers.memberId })
+          .from(channelMembers)
+          .where(eq(channelMembers.channelId, direct.id))
+      )
         .map((r) => r.id)
         .sort();
-    const before = members();
+    const before = await members();
     const message = await createUserMessage(db, bus, {
       conversationId,
       authorId: mia,
@@ -1142,6 +1124,6 @@ describe("direct 의 글", () => {
     });
     expect(message.mentions.users).toEqual([]);
     expect(message.bodyMd).not.toContain(`<@u:${outsider}>`);
-    expect(members()).toEqual(before);
+    expect(await members()).toEqual(before);
   });
 });

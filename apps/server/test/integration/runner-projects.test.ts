@@ -2,7 +2,7 @@
  * 러너 일반화 계획 태스크 6 — 완료 기준 1~4 를 앱 REST 로 끝에서 끝까지(스펙 10장). 실제 서버(실제 러너 어댑터) + 나무를 쥔 가짜 러너
  * (`fakes/fake-runner.ts` 의 tree — 실제 러너처럼 fs.list·project.check 를 답하고 런마다 천장을 본다) + wire 클라이언트. 모델 런 0.
  * 가짜 러너는 비밀 루트 경로(`/tmp/dodok-secret-root-<uuid>`)를 쥐고 작업 디렉터리를 거기서 풀지만, 실제 러너처럼 서버로는 루트 id·상대
- * 경로만 보낸다 — 흐름마다 끝에 DB 파일·서버 로그·REST 응답·wire 메시지에 그 경로가 없는지 본다(완료 기준 4)
+ * 경로만 보낸다 — 흐름마다 끝에 DB 의 모든 줄·서버 로그·REST 응답·wire 메시지에 그 경로가 없는지 본다(완료 기준 4)
  */
 import {
   type Agent,
@@ -14,12 +14,11 @@ import {
   type RunnerRunStart,
 } from "@dodok/shared";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FAKE_CLAUDE_PROGRAM, type FakeRunner, type FakeTree, startFakeRunner } from "../fakes/fake-runner";
+import { dumpText } from "../helpers/db";
 import { bootLiveApp, type LiveApp } from "../helpers/live-app";
 import { openChannelWire, rest, sendMessage, type WireLog } from "../helpers/scenario-steps";
 import type { WireClient } from "../helpers/wire";
@@ -68,7 +67,6 @@ const claudeWith = (ceiling: Partial<(typeof FAKE_CLAUDE_PROGRAM)["ceiling"]>, a
 
 describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => {
   let live: LiveApp | undefined;
-  let dbDir: string | undefined;
   const sockets: WireClient[] = [];
   const runners: FakeRunner[] = [];
 
@@ -77,8 +75,6 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
     for (const socket of sockets.splice(0)) socket.close();
     await live?.close();
     live = undefined;
-    if (dbDir) rmSync(dbDir, { recursive: true, force: true });
-    dbDir = undefined;
   });
 
   /**
@@ -87,8 +83,7 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
    */
   async function start() {
     const secret = `/tmp/dodok-secret-root-${randomUUID()}`;
-    dbDir = mkdtempSync(join(tmpdir(), "dodok-runner-projects-"));
-    const dbPath = join(dbDir, "dodok.sqlite");
+    const dbPath = `runner-projects-${randomUUID()}`;
     const lines: string[] = [];
     /** REST 응답 본문 — 화면이 받는 것 */
     const seen: string[] = [];
@@ -130,24 +125,16 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
       return { channel, log };
     };
 
-    /** DB 파일(+WAL)·서버 로그·REST 응답·wire 메시지 어디에도 비밀 루트가 없다 — 앱을 닫은 뒤 */
+    /** DB 의 모든 줄·서버 로그·REST 응답·wire 메시지 어디에도 비밀 루트가 없다 — 앱을 닫은 뒤 */
     const assertNoHostPath = async (logs: WireLog[]) => {
       const wire = logs.map((l) => JSON.stringify([l.created, l.updated, l.events])).join("\n");
       await app.close();
-      const read = (p: string) => {
-        try {
-          return readFileSync(p).toString("latin1");
-        } catch {
-          return "";
-        }
-      };
-      const bytes = read(dbPath);
+      const bytes = await dumpText(dbPath);
       expect(bytes.length).toBeGreaterThan(0);
       expect(lines.length).toBeGreaterThan(0);
       expect(seen.length).toBeGreaterThan(0);
       for (const [what, haystack] of [
         ["db", bytes],
-        ["wal", read(`${dbPath}-wal`)],
         ["log", lines.join("\n")],
         ["rest", seen.join("\n")],
         ["wire", wire],
@@ -193,7 +180,7 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
 
   const runOf = (log: WireLog, agentId: string, n = 0) =>
     log.until(
-      () =>
+      async () =>
         log.states
           .filter((s) => s.agentId === agentId)
           .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i)[n],
@@ -209,7 +196,7 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
 
   const ceilingCard = (log: WireLog, runId: string) =>
     log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === runId),
+      async () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === runId),
       `런 ${runId} 의 run_error 카드`,
     );
 
@@ -310,7 +297,7 @@ describe("러너 프로젝트 끝에서 끝까지 — 완료 기준 1~4", () => 
     });
     expect(start0.providerSessionId).toMatch(UUID);
     await log.until(
-      () =>
+      async () =>
         log.created.find(
           (m) => m.authorType === "agent" && m.runId === done.id && m.bodyMd.startsWith("dodok 에서"),
         ),

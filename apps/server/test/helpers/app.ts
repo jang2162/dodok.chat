@@ -6,11 +6,12 @@ import { hasGateways } from "../../src/adapters/types";
 import { type App, type AppDeps, createApp } from "../../src/app";
 import { createLatestRunnerVersion } from "../../src/modules/runners/latest";
 import { createLatestPluginRelease } from "../../src/modules/setup/plugin-latest";
-import { loadConfig } from "../../src/config";
-import { memberships, users } from "../../src/db/schema.sqlite";
+import { loadConfig, type ServerConfig } from "../../src/config";
+import { memberships, users } from "../../src/db/schema";
 import type { PushTransport, TransportKind } from "../../src/modules/push/transports/types";
 import type { PushSend } from "../../src/modules/push/transports/webpush";
 import { v7 as uuid } from "uuid";
+import { databaseUrlFor, loose, newDatabaseUrl, rememberDatabase } from "./db";
 import { testEnv } from "./env";
 import { insertGateway } from "./gateways";
 
@@ -76,7 +77,8 @@ export async function bootTestApp(
   };
   let app: App;
   try {
-    app = await createApp(loadConfig({ ...testEnv, ...overrides, DODOK_ATTACHMENTS_DIR: dir }), {
+    const env = await withDatabase({ ...testEnv, ...overrides, DODOK_ATTACHMENTS_DIR: dir });
+    app = await createApp(loadConfig(env), {
       ...deps,
       avatarsDir,
       adapters: deps.adapters ?? [new FakeAdapter()],
@@ -90,7 +92,8 @@ export async function bootTestApp(
     remove();
     throw err;
   }
-  if (opts.gateway !== false) seedAppGateway(app);
+  openForTest(app);
+  if (opts.gateway !== false) await seedAppGateway(app);
   attachmentsDirs.set(app, dir);
   avatarsDirs.set(app, avatarsDir);
   const close = app.close.bind(app);
@@ -99,9 +102,33 @@ export async function bootTestApp(
   return app;
 }
 
+/**
+ * 앱마다 새 DB 를 준다. 재부팅을 재는 시험은 `DODOK_DB_PATH` 에 같은 이름을 준다 — 같은 이름이면 같은 PostgreSQL 이다(그 파일을 열지는
+ * 않는다). `DATABASE_URL` 을 직접 주면 그대로 둔다
+ */
+export async function withDatabase(
+  env: Record<string, string | undefined>,
+): Promise<Record<string, string | undefined>> {
+  if (env.DATABASE_URL !== testEnv.DATABASE_URL) return env;
+  const name = env.DODOK_DB_PATH;
+  const url = name === undefined || name === ":memory:" ? await newDatabaseUrl() : await databaseUrlFor(name);
+  return { ...env, DATABASE_URL: url, DATABASE_POOL_MAX: "4", DODOK_DB_PATH: ":memory:" };
+}
+
+/** `createApp` 을 직접 부르는 시험의 설정 — 새 DB 를 준다. 뜬 앱은 `openForTest` 로 연다 */
+export const testConfig = async (env: Record<string, string | undefined>): Promise<ServerConfig> =>
+  loadConfig(await withDatabase(env));
+
+/** 시험이 `app.db` 로 구역 밖에서 질의할 수 있게 한다. 서버 안의 것은 그대로다 */
+export function openForTest(app: App): App {
+  rememberDatabase(app.db, app.databaseUrl);
+  app.db = loose(app.db);
+  return app;
+}
+
 /** FakeAdapter 기본 연결의 Gateway 를 그 앱의 DB 와 OpenClaw 어댑터에 넣는다 — 부팅 뒤 Gateway 를 넣은 것과 같다 */
-export function seedAppGateway(app: App): void {
-  const gateway = insertGateway(app.db, app.workspaceId);
+export async function seedAppGateway(app: App): Promise<void> {
+  const gateway = await insertGateway(app.db, app.workspaceId);
   const openclaw = app.registry.forProvider("openclaw");
   if (openclaw && hasGateways(openclaw)) openclaw.upsertGateway(gateway);
 }
@@ -130,17 +157,14 @@ export async function userWithRole(
     { id, email: `${handle}@dodok.local`, name: handle, emailVerified: true },
     { method: "email-password" },
   );
-  app.db
-    .insert(users)
-    .values({
-      id,
-      workspaceId: app.workspaceId,
-      handle,
-      displayName: handle,
-      authProvider: "local",
-      createdAt: new Date(),
-    })
-    .run();
-  app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role }).run();
+  await app.db.insert(users).values({
+    id,
+    workspaceId: app.workspaceId,
+    handle,
+    displayName: handle,
+    authProvider: "local",
+    createdAt: new Date(),
+  });
+  await app.db.insert(memberships).values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role });
   return { id, token: (await ctx.internalAdapter.createSession(id)).token };
 }

@@ -10,20 +10,21 @@ import pino from "pino";
 import { v7 as uuid } from "uuid";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client";
-import { agents, runs, users } from "../src/db/schema.sqlite";
+import { agents, runs, users } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { createChannel } from "../src/modules/channels/service";
 import { createOpsService, type OpsService } from "../src/modules/ops/service";
 import { runsSummary, USAGE_TRUSTED_PROGRAMS } from "../src/modules/ops/summary";
 import { insertRun } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import {
   channelConversation,
   createDirectChannelForTest,
   createDmChannelForTest,
   createRunnerAgentForTest,
   seedWorkspace,
+  seedConversation,
 } from "./helpers/seed";
 
 // 「하루」는 서버 현지 자정 — 현지 시각 생성자로 TZ 와 무관하게 경계를 만든다
@@ -42,8 +43,8 @@ let general: string;
 let random: string;
 
 beforeEach(async () => {
-  db = newTestDb();
-  ({ workspaceId, userId } = seedWorkspace(db));
+  db = await newTestDb();
+  ({ workspaceId, userId } = await seedWorkspace(db));
   clock = NOW;
   ops = await createOpsService({
     db,
@@ -78,8 +79,7 @@ async function run(
   await db
     .update(runs)
     .set({ status, ...(usage ? { usage } : {}) })
-    .where(eq(runs.id, id))
-    .run();
+    .where(eq(runs.id, id));
 }
 
 /** clock 을 at 으로 옮겨 run_limit 사건을 남긴다(관문이 남기는 모양) */
@@ -169,19 +169,28 @@ describe("runsSummary 합계", () => {
   });
 
   it("다른 워크스페이스의 런은 세지 않는다", async () => {
-    const other = seedWorkspace(db, { userHandle: "other" });
-    const agent = await createAgent(db, {
+    const other = await seedWorkspace(db, { userHandle: "other" });
+    const agent = await createAgent(inOrg(db, other.workspaceId), {
       workspaceId: other.workspaceId,
       providerAgentId: "xx",
       handle: "xx",
       name: "X",
     });
-    const ch = await createChannel(db, {
+    const ch = await createChannel(inOrg(db, other.workspaceId), {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "theirs",
     });
-    await run(ch.id, agent.id, DAY(25, 9));
+    await insertRun(inOrg(db, other.workspaceId), {
+      channelId: ch.id,
+      conversationId: await seedConversation(inOrg(db, other.workspaceId), ch.id),
+      agentId: agent.id,
+      triggerKind: "mention",
+      rootMessageId: ROOT,
+      relayDepth: 0,
+      sessionKey: "k",
+      createdAt: DAY(25, 9),
+    });
     const s = await summary(1);
     expect(row(s.byChannel, ch.id)).toBeUndefined();
     expect(row(s.byAgent, agent.id)).toBeUndefined();
@@ -196,17 +205,14 @@ describe("runsSummary 합계", () => {
 describe("runsSummary DM", () => {
   it("주인이 다른 DM 둘의 런은 「DM」 한 줄로 합쳐진다 — 채널 id·이름·주인 id 가 응답에 없다", async () => {
     const other = uuid();
-    await db
-      .insert(users)
-      .values({
-        id: other,
-        workspaceId,
-        handle: "mia",
-        displayName: "mia",
-        authProvider: "local",
-        createdAt: NOW,
-      })
-      .run();
+    await db.insert(users).values({
+      id: other,
+      workspaceId,
+      handle: "mia",
+      displayName: "mia",
+      authProvider: "local",
+      createdAt: NOW,
+    });
     const mine = await createDmChannelForTest(db, { workspaceId, ownerId: userId, agentId: dev });
     const theirs = await createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: fin });
     const quiet = await createDmChannelForTest(db, { workspaceId, ownerId: other, agentId: dev });
@@ -243,16 +249,16 @@ describe("runsSummary DM", () => {
   });
 
   // 사람 DM·그룹 DM(direct)도 같은 「DM」 한 줄에(사람 간 DM 스펙 7.5) — 이름(「direct」)·참여자가 응답에 없다
-  const mia = () => {
+  const mia = async () => {
     const id = uuid();
-    db.insert(users)
-      .values({ id, workspaceId, handle: "mia", displayName: "mia", authProvider: "local", createdAt: NOW })
-      .run();
+    await db
+      .insert(users)
+      .values({ id, workspaceId, handle: "mia", displayName: "mia", authProvider: "local", createdAt: NOW });
     return id;
   };
 
   it("direct 런과 dm 런은 같은 「DM」 한 줄에 합쳐진다 — 채널 id·이름·참여자 id 가 응답에 없다", async () => {
-    const other = mia();
+    const other = await mia();
     const group = await createDirectChannelForTest(db, {
       workspaceId,
       createdBy: userId,
@@ -274,7 +280,11 @@ describe("runsSummary DM", () => {
   });
 
   it("direct 런만 있어도 그 줄은 kind 가 dm 인 「DM」 줄이다", async () => {
-    const group = await createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [mia()] });
+    const group = await createDirectChannelForTest(db, {
+      workspaceId,
+      createdBy: userId,
+      userIds: [await mia()],
+    });
     await run(group.id, dev, DAY(25, 9));
     expect((await summary(1)).byChannel).toEqual([
       { id: OPS_DM_ROW_ID, name: "DM", kind: "dm", runs: 1, failed: 0, aborted: 0, blocked: 0 },
@@ -283,7 +293,7 @@ describe("runsSummary DM", () => {
 
   it("모르는 kind 채널의 런은 채널별 줄에 이름으로 실리지 않는다", async () => {
     const strange = (await createChannel(db, { workspaceId, createdBy: userId, name: "secret-zzz" })).id;
-    await db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${strange}`);
+    await db.execute(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${strange}`);
     await run(general, dev, DAY(25, 9));
     await run(strange, dev, DAY(25, 9));
     const s = await summary(1);
@@ -299,7 +309,7 @@ describe("runsSummary usage", () => {
   beforeEach(async () => {
     coder = (await createAgent(db, { workspaceId, providerAgentId: "coder", handle: "coder", name: "Coder" }))
       .id;
-    await db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, coder)).run();
+    await db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, coder));
     await run(general, dev, DAY(25, 9), "done", { inputTokens: 100, outputTokens: 20, costUsd: 0.25 });
     await run(general, dev, DAY(25, 9), "done", { inputTokens: 5, costUsd: 0.5 });
     await run(general, fin, DAY(25, 9), "done"); // usage 없음 — 0 으로 더한다
@@ -346,8 +356,7 @@ describe("runsSummary usage", () => {
     await db
       .update(agents)
       .set({ provider: "runner", program: "codex" })
-      .where(inArray(agents.id, [dev, fin]))
-      .run();
+      .where(inArray(agents.id, [dev, fin]));
     const s = await summary(1, new Set(["codex"]));
     expect(s.usageTrustedPrograms).toEqual(["codex"]);
     expect(row(s.byChannel, general)).toMatchObject({ tokens: 125, costUsd: 0.75 });
@@ -368,7 +377,7 @@ describe("runsSummary usage", () => {
         name: "Writer",
       })
     ).id;
-    await db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, writer)).run();
+    await db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, writer));
     await run(general, coder, DAY(25, 10), "done", { inputTokens: 1, costUsd: 0.1, costKind: "api" });
     await run(general, coder, DAY(25, 10), "done", {
       inputTokens: 1,

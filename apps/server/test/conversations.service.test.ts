@@ -8,8 +8,8 @@ import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { authorizeConversationManage } from "../src/auth/policies";
 import { roleOf } from "../src/auth/roles";
-import type { Db } from "../src/db/client";
-import { attachments, channels, conversations, memberships, messages, users } from "../src/db/schema.sqlite";
+import { type Db, one } from "../src/db/client";
+import { attachments, channels, conversations, memberships, messages, users } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { createLocalBlobStore } from "../src/modules/attachments/blob-store";
 import { uploadAttachment } from "../src/modules/attachments/service";
@@ -28,7 +28,7 @@ import { createAgentMessage, createSystemMessage, sendUserMessage } from "../src
 import { createRunGate } from "../src/modules/ops/budget";
 import { setReaction } from "../src/modules/reactions/service";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { makePng } from "./helpers/png";
 import { createDirectChannelForTest, seedWorkspace } from "./helpers/seed";
 
@@ -37,22 +37,27 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function addUser(db: Db, workspaceId: string, handle: string, role: TeamRole = "member"): string {
+async function addUser(
+  db: Db,
+  workspaceId: string,
+  handle: string,
+  role: TeamRole = "member",
+): Promise<string> {
   const id = uuid();
-  db.insert(users)
-    .values({ id, workspaceId, handle, displayName: handle, authProvider: "local", createdAt: new Date() })
-    .run();
-  db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role }).run();
+  await db
+    .insert(users)
+    .values({ id, workspaceId, handle, displayName: handle, authProvider: "local", createdAt: new Date() });
+  await db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role });
   return id;
 }
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
-  const { workspaceId, userId: owner } = seedWorkspace(db, { userHandle: "owner" });
-  await db.insert(memberships).values({ id: uuid(), workspaceId, userId: owner, role: "owner" }).run();
-  const mia = addUser(db, workspaceId, "mia");
-  const noah = addUser(db, workspaceId, "noah");
+  const { workspaceId, userId: owner } = await seedWorkspace(db, { userHandle: "owner" });
+  await db.insert(memberships).values({ id: uuid(), workspaceId, userId: owner, role: "owner" });
+  const mia = await addUser(db, workspaceId, "mia");
+  const noah = await addUser(db, workspaceId, "noah");
   const channel = await createChannel(db, { workspaceId, createdBy: owner, name: "general" });
   const dev = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
   await addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, { warn: () => {} });
@@ -100,8 +105,8 @@ async function setup() {
       attachments: opts.attachments,
     });
   };
-  const conversationRows = () =>
-    db.select().from(conversations).where(eq(conversations.channelId, channel.id)).all();
+  const conversationRows = async () =>
+    db.select().from(conversations).where(eq(conversations.channelId, channel.id));
   const abortConversation = vi.fn(async (_id: string) => {});
   const close = (conversationId: string, closed: boolean, byUserId = mia) =>
     setConversationClosed({ db, bus, runs: { abortConversation } }, { conversationId, byUserId, closed });
@@ -170,13 +175,13 @@ describe("autoTitle — 첫 메시지 본문의 읽는 글 앞 40 코드 포인�
 describe("세션 서비스", () => {
   it("채널을 만들어도 세션은 없다 — 세션을 안 주거나(다리를 걷었다, 판정 PS4) 둘 다 주면 VALIDATION 이고 아무것도 생기지 않는다. newConversation 의 첫 글은 자동 제목, 다음 보내기는 그 세션", async () => {
     const t = await setup();
-    expect(t.conversationRows()).toEqual([]);
+    expect(await t.conversationRows()).toEqual([]);
     expect(await code(async () => t.send({ bodyMd: "세션 없이" }))).toBe("VALIDATION");
     expect(await code(async () => t.send({ conversationId: uuid(), newConversation: {} }))).toBe(
       "VALIDATION",
     );
-    expect(t.conversationRows()).toEqual([]);
-    expect(await t.db.select().from(messages).all()).toEqual([]);
+    expect(await t.conversationRows()).toEqual([]);
+    expect(await t.db.select().from(messages)).toEqual([]);
     const first = await t.send({ newConversation: {}, bodyMd: "@dev 배포 일정\n잡아 줘" });
     expect(first.created).toBe(true);
     expect(first.conversation).toMatchObject({
@@ -190,7 +195,7 @@ describe("세션 서비스", () => {
     const second = await t.send({ conversationId: first.message.conversationId });
     expect(second.conversation).toBeUndefined();
     expect(second.message.conversationId).toBe(first.conversation?.id);
-    expect(t.conversationRows()).toHaveLength(1);
+    expect(await t.conversationRows()).toHaveLength(1);
   });
 
   it("newConversation — 대화 행과 메시지가 함께 생기고 제목은 준 값(user), 안 주면 자동 제목. conversation.created 는 message.created 앞에 한 번", async () => {
@@ -205,7 +210,7 @@ describe("세션 서비스", () => {
     expect(untitled.conversation).toMatchObject({ title: "두 번째 세션", titleSource: "auto" });
     expect(untitled.message.conversationId).not.toBe(titled.message.conversationId);
     expect(t.created.map((c) => c.id)).toEqual([titled.conversation?.id, untitled.conversation?.id]);
-    expect(t.conversationRows()).toHaveLength(2);
+    expect(await t.conversationRows()).toHaveLength(2);
   });
 
   it("[Review Focus 1] 같은 clientMsgId 로 newConversation 을 두 번 — 세션 1·메시지 1, 두 번째는 같은 메시지를 이벤트 없이", async () => {
@@ -215,8 +220,8 @@ describe("세션 서비스", () => {
     expect(retry.created).toBe(false);
     expect(retry.message.id).toBe(first.message.id);
     expect(retry.message.conversationId).toBe(first.conversation?.id);
-    expect(t.conversationRows()).toHaveLength(1);
-    expect(await t.db.select().from(messages).where(eq(messages.clientMsgId, "again")).all()).toHaveLength(1);
+    expect(await t.conversationRows()).toHaveLength(1);
+    expect(await t.db.select().from(messages).where(eq(messages.clientMsgId, "again"))).toHaveLength(1);
     expect(t.created).toHaveLength(1);
     expect(t.messagesCreated).toHaveLength(1);
   });
@@ -227,14 +232,14 @@ describe("세션 서비스", () => {
     await updateChannel(t.db, t.channel.id, { sessionPolicy: { create: "managers" } });
     expect(await code(async () => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
     expect((await t.send({ conversationId: open, userId: t.noah })).created).toBe(true);
-    expect(t.conversationRows()).toHaveLength(1);
+    expect(await t.conversationRows()).toHaveLength(1);
 
     await setSessionManager(t.db, t.channel.id, t.noah, true);
     expect((await t.send({ newConversation: {}, userId: t.noah })).conversation?.createdBy).toEqual({
       type: "user",
       id: t.noah,
     });
-    const admin = addUser(t.db, t.workspaceId, "ada", "admin");
+    const admin = await addUser(t.db, t.workspaceId, "ada", "admin");
     expect((await t.send({ newConversation: {}, userId: admin })).created).toBe(true);
     await setSessionManager(t.db, t.channel.id, t.noah, false);
     expect(await code(async () => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
@@ -252,14 +257,10 @@ describe("세션 서비스", () => {
     });
     expect((await setSessionManager(t.db, t.channel.id, t.noah, false)).role).toBe("member");
     expect(await code(async () => setSessionManager(t.db, t.channel.id, t.mia, false))).toBe("NOT_FOUND");
-    const gone = addUser(t.db, t.workspaceId, "gone");
-    await t.db
-      .update(memberships)
-      .set({ deactivatedAt: new Date() })
-      .where(eq(memberships.userId, gone))
-      .run();
+    const gone = await addUser(t.db, t.workspaceId, "gone");
+    await t.db.update(memberships).set({ deactivatedAt: new Date() }).where(eq(memberships.userId, gone));
     expect(await code(async () => setSessionManager(t.db, t.channel.id, gone, true))).toBe("NOT_FOUND");
-    const stranger = seedWorkspace(t.db, { userHandle: "stranger" });
+    const stranger = await seedWorkspace(t.db, { userHandle: "stranger" });
     expect(await code(async () => setSessionManager(t.db, t.channel.id, stranger.userId, true))).toBe(
       "NOT_FOUND",
     );
@@ -319,11 +320,10 @@ describe("세션 서비스", () => {
     expect(await codeAsync(() => t.close(lineConversation, true))).toBe("VALIDATION");
 
     // 세션 정책이 managers 여도(행을 직접 바꾼다 — direct 에는 정책을 바꿀 길이 없다) 참여자는 만든다
-    t.db
+    await t.db
       .update(channels)
       .set({ sessionPolicy: { create: "managers" } })
-      .where(eq(channels.id, group.id))
-      .run();
+      .where(eq(channels.id, group.id));
     const made = await pick(group.id, t.noah, { newConversation: {} });
     expect(made.created?.channelId).toBe(group.id);
     const mine = (await pick(group.id, t.mia, { newConversation: {} })).created;
@@ -361,13 +361,13 @@ describe("세션 서비스", () => {
       "VALIDATION",
     );
     expect(await code(async () => t.send({ conversationId: uuid() }))).toBe("NOT_FOUND");
-    const stranger = seedWorkspace(t.db, { userHandle: "stranger" });
-    const foreign = await createChannel(t.db, {
+    const stranger = await seedWorkspace(t.db, { userHandle: "stranger" });
+    const foreign = await createChannel(inOrg(t.db, stranger.workspaceId), {
       workspaceId: stranger.workspaceId,
       createdBy: stranger.userId,
       name: "f",
     });
-    const foreignMessage = await sendUserMessage(t.db, t.bus, {
+    const foreignMessage = await sendUserMessage(inOrg(t.db, stranger.workspaceId), t.bus, {
       conversationId: async (tx) =>
         resolveSendConversation(
           tx,
@@ -452,7 +452,9 @@ describe("세션 서비스", () => {
     expect(await code(async () => t.send({ conversationId, bodyMd: "", attachments: [image.id] }))).toBe(
       "CONVERSATION_CLOSED",
     );
-    expect(t.db.select().from(attachments).where(eq(attachments.id, image.id)).get()?.messageId).toBeNull();
+    expect(
+      (await one(t.db.select().from(attachments).where(eq(attachments.id, image.id))))?.messageId,
+    ).toBeNull();
     // 닫는 순간 돌던 런의 늦은 정본·시스템 메시지는 그 세션에 남는다
     expect(
       (
@@ -498,7 +500,7 @@ describe("세션 서비스", () => {
     const t = await setup();
     const conversationId = (await t.send({ newConversation: {} })).message.conversationId;
     await t.close(conversationId, true);
-    t.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, t.channel.id)).run();
+    await t.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, t.channel.id));
     expect(await code(async () => t.send({ conversationId }))).toBe("CHANNEL_ARCHIVED");
     expect(await codeAsync(() => t.close(conversationId, false))).toBe("CHANNEL_ARCHIVED");
     expect(await code(async () => renameConversation(t.db, t.bus, conversationId, "새 이름"))).toBe(
@@ -537,14 +539,10 @@ describe("세션 서비스", () => {
     await setSessionManager(t.db, t.channel.id, t.noah, true);
     expect(await decide(t.noah)).toBeUndefined();
     expect(await decide(t.owner)).toBeUndefined();
-    const admin = addUser(t.db, t.workspaceId, "ada", "admin");
+    const admin = await addUser(t.db, t.workspaceId, "ada", "admin");
     expect(await decide(admin)).toBeUndefined();
     // 세션 관리자였던 사람을 비활성화하면 행이 남아도 통과하지 않는다(roleOf)
-    await t.db
-      .update(memberships)
-      .set({ deactivatedAt: new Date() })
-      .where(eq(memberships.userId, t.noah))
-      .run();
+    await t.db.update(memberships).set({ deactivatedAt: new Date() }).where(eq(memberships.userId, t.noah));
     expect((await conversationActor(t.db, mine, t.noah)).isManager).toBe(true);
     expect(await decide(t.noah)).toBe("FORBIDDEN");
   });
@@ -567,15 +565,13 @@ describe("세션 서비스", () => {
             ? { lastMessageAt: null, createdAt: new Date(base + i * 1000) }
             : { lastMessageAt: new Date(base + i * 1000) },
         )
-        .where(eq(conversations.id, id))
-        .run();
+        .where(eq(conversations.id, id));
       ids.push(id);
     }
     await t.db
       .update(conversations)
       .set({ closedAt: new Date(), closedBy: t.mia })
-      .where(and(eq(conversations.id, ids[22] as string), isNull(conversations.closedAt)))
-      .run();
+      .where(and(eq(conversations.id, ids[22] as string), isNull(conversations.closedAt)));
     const newestFirst = [...ids].reverse();
 
     const all1 = await listConversations(t.db, t.channel.id, { status: "all" });
@@ -614,8 +610,7 @@ describe("세션 서비스", () => {
       await t.db
         .update(conversations)
         .set({ lastMessageAt: at })
-        .where(eq(conversations.channelId, t.channel.id))
-        .run();
+        .where(eq(conversations.channelId, t.channel.id));
       return { t, ids };
     };
     const { t, ids } = await sameMs(25);
@@ -641,16 +636,14 @@ describe("세션 서비스", () => {
     const older = (await t.send({ newConversation: { title: "옛 세션" } })).message.conversationId;
     const newer = (await t.send({ newConversation: { title: "새 세션" } })).message.conversationId;
     // 활동 시각을 벌려 둔다 — 같은 ms 면 id 로 갈려 최근 열린 세션의 1순위가 시각과 무관해진다
-    t.db
+    await t.db
       .update(conversations)
       .set({ lastMessageAt: new Date("2026-10-25T00:00:00.000Z") })
-      .where(eq(conversations.id, older))
-      .run();
-    t.db
+      .where(eq(conversations.id, older));
+    await t.db
       .update(conversations)
       .set({ lastMessageAt: new Date("2026-10-25T00:00:01.000Z") })
-      .where(eq(conversations.id, newer))
-      .run();
+      .where(eq(conversations.id, newer));
     const before = (await getConversation(t.db, older)) as Conversation;
     expect(await latestOpenConversation(t.db, t.channel.id)).toBe(newer);
 

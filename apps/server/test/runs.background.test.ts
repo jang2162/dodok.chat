@@ -17,7 +17,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { opsEvents, runEvents, runs } from "../src/db/schema.sqlite";
+import { opsEvents, runEvents, runs } from "../src/db/schema";
 import { patchOpsSettings } from "../src/modules/ops/settings";
 import { appendRunEvent, getRun, openSubagents } from "../src/modules/runs/store";
 import {
@@ -118,7 +118,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
 
   const runOf = (log: WireLog, agentId: string, n = 0) =>
     log.until(
-      () =>
+      async () =>
         log.states
           .filter((s) => s.agentId === agentId)
           .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i)[n],
@@ -140,7 +140,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     const run = await getRun(live.app.db, state.id);
     if (!run) throw new Error("원래 런이 없다");
     const reply = await ctx.log.until(
-      () => ctx.log.created.find((m) => m.runId === run.id),
+      async () => ctx.log.created.find((m) => m.runId === run.id),
       "원래 런의 응답",
     );
     return { run, prompt, reply };
@@ -157,7 +157,10 @@ describe("러너 백그라운드 작업 — 서버", () => {
     const { result } = await ctx.runner.followup(
       { sessionKey: run.sessionKey, originRunId: run.id, taskIds: [t.taskId] },
       async (r) => {
-        followupState = await ctx.log.until(() => ctx.log.statesOf(r.runId).at(-1), "추가 응답 run.state");
+        followupState = await ctx.log.until(
+          async () => ctx.log.statesOf(r.runId).at(-1),
+          "추가 응답 run.state",
+        );
         r.final("테스트가 끝났습니다");
       },
     );
@@ -196,7 +199,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     if (!result.ok) throw new Error("추가 응답이 거절됐다");
     expect((await ctx.log.terminal(result.runId)).status).toBe("done");
     const message = await ctx.log.until(
-      () => ctx.log.created.find((m) => m.runId === result.runId),
+      async () => ctx.log.created.find((m) => m.runId === result.runId),
       "추가 응답 메시지",
     );
     expect(message).toMatchObject({ threadRootId: reply.id, bodyMd: "테스트 통과 — 12개" });
@@ -215,7 +218,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     expect(result.deliver).toMatchObject({ threadId: root.id, sessionKey: run.sessionKey });
     expect((await ctx.log.terminal(result.runId)).status).toBe("done");
     const message = await ctx.log.until(
-      () => ctx.log.created.find((m) => m.runId === result.runId),
+      async () => ctx.log.created.find((m) => m.runId === result.runId),
       "추가 응답 메시지",
     );
     expect(message.threadRootId).toBe(root.id);
@@ -228,7 +231,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     const state = await runOf(ctx.log, ctx.coder.id);
     // 빈 답은 정본 없이 finalizing 상한까지 기다린다 — 그 사이에도 원래 런은 이 러너의 런이다
     await ctx.log.until(
-      () => ctx.log.statesOf(state.id).some((s) => s.status === "finalizing"),
+      async () => ctx.log.statesOf(state.id).some((s) => s.status === "finalizing"),
       "원래 런 finalizing",
     );
     const run = await getRun(live.app.db, state.id);
@@ -257,7 +260,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     expect(result).toEqual({ ok: false, reason: "closed" });
     const text = followupRefusedText("세션이 닫혀");
     expect(text).toBe("백그라운드 작업이 끝났지만 세션이 닫혀 이어서 답하지 못했습니다");
-    await ctx.log.until(() => systemIn(ctx.log, reply.id, text).length === 1, "거절 알림");
+    await ctx.log.until(async () => systemIn(ctx.log, reply.id, text).length === 1, "거절 알림");
     // 런을 만들지 않았다
     expect(ctx.log.states.slice(before).filter((s) => s.agentId === ctx.coder.id)).toEqual([]);
   });
@@ -273,7 +276,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     });
     expect(result).toEqual({ ok: false, reason: "limit" });
     await ctx.log.until(
-      () =>
+      async () =>
         systemIn(ctx.log, reply.id, "백그라운드 작업이 끝났지만 오늘 런 한도로 이어서 답하지 못했습니다")
           .length === 1,
       "한도 거절 알림",
@@ -281,7 +284,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     // 그 스레드의 시스템 글은 거절 글 하나 — 관문의 run_limit 알림이 따로 붙지 않는다(운영 사건은 남는다)
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(ctx.log.created.filter((m) => m.kind === "system" && m.threadRootId === reply.id)).toHaveLength(1);
-    expect(live.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "run_limit")).all()).toHaveLength(1);
+    expect(await live.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "run_limit"))).toHaveLength(1);
   });
 
   it("rejects followup for a run of another runner", async () => {
@@ -420,7 +423,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
     // 다시 붙었지만(러너 재시작) 그 세션의 목록을 보내지 않는다
     await ctx.runner.reconnect();
     await ctx.log.until(
-      () =>
+      async () =>
         systemIn(ctx.log, first.reply.id, BACKGROUND_LOST_TEXT).length === 1 &&
         systemIn(ctx.log, second.reply.id, BACKGROUND_LOST_TEXT).length === 1,
       "죽음 알림",
@@ -502,14 +505,14 @@ describe("러너 백그라운드 작업 — 서버", () => {
       stepName,
       subagentRunId,
     });
-    const storedOf = (runId: string) =>
-      live.app.db
-        .select({ payload: runEvents.payload })
-        .from(runEvents)
-        .where(eq(runEvents.runId, runId))
-        .orderBy(runEvents.seq)
-        .all()
-        .map((r) => r.payload);
+    const storedOf = async (runId: string) =>
+      (
+        await live.app.db
+          .select({ payload: runEvents.payload })
+          .from(runEvents)
+          .where(eq(runEvents.runId, runId))
+          .orderBy(runEvents.seq)
+      ).map((r) => r.payload);
     const isOpen = async (runId: string, subagentRunId: string) =>
       (await openSubagents(live.app.db, runId)).has(subagentRunId);
     const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -518,7 +521,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
       const ctx = await start();
       const { run } = await originRun(ctx);
       const sub = await openSubagent(run.id);
-      const last = storedOf(run.id).at(-1)?.seq ?? 0;
+      const last = (await storedOf(run.id)).at(-1)?.seq ?? 0;
       const seen: Array<{ seq: number; channelId: string }> = [];
       live.app.bus.on("run.event", (p) => seen.push({ seq: p.event.seq, channelId: p.channelId }));
       ctx.runner.subagentEvents({
@@ -527,7 +530,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
         events: [inner(run.id, sub, "안"), { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: sub }],
       });
       await poll(async () => !(await isOpen(run.id, sub)), "서브에이전트 끝");
-      const late = storedOf(run.id).filter((e) => e.seq > last);
+      const late = (await storedOf(run.id)).filter((e) => e.seq > last);
       expect(late).toMatchObject([
         { type: "STEP_STARTED", stepName: "안", subagentRunId: sub, seq: last + 1 },
         { type: "SUBAGENT_FINISHED", seq: last + 2 },
@@ -541,7 +544,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
       const { run } = await originRun(ctx);
       const other = await addRunner("other");
       const sub = await openSubagent(run.id);
-      const before = storedOf(run.id).length;
+      const before = (await storedOf(run.id)).length;
       const { background } = live.app.services;
       const frame = (subagentRunId: string, stepName: string, sessionKey = run.sessionKey) => ({
         sessionKey,
@@ -556,10 +559,10 @@ describe("러너 백그라운드 작업 — 서버", () => {
       background.onSubagentEvents(ctx.tokenId, frame(randomUUID(), "모르는 것"));
       background.onSubagentEvents(ctx.tokenId, { ...frame(sub, "없는 런"), originRunId: randomUUID() });
       await live.app.db.idle();
-      expect(storedOf(run.id)).toHaveLength(before);
+      expect(await storedOf(run.id)).toHaveLength(before);
       background.onSubagentEvents(ctx.tokenId, frame(sub, "내 것"));
       await live.app.db.idle();
-      expect(storedOf(run.id)).toHaveLength(before + 1);
+      expect(await storedOf(run.id)).toHaveLength(before + 1);
     });
 
     it("빈 작업 목록은 서브에이전트를 닫지 않는다 — 러너가 끝 이벤트를 따로 보낸다", async () => {
@@ -584,7 +587,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
       expect(await isOpen(run.id, sub)).toBe(true);
       await ctx.runner.reconnect();
       await poll(async () => !(await isOpen(run.id, sub)), "닫힘");
-      expect(storedOf(run.id).at(-1)).toMatchObject({
+      expect((await storedOf(run.id)).at(-1)).toMatchObject({
         type: "SUBAGENT_ERROR",
         subagentRunId: sub,
         message: SUBAGENT_LOST_TEXT,
@@ -605,7 +608,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
       await poll(async () => ctx.updates.length > 0, "tasks.updated");
       ctx.runner.disconnect();
       await poll(async () => ctx.updates.at(-1)?.runnerConnected === false, "끊김 표시");
-      live.app.db.update(runs).set({ status: "streaming" }).where(eq(runs.id, active.id)).run();
+      await live.app.db.update(runs).set({ status: "streaming" }).where(eq(runs.id, active.id));
       // 짧은 끊김 — 같은 러너 프로세스가 다시 붙어 살아 있는 작업의 목록을 다시 보낸다
       await ctx.runner.reconnect();
       ctx.runner.tasks(listed.sessionKey, [t]);
@@ -641,14 +644,14 @@ describe("러너 백그라운드 작업 — 서버", () => {
       // 정상으로 끝났다 — 옛 러너는 목록만 비우고 끝 이벤트를 보내지 않는다
       ctx.runner.tasks(run.sessionKey, []);
       await poll(async () => ctx.updates.at(-1)?.tasks.length === 0, "목록이 빈다");
-      const before = storedOf(run.id).length;
+      const before = (await storedOf(run.id)).length;
       for (const capabilities of [BG_CAPABILITIES.filter((c) => c !== "subagentEvents"), BG_CAPABILITIES]) {
         // 판정이 실제로 돌았는지는 새 기록이 닫히는 것으로 본다
         const lost = await openSubagent(other.id);
         await ctx.runner.reconnect({ hello: { capabilities } });
         await poll(async () => !(await isOpen(other.id, lost)), "새 기록은 닫힘");
         expect(await isOpen(run.id, old)).toBe(true);
-        expect(storedOf(run.id)).toHaveLength(before);
+        expect(await storedOf(run.id)).toHaveLength(before);
       }
     });
 
@@ -675,7 +678,10 @@ describe("러너 백그라운드 작업 — 서버", () => {
         events: [{ type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: sub }],
       });
       await poll(async () => !(await isOpen(run.id, sub)), "서브에이전트 끝");
-      expect(storedOf(run.id).at(-1)).toMatchObject({ type: "SUBAGENT_FINISHED", subagentRunId: sub });
+      expect((await storedOf(run.id)).at(-1)).toMatchObject({
+        type: "SUBAGENT_FINISHED",
+        subagentRunId: sub,
+      });
     });
 
     it("앞 연결에서 목록에 나온 런은 다음에 다시 붙은 뒤 목록에 없으면 닫는다", async () => {

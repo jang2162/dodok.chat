@@ -2,7 +2,7 @@ import type { RunnerContextBreakdown, RunUsage } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { agents, conversationAgentSettings, conversations, runs } from "../src/db/schema.sqlite";
+import { agents, conversationAgentSettings, conversations, runs } from "../src/db/schema";
 import { addMember, createChannel, removeMember } from "../src/modules/channels/service";
 import { archiveAgent } from "../src/modules/agents/service";
 import {
@@ -20,8 +20,8 @@ import { createRunnerAgentForTest, seedConversation, seedWorkspace } from "./hel
 const silent = { warn: () => {} };
 
 async function setup() {
-  const db = newTestDb();
-  const { workspaceId, userId } = seedWorkspace(db, { userHandle: "mia" });
+  const db = await newTestDb();
+  const { workspaceId, userId } = await seedWorkspace(db, { userHandle: "mia" });
   const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const conversationId = await seedConversation(db, channel.id);
@@ -44,8 +44,7 @@ describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세�
         sessionDefaultEffort: "low",
         sessionDefaultPermissionMode: "plan",
       })
-      .where(eq(agents.id, key.agentId))
-      .run();
+      .where(eq(agents.id, key.agentId));
     expect(await getEffectiveSettings(db, key)).toEqual({
       model: "sonnet",
       effort: "low",
@@ -94,10 +93,10 @@ describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세�
       patch: { model: "haiku" },
       userId,
     });
-    await db.delete(conversations).where(eq(conversations.id, key.conversationId)).run();
+    await db.delete(conversations).where(eq(conversations.id, key.conversationId));
     expect(await getSettingsRow(db, key)).toBeUndefined();
     expect(
-      (await db.select().from(conversationAgentSettings).all()).map((r) => [r.conversationId, r.model]),
+      (await db.select().from(conversationAgentSettings)).map((r) => [r.conversationId, r.model]),
     ).toEqual([[other, "haiku"]]);
   });
 });
@@ -130,7 +129,7 @@ describe("컨텍스트 % 와 세부 — 같은 런에서 [작성기 칩 스펙 C
       createdAt: new Date((t += 1000)),
       ...(threadRootId === undefined ? {} : { threadRootId }),
     });
-    if (usage !== null) await fx.db.update(runs).set({ usage }).where(eq(runs.id, row.id)).run();
+    if (usage !== null) await fx.db.update(runs).set({ usage }).where(eq(runs.id, row.id));
   };
 
   it("contextPercent comes from breakdown percentage (1M window: tokens 50k, window 1M, breakdown percentage 25 → 25)", async () => {

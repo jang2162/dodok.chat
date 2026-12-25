@@ -5,20 +5,20 @@
 import { v7 as uuid } from "uuid";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client";
-import { runnerTokens } from "../src/db/schema.sqlite";
+import { runnerTokens } from "../src/db/schema";
 import { principalForBridge, principalForRunner } from "../src/modules/control/principal";
 import { insertRun, updateRun } from "../src/modules/runs/store";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, tid } from "./helpers/db";
 import { seedChannelWithAgent } from "./helpers/seed";
 
 describe("principalForRunner·principalForBridge", () => {
   let db: Db;
   let seed: Awaited<ReturnType<typeof seedChannelWithAgent>>;
-  const GATEWAY = "gw-1";
+  const GATEWAY = tid("gw-1");
   const sessionKey = () => `agent:dev:dodok:channel:${seed.conversationId}`;
 
   beforeEach(async () => {
-    db = newTestDb();
+    db = await newTestDb();
     seed = await seedChannelWithAgent(db);
   });
 
@@ -43,31 +43,28 @@ describe("principalForRunner·principalForBridge", () => {
   };
 
   it("러너: 그 러너 토큰의 열린 런이면 그 런을 시킨 사람", async () => {
-    await db
-      .insert(runnerTokens)
-      .values({
-        id: "rt-1",
-        workspaceId: seed.workspaceId,
-        label: "r",
-        hash: "h",
-        prefix: "p",
-        createdAt: new Date(),
-      })
-      .run();
-    const open = await run("rt-1");
-    expect(await principalForRunner(db, "rt-1", open.id)).toEqual({
+    await db.insert(runnerTokens).values({
+      id: tid("rt-1"),
+      workspaceId: seed.workspaceId,
+      label: "r",
+      hash: "h",
+      prefix: "p",
+      createdAt: new Date(),
+    });
+    const open = await run(tid("rt-1"));
+    expect(await principalForRunner(db, tid("rt-1"), open.id)).toEqual({
       userId: seed.userId,
       via: "agent",
       agentId: seed.agentId,
       runId: open.id,
       // 「이 러너 설정 제어」의 대상 러너(러너 봇 2부 스펙 T8)
-      runnerTokenId: "rt-1",
+      runnerTokenId: tid("rt-1"),
     });
     // hello 능력 outOfScope 를 알린 러너만 표지가 붙는다 — 없으면 범위 밖도 NOT_FOUND(옛 러너의 ErrorCode 에 OUT_OF_SCOPE 가 없다)
-    expect((await principalForRunner(db, "rt-1", open.id, true))?.outOfScope).toBe(true);
-    expect(await principalForRunner(db, "rt-2", open.id)).toBeUndefined();
-    expect(await principalForRunner(db, "rt-1", uuid())).toBeUndefined();
-    expect(await principalForRunner(db, "rt-1", (await run("rt-1", "done")).id)).toBeUndefined();
+    expect((await principalForRunner(db, tid("rt-1"), open.id, true))?.outOfScope).toBe(true);
+    expect(await principalForRunner(db, tid("rt-2"), open.id)).toBeUndefined();
+    expect(await principalForRunner(db, tid("rt-1"), uuid())).toBeUndefined();
+    expect(await principalForRunner(db, tid("rt-1"), (await run(tid("rt-1"), "done")).id)).toBeUndefined();
   });
 
   it("시킨 사람이 없는 런은 userId null(읽기만)", async () => {

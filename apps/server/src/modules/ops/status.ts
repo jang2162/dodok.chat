@@ -1,4 +1,5 @@
 import { OpsStatus } from "@dodok/shared";
+import { sql } from "drizzle-orm";
 import type { AgentAdapter, OpenClawGateways } from "../../adapters/types";
 import type { Db } from "../../db/client";
 import { parseStored } from "../../http/validate";
@@ -48,7 +49,7 @@ export async function buildOpsStatus(ctx: OpsStatusContext): Promise<OpsStatus> 
       startedAt: ctx.startedAt.toISOString(),
       previousClean: ctx.previousClean(),
     },
-    db: { bytes: dbBytes(ctx.db) },
+    db: { bytes: await dbBytes(ctx.db) },
     disk: ctx.disk(),
     adapter,
     gateways,
@@ -61,9 +62,10 @@ export async function buildOpsStatus(ctx: OpsStatusContext): Promise<OpsStatus> 
   return parseStored(OpsStatus, status, "ops status");
 }
 
-/** SQLite 가 보는 DB 크기(page_count × page_size) — 체크포인트 전 WAL 파일은 따로 세지 않는다 */
-function dbBytes(db: Db): number {
-  const pages = db.$client.pragma("page_count", { simple: true }) as number;
-  const pageSize = db.$client.pragma("page_size", { simple: true }) as number;
-  return pages * pageSize;
+/** 이 DB 의 크기 — 색인과 다른 조직의 것까지. 부르는 쪽의 구역에서 읽는다 */
+async function dbBytes(db: Db): Promise<number> {
+  const { rows } = await db.execute<{ bytes: number }>(
+    sql`SELECT pg_database_size(current_database())::float8 AS bytes`,
+  );
+  return rows[0]?.bytes ?? 0;
 }

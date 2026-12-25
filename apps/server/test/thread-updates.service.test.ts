@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client";
-import { agentSessions, messages, users } from "../src/db/schema.sqlite";
+import { agentSessions, messages, users } from "../src/db/schema";
 import { allocateSeq } from "../src/modules/messages/seq";
 import { updateAgent } from "../src/modules/agents/service";
 import { ensureSession, getSessionRow, renewSessionOnPromptChange } from "../src/modules/sessions/service";
@@ -21,20 +21,17 @@ const T0 = new Date("2026-11-24T08:00:00.000Z");
 const at = (sec: number) => new Date(T0.getTime() + sec * 1000);
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const seeded = await seedChannelWithAgent(db);
   const mia = uuid();
-  await db
-    .insert(users)
-    .values({
-      id: mia,
-      workspaceId: seeded.workspaceId,
-      handle: "mia",
-      displayName: "Mia",
-      authProvider: "local",
-      createdAt: T0,
-    })
-    .run();
+  await db.insert(users).values({
+    id: mia,
+    workspaceId: seeded.workspaceId,
+    handle: "mia",
+    displayName: "Mia",
+    authProvider: "local",
+    createdAt: T0,
+  });
   return { db, mia, ...seeded };
 }
 type Ctx = Awaited<ReturnType<typeof setup>>;
@@ -51,23 +48,20 @@ type Post = {
 async function post(c: Ctx, p: Post = {}): Promise<string> {
   return c.db.tx(async (tx) => {
     const id = uuid();
-    await tx
-      .insert(messages)
-      .values({
-        id,
-        channelId: c.channelId,
-        conversationId: p.conversationId ?? c.conversationId,
-        seq: await allocateSeq(tx, c.channelId),
-        kind: p.authorType === "system" ? "system" : "normal",
-        authorType: p.authorType ?? "user",
-        authorId: p.authorType === "system" ? null : (p.authorId ?? c.mia),
-        bodyMd: p.bodyMd ?? "답",
-        mentions: { agents: [], users: [] },
-        attachments: p.attachments ?? [],
-        threadRootId: p.threadRootId ?? null,
-        createdAt: p.when ?? T0,
-      })
-      .run();
+    await tx.insert(messages).values({
+      id,
+      channelId: c.channelId,
+      conversationId: p.conversationId ?? c.conversationId,
+      seq: await allocateSeq(tx, c.channelId),
+      kind: p.authorType === "system" ? "system" : "normal",
+      authorType: p.authorType ?? "user",
+      authorId: p.authorType === "system" ? null : (p.authorId ?? c.mia),
+      bodyMd: p.bodyMd ?? "답",
+      mentions: { agents: [], users: [] },
+      attachments: p.attachments ?? [],
+      threadRootId: p.threadRootId ?? null,
+      createdAt: p.when ?? T0,
+    });
     return id;
   });
 }
@@ -233,8 +227,7 @@ describe("스레드 답글 커서", () => {
     await c.db
       .update(agentSessions)
       .set({ threadRepliesSeenAt: at(0) })
-      .where(eq(agentSessions.id, session.id))
-      .run();
+      .where(eq(agentSessions.id, session.id));
     await updateAgent(c.db, c.agentId, { basePrompt: "새 지시" });
     const before = Date.now();
     await renewSessionOnPromptChange(c.db, session.id);
@@ -253,8 +246,7 @@ describe("스레드 답글 커서", () => {
     await c.db
       .update(agentSessions)
       .set({ threadRepliesSeenAt: null })
-      .where(eq(agentSessions.id, session.id))
-      .run();
+      .where(eq(agentSessions.id, session.id));
     await advanceThreadRepliesCursor(c.db, session.id, at(10));
     expect(await seen(c.db)).toEqual(at(10));
     await advanceThreadRepliesCursor(c.db, session.id, at(5));

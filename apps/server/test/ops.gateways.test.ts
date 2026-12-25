@@ -1,3 +1,4 @@
+import { asc } from "drizzle-orm";
 import { mapAsync } from "../src/async";
 import { OPENCLAW_PINNED_VERSION } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
@@ -6,7 +7,7 @@ import pino from "pino";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type App, watchGatewayReconnecting } from "../src/app";
 import type { Db } from "../src/db/client";
-import { opsEvents } from "../src/db/schema.sqlite";
+import { opsEvents } from "../src/db/schema";
 import { getGatewayRow } from "../src/modules/gateways/service";
 import { DISCONNECT_EVENT_MS, watchConnections, watchGatewayVersion } from "../src/modules/ops/health";
 import { createOpsService, type OpsService } from "../src/modules/ops/service";
@@ -42,8 +43,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
   let ops: OpsService;
   beforeEach(async () => {
     vi.useFakeTimers({ now: new Date("2026-10-05T00:00:00.000Z") });
-    db = newTestDb();
-    ws = seedWorkspace(db).workspaceId;
+    db = await newTestDb();
+    ws = (await seedWorkspace(db)).workspaceId;
     ops = await createOpsService({
       db,
       bus: new ServerBus(),
@@ -55,7 +56,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     await ops.close();
     vi.useRealTimers();
   });
-  const rows = () => db.select().from(opsEvents).all();
+  const rows = async () => db.select().from(opsEvents).orderBy(asc(opsEvents.id));
   const twoGateways = () => {
     const adapter = new FakeAdapter();
     adapter.upsertGateway(G1);
@@ -70,7 +71,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     adapter.emitStatus();
     await db.idle();
     await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
-    expect(rows().map((r) => [r.kind, r.key, r.detail])).toEqual([
+    expect((await rows()).map((r) => [r.kind, r.key, r.detail])).toEqual([
       ["gateway_down", key(G1), { thresholdMs: DISCONNECT_EVENT_MS, gatewayName: "사무실" }],
     ]);
 
@@ -79,7 +80,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     adapter.emitStatus();
     await db.idle();
     await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
-    expect(rows().map((r) => [r.kind, r.key])).toEqual([
+    expect((await rows()).map((r) => [r.kind, r.key])).toEqual([
       ["gateway_down", key(G1)],
       ["plugin_down", key(G2)],
     ]);
@@ -88,7 +89,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     adapter.setGatewayState({ gateway: "connected" }, G1.id);
     adapter.emitStatus();
     await db.idle();
-    expect(rows().map((r) => [r.key, r.resolvedAt !== null])).toEqual([
+    expect((await rows()).map((r) => [r.key, r.resolvedAt !== null])).toEqual([
       [key(G1), true],
       [key(G2), false],
     ]);
@@ -106,7 +107,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     await db.idle();
     await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
     expect(adapter.status()).toEqual({ provider: "openclaw", gateways: [] });
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     expect(notices).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
     connections.close();
@@ -118,37 +119,31 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     await ops.record({ kind: "plugin_down", key: key(G2), severity: "warn" }); // 앞 프로세스가 열어 둔 줄
     adapter.upsertGateway({ ...G2, enabled: false });
     const watch = await watchConnections(adapter, ops, undefined, db.later);
-    expect(rows().find((r) => r.key === key(G2))?.resolvedAt).not.toBeNull();
+    expect((await rows()).find((r) => r.key === key(G2))?.resolvedAt).not.toBeNull();
 
     adapter.setGatewayState({ gateway: "down", bridge: "down" }, G1.id);
     adapter.emitStatus();
     await db.idle();
     await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
-    expect(
-      rows()
-        .filter((r) => r.resolvedAt === null)
-        .map((r) => [r.kind, r.key]),
-    ).toEqual([
+    expect((await rows()).filter((r) => r.resolvedAt === null).map((r) => [r.kind, r.key])).toEqual([
       ["gateway_down", key(G1)],
       ["plugin_down", key(G1)],
     ]);
     adapter.upsertGateway({ ...G1, enabled: false });
     await db.idle();
-    expect(rows().filter((r) => r.resolvedAt === null)).toEqual([]);
+    expect((await rows()).filter((r) => r.resolvedAt === null)).toEqual([]);
 
     // 꺼진 동안 끊김을 재지 않는다 — 다시 켜서 끊겨 있으면 그때부터 잰다
     adapter.setGatewayState({ gateway: "down" }, G2.id);
     adapter.emitStatus();
     await db.idle();
     await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
-    expect(rows().filter((r) => r.resolvedAt === null)).toEqual([]);
+    expect((await rows()).filter((r) => r.resolvedAt === null)).toEqual([]);
     adapter.upsertGateway(G2);
     await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
-    expect(
-      rows()
-        .filter((r) => r.resolvedAt === null)
-        .map((r) => [r.kind, r.key]),
-    ).toEqual([["gateway_down", key(G2)]]);
+    expect((await rows()).filter((r) => r.resolvedAt === null).map((r) => [r.kind, r.key])).toEqual([
+      ["gateway_down", key(G2)],
+    ]);
     watch.close();
   });
 
@@ -160,16 +155,16 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     adapter.emitStatus();
     await db.idle();
     await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
-    expect(rows()).toHaveLength(2);
+    expect(await rows()).toHaveLength(2);
     await adapter.removeGateway(G1.id);
     await db.idle();
-    expect(rows().map((r) => [r.key, r.resolvedAt !== null])).toEqual([
+    expect((await rows()).map((r) => [r.key, r.resolvedAt !== null])).toEqual([
       [key(G1), true],
       [key(G2), false],
     ]);
     // 지운 뒤에는 그 Gateway 의 줄이 다시 열리지 않는다
     await vi.advanceTimersByTimeAsync(10 * DISCONNECT_EVENT_MS);
-    expect(rows()).toHaveLength(2);
+    expect(await rows()).toHaveLength(2);
     watch.close();
   });
 
@@ -239,8 +234,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
   });
 
   it("버전 사건은 Gateway 마다 — 둘의 버전이 다르면 각자, 기억은 그 Gateway 행에", async () => {
-    insertGateway(db, ws, G1);
-    insertGateway(db, ws, G2);
+    await insertGateway(db, ws, G1);
+    await insertGateway(db, ws, G2);
     const adapter = twoGateways();
     const detail = openclawDetail(adapter);
     const setVersion = (id: string, version: string) =>
@@ -254,7 +249,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
       ops,
       logger: pino({ level: "silent" }),
     });
-    expect(rows().map((r) => [r.kind, r.key, r.detail])).toEqual([
+    expect((await rows()).map((r) => [r.kind, r.key, r.detail])).toEqual([
       ["gateway_version_untested", `${key(G2)}:2026.9.5`, { gatewayName: "집", version: "2026.9.5" }],
     ]);
     expect((await getGatewayRow(db, ws, G1.id))?.lastVersion).toBe(OPENCLAW_PINNED_VERSION);
@@ -265,17 +260,15 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     adapter.emit({ kind: "setup" });
     await db.idle();
     expect(
-      rows()
-        .filter((r) => r.kind === "gateway_version_changed")
-        .map((r) => [r.key, r.detail]),
+      (await rows()).filter((r) => r.kind === "gateway_version_changed").map((r) => [r.key, r.detail]),
     ).toEqual([[key(G1), { from: OPENCLAW_PINNED_VERSION, to: "2026.9.6", gatewayName: "사무실" }]]);
     expect((await getGatewayRow(db, ws, G2.id))?.lastVersion).toBe("2026.9.5");
     watch.close();
   });
 
   it("두 Gateway 가 같은 버전이어도 기억·사건은 Gateway 마다 따로", async () => {
-    insertGateway(db, ws, G1);
-    insertGateway(db, ws, G2);
+    await insertGateway(db, ws, G1);
+    await insertGateway(db, ws, G2);
     const adapter = twoGateways();
     const detail = openclawDetail(adapter);
     adapter.setSetupDetail({ ...detail, gateway: { ...detail.gateway, version: "2026.9.5" } });
@@ -286,7 +279,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
       ops,
       logger: pino({ level: "silent" }),
     });
-    expect(rows().map((r) => r.key)).toEqual([`${key(G1)}:2026.9.5`, `${key(G2)}:2026.9.5`]);
+    expect((await rows()).map((r) => r.key)).toEqual([`${key(G1)}:2026.9.5`, `${key(G2)}:2026.9.5`]);
     expect(await mapAsync([G1, G2], async (g) => (await getGatewayRow(db, ws, g.id))?.lastVersion)).toEqual([
       "2026.9.5",
       "2026.9.5",
@@ -316,7 +309,7 @@ describe("앱 — 운영 상태·사건 줄을 Gateway 마다(가짜 어댑터, 
       ...(payload === undefined ? {} : { payload }),
     });
   const opsStatus = async () => OpsStatus.parse((await api("GET", "/ops/status")).json());
-  const rows = () => app.db.select().from(opsEvents).all();
+  const rows = async () => app.db.select().from(opsEvents).orderBy(asc(opsEvents.id));
   const addGateway = async (g: { name: string; url: string; token: string }) =>
     GatewaySummary.parse((await api("POST", "/gateways", g)).json());
 
@@ -326,7 +319,7 @@ describe("앱 — 운영 상태·사건 줄을 Gateway 마다(가짜 어댑터, 
     const adapterStatus = (await api("GET", "/adapter/status")).json() as { statuses: unknown[] };
     expect(adapterStatus.statuses).toContainEqual({ provider: "openclaw", gateways: [] });
     await new Promise((r) => setTimeout(r, DISCONNECT_MS * 6));
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
   });
 
   it("운영 상태는 Gateway 마다 한 줄 — 꺼진 Gateway 는 「꺼짐」(disabled)·버전 없음, 핀·드리프트는 Gateway 별", async () => {
@@ -371,10 +364,10 @@ describe("앱 — 운영 상태·사건 줄을 Gateway 마다(가짜 어댑터, 
     adapter.setGatewayState({ gateway: "down" }, b.id);
     adapter.emitStatus();
     await app.db.idle();
-    await vi.waitFor(() => expect(rows()).toHaveLength(2), { timeout: DISCONNECT_MS * 40 });
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(2), { timeout: DISCONNECT_MS * 40 });
 
     expect((await api("DELETE", `/gateways/${a.id}`)).statusCode).toBe(200);
-    expect(rows().map((r) => [r.key, r.resolvedAt !== null])).toEqual([
+    expect((await rows()).map((r) => [r.key, r.resolvedAt !== null])).toEqual([
       [`gateway:${a.id}`, true],
       [`gateway:${b.id}`, false],
     ]);

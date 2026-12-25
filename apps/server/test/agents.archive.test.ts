@@ -2,6 +2,7 @@
  * 에이전트 보관·되살리기(설정·에이전트 보관 스펙 「에이전트 보관」 절, 계획 판정 PS1~PS4, Review Focus 1·2). 보관은 행·핸들·채널 참여·
  * 세션을 남기고 런만 막는다 — 되살리면 같은 세션으로 이어 답한다.
  */
+import { rawSql } from "./helpers/db";
 import { mapAsync } from "../src/async";
 import { AdapterError, type ProviderApproval } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
@@ -10,7 +11,7 @@ import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App, AppDeps } from "../src/app";
 import { eq } from "drizzle-orm";
-import { runnerProjects } from "../src/db/schema.sqlite";
+import { runnerProjects } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { createProject } from "../src/modules/runners/projects";
 import { addMember, createChannel } from "../src/modules/channels/service";
@@ -73,9 +74,7 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
   };
   const runs = async () =>
     mapAsync(
-      app.db.$client
-        .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
-        .all(channel.id),
+      await rawSql(app.db, "SELECT id FROM runs WHERE channel_id = $1 ORDER BY created_at, id", [channel.id]),
       async (r) => getRun(app.db, (r as { id: string }).id),
     );
   const openRuns = async () =>
@@ -101,20 +100,18 @@ describe("보관·되살리기 REST", () => {
       rootId: "src",
       relPath: "repo",
     });
-    app.db
+    await app.db
       .update(runnerProjects)
       .set({ parentProjectId: parent.id, branch: "dodok/a" })
-      .where(eq(runnerProjects.id, projectId))
-      .run();
+      .where(eq(runnerProjects.id, projectId));
     expect((await archive(agent.id)).statusCode).toBe(200);
     // 워크트리가 살아 있으면 되살린다
     expect((await restore(agent.id)).statusCode).toBe(200);
     expect((await archive(agent.id)).statusCode).toBe(200);
-    app.db
+    await app.db
       .update(runnerProjects)
       .set({ archivedAt: new Date() })
-      .where(eq(runnerProjects.id, projectId))
-      .run();
+      .where(eq(runnerProjects.id, projectId));
     const res = await restore(agent.id);
     expect(res.statusCode).toBe(409);
     expect((res.json() as { message: string }).message).toBe(
@@ -239,7 +236,7 @@ describe("에이전트를 바꾸는 다른 동작의 agents.changed", () => {
     const seen: unknown[] = [];
     app.bus.on("agents.changed", (p) => seen.push(p));
 
-    const home = insertGateway(app.db, app.workspaceId, { id: uuid(), name: "집" });
+    const home = await insertGateway(app.db, app.workspaceId, { id: uuid(), name: "집" });
     await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "main",
@@ -252,7 +249,7 @@ describe("에이전트를 바꾸는 다른 동작의 agents.changed", () => {
     expect(deleted.json()).toMatchObject({ unboundAgents: 1 });
     expect(seen).toEqual([{}]);
 
-    const empty = insertGateway(app.db, app.workspaceId, { id: uuid(), name: "빈" });
+    const empty = await insertGateway(app.db, app.workspaceId, { id: uuid(), name: "빈" });
     expect((await inject("DELETE", `/api/v1/gateways/${empty.id}`)).json()).toMatchObject({
       unboundAgents: 0,
     });
@@ -318,7 +315,7 @@ describe("보관과 런", () => {
     await say("@dev 둘");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
     // 보관 쓰기만 하고 훑기 전 — 진행 런이 끝나 pump 가 대기 런을 꺼내는 순간
-    app.db.$client.prepare("UPDATE agents SET archived_at = ? WHERE id = ?").run(Date.now(), dev.id);
+    await rawSql(app.db, "UPDATE agents SET archived_at = $1 WHERE id = $2", [new Date(), dev.id]);
     const [inflight] = await runs();
     await app.services.orchestrator.signal(inflight?.id ?? "", {
       kind: "gateway_error",
@@ -357,9 +354,9 @@ describe("보관과 런", () => {
 
     await archive(dev.id);
     await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
-    const rows = app.db.$client
-      .prepare("SELECT status FROM approvals WHERE run_id = ?")
-      .all((await runs())[0]?.id) as Array<{
+    const rows = (await rawSql(app.db, "SELECT status FROM approvals WHERE run_id = $1", [
+      (await runs())[0]?.id,
+    ])) as Array<{
       status: string;
     }>;
     expect(rows).toEqual([{ status: "cancelled" }]);
@@ -388,9 +385,11 @@ describe("보관과 런", () => {
       status: 409,
       body: { code: "AGENT_ARCHIVED", message: "삭제된 에이전트입니다", details: { agentId: dev.id } },
     });
-    const consumed = app.db.$client
-      .prepare("SELECT count(*) AS n FROM component_interactions WHERE message_id = ?")
-      .get(card?.id) as { n: number };
+    const consumed = (
+      await rawSql(app.db, "SELECT count(*) AS n FROM component_interactions WHERE message_id = $1", [
+        card?.id,
+      ])
+    )[0] as { n: number };
     expect(consumed.n).toBe(0);
     expect(await runs()).toHaveLength(1);
 
@@ -465,23 +464,23 @@ describe("보관과 런", () => {
     const { app, adapter, dev, channel, say, runs, archive, restore } = await setup();
     await say("@dev 처음");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    const sessionRows = () =>
-      app.db.$client
-        .prepare(
-          "SELECT id, session_key AS sessionKey FROM agent_sessions WHERE channel_id = ? AND agent_id = ?",
-        )
-        .all(channel.id, dev.id);
-    const before = sessionRows();
+    const sessionRows = async () =>
+      await rawSql(
+        app.db,
+        'SELECT id, session_key AS "sessionKey" FROM agent_sessions WHERE channel_id = $1 AND agent_id = $2',
+        [channel.id, dev.id],
+      );
+    const before = await sessionRows();
     expect(before).toHaveLength(1);
 
     await archive(dev.id);
     await vi.waitFor(async () => expect((await runs())[0]?.status).toBe("aborted"));
-    expect(sessionRows()).toEqual(before);
+    expect(await sessionRows()).toEqual(before);
     expect((await restore(dev.id)).statusCode).toBe(200);
 
     await say("@dev 다시");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(2));
-    expect(sessionRows()).toEqual(before);
+    expect(await sessionRows()).toEqual(before);
     const { sessionKey } = (before as Array<{ sessionKey: string }>)[0] ?? { sessionKey: "" };
     expect((await runs())[1]?.sessionKey).toBe(sessionKey);
     expect(adapter.calls.send[1]?.sessionKey).toBe(sessionKey);
@@ -521,9 +520,13 @@ describe("보관과 채널 멤버(계획 판정 PS3)", () => {
     expect(handles).toContain("fin");
     expect(handles).not.toContain("dev");
 
-    const rows = app.db.$client
-      .prepare("SELECT count(*) AS n FROM channel_members WHERE channel_id = ? AND member_id = ?")
-      .get(channel.id, dev.id) as { n: number };
+    const rows = (
+      await rawSql(
+        app.db,
+        "SELECT count(*) AS n FROM channel_members WHERE channel_id = $1 AND member_id = $2",
+        [channel.id, dev.id],
+      )
+    )[0] as { n: number };
     expect(rows.n).toBe(1);
   });
 
@@ -551,10 +554,10 @@ describe("보관과 채널 멤버(계획 판정 PS3)", () => {
     await say("누구든 답해 줘");
     expect(await runs()).toHaveLength(0);
     expect(
-      app.db.$client.prepare("SELECT auto_respond AS a FROM channel_members WHERE member_id = ?").get(dev.id),
-    ).toEqual({
-      a: 1,
-    });
+      (
+        await rawSql(app.db, "SELECT auto_respond AS a FROM channel_members WHERE member_id = $1", [dev.id])
+      )[0],
+    ).toEqual({ a: true });
   });
 
   it("되살릴 때 같은 채널에 다른 살아 있는 에이전트의 자동 응답이 켜져 있으면 되살린 쪽을 끄고 channel.member.changed 를 낸다", async () => {
@@ -694,9 +697,9 @@ describe("보관과 러너", () => {
       clientMsgId: "runner-1",
     });
     await app.services.router.routeMessage(message);
-    expect(app.db.$client.prepare("SELECT count(*) AS n FROM runs WHERE agent_id = ?").get(coder.id)).toEqual(
-      { n: 0 },
-    );
+    expect(
+      (await rawSql(app.db, "SELECT count(*) AS n FROM runs WHERE agent_id = $1", [coder.id]))[0],
+    ).toEqual({ n: 0 });
     expect(runner.runStarts).toHaveLength(0);
 
     await restore(coder.id);

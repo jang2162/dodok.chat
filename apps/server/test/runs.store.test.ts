@@ -2,7 +2,7 @@ import { RunEvent, type RunEventBody } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { messages, runEvents } from "../src/db/schema.sqlite";
+import { messages, runEvents } from "../src/db/schema";
 import { createAgentMessage, createUserMessage } from "../src/modules/messages/service";
 import {
   appendRunEvent,
@@ -22,11 +22,11 @@ import {
   updateRun,
 } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, tid } from "./helpers/db";
 import { channelConversation, seedChannelWithAgent } from "./helpers/seed";
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
   const ids = await seedChannelWithAgent(db);
   const sessionKey = `agent:dev:dodok:channel:${ids.conversationId}`;
@@ -116,7 +116,7 @@ describe("runs store", () => {
       externalId: "o1",
       bodyMd: "본 답",
     });
-    await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, reply.id)).run();
+    await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, reply.id));
     for (const [opts, seqs] of [
       [{ attributed: true }, [1, 2, 6]],
       [{}, [1, 6]],
@@ -138,7 +138,7 @@ describe("runs store", () => {
       label?: string;
     }) => {
       const run = await newRun({
-        connectionId: over.connectionId ?? "r1",
+        connectionId: over.connectionId ?? tid("r1"),
         createdAt: at(over.created ?? 10),
       });
       if (over.ended !== undefined) await updateRun(db, run.id, { status: "done", endedAt: at(over.ended) });
@@ -161,12 +161,15 @@ describe("runs store", () => {
     };
     const hit = await make({ ended: 20 });
     await make({}); // 아직 도는 런
-    await make({ ended: 20, connectionId: "r2" });
+    await make({ ended: 20, connectionId: tid("r2") });
     await make({ ended: 20, closed: true });
     await make({ ended: 20, label: "Explore" }); // 옛 러너의 기록
     await make({ ended: 14 }); // 기간보다 먼저 끝났다
     await make({ created: 31, ended: 32 }); // 러너가 붙은 뒤에 만든 런
-    const found = await listRunsWithOpenSubagents(db, "r1", { endedSince: at(15), createdBefore: at(30) });
+    const found = await listRunsWithOpenSubagents(db, tid("r1"), {
+      endedSince: at(15),
+      createdBefore: at(30),
+    });
     expect(found.map((r) => [r.run.id, r.open.size])).toEqual([[hit, 1]]);
   });
 
@@ -255,29 +258,29 @@ describe("runs store", () => {
     await expect(async () =>
       appendRunEvent(db, a.id, { type: "TEXT_MESSAGE_CONTENT", runId: a.id, messageId: "m", delta: "" }, ts),
     ).rejects.toThrow();
-    expect(await db.select().from(runEvents).all()).toHaveLength(4);
+    expect(await db.select().from(runEvents)).toHaveLength(4);
   });
 
   it("findOpenRunBySession 은 그 연결·세션의 가장 오래된 미종료 런, listOpenRuns 는 미종료 전부", async () => {
     const { workspaceId, db, newRun, sessionKey } = await setup();
     const t = (s: number) => new Date(Date.UTC(2026, 8, 15, 0, 0, s));
-    const done = await newRun({ createdAt: t(1), connectionId: "g1" });
+    const done = await newRun({ createdAt: t(1), connectionId: tid("g1") });
     await updateRun(db, done.id, { status: "done" });
     // 다른 연결의 같은 세션 키(두 Gateway 의 같은 id 에이전트) — 더 먼저 만들었어도 g1 의 런이 아니다
-    const elsewhere = await newRun({ createdAt: t(1), connectionId: "g2" });
-    const head = await newRun({ createdAt: t(2), connectionId: "g1" });
+    const elsewhere = await newRun({ createdAt: t(1), connectionId: tid("g2") });
+    const head = await newRun({ createdAt: t(2), connectionId: tid("g1") });
     await updateRun(db, head.id, { status: "streaming" });
-    const waiting = await newRun({ createdAt: t(3), connectionId: "g1" });
+    const waiting = await newRun({ createdAt: t(3), connectionId: tid("g1") });
     const other = await newRun({
       createdAt: t(4),
       sessionKey: "agent:fin:dodok:channel:x",
-      connectionId: "g1",
+      connectionId: tid("g1"),
     });
 
-    expect((await findOpenRunBySession(db, "g1", sessionKey))?.id).toBe(head.id);
-    expect((await findOpenRunBySession(db, "g2", sessionKey))?.id).toBe(elsewhere.id);
-    expect(await findOpenRunBySession(db, "g1", "agent:nobody:dodok:channel:x")).toBeUndefined();
-    expect(await findOpenRunBySession(db, "g3", sessionKey)).toBeUndefined();
+    expect((await findOpenRunBySession(db, tid("g1"), sessionKey))?.id).toBe(head.id);
+    expect((await findOpenRunBySession(db, tid("g2"), sessionKey))?.id).toBe(elsewhere.id);
+    expect(await findOpenRunBySession(db, tid("g1"), "agent:nobody:dodok:channel:x")).toBeUndefined();
+    expect(await findOpenRunBySession(db, tid("g3"), sessionKey)).toBeUndefined();
     expect((await listOpenRuns(db, { workspaceId })).map((r) => r.id)).toEqual([
       elsewhere.id,
       head.id,

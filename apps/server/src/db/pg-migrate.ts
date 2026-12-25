@@ -12,7 +12,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate as drizzleMigrate } from "drizzle-orm/node-postgres/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import pg from "pg";
-import { pgMigrationsFolder } from "../runtime";
+import { migrationsFolder } from "../runtime";
 import { importIfNeeded, importState, assertUsable } from "../sqlite-import/import";
 import type { Pg } from "./pg";
 
@@ -48,7 +48,7 @@ async function pendingFiles(pool: pg.Pool, dir: string): Promise<MigrationMeta[]
 
 /** core 다음에 도는 이 앱의 것. 옮기지 않은 SQLite 도 남은 일로 센다 — 그 전에 서버가 뜨면 빈 자료를 지금 것으로 보인다 */
 function serviceMigrator(db: Pg, opts: MigrateOptions, log: Log = () => {}): ServiceMigrator {
-  const dir = opts.dir ?? pgMigrationsFolder();
+  const dir = opts.dir ?? migrationsFolder();
   return {
     name: "dodok",
     async migrate({ pool }) {

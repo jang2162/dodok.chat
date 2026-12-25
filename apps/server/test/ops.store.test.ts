@@ -1,7 +1,7 @@
 import { OpsEvent } from "@dodok/shared";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client";
-import { opsEvents } from "../src/db/schema.sqlite";
+import { opsEvents } from "../src/db/schema";
 import {
   ackEvents,
   listEvents,
@@ -13,7 +13,7 @@ import {
   sweepEvents,
   unackedCounts,
 } from "../src/modules/ops/store";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg, MANY_ROUND_TRIPS_MS } from "./helpers/db";
 import { seedWorkspace } from "./helpers/seed";
 
 const T0 = new Date("2026-09-25T00:00:00.000Z");
@@ -23,12 +23,12 @@ const at = (ms: number) => new Date(T0.getTime() + ms);
 let db: Db;
 let ws: string;
 
-beforeEach(() => {
-  db = newTestDb();
-  ws = seedWorkspace(db).workspaceId;
+beforeEach(async () => {
+  db = await newTestDb();
+  ws = (await seedWorkspace(db)).workspaceId;
 });
 
-const rows = () => db.select().from(opsEvents).all();
+const rows = async () => db.select().from(opsEvents);
 const ratelimit = (key = "rest:/api/v1/messages") =>
   ({ kind: "ratelimit", key, severity: "info", detail: { ipPrefix: "203.0.113.0/24" } }) as const;
 
@@ -44,7 +44,7 @@ describe("recordEvent 묶기", () => {
     expect(second.id).toBe(first.id);
     expect(second).toMatchObject({ count: 2, firstAt: T0.toISOString(), lastAt: at(59 * MIN).toISOString() });
     expect(OpsEvent.parse(second)).toEqual(second);
-    expect(rows()).toHaveLength(1);
+    expect(await rows()).toHaveLength(1);
   });
 
   it("묶는 창은 마지막 기록부터 잰다 — 59분씩 세 번이면 첫 기록에서 118분이어도 한 줄", async () => {
@@ -52,7 +52,7 @@ describe("recordEvent 묶기", () => {
     await recordEvent(db, ws, ratelimit(), at(59 * MIN));
     const third = await recordEvent(db, ws, ratelimit(), at(118 * MIN));
     expect(third.count).toBe(3);
-    expect(rows()).toHaveLength(1);
+    expect(await rows()).toHaveLength(1);
   });
 
   it("정확히 60분 뒤는 아직 창 안 — 같은 줄", async () => {
@@ -66,7 +66,7 @@ describe("recordEvent 묶기", () => {
     const second = await recordEvent(db, ws, ratelimit(), at(61 * MIN));
     expect(second.id).not.toBe(first.id);
     expect(second.count).toBe(1);
-    expect(rows()).toHaveLength(2);
+    expect(await rows()).toHaveLength(2);
   });
 
   it("ack 뒤 곧바로 다시 나면 새 줄", async () => {
@@ -75,21 +75,22 @@ describe("recordEvent 묶기", () => {
     const second = await recordEvent(db, ws, ratelimit(), at(2));
     expect(second.id).not.toBe(first.id);
     expect(second.ackedAt).toBeUndefined();
-    expect(rows()).toHaveLength(2);
+    expect(await rows()).toHaveLength(2);
   });
 
   it("다른 key·다른 kind 는 다른 줄", async () => {
     await recordEvent(db, ws, ratelimit("a"), T0);
     await recordEvent(db, ws, ratelimit("b"), T0);
     await recordEvent(db, ws, { kind: "run_failed", key: "a", severity: "warn" }, T0);
-    expect(rows()).toHaveLength(3);
+    expect(await rows()).toHaveLength(3);
   });
 
   it("다른 워크스페이스는 다른 줄", async () => {
-    const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
+    const other = (await seedWorkspace(db, { userHandle: "other" })).workspaceId;
     await recordEvent(db, ws, ratelimit(), T0);
-    await recordEvent(db, other, ratelimit(), T0);
-    expect(rows()).toHaveLength(2);
+    await recordEvent(inOrg(db, other), other, ratelimit(), T0);
+    expect(await rows()).toHaveLength(1);
+    expect(await inOrg(db, other).select().from(opsEvents)).toHaveLength(1);
   });
 
   it("묶을 때 detail 은 새 값으로 덮고, severity 는 더 높은 쪽을 남긴다", async () => {
@@ -108,11 +109,15 @@ describe("recordEvent 묶기", () => {
     expect(next).toMatchObject({ count: 2, severity: "error", detail: { freeBytes: 200 } });
   });
 
-  it("폭주 — 1000번 기록해도 한 줄 count 1000", async () => {
-    for (let i = 0; i < 1000; i++) await recordEvent(db, ws, ratelimit(), at(i));
-    expect(rows()).toHaveLength(1);
-    expect(rows()[0]?.count).toBe(1000);
-  });
+  it(
+    "폭주 — 1000번 기록해도 한 줄 count 1000",
+    async () => {
+      for (let i = 0; i < 1000; i++) await recordEvent(db, ws, ratelimit(), at(i));
+      expect(await rows()).toHaveLength(1);
+      expect((await rows())[0]?.count).toBe(1000);
+    },
+    MANY_ROUND_TRIPS_MS,
+  );
 });
 
 describe("끊김 사건", () => {
@@ -123,7 +128,7 @@ describe("끊김 사건", () => {
     const again = await recordEvent(db, ws, down, at(120 * MIN));
     expect(again.id).toBe(first.id);
     expect(again.count).toBe(2);
-    expect(rows()).toHaveLength(1);
+    expect(await rows()).toHaveLength(1);
   });
 
   it("resolve 는 resolvedAt·detail.downMs(= resolvedAt - firstAt) 를 적고, 그 뒤 record 는 새 줄", async () => {
@@ -139,7 +144,7 @@ describe("끊김 사건", () => {
     const next = await recordEvent(db, ws, down, at(8 * MIN));
     expect(next.id).not.toBe(first.id);
     expect(next.resolvedAt).toBeUndefined();
-    expect(rows()).toHaveLength(2);
+    expect(await rows()).toHaveLength(2);
   });
 
   it("detail.thresholdMs 가 있으면 downMs 에 더한다 — 줄은 끊긴 지 임계만큼 지나서 열렸다", async () => {
@@ -153,7 +158,7 @@ describe("끊김 사건", () => {
     await recordEvent(db, ws, { kind: "plugin_down", key: "plugin", severity: "warn" }, T0);
     expect(await resolveEvent(db, ws, "plugin_down", "plugin", at(MIN))).not.toBeNull();
     expect(await resolveEvent(db, ws, "plugin_down", "plugin", at(2 * MIN))).toBeNull();
-    expect(rows()[0]?.resolvedAt).toEqual(at(MIN));
+    expect((await rows())[0]?.resolvedAt).toEqual(at(MIN));
   });
 
   it("확인한 뒤에도 닫히기 전까지는 같은 줄이고, resolve 가 닫는다", async () => {
@@ -198,19 +203,16 @@ describe("sweepEvents", () => {
     await recordEvent(db, ws, ratelimit("edge"), at(1)); // 정확히 30일 전
     await recordEvent(db, ws, ratelimit("fresh"), now);
     expect(await sweepEvents(db, ws, now)).toBe(1);
-    expect(
-      rows()
-        .map((r) => r.key)
-        .sort(),
-    ).toEqual(["edge", "fresh"]);
+    expect((await rows()).map((r) => r.key).sort()).toEqual(["edge", "fresh"]);
   });
 
   it("다른 워크스페이스의 오래된 줄은 지우지 않는다", async () => {
-    const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
+    const other = (await seedWorkspace(db, { userHandle: "other" })).workspaceId;
     await recordEvent(db, ws, ratelimit("mine"), T0);
-    await recordEvent(db, other, ratelimit("theirs"), T0);
+    await recordEvent(inOrg(db, other), other, ratelimit("theirs"), T0);
     expect(await sweepEvents(db, ws, at(OPS_RETENTION_MS + 1))).toBe(1);
-    expect(rows().map((r) => r.key)).toEqual(["theirs"]);
+    expect(await rows()).toEqual([]);
+    expect((await inOrg(db, other).select().from(opsEvents)).map((r) => r.key)).toEqual(["theirs"]);
   });
 });
 
@@ -231,8 +233,8 @@ describe("sumCountsSince", () => {
   });
 
   it("다른 워크스페이스의 줄은 세지 않는다", async () => {
-    const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
-    await recordEvent(db, other, limit("workspace"), T0);
+    const other = (await seedWorkspace(db, { userHandle: "other" })).workspaceId;
+    await recordEvent(inOrg(db, other), other, limit("workspace"), T0);
     expect((await sumCountsSince(db, ws, "run_limit", T0)).size).toBe(0);
   });
 });
@@ -272,8 +274,8 @@ describe("listEvents", () => {
   });
 
   it("다른 워크스페이스 줄은 보이지 않는다", async () => {
-    const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
-    await recordEvent(db, other, ratelimit(), T0);
+    const other = (await seedWorkspace(db, { userHandle: "other" })).workspaceId;
+    await recordEvent(inOrg(db, other), other, ratelimit(), T0);
     expect((await listEvents(db, ws, {})).events).toHaveLength(0);
   });
 

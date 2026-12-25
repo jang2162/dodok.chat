@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { channels } from "../src/db/schema.sqlite";
+import { channels } from "../src/db/schema";
 import { createUserMessage } from "../src/modules/messages/service";
 import type { BusEvents } from "../src/realtime/bus";
 import { bootTestApp, login } from "./helpers/app";
@@ -125,22 +125,19 @@ describe("REST /api/v1 (FakeAdapter)", () => {
 
   it("DB 행이 도메인 계약을 어기면 500 INTERNAL (본문에 원인을 싣지 않는다)", async () => {
     const id = uuid();
-    app.db
-      .insert(channels)
-      .values({
-        id,
-        workspaceId: app.workspaceId,
-        name: "corrupt",
-        relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
-        visibility: "secret",
-        createdBy: app.ownerUserId,
-        createdAt: new Date(),
-      })
-      .run();
+    await app.db.insert(channels).values({
+      id,
+      workspaceId: app.workspaceId,
+      name: "corrupt",
+      relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
+      visibility: "secret",
+      createdBy: app.ownerUserId,
+      createdAt: new Date(),
+    });
     const res = await api("GET", `/channels/${id}`);
     expect(res.statusCode).toBe(500);
     expect(res.json()).toEqual({ code: "INTERNAL", message: "stored channel violates contract" });
-    app.db.delete(channels).where(eq(channels.id, id)).run();
+    await app.db.delete(channels).where(eq(channels.id, id));
   });
 
   it("PATCH /channels/:id { prompt } 는 리비전 2 와 에이전트의 Gateway 에 syncChannelConfig 1건, channel.updated 를 낸다", async () => {
@@ -182,7 +179,7 @@ describe("REST /api/v1 (FakeAdapter)", () => {
   it("꺼진 Gateway 에는 채널 프롬프트를 보내지 않는다", async () => {
     const channel = await newChannel("rest-prompt-off");
     await withAgent(channel, "rest-prompt-off-on");
-    const off = insertGateway(app.db, app.workspaceId, { id: uuid(), name: "꺼짐", enabled: false });
+    const off = await insertGateway(app.db, app.workspaceId, { id: uuid(), name: "꺼짐", enabled: false });
     const agent = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "rest-prompt-off-agent",

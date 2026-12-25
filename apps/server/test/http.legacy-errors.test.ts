@@ -1,3 +1,4 @@
+import { breakDb } from "./helpers/db";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { bootTestApp, login } from "./helpers/app";
@@ -77,7 +78,7 @@ describe("옛 주소의 오류는 글자까지 그대로다", () => {
   });
   it("500 — 뜻밖의 오류는 속을 드러내지 않는다", async () => {
     app = await bootTestApp();
-    app.db.$client.close();
+    breakDb(app.db);
     const res = await app.fastify.inject({ method: "POST", url: `/hooks/${"a".repeat(43)}`, payload: {} });
     expect(res.statusCode).toBe(500);
     expect(res.headers["content-type"]).toBe(JSON_TYPE);

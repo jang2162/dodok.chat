@@ -33,11 +33,11 @@ import {
 } from "../../auth/policies";
 import { requireSession } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
-import type { Db } from "../../db/client";
+import { type Db, one } from "../../db/client";
 import { apiError } from "../../http/errors";
 import { parseBody, parseParams } from "../../http/validate";
 import type { Logger } from "../../logger";
-import { runs } from "../../db/schema.sqlite";
+import { runs } from "../../db/schema";
 import { gatewayUpdateKey, type RemoteUpdates, sendUpdate } from "../connections/remote-updates";
 import type { PluginFile } from "../setup/plugin-file";
 import type { LatestPluginRelease } from "../setup/plugin-latest";
@@ -87,11 +87,14 @@ export type GatewayRouteContext = {
 async function openRunCount(db: Db, gatewayId: string): Promise<number> {
   return (
     (
-      await db
-        .select({ n: sql<number>`count(*)` })
-        .from(runs)
-        .where(and(eq(runs.connectionId, gatewayId), notInArray(runs.status, ["done", "error", "aborted"])))
-        .get()
+      await one(
+        db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(runs)
+          .where(
+            and(eq(runs.connectionId, gatewayId), notInArray(runs.status, ["done", "error", "aborted"])),
+          ),
+      )
     )?.n ?? 0
   );
 }

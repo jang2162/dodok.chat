@@ -18,7 +18,7 @@ import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runBackup, STALE_PARTIAL_MS } from "../src/backup";
-import { createDb } from "../src/db/client";
+import { openSqlite } from "../src/sqlite-import/open";
 
 let dataDir: string;
 beforeEach(() => {
@@ -31,7 +31,7 @@ afterEach(() => {
 const dbPath = () => join(dataDir, "dodok.sqlite");
 /** 서버가 만드는 것과 같은 DB(WAL·마이그레이션)를 만들고 닫는다 */
 function makeDb(file = dbPath()) {
-  createDb(file).$client.close();
+  openSqlite(file).$client.close();
 }
 const backupsRoot = () => join(dataDir, "backups");
 const mode = (p: string) => statSync(p).mode & 0o777;

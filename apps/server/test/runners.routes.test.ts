@@ -21,7 +21,7 @@ import { io } from "socket.io-client";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { opsEvents } from "../src/db/schema.sqlite";
+import { opsEvents } from "../src/db/schema";
 import { markBound } from "../src/modules/attachments/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { createLatestRunnerVersion } from "../src/modules/runners/latest";
@@ -499,11 +499,8 @@ describe("러너 경로 인증 실패는 브리지와 같은 가드에 쌓인다
         headers: { authorization: "Bearer wrong" },
       })
     ).status;
-  const blockedDetails = () =>
-    app.db
-      .select()
-      .from(opsEvents)
-      .all()
+  const blockedDetails = async () =>
+    (await app.db.select().from(opsEvents))
       .filter((r) => r.kind === "bridge_auth_blocked")
       .map((r) => r.detail);
 
@@ -513,14 +510,18 @@ describe("러너 경로 인증 실패는 브리지와 같은 가드에 쌓인다
     for (let i = 0; i < 2; i++) expect(await runnerDownload()).toBe(401);
     expect((await bridgeDownload()).status).toBe(429);
     expect(await tryRunner(app.url, "wrong")).toBe("RATE_LIMITED");
-    await vi.waitFor(() => expect(blockedDetails()).toEqual([{ ipPrefix: "127.0.0.0/24", path: "runner" }]));
+    await vi.waitFor(async () =>
+      expect(await blockedDetails()).toEqual([{ ipPrefix: "127.0.0.0/24", path: "runner" }]),
+    );
   });
 
   it("러너 첨부 2번 + 러너 핸드셰이크 2번 실패 → 막히게 한 러너 핸드셰이크도 detail.path runner", async () => {
     for (let i = 0; i < 2; i++) expect(await runnerDownload()).toBe(401);
     for (let i = 0; i < 2; i++) expect(await tryRunner(app.url, "wrong")).toBe("UNAUTHORIZED");
     expect((await bridgeDownload()).status).toBe(429);
-    await vi.waitFor(() => expect(blockedDetails()).toEqual([{ ipPrefix: "127.0.0.0/24", path: "runner" }]));
+    await vi.waitFor(async () =>
+      expect(await blockedDetails()).toEqual([{ ipPrefix: "127.0.0.0/24", path: "runner" }]),
+    );
   });
 });
 

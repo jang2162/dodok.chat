@@ -18,7 +18,7 @@ const T0 = new Date("2026-12-02T01:00:00.000Z");
 const DEADLINE = new Date("2026-12-02T02:00:00.000Z");
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const seed = await seedChannelWithAgent(db, { agentHandle: "guideline" });
   return { db, ...seed };
 }

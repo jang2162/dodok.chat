@@ -6,13 +6,13 @@
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import type { Db } from "../src/db/client";
-import { channels, conversationReads, conversations, messages, users } from "../src/db/schema.sqlite";
+import { type Db, one } from "../src/db/client";
+import { channels, conversationReads, conversations, messages, users } from "../src/db/schema";
 import { archiveChannel, unarchiveChannel } from "../src/modules/channels/service";
 import { touchConversation } from "../src/modules/conversations/store";
 import { allocateSeq } from "../src/modules/messages/seq";
 import { listedChannelIds, markRead, unreadFor } from "../src/modules/reads/store";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import {
   channelConversation,
   createDirectChannelForTest,
@@ -23,31 +23,27 @@ import {
 const NOW = new Date("2026-10-06T00:00:00.000Z");
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const { workspaceId, userId: a, agentId, channelId } = await seedChannelWithAgent(db);
   const b = uuid();
   await db
     .insert(users)
-    .values({ id: b, workspaceId, handle: "bee", displayName: "Bee", authProvider: "local", createdAt: NOW })
-    .run();
+    .values({ id: b, workspaceId, handle: "bee", displayName: "Bee", authProvider: "local", createdAt: NOW });
   const conv = await channelConversation(db, channelId);
   return { db, workspaceId, a, b, agentId, channelId, conv };
 }
 
 async function addChannel(db: Db, workspaceId: string, createdBy: string, name: string, withSession = true) {
   const id = uuid();
-  await db
-    .insert(channels)
-    .values({
-      id,
-      workspaceId,
-      name,
-      relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
-      visibility: "public",
-      createdBy,
-      createdAt: NOW,
-    })
-    .run();
+  await db.insert(channels).values({
+    id,
+    workspaceId,
+    name,
+    relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
+    visibility: "public",
+    createdBy,
+    createdAt: NOW,
+  });
   const conv = withSession ? await seedConversation(db, id, { createdBy, createdAt: NOW }) : undefined;
   return { id, conv };
 }
@@ -66,50 +62,44 @@ type Post = {
  */
 async function post(db: Db, conversationId: string, p: Post): Promise<{ id: string; seq: number }> {
   return db.tx(async (tx) => {
-    const channelId = (await tx
-      .select({ channelId: conversations.channelId })
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-      .get())!.channelId;
+    const channelId = (await one(
+      tx
+        .select({ channelId: conversations.channelId })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId)),
+    ))!.channelId;
     const seq = await allocateSeq(tx, channelId);
     const id = uuid();
     const kind = p.authorType === "system" ? "system" : "normal";
-    await tx
-      .insert(messages)
-      .values({
-        id,
-        channelId,
-        conversationId,
-        seq,
-        kind,
-        authorType: p.authorType,
-        authorId: p.authorType === "system" ? null : (p.authorId ?? null),
-        bodyMd: "hi",
-        mentions: { agents: [], users: p.mentionUsers ?? [] },
-        threadRootId: p.threadRootId ?? null,
-        alsoInChannel: p.alsoInChannel ? 1 : 0,
-        createdAt: NOW,
-      })
-      .run();
+    await tx.insert(messages).values({
+      id,
+      channelId,
+      conversationId,
+      seq,
+      kind,
+      authorType: p.authorType,
+      authorId: p.authorType === "system" ? null : (p.authorId ?? null),
+      bodyMd: "hi",
+      mentions: { agents: [], users: p.mentionUsers ?? [] },
+      threadRootId: p.threadRootId ?? null,
+      alsoInChannel: p.alsoInChannel ? 1 : 0,
+      createdAt: NOW,
+    });
     await touchConversation(tx, conversationId, { seq, createdAt: NOW, kind });
     return { id, seq };
   });
 }
 
-function convLastSeq(db: Db, conversationId: string): number {
-  return db
-    .select({ s: conversations.lastSeq })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .get()!.s;
+async function convLastSeq(db: Db, conversationId: string): Promise<number> {
+  return (await one(
+    db.select({ s: conversations.lastSeq }).from(conversations).where(eq(conversations.id, conversationId)),
+  ))!.s;
 }
 
-function readRow(db: Db, userId: string, conversationId: string) {
-  return db
-    .select()
-    .from(conversationReads)
-    .all()
-    .find((r) => r.userId === userId && r.conversationId === conversationId);
+async function readRow(db: Db, userId: string, conversationId: string) {
+  return (await db.select().from(conversationReads)).find(
+    (r) => r.userId === userId && r.conversationId === conversationId,
+  );
 }
 
 async function unreadOf(db: Db, workspaceId: string, userId: string, conversationId: string) {
@@ -128,7 +118,7 @@ describe("markRead", () => {
 
     expect(await markRead(db, workspaceId, a, conv, 5, NOW)).toBe(5);
     expect(await markRead(db, workspaceId, a, conv, 3, new Date(NOW.getTime() + 1000))).toBe(5);
-    expect(readRow(db, a, conv)).toMatchObject({ lastReadSeq: 5 });
+    expect(await readRow(db, a, conv)).toMatchObject({ lastReadSeq: 5 });
   });
 
   it("행을 처음 만들 때 updated_at 을 그 시각으로 둔다", async () => {
@@ -136,7 +126,13 @@ describe("markRead", () => {
     await post(db, conv, { authorType: "user", authorId: b });
 
     await markRead(db, workspaceId, a, conv, 1, NOW);
-    expect(readRow(db, a, conv)).toEqual({ userId: a, conversationId: conv, lastReadSeq: 1, updatedAt: NOW });
+    expect(await readRow(db, a, conv)).toEqual({
+      workspaceId,
+      userId: a,
+      conversationId: conv,
+      lastReadSeq: 1,
+      updatedAt: NOW,
+    });
   });
 
   it("기존 행을 올리면 updated_at 도 그 시각으로 바꾼다", async () => {
@@ -147,7 +143,8 @@ describe("markRead", () => {
 
     await markRead(db, workspaceId, a, conv, 1, NOW);
     await markRead(db, workspaceId, a, conv, 2, later);
-    expect(readRow(db, a, conv)).toEqual({
+    expect(await readRow(db, a, conv)).toEqual({
+      workspaceId,
       userId: a,
       conversationId: conv,
       lastReadSeq: 2,
@@ -163,7 +160,7 @@ describe("markRead", () => {
     for (let i = 0; i < 5; i++) await post(db, other, { authorType: "user", authorId: b });
 
     expect(await markRead(db, workspaceId, a, conv, 50, NOW)).toBe(2);
-    expect(readRow(db, a, conv)).toMatchObject({ lastReadSeq: 2 });
+    expect(await readRow(db, a, conv)).toMatchObject({ lastReadSeq: 2 });
     expect(await markRead(db, workspaceId, a, other, 50, NOW)).toBe(7);
   });
 
@@ -177,7 +174,7 @@ describe("markRead", () => {
     await post(db, conv, { authorType: "user", authorId: b });
 
     expect(await markRead(db, workspaceId, a, conv, 5, NOW)).toBe(5);
-    expect(readRow(db, a, other)).toBeUndefined();
+    expect(await readRow(db, a, other)).toBeUndefined();
     expect(await unreadOf(db, workspaceId, a, conv)).toMatchObject({
       lastReadSeq: 5,
       unread: false,
@@ -200,19 +197,22 @@ describe("markRead", () => {
 
     await expect(async () => markRead(db, workspaceId, a, uuid(), 1, NOW)).rejects.toThrow(notFound);
     await expect(async () =>
-      markRead(db, workspaceId, a, await channelConversation(db, other.channelId), 0, NOW),
+      markRead(
+        inOrg(db, other.workspaceId),
+        workspaceId,
+        a,
+        await channelConversation(inOrg(db, other.workspaceId), other.channelId),
+        0,
+        NOW,
+      ),
     ).rejects.toThrow(notFound);
-    expect(await db.select().from(conversationReads).all()).toEqual([]);
+    expect(await db.select().from(conversationReads)).toEqual([]);
   });
 
   it("닫힌 세션도 받는다 — 읽기는 막지 않는다", async () => {
     const { db, workspaceId, a, b, conv } = await setup();
     await post(db, conv, { authorType: "user", authorId: b });
-    await db
-      .update(conversations)
-      .set({ closedAt: NOW, closedBy: a })
-      .where(eq(conversations.id, conv))
-      .run();
+    await db.update(conversations).set({ closedAt: NOW, closedBy: a }).where(eq(conversations.id, conv));
 
     expect(await markRead(db, workspaceId, a, conv, 1, NOW)).toBe(1);
   });
@@ -227,7 +227,9 @@ describe("unreadFor", () => {
       { conversationId: conv, channelId, lastReadSeq: 0, latestSeq: 3, unread: false, mentions: 0 },
     ]);
     await post(db, conv, { authorType: "user", authorId: b });
-    expect(await unreadOf(db, workspaceId, a, conv)).toMatchObject({ latestSeq: convLastSeq(db, conv) });
+    expect(await unreadOf(db, workspaceId, a, conv)).toMatchObject({
+      latestSeq: await convLastSeq(db, conv),
+    });
   });
 
   it("대화마다 한 줄 — 같은 채널의 두 세션은 따로 세고, latestSeq 도 그 세션 것", async () => {
@@ -258,11 +260,7 @@ describe("unreadFor", () => {
   it("닫힌 세션도 싣는다", async () => {
     const { db, workspaceId, a, b, conv } = await setup();
     await post(db, conv, { authorType: "user", authorId: b });
-    await db
-      .update(conversations)
-      .set({ closedAt: NOW, closedBy: b })
-      .where(eq(conversations.id, conv))
-      .run();
+    await db.update(conversations).set({ closedAt: NOW, closedBy: b }).where(eq(conversations.id, conv));
 
     expect(await unreadOf(db, workspaceId, a, conv)).toMatchObject({ unread: true });
   });
@@ -288,21 +286,18 @@ describe("unreadFor", () => {
     // 시스템 메시지는 멘션을 싣지 않지만, 실려 있어도 kind 로 거른다
     await db.tx(async (tx) => {
       const seq = await allocateSeq(tx, channelId);
-      await tx
-        .insert(messages)
-        .values({
-          id: uuid(),
-          channelId,
-          conversationId: conv,
-          seq,
-          kind: "system",
-          authorType: "system",
-          authorId: null,
-          bodyMd: "x",
-          mentions: { agents: [], users: [a] },
-          createdAt: NOW,
-        })
-        .run();
+      await tx.insert(messages).values({
+        id: uuid(),
+        channelId,
+        conversationId: conv,
+        seq,
+        kind: "system",
+        authorType: "system",
+        authorId: null,
+        bodyMd: "x",
+        mentions: { agents: [], users: [a] },
+        createdAt: NOW,
+      });
       await touchConversation(tx, conv, { seq, createdAt: NOW, kind: "system" });
     });
 
@@ -398,7 +393,7 @@ describe("unreadFor", () => {
       unread: true,
       mentions: 1,
     });
-    await markRead(db, workspaceId, a, conv, convLastSeq(db, conv), NOW);
+    await markRead(db, workspaceId, a, conv, await convLastSeq(db, conv), NOW);
     expect(await unreadOf(db, workspaceId, a, conv)).toEqual({
       conversationId: conv,
       channelId,
@@ -412,10 +407,14 @@ describe("unreadFor", () => {
   it("그 워크스페이스의 대화만, 다른 사람의 읽음 위치는 섞이지 않는다", async () => {
     const { db, workspaceId, a, b, channelId, conv } = await setup();
     const other = await seedChannelWithAgent(db, { channelName: "other" });
-    await post(db, await channelConversation(db, other.channelId), {
-      authorType: "user",
-      authorId: other.userId,
-    });
+    await post(
+      inOrg(db, other.workspaceId),
+      await channelConversation(inOrg(db, other.workspaceId), other.channelId),
+      {
+        authorType: "user",
+        authorId: other.userId,
+      },
+    );
     await post(db, conv, { authorType: "user", authorId: b });
 
     await markRead(db, workspaceId, b, conv, 1, NOW);

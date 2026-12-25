@@ -1,7 +1,7 @@
 import { EMPTY_SIDEBAR_LAYOUT, type SidebarLayout } from "@dodok/shared";
 import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { channels, userSidebarLayouts } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { channels, userSidebarLayouts } from "../../db/schema";
 
 // 사이드바 개인 섹션의 저장(사이드바 섹션 스펙 5장) — 사람마다 배치 한 벌, 통째로 읽고 쓴다
 
@@ -17,11 +17,12 @@ const itemIds = (layout: SidebarLayout): string[] => layout.sections.flatMap((s)
  * 지우기 전에 저장한 배치에 남은 것이다. 지운 채널은 되살아나지 않으니 없는 채널과 같다(비활성 항목 숨김 스펙 4.3)
  */
 export async function getSidebarLayout(db: DbOrTx, userId: string): Promise<SidebarLayout> {
-  const row = await db
-    .select({ layout: userSidebarLayouts.layoutJson })
-    .from(userSidebarLayouts)
-    .where(eq(userSidebarLayouts.userId, userId))
-    .get();
+  const row = await one(
+    db
+      .select({ layout: userSidebarLayouts.layoutJson })
+      .from(userSidebarLayouts)
+      .where(eq(userSidebarLayouts.userId, userId)),
+  );
   const layout = row?.layout ?? EMPTY_SIDEBAR_LAYOUT;
   const ids = itemIds(layout);
   if (ids.length === 0) return layout;
@@ -31,7 +32,6 @@ export async function getSidebarLayout(db: DbOrTx, userId: string): Promise<Side
         .select({ id: channels.id })
         .from(channels)
         .where(and(inArray(channels.id, ids), isNotNull(channels.hiddenAt)))
-        .all()
     ).map((r) => r.id),
   );
   return hidden.size === 0 ? layout : filterItems(layout, (id) => !hidden.has(id));
@@ -58,7 +58,6 @@ export async function saveSidebarLayout(
               .select({ id: channels.id })
               .from(channels)
               .where(and(inArray(channels.id, ids), isNull(channels.hiddenAt)))
-              .all()
           ).map((r) => r.id),
         );
   const saved = filterItems(layout, (id) => existing.has(id));
@@ -66,9 +65,8 @@ export async function saveSidebarLayout(
     .insert(userSidebarLayouts)
     .values({ userId, layoutJson: saved, updatedAt: now })
     .onConflictDoUpdate({
-      target: userSidebarLayouts.userId,
+      target: [userSidebarLayouts.workspaceId, userSidebarLayouts.userId],
       set: { layoutJson: saved, updatedAt: now },
-    })
-    .run();
+    });
   return saved;
 }

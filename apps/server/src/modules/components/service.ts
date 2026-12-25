@@ -1,8 +1,8 @@
 import type { ComponentInteract, Message, Run } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import type { Db, DbOrTx } from "../../db/client";
-import { componentInteractions, users } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { componentInteractions, users } from "../../db/schema";
 import { canReadChannel } from "../../auth/channel-access";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
@@ -72,27 +72,20 @@ async function interactInSection(
     const components = message.components;
     const state = message.componentState;
     if (!components || !state) throw apiError("INTERNAL", "validated component without state");
-    const user = await tx
-      .select({ handle: users.handle })
-      .from(users)
-      .where(eq(users.id, input.userId))
-      .get();
+    const user = await one(tx.select({ handle: users.handle }).from(users).where(eq(users.id, input.userId)));
     if (!user) throw apiError("NOT_FOUND", "user not found");
 
     const interactionId = uuidv7();
-    await tx
-      .insert(componentInteractions)
-      .values({
-        id: interactionId,
-        messageId: message.id,
-        componentId: input.componentId,
-        userId: input.userId,
-        blockId: checked.found.kind === "modal" ? null : (checked.found.blockId ?? null),
-        itemId: input.itemId,
-        values: checked.values,
-        createdAt: now,
-      })
-      .run();
+    await tx.insert(componentInteractions).values({
+      id: interactionId,
+      messageId: message.id,
+      componentId: input.componentId,
+      userId: input.userId,
+      blockId: checked.found.kind === "modal" ? null : (checked.found.blockId ?? null),
+      itemId: input.itemId,
+      values: checked.values,
+      createdAt: now,
+    });
 
     // 재사용 카드도 결과 줄이 실시간으로 늘어야 하므로 상호작용마다 방송한다 — 소비는 1회용만(설계 4.3)
     const updated = components.reusable ? message : await consumeComponentItem(tx, message, input.itemId);

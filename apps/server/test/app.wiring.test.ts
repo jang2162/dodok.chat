@@ -1,6 +1,6 @@
+import { isClosed, watchQueries, peekSql } from "./helpers/db";
 import { FakeAdapter, type FakeGatewayState } from "@dodok/openclaw-adapter/fake";
 import { type AdapterStatus, BRIDGE_PROTOCOL, WIRE_PROTOCOL } from "@dodok/shared";
-import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,12 +8,21 @@ import { join } from "node:path";
 import pino from "pino";
 import { io as connectSocket, type Socket } from "socket.io-client";
 import { v7 as uuid } from "uuid";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import packageJson from "../package.json" with { type: "json" };
 import { type App, createApp, watchGatewayReconnecting } from "../src/app";
-import { loadConfig } from "../src/config";
 import { createLatestRunnerVersion } from "../src/modules/runners/latest";
-import { agentSessions, agents } from "../src/db/schema.sqlite";
+import { agentSessions, agents } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createUserMessage, listMessages } from "../src/modules/messages/service";
@@ -24,7 +33,7 @@ import { ensureSession } from "../src/modules/sessions/service";
 import { ServerBus } from "../src/realtime/bus";
 import { sessionRecoverTargets } from "../src/wiring";
 import { getAutomation, insertAutomation } from "../src/modules/automations/store";
-import { bootTestApp, login } from "./helpers/app";
+import { bootTestApp, login, testConfig, openForTest } from "./helpers/app";
 import { testEnv } from "./helpers/env";
 import { FAKE_GATEWAY_ID, fakeGatewayStatus } from "./helpers/gateways";
 import { connectWire, openWire, type WireClient, waitFor } from "./helpers/wire";
@@ -118,12 +127,13 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       const secondAdapter = new FakeAdapter();
       let statusAtConnect: string | undefined;
       vi.spyOn(secondAdapter, "connect").mockImplementation(async () => {
-        // createApp 이 끝나기 전이라 app.db 가 없다 — 같은 파일을 따로 열어 본다
-        const peek = new Database(DODOK_DB_PATH, { readonly: true });
-        statusAtConnect = (
-          peek.prepare("select status from runs where id = ?").get(run.id) as { status: string }
-        ).status;
-        peek.close();
+        // createApp 이 끝나기 전이라 app.db 가 없다 — 같은 DB 를 따로 열어 본다
+        const [row] = await peekSql<{ status: string }>(
+          DODOK_DB_PATH,
+          "SELECT status FROM runs WHERE id = $1",
+          [run.id],
+        );
+        statusAtConnect = row?.status;
       });
       const second = await bootTestApp({ DODOK_DB_PATH }, { adapters: [secondAdapter] });
       try {
@@ -138,7 +148,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
           "STATE_SNAPSHOT",
           "RUN_ERROR",
         ]);
-        expect(await second.orchestrator.activeRuns(channelId)).toEqual([]);
+        expect(await second.db.section(() => second.orchestrator.activeRuns(channelId))).toEqual([]);
         // 어댑터 연결 전 정리 — Gateway abort·forgetRun 을 부르지 않는다
         expect(secondAdapter.calls.abort).toEqual([]);
         expect(secondAdapter.calls.forget).toEqual([]);
@@ -272,13 +282,11 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       const secondAdapter = new FakeAdapter();
       let postedAtConnect: number | undefined;
       vi.spyOn(secondAdapter, "connect").mockImplementation(async () => {
-        const peek = new Database(DODOK_DB_PATH, { readonly: true });
-        postedAtConnect = (
-          peek.prepare("select count(*) as n from messages where author_type = 'automation'").get() as {
-            n: number;
-          }
-        ).n;
-        peek.close();
+        const [row] = await peekSql<{ n: number }>(
+          DODOK_DB_PATH,
+          "SELECT count(*) AS n FROM messages WHERE author_type = 'automation'",
+        );
+        postedAtConnect = row?.n;
       });
       const second = await bootTestApp({ DODOK_DB_PATH }, { adapters: [secondAdapter], ...hourly });
       let runId: string | undefined;
@@ -376,11 +384,10 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         conversationId: await channelConversation(app.db, channelId),
         agentId: other.id,
       });
-      app.db
+      await app.db
         .update(agentSessions)
         .set({ historyCursor: "cursor-1" })
-        .where(eq(agentSessions.agentId, other.id))
-        .run();
+        .where(eq(agentSessions.agentId, other.id));
 
       // gateway_id 가 빈 OpenClaw 에이전트는 .env 의 Gateway 하나(연결 env)로 모인다
       const targets = await sessionRecoverTargets(app.db);
@@ -401,11 +408,10 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       expect(targets.get(FAKE_GATEWAY_ID)).toHaveLength(2);
 
       // OpenClaw 가 아닌 에이전트의 세션은 Gateway 에 없다 — 복구 대상이 아니다
-      app.db
+      await app.db
         .update(agents)
         .set({ provider: "runner", program: "claude" })
-        .where(eq(agents.id, other.id))
-        .run();
+        .where(eq(agents.id, other.id));
       expect(await sessionRecoverTargets(app.db)).toEqual(
         new Map([
           [
@@ -522,15 +528,13 @@ describe("REST·wire 배선 (FakeAdapter)", () => {
   });
 
   it("/healthz 는 매번 DB 에 select 를 돌리고, 실패하면 503 db: error", async () => {
-    const get = vi.spyOn(app.db, "get");
+    const get = vi.spyOn(app.db.pg.pool, "query") as unknown as MockInstance<() => Promise<unknown>>;
     const ok = await app.fastify.inject({ method: "GET", url: "/healthz" });
     expect(ok.statusCode).toBe(200);
     expect(ok.json()).toEqual({ ok: true, db: "ok" });
     expect(get).toHaveBeenCalledTimes(1);
 
-    get.mockImplementationOnce(() => {
-      throw new Error("SQLITE_IOERR");
-    });
+    get.mockRejectedValueOnce(new Error("connection lost"));
     const broken = await app.fastify.inject({ method: "GET", url: "/healthz" });
     expect(broken.statusCode).toBe(503);
     expect(broken.json()).toMatchObject({ ok: false, db: "error" });
@@ -542,9 +546,10 @@ describe("종료·실패 정리", () => {
     const app = await bootTestApp({}, { statusExpiryIntervalMs: 5 });
     const errors = vi.spyOn(app.logger, "error");
     await app.close();
-    const prepare = vi.spyOn(app.db.$client, "prepare");
+    const seen = watchQueries();
     await new Promise((resolve) => setTimeout(resolve, 40));
-    expect(prepare).not.toHaveBeenCalled();
+    seen.restore();
+    expect(seen.texts).toEqual([]);
     expect(errors).not.toHaveBeenCalledWith(expect.anything(), "status expiry failed");
   });
 
@@ -563,7 +568,7 @@ describe("종료·실패 정리", () => {
         .mockImplementation(() => new Promise<void>((resolve) => (releaseAdapter = resolve)));
       const ioClose = vi.spyOn(app.io, "close");
       const fastifyClose = vi.spyOn(app.fastify, "close");
-      const dbClose = vi.spyOn(app.db.$client, "close");
+      const dbClose = vi.spyOn(app.db.pg, "close");
 
       const closing = app.close();
       expect(app.close()).toBe(closing);
@@ -590,7 +595,7 @@ describe("종료·실패 정리", () => {
       expect(order.map((calls) => calls.length)).toEqual([1, 1, 1, 1, 1]);
       const firsts = order.map((calls) => calls[0] ?? 0);
       expect(firsts).toEqual([...firsts].sort((a, b) => a - b));
-      expect(app.db.$client.open).toBe(false);
+      expect(isClosed(app.db)).toBe(true);
     } finally {
       existing.close();
       for (const socket of late) socket.close();
@@ -611,12 +616,12 @@ describe("종료·실패 정리", () => {
     expect(lines).toContainEqual(
       expect.objectContaining({ level: 40, msg: "app close timed out", timeoutMs: 50 }),
     );
-    expect(app.db.$client.open).toBe(true);
+    expect(isClosed(app.db)).toBe(false);
 
     // 상한 뒤에도 남은 단계는 이어서 끝난다
     releaseAdapter();
     // 기계가 바쁘면 남은 단계가 기본 1초를 넘긴다(태스크 4 리뷰 5장) — 성질은 「끝난다」뿐이다
-    await vi.waitFor(() => expect(app.db.$client.open).toBe(false), { timeout: 5000 });
+    await vi.waitFor(() => expect(isClosed(app.db)).toBe(true), { timeout: 5000 });
   });
 
   it("createApp 도중 실패하면 만든 것(어댑터·DB)을 닫고 그 오류를 다시 던진다", async () => {
@@ -626,15 +631,19 @@ describe("종료·실패 정리", () => {
     });
     const adapterClose = vi.spyOn(adapter, "close");
     const adapterConnect = vi.spyOn(adapter, "connect");
-    const dbClose = vi.spyOn(Database.prototype, "close");
-    try {
-      await expect(bootTestApp({}, { adapters: [adapter] })).rejects.toThrow("subscribe boom");
-      expect(adapterClose).toHaveBeenCalledTimes(1);
-      expect(adapterConnect).not.toHaveBeenCalled();
-      expect(dbClose).toHaveBeenCalledTimes(1);
-    } finally {
-      dbClose.mockRestore();
-    }
+    const DODOK_DB_PATH = "boot-fail";
+    await expect(bootTestApp({ DODOK_DB_PATH }, { adapters: [adapter] })).rejects.toThrow("subscribe boom");
+    expect(adapterClose).toHaveBeenCalledTimes(1);
+    expect(adapterConnect).not.toHaveBeenCalled();
+    // 서버의 연결이 남지 않는다
+    await vi.waitFor(async () =>
+      expect(
+        await peekSql(
+          DODOK_DB_PATH,
+          "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()",
+        ),
+      ).toEqual([]),
+    );
   });
 
   it("TRUST_PROXY 가 연결 주소(프록시)면 레이트리밋 키가 X-Forwarded-For 를 따른다(기본 false 는 연결 주소)", async () => {
@@ -734,9 +743,14 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
     const base = tempDir();
     const { logger } = captureLogger();
     const app = await createApp(
-      loadConfig({ ...testEnv, DODOK_DATA_DIR: base, DODOK_ATTACHMENTS_DIR: join(base, "attachments") }),
+      await testConfig({
+        ...testEnv,
+        DODOK_DATA_DIR: base,
+        DODOK_ATTACHMENTS_DIR: join(base, "attachments"),
+      }),
       { logger, latestRunner: createLatestRunnerVersion({ fixed: null }) },
     );
+    openForTest(app);
     try {
       expect(openclawOf(app)).not.toBeInstanceOf(FakeAdapter);
       await app.fastify.listen({ host: "127.0.0.1", port: 0 });
@@ -841,7 +855,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
       expect(performance.now() - started).toBeLessThan(5_000);
       expect(await notice).toEqual({ reason: "shutdown", message: "server shutting down" });
       expect(soleGateway(openclawOf(app)).gateway).toBe("down");
-      expect(app.db.$client.open).toBe(false);
+      expect(isClosed(app.db)).toBe(true);
     } finally {
       await app.close();
       rmSync(base, { recursive: true, force: true });

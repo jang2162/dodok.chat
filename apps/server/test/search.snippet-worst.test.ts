@@ -1,7 +1,7 @@
 import { SearchQuery, SearchResult } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { messages } from "../src/db/schema.sqlite";
+import { messages } from "../src/db/schema";
 import { createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { searchMessages } from "../src/modules/search/service";
@@ -90,9 +90,9 @@ const PLACES: Array<[string, (unit: string) => string]> = [
 ];
 
 describe("스니펫 최악 입력 — 표시마다 100 KB 되풀이", async () => {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
-  const { workspaceId, userId } = seedWorkspace(db);
+  const { workspaceId, userId } = await seedWorkspace(db);
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const m = await createUserMessage(db, bus, {
     conversationId: await channelConversation(db, channel.id),
@@ -108,7 +108,7 @@ describe("스니펫 최악 입력 — 표시마다 100 KB 되풀이", async () =
       for (const [shape, shaped] of SHAPES) {
         for (const [place, body] of PLACES) {
           const bodyMd = body(shaped(unit));
-          await db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id)).run();
+          await db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id));
           const started = performance.now();
           const result = await searchMessages(
             db,

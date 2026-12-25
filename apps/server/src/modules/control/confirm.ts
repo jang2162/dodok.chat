@@ -5,8 +5,8 @@ import {
   type Message,
 } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
-import type { Db, DbOrTx } from "../../db/client";
-import { approvals as approvalsTable, componentInteractions, users } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { approvals as approvalsTable, componentInteractions, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import { josa } from "../../util/josa";
@@ -136,8 +136,7 @@ export function createConfirmations(deps: ConfirmDeps): Confirmations {
             eq(approvalsTable.kind, "dodok_control"),
             eq(approvalsTable.status, "pending"),
           ),
-        )
-        .all();
+        );
       for (const { id } of pending) {
         try {
           await deps.approvals.closeControl(id, "cancelled");
@@ -156,7 +155,7 @@ function clip(text: string, max: number): string {
 
 /** 사람의 핸들 — 지운 사람이면 undefined */
 export async function userHandle(db: DbOrTx, userId: string): Promise<string | undefined> {
-  return (await db.select({ handle: users.handle }).from(users).where(eq(users.id, userId)).get())?.handle;
+  return (await one(db.select({ handle: users.handle }).from(users).where(eq(users.id, userId))))?.handle;
 }
 
 /**
@@ -176,11 +175,12 @@ async function originText(
   for (let hop = 0; run && hop < ORIGIN_HOPS_MAX; hop++) {
     if (run.triggerInteractionId !== undefined) {
       const by = (
-        await db
-          .select({ userId: componentInteractions.userId })
-          .from(componentInteractions)
-          .where(eq(componentInteractions.id, run.triggerInteractionId))
-          .get()
+        await one(
+          db
+            .select({ userId: componentInteractions.userId })
+            .from(componentInteractions)
+            .where(eq(componentInteractions.id, run.triggerInteractionId)),
+        )
       )?.userId;
       lines.push(`시작: @${(by && (await userHandle(db, by))) ?? "알 수 없음"} 의 카드 누름`);
       break;

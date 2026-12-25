@@ -1,3 +1,4 @@
+import { one } from "../src/db/client";
 import { eq } from "drizzle-orm";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,8 +7,8 @@ import pino from "pino";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
 import { isLocalVapidSubject, loadConfig } from "../src/config";
-import { session as authSession } from "../src/db/auth-schema";
-import { pushDevices, pushSubscriptions } from "../src/db/schema.sqlite";
+import { session as authSession } from "../src/db/schema";
+import { pushDevices, pushSubscriptions } from "../src/db/schema";
 import { listSubscriptions } from "../src/modules/push/service";
 import { sweepExpiredSessions } from "../src/realtime/socket";
 import { bootTestApp, login, noExternalTransport, userWithRole } from "./helpers/app";
@@ -61,7 +62,7 @@ describe("푸시 경로 /api/v1/push", () => {
       headers: { ...who?.headers, "user-agent": "vitest-agent/1.0" },
       ...(payload === undefined ? {} : { payload }),
     });
-  const rows = () => app.db.select().from(pushSubscriptions).all();
+  const rows = async () => app.db.login.select().from(pushSubscriptions);
 
   it("GET /vapid-public-key → { publicKey }(설정의 공개키), 로그인 없으면 401", async () => {
     const res = await call(a, "GET", "/vapid-public-key");
@@ -75,13 +76,13 @@ describe("푸시 경로 /api/v1/push", () => {
       (await call(undefined, "POST", "/subscriptions", { endpoint: ENDPOINT, keys: KEYS })).statusCode,
     ).toBe(401);
     expect((await call(undefined, "DELETE", "/subscriptions", { endpoint: ENDPOINT })).statusCode).toBe(401);
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
   });
 
   it("POST /subscriptions → 204, 행 하나(user_agent 저장). 같은 endpoint 다시 → 행 하나, keys 갱신", async () => {
     const res = await call(a, "POST", "/subscriptions", { endpoint: ENDPOINT, keys: KEYS });
     expect(res.statusCode).toBe(204);
-    expect(rows()).toEqual([
+    expect(await rows()).toEqual([
       expect.objectContaining({
         userId: a.id,
         endpoint: ENDPOINT,
@@ -89,12 +90,12 @@ describe("푸시 경로 /api/v1/push", () => {
         userAgent: "vitest-agent/1.0",
       }),
     ]);
-    const firstId = rows()[0]?.id;
+    const firstId = (await rows())[0]?.id;
 
     expect((await call(a, "POST", "/subscriptions", { endpoint: ENDPOINT, keys: KEYS2 })).statusCode).toBe(
       204,
     );
-    expect(rows()).toEqual([expect.objectContaining({ id: firstId, userId: a.id, keys: KEYS2 })]);
+    expect(await rows()).toEqual([expect.objectContaining({ id: firstId, userId: a.id, keys: KEYS2 })]);
   });
 
   it("[Review Focus 1] A 가 등록한 endpoint 를 B 가 등록하면 행 하나, user_id = B", async () => {
@@ -104,7 +105,7 @@ describe("푸시 경로 /api/v1/push", () => {
     expect((await call(b, "POST", "/subscriptions", { endpoint: ENDPOINT, keys: KEYS2 })).statusCode).toBe(
       204,
     );
-    const all = rows().filter((r) => r.endpoint === ENDPOINT);
+    const all = (await rows()).filter((r) => r.endpoint === ENDPOINT);
     expect(all).toHaveLength(1);
     expect(all[0]).toMatchObject({ userId: b.id, keys: KEYS2 });
 
@@ -116,7 +117,7 @@ describe("푸시 경로 /api/v1/push", () => {
 
     // A 는 이제 소유자가 아니다 — A 가 DELETE 해도 204 이고 B 의 행이 남는다
     expect((await call(a, "DELETE", "/subscriptions", { endpoint: ENDPOINT })).statusCode).toBe(204);
-    expect(rows().filter((r) => r.endpoint === ENDPOINT)).toEqual([
+    expect((await rows()).filter((r) => r.endpoint === ENDPOINT)).toEqual([
       expect.objectContaining({ userId: b.id, keys: KEYS2 }),
     ]);
     expect(await listSubscriptions(app.db, b.id)).toContainEqual(
@@ -131,13 +132,13 @@ describe("푸시 경로 /api/v1/push", () => {
     // B 가 A 의 endpoint 를 지우려 한다 → 204 이지만 A 의 행은 남는다
     expect((await call(b, "DELETE", "/subscriptions", { endpoint: other })).statusCode).toBe(204);
     expect(
-      app.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, other)).get(),
+      await one(app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, other))),
     ).toMatchObject({ userId: a.id });
 
     // A 가 지운다 → 행 없음. 다시 지워도 204(멱등)
     expect((await call(a, "DELETE", "/subscriptions", { endpoint: other })).statusCode).toBe(204);
     expect(
-      app.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, other)).get(),
+      await one(app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, other))),
     ).toBeUndefined();
     expect((await call(a, "DELETE", "/subscriptions", { endpoint: other })).statusCode).toBe(204);
     expect(
@@ -146,7 +147,7 @@ describe("푸시 경로 /api/v1/push", () => {
   });
 
   it("잘못된 입력은 400 VALIDATION, 행을 만들지 않는다", async () => {
-    const before = rows().length;
+    const before = (await rows()).length;
     for (const payload of [
       { endpoint: "http://push.example/x", keys: KEYS },
       { endpoint: `https://push.example/${"a".repeat(2048)}`, keys: KEYS },
@@ -160,7 +161,7 @@ describe("푸시 경로 /api/v1/push", () => {
     }
     expect((await call(a, "DELETE", "/subscriptions", {})).statusCode).toBe(400);
     expect((await call(a, "DELETE", "/subscriptions", { endpoint: "x".repeat(2049) })).statusCode).toBe(400);
-    expect(rows()).toHaveLength(before);
+    expect(await rows()).toHaveLength(before);
   });
 });
 
@@ -198,16 +199,16 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     expect(res.statusCode).toBe(204);
   };
   const endpoints = async () => (await listSubscriptions(app.db, userId)).map((s) => s.endpoint).sort();
-  const rowOf = (endpoint: string) =>
-    app.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)).get();
+  const rowOf = async (endpoint: string) =>
+    one(app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint)));
 
   it("행에 등록한 세션 id 가 남고, 같은 endpoint 를 다른 세션이 다시 등록하면 그 세션으로 옮긴다", async () => {
     const s1 = await newSession();
     const s2 = await newSession();
     await subscribe(s1, "https://push.example/move");
-    expect(rowOf("https://push.example/move")).toMatchObject({ userId, sessionId: s1.id });
+    expect(await rowOf("https://push.example/move")).toMatchObject({ userId, sessionId: s1.id });
     await subscribe(s2, "https://push.example/move");
-    expect(rowOf("https://push.example/move")).toMatchObject({ userId, sessionId: s2.id });
+    expect(await rowOf("https://push.example/move")).toMatchObject({ userId, sessionId: s2.id });
   });
 
   it("로그아웃하면 그 세션의 구독만 지워진다 — 다른 세션의 구독은 남는다", async () => {
@@ -217,8 +218,8 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     await subscribe(s2, "https://push.example/logout-2");
     const res = await app.fastify.inject({ method: "POST", url: "/api/v1/auth/logout", headers: s1.headers });
     expect(res.statusCode).toBe(200);
-    expect(rowOf("https://push.example/logout-1")).toBeUndefined();
-    expect(rowOf("https://push.example/logout-2")).toMatchObject({ sessionId: s2.id });
+    expect(await rowOf("https://push.example/logout-1")).toBeUndefined();
+    expect(await rowOf("https://push.example/logout-2")).toMatchObject({ sessionId: s2.id });
   });
 
   it("비밀번호를 바꾸면 이 세션의 구독은 남고 끊긴 다른 세션의 구독은 지워진다", async () => {
@@ -233,17 +234,17 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
       payload: { current: password, next: password },
     });
     expect(res.statusCode).toBe(204);
-    expect(rowOf("https://push.example/pw-keep")).toMatchObject({ sessionId: keep.id });
-    expect(rowOf("https://push.example/pw-other")).toBeUndefined();
+    expect(await rowOf("https://push.example/pw-keep")).toMatchObject({ sessionId: keep.id });
+    expect(await rowOf("https://push.example/pw-other")).toBeUndefined();
   });
 
   it("사용자의 세션을 모두 지우면(재설정·비활성화·owner 토큰 교체가 쓰는 deleteUserSessions) 그 사용자의 구독이 모두 지워진다", async () => {
     await subscribe(await newSession(), "https://push.example/all-1");
     await subscribe(await newSession(), "https://push.example/all-2");
     await (await app.auth.$context).internalAdapter.deleteUserSessions(userId);
-    expect(app.db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)).all()).toEqual(
-      [],
-    );
+    expect(
+      await app.db.login.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, userId)),
+    ).toEqual([]);
   });
 
   it("만료된 세션의 구독은 청소 전에도 발송 목록에서 빠지고, 청소가 행을 지운다", async () => {
@@ -251,18 +252,17 @@ describe("구독은 등록한 세션에 묶인다 — 세션이 지워지거나 
     const stale = await newSession();
     await subscribe(live, "https://push.example/exp-live");
     await subscribe(stale, "https://push.example/exp-stale");
-    app.db
+    await app.db.login
       .update(authSession)
       .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(authSession.id, stale.id))
-      .run();
+      .where(eq(authSession.id, stale.id));
     expect(await endpoints()).toContain("https://push.example/exp-live");
     expect(await endpoints()).not.toContain("https://push.example/exp-stale");
-    expect(rowOf("https://push.example/exp-stale")).toBeDefined();
+    expect(await rowOf("https://push.example/exp-stale")).toBeDefined();
 
     await sweepExpiredSessions(app.io, app.db);
-    expect(rowOf("https://push.example/exp-stale")).toBeUndefined();
-    expect(rowOf("https://push.example/exp-live")).toMatchObject({ sessionId: live.id });
+    expect(await rowOf("https://push.example/exp-stale")).toBeUndefined();
+    expect(await rowOf("https://push.example/exp-live")).toMatchObject({ sessionId: live.id });
   });
 });
 
@@ -295,7 +295,7 @@ describe("기기 경로 /api/v1/push/capabilities·devices", () => {
       headers: { ...who?.headers },
       ...(payload === undefined ? {} : { payload }),
     });
-  const devices = () => app.db.select().from(pushDevices).all();
+  const devices = async () => app.db.login.select().from(pushDevices);
 
   it("GET /capabilities 는 붙은 통로로 정해진 능력(fcm 만 주입 → android)을 돌려주고, 로그인 없으면 401", async () => {
     const res = await call(a, "GET", "/capabilities");
@@ -350,19 +350,19 @@ describe("기기 경로 /api/v1/push/capabilities·devices", () => {
     const ios = await call(a, "POST", "/devices", IOS);
     expect(ios.statusCode).toBe(503);
     expect(ios.json()).toMatchObject({ code: "PUSH_UNAVAILABLE" });
-    expect(devices()).toEqual([]);
+    expect(await devices()).toEqual([]);
 
     const android = await call(a, "POST", "/devices", ANDROID);
     expect(android.statusCode).toBe(200);
     const { id } = android.json() as { id: string };
-    expect(devices()).toEqual([expect.objectContaining({ id, userId: a.id, token: ANDROID.token })]);
+    expect(await devices()).toEqual([expect.objectContaining({ id, userId: a.id, token: ANDROID.token })]);
   });
 
   it("같은 토큰을 B 가 등록하면 같은 id 로 B 에게 옮겨 간다(Review Focus 1)", async () => {
     const first = (await call(a, "POST", "/devices", ANDROID)).json() as { id: string };
     const second = (await call(b, "POST", "/devices", ANDROID)).json() as { id: string };
     expect(second.id).toBe(first.id);
-    expect(devices().filter((d) => d.token === ANDROID.token)).toEqual([
+    expect((await devices()).filter((d) => d.token === ANDROID.token)).toEqual([
       expect.objectContaining({ userId: b.id }),
     ]);
   });
@@ -383,9 +383,9 @@ describe("기기 경로 /api/v1/push/capabilities·devices", () => {
 
   it("DELETE /devices 는 자기 행만 지운다. 남의 것·없는 것도 204, 본문이 틀리면 400", async () => {
     expect((await call(a, "DELETE", "/devices", { token: ANDROID.token })).statusCode).toBe(204);
-    expect(devices().some((d) => d.token === ANDROID.token)).toBe(true); // 지금은 B 의 행
+    expect((await devices()).some((d) => d.token === ANDROID.token)).toBe(true); // 지금은 B 의 행
     expect((await call(b, "DELETE", "/devices", { token: ANDROID.token })).statusCode).toBe(204);
-    expect(devices().some((d) => d.token === ANDROID.token)).toBe(false);
+    expect((await devices()).some((d) => d.token === ANDROID.token)).toBe(false);
     expect((await call(b, "DELETE", "/devices", { token: "없음" })).statusCode).toBe(204);
     expect((await call(b, "DELETE", "/devices", {})).statusCode).toBe(400);
     expect((await call(undefined, "DELETE", "/devices", { token: "x" })).statusCode).toBe(401);

@@ -1,8 +1,8 @@
 import { TeamRole } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { Db, DbOrTx } from "../db/client";
-import { memberships } from "../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../db/client";
+import { memberships } from "../db/schema";
 import { apiError } from "../http/errors";
 import { type Auth, SESSION_COOKIE, verifySessionToken } from "./index";
 import { requireAtLeast } from "./policies";
@@ -29,11 +29,12 @@ export async function membershipOf(
   workspaceId: string,
   userId: string,
 ): Promise<{ role: TeamRole; deactivatedAt: Date | null } | undefined> {
-  const row = await db
-    .select({ role: memberships.role, deactivatedAt: memberships.deactivatedAt })
-    .from(memberships)
-    .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
-    .get();
+  const row = await one(
+    db
+      .select({ role: memberships.role, deactivatedAt: memberships.deactivatedAt })
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId))),
+  );
   const parsed = TeamRole.safeParse(row?.role);
   return row && parsed.success ? { role: parsed.data, deactivatedAt: row.deactivatedAt } : undefined;
 }

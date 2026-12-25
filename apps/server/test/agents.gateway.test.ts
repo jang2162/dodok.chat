@@ -2,6 +2,7 @@
  * OpenClaw 에이전트를 Gateway 별로 찾고·등록하고·옮긴다(멀티 Gateway 스펙 「에이전트 API」·「오류 처리」 절, Review Focus 4). 같은 id(`main`)도 Gateway 가
  * 다르면 둘 다 등록되고, 지운 Gateway 의 에이전트는 남아 다른 Gateway 로 옮긴 뒤 「다시 실행」이 통한다.
  */
+import { rawSql, inOrg } from "./helpers/db";
 import { mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import type { Agent, ConnectionId } from "@dodok/shared";
@@ -10,7 +11,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hasGateways } from "../src/adapters/types";
 import type { App } from "../src/app";
-import { agentSessions, workspaces } from "../src/db/schema.sqlite";
+import { agentSessions, workspaces } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createUserMessage, runErrorMessages } from "../src/modules/messages/service";
@@ -42,7 +43,7 @@ async function setup() {
   const adapter = new PerGatewayAdapter();
   const app = await bootTestApp({}, { adapters: [adapter] });
   apps.push(app);
-  const home = insertGateway(app.db, app.workspaceId, { id: HOME_ID, name: "집" });
+  const home = await insertGateway(app.db, app.workspaceId, { id: HOME_ID, name: "집" });
   const openclaw = app.registry.forProvider("openclaw");
   if (openclaw && hasGateways(openclaw)) openclaw.upsertGateway(home);
   const { headers } = await login(app);
@@ -115,8 +116,10 @@ describe("에이전트 등록 — Gateway 별", () => {
         .statusCode,
     ).toBe(400);
     const otherWs = uuid();
-    app.db.insert(workspaces).values({ id: otherWs, name: "other", createdAt: new Date() }).run();
-    const foreign = insertGateway(app.db, otherWs, { id: uuid(), name: "남의 것" });
+    await inOrg(app.db, otherWs)
+      .insert(workspaces)
+      .values({ id: otherWs, name: "other", createdAt: new Date() });
+    const foreign = await insertGateway(inOrg(app.db, otherWs), otherWs, { id: uuid(), name: "남의 것" });
     const res = await register({
       providerAgentId: "main",
       handle: "main",
@@ -154,7 +157,7 @@ describe("에이전트 찾기 — Gateway 별", () => {
     expect(unknown.json()).toMatchObject({ code: "VALIDATION", details: { field: "gatewayId" } });
     expect(adapter.calls.connections.listAgents).toEqual([]);
 
-    app.db.$client.prepare("UPDATE gateways SET enabled = 0 WHERE id = ?").run(HOME_ID);
+    await rawSql(app.db, "UPDATE gateways SET enabled = false WHERE id = $1", [HOME_ID]);
     const off = await inject("GET", `/api/v1/agents/discover?provider=openclaw&gatewayId=${HOME_ID}`);
     expect(off.statusCode).toBe(503);
     expect(off.json()).toMatchObject({ code: "ADAPTER_UNAVAILABLE" });
@@ -192,9 +195,9 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
     };
     const runs = async () =>
       mapAsync(
-        s.app.db.$client
-          .prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id")
-          .all(channel.id),
+        await rawSql(s.app.db, "SELECT id FROM runs WHERE channel_id = $1 ORDER BY created_at, id", [
+          channel.id,
+        ]),
         async (r) => getRun(s.app.db, (r as { id: string }).id),
       );
     const move = (gatewayId: string, h = s.headers) =>
@@ -237,18 +240,17 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
     const { app, adapter, main, say, move } = await withChannel();
     await say("@main-office 안녕");
     await vi.waitFor(() => expect(adapter.calls.send).toHaveLength(1));
-    const rows = () => app.db.select().from(agentSessions).where(eq(agentSessions.agentId, main.id)).all();
-    expect(rows()).toHaveLength(1);
-    app.db
+    const rows = async () => app.db.select().from(agentSessions).where(eq(agentSessions.agentId, main.id));
+    expect(await rows()).toHaveLength(1);
+    await app.db
       .update(agentSessions)
       .set({ deliveredUpTo: new Date("2026-11-27T00:00:00.000Z") })
-      .where(eq(agentSessions.agentId, main.id))
-      .run();
+      .where(eq(agentSessions.agentId, main.id));
     // 같은 Gateway 로의 「옮기기」는 아무것도 바꾸지 않는다
     expect((await move(FAKE_GATEWAY_ID)).statusCode).toBe(200);
-    expect(rows()[0]?.deliveredUpTo?.toISOString()).toBe("2026-11-27T00:00:00.000Z");
+    expect((await rows())[0]?.deliveredUpTo?.toISOString()).toBe("2026-11-27T00:00:00.000Z");
     expect((await move(HOME_ID)).statusCode).toBe(200);
-    expect(rows().map((r) => r.deliveredUpTo)).toEqual([null]);
+    expect((await rows()).map((r) => r.deliveredUpTo)).toEqual([null]);
   });
 
   it("대상 Gateway 에 같은 id 가 있으면 409, 러너 에이전트는 400, 없는 Gateway 는 400, 없는 에이전트는 404", async () => {

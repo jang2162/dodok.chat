@@ -1,9 +1,10 @@
+import { one } from "../src/db/client";
 import { mapAsync } from "../src/async";
 import { dodokSessionKey } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { agents, conversations } from "../src/db/schema.sqlite";
+import { agents, conversations } from "../src/db/schema";
 import { getConversation } from "../src/modules/conversations/store";
 import { getDelegation, insertDelegation } from "../src/modules/delegations/store";
 import { insertRun, updateRun } from "../src/modules/runs/store";
@@ -26,26 +27,24 @@ const T0 = new Date("2026-12-10T01:00:00.000Z");
 const at = (s: number) => new Date(T0.getTime() + s * 1000);
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const seed = await seedChannelWithAgent(db, { agentHandle: "guideline" });
-  const addAgent = (handle: string) => {
+  const addAgent = async (handle: string) => {
     const id = uuid();
-    db.insert(agents)
-      .values({
-        id,
-        workspaceId: seed.workspaceId,
-        provider: "openclaw",
-        providerAgentId: handle,
-        handle,
-        name: handle,
-        createdAt: T0,
-        gatewayId: null,
-      })
-      .run();
+    await db.insert(agents).values({
+      id,
+      workspaceId: seed.workspaceId,
+      provider: "openclaw",
+      providerAgentId: handle,
+      handle,
+      name: handle,
+      createdAt: T0,
+      gatewayId: null,
+    });
     return id;
   };
-  const web = addAgent("web");
-  const api = addAgent("api");
+  const web = await addAgent("web");
+  const api = await addAgent("api");
   /** 부모 대화 아래 서브세션 하나 — 맡은 에이전트 target, 위임자는 seed 의 guideline */
   const open = async (
     parentConversationId: string,
@@ -240,7 +239,7 @@ describe("subsessions store", () => {
     expect(await finalizeClose(s.db, child.id, { resultText: "또" })).toBe(false);
     expect((await getConversation(s.db, child.id))?.subsession?.resultText).toBe("사람 결과");
     expect(await pendingCloses(s.db, s.workspaceId)).toEqual([]);
-    const row = await s.db.select().from(conversations).where(eq(conversations.id, child.id)).get();
+    const row = await one(s.db.select().from(conversations).where(eq(conversations.id, child.id)));
     expect(row?.closePendingRunId).toBeNull();
   });
 

@@ -3,7 +3,6 @@ import { createRunnerAdapter, type RunnerAdapter, type RunnerTokenVerifier } fro
 import type { ApiError, ControlResult } from "@dodok/shared";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
-import { sql } from "drizzle-orm";
 import Fastify, {
   type FastifyBaseLogger,
   type FastifyInstance,
@@ -11,7 +10,7 @@ import Fastify, {
   type FastifyRequest,
 } from "fastify";
 import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { Server } from "socket.io";
 import { type AdapterRegistry, createAdapterRegistry } from "./adapters/registry";
 import { type AgentAdapter, hasGateways } from "./adapters/types";
@@ -19,8 +18,12 @@ import { type Auth, createAuth } from "./auth";
 import { bootstrapOwner } from "./auth/owner";
 import { createIpLimit, registerAuthRoutes } from "./auth/routes";
 import { isLocalVapidSubject, type ServerConfig } from "./config";
-import { createDb, type Db, type DbOrTx } from "./db/client";
-import { workspaces } from "./db/schema.sqlite";
+import { createOrgDb, type Db } from "./db/client";
+import { openPg } from "./db/pg";
+import { assertMigrated } from "./db/pg-migrate";
+import { acquireServerLock } from "./db/server-lock";
+import { markServed } from "./sqlite-import/import";
+import { workspaces } from "./db/schema";
 import { type AgentTokenGuard, requireAgentToken } from "./http/agent-token";
 import { clientAddressOf, fastifyTrustProxy, parseTrustProxy } from "./http/client-address";
 import { apiError, HttpError, httpStatusToErrorCode } from "./http/errors";
@@ -76,7 +79,6 @@ import { attachWire, disconnectSessions, disconnectUser, sweepExpiredSessions } 
 import type { WireServer } from "./realtime/types";
 import { serverVersionLabel } from "./version";
 import { type Services, sessionRecoverTargets } from "./wiring";
-import { inSection } from "./http/in-section";
 
 import { createOrg, PUSH_DRAIN_TIMEOUT_MS } from "./org";
 import { DEFAULT_ORG_ID } from "./default-org";
@@ -154,6 +156,10 @@ export type AppDeps = {
   limitClock?: () => number;
   /** DODOK_DATA_DIR 디스크 측정(기본 fs.statfs) — 테스트가 여유를 흉내 낸다 */
   statfs?: Parameters<typeof createDiskMonitor>[0]["statfs"];
+  /** 앞 서버가 내려가기를 기다리는 시간(기본 SERVER_LOCK_WAIT_MS) */
+  serverLockWaitMs?: number;
+  /** 다른 서버가 이 DB 를 잡았을 때(기본 SIGTERM — 스스로 내려간다) */
+  onServerLockLost?: () => void;
   /** 끊김 사건 임계(기본 DISCONNECT_EVENT_MS) — 통합 테스트가 실제 시계로 잴 만큼 줄인다 */
   disconnectEventMs?: number;
   /** 실제 어댑터의 Gateway 재접속 백오프(기본 1초부터 두 배, 상한 30초) — dev:fake 가 끊김 훅 뒤 곧바로 붙게 상한을 줄인다 */
@@ -164,6 +170,8 @@ export type App = {
   fastify: FastifyInstance;
   io: WireServer;
   db: Db;
+  /** 붙어 있는 DB 의 주소 — 비밀이 들어 있다. 로그에 싣지 않는다 */
+  readonly databaseUrl: string;
   bus: ServerBus;
   logger: Logger;
   /** 조직마다의 서비스 묶음. 아래의 bus·services·control·ops 는 기본 조직의 것이다 */
@@ -211,16 +219,28 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 첨부 저장소를 먼저 확인한다 — 틀린 S3 설정이면 서버가 뜨지 않는다(업로드만 조용히 실패하지 않게, S3 스펙 S3). 로컬은 디렉터리를 만든다
     const blobStore = deps.blobStore ?? createBlobStore(config);
     await blobStore.check();
-    // DODOK_DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다 — better-sqlite3 는 디렉터리를 만들지 않는다(리뷰 sc-t1 지적 2)
-    if (config.dbPath !== ":memory:") mkdirSync(dirname(config.dbPath), { recursive: true });
-    const db = createDb(config.dbPath, {
-      onBackfill: (fixed) => {
-        if (fixed > 0) logger.info({ fixed }, "attachment names normalized to NFC");
+    // DODOK_DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다
+    mkdirSync(config.DODOK_DATA_DIR, { recursive: true });
+    const pg = openPg(config.database, {
+      onError: (err) => logger.warn({ err }, "idle database connection failed"),
+    });
+    undo.push({ step: "db", run: () => pg.close() });
+    await assertMigrated(pg, { sqliteFile: config.dbPath });
+    const lock = await acquireServerLock(pg, {
+      ...(deps.serverLockWaitMs === undefined ? {} : { waitMs: deps.serverLockWaitMs }),
+      onLost: (err) => {
+        logger.fatal({ err }, "another server took over this database");
+        (deps.onServerLockLost ?? (() => process.kill(process.pid, "SIGTERM")))();
       },
     });
-    undo.push({ step: "db", run: async () => db.$client.close() });
+    undo.push({ step: "server-lock", run: () => lock.release() });
+    // 무엇이든 쓰기 전에 적는다 — 그 뒤로는 옛 SQLite 가 바뀌어도 이 DB 를 비우고 다시 옮기지 않는다(sqlite-import/import.ts)
+    await markServed(pg);
+    const db = createOrgDb(pg, DEFAULT_ORG_ID);
     undo.push({ step: "sections", run: () => db.idle() }); // 되돌리는 사이 시작된 구역이 닫힌 DB 에 쓰지 않게
-    const workspaceId = await ensureWorkspace(db, config.DODOK_WORKSPACE_NAME);
+    db.onSlow((entered) => logger.warn({ err: entered }, "section held the line too long"));
+    await db.section(() => ensureWorkspace(db, config.DODOK_WORKSPACE_NAME));
+    const workspaceId = db.orgId;
     const auth = createAuth(db, config, logger);
     const { userId: ownerUserId } = await bootstrapOwner(db, auth, config, workspaceId);
     // 핸드셰이크와 첨부 HTTP 가 같은 검증을 쓴다 — 토큰 id 와 그 토큰의 Gateway. 꺼진·승인 전 Gateway 의 토큰은 핸드셰이크에서
@@ -306,6 +326,11 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger.error({ err: error }, "unhandled");
       return sendError(request, reply, apiError("INTERNAL", "internal error"));
     });
+    // 처리기가 구역 안에서 답을 보내면 저장이 먼저다 — 저장하지 못했으면 됐다고 답하지 않는다
+    fastify.addHook("onSend", async (_request, _reply, payload) => {
+      await db.commit();
+      return payload;
+    });
     fastify.addHook("onRequest", (request, reply, done) => {
       reply.header("X-Request-Id", request.id);
       done();
@@ -378,7 +403,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 러너 첨부 GET 의 읽기 범위를 이 어댑터에 묻는다(판정 R5) — 어댑터가 없으면(테스트의 가짜 runner) 열린 런도 없다
     let runnerAdapter: RunnerAdapter | undefined;
     // 어댑터의 상태는 기다리지 않고 답한다 — 러너 토큰의 수는 여기 들고 있다가 발급·폐기 때 다시 센다
-    let runnerTokenCount = await activeRunnerTokenCount(db, workspaceId);
+    let runnerTokenCount = await db.section(() => activeRunnerTokenCount(db, workspaceId));
     if (
       (deps.runnerAdapter ?? deps.adapters === undefined) &&
       !adapters.some((a) => a.provider === "runner")
@@ -452,7 +477,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     if (!hasGateways(openclaw)) throw new Error("the OpenClaw adapter does not manage gateways");
     // 아바타(프로필 스펙 3.6) — 첨부 디렉터리와 따로. 부팅 때 한 번 어느 행도 안 가리키는 파일을 치운다(첨부 청소와 따로)
     const avatarsDir = deps.avatarsDir ?? join(config.DODOK_DATA_DIR, "avatars");
-    const sweptAvatars = await sweepAvatars(db, avatarsDir);
+    const sweptAvatars = await db.section(() => sweepAvatars(db, avatarsDir));
     if (sweptAvatars > 0) logger.info({ removed: sweptAvatars }, "avatars swept");
     // 푸시: 키는 환경변수 둘 또는 DODOK_DATA_DIR/vapid.json(스펙 5.1). 망가진 키 파일은 부팅을 막는다(덮어쓰면 모든 구독이 무효)
     const vapid = loadVapidKeys({
@@ -628,7 +653,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       betterAuthPerMin: limits.betterAuthPerMin,
       loginLimit,
       ops,
-      disconnectSessions: (sessionIds) => disconnectSessions(io, sessionIds),
+      disconnectSessions: (sessionIds) => db.afterCommit(() => disconnectSessions(io, sessionIds)),
     });
     registerMemberRoutes(fastify, {
       auth,
@@ -643,8 +668,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       invitePublicLimit,
       ops,
       limitNow: limitClock,
-      disconnectUser: (userId) => disconnectUser(io, workspaceId, userId),
-      disconnectSessions: (sessionIds) => disconnectSessions(io, sessionIds),
+      disconnectUser: (userId) => db.afterCommit(() => disconnectUser(io, workspaceId, userId)),
+      disconnectSessions: (sessionIds) => db.afterCommit(() => disconnectSessions(io, sessionIds)),
     });
     registerMemberManageRoutes(fastify, {
       auth,
@@ -653,7 +678,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       workspaceId,
       ops,
       logger,
-      disconnectUser: (userId) => disconnectUser(io, workspaceId, userId),
+      disconnectUser: (userId) => db.afterCommit(() => disconnectUser(io, workspaceId, userId)),
     });
     registerTokenRoutes(fastify, { auth, db, workspaceId });
     const agentTokenGuard: AgentTokenGuard = {
@@ -740,7 +765,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
           verified,
         }),
       changed: async () => {
-        runnerTokenCount = await activeRunnerTokenCount(db, workspaceId);
+        runnerTokenCount = await db.section(() => activeRunnerTokenCount(db, workspaceId));
         await org.emitSetupStatus();
       },
     });
@@ -775,7 +800,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
             name: "database",
             check: async () => {
               if (shuttingDown) throw new Error("shutting down");
-              if (!(await db.section(() => pingDb(db, logger)))) throw new Error("database unavailable");
+              if (!(await pingDb(db, logger))) throw new Error("database unavailable");
             },
           },
         ],
@@ -785,10 +810,11 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 인증 없이 열려 있다 — 워크스페이스 id·어댑터 상세는 내놓지 않는다(운영 보강 스펙 8장, 상세는 owner 전용 ops/status)
     fastify.get(
       "/healthz",
-      inSection(db, async (_request, reply) => {
+      // 구역에 들지 않는다 — 앞의 일이 길어져도 살아 있는지는 바로 답한다
+      async (_request, reply) => {
         const dbOk = await pingDb(db, logger);
         return reply.status(dbOk ? 200 : 503).send({ ok: dbOk, db: dbOk ? "ok" : "error" });
-      }),
+      },
     );
 
     // 종료 ①: close() 가 켜면 새 wire 연결을 인증보다 먼저 거부한다. 기존 연결·/bridge 는 어댑터가 닫힐 때까지 둔다
@@ -850,7 +876,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       await step("push-drain", () => org.drainPush());
       await step("apns", async () => apns?.close()); // 발송이 끝난 뒤에 세션을 닫는다
       await step("sections", () => db.idle()); // 타이머가 이미 시작한 구역이 닫힌 DB 에 쓰지 않게
-      await step("db", () => db.$client.close()); // ⑥ (리뷰 sc-t1 이월 1)
+      await step("server-lock", () => lock.release());
+      await step("db", () => pg.close()); // ⑥ (리뷰 sc-t1 이월 1)
     };
     let closing: Promise<void> | undefined;
 
@@ -858,6 +885,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       fastify,
       io,
       db,
+      databaseUrl: config.database.url,
       bus,
       logger,
       orgs,
@@ -902,19 +930,15 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
   }
 }
 
-/** 조직은 하나 — 있으면 그 id, 없으면 기본 조직을 만든다. dev:fake 가 createApp 전에 시드를 넣을 때도 쓴다 */
-export async function ensureWorkspace(db: DbOrTx, name: string): Promise<string> {
-  const existing = await db.select().from(workspaces).get();
-  if (existing) return existing.id;
-  const id = DEFAULT_ORG_ID;
-  await db.insert(workspaces).values({ id, name, createdAt: new Date() }).run();
-  return id;
+/** 이 조직의 행이 없으면 만든다. dev:fake 가 createApp 전에 시드를 넣을 때도 쓴다 */
+export async function ensureWorkspace(db: Db, name: string): Promise<void> {
+  await db.insert(workspaces).values({ id: db.orgId, name, createdAt: new Date() }).onConflictDoNothing();
 }
 
 /** /healthz — 상수 대신 실제로 한 번 읽는다(리뷰 sc-t1 이월 6) */
 async function pingDb(db: Db, logger: Logger): Promise<boolean> {
   try {
-    await db.get(sql`select 1`);
+    await db.pg.pool.query("SELECT 1");
     return true;
   } catch (err) {
     logger.error({ err }, "healthz db check failed");

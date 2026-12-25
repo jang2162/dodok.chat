@@ -1,9 +1,9 @@
 import { type Conversation, type ConversationList, SUBSESSION_MAX_DEPTH, type TeamRole } from "@dodok/shared";
 import { and, asc, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { authorizeConversationCreate } from "../../auth/policies";
-import type { Db, DbOrTx } from "../../db/client";
+import { type Db, type DbOrTx, one } from "../../db/client";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
-import { conversations, messages, users } from "../../db/schema.sqlite";
+import { conversations, messages, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
 import { josa } from "../../util/josa";
@@ -52,11 +52,9 @@ export async function resetAutoTitleOf(
   tx: DbOrTx,
   message: { id: string; conversationId: string },
 ): Promise<Conversation | undefined> {
-  const current = await tx
-    .select()
-    .from(conversations)
-    .where(eq(conversations.id, message.conversationId))
-    .get();
+  const current = await one(
+    tx.select().from(conversations).where(eq(conversations.id, message.conversationId)),
+  );
   if (
     !current ||
     current.titleSource !== "auto" ||
@@ -64,20 +62,18 @@ export async function resetAutoTitleOf(
     current.title === EMPTY_TITLE
   )
     return undefined;
-  const first = await tx
-    .select({ id: messages.id })
-    .from(messages)
-    .where(and(eq(messages.conversationId, current.id), isNull(messages.threadRootId)))
-    .orderBy(asc(messages.seq))
-    .limit(1)
-    .get();
+  const first = await one(
+    tx
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.conversationId, current.id), isNull(messages.threadRootId)))
+      .orderBy(asc(messages.seq))
+      .limit(1),
+  );
   if (first?.id !== message.id) return undefined;
-  const row = await tx
-    .update(conversations)
-    .set({ title: EMPTY_TITLE })
-    .where(eq(conversations.id, current.id))
-    .returning()
-    .get();
+  const row = await one(
+    tx.update(conversations).set({ title: EMPTY_TITLE }).where(eq(conversations.id, current.id)).returning(),
+  );
   return row && (await hydrateSubsession(tx, rowToConversation(row)));
 }
 
@@ -189,7 +185,7 @@ export async function hideConversation(db: DbOrTx, bus: ServerBus, conversationI
 /** 서브세션을 지운 뒤 — 목록에 남은(지우지 않은) 부모마다 conversation.updated 를 한 번 낸다(subsessionCount 가 바뀌었다) */
 async function emitVisibleParents(db: DbOrTx, bus: ServerBus, parentIds: Iterable<string>): Promise<void> {
   for (const id of new Set(parentIds)) {
-    const row = await db.select().from(conversations).where(eq(conversations.id, id)).get();
+    const row = await one(db.select().from(conversations).where(eq(conversations.id, id)));
     if (!row || row.hiddenAt !== null) continue;
     await bus.emit("conversation.updated", {
       conversation: await hydrateSubsession(db, rowToConversation(row)),
@@ -213,7 +209,7 @@ export async function hideClosedConversations(
       ? undefined
       : and(eq(conversations.createdByType, "user"), eq(conversations.createdById, createdByUserId)),
   )!;
-  // 지울 서브세션의 부모 — 지운 뒤 subsessionCount 가 바뀐다. 같은 동기 구간에서 읽고 지운다
+  // 지울 서브세션의 부모 — 지운 뒤 subsessionCount 가 바뀐다. 같은 구역에서 읽고 지운다
   const parentIds = (
     await db
       .selectDistinct({ parentId: conversations.parentConversationId })
@@ -226,7 +222,6 @@ export async function hideClosedConversations(
           isNotNull(conversations.parentConversationId),
         ),
       )
-      .all()
   ).flatMap((r) => (r.parentId === null ? [] : [r.parentId]));
   const hidden = await hideAllInactive(db, conversations, conversations.closedAt, scope);
   await emitVisibleParents(db, bus, parentIds);
@@ -247,12 +242,13 @@ export async function renameConversation(
   if (!current) throw apiError("NOT_FOUND", "conversation not found");
   await assertHasSessions(db, await assertChannelWritable(db, current.channelId));
   if (current.title === title && current.titleSource === "user") return current;
-  const row = await db
-    .update(conversations)
-    .set({ title, titleSource: "user" })
-    .where(eq(conversations.id, conversationId))
-    .returning()
-    .get();
+  const row = await one(
+    db
+      .update(conversations)
+      .set({ title, titleSource: "user" })
+      .where(eq(conversations.id, conversationId))
+      .returning(),
+  );
   if (!row) throw apiError("NOT_FOUND", "conversation not found");
   const conversation = await hydrateSubsession(db, rowToConversation(row));
   await bus.emit("conversation.updated", { conversation });
@@ -324,18 +320,19 @@ export async function setConversationClosed(
     }
     const changed = input.closed
       ? await closeRow(db, current, input)
-      : (await db
-          .update(conversations)
-          // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2). 「확인 필요」 알림
-          // 표시도 비운다 — 다시 연 뒤 닫지 않고 런이 끝나면 다시 알린다(subsessions/service.ts checkAttention)
-          .set({ closedAt: null, closedBy: null, hiddenAt: null, attentionNotifiedAt: null })
-          .where(and(eq(conversations.id, input.conversationId), isNotNull(conversations.closedAt)))
-          .returning({ id: conversations.id })
-          .get()) !== undefined;
+      : (await one(
+          db
+            .update(conversations)
+            // 다시 연 세션은 세션 목록에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2). 「확인 필요」 알림
+            // 표시도 비운다 — 다시 연 뒤 닫지 않고 런이 끝나면 다시 알린다(subsessions/service.ts checkAttention)
+            .set({ closedAt: null, closedBy: null, hiddenAt: null, attentionNotifiedAt: null })
+            .where(and(eq(conversations.id, input.conversationId), isNotNull(conversations.closedAt)))
+            .returning({ id: conversations.id }),
+        )) !== undefined;
     if (!changed) return hydrateSubsession(db, current);
     if (input.closed) await deps.runs?.abortConversation(input.conversationId);
     const who = (
-      await db.select({ handle: users.handle }).from(users).where(eq(users.id, input.byUserId)).get()
+      await one(db.select({ handle: users.handle }).from(users).where(eq(users.id, input.byUserId)))
     )?.handle;
     const handle = who ?? "알 수 없음";
     await createSystemMessage(db, bus, {
@@ -432,20 +429,23 @@ async function closeRow(
     });
   }
   return (
-    (await db
-      .update(conversations)
-      .set({ closedAt: new Date(), closedBy: input.byUserId })
-      .where(and(eq(conversations.id, input.conversationId), isNull(conversations.closedAt)))
-      .returning({ id: conversations.id })
-      .get()) !== undefined
+    (await one(
+      db
+        .update(conversations)
+        .set({ closedAt: new Date(), closedBy: input.byUserId })
+        .where(and(eq(conversations.id, input.conversationId), isNull(conversations.closedAt)))
+        .returning({ id: conversations.id }),
+    )) !== undefined
   );
 }
 
 const CURSOR = /^(\d{1,16})_([0-9a-f-]{36})$/;
-const activity = sql<number>`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`;
+const activity = sql<Date>`coalesce(${conversations.lastMessageAt}, ${conversations.createdAt})`.mapWith(
+  conversations.createdAt,
+);
 
 /**
- * 세션 목록 — 최근 활동(last_message_at, 없으면 created_at)순 20개 한 쪽. q 는 제목 부분 일치(SQLite LIKE — ASCII 만 대소문자를 가리지
+ * 세션 목록 — 최근 활동(last_message_at, 없으면 created_at)순 20개 한 쪽. q 는 제목 부분 일치(ILIKE — ASCII 만 대소문자를 가리지
  * 않는다, 한글은 대소문자가 없다). nextCursor 는 그 쪽 마지막 행의 (활동 시각, id) — 다음 쪽은 그보다 오래된 것만이라 겹치지 않는다
  */
 export async function listConversations(
@@ -458,7 +458,8 @@ export async function listConversations(
   if (q.cursor !== undefined) {
     const m = CURSOR.exec(q.cursor);
     if (!m) throw apiError("VALIDATION", "cursor 가 틀렸다");
-    const at = Number(m[1]);
+    const at = new Date(Number(m[1]));
+    if (Number.isNaN(at.getTime())) throw apiError("VALIDATION", "cursor 가 틀렸다");
     const id = m[2] as string;
     after = or(lt(activity, at), and(eq(activity, at), lt(conversations.id, id)));
   }
@@ -472,7 +473,7 @@ export async function listConversations(
   const titleMatch =
     needle === undefined || needle === ""
       ? undefined
-      : sql`${conversations.title} LIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`;
+      : sql`${conversations.title} ILIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`;
   const rows = await db
     .select({ row: conversations, activity })
     .from(conversations)
@@ -491,8 +492,7 @@ export async function listConversations(
       ),
     )
     .orderBy(desc(activity), desc(conversations.id))
-    .limit(limit + 1)
-    .all();
+    .limit(limit + 1);
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -500,6 +500,6 @@ export async function listConversations(
       db,
       page.map((r) => rowToConversation(r.row)),
     ),
-    ...(rows.length > limit && last ? { nextCursor: `${last.activity}_${last.row.id}` } : {}),
+    ...(rows.length > limit && last ? { nextCursor: `${last.activity.getTime()}_${last.row.id}` } : {}),
   };
 }

@@ -7,7 +7,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { readableChannelSql } from "../../auth/channel-access";
 import type { DbOrTx } from "../../db/client";
-import { channels } from "../../db/schema.sqlite";
+import { asUuid, channels } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
 
@@ -28,8 +28,7 @@ type Row = {
   authorType: string;
   authorId: string | null;
   createdAt: number;
-  /** SQLite 는 불을 정수로 준다 */
-  channelArchived: number;
+  channelArchived: boolean;
   pos: number;
 };
 
@@ -49,29 +48,30 @@ export async function listFiles(
     sql`m.kind = 'normal'`,
     sql`a.channel_id IN (SELECT ${channels.id} FROM ${channels} WHERE ${channels.workspaceId} = ${viewer.workspaceId} AND ${readableChannelSql(viewer.userId)})`,
   ];
-  if (q.channelId) where.push(sql`a.channel_id = ${q.channelId}`);
+  if (q.channelId) where.push(sql`a.channel_id = ${asUuid(q.channelId)}`);
   if (q.kind) where.push(sql`a.kind = ${q.kind}`);
   if (q.authorType) where.push(sql`m.author_type = ${q.authorType}`);
-  if (q.authorId) where.push(sql`m.author_id = ${q.authorId}`);
+  if (q.authorId) where.push(sql`m.author_id = ${asUuid(q.authorId)}`);
   if (q.q !== undefined) {
     // 이름은 NFC 로 저장한다 — NFD 로 온 검색어(macOS 조합형)도 같은 꼴로. NUL 은 LIKE 패턴을 거기서 잘라 더 넓게 찾는다
     const needle = q.q.normalize("NFC");
     if (needle.includes("\u0000")) throw apiError("VALIDATION", "q 에 NUL 문자를 쓸 수 없다");
-    where.push(sql`a.name LIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`);
+    where.push(sql`a.name ILIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`);
   }
-  const after = q.cursor === undefined ? sql`1` : afterCursor(decodeCursor(q.cursor));
-  const rows = await db.all<Row>(sql`SELECT * FROM (
+  const after = q.cursor === undefined ? sql`true` : afterCursor(decodeCursor(q.cursor));
+  const { rows } = await db.execute<Row>(sql`SELECT * FROM (
       SELECT a.id AS id, a.kind AS kind, a.name AS name, a.mime AS mime, a.size AS size, a.width AS width, a.height AS height,
-        m.id AS messageId, m.channel_id AS channelId, m.conversation_id AS conversationId,
-        (SELECT v.title FROM conversations v WHERE v.id = m.conversation_id) AS conversationTitle,
-        m.seq AS seq, m.thread_root_id AS threadRootId, m.author_type AS authorType, m.author_id AS authorId,
-        m.created_at AS createdAt,
-        (SELECT c.archived_at IS NOT NULL FROM channels c WHERE c.id = m.channel_id) AS channelArchived,
-        (SELECT CAST(j.key AS INTEGER) FROM json_each(m.attachments_json) j WHERE json_extract(j.value, '$.id') = a.id) AS pos
+        m.id AS "messageId", m.channel_id AS "channelId", m.conversation_id AS "conversationId",
+        (SELECT v.title FROM conversations v WHERE v.id = m.conversation_id) AS "conversationTitle",
+        m.seq AS seq, m.thread_root_id AS "threadRootId", m.author_type AS "authorType", m.author_id AS "authorId",
+        (extract(epoch from m.created_at) * 1000)::float8 AS "createdAt",
+        (SELECT c.archived_at IS NOT NULL FROM channels c WHERE c.id = m.channel_id) AS "channelArchived",
+        (SELECT j.nth::int - 1 FROM jsonb_array_elements(m.attachments_json) WITH ORDINALITY j(value, nth)
+          WHERE j.value ->> 'id' = a.id::text) AS pos
       FROM attachments a JOIN messages m ON m.id = a.message_id
       WHERE ${sql.join(where, sql` AND `)}
-    ) WHERE ${after}
-    ORDER BY createdAt DESC, messageId DESC, pos ASC LIMIT ${q.limit + 1}`);
+    ) f WHERE ${after}
+    ORDER BY "createdAt" DESC, "messageId" DESC, pos ASC LIMIT ${q.limit + 1}`);
   const page = rows.slice(0, q.limit);
   const last = page.at(-1);
   const nextCursor =
@@ -82,8 +82,8 @@ export async function listFiles(
 }
 
 function afterCursor(c: FileCursor): SQL {
-  return sql`(createdAt < ${c.createdAt} OR (createdAt = ${c.createdAt} AND (messageId < ${c.messageId}
-    OR (messageId = ${c.messageId} AND pos > ${c.pos}))))`;
+  return sql`("createdAt" < ${c.createdAt} OR ("createdAt" = ${c.createdAt} AND ("messageId" < ${asUuid(c.messageId)}
+    OR ("messageId" = ${asUuid(c.messageId)} AND pos > ${c.pos}))))`;
 }
 
 // 커서는 불투명 문자열이다 — 웹은 받은 그대로 되돌려 준다(검색 커서와 같은 꼴)
@@ -126,7 +126,7 @@ function toItem(row: Row): FileListItem {
       authorType: row.authorType,
       ...(row.authorId === null ? {} : { authorId: row.authorId }),
       createdAt: new Date(row.createdAt).toISOString(),
-      channelArchived: row.channelArchived === 1,
+      channelArchived: row.channelArchived,
     },
     "file list item",
   );

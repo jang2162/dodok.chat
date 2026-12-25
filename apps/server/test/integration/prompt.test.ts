@@ -1,10 +1,11 @@
 /**
  * 서버 코어 스펙 9.2 시나리오 8 — 채널 프롬프트 리비전: 변경 → 다음 인바운드에 channelPrompt 동봉 + 플러그인 config.set.
  */
+import { one } from "../../src/db/client";
 import type { InboundDeliver } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentSessions } from "../../src/db/schema.sqlite";
+import { agentSessions } from "../../src/db/schema";
 import { getChannel } from "../../src/modules/channels/service";
 import { createScenario } from "../fakes/scenario";
 import { bootLiveApp, type LiveApp } from "../helpers/live-app";
@@ -43,7 +44,8 @@ describe("통합 시나리오 8 — 채널 프롬프트 리비전", () => {
     const before = live.plugin.received.length;
     await sendMessage(log.socket, setup.channel.id, `@dev ${text}`);
     const run = await log.until(
-      () => log.states.find((s) => s.agentId === setup.dev.id && s.status === "queued" && !seen.has(s.id)),
+      async () =>
+        log.states.find((s) => s.agentId === setup.dev.id && s.status === "queued" && !seen.has(s.id)),
       `@dev ${text} 런`,
     );
     seen.add(run.id);
@@ -54,12 +56,13 @@ describe("통합 시나리오 8 — 채널 프롬프트 리비전", () => {
     return delivery;
   }
 
-  function sessionRow(setup: RelayChannel) {
-    return live.app.db
-      .select()
-      .from(agentSessions)
-      .where(and(eq(agentSessions.channelId, setup.channel.id), eq(agentSessions.agentId, setup.dev.id)))
-      .get();
+  async function sessionRow(setup: RelayChannel) {
+    return one(
+      live.app.db
+        .select()
+        .from(agentSessions)
+        .where(and(eq(agentSessions.channelId, setup.channel.id), eq(agentSessions.agentId, setup.dev.id))),
+    );
   }
 
   it("8(a) — PATCH prompt → config.set 1건(채널에 처음 들어올 때의 1건 뒤) + 다음 인바운드 channelPrompt", async () => {
@@ -75,7 +78,7 @@ describe("통합 시나리오 8 — 채널 프롬프트 리비전", () => {
     // 세션이 만들어지는 첫 턴 — 그때의 채널 프롬프트는 설정 경로가 담으므로 동봉하지 않는다(스펙 3.9)
     const first = await devTurn(setup, log, "첫 턴");
     expect(first.context.channelPrompt).toBeUndefined();
-    const revisionAtStart = sessionRow(setup)?.promptRevisionAtStart;
+    const revisionAtStart = (await sessionRow(setup))?.promptRevisionAtStart;
     expect(revisionAtStart).toBe((await getChannel(live.app.db, channel.id))?.promptRevision);
 
     // 프롬프트 변경
@@ -95,7 +98,7 @@ describe("통합 시나리오 8 — 채널 프롬프트 리비전", () => {
       { channelId: channel.id, config: { systemPrompt: "정중하게" } },
     ]);
     expect(second.context.channelPrompt).toBe("정중하게");
-    expect(sessionRow(setup)?.promptRevisionAtStart).toBe(revisionAtStart);
+    expect((await sessionRow(setup))?.promptRevisionAtStart).toBe(revisionAtStart);
 
     expect(scenario.errors).toEqual([]);
   });

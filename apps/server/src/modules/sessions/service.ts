@@ -3,8 +3,8 @@ import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
 import type { AgentAdapter } from "../../adapters/types";
-import type { Db, DbOrTx } from "../../db/client";
-import { agentSessions, agents, channels, conversations } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one, changed, sole } from "../../db/client";
+import { agentSessions, agents, channels, conversations } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 export type AgentSessionRow = typeof agentSessions.$inferSelect;
@@ -36,44 +36,46 @@ export async function ensureSession(
   return db.tx(async (tx) => {
     const channelId = await channelOfConversation(tx, input.conversationId);
     const promptRevision = await currentPromptRevision(tx, channelId);
-    const existing = await tx
-      .select()
-      .from(agentSessions)
-      .where(
-        and(
-          eq(agentSessions.conversationId, input.conversationId),
-          eq(agentSessions.agentId, input.agentId),
-          sameThread(input.threadRootId),
+    const existing = await one(
+      tx
+        .select()
+        .from(agentSessions)
+        .where(
+          and(
+            eq(agentSessions.conversationId, input.conversationId),
+            eq(agentSessions.agentId, input.agentId),
+            sameThread(input.threadRootId),
+          ),
         ),
-      )
-      .get();
+    );
     const now = new Date();
     const session =
       existing ??
-      (await tx
-        .insert(agentSessions)
-        .values({
-          id: uuidv7(),
-          channelId,
-          conversationId: input.conversationId,
-          agentId: input.agentId,
-          threadRootId: input.threadRootId ?? null,
-          sessionKey: adapter.sessionKeyFor(
-            await providerAgentIdOf(tx, input.agentId),
-            input.conversationId,
-            input.threadRootId,
-          ),
-          promptRevisionAtStart: promptRevision,
-          instructionsRevisionAtStart: await currentInstructionsRevision(tx, input.agentId),
-          reactionsSeenAt:
-            input.threadRootId === undefined
-              ? now
-              : earlier(now, await channelSessionCursor(tx, input.conversationId, input.agentId)),
-          // 새 세션은 그 전 스레드 답글을 받지 않는다(스레드 소식 스펙 5장). 스레드 세션 행은 이 열을 쓰지 않는다
-          threadRepliesSeenAt: now,
-        })
-        .returning()
-        .get());
+      (await sole(
+        tx
+          .insert(agentSessions)
+          .values({
+            id: uuidv7(),
+            channelId,
+            conversationId: input.conversationId,
+            agentId: input.agentId,
+            threadRootId: input.threadRootId ?? null,
+            sessionKey: adapter.sessionKeyFor(
+              await providerAgentIdOf(tx, input.agentId),
+              input.conversationId,
+              input.threadRootId,
+            ),
+            promptRevisionAtStart: promptRevision,
+            instructionsRevisionAtStart: await currentInstructionsRevision(tx, input.agentId),
+            reactionsSeenAt:
+              input.threadRootId === undefined
+                ? now
+                : earlier(now, await channelSessionCursor(tx, input.conversationId, input.agentId)),
+            // 새 세션은 그 전 스레드 답글을 받지 않는다(스레드 소식 스펙 5장). 스레드 세션 행은 이 열을 쓰지 않는다
+            threadRepliesSeenAt: now,
+          })
+          .returning(),
+      ));
     return { session, needsPromptContext: session.promptRevisionAtStart !== promptRevision };
   });
 }
@@ -86,17 +88,18 @@ async function channelSessionCursor(
 ): Promise<Date | null> {
   return (
     (
-      await tx
-        .select({ at: agentSessions.reactionsSeenAt })
-        .from(agentSessions)
-        .where(
-          and(
-            eq(agentSessions.conversationId, conversationId),
-            eq(agentSessions.agentId, agentId),
-            isNull(agentSessions.threadRootId),
+      await one(
+        tx
+          .select({ at: agentSessions.reactionsSeenAt })
+          .from(agentSessions)
+          .where(
+            and(
+              eq(agentSessions.conversationId, conversationId),
+              eq(agentSessions.agentId, agentId),
+              isNull(agentSessions.threadRootId),
+            ),
           ),
-        )
-        .get()
+      )
     )?.at ?? null
   );
 }
@@ -110,22 +113,23 @@ export async function findSessionRow(
   db: DbOrTx,
   input: EnsureSessionInput,
 ): Promise<AgentSessionRow | undefined> {
-  return db
-    .select()
-    .from(agentSessions)
-    .where(
-      and(
-        eq(agentSessions.conversationId, input.conversationId),
-        eq(agentSessions.agentId, input.agentId),
-        sameThread(input.threadRootId),
+  return one(
+    db
+      .select()
+      .from(agentSessions)
+      .where(
+        and(
+          eq(agentSessions.conversationId, input.conversationId),
+          eq(agentSessions.agentId, input.agentId),
+          sameThread(input.threadRootId),
+        ),
       ),
-    )
-    .get();
+  );
 }
 
 /** id 로 세션 행 하나 — 디스패치가 갱신 판정 뒤의 리액션 커서를 다시 읽는다 */
 export async function getSessionRow(db: DbOrTx, sessionId: string): Promise<AgentSessionRow | undefined> {
-  return db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).get();
+  return one(db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)));
 }
 
 /** 서버가 짓는 세션 id 꼴 — randomUUID 가 내는 소문자 UUID */
@@ -140,16 +144,17 @@ const SERVER_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
  */
 export async function ensureProviderSessionId(db: Db, sessionId: string): Promise<string> {
   return db.tx(async (tx) => {
-    const row = await tx
-      .select({ providerSessionId: agentSessions.providerSessionId })
-      .from(agentSessions)
-      .where(eq(agentSessions.id, sessionId))
-      .get();
+    const row = await one(
+      tx
+        .select({ providerSessionId: agentSessions.providerSessionId })
+        .from(agentSessions)
+        .where(eq(agentSessions.id, sessionId)),
+    );
     if (!row) throw apiError("NOT_FOUND", "agent session not found");
     if (row.providerSessionId !== null && SERVER_SESSION_ID.test(row.providerSessionId))
       return row.providerSessionId;
     const providerSessionId = randomUUID();
-    await tx.update(agentSessions).set({ providerSessionId }).where(eq(agentSessions.id, sessionId)).run();
+    await tx.update(agentSessions).set({ providerSessionId }).where(eq(agentSessions.id, sessionId));
     return providerSessionId;
   });
 }
@@ -164,17 +169,18 @@ export async function ensureProviderSessionId(db: Db, sessionId: string): Promis
  */
 export async function renewSessionOnPromptChange(db: Db, sessionId: string): Promise<boolean> {
   return db.tx(async (tx) => {
-    const row = await tx
-      .select({
-        channelId: agentSessions.channelId,
-        agentId: agentSessions.agentId,
-        promptRevisionAtStart: agentSessions.promptRevisionAtStart,
-        instructionsRevisionAtStart: agentSessions.instructionsRevisionAtStart,
-        providerSessionId: agentSessions.providerSessionId,
-      })
-      .from(agentSessions)
-      .where(eq(agentSessions.id, sessionId))
-      .get();
+    const row = await one(
+      tx
+        .select({
+          channelId: agentSessions.channelId,
+          agentId: agentSessions.agentId,
+          promptRevisionAtStart: agentSessions.promptRevisionAtStart,
+          instructionsRevisionAtStart: agentSessions.instructionsRevisionAtStart,
+          providerSessionId: agentSessions.providerSessionId,
+        })
+        .from(agentSessions)
+        .where(eq(agentSessions.id, sessionId)),
+    );
     if (!row) throw apiError("NOT_FOUND", "agent session not found");
     const promptRevision = await currentPromptRevision(tx, row.channelId);
     const instructionsRevision = await currentInstructionsRevision(tx, row.agentId);
@@ -196,8 +202,7 @@ export async function renewSessionOnPromptChange(db: Db, sessionId: string): Pro
         // 새 세션은 앞 턴을 모른다 — 다음 런은 최근 대화를 전부 싣는다
         deliveredUpTo: null,
       })
-      .where(eq(agentSessions.id, sessionId))
-      .run();
+      .where(eq(agentSessions.id, sessionId));
     return row.providerSessionId !== null;
   });
 }
@@ -215,8 +220,7 @@ export async function advanceDeliveredCursor(db: DbOrTx, sessionRowId: string, t
         eq(agentSessions.id, sessionRowId),
         or(isNull(agentSessions.deliveredUpTo), lt(agentSessions.deliveredUpTo, to)),
       ),
-    )
-    .run();
+    );
 }
 
 function sameThread(threadRootId: string | undefined) {
@@ -226,31 +230,31 @@ function sameThread(threadRootId: string | undefined) {
 }
 
 async function channelOfConversation(db: DbOrTx, conversationId: string): Promise<string> {
-  const row = await db
-    .select({ channelId: conversations.channelId })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .get();
+  const row = await one(
+    db
+      .select({ channelId: conversations.channelId })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId)),
+  );
   if (!row) throw apiError("NOT_FOUND", "conversation not found");
   return row.channelId;
 }
 
 async function currentPromptRevision(db: DbOrTx, channelId: string): Promise<number> {
-  const channel = await db
-    .select({ promptRevision: channels.promptRevision })
-    .from(channels)
-    .where(eq(channels.id, channelId))
-    .get();
+  const channel = await one(
+    db.select({ promptRevision: channels.promptRevision }).from(channels).where(eq(channels.id, channelId)),
+  );
   if (!channel) throw apiError("NOT_FOUND", "channel not found");
   return channel.promptRevision;
 }
 
 async function currentInstructionsRevision(db: DbOrTx, agentId: string): Promise<number> {
-  const agent = await db
-    .select({ instructionsRevision: agents.instructionsRevision })
-    .from(agents)
-    .where(eq(agents.id, agentId))
-    .get();
+  const agent = await one(
+    db
+      .select({ instructionsRevision: agents.instructionsRevision })
+      .from(agents)
+      .where(eq(agents.id, agentId)),
+  );
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
   return agent.instructionsRevision;
 }
@@ -265,22 +269,19 @@ export async function storeProgramSessionId(
   providerSessionId: string,
 ): Promise<boolean> {
   return (
-    (
-      await db
+    (await changed(
+      db
         .update(agentSessions)
         .set({ providerSessionId })
-        .where(and(eq(agentSessions.id, sessionId), isNull(agentSessions.providerSessionId)))
-        .run()
-    ).changes > 0
+        .where(and(eq(agentSessions.id, sessionId), isNull(agentSessions.providerSessionId))),
+    )) > 0
   );
 }
 
 async function providerAgentIdOf(db: DbOrTx, agentId: string): Promise<string> {
-  const agent = await db
-    .select({ providerAgentId: agents.providerAgentId })
-    .from(agents)
-    .where(eq(agents.id, agentId))
-    .get();
+  const agent = await one(
+    db.select({ providerAgentId: agents.providerAgentId }).from(agents).where(eq(agents.id, agentId)),
+  );
   if (!agent) throw apiError("NOT_FOUND", "agent not found");
   // 빌더가 일반 Error 로 던지면 REST 가 500 이 된다 — 키를 만들기 전에 사유 있는 4xx 로
   if (!isOpenClawAgentId(agent.providerAgentId)) throw apiError("VALIDATION", INVALID_AGENT_ID_REASON);

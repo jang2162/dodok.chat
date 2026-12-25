@@ -14,7 +14,7 @@ import {
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppDeps } from "../../src/app";
-import { channelMembers, runs } from "../../src/db/schema.sqlite";
+import { channelMembers, runs } from "../../src/db/schema";
 import { updateAutomation } from "../../src/modules/automations/store";
 import { createScenario, type Scenario } from "../fakes/scenario";
 import { userWithRole } from "../helpers/app";
@@ -84,29 +84,27 @@ describe("통합 — 자동화", () => {
     });
   const automationPost = (t: Started, automationId: string, nth = 0) =>
     t.log.until(
-      () => t.log.created.filter((m) => m.authorType === "automation" && m.authorId === automationId)[nth],
+      async () =>
+        t.log.created.filter((m) => m.authorType === "automation" && m.authorId === automationId)[nth],
       `자동화 ${automationId} 게시 ${nth}`,
     );
   /** 그 메시지가 만든 런 하나를 끝까지 — 그 런의 인바운드와 답 */
   async function runOf(t: Started, message: Message) {
     // run.state 에는 트리거 메시지가 없다 — 런 행으로 찾고, 그 뒤 wire 로 끝을 기다린다
-    const started = await t.log.until(() => runsFor(message.id)[0], "자동화 글의 런");
+    const started = await t.log.until(async () => (await runsFor(message.id))[0], "자동화 글의 런");
     const run = await t.log.terminal(started.id);
     const answer = await t.log.until(
-      () => t.log.created.find((m) => m.authorType === "agent" && m.runId === run.id),
+      async () => t.log.created.find((m) => m.authorType === "agent" && m.runId === run.id),
       "dev 답",
     );
     return { run, answer, delivery: live.plugin.received.find((d) => d.runId === run.id) };
   }
-  const runsFor = (messageId: string) =>
-    live.app.db.select().from(runs).where(eq(runs.triggerMessageId, messageId)).all();
-  const memberIds = (channelId: string) =>
-    live.app.db
-      .select()
-      .from(channelMembers)
-      .where(eq(channelMembers.channelId, channelId))
-      .all()
-      .map((m) => m.memberId);
+  const runsFor = async (messageId: string) =>
+    live.app.db.select().from(runs).where(eq(runs.triggerMessageId, messageId));
+  const memberIds = async (channelId: string) =>
+    (await live.app.db.select().from(channelMembers).where(eq(channelMembers.channelId, channelId))).map(
+      (m) => m.memberId,
+    );
 
   it("예약 틱 → 게시 → @dev 멘션 런 — 인바운드 보낸 사람은 system:automation 「자동화 <이름>」", async () => {
     const t = await start();
@@ -158,7 +156,7 @@ describe("통합 — 자동화", () => {
     const t = await start();
     // 사람 멘션 하나로 오늘 런 1 을 만들고 한도를 1 로
     await sendMessage(t.log.socket, t.channel.id, "@dev 먼저");
-    await t.log.until(() => t.log.created.find((m) => m.authorType === "agent"), "사람 멘션의 답");
+    await t.log.until(async () => t.log.created.find((m) => m.authorType === "agent"), "사람 멘션의 답");
     const limit = await rest(live, "PATCH", "/ops/settings", { dailyRunLimit: 1 });
     expect(limit.status).toBe(200);
 
@@ -171,8 +169,8 @@ describe("통합 — 자동화", () => {
     const res = await hook(webhookUrl, "ping");
     expect(res.statusCode, res.body).toBe(202);
     const posted = await automationPost(t, automation.id);
-    await t.log.until(() => t.log.created.find((m) => m.systemMeta?.kind === "run_limit"), "한도 알림");
-    expect(runsFor(posted.id)).toEqual([]);
+    await t.log.until(async () => t.log.created.find((m) => m.systemMeta?.kind === "run_limit"), "한도 알림");
+    expect(await runsFor(posted.id)).toEqual([]);
   });
 
   it("멘션 없는 문구 + 자동 응답 에이전트 → 게시는 되고 런 없음", async () => {
@@ -195,7 +193,7 @@ describe("통합 — 자동화", () => {
     const res = await hook(webhookUrl, "issue #7");
     expect(res.statusCode, res.body).toBe(202);
     const posted = await automationPost(t, automation.id);
-    expect(runsFor(posted.id)).toEqual([]);
+    expect(await runsFor(posted.id)).toEqual([]);
     expect(live.plugin.received.some((d) => d.message.id === posted.id)).toBe(false);
   });
 
@@ -239,12 +237,12 @@ describe("통합 — 자동화", () => {
       const posted = await automationPost(t, automation.id, nth);
       expect(posted.id).toBe(id);
       expect(posted.mentions).toEqual({ agents: [], users: [] });
-      expect(runsFor(id)).toEqual([]);
+      expect(await runsFor(id)).toEqual([]);
     }
     expect((await automationPost(t, automation.id, 1)).bodyMd).toContain("…(잘림)");
     expect(live.plugin.received.filter((d) => ids.includes(d.message.id))).toEqual([]);
     expect(sent.filter((s) => s.endpoint === MIA_ENDPOINT)).toEqual([]);
-    expect(memberIds(t.channel.id)).not.toContain(mia.id);
+    expect(await memberIds(t.channel.id)).not.toContain(mia.id);
 
     // 같은 경로의 대조군 — 문구의 @mia 는 멘션이다(푸시·참여)
     const control = await createAutomation({
@@ -257,7 +255,7 @@ describe("통합 — 자동화", () => {
     const pushed = sent.filter((s) => s.endpoint === MIA_ENDPOINT);
     expect(pushed).toHaveLength(1);
     expect(pushed[0]?.payload).toMatchObject({ kind: "mention", channelId: t.channel.id });
-    expect(memberIds(t.channel.id)).toContain(mia.id);
+    expect(await memberIds(t.channel.id)).toContain(mia.id);
   });
 
   it("재발급 뒤 옛 URL·꺼진 자동화는 404, 토큰마다 분당 상한을 넘으면 429", async () => {

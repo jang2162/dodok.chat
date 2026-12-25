@@ -1,10 +1,10 @@
 /** 네이티브 푸시 기기 저장(스펙 2장) — 웹 구독(service.ts)과 같은 규칙: 토큰은 전역 유일, 세션이 살아 있는 동안만 쓴다 */
 import { IosToken, type PushDeviceInput } from "@dodok/shared";
-import { and, eq, gt, ne } from "drizzle-orm";
+import { and, eq, gt, ne, asc } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import { session } from "../../db/auth-schema";
-import type { Db, DbOrTx } from "../../db/client";
-import { pushDevices } from "../../db/schema.sqlite";
+import { session } from "../../db/schema";
+import { type Db, type DbOrTx, sole } from "../../db/client";
+import { pushDevices } from "../../db/schema";
 
 export type PushDeviceRow = typeof pushDevices.$inferSelect;
 
@@ -21,48 +21,47 @@ export async function upsertDevice(
 ): Promise<PushDeviceRow> {
   const environment = input.platform === "ios" ? input.environment : null;
   // 지우기와 upsert 를 한 트랜잭션으로 — upsert 가 던졌을 때 그 세션의 옛 행까지 사라져 기기가 0개로 남지 않게
-  return db.tx(async (tx) => {
+  return db.login.transaction(async (tx) => {
     // 세션당 기기 1행(PN5) — 토큰이 돌았거나 거절된 옛 토큰이 세션에 쌓이지 않게
     await tx
       .delete(pushDevices)
-      .where(and(eq(pushDevices.sessionId, sessionId), ne(pushDevices.token, input.token)))
-      .run();
-    return tx
-      .insert(pushDevices)
-      .values({
-        id: uuidv7(),
-        userId,
-        sessionId,
-        platform: input.platform,
-        token: input.token,
-        appId: input.appId,
-        environment,
-        createdAt: now,
-        lastSeenAt: now,
-      })
-      .onConflictDoUpdate({
-        target: pushDevices.token,
-        set: {
+      .where(and(eq(pushDevices.sessionId, sessionId), ne(pushDevices.token, input.token)));
+    return sole(
+      tx
+        .insert(pushDevices)
+        .values({
+          id: uuidv7(),
           userId,
           sessionId,
           platform: input.platform,
+          token: input.token,
           appId: input.appId,
           environment,
+          createdAt: now,
           lastSeenAt: now,
-        },
-      })
-      .returning()
-      .get();
+        })
+        .onConflictDoUpdate({
+          target: pushDevices.token,
+          set: {
+            userId,
+            sessionId,
+            platform: input.platform,
+            appId: input.appId,
+            environment,
+            lastSeenAt: now,
+          },
+        })
+        .returning(),
+    );
   });
 }
 
 /** 세션 사용자의 것만 지운다 — 남의 토큰·없는 토큰은 아무 일도 없다(멱등) */
 export async function removeDevice(db: DbOrTx, userId: string, token: string): Promise<void> {
   const key = IosToken.safeParse(token);
-  await db
+  await db.login
     .delete(pushDevices)
-    .where(and(eq(pushDevices.userId, userId), eq(pushDevices.token, key.success ? key.data : token)))
-    .run();
+    .where(and(eq(pushDevices.userId, userId), eq(pushDevices.token, key.success ? key.data : token)));
 }
 
 /** 발송 대상 — 등록한 세션이 아직 만료 전인 기기만(listSubscriptions 와 같은 규칙) */
@@ -72,16 +71,16 @@ export async function listDevices(
   now: Date = new Date(),
 ): Promise<PushDeviceRow[]> {
   return (
-    await db
+    await db.login
       .select({ device: pushDevices })
       .from(pushDevices)
       .innerJoin(session, eq(session.id, pushDevices.sessionId))
       .where(and(eq(pushDevices.userId, userId), gt(session.expiresAt, now)))
-      .all()
+      .orderBy(asc(pushDevices.id))
   ).map((r) => r.device);
 }
 
 /** 발송이 기기 없음(gone)을 받았을 때 그 행 하나를 지운다 */
 export async function deleteDeviceById(db: DbOrTx, id: string): Promise<void> {
-  await db.delete(pushDevices).where(eq(pushDevices.id, id)).run();
+  await db.login.delete(pushDevices).where(eq(pushDevices.id, id));
 }

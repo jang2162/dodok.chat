@@ -7,11 +7,11 @@ import type { ChangePasswordBody } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import type { Auth } from "../../auth";
 import type { Db } from "../../db/client";
-import { users } from "../../db/schema.sqlite";
+import { users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 export async function updateDisplayName(db: Db, userId: string, displayName: string): Promise<void> {
-  await db.update(users).set({ displayName }).where(eq(users.id, userId)).run();
+  await db.update(users).set({ displayName }).where(eq(users.id, userId));
 }
 
 /**

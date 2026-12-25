@@ -1,3 +1,4 @@
+import { inOrg } from "./helpers/db";
 import type { ChannelMember, Conversation, ConversationList, Message } from "@dodok/shared";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -168,13 +169,13 @@ describe("세션 REST·wire", () => {
     expect(
       (await call(member.token, "PATCH", `/api/v1/conversations/${uuid()}`, { closed: true })).statusCode,
     ).toBe(404);
-    const stranger = seedWorkspace(app.db, { userHandle: `stranger${++n}` });
-    const foreign = await createChannel(app.db, {
+    const stranger = await seedWorkspace(app.db, { userHandle: `stranger${++n}` });
+    const foreign = await createChannel(inOrg(app.db, stranger.workspaceId), {
       workspaceId: stranger.workspaceId,
       createdBy: stranger.userId,
       name: "f",
     });
-    const foreignConversation = await seedConversation(app.db, foreign.id);
+    const foreignConversation = await seedConversation(inOrg(app.db, stranger.workspaceId), foreign.id);
     expect(
       (await call(owner, "PATCH", `/api/v1/conversations/${foreignConversation}`, { closed: true }))
         .statusCode,

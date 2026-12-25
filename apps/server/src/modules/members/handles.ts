@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { agents, users } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { agents, users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 /**
@@ -9,16 +9,18 @@ import { apiError } from "../../http/errors";
  * 비활성 멤버의 핸들도 그 사람 몫이라 겹침이다
  */
 export async function assertHandleFree(db: DbOrTx, workspaceId: string, handle: string): Promise<void> {
-  const person = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.workspaceId, workspaceId), eq(users.handle, handle)))
-    .get();
-  const agent = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle)))
-    .get();
+  const person = await one(
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.workspaceId, workspaceId), eq(users.handle, handle))),
+  );
+  const agent = await one(
+    db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle))),
+  );
   if (person || agent)
     throw apiError("CONFLICT", `handle @${handle} 는 이미 쓰이고 있다`, { field: "handle" });
 }

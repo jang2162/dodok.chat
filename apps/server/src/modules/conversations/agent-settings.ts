@@ -15,8 +15,8 @@ import type {
 } from "@dodok/shared";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { authorizeSessionSettings } from "../../auth/policies";
-import type { DbOrTx } from "../../db/client";
-import { agents, conversationAgentSettings, runs } from "../../db/schema.sqlite";
+import { type DbOrTx, one, sole } from "../../db/client";
+import { agents, conversationAgentSettings, runs } from "../../db/schema";
 import { listMembers } from "../channels/service";
 import { sessionAgentIds } from "./invited-agents";
 import { agentActor } from "../connections/owner";
@@ -34,15 +34,16 @@ const NO_SETTINGS: EffectiveSettings = { model: null, effort: null, permissionMo
 
 /** 그 에이전트의 「새 세션 시작값」 — 에이전트가 없으면 모두 기본 */
 export async function sessionDefaultsOf(db: DbOrTx, agentId: string): Promise<EffectiveSettings> {
-  const row = await db
-    .select({
-      model: agents.sessionDefaultModel,
-      effort: agents.sessionDefaultEffort,
-      permissionMode: agents.sessionDefaultPermissionMode,
-    })
-    .from(agents)
-    .where(eq(agents.id, agentId))
-    .get();
+  const row = await one(
+    db
+      .select({
+        model: agents.sessionDefaultModel,
+        effort: agents.sessionDefaultEffort,
+        permissionMode: agents.sessionDefaultPermissionMode,
+      })
+      .from(agents)
+      .where(eq(agents.id, agentId)),
+  );
   return row ?? { ...NO_SETTINGS };
 }
 
@@ -50,16 +51,17 @@ export async function getSettingsRow(
   db: DbOrTx,
   key: { conversationId: string; agentId: string },
 ): Promise<ConversationAgentSettingsRow | undefined> {
-  return db
-    .select()
-    .from(conversationAgentSettings)
-    .where(
-      and(
-        eq(conversationAgentSettings.conversationId, key.conversationId),
-        eq(conversationAgentSettings.agentId, key.agentId),
+  return one(
+    db
+      .select()
+      .from(conversationAgentSettings)
+      .where(
+        and(
+          eq(conversationAgentSettings.conversationId, key.conversationId),
+          eq(conversationAgentSettings.agentId, key.agentId),
+        ),
       ),
-    )
-    .get();
+  );
 }
 
 /** 그 대화에서 그 에이전트가 도는 값 — 행이 있으면 그 값, 없으면 에이전트 시작값 */
@@ -87,15 +89,20 @@ export async function upsertSettings(
       input.patch.permissionMode === undefined ? base.permissionMode : input.patch.permissionMode,
   };
   const values = { ...next, updatedBy: input.userId, updatedAt: new Date() };
-  return db
-    .insert(conversationAgentSettings)
-    .values({ conversationId: input.conversationId, agentId: input.agentId, ...values })
-    .onConflictDoUpdate({
-      target: [conversationAgentSettings.conversationId, conversationAgentSettings.agentId],
-      set: values,
-    })
-    .returning()
-    .get();
+  return sole(
+    db
+      .insert(conversationAgentSettings)
+      .values({ conversationId: input.conversationId, agentId: input.agentId, ...values })
+      .onConflictDoUpdate({
+        target: [
+          conversationAgentSettings.workspaceId,
+          conversationAgentSettings.conversationId,
+          conversationAgentSettings.agentId,
+        ],
+        set: values,
+      })
+      .returning(),
+  );
 }
 
 /**
@@ -115,8 +122,7 @@ export async function settingsAgentsOf(
   const rows = await db
     .select({ id: agents.id, runnerTokenId: agents.runnerTokenId, program: agents.program })
     .from(agents)
-    .where(and(inArray(agents.id, ids), eq(agents.provider, "runner")))
-    .all();
+    .where(and(inArray(agents.id, ids), eq(agents.provider, "runner")));
   // 멤버 차례(들어온 순)를 지킨다
   return ids.flatMap((id) => rows.filter((r) => r.id === id));
 }
@@ -172,8 +178,7 @@ async function lastContextRun(db: DbOrTx, key: SessionKey): Promise<RunUsage | n
       ),
     )
     .orderBy(desc(runs.createdAt), desc(runs.id))
-    .limit(20)
-    .all();
+    .limit(20);
   for (const { usage } of rows) {
     if (!usage) continue;
     if (usage.contextBreakdown !== undefined) return usage;
@@ -232,11 +237,12 @@ export async function toConversationAgentSettings(
   runners: SessionSettingsRunners | null,
 ): Promise<ConversationAgentSettings> {
   const last = await lastContextRun(db, key);
-  const agent = await db
-    .select({ runnerTokenId: agents.runnerTokenId, program: agents.program })
-    .from(agents)
-    .where(eq(agents.id, key.agentId))
-    .get();
+  const agent = await one(
+    db
+      .select({ runnerTokenId: agents.runnerTokenId, program: agents.program })
+      .from(agents)
+      .where(eq(agents.id, key.agentId)),
+  );
   return {
     agentId: key.agentId,
     ...(await getEffectiveSettings(db, key)),

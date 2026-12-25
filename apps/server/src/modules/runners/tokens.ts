@@ -7,9 +7,9 @@ import { IssueRunnerTokenInput, type RunnerTokenRecord } from "@dodok/shared";
 import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { v7 as uuidv7 } from "uuid";
-import type { Db } from "../../db/client";
+import { type Db, one } from "../../db/client";
 import { hideAllInactive, hideInactiveRow } from "../../db/hide";
-import { runnerTokens } from "../../db/schema.sqlite";
+import { runnerTokens } from "../../db/schema";
 import { apiError } from "../../http/errors";
 
 /** lastUsedAt 갱신 간격 — 재접속·첨부마다 쓰기가 나지 않게 */
@@ -38,11 +38,12 @@ function toRecord(row: Row, connected: boolean): RunnerTokenRecord {
 async function findActive(db: Db, presented: unknown): Promise<Row | undefined> {
   if (typeof presented !== "string" || presented === "") return undefined;
   const hash = hashOf(presented);
-  const row = await db
-    .select()
-    .from(runnerTokens)
-    .where(and(eq(runnerTokens.hash, hash), isNull(runnerTokens.revokedAt)))
-    .get();
+  const row = await one(
+    db
+      .select()
+      .from(runnerTokens)
+      .where(and(eq(runnerTokens.hash, hash), isNull(runnerTokens.revokedAt))),
+  );
   if (!row) return undefined;
   return timingSafeEqual(Buffer.from(row.hash, "hex"), Buffer.from(hash, "hex")) ? row : undefined;
 }
@@ -75,7 +76,7 @@ export async function issueRunnerToken(
     updateQueuedBy: null,
     hiddenAt: null,
   };
-  await db.insert(runnerTokens).values(row).run();
+  await db.insert(runnerTokens).values(row);
   return { token, record: toRecord(row, false) };
 }
 
@@ -92,15 +93,16 @@ export async function reissueRunnerToken(
   const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
   const where = and(eq(runnerTokens.id, id), eq(runnerTokens.workspaceId, workspaceId));
   return db.tx(async (tx) => {
-    const row = await tx.select().from(runnerTokens).where(where).get();
+    const row = await one(tx.select().from(runnerTokens).where(where));
     if (!row) throw apiError("NOT_FOUND", "runner token not found");
     if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
-    const next = await tx
-      .update(runnerTokens)
-      .set({ hash: hashOf(token), prefix: token.slice(TOKEN_PREFIX.length, TOKEN_PREFIX.length + 6) })
-      .where(where)
-      .returning()
-      .get();
+    const next = await one(
+      tx
+        .update(runnerTokens)
+        .set({ hash: hashOf(token), prefix: token.slice(TOKEN_PREFIX.length, TOKEN_PREFIX.length + 6) })
+        .where(where)
+        .returning(),
+    );
     if (!next) throw apiError("NOT_FOUND", "runner token not found");
     return { token, record: toRecord(next, false) };
   });
@@ -122,7 +124,7 @@ export async function verifyRunnerTokenDb(
   if (!touch) return { tokenId: row.id, label: row.label };
   const last = row.lastUsedAt?.getTime();
   if (last === undefined || now.getTime() - last >= RUNNER_TOKEN_LAST_USED_INTERVAL_MS) {
-    await db.update(runnerTokens).set({ lastUsedAt: now }).where(eq(runnerTokens.id, row.id)).run();
+    await db.update(runnerTokens).set({ lastUsedAt: now }).where(eq(runnerTokens.id, row.id));
   }
   return { tokenId: row.id, label: row.label };
 }
@@ -139,7 +141,6 @@ export async function listRunnerTokens(
       .from(runnerTokens)
       .where(and(eq(runnerTokens.workspaceId, workspaceId), isNull(runnerTokens.hiddenAt)))
       .orderBy(desc(runnerTokens.createdAt), desc(runnerTokens.id))
-      .all()
   ).map((row) => toRecord(row, connectedTokenIds.has(row.id)));
 }
 
@@ -151,9 +152,9 @@ export async function revokeRunnerToken(
   now = new Date(),
 ): Promise<boolean> {
   const where = and(eq(runnerTokens.id, id), eq(runnerTokens.workspaceId, workspaceId));
-  const row = await db.select({ revokedAt: runnerTokens.revokedAt }).from(runnerTokens).where(where).get();
+  const row = await one(db.select({ revokedAt: runnerTokens.revokedAt }).from(runnerTokens).where(where));
   if (!row) return false;
-  if (row.revokedAt === null) await db.update(runnerTokens).set({ revokedAt: now }).where(where).run();
+  if (row.revokedAt === null) await db.update(runnerTokens).set({ revokedAt: now }).where(where);
   return true;
 }
 
@@ -187,10 +188,11 @@ export async function hideRevokedRunnerTokens(
 
 /** 폐기되지 않은 토큰 수 — 어댑터 상태의 runners.tokens */
 export async function activeRunnerTokenCount(db: Db, workspaceId: string): Promise<number> {
-  const row = await db
-    .select({ n: count() })
-    .from(runnerTokens)
-    .where(and(eq(runnerTokens.workspaceId, workspaceId), isNull(runnerTokens.revokedAt)))
-    .get();
+  const row = await one(
+    db
+      .select({ n: count() })
+      .from(runnerTokens)
+      .where(and(eq(runnerTokens.workspaceId, workspaceId), isNull(runnerTokens.revokedAt))),
+  );
   return row?.n ?? 0;
 }

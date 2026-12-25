@@ -1,7 +1,7 @@
 import { SearchQuery } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import { messages } from "../src/db/schema.sqlite";
+import { messages } from "../src/db/schema";
 import { createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import * as readable from "../src/modules/search/readable";
@@ -22,9 +22,9 @@ const BOUND = 2 * readable.READABLE_WINDOW_SPAN + 200;
 
 describe("스니펫 변환 창", () => {
   it("100 KB 한 줄 본문은 일치를 감쌀 때도·본문 머리로 떨어질 때도 창만 변환한다", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
-    const { workspaceId, userId } = seedWorkspace(db);
+    const { workspaceId, userId } = await seedWorkspace(db);
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const say = async (bodyMd: string, n: number) => {
       const m = await createUserMessage(db, bus, {
@@ -33,7 +33,7 @@ describe("스니펫 변환 창", () => {
         bodyMd: "임시",
         clientMsgId: `c${n}`,
       });
-      await db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id)).run();
+      await db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id));
       return m;
     };
     await say(`${"*a ".repeat(16_000)}목표어${"*a ".repeat(16_000)}`, 0);
@@ -55,9 +55,9 @@ describe("스니펫 변환 창", () => {
   });
 
   it("창 앞의 긴 `- - - … x` 줄 — 펜스 상태 이어받기가 줄 길이의 제곱으로 돌지 않는다", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
-    const { workspaceId, userId } = seedWorkspace(db);
+    const { workspaceId, userId } = await seedWorkspace(db);
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const m = await createUserMessage(db, bus, {
       conversationId: await channelConversation(db, channel.id),
@@ -68,7 +68,7 @@ describe("스니펫 변환 창", () => {
     // 줄머리를 길이의 제곱으로 훑으면 행 하나에 16 s 남짓, 선형이면 수 ms — 1 s 상한은 흔들리지 않는다. 첫째는 펜스 표시가
     // 없는 줄이라 창 앞 훑기가 건너뛰어야 하고, 둘째는 펜스 표시가 든 줄이라 훑되 가로줄 검사를 줄마다 한 번만 해야 빠르다
     for (const bodyMd of [`${"- ".repeat(48_000)}x\n목표어`, `${"- ".repeat(48_000)}x \`\`\`\n목표어`]) {
-      await db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id)).run();
+      await db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id));
       const started = performance.now();
       expect(
         (await searchMessages(db, workspaceId, userId, SearchQuery.parse({ q: "목표어" }), NOW)).hits,
@@ -78,9 +78,9 @@ describe("스니펫 변환 창", () => {
   }, 60_000);
 
   it("일치가 모두 숨은 자리에 있는 긴 본문은 창 MAX_SNIPPET_WINDOWS 개까지만 변환하고 본문 머리로", async () => {
-    const db = newTestDb();
+    const db = await newTestDb();
     const bus = new ServerBus();
-    const { workspaceId, userId } = seedWorkspace(db);
+    const { workspaceId, userId } = await seedWorkspace(db);
     const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const m = await createUserMessage(db, bus, {
       conversationId: await channelConversation(db, channel.id),
@@ -89,7 +89,7 @@ describe("스니펫 변환 창", () => {
       clientMsgId: "c0",
     });
     const body = `${`[x](http://a/숨은말)${"가".repeat(5_000)}`.repeat(19)}끝에 숨은말`;
-    await db.update(messages).set({ bodyMd: body }).where(eq(messages.id, m.id)).run();
+    await db.update(messages).set({ bodyMd: body }).where(eq(messages.id, m.id));
     const spy = vi.mocked(readable.readableGlyphs);
     spy.mockClear();
     const [hit] = (await searchMessages(db, workspaceId, userId, SearchQuery.parse({ q: "숨은말" }), NOW))

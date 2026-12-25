@@ -229,94 +229,18 @@ src/
 │                         `client error` 줄 하나로 서버가 죽던 자리. err 밖의 키에는 Buffer 를 싣지 않는다 — 머리 주석)
 ├─ wiring.ts              createServices(라우터 ⇄ 오케스트레이터 상호 참조, RunsFacade), sessionRecoverTargets(재접속 복구 대상 — 연결 id 별 Map, OpenClaw 에이전트 세션만)
 ├─ db/
-│  ├─ schema.sqlite.ts    Drizzle 스키마 (계획서 6장 테이블 + agent_sessions + approvals + attachments + bridge_tokens + ops_events + invites + runner_tokens + gateways + message_reactions + automations + push_devices + personal_tokens + conversations + conversation_reads — 마이그레이션 0000~0032,
-│  │                      FK ON DELETE 는 push_subscriptions.session_id·bridge_tokens.gateway_id·conversation_reads.user_id·conversation_reads.conversation_id·message_reactions.message_id·message_reactions.user_id·push_devices.session_id(cascade)와 agents.gateway_id·attachments.gateway_id(set null)뿐).
-│  │                      ⚠ drizzle-kit 은 기존 표에 FK 열을 더하는 `ALTER TABLE … ADD … REFERENCES` 에서 스냅숏의 ON DELETE 를 빠뜨린다 — SQLite 가 받아도 조용히 다르게 동작하므로,
-│  │                      FK 열을 더하면 생성 SQL 의 ON DELETE 를 스냅숏과 대조하고 다르면 그 줄만 손으로 고친 뒤(SQLite 가 ALTER 를 받지 않으면 표를 다시 만든다) 머리 주석에
-│  │                      까닭을 적는다. 스냅숏은 생성기 출력 그대로 두고 다음 generate 가 「No schema changes」인지 본다(0010·0012·0014).
-│  │                      ⚠ 열을 NOT NULL 로 바꾸면 drizzle-kit 은 표를 다시 만들며 옛 행을 그대로 복사한다 — null 행이 남아 있으면 마이그레이션이 실패해 서버가 뜨지 않으므로,
-│  │                      그 행을 버릴지 채울지 정해 복사 SQL 에만 손을 대고 머리 주석에 까닭을 적는다(0013 — Gateway 에 묶이지 않은 bridge_tokens 행을 버린다).
-│  │                      ⚠ 기존 표에 NOT NULL FK 열을 **더하면** drizzle-kit 은 표 다시 만들기가 아니라 `ALTER TABLE … ADD … NOT NULL REFERENCES …` 를 낸다 — SQLite 가 받지 않으니
-│  │                      SQL 본문을 손으로 쓴다(0010·0025). 스냅숏은 생성기 출력 그대로.
-│  │                      ⚠ 마이그레이터는 트랜잭션 안에서 돌고 서버는 `foreign_keys = ON` 으로 연다 — 생성 SQL 의 `PRAGMA foreign_keys=OFF` 는 아무 일도 하지 않는다. 자식 행이 있는 표를
-│  │                      다시 만들면(DROP) ON DELETE no action 자식은 `FOREIGN KEY constraint failed` 로 마이그레이션이 죽고(서버가 뜨지 않는다) cascade 자식(`message_reactions`)은 **조용히 지워진다**.
-│  │                      자식 행을 TEMP 표로 옮겨 두고 비운 뒤 다시 만들고 되돌린다(0025 — `defer_foreign_keys`·`legacy_alter_table` 은 실측에서 커밋이 실패했다). 테스트는 FK 를 켠 채
-│  │                      직전 마이그레이션 DB 에 얹고 자식 행이 남는지 본다(`test/db.test.ts` 「conversations 마이그레이션」).
-│  │                      ⚠ 표 하나를 지우고 하나를 만드는 변경은 생성기가 rename 인지 대화형으로 묻는다 — TTY 가 없는 셸에서는 `script -q /dev/null pnpm exec drizzle-kit generate --name <이름>`
-│  │                      으로 띄워 첫 선택지(create table)를 Enter 로 고른다. 지우는 표의 데이터를 옮기는 SQL 은 생성된 `DROP TABLE` 앞에 넣는다(끝에 덧붙이면 표가 이미 없다 — 0028).
-│  │                      스레드(0006): messages.thread_root_id(인덱스 messages_channel_thread_seq (channel_id, thread_root_id, seq))·agent_sessions.thread_root_id·runs.thread_root_id —
-│  │                      세 열 모두 FK 없음(저장 경로 검증이 지킨다).
-│  │                      채널 세션(0025~0028): conversations — id·channel_id·title(1~80)·title_source(user·auto)·created_by_type(user·automation)·created_by_id·created_at·last_message_at
-│  │                      (시스템 메시지는 올리지 않는다)·last_seq(올린다 — 읽음 깎기)·closed_at·closed_by, 인덱스 conversations_channel_open_recent (channel_id, closed_at, last_message_at).
-│  │                      messages·runs·agent_sessions·approvals 의 conversation_id(NOT NULL FK, cascade 없음 — 0025 가 네 표를 다시 만들었다, 위 ⚠ 둘). 0025 는 채널마다 「이전 대화」
-│  │                      (**id = 그 채널 id** — 저장된 세션 키·OpenClaw 쪽 이력이 그대로 맞는다)를 만들어 그 채널의 행을 모두 옮겼다. 인덱스 messages_conversation_thread_seq
-│  │                      (conversation_id, thread_root_id, seq)·runs_conversation_created — 채널 인덱스 messages_channel_thread_seq·runs_channel_created 는 남는다(재동기화·채널 일일 한도).
-│  │                      agent_sessions 의 유일 제약은 **부분 유일 인덱스 둘** — 스레드 행 agent_sessions_conversation_agent_thread (conversation_id, agent_id, thread_root_id),
-│  │                      대화 행 agent_sessions_conversation_session (conversation_id, agent_id) WHERE thread_root_id IS NULL(coalesce 표현식 인덱스는 drizzle-kit 이 SQL 을 깨뜨려 생성한다).
-│  │                      그래서 대화 세션 upsert 는 `targetWhere: thread_root_id IS NULL` 이 있어야 그 인덱스를 고른다. channel_id 는 질의용으로 남는다.
-│  │                      0026: channel_members.role(사람 행 member·manager — 기본값 없는 nullable, 에이전트 행은 null, 사람 행의 null 은 member 로 읽는다)·channels.session_policy_json.
-│  │                      0027: automations.conversation_id(자동화의 자기 세션, nullable). 0028: conversation_reads(아래 「읽지 않음」).
-│  │                      검색(0007, 커스텀): FTS5 `messages_fts(body, attachment_names)` contentless(`contentless_delete=1`), `trigram case_sensitive 0`, rowid = messages 의 암묵 rowid,
-│  │                      kind normal 만 — 트리거 셋(`_ai`·`_ad`·`_au` — 수정은 `UPDATE OF body_md, attachments_json, kind`)과 백필.
-│  │                      ⚠ **`messages` 를 다시 만드는 마이그레이션(drizzle 의 `__new_messages` 복사 → DROP → RENAME)을 내면 트리거가 사라지고 rowid 가 새로 매겨진다** —
-│  │                      오류 없이 검색만 낡는다(지운 말로 다른 메시지가 찾힌다). 그 뒤에 `0007_search_fts.sql` 의 트리거 셋과 백필을 다시 넣는다(같은 파일 끝이나 새 커스텀 마이그레이션 —
-│  │                      다시 넣은 것: 0025 의 파일 끝).
-│  │                      가드: `test/search.service.test.ts` 의 백필 테스트(모든 마이그레이션 뒤 트리거 셋 존재·남은 행마다 제 id 로만 찾힘)가 빨갛게 된다.
-│  │                      `VACUUM` 도 text PK 테이블의 rowid 를 바꿀 수 있다(SQLite 문서 — 번들 SQLite 에서는 보존됐다) — 운영자가 돌렸다면 `0007_search_fts.sql` 의 백필(`DELETE FROM messages_fts` 뒤 `INSERT … SELECT`)을 다시 한다.
-│  │                      bridge_tokens: id·workspace_id·label·hash(sha256 hex, 유일)·prefix·created_at·last_used_at·revoked_at·gateway_id — 원문 없음.
-│  │                      멀티 Gateway(0012): gateways — id(= 어댑터 계약의 연결 id)·workspace_id·name(유일 gateways_ws_name)·url·token(Gateway 공유 토큰 평문 — API·로그·wire 에 싣지 않는다)·
-│  │                      enabled·owner_user_id·last_version·created_at·updated_at. agents.gateway_id(OpenClaw 에이전트의 Gateway, null 이면 연결이 빈 에이전트)·
-│  │                      runs.connection_id·approvals.connection_id(그 런·승인의 연결 — 공유 Run·Approval 에 싣지 않고 store 의 getRunConnectionId·getApprovalConnectionId 로 읽는다).
-│  │                      에이전트 보관(0015): agents.archived_at(보관한 시각, null 이면 살아 있음 — FK·인덱스 없음). 보관해도 행·핸들·채널 참여·세션 행은 남는다.
-│  │                      에이전트 DM(0029 — 생성기 출력 그대로): channels.kind(`channel`·`dm`, NOT NULL 기본 `channel`)·dm_owner_id(users)·dm_agent_id(agents — 둘 다 nullable FK, cascade 없음 —
-│  │                      「DM 이면 둘 다 있다」는 modules/dms/service.ts findOrCreateDm 이 지킨다), 유일 channels_dm_pair (dm_owner_id, dm_agent_id) WHERE kind = 'dm', agents.dm_access(`off`·`admins`·
-│  │                      `everyone`, 기본 `admins`). DM 행은 name `dm`·visibility private·session_policy { create: members }, channel_members 는 주인 사람 행 + 에이전트 행(autoRespond) 둘뿐.
-│  │                      사람 간 DM(0035 — 생성기 출력 그대로): channels.direct_key(text, nullable — 참여자 `u:<id>`·`a:<id>` 를 사전순으로 `,` 로 이은 꼴, modules/directs/service.ts directKey 하나가 만든다)·
-│  │                      유일 channels_direct_key (workspace_id, direct_key) WHERE kind = 'direct'. direct 행은 name `direct`·visibility private·dm_owner_id·dm_agent_id null, channel_members 는
-│  │                      참여자마다 한 행(사람 role member, 에이전트 autoRespond false) — 만든 뒤 더하거나 빼지 않는다. 한 줄기(에이전트 참여자 없음)인지는 저장하지 않는다(directHasAgents).
-│  │                      파일함(0036): 색인 attachments_channel_message (channel_id, message_id) — 채널 하나를 고른 파일 목록이 이 색인으로 찾는다(새 표는 없다).
-│  │                      멤버 비활성화(0016): memberships.deactivated_at(비활성화한 시각, null 이면 활성)·users.left_handle 삭제. 채널 보관(0017): channels.archived_at(보관한 시각, null 이면 살아 있음).
-│  │                      두 열 모두 FK·인덱스 없음 — 행·핸들·이메일·채널 참여·메시지는 남고 읽는 자리가 거른다(채널 멤버는 channels/service.ts memberNotDeactivated, 쓰기는 assertChannelWritable).
-│  │                      읽지 않음(0028): conversation_reads — user_id·conversation_id(기본 키 (user_id, conversation_id), 둘 다 FK ON DELETE CASCADE)·last_read_seq(커지기만 한다 —
-│  │                      modules/reads/store.ts markRead)·updated_at. 0028 이 옛 channel_reads(0018)를 지우며 옛 채널 읽음은 「이전 대화」로 옮기고, 그 밖의 대화는 membership(비활성 포함) ×
-│  │                      대화를 last_seq 까지 읽음으로 채웠다(DROP 앞에 손으로 넣은 SQL). 비활성화·보관은 행을 건드리지 않는다(다시 활성화·보관 해제하면 읽음 위치가 그대로 돌아온다).
-│  │                      리액션(0019): message_reactions — message_id·user_id(둘 다 FK ON DELETE CASCADE)·emoji(REACTION_EMOJIS 하나)·created_at(세션 커서 비교에 쓴다 — 다시 켜도 처음 시각),
-│  │                      기본 키 (message_id, user_id, emoji), 인덱스 message_reactions_message·message_reactions_created. agent_sessions.reactions_seen_at(nullable — 그 세션에 알린 반응의 기준 시각,
-│  │                      null 이면 싣지 않는다). 마이그레이션 끝에 손으로 붙인 UPDATE 가 기존 세션 행을 마이그레이션 시각으로 채운다(옛 반응은 없다) — 다시 generate 해 「No schema changes」.
-│  │                      자동화(0020 — 새 표만, 생성기 출력 그대로): automations — id·workspace_id·name(유일 automations_ws_name (workspace_id, name), 대소문자는 가린다)·channel_id·
-│  │                      kind(schedule·webhook)·body_md(평문 `@핸들` — 게시할 때 토큰화, 계획 판정 PA1)·enabled·schedule_json·next_run_at(켜진 예약만, 아니면 null)·
-│  │                      token_hash(sha256 hex, 유일 automations_token_hash)·token_prefix(`whk_` 뒤 6자)·last_run_at·last_status(ok·skipped·error)·created_by·created_at·updated_at,
-│  │                      인덱스 automations_due (enabled, kind, next_run_at). FK 는 workspace_id·channel_id·created_by(cascade 없음 — 채널은 보관만 된다). messages.author_id 는 FK 가 아니라
-│  │                      자동화를 지워도 그 글이 남는다(「⚙ 지운 자동화」).
-│  │                      러너 일반화(0030·0031 — 데이터 옮기기는 생성 SQL 에 손으로 덧붙였다): 0030 은 제공자를 연결 방식으로 — agents.provider `claude` → `runner`,
-│  │                      agents.program(러너면 `claude`·`codex`·`opencode` 중 하나 — 서비스가 지킨다, OpenClaw 면 null), 부분 유일 색인 agents_runner_ws_agent.
-│  │                      0031: runner_projects — id·workspace_id·runner_token_id(러너 = 토큰 행)·root_id·rel_path(루트 안 상대 경로 — 호스트 절대 경로는 저장하지 않는다)·label·created_by·
-│  │                      created_at·archived_at, 유일 runner_projects_runner_root_path (runner_token_id, root_id, rel_path) WHERE archived_at IS NULL. agents 에 runner_project_id(nullable FK —
-│  │                      「보관하지 않은 러너 에이전트는 프로젝트가 있다」는 서비스 불변)·model·permission_mode(기본 `default`)·allowed_tools_json(null = 러너 상한 안에서 SDK 기본)·
-│  │                      disallowed_tools_json(`[]`)·instructions_revision(base_prompt 가 바뀔 때만 +1), agent_sessions.instructions_revision_at_start. 0031 은 프로젝트 없는 러너 에이전트를
-│  │                      모두 보관한다(옛 러너 설정의 작업 디렉터리를 서버가 모른다 — 되살리기는 VALIDATION).
-│  │                      유일: OpenClaw 에이전트 agents_openclaw_gateway_agent (gateway_id, provider_agent_id) · 러너 에이전트 agents_runner_ws_agent (workspace_id, provider, provider_agent_id) WHERE provider = 'runner' ·
-│  │                      runs_connection_provider_run (connection_id, provider_run_id) · approvals_connection_provider (connection_id, provider_approval_id) — 제공자 id 는 연결 안에서만 유일하다.
-│  │                      attachments.gateway_id(0014 — 플러그인이 올린 첨부의 Gateway. 그 Gateway 만 읽고 정본에 묶는다, Gateway 를 지우면 비어 아무도 묶지 못한다 — 러너 정본은 uploader_id 가 자기 러너 토큰인 것만 묶는다).
-│  │                      `drizzle/0012_multi_gateway.sql`·`0014_attachment_gateway.sql` 의 `ADD gateway_id … REFERENCES` 줄은 ON DELETE 를 손으로 붙였다(생성기가 빠뜨린다 — 그 파일 머리 주석).
-│  │                      팀(0008): invites — id·workspace_id·kind(invite·reset)·role(invite 만)·target_user_id(reset 만)·token_hash(sha256 hex, 유일 invites_token_hash)·prefix·
-│  │                      created_by·created_at·expires_at·used_at·used_by(FK 없음)·revoked_at — 원문 없음, 유효 = used_at·revoked_at 이 비고 만료 전.
-│  │                      유일 인덱스 users_ws_email (workspace_id, email)(NULL 여럿 허용 — 이메일은 넣기 전에 소문자로).
-│  │                      직전 마이그레이션까지 적용된 DB 를 만드는 테스트는 행을 **SQL 로** 넣는다 — drizzle 스키마 객체는 뒤 마이그레이션의 열(`deactivated_at`·`archived_at` 등)까지 INSERT 에 싣는다.
-│  │                      ops_events(0005): id·workspace_id·kind·severity·key·detail_json·count·first_at·last_at·resolved_at(끊김 사건)·acked_at, 인덱스 ops_events_ws_last(workspace_id, last_at)·
-│  │                      ops_events_open(workspace_id, kind, key, acked_at). workspaces.ops_json(0005, text 기본 `'{}'`) — { dailyRunLimit?: number | null, timeZone?: string }(Gateway 버전 기억은 gateways.last_version),
-│  │                      키가 없으면 상한 300, null 이면 무제한(json 모드가 아닌 까닭: 망가진 값을 {} 로 읽고 warn 하려고)
-│  │                      push_subscriptions(0010): session_id(구독을 등록한 Better Auth 세션, NOT NULL, FK ON DELETE CASCADE, 인덱스 push_subscriptions_session) —
-│  │                      세션 행을 지우는 모든 자리(로그아웃·비밀번호 변경·재설정·비활성화·owner 토큰 교체·만료 청소)가 구독도 지운다. 0010 은 표를 다시 만들고 옛 행(세션 모름)을 버린다 —
-│  │                      웹이 앱을 열 때 다시 등록한다(`drizzle/0010_push_session.sql` 은 손으로 쓴 SQL — 생성기의 ALTER 는 SQLite 가 받지 않는다. 까닭은 그 파일 머리 주석).
-│  │                      push_devices(0021): id·user_id·session_id(FK ON DELETE CASCADE, 인덱스 push_devices_session)·platform(`ios`|`android`)·token(유일 push_devices_token — APNs 기기 토큰은 소문자 hex 로 모아 저장)·app_id(iOS 번들 id = apns-topic, Android 패키지명)·environment(iOS 만 `sandbox`|`production`, 아니면 null)·created_at·last_seen_at, 인덱스 push_devices_user.
-│  │                      세션당 한 행(등록이 같은 세션의 다른 토큰 행을 지운다)이고, 세션을 지우는 모든 자리와 멤버 비활성화가 기기 행도 지운다.
-│  │                      새 열을 더하는 마이그레이션을 내면 `test/db.test.ts` 의 부분 마이그레이션 테스트를 돌려, 행을 스키마 객체로 INSERT 하는 자리가 남았는지 본다 —
-│  │                      남았으면 위 「행을 SQL 로 넣는다」 규칙대로 바꾼다(스키마 객체 INSERT 는 아직 없는 새 열까지 실어 그 테스트가 깨진다).
-│  ├─ auth-schema.ts      Better Auth 테이블
-│  ├─ client.ts           createDb: better-sqlite3 연결(WAL) → assertTrigramSupport → 마이그레이션(runtime.migrationsFolder — 운영 번들은 DODOK_MIGRATIONS_DIR 가 없으면 설정 오류)
-│  └─ fts.ts              assertTrigramSupport(sqlite) — temp 탐침 테이블로 FTS5 trigram 을 확인, 없으면 한 줄 오류(cause 보존). 마이그레이션 **전**이어야 한다 —
-│                         뒤면 0007 이 여러 줄 drizzle 오류로 먼저 죽는다
+│  ├─ schema.ts           Drizzle 스키마(PostgreSQL). 고치면 `pnpm -F @dodok/server db:generate` 가 `drizzle-pg/` 에 마이그레이션을 낸다.
+│  │                      조직의 테이블은 `org_id`(코드의 이름은 `workspaceId`)를 갖고, 가리키는 외래 키도 조직을 함께 본다. 새 테이블은
+│  │                      마이그레이션에 RLS 와 권한을 손으로 더한다 — 빠뜨리면 `test/pg-isolation.test.ts` 가 떨어진다
+│  ├─ client.ts           조직 하나의 DB(`Db`). 질의는 모두 `db.section` 안에서 돈다 — 밖이면 던진다. 답이 하나면 `one`, 꼭 있으면 `sole`
+│  ├─ section.ts          구역 — 조직마다 한 줄, 구역 하나가 트랜잭션 하나. `released`(바깥 일을 기다리는 동안 비운다)·`follow`·`later`·`afterCommit`.
+│  │                      까닭은 `docs/superpowers/specs/2026-12-25-saas-readiness-design.md` 「동기에서 비동기로」
+│  ├─ tenant-tx.ts        core 의 `withTenant` 로 조직의 트랜잭션을 연다 — 이 앱은 `SET ROLE` 도 `app.org_id` 도 직접 쓰지 않는다
+│  ├─ server-lock.ts      한 DB 에 서버 하나(자문 잠금). DB 가 재시작하면 다시 잡고, 남이 잡았으면 스스로 내려간다
+│  ├─ storable.ts         PostgreSQL 이 받지 않는 글자(NUL·짝 없는 서로게이트)를 U+FFFD 로 바꾼다
+│  ├─ pg.ts               풀과 제한 시간
+│  └─ pg-migrate.ts       migrate·migrate status·grant-app-login 의 속
+├─ sqlite-import/         0.3.0 앞의 SQLite 를 옮긴다. 옛 스키마와 `drizzle/`(옛 마이그레이션)은 여기서만 쓴다. 옛 스키마를 고치지 않는다
 ├─ auth/
 │  ├─ channel-access.ts   에이전트 DM. 채널 접근 판정의 유일한 자리 — canReadChannel(행 하나: DM 이면 주인만)·readableChannelSql(목록 WHERE 에 and — 결과를 뽑은 뒤 거르면
 │  │                      페이지·커서·개수가 남의 DM 을 센다)·assertChannelReadable(못 읽으면 없는 채널과 같은 404)·readableChannelSqlFor(제어 도구 주체 — 바깥 MCP 는 사람과 같은 범위,
@@ -678,7 +602,7 @@ src/
 
 업로드는 `modules/attachments/`, 웹·네이티브(APNs·FCM) 푸시는 `modules/push/` 가 맡는다.
 
-테스트(`apps/server/test/`): 모듈 단위(인메모리 SQLite), `fakes/`(가짜 Gateway·가짜 플러그인·시나리오 대본 — 대본의 `components` 는 실물 플러그인
+테스트(`apps/server/test/`): 모듈 단위(시험마다 본을 복제한 PostgreSQL — 먼저 `bash scripts/test-db.sh`), `fakes/`(가짜 Gateway·가짜 플러그인·시나리오 대본 — 대본의 `components` 는 실물 플러그인
 `buildOutboundMessage` 를 지나 스키마를 어기면 거절된다), `integration/`(시나리오 1~8 `relay`·`prompt`·`recovery`, 시나리오 9a~9g `approvals`(9c′ 포함 8건),
 시나리오 10a~10g `components`(셀렉트·모달 → 다음 런, 결과 줄 세 경로, reusable, 상한 20, 동시 두 번, 스키마 위반 거절), 시나리오 11a~11i `attachments`(올리기·권한·판별·에이전트 첨부·미디어만·폴백 `MEDIA:`·정리·문맥 자리표시),
 시나리오 12a~12h `push`(멘션·보고 있으면 거름·승인·릴레이 한도·410 정리·자기 멘션·페이로드에 본문 없음·소켓 둘 + 종료 drain),
@@ -708,7 +632,7 @@ Gateway 0개 부팅, 검증 함수가 던지면 거절, 거절 로그 주소(TRU
 `bootTestApp`·`bootLiveApp` 은 `deps.pushSend` 가 없으면 가짜 발송기 `noExternalPush` 를 넣고(APNs·FCM 은 테스트 `DODOK_DATA_DIR` 에 자격 증명이 없으니 꺼져 실제 Apple·Google 로는 나가지 않는다), `env.ts` 의 `testEnv` 는 프로세스마다 만든 VAPID 키를 환경변수로 준다 — 테스트가 밖으로 푸시를 보내거나 `data/vapid.json` 을 만들지 않는다).
 가짜 플러그인은 브리지 HTTP 로 첨부를 받고 올리며(`uploadAttachment`·`downloadAttachment`), 대본 `ScenarioScript` 에 `attachments`·`attachmentIds`·`withholdCanonical` 이 있다.
 가짜 플러그인 hello(`FAKE_PLUGIN_HELLO`)는 `threads` 를 싣고, `hello` 옵션·`reconnect({ hello })` 로 옛 플러그인·재설치를 흉내 낸다. 대본은 정본에 `delivery.threadId` 를 싣는다.
-손으로 두드리는 실연 도구는 루트 `scripts/wire-cli.ts`(`pnpm wire-cli`, `docs/guides/live-smoke.md`). 이미 공개한 러너·플러그인·데스크톱 앱과의 약속은 `scripts/compat-loop.mts`(`pnpm compat-loop`, 같은 문서)가 본다. 옛 판이 남긴 데이터 폴더의 표본은 `apps/server/test/fixtures/<판>/` 이고 `apps/server/scripts/make-fixture.ts` 가 만든다(`test/fixture-0.1.0.test.ts` 가 사본으로 띄운다).
+손으로 두드리는 실연 도구는 루트 `scripts/wire-cli.ts`(`pnpm wire-cli`, `docs/guides/live-smoke.md`). 이미 공개한 러너·플러그인·데스크톱 앱과의 약속은 `scripts/compat-loop.mts`(`pnpm compat-loop`, 같은 문서)가 본다. 옛 판이 남긴 데이터 폴더의 표본은 `apps/server/test/fixtures/<판>/` 이다(`test/fixture-0.1.0.test.ts` 가 사본을 옮겨 띄운다). 0.1.0 의 것을 만든 스크립트는 SQLite 로 도는 서버가 있어야 해서 지웠다 — git 이력의 `apps/server/scripts/make-fixture.ts`.
 
 개발 모드 `apps/server/scripts/dev-fake.ts`(`pnpm -F @dodok/server dev:fake`, 웹 MVP 스펙 9.2): 위 `test/fakes/` 를 그대로 가져다 가짜 Gateway·가짜 플러그인·대본과 함께 서버를 띄운다 —
 실제 `OpenClawAdapter` 가 가짜 Gateway 에 붙으므로 모델 런·실제 Gateway 없이 웹 전체를 돌릴 수 있다.
@@ -716,7 +640,7 @@ Gateway 0개 부팅, 검증 함수가 던지면 거절, 거절 로그 주소(TRU
 「집」(`DEV_FAKE_HOME_GATEWAY_ID`, `main`·`dev`, `dev-fake-bridge-token-home`). `dev` 가 두 Gateway 에 일부러 겹친다. 시작 때 둘을 DB 에 넣고(`--keep` 이면 주소·토큰만 이번 가짜로 — 지운 고정 Gateway 는 다시 만들되 그 이름을 사람이 다른 Gateway 에 썼으면 「<이름> (dev:fake)」)
 Gateway 마다 토큰 행·가짜 플러그인·대본을 하나씩 둔다. 시작은 가짜 플러그인이 붙은 고정 짝만 기다린다 — 사람이 더한 Gateway 는 닿지 않아도 되고, 사람이 끈 고정 Gateway·폐기한 고정 토큰이면 그 짝의 플러그인은 warn 만 남기고 붙지 않는다. 그 밖의 원인(사람 손이 닿지 않은 새 DB 등)으로 고정 짝이 못 붙으면 시작이 실패한다. OpenClaw 에이전트도 시작 때 등록한다 — 핸들 `dev`·`fin`(사무실)·`main`·`dev-home`(집), 그 핸들이나 그 Gateway 의 같은 id 가 이미 있으면 그대로 둔다.
 대본의 이름표는 핸들이라(`**dev-home**: …`) 답만 보고 어느 Gateway 가 답했는지 안다. 그 Gateway 에 없는 id(다른 Gateway 에서 옮겨 온 에이전트)도 같은 기본 대본으로 답한다 — 「Gateway 삭제 → 옮기기 → 다시 실행 → 답」을 끝까지 본다. DB 에 넣지 않은 셋째 가짜 Gateway 도 하나 연다 — 시작 로그 `spareGateway` 의 주소·토큰(가짜는 토큰을 검사하지 않는다)을 설정 → 연결 「Gateway 추가」에 넣어 붙여 본다(플러그인 없이 Gateway 줄만 붙는다). `.env` 를 읽지 않고 개발 전용 고정값을 쓴다(로그인 토큰 `dev-fake-local-token` — 시크릿이 아니라 로그에 찍는다),
-DB 는 `data/dev-fake.sqlite`(시작마다 새로, `--keep` 이면 유지), 기본 포트 3000(Vite 프록시 대상). 운영 코드(`src/`)는 건드리지 않는다.
+DB 는 시험용 PostgreSQL 의 `dodok_dev_fake`(시작마다 새로, `--keep` 이면 유지), 기본 포트 3000(Vite 프록시 대상). 운영 코드(`src/`)는 건드리지 않는다.
 보관하지 않은 채널이 하나도 없으면(새 DB, 또는 `--keep` DB 의 채널이 모두 보관됨) 씨앗 채널 「세션」(`DEV_FAKE_CHANNEL_NAME`, 에이전트 `dev`·`coder`)을 만들고 그 채널에만 「이전 대화」(`DEV_FAKE_LEGACY_TITLE`, id = 채널 id — 0025 가 만드는 꼴)와 「dev:fake 새 세션」(`DEV_FAKE_SESSION_TITLE`)을 owner 글 하나씩과 함께 넣는다(`ensureDevFakeSessions`). 살아 있는 채널이 하나라도 있으면 아무것도 더하지 않는다 — `--keep` 으로 이어받은 채널(씨앗·UI 로 만든 것·보관한 것)은 그대로다(실제 서버처럼 세션 기능 뒤 만든 채널에는 「이전 대화」가 없다). 새 DB(`--keep` 없이)에서는 사무실 `dev` 를 처음 등록할 때 `dmAccess: everyone` 으로 두고(나머지는 기본 `admins` — mia 는 dev 와만 DM 을 연다), mia ↔ dev DM 에 세션 하나(mia 글 + 대본 답)를 만든다(`ensureDevFakeDm` — `--keep`·사무실 플러그인이 못 붙음·dev 보관·꺼짐이면 경고만 남기고 건너뛴다, 씨앗 채널 조건은 DM 을 세지 않고 씨앗 채널은 보관한 에이전트를 빼고 만든다). 인바운드 로그 줄 `dev:fake inbound reactions` 은 DM 런이면 `dm`(헤더 DM 줄)과 `session`·`participants` 를 싣는다. 가짜 Gateway·플러그인·러너 대본은 서버가 실은 `delivery.sessionKey`·`conversationId` 를 그대로 쓴다.
 부팅 때 고정 member 계정(이메일 `member@dodok.local`, 비밀번호 `dev-fake-member-password`, 핸들 `mia`, 표시 이름 「미아」)도 owner 와 같은 자리에서 보장한다 —
 사람을 만드는 서버 경로(`members/accept.ts` 의 `acceptInvite`)를 그대로 써 초대를 내부에서 하나 내 곧바로 수락한다, `--keep` 이면 이미 있을 때 그대로, 운영 `createApp` 에는 없다.
@@ -1290,7 +1214,7 @@ src/
 ---
 
 운영 번들 스크립트(`apps/server/scripts/`, Phase 3 ① — 정본은 각 파일 머리 주석):
-- `build.mjs`(`pnpm -F @dodok/server build`) — esbuild 로 `src/main.ts` → `dist/main.js`, `src/backup-main.ts` → `dist/backup.js`(ESM, 소스맵). external 은 `better-sqlite3` 하나, 번들 밖에서 런타임에 찾는 것의 목록 `runtimeDeps`(`better-sqlite3`·`ws`)를 `dist/runtime-deps.json` 으로 쓴다. 배너가 CommonJS 의존성용 `require`·`__filename`·`__dirname` 을 만든다.
+- `build.mjs`(`pnpm -F @dodok/server build`) — esbuild 로 `src/main.ts` → `dist/main.js`, `src/backup-main.ts` → `dist/backup.js`(ESM, 소스맵). external 은 `better-sqlite3` 하나, `@sillplate/db` 의 마이그레이션은 `dist/core-migrations/` 에 담는다, 번들 밖에서 런타임에 찾는 것의 목록 `runtimeDeps`(`better-sqlite3`·`ws`)를 `dist/runtime-deps.json` 으로 쓴다. 배너가 CommonJS 의존성용 `require`·`__filename`·`__dirname` 을 만든다.
 - `prune-runtime-deps.mjs` — `pnpm deploy --prod` 산출물에서 `runtime-deps.json` 이름들의 닫힘(dependencies·optional·peer)만 평평한 `node_modules` 로 옮긴다. 루트 `Dockerfile` 의 `deploy` 단계와 `bundle-smoke` 가 같은 명령으로 쓴다.
 - `bundle-smoke.mjs`(`pnpm -F @dodok/server bundle:smoke`, build 뒤) — 저장소 밖 임시 디렉터리에 매니페스트 사본으로 `pnpm deploy --prod --legacy --offline` → 가지치기 → 번들을 띄워 ① `/healthz` 200·`/socket.io/socket.io.js` 400 뒤 생존 ② `DODOK_MIGRATIONS_DIR` 없으면 설정 오류 ③ `dist/backup.js` 성공·실패 한 줄을 본다. 원본 워크스페이스 상태는 바꾸지 않고, 중단에도 임시 디렉터리를 지운다.
 - `precompress-web.mjs <dir>` — 빌드된 웹의 텍스트 파일(1 KiB 이상, `.js .mjs .css .html .svg .json .webmanifest .txt .map`) 옆에 `.br`·`.gz` 를 쓴다(원본보다 작을 때만). 루트 `Dockerfile` 의 web 단계가 부르고, 서버(`http/web-static.ts`)는 요청마다 압축하지 않고 이 형제 파일을 고른다.
@@ -1410,7 +1334,7 @@ Postgres 전환 시 `DODOK_DB_PATH` 대신 연결 문자열.
 - 커밋: Conventional Commits. 패키지 스코프 사용(`feat(plugin): …`).
 - OpenClaw 패키지 버전은 정확히 핀(`--save-exact`), Gateway와 같은 버전. 업그레이드는 Gateway와 같은 PR에서, 업그레이드 전 `@openclaw/gateway-protocol` CHANGELOG의 보류 항목 확인.
 - 시크릿·디바이스 아이덴티티·브리지 토큰은 `data/`와 `.env`에만, 커밋 금지.
-- 마이그레이션은 Drizzle Kit, SQLite/Postgres 양쪽에서 통과해야 머지.
+- 마이그레이션은 Drizzle Kit(`drizzle-pg/`). 옛 `drizzle/` 에는 더하지 않는다.
 
 ---
 

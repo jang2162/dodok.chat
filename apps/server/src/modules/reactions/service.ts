@@ -7,9 +7,9 @@ import {
   type ReactionEmoji,
   type ReactionSet,
 } from "@dodok/shared";
-import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
-import type { Db, DbOrTx } from "../../db/client";
-import { agents, agentSessions, channels, messageReactions, messages, users } from "../../db/schema.sqlite";
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql, lt } from "drizzle-orm";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agents, agentSessions, channels, messageReactions, messages, users } from "../../db/schema";
 import { canReadChannel } from "../../auth/channel-access";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
@@ -43,19 +43,20 @@ export async function setReaction(
   now: Date,
 ): Promise<void> {
   const { messageId, emoji, on } = input;
-  const row = await db
-    .select({
-      message: messages,
-      id: channels.id,
-      workspaceId: channels.workspaceId,
-      kind: channels.kind,
-      dmOwnerId: channels.dmOwnerId,
-      dmAgentId: channels.dmAgentId,
-    })
-    .from(messages)
-    .innerJoin(channels, eq(channels.id, messages.channelId))
-    .where(eq(messages.id, messageId))
-    .get();
+  const row = await one(
+    db
+      .select({
+        message: messages,
+        id: channels.id,
+        workspaceId: channels.workspaceId,
+        kind: channels.kind,
+        dmOwnerId: channels.dmOwnerId,
+        dmAgentId: channels.dmAgentId,
+      })
+      .from(messages)
+      .innerJoin(channels, eq(channels.id, messages.channelId))
+      .where(eq(messages.id, messageId)),
+  );
   // 다른 워크스페이스·남의 DM 의 메시지는 존재 자체를 알리지 않는다(auth/channel-access.ts)
   if (!row || row.workspaceId !== workspaceId || !(await canReadChannel(db, { userId }, row)))
     throw apiError("NOT_FOUND", "message not found");
@@ -71,7 +72,6 @@ export async function setReaction(
           .values({ messageId, userId, emoji, createdAt: now })
           .onConflictDoNothing()
           .returning({ id: messageReactions.messageId })
-          .all()
       ).length
     : (
         await db
@@ -84,7 +84,6 @@ export async function setReaction(
             ),
           )
           .returning({ id: messageReactions.messageId })
-          .all()
       ).length;
   if (changed === 0) return;
   await bus.emit("message.updated", { message: rowToMessage(row.message) });
@@ -109,9 +108,8 @@ export async function withReactions(db: DbOrTx, msgs: Message[]): Promise<Messag
         msgs.map((m) => m.id),
       ),
     )
-    // rowid 는 같은 시각에 단 것의 순서를 넣은 순서로 고정한다
-    .orderBy(asc(messageReactions.createdAt), sql`message_reactions.rowid`)
-    .all();
+    // position 은 같은 시각에 단 것의 순서를 넣은 순서로 고정한다
+    .orderBy(asc(messageReactions.createdAt), asc(messageReactions.position));
   const byMessage = new Map<string, Map<ReactionEmoji, string[]>>();
   for (const r of rows) {
     if (!isReactionEmoji(r.emoji)) continue;
@@ -180,18 +178,18 @@ export async function pendingReactionsFor(db: DbOrTx, q: PendingReactionsQuery):
     .innerJoin(messages, eq(messages.id, messageReactions.messageId))
     .innerJoin(users, eq(users.id, messageReactions.userId))
     .where(where)
-    .orderBy(desc(messageReactions.createdAt), sql`message_reactions.rowid desc`)
-    .limit(REACTIONS_PER_RUN)
-    .all();
+    .orderBy(desc(messageReactions.createdAt), desc(messageReactions.position))
+    .limit(REACTIONS_PER_RUN);
   if (rows.length === 0) return { reactions: [] };
   const total =
     (
-      await db
-        .select({ n: sql<number>`count(*)` })
-        .from(messageReactions)
-        .innerJoin(messages, eq(messages.id, messageReactions.messageId))
-        .where(where)
-        .get()
+      await one(
+        db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(messageReactions)
+          .innerJoin(messages, eq(messages.id, messageReactions.messageId))
+          .where(where),
+      )
     )?.n ?? rows.length;
 
   const handleOf = await mentionHandles(
@@ -241,15 +239,13 @@ export async function mentionHandles(db: DbOrTx, keys: string[]): Promise<Handle
     for (const a of await db
       .select({ id: agents.id, handle: agents.handle })
       .from(agents)
-      .where(inArray(agents.id, agentIds))
-      .all())
+      .where(inArray(agents.id, agentIds)))
       byKey.set(`a:${a.id}`, a.handle);
   if (userIds.length > 0)
     for (const u of await db
       .select({ id: users.id, handle: users.handle })
       .from(users)
-      .where(inArray(users.id, userIds))
-      .all())
+      .where(inArray(users.id, userIds)))
       byKey.set(`u:${u.id}`, u.handle);
   return (kind, id) => byKey.get(`${kind}:${id}`);
 }
@@ -262,8 +258,7 @@ export async function advanceReactionCursor(db: DbOrTx, sessionRowId: string, to
     .where(
       and(
         eq(agentSessions.id, sessionRowId),
-        or(isNull(agentSessions.reactionsSeenAt), sql`${agentSessions.reactionsSeenAt} < ${to.getTime()}`),
+        or(isNull(agentSessions.reactionsSeenAt), lt(agentSessions.reactionsSeenAt, to)),
       ),
-    )
-    .run();
+    );
 }

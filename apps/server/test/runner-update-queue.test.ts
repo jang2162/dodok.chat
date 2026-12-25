@@ -2,20 +2,21 @@
  * 「업데이트 대기」(러너 봇 2부 스펙 T16, Review Focus 4) — 그 러너의 열린 런이 남아 있으면 나가지 않고, 마지막 런이 끝나면 한 번,
  * 서버 재시작(같은 DB)·러너 끊김 뒤에도 남고, 취소하면 나가지 않는다. 실제 서버의 길은 control.service.test.ts 의 러너 제어 도구 절
  */
+import { one } from "../src/db/client";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import { runnerTokens } from "../src/db/schema.sqlite";
+import { runnerTokens } from "../src/db/schema";
 import { createRunnerUpdateQueue } from "../src/modules/connections/remote-updates";
 import { insertRun, updateRun } from "../src/modules/runs/store";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, breakDb } from "./helpers/db";
 import { insertRunnerToken, seedChannelWithAgent } from "./helpers/seed";
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const seed = await seedChannelWithAgent(db, { gatewayId: null });
-  const tokenId = insertRunnerToken(db, seed.workspaceId);
-  const otherToken = insertRunnerToken(db, seed.workspaceId, "other");
+  const tokenId = await insertRunnerToken(db, seed.workspaceId);
+  const otherToken = await insertRunnerToken(db, seed.workspaceId, "other");
   const started: Array<{ tokenId: string; userId: string | null }> = [];
   const deferred: Array<() => void> = [];
   let connected = true;
@@ -37,6 +38,7 @@ async function setup() {
   const flush = async () => {
     while (deferred.length > 0) deferred.shift()?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
+    await db.idle();
   };
   const openRun = async (connectionId = tokenId) => {
     const run = await insertRun(db, {
@@ -117,9 +119,9 @@ describe("업데이트 대기(T16)", () => {
     await updateRun(h.db, run.id, { status: "error", endedAt: new Date() });
     const rebooted = h.make();
     expect(await rebooted.view(h.tokenId)).toEqual({ requestedAt: expect.any(String) });
-    expect(h.db.select().from(runnerTokens).where(eq(runnerTokens.id, h.tokenId)).get()?.updateQueuedBy).toBe(
-      h.seed.userId,
-    );
+    expect(
+      (await one(h.db.select().from(runnerTokens).where(eq(runnerTokens.id, h.tokenId))))?.updateQueuedBy,
+    ).toBe(h.seed.userId);
     await rebooted.onRunnersChanged();
     await h.flush();
     expect(h.started).toEqual([{ tokenId: h.tokenId, userId: h.seed.userId }]);
@@ -169,7 +171,7 @@ describe("업데이트 대기(T16)", () => {
     await queue.enqueue(h.tokenId, h.seed.userId);
     await queue.onRunnersChanged();
     queue.close();
-    h.db.$client.close();
+    breakDb(h.db);
     while (deferred.length > 0) deferred.shift()?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
     // 닫힌 DB 에 쿼리가 나갔다면 check 가 던져 경고가 남는다

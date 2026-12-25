@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { opsEvents } from "../../src/db/schema.sqlite";
+import { opsEvents } from "../../src/db/schema";
 import { createScenario } from "../fakes/scenario";
 import { bootLiveApp, type LiveAppOptions, type LiveApp } from "../helpers/live-app";
 import {
@@ -61,10 +61,10 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       });
 
       await sendMessage(log.socket, channel.id, "@dev 안녕");
-      const queued = await log.until(() => log.states.find((s) => s.agentId === dev.id), "dev 런");
+      const queued = await log.until(async () => log.states.find((s) => s.agentId === dev.id), "dev 런");
       const final = await log.terminal(queued.id);
       const notice = await log.until(
-        () => log.created.find((m) => m.kind === "system" && m.systemMeta?.runId === queued.id),
+        async () => log.created.find((m) => m.kind === "system" && m.systemMeta?.runId === queued.id),
         "run_error 시스템 메시지",
       );
       await subscribe(log.socket, channel.id, notice.seq); // ack 왕복 — 이 런의 run.state 가 더 오지 않는다
@@ -99,16 +99,19 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       });
 
       live.plugin.disconnect();
-      await log.until(() => log.adapterStatus.find((s) => s.bridge === "down"), "adapter.status bridge down");
+      await log.until(
+        async () => log.adapterStatus.find((s) => s.bridge === "down"),
+        "adapter.status bridge down",
+      );
       expect(soleGateway(openclawOf(live.app))).toMatchObject({ gateway: "connected", bridge: "down" });
 
       const sentAt = Date.now();
       await sendMessage(log.socket, channel.id, "@dev 안녕");
-      const queued = await log.until(() => log.states.find((s) => s.agentId === dev.id), "dev 런");
+      const queued = await log.until(async () => log.states.find((s) => s.agentId === dev.id), "dev 런");
       const final = await log.terminal(queued.id);
       const elapsedMs = Date.now() - sentAt;
       const notice = await log.until(
-        () => log.created.find((m) => m.kind === "system" && m.systemMeta?.runId === queued.id),
+        async () => log.created.find((m) => m.kind === "system" && m.systemMeta?.runId === queued.id),
         "run_error 시스템 메시지",
       );
 
@@ -140,10 +143,10 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       });
 
       await sendMessage(log.socket, channel.id, "@dev 안녕");
-      const queued = await log.until(() => log.states.find((s) => s.agentId === dev.id), "dev 런");
+      const queued = await log.until(async () => log.states.find((s) => s.agentId === dev.id), "dev 런");
       const final = await log.terminal(queued.id);
       const reply = await log.until(
-        () => log.created.find((m) => m.authorType === "agent" && m.runId === queued.id),
+        async () => log.created.find((m) => m.authorType === "agent" && m.runId === queued.id),
         "dev 정본 message.created",
       );
       // queuedMs(500) 가 지나도록 기다린 뒤 ack 왕복 — 늦은 TIMEOUT·run_error 가 붙지 않는다
@@ -182,7 +185,7 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       const a = await openChannelWire(live, channel.id, sockets);
       await sendMessage(a.socket, channel.id, "첫째");
       await sendMessage(a.socket, channel.id, "둘째");
-      await a.until(() => a.created.length === 2, "A 가 seq 1·2 message.created");
+      await a.until(async () => a.created.length === 2, "A 가 seq 1·2 message.created");
       expect(a.created.map((m) => m.seq)).toEqual([1, 2]);
       const lastSeq = Math.max(...a.created.map((m) => m.seq));
 
@@ -192,7 +195,7 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       const bLog = recordWire(b);
       await subscribe(b, channel.id);
       const third = await sendMessage(b, channel.id, "셋째");
-      await bLog.until(() => bLog.created.find((m) => m.id === third.id), "B 가 seq 3 message.created");
+      await bLog.until(async () => bLog.created.find((m) => m.id === third.id), "B 가 seq 3 message.created");
       expect(third.seq).toBe(3);
 
       await reconnectWire(a.socket);
@@ -205,7 +208,10 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
 
       // 다시 룸에 들어갔다 — 이후 메시지는 실시간으로 받는다
       const fourth = await sendMessage(b, channel.id, "넷째");
-      await a.until(() => a.created.find((m) => m.id === fourth.id), "재구독 뒤 A 가 seq 4 message.created");
+      await a.until(
+        async () => a.created.find((m) => m.id === fourth.id),
+        "재구독 뒤 A 가 seq 4 message.created",
+      );
     });
   });
 
@@ -230,13 +236,13 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       });
 
       await sendMessage(log.socket, channel.id, "@dev 오래 걸리는 일");
-      const queued = await log.until(() => log.states.find((s) => s.agentId === dev.id), "dev 런");
+      const queued = await log.until(async () => log.states.find((s) => s.agentId === dev.id), "dev 런");
       await log.until(
-        () => log.statesOf(queued.id).find((s) => s.status === "streaming"),
+        async () => log.statesOf(queued.id).find((s) => s.status === "streaming"),
         "dev 런 streaming",
       );
       await log.until(
-        () =>
+        async () =>
           log
             .eventsOf(queued.id)
             .flatMap((e) => (e.type === "TEXT_MESSAGE_CONTENT" ? [e.delta] : []))
@@ -270,7 +276,7 @@ describe("통합 시나리오 6·7 — 드롭·끊김·재접속·재시작", ()
       expect(types.slice(-2)).toEqual(["STATE_SNAPSHOT", "RUN_ERROR"]);
       expect(types).toContain("TEXT_MESSAGE_CONTENT");
       // 부팅 정리가 닫은 런도 실패한 런이다 — 감시가 recoverOnBoot 보다 먼저 걸려 run_failed 가 한 번 남는다
-      expect(restarted.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "run_failed")).all()).toEqual(
+      expect(await restarted.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "run_failed"))).toEqual(
         [
           expect.objectContaining({
             key: `agent:${dev.id}`,

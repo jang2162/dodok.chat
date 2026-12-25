@@ -4,12 +4,16 @@ import { join, resolve } from "node:path";
 import { count, eq, isNotNull } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { agents, attachments, channels, conversations, messages } from "../src/db/schema.sqlite";
+import { one } from "../src/db/client";
+import { openPg } from "../src/db/pg";
+import { migratePg } from "../src/db/pg-migrate";
+import { agents, attachments, channels, conversations, messages } from "../src/db/schema";
 import { bootTestApp, login } from "./helpers/app";
+import { adminUrlOf, newDatabaseUrl } from "./helpers/db";
 
 const FIXTURE = resolve(import.meta.dirname, "fixtures/0.1.0");
 
-/** 0.1.0 이 남긴 데이터 폴더(scripts/make-fixture.ts)로 지금 서버가 뜨고 자료가 그대로인가 — 표본은 사본으로만 연다 */
+/** 0.1.0 이 남긴 데이터 폴더를 migrate 로 옮긴 뒤 지금 서버가 뜨고 자료가 그대로인가 — 표본은 사본으로만 연다 */
 describe("0.1.0 의 표본", () => {
   let app: App | undefined;
   let dir: string | undefined;
@@ -22,27 +26,44 @@ describe("0.1.0 의 표본", () => {
   async function boot(kind: "clean" | "killed" | "old-schema"): Promise<App> {
     dir = mkdtempSync(join(tmpdir(), "dodok-fixture-test-"));
     cpSync(join(FIXTURE, kind), dir, { recursive: true });
-    app = await bootTestApp({ DODOK_DB_PATH: join(dir, "dodok.sqlite") }, {}, { gateway: false });
+    const file = join(dir, "dodok.sqlite");
+    // `dodok-server migrate` 가 하는 일 — 스키마는 본에 이미 있다
+    const url = await newDatabaseUrl();
+    const admin = openPg({ url: adminUrlOf(url), poolMax: 2 }, { limits: false });
+    await migratePg(admin, { sqliteFile: file });
+    await admin.close();
+    app = await bootTestApp(
+      { DATABASE_URL: url, DATABASE_POOL_MAX: "4", DODOK_DB_PATH: file },
+      {},
+      { gateway: false },
+    );
     return app;
   }
 
   it("정상 종료한 것 — 대화·첨부·보관·봇이 남아 있고 NFD 이름은 NFC 로 고쳐진다", async () => {
     const { db } = await boot("clean");
-    expect(db.select({ n: count() }).from(messages).get()?.n).toBe(17);
-    expect(db.select({ n: count() }).from(messages).where(isNotNull(messages.deletedAt)).get()?.n).toBe(1);
-    expect(db.select({ n: count() }).from(channels).where(isNotNull(channels.archivedAt)).get()?.n).toBe(1);
+    expect((await one(db.select({ n: count() }).from(messages)))?.n).toBe(17);
     expect(
-      db
-        .select({ closedAt: conversations.closedAt })
-        .from(conversations)
-        .where(isNotNull(conversations.parentConversationId))
-        .get()?.closedAt,
+      (await one(db.select({ n: count() }).from(messages).where(isNotNull(messages.deletedAt))))?.n,
+    ).toBe(1);
+    expect(
+      (await one(db.select({ n: count() }).from(channels).where(isNotNull(channels.archivedAt))))?.n,
+    ).toBe(1);
+    expect(
+      (
+        await one(
+          db
+            .select({ closedAt: conversations.closedAt })
+            .from(conversations)
+            .where(isNotNull(conversations.parentConversationId)),
+        )
+      )?.closedAt,
     ).toBeInstanceOf(Date);
     expect(
-      db.select({ bot: agents.runnerBot }).from(agents).where(eq(agents.handle, "fixture-bot")).get()?.bot
-        ?.mcpServers,
+      (await one(db.select({ bot: agents.runnerBot }).from(agents).where(eq(agents.handle, "fixture-bot"))))
+        ?.bot?.mcpServers,
     ).toHaveProperty("sample");
-    const names = db.select({ name: attachments.name }).from(attachments).all();
+    const names = await db.select({ name: attachments.name }).from(attachments);
     expect(names.map((a) => a.name)).toContain("그림 한 장.png".normalize("NFC"));
     for (const { name } of names) expect(name).toBe(name.normalize("NFC"));
   });
@@ -50,7 +71,7 @@ describe("0.1.0 의 표본", () => {
   it("강제로 꺼진 것 — -wal 에만 있던 마지막 글이 보인다", async () => {
     expect(existsSync(join(FIXTURE, "killed/dodok.sqlite-wal"))).toBe(true);
     const { db } = await boot("killed");
-    const bodies = db.select({ body: messages.bodyMd }).from(messages).all();
+    const bodies = await db.select({ body: messages.bodyMd }).from(messages);
     expect(bodies).toHaveLength(17);
     expect(bodies.some((m) => m.body.startsWith("마지막 글"))).toBe(true);
   });

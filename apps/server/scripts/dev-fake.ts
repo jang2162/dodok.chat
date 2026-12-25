@@ -10,7 +10,7 @@
  * .env 를 읽지 않는다: 토큰·비밀은 아래 개발 전용 고정값이고(로그에 찍어도 된다), loadConfig 에는 여기서 정한 값만 넘긴다.
  * 고정 member 계정(이메일 member@dodok.local·비밀번호 dev-fake-member-password·핸들 mia)도 owner 와 함께 보장한다 —
  * `--keep` 이면 이미 있을 때 그대로. 운영 `createApp` 에는 없다.
- * DB 는 <dataDir>/dev-fake.sqlite — 시작마다 새로, `--keep` 이면 유지. 실행: `PORT=0 pnpm -F @dodok/server dev:fake [--keep]`.
+ * DB 는 시험용 PostgreSQL(`bash scripts/test-db.sh`)의 `dodok_dev_fake` — 시작마다 새로, `--keep` 이면 유지. 실행: `PORT=0 pnpm -F @dodok/server dev:fake [--keep]`.
  * VAPID 키 <dataDir>/vapid.json 은 지우지 않는다 — 새로 만들면 브라우저의 푸시 구독이 매번 무효가 된다.
  * 웹 오리진은 PUBLIC_URL(없으면 http://localhost:5173). 5173 이 차 있으면 5180 으로:
  * `PORT=3100 PUBLIC_URL=http://localhost:5180 pnpm -F @dodok/server dev:fake` + `DODOK_API_ORIGIN=http://127.0.0.1:3100 pnpm -F @dodok/web dev --port 5180`.
@@ -92,7 +92,7 @@ import {
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import { pluginDirCandidates, readPluginFile } from "../src/modules/setup/plugin-file";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { statfs as fsStatfs } from "node:fs/promises";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, posix, resolve } from "node:path";
@@ -101,7 +101,12 @@ import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { type App, type AppDeps, createApp, ensureWorkspace } from "../src/app";
 import { loadConfig } from "../src/config";
-import { createDb, type DbOrTx } from "../src/db/client";
+import { createOrgDb, type DbOrTx, one } from "../src/db/client";
+import { openPg } from "../src/db/pg";
+import { migratePg } from "../src/db/pg-migrate";
+import { DEFAULT_ORG_ID } from "../src/default-org";
+import { loose } from "./loose-db";
+import pg from "pg";
 import {
   agents,
   bridgeTokens,
@@ -112,7 +117,7 @@ import {
   runnerSettings,
   runnerTokens,
   users,
-} from "../src/db/schema.sqlite";
+} from "../src/db/schema";
 import { uploadAttachment } from "../src/modules/attachments/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createConversation } from "../src/modules/conversations/store";
@@ -660,7 +665,9 @@ export type DevFakeOptions = {
   port?: number;
   /** 기본 cwd 의 `data` */
   dataDir?: string;
-  /** true 면 dev-fake.sqlite 를 지우지 않는다 */
+  /** 스키마까지 올린 DB 의 주소. 없으면 시험용 PostgreSQL 에 `dodok_dev_fake` 를 만든다 */
+  databaseUrl?: string;
+  /** true 면 그 DB 를 지우지 않는다 */
   keep?: boolean;
   logLevel?: DevFakeLogLevel;
   /** 웹 오리진(wire 핸드셰이크 Origin 검사). 기본 http://localhost:5173 */
@@ -2199,13 +2206,16 @@ function openclawOf(app: App): AgentAdapter {
 }
 
 /** 그 토큰 원문의 브리지 토큰 행이 묶인 Gateway id(폐기된 행 포함) — 행이 없으면 undefined */
-function bridgeTokenGatewayId(app: App, token: string): string | undefined {
+async function bridgeTokenGatewayId(app: App, token: string): Promise<string | undefined> {
   const hash = createHash("sha256").update(token).digest("hex");
-  return app.db
-    .select({ gatewayId: bridgeTokens.gatewayId })
-    .from(bridgeTokens)
-    .where(eq(bridgeTokens.hash, hash))
-    .get()?.gatewayId;
+  return (
+    await one(
+      app.db
+        .select({ gatewayId: bridgeTokens.gatewayId })
+        .from(bridgeTokens)
+        .where(eq(bridgeTokens.hash, hash)),
+    )
+  )?.gatewayId;
 }
 
 /** 그 Gateway 에 붙은 가짜 플러그인이 통과한 브리지 토큰 id — 로그용 */
@@ -2322,30 +2332,27 @@ async function ensureDevFakeRunnerRow(app: App, spec: DevFakeRunnerSpec): Promis
   const prefix = spec.token.slice(0, 6);
   const columns = { id: runnerTokens.id, hash: runnerTokens.hash, revokedAt: runnerTokens.revokedAt };
   const row =
-    (await db.select(columns).from(runnerTokens).where(eq(runnerTokens.id, spec.id)).get()) ??
-    (await db.select(columns).from(runnerTokens).where(eq(runnerTokens.hash, hash)).get());
+    (await one(db.select(columns).from(runnerTokens).where(eq(runnerTokens.id, spec.id)))) ??
+    (await one(db.select(columns).from(runnerTokens).where(eq(runnerTokens.hash, hash))));
   if (!row) {
-    await db
-      .insert(runnerTokens)
-      .values({
-        id: spec.id,
-        workspaceId,
-        label: spec.label,
-        hash,
-        prefix,
-        ownerUserId: app.ownerUserId,
-        createdAt: new Date(),
-        lastUsedAt: null,
-        revokedAt: null,
-      })
-      .run();
+    await db.insert(runnerTokens).values({
+      id: spec.id,
+      workspaceId,
+      label: spec.label,
+      hash,
+      prefix,
+      ownerUserId: app.ownerUserId,
+      createdAt: new Date(),
+      lastUsedAt: null,
+      revokedAt: null,
+    });
     if (spec.seedProject)
       await createProject(db, { workspaceId, runnerTokenId: spec.id, ...spec.seedProject });
     return spec.id;
   }
   if (row.revokedAt !== null) return null;
   if (row.hash !== hash) {
-    await db.update(runnerTokens).set({ hash, prefix }).where(eq(runnerTokens.id, row.id)).run();
+    await db.update(runnerTokens).set({ hash, prefix }).where(eq(runnerTokens.id, row.id));
     app.logger.warn(
       { runnerTokenId: row.id, label: spec.label },
       "dev:fake runner token was reissued — restored the fixed token so the fake runner reconnects",
@@ -2368,23 +2375,21 @@ async function ensureDevFakeRunner(app: App): Promise<void> {
   // 앱 설정이 없으면(새 DB·이 기능 전의 --keep DB) 심는다 — 사람이 저장한 설정은 건드리지 않는다. saveRunnerSettings 는 처음 보는 루트에
   // 새 id 를 지으므로 행을 직접 넣는다(프로젝트가 가리키는 src·work id 를 지킨다)
   if (main.settings && (await getRunnerSettings(db, tokenId)) === undefined)
-    await db
-      .insert(runnerSettings)
-      .values({
-        runnerTokenId: tokenId,
-        version: 1,
-        settingsJson: JSON.stringify(main.settings),
-        updatedAt: new Date(),
-        updatedBy: app.ownerUserId,
-        seenCeilingRootIdsJson: "[]",
-      })
-      .run();
+    await db.insert(runnerSettings).values({
+      runnerTokenId: tokenId,
+      version: 1,
+      settingsJson: JSON.stringify(main.settings),
+      updatedAt: new Date(),
+      updatedBy: app.ownerUserId,
+      seenCeilingRootIdsJson: "[]",
+    });
   const token = { id: tokenId };
-  const taken = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, DEV_FAKE_RUNNER_AGENT.handle)))
-    .get();
+  const taken = await one(
+    db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, DEV_FAKE_RUNNER_AGENT.handle))),
+  );
   if (taken) return;
   const project =
     (await listProjects(db, token.id)).find(
@@ -2417,14 +2422,11 @@ async function ensureDevFakeRunner(app: App): Promise<void> {
  * 안에서 겹쳐 넣기가 UNIQUE 로 죽는다. 그때는 「<이름> (dev:fake)」(그것도 있으면 뒤에 번호)로 넣는다 — 건너뛰면 그 짝의 가짜
  * 플러그인이 붙을 Gateway 가 없다
  */
-function freeGatewayName(db: DbOrTx, workspaceId: string, name: string): string {
+async function freeGatewayName(db: DbOrTx, workspaceId: string, name: string): Promise<string> {
   const taken = new Set(
-    db
-      .select({ name: gateways.name })
-      .from(gateways)
-      .where(eq(gateways.workspaceId, workspaceId))
-      .all()
-      .map((g) => g.name),
+    (
+      await db.select({ name: gateways.name }).from(gateways).where(eq(gateways.workspaceId, workspaceId))
+    ).map((g) => g.name),
   );
   if (!taken.has(name)) return name;
   for (let n = 1; ; n++) {
@@ -2451,46 +2453,39 @@ async function seedDevFakeGateway(
     await db
       .update(gateways)
       .set({ url: gateway.url, token: gateway.token, updatedAt: now })
-      .where(eq(gateways.id, spec.id))
-      .run();
+      .where(eq(gateways.id, spec.id));
   } else {
-    await db
-      .insert(gateways)
-      .values({
-        id: spec.id,
-        workspaceId,
-        name: freeGatewayName(db, workspaceId, spec.name),
-        url: gateway.url,
-        token: gateway.token,
-        enabled: true,
-        // 주인은 부팅 뒤 owner 로 채운다(claimDevFakeGateways — owner 사용자는 createApp 이 만든다). owner 가 만든 것이라 승인된 채
-        ownerUserId: null,
-        approvedAt: now,
-        approvedBy: null,
-        lastVersion: null,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
+    await db.insert(gateways).values({
+      id: spec.id,
+      workspaceId,
+      name: await freeGatewayName(db, workspaceId, spec.name),
+      url: gateway.url,
+      token: gateway.token,
+      enabled: true,
+      // 주인은 부팅 뒤 owner 로 채운다(claimDevFakeGateways — owner 사용자는 createApp 이 만든다). owner 가 만든 것이라 승인된 채
+      ownerUserId: null,
+      approvedAt: now,
+      approvedBy: null,
+      lastVersion: null,
+      createdAt: now,
+      updatedAt: now,
+    });
   }
   const hash = createHash("sha256").update(spec.bridgeToken).digest("hex");
   if (
-    !(await db.select({ id: bridgeTokens.id }).from(bridgeTokens).where(eq(bridgeTokens.hash, hash)).get())
+    !(await one(db.select({ id: bridgeTokens.id }).from(bridgeTokens).where(eq(bridgeTokens.hash, hash))))
   ) {
-    await db
-      .insert(bridgeTokens)
-      .values({
-        id: uuidv7(),
-        workspaceId,
-        label: "dev-fake",
-        hash,
-        prefix: spec.bridgeToken.slice(0, 6),
-        createdAt: now,
-        lastUsedAt: null,
-        revokedAt: null,
-        gatewayId: spec.id,
-      })
-      .run();
+    await db.insert(bridgeTokens).values({
+      id: uuidv7(),
+      workspaceId,
+      label: "dev-fake",
+      hash,
+      prefix: spec.bridgeToken.slice(0, 6),
+      createdAt: now,
+      lastUsedAt: null,
+      revokedAt: null,
+      gatewayId: spec.id,
+    });
   }
 }
 
@@ -2508,19 +2503,17 @@ async function changedByHand(
   if ((await getGatewayRow(db, workspaceId, spec.id))?.enabled === false)
     return "enable the Gateway on the connection page, then restart dev:fake (--keep keeps the DB)";
   const hash = createHash("sha256").update(spec.bridgeToken).digest("hex");
-  const token = await db
-    .select({ revokedAt: bridgeTokens.revokedAt })
-    .from(bridgeTokens)
-    .where(eq(bridgeTokens.hash, hash))
-    .get();
+  const token = await one(
+    db.select({ revokedAt: bridgeTokens.revokedAt }).from(bridgeTokens).where(eq(bridgeTokens.hash, hash)),
+  );
   if (token?.revokedAt != null)
     return "the fixed bridge token is revoked — restart dev:fake without --keep (new DB); POST /__devfake/plugin-token cannot start a fake plugin";
   return undefined;
 }
 
 /** 주인 없는 가짜 Gateway 행(seedDevFakeGateway 가 owner 사용자보다 먼저 만든다)의 주인을 owner 로 — 사람이 바꾼 것은 건드리지 않는다 */
-function claimDevFakeGateways(app: App): void {
-  app.db
+async function claimDevFakeGateways(app: App): Promise<void> {
+  await app.db
     .update(gateways)
     .set({ ownerUserId: app.ownerUserId })
     .where(
@@ -2532,8 +2525,7 @@ function claimDevFakeGateways(app: App): void {
         ),
         isNull(gateways.ownerUserId),
       ),
-    )
-    .run();
+    );
 }
 
 /**
@@ -2544,19 +2536,20 @@ async function ensureDevFakeAgents(app: App): Promise<void> {
   const { db, workspaceId } = app;
   for (const spec of DEV_FAKE_GATEWAYS) {
     for (const agent of spec.agents) {
-      const taken = await db
-        .select({ id: agents.id })
-        .from(agents)
-        .where(
-          and(
-            eq(agents.workspaceId, workspaceId),
-            or(
-              eq(agents.handle, agent.handle),
-              and(eq(agents.gatewayId, spec.id), providerAgentIdIs(agent.id)),
+      const taken = await one(
+        db
+          .select({ id: agents.id })
+          .from(agents)
+          .where(
+            and(
+              eq(agents.workspaceId, workspaceId),
+              or(
+                eq(agents.handle, agent.handle),
+                and(eq(agents.gatewayId, spec.id), providerAgentIdIs(agent.id)),
+              ),
             ),
           ),
-        )
-        .get();
+      );
       if (taken) continue;
       try {
         const created = await createAgent(db, {
@@ -2587,13 +2580,14 @@ async function ensureDevFakeAgents(app: App): Promise<void> {
  */
 async function ensureDevFakeSessions(app: App): Promise<boolean> {
   const { db, workspaceId, ownerUserId } = app;
-  const live = db
-    .select({ id: channels.id })
-    .from(channels)
-    .where(
-      and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"), isNull(channels.archivedAt)),
-    )
-    .get();
+  const live = await one(
+    db
+      .select({ id: channels.id })
+      .from(channels)
+      .where(
+        and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"), isNull(channels.archivedAt)),
+      ),
+  );
   if (live) return false;
   const channel = await createChannel(db, {
     workspaceId,
@@ -2602,11 +2596,12 @@ async function ensureDevFakeSessions(app: App): Promise<boolean> {
   });
   for (const handle of DEV_FAKE_CHANNEL_AGENTS) {
     // 보관한 에이전트는 채널에 넣을 수 없다(addMember 가 던진다) — `--keep` 으로 이어받은 DB 에서 사람이 보관했으면 빼고 뜬다
-    const agent = db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle), agentNotArchived))
-      .get();
+    const agent = await one(
+      db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle), agentNotArchived)),
+    );
     if (agent) await addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
   }
   const seed = async (conversationId: string, bodyMd: string, attachments?: string[]) =>
@@ -2617,17 +2612,15 @@ async function ensureDevFakeSessions(app: App): Promise<boolean> {
       clientMsgId: uuidv7(),
       ...(attachments ? { attachments } : {}),
     });
-  db.insert(conversations)
-    .values({
-      id: channel.id,
-      channelId: channel.id,
-      title: DEV_FAKE_LEGACY_TITLE,
-      titleSource: "user",
-      createdByType: "user",
-      createdById: ownerUserId,
-      createdAt: new Date(channel.createdAt),
-    })
-    .run();
+  await db.insert(conversations).values({
+    id: channel.id,
+    channelId: channel.id,
+    title: DEV_FAKE_LEGACY_TITLE,
+    titleSource: "user",
+    createdByType: "user",
+    createdById: ownerUserId,
+    createdAt: new Date(channel.createdAt),
+  });
   await seed(channel.id, "세션 기능 전에 이 채널에서 나눈 대화가 여기에 남습니다.");
   const created = await createConversation(db, {
     channelId: channel.id,
@@ -2678,22 +2671,24 @@ async function ensureDevFakeDm(app: App, opts: { keep: boolean; officeConnected:
     app.logger.warn("dev:fake dm seed skipped — the office plugin is not connected");
     return;
   }
-  const mia = db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.workspaceId, workspaceId), eq(users.handle, DEV_FAKE_MEMBER_HANDLE)))
-    .get();
-  const agent = db
-    .select({ id: agents.id, enabled: agents.enabled, archivedAt: agents.archivedAt })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.workspaceId, workspaceId),
-        eq(agents.handle, DEV_FAKE_DM_AGENT),
-        eq(agents.gatewayId, DEV_FAKE_OFFICE_GATEWAY_ID),
+  const mia = await one(
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.workspaceId, workspaceId), eq(users.handle, DEV_FAKE_MEMBER_HANDLE))),
+  );
+  const agent = await one(
+    db
+      .select({ id: agents.id, enabled: agents.enabled, archivedAt: agents.archivedAt })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.workspaceId, workspaceId),
+          eq(agents.handle, DEV_FAKE_DM_AGENT),
+          eq(agents.gatewayId, DEV_FAKE_OFFICE_GATEWAY_ID),
+        ),
       ),
-    )
-    .get();
+  );
   if (!mia || !agent) {
     app.logger.warn(
       { mia: !!mia, agent: !!agent },
@@ -2706,7 +2701,7 @@ async function ensureDevFakeDm(app: App, opts: { keep: boolean; officeConnected:
     return;
   }
   const { channel } = await findOrCreateDm(db, { workspaceId, ownerId: mia.id, agentId: agent.id });
-  if (!hasConversation(app, channel.id))
+  if (!(await hasConversation(app, channel.id)))
     await sendAndAwaitReply(app, {
       channelId: channel.id,
       userId: mia.id,
@@ -2717,13 +2712,14 @@ async function ensureDevFakeDm(app: App, opts: { keep: boolean; officeConnected:
   await seedDevFakeDirects(app, { miaId: mia.id, agentId: agent.id });
 }
 
-function hasConversation(app: App, channelId: string): boolean {
+async function hasConversation(app: App, channelId: string): Promise<boolean> {
   return (
-    app.db
-      .select({ id: conversations.id })
-      .from(conversations)
-      .where(eq(conversations.channelId, channelId))
-      .get() !== undefined
+    (await one(
+      app.db
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.channelId, channelId)),
+    )) !== undefined
   );
 }
 
@@ -2740,13 +2736,12 @@ async function seedDevFakeDirects(app: App, ids: { miaId: string; agentId: strin
     return result.channel;
   };
   const line = await open([]);
-  const lineConversation = db
-    .select({ id: conversations.id })
-    .from(conversations)
-    .where(eq(conversations.channelId, line.id))
-    .get();
+  const lineConversation = await one(
+    db.select({ id: conversations.id }).from(conversations).where(eq(conversations.channelId, line.id)),
+  );
   const lineHasMessage =
-    db.select({ id: messages.id }).from(messages).where(eq(messages.channelId, line.id)).get() !== undefined;
+    (await one(db.select({ id: messages.id }).from(messages).where(eq(messages.channelId, line.id)))) !==
+    undefined;
   if (lineConversation && !lineHasMessage)
     await createUserMessage(db, app.bus, {
       conversationId: lineConversation.id,
@@ -2755,7 +2750,7 @@ async function seedDevFakeDirects(app: App, ids: { miaId: string; agentId: strin
       clientMsgId: uuidv7(),
     });
   const group = await open([ids.agentId]);
-  if (!hasConversation(app, group.id))
+  if (!(await hasConversation(app, group.id)))
     await sendAndAwaitReply(app, {
       channelId: group.id,
       userId: ownerUserId,
@@ -2826,11 +2821,12 @@ async function sendAndAwaitReply(
 async function ensureDevFakeMember(app: App): Promise<void> {
   const { db, workspaceId } = app;
   const email = normalizeEmail(DEV_FAKE_MEMBER_EMAIL);
-  const exists = db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.workspaceId, workspaceId), eq(users.email, email)))
-    .get();
+  const exists = await one(
+    db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.workspaceId, workspaceId), eq(users.email, email))),
+  );
   if (exists) return;
   const now = new Date();
   const { token } = await issueInvite(db, { workspaceId, role: "member", createdBy: app.ownerUserId, now });
@@ -2846,6 +2842,40 @@ async function ensureDevFakeMember(app: App): Promise<void> {
   );
 }
 
+const DEV_FAKE_SERVER = "postgres://postgres:dodok-test@127.0.0.1:55417/postgres";
+const DEV_FAKE_DATABASE = "dodok_dev_fake";
+
+/** 이 이름의 DB 만 만들고 지운다 — 서버의 주소(TEST_DATABASE_URL)를 잘못 줘도 다른 DB 는 건드리지 않는다 */
+async function prepareDevFakeDatabase(keep: boolean): Promise<string> {
+  const server = process.env.TEST_DATABASE_URL ?? DEV_FAKE_SERVER;
+  const client = new pg.Client({ connectionString: server, connectionTimeoutMillis: 5_000 });
+  try {
+    await client.connect();
+  } catch (err) {
+    throw new Error("PostgreSQL 에 붙지 못했다 — 저장소 루트에서 bash scripts/test-db.sh 를 먼저 돌린다", {
+      cause: err,
+    });
+  }
+  try {
+    if (!keep) await client.query(`DROP DATABASE IF EXISTS ${DEV_FAKE_DATABASE} WITH (FORCE)`);
+    const { rowCount } = await client.query("SELECT 1 FROM pg_database WHERE datname = $1", [
+      DEV_FAKE_DATABASE,
+    ]);
+    if (!rowCount) await client.query(`CREATE DATABASE ${DEV_FAKE_DATABASE}`);
+  } finally {
+    await client.end();
+  }
+  const url = new URL(server);
+  url.pathname = `/${DEV_FAKE_DATABASE}`;
+  const handle = openPg({ url: url.href, poolMax: 2 }, { limits: false });
+  try {
+    await migratePg(handle, { sqliteFile: ":memory:" });
+  } finally {
+    await handle.close();
+  }
+  return url.href;
+}
+
 /**
  * 가짜 Gateway 둘(+ 셋째) → createApp(실제 OpenClawAdapter) → listen → Gateway 마다 가짜 플러그인·대본 → 어댑터의 두 Gateway 가
  * gateway·bridge connected. 실패하면 만든 것을 닫고 던진다
@@ -2854,9 +2884,8 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
   const dataDir = opts.dataDir ?? "data";
   const port = opts.port ?? 3000;
   const host = opts.host ?? "127.0.0.1";
-  const dbPath = join(dataDir, "dev-fake.sqlite");
   mkdirSync(dataDir, { recursive: true });
-  if (!opts.keep) for (const f of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) rmSync(f, { force: true });
+  const databaseUrl = opts.databaseUrl ?? (await prepareDevFakeDatabase(opts.keep ?? false));
   const runStateDir = join(dataDir, RUN_STATE_DIR);
   mkdirSync(runStateDir, { recursive: true });
   // 디스크 훅이 값을 정하면 그 값을, 아니면 실제 statfs 를 본다
@@ -2923,18 +2952,22 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       HOST: host,
       PUBLIC_URL: opts.appOrigin ?? DEFAULT_APP_ORIGIN,
       DODOK_DATA_DIR: dataDir,
-      DODOK_DB_PATH: dbPath,
+      DATABASE_URL: databaseUrl,
+      // 실수로 같은 폴더의 옛 SQLite 를 옮기지 않게
+      DODOK_DB_PATH: ":memory:",
       LOG_LEVEL: opts.logLevel ?? "info",
       LOCAL_AUTH_TOKEN: DEV_FAKE_LOCAL_TOKEN,
       AUTH_SECRET: DEV_FAKE_SECRET,
       ...opts.attachmentsEnv,
     });
-    const seedDb = createDb(config.dbPath);
+    const seedPg = openPg(config.database);
+    const seedDb = loose(createOrgDb(seedPg, DEFAULT_ORG_ID));
     try {
-      const workspaceId = await ensureWorkspace(seedDb, config.DODOK_WORKSPACE_NAME);
+      await ensureWorkspace(seedDb, config.DODOK_WORKSPACE_NAME);
+      const workspaceId = seedDb.orgId;
       for (const { spec, gateway } of pairs) await seedDevFakeGateway(seedDb, workspaceId, spec, gateway);
     } finally {
-      seedDb.$client.close();
+      await seedPg.close();
     }
     app = await createApp(config, {
       ...(opts.pushSend ? { pushSend: opts.pushSend } : {}),
@@ -2949,11 +2982,12 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       // 플러그인 npm 판도 레지스트리에 묻지 않는다 — 이 서버와 프로토콜이 맞는 판 하나(플러그인 npm 배포 D6)
       latestPlugin: createLatestPluginRelease({ fixed: DEV_FAKE_PLUGIN_RELEASE }),
     });
+    app.db = loose(app.db);
     // main.ts 와 같다 — 운영 화면 「직전 종료」가 null 로만 보이지 않게
     runState = startRunState(runStateDir, app.ops, app.logger);
     app.setPreviousClean(runState.previousClean);
     await ensureDevFakeMember(app);
-    claimDevFakeGateways(app);
+    await claimDevFakeGateways(app);
     await ensureDevFakeRunner(app);
     await ensureDevFakeAgents(app);
     const seeded = await ensureDevFakeSessions(app);
@@ -3244,7 +3278,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
               if (!pair) return invalid;
               // 다른 Gateway 의 토큰이면 서버는 이 플러그인을 그 Gateway 로 받아 원래 플러그인을 밀어낸다 — 그 Gateway 의 런에 이
               // 짝의 대본이 답한다. 모르는 토큰은 그대로 보내 UNAUTHORIZED 를 잴 수 있게 둔다
-              const owner = bridgeTokenGatewayId(live, token);
+              const owner = await bridgeTokenGatewayId(live, token);
               if (owner !== undefined && owner !== gatewayId)
                 return new Rejected(
                   `token belongs to another Gateway (${owner}) — use that Gateway's gatewayId`,

@@ -14,7 +14,7 @@ import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { conversationAgentSettings, conversations, runs } from "../src/db/schema.sqlite";
+import { conversationAgentSettings, conversations, runs } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
@@ -440,7 +440,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         createdAt,
         ...(threadRootId === undefined ? {} : { threadRootId }),
       });
-      if (usage !== null) await app.db.update(runs).set({ usage }).where(eq(runs.id, row.id)).run();
+      if (usage !== null) await app.db.update(runs).set({ usage }).where(eq(runs.id, row.id));
       return root;
     };
 
@@ -503,11 +503,10 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         createdAt: new Date(),
       });
       // 1M 창 — 옛 계산(contextTokens/contextWindow)이면 5, 세부의 percentage 는 25
-      app.db
+      await app.db
         .update(runs)
         .set({ usage: { contextTokens: 50_000, contextWindow: 1_000_000, contextBreakdown: BREAKDOWN } })
-        .where(eq(runs.id, row.id))
-        .run();
+        .where(eq(runs.id, row.id));
       const [got] = await settingsOf(owner, fx.conversationId);
       expect(got).toMatchObject({
         agentId: fx.agent.id,
@@ -584,14 +583,10 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         newConversation: {},
         agentSettings,
       });
-    const rowsOf = (agentId: string) =>
-      app.db
-        .select()
-        .from(conversationAgentSettings)
-        .where(eq(conversationAgentSettings.agentId, agentId))
-        .all();
-    const conversationsOf = (channelId: string) =>
-      app.db.select().from(conversations).where(eq(conversations.channelId, channelId)).all();
+    const rowsOf = async (agentId: string) =>
+      app.db.select().from(conversationAgentSettings).where(eq(conversationAgentSettings.agentId, agentId));
+    const conversationsOf = async (channelId: string) =>
+      app.db.select().from(conversations).where(eq(conversations.channelId, channelId));
 
     it("대화와 설정 행이 같이 생긴다 — 응답 세션의 GET 이 그 값", async () => {
       const { channel, agent } = await setup();
@@ -601,7 +596,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       ]);
       if (!res.ok) throw new Error(res.error.code);
       const conversation = res.data.conversation as Conversation;
-      expect(rowsOf(agent.id)).toMatchObject([
+      expect(await rowsOf(agent.id)).toMatchObject([
         {
           conversationId: conversation.id,
           model: "opus",
@@ -640,11 +635,11 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     it("member 의 acceptEdits 는 글 전체를 거절한다 — 대화도 메시지도 설정 행도 없다 [Review Focus 1]", async () => {
       const { channel, agent } = await setup();
       const socket = await wire(mia.token, channel.id);
-      const before = conversationsOf(channel.id).length;
+      const before = (await conversationsOf(channel.id)).length;
       const res = await first(socket, channel.id, [{ agentId: agent.id, permissionMode: "acceptEdits" }]);
       expect(res).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
-      expect(conversationsOf(channel.id)).toHaveLength(before);
-      expect(rowsOf(agent.id)).toEqual([]);
+      expect(await conversationsOf(channel.id)).toHaveLength(before);
+      expect(await rowsOf(agent.id)).toEqual([]);
     });
 
     it("둘째 항목만 어겨도(상한 위) 첫째도 남지 않는다", async () => {
@@ -661,8 +656,8 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         { agentId: low.id, permissionMode: "acceptEdits" },
       ]);
       expect(res).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
-      expect(rowsOf(agent.id)).toEqual([]);
-      expect(rowsOf(low.id)).toEqual([]);
+      expect(await rowsOf(agent.id)).toEqual([]);
+      expect(await rowsOf(low.id)).toEqual([]);
     });
 
     it("같은 clientMsgId 재전송에 다른 값을 실어도 첫 전송의 값이 남는다 [Review Focus 2]", async () => {
@@ -677,23 +672,22 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       );
       if (!a.ok || !b.ok) throw new Error("ack 실패");
       expect(b.data.conversation?.id).toBe(a.data.conversation?.id);
-      expect(rowsOf(agent.id)).toMatchObject([{ model: "opus", effort: null }]);
+      expect(await rowsOf(agent.id)).toMatchObject([{ model: "opus", effort: null }]);
     });
 
     it("채널 멤버가 아닌 에이전트 id 는 VALIDATION — 대화가 생기지 않는다", async () => {
       const { channel } = await setup();
       const outside = (await setup()).agent;
       const socket = await wire(mia.token, channel.id);
-      const before = conversationsOf(channel.id).length;
+      const before = (await conversationsOf(channel.id)).length;
       const res = await first(socket, channel.id, [{ agentId: outside.id, model: "opus" }]);
       expect(res).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
-      expect(conversationsOf(channel.id)).toHaveLength(before);
+      expect(await conversationsOf(channel.id)).toHaveLength(before);
       expect(
-        app.db
+        await app.db
           .select()
           .from(conversationAgentSettings)
-          .where(and(eq(conversationAgentSettings.agentId, outside.id)))
-          .all(),
+          .where(and(eq(conversationAgentSettings.agentId, outside.id))),
       ).toEqual([]);
     });
 

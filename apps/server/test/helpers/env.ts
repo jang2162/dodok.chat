@@ -5,7 +5,7 @@ import webpush from "web-push";
 const vapid = webpush.generateVAPIDKeys();
 
 /**
- * 네트워크·파일 없이 loadConfig 를 통과하는 최소 env. DB 는 인메모리, 포트는 임의, 로그는 warn 이상.
+ * 네트워크·파일 없이 loadConfig 를 통과하는 최소 env. DB 는 헬퍼가 준다, 포트는 임의, 로그는 warn 이상.
  *
  * DODOK_ATTACHMENTS_DIR 은 일부러 만들 수 없는 경로다 — createApp 이 부팅 때 mkdir 하다 ENOTDIR 로 실패한다. 첨부 디렉터리는
  * **앱마다 따로** 있어야 한다: 부팅·주기 정리가 자기 db 에 행이 없는 블롭을 고아로 보고 지우므로, 두 앱이 한 디렉터리를
@@ -17,6 +17,8 @@ export const testEnv: Record<string, string | undefined> = {
   PUBLIC_URL: "http://localhost:5173",
   LOCAL_AUTH_TOKEN: "x".repeat(16),
   AUTH_SECRET: "s".repeat(32),
+  // 앱을 띄우는 헬퍼(withDatabase)가 새 DB 의 주소로 바꾼다
+  DATABASE_URL: "postgres://unused@127.0.0.1:1/unused",
   DODOK_DB_PATH: ":memory:",
   DODOK_DATA_DIR: "./test-data-unused",
   LOG_LEVEL: "warn",

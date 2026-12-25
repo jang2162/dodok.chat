@@ -3,12 +3,13 @@
  * 「에이전트에게 아직 안 알린 것」 질의·커서.
  * 메시지·리액션은 시각을 정해 DB 에 직접 넣는다 — 커서 비교(created_at > since)를 시계 없이 재려고.
  */
+import { eachAsync, mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { InboundReaction, type Message, REACTION_EMOJIS } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
-import type { Db } from "../src/db/client";
+import { type Db, one } from "../src/db/client";
 import {
   agentSessions,
   agents,
@@ -17,7 +18,7 @@ import {
   messageReactions,
   messages,
   users,
-} from "../src/db/schema.sqlite";
+} from "../src/db/schema";
 import { allocateSeq } from "../src/modules/messages/seq";
 import { createAutomationMessage, hydrateForClient, rowToMessage } from "../src/modules/messages/service";
 import {
@@ -28,33 +29,31 @@ import {
 } from "../src/modules/reactions/service";
 import { ensureSession } from "../src/modules/sessions/service";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { channelConversation, seedChannelWithAgent, seedConversation } from "./helpers/seed";
 
 const T0 = new Date("2026-10-07T00:00:00.000Z");
 const at = (sec: number) => new Date(T0.getTime() + sec * 1000);
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const seeded = await seedChannelWithAgent(db);
   const bus = new ServerBus();
   const updated: Message[] = [];
   bus.on("message.updated", (p) => updated.push(p.message));
-  const addUser = (handle: string): string => {
+  const addUser = async (handle: string): Promise<string> => {
     const id = uuid();
-    db.insert(users)
-      .values({
-        id,
-        workspaceId: seeded.workspaceId,
-        handle,
-        displayName: handle,
-        authProvider: "local",
-        createdAt: T0,
-      })
-      .run();
+    await db.insert(users).values({
+      id,
+      workspaceId: seeded.workspaceId,
+      handle,
+      displayName: handle,
+      authProvider: "local",
+      createdAt: T0,
+    });
     return id;
   };
-  const mia = addUser("mia");
+  const mia = await addUser("mia");
   return { db, bus, updated, addUser, mia, ...seeded };
 }
 type Ctx = Awaited<ReturnType<typeof setup>>;
@@ -73,27 +72,24 @@ type Post = {
 async function post(db: Db, p: Post): Promise<string> {
   return db.tx(async (tx) => {
     const id = uuid();
-    await tx
-      .insert(messages)
-      .values({
-        id,
-        channelId: p.channelId,
-        conversationId: p.conversationId ?? (await channelConversation(tx, p.channelId)),
-        seq: await allocateSeq(tx, p.channelId),
-        kind: p.authorType === "system" ? "system" : "normal",
-        authorType: p.authorType ?? "agent",
-        authorId: p.authorType === "system" ? null : p.authorId,
-        bodyMd: p.bodyMd ?? "답",
-        mentions: { agents: p.mentionAgents ?? [], users: p.mentionUsers ?? [] },
-        threadRootId: p.threadRootId ?? null,
-        createdAt: T0,
-      })
-      .run();
+    await tx.insert(messages).values({
+      id,
+      channelId: p.channelId,
+      conversationId: p.conversationId ?? (await channelConversation(tx, p.channelId)),
+      seq: await allocateSeq(tx, p.channelId),
+      kind: p.authorType === "system" ? "system" : "normal",
+      authorType: p.authorType ?? "agent",
+      authorId: p.authorType === "system" ? null : p.authorId,
+      bodyMd: p.bodyMd ?? "답",
+      mentions: { agents: p.mentionAgents ?? [], users: p.mentionUsers ?? [] },
+      threadRootId: p.threadRootId ?? null,
+      createdAt: T0,
+    });
     return id;
   });
 }
-const react = (db: Db, messageId: string, userId: string, emoji: string, when: Date) =>
-  db.insert(messageReactions).values({ messageId, userId, emoji, createdAt: when }).run();
+const react = async (db: Db, messageId: string, userId: string, emoji: string, when: Date) =>
+  db.insert(messageReactions).values({ messageId, userId, emoji, createdAt: when });
 
 const set = async (c: Ctx, userId: string, messageId: string, emoji: string, on: boolean, now = at(1)) =>
   setReaction(c.db, c.bus, c.workspaceId, userId, { messageId, emoji: emoji as never, on }, now);
@@ -102,18 +98,18 @@ describe("setReaction", () => {
   it("켜기 → 행 1·이벤트 1, 같은 켜기 다시 → 이벤트 없음, 끄기 → 행 0·이벤트 1, 같은 끄기 다시 → 이벤트 없음", async () => {
     const c = await setup();
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const rows = () => c.db.select().from(messageReactions).all();
+    const rows = async () => c.db.select().from(messageReactions);
 
     await set(c, c.mia, m, "👍", true);
-    expect(rows()).toHaveLength(1);
+    expect(await rows()).toHaveLength(1);
     expect(c.updated.map((u) => u.id)).toEqual([m]);
 
     await set(c, c.mia, m, "👍", true);
-    expect(rows()).toHaveLength(1);
+    expect(await rows()).toHaveLength(1);
     expect(c.updated).toHaveLength(1);
 
     await set(c, c.mia, m, "👍", false);
-    expect(rows()).toHaveLength(0);
+    expect(await rows()).toHaveLength(0);
     expect(c.updated).toHaveLength(2);
 
     await set(c, c.mia, m, "👍", false);
@@ -131,7 +127,7 @@ describe("setReaction", () => {
 
     await set(c, c.mia, m, "👍", false);
     const who = (id: string) => (id === c.mia ? "mia" : "owner");
-    const left = (await c.db.select().from(messageReactions).all())
+    const left = (await c.db.select().from(messageReactions))
       .map((r) => `${r.messageId === m ? "m" : "other"} ${who(r.userId)} ${r.emoji}`)
       .sort();
     expect(left).toEqual(["m mia 👎", "m owner 👍", "other mia 👍"]);
@@ -142,7 +138,7 @@ describe("setReaction", () => {
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     await set(c, c.mia, m, "👍", true, at(1));
     await set(c, c.mia, m, "👍", true, at(50));
-    expect((await c.db.select().from(messageReactions).get())?.createdAt).toEqual(at(1));
+    expect((await one(c.db.select().from(messageReactions)))?.createdAt).toEqual(at(1));
   });
 
   it("시스템 메시지는 VALIDATION, 없는 메시지·다른 워크스페이스는 NOT_FOUND", async () => {
@@ -159,13 +155,17 @@ describe("setReaction", () => {
     await expect(async () =>
       setReaction(c.db, c.bus, uuid(), c.mia, { messageId: m, emoji: "👍", on: true }, at(1)),
     ).rejects.toThrow(expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }));
-    expect(await c.db.select().from(messageReactions).all()).toHaveLength(0);
+    expect(await c.db.select().from(messageReactions)).toHaveLength(0);
   });
 
   it("다른 워크스페이스의 시스템 메시지는 VALIDATION 이 아니라 NOT_FOUND — 존재를 알리지 않는다", async () => {
     const c = await setup();
     const foreign = await seedChannelWithAgent(c.db, { agentHandle: "dev2" });
-    const sys = await post(c.db, { channelId: foreign.channelId, authorType: "system", authorId: "" });
+    const sys = await post(inOrg(c.db, foreign.workspaceId), {
+      channelId: foreign.channelId,
+      authorType: "system",
+      authorId: "",
+    });
     await expect(async () => set(c, c.mia, sys, "👍", true)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
@@ -179,8 +179,7 @@ describe("setReaction", () => {
     await c.db
       .update(channels)
       .set({ archivedAt: at(5) })
-      .where(eq(channels.id, c.channelId))
-      .run();
+      .where(eq(channels.id, c.channelId));
 
     await expect(async () => set(c, c.mia, m, "👎", true)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "CHANNEL_ARCHIVED" }) }),
@@ -188,7 +187,7 @@ describe("setReaction", () => {
     await expect(async () => set(c, c.mia, m, "👍", false)).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "CHANNEL_ARCHIVED" }) }),
     );
-    expect(await c.db.select().from(messageReactions).all()).toHaveLength(1);
+    expect(await c.db.select().from(messageReactions)).toHaveLength(1);
     expect(c.updated).toHaveLength(0);
   });
 });
@@ -199,13 +198,15 @@ describe("withReactions", () => {
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const bare = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     // ❓ 를 먼저 달아도 👍 뒤에 온다. 👍 은 owner 가 먼저, mia 가 나중
-    react(c.db, m, c.mia, "❓", at(1));
-    react(c.db, m, c.userId, "👍", at(2));
-    react(c.db, m, c.mia, "👍", at(3));
+    await react(c.db, m, c.mia, "❓", at(1));
+    await react(c.db, m, c.userId, "👍", at(2));
+    await react(c.db, m, c.mia, "👍", at(3));
 
     const out = await withReactions(
       c.db,
-      [m, bare].map((id) => rowToMessage(c.db.select().from(messages).where(eq(messages.id, id)).get()!)),
+      await mapAsync([m, bare], async (id) =>
+        rowToMessage((await one(c.db.select().from(messages).where(eq(messages.id, id))))!),
+      ),
     );
     expect(out[0]?.reactions).toEqual([
       { emoji: "👍", count: 2, userIds: [c.userId, c.mia] },
@@ -219,9 +220,9 @@ describe("withReactions", () => {
     const c = await setup();
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     // mia 의 id 가 owner 보다 크다(uuid v7, 나중에 만듦) — mia 를 먼저 넣어 id 순과 넣은 순서를 가른다
-    react(c.db, m, c.mia, "👍", at(1));
-    react(c.db, m, c.userId, "👍", at(1));
-    const row = (await c.db.select().from(messages).where(eq(messages.id, m)).get())!;
+    await react(c.db, m, c.mia, "👍", at(1));
+    await react(c.db, m, c.userId, "👍", at(1));
+    const row = (await one(c.db.select().from(messages).where(eq(messages.id, m))))!;
     expect((await withReactions(c.db, [rowToMessage(row)]))[0]?.reactions).toEqual([
       { emoji: "👍", count: 2, userIds: [c.mia, c.userId] },
     ]);
@@ -230,8 +231,8 @@ describe("withReactions", () => {
   it("hydrateForClient 가 리액션을 붙인다", async () => {
     const c = await setup();
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    react(c.db, m, c.mia, "🎉", at(1));
-    const row = (await c.db.select().from(messages).where(eq(messages.id, m)).get())!;
+    await react(c.db, m, c.mia, "🎉", at(1));
+    const row = (await one(c.db.select().from(messages).where(eq(messages.id, m))))!;
     expect((await hydrateForClient(c.db, [rowToMessage(row)]))[0]?.reactions).toEqual([
       { emoji: "🎉", count: 1, userIds: [c.mia] },
     ]);
@@ -272,25 +273,22 @@ describe("pendingReactionsFor", () => {
   it("since 가 null 이면 빈 결과(실을 것이 없다)", async () => {
     const c = await setup();
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    react(c.db, m, c.mia, "👍", at(5));
+    await react(c.db, m, c.mia, "👍", at(5));
     expect(await pendingReactionsFor(c.db, channelScope(c, null))).toEqual({ reactions: [] });
   });
 
   it("채널 범위는 그 에이전트의 최상위 메시지만 — 스레드 루트 포함, 스레드 답글·사람·다른 에이전트 메시지·시스템 제외", async () => {
     const c = await setup();
     const otherAgent = uuid();
-    await c.db
-      .insert(agents)
-      .values({
-        id: otherAgent,
-        workspaceId: c.workspaceId,
-        provider: "openclaw",
-        providerAgentId: "fin",
-        handle: "fin",
-        name: "fin",
-        createdAt: T0,
-      })
-      .run();
+    await c.db.insert(agents).values({
+      id: otherAgent,
+      workspaceId: c.workspaceId,
+      provider: "openclaw",
+      providerAgentId: "fin",
+      handle: "fin",
+      name: "fin",
+      createdAt: T0,
+    });
     const top = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const root = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const reply = await post(c.db, { channelId: c.channelId, authorId: c.agentId, threadRootId: root });
@@ -299,7 +297,7 @@ describe("pendingReactionsFor", () => {
     const elsewhere = await seedChannelOf(c);
     const foreignChannel = await post(c.db, { channelId: elsewhere, authorId: c.agentId });
     for (const [i, id] of [top, root, reply, human, other, foreignChannel].entries())
-      react(c.db, id, c.mia, "👍", at(10 + i));
+      await react(c.db, id, c.mia, "👍", at(10 + i));
 
     const out = await pendingReactionsFor(c.db, channelScope(c, at(0)));
     expect(out.reactions.map((r) => r.messageId)).toEqual([top, root]);
@@ -315,8 +313,8 @@ describe("pendingReactionsFor", () => {
       conversationId: otherSession,
       authorId: c.agentId,
     });
-    react(c.db, mine, c.mia, "👍", at(10));
-    react(c.db, theirs, c.mia, "👀", at(11));
+    await react(c.db, mine, c.mia, "👍", at(10));
+    await react(c.db, theirs, c.mia, "👀", at(11));
 
     expect(
       (await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions.map((r) => r.messageId),
@@ -339,7 +337,7 @@ describe("pendingReactionsFor", () => {
       threadRootId: otherRoot,
     });
     for (const [i, id] of [root, reply, otherRoot, otherReply].entries())
-      react(c.db, id, c.mia, "👀", at(10 + i));
+      await react(c.db, id, c.mia, "👀", at(10 + i));
 
     const out = await pendingReactionsFor(c.db, {
       conversationId: c.conversationId,
@@ -363,10 +361,9 @@ describe("pendingReactionsFor", () => {
     await c.db
       .update(agentSessions)
       .set({ reactionsSeenAt: at(0) })
-      .where(eq(agentSessions.id, channelSession.id))
-      .run();
+      .where(eq(agentSessions.id, channelSession.id));
     const root = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    react(c.db, root, c.mia, "👍", at(5));
+    await react(c.db, root, c.mia, "👍", at(5));
 
     const thread = (
       await ensureSession(c.db, adapter, {
@@ -387,8 +384,8 @@ describe("pendingReactionsFor", () => {
   it("since 와 같거나 이른 리액션은 뺀다 — 이후만", async () => {
     const c = await setup();
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    react(c.db, m, c.mia, "👍", at(5));
-    react(c.db, m, c.userId, "👍", at(6));
+    await react(c.db, m, c.mia, "👍", at(5));
+    await react(c.db, m, c.userId, "👍", at(6));
     const out = await pendingReactionsFor(c.db, channelScope(c, at(5)));
     expect(out.reactions.map((r) => r.by)).toEqual(["owner"]);
     expect(out.latestAt).toEqual(at(6));
@@ -407,8 +404,12 @@ describe("pendingReactionsFor", () => {
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
     const emojis = [...REACTION_EMOJIS];
     // 사용자 25명 × 이모지 하나 — 시각은 1..25초
-    const users25 = Array.from({ length: 25 }, (_, i) => c.addUser(`u${String(i).padStart(2, "0")}`));
-    users25.forEach((u, i) => react(c.db, m, u, emojis[i % emojis.length] as string, at(i + 1)));
+    const users25 = await mapAsync(Array.from({ length: 25 }), async (_, i) =>
+      c.addUser(`u${String(i).padStart(2, "0")}`),
+    );
+    await eachAsync(users25, async (u, i) =>
+      react(c.db, m, u, emojis[i % emojis.length] as string, at(i + 1)),
+    );
 
     const out = await pendingReactionsFor(c.db, channelScope(c, at(0)));
     expect(out.reactions).toHaveLength(20);
@@ -427,16 +428,16 @@ describe("pendingReactionsFor", () => {
     const human = await post(c.db, { channelId: c.channelId, authorType: "user", authorId: c.userId });
     const foreignChannel = await post(c.db, { channelId: await seedChannelOf(c), authorId: c.agentId });
     // 범위 안 22개 — 사람 셋 × 이모지 8종에서 앞 22개, 시각 10..31초
-    const reactors = [c.mia, c.userId, c.addUser("kai")];
+    const reactors = [c.mia, c.userId, await c.addUser("kai")];
     const combos = reactors.flatMap((u) => REACTION_EMOJIS.map((e) => [u, e] as const)).slice(0, 22);
-    combos.forEach(([u, e], i) => react(c.db, top, u, e, at(10 + i)));
+    await eachAsync(combos, async ([u, e], i) => react(c.db, top, u, e, at(10 + i)));
     // since(5초) 이전 셋은 같은 메시지, 범위 밖 셋은 since 뒤 — 어느 것도 세지 않는다
-    react(c.db, top, c.addUser("early1"), "👍", at(1));
-    react(c.db, top, c.addUser("early2"), "👍", at(2));
-    react(c.db, top, c.addUser("early3"), "👍", at(3));
-    react(c.db, reply, c.mia, "👍", at(40));
-    react(c.db, human, c.mia, "👍", at(41));
-    react(c.db, foreignChannel, c.mia, "👍", at(42));
+    await react(c.db, top, await c.addUser("early1"), "👍", at(1));
+    await react(c.db, top, await c.addUser("early2"), "👍", at(2));
+    await react(c.db, top, await c.addUser("early3"), "👍", at(3));
+    await react(c.db, reply, c.mia, "👍", at(40));
+    await react(c.db, human, c.mia, "👍", at(41));
+    await react(c.db, foreignChannel, c.mia, "👍", at(42));
 
     const out = await pendingReactionsFor(c.db, channelScope(c, at(5)));
     expect(out.reactions).toHaveLength(20);
@@ -448,13 +449,12 @@ describe("pendingReactionsFor", () => {
   it("비활성 멤버의 리액션도 by 가 그 핸들이다", async () => {
     const c = await setup();
     const m = await post(c.db, { channelId: c.channelId, authorId: c.agentId });
-    const gone = c.addUser("gone");
+    const gone = await c.addUser("gone");
     // 멤버 비활성화는 membership 에 시각만 적고 users 행(계정·핸들)은 남긴다 — 질의는 u.handle 을 읽는다
     await c.db
       .insert(memberships)
-      .values({ id: uuid(), workspaceId: c.workspaceId, userId: gone, role: "member", deactivatedAt: at(3) })
-      .run();
-    react(c.db, m, gone, "✅", at(2));
+      .values({ id: uuid(), workspaceId: c.workspaceId, userId: gone, role: "member", deactivatedAt: at(3) });
+    await react(c.db, m, gone, "✅", at(2));
     expect((await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0]?.by).toBe("gone");
   });
 
@@ -466,7 +466,7 @@ describe("pendingReactionsFor", () => {
       bodyMd: `**<@u:${c.mia}>** 님, ${"가".repeat(80)}`,
       mentionUsers: [c.mia],
     });
-    react(c.db, m, c.userId, "👍", at(5));
+    await react(c.db, m, c.userId, "👍", at(5));
     const excerpt = (await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0]?.excerpt;
     expect(excerpt?.startsWith("@mia 님, 가가")).toBe(true);
     expect(excerpt?.length).toBe(60);
@@ -480,7 +480,7 @@ describe("pendingReactionsFor", () => {
       bodyMd: `<@a:${c.agentId}> 에게 넘깁니다`,
       mentionAgents: [c.agentId],
     });
-    react(c.db, m, c.userId, "👍", at(5));
+    await react(c.db, m, c.userId, "👍", at(5));
     expect((await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0]?.excerpt).toBe(
       "@dev 에게 넘깁니다",
     );
@@ -493,7 +493,7 @@ describe("pendingReactionsFor", () => {
       authorId: c.agentId,
       bodyMd: `가${"😀".repeat(40)}`,
     });
-    react(c.db, m, c.userId, "👍", at(5));
+    await react(c.db, m, c.userId, "👍", at(5));
     const reaction = (await pendingReactionsFor(c.db, channelScope(c, at(0)))).reactions[0];
     // 가(1) + 😀 29개(58) = 59 — 30번째 😀 를 넣으면 61 이라 멈춘다
     expect(reaction?.excerpt).toBe(`가${"😀".repeat(29)}`);
@@ -505,61 +505,52 @@ describe("advanceReactionCursor", () => {
   it("올리기만 하고 뒤로 가지 않는다", async () => {
     const c = await setup();
     const sessionId = uuid();
-    await c.db
-      .insert(agentSessions)
-      .values({
-        id: sessionId,
-        channelId: c.channelId,
-        conversationId: c.conversationId,
-        agentId: c.agentId,
-        sessionKey: "k",
-        promptRevisionAtStart: 1,
-        reactionsSeenAt: at(10),
-      })
-      .run();
-    const read = () =>
-      c.db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).get()?.reactionsSeenAt;
+    await c.db.insert(agentSessions).values({
+      id: sessionId,
+      channelId: c.channelId,
+      conversationId: c.conversationId,
+      agentId: c.agentId,
+      sessionKey: "k",
+      promptRevisionAtStart: 1,
+      reactionsSeenAt: at(10),
+    });
+    const read = async () =>
+      (await one(c.db.select().from(agentSessions).where(eq(agentSessions.id, sessionId))))?.reactionsSeenAt;
 
     await advanceReactionCursor(c.db, sessionId, at(20));
-    expect(read()).toEqual(at(20));
+    expect(await read()).toEqual(at(20));
     await advanceReactionCursor(c.db, sessionId, at(15));
-    expect(read()).toEqual(at(20));
+    expect(await read()).toEqual(at(20));
   });
 
   it("커서가 null 인 행은 주어진 시각으로 채운다", async () => {
     const c = await setup();
     const sessionId = uuid();
-    await c.db
-      .insert(agentSessions)
-      .values({
-        id: sessionId,
-        channelId: c.channelId,
-        conversationId: c.conversationId,
-        agentId: c.agentId,
-        sessionKey: "k",
-        promptRevisionAtStart: 1,
-      })
-      .run();
+    await c.db.insert(agentSessions).values({
+      id: sessionId,
+      channelId: c.channelId,
+      conversationId: c.conversationId,
+      agentId: c.agentId,
+      sessionKey: "k",
+      promptRevisionAtStart: 1,
+    });
     await advanceReactionCursor(c.db, sessionId, at(7));
-    expect((await c.db.select().from(agentSessions).get())?.reactionsSeenAt).toEqual(at(7));
+    expect((await one(c.db.select().from(agentSessions)))?.reactionsSeenAt).toEqual(at(7));
   });
 });
 
 /** 같은 워크스페이스의 다른 채널 — 범위 질의가 채널 밖을 안 보는지 */
 async function seedChannelOf(c: Ctx): Promise<string> {
   const id = uuid();
-  await c.db
-    .insert(channels)
-    .values({
-      id,
-      workspaceId: c.workspaceId,
-      name: "other",
-      relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
-      visibility: "public",
-      createdBy: c.userId,
-      createdAt: T0,
-    })
-    .run();
+  await c.db.insert(channels).values({
+    id,
+    workspaceId: c.workspaceId,
+    name: "other",
+    relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
+    visibility: "public",
+    createdBy: c.userId,
+    createdAt: T0,
+  });
   await seedConversation(c.db, id, { createdBy: c.userId, createdAt: T0 });
   return id;
 }

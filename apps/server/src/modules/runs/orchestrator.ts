@@ -36,8 +36,8 @@ import {
   hasGateways,
   type RunEventBody,
 } from "../../adapters/types";
-import type { Db, DbOrTx } from "../../db/client";
-import { agentSessions, agents, channels, conversations, messages } from "../../db/schema.sqlite";
+import { type Db, type DbOrTx, one } from "../../db/client";
+import { agentSessions, agents, channels, conversations, messages } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { Logger } from "../../logger";
 import type { ServerBus } from "../../realtime/bus";
@@ -1492,20 +1492,21 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     connectionId: string,
   ): Promise<string | undefined> {
     return (
-      await db
-        .select({ id: agents.id })
-        .from(agents)
-        .innerJoin(channels, eq(channels.workspaceId, agents.workspaceId))
-        .innerJoin(conversations, eq(conversations.channelId, channels.id))
-        .where(
-          and(
-            eq(conversations.id, msg.conversationId),
-            eq(agents.provider, provider),
-            agentOnConnection(provider, connectionId),
-            providerAgentIdIs(msg.agentId),
+      await one(
+        db
+          .select({ id: agents.id })
+          .from(agents)
+          .innerJoin(channels, eq(channels.workspaceId, agents.workspaceId))
+          .innerJoin(conversations, eq(conversations.channelId, channels.id))
+          .where(
+            and(
+              eq(conversations.id, msg.conversationId),
+              eq(agents.provider, provider),
+              agentOnConnection(provider, connectionId),
+              providerAgentIdIs(msg.agentId),
+            ),
           ),
-        )
-        .get()
+      )
     )?.id;
   }
 
@@ -1517,16 +1518,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    */
   async function isOwnSession(msg: OutboundMessage, agentId: string): Promise<boolean> {
     return (
-      (await db
-        .select({ id: agentSessions.id })
-        .from(agentSessions)
-        .where(
-          and(
-            sql`lower(${agentSessions.sessionKey}) = ${msg.sessionKey.toLowerCase()}`,
-            eq(agentSessions.agentId, agentId),
+      (await one(
+        db
+          .select({ id: agentSessions.id })
+          .from(agentSessions)
+          .where(
+            and(
+              sql`lower(${agentSessions.sessionKey}) = ${msg.sessionKey.toLowerCase()}`,
+              eq(agentSessions.agentId, agentId),
+            ),
           ),
-        )
-        .get()) !== undefined
+      )) !== undefined
     );
   }
 
@@ -1965,11 +1967,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
     async onCanonical(msg, provider, connectionId) {
       return db.section(async () => {
-        const existing = await db
-          .select({ id: messages.id })
-          .from(messages)
-          .where(eq(messages.externalId, msg.outboundId))
-          .get();
+        const existing = await one(
+          db.select({ id: messages.id }).from(messages).where(eq(messages.externalId, msg.outboundId)),
+        );
         if (existing) return { messageId: existing.id };
         try {
           assertCanonicalConversation(msg);
@@ -1999,11 +1999,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           };
           // agentIdFor 가 그 대화의 채널로 찾았다 — 대화가 없으면 여기서 undefined 다
           const channelId = (
-            await db
-              .select({ channelId: conversations.channelId })
-              .from(conversations)
-              .where(eq(conversations.id, msg.conversationId))
-              .get()
+            await one(
+              db
+                .select({ channelId: conversations.channelId })
+                .from(conversations)
+                .where(eq(conversations.id, msg.conversationId)),
+            )
           )?.channelId;
           if (agentId === undefined || channelId === undefined) {
             logger.warn({ ...where, providerAgentId: msg.agentId }, "canonical message from unknown agent");
@@ -2082,7 +2083,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async activeRuns(channelId) {
-      return (await store.listOpenRuns(db, { channelId })).map(store.toRunState);
+      return db.section(async () => (await store.listOpenRuns(db, { channelId })).map(store.toRunState));
     },
 
     async recoverOnBoot() {

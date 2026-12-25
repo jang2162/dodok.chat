@@ -27,7 +27,7 @@ import {
   messages,
   runs,
   users,
-} from "../src/db/schema.sqlite";
+} from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import * as approvalStore from "../src/modules/approvals/store";
 import { channelParticipants, listMembers } from "../src/modules/channels/service";
@@ -125,22 +125,21 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     expect(res.statusCode, res.body).toBe(200);
     return (res.json() as { channel: Channel }).channel;
   }
-  const conversationsOf = (channelId: string) =>
-    app.db.select().from(conversations).where(eq(conversations.channelId, channelId)).all();
+  const conversationsOf = async (channelId: string) =>
+    app.db.select().from(conversations).where(eq(conversations.channelId, channelId));
   /** 한 줄기 direct 의 그 대화 */
-  const lineOf = (channelId: string): string => {
-    const [only, ...rest] = conversationsOf(channelId);
+  const lineOf = async (channelId: string): Promise<string> => {
+    const [only, ...rest] = await conversationsOf(channelId);
     if (!only || rest.length > 0) throw new Error(`한 줄기가 아니다: ${channelId}`);
     return only.id;
   };
-  const membersOf = (channelId: string) =>
-    app.db.select().from(channelMembers).where(eq(channelMembers.channelId, channelId)).all();
-  const setDeactivated = (who: Person, on: boolean) =>
+  const membersOf = async (channelId: string) =>
+    app.db.select().from(channelMembers).where(eq(channelMembers.channelId, channelId));
+  const setDeactivated = async (who: Person, on: boolean) =>
     app.db
       .update(memberships)
       .set({ deactivatedAt: on ? new Date() : null })
-      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, who.id)))
-      .run();
+      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, who.id)));
   function send(
     socket: WireClient,
     body: {
@@ -186,21 +185,21 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       expect(res.statusCode, JSON.stringify(body)).toBe(400);
       expect(res.json()).toMatchObject({ code: "VALIDATION" });
     }
-    expect(app.db.select().from(channels).where(eq(channels.createdBy, mia.id)).all()).toEqual([]);
+    expect(await app.db.select().from(channels).where(eq(channels.createdBy, mia.id))).toEqual([]);
   });
 
   it("나 포함 9명은 연다 — 사람 8", async () => {
     const mia = await person();
     const others = await Promise.all(Array.from({ length: 8 }, () => person()));
     const channel = await open(mia, { userIds: others.map((p) => p.id) });
-    expect(membersOf(channel.id)).toHaveLength(9);
+    expect(await membersOf(channel.id)).toHaveLength(9);
   });
 
   it("새로 열 때 비활성·없는 사람, 없는·보관된 에이전트는 404", async () => {
     const mia = await person();
     const jun = await person();
     const gone = await person();
-    setDeactivated(gone, true);
+    await setDeactivated(gone, true);
     const archived = await agentWith("everyone");
     expect((await rest(owner, "DELETE", `/api/v1/agents/${archived.id}`)).statusCode).toBe(200);
     for (const body of [
@@ -244,7 +243,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
         details: { agentId: adminsOnly.id },
       });
     }
-    expect(app.db.select().from(channels).where(eq(channels.createdBy, admin.id)).all()).toEqual([]);
+    expect(await app.db.select().from(channels).where(eq(channels.createdBy, admin.id))).toEqual([]);
     // 사람 참여자가 모두 admin 이상이면 연다
     const admin2 = await person("admin");
     expect((await post(admin, { userIds: [admin2.id], agentIds: [adminsOnly.id] })).statusCode).toBe(200);
@@ -258,7 +257,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const agent = await agentWith("everyone");
     const line = await open(mia, { userIds: [jun.id] });
     const group = await open(mia, { userIds: [kai.id], agentIds: [agent.id] });
-    setDeactivated(jun, true);
+    await setDeactivated(jun, true);
     expect((await rest(owner, "PATCH", `/api/v1/agents/${agent.id}`, { dmAccess: "off" })).statusCode).toBe(
       200,
     );
@@ -282,7 +281,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const first = (a.json() as { channel: Channel; created: boolean }).channel;
     expect((b.json() as { channel: Channel }).channel.id).toBe(first.id);
     expect([a.json().created, b.json().created].sort()).toEqual([false, true]);
-    expect(conversationsOf(first.id)).toHaveLength(1);
+    expect(await conversationsOf(first.id)).toHaveLength(1);
     // 세션 그룹 — 사람과 에이전트의 순서도 바꾼다
     const [c, d] = await Promise.all([
       post(mia, { userIds: [jun.id], agentIds: [agent.id] }),
@@ -291,9 +290,9 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const group = (c.json() as { channel: Channel }).channel;
     expect((d.json() as { channel: Channel }).channel.id).toBe(group.id);
     const key = directKey({ userIds: [mia.id, jun.id], agentIds: [agent.id] });
-    expect(app.db.select().from(channels).where(eq(channels.directKey, key)).all()).toHaveLength(1);
+    expect(await app.db.select().from(channels).where(eq(channels.directKey, key))).toHaveLength(1);
     expect(directKey({ userIds: [jun.id, mia.id], agentIds: [agent.id] })).toBe(key);
-    expect(conversationsOf(group.id)).toEqual([]);
+    expect(await conversationsOf(group.id)).toEqual([]);
   });
 
   it("채널 행 값·멤버는 참여자 그대로(에이전트 autoRespond false), 처음 만들 때만 사람 참여자에게 channel.created", async () => {
@@ -320,7 +319,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       archivedAt: null,
     });
     expect(
-      membersOf(channel.id)
+      (await membersOf(channel.id))
         .map((m) => ({ type: m.memberType, id: m.memberId, role: m.role, autoRespond: m.autoRespond }))
         .sort((x, y) => `${x.type}${x.id}`.localeCompare(`${y.type}${y.id}`)),
     ).toEqual(
@@ -353,8 +352,8 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const c = await open(mia, { userIds: [jun.id, kai.id] });
     const notMine = await open(jun, { userIds: [kai.id] });
     await new Promise((r) => setTimeout(r, 5));
-    await sentOk(await wire(jun), { channelId: a.id, conversationId: lineOf(a.id) });
-    setDeactivated(jun, true);
+    await sentOk(await wire(jun), { channelId: a.id, conversationId: await lineOf(a.id) });
+    await setDeactivated(jun, true);
     expect((await rest(owner, "DELETE", `/api/v1/agents/${gone.id}`)).statusCode).toBe(200);
 
     const res = await rest(mia, "GET", "/api/v1/directs");
@@ -417,7 +416,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       await open(mia, { userIds: [jun.id] }),
       await open(mia, { userIds: [jun.id, kai.id] }),
     ]) {
-      const conversationId = lineOf(channel.id);
+      const conversationId = await lineOf(channel.id);
       const miaSocket = await wire(mia);
       const junSocket = await wire(jun);
       expect(await send(junSocket, { channelId: channel.id, newConversation: {} })).toMatchObject(validation);
@@ -431,7 +430,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       const root = await sentOk(miaSocket, { channelId: channel.id, conversationId });
       const reply = await sentOk(junSocket, { channelId: channel.id, conversationId, threadRootId: root.id });
       expect(reply.threadRootId).toBe(root.id);
-      expect(conversationsOf(channel.id)).toHaveLength(1);
+      expect(await conversationsOf(channel.id)).toHaveLength(1);
     }
   });
 
@@ -484,7 +483,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
         expect(res.json()).toMatchObject({ code: "VALIDATION" });
       }
     }
-    expect(membersOf(group.id)).toHaveLength(3);
+    expect(await membersOf(group.id)).toHaveLength(3);
   });
 
   // ── 멘션(Step 7·8 — PH6, Review Focus 3) ─────────────────────────
@@ -500,6 +499,8 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const first = await send(miaSocket, { channelId: group.id, newConversation: {} });
     if (!first.ok) throw new Error(JSON.stringify(first));
     const conversationId = first.data.message.conversationId;
+    // 첫 글의 푸시가 나간 뒤에 센다
+    await vi.waitFor(() => expect(sentTo(jun)).toHaveLength(1));
     sent = [];
     const message = await sentOk(miaSocket, {
       channelId: group.id,
@@ -511,11 +512,9 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     expect(message.bodyMd).toContain(`@${kai.handle} @${fin.handle} 봐 주세요`);
     expect(message.bodyMd).not.toContain(`<@u:${kai.id}>`);
     expect(message.bodyMd).not.toContain(`<@a:${fin.id}>`);
-    expect(
-      membersOf(group.id)
-        .map((m) => m.memberId)
-        .sort(),
-    ).toEqual([mia.id, jun.id, dev.id].sort());
+    expect((await membersOf(group.id)).map((m) => m.memberId).sort()).toEqual(
+      [mia.id, jun.id, dev.id].sort(),
+    );
     await vi.waitFor(() => expect(sentTo(jun)).toHaveLength(1));
     expect(sentTo(kai)).toEqual([]);
     const snap = (await rest(kai, "GET", "/api/v1/me/unread")).json() as UnreadSnapshot;
@@ -524,7 +523,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     expect(search.statusCode, search.body).toBe(200);
     expect(search.body).not.toContain(message.id);
     await new Promise((r) => setTimeout(r, 30));
-    expect(app.db.select().from(runs).where(eq(runs.agentId, fin.id)).all()).toEqual([]);
+    expect(await app.db.select().from(runs).where(eq(runs.agentId, fin.id))).toEqual([]);
 
     // 에이전트 정본도 같다 — 참여자 토큰만 남고 비참여 사람·에이전트는 중화
     const answer = await createAgentMessage(app.db, app.bus, {
@@ -545,7 +544,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const jun = await person();
     const agent = await agentWith("everyone");
     const line = await open(mia, { userIds: [jun.id] });
-    const conversationId = lineOf(line.id);
+    const conversationId = await lineOf(line.id);
     const socket = await wire(mia);
     const card = await createAgentMessage(app.db, app.bus, {
       conversationId,
@@ -556,7 +555,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
         blocks: [{ type: "actions", id: "row", items: [{ type: "button", id: "go", label: "진행" }] }],
       },
     });
-    setDeactivated(jun, true);
+    await setDeactivated(jun, true);
     const readOnly = { ok: false, error: { code: "DM_READ_ONLY", details: { reason: "peer_deactivated" } } };
     expect(await send(socket, { channelId: line.id, conversationId })).toMatchObject(readOnly);
     expect(
@@ -587,7 +586,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const list = (await rest(mia, "GET", "/api/v1/directs")).json() as DirectList;
     expect(list.directs.find((d) => d.channel.id === line.id)?.readOnlyReason).toBe("peer_deactivated");
 
-    setDeactivated(jun, false);
+    await setDeactivated(jun, false);
     expect((await send(socket, { channelId: line.id, conversationId })).ok).toBe(true);
     const after = (await rest(mia, "GET", "/api/v1/directs")).json() as DirectList;
     expect(after.directs.find((d) => d.channel.id === line.id)?.readOnlyReason).toBeNull();
@@ -598,9 +597,11 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const jun = await person();
     const kai = await person();
     const group = await open(mia, { userIds: [jun.id, kai.id] });
-    setDeactivated(jun, true);
+    await setDeactivated(jun, true);
     const socket = await wire(mia);
-    expect((await send(socket, { channelId: group.id, conversationId: lineOf(group.id) })).ok).toBe(true);
+    expect((await send(socket, { channelId: group.id, conversationId: await lineOf(group.id) })).ok).toBe(
+      true,
+    );
     const list = (await rest(mia, "GET", "/api/v1/directs")).json() as DirectList;
     expect(list.directs.find((d) => d.channel.id === group.id)?.readOnlyReason).toBeNull();
     expect((await channelParticipants(app.db, group.id)).map((p) => p.id)).not.toContain(jun.id);
@@ -613,7 +614,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const mia = await person();
     const jun = await person();
     const line = await open(mia, { userIds: [jun.id] });
-    const conversationId = lineOf(line.id);
+    const conversationId = await lineOf(line.id);
     const activity = recordEvents(await wire(mia), ["channel.activity"]);
     const junSocket = await wire(jun);
     for (let i = 0; i < 3; i++)
@@ -635,10 +636,10 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const kai = await person();
     const outsider = await person();
     const group = await open(mia, { userIds: [jun.id, kai.id] });
-    const conversationId = lineOf(group.id);
+    const conversationId = await lineOf(group.id);
     // 제목은 표시 이름이다 — 도우미는 표시 이름을 핸들과 같게 만들어 둘을 가르지 못하므로 여기서 다르게 바꾼다
     const miaName = `미아 ${mia.handle}`;
-    app.db.update(users).set({ displayName: miaName }).where(eq(users.id, mia.id)).run();
+    await app.db.update(users).set({ displayName: miaName }).where(eq(users.id, mia.id));
     const socket = await wire(mia);
     sent = [];
     const root = await sentOk(socket, { channelId: group.id, conversationId, bodyMd: "본문은 싣지 않는다" });
@@ -671,7 +672,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const mia = await person();
     const jun = await person();
     const line = await open(mia, { userIds: [jun.id] });
-    const conversationId = lineOf(line.id);
+    const conversationId = await lineOf(line.id);
     const junSocket = await wire(jun);
     const miaSocket = await wire(mia);
     const roundTrip = () => junSocket.emitWithAck("channel.unsubscribe", { channelId: uuid() });
@@ -695,20 +696,18 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
 
   // ── 그룹 DM 의 에이전트 런(태스크 4) ─────────────────────────────
 
-  const runsOf = (channelId: string) =>
-    app.db.select().from(runs).where(eq(runs.channelId, channelId)).orderBy(runs.createdAt, runs.id).all();
-  const systemOf = (conversationId: string) =>
+  const runsOf = async (channelId: string) =>
+    app.db.select().from(runs).where(eq(runs.channelId, channelId)).orderBy(runs.createdAt, runs.id);
+  const systemOf = async (conversationId: string) =>
     app.db
       .select()
       .from(messages)
-      .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")))
-      .all();
-  const setRole = (who: Person, role: "admin" | "member") =>
+      .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")));
+  const setRole = async (who: Person, role: "admin" | "member") =>
     app.db
       .update(memberships)
       .set({ role })
-      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, who.id)))
-      .run();
+      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, who.id)));
   const blockedBody = (handle: string, why: "dm" | "none") =>
     `@${handle} 는 이 요청에 답하지 않았습니다 — ${why === "dm" ? "시킨 사람이 이 에이전트의 DM 허용 범위 밖입니다" : "시킨 사람이 없습니다"}`;
   /** 에이전트가 있는 그룹 DM 의 첫 세션 — 첫 글을 보내 세션을 만든다 */
@@ -742,11 +741,11 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const { socket, conversationId } = await groupSession(mia, group);
     await sentOk(socket, { channelId: group.id, conversationId, bodyMd: "그냥 하는 말" });
     await new Promise((r) => setTimeout(r, 30));
-    expect(runsOf(group.id)).toEqual([]);
+    expect(await runsOf(group.id)).toEqual([]);
 
     await sentOk(socket, { channelId: group.id, conversationId, bodyMd: `@${dev.handle} 해 주세요` });
-    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(1));
-    const devRun = runsOf(group.id)[0];
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(1));
+    const devRun = (await runsOf(group.id))[0];
     if (!devRun) throw new Error("런이 없다");
     expect(devRun).toMatchObject({
       agentId: dev.id,
@@ -769,7 +768,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
         externalId: `dx-relay-${++n}`,
       });
       await app.services.router.routeMessage(answer);
-      const next = runsOf(group.id).find((r) => r.triggerKind === "relay" && r.relayDepth === turn);
+      const next = (await runsOf(group.id)).find((r) => r.triggerKind === "relay" && r.relayDepth === turn);
       if (turn > 4) {
         expect(next).toBeUndefined();
         break;
@@ -784,22 +783,24 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       source = next;
     }
     // 한도에 막힌 위임(구성원 전부 막힘)은 위임자를 정리 런으로 한 번 깨운다 — 시킨 사람도 물려받는다
-    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(6));
-    expect(runsOf(group.id).filter((r) => r.triggerKind === "relay")).toHaveLength(4);
-    expect(runsOf(group.id).at(-1)).toMatchObject({
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(6));
+    expect((await runsOf(group.id)).filter((r) => r.triggerKind === "relay")).toHaveLength(4);
+    expect((await runsOf(group.id)).at(-1)).toMatchObject({
       agentId: chain[4]?.id,
       triggerKind: "gather",
       requestedBy: mia.id,
     });
-    expect(systemOf(conversationId)).toHaveLength(1);
-    expect(systemOf(conversationId)[0]?.bodyMd).toContain("릴레이 한도(4턴)");
+    expect(await systemOf(conversationId)).toHaveLength(1);
+    expect((await systemOf(conversationId))[0]?.bodyMd).toContain("릴레이 한도(4턴)");
 
     // 세션 키는 대화마다 다르다
     const second = await groupSession(mia, group, `@${dev.handle} 다른 세션`);
-    await vi.waitFor(() =>
-      expect(runsOf(group.id).filter((r) => r.conversationId === second.conversationId)).toHaveLength(1),
+    await vi.waitFor(async () =>
+      expect((await runsOf(group.id)).filter((r) => r.conversationId === second.conversationId)).toHaveLength(
+        1,
+      ),
     );
-    const secondRun = runsOf(group.id).find((r) => r.conversationId === second.conversationId);
+    const secondRun = (await runsOf(group.id)).find((r) => r.conversationId === second.conversationId);
     expect(secondRun?.sessionKey).toBe(adapter.sessionKeyFor(dev.providerAgentId, second.conversationId));
     expect(secondRun?.sessionKey).not.toBe(devRun.sessionKey);
   });
@@ -816,9 +817,9 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       conversationId,
       first,
     } = await groupSession(jun, group, `@${dev.handle} 해 주세요`);
-    await vi.waitFor(() => expect(systemOf(conversationId)).toHaveLength(1));
-    expect(runsOf(group.id)).toEqual([]);
-    expect(systemOf(conversationId)[0]).toMatchObject({
+    await vi.waitFor(async () => expect(await systemOf(conversationId)).toHaveLength(1));
+    expect(await runsOf(group.id)).toEqual([]);
+    expect((await systemOf(conversationId))[0]).toMatchObject({
       bodyMd: blockedBody(dev.handle, "dm"),
       threadRootId: null,
       systemMeta: { kind: "info" },
@@ -830,17 +831,17 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       threadRootId: first.id,
       bodyMd: `@${dev.handle} 스레드에서도`,
     });
-    await vi.waitFor(() => expect(systemOf(conversationId)).toHaveLength(2));
-    expect(systemOf(conversationId).find((m) => m.threadRootId === first.id)?.bodyMd).toBe(
+    await vi.waitFor(async () => expect(await systemOf(conversationId)).toHaveLength(2));
+    expect((await systemOf(conversationId)).find((m) => m.threadRootId === first.id)?.bodyMd).toBe(
       blockedBody(dev.handle, "dm"),
     );
     // 대화는 계속 — 사람의 글은 그대로 저장되고, 허용 범위 안의 mia(admin)가 시키면 런이 된다
     await sentOk(junSocket, { channelId: group.id, conversationId, bodyMd: "그래도 씁니다" });
     const miaSocket = await wire(mia);
     await sentOk(miaSocket, { channelId: group.id, conversationId, bodyMd: `@${dev.handle} 제가 시킵니다` });
-    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(1));
-    expect(runsOf(group.id)[0]).toMatchObject({ agentId: dev.id, requestedBy: mia.id });
-    expect(systemOf(conversationId)).toHaveLength(2);
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(1));
+    expect((await runsOf(group.id))[0]).toMatchObject({ agentId: dev.id, requestedBy: mia.id });
+    expect(await systemOf(conversationId)).toHaveLength(2);
   });
 
   it("줄 선 런의 시킨 사람이 강등되면 차례가 왔을 때 보내지 않고 aborted — 시스템 메시지 없음, 이미 간 런은 그대로", async () => {
@@ -850,25 +851,25 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const group = await open(mia, { userIds: [jun.id], agentIds: [dev.id] });
     await rest(owner, "PATCH", `/api/v1/agents/${dev.id}`, { dmAccess: "admins" });
     const { socket, conversationId } = await groupSession(mia, group, `@${dev.handle} 첫째`);
-    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(1));
-    const running = runsOf(group.id)[0];
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(1));
+    const running = (await runsOf(group.id))[0];
     if (!running) throw new Error("런이 없다");
     await vi.waitFor(() => expect(adapter.calls.send.some((c) => c.runId === running.id)).toBe(true));
     await sentOk(socket, { channelId: group.id, conversationId, bodyMd: `@${dev.handle} 둘째` });
-    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(2));
-    const queued = runsOf(group.id).find((r) => r.id !== running.id);
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(2));
+    const queued = (await runsOf(group.id)).find((r) => r.id !== running.id);
     if (!queued) throw new Error("줄 선 런이 없다");
     expect(queued.status).toBe("queued");
     try {
-      setRole(mia, "member");
-      const statusOf = (id: string) => runsOf(group.id).find((r) => r.id === id)?.status;
-      expect(statusOf(running.id)).toBe("queued");
+      await setRole(mia, "member");
+      const statusOf = async (id: string) => (await runsOf(group.id)).find((r) => r.id === id)?.status;
+      expect(await statusOf(running.id)).toBe("queued");
       adapter.emit({ kind: "run_signal", runId: running.id, signal: { kind: "gateway_aborted" } });
-      await vi.waitFor(() => expect(statusOf(queued.id)).toBe("aborted"));
+      await vi.waitFor(async () => expect(await statusOf(queued.id)).toBe("aborted"));
       expect(adapter.calls.send.some((c) => c.runId === queued.id)).toBe(false);
-      expect(systemOf(conversationId)).toEqual([]);
+      expect(await systemOf(conversationId)).toEqual([]);
     } finally {
-      setRole(mia, "admin");
+      await setRole(mia, "admin");
     }
   });
 
@@ -879,14 +880,13 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const fin = await agentWith("everyone");
     const group = await open(mia, { userIds: [jun.id], agentIds: [dev.id, fin.id] });
     const { conversationId } = await groupSession(mia, group, `@${dev.handle} 해 주세요`);
-    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(1));
-    const devRun = runsOf(group.id)[0];
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(1));
+    const devRun = (await runsOf(group.id))[0];
     if (!devRun) throw new Error("런이 없다");
-    app.db
+    await app.db
       .update(runs)
       .set({ status: "done", endedAt: new Date(Date.now() - 60_000) })
-      .where(eq(runs.id, devRun.id))
-      .run();
+      .where(eq(runs.id, devRun.id));
     const late = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: dev.id,
@@ -895,8 +895,8 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       externalId: `dx-late-${++n}`,
     });
     await app.services.router.routeMessage(late);
-    expect(runsOf(group.id).filter((r) => r.agentId === fin.id)).toEqual([]);
-    expect(systemOf(conversationId).map((m) => m.bodyMd)).toEqual([blockedBody(fin.handle, "none")]);
+    expect((await runsOf(group.id)).filter((r) => r.agentId === fin.id)).toEqual([]);
+    expect((await systemOf(conversationId)).map((m) => m.bodyMd)).toEqual([blockedBody(fin.handle, "none")]);
   });
 
   it("카드를 누른 사람이 dmAccess 밖이면 저장·소비 전에 FORBIDDEN — 버튼은 살아 있고 런 없음", async () => {
@@ -927,11 +927,11 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       ok: false,
       error: { code: "FORBIDDEN", message: "시킨 사람이 이 에이전트의 DM 허용 범위 밖입니다" },
     });
-    expect(runsOf(group.id)).toEqual([]);
+    expect(await runsOf(group.id)).toEqual([]);
     await rest(owner, "PATCH", `/api/v1/agents/${dev.id}`, { dmAccess: "everyone" });
     expect(await press()).toMatchObject({ ok: true });
-    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(1));
-    expect(runsOf(group.id)[0]).toMatchObject({ triggerKind: "interaction", requestedBy: jun.id });
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(1));
+    expect((await runsOf(group.id))[0]).toMatchObject({ triggerKind: "interaction", requestedBy: jun.id });
   });
 
   it("시킨 사람이 없는 그룹 DM 런의 「다시 실행」은 FORBIDDEN 이고 문구는 라우터 시스템 메시지와 같은 사유(시킨 사람이 없습니다) — 런 없음", async () => {
@@ -975,7 +975,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       ok: false,
       error: { code: "FORBIDDEN", message: "시킨 사람이 없습니다", details: { agentId: dev.id } },
     });
-    expect(runsOf(group.id).map((r) => r.id)).toEqual([run.id]);
+    expect((await runsOf(group.id)).map((r) => r.id)).toEqual([run.id]);
   });
 
   /** 그룹 DM 에서 jun(member)이 시킨 dev 런의 승인 — 참여한 mia 는 admin, owner 는 참여하지 않는다 */
@@ -985,22 +985,24 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const dev = await agentWith("everyone");
     const group = await open(mia, { userIds: [jun.id], agentIds: [dev.id] });
     const { conversationId } = await groupSession(jun, group, `@${dev.handle} 파일을 써 주세요`);
-    await vi.waitFor(() => expect(runsOf(group.id)).toHaveLength(1));
-    const run = runsOf(group.id)[0];
+    await vi.waitFor(async () => expect(await runsOf(group.id)).toHaveLength(1));
+    const run = (await runsOf(group.id))[0];
     if (!run) throw new Error("런이 없다");
     let approval: Approval | undefined;
     if (kind === "dodok_control") {
-      approval = await app.services.approvals.openControl({
-        runId: run.id,
-        channelId: group.id,
-        conversationId,
-        agentId: dev.id,
-        requestedBy: jun.id,
-        toolName: "update_channel",
-        title: "채널 바꾸기",
-        createdAt: new Date(),
-        expiresAt: new Date(Date.now() + 120_000),
-      });
+      approval = await app.db.section(async () =>
+        app.services.approvals.openControl({
+          runId: run.id,
+          channelId: group.id,
+          conversationId,
+          agentId: dev.id,
+          requestedBy: jun.id,
+          toolName: "update_channel",
+          title: "채널 바꾸기",
+          createdAt: new Date(),
+          expiresAt: new Date(Date.now() + 120_000),
+        }),
+      );
     } else {
       const frame: ProviderApproval = {
         providerApprovalId: `${kind}:${uuid()}`,
@@ -1049,7 +1051,9 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       }
       // wire 앞단을 거치지 않는 호출도 같은 결과(태스크 1 리뷰 L1)
       await expect(
-        app.services.approvals.resolve({ approvalId: approval.id, decision: "deny", userId: mia.id }),
+        app.db.section(async () =>
+          app.services.approvals.resolve({ approvalId: approval.id, decision: "deny", userId: mia.id }),
+        ),
       ).rejects.toMatchObject({ body: { code: "FORBIDDEN" } });
       expect(adapter.calls.resolveApproval.length).toBe(sentBefore);
       expect((await approvalStore.getApproval(app.db, approval.id))?.status).toBe("pending");
@@ -1064,9 +1068,11 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
 
   it("승인 서비스 — 시킨 사람이 비어 있는 direct 승인은 아무도 결정하지 못한다(FORBIDDEN)", async () => {
     const { approval, jun } = await groupApproval("plugin");
-    app.db.run(sql`UPDATE approvals SET requested_by = NULL WHERE id = ${approval.id}`);
+    await app.db.execute(sql`UPDATE approvals SET requested_by = NULL WHERE id = ${approval.id}`);
     await expect(
-      app.services.approvals.resolve({ approvalId: approval.id, decision: "deny", userId: jun.id }),
+      app.db.section(async () =>
+        app.services.approvals.resolve({ approvalId: approval.id, decision: "deny", userId: jun.id }),
+      ),
     ).rejects.toMatchObject({ body: { code: "FORBIDDEN" } });
   });
 
@@ -1113,7 +1119,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const kai = await person();
     const dev = await agentWith("everyone");
     const group = await open(mia, { userIds: [jun.id, kai.id], agentIds: [dev.id] });
-    setDeactivated(kai, true);
+    await setDeactivated(kai, true);
     try {
       const { conversationId } = await groupSession(mia, group, `@${dev.handle} 안녕`);
       await vi.waitFor(() =>
@@ -1127,7 +1133,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
         [mia.handle, jun.handle, dev.handle].sort(),
       );
     } finally {
-      setDeactivated(kai, false);
+      await setDeactivated(kai, false);
     }
   });
 });

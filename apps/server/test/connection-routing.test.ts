@@ -1,3 +1,4 @@
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import type { Message, OutboundMessage, ProviderApproval } from "@dodok/shared";
 import { eq } from "drizzle-orm";
@@ -5,60 +6,61 @@ import pino from "pino";
 import { v7 as uuid } from "uuid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAdapterRegistry } from "../src/adapters/registry";
-import {
-  agents,
-  agentSessions,
-  approvals,
-  gateways,
-  messages,
-  runnerTokens,
-  runs,
-} from "../src/db/schema.sqlite";
+import { agents, agentSessions, approvals, gateways, messages, runnerTokens, runs } from "../src/db/schema";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { getRun } from "../src/modules/runs/store";
 import { ServerBus } from "../src/realtime/bus";
 import { createServices, sessionRecoverTargets } from "../src/wiring";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, tid } from "./helpers/db";
 import { channelConversation, seedAgentSession, seedWorkspace } from "./helpers/seed";
 
 // 멀티 Gateway 계획 태스크 1 — 런·정본·승인·대기열을 「연결 id + 세션 키」로 가른다. 두 Gateway 의 main 은 세션 키가 같다
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   const bus = new ServerBus();
   const openclaw = new FakeAdapter();
   const claude = new FakeAdapter({ provider: "runner" });
-  const { workspaceId, userId } = seedWorkspace(db);
+  const { workspaceId, userId } = await seedWorkspace(db);
   const now = new Date();
   for (const [id, name] of [
-    ["g1", "사무실"],
-    ["g2", "집"],
-    ["g3", "작업실"],
+    [tid("g1"), "사무실"],
+    [tid("g2"), "집"],
+    [tid("g3"), "작업실"],
   ] as const) {
-    await db
-      .insert(gateways)
-      .values({
-        id,
-        workspaceId,
-        name,
-        url: `wss://${id}.example`,
-        token: "t",
-        createdAt: now,
-        updatedAt: now,
-      })
-      .run();
+    await db.insert(gateways).values({
+      id,
+      workspaceId,
+      name,
+      url: `wss://${id}.example`,
+      token: "t",
+      createdAt: now,
+      updatedAt: now,
+    });
   }
-  const agent = (handle: string, provider: string, providerAgentId: string, gatewayId: string | null) => {
+  const agent = async (
+    handle: string,
+    provider: string,
+    providerAgentId: string,
+    gatewayId: string | null,
+  ) => {
     const id = uuid();
-    db.insert(agents)
-      .values({ id, workspaceId, provider, providerAgentId, handle, name: handle, createdAt: now, gatewayId })
-      .run();
+    await db.insert(agents).values({
+      id,
+      workspaceId,
+      provider,
+      providerAgentId,
+      handle,
+      name: handle,
+      createdAt: now,
+      gatewayId,
+    });
     return id;
   };
-  const office = agent("main-office", "openclaw", "main", "g1");
-  const home = agent("main-home", "openclaw", "main", "g2");
-  const coder = agent("coder", "runner", "coder", null);
+  const office = await agent("main-office", "openclaw", "main", tid("g1"));
+  const home = await agent("main-home", "openclaw", "main", tid("g2"));
+  const coder = await agent("coder", "runner", "coder", null);
   const logger = pino({ level: "silent" });
   const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   for (const memberId of [office, home, coder])
@@ -93,8 +95,8 @@ async function setup() {
       { message },
     );
   };
-  const connectionOf = (runId: string) =>
-    db.select({ c: runs.connectionId }).from(runs).where(eq(runs.id, runId)).get()?.c;
+  const connectionOf = async (runId: string) =>
+    (await one(db.select({ c: runs.connectionId }).from(runs).where(eq(runs.id, runId))))?.c;
   const sessionKey = `agent:main:dodok:channel:${await channelConversation(db, channel.id)}`;
   const outbound = async (over: Partial<OutboundMessage> = {}): Promise<OutboundMessage> => ({
     outboundId: `out-${++n}`,
@@ -122,18 +124,16 @@ async function setup() {
   });
   const flush = () => vi.advanceTimersByTimeAsync(0);
   // 묶임 없던 러너 에이전트를 그 토큰에 묶는다 — 런 라우팅만 재는 행(프로젝트 없음)이라 러너 정의와는 상관없다
-  const bindCoder = (tokenId: string) => {
-    db.insert(runnerTokens)
-      .values({
-        id: tokenId,
-        workspaceId,
-        label: tokenId,
-        hash: tokenId.padEnd(64, "0"),
-        prefix: "AAAAAA",
-        createdAt: now,
-      })
-      .run();
-    db.update(agents).set({ runnerTokenId: tokenId }).where(eq(agents.id, coder)).run();
+  const bindCoder = async (tokenId: string) => {
+    await db.insert(runnerTokens).values({
+      id: tokenId,
+      workspaceId,
+      label: tokenId,
+      hash: tokenId.padEnd(64, "0"),
+      prefix: "AAAAAA",
+      createdAt: now,
+    });
+    await db.update(agents).set({ runnerTokenId: tokenId }).where(eq(agents.id, coder));
   };
   return {
     db,
@@ -173,9 +173,9 @@ describe("연결 단위 대조", () => {
     await t.flush();
     expect(a.sessionKey).toBe(t.sessionKey);
     expect(b.sessionKey).toBe(t.sessionKey);
-    expect(t.openclaw.calls.connections.send).toEqual(["g1", "g2"]);
-    expect(t.connectionOf(a.id)).toBe("g1");
-    expect(t.connectionOf(b.id)).toBe("g2");
+    expect(t.openclaw.calls.connections.send).toEqual([tid("g1"), tid("g2")]);
+    expect(await t.connectionOf(a.id)).toBe(tid("g1"));
+    expect(await t.connectionOf(b.id)).toBe(tid("g2"));
   });
 
   it("g1 의 런이 진행 중이어도 같은 세션 키의 g2 런은 대기열에서 기다리지 않는다", async () => {
@@ -184,7 +184,7 @@ describe("연결 단위 대조", () => {
     t.openclaw.emit({
       kind: "run_signal",
       runId: a.id,
-      connectionId: "g1",
+      connectionId: tid("g1"),
       signal: { kind: "gateway_started" },
     });
     await t.db.idle();
@@ -198,12 +198,17 @@ describe("연결 단위 대조", () => {
     const a = await t.mention(t.office);
     const b = await t.mention(t.home);
     await t.flush();
-    const { messageId } = await t.services.orchestrator.onCanonical(await t.outbound(), "openclaw", "g2");
-    const stored = t.db
-      .select()
-      .from(messages)
-      .where(eq(messages.id, messageId ?? ""))
-      .get();
+    const { messageId } = await t.services.orchestrator.onCanonical(
+      await t.outbound(),
+      "openclaw",
+      tid("g2"),
+    );
+    const stored = await one(
+      t.db
+        .select()
+        .from(messages)
+        .where(eq(messages.id, messageId ?? "")),
+    );
     expect(stored?.authorId).toBe(t.home);
     expect(stored?.runId).toBe(b.id);
     expect((await getRun(t.db, a.id))?.status).toBe("queued");
@@ -216,13 +221,14 @@ describe("연결 단위 대조", () => {
     const { messageId } = await t.services.orchestrator.onCanonical(
       await t.outbound({ runId: a.id }),
       "openclaw",
-      "g2",
+      tid("g2"),
     );
-    const stored = t.db
-      .select()
-      .from(messages)
-      .where(eq(messages.id, messageId ?? ""))
-      .get();
+    const stored = await one(
+      t.db
+        .select()
+        .from(messages)
+        .where(eq(messages.id, messageId ?? "")),
+    );
     expect(stored?.runId).toBe(b.id);
     expect(stored?.authorId).toBe(t.home);
   });
@@ -233,7 +239,7 @@ describe("연결 단위 대조", () => {
     t.openclaw.emit({
       kind: "run_signal",
       runId: a.id,
-      connectionId: "g2",
+      connectionId: tid("g2"),
       signal: { kind: "gateway_started" },
     });
     await t.flush();
@@ -241,7 +247,7 @@ describe("연결 단위 대조", () => {
     t.openclaw.emit({
       kind: "run_signal",
       runId: a.id,
-      connectionId: "g1",
+      connectionId: tid("g1"),
       signal: { kind: "gateway_started" },
     });
     await t.flush();
@@ -252,19 +258,18 @@ describe("연결 단위 대조", () => {
     const a = await t.mention(t.office);
     const b = await t.mention(t.home);
     await t.flush();
-    t.openclaw.emitApproval(await t.approval(), "g1");
-    t.openclaw.emitApproval(await t.approval(), "g2");
+    t.openclaw.emitApproval(await t.approval(), tid("g1"));
+    t.openclaw.emitApproval(await t.approval(), tid("g2"));
     await t.flush();
-    const rows = t.db
+    const rows = await t.db
       .select({ connectionId: approvals.connectionId, agentId: approvals.agentId, runId: approvals.runId })
       .from(approvals)
-      .where(eq(approvals.providerApprovalId, "plugin:same"))
-      .all();
+      .where(eq(approvals.providerApprovalId, "plugin:same"));
     expect(rows).toHaveLength(2);
     expect(rows).toEqual(
       expect.arrayContaining([
-        { connectionId: "g1", agentId: t.office, runId: a.id },
-        { connectionId: "g2", agentId: t.home, runId: b.id },
+        { connectionId: tid("g1"), agentId: t.office, runId: a.id },
+        { connectionId: tid("g2"), agentId: t.home, runId: b.id },
       ]),
     );
   });
@@ -273,18 +278,26 @@ describe("연결 단위 대조", () => {
     await t.mention(t.office);
     await t.mention(t.home);
     await t.flush();
-    t.openclaw.emitApproval(await t.approval(), "g2");
+    t.openclaw.emitApproval(await t.approval(), tid("g2"));
     await t.flush();
-    const row = t.db.select().from(approvals).where(eq(approvals.connectionId, "g2")).get();
+    const row = await one(
+      t.db
+        .select()
+        .from(approvals)
+        .where(eq(approvals.connectionId, tid("g2"))),
+    );
     expect(row?.agentId).toBe(t.home);
-    t.db.update(agents).set({ gatewayId: "g3" }).where(eq(agents.id, t.home)).run();
+    await t.db
+      .update(agents)
+      .set({ gatewayId: tid("g3") })
+      .where(eq(agents.id, t.home));
     const resolved = await t.services.approvals.resolve({
       approvalId: row?.id ?? "",
       decision: "allow-once",
       userId: t.userId,
     });
     expect(resolved.status).toBe("allowed");
-    expect(t.openclaw.calls.connections.resolveApproval).toEqual(["g2"]);
+    expect(t.openclaw.calls.connections.resolveApproval).toEqual([tid("g2")]);
   });
 
   it("두 연결이 같은 providerRunId 를 내도 각 런에 기록된다", async () => {
@@ -300,7 +313,7 @@ describe("연결 단위 대조", () => {
     const b = await t.mention(t.home);
     await t.flush();
     await t.services.orchestrator.abort(b.id);
-    expect(t.openclaw.calls.connections.abort).toEqual(["g2"]);
+    expect(t.openclaw.calls.connections.abort).toEqual([tid("g2")]);
   });
 
   it("세션 복구 대상은 연결별로 나뉜다 — OpenClaw 에이전트 세션만", async () => {
@@ -309,25 +322,25 @@ describe("연결 단위 대조", () => {
     await t.mention(t.coder);
     await t.flush();
     const targets = await sessionRecoverTargets(t.db);
-    expect([...targets.keys()].sort()).toEqual(["g1", "g2"]);
-    expect(targets.get("g1")).toEqual([{ sessionKey: t.sessionKey, agentId: "main" }]);
-    expect(targets.get("g2")).toEqual([{ sessionKey: t.sessionKey, agentId: "main" }]);
+    expect([...targets.keys()].sort()).toEqual([tid("g1"), tid("g2")].sort());
+    expect(targets.get(tid("g1"))).toEqual([{ sessionKey: t.sessionKey, agentId: "main" }]);
+    expect(targets.get(tid("g2"))).toEqual([{ sessionKey: t.sessionKey, agentId: "main" }]);
   });
 
   it("묶임 없는 러너 에이전트 — send 결과의 러너 토큰 id 가 런에 남고, 그 러너의 이벤트가 같은 런으로 이어진다", async () => {
     t.claude.script((input, opts) => ({
       admission: "dispatch",
       providerRunId: input.runId,
-      connectionId: opts.connectionId ?? "tok-laptop",
+      connectionId: opts.connectionId ?? tid("tok-laptop"),
     }));
     const run = await t.mention(t.coder);
     await t.flush();
     expect(t.claude.calls.connections.send).toEqual([null]);
-    expect(t.connectionOf(run.id)).toBe("tok-laptop");
+    expect(await t.connectionOf(run.id)).toBe(tid("tok-laptop"));
     t.claude.emit({
       kind: "run_signal",
       runId: run.id,
-      connectionId: "tok-other",
+      connectionId: tid("tok-other"),
       signal: { kind: "gateway_started" },
     });
     await t.flush();
@@ -335,7 +348,7 @@ describe("연결 단위 대조", () => {
     t.claude.emit({
       kind: "run_signal",
       runId: run.id,
-      connectionId: "tok-laptop",
+      connectionId: tid("tok-laptop"),
       signal: { kind: "gateway_started" },
     });
     await t.flush();
@@ -347,13 +360,14 @@ describe("연결 단위 대조", () => {
         runId: run.id,
       }),
       "runner",
-      "tok-laptop",
+      tid("tok-laptop"),
     );
-    const stored = t.db
-      .select()
-      .from(messages)
-      .where(eq(messages.id, messageId ?? ""))
-      .get();
+    const stored = await one(
+      t.db
+        .select()
+        .from(messages)
+        .where(eq(messages.id, messageId ?? "")),
+    );
     expect(stored).toMatchObject({ authorId: t.coder, runId: run.id });
   });
   it("다른 연결이 낸 run_session 은 세션 행에 저장하지 않는다 — 그 런의 연결이 낸 것만 [태스크 3 리뷰 L2]", async () => {
@@ -367,66 +381,69 @@ describe("연결 단위 대조", () => {
     t.claude.script((input, opts) => ({
       admission: "dispatch",
       providerRunId: input.runId,
-      connectionId: opts.connectionId ?? "tok-laptop",
+      connectionId: opts.connectionId ?? tid("tok-laptop"),
     }));
     const run = await t.mention(t.coder);
     await t.flush();
-    expect(t.connectionOf(run.id)).toBe("tok-laptop");
-    const stored = () =>
-      t.db
-        .select({ id: agentSessions.providerSessionId })
-        .from(agentSessions)
-        .where(eq(agentSessions.agentId, t.coder))
-        .get()?.id;
+    expect(await t.connectionOf(run.id)).toBe(tid("tok-laptop"));
+    const stored = async () =>
+      (
+        await one(
+          t.db
+            .select({ id: agentSessions.providerSessionId })
+            .from(agentSessions)
+            .where(eq(agentSessions.agentId, t.coder)),
+        )
+      )?.id;
     t.claude.emit({
       kind: "run_session",
       runId: run.id,
-      connectionId: "tok-other",
+      connectionId: tid("tok-other"),
       providerSessionId: "hijack",
     });
     await t.flush();
-    expect(stored()).toBeNull();
+    expect(await stored()).toBeNull();
     t.claude.emit({
       kind: "run_session",
       runId: run.id,
-      connectionId: "tok-laptop",
+      connectionId: tid("tok-laptop"),
       providerSessionId: "thread_1",
     });
     await t.flush();
-    expect(stored()).toBe("thread_1");
+    expect(await stored()).toBe("thread_1");
   });
 
   it("기다리던 런이 그 사이 묶인 러너로 나가면 send 결과의 연결이 런에 남고 그 런의 승인이 그 런에 붙는다", async () => {
     t.claude.script((input, opts) => ({
       admission: "dispatch",
       providerRunId: input.runId,
-      connectionId: opts.connectionId ?? "tok-laptop",
+      connectionId: opts.connectionId ?? tid("tok-laptop"),
     }));
     const a = await t.mention(t.coder);
     const b = await t.mention(t.coder);
     await t.flush();
     expect(t.claude.calls.send.map((s) => s.runId)).toEqual([a.id]);
-    t.bindCoder("tok-laptop");
+    await t.bindCoder(tid("tok-laptop"));
     t.claude.emit({
       kind: "run_signal",
       runId: a.id,
-      connectionId: "tok-laptop",
+      connectionId: tid("tok-laptop"),
       signal: { kind: "gateway_error", code: "X", message: "x" },
     });
     await t.flush();
-    expect(t.claude.calls.connections.send).toEqual([null, "tok-laptop"]);
-    expect(t.connectionOf(b.id)).toBe("tok-laptop");
+    expect(t.claude.calls.connections.send).toEqual([null, tid("tok-laptop")]);
+    expect(await t.connectionOf(b.id)).toBe(tid("tok-laptop"));
     t.claude.emitApproval(
       await t.approval({
         providerApprovalId: "runner:b",
         sessionKey: `agent:coder:dodok:channel:${t.conversationId}`,
         providerAgentId: "coder",
       }),
-      "tok-laptop",
+      tid("tok-laptop"),
     );
     await t.flush();
-    const row = t.db.select().from(approvals).where(eq(approvals.providerApprovalId, "runner:b")).get();
-    expect(row).toMatchObject({ agentId: t.coder, runId: b.id, connectionId: "tok-laptop" });
+    const row = await one(t.db.select().from(approvals).where(eq(approvals.providerApprovalId, "runner:b")));
+    expect(row).toMatchObject({ agentId: t.coder, runId: b.id, connectionId: tid("tok-laptop") });
     expect((await getRun(t.db, b.id))?.status).toBe("awaiting_approval");
   });
 
@@ -434,22 +451,23 @@ describe("연결 단위 대조", () => {
     const coderKey = `agent:coder:dodok:channel:${t.conversationId}`;
     t.claude.emitApproval(
       await t.approval({ providerApprovalId: "runner:x", sessionKey: coderKey, providerAgentId: "coder" }),
-      "tok-other",
+      tid("tok-other"),
     );
     await t.flush();
-    const row = t.db.select().from(approvals).where(eq(approvals.providerApprovalId, "runner:x")).get();
-    expect(row).toMatchObject({ agentId: t.coder, connectionId: "tok-other" });
+    const row = await one(t.db.select().from(approvals).where(eq(approvals.providerApprovalId, "runner:x")));
+    expect(row).toMatchObject({ agentId: t.coder, connectionId: tid("tok-other") });
     await seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.coder });
     const { messageId } = await t.services.orchestrator.onCanonical(
       await t.outbound({ agentId: "coder", sessionKey: coderKey }),
       "runner",
-      "tok-other",
+      tid("tok-other"),
     );
-    const stored = t.db
-      .select()
-      .from(messages)
-      .where(eq(messages.id, messageId ?? ""))
-      .get();
+    const stored = await one(
+      t.db
+        .select()
+        .from(messages)
+        .where(eq(messages.id, messageId ?? "")),
+    );
     expect(stored?.authorId).toBe(t.coder);
   });
 });

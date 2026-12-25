@@ -173,7 +173,8 @@ describe("사람 DM·그룹 DM 통합 — 완료 기준 1~4", () => {
 
   const agentReplyIn = (log: WireLog, conversationId: string, after = 0): Promise<Message> =>
     log.until(
-      () => log.created.filter((m) => m.conversationId === conversationId && m.authorType === "agent")[after],
+      async () =>
+        log.created.filter((m) => m.conversationId === conversationId && m.authorType === "agent")[after],
       `dev 답 ${after}(${conversationId})`,
     );
 
@@ -230,7 +231,7 @@ describe("사람 DM·그룹 DM 통합 — 완료 기준 1~4", () => {
     expect(await openDirect(kim, { userIds: [mia.id] })).toEqual({ channel: line.channel, created: false });
     expect((await sendIn(miaLog, line.channel.id, lineId, "안녕하세요 kim 님")).ok).toBe(true);
     const heard = await kimLog.until(
-      () => kimLog.created.find((m) => m.channelId === line.channel.id),
+      async () => kimLog.created.find((m) => m.channelId === line.channel.id),
       "kim 이 받은 1:1 글",
     );
     expect(heard).toMatchObject({ conversationId: lineId, bodyMd: "안녕하세요 kim 님" });
@@ -462,9 +463,9 @@ describe("사람 DM·그룹 DM 통합 — 완료 기준 1~4", () => {
       approval: { ttlMs: 20_000, onDecision: "continue" },
     };
     expect((await sendIn(miaLog, group.id, session.id, "@dev 메모 파일 하나 써 줘")).ok).toBe(true);
-    const card: Approval = await miaLog.until(() => miaLog.approvals.at(0), "approval.requested(mia)");
+    const card: Approval = await miaLog.until(async () => miaLog.approvals.at(0), "approval.requested(mia)");
     expect(card).toMatchObject({ channelId: group.id, status: "pending", requestedBy: mia.id });
-    const adaCard = await adaLog.until(() => adaLog.approvals.at(0), "approval.requested(ada)");
+    const adaCard = await adaLog.until(async () => adaLog.approvals.at(0), "approval.requested(ada)");
     expect(adaCard.id).toBe(card.id);
     const byAda = await adaLog.socket.emitWithAck("approval.resolve", {
       approvalId: card.id,
@@ -483,7 +484,7 @@ describe("사람 DM·그룹 DM 통합 — 완료 기준 1~4", () => {
     });
     expect(byMia.ok).toBe(true);
     const resolved = await miaLog.until(
-      () => miaLog.resolvedApprovals.find((a) => a.id === card.id && a.status !== "pending"),
+      async () => miaLog.resolvedApprovals.find((a) => a.id === card.id && a.status !== "pending"),
       "approval.resolved",
     );
     expect(resolved).toMatchObject({ decision: "allow-once", decidedBy: mia.id });
@@ -495,7 +496,7 @@ describe("사람 DM·그룹 DM 통합 — 완료 기준 1~4", () => {
     expect((await as(ada, "PATCH", `/agents/${dev.id}`, { dmAccess: "admins" })).status).toBe(200);
     expect((await sendIn(miaLog, group.id, session.id, "@dev 하나 더요")).ok).toBe(true);
     const notice = await miaLog.until(
-      () => miaLog.created.find((m) => m.conversationId === session.id && m.authorType === "system"),
+      async () => miaLog.created.find((m) => m.conversationId === session.id && m.authorType === "system"),
       "시킨 사람 관문 시스템 메시지",
     );
     expect(notice.bodyMd).toBe(

@@ -1,8 +1,8 @@
 import { filterAsync } from "../../async";
 import type { MessageDelegation, Run } from "@dodok/shared";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { conversations, delegations, runs } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { conversations, delegations, runs } from "../../db/schema";
 import { TERMINAL_STATUSES } from "../runs/machine";
 import { getRun } from "../runs/store";
 import {
@@ -26,11 +26,12 @@ export const isTerminal = (status: Run["status"]) => TERMINAL_STATUSES.has(statu
 export const isOpen = (d: Delegation) => OPEN_DELEGATION_STATUSES.includes(d.status);
 
 const hasOpenBackground = async (db: DbOrTx, runId: string) =>
-  (await db
-    .select({ id: runs.id })
-    .from(runs)
-    .where(and(eq(runs.backgroundOriginRunId, runId), notInArray(runs.status, [...TERMINAL_STATUSES])))
-    .get()) !== undefined;
+  (await one(
+    db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.backgroundOriginRunId, runId), notInArray(runs.status, [...TERMINAL_STATUSES]))),
+  )) !== undefined;
 
 /**
  * 스펙 「끝났다의 판정」 — 종료 상태이고, 추가 응답 런이 남지 않았고, 그 런이 연 위임이 모두 닫혔고, 그 위임들의 정리 런도 같은
@@ -50,11 +51,12 @@ export async function runSettled(db: DbOrTx, runId: string, hops = 0): Promise<b
 
 /** 서브세션 칸은 그 대화가 닫혔을 때 끝남(서브세션 스펙 「닫기와 결과」) — 대화를 읽지 못하면(지워졌다) 끝난 것으로 본다 */
 export async function subsessionClosed(db: DbOrTx, conversationId: string): Promise<boolean> {
-  const row = await db
-    .select({ closedAt: conversations.closedAt })
-    .from(conversations)
-    .where(eq(conversations.id, conversationId))
-    .get();
+  const row = await one(
+    db
+      .select({ closedAt: conversations.closedAt })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId)),
+  );
   return row === undefined || row.closedAt !== null;
 }
 
@@ -93,11 +95,7 @@ export async function delegationSummaries(
 ): Promise<Map<string, MessageDelegation>> {
   const out = new Map<string, MessageDelegation>();
   if (ids.length === 0) return out;
-  const found = await db
-    .select({ id: delegations.id })
-    .from(delegations)
-    .where(inArray(delegations.id, ids))
-    .all();
+  const found = await db.select({ id: delegations.id }).from(delegations).where(inArray(delegations.id, ids));
   for (const { id } of found) {
     const summary = await delegationSummary(db, id);
     if (summary) out.set(id, summary);

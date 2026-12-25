@@ -1,7 +1,9 @@
+import { inOrg } from "../helpers/db";
 /**
  * 첨부 스펙 8.1 — 통합 시나리오 11a~11i(가짜 Gateway·플러그인, 실제 시계). 11j·11k 는 파일함 스펙 10장(사람의 일반 파일·파일 목록).
  * 사람 업로드는 REST(`POST /api/v1/attachments`), 에이전트 업로드·받기는 가짜 플러그인의 브리지 HTTP 로 한다.
  */
+import { one } from "../../src/db/client";
 import {
   ATTACHMENT_LIMITS,
   type Attachment,
@@ -16,7 +18,7 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { attachments, channels, runEvents, workspaces } from "../../src/db/schema.sqlite";
+import { attachments, runEvents } from "../../src/db/schema";
 import {
   type AttachmentDeps,
   sweepAttachments,
@@ -38,7 +40,7 @@ import {
   uploadImage,
 } from "../helpers/scenario-steps";
 import { connectWire, type WireClient } from "../helpers/wire";
-import { channelConversation, seedConversation, sendTarget } from "../helpers/seed";
+import { channelConversation, seedChannelWithAgent, sendTarget } from "../helpers/seed";
 
 vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
 
@@ -113,7 +115,7 @@ describe("통합 시나리오 11 — 첨부", () => {
     expect(att).toMatchObject({ kind: "image", url: `artifact://${att.id}`, width: 8, height: 6 });
 
     await sendMessage(log.socket, setup.channel.id, "@dev 이거 봐", { attachments: [att.id] });
-    const mine = await log.until(() => log.created.find((m) => m.authorType === "user"), "사람 메시지");
+    const mine = await log.until(async () => log.created.find((m) => m.authorType === "user"), "사람 메시지");
     expect(mine.attachments).toEqual([att]);
 
     const delivered = await inbound(l, (d) => d.message.id === mine.id);
@@ -144,7 +146,7 @@ describe("통합 시나리오 11 — 첨부", () => {
     const delivered = await inbound(l, (d) => d.message.id === sent.id);
     expect(delivered.message.text).toBe("");
     expect(delivered.message.attachments).toEqual([att]);
-    await log.until(() => log.created.find((m) => m.authorType === "agent"), "에이전트 답");
+    await log.until(async () => log.created.find((m) => m.authorType === "agent"), "에이전트 답");
   });
 
   it("11b 권한 — 남의 미묶음·다른 채널·없는 id 로 보내기는 거부, 다른 워크스페이스 채널의 첨부 GET 은 404", async () => {
@@ -173,34 +175,24 @@ describe("통합 시나리오 11 — 첨부", () => {
     expect(await channelMessages(l, setup.channel.id)).toEqual([]);
 
     // 다른 워크스페이스 채널 메시지에 묶인 첨부 — 이 사람은 그 채널의 멤버가 아니다
-    const ws = uuid();
-    l.app.db.insert(workspaces).values({ id: ws, name: "other", createdAt: new Date() }).run();
-    const foreignChannel = uuid();
-    l.app.db
-      .insert(channels)
-      .values({
-        id: foreignChannel,
-        workspaceId: ws,
-        name: "foreign",
-        relayPolicy: RELAY_POLICY,
-        visibility: "public",
-        createdBy: l.app.ownerUserId,
-        createdAt: new Date(),
-      })
-      .run();
-    await seedConversation(l.app.db, foreignChannel, { createdBy: l.app.ownerUserId, createdAt: new Date() });
-    const foreign = await uploadAttachment(depsOf(l), {
-      channelId: foreignChannel,
-      uploader: { type: "bridge", runnerTokenId: "runner-token-1" },
-      bytes: makePng(4, 4),
-    });
-    const bound = await createAgentMessage(l.app.db, l.app.bus, {
-      conversationId: await channelConversation(l.app.db, foreignChannel),
-      agentId: setup.dev.id,
+    const runnerTokenId = uuid();
+    const far = await seedChannelWithAgent(l.app.db);
+    const farDb = inOrg(l.app.db, far.workspaceId);
+    const foreign = await uploadAttachment(
+      { ...depsOf(l), db: farDb },
+      {
+        channelId: far.channelId,
+        uploader: { type: "bridge", runnerTokenId },
+        bytes: makePng(4, 4),
+      },
+    );
+    const bound = await createAgentMessage(farDb, l.app.bus, {
+      conversationId: await channelConversation(farDb, far.channelId),
+      agentId: far.agentId,
       externalId: uuid(),
       bodyMd: "",
       attachmentIds: [foreign.id],
-      uploadedBy: { runnerTokenId: "runner-token-1" },
+      uploadedBy: { runnerTokenId },
     });
     expect(bound.attachments).toEqual([foreign]);
     const got = await humanGet(l, foreign.id);
@@ -269,10 +261,13 @@ describe("통합 시나리오 11 — 첨부", () => {
     });
 
     await sendMessage(log.socket, setup.channel.id, "@dev 파일 줘");
-    const reply = await log.until(() => log.created.find((m) => m.authorType === "agent"), "에이전트 답");
+    const reply = await log.until(
+      async () => log.created.find((m) => m.authorType === "agent"),
+      "에이전트 답",
+    );
     expect(reply.attachments).toEqual([second, first]);
     // 빠진 것은 여전히 미묶음이다
-    const strayRow = l.app.db.select().from(attachments).where(eq(attachments.id, stray.id)).get();
+    const strayRow = await one(l.app.db.select().from(attachments).where(eq(attachments.id, stray.id)));
     expect(strayRow?.messageId).toBeNull();
     // 묶인 뒤에는 브리지도 받을 수 있다
     expect((await l.plugin.downloadAttachment(second.id)).bytes.equals(PDF_BYTES)).toBe(true);
@@ -292,7 +287,10 @@ describe("통합 시나리오 11 — 첨부", () => {
     });
 
     await sendMessage(log.socket, setup.channel.id, "@dev 차트");
-    const reply = await log.until(() => log.created.find((m) => m.authorType === "agent"), "에이전트 답");
+    const reply = await log.until(
+      async () => log.created.find((m) => m.authorType === "agent"),
+      "에이전트 답",
+    );
     expect(reply.bodyMd).toBe("");
     expect(reply.attachments).toEqual([
       expect.objectContaining({ kind: "image", name: "chart.png", width: 7, height: 3 }),
@@ -319,7 +317,7 @@ describe("통합 시나리오 11 — 첨부", () => {
 
       await sendMessage(log.socket, setup.channel.id, "@dev 그려 줘");
       const finalizing = await log.until(
-        () => log.states.find((s) => s.status === "finalizing"),
+        async () => log.states.find((s) => s.status === "finalizing"),
         "finalizing",
       );
       const enteredAt = Date.now();
@@ -344,7 +342,7 @@ describe("통합 시나리오 11 — 첨부", () => {
       });
 
       await sendMessage(log.socket, setup.channel.id, "@dev 그려 줘");
-      const run = await log.until(() => log.states.find((s) => s.agentId === setup.dev.id), "dev 런");
+      const run = await log.until(async () => log.states.find((s) => s.agentId === setup.dev.id), "dev 런");
       expect(await log.terminal(run.id)).toMatchObject({ status: "done", finalSource: "gateway" });
       expect((await channelMessages(l, setup.channel.id)).filter((m) => m.authorType === "agent")).toEqual(
         [],
@@ -355,8 +353,8 @@ describe("통합 시나리오 11 — 첨부", () => {
   describe("11j 스트리밍 델타의 MEDIA: 줄(결함 A) — wire 에도 run_events 에도 경로가 없다", () => {
     // 실연 런 ② 모양 — 경로가 델타 셋으로 쪼개진다. 조각 사이를 코얼레싱 창(50ms)보다 벌려 조각마다 따로 저장되게 한다
     const deltas = ["끝났어요.\n\n", "MEDIA:/Users/someone", "/.openclaw-d", "ev/workspace/hello.txt"];
-    const storedEvents = (l: LiveApp, runId: string) =>
-      l.app.db.select().from(runEvents).where(eq(runEvents.runId, runId)).all();
+    const storedEvents = async (l: LiveApp, runId: string) =>
+      l.app.db.select().from(runEvents).where(eq(runEvents.runId, runId));
     const streamedText = (events: { type: string }[]) =>
       events
         .filter(
@@ -376,13 +374,16 @@ describe("통합 시나리오 11 — 첨부", () => {
       });
 
       await sendMessage(log.socket, setup.channel.id, "@dev 파일 써 줘");
-      const reply = await log.until(() => log.created.find((m) => m.authorType === "agent"), "에이전트 답");
+      const reply = await log.until(
+        async () => log.created.find((m) => m.authorType === "agent"),
+        "에이전트 답",
+      );
       const runId = reply.runId ?? "";
       expect(await log.terminal(runId)).toMatchObject({ status: "done", finalSource: "plugin" });
       expect(reply.bodyMd).toBe("끝났어요.");
       expect(streamedText(log.eventsOf(runId))).toBe("끝났어요.\n\n");
       expect(JSON.stringify(log.events)).not.toContain("/Users/");
-      const stored = storedEvents(l, runId);
+      const stored = await storedEvents(l, runId);
       expect(stored.some((e) => e.type === "TEXT_MESSAGE_CONTENT")).toBe(true);
       expect(JSON.stringify(stored)).not.toContain("/Users/");
     });
@@ -400,7 +401,7 @@ describe("통합 시나리오 11 — 첨부", () => {
       });
 
       await sendMessage(log.socket, setup.channel.id, "@dev 파일 써 줘");
-      const run = await log.until(() => log.states.find((s) => s.agentId === setup.dev.id), "dev 런");
+      const run = await log.until(async () => log.states.find((s) => s.agentId === setup.dev.id), "dev 런");
       expect(await log.terminal(run.id)).toMatchObject({ status: "done", finalSource: "gateway" });
       const agentMessages = (await channelMessages(l, setup.channel.id)).filter(
         (m) => m.authorType === "agent",
@@ -408,7 +409,7 @@ describe("통합 시나리오 11 — 첨부", () => {
       expect(agentMessages.map((m) => m.bodyMd)).toEqual(["끝났어요."]);
       expect(streamedText(log.eventsOf(run.id))).toBe("끝났어요.\n\n");
       expect(JSON.stringify(log.events)).not.toContain("/Users/");
-      expect(JSON.stringify(storedEvents(l, run.id))).not.toContain("/Users/");
+      expect(JSON.stringify(await storedEvents(l, run.id))).not.toContain("/Users/");
     });
   });
 
@@ -425,15 +426,11 @@ describe("통합 시나리오 11 — 첨부", () => {
     await sendMessage(log.socket, setup.channel.id, "묶는다", { attachments: [kept.id] });
     const dayAgo = new Date(Date.now() - 25 * 3600_000);
     for (const id of [lonely.id, staleTwin.id]) {
-      l.app.db.update(attachments).set({ createdAt: dayAgo }).where(eq(attachments.id, id)).run();
+      await l.app.db.update(attachments).set({ createdAt: dayAgo }).where(eq(attachments.id, id));
     }
 
     expect(await sweepAttachments(deps)).toEqual({ rows: 2, blobs: 1 });
-    const ids = l.app.db
-      .select({ id: attachments.id })
-      .from(attachments)
-      .all()
-      .map((r) => r.id);
+    const ids = (await l.app.db.select({ id: attachments.id }).from(attachments)).map((r) => r.id);
     expect(ids).toEqual([kept.id]);
     expect(existsSync(blobPath(join(l.dir, "attachments"), sha256Of(lonelyPng)))).toBe(false);
     expect(existsSync(blobPath(join(l.dir, "attachments"), sha256Of(sharedPng)))).toBe(true);
@@ -459,7 +456,7 @@ describe("통합 시나리오 11 — 첨부", () => {
     expect(texts).not.toContain("artifact://");
     expect(texts).not.toContain(att.id);
     expect(texts).not.toContain(l.dir);
-    await log.until(() => log.created.find((m) => m.authorType === "agent"), "에이전트 답");
+    await log.until(async () => log.created.find((m) => m.authorType === "agent"), "에이전트 답");
   });
 
   /** 그 사람(Bearer)으로 첨부를 날것으로 올린다 — 이름은 헤더, 형식 힌트는 content-type */

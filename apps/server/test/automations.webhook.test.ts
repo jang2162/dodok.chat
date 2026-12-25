@@ -3,6 +3,7 @@
  * 실패 카운터 — 웹훅 전용 BridgeAuthGuard, 막힌 주소에서도 맞는 토큰은 통과), 토큰마다 분당 상한, 본문 64 KiB. 파서·본문 상한은 이 경로에만
  * 걸린다(계획 판정 PA5). 앱 로그는 모아 두고 토큰 원문이 없는지 본다(리뷰 I1)
  */
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { type Message } from "@dodok/shared";
 import { and, eq } from "drizzle-orm";
@@ -10,7 +11,7 @@ import { Readable } from "node:stream";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, type MockInstance, vi } from "vitest";
 import type { App } from "../src/app";
-import { channelMembers, channels, messages, opsEvents, runs } from "../src/db/schema.sqlite";
+import { channelMembers, channels, messages, opsEvents, runs } from "../src/db/schema";
 import { createLogger } from "../src/logger";
 import { createAgent } from "../src/modules/agents/service";
 import {
@@ -98,13 +99,13 @@ describe("웹훅 POST /hooks/<token>", () => {
       },
       ...(opts.payload === undefined ? {} : { payload: opts.payload }),
     });
-  const postsOf = (automationId: string): Message["bodyMd"][] =>
-    app.db
-      .select()
-      .from(messages)
-      .where(and(eq(messages.authorType, "automation"), eq(messages.authorId, automationId)))
-      .all()
-      .map((m) => m.bodyMd);
+  const postsOf = async (automationId: string): Promise<Message["bodyMd"][]> =>
+    (
+      await app.db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.authorType, "automation"), eq(messages.authorId, automationId)))
+    ).map((m) => m.bodyMd);
   const recorded = (spy: MockInstance<OpsService["record"]>, kind: string) =>
     spy.mock.calls.map(([input]) => input).filter((input) => input.kind === kind);
 
@@ -113,7 +114,7 @@ describe("웹훅 POST /hooks/<token>", () => {
     const res = await hook(token, { payload: "build #12 ok", contentType: "text/plain" });
     expect(res.statusCode, res.body).toBe(202);
     const { messageId } = res.json() as { messageId: string };
-    const stored = app.db.select().from(messages).where(eq(messages.id, messageId)).get();
+    const stored = await one(app.db.select().from(messages).where(eq(messages.id, messageId)));
     expect(stored).toMatchObject({
       channelId: row.channelId,
       authorType: "automation",
@@ -134,7 +135,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       const res = await hook(token, { payload: raw, ...(contentType === undefined ? {} : { contentType }) });
       expect(res.statusCode, `${contentType}: ${res.body}`).toBe(202);
     }
-    expect(postsOf(row.id)).toEqual([
+    expect(await postsOf(row.id)).toEqual([
       '새 이벤트\n\n```json\n{\n  "action": "opened",\n  "n": 1\n}\n```',
       `새 이벤트\n\n\`\`\`\n${raw}\n\`\`\``,
       `새 이벤트\n\n\`\`\`\n${raw}\n\`\`\``,
@@ -145,13 +146,13 @@ describe("웹훅 POST /hooks/<token>", () => {
     const { row, token } = await addWebhook();
     const log = "step 1\n```\nnpm ERR!\n```\nstep 2";
     expect((await hook(token, { payload: log, contentType: "text/plain" })).statusCode).toBe(202);
-    expect(postsOf(row.id)).toEqual([`새 이벤트\n\n\`\`\`\`\n${log}\n\`\`\`\``]);
+    expect(await postsOf(row.id)).toEqual([`새 이벤트\n\n\`\`\`\`\n${log}\n\`\`\`\``]);
   });
 
   it("본문이 없으면 문구만", async () => {
     const { row, token } = await addWebhook();
     expect((await hook(token)).statusCode).toBe(202);
-    expect(postsOf(row.id)).toEqual(["새 이벤트"]);
+    expect(await postsOf(row.id)).toEqual(["새 이벤트"]);
   });
 
   it("[필수] 원문은 멘션을 만들지 않는다 — 블록 안의 리터럴 토큰·늘린 펜스 안의 평문 @핸들 모두: 멘션 0·런 0·참여 0", async () => {
@@ -170,15 +171,14 @@ describe("웹훅 POST /hooks/<token>", () => {
     const res = await hook(token, { payload: raw, contentType: "text/plain" });
     expect(res.statusCode, res.body).toBe(202);
     const { messageId } = res.json() as { messageId: string };
-    const stored = app.db.select().from(messages).where(eq(messages.id, messageId)).get();
+    const stored = await one(app.db.select().from(messages).where(eq(messages.id, messageId)));
     expect(stored?.mentions).toEqual({ agents: [], users: [] });
-    expect(app.db.select().from(runs).where(eq(runs.triggerMessageId, messageId)).all()).toEqual([]);
+    expect(await app.db.select().from(runs).where(eq(runs.triggerMessageId, messageId))).toEqual([]);
     expect(adapter.calls.send.some((s) => s.message.id === messageId)).toBe(false);
-    const members = app.db
+    const members = await app.db
       .select()
       .from(channelMembers)
-      .where(eq(channelMembers.channelId, channel.id))
-      .all();
+      .where(eq(channelMembers.channelId, channel.id));
     expect(members.map((m) => m.memberId)).not.toContain(mia.id);
   });
 
@@ -217,7 +217,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       expect(new Set(bodies).size).toBe(1);
       expect(JSON.parse(bodies[0] as string)).toMatchObject({ code: "NOT_FOUND" });
       for (const row of [live.row, disabled.row, schedule.row, rotated.row])
-        expect(postsOf(row.id)).toEqual([]);
+        expect(await postsOf(row.id)).toEqual([]);
       expect((await getAutomation(app.db, app.workspaceId, disabled.row.id))?.lastStatus).toBeNull();
       // 재발급한 새 토큰은 통한다
       expect((await hook(next.raw)).statusCode).toBe(202);
@@ -242,7 +242,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       // GitHub 같은 서비스는 발신 주소를 여러 고객이 나눠 쓴다 — 남의 틀린 토큰이 이 워크스페이스의 정상 웹훅을 막지 않는다
       const res = await hook(token, { from, payload: "x", contentType: "text/plain" });
       expect(res.statusCode, res.body).toBe(202);
-      expect(postsOf(row.id)).toEqual(["새 이벤트\n\n```\nx\n```"]);
+      expect(await postsOf(row.id)).toEqual(["새 이벤트\n\n```\nx\n```"]);
     });
 
     it("웹훅 실패 카운터는 웹훅 전용 — 웹훅에서 막힌 주소도 첨부 HTTP 는 막히지 않는다(429 가 아니라 틀린 토큰의 401)", async () => {
@@ -287,7 +287,7 @@ describe("웹훅 POST /hooks/<token>", () => {
     const limited = await hook(first.token, { payload: "x", contentType: "text/plain" });
     expect(limited.statusCode).toBe(429);
     expect(limited.json()).toMatchObject({ code: "RATE_LIMITED" });
-    expect(postsOf(first.row.id)).toHaveLength(PER_MIN);
+    expect(await postsOf(first.row.id)).toHaveLength(PER_MIN);
     expect(recorded(record, "ratelimit")).toEqual([
       expect.objectContaining({ key: "rest:/hooks/:token", severity: "info" }),
     ]);
@@ -300,11 +300,11 @@ describe("웹훅 POST /hooks/<token>", () => {
     const record = vi.spyOn(app.ops, "record");
     const channel = await newChannel();
     const { row, token } = await addWebhook({ channelId: channel.id });
-    app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id)).run();
+    await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id));
     const res = await hook(token, { payload: "x", contentType: "text/plain" });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CHANNEL_ARCHIVED" });
-    expect(postsOf(row.id)).toEqual([]);
+    expect(await postsOf(row.id)).toEqual([]);
     expect((await getAutomation(app.db, app.workspaceId, row.id))?.lastStatus).toBe("error");
     expect(recorded(record, "automation_failed")).toEqual([
       expect.objectContaining({
@@ -331,7 +331,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       );
       const over = await hook(token, { payload: "a".repeat(KIB64 + 1), contentType: "text/plain" });
       expect(over.statusCode).toBe(413);
-      expect(postsOf(row.id)).toHaveLength(1);
+      expect(await postsOf(row.id)).toHaveLength(1);
     });
 
     it("틀린 토큰은 본문 크기보다 먼저 404 — 큰 본문으로 토큰 유무를 가늠하지 못한다", async () => {
@@ -370,19 +370,20 @@ describe("웹훅 POST /hooks/<token>", () => {
 
   describe("[M2] 본문을 받는 동안 바뀐 자동화 — 게시 직전에 다시 읽는다", () => {
     /** 토큰 확인(onRequest) 뒤 Fastify 가 본문을 읽기 시작할 때 change() 를 부르고 나서야 본문을 보내는 스트림 */
-    const lateBody = (payload: string, change: () => void) => {
+    const lateBody = (payload: string, change: () => unknown) => {
       let sent = false;
       return new Readable({
         read() {
           if (sent) return;
           sent = true;
-          change();
-          this.push(payload);
-          this.push(null);
+          void Promise.resolve(change()).then(() => {
+            this.push(payload);
+            this.push(null);
+          });
         },
       });
     };
-    const hookLate = (token: string, change: () => void) =>
+    const hookLate = (token: string, change: () => unknown) =>
       app.fastify.inject({
         method: "POST",
         url: `/hooks/${token}`,
@@ -391,8 +392,8 @@ describe("웹훅 POST /hooks/<token>", () => {
         payload: lateBody("late", change),
       });
 
-    it.each<[string, (id: string) => void]>([
-      ["끄기", (id) => void updateAutomation(app.db, app.workspaceId, id, { enabled: false })],
+    it.each<[string, (id: string) => unknown]>([
+      ["끄기", (id) => updateAutomation(app.db, app.workspaceId, id, { enabled: false })],
       [
         "토큰 재발급(유출 대응)",
         async (id) => {
@@ -410,7 +411,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       const res = await hookLate(token, () => change(row.id));
       expect(res.statusCode, res.body).toBe(404);
       expect(res.body).toBe(unknown.body);
-      expect(postsOf(row.id)).toEqual([]);
+      expect(await postsOf(row.id)).toEqual([]);
     });
 
     it("게시하는 동안(라우터를 기다리는 사이) 지워지면 게시는 남고 202 — 결과를 남길 행이 없어도 던지지 않는다", async () => {
@@ -422,7 +423,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       });
       const res = await hook(token, { payload: "x", contentType: "text/plain" });
       expect(res.statusCode, res.body).toBe(202);
-      expect(postsOf(row.id)).toHaveLength(1);
+      expect(await postsOf(row.id)).toHaveLength(1);
     });
 
     it("게시하는 동안 지워지고 라우터가 던져도 202 — 결과 쓰기의 NOT_FOUND 로도, 500 으로도 바뀌지 않는다", async () => {
@@ -433,7 +434,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       });
       const res = await hook(token, { payload: "x", contentType: "text/plain" });
       expect(res.statusCode, res.body).toBe(202);
-      expect(postsOf(row.id)).toHaveLength(1);
+      expect(await postsOf(row.id)).toHaveLength(1);
     });
 
     it("라우터가 던지면(글은 저장된 뒤) 202 {messageId} 와 결과 error·사건 — 보낸 쪽이 다시 보내 같은 글이 두 번 오르지 않게", async () => {
@@ -445,8 +446,10 @@ describe("웹훅 POST /hooks/<token>", () => {
       const res = await hook(token, { payload: "x", contentType: "text/plain" });
       expect(res.statusCode, res.body).toBe(202);
       const { messageId } = res.json() as { messageId: string };
-      expect(app.db.select().from(messages).where(eq(messages.id, messageId)).get()?.authorId).toBe(row.id);
-      expect(postsOf(row.id)).toHaveLength(1);
+      expect((await one(app.db.select().from(messages).where(eq(messages.id, messageId))))?.authorId).toBe(
+        row.id,
+      );
+      expect(await postsOf(row.id)).toHaveLength(1);
       expect((await getAutomation(app.db, app.workspaceId, row.id))?.lastStatus).toBe("error");
       expect(recorded(record, "automation_failed")).toEqual([
         expect.objectContaining({ key: `automation:${row.id}`, detail: { automationId: row.id } }),
@@ -459,7 +462,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       const res = await hookLate(token, () => void changed++);
       expect(res.statusCode, res.body).toBe(202);
       expect(changed).toBe(1);
-      expect(postsOf(row.id)).toEqual(["새 이벤트\n\n```\nlate\n```"]);
+      expect(await postsOf(row.id)).toEqual(["새 이벤트\n\n```\nlate\n```"]);
     });
   });
 
@@ -480,21 +483,21 @@ describe("웹훅 POST /hooks/<token>", () => {
         const res = await hookBytes(token, latin1, contentType);
         expect(res.statusCode, `${contentType}: ${res.body}`).toBe(202);
       }
-      expect(postsOf(row.id)).toEqual(Array(3).fill("새 이벤트\n\n```\ncaf\uFFFD\n```"));
+      expect(await postsOf(row.id)).toEqual(Array(3).fill("새 이벤트\n\n```\ncaf\uFFFD\n```"));
     });
 
     it("상한은 받은 바이트로 잰다 — 잘못된 바이트 22,000개(바꾸면 66 KB)도 202, 블록은 8,000자에서 자른다", async () => {
       const { row, token } = await addWebhook();
       const res = await hookBytes(token, Buffer.alloc(22_000, 0xff), "text/plain");
       expect(res.statusCode, res.body).toBe(202);
-      expect(postsOf(row.id)).toEqual([`새 이벤트\n\n\`\`\`\n${"\uFFFD".repeat(8000)}…(잘림)\n\`\`\``]);
+      expect(await postsOf(row.id)).toEqual([`새 이벤트\n\n\`\`\`\n${"\uFFFD".repeat(8000)}…(잘림)\n\`\`\``]);
     });
 
     it("앞의 UTF-8 BOM 은 뗀다 — BOM 이 붙은 JSON 도 다시 들여 쓴 json 블록", async () => {
       const { row, token } = await addWebhook();
       const withBom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"a":1}')]);
       expect((await hookBytes(token, withBom, "application/json")).statusCode).toBe(202);
-      expect(postsOf(row.id)).toEqual(['새 이벤트\n\n```json\n{\n  "a": 1\n}\n```']);
+      expect(await postsOf(row.id)).toEqual(['새 이벤트\n\n```json\n{\n  "a": 1\n}\n```']);
     });
 
     it("틀린 꼴의 media type 은 Fastify 의 415 — 토큰 확인 뒤라 모르는 토큰은 그대로 404", async () => {
@@ -503,7 +506,7 @@ describe("웹훅 POST /hooks/<token>", () => {
         expect((await hook(token, { payload: "x", contentType })).statusCode, contentType).toBe(415);
         expect((await hook(issueWebhookToken().raw, { payload: "x", contentType })).statusCode).toBe(404);
       }
-      expect(postsOf(row.id)).toEqual([]);
+      expect(await postsOf(row.id)).toEqual([]);
     });
   });
 
@@ -524,7 +527,7 @@ describe("웹훅 POST /hooks/<token>", () => {
     const live = await add();
     const archivedChannel = await newChannel();
     const archived = await add({ channelId: archivedChannel.id });
-    app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archivedChannel.id)).run();
+    await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archivedChannel.id));
     const limited = await add();
 
     expect(await status(hook(live.token, { payload: '{"a":1}', contentType: "application/json" }))).toBe(202);
@@ -558,7 +561,7 @@ describe("웹훅 POST /hooks/<token>", () => {
     await app.fastify.inject({ method: "GET", url: "/api/v1/channels?probe=1", remoteAddress: newAddress() });
 
     const logged = logLines.slice(from).join("\n");
-    const events = JSON.stringify(app.db.select().from(opsEvents).all());
+    const events = JSON.stringify(await app.db.select().from(opsEvents));
     // 보이는 앞 10자(whk_ + 6자) 뒤가 원문에서만 나오는 부분이다
     for (const raw of tokens) {
       expect(logged.split(raw.slice(10)).length - 1, raw).toBe(0);

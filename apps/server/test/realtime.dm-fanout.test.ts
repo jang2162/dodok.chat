@@ -9,7 +9,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { memberships } from "../src/db/schema.sqlite";
+import { memberships } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { syncChannelPrompt } from "../src/modules/channels/prompt-sync";
@@ -124,8 +124,8 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       const arrived = WHO.map((who) =>
         waitFor(sockets[who], event, (payload) => payload.channel.id === p.id),
       );
-      await app.bus.emit(event, { channel: d.channel });
-      await app.bus.emit(event, { channel: p });
+      await app.db.section(async () => app.bus.emit(event, { channel: d.channel }));
+      await app.db.section(async () => app.bus.emit(event, { channel: p }));
       await Promise.all(arrived);
       expect(receivers(event, d.channel.id)).toEqual(["mia"]);
       expect(receivers(event, p.id)).toEqual(WHO);
@@ -150,8 +150,12 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       );
       const conversation = (channelId: string, id: string) =>
         ({ id, channelId, title: "오로라 이야기", status: "open" }) as never;
-      await app.bus.emit(event, { conversation: conversation(d.channel.id, d.conversationId) });
-      await app.bus.emit(event, { conversation: conversation(p.id, pConversation) });
+      await app.db.section(async () =>
+        app.bus.emit(event, { conversation: conversation(d.channel.id, d.conversationId) }),
+      );
+      await app.db.section(async () =>
+        app.bus.emit(event, { conversation: conversation(p.id, pConversation) }),
+      );
       await Promise.all(arrived);
       expect(receivers(event, d.channel.id)).toEqual(["mia"]);
       expect(receivers(event, p.id)).toEqual(WHO);
@@ -161,20 +165,22 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("channel.activity — DM 의 새 글 신호는 주인만, 일반 채널은 모두", async () => {
     await connectAll();
     const got = await both("channel.activity", async (channelId, conversationId) =>
-      app.bus.emit("message.created", {
-        message: {
-          id: uuid(),
-          channelId,
-          conversationId,
-          seq: ++n,
-          kind: "normal",
-          authorType: "agent",
-          authorId: uuid(),
-          bodyMd: "x",
-          mentions: { users: [ids.owner], agents: [] },
-          reactions: [],
-        } as never,
-      }),
+      app.db.section(async () =>
+        app.bus.emit("message.created", {
+          message: {
+            id: uuid(),
+            channelId,
+            conversationId,
+            seq: ++n,
+            kind: "normal",
+            authorType: "agent",
+            authorId: uuid(),
+            bodyMd: "x",
+            mentions: { users: [ids.owner], agents: [] },
+            reactions: [],
+          } as never,
+        }),
+      ),
     );
     expect(got.dm).toEqual(["mia"]);
     expect(got.plain).toEqual(WHO);
@@ -193,20 +199,22 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       users: string[],
     ) => {
       const id = uuid();
-      await app.bus.emit("message.created", {
-        message: {
-          id,
-          channelId,
-          conversationId,
-          seq: ++n,
-          kind: "normal",
-          authorType,
-          authorId,
-          bodyMd: "x",
-          mentions: { users, agents: [] },
-          reactions: [],
-        } as never,
-      });
+      await app.db.section(async () =>
+        app.bus.emit("message.created", {
+          message: {
+            id,
+            channelId,
+            conversationId,
+            seq: ++n,
+            kind: "normal",
+            authorType,
+            authorId,
+            bodyMd: "x",
+            mentions: { users, agents: [] },
+            reactions: [],
+          } as never,
+        }),
+      );
       return n;
     };
     const mentionedOf = (who: Who, seq: number) =>
@@ -233,16 +241,18 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     async (event) => {
       await connectAll();
       const got = await both(event, async (channelId, conversationId) =>
-        app.bus.emit(event, {
-          approval: {
-            id: uuid(),
-            channelId,
-            conversationId,
-            kind: "tool",
-            status: event === "approval.requested" ? "pending" : "approved",
-            title: "도구",
-          } as unknown as Approval,
-        }),
+        app.db.section(async () =>
+          app.bus.emit(event, {
+            approval: {
+              id: uuid(),
+              channelId,
+              conversationId,
+              kind: "tool",
+              status: event === "approval.requested" ? "pending" : "approved",
+              title: "도구",
+            } as unknown as Approval,
+          }),
+        ),
       );
       expect(got.dm).toEqual(["mia"]);
       expect(got.plain).toEqual(WHO);
@@ -388,7 +398,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   /** 서비스로는 못 만드는 kind = 'zzz' 채널 — 일반 채널로 만들고 kind 만 바꾼다(Review Focus 2 의 밀어 내는 쪽) */
   const unknownKind = async () => {
     const made = await plain();
-    await app.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${made.id}`);
+    await app.db.execute(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${made.id}`);
     const channel = { ...made, kind: "zzz" } as unknown as typeof made;
     return { channel, conversationId: await seedConversation(app.db, made.id) };
   };
@@ -432,7 +442,9 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     "%s — direct 는 사람 참여자만, 모르는 kind 는 아무도, 일반 채널은 모두",
     async (event) => {
       await connectAll();
-      const got = await trio(event, async (t) => app.bus.emit(event, { channel: t.channel }));
+      const got = await trio(event, async (t) =>
+        app.db.section(async () => app.bus.emit(event, { channel: t.channel })),
+      );
       expect(got.direct).toEqual(PARTICIPANTS);
       expect(got.unknown).toEqual([]);
       expect(got.plain).toEqual(WHO);
@@ -442,7 +454,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("channel.activity — direct 의 새 글 신호는 사람 참여자만, mentionedUserIds 는 작성자를 뺀 사람 참여자 전원", async () => {
     await connectAll();
     const got = await trio("channel.activity", async (t) =>
-      app.bus.emit("message.created", { message: message(t, "user", ids.mia) }),
+      app.db.section(async () => app.bus.emit("message.created", { message: message(t, "user", ids.mia) })),
     );
     expect(got.direct).toEqual(PARTICIPANTS);
     expect(got.unknown).toEqual([]);
@@ -456,7 +468,9 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     const both = PARTICIPANTS.map((who) =>
       waitFor(sockets[who], "channel.activity", (payload) => payload.seq === seq),
     );
-    await app.bus.emit("message.created", { message: message(got.d, "agent", got.d.agent.id) });
+    await app.db.section(async () =>
+      app.bus.emit("message.created", { message: message(got.d, "agent", got.d.agent.id) }),
+    );
     for (const payload of await Promise.all(both))
       expect([...payload.mentionedUserIds].sort()).toEqual([ids.member, ids.mia].sort());
   });
@@ -466,16 +480,18 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     async (event) => {
       await connectAll();
       const got = await trio(event, async (t) =>
-        app.bus.emit(event, {
-          approval: {
-            id: uuid(),
-            channelId: t.channel.id,
-            conversationId: t.conversationId,
-            kind: "tool",
-            status: event === "approval.requested" ? "pending" : "approved",
-            title: "도구",
-          } as unknown as Approval,
-        }),
+        app.db.section(async () =>
+          app.bus.emit(event, {
+            approval: {
+              id: uuid(),
+              channelId: t.channel.id,
+              conversationId: t.conversationId,
+              kind: "tool",
+              status: event === "approval.requested" ? "pending" : "approved",
+              title: "도구",
+            } as unknown as Approval,
+          }),
+        ),
       );
       expect(got.direct).toEqual(PARTICIPANTS);
       expect(got.unknown).toEqual([]);
@@ -487,28 +503,26 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     await connectAll();
     const d = await direct();
     const p = await plain();
-    const deactivated = () =>
+    const deactivated = async () =>
       app.db
         .update(memberships)
         .set({ deactivatedAt: new Date() })
-        .where(and(eq(memberships.userId, ids.member), eq(memberships.workspaceId, app.workspaceId)))
-        .run();
-    deactivated();
+        .where(and(eq(memberships.userId, ids.member), eq(memberships.workspaceId, app.workspaceId)));
+    await deactivated();
     try {
       // 일반 채널은 비활성화와 무관하게 workspace 룸 — 붙어 있는 소켓 넷이 다 받으면 앞의 direct 쪽도 닿아 있다
       const arrived = WHO.map((who) =>
         waitFor(sockets[who], "channel.updated", (payload) => payload.channel.id === p.id),
       );
-      await app.bus.emit("channel.updated", { channel: d.channel });
-      await app.bus.emit("channel.updated", { channel: p });
+      await app.db.section(async () => app.bus.emit("channel.updated", { channel: d.channel }));
+      await app.db.section(async () => app.bus.emit("channel.updated", { channel: p }));
       await Promise.all(arrived);
       expect(receivers("channel.updated", d.channel.id)).toEqual(["mia"]);
     } finally {
-      app.db
+      await app.db
         .update(memberships)
         .set({ deactivatedAt: null })
-        .where(and(eq(memberships.userId, ids.member), eq(memberships.workspaceId, app.workspaceId)))
-        .run();
+        .where(and(eq(memberships.userId, ids.member), eq(memberships.workspaceId, app.workspaceId)));
     }
   });
 

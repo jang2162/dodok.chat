@@ -52,13 +52,13 @@ describe("통합 — 스레드 런", () => {
 
   const agentMessage = (log: WireLog, agentId: string, n = 0) =>
     log.until(
-      () => log.created.filter((m) => m.authorType === "agent" && m.authorId === agentId)[n],
+      async () => log.created.filter((m) => m.authorType === "agent" && m.authorId === agentId)[n],
       `에이전트 ${agentId} 메시지 ${n}`,
     );
 
   const runOf = (log: WireLog, agentId: string, threadRootId: string | undefined, n = 0) =>
     log.until(
-      () =>
+      async () =>
         log.states
           .filter((s) => s.agentId === agentId && s.threadRootId === threadRootId)
           .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i)[n],
@@ -99,7 +99,7 @@ describe("통합 — 스레드 런", () => {
     expect((await log.terminal(run.id)).status).toBe("done");
     // 루트 요약(답글 = 사람 1 + 에이전트 1)
     const summary = await log.until(
-      () => log.updated.find((m) => m.id === root.id && m.threadSummary?.count === 2),
+      async () => log.updated.find((m) => m.id === root.id && m.threadSummary?.count === 2),
       "루트 threadSummary count 2",
     );
     expect(summary.threadSummary?.agentIds).toEqual([dev.id]);
@@ -124,7 +124,10 @@ describe("통합 — 스레드 런", () => {
     const root = await sendMessage(log.socket, setup.channel.id, "루트");
     await sendMessage(log.socket, setup.channel.id, "@dev 멈춰 있어", { threadRootId: root.id });
     const run = await runOf(log, setup.dev.id, root.id);
-    await log.until(() => log.statesOf(run.id).some((s) => s.status === "streaming"), "스레드 런 streaming");
+    await log.until(
+      async () => log.statesOf(run.id).some((s) => s.status === "streaming"),
+      "스레드 런 streaming",
+    );
     const again = await subscribe(log.socket, setup.channel.id);
     expect(again.activeRuns).toEqual([expect.objectContaining({ id: run.id, threadRootId: root.id })]);
   });
@@ -168,7 +171,7 @@ describe("통합 — 스레드 런", () => {
     await sendMessage(log.socket, channel.id, "@dev 채널 일");
     const channelRun = await runOf(log, dev.id, undefined);
     await log.until(
-      () => log.statesOf(channelRun.id).some((s) => s.status === "streaming"),
+      async () => log.statesOf(channelRun.id).some((s) => s.status === "streaming"),
       "채널 런 streaming",
     );
 
@@ -199,12 +202,12 @@ describe("통합 — 스레드 런", () => {
     const root = await sendMessage(log.socket, channel.id, "루트");
     await sendMessage(log.socket, channel.id, "@dev 시작", { threadRootId: root.id });
     const limit = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "relay_limit"),
+      async () => log.created.find((m) => m.systemMeta?.kind === "relay_limit"),
       "스레드 안 relay_limit",
     );
     expect(limit.threadRootId).toBe(root.id);
     await log.until(
-      () => (log.created.filter((m) => m.authorId === dev.id).length === 3 ? true : undefined),
+      async () => (log.created.filter((m) => m.authorId === dev.id).length === 3 ? true : undefined),
       "dev 의 셋째 글(둘째 정리 런)",
     );
     await scenario.idle();
@@ -244,7 +247,7 @@ describe("통합 — 스레드 런", () => {
     await agentMessage(log, dev.id);
     await sendMessage(log.socket, channel.id, "@dev 채널");
     const channelLimit = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_limit"),
+      async () => log.created.find((m) => m.systemMeta?.kind === "run_limit"),
       "채널 run_limit",
     );
     expect(channelLimit.threadRootId).toBeUndefined();
@@ -260,7 +263,7 @@ describe("통합 — 스레드 런", () => {
     const root = await sendMessage(log.socket, channel.id, "루트");
     await sendMessage(log.socket, channel.id, "@dev 스레드", { threadRootId: root.id });
     const card = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error"),
+      async () => log.created.find((m) => m.systemMeta?.kind === "run_error"),
       "PLUGIN_OUTDATED run_error 카드",
     );
     expect(card).toMatchObject({

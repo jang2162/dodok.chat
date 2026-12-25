@@ -3,12 +3,13 @@
  * ADAPTER_UNAVAILABLE 로 거절하고 「다시 실행」 카드가 남는다. 스레드 런도 재설치 안내(PLUGIN_OUTDATED)가 아니라 같은 사유다.
  * 그 런은 대기열에 남지 않는다(조율자 판정 2 — 연결이 null 인 런과 묶인 뒤 런의 대기열 키가 갈리는 경계).
  */
+import { rawSql } from "./helpers/db";
 import { mapAsync } from "../src/async";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { agents } from "../src/db/schema.sqlite";
+import { agents } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { addMember, createChannel } from "../src/modules/channels/service";
 import { createUserMessage, runErrorMessages } from "../src/modules/messages/service";
@@ -57,7 +58,7 @@ async function setup() {
 /** 그 채널의 런 — 만든 차례 */
 async function runsIn(app: App, channelId: string) {
   return mapAsync(
-    app.db.$client.prepare("SELECT id FROM runs WHERE channel_id = ? ORDER BY created_at, id").all(channelId),
+    await rawSql(app.db, "SELECT id FROM runs WHERE channel_id = $1 ORDER BY created_at, id", [channelId]),
     async (r) => getRun(app.db, (r as { id: string }).id),
   );
 }
@@ -103,7 +104,7 @@ describe("Gateway 가 빈 OpenClaw 에이전트", () => {
     expect(adapter.calls.connections.send).toEqual([null, null]);
 
     // 옮기기(태스크 4 의 API)와 같은 결과 — 에이전트를 Gateway 에 묶는다
-    app.db.update(agents).set({ gatewayId: FAKE_GATEWAY_ID }).where(eq(agents.id, orphan.id)).run();
+    await app.db.update(agents).set({ gatewayId: FAKE_GATEWAY_ID }).where(eq(agents.id, orphan.id));
     const failed = (await runsIn(app, channel.id))[1];
     const [card] = await runErrorMessages(app.db, channel.id, failed?.id ?? "");
     await app.services.runs.interact({

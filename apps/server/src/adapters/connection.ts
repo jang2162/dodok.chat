@@ -1,7 +1,7 @@
 import { eq, isNull, or, type SQL } from "drizzle-orm";
 import type { AdapterProvider } from "./types";
-import type { DbOrTx } from "../db/client";
-import { agents } from "../db/schema.sqlite";
+import { type DbOrTx, one } from "../db/client";
+import { agents } from "../db/schema";
 
 /**
  * 에이전트를 맡은 연결(멀티 Gateway 스펙 「구성」 절) — OpenClaw 는 gateway_id, 러너는 runner_token_id. 없으면 null — gateway_id 가 빈
@@ -20,11 +20,12 @@ export function connectionIdOf(agent: {
 
 /** 에이전트 행의 연결 — 행이 없으면 null */
 export async function agentConnectionId(db: DbOrTx, agentId: string): Promise<string | null> {
-  const row = await db
-    .select({ provider: agents.provider, gatewayId: agents.gatewayId, runnerTokenId: agents.runnerTokenId })
-    .from(agents)
-    .where(eq(agents.id, agentId))
-    .get();
+  const row = await one(
+    db
+      .select({ provider: agents.provider, gatewayId: agents.gatewayId, runnerTokenId: agents.runnerTokenId })
+      .from(agents)
+      .where(eq(agents.id, agentId)),
+  );
   return row ? connectionIdOf(row) : null;
 }
 

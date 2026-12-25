@@ -33,8 +33,8 @@ import type { Auth } from "../../auth";
 import { authorizeProjectMove, authorizeRunnerManage } from "../../auth/policies";
 import { requireSession } from "../../auth/roles";
 import { sessionUser } from "../../auth/routes";
-import type { Db } from "../../db/client";
-import { runnerTokens } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { runnerTokens } from "../../db/schema";
 import { apiError, HttpError } from "../../http/errors";
 import { parseBody, parseParams, parseQuery } from "../../http/validate";
 import type { Logger } from "../../logger";
@@ -160,15 +160,16 @@ const connectionsChangedOf = (ctx: Pick<RunnerOpsContext, "bus">) => async () =>
 
 /** 이 워크스페이스의 러너(토큰 행) — 없으면 404. 폐기한 러너도 돌려준다(목록·프로젝트 보기는 된다) */
 export async function runnerRowOf(ctx: Pick<RunnerOpsContext, "db" | "workspaceId">, id: string) {
-  const row = await ctx.db
-    .select({
-      id: runnerTokens.id,
-      revokedAt: runnerTokens.revokedAt,
-      ownerUserId: runnerTokens.ownerUserId,
-    })
-    .from(runnerTokens)
-    .where(and(eq(runnerTokens.id, id), eq(runnerTokens.workspaceId, ctx.workspaceId)))
-    .get();
+  const row = await one(
+    ctx.db
+      .select({
+        id: runnerTokens.id,
+        revokedAt: runnerTokens.revokedAt,
+        ownerUserId: runnerTokens.ownerUserId,
+      })
+      .from(runnerTokens)
+      .where(and(eq(runnerTokens.id, id), eq(runnerTokens.workspaceId, ctx.workspaceId))),
+  );
   if (!row) throw apiError("NOT_FOUND", "runner not found");
   return row;
 }

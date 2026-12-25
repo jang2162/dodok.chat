@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { hasGateways } from "../src/adapters/types";
 import type { App } from "../src/app";
 import { eq } from "drizzle-orm";
-import { channels } from "../src/db/schema.sqlite";
+import { channels } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { bootTestApp, login } from "./helpers/app";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
@@ -62,7 +62,7 @@ async function setup() {
   const adapter = new HelloAdapter();
   const app = await bootTestApp({}, { adapters: [adapter] });
   apps.push(app);
-  const home = insertGateway(app.db, app.workspaceId, { id: HOME_ID, name: "집" });
+  const home = await insertGateway(app.db, app.workspaceId, { id: HOME_ID, name: "집" });
   const openclaw = app.registry.forProvider("openclaw");
   if (openclaw && hasGateways(openclaw)) openclaw.upsertGateway(home);
   // 부팅 뒤 넣은 두 Gateway 의 플러그인이 붙은 것(첫 hello) — 채널이 없어 보낼 것이 없다
@@ -270,7 +270,7 @@ describe("채널 프롬프트 — 세션에 초대한 OpenClaw 에이전트의 G
       ownerId: app.ownerUserId,
       agentId: dev.id,
     });
-    app.db.update(channels).set({ prompt: "주인의 지시" }).where(eq(channels.id, dm.id)).run();
+    await app.db.update(channels).set({ prompt: "주인의 지시" }).where(eq(channels.id, dm.id));
     takeSyncs();
     await inviteTo(dm.id, (await agent(HOME_ID)).id);
     expect(takeSyncs()).toEqual([[dm.id, HOME_ID, ""]]);

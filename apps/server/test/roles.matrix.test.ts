@@ -1,3 +1,4 @@
+import { one } from "../src/db/client";
 import { mapAsync } from "../src/async";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -32,7 +33,7 @@ import {
   runnerProjects,
   runs,
   users,
-} from "../src/db/schema.sqlite";
+} from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { insertAutomation } from "../src/modules/automations/store";
 import { insertDelegation } from "../src/modules/delegations/store";
@@ -206,23 +207,19 @@ describe("역할 매트릭스(스펙 2장)", () => {
     return { channel, agent };
   };
   /** member 역할의 사람 — request() 가 동기라 Better Auth 사용자 없이 우리 행만 넣는다(세션 지우기는 없는 사용자에도 된다) */
-  const newMember = (deactivatedAt: Date | null): string => {
+  const newMember = async (deactivatedAt: Date | null): Promise<string> => {
     const id = uuid();
-    app.db
-      .insert(users)
-      .values({
-        id,
-        workspaceId: app.workspaceId,
-        handle: `mem${++n}`,
-        displayName: `mem${n}`,
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
-    app.db
+    await app.db.insert(users).values({
+      id,
+      workspaceId: app.workspaceId,
+      handle: `mem${++n}`,
+      displayName: `mem${n}`,
+      authProvider: "local",
+      createdAt: new Date(),
+    });
+    await app.db
       .insert(memberships)
-      .values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role: "member", deactivatedAt })
-      .run();
+      .values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role: "member", deactivatedAt });
     return id;
   };
   /** 새 채널을 겨눈 자동화 — 웹훅이면 토큰 해시도 넣는다 */
@@ -308,7 +305,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     return { conversationId: await seedConversation(app.db, channel.id), agentId: agent.id };
   };
-  const channelRow = (id: string) => app.db.select().from(channels).where(eq(channels.id, id)).get();
+  const channelRow = async (id: string) => one(app.db.select().from(channels).where(eq(channels.id, id)));
   /** 에이전트가 들어간 새 채널의 에이전트 답 하나 */
   const agentAnswer = async () => {
     const { channel, agent } = await channelWithAgent();
@@ -319,24 +316,23 @@ describe("역할 매트릭스(스펙 2장)", () => {
       externalId: `answer-${++n}`,
     });
   };
-  const reactionsOf = (messageId: string) =>
+  const reactionsOf = async (messageId: string) =>
     app.db
       .select({ userId: messageReactions.userId, emoji: messageReactions.emoji })
       .from(messageReactions)
-      .where(eq(messageReactions.messageId, messageId))
-      .all();
-  const agentMemberRow = (channelId: string, agentId: string) =>
-    app.db
-      .select()
-      .from(channelMembers)
-      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, agentId)))
-      .get();
-  const setRole = (userId: string, role: TeamRole | "guest") =>
+      .where(eq(messageReactions.messageId, messageId));
+  const agentMemberRow = async (channelId: string, agentId: string) =>
+    one(
+      app.db
+        .select()
+        .from(channelMembers)
+        .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberId, agentId))),
+    );
+  const setRole = async (userId: string, role: TeamRole | "guest") =>
     app.db
       .update(memberships)
       .set({ role })
-      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, userId)))
-      .run();
+      .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, userId)));
 
   const CASES: Case[] = [
     {
@@ -1020,7 +1016,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PUT",
-        url: `/api/v1/channels/${(await newChannel()).id}/session-managers/${newMember(null)}`,
+        url: `/api/v1/channels/${(await newChannel()).id}/session-managers/${await newMember(null)}`,
       }),
     },
     {
@@ -1029,7 +1025,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => {
         const channel = await newChannel();
-        const userId = newMember(null);
+        const userId = await newMember(null);
         await setSessionManager(app.db, channel.id, userId, true);
         return { method: "DELETE", url: `/api/v1/channels/${channel.id}/session-managers/${userId}` };
       },
@@ -1096,7 +1092,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           app.db,
           app.workspaceId,
           { name: `gw${++n}`, url: "ws://127.0.0.1:1", token: "t" },
-          { userId: newMember(null), role: "member" },
+          { userId: await newMember(null), role: "member" },
         );
         return {
           method: "POST",
@@ -1180,21 +1176,17 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => {
         const peer = uuid();
-        await app.db
-          .insert(users)
-          .values({
-            id: peer,
-            workspaceId: app.workspaceId,
-            handle: `dpeer${++n}`,
-            displayName: `dpeer${n}`,
-            authProvider: "local",
-            createdAt: new Date(),
-          })
-          .run();
+        await app.db.insert(users).values({
+          id: peer,
+          workspaceId: app.workspaceId,
+          handle: `dpeer${++n}`,
+          displayName: `dpeer${n}`,
+          authProvider: "local",
+          createdAt: new Date(),
+        });
         await app.db
           .insert(memberships)
-          .values({ id: uuid(), workspaceId: app.workspaceId, userId: peer, role: "member" })
-          .run();
+          .values({ id: uuid(), workspaceId: app.workspaceId, userId: peer, role: "member" });
         return { method: "POST", url: "/api/v1/directs", payload: { userIds: [peer] } };
       },
     },
@@ -1296,7 +1288,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /members/:userId/hide",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "POST", url: `/api/v1/members/${newMember(new Date())}/hide` }),
+      request: async () => ({ method: "POST", url: `/api/v1/members/${await newMember(new Date())}/hide` }),
     },
     {
       name: "POST /members/hide-inactive",
@@ -1310,7 +1302,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => {
         const { id } = await newChannel();
-        await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id)).run();
+        await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id));
         return { method: "POST", url: `/api/v1/channels/${id}/hide` };
       },
     },
@@ -1326,7 +1318,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => {
         const { id } = await newAgent();
-        await app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, id)).run();
+        await app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, id));
         return { method: "POST", url: `/api/v1/agents/${id}/hide` };
       },
     },
@@ -1342,11 +1334,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => {
         const { id } = await newRunnerProject();
-        await app.db
-          .update(runnerProjects)
-          .set({ archivedAt: new Date() })
-          .where(eq(runnerProjects.id, id))
-          .run();
+        await app.db.update(runnerProjects).set({ archivedAt: new Date() }).where(eq(runnerProjects.id, id));
         return { method: "POST", url: `/api/v1/runner-projects/${id}/hide` };
       },
     },
@@ -1401,8 +1389,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         await app.db
           .update(conversations)
           .set({ closedAt: new Date(), closedBy: app.ownerUserId })
-          .where(eq(conversations.id, conversationId))
-          .run();
+          .where(eq(conversations.id, conversationId));
         return { method: "POST", url: `/api/v1/conversations/${conversationId}/hide` };
       },
     },
@@ -1420,13 +1407,16 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /members/:userId/deactivate",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "POST", url: `/api/v1/members/${newMember(null)}/deactivate` }),
+      request: async () => ({ method: "POST", url: `/api/v1/members/${await newMember(null)}/deactivate` }),
     },
     {
       name: "POST /members/:userId/reactivate",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "POST", url: `/api/v1/members/${newMember(new Date())}/reactivate` }),
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/members/${await newMember(new Date())}/reactivate`,
+      }),
     },
     // 자동화(자동화 스펙 「권한」 장) — 관리 API 여섯은 admin 이상. POST /hooks/<token> 은 세션이 아니라 토큰만 본다(automations.webhook.test.ts)
     {
@@ -1525,7 +1515,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
-    expect(channelRow(channel.id)).toMatchObject({
+    expect(await channelRow(channel.id)).toMatchObject({
       name: channel.name,
       prompt: null,
       promptRevision: 1,
@@ -1541,7 +1531,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
-    expect(app.db.select().from(channels).where(eq(channels.name, name)).get()).toBeUndefined();
+    expect(await one(app.db.select().from(channels).where(eq(channels.name, name)))).toBeUndefined();
   });
 
   it("member 의 PATCH /channels/:id 에 모르는 필드가 섞이면 admin 몫이다 — 목록에 없는 필드는 admin", async () => {
@@ -1552,7 +1542,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       payload: { name: "바꿔치기", dailyRunLimit: 3 },
     });
     expect(res.statusCode).toBe(403);
-    expect(channelRow(channel.id)?.name).toBe(channel.name);
+    expect((await channelRow(channel.id))?.name).toBe(channel.name);
   });
 
   it("member 의 PATCH 멤버 {aliases, autoRespond} 는 통째로 403 — aliases 도 그대로", async () => {
@@ -1563,7 +1553,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       payload: { aliases: ["bot"], autoRespond: true },
     });
     expect(res.statusCode).toBe(403);
-    expect(agentMemberRow(channel.id, agent.id)).toMatchObject({ aliases: [], autoRespond: false });
+    expect(await agentMemberRow(channel.id, agent.id)).toMatchObject({ aliases: [], autoRespond: false });
   });
 
   it("member 의 POST 멤버 {promptOverride} 는 403 — 멤버가 생기지 않는다", async () => {
@@ -1575,7 +1565,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       payload: { memberType: "agent", memberId: agent.id, aliases: ["bot"], promptOverride: "따로" },
     });
     expect(res.statusCode).toBe(403);
-    expect(agentMemberRow(channel.id, agent.id)).toBeUndefined();
+    expect(await agentMemberRow(channel.id, agent.id)).toBeUndefined();
   });
 
   it("역할을 member 로 내린 직후 같은 세션의 admin 경로는 403, 다시 올리면 통과 [Review Focus 5]", async () => {
@@ -1587,14 +1577,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
         payload: { name: "x" },
       });
     expect((await patch()).statusCode).toBe(200);
-    setRole(bee.id, "member");
+    await setRole(bee.id, "member");
     const res = await patch();
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
-    setRole(bee.id, "admin");
+    await setRole(bee.id, "admin");
     expect((await patch()).statusCode).toBe(200);
     // 승인 푸시 수신자(아래)를 흐리지 않게 되돌린다
-    setRole(bee.id, "member");
+    await setRole(bee.id, "member");
   });
 
   it("GET /agents 의 기본 프롬프트(basePrompt)는 admin 이상에게만 — member 응답에는 키가 없다(프로필 스펙 결정 3)", async () => {
@@ -1623,10 +1613,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
     let gone: { id: string; token: string };
     beforeAll(async () => {
       gone = await userWithRole(app, "gone", "member");
-      app.db
+      await app.db
         .delete(memberships)
-        .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, gone.id)))
-        .run();
+        .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, gone.id)));
     });
 
     it("/auth/me 401", async () => {
@@ -1637,7 +1626,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     it("membership role 이 guest 면 /auth/me 401 — 모르는 역할은 membership 이 없는 것과 같다", async () => {
       const guest = await userWithRole(app, `guest${++n}`, "member");
-      setRole(guest.id, "guest");
+      await setRole(guest.id, "guest");
       const res = await call(guest.token, { method: "GET", url: "/api/v1/auth/me" });
       expect(res.statusCode).toBe(401);
       expect(res.json()).toMatchObject({ code: "UNAUTHORIZED" });
@@ -1669,7 +1658,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         socket.once("connect_error", (e) => resolve(e as Error & { data?: unknown }));
       });
       expect(err.data).toMatchObject({ code: "UNAUTHORIZED" });
-      expect(reactionsOf(answer.id)).toEqual([]);
+      expect(await reactionsOf(answer.id)).toEqual([]);
     });
   });
 
@@ -1683,9 +1672,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
         socket.emitWithAck("reaction.set", { messageId: answer.id, emoji: "👍", on });
 
       expect(await set(true)).toEqual({ ok: true, data: null });
-      expect(reactionsOf(answer.id)).toEqual([{ userId: ids[role], emoji: "👍" }]);
+      expect(await reactionsOf(answer.id)).toEqual([{ userId: ids[role], emoji: "👍" }]);
       expect(await set(false)).toEqual({ ok: true, data: null });
-      expect(reactionsOf(answer.id)).toEqual([]);
+      expect(await reactionsOf(answer.id)).toEqual([]);
     });
   });
 
@@ -1707,7 +1696,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
       const m = await authoredBy(ids[role]);
       const res = await editCall(role, m.id);
       expect(res.statusCode, res.body).toBe(200);
-      expect(app.db.select().from(messages).where(eq(messages.id, m.id)).get()?.bodyMd).toBe("고친 글");
+      expect((await one(app.db.select().from(messages).where(eq(messages.id, m.id))))?.bodyMd).toBe(
+        "고친 글",
+      );
     });
 
     it.each(ROLES)("%s 는 남의 글을 못 고친다(403)", async (role) => {
@@ -1716,7 +1707,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
       const res = await editCall(role, m.id);
       expect(res.statusCode, res.body).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
-      expect(app.db.select().from(messages).where(eq(messages.id, m.id)).get()?.bodyMd).toBe("원래 글");
+      expect((await one(app.db.select().from(messages).where(eq(messages.id, m.id))))?.bodyMd).toBe(
+        "원래 글",
+      );
     });
   });
 
@@ -1733,14 +1726,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
     };
     const deleteCall = (role: TeamRole, id: string) =>
       call(tokens[role], { method: "DELETE", url: `/api/v1/messages/${id}` });
-    const deletedAt = (id: string) =>
-      app.db.select().from(messages).where(eq(messages.id, id)).get()?.deletedAt ?? null;
+    const deletedAt = async (id: string) =>
+      (await one(app.db.select().from(messages).where(eq(messages.id, id))))?.deletedAt ?? null;
 
     it.each(ROLES)("%s 는 자기 글을 지운다(200)", async (role) => {
       const m = await authoredBy(ids[role]);
       const res = await deleteCall(role, m.id);
       expect(res.statusCode, res.body).toBe(200);
-      expect(deletedAt(m.id)).toBeInstanceOf(Date);
+      expect(await deletedAt(m.id)).toBeInstanceOf(Date);
     });
 
     it.each(ROLES)("%s — 남의 글은 admin 이상만 지운다(admin·owner 200, member 403)", async (role) => {
@@ -1749,11 +1742,11 @@ describe("역할 매트릭스(스펙 2장)", () => {
       const res = await deleteCall(role, m.id);
       if (RANK[role] >= RANK.admin) {
         expect(res.statusCode, res.body).toBe(200);
-        expect(deletedAt(m.id)).toBeInstanceOf(Date);
+        expect(await deletedAt(m.id)).toBeInstanceOf(Date);
       } else {
         expect(res.statusCode, res.body).toBe(403);
         expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
-        expect(deletedAt(m.id)).toBeNull();
+        expect(await deletedAt(m.id)).toBeNull();
       }
     });
   });
@@ -1763,11 +1756,10 @@ describe("역할 매트릭스(스펙 2장)", () => {
     let inactive: { id: string; token: string };
     beforeAll(async () => {
       inactive = await userWithRole(app, "inactive", "owner");
-      app.db
+      await app.db
         .update(memberships)
         .set({ deactivatedAt: new Date() })
-        .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, inactive.id)))
-        .run();
+        .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, inactive.id)));
     });
 
     it.each(CASES.map((c) => [c.name, c] as const))("%s — 401", async (_name, c) => {
@@ -1904,7 +1896,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     const dmFixture = async (): Promise<DmFixture> => {
       // mia(member)가 쓰기까지 하도록 dmAccess everyone — 기본 admins 면 주인의 쓰기가 409 DM_READ_ONLY 다(dms.test.ts)
       const agent = await newAgent();
-      await app.db.update(agents).set({ dmAccess: "everyone" }).where(eq(agents.id, agent.id)).run();
+      await app.db.update(agents).set({ dmAccess: "everyone" }).where(eq(agents.id, agent.id));
       const dm = await createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
         ownerId: mia.id,
@@ -2710,14 +2702,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
         error: { code: "OUT_OF_SCOPE" },
       });
       const miaMembership = and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.userId, mia.id));
-      app.db.update(memberships).set({ deactivatedAt: new Date() }).where(miaMembership).run();
+      await app.db.update(memberships).set({ deactivatedAt: new Date() }).where(miaMembership);
       try {
         expect(await app.control.call(principal, "get_channel", { channelId: fx.channelId })).toEqual({
           ok: false,
           error: { code: "NOT_FOUND", message: "channel not found" },
         });
       } finally {
-        app.db.update(memberships).set({ deactivatedAt: null }).where(miaMembership).run();
+        await app.db.update(memberships).set({ deactivatedAt: null }).where(miaMembership);
       }
     });
 
@@ -2732,7 +2724,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         const own = await dmFixture();
         const word = await secretIn(own);
         const userId = who();
-        app.db.update(runs).set({ requestedBy: userId }).where(eq(runs.id, own.runId)).run();
+        await app.db.update(runs).set({ requestedBy: userId }).where(eq(runs.id, own.runId));
         const principal: Principal = {
           userId,
           via: "agent",
@@ -2859,7 +2851,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         // 같은 글을 자동화·에이전트 글로 바꾼다 — 작성자 종류가 사람이 아니면 넓히지 않는다
         for (const authorType of ["automation", "agent"] as const) {
           const run = await linkRun(mia.id, link);
-          app.db.update(messages).set({ authorType }).where(eq(messages.id, run.trigger.id)).run();
+          await app.db.update(messages).set({ authorType }).where(eq(messages.id, run.trigger.id));
           expect(await read(run.principal, fx.conversationId), authorType).toMatchObject({
             ok: false,
             error: { code: "OUT_OF_SCOPE" },
@@ -2882,29 +2874,25 @@ describe("역할 매트릭스(스펙 2장)", () => {
           ok: false,
           error: { code: "OUT_OF_SCOPE" },
         });
-        const createdAt = app.db
-          .select({ createdAt: runs.createdAt })
-          .from(runs)
-          .where(eq(runs.id, run.run.id))
-          .get()!.createdAt;
-        app.db
+        const createdAt = (await one(
+          app.db.select({ createdAt: runs.createdAt }).from(runs).where(eq(runs.id, run.run.id)),
+        ))!.createdAt;
+        await app.db
           .update(messages)
           .set({
             bodyMd: `@dev 이 대화 봐 ${sessionLink(fx.channelId, fx.conversationId)}`,
             editedAt: new Date(createdAt.getTime() + 1000),
           })
-          .where(eq(messages.id, run.trigger.id))
-          .run();
+          .where(eq(messages.id, run.trigger.id));
         expect(await read(run.principal, fx.conversationId)).toMatchObject({
           ok: false,
           error: { code: "OUT_OF_SCOPE" },
         });
         // 런 전에 고친 글(editedAt ≤ 런 시작)은 런이 본 그 글이라 넓힌다
-        app.db
+        await app.db
           .update(messages)
           .set({ editedAt: new Date(createdAt.getTime() - 1000) })
-          .where(eq(messages.id, run.trigger.id))
-          .run();
+          .where(eq(messages.id, run.trigger.id));
         expectOk(await read(run.principal, fx.conversationId));
       });
 
@@ -2922,7 +2910,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         ] as const;
         for (const [triggerKind, widens] of cases) {
           const run = await linkRun(mia.id, link);
-          app.db.update(runs).set({ triggerKind }).where(eq(runs.id, run.run.id)).run();
+          await app.db.update(runs).set({ triggerKind }).where(eq(runs.id, run.run.id));
           const got = await read(run.principal, fx.conversationId);
           if (widens) expect(got.ok, triggerKind).toBe(true);
           else expect(got, triggerKind).toMatchObject({ ok: false, error: { code: "OUT_OF_SCOPE" } });
@@ -2937,14 +2925,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
           eq(memberships.workspaceId, app.workspaceId),
           eq(memberships.userId, mia.id),
         );
-        app.db.update(memberships).set({ deactivatedAt: new Date() }).where(miaMembership).run();
+        await app.db.update(memberships).set({ deactivatedAt: new Date() }).where(miaMembership);
         try {
           expect(await read(principal, fx.conversationId)).toMatchObject({
             ok: false,
             error: { code: "NOT_FOUND" },
           });
         } finally {
-          app.db.update(memberships).set({ deactivatedAt: null }).where(miaMembership).run();
+          await app.db.update(memberships).set({ deactivatedAt: null }).where(miaMembership);
         }
       });
     });
@@ -2959,23 +2947,19 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       /** 1:1 의 상대 — 같은 묶음은 direct 하나뿐이라(direct_key 유일) 픽스처마다 새 활성 member */
-      const newPeer = (): string => {
+      const newPeer = async (): Promise<string> => {
         const id = uuid();
-        app.db
-          .insert(users)
-          .values({
-            id,
-            workspaceId: app.workspaceId,
-            handle: `peer${++n}`,
-            displayName: `peer${n}`,
-            authProvider: "local",
-            createdAt: new Date(),
-          })
-          .run();
-        app.db
+        await app.db.insert(users).values({
+          id,
+          workspaceId: app.workspaceId,
+          handle: `peer${++n}`,
+          displayName: `peer${n}`,
+          authProvider: "local",
+          createdAt: new Date(),
+        });
+        await app.db
           .insert(memberships)
-          .values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role: "member" })
-          .run();
+          .values({ id: uuid(), workspaceId: app.workspaceId, userId: id, role: "member" });
         return id;
       };
 
@@ -2988,7 +2972,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         const direct = await createDirectChannelForTest(app.db, {
           workspaceId: app.workspaceId,
           createdBy: mia.id,
-          userIds: [shape === "1:1" ? newPeer() : jun.id, ...alsoUserIds],
+          userIds: [shape === "1:1" ? await newPeer() : jun.id, ...alsoUserIds],
           ...(shape === "group" ? { agentIds: [agent.id] } : {}),
         });
         const conversationId =
@@ -3111,7 +3095,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expect(listed).toContain(own.channelId);
         expect(listed).not.toContain(other.channelId);
         // 시킨 사람이 참여자가 아니면 그 런의 direct 도 열리지 않는다(주체의 userId 는 런의 시킨 사람이다)
-        app.db.update(runs).set({ requestedBy: ids.admin }).where(eq(runs.id, own.runId)).run();
+        await app.db.update(runs).set({ requestedBy: ids.admin }).where(eq(runs.id, own.runId));
         const outsider: Principal = {
           userId: ids.admin,
           via: "agent",
@@ -3258,30 +3242,24 @@ describe("역할 매트릭스(스펙 2장)", () => {
     // ── 모르는 kind(Review Focus 2 의 당겨 가는 쪽) — 서비스로는 못 만드는 kind = 'zzz' 행을 직접 넣는다 ──
     it("모르는 kind 의 채널은 만든 사람에게도 목록·검색·읽지 않음·제어 list_channels 에 없고 GET /channels/:id 는 404", async () => {
       const id = uuid();
-      app.db
-        .insert(channels)
-        .values({
-          id,
-          workspaceId: app.workspaceId,
-          name: "zzz",
-          relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
-          visibility: "public",
-          createdBy: mia.id,
-          createdAt: new Date(),
-          dmOwnerId: mia.id,
-        })
-        .run();
-      app.db
-        .insert(channelMembers)
-        .values({
-          id: uuid(),
-          channelId: id,
-          memberType: "user",
-          memberId: mia.id,
-          role: "member",
-          joinedAt: new Date(),
-        })
-        .run();
+      await app.db.insert(channels).values({
+        id,
+        workspaceId: app.workspaceId,
+        name: "zzz",
+        relayPolicy: { maxRelayTurns: 4, allowPairs: "all" },
+        visibility: "public",
+        createdBy: mia.id,
+        createdAt: new Date(),
+        dmOwnerId: mia.id,
+      });
+      await app.db.insert(channelMembers).values({
+        id: uuid(),
+        channelId: id,
+        memberType: "user",
+        memberId: mia.id,
+        role: "member",
+        joinedAt: new Date(),
+      });
       const conversationId = await seedConversation(app.db, id, { createdBy: ids.owner });
       const word = `zzzsecret${++n}word`;
       await createUserMessage(app.db, app.bus, {
@@ -3291,7 +3269,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         clientMsgId: `zzz-word-${n}`,
       });
       // 글까지 일반 채널로 넣은 뒤 kind 만 바꾼다 — 계약(ChannelKind)이 모르는 값이라 서비스로는 못 만든다
-      app.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${id}`);
+      await app.db.execute(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${id}`);
       for (const [token, userId] of [
         ...ROLES.map((r) => [tokens[r], ids[r]] as const),
         [mia.token, mia.id] as const,

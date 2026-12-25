@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { v7 as uuid } from "uuid";
 import { describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client";
-import { automations } from "../src/db/schema.sqlite";
+import { automations } from "../src/db/schema";
 import { HttpError } from "../src/http/errors";
 import {
   type NewAutomationRow,
@@ -20,7 +20,7 @@ import {
   updateAutomation,
 } from "../src/modules/automations/store";
 import { findWebhookByToken, issueWebhookToken } from "../src/modules/automations/tokens";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, inOrg } from "./helpers/db";
 import { seedChannelWithAgent } from "./helpers/seed";
 
 const T0 = new Date("2026-10-07T00:00:00.000Z");
@@ -30,7 +30,7 @@ const daily: AutomationSchedule = { repeat: "daily", time: "09:00" };
 type Seed = Awaited<ReturnType<typeof seedChannelWithAgent>>;
 
 async function setup() {
-  const db = newTestDb();
+  const db = await newTestDb();
   return { db, a: await seedChannelWithAgent(db), b: await seedChannelWithAgent(db) };
 }
 
@@ -75,7 +75,7 @@ async function codeOf(fn: () => unknown): Promise<{ status: number; code: string
   throw new Error("던지지 않았다");
 }
 
-const allRows = (db: Db) => db.select().from(automations).all();
+const allRows = async (db: Db) => db.select().from(automations);
 
 describe("insertAutomation", () => {
   it("행을 넣고 돌려준다 — 예약 꼴은 JSON 으로 왕복한다", async () => {
@@ -93,13 +93,15 @@ describe("insertAutomation", () => {
       code: "CONFLICT",
       details: { field: "name" },
     });
-    expect(allRows(db)).toHaveLength(1);
+    expect(await allRows(db)).toHaveLength(1);
   });
 
   it("다른 워크스페이스는 같은 이름을 쓸 수 있다", async () => {
     const { db, a, b } = await setup();
     await insertAutomation(db, scheduleRow(a));
-    await expect((async () => insertAutomation(db, scheduleRow(b)))()).resolves.not.toThrow();
+    await expect(
+      (async () => insertAutomation(inOrg(db, b.workspaceId), scheduleRow(b)))(),
+    ).resolves.not.toThrow();
   });
 });
 
@@ -149,7 +151,7 @@ describe("listAutomations·getAutomation·deleteAutomation", () => {
     const { db, a, b } = await setup();
     const first = await insertAutomation(db, scheduleRow(a, { name: "먼저", createdAt: at(0) }));
     const second = await insertAutomation(db, scheduleRow(a, { name: "나중", createdAt: at(1) }));
-    const other = await insertAutomation(db, scheduleRow(b));
+    const other = await insertAutomation(inOrg(db, b.workspaceId), scheduleRow(b));
     expect((await listAutomations(db, a.workspaceId)).map((r) => r.id)).toEqual([first.id, second.id]);
     expect(await getAutomation(db, a.workspaceId, other.id)).toBeUndefined();
   });
@@ -174,9 +176,14 @@ describe("dueSchedules", () => {
     await insertAutomation(db, scheduleRow(a, { name: "꺼짐", enabled: false, nextRunAt: at(-1) }));
     await insertAutomation(db, scheduleRow(a, { name: "시각 없음", nextRunAt: null }));
     await insertAutomation(db, webhookRow(a, token, { nextRunAt: at(-1) }));
-    const elsewhere = await insertAutomation(db, scheduleRow(b, { name: "남의 것", nextRunAt: at(-5) }));
+    const elsewhere = await insertAutomation(
+      inOrg(db, b.workspaceId),
+      scheduleRow(b, { name: "남의 것", nextRunAt: at(-5) }),
+    );
     expect((await dueSchedules(db, a.workspaceId, at(0))).map((r) => r.id)).toEqual([early.id, late.id]);
-    expect((await dueSchedules(db, b.workspaceId, at(0))).map((r) => r.id)).toEqual([elsewhere.id]);
+    expect((await dueSchedules(inOrg(db, b.workspaceId), b.workspaceId, at(0))).map((r) => r.id)).toEqual([
+      elsewhere.id,
+    ]);
   });
 });
 
@@ -239,8 +246,8 @@ describe("findWebhookByToken", () => {
     const { db, a } = await setup();
     const token = issueWebhookToken();
     await insertAutomation(db, webhookRow(a, token));
-    expect(JSON.stringify(allRows(db))).not.toContain(token.raw);
-    expect(JSON.stringify(allRows(db))).not.toContain(token.raw.slice(4));
+    expect(JSON.stringify(await allRows(db))).not.toContain(token.raw);
+    expect(JSON.stringify(await allRows(db))).not.toContain(token.raw.slice(4));
     expect(await findWebhookByToken(db, token.hash)).toBeUndefined();
   });
 });

@@ -7,7 +7,7 @@ import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../../src/app";
 import { eq } from "drizzle-orm";
-import { channels } from "../../src/db/schema.sqlite";
+import { channels } from "../../src/db/schema";
 import { createChannel } from "../../src/modules/channels/service";
 import {
   createAutomationMessage,
@@ -85,20 +85,22 @@ describe("통합 — 읽지 않음 팬아웃", () => {
     const control = async (channelId: string): Promise<string> => {
       const authorId = uuid();
       const seen = waitFor(a1, "channel.activity", (p) => p.authorId === authorId);
-      await app.bus.emit("message.created", {
-        message: {
-          id: uuid(),
-          channelId,
-          conversationId: channelId,
-          seq: 1,
-          kind: "normal",
-          authorType: "agent",
-          authorId,
-          bodyMd: "x",
-          mentions: { users: [], agents: [] },
-          reactions: [],
-        } as never,
-      });
+      await app.db.section(async () =>
+        app.bus.emit("message.created", {
+          message: {
+            id: uuid(),
+            channelId,
+            conversationId: channelId,
+            seq: 1,
+            kind: "normal",
+            authorType: "agent",
+            authorId,
+            bodyMd: "x",
+            mentions: { users: [], agents: [] },
+            reactions: [],
+          } as never,
+        }),
+      );
       await seen;
       return authorId;
     };
@@ -158,20 +160,22 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       await ready();
       const ch = await channel();
       const seen = recordEvents(a1, ["channel.activity"]);
-      await app.bus.emit("message.created", {
-        message: {
-          id: uuid(),
-          channelId: ch.id,
-          conversationId: ch.id,
-          seq: 1,
-          kind: "system",
-          authorType: "agent",
-          authorId: uuid(),
-          bodyMd: "x",
-          mentions: { users: [], agents: [] },
-          reactions: [],
-        } as never,
-      });
+      await app.db.section(async () =>
+        app.bus.emit("message.created", {
+          message: {
+            id: uuid(),
+            channelId: ch.id,
+            conversationId: ch.id,
+            seq: 1,
+            kind: "system",
+            authorType: "agent",
+            authorId: uuid(),
+            bodyMd: "x",
+            mentions: { users: [], agents: [] },
+            reactions: [],
+          } as never,
+        }),
+      );
       const controlId = await control(ch.id);
       expect(authorsOf(seen)).toEqual([controlId]);
     });
@@ -181,20 +185,22 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = await channel();
       const seen = recordEvents(a1, ["channel.activity"]);
       for (const authorType of ["system", "bogus"])
-        await app.bus.emit("message.created", {
-          message: {
-            id: uuid(),
-            channelId: ch.id,
-            conversationId: ch.id,
-            seq: 1,
-            kind: "normal",
-            authorType,
-            authorId: uuid(),
-            bodyMd: "x",
-            mentions: { users: [], agents: [] },
-            reactions: [],
-          } as never,
-        });
+        await app.db.section(async () =>
+          app.bus.emit("message.created", {
+            message: {
+              id: uuid(),
+              channelId: ch.id,
+              conversationId: ch.id,
+              seq: 1,
+              kind: "normal",
+              authorType,
+              authorId: uuid(),
+              bodyMd: "x",
+              mentions: { users: [], agents: [] },
+              reactions: [],
+            } as never,
+          }),
+        );
       const controlId = await control(ch.id);
       expect(authorsOf(seen)).toEqual([controlId]);
     });
@@ -208,19 +214,21 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       try {
         const seen = waitFor(a1, "channel.activity");
         // reactions 가 없는 꼴 — withReactions 가 그것을 읽다 던진다
-        await app.bus.emit("message.created", {
-          message: {
-            id: uuid(),
-            channelId: ch.id,
-            conversationId: ch.id,
-            seq: 1,
-            kind: "normal",
-            authorType: "agent",
-            authorId: agentId,
-            bodyMd: "x",
-            mentions: { users: [], agents: [] },
-          } as never,
-        });
+        await app.db.section(async () =>
+          app.bus.emit("message.created", {
+            message: {
+              id: uuid(),
+              channelId: ch.id,
+              conversationId: ch.id,
+              seq: 1,
+              kind: "normal",
+              authorType: "agent",
+              authorId: agentId,
+              bodyMd: "x",
+              mentions: { users: [], agents: [] },
+            } as never,
+          }),
+        );
         expect(await seen).toMatchObject({ channelId: ch.id, authorType: "agent", authorId: agentId });
         // 전제 — 하이드레이션이 실제로 던졌다(아니면 이 사례는 아무것도 보지 않는다). 채널 룸에는 원본으로 냈다(realtime.events.test.ts)
         expect(failed).toHaveBeenCalledWith(
@@ -238,21 +246,23 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = await channel();
       const agentId = uuid();
       const seen = waitFor(a1, "channel.activity");
-      await app.bus.emit("message.created", {
-        message: {
-          id: uuid(),
-          channelId: ch.id,
-          conversationId: ch.id,
-          seq: 1,
-          kind: "normal",
-          authorType: "agent",
-          authorId: agentId,
-          bodyMd: "x",
-          mentions: { users: [], agents: [] },
-          reactions: [],
-        } as never,
-        silent: true,
-      });
+      await app.db.section(async () =>
+        app.bus.emit("message.created", {
+          message: {
+            id: uuid(),
+            channelId: ch.id,
+            conversationId: ch.id,
+            seq: 1,
+            kind: "normal",
+            authorType: "agent",
+            authorId: agentId,
+            bodyMd: "x",
+            mentions: { users: [], agents: [] },
+            reactions: [],
+          } as never,
+          silent: true,
+        }),
+      );
       expect(await seen).toMatchObject({ channelId: ch.id, authorType: "agent", authorId: agentId });
     });
 
@@ -282,20 +292,22 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = await channel();
       const agentId = uuid();
       const seen = waitFor(a1, "channel.activity");
-      await app.bus.emit("message.created", {
-        message: {
-          id: uuid(),
-          channelId: ch.id,
-          conversationId: ch.id,
-          seq: 1,
-          kind: "normal",
-          authorType: "agent",
-          authorId: agentId,
-          bodyMd: "x",
-          mentions: { users: [], agents: [] },
-          reactions: [],
-        } as never,
-      });
+      await app.db.section(async () =>
+        app.bus.emit("message.created", {
+          message: {
+            id: uuid(),
+            channelId: ch.id,
+            conversationId: ch.id,
+            seq: 1,
+            kind: "normal",
+            authorType: "agent",
+            authorId: agentId,
+            bodyMd: "x",
+            mentions: { users: [], agents: [] },
+            reactions: [],
+          } as never,
+        }),
+      );
       expect(await seen).toMatchObject({ authorType: "agent", authorId: agentId });
     });
   });
@@ -304,7 +316,9 @@ describe("통합 — 읽지 않음 팬아웃", () => {
     it("A 의 소켓 1 이 보내면 ack 에 저장된 위치, 소켓 2 가 conversation.read 를 받는다 — B 는 받지 않는다", async () => {
       await ready();
       const ch = await channel();
+      const ownRead = waitFor(bs, "conversation.read");
       const sent = unwrap(await send(bs, ch.id)).message;
+      await ownRead; // 자기 글의 읽음은 답보다 늦게 온다
       const seenB = recordEvents(bs, ["conversation.read"]);
       const got = waitFor(a2, "conversation.read");
       const res = await a1.emitWithAck("conversation.read", {
@@ -331,7 +345,9 @@ describe("통합 — 읽지 않음 팬아웃", () => {
         const [s1, s2] = [await wire(token), await wire(token)];
         bs = await wire(b.token);
         const ch = await channel();
+        const ownRead = waitFor(bs, "conversation.read");
         const sent = unwrap(await send(bs, ch.id)).message;
+        await ownRead;
         const seenB = recordEvents(bs, ["conversation.read"]);
         const got = waitFor(s2, "conversation.read");
         expect(
@@ -392,7 +408,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
         bodyMd: "old",
         clientMsgId: `arch-${++n}`,
       });
-      app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, ch.id)).run();
+      await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, ch.id));
       expect(await a1.emitWithAck("conversation.read", { conversationId, seq: 1 })).toEqual({
         ok: true,
         data: { lastReadSeq: 1 },
@@ -418,7 +434,9 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = await channel();
       const first = unwrap(await send(bs, ch.id)).message;
       const seen = recordEvents(a2, ["conversation.read"]);
+      const got = waitFor(a2, "conversation.read");
       const sent = unwrap(await send(a1, ch.id, { conversationId: undefined, newConversation: {} })).message;
+      await got;
       await roundTrip(a2);
       expect(sent.conversationId).not.toBe(first.conversationId);
       expect(seen.map((e) => e.payload)).toEqual([

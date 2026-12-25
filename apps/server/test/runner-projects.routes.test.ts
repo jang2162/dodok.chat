@@ -1,7 +1,9 @@
+import { inOrg } from "./helpers/db";
 /**
  * 러너 일반화 계획 태스크 4 — 「러너」 탭 REST(러너 목록·둘러보기·프로젝트·옮기기), 러너 에이전트 만들기·고치기의 천장 대조, 토큰
  * 다시 발급(PR7·Review Focus 5). 실제 서버(실제 러너 어댑터) + 가짜 러너(`/runner` 에 붙는 socket.io-client). 모델 런 0
  */
+import { one } from "../src/db/client";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import {
   type Agent,
@@ -17,7 +19,7 @@ import { io } from "socket.io-client";
 import { v7 as uuid } from "uuid";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
-import { agents, agentSessions, runnerProjects, workspaces } from "../src/db/schema.sqlite";
+import { agents, agentSessions, runnerProjects, workspaces } from "../src/db/schema";
 import { runnerAgentDefinition } from "../src/modules/runners/definition";
 import { RUNNER_TOKEN_FILE } from "../src/modules/runners/routes";
 import {
@@ -177,8 +179,10 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
 
   it("다른 워크스페이스의 러너는 없는 것과 같은 404 — 둘러보기·프로젝트 목록·더하기·옮기기 대상 [태스크 4 리뷰 T5]", async () => {
     const otherWs = uuid();
-    app.db.insert(workspaces).values({ id: otherWs, name: "other", createdAt: new Date() }).run();
-    const foreign = insertRunnerToken(app.db, otherWs, "foreign");
+    await inOrg(app.db, otherWs)
+      .insert(workspaces)
+      .values({ id: otherWs, name: "other", createdAt: new Date() });
+    const foreign = await insertRunnerToken(inOrg(app.db, otherWs), otherWs, "foreign");
     const { id } = await runnerWith("ws-home");
     const project = await projectOf(id, "ws-home");
     for (const [method, url, body] of [
@@ -593,9 +597,9 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
         const refused = await call(admin, "PATCH", `/agents/${blocked.id}`, { allowOutsideWorkdir: true });
         expect(refused.statusCode, label).toBe(400);
         expect(refused.json()).toMatchObject({ code: "VALIDATION", details: { field: "outsideWorkdir" } });
-        expect(app.db.select().from(agents).where(eq(agents.id, blocked.id)).get()?.allowOutsideWorkdir).toBe(
-          false,
-        );
+        expect(
+          (await one(app.db.select().from(agents).where(eq(agents.id, blocked.id))))?.allowOutsideWorkdir,
+        ).toBe(false);
         // 끄기는 상한과 상관없다
         expect(
           (await call(admin, "PATCH", `/agents/${blocked.id}`, { allowOutsideWorkdir: false })).statusCode,
@@ -641,7 +645,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
         expect(res.statusCode, JSON.stringify(body)).toBe(400);
         expect(res.json()).toMatchObject({ code: "VALIDATION", details: { field } });
       }
-      expect(app.db.select().from(agents).where(eq(agents.id, agent.id)).get()).toMatchObject({
+      expect(await one(app.db.select().from(agents).where(eq(agents.id, agent.id)))).toMatchObject({
         name: agent.name,
         program: "claude",
         runnerProjectId: projectId,
@@ -703,20 +707,17 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
 
     it("프로젝트 없는 옛 러너 에이전트(0031 이 보관)는 REST 로 되살릴 수 없다 — 400", async () => {
       const id = uuid();
-      app.db
-        .insert(agents)
-        .values({
-          id,
-          workspaceId: app.workspaceId,
-          provider: "runner",
-          program: "claude",
-          providerAgentId: "legacy-coder",
-          handle: "legacy-coder",
-          name: "Legacy",
-          createdAt: new Date(),
-          archivedAt: new Date(),
-        })
-        .run();
+      await app.db.insert(agents).values({
+        id,
+        workspaceId: app.workspaceId,
+        provider: "runner",
+        program: "claude",
+        providerAgentId: "legacy-coder",
+        handle: "legacy-coder",
+        name: "Legacy",
+        createdAt: new Date(),
+        archivedAt: new Date(),
+      });
       const res = await call(admin, "POST", `/agents/${id}/restore`);
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ code: "VALIDATION", details: { field: "runnerProjectId" } });
@@ -747,9 +748,11 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const down = await call(admin, "POST", `/runner-projects/${project.id}/move`, { runnerId: to.id });
       expect(down.statusCode).toBe(503);
 
-      const row = app.db.select().from(runnerProjects).where(eq(runnerProjects.id, project.id)).get();
+      const row = await one(app.db.select().from(runnerProjects).where(eq(runnerProjects.id, project.id)));
       expect(row?.runnerTokenId).toBe(from.id);
-      expect(app.db.select().from(agents).where(eq(agents.id, agent.id)).get()?.runnerTokenId).toBe(from.id);
+      expect((await one(app.db.select().from(agents).where(eq(agents.id, agent.id))))?.runnerTokenId).toBe(
+        from.id,
+      );
       expect(
         (await call(admin, "POST", `/runner-projects/${project.id}/move`, { runnerId: uuid() })).statusCode,
       ).toBe(404);
@@ -783,11 +786,10 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const conversationId = await channelConversation(app.db, channel.id);
       for (const who of [agent, bystander]) {
         await seedAgentSession(app.db, { conversationId, agentId: who.id });
-        app.db
+        await app.db
           .update(agentSessions)
           .set({ providerSessionId: uuid(), deliveredUpTo: new Date("2026-11-27T00:00:00.000Z") })
-          .where(eq(agentSessions.agentId, who.id))
-          .run();
+          .where(eq(agentSessions.agentId, who.id));
       }
       const changed: unknown[] = [];
       const off = app.bus.on("agents.changed", (p) => changed.push(p));
@@ -800,17 +802,20 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
         agentCount: 1,
       });
       expect(changed).toEqual([{}]);
-      expect(app.db.select().from(agents).where(eq(agents.id, agent.id)).get()?.runnerTokenId).toBe(to.id);
-      const sessionOf = (agentId: string) =>
-        app.db.select().from(agentSessions).where(eq(agentSessions.agentId, agentId)).get()
+      expect((await one(app.db.select().from(agents).where(eq(agents.id, agent.id))))?.runnerTokenId).toBe(
+        to.id,
+      );
+      const sessionOf = async (agentId: string) =>
+        (await one(app.db.select().from(agentSessions).where(eq(agentSessions.agentId, agentId))))
           ?.providerSessionId;
-      expect(sessionOf(agent.id)).toBeNull();
-      expect(sessionOf(bystander.id)).not.toBeNull();
+      expect(await sessionOf(agent.id)).toBeNull();
+      expect(await sessionOf(bystander.id)).not.toBeNull();
       // 전달 커서도 비운다 — 다음 런은 최근 대화를 전부 싣는다
-      const cursorOf = (agentId: string) =>
-        app.db.select().from(agentSessions).where(eq(agentSessions.agentId, agentId)).get()?.deliveredUpTo;
-      expect(cursorOf(agent.id)).toBeNull();
-      expect(cursorOf(bystander.id)).not.toBeNull();
+      const cursorOf = async (agentId: string) =>
+        (await one(app.db.select().from(agentSessions).where(eq(agentSessions.agentId, agentId))))
+          ?.deliveredUpTo;
+      expect(await cursorOf(agent.id)).toBeNull();
+      expect(await cursorOf(bystander.id)).not.toBeNull();
       expect(
         (await runnerAgentDefinition(app.db, app.workspaceId, agent.providerAgentId, to.id))?.agent.project,
       ).toEqual({
@@ -874,7 +879,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const tools = await seed("ceil-tools", {});
       const codex = await seed("ceil-codex", { program: "codex" });
       const archived = await seed("ceil-archived", { permissionMode: "acceptEdits" });
-      app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, archived.id)).run();
+      await app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, archived.id));
 
       const move = () => call(admin, "POST", `/runner-projects/${project.id}/move`, { runnerId: to.id });
       const refused = await move();
@@ -886,10 +891,11 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       });
       expect(to.runner.fsRequests).toEqual([]);
       expect(
-        app.db.select().from(runnerProjects).where(eq(runnerProjects.id, project.id)).get()?.runnerTokenId,
+        (await one(app.db.select().from(runnerProjects).where(eq(runnerProjects.id, project.id))))
+          ?.runnerTokenId,
       ).toBe(from.id);
       for (const agent of [ok, high, tools, codex, archived])
-        expect(app.db.select().from(agents).where(eq(agents.id, agent.id)).get()?.runnerTokenId).toBe(
+        expect((await one(app.db.select().from(agents).where(eq(agents.id, agent.id))))?.runnerTokenId).toBe(
           from.id,
         );
 
@@ -903,7 +909,9 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const moved = await move();
       expect(moved.statusCode, moved.body).toBe(200);
       for (const agent of [ok, high, tools, codex, archived])
-        expect(app.db.select().from(agents).where(eq(agents.id, agent.id)).get()?.runnerTokenId).toBe(to.id);
+        expect((await one(app.db.select().from(agents).where(eq(agents.id, agent.id))))?.runnerTokenId).toBe(
+          to.id,
+        );
     });
 
     it("작업 디렉터리 밖 허용을 켠 에이전트는 그 상한을 열지 않은 러너로 옮기지 않는다 — 400(item outsideWorkdir), 끄면 옮겨진다", async () => {
@@ -982,7 +990,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
     expect(runner.disconnectReasons).toContain("io server disconnect");
     expect(await tryRunner(app.url, issued.token)).toBe("UNAUTHORIZED");
     expect(await tryRunner(app.url, again.token)).toBe("connected");
-    expect(app.db.select().from(agents).where(eq(agents.id, agent.id)).get()?.runnerTokenId).toBe(
+    expect((await one(app.db.select().from(agents).where(eq(agents.id, agent.id))))?.runnerTokenId).toBe(
       issued.record.id,
     );
     expect(lines.join("\n")).not.toContain(again.token.slice(4));
@@ -1098,7 +1106,7 @@ describe("다시 발급과 열린 런·보관한 프로젝트의 런 [Review Foc
 
   const runOf = (log: WireLog, agentId: string, n = 0) =>
     log.until(
-      () =>
+      async () =>
         log.states
           .filter((s) => s.agentId === agentId)
           .filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i)[n],
@@ -1128,7 +1136,8 @@ describe("다시 발급과 열린 런·보관한 프로젝트의 런 [Review Foc
       error: { code: "ADAPTER_UNAVAILABLE" },
     });
     const card = await log.until(
-      () => log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
+      async () =>
+        log.created.find((m) => m.systemMeta?.kind === "run_error" && m.systemMeta.runId === run.id),
       "다시 실행 카드",
     );
     expect(card.components?.blocks).toEqual([
@@ -1136,12 +1145,12 @@ describe("다시 발급과 열린 런·보관한 프로젝트의 런 [Review Foc
     ]);
     expect(await tryRunner(live.app.url, issued.token)).toBe("UNAUTHORIZED");
     expect(
-      live.app.db.select().from(runnerProjects).where(eq(runnerProjects.id, projectId)).get(),
+      await one(live.app.db.select().from(runnerProjects).where(eq(runnerProjects.id, projectId))),
     ).toMatchObject({
       runnerTokenId: issued.record.id,
       archivedAt: null,
     });
-    expect(live.app.db.select().from(agents).where(eq(agents.id, coder.id)).get()).toMatchObject({
+    expect(await one(live.app.db.select().from(agents).where(eq(agents.id, coder.id)))).toMatchObject({
       runnerTokenId: issued.record.id,
       runnerProjectId: projectId,
       archivedAt: null,

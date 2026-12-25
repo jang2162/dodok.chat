@@ -1,3 +1,4 @@
+import { one } from "../src/db/client";
 import { User } from "@dodok/shared";
 import { mkdirSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -9,8 +10,8 @@ import { v7 as uuidv7 } from "uuid";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { App } from "../src/app";
 import { OWNER_EMAIL, verifySessionToken } from "../src/auth";
-import { account, session, user } from "../src/db/auth-schema";
-import { memberships, users } from "../src/db/schema.sqlite";
+import { account, session, user } from "../src/db/schema";
+import { memberships, users } from "../src/db/schema";
 import { BETTER_AUTH_HTTP_PATHS } from "../src/auth/routes";
 import { bootTestApp, login, TEST_LOCAL_TOKEN, userWithRole } from "./helpers/app";
 
@@ -19,7 +20,6 @@ let tmpDir: string | undefined;
 afterEach(async () => {
   await app?.close();
   if (tmpDir) {
-    app?.db.$client.close();
     rmSync(tmpDir, { recursive: true, force: true });
   }
   app = undefined;
@@ -60,7 +60,7 @@ describe("auth", () => {
       status: { mode: "auto", modeUntil: null, message: null, dndAllowApprovals: true },
     });
     // sessionId 는 세션 행의 id 다 — 토큰 원문이 아니다(wire 소켓이 socket.data 에 둔다)
-    const row = app.db.select().from(session).where(eq(session.token, sessionToken)).get();
+    const row = await one(app.db.login.select().from(session).where(eq(session.token, sessionToken)));
     expect(await verifySessionToken(app.auth, sessionToken)).toEqual({ userId: me.id, sessionId: row?.id });
     expect(row?.id).not.toBe(sessionToken);
     expect(await verifySessionToken(app.auth, "nope")).toBeNull();
@@ -73,15 +73,15 @@ describe("auth", () => {
     app = await bootTestApp();
     const id = app.ownerUserId;
     expect(id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(app.db.select().from(user).all()).toEqual([
+    expect(await app.db.login.select().from(user)).toEqual([
       expect.objectContaining({ id, email: OWNER_EMAIL, name: "owner", emailVerified: true }),
     ]);
-    const accounts = app.db.select().from(account).all();
+    const accounts = await app.db.login.select().from(account);
     expect(accounts).toEqual([
       expect.objectContaining({ userId: id, providerId: "credential", accountId: id }),
     ]);
     expect(accounts[0]?.password).not.toContain(TEST_LOCAL_TOKEN);
-    expect(app.db.select().from(users).all()).toEqual([
+    expect(await app.db.select().from(users)).toEqual([
       expect.objectContaining({
         id,
         workspaceId: app.workspaceId,
@@ -91,7 +91,7 @@ describe("auth", () => {
         authProvider: "local",
       }),
     ]);
-    expect(app.db.select().from(memberships).all()).toEqual([
+    expect(await app.db.select().from(memberships)).toEqual([
       expect.objectContaining({ workspaceId: app.workspaceId, userId: id, role: "owner" }),
     ]);
   });
@@ -146,7 +146,6 @@ describe("auth", () => {
     const oldSession = (await local(first, TEST_LOCAL_TOKEN)).json().sessionToken as string;
     expect(await verifySessionToken(first.auth, oldSession)).toMatchObject({ userId: ownerId });
     await first.close();
-    first.db.$client.close();
 
     const NEW_TOKEN = "n".repeat(20);
     app = await bootTestApp({ DODOK_DB_PATH, LOCAL_AUTH_TOKEN: NEW_TOKEN });
@@ -157,9 +156,9 @@ describe("auth", () => {
     const ok = await local(app, NEW_TOKEN);
     expect(ok.statusCode).toBe(200);
     expect(ok.json().user.id).toBe(ownerId);
-    expect(app.db.select().from(user).all()).toHaveLength(1);
-    expect(app.db.select().from(users).all()).toHaveLength(1);
-    expect(app.db.select().from(memberships).all()).toHaveLength(1);
+    expect(await app.db.login.select().from(user)).toHaveLength(1);
+    expect(await app.db.select().from(users)).toHaveLength(1);
+    expect(await app.db.select().from(memberships)).toHaveLength(1);
   });
 
   it("owner 외에는 가입할 수 없고, Better Auth 의 이메일 사인인은 HTTP 로 열려 있지 않다", async () => {
@@ -171,7 +170,7 @@ describe("auth", () => {
       payload: { email: "intruder@example.com", password: "p".repeat(20), name: "intruder" },
     });
     expect(signUp.statusCode).toBe(404);
-    expect(app.db.select().from(user).all()).toHaveLength(1);
+    expect(await app.db.login.select().from(user)).toHaveLength(1);
 
     // 레이트리밋이 걸린 /api/v1/auth/local 을 우회해 토큰을 대입하지 못하게
     const signIn = await app.fastify.inject({

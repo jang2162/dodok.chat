@@ -5,8 +5,8 @@
 import { type Agent, MAX_INVITED_AGENTS, type TeamRole } from "@dodok/shared";
 import { authorizeChannelMemberAdd, authorizeChannelMemberRemove } from "../../auth/policies";
 import { eq } from "drizzle-orm";
-import type { DbOrTx } from "../../db/client";
-import { users } from "../../db/schema.sqlite";
+import { type DbOrTx, one } from "../../db/client";
+import { users } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import { josa } from "../../util/josa";
 import { getAgent } from "../agents/service";
@@ -100,7 +100,7 @@ export async function inviteNoticeBody(
   input: { byUserId: string; agentHandle: string; verb: string },
 ): Promise<string> {
   const who =
-    (await db.select({ handle: users.handle }).from(users).where(eq(users.id, input.byUserId)).get())
+    (await one(db.select({ handle: users.handle }).from(users).where(eq(users.id, input.byUserId))))
       ?.handle ?? "알 수 없음";
   const agent = input.agentHandle;
   return `@${who} ${josa(who, "이", "가")} @${agent} ${josa(agent, "을", "를")} ${input.verb}`;

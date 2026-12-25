@@ -1,37 +1,88 @@
-import Database from "better-sqlite3";
-import { beforeEach, describe, expect, it } from "vitest";
-import { createSections, released, type Sections } from "../src/db/section";
+import { sql } from "drizzle-orm";
+import { v7 as uuidv7 } from "uuid";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createOrgDb, type Db } from "../src/db/client";
+import { released } from "../src/db/section";
+import { createTemplate, type TestDb } from "./helpers/pg";
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe("구역", () => {
-  let sqlite: Database.Database;
-  let s: Sections;
-  const rows = () => sqlite.prepare("SELECT v FROM t ORDER BY rowid").pluck().all();
-  const put = (v: number) => sqlite.prepare("INSERT INTO t VALUES (?)").run(v);
-  beforeEach(() => {
-    sqlite = new Database(":memory:");
-    sqlite.exec("CREATE TABLE t (v INTEGER)");
-    s = createSections(sqlite);
+  let template: Awaited<ReturnType<typeof createTemplate>>;
+  let base: TestDb;
+  let s: Db;
+  /** 다른 연결에서 본다 — 저장된 것만 보인다 */
+  const rows = async () =>
+    (await base.pg.pool.query("SELECT v FROM t ORDER BY n")).rows.map((r) => r.v as number);
+  const put = (v: number, db = s) => db.execute(sql`INSERT INTO t (v) VALUES (${v})`);
+  const seen = async (db = s) =>
+    (await db.execute(sql`SELECT count(*)::int AS n FROM t`)).rows[0]?.n as number;
+  const bad = (db = s) => db.execute(sql`INSERT INTO t (v) VALUES (NULL)`);
+  beforeAll(async () => {
+    template = await createTemplate();
+    base = await template.clone();
+    await base.pg.pool.query(
+      "CREATE TABLE t (v int NOT NULL, n serial); GRANT ALL ON t, t_n_seq TO app_user",
+    );
+  });
+  afterAll(async () => {
+    await base.drop();
+    await template.drop();
+  });
+  beforeEach(async () => {
+    await base.pg.pool.query("TRUNCATE t RESTART IDENTITY");
+    s = createOrgDb(base.pg, uuidv7());
   });
 
   it("읽고 기다렸다 쓰는 일 50개를 겹쳐도 하나씩 돈다", async () => {
     const bump = async () => {
-      const n = rows().length;
+      const n = await seen();
       await tick();
-      put(n);
+      await put(n);
     };
     await Promise.all(Array.from({ length: 50 }, () => s.section(bump)));
-    expect(rows()).toEqual(Array.from({ length: 50 }, (_, i) => i));
+    expect(await rows()).toEqual(Array.from({ length: 50 }, (_, i) => i));
   });
-  it("구역이 없으면 같은 일이 틀린다 — 위 시험이 무언가를 재고 있는지", async () => {
-    const bump = async () => {
-      const n = rows().length;
-      await tick();
-      put(n);
+  it("줄이 다르면(다른 조직) 서로 기다리지 않는다 — 위 시험이 무언가를 재고 있는지", async () => {
+    let arrived = 0;
+    const bump = async (db: Db) => {
+      const n = await seen(db);
+      arrived++;
+      while (arrived < 3) await tick();
+      await put(n, db);
     };
-    await Promise.all(Array.from({ length: 5 }, bump));
-    expect(rows()).toEqual([0, 0, 0, 0, 0]);
+    const five = Array.from({ length: 3 }, () => createOrgDb(base.pg, uuidv7()));
+    await Promise.all(five.map((db) => db.section(() => bump(db))));
+    expect(await rows()).toEqual([0, 0, 0]);
+  });
+  it("idle 둘이 함께 기다려도 끝난다 — 서로를 일로 보지 않는다", async () => {
+    const done: number[] = [];
+    const work = s.section(async () => {
+      await tick();
+      done.push(1);
+      s.later(
+        async () => void done.push(2),
+        () => {},
+      );
+    });
+    await Promise.all([s.idle(), s.idle(), s.idle()]);
+    expect(done).toEqual([1, 2]);
+    await work;
+  });
+  it("구역에서 건 타이머가 끼어들어도 연결이 새지 않는다", async () => {
+    const strays: Promise<unknown>[] = [];
+    for (let i = 0; i < 20; i++)
+      await s.section(async () => {
+        await put(i);
+        // 기다리지 않은 질의 — 구역이 끝나는 때와 겹친다
+        for (let k = 0; k < 3; k++)
+          setTimeout(() => strays.push(Promise.allSettled([Promise.resolve(put(100))])), k);
+        await tick();
+      });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await Promise.all(strays);
+    await s.idle();
+    expect(base.pg.pool.totalCount).toBe(base.pg.pool.idleCount);
   });
   it("안에서 다시 부르면 이어 쓴다 — 스스로를 기다리지 않는다", async () => {
     const order: string[] = [];
@@ -49,44 +100,44 @@ describe("구역", () => {
   });
   it("구역이 던지면 다음이 이어 돌고, 이미 쓴 것은 남는다", async () => {
     const failed = s.section(async () => {
-      put(1);
+      await put(1);
       throw new Error("x");
     });
     const next = s.section(async () => put(2));
     await expect(failed).rejects.toThrow("x");
     await next;
-    expect(rows()).toEqual([1, 2]);
+    expect(await rows()).toEqual([1, 2]);
   });
   it("트랜잭션이 던지면 되돌리고, 저장 뒤의 일도 하지 않는다", async () => {
     const sent: number[] = [];
     await expect(
       s.tx(async () => {
-        put(1);
+        await put(1);
         s.afterCommit(() => sent.push(1));
         await tick();
         throw new Error("x");
       }),
     ).rejects.toThrow("x");
-    expect(rows()).toEqual([]);
+    expect(await rows()).toEqual([]);
     expect(sent).toEqual([]);
   });
   it("안쪽 트랜잭션만 되돌릴 수 있다", async () => {
     const sent: number[] = [];
     await s.tx(async () => {
-      put(1);
+      await put(1);
       s.afterCommit(() => sent.push(1));
       await s
         .tx(async () => {
-          put(2);
+          await put(2);
           s.afterCommit(() => sent.push(2));
           throw new Error("x");
         })
         .catch(() => {});
-      put(3);
+      await put(3);
       s.afterCommit(() => sent.push(3));
       expect(sent).toEqual([]);
     });
-    expect(rows()).toEqual([1, 3]);
+    expect(await rows()).toEqual([1, 3]);
     expect(sent).toEqual([1, 3]);
   });
   it("저장 뒤의 일은 저장된 순서대로다", async () => {
@@ -94,26 +145,26 @@ describe("구역", () => {
     await Promise.all(
       [1, 2, 3].map((v) =>
         s.tx(async () => {
-          put(v);
+          await put(v);
           s.afterCommit(() => sent.push(v));
           await tick();
         }),
       ),
     );
-    expect(sent).toEqual(rows());
+    expect(sent).toEqual(await rows());
   });
   it("띄워 두는 일은 구역에 들지 않고 줄을 선다 — 되돌려도 휩쓸리지 않는다", async () => {
     let started: Promise<unknown> | undefined;
     await s
       .tx(async () => {
-        put(1);
+        await put(1);
         started = s.detached(() => s.section(async () => put(2)));
         await tick();
         throw new Error("x");
       })
       .catch(() => {});
     await started;
-    expect(rows()).toEqual([2]);
+    expect(await rows()).toEqual([2]);
   });
   it("구역이 끝난 뒤에도 도는 일은 남의 구역에 끼지 않는다", async () => {
     const order: string[] = [];
@@ -176,7 +227,7 @@ describe("구역", () => {
   });
   it("트랜잭션 안에서는 자리를 비울 수 없다", async () => {
     await expect(s.tx(async () => released(async () => 1))).rejects.toThrow("트랜잭션 안에서");
-    expect(sqlite.inTransaction).toBe(false);
+    await expect(s.tx(async () => 1)).resolves.toBe(1);
   });
   it("later 는 던진 것을 받아 줄 곳으로 보낸다", async () => {
     const failed: unknown[] = [];
@@ -229,5 +280,115 @@ describe("구역", () => {
     });
     await s.idle();
     expect(done).toEqual([1, 2]);
+  });
+
+  // ── PostgreSQL 이라서 새로 생긴 것 ─────────────────────────────────────────
+  it("한 구역의 글은 함께 저장되고, 저장 뒤의 일은 다른 연결에서 보일 때 돈다", async () => {
+    let atSend: Promise<number[]> | undefined;
+    await s.section(async () => {
+      await put(1);
+      s.afterCommit(() => (atSend = rows()));
+      await put(2);
+      expect(await rows()).toEqual([]);
+    });
+    expect(await atSend).toEqual([1, 2]);
+  });
+  it("자리를 비우기 전에 쓴 것을 저장하고 알린다", async () => {
+    const sent: string[] = [];
+    await s.section(async () => {
+      await put(1);
+      s.afterCommit(() => sent.push("알림"));
+      await released(async () => {
+        expect(await rows()).toEqual([1]);
+        expect(sent).toEqual(["알림"]);
+      });
+      await put(2);
+    });
+    expect(await rows()).toEqual([1, 2]);
+  });
+  it("tx 안에서 DB 가 거절한 것은 잡고 이어 갈 수 있다", async () => {
+    await s.section(async () => {
+      await put(1);
+      await expect(s.tx(() => bad())).rejects.toThrow();
+      await put(2);
+    });
+    expect(await rows()).toEqual([1, 2]);
+  });
+  it("구역의 첫 tx 가 거절돼도 이어 간다", async () => {
+    await s.section(async () => {
+      await expect(s.tx(() => bad())).rejects.toThrow();
+      await put(2);
+    });
+    expect(await rows()).toEqual([2]);
+  });
+  it("tx 밖에서 거절된 것을 삼켜도 저장된 척하지 않는다 — 모두 되돌리고 던진다", async () => {
+    const sent: number[] = [];
+    await expect(
+      s.section(async () => {
+        await put(1);
+        s.afterCommit(() => sent.push(1));
+        await bad().catch(() => {});
+      }),
+    ).rejects.toThrow(/null value/);
+    expect(await rows()).toEqual([]);
+    expect(sent).toEqual([]);
+    await s.section(() => put(3));
+    expect(await rows()).toEqual([3]);
+  });
+  it("tx 안에서 삼킨 거절도 그 tx 를 되돌린다", async () => {
+    await s.section(async () => {
+      await put(1);
+      await expect(
+        s.tx(async () => {
+          await put(2);
+          await bad().catch(() => {});
+        }),
+      ).rejects.toThrow(/null value/);
+    });
+    expect(await rows()).toEqual([1]);
+  });
+  it("겹쳐 보낸 질의도 한 연결에서 차례로 돈다", async () => {
+    await s.section(async () => void (await Promise.all([1, 2, 3, 4].map((v) => put(v)))));
+    expect(await rows()).toEqual([1, 2, 3, 4]);
+  });
+  it("구역 밖의 질의는 보내지 않고 던진다", async () => {
+    await expect(put(1)).rejects.toMatchObject({ cause: { message: expect.stringContaining("구역 밖") } });
+    expect(await rows()).toEqual([]);
+  });
+  it("질의가 없는 구역은 연결을 쓰지 않는다", async () => {
+    const before = base.pg.pool.totalCount - base.pg.pool.idleCount;
+    await s.section(async () => {
+      await tick();
+      expect(base.pg.pool.totalCount - base.pg.pool.idleCount).toBe(before);
+    });
+  });
+  it("DB 연결이 끊겨도 줄은 간다", async () => {
+    await expect(
+      s.section(async () => {
+        await put(1);
+        const { rows: found } = await s.execute(sql`SELECT pg_backend_pid() AS pid`);
+        await base.pg.pool.query("SELECT pg_terminate_backend($1)", [found[0]?.pid]);
+        await put(2);
+      }),
+    ).rejects.toThrow();
+    await s.section(() => put(3));
+    expect(await rows()).toEqual([3]);
+  });
+
+  it("idle 은 바깥 일을 기다리는 구역을 기다리지 않고, 줄로 돌아온 뒤에는 기다린다", async () => {
+    let answer = () => {};
+    const seen: string[] = [];
+    const work = s.section(async () => {
+      await released(() => new Promise<void>((resolve) => (answer = resolve)));
+      await put(1);
+      seen.push("끝");
+    });
+    await Promise.all([s.idle(), s.idle()]);
+    expect(seen).toEqual([]);
+    answer();
+    await tick();
+    await s.idle();
+    expect(seen).toEqual(["끝"]);
+    await work;
   });
 });

@@ -1,7 +1,7 @@
 import type { Run } from "@dodok/shared";
 import { and, eq, gte, isNull, sql } from "drizzle-orm";
-import type { Db } from "../../db/client";
-import { conversations, messages } from "../../db/schema.sqlite";
+import { type Db, one } from "../../db/client";
+import { conversations, messages } from "../../db/schema";
 import { apiError } from "../../http/errors";
 import type { ServerBus } from "../../realtime/bus";
 import { getAgent, isAgentActive } from "../agents/service";
@@ -87,22 +87,23 @@ export function createRunGate(deps: {
     at: Date,
   ): Promise<boolean> {
     const midnight = new Date(at.getFullYear(), at.getMonth(), at.getDate());
-    const row = await db
-      .select({ id: messages.id })
-      .from(messages)
-      .where(
-        and(
-          eq(messages.conversationId, conversationId),
-          threadRootId === undefined
-            ? isNull(messages.threadRootId)
-            : eq(messages.threadRootId, threadRootId),
-          gte(messages.createdAt, midnight),
-          sql`json_extract(${messages.systemMeta}, '$.kind') = 'run_limit'`,
-          sql`json_extract(${messages.systemMeta}, '$.limit.scope') = ${scope}`,
-        ),
-      )
-      .limit(1)
-      .get();
+    const row = await one(
+      db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            threadRootId === undefined
+              ? isNull(messages.threadRootId)
+              : eq(messages.threadRootId, threadRootId),
+            gte(messages.createdAt, midnight),
+            sql`${messages.systemMeta} ->> 'kind' = 'run_limit'`,
+            sql`${messages.systemMeta} -> 'limit' ->> 'scope' = ${scope}`,
+          ),
+        )
+        .limit(1),
+    );
     return row !== undefined;
   }
 
@@ -113,11 +114,12 @@ export function createRunGate(deps: {
   ): Promise<LimitHit | null> {
     const at = now();
     const channelId = (
-      await db
-        .select({ channelId: conversations.channelId })
-        .from(conversations)
-        .where(eq(conversations.id, conversationId))
-        .get()
+      await one(
+        db
+          .select({ channelId: conversations.channelId })
+          .from(conversations)
+          .where(eq(conversations.id, conversationId)),
+      )
     )?.channelId;
     // 통과로 두면 채널 id 처럼 잘못 넘긴 id 가 조용히 「한도 안」이 된다 — check 만 부르는 자리(상호작용)는 FK 로도 못 막는다
     if (channelId === undefined) throw apiError("NOT_FOUND", "conversation not found");

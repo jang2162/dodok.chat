@@ -6,9 +6,9 @@ import {
   THREAD_UPDATE_REPLIES_MAX,
   THREAD_UPDATE_REPLY_TEXT_MAX,
 } from "@dodok/shared";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, or, sql, lt } from "drizzle-orm";
 import type { DbOrTx } from "../../db/client";
-import { agentSessions, messages } from "../../db/schema.sqlite";
+import { agentSessions, messages } from "../../db/schema";
 import { sessionParticipants } from "../conversations/invited-agents";
 import { excerptOf, mentionHandles } from "../reactions/service";
 import { clip, DELETED_MESSAGE_TEXT, resolveAuthors, withPlaceholder } from "../runs/context";
@@ -39,22 +39,21 @@ export async function pendingThreadUpdatesFor(
     isNotNull(messages.threadRootId),
     gt(messages.createdAt, q.since),
   );
-  const lastAt = sql<number>`max(${messages.createdAt})`;
+  const lastAt = sql<Date>`max(${messages.createdAt})`.mapWith(messages.createdAt);
   // 지운 답글은 새 답글 수에 세지 않는다(메시지 수정·삭제 스펙 5.5) — recent 에는 「(삭제된 메시지)」 한 줄로 남는다
   const all = await db
     .select({
       rootId: messages.threadRootId,
-      count: sql<number>`count(*) filter (where ${messages.deletedAt} is null)`,
+      count: sql<number>`count(*) filter (where ${messages.deletedAt} is null)::int`,
       lastAt,
     })
     .from(messages)
     .where(scope)
     .groupBy(messages.threadRootId)
-    .orderBy(desc(lastAt), desc(sql`max(${messages.seq})`))
-    .all();
+    .orderBy(desc(lastAt), desc(sql`max(${messages.seq})`));
   if (all.length === 0) return { updates: [] };
   // 커서는 지운 답글까지 고려한 시각으로 올린다 — 새 답글이 모두 지워진 스레드는 싣지 않지만 다시 고르지도 않게
-  const latestAt = new Date(all[0]?.lastAt ?? q.since.getTime());
+  const latestAt = all[0]?.lastAt ?? q.since;
   const threads = all.filter((t) => t.count > 0);
   if (threads.length === 0) return { updates: [], latestAt };
 
@@ -81,7 +80,6 @@ export async function pendingThreadUpdatesFor(
               .where(and(scope, eq(messages.threadRootId, t.rootId)))
               .orderBy(desc(messages.seq))
               .limit(THREAD_UPDATE_REPLIES_MAX)
-              .all()
           ).reverse(),
         ] as const,
     ),
@@ -103,7 +101,6 @@ export async function pendingThreadUpdatesFor(
             picked.map((t) => t.rootId),
           ),
         )
-        .all()
     ).map((r) => [r.id, r]),
   );
   const channelId = [...roots.values()][0]?.channelId;
@@ -161,11 +158,7 @@ export async function advanceThreadRepliesCursor(db: DbOrTx, sessionRowId: strin
     .where(
       and(
         eq(agentSessions.id, sessionRowId),
-        or(
-          isNull(agentSessions.threadRepliesSeenAt),
-          sql`${agentSessions.threadRepliesSeenAt} < ${to.getTime()}`,
-        ),
+        or(isNull(agentSessions.threadRepliesSeenAt), lt(agentSessions.threadRepliesSeenAt, to)),
       ),
-    )
-    .run();
+    );
 }

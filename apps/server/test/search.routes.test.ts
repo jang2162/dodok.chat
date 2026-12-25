@@ -2,7 +2,7 @@ import { SEARCH_SNIPPET_CLOSE, SEARCH_SNIPPET_OPEN, SearchResult } from "@dodok/
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { opsEvents } from "../src/db/schema.sqlite";
+import { opsEvents } from "../src/db/schema";
 import { LIMITS } from "../src/modules/ops/limits";
 import { createAutomationMessage, createUserMessage } from "../src/modules/messages/service";
 import { bootTestApp, login } from "./helpers/app";
@@ -151,7 +151,7 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
       headers: t.headers,
     });
     expect(channels.statusCode).toBe(200);
-    const rows = t.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "ratelimit")).all();
+    const rows = await t.app.db.select().from(opsEvents).where(eq(opsEvents.kind, "ratelimit"));
     expect(rows.map((r) => r.key)).toEqual(["rest:/api/v1/search"]);
     clock.t += 60_000;
     expect((await t.search("q=abc")).statusCode).toBe(200);

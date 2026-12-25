@@ -72,13 +72,23 @@ type Handler<K extends keyof BusEvents> =
  */
 export class ServerBus {
   readonly #handlers = new Map<keyof BusEvents, Handler<never>[]>();
+  readonly #section: (work: () => Promise<void>) => Promise<void>;
+
+  /** `section` 은 조직의 `db.section` — 구역 밖에서 알려도 받는 쪽은 구역에서 돈다. 받는 쪽이 DB 를 읽는다 */
+  constructor(section: (work: () => Promise<void>) => Promise<void> = (work) => work()) {
+    this.#section = section;
+  }
 
   async emit<K extends keyof BusEvents>(event: K, payload: BusEvents[K]): Promise<void> {
     // 부르는 사이 떼거나 붙여도 이번 알림은 시작할 때의 목록으로
-    for (const handler of [...(this.#handlers.get(event) ?? [])] as Handler<K>[]) {
-      const pending = handler(payload) as Promise<void> | undefined;
-      if (pending) await pending;
-    }
+    const handlers = [...(this.#handlers.get(event) ?? [])] as Handler<K>[];
+    if (handlers.length === 0) return;
+    await this.#section(async () => {
+      for (const handler of handlers) {
+        const pending = handler(payload) as Promise<void> | undefined;
+        if (pending) await pending;
+      }
+    });
   }
 
   /** 해제 함수를 돌려준다. */

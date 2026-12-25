@@ -7,8 +7,8 @@ import { ATTACHMENT_LIMITS } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Db } from "../src/db/client";
-import { attachments, users } from "../src/db/schema.sqlite";
+import { type Db, one } from "../src/db/client";
+import { attachments, users } from "../src/db/schema";
 import {
   claimBridgeAttachments,
   claimUserAttachments,
@@ -32,13 +32,13 @@ import { type BlobLocks, createBlobLocks } from "../src/modules/attachments/stor
 import { createChannel } from "../src/modules/channels/service";
 import { createUserMessage } from "../src/modules/messages/service";
 import { ServerBus } from "../src/realtime/bus";
-import { newTestDb } from "./helpers/db";
+import { newTestDb, tid } from "./helpers/db";
 import { insertGateway } from "./helpers/gateways";
 import { MEMORY_S3_CONFIG, type MemoryS3, memoryS3 } from "./helpers/memory-s3";
 import { HTML_BYTES, makePng, PDF_BYTES, SVG_BYTES } from "./helpers/png";
 import { channelConversation, seedWorkspace } from "./helpers/seed";
 
-const RUNNER = "runner-token-1";
+const RUNNER = tid("runner-token-1");
 const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 // 같은 시험 묶음을 로컬 디스크와 메모리 흉내 S3 두 저장소로 돌린다(S3 스펙 4장). 디스크를 직접 만지는 시험은 로컬만
@@ -59,24 +59,22 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
   let msgInA: string;
 
   beforeEach(async () => {
-    db = newTestDb();
+    db = await newTestDb();
     dir = await mkdtemp(join(tmpdir(), "dodok-attachments-"));
     s3 = backend === "s3" ? memoryS3() : undefined;
     store = s3 ? createS3BlobStore(MEMORY_S3_CONFIG, s3.client) : createLocalBlobStore(dir);
-    const seeded = seedWorkspace(db, { userHandle: "alice" });
+    const seeded = await seedWorkspace(db, { userHandle: "alice" });
     ws = seeded.workspaceId;
     alice = seeded.userId;
     bob = uuid();
-    db.insert(users)
-      .values({
-        id: bob,
-        workspaceId: ws,
-        handle: "bob",
-        displayName: "bob",
-        authProvider: "local",
-        createdAt: new Date(),
-      })
-      .run();
+    await db.insert(users).values({
+      id: bob,
+      workspaceId: ws,
+      handle: "bob",
+      displayName: "bob",
+      authProvider: "local",
+      createdAt: new Date(),
+    });
     chA = (await createChannel(db, { workspaceId: ws, createdBy: alice, name: "a" })).id;
     chB = (await createChannel(db, { workspaceId: ws, createdBy: alice, name: "b" })).id;
     msgInA = (
@@ -140,7 +138,9 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       { channelId: chA, uploader: { type: "bridge" }, bytes: PDF_BYTES, nameHint: nfd },
     );
     expect(a.name).toBe("회의록.pdf");
-    expect(db.select().from(attachments).where(eq(attachments.id, a.id)).get()?.name).toBe("회의록.pdf");
+    expect((await one(db.select().from(attachments).where(eq(attachments.id, a.id))))?.name).toBe(
+      "회의록.pdf",
+    );
   });
 
   it("사람도 이미지가 아닌 파일을 올린다 — PDF 는 file·application/pdf, SVG 는 file", async () => {
@@ -246,7 +246,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       { channelId: chA, uploader: { type: "user", userId: bob }, bytes: png },
     );
     expect(a.id).not.toBe(b.id);
-    expect(db.select().from(attachments).all()).toHaveLength(2);
+    expect(await db.select().from(attachments)).toHaveLength(2);
     // b 를 메시지에 묶고, a 는 미묶음인 채 25시간 뒤 정리
     await db.tx(async (tx) => markBound(tx, [b.id], msgInA));
     const later = () => new Date(Date.now() + 25 * 3600_000);
@@ -289,13 +289,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     expect(
       await findReadable({ db, store }, old.id, { type: "user", userId: alice, workspaceId: ws }),
     ).toBeUndefined();
-    expect(
-      db
-        .select()
-        .from(attachments)
-        .all()
-        .map((r) => r.id),
-    ).toEqual([fresh.id]);
+    expect((await db.select().from(attachments)).map((r) => r.id)).toEqual([fresh.id]);
   });
 
   it("claimUserAttachments: 올린 사람·같은 채널·미묶음만, 하나라도 틀리면 VALIDATION", async () => {
@@ -385,7 +379,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
 
   it("claimBridgeAttachments: 정본을 낸 Gateway 가 올린 것만 — 다른 Gateway·러너의 정본은 묶지 못한다(멀티 Gateway 스펙 「브리지 첨부 범위」 절)", async () => {
     const [office, home] = [uuid(), uuid()];
-    for (const id of [office, home]) insertGateway(db, ws, { id, name: id.slice(-6) });
+    for (const id of [office, home]) await insertGateway(db, ws, { id, name: id.slice(-6) });
     const fromOffice = await uploadAttachment(
       { db, store },
       { channelId: chA, uploader: { type: "bridge", gatewayId: office }, bytes: PDF_BYTES },
@@ -437,7 +431,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
 
   it("findReadable 브리지: 그 Gateway 가 올린 것(묶이기 전후)만 — 묶였다는 것만으로는 못 본다(트리거 첨부는 attachments.bridge-scope)", async () => {
     const [office, home] = [uuid(), uuid()];
-    for (const id of [office, home]) insertGateway(db, ws, { id, name: id.slice(-6) });
+    for (const id of [office, home]) await insertGateway(db, ws, { id, name: id.slice(-6) });
     const bridge = (gatewayId: string) => ({ type: "bridge", gatewayId }) as const;
     const own = await uploadAttachment(
       { db, store },
@@ -459,21 +453,21 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
   });
 
   it("findReadable 러너: 자기 토큰이 올린 것(묶이기 전후)과 mayRead 가 허락한 것만 — 묶였어도 나머지는 못 본다(판정 R5)", async () => {
-    const [tokenA, tokenB] = ["runner-token-a", "runner-token-b"];
+    const [tokenA, tokenB] = [tid("runner-token-a"), tid("runner-token-b")];
     const runner = (tokenId: string, allowed: string[] = []) =>
       ({ type: "runner", tokenId, mayRead: (id: string) => allowed.includes(id) }) as const;
     const own = await uploadAttachment(
       { db, store },
       { channelId: chA, uploader: { type: "bridge", runnerTokenId: tokenA }, bytes: makePng(3, 1) },
     );
-    expect(db.select().from(attachments).where(eq(attachments.id, own.id)).get()).toMatchObject({
+    expect(await one(db.select().from(attachments).where(eq(attachments.id, own.id)))).toMatchObject({
       uploaderType: "bridge",
       uploaderId: tokenA,
     });
     expect(await findReadable({ db, store }, own.id, runner(tokenA))).toBeDefined();
     expect(await findReadable({ db, store }, own.id, runner(tokenB))).toBeUndefined();
     // 러너가 올린 것은 어느 Gateway 의 것도 아니다 — 묶여도 브리지 뷰어는 못 본다
-    const gateway = insertGateway(db, ws, { id: uuid() });
+    const gateway = await insertGateway(db, ws, { id: uuid() });
     expect(
       await findReadable({ db, store }, own.id, { type: "bridge", gatewayId: gateway.id }),
     ).toBeUndefined();
@@ -514,7 +508,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     );
     const [swept, b] = await Promise.all([sweeping, uploading]);
     expect(swept.rows).toBe(1);
-    expect(db.select().from(attachments).all()).toHaveLength(1);
+    expect(await db.select().from(attachments)).toHaveLength(1);
     await db.tx(async (tx) => markBound(tx, [b.id], msgInA));
     const readable = await findReadable({ db, store }, b.id, {
       type: "user",
@@ -536,13 +530,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     const [b, swept] = await Promise.all([uploading, sweeping]);
     expect(swept).toEqual({ rows: 1, blobs: 0 });
     expect(stored(sha256Of(png))).toBe(true);
-    expect(
-      db
-        .select()
-        .from(attachments)
-        .all()
-        .map((r) => r.id),
-    ).toEqual([b.id]);
+    expect((await db.select().from(attachments)).map((r) => r.id)).toEqual([b.id]);
   });
 
   it("[결함 3] 정리가 행 없음을 확인하고 블롭을 지우는 바로 그 순간 같은 바이트 업로드가 와도 블롭은 남는다(잠금이 직렬화)", async () => {
@@ -571,7 +559,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     const swept = await sweepAttachments({ db, store, now: later, locks });
     await uploading;
     expect(swept).toEqual({ rows: 1, blobs: 1 }); // 정리가 먼저 잠금을 잡아 지웠고
-    expect(db.select().from(attachments).all()).toHaveLength(1);
+    expect(await db.select().from(attachments)).toHaveLength(1);
     expect(stored(sha)).toBe(true); // 업로드가 그 뒤에 다시 썼다
   });
 
@@ -603,13 +591,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       expect(existsSync(oldTmp)).toBe(false);
       expect(existsSync(newTmp)).toBe(true); // 1시간 안 된 .tmp 는 쓰는 중일 수 있다
       expect(existsSync(keptPath)).toBe(true);
-      expect(
-        db
-          .select()
-          .from(attachments)
-          .all()
-          .map((r) => r.id),
-      ).toEqual([kept.id]);
+      expect((await db.select().from(attachments)).map((r) => r.id)).toEqual([kept.id]);
       expect((await readdir(join(orphanPath, ".."))).sort()).toEqual([]);
     },
   );
@@ -634,8 +616,8 @@ describe("attachments service — S3 정리(S3 스펙 S6)", () => {
   };
 
   beforeEach(async () => {
-    db = newTestDb();
-    const seeded = seedWorkspace(db, { userHandle: "alice" });
+    db = await newTestDb();
+    const seeded = await seedWorkspace(db, { userHandle: "alice" });
     chA = (await createChannel(db, { workspaceId: seeded.workspaceId, createdBy: seeded.userId, name: "a" }))
       .id;
     s3 = memoryS3();
@@ -694,13 +676,7 @@ describe("attachments service — S3 정리(S3 스펙 S6)", () => {
       blobs: 0,
     });
     expect(s3.objects.has(keyOf(sha256Of(png)))).toBe(true);
-    expect(
-      db
-        .select()
-        .from(attachments)
-        .all()
-        .map((r) => r.id),
-    ).toEqual([a.id]);
+    expect((await db.select().from(attachments)).map((r) => r.id)).toEqual([a.id]);
   });
 
   it("concurrent same-bytes upload → one PutObject, two rows", async () => {
@@ -711,7 +687,7 @@ describe("attachments service — S3 정리(S3 스펙 S6)", () => {
     expect(a.id).not.toBe(b.id);
     expect(s3.count("PutObject")).toBe(1);
     expect(s3.objects.size).toBe(1);
-    expect(db.select().from(attachments).all()).toHaveLength(2);
+    expect(await db.select().from(attachments)).toHaveLength(2);
   });
 
   it("주기 정리는 버킷 전체를 24시간에 한 번만 훑는다 — 첫 회는 훑고, 그 사이 회는 훑지 않는다", async () => {

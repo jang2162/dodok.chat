@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { io } from "socket.io-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { messages, opsEvents, runs } from "../../src/db/schema.sqlite";
+import { messages, opsEvents, runs } from "../../src/db/schema";
 import { LIMITS } from "../../src/modules/ops/limits";
 import { bootLiveApp, type LiveApp, type LiveAppOptions } from "../helpers/live-app";
 import { makePng } from "../helpers/png";
@@ -46,8 +46,8 @@ describe("레이트리밋 통합", () => {
     live = undefined;
   });
 
-  const opsRows = (l: LiveApp, kind: OpsEventKind) =>
-    l.app.db.select().from(opsEvents).where(eq(opsEvents.kind, kind)).all();
+  const opsRows = async (l: LiveApp, kind: OpsEventKind) =>
+    l.app.db.select().from(opsEvents).where(eq(opsEvents.kind, kind));
 
   it("message.send 11번 연속 — 11번째는 저장·라우팅 전에 RATE_LIMITED, 1분 뒤 같은 clientMsgId 는 한 번만 저장된다", async () => {
     const l = await boot();
@@ -67,31 +67,30 @@ describe("레이트리밋 통합", () => {
     expect(acks.slice(0, 10).every((a) => a.ok)).toBe(true);
     expect(acks[10]).toEqual({ ok: false, error: { code: "RATE_LIMITED", message: "too many requests" } });
 
-    const userMessages = () =>
+    const userMessages = async () =>
       l.app.db
         .select({ id: messages.id, clientMsgId: messages.clientMsgId })
         .from(messages)
-        .where(and(eq(messages.channelId, channel.id), eq(messages.authorType, "user")))
-        .all();
-    const channelRuns = () => l.app.db.select().from(runs).where(eq(runs.channelId, channel.id)).all();
-    expect(userMessages()).toHaveLength(10);
-    await vi.waitFor(() => expect(channelRuns()).toHaveLength(10), { timeout: 5_000 });
-    const saved = new Set(userMessages().map((m) => m.id));
-    expect(channelRuns().every((r) => r.triggerMessageId !== null && saved.has(r.triggerMessageId))).toBe(
-      true,
-    );
+        .where(and(eq(messages.channelId, channel.id), eq(messages.authorType, "user")));
+    const channelRuns = async () => l.app.db.select().from(runs).where(eq(runs.channelId, channel.id));
+    expect(await userMessages()).toHaveLength(10);
+    await vi.waitFor(async () => expect(await channelRuns()).toHaveLength(10), { timeout: 5_000 });
+    const saved = new Set((await userMessages()).map((m) => m.id));
+    expect(
+      (await channelRuns()).every((r) => r.triggerMessageId !== null && saved.has(r.triggerMessageId)),
+    ).toBe(true);
 
     // 「다시 보내기」(Review Focus 4) — 1분 뒤 막혔던 id 는 한 번 저장·라우팅되고, 이미 저장된 id 는 런을 다시 띄우지 않는다
     clock.t += 60_000;
     expect((await send(ids[10] as string)).ok).toBe(true);
     expect((await send(ids[10] as string)).ok).toBe(true);
     expect((await send(ids[0] as string)).ok).toBe(true);
-    expect(userMessages()).toHaveLength(11);
-    await vi.waitFor(() => expect(channelRuns()).toHaveLength(11), { timeout: 5_000 });
+    expect(await userMessages()).toHaveLength(11);
+    await vi.waitFor(async () => expect(await channelRuns()).toHaveLength(11), { timeout: 5_000 });
     await new Promise((done) => setTimeout(done, 100));
-    expect(channelRuns()).toHaveLength(11);
+    expect(await channelRuns()).toHaveLength(11);
 
-    const rows = opsRows(l, "ratelimit");
+    const rows = await opsRows(l, "ratelimit");
     expect(rows.map((r) => [r.key, r.severity, r.count])).toEqual([["wire:message.send", "info", 1]]);
     expect(rows[0]?.detail).toEqual({ ipPrefix: "127.0.0.0/24" });
   });
@@ -109,7 +108,7 @@ describe("레이트리밋 통합", () => {
     await sender.socket.emitWithAck("channel.unsubscribe", { channelId: randomUUID() });
     await watcher.socket.emitWithAck("channel.unsubscribe", { channelId: randomUUID() });
     expect(typed).toBe(LIMITS.wire.chatter.burst);
-    expect(opsRows(l, "ratelimit").map((r) => r.key)).toEqual(["wire:typing"]);
+    expect((await opsRows(l, "ratelimit")).map((r) => r.key)).toEqual(["wire:typing"]);
   });
 
   it("브리지 — 틀린 토큰 10번이면 정상 토큰도 60초 거절, 같은 주소의 /bridge/attachments 는 429, 60초 뒤 저절로 통과", async () => {
@@ -127,7 +126,7 @@ describe("레이트리밋 통합", () => {
     expect(blockedHttp.status).toBe(429);
     expect(JSON.parse(blockedHttp.bytes.toString())).toMatchObject({ code: "RATE_LIMITED" });
 
-    const blocked = opsRows(l, "bridge_auth_blocked");
+    const blocked = await opsRows(l, "bridge_auth_blocked");
     expect(blocked.map((r) => [r.key, r.severity, r.count])).toEqual([["bridge:bridge", "warn", 1]]);
     expect(blocked[0]?.detail).toEqual({ ipPrefix: "127.0.0.0/24", path: "bridge" });
 
@@ -147,7 +146,7 @@ describe("레이트리밋 통합", () => {
 
     for (let i = 0; i < LIMITS.bridgeFail.maxFailures; i++) expect(await hook(`whk_unknown${i}`)).toBe(404);
     expect(await hook("whk_unknown")).toBe(429);
-    expect(opsRows(l, "bridge_auth_blocked").map((r) => r.detail)).toEqual([
+    expect((await opsRows(l, "bridge_auth_blocked")).map((r) => r.detail)).toEqual([
       { ipPrefix: "127.0.0.0/24", path: "webhook" },
     ]);
 
@@ -164,7 +163,7 @@ describe("레이트리밋 통합", () => {
       await expect(l.plugin.reconnect({ token: "wrong" })).rejects.toThrow();
     await expect(l.plugin.reconnect({ token: l.bridgeToken })).rejects.toThrow(/UNAUTHORIZED/);
 
-    const rows = opsRows(l, "bridge_auth_blocked").map((r) => [r.key, r.count, r.detail]);
+    const rows = (await opsRows(l, "bridge_auth_blocked")).map((r) => [r.key, r.count, r.detail]);
     expect(rows.sort()).toEqual([
       ["bridge:bridge", 1, { ipPrefix: "127.0.0.0/24", path: "bridge" }],
       ["bridge:webhook", 1, { ipPrefix: "127.0.0.0/24", path: "webhook" }],
@@ -211,7 +210,7 @@ describe("레이트리밋 통합", () => {
     // 다른 주소·프록시 소켓 주소(127.0.0.1)는 막히지 않았다
     expect(await download("198.51.100.8", l.bridgeToken)).toBe(404);
     expect((await l.plugin.downloadAttachment(attachment.id)).status).toBe(404);
-    expect(opsRows(l, "bridge_auth_blocked").map((r) => r.detail)).toEqual([
+    expect((await opsRows(l, "bridge_auth_blocked")).map((r) => r.detail)).toEqual([
       { ipPrefix: "198.51.100.0/24", path: "bridge" },
     ]);
   });
@@ -227,7 +226,7 @@ describe("레이트리밋 통합", () => {
     for (let i = 0; i < 300; i++) await rest(l, "GET", `/channels/${randomUUID()}`);
     await rest(l, "GET", "/channels");
 
-    const rows = opsRows(l, "ratelimit");
+    const rows = await opsRows(l, "ratelimit");
     expect(rows.map((r) => [r.key, r.count]).sort()).toEqual([
       ["rest:/api/v1/channels", 1],
       ["rest:/api/v1/channels/:id", 301],
@@ -255,7 +254,7 @@ describe("레이트리밋 통합", () => {
     expect(limited.json()).toMatchObject({ code: "RATE_LIMITED" });
     // 업로드가 아닌 REST 는 그대로 통과한다
     expect((await rest(l, "GET", `/channels/${channel.id}`)).status).toBe(200);
-    expect(opsRows(l, "ratelimit").map((r) => r.key)).toEqual(["rest:/api/v1/attachments"]);
+    expect((await opsRows(l, "ratelimit")).map((r) => r.key)).toEqual(["rest:/api/v1/attachments"]);
   });
 
   it("Better Auth /api/auth/* — IP 당 분당 상한을 넘으면 429", async () => {
@@ -265,7 +264,7 @@ describe("레이트리밋 통합", () => {
     for (let i = 0; i < 4; i++) statuses.push((await hit()).statusCode);
     expect(statuses).toEqual([200, 200, 200, 429]);
     expect((await hit()).json()).toMatchObject({ code: "RATE_LIMITED" });
-    expect(opsRows(l, "ratelimit").map((r) => [r.key, r.count])).toEqual([["rest:/api/auth/*", 2]]);
+    expect((await opsRows(l, "ratelimit")).map((r) => [r.key, r.count])).toEqual([["rest:/api/auth/*", 2]]);
   });
 
   it("로컬 로그인 /api/v1/auth/local — LIMITS.localLoginPerMin 을 넘으면 429 와 사건 한 줄", async () => {
@@ -277,7 +276,7 @@ describe("레이트리밋 통합", () => {
     const limited = await attempt();
     expect(limited.statusCode).toBe(429);
     expect(limited.json()).toMatchObject({ code: "RATE_LIMITED" });
-    const rows = opsRows(l, "ratelimit");
+    const rows = await opsRows(l, "ratelimit");
     expect(rows.map((r) => [r.key, r.count])).toEqual([["rest:/api/v1/auth/local", 1]]);
     expect(rows[0]?.detail).toEqual({ ipPrefix: "127.0.0.0/24" });
   });
@@ -291,7 +290,7 @@ describe("레이트리밋 통합", () => {
       extra.once("connect_error", resolve),
     );
     expect(error.data).toEqual({ code: "RATE_LIMITED", message: "too many connections" });
-    expect(opsRows(l, "ratelimit").map((r) => r.key)).toEqual(["wire:connect"]);
+    expect((await opsRows(l, "ratelimit")).map((r) => r.key)).toEqual(["wire:connect"]);
 
     // 하나를 닫으면 다시 들어온다
     sockets.shift()?.close();
@@ -316,7 +315,7 @@ describe("레이트리밋 통합", () => {
       extra.once("connect_error", resolve),
     );
     expect(error.data).toMatchObject({ code: "RATE_LIMITED" });
-    expect(opsRows(l, "ratelimit").map((r) => [r.key, r.detail])).toEqual([
+    expect((await opsRows(l, "ratelimit")).map((r) => [r.key, r.detail])).toEqual([
       ["wire:connect", { ipPrefix: "198.51.100.0/24" }],
     ]);
   });
@@ -351,7 +350,7 @@ describe("레이트리밋 통합", () => {
     expect(await handshake("1.2.3.4, 198.51.100.7", issued.token)).toBe("rejected");
     // 오른쪽 값이 다르면 막힌 주소를 왼쪽에 꾸며 넣어도 통과
     expect(await handshake("198.51.100.7, 198.51.100.9", issued.token)).toBe("connected");
-    expect(opsRows(l, "bridge_auth_blocked").map((r) => r.detail)).toEqual([
+    expect((await opsRows(l, "bridge_auth_blocked")).map((r) => r.detail)).toEqual([
       { ipPrefix: "198.51.100.0/24", path: "runner" },
     ]);
   });
@@ -396,18 +395,18 @@ describe("레이트리밋 통합", () => {
       const frame = () =>
         socket.emit("run.event", { runId, event: { type: "STEP_STARTED", runId, stepName: "x" } });
       for (let i = 0; i < 4; i++) frame();
-      const row = () => opsRows(l, "ratelimit").find((r) => r.key === "runner:run.event");
-      await vi.waitFor(() =>
-        expect(row()).toMatchObject({ count: 1, severity: "info", detail: { dropped: 1 } }),
+      const row = async () => (await opsRows(l, "ratelimit")).find((r) => r.key === "runner:run.event");
+      await vi.waitFor(async () =>
+        expect(await row()).toMatchObject({ count: 1, severity: "info", detail: { dropped: 1 } }),
       );
-      expect(row()?.detail).toHaveProperty("ipPrefix");
+      expect((await row())?.detail).toHaveProperty("ipPrefix");
       // 넷째는 같은 창이라 사건을 새로 쓰지 않는다
       await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(row()?.count).toBe(1);
+      expect((await row())?.count).toBe(1);
 
       clock.t += 60_000; // 창이 지나고 버킷도 찬다(분당 60 — 60초면 가득)
       for (let i = 0; i < 3; i++) frame();
-      await vi.waitFor(() => expect(row()).toMatchObject({ count: 2, detail: { dropped: 2 } }));
+      await vi.waitFor(async () => expect(await row()).toMatchObject({ count: 2, detail: { dropped: 2 } }));
     } finally {
       socket.close();
     }

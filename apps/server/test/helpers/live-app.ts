@@ -22,7 +22,7 @@ import {
   startFakeGateway,
 } from "../fakes/fake-gateway";
 import { type FakePlugin, startFakePlugin } from "../fakes/fake-plugin";
-import { login, noExternalPush, plentyOfDisk } from "./app";
+import { login, noExternalPush, openForTest, withDatabase, plentyOfDisk } from "./app";
 import { testEnv } from "./env";
 import { openclawOf } from "./openclaw";
 
@@ -121,14 +121,15 @@ export async function bootLiveApp(opts: LiveAppOptions = {}): Promise<LiveApp> {
       );
     }
     app = await createApp(
-      loadConfig({
-        ...testEnv,
-        DODOK_DATA_DIR: dir,
-        DODOK_DB_PATH: ":memory:",
-        // 앱마다 따로(testEnv 주석) — dir 아래라 close() 가 함께 지운다
-        DODOK_ATTACHMENTS_DIR: join(dir, "attachments"),
-        ...opts.env,
-      }),
+      loadConfig(
+        await withDatabase({
+          ...testEnv,
+          DODOK_DATA_DIR: dir,
+          // 앱마다 따로(testEnv 주석) — dir 아래라 close() 가 함께 지운다
+          DODOK_ATTACHMENTS_DIR: join(dir, "attachments"),
+          ...opts.env,
+        }),
+      ),
       {
         ...opts.deps,
         latestRunner: opts.deps?.latestRunner ?? createLatestRunnerVersion({ fixed: null }),
@@ -138,6 +139,7 @@ export async function bootLiveApp(opts: LiveAppOptions = {}): Promise<LiveApp> {
         ...(opts.timeouts === undefined ? {} : { timeouts: { ...opts.deps?.timeouts, ...opts.timeouts } }),
       },
     );
+    openForTest(app);
     const added = await mapAsync(specs, async (spec, index) => ({
       name: spec.name,
       gateway: fakeGateways[index] as FakeGateway,

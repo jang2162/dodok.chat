@@ -1,9 +1,11 @@
+import { one } from "../src/db/client";
+import { eachAsync } from "../src/async";
 import { type Attachment, FileListQuery, type FileListItem } from "@dodok/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { App } from "../src/app";
-import { attachments, memberships, messages } from "../src/db/schema.sqlite";
+import { attachments, memberships, messages } from "../src/db/schema";
 import { createAgent } from "../src/modules/agents/service";
 import { listFiles } from "../src/modules/attachments/list";
 import { createChannel } from "../src/modules/channels/service";
@@ -40,13 +42,13 @@ let clock = 1_800_000_000_000;
 const seqOf = new Map<string, number>();
 
 /** 메시지 하나와 그 첨부들을 넣는다. 첨부 id 는 넣는 순서의 반대로 늘게 만든다 — 한 메시지 안 정렬이 id 가 아니라 attachments_json 자리인지 드러나게 */
-function post(
+async function post(
   channelId: string,
   conversationId: string,
   author: Author,
   files: FileSpec[],
   opts: { threadRootId?: string; kind?: string; at?: number } = {},
-): { messageId: string; ids: string[]; createdAt: number } {
+): Promise<{ messageId: string; ids: string[]; createdAt: number }> {
   const createdAt = opts.at ?? (clock += 1000);
   const messageId = uuid();
   const ids = files.map(() => uuid()).reverse();
@@ -60,40 +62,34 @@ function post(
     mime: f.kind === "image" ? "image/png" : "application/octet-stream",
     size: 1,
   }));
-  app.db
-    .insert(messages)
-    .values({
-      id: messageId,
+  await app.db.insert(messages).values({
+    id: messageId,
+    channelId,
+    conversationId,
+    seq,
+    kind: opts.kind ?? "normal",
+    authorType: author.type,
+    authorId: author.id,
+    bodyMd: "",
+    mentions: { agents: [], users: [] },
+    attachments: atts,
+    threadRootId: opts.threadRootId ?? null,
+    createdAt: new Date(createdAt),
+  });
+  await eachAsync(files, async (f, i) =>
+    app.db.insert(attachments).values({
+      id: ids[i] as string,
       channelId,
-      conversationId,
-      seq,
-      kind: opts.kind ?? "normal",
-      authorType: author.type,
-      authorId: author.id,
-      bodyMd: "",
-      mentions: { agents: [], users: [] },
-      attachments: atts,
-      threadRootId: opts.threadRootId ?? null,
+      uploaderType: f.uploaderType ?? (author.type === "user" ? "user" : "bridge"),
+      uploaderId: f.uploaderId === undefined ? author.id : f.uploaderId,
+      kind: f.kind ?? "file",
+      name: f.name,
+      mime: atts[i]?.mime as string,
+      size: 1,
+      sha256: "ab",
+      messageId,
       createdAt: new Date(createdAt),
-    })
-    .run();
-  files.forEach((f, i) =>
-    app.db
-      .insert(attachments)
-      .values({
-        id: ids[i] as string,
-        channelId,
-        uploaderType: f.uploaderType ?? (author.type === "user" ? "user" : "bridge"),
-        uploaderId: f.uploaderId === undefined ? author.id : f.uploaderId,
-        kind: f.kind ?? "file",
-        name: f.name,
-        mime: atts[i]?.mime as string,
-        size: 1,
-        sha256: "ab",
-        messageId,
-        createdAt: new Date(createdAt),
-      })
-      .run(),
+    }),
   );
   return { messageId, ids, createdAt };
 }
@@ -138,11 +134,14 @@ let unboundId: string;
 beforeAll(async () => {
   app = await bootTestApp();
   session = (await login(app)).headers;
-  ownerId = app.db
-    .select({ userId: memberships.userId })
-    .from(memberships)
-    .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.role, "owner")))
-    .get()?.userId as string;
+  ownerId = (
+    await one(
+      app.db
+        .select({ userId: memberships.userId })
+        .from(memberships)
+        .where(and(eq(memberships.workspaceId, app.workspaceId), eq(memberships.role, "owner"))),
+    )
+  )?.userId as string;
   mia = await userWithRole(app, "mia", "member");
   jun = await userWithRole(app, "jun", "member");
   kai = await userWithRole(app, "kai", "member");
@@ -186,8 +185,8 @@ beforeAll(async () => {
   const junKaiS = await seedConversation(app.db, junKai, { createdBy: jun.id });
   zzz = (await createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "zzz" })).id;
   const zzzS = await seedConversation(app.db, zzz);
-  app.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${zzz}`);
-  const other = seedWorkspace(app.db, { userHandle: "stranger" });
+  await app.db.execute(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${zzz}`);
+  const other = await seedWorkspace(app.db, { userHandle: "stranger" });
   foreign = (
     await createChannel(app.db, {
       workspaceId: other.workspaceId,
@@ -198,23 +197,25 @@ beforeAll(async () => {
   const foreignS = await seedConversation(app.db, foreign);
 
   // 대화마다 번갈아 넣는다 — 읽을 수 없는 첨부가 읽을 수 있는 것 사이에 끼어 커서·쪽 자리를 먹는지 보게
-  const root = post(general, generalS1, user(ownerId), [{ name: "general-root.png", kind: "image" }]);
+  const root = await post(general, generalS1, user(ownerId), [{ name: "general-root.png", kind: "image" }]);
   replyRootId = root.messageId;
-  post(miaDm, miaDmS, user(mia.id), [{ name: "mia-dm.pdf" }]);
-  post(general, generalS1, user(mia.id), [{ name: "general-reply.txt" }], { threadRootId: root.messageId });
-  post(miaJun, miaJunS, user(jun.id), [{ name: "mia-jun.pdf" }]);
-  post(junKai, junKaiS, user(kai.id), [{ name: "jun-kai.pdf" }]);
-  post(general, generalS2, { type: "agent", id: agentId }, [
+  await post(miaDm, miaDmS, user(mia.id), [{ name: "mia-dm.pdf" }]);
+  await post(general, generalS1, user(mia.id), [{ name: "general-reply.txt" }], {
+    threadRootId: root.messageId,
+  });
+  await post(miaJun, miaJunS, user(jun.id), [{ name: "mia-jun.pdf" }]);
+  await post(junKai, junKaiS, user(kai.id), [{ name: "jun-kai.pdf" }]);
+  await post(general, generalS2, { type: "agent", id: agentId }, [
     { name: "runner-out.txt", uploaderType: "bridge", uploaderId: runnerTokenId },
     { name: "runner-shot.png", kind: "image", uploaderType: "bridge", uploaderId: runnerTokenId },
   ]);
-  post(miaDm, miaDmS, { type: "agent", id: agentId }, [{ name: "mia-dm-agent.png", kind: "image" }]);
-  post(arch, archS, user(ownerId), [{ name: "archived.zip" }]);
-  post(zzz, zzzS, user(ownerId), [{ name: "zzz.pdf" }]);
-  post(foreign, foreignS, user(other.userId), [{ name: "foreign.pdf" }]);
-  post(general, generalS2, { type: "automation", id: uuid() }, [{ name: "auto-report.csv" }]);
+  await post(miaDm, miaDmS, { type: "agent", id: agentId }, [{ name: "mia-dm-agent.png", kind: "image" }]);
+  await post(arch, archS, user(ownerId), [{ name: "archived.zip" }]);
+  await post(zzz, zzzS, user(ownerId), [{ name: "zzz.pdf" }]);
+  await post(foreign, foreignS, user(other.userId), [{ name: "foreign.pdf" }]);
+  await post(general, generalS2, { type: "automation", id: uuid() }, [{ name: "auto-report.csv" }]);
   // 이름 거름 — %·_·\ 는 글자 그대로, NFC 로 저장한 한글
-  post(general, generalS2, user(ownerId), [
+  await post(general, generalS2, user(ownerId), [
     { name: "100%.txt" },
     { name: "100x.txt" },
     { name: "a_b.txt" },
@@ -225,24 +226,21 @@ beforeAll(async () => {
     { name: "보고서.pdf".normalize("NFC") },
   ]);
   archived = arch;
-  app.db.run(sql`UPDATE channels SET archived_at = ${Date.now()} WHERE id = ${arch}`);
+  await app.db.execute(sql`UPDATE channels SET archived_at = ${new Date()} WHERE id = ${arch}`);
   unboundId = uuid();
-  app.db
-    .insert(attachments)
-    .values({
-      id: unboundId,
-      channelId: general,
-      uploaderType: "user",
-      uploaderId: ownerId,
-      kind: "file",
-      name: "unbound.pdf",
-      mime: "application/pdf",
-      size: 1,
-      sha256: "ab",
-      messageId: null,
-      createdAt: new Date(),
-    })
-    .run();
+  await app.db.insert(attachments).values({
+    id: unboundId,
+    channelId: general,
+    uploaderType: "user",
+    uploaderId: ownerId,
+    kind: "file",
+    name: "unbound.pdf",
+    mime: "application/pdf",
+    size: 1,
+    sha256: "ab",
+    messageId: null,
+    createdAt: new Date(),
+  });
 });
 
 afterAll(async () => {
@@ -437,13 +435,13 @@ describe("정렬과 쪽 경계", () => {
       await createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "paging" })
     ).id;
     const s = await seedConversation(app.db, ch);
-    const big = post(
+    const big = await post(
       ch,
       s,
       user(ownerId),
       Array.from({ length: 10 }, (_, i) => ({ name: `big-${i}.txt` })),
     );
-    for (let i = 0; i < 49; i++) post(ch, s, user(ownerId), [{ name: `one-${i}.txt` }]);
+    for (let i = 0; i < 49; i++) await post(ch, s, user(ownerId), [{ name: `one-${i}.txt` }]);
 
     const first = await listFiles(
       app.db,
@@ -470,10 +468,10 @@ describe("정렬과 쪽 경계", () => {
       await createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "live" })
     ).id;
     const s = await seedConversation(app.db, ch);
-    for (let i = 0; i < 5; i++) post(ch, s, user(ownerId), [{ name: `old-${i}.txt` }]);
+    for (let i = 0; i < 5; i++) await post(ch, s, user(ownerId), [{ name: `old-${i}.txt` }]);
     const viewer = { userId: ownerId, workspaceId: app.workspaceId };
     const first = await listFiles(app.db, viewer, FileListQuery.parse({ channelId: ch, limit: 3 }));
-    post(ch, s, user(ownerId), [{ name: "new.txt" }]);
+    await post(ch, s, user(ownerId), [{ name: "new.txt" }]);
     const second = await listFiles(
       app.db,
       viewer,
@@ -493,8 +491,8 @@ describe("정렬과 쪽 경계", () => {
     ).id;
     const s = await seedConversation(app.db, ch);
     const at = (clock += 1000);
-    const a = post(ch, s, user(ownerId), [{ name: "t-a.txt" }, { name: "t-b.txt" }], { at });
-    const b = post(ch, s, user(ownerId), [{ name: "t-c.txt" }], { at });
+    const a = await post(ch, s, user(ownerId), [{ name: "t-a.txt" }, { name: "t-b.txt" }], { at });
+    const b = await post(ch, s, user(ownerId), [{ name: "t-c.txt" }], { at });
     const expected =
       b.messageId > a.messageId ? ["t-c.txt", "t-a.txt", "t-b.txt"] : ["t-a.txt", "t-b.txt", "t-c.txt"];
     expect((await allPages(ownerId, { channelId: ch, limit: 1 })).names).toEqual(expected);
@@ -521,7 +519,7 @@ describe("시스템 메시지", () => {
       await createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "sys" })
     ).id;
     const s = await seedConversation(app.db, ch);
-    post(ch, s, { type: "agent", id: agentId }, [{ name: "sys.txt" }], { kind: "system" });
+    await post(ch, s, { type: "agent", id: agentId }, [{ name: "sys.txt" }], { kind: "system" });
     expect((await allPages(ownerId, { channelId: ch })).names).toEqual([]);
   });
 });
