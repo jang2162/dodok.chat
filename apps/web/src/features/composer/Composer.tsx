@@ -8,6 +8,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { PaperclipIcon, SendHorizontalIcon, XIcon } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import { EDITOR_BOX } from "@/ui/leaveEditor";
 import { toast } from "@/ui/toast";
 import { useAgents } from "@/api/queries";
 import { useComposerAttachments } from "@/features/attachments/useComposerAttachments";
@@ -501,6 +502,7 @@ export function Composer({
     <div className="@container px-4 pb-4 max-md:pb-2">
       <div
         {...boxProps}
+        {...EDITOR_BOX}
         data-testid="composer-box"
         data-folded={folded || undefined}
         className={cn(

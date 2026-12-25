@@ -205,7 +205,7 @@ describe("읽으려고 여는 길", () => {
     const box = await replyBox();
     await flushEditorFrames();
     expect(box).not.toHaveFocus();
-    expect(chip).toHaveFocus();
+    expect(main).not.toHaveFocus();
   });
 
   it("주소로 연 스레드는 초점을 옮기지 않는다", async () => {

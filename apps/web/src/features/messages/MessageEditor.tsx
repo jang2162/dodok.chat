@@ -6,6 +6,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
 import { useId, useRef } from "react";
 import { formError } from "@/api/formErrors";
+import { EDITOR_BOX } from "@/ui/leaveEditor";
 import { mentionSuggestion } from "@/features/composer/MentionList";
 import { BrokenHangul, mendBrokenHangul } from "@/features/composer/brokenHangul";
 import { SubmitKeys } from "@/features/composer/submitKeys";
@@ -142,7 +143,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
   const error = edit.isError ? formError(edit.error) : undefined;
 
   return (
-    <div data-slot="message-editor" className="my-1 flex flex-col gap-1">
+    <div {...EDITOR_BOX} data-slot="message-editor" className="my-1 flex flex-col gap-1">
       <div className="rounded-ui border border-ui-control bg-ui-bg focus-within:ring-2 focus-within:ring-ui-focus">
         <EditorContent editor={editor} />
       </div>

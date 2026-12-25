@@ -14,7 +14,7 @@ export const ThreadOpenerContext = createContext<RefObject<ThreadOpener | null> 
 
 /**
  * 링크의 onClick — 누른 요소를 그 스레드를 연 자리로 적는다(Enter 도 click 이다). `reply` 면(「스레드에서 답하기」) 답글 칸이 초점을
- * 받는다. 어느 쪽이든 쓰던 채널 작성기에서는 떠난다(`leaveEditor`) — 이어 친 글이 채널로 나가지 않게.
+ * 받는다. 쓰던 채널 작성기를 떠나는 것은 `ui/leaveEditor` 가 맡는다.
  * 새 탭·새 창으로 여는 누름은 이 화면을 바꾸지 않으므로 두고 간다
  */
 export function useNoteThreadOpener(
@@ -25,25 +25,12 @@ export function useNoteThreadOpener(
   return (e) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     if (ref) ref.current = { rootId, el: e.currentTarget };
-    leaveEditor(e.currentTarget);
     wantedReply = undefined;
     if (!reply) return;
     const focusBox = replyBoxes.get(rootId);
     if (focusBox) focusBox();
     else wantedReply = rootId;
   };
-}
-
-/**
- * 초점을 `el` 로 옮기고 편집기에 남은 선택도 걷는다. Safari(WebKit)는 초점이 링크에 있어도 선택이 편집기 안에 남아 있으면 친 글자를
- * 그 편집기에 넣고 초점까지 되돌린다. 편집기는 제 커서를 따로 기억해, 다시 초점을 받으면 그 자리로 돌아간다
- */
-function leaveEditor(el: HTMLElement): void {
-  el.focus({ preventScroll: true });
-  const selection = document.getSelection();
-  const at = selection?.anchorNode;
-  const holder = at instanceof Element ? at : at?.parentElement;
-  if (holder?.closest('[contenteditable="true"]')) selection?.removeAllRanges();
 }
 
 /** 그려져 있는 답글 칸(루트 id → 초점 주기)과, 아직 그려지지 않아 기다리는 루트 */
