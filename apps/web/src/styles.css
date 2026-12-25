@@ -87,6 +87,20 @@
   > :is([data-streamdown="code-block"], [data-streamdown="table-wrapper"], [data-slot="mermaid-block"]) {
   max-width: 64rem;
 }
+/*
+ * 테두리 있는 덩어리로 시작하는 글 — Streamdown 이 첫 덩어리의 위 여백을 지워 작성자 이름에 바짝 붙는다. 이름이 있는 행만이다:
+ * 이어진 글은 바로 위가 앞 글의 여백이다
+ */
+[data-head]
+  [data-slot="message-body"]
+  > div
+  > :is(
+    [data-streamdown="code-block"],
+    [data-streamdown="table-wrapper"],
+    [data-slot="mermaid-block"]
+  ):first-child {
+  margin-top: 0.375rem;
+}
 
 /*
  * 코드 복사 단추는 머리 줄에 고정한다. Streamdown 은 단추 줄을 sticky 로 두는데, 가상 목록의 행은 transform 으로 놓여

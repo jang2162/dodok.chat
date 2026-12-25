@@ -7,6 +7,7 @@ import { StarterKit } from "@tiptap/starter-kit";
 import { useId, useRef } from "react";
 import { formError } from "@/api/formErrors";
 import { mentionSuggestion } from "@/features/composer/MentionList";
+import { BrokenHangul, mendBrokenHangul } from "@/features/composer/brokenHangul";
 import { SubmitKeys } from "@/features/composer/submitKeys";
 import { useMentionCandidates } from "@/features/composer/useMentionCandidates";
 import { useSessionInvites } from "@/features/conversations/invitedAgents";
@@ -95,6 +96,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
         renderText: ({ node }) => `@${String(node.attrs.label ?? "")}`,
         suggestion: mentionSuggestion(() => live.current.candidates, menu),
       }),
+      BrokenHangul,
       SubmitKeys.configure({ onSubmit: () => live.current.save(), menuOpen: () => menu.open }),
       // 작성기 키보다 먼저 — 목록 확장이 없어 줄바꿈은 늘 줄 나눔, Esc 는 @ 후보가 닫혀 있을 때만 취소
       Extension.create({
@@ -129,6 +131,7 @@ export function MessageEditor({ message, onDone }: { message: Message; onDone: (
   };
   live.current.save = () => {
     if (!editor || edit.isPending) return;
+    mendBrokenHangul(editor);
     const bodyMd = docToBody(editor.getJSON());
     if (bodyMd === message.bodyMd) {
       onDone();

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { ComponentsV1, type SystemKind } from "@dodok/shared";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -129,6 +130,24 @@ describe("MessageBody", () => {
     for (const part of ["p", '[data-streamdown="code-block"]', '[data-streamdown="table-wrapper"]']) {
       expect(container.querySelector(part)?.parentElement?.parentElement).toBe(body);
     }
+  });
+
+  it("표나 코드로 시작하는 글은 작성자 이름과 사이를 둔다 — 글로 시작하거나 이름 없는 행은 그대로", () => {
+    const rule = /([^{}]*)\{\s*margin-top: 0\.375rem;\s*\}/.exec(readFileSync("src/styles.css", "utf8"));
+    const selector = rule?.[1]?.replace(/\/\*[^]*?\*\//g, "").trim();
+    const spaced = (bodyMd: string, head: boolean) => {
+      const { container } = renderWithClient(
+        <article data-head={head || undefined}>
+          <MessageBody bodyMd={bodyMd} />
+        </article>,
+      );
+      return selector !== undefined && container.querySelector(selector) !== null;
+    };
+    const table = "| 가 |\n| --- |\n| 나 |";
+    expect(spaced(table, true)).toBe(true);
+    expect(spaced("```ts\nconst a = 1;\n```", true)).toBe(true);
+    expect(spaced(`글\n\n${table}`, true)).toBe(false);
+    expect(spaced(table, false)).toBe(false);
   });
 
   it("언어 없는 코드 블록에도 머리 줄과 「코드 복사」가 있다 — 폰에서 단추가 그 줄에 선다", () => {

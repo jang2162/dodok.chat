@@ -1,4 +1,6 @@
 pub mod commands;
+#[cfg(target_os = "macos")]
+pub mod menu;
 pub mod notify;
 #[cfg(unix)]
 pub mod runner;
@@ -27,7 +29,9 @@ pub fn run() {
     // A smoke check run by an agent, and the login item, must not activate the app over the
     // person's work.
     #[cfg(target_os = "macos")]
-    let builder = builder.activate_ignoring_other_apps(!window::background() && !hidden_arg);
+    let builder = builder
+        .activate_ignoring_other_apps(!window::background() && !hidden_arg)
+        .menu(menu::build);
     let app = builder
         // The first plugin: a second launch shows this app's window and exits. On Windows and
         // Linux a `dodok://` link arrives the same way and goes on to the deep-link plugin.
