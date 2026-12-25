@@ -68,8 +68,9 @@ async function sessionRowsOf(a: App, which: SQL): Promise<number> {
  * app.io.in 을 감싸 호출마다 그 룸이 가리키는 세션 행이 그 순간 몇 개 있는지 남긴다(지우기 → 끊기 순서 확인 — m5·T2).
  * 소켓을 실제로 연결하지 않아도 disconnectUser·disconnectSessions·연결 미들웨어는 모두 io.in 을 거친다.
  */
-function watchSessionRoomCalls(a: App): { room: string; sessionRows: number }[] {
-  const snapshots: { room: string; sessionRows: number }[] = [];
+type RoomCall = { room: string; sessionRows: number; tokens?: string[] };
+function watchSessionRoomCalls(a: App): RoomCall[] {
+  const snapshots: RoomCall[] = [];
   const originalIn = a.io.in.bind(a.io);
   vi.spyOn(a.io, "in").mockImplementation((room) => {
     for (const r of Array.isArray(room) ? room : [room]) {
@@ -81,9 +82,13 @@ function watchSessionRoomCalls(a: App): { room: string; sessionRows: number }[] 
         void sessionRowsOf(a, eq(authSession.id, id)).then((n) => (seen.sessionRows = n));
       } else if (r.includes(":user:")) {
         const userId = r.slice(r.lastIndexOf(":") + 1);
-        const seen = { room: r, sessionRows: Number.NaN };
+        const seen: RoomCall = { room: r, sessionRows: Number.NaN };
         snapshots.push(seen);
-        void sessionRowsOf(a, eq(authSession.userId, userId)).then((n) => (seen.sessionRows = n));
+        void a.db.login
+          .select({ token: authSession.token })
+          .from(authSession)
+          .where(eq(authSession.userId, userId))
+          .then((rows) => (seen.tokens = rows.map((row) => row.token)));
       }
     }
     return originalIn(room);
@@ -466,7 +471,9 @@ describe("「내 계정」", () => {
     expect(res.statusCode).toBe(200);
     const hit = snapshots.find((s) => s.room === `org:${app?.workspaceId}:user:${joined.user.id}`);
     expect(hit).toBeDefined();
-    await vi.waitFor(() => expect(hit?.sessionRows).toBe(0));
+    // 답이 늦게 오면 그사이 새 비밀번호로 만든 세션이 보일 수 있다 — 옛 세션이 없는지를 본다
+    await vi.waitFor(() => expect(hit?.tokens).toBeDefined());
+    expect(hit?.tokens).not.toContain(joined.sessionToken);
   });
 
   it("me/password — 소켓을 끊는 순간엔 이미 그 세션 행이 없다(지우기 → 끊기 순서)", async () => {

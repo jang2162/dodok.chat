@@ -608,7 +608,7 @@ describe("종료·실패 정리", () => {
     const { logger, lines } = captureLogger();
     const app = await bootTestApp({}, { adapters: [adapter], logger, closeTimeoutMs: 50 });
     let releaseAdapter: () => void = () => undefined;
-    vi.spyOn(adapter, "close").mockImplementation(
+    const closing = vi.spyOn(adapter, "close").mockImplementation(
       () => new Promise<void>((resolve) => (releaseAdapter = resolve)),
     );
 
@@ -619,6 +619,8 @@ describe("종료·실패 정리", () => {
     expect(isClosed(app.db)).toBe(false);
 
     // 상한 뒤에도 남은 단계는 이어서 끝난다
+    // 상한(50ms)이 어댑터를 닫는 단계보다 먼저 올 수 있다 — 그 단계가 시작된 뒤에 놓아준다
+    await vi.waitFor(() => expect(closing).toHaveBeenCalled(), { timeout: 5000 });
     releaseAdapter();
     // 기계가 바쁘면 남은 단계가 기본 1초를 넘긴다(태스크 4 리뷰 5장) — 성질은 「끝난다」뿐이다
     await vi.waitFor(() => expect(isClosed(app.db)).toBe(true), { timeout: 5000 });
