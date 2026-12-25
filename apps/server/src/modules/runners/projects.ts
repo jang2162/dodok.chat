@@ -135,8 +135,8 @@ export function listProjects(db: DbOrTx, runnerTokenId: string): RunnerProjectRo
 }
 
 /** 보관한 프로젝트 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409 */
-export function hideProject(db: DbOrTx, workspaceId: string, id: string): void {
-  hideInactiveRow(
+export async function hideProject(db: DbOrTx, workspaceId: string, id: string): Promise<void> {
+  await hideInactiveRow(
     db,
     runnerProjects,
     runnerProjects.archivedAt,
@@ -146,7 +146,11 @@ export function hideProject(db: DbOrTx, workspaceId: string, id: string): void {
 }
 
 /** 그 러너의 보관한 프로젝트 모두 지우기 — 지운 수 */
-export function hideArchivedProjects(db: DbOrTx, workspaceId: string, runnerTokenId: string): number {
+export async function hideArchivedProjects(
+  db: DbOrTx,
+  workspaceId: string,
+  runnerTokenId: string,
+): Promise<number> {
   return hideAllInactive(
     db,
     runnerProjects,

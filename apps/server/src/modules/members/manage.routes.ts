@@ -62,7 +62,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
     inSection(ctx.db, async (request) => {
       const { userId } = parseParams(MemberParams, request.params);
       const actor = sessionUser(request);
-      hideMember(ctx.db, actor.workspaceId, actor.id, userId);
+      await hideMember(ctx.db, actor.workspaceId, actor.id, userId);
       return { ok: true };
     }),
   );
@@ -72,7 +72,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
     admin,
     inSection(ctx.db, async (request) => {
       const actor = sessionUser(request);
-      return { hidden: hideInactiveMembers(ctx.db, actor.workspaceId, actor.id) };
+      return { hidden: await hideInactiveMembers(ctx.db, actor.workspaceId, actor.id) };
     }),
   );
 

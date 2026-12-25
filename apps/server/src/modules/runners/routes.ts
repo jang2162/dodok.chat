@@ -170,7 +170,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(TokenParams, request.params);
       manageable(request, id);
-      hideRunnerToken(ctx.db, ctx.workspaceId, id);
+      await hideRunnerToken(ctx.db, ctx.workspaceId, id);
       ctx.changed();
       return { ok: true };
     }),
@@ -183,7 +183,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
       authorizeConnectionCreate(user.role);
-      const hidden = hideRevokedRunnerTokens(
+      const hidden = await hideRevokedRunnerTokens(
         ctx.db,
         ctx.workspaceId,
         roleAtLeast(user.role, "admin") ? undefined : user.id,

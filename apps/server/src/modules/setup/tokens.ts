@@ -124,7 +124,7 @@ export async function hideBridgeToken(
   gatewayId: string,
   id: string,
 ): Promise<void> {
-  hideInactiveRow(
+  await hideInactiveRow(
     db,
     bridgeTokens,
     bridgeTokens.revokedAt,

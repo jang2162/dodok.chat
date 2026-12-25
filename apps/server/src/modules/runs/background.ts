@@ -195,11 +195,11 @@ export function createBackgroundService(deps: {
    * 그 연결이 보낸 세션 키의 주인 — 그 연결에 묶인 러너 에이전트의 세션이거나, 그 연결이 맡았던 런의 세션이어야 한다(남의 러너 세션의
    * 작업을 띄우지 못하게). 못 찾으면 undefined
    */
-  function ownedSession(
+  async function ownedSession(
     connectionId: string,
     sessionKey: string,
-  ): { conversationId: string; channelId: string; agentId: string } | undefined {
-    const row = db
+  ): Promise<{ conversationId: string; channelId: string; agentId: string } | undefined> {
+    const row = await db
       .select({ agentId: agentSessions.agentId, conversationId: agentSessions.conversationId })
       .from(agentSessions)
       .innerJoin(agents, eq(agents.id, agentSessions.agentId))
@@ -211,10 +211,10 @@ export function createBackgroundService(deps: {
       )
       .get();
     if (!row) return undefined;
-    const bound = agentConnectionId(db, row.agentId) === connectionId;
+    const bound = (await agentConnectionId(db, row.agentId)) === connectionId;
     const ranHere =
       bound ||
-      db
+      (await db
         .select({ id: runs.id })
         .from(runs)
         .where(
@@ -225,13 +225,15 @@ export function createBackgroundService(deps: {
           ),
         )
         .limit(1)
-        .get() !== undefined;
+        .get()) !== undefined;
     if (!ranHere) return undefined;
-    const channelId = db
-      .select({ channelId: conversations.channelId })
-      .from(conversations)
-      .where(eq(conversations.id, row.conversationId))
-      .get()?.channelId;
+    const channelId = (
+      await db
+        .select({ channelId: conversations.channelId })
+        .from(conversations)
+        .where(eq(conversations.id, row.conversationId))
+        .get()
+    )?.channelId;
     if (channelId === undefined) return undefined;
     return { conversationId: row.conversationId, channelId, agentId: row.agentId };
   }
@@ -538,7 +540,7 @@ export function createBackgroundService(deps: {
         onDisconnected(connectionId);
         return;
       }
-      const target = ownedSession(connectionId, update.sessionKey);
+      const target = await ownedSession(connectionId, update.sessionKey);
       if (!target) {
         logger.warn({ connectionId }, "runner tasks.update for a session of another runner — dropped");
         return;

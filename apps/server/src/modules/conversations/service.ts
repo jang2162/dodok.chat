@@ -165,8 +165,8 @@ export function conversationActor(
  * 닫힌 세션 하나를 세션 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 열려 있으면 409. 권한은 부르는 쪽(다시 열 수 있는 사람). 서브세션이면
  * 부모의 직계 서브세션 수(subsessionCount)가 줄었으니 부모를 다시 낸다
  */
-export function hideConversation(db: DbOrTx, bus: ServerBus, conversationId: string): void {
-  hideInactiveRow(
+export async function hideConversation(db: DbOrTx, bus: ServerBus, conversationId: string): Promise<void> {
+  await hideInactiveRow(
     db,
     conversations,
     conversations.closedAt,
@@ -190,12 +190,12 @@ function emitVisibleParents(db: DbOrTx, bus: ServerBus, parentIds: Iterable<stri
  * 그 채널의 닫힌 세션 모두 지우기 — createdByUserId 를 주면 그 사람이 만든 세션만(세션 관리자·admin 이 아닌 사람 — 다시 열 수 있는
  * 것만 센다). 지운 수
  */
-export function hideClosedConversations(
+export async function hideClosedConversations(
   db: DbOrTx,
   bus: ServerBus,
   channelId: string,
   createdByUserId?: string,
-): number {
+): Promise<number> {
   const scope = and(
     eq(conversations.channelId, channelId),
     createdByUserId === undefined
@@ -203,20 +203,21 @@ export function hideClosedConversations(
       : and(eq(conversations.createdByType, "user"), eq(conversations.createdById, createdByUserId)),
   )!;
   // 지울 서브세션의 부모 — 지운 뒤 subsessionCount 가 바뀐다. 같은 동기 구간에서 읽고 지운다
-  const parentIds = db
-    .selectDistinct({ parentId: conversations.parentConversationId })
-    .from(conversations)
-    .where(
-      and(
-        scope,
-        isNotNull(conversations.closedAt),
-        isNull(conversations.hiddenAt),
-        isNotNull(conversations.parentConversationId),
-      ),
-    )
-    .all()
-    .flatMap((r) => (r.parentId === null ? [] : [r.parentId]));
-  const hidden = hideAllInactive(db, conversations, conversations.closedAt, scope);
+  const parentIds = (
+    await db
+      .selectDistinct({ parentId: conversations.parentConversationId })
+      .from(conversations)
+      .where(
+        and(
+          scope,
+          isNotNull(conversations.closedAt),
+          isNull(conversations.hiddenAt),
+          isNotNull(conversations.parentConversationId),
+        ),
+      )
+      .all()
+  ).flatMap((r) => (r.parentId === null ? [] : [r.parentId]));
+  const hidden = await hideAllInactive(db, conversations, conversations.closedAt, scope);
   emitVisibleParents(db, bus, parentIds);
   return hidden;
 }

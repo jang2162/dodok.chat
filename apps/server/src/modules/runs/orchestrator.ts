@@ -212,7 +212,7 @@ export interface Orchestrator {
    * 그 에이전트를 맡은 쪽이 명령(능력 commands)을 받나(에이전트 명령 C7) — 라우터가 명령 런을 만들기 전에 본다. 맡은 쪽이 지금 붙어
    * 있지 않으면(러너·플러그인 없음) true — 보낼 때 ADAPTER_UNAVAILABLE 로 닫힌다(lacksThreads 와 같은 까닭)
    */
-  supportsCommands(agent: Pick<Agent, "id" | "provider" | "providerAgentId">): boolean;
+  supportsCommands(agent: Pick<Agent, "id" | "provider" | "providerAgentId">): Promise<boolean>;
   recoverOnBoot(): Promise<number>;
   /** 타이머 전부 해제·어댑터 구독 해제 */
   stop(): Promise<void>;
@@ -433,8 +433,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** 그 런을 맡은 연결 — send 가 돌려준 값, 그 전이면 에이전트 행의 연결 */
-  function connectionOfRun(run: Pick<Run, "id" | "agentId">): string | null {
-    return store.getRunConnectionId(db, run.id) ?? agentConnectionId(db, run.agentId);
+  async function connectionOfRun(run: Pick<Run, "id" | "agentId">): Promise<string | null> {
+    return store.getRunConnectionId(db, run.id) ?? (await agentConnectionId(db, run.agentId));
   }
 
   /**
@@ -825,7 +825,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (before && !TERMINAL_STATUSES.has(before.status) && transition(before, s).next !== null) {
           logClosedByTimeout(before, s.kind);
           const adapter = adapterOfRun(before);
-          const connectionId = connectionOfRun(before);
+          const connectionId = await connectionOfRun(before);
           aborting = outside(
             () => adapter?.abort(runId, before.sessionKey, connectionId) ?? Promise.resolve(),
           ).then(
@@ -854,13 +854,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * Gateway 에 best-effort abort 를 먼저 보내고(sc-t14 리뷰 R1; 모르는 runId 면 무해), 어댑터가 쥔 전송을 버린 뒤(플러그인이 늦게 붙어도
    * 닫힌 런을 보내지 않게) ADAPTER_UNAVAILABLE 로 닫는다. 닫히면 release → pump 가 같은 세션의 다음 런을 보낸다.
    */
-  function undelivered(runId: string): void {
+  async function undelivered(runId: string): Promise<void> {
     try {
       const run = store.getRun(db, runId);
       if (!awaitingAck.has(runId) || run?.status !== "queued") return;
       logClosedByTimeout(run, "undelivered");
       const adapter = adapterOfRun(run);
-      const connectionId = connectionOfRun(run);
+      const connectionId = await connectionOfRun(run);
       void outside(() => adapter?.abort(runId, run.sessionKey, connectionId))?.catch((err: unknown) =>
         logger.debug({ err, runId }, "adapter abort after undelivered failed"),
       );
@@ -1127,13 +1127,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
     const trigger = pending.get(runId)?.trigger ?? {};
     const adapter = adapterForAgent(run.agentId);
-    const connectionId = connectionOfRun(run);
+    const connectionId = await connectionOfRun(run);
     // OpenClaw 런은 맡을 때 남긴 연결이 에이전트의 지금 Gateway 와 같을 때만 보낸다 — 다르면 maxInflight 를 기다리는 사이 owner 가
     // 에이전트를 옮겼다. 옛 Gateway 로 보내면 옮긴 뜻과 어긋나고, 빈 연결에서 묶인 런은 대기열 키(빈 연결)가 새 Gateway 의 같은 세션
     // 런과 갈려 함께 나간다. 「다시 실행」은 새 Gateway 로 간다
     if (
       adapter.provider === "openclaw" &&
-      store.getRunConnectionId(db, runId) !== agentConnectionId(db, run.agentId)
+      store.getRunConnectionId(db, runId) !== (await agentConnectionId(db, run.agentId))
     ) {
       applySignal(runId, {
         kind: "gateway_error",
@@ -1696,7 +1696,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
                 threadRootId: plan.threadRootId,
               }).session.sessionKey
             : "";
-        const connectionId = agentConnectionId(db, plan.agentId);
+        const connectionId = await agentConnectionId(db, plan.agentId);
         const queueKey = queueKeyOf(connectionId, sessionKey);
         const queue = refusal === undefined ? (sessionQueues.get(queueKey) ?? []) : [];
         const { run, event } = db.transaction((tx) => {
@@ -1902,7 +1902,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (!run) throw apiError("NOT_FOUND", "run not found");
         if (TERMINAL_STATUSES.has(run.status)) return undefined;
         const adapter = adapterOfRun(run);
-        const connectionId = connectionOfRun(run);
+        const connectionId = await connectionOfRun(run);
         const aborting =
           inflight.has(runId) || run.providerRunId !== undefined
             ? outside(() => adapter?.abort(runId, run.sessionKey, connectionId))
@@ -2033,14 +2033,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       for (const run of open.reverse()) await api.abort(run.id);
     },
 
-    supportsCommands(agent) {
+    async supportsCommands(agent) {
       let adapter: AgentAdapter;
       try {
         adapter = registry.forAgent(agent);
       } catch {
         return true; // 어댑터가 없으면 enqueueRun 의 refusalFor 가 사유 있는 run_error 로 닫는다
       }
-      const connectionId = agentConnectionId(db, agent.id);
+      const connectionId = await agentConnectionId(db, agent.id);
       if (pluginUnknown(adapter, connectionId)) return true;
       return adapter.supports(agent.providerAgentId, connectionId, "commands");
     },

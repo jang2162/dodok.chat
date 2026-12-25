@@ -814,7 +814,7 @@ describe("router service — 에이전트 명령", () => {
       bus: t.bus,
       logger: t.logger,
       enqueue: t.enqueue,
-      supportsCommands: () => false,
+      supportsCommands: async () => false,
     });
     await router.routeMessage(await t.human("@dev /status"));
     expect(t.enqueue).not.toHaveBeenCalled();

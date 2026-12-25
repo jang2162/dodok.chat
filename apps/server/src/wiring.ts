@@ -127,7 +127,7 @@ export function createServices(deps: ServicesDeps): Services {
     logger,
     enqueue: gate.enqueue,
     delegations,
-    supportsCommands: (agent) => orchestrator.supportsCommands(agent),
+    supportsCommands: async (agent) => orchestrator.supportsCommands(agent),
     ...(deps.skillAliases === undefined ? {} : { skillAliases: deps.skillAliases }),
   });
   let control: ControlHooks | undefined;

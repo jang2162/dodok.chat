@@ -690,10 +690,10 @@ describe("closing", () => {
     const updated: Conversation[] = [];
     t.bus.on("conversation.updated", ({ conversation }) => updated.push(conversation));
 
-    hideConversation(t.db, t.bus, finSub);
+    await hideConversation(t.db, t.bus, finSub);
     expect(updated.filter((c) => c.id === t.main).map((c) => c.subsessionCount)).toEqual([1]);
     // 채널의 닫힌 세션 모두 지우기도 부모를 다시 낸다(열린 부모만 — 닫혀 함께 지운 부모는 목록에 없다)
-    expect(hideClosedConversations(t.db, t.bus, t.channel.id)).toBe(1);
+    expect(await hideClosedConversations(t.db, t.bus, t.channel.id)).toBe(1);
     expect(updated.filter((c) => c.id === t.main).map((c) => c.subsessionCount)).toEqual([1, undefined]);
   });
 

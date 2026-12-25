@@ -773,8 +773,8 @@ export function restoreAgent(
 }
 
 /** 보관한 에이전트 하나를 보관 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409 */
-export function hideAgent(db: DbOrTx, id: string, workspaceId: string): void {
-  hideInactiveRow(
+export async function hideAgent(db: DbOrTx, id: string, workspaceId: string): Promise<void> {
+  await hideInactiveRow(
     db,
     agents,
     agents.archivedAt,
@@ -784,7 +784,11 @@ export function hideAgent(db: DbOrTx, id: string, workspaceId: string): void {
 }
 
 /** 보관한 에이전트 모두 지우기 — ids 를 주면 그 안에서만(부르는 사람이 다룰 수 있는 것). 지운 수 */
-export function hideArchivedAgents(db: DbOrTx, workspaceId: string, ids?: readonly string[]): number {
+export async function hideArchivedAgents(
+  db: DbOrTx,
+  workspaceId: string,
+  ids?: readonly string[],
+): Promise<number> {
   if (ids !== undefined && ids.length === 0) return 0;
   return hideAllInactive(
     db,

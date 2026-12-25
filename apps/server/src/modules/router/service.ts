@@ -36,7 +36,7 @@ export type RouterDeps = {
   enqueue: RunGate["enqueue"];
   now?: () => Date;
   /** 그 에이전트를 맡은 쪽이 명령을 받나(에이전트 명령 C7) — 없으면 받는다고 본다 */
-  supportsCommands?: (agent: Agent) => boolean;
+  supportsCommands?: (agent: Agent) => Promise<boolean>;
   /**
    * 러너 에이전트의 사람 스킬 별칭(에이전트 명령 C4) — 명령 목록 캐시에 답이 와 있을 때만. 동기다 — 라우터는 목록을 기다리지
    * 않는다(재리뷰 N5, 기다리면 뒤에 보낸 글이 먼저 런이 된다). undefined 면 모른다 — 넘기고 러너가 그 런의 목록으로 다시 본다

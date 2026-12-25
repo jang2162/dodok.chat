@@ -237,10 +237,15 @@ export async function reactivateMember(
 }
 
 /** 비활성 멤버 하나를 멤버 표에서 지운다(비활성 항목 숨김 스펙 4.2) — 권한은 다시 활성화와 같다. 활성이면 409 */
-export function hideMember(db: DbOrTx, workspaceId: string, actorId: string, userId: string): void {
+export async function hideMember(
+  db: DbOrTx,
+  workspaceId: string,
+  actorId: string,
+  userId: string,
+): Promise<void> {
   const target = membershipOf(db, workspaceId, userId);
   assertCanManage(roleOf(db, workspaceId, actorId), target?.role);
-  hideInactiveRow(
+  await hideInactiveRow(
     db,
     memberships,
     memberships.deactivatedAt,
@@ -250,7 +255,7 @@ export function hideMember(db: DbOrTx, workspaceId: string, actorId: string, use
 }
 
 /** 비활성 멤버 모두 지우기 — 다시 활성화할 수 있는 사람만 센다: admin 은 member, owner 는 admin·member. 지운 수 */
-export function hideInactiveMembers(db: DbOrTx, workspaceId: string, actorId: string): number {
+export async function hideInactiveMembers(db: DbOrTx, workspaceId: string, actorId: string): Promise<number> {
   const actor = roleOf(db, workspaceId, actorId);
   const roles: TeamRole[] = actor === "owner" ? ["admin", "member"] : actor === "admin" ? ["member"] : [];
   if (roles.length === 0) throw apiError("FORBIDDEN", "admin 이상만 비활성 멤버를 지울 수 있다");

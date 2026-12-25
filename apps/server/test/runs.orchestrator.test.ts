@@ -3368,9 +3368,9 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
   it("supportsCommands — 붙은 플러그인의 능력, 플러그인이 없으면 막지 않는다", async () => {
     const t = setup();
     const agent = { id: t.agentId, provider: "openclaw", providerAgentId: "dev" } as const;
-    expect(t.orch.supportsCommands(agent)).toBe(true);
+    expect(await t.orch.supportsCommands(agent)).toBe(true);
     t.adapter.setPluginCapabilities(["threads"]);
-    expect(t.orch.supportsCommands(agent)).toBe(false);
+    expect(await t.orch.supportsCommands(agent)).toBe(false);
     await t.orch.stop();
   });
 });

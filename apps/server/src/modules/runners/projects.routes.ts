@@ -668,7 +668,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
       manageProject(request, id);
-      hideProject(ctx.db, ctx.workspaceId, id);
+      await hideProject(ctx.db, ctx.workspaceId, id);
       connectionsChanged();
       return { ok: true };
     }),
@@ -681,7 +681,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(RunnerParams, request.params);
       manageRunner(request, id);
-      const hidden = hideArchivedProjects(ctx.db, ctx.workspaceId, id);
+      const hidden = await hideArchivedProjects(ctx.db, ctx.workspaceId, id);
       if (hidden > 0) connectionsChanged();
       return { hidden };
     }),

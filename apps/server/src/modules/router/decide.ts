@@ -32,7 +32,7 @@ export type RoutingInput = {
    * 그 에이전트를 맡은 쪽이 명령(능력 commands)을 받나(에이전트 명령 C7). 없으면 받는다고 본다 — 맡은 쪽이 지금 붙어 있지 않으면
    * 막지 않는다(보낼 때 ADAPTER_UNAVAILABLE 로 닫힌다)
    */
-  supportsCommands?: (agent: Agent) => boolean;
+  supportsCommands?: (agent: Agent) => Promise<boolean>;
   /**
    * 명령을 받는 러너 에이전트의 사람 스킬 별칭(에이전트 명령 C4) — 라우터가 그 프로젝트의 명령 목록에서 미리 구해 넣는다. 없으면
    * 모른다(러너가 그 런의 목록으로 다시 본다)
@@ -179,7 +179,7 @@ export async function decideRuns(input: RoutingInput): Promise<{
       );
       if (!verdict.ok)
         return { runs: [], blocked: [], notice: { agentId: parsed.agentId, text: verdict.message } };
-      if (input.supportsCommands?.(commandAgent) === false) {
+      if ((await input.supportsCommands?.(commandAgent)) === false) {
         return {
           runs: [],
           blocked: [],

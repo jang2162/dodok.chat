@@ -157,7 +157,7 @@ export function createAgentCommandsService(deps: AgentCommandsDeps): AgentComman
     try {
       supported = deps.registry
         .forAgent(agent)
-        .supports(agent.providerAgentId, agentConnectionId(db, agent.id), "commands");
+        .supports(agent.providerAgentId, await agentConnectionId(db, agent.id), "commands");
     } catch {
       supported = false;
     }

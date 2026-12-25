@@ -152,8 +152,8 @@ export function revokeRunnerToken(db: Db, workspaceId: string, id: string, now =
 }
 
 /** 폐기한 러너 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 폐기하지 않았으면 409 */
-export function hideRunnerToken(db: Db, workspaceId: string, id: string): void {
-  hideInactiveRow(
+export async function hideRunnerToken(db: Db, workspaceId: string, id: string): Promise<void> {
+  await hideInactiveRow(
     db,
     runnerTokens,
     runnerTokens.revokedAt,
@@ -163,7 +163,11 @@ export function hideRunnerToken(db: Db, workspaceId: string, id: string): void {
 }
 
 /** 폐기한 러너 모두 지우기 — ownerUserId 를 주면 그 사람이 주인인 것만(member). 지운 수 */
-export function hideRevokedRunnerTokens(db: Db, workspaceId: string, ownerUserId?: string): number {
+export async function hideRevokedRunnerTokens(
+  db: Db,
+  workspaceId: string,
+  ownerUserId?: string,
+): Promise<number> {
   return hideAllInactive(
     db,
     runnerTokens,

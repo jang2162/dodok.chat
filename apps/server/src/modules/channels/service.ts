@@ -319,8 +319,8 @@ export function unarchiveChannel(db: DbOrTx, id: string, workspaceId: string): C
 }
 
 /** 보관한 일반 채널 하나를 목록에서 지운다(비활성 항목 숨김 스펙 4.2) — 살아 있으면 409, 없거나 DM·direct 면 404 */
-export function hideChannel(db: DbOrTx, id: string, workspaceId: string): void {
-  hideInactiveRow(
+export async function hideChannel(db: DbOrTx, id: string, workspaceId: string): Promise<void> {
+  await hideInactiveRow(
     db,
     channels,
     channels.archivedAt,
@@ -333,15 +333,16 @@ export function hideChannel(db: DbOrTx, id: string, workspaceId: string): void {
  * 보관한 일반 채널을 모두 목록에서 지운다 — 지운 채널 id(알림·룸 비우기가 쓴다). 고르기와 지우기는 같은 동기 구간이라 그 사이에 보관이
  * 바뀌지 않는다
  */
-export function hideArchivedChannels(db: DbOrTx, workspaceId: string): string[] {
+export async function hideArchivedChannels(db: DbOrTx, workspaceId: string): Promise<string[]> {
   const scope = and(eq(channels.workspaceId, workspaceId), eq(channels.kind, "channel"))!;
-  const ids = db
-    .select({ id: channels.id })
-    .from(channels)
-    .where(and(scope, isNotNull(channels.archivedAt), isNull(channels.hiddenAt)))
-    .all()
-    .map((r) => r.id);
-  hideAllInactive(db, channels, channels.archivedAt, scope);
+  const ids = (
+    await db
+      .select({ id: channels.id })
+      .from(channels)
+      .where(and(scope, isNotNull(channels.archivedAt), isNull(channels.hiddenAt)))
+      .all()
+  ).map((r) => r.id);
+  await hideAllInactive(db, channels, channels.archivedAt, scope);
   return ids;
 }
 

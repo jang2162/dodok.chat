@@ -340,7 +340,8 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         }
 
         // 승인이 온 연결로 보낸다 — 연결이 빈 행(연결 id 가 생기기 전에 저장된 것)은 에이전트의 지금 연결로
-        const connectionId = store.getApprovalConnectionId(db, approvalId) ?? agentConnectionId(db, agent.id);
+        const connectionId =
+          store.getApprovalConnectionId(db, approvalId) ?? (await agentConnectionId(db, agent.id));
         if (connectionId === null) throw apiError("ADAPTER_UNAVAILABLE", "approval agent has no connection");
         logger.debug({ approvalId, decision, userId }, "approval resolve sent to adapter");
         return { approval, adapter, connectionId };

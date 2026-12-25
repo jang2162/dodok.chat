@@ -19,8 +19,8 @@ export function connectionIdOf(agent: {
 }
 
 /** 에이전트 행의 연결 — 행이 없으면 null */
-export function agentConnectionId(db: DbOrTx, agentId: string): string | null {
-  const row = db
+export async function agentConnectionId(db: DbOrTx, agentId: string): Promise<string | null> {
+  const row = await db
     .select({ provider: agents.provider, gatewayId: agents.gatewayId, runnerTokenId: agents.runnerTokenId })
     .from(agents)
     .where(eq(agents.id, agentId))

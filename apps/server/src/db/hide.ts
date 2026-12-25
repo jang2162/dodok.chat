@@ -15,38 +15,41 @@ export const HIDE_ACTIVE_MESSAGE = "활성 항목은 목록에서 지울 수 없
  * 한 건 — 범위에 없으면 NOT_FOUND, 비활성이 아니면 409 CONFLICT. 이미 숨겼으면 그대로(처음 시각을 지킨다). 같은 동기 구간에서 읽고 쓴다 —
  * 그 사이 되살아나는 요청이 끼지 않는다
  */
-export function hideInactiveRow<T extends Hideable>(
+export async function hideInactiveRow<T extends Hideable>(
   db: DbOrTx,
   table: T,
   inactive: SQLiteColumn,
   scope: SQL,
   notFound: string,
   now = new Date(),
-): void {
-  const row = db
+): Promise<void> {
+  const row = await db
     .select({ inactiveAt: inactive })
     .from(table as SQLiteTable)
     .where(scope)
     .get();
   if (!row) throw apiError("NOT_FOUND", notFound);
   if (row.inactiveAt === null) throw apiError("CONFLICT", HIDE_ACTIVE_MESSAGE);
-  db.update(table)
+  await db
+    .update(table)
     .set({ hiddenAt: now } as SQLiteUpdateSetSource<T>)
     .where(and(scope, isNotNull(inactive), isNull(table.hiddenAt)))
     .run();
 }
 
 /** 묶음 — 그 순간 비활성인 행만 한 UPDATE 로 숨기고 수를 돌려준다(활성·이미 숨긴 행은 세지 않는다) */
-export function hideAllInactive<T extends Hideable>(
+export async function hideAllInactive<T extends Hideable>(
   db: DbOrTx,
   table: T,
   inactive: SQLiteColumn,
   scope: SQL,
   now = new Date(),
-): number {
-  return db
-    .update(table)
-    .set({ hiddenAt: now } as SQLiteUpdateSetSource<T>)
-    .where(and(scope, isNotNull(inactive), isNull(table.hiddenAt)))
-    .run().changes;
+): Promise<number> {
+  return (
+    await db
+      .update(table)
+      .set({ hiddenAt: now } as SQLiteUpdateSetSource<T>)
+      .where(and(scope, isNotNull(inactive), isNull(table.hiddenAt)))
+      .run()
+  ).changes;
 }

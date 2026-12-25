@@ -584,7 +584,7 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
       input({
         message: userMsg([A], `<@a:${A}> /compact`),
         agents: [runnerAgent(A, "a"), agent(B, "b")],
-        supportsCommands: () => false,
+        supportsCommands: async () => false,
       }),
     );
     expect(r).toEqual({

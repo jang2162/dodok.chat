@@ -231,7 +231,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const user = sessionUser(request);
       if (!getAgent(ctx.db, id, user.workspaceId)) throw apiError("NOT_FOUND", "agent not found");
       authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
-      hideAgent(ctx.db, id, user.workspaceId);
+      await hideAgent(ctx.db, id, user.workspaceId);
       changed();
       return { ok: true };
     }),
@@ -250,7 +250,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
         : listAgents(ctx.db, user.workspaceId)
             .filter((agent) => isOwner(ownerOfAgent(agent, owners), user.id))
             .map((agent) => agent.id);
-      const hidden = hideArchivedAgents(ctx.db, user.workspaceId, ids);
+      const hidden = await hideArchivedAgents(ctx.db, user.workspaceId, ids);
       if (hidden > 0) changed();
       return { hidden };
     }),
