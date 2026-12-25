@@ -13,7 +13,7 @@ Two connections are needed. The server connects to the Gateway, and a plugin ins
 ## 1. Add the Gateway
 
 1. Open **설정** (Settings), then the **연결** (Connections) tab.
-2. Select **＋ 연결 추가** (Add connection), then **OpenClaw Gateway**.
+2. Select **연결 추가** (Add connection), then **OpenClaw Gateway**.
 3. Enter a name, the address, and the token, then select **추가** (Add).
 
 The page of the new Gateway opens.
@@ -32,7 +32,7 @@ The command installs the plugin, saves the token, and restarts the Gateway servi
 > [!WARNING]
 > A token belongs to the Gateway it was issued for. If you run the command on another Gateway host, answers come from the wrong Gateway.
 
-Back on the Gateway's page, the **플러그인** (Plugin) box shows **접속됨** (Connected).
+Back on the Gateway's page, the **플러그인** (Plugin) box shows the plugin's version.
 
 ## 3. Import agents
 
@@ -45,7 +45,7 @@ Add the agent to a channel to start talking to it.
 ## Replace a token
 
 1. Issue a new token and run its install command.
-2. When the old row says **이제 폐기해도 됩니다** (You can revoke it now), select **폐기** (Revoke) on that row.
+2. When the old row says **플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.** (You can revoke it now), select **폐기** (Revoke) on that row.
 
 ## Turn off or delete a Gateway
 

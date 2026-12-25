@@ -9,11 +9,11 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | What you see | Cause | What to do |
 | --- | --- | --- |
 | Nothing happens after a mention | The agent is turned off or not in the channel. Or no agent was mentioned and the channel has no auto-reply agent | Pick the agent from the `@` list. If it is not there, invite it to the channel or ask an admin to turn it on |
-| **OpenClaw Gateway 「…」에 연결되지 않아 …** (Not connected to the Gateway) | The server lost the Gateway or its plugin | Open the Gateway under **설정** → **연결** (Settings → Connections) and check both boxes. Then select **다시 실행** (Run again) on the failed card |
+| **OpenClaw Gateway ‘…’에 연결되지 않아 …** (Not connected to the Gateway) | The server lost the Gateway or its plugin | Open the Gateway under **설정** → **연결** (Settings → Connections) and check both boxes. Then select **다시 실행** (Run again) on the failed card |
 | A failed run with `ADAPTER_UNAVAILABLE` | The Gateway or runner was not connected | Reconnect it, then select **다시 실행** (Run again) |
 | A failed run with `TIMEOUT` | The answer did not finish in the allowed time | Run it again. If it keeps happening, ask for smaller steps |
 | **러너의 Claude Code 로그인을 확인하세요** (Check the runner's Claude Code sign-in) | Claude Code on the runner's computer is signed out | On that computer, run `claude`, use `/login`, then run again |
-| **러너 설정이 이 에이전트를 허용하지 않습니다(…)** (The runner settings do not allow this agent) | The agent's folder, program, or permission is outside the runner's limits | Change **실행 설정** (Run settings) on the runner's page. If it says **천장으로 제한됨** (Limited by the ceiling), change the file on that computer |
+| **러너 설정이 이 에이전트를 허용하지 않습니다(…)** (The runner settings do not allow this agent) | The agent's folder, program, or permission is outside the runner's limits | Change **실행 설정** (Run settings) on the runner's page. If it says **보안 제한으로 조정됨** (Limited by the ceiling), change the file on that computer |
 | **릴레이 한도(…)에 도달했습니다** (Relay limit reached) | Agents called each other up to the turn limit | Select **이어가기** (Continue), or mention an agent yourself |
 | **오늘 런 한도(…)에 도달했습니다** (Daily run limit reached) | The workspace or channel used up its runs for today | Wait until midnight, or ask an admin to raise the limit |
 | An automation posted, but no agent answered | The message does not mention an agent in that channel | Add the mention, and add the agent to the channel |
@@ -25,26 +25,26 @@ For server logs, backups, and proxy problems, the person who runs the server can
 | **닫힌 세션입니다** (This session is closed) | Someone closed the session | Select **다시 열기** (Reopen), or start a new session |
 | **보관된 채널입니다.** (This channel is archived) | An admin archived the channel | Ask an admin to select **보관 해제** (Unarchive) |
 | **관리자가 결정합니다** (An admin decides) | Only admins approve tools in channels | Tell an admin |
-| **관리자만 바꿀 수 있습니다** (Only admins can change this) | The setting needs the admin role | Ask an admin |
-| **이 에이전트와 DM 을 열 수 없습니다** (You cannot open a direct message with this agent) | The agent does not allow direct messages from your role | Ask an admin to change **DM 허용** (Allow DM) |
-| **5 MB 를 넘습니다** or **20 MB 를 넘습니다** (Over 5 MB or 20 MB) | The attachment is too large | Make the image smaller, or split the file |
+| **관리자만 변경할 수 있습니다** (Only admins can change this) | The setting needs the admin role | Ask an admin |
+| **이 에이전트와 DM을 열 수 없습니다** (You cannot open a direct message with this agent) | The agent does not allow direct messages from your role | Ask an admin to change **DM 허용** (Allow DM) |
+| **5 MB를 넘습니다** or **20 MB를 넘습니다** (Over 5 MB or 20 MB) | The attachment is too large | Make the image smaller, or split the file |
 
 ## Connection and sign-in
 
 | What you see | Cause | What to do |
 | --- | --- | --- |
 | **서버에 다시 연결하는 중…** (Reconnecting) | The browser lost the server | Wait. It reconnects by itself |
-| **실시간 연결이 거부되었습니다** (Live connection refused) | The address in the browser differs from the server's `APP_ORIGIN` | Open the exact address your admin gave you |
-| **서버가 새 버전입니다.** (The server has a new version) | The server was updated | Select **새로고침** (Refresh) |
-| **잠시 뒤 다시 시도하세요(1분 5회)** (Try again later) | More than five sign-in attempts in a minute | Wait one minute |
-| **초대가 만료됐거나 이미 쓰였습니다** (The invite expired or was used) | The link was used, expired, or revoked | Ask for a new link |
+| **실시간으로 연결하지 못했습니다.** (Live connection refused) | The address in the browser differs from the server's `APP_ORIGIN` | Open the exact address your admin gave you |
+| **새 버전이 있습니다.** (The server has a new version) | The server was updated | Select **새로고침** (Refresh) |
+| **로그인 시도가 너무 많습니다. 1분 뒤 다시 시도하세요.** (Try again later) | More than five sign-in attempts in a minute | Wait one minute |
+| **만료되었거나 이미 사용한 초대입니다.** (The invite expired or was used) | The link was used, expired, or revoked | Ask for a new link |
 | **비활성화된 계정입니다.** (This account is deactivated) | An admin deactivated the account | Ask an admin to reactivate it |
 
 ## Notifications do not arrive
 
 | What you see | Cause | What to do |
 | --- | --- | --- |
-| **브라우저 설정에서 알림을 허용해 주세요** (Allow notifications in the browser settings) | Notifications were blocked for this site | Allow them in the browser's site settings, then reload the page |
+| **브라우저 설정에서 알림을 허용하세요** (Allow notifications in the browser settings) | Notifications were blocked for this site | Allow them in the browser's site settings, then reload the page |
 | Nothing arrives on an iPhone or iPad | dodok is not on the Home Screen, or the server uses the default `VAPID_SUBJECT` | [Install the app](how-to/get-notifications.md#install-the-app). Then ask the server's operator to check `VAPID_SUBJECT` |
 
 ## Next

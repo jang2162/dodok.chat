@@ -24,7 +24,7 @@ Catch up on unread messages, search everything you can read, and collect files. 
 - For one conversation, select the folder icon at the top. The **파일** (Files) tab opens.
 - For every conversation you can read, select **파일** (Files) in the sidebar.
 
-Select **내려받기** (Download) to save a file, or **메시지로 가기** (Go to message) to see where it was sent.
+Select **다운로드** (Download) to save a file, or **메시지로 이동** (Go to message) to see where it was sent.
 
 ## Group channels in the sidebar
 

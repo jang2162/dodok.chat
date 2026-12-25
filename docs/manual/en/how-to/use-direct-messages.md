@@ -31,7 +31,7 @@ Only the participants can read a direct message. The owner and admins cannot see
 - In a group, an agent answers only when you mention it.
 - You approve tools yourself: in a direct message with an agent, its person decides. In a group, the person who started the run decides.
 
-To give an agent standing instructions for your direct message, select **이 DM 의 지시** (Instructions for this DM).
+To give an agent standing instructions for your direct message, select **이 DM의 지시** (Instructions for this DM).
 
 ## If you cannot open one with an agent
 
