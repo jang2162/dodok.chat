@@ -1,4 +1,4 @@
-import { one } from "../src/db/client";
+import { type Db, one } from "../src/db/client";
 import { eachAsync } from "../src/async";
 import { type Attachment, FileListQuery, type FileListItem } from "@dodok/shared";
 import { and, eq, sql } from "drizzle-orm";
@@ -10,6 +10,7 @@ import { createAgent } from "../src/modules/agents/service";
 import { listFiles } from "../src/modules/attachments/list";
 import { createChannel } from "../src/modules/channels/service";
 import { bootTestApp, login, userWithRole } from "./helpers/app";
+import { inOrg } from "./helpers/db";
 import {
   createDirectChannelForTest,
   createDmChannelForTest,
@@ -47,8 +48,9 @@ async function post(
   conversationId: string,
   author: Author,
   files: FileSpec[],
-  opts: { threadRootId?: string; kind?: string; at?: number } = {},
+  opts: { threadRootId?: string; kind?: string; at?: number; db?: Db } = {},
 ): Promise<{ messageId: string; ids: string[]; createdAt: number }> {
+  const db = opts.db ?? app.db;
   const createdAt = opts.at ?? (clock += 1000);
   const messageId = uuid();
   const ids = files.map(() => uuid()).reverse();
@@ -62,7 +64,7 @@ async function post(
     mime: f.kind === "image" ? "image/png" : "application/octet-stream",
     size: 1,
   }));
-  await app.db.insert(messages).values({
+  await db.insert(messages).values({
     id: messageId,
     channelId,
     conversationId,
@@ -77,7 +79,7 @@ async function post(
     createdAt: new Date(createdAt),
   });
   await eachAsync(files, async (f, i) =>
-    app.db.insert(attachments).values({
+    db.insert(attachments).values({
       id: ids[i] as string,
       channelId,
       uploaderType: f.uploaderType ?? (author.type === "user" ? "user" : "bridge"),
@@ -187,14 +189,15 @@ beforeAll(async () => {
   const zzzS = await seedConversation(app.db, zzz);
   await app.db.execute(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${zzz}`);
   const other = await seedWorkspace(app.db, { userHandle: "stranger" });
+  const farDb = inOrg(app.db, other.workspaceId);
   foreign = (
-    await createChannel(app.db, {
+    await createChannel(farDb, {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "foreign",
     })
   ).id;
-  const foreignS = await seedConversation(app.db, foreign);
+  const foreignS = await seedConversation(farDb, foreign);
 
   // 대화마다 번갈아 넣는다 — 읽을 수 없는 첨부가 읽을 수 있는 것 사이에 끼어 커서·쪽 자리를 먹는지 보게
   const root = await post(general, generalS1, user(ownerId), [{ name: "general-root.png", kind: "image" }]);
@@ -212,7 +215,7 @@ beforeAll(async () => {
   await post(miaDm, miaDmS, { type: "agent", id: agentId }, [{ name: "mia-dm-agent.png", kind: "image" }]);
   await post(arch, archS, user(ownerId), [{ name: "archived.zip" }]);
   await post(zzz, zzzS, user(ownerId), [{ name: "zzz.pdf" }]);
-  await post(foreign, foreignS, user(other.userId), [{ name: "foreign.pdf" }]);
+  await post(foreign, foreignS, user(other.userId), [{ name: "foreign.pdf" }], { db: farDb });
   await post(general, generalS2, { type: "automation", id: uuid() }, [{ name: "auto-report.csv" }]);
   // 이름 거름 — %·_·\ 는 글자 그대로, NFC 로 저장한 한글
   await post(general, generalS2, user(ownerId), [
