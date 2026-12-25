@@ -39,10 +39,10 @@ async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-  const other = createChannel(db, { workspaceId, createdBy: userId, name: "random" });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+  const other = await createChannel(db, { workspaceId, createdBy: userId, name: "random" });
   const dev = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
-  addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, { warn: () => {} });
+  await addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, { warn: () => {} });
   // 채널마다 세션 하나
   const conversationOf: Record<string, string> = {
     [channel.id]: await seedConversation(db, channel.id),
@@ -317,7 +317,7 @@ describe("3글자 이상 — MATCH", () => {
     const t = await setup();
     const mine = await t.say("워크스페이스경계");
     const w2 = seedWorkspace(t.db, { userHandle: "other" });
-    const ch2 = createChannel(t.db, { workspaceId: w2.workspaceId, createdBy: w2.userId, name: "x" });
+    const ch2 = await createChannel(t.db, { workspaceId: w2.workspaceId, createdBy: w2.userId, name: "x" });
     await createUserMessage(t.db, t.bus, {
       conversationId: await seedConversation(t.db, ch2.id),
       authorId: w2.userId,
@@ -666,7 +666,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
       handle: "writer",
       name: "W",
     });
-    addMember(
+    await addMember(
       t.db,
       t.channelId,
       { memberType: "agent", memberId: writer.id, aliases: ["wr"] },
@@ -685,7 +685,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
       handle: "개발봇",
       name: "개발봇",
     });
-    addMember(t.db, t.channelId, { memberType: "agent", memberId: bot.id }, { warn: () => {} });
+    await addMember(t.db, t.channelId, { memberType: "agent", memberId: bot.id }, { warn: () => {} });
     const hit = await t.say("@개발봇에게 보고서 부탁");
     await t.say("개발봇 이야기");
     expect(ids(await t.search("@개발봇"))).toEqual([hit.id]);
@@ -701,14 +701,14 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
       handle: "개발",
       name: "개발",
     });
-    addMember(t.db, t.channelId, { memberType: "agent", memberId: short.id }, { warn: () => {} });
+    await addMember(t.db, t.channelId, { memberType: "agent", memberId: short.id }, { warn: () => {} });
     const far = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "far",
       handle: "far",
       name: "F",
     });
-    addMember(
+    await addMember(
       t.db,
       t.otherId,
       { memberType: "agent", memberId: far.id, aliases: ["개발반"] },
@@ -773,7 +773,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
       handle: long,
       name: "L",
     });
-    addMember(
+    await addMember(
       t.db,
       t.channelId,
       { memberType: "agent", memberId: agent.id, aliases: ["wr"] },
@@ -844,7 +844,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
       handle: "writer",
       name: "W",
     });
-    addMember(
+    await addMember(
       t.db,
       t.channelId,
       { memberType: "agent", memberId: writer.id, aliases: ["wr"] },

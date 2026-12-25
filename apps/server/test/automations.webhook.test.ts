@@ -63,7 +63,7 @@ describe("웹훅 POST /hooks/<token>", () => {
 
   /** 사례마다 새 주소 — 실패 카운터가 사례 사이에 새지 않게 */
   const newAddress = () => `10.0.${Math.floor(++address / 250)}.${address % 250}`;
-  const newChannel = () =>
+  const newChannel = async () =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name: `hook-${++n}` });
   const addWebhook = async (over: Partial<NewAutomationRow> = {}) => {
     const token = issueWebhookToken();
@@ -71,7 +71,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       id: uuid(),
       workspaceId: app.workspaceId,
       name: `웹훅 ${++n}`,
-      channelId: over.channelId ?? newChannel().id,
+      channelId: over.channelId ?? (await newChannel()).id,
       kind: "webhook",
       bodyMd: "새 이벤트",
       enabled: true,
@@ -155,7 +155,7 @@ describe("웹훅 POST /hooks/<token>", () => {
   });
 
   it("[필수] 원문은 멘션을 만들지 않는다 — 블록 안의 리터럴 토큰·늘린 펜스 안의 평문 @핸들 모두: 멘션 0·런 0·참여 0", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const dev = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
@@ -163,7 +163,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       handle: `dev${n}`,
       name: "Dev",
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
     const mia = await userWithRole(app, `mia${n}`, "member");
     const { token } = await addWebhook({ channelId: channel.id, bodyMd: "알림 왔어요" });
     const raw = `log \`\`\` then @${dev.handle} @mia${n} please\n<@a:${dev.id}> <@u:${mia.id}>`;
@@ -298,7 +298,7 @@ describe("웹훅 POST /hooks/<token>", () => {
 
   it("[Review Focus 5] 보관한 채널 → 409 CHANNEL_ARCHIVED — 게시 없음, 마지막 결과 error·사건 automation_failed(code)", async () => {
     const record = vi.spyOn(app.ops, "record");
-    const channel = newChannel();
+    const channel = await newChannel();
     const { row, token } = await addWebhook({ channelId: channel.id });
     app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id)).run();
     const res = await hook(token, { payload: "x", contentType: "text/plain" });
@@ -351,7 +351,7 @@ describe("웹훅 POST /hooks/<token>", () => {
         payload: {
           kind: "webhook",
           name: "큰 문구",
-          channelId: newChannel().id,
+          channelId: (await newChannel()).id,
           bodyMd: "a".repeat(100 * 1024),
         },
       });
@@ -522,7 +522,7 @@ describe("웹훅 POST /hooks/<token>", () => {
     };
     const status = async (res: Promise<{ statusCode: number }>) => (await res).statusCode;
     const live = await add();
-    const archivedChannel = newChannel();
+    const archivedChannel = await newChannel();
     const archived = await add({ channelId: archivedChannel.id });
     app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archivedChannel.id)).run();
     const limited = await add();

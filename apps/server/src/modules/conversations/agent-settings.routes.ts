@@ -78,7 +78,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ConversationParams, request.params);
       const user = sessionUser(request);
-      loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
+      await loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
       const ceilings: AgentCeiling[] = (await settingsAgentsOf(ctx.db, id)).map((agent) => ({
         agentId: agent.id,
         ceiling: runnerPermissionCeiling(ctx.runners, agent),

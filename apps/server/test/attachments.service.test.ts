@@ -77,8 +77,8 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
         createdAt: new Date(),
       })
       .run();
-    chA = createChannel(db, { workspaceId: ws, createdBy: alice, name: "a" }).id;
-    chB = createChannel(db, { workspaceId: ws, createdBy: alice, name: "b" }).id;
+    chA = (await createChannel(db, { workspaceId: ws, createdBy: alice, name: "a" })).id;
+    chB = (await createChannel(db, { workspaceId: ws, createdBy: alice, name: "b" })).id;
     msgInA = (
       await createUserMessage(db, new ServerBus(), {
         conversationId: await channelConversation(db, chA),
@@ -633,10 +633,11 @@ describe("attachments service — S3 정리(S3 스펙 S6)", () => {
     return sha;
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     db = newTestDb();
     const seeded = seedWorkspace(db, { userHandle: "alice" });
-    chA = createChannel(db, { workspaceId: seeded.workspaceId, createdBy: seeded.userId, name: "a" }).id;
+    chA = (await createChannel(db, { workspaceId: seeded.workspaceId, createdBy: seeded.userId, name: "a" }))
+      .id;
     s3 = memoryS3();
     store = createS3BlobStore(MEMORY_S3_CONFIG, s3.client);
   });

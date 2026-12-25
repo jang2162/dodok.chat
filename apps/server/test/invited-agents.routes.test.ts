@@ -47,12 +47,12 @@ async function setup() {
     });
   const dev = await agent("dev");
   const guest = await agent("guest");
-  const channel = createChannel(app.db, {
+  const channel = await createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
     name: "invite",
   });
-  addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
+  await addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
   const sessionA = await seedConversation(app.db, channel.id, { title: "A" });
   const sessionB = await seedConversation(app.db, channel.id, { title: "B" });
   const { headers } = await login(app);
@@ -353,7 +353,7 @@ describe("세션 초대와 보관·채널 멤버의 겹침", () => {
     const t = await setup();
     await t.invite(t.sessionA, t.guest.id);
     await t.invite(t.sessionB, t.guest.id);
-    const elsewhere = createChannel(t.app.db, {
+    const elsewhere = await createChannel(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       name: "elsewhere",

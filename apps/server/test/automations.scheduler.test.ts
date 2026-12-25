@@ -597,7 +597,7 @@ describe("postAutomationMessage", () => {
       const t = await setup();
       const a = await t.add();
       const first = await postAutomationMessage(t.deps, a);
-      const other = createChannel(t.db, {
+      const other = await createChannel(t.db, {
         workspaceId: t.seed.workspaceId,
         createdBy: t.seed.userId,
         name: "other",
@@ -656,12 +656,12 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
     timeZone: async () => SEOUL,
   });
   const due = async (bodyMd: string) => {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `auto-real-${++n}`,
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: agentId }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agentId }, app.logger);
     const automation = await insertAutomation(app.db, {
       id: uuid(),
       workspaceId: app.workspaceId,

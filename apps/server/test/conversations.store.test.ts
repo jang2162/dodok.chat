@@ -17,7 +17,7 @@ async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "mia" });
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   // 채널의 첫 대화 — 채널을 만들어도 대화는 생기지 않는다(채널 세션 스펙 결정 7)
   const first = await seedConversation(db, channel.id, { createdAt: at(0) });
   /** 같은 채널의 둘째 대화 — 저장소 테스트라 행만 넣는다 */
@@ -58,7 +58,7 @@ describe("conversations store", () => {
   it("createChannel 은 대화를 만들지 않는다 — 빈 세션은 없다. getConversation 은 워크스페이스로 가린다", async () => {
     const db = newTestDb();
     const { workspaceId, userId } = seedWorkspace(db, { userHandle: "mia" });
-    const channel = createChannel(db, { workspaceId, createdBy: userId, name: "empty" });
+    const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "empty" });
     expect(
       await db.select().from(conversations).where(eq(conversations.channelId, channel.id)).all(),
     ).toEqual([]);

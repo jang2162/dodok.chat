@@ -193,15 +193,19 @@ async function originText(
       }
       continue;
     }
-    lines.push(`시작한 글: ${messageRef(db, handleOf, message)}`);
+    lines.push(`시작한 글: ${await messageRef(db, handleOf, message)}`);
     break;
   }
   if (relay.length > 0) lines.push(`릴레이: ${relay.join(" → ")}`);
   return lines.join("\n");
 }
 
-function messageRef(db: DbOrTx, handleOf: (kind: "a" | "u", id: string) => string | undefined, m: Message) {
-  const found = getChannel(db, m.channelId);
+async function messageRef(
+  db: DbOrTx,
+  handleOf: (kind: "a" | "u", id: string) => string | undefined,
+  m: Message,
+) {
+  const found = await getChannel(db, m.channelId);
   // 일반 채널만 #이름 — DM·direct 는 내부용 이름(「dm」·「direct」) 대신 「DM」. 카드를 보는 것은 그 대화의 사람뿐이지만 #이름을 쓰면
   // 뜻이 없다(에이전트 DM 계획 판정 PD4)
   const place = found === undefined ? "#?" : found.kind === "channel" ? `#${found.name}` : "DM";

@@ -53,7 +53,7 @@ async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
   const logger = { warn: vi.fn(), error: vi.fn() };
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
   insertGateway(db, workspaceId);
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general", relayPolicy });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general", relayPolicy });
   const member = async (handle: string): Promise<Agent> => {
     const agent = await createAgent(db, {
       gatewayId: FAKE_GATEWAY_ID,
@@ -62,7 +62,7 @@ async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
       handle,
       name: handle.toUpperCase(),
     });
-    addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
+    await addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
     return agent;
   };
   const dev = await member("dev");
@@ -302,7 +302,7 @@ describe("router service", () => {
   it("사람 멘션·자동 응답이 워크스페이스 한도에 막히면 런 0 · 메시지는 저장 · 시스템 메시지 1", async () => {
     const t = await setup();
     await patchOpsSettings(t.db, t.workspaceId, { dailyRunLimit: 1 });
-    updateAgentMember(t.db, t.channel.id, t.fin.id, { autoRespond: true }, t.logger);
+    await updateAgentMember(t.db, t.channel.id, t.fin.id, { autoRespond: true }, t.logger);
     const router = gatedRouter(t);
     await t.runOf(t.dev); // 오늘 런 1개
 
@@ -402,7 +402,7 @@ describe("router service — 스레드", () => {
 
   it("멘션 없는 스레드 답글 — 루트가 에이전트 메시지면 그 에이전트", async () => {
     const t = await threadSetup();
-    updateAgentMember(t.db, t.channel.id, t.dev.id, { autoRespond: true }, t.logger);
+    await updateAgentMember(t.db, t.channel.id, t.dev.id, { autoRespond: true }, t.logger);
     const root = await t.said(t.fin, await t.runOf(t.fin), "에이전트 루트");
     await t.router.routeMessage(await t.reply(root.id, "이어서 질문"));
     expect(t.enqueue.mock.calls.map(([plan]) => [plan.agentId, plan.triggerKind, plan.threadRootId])).toEqual(
@@ -493,7 +493,7 @@ describe("router service — 세션에 초대한 에이전트 [세션 에이전�
 
   it("세션 A 의 dev 글 @guest → 릴레이, guest 글 @dev → 릴레이 — 허용 목록이 그 쌍을 몰라도 [Review Focus 5]", async () => {
     const t = await inviteSetup();
-    updateChannel(t.db, t.channel.id, {
+    await updateChannel(t.db, t.channel.id, {
       relayPolicy: { maxRelayTurns: 4, allowPairs: [{ from: t.fin.id, to: t.ops.id }] },
     });
     const devRun = t.runIn(t.sessionA, t.dev);
@@ -768,7 +768,7 @@ describe("router service — 에이전트 명령", () => {
       workspaceId: t.workspaceId,
       handle: "coder",
     });
-    addMember(t.db, t.channel.id, { memberType: "agent", memberId: coder.id }, t.logger);
+    await addMember(t.db, t.channel.id, { memberType: "agent", memberId: coder.id }, t.logger);
     const skillAliases = vi.fn(async (_agent: Agent) => new Set(["my-skill"]) as ReadonlySet<string>);
     const router = createRouter({ db: t.db, bus: t.bus, logger: t.logger, enqueue: t.enqueue, skillAliases });
     await router.routeMessage(await t.human("@coder /my-skill src"));
@@ -793,7 +793,7 @@ describe("router service — 에이전트 명령", () => {
       workspaceId: t.workspaceId,
       handle: "coder",
     });
-    addMember(t.db, t.channel.id, { memberType: "agent", memberId: coder.id }, t.logger);
+    await addMember(t.db, t.channel.id, { memberType: "agent", memberId: coder.id }, t.logger);
     const unknown = createRouter({
       db: t.db,
       bus: t.bus,
@@ -867,12 +867,12 @@ describe("subsession", () => {
   it("auto-respond inside a subsession only picks its participants", async () => {
     const t = await setup();
     // dev 가 먼저 들어온 채널 자동 응답자 — 본 세션이면 dev 가 답한다
-    updateAgentMember(t.db, t.channel.id, t.dev.id, { autoRespond: true }, t.logger);
+    await updateAgentMember(t.db, t.channel.id, t.dev.id, { autoRespond: true }, t.logger);
     const { sub, human } = await withSubsession(t);
     await t.router.routeMessage(await human("어떻게 돼 가요?"));
     expect(t.enqueue).not.toHaveBeenCalled();
 
-    updateAgentMember(t.db, t.channel.id, t.fin.id, { autoRespond: true }, t.logger);
+    await updateAgentMember(t.db, t.channel.id, t.fin.id, { autoRespond: true }, t.logger);
     await t.router.routeMessage(await human("어떻게 돼 가요?"));
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(t.enqueue.mock.calls[0]?.[0]).toMatchObject({

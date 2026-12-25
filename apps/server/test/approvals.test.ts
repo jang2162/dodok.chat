@@ -98,8 +98,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       name: "Dev",
     });
   });
-  beforeEach(() => {
-    channel = newChannel();
+  beforeEach(async () => {
+    channel = await newChannel();
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -112,13 +112,13 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   const sessionKeyOf = async (providerAgentId: string, channelId: string) =>
     adapter.sessionKeyFor(providerAgentId, await channelConversation(app.db, channelId));
 
-  function newChannel(): ChannelRecord {
-    const created = createChannel(app.db, {
+  async function newChannel(): Promise<ChannelRecord> {
+    const created = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `approvals-${++n}`,
     });
-    addMember(app.db, created.id, { memberType: "agent", memberId: dev.id }, app.logger);
+    await addMember(app.db, created.id, { memberType: "agent", memberId: dev.id }, app.logger);
     return created;
   }
 
@@ -233,7 +233,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       handle: "upperdev",
       name: "Upper",
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: upper.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: upper.id }, app.logger);
     const socket = await connect();
     const requested = waitFor(socket, "approval.requested");
 
@@ -321,7 +321,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     adapter.emitApproval(
       providerApproval(await sessionKeyOf("dev", channel.id), {
-        conversationId: newChannel().id,
+        conversationId: (await newChannel()).id,
         providerAgentId: "nobody",
       }),
     );
@@ -359,7 +359,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   });
 
   it("다른 채널을 구독한 소켓도 승인 요구를 받는다 — 알림의 「다른 채널」 분기가 닿는다", async () => {
-    const other = newChannel();
+    const other = await newChannel();
     const mine = await connect();
     const theirs = await connect(other.id);
     await expectOutside(theirs, channel.id); // 제목의 「다른 채널을 구독한」을 실제로 잰다
@@ -380,7 +380,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   });
 
   it("확정도 다른 채널 소켓에 닿는다 — 보고 있지 않은 채널의 카드도 닫힌다", async () => {
-    const other = newChannel();
+    const other = await newChannel();
     const theirs = await connect(other.id);
     await expectOutside(theirs, channel.id); // 확정을 받는 소켓도 승인 채널 밖이어야 의미가 있다
     const a = providerApproval(await sessionKeyOf("dev", channel.id));
@@ -408,7 +408,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const expiring = providerApproval(await sessionKeyOf("dev", channel.id), {
       expiresAt: new Date(Date.now() - MINUTE).toISOString(),
     });
-    const elsewhere = providerApproval(await sessionKeyOf("dev", newChannel().id));
+    const elsewhere = providerApproval(await sessionKeyOf("dev", (await newChannel()).id));
     // 만료 시각은 아직 남았는데 이미 해결된 것 — 재접속·채널 전환마다 죽은 카드가 되살아나면 안 된다
     const decided = providerApproval(await sessionKeyOf("dev", channel.id));
     for (const a of [alive, expiring, elsewhere, decided]) adapter.emitApproval(a);

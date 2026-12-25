@@ -154,7 +154,8 @@ export async function openDirect(
   if (existing) return { channel: existing, created: false };
 
   for (const id of userIds) {
-    if (roleOf(db, input.workspaceId, id) === undefined) throw apiError("NOT_FOUND", "user not found");
+    if ((await roleOf(db, input.workspaceId, id)) === undefined)
+      throw apiError("NOT_FOUND", "user not found");
   }
   const found: Agent[] = await mapAsync(agentIds, async (id) => {
     const agent = getAgent(db, id, input.workspaceId);
@@ -234,13 +235,13 @@ export async function directRunBlock(
   if (channel?.kind === "dm") {
     if (input.agentId === channel.dmAgentId || channel.dmOwnerId === null) return null;
     const agent = getAgent(db, input.agentId, channel.workspaceId);
-    const role = roleOf(db, channel.workspaceId, channel.dmOwnerId);
+    const role = await roleOf(db, channel.workspaceId, channel.dmOwnerId);
     return agent !== undefined && dmAccessAllows(agent.dmAccess, role) ? null : "dm_not_allowed";
   }
   if (channel?.kind !== "direct") return null;
   if (input.requestedBy === null) return "no_requester";
   const agent = getAgent(db, input.agentId, channel.workspaceId);
-  const role = roleOf(db, channel.workspaceId, input.requestedBy);
+  const role = await roleOf(db, channel.workspaceId, input.requestedBy);
   return agent !== undefined && dmAccessAllows(agent.dmAccess, role) ? null : "dm_not_allowed";
 }
 
@@ -305,7 +306,7 @@ export async function directReadOnlyReason(
   const peers = viewerId === undefined ? userIds : userIds.filter((id) => id !== viewerId);
   const inactive = await someAsync(
     peers,
-    async (id) => membershipOf(db, channel.workspaceId, id)?.deactivatedAt != null,
+    async (id) => (await membershipOf(db, channel.workspaceId, id))?.deactivatedAt != null,
   );
   return inactive ? "peer_deactivated" : null;
 }

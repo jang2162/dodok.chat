@@ -233,7 +233,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         }
         // workspaceId 를 꼭 넘긴다 — 빠뜨리면 다른 워크스페이스 채널의 승인도 받아 적는다(socket.ts 와 같은 규칙)
         const conversation = await getConversation(db, session.conversationId, deps.workspaceId);
-        const channel = conversation && getChannel(db, conversation.channelId, deps.workspaceId);
+        const channel = conversation && (await getChannel(db, conversation.channelId, deps.workspaceId));
         const agentId =
           channel &&
           (await findAgentId(db, channel.workspaceId, provider, connectionId, session.providerAgentId));
@@ -299,14 +299,14 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 설계 4.4 — 순서대로 검사하고 하나라도 어긋나면 Gateway 로 보내지 않는다.
         // 목록 밖 결정을 보내면 Gateway 가 조용히 거절(malformed-verdict)로 확정한다(스파이크 4.4)
         const approval = await store.getApproval(db, approvalId);
-        const channel = approval && getChannel(db, approval.channelId, deps.workspaceId);
+        const channel = approval && (await getChannel(db, approval.channelId, deps.workspaceId));
         if (approval && !channel) {
           throw apiError("FORBIDDEN", "approval is not in this workspace");
         }
         if (!approval) throw apiError("NOT_FOUND", "approval not found");
         // DM 의 승인은 주인만 결정한다(에이전트 DM 계획 판정 PD7) — 남에게는 없는 승인과 같다. wire 가 앞에서 같은 판정을 하지만 결정자
         // 규칙은 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 주인 말고는 결정하지 못하게)
-        if (channel && !canReadChannel(db, { userId }, channel))
+        if (channel && !(await canReadChannel(db, { userId }, channel)))
           throw apiError("NOT_FOUND", "approval not found");
         // 그룹 DM 의 승인은 종류와 무관하게 그 런을 시킨 사람만 결정한다(사람 간 DM 결정 7) — 역할은 보지 않는다. 시킨 사람이 비었으면
         // 아무도 결정하지 못한다. wire 가 앞에서 같은 판정을 하지만 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 남이 결정하지 못하게)

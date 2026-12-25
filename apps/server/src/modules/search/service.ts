@@ -89,7 +89,7 @@ export async function searchMessages(
   if (q.q.includes("\u0000")) throw apiError("VALIDATION", "검색어에 NUL 문자를 쓸 수 없다");
   const where = [sql`m.kind = 'normal'`, readableChannels(workspaceId, reader), ...filters(q)];
   const mentions = await mentionDirectory(db, workspaceId, reader, q.channelId);
-  const needles = expandHandles(q.q, mentions, workspaceHandles(db, { workspaceId }));
+  const needles = expandHandles(q.q, mentions, await workspaceHandles(db, { workspaceId }, q.q));
   const hit = (r: HitRow) => toHit(r, needles, mentions.handleOf);
   if ([...q.q].length === 2) {
     const since = now.getTime() - SHORT_QUERY_LIMITS.maxAgeDays * DAY_MS;

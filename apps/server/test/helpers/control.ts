@@ -23,14 +23,17 @@ export async function newAgent(app: App, handle = `ops${++n}`): Promise<Agent> {
   });
 }
 
-export function newChannel(app: App, opts: { name?: string; members?: string[] } = {}): ChannelRecord {
-  const channel = createChannel(app.db, {
+export async function newChannel(
+  app: App,
+  opts: { name?: string; members?: string[] } = {},
+): Promise<ChannelRecord> {
+  const channel = await createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
     name: opts.name ?? `ctl-${++n}`,
   });
   for (const userId of opts.members ?? [])
-    addMember(app.db, channel.id, { memberType: "user", memberId: userId }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "user", memberId: userId }, app.logger);
   return channel;
 }
 
@@ -43,9 +46,10 @@ export async function openRun(
   requestedBy: string | null,
   opts: { channel?: ChannelRecord; agent?: Agent; conversationId?: string; triggerMessageId?: string } = {},
 ): Promise<{ channel: ChannelRecord; agent: Agent; run: Run; principal: Principal }> {
-  const channel = opts.channel ?? newChannel(app);
+  const channel = opts.channel ?? (await newChannel(app));
   const agent = opts.agent ?? (await newAgent(app));
-  if (!opts.agent) addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+  if (!opts.agent)
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
   // 대화를 주지 않으면 그 채널의 열린 세션(없으면 하나 연다)
   const conversationId = opts.conversationId ?? (await channelConversation(app.db, channel.id));
   const queued = insertRun(app.db, {

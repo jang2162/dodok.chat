@@ -76,7 +76,7 @@ describe("통합 시나리오 8 — 채널 프롬프트 리비전", () => {
     const first = await devTurn(setup, log, "첫 턴");
     expect(first.context.channelPrompt).toBeUndefined();
     const revisionAtStart = sessionRow(setup)?.promptRevisionAtStart;
-    expect(revisionAtStart).toBe(getChannel(live.app.db, channel.id)?.promptRevision);
+    expect(revisionAtStart).toBe((await getChannel(live.app.db, channel.id))?.promptRevision);
 
     // 프롬프트 변경
     const patched = await rest<{ channel: { prompt?: string } }>(live, "PATCH", `/channels/${channel.id}`, {
@@ -84,7 +84,7 @@ describe("통합 시나리오 8 — 채널 프롬프트 리비전", () => {
     });
     expect(patched.status).toBe(200);
     expect(patched.body.channel.prompt).toBe("정중하게");
-    const revision = getChannel(live.app.db, channel.id)?.promptRevision as number;
+    const revision = (await getChannel(live.app.db, channel.id))?.promptRevision as number;
     expect(revision).toBe((revisionAtStart as number) + 1);
 
     const second = await devTurn(setup, log, "둘째 턴");

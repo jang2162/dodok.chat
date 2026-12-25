@@ -22,7 +22,8 @@ describe("findReadable 러너 — 자기 업로드는 러너(bridge)가 올린 �
     dir = await mkdtemp(join(tmpdir(), "dodok-runner-attachments-"));
     const seeded = seedWorkspace(db, { userHandle: "alice" });
     userId = seeded.userId;
-    channelId = createChannel(db, { workspaceId: seeded.workspaceId, createdBy: userId, name: "a" }).id;
+    channelId = (await createChannel(db, { workspaceId: seeded.workspaceId, createdBy: userId, name: "a" }))
+      .id;
   });
 
   afterEach(async () => {

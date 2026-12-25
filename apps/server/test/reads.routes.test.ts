@@ -23,11 +23,13 @@ describe("GET /api/v1/me/unread", () => {
     owner = (await login(app)).token;
     admin = await userWithRole(app, "reads-admin", "admin");
     member = await userWithRole(app, "reads-member", "member");
-    channelId = createChannel(app.db, {
-      workspaceId: app.workspaceId,
-      createdBy: app.ownerUserId,
-      name: "reads-routes",
-    }).id;
+    channelId = (
+      await createChannel(app.db, {
+        workspaceId: app.workspaceId,
+        createdBy: app.ownerUserId,
+        name: "reads-routes",
+      })
+    ).id;
     conversationId = await channelConversation(app.db, channelId);
     for (const n of [1, 2]) {
       await createUserMessage(app.db, app.bus, {
@@ -81,11 +83,13 @@ describe("GET /api/v1/me/unread", () => {
   });
 
   it("스냅숏의 channels 는 보관하지 않은 채널 — 대화가 없는 채널도 든다", async () => {
-    const empty = createChannel(app.db, {
-      workspaceId: app.workspaceId,
-      createdBy: app.ownerUserId,
-      name: "reads-routes-empty",
-    }).id;
+    const empty = (
+      await createChannel(app.db, {
+        workspaceId: app.workspaceId,
+        createdBy: app.ownerUserId,
+        name: "reads-routes-empty",
+      })
+    ).id;
     const snap = UnreadSnapshot.parse((await get(member.token)).json());
     expect(snap.channels).toEqual(expect.arrayContaining([channelId, empty]));
     expect(snap.conversations.some((c) => c.channelId === empty)).toBe(false);

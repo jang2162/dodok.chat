@@ -119,7 +119,7 @@ describe("제어 도구 통로", () => {
 
     expect(results[0]).toMatchObject({ ok: true, data: { channel: { id: channel.id } } });
     expect(results[1]).toMatchObject({ ok: true });
-    expect(getChannel(live.app.db, channel.id, live.app.workspaceId)?.name).toBe("renamed-by-runner");
+    expect((await getChannel(live.app.db, channel.id, live.app.workspaceId))?.name).toBe("renamed-by-runner");
     await infoNotice(log, channel.id, "@coder");
 
     // Review Focus 4 — 끝난 런의 이름으로는 읽기도 받지 않는다
@@ -173,7 +173,7 @@ describe("제어 도구 통로", () => {
     });
     await allowCard(log, first.id);
     expect(await write).toMatchObject({ ok: true });
-    expect(getChannel(live.app.db, channel.id, live.app.workspaceId)?.name).toBe("renamed-by-plugin");
+    expect((await getChannel(live.app.db, channel.id, live.app.workspaceId))?.name).toBe("renamed-by-plugin");
     await infoNotice(log, channel.id, "@dev");
 
     // 다른 세션 키·다른 Gateway 의 이름으로는 같은 runId 도 받지 않는다

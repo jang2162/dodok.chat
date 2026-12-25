@@ -46,7 +46,7 @@ export async function createChannelAndNotify(
   workspaceId: string,
   createdBy: string,
 ): Promise<ChannelRecord> {
-  const channel = createChannel(ctx.db, { ...body, workspaceId, createdBy });
+  const channel = await createChannel(ctx.db, { ...body, workspaceId, createdBy });
   await ctx.bus.emit("channel.created", { channel });
   return channel;
 }
@@ -57,14 +57,14 @@ export async function patchChannelAndNotify(
   id: string,
   patch: ChannelPatch,
 ): Promise<ChannelRecord> {
-  const { channel, promptChanged } = updateChannel(ctx.db, id, patch);
+  const { channel, promptChanged } = await updateChannel(ctx.db, id, patch);
   await ctx.bus.emit("channel.updated", { channel });
-  if (promptChanged && patch.prompt !== undefined) syncChannelPrompt(ctx, channel);
+  if (promptChanged && patch.prompt !== undefined) await syncChannelPrompt(ctx, channel);
   return channel;
 }
 
 async function emitMembers(ctx: ChannelActionContext, channelId: string): Promise<ChannelMember[]> {
-  const members = listMembers(ctx.db, channelId);
+  const members = await listMembers(ctx.db, channelId);
   await ctx.bus.emit("channel.member.changed", { channelId, members });
   return members;
 }
@@ -78,8 +78,8 @@ export async function addChannelMemberAndNotify(
   channelId: string,
   body: AddChannelMemberBody,
 ): Promise<ChannelMember> {
-  const gatewaysBefore = body.memberType === "agent" ? channelGatewayIds(ctx.db, channelId) : [];
-  const member = addMember(ctx.db, channelId, body, ctx.logger);
+  const gatewaysBefore = body.memberType === "agent" ? await channelGatewayIds(ctx.db, channelId) : [];
+  const member = await addMember(ctx.db, channelId, body, ctx.logger);
   await emitMembers(ctx, channelId);
   if (body.memberType === "agent") {
     // 그 채널의 세션에 초대했던 에이전트면 이제 채널 멤버다 — 초대 행을 지우고 그 대화마다 알린다(세션 에이전트 초대 스펙 I12)
@@ -88,8 +88,8 @@ export async function addChannelMemberAndNotify(
       agentId: body.memberId,
     }))
       await emitInvited(ctx, { channelId, conversationId });
-    for (const gatewayId of channelGatewayIds(ctx.db, channelId))
-      if (!gatewaysBefore.includes(gatewayId)) syncPromptToGateway(ctx, channelId, gatewayId);
+    for (const gatewayId of await channelGatewayIds(ctx.db, channelId))
+      if (!gatewaysBefore.includes(gatewayId)) await syncPromptToGateway(ctx, channelId, gatewayId);
   }
   return member;
 }
@@ -100,7 +100,7 @@ export async function updateChannelAgentAndNotify(
   memberId: string,
   patch: UpdateChannelMemberBody,
 ): Promise<ChannelMember> {
-  const { member } = updateAgentMember(ctx.db, channelId, memberId, patch, ctx.logger);
+  const { member } = await updateAgentMember(ctx.db, channelId, memberId, patch, ctx.logger);
   await emitMembers(ctx, channelId);
   return member;
 }
@@ -111,7 +111,7 @@ export async function removeChannelMemberAndNotify(
   channelId: string,
   memberId: string,
 ): Promise<ChannelMember[]> {
-  removeMember(ctx.db, channelId, memberId);
+  await removeMember(ctx.db, channelId, memberId);
   return emitMembers(ctx, channelId);
 }
 
@@ -137,7 +137,7 @@ export async function unarchiveChannelAndNotify(
   id: string,
   workspaceId: string,
 ): Promise<ChannelRecord> {
-  const channel = unarchiveChannel(ctx.db, id, workspaceId);
+  const channel = await unarchiveChannel(ctx.db, id, workspaceId);
   await ctx.bus.emit("channel.updated", { channel });
   return channel;
 }

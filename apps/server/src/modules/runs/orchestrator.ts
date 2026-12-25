@@ -1027,7 +1027,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   ): Promise<boolean> {
     return (
       getAgent(db, run.agentId)?.archivedAt != null ||
-      isChannelArchived(db, run.channelId) ||
+      (await isChannelArchived(db, run.channelId)) ||
       (await isConversationClosed(db, run.conversationId)) ||
       (await outsideSession(run))
     );
@@ -1041,7 +1041,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function outsideSession(
     run: Pick<Run, "agentId" | "channelId" | "conversationId">,
   ): Promise<boolean> {
-    if (getChannel(db, run.channelId)?.kind !== "channel") return false;
+    if ((await getChannel(db, run.channelId))?.kind !== "channel") return false;
     return !(
       await sessionAgentIds(db, { channelId: run.channelId, conversationId: run.conversationId })
     ).includes(run.agentId);
@@ -1052,7 +1052,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 일을 시키지 않게(에이전트 DM 스펙 결정 4). 어댑터로 이미 간 런은 보지 않는다 — 일반 채널의 끄기와 같다
    */
   async function dmClosedTarget(run: Pick<Run, "id" | "channelId" | "agentId">): Promise<boolean> {
-    const channel = getChannel(db, run.channelId);
+    const channel = await getChannel(db, run.channelId);
     if (channel === undefined) return false;
     // 그룹 DM 은 줄 선 사이 시킨 사람이 강등·비활성화되거나 dmAccess 가 좁아졌으면 같은 꼴로 닫는다(사람 간 DM 스펙 6.3 — 라우터와 같은 관문)
     if (channel.kind === "direct")
@@ -1439,7 +1439,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   async function commandOf(run: Run): Promise<DeliverCommand | undefined> {
     const held = pending.get(run.id)?.command;
     if (held !== undefined) return held;
-    const channel = getChannel(db, run.channelId);
+    const channel = await getChannel(db, run.channelId);
     const trigger =
       run.triggerMessageId === undefined ? undefined : await getMessage(db, run.triggerMessageId);
     const parsed = channel && trigger ? commandOfMessage(channel, trigger) : null;

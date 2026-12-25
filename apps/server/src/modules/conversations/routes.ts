@@ -47,7 +47,7 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       const { id } = parseParams(ChannelParams, request.params);
       const query = parseQuery(ListConversationsQuery, request.query);
       const user = sessionUser(request);
-      loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
+      await loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
       return listConversations(ctx.db, id, query);
     }),
   );
@@ -90,9 +90,11 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
       const user = sessionUser(request);
-      const channel = loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
+      const channel = await loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
       const manager =
-        roleAtLeast(user.role, "admin") || channel.kind === "direct" || isSessionManager(ctx.db, id, user.id);
+        roleAtLeast(user.role, "admin") ||
+        channel.kind === "direct" ||
+        (await isSessionManager(ctx.db, id, user.id));
       return { hidden: await hideClosedConversations(ctx.db, ctx.bus, id, manager ? undefined : user.id) };
     }),
   );

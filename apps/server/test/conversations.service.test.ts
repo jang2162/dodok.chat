@@ -53,9 +53,9 @@ async function setup() {
   await db.insert(memberships).values({ id: uuid(), workspaceId, userId: owner, role: "owner" }).run();
   const mia = addUser(db, workspaceId, "mia");
   const noah = addUser(db, workspaceId, "noah");
-  const channel = createChannel(db, { workspaceId, createdBy: owner, name: "general" });
+  const channel = await createChannel(db, { workspaceId, createdBy: owner, name: "general" });
   const dev = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
-  addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, { warn: () => {} });
+  await addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, { warn: () => {} });
   const created: Conversation[] = [];
   const updated: Conversation[] = [];
   const messagesCreated: Message[] = [];
@@ -85,7 +85,7 @@ async function setup() {
           {
             channelId: channel.id,
             userId,
-            role: opts.role ?? roleOf(tx, workspaceId, userId),
+            role: opts.role ?? (await roleOf(tx, workspaceId, userId)),
             bodyMd,
             conversationId: opts.conversationId,
             newConversation: opts.newConversation,
@@ -224,33 +224,33 @@ describe("세션 서비스", () => {
   it("정책 managers — member 는 새 세션이 FORBIDDEN(있는 세션에 쓰기는 정책과 무관), 세션 관리자·admin 은 만든다. 정책 members 면 member 도", async () => {
     const t = await setup();
     const open = (await t.send({ newConversation: {} })).message.conversationId;
-    updateChannel(t.db, t.channel.id, { sessionPolicy: { create: "managers" } });
+    await updateChannel(t.db, t.channel.id, { sessionPolicy: { create: "managers" } });
     expect(await code(async () => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
     expect((await t.send({ conversationId: open, userId: t.noah })).created).toBe(true);
     expect(t.conversationRows()).toHaveLength(1);
 
-    setSessionManager(t.db, t.channel.id, t.noah, true);
+    await setSessionManager(t.db, t.channel.id, t.noah, true);
     expect((await t.send({ newConversation: {}, userId: t.noah })).conversation?.createdBy).toEqual({
       type: "user",
       id: t.noah,
     });
     const admin = addUser(t.db, t.workspaceId, "ada", "admin");
     expect((await t.send({ newConversation: {}, userId: admin })).created).toBe(true);
-    setSessionManager(t.db, t.channel.id, t.noah, false);
+    await setSessionManager(t.db, t.channel.id, t.noah, false);
     expect(await code(async () => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
 
-    updateChannel(t.db, t.channel.id, { sessionPolicy: { create: "members" } });
+    await updateChannel(t.db, t.channel.id, { sessionPolicy: { create: "members" } });
     expect((await t.send({ newConversation: {}, userId: t.noah })).created).toBe(true);
   });
 
   it("세션 관리자 지정은 채널에 없는 사람을 참여시키고, 해제는 역할만 내린다. 비활성 멤버·남의 워크스페이스는 NOT_FOUND", async () => {
     const t = await setup();
-    expect(setSessionManager(t.db, t.channel.id, t.noah, true)).toMatchObject({
+    expect(await setSessionManager(t.db, t.channel.id, t.noah, true)).toMatchObject({
       memberType: "user",
       memberId: t.noah,
       role: "manager",
     });
-    expect(setSessionManager(t.db, t.channel.id, t.noah, false).role).toBe("member");
+    expect((await setSessionManager(t.db, t.channel.id, t.noah, false)).role).toBe("member");
     expect(await code(async () => setSessionManager(t.db, t.channel.id, t.mia, false))).toBe("NOT_FOUND");
     const gone = addUser(t.db, t.workspaceId, "gone");
     await t.db
@@ -341,7 +341,11 @@ describe("세션 서비스", () => {
 
   it("다른 채널의 세션으로 보내면 VALIDATION, 다른 워크스페이스·없는 세션이면 NOT_FOUND", async () => {
     const t = await setup();
-    const other = createChannel(t.db, { workspaceId: t.workspaceId, createdBy: t.owner, name: "other" });
+    const other = await createChannel(t.db, {
+      workspaceId: t.workspaceId,
+      createdBy: t.owner,
+      name: "other",
+    });
     const elsewhere = await sendUserMessage(t.db, t.bus, {
       conversationId: async (tx) =>
         resolveSendConversation(
@@ -358,7 +362,7 @@ describe("세션 서비스", () => {
     );
     expect(await code(async () => t.send({ conversationId: uuid() }))).toBe("NOT_FOUND");
     const stranger = seedWorkspace(t.db, { userHandle: "stranger" });
-    const foreign = createChannel(t.db, {
+    const foreign = await createChannel(t.db, {
       workspaceId: stranger.workspaceId,
       createdBy: stranger.userId,
       name: "f",
@@ -524,13 +528,13 @@ describe("세션 서비스", () => {
     const decide = async (userId: string) =>
       code(async () =>
         authorizeConversationManage(
-          roleOf(t.db, t.workspaceId, userId),
+          await roleOf(t.db, t.workspaceId, userId),
           await conversationActor(t.db, mine, userId),
         ),
       );
     expect(await decide(t.mia)).toBeUndefined();
     expect(await decide(t.noah)).toBe("FORBIDDEN");
-    setSessionManager(t.db, t.channel.id, t.noah, true);
+    await setSessionManager(t.db, t.channel.id, t.noah, true);
     expect(await decide(t.noah)).toBeUndefined();
     expect(await decide(t.owner)).toBeUndefined();
     const admin = addUser(t.db, t.workspaceId, "ada", "admin");

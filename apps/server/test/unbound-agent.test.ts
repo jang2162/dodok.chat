@@ -32,12 +32,12 @@ async function setup() {
     handle: "main",
     name: "main",
   });
-  const channel = createChannel(app.db, {
+  const channel = await createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
     name: "orphan",
   });
-  addMember(app.db, channel.id, { memberType: "agent", memberId: orphan.id }, app.logger);
+  await addMember(app.db, channel.id, { memberType: "agent", memberId: orphan.id }, app.logger);
   let n = 0;
   const say = async (bodyMd: string, threadRootId?: string) => {
     const message = await createUserMessage(app.db, app.bus, {

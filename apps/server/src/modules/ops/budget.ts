@@ -67,7 +67,7 @@ export function createRunGate(deps: {
     }
     // 채널 한도는 일반 채널에만 — DM·direct 는 워크스페이스 상한만 센다(에이전트 DM 계획 판정 PD6). 그래서 DM 에서 막혀도 운영 사건
     // key 는 workspace 뿐이라 channel:<DM id> 가 생기지 않는다
-    const channel = getChannel(db, channelId);
+    const channel = await getChannel(db, channelId);
     const channelLimit = channel?.kind === "channel" ? channel.relayPolicy.dailyRunLimit : undefined;
     if (channelLimit !== undefined && countRunsToday(db, channelId, at) >= channelLimit) {
       return { scope: "channel", limit: channelLimit };
@@ -170,7 +170,7 @@ export function createRunGate(deps: {
       return db.section(async () => {
         const agent = getAgent(db, plan.agentId);
         if (agent && !isAgentActive(agent)) return null;
-        if (isChannelArchived(db, plan.channelId)) return null;
+        if (await isChannelArchived(db, plan.channelId)) return null;
         if ((await closePendingRunOf(db, plan.conversationId)) !== undefined) {
           await announceClosing(plan, trigger);
           return null;

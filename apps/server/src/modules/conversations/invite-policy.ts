@@ -65,7 +65,7 @@ export async function assertInvitableAgent(
   if (!agent) throw apiError("VALIDATION", "agent not found", { field: "agentId" });
   if (agent.archivedAt !== null)
     throw apiError("VALIDATION", "삭제된 에이전트입니다", { field: "agentId", agentId });
-  const inChannel = listMembers(db, channel.id).some(
+  const inChannel = (await listMembers(db, channel.id)).some(
     (m) => m.memberType === "agent" && m.memberId === agentId,
   );
   if (inChannel)

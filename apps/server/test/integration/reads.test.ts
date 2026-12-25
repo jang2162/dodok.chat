@@ -48,7 +48,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
   };
   /** 같은 연결의 ack 왕복 — 그 앞에 서버가 이 소켓에 보낸 이벤트는 모두 도착해 있다 */
   const roundTrip = (socket: WireClient) => socket.emitWithAck("channel.unsubscribe", { channelId: uuid() });
-  const channel = () =>
+  const channel = async () =>
     createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
@@ -107,7 +107,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("B 가 최상위를 보내면 A 의 두 소켓이 본문 없는 신호를 받는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const got = [waitFor(a1, "channel.activity"), waitFor(a2, "channel.activity")];
       const sent = unwrap(await send(bs, ch.id)).message;
       for (const p of await Promise.all(got)) {
@@ -126,7 +126,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("B 가 A 를 멘션한 스레드 답글 — threadRootId·mentionedUserIds 에 A", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const root = unwrap(await send(bs, ch.id)).message;
       const seen = waitFor(a1, "channel.activity", (p) => p.threadRootId === root.id);
       await send(bs, ch.id, { bodyMd: "@reads-a ping", threadRootId: root.id });
@@ -141,7 +141,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("시스템 메시지는 activity 를 내지 않는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const seen = recordEvents(a1, ["channel.activity"]);
       await createSystemMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, ch.id),
@@ -156,7 +156,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
     // 작성자가 있는 꼴로 하나씩 따로 잠근다
     it("kind 가 normal 이 아니면 작성자가 있어도 activity 를 내지 않는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const seen = recordEvents(a1, ["channel.activity"]);
       await app.bus.emit("message.created", {
         message: {
@@ -178,7 +178,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("authorType 이 user·agent·automation 이 아니면 작성자가 있어도 activity 를 내지 않는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const seen = recordEvents(a1, ["channel.activity"]);
       for (const authorType of ["system", "bogus"])
         await app.bus.emit("message.created", {
@@ -202,7 +202,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
     // 새 글마다 하이드레이션이 리액션을 질의하므로 던질 수 있다(DB 오류) — 그래도 읽지 않음 신호는 잃지 않는다
     it("하이드레이션이 던져도 channel.activity 는 나간다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const agentId = uuid();
       const failed = vi.spyOn(app.logger, "warn");
       try {
@@ -235,7 +235,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
     // 푸시 트리거는 silent 를 건너뛰지만 activity 는 아니다 — 연결을 닫은 런·보관한 에이전트의 늦은 정본도 저장된 새 글이다
     it("silent 메시지(늦게 온 정본)도 activity 를 낸다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const agentId = uuid();
       const seen = waitFor(a1, "channel.activity");
       await app.bus.emit("message.created", {
@@ -258,7 +258,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("자동화 글은 authorType automation·authorId 자동화 id 로 나가고, 멘션된 사람이 실린다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const automationId = uuid();
       const seen = waitFor(a1, "channel.activity", (p) => p.channelId === ch.id);
       const message = await createAutomationMessage(app.db, app.bus, {
@@ -279,7 +279,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("에이전트 글은 authorType agent 로 나간다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const agentId = uuid();
       const seen = waitFor(a1, "channel.activity");
       await app.bus.emit("message.created", {
@@ -303,7 +303,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
   describe("conversation.read", () => {
     it("A 의 소켓 1 이 보내면 ack 에 저장된 위치, 소켓 2 가 conversation.read 를 받는다 — B 는 받지 않는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const sent = unwrap(await send(bs, ch.id)).message;
       const seenB = recordEvents(bs, ["conversation.read"]);
       const got = waitFor(a2, "conversation.read");
@@ -330,7 +330,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
             : (await userWithRole(app, `reads-${role}-${++n}`, "admin")).token;
         const [s1, s2] = [await wire(token), await wire(token)];
         bs = await wire(b.token);
-        const ch = channel();
+        const ch = await channel();
         const sent = unwrap(await send(bs, ch.id)).message;
         const seenB = recordEvents(bs, ["conversation.read"]);
         const got = waitFor(s2, "conversation.read");
@@ -349,7 +349,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("그 대화의 last_seq 보다 큰 seq 는 깎이고(같은 채널 다른 세션의 뒤 글 자리가 아니라), 낮은 seq 는 위치를 내리지 않는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const sent = unwrap(await send(bs, ch.id)).message;
       // 같은 채널의 다른 세션에 뒤 글 — 채널 끝(seq 2)은 첫 세션의 읽음 위치가 될 수 없다
       const other = unwrap(await send(bs, ch.id, { conversationId: undefined, newConversation: {} })).message;
@@ -374,7 +374,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
         await a1.emitWithAck("conversation.read", { conversationId: "nope", seq: 1 } as never),
       ).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
       expect(
-        await a1.emitWithAck("conversation.read", { channelId: channel().id, seq: 1 } as never),
+        await a1.emitWithAck("conversation.read", { channelId: (await channel()).id, seq: 1 } as never),
       ).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
       expect(await a1.emitWithAck("conversation.read", { conversationId: uuid(), seq: 1 })).toMatchObject({
         ok: false,
@@ -384,7 +384,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("보관한 채널의 conversation.read 도 받는다 — 읽기는 막지 않는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const conversationId = await channelConversation(app.db, ch.id);
       await createUserMessage(app.db, app.bus, {
         conversationId,
@@ -403,7 +403,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
   describe("작성자 읽음", () => {
     it("A 가 최상위를 보내면 그 세션의 읽음이 그 seq 로 오른다 — 소켓 2 가 conversation.read 를 받는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const got = waitFor(a2, "conversation.read");
       const sent = unwrap(await send(a1, ch.id)).message;
       expect(await got).toEqual({
@@ -415,7 +415,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("새 세션의 첫 글이면 그 새 세션의 읽음이 오르고, 같은 채널의 다른 세션은 그대로다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const first = unwrap(await send(bs, ch.id)).message;
       const seen = recordEvents(a2, ["conversation.read"]);
       const sent = unwrap(await send(a1, ch.id, { conversationId: undefined, newConversation: {} })).message;
@@ -428,7 +428,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("스레드 답글은 읽음을 올리지 않는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const root = unwrap(await send(bs, ch.id)).message;
       const seen = recordEvents(a2, ["conversation.read"]);
       unwrap(await send(a1, ch.id, { threadRootId: root.id }));
@@ -438,7 +438,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
 
     it("같은 clientMsgId 재전송은 다시 내지 않는다", async () => {
       await ready();
-      const ch = channel();
+      const ch = await channel();
       const first = waitFor(a2, "conversation.read");
       unwrap(await send(a1, ch.id, { clientMsgId: "dup-1" }));
       await first;

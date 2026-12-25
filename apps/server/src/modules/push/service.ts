@@ -302,7 +302,7 @@ export type PushLookups = TriggerLookups & Required<Pick<TriggerLookups, "direct
 /** 트리거가 부르는 이름 풀기 — 서버의 풀기라 트리거가 쓰는 것을 모두 채운다. DB 에서 매번 읽는다(이벤트마다 몇 줄) */
 export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<TriggerLookups> {
   return {
-    channelName: async (id) => getChannel(db, id, workspaceId)?.name,
+    channelName: async (id) => (await getChannel(db, id, workspaceId))?.name,
     userHandle: async (id) =>
       (await db.select({ handle: users.handle }).from(users).where(eq(users.id, id)).get())?.handle,
     userName: async (id) =>
@@ -318,9 +318,7 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
           .get()
       )?.name,
     humanMembers: async (channelId) =>
-      channelParticipants(db, channelId)
-        .filter((p) => p.type === "user")
-        .map((p) => p.id),
+      (await channelParticipants(db, channelId)).filter((p) => p.type === "user").map((p) => p.id),
     admins: async () =>
       (
         await db
@@ -337,11 +335,11 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
       ).map((row) => row.userId),
     channelArchived: async (id) => isChannelArchived(db, id),
     dmOwner: async (id) => {
-      const channel = getChannel(db, id, workspaceId);
+      const channel = await getChannel(db, id, workspaceId);
       return channel?.kind === "dm" ? (channel.dmOwnerId ?? "") : null;
     },
     dmAgent: async (id) => {
-      const channel = getChannel(db, id, workspaceId);
+      const channel = await getChannel(db, id, workspaceId);
       return channel?.kind === "dm" ? channel.dmAgentId : null;
     },
     runFacts: async (runId) =>
@@ -359,9 +357,7 @@ export function createTriggerLookups(db: DbOrTx, workspaceId: string): Required<
         .get();
       if (row === undefined || row.kind === "channel" || row.kind === "dm") return null;
       if (row.kind !== "direct") return [];
-      return channelParticipants(db, id)
-        .filter((p) => p.type === "user")
-        .map((p) => p.id);
+      return (await channelParticipants(db, id)).filter((p) => p.type === "user").map((p) => p.id);
     },
   };
 }

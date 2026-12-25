@@ -43,11 +43,12 @@ export function dmAccessAllows(access: DmAccess, role: TeamRole | undefined): bo
 export async function dmReadOnlyReason(
   db: DbOrTx,
   channel: Pick<Channel, "kind" | "workspaceId" | "dmOwnerId" | "dmAgentId">,
-  ownerRole: TeamRole | undefined = channel.dmOwnerId === null
-    ? undefined
-    : roleOf(db, channel.workspaceId, channel.dmOwnerId),
+  knownOwnerRole?: TeamRole,
 ): Promise<DmReadOnlyReason | null> {
   if (channel.kind !== "dm") return null;
+  const ownerRole =
+    knownOwnerRole ??
+    (channel.dmOwnerId === null ? undefined : await roleOf(db, channel.workspaceId, channel.dmOwnerId));
   const agent = channel.dmAgentId === null ? undefined : getAgent(db, channel.dmAgentId);
   // 에이전트 행은 지우지 않는다(보관만) — 없으면 보관과 같게 둔다
   if (!agent || agent.archivedAt !== null) return "agent_archived";

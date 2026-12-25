@@ -32,12 +32,12 @@ describe("부팅이 실패해 되돌릴 때", () => {
         handle: "dev",
         name: "Dev",
       });
-      const channel = createChannel(first.db, {
+      const channel = await createChannel(first.db, {
         workspaceId: first.workspaceId,
         createdBy: first.ownerUserId,
         name: "boot-fail",
       });
-      addMember(first.db, channel.id, { memberType: "agent", memberId: dev.id }, first.logger);
+      await addMember(first.db, channel.id, { memberType: "agent", memberId: dev.id }, first.logger);
       await upsertSubscription(first.db, seedSession(first.db, first.ownerUserId), {
         endpoint: "https://push.example.test/owner",
         keys: KEYS,

@@ -46,22 +46,22 @@ describe("runs.requested_by", () => {
   };
   /** 에이전트 셋(a·b·c)과 사람 둘(owner·mia)이 든 새 채널 */
   const room = async (opts: { maxRelayTurns?: number; autoRespond?: boolean } = {}) => {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: owner,
       name: `rb-${++n}`,
       relayPolicy: { maxRelayTurns: opts.maxRelayTurns ?? 4, allowPairs: "all" },
     });
     const [a, b, c] = [await agent(), await agent(), await agent()] as [Agent, Agent, Agent];
-    addMember(
+    await addMember(
       app.db,
       channel.id,
       { memberType: "agent", memberId: a.id, autoRespond: opts.autoRespond ?? false },
       app.logger,
     );
     for (const x of [b, c])
-      addMember(app.db, channel.id, { memberType: "agent", memberId: x.id }, app.logger);
-    addMember(app.db, channel.id, { memberType: "user", memberId: mia }, app.logger); // 만든 owner 는 이미 멤버다
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: x.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "user", memberId: mia }, app.logger); // 만든 owner 는 이미 멤버다
     return { channel, a, b, c };
   };
 

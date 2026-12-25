@@ -184,11 +184,14 @@ export function createBackgroundService(deps: {
     channelId: string;
     agentId: string;
   }): Promise<boolean> {
-    if ((await isConversationClosed(db, target.conversationId)) || isChannelArchived(db, target.channelId))
+    if (
+      (await isConversationClosed(db, target.conversationId)) ||
+      (await isChannelArchived(db, target.channelId))
+    )
       return true;
     const agent = getAgent(db, target.agentId);
     if (!agent || agent.archivedAt != null) return true;
-    if (getChannel(db, target.channelId)?.kind !== "channel") return false;
+    if ((await getChannel(db, target.channelId))?.kind !== "channel") return false;
     return !(
       await sessionAgentIds(db, {
         channelId: target.channelId,
@@ -472,7 +475,7 @@ export function createBackgroundService(deps: {
       if (threadRootId === undefined) return { ok: false, reason: "unknown" };
       const at = { conversationId: origin.conversationId, threadRootId };
       if (await isConversationClosed(db, origin.conversationId)) return refuse("closed", at);
-      if (isChannelArchived(db, origin.channelId)) return refuse("archived", at);
+      if (await isChannelArchived(db, origin.channelId)) return refuse("archived", at);
       const agent = getAgent(db, origin.agentId);
       if (!agent || !isAgentActive(agent)) return refuse("inactive", at);
       // 관문의 run_limit 알림은 남기지 않는다 — 거절 글이 「오늘 런 한도」 사유를 이미 말해 같은 스레드에 글이 둘이 된다

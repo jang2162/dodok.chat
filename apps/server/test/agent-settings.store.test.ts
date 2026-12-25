@@ -23,7 +23,7 @@ async function setup() {
   const db = newTestDb();
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "mia" });
   const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const conversationId = await seedConversation(db, channel.id);
   const key = { conversationId, agentId: agent.id };
   return { db, workspaceId, userId, agent, channel, conversationId, key };
@@ -74,11 +74,11 @@ describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세�
 
   it("채널에서 에이전트를 빼거나 보관해도 행이 남아, 다시 넣으면 그 값이 돌아온다 [Review Focus 4]", async () => {
     const { db, key, userId, channel, workspaceId } = await setup();
-    addMember(db, channel.id, { memberType: "agent", memberId: key.agentId }, silent);
+    await addMember(db, channel.id, { memberType: "agent", memberId: key.agentId }, silent);
     await upsertSettings(db, { ...key, patch: { model: "opus" }, userId });
-    removeMember(db, channel.id, key.agentId);
+    await removeMember(db, channel.id, key.agentId);
     expect((await getSettingsRow(db, key))?.model).toBe("opus");
-    addMember(db, channel.id, { memberType: "agent", memberId: key.agentId }, silent);
+    await addMember(db, channel.id, { memberType: "agent", memberId: key.agentId }, silent);
     expect((await getEffectiveSettings(db, key)).model).toBe("opus");
     await archiveAgent(db, { orchestrator: { abort: async () => {} } }, key.agentId, workspaceId);
     expect((await getSettingsRow(db, key))?.model).toBe("opus");

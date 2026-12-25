@@ -150,7 +150,7 @@ describe("운영 API /api/v1/ops", () => {
     });
 
     it("오늘 런 수·오늘 워크스페이스 차단 수·확인 안 한 사건 수", async () => {
-      const channel = createChannel(app.db, {
+      const channel = await createChannel(app.db, {
         workspaceId: app.workspaceId,
         createdBy: ownerId,
         name: `s${uuid()}`,
@@ -261,7 +261,7 @@ describe("운영 API /api/v1/ops", () => {
         minute: "2-digit",
       }).format(d);
     const addAutomation = async (name: string, over: Partial<NewAutomationRow> = {}) => {
-      const channel = createChannel(app.db, {
+      const channel = await createChannel(app.db, {
         workspaceId: app.workspaceId,
         createdBy: ownerId,
         name: `tz-${uuid()}`,
@@ -437,7 +437,7 @@ describe("운영 API /api/v1/ops", () => {
     });
 
     it("오늘 만든 런이 채널·에이전트 행에 잡힌다", async () => {
-      const channel = createChannel(app.db, {
+      const channel = await createChannel(app.db, {
         workspaceId: app.workspaceId,
         createdBy: ownerId,
         name: `r${uuid()}`,

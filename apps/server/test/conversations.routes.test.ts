@@ -43,7 +43,7 @@ describe("세션 REST·wire", () => {
       headers: { authorization: `Bearer ${token}` },
       ...(payload === undefined ? {} : { payload }),
     });
-  const newChannel = () =>
+  const newChannel = async () =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name: `s${++n}` });
   const wire = async (token: string, channelId: string) => {
     const socket = await connectWire(app, token);
@@ -80,7 +80,7 @@ describe("세션 REST·wire", () => {
   };
 
   it("[Review Focus 1] wire newConversation — ack 에 세션, 채널 룸에 conversation.created. 같은 clientMsgId 재전송은 같은 메시지·같은 세션", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const watcher = await wire(owner, channel.id);
     const created = waitFor(watcher, "conversation.created");
     const socket = await wire(member.token, channel.id);
@@ -105,7 +105,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("wire message.send — 세션을 안 주거나 둘 다 주면 VALIDATION(서버가 고르던 다리는 걷었다, 판정 PS4) — 세션도 메시지도 생기지 않는다", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const socket = await wire(member.token, channel.id);
     const existing = await open(channel.id);
     expect(await send(socket, channel.id)).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
@@ -123,7 +123,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("[Review Focus 2] 한 탭이 닫는 사이 다른 탭이 보내면 CONVERSATION_CLOSED, 다른 탭은 conversation.updated 로 닫힘을 안다", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const { socket, conversation } = await open(channel.id);
     const otherTab = await wire(member.token, channel.id);
     const updated = waitFor(otherTab, "conversation.updated");
@@ -146,7 +146,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("PATCH — 만든 member 는 제목·닫기, 남의 member 는 403, 세션 관리자·admin 은 남의 것도. 빈 본문 400, 남의 워크스페이스 404", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const { conversation } = await open(channel.id);
     const url = `/api/v1/conversations/${conversation.id}`;
     const renamed = await call(member.token, "PATCH", url, { title: "배포 회고", closed: true });
@@ -169,7 +169,7 @@ describe("세션 REST·wire", () => {
       (await call(member.token, "PATCH", `/api/v1/conversations/${uuid()}`, { closed: true })).statusCode,
     ).toBe(404);
     const stranger = seedWorkspace(app.db, { userHandle: `stranger${++n}` });
-    const foreign = createChannel(app.db, {
+    const foreign = await createChannel(app.db, {
       workspaceId: stranger.workspaceId,
       createdBy: stranger.userId,
       name: "f",
@@ -186,7 +186,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("목록 — 기본은 열린 세션, status·q 를 받는다. 틀린 cursor 는 400", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const a = await open(channel.id, member.token, "Alpha 회의");
     const b = await open(channel.id, member.token, "베타");
     await call(member.token, "PATCH", `/api/v1/conversations/${a.conversation.id}`, { closed: true });
@@ -208,7 +208,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("세션 메시지 REST — 그 세션의 루트만, 스레드는 그 세션의 루트여야 한다(아니면 404). 닫힌 세션도 읽는다", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const a = await open(channel.id, member.token, "A");
     const b = await open(channel.id, member.token, "B");
     const reply = ok(
@@ -252,7 +252,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("세션 하나 GET — 누구나 읽고 닫힌 세션도 closedAt 과 함께, 없는 세션 404, id 가 UUID 가 아니면 400", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const a = await open(channel.id, member.token, "A");
     const read = async () => {
       const res = await call(other.token, "GET", `/api/v1/conversations/${a.conversation.id}`);
@@ -267,7 +267,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("세션 관리자 PUT 은 채널에 없는 사람을 참여시키고 channel.member.changed, DELETE 는 역할만 member 로. member 는 403", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const watcher = await wire(owner, channel.id);
     const changed = waitFor(watcher, "channel.member.changed");
     const put = await call(owner, "PUT", `/api/v1/channels/${channel.id}/session-managers/${member.id}`);
@@ -292,7 +292,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("세션 정책 — PATCH /channels/:id { sessionPolicy } 는 admin 이상, managers 면 member 의 newConversation 이 FORBIDDEN", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const url = `/api/v1/channels/${channel.id}`;
     expect(
       (await call(member.token, "PATCH", url, { sessionPolicy: { create: "managers" } })).statusCode,
@@ -307,7 +307,7 @@ describe("세션 REST·wire", () => {
   });
 
   it("세션 목록에서 지우기(비활성 항목 숨김 스펙 4.3) — 닫힌 세션만, 목록에서 빠지되 링크로는 열린다. 다시 열면 돌아온다. 남의 member 403", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const mine = await open(channel.id);
     const theirs = await open(channel.id, other.token);
     const live = await open(channel.id);

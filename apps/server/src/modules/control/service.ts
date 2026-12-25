@@ -150,7 +150,7 @@ export function createControlService(deps: ControlDeps): ControlService {
   }
 
   /** 시킨 사람이 없으면(자동화 글로 시작한 사슬) 읽기만 — member 만큼 읽는다 */
-  function roleFor(p: Principal, write: boolean): TeamRole | undefined {
+  async function roleFor(p: Principal, write: boolean): Promise<TeamRole | undefined> {
     if (p.userId === null) {
       if (write) throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
       return "member";
@@ -200,15 +200,15 @@ export function createControlService(deps: ControlDeps): ControlService {
       const raw = args as Record<string, unknown>;
       // 접근 판정(남의 DM 은 NOT_FOUND)이 역할 판정보다 먼저다 — auth/channel-access.ts
       await handler.access?.(ctx, input, p);
-      authorize(handler, p, roleFor(p, write), raw);
-      handler.check?.(ctx, input);
+      authorize(handler, p, await roleFor(p, write), raw);
+      await handler.check?.(ctx, input);
       if (confirmed && p.via === "agent") {
         await confirm(p, tool.name, handler, input);
         // 허용 때 다시 — 기다리는 사이 강등·비활성화·보관이 있었을 수 있다(결정 7). 「이 러너 설정 제어」를 웹에서 껐을 수도 있다(T7)
         if (findRunnerControlTool(tool.name) && !hasRunnerControl(ctx, p))
           throw apiError("FORBIDDEN", "이 봇의 「이 러너 설정 제어」가 꺼졌습니다");
-        authorize(handler, p, roleFor(p, write), raw);
-        handler.check?.(ctx, input);
+        authorize(handler, p, await roleFor(p, write), raw);
+        await handler.check?.(ctx, input);
       }
       const data = await handler.run(ctx, input, p);
       if (confirmed) await recordChange(p, tool.name, handler, input, data);
@@ -220,7 +220,7 @@ export function createControlService(deps: ControlDeps): ControlService {
     if (p.userId === null || p.runId === undefined || p.agentId === undefined)
       throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
     const { userId: requestedBy, runId, agentId } = p;
-    const wording = handler.wording?.(ctx, input);
+    const wording = await handler.wording?.(ctx, input);
     const settled = await released(() =>
       confirmations.request({
         runId,
@@ -275,13 +275,13 @@ export function createControlService(deps: ControlDeps): ControlService {
         agentId: p.agentId ?? null,
         // 일반 채널이 아니면(DM·direct·모르는 kind) 채널 id 를 싣지 않는다 — 운영 사건은 owner·admin 이 보므로 「이 사람의 DM 이 있다」가
         // 드러난다(에이전트 DM 계획 판정 PD5·사람 간 DM 스펙 7.5). 없는 채널(지운 뒤)은 드러낼 것이 없어 그대로 싣는다
-        channelId: channelId === undefined || !plainOrGone(db, channelId) ? null : channelId,
+        channelId: channelId === undefined || !(await plainOrGone(db, channelId)) ? null : channelId,
         targetAgentId: targetAgentId ?? null,
       };
       // 행위 단위로 묶는다 — 같은 사람·같은 도구만 한 줄이 된다(다른 사람의 변경이 앞사람 줄을 덮지 않게)
       const key = `control:${toolName}:${p.userId}`;
       await deps.ops.record({ kind: "control_change", key, severity: "info", detail });
-      const done = handler.wording?.(ctx, input).done;
+      const done = (await handler.wording?.(ctx, input))?.done;
       if (handler.channelId === undefined || channelId === undefined || done === undefined) return;
       const who = userHandle(db, p.userId) ?? "알 수 없음";
       const agent = p.agentId === undefined ? undefined : (getAgent(db, p.agentId)?.handle ?? "unknown");
@@ -364,7 +364,7 @@ function createdAgentId(data: unknown): string | undefined {
 }
 
 /** 일반 채널이거나 없는 채널인가 — 운영 사건에 채널 id 를 실어도 되는가 */
-function plainOrGone(db: Db, channelId: string): boolean {
-  const kind = getChannel(db, channelId)?.kind;
+async function plainOrGone(db: Db, channelId: string): Promise<boolean> {
+  const kind = (await getChannel(db, channelId))?.kind;
   return kind === undefined || kind === "channel";
 }

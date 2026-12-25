@@ -68,8 +68,12 @@ async function seedAgentChannel(app: App, name: string, agentId?: string, gatewa
           name: "Dev",
         })
       : { id: agentId };
-  const channel = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name });
-  addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+  const channel = await createChannel(app.db, {
+    workspaceId: app.workspaceId,
+    createdBy: app.ownerUserId,
+    name,
+  });
+  await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
   return { agentId: agent.id, channelId: channel.id };
 }
 
@@ -163,7 +167,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         name: "Fin",
       });
       for (const c of [channelId, otherChannelId]) {
-        addMember(first.db, c, { memberType: "agent", memberId: fin.id }, first.logger);
+        await addMember(first.db, c, { memberType: "agent", memberId: fin.id }, first.logger);
       }
       const delegation = async (at: string, memberStatus: "streaming" | "done") => {
         const conversationId = await channelConversation(first.db, at);
@@ -362,7 +366,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         handle: "fin",
         name: "Fin",
       });
-      addMember(app.db, channelId, { memberType: "agent", memberId: other.id }, app.logger);
+      await addMember(app.db, channelId, { memberType: "agent", memberId: other.id }, app.logger);
       expect((await sessionRecoverTargets(app.db)).size).toBe(0);
 
       await ensureSession(app.db, openclawOf(app), {

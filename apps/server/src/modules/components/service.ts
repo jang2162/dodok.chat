@@ -169,9 +169,9 @@ async function checkInteraction(
   now: Date,
 ): Promise<Checked> {
   const message = await getMessage(tx, input.messageId);
-  const channel = message && getChannel(tx, message.channelId, workspaceId);
+  const channel = message && (await getChannel(tx, message.channelId, workspaceId));
   // 남의 DM 의 카드는 없는 메시지와 같다(auth/channel-access.ts)
-  if (!message || !channel || !canReadChannel(tx, { userId: input.userId }, channel)) {
+  if (!message || !channel || !(await canReadChannel(tx, { userId: input.userId }, channel))) {
     throw apiError("NOT_FOUND", "message not found");
   }
   await assertConversationWritable(tx, message.conversationId, workspaceId);
@@ -248,7 +248,7 @@ async function retryTarget(tx: DbOrTx, message: Message): Promise<Target> {
   // 판정 R2 — 사람이 누른 것이라 이어가기처럼 턴 상한·반복은 다시 보지 않지만, 쌍 허용은 이어가기로도 못 뚫는 차단이라 지금 정책으로 다시 본다
   if (run.triggerKind === "relay") {
     const from = triggerMessage.authorType === "agent" ? triggerMessage.authorId : undefined;
-    const channel = getChannel(tx, run.channelId);
+    const channel = await getChannel(tx, run.channelId);
     const invited = new Set(await invitedAgentIds(tx, run.conversationId));
     if (!channel || from === undefined || !isPairAllowed(channel.relayPolicy, from, run.agentId, invited)) {
       throw apiError("VALIDATION", "relay pair is not allowed");
@@ -275,7 +275,7 @@ async function gatherTriggerOf(tx: DbOrTx, run: Run) {
  * 않는 길이라 checkCommand 를 한 번 더 부른다(재리뷰 N7) — 막히면 VALIDATION
  */
 async function retryCommand(tx: DbOrTx, run: Run, triggerMessage: Message) {
-  const channel = getChannel(tx, run.channelId);
+  const channel = await getChannel(tx, run.channelId);
   const parsed = channel ? commandOfMessage(channel, triggerMessage) : null;
   if (parsed === null || parsed.agentId !== run.agentId) throw apiError("VALIDATION", "run is not retryable");
   const agent = getAgent(tx, run.agentId);

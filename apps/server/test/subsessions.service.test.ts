@@ -60,7 +60,7 @@ async function boot() {
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
   await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" }).run();
   insertGateway(db, workspaceId);
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "guide" });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "guide" });
   const member = async (handle: string): Promise<Agent> => {
     const agent = await createAgent(db, {
       gatewayId: FAKE_GATEWAY_ID,
@@ -69,7 +69,7 @@ async function boot() {
       handle,
       name: handle.toUpperCase(),
     });
-    addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
+    await addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
     return agent;
   };
   const dev = await member("dev");
@@ -200,7 +200,7 @@ const threeTargets = async (t: Awaited<ReturnType<typeof boot>>) => {
     handle: "qa",
     name: "QA",
   });
-  addMember(t.db, t.channel.id, { memberType: "agent", memberId: qa.id }, { warn: vi.fn() });
+  await addMember(t.db, t.channel.id, { memberType: "agent", memberId: qa.id }, { warn: vi.fn() });
   return {
     qa,
     targets: [
@@ -231,7 +231,7 @@ describe("openByAgent", () => {
       handle: "old",
       name: "OLD",
     });
-    addMember(t.db, t.channel.id, { memberType: "agent", memberId: archived.id }, { warn: vi.fn() });
+    await addMember(t.db, t.channel.id, { memberType: "agent", memberId: archived.id }, { warn: vi.fn() });
     t.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, archived.id)).run();
     const ra = await t.delegatorRun();
 

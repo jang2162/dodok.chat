@@ -93,7 +93,7 @@ describe("세션 초대 저장소 [세션 에이전트 초대 스펙 5.1·5.2]",
 
   it("deleteInvitesForChannelAgent — 그 채널 대화들의 그 에이전트 행만 지우고 지운 대화 id 를 돌려준다(I12)", async () => {
     const { db, conversationId, other, channelId, guestId, userId, workspaceId } = await setup();
-    const elsewhere = createChannel(db, { workspaceId, createdBy: userId, name: "elsewhere" });
+    const elsewhere = await createChannel(db, { workspaceId, createdBy: userId, name: "elsewhere" });
     const farConversation = await seedConversation(db, elsewhere.id);
     const { agent: coder } = await createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
     await insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });

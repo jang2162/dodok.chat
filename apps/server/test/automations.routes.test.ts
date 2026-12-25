@@ -43,7 +43,7 @@ describe("자동화 관리 API", () => {
       headers,
       ...(req.payload === undefined ? {} : { payload: req.payload }),
     });
-  const newChannel = () =>
+  const newChannel = async () =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name: `auto-${++n}` });
   const newAgent = async (handle: string) =>
     createAgent(app.db, {
@@ -100,7 +100,7 @@ describe("자동화 관리 API", () => {
 
   describe("만들기·목록", () => {
     it("예약 → 201, nextRunAt 은 지금 뒤 첫 회차(워크스페이스 시간대), 웹훅 URL·토큰 접두사 없음", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const before = new Date();
       const { automation, webhookUrl } = await schedule(channel.id, { name: "아침 점검" });
       const after = new Date();
@@ -120,13 +120,13 @@ describe("자동화 관리 API", () => {
     });
 
     it("꺼진 채로 만든 예약은 nextRunAt 이 없다", async () => {
-      const { automation } = await schedule(newChannel().id, { enabled: false });
+      const { automation } = await schedule((await newChannel()).id, { enabled: false });
       expect(automation.nextRunAt).toBeUndefined();
       expect((await getAutomation(app.db, app.workspaceId, automation.id))?.nextRunAt).toBeNull();
     });
 
     it("[PA2] 웹훅 → webhookUrl 은 서버 공개 주소의 오리진(http(s)) + /hooks/whk_…, 응답은 no-store, 목록에는 tokenPrefix 만", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const res = await call({
         method: "POST",
         url: "/automations",
@@ -149,7 +149,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("이름이 겹치면 409 CONFLICT(field name) — 앞뒤 공백은 걷고 잰다", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       await schedule(channel.id, { name: "중복 이름" });
       const res = await call({
         method: "POST",
@@ -161,7 +161,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("보관한 채널을 겨누면 409 CHANNEL_ARCHIVED, 없는 채널은 404 — 행이 생기지 않는다", async () => {
-      const archived = newChannel();
+      const archived = await newChannel();
       app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived.id)).run();
       const before = app.db.select().from(automations).all().length;
       const res = await call({
@@ -186,7 +186,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("본문은 shared 스키마로 — 이름 41자·예약 없는 schedule 은 400 VALIDATION", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       for (const payload of [
         { kind: "webhook", name: "가".repeat(41), channelId: channel.id, bodyMd: "x" },
         { kind: "schedule", name: "예약 없음", channelId: channel.id, bodyMd: "x" },
@@ -200,7 +200,7 @@ describe("자동화 관리 API", () => {
 
   describe("수정", () => {
     it("끄면 nextRunAt 이 없고, 다시 켜면 켜는 순간 뒤 첫 회차", async () => {
-      const { automation } = await schedule(newChannel().id);
+      const { automation } = await schedule((await newChannel()).id);
       const off = await call({
         method: "PATCH",
         url: `/automations/${automation.id}`,
@@ -222,7 +222,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("예약을 바꾸면 새 예약의 첫 회차로 다시 센다", async () => {
-      const { automation } = await schedule(newChannel().id);
+      const { automation } = await schedule((await newChannel()).id);
       const hourly: AutomationSchedule = { repeat: "hourly", minute: 30 };
       const before = new Date();
       const res = await call({
@@ -237,7 +237,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("이름·문구만 바꾸거나 같은 값을 다시 보내면 next_run_at 은 그대로 — 기한이 지나 틱을 기다리는 회차가 밀리지 않는다", async () => {
-      const { automation } = await schedule(newChannel().id);
+      const { automation } = await schedule((await newChannel()).id);
       const due = new Date(Date.now() - 30_000);
       await updateAutomation(app.db, app.workspaceId, automation.id, { nextRunAt: due });
       for (const payload of [
@@ -256,7 +256,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("웹훅에 schedule 을 주면 400 VALIDATION — 종류는 바뀌지 않는다", async () => {
-      const { automation } = await webhook(newChannel().id);
+      const { automation } = await webhook((await newChannel()).id);
       const res = await call({
         method: "PATCH",
         url: `/automations/${automation.id}`,
@@ -271,8 +271,8 @@ describe("자동화 관리 API", () => {
     });
 
     it("보관한 채널로 옮기면 409 CHANNEL_ARCHIVED — 채널은 그대로", async () => {
-      const home = newChannel();
-      const archived = newChannel();
+      const home = await newChannel();
+      const archived = await newChannel();
       app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived.id)).run();
       const { automation } = await webhook(home.id);
       const res = await call({
@@ -286,7 +286,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("다른 자동화의 이름으로 바꾸면 409, 없는 id 는 404", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const { automation: first } = await schedule(channel.id);
       const { automation: second } = await webhook(channel.id);
       const res = await call({
@@ -306,7 +306,7 @@ describe("자동화 관리 API", () => {
 
   describe("토큰 재발급", () => {
     it("새 URL 을 한 번 싣고 옛 해시는 사라진다 — 옛 URL 404, 새 URL 202", async () => {
-      const { automation, webhookUrl } = await webhook(newChannel().id);
+      const { automation, webhookUrl } = await webhook((await newChannel()).id);
       const oldToken = tokenOf(webhookUrl);
       const oldHash = (await getAutomation(app.db, app.workspaceId, automation.id))?.tokenHash;
       const res = await call({ method: "POST", url: `/automations/${automation.id}/token` });
@@ -330,7 +330,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("예약 자동화는 토큰이 없다 — 400 VALIDATION, 행에 토큰이 생기지 않는다", async () => {
-      const { automation } = await schedule(newChannel().id);
+      const { automation } = await schedule((await newChannel()).id);
       const res = await call({ method: "POST", url: `/automations/${automation.id}/token` });
       expect(res.statusCode).toBe(400);
       expect((await getAutomation(app.db, app.workspaceId, automation.id))?.tokenHash).toBeNull();
@@ -339,7 +339,7 @@ describe("자동화 관리 API", () => {
 
   describe("지금 실행", () => {
     it("예약 — 문구를 게시하고 202 {messageId}, next_run_at 은 그대로, 마지막 결과 ok", async () => {
-      const { automation } = await schedule(newChannel().id, { bodyMd: "지금 점검" });
+      const { automation } = await schedule((await newChannel()).id, { bodyMd: "지금 점검" });
       const nextBefore = (await getAutomation(app.db, app.workspaceId, automation.id))?.nextRunAt;
       const res = await call({ method: "POST", url: `/automations/${automation.id}/run` });
       expect(res.statusCode, res.body).toBe(202);
@@ -352,7 +352,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("요청 하나에 게시 하나 — 두 번 부르면 두 번 게시한다", async () => {
-      const { automation } = await schedule(newChannel().id);
+      const { automation } = await schedule((await newChannel()).id);
       for (let i = 0; i < 2; i++) {
         expect((await call({ method: "POST", url: `/automations/${automation.id}/run` })).statusCode).toBe(
           202,
@@ -362,14 +362,17 @@ describe("자동화 관리 API", () => {
     });
 
     it("웹훅·꺼진 자동화도 문구만 게시한다(원문 블록 없음)", async () => {
-      const { automation } = await webhook(newChannel().id, { bodyMd: "손으로 실행", enabled: false });
+      const { automation } = await webhook((await newChannel()).id, {
+        bodyMd: "손으로 실행",
+        enabled: false,
+      });
       const res = await call({ method: "POST", url: `/automations/${automation.id}/run` });
       expect(res.statusCode, res.body).toBe(202);
       expect(postsOf(automation.id).map((m) => m.bodyMd)).toEqual(["손으로 실행"]);
     });
 
     it("게시하는 동안(라우터를 기다리는 사이) 지워지면 게시는 남고 202 — 결과를 남길 행이 없어도 404 가 아니다", async () => {
-      const { automation } = await schedule(newChannel().id);
+      const { automation } = await schedule((await newChannel()).id);
       const route = app.services.router.routeMessage.bind(app.services.router);
       const spy = vi.spyOn(app.services.router, "routeMessage").mockImplementationOnce(async (message) => {
         await deleteAutomation(app.db, app.workspaceId, automation.id);
@@ -388,7 +391,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("보관한 채널이면 409 CHANNEL_ARCHIVED — 게시하지 않는다", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const { automation } = await schedule(channel.id);
       app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id)).run();
       const res = await call({ method: "POST", url: `/automations/${automation.id}/run` });
@@ -401,8 +404,8 @@ describe("자동화 관리 API", () => {
   describe("시간대 바꾸기(PATCH /ops/settings)", () => {
     it("다음 시각을 셀 수 없는 예약이 있어도 200 — 설정은 저장되고, 그 예약만 null, 다른 예약은 새 시간대로", async () => {
       const before = await getOpsSettings(app.db, app.workspaceId);
-      const { automation: broken } = await schedule(newChannel().id);
-      const { automation: fine } = await schedule(newChannel().id);
+      const { automation: broken } = await schedule((await newChannel()).id);
+      const { automation: fine } = await schedule((await newChannel()).id);
       // DB 를 직접 고친 예약 — weekday 가 빠진 weekly 는 맞는 날이 없어 다음 시각을 셀 수 없다
       app.db
         .update(automations)
@@ -470,7 +473,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("바꾸기 — 남의 DM 으로 옮기면 404, 내 DM 이면 400 VALIDATION, 채널은 그대로", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const { automation } = await schedule(channel.id);
       const move = (channelId: string) =>
         call({ method: "PATCH", url: `/automations/${automation.id}`, payload: { channelId } });
@@ -511,7 +514,7 @@ describe("자동화 관리 API", () => {
       });
       expect(own.statusCode, own.body).toBe(400);
       expect(own.json()).toMatchObject({ code: "VALIDATION" });
-      const { automation } = await schedule(newChannel().id);
+      const { automation } = await schedule((await newChannel()).id);
       const moved = await call({
         method: "PATCH",
         url: `/automations/${automation.id}`,
@@ -523,8 +526,8 @@ describe("자동화 관리 API", () => {
 
     it("방어선 — DM 을 가리키게 된 자동화는 「지금 실행」·웹훅이 게시하지 않고, DM 에 세션도 만들지 않는다", async () => {
       const dm = await dmOf(app.ownerUserId);
-      const sched = (await schedule(newChannel().id)).automation;
-      const hooked = await webhook(newChannel().id);
+      const sched = (await schedule((await newChannel()).id)).automation;
+      const hooked = await webhook((await newChannel()).id);
       for (const id of [sched.id, hooked.automation.id])
         app.db.update(automations).set({ channelId: dm }).where(eq(automations.id, id)).run();
       const run = await call({ method: "POST", url: `/automations/${sched.id}/run` });
@@ -563,7 +566,7 @@ describe("자동화 관리 API", () => {
       expect(own.statusCode, own.body).toBe(400);
       expect(own.json()).toMatchObject({ code: "VALIDATION" });
 
-      const sched = (await schedule(newChannel().id)).automation;
+      const sched = (await schedule((await newChannel()).id)).automation;
       app.db.update(automations).set({ channelId: ownDirect }).where(eq(automations.id, sched.id)).run();
       const run = await call({ method: "POST", url: `/automations/${sched.id}/run` });
       expect(run.statusCode, run.body).toBe(400);
@@ -574,7 +577,7 @@ describe("자동화 관리 API", () => {
 
   describe("삭제", () => {
     it("204 — 목록에서 빠지고 게시한 메시지는 남는다, 다시 지우면 404", async () => {
-      const { automation } = await schedule(newChannel().id);
+      const { automation } = await schedule((await newChannel()).id);
       expect((await call({ method: "POST", url: `/automations/${automation.id}/run` })).statusCode).toBe(202);
       const res = await call({ method: "DELETE", url: `/automations/${automation.id}` });
       expect(res.statusCode).toBe(204);
@@ -586,14 +589,14 @@ describe("자동화 관리 API", () => {
 
   describe("[Review Focus 3] 경고", () => {
     it("문구의 에이전트가 채널에 없음·꺼짐·보관됨·모르는 핸들 — 처음 나온 차례로 한 번씩, 사람·코드 안·채널의 켜진 에이전트는 경고 없음", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const k = ++n;
       const live = await newAgent(`live${k}`);
       const off = await newAgent(`off${k}`);
       const gone = await newAgent(`gone${k}`);
       const outside = await newAgent(`out${k}`);
       for (const agent of [live, off, gone]) {
-        addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+        await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
       }
       app.db.update(agents).set({ enabled: false }).where(eq(agents.id, off.id)).run();
       app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, gone.id)).run();
@@ -615,11 +618,11 @@ describe("자동화 관리 API", () => {
     });
 
     it("한글 핸들 뒤 붙여 쓴 조사는 떼고 본다 — 채널의 에이전트는 경고 없음, 채널 밖은 그 핸들로, 모르면 이어진 글자 전부", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const k = ++n;
       const inside = await newAgent(`개발${k}봇`);
       await newAgent(`외부${k}봇`); // 워크스페이스에는 있지만 채널 밖
-      addMember(app.db, channel.id, { memberType: "agent", memberId: inside.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: inside.id }, app.logger);
       const bodyMd = `@개발${k}봇에게 @외부${k}봇한테 @모름${k}이 점검`;
       const { automation } = await schedule(channel.id, { bodyMd });
       expect(automation.warnings).toEqual([
@@ -629,15 +632,15 @@ describe("자동화 관리 API", () => {
     });
 
     it("워크스페이스의 가장 긴 핸들로 가른다 — 채널의 짧은 핸들로 내려가지 않는다(게시와 같은 판정). 다른 채널의 별칭은 그 에이전트로", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const k = ++n;
       const short = await newAgent(`개발${k}`);
       await newAgent(`개발${k}봇`); // 채널 밖
       const far = await newAgent(`far${k}`);
-      addMember(app.db, channel.id, { memberType: "agent", memberId: short.id }, app.logger);
-      addMember(
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: short.id }, app.logger);
+      await addMember(
         app.db,
-        newChannel().id,
+        (await newChannel()).id,
         { memberType: "agent", memberId: far.id, aliases: [`개발${k}반`] },
         app.logger,
       );
@@ -650,9 +653,9 @@ describe("자동화 관리 API", () => {
     });
 
     it("핸들이 바뀌면 옛 핸들은 모르는 핸들, 에이전트가 채널에서 빠지면 채널에 없음 — 게시는 된다", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const agent = await newAgent(`mover${++n}`);
-      addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
       const { automation } = await schedule(channel.id, { bodyMd: `@${agent.handle} 점검` });
       expect(automation.warnings).toEqual([]);
 
@@ -675,7 +678,7 @@ describe("자동화 관리 API", () => {
     });
 
     it("[Review Focus 5] 채널을 보관하면 「channel_archived」 경고", async () => {
-      const channel = newChannel();
+      const channel = await newChannel();
       const { automation } = await webhook(channel.id);
       app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id)).run();
       expect((await listed(automation.id))?.warnings).toEqual([{ kind: "channel_archived" }]);

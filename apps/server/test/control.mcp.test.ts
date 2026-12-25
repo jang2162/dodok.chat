@@ -146,7 +146,7 @@ describe("/mcp", () => {
   it("제어 호출은 info 로그 한 줄 — 도구·via·사람·결과·ms 만, 인자 값과 토큰은 없다", async () => {
     const token = await ownerToken();
     const secretName = `비밀이름-${randomUUID()}`;
-    const channel = newChannel(app);
+    const channel = await newChannel(app);
     lines.length = 0;
     const ok = await callTool(token, "update_channel", { channelId: channel.id, name: secretName });
     expect(ok.isError).toBe(false);
@@ -241,7 +241,7 @@ describe("/mcp", () => {
   });
 
   it("tools/call list_channels 는 제어 서비스의 결과를 텍스트 JSON 으로", async () => {
-    const channel = newChannel(app, { name: `mcp-list${++n}` });
+    const channel = await newChannel(app, { name: `mcp-list${++n}` });
     const { isError, value } = await callTool(await tokenFor(app.ownerUserId), "list_channels", {});
     expect(isError).toBe(false);
     expect(JSON.stringify(value)).toContain(channel.id);
@@ -262,25 +262,25 @@ describe("/mcp", () => {
 
   it("member 토큰의 set_channel_prompt 는 isError + FORBIDDEN, 프롬프트는 그대로", async () => {
     const mia = await userWithRole(app, `mcp-member${++n}`, "member");
-    const channel = newChannel(app, { members: [mia.id] });
+    const channel = await newChannel(app, { members: [mia.id] });
     const { isError, value } = await callTool(await tokenFor(mia.id), "set_channel_prompt", {
       channelId: channel.id,
       prompt: "새 규칙",
     });
     expect(isError).toBe(true);
     expect(value).toMatchObject({ code: "FORBIDDEN" });
-    expect(getChannel(app.db, channel.id, app.workspaceId)?.prompt ?? null).toBeNull();
+    expect((await getChannel(app.db, channel.id, app.workspaceId))?.prompt ?? null).toBeNull();
   });
 
   it("owner 토큰의 쓰기는 확인 카드 없이 곧바로 바뀐다", async () => {
-    const channel = newChannel(app);
+    const channel = await newChannel(app);
     const name = `mcp-renamed${++n}`;
     const { isError } = await callTool(await tokenFor(app.ownerUserId), "update_channel", {
       channelId: channel.id,
       name,
     });
     expect(isError).toBe(false);
-    expect(getChannel(app.db, channel.id, app.workspaceId)?.name).toBe(name);
+    expect((await getChannel(app.db, channel.id, app.workspaceId))?.name).toBe(name);
     expect(app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control")).all()).toEqual([]);
   });
 

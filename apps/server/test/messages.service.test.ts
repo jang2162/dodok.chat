@@ -46,9 +46,9 @@ async function setup() {
   bus.on("message.created", ({ message }) => created.push(message));
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
   const logger = { warn: vi.fn() };
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const dev = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
-  addMember(db, channel.id, { memberType: "agent", memberId: dev.id, aliases: ["reviewer"] }, logger);
+  await addMember(db, channel.id, { memberType: "agent", memberId: dev.id, aliases: ["reviewer"] }, logger);
   return { db, bus, created, userId, workspaceId, channelId: channel.id, devId: dev.id };
 }
 
@@ -201,7 +201,7 @@ describe("messages service", () => {
       handle: "개발",
       name: "개발",
     });
-    addMember(db, channelId, { memberType: "agent", memberId: short.id }, { warn: vi.fn() });
+    await addMember(db, channelId, { memberType: "agent", memberId: short.id }, { warn: vi.fn() });
     await createAgent(db, { workspaceId, providerAgentId: "kbot", handle: "개발봇", name: "개발봇" });
     const archived = await createAgent(db, {
       workspaceId,
@@ -209,16 +209,16 @@ describe("messages service", () => {
       handle: "개발팀",
       name: "개발팀",
     });
-    addMember(db, channelId, { memberType: "agent", memberId: archived.id }, { warn: vi.fn() });
+    await addMember(db, channelId, { memberType: "agent", memberId: archived.id }, { warn: vi.fn() });
     await db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, archived.id)).run();
-    const other = createChannel(db, { workspaceId, createdBy: userId, name: "other" });
+    const other = await createChannel(db, { workspaceId, createdBy: userId, name: "other" });
     const elsewhere = await createAgent(db, {
       workspaceId,
       providerAgentId: "kx",
       handle: "elsewhere",
       name: "x",
     });
-    addMember(
+    await addMember(
       db,
       other.id,
       { memberType: "agent", memberId: elsewhere.id, aliases: ["개발반"] },
@@ -310,7 +310,7 @@ describe("messages service", () => {
 
     it("사람: 남의 첨부·다른 채널 첨부·브리지 첨부·이미 묶인 첨부는 VALIDATION 이고 메시지도 안 생긴다(seq 그대로)", async () => {
       const { db, bus, created, userId, channelId, workspaceId } = await setup();
-      const other = createChannel(db, { workspaceId, createdBy: userId, name: "other" });
+      const other = await createChannel(db, { workspaceId, createdBy: userId, name: "other" });
       const mine = insertAttachment(db, { channelId, uploaderId: userId });
       const bound = insertAttachment(db, { channelId, uploaderId: userId });
       await createUserMessage(db, bus, {
@@ -370,7 +370,7 @@ describe("messages service", () => {
 
     it("에이전트: 브리지 첨부 둘만 순서대로 묶고, 다른 채널 것은 빼고 onDroppedAttachments 로 알린다", async () => {
       const { db, bus, userId, channelId, workspaceId, devId } = await setup();
-      const other = createChannel(db, { workspaceId, createdBy: userId, name: "other" });
+      const other = await createChannel(db, { workspaceId, createdBy: userId, name: "other" });
       const f1 = insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name: "1.pdf" });
       const f2 = insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name: "2.pdf" });
       const stray = insertAttachment(db, { channelId: other.id, uploaderType: "bridge" });

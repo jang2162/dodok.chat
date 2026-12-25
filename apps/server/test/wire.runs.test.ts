@@ -38,7 +38,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     app = await bootTestApp({}, { adapters: [adapter] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     ({ token, headers } = await login(app));
-    channel = createChannel(app.db, {
+    channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "runs",
@@ -50,7 +50,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       handle: "dev",
       name: "Dev",
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.close();
@@ -521,7 +521,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     expect((await api(`/runs/${target.id}`, false)).statusCode).toBe(401);
 
     const other = seedWorkspace(app.db, { userHandle: "stranger" });
-    const otherChannel = createChannel(app.db, {
+    const otherChannel = await createChannel(app.db, {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "x",
@@ -562,7 +562,7 @@ describe("app.close — 배선된 오케스트레이터", () => {
   it("close() 뒤에는 어댑터 이벤트를 받지 않는다(orchestrator.stop)", async () => {
     const adapter = new FakeAdapter();
     const app = await bootTestApp({}, { adapters: [adapter] });
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "c",

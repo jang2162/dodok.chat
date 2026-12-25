@@ -57,7 +57,7 @@ export async function setReaction(
     .where(eq(messages.id, messageId))
     .get();
   // 다른 워크스페이스·남의 DM 의 메시지는 존재 자체를 알리지 않는다(auth/channel-access.ts)
-  if (!row || row.workspaceId !== workspaceId || !canReadChannel(db, { userId }, row))
+  if (!row || row.workspaceId !== workspaceId || !(await canReadChannel(db, { userId }, row)))
     throw apiError("NOT_FOUND", "message not found");
   if (row.message.kind !== "normal") throw apiError("VALIDATION", "system messages cannot be reacted to");
   await assertConversationWritable(db, row.message.conversationId, workspaceId);

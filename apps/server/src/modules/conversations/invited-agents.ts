@@ -106,7 +106,7 @@ export async function sessionAgentIds(
   db: DbOrTx,
   key: { channelId: string; conversationId: string },
 ): Promise<string[]> {
-  const members = listMembers(db, key.channelId)
+  const members = (await listMembers(db, key.channelId))
     .filter((m) => m.memberType === "agent")
     .map((m) => m.memberId);
   const seen = new Set(members);
@@ -160,7 +160,7 @@ export async function sessionParticipants(
   key: { channelId: string; conversationId: string },
   opts: { includeInactive?: boolean } = {},
 ): Promise<Participant[]> {
-  return withInvited(db, channelParticipants(db, key.channelId, opts), key, opts);
+  return withInvited(db, await channelParticipants(db, key.channelId, opts), key, opts);
 }
 
 /** 그 세션의 사람 글 멘션을 풀 참가자 — userMessageParticipants 뒤에 그 대화에 초대한 에이전트 */
@@ -168,5 +168,5 @@ export async function userSessionParticipants(
   db: DbOrTx,
   key: { channelId: string; conversationId: string },
 ): Promise<Participant[]> {
-  return withInvited(db, userMessageParticipants(db, key.channelId), key);
+  return withInvited(db, await userMessageParticipants(db, key.channelId), key);
 }

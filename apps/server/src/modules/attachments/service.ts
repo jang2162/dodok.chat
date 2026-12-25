@@ -200,7 +200,11 @@ export async function findReadable(
           (row.messageId !== null && (await triggersOpenRun(deps.db, row.messageId, viewer.gatewayId)))
         : row.messageId === null
           ? row.uploaderType === "user" && row.uploaderId === viewer.userId
-          : await readableBy(deps.db, getChannel(deps.db, row.channelId, viewer.workspaceId), viewer.userId);
+          : await readableBy(
+              deps.db,
+              await getChannel(deps.db, row.channelId, viewer.workspaceId),
+              viewer.userId,
+            );
   return ok ? { attachment: toAttachment(row), sha: row.sha256 } : undefined;
 }
 
@@ -210,7 +214,7 @@ async function readableBy(
   channel: { id: string; kind: string; dmOwnerId: string | null } | undefined,
   userId: string,
 ): Promise<boolean> {
-  return channel !== undefined && canReadChannel(db, { userId }, channel);
+  return channel !== undefined && (await canReadChannel(db, { userId }, channel));
 }
 
 /** 그 메시지를 트리거로 그 연결에서 열린 런이 있는가 — 런의 연결은 맡을 때 정해져 플러그인이 deliver 를 받기 전에 있다 */

@@ -103,7 +103,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     sockets.push(socket);
     return socket;
   };
-  const newChannel = (name: string) =>
+  const newChannel = async (name: string) =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name });
   const subscribe = async (socket: WireClient, channelId: string, lastSeq?: number) => {
     const res = await socket.emitWithAck("channel.subscribe", {
@@ -177,7 +177,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
 
   it("(b) channel.subscribe — 빈 채널 ack, 없는 채널·다른 워크스페이스 채널 NOT_FOUND, 잘못된 입력 VALIDATION", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-b");
+    const channel = await newChannel("wire-b");
     expect(await socket.emitWithAck("channel.subscribe", { channelId: channel.id })).toEqual({
       ok: true,
       data: { messages: [], hasMore: false, latestSeq: 0, activeRuns: [], pendingApprovals: [], tasks: [] },
@@ -188,7 +188,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     expect(missing).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 
     const other = seedWorkspace(app.db, { userHandle: "stranger" });
-    const foreign = createChannel(app.db, {
+    const foreign = await createChannel(app.db, {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "x",
@@ -204,7 +204,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
   it("(c) message.send — ack seq 1, 다른 구독자 message.created, 같은 clientMsgId 재전송은 같은 id·이벤트 없음", async () => {
     const a = await connect();
     const b = await connect();
-    const channel = newChannel("wire-c");
+    const channel = await newChannel("wire-c");
     await subscribe(a, channel.id);
     await subscribe(b, channel.id);
     const seenB = recordEvents(b, ["message.created"]);
@@ -236,7 +236,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
   it("(c) message.send — 없는 채널·다른 워크스페이스 채널 NOT_FOUND, 잘못된 입력 VALIDATION", async () => {
     const socket = await connect();
     const other = seedWorkspace(app.db, { userHandle: "stranger2" });
-    const foreign = createChannel(app.db, {
+    const foreign = await createChannel(app.db, {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "y",
@@ -261,7 +261,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
 
   it("(d) channel.subscribe { lastSeq: 1 } 은 seq 2 만 돌려준다, lastSeq 없으면 메시지 없이 채널의 마지막 seq 만(판정 PS5)", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-d");
+    const channel = await newChannel("wire-d");
     for (const n of [1, 2]) {
       await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, channel.id),
@@ -280,7 +280,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
 
   it("(d) 201개면 lastSeq: 0 은 가장 오래된 200개와 hasMore·latestSeq 201, lastSeq 없으면 메시지 없이 latestSeq 만", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-d-many");
+    const channel = await newChannel("wire-d-many");
     for (let n = 1; n <= 201; n++) {
       await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, channel.id),
@@ -301,7 +301,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const a = await connect();
     const b = await connect();
     const outsider = await connect();
-    const channel = newChannel("wire-e");
+    const channel = await newChannel("wire-e");
     await subscribe(a, channel.id);
     await subscribe(b, channel.id);
     const seenA = recordEvents(a, ["typing"]);
@@ -327,7 +327,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
   it("channel.unsubscribe 뒤에는 그 채널 이벤트가 오지 않는다", async () => {
     const a = await connect();
     const b = await connect();
-    const channel = newChannel("wire-unsub");
+    const channel = await newChannel("wire-unsub");
     await subscribe(a, channel.id);
     await subscribe(b, channel.id);
     const seenA = recordEvents(a, ["message.created"]);
@@ -351,7 +351,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
   it("bus 팬아웃 — 채널 이벤트는 channel 룸, channel.updated 는 workspace 룸, adapter.status·system.notice 는 전체", async () => {
     const member = await connect();
     const outsider = await connect();
-    const channel = newChannel("wire-fanout");
+    const channel = await newChannel("wire-fanout");
     await subscribe(member, channel.id);
     const seenOutsider = recordEvents(outsider, [
       "message.created",
@@ -362,9 +362,9 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       "typing",
     ]);
 
-    const record = getChannel(app.db, channel.id);
+    const record = await getChannel(app.db, channel.id);
     if (!record) throw new Error("channel");
-    const members = listMembers(app.db, channel.id);
+    const members = await listMembers(app.db, channel.id);
     const run = runState(channel.id);
     const event = textDelta(run.id, 1);
     const message = await createUserMessage(app.db, app.bus, {
@@ -465,7 +465,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
 
   it("message.created 팬아웃도 리액션 집계를 붙인다 — 버스 페이로드의 reactions 가 아니라 표가 정본", async () => {
     const member = await connect();
-    const channel = newChannel("wire-reactions");
+    const channel = await newChannel("wire-reactions");
     await subscribe(member, channel.id);
     // 지금 서버의 message.created 는 새 메시지라 리액션이 없다 — 표에 미리 넣어 팬아웃이 표를 읽는지 본다. 저장은 앱 bus 밖에서
     const message = await createUserMessage(app.db, new ServerBus(), {
@@ -488,7 +488,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
 
   it("ack 콜백 없이 보내도 서버가 죽지 않는다", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-noack");
+    const channel = await newChannel("wire-noack");
     (socket.emit as (...args: unknown[]) => void)("channel.subscribe", { channelId: channel.id });
     (socket.emit as (...args: unknown[]) => void)("message.send", { channelId: "bad" });
     (socket.emit as (...args: unknown[]) => void)("run.abort", { runId: uuid() });
@@ -536,7 +536,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     sockets.push(socket);
     return socket;
   }
-  const newChannel = (name: string) =>
+  const newChannel = async (name: string) =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name });
   /** 저장된 승인 — approval.resolve 는 없는 승인이면 runs 로 가기 전에 NOT_FOUND 로 답한다(남의 DM 승인과 같은 답) */
   const storedApprovalId = async (channelId: string): Promise<string> =>
@@ -580,7 +580,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     ).toMatchObject(unavailable);
     expect(
       await socket.emitWithAck("approval.resolve", {
-        approvalId: await storedApprovalId(newChannel("solo-unavailable").id),
+        approvalId: await storedApprovalId((await newChannel("solo-unavailable")).id),
         decision: "allow-once",
       }),
     ).toMatchObject(unavailable);
@@ -597,7 +597,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
   it("message.send — 저장 뒤 ack 가 route 를 기다리지 않고, route 는 새 메시지에만 한 번", async () => {
     const route = vi.fn((_message: Message) => new Promise<void>(() => {}));
     const socket = await start({ route });
-    const channel = newChannel("solo-route");
+    const channel = await newChannel("solo-route");
 
     const res = await socket.emitWithAck("message.send", {
       channelId: channel.id,
@@ -626,7 +626,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
       throw new Error("route boom");
     });
     const socket = await start({ route, logger: logger as unknown as Logger });
-    const channel = newChannel("solo-route-boom");
+    const channel = await newChannel("solo-route-boom");
 
     const res = await socket.emitWithAck("message.send", {
       channelId: channel.id,
@@ -646,7 +646,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
   it("message.send — 쓸 수 없는 첨부 id 는 서비스까지 가서 VALIDATION, 빈 본문 + 그 첨부도 저장되지 않는다", async () => {
     const route = vi.fn(async () => {});
     const socket = await start({ route });
-    const channel = newChannel("solo-attach");
+    const channel = await newChannel("solo-attach");
 
     for (const [clientMsgId, bodyMd] of [
       ["a-empty", ""],
@@ -677,7 +677,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
   it("message.send — 빈 본문 + 내 미묶음 첨부는 묶여 저장·라우팅되고, ack 를 잃은 재전송(같은 clientMsgId·같은 첨부)은 처음 메시지", async () => {
     const route = vi.fn(async () => {});
     const socket = await start({ route });
-    const channel = newChannel("solo-attach-ok");
+    const channel = await newChannel("solo-attach-ok");
     const row = app.db
       .insert(attachments)
       .values({
@@ -718,7 +718,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
 
   it("런 핸들러 — runs 로 위임(userId 포함), HttpError 는 그 코드, 그 밖 예외는 INTERNAL + 로그", async () => {
     const logger = fakeLogger();
-    const channel = newChannel("solo-runs");
+    const channel = await newChannel("solo-runs");
     const run = runState(channel.id);
     const replay: RunEventsReplayResult = { events: [textDelta(run.id, 1)], run };
     const interactionId = uuid();
@@ -811,7 +811,7 @@ describe("wire 백프레셔 (wireMaxPending: 3)", () => {
   });
 
   it("(f) 미전송 큐가 차면 run.event 를 버리고 런별 1회 run.state { resync: true }, 비워지면 다시 보낸다", async () => {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "wire-f",

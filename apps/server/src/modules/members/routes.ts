@@ -146,7 +146,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     inSection(ctx.db, async (request, reply) => {
       const { userId } = parseParams(UserParams, request.params);
       const me = sessionUser(request);
-      const target = roleOf(ctx.db, ctx.workspaceId, userId);
+      const target = await roleOf(ctx.db, ctx.workspaceId, userId);
       if (!target) throw apiError("NOT_FOUND", "member not found");
       if (!canIssueResetLink(me.role, target))
         throw apiError(
@@ -177,7 +177,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       if (invite.kind === "reset" && !(await resetLinkUsable(ctx.db, ctx.workspaceId, invite)))
         throw inviteNotFound();
       const result: InviteLookup = {
-        workspaceName: loadWorkspace(ctx.db, ctx.workspaceId).name,
+        workspaceName: (await loadWorkspace(ctx.db, ctx.workspaceId)).name,
         kind: invite.kind,
         ...(invite.kind === "invite" && invite.role ? { role: invite.role } : {}),
       };
@@ -193,7 +193,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const { userId, sessionToken } = await acceptInvite(acceptDeps, body);
       await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
       setSessionCookie(reply, sessionToken, ctx.secureCookie);
-      return { sessionToken, user: loadUser(ctx.db, userId) };
+      return { sessionToken, user: await loadUser(ctx.db, userId) };
     }),
   );
 
@@ -207,7 +207,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
         body,
       );
       setSessionCookie(reply, sessionToken, ctx.secureCookie);
-      return { sessionToken, user: loadUser(ctx.db, userId) };
+      return { sessionToken, user: await loadUser(ctx.db, userId) };
     }),
   );
 
@@ -219,7 +219,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const me = sessionUser(request);
       await updateDisplayName(ctx.db, me.id, displayName);
       await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-      return { user: loadUser(ctx.db, me.id) };
+      return { user: await loadUser(ctx.db, me.id) };
     }),
   );
 

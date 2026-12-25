@@ -61,13 +61,13 @@ async function setup(deps: Pick<AppDeps, "pushSend"> = {}) {
     });
   const dev = await agent("dev");
   const fin = await agent("fin");
-  const channel = createChannel(app.db, {
+  const channel = await createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
     name: "archive",
   });
   for (const a of [dev, fin])
-    addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
   let n = 0;
   const say = async (bodyMd: string, threadRootId?: string) => {
     const message = await createUserMessage(app.db, app.bus, {
@@ -129,7 +129,7 @@ describe("보관·보관 해제 REST", () => {
     const { app, archive, unarchive } = await setup();
     const otherWorkspace = uuid();
     app.db.insert(workspaces).values({ id: otherWorkspace, name: "other", createdAt: new Date() }).run();
-    const foreign = createChannel(app.db, {
+    const foreign = await createChannel(app.db, {
       workspaceId: otherWorkspace,
       createdBy: app.ownerUserId,
       name: "foreign",
@@ -150,7 +150,7 @@ describe("보관·보관 해제 REST", () => {
 
   it("목록은 기본이 살아 있는 채널만, ?archived=1 은 보관한 채널만 — member 도 읽는다", async () => {
     const { app, channel, inject, archive } = await setup();
-    const live = createChannel(app.db, {
+    const live = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "live",
@@ -190,12 +190,12 @@ describe("보관·보관 해제 REST", () => {
 describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)", () => {
   it("assertChannelWritable — 없으면 404, 보관이면 409, 살아 있으면 그 채널", async () => {
     const { app, channel, archive } = await setup();
-    expect(assertChannelWritable(app.db, channel.id).id).toBe(channel.id);
-    expect(() => assertChannelWritable(app.db, uuid())).toThrow(
+    expect((await assertChannelWritable(app.db, channel.id)).id).toBe(channel.id);
+    await expect(async () => assertChannelWritable(app.db, uuid())).rejects.toThrow(
       expect.objectContaining({ status: 404, body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
     await archive();
-    expect(() => assertChannelWritable(app.db, channel.id)).toThrow(
+    await expect(async () => assertChannelWritable(app.db, channel.id)).rejects.toThrow(
       expect.objectContaining({ status: 409, body: expect.objectContaining(archivedError) }),
     );
   });
@@ -420,7 +420,7 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
 
   it("그 채널로 사람이 첨부를 올리면 409 — 다른 채널로는 된다", async () => {
     const { app, headers, channel, archive } = await setup();
-    const other = createChannel(app.db, {
+    const other = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "other",
@@ -443,7 +443,7 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
 describe("[Review Focus 4] 보관한 채널 읽기", () => {
   it("메시지 목록·스레드·검색은 200 이고 검색 결과에 channelArchived: true", async () => {
     const { app, channel, inject, say, archive } = await setup();
-    const live = createChannel(app.db, {
+    const live = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "live",
@@ -643,7 +643,7 @@ describe("보관과 런(계획 판정 PC2)", () => {
       agentId: dev.id,
       threadRootId: root.id,
     });
-    const other = createChannel(app.db, {
+    const other = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "other",
@@ -799,12 +799,12 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
   it("모두 지우기는 그 순간 보관한 일반 채널만 세어 지우고 살아 있는 채널은 그대로 — member 403", async () => {
     const { app, inject, archive } = await setup();
     const member = { authorization: `Bearer ${(await userWithRole(app, "bee", "member")).token}` };
-    const second = createChannel(app.db, {
+    const second = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "two",
     });
-    const live = createChannel(app.db, {
+    const live = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "live",
@@ -823,12 +823,12 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
 
   it("지우면 채널을 구독하지 않은 다른 사람에게도 channel.hidden — 한 건은 그 id, 모두 지우기는 지운 id 전부", async () => {
     const { app, inject, channel, archive } = await setup();
-    const second = createChannel(app.db, {
+    const second = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "two",
     });
-    const third = createChannel(app.db, {
+    const third = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "three",
@@ -856,12 +856,12 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
 
   it("지운 채널의 룸에 있던 소켓은 모두 나간다 — 그 채널 이벤트가 더 오지 않고, 다른 채널 구독은 그대로", async () => {
     const { app, token, inject, channel, archive } = await setup();
-    const second = createChannel(app.db, {
+    const second = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "two",
     });
-    const live = createChannel(app.db, {
+    const live = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "live",
@@ -895,7 +895,7 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
 
   it("[Review Focus 2] 지운 채널은 누구에게나 없는 채널 — 채널·메시지·첨부·wire·보관 해제 404, 검색·파일함에서 빠진다. 다른 채널은 그대로", async () => {
     const { app, token, headers, inject, channel, archive } = await setup();
-    const live = createChannel(app.db, {
+    const live = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "live",
@@ -934,7 +934,9 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
     expect((await inject("GET", `${session}/threads/${hidden.message.id}/messages`)).statusCode).toBe(404);
     expect((await inject("GET", `/api/v1/attachments/${hidden.attachment.id}`)).statusCode).toBe(404);
     expect((await inject("POST", `/api/v1/channels/${channel.id}/unarchive`)).statusCode).toBe(404);
-    expect(() => assertChannelWritable(app.db, channel.id, app.workspaceId)).toThrow(/channel not found/);
+    await expect(async () => assertChannelWritable(app.db, channel.id, app.workspaceId)).rejects.toThrow(
+      /channel not found/,
+    );
 
     for (const q of ["배포", "배포 일정"]) {
       const hits = (await inject("GET", `/api/v1/search?q=${encodeURIComponent(q)}`)).json()

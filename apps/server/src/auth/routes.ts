@@ -104,17 +104,17 @@ export function registerAuthRoutes(fastify: FastifyInstance, ctx: AuthRouteConte
         ? await signIn(ctx, request, OWNER_EMAIL, body.data.token, "토큰이 맞지 않는다")
         : await signInMember(ctx, request, body.data.email, body.data.password);
     setSessionCookie(reply, signed.token, ctx.secureCookie);
-    return { sessionToken: signed.token, user: loadUser(ctx.db, signed.user.id) };
+    return { sessionToken: signed.token, user: await loadUser(ctx.db, signed.user.id) };
   });
 
   fastify.get(
     "/api/v1/auth/me",
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) => ({
-      user: loadUser(ctx.db, sessionUser(request).id),
+      user: await loadUser(ctx.db, sessionUser(request).id),
       // workspaceId 는 기존 클라이언트를 위해 남긴다 — 이름이 필요한 화면은 workspace 를 본다
       workspaceId: ctx.workspaceId,
-      workspace: loadWorkspace(ctx.db, ctx.workspaceId),
+      workspace: await loadWorkspace(ctx.db, ctx.workspaceId),
       // 그 워크스페이스 membership 의 역할 — 웹이 역할별 진입점을 가른다. 행이 없으면 requireSession 이 이미 401 로 막았다
       role: sessionUser(request).role,
       // 본인의 상태 — 수동 모드·만료·방해 금지 옵션은 여기와 user 룸 me.status 로만 간다(프로필 스펙 2장)
@@ -150,7 +150,7 @@ async function signInMember(
   const email = normalizeEmail(rawEmail);
   if (email === OWNER_EMAIL) throw apiError("UNAUTHORIZED", WRONG_LOGIN);
   const signed = await signIn(ctx, request, email, password, WRONG_LOGIN);
-  const membership = membershipOf(ctx.db, ctx.workspaceId, signed.user.id);
+  const membership = await membershipOf(ctx.db, ctx.workspaceId, signed.user.id);
   if (!membership || membership.deactivatedAt !== null) {
     await (await ctx.auth.$context).internalAdapter.deleteSession(signed.token);
     if (!membership) throw apiError("UNAUTHORIZED", WRONG_LOGIN);
@@ -205,8 +205,8 @@ function bearerHeaders(token: string): Headers {
   return new Headers({ authorization: `Bearer ${token}` });
 }
 
-export function loadWorkspace(db: Db, id: string): { id: string; name: string } {
-  const row = db
+export async function loadWorkspace(db: Db, id: string): Promise<{ id: string; name: string }> {
+  const row = await db
     .select({ id: workspaces.id, name: workspaces.name })
     .from(workspaces)
     .where(eq(workspaces.id, id))
@@ -216,8 +216,8 @@ export function loadWorkspace(db: Db, id: string): { id: string; name: string } 
   return row;
 }
 
-export function loadUser(db: Db, id: string): User {
-  const row = db.select().from(users).where(eq(users.id, id)).get();
+export async function loadUser(db: Db, id: string): Promise<User> {
+  const row = await db.select().from(users).where(eq(users.id, id)).get();
   // Better Auth 세션은 있는데 users 행이 없으면 dodok 사용자가 아니다
   if (!row) throw apiError("UNAUTHORIZED", "사용자를 찾을 수 없다");
   return {

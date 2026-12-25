@@ -202,8 +202,8 @@ describe("listPeople — 상태", () => {
 describe("채널 자동 참여", () => {
   it("joinChannelIfAbsent — 없으면 넣고 true, 있으면 false", async () => {
     const { db, channelId, alice } = await setup();
-    expect(joinChannelIfAbsent(db, channelId, alice, new Date())).toBe(true);
-    expect(joinChannelIfAbsent(db, channelId, alice, new Date())).toBe(false);
+    expect(await joinChannelIfAbsent(db, channelId, alice, new Date())).toBe(true);
+    expect(await joinChannelIfAbsent(db, channelId, alice, new Date())).toBe(false);
     expect(isChannelMember(db, channelId, alice)).toBe(true);
   });
 

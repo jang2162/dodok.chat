@@ -85,7 +85,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       conversationId: await seedConversation(app.db, channel.id, { createdBy: ids.mia }),
     };
   };
-  const plain = () =>
+  const plain = async () =>
     createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
@@ -105,7 +105,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     emit: (channelId: string, conversationId: string) => Promise<void>,
   ) => {
     const d = await dm();
-    const p = plain();
+    const p = await plain();
     const pConversation = await seedConversation(app.db, p.id);
     const arrived = WHO.map((who) =>
       waitFor(sockets[who], event, (payload) => JSON.stringify(payload).includes(p.id)),
@@ -120,7 +120,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     async (event) => {
       await connectAll();
       const d = await dm();
-      const p = plain();
+      const p = await plain();
       const arrived = WHO.map((who) =>
         waitFor(sockets[who], event, (payload) => payload.channel.id === p.id),
       );
@@ -137,7 +137,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     async (event) => {
       await connectAll();
       const d = await dm();
-      const p = plain();
+      const p = await plain();
       const pConversation = await seedConversation(app.db, p.id);
       // 모두 일반 채널을 구독하고 DM 도 구독하려 한다 — 주인만 붙고 나머지는 NOT_FOUND
       for (const who of WHO) {
@@ -183,7 +183,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("channel.activity — DM 에이전트 글은 mentionedUserIds 가 [주인], 사람 글·일반 채널 에이전트 글은 메시지의 멘션 그대로", async () => {
     await connectAll();
     const d = await dm();
-    const p = plain();
+    const p = await plain();
     const pConversation = await seedConversation(app.db, p.id);
     const activity = async (
       channelId: string,
@@ -252,10 +252,10 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("system.notice — DM 의 지시 반영 실패는 주인에게만 「DM」 으로, 일반 채널은 모두에게 #이름으로", async () => {
     await connectAll();
     const d = await dm();
-    const p = plain();
+    const p = await plain();
     // 일반 채널에도 OpenClaw 에이전트가 있어야 보낼 Gateway 가 생긴다
     const plainAgent = await newAgent();
-    addMember(app.db, p.id, { memberType: "agent", memberId: plainAgent.id }, app.logger);
+    await addMember(app.db, p.id, { memberType: "agent", memberId: plainAgent.id }, app.logger);
     const failing = {
       db: app.db,
       bus: app.bus,
@@ -272,8 +272,8 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       waitFor(sockets[who], "system.notice", (payload) => payload.message.includes(p.name)),
     );
     const dmArrived = waitFor(sockets.mia, "system.notice", (payload) => payload.message.startsWith("DM"));
-    syncChannelPrompt(failing, d.channel);
-    syncChannelPrompt(failing, p);
+    await syncChannelPrompt(failing, d.channel);
+    await syncChannelPrompt(failing, p);
     await Promise.all([...plainArrived, dmArrived]);
     expect(notices("mia")).toEqual([
       "DM 의 지시를 Gateway 에 반영하지 못했다: gateway down",
@@ -288,7 +288,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("ops.event control_change — DM 의 제어 쓰기는 VALIDATION 이고 운영 사건이 생기지 않는다(일반 채널은 채널 id 를 싣는다)", async () => {
     await connectAll();
     const d = await dm();
-    const p = plain();
+    const p = await plain();
     const changed = (who: "owner" | "admin", userId: string) =>
       waitFor(
         sockets[who],
@@ -387,17 +387,17 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   };
   /** 서비스로는 못 만드는 kind = 'zzz' 채널 — 일반 채널로 만들고 kind 만 바꾼다(Review Focus 2 의 밀어 내는 쪽) */
   const unknownKind = async () => {
-    const made = plain();
+    const made = await plain();
     await app.db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${made.id}`);
     const channel = { ...made, kind: "zzz" } as unknown as typeof made;
     return { channel, conversationId: await seedConversation(app.db, made.id) };
   };
-  type Target = { channel: ReturnType<typeof plain>; conversationId: string };
+  type Target = { channel: Awaited<ReturnType<typeof plain>>; conversationId: string };
   /** direct·zzz 쪽을 먼저 내고 일반 채널을 뒤에 낸다 — both 와 같은 까닭으로 뒤의 것이 모두에게 닿으면 앞의 것도 닿아 있다 */
   const trio = async (event: keyof ServerToClientEvents, emit: (target: Target) => Promise<void>) => {
     const d = await direct();
     const z = await unknownKind();
-    const made = plain();
+    const made = await plain();
     const p = { channel: made, conversationId: await seedConversation(app.db, made.id) };
     const arrived = WHO.map((who) =>
       waitFor(sockets[who], event, (payload) => JSON.stringify(payload).includes(made.id)),
@@ -486,7 +486,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("비활성화된 참여자의 user 룸에는 direct 의 채널 사실이 가지 않는다(소켓이 붙어 있어도)", async () => {
     await connectAll();
     const d = await direct();
-    const p = plain();
+    const p = await plain();
     const deactivated = () =>
       app.db
         .update(memberships)
@@ -516,9 +516,14 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     await connectAll();
     const d = await direct();
     const z = await unknownKind();
-    addMember(app.db, z.channel.id, { memberType: "agent", memberId: (await newAgent()).id }, app.logger);
-    const p = plain();
-    addMember(app.db, p.id, { memberType: "agent", memberId: (await newAgent()).id }, app.logger);
+    await addMember(
+      app.db,
+      z.channel.id,
+      { memberType: "agent", memberId: (await newAgent()).id },
+      app.logger,
+    );
+    const p = await plain();
+    await addMember(app.db, p.id, { memberType: "agent", memberId: (await newAgent()).id }, app.logger);
     const failing = {
       db: app.db,
       bus: app.bus,
@@ -534,9 +539,9 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     const plainArrived = WHO.map((who) =>
       waitFor(sockets[who], "system.notice", (payload) => payload.message.includes(p.name)),
     );
-    syncChannelPrompt(failing, d.channel);
-    syncChannelPrompt(failing, z.channel);
-    syncChannelPrompt(failing, p);
+    await syncChannelPrompt(failing, d.channel);
+    await syncChannelPrompt(failing, z.channel);
+    await syncChannelPrompt(failing, p);
     await Promise.all(plainArrived);
     const plainNotice = `#${p.name} 채널 프롬프트를 Gateway 에 반영하지 못했다: gateway down`;
     for (const who of PARTICIPANTS)
@@ -549,7 +554,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("ops.event control_change — direct 의 제어 쓰기는 VALIDATION 이고 운영 사건이 생기지 않는다", async () => {
     await connectAll();
     const d = await direct();
-    const p = plain();
+    const p = await plain();
     expect(
       await app.control.call({ userId: ids.mia, via: "pat" }, "update_channel", {
         channelId: d.channel.id,

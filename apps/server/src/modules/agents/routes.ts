@@ -216,7 +216,10 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const { agent, autoRespondOffChannelIds } = restoreAgent(ctx.db, id, user.workspaceId);
       await changed();
       for (const channelId of autoRespondOffChannelIds)
-        await ctx.bus.emit("channel.member.changed", { channelId, members: listMembers(ctx.db, channelId) });
+        await ctx.bus.emit("channel.member.changed", {
+          channelId,
+          members: await listMembers(ctx.db, channelId),
+        });
       return { agent };
     }),
   );
@@ -277,7 +280,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
           : null;
       const ownsBoth = isOwner(from, userId) && isOwner(gatewayOwner(ctx.db, workspaceId, gatewayId), userId);
       authorizeAgentMoveGateway(role, ownsBoth);
-      const channelsBefore = agentChannelGateways(ctx.db, id);
+      const channelsBefore = await agentChannelGateways(ctx.db, id);
       const { agent, previousGatewayId } = await moveAgentGateway(ctx.db, {
         workspaceId,
         agentId: id,
@@ -285,7 +288,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       });
       if (previousGatewayId !== gatewayId) {
         for (const { channelId, gatewayIds } of channelsBefore)
-          if (!gatewayIds.includes(gatewayId)) syncPromptToGateway(ctx, channelId, gatewayId);
+          if (!gatewayIds.includes(gatewayId)) await syncPromptToGateway(ctx, channelId, gatewayId);
       }
       await changed();
       return { agent };

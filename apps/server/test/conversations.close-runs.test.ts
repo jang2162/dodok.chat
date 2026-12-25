@@ -55,12 +55,12 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
       handle: "dev",
       name: "Dev",
     });
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "sessions",
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
     const a = await seedConversation(app.db, channel.id, { title: "A" });
     const b = await seedConversation(app.db, channel.id, { title: "B" });
     let n = 0;

@@ -67,6 +67,7 @@ async function setup() {
   if (openclaw && hasGateways(openclaw)) openclaw.upsertGateway(home);
   // 부팅 뒤 넣은 두 Gateway 의 플러그인이 붙은 것(첫 hello) — 채널이 없어 보낼 것이 없다
   adapter.emit({ kind: "setup" });
+  await app.db.idle();
   const { headers } = await login(app);
   const inject = (method: "POST" | "PATCH" | "PUT" | "DELETE", url: string, payload?: object) =>
     app.fastify.inject({ method, url, headers, payload });
@@ -102,6 +103,8 @@ async function setup() {
     expect(res.statusCode).toBe(200);
     return conversationId;
   };
+  /** 어댑터 이벤트가 세운 일이 끝날 때까지 */
+  const settled = () => app.db.idle();
   const setPrompt = async (channelId: string, prompt: string) =>
     expect((await inject("PATCH", `/api/v1/channels/${channelId}`, { prompt })).statusCode).toBe(200);
   /** 지금까지 보낸 것을 [채널, Gateway, 프롬프트] 로 — 비운다 */
@@ -115,7 +118,7 @@ async function setup() {
     adapter.calls.connections.syncChannelConfig.length = 0;
     return out;
   };
-  return { app, adapter, inject, agent, channel, join, inviteTo, setPrompt, takeSyncs };
+  return { app, adapter, inject, agent, channel, join, inviteTo, setPrompt, takeSyncs, settled };
 }
 
 describe("채널 프롬프트 — Gateway 별 동기화", () => {
@@ -160,12 +163,13 @@ describe("채널 프롬프트 — Gateway 별 동기화", () => {
   });
 
   it("꺼진 Gateway 로 옮기면 보내지 않는다 — 다시 켜고 플러그인이 붙을 때 보낸다", async () => {
-    const { adapter, agent, channel, join, inject, takeSyncs } = await setup();
+    const { adapter, agent, channel, join, inject, takeSyncs, settled } = await setup();
     const ch = await channel("꺼진 곳");
     const moving = await agent(FAKE_GATEWAY_ID);
     await join(ch, moving.id);
     expect((await inject("PATCH", `/api/v1/gateways/${HOME_ID}`, { enabled: false })).statusCode).toBe(200);
     adapter.emit({ kind: "setup" });
+    await settled();
     takeSyncs();
 
     expect(
@@ -175,11 +179,12 @@ describe("채널 프롬프트 — Gateway 별 동기화", () => {
 
     expect((await inject("PATCH", `/api/v1/gateways/${HOME_ID}`, { enabled: true })).statusCode).toBe(200);
     adapter.hello(HOME_ID, "2026-10-05T03:00:00.000Z");
+    await settled();
     expect(takeSyncs()).toEqual([[ch, HOME_ID, "꺼진 곳"]]);
   });
 
   it("플러그인이 hello 하면 그 Gateway 에 에이전트를 둔 채널만 그 Gateway 로 다시 보낸다 — 같은 플러그인의 setup 은 무시", async () => {
-    const { adapter, agent, channel, join, takeSyncs } = await setup();
+    const { adapter, agent, channel, join, takeSyncs, settled } = await setup();
     const officeOnly = await channel("사무실");
     const mixed = await channel("섞임");
     await join(officeOnly, (await agent(FAKE_GATEWAY_ID)).id);
@@ -188,14 +193,16 @@ describe("채널 프롬프트 — Gateway 별 동기화", () => {
     takeSyncs();
 
     adapter.emit({ kind: "setup" });
+    await settled();
     expect(takeSyncs()).toEqual([]);
 
     adapter.hello(HOME_ID, "2026-10-05T01:00:00.000Z");
+    await settled();
     expect(takeSyncs()).toEqual([[mixed, HOME_ID, "섞임"]]);
   });
 
   it("집 Gateway 를 끈 사이 바꾼 프롬프트는 다시 켜고 플러그인이 붙으면 집에도 간다", async () => {
-    const { adapter, inject, agent, channel, join, setPrompt, takeSyncs } = await setup();
+    const { adapter, inject, agent, channel, join, setPrompt, takeSyncs, settled } = await setup();
     const ch = await channel("처음");
     await join(ch, (await agent(FAKE_GATEWAY_ID)).id);
     await join(ch, (await agent(HOME_ID)).id);
@@ -208,6 +215,7 @@ describe("채널 프롬프트 — Gateway 별 동기화", () => {
 
     expect((await inject("PATCH", `/api/v1/gateways/${HOME_ID}`, { enabled: true })).statusCode).toBe(200);
     adapter.hello(HOME_ID, "2026-10-05T02:00:00.000Z");
+    await settled();
     expect(takeSyncs()).toEqual([[ch, HOME_ID, "끈 사이"]]);
   });
 });
@@ -226,7 +234,7 @@ describe("채널 프롬프트 — 세션에 초대한 OpenClaw 에이전트의 G
   });
 
   it("프롬프트를 바꾸면 초대한 에이전트의 Gateway 에도, 그 Gateway 의 플러그인 hello 에도 그 채널을 보낸다", async () => {
-    const { adapter, agent, channel, join, inviteTo, setPrompt, takeSyncs } = await setup();
+    const { adapter, agent, channel, join, inviteTo, setPrompt, takeSyncs, settled } = await setup();
     const ch = await channel("처음");
     await join(ch, (await agent(FAKE_GATEWAY_ID)).id);
     await inviteTo(ch, (await agent(HOME_ID)).id);
@@ -239,6 +247,7 @@ describe("채널 프롬프트 — 세션에 초대한 OpenClaw 에이전트의 G
       ]),
     );
     adapter.hello(HOME_ID, "2026-10-05T05:00:00.000Z");
+    await settled();
     expect(takeSyncs()).toEqual([[ch, HOME_ID, "바뀜"]]);
   });
 
@@ -254,7 +263,7 @@ describe("채널 프롬프트 — 세션에 초대한 OpenClaw 에이전트의 G
     expect(takeSyncs()).toEqual([[ch, HOME_ID, "옮겨 간 초대"]]);
   });
   it("DM 의 지시는 원래 에이전트의 Gateway 에만 — 초대한 에이전트만 둔 Gateway 에는 빈 값(초대·hello 모두) [I17]", async () => {
-    const { app, adapter, agent, inviteTo, takeSyncs } = await setup();
+    const { app, adapter, agent, inviteTo, takeSyncs, settled } = await setup();
     const dev = await agent(FAKE_GATEWAY_ID);
     const dm = await createDmChannelForTest(app.db, {
       workspaceId: app.workspaceId,
@@ -266,8 +275,10 @@ describe("채널 프롬프트 — 세션에 초대한 OpenClaw 에이전트의 G
     await inviteTo(dm.id, (await agent(HOME_ID)).id);
     expect(takeSyncs()).toEqual([[dm.id, HOME_ID, ""]]);
     adapter.hello(HOME_ID, "2026-10-05T06:00:00.000Z");
+    await settled();
     expect(takeSyncs()).toEqual([[dm.id, HOME_ID, ""]]);
     adapter.hello(FAKE_GATEWAY_ID, "2026-10-05T06:00:00.000Z");
+    await settled();
     expect(takeSyncs()).toEqual([[dm.id, FAKE_GATEWAY_ID, "주인의 지시"]]);
   });
 });

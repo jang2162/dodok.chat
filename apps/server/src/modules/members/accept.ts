@@ -51,7 +51,7 @@ async function assertEmailUnused(db: DbOrTx, workspaceId: string, email: string)
     .where(and(eq(users.workspaceId, workspaceId), eq(users.email, email)))
     .get();
   if (!taken) return;
-  if (membershipOf(db, workspaceId, taken.id)?.deactivatedAt)
+  if ((await membershipOf(db, workspaceId, taken.id))?.deactivatedAt)
     throw apiError("MEMBER_DEACTIVATED", "비활성 멤버입니다 — 다시 활성화하세요", { userId: taken.id });
   throw emailConflict();
 }

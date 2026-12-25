@@ -88,7 +88,7 @@ describe("제어 서비스", () => {
 
     it("read_messages — 멘션은 @핸들, 작성자도 핸들, 스레드는 루트 + 답글", async () => {
       const { channel, agent } = await openRun(app, owner);
-      addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
       const root = await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, channel.id),
         authorId: mia.id,
@@ -195,8 +195,8 @@ describe("제어 서비스", () => {
     });
 
     it("list_conversations — 그 채널의 세션만 최근 활동순, status 기본 open·closed, q 는 제목, REST 와 같은 쪽", async () => {
-      const channel = newChannel(app);
-      const other = newChannel(app);
+      const channel = await newChannel(app);
+      const other = await newChannel(app);
       const at = (ms: number) => new Date(Date.UTC(2026, 9, 1) + ms);
       const old = await seedConversation(app.db, channel.id, { title: "옛 기획", createdAt: at(1_000) });
       const recent = await seedConversation(app.db, channel.id, { title: "새 기획", createdAt: at(2_000) });
@@ -229,7 +229,7 @@ describe("제어 서비스", () => {
     });
 
     it("목록에서 지운 채널은 제어 도구에도 없는 채널 — list_conversations·get_channel·list_channels 모두(비활성 항목 숨김 스펙 4.3)", async () => {
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       expectOk(await call(pat(owner), "list_conversations", { channelId: channel.id }));
       app.db.$client
         .prepare("UPDATE channels SET archived_at = ?, hidden_at = ? WHERE id = ?")
@@ -256,7 +256,7 @@ describe("제어 서비스", () => {
           await call(pat(owner), "list_conversations", { channelId: "0199a000-0000-7000-8000-00000000dead" }),
         ).code,
       ).toBe("NOT_FOUND");
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       const gone = await userWithRole(app, "gone-conv", "member");
       expectOk(await call(pat(gone.id), "list_conversations", { channelId: channel.id }));
       app.db.$client
@@ -354,8 +354,8 @@ describe("제어 서비스", () => {
     });
 
     it("update_channel·set_channel_prompt·set_relay_policy·set_channel_run_limit", async () => {
-      const a = newChannel(app);
-      const b = newChannel(app);
+      const a = await newChannel(app);
+      const b = await newChannel(app);
       await compare(
         { tool: "update_channel", args: { channelId: a.id, name: "a2", topic: "t" } },
         { method: "PATCH", url: `/api/v1/channels/${b.id}`, payload: { name: "b2", topic: "t" } },
@@ -384,17 +384,17 @@ describe("제어 서비스", () => {
           payload: { relayPolicy: { maxRelayTurns: 2, allowPairs: "all", dailyRunLimit: 7 } },
         },
       );
-      const after = getChannel(app.db, a.id);
+      const after = await getChannel(app.db, a.id);
       expect(after).toMatchObject({ name: "a2", topic: "t", prompt: "규칙" });
       expect(after?.relayPolicy).toEqual({ maxRelayTurns: 2, allowPairs: "all", dailyRunLimit: 7 });
-      expect(after?.relayPolicy).toEqual(getChannel(app.db, b.id)?.relayPolicy);
+      expect(after?.relayPolicy).toEqual((await getChannel(app.db, b.id))?.relayPolicy);
       expectOk(await call(pat(owner), "set_channel_run_limit", { channelId: a.id, dailyRunLimit: null }));
-      expect(getChannel(app.db, a.id)?.relayPolicy).toEqual({ maxRelayTurns: 2, allowPairs: "all" });
+      expect((await getChannel(app.db, a.id))?.relayPolicy).toEqual({ maxRelayTurns: 2, allowPairs: "all" });
     });
 
     it("add_channel_agent·update_channel_agent·remove_channel_agent", async () => {
-      const a = newChannel(app);
-      const b = newChannel(app);
+      const a = await newChannel(app);
+      const b = await newChannel(app);
       const agent = await newAgent(app);
       await compare(
         { tool: "add_channel_agent", args: { channelId: a.id, agentId: agent.id, aliases: ["opsx"] } },
@@ -419,15 +419,15 @@ describe("제어 서비스", () => {
     });
 
     it("remove_channel_agent 에 사람 id 를 주면 NOT_FOUND — 사람 멤버를 빼지 않는다", async () => {
-      const a = newChannel(app, { members: [mia.id] });
+      const a = await newChannel(app, { members: [mia.id] });
       expect(
         errorOf(await call(pat(owner), "remove_channel_agent", { channelId: a.id, agentId: mia.id })).code,
       ).toBe("NOT_FOUND");
     });
 
     it("archive_channel·unarchive_channel", async () => {
-      const a = newChannel(app);
-      const b = newChannel(app);
+      const a = await newChannel(app);
+      const b = await newChannel(app);
       await compare(
         { tool: "archive_channel", args: { channelId: a.id } },
         { method: "POST", url: `/api/v1/channels/${b.id}/archive` },
@@ -436,7 +436,7 @@ describe("제어 서비스", () => {
         { tool: "unarchive_channel", args: { channelId: a.id } },
         { method: "POST", url: `/api/v1/channels/${b.id}/unarchive` },
       );
-      expect(getChannel(app.db, a.id)?.archivedAt).toBeNull();
+      expect((await getChannel(app.db, a.id))?.archivedAt).toBeNull();
     });
 
     it("register_agent·update_agent·set_agent_enabled·archive_agent", async () => {
@@ -595,7 +595,7 @@ describe("제어 서비스", () => {
 
   describe("역할 — 같은 REST 정책 함수로 그때 읽는다", () => {
     it("member 개인 토큰: set_channel_prompt FORBIDDEN, update_channel(이름) 성공", async () => {
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       expect(
         errorOf(await call(pat(mia.id), "set_channel_prompt", { channelId: channel.id, prompt: "x" })),
       ).toEqual({
@@ -603,12 +603,12 @@ describe("제어 서비스", () => {
         message: "이 일은 admin 이상만 할 수 있습니다(지금 역할: member)",
       });
       expectOk(await call(pat(mia.id), "update_channel", { channelId: channel.id, name: "mia-renamed" }));
-      expect(getChannel(app.db, channel.id)?.name).toBe("mia-renamed");
-      expect(getChannel(app.db, channel.id)?.prompt).toBeUndefined();
+      expect((await getChannel(app.db, channel.id))?.name).toBe("mia-renamed");
+      expect((await getChannel(app.db, channel.id))?.prompt).toBeUndefined();
     });
 
     it("member 는 에이전트를 별칭만으로 넣을 수 있다 — 파싱이 채운 기본값(autoRespond)을 세지 않는다", async () => {
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       const agent = await newAgent(app);
       expectOk(
         await call(pat(mia.id), "add_channel_agent", {
@@ -654,11 +654,11 @@ describe("제어 서비스", () => {
       );
       expect(controlRows()).toHaveLength(before);
       expectOk(await call(pat(owner), "unarchive_channel", { channelId: channel.id }));
-      expect(getChannel(app.db, channel.id)?.archivedAt).toBeNull();
+      expect((await getChannel(app.db, channel.id))?.archivedAt).toBeNull();
     });
 
     it("member 의 archive_channel 은 FORBIDDEN", async () => {
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       expect(errorOf(await call(pat(mia.id), "archive_channel", { channelId: channel.id })).code).toBe(
         "FORBIDDEN",
       );
@@ -704,13 +704,13 @@ describe("제어 서비스", () => {
         message: "이 일은 admin 이상만 할 수 있습니다(시킨 사람: @mia, member)",
       });
       expect(controlRows().filter((r) => r.runId === principal.runId)).toHaveLength(0);
-      expect(getChannel(app.db, channel.id)?.prompt).toBeUndefined();
+      expect((await getChannel(app.db, channel.id))?.prompt).toBeUndefined();
     });
   });
 
   describe("쓰기 뒤 — 운영 사건 control_change·시스템 메시지", () => {
     it("개인 토큰: 「@owner 가 MCP 로 …」, 사건 detail 에 바꾼 값(프롬프트 원문)이 없다", async () => {
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       // 대화가 정해지지 않은 제어 메시지는 그 채널의 열린 세션에 남는다(채널 세션 계획 판정 PS3) — 세션 하나를 연다
       await channelConversation(app.db, channel.id);
       const secret = "아주-비밀스러운-프롬프트-원문";
@@ -749,14 +749,14 @@ describe("제어 서비스", () => {
           .from(messages)
           .where(and(eq(messages.conversationId, conversationId), eq(messages.kind, "system")))
           .all();
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       const older = await seedConversation(app.db, channel.id, { createdAt: new Date(Date.now() - 60_000) });
       const recent = await seedConversation(app.db, channel.id);
       expectOk(await call(pat(owner), "update_channel", { channelId: channel.id, name: "mcp-새" }));
       expect(notices(recent)).toHaveLength(1);
       expect(notices(older)).toHaveLength(0);
 
-      const empty = newChannel(app);
+      const empty = await newChannel(app);
       expectOk(await call(pat(owner), "update_channel", { channelId: empty.id, name: "mcp-빈" }));
       expect(app.db.select().from(messages).where(eq(messages.channelId, empty.id)).all()).toEqual([]);
       expect(
@@ -802,7 +802,7 @@ describe("제어 서비스", () => {
 
   describe("입력·도구 이름", () => {
     it("입력 틀림은 VALIDATION(모르는 키 포함), 모르는 도구는 NOT_FOUND", async () => {
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       expect(errorOf(await call(pat(owner), "update_channel", { channelId: "nope" })).code).toBe(
         "VALIDATION",
       );
@@ -841,7 +841,7 @@ describe("제어 서비스", () => {
 
     it(`쓰기 ${LIMITS.controlWritePerMin + 1}번째는 RATE_LIMITED`, async () => {
       const writer = await userWithRole(app, "writer", "member");
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       for (let i = 0; i < LIMITS.controlWritePerMin; i++)
         expectOk(await call(pat(writer.id), "update_channel", { channelId: channel.id, name: `w${i}` }));
       expect(
@@ -880,7 +880,7 @@ describe("서브세션 도구", () => {
   async function delegator(requestedBy: string | null = owner) {
     const opened = await openRun(app, requestedBy);
     const target = await newAgent(app);
-    addMember(app.db, opened.channel.id, { memberType: "agent", memberId: target.id }, app.logger);
+    await addMember(app.db, opened.channel.id, { memberType: "agent", memberId: target.id }, app.logger);
     return { ...opened, target };
   }
 
@@ -1055,8 +1055,8 @@ describe("러너 제어 도구", () => {
     agent: { id: string; providerAgentId: string },
     requestedBy: string | null,
   ) => {
-    const channel = newChannel(app);
-    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    const channel = await newChannel(app);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const conversationId = await channelConversation(app.db, channel.id);
     const queued = insertRun(app.db, {
       channelId: channel.id,

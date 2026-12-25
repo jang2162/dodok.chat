@@ -29,7 +29,7 @@ import { newTestDb } from "./helpers/db";
 import { channelConversation, createDirectChannelForTest, seedWorkspace, sendTarget } from "./helpers/seed";
 import { connectWire, recordEvents, type WireClient, waitFor } from "./helpers/wire";
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const created: Message[] = [];
@@ -45,11 +45,11 @@ function setup() {
   });
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
   const logger = { warn: vi.fn() };
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-  const other = createChannel(db, { workspaceId, createdBy: userId, name: "other" });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+  const other = await createChannel(db, { workspaceId, createdBy: userId, name: "other" });
   const agent = async (handle: string) => {
     const a = await createAgent(db, { workspaceId, providerAgentId: handle, handle, name: handle });
-    addMember(db, channel.id, { memberType: "agent", memberId: a.id }, logger);
+    await addMember(db, channel.id, { memberType: "agent", memberId: a.id }, logger);
     return a;
   };
   let n = 0;
@@ -88,7 +88,7 @@ function countMessageReads(db: Db): { count(): number; restore(): void } {
 
 describe("스레드 답글 저장·요약", () => {
   it("답글은 threadRootId 를 싣고 seq 는 채널 하나로 이어진다", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.human("루트");
     const reply = await t.human("답글", { threadRootId: root.id });
     const next = await t.human("다음 루트");
@@ -99,7 +99,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("답글이 저장되면 message.created(답글) 뒤 message.updated(루트, 새 threadSummary)", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const fin = await t.agent("fin");
     const root = await t.human("루트");
@@ -132,7 +132,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("시스템 메시지도 스레드에 남고 답글 수에 든다", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.human("루트");
     const notice = await createSystemMessage(t.db, t.bus, {
       conversationId: await channelConversation(t.db, t.channel.id),
@@ -146,7 +146,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("agentIds 는 최대 10 — 가장 오래전에 답한 에이전트가 빠진다", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.human("루트");
     const agents = await mapAsync(Array.from({ length: 11 }), async (_, i) => t.agent(`a${i}`));
     for (const a of agents) await t.agentSays(a.id, "답", root.id);
@@ -156,7 +156,7 @@ describe("스레드 답글 저장·요약", () => {
     expect(summary?.agentIds[0]).toBe(agents[10]?.id);
   });
 
-  function person(t: ReturnType<typeof setup>, handle: string): string {
+  function person(t: Awaited<ReturnType<typeof setup>>, handle: string): string {
     const id = uuid();
     t.db
       .insert(users)
@@ -176,7 +176,7 @@ describe("스레드 답글 저장·요약", () => {
     return id;
   }
   const personSays = async (
-    t: ReturnType<typeof setup>,
+    t: Awaited<ReturnType<typeof setup>>,
     authorId: string,
     bodyMd: string,
     threadRootId: string,
@@ -190,7 +190,7 @@ describe("스레드 답글 저장·요약", () => {
     });
 
   it("summary participants are recent-first, deduped, root author last", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const mia = person(t, "mia");
     const root = await t.human("루트");
@@ -211,7 +211,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("participants — automation 루트 작성자는 넣지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await createAutomationMessage(t.db, t.bus, {
       conversationId: await channelConversation(t.db, t.channel.id),
       automationId: uuid(),
@@ -222,7 +222,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("root author who also replied appears once at reply position", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const root = await t.human("루트");
     await t.human("내 답", { threadRootId: root.id });
@@ -234,7 +234,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("participants — 에이전트 루트 작성자도 맨 뒤, system 답글은 넣지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const root = await t.agentSays(dev.id, "에이전트 루트");
     await t.human("사람 답", { threadRootId: root.id });
@@ -251,7 +251,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("root author in participants — live updatedRoot and timeline read", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const root = await t.human("루트");
     t.updated.length = 0;
@@ -269,7 +269,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("participants 는 최대 10 — 답글 작성자로 차면 루트 작성자는 빠진다", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.human("루트");
     const agents = await mapAsync(Array.from({ length: 10 }), async (_, i) => t.agent(`a${i}`));
     for (const a of agents) await t.agentSays(a.id, "답", root.id);
@@ -280,7 +280,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("답글이 없으면 threadSummaryOf 는 undefined, 루트에 threadSummary 를 싣지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.human("루트");
     expect(await threadSummaryOf(t.db, root.id)).toBeUndefined();
     expect((await listMessages(t.db, t.channel.id, { limit: 50 })).messages[0]).not.toHaveProperty(
@@ -289,7 +289,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("threadRootId 가 답글·다른 채널 메시지·없는 id 면 VALIDATION, 아무것도 저장·발행하지 않는다(Review Focus 1)", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const root = await t.human("루트");
     const reply = await t.human("답글", { threadRootId: root.id });
@@ -313,7 +313,7 @@ describe("스레드 답글 저장·요약", () => {
   });
 
   it("같은 clientMsgId 재전송은 처음 답글 그대로 — 이벤트 없음", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.human("루트");
     const first = await createUserMessage(t.db, t.bus, {
       conversationId: await channelConversation(t.db, t.channel.id),
@@ -347,7 +347,7 @@ describe("alsoInChannel", () => {
   });
 
   it("true + 스레드 답글이면 저장된 메시지에 alsoInChannel", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.human("루트");
     const reply = await t.human("답글", { threadRootId: root.id, alsoInChannel: true });
     expect(reply.alsoInChannel).toBe(true);
@@ -356,7 +356,7 @@ describe("alsoInChannel", () => {
   });
 
   it("false 면 에이전트 둘을 멘션해도 싣지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.agent("dev");
     await t.agent("fin");
     const root = await t.human("루트");
@@ -366,7 +366,7 @@ describe("alsoInChannel", () => {
   });
 
   it("없으면 서로 다른 에이전트 둘 이상을 멘션한 스레드 답글만", async () => {
-    const t = setup();
+    const t = await setup();
     await t.agent("dev");
     await t.agent("fin");
     const root = await t.human("루트");
@@ -376,7 +376,7 @@ describe("alsoInChannel", () => {
   });
 
   it("true 라도 최상위 글이면 무시한다(오류 아님)", async () => {
-    const t = setup();
+    const t = await setup();
     const top = await t.human("최상위", { alsoInChannel: true });
     expect(top.alsoInChannel).toBeUndefined();
   });
@@ -384,7 +384,7 @@ describe("alsoInChannel", () => {
 
 describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(부른 글 기준 설계 덧붙임)", () => {
   /** 그 글을 트리거로 한 런 — 스레드 런 */
-  const runFor = (t: ReturnType<typeof setup>, agentId: string, trigger: Message) =>
+  const runFor = (t: Awaited<ReturnType<typeof setup>>, agentId: string, trigger: Message) =>
     insertRun(t.db, {
       channelId: t.channel.id,
       conversationId: trigger.conversationId,
@@ -399,7 +399,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     });
 
   it("에이전트 스레드 답글 — 서로 다른 에이전트 둘째 런에서 켜고 message.updated 로 알린다, 같은 에이전트 둘은 켜지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const fin = await t.agent("fin");
     const ops = await t.agent("ops");
@@ -423,7 +423,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
   });
 
   it("사람 스레드 답글 — 멘션이 하나뿐이어도 실제 런이 둘이면 켠다", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const fin = await t.agent("fin");
     const root = await t.human("루트");
@@ -434,7 +434,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
   });
 
   it("사람이 「채널에도 보내기」를 끈 글(에이전트 둘을 멘션했는데 0)은 런이 둘이어도 켜지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const fin = await t.agent("fin");
     const root = await t.human("루트");
@@ -446,7 +446,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
   });
 
   it("최상위 글·시스템 글은 대상이 아니다", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const fin = await t.agent("fin");
     const top = await t.human("최상위");
@@ -460,7 +460,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
 describe("listMessages 스코프·around", () => {
   /** 루트 1·3·5·7, 답글 2(→1)·4(→3)·6(→1) */
   async function seeded() {
-    const t = setup();
+    const t = await setup();
     const r1 = await t.human("r1");
     await t.human("a1", { threadRootId: r1.id });
     const r3 = await t.human("r3");
@@ -572,7 +572,7 @@ describe("listMessages 스코프·around", () => {
   });
 
   it("around 는 그 seq 앞뒤 절반 — hasMore 는 더 옛것, hasMoreAfter 는 더 새것", async () => {
-    const t = setup();
+    const t = await setup();
     for (let i = 1; i <= 9; i++) await t.human(`m${i}`);
     const mid = await listMessages(t.db, t.channel.id, { limit: 4, aroundSeq: 5 });
     expect(seqs(mid)).toEqual([4, 5, 6, 7]);
@@ -607,10 +607,10 @@ describe("listMessages 스코프·around", () => {
   });
 
   it("루트 요약은 페이지 루트 수와 상관없이 같은 질의 수(N+1 없음)", async () => {
-    const small = setup();
+    const small = await setup();
     const r = await small.human("r");
     await small.human("a", { threadRootId: r.id });
-    const big = setup();
+    const big = await setup();
     for (let i = 0; i < 6; i++) {
       const root = await big.human(`r${i}`);
       await big.human("a", { threadRootId: root.id });
@@ -635,7 +635,7 @@ describe("listMessages 스코프·around", () => {
 
   it("threadRootsOf — 페이지 답글의 페이지 밖 루트를 seq 순으로, 루트 수와 상관없이 같은 질의 수(N+1 없음)", async () => {
     const run = async (roots: number) => {
-      const t = setup();
+      const t = await setup();
       const ids: string[] = [];
       for (let i = 0; i < roots; i++) ids.push((await t.human(`r${i}`)).id);
       const cut = (await t.human("경계")).seq;
@@ -659,7 +659,7 @@ describe("listMessages 스코프·around", () => {
 
 describe("DB — 스레드 열·세션 유일성", () => {
   it("agent_sessions 는 (채널, 에이전트) 채널 세션 한 행 — thread_root_id 가 NULL 이어도 두 번째 행이 막힌다", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const root = await t.human("루트");
     const row = async (id: string, threadRootId: string | null) => ({
@@ -695,7 +695,7 @@ describe("DB — 스레드 열·세션 유일성", () => {
   });
 
   it("ensureSession 은 스레드 행이 있어도 채널 세션 행을 따로 만든다", async () => {
-    const t = setup();
+    const t = await setup();
     const dev = await t.agent("dev");
     const root = await t.human("루트");
     await t.db
@@ -731,11 +731,11 @@ describe("DB — 스레드 열·세션 유일성", () => {
     expect(await t.db.select().from(agentSessions).all()).toHaveLength(2);
   });
 
-  it("runs 에 thread_root_id 열이 있다", () => {
-    const t = setup();
-    const cols = t.db
-      .all<{ name: string }>(sql`select name from pragma_table_info('runs')`)
-      .map((c) => c.name);
+  it("runs 에 thread_root_id 열이 있다", async () => {
+    const t = await setup();
+    const cols = (await t.db.all<{ name: string }>(sql`select name from pragma_table_info('runs')`)).map(
+      (c) => c.name,
+    );
     expect(cols).toContain("thread_root_id");
   });
 });
@@ -764,7 +764,7 @@ describe("wire·REST — 스레드", () => {
     sockets.push(socket);
     return socket;
   };
-  const newChannel = (name: string) =>
+  const newChannel = async (name: string) =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name });
   let n = 0;
   const post = async (channelId: string, bodyMd: string, threadRootId?: string) =>
@@ -780,7 +780,7 @@ describe("wire·REST — 스레드", () => {
   it("message.send threadRootId — 답글 저장, 구독자에게 message.created(답글)·message.updated(루트 요약)", async () => {
     const a = await connect();
     const b = await connect();
-    const channel = newChannel("wire-thread");
+    const channel = await newChannel("wire-thread");
     const root = await post(channel.id, "루트");
     for (const s of [a, b]) {
       const res = await s.emitWithAck("channel.subscribe", { channelId: channel.id });
@@ -801,7 +801,7 @@ describe("wire·REST — 스레드", () => {
 
   it("message.send alsoInChannel — true 는 싣고 false 는 싣지 않는다", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-also");
+    const channel = await newChannel("wire-also");
     const root = await post(channel.id, "루트");
     const send = async (clientMsgId: string, alsoInChannel: boolean) => {
       const res = await socket.emitWithAck("message.send", {
@@ -821,7 +821,7 @@ describe("wire·REST — 스레드", () => {
 
   it("오케스트레이터 — 스레드 에이전트 글이 둘째 에이전트를 부르면 구독자에게 message.updated(alsoInChannel), 세션 REST 에도 든다", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-multi-call");
+    const channel = await newChannel("wire-multi-call");
     const agentOf = async (handle: string) => {
       const a = await createAgent(app.db, {
         workspaceId: app.workspaceId,
@@ -829,7 +829,7 @@ describe("wire·REST — 스레드", () => {
         handle: `${handle}-mc`,
         name: handle,
       });
-      addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
       return a;
     };
     const ops = await agentOf("ops");
@@ -875,8 +875,8 @@ describe("wire·REST — 스레드", () => {
 
   it("message.send threadRootId 가 답글·다른 채널·없는 id 면 VALIDATION(Review Focus 1)", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-thread-bad");
-    const other = newChannel("wire-thread-other");
+    const channel = await newChannel("wire-thread-bad");
+    const other = await newChannel("wire-thread-other");
     const root = await post(channel.id, "루트");
     const reply = await post(channel.id, "답", root.id);
     const foreign = await post(other.id, "남의 채널");
@@ -896,7 +896,7 @@ describe("wire·REST — 스레드", () => {
 
   it("channel.subscribe — lastSeq 없으면 메시지 없이(첫 페이지는 세션 REST, 판정 PS5), lastSeq 가 있으면 답글까지(Review Focus 3)", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-thread-sub");
+    const channel = await newChannel("wire-thread-sub");
     const root = await post(channel.id, "루트");
     await post(channel.id, "답", root.id);
     await post(channel.id, "루트2");
@@ -913,7 +913,7 @@ describe("wire·REST — 스레드", () => {
 
   it("channel.subscribe lastSeq — 끊긴 사이 옛 루트에 붙은 답글이면 threadRoots 에 그 루트와 새 요약(Review Focus 3)", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-thread-roots");
+    const channel = await newChannel("wire-thread-roots");
     const root = await post(channel.id, "루트");
     await post(channel.id, "답", root.id);
     const first = await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
@@ -930,7 +930,7 @@ describe("wire·REST — 스레드", () => {
 
   it("channel.subscribe lastSeq — 루트가 이미 messages 에 있으면 threadRoots 에 겹치지 않는다, 답글이 없으면 빈 배열", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-thread-roots-dup");
+    const channel = await newChannel("wire-thread-roots-dup");
     const old = await post(channel.id, "옛 루트");
     await post(channel.id, "옛 답", old.id);
     const fresh = await post(channel.id, "새 루트");
@@ -948,7 +948,7 @@ describe("wire·REST — 스레드", () => {
   });
 
   it("GET /conversations/:id/messages?around= — 루트만, 답글 seq 면 그 루트가 가운데", async () => {
-    const channel = newChannel("rest-around");
+    const channel = await newChannel("rest-around");
     const conversationId = await channelConversation(app.db, channel.id);
     const r1 = await post(channel.id, "r1");
     for (let i = 0; i < 3; i++) await post(channel.id, `r${i + 2}`);
@@ -965,7 +965,7 @@ describe("wire·REST — 스레드", () => {
   });
 
   it("GET /conversations/:id/messages — 채널에도 보낸 답글은 싣고 보통 답글은 싣지 않는다", async () => {
-    const channel = newChannel("rest-also");
+    const channel = await newChannel("rest-also");
     const conversationId = await channelConversation(app.db, channel.id);
     const root = await post(channel.id, "루트");
     await post(channel.id, "보통 답", root.id);
@@ -985,7 +985,7 @@ describe("wire·REST — 스레드", () => {
   });
 
   it("GET /conversations/:id/threads/:rootId/messages — 루트 + 답글 오래된 순, before/after/around", async () => {
-    const channel = newChannel("rest-thread");
+    const channel = await newChannel("rest-thread");
     const base = `/conversations/${await channelConversation(app.db, channel.id)}/threads`;
     const root = await post(channel.id, "루트");
     await post(channel.id, "다른 루트");
@@ -1007,13 +1007,13 @@ describe("wire·REST — 스레드", () => {
   });
 
   it("스레드 REST 권한 — 다른 워크스페이스 세션·루트가 아닌 id·다른 채널 루트·없는 id 는 404, 걷은 채널 경로 목록도 404(판정 PS5)", async () => {
-    const channel = newChannel("rest-thread-auth");
-    const other = newChannel("rest-thread-auth-2");
+    const channel = await newChannel("rest-thread-auth");
+    const other = await newChannel("rest-thread-auth-2");
     const root = await post(channel.id, "루트");
     const reply = await post(channel.id, "답", root.id);
     const elsewhere = await post(other.id, "다른 채널 루트");
     const stranger = seedWorkspace(app.db, { userHandle: "thread-stranger" });
-    const foreignChannel = createChannel(app.db, {
+    const foreignChannel = await createChannel(app.db, {
       workspaceId: stranger.workspaceId,
       createdBy: stranger.userId,
       name: "foreign",
@@ -1048,7 +1048,7 @@ describe("wire·REST — 스레드", () => {
 
   it("요약 없이 발행된 루트 message.updated(카드 상호작용 등)도 팬아웃이 요약을 붙인다 — 칩이 사라지지 않게", async () => {
     const socket = await connect();
-    const channel = newChannel("wire-thread-hydrate");
+    const channel = await newChannel("wire-thread-hydrate");
     const root = await post(channel.id, "루트");
     await post(channel.id, "답", root.id);
     await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
@@ -1062,7 +1062,7 @@ describe("wire·REST — 스레드", () => {
   it("구독하지 않은 소켓은 스레드 이벤트를 받지 않는다", async () => {
     const a = await connect();
     const b = await connect();
-    const channel = newChannel("wire-thread-silent");
+    const channel = await newChannel("wire-thread-silent");
     const root = await post(channel.id, "루트");
     await a.emitWithAck("channel.subscribe", { channelId: channel.id });
     const seen = recordEvents(b, ["message.created", "message.updated"]);

@@ -24,12 +24,12 @@ type GuardContext = { auth: Auth; db: DbOrTx; workspaceId: string };
  * membership 그대로 — 비활성도 낸다. 멤버 관리(비활성화·다시 활성화·멤버 표)와 로그인의 403 처럼 비활성을 가려 봐야 하는 자리만 쓴다.
  * 권한 판정은 roleOf 로 한다. 없거나 모르는 역할(guest 등)이면 undefined
  */
-export function membershipOf(
+export async function membershipOf(
   db: DbOrTx,
   workspaceId: string,
   userId: string,
-): { role: TeamRole; deactivatedAt: Date | null } | undefined {
-  const row = db
+): Promise<{ role: TeamRole; deactivatedAt: Date | null } | undefined> {
+  const row = await db
     .select({ role: memberships.role, deactivatedAt: memberships.deactivatedAt })
     .from(memberships)
     .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
@@ -42,14 +42,19 @@ export function membershipOf(
  * 그 워크스페이스에서의 역할. membership 이 없거나 모르는 값(guest 등)이거나 비활성이면 undefined — 비활성을 막는 자리는 이 함수
  * 하나다(채널 보관·멤버 비활성화 계획 판정 PC3). REST(requireSession)·wire 핸드셰이크와 connection·로그인·재설정 링크가 모두 이것으로 본다
  */
-export function roleOf(db: DbOrTx, workspaceId: string, userId: string): TeamRole | undefined {
-  const membership = membershipOf(db, workspaceId, userId);
+export async function roleOf(db: DbOrTx, workspaceId: string, userId: string): Promise<TeamRole | undefined> {
+  const membership = await membershipOf(db, workspaceId, userId);
   return membership && membership.deactivatedAt === null ? membership.role : undefined;
 }
 
 /** 핸들러 안에서(필드별 검사 등) — membership 을 다시 읽어 모자라면 403 을 던진다 */
-export function assertRole(db: DbOrTx, workspaceId: string, userId: string, min: TeamRole): void {
-  requireAtLeast(roleOf(db, workspaceId, userId), min);
+export async function assertRole(
+  db: DbOrTx,
+  workspaceId: string,
+  userId: string,
+  min: TeamRole,
+): Promise<void> {
+  requireAtLeast(await roleOf(db, workspaceId, userId), min);
 }
 
 /**
@@ -62,7 +67,7 @@ export function requireSession(ctx: GuardContext) {
     const token = sessionTokenOf(request);
     const session = token ? await verifySessionToken(ctx.auth, token) : null;
     if (!session) throw apiError("UNAUTHORIZED", "로그인이 필요하다");
-    const role = roleOf(ctx.db, ctx.workspaceId, session.userId);
+    const role = await roleOf(ctx.db, ctx.workspaceId, session.userId);
     if (!role) throw apiError("UNAUTHORIZED", "워크스페이스 멤버가 아니다");
     request.user = { id: session.userId, workspaceId: ctx.workspaceId, role, sessionId: session.sessionId };
     request.server.restLimits?.rest(request, session.userId);

@@ -49,12 +49,12 @@ export async function automationWarnings(
   row: Pick<AutomationRow, "workspaceId" | "channelId" | "bodyMd">,
 ): Promise<AutomationWarning[]> {
   const warnings: AutomationWarning[] = [];
-  if (isChannelArchived(db, row.channelId)) warnings.push({ kind: "channel_archived" });
+  if (await isChannelArchived(db, row.channelId)) warnings.push({ kind: "channel_archived" });
   if (plainMentionHandles(row.bodyMd).length === 0) return warnings;
 
   // tokenize 와 같은 규칙 — 뒤에 온 참가자가 같은 핸들을 덮는다(채널 쪽 에이전트가 이긴다)
   const resolved = new Map<string, Participant>();
-  for (const p of userMessageParticipants(db, row.channelId)) {
+  for (const p of await userMessageParticipants(db, row.channelId)) {
     resolved.set(p.handle.toLowerCase(), p);
     for (const alias of p.aliases ?? []) resolved.set(alias.toLowerCase(), p);
   }
@@ -93,7 +93,7 @@ export async function automationWarnings(
   }
   // 게시(tokenize)와 같은 판정 — 워크스페이스가 아는 가장 긴 핸들(workspaceHandles). 그것이 채널에서 풀리지 않으면 짧은 핸들로
   // 내려가지 않는다: 「@개발봇에게」는 채널 밖 개발봇으로 경고하고, 채널의 「개발」로 읽지 않는다
-  const known = workspaceHandles(db, { workspaceId: row.workspaceId });
+  const known = await workspaceHandles(db, { workspaceId: row.workspaceId }, row.bodyMd);
   const handles = plainMentionHandles(row.bodyMd, (h) => resolved.has(h) || known(h));
 
   for (const handle of handles) {

@@ -47,8 +47,8 @@ describe("sessions service", () => {
   it("세션이 생긴 뒤 채널 promptRevision 이 오르면 needsPromptContext=true", async () => {
     const { db, adapter, channelId, agentId } = await setup();
     await ensureSession(db, adapter, { conversationId: await channelConversation(db, channelId), agentId });
-    updateChannel(db, channelId, { prompt: "짧게 답해" });
-    updateChannel(db, channelId, { prompt: "더 짧게" });
+    await updateChannel(db, channelId, { prompt: "짧게 답해" });
+    await updateChannel(db, channelId, { prompt: "더 짧게" });
 
     const stale = await ensureSession(db, adapter, {
       conversationId: await channelConversation(db, channelId),
@@ -82,7 +82,7 @@ describe("sessions service", () => {
       agentId,
     });
     const id = await ensureProviderSessionId(db, session.id);
-    updateChannel(db, channelId, { prompt: null, topic: "주제만" });
+    await updateChannel(db, channelId, { prompt: null, topic: "주제만" });
     expect(await renewSessionOnPromptChange(db, session.id)).toBe(false);
     expect(await ensureProviderSessionId(db, session.id)).toBe(id);
   });
@@ -94,7 +94,7 @@ describe("sessions service", () => {
       agentId,
     });
     const old = await ensureProviderSessionId(db, session.id);
-    updateChannel(db, channelId, { prompt: "짧게 답해" });
+    await updateChannel(db, channelId, { prompt: "짧게 답해" });
 
     expect(await renewSessionOnPromptChange(db, session.id)).toBe(true);
     const row = await db.select().from(agentSessions).where(eq(agentSessions.id, session.id)).get();
@@ -120,7 +120,7 @@ describe("sessions service", () => {
       conversationId: await channelConversation(db, channelId),
       agentId,
     });
-    updateChannel(db, channelId, { prompt: "짧게 답해" });
+    await updateChannel(db, channelId, { prompt: "짧게 답해" });
     expect(await renewSessionOnPromptChange(db, session.id)).toBe(false);
     expect(
       (
@@ -150,7 +150,7 @@ describe("sessions service", () => {
     ).session;
     await ensureProviderSessionId(db, channelSession.id);
     const threadId = await ensureProviderSessionId(db, threadSession.id);
-    updateChannel(db, channelId, { prompt: "짧게 답해" });
+    await updateChannel(db, channelId, { prompt: "짧게 답해" });
 
     expect(await renewSessionOnPromptChange(db, channelSession.id)).toBe(true);
     const threadRow = await db
@@ -315,7 +315,7 @@ describe("sessions service", () => {
       expect(await renewSessionOnPromptChange(db, session.id)).toBe(false);
       expect(cursorOf(db, session.id)).toEqual(LONG_AGO);
 
-      updateChannel(db, channelId, { prompt: "짧게 답해" });
+      await updateChannel(db, channelId, { prompt: "짧게 답해" });
       const before = Date.now();
       expect(await renewSessionOnPromptChange(db, session.id)).toBe(true);
       expect(cursorOf(db, session.id)?.getTime()).toBeGreaterThanOrEqual(before);

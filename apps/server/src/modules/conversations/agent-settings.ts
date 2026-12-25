@@ -109,9 +109,7 @@ export async function settingsAgentsOf(
 ): Promise<Array<{ id: string; runnerTokenId: string | null; program: RunnerProgram | null }>> {
   const ids =
     conversationId === undefined
-      ? listMembers(db, channelId)
-          .filter((m) => m.memberType === "agent")
-          .map((m) => m.memberId)
+      ? (await listMembers(db, channelId)).filter((m) => m.memberType === "agent").map((m) => m.memberId)
       : await sessionAgentIds(db, { channelId, conversationId });
   if (ids.length === 0) return [];
   const rows = await db

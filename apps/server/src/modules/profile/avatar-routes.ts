@@ -96,7 +96,7 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
       }
       if (previous) await releaseAvatar(ctx.db, ctx.dir, previous);
       await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-      return { user: loadUser(ctx.db, userId) };
+      return { user: await loadUser(ctx.db, userId) };
     }
 
     async function setAgentAvatar(request: FastifyRequest, bytes: Buffer | null) {

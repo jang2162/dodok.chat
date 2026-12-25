@@ -54,8 +54,8 @@ beforeEach(async () => {
   });
   dev = (await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" })).id;
   fin = (await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" })).id;
-  general = createChannel(db, { workspaceId, createdBy: userId, name: "general" }).id;
-  random = createChannel(db, { workspaceId, createdBy: userId, name: "random" }).id;
+  general = (await createChannel(db, { workspaceId, createdBy: userId, name: "general" })).id;
+  random = (await createChannel(db, { workspaceId, createdBy: userId, name: "random" })).id;
 });
 
 async function run(
@@ -149,7 +149,7 @@ describe("runsSummary 합계", () => {
   });
 
   it("blocked 는 채널 한도 사건만 채널 행에 — 워크스페이스 차단은 어느 행에도 없다, 런 없이 막히기만 한 채널도 행이 있다", async () => {
-    const quiet = createChannel(db, { workspaceId, createdBy: userId, name: "quiet" }).id;
+    const quiet = (await createChannel(db, { workspaceId, createdBy: userId, name: "quiet" })).id;
     await blocked(`channel:${general}`, DAY(25, 11));
     await blocked(`channel:${general}`, DAY(25, 11, 30)); // 같은 줄로 묶여 count 2
     await blocked(`channel:${quiet}`, DAY(25, 11));
@@ -176,7 +176,11 @@ describe("runsSummary 합계", () => {
       handle: "xx",
       name: "X",
     });
-    const ch = createChannel(db, { workspaceId: other.workspaceId, createdBy: other.userId, name: "theirs" });
+    const ch = await createChannel(db, {
+      workspaceId: other.workspaceId,
+      createdBy: other.userId,
+      name: "theirs",
+    });
     await run(ch.id, agent.id, DAY(25, 9));
     const s = await summary(1);
     expect(row(s.byChannel, ch.id)).toBeUndefined();
@@ -278,7 +282,7 @@ describe("runsSummary DM", () => {
   });
 
   it("모르는 kind 채널의 런은 채널별 줄에 이름으로 실리지 않는다", async () => {
-    const strange = createChannel(db, { workspaceId, createdBy: userId, name: "secret-zzz" }).id;
+    const strange = (await createChannel(db, { workspaceId, createdBy: userId, name: "secret-zzz" })).id;
     await db.run(sql`UPDATE channels SET kind = 'zzz' WHERE id = ${strange}`);
     await run(general, dev, DAY(25, 9));
     await run(strange, dev, DAY(25, 9));

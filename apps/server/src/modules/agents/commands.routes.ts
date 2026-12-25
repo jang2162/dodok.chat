@@ -88,8 +88,8 @@ export function registerAgentCommandRoutes(fastify: FastifyInstance, ctx: AgentC
       const { id } = parseParams(Params, request.params);
       const user = sessionUser(request);
       const list = await ctx.db.section(async () => {
-        loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
-        const ids = listMembers(ctx.db, id)
+        await loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
+        const ids = (await listMembers(ctx.db, id))
           .filter((m) => m.memberType === "agent")
           .map((m) => m.memberId);
         return activeAgents(ctx.db, ids);

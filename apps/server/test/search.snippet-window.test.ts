@@ -25,7 +25,7 @@ describe("스니펫 변환 창", () => {
     const db = newTestDb();
     const bus = new ServerBus();
     const { workspaceId, userId } = seedWorkspace(db);
-    const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+    const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const say = async (bodyMd: string, n: number) => {
       const m = await createUserMessage(db, bus, {
         conversationId: await channelConversation(db, channel.id),
@@ -58,7 +58,7 @@ describe("스니펫 변환 창", () => {
     const db = newTestDb();
     const bus = new ServerBus();
     const { workspaceId, userId } = seedWorkspace(db);
-    const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+    const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const m = await createUserMessage(db, bus, {
       conversationId: await channelConversation(db, channel.id),
       authorId: userId,
@@ -81,7 +81,7 @@ describe("스니펫 변환 창", () => {
     const db = newTestDb();
     const bus = new ServerBus();
     const { workspaceId, userId } = seedWorkspace(db);
-    const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+    const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
     const m = await createUserMessage(db, bus, {
       conversationId: await channelConversation(db, channel.id),
       authorId: userId,

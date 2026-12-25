@@ -2593,7 +2593,11 @@ async function ensureDevFakeSessions(app: App): Promise<boolean> {
     )
     .get();
   if (live) return false;
-  const channel = createChannel(db, { workspaceId, createdBy: ownerUserId, name: DEV_FAKE_CHANNEL_NAME });
+  const channel = await createChannel(db, {
+    workspaceId,
+    createdBy: ownerUserId,
+    name: DEV_FAKE_CHANNEL_NAME,
+  });
   for (const handle of DEV_FAKE_CHANNEL_AGENTS) {
     // 보관한 에이전트는 채널에 넣을 수 없다(addMember 가 던진다) — `--keep` 으로 이어받은 DB 에서 사람이 보관했으면 빼고 뜬다
     const agent = db
@@ -2601,7 +2605,7 @@ async function ensureDevFakeSessions(app: App): Promise<boolean> {
       .from(agents)
       .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, handle), agentNotArchived))
       .get();
-    if (agent) addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    if (agent) await addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
   }
   const seed = async (conversationId: string, bodyMd: string, attachments?: string[]) =>
     createUserMessage(db, app.bus, {

@@ -339,9 +339,7 @@ export async function channelAudience(
 
 /** 비활성이 아닌 사람 참여자 id — 비활성 멤버는 어떤 대화도 못 읽는다(사람 간 DM 스펙 4.1) */
 async function humanParticipantIds(db: DbOrTx, channelId: string): Promise<string[]> {
-  return channelParticipants(db, channelId)
-    .filter((p) => p.type === "user")
-    .map((p) => p.id);
+  return (await channelParticipants(db, channelId)).filter((p) => p.type === "user").map((p) => p.id);
 }
 
 /**

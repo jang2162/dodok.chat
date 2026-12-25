@@ -42,7 +42,7 @@ export function registerRunRoutes(fastify: FastifyInstance, ctx: RunRouteContext
       const { id } = parseParams(IdParams, request.params);
       const { limit } = parseQuery(RunListQuery, request.query);
       const user = sessionUser(request);
-      loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
+      await loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
       return { runs: listChannelRuns(ctx.db, id, limit) };
     }),
   );

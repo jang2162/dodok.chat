@@ -20,8 +20,8 @@ export function membersOnly(channel: { kind: string }): boolean {
 }
 
 /** 그 채널의 사람 참여자(channel_members 의 user 행)인가 — 에이전트 id 를 넣어도 user 행이 아니라 false */
-function isHumanParticipant(db: DbOrTx, channelId: string, userId: string): boolean {
-  const row = db
+async function isHumanParticipant(db: DbOrTx, channelId: string, userId: string): Promise<boolean> {
+  const row = await db
     .select({ id: channelMembers.id })
     .from(channelMembers)
     .where(
@@ -39,8 +39,12 @@ function isHumanParticipant(db: DbOrTx, channelId: string, userId: string): bool
  * 일반 채널은 누구나, DM 은 주인만, direct 는 사람 참여자만, 모르는 kind 는 아무도. userId 가 빈 문자열(주체 없는 자동화 사슬)이면
  * 일반 채널만 읽는다
  */
-export function canReadChannel(db: DbOrTx, viewer: { userId: string }, channel: ChannelAccessFacts): boolean {
-  if (isChannelHidden(db, channel.id)) return false;
+export async function canReadChannel(
+  db: DbOrTx,
+  viewer: { userId: string },
+  channel: ChannelAccessFacts,
+): Promise<boolean> {
+  if (await isChannelHidden(db, channel.id)) return false;
   if (channel.kind === "channel") return true;
   if (viewer.userId === "") return false;
   if (channel.kind === "dm") return channel.dmOwnerId === viewer.userId;
@@ -52,8 +56,8 @@ export function canReadChannel(db: DbOrTx, viewer: { userId: string }, channel: 
  * 목록에서 지운 채널인가(비활성 항목 숨김 스펙 4.3) — 지운 채널은 누구에게나 못 읽는 채널이다: 링크·검색·파일함·wire·제어 도구 모두
  * 없는 채널과 같다. 행·메시지·첨부는 DB 에 남는다. 없는 채널은 false
  */
-export function isChannelHidden(db: DbOrTx, channelId: string): boolean {
-  const row = db
+export async function isChannelHidden(db: DbOrTx, channelId: string): Promise<boolean> {
+  const row = await db
     .select({ hiddenAt: channels.hiddenAt })
     .from(channels)
     .where(eq(channels.id, channelId))
@@ -135,9 +139,13 @@ const LINK_GRANT_RUNS: ReadonlySet<RunTriggerKind> = new Set<RunTriggerKind>(["m
  * 막힌다. 런이 시작된 뒤 고친 트리거 글(editedAt > runs.createdAt)과 활성 멤버가 아닌 시킨 사람(roleOf)은 넓히지 않는다. 시킨 사람이 그 대화를 읽을 수 있는지는 여기서 보지 않는다 — readableConversationSqlFor 가 readableChannelSql 로 함께 건다.
  * 사람이 고른 「링크를 공유했을 때만 일시 허용」(에이전트 DM 스펙 「구현과 맞춘 것」 — PD3 을 좁힌 판정)
  */
-export function linkedConversationIds(db: DbOrTx, runId: string, origin: string | undefined): string[] {
+export async function linkedConversationIds(
+  db: DbOrTx,
+  runId: string,
+  origin: string | undefined,
+): Promise<string[]> {
   if (origin === undefined) return [];
-  const row = db
+  const row = await db
     .select({
       triggerKind: runs.triggerKind,
       requestedBy: runs.requestedBy,
@@ -159,7 +167,7 @@ export function linkedConversationIds(db: DbOrTx, runId: string, origin: string 
   // 런이 시작된 뒤 고친 트리거 글은 넓히지 않는다 — 런 도중 링크를 더해 범위를 늘리는 길을 닫는다
   if (row.editedAt !== null && row.editedAt > row.runCreatedAt) return [];
   // 비활성 시킨 사람 — DM 이 있다는 것도 알리지 않는다(unreadableError 와 같은 판정)
-  if (roleOf(db, row.workspaceId, row.requestedBy) === undefined) return [];
+  if ((await roleOf(db, row.workspaceId, row.requestedBy)) === undefined) return [];
   return findConversationLinks(row.bodyMd, origin);
 }
 
@@ -211,20 +219,20 @@ export const INVITED_OUT_OF_SCOPE_MESSAGE =
  * readableChannelSqlFor — 시킨 사람이 원래 보는 DM 이라 존재가 새지 않는다). 그 밖(없음, 시킨 사람도 못 읽음, 바깥 MCP, 런 없는 주체,
  * 시킨 사람 없음, 시킨 사람이 그 워크스페이스의 활성 멤버가 아님(roleOf), 그 어댑터가 OUT_OF_SCOPE 를 모름 — Principal.outOfScope)은 notFound 그대로. channelId 는 없는 행이면 undefined 로 넘긴다
  */
-export function unreadableError(
+export async function unreadableError(
   db: DbOrTx,
   principal: { userId: string | null; via: "pat" | "agent"; runId?: string; outOfScope?: true },
   workspaceId: string,
   channelId: string | undefined,
   notFound: HttpError,
-): HttpError {
+): Promise<HttpError> {
   if (principal.via !== "agent" || principal.runId === undefined || principal.userId === null)
     return notFound;
   if (principal.outOfScope !== true) return notFound;
   if (channelId === undefined) return notFound;
   // 런 도중 비활성화된 시킨 사람 — 그 사람의 DM 이 있다는 것도 알리지 않는다
-  if (roleOf(db, workspaceId, principal.userId) === undefined) return notFound;
-  const row = db
+  if ((await roleOf(db, workspaceId, principal.userId)) === undefined) return notFound;
+  const row = await db
     .select({ id: channels.id })
     .from(channels)
     .where(
@@ -236,7 +244,7 @@ export function unreadableError(
     )
     .get();
   if (!row) return notFound;
-  const runChannel = db
+  const runChannel = await db
     .select({ channelId: runs.channelId })
     .from(runs)
     .where(eq(runs.id, principal.runId))
@@ -255,6 +263,10 @@ export function readerSql(reader: ChannelReader): SQL {
 }
 
 /** 못 읽으면 없는 채널과 같은 404 — 문구도 getChannel 이 없을 때와 같다 */
-export function assertChannelReadable(db: DbOrTx, channel: ChannelAccessFacts, userId: string): void {
-  if (!canReadChannel(db, { userId }, channel)) throw apiError("NOT_FOUND", "channel not found");
+export async function assertChannelReadable(
+  db: DbOrTx,
+  channel: ChannelAccessFacts,
+  userId: string,
+): Promise<void> {
+  if (!(await canReadChannel(db, { userId }, channel))) throw apiError("NOT_FOUND", "channel not found");
 }

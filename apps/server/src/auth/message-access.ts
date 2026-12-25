@@ -20,21 +20,21 @@ export function canEditMessage(msg: Message, userId: string): boolean {
  * DM(dm)은 그 DM 의 주인이 에이전트 글을. 사람 간 DM·그룹 DM(direct)과 모르는 kind 는 작성자만(기본이 닫힘) — 그래서 그룹 DM 에 낀 에이전트의
  * 글은 아무도 지우지 못한다(스펙 5.3)
  */
-export function canDeleteMessage(
+export async function canDeleteMessage(
   db: DbOrTx,
   msg: Message,
   channel: ChannelAccessFacts,
   userId: string,
-): boolean {
+): Promise<boolean> {
   if (canEditMessage(msg, userId)) return true;
   if (msg.authorType !== "user" && msg.authorType !== "agent") return false;
   if (channel.kind === "channel") {
-    const row = db
+    const row = await db
       .select({ workspaceId: channels.workspaceId })
       .from(channels)
       .where(eq(channels.id, channel.id))
       .get();
-    return row !== undefined && roleAtLeast(roleOf(db, row.workspaceId, userId), "admin");
+    return row !== undefined && roleAtLeast(await roleOf(db, row.workspaceId, userId), "admin");
   }
   if (channel.kind === "dm") return channel.dmOwnerId === userId;
   return false;

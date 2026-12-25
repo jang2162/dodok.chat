@@ -46,7 +46,7 @@ describe("me.notify — 멘션된 사람의 소켓만 받는다", () => {
       Who,
       { event: keyof ServerToClientEvents; payload: unknown }[]
     >;
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: ids.owner,
       name: "wire-mirror",

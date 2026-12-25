@@ -42,7 +42,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
     rename: Record<string, string>,
     consumed: string[] = [],
   ) {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `legacy-${++n}`,
@@ -54,7 +54,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
       handle,
       name: handle,
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
     const created = await createAgentMessage(app.db, app.bus, {
       conversationId: await channelConversation(app.db, channel.id),
       agentId: agent.id,
@@ -156,7 +156,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
   });
 
   it("새로 쓰려는 카드는 여전히 VALIDATION", async () => {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `legacy-new-${++n}`,

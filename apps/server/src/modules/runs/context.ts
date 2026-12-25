@@ -123,7 +123,7 @@ type AuthorRef = { authorType: string; authorId?: string | null | undefined };
  */
 export async function buildInboundDeliver(db: DbOrTx, input: BuildInboundInput): Promise<InboundDeliver> {
   const { run, trigger, session } = input;
-  const channel = getChannel(db, run.channelId);
+  const channel = await getChannel(db, run.channelId);
   if (!channel) throw apiError("NOT_FOUND", "channel not found");
   const conversation = await getConversation(db, run.conversationId);
   if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
@@ -362,11 +362,11 @@ export async function linkedMessagesFor(
   if (!LINK_EXPANDING_RUNS.has(run.triggerKind)) return [];
   const ids = findMessageLinks(input.text, input.origin);
   if (ids.length === 0) return [];
-  const workspaceId = getChannel(db, run.channelId)?.workspaceId;
+  const workspaceId = (await getChannel(db, run.channelId))?.workspaceId;
   if (workspaceId === undefined) return [];
   const reader = readableConversationSqlFor(
     { userId: store.getRunRequestedBy(db, run.id), via: "agent", runId: run.id },
-    linkedConversationIds(db, run.id, input.origin),
+    await linkedConversationIds(db, run.id, input.origin),
   );
   const out: LinkedMessage[] = [];
   for (const id of ids) {

@@ -111,7 +111,7 @@ describe("확인 카드", () => {
     expect(requested).toHaveBeenCalledWith({ approval: card });
     await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("awaiting_approval"));
     expect(call.settled()).toBe(false);
-    expect(getChannel(app.db, channel.id)?.name).toBe(channel.name);
+    expect((await getChannel(app.db, channel.id))?.name).toBe(channel.name);
 
     // 본인이 허용 → 실행, 런은 대기 직전(tool)으로
     const ack = await decide(ownerToken, card.id, "allow-once");
@@ -202,7 +202,7 @@ describe("확인 카드", () => {
       code: "FORBIDDEN",
       message: `@${ownerHandle} ${josa(ownerHandle, "이", "가")} 거절했습니다`,
     });
-    expect(getChannel(app.db, channel.id)?.name).toBe(channel.name);
+    expect((await getChannel(app.db, channel.id))?.name).toBe(channel.name);
     expect(app.db.select().from(approvals).where(eq(approvals.id, card.id)).get()).toMatchObject({
       status: "denied",
       decidedBy: owner,
@@ -211,7 +211,7 @@ describe("확인 카드", () => {
 
   it("member 가 시킨 런의 카드는 그 member 가 결정한다 — wire 가 admin 을 요구하지 않는다", async () => {
     const { channel, run, principal } = await openRun(app, mia.id, {
-      channel: newChannel(app, { members: [mia.id] }),
+      channel: await newChannel(app, { members: [mia.id] }),
     });
     const call = track(
       app.control.call(principal, "update_channel", { channelId: channel.id, topic: "mia 의 주제" }),
@@ -224,7 +224,7 @@ describe("확인 카드", () => {
     });
     expect(await decide(mia.token, card.id, "allow-once")).toMatchObject({ ok: true });
     expectOk(await call.result);
-    expect(getChannel(app.db, channel.id)?.topic).toBe("mia 의 주제");
+    expect((await getChannel(app.db, channel.id))?.topic).toBe("mia 의 주제");
   });
 
   it("Review Focus 2 — 기다리는 사이 시킨 사람이 강등되면 허용해도 FORBIDDEN, 아무것도 안 바뀐다", async () => {
@@ -241,7 +241,7 @@ describe("확인 카드", () => {
       code: "FORBIDDEN",
       message: `이 일은 admin 이상만 할 수 있습니다(시킨 사람: @${userHandle(app.db, boss.id)}, member)`,
     });
-    expect(getChannel(app.db, channel.id)?.prompt).toBeUndefined();
+    expect((await getChannel(app.db, channel.id))?.prompt).toBeUndefined();
     const system = app.db
       .select()
       .from(messages)
@@ -268,7 +268,7 @@ describe("확인 카드", () => {
     });
     // 종료 전에 닫아 타임라인에 남는다
     expect(listRunEvents(app.db, run.id, 0).map((e) => e.type)).toContain("APPROVAL_RESOLVED");
-    expect(getChannel(app.db, channel.id)?.name).toBe(channel.name);
+    expect((await getChannel(app.db, channel.id))?.name).toBe(channel.name);
     // 끝난 런에는 새 카드를 열지 않는다
     expect(
       errorOf(await app.control.call(principal, "update_channel", { channelId: channel.id, name: "y" })).code,
@@ -276,11 +276,11 @@ describe("확인 카드", () => {
   });
 
   it("카드 출처 — 시킨 사람과 시작한 글, 끝난 런의 이름으로 온 릴레이 글이면 주의 줄", async () => {
-    const channel = newChannel(app, { members: [mia.id] });
+    const channel = await newChannel(app, { members: [mia.id] });
     const a = await newAgent(app);
     const ops = await newAgent(app);
     for (const agent of [a, ops])
-      addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const origin = await createUserMessage(app.db, app.bus, {
       conversationId: await channelConversation(app.db, channel.id),
       authorId: mia.id,
@@ -331,11 +331,11 @@ describe("확인 카드", () => {
   });
 
   it("카드 출처 — 앞 런이 열린 채 쓴 릴레이 글이면 릴레이 줄만, 주의 줄 없음", async () => {
-    const channel = newChannel(app, { members: [mia.id] });
+    const channel = await newChannel(app, { members: [mia.id] });
     const a = await newAgent(app);
     const ops = await newAgent(app);
     for (const agent of [a, ops])
-      addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const origin = await createUserMessage(app.db, app.bus, {
       conversationId: await channelConversation(app.db, channel.id),
       authorId: mia.id,
@@ -389,7 +389,7 @@ describe("확인 카드", () => {
 
   it("허용 뒤 상태를 다시 본다 — 런은 채널 A, 도구는 채널 B, 기다리는 사이 B 가 보관되면 CHANNEL_ARCHIVED, 아무것도 안 바뀐다", async () => {
     const { channel: home, run, principal } = await openRun(app, owner);
-    const target = newChannel(app);
+    const target = await newChannel(app);
     const call = track(
       app.control.call(principal, "update_channel", { channelId: target.id, name: "보관뒤이름" }),
     );
@@ -404,7 +404,7 @@ describe("확인 카드", () => {
     expect(app.db.select().from(approvals).where(eq(approvals.id, card.id)).get()?.status).toBe("pending");
     expect(await decide(ownerToken, card.id, "allow-once")).toMatchObject({ ok: true });
     expect(errorOf(await call.result)).toEqual({ code: "CHANNEL_ARCHIVED", message: "보관된 채널입니다" });
-    expect(getChannel(app.db, target.id)?.name).toBe(target.name);
+    expect((await getChannel(app.db, target.id))?.name).toBe(target.name);
     for (const channelId of [home.id, target.id]) {
       const system = app.db
         .select()
@@ -418,7 +418,7 @@ describe("확인 카드", () => {
   it("wire 결정 — 소켓이 붙은 채 시킨 사람이 비활성화되면 FORBIDDEN, 카드는 그대로", async () => {
     const leaver = await userWithRole(app, `leaver${uuid().slice(0, 4)}`, "member");
     const { channel, run, principal } = await openRun(app, leaver.id, {
-      channel: newChannel(app, { members: [leaver.id] }),
+      channel: await newChannel(app, { members: [leaver.id] }),
     });
     const socket = await wire(leaver.token);
     const call = track(
@@ -435,7 +435,7 @@ describe("확인 카드", () => {
     ).toEqual({ ok: false, error: { code: "FORBIDDEN", message: "워크스페이스 멤버가 아니다" } });
     expect(app.db.select().from(approvals).where(eq(approvals.id, card.id)).get()?.status).toBe("pending");
     expect(call.settled()).toBe(false);
-    expect(getChannel(app.db, channel.id)?.topic).toBeUndefined();
+    expect((await getChannel(app.db, channel.id))?.topic).toBeUndefined();
     await app.orchestrator.signal(run.id, { kind: "gateway_aborted" });
     expect(errorOf(await call.result).code).toBe("EXPIRED");
   });
@@ -457,7 +457,7 @@ describe("확인 카드", () => {
     expect(await decide(ownerToken, card.id, "allow-once")).toMatchObject({ ok: true });
     expectOk(await call.result);
     // 같은 사람이 개인 토큰으로 채널 B 를 바꾼다 — 같은 줄로 묶이되 agentId 는 남지 않는다
-    const b = newChannel(app);
+    const b = await newChannel(app);
     expectOk(await app.control.call(pat(owner), "update_channel", { channelId: b.id, name: "r1-b" }));
     const ownerRows = eventsOf(owner);
     expect(ownerRows).toHaveLength(1);
@@ -471,7 +471,7 @@ describe("확인 카드", () => {
       targetAgentId: null,
     });
     // 다른 사람의 변경은 다른 줄 — owner 의 줄은 그대로
-    const c = newChannel(app);
+    const c = await newChannel(app);
     expectOk(await app.control.call(pat(ada.id), "update_channel", { channelId: c.id, name: "r1-c" }));
     expect(eventsOf(owner)).toEqual(ownerRows);
     const adaRows = eventsOf(ada.id);
@@ -502,7 +502,7 @@ describe("확인 카드", () => {
     };
 
     it("채널 X 의 런(세션 A)이 X 를 바꾸면 메시지는 A — 더 최근에 활동한 세션 B 가 아니라", async () => {
-      const channel = newChannel(app);
+      const channel = await newChannel(app);
       const a = await seedConversation(app.db, channel.id, { title: "A", createdAt: ago(60_000) });
       const b = await seedConversation(app.db, channel.id, { title: "B" });
       const { run, principal } = await openRun(app, owner, { channel, conversationId: a });
@@ -516,7 +516,7 @@ describe("확인 카드", () => {
 
     it("다른 채널 Y 를 바꾸면 Y 의 최근 열린 세션, Y 에 열린 세션이 없으면 메시지 없이 운영 사건만", async () => {
       const { run, principal, channel: x } = await openRun(app, owner);
-      const y = newChannel(app);
+      const y = await newChannel(app);
       const older = await seedConversation(app.db, y.id, { title: "옛", createdAt: ago(60_000) });
       const recent = await seedConversation(app.db, y.id, { title: "새" });
       await allowed(run, app.control.call(principal, "update_channel", { channelId: y.id, name: "y-새" }));
@@ -526,7 +526,7 @@ describe("확인 카드", () => {
 
       // cardOf 는 그 런의 첫 카드를 찾는다 — 둘째 변경은 다른 런으로
       const second = await openRun(app, owner);
-      const z = newChannel(app);
+      const z = await newChannel(app);
       await allowed(
         second.run,
         app.control.call(second.principal, "update_channel", { channelId: z.id, name: "z-새" }),
@@ -565,7 +565,7 @@ describe("확인 카드 — 만료", () => {
     const card = app.db.select().from(approvals).where(eq(approvals.runId, run.id)).get();
     expect(card).toMatchObject({ kind: "dodok_control", status: "expired", reason: "timeout" });
     expect(getRun(app.db, run.id)?.status).toBe("tool");
-    expect(getChannel(app.db, channel.id)?.name).toBe(channel.name);
+    expect((await getChannel(app.db, channel.id))?.name).toBe(channel.name);
   });
 });
 

@@ -200,7 +200,7 @@ export function createRouter(deps: RouterDeps): Router {
     async routeMessage(message) {
       return db.section(async () => {
         if (message.kind !== "normal") return;
-        const channel = getChannel(db, message.channelId);
+        const channel = await getChannel(db, message.channelId);
         if (!channel) {
           logger.warn({ messageId: message.id, channelId: message.channelId }, "route: channel not found");
           return;
@@ -226,7 +226,7 @@ export function createRouter(deps: RouterDeps): Router {
             : await getThreadRoot(db, channel.id, message.threadRootId);
 
         // 이 세션에서 부를 수 있는 에이전트 = 채널 멤버 + 그 대화의 초대(세션 에이전트 초대 스펙 5.2). 자동 응답은 members 만 본다(I5)
-        const members = await isolateAutoRespond(listMembers(db, channel.id), message.conversationId);
+        const members = await isolateAutoRespond(await listMembers(db, channel.id), message.conversationId);
         const sessionKey = { channelId: channel.id, conversationId: message.conversationId };
         const agentList = await channelAgents(await sessionAgentIds(db, sessionKey));
         const aliasAgent = aliasCheckAgent(message, channel, agentList);

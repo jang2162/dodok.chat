@@ -103,7 +103,7 @@ export async function resolveSendConversation(
   input: ResolveSendInput,
   now: Date,
 ): Promise<{ conversationId: string; created?: Conversation }> {
-  const channel = getChannel(tx, input.channelId);
+  const channel = await getChannel(tx, input.channelId);
   if (!channel) throw apiError("NOT_FOUND", "channel not found");
   if ((input.conversationId === undefined) === (input.newConversation === undefined))
     throw apiError("VALIDATION", "conversationId 와 newConversation 가운데 정확히 하나가 있어야 한다");
@@ -126,7 +126,7 @@ export async function resolveSendConversation(
   authorizeConversationCreate(
     input.role,
     channel.sessionPolicy,
-    channel.kind === "direct" || isSessionManager(tx, channel.id, input.userId),
+    channel.kind === "direct" || (await isSessionManager(tx, channel.id, input.userId)),
   );
   const title = input.newConversation?.title;
   const created = await createConversation(tx, {
@@ -165,8 +165,8 @@ export async function conversationActor(
           // 알림을 받는 그 사람이 닫고 다시 열 수 있어야 한다. 웹은 같은 원천(`subsession.requestedBy`)으로 단추를 가른다
           ((await subsessionRequesters(db, [conversation.id])).get(conversation.id) ?? []).includes(userId),
     isManager:
-      getChannel(db, conversation.channelId)?.kind === "direct" ||
-      isSessionManager(db, conversation.channelId, userId),
+      (await getChannel(db, conversation.channelId))?.kind === "direct" ||
+      (await isSessionManager(db, conversation.channelId, userId)),
   };
 }
 
@@ -245,7 +245,7 @@ export async function renameConversation(
 ): Promise<Conversation> {
   const current = await getConversation(db, conversationId);
   if (!current) throw apiError("NOT_FOUND", "conversation not found");
-  await assertHasSessions(db, assertChannelWritable(db, current.channelId));
+  await assertHasSessions(db, await assertChannelWritable(db, current.channelId));
   if (current.title === title && current.titleSource === "user") return current;
   const row = await db
     .update(conversations)
@@ -303,7 +303,7 @@ export async function setConversationClosed(
     const { db, bus } = deps;
     const current = await getConversation(db, input.conversationId);
     if (!current) throw apiError("NOT_FOUND", "conversation not found");
-    await assertHasSessions(db, assertChannelWritable(db, current.channelId));
+    await assertHasSessions(db, await assertChannelWritable(db, current.channelId));
     // 닫힌 조상 아래 서브세션을 다시 열면 닫힌 부모에 결과 글이 서게 된다 — 부모부터 다시 열게 한다
     if (!input.closed && current.closedAt !== undefined && (await hasClosedAncestor(db, current)))
       throw apiError("CONFLICT", PARENT_CLOSED_REOPEN);

@@ -85,8 +85,8 @@ export async function changeRole(
   role: "admin" | "member",
 ): Promise<MemberRow> {
   return db.tx(async (tx) => {
-    assertRole(tx, workspaceId, actorId, "owner");
-    const current = roleOf(tx, workspaceId, userId);
+    await assertRole(tx, workspaceId, actorId, "owner");
+    const current = await roleOf(tx, workspaceId, userId);
     if (!current) throw apiError("NOT_FOUND", "member not found");
     if (current === "owner") throw apiError("FORBIDDEN", "owner 의 역할은 바꿀 수 없다");
     await tx
@@ -117,7 +117,7 @@ export async function changeRole(
               ),
             )
             .all(),
-          async (r) => roleOf(tx, workspaceId, r.createdBy) !== "owner",
+          async (r) => (await roleOf(tx, workspaceId, r.createdBy)) !== "owner",
         )
       ).map((r) => r.id);
       if (ids.length > 0)
@@ -157,8 +157,8 @@ export async function deactivateMember(
     const { db, workspaceId } = deps;
     const now = new Date();
     const changed = await db.tx(async (tx) => {
-      const target = membershipOf(tx, workspaceId, userId);
-      assertCanManage(roleOf(tx, workspaceId, actorId), target?.role);
+      const target = await membershipOf(tx, workspaceId, userId);
+      assertCanManage(await roleOf(tx, workspaceId, actorId), target?.role);
       if (!target || target.deactivatedAt !== null) return false;
       await tx
         .update(memberships)
@@ -223,14 +223,14 @@ export async function reactivateMember(
 ): Promise<void> {
   return deps.db.section(async () => {
     const { db, workspaceId } = deps;
-    const target = membershipOf(db, workspaceId, userId);
-    assertCanManage(roleOf(db, workspaceId, actorId), target?.role);
+    const target = await membershipOf(db, workspaceId, userId);
+    assertCanManage(await roleOf(db, workspaceId, actorId), target?.role);
     if (!target || target.deactivatedAt === null) return;
     await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
     const changed = await db.tx(async (tx) => {
       // await 사이 역할이 바뀌었거나 같은 요청이 먼저 끝났을 수 있다 — 다시 본다
-      const current = membershipOf(tx, workspaceId, userId);
-      assertCanManage(roleOf(tx, workspaceId, actorId), current?.role);
+      const current = await membershipOf(tx, workspaceId, userId);
+      assertCanManage(await roleOf(tx, workspaceId, actorId), current?.role);
       if (!current || current.deactivatedAt === null) return false;
       // 다시 활성이 된 사람은 멤버 표에 다시 보여야 한다 — 목록에서 지운 표시도 비운다(비활성 항목 숨김 스펙 4.2)
       await tx
@@ -251,8 +251,8 @@ export async function hideMember(
   actorId: string,
   userId: string,
 ): Promise<void> {
-  const target = membershipOf(db, workspaceId, userId);
-  assertCanManage(roleOf(db, workspaceId, actorId), target?.role);
+  const target = await membershipOf(db, workspaceId, userId);
+  assertCanManage(await roleOf(db, workspaceId, actorId), target?.role);
   await hideInactiveRow(
     db,
     memberships,
@@ -264,7 +264,7 @@ export async function hideMember(
 
 /** 비활성 멤버 모두 지우기 — 다시 활성화할 수 있는 사람만 센다: admin 은 member, owner 는 admin·member. 지운 수 */
 export async function hideInactiveMembers(db: DbOrTx, workspaceId: string, actorId: string): Promise<number> {
-  const actor = roleOf(db, workspaceId, actorId);
+  const actor = await roleOf(db, workspaceId, actorId);
   const roles: TeamRole[] = actor === "owner" ? ["admin", "member"] : actor === "admin" ? ["member"] : [];
   if (roles.length === 0) throw apiError("FORBIDDEN", "admin 이상만 비활성 멤버를 지울 수 있다");
   return hideAllInactive(
@@ -285,7 +285,7 @@ async function emitMemberChannels(deps: Pick<MemberStateDeps, "db" | "bus">, use
   for (const { channelId } of rows) {
     await deps.bus.emit("channel.member.changed", {
       channelId,
-      members: listChannelMembers(deps.db, channelId),
+      members: await listChannelMembers(deps.db, channelId),
     });
   }
 }

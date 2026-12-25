@@ -193,13 +193,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
         { userId: app.ownerUserId, role: "owner" },
       )
     ).id;
-  const newChannel = (): ChannelRecord =>
+  const newChannel = async (): Promise<ChannelRecord> =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name: `role-${++n}` });
   /** 에이전트가 들어간 채널 */
   const channelWithAgent = async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const agent = await newAgent();
-    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     return { channel, agent };
   };
   /** member 역할의 사람 — request() 가 동기라 Better Auth 사용자 없이 우리 행만 넣는다(세션 지우기는 없는 사용자에도 된다) */
@@ -230,7 +230,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         id: uuid(),
         workspaceId: app.workspaceId,
         name: `auto${++n}`,
-        channelId: newChannel().id,
+        channelId: (await newChannel()).id,
         kind,
         bodyMd: "점검",
         enabled: true,
@@ -245,7 +245,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   };
   /** owner 가 만든 세션과 그 루트 메시지 */
   const ownerConversation = async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const conversationId = await seedConversation(app.db, channel.id);
     const root = await createUserMessage(app.db, app.bus, {
       conversationId,
@@ -296,13 +296,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
   };
   /** 러너 에이전트가 든 채널의 대화 — 세션 설정 경로(러너 runnerA 는 주인이 없다 — 누구도 그 연결의 주인이 아니다) */
   const runnerConversation = async (runnerTokenId = runnerA()) => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${++n}`,
       runnerTokenId,
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     return { conversationId: await seedConversation(app.db, channel.id), agentId: agent.id };
   };
   const channelRow = (id: string) => app.db.select().from(channels).where(eq(channels.id, id)).get();
@@ -687,7 +687,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: `PATCH /channels/:id ${label}`,
       min,
       ok: 200,
-      request: async () => ({ method: "PATCH", url: `/api/v1/channels/${newChannel().id}`, payload }),
+      request: async () => ({ method: "PATCH", url: `/api/v1/channels/${(await newChannel()).id}`, payload }),
     })),
     ...(
       [
@@ -701,7 +701,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 201,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/channels/${newChannel().id}/members`,
+        url: `/api/v1/channels/${(await newChannel()).id}/members`,
         payload: { memberType: "agent", memberId: (await newAgent()).id, ...extra },
       }),
     })),
@@ -712,7 +712,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 201,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/channels/${newChannel().id}/members`,
+        url: `/api/v1/channels/${(await newChannel()).id}/members`,
         payload: { memberType: "user", memberId: ids.admin },
       }),
     },
@@ -722,7 +722,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 201,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/channels/${newChannel().id}/members`,
+        url: `/api/v1/channels/${(await newChannel()).id}/members`,
         payload: { memberType: "agent", memberId: (await newAgent()).id },
       }),
     },
@@ -760,13 +760,13 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "POST /channels/:id/archive",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "POST", url: `/api/v1/channels/${newChannel().id}/archive` }),
+      request: async () => ({ method: "POST", url: `/api/v1/channels/${(await newChannel()).id}/archive` }),
     },
     {
       name: "POST /channels/:id/unarchive",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "POST", url: `/api/v1/channels/${newChannel().id}/unarchive` }),
+      request: async () => ({ method: "POST", url: `/api/v1/channels/${(await newChannel()).id}/unarchive` }),
     },
     {
       name: "GET /channels/:id/conversations",
@@ -899,7 +899,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/channels/${newChannel().id}/agent-ceilings`,
+        url: `/api/v1/channels/${(await newChannel()).id}/agent-ceilings`,
       }),
     },
     // 에이전트 명령 목록(에이전트 명령 스펙 5.2) — 그 대화(채널)를 읽을 수 있는 누구나
@@ -918,7 +918,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/channels/${newChannel().id}/agent-commands`,
+        url: `/api/v1/channels/${(await newChannel()).id}/agent-commands`,
       }),
     },
     {
@@ -1014,7 +1014,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PUT",
-        url: `/api/v1/channels/${newChannel().id}/session-managers/${newMember(null)}`,
+        url: `/api/v1/channels/${(await newChannel()).id}/session-managers/${newMember(null)}`,
       }),
     },
     {
@@ -1022,9 +1022,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const channel = newChannel();
+        const channel = await newChannel();
         const userId = newMember(null);
-        setSessionManager(app.db, channel.id, userId, true);
+        await setSessionManager(app.db, channel.id, userId, true);
         return { method: "DELETE", url: `/api/v1/channels/${channel.id}/session-managers/${userId}` };
       },
     },
@@ -1303,7 +1303,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const { id } = newChannel();
+        const { id } = await newChannel();
         await app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, id)).run();
         return { method: "POST", url: `/api/v1/channels/${id}/hide` };
       },
@@ -1406,7 +1406,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/channels/${newChannel().id}/conversations/hide-inactive`,
+        url: `/api/v1/channels/${(await newChannel()).id}/conversations/hide-inactive`,
       }),
     },
     // 멤버 비활성화·다시 활성화(채널 보관·멤버 비활성화 스펙 「멤버 비활성화」 절) — member 대상은 admin 이상
@@ -1439,7 +1439,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         payload: {
           kind: "schedule",
           name: `auto${++n}`,
-          channelId: newChannel().id,
+          channelId: (await newChannel()).id,
           bodyMd: "점검",
           schedule: { repeat: "daily", time: "09:00" },
         },
@@ -1511,7 +1511,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   });
 
   it("member 의 PATCH /channels/:id {name, prompt} 는 통째로 403 — 이름도 바뀌지 않는다 [Review Focus 4]", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const res = await call(tokens.member, {
       method: "PATCH",
       url: `/api/v1/channels/${channel.id}`,
@@ -1539,7 +1539,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   });
 
   it("member 의 PATCH /channels/:id 에 모르는 필드가 섞이면 admin 몫이다 — 목록에 없는 필드는 admin", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const res = await call(tokens.member, {
       method: "PATCH",
       url: `/api/v1/channels/${channel.id}`,
@@ -1561,7 +1561,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   });
 
   it("member 의 POST 멤버 {promptOverride} 는 403 — 멤버가 생기지 않는다", async () => {
-    const channel = newChannel();
+    const channel = await newChannel();
     const agent = await newAgent();
     const res = await call(tokens.member, {
       method: "POST",
@@ -1871,7 +1871,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     it("승인 푸시는 워크스페이스의 owner·admin 에게만 — member 가 채널 참여자여도 안 간다", async () => {
       const { approval, channel } = await pendingApproval();
-      addMember(app.db, channel.id, { memberType: "user", memberId: ids.member }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "user", memberId: ids.member }, app.logger);
       const targets = await targetsForApproval(approval, createTriggerLookups(app.db, app.workspaceId));
       expect(targets.map((t) => t.userId).sort()).toEqual([ids.owner, ids.admin].sort());
     });
@@ -2290,9 +2290,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
         // 읽을 수 있는 일반 채널 + 남의 DM 의 대화 — 남에게는 없는 대화와 같고, 주인에게는 다른 채널의 세션이라 VALIDATION
         name: "message.send {일반 채널 + DM 대화}",
         owner: "VALIDATION",
-        emit: (socket, fx) =>
+        emit: async (socket, fx) =>
           socket.emitWithAck("message.send", {
-            channelId: newChannel().id,
+            channelId: (await newChannel()).id,
             conversationId: fx.conversationId,
             clientMsgId: `dm-cross-${++n}`,
             bodyMd: "엿보기",
@@ -2755,7 +2755,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         `${ORIGIN}/c/${channelId}/s/${conversationId}`;
       /** 일반 채널에 author 가 쓴 글(본문 body)을 트리거로 requestedBy 가 시킨 열린 런 */
       const linkRun = async (requestedBy: string, body: string, author: string = requestedBy) => {
-        const channel = newChannel();
+        const channel = await newChannel();
         const conversationId = await channelConversation(app.db, channel.id);
         const trigger = await createUserMessage(app.db, app.bus, {
           conversationId,

@@ -38,7 +38,7 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
     app.fastify.inject({ method: "GET", url: `/api/v1/messages/${id}`, headers: auth });
 
   it("읽을 수 있는 메시지면 200 과 메시지·채널 이름·세션 제목", async () => {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "dodok-dev",

@@ -39,11 +39,11 @@ describe("서브세션 REST", () => {
 
   /** 에이전트 둘이 있는 채널의 세션 하나 */
   const session = async () => {
-    const channel = newChannel(app);
+    const channel = await newChannel(app);
     const a = await newAgent(app);
     const b = await newAgent(app);
     for (const agent of [a, b])
-      addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const conversationId = await seedConversation(app.db, channel.id);
     return { channel, a, b, conversationId };
   };

@@ -168,13 +168,13 @@ export type ControlHandler<N extends ControlToolName> = {
    */
   authorize(role: TeamRole | undefined, raw: Record<string, unknown>, owns: Ownership): void;
   /** 실행 전 상태 검사 — 없으면 NOT_FOUND, 보관한 채널의 쓰기는 CHANNEL_ARCHIVED. 확인 카드를 띄우기 전에, 허용 뒤에 한 번 더 */
-  check?(ctx: HandlerContext, input: InputOf<N>): void;
+  check?(ctx: HandlerContext, input: InputOf<N>): Promise<void>;
   /** 바꾼 채널 — 쓰기 뒤 그 채널에 시스템 메시지를 남기고 사건 detail 에 싣는다 */
   channelId?(input: InputOf<N>): string;
   /** 바꾼 에이전트 — 사건 detail 의 targetAgentId */
   targetAgentId?(input: InputOf<N>): string;
   /** 쓰기 도구의 문구 */
-  wording?(ctx: HandlerContext, input: InputOf<N>): Wording;
+  wording?(ctx: HandlerContext, input: InputOf<N>): Promise<Wording>;
   /** 확인 카드 설명 — 바뀔 내용 요약(값은 앞부분만). 없으면 설명 없이 */
   summary?(ctx: HandlerContext, input: InputOf<N>): string | undefined;
   run(ctx: HandlerContext, input: InputOf<N>, principal: Principal): unknown;
@@ -192,10 +192,11 @@ function without(raw: Record<string, unknown>, ...keys: string[]): Record<string
   return Object.fromEntries(Object.entries(raw).filter(([key]) => !keys.includes(key)));
 }
 
-function channelOf(ctx: HandlerContext, channelId: string): ChannelRecord {
-  const channel = getChannel(ctx.db, channelId, ctx.workspaceId);
+async function channelOf(ctx: HandlerContext, channelId: string): Promise<ChannelRecord> {
+  const channel = await getChannel(ctx.db, channelId, ctx.workspaceId);
   // 목록에서 지운 채널은 없는 채널과 같다(비활성 항목 숨김 스펙 4.3)
-  if (!channel || isChannelHidden(ctx.db, channelId)) throw apiError("NOT_FOUND", "channel not found");
+  if (!channel || (await isChannelHidden(ctx.db, channelId)))
+    throw apiError("NOT_FOUND", "channel not found");
   return channel;
 }
 
@@ -209,9 +210,11 @@ const readerOf = (p: Principal): SQL => readableChannelSqlFor(p);
  * 대화 한 행을 읽는 범위 — readerOf 에 더해, 채널 안 에이전트 런이면 시킨 사람이 그 런의 트리거 글에 링크한 대화 하나(그 런 동안만,
  * auth/channel-access.ts readableConversationSqlFor). read_messages 만 쓴다 — 채널 단위 도구는 그 DM 을 넓히지 않는다
  */
-function conversationReaderOf(ctx: HandlerContext, p: Principal): SQL {
+async function conversationReaderOf(ctx: HandlerContext, p: Principal): Promise<SQL> {
   const linked =
-    p.via === "agent" && p.runId !== undefined ? linkedConversationIds(ctx.db, p.runId, ctx.appOrigin) : [];
+    p.via === "agent" && p.runId !== undefined
+      ? await linkedConversationIds(ctx.db, p.runId, ctx.appOrigin)
+      : [];
   return readableConversationSqlFor(p, linked);
 }
 
@@ -219,12 +222,12 @@ function conversationReaderOf(ctx: HandlerContext, p: Principal): SQL {
  * 주체가 읽는 채널 한 행 — 못 읽으면 NOT_FOUND, 시킨 사람은 읽는데 이 런의 범위 밖이면 OUT_OF_SCOPE(auth/channel-access.ts
  * unreadableError). 목록·검색은 SQL 로 걸러 빠진 행에 코드를 줄 자리가 없다 — 한 행 조회만 이 길을 지난다
  */
-function loadForPrincipal(ctx: HandlerContext, channelId: string, p: Principal) {
+async function loadForPrincipal(ctx: HandlerContext, channelId: string, p: Principal) {
   try {
-    return loadReadableChannel(ctx.db, channelId, ctx.workspaceId, readerOf(p));
+    return await loadReadableChannel(ctx.db, channelId, ctx.workspaceId, readerOf(p));
   } catch (err) {
     if (err instanceof HttpError && err.body.code === "NOT_FOUND")
-      throw unreadableError(ctx.db, p, ctx.workspaceId, channelId, err);
+      throw await unreadableError(ctx.db, p, ctx.workspaceId, channelId, err);
     throw err;
   }
 }
@@ -235,7 +238,7 @@ async function readableChannel(
   input: { channelId: string },
   p: Principal,
 ): Promise<void> {
-  loadForPrincipal(ctx, input.channelId, p);
+  await loadForPrincipal(ctx, input.channelId, p);
 }
 
 /**
@@ -247,7 +250,7 @@ async function manageableChannel(
   input: { channelId: string },
   p: Principal,
 ): Promise<void> {
-  assertNotDm(loadForPrincipal(ctx, input.channelId, p));
+  assertNotDm(await loadForPrincipal(ctx, input.channelId, p));
 }
 
 function agentHandle(ctx: HandlerContext, agentId: string): string {
@@ -290,13 +293,13 @@ function assertControlPatchable(ctx: HandlerContext, input: Record<string, unkno
 }
 
 /** 채널 쓰기 — 없으면 NOT_FOUND, 보관했으면 CHANNEL_ARCHIVED(REST 쓰기 경로와 같은 함수) */
-function writable(ctx: HandlerContext, channelId: string): void {
-  assertChannelWritable(ctx.db, channelId, ctx.workspaceId);
+async function writable(ctx: HandlerContext, channelId: string): Promise<void> {
+  await assertChannelWritable(ctx.db, channelId, ctx.workspaceId);
 }
 
 /** 확인 카드·변경 기록의 채널 이름 — 일반 채널만 #이름, DM·direct 는 내부용 이름 대신 「DM」(에이전트 DM 계획 판정 PD4) */
-const name = (ctx: HandlerContext, channelId: string) => {
-  const channel = channelOf(ctx, channelId);
+const name = async (ctx: HandlerContext, channelId: string) => {
+  const channel = await channelOf(ctx, channelId);
   return channel.kind === "channel" ? `#${channel.name}` : "DM";
 };
 
@@ -342,7 +345,7 @@ export const HANDLERS: Handlers = {
     authorize: (role) => authorizeRead(role),
     // 읽을 수 있는 채널 — 일반 채널 + 주체가 읽을 수 있는 DM(행마다 kind, 에이전트 DM 계획 판정 PD3)
     run: async (ctx, input, principal) => ({
-      channels: listChannels(ctx.db, ctx.workspaceId, {
+      channels: await listChannels(ctx.db, ctx.workspaceId, {
         archived: input.archived === true,
         reader: readerOf(principal),
       }),
@@ -352,9 +355,9 @@ export const HANDLERS: Handlers = {
     access: readableChannel,
     authorize: (role) => authorizeRead(role),
     run: async (ctx, input) => {
-      const channel = channelOf(ctx, input.channelId);
+      const channel = await channelOf(ctx, input.channelId);
       const handleOf = await mentionHandleOf(ctx.db, ctx.workspaceId);
-      const members = listMembers(ctx.db, channel.id).map((m) => ({
+      const members = (await listMembers(ctx.db, channel.id)).map((m) => ({
         ...m,
         handle: handleOf(m.memberType === "agent" ? "a" : "u", m.memberId),
       }));
@@ -366,7 +369,8 @@ export const HANDLERS: Handlers = {
     // 러너 에이전트의 정의는 주체(채널 안 에이전트면 시킨 사람)의 지금 역할이 admin 이상이거나 그 에이전트 연결의 주인일 때만 — 시킨
     // 사람이 없는 런은 member 와 같다
     run: async (ctx, _input, principal) => {
-      const role = principal.userId === null ? undefined : roleOf(ctx.db, ctx.workspaceId, principal.userId);
+      const role =
+        principal.userId === null ? undefined : await roleOf(ctx.db, ctx.workspaceId, principal.userId);
       const owners = connectionOwners(ctx.db, ctx.workspaceId);
       return {
         agents: listAgents(ctx.db, ctx.workspaceId).map((agent) =>
@@ -390,7 +394,7 @@ export const HANDLERS: Handlers = {
     authorize: (role) => authorizeRead(role),
     // REST GET /channels/:id/conversations 와 같은 함수·같은 쪽 — read_messages 의 conversationId 를 얻는 길이다
     run: async (ctx, input) =>
-      listConversations(ctx.db, channelOf(ctx, input.channelId).id, {
+      listConversations(ctx.db, (await channelOf(ctx, input.channelId)).id, {
         status: input.status,
         ...(input.q === undefined ? {} : { q: input.q }),
         ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
@@ -404,10 +408,10 @@ export const HANDLERS: Handlers = {
           ctx.db,
           input.conversationId,
           ctx.workspaceId,
-          conversationReaderOf(ctx, principal),
+          await conversationReaderOf(ctx, principal),
         ))
       )
-        throw unreadableError(
+        throw await unreadableError(
           ctx.db,
           principal,
           ctx.workspaceId,
@@ -458,7 +462,7 @@ export const HANDLERS: Handlers = {
     run: async (ctx, input, principal) => {
       const run = getRunInWorkspace(ctx.db, input.runId, ctx.workspaceId, readerOf(principal));
       if (!run)
-        throw unreadableError(
+        throw await unreadableError(
           ctx.db,
           principal,
           ctx.workspaceId,
@@ -481,7 +485,7 @@ export const HANDLERS: Handlers = {
   // ── 채널 ────────────────────────────────────────────────────
   create_channel: {
     authorize: (role, raw) => authorizeChannelCreate(role, raw),
-    wording: (_ctx, input) => ({
+    wording: async (_ctx, input) => ({
       want: `채널 #${input.name} ${eul(input.name)} 만들려 합니다`,
       done: `채널 #${input.name} ${eul(input.name)} 만들었습니다`,
     }),
@@ -502,10 +506,10 @@ export const HANDLERS: Handlers = {
   update_channel: {
     access: manageableChannel,
     authorize: (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
-    check: (ctx, input) => writable(ctx, input.channelId),
+    check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
-    wording: (ctx, input) => ({
-      want: `${name(ctx, input.channelId)} 의 이름·주제를 바꾸려 합니다`,
+    wording: async (ctx, input) => ({
+      want: `${await name(ctx, input.channelId)} 의 이름·주제를 바꾸려 합니다`,
       done: "채널 이름·주제를 바꿨습니다",
     }),
     summary: (_ctx, input) =>
@@ -525,16 +529,16 @@ export const HANDLERS: Handlers = {
   set_channel_prompt: {
     access: manageableChannel,
     authorize: (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
-    check: (ctx, input) => writable(ctx, input.channelId),
+    check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
-    wording: (ctx, input) =>
+    wording: async (ctx, input) =>
       input.prompt === null
         ? {
-            want: `${name(ctx, input.channelId)} 의 채널 프롬프트를 지우려 합니다`,
+            want: `${await name(ctx, input.channelId)} 의 채널 프롬프트를 지우려 합니다`,
             done: "채널 프롬프트를 지웠습니다",
           }
         : {
-            want: `${name(ctx, input.channelId)} 의 채널 프롬프트를 바꾸려 합니다`,
+            want: `${await name(ctx, input.channelId)} 의 채널 프롬프트를 바꾸려 합니다`,
             done: "채널 프롬프트를 바꿨습니다",
           },
     summary: (_ctx, input) => (input.prompt === null ? undefined : `새 채널 프롬프트: ${clip(input.prompt)}`),
@@ -550,16 +554,16 @@ export const HANDLERS: Handlers = {
         memberId: raw.agentId,
         ...without(raw, "channelId", "agentId"),
       }),
-    check: (ctx, input) => {
-      writable(ctx, input.channelId);
+    check: async (ctx, input) => {
+      await writable(ctx, input.channelId);
       agentHandle(ctx, input.agentId);
     },
     channelId: (input) => input.channelId,
     targetAgentId: (input) => input.agentId,
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const handle = agentHandle(ctx, input.agentId);
       return {
-        want: `${name(ctx, input.channelId)} 에 @${handle} ${eul(handle)} 넣으려 합니다`,
+        want: `${await name(ctx, input.channelId)} 에 @${handle} ${eul(handle)} 넣으려 합니다`,
         done: `@${handle} ${eul(handle)} 채널에 넣었습니다`,
       };
     },
@@ -586,16 +590,16 @@ export const HANDLERS: Handlers = {
     access: manageableChannel,
     authorize: (role) => authorizeChannelMemberRemove(role),
     // 사람 id 를 주면 사람 멤버가 빠진다(removeMember 는 종류를 보지 않는다) — 에이전트인지 먼저 본다
-    check: (ctx, input) => {
-      writable(ctx, input.channelId);
+    check: async (ctx, input) => {
+      await writable(ctx, input.channelId);
       agentHandle(ctx, input.agentId);
     },
     channelId: (input) => input.channelId,
     targetAgentId: (input) => input.agentId,
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const handle = agentHandle(ctx, input.agentId);
       return {
-        want: `${name(ctx, input.channelId)} 에서 @${handle} ${eul(handle)} 빼려 합니다`,
+        want: `${await name(ctx, input.channelId)} 에서 @${handle} ${eul(handle)} 빼려 합니다`,
         done: `@${handle} ${eul(handle)} 채널에서 뺐습니다`,
       };
     },
@@ -606,16 +610,16 @@ export const HANDLERS: Handlers = {
   update_channel_agent: {
     access: manageableChannel,
     authorize: (role, raw) => authorizeChannelAgentPatch(role, without(raw, "channelId", "agentId")),
-    check: (ctx, input) => {
-      writable(ctx, input.channelId);
+    check: async (ctx, input) => {
+      await writable(ctx, input.channelId);
       agentHandle(ctx, input.agentId);
     },
     channelId: (input) => input.channelId,
     targetAgentId: (input) => input.agentId,
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const handle = agentHandle(ctx, input.agentId);
       return {
-        want: `${name(ctx, input.channelId)} 에서 @${handle} 의 채널 설정을 바꾸려 합니다`,
+        want: `${await name(ctx, input.channelId)} 에서 @${handle} 의 채널 설정을 바꾸려 합니다`,
         done: `@${handle} 의 채널 설정을 바꿨습니다`,
       };
     },
@@ -637,16 +641,16 @@ export const HANDLERS: Handlers = {
   set_relay_policy: {
     access: manageableChannel,
     authorize: (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
-    check: (ctx, input) => writable(ctx, input.channelId),
+    check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
-    wording: (ctx, input) => ({
-      want: `${name(ctx, input.channelId)} 의 릴레이 정책을 바꾸려 합니다`,
+    wording: async (ctx, input) => ({
+      want: `${await name(ctx, input.channelId)} 의 릴레이 정책을 바꾸려 합니다`,
       done: "릴레이 정책을 바꿨습니다",
     }),
     summary: (_ctx, input) => relayPolicyText(input.relayPolicy),
     // 일일 한도는 그대로 둔다 — REST PATCH 의 relayPolicy 는 통째로 바꾸므로 지금 값과 합쳐 넘긴다
     run: async (ctx, input) => {
-      const current = channelOf(ctx, input.channelId).relayPolicy;
+      const current = (await channelOf(ctx, input.channelId)).relayPolicy;
       return {
         channel: await patchChannelAndNotify(ctx.channels, input.channelId, {
           relayPolicy: { ...current, ...input.relayPolicy },
@@ -658,10 +662,10 @@ export const HANDLERS: Handlers = {
     access: manageableChannel,
     authorize: (role, raw) =>
       authorizeChannelPatch(role, { relayPolicy: { dailyRunLimit: raw.dailyRunLimit } }),
-    check: (ctx, input) => writable(ctx, input.channelId),
+    check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
-    wording: (ctx, input) => ({
-      want: `${name(ctx, input.channelId)} 의 일일 런 한도를 바꾸려 합니다`,
+    wording: async (ctx, input) => ({
+      want: `${await name(ctx, input.channelId)} 의 일일 런 한도를 바꾸려 합니다`,
       done: "채널 일일 런 한도를 바꿨습니다",
     }),
     summary: (_ctx, input) =>
@@ -669,7 +673,7 @@ export const HANDLERS: Handlers = {
         ? "일일 런 한도: 없음(워크스페이스 한도만)"
         : `일일 런 한도: ${input.dailyRunLimit}`,
     run: async (ctx, input) => {
-      const { dailyRunLimit: _old, ...rest } = channelOf(ctx, input.channelId).relayPolicy;
+      const { dailyRunLimit: _old, ...rest } = (await channelOf(ctx, input.channelId)).relayPolicy;
       return {
         channel: await patchChannelAndNotify(ctx.channels, input.channelId, {
           relayPolicy: input.dailyRunLimit === null ? rest : { ...rest, dailyRunLimit: input.dailyRunLimit },
@@ -681,10 +685,10 @@ export const HANDLERS: Handlers = {
     access: manageableChannel,
     authorize: (role) => authorizeChannelArchive(role),
     // 보관 해제 말고는 보관한 채널의 쓰기를 모두 미리 거절한다 — 이미 보관한 채널을 다시 보관하는 카드도 띄우지 않는다
-    check: (ctx, input) => writable(ctx, input.channelId),
+    check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
-    wording: (ctx, input) => {
-      const channel = name(ctx, input.channelId);
+    wording: async (ctx, input) => {
+      const channel = await name(ctx, input.channelId);
       return { want: `${channel} ${eul(channel)} 보관하려 합니다`, done: "채널을 보관했습니다" };
     },
     run: async (ctx, input) => ({
@@ -694,10 +698,12 @@ export const HANDLERS: Handlers = {
   unarchive_channel: {
     access: manageableChannel,
     authorize: (role) => authorizeChannelUnarchive(role),
-    check: (ctx, input) => void channelOf(ctx, input.channelId),
+    check: async (ctx, input) => {
+      await channelOf(ctx, input.channelId);
+    },
     channelId: (input) => input.channelId,
-    wording: (ctx, input) => ({
-      want: `${name(ctx, input.channelId)} 의 보관을 풀려 합니다`,
+    wording: async (ctx, input) => ({
+      want: `${await name(ctx, input.channelId)} 의 보관을 풀려 합니다`,
       done: "채널 보관을 풀었습니다",
     }),
     run: async (ctx, input) => ({
@@ -709,7 +715,7 @@ export const HANDLERS: Handlers = {
   register_agent: {
     authorize: (role, raw, owns) =>
       authorizeAgentRegister({ role, ownsConnection: owns.gateway(raw.gatewayId) }),
-    wording: (_ctx, input) => ({
+    wording: async (_ctx, input) => ({
       want: `에이전트 @${input.handle} ${eul(input.handle)} 등록하려 합니다`,
       done: `에이전트 @${input.handle} ${eul(input.handle)} 등록했습니다`,
     }),
@@ -721,9 +727,9 @@ export const HANDLERS: Handlers = {
   },
   update_agent: {
     authorize: (role, raw, owns) => authorizeAgentPatch({ role, ownsConnection: owns.agent(raw.agentId) }),
-    check: (ctx, input) => assertControlPatchable(ctx, input, input.agentId),
+    check: async (ctx, input) => assertControlPatchable(ctx, input, input.agentId),
     targetAgentId: (input) => input.agentId,
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const handle = agentHandle(ctx, input.agentId);
       return {
         want: `에이전트 @${handle} 의 설정을 바꾸려 합니다`,
@@ -751,9 +757,11 @@ export const HANDLERS: Handlers = {
   },
   set_agent_enabled: {
     authorize: (role, raw, owns) => authorizeAgentPatch({ role, ownsConnection: owns.agent(raw.agentId) }),
-    check: (ctx, input) => void agentHandle(ctx, input.agentId),
+    check: async (ctx, input) => {
+      await agentHandle(ctx, input.agentId);
+    },
     targetAgentId: (input) => input.agentId,
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const handle = agentHandle(ctx, input.agentId);
       return input.enabled
         ? {
@@ -776,9 +784,11 @@ export const HANDLERS: Handlers = {
   },
   archive_agent: {
     authorize: (role, raw, owns) => authorizeAgentArchive({ role, ownsConnection: owns.agent(raw.agentId) }),
-    check: (ctx, input) => void agentHandle(ctx, input.agentId),
+    check: async (ctx, input) => {
+      await agentHandle(ctx, input.agentId);
+    },
     targetAgentId: (input) => input.agentId,
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const handle = agentHandle(ctx, input.agentId);
       return {
         want: `에이전트 @${handle} ${eul(handle)} 삭제하려 합니다`,
@@ -846,7 +856,7 @@ async function runConversationReadable(ctx: HandlerContext, _input: unknown, p: 
       readableConversationSqlFor(p, []),
     ))
   )
-    throw unreadableError(
+    throw await unreadableError(
       ctx.db,
       p,
       ctx.workspaceId,
@@ -859,10 +869,10 @@ async function runConversationReadable(ctx: HandlerContext, _input: unknown, p: 
 export type AnyHandler = {
   access?(ctx: HandlerContext, input: unknown, principal: Principal): Promise<void>;
   authorize(role: TeamRole | undefined, raw: Record<string, unknown>, owns: Ownership): void;
-  check?(ctx: HandlerContext, input: unknown): void;
+  check?(ctx: HandlerContext, input: unknown): Promise<void>;
   channelId?(input: unknown): string;
   targetAgentId?(input: unknown): string;
-  wording?(ctx: HandlerContext, input: unknown): Wording;
+  wording?(ctx: HandlerContext, input: unknown): Promise<Wording>;
   summary?(ctx: HandlerContext, input: unknown): string | undefined;
   run(ctx: HandlerContext, input: unknown, principal: Principal): unknown;
 };
@@ -886,7 +896,7 @@ export type RunnerControlHandler<N extends RunnerControlToolName> = Omit<
 > & {
   access?(ctx: HandlerContext, input: RunnerInputOf<N>, principal: Principal): Promise<void>;
   targetAgentId?(input: RunnerInputOf<N>): string;
-  wording?(ctx: HandlerContext, input: RunnerInputOf<N>): Wording;
+  wording?(ctx: HandlerContext, input: RunnerInputOf<N>): Promise<Wording>;
   summary?(ctx: HandlerContext, input: RunnerInputOf<N>): string | undefined;
   run(ctx: HandlerContext, input: RunnerInputOf<N>, principal: Principal): unknown;
 };
@@ -949,7 +959,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
   },
   create_runner_project: {
     authorize: (role, _raw, owns) => manageRunner(role, owns),
-    wording: (_ctx, input) => ({
+    wording: async (_ctx, input) => ({
       want: `러너 프로젝트(${input.rootId}/${input.relPath || "."})를 더하려 합니다`,
       done: `러너 프로젝트(${input.rootId}/${input.relPath || "."})를 더했습니다`,
     }),
@@ -965,7 +975,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       await projectOfRunner(ctx, input.projectId, p);
     },
     authorize: (role, _raw, owns) => manageRunner(role, owns),
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
       return {
         want: `러너 프로젝트 ${label} 의 이름을 바꾸려 합니다`,
@@ -983,7 +993,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       await projectOfRunner(ctx, input.projectId, p);
     },
     authorize: (role, _raw, owns) => manageRunner(role, owns),
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
       return {
         want: `러너 프로젝트 ${label} 를 보관하려 합니다`,
@@ -1007,7 +1017,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       await projectOfRunner(ctx, input.projectId, p);
     },
     authorize: (role, _raw, owns) => manageRunner(role, owns),
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
       return {
         want: `러너 프로젝트 ${label} 에 워크트리 ${input.label} 를 만들려 합니다`,
@@ -1027,7 +1037,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     // MCP 헤더·env 값은 toApiAgent 가 이미 가렸다(T4). 정의는 list_agents 와 같은 규칙(시킨 사람이 admin 이상·연결 주인일 때만)
     run: async (ctx, _input, p) => {
       const { tokenId } = runnerOf(ctx, p);
-      const role = p.userId === null ? undefined : roleOf(ctx.db, ctx.workspaceId, p.userId);
+      const role = p.userId === null ? undefined : await roleOf(ctx.db, ctx.workspaceId, p.userId);
       const owners = connectionOwners(ctx.db, ctx.workspaceId);
       return {
         agents: listAgents(ctx.db, ctx.workspaceId)
@@ -1041,7 +1051,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       if (input.runnerProjectId !== undefined) projectOfRunner(ctx, input.runnerProjectId, p);
     },
     authorize: (role, _raw, owns) => authorizeAgentRegister({ role, ownsConnection: owns.runner() }),
-    wording: (_ctx, input) => ({
+    wording: async (_ctx, input) => ({
       want: `러너 ${input.bot === undefined ? "에이전트" : "봇"} @${input.handle} ${eul(input.handle)} 만들려 합니다`,
       done: `러너 ${input.bot === undefined ? "에이전트" : "봇"} @${input.handle} ${eul(input.handle)} 만들었습니다`,
     }),
@@ -1080,7 +1090,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     access: async (ctx, input, p) => otherAgentOfRunner(ctx, input.agentId, p),
     authorize: (role, raw, owns) => authorizeAgentPatch({ role, ownsConnection: owns.agent(raw.agentId) }),
     targetAgentId: (input) => input.agentId,
-    wording: (ctx, input) => {
+    wording: async (ctx, input) => {
       const handle = agentHandle(ctx, input.agentId);
       return {
         want: `@${handle} 의 새 세션 시작값을 바꾸려 합니다`,
@@ -1124,7 +1134,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
         throw apiError("CONFLICT", "이 머신에서 원격 업데이트를 껐습니다", { reason: "disabled" });
     },
     authorize: (role, _raw, owns) => manageRunner(role, owns),
-    wording: () => ({
+    wording: async () => ({
       want: "이 러너를 최신 판으로 업데이트하려 합니다(런이 모두 끝나면)",
       done: "러너 업데이트를 예약했습니다",
     }),

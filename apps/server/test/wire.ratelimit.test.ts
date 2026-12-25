@@ -160,7 +160,7 @@ describe("wire 레이트리밋 (attachWire 단독)", () => {
 
   it("replay 는 message.send 와 버킷을 나누지 않는다 — 활성 런 셋인 채널을 여덟 번 오간 뒤에도 보낼 수 있고, 연속 31번째 replay 만 막힌다(LIMITS)", async () => {
     const socket = await start({});
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "replay-heavy",

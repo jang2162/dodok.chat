@@ -47,8 +47,9 @@ export async function bootstrapOwner(
     }
   }
 
-  if (!db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get()) {
-    db.insert(users)
+  if (!(await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).get())) {
+    await db
+      .insert(users)
       .values({
         id: userId,
         workspaceId,
@@ -60,13 +61,13 @@ export async function bootstrapOwner(
       })
       .run();
   }
-  const membership = db
+  const membership = await db
     .select({ id: memberships.id })
     .from(memberships)
     .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, userId)))
     .get();
   if (!membership) {
-    db.insert(memberships).values({ id: uuidv7(), workspaceId, userId, role: "owner" }).run();
+    await db.insert(memberships).values({ id: uuidv7(), workspaceId, userId, role: "owner" }).run();
   }
   return { userId };
 }

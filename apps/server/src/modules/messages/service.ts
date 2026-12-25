@@ -79,7 +79,7 @@ function agentMentions(
 
 /** 채널 행의 kind — 채널 id 만 가진 자리(메시지 저장). 없는 채널은 undefined(어느 갈래에도 열리지 않는다) */
 async function channelKind(tx: DbOrTx, channelId: string): Promise<string | undefined> {
-  return getChannel(tx, channelId)?.kind;
+  return (await getChannel(tx, channelId))?.kind;
 }
 
 /**
@@ -104,7 +104,7 @@ async function dmMentions(
 ): Promise<{ bodyMd: string; mentions: { users: string[]; agents: string[] } }> {
   if ((await invitedAgentIds(tx, key.conversationId)).length === 0) return plainInDm(text);
   const agentsOnly = (await sessionParticipants(tx, key)).filter((p) => p.type === "agent");
-  return directMentions(text, agentsOnly, workspaceHandles(tx, { channelId: key.channelId }));
+  return directMentions(text, agentsOnly, await workspaceHandles(tx, { channelId: key.channelId }, text));
 }
 
 /**
@@ -121,13 +121,13 @@ async function userMentions(
     return tokenize(
       text,
       await userSessionParticipants(tx, key),
-      workspaceHandles(tx, { channelId: key.channelId }),
+      await workspaceHandles(tx, { channelId: key.channelId }, text),
     );
   if (kind === "direct")
     return directMentions(
       text,
       await sessionParticipants(tx, key),
-      workspaceHandles(tx, { channelId: key.channelId }),
+      await workspaceHandles(tx, { channelId: key.channelId }, text),
     );
   return dmMentions(tx, key, text);
 }
@@ -750,7 +750,7 @@ export async function sendUserMessage(
   if (result.joined) {
     await bus.emit("channel.member.changed", {
       channelId: result.message.channelId,
-      members: listMembers(db, result.message.channelId),
+      members: await listMembers(db, result.message.channelId),
     });
   }
   return {
@@ -776,7 +776,7 @@ function assertChangeable(message: Message): void {
  * CONVERSATION_CLOSED. 관리자도 같다(보관은 「그대로 얼린다」 — 스펙 5.2)
  */
 async function assertMessageWritable(tx: DbOrTx, message: Message): Promise<void> {
-  const channel = assertChannelWritable(tx, message.channelId);
+  const channel = await assertChannelWritable(tx, message.channelId);
   await assertDmWritable(tx, channel);
   await assertConversationWritable(tx, message.conversationId);
 }
@@ -798,7 +798,7 @@ async function readableForChange(
       .where(eq(channels.id, row.channelId))
       .get());
   if (!row || !channel) throw apiError("NOT_FOUND", "message not found");
-  assertChannelReadable(tx, channel, userId);
+  await assertChannelReadable(tx, channel, userId);
   return { message: rowToMessage(row), channel };
 }
 
@@ -885,7 +885,7 @@ export async function deleteMessage(
       )
         throw apiError("VALIDATION", "서브세션을 연 글은 지울 수 없다");
       if (message.deletedAt !== undefined) throw apiError("CONFLICT", "이미 지운 글이다");
-      if (!canDeleteMessage(tx, message, channel, input.userId))
+      if (!(await canDeleteMessage(tx, message, channel, input.userId)))
         throw apiError("FORBIDDEN", "이 글을 지울 수 없다");
       await assertMessageWritable(tx, message);
       const now = new Date();
@@ -972,13 +972,13 @@ export async function createAgentMessage(
           ? agentMentions(
               input.bodyMd,
               await sessionParticipants(tx, { channelId, conversationId: conversation.id }),
-              workspaceHandles(tx, { channelId }),
+              await workspaceHandles(tx, { channelId }, input.bodyMd),
             )
           : kind === "direct"
             ? directMentions(
                 input.bodyMd,
                 await sessionParticipants(tx, { channelId, conversationId: conversation.id }),
-                workspaceHandles(tx, { channelId }),
+                await workspaceHandles(tx, { channelId }, input.bodyMd),
               )
             : await dmMentions(tx, { channelId, conversationId: conversation.id }, input.bodyMd);
       return {
@@ -1029,8 +1029,8 @@ export async function createAutomationMessage(
     const message = await storeMessage(tx, conversation, undefined, async () => {
       const text = tokenize(
         input.bodyMd,
-        userMessageParticipants(tx, channelId),
-        workspaceHandles(tx, { channelId }),
+        await userMessageParticipants(tx, channelId),
+        await workspaceHandles(tx, { channelId }, input.bodyMd),
       ).bodyMd;
       const bodyMd =
         input.extraMd === undefined ? text : `${text}\n\n${neutralizeMentionTokens(input.extraMd)}`;
@@ -1060,7 +1060,7 @@ export async function createAutomationMessage(
   if (result.joined) {
     await bus.emit("channel.member.changed", {
       channelId: result.message.channelId,
-      members: listMembers(db, result.message.channelId),
+      members: await listMembers(db, result.message.channelId),
     });
   }
   return result.message;

@@ -433,7 +433,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         now: limitClock,
         serverVersion,
         logger: logger.child({ mod: "runner-adapter" }),
-        channelName: (channelId) => db.section(async () => getChannel(db, channelId, workspaceId)?.name),
+        channelName: (channelId) =>
+          db.section(async () => (await getChannel(db, channelId, workspaceId))?.name),
         onOutbound: async (message, connectionId) => {
           const { messageId } = await orchestrator.onCanonical(message, "runner", connectionId);
           if (messageId === undefined) throw new Error("canonical store returned no message id");

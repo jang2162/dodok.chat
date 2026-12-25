@@ -214,7 +214,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     const user = sessionToken ? await verifySessionToken(ctx.auth, sessionToken) : null;
     if (!user) return next(connectError("UNAUTHORIZED", "invalid session"));
     // membership 이 없거나 비활성인 세션은 REST 처럼 401 이다(roleOf)
-    if (!roleOf(ctx.db, ctx.workspaceId, user.userId))
+    if (!(await roleOf(ctx.db, ctx.workspaceId, user.userId)))
       return next(connectError("UNAUTHORIZED", "not a member"));
     // 방에는 connection 에서 들어간다 — 동시에 도착한 핸드셰이크는 서로를 못 봐 상한을 조금 넘길 수 있다(느슨한 상한)
     const open = await io.in(userRoom(user.userId)).fetchSockets();
@@ -239,7 +239,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     const admission = ctx.db.section(async () => {
       try {
         void socket.join([userRoom(userId), sessionRoom(sessionId)]);
-        if (!roleOf(ctx.db, ctx.workspaceId, userId) || !(await sessionAlive(ctx.db, sessionId))) {
+        if (!(await roleOf(ctx.db, ctx.workspaceId, userId)) || !(await sessionAlive(ctx.db, sessionId))) {
           socket.disconnect(true);
           return false;
         }
@@ -287,7 +287,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           const { channelId, lastSeq } = parsePayload(ChannelSubscribe, raw);
           // workspaceId 를 꼭 넘긴다 — 빠뜨리면 다른 워크스페이스 채널도 구독된다. 남의 DM 은 룸에 들이지 않는다 — 채널 룸 팬아웃
           // (메시지·런·세션)은 이 판정 하나가 지킨다(auth/channel-access.ts)
-          const channel = loadReadableChannel(ctx.db, channelId, ctx.workspaceId, userId);
+          const channel = await loadReadableChannel(ctx.db, channelId, ctx.workspaceId, userId);
           // 룸에 먼저 들어간 뒤 읽는다 — 그 사이 메시지는 페이지와 이벤트에 겹칠 수는 있어도 빠지지 않는다
           await socket.join(channelRoom(channel.id));
           // 처음 구독은 이벤트만 — 세션의 첫 페이지는 대화 REST 로 받는다(채널 세션 계획 판정 PS5). lastSeq 재동기화는 끊긴 사이의
@@ -486,8 +486,8 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           // 없는 승인과 남의 DM 의 승인은 역할 판정(403)보다 먼저 같은 404(승인 서비스와 같은 문구) — member 가 403·404 로 둘을 가르지
           // 못하게(auth/channel-access.ts). 다른 워크스페이스의 승인은 승인 서비스가 지금처럼 거절한다
           const approval = await getApproval(ctx.db, approvalId);
-          const approvalChannel = approval && getChannel(ctx.db, approval.channelId, ctx.workspaceId);
-          if (!approval || (approvalChannel && !canReadChannel(ctx.db, { userId }, approvalChannel)))
+          const approvalChannel = approval && (await getChannel(ctx.db, approval.channelId, ctx.workspaceId));
+          if (!approval || (approvalChannel && !(await canReadChannel(ctx.db, { userId }, approvalChannel))))
             throw apiError("NOT_FOUND", "approval not found");
           // wire 에서 역할을 보는 이벤트는 이것 하나다(팀 스펙 「역할과 권한」). 역할은 이벤트마다 다시 읽는다.
           // 확인 카드(dodok_control)는 그 일을 시킨 사람 본인이 결정한다 — 역할은 보지 않고, 본인인지는 승인 서비스가 본다(계획 판정 PC4).
@@ -495,7 +495,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           // 위 접근 판정이 이미 봤다(남은 NOT_FOUND). 그룹 DM(direct)의 승인은 종류와 무관하게 그 런을 시킨 사람만 — 역할은 보지 않고, 참여한
           // admin 이어도 시킨 사람이 아니면 FORBIDDEN(사람 간 DM 결정 7 — 승인 서비스도 같은 판정을 한다). admin 이상이 결정하는 것은 일반
           // 채널의 승인뿐이다 — 모르는 kind 는 아무도 결정하지 못한다(기본이 닫힘, 사람 간 DM 스펙 4.2)
-          const role = roleOf(ctx.db, ctx.workspaceId, userId);
+          const role = await roleOf(ctx.db, ctx.workspaceId, userId);
           if (approvalChannel?.kind === "direct") {
             if (!role || approval.requestedBy !== userId)
               throw apiError("FORBIDDEN", "이 승인은 그 일을 시킨 사람만 결정할 수 있다");
@@ -526,7 +526,7 @@ async function sendMessage(
 ): Promise<{ message: Message; created: boolean; conversation?: Conversation }> {
   const input = parsePayload(MessageSend, raw);
   // 남의 DM 은 재전송 갈래·보관 검사보다 먼저 없는 채널과 같은 404(auth/channel-access.ts)
-  loadReadableChannel(ctx.db, input.channelId, ctx.workspaceId, userId);
+  await loadReadableChannel(ctx.db, input.channelId, ctx.workspaceId, userId);
   const existing = await findUserMessage(ctx.db, userId, input.clientMsgId);
   // 보관 전에 이미 저장된 메시지의 재전송(ack 를 잃은 탭)은 그 메시지로 답한다 — 새로 쓰는 것만 막는다(계획 판정 PC1)
   if (existing) {
@@ -536,12 +536,12 @@ async function sendMessage(
         : await getConversation(ctx.db, existing.conversationId);
     return { message: existing, created: false, ...(conversation ? { conversation } : {}) };
   }
-  const channel = assertChannelWritable(ctx.db, input.channelId, ctx.workspaceId);
-  const role = roleOf(ctx.db, ctx.workspaceId, userId);
+  const channel = await assertChannelWritable(ctx.db, input.channelId, ctx.workspaceId);
+  const role = await roleOf(ctx.db, ctx.workspaceId, userId);
   // 읽기 전용 DM(에이전트 보관·꺼짐·허용 철회)이면 409 DM_READ_ONLY — 주인은 보낸 사람 자신이다(접근 판정이 주인만 들인다)
   await assertDmWritable(ctx.db, channel, role);
   const now = new Date();
-  const gatewaysBefore = channelGatewayIds(ctx.db, input.channelId);
+  const gatewaysBefore = await channelGatewayIds(ctx.db, input.channelId);
   // 첨부는 서비스가 같은 트랜잭션에서 검사하고 묶는다(스펙 4.4) — 버리고 저장하면 「본문 없음 + 첨부」가 빈 메시지로 남는다
   const sent = await sendUserMessage(ctx.db, ctx.bus, {
     conversationId: async (tx) => {
@@ -628,9 +628,9 @@ async function sendMessage(
     const session = { channelId: input.channelId, conversationId: sent.conversation.id };
     await emitInvited(ctx, session);
     if (ctx.registry)
-      for (const gatewayId of channelGatewayIds(ctx.db, input.channelId))
+      for (const gatewayId of await channelGatewayIds(ctx.db, input.channelId))
         if (!gatewaysBefore.includes(gatewayId))
-          syncPromptToGateway({ ...ctx, registry: ctx.registry }, input.channelId, gatewayId);
+          await syncPromptToGateway({ ...ctx, registry: ctx.registry }, input.channelId, gatewayId);
   }
   return { message: sent.message, created: sent.created, ...(conversation ? { conversation } : {}) };
 }

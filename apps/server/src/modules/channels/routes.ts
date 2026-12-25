@@ -81,20 +81,20 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
    * 남의 DM 에 403 을 내면 있다는 것이 드러난다(auth/channel-access.ts). 그래서 역할을 보는 경로도 preHandler 는 세션만 보고
    * 정책은 핸들러가 이 다음에 부른다
    */
-  const loadChannel = (request: FastifyRequest, id: string): ChannelRecord => {
+  const loadChannel = async (request: FastifyRequest, id: string): Promise<ChannelRecord> => {
     const user = sessionUser(request);
     return loadReadableChannel(ctx.db, id, user.workspaceId, user.id);
   };
 
   /** 쓰기 경로 — 접근 판정 다음, 보관한 채널이면 409 CHANNEL_ARCHIVED(계획 판정 PC1) */
-  const loadWritable = (request: FastifyRequest, id: string): ChannelRecord => {
-    loadChannel(request, id);
+  const loadWritable = async (request: FastifyRequest, id: string): Promise<ChannelRecord> => {
+    await loadChannel(request, id);
     return assertChannelWritable(ctx.db, id, sessionUser(request).workspaceId);
   };
 
   /** DM 에 맞지 않는 관리 경로 — 접근 판정(남은 404) 다음, 역할 정책보다 먼저 VALIDATION(에이전트 DM 계획 판정 PD9) */
-  const loadManageable = (request: FastifyRequest, id: string): ChannelRecord => {
-    const channel = loadChannel(request, id);
+  const loadManageable = async (request: FastifyRequest, id: string): Promise<ChannelRecord> => {
+    const channel = await loadChannel(request, id);
     assertNotDm(channel);
     return channel;
   };
@@ -109,7 +109,9 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     inSection(ctx.db, async (request) => {
       const { archived } = parseQuery(ListQuery, request.query);
       return {
-        channels: listChannels(ctx.db, sessionUser(request).workspaceId, { archived: archived === "1" }),
+        channels: await listChannels(ctx.db, sessionUser(request).workspaceId, {
+          archived: archived === "1",
+        }),
       };
     }),
   );
@@ -131,7 +133,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     read,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      return { channel: loadChannel(request, id) };
+      return { channel: await loadChannel(request, id) };
     }),
   );
 
@@ -144,7 +146,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      const channel = loadWritable(request, id);
+      const channel = await loadWritable(request, id);
       if (channel.kind === "dm") assertDmPatchBody(request.body);
       else assertNotDm(channel);
       const patch = parseBody(UpdateChannelBody, request.body);
@@ -159,8 +161,8 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     read,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      loadChannel(request, id);
-      return { members: listMembers(ctx.db, id) };
+      await loadChannel(request, id);
+      return { members: await listMembers(ctx.db, id) };
     }),
   );
 
@@ -169,7 +171,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(ChannelParams, request.params);
-      assertNotDm(loadWritable(request, id));
+      assertNotDm(await loadWritable(request, id));
       const body = parseBody(AddChannelMemberBody, request.body);
       authorizeBody(request, authorizeChannelMemberAdd);
       const member = await addChannelMemberAndNotify(ctx, id, body);
@@ -182,7 +184,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id, memberId } = parseParams(MemberParams, request.params);
-      assertNotDm(loadWritable(request, id));
+      assertNotDm(await loadWritable(request, id));
       const patch = parseBody(UpdateChannelMemberBody, request.body);
       authorizeBody(request, authorizeChannelAgentPatch);
       return { member: await updateChannelAgentAndNotify(ctx, id, memberId, patch) };
@@ -194,9 +196,9 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id, memberId } = parseParams(MemberParams, request.params);
-      loadManageable(request, id);
+      await loadManageable(request, id);
       authorizeRole(request, authorizeChannelMemberRemove);
-      loadWritable(request, id);
+      await loadWritable(request, id);
       return { members: await removeChannelMemberAndNotify(ctx, id, memberId) };
     }),
   );
@@ -207,7 +209,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      loadManageable(request, id);
+      await loadManageable(request, id);
       authorizeRole(request, authorizeChannelArchive);
       return { channel: await archiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
     }),
@@ -219,7 +221,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      loadManageable(request, id);
+      await loadManageable(request, id);
       authorizeRole(request, authorizeChannelUnarchive);
       return { channel: await unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
     }),
@@ -234,7 +236,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     authed,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ChannelParams, request.params);
-      loadManageable(request, id);
+      await loadManageable(request, id);
       authorizeRole(request, authorizeChannelUnarchive);
       await hideChannel(ctx.db, id, sessionUser(request).workspaceId);
       // 다른 사람의 화면에서도 빠지고 그 채널 룸의 구독이 끝난다(realtime/events.ts)
@@ -268,11 +270,14 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       authed,
       inSection(ctx.db, async (request) => {
         const { id, userId } = parseParams(ManagerParams, request.params);
-        loadManageable(request, id);
+        await loadManageable(request, id);
         authorizeRole(request, authorizeSessionManagers);
-        loadWritable(request, id);
-        const member = setSessionManager(ctx.db, id, userId, on);
-        await ctx.bus.emit("channel.member.changed", { channelId: id, members: listMembers(ctx.db, id) });
+        await loadWritable(request, id);
+        const member = await setSessionManager(ctx.db, id, userId, on);
+        await ctx.bus.emit("channel.member.changed", {
+          channelId: id,
+          members: await listMembers(ctx.db, id),
+        });
         return { member };
       }),
     );

@@ -68,7 +68,10 @@ export function canIssueResetLink(issuer: TeamRole | undefined, target: TeamRole
 /** 조회·수락 때 — 발급자와 대상의 **지금** 역할로 canIssueResetLink 를 다시 본다. 발급자·대상이 비활성이면 false(roleOf) */
 export async function resetLinkUsable(db: DbOrTx, workspaceId: string, row: InviteRow): Promise<boolean> {
   if (row.kind !== "reset" || !row.targetUserId) return false;
-  return canIssueResetLink(roleOf(db, workspaceId, row.createdBy), roleOf(db, workspaceId, row.targetUserId));
+  return canIssueResetLink(
+    await roleOf(db, workspaceId, row.createdBy),
+    await roleOf(db, workspaceId, row.targetUserId),
+  );
 }
 
 /** 대상의 앞선(아직 유효한) 재설정 링크는 같은 트랜잭션에서 폐기한다 — 한 사용자에게 살아 있는 링크는 하나 */

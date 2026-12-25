@@ -176,7 +176,7 @@ export async function assertConversationWritable(
 ): Promise<Conversation> {
   const conversation = await getConversation(db, conversationId, workspaceId);
   if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
-  assertChannelWritable(db, conversation.channelId, workspaceId);
+  await assertChannelWritable(db, conversation.channelId, workspaceId);
   if (conversation.closedAt !== undefined) throw apiError("CONVERSATION_CLOSED", "닫힌 세션입니다");
   return conversation;
 }

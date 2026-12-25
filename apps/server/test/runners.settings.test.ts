@@ -840,12 +840,12 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
     const created = await createAgent(projectId);
     expect(created.statusCode, created.body).toBe(201);
     const agentId = (created.json() as { agent: { id: string } }).agent.id;
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `ceil-${agentId.slice(0, 6)}`,
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: agentId }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agentId }, app.logger);
     const conversationId = await seedConversation(app.db, channel.id);
     const chipCeiling = async () => {
       const res = await app.fastify.inject({

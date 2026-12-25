@@ -25,7 +25,7 @@ const NFD_NAME = NFC_NAME.normalize("NFD");
 /** 저장 경계가 NFC 로 바꾸기 전에 저장된 꼴 — 첨부 행과 메시지 attachments_json 모두 NFD. 묶이지 않은 NFD 첨부 하나도 */
 async function seedNfd(db: Db) {
   const { workspaceId, userId } = seedWorkspace(db);
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const message = await createUserMessage(db, new ServerBus(), {
     conversationId: await channelConversation(db, channel.id),
     authorId: userId,

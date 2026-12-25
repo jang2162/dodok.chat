@@ -68,7 +68,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
       await assertInviteSeat(ctx.db, session.channel, actor, "add");
       await assertConversationWritable(ctx.db, id, user.workspaceId);
       await assertInviteWritable(ctx, session.channel, user.role);
-      const gatewaysBefore = channelGatewayIds(ctx.db, session.channelId);
+      const gatewaysBefore = await channelGatewayIds(ctx.db, session.channelId);
       const handle = await ctx.db.tx(async (tx) => {
         const agent = await assertInvitableAgent(tx, {
           channel: session.channel,
@@ -81,8 +81,8 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
       });
       await announce(ctx, { conversationId: id, byUserId: user.id, agentHandle: handle, verb: INVITED_VERB });
       // 다른 Gateway 의 에이전트가 처음 들어오면 그 Gateway 에 채널 프롬프트를 한 번 — 채널 멤버 추가와 같은 꼴(channels/actions.ts)
-      for (const gatewayId of channelGatewayIds(ctx.db, session.channelId))
-        if (!gatewaysBefore.includes(gatewayId)) syncPromptToGateway(ctx, session.channelId, gatewayId);
+      for (const gatewayId of await channelGatewayIds(ctx.db, session.channelId))
+        if (!gatewaysBefore.includes(gatewayId)) await syncPromptToGateway(ctx, session.channelId, gatewayId);
       return { invited: await emitInvited(ctx, session) };
     }),
   );
@@ -142,7 +142,7 @@ async function loadInvitable(
   user: { id: string; workspaceId: string },
 ): Promise<{ channelId: string; conversationId: string; channel: ChannelRecord }> {
   const conversation = await getReadableConversation(ctx.db, conversationId, user.workspaceId, user.id);
-  const channel = conversation && getChannel(ctx.db, conversation.channelId);
+  const channel = conversation && (await getChannel(ctx.db, conversation.channelId));
   if (!conversation || !channel) throw apiError("NOT_FOUND", "conversation not found");
   return { channelId: conversation.channelId, conversationId, channel };
 }

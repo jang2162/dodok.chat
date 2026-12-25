@@ -583,12 +583,12 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
 
   it("일반 채널 — 초대 에이전트도 채널 단위 그대로(같은 채널의 다른 세션을 읽는다)", async () => {
     const t = await setup();
-    const channel = createChannel(t.app.db, {
+    const channel = await createChannel(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       name: "open",
     });
-    addMember(t.app.db, channel.id, { memberType: "agent", memberId: t.dev.id }, t.app.logger);
+    await addMember(t.app.db, channel.id, { memberType: "agent", memberId: t.dev.id }, t.app.logger);
     const a = await seedConversation(t.app.db, channel.id, { title: "A" });
     const b = await seedConversation(t.app.db, channel.id, { title: "B" });
     await insertInvite(t.app.db, { conversationId: a, agentId: t.guest.id, invitedBy: t.app.ownerUserId });
@@ -643,12 +643,12 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
 
   it("일반 채널 — 세션·초대·시스템 글(첫 글 앞)이 한 번에, 첫 글이 멘션한 초대 에이전트가 답한다", async () => {
     const t = await setup();
-    const channel = createChannel(t.app.db, {
+    const channel = await createChannel(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       name: "fresh",
     });
-    addMember(t.app.db, channel.id, { memberType: "agent", memberId: t.dev.id }, t.app.logger);
+    await addMember(t.app.db, channel.id, { memberType: "agent", memberId: t.dev.id }, t.app.logger);
     const socket = await wire(t.app, t.token, channel.id);
     const res = await firstSend(socket, channel.id, [t.guest.id], "@guest 처음부터 같이 보자");
     if (!res.ok) throw new Error(`${res.error.code} ${res.error.message}`);

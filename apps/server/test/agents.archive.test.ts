@@ -52,13 +52,13 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
     });
   const dev = await agent("dev");
   const fin = await agent("fin");
-  const channel = createChannel(app.db, {
+  const channel = await createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
     name: "archive",
   });
   for (const a of [dev, fin])
-    addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
   let n = 0;
   const say = async (bodyMd: string) => {
     const message = await createUserMessage(app.db, app.bus, {
@@ -181,7 +181,7 @@ describe("보관·되살리기 REST", () => {
   it("보관한 에이전트는 채널에 다시 넣을 수 없다(409 AGENT_ARCHIVED)", async () => {
     const { app, dev, inject, archive } = await setup();
     await archive(dev.id);
-    const other = createChannel(app.db, {
+    const other = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "other",
@@ -612,12 +612,12 @@ describe("보관과 채널 멤버(계획 판정 PS3)", () => {
 
   it("채널이 여럿이면 다른 자동 응답이 겹친 채널에서만 되살린 쪽을 끄고 그 채널에만 changed 를 낸다", async () => {
     const { app, dev, fin, channel, inject, archive, restore } = await setup();
-    const other = createChannel(app.db, {
+    const other = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "archive-other",
     });
-    addMember(app.db, other.id, { memberType: "agent", memberId: dev.id }, app.logger);
+    await addMember(app.db, other.id, { memberType: "agent", memberId: dev.id }, app.logger);
     const autoRespond = (channelId: string, agentId: string) =>
       inject("PATCH", `/api/v1/channels/${channelId}/members/${agentId}`, { autoRespond: true });
     expect((await autoRespond(channel.id, dev.id)).statusCode).toBe(200);
@@ -671,12 +671,12 @@ describe("보관과 러너", () => {
       handle: "coder",
       runnerTokenId: issued.json().record.id as string,
     });
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: "runner",
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: coder.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: coder.id }, app.logger);
     await archive(coder.id);
 
     const runner = await startFakeRunner({ url: app.url, token: issued.json().token as string });

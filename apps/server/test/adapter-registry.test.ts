@@ -109,15 +109,15 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     return { ...agent, provider, program };
   }
 
-  function channelWith(members: Agent[], prompt?: string): ChannelRecord {
-    const channel = createChannel(app.db, {
+  async function channelWith(members: Agent[], prompt?: string): Promise<ChannelRecord> {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `registry-${++n}`,
       ...(prompt === undefined ? {} : { prompt }),
     });
     for (const m of members)
-      addMember(app.db, channel.id, { memberType: "agent", memberId: m.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: m.id }, app.logger);
     return channel;
   }
 
@@ -166,7 +166,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   }
 
   it("러너 에이전트 멘션은 러너 어댑터로만 — 서버가 정한 세션 UUID 를 이어 쓴다", async () => {
-    const channel = channelWith([dev, coder]);
+    const channel = await channelWith([dev, coder]);
     const socket = await connect(channel.id);
     const openclawBefore = openclaw.calls.send.length;
 
@@ -185,7 +185,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   });
 
   it("OpenClaw 에이전트에는 세션 id 를 넘기지 않는다 — 두 번째 인자 없이 보낸다", async () => {
-    const channel = channelWith([dev]);
+    const channel = await channelWith([dev]);
     const socket = await connect(channel.id);
     const before = openclaw.calls.send.length;
     await say(socket, channel.id, "@dev 부탁");
@@ -195,7 +195,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   });
 
   it("promptEveryRun 어댑터는 채널 프롬프트를 매 런 싣고, 바뀐 뒤에는 새 값만 — OpenClaw 는 지금처럼 리비전이 오를 때만", async () => {
-    const channel = channelWith([dev, coder], "규칙 A");
+    const channel = await channelWith([dev, coder], "규칙 A");
     const socket = await connect(channel.id);
 
     for (const body of ["@coder 하나", "@coder 둘"]) {
@@ -228,7 +228,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   });
 
   it("릴레이는 받는 에이전트의 provider 로 — dev 의 @coder 는 claude 로, coder 의 @dev 는 OpenClaw 로", async () => {
-    const channel = channelWith([dev, coder]);
+    const channel = await channelWith([dev, coder]);
     const socket = await connect(channel.id);
 
     const devSend = await mention(openclaw, socket, channel.id, "@dev 시작");
@@ -283,7 +283,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   });
 
   it("정본은 보낸 어댑터의 provider 로 에이전트를 푼다 — replyTo 로 닫힌 런에 잇고, 런이 없어도 그 에이전트의 메시지로", async () => {
-    const channel = channelWith([coder]);
+    const channel = await channelWith([coder]);
     const socket = await connect(channel.id);
     const sent = await mention(claude, socket, channel.id, "@coder 부탁");
     await finish(sent.input.runId);
@@ -327,7 +327,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   });
 
   it("러너 어댑터의 승인은 러너 에이전트로 — resolveApproval 이 ADAPTER_UNAVAILABLE 을 던지면 ack 도 그 코드, 승인은 pending", async () => {
-    const channel = channelWith([coder]);
+    const channel = await channelWith([coder]);
     const socket = await connect(channel.id);
     const sent = await mention(claude, socket, channel.id, "@coder 파일 써줘");
     const createdAt = new Date();
@@ -376,7 +376,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   });
 
   it("dodok.usage 를 runs.usage 에 담고, 운영 요약은 믿는 제공자(claude)의 런만 토큰·비용을 합친다", async () => {
-    const channel = channelWith([dev, coder]);
+    const channel = await channelWith([dev, coder]);
     const socket = await connect(channel.id);
 
     const claudeRun = await mention(claude, socket, channel.id, "@coder 계산");
@@ -440,12 +440,12 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
         workspaceId: bare.workspaceId,
         handle: "loner",
       });
-      const channel = createChannel(bare.db, {
+      const channel = await createChannel(bare.db, {
         workspaceId: bare.workspaceId,
         createdBy: bare.ownerUserId,
         name: "no-runner",
       });
-      addMember(bare.db, channel.id, { memberType: "agent", memberId: loner.id }, bare.logger);
+      await addMember(bare.db, channel.id, { memberType: "agent", memberId: loner.id }, bare.logger);
       const socket = await connectWire(bare, bareToken);
       try {
         const sub = await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
@@ -494,7 +494,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   });
 
   it("wire adapter.status 는 어댑터마다 자기 상태로 나간다", async () => {
-    const channel = channelWith([]);
+    const channel = await channelWith([]);
     const socket = await connect(channel.id);
     const seen: unknown[] = [];
     socket.on("adapter.status", (s) => seen.push(s));

@@ -55,8 +55,8 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
 
   it("처음 GET 은 빈 배치, PUT 뒤 GET 은 같은 값", async () => {
     expect((await get()).json()).toEqual({ sections: [] });
-    const a = newChannel(app).id;
-    const b = newChannel(app).id;
+    const a = (await newChannel(app)).id;
+    const b = (await newChannel(app)).id;
     const layout = layoutOf([[a], [b]]);
     const res = await put(layout);
     expect(res.statusCode).toBe(200);
@@ -74,7 +74,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
     const seen: Array<{ userId: string; layout: SidebarLayout }> = [];
     const off = app.bus.on("me.sidebar", (p) => seen.push(p));
     try {
-      const layout = layoutOf([[newChannel(app).id]]);
+      const layout = layoutOf([[(await newChannel(app)).id]]);
       const arrived = waitFor(mine, "me.sidebar");
       await put(layout);
       expect(await arrived).toEqual({ layout });
@@ -92,10 +92,10 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
   it("다른 사람의 배치와 섞이지 않는다 — 각자 자기 것만 읽는다", async () => {
     const mia = await userWithRole(app, "mia-sidebar", "member");
     const miaHeaders = { authorization: `Bearer ${mia.token}` };
-    const mine = layoutOf([[newChannel(app).id]]);
+    const mine = layoutOf([[(await newChannel(app)).id]]);
     await put(mine);
     expect((await get(miaHeaders)).json()).toEqual({ sections: [] });
-    const hers = layoutOf([[newChannel(app, { members: [mia.id] }).id]]);
+    const hers = layoutOf([[(await newChannel(app, { members: [mia.id] })).id]]);
     expect((await put(hers, miaHeaders)).statusCode).toBe(200);
     expect((await get(miaHeaders)).json()).toEqual(hers);
     expect((await get()).json()).toEqual(mine);
@@ -111,8 +111,8 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
         userIds: [third.id],
       })
     ).id;
-    const archived = newChannel(app).id;
-    const kept = newChannel(app).id;
+    const archived = (await newChannel(app)).id;
+    const kept = (await newChannel(app)).id;
     const layout = layoutOf([[kept, archived, othersDm]]);
     expect((await put(layout)).statusCode).toBe(200);
     app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archived)).run();
@@ -125,7 +125,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
   });
 
   it("DB 에 없는 채널 id 는 걷어 저장하고, 응답·wire 도 걷은 배치", async () => {
-    const real = newChannel(app).id;
+    const real = (await newChannel(app)).id;
     const seen: SidebarLayout[] = [];
     const off = app.bus.on("me.sidebar", (p) => seen.push(p.layout));
     try {
@@ -138,8 +138,13 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
   });
 
   it("목록에서 지운 채널 id 는 없는 채널과 같다 — PUT 은 걷어 저장하고, 지우기 전에 저장한 배치도 GET 이 빼고 준다", async () => {
-    const hidden = newChannel(app).id;
-    const [a, b, c, d] = [newChannel(app).id, newChannel(app).id, newChannel(app).id, newChannel(app).id];
+    const hidden = (await newChannel(app)).id;
+    const [a, b, c, d] = [
+      (await newChannel(app)).id,
+      (await newChannel(app)).id,
+      (await newChannel(app)).id,
+      (await newChannel(app)).id,
+    ];
     // 걷힌 자리의 앞뒤 순서와 다른 섹션은 그대로 남아야 한다
     expect(
       (
@@ -181,7 +186,7 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
   });
 
   it("상한 위반은 400 VALIDATION — 51개 섹션·41자 이름·두 섹션에 같은 채널", async () => {
-    const c = newChannel(app).id;
+    const c = (await newChannel(app)).id;
     for (const bad of [
       layoutOf(Array.from({ length: 51 }, () => [])),
       { sections: [{ id: uuid(), name: "가".repeat(41), collapsed: false, items: [] }] },

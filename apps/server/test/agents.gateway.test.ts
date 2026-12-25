@@ -173,12 +173,12 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
         gatewayId: FAKE_GATEWAY_ID,
       })
     ).json().agent as Agent;
-    const channel = createChannel(s.app.db, {
+    const channel = await createChannel(s.app.db, {
       workspaceId: s.app.workspaceId,
       createdBy: s.app.ownerUserId,
       name: "office",
     });
-    addMember(s.app.db, channel.id, { memberType: "agent", memberId: main.id }, s.app.logger);
+    await addMember(s.app.db, channel.id, { memberType: "agent", memberId: main.id }, s.app.logger);
     let n = 0;
     const say = async (bodyMd: string) => {
       const message = await createUserMessage(s.app.db, s.app.bus, {

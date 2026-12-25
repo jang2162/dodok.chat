@@ -131,7 +131,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     logger: app.logger,
     disconnectUser: () => {},
   });
-  const channel = (name: string) =>
+  const channel = async (name: string) =>
     createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
@@ -194,7 +194,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const admin = await person("admin");
       const target = await person("admin");
       const member = await person("member");
-      const ch = channel("deact");
+      const ch = await channel("deact");
       const said = await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, ch.id),
         authorId: target.id,
@@ -276,7 +276,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
     it("비활성화 응답 뒤 그 사람의 열린 탭이 보낸 wire 요청은 하나도 닿지 않는다(Review Focus 2)", async () => {
       const member = await person("member");
-      const ch = channel("tab");
+      const ch = await channel("tab");
       const victim = await wire(member.token);
       await new Promise<void>((resolve) =>
         victim.emit("channel.subscribe", { channelId: ch.id }, () => resolve()),
@@ -477,7 +477,7 @@ describe("멤버 비활성화·다시 활성화", () => {
   describe("채널·멘션·참여자(계획 판정 PC4)", () => {
     it("채널 멤버 응답·「참여자:」·멘션 해석·푸시 수신자에서 빠지고 행은 남는다 — 다시 활성화하면 돌아온다", async () => {
       const member = await person("member");
-      const ch = channel("pc4");
+      const ch = await channel("pc4");
       const dev = await createAgent(app.db, {
         workspaceId: app.workspaceId,
         providerAgentId: `pc4dev${++n}`,
@@ -485,7 +485,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         name: "dev",
         gatewayId: FAKE_GATEWAY_ID,
       });
-      addMember(app.db, ch.id, { memberType: "agent", memberId: dev.id }, app.logger);
+      await addMember(app.db, ch.id, { memberType: "agent", memberId: dev.id }, app.logger);
       const said = await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, ch.id),
         authorId: member.id,
@@ -565,7 +565,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
     it("에이전트가 받는 옛 메시지 속 멘션은 비활성 멤버도 그 핸들로 풀린다 — 「참여자:」에서만 빠진다", async () => {
       const member = await person("member");
-      const ch = channel("oldmention");
+      const ch = await channel("oldmention");
       const dev = await createAgent(app.db, {
         workspaceId: app.workspaceId,
         providerAgentId: `omdev${++n}`,
@@ -573,7 +573,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         name: "dev",
         gatewayId: FAKE_GATEWAY_ID,
       });
-      addMember(app.db, ch.id, { memberType: "agent", memberId: dev.id }, app.logger);
+      await addMember(app.db, ch.id, { memberType: "agent", memberId: dev.id }, app.logger);
       const before = await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
@@ -608,7 +608,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
     it("채널에 없는 비활성 멤버를 멘션해도 자동 참여·멘션이 없다, 채널에 넣기도 404", async () => {
       const member = await person("member");
-      const ch = channel("outside");
+      const ch = await channel("outside");
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
       const msg = await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, ch.id),
@@ -661,7 +661,7 @@ describe("멤버 비활성화·다시 활성화", () => {
   describe("다시 활성화(Review Focus 3)", () => {
     it("예전 비밀번호로 곧바로 로그인되고 역할·채널 참여가 돌아온다 — 비활성 중 폐기된 재설정 링크는 되살아나지 않는다", async () => {
       const member = await joined();
-      const ch = channel("back");
+      const ch = await channel("back");
       await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, ch.id),
         authorId: member.id,
@@ -745,7 +745,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
     it("읽음 행은 비활성화에도 남고 다시 활성화한 뒤 /me/unread 가 비활성화 전과 같다(읽지 않음 스펙 「오류 처리」 장)", async () => {
       const target = await joined();
-      const ch = channel("reads-keep");
+      const ch = await channel("reads-keep");
       const conversationId = await channelConversation(app.db, ch.id);
       for (const clientMsgId of ["k1", "k2", "k3"])
         await createUserMessage(app.db, app.bus, {
@@ -895,7 +895,7 @@ describe("멤버 비활성화·다시 활성화", () => {
 
     it("[Review Focus 1] 지운 멤버의 글은 작성자가 그대로 풀린다 — 사람 목록·메시지의 작성자는 남는다", async () => {
       const member = await person("member");
-      const ch = channel("hidden-author");
+      const ch = await channel("hidden-author");
       const said = await createUserMessage(app.db, app.bus, {
         conversationId: await channelConversation(app.db, ch.id),
         authorId: member.id,

@@ -64,9 +64,9 @@ describe("에이전트 런 상한", () => {
       handle: "coder",
     });
     const ctx = { db: app.db, workspaceId: app.workspaceId } as HandlerContext;
-    expect(() =>
-      HANDLERS.update_agent.check?.(ctx, { agentId: coder.id, runTimeoutMinutes: 60 }),
-    ).not.toThrow();
+    await expect(
+      (async () => HANDLERS.update_agent.check?.(ctx, { agentId: coder.id, runTimeoutMinutes: 60 }))(),
+    ).resolves.not.toThrow();
     expect(HANDLERS.update_agent.summary?.(ctx, { agentId: coder.id, runTimeoutMinutes: 60 })).toBe(
       "런 상한: 60분",
     );

@@ -74,9 +74,9 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
    * VALIDATION(자동화는 DM 에 게시하지 않는다 — 에이전트 DM 스펙 5장·계획 판정 PD5), 보관했으면 CHANNEL_ARCHIVED, 없으면 NOT_FOUND
    */
   const assertTarget = async (tx: DbOrTx, channelId: string, userId: string): Promise<void> => {
-    if (loadReadableChannel(tx, channelId, ctx.workspaceId, userId).kind !== "channel")
+    if ((await loadReadableChannel(tx, channelId, ctx.workspaceId, userId)).kind !== "channel")
       throw apiError("VALIDATION", "자동화는 DM 에 게시할 수 없다", { field: "channelId" });
-    assertChannelWritable(tx, channelId, ctx.workspaceId);
+    await assertChannelWritable(tx, channelId, ctx.workspaceId);
   };
 
   fastify.get(

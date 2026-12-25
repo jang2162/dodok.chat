@@ -603,8 +603,8 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     expect((await send(socket, { channelId: group.id, conversationId: lineOf(group.id) })).ok).toBe(true);
     const list = (await rest(mia, "GET", "/api/v1/directs")).json() as DirectList;
     expect(list.directs.find((d) => d.channel.id === group.id)?.readOnlyReason).toBeNull();
-    expect(channelParticipants(app.db, group.id).map((p) => p.id)).not.toContain(jun.id);
-    expect(listMembers(app.db, group.id).map((m) => m.memberId)).not.toContain(jun.id);
+    expect((await channelParticipants(app.db, group.id)).map((p) => p.id)).not.toContain(jun.id);
+    expect((await listMembers(app.db, group.id)).map((m) => m.memberId)).not.toContain(jun.id);
   });
 
   // ── 읽지 않음·사람 글 푸시(Step 11·12 — PH13·PH14) ─────────────────

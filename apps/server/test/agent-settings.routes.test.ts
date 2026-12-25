@@ -103,7 +103,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
   /** 러너 에이전트 하나가 든 새 채널과 그 대화 */
   const setup = async (runnerTokenId = runner.open) => {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `as${++n}`,
@@ -113,7 +113,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       handle: `rn${n}`,
       runnerTokenId,
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const conversationId = await seedConversation(app.db, channel.id);
     return { channel, agent, conversationId };
   };
@@ -226,7 +226,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         handle: `oc${n}`,
         name: "oc",
       });
-      addMember(app.db, channel.id, { memberType: "agent", memberId: oc.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: oc.id }, app.logger);
       const outside = (await setup()).agent;
       expect((await patch(owner, conversationId, oc.id, { model: "opus" })).statusCode).toBe(404);
       expect((await patch(owner, conversationId, outside.id, { model: "opus" })).statusCode).toBe(404);
@@ -277,7 +277,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         runnerTokenId: offline,
       });
       for (const a of [open, off])
-        addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
+        await addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
       const want = [
         { agentId: agent.id, ceiling: "default" },
         { agentId: open.id, ceiling: "acceptEdits" },
@@ -556,7 +556,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
           runnerTokenId: runner.open,
         })
       ).agent;
-      addMember(app.db, fx.channel.id, { memberType: "agent", memberId: other.id }, app.logger);
+      await addMember(app.db, fx.channel.id, { memberType: "agent", memberId: other.id }, app.logger);
       expect(await ceilingsOf(owner, fx.channel.id)).toEqual([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: MODELS },
         { agentId: other.id, ceiling: "acceptEdits", models: [] },
@@ -654,7 +654,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         handle: `low${++n}`,
         runnerTokenId: runner.low,
       });
-      addMember(app.db, channel.id, { memberType: "agent", memberId: low.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: low.id }, app.logger);
       const socket = await wire(admin.token, channel.id);
       const res = await first(socket, channel.id, [
         { agentId: agent.id, model: "opus" },

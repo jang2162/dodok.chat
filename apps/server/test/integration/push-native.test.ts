@@ -38,12 +38,12 @@ async function bootNative(env: Record<string, string>, logger?: Logger): Promise
   const app = await bootTestApp(env, logger === undefined ? {} : { logger });
   const owner = await login(app);
   const mia = await userWithRole(app, "mia", "member");
-  const channel = createChannel(app.db, {
+  const channel = await createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
     name: "native",
   });
-  addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
+  await addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
   let n = 0;
   return {
     app,
@@ -221,12 +221,12 @@ describe("웹 푸시 통로 — 거부 사유 로그", () => {
     try {
       const owner = await login(app);
       const mia = await userWithRole(app, "mia", "member");
-      const channel = createChannel(app.db, {
+      const channel = await createChannel(app.db, {
         workspaceId: app.workspaceId,
         createdBy: app.ownerUserId,
         name: "web",
       });
-      addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
       const sub = await app.fastify.inject({
         method: "POST",
         url: "/api/v1/push/subscriptions",

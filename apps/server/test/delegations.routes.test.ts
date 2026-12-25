@@ -98,7 +98,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     return m.id;
   };
   const inChannel = async () => {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `g${++n}`,

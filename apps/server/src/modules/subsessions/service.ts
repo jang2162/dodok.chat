@@ -146,12 +146,12 @@ export function createSubsessionService(deps: {
 
   /** 세션을 만들 수 있는 사람인가(세션 정책 create) — direct 는 참여자 누구나(conversations/service.ts resolveSendConversation 과 같다) */
   const authorizeOpen = async (channelId: string, userId: string) => {
-    const channel = getChannel(db, channelId);
+    const channel = await getChannel(db, channelId);
     if (!channel) throw apiError("NOT_FOUND", "channel not found");
     authorizeConversationCreate(
-      roleOf(db, channel.workspaceId, userId),
+      await roleOf(db, channel.workspaceId, userId),
       channel.sessionPolicy,
-      channel.kind === "direct" || isSessionManager(db, channel.id, userId),
+      channel.kind === "direct" || (await isSessionManager(db, channel.id, userId)),
     );
     return channel;
   };
@@ -163,16 +163,14 @@ export function createSubsessionService(deps: {
     targets: SubsessionTarget[];
   }): Promise<OpenSubsessionsResult> {
     const { parent, opener } = input;
-    const channel = getChannel(db, parent.channelId);
+    const channel = await getChannel(db, parent.channelId);
     if (!channel) throw apiError("NOT_FOUND", "channel not found");
     const depth = (parent.subsession?.depth ?? 0) + 1;
     const inSession = new Set(
       await sessionAgentIds(db, { channelId: channel.id, conversationId: parent.id }),
     );
     const channelAgents = new Set(
-      listMembers(db, channel.id)
-        .filter((m) => m.memberType === "agent")
-        .map((m) => m.memberId),
+      (await listMembers(db, channel.id)).filter((m) => m.memberType === "agent").map((m) => m.memberId),
     );
 
     const blocked: OpenSubsessionsResult["blocked"] = [];

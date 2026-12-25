@@ -44,7 +44,7 @@ async function setup() {
     office: (await issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "office")).token,
     home: (await issueBridgeToken(app.db, app.workspaceId, HOME_ID, "home")).token,
   };
-  const channel = createChannel(app.db, {
+  const channel = await createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
     name: "att",
@@ -60,7 +60,7 @@ async function setup() {
       name: handle,
       gatewayId,
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
   }
   const { headers } = await login(app);
 
@@ -201,7 +201,7 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
       handle: "coder",
       runnerTokenId: runner,
     });
-    addMember(app.db, channel.id, { memberType: "agent", memberId: coder.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: coder.id }, app.logger);
     // 묶기는 행만 본다 — 블롭은 버리는 디렉터리에
     const dir = mkdtempSync(join(tmpdir(), "dodok-bscope-"));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));

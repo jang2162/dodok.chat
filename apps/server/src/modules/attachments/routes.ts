@@ -189,10 +189,10 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
         // 남의 DM 은 없는 채널과 같은 404(auth/channel-access.ts), 보관한 채널로는 올리지 않는다(계획 판정 PC1). 에이전트 쪽 경로는
         // 막지 않는다 — 보관 직전에 시작한 런의 늦은 정본이 파일을 싣고 와도 저장만 하는 규칙(runs/orchestrator.ts onCanonical)을 따른다
         await ctx.db.section(async () => {
-          loadReadableChannel(ctx.db, channelId, user.workspaceId, user.id);
+          await loadReadableChannel(ctx.db, channelId, user.workspaceId, user.id);
           await assertDmWritable(
             ctx.db,
-            assertChannelWritable(ctx.db, channelId, user.workspaceId),
+            await assertChannelWritable(ctx.db, channelId, user.workspaceId),
             user.role,
           );
         });
@@ -214,7 +214,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
       inSection(ctx.db, async (request) => {
         const query = parseQuery(FileListQuery, request.query);
         const user = sessionUser(request);
-        if (query.channelId) loadReadableChannel(ctx.db, query.channelId, user.workspaceId, user.id);
+        if (query.channelId) await loadReadableChannel(ctx.db, query.channelId, user.workspaceId, user.id);
         return listFiles(ctx.db, { userId: user.id, workspaceId: user.workspaceId }, query);
       }),
     );

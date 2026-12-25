@@ -105,7 +105,7 @@ async function setup() {
   // providerAgentId·name 을 handle 과 다르게 두어 각 필드의 출처를 가른다
   await db.update(agents).set({ providerAgentId: "dev-main", name: "Dev" }).where(eq(agents.id, devId)).run();
   const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
-  addMember(db, channelId, { memberType: "agent", memberId: fin.id }, logger);
+  await addMember(db, channelId, { memberType: "agent", memberId: fin.id }, logger);
 
   let n = 0;
   const say = async (bodyMd: string, threadRootId?: string) =>
@@ -391,21 +391,21 @@ describe("buildInboundDeliver", () => {
     expect((await deliver({ message: await say("@dev") })).inbound.context.relayRules).toBe(
       "다른 에이전트에게 일을 넘길 때만 @핸들을 쓰세요 — @멘션하면 그 에이전트가 이어받습니다(최대 4턴). 언급만 할 때는 @ 없이 이름만 쓰세요.",
     );
-    updateChannel(db, channelId, { relayPolicy: { maxRelayTurns: 7 } });
+    await updateChannel(db, channelId, { relayPolicy: { maxRelayTurns: 7 } });
     expect((await deliver({ message: await say("@dev 다시") })).inbound.context.relayRules).toBe(rule(7));
   });
 
   it("relayRules — allowPairs 제한이면 이 에이전트가 부를 수 있는 채널 에이전트 핸들을 나열한다", async () => {
     const { db, workspaceId, userId, logger, channelId, devId, finId, say, deliver } = await setup();
     const ops = await createAgent(db, { workspaceId, providerAgentId: "ops", handle: "ops", name: "Ops" });
-    addMember(db, channelId, { memberType: "agent", memberId: ops.id }, logger);
+    await addMember(db, channelId, { memberType: "agent", memberId: ops.id }, logger);
     const ghost = await createAgent(db, {
       workspaceId,
       providerAgentId: "ghost",
       handle: "ghost",
       name: "Ghost",
     }); // 채널 밖
-    updateChannel(db, channelId, {
+    await updateChannel(db, channelId, {
       relayPolicy: {
         maxRelayTurns: 2,
         allowPairs: [
@@ -439,7 +439,7 @@ describe("buildInboundDeliver", () => {
       (await deliver({ message: trigger }, { needsPromptContext: true })).inbound.context,
     ).not.toHaveProperty("channelPrompt");
 
-    updateChannel(db, channelId, { prompt: "한국어로 짧게" });
+    await updateChannel(db, channelId, { prompt: "한국어로 짧게" });
     const without = (await deliver({ message: trigger }, { needsPromptContext: false })).inbound;
     expect(without.context).not.toHaveProperty("channelPrompt");
     expect(without.context).not.toHaveProperty("promptOverride");
@@ -451,7 +451,7 @@ describe("buildInboundDeliver", () => {
 
   it("promptOverride 는 이 에이전트 멤버에 있으면 needsPromptContext 와 무관하게 항상", async () => {
     const { db, logger, channelId, devId, finId, say, deliver } = await setup();
-    updateAgentMember(db, channelId, devId, { promptOverride: "리뷰어처럼 답해" }, logger);
+    await updateAgentMember(db, channelId, devId, { promptOverride: "리뷰어처럼 답해" }, logger);
     const trigger = await say("@dev @fin");
 
     const dev = (await deliver({ message: trigger }, { needsPromptContext: false })).inbound;
@@ -805,7 +805,7 @@ describe("buildInboundDeliver — 세션에 초대한 에이전트 [세션 에�
 
   it("허용 목록 채널의 릴레이 규칙 — 채널 에이전트는 초대한 에이전트를, 초대한 에이전트는 그 세션의 다른 에이전트 모두를 부를 수 있다(I11)", async () => {
     const t = await inviteSetup();
-    updateChannel(t.db, t.channelId, {
+    await updateChannel(t.db, t.channelId, {
       relayPolicy: { maxRelayTurns: 3, allowPairs: [{ from: t.devId, to: t.finId }] },
     });
     expect((await t.deliverIn(t.conversationId, t.devId, "@dev")).context.relayRules).toBe(
@@ -1056,7 +1056,7 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
 
   it("「이 DM 의 지시」(DM 채널의 prompt)는 channelPrompt 로 — needsPromptContext 일 때만", async () => {
     const { db, dm, conversationId, deliver } = await dmSetup();
-    updateChannel(db, dm.id, { prompt: "짧게 답하세요" });
+    await updateChannel(db, dm.id, { prompt: "짧게 답하세요" });
     expect((await deliver(dm.id, conversationId, "a", true)).context.channelPrompt).toBe("짧게 답하세요");
     expect((await deliver(dm.id, conversationId, "b", false)).context).not.toHaveProperty("channelPrompt");
   });

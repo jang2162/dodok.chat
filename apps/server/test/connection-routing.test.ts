@@ -60,9 +60,9 @@ async function setup() {
   const home = agent("main-home", "openclaw", "main", "g2");
   const coder = agent("coder", "runner", "coder", null);
   const logger = pino({ level: "silent" });
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   for (const memberId of [office, home, coder])
-    addMember(db, channel.id, { memberType: "agent", memberId }, logger);
+    await addMember(db, channel.id, { memberType: "agent", memberId }, logger);
   const services = await createServices({
     db,
     bus,

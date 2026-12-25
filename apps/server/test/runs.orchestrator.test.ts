@@ -2161,8 +2161,12 @@ describe("orchestrator", () => {
     expect((await getMessage(t.db, byReply.messageId ?? ""))?.runId).toBe(run.id);
 
     // 다른 채널의 런 id 를 달고 와도 그 런에 붙이지 않는다
-    const second = createChannel(t.db, { workspaceId: t.workspaceId, createdBy: t.userId, name: "second" });
-    addMember(t.db, second.id, { memberType: "agent", memberId: t.agentId }, t.logger);
+    const second = await createChannel(t.db, {
+      workspaceId: t.workspaceId,
+      createdBy: t.userId,
+      name: "second",
+    });
+    await addMember(t.db, second.id, { memberType: "agent", memberId: t.agentId }, t.logger);
     const secondConversation = await seedConversation(t.db, second.id);
     await seedAgentSession(t.db, { conversationId: secondConversation, agentId: t.agentId });
     const crossed = await t.orch.onCanonical(
@@ -2381,7 +2385,11 @@ describe("orchestrator", () => {
 
     it("정본의 attachmentIds — 같은 채널 브리지 첨부만 묶고, 빠진 id 는 outboundId 와 함께 경고 한 줄", async () => {
       const t = await setup();
-      const other = createChannel(t.db, { workspaceId: t.workspaceId, createdBy: t.userId, name: "other" });
+      const other = await createChannel(t.db, {
+        workspaceId: t.workspaceId,
+        createdBy: t.userId,
+        name: "other",
+      });
       const ok = bridgeAttachment(t.db, t.channelId);
       const stray = bridgeAttachment(t.db, other.id);
       const run = await t.enqueue();
@@ -3265,7 +3273,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     await t.flush();
     await t.finish(first.id);
     t.react("👍", 1);
-    updateChannel(t.db, t.channelId, { prompt: "짧게 답해" });
+    await updateChannel(t.db, t.channelId, { prompt: "짧게 답해" });
     vi.setSystemTime(at(10));
 
     await t.enqueue();

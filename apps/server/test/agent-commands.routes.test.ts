@@ -54,13 +54,13 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
     return { tokenId: issued.record.id, fake };
   };
   const channelWith = async (agentIds: string[]) => {
-    const channel = createChannel(app.db, {
+    const channel = await createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `ac${++n}`,
     });
     for (const id of agentIds)
-      addMember(app.db, channel.id, { memberType: "agent", memberId: id }, app.logger);
+      await addMember(app.db, channel.id, { memberType: "agent", memberId: id }, app.logger);
     return { channel, conversationId: await seedConversation(app.db, channel.id) };
   };
   const openclawAgent = async () =>

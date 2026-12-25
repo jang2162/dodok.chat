@@ -466,7 +466,7 @@ describe("unreadFor", () => {
 
     await archiveChannel(archiveDeps(db), channelId, workspaceId);
     expect(await unreadFor(db, workspaceId, a)).toEqual([]);
-    unarchiveChannel(db, channelId, workspaceId);
+    await unarchiveChannel(db, channelId, workspaceId);
     expect(await unreadFor(db, workspaceId, a)).toEqual([
       { conversationId: conv, channelId, lastReadSeq: 1, latestSeq: 2, unread: true, mentions: 0 },
     ]);

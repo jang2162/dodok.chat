@@ -35,9 +35,9 @@ export type PromptSyncContext = {
  * 초대한 에이전트만 둔 Gateway 에는 빈 값을 보낸다(세션 에이전트 초대 I17). 같은 Gateway 면 설정은 채널 단위라 플러그인이 초대된 런에서
  * 그 값을 쓰지 않는다(openclaw-plugin context.ts groupSystemPromptFor)
  */
-function promptFor(db: DbOrTx, channel: ChannelRecord, gatewayId: string): string {
+async function promptFor(db: DbOrTx, channel: ChannelRecord, gatewayId: string): Promise<string> {
   if (channel.kind !== "dm" || channel.dmAgentId === null) return channel.prompt ?? "";
-  const dmAgent = db
+  const dmAgent = await db
     .select({ gatewayId: agents.gatewayId })
     .from(agents)
     .where(eq(agents.id, channel.dmAgentId))
@@ -45,17 +45,17 @@ function promptFor(db: DbOrTx, channel: ChannelRecord, gatewayId: string): strin
   return dmAgent?.gatewayId === gatewayId ? (channel.prompt ?? "") : "";
 }
 
-function send(ctx: PromptSyncContext, channel: ChannelRecord, gatewayId: string): void {
+async function send(ctx: PromptSyncContext, channel: ChannelRecord, gatewayId: string): Promise<void> {
   const openclaw = ctx.registry.forProvider("openclaw");
   if (!openclaw) return;
-  const config = { systemPrompt: promptFor(ctx.db, channel, gatewayId) };
+  const config = { systemPrompt: await promptFor(ctx.db, channel, gatewayId) };
   void ctx.db
     .detached(() => openclaw.syncChannelConfig(channel.id, config, gatewayId))
     .catch((err: unknown) =>
       ctx.db.section(async () => {
         ctx.logger.warn({ err, channelId: channel.id, gatewayId }, "syncChannelConfig failed");
         const reason = err instanceof Error ? err.message : String(err);
-        for (const notice of failureNotices(ctx.db, channel, reason))
+        for (const notice of await failureNotices(ctx.db, channel, reason))
           await ctx.bus.emit("system.notice", notice);
       }),
     )
@@ -66,11 +66,11 @@ function send(ctx: PromptSyncContext, channel: ChannelRecord, gatewayId: string)
  * 반영 실패 알림 — 일반 채널은 전원에게 #이름으로. DM 은 주인에게만, direct 는 비활성이 아닌 사람 참여자 각자에게, 이름 대신 「DM」(에이전트
  * DM 계획 판정 PD4·사람 간 DM 스펙 7.3) — 전원에게 가면 그 대화가 있다는 것이 드러난다. 모르는 kind 는 아무에게도 알리지 않는다(로그만)
  */
-function failureNotices(
+async function failureNotices(
   db: DbOrTx,
   channel: ChannelRecord,
   reason: string,
-): { level: "warn"; message: string; userId?: string }[] {
+): Promise<{ level: "warn"; message: string; userId?: string }[]> {
   if (channel.kind === "channel")
     return [
       { level: "warn", message: `#${channel.name} 채널 프롬프트를 Gateway 에 반영하지 못했다: ${reason}` },
@@ -87,7 +87,7 @@ function failureNotices(
         ];
   if (channel.kind === "direct")
     // direct 에는 지시가 없다 — 보내는 것은 빈 프롬프트라 「설정」이라 부른다
-    return channelParticipants(db, channel.id)
+    return (await channelParticipants(db, channel.id))
       .filter((p) => p.type === "user")
       .map((p) => ({
         level: "warn",
@@ -98,21 +98,25 @@ function failureNotices(
 }
 
 /** 프롬프트를 바꿨을 때 — 그 채널의 켜진 Gateway 마다 한 번. OpenClaw 에이전트가 없는 채널은 보내지 않는다 */
-export function syncChannelPrompt(ctx: PromptSyncContext, channel: ChannelRecord): void {
-  for (const gatewayId of channelGatewayIds(ctx.db, channel.id)) send(ctx, channel, gatewayId);
+export async function syncChannelPrompt(ctx: PromptSyncContext, channel: ChannelRecord): Promise<void> {
+  for (const gatewayId of await channelGatewayIds(ctx.db, channel.id)) await send(ctx, channel, gatewayId);
 }
 
 /** 그 채널의 프롬프트를 그 Gateway 하나에 — 꺼진 Gateway 는 건너뛴다(다시 켜면 hello 때 보낸다) */
-export function syncPromptToGateway(ctx: PromptSyncContext, channelId: string, gatewayId: string): void {
-  const channel = getChannel(ctx.db, channelId);
+export async function syncPromptToGateway(
+  ctx: PromptSyncContext,
+  channelId: string,
+  gatewayId: string,
+): Promise<void> {
+  const channel = await getChannel(ctx.db, channelId);
   if (!channel) return;
-  const gateway = ctx.db
+  const gateway = await ctx.db
     .select({ enabled: gateways.enabled })
     .from(gateways)
     .where(eq(gateways.id, gatewayId))
     .get();
   if (gateway?.enabled !== true) return;
-  send(ctx, channel, gatewayId);
+  await send(ctx, channel, gatewayId);
 }
 
 /** 붙은 플러그인 하나를 가르는 값 — 다시 붙으면 connectedAt 이 바뀐다. 플러그인이 없거나 꺼진 Gateway 는 null */
@@ -137,12 +141,13 @@ export function watchPluginHellos(
     const now = plugins();
     for (const [gatewayId, key] of now) {
       if (key === null || seen.get(gatewayId) === key) continue;
-      try {
-        for (const channelId of channelsOnGateway(ctx.db, gatewayId))
-          syncPromptToGateway(ctx, channelId, gatewayId);
-      } catch (err) {
-        ctx.logger.error({ err, gatewayId }, "channel prompt resync on plugin hello failed");
-      }
+      ctx.db.later(
+        async () => {
+          for (const channelId of await channelsOnGateway(ctx.db, gatewayId))
+            await syncPromptToGateway(ctx, channelId, gatewayId);
+        },
+        (err) => ctx.logger.error({ err, gatewayId }, "channel prompt resync on plugin hello failed"),
+      );
     }
     seen = now;
   });

@@ -71,10 +71,10 @@ async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
   const bus = new ServerBus();
   const logger = { warn: vi.fn(), error: vi.fn() };
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
-  const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general", relayPolicy });
+  const channel = await createChannel(db, { workspaceId, createdBy: userId, name: "general", relayPolicy });
   const member = async (handle: string): Promise<Agent> => {
     const agent = await createAgent(db, { workspaceId, providerAgentId: handle, handle, name: handle });
-    addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
+    await addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
     return agent;
   };
   const dev = await member("dev");
@@ -234,7 +234,7 @@ describe("components service — interact", () => {
   it("카드 대상 에이전트가 채널에서 빠지면 VALIDATION — 저장·소비 없음", async () => {
     const t = await setup();
     const message = await t.card(t.dev);
-    removeMember(t.db, t.channel.id, t.dev.id);
+    await removeMember(t.db, t.channel.id, t.dev.id);
     await expect(interact(t.deps, t.click(message, "go"))).rejects.toMatchObject({
       body: { code: "VALIDATION" },
     });
@@ -651,7 +651,7 @@ describe("components service — interact", () => {
   it("retry_run 대상 에이전트가 채널에서 빠졌으면 VALIDATION — 저장·소비·런 없음", async () => {
     const t = await setup();
     const { notice } = await failedRun(t, { agent: t.dev, triggerKind: "mention" });
-    removeMember(t.db, t.channel.id, t.dev.id);
+    await removeMember(t.db, t.channel.id, t.dev.id);
     await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
       body: { code: "VALIDATION" },
     });
@@ -689,7 +689,7 @@ describe("components service — interact", () => {
       fromAgent: t.dev,
     });
     // 반대 방향(fin → dev)만 남긴다 — 원래 런의 쌍은 dev → fin
-    updateChannel(t.db, t.channel.id, {
+    await updateChannel(t.db, t.channel.id, {
       relayPolicy: { maxRelayTurns: 4, allowPairs: [{ from: t.fin.id, to: t.dev.id }] },
     });
     await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
@@ -699,7 +699,7 @@ describe("components service — interact", () => {
     expect(t.interactionRows()).toEqual([]);
     expect((await getMessage(t.db, notice.id))?.componentState?.consumed).toEqual([]);
 
-    updateChannel(t.db, t.channel.id, {
+    await updateChannel(t.db, t.channel.id, {
       relayPolicy: { maxRelayTurns: 4, allowPairs: [{ from: t.dev.id, to: t.fin.id }] },
     });
     await interact(t.deps, t.click(notice, "retry_run"));
@@ -767,7 +767,7 @@ describe("components service — interact", () => {
   it("다른 워크스페이스 채널의 메시지는 NOT_FOUND", async () => {
     const t = await setup();
     const other = seedWorkspace(t.db, { userHandle: "stranger" });
-    const channel = createChannel(t.db, {
+    const channel = await createChannel(t.db, {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "x",

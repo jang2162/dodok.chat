@@ -79,13 +79,13 @@ async function seed(app: App): Promise<{ channelId: string; conversationId: stri
       gatewayId: FAKE_GATEWAY_ID,
     });
   const [dev, fin] = [await agent("dev"), await agent("fin")];
-  const channel = createChannel(app.db, {
+  const channel = await createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
     name: "late",
   });
   for (const a of [dev, fin])
-    addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
+    await addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
   const { headers } = await login(app);
   const subscribed = await app.fastify.inject({
     method: "POST",
