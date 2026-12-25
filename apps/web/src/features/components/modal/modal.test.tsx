@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { toast } from "@/ui/toast";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWireStatus } from "@/realtime/wire";
 import { createFakeSocket, type FakeSocket } from "../../../../test/fakeSocket";
 import { msg, uid, USER } from "../../../../test/fixtures";
@@ -52,32 +52,32 @@ async function open() {
   return screen.findByRole("dialog", { name: "새 작업" });
 }
 const submit = (dialog: HTMLElement) => userEvent.click(within(dialog).getByRole("button", { name: "제출" }));
+const BAD_DATE = "날짜 형식이 올바르지 않습니다";
+const withDate = (over: { default?: string; required?: boolean } = {}) =>
+  withModal({ fields: [{ type: "date", id: "d", label: "마감", ...over }] });
 const sentValues = () => fake?.sentOf("component.interact").map((p) => (p as { values: unknown }).values);
 
-/** 브라우저는 못 읽는 입력(number 의 「e」, date 의 「02/31」)에 value 를 "" 로 두고 validity.badInput 을 켠다 — jsdom 은 몰라서 흉내 낸다 */
+/** 브라우저는 못 읽는 입력(number 의 「e」)에 value 를 "" 로 두고 validity.badInput 을 켠다 — jsdom 은 몰라서 흉내 낸다 */
 function setBadInput(input: HTMLElement, badInput: boolean) {
   Object.defineProperty(input, "validity", { configurable: true, value: { badInput } });
 }
 
-/**
- * Chrome 의 date 칸이 키의 기본 동작으로 하는 일을 흉내 낸다 — jsdom 은 조각 입력을 몰라 부분 입력에 아무것도 안 바꾼다.
- * 조각 하나만 본다: 숫자는 그 조각에 쌓이고, Backspace·Delete 는 조각을 비우고, 빈 칸의 ↑·↓ 는 연도를 채운다.
- * 조각에 무엇이든 있으면 부분 입력이라 value 는 "" 그대로이고 badInput 만 켜진다(완성은 여기서 다루지 않는다).
- * 기본 동작은 keydown 처리기(React 루트) **뒤**, keyup 앞에 일어난다 — 그래서 document 의 keydown(버블)에서 바꾼다
- */
-function dateSegment(input: HTMLElement, typed = "") {
-  let segment = typed;
-  const sync = () => setBadInput(input, segment !== "");
-  sync();
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.target !== input) return;
-    if (/^\d$/.test(e.key)) segment += e.key;
-    else if (e.key === "Backspace" || e.key === "Delete") segment = "";
-    else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && segment === "") segment = "2026";
-    sync();
-  };
-  document.addEventListener("keydown", onKeyDown);
-  onTestFinished(() => document.removeEventListener("keydown", onKeyDown));
+/** 날짜 칸 하나 — 연·월·일 칸의 묶음 */
+const dateGroup = (dialog: HTMLElement, name = "마감") => within(dialog).getByRole("group", { name });
+const datePart = (group: HTMLElement, type: "year" | "month" | "day") => {
+  const part = within(group)
+    .getAllByRole("spinbutton")
+    .find((p) => p.getAttribute("data-type") === type);
+  if (!part) throw new Error(`${type} 칸이 없다`);
+  return part;
+};
+/** 칸을 골라 숫자(나 키)를 친다 */
+async function typeDate(group: HTMLElement, parts: Partial<Record<"year" | "month" | "day", string>>) {
+  for (const type of ["year", "month", "day"] as const) {
+    if (parts[type] === undefined) continue;
+    await userEvent.click(datePart(group, type));
+    await userEvent.keyboard(parts[type]);
+  }
 }
 
 beforeEach(() => {
@@ -192,7 +192,10 @@ describe("모달 — 필드 7종", () => {
     const number = within(dialog).getByRole("spinbutton", { name: "개수" });
     expect(number).toHaveAttribute("min", "1");
     expect(number).toHaveAttribute("max", "5");
-    expect(within(dialog).getByLabelText(/^마감/)).toHaveAttribute("type", "date");
+    // 빈 칸은 날짜가 아니라 채울 자리를 보인다 — Safari 의 날짜 입력은 빈 칸에 오늘을 그렸다
+    const parts = within(dateGroup(dialog)).getAllByRole("spinbutton");
+    expect(parts).toHaveLength(3);
+    for (const part of parts) expect(part).toHaveAttribute("data-placeholder");
     const tags = within(dialog).getByRole("group", { name: "태그" });
     expect(within(tags).getAllByRole("checkbox")).toHaveLength(2);
     expect(within(tags).queryAllByRole("radio")).toEqual([]);
@@ -245,7 +248,9 @@ describe("모달 — 필드 7종", () => {
     const dialog = await open();
     expect(within(dialog).getByLabelText(/^제목/)).toHaveValue("보고서");
     expect(within(dialog).getByLabelText(/^개수/)).toHaveValue(3);
-    expect(within(dialog).getByLabelText(/^마감/)).toHaveValue("2026-09-30");
+    expect(datePart(dateGroup(dialog), "year")).toHaveTextContent("2026");
+    expect(datePart(dateGroup(dialog), "month")).toHaveTextContent("09");
+    expect(datePart(dateGroup(dialog), "day")).toHaveTextContent("30");
     expect(within(dialog).getByRole("checkbox", { name: "동의" })).toBeChecked();
     expect(within(dialog).getByRole("radio", { name: "낮음" })).toBeChecked();
     expect(within(dialog).getByRole("radio", { name: "높음" })).not.toBeChecked();
@@ -398,168 +403,87 @@ describe("모달 — 제출", () => {
     expect(sentValues()).toEqual([{ fields: { n: 3 } }]);
   });
 
-  it("키로 끝까지 친 날짜가 그대로 나간다 — 마지막 키를 뗀 것(keyup)이 칸 값을 지우지 않는다", async () => {
+  it("친 날짜가 YYYY-MM-DD 로 나간다", async () => {
     fake?.onAck("component.interact", () => OK);
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
-    renderWithClient(<Components message={message} />);
+    renderWithClient(<Components message={withDate()} />);
     const dialog = await open();
-    // keyup 이 칸 값(e.currentTarget.value)을 읽는다 — 그 출처가 바뀌면 완성한 날짜가 마지막 keyup 에 지워진다(c2-t4 재리뷰 D7)
-    await userEvent.type(within(dialog).getByLabelText(/^마감/), "2026-09-30");
+    await typeDate(dateGroup(dialog), { year: "2026", month: "09", day: "30" });
     await submit(dialog);
     expect(sentValues()).toEqual([{ fields: { d: "2026-09-30" } }]);
   });
 
-  it("빈 date 칸의 부분 입력도 막는다 — 이벤트가 하나도 안 와도, 지우면 다시 보낼 수 있다", async () => {
+  it("손대지 않은 기본 날짜도 그대로 나가고, 다 지우면 빠진다", async () => {
     fake?.onAck("component.interact", () => OK);
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
-    renderWithClient(<Components message={message} />);
+    renderWithClient(<Components message={withDate({ default: "2026-09-30" })} />);
+    await submit(await open());
+    expect(sentValues()).toEqual([{ fields: { d: "2026-09-30" } }]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("기본 날짜를 다 지우면 싣지 않는다", async () => {
+    fake?.onAck("component.interact", () => OK);
+    renderWithClient(<Components message={withDate({ default: "2026-09-30" })} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
-    setBadInput(input, true);
-    // Chrome 은 부분 날짜(「02/31」까지)에 value "" 와 badInput 만 두고 input·change 를 하나도 안 낸다.
-    // user-event 도 온전한 날짜가 아니면 이벤트를 안 낸다
-    await userEvent.type(input, "2026-02");
-    expect(input).toHaveValue("");
-    await submit(dialog);
-    expect(sentValues()).toEqual([]);
-    expect(input).toHaveAccessibleDescription("날짜 형식이 올바르지 않습니다");
-    // 지워도 이벤트가 없다 — 제출하는 순간 다시 읽는다
-    setBadInput(input, false);
+    const back = "{Backspace}{Backspace}";
+    await typeDate(dateGroup(dialog), { year: back + back, month: back, day: back });
     await submit(dialog);
     expect(sentValues()).toEqual([{ fields: {} }]);
   });
 
-  it("date 의 부분 입력을 다 지우면 형식 오류가 바로 내려간다 — 이벤트가 없어도 키를 뗀 것으로", async () => {
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
-    renderWithClient(<Components message={message} />);
+  it.each([
+    ["빈 칸에 연도만 친 것", {}, { year: "2026" }],
+    ["기본 날짜에서 일만 지운 것", { default: "2026-09-30" }, { day: "{Backspace}{Backspace}" }],
+    ["없는 날짜(2월 30일)", {}, { year: "2026", month: "02", day: "30" }],
+  ])("%s 은 보내지 않고 형식 오류로 막는다 — 앞의 날짜를 몰래 보내지 않는다", async (_, over, parts) => {
+    fake?.onAck("component.interact", () => OK);
+    renderWithClient(<Components message={withDate(over)} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
-    dateSegment(input);
-    await userEvent.type(input, "2026");
+    await typeDate(dateGroup(dialog), parts);
     await submit(dialog);
-    expect(input).toHaveAccessibleDescription("날짜 형식이 올바르지 않습니다");
-    // Chrome 은 지울 때도 input·change 를 안 낸다 — keydown·keyup 만
-    await userEvent.type(input, "{Backspace}");
-    expect(input).not.toHaveAttribute("aria-describedby");
-    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(sentValues()).toEqual([]);
+    expect(within(dialog).getByText(BAD_DATE)).toBeVisible();
+    expect(dateGroup(dialog)).toHaveAccessibleDescription(expect.stringContaining(BAD_DATE));
   });
 
-  it("필수 오류 뒤 date 에 부분 입력을 치면 「필수 항목입니다」가 내려간다 — 친 것이 있으니", async () => {
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
-    renderWithClient(<Components message={message} />);
+  it("부분 입력을 고치면 형식 오류가 바로 내려가고, 마저 채우면 보낸다", async () => {
+    fake?.onAck("component.interact", () => OK);
+    renderWithClient(<Components message={withDate()} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
+    const group = dateGroup(dialog);
+    await typeDate(group, { year: "2026" });
     await submit(dialog);
-    expect(input).toHaveAccessibleDescription("필수 항목입니다");
-    dateSegment(input);
-    await userEvent.type(input, "2026");
-    expect(input).not.toHaveAttribute("aria-describedby");
+    expect(within(dialog).getByText(BAD_DATE)).toBeVisible();
+    await typeDate(group, { month: "09" });
+    await waitFor(() => expect(within(dialog).queryByText(BAD_DATE)).toBeNull());
+    await typeDate(group, { day: "30" });
+    await submit(dialog);
+    expect(sentValues()).toEqual([{ fields: { d: "2026-09-30" } }]);
   });
 
-  it("date 칸을 「{Delete}」로 지워도 그 칸의 오류가 내려간다", async () => {
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
-    renderWithClient(<Components message={message} />);
-    const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
-    dateSegment(input);
-    await userEvent.type(input, "2026");
-    await submit(dialog);
-    expect(input).toHaveAccessibleDescription("날짜 형식이 올바르지 않습니다");
-    await userEvent.type(input, "{Delete}");
-    expect(input).not.toHaveAttribute("aria-describedby");
-  });
-
-  it.each(["{ArrowUp}", "{ArrowDown}"])(
-    "빈 date 칸을 「%s」로 채워도 그 칸의 오류가 내려간다 — 연도가 채워져 부분 입력이 된다",
-    async (key) => {
-      const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
-      renderWithClient(<Components message={message} />);
+  it.each(["2026", "{ArrowUp}"])(
+    "필수 오류 뒤 「%s」 로 칸을 채우면 「필수 항목입니다」가 내려간다",
+    async (keys) => {
+      renderWithClient(<Components message={withDate({ required: true })} />);
       const dialog = await open();
-      const input = within(dialog).getByLabelText(/^마감/);
-      dateSegment(input);
       await submit(dialog);
-      expect(input).toHaveAccessibleDescription("필수 항목입니다");
-      await userEvent.type(input, key);
-      expect(input).not.toHaveAttribute("aria-describedby");
+      expect(within(dialog).getByText("필수 항목입니다")).toBeVisible();
+      await typeDate(dateGroup(dialog), { year: keys });
+      await waitFor(() => expect(within(dialog).queryByText("필수 항목입니다")).toBeNull());
     },
   );
 
-  /**
-   * 키 롤오버 — 숫자·Backspace 를 떼기 전에 Enter 를 누르면 Enter 의 암묵 제출이 띄운 오류 뒤에 그 키의 keyup 이 온다.
-   * 키 이름으로 고친 것을 가르면 그 keyup 이 방금 뜬 오류를 지워 전송도 문구도 없는 제출이 된다(c2-t4 재리뷰 2 B10·B11)
-   */
-  it("부분 날짜에서 숫자를 떼기 전에 Enter 를 눌러도 형식 오류가 남는다(롤오버)", async () => {
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감" }] });
-    renderWithClient(<Components message={message} />);
+  it("칸을 바꾸지 않는 키나 들어오기만 한 것은 오류를 내리지 않는다", async () => {
+    renderWithClient(<Components message={withDate({ required: true })} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
-    dateSegment(input);
-    await userEvent.click(input);
-    await userEvent.keyboard("202{6>}{Enter}{/6}");
-    expect(sentValues()).toEqual([]);
-    expect(input).toHaveAccessibleDescription("날짜 형식이 올바르지 않습니다");
-  });
-
-  it("부분 날짜를 Backspace 로 지우며 떼기 전에 Enter 를 눌러도 필수 오류가 남는다(롤오버)", async () => {
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
-    renderWithClient(<Components message={message} />);
-    const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
-    dateSegment(input);
-    await userEvent.click(input);
-    await userEvent.keyboard("2026{Enter}");
-    expect(input).toHaveAccessibleDescription("날짜 형식이 올바르지 않습니다");
-    await userEvent.keyboard("{Backspace>}{Enter}{/Backspace}");
-    expect(sentValues()).toEqual([]);
-    expect(input).toHaveAccessibleDescription("필수 항목입니다");
-  });
-
-  it("빈 date 칸에서 칸을 안 바꾸는 키(글자·구분자·Backspace)는 오류를 안 내린다", async () => {
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
-    renderWithClient(<Components message={message} />);
-    const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
-    dateSegment(input);
     await submit(dialog);
-    expect(input).toHaveAccessibleDescription("필수 항목입니다");
-    await userEvent.type(input, "a/{Backspace}");
-    expect(input).toHaveAccessibleDescription("필수 항목입니다");
+    await typeDate(dateGroup(dialog), { year: "a/{Backspace}{Tab}" });
+    expect(within(dialog).getByText("필수 항목입니다")).toBeVisible();
   });
 
-  it("date 칸에서 Enter 로 제출해도 오류가 남는다 — 그 Enter 를 뗀 것은 칸을 고친 것이 아니다", async () => {
-    fake?.onAck("component.interact", () => OK);
-    const message = withModal({ fields: [{ type: "date", id: "d", label: "마감", required: true }] });
-    renderWithClient(<Components message={message} />);
+  it("첫 칸이 날짜면 열 때 그 칸이 초점을 받는다", async () => {
+    renderWithClient(<Components message={withDate()} />);
     const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
-    await userEvent.type(input, "{Enter}");
-    expect(sentValues()).toEqual([]);
-    expect(input).toHaveAccessibleDescription("필수 항목입니다");
-  });
-
-  it("Tab 으로 date 칸에 들어오기만 해서는 오류가 안 내려간다", async () => {
-    const message = withModal({
-      fields: [
-        { type: "text", id: "t", label: "제목" },
-        { type: "date", id: "d", label: "마감", required: true },
-      ],
-    });
-    renderWithClient(<Components message={message} />);
-    const dialog = await open();
-    const input = within(dialog).getByLabelText(/^마감/);
-    await submit(dialog);
-    expect(input).toHaveAccessibleDescription("필수 항목입니다");
-    await userEvent.click(within(dialog).getByLabelText(/^제목/));
-    // Tab 의 keydown 은 앞 칸에, keyup 은 들어온 칸에 난다
-    await userEvent.tab();
-    expect(input).toHaveFocus();
-    expect(input).toHaveAccessibleDescription("필수 항목입니다");
-    // 뒤로(Shift+Tab) 들어와도 — Shift 를 늦게 떼면 그 keyup 도 이 칸에 난다
-    await userEvent.tab();
-    expect(within(dialog).getByRole("button", { name: "취소" })).toHaveFocus();
-    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(input).toHaveFocus();
-    expect(input).toHaveAccessibleDescription("필수 항목입니다");
+    expect(within(dateGroup(dialog)).getAllByRole("spinbutton")[0]).toHaveFocus();
   });
 
   it("필수 칸이어도 못 읽는 입력이면 「필수 항목입니다」가 아니라 까닭을 말한다 — 친 것이 있으니", async () => {
@@ -573,14 +497,13 @@ describe("모달 — 제출", () => {
     renderWithClient(<Components message={message} />);
     const dialog = await open();
     const number = within(dialog).getByLabelText(/^개수/);
-    const date = within(dialog).getByLabelText(/^마감/);
     setBadInput(number, true);
-    setBadInput(date, true);
+    await typeDate(dateGroup(dialog), { year: "2026" });
     await userEvent.type(number, "-");
     await submit(dialog);
     expect(sentValues()).toEqual([]);
     expect(number).toHaveAccessibleDescription("숫자를 입력하세요");
-    expect(date).toHaveAccessibleDescription("날짜 형식이 올바르지 않습니다");
+    expect(within(dialog).getByText(BAD_DATE)).toBeVisible();
     expect(within(dialog).queryByText("필수 항목입니다")).toBeNull();
   });
 
@@ -649,7 +572,7 @@ describe("모달 — 칸 id 가 Object.prototype 의 이름이어도(옛 행·�
     );
     renderWithClient(<Components message={message} />);
     const dialog = await open();
-    expect(within(dialog).getByLabelText(/^마감/)).not.toHaveAttribute("aria-invalid");
+    expect(dateGroup(dialog)).not.toHaveAttribute("data-invalid");
     expect(within(dialog).getByRole("group", { name: "태그" })).not.toHaveAttribute("aria-describedby");
     await userEvent.type(within(dialog).getByLabelText(/^제목/), "보고서");
     await submit(dialog);

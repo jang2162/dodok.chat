@@ -16,6 +16,7 @@
     "@dnd-kit/sortable": "10.0.0",
     "@dnd-kit/utilities": "3.2.2",
     "@dodok/shared": "workspace:*",
+    "@internationalized/date": "3.12.4",
     "@streamdown/cjk": "1.0.3",
     "@tanstack/query-async-storage-persister": "5.103.1",
     "@tanstack/query-persist-client-core": "5.103.1",

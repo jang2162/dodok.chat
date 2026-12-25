@@ -1,7 +1,8 @@
-import { Checkbox, TextInput, Textarea } from "@develma/ui";
+import { Checkbox, DatePicker, TextInput, Textarea } from "@develma/ui";
+import { type CalendarDate, parseDate } from "@internationalized/date";
 import { Field } from "@/ui/field";
 import type { Field as ModalFieldSpec } from "@dodok/shared";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { OptionList } from "../OptionList";
 
@@ -20,23 +21,71 @@ const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string =>
 /** number 칸의 값 — 비면 undefined. 못 읽는 입력(「e」「-」「1e」)도 value 는 "" 라 여기서는 빈 칸과 같다(`unreadableFieldIds`) */
 const numberOf = (el: HTMLInputElement) => (el.value === "" ? undefined : Number(el.value));
 
-/**
- * date 칸이 브라우저 안에서 쥔 상태 — 부분 입력은 value 가 "" 이고 badInput 만 켜지므로 둘을 함께 본다.
- * 키를 누를 때 적어 두고 뗄 때 견줘 **달라졌을 때만** 칸을 고친 것으로 본다(`ModalField` 의 date).
- * 키 이름으로 가르면(편집 키 허용 목록) 떼기 전에 Enter 를 누른 롤오버(`202` → 6↓ Enter↓ 6↑)에서 늦게 온 keyup 이
- * 암묵 제출이 방금 띄운 오류를 지운다. 부분 입력끼리 바뀌는 것(`2026` → `2027`)은 못 보지만 그때의 「날짜 형식」 문구는 여전히 참이다
- */
-const dateState = (el: HTMLInputElement) => `${el.value}|${el.validity.badInput}`;
+/** 화면 값(`YYYY-MM-DD`) → 날짜. 계약 밖의 옛 행처럼 못 읽는 값이면 빈 칸 */
+function dateOf(v: string): CalendarDate | undefined {
+  try {
+    return parseDate(v);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
- * 브라우저가 못 읽는 입력을 쥔 칸(number·date)의 id — 제출하는 순간 칸의 `validity.badInput` 을 읽는다.
- * 못 읽는 입력은 value 가 "" 라 화면 값(state)으로는 빈 칸과 같다: 빈 number 칸의 「e」「-」는 value 가 그대로여서
- * React onChange 가 안 불리고, date 의 부분 입력(「02/31」)은 input·change 이벤트조차 없다.
+ * 읽을 수 없는 입력을 쥔 칸(number·date)의 id — 제출하는 순간 칸에서 읽는다.
+ * 빈 number 칸의 「e」「-」는 value 가 "" 라 화면 값(state)으로는 빈 칸과 같다. date 는 덜 채웠거나 없는 날짜면 화면 값에 앞의
+ * 날짜가 남아 있다 — ui 의 `DatePicker` 가 폼을 막으려고 두는 검사 칸(`data-ui-guard`)을 읽는다.
  * 칸은 name 이 아니라 `data-field-id` 로 찾는다 — 칸 id 가 「elements」「submit」 같으면 name 이 form 의 속성을 가린다
  */
 export function unreadableFieldIds(form: HTMLFormElement): string[] {
-  return [...form.querySelectorAll<HTMLInputElement>("input[data-field-id]")].flatMap((el) =>
-    el.validity.badInput && el.dataset.fieldId ? [el.dataset.fieldId] : [],
+  return [...form.querySelectorAll<HTMLElement>("[data-field-id]")].flatMap((el) => {
+    const input = el instanceof HTMLInputElement ? el : el.querySelector<HTMLInputElement>("[data-ui-guard]");
+    const bad = input?.validity.badInput || input?.validity.customError;
+    return bad && el.dataset.fieldId ? [el.dataset.fieldId] : [];
+  });
+}
+
+type DateFieldProps = {
+  id: string;
+  frame: { label: string; errorMessage: string | undefined; isInvalid: boolean; isRequired: boolean };
+  value: string;
+  onChange(next: string): void;
+};
+
+/**
+ * date 칸 — 네이티브(`type="date"`)가 아니다: Safari 는 빈 칸에 오늘을 그려 고른 것처럼 보인다.
+ * 일부만 고친 것은 `onChange` 가 오지 않으므로 칸의 글이 바뀌는 것을 보고 알린다 — 그 칸의 오류를 내리게. 값은 앞의 것 그대로다
+ */
+function DateField({ id, frame, value, onChange }: DateFieldProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const live = useRef({ value, onChange });
+  live.current = { value, onChange };
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // 오류 문구도 이 안에 그려진다 — 연·월·일 칸만 본다
+    const read = () => [...el.querySelectorAll('[role="spinbutton"]')].map((s) => s.textContent).join("|");
+    let before = read();
+    const observer = new MutationObserver(() => {
+      const now = read();
+      if (now === before) return;
+      before = now;
+      live.current.onChange(live.current.value);
+    });
+    observer.observe(el, { subtree: true, childList: true, characterData: true });
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div ref={box} data-field-id={id}>
+      <Field {...frame}>
+        <DatePicker
+          defaultValue={dateOf(value) ?? null}
+          onChange={(next) => {
+            live.current.value = next?.toString() ?? "";
+            onChange(live.current.value);
+          }}
+        />
+      </Field>
+    </div>
   );
 }
 
@@ -44,8 +93,6 @@ export function unreadableFieldIds(form: HTMLFormElement): string[] {
  * 모달 필드 한 칸(스펙 5.4) — 필드 7종 → 위젯. 이름·오류·필수 표시는 ui 의 `Field` 가 잇는다
  */
 export function ModalField({ field, value, error, onChange }: Props) {
-  // date 칸: 마지막 keydown 때의 칸 상태(`dateState`). 칸을 떠나면 버린다 — 다른 데서 누른 키의 keyup 을 견주지 않게
-  const keyDownState = useRef<string | undefined>(undefined);
   const invalid = error !== undefined;
   const frame = {
     label: field.label,
@@ -99,30 +146,7 @@ export function ModalField({ field, value, error, onChange }: Props) {
       );
       break;
     case "date":
-      widget = (
-        <Field {...frame}>
-          {/* 부분 입력(「2026」만)은 치거나 지워도 input·change 가 안 난다 — 키를 누르기 전과 뗀 뒤의 칸 상태가 다르면
-              칸을 고친 것으로 알고 그 칸의 오류를 내린다(`dateState`). Tab·Shift 의 keyup 은 keydown 없이 들어온다 */}
-          <TextInput
-            type="date"
-            data-field-id={field.id}
-            value={text(value)}
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={(e) => {
-              keyDownState.current = dateState(e.currentTarget);
-            }}
-            onKeyUp={(e) => {
-              const before = keyDownState.current;
-              const now = dateState(e.currentTarget);
-              keyDownState.current = now;
-              if (before !== undefined && before !== now) onChange(e.currentTarget.value);
-            }}
-            onBlur={() => {
-              keyDownState.current = undefined;
-            }}
-          />
-        </Field>
-      );
+      widget = <DateField id={field.id} frame={frame} value={text(value)} onChange={onChange} />;
       break;
     case "select":
       widget = (

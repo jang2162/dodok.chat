@@ -143,8 +143,8 @@ const unreadableError = (f: Field) => (f.type === "date" ? BAD_DATE : NOT_NUMBER
 
 /**
  * 제출 전 화면 검사(스펙 5.4, 순수) — 필드 id → 오류 문구. 없으면 {}.
- * `unreadable` 은 브라우저가 못 읽는 입력을 쥔 칸(number·date)의 id — 값은 비었어도 사용자는 친 것이 있으니
- * 통과시키거나(선택 칸이 소리 없이 빠진다) 「필수 항목입니다」로 말하지 않고 형식 오류로 막는다
+ * `unreadable` 은 읽을 수 없는 입력을 쥔 칸(number·date)의 id — 값은 비었거나 앞의 것이어도 사용자는 친 것이 있으니
+ * 통과시키거나(선택 칸이 소리 없이 빠지거나 앞의 날짜가 나간다) 「필수 항목입니다」로 말하지 않고 형식 오류로 막는다
  */
 export function validateFields(
   fields: Field[],
