@@ -275,7 +275,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
 
     // dev 가 두 세션에서 불린 적이 있다 — 런 없는 정본은 서버가 만든 세션의 키로만 받는다
     const devId = agentIdByProvider(app, "dev");
-    seedAgentSession(app.db, { conversationId: s.conversationId, agentId: devId });
+    await seedAgentSession(app.db, { conversationId: s.conversationId, agentId: devId });
     const ack = await app.orchestrator.onCanonical(
       runless(s.conversationId, "runless-closed"),
       "openclaw",
@@ -293,7 +293,7 @@ describe("연결을 닫으며 끝낸 런에 늦게 온 정본", () => {
 
     // 대조 — 같은 채널의 열린 세션이면 런 없는 정본도 푸시된다(이 사례가 푸시 경로를 실제로 탄다)
     const open = seedConversation(app.db, s.channelId);
-    seedAgentSession(app.db, { conversationId: open, agentId: devId });
+    await seedAgentSession(app.db, { conversationId: open, agentId: devId });
     const openAck = await app.orchestrator.onCanonical(
       runless(open, "runless-open"),
       "openclaw",

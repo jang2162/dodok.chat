@@ -720,8 +720,8 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     const interactionId = uuid();
     const approval = pendingApproval(channel.id);
     const runs = {
-      activeRuns: vi.fn((_channelId: string) => [run]),
-      pendingApprovals: vi.fn((_channelId: string) => [approval]),
+      activeRuns: vi.fn(async (_channelId: string) => [run]),
+      pendingApprovals: vi.fn(async (_channelId: string) => [approval]),
       resolveApproval: vi.fn(
         async (_input: { approvalId: string; decision: ApprovalDecision; userId: string }) => {},
       ),

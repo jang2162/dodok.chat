@@ -193,15 +193,15 @@ describe("pendingMessageChangesFor", () => {
     expect(pending(c, { since: 5, deliveredUpTo: 4 }).changes[0]?.text).toHaveLength(1000);
   });
 
-  it("advanceMessageChangesCursor 는 뒤로 가지 않는다", () => {
+  it("advanceMessageChangesCursor 는 뒤로 가지 않는다", async () => {
     const c = setup();
-    const { session } = ensureSession(c.db, new FakeAdapter(), {
+    const { session } = await ensureSession(c.db, new FakeAdapter(), {
       conversationId: c.conversationId,
       agentId: c.agentId,
     });
     advanceMessageChangesCursor(c.db, session.id, at(10));
     advanceMessageChangesCursor(c.db, session.id, at(5));
-    expect(getSessionRow(c.db, session.id)?.editsSeenAt).toEqual(at(10));
+    expect((await getSessionRow(c.db, session.id))?.editsSeenAt).toEqual(at(10));
   });
 });
 

@@ -2066,7 +2066,7 @@ describe("orchestrator", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN", message: "이 대화에만 보낼 수 있습니다" });
     expect(t.db.select().from(messages).where(eq(messages.externalId, "no-session")).all()).toEqual([]);
 
-    seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.agentId });
+    await seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.agentId });
     const ack = await t.orch.onCanonical(
       t.outbound({ text: "혼잣말", replyToInboundId: uuid() }),
       "openclaw",
@@ -2093,7 +2093,7 @@ describe("orchestrator", () => {
     const t = setup();
     const created: Array<{ message: Message; silent?: true }> = [];
     t.bus.on("message.created", (p) => created.push(p));
-    seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.agentId });
+    await seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.agentId });
     // 사람(@owner 꼴)을 부르는 본문 — 푸시 트리거는 silent 가 없을 때만 대상을 찾는다
     const before = await t.orch.onCanonical(
       t.outbound({ text: `<@u:${t.userId}> 보관 전` }),
@@ -2156,7 +2156,7 @@ describe("orchestrator", () => {
     const second = createChannel(t.db, { workspaceId: t.workspaceId, createdBy: t.userId, name: "second" });
     addMember(t.db, second.id, { memberType: "agent", memberId: t.agentId }, t.logger);
     const secondConversation = seedConversation(t.db, second.id);
-    seedAgentSession(t.db, { conversationId: secondConversation, agentId: t.agentId });
+    await seedAgentSession(t.db, { conversationId: secondConversation, agentId: t.agentId });
     const crossed = await t.orch.onCanonical(
       t.outbound({
         conversationId: secondConversation,
@@ -2767,7 +2767,11 @@ describe("orchestrator", () => {
     it("런 없는 정본은 세션 키의 스레드에 저장하고, 채널 키에 threadId 가 붙으면 거절한다", async () => {
       const t = setup();
       const root = await t.say("루트");
-      seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.agentId, threadRootId: root.id });
+      await seedAgentSession(t.db, {
+        conversationId: t.conversationId,
+        agentId: t.agentId,
+        threadRootId: root.id,
+      });
       const { messageId } = await t.orch.onCanonical(
         t.outbound({ text: "혼잣말", sessionKey: `${t.sessionKey}:thread:${root.id}`, threadId: root.id }),
         "openclaw",
@@ -3057,10 +3061,12 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
         createdAt: T0,
       })
       .run();
-    const session = ensureSession(t.db, t.adapter, {
-      conversationId: t.conversationId,
-      agentId: t.agentId,
-    }).session;
+    const session = (
+      await ensureSession(t.db, t.adapter, {
+        conversationId: t.conversationId,
+        agentId: t.agentId,
+      })
+    ).session;
     const answer = await createAgentMessage(t.db, new ServerBus(), {
       conversationId: t.conversationId,
       agentId: t.agentId,

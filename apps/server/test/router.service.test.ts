@@ -517,11 +517,11 @@ describe("router service — 세션에 초대한 에이전트 [세션 에이전�
 });
 
 describe("createServices — 라우터·오케스트레이터 상호 참조", () => {
-  function boot(opts: { appOrigin?: string } = {}) {
+  async function boot(opts: { appOrigin?: string } = {}) {
     const t = setup();
     const adapter = new FakeAdapter();
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
-    const services = createServices({
+    const services = await createServices({
       db: t.db,
       bus: t.bus,
       logger: logger as unknown as Logger,
@@ -533,7 +533,7 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
   }
 
   it("사람 메시지 → 라우터 → 오케스트레이터 → adapter.send, 정본의 @멘션 → 릴레이 런 send", async () => {
-    const t = boot();
+    const t = await boot();
     try {
       const message = await t.human("@dev 시작");
       await t.services.router.routeMessage(message);
@@ -566,7 +566,7 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
         relayDepth: 1,
         rootMessageId: message.id,
       });
-      expect(t.services.runs.activeRuns(t.channel.id).map((r) => r.id)).toEqual(
+      expect((await t.services.runs.activeRuns(t.channel.id)).map((r) => r.id)).toEqual(
         listOpenRuns(t.db).map((r) => r.id),
       );
     } finally {
@@ -576,7 +576,7 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
   it("appOrigin 을 주면 트리거 글의 메시지 링크가 send 의 context.linkedMessages 로 실리고, 없으면 키가 없다(메시지 링크 스펙)", async () => {
     const origin = "https://app.test";
     for (const appOrigin of [origin, undefined]) {
-      const t = boot(appOrigin === undefined ? {} : { appOrigin });
+      const t = await boot(appOrigin === undefined ? {} : { appOrigin });
       try {
         const target = await t.human("링크할 글");
         const link = `${origin}${messageLinkPath({ channelId: target.channelId, conversationId: target.conversationId, messageId: target.id })}`;
@@ -593,11 +593,11 @@ describe("createServices — 라우터·오케스트레이터 상호 참조", ()
 });
 
 describe("createServices — 위임 모아 받기", () => {
-  function boot(relayPolicy?: z.input<typeof RelayPolicy>) {
+  async function boot(relayPolicy?: z.input<typeof RelayPolicy>) {
     const t = setup(relayPolicy);
     const adapter = new FakeAdapter();
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
-    const services = createServices({
+    const services = await createServices({
       db: t.db,
       bus: t.bus,
       logger: logger as unknown as Logger,
@@ -643,7 +643,7 @@ describe("createServices — 위임 모아 받기", () => {
     return { ...t, adapter, services, runsOf, latest, reply, settle, sentRunIds };
   }
 
-  async function delegateToFinAndOps(t: ReturnType<typeof boot>) {
+  async function delegateToFinAndOps(t: Awaited<ReturnType<typeof boot>>) {
     await t.services.router.routeMessage(await t.human("@dev 시작"));
     const ra = t.latest(t.dev);
     await t.reply(ra, "@fin @ops 나눠서 해 줘");
@@ -651,7 +651,7 @@ describe("createServices — 위임 모아 받기", () => {
   }
 
   it("agent reply mentioning its delegator does not start a relay run while gathering", async () => {
-    const t = boot();
+    const t = await boot();
     try {
       const { rf } = await delegateToFinAndOps(t);
       await t.reply(rf, "@dev 끝났어요");
@@ -665,7 +665,7 @@ describe("createServices — 위임 모아 받기", () => {
   });
 
   it("delegator is woken once after both members reply", async () => {
-    const t = boot();
+    const t = await boot();
     try {
       const { ra, rf, ro } = await delegateToFinAndOps(t);
       await t.reply(rf, "@dev fin 끝");
@@ -688,7 +688,7 @@ describe("createServices — 위임 모아 받기", () => {
   });
 
   it("ping-pong stops at maxRelayTurns", async () => {
-    const t = boot({ maxRelayTurns: 4 });
+    const t = await boot({ maxRelayTurns: 4 });
     try {
       await t.services.router.routeMessage(await t.human("@dev 시작"));
       let i = 0;
@@ -713,7 +713,7 @@ describe("createServices — 위임 모아 받기", () => {
   });
 
   it("wake queues behind a still-running delegator run", async () => {
-    const t = boot();
+    const t = await boot();
     try {
       await t.services.router.routeMessage(await t.human("@dev 시작"));
       const ra = t.latest(t.dev);
@@ -888,16 +888,16 @@ describe("subsession", () => {
     });
   });
 
-  function bootServices() {
+  async function bootServices() {
     const t = setup();
     // 서브세션을 여는 런을 시킨 사람은 세션을 만들 수 있어야 한다
-    t.db
+    await t.db
       .insert(memberships)
       .values({ id: uuid(), workspaceId: t.workspaceId, userId: t.userId, role: "owner" })
       .run();
     const adapter = new FakeAdapter();
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
-    const services = createServices({
+    const services = await createServices({
       db: t.db,
       bus: t.bus,
       logger: logger as unknown as Logger,
@@ -943,7 +943,7 @@ describe("subsession", () => {
   }
 
   /** ops 가 본 세션에서 fin 에게 서브세션을 연다 — ops 의 RA 는 끝난다 */
-  async function opsOpensForFin(t: ReturnType<typeof bootServices>) {
+  async function opsOpensForFin(t: Awaited<ReturnType<typeof bootServices>>) {
     await t.services.router.routeMessage(await t.human("@ops fin 에게 맡겨 줘"));
     const ra = t.latest(t.ops);
     const opened = await t.services.subsessions.openByAgent({
@@ -956,7 +956,7 @@ describe("subsession", () => {
   }
 
   it("mention of delegator inside subsession wakes delegator there", async () => {
-    const t = bootServices();
+    const t = await bootServices();
     try {
       const { ra, sub } = await opsOpensForFin(t);
       const brief = t.latest(t.fin);
@@ -976,7 +976,7 @@ describe("subsession", () => {
   });
 
   it("a mention between agents inside a subsession is an ordinary delegation there", async () => {
-    const t = bootServices();
+    const t = await bootServices();
     try {
       const { sub } = await opsOpensForFin(t);
       await t.reply(t.latest(t.fin), "@dev 이 부분 봐 줘");

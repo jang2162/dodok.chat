@@ -345,7 +345,7 @@ export const HANDLERS: Handlers = {
     authorize: (role) => authorizeRead(role),
     run: async (ctx, input) => {
       const channel = channelOf(ctx, input.channelId);
-      const handleOf = mentionHandleOf(ctx.db, ctx.workspaceId);
+      const handleOf = await mentionHandleOf(ctx.db, ctx.workspaceId);
       const members = listMembers(ctx.db, channel.id).map((m) => ({
         ...m,
         handle: handleOf(m.memberType === "agent" ? "a" : "u", m.memberId),
@@ -433,7 +433,7 @@ export const HANDLERS: Handlers = {
         ...(input.around === undefined ? {} : { aroundSeq: input.around }),
         ...(input.threadRootId === undefined ? {} : { scope: { threadRootId: input.threadRootId } }),
       });
-      const handleOf = mentionHandleOf(ctx.db, ctx.workspaceId);
+      const handleOf = await mentionHandleOf(ctx.db, ctx.workspaceId);
       const messages =
         input.threadRootId === undefined ? withThreadSummaries(ctx.db, page.messages) : page.messages;
       return {

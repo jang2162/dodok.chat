@@ -24,7 +24,7 @@ import { channelConversation, seedAgentSession, seedWorkspace } from "./helpers/
 
 // 멀티 Gateway 계획 태스크 1 — 런·정본·승인·대기열을 「연결 id + 세션 키」로 가른다. 두 Gateway 의 main 은 세션 키가 같다
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const openclaw = new FakeAdapter();
@@ -36,7 +36,8 @@ function setup() {
     ["g2", "집"],
     ["g3", "작업실"],
   ] as const) {
-    db.insert(gateways)
+    await db
+      .insert(gateways)
       .values({
         id,
         workspaceId,
@@ -62,7 +63,7 @@ function setup() {
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   for (const memberId of [office, home, coder])
     addMember(db, channel.id, { memberType: "agent", memberId }, logger);
-  const services = createServices({
+  const services = await createServices({
     db,
     bus,
     logger,
@@ -156,10 +157,10 @@ function setup() {
 }
 
 describe("연결 단위 대조", () => {
-  let t: ReturnType<typeof setup>;
-  beforeEach(() => {
+  let t: Awaited<ReturnType<typeof setup>>;
+  beforeEach(async () => {
     vi.useFakeTimers();
-    t = setup();
+    t = await setup();
   });
   afterEach(async () => {
     await t.services.orchestrator.stop();
@@ -307,7 +308,7 @@ describe("연결 단위 대조", () => {
     await t.mention(t.home);
     await t.mention(t.coder);
     await t.flush();
-    const targets = sessionRecoverTargets(t.db);
+    const targets = await sessionRecoverTargets(t.db);
     expect([...targets.keys()].sort()).toEqual(["g1", "g2"]);
     expect(targets.get("g1")).toEqual([{ sessionKey: t.sessionKey, agentId: "main" }]);
     expect(targets.get("g2")).toEqual([{ sessionKey: t.sessionKey, agentId: "main" }]);
@@ -438,7 +439,7 @@ describe("연결 단위 대조", () => {
     await t.flush();
     const row = t.db.select().from(approvals).where(eq(approvals.providerApprovalId, "runner:x")).get();
     expect(row).toMatchObject({ agentId: t.coder, connectionId: "tok-other" });
-    seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.coder });
+    await seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.coder });
     const { messageId } = await t.services.orchestrator.onCanonical(
       t.outbound({ agentId: "coder", sessionKey: coderKey }),
       "runner",

@@ -75,20 +75,20 @@ const SELECT_HIT = sql`m.id AS id, m.channel_id AS channelId, m.conversation_id 
  * 3글자 이상은 FTS MATCH(bm25 다음 최신순, 커서 페이지), 2글자는 LIKE(최근 90일·50개, 커서 없음 — `limited: true`).
  * 글자 수는 코드 포인트로 센다 — trigram 토큰이 코드 포인트 셋이고, SearchQuery 의 2~200 도 zod 4 가 코드 포인트로 잰다
  */
-export function searchMessages(
+export async function searchMessages(
   db: DbOrTx,
   workspaceId: string,
   reader: ChannelReader,
   q: SearchQuery,
   now: Date,
-): SearchResult {
+): Promise<SearchResult> {
   // 첨부 이름은 NFC 로 저장한다(attachments/service·db/nfc-backfill) — NFD 로 온 검색어(macOS 조합형)도 같은 꼴로. 2글자 판정·LIKE·FTS 가
   // 모두 이 값을 쓴다
   q = { ...q, q: q.q.normalize("NFC") };
   // FTS5 쿼리 파서는 NUL 에서 문자열을 끝내 「unterminated string」 500 이 되고, LIKE 는 패턴이 NUL 에서 잘려 더 넓게 찾는다
   if (q.q.includes("\u0000")) throw apiError("VALIDATION", "검색어에 NUL 문자를 쓸 수 없다");
   const where = [sql`m.kind = 'normal'`, readableChannels(workspaceId, reader), ...filters(q)];
-  const mentions = mentionDirectory(db, workspaceId, reader, q.channelId);
+  const mentions = await mentionDirectory(db, workspaceId, reader, q.channelId);
   const needles = expandHandles(q.q, mentions, workspaceHandles(db, { workspaceId }));
   const hit = (r: HitRow) => toHit(r, needles, mentions.handleOf);
   if ([...q.q].length === 2) {
@@ -98,14 +98,14 @@ export function searchMessages(
       needles.map((n) => sql`m.body_md LIKE ${likePattern(n)} ESCAPE '\\'`),
       sql` OR `,
     );
-    const rows = db.all<HitRow>(sql`SELECT ${SELECT_HIT} FROM messages m
+    const rows = await db.all<HitRow>(sql`SELECT ${SELECT_HIT} FROM messages m
       WHERE ${sql.join(where, sql` AND `)} AND m.created_at >= ${since} AND (${like})
       ORDER BY m.created_at DESC, m.id DESC LIMIT ${SHORT_QUERY_LIMITS.maxHits}`);
     return { hits: rows.map(hit), limited: true };
   }
   if (q.cursor !== undefined) where.push(afterCursor(decodeCursor(q.cursor)));
   // MATERIALIZED — bm25 를 일치 행마다 한 번만 계산하고, 바깥 WHERE 가 보조 함수를 다시 부르지 않게
-  const rows = db.all<HitRow>(sql`WITH hits AS MATERIALIZED (
+  const rows = await db.all<HitRow>(sql`WITH hits AS MATERIALIZED (
       SELECT rowid AS rid, bm25(messages_fts) AS rank FROM messages_fts WHERE messages_fts MATCH ${needles.map(ftsPhrase).join(" OR ")}
     )
     SELECT ${SELECT_HIT}, h.rank AS rank FROM hits h JOIN messages m ON m.rowid = h.rid
@@ -121,9 +121,9 @@ export function searchMessages(
 }
 
 /** 멘션 토큰 → 보이는 핸들(스니펫과 같은 규칙) — 제어 도구 read_messages 가 본문을 읽는 글로 바꿀 때 */
-export function mentionHandleOf(db: DbOrTx, workspaceId: string): HandleOf {
+export async function mentionHandleOf(db: DbOrTx, workspaceId: string): Promise<HandleOf> {
   // handleOf 는 워크스페이스의 사람·에이전트만 본다 — 채널 별칭(읽는 사람마다 범위가 다른 것)을 쓰지 않아 읽는 사람이 필요 없다
-  return mentionDirectory(db, workspaceId, "", undefined).handleOf;
+  return (await mentionDirectory(db, workspaceId, "", undefined)).handleOf;
 }
 
 type MentionDirectory = {
@@ -137,12 +137,12 @@ type MentionDirectory = {
  * 스니펫에 보인 「@핸들」 로 다시 찾으면 그 메시지가 나온다. 핸들은 웹 useAuthors 의 mention 과 같게 고른다(비활성 멤버도 그 핸들).
  * 별칭은 검색 범위 채널(channelId 가 없으면 그 사람이 읽을 수 있는 모든 채널)의 것만 — 별칭은 채널마다 따로 붙는다
  */
-function mentionDirectory(
+async function mentionDirectory(
   db: DbOrTx,
   workspaceId: string,
   reader: ChannelReader,
   channelId: string | undefined,
-): MentionDirectory {
+): Promise<MentionDirectory> {
   const byId = new Map<string, string>();
   const byHandle = new Map<string, Set<string>>();
   const add = (handle: string, token: string) => {
@@ -151,7 +151,7 @@ function mentionDirectory(
     set.add(token);
     byHandle.set(key, set);
   };
-  const bots = db
+  const bots = await db
     .select({ id: agents.id, handle: agents.handle })
     .from(agents)
     .where(eq(agents.workspaceId, workspaceId))
@@ -160,7 +160,7 @@ function mentionDirectory(
     byId.set(`a:${a.id}`, a.handle);
     add(a.handle, `<@a:${a.id}>`);
   }
-  const people = db
+  const people = await db
     .select({ id: users.id, handle: users.handle })
     .from(users)
     .where(eq(users.workspaceId, workspaceId))
@@ -169,7 +169,7 @@ function mentionDirectory(
     byId.set(`u:${p.id}`, p.handle);
     add(p.handle, `<@u:${p.id}>`);
   }
-  const aliased = db
+  const aliased = await db
     .select({ memberId: channelMembers.memberId, aliases: channelMembers.aliases })
     .from(channelMembers)
     .innerJoin(channels, eq(channels.id, channelMembers.channelId))

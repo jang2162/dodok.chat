@@ -36,9 +36,9 @@ export type WireSocket = Socket<
 /** wire 가 런에 대해 부르는 면. 태스크 9 가 오케스트레이터·상호작용 서비스로 구현한다. */
 export type RunsFacade = {
   /** 채널의 종료되지 않은 런 */
-  activeRuns(channelId: string): RunState[];
+  activeRuns(channelId: string): Promise<RunState[]>;
   /** 채널의 아직 살아 있는 승인(만료 시각이 지난 것은 뺀다) — 구독 ack */
-  pendingApprovals(channelId: string): Approval[];
+  pendingApprovals(channelId: string): Promise<Approval[]>;
   /** 승인 카드의 버튼 — 설계 4.4 의 검사를 통과할 때만 Gateway 로 나간다 */
   resolveApproval(input: { approvalId: string; decision: ApprovalDecision; userId: string }): Promise<void>;
   /** 런이 남의 DM 에 있으면 abort·replay 둘 다 없는 런과 같은 NOT_FOUND(auth/channel-access.ts) */

@@ -93,7 +93,7 @@ export function createConfirmations(deps: ConfirmDeps): Confirmations {
         toolName: req.toolName,
         title: clip(`@${agent} ${josa(agent, "이", "가")} ${req.want}`, 200),
         description: req.summary === undefined ? undefined : clip(req.summary, 512),
-        detail: originText(db, deps.workspaceId, run.id, req.requestedBy),
+        detail: await originText(db, deps.workspaceId, run.id, req.requestedBy),
         createdAt,
         expiresAt: new Date(createdAt.getTime() + ttlMs),
       });
@@ -157,18 +157,25 @@ export function userHandle(db: DbOrTx, userId: string): string | undefined {
  * 카드의 출처 줄 — 시킨 사람과, 그 런을 시작한 글(릴레이면 사슬을 거슬러 처음 사람·자동화 글까지). 릴레이가 물려받는
  * 시킨 사람은 아웃바운드 글의 runId 대조를 믿으므로, 결정하는 사람이 「내가 시킨 일인가」를 눈으로 확인하게 한다
  */
-function originText(db: DbOrTx, workspaceId: string, runId: string, requestedBy: string): string {
-  const handleOf = mentionHandleOf(db, workspaceId);
+async function originText(
+  db: DbOrTx,
+  workspaceId: string,
+  runId: string,
+  requestedBy: string,
+): Promise<string> {
+  const handleOf = await mentionHandleOf(db, workspaceId);
   const lines = [`시킨 사람: @${userHandle(db, requestedBy) ?? "알 수 없음"}`];
   let run = getRun(db, runId);
   const relay: string[] = [];
   for (let hop = 0; run && hop < ORIGIN_HOPS_MAX; hop++) {
     if (run.triggerInteractionId !== undefined) {
-      const by = db
-        .select({ userId: componentInteractions.userId })
-        .from(componentInteractions)
-        .where(eq(componentInteractions.id, run.triggerInteractionId))
-        .get()?.userId;
+      const by = (
+        await db
+          .select({ userId: componentInteractions.userId })
+          .from(componentInteractions)
+          .where(eq(componentInteractions.id, run.triggerInteractionId))
+          .get()
+      )?.userId;
       lines.push(`시작: @${(by && userHandle(db, by)) ?? "알 수 없음"} 의 카드 누름`);
       break;
     }

@@ -299,8 +299,8 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
             messages: page.messages,
             hasMore: page.hasMore,
             latestSeq: channelLastSeq(ctx.db, channel.id),
-            activeRuns: ctx.runs?.activeRuns(channel.id) ?? [],
-            pendingApprovals: ctx.runs?.pendingApprovals(channel.id) ?? [],
+            activeRuns: (await ctx.runs?.activeRuns(channel.id)) ?? [],
+            pendingApprovals: (await ctx.runs?.pendingApprovals(channel.id)) ?? [],
             tasks: ctx.runs?.backgroundTasks(channel.id) ?? [],
             // 끊긴 사이 옛 루트에 붙은 답글이면 그 루트의 새 요약 — 루트 message.updated 를 못 받았다
             ...(lastSeq === undefined
@@ -537,8 +537,8 @@ async function sendMessage(
   const gatewaysBefore = channelGatewayIds(ctx.db, input.channelId);
   // 첨부는 서비스가 같은 트랜잭션에서 검사하고 묶는다(스펙 4.4) — 버리고 저장하면 「본문 없음 + 첨부」가 빈 메시지로 남는다
   const sent = await sendUserMessage(ctx.db, ctx.bus, {
-    conversationId: (tx) => {
-      const picked = resolveSendConversation(
+    conversationId: async (tx) => {
+      const picked = await resolveSendConversation(
         tx,
         {
           channelId: input.channelId,

@@ -52,12 +52,12 @@ afterEach(() => {
   for (const stop of stops.splice(0)) stop();
 });
 
-function boot() {
+async function boot() {
   const db = newTestDb();
   const bus = new ServerBus();
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), trace: vi.fn() };
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
-  db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" }).run();
+  await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" }).run();
   insertGateway(db, workspaceId);
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "guide" });
   const member = (handle: string): Agent => {
@@ -75,7 +75,7 @@ function boot() {
   const fin = member("fin");
   const ops = member("ops");
   const adapter = new FakeAdapter();
-  const services: Services = createServices({
+  const services: Services = await createServices({
     db,
     bus,
     logger: logger as unknown as Logger,
@@ -191,7 +191,7 @@ function boot() {
 const FAILING_TITLE = "실패할 칸";
 
 /** 대상 셋(fin·가운데 qa·ops) — 가운데 qa 의 제목만 「실패할 칸」이다 */
-const threeTargets = (t: ReturnType<typeof boot>) => {
+const threeTargets = (t: Awaited<ReturnType<typeof boot>>) => {
   const qa = createAgent(t.db, {
     gatewayId: FAKE_GATEWAY_ID,
     workspaceId: t.workspaceId,
@@ -222,7 +222,7 @@ const codeOf = async (p: Promise<unknown>) => {
 
 describe("openByAgent", () => {
   it("opens one subsession per valid target, blocks the archived one, and starts brief runs at depth 0", async () => {
-    const t = boot();
+    const t = await boot();
     const archived = createAgent(t.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: t.workspaceId,
@@ -298,7 +298,7 @@ describe("openByAgent", () => {
   });
 
   it("an agent invited only to the parent session is invited to its subsession too", async () => {
-    const t = boot();
+    const t = await boot();
     const guest = createAgent(t.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: t.workspaceId,
@@ -326,7 +326,7 @@ describe("openByAgent", () => {
   });
 
   it("rejects a third level, a run without a requester, and the delegator itself", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -370,7 +370,7 @@ describe("openByAgent", () => {
   });
 
   it("a run at the channel's relay turn limit cannot open subsessions, one below it can", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     t.db
       .update(channels)
@@ -405,7 +405,7 @@ describe("openByAgent", () => {
   });
 
   it("a brief run blocked by the gate leaves the subsession open and needing attention right away", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     // 오늘 런 수 = 지금 런 수 — 다음 런부터 막힌다
     const count = t.db.select({ id: runsTable.id }).from(runsTable).all().length;
@@ -426,7 +426,7 @@ describe("openByAgent", () => {
   });
 
   it("a target that fails before its subsession exists is blocked open_failed and the others still open", async () => {
-    const t = boot();
+    const t = await boot();
     const { qa, targets } = threeTargets(t);
     const ra = await t.delegatorRun();
     // 서브세션 행을 넣는 트랜잭션이 qa 칸에서만 던진다 — 트랜잭션이 되돌려져 그 행은 남지 않는다
@@ -469,7 +469,7 @@ describe("openByAgent", () => {
   });
 
   it("a target that fails after its subsession exists is opened, blocked open_failed with its id, and needs attention", async () => {
-    const t = boot();
+    const t = await boot();
     const { qa, targets } = threeTargets(t);
     const ra = await t.delegatorRun();
     // 서브세션 행이 들어간 뒤(conversation.created)에 qa 칸에서만 던진다 — 브리프 글이 서지 않는다
@@ -503,7 +503,7 @@ describe("openByAgent", () => {
 
 describe("closing", () => {
   it("close is reserved until the calling run ends", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     await t.reply(ra, "맡겼어요", { final: false });
     const opened = await t.services.subsessions.openByAgent({
@@ -558,7 +558,7 @@ describe("closing", () => {
   });
 
   it("close_subsession outside a subsession is VALIDATION", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     expect(
       await codeOf(
@@ -570,7 +570,7 @@ describe("closing", () => {
   });
 
   it("notifies once on entering needs_attention, and again after a new run leaves it", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -594,7 +594,7 @@ describe("closing", () => {
   });
 
   it("reopening a subsession clears the notified mark so a later idle end notifies again", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -629,7 +629,7 @@ describe("closing", () => {
   });
 
   it("a subsession cannot be reopened while an ancestor is closed", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -680,7 +680,7 @@ describe("closing", () => {
   });
 
   it("hiding a closed subsession re-emits its parent with the new subsessionCount", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -704,7 +704,7 @@ describe("closing", () => {
   });
 
   it("closing parent cascades", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -761,7 +761,7 @@ describe("closing", () => {
   });
 
   /** 본 세션 dev → fin 서브세션 S, fin 이 S 안에서 ops 손자 G 를 연다(위임 D2, 위임자 fin, 대화 S). fin 의 런 rb 는 돌던 채 */
-  const nestedOpen = async (t: ReturnType<typeof boot>) => {
+  const nestedOpen = async (t: Awaited<ReturnType<typeof boot>>) => {
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -780,7 +780,7 @@ describe("closing", () => {
   };
 
   it("an agent close cascades to open descendants when its run ends — no gather into the closed subsession", async () => {
-    const t = boot();
+    const t = await boot();
     const { opened, sub, rb, nested, grand } = await nestedOpen(t);
 
     expect(await t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" })).toEqual({
@@ -804,7 +804,7 @@ describe("closing", () => {
   });
 
   it("a person's cascade also closes a subsession opened while it waits for runs to stop", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -842,7 +842,7 @@ describe("closing", () => {
   });
 
   it("a person's cascade stops a delegation an agent opens in a child while it waits for runs to stop", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -879,7 +879,7 @@ describe("closing", () => {
   });
 
   it("an agent close cascade also closes a subsession opened while it waits for runs to stop", async () => {
-    const t = boot();
+    const t = await boot();
     const { sub, rb } = await nestedOpen(t);
     const orchestrator = t.services.orchestrator;
     const abort = orchestrator.abortConversation.bind(orchestrator);
@@ -909,7 +909,7 @@ describe("closing", () => {
   });
 
   it("an agent cannot open a subsession inside one that is closing", async () => {
-    const t = boot();
+    const t = await boot();
     const { sub, rb } = await nestedOpen(t);
     await t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
     expect(
@@ -922,7 +922,7 @@ describe("closing", () => {
   });
 
   it("a person cannot open a subsession inside one that is closing", async () => {
-    const t = boot();
+    const t = await boot();
     const { sub, rb } = await nestedOpen(t);
     await t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
     expect(
@@ -939,7 +939,7 @@ describe("closing", () => {
   });
 
   it("reserving a close for a run that has already ended closes right away", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -958,7 +958,7 @@ describe("closing", () => {
   });
 
   it("a delegation whose conversation is already closed is stopped instead of waking its delegator", async () => {
-    const t = boot();
+    const t = await boot();
     const { sub, nested, grand } = await nestedOpen(t);
     // 연쇄 없이 S 만 닫힌 옛 상태 — G 를 사람이 닫아 D2 가 모두 끝나도 닫힌 S 에 fin 을 깨우지 않는다
     finalizeClose(t.db, sub, { resultText: "옛 길" });
@@ -969,7 +969,7 @@ describe("closing", () => {
   });
 
   it("closing a subsession after its delegation closed writes the result under the anchor without waking", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -1003,7 +1003,7 @@ describe("closing", () => {
   });
 
   it("a person closing without a result leaves the default result", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -1015,7 +1015,7 @@ describe("closing", () => {
   });
 
   it("recover reserved close on boot", async () => {
-    const t = boot();
+    const t = await boot();
     const ra = await t.delegatorRun();
     const opened = await t.services.subsessions.openByAgent({
       run: ra,
@@ -1043,7 +1043,7 @@ describe("closing", () => {
 
 describe("openByPerson", () => {
   it("anchors with a system message, opens no delegation, and posts the result under the anchor on close", async () => {
-    const t = boot();
+    const t = await boot();
     const root = await t.human(t.main, "스레드 시작");
     const reply = await createUserMessage(t.db, t.bus, {
       conversationId: t.main,
@@ -1079,7 +1079,7 @@ describe("openByPerson", () => {
     ]);
   });
 
-  const subsessionTitles = (t: ReturnType<typeof boot>) =>
+  const subsessionTitles = (t: Awaited<ReturnType<typeof boot>>) =>
     t.db
       .select({ title: conversationsTable.title })
       .from(conversationsTable)
@@ -1088,7 +1088,7 @@ describe("openByPerson", () => {
       .map((c) => c.title);
 
   it("a target whose subsession insert fails is blocked open_failed and the others still open", async () => {
-    const t = boot();
+    const t = await boot();
     const { qa, targets } = threeTargets(t);
     const realTransaction = t.db.transaction.bind(t.db);
     vi.spyOn(t.db, "transaction").mockImplementation(((fn: (tx: unknown) => unknown) =>
@@ -1114,7 +1114,7 @@ describe("openByPerson", () => {
   });
 
   it("a channel archived while opening stops before the next target and throws CHANNEL_ARCHIVED", async () => {
-    const t = boot();
+    const t = await boot();
     const { qa, targets } = threeTargets(t);
     // qa 의 서브세션 행이 들어간 뒤(브리프 글 전) 채널이 보관된다 — 사람의 브리프 글이 CHANNEL_ARCHIVED 로 막힌다
     t.bus.on("conversation.created", ({ conversation }) => {
@@ -1141,7 +1141,7 @@ describe("openByPerson", () => {
   });
 
   it("session policy managers keeps a plain member from opening", async () => {
-    const t = boot();
+    const t = await boot();
     const mia = uuid();
     t.db
       .insert(users)

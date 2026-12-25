@@ -1351,13 +1351,13 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     vi.useRealTimers();
   });
 
-  function setup(timeouts: Partial<RunTimeouts> = {}) {
+  async function setup(timeouts: Partial<RunTimeouts> = {}) {
     const db = newTestDb();
     const bus = new ServerBus();
     const adapter = new FakeAdapter();
     const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
     const ids = seedChannelWithAgent(db);
-    const services = createServices({
+    const services = await createServices({
       db,
       bus,
       logger: logger as unknown as Logger,
@@ -1406,7 +1406,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   }
 
   it("승인 대기 동안에는 런 무응답 타임아웃이 돌지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const { run } = await t.awaitingApproval(); // TTL 2분 — 감시 타이머는 아직 멀다
 
     await vi.advanceTimersByTimeAsync(RUN_MS + 1_000);
@@ -1416,7 +1416,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   });
 
   it("아무 해결도 오지 않으면 만료 시각 + 5초에 승인을 닫고 런 시계를 다시 켠다", async () => {
-    const t = setup();
+    const t = await setup();
     const { run, a } = await t.awaitingApproval({
       expiresAt: new Date(Date.now() + 20_000).toISOString(),
     });
@@ -1441,7 +1441,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   });
 
   it("만료 시각이 이미 지난 pending 행도 감시 타이머가 닫는다", async () => {
-    const t = setup();
+    const t = await setup();
     const { run, a } = await t.awaitingApproval({
       expiresAt: new Date(Date.now() - MINUTE).toISOString(),
     });
@@ -1457,7 +1457,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   });
 
   it("사용자가 제때 허용하면 감시 타이머는 울리지 않고 런 시계가 다시 돈다", async () => {
-    const t = setup();
+    const t = await setup();
     const { run, a } = await t.awaitingApproval({
       expiresAt: new Date(Date.now() + 20_000).toISOString(),
     });
@@ -1484,7 +1484,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   });
 
   /** 한 런에 승인이 둘 — 감시 타이머는 가장 이른 만료 시각에 한 번 울린다(p2-t5 리뷰 B-1 ①) */
-  async function twoApprovals(t: ReturnType<typeof setup>) {
+  async function twoApprovals(t: Awaited<ReturnType<typeof setup>>) {
     const { run, a } = await t.awaitingApproval({
       expiresAt: new Date(Date.now() + 20_000).toISOString(),
     });
@@ -1499,7 +1499,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   }
 
   it("감시 타이머가 울려도 아직 만료되지 않은 승인은 pending 으로 남고 그대로 해결할 수 있다", async () => {
-    const t = setup({ runMs: 300_000 });
+    const t = await setup({ runMs: 300_000 });
     const { run, a, long } = await twoApprovals(t);
 
     await vi.advanceTimersByTimeAsync(25_100); // 첫 승인의 만료 + 5초
@@ -1535,7 +1535,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   });
 
   it("남은 승인은 그 만료 시각으로 다시 감시한다 — 첫 승인이 대기에서 나가며 슬롯을 지워도", async () => {
-    const t = setup({ runMs: 300_000 });
+    const t = await setup({ runMs: 300_000 });
     const { run, a, long } = await twoApprovals(t);
 
     await vi.advanceTimersByTimeAsync(25_100);
@@ -1560,7 +1560,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
   });
 
   it("승인 하나를 해결해도 같은 런의 살아 있는 다른 승인이 만료로 휩쓸리지 않는다", async () => {
-    const t = setup({ runMs: 600_000 });
+    const t = await setup({ runMs: 600_000 });
     const { run, a } = await t.awaitingApproval({
       expiresAt: new Date(Date.now() + 20_000).toISOString(),
     });

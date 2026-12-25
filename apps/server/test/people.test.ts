@@ -336,7 +336,7 @@ describe("채널 자동 참여", () => {
   it("에이전트 헤더 「참여자:」에는 실제로 온 사람만", async () => {
     const { db, channelId, agentId, alice, say } = setup();
     const trigger = await say(alice, "@dev 안녕");
-    const { session } = ensureSession(db, new FakeAdapter(), {
+    const { session } = await ensureSession(db, new FakeAdapter(), {
       conversationId: channelConversation(db, channelId),
       agentId,
     });

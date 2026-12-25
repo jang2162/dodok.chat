@@ -43,7 +43,9 @@ describe("스니펫 변환 창", () => {
     const spy = vi.mocked(readable.readableGlyphs);
     for (const q of ["목표어", "숨은말"]) {
       spy.mockClear();
-      expect(searchMessages(db, workspaceId, userId, SearchQuery.parse({ q }), NOW).hits).toHaveLength(1);
+      expect(
+        (await searchMessages(db, workspaceId, userId, SearchQuery.parse({ q }), NOW)).hits,
+      ).toHaveLength(1);
       expect(spy).toHaveBeenCalled();
       for (const [, , win] of spy.mock.calls) {
         expect(win).toBeDefined();
@@ -69,7 +71,7 @@ describe("스니펫 변환 창", () => {
       await db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id)).run();
       const started = performance.now();
       expect(
-        searchMessages(db, workspaceId, userId, SearchQuery.parse({ q: "목표어" }), NOW).hits,
+        (await searchMessages(db, workspaceId, userId, SearchQuery.parse({ q: "목표어" }), NOW)).hits,
       ).toHaveLength(1);
       expect(performance.now() - started).toBeLessThan(1_000);
     }
@@ -90,7 +92,8 @@ describe("스니펫 변환 창", () => {
     await db.update(messages).set({ bodyMd: body }).where(eq(messages.id, m.id)).run();
     const spy = vi.mocked(readable.readableGlyphs);
     spy.mockClear();
-    const [hit] = searchMessages(db, workspaceId, userId, SearchQuery.parse({ q: "숨은말" }), NOW).hits;
+    const [hit] = (await searchMessages(db, workspaceId, userId, SearchQuery.parse({ q: "숨은말" }), NOW))
+      .hits;
     expect(hit?.snippet.startsWith("x가가가")).toBe(true);
     expect(spy).toHaveBeenCalledTimes(MAX_SNIPPET_WINDOWS + 1);
   });

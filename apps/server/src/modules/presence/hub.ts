@@ -16,14 +16,15 @@ export const PRESENCE_GRACE_MS = 20_000;
 const TERMINAL = [...TERMINAL_STATUSES];
 
 /** 끝나지 않은 런이 있는 에이전트 — 어느 채널·대화의 런인지는 돌려주지 않는다(남의 DM 런이 드러나지 않게) */
-export function openRunAgentIds(db: DbOrTx): Set<string> {
+export async function openRunAgentIds(db: DbOrTx): Promise<Set<string>> {
   return new Set(
-    db
-      .selectDistinct({ agentId: runs.agentId })
-      .from(runs)
-      .where(notInArray(runs.status, TERMINAL))
-      .all()
-      .map((r) => r.agentId),
+    (
+      await db
+        .selectDistinct({ agentId: runs.agentId })
+        .from(runs)
+        .where(notInArray(runs.status, TERMINAL))
+        .all()
+    ).map((r) => r.agentId),
   );
 }
 
@@ -41,7 +42,7 @@ export function createPresenceHub(deps: {
   workspaceId: string;
   presence: Pick<Presence, "socketsOf">;
   connectedAgentIds: () => ReadonlySet<string>;
-  workingAgentIds: () => ReadonlySet<string>;
+  workingAgentIds: () => Promise<ReadonlySet<string>>;
   emit: (entries: PresenceEntry[]) => Promise<void>;
   graceMs?: number;
   /** 유예가 끝난 뒤의 계산이 던졌다 — 받아 줄 사람이 없는 타이머다 */
@@ -77,7 +78,7 @@ export function createPresenceHub(deps: {
     if (changed.length > 0) await deps.emit(changed);
   };
 
-  const userRows = (userId?: string) =>
+  const userRows = async (userId?: string) =>
     db
       .select({
         id: users.id,
@@ -91,7 +92,7 @@ export function createPresenceHub(deps: {
       .where(userId === undefined ? eq(users.workspaceId, workspaceId) : eq(users.id, userId))
       .all();
 
-  function userEntry(row: ReturnType<typeof userRows>[number], at: Date): PresenceEntry {
+  function userEntry(row: Awaited<ReturnType<typeof userRows>>[number], at: Date): PresenceEntry {
     const sockets = deps.presence.socketsOf(row.id);
     if (sockets.count > 0) {
       const timer = grace.get(row.id);
@@ -129,49 +130,50 @@ export function createPresenceHub(deps: {
     };
   }
 
-  function agentEntries(): PresenceEntry[] {
+  async function agentEntries(): Promise<PresenceEntry[]> {
     const connected = deps.connectedAgentIds();
-    const working = deps.workingAgentIds();
-    return db
-      .select({ id: agents.id, enabled: agents.enabled, archivedAt: agents.archivedAt })
-      .from(agents)
-      .where(eq(agents.workspaceId, workspaceId))
-      .all()
-      .map((a) => ({
-        kind: "agent" as const,
-        id: a.id,
-        state: agentPresence({
-          archived: a.archivedAt !== null,
-          enabled: a.enabled,
-          connected: connected.has(a.id),
-          working: working.has(a.id),
-        }),
-      }));
+    const working = await deps.workingAgentIds();
+    return (
+      await db
+        .select({ id: agents.id, enabled: agents.enabled, archivedAt: agents.archivedAt })
+        .from(agents)
+        .where(eq(agents.workspaceId, workspaceId))
+        .all()
+    ).map((a) => ({
+      kind: "agent" as const,
+      id: a.id,
+      state: agentPresence({
+        archived: a.archivedAt !== null,
+        enabled: a.enabled,
+        connected: connected.has(a.id),
+        working: working.has(a.id),
+      }),
+    }));
   }
 
   async function recomputeUser(userId: string): Promise<void> {
     if (closed) return;
     const at = now();
-    await publish(userRows(userId).map((row) => userEntry(row, at)));
+    await publish((await userRows(userId)).map((row) => userEntry(row, at)));
   }
 
-  function allEntries(): PresenceEntry[] {
+  async function allEntries(): Promise<PresenceEntry[]> {
     const at = now();
-    return [...userRows().map((row) => userEntry(row, at)), ...agentEntries()];
+    return [...(await userRows()).map((row) => userEntry(row, at)), ...(await agentEntries())];
   }
 
   return {
     async snapshot() {
-      const entries = allEntries();
+      const entries = await allEntries();
       await publish(entries, true);
       return entries;
     },
     recomputeUser,
     recomputeAgents: async () => {
-      if (!closed) await publish(agentEntries());
+      if (!closed) await publish(await agentEntries());
     },
     recomputeAll: async () => {
-      if (!closed) await publish(allEntries());
+      if (!closed) await publish(await allEntries());
     },
     close() {
       closed = true;

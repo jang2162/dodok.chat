@@ -501,7 +501,7 @@ export function createBackgroundService(deps: {
         return { ok: false, reason: "unknown" };
       }
       try {
-        const session = findSessionRow(db, {
+        const session = await findSessionRow(db, {
           conversationId: origin.conversationId,
           agentId: origin.agentId,
           threadRootId: parseDodokSessionKey(origin.sessionKey)?.threadRootId,

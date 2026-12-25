@@ -405,7 +405,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
                 principalForBridge(db, connectionId, call.sessionKey, call.runId, peer.outOfScope),
                 call,
               ),
-            sessionKeysToRecover: (connectionId) => sessionRecoverTargets(db).get(connectionId) ?? [],
+            sessionKeysToRecover: (connectionId) =>
+              db.section(async () => (await sessionRecoverTargets(db)).get(connectionId) ?? []),
             ...(config.DODOK_OPENCLAW_FRAME_DUMP_PATH === undefined
               ? {}
               : { frameDumpPath: config.DODOK_OPENCLAW_FRAME_DUMP_PATH }),
@@ -483,7 +484,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     if (gatewayCount === 0) logger.info("no OpenClaw gateway configured — add one in the connection page");
     // 명령 목록 캐시는 하나 — 작성기 목록(라우트)과 라우터의 스킬 별칭 판정(에이전트 명령 C4)이 같이 쓴다
     const agentCommands = createAgentCommandsService({ registry, runners: runnerAdapter ?? null, logger });
-    const services = createServices({
+    const services = await createServices({
       db,
       bus,
       logger,
@@ -1099,7 +1100,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       workspaceId,
       presence,
       connectedAgentIds,
-      workingAgentIds: () => openRunAgentIds(db),
+      workingAgentIds: async () => openRunAgentIds(db),
       emit: async (entries) => bus.emit("presence.changed", { entries }),
     });
     presenceHub = hub;

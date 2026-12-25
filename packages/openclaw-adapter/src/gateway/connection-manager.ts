@@ -72,7 +72,7 @@ export type ConnectionManagerOptions = {
   onState: (state: GatewayState) => void;
   /** `detail()` 이 바뀔 때(페어링 시작·requestId 변경·해소, 새 버전) 한 번 */
   onDetail?: (detail: GatewayDetail) => void;
-  sessionKeysToRecover?: () => RecoverTarget[];
+  sessionKeysToRecover?: () => RecoverTarget[] | Promise<RecoverTarget[]>;
   /** 세션 구독 응답의 `approvalReplay`(미해결 승인) — 재접속 되감기(스파이크 5.3). 없으면 부르지 않는다. */
   onApprovalReplay?: (approvals: ProviderApproval[]) => void;
   /**
@@ -250,7 +250,7 @@ export function createConnectionManager(opts: ConnectionManagerOptions): Connect
     }
     let targets: RecoverTarget[];
     try {
-      targets = opts.sessionKeysToRecover?.() ?? [];
+      targets = (await opts.sessionKeysToRecover?.()) ?? [];
     } catch (error) {
       logger.warn({ err: error }, "gateway recovery targets unavailable");
       return;

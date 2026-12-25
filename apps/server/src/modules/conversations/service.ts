@@ -94,11 +94,11 @@ export type ResolveSendInput = {
  * 하나다 — wire 스키마(MessageSend)가 먼저 거르고 여기서도 막는다(서버가 세션을 고르던 다리는 걷었다, 채널 세션 계획 판정 PS4).
  * 스레드 답글은 새 대화로 보낼 수 없다(새 대화에는 아직 루트가 없다). 쓰기 검사(보관·닫힘)는 sendUserMessage 가 고른 대화에 한다
  */
-export function resolveSendConversation(
+export async function resolveSendConversation(
   tx: DbOrTx,
   input: ResolveSendInput,
   now: Date,
-): { conversationId: string; created?: Conversation } {
+): Promise<{ conversationId: string; created?: Conversation }> {
   const channel = getChannel(tx, input.channelId);
   if (!channel) throw apiError("NOT_FOUND", "channel not found");
   if ((input.conversationId === undefined) === (input.newConversation === undefined))
@@ -122,7 +122,7 @@ export function resolveSendConversation(
   const title = input.newConversation?.title;
   const created = createConversation(tx, {
     channelId: channel.id,
-    title: title ?? autoTitle(input.bodyMd, mentionHandleOf(tx, channel.workspaceId)),
+    title: title ?? autoTitle(input.bodyMd, await mentionHandleOf(tx, channel.workspaceId)),
     titleSource: title === undefined ? "auto" : "user",
     createdBy: { type: "user", id: input.userId },
     createdAt: now,

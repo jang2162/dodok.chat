@@ -58,16 +58,16 @@ export type Services = {
 /** 승인·오케스트레이터가 제어 서비스로 되돌려 부르는 면 */
 export type ControlHooks = Pick<ControlService, "onApprovalSettled" | "onRunEnded">;
 
-export type SessionRecoverTarget = ReturnType<
-  NonNullable<OpenClawAdapterOptions["sessionKeysToRecover"]>
+export type SessionRecoverTarget = Awaited<
+  ReturnType<NonNullable<OpenClawAdapterOptions["sessionKeysToRecover"]>>
 >[number];
 
 /**
  * OpenClaw 어댑터 재접속 복구 대상 — OpenClaw 에이전트의 agent_sessions 전부를 연결(Gateway)별로. agentId 는 Gateway 쪽 id
  * (providerAgentId), 커서는 저장된 것만 싣는다. 다른 provider 의 세션은 Gateway 에 없다
  */
-export function sessionRecoverTargets(db: DbOrTx): Map<string, SessionRecoverTarget[]> {
-  const rows = db
+export async function sessionRecoverTargets(db: DbOrTx): Promise<Map<string, SessionRecoverTarget[]>> {
+  const rows = await db
     .select({
       sessionKey: agentSessions.sessionKey,
       agentId: agents.providerAgentId,
@@ -94,7 +94,7 @@ export function sessionRecoverTargets(db: DbOrTx): Map<string, SessionRecoverTar
  * 라우터 ↔ 오케스트레이터 상호 참조를 묶는다 — 라우터는 enqueue 로 오케스트레이터를 부르고,
  * 오케스트레이터는 정본 저장 직후 라우터로 릴레이를 판단한다.
  */
-export function createServices(deps: ServicesDeps): Services {
+export async function createServices(deps: ServicesDeps): Promise<Services> {
   const { db, bus, logger, registry, workspaceId } = deps;
   const ops = createOpsService({ db, bus, logger, workspaceId });
   // 라우터를 먼저 만든다 — enqueue 는 메시지가 들어올 때(이 함수가 끝난 뒤) 불리므로 그때는 orchestrator 가 있다
@@ -156,7 +156,7 @@ export function createServices(deps: ServicesDeps): Services {
     onRunEnded: async (runId) => control?.onRunEnded(runId),
   });
 
-  const visibleRun = (runId: string, userId: string) => {
+  const visibleRun = async (runId: string, userId: string) => {
     const run = store.getRunInWorkspace(db, runId, workspaceId, userId);
     if (!run) throw apiError("NOT_FOUND", "run not found");
     return run;
@@ -173,25 +173,25 @@ export function createServices(deps: ServicesDeps): Services {
   });
 
   const runs: RunsFacade = {
-    activeRuns: (channelId) => orchestrator.activeRuns(channelId),
+    activeRuns: async (channelId) => orchestrator.activeRuns(channelId),
     backgroundTasks: (channelId) => background.snapshot(channelId),
     async stopTask(runId, taskId, userId) {
-      visibleRun(runId, userId);
+      await visibleRun(runId, userId);
       logger.info({ runId, taskId, userId }, "background task stop requested");
       await background.stop(runId, taskId);
     },
-    pendingApprovals: (channelId) => approvals.pendingForChannel(channelId),
+    pendingApprovals: async (channelId) => approvals.pendingForChannel(channelId),
     async resolveApproval({ approvalId, decision, userId }) {
       logger.info({ approvalId, decision, userId }, "approval resolve requested");
       await approvals.resolve({ approvalId, decision, userId });
     },
     async abort(runId, userId) {
-      visibleRun(runId, userId);
+      await visibleRun(runId, userId);
       logger.info({ runId, userId }, "run abort requested");
       await orchestrator.abort(runId);
     },
     async replay(runId, afterSeq, userId, attributed = false) {
-      const run = visibleRun(runId, userId);
+      const run = await visibleRun(runId, userId);
       return {
         events: store.listRunEvents(db, runId, afterSeq, { attributed }),
         run: store.toRunState(run),

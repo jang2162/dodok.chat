@@ -85,7 +85,7 @@ export type OpenClawAdapterOptions = {
     peer: { outOfScope: boolean },
   ) => Promise<ControlResult>;
   /** 그 연결의 재접속 복구 대상(서버 agent_sessions). */
-  sessionKeysToRecover?: (connectionId: string) => RecoverTarget[];
+  sessionKeysToRecover?: (connectionId: string) => RecoverTarget[] | Promise<RecoverTarget[]>;
   /** 기본 `connectGateway` (테스트 주입) */
   connector?: GatewayConnector;
   backoff?: { initialMs?: number; maxMs?: number; pairingRetryMs?: number };

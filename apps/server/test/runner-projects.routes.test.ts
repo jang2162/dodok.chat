@@ -781,7 +781,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const channel = (await call(owner, "POST", "/channels", { name: "move-2" })).json().channel as Channel;
       const conversationId = channelConversation(app.db, channel.id);
       for (const who of [agent, bystander]) {
-        seedAgentSession(app.db, { conversationId, agentId: who.id });
+        await seedAgentSession(app.db, { conversationId, agentId: who.id });
         app.db
           .update(agentSessions)
           .set({ providerSessionId: uuid(), deliveredUpTo: new Date("2026-11-27T00:00:00.000Z") })

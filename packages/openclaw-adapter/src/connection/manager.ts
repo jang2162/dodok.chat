@@ -23,7 +23,7 @@ export type GatewayManagerOptions = {
   connector: GatewayConnector;
   logger: AdapterLogger;
   backoff?: { initialMs?: number; maxMs?: number; pairingRetryMs?: number };
-  sessionKeysToRecover?: (connectionId: string) => RecoverTarget[];
+  sessionKeysToRecover?: (connectionId: string) => RecoverTarget[] | Promise<RecoverTarget[]>;
   frameDumpPath?: string;
   onCanonical: (message: OutboundMessage, connectionId: string) => Promise<{ messageId?: string }>;
   emit: (event: AdapterEvent) => void;

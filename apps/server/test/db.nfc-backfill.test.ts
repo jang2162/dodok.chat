@@ -62,8 +62,8 @@ async function seedNfd(db: Db) {
     .set({ attachments: [json(bound), json(ascii)] })
     .where(eq(messages.id, message.id))
     .run();
-  const search = (q: string) =>
-    searchMessages(db, workspaceId, userId, SearchQuery.parse({ q }), new Date()).hits.map(
+  const search = async (q: string) =>
+    (await searchMessages(db, workspaceId, userId, SearchQuery.parse({ q }), new Date())).hits.map(
       (h) => h.messageId,
     );
   return { message, bound, unbound, ascii, search };
@@ -83,14 +83,14 @@ describe("첨부 이름 NFC 백필", () => {
   it("NFD 행을 고친다 — 첨부 행·attachments_json 이 NFC 가 되고 NFC 검색어로 찾힌다, 다시 돌리면 0", async () => {
     const db = newTestDb();
     const t = await seedNfd(db);
-    expect(t.search("회의록")).toEqual([]);
+    expect(await t.search("회의록")).toEqual([]);
 
     expect(backfillNfcAttachmentNames(db)).toBe(2);
     expect(nameOf(db, t.bound.id)).toBe(NFC_NAME);
     expect(nameOf(db, t.unbound.id)).toBe(NFC_NAME);
     expect(nameOf(db, t.ascii.id)).toBe("plain.pdf");
     expect(jsonNames(db, t.message.id)).toEqual([NFC_NAME, "plain.pdf"]);
-    expect(t.search("회의록")).toEqual([t.message.id]);
+    expect(await t.search("회의록")).toEqual([t.message.id]);
 
     expect(backfillNfcAttachmentNames(db)).toBe(0);
   });
@@ -107,7 +107,7 @@ describe("첨부 이름 NFC 백필", () => {
       const file = join(dir, "dodok.sqlite");
       const first = createDb(file);
       const t = await seedNfd(first);
-      expect(t.search("회의록")).toEqual([]);
+      expect(await t.search("회의록")).toEqual([]);
       first.$client.close();
 
       const fixed: number[] = [];

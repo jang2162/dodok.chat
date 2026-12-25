@@ -140,12 +140,12 @@ type MessageFields = Omit<typeof messages.$inferInsert, "id" | "channelId" | "co
 /**
  * 사람 보내기의 대화 고르기 — 저장과 같은 트랜잭션에서 부른다. created 는 이번에 새로 만든 대화(새 세션의 첫 메시지 — 채널 세션 스펙 「세션 만들기·닫기」 절)
  */
-export type PickConversation = (tx: DbOrTx) => {
+export type PickConversation = (tx: DbOrTx) => Promise<{
   conversationId: string;
   created?: Conversation;
   /** 같은 트랜잭션에서 첫 글보다 먼저 저장한 시스템 메시지(storeSystemMessage) — 커밋 뒤 conversation.created 다음, 첫 글 앞에 알린다 */
   systemMessages?: Message[];
-};
+}>;
 
 export type CreateUserMessageInput = {
   /** 채널은 대화에서 찾는다. 함수면 같은 트랜잭션에서 대화를 고르거나 만든다(재전송이면 부르지 않는다) */
@@ -675,7 +675,7 @@ export async function sendUserMessage(
     const picked =
       typeof input.conversationId === "string"
         ? { conversationId: input.conversationId }
-        : input.conversationId(tx);
+        : await input.conversationId(tx);
     const conversation = assertConversationWritable(tx, picked.conversationId);
     const { channelId } = conversation;
     const claimed = await claimUserAttachments(tx, {
@@ -1012,7 +1012,7 @@ export async function createAutomationMessage(
     const picked =
       typeof input.conversationId === "string"
         ? { conversationId: input.conversationId }
-        : input.conversationId(tx);
+        : await input.conversationId(tx);
     const conversation = assertConversationWritable(tx, picked.conversationId);
     const { channelId } = conversation;
     const message = storeMessage(tx, conversation, undefined, () => {

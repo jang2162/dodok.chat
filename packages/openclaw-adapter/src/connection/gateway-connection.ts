@@ -122,7 +122,7 @@ export type GatewayConnectionDeps = {
   /** 이 연결의 모든 줄(WS 루프의 재접속·페어링, 전달·플러그인 hello·브리지 상태)이 쓰는 로거 — Gateway id 가 붙는다 */
   gatewayLogger: AdapterLogger;
   backoff?: { initialMs?: number; maxMs?: number; pairingRetryMs?: number };
-  sessionKeysToRecover?: () => RecoverTarget[];
+  sessionKeysToRecover?: () => RecoverTarget[] | Promise<RecoverTarget[]>;
   frameDumpPath?: string;
   onCanonical: (message: OutboundMessage) => Promise<{ messageId?: string }>;
   /** 런·승인·정본 이벤트 — 연결 id 는 이 연결이 싣는다 */

@@ -29,7 +29,15 @@ function setup() {
   const db = newTestDb();
   const { workspaceId } = seedWorkspace(db);
   const alice = addMember(db, workspaceId, "alice");
-  const presence = createPresence({ onChange: (id) => void hub.recomputeUser(id) });
+  const presence = createPresence({
+    onChange: (id) =>
+      db.later(
+        () => hub.recomputeUser(id),
+        (err) => {
+          throw err;
+        },
+      ),
+  });
   const emitted: PresenceEntry[][] = [];
   const connected = new Set<string>();
   const working = new Set<string>();
@@ -38,7 +46,7 @@ function setup() {
     workspaceId,
     presence,
     connectedAgentIds: () => connected,
-    workingAgentIds: () => working,
+    workingAgentIds: async () => working,
     emit: async (entries) => void emitted.push(entries),
     graceMs: GRACE,
     now: () => T0,
@@ -63,22 +71,27 @@ describe("presence hub", () => {
   });
 
   it("[Review Focus 2] 끊긴 뒤 1초 안에 다시 붙으면 offline 을 내지 않는다", async () => {
-    const { alice, presence, hub, emitted } = setup();
+    const { db, alice, presence, hub, emitted } = setup();
     await hub.snapshot();
     presence.set("s1", alice, { visible: true });
+    await db.idle();
     expect(emitted).toEqual([[{ kind: "user", id: alice, state: "online" }]]);
     presence.drop("s1");
+    await db.idle();
     await vi.advanceTimersByTimeAsync(1_000);
     presence.set("s2", alice, { visible: true });
+    await db.idle();
     await vi.advanceTimersByTimeAsync(GRACE * 2);
     expect(emitted).toHaveLength(1);
   });
 
   it("끊긴 뒤 유예가 지나면 offline 한 번", async () => {
-    const { alice, presence, hub, emitted } = setup();
+    const { db, alice, presence, hub, emitted } = setup();
     await hub.snapshot();
     presence.set("s1", alice, { visible: true });
+    await db.idle();
     presence.drop("s1");
+    await db.idle();
     await vi.advanceTimersByTimeAsync(GRACE - 1);
     expect(emitted).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(2);
@@ -86,10 +99,12 @@ describe("presence hub", () => {
   });
 
   it("탭을 숨기면 away, 같은 값으로 다시 계산하면 emit 하지 않는다", async () => {
-    const { alice, presence, hub, emitted } = setup();
+    const { db, alice, presence, hub, emitted } = setup();
     await hub.snapshot();
     presence.set("s1", alice, { visible: true });
+    await db.idle();
     presence.set("s1", alice, { visible: false });
+    await db.idle();
     expect(emitted.at(-1)).toEqual([{ kind: "user", id: alice, state: "away" }]);
     const n = emitted.length;
     await hub.recomputeUser(alice);
@@ -101,6 +116,7 @@ describe("presence hub", () => {
     const { db, alice, presence, hub, emitted } = setup();
     await hub.snapshot();
     presence.set("s1", alice, { visible: true });
+    await db.idle();
     await db
       .update(users)
       .set({ statusMode: "invisible", statusModeUntil: new Date(T0.getTime() + 3_600_000) })
@@ -142,7 +158,7 @@ describe("presence hub", () => {
 });
 
 describe("openRunAgentIds", () => {
-  it("끝나지 않은 런의 에이전트만", () => {
+  it("끝나지 않은 런의 에이전트만", async () => {
     const db = newTestDb();
     const seed = seedChannelWithAgent(db);
     const run = insertRun(db, {
@@ -155,8 +171,8 @@ describe("openRunAgentIds", () => {
       sessionKey: dodokSessionKey("dev", seed.conversationId),
       createdAt: new Date(),
     });
-    expect(openRunAgentIds(db)).toEqual(new Set([seed.agentId]));
+    expect(await openRunAgentIds(db)).toEqual(new Set([seed.agentId]));
     updateRun(db, run.id, { status: "done", endedAt: new Date() });
-    expect(openRunAgentIds(db)).toEqual(new Set());
+    expect(await openRunAgentIds(db)).toEqual(new Set());
   });
 });

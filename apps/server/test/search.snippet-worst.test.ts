@@ -103,14 +103,14 @@ describe("스니펫 최악 입력 — 표시마다 100 KB 되풀이", async () =
 
   it.each(UNITS.map((unit) => [JSON.stringify(unit), unit]))(
     "%s — 한 줄·줄마다 × 앞·가운데·끝·다음 줄",
-    (_name, unit) => {
+    async (_name, unit) => {
       const slow: string[] = [];
       for (const [shape, shaped] of SHAPES) {
         for (const [place, body] of PLACES) {
           const bodyMd = body(shaped(unit));
-          db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id)).run();
+          await db.update(messages).set({ bodyMd }).where(eq(messages.id, m.id)).run();
           const started = performance.now();
-          const result = searchMessages(
+          const result = await searchMessages(
             db,
             workspaceId,
             userId,

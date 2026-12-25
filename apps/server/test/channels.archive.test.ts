@@ -635,7 +635,7 @@ describe("보관과 런(계획 판정 PC2)", () => {
     const { app, channel, dev, say, archive } = await setup();
     const root = await say("스레드 루트");
     // dev 가 보관 전에 그 스레드에서 불린 적이 있다 — 런 없는 정본은 서버가 만든 세션의 키로만 받는다
-    seedAgentSession(app.db, {
+    await seedAgentSession(app.db, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: dev.id,
       threadRootId: root.id,

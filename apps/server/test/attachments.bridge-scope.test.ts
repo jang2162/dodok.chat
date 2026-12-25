@@ -119,7 +119,10 @@ async function setup() {
     const main = app.db.$client
       .prepare("SELECT id FROM agents WHERE gateway_id = ? AND provider_agent_id = 'main'")
       .get(connectionId) as { id: string };
-    seedAgentSession(app.db, { conversationId: channelConversation(app.db, channel.id), agentId: main.id });
+    await seedAgentSession(app.db, {
+      conversationId: channelConversation(app.db, channel.id),
+      agentId: main.id,
+    });
     const message: OutboundMessage = {
       outboundId: `out-${connectionId}-${attachmentIds.join(",")}`,
       conversationId: channelConversation(app.db, channel.id),
@@ -208,7 +211,10 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
         { channelId: channel.id, uploader: { type: "bridge", runnerTokenId }, bytes: PDF_BYTES },
       );
     const [own, others] = [await upload(runner), await upload(other)];
-    seedAgentSession(app.db, { conversationId: channelConversation(app.db, channel.id), agentId: coder.id });
+    await seedAgentSession(app.db, {
+      conversationId: channelConversation(app.db, channel.id),
+      agentId: coder.id,
+    });
     const message: OutboundMessage = {
       outboundId: "out-runner",
       conversationId: channelConversation(app.db, channel.id),

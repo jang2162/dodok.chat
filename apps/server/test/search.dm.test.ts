@@ -61,12 +61,18 @@ async function setup() {
 }
 
 /** 커서를 끝까지 따라가며 모든 페이지를 모은다 */
-function allPages(db: Awaited<ReturnType<typeof setup>>["db"], workspaceId: string, userId: string) {
+async function allPages(db: Awaited<ReturnType<typeof setup>>["db"], workspaceId: string, userId: string) {
   const pages: string[][] = [];
   const channels = new Set<string>();
   let cursor: string | undefined;
   do {
-    const page = searchMessages(db, workspaceId, userId, { q: WORD, ...(cursor ? { cursor } : {}) }, NOW);
+    const page = await searchMessages(
+      db,
+      workspaceId,
+      userId,
+      { q: WORD, ...(cursor ? { cursor } : {}) },
+      NOW,
+    );
     pages.push(page.hits.map((h) => h.messageId));
     for (const h of page.hits) channels.add(h.channelId);
     cursor = page.nextCursor;
@@ -78,7 +84,7 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
   it("남의 DM 에 120개·채널에 30개 → 남은 30개를 꽉 찬 페이지로 겹침·빠짐 없이, 주인은 150개", async () => {
     const { db, workspaceId, mia, other, dm, channel } = await setup();
 
-    const theirs = allPages(db, workspaceId, other);
+    const theirs = await allPages(db, workspaceId, other);
     expect(theirs.ids).toHaveLength(30);
     expect(new Set(theirs.ids).size).toBe(30);
     expect([...theirs.channels]).toEqual([channel.id]);
@@ -86,7 +92,7 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
     expect(theirs.pages.slice(0, -1).every((p) => p.length === SEARCH_PAGE_SIZE)).toBe(true);
     expect(theirs.pages.map((p) => p.length)).toEqual([20, 10]);
 
-    const own = allPages(db, workspaceId, mia);
+    const own = await allPages(db, workspaceId, mia);
     expect(own.ids).toHaveLength(150);
     expect(new Set(own.ids).size).toBe(150);
     expect([...own.channels].sort()).toEqual([dm.id, channel.id].sort());
@@ -94,7 +100,7 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
 
   it("2글자 검색(LIKE)도 같은 범위 — 남에게는 채널 것만", async () => {
     const { db, workspaceId, other, channel } = await setup();
-    const res = searchMessages(db, workspaceId, other, { q: "배포" }, NOW);
+    const res = await searchMessages(db, workspaceId, other, { q: "배포" }, NOW);
     expect(res.hits).toHaveLength(30);
     expect(new Set(res.hits.map((h) => h.channelId))).toEqual(new Set([channel.id]));
   });
@@ -119,13 +125,13 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
       .set({ bodyMd: `<@a:${agent.id}> 회의록` })
       .where(eq(messages.id, mention.id))
       .run();
-    const hits = (userId: string) =>
-      searchMessages(db, workspaceId, userId, { q: "@secretnick" }, NOW).hits.map((h) => [
+    const hits = async (userId: string) =>
+      (await searchMessages(db, workspaceId, userId, { q: "@secretnick" }, NOW)).hits.map((h) => [
         h.messageId,
         h.channelId,
       ]);
-    expect(hits(other)).toEqual([]);
-    expect(hits(mia)).toEqual([[mention.id, channel.id]]);
+    expect(await hits(other)).toEqual([]);
+    expect(await hits(mia)).toEqual([[mention.id, channel.id]]);
   });
 
   it("그룹 direct 에 120개·채널에 30개 → 참여하지 않은 사람은 채널 30개를 꽉 찬 페이지로, 참여자는 150개", async () => {
@@ -167,12 +173,12 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
       await say(channelConversation, other, 1);
     }
 
-    const theirs = allPages(db, workspaceId, other);
+    const theirs = await allPages(db, workspaceId, other);
     expect(theirs.ids).toHaveLength(30);
     expect([...theirs.channels]).toEqual([channel.id]);
     expect(theirs.pages.map((p) => p.length)).toEqual([20, 10]);
 
-    const participant = allPages(db, workspaceId, jun);
+    const participant = await allPages(db, workspaceId, jun);
     expect(participant.ids).toHaveLength(150);
     expect(new Set(participant.ids).size).toBe(150);
     expect([...participant.channels].sort()).toEqual([direct.id, channel.id].sort());

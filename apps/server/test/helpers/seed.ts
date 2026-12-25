@@ -223,11 +223,11 @@ export function sendTarget(db: DbOrTx, channelId: string, threadRootId?: string)
  * 그 에이전트의 세션 행(디스패치가 만드는 것과 같은 키) — 런 없는 정본은 서버가 만든 세션의 키로 와야 받는다(orchestrator
  * `isOwnSession`). 인바운드 없이 정본부터 보내는 테스트가 「이 세션에서 불린 적이 있다」를 먼저 둔다
  */
-export function seedAgentSession(
+export async function seedAgentSession(
   db: Db,
   input: { conversationId: string; agentId: string; threadRootId?: string },
-): void {
-  ensureSession(db, { sessionKeyFor: dodokSessionKey }, input);
+): Promise<void> {
+  await ensureSession(db, { sessionKeyFor: dodokSessionKey }, input);
 }
 
 /**

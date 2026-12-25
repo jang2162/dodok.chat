@@ -361,13 +361,13 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         name: "Fin",
       });
       addMember(app.db, channelId, { memberType: "agent", memberId: other.id }, app.logger);
-      expect(sessionRecoverTargets(app.db).size).toBe(0);
+      expect((await sessionRecoverTargets(app.db)).size).toBe(0);
 
-      ensureSession(app.db, openclawOf(app), {
+      await ensureSession(app.db, openclawOf(app), {
         conversationId: channelConversation(app.db, channelId),
         agentId,
       });
-      ensureSession(app.db, openclawOf(app), {
+      await ensureSession(app.db, openclawOf(app), {
         conversationId: channelConversation(app.db, channelId),
         agentId: other.id,
       });
@@ -378,7 +378,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         .run();
 
       // gateway_id 가 빈 OpenClaw 에이전트는 .env 의 Gateway 하나(연결 env)로 모인다
-      const targets = sessionRecoverTargets(app.db);
+      const targets = await sessionRecoverTargets(app.db);
       expect([...targets.keys()]).toEqual([FAKE_GATEWAY_ID]);
       expect(targets.get(FAKE_GATEWAY_ID)).toEqual(
         expect.arrayContaining([
@@ -398,7 +398,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         .set({ provider: "runner", program: "claude" })
         .where(eq(agents.id, other.id))
         .run();
-      expect(sessionRecoverTargets(app.db)).toEqual(
+      expect(await sessionRecoverTargets(app.db)).toEqual(
         new Map([
           [
             FAKE_GATEWAY_ID,
@@ -760,7 +760,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
 
       const { agentId, channelId } = seedAgentChannel(app, "real", undefined, gatewayId);
       // 런 없는 정본은 서버가 만든 세션의 키로만 받는다 — dev 가 이 채널 세션에서 불린 적이 있다
-      seedAgentSession(app.db, { conversationId: channelConversation(app.db, channelId), agentId });
+      await seedAgentSession(app.db, { conversationId: channelConversation(app.db, channelId), agentId });
       const plugin = connectSocket(`${app.url}/bridge`, {
         transports: ["websocket"],
         auth: { token: bridgeToken },

@@ -209,10 +209,10 @@ describe("pendingThreadUpdatesFor", () => {
 });
 
 describe("스레드 답글 커서", () => {
-  it("ensureSession 새 대화 행의 threadRepliesSeenAt 은 만든 시각", () => {
+  it("ensureSession 새 대화 행의 threadRepliesSeenAt 은 만든 시각", async () => {
     const c = setup();
     const before = Date.now();
-    const { session } = ensureSession(c.db, new FakeAdapter(), {
+    const { session } = await ensureSession(c.db, new FakeAdapter(), {
       conversationId: c.conversationId,
       agentId: c.agentId,
     });
@@ -221,42 +221,42 @@ describe("스레드 답글 커서", () => {
     expect(session.threadRepliesSeenAt?.getTime()).toEqual(session.reactionsSeenAt?.getTime());
   });
 
-  it("renewSessionOnPromptChange 가 threadRepliesSeenAt 을 지금으로 올린다", () => {
+  it("renewSessionOnPromptChange 가 threadRepliesSeenAt 을 지금으로 올린다", async () => {
     const c = setup();
-    const { session } = ensureSession(c.db, new FakeAdapter(), {
+    const { session } = await ensureSession(c.db, new FakeAdapter(), {
       conversationId: c.conversationId,
       agentId: c.agentId,
     });
-    c.db
+    await c.db
       .update(agentSessions)
       .set({ threadRepliesSeenAt: at(0) })
       .where(eq(agentSessions.id, session.id))
       .run();
     updateAgent(c.db, c.agentId, { basePrompt: "새 지시" });
     const before = Date.now();
-    renewSessionOnPromptChange(c.db, session.id);
-    expect(getSessionRow(c.db, session.id)?.threadRepliesSeenAt?.getTime()).toBeGreaterThanOrEqual(
+    await renewSessionOnPromptChange(c.db, session.id);
+    expect((await getSessionRow(c.db, session.id))?.threadRepliesSeenAt?.getTime()).toBeGreaterThanOrEqual(
       before - 1000,
     );
   });
 
   it("advanceThreadRepliesCursor 는 뒤로 가지 않고, null 이면 채운다", async () => {
     const c = setup();
-    const { session } = ensureSession(c.db, new FakeAdapter(), {
+    const { session } = await ensureSession(c.db, new FakeAdapter(), {
       conversationId: c.conversationId,
       agentId: c.agentId,
     });
-    const seen = (db: Db) => getSessionRow(db, session.id)?.threadRepliesSeenAt;
+    const seen = async (db: Db) => (await getSessionRow(db, session.id))?.threadRepliesSeenAt;
     await c.db
       .update(agentSessions)
       .set({ threadRepliesSeenAt: null })
       .where(eq(agentSessions.id, session.id))
       .run();
     await advanceThreadRepliesCursor(c.db, session.id, at(10));
-    expect(seen(c.db)).toEqual(at(10));
+    expect(await seen(c.db)).toEqual(at(10));
     await advanceThreadRepliesCursor(c.db, session.id, at(5));
-    expect(seen(c.db)).toEqual(at(10));
+    expect(await seen(c.db)).toEqual(at(10));
     await advanceThreadRepliesCursor(c.db, session.id, at(20));
-    expect(seen(c.db)).toEqual(at(20));
+    expect(await seen(c.db)).toEqual(at(20));
   });
 });

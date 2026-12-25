@@ -79,7 +79,7 @@ function setup() {
     const userId = opts.userId ?? mia;
     const bodyMd = opts.bodyMd ?? `글 ${++n}`;
     return sendUserMessage(db, bus, {
-      conversationId: (tx) =>
+      conversationId: async (tx) =>
         resolveSendConversation(
           tx,
           {
@@ -303,14 +303,16 @@ describe("세션 서비스", () => {
     });
     const lineConversation = latestOpenConversation(t.db, line.id);
     if (!lineConversation) throw new Error("한 줄기의 대화가 없다");
-    const pick = (
+    const pick = async (
       channelId: string,
       userId: string,
       more: { conversationId?: string; newConversation?: object },
     ) =>
       resolveSendConversation(t.db, { channelId, userId, role: "member", bodyMd: "x", ...more }, new Date());
     expect(await code(async () => pick(line.id, t.noah, { newConversation: {} }))).toBe("VALIDATION");
-    expect(pick(line.id, t.noah, { conversationId: lineConversation }).conversationId).toBe(lineConversation);
+    expect((await pick(line.id, t.noah, { conversationId: lineConversation })).conversationId).toBe(
+      lineConversation,
+    );
     expect(await code(async () => renameConversation(t.db, t.bus, lineConversation, "제목"))).toBe(
       "VALIDATION",
     );
@@ -322,9 +324,9 @@ describe("세션 서비스", () => {
       .set({ sessionPolicy: { create: "managers" } })
       .where(eq(channels.id, group.id))
       .run();
-    const made = pick(group.id, t.noah, { newConversation: {} });
+    const made = await pick(group.id, t.noah, { newConversation: {} });
     expect(made.created?.channelId).toBe(group.id);
-    const mine = pick(group.id, t.mia, { newConversation: {} }).created;
+    const mine = (await pick(group.id, t.mia, { newConversation: {} })).created;
     if (!mine) throw new Error("세션이 없다");
     const actor = conversationActor(t.db, mine, t.noah);
     expect(actor).toEqual({ isCreator: false, isManager: true });
@@ -341,7 +343,7 @@ describe("세션 서비스", () => {
     const t = setup();
     const other = createChannel(t.db, { workspaceId: t.workspaceId, createdBy: t.owner, name: "other" });
     const elsewhere = await sendUserMessage(t.db, t.bus, {
-      conversationId: (tx) =>
+      conversationId: async (tx) =>
         resolveSendConversation(
           tx,
           { channelId: other.id, userId: t.mia, role: "member", bodyMd: "x", newConversation: {} },
@@ -362,7 +364,7 @@ describe("세션 서비스", () => {
       name: "f",
     });
     const foreignMessage = await sendUserMessage(t.db, t.bus, {
-      conversationId: (tx) =>
+      conversationId: async (tx) =>
         resolveSendConversation(
           tx,
           { channelId: foreign.id, userId: stranger.userId, role: "owner", bodyMd: "y", newConversation: {} },

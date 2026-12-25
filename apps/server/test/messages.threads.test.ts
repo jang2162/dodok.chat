@@ -688,7 +688,7 @@ describe("DB — 스레드 열·세션 유일성", () => {
       })
       .run();
     const adapter = { sessionKeyFor: dodokSessionKey };
-    const { session } = ensureSession(t.db, adapter, {
+    const { session } = await ensureSession(t.db, adapter, {
       conversationId: channelConversation(t.db, t.channel.id),
       agentId: dev.id,
     });
@@ -698,10 +698,12 @@ describe("DB — 스레드 열·세션 유일성", () => {
     });
     expect(session.id).not.toBe("thread-row");
     expect(
-      ensureSession(t.db, adapter, {
-        conversationId: channelConversation(t.db, t.channel.id),
-        agentId: dev.id,
-      }).session.id,
+      (
+        await ensureSession(t.db, adapter, {
+          conversationId: channelConversation(t.db, t.channel.id),
+          agentId: dev.id,
+        })
+      ).session.id,
     ).toBe(session.id);
     expect(await t.db.select().from(agentSessions).all()).toHaveLength(2);
   });

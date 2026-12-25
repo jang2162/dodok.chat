@@ -28,15 +28,15 @@ export type EnsureSessionInput = {
  * 세션보다 먼저 있을 수 있는 에이전트 글은 루트뿐이라 더해지는 것은 그 반응뿐이다.
  * providerAgentId 가 세션 키 규칙 밖이면 VALIDATION 을 던진다 — 행을 만들지 않는다.
  */
-export function ensureSession(
+export async function ensureSession(
   db: Db,
   adapter: Pick<AgentAdapter, "sessionKeyFor">,
   input: EnsureSessionInput,
-): { session: AgentSessionRow; needsPromptContext: boolean } {
-  return db.transaction((tx) => {
-    const channelId = channelOfConversation(tx, input.conversationId);
-    const promptRevision = currentPromptRevision(tx, channelId);
-    const existing = tx
+): Promise<{ session: AgentSessionRow; needsPromptContext: boolean }> {
+  return db.tx(async (tx) => {
+    const channelId = await channelOfConversation(tx, input.conversationId);
+    const promptRevision = await currentPromptRevision(tx, channelId);
+    const existing = await tx
       .select()
       .from(agentSessions)
       .where(
@@ -50,7 +50,7 @@ export function ensureSession(
     const now = new Date();
     const session =
       existing ??
-      tx
+      (await tx
         .insert(agentSessions)
         .values({
           id: uuidv7(),
@@ -59,39 +59,45 @@ export function ensureSession(
           agentId: input.agentId,
           threadRootId: input.threadRootId ?? null,
           sessionKey: adapter.sessionKeyFor(
-            providerAgentIdOf(tx, input.agentId),
+            await providerAgentIdOf(tx, input.agentId),
             input.conversationId,
             input.threadRootId,
           ),
           promptRevisionAtStart: promptRevision,
-          instructionsRevisionAtStart: currentInstructionsRevision(tx, input.agentId),
+          instructionsRevisionAtStart: await currentInstructionsRevision(tx, input.agentId),
           reactionsSeenAt:
             input.threadRootId === undefined
               ? now
-              : earlier(now, channelSessionCursor(tx, input.conversationId, input.agentId)),
+              : earlier(now, await channelSessionCursor(tx, input.conversationId, input.agentId)),
           // 새 세션은 그 전 스레드 답글을 받지 않는다(스레드 소식 스펙 5장). 스레드 세션 행은 이 열을 쓰지 않는다
           threadRepliesSeenAt: now,
         })
         .returning()
-        .get();
+        .get());
     return { session, needsPromptContext: session.promptRevisionAtStart !== promptRevision };
   });
 }
 
 /** 같은 대화·에이전트의 채널 세션 행(threadRootId null)의 리액션 커서 — 행이 없거나 커서가 비었으면 null */
-function channelSessionCursor(tx: DbOrTx, conversationId: string, agentId: string): Date | null {
+async function channelSessionCursor(
+  tx: DbOrTx,
+  conversationId: string,
+  agentId: string,
+): Promise<Date | null> {
   return (
-    tx
-      .select({ at: agentSessions.reactionsSeenAt })
-      .from(agentSessions)
-      .where(
-        and(
-          eq(agentSessions.conversationId, conversationId),
-          eq(agentSessions.agentId, agentId),
-          isNull(agentSessions.threadRootId),
-        ),
-      )
-      .get()?.at ?? null
+    (
+      await tx
+        .select({ at: agentSessions.reactionsSeenAt })
+        .from(agentSessions)
+        .where(
+          and(
+            eq(agentSessions.conversationId, conversationId),
+            eq(agentSessions.agentId, agentId),
+            isNull(agentSessions.threadRootId),
+          ),
+        )
+        .get()
+    )?.at ?? null
   );
 }
 
@@ -100,7 +106,10 @@ function earlier(a: Date, b: Date | null): Date {
 }
 
 /** 대화·에이전트·스레드의 세션 행 — 없으면 undefined(ensureSession 과 달리 만들지 않는다) */
-export function findSessionRow(db: DbOrTx, input: EnsureSessionInput): AgentSessionRow | undefined {
+export async function findSessionRow(
+  db: DbOrTx,
+  input: EnsureSessionInput,
+): Promise<AgentSessionRow | undefined> {
   return db
     .select()
     .from(agentSessions)
@@ -115,7 +124,7 @@ export function findSessionRow(db: DbOrTx, input: EnsureSessionInput): AgentSess
 }
 
 /** id 로 세션 행 하나 — 디스패치가 갱신 판정 뒤의 리액션 커서를 다시 읽는다 */
-export function getSessionRow(db: DbOrTx, sessionId: string): AgentSessionRow | undefined {
+export async function getSessionRow(db: DbOrTx, sessionId: string): Promise<AgentSessionRow | undefined> {
   return db.select().from(agentSessions).where(eq(agentSessions.id, sessionId)).get();
 }
 
@@ -129,9 +138,9 @@ const SERVER_SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
  * serverSessionIds 로 알렸을 때) 새로 짓는다 — Claude 드라이버는 UUID 가 아니면 VALIDATION 으로 닫고, 그 코드는 카드가 없어 런이
  * 소리 없이 끝난다(태스크 3 리뷰 L3)
  */
-export function ensureProviderSessionId(db: Db, sessionId: string): string {
-  return db.transaction((tx) => {
-    const row = tx
+export async function ensureProviderSessionId(db: Db, sessionId: string): Promise<string> {
+  return db.tx(async (tx) => {
+    const row = await tx
       .select({ providerSessionId: agentSessions.providerSessionId })
       .from(agentSessions)
       .where(eq(agentSessions.id, sessionId))
@@ -140,7 +149,7 @@ export function ensureProviderSessionId(db: Db, sessionId: string): string {
     if (row.providerSessionId !== null && SERVER_SESSION_ID.test(row.providerSessionId))
       return row.providerSessionId;
     const providerSessionId = randomUUID();
-    tx.update(agentSessions).set({ providerSessionId }).where(eq(agentSessions.id, sessionId)).run();
+    await tx.update(agentSessions).set({ providerSessionId }).where(eq(agentSessions.id, sessionId)).run();
     return providerSessionId;
   });
 }
@@ -153,9 +162,9 @@ export function ensureProviderSessionId(db: Db, sessionId: string): string {
  * 리액션 커서·스레드 답글 커서도 지금으로 올린다 — 새 세션은 옛 메시지를 모른다. 전달 커서(delivered_up_to)는 비운다 — 다음 런이 최근 대화를 전부 싣는다.
  * 버린 대화가 있었을 때만 true — 세션 id 가 아직 없으면 리비전만 맞춘다. 한 트랜잭션이라 같은 리비전 변화에 두 번 true 가 없다
  */
-export function renewSessionOnPromptChange(db: Db, sessionId: string): boolean {
-  return db.transaction((tx) => {
-    const row = tx
+export async function renewSessionOnPromptChange(db: Db, sessionId: string): Promise<boolean> {
+  return db.tx(async (tx) => {
+    const row = await tx
       .select({
         channelId: agentSessions.channelId,
         agentId: agentSessions.agentId,
@@ -167,15 +176,16 @@ export function renewSessionOnPromptChange(db: Db, sessionId: string): boolean {
       .where(eq(agentSessions.id, sessionId))
       .get();
     if (!row) throw apiError("NOT_FOUND", "agent session not found");
-    const promptRevision = currentPromptRevision(tx, row.channelId);
-    const instructionsRevision = currentInstructionsRevision(tx, row.agentId);
+    const promptRevision = await currentPromptRevision(tx, row.channelId);
+    const instructionsRevision = await currentInstructionsRevision(tx, row.agentId);
     if (
       row.promptRevisionAtStart === promptRevision &&
       row.instructionsRevisionAtStart === instructionsRevision
     )
       return false;
     const now = new Date();
-    tx.update(agentSessions)
+    await tx
+      .update(agentSessions)
       .set({
         providerSessionId: null,
         promptRevisionAtStart: promptRevision,
@@ -196,8 +206,9 @@ export function renewSessionOnPromptChange(db: Db, sessionId: string): boolean {
  * 세션의 전달 커서(delivered_up_to)를 올린다 — 받아들여진 런이 실은 마지막 글의 시각(runs/context.ts deliveredCursorOf). 뒤로 가지 않는다.
  * null 이던 행은 to 로 채운다. 리셋은 renewSessionOnPromptChange 가 비운다
  */
-export function advanceDeliveredCursor(db: DbOrTx, sessionRowId: string, to: Date): void {
-  db.update(agentSessions)
+export async function advanceDeliveredCursor(db: DbOrTx, sessionRowId: string, to: Date): Promise<void> {
+  await db
+    .update(agentSessions)
     .set({ deliveredUpTo: to })
     .where(
       and(
@@ -214,8 +225,8 @@ function sameThread(threadRootId: string | undefined) {
     : eq(agentSessions.threadRootId, threadRootId);
 }
 
-function channelOfConversation(db: DbOrTx, conversationId: string): string {
-  const row = db
+async function channelOfConversation(db: DbOrTx, conversationId: string): Promise<string> {
+  const row = await db
     .select({ channelId: conversations.channelId })
     .from(conversations)
     .where(eq(conversations.id, conversationId))
@@ -224,8 +235,8 @@ function channelOfConversation(db: DbOrTx, conversationId: string): string {
   return row.channelId;
 }
 
-function currentPromptRevision(db: DbOrTx, channelId: string): number {
-  const channel = db
+async function currentPromptRevision(db: DbOrTx, channelId: string): Promise<number> {
+  const channel = await db
     .select({ promptRevision: channels.promptRevision })
     .from(channels)
     .where(eq(channels.id, channelId))
@@ -234,8 +245,8 @@ function currentPromptRevision(db: DbOrTx, channelId: string): number {
   return channel.promptRevision;
 }
 
-function currentInstructionsRevision(db: DbOrTx, agentId: string): number {
-  const agent = db
+async function currentInstructionsRevision(db: DbOrTx, agentId: string): Promise<number> {
+  const agent = await db
     .select({ instructionsRevision: agents.instructionsRevision })
     .from(agents)
     .where(eq(agents.id, agentId))
@@ -248,18 +259,24 @@ function currentInstructionsRevision(db: DbOrTx, agentId: string): number {
  * 프로그램이 스스로 지은 세션 id(러너 run.session — 계획 판정 PR3)를 그 세션 행에 저장한다. 이미 값이 있으면 덮지 않는다 — 한
  * 세션 행은 세션 하나이고, 비우는 것은 renewSessionOnPromptChange 뿐이다. 저장했으면 true
  */
-export function storeProgramSessionId(db: Db, sessionId: string, providerSessionId: string): boolean {
+export async function storeProgramSessionId(
+  db: Db,
+  sessionId: string,
+  providerSessionId: string,
+): Promise<boolean> {
   return (
-    db
-      .update(agentSessions)
-      .set({ providerSessionId })
-      .where(and(eq(agentSessions.id, sessionId), isNull(agentSessions.providerSessionId)))
-      .run().changes > 0
+    (
+      await db
+        .update(agentSessions)
+        .set({ providerSessionId })
+        .where(and(eq(agentSessions.id, sessionId), isNull(agentSessions.providerSessionId)))
+        .run()
+    ).changes > 0
   );
 }
 
-function providerAgentIdOf(db: DbOrTx, agentId: string): string {
-  const agent = db
+async function providerAgentIdOf(db: DbOrTx, agentId: string): Promise<string> {
+  const agent = await db
     .select({ providerAgentId: agents.providerAgentId })
     .from(agents)
     .where(eq(agents.id, agentId))

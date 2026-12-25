@@ -2777,7 +2777,7 @@ async function sendAndAwaitReply(
     const now = new Date();
     const sent = (
       await sendUserMessage(db, app.bus, {
-        conversationId: (tx) =>
+        conversationId: async (tx) =>
           resolveSendConversation(
             tx,
             {

@@ -336,15 +336,17 @@ describe("pendingReactionsFor", () => {
     expect(out.reactions.map((r) => r.messageId)).toEqual([root, reply]);
   });
 
-  it("스레드를 열기 전 루트에 단 반응 — 그 루트에서 스레드를 처음 부르면 스레드 런에 실린다(새 스레드 커서 = 채널 세션 커서)", () => {
+  it("스레드를 열기 전 루트에 단 반응 — 그 루트에서 스레드를 처음 부르면 스레드 런에 실린다(새 스레드 커서 = 채널 세션 커서)", async () => {
     const c = setup();
     const adapter = new FakeAdapter();
-    const channelSession = ensureSession(c.db, adapter, {
-      conversationId: c.conversationId,
-      agentId: c.agentId,
-    }).session;
+    const channelSession = (
+      await ensureSession(c.db, adapter, {
+        conversationId: c.conversationId,
+        agentId: c.agentId,
+      })
+    ).session;
     // 채널 런이 at(0) 까지 알렸다
-    c.db
+    await c.db
       .update(agentSessions)
       .set({ reactionsSeenAt: at(0) })
       .where(eq(agentSessions.id, channelSession.id))
@@ -352,11 +354,13 @@ describe("pendingReactionsFor", () => {
     const root = post(c.db, { channelId: c.channelId, authorId: c.agentId });
     react(c.db, root, c.mia, "👍", at(5));
 
-    const thread = ensureSession(c.db, adapter, {
-      conversationId: c.conversationId,
-      agentId: c.agentId,
-      threadRootId: root,
-    }).session;
+    const thread = (
+      await ensureSession(c.db, adapter, {
+        conversationId: c.conversationId,
+        agentId: c.agentId,
+        threadRootId: root,
+      })
+    ).session;
     const out = pendingReactionsFor(c.db, {
       conversationId: c.conversationId,
       agentId: c.agentId,

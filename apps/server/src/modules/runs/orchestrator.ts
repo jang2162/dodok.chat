@@ -976,7 +976,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       const delivered = started ? deliveredCandidates.get(runId) : undefined;
       if (delivered !== undefined) {
         deliveredCandidates.delete(runId);
-        advanceDeliveredCursor(tx, delivered.sessionRowId, delivered.at);
+        await advanceDeliveredCursor(tx, delivered.sessionRowId, delivered.at);
       }
       const bodies: RunEventBody[] = [];
       if (started) {
@@ -1154,7 +1154,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       });
       return undefined;
     }
-    const { session, needsPromptContext } = ensureSession(db, adapter, {
+    const { session, needsPromptContext } = await ensureSession(db, adapter, {
       conversationId: run.conversationId,
       agentId: run.agentId,
       threadRootId: run.threadRootId,
@@ -1176,10 +1176,11 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     });
     // 매 런 규칙을 싣는 어댑터(러너)는 채널 규칙이나 에이전트 지시가 바뀐 뒤면 새 세션으로 연다 — 세션 큐가 같은 세션의 런을
     // 하나씩 보내므로 같은 리비전 변화에 한 번만 걸린다. OpenClaw 는 세션 키로 이어 가고 리셋은 Gateway 가 한다
-    if (capabilities.promptEveryRun && renewSessionOnPromptChange(db, session.id)) await notifyRenewed(run);
+    if (capabilities.promptEveryRun && (await renewSessionOnPromptChange(db, session.id)))
+      await notifyRenewed(run);
     // 리액션은 그 판정 뒤에 세션 행을 다시 읽어 고른다(리액션 계획 판정 PR1) — 새 세션으로 열었으면 커서가 지금으로 올라 그 전에
     // 달린 것을 싣지 않는다. ensureSession 이 돌려준 행의 커서는 판정 전 값이다
-    const reactionsSince = getSessionRow(db, session.id)?.reactionsSeenAt ?? null;
+    const reactionsSince = (await getSessionRow(db, session.id))?.reactionsSeenAt ?? null;
     const reactions = pendingReactionsFor(db, {
       conversationId: run.conversationId,
       agentId: run.agentId,
@@ -1191,7 +1192,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 판정 뒤에 다시 읽는다
     const threadUpdatesSince =
       run.threadRootId === undefined && supportsThreadUpdates(adapter, run.agentId, connectionId)
-        ? { since: getSessionRow(db, session.id)?.threadRepliesSeenAt ?? null }
+        ? { since: (await getSessionRow(db, session.id))?.threadRepliesSeenAt ?? null }
         : undefined;
     const threadUpdates =
       threadUpdatesSince === undefined
@@ -1201,12 +1202,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             since: threadUpdatesSince.since,
           });
     // 전달 커서도 갱신 판정 뒤에 다시 읽는다 — 새 세션으로 열었으면 비어 있어 받는 쪽이 최근 대화를 전부 싣는다
-    const deliveredUpTo = getSessionRow(db, session.id)?.deliveredUpTo ?? null;
+    const deliveredUpTo = (await getSessionRow(db, session.id))?.deliveredUpTo ?? null;
     const delivered = withDeliveredUpTo(built, deliveredUpTo);
     // 고쳐지거나 지워진 글(메시지 수정·삭제 스펙 5.4) — 스레드 소식과 같은 판정: 그 연결이 messageChanges 를 알렸을 때만 고르고 커서를
     // 올린다. 옛 플러그인은 커서를 건드리지 않아 올린 뒤 첫 턴에 그동안 쌓인 것이 실린다. 다만 빈 커서(세션 행이 이 열보다 먼저 생겼거나
     // 막 만들어짐)는 능력과 무관하게 받아들여지면 이번 런을 만든 시각으로 채운다 — 반응 커서처럼 옛 것을 한꺼번에 싣지 않게
-    const editsSince = getSessionRow(db, session.id)?.editsSeenAt ?? null;
+    const editsSince = (await getSessionRow(db, session.id))?.editsSeenAt ?? null;
     const messageChanges = supportsCapability(adapter, run.agentId, connectionId, "messageChanges")
       ? pendingMessageChangesFor(db, {
           conversationId: run.conversationId,
@@ -1246,9 +1247,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const inbound = command === undefined ? withReactions : { ...withReactions, command };
     // 서버가 세션 id 를 정하는 프로그램(판정 P4)은 늘 서버 값, 스스로 짓는 프로그램은 run_session 으로 저장한 값이 있을 때만
     const providerSessionId = capabilities.serverSessionIds
-      ? ensureProviderSessionId(db, session.id)
+      ? await ensureProviderSessionId(db, session.id)
       : capabilities.promptEveryRun
-        ? (getSessionRow(db, session.id)?.providerSessionId ?? undefined)
+        ? ((await getSessionRow(db, session.id))?.providerSessionId ?? undefined)
         : undefined;
     // ack 전 상한 — 어댑터는 플러그인이 없으면 120s, ack 가 없으면 재시도로 더 기다린다. 그동안에도 런은 queued 이므로
     // queuedMs 안에 전달되지 않으면 닫는다(스펙 8장 「브리지 단절·ack 없음 → ADAPTER_UNAVAILABLE」). ack 뒤에는 아래에서 다시 건다.
@@ -1694,11 +1695,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         const refusal = agent === undefined ? undefined : refusalFor(agent);
         const sessionKey =
           refusal === undefined
-            ? ensureSession(db, adapterForAgent(plan.agentId), {
-                conversationId: plan.conversationId,
-                agentId: plan.agentId,
-                threadRootId: plan.threadRootId,
-              }).session.sessionKey
+            ? (
+                await ensureSession(db, adapterForAgent(plan.agentId), {
+                  conversationId: plan.conversationId,
+                  agentId: plan.agentId,
+                  threadRootId: plan.threadRootId,
+                })
+              ).session.sessionKey
             : "";
         const connectionId = await agentConnectionId(db, plan.agentId);
         const queueKey = queueKeyOf(connectionId, sessionKey);
@@ -2100,21 +2103,21 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   };
 
   /** 프로그램이 지은 세션 id(계획 판정 PR3) — 그 런의 세션 행에 둔다. 다음 런이 그 값으로 이어 간다 */
-  function storeRunSession(runId: string, providerSessionId: string): void {
+  async function storeRunSession(runId: string, providerSessionId: string): Promise<void> {
     try {
       const run = store.getRun(db, runId);
       const session =
         run &&
-        findSessionRow(db, {
+        (await findSessionRow(db, {
           conversationId: run.conversationId,
           agentId: run.agentId,
           threadRootId: sessionThreadOf(run),
-        });
+        }));
       if (!session) {
         logger.warn({ runId }, "run session id for a run without a session — dropped");
         return;
       }
-      if (!storeProgramSessionId(db, session.id, providerSessionId))
+      if (!(await storeProgramSessionId(db, session.id, providerSessionId)))
         logger.warn({ runId, sessionId: session.id }, "run session id ignored — the session already has one");
     } catch (err) {
       logger.error({ err, runId }, "run session id store failed");
@@ -2142,7 +2145,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       case "canonical":
         return; // 저장은 어댑터가 onCanonical 훅으로 직접 부른다 — 이벤트는 알림용
       case "run_session":
-        if (fromRunConnection(e.runId, e.connectionId, e.kind)) storeRunSession(e.runId, e.providerSessionId);
+        if (fromRunConnection(e.runId, e.connectionId, e.kind))
+          await storeRunSession(e.runId, e.providerSessionId);
         return;
       case "status":
         await bus.emit("adapter.status", e.status); // 어댑터마다 자기 상태로(판정 P7)

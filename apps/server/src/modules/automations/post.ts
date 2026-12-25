@@ -44,13 +44,13 @@ function clipUtf16(text: string, max: number): string {
  * 남지 않게). 행은 트랜잭션 안에서 다시 읽는다 — 거의 같은 때의 두 게시(예약 틱·「지금 실행」)가 세션을 둘 만들지 않게
  */
 function ownSession(automation: AutomationRow): PickConversation {
-  return (tx: DbOrTx) => {
+  return async (tx: DbOrTx) => {
     const current =
-      tx
+      (await tx
         .select({ channelId: automations.channelId, conversationId: automations.conversationId })
         .from(automations)
         .where(eq(automations.id, automation.id))
-        .get() ?? automation;
+        .get()) ?? automation;
     // 일반 채널에만 게시한다(DM·direct 는 아니다) — 만들기·바꾸기가 막으므로 여기는 방어선이다(에이전트 DM 계획 판정 PD5). 아무것도
     // 남기지 않고 던진다
     if (assertChannelWritable(tx, current.channelId).kind !== "channel")
