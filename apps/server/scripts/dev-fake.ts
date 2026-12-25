@@ -2593,7 +2593,7 @@ async function ensureDevFakeSessions(app: App): Promise<boolean> {
       .get();
     if (agent) addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
   }
-  const seed = (conversationId: string, bodyMd: string, attachments?: string[]) =>
+  const seed = async (conversationId: string, bodyMd: string, attachments?: string[]) =>
     createUserMessage(db, app.bus, {
       conversationId,
       authorId: ownerUserId,
@@ -2612,7 +2612,7 @@ async function ensureDevFakeSessions(app: App): Promise<boolean> {
       createdAt: new Date(channel.createdAt),
     })
     .run();
-  seed(channel.id, "세션 기능 전에 이 채널에서 나눈 대화가 여기에 남습니다.");
+  await seed(channel.id, "세션 기능 전에 이 채널에서 나눈 대화가 여기에 남습니다.");
   const created = createConversation(db, {
     channelId: channel.id,
     title: DEV_FAKE_SESSION_TITLE,
@@ -2621,7 +2621,7 @@ async function ensureDevFakeSessions(app: App): Promise<boolean> {
     createdAt: new Date(),
   });
   const files = await uploadSeedFiles(app, channel.id, ownerUserId, DEV_FAKE_CHANNEL_FILES);
-  seed(created.id, "새 주제는 새 세션에서 — 이 세션의 에이전트는 「이전 대화」를 모릅니다.", files);
+  await seed(created.id, "새 주제는 새 세션에서 — 이 세션의 에이전트는 「이전 대화」를 모릅니다.", files);
   return true;
 }
 
@@ -2732,7 +2732,7 @@ async function seedDevFakeDirects(app: App, ids: { miaId: string; agentId: strin
   const lineHasMessage =
     db.select({ id: messages.id }).from(messages).where(eq(messages.channelId, line.id)).get() !== undefined;
   if (lineConversation && !lineHasMessage)
-    createUserMessage(db, app.bus, {
+    await createUserMessage(db, app.bus, {
       conversationId: lineConversation.id,
       authorId: ownerUserId,
       bodyMd: DEV_FAKE_DIRECT_TEXT,
@@ -2775,24 +2775,26 @@ async function sendAndAwaitReply(
     // 라우터를 기다리는 사이 시간이 다 되면 아직 받는 쪽이 없다 — 처리 안 된 거절로 프로세스가 죽지 않게(아래 await 가 다시 던진다)
     replied.catch(() => undefined);
     const now = new Date();
-    const sent = sendUserMessage(db, app.bus, {
-      conversationId: (tx) =>
-        resolveSendConversation(
-          tx,
-          {
-            channelId: input.channelId,
-            userId: input.userId,
-            role: input.role,
-            bodyMd: input.bodyMd,
-            newConversation: {},
-          },
-          now,
-        ),
-      authorId: input.userId,
-      bodyMd: input.bodyMd,
-      clientMsgId: uuidv7(),
-      ...(input.attachments ? { attachments: input.attachments } : {}),
-    }).message;
+    const sent = (
+      await sendUserMessage(db, app.bus, {
+        conversationId: (tx) =>
+          resolveSendConversation(
+            tx,
+            {
+              channelId: input.channelId,
+              userId: input.userId,
+              role: input.role,
+              bodyMd: input.bodyMd,
+              newConversation: {},
+            },
+            now,
+          ),
+        authorId: input.userId,
+        bodyMd: input.bodyMd,
+        clientMsgId: uuidv7(),
+        ...(input.attachments ? { attachments: input.attachments } : {}),
+      })
+    ).message;
     await app.services.router.routeMessage(sent);
     await replied;
   } finally {

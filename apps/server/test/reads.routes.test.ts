@@ -30,7 +30,7 @@ describe("GET /api/v1/me/unread", () => {
     }).id;
     conversationId = channelConversation(app.db, channelId);
     for (const n of [1, 2]) {
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: app.ownerUserId,
         bodyMd: `m${n}`,

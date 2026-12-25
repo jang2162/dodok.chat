@@ -346,7 +346,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       expect(
         (await patch(owner, t.conversationId, t.guest.id, { model: "haiku", effort: "low" })).statusCode,
       ).toBe(200);
-      const message = createUserMessage(app.db, app.bus, {
+      const message = await createUserMessage(app.db, app.bus, {
         conversationId: t.conversationId,
         authorId: app.ownerUserId,
         bodyMd: `@${t.guest.handle} 초대받은 세션`,
@@ -415,13 +415,13 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
   });
 
   describe("컨텍스트 % [S7·S9]", () => {
-    const run = (
+    const run = async (
       fx: ReturnType<typeof setup>,
       usage: object | null,
       createdAt: Date,
       threadRootId?: string,
     ) => {
-      const root = createUserMessage(app.db, app.bus, {
+      const root = await createUserMessage(app.db, app.bus, {
         conversationId: fx.conversationId,
         authorId: app.ownerUserId,
         bodyMd: "질문",
@@ -440,7 +440,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         createdAt,
         ...(threadRootId === undefined ? {} : { threadRootId }),
       });
-      if (usage !== null) app.db.update(runs).set({ usage }).where(eq(runs.id, row.id)).run();
+      if (usage !== null) await app.db.update(runs).set({ usage }).where(eq(runs.id, row.id)).run();
       return root;
     };
 
@@ -448,14 +448,14 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       const fx = setup();
       expect((await settingsOf(owner, fx.conversationId))[0]?.contextPercent).toBeNull();
       const t = Date.parse("2026-11-11T00:00:00Z");
-      const root = run(fx, { contextTokens: 10_000, contextWindow: 100_000 }, new Date(t));
-      run(fx, { contextTokens: 42_000, contextWindow: 100_000 }, new Date(t + 1000));
+      const root = await run(fx, { contextTokens: 10_000, contextWindow: 100_000 }, new Date(t));
+      await run(fx, { contextTokens: 42_000, contextWindow: 100_000 }, new Date(t + 1000));
       expect((await settingsOf(owner, fx.conversationId))[0]?.contextPercent).toBe(42);
       // 스레드에 실행이 없으면 「—」(null) — 대화 런의 값을 빌리지 않는다
       expect(
         (await settingsOf(owner, fx.conversationId, `?threadRootId=${root.id}`))[0]?.contextPercent,
       ).toBeNull();
-      run(fx, { contextTokens: 155_555, contextWindow: 200_000 }, new Date(t + 2000), root.id);
+      await run(fx, { contextTokens: 155_555, contextWindow: 200_000 }, new Date(t + 2000), root.id);
       expect(
         (await settingsOf(owner, fx.conversationId, `?threadRootId=${root.id}`))[0]?.contextPercent,
       ).toBe(78);
@@ -484,7 +484,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("GET agent-settings returns context and models", async () => {
       const fx = setup(runner.models);
-      const root = createUserMessage(app.db, app.bus, {
+      const root = await createUserMessage(app.db, app.bus, {
         conversationId: fx.conversationId,
         authorId: app.ownerUserId,
         bodyMd: "질문",

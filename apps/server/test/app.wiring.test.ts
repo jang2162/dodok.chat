@@ -75,7 +75,7 @@ function seedAgentChannel(app: App, name: string, agentId?: string, gatewayId = 
 
 /** threadRootId 를 주면 그 스레드의 답글로 스레드 런 */
 async function startRun(app: App, channelId: string, agentId: string, threadRootId?: string) {
-  const message = createUserMessage(app.db, app.bus, {
+  const message = await createUserMessage(app.db, app.bus, {
     conversationId: channelConversation(app.db, channelId),
     authorId: app.ownerUserId,
     bodyMd: "@dev 안녕",
@@ -165,7 +165,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       for (const c of [channelId, otherChannelId]) {
         addMember(first.db, c, { memberType: "agent", memberId: fin.id }, first.logger);
       }
-      const delegation = (at: string, memberStatus: "streaming" | "done") => {
+      const delegation = async (at: string, memberStatus: "streaming" | "done") => {
         const conversationId = channelConversation(first.db, at);
         const runOf = (agentId: string, triggerKind: "mention" | "relay", relayDepth: number) =>
           insertRun(first.db, {
@@ -180,7 +180,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
           });
         const ra = runOf(devId, "mention", 0);
         updateRun(first.db, ra.id, { status: "done", endedAt: new Date() });
-        const m = createAgentMessage(first.db, first.bus, {
+        const m = await createAgentMessage(first.db, first.bus, {
           conversationId,
           agentId: devId,
           runId: ra.id,
@@ -209,8 +209,8 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         return m.id;
       };
       // 구성원이 도는 채 꺼진 위임(부팅 정리가 닫는다)과, 구성원은 끝났는데 재평가 전에 꺼진 위임(recoverOnBoot 만 깨운다)
-      const open = delegation(channelId, "streaming");
-      const settled = delegation(otherChannelId, "done");
+      const open = await delegation(channelId, "streaming");
+      const settled = await delegation(otherChannelId, "done");
       await first.close();
 
       const second = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()] });

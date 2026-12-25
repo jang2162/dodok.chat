@@ -71,15 +71,15 @@ function setup() {
   });
 
   let n = 0;
-  const say = (): Message =>
+  const say = async (): Promise<Message> =>
     createUserMessage(db, bus, {
       conversationId: channelConversation(db, channel.id),
       authorId: userId,
       bodyMd: "안녕",
       clientMsgId: `c${++n}`,
     });
-  const mention = (agentId: string) => {
-    const message = say();
+  const mention = async (agentId: string) => {
+    const message = await say();
     return services.orchestrator.enqueueRun(
       {
         agentId,

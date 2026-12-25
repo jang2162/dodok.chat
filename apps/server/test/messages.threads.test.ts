@@ -52,7 +52,7 @@ function setup() {
     return a;
   };
   let n = 0;
-  const human = (
+  const human = async (
     bodyMd: string,
     over: { threadRootId?: string; channelId?: string; alsoInChannel?: boolean } = {},
   ) =>
@@ -64,7 +64,7 @@ function setup() {
       ...(over.threadRootId ? { threadRootId: over.threadRootId } : {}),
       ...(over.alsoInChannel === undefined ? {} : { alsoInChannel: over.alsoInChannel }),
     });
-  const agentSays = (agentId: string, bodyMd: string, threadRootId?: string) =>
+  const agentSays = async (agentId: string, bodyMd: string, threadRootId?: string) =>
     createAgentMessage(db, bus, {
       conversationId: channelConversation(db, channel.id),
       agentId,
@@ -86,24 +86,24 @@ function countMessageReads(db: Db): { count(): number; restore(): void } {
 }
 
 describe("스레드 답글 저장·요약", () => {
-  it("답글은 threadRootId 를 싣고 seq 는 채널 하나로 이어진다", () => {
+  it("답글은 threadRootId 를 싣고 seq 는 채널 하나로 이어진다", async () => {
     const t = setup();
-    const root = t.human("루트");
-    const reply = t.human("답글", { threadRootId: root.id });
-    const next = t.human("다음 루트");
+    const root = await t.human("루트");
+    const reply = await t.human("답글", { threadRootId: root.id });
+    const next = await t.human("다음 루트");
     expect(root.threadRootId).toBeUndefined();
     expect(reply).toMatchObject({ threadRootId: root.id, seq: 2 });
     expect(next.seq).toBe(3);
     expect(Message.parse(reply).threadRootId).toBe(root.id);
   });
 
-  it("답글이 저장되면 message.created(답글) 뒤 message.updated(루트, 새 threadSummary)", () => {
+  it("답글이 저장되면 message.created(답글) 뒤 message.updated(루트, 새 threadSummary)", async () => {
     const t = setup();
     const dev = t.agent("dev");
     const fin = t.agent("fin");
-    const root = t.human("루트");
+    const root = await t.human("루트");
     t.order.length = 0;
-    const r1 = t.human("질문", { threadRootId: root.id });
+    const r1 = await t.human("질문", { threadRootId: root.id });
     expect(t.order).toEqual([`created:${r1.id}`, `updated:${root.id}`]);
     expect(t.updated.at(-1)?.threadSummary).toEqual({
       count: 1,
@@ -112,9 +112,9 @@ describe("스레드 답글 저장·요약", () => {
       participants: [{ kind: "user", id: t.userId }],
     });
 
-    t.agentSays(dev.id, "dev 답", root.id);
-    t.agentSays(fin.id, "fin 답", root.id);
-    const last = t.agentSays(dev.id, "dev 또", root.id);
+    await t.agentSays(dev.id, "dev 답", root.id);
+    await t.agentSays(fin.id, "fin 답", root.id);
+    const last = await t.agentSays(dev.id, "dev 또", root.id);
     // 최근에 답한 에이전트부터
     expect(threadSummaryOf(t.db, root.id)).toEqual({
       count: 4,
@@ -130,9 +130,9 @@ describe("스레드 답글 저장·요약", () => {
     expect(Message.parse(t.updated.at(-1)).threadSummary?.count).toBe(4);
   });
 
-  it("시스템 메시지도 스레드에 남고 답글 수에 든다", () => {
+  it("시스템 메시지도 스레드에 남고 답글 수에 든다", async () => {
     const t = setup();
-    const root = t.human("루트");
+    const root = await t.human("루트");
     const notice = createSystemMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       kind: "run_error",
@@ -144,11 +144,11 @@ describe("스레드 답글 저장·요약", () => {
     expect(t.updated.at(-1)?.id).toBe(root.id);
   });
 
-  it("agentIds 는 최대 10 — 가장 오래전에 답한 에이전트가 빠진다", () => {
+  it("agentIds 는 최대 10 — 가장 오래전에 답한 에이전트가 빠진다", async () => {
     const t = setup();
-    const root = t.human("루트");
+    const root = await t.human("루트");
     const agents = Array.from({ length: 11 }, (_, i) => t.agent(`a${i}`));
-    for (const a of agents) t.agentSays(a.id, "답", root.id);
+    for (const a of agents) await t.agentSays(a.id, "답", root.id);
     const summary = threadSummaryOf(t.db, root.id);
     expect(summary?.agentIds).toHaveLength(10);
     expect(summary?.agentIds).not.toContain(agents[0]?.id);
@@ -174,7 +174,12 @@ describe("스레드 답글 저장·요약", () => {
       .run();
     return id;
   }
-  const personSays = (t: ReturnType<typeof setup>, authorId: string, bodyMd: string, threadRootId: string) =>
+  const personSays = async (
+    t: ReturnType<typeof setup>,
+    authorId: string,
+    bodyMd: string,
+    threadRootId: string,
+  ) =>
     createUserMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       authorId,
@@ -183,55 +188,55 @@ describe("스레드 답글 저장·요약", () => {
       threadRootId,
     });
 
-  it("summary participants are recent-first, deduped, root author last", () => {
+  it("summary participants are recent-first, deduped, root author last", async () => {
     const t = setup();
     const dev = t.agent("dev");
     const mia = person(t, "mia");
-    const root = t.human("루트");
-    t.agentSays(dev.id, "dev 답", root.id);
-    personSays(t, mia, "mia 답", root.id);
-    t.agentSays(dev.id, "dev 또", root.id);
+    const root = await t.human("루트");
+    await t.agentSays(dev.id, "dev 답", root.id);
+    await personSays(t, mia, "mia 답", root.id);
+    await t.agentSays(dev.id, "dev 또", root.id);
     expect(threadSummaryOf(t.db, root.id)?.participants).toEqual([
       { kind: "agent", id: dev.id },
       { kind: "user", id: mia },
       { kind: "user", id: t.userId },
     ]);
     // 사람이 마지막이면 사람이 맨 앞 — 종류가 아니라 시각 순
-    personSays(t, mia, "mia 또", root.id);
+    await personSays(t, mia, "mia 또", root.id);
     expect(threadSummaryOf(t.db, root.id)?.participants?.slice(0, 2)).toEqual([
       { kind: "user", id: mia },
       { kind: "agent", id: dev.id },
     ]);
   });
 
-  it("participants — automation 루트 작성자는 넣지 않는다", () => {
+  it("participants — automation 루트 작성자는 넣지 않는다", async () => {
     const t = setup();
     const root = createAutomationMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       automationId: uuid(),
       bodyMd: "자동화 글",
     });
-    t.human("사람 답", { threadRootId: root.id });
+    await t.human("사람 답", { threadRootId: root.id });
     expect(threadSummaryOf(t.db, root.id)?.participants).toEqual([{ kind: "user", id: t.userId }]);
   });
 
-  it("root author who also replied appears once at reply position", () => {
+  it("root author who also replied appears once at reply position", async () => {
     const t = setup();
     const dev = t.agent("dev");
-    const root = t.human("루트");
-    t.human("내 답", { threadRootId: root.id });
-    t.agentSays(dev.id, "dev 답", root.id);
+    const root = await t.human("루트");
+    await t.human("내 답", { threadRootId: root.id });
+    await t.agentSays(dev.id, "dev 답", root.id);
     expect(threadSummaryOf(t.db, root.id)?.participants).toEqual([
       { kind: "agent", id: dev.id },
       { kind: "user", id: t.userId },
     ]);
   });
 
-  it("participants — 에이전트 루트 작성자도 맨 뒤, system 답글은 넣지 않는다", () => {
+  it("participants — 에이전트 루트 작성자도 맨 뒤, system 답글은 넣지 않는다", async () => {
     const t = setup();
     const dev = t.agent("dev");
-    const root = t.agentSays(dev.id, "에이전트 루트");
-    t.human("사람 답", { threadRootId: root.id });
+    const root = await t.agentSays(dev.id, "에이전트 루트");
+    await t.human("사람 답", { threadRootId: root.id });
     createSystemMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       kind: "run_error",
@@ -244,12 +249,12 @@ describe("스레드 답글 저장·요약", () => {
     ]);
   });
 
-  it("root author in participants — live updatedRoot and timeline read", () => {
+  it("root author in participants — live updatedRoot and timeline read", async () => {
     const t = setup();
     const dev = t.agent("dev");
-    const root = t.human("루트");
+    const root = await t.human("루트");
     t.updated.length = 0;
-    t.agentSays(dev.id, "dev 답", root.id);
+    await t.agentSays(dev.id, "dev 답", root.id);
     const expected = [
       { kind: "agent", id: dev.id },
       { kind: "user", id: t.userId },
@@ -262,35 +267,35 @@ describe("스레드 답글 저장·요약", () => {
     expect(page.messages.find((m) => m.id === root.id)?.threadSummary?.participants).toEqual(expected);
   });
 
-  it("participants 는 최대 10 — 답글 작성자로 차면 루트 작성자는 빠진다", () => {
+  it("participants 는 최대 10 — 답글 작성자로 차면 루트 작성자는 빠진다", async () => {
     const t = setup();
-    const root = t.human("루트");
+    const root = await t.human("루트");
     const agents = Array.from({ length: 10 }, (_, i) => t.agent(`a${i}`));
-    for (const a of agents) t.agentSays(a.id, "답", root.id);
+    for (const a of agents) await t.agentSays(a.id, "답", root.id);
     const participants = threadSummaryOf(t.db, root.id)?.participants;
     expect(participants).toHaveLength(10);
     expect(participants?.[0]).toEqual({ kind: "agent", id: agents[9]?.id });
     expect(participants).not.toContainEqual({ kind: "user", id: t.userId });
   });
 
-  it("답글이 없으면 threadSummaryOf 는 undefined, 루트에 threadSummary 를 싣지 않는다", () => {
+  it("답글이 없으면 threadSummaryOf 는 undefined, 루트에 threadSummary 를 싣지 않는다", async () => {
     const t = setup();
-    const root = t.human("루트");
+    const root = await t.human("루트");
     expect(threadSummaryOf(t.db, root.id)).toBeUndefined();
     expect(listMessages(t.db, t.channel.id, { limit: 50 }).messages[0]).not.toHaveProperty("threadSummary");
   });
 
-  it("threadRootId 가 답글·다른 채널 메시지·없는 id 면 VALIDATION, 아무것도 저장·발행하지 않는다(Review Focus 1)", () => {
+  it("threadRootId 가 답글·다른 채널 메시지·없는 id 면 VALIDATION, 아무것도 저장·발행하지 않는다(Review Focus 1)", async () => {
     const t = setup();
     const dev = t.agent("dev");
-    const root = t.human("루트");
-    const reply = t.human("답글", { threadRootId: root.id });
-    const foreign = t.human("다른 채널", { channelId: t.other.id });
+    const root = await t.human("루트");
+    const reply = await t.human("답글", { threadRootId: root.id });
+    const foreign = await t.human("다른 채널", { channelId: t.other.id });
     const before = { created: t.created.length, updated: t.updated.length };
     const invalid = expect.objectContaining({ body: expect.objectContaining({ code: "VALIDATION" }) });
     for (const threadRootId of [reply.id, foreign.id, uuid()]) {
-      expect(() => t.human("x", { threadRootId })).toThrow(invalid);
-      expect(() => t.agentSays(dev.id, "x", threadRootId)).toThrow(invalid);
+      await expect(async () => t.human("x", { threadRootId })).rejects.toThrow(invalid);
+      await expect(async () => t.agentSays(dev.id, "x", threadRootId)).rejects.toThrow(invalid);
       expect(() =>
         createSystemMessage(t.db, t.bus, {
           conversationId: channelConversation(t.db, t.channel.id),
@@ -304,10 +309,10 @@ describe("스레드 답글 저장·요약", () => {
     expect(listMessages(t.db, t.channel.id, { limit: 50, scope: "all" }).messages).toHaveLength(2);
   });
 
-  it("같은 clientMsgId 재전송은 처음 답글 그대로 — 이벤트 없음", () => {
+  it("같은 clientMsgId 재전송은 처음 답글 그대로 — 이벤트 없음", async () => {
     const t = setup();
-    const root = t.human("루트");
-    const first = createUserMessage(t.db, t.bus, {
+    const root = await t.human("루트");
+    const first = await createUserMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       authorId: t.userId,
       bodyMd: "답",
@@ -315,7 +320,7 @@ describe("스레드 답글 저장·요약", () => {
       threadRootId: root.id,
     });
     const events = t.order.length;
-    const again = createUserMessage(t.db, t.bus, {
+    const again = await createUserMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       authorId: t.userId,
       bodyMd: "답",
@@ -338,38 +343,38 @@ describe("alsoInChannel", () => {
     expect(r(true, undefined, 2)).toBe(false);
   });
 
-  it("true + 스레드 답글이면 저장된 메시지에 alsoInChannel", () => {
+  it("true + 스레드 답글이면 저장된 메시지에 alsoInChannel", async () => {
     const t = setup();
-    const root = t.human("루트");
-    const reply = t.human("답글", { threadRootId: root.id, alsoInChannel: true });
+    const root = await t.human("루트");
+    const reply = await t.human("답글", { threadRootId: root.id, alsoInChannel: true });
     expect(reply.alsoInChannel).toBe(true);
     expect(getMessage(t.db, reply.id)?.alsoInChannel).toBe(true);
     expect(Message.parse(reply).alsoInChannel).toBe(true);
   });
 
-  it("false 면 에이전트 둘을 멘션해도 싣지 않는다", () => {
+  it("false 면 에이전트 둘을 멘션해도 싣지 않는다", async () => {
     const t = setup();
     t.agent("dev");
     t.agent("fin");
-    const root = t.human("루트");
-    const reply = t.human("@dev @fin 봐줘", { threadRootId: root.id, alsoInChannel: false });
+    const root = await t.human("루트");
+    const reply = await t.human("@dev @fin 봐줘", { threadRootId: root.id, alsoInChannel: false });
     expect(reply.mentions.agents).toHaveLength(2);
     expect(reply.alsoInChannel).toBeUndefined();
   });
 
-  it("없으면 서로 다른 에이전트 둘 이상을 멘션한 스레드 답글만", () => {
+  it("없으면 서로 다른 에이전트 둘 이상을 멘션한 스레드 답글만", async () => {
     const t = setup();
     t.agent("dev");
     t.agent("fin");
-    const root = t.human("루트");
-    expect(t.human("@dev @fin 봐줘", { threadRootId: root.id }).alsoInChannel).toBe(true);
-    expect(t.human("@dev @dev 봐줘", { threadRootId: root.id }).alsoInChannel).toBeUndefined();
-    expect(t.human("@dev 봐줘", { threadRootId: root.id }).alsoInChannel).toBeUndefined();
+    const root = await t.human("루트");
+    expect((await t.human("@dev @fin 봐줘", { threadRootId: root.id })).alsoInChannel).toBe(true);
+    expect((await t.human("@dev @dev 봐줘", { threadRootId: root.id })).alsoInChannel).toBeUndefined();
+    expect((await t.human("@dev 봐줘", { threadRootId: root.id })).alsoInChannel).toBeUndefined();
   });
 
-  it("true 라도 최상위 글이면 무시한다(오류 아님)", () => {
+  it("true 라도 최상위 글이면 무시한다(오류 아님)", async () => {
     const t = setup();
-    const top = t.human("최상위", { alsoInChannel: true });
+    const top = await t.human("최상위", { alsoInChannel: true });
     expect(top.alsoInChannel).toBeUndefined();
   });
 });
@@ -390,13 +395,13 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
       createdAt: new Date(),
     });
 
-  it("에이전트 스레드 답글 — 서로 다른 에이전트 둘째 런에서 켜고 message.updated 로 알린다, 같은 에이전트 둘은 켜지 않는다", () => {
+  it("에이전트 스레드 답글 — 서로 다른 에이전트 둘째 런에서 켜고 message.updated 로 알린다, 같은 에이전트 둘은 켜지 않는다", async () => {
     const t = setup();
     const dev = t.agent("dev");
     const fin = t.agent("fin");
     const ops = t.agent("ops");
-    const root = t.human("루트");
-    const reply = t.agentSays(ops.id, "둘에게 넘긴다", root.id);
+    const root = await t.human("루트");
+    const reply = await t.agentSays(ops.id, "둘에게 넘긴다", root.id);
     runFor(t, dev.id, reply);
     runFor(t, dev.id, reply);
     expect(markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
@@ -414,34 +419,34 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     expect(page.messages.map((m) => m.id)).toEqual([root.id, reply.id]);
   });
 
-  it("사람 스레드 답글 — 멘션이 하나뿐이어도 실제 런이 둘이면 켠다", () => {
+  it("사람 스레드 답글 — 멘션이 하나뿐이어도 실제 런이 둘이면 켠다", async () => {
     const t = setup();
     const dev = t.agent("dev");
     const fin = t.agent("fin");
-    const root = t.human("루트");
-    const reply = t.human("@dev 봐줘", { threadRootId: root.id, alsoInChannel: false });
+    const root = await t.human("루트");
+    const reply = await t.human("@dev 봐줘", { threadRootId: root.id, alsoInChannel: false });
     runFor(t, dev.id, reply);
     runFor(t, fin.id, reply);
     expect(markMultiCallInChannel(t.db, t.bus, reply.id)?.alsoInChannel).toBe(true);
   });
 
-  it("사람이 「채널에도 보내기」를 끈 글(에이전트 둘을 멘션했는데 0)은 런이 둘이어도 켜지 않는다", () => {
+  it("사람이 「채널에도 보내기」를 끈 글(에이전트 둘을 멘션했는데 0)은 런이 둘이어도 켜지 않는다", async () => {
     const t = setup();
     const dev = t.agent("dev");
     const fin = t.agent("fin");
-    const root = t.human("루트");
-    const reply = t.human("@dev @fin 봐줘", { threadRootId: root.id, alsoInChannel: false });
+    const root = await t.human("루트");
+    const reply = await t.human("@dev @fin 봐줘", { threadRootId: root.id, alsoInChannel: false });
     runFor(t, dev.id, reply);
     runFor(t, fin.id, reply);
     expect(markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
     expect(getMessage(t.db, reply.id)?.alsoInChannel).toBeUndefined();
   });
 
-  it("최상위 글·시스템 글은 대상이 아니다", () => {
+  it("최상위 글·시스템 글은 대상이 아니다", async () => {
     const t = setup();
     const dev = t.agent("dev");
     const fin = t.agent("fin");
-    const top = t.human("최상위");
+    const top = await t.human("최상위");
     runFor(t, dev.id, top);
     runFor(t, fin.id, top);
     expect(markMultiCallInChannel(t.db, t.bus, top.id)).toBeUndefined();
@@ -451,21 +456,21 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
 
 describe("listMessages 스코프·around", () => {
   /** 루트 1·3·5·7, 답글 2(→1)·4(→3)·6(→1) */
-  function seeded() {
+  async function seeded() {
     const t = setup();
-    const r1 = t.human("r1");
-    t.human("a1", { threadRootId: r1.id });
-    const r3 = t.human("r3");
-    t.human("a2", { threadRootId: r3.id });
-    t.human("r5");
-    t.human("a3", { threadRootId: r1.id });
-    t.human("r7");
+    const r1 = await t.human("r1");
+    await t.human("a1", { threadRootId: r1.id });
+    const r3 = await t.human("r3");
+    await t.human("a2", { threadRootId: r3.id });
+    await t.human("r5");
+    await t.human("a3", { threadRootId: r1.id });
+    await t.human("r7");
     return { ...t, r1, r3 };
   }
   const seqs = (page: { messages: Message[] }) => page.messages.map((m) => m.seq);
 
-  it("기본(roots)은 루트만, 루트에 threadSummary", () => {
-    const t = seeded();
+  it("기본(roots)은 루트만, 루트에 threadSummary", async () => {
+    const t = await seeded();
     const page = listMessages(t.db, t.channel.id, { limit: 50 });
     expect(seqs(page)).toEqual([1, 3, 5, 7]);
     expect(page.messages[0]?.threadSummary?.count).toBe(2);
@@ -475,8 +480,8 @@ describe("listMessages 스코프·around", () => {
     expect(seqs(listMessages(t.db, t.channel.id, { limit: 2, afterSeq: 1 }))).toEqual([3, 5]);
   });
 
-  it("all 은 답글까지 seq 순, 답글에는 threadRootId", () => {
-    const t = seeded();
+  it("all 은 답글까지 seq 순, 답글에는 threadRootId", async () => {
+    const t = await seeded();
     const page = listMessages(t.db, t.channel.id, { limit: 50, scope: "all" });
     expect(seqs(page)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(page.messages[1]?.threadRootId).toBe(t.r1.id);
@@ -485,8 +490,8 @@ describe("listMessages 스코프·around", () => {
     ]);
   });
 
-  it("thread 스코프는 루트 + 그 답글, 오래된 순·before/after", () => {
-    const t = seeded();
+  it("thread 스코프는 루트 + 그 답글, 오래된 순·before/after", async () => {
+    const t = await seeded();
     const thread = listMessages(t.db, t.channel.id, { limit: 50, scope: { threadRootId: t.r1.id } });
     expect(seqs(thread)).toEqual([1, 2, 6]);
     expect(thread.messages[0]?.threadSummary?.count).toBe(2);
@@ -502,10 +507,10 @@ describe("listMessages 스코프·around", () => {
     ).toEqual([2, 6]);
   });
 
-  it("channel 은 루트 + 채널에도 보낸 답글, roots 에는 없다", () => {
-    const t = seeded();
-    const also = t.human("a4", { threadRootId: t.r3.id, alsoInChannel: true });
-    t.human("r9");
+  it("channel 은 루트 + 채널에도 보낸 답글, roots 에는 없다", async () => {
+    const t = await seeded();
+    const also = await t.human("a4", { threadRootId: t.r3.id, alsoInChannel: true });
+    await t.human("r9");
     expect(also.seq).toBe(8);
     expect(seqs(listMessages(t.db, t.channel.id, { limit: 50, scope: "channel" }))).toEqual([
       1, 3, 5, 7, 8, 9,
@@ -516,10 +521,10 @@ describe("listMessages 스코프·around", () => {
     ]);
   });
 
-  it("channel 의 around — 채널에도 보낸 답글 seq 면 그 글이 가운데, 보통 답글 seq 면 루트", () => {
-    const t = seeded();
-    const also = t.human("a4", { threadRootId: t.r1.id, alsoInChannel: true });
-    for (let i = 0; i < 3; i++) t.human(`n${i}`);
+  it("channel 의 around — 채널에도 보낸 답글 seq 면 그 글이 가운데, 보통 답글 seq 면 루트", async () => {
+    const t = await seeded();
+    const also = await t.human("a4", { threadRootId: t.r1.id, alsoInChannel: true });
+    for (let i = 0; i < 3; i++) await t.human(`n${i}`);
     const at = listMessages(t.db, t.channel.id, { limit: 2, aroundSeq: also.seq, scope: "channel" });
     expect(seqs(at)).toEqual([8, 9]);
     expect(at.messages.find((m) => m.seq === also.seq)?.alsoInChannel).toBe(true);
@@ -531,11 +536,11 @@ describe("listMessages 스코프·around", () => {
     expect(seqs(listMessages(t.db, t.channel.id, { limit: 2, aroundSeq: also.seq }))).toEqual([1, 3]);
   });
 
-  it("스레드 답글은 채널에도 보냈든 아니든 그 글이 부른 런(rootRuns)을 싣는다 — 패널 안 묶음(부른 글 기준 설계 덧붙임)", () => {
-    const t = seeded();
+  it("스레드 답글은 채널에도 보냈든 아니든 그 글이 부른 런(rootRuns)을 싣는다 — 패널 안 묶음(부른 글 기준 설계 덧붙임)", async () => {
+    const t = await seeded();
     const dev = t.agent("dev");
-    const also = t.human("a4", { threadRootId: t.r1.id, alsoInChannel: true });
-    const plain = t.human("a5", { threadRootId: t.r1.id });
+    const also = await t.human("a4", { threadRootId: t.r1.id, alsoInChannel: true });
+    const plain = await t.human("a5", { threadRootId: t.r1.id });
     const run = (rootMessageId: string) =>
       insertRun(t.db, {
         channelId: t.channel.id,
@@ -559,9 +564,9 @@ describe("listMessages 스코프·around", () => {
     ]);
   });
 
-  it("around 는 그 seq 앞뒤 절반 — hasMore 는 더 옛것, hasMoreAfter 는 더 새것", () => {
+  it("around 는 그 seq 앞뒤 절반 — hasMore 는 더 옛것, hasMoreAfter 는 더 새것", async () => {
     const t = setup();
-    for (let i = 1; i <= 9; i++) t.human(`m${i}`);
+    for (let i = 1; i <= 9; i++) await t.human(`m${i}`);
     const mid = listMessages(t.db, t.channel.id, { limit: 4, aroundSeq: 5 });
     expect(seqs(mid)).toEqual([4, 5, 6, 7]);
     expect(mid).toMatchObject({ hasMore: true, hasMoreAfter: true });
@@ -576,8 +581,8 @@ describe("listMessages 스코프·around", () => {
     expect(one).toMatchObject({ hasMore: true, hasMoreAfter: true });
   });
 
-  it("roots 스코프 around 가 답글 seq 면 그 루트를 가운데로", () => {
-    const t = seeded();
+  it("roots 스코프 around 가 답글 seq 면 그 루트를 가운데로", async () => {
+    const t = await seeded();
     // seq 6 은 r1(seq 1) 의 답글
     const page = listMessages(t.db, t.channel.id, { limit: 3, aroundSeq: 6 });
     expect(seqs(page)).toEqual([1, 3]);
@@ -594,15 +599,15 @@ describe("listMessages 스코프·around", () => {
     expect(thread).toMatchObject({ hasMore: true, hasMoreAfter: false });
   });
 
-  it("루트 요약은 페이지 루트 수와 상관없이 같은 질의 수(N+1 없음)", () => {
+  it("루트 요약은 페이지 루트 수와 상관없이 같은 질의 수(N+1 없음)", async () => {
     const small = setup();
-    const r = small.human("r");
-    small.human("a", { threadRootId: r.id });
+    const r = await small.human("r");
+    await small.human("a", { threadRootId: r.id });
     const big = setup();
     for (let i = 0; i < 6; i++) {
-      const root = big.human(`r${i}`);
-      big.human("a", { threadRootId: root.id });
-      big.human("b", { threadRootId: root.id });
+      const root = await big.human(`r${i}`);
+      await big.human("a", { threadRootId: root.id });
+      await big.human("b", { threadRootId: root.id });
     }
     const count = (db: Db, channelId: string) => {
       const spy = countMessageReads(db);
@@ -621,13 +626,13 @@ describe("listMessages 스코프·around", () => {
     expect(b.reads).toBeLessThanOrEqual(2);
   });
 
-  it("threadRootsOf — 페이지 답글의 페이지 밖 루트를 seq 순으로, 루트 수와 상관없이 같은 질의 수(N+1 없음)", () => {
-    const run = (roots: number) => {
+  it("threadRootsOf — 페이지 답글의 페이지 밖 루트를 seq 순으로, 루트 수와 상관없이 같은 질의 수(N+1 없음)", async () => {
+    const run = async (roots: number) => {
       const t = setup();
       const ids: string[] = [];
-      for (let i = 0; i < roots; i++) ids.push(t.human(`r${i}`).id);
-      const cut = t.human("경계").seq;
-      for (const id of [...ids].reverse()) t.human("답", { threadRootId: id });
+      for (let i = 0; i < roots; i++) ids.push((await t.human(`r${i}`)).id);
+      const cut = (await t.human("경계")).seq;
+      for (const id of [...ids].reverse()) await t.human("답", { threadRootId: id });
       const page = listMessages(t.db, t.channel.id, { afterSeq: cut, limit: 50, scope: "all" });
       const spy = countMessageReads(t.db);
       try {
@@ -639,17 +644,17 @@ describe("listMessages 스코프·around", () => {
         spy.restore();
       }
     };
-    const one = run(1);
-    expect(run(6)).toBe(one);
+    const one = await run(1);
+    expect(await run(6)).toBe(one);
     expect(one).toBeLessThanOrEqual(2);
   });
 });
 
 describe("DB — 스레드 열·세션 유일성", () => {
-  it("agent_sessions 는 (채널, 에이전트) 채널 세션 한 행 — thread_root_id 가 NULL 이어도 두 번째 행이 막힌다", () => {
+  it("agent_sessions 는 (채널, 에이전트) 채널 세션 한 행 — thread_root_id 가 NULL 이어도 두 번째 행이 막힌다", async () => {
     const t = setup();
     const dev = t.agent("dev");
-    const root = t.human("루트");
+    const root = await t.human("루트");
     const row = (id: string, threadRootId: string | null) => ({
       id,
       channelId: t.channel.id,
@@ -659,18 +664,18 @@ describe("DB — 스레드 열·세션 유일성", () => {
       promptRevisionAtStart: 1,
       threadRootId,
     });
-    t.db.insert(agentSessions).values(row("s1", null)).run();
+    await t.db.insert(agentSessions).values(row("s1", null)).run();
     expect(() => t.db.insert(agentSessions).values(row("s2", null)).run()).toThrow(/UNIQUE/);
-    t.db.insert(agentSessions).values(row("s3", root.id)).run();
+    await t.db.insert(agentSessions).values(row("s3", root.id)).run();
     expect(() => t.db.insert(agentSessions).values(row("s4", root.id)).run()).toThrow(/UNIQUE/);
-    expect(t.db.select().from(agentSessions).all()).toHaveLength(2);
+    expect(await t.db.select().from(agentSessions).all()).toHaveLength(2);
   });
 
-  it("ensureSession 은 스레드 행이 있어도 채널 세션 행을 따로 만든다", () => {
+  it("ensureSession 은 스레드 행이 있어도 채널 세션 행을 따로 만든다", async () => {
     const t = setup();
     const dev = t.agent("dev");
-    const root = t.human("루트");
-    t.db
+    const root = await t.human("루트");
+    await t.db
       .insert(agentSessions)
       .values({
         id: "thread-row",
@@ -698,7 +703,7 @@ describe("DB — 스레드 열·세션 유일성", () => {
         agentId: dev.id,
       }).session.id,
     ).toBe(session.id);
-    expect(t.db.select().from(agentSessions).all()).toHaveLength(2);
+    expect(await t.db.select().from(agentSessions).all()).toHaveLength(2);
   });
 
   it("runs 에 thread_root_id 열이 있다", () => {
@@ -737,7 +742,7 @@ describe("wire·REST — 스레드", () => {
   const newChannel = (name: string) =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name });
   let n = 0;
-  const post = (channelId: string, bodyMd: string, threadRootId?: string) =>
+  const post = async (channelId: string, bodyMd: string, threadRootId?: string) =>
     createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channelId),
       authorId: app.ownerUserId,
@@ -751,7 +756,7 @@ describe("wire·REST — 스레드", () => {
     const a = await connect();
     const b = await connect();
     const channel = newChannel("wire-thread");
-    const root = post(channel.id, "루트");
+    const root = await post(channel.id, "루트");
     for (const s of [a, b]) {
       const res = await s.emitWithAck("channel.subscribe", { channelId: channel.id });
       expect(res.ok).toBe(true);
@@ -772,7 +777,7 @@ describe("wire·REST — 스레드", () => {
   it("message.send alsoInChannel — true 는 싣고 false 는 싣지 않는다", async () => {
     const socket = await connect();
     const channel = newChannel("wire-also");
-    const root = post(channel.id, "루트");
+    const root = await post(channel.id, "루트");
     const send = async (clientMsgId: string, alsoInChannel: boolean) => {
       const res = await socket.emitWithAck("message.send", {
         channelId: channel.id,
@@ -805,9 +810,9 @@ describe("wire·REST — 스레드", () => {
     const ops = agentOf("ops");
     const dev = agentOf("dev");
     const fin = agentOf("fin");
-    const root = post(channel.id, "루트");
+    const root = await post(channel.id, "루트");
     const conversationId = channelConversation(app.db, channel.id);
-    const reply = createAgentMessage(app.db, app.bus, {
+    const reply = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: ops.id,
       externalId: "mc-1",
@@ -847,9 +852,9 @@ describe("wire·REST — 스레드", () => {
     const socket = await connect();
     const channel = newChannel("wire-thread-bad");
     const other = newChannel("wire-thread-other");
-    const root = post(channel.id, "루트");
-    const reply = post(channel.id, "답", root.id);
-    const foreign = post(other.id, "남의 채널");
+    const root = await post(channel.id, "루트");
+    const reply = await post(channel.id, "답", root.id);
+    const foreign = await post(other.id, "남의 채널");
     for (const threadRootId of [reply.id, foreign.id, uuid()]) {
       const res = await socket.emitWithAck("message.send", {
         channelId: channel.id,
@@ -867,14 +872,14 @@ describe("wire·REST — 스레드", () => {
   it("channel.subscribe — lastSeq 없으면 메시지 없이(첫 페이지는 세션 REST, 판정 PS5), lastSeq 가 있으면 답글까지(Review Focus 3)", async () => {
     const socket = await connect();
     const channel = newChannel("wire-thread-sub");
-    const root = post(channel.id, "루트");
-    post(channel.id, "답", root.id);
-    post(channel.id, "루트2");
+    const root = await post(channel.id, "루트");
+    await post(channel.id, "답", root.id);
+    await post(channel.id, "루트2");
     const fresh = await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
     if (!fresh.ok) throw new Error(fresh.error.code);
     expect(fresh.data).toMatchObject({ messages: [], hasMore: false, latestSeq: 3 });
     // 끊긴 사이 답글이 왔다
-    post(channel.id, "끊긴 사이 답", root.id);
+    await post(channel.id, "끊긴 사이 답", root.id);
     const resync = await socket.emitWithAck("channel.subscribe", { channelId: channel.id, lastSeq: 1 });
     if (!resync.ok) throw new Error(resync.error.code);
     expect(resync.data.messages.map((m) => m.seq)).toEqual([2, 3, 4]);
@@ -884,13 +889,13 @@ describe("wire·REST — 스레드", () => {
   it("channel.subscribe lastSeq — 끊긴 사이 옛 루트에 붙은 답글이면 threadRoots 에 그 루트와 새 요약(Review Focus 3)", async () => {
     const socket = await connect();
     const channel = newChannel("wire-thread-roots");
-    const root = post(channel.id, "루트");
-    post(channel.id, "답", root.id);
+    const root = await post(channel.id, "루트");
+    await post(channel.id, "답", root.id);
     const first = await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
     if (!first.ok) throw new Error(first.error.code);
     expect(first.data).not.toHaveProperty("threadRoots");
     // 끊긴 사이 같은 옛 루트에 답글 — 그때 발행된 루트 message.updated 는 이 소켓이 못 받았다
-    post(channel.id, "끊긴 사이 답", root.id);
+    await post(channel.id, "끊긴 사이 답", root.id);
     const resync = await socket.emitWithAck("channel.subscribe", { channelId: channel.id, lastSeq: 2 });
     if (!resync.ok) throw new Error(resync.error.code);
     expect(resync.data.messages.map((m) => m.seq)).toEqual([3]);
@@ -901,11 +906,11 @@ describe("wire·REST — 스레드", () => {
   it("channel.subscribe lastSeq — 루트가 이미 messages 에 있으면 threadRoots 에 겹치지 않는다, 답글이 없으면 빈 배열", async () => {
     const socket = await connect();
     const channel = newChannel("wire-thread-roots-dup");
-    const old = post(channel.id, "옛 루트");
-    post(channel.id, "옛 답", old.id);
-    const fresh = post(channel.id, "새 루트");
-    post(channel.id, "새 답", fresh.id);
-    post(channel.id, "옛 루트에 또 답", old.id);
+    const old = await post(channel.id, "옛 루트");
+    await post(channel.id, "옛 답", old.id);
+    const fresh = await post(channel.id, "새 루트");
+    await post(channel.id, "새 답", fresh.id);
+    await post(channel.id, "옛 루트에 또 답", old.id);
     const resync = await socket.emitWithAck("channel.subscribe", { channelId: channel.id, lastSeq: 2 });
     if (!resync.ok) throw new Error(resync.error.code);
     expect(resync.data.messages.map((m) => m.seq)).toEqual([3, 4, 5]);
@@ -920,9 +925,9 @@ describe("wire·REST — 스레드", () => {
   it("GET /conversations/:id/messages?around= — 루트만, 답글 seq 면 그 루트가 가운데", async () => {
     const channel = newChannel("rest-around");
     const conversationId = channelConversation(app.db, channel.id);
-    const r1 = post(channel.id, "r1");
-    for (let i = 0; i < 3; i++) post(channel.id, `r${i + 2}`);
-    const reply = post(channel.id, "답", r1.id);
+    const r1 = await post(channel.id, "r1");
+    for (let i = 0; i < 3; i++) await post(channel.id, `r${i + 2}`);
+    const reply = await post(channel.id, "답", r1.id);
     const res = await get(`/conversations/${conversationId}/messages?around=${reply.seq}&limit=3`);
     expect(res.statusCode).toBe(200);
     const body = res.json() as { messages: Message[]; hasMore: boolean; hasMoreAfter: boolean };
@@ -937,9 +942,9 @@ describe("wire·REST — 스레드", () => {
   it("GET /conversations/:id/messages — 채널에도 보낸 답글은 싣고 보통 답글은 싣지 않는다", async () => {
     const channel = newChannel("rest-also");
     const conversationId = channelConversation(app.db, channel.id);
-    const root = post(channel.id, "루트");
-    post(channel.id, "보통 답", root.id);
-    const also = createUserMessage(app.db, app.bus, {
+    const root = await post(channel.id, "루트");
+    await post(channel.id, "보통 답", root.id);
+    const also = await createUserMessage(app.db, app.bus, {
       conversationId,
       authorId: app.ownerUserId,
       bodyMd: "채널에도",
@@ -957,10 +962,10 @@ describe("wire·REST — 스레드", () => {
   it("GET /conversations/:id/threads/:rootId/messages — 루트 + 답글 오래된 순, before/after/around", async () => {
     const channel = newChannel("rest-thread");
     const base = `/conversations/${channelConversation(app.db, channel.id)}/threads`;
-    const root = post(channel.id, "루트");
-    post(channel.id, "다른 루트");
-    const a = post(channel.id, "a", root.id);
-    const b = post(channel.id, "b", root.id);
+    const root = await post(channel.id, "루트");
+    await post(channel.id, "다른 루트");
+    const a = await post(channel.id, "a", root.id);
+    const b = await post(channel.id, "b", root.id);
     const res = await get(`${base}/${root.id}/messages`);
     expect(res.statusCode).toBe(200);
     const body = res.json() as { root: Message; messages: Message[]; hasMore: boolean };
@@ -979,16 +984,16 @@ describe("wire·REST — 스레드", () => {
   it("스레드 REST 권한 — 다른 워크스페이스 세션·루트가 아닌 id·다른 채널 루트·없는 id 는 404, 걷은 채널 경로 목록도 404(판정 PS5)", async () => {
     const channel = newChannel("rest-thread-auth");
     const other = newChannel("rest-thread-auth-2");
-    const root = post(channel.id, "루트");
-    const reply = post(channel.id, "답", root.id);
-    const elsewhere = post(other.id, "다른 채널 루트");
+    const root = await post(channel.id, "루트");
+    const reply = await post(channel.id, "답", root.id);
+    const elsewhere = await post(other.id, "다른 채널 루트");
     const stranger = seedWorkspace(app.db, { userHandle: "thread-stranger" });
     const foreignChannel = createChannel(app.db, {
       workspaceId: stranger.workspaceId,
       createdBy: stranger.userId,
       name: "foreign",
     });
-    const foreignRoot = createUserMessage(app.db, app.bus, {
+    const foreignRoot = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, foreignChannel.id),
       authorId: stranger.userId,
       bodyMd: "남의 워크스페이스",
@@ -1019,8 +1024,8 @@ describe("wire·REST — 스레드", () => {
   it("요약 없이 발행된 루트 message.updated(카드 상호작용 등)도 팬아웃이 요약을 붙인다 — 칩이 사라지지 않게", async () => {
     const socket = await connect();
     const channel = newChannel("wire-thread-hydrate");
-    const root = post(channel.id, "루트");
-    post(channel.id, "답", root.id);
+    const root = await post(channel.id, "루트");
+    await post(channel.id, "답", root.id);
     await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
     const updated = waitFor(socket, "message.updated", (p) => p.message.id === root.id);
     const bare = getMessage(app.db, root.id);
@@ -1033,7 +1038,7 @@ describe("wire·REST — 스레드", () => {
     const a = await connect();
     const b = await connect();
     const channel = newChannel("wire-thread-silent");
-    const root = post(channel.id, "루트");
+    const root = await post(channel.id, "루트");
     await a.emitWithAck("channel.subscribe", { channelId: channel.id });
     const seen = recordEvents(b, ["message.created", "message.updated"]);
     await a.emitWithAck("message.send", {
@@ -1075,15 +1080,15 @@ describe("direct 의 글", () => {
     return { db, bus, mia, jun, outsider, direct, conversationId: channelConversation(db, direct.id) };
   }
 
-  it("스레드 답글을 받는다", () => {
+  it("스레드 답글을 받는다", async () => {
     const { db, bus, mia, jun, conversationId } = directSetup();
-    const root = createUserMessage(db, bus, {
+    const root = await createUserMessage(db, bus, {
       conversationId,
       authorId: mia,
       bodyMd: "루트",
       clientMsgId: "r",
     });
-    const reply = createUserMessage(db, bus, {
+    const reply = await createUserMessage(db, bus, {
       conversationId,
       authorId: jun,
       bodyMd: "답글",
@@ -1093,7 +1098,7 @@ describe("direct 의 글", () => {
     expect(reply.threadRootId).toBe(root.id);
   });
 
-  it("참여자가 아닌 사람의 멘션 토큰은 멘션이 되지 않고 그 사람을 멤버로 들이지 않는다", () => {
+  it("참여자가 아닌 사람의 멘션 토큰은 멘션이 되지 않고 그 사람을 멤버로 들이지 않는다", async () => {
     const { db, bus, mia, outsider, direct, conversationId } = directSetup();
     const members = () =>
       db
@@ -1104,7 +1109,7 @@ describe("direct 의 글", () => {
         .map((r) => r.id)
         .sort();
     const before = members();
-    const message = createUserMessage(db, bus, {
+    const message = await createUserMessage(db, bus, {
       conversationId,
       authorId: mia,
       bodyMd: `<@u:${outsider}> @kai 보세요`,

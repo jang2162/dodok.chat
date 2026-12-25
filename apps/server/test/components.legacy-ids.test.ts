@@ -37,7 +37,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
   const api = (url: string) => app.fastify.inject({ method: "GET", url: `/api/v1${url}`, headers });
 
   /** 지금 계약으로 카드를 만든 뒤 행을 직접 고쳐 옛 id 를 넣는다 — 거절 전 판이 저장했던 모양 */
-  function legacyCard(
+  async function legacyCard(
     components: ComponentsV1Input,
     rename: Record<string, string>,
     consumed: string[] = [],
@@ -55,7 +55,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
       name: handle,
     });
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
-    const created = createAgentMessage(app.db, app.bus, {
+    const created = await createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: agent.id,
       externalId: `legacy-out-${n}`,
@@ -66,7 +66,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
     for (const [from, to] of Object.entries(rename)) json = json.replaceAll(`"id":"${from}"`, `"id":"${to}"`);
     const state = created.componentState;
     if (!state) throw new Error("componentState 없음");
-    app.db
+    await app.db
       .update(messages)
       .set({ components: JSON.parse(json) as ComponentsV1, componentState: { ...state, consumed } })
       .where(eq(messages.id, created.id))
@@ -99,8 +99,8 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
   const cardOf = (page: { messages: Message[] }, id: string) => page.messages.find((m) => m.id === id);
 
   it("채널·스레드 목록은 200 이고 그 카드를 그대로 싣는다", async () => {
-    const { channel, message } = legacyCard(buttons, { old: bad }, [bad]);
-    createUserMessage(app.db, app.bus, {
+    const { channel, message } = await legacyCard(buttons, { old: bad }, [bad]);
+    await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "스레드 답글",
@@ -124,7 +124,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
   });
 
   it("wire 이어 받기(lastSeq)도 그 카드를 싣는다", async () => {
-    const { channel, message } = legacyCard(modal, { old: bad });
+    const { channel, message } = await legacyCard(modal, { old: bad });
     const socket = await connectWire(app, token);
     sockets.push(socket);
     const res = await socket.emitWithAck("channel.subscribe", { channelId: channel.id, lastSeq: 0 });
@@ -144,18 +144,18 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
         values,
       });
 
-    const { message } = legacyCard(buttons, { old: bad });
+    const { message } = await legacyCard(buttons, { old: bad });
     expect(await interact(message, "go", {})).toMatchObject({ ok: true });
     expect(await interact(message, bad, {})).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
 
-    const form = legacyCard(modal, { old: bad }).message;
+    const form = (await legacyCard(modal, { old: bad })).message;
     expect(await interact(form, "form", { fields: { note: "x" } })).toMatchObject({
       ok: false,
       error: { code: "VALIDATION" },
     });
   });
 
-  it("새로 쓰려는 카드는 여전히 VALIDATION", () => {
+  it("새로 쓰려는 카드는 여전히 VALIDATION", async () => {
     const channel = createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
@@ -168,7 +168,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
       handle,
       name: handle,
     });
-    expect(() =>
+    await expect(async () =>
       createAgentMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channel.id),
         agentId: agent.id,
@@ -176,7 +176,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
         bodyMd: "새 카드",
         components: { blocks: [{ type: "actions", items: [{ type: "button", id: bad, label: "B" }] }] },
       }),
-    ).toThrow(
+    ).rejects.toThrow(
       expect.objectContaining({
         body: expect.objectContaining({
           code: "VALIDATION",

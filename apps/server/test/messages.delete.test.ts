@@ -82,7 +82,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       handle: `dl${n}`,
       name: `dl${n}`,
     });
-  const post = (
+  const post = async (
     conversationId: string,
     authorId: string,
     bodyMd: string,
@@ -95,7 +95,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       clientMsgId: `del-${++n}`,
       ...extra,
     });
-  const answer = (conversationId: string, agentId: string, bodyMd = "에이전트 답") =>
+  const answer = async (conversationId: string, agentId: string, bodyMd = "에이전트 답") =>
     createAgentMessage(app.db, app.bus, { conversationId, agentId, bodyMd, externalId: `ext-${++n}` });
   const del = (id: string, headers: { authorization: string }) =>
     app.fastify.inject({ method: "DELETE", url: `/api/v1/messages/${id}`, headers });
@@ -126,13 +126,13 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
   describe("권한", () => {
     it("일반 채널 — 작성자·owner·admin 은 200, 남인 member 는 FORBIDDEN", async () => {
       const { conversationId } = newChannel();
-      const byAuthor = post(conversationId, mia.id, "작성자가 지움");
+      const byAuthor = await post(conversationId, mia.id, "작성자가 지움");
       expect((await del(byAuthor.id, mia.headers)).statusCode).toBe(200);
-      const byOwner = post(conversationId, mia.id, "owner 가 지움");
+      const byOwner = await post(conversationId, mia.id, "owner 가 지움");
       expect((await del(byOwner.id, owner)).statusCode).toBe(200);
-      const byAdmin = post(conversationId, mia.id, "admin 이 지움");
+      const byAdmin = await post(conversationId, mia.id, "admin 이 지움");
       expect((await del(byAdmin.id, admin.headers)).statusCode).toBe(200);
-      const byOther = post(conversationId, mia.id, "남이 지움");
+      const byOther = await post(conversationId, mia.id, "남이 지움");
       const res = await del(byOther.id, bob.headers);
       expect(res.statusCode, res.body).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
@@ -144,7 +144,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       const { channel, conversationId } = newChannel();
       const agent = newAgent();
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-      const a = answer(conversationId, agent.id);
+      const a = await answer(conversationId, agent.id);
       expect((await del(a.id, mia.headers)).statusCode).toBe(403);
       const res = await del(a.id, admin.headers);
       expect(res.statusCode, res.body).toBe(200);
@@ -160,7 +160,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         agentId: agent.id,
       });
       const conversationId = seedConversation(app.db, dm.id, { createdBy: admin.id });
-      const a = answer(conversationId, agent.id);
+      const a = await answer(conversationId, agent.id);
       expect((await del(a.id, owner)).statusCode).toBe(404);
       const res = await del(a.id, admin.headers);
       expect(res.statusCode, res.body).toBe(200);
@@ -175,7 +175,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         agentId: agent.id,
       });
       const conversationId = seedConversation(app.db, dm.id, { createdBy: mia.id });
-      const a = answer(conversationId, agent.id);
+      const a = await answer(conversationId, agent.id);
       const res = await del(a.id, mia.headers);
       expect(res.statusCode, res.body).toBe(409);
       expect(res.json()).toMatchObject({ code: "DM_READ_ONLY" });
@@ -184,7 +184,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
 
     it("admin·owner·작성자도 보관 채널은 CHANNEL_ARCHIVED, 닫힌 세션은 CONVERSATION_CLOSED — 행은 그대로", async () => {
       const a = newChannel();
-      const inArchived = post(a.conversationId, mia.id, "보관 전");
+      const inArchived = await post(a.conversationId, mia.id, "보관 전");
       app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, a.channel.id)).run();
       for (const headers of [admin.headers, owner, mia.headers]) {
         const res = await del(inArchived.id, headers);
@@ -195,7 +195,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       expect(row(inArchived.id)?.bodyMd).toBe("보관 전");
 
       const b = newChannel();
-      const inClosed = post(b.conversationId, mia.id, "닫기 전");
+      const inClosed = await post(b.conversationId, mia.id, "닫기 전");
       app.db
         .update(conversations)
         .set({ closedAt: new Date() })
@@ -216,7 +216,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         userIds: [mia.id],
       });
       const conversationId = seedConversation(app.db, direct.id, { createdBy: app.ownerUserId });
-      const m = post(conversationId, mia.id, "mia 의 direct 글");
+      const m = await post(conversationId, mia.id, "mia 의 direct 글");
       const res = await del(m.id, owner);
       expect(res.statusCode, res.body).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
@@ -228,7 +228,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       const { channel, conversationId } = newChannel();
       const agent = newAgent();
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-      const card = createAgentMessage(app.db, app.bus, {
+      const card = await createAgentMessage(app.db, app.bus, {
         conversationId,
         agentId: agent.id,
         bodyMd: "고르세요",
@@ -245,7 +245,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         sessionKey: `k:${++n}`,
         createdAt: new Date(),
       });
-      const delegation = createAgentMessage(app.db, app.bus, {
+      const delegation = await createAgentMessage(app.db, app.bus, {
         conversationId,
         agentId: agent.id,
         runId: run.id,
@@ -281,7 +281,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const { channel, conversationId } = newChannel();
     const agent = newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const anchorMsg = answer(conversationId, agent.id, "맡길게요");
+    const anchorMsg = await answer(conversationId, agent.id, "맡길게요");
     insertSubsession(app.db, {
       id: uuid(),
       channelId: channel.id,
@@ -313,8 +313,8 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     it("자동 제목의 출처(세션 첫 글)를 지우면 제목이 「새 세션」으로 되돌아가고 conversation.updated", async () => {
       const { channel } = newChannel();
       const conversationId = autoConversation(channel.id);
-      const first = post(conversationId, mia.id, "비밀 첫 글 앞부분 그리고 더");
-      post(conversationId, mia.id, "둘째 글");
+      const first = await post(conversationId, mia.id, "비밀 첫 글 앞부분 그리고 더");
+      await post(conversationId, mia.id, "둘째 글");
       convUpdated.length = 0;
       expect((await del(first.id, mia.headers)).statusCode).toBe(200);
       expect(getConversation(app.db, conversationId)).toMatchObject({
@@ -327,10 +327,10 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     it("첫 글이 아닌 글·사람이 지은 제목·서브세션은 그대로", async () => {
       const { channel } = newChannel();
       const auto = autoConversation(channel.id);
-      post(auto, mia.id, "비밀 첫 글 앞부분");
-      const second = post(auto, mia.id, "둘째 글");
+      await post(auto, mia.id, "비밀 첫 글 앞부분");
+      const second = await post(auto, mia.id, "둘째 글");
       const userTitled = seedConversation(app.db, channel.id, { title: "사람이 지은 제목" });
-      const userFirst = post(userTitled, mia.id, "사람 제목 세션의 첫 글");
+      const userFirst = await post(userTitled, mia.id, "사람 제목 세션의 첫 글");
       convUpdated.length = 0;
       expect((await del(second.id, mia.headers)).statusCode).toBe(200);
       expect((await del(userFirst.id, mia.headers)).statusCode).toBe(200);
@@ -350,7 +350,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         agents: [],
         createdAt: new Date(),
       });
-      const subFirst = post(sub.id, mia.id, "서브세션 첫 글");
+      const subFirst = await post(sub.id, mia.id, "서브세션 첫 글");
       expect(resetAutoTitleOf(app.db, subFirst)).toBeUndefined();
       expect(getConversation(app.db, sub.id)?.title).toBe("브리프 제목");
     });
@@ -360,7 +360,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const { channel, conversationId } = newChannel();
     const agent = newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const m = post(conversationId, mia.id, "둘 다 해 줘");
+    const m = await post(conversationId, mia.id, "둘 다 해 줘");
     const queuedRun = () =>
       insertRun(app.db, {
         channelId: channel.id,
@@ -398,7 +398,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
   it("지운 뒤 — 흔적 행, 첨부·반응 행 없음, message.updated 한 번, 목록·단건·검색·파일함에 옛 본문·첨부가 없다", async () => {
     const { channel, conversationId } = newChannel();
     const fileId = upload(channel.id, mia.id, "비밀사진.png");
-    const m = post(conversationId, mia.id, "지울비밀 낱말", { attachments: [fileId] });
+    const m = await post(conversationId, mia.id, "지울비밀 낱말", { attachments: [fileId] });
     setReaction(
       app.db,
       app.bus,
@@ -453,7 +453,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
 
   it("지운 글에 다시 DELETE·PATCH 하면 CONFLICT — 행은 그대로", async () => {
     const { conversationId } = newChannel();
-    const m = post(conversationId, mia.id, "한 번만");
+    const m = await post(conversationId, mia.id, "한 번만");
     expect((await del(m.id, mia.headers)).statusCode).toBe(200);
     const before = row(m.id);
     const again = await del(m.id, mia.headers);
@@ -472,9 +472,9 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
 
   it("스레드 — 루트를 지워도 답글은 남고 수는 그대로, 답글을 지우면 수가 준다", async () => {
     const { conversationId } = newChannel();
-    const root = post(conversationId, mia.id, "루트");
-    const r1 = post(conversationId, mia.id, "답 하나", { threadRootId: root.id });
-    const r2 = post(conversationId, bob.id, "답 둘", { threadRootId: root.id });
+    const root = await post(conversationId, mia.id, "루트");
+    const r1 = await post(conversationId, mia.id, "답 하나", { threadRootId: root.id });
+    const r2 = await post(conversationId, bob.id, "답 둘", { threadRootId: root.id });
     expect((await del(root.id, mia.headers)).statusCode).toBe(200);
     expect(row(r1.id)?.bodyMd).toBe("답 하나");
     expect(row(r2.id)?.bodyMd).toBe("답 둘");
@@ -496,8 +496,8 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
 
   it("읽지 않음 — 안 읽은 글이 지워지면 배지 수가 줄고, 다 지워지면 굵게도 풀린다", async () => {
     const { conversationId } = newChannel();
-    const a = post(conversationId, mia.id, `<@u:${bob.id}> 하나`);
-    const b = post(conversationId, mia.id, `<@u:${bob.id}> 둘`);
+    const a = await post(conversationId, mia.id, `<@u:${bob.id}> 하나`);
+    const b = await post(conversationId, mia.id, `<@u:${bob.id}> 둘`);
     const count = async () =>
       (await unreadFor(app.db, app.workspaceId, bob.id)).find((u) => u.conversationId === conversationId);
     expect(await count()).toMatchObject({ unread: true, mentions: 2 });
@@ -512,7 +512,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const { channel, conversationId } = newChannel();
     const agent = newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const m = post(conversationId, mia.id, "해 줘");
+    const m = await post(conversationId, mia.id, "해 줘");
     const run = (triggerMessageId: string | undefined) =>
       insertRun(app.db, {
         channelId: channel.id,
@@ -528,7 +528,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const queued = run(m.id);
     const running = run(m.id);
     app.db.update(runs).set({ status: "streaming" }).where(eq(runs.id, running.id)).run();
-    const other = post(conversationId, mia.id, "다른 글");
+    const other = await post(conversationId, mia.id, "다른 글");
     const untouched = run(other.id);
 
     expect((await del(m.id, mia.headers)).statusCode).toBe(200);
@@ -542,7 +542,7 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const agent = newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     addMember(app.db, channel.id, { memberType: "user", memberId: bob.id }, app.logger);
-    const trigger = post(conversationId, mia.id, "알려 줘");
+    const trigger = await post(conversationId, mia.id, "알려 줘");
     const r = insertRun(app.db, {
       channelId: channel.id,
       conversationId,
@@ -583,14 +583,14 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
       at,
     );
     appendRunEvent(app.db, r.id, { runId: r.id, type: "TEXT_MESSAGE_END", messageId: lane }, at);
-    const secret = createAgentMessage(app.db, app.bus, {
+    const secret = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: agent.id,
       runId: r.id,
       bodyMd: "비밀스트림본문 전체",
       externalId: `ext-${++n}`,
     });
-    createAgentMessage(app.db, app.bus, {
+    await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: agent.id,
       runId: r.id,
@@ -631,11 +631,11 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const { channel, conversationId } = newChannel();
     const agent = newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const root = post(conversationId, mia.id, "지울 루트 본문");
-    const replyMsg = post(conversationId, mia.id, "남은 답글", { threadRootId: root.id });
+    const root = await post(conversationId, mia.id, "지울 루트 본문");
+    const replyMsg = await post(conversationId, mia.id, "남은 답글", { threadRootId: root.id });
     expect((await del(root.id, mia.headers)).statusCode).toBe(200);
     const link = `${ORIGIN}${messageLinkPath({ channelId: channel.id, conversationId, messageId: replyMsg.id })}`;
-    const trigger = post(conversationId, mia.id, `이거 봐 ${link}`);
+    const trigger = await post(conversationId, mia.id, `이거 봐 ${link}`);
     const r = insertRun(app.db, {
       channelId: channel.id,
       conversationId,
@@ -657,9 +657,9 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
     const { channel, conversationId } = newChannel();
     const agent = newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const target = post(conversationId, mia.id, "링크될 글");
+    const target = await post(conversationId, mia.id, "링크될 글");
     const link = `${ORIGIN}${messageLinkPath({ channelId: channel.id, conversationId, messageId: target.id })}`;
-    const trigger = post(conversationId, mia.id, `이거 봐 ${link}`);
+    const trigger = await post(conversationId, mia.id, `이거 봐 ${link}`);
     const r = insertRun(app.db, {
       channelId: channel.id,
       conversationId,

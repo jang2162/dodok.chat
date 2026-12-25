@@ -43,7 +43,12 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     });
     return { channel, conversationId: seedConversation(app.db, channel.id) };
   };
-  const post = (conversationId: string, authorId: string, bodyMd: string, attachmentIds: string[] = []) =>
+  const post = async (
+    conversationId: string,
+    authorId: string,
+    bodyMd: string,
+    attachmentIds: string[] = [],
+  ) =>
     createUserMessage(app.db, app.bus, {
       conversationId,
       authorId,
@@ -65,7 +70,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
 
   it("작성자가 고치면 본문·editedAt 이 바뀌고 message.updated 가 한 번", async () => {
     const { conversationId } = newChannel();
-    const m = post(conversationId, mia.id, "처음 글");
+    const m = await post(conversationId, mia.id, "처음 글");
     updated.length = 0;
     const res = await patch(m.id, "고친 글");
     expect(res.statusCode, res.body).toBe(200);
@@ -80,7 +85,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
 
   it("남이 REST 로 직접 고치면 FORBIDDEN — owner 여도, 행은 그대로", async () => {
     const { conversationId } = newChannel();
-    const m = post(conversationId, mia.id, "mia 의 글");
+    const m = await post(conversationId, mia.id, "mia 의 글");
     const other = await userWithRole(app, `bob-edit-${++n}`, "member");
     for (const headers of [owner, { authorization: `Bearer ${other.token}` }]) {
       const res = await patch(m.id, "남이 고침", headers);
@@ -95,7 +100,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     const { channel, conversationId } = newChannel();
     const agent = newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const answer = createAgentMessage(app.db, app.bus, {
+    const answer = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: agent.id,
       bodyMd: "답",
@@ -116,7 +121,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
       expect(res.json()).toMatchObject({ code: "VALIDATION" });
     }
     // 사람이 쓴 글에 카드가 붙는 길은 없다 — 행에 components 를 직접 넣어 카드 판정이 작성자 판정보다 먼저인 것을 본다
-    const mine = post(conversationId, mia.id, "내 글");
+    const mine = await post(conversationId, mia.id, "내 글");
     app.db
       .update(messages)
       .set({ components: card.components ?? null, componentState: card.componentState ?? null })
@@ -129,7 +134,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
 
   it("보관한 채널은 CHANNEL_ARCHIVED, 닫힌 세션은 CONVERSATION_CLOSED", async () => {
     const a = newChannel();
-    const inArchived = post(a.conversationId, mia.id, "보관 전");
+    const inArchived = await post(a.conversationId, mia.id, "보관 전");
     app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, a.channel.id)).run();
     const archived = await patch(inArchived.id, "보관 뒤 고침");
     expect(archived.statusCode, archived.body).toBe(409);
@@ -137,7 +142,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     expect(row(inArchived.id)?.bodyMd).toBe("보관 전");
 
     const b = newChannel();
-    const inClosed = post(b.conversationId, mia.id, "닫기 전");
+    const inClosed = await post(b.conversationId, mia.id, "닫기 전");
     app.db
       .update(conversations)
       .set({ closedAt: new Date() })
@@ -152,7 +157,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
     const { channel, conversationId } = newChannel();
     const agent = newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const m = post(conversationId, mia.id, "그냥 글");
+    const m = await post(conversationId, mia.id, "그냥 글");
     expect(m.mentions.agents).toEqual([]);
     created.length = 0;
     const res = await patch(m.id, `@${agent.handle} 이것 좀`);
@@ -166,7 +171,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
 
   it("검색은 고친 본문으로 찾고 옛 본문으로는 못 찾는다", async () => {
     const { conversationId } = newChannel();
-    const m = post(conversationId, mia.id, "옛낱말 바나나칩");
+    const m = await post(conversationId, mia.id, "옛낱말 바나나칩");
     const search = async (q: string) =>
       (
         (
@@ -185,7 +190,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
 
   it("공백뿐인 본문 — 첨부가 없으면 VALIDATION, 있으면 200", async () => {
     const { channel, conversationId } = newChannel();
-    const plain = post(conversationId, mia.id, "글만");
+    const plain = await post(conversationId, mia.id, "글만");
     const res = await patch(plain.id, "   \n ");
     expect(res.statusCode, res.body).toBe(400);
     expect(res.json()).toMatchObject({ code: "VALIDATION" });
@@ -210,7 +215,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
         createdAt: new Date(),
       })
       .run();
-    const withFile = post(conversationId, mia.id, "사진", [attachmentId]);
+    const withFile = await post(conversationId, mia.id, "사진", [attachmentId]);
     const ok = await patch(withFile.id, "  ");
     expect(ok.statusCode, ok.body).toBe(200);
     expect(row(withFile.id)?.bodyMd).toBe("  ");
@@ -220,7 +225,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
   it("못 읽는 대화의 글·없는 글은 NOT_FOUND, 본문이 너무 길면 VALIDATION", async () => {
     expect((await patch(uuid(), "x")).statusCode).toBe(404);
     const { conversationId } = newChannel();
-    const m = post(conversationId, mia.id, "글");
+    const m = await post(conversationId, mia.id, "글");
     const res = await patch(m.id, "a".repeat(100_001));
     expect(res.statusCode).toBe(400);
   });

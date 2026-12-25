@@ -99,7 +99,7 @@ async function setup() {
   /** 사람이 이미지를 붙여 그 핸들을 멘션 — 그 에이전트의 런이 열린다 */
   const mentionWithImage = async (handle: string) => {
     const image = await userUpload();
-    const message = createUserMessage(app.db, app.bus, {
+    const message = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: `@${handle} 이 그림`,

@@ -376,7 +376,7 @@ describe("REST /api/v1 (FakeAdapter)", () => {
     const channel = await newChannel("rest-messages");
     const conversationId = channelConversation(app.db, channel.id);
     for (let i = 1; i <= 3; i++) {
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: app.ownerUserId,
         bodyMd: `m${i}`,

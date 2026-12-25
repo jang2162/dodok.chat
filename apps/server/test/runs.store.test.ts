@@ -68,7 +68,7 @@ describe("runs store", () => {
     expect(countSubagentEvents(db, run.id, uuid())).toBe(0);
   });
 
-  it("listRunEvents 는 attributed 를 줄 때만 소속 붙은 이벤트를 싣고, 아니면 SUBAGENT_STARTED 에 label 을 채운다", () => {
+  it("listRunEvents 는 attributed 를 줄 때만 소속 붙은 이벤트를 싣고, 아니면 SUBAGENT_STARTED 에 label 을 채운다", async () => {
     const { db, bus, newRun, conversationId, agentId } = setup();
     const run = newRun();
     const runId = run.id;
@@ -97,14 +97,14 @@ describe("runs store", () => {
     expect(all[5]).toMatchObject({ message: "안의 마지막 글" });
 
     // 답 메시지를 지우면 서브에이전트의 글·생각 본문과 실패 문구도 걷힌다 — 줄의 시작과 실패했다는 사실은 남는다
-    const reply = createAgentMessage(db, bus, {
+    const reply = await createAgentMessage(db, bus, {
       conversationId,
       agentId,
       runId,
       externalId: "o1",
       bodyMd: "본 답",
     });
-    db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, reply.id)).run();
+    await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, reply.id)).run();
     for (const [opts, seqs] of [
       [{ attributed: true }, [1, 2, 6]],
       [{}, [1, 6]],
@@ -260,9 +260,9 @@ describe("runs store", () => {
     expect(listOpenRuns(db).map((r) => r.id)).toEqual([elsewhere.id, head.id, waiting.id, other.id]);
   });
 
-  it("findRunByTriggerMessage 는 트리거 메시지(와 에이전트)로 가장 최근 런을 찾는다", () => {
+  it("findRunByTriggerMessage 는 트리거 메시지(와 에이전트)로 가장 최근 런을 찾는다", async () => {
     const { db, bus, newRun, channelId, userId, agentId } = setup();
-    const m = createUserMessage(db, bus, {
+    const m = await createUserMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       authorId: userId,
       bodyMd: "@dev hi",
@@ -297,23 +297,23 @@ describe("runs store", () => {
     expect(chainHashes(db, uuid())).toEqual(new Set());
   });
 
-  it("listRunMessageIds 는 그 런이 만든 메시지 id 를 seq 순으로", () => {
+  it("listRunMessageIds 는 그 런이 만든 메시지 id 를 seq 순으로", async () => {
     const { db, bus, newRun, channelId, agentId } = setup();
     const run = newRun();
-    const m1 = createAgentMessage(db, bus, {
+    const m1 = await createAgentMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       agentId,
       runId: run.id,
       externalId: "o1",
       bodyMd: "a",
     });
-    createAgentMessage(db, bus, {
+    await createAgentMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       agentId,
       externalId: "o2",
       bodyMd: "b",
     });
-    const m3 = createAgentMessage(db, bus, {
+    const m3 = await createAgentMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       agentId,
       runId: run.id,

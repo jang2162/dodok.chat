@@ -386,7 +386,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       await ready();
       const ch = channel();
       const conversationId = channelConversation(app.db, ch.id);
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: b.id,
         bodyMd: "old",

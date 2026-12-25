@@ -70,7 +70,7 @@ async function setup(deps: Pick<AppDeps, "pushSend"> = {}) {
     addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
   let n = 0;
   const say = async (bodyMd: string, threadRootId?: string) => {
-    const message = createUserMessage(app.db, app.bus, {
+    const message = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd,
@@ -261,7 +261,7 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
 
   it("카드 버튼·셀렉트·모달은 409, 상호작용은 저장·소비되지 않고 런도 없다 — 보관 해제 뒤 다시 누를 수 있다", async () => {
     const { app, dev, channel, runs, archive, unarchive } = await setup();
-    const card = createAgentMessage(app.db, app.bus, {
+    const card = await createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: dev.id,
       externalId: "card-1",
@@ -450,7 +450,7 @@ describe("[Review Focus 4] 보관한 채널 읽기", () => {
     });
     const root = await say("배포 일정 정리");
     await say("배포 답글", root.id);
-    createUserMessage(app.db, app.bus, {
+    await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, live.id),
       authorId: app.ownerUserId,
       bodyMd: "배포 살아 있는 채널",
@@ -900,7 +900,7 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
       ).json() as { id: string };
     const post = async (channelId: string, bodyMd: string, clientMsgId: string) => {
       const attachment = await upload(channelId);
-      const message = createUserMessage(app.db, app.bus, {
+      const message = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channelId),
         authorId: app.ownerUserId,
         bodyMd,

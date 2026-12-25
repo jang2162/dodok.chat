@@ -37,11 +37,11 @@ type Row = {
 const FileCursor = z.object({ createdAt: z.int(), messageId: z.string(), pos: z.int().min(0) });
 type FileCursor = z.infer<typeof FileCursor>;
 
-export function listFiles(
+export async function listFiles(
   db: DbOrTx,
   viewer: { userId: string; workspaceId: string },
   q: FileListQuery,
-): FileList {
+): Promise<FileList> {
   // 결과를 뽑은 뒤 거르지 않는다 — 남의 DM 의 첨부가 쪽 자리·커서를 먹는다(사람 간 DM 스펙 4장). A(메시지 삭제)가 들어오면 지운 메시지
   // 거름이 이 WHERE 에 더해진다(파일함 스펙 「A 가 들어올 때」)
   const where: SQL[] = [
@@ -60,7 +60,7 @@ export function listFiles(
     where.push(sql`a.name LIKE ${`%${needle.replace(/[\\%_]/g, (c) => `\\${c}`)}%`} ESCAPE '\\'`);
   }
   const after = q.cursor === undefined ? sql`1` : afterCursor(decodeCursor(q.cursor));
-  const rows = db.all<Row>(sql`SELECT * FROM (
+  const rows = await db.all<Row>(sql`SELECT * FROM (
       SELECT a.id AS id, a.kind AS kind, a.name AS name, a.mime AS mime, a.size AS size, a.width AS width, a.height AS height,
         m.id AS messageId, m.channel_id AS channelId, m.conversation_id AS conversationId,
         (SELECT v.title FROM conversations v WHERE v.id = m.conversation_id) AS conversationTitle,

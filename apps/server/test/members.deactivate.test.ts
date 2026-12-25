@@ -194,7 +194,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const target = await person("admin");
       const member = await person("member");
       const ch = channel("deact");
-      const said = createUserMessage(app.db, app.bus, {
+      const said = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: target.id,
         bodyMd: "남는 말",
@@ -480,7 +480,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         gatewayId: FAKE_GATEWAY_ID,
       });
       addMember(app.db, ch.id, { memberType: "agent", memberId: dev.id }, app.logger);
-      const said = createUserMessage(app.db, app.bus, {
+      const said = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: member.id,
         bodyMd: "들어왔다",
@@ -500,7 +500,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(lookups.humanMembers(ch.id)).not.toContain(member.id);
 
       // 사람이 @그 사람 을 부르면 멘션이 되지 않는다 — 푸시 대상도 없다
-      const mention = createUserMessage(app.db, app.bus, {
+      const mention = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${member.handle} @${dev.handle} 확인`,
@@ -542,7 +542,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect((await reactivate(ownerToken, member.id)).statusCode).toBe(200);
       expect((await members()).some((m) => m.memberId === member.id)).toBe(true);
       expect(createTriggerLookups(app.db, app.workspaceId).humanMembers(ch.id)).toContain(member.id);
-      const again = createUserMessage(app.db, app.bus, {
+      const again = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${member.handle} 돌아왔네`,
@@ -564,7 +564,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         gatewayId: FAKE_GATEWAY_ID,
       });
       addMember(app.db, ch.id, { memberType: "agent", memberId: dev.id }, app.logger);
-      const before = createUserMessage(app.db, app.bus, {
+      const before = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${member.handle} 이거 맡아 줘`,
@@ -573,7 +573,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       expect(before.mentions.users).toEqual([member.id]);
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
 
-      const ask = createUserMessage(app.db, app.bus, {
+      const ask = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${dev.handle} 누가 맡았지?`,
@@ -596,7 +596,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const member = await person("member");
       const ch = channel("outside");
       expect((await deactivate(ownerToken, member.id)).statusCode).toBe(200);
-      const msg = createUserMessage(app.db, app.bus, {
+      const msg = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: app.ownerUserId,
         bodyMd: `@${member.handle} 와 봐`,
@@ -648,7 +648,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("예전 비밀번호로 곧바로 로그인되고 역할·채널 참여가 돌아온다 — 비활성 중 폐기된 재설정 링크는 되살아나지 않는다", async () => {
       const member = await joined();
       const ch = channel("back");
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: member.id,
         bodyMd: "참여",
@@ -734,7 +734,7 @@ describe("멤버 비활성화·다시 활성화", () => {
       const ch = channel("reads-keep");
       const conversationId = channelConversation(app.db, ch.id);
       for (const clientMsgId of ["k1", "k2", "k3"])
-        createUserMessage(app.db, app.bus, {
+        await createUserMessage(app.db, app.bus, {
           conversationId,
           authorId: app.ownerUserId,
           bodyMd: "hi",
@@ -882,7 +882,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("[Review Focus 1] 지운 멤버의 글은 작성자가 그대로 풀린다 — 사람 목록·메시지의 작성자는 남는다", async () => {
       const member = await person("member");
       const ch = channel("hidden-author");
-      const said = createUserMessage(app.db, app.bus, {
+      const said = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         authorId: member.id,
         bodyMd: "지워진 사람의 글",

@@ -439,7 +439,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
       requestedBy: ids.bob,
       createdAt: new Date(),
     });
-    const card = createAgentMessage(app.db, app.bus, {
+    const card = await createAgentMessage(app.db, app.bus, {
       conversationId: message.conversationId,
       agentId: agent.id,
       runId: run.id,
@@ -510,7 +510,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     const run = runsOf(dm.id)[0];
     if (!run) throw new Error("런이 없다");
     sent = [];
-    const answer = createAgentMessage(app.db, app.bus, {
+    const answer = await createAgentMessage(app.db, app.bus, {
       conversationId: message.conversationId,
       agentId: agent.id,
       runId: run.id,
@@ -540,7 +540,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     const debug = vi.spyOn(app.logger, "debug");
     try {
       sent = [];
-      const answer = createAgentMessage(app.db, app.bus, {
+      const answer = await createAgentMessage(app.db, app.bus, {
         conversationId: message.conversationId,
         agentId: agent.id,
         runId: run.id,
@@ -738,7 +738,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     await vi.waitFor(() => expect(runsOf(dm.id)).toHaveLength(1));
     const run = runsOf(dm.id)[0];
     if (!run) throw new Error("런이 없다");
-    const answer = (bodyMd = "답") =>
+    const answer = async (bodyMd = "답") =>
       createAgentMessage(app.db, app.bus, {
         conversationId: message.conversationId,
         agentId: agent.id,
@@ -751,7 +751,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
 
   it("DM 에이전트의 보통 메시지는 모두 주인의 「멘션」 배지로 센다", async () => {
     const d = await dmWithRun("mia");
-    for (let i = 0; i < 3; i++) d.answer(`답 ${i}`);
+    for (let i = 0; i < 3; i++) await d.answer(`답 ${i}`);
     const snap = (await rest("mia", "GET", "/api/v1/me/unread")).json() as UnreadSnapshot;
     expect(snap.conversations.find((c) => c.conversationId === d.conversationId)).toMatchObject({
       unread: true,
@@ -762,7 +762,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
   it("DM 정본·run_error 는 주인 기기로만 푸시 — 제목 「@핸들이 답했습니다」, 본문 「DM」, tag dm:<세션>", async () => {
     const d = await dmWithRun("mia");
     sent = [];
-    d.answer();
+    await d.answer();
     createSystemMessage(app.db, app.bus, {
       conversationId: d.conversationId,
       kind: "run_error",
@@ -806,12 +806,12 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     d.socket.emit("presence.update", { visible: true, channelId: d.dm.id, conversationId: d.conversationId });
     await roundTrip();
     sent = [];
-    d.answer();
+    await d.answer();
     await new Promise((r) => setTimeout(r, 30));
     expect(sent).toEqual([]);
     d.socket.emit("presence.update", { visible: false });
     await roundTrip();
-    d.answer();
+    await d.answer();
     await vi.waitFor(() => expect(sent).toHaveLength(1));
   });
 });

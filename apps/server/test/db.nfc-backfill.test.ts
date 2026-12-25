@@ -23,10 +23,10 @@ const NFC_NAME = "회의록.pdf";
 const NFD_NAME = NFC_NAME.normalize("NFD");
 
 /** 저장 경계가 NFC 로 바꾸기 전에 저장된 꼴 — 첨부 행과 메시지 attachments_json 모두 NFD. 묶이지 않은 NFD 첨부 하나도 */
-function seedNfd(db: Db) {
+async function seedNfd(db: Db) {
   const { workspaceId, userId } = seedWorkspace(db);
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-  const message = createUserMessage(db, new ServerBus(), {
+  const message = await createUserMessage(db, new ServerBus(), {
     conversationId: channelConversation(db, channel.id),
     authorId: userId,
     bodyMd: "파일 올림",
@@ -48,7 +48,7 @@ function seedNfd(db: Db) {
   const bound = row(message.id);
   const unbound = row(null);
   const ascii = { ...row(message.id), name: "plain.pdf" };
-  db.insert(attachments).values([bound, unbound, ascii]).run();
+  await db.insert(attachments).values([bound, unbound, ascii]).run();
   const json = (r: typeof bound): Attachment => ({
     id: r.id,
     kind: "file",
@@ -57,7 +57,8 @@ function seedNfd(db: Db) {
     mime: r.mime,
     size: r.size,
   });
-  db.update(messages)
+  await db
+    .update(messages)
     .set({ attachments: [json(bound), json(ascii)] })
     .where(eq(messages.id, message.id))
     .run();
@@ -79,9 +80,9 @@ const jsonNames = (db: Db, messageId: string) =>
     ?.attachments.map((a) => a.name);
 
 describe("첨부 이름 NFC 백필", () => {
-  it("NFD 행을 고친다 — 첨부 행·attachments_json 이 NFC 가 되고 NFC 검색어로 찾힌다, 다시 돌리면 0", () => {
+  it("NFD 행을 고친다 — 첨부 행·attachments_json 이 NFC 가 되고 NFC 검색어로 찾힌다, 다시 돌리면 0", async () => {
     const db = newTestDb();
-    const t = seedNfd(db);
+    const t = await seedNfd(db);
     expect(t.search("회의록")).toEqual([]);
 
     expect(backfillNfcAttachmentNames(db)).toBe(2);
@@ -101,11 +102,11 @@ describe("첨부 이름 NFC 백필", () => {
       dir = undefined;
     });
 
-    it("NFD 행을 넣고 닫은 DB 를 다시 열면 고쳐져 있고, 그다음 부팅은 고칠 행 0", () => {
+    it("NFD 행을 넣고 닫은 DB 를 다시 열면 고쳐져 있고, 그다음 부팅은 고칠 행 0", async () => {
       dir = mkdtempSync(join(tmpdir(), "dodok-nfc-"));
       const file = join(dir, "dodok.sqlite");
       const first = createDb(file);
-      const t = seedNfd(first);
+      const t = await seedNfd(first);
       expect(t.search("회의록")).toEqual([]);
       first.$client.close();
 

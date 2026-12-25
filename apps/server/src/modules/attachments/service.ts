@@ -111,18 +111,18 @@ export async function uploadAttachment(
   return toAttachment(row);
 }
 
-function rowsInOrder(tx: DbOrTx, ids: string[]): Map<string, Row> {
+async function rowsInOrder(tx: DbOrTx, ids: string[]): Promise<Map<string, Row>> {
   if (ids.length === 0) return new Map();
-  const rows = tx.select().from(attachments).where(inArray(attachments.id, ids)).all();
+  const rows = await tx.select().from(attachments).where(inArray(attachments.id, ids)).all();
   return new Map(rows.map((r) => [r.id, r]));
 }
 
-export function claimUserAttachments(
+export async function claimUserAttachments(
   tx: DbOrTx,
   input: { ids: string[]; channelId: string; userId: string },
-): Attachment[] {
+): Promise<Attachment[]> {
   if (new Set(input.ids).size !== input.ids.length) throw apiError("VALIDATION", "같은 첨부를 두 번 넣었다");
-  const byId = rowsInOrder(tx, input.ids);
+  const byId = await rowsInOrder(tx, input.ids);
   return input.ids.map((id) => {
     const r = byId.get(id);
     if (
@@ -147,17 +147,17 @@ export type UploadedBy = { gatewayId: string } | { runnerTokenId: string };
  * 에이전트 정본에 묶을 첨부를 고른다 — 같은 채널·미묶음·에이전트 쪽(bridge)이 올린 것 가운데 by 가 올린 것만. by 가 없으면(정본이
  * 아닌 스냅숏 답) 아무것도 묶지 않는다
  */
-export function claimBridgeAttachments(
+export async function claimBridgeAttachments(
   tx: DbOrTx,
   input: { ids: string[]; channelId: string; by: UploadedBy | undefined },
-): { accepted: Attachment[]; dropped: string[] } {
+): Promise<{ accepted: Attachment[]; dropped: string[] }> {
   const { by } = input;
   const uploadedByOwner = (r: Row) =>
     by !== undefined &&
     ("gatewayId" in by
       ? r.gatewayId === by.gatewayId
       : r.gatewayId === null && r.uploaderId === by.runnerTokenId);
-  const byId = rowsInOrder(tx, input.ids);
+  const byId = await rowsInOrder(tx, input.ids);
   const accepted: Attachment[] = [];
   const dropped: string[] = [];
   const seen = new Set<string>();
@@ -180,43 +180,43 @@ export function claimBridgeAttachments(
   return { accepted, dropped };
 }
 
-export function markBound(tx: DbOrTx, ids: string[], messageId: string): void {
+export async function markBound(tx: DbOrTx, ids: string[], messageId: string): Promise<void> {
   if (ids.length === 0) return;
-  tx.update(attachments).set({ messageId }).where(inArray(attachments.id, ids)).run();
+  await tx.update(attachments).set({ messageId }).where(inArray(attachments.id, ids)).run();
 }
 
-export function findReadable(
+export async function findReadable(
   deps: AttachmentDeps,
   id: string,
   viewer: { type: "user"; userId: string; workspaceId: string } | BridgeViewer | RunnerViewer,
-): { attachment: Attachment; sha: string } | undefined {
-  const row = deps.db.select().from(attachments).where(eq(attachments.id, id)).get();
+): Promise<{ attachment: Attachment; sha: string } | undefined> {
+  const row = await deps.db.select().from(attachments).where(eq(attachments.id, id)).get();
   if (!row) return undefined;
   const ok =
     viewer.type === "runner"
       ? (row.uploaderType === "bridge" && row.uploaderId === viewer.tokenId) || viewer.mayRead(row.id)
       : viewer.type === "bridge"
         ? (row.uploaderType === "bridge" && row.gatewayId === viewer.gatewayId) ||
-          (row.messageId !== null && triggersOpenRun(deps.db, row.messageId, viewer.gatewayId))
+          (row.messageId !== null && (await triggersOpenRun(deps.db, row.messageId, viewer.gatewayId)))
         : row.messageId === null
           ? row.uploaderType === "user" && row.uploaderId === viewer.userId
-          : readableBy(deps.db, getChannel(deps.db, row.channelId, viewer.workspaceId), viewer.userId);
+          : await readableBy(deps.db, getChannel(deps.db, row.channelId, viewer.workspaceId), viewer.userId);
   return ok ? { attachment: toAttachment(row), sha: row.sha256 } : undefined;
 }
 
 /** 묶인 첨부는 그 메시지의 채널을 읽을 수 있는 사람만 — 남의 DM 의 첨부는 없는 id 와 같은 404(auth/channel-access.ts) */
-function readableBy(
+async function readableBy(
   db: DbOrTx,
   channel: { id: string; kind: string; dmOwnerId: string | null } | undefined,
   userId: string,
-): boolean {
+): Promise<boolean> {
   return channel !== undefined && canReadChannel(db, { userId }, channel);
 }
 
 /** 그 메시지를 트리거로 그 연결에서 열린 런이 있는가 — 런의 연결은 맡을 때 정해져 플러그인이 deliver 를 받기 전에 있다 */
-function triggersOpenRun(db: DbOrTx, messageId: string, connectionId: string): boolean {
+async function triggersOpenRun(db: DbOrTx, messageId: string, connectionId: string): Promise<boolean> {
   return (
-    db
+    (await db
       .select({ id: runs.id })
       .from(runs)
       .where(
@@ -226,17 +226,19 @@ function triggersOpenRun(db: DbOrTx, messageId: string, connectionId: string): b
           notInArray(runs.status, [...TERMINAL_STATUSES]),
         ),
       )
-      .get() !== undefined
+      .get()) !== undefined
   );
 }
 
-function countRows(db: Db, sha: string): number {
+async function countRows(db: Db, sha: string): Promise<number> {
   return (
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(attachments)
-      .where(eq(attachments.sha256, sha))
-      .get()?.n ?? 0
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(attachments)
+        .where(eq(attachments.sha256, sha))
+        .get()
+    )?.n ?? 0
   );
 }
 
@@ -256,7 +258,7 @@ export async function sweepAttachments(
   const locks = deps.locks ?? defaultBlobLocks;
   const { store } = deps;
   const cutoff = new Date(now.getTime() - (opts.unboundTtlMs ?? UNBOUND_TTL_MS));
-  const stale = deps.db
+  const stale = await deps.db
     .delete(attachments)
     .where(and(isNull(attachments.messageId), lt(attachments.createdAt, cutoff)))
     .returning({ sha: attachments.sha256 })
@@ -264,7 +266,7 @@ export async function sweepAttachments(
   let blobs = 0;
   const removeIfUnused = (sha: string) =>
     locks.run(sha, async () => {
-      if (countRows(deps.db, sha) > 0) return;
+      if ((await countRows(deps.db, sha)) > 0) return;
       await store.remove(sha);
       blobs++;
     });

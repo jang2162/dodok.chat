@@ -139,7 +139,7 @@ function boot() {
     await settle();
   };
   const human = async (conversationId: string, bodyMd: string) => {
-    const message = createUserMessage(db, bus, {
+    const message = await createUserMessage(db, bus, {
       conversationId,
       authorId: userId,
       bodyMd,
@@ -1039,7 +1039,7 @@ describe("openByPerson", () => {
   it("anchors with a system message, opens no delegation, and posts the result under the anchor on close", async () => {
     const t = boot();
     const root = await t.human(t.main, "스레드 시작");
-    const reply = createUserMessage(t.db, t.bus, {
+    const reply = await createUserMessage(t.db, t.bus, {
       conversationId: t.main,
       authorId: t.userId,
       bodyMd: "여기서 열자",

@@ -1536,14 +1536,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** uploadedBy 는 정본을 낸 연결 — 그 Gateway·러너 토큰이 올린 첨부만 묶인다 */
-  function storeAgentMessage(
+  async function storeAgentMessage(
     msg: OutboundMessage,
     uploadedBy: UploadedBy,
     agentId: string,
     runId: string | undefined,
     threadRootId: string | undefined,
     silent = false,
-  ): Message {
+  ): Promise<Message> {
     return createAgentMessage(
       db,
       bus,
@@ -1656,7 +1656,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       store.listRunMessageIds(db, runId).length === 0
     ) {
       try {
-        message = createAgentMessage(db, bus, {
+        message = await createAgentMessage(db, bus, {
           conversationId: run.conversationId,
           threadRootId: run.threadRootId,
           agentId: run.agentId,
@@ -1977,14 +1977,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           // 정본의 archivedTarget 과 같은 셋). 여기 오는 것은 그 에이전트 세션 대화의 글뿐이다(assertCanonicalConversation·isOwnSession)
           // — 다른 세션·다른 대화로 쓰는 새 글은 위에서 이미 거절했다
           const silent = archivedTarget({ agentId, channelId, conversationId: msg.conversationId });
-          const message = storeAgentMessage(msg, uploadedBy, agentId, undefined, threadRootId, silent);
+          const message = await storeAgentMessage(msg, uploadedBy, agentId, undefined, threadRootId, silent);
           logger.warn({ ...where, runId: msg.runId, messageId: message.id }, "canonical message without run");
           return { messageId: message.id };
         }
 
         if (lateAfterConnectionClosed(run)) {
           // 그 런의 답으로 채널에 남긴다. 릴레이·푸시는 하지 않는다 — 사람이 닫힌 런으로 보고 이미 다음 일을 했을 수 있다
-          const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
+          const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
           closeRetryCards(run);
           logger.info(
             { runId: run.id, messageId: message.id, outboundId: msg.outboundId, connectionId },
@@ -1995,7 +1995,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (archivedTarget(run)) {
           // 보관한 에이전트·보관한 채널·닫힌 세션의 답 — 채널에는 남기되(웹은 「삭제됨」·「보관됨」으로 그린다) 릴레이·푸시는 하지 않는다.
           // 보관·닫기 뒤 그 에이전트가 다른 에이전트를 깨우거나 사람을 부르지 않게
-          const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
+          const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
           logger.info(
             { runId: run.id, messageId: message.id, outboundId: msg.outboundId, agentId: run.agentId },
             "late canonical from archived agent or channel or closed session or outside the session — stored without relay",
@@ -2004,7 +2004,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           await api.signal(run.id, { kind: "canonical_received" });
           return { messageId: message.id };
         }
-        const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId);
+        const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId);
         // 실패로 닫힌 뒤(TIMEOUT·unknown·ADAPTER_UNAVAILABLE 등) 답이 늦게 왔다 — 저장·릴레이는 그대로 하되 「다시 실행」은 닫는다
         if (run.status === "error") closeRetryCards(run);
         // 저장·라우팅·신호가 한 구역이다 — 뒤따라온 런의 끝이 사이에 끼면 위임·서브세션이 이 답을 보기 전에 그 런을 닫힌 것으로 센다

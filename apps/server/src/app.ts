@@ -854,7 +854,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         guard: agentTokenGuard,
         path: "bridge",
         route: "installer",
-        accept: (result) => acceptInstallerGateway((result as { gatewayId: string }).gatewayId),
+        accept: async (result) => acceptInstallerGateway((result as { gatewayId: string }).gatewayId),
       }),
       llmsTxt,
       llmsLimit: createIpLimit(fastify, { perMin: limits.llmsTxtPerMin, ops }),

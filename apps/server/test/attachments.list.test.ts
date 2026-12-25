@@ -99,11 +99,11 @@ function post(
 }
 
 /** 커서를 끝까지 따라가며 모든 쪽을 모은다 */
-function allPages(userId: string, query: Record<string, unknown> = {}) {
+async function allPages(userId: string, query: Record<string, unknown> = {}) {
   const pages: FileListItem[][] = [];
   let cursor: string | undefined;
   do {
-    const page = listFiles(
+    const page = await listFiles(
       app.db,
       { userId, workspaceId: app.workspaceId },
       FileListQuery.parse({ ...query, ...(cursor ? { cursor } : {}) }),
@@ -253,8 +253,8 @@ const GENERAL_NAMES = [
 ];
 
 describe("GET /attachments — 읽을 수 있는 대화만", () => {
-  it("mia 는 일반·보관 채널 + 자기 DM + 참여한 direct, 최신순·한 메시지 안은 첨부 순서", () => {
-    const { names } = allPages(mia.id);
+  it("mia 는 일반·보관 채널 + 자기 DM + 참여한 direct, 최신순·한 메시지 안은 첨부 순서", async () => {
+    const { names } = await allPages(mia.id);
     expect(names).toEqual([
       ...GENERAL_NAMES.slice(0, 9),
       "archived.zip",
@@ -268,26 +268,26 @@ describe("GET /attachments — 읽을 수 있는 대화만", () => {
     ]);
   });
 
-  it("owner·admin 도 남의 DM·참여하지 않은 direct 는 못 본다 — 묶이지 않은 것·모르는 kind·다른 워크스페이스는 아무도", () => {
-    const owner = allPages(ownerId).names;
+  it("owner·admin 도 남의 DM·참여하지 않은 direct 는 못 본다 — 묶이지 않은 것·모르는 kind·다른 워크스페이스는 아무도", async () => {
+    const owner = (await allPages(ownerId)).names;
     expect(owner).toEqual([...GENERAL_NAMES.slice(0, 9), "archived.zip", ...GENERAL_NAMES.slice(9)]);
-    const junNames = allPages(jun.id).names;
+    const junNames = (await allPages(jun.id)).names;
     expect(junNames).toContain("mia-jun.pdf");
     expect(junNames).toContain("jun-kai.pdf");
     expect(junNames).not.toContain("mia-dm.pdf");
     for (const who of [ownerId, mia.id, jun.id, kai.id]) {
-      const all = allPages(who).names;
+      const all = (await allPages(who)).names;
       expect(all).not.toContain("unbound.pdf");
       expect(all).not.toContain("zzz.pdf");
       expect(all).not.toContain("foreign.pdf");
     }
   });
 
-  it("읽을 수 없는 첨부가 사이에 끼어도 두 개씩 쪽을 넘긴 합 = 한 번에 받은 것, 마지막 쪽 말고는 꽉 찬다", () => {
+  it("읽을 수 없는 첨부가 사이에 끼어도 두 개씩 쪽을 넘긴 합 = 한 번에 받은 것, 마지막 쪽 말고는 꽉 찬다", async () => {
     for (const who of [ownerId, kai.id]) {
-      const whole = allPages(who, { limit: 100 });
+      const whole = await allPages(who, { limit: 100 });
       expect(whole.pages).toHaveLength(1);
-      const paged = allPages(who, { limit: 2 });
+      const paged = await allPages(who, { limit: 2 });
       expect(paged.items.map((i) => i.attachment.id)).toEqual(whole.items.map((i) => i.attachment.id));
       expect(paged.pages.slice(0, -1).every((p) => p.length === 2)).toBe(true);
     }
@@ -338,50 +338,50 @@ describe("channelId 거름", () => {
 });
 
 describe("종류·올린 사람 거름", () => {
-  it("kind image·file", () => {
-    expect(allPages(ownerId, { channelId: general, kind: "image" }).names).toEqual([
+  it("kind image·file", async () => {
+    expect((await allPages(ownerId, { channelId: general, kind: "image" })).names).toEqual([
       "runner-shot.png",
       "general-root.png",
     ]);
-    const files = allPages(ownerId, { channelId: general, kind: "file" }).names;
+    const files = (await allPages(ownerId, { channelId: general, kind: "file" })).names;
     expect(files).not.toContain("runner-shot.png");
     expect(files).toContain("runner-out.txt");
   });
 
-  it("authorType·authorId 는 메시지 작성자 — 러너가 올린 첨부(uploader_id 가 토큰)가 그 에이전트로 걸린다", () => {
-    expect(allPages(ownerId, { authorType: "agent", authorId: agentId }).names).toEqual([
+  it("authorType·authorId 는 메시지 작성자 — 러너가 올린 첨부(uploader_id 가 토큰)가 그 에이전트로 걸린다", async () => {
+    expect((await allPages(ownerId, { authorType: "agent", authorId: agentId })).names).toEqual([
       "runner-out.txt",
       "runner-shot.png",
     ]);
-    expect(allPages(mia.id, { authorType: "agent" }).names).toEqual([
+    expect((await allPages(mia.id, { authorType: "agent" })).names).toEqual([
       "mia-dm-agent.png",
       "runner-out.txt",
       "runner-shot.png",
     ]);
-    expect(allPages(ownerId, { authorType: "automation" }).names).toEqual(["auto-report.csv"]);
-    expect(allPages(ownerId, { authorId: mia.id }).names).toEqual(["general-reply.txt"]);
+    expect((await allPages(ownerId, { authorType: "automation" })).names).toEqual(["auto-report.csv"]);
+    expect((await allPages(ownerId, { authorId: mia.id })).names).toEqual(["general-reply.txt"]);
   });
 });
 
 describe("이름 거름 q", () => {
-  const names = (q: string) => allPages(ownerId, { channelId: general, q }).names;
+  const names = async (q: string) => (await allPages(ownerId, { channelId: general, q })).names;
 
-  it("부분 일치, ASCII 대소문자를 가리지 않는다", () => {
-    expect(names("runner")).toEqual(["runner-out.txt", "runner-shot.png"]);
-    expect(names("REPORT")).toEqual(["report.PDF", "auto-report.csv"]);
-    expect(names("g")).toContain("runner-shot.png");
+  it("부분 일치, ASCII 대소문자를 가리지 않는다", async () => {
+    expect(await names("runner")).toEqual(["runner-out.txt", "runner-shot.png"]);
+    expect(await names("REPORT")).toEqual(["report.PDF", "auto-report.csv"]);
+    expect(await names("g")).toContain("runner-shot.png");
   });
 
-  it("%·_·\\ 는 글자 그대로 — 모든 줄이 걸리지 않는다", () => {
-    expect(names("%")).toEqual(["100%.txt"]);
-    expect(names("_")).toEqual(["a_b.txt"]);
-    expect(names("\\")).toEqual(["c\\d.txt"]);
+  it("%·_·\\ 는 글자 그대로 — 모든 줄이 걸리지 않는다", async () => {
+    expect(await names("%")).toEqual(["100%.txt"]);
+    expect(await names("_")).toEqual(["a_b.txt"]);
+    expect(await names("\\")).toEqual(["c\\d.txt"]);
   });
 
-  it("NFD 검색어(macOS 조합형)가 NFC 로 저장한 이름을 찾는다", () => {
+  it("NFD 검색어(macOS 조합형)가 NFC 로 저장한 이름을 찾는다", async () => {
     const nfd = "보고서".normalize("NFD");
     expect(nfd).not.toBe("보고서".normalize("NFC"));
-    expect(names(nfd)).toEqual(["보고서.pdf"]);
+    expect(await names(nfd)).toEqual(["보고서.pdf"]);
   });
 
   it("NUL 이 든 q·0자·100자 초과 → 400 VALIDATION", async () => {
@@ -394,8 +394,8 @@ describe("이름 거름 q", () => {
 });
 
 describe("항목 필드", () => {
-  it("threadRootId·conversationTitle·seq·channelArchived·url", () => {
-    const items = allPages(mia.id).items;
+  it("threadRootId·conversationTitle·seq·channelArchived·url", async () => {
+    const items = (await allPages(mia.id)).items;
     const by = (name: string) => items.find((i) => i.attachment.name === name) as FileListItem;
     const reply = by("general-reply.txt");
     expect(reply).toMatchObject({
@@ -419,7 +419,7 @@ describe("항목 필드", () => {
 });
 
 describe("정렬과 쪽 경계", () => {
-  it("Review Focus 1 — 첨부 1개짜리 49개 뒤(더 새로) 첨부 10개짜리 하나: 첫 쪽 50번째가 그 메시지의 첫 첨부, 둘째 쪽이 나머지 9개", () => {
+  it("Review Focus 1 — 첨부 1개짜리 49개 뒤(더 새로) 첨부 10개짜리 하나: 첫 쪽 50번째가 그 메시지의 첫 첨부, 둘째 쪽이 나머지 9개", async () => {
     const ch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "paging" }).id;
     const s = seedConversation(app.db, ch);
     const big = post(
@@ -430,7 +430,7 @@ describe("정렬과 쪽 경계", () => {
     );
     for (let i = 0; i < 49; i++) post(ch, s, user(ownerId), [{ name: `one-${i}.txt` }]);
 
-    const first = listFiles(
+    const first = await listFiles(
       app.db,
       { userId: ownerId, workspaceId: app.workspaceId },
       FileListQuery.parse({ channelId: ch }),
@@ -439,7 +439,7 @@ describe("정렬과 쪽 경계", () => {
     expect(first.items[49]?.attachment.name).toBe("big-0.txt");
     expect(first.items[49]?.messageId).toBe(big.messageId);
     expect(first.nextCursor).toBeDefined();
-    const second = listFiles(
+    const second = await listFiles(
       app.db,
       { userId: ownerId, workspaceId: app.workspaceId },
       FileListQuery.parse({ channelId: ch, cursor: first.nextCursor }),
@@ -450,14 +450,14 @@ describe("정렬과 쪽 경계", () => {
     expect(second.nextCursor).toBeUndefined();
   });
 
-  it("Review Focus 2 — 첫 쪽 뒤에 새 첨부 글이 와도 둘째 쪽은 첫 쪽과 겹치지 않고, 새 글은 처음부터 받을 때 보인다", () => {
+  it("Review Focus 2 — 첫 쪽 뒤에 새 첨부 글이 와도 둘째 쪽은 첫 쪽과 겹치지 않고, 새 글은 처음부터 받을 때 보인다", async () => {
     const ch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "live" }).id;
     const s = seedConversation(app.db, ch);
     for (let i = 0; i < 5; i++) post(ch, s, user(ownerId), [{ name: `old-${i}.txt` }]);
     const viewer = { userId: ownerId, workspaceId: app.workspaceId };
-    const first = listFiles(app.db, viewer, FileListQuery.parse({ channelId: ch, limit: 3 }));
+    const first = await listFiles(app.db, viewer, FileListQuery.parse({ channelId: ch, limit: 3 }));
     post(ch, s, user(ownerId), [{ name: "new.txt" }]);
-    const second = listFiles(
+    const second = await listFiles(
       app.db,
       viewer,
       FileListQuery.parse({ channelId: ch, limit: 3, cursor: first.nextCursor }),
@@ -465,11 +465,12 @@ describe("정렬과 쪽 경계", () => {
     expect(first.items.map((i) => i.attachment.name)).toEqual(["old-4.txt", "old-3.txt", "old-2.txt"]);
     expect(second.items.map((i) => i.attachment.name)).toEqual(["old-1.txt", "old-0.txt"]);
     expect(
-      listFiles(app.db, viewer, FileListQuery.parse({ channelId: ch, limit: 1 })).items[0]?.attachment.name,
+      (await listFiles(app.db, viewer, FileListQuery.parse({ channelId: ch, limit: 1 }))).items[0]?.attachment
+        .name,
     ).toBe("new.txt");
   });
 
-  it("같은 시각 메시지는 id 내림차순으로 이어진다", () => {
+  it("같은 시각 메시지는 id 내림차순으로 이어진다", async () => {
     const ch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "tie" }).id;
     const s = seedConversation(app.db, ch);
     const at = (clock += 1000);
@@ -477,7 +478,7 @@ describe("정렬과 쪽 경계", () => {
     const b = post(ch, s, user(ownerId), [{ name: "t-c.txt" }], { at });
     const expected =
       b.messageId > a.messageId ? ["t-c.txt", "t-a.txt", "t-b.txt"] : ["t-a.txt", "t-b.txt", "t-c.txt"];
-    expect(allPages(ownerId, { channelId: ch, limit: 1 }).names).toEqual(expected);
+    expect((await allPages(ownerId, { channelId: ch, limit: 1 })).names).toEqual(expected);
   });
 
   it("깨진 cursor → 400 VALIDATION", async () => {
@@ -496,10 +497,10 @@ describe("정렬과 쪽 경계", () => {
 });
 
 describe("시스템 메시지", () => {
-  it("kind normal 이 아닌 메시지에 묶인 첨부는 싣지 않는다", () => {
+  it("kind normal 이 아닌 메시지에 묶인 첨부는 싣지 않는다", async () => {
     const ch = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "sys" }).id;
     const s = seedConversation(app.db, ch);
     post(ch, s, { type: "agent", id: agentId }, [{ name: "sys.txt" }], { kind: "system" });
-    expect(allPages(ownerId, { channelId: ch }).names).toEqual([]);
+    expect((await allPages(ownerId, { channelId: ch })).names).toEqual([]);
   });
 });

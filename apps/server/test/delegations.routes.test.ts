@@ -53,7 +53,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     });
 
   /** 그 대화에 모으는 중 위임 하나 — 위임 글 M 과 아직 도는 구성원 런 */
-  const delegationIn = (channelId: string, conversationId: string) => {
+  const delegationIn = async (channelId: string, conversationId: string) => {
     const delegator = insertRun(app.db, {
       channelId,
       conversationId,
@@ -64,7 +64,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
       sessionKey: `k:${++n}`,
       createdAt: new Date(),
     });
-    const m = createAgentMessage(app.db, app.bus, {
+    const m = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId,
       runId: delegator.id,
@@ -97,18 +97,18 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
     );
     return m.id;
   };
-  const inChannel = () => {
+  const inChannel = async () => {
     const channel = createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `g${++n}`,
     });
     const conversationId = seedConversation(app.db, channel.id);
-    return { channelId: channel.id, conversationId, id: delegationIn(channel.id, conversationId) };
+    return { channelId: channel.id, conversationId, id: await delegationIn(channel.id, conversationId) };
   };
 
   it("쓸 수 있는 사람이면 200 — 누른 사람을 남기고 요약을 돌려준다", async () => {
-    const { id } = inChannel();
+    const { id } = await inChannel();
     const res = await post(member.token, id);
     expect(res.statusCode).toBe(200);
     const body = res.json() as { delegation: MessageDelegation };
@@ -132,14 +132,14 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
       agentIds: [agentId],
     });
     const conversationId = seedConversation(app.db, direct.id, { createdBy: app.ownerUserId });
-    const id = delegationIn(direct.id, conversationId);
+    const id = await delegationIn(direct.id, conversationId);
     expect((await post(outsider.token, id)).statusCode).toBe(404);
     expect(getDelegation(app.db, id)?.gatheredBy).toBeNull();
     expect((await post(member.token, id)).statusCode).toBe(200);
   });
 
   it("닫힌 대화의 위임은 409 CONVERSATION_CLOSED", async () => {
-    const { conversationId, id } = inChannel();
+    const { conversationId, id } = await inChannel();
     app.db
       .update(conversations)
       .set({ closedAt: new Date(), closedBy: app.ownerUserId })

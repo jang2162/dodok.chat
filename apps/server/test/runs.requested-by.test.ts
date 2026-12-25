@@ -67,7 +67,7 @@ describe("runs.requested_by", () => {
 
   const route = (message: Message) => app.services.router.routeMessage(message);
   const say = async (channel: ChannelRecord, authorId: string, bodyMd: string) => {
-    const message = createUserMessage(app.db, app.bus, {
+    const message = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId,
       bodyMd,
@@ -80,7 +80,7 @@ describe("runs.requested_by", () => {
   const answer = async (runId: string, bodyMd: string) => {
     const run = app.db.select().from(runs).where(eq(runs.id, runId)).get();
     if (!run) throw new Error("런이 없다");
-    const message = createAgentMessage(app.db, app.bus, {
+    const message = await createAgentMessage(app.db, app.bus, {
       conversationId: run.conversationId,
       agentId: run.agentId,
       runId,
@@ -147,7 +147,7 @@ describe("runs.requested_by", () => {
     const { channel, a, b } = room();
     const human = await say(channel, mia, `@${a.handle} 시작`);
     const first = onlyRun("triggerMessageId", human.id);
-    const message = createAgentMessage(app.db, app.bus, {
+    const message = await createAgentMessage(app.db, app.bus, {
       conversationId: first.conversationId,
       agentId: first.agentId,
       runId: first.id,
@@ -204,7 +204,7 @@ describe("runs.requested_by", () => {
   it("카드 상호작용 — 누른 사람(그 카드를 낸 런의 사람이 아니다)", async () => {
     const { channel, a } = room();
     const human = await say(channel, mia, `@${a.handle} 골라 줘`);
-    const card = createAgentMessage(app.db, app.bus, {
+    const card = await createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: a.id,
       runId: onlyRun("triggerMessageId", human.id).id,
@@ -248,9 +248,9 @@ describe("runs.requested_by", () => {
   });
 
   /** error 로 끝난 런과 그 run_error 카드 — 트리거는 mia 의 글, 런의 requested_by 는 stored 그대로 */
-  const failed = (stored: string | null) => {
+  const failed = async (stored: string | null) => {
     const { channel, a } = room();
-    const trigger = createUserMessage(app.db, app.bus, {
+    const trigger = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: mia,
       bodyMd: `@${a.handle} 해 줘`,
@@ -291,7 +291,7 @@ describe("runs.requested_by", () => {
     });
 
   it("「다시 실행」 — 원래 런의 값(누른 owner 가 아니다)", async () => {
-    const { run, notice } = failed(mia);
+    const { run, notice } = await failed(mia);
     await retry(notice);
     const again = onlyRun("parentRunId", run.id);
     expect(again.triggerKind).toBe("mention");
@@ -299,7 +299,7 @@ describe("runs.requested_by", () => {
   });
 
   it("「다시 실행」 — 원래 런이 null 이면 null(트리거 글의 작성자로 다시 정하지 않는다)", async () => {
-    const { run, notice } = failed(null);
+    const { run, notice } = await failed(null);
     await retry(notice);
     expect(onlyRun("parentRunId", run.id).requestedBy).toBeNull();
   });

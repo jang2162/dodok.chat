@@ -54,7 +54,7 @@ describe("me.notify — 멘션된 사람의 소켓만 받는다", () => {
     const conversationId = seedConversation(app.db, channel.id);
 
     const toMia = waitFor(sockets.mia, "me.notify", (p) => p.notification.channelId === channel.id);
-    createUserMessage(app.db, app.bus, {
+    await createUserMessage(app.db, app.bus, {
       conversationId,
       authorId: ids.owner,
       bodyMd: "@wm-mia 봐 줘",
@@ -65,7 +65,7 @@ describe("me.notify — 멘션된 사람의 소켓만 받는다", () => {
 
     // 같은 소켓은 순서를 지킨다 — kim 이 둘째 알림을 받았으면 첫째가 kim 에게 갔다면 이미 와 있다
     const toKim = waitFor(sockets.kim, "me.notify", (p) => p.notification.channelId === channel.id);
-    createUserMessage(app.db, app.bus, {
+    await createUserMessage(app.db, app.bus, {
       conversationId,
       authorId: ids.owner,
       bodyMd: "@wm-kim 너도",

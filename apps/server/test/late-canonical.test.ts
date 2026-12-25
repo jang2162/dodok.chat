@@ -100,7 +100,7 @@ async function seed(app: App): Promise<{ channelId: string; conversationId: stri
 
 /** @dev 멘션 → 런이 어댑터로 나간다 → 어댑터가 연결을 닫으며 그 런을 끝낸다(connectionClosed 를 주면) */
 async function closedRun(s: Setup, connectionClosed: boolean): Promise<string> {
-  const message = createUserMessage(s.app.db, s.app.bus, {
+  const message = await createUserMessage(s.app.db, s.app.bus, {
     conversationId: s.conversationId,
     authorId: s.app.ownerUserId,
     bodyMd: "@dev 정리해 줘",

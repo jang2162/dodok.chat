@@ -299,7 +299,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     socket.on("message.send", async (raw: unknown, ack: unknown) => {
       // 저장·라우팅 전에 막는다 — 같은 clientMsgId 로 다시 보내면 그때 한 번 저장된다
       if (limited("message.send")) return reply(ack, RATE_LIMITED);
-      const res = await settle(ctx.logger, "message.send", () => sendMessage(ctx, userId, raw));
+      const res = await settle(ctx.logger, "message.send", async () => sendMessage(ctx, userId, raw));
       reply(
         ack,
         res.ok
@@ -459,11 +459,11 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
  * 세션을 또 만들지 않는다). newConversation 보내기는 서버가 만든 그 메시지의 세션을 ack 에 함께 싣는다 — 재전송이면 처음 만든 세션이라
  * ack 를 잃은 탭도 같은 세션으로 옮겨 간다
  */
-function sendMessage(
+async function sendMessage(
   ctx: WireContext,
   userId: string,
   raw: unknown,
-): { message: Message; created: boolean; conversation?: Conversation } {
+): Promise<{ message: Message; created: boolean; conversation?: Conversation }> {
   const input = parsePayload(MessageSend, raw);
   // 남의 DM 은 재전송 갈래·보관 검사보다 먼저 없는 채널과 같은 404(auth/channel-access.ts)
   loadReadableChannel(ctx.db, input.channelId, ctx.workspaceId, userId);
@@ -481,7 +481,7 @@ function sendMessage(
   const now = new Date();
   const gatewaysBefore = channelGatewayIds(ctx.db, input.channelId);
   // 첨부는 서비스가 같은 트랜잭션에서 검사하고 묶는다(스펙 4.4) — 버리고 저장하면 「본문 없음 + 첨부」가 빈 메시지로 남는다
-  const sent = sendUserMessage(ctx.db, ctx.bus, {
+  const sent = await sendUserMessage(ctx.db, ctx.bus, {
     conversationId: (tx) => {
       const picked = resolveSendConversation(
         tx,

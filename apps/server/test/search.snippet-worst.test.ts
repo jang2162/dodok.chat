@@ -89,12 +89,12 @@ const PLACES: Array<[string, (unit: string) => string]> = [
   ["끝 — 다음 줄", (unit) => `${fill(unit, 1)}x\n${NEEDLE}`],
 ];
 
-describe("스니펫 최악 입력 — 표시마다 100 KB 되풀이", () => {
+describe("스니펫 최악 입력 — 표시마다 100 KB 되풀이", async () => {
   const db = newTestDb();
   const bus = new ServerBus();
   const { workspaceId, userId } = seedWorkspace(db);
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-  const m = createUserMessage(db, bus, {
+  const m = await createUserMessage(db, bus, {
     conversationId: channelConversation(db, channel.id),
     authorId: userId,
     bodyMd: "임시",

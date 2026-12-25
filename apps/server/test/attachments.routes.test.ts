@@ -123,14 +123,14 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
       payload,
     });
   /** 메시지 하나를 만들어 ids 를 묶는다 */
-  const bind = (ids: string[], channelId = ch) => {
-    const m = createUserMessage(app.db, app.bus, {
+  const bind = async (ids: string[], channelId = ch) => {
+    const m = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channelId),
       authorId: app.ownerUserId,
       bodyMd: "첨부",
       clientMsgId: `att-${++seq}`,
     });
-    markBound(app.db, ids, m.id);
+    await markBound(app.db, ids, m.id);
   };
 
   it("사람: PNG 올리기 → 200 Attachment, 받기는 inline·nosniff·CSP·immutable", async () => {
@@ -297,7 +297,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
       { db: app.db, store: app.blobStore },
       { channelId: other, uploader: { type: "user", userId: app.ownerUserId }, bytes: makePng(8, 1) },
     );
-    bind([foreign.id], other);
+    await bind([foreign.id], other);
     const foreignGet = await app.fastify.inject({
       method: "GET",
       url: `/api/v1/attachments/${foreign.id}`,
@@ -357,7 +357,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     expect((await get(uuid())).statusCode).toBe(404);
     expect((await get("nope")).statusCode).toBe(400);
     // 묶이면 워크스페이스 채널의 사람은 본다
-    bind([theirs.id, bridged.id]);
+    await bind([theirs.id, bridged.id]);
     expect((await get(theirs.id)).statusCode).toBe(200);
     expect((await get(bridged.id)).statusCode).toBe(200);
   });
@@ -464,7 +464,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     });
     expect(up.statusCode).toBe(200);
     expect(up.json()).toMatchObject({ kind: "file", mime: "application/pdf", name: NAME });
-    bind([up.json().id]);
+    await bind([up.json().id]);
     const get = await app.fastify.inject({
       method: "GET",
       url: `/api/v1/attachments/${up.json().id}`,
@@ -485,7 +485,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
   it("브리지: filename* 값에 RFC 5987 밖 문자(' ( ) *)를 그대로 두지 않는다", async () => {
     const name = "it's (v2)*.pdf";
     const up = await bridgeUpload(PDF_BYTES, { "x-dodok-file-name": encodeURIComponent(name) });
-    bind([up.json().id]);
+    await bind([up.json().id]);
     const get = await app.fastify.inject({
       method: "GET",
       url: `/api/v1/attachments/${up.json().id}`,
@@ -501,7 +501,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
       "x-dodok-file-name": encodeURIComponent("a\r\nSet-Cookie: x=1.pdf"),
     });
     expect(up.json()).toMatchObject({ name: "aSet-Cookie: x=1.pdf" });
-    bind([up.json().id]);
+    await bind([up.json().id]);
     const get = await app.fastify.inject({
       method: "GET",
       url: `/api/v1/attachments/${up.json().id}`,
@@ -528,7 +528,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
     const human = (await upload(makePng(6, 2))).json() as Attachment;
     expect((await bget(mine.id)).statusCode).toBe(200);
     expect((await bget(human.id)).statusCode).toBe(404);
-    bind([mine.id, human.id]);
+    await bind([mine.id, human.id]);
     expect((await bget(mine.id, "wrong-token-xxxxxxxx")).statusCode).toBe(401);
     const got = await bget(mine.id);
     expect(got.statusCode).toBe(200);
@@ -582,7 +582,7 @@ describe.each(["local", "s3"] as const)("첨부 HTTP (스펙 4.3) — %s", (back
   localOnly("받다가 끊으면 블롭 파일을 연 채 남기지 않는다", async () => {
     const bytes = Buffer.alloc(ATTACHMENT_LIMITS.agentFileMaxBytes, 7);
     const up = (await bridgeUpload(bytes, { "x-dodok-file-name": "big.bin" })).json() as Attachment;
-    bind([up.id]);
+    await bind([up.id]);
     const path = blobPath(dir, sha256Of(bytes));
     await app.fastify.listen({ port: 0, host: "127.0.0.1" });
     const { port } = app.fastify.server.address() as { port: number };
@@ -667,13 +667,13 @@ describe("S3 내려받기 — 끊김(S3 스펙 S5)", () => {
     });
     expect(r.statusCode).toBe(200);
     const a = r.json() as Attachment;
-    const msg = createUserMessage(app.db, app.bus, {
+    const msg = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, ch),
       authorId: app.ownerUserId,
       bodyMd: "f",
       clientMsgId: uuid(),
     });
-    app.db.transaction((tx) => markBound(tx, [a.id], msg.id));
+    await app.db.tx(async (tx) => markBound(tx, [a.id], msg.id));
     return a;
   }
 

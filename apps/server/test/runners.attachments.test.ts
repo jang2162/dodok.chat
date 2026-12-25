@@ -37,7 +37,7 @@ describe("findReadable 러너 — 자기 업로드는 러너(bridge)가 올린 �
       { channelId, uploader: { type: "user", userId }, bytes: makePng(2, 2) },
     );
     expect(
-      findReadable({ db, store: createLocalBlobStore(dir) }, human.id, {
+      await findReadable({ db, store: createLocalBlobStore(dir) }, human.id, {
         type: "runner",
         tokenId,
         mayRead: () => false,

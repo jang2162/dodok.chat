@@ -214,7 +214,7 @@ export function createSubsessionService(deps: {
     const thread = input.threadRootId === undefined ? {} : { threadRootId: input.threadRootId };
     const anchor: Message =
       opener.kind === "agent"
-        ? createAgentMessage(db, bus, {
+        ? await createAgentMessage(db, bus, {
             conversationId: parent.id,
             agentId: opener.run.agentId,
             runId: opener.run.id,
@@ -288,13 +288,13 @@ export function createSubsessionService(deps: {
         const briefBody = `@${agent.handle} ${target.brief}`;
         brief =
           opener.kind === "agent"
-            ? createAgentMessage(db, bus, {
+            ? await createAgentMessage(db, bus, {
                 conversationId: id,
                 agentId: opener.run.agentId,
                 externalId: `subsession-brief:${id}`,
                 bodyMd: briefBody,
               })
-            : createUserMessage(db, bus, {
+            : await createUserMessage(db, bus, {
                 conversationId: id,
                 authorId: opener.userId,
                 bodyMd: briefBody,

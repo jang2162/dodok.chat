@@ -75,13 +75,13 @@ describe("app.close() 와 keep-alive", () => {
     });
     expect(up.statusCode).toBe(200);
     const attachment = up.json() as Attachment;
-    const message = createUserMessage(a.db, a.bus, {
+    const message = await createUserMessage(a.db, a.bus, {
       conversationId,
       authorId: a.ownerUserId,
       bodyMd: "첨부",
       clientMsgId: "close-keepalive",
     });
-    markBound(a.db, [attachment.id], message.id);
+    await markBound(a.db, [attachment.id], message.id);
 
     await a.fastify.listen({ host: "127.0.0.1", port: 0 });
     const { port } = a.fastify.server.address() as { port: number };

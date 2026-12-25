@@ -527,7 +527,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     expect(app.db.select().from(runs).where(eq(runs.agentId, fin.id)).all()).toEqual([]);
 
     // 에이전트 정본도 같다 — 참여자 토큰만 남고 비참여 사람·에이전트는 중화
-    const answer = createAgentMessage(app.db, app.bus, {
+    const answer = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: dev.id,
       bodyMd: `@${jun.handle} @${kai.handle} <@u:${kai.id}> <@a:${fin.id}> @${fin.handle}`,
@@ -547,7 +547,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const line = await open(mia, { userIds: [jun.id] });
     const conversationId = lineOf(line.id);
     const socket = await wire(mia);
-    const card = createAgentMessage(app.db, app.bus, {
+    const card = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: agent.id,
       bodyMd: "골라 주세요",
@@ -761,7 +761,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     let source = devRun;
     for (let turn = 1; turn <= 5; turn++) {
       const [speaker, other] = [chain[turn - 1], chain[turn]] as [Agent, Agent];
-      const answer = createAgentMessage(app.db, app.bus, {
+      const answer = await createAgentMessage(app.db, app.bus, {
         conversationId,
         agentId: speaker.id,
         runId: source.id,
@@ -887,7 +887,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       .set({ status: "done", endedAt: new Date(Date.now() - 60_000) })
       .where(eq(runs.id, devRun.id))
       .run();
-    const late = createAgentMessage(app.db, app.bus, {
+    const late = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: dev.id,
       runId: devRun.id,
@@ -905,7 +905,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     const dev = await agentWith("everyone");
     const group = await open(mia, { userIds: [jun.id], agentIds: [dev.id] });
     const { conversationId } = await groupSession(mia, group);
-    const card = createAgentMessage(app.db, app.bus, {
+    const card = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: dev.id,
       bodyMd: "골라 주세요",
@@ -1094,7 +1094,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(sentTo(mia)).toEqual([]);
     sent = [];
-    createAgentMessage(app.db, app.bus, {
+    await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: dev.id,
       runId: run.id,

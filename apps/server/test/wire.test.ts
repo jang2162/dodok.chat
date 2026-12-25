@@ -263,7 +263,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const socket = await connect();
     const channel = newChannel("wire-d");
     for (const n of [1, 2]) {
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channel.id),
         authorId: app.ownerUserId,
         bodyMd: `m${n}`,
@@ -282,7 +282,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const socket = await connect();
     const channel = newChannel("wire-d-many");
     for (let n = 1; n <= 201; n++) {
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channel.id),
         authorId: app.ownerUserId,
         bodyMd: `m${n}`,
@@ -367,7 +367,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const members = listMembers(app.db, channel.id);
     const run = runState(channel.id);
     const event = textDelta(run.id, 1);
-    const message = createUserMessage(app.db, app.bus, {
+    const message = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "fan",
@@ -468,7 +468,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     const channel = newChannel("wire-reactions");
     await subscribe(member, channel.id);
     // 지금 서버의 message.created 는 새 메시지라 리액션이 없다 — 표에 미리 넣어 팬아웃이 표를 읽는지 본다. 저장은 앱 bus 밖에서
-    const message = createUserMessage(app.db, new ServerBus(), {
+    const message = await createUserMessage(app.db, new ServerBus(), {
       conversationId: channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "반응",

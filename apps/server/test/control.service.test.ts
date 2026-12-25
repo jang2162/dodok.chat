@@ -89,13 +89,13 @@ describe("제어 서비스", () => {
     it("read_messages — 멘션은 @핸들, 작성자도 핸들, 스레드는 루트 + 답글", async () => {
       const { channel, agent } = openRun(app, owner);
       addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
-      const root = createUserMessage(app.db, app.bus, {
+      const root = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channel.id),
         authorId: mia.id,
         bodyMd: `@${agent.handle} 안녕 **굵게**`,
         clientMsgId: `c-${channel.id}`,
       });
-      createAgentMessage(app.db, app.bus, {
+      await createAgentMessage(app.db, app.bus, {
         externalId: `o-${channel.id}`,
         conversationId: channelConversation(app.db, channel.id),
         agentId: agent.id,
@@ -121,7 +121,7 @@ describe("제어 서비스", () => {
     it("read_messages — 지운 글은 본문 자리에 「(삭제된 메시지)」 한 줄", async () => {
       const { channel } = openRun(app, owner);
       const conversationId = channelConversation(app.db, channel.id);
-      const gone = createUserMessage(app.db, app.bus, {
+      const gone = await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: owner,
         bodyMd: "지울 비밀 글",
@@ -139,13 +139,13 @@ describe("제어 서비스", () => {
     it("read_messages — 채널에도 보낸 스레드 답글은 루트 목록에 섞지 않는다(에이전트 문맥 불변)", async () => {
       const { channel } = openRun(app, owner);
       const conversationId = channelConversation(app.db, channel.id);
-      const root = createUserMessage(app.db, app.bus, {
+      const root = await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: owner,
         bodyMd: "루트",
         clientMsgId: `also-root-${channel.id}`,
       });
-      const also = createUserMessage(app.db, app.bus, {
+      const also = await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: owner,
         bodyMd: "채널에도",
@@ -164,16 +164,16 @@ describe("제어 서비스", () => {
       const { channel } = openRun(app, owner);
       const here = channelConversation(app.db, channel.id);
       const side = seedConversation(app.db, channel.id, { title: "곁 세션" });
-      const say = (conversationId: string, bodyMd: string) =>
+      const say = async (conversationId: string, bodyMd: string) =>
         createUserMessage(app.db, app.bus, {
           conversationId,
           authorId: owner,
           bodyMd,
           clientMsgId: `${conversationId}-${bodyMd}`,
         });
-      const a1 = say(here, "여기 하나");
-      const b1 = say(side, "저기 하나");
-      const a2 = say(here, "여기 둘");
+      const a1 = await say(here, "여기 하나");
+      const b1 = await say(side, "저기 하나");
+      const a2 = await say(here, "여기 둘");
       const page = expectOk(await call(pat(owner), "read_messages", { conversationId: here })) as {
         messages: Array<{ id: string }>;
       };
@@ -274,7 +274,7 @@ describe("제어 서비스", () => {
 
     it("search_messages·get_run·ops_status·discover_agents", async () => {
       const { channel, run } = openRun(app, owner);
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channel.id),
         authorId: owner,
         bodyMd: "제어검색어 하나",

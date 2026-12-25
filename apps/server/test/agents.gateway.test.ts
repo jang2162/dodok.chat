@@ -181,7 +181,7 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
     addMember(s.app.db, channel.id, { memberType: "agent", memberId: main.id }, s.app.logger);
     let n = 0;
     const say = async (bodyMd: string) => {
-      const message = createUserMessage(s.app.db, s.app.bus, {
+      const message = await createUserMessage(s.app.db, s.app.bus, {
         conversationId: channelConversation(s.app.db, channel.id),
         authorId: s.app.ownerUserId,
         bodyMd,

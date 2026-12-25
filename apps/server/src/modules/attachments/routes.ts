@@ -128,7 +128,7 @@ function blobHeaders(a: Attachment, forceDownload: boolean): Record<string, stri
 async function sendBlob(
   reply: FastifyReply,
   store: BlobStore,
-  found: NonNullable<ReturnType<typeof findReadable>>,
+  found: NonNullable<Awaited<ReturnType<typeof findReadable>>>,
   forceDownload: boolean,
 ) {
   const { attachment: a, sha } = found;
@@ -169,7 +169,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
       path: "bridge",
       route: "attachments",
       verified,
-      accept: (result) => ctx.acceptBridgeGateway((result as { gatewayId: string }).gatewayId),
+      accept: async (result) => ctx.acceptBridgeGateway((result as { gatewayId: string }).gatewayId),
     });
     // 업로드 상한은 본문을 받기 전에 — 세션(REST 상한) 뒤에 한 번 더
     const uploadLimit = async (request: FastifyRequest): Promise<void> =>
@@ -188,8 +188,10 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
         const user = sessionUser(request);
         // 남의 DM 은 없는 채널과 같은 404(auth/channel-access.ts), 보관한 채널로는 올리지 않는다(계획 판정 PC1). 에이전트 쪽 경로는
         // 막지 않는다 — 보관 직전에 시작한 런의 늦은 정본이 파일을 싣고 와도 저장만 하는 규칙(runs/orchestrator.ts onCanonical)을 따른다
-        loadReadableChannel(ctx.db, channelId, user.workspaceId, user.id);
-        assertDmWritable(ctx.db, assertChannelWritable(ctx.db, channelId, user.workspaceId), user.role);
+        await ctx.db.section(async () => {
+          loadReadableChannel(ctx.db, channelId, user.workspaceId, user.id);
+          assertDmWritable(ctx.db, assertChannelWritable(ctx.db, channelId, user.workspaceId), user.role);
+        });
         return uploadAttachment(deps, {
           channelId,
           uploader: { type: "user", userId: user.id },
@@ -217,7 +219,11 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
       const { id } = parseParams(IdParams, request.params);
       const { download } = parseQuery(DownloadQuery, request.query);
       const user = sessionUser(request);
-      const found = findReadable(deps, id, { type: "user", userId: user.id, workspaceId: user.workspaceId });
+      const found = await findReadable(deps, id, {
+        type: "user",
+        userId: user.id,
+        workspaceId: user.workspaceId,
+      });
       if (!found) throw apiError("NOT_FOUND", "attachment not found");
       return sendBlob(reply, ctx.store, found, download === "1");
     });
@@ -292,7 +298,7 @@ export function registerAttachmentRoutes(fastify: FastifyInstance, ctx: Attachme
 
       scope.get(`${path}/:id`, { onRequest: agent }, async (request, reply) => {
         const { id } = parseParams(IdParams, request.params);
-        const found = findReadable(deps, id, viewer(request));
+        const found = await findReadable(deps, id, viewer(request));
         if (!found) throw apiError("NOT_FOUND", "attachment not found");
         return sendBlob(reply, ctx.store, found, true);
       });

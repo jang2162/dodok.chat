@@ -86,7 +86,7 @@ export function registerMcpRoute(fastify: FastifyInstance, ctx: McpRouteContext)
     verified,
     // 비활성화는 토큰을 모두 폐기하지만(멤버 비활성화와 같은 트랜잭션), 역할은 호출 때마다 읽는다(결정 7) — membership 이 없으면
     // 맞는 토큰이어도 401. 맞혀 본 것이 아니라 실패로 세지 않는다
-    accept: (result) => roleOf(ctx.db, ctx.workspaceId, (result as Verified).userId) !== undefined,
+    accept: async (result) => roleOf(ctx.db, ctx.workspaceId, (result as Verified).userId) !== undefined,
   });
 
   fastify.post(MCP_PATH, { onRequest: auth }, async (request, reply) => {

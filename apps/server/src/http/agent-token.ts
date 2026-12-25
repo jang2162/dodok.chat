@@ -40,7 +40,7 @@ export function requireAgentToken(opts: {
   /** 거절 로그의 route — 어느 HTTP 표면에서 거절됐는가 */
   route: string;
   verified?: WeakMap<FastifyRequest, unknown>;
-  accept?: (result: unknown) => boolean;
+  accept?: (result: unknown) => Promise<boolean>;
 }) {
   const { verify, path, route, verified, accept } = opts;
   return async (request: FastifyRequest): Promise<void> => {
@@ -62,7 +62,7 @@ export function requireAgentToken(opts: {
     // 확인을 기다리는 사이 같은 주소의 다른 시도가 상한을 채웠을 수 있다
     if (guard.isBlocked(address, at)) throw apiError("RATE_LIMITED", "인증 실패가 너무 많습니다");
     if (result) {
-      if (accept && !accept(result)) {
+      if (accept && !(await accept(result))) {
         // 핸드셰이크 거절(브리지 서버 미들웨어)과 같은 사유·문구 — 토큰이 맞았다는 것을 응답으로 알리지 않는다
         request.log.warn(
           { reason: `token mismatch from ${ipPrefix(address)}`, route },

@@ -281,7 +281,7 @@ describe("확인 카드", () => {
     const ops = newAgent(app);
     for (const agent of [a, ops])
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const origin = createUserMessage(app.db, app.bus, {
+    const origin = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: mia.id,
       bodyMd: `@${a.handle} 채널 주제 좀 정리해 줘`,
@@ -304,7 +304,7 @@ describe("확인 카드", () => {
     // a 의 런은 끝났고, a 의 글은 그 뒤에 왔다
     const first = runOf(a.id, origin.id, mia.id);
     updateRun(app.db, first.id, { status: "done", endedAt: new Date(Date.now() - 60_000) });
-    const relayed = createAgentMessage(app.db, app.bus, {
+    const relayed = await createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: a.id,
       runId: first.id,
@@ -336,7 +336,7 @@ describe("확인 카드", () => {
     const ops = newAgent(app);
     for (const agent of [a, ops])
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
-    const origin = createUserMessage(app.db, app.bus, {
+    const origin = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: mia.id,
       bodyMd: `@${a.handle} 주제 정리 부탁`,
@@ -358,7 +358,7 @@ describe("확인 카드", () => {
       });
     // a 의 런이 열려 있을 때 글을 쓰고, 그 뒤에 끝났다
     const first = updateRun(app.db, runOf(a.id, origin.id).id, { status: "tool" });
-    const relayed = createAgentMessage(app.db, app.bus, {
+    const relayed = await createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: a.id,
       runId: first.id,

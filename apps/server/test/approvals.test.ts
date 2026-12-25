@@ -1374,7 +1374,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
 
     /** 멘션 런 하나를 띄워 툴을 연 뒤(= tool), 승인 하나를 요구해 awaiting_approval 로 만든다 */
     async function awaitingApproval(patch: Partial<ProviderApproval> = {}) {
-      const message = createUserMessage(db, bus, {
+      const message = await createUserMessage(db, bus, {
         conversationId: ids.conversationId,
         authorId: ids.userId,
         bodyMd: "@dev 파일 써줘",

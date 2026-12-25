@@ -633,8 +633,12 @@ function summarizeThreads(
 }
 
 /** createUserMessage 의 메시지만 */
-export function createUserMessage(db: Db, bus: ServerBus, input: CreateUserMessageInput): Message {
-  return sendUserMessage(db, bus, input).message;
+export async function createUserMessage(
+  db: Db,
+  bus: ServerBus,
+  input: CreateUserMessageInput,
+): Promise<Message> {
+  return (await sendUserMessage(db, bus, input)).message;
 }
 
 /**
@@ -644,13 +648,13 @@ export function createUserMessage(db: Db, bus: ServerBus, input: CreateUserMessa
  * 쓴 사람과 멘션된 사람은 같은 트랜잭션에서 채널에 들어온다(자동 참여, 팀 스펙 「채널 참여」 절) — 누가 새로 들어왔으면
  * message.created 뒤에 channel.member.changed 한 번
  */
-export function sendUserMessage(
+export async function sendUserMessage(
   db: Db,
   bus: ServerBus,
   input: CreateUserMessageInput,
-): { message: Message; created: boolean; conversation?: Conversation } {
-  const result = db.transaction((tx) => {
-    const existing = tx
+): Promise<{ message: Message; created: boolean; conversation?: Conversation }> {
+  const result = await db.tx(async (tx) => {
+    const existing = await tx
       .select()
       .from(messages)
       .where(and(eq(messages.authorId, input.authorId), eq(messages.clientMsgId, input.clientMsgId)))
@@ -670,7 +674,7 @@ export function sendUserMessage(
         : input.conversationId(tx);
     const conversation = assertConversationWritable(tx, picked.conversationId);
     const { channelId } = conversation;
-    const claimed = claimUserAttachments(tx, {
+    const claimed = await claimUserAttachments(tx, {
       ids: input.attachments ?? [],
       channelId,
       userId: input.authorId,
@@ -700,7 +704,7 @@ export function sendUserMessage(
         createdAt: new Date(),
       };
     });
-    markBound(
+    await markBound(
       tx,
       claimed.map((a) => a.id),
       message.id,
@@ -920,18 +924,18 @@ export async function deleteMessage(
  * externalId 가 이미 있으면 그 메시지를 돌려준다(이벤트 없음). components 에는 서버 id 와 componentState 를 붙인다.
  * opts.silent 면 message.created 에 표지를 달아 푸시가 건너뛴다(채널에는 그대로 보인다)
  */
-export function createAgentMessage(
+export async function createAgentMessage(
   db: Db,
   bus: ServerBus,
   input: CreateAgentMessageInput,
   opts: { onDroppedAttachments?: (ids: string[]) => void; silent?: boolean } = {},
-): Message {
-  const result = db.transaction((tx) => {
-    const existing = tx.select().from(messages).where(eq(messages.externalId, input.externalId)).get();
+): Promise<Message> {
+  const result = await db.tx(async (tx) => {
+    const existing = await tx.select().from(messages).where(eq(messages.externalId, input.externalId)).get();
     if (existing) return { message: rowToMessage(existing), created: false, dropped: [], root: undefined };
     const conversation = requireConversation(tx, input.conversationId);
     const { channelId } = conversation;
-    const { accepted, dropped } = claimBridgeAttachments(tx, {
+    const { accepted, dropped } = await claimBridgeAttachments(tx, {
       ids: input.attachmentIds ?? [],
       channelId,
       by: input.uploadedBy,
@@ -967,7 +971,7 @@ export function createAgentMessage(
         createdAt: now,
       };
     });
-    markBound(
+    await markBound(
       tx,
       accepted.map((a) => a.id),
       message.id,

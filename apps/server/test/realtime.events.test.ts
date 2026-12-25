@@ -40,7 +40,7 @@ function setup() {
     workspaceId: ids.workspaceId,
   });
   let n = 0;
-  const say = (bodyMd = "안녕", over: { threadRootId?: string; alsoInChannel?: boolean } = {}) =>
+  const say = async (bodyMd = "안녕", over: { threadRootId?: string; alsoInChannel?: boolean } = {}) =>
     createUserMessage(db, bus, {
       conversationId: ids.conversationId,
       authorId: ids.userId,
@@ -56,9 +56,9 @@ describe("attachWireFanout — message.created", () => {
     vi.mocked(withReactions).mockReset();
   });
 
-  it("채널 룸의 message.created 가 사이드바 channel.activity 보다 먼저 나간다(처리기 등록 순서)", () => {
+  it("채널 룸의 message.created 가 사이드바 channel.activity 보다 먼저 나간다(처리기 등록 순서)", async () => {
     const t = setup();
-    const message = t.say();
+    const message = await t.say();
     expect(t.emitted.map((e) => [e.event, e.room])).toEqual([
       ["message.created", channelRoom(t.ids.channelId)],
       // channelAudience 는 룸 목록을 낸다(direct 는 참여자마다 user 룸) — 일반 채널은 workspace 룸 하나
@@ -68,11 +68,11 @@ describe("attachWireFanout — message.created", () => {
     t.fanout.close();
   });
 
-  it("channel.activity 는 채널에도 보낸 답글에만 alsoInChannel 을 싣는다", () => {
+  it("channel.activity 는 채널에도 보낸 답글에만 alsoInChannel 을 싣는다", async () => {
     const t = setup();
-    const root = t.say("루트");
-    const also = t.say("채널에도", { threadRootId: root.id, alsoInChannel: true });
-    const plain = t.say("스레드만", { threadRootId: root.id, alsoInChannel: false });
+    const root = await t.say("루트");
+    const also = await t.say("채널에도", { threadRootId: root.id, alsoInChannel: true });
+    const plain = await t.say("스레드만", { threadRootId: root.id, alsoInChannel: false });
     const activity = (id: string) => {
       const seq = [root, also, plain].find((m) => m.id === id)?.seq;
       return t.emitted.find(
@@ -86,9 +86,9 @@ describe("attachWireFanout — message.created", () => {
     t.fanout.close();
   });
 
-  it("message.created of a gather run reply carries runRoot.gather", () => {
+  it("message.created of a gather run reply carries runRoot.gather", async () => {
     const t = setup();
-    const m = t.say("@dev 맡긴 글");
+    const m = await t.say("@dev 맡긴 글");
     const wake = insertRun(t.db, {
       channelId: t.ids.channelId,
       conversationId: t.ids.conversationId,
@@ -101,7 +101,7 @@ describe("attachWireFanout — message.created", () => {
       createdAt: new Date(),
     });
     t.emitted.length = 0;
-    const reply = createAgentMessage(t.db, t.bus, {
+    const reply = await createAgentMessage(t.db, t.bus, {
       conversationId: t.ids.conversationId,
       agentId: t.ids.agentId,
       runId: wake.id,
@@ -117,12 +117,12 @@ describe("attachWireFanout — message.created", () => {
     t.fanout.close();
   });
 
-  it("하이드레이션이 던지면 원본 메시지로 낸다(+warn) — 채널 룸 구독자가 그 글을 잃지 않는다", () => {
+  it("하이드레이션이 던지면 원본 메시지로 낸다(+warn) — 채널 룸 구독자가 그 글을 잃지 않는다", async () => {
     const t = setup();
     vi.mocked(withReactions).mockImplementationOnce(() => {
       throw new Error("db down");
     });
-    const message = t.say("하이드레이션 실패");
+    const message = await t.say("하이드레이션 실패");
     expect(t.emitted.map((e) => e.event)).toEqual(["message.created", "channel.activity"]);
     expect(t.emitted[0]).toMatchObject({
       room: channelRoom(t.ids.channelId),

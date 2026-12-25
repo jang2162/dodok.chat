@@ -64,7 +64,7 @@ async function setup() {
     inject("DELETE", `/api/v1/conversations/${conversationId}/agents/${agentId}`);
   /** 그 세션에 사람 글 하나를 쓰고 라우터에 넘긴다 */
   const mention = async (conversationId: string, bodyMd: string): Promise<Message> => {
-    const message = createUserMessage(app.db, app.bus, {
+    const message = await createUserMessage(app.db, app.bus, {
       conversationId,
       authorId: app.ownerUserId,
       bodyMd,
@@ -231,7 +231,7 @@ describe("DELETE /conversations/:id/agents/:agentId — 내보내기 [Review Foc
     const t = await setup();
     await t.invite(t.sessionA, t.guest.id);
     const top = await t.mention(t.sessionA, "@guest @dev 같이 봐 줘");
-    const reply = createUserMessage(t.app.db, t.app.bus, {
+    const reply = await createUserMessage(t.app.db, t.app.bus, {
       conversationId: t.sessionA,
       authorId: t.app.ownerUserId,
       bodyMd: "@guest 스레드에서도",

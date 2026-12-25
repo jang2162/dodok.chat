@@ -411,13 +411,13 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
         payload: Buffer.from(makePng(3, 3)),
       });
       const attachment = Attachment.parse(human.json());
-      const message = createUserMessage(app.db, app.bus, {
+      const message = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, secretId),
         authorId: app.ownerUserId,
         bodyMd: "비밀",
         clientMsgId: "runner-scope-human",
       });
-      markBound(app.db, [attachment.id], message.id);
+      await markBound(app.db, [attachment.id], message.id);
       // 같은 id 를 사람 세션은 받는다 — 404 는 없어서가 아니라 범위 밖이어서다
       const asOwner = await app.fastify.inject({
         method: "GET",
@@ -438,13 +438,13 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
       expect(Buffer.from(got.rawPayload)).toEqual(Buffer.from(makePng(4, 4)));
       expect((await download(other.token, own.id)).statusCode).toBe(404);
 
-      const message = createUserMessage(app.db, app.bus, {
+      const message = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channelId),
         authorId: app.ownerUserId,
         bodyMd: "묶음",
         clientMsgId: "runner-scope-mine",
       });
-      markBound(app.db, [own.id], message.id);
+      await markBound(app.db, [own.id], message.id);
       expect((await download(mine.token, own.id)).statusCode).toBe(200);
       expect((await download(other.token, own.id)).statusCode).toBe(404);
 
@@ -459,7 +459,7 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
         payload: Buffer.from(makePng(5, 5)),
       });
       const fromBridge = Attachment.parse(bridged.json());
-      markBound(app.db, [fromBridge.id], message.id);
+      await markBound(app.db, [fromBridge.id], message.id);
       expect((await download(mine.token, fromBridge.id)).statusCode).toBe(404);
     });
   });

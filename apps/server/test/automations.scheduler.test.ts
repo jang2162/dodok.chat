@@ -538,7 +538,7 @@ describe("postAutomationMessage", () => {
       expect(seen).toEqual([`conversation:${own}`, `message:${own}`]);
 
       // 사람이 채널의 다른 세션에서 더 최근에 말해도 자동화는 자기 세션에 — 새 세션을 또 만들지 않는다
-      createUserMessage(t.db, t.bus, {
+      await createUserMessage(t.db, t.bus, {
         conversationId: t.seed.conversationId,
         authorId: t.seed.userId,
         bodyMd: "사람의 글",
@@ -721,7 +721,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
     });
     try {
       // 다른 채널의 사람 멘션 하나로 한도를 채운다 — 이 채널의 한도 알림은 자동화 글의 멘션이 막혀서만 생긴다
-      const human = createUserMessage(app.db, app.bus, {
+      const human = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, filler.channelId),
         authorId: app.ownerUserId,
         bodyMd: "@dev 먼저",

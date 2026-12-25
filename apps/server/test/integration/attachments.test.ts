@@ -194,7 +194,7 @@ describe("통합 시나리오 11 — 첨부", () => {
       uploader: { type: "bridge", runnerTokenId: "runner-token-1" },
       bytes: makePng(4, 4),
     });
-    const bound = createAgentMessage(l.app.db, l.app.bus, {
+    const bound = await createAgentMessage(l.app.db, l.app.bus, {
       conversationId: channelConversation(l.app.db, foreignChannel),
       agentId: setup.dev.id,
       externalId: uuid(),

@@ -117,7 +117,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     });
     const externalId = `root-${++n}`;
     const created = waitFor(socket, "message.created", (p) => p.message.externalId === externalId);
-    createAgentMessage(app.db, app.bus, {
+    await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: dev.id,
       runId: source.id,
@@ -200,7 +200,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       sessionKey: `agent:dev:dodok:channel:${channelConversation(app.db, channel.id)}`,
       createdAt: new Date(),
     });
-    const card = createAgentMessage(app.db, app.bus, {
+    const card = await createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: dev.id,
       runId: source.id,
@@ -269,7 +269,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     });
     const externalId = `card-${++n}`;
     const created = waitFor(socket, "message.created", (p) => p.message.externalId === externalId);
-    const card = createAgentMessage(app.db, app.bus, {
+    const card = await createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: dev.id,
       runId: source.id,
@@ -461,7 +461,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
     const now = new Date();
     appendRunEvent(app.db, run.id, { type: "SUBAGENT_STARTED", ...head, name: "Explore" }, now);
     appendRunEvent(app.db, run.id, { type: "SUBAGENT_ERROR", ...head, message: "비밀", code: "failed" }, now);
-    const reply = createAgentMessage(app.db, app.bus, {
+    const reply = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: dev.id,
       runId: run.id,

@@ -30,7 +30,7 @@ type Booted = {
   owner: { token: string; headers: { authorization: string } };
   mia: { id: string };
   channelId: string;
-  mention(n?: number): void;
+  mention(n?: number): Promise<void>;
   deviceRows(): Array<typeof pushDevices.$inferSelect>;
 };
 
@@ -50,9 +50,9 @@ async function bootNative(env: Record<string, string>, logger?: Logger): Promise
     owner,
     mia,
     channelId: channel.id,
-    mention: (count = 1) => {
+    mention: async (count = 1) => {
       for (let i = 0; i < count; i++)
-        createUserMessage(app.db, app.bus, {
+        await createUserMessage(app.db, app.bus, {
           conversationId: channelConversation(app.db, channel.id),
           authorId: mia.id,
           bodyMd: "@owner 봐줘",
@@ -125,7 +125,7 @@ describe("네이티브 푸시 통합 — APNs", () => {
     expect(caps.json()).toEqual({ webpush: true, ios: true, android: false });
     expect((await register(b, IOS)).statusCode).toBe(200);
 
-    b.mention();
+    await b.mention();
     await untilRequests(1);
     await idle();
     expect(fake.requests).toHaveLength(1);
@@ -151,20 +151,20 @@ describe("네이티브 푸시 통합 — APNs", () => {
     const conversationId = channelConversation(b.app.db, b.channelId);
     socket.emit("presence.update", { visible: true, channelId: b.channelId, conversationId });
     await settle(); // 같은 소켓의 이벤트는 순서대로 처리된다 — 응답이 오면 presence 는 반영됐다
-    b.mention();
+    await b.mention();
     await idle(300);
     expect(fake.requests).toEqual([]);
 
     socket.emit("presence.update", { visible: false, channelId: b.channelId, conversationId });
     await settle();
-    b.mention();
+    await b.mention();
     await untilRequests(1);
   });
 
   it("410 → 기기 행 삭제", async () => {
     await register(b, IOS);
     fake.reply(() => ({ status: 410, reason: "Unregistered" }));
-    b.mention();
+    await b.mention();
     await untilRequests(1);
     await vi.waitFor(() => expect(b.deviceRows()).toEqual([]), { timeout: 5_000, interval: 10 });
   });
@@ -172,12 +172,12 @@ describe("네이티브 푸시 통합 — APNs", () => {
   it("[Review Focus 5] 400 BadDeviceToken(환경을 잘못 등록한 기기) → 기기 행 삭제, 다른 400 은 행을 둔다", async () => {
     await register(b, IOS);
     fake.reply(() => ({ status: 400, reason: "PayloadEmpty" }));
-    b.mention();
+    await b.mention();
     await untilRequests(1);
     await idle();
     expect(b.deviceRows()).toHaveLength(1);
     fake.reply(() => ({ status: 400, reason: "BadDeviceToken" }));
-    b.mention();
+    await b.mention();
     await untilRequests(2);
     await vi.waitFor(() => expect(b.deviceRows()).toEqual([]), { timeout: 5_000, interval: 10 });
   });
@@ -185,7 +185,7 @@ describe("네이티브 푸시 통합 — APNs", () => {
   it("[Review Focus 2] 403 InvalidProviderToken 멘션이 연달아 와도 기기는 남고, 사건은 한 줄로 묶이고, JWT 는 하나다", async () => {
     await register(b, IOS);
     fake.reply(() => ({ status: 403, reason: "InvalidProviderToken" }));
-    b.mention(4);
+    await b.mention(4);
     await untilRequests(4);
     await vi.waitFor(() => expect(events()[0]?.count).toBe(4), { timeout: 5_000, interval: 10 });
     expect(events()).toEqual([
@@ -234,7 +234,7 @@ describe("웹 푸시 통로 — 거부 사유 로그", () => {
         payload: { endpoint: ENDPOINT, keys },
       });
       expect(sub.statusCode).toBe(204);
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channel.id),
         authorId: mia.id,
         bodyMd: "@owner 봐줘",

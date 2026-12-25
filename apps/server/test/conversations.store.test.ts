@@ -43,7 +43,7 @@ function setup() {
       .where(eq(conversations.id, id))
       .run();
   let n = 0;
-  const say = (conversationId: string, threadRootId?: string) =>
+  const say = async (conversationId: string, threadRootId?: string) =>
     createUserMessage(db, bus, {
       conversationId,
       authorId: userId,
@@ -77,14 +77,15 @@ describe("conversations store", () => {
     expect(getConversation(db, uuid())).toBeUndefined();
   });
 
-  it("latestOpenConversation 은 닫힌 대화를 건너뛰고 최근 활동(last_message_at, 없으면 created_at)순으로 고른다", () => {
+  it("latestOpenConversation 은 닫힌 대화를 건너뛰고 최근 활동(last_message_at, 없으면 created_at)순으로 고른다", async () => {
     const { db, channel, first: legacy, addConversation, close, say } = setup();
     // 둘째 대화가 더 늦게 만들어졌다 — 메시지가 없으면 만든 시각으로 견준다
     const second = addConversation(at(10_000));
     expect(latestOpenConversation(db, channel.id)).toBe(second);
     // 「이전 대화」에 글이 오면 그쪽이 최근이다
-    say(legacy);
-    db.update(conversations)
+    await say(legacy);
+    await db
+      .update(conversations)
       .set({ lastMessageAt: at(20_000) })
       .where(eq(conversations.id, legacy))
       .run();
@@ -113,20 +114,20 @@ describe("conversations store", () => {
     expect(latestOpenConversation(db, channel.id)).toBe(first);
   });
 
-  it("메시지를 저장하면 그 대화의 last_seq·last_message_at 이 오른다 — 스레드 답글도. 시스템 메시지는 last_seq 만", () => {
+  it("메시지를 저장하면 그 대화의 last_seq·last_message_at 이 오른다 — 스레드 답글도. 시스템 메시지는 last_seq 만", async () => {
     const { db, bus, workspaceId, first: conversation, addConversation, say } = setup();
     const second = addConversation(at(1));
-    const first = say(conversation);
+    const first = await say(conversation);
     expect(getConversation(db, conversation, workspaceId)).toMatchObject({
       lastSeq: first.seq,
       lastMessageAt: first.createdAt,
     });
     // seq 는 채널 하나를 같이 쓴다 — 다른 대화의 글은 이 대화를 건드리지 않는다
-    const elsewhere = say(second);
+    const elsewhere = await say(second);
     expect(elsewhere.seq).toBe(first.seq + 1);
     expect(getConversation(db, conversation, workspaceId)?.lastSeq).toBe(first.seq);
     expect(getConversation(db, second, workspaceId)?.lastSeq).toBe(elsewhere.seq);
-    const reply = say(conversation, first.id);
+    const reply = await say(conversation, first.id);
     const notice = createSystemMessage(db, bus, {
       conversationId: conversation,
       kind: "info",
@@ -141,19 +142,19 @@ describe("conversations store", () => {
     });
   });
 
-  it("다른 대화의 루트로 답글을 저장하면 VALIDATION 이고 아무것도 남지 않는다", () => {
+  it("다른 대화의 루트로 답글을 저장하면 VALIDATION 이고 아무것도 남지 않는다", async () => {
     const { db, workspaceId, first, addConversation, say } = setup();
     const second = addConversation(at(1));
-    const root = say(first);
-    expect(() => say(second, root.id)).toThrow(expect.objectContaining({ status: 400 }));
+    const root = await say(first);
+    await expect(async () => say(second, root.id)).rejects.toThrow(expect.objectContaining({ status: 400 }));
     expect(getConversation(db, second, workspaceId)?.lastSeq).toBe(0);
     // 같은 대화의 루트면 받는다
-    expect(say(first, root.id).conversationId).toBe(first);
+    expect((await say(first, root.id)).conversationId).toBe(first);
   });
 
-  it("없는 대화에 보내면 NOT_FOUND", () => {
+  it("없는 대화에 보내면 NOT_FOUND", async () => {
     const { say } = setup();
-    expect(() => say(uuid())).toThrow(expect.objectContaining({ status: 404 }));
+    await expect(async () => say(uuid())).rejects.toThrow(expect.objectContaining({ status: 404 }));
   });
   it("rowToConversation — 부모가 있는 행은 subsession 을 행 값으로 싣는다(closed·closing·open), 최상위 행은 싣지 않는다", () => {
     const { db, workspaceId, first, channel, userId, close } = setup();

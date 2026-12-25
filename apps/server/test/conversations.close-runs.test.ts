@@ -65,7 +65,7 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
     const b = seedConversation(app.db, channel.id, { title: "B" });
     let n = 0;
     const mention = async (conversationId: string) => {
-      const message = createUserMessage(app.db, app.bus, {
+      const message = await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: app.ownerUserId,
         bodyMd: "@dev 봐 줘",

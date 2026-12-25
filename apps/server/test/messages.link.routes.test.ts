@@ -21,7 +21,12 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
   });
 
   let n = 0;
-  const post = (conversationId: string, bodyMd: string, authorId = app.ownerUserId, threadRootId?: string) =>
+  const post = async (
+    conversationId: string,
+    bodyMd: string,
+    authorId = app.ownerUserId,
+    threadRootId?: string,
+  ) =>
     createUserMessage(app.db, app.bus, {
       conversationId,
       authorId,
@@ -39,8 +44,8 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
       name: "dodok-dev",
     });
     const conversationId = channelConversation(app.db, channel.id);
-    const root = post(conversationId, "루트");
-    const reply = post(conversationId, "답글", app.ownerUserId, root.id);
+    const root = await post(conversationId, "루트");
+    const reply = await post(conversationId, "답글", app.ownerUserId, root.id);
     const res = await get(reply.id);
     expect(res.statusCode).toBe(200);
     const body = res.json() as Record<string, unknown>;
@@ -66,7 +71,7 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
       agentId: agent.id,
     });
     const conversationId = seedConversation(app.db, dm.id, { createdBy: mia.id });
-    const secret = post(conversationId, "비밀", mia.id);
+    const secret = await post(conversationId, "비밀", mia.id);
 
     const miaHeaders = { authorization: `Bearer ${mia.token}` };
     expect((await get(secret.id, miaHeaders)).statusCode).toBe(200);

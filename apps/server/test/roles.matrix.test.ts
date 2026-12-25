@@ -240,10 +240,10 @@ describe("역할 매트릭스(스펙 2장)", () => {
     }).id;
   };
   /** owner 가 만든 세션과 그 루트 메시지 */
-  const ownerConversation = () => {
+  const ownerConversation = async () => {
     const channel = newChannel();
     const conversationId = seedConversation(app.db, channel.id);
-    const root = createUserMessage(app.db, app.bus, {
+    const root = await createUserMessage(app.db, app.bus, {
       conversationId,
       authorId: app.ownerUserId,
       bodyMd: "루트",
@@ -252,8 +252,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
     return { channel, conversationId, root };
   };
   /** owner 세션에 모으는 중 위임 하나(마감 없음) — 위임 글 id. 「지금까지로 정리」 경로 */
-  const newDelegation = () => {
-    const { channel, conversationId } = ownerConversation();
+  const newDelegation = async () => {
+    const { channel, conversationId } = await ownerConversation();
     const agent = newAgent();
     const run = (relayDepth: number, rootMessageId: string) =>
       insertRun(app.db, {
@@ -267,7 +267,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         createdAt: new Date(),
       });
     const delegator = run(0, uuid());
-    const m = createAgentMessage(app.db, app.bus, {
+    const m = await createAgentMessage(app.db, app.bus, {
       conversationId,
       agentId: agent.id,
       runId: delegator.id,
@@ -303,7 +303,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   };
   const channelRow = (id: string) => app.db.select().from(channels).where(eq(channels.id, id)).get();
   /** 에이전트가 들어간 새 채널의 에이전트 답 하나 */
-  const agentAnswer = () => {
+  const agentAnswer = async () => {
     const { channel, agent } = channelWithAgent();
     return createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
@@ -770,7 +770,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/channels/${ownerConversation().channel.id}/conversations`,
+        url: `/api/v1/channels/${(await ownerConversation()).channel.id}/conversations`,
       }),
     },
     // 세션 고정과 그룹(세션 그룹 스펙 G2) — 그 채널을 읽을 수 있는 누구나, 자기 배치만
@@ -780,7 +780,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/channels/${ownerConversation().channel.id}/session-layout`,
+        url: `/api/v1/channels/${(await ownerConversation()).channel.id}/session-layout`,
       }),
     },
     {
@@ -789,7 +789,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PUT",
-        url: `/api/v1/channels/${ownerConversation().channel.id}/session-layout`,
+        url: `/api/v1/channels/${(await ownerConversation()).channel.id}/session-layout`,
         payload: { pinned: [], groups: [] },
       }),
     },
@@ -799,7 +799,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/conversations/${ownerConversation().conversationId}`,
+        url: `/api/v1/conversations/${(await ownerConversation()).conversationId}`,
       }),
     },
     // 서브세션(서브세션 계획 Task 7) — 열기는 세션 정책(기본 누구나), 닫기는 만든 사람·세션 관리자·admin 이상(사람이 owner 로 연 것)
@@ -848,7 +848,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/conversations/${ownerConversation().conversationId}/messages`,
+        url: `/api/v1/conversations/${(await ownerConversation()).conversationId}/messages`,
       }),
     },
     {
@@ -856,7 +856,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "member",
       ok: 200,
       request: async () => {
-        const { conversationId, root } = ownerConversation();
+        const { conversationId, root } = await ownerConversation();
         return { method: "GET", url: `/api/v1/conversations/${conversationId}/threads/${root.id}/messages` };
       },
     },
@@ -864,14 +864,20 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "GET /messages/:id",
       min: "member",
       ok: 200,
-      request: async () => ({ method: "GET", url: `/api/v1/messages/${ownerConversation().root.id}` }),
+      request: async () => ({
+        method: "GET",
+        url: `/api/v1/messages/${(await ownerConversation()).root.id}`,
+      }),
     },
     // 「지금까지로 정리」(서브세션 스펙) — 그 위임 대화에 쓸 수 있는 사람
     {
       name: "POST /delegations/:id/gather-now",
       min: "member",
       ok: 200,
-      request: async () => ({ method: "POST", url: `/api/v1/delegations/${newDelegation()}/gather-now` }),
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/delegations/${await newDelegation()}/gather-now`,
+      }),
     },
     // 러너 에이전트의 세션 설정(세션 설정 스펙 S2) — default 이하는 누구나, acceptEdits 는 러너 주인·admin 이상
     {
@@ -958,7 +964,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/conversations/${ownerConversation().conversationId}/agents`,
+        url: `/api/v1/conversations/${(await ownerConversation()).conversationId}/agents`,
       }),
     },
     {
@@ -967,7 +973,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/conversations/${ownerConversation().conversationId}/agents`,
+        url: `/api/v1/conversations/${(await ownerConversation()).conversationId}/agents`,
         payload: { agentId: newAgent().id },
       }),
     },
@@ -976,7 +982,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "member",
       ok: 200,
       request: async () => {
-        const { conversationId } = ownerConversation();
+        const { conversationId } = await ownerConversation();
         const agent = newAgent();
         insertInvite(app.db, { conversationId, agentId: agent.id, invitedBy: app.ownerUserId });
         return { method: "DELETE", url: `/api/v1/conversations/${conversationId}/agents/${agent.id}` };
@@ -994,7 +1000,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PATCH",
-        url: `/api/v1/conversations/${ownerConversation().conversationId}`,
+        url: `/api/v1/conversations/${(await ownerConversation()).conversationId}`,
         payload,
       }),
     })),
@@ -1381,7 +1387,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const { conversationId } = ownerConversation();
+        const { conversationId } = await ownerConversation();
         await app.db
           .update(conversations)
           .set({ closedAt: new Date(), closedBy: app.ownerUserId })
@@ -1632,7 +1638,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     // wire 이벤트는 membership 을 핸드셰이크·connection 에서 본다 — 그 문을 못 지나면 reaction.set 처리기에 닿지 않는다
     it("reaction.set — 핸드셰이크에서 막혀 반응이 생기지 않는다", async () => {
-      const answer = agentAnswer();
+      const answer = await agentAnswer();
       const socket = openWire(app, { token: gone.token, protocol: WIRE_PROTOCOL });
       sockets.push(socket);
       const err = await new Promise<Error & { data?: unknown }>((resolve, reject) => {
@@ -1647,7 +1653,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   // 반응(리액션 스펙 docs/superpowers/specs/2026-10-05-reactions-design.md 「권한」 절) — 누구나, 사용자 id 는 세션에서만
   describe("반응(wire reaction.set)", () => {
     it.each(ROLES)("%s 는 켜고 끌 수 있다 — 단 사람은 그 세션의 사용자", async (role) => {
-      const answer = agentAnswer();
+      const answer = await agentAnswer();
       const socket = await connectWire(app, tokens[role]);
       sockets.push(socket);
       const set = (on: boolean) =>
@@ -1662,8 +1668,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
   // 메시지 고치기(메시지 수정·삭제 스펙 결정 2·5.3) — 역할과 무관하게 작성자 본인만. owner 도 남의 글은 403
   describe("메시지 고치기(PATCH /messages/:id)", () => {
-    const authoredBy = (authorId: string) => {
-      const { conversationId } = ownerConversation();
+    const authoredBy = async (authorId: string) => {
+      const { conversationId } = await ownerConversation();
       return createUserMessage(app.db, app.bus, {
         conversationId,
         authorId,
@@ -1675,7 +1681,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       call(tokens[role], { method: "PATCH", url: `/api/v1/messages/${id}`, payload: { bodyMd: "고친 글" } });
 
     it.each(ROLES)("%s 는 자기 글을 고친다(200)", async (role) => {
-      const m = authoredBy(ids[role]);
+      const m = await authoredBy(ids[role]);
       const res = await editCall(role, m.id);
       expect(res.statusCode, res.body).toBe(200);
       expect(app.db.select().from(messages).where(eq(messages.id, m.id)).get()?.bodyMd).toBe("고친 글");
@@ -1683,7 +1689,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     it.each(ROLES)("%s 는 남의 글을 못 고친다(403)", async (role) => {
       const author = role === "member" ? ids.admin : ids.member;
-      const m = authoredBy(author);
+      const m = await authoredBy(author);
       const res = await editCall(role, m.id);
       expect(res.statusCode, res.body).toBe(403);
       expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
@@ -1693,8 +1699,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
   // 메시지 지우기(메시지 수정·삭제 스펙 결정 2) — 일반 채널은 작성자 + owner·admin. 대화 종류별 표는 messages.delete.test 가 잰다
   describe("메시지 지우기(DELETE /messages/:id) — 일반 채널", () => {
-    const authoredBy = (authorId: string) => {
-      const { conversationId } = ownerConversation();
+    const authoredBy = async (authorId: string) => {
+      const { conversationId } = await ownerConversation();
       return createUserMessage(app.db, app.bus, {
         conversationId,
         authorId,
@@ -1708,7 +1714,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       app.db.select().from(messages).where(eq(messages.id, id)).get()?.deletedAt ?? null;
 
     it.each(ROLES)("%s 는 자기 글을 지운다(200)", async (role) => {
-      const m = authoredBy(ids[role]);
+      const m = await authoredBy(ids[role]);
       const res = await deleteCall(role, m.id);
       expect(res.statusCode, res.body).toBe(200);
       expect(deletedAt(m.id)).toBeInstanceOf(Date);
@@ -1716,7 +1722,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     it.each(ROLES)("%s — 남의 글은 admin 이상만 지운다(admin·owner 200, member 403)", async (role) => {
       const author = role === "member" ? ids.admin : ids.member;
-      const m = authoredBy(author);
+      const m = await authoredBy(author);
       const res = await deleteCall(role, m.id);
       if (RANK[role] >= RANK.admin) {
         expect(res.statusCode, res.body).toBe(200);
@@ -1869,17 +1875,17 @@ describe("역할 매트릭스(스펙 2장)", () => {
       runId: string;
     };
     /** 경로마다·사람마다 새 DM — 주인의 쓰기(보관·멤버 빼기)가 다음 사람의 조건을 바꾸지 않게 */
-    const dmFixture = (): DmFixture => {
+    const dmFixture = async (): Promise<DmFixture> => {
       // mia(member)가 쓰기까지 하도록 dmAccess everyone — 기본 admins 면 주인의 쓰기가 409 DM_READ_ONLY 다(dms.test.ts)
       const agent = newAgent();
-      app.db.update(agents).set({ dmAccess: "everyone" }).where(eq(agents.id, agent.id)).run();
+      await app.db.update(agents).set({ dmAccess: "everyone" }).where(eq(agents.id, agent.id)).run();
       const dm = createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
         ownerId: mia.id,
         agentId: agent.id,
       });
       const conversationId = seedConversation(app.db, dm.id, { createdBy: mia.id });
-      const root = createUserMessage(app.db, app.bus, {
+      const root = await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: mia.id,
         bodyMd: "DM 루트",
@@ -1898,7 +1904,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         requestedBy: mia.id,
         createdAt: new Date(),
       });
-      const answer = createAgentMessage(app.db, app.bus, {
+      const answer = await createAgentMessage(app.db, app.bus, {
         conversationId,
         agentId: agent.id,
         runId: run.id,
@@ -1920,7 +1926,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
       expect(up.statusCode, up.body).toBe(200);
       const id = (up.json() as { id: string }).id;
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: fx.conversationId,
         authorId: mia.id,
         bodyMd: "그림",
@@ -2172,7 +2178,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(DM_CASES.flatMap((c) => ROLES.map((role) => [c.name, role, c] as const)))(
       "%s — 주인 아닌 %s 는 404",
       async (_name, role, c) => {
-        const res = await dmCall(tokens[role], await c.request(dmFixture()));
+        const res = await dmCall(tokens[role], await c.request(await dmFixture()));
         expect(res.statusCode, res.body).toBe(404);
         expect(res.json()).toMatchObject({ code: "NOT_FOUND" });
       },
@@ -2181,7 +2187,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(DM_CASES.map((c) => [c.name, c.owner, c] as const))(
       "%s — 주인 mia 는 %d",
       async (_name, _owner, c) => {
-        const res = await dmCall(mia.token, await c.request(dmFixture()));
+        const res = await dmCall(mia.token, await c.request(await dmFixture()));
         expect(res.statusCode, res.body).toBe(c.owner);
         if (c.owner === 400) expect(res.json()).toMatchObject({ code: "VALIDATION" });
       },
@@ -2277,7 +2283,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(WIRE_CASES.flatMap((c) => ROLES.map((role) => [c.name, role, c] as const)))(
       "wire %s — 주인 아닌 %s 는 ack NOT_FOUND",
       async (_name, role, c) => {
-        const fx = dmFixture();
+        const fx = await dmFixture();
         const socket = await connectWire(app, tokens[role]);
         sockets.push(socket);
         expect(await c.emit(socket, fx)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
@@ -2287,7 +2293,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(WIRE_CASES.map((c) => [c.name, c.owner, c] as const))(
       "wire %s — 주인 mia 는 %s",
       async (_name, _owner, c) => {
-        const fx = dmFixture();
+        const fx = await dmFixture();
         const socket = await connectWire(app, mia.token);
         sockets.push(socket);
         const res = (await c.emit(socket, fx)) as { ok: boolean; error?: { code: string } };
@@ -2298,12 +2304,12 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(ROLES)(
       "channel.subscribe 를 거절당한 %s 는 그 DM 의 message.created 를 받지 않는다 — 룸에 들지 않았다",
       async (role) => {
-        const fx = dmFixture();
+        const fx = await dmFixture();
         const socket = await connectWire(app, tokens[role]);
         sockets.push(socket);
         const seen = recordEvents(socket, ["message.created"]);
         await socket.emitWithAck("channel.subscribe", { channelId: fx.channelId });
-        createUserMessage(app.db, app.bus, {
+        await createUserMessage(app.db, app.bus, {
           conversationId: fx.conversationId,
           authorId: mia.id,
           bodyMd: "구독 뒤 새 글",
@@ -2318,12 +2324,12 @@ describe("역할 매트릭스(스펙 2장)", () => {
     );
 
     it("주인 mia 는 구독 뒤 그 DM 의 message.created 를 받는다(위 단언의 대조)", async () => {
-      const fx = dmFixture();
+      const fx = await dmFixture();
       const socket = await connectWire(app, mia.token);
       sockets.push(socket);
       await socket.emitWithAck("channel.subscribe", { channelId: fx.channelId });
       const created = waitFor(socket, "message.created", (p) => p.message.channelId === fx.channelId);
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: fx.conversationId,
         authorId: mia.id,
         bodyMd: "구독 뒤 새 글",
@@ -2334,7 +2340,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     /** DM 런의 도구 승인 — owner·admin 은 지금 「admin 이상이면 결정」 갈래라 404 가 먼저인지가 핵심이다(Review Focus 1) */
     const dmApproval = async () => {
-      const fx = dmFixture();
+      const fx = await dmFixture();
       const frame: ProviderApproval = {
         providerApprovalId: `plugin:${uuid()}`,
         kind: "plugin",
@@ -2408,7 +2414,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     // ── 목록 ──
     it("GET /channels 에는 DM 이 없다 — 주인 mia 에게도(DM 은 따로 받는다, 계획 판정 PD3)", async () => {
-      const fx = dmFixture();
+      const fx = await dmFixture();
       for (const token of [...ROLES.map((r) => tokens[r]), mia.token]) {
         const res = await dmCall(token, { method: "GET", url: "/api/v1/channels" });
         expect(res.statusCode).toBe(200);
@@ -2419,9 +2425,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
 
     it("GET /search — DM 본문 단어는 주인에게만 걸린다", async () => {
-      const fx = dmFixture();
+      const fx = await dmFixture();
       const word = `dmsecret${++n}word`;
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: fx.conversationId,
         authorId: mia.id,
         bodyMd: `비밀 ${word}`,
@@ -2438,7 +2444,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
 
     it("GET /me/unread — 그 DM 의 대화·채널은 주인의 스냅숏에만", async () => {
-      const fx = dmFixture();
+      const fx = await dmFixture();
       for (const role of ROLES) {
         const res = await dmCall(tokens[role], { method: "GET", url: "/api/v1/me/unread" });
         const snap = res.json() as UnreadSnapshot;
@@ -2507,7 +2513,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(CONTROL_CASES.flatMap((c) => ROLES.map((role) => [c.tool, role, c] as const)))(
       "제어 %s — 주인 아닌 %s 는 NOT_FOUND",
       async (_tool, role, c) => {
-        const res = await controlAs(ids[role], c.tool, c.args(dmFixture()));
+        const res = await controlAs(ids[role], c.tool, c.args(await dmFixture()));
         expect(res).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       },
     );
@@ -2515,15 +2521,15 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(CONTROL_CASES.map((c) => [c.tool, c.owner, c] as const))(
       "제어 %s — 주인 mia 는 %s",
       async (_tool, _owner, c) => {
-        const res = await controlAs(mia.id, c.tool, c.args(dmFixture()));
+        const res = await controlAs(mia.id, c.tool, c.args(await dmFixture()));
         expect(res.ok ? "ok" : res.error.code, JSON.stringify(res)).toBe(c.owner);
       },
     );
 
     it("제어 list_channels·search_messages — DM 은 주인에게만 나온다", async () => {
-      const fx = dmFixture();
+      const fx = await dmFixture();
       const word = `dmctl${++n}word`;
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: fx.conversationId,
         authorId: mia.id,
         bodyMd: `비밀 ${word}`,
@@ -2547,9 +2553,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     // ── 제어 도구(채널 안 에이전트 주체) — 시킨 사람의 DM 은 그 런의 DM 하나만(계획 판정 PD3, 태스크 1 리뷰 M1) ──
     /** mia 의 DM 에 단어 하나를 남긴다 — 검색이 그 DM 을 거르는지 본다 */
-    const secretIn = (fx: DmFixture): string => {
+    const secretIn = async (fx: DmFixture): Promise<string> => {
       const word = `dmagent${++n}word`;
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId: fx.conversationId,
         authorId: mia.id,
         bodyMd: `비밀 ${word}`,
@@ -2566,14 +2572,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
       async (_tool, c) => {
         // 도구마다 새 런·새 에이전트 — 쓰기 버킷은 주체(에이전트)마다 센다
         const { principal } = openControlRun(app, mia.id);
-        const res = await app.control.call(principal, c.tool, c.args(dmFixture()));
+        const res = await app.control.call(principal, c.tool, c.args(await dmFixture()));
         expect(res).toMatchObject({ ok: false, error: { code: "OUT_OF_SCOPE" } });
       },
     );
 
     it("제어 list_channels·search_messages — 일반 채널 런의 에이전트에게 시킨 사람 mia 의 DM 은 나오지 않는다", async () => {
-      const fx = dmFixture();
-      const word = secretIn(fx);
+      const fx = await dmFixture();
+      const word = await secretIn(fx);
       const { principal, channel } = openControlRun(app, mia.id);
       const listed = channelIds(await app.control.call(principal, "list_channels", {}));
       expect(listed).toContain(channel.id);
@@ -2584,7 +2590,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(CONTROL_CASES.map((c) => [c.tool, c] as const))(
       "제어 %s — DM 런의 에이전트는 mia 의 다른 DM 이 OUT_OF_SCOPE",
       async (_tool, c) => {
-        const own = dmFixture();
+        const own = await dmFixture();
         const principal: Principal = {
           userId: mia.id,
           via: "agent",
@@ -2592,16 +2598,16 @@ describe("역할 매트릭스(스펙 2장)", () => {
           runId: own.runId,
           outOfScope: true,
         };
-        const res = await app.control.call(principal, c.tool, c.args(dmFixture()));
+        const res = await app.control.call(principal, c.tool, c.args(await dmFixture()));
         expect(res).toMatchObject({ ok: false, error: { code: "OUT_OF_SCOPE" } });
       },
     );
 
     it("제어 — DM 런의 에이전트는 그 DM 을 읽고, 목록·검색에도 그 DM 하나만 나온다", async () => {
-      const own = dmFixture();
-      const other = dmFixture();
-      const ownWord = secretIn(own);
-      const otherWord = secretIn(other);
+      const own = await dmFixture();
+      const other = await dmFixture();
+      const ownWord = await secretIn(own);
+      const otherWord = await secretIn(other);
       const principal: Principal = { userId: mia.id, via: "agent", agentId: own.agent.id, runId: own.runId };
       const as = (tool: string, args: object) => app.control.call(principal, tool, args);
       expectOk(await as("get_channel", { channelId: own.channelId }));
@@ -2625,12 +2631,12 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it("제어 — 범위 밖 DM 의 OUT_OF_SCOPE 는 원인을 말하고, 없는 id·남의 DM 은 NOT_FOUND 그대로", async () => {
       const { principal } = openControlRun(app, mia.id);
       const as = (tool: string, args: object) => app.control.call(principal, tool, args);
-      const out = await as("read_messages", { conversationId: dmFixture().conversationId });
+      const out = await as("read_messages", { conversationId: (await dmFixture()).conversationId });
       expect(out).toMatchObject({ ok: false, error: { code: "OUT_OF_SCOPE" } });
       expect(out.ok ? "" : out.error.message).toContain("시킨 사람의 다른 DM");
       // 옛 어댑터(hello 능력 outOfScope 없음 — ErrorCode 에 없어 ControlResult 파싱이 깨진다)는 원래 NOT_FOUND 문구 그대로
       const { outOfScope: _known, ...old } = principal;
-      const oldFx = dmFixture();
+      const oldFx = await dmFixture();
       for (const [tool, args, message] of [
         ["get_channel", { channelId: oldFx.channelId }, "channel not found"],
         ["read_messages", { conversationId: oldFx.conversationId }, "conversation not found"],
@@ -2652,7 +2658,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expect(await as(tool, args), tool).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       }
       // 남의 DM — admin 이 시킨 런에서 mia 의 DM 은 시킨 사람도 못 읽는다
-      const fx = dmFixture();
+      const fx = await dmFixture();
       const { principal: adminRun } = openControlRun(app, ids.admin);
       for (const [tool, args] of [
         ["get_channel", { channelId: fx.channelId }],
@@ -2669,7 +2675,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     // 런 도중 시킨 사람이 비활성화되면 그 사람의 DM 도 없는 것과 같다 — OUT_OF_SCOPE 는 시킨 사람이 지금 읽는 DM 에만
     it("제어 — 시킨 사람 mia 가 런 도중 비활성화되면 mia 의 다른 DM 은 NOT_FOUND 원문구", async () => {
       const { principal } = openControlRun(app, mia.id);
-      const fx = dmFixture();
+      const fx = await dmFixture();
       expect(await app.control.call(principal, "get_channel", { channelId: fx.channelId })).toMatchObject({
         ok: false,
         error: { code: "OUT_OF_SCOPE" },
@@ -2694,8 +2700,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
     ] as const)(
       "제어 — DM 런을 가리켜도 시킨 사람이 주인이 아니면(%s) 그 DM 은 NOT_FOUND·목록 밖",
       async (_name, who) => {
-        const own = dmFixture();
-        const word = secretIn(own);
+        const own = await dmFixture();
+        const word = await secretIn(own);
         const userId = who();
         app.db.update(runs).set({ requestedBy: userId }).where(eq(runs.id, own.runId)).run();
         const principal: Principal = {
@@ -2725,10 +2731,10 @@ describe("역할 매트릭스(스펙 2장)", () => {
       const sessionLink = (channelId: string, conversationId: string) =>
         `${ORIGIN}/c/${channelId}/s/${conversationId}`;
       /** 일반 채널에 author 가 쓴 글(본문 body)을 트리거로 requestedBy 가 시킨 열린 런 */
-      const linkRun = (requestedBy: string, body: string, author: string = requestedBy) => {
+      const linkRun = async (requestedBy: string, body: string, author: string = requestedBy) => {
         const channel = newChannel();
         const conversationId = channelConversation(app.db, channel.id);
-        const trigger = createUserMessage(app.db, app.bus, {
+        const trigger = await createUserMessage(app.db, app.bus, {
           conversationId,
           authorId: author,
           bodyMd: body,
@@ -2743,8 +2749,11 @@ describe("역할 매트릭스(스펙 2장)", () => {
         app.control.call(p, "read_messages", { conversationId });
 
       it("① 시킨 사람 mia 가 자기 DM 대화 링크를 붙인 런은 그 대화를 읽는다(메시지 링크·세션 링크)", async () => {
-        const fx = dmFixture();
-        const bySession = linkRun(mia.id, `@dev 이 대화 봐 ${sessionLink(fx.channelId, fx.conversationId)}`);
+        const fx = await dmFixture();
+        const bySession = await linkRun(
+          mia.id,
+          `@dev 이 대화 봐 ${sessionLink(fx.channelId, fx.conversationId)}`,
+        );
         const got = expectOk(await read(bySession.principal, fx.conversationId)) as {
           messages: Message[];
           scope?: string;
@@ -2756,7 +2765,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         const plain = expectOk(await read(bySession.principal, bySession.trigger.conversationId)) as object;
         expect(plain).not.toHaveProperty("scope");
         expect(plain).not.toHaveProperty("notice");
-        const byMessage = linkRun(
+        const byMessage = await linkRun(
           mia.id,
           `[이 글](${ORIGIN}/c/${fx.channelId}/s/${fx.conversationId}?m=${fx.rootId}) 봐`,
         );
@@ -2764,10 +2773,10 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       it("② 같은 DM 의 다른 대화·채널 단위 도구·목록·검색은 넓히지 않는다", async () => {
-        const fx = dmFixture();
-        const word = secretIn(fx);
+        const fx = await dmFixture();
+        const word = await secretIn(fx);
         const otherConv = seedConversation(app.db, fx.channelId, { createdBy: mia.id });
-        const { principal } = linkRun(mia.id, sessionLink(fx.channelId, fx.conversationId));
+        const { principal } = await linkRun(mia.id, sessionLink(fx.channelId, fx.conversationId));
         const as = (tool: string, args: object) => app.control.call(principal, tool, args);
         expect(await read(principal, otherConv)).toMatchObject({
           ok: false,
@@ -2784,21 +2793,21 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       it("③ 다음 런(링크 없는 글)은 다시 OUT_OF_SCOPE — 문구가 링크를 붙이는 길을 말한다", async () => {
-        const fx = dmFixture();
+        const fx = await dmFixture();
         expectOk(
           await read(
-            linkRun(mia.id, sessionLink(fx.channelId, fx.conversationId)).principal,
+            (await linkRun(mia.id, sessionLink(fx.channelId, fx.conversationId))).principal,
             fx.conversationId,
           ),
         );
-        const next = await read(linkRun(mia.id, "@dev 아까 거 이어서").principal, fx.conversationId);
+        const next = await read((await linkRun(mia.id, "@dev 아까 거 이어서")).principal, fx.conversationId);
         expect(next).toMatchObject({ ok: false, error: { code: "OUT_OF_SCOPE" } });
         expect(next.ok ? "" : next.error.message).toContain("그 대화 링크를 붙이면");
       });
 
       it("④ 남의 DM 링크(admin 이 시킨 런에 mia 의 DM)는 NOT_FOUND", async () => {
-        const fx = dmFixture();
-        const { principal } = linkRun(ids.admin, sessionLink(fx.channelId, fx.conversationId));
+        const fx = await dmFixture();
+        const { principal } = await linkRun(ids.admin, sessionLink(fx.channelId, fx.conversationId));
         expect(await read(principal, fx.conversationId)).toMatchObject({
           ok: false,
           error: { code: "NOT_FOUND" },
@@ -2806,17 +2815,17 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       it("⑤ 에이전트·자동화 글, 시킨 사람이 아닌 사람의 글에 붙은 링크는 넓히지 않는다", async () => {
-        const fx = dmFixture();
+        const fx = await dmFixture();
         const link = sessionLink(fx.channelId, fx.conversationId);
         // 시킨 사람(mia)과 글쓴이(admin)가 다르다 — 사슬을 시작한 사람이 붙인 링크가 아니다
-        const byOther = linkRun(mia.id, link, ids.admin);
+        const byOther = await linkRun(mia.id, link, ids.admin);
         expect(await read(byOther.principal, fx.conversationId)).toMatchObject({
           ok: false,
           error: { code: "OUT_OF_SCOPE" },
         });
         // 같은 글을 자동화·에이전트 글로 바꾼다 — 작성자 종류가 사람이 아니면 넓히지 않는다
         for (const authorType of ["automation", "agent"] as const) {
-          const run = linkRun(mia.id, link);
+          const run = await linkRun(mia.id, link);
           app.db.update(messages).set({ authorType }).where(eq(messages.id, run.trigger.id)).run();
           expect(await read(run.principal, fx.conversationId), authorType).toMatchObject({
             ok: false,
@@ -2826,7 +2835,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       it("⑥ 바깥 PAT 는 그대로 — 주인 mia 는 읽고 남은 NOT_FOUND", async () => {
-        const fx = dmFixture();
+        const fx = await dmFixture();
         expectOk(await app.control.call(pat(mia.id), "read_messages", { conversationId: fx.conversationId }));
         expect(
           await app.control.call(pat(ids.admin), "read_messages", { conversationId: fx.conversationId }),
@@ -2834,8 +2843,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       it("⑦ 런이 시작된 뒤 고친 트리거 글은 넓히지 않는다 — 런 시작 때 글에 링크가 없었으면 그대로 OUT_OF_SCOPE", async () => {
-        const fx = dmFixture();
-        const run = linkRun(mia.id, "@dev 이따 링크 줄게");
+        const fx = await dmFixture();
+        const run = await linkRun(mia.id, "@dev 이따 링크 줄게");
         expect(await read(run.principal, fx.conversationId)).toMatchObject({
           ok: false,
           error: { code: "OUT_OF_SCOPE" },
@@ -2867,7 +2876,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       it("⑧ 같은 링크 글이어도 런 종류가 멘션·자동 응답이 아니면 넓히지 않는다", async () => {
-        const fx = dmFixture();
+        const fx = await dmFixture();
         const link = sessionLink(fx.channelId, fx.conversationId);
         const cases = [
           ["mention", true],
@@ -2879,7 +2888,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           ["interaction", false],
         ] as const;
         for (const [triggerKind, widens] of cases) {
-          const run = linkRun(mia.id, link);
+          const run = await linkRun(mia.id, link);
           app.db.update(runs).set({ triggerKind }).where(eq(runs.id, run.run.id)).run();
           const got = await read(run.principal, fx.conversationId);
           if (widens) expect(got.ok, triggerKind).toBe(true);
@@ -2888,8 +2897,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       it("⑨ 시킨 사람이 런 도중 비활성화되면 링크 런도 NOT_FOUND — FORBIDDEN 으로 DM 이 있다는 것을 알리지 않는다", async () => {
-        const fx = dmFixture();
-        const { principal } = linkRun(mia.id, sessionLink(fx.channelId, fx.conversationId));
+        const fx = await dmFixture();
+        const { principal } = await linkRun(mia.id, sessionLink(fx.channelId, fx.conversationId));
         expectOk(await read(principal, fx.conversationId));
         const miaMembership = and(
           eq(memberships.workspaceId, app.workspaceId),
@@ -2938,7 +2947,10 @@ describe("역할 매트릭스(스펙 2장)", () => {
       };
 
       /** 경로마다·사람마다 새 direct. 1:1 의 런·카드는 참여하지 않은 에이전트의 것이다 — 행만 있으면 판정을 친다 */
-      const directFixture = (shape: "1:1" | "group", alsoUserIds: string[] = []): DmFixture => {
+      const directFixture = async (
+        shape: "1:1" | "group",
+        alsoUserIds: string[] = [],
+      ): Promise<DmFixture> => {
         const agent = newAgent();
         const direct = createDirectChannelForTest(app.db, {
           workspaceId: app.workspaceId,
@@ -2948,7 +2960,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         });
         const conversationId =
           shape === "1:1" ? channelConversation(app.db, direct.id) : seedConversation(app.db, direct.id);
-        const root = createUserMessage(app.db, app.bus, {
+        const root = await createUserMessage(app.db, app.bus, {
           conversationId,
           authorId: mia.id,
           bodyMd: "direct 루트",
@@ -2967,7 +2979,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           requestedBy: mia.id,
           createdAt: new Date(),
         });
-        const answer = createAgentMessage(app.db, app.bus, {
+        const answer = await createAgentMessage(app.db, app.bus, {
           conversationId,
           agentId: agent.id,
           runId: run.id,
@@ -2986,7 +2998,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           DM_CASES.flatMap((c) => ROLES.map((role) => [shape, c.name, role, c] as const)),
         ),
       )("%s %s — 참여하지 않은 %s 는 404", async (shape, _name, role, c) => {
-        const res = await dmCall(tokens[role], await c.request(directFixture(shape)));
+        const res = await dmCall(tokens[role], await c.request(await directFixture(shape)));
         expect(res.statusCode, res.body).toBe(404);
         expect(res.json()).toMatchObject({ code: "NOT_FOUND" });
       });
@@ -2994,7 +3006,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       it.each(SHAPES.flatMap((shape) => DM_CASES.map((c) => [shape, c.name, c] as const)))(
         "%s %s — 참여자 mia 는 404 가 아니다(채널 관리는 400 VALIDATION)",
         async (shape, _name, c) => {
-          const res = await dmCall(mia.token, await c.request(directFixture(shape)));
+          const res = await dmCall(mia.token, await c.request(await directFixture(shape)));
           // direct 에는 바꿀 채널 설정이 없다 — DM 에서 주인이 받는 prompt 도(사람 간 DM 스펙 4.3)
           if (c.owner === 400 || c.name.startsWith("PATCH /channels/:id {prompt}")) {
             expect(res.statusCode, res.body).toBe(400);
@@ -3008,7 +3020,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           WIRE_CASES.flatMap((c) => ROLES.map((role) => [shape, c.name, role, c] as const)),
         ),
       )("wire %s %s — 참여하지 않은 %s 는 ack NOT_FOUND", async (shape, _name, role, c) => {
-        const fx = directFixture(shape);
+        const fx = await directFixture(shape);
         const socket = await connectWire(app, tokens[role]);
         sockets.push(socket);
         expect(await c.emit(socket, fx)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
@@ -3017,7 +3029,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       it.each(SHAPES.flatMap((shape) => WIRE_CASES.map((c) => [shape, c.name, c] as const)))(
         "wire %s %s — 참여자 mia 는 NOT_FOUND 가 아니다",
         async (shape, _name, c) => {
-          const fx = directFixture(shape);
+          const fx = await directFixture(shape);
           const socket = await connectWire(app, mia.token);
           sockets.push(socket);
           const res = (await c.emit(socket, fx)) as { ok: boolean; error?: { code: string } };
@@ -3030,14 +3042,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
           CONTROL_CASES.flatMap((c) => ROLES.map((role) => [shape, c.tool, role, c] as const)),
         ),
       )("제어 %s %s — 참여하지 않은 %s 는 NOT_FOUND", async (shape, _tool, role, c) => {
-        const res = await controlAs(ids[role], c.tool, c.args(directFixture(shape)));
+        const res = await controlAs(ids[role], c.tool, c.args(await directFixture(shape)));
         expect(res).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       });
 
       it.each(SHAPES.flatMap((shape) => CONTROL_CASES.map((c) => [shape, c.tool, c] as const)))(
         "제어 %s %s — 참여자 mia 는 NOT_FOUND 가 아니다(채널 쓰기 도구는 VALIDATION)",
         async (shape, _tool, c) => {
-          const res = await controlAs(mia.id, c.tool, c.args(directFixture(shape)));
+          const res = await controlAs(mia.id, c.tool, c.args(await directFixture(shape)));
           const code = res.ok ? "ok" : res.error.code;
           if (c.owner === "VALIDATION") expect(code, JSON.stringify(res)).toBe("VALIDATION");
           else expect(code, JSON.stringify(res)).not.toBe("NOT_FOUND");
@@ -3045,8 +3057,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       );
 
       it("제어 — direct 런의 에이전트는 그 direct 를 읽고(시킨 사람이 참여자) mia 의 다른 direct 는 OUT_OF_SCOPE·목록 밖", async () => {
-        const own = directFixture("group");
-        const other = directFixture("group");
+        const own = await directFixture("group");
+        const other = await directFixture("group");
         const principal: Principal = {
           userId: mia.id,
           via: "agent",
@@ -3083,7 +3095,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
       /** 그룹 direct 런의 도구 승인 — 참여하지 않은 owner·admin 이 일반 채널 갈래(「admin 이상이면 결정」)로 새지 않는지(Review Focus 1) */
       const directApproval = async (alsoUserIds: string[] = []) => {
-        const fx = directFixture("group", alsoUserIds);
+        const fx = await directFixture("group", alsoUserIds);
         const frame: ProviderApproval = {
           providerApprovalId: `plugin:${uuid()}`,
           kind: "plugin",
@@ -3163,8 +3175,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
       // ── 목록 ──
       it("GET /channels 에는 direct 가 없다 — 참여자에게도", async () => {
-        const fx = directFixture("1:1");
-        const group = directFixture("group");
+        const fx = await directFixture("1:1");
+        const group = await directFixture("group");
         for (const token of [...ROLES.map((r) => tokens[r]), mia.token, jun.token]) {
           const res = await dmCall(token, { method: "GET", url: "/api/v1/channels" });
           expect(res.statusCode).toBe(200);
@@ -3176,9 +3188,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
 
       it("GET /search·/me/unread·제어 list_channels·search_messages — direct 는 사람 참여자에게만", async () => {
-        const fx = directFixture("group");
+        const fx = await directFixture("group");
         const word = `directsecret${++n}word`;
-        createUserMessage(app.db, app.bus, {
+        await createUserMessage(app.db, app.bus, {
           conversationId: fx.conversationId,
           authorId: mia.id,
           bodyMd: `비밀 ${word}`,
@@ -3237,7 +3249,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         .run();
       const conversationId = seedConversation(app.db, id, { createdBy: ids.owner });
       const word = `zzzsecret${++n}word`;
-      createUserMessage(app.db, app.bus, {
+      await createUserMessage(app.db, app.bus, {
         conversationId,
         authorId: ids.owner,
         bodyMd: `비밀 ${word}`,

@@ -26,7 +26,7 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
     });
     const channelId = res.json().channel.id as string;
     let n = 0;
-    const say = (bodyMd: string) =>
+    const say = async (bodyMd: string) =>
       createUserMessage((app as App).db, (app as App).bus, {
         conversationId: channelConversation((app as App).db, channelId),
         authorId: (app as App).ownerUserId,
@@ -40,7 +40,7 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
 
   it("찾은 것을 SearchResult 로 돌려준다", async () => {
     const t = await boot();
-    const m = t.say("배포를 마쳤다");
+    const m = await t.say("배포를 마쳤다");
     const res = await t.search(`q=${encodeURIComponent("마쳤다")}&channelId=${t.channelId}`);
     expect(res.statusCode).toBe(200);
     const body = SearchResult.parse(res.json());
@@ -59,7 +59,7 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
 
   it("authorType=automation 이면 자동화 글만 나온다", async () => {
     const t = await boot();
-    const mine = t.say("점검 알림 사람");
+    const mine = await t.say("점검 알림 사람");
     const auto = createAutomationMessage(t.app.db, t.app.bus, {
       conversationId: channelConversation(t.app.db, t.channelId),
       automationId: "01a09fc9-d204-7551-89d6-38544d07a1f1",
@@ -77,14 +77,14 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
 
   it("q 앞뒤 공백은 걷는다", async () => {
     const t = await boot();
-    const m = t.say("앞뒤공백검사");
+    const m = await t.say("앞뒤공백검사");
     const res = await t.search(`q=${encodeURIComponent("  공백검사  ")}`);
     expect(res.json().hits.map((h: { messageId: string }) => h.messageId)).toEqual([m.id]);
   });
 
   it("2글자는 limited: true", async () => {
     const t = await boot();
-    t.say("배포 완료");
+    await t.say("배포 완료");
     const res = await t.search(`q=${encodeURIComponent("배포")}`);
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject({ limited: true, hits: [expect.any(Object)] });
@@ -125,7 +125,7 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
     "연산자·특수 문자 %s 로 500 이 나지 않는다",
     async (q) => {
       const t = await boot();
-      t.say(`앞 ${q} 뒤`);
+      await t.say(`앞 ${q} 뒤`);
       const res = await t.search(`q=${encodeURIComponent(q.length < 2 ? `${q}${q}` : q)}`);
       expect(res.statusCode).toBe(200);
       SearchResult.parse(res.json());

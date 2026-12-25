@@ -79,12 +79,14 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       .run();
     chA = createChannel(db, { workspaceId: ws, createdBy: alice, name: "a" }).id;
     chB = createChannel(db, { workspaceId: ws, createdBy: alice, name: "b" }).id;
-    msgInA = createUserMessage(db, new ServerBus(), {
-      conversationId: channelConversation(db, chA),
-      authorId: alice,
-      bodyMd: "hi",
-      clientMsgId: "c1",
-    }).id;
+    msgInA = (
+      await createUserMessage(db, new ServerBus(), {
+        conversationId: channelConversation(db, chA),
+        authorId: alice,
+        bodyMd: "hi",
+        clientMsgId: "c1",
+      })
+    ).id;
   });
 
   afterEach(async () => {
@@ -246,10 +248,10 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     expect(a.id).not.toBe(b.id);
     expect(db.select().from(attachments).all()).toHaveLength(2);
     // b 를 메시지에 묶고, a 는 미묶음인 채 25시간 뒤 정리
-    db.transaction((tx) => markBound(tx, [b.id], msgInA));
+    await db.tx(async (tx) => markBound(tx, [b.id], msgInA));
     const later = () => new Date(Date.now() + 25 * 3600_000);
     expect(await sweepAttachments({ db, store, now: later })).toEqual({ rows: 1, blobs: 0 });
-    const readable = findReadable({ db, store }, b.id, { type: "user", userId: bob, workspaceId: ws });
+    const readable = await findReadable({ db, store }, b.id, { type: "user", userId: bob, workspaceId: ws });
     expect(readable?.sha).toBe(sha256Of(png));
     expect(readable && stored(readable.sha)).toBe(true); // 같은 sha 를 b 가 쓰므로 블롭이 남는다
   });
@@ -285,7 +287,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     expect(res).toEqual({ rows: 1, blobs: 1 });
     expect(stored(oldSha)).toBe(false);
     expect(
-      findReadable({ db, store }, old.id, { type: "user", userId: alice, workspaceId: ws }),
+      await findReadable({ db, store }, old.id, { type: "user", userId: alice, workspaceId: ws }),
     ).toBeUndefined();
     expect(
       db
@@ -314,7 +316,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       { channelId: chA, uploader: { type: "bridge" }, bytes: makePng(2, 2) },
     );
     expect(
-      db.transaction((tx) => claimUserAttachments(tx, { ids: [mine.id], channelId: chA, userId: alice })),
+      await db.tx(async (tx) => claimUserAttachments(tx, { ids: [mine.id], channelId: chA, userId: alice })),
     ).toEqual([mine]);
     for (const ids of [
       [bobs.id],
@@ -323,13 +325,15 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       [mine.id, mine.id],
       [mine.id, "01a0cc16-0000-7000-8000-000000000000"],
     ])
-      expect(() =>
-        db.transaction((tx) => claimUserAttachments(tx, { ids, channelId: chA, userId: alice })),
-      ).toThrowError(expect.objectContaining({ body: expect.objectContaining({ code: "VALIDATION" }) }));
-    db.transaction((tx) => markBound(tx, [mine.id], msgInA));
-    expect(() =>
-      db.transaction((tx) => claimUserAttachments(tx, { ids: [mine.id], channelId: chA, userId: alice })),
-    ).toThrow();
+      await expect(async () =>
+        db.tx(async (tx) => claimUserAttachments(tx, { ids, channelId: chA, userId: alice })),
+      ).rejects.toThrowError(
+        expect.objectContaining({ body: expect.objectContaining({ code: "VALIDATION" }) }),
+      );
+    await db.tx(async (tx) => markBound(tx, [mine.id], msgInA));
+    await expect(async () =>
+      db.tx(async (tx) => claimUserAttachments(tx, { ids: [mine.id], channelId: chA, userId: alice })),
+    ).rejects.toThrow();
   });
 
   it("claimBridgeAttachments: 틀린 것은 빼고 순서를 지킨다", async () => {
@@ -359,7 +363,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       { db, store },
       { channelId: chA, uploader: { type: "user", userId: alice }, bytes: makePng(1, 1) },
     );
-    const r = db.transaction((tx) =>
+    const r = await db.tx(async (tx) =>
       claimBridgeAttachments(tx, {
         ids: [f2.id, wrongCh.id, human.id, f1.id, f2.id],
         channelId: chA,
@@ -368,9 +372,9 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     );
     expect(r.accepted.map((a) => a.name)).toEqual(["b.png", "a.pdf"]);
     expect(r.dropped).toEqual([wrongCh.id, human.id, f2.id]);
-    db.transaction((tx) => markBound(tx, [f1.id], msgInA));
+    await db.tx(async (tx) => markBound(tx, [f1.id], msgInA));
     expect(
-      db.transaction((tx) =>
+      await db.tx(async (tx) =>
         claimBridgeAttachments(tx, { ids: [f1.id], channelId: chA, by: { runnerTokenId: RUNNER } }),
       ),
     ).toEqual({
@@ -386,12 +390,12 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       { db, store },
       { channelId: chA, uploader: { type: "bridge", gatewayId: office }, bytes: PDF_BYTES },
     );
-    const claim = (by: UploadedBy | undefined) =>
-      db.transaction((tx) => claimBridgeAttachments(tx, { ids: [fromOffice.id], channelId: chA, by }));
-    expect(claim({ gatewayId: home })).toEqual({ accepted: [], dropped: [fromOffice.id] });
-    expect(claim({ runnerTokenId: RUNNER })).toEqual({ accepted: [], dropped: [fromOffice.id] });
-    expect(claim(undefined)).toEqual({ accepted: [], dropped: [fromOffice.id] });
-    expect(claim({ gatewayId: office }).accepted.map((a) => a.id)).toEqual([fromOffice.id]);
+    const claim = async (by: UploadedBy | undefined) =>
+      db.tx(async (tx) => claimBridgeAttachments(tx, { ids: [fromOffice.id], channelId: chA, by }));
+    expect(await claim({ gatewayId: home })).toEqual({ accepted: [], dropped: [fromOffice.id] });
+    expect(await claim({ runnerTokenId: RUNNER })).toEqual({ accepted: [], dropped: [fromOffice.id] });
+    expect(await claim(undefined)).toEqual({ accepted: [], dropped: [fromOffice.id] });
+    expect((await claim({ gatewayId: office })).accepted.map((a) => a.id)).toEqual([fromOffice.id]);
   });
 
   it("claimBridgeAttachments: 러너 정본은 자기 토큰이 올린 것만 — 다른 러너·Gateway 가 비어 버린 업로드는 묶지 못한다", async () => {
@@ -400,7 +404,7 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     const own = await upload({ type: "bridge", runnerTokenId: RUNNER });
     const otherRunner = await upload({ type: "bridge", runnerTokenId: "other-runner" });
     const orphan = await upload({ type: "bridge" }); // Gateway 를 지워 gateway_id 가 빈 플러그인 업로드와 같은 행
-    const r = db.transaction((tx) =>
+    const r = await db.tx(async (tx) =>
       claimBridgeAttachments(tx, {
         ids: [orphan.id, otherRunner.id, own.id],
         channelId: chA,
@@ -416,12 +420,18 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       { db, store },
       { channelId: chA, uploader: { type: "user", userId: alice }, bytes: makePng(1, 1) },
     );
-    expect(findReadable({ db, store }, a.id, { type: "user", userId: alice, workspaceId: ws })).toBeDefined();
-    expect(findReadable({ db, store }, a.id, { type: "user", userId: bob, workspaceId: ws })).toBeUndefined();
-    db.transaction((tx) => markBound(tx, [a.id], msgInA));
-    expect(findReadable({ db, store }, a.id, { type: "user", userId: bob, workspaceId: ws })).toBeDefined();
     expect(
-      findReadable({ db, store }, a.id, { type: "user", userId: bob, workspaceId: "other-ws" }),
+      await findReadable({ db, store }, a.id, { type: "user", userId: alice, workspaceId: ws }),
+    ).toBeDefined();
+    expect(
+      await findReadable({ db, store }, a.id, { type: "user", userId: bob, workspaceId: ws }),
+    ).toBeUndefined();
+    await db.tx(async (tx) => markBound(tx, [a.id], msgInA));
+    expect(
+      await findReadable({ db, store }, a.id, { type: "user", userId: bob, workspaceId: ws }),
+    ).toBeDefined();
+    expect(
+      await findReadable({ db, store }, a.id, { type: "user", userId: bob, workspaceId: "other-ws" }),
     ).toBeUndefined();
   });
 
@@ -437,14 +447,14 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       { db, store },
       { channelId: chA, uploader: { type: "user", userId: alice }, bytes: makePng(1, 1) },
     );
-    expect(findReadable({ db, store }, own.id, bridge(office))).toBeDefined();
-    expect(findReadable({ db, store }, own.id, bridge(home))).toBeUndefined();
-    db.transaction((tx) => markBound(tx, [own.id, human.id], msgInA));
-    expect(findReadable({ db, store }, own.id, bridge(office))).toBeDefined();
-    expect(findReadable({ db, store }, own.id, bridge(home))).toBeUndefined();
-    expect(findReadable({ db, store }, human.id, bridge(office))).toBeUndefined();
+    expect(await findReadable({ db, store }, own.id, bridge(office))).toBeDefined();
+    expect(await findReadable({ db, store }, own.id, bridge(home))).toBeUndefined();
+    await db.tx(async (tx) => markBound(tx, [own.id, human.id], msgInA));
+    expect(await findReadable({ db, store }, own.id, bridge(office))).toBeDefined();
+    expect(await findReadable({ db, store }, own.id, bridge(home))).toBeUndefined();
+    expect(await findReadable({ db, store }, human.id, bridge(office))).toBeUndefined();
     expect(
-      findReadable({ db, store }, "01a0cc16-0000-7000-8000-000000000000", bridge(office)),
+      await findReadable({ db, store }, "01a0cc16-0000-7000-8000-000000000000", bridge(office)),
     ).toBeUndefined();
   });
 
@@ -460,15 +470,19 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       uploaderType: "bridge",
       uploaderId: tokenA,
     });
-    expect(findReadable({ db, store }, own.id, runner(tokenA))).toBeDefined();
-    expect(findReadable({ db, store }, own.id, runner(tokenB))).toBeUndefined();
+    expect(await findReadable({ db, store }, own.id, runner(tokenA))).toBeDefined();
+    expect(await findReadable({ db, store }, own.id, runner(tokenB))).toBeUndefined();
     // 러너가 올린 것은 어느 Gateway 의 것도 아니다 — 묶여도 브리지 뷰어는 못 본다
     const gateway = insertGateway(db, ws, { id: uuid() });
-    expect(findReadable({ db, store }, own.id, { type: "bridge", gatewayId: gateway.id })).toBeUndefined();
-    db.transaction((tx) => markBound(tx, [own.id], msgInA));
-    expect(findReadable({ db, store }, own.id, runner(tokenA))).toBeDefined();
-    expect(findReadable({ db, store }, own.id, runner(tokenB))).toBeUndefined();
-    expect(findReadable({ db, store }, own.id, { type: "bridge", gatewayId: gateway.id })).toBeUndefined();
+    expect(
+      await findReadable({ db, store }, own.id, { type: "bridge", gatewayId: gateway.id }),
+    ).toBeUndefined();
+    await db.tx(async (tx) => markBound(tx, [own.id], msgInA));
+    expect(await findReadable({ db, store }, own.id, runner(tokenA))).toBeDefined();
+    expect(await findReadable({ db, store }, own.id, runner(tokenB))).toBeUndefined();
+    expect(
+      await findReadable({ db, store }, own.id, { type: "bridge", gatewayId: gateway.id }),
+    ).toBeUndefined();
 
     const human = await uploadAttachment(
       { db, store },
@@ -478,14 +492,14 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
       { db, store },
       { channelId: chA, uploader: { type: "bridge" }, bytes: makePng(3, 3) },
     );
-    db.transaction((tx) => markBound(tx, [human.id, bridged.id], msgInA));
+    await db.tx(async (tx) => markBound(tx, [human.id, bridged.id], msgInA));
     for (const id of [human.id, bridged.id]) {
-      expect(findReadable({ db, store }, id, runner(tokenA))).toBeUndefined();
-      expect(findReadable({ db, store }, id, runner(tokenA, [id]))).toBeDefined();
+      expect(await findReadable({ db, store }, id, runner(tokenA))).toBeUndefined();
+      expect(await findReadable({ db, store }, id, runner(tokenA, [id]))).toBeDefined();
     }
     // 허락은 행이 있을 때만 뜻이 있다 — 없는 id 는 허락돼도 undefined
     const missing = "01a0cc16-0000-7000-8000-000000000000";
-    expect(findReadable({ db, store }, missing, runner(tokenA, [missing]))).toBeUndefined();
+    expect(await findReadable({ db, store }, missing, runner(tokenA, [missing]))).toBeUndefined();
   });
 
   it("[결함 3] 정리가 블롭을 지우는 사이 같은 바이트 업로드가 끼어도 새 행의 블롭은 남는다", async () => {
@@ -501,8 +515,12 @@ describe.each(["local", "s3"] as const)("attachments service — %s", (backend) 
     const [swept, b] = await Promise.all([sweeping, uploading]);
     expect(swept.rows).toBe(1);
     expect(db.select().from(attachments).all()).toHaveLength(1);
-    db.transaction((tx) => markBound(tx, [b.id], msgInA));
-    const readable = findReadable({ db, store }, b.id, { type: "user", userId: alice, workspaceId: ws });
+    await db.tx(async (tx) => markBound(tx, [b.id], msgInA));
+    const readable = await findReadable({ db, store }, b.id, {
+      type: "user",
+      userId: alice,
+      workspaceId: ws,
+    });
     expect(readable && stored(readable.sha)).toBe(true);
   });
 

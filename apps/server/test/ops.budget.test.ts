@@ -237,10 +237,10 @@ describe("RunGate", () => {
     expect(events().map((r) => [r.key, r.count])).toEqual([[`channel:${c.id}`, 4]]);
   });
 
-  it("하루 한 번은 (세션, 스레드) 단위 — 스레드에 먼저 남아도 최상위에 한 번 더, 같은 스레드에는 두 번 남지 않는다", () => {
+  it("하루 한 번은 (세션, 스레드) 단위 — 스레드에 먼저 남아도 최상위에 한 번 더, 같은 스레드에는 두 번 남지 않는다", async () => {
     const c = channel({ dailyRunLimit: 1 });
     const conversationId = channelConversation(db, c.id);
-    const root = createUserMessage(db, new ServerBus(), {
+    const root = await createUserMessage(db, new ServerBus(), {
       conversationId,
       authorId: userId,
       bodyMd: "루트",
@@ -254,10 +254,10 @@ describe("RunGate", () => {
     expect(limitMessages().map((m) => m.threadRootId ?? null)).toEqual([root.id, null]);
   });
 
-  it("announce: false 면 판정·사건만 — 알림을 남기지 않고 하루 한 번도 쓰지 않아 다음 평소 판정이 알림을 남긴다", () => {
+  it("announce: false 면 판정·사건만 — 알림을 남기지 않고 하루 한 번도 쓰지 않아 다음 평소 판정이 알림을 남긴다", async () => {
     const c = channel({ dailyRunLimit: 1 });
     const conversationId = channelConversation(db, c.id);
-    const root = createUserMessage(db, new ServerBus(), {
+    const root = await createUserMessage(db, new ServerBus(), {
       conversationId,
       authorId: userId,
       bodyMd: "루트",
@@ -297,7 +297,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
     const inSub = { ...plan(c.id), conversationId: sub.id };
     expect(await gate.enqueue(inSub, {})).not.toBeNull();
     reserveClose(db, sub.id, { runId: uuid(), resultText: "끝" });
-    const message = createUserMessage(db, new ServerBus(), {
+    const message = await createUserMessage(db, new ServerBus(), {
       conversationId: sub.id,
       authorId: userId,
       bodyMd: "하나 더",
@@ -327,7 +327,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
       createdAt: clock,
     });
     const inSub = { ...plan(c.id), conversationId: sub.id };
-    const message = createUserMessage(db, new ServerBus(), {
+    const message = await createUserMessage(db, new ServerBus(), {
       conversationId: sub.id,
       authorId: userId,
       bodyMd: "하나 더",

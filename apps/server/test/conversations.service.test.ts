@@ -1,3 +1,4 @@
+import { mapAsync } from "../src/async";
 import type { Conversation, Message, TeamRole } from "@dodok/shared";
 import { and, eq, isNull } from "drizzle-orm";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -63,7 +64,7 @@ function setup() {
   bus.on("message.created", (p) => messagesCreated.push(p.message));
   let n = 0;
   /** socket.ts sendMessage 와 같은 조립 — 대화 고르기는 저장과 같은 트랜잭션에서 */
-  const send = (
+  const send = async (
     opts: {
       userId?: string;
       role?: TeamRole;
@@ -123,9 +124,9 @@ function setup() {
   };
 }
 
-const code = (fn: () => unknown): string | undefined => {
+const code = async (fn: () => Promise<unknown>): Promise<string | undefined> => {
   try {
-    fn();
+    await fn();
   } catch (err) {
     return (err as { body?: { code?: string } }).body?.code;
   }
@@ -155,26 +156,28 @@ describe("autoTitle — 첫 메시지 본문의 읽는 글 앞 40 코드 포인�
     expect(emoji).toBe("😀".repeat(40));
     expect(title(`${"가".repeat(39)}😀끝`)).toBe(`${"가".repeat(39)}😀`);
   });
-  it("[낮음 3] 원문 멘션 토큰은 그 워크스페이스의 핸들로 — 토큰을 직접 싣는 클라이언트(wire-cli 등)의 첫 글. 모르는 id 는 「@알 수 없음」", () => {
+  it("[낮음 3] 원문 멘션 토큰은 그 워크스페이스의 핸들로 — 토큰을 직접 싣는 클라이언트(wire-cli 등)의 첫 글. 모르는 id 는 「@알 수 없음」", async () => {
     const t = setup();
-    const agentToken = t.send({ newConversation: {}, bodyMd: `<@a:${t.dev.id}> 안녕` });
+    const agentToken = await t.send({ newConversation: {}, bodyMd: `<@a:${t.dev.id}> 안녕` });
     expect(agentToken.conversation?.title).toBe("@dev 안녕");
-    const userToken = t.send({ newConversation: {}, bodyMd: `<@u:${t.noah}> 봐 줘` });
+    const userToken = await t.send({ newConversation: {}, bodyMd: `<@u:${t.noah}> 봐 줘` });
     expect(userToken.conversation?.title).toBe("@noah 봐 줘");
-    const unknown = t.send({ newConversation: {}, bodyMd: `<@u:${uuid()}> 누구` });
+    const unknown = await t.send({ newConversation: {}, bodyMd: `<@u:${uuid()}> 누구` });
     expect(unknown.conversation?.title).toBe("@알 수 없음 누구");
   });
 });
 
 describe("세션 서비스", () => {
-  it("채널을 만들어도 세션은 없다 — 세션을 안 주거나(다리를 걷었다, 판정 PS4) 둘 다 주면 VALIDATION 이고 아무것도 생기지 않는다. newConversation 의 첫 글은 자동 제목, 다음 보내기는 그 세션", () => {
+  it("채널을 만들어도 세션은 없다 — 세션을 안 주거나(다리를 걷었다, 판정 PS4) 둘 다 주면 VALIDATION 이고 아무것도 생기지 않는다. newConversation 의 첫 글은 자동 제목, 다음 보내기는 그 세션", async () => {
     const t = setup();
     expect(t.conversationRows()).toEqual([]);
-    expect(code(() => t.send({ bodyMd: "세션 없이" }))).toBe("VALIDATION");
-    expect(code(() => t.send({ conversationId: uuid(), newConversation: {} }))).toBe("VALIDATION");
+    expect(await code(async () => t.send({ bodyMd: "세션 없이" }))).toBe("VALIDATION");
+    expect(await code(async () => t.send({ conversationId: uuid(), newConversation: {} }))).toBe(
+      "VALIDATION",
+    );
     expect(t.conversationRows()).toEqual([]);
-    expect(t.db.select().from(messages).all()).toEqual([]);
-    const first = t.send({ newConversation: {}, bodyMd: "@dev 배포 일정\n잡아 줘" });
+    expect(await t.db.select().from(messages).all()).toEqual([]);
+    const first = await t.send({ newConversation: {}, bodyMd: "@dev 배포 일정\n잡아 줘" });
     expect(first.created).toBe(true);
     expect(first.conversation).toMatchObject({
       channelId: t.channel.id,
@@ -184,63 +187,63 @@ describe("세션 서비스", () => {
       lastSeq: first.message.seq,
     });
     expect(first.message.conversationId).toBe(first.conversation?.id);
-    const second = t.send({ conversationId: first.message.conversationId });
+    const second = await t.send({ conversationId: first.message.conversationId });
     expect(second.conversation).toBeUndefined();
     expect(second.message.conversationId).toBe(first.conversation?.id);
     expect(t.conversationRows()).toHaveLength(1);
   });
 
-  it("newConversation — 대화 행과 메시지가 함께 생기고 제목은 준 값(user), 안 주면 자동 제목. conversation.created 는 message.created 앞에 한 번", () => {
+  it("newConversation — 대화 행과 메시지가 함께 생기고 제목은 준 값(user), 안 주면 자동 제목. conversation.created 는 message.created 앞에 한 번", async () => {
     const t = setup();
     const order: string[] = [];
     t.bus.on("conversation.created", () => order.push("conversation"));
     t.bus.on("message.created", () => order.push("message"));
-    const titled = t.send({ newConversation: { title: "배포 회고" }, bodyMd: "첫 글" });
+    const titled = await t.send({ newConversation: { title: "배포 회고" }, bodyMd: "첫 글" });
     expect(titled.conversation).toMatchObject({ title: "배포 회고", titleSource: "user" });
     expect(order).toEqual(["conversation", "message"]);
-    const untitled = t.send({ newConversation: {}, bodyMd: "**두 번째** 세션" });
+    const untitled = await t.send({ newConversation: {}, bodyMd: "**두 번째** 세션" });
     expect(untitled.conversation).toMatchObject({ title: "두 번째 세션", titleSource: "auto" });
     expect(untitled.message.conversationId).not.toBe(titled.message.conversationId);
     expect(t.created.map((c) => c.id)).toEqual([titled.conversation?.id, untitled.conversation?.id]);
     expect(t.conversationRows()).toHaveLength(2);
   });
 
-  it("[Review Focus 1] 같은 clientMsgId 로 newConversation 을 두 번 — 세션 1·메시지 1, 두 번째는 같은 메시지를 이벤트 없이", () => {
+  it("[Review Focus 1] 같은 clientMsgId 로 newConversation 을 두 번 — 세션 1·메시지 1, 두 번째는 같은 메시지를 이벤트 없이", async () => {
     const t = setup();
-    const first = t.send({ newConversation: {}, clientMsgId: "again", bodyMd: "한 번만" });
-    const retry = t.send({ newConversation: {}, clientMsgId: "again", bodyMd: "한 번만" });
+    const first = await t.send({ newConversation: {}, clientMsgId: "again", bodyMd: "한 번만" });
+    const retry = await t.send({ newConversation: {}, clientMsgId: "again", bodyMd: "한 번만" });
     expect(retry.created).toBe(false);
     expect(retry.message.id).toBe(first.message.id);
     expect(retry.message.conversationId).toBe(first.conversation?.id);
     expect(t.conversationRows()).toHaveLength(1);
-    expect(t.db.select().from(messages).where(eq(messages.clientMsgId, "again")).all()).toHaveLength(1);
+    expect(await t.db.select().from(messages).where(eq(messages.clientMsgId, "again")).all()).toHaveLength(1);
     expect(t.created).toHaveLength(1);
     expect(t.messagesCreated).toHaveLength(1);
   });
 
-  it("정책 managers — member 는 새 세션이 FORBIDDEN(있는 세션에 쓰기는 정책과 무관), 세션 관리자·admin 은 만든다. 정책 members 면 member 도", () => {
+  it("정책 managers — member 는 새 세션이 FORBIDDEN(있는 세션에 쓰기는 정책과 무관), 세션 관리자·admin 은 만든다. 정책 members 면 member 도", async () => {
     const t = setup();
-    const open = t.send({ newConversation: {} }).message.conversationId;
+    const open = (await t.send({ newConversation: {} })).message.conversationId;
     updateChannel(t.db, t.channel.id, { sessionPolicy: { create: "managers" } });
-    expect(code(() => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
-    expect(t.send({ conversationId: open, userId: t.noah }).created).toBe(true);
+    expect(await code(async () => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
+    expect((await t.send({ conversationId: open, userId: t.noah })).created).toBe(true);
     expect(t.conversationRows()).toHaveLength(1);
 
     setSessionManager(t.db, t.channel.id, t.noah, true);
-    expect(t.send({ newConversation: {}, userId: t.noah }).conversation?.createdBy).toEqual({
+    expect((await t.send({ newConversation: {}, userId: t.noah })).conversation?.createdBy).toEqual({
       type: "user",
       id: t.noah,
     });
     const admin = addUser(t.db, t.workspaceId, "ada", "admin");
-    expect(t.send({ newConversation: {}, userId: admin }).created).toBe(true);
+    expect((await t.send({ newConversation: {}, userId: admin })).created).toBe(true);
     setSessionManager(t.db, t.channel.id, t.noah, false);
-    expect(code(() => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
+    expect(await code(async () => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
 
     updateChannel(t.db, t.channel.id, { sessionPolicy: { create: "members" } });
-    expect(t.send({ newConversation: {}, userId: t.noah }).created).toBe(true);
+    expect((await t.send({ newConversation: {}, userId: t.noah })).created).toBe(true);
   });
 
-  it("세션 관리자 지정은 채널에 없는 사람을 참여시키고, 해제는 역할만 내린다. 비활성 멤버·남의 워크스페이스는 NOT_FOUND", () => {
+  it("세션 관리자 지정은 채널에 없는 사람을 참여시키고, 해제는 역할만 내린다. 비활성 멤버·남의 워크스페이스는 NOT_FOUND", async () => {
     const t = setup();
     expect(setSessionManager(t.db, t.channel.id, t.noah, true)).toMatchObject({
       memberType: "user",
@@ -248,30 +251,40 @@ describe("세션 서비스", () => {
       role: "manager",
     });
     expect(setSessionManager(t.db, t.channel.id, t.noah, false).role).toBe("member");
-    expect(code(() => setSessionManager(t.db, t.channel.id, t.mia, false))).toBe("NOT_FOUND");
+    expect(await code(async () => setSessionManager(t.db, t.channel.id, t.mia, false))).toBe("NOT_FOUND");
     const gone = addUser(t.db, t.workspaceId, "gone");
-    t.db.update(memberships).set({ deactivatedAt: new Date() }).where(eq(memberships.userId, gone)).run();
-    expect(code(() => setSessionManager(t.db, t.channel.id, gone, true))).toBe("NOT_FOUND");
+    await t.db
+      .update(memberships)
+      .set({ deactivatedAt: new Date() })
+      .where(eq(memberships.userId, gone))
+      .run();
+    expect(await code(async () => setSessionManager(t.db, t.channel.id, gone, true))).toBe("NOT_FOUND");
     const stranger = seedWorkspace(t.db, { userHandle: "stranger" });
-    expect(code(() => setSessionManager(t.db, t.channel.id, stranger.userId, true))).toBe("NOT_FOUND");
+    expect(await code(async () => setSessionManager(t.db, t.channel.id, stranger.userId, true))).toBe(
+      "NOT_FOUND",
+    );
   });
 
-  it("스레드 답글은 루트의 세션으로 — 다른 세션이 더 최근이어도. 새 세션·다른 세션을 가리키면 VALIDATION", () => {
+  it("스레드 답글은 루트의 세션으로 — 다른 세션이 더 최근이어도. 새 세션·다른 세션을 가리키면 VALIDATION", async () => {
     const t = setup();
-    const a = t.send({ newConversation: { title: "A" } });
-    const root = t.send({ conversationId: a.message.conversationId });
-    const b = t.send({ newConversation: { title: "B" } });
-    const reply = t.send({ conversationId: a.message.conversationId, threadRootId: root.message.id });
+    const a = await t.send({ newConversation: { title: "A" } });
+    const root = await t.send({ conversationId: a.message.conversationId });
+    const b = await t.send({ newConversation: { title: "B" } });
+    const reply = await t.send({ conversationId: a.message.conversationId, threadRootId: root.message.id });
     expect(reply.message).toMatchObject({
       conversationId: a.message.conversationId,
       threadRootId: root.message.id,
     });
     expect(b.message.conversationId).not.toBe(a.message.conversationId);
     // 새 세션에는 루트가 없다
-    expect(code(() => t.send({ threadRootId: root.message.id, newConversation: {} }))).toBe("VALIDATION");
+    expect(await code(async () => t.send({ threadRootId: root.message.id, newConversation: {} }))).toBe(
+      "VALIDATION",
+    );
     // 다른 세션을 가리키며 그 루트에 답할 수 없다
     expect(
-      code(() => t.send({ threadRootId: root.message.id, conversationId: b.message.conversationId })),
+      await code(async () =>
+        t.send({ threadRootId: root.message.id, conversationId: b.message.conversationId }),
+      ),
     ).toBe("VALIDATION");
   });
 
@@ -296,9 +309,11 @@ describe("세션 서비스", () => {
       more: { conversationId?: string; newConversation?: object },
     ) =>
       resolveSendConversation(t.db, { channelId, userId, role: "member", bodyMd: "x", ...more }, new Date());
-    expect(code(() => pick(line.id, t.noah, { newConversation: {} }))).toBe("VALIDATION");
+    expect(await code(async () => pick(line.id, t.noah, { newConversation: {} }))).toBe("VALIDATION");
     expect(pick(line.id, t.noah, { conversationId: lineConversation }).conversationId).toBe(lineConversation);
-    expect(code(() => renameConversation(t.db, t.bus, lineConversation, "제목"))).toBe("VALIDATION");
+    expect(await code(async () => renameConversation(t.db, t.bus, lineConversation, "제목"))).toBe(
+      "VALIDATION",
+    );
     expect(await codeAsync(() => t.close(lineConversation, true))).toBe("VALIDATION");
 
     // 세션 정책이 managers 여도(행을 직접 바꾼다 — direct 에는 정책을 바꿀 길이 없다) 참여자는 만든다
@@ -317,15 +332,15 @@ describe("세션 서비스", () => {
     expect(renameConversation(t.db, t.bus, mine.id, "noah 가 바꿈").title).toBe("noah 가 바꿈");
     expect((await t.close(mine.id, true, t.noah)).closedAt).not.toBeNull();
     // 일반 채널의 member 는 지금 규칙 그대로 — 남이 만든 세션은 관리자가 아니다
-    const plain = t.send({ newConversation: {}, userId: t.owner }).conversation;
+    const plain = (await t.send({ newConversation: {}, userId: t.owner })).conversation;
     if (!plain) throw new Error("세션이 없다");
     expect(conversationActor(t.db, plain, t.noah)).toEqual({ isCreator: false, isManager: false });
   });
 
-  it("다른 채널의 세션으로 보내면 VALIDATION, 다른 워크스페이스·없는 세션이면 NOT_FOUND", () => {
+  it("다른 채널의 세션으로 보내면 VALIDATION, 다른 워크스페이스·없는 세션이면 NOT_FOUND", async () => {
     const t = setup();
     const other = createChannel(t.db, { workspaceId: t.workspaceId, createdBy: t.owner, name: "other" });
-    const elsewhere = sendUserMessage(t.db, t.bus, {
+    const elsewhere = await sendUserMessage(t.db, t.bus, {
       conversationId: (tx) =>
         resolveSendConversation(
           tx,
@@ -336,15 +351,17 @@ describe("세션 서비스", () => {
       bodyMd: "x",
       clientMsgId: "other-1",
     });
-    expect(code(() => t.send({ conversationId: elsewhere.message.conversationId }))).toBe("VALIDATION");
-    expect(code(() => t.send({ conversationId: uuid() }))).toBe("NOT_FOUND");
+    expect(await code(async () => t.send({ conversationId: elsewhere.message.conversationId }))).toBe(
+      "VALIDATION",
+    );
+    expect(await code(async () => t.send({ conversationId: uuid() }))).toBe("NOT_FOUND");
     const stranger = seedWorkspace(t.db, { userHandle: "stranger" });
     const foreign = createChannel(t.db, {
       workspaceId: stranger.workspaceId,
       createdBy: stranger.userId,
       name: "f",
     });
-    const foreignMessage = sendUserMessage(t.db, t.bus, {
+    const foreignMessage = await sendUserMessage(t.db, t.bus, {
       conversationId: (tx) =>
         resolveSendConversation(
           tx,
@@ -355,17 +372,19 @@ describe("세션 서비스", () => {
       bodyMd: "y",
       clientMsgId: "foreign-1",
     });
-    expect(code(() => t.send({ conversationId: foreignMessage.message.conversationId }))).toBe("NOT_FOUND");
+    expect(await code(async () => t.send({ conversationId: foreignMessage.message.conversationId }))).toBe(
+      "NOT_FOUND",
+    );
   });
 
   it("[Review Focus 2·3] 닫으면 보내기·스레드 답글·리액션·카드·첨부 묶기가 CONVERSATION_CLOSED, 정본·시스템 메시지는 저장된다. 다시 열면 보낸다", async () => {
     const t = setup();
     const dir = mkdtempSync(join(tmpdir(), "dodok-conv-"));
     dirs.push(dir);
-    const opened = t.send({ newConversation: { title: "닫을 세션" } });
+    const opened = await t.send({ newConversation: { title: "닫을 세션" } });
     const conversationId = opened.message.conversationId;
     const root = opened.message;
-    const card = createAgentMessage(t.db, t.bus, {
+    const card = await createAgentMessage(t.db, t.bus, {
       conversationId,
       agentId: t.dev.id,
       externalId: "card-1",
@@ -387,10 +406,12 @@ describe("세션 서비스", () => {
     expect(notice).toMatchObject({ conversationId, kind: "system", bodyMd: "@mia 가 이 세션을 닫았습니다" });
     expect(closed.lastSeq).toBe(notice?.seq);
 
-    expect(code(() => t.send({ conversationId }))).toBe("CONVERSATION_CLOSED");
-    expect(code(() => t.send({ conversationId, threadRootId: root.id }))).toBe("CONVERSATION_CLOSED");
+    expect(await code(async () => t.send({ conversationId }))).toBe("CONVERSATION_CLOSED");
+    expect(await code(async () => t.send({ conversationId, threadRootId: root.id }))).toBe(
+      "CONVERSATION_CLOSED",
+    );
     expect(
-      code(() =>
+      await code(async () =>
         setReaction(
           t.db,
           t.bus,
@@ -422,18 +443,20 @@ describe("세션 서비스", () => {
         ),
       ),
     ).toBe("CONVERSATION_CLOSED");
-    expect(code(() => t.send({ conversationId, bodyMd: "", attachments: [image.id] }))).toBe(
+    expect(await code(async () => t.send({ conversationId, bodyMd: "", attachments: [image.id] }))).toBe(
       "CONVERSATION_CLOSED",
     );
     expect(t.db.select().from(attachments).where(eq(attachments.id, image.id)).get()?.messageId).toBeNull();
     // 닫는 순간 돌던 런의 늦은 정본·시스템 메시지는 그 세션에 남는다
     expect(
-      createAgentMessage(t.db, t.bus, {
-        conversationId,
-        agentId: t.dev.id,
-        externalId: "late-1",
-        bodyMd: "늦은 답",
-      }).conversationId,
+      (
+        await createAgentMessage(t.db, t.bus, {
+          conversationId,
+          agentId: t.dev.id,
+          externalId: "late-1",
+          bodyMd: "늦은 답",
+        })
+      ).conversationId,
     ).toBe(conversationId);
     expect(
       createSystemMessage(t.db, t.bus, { conversationId, kind: "info", bodyMd: "알림" }).conversationId,
@@ -456,25 +479,30 @@ describe("세션 서비스", () => {
       conversationId,
       bodyMd: "@owner 가 이 세션을 다시 열었습니다",
     });
-    expect(t.send({ conversationId, bodyMd: "", attachments: [image.id] }).message.attachments).toHaveLength(
-      1,
+    expect(
+      (await t.send({ conversationId, bodyMd: "", attachments: [image.id] })).message.attachments,
+    ).toHaveLength(1);
+    expect((await t.send({ conversationId, threadRootId: root.id })).message.conversationId).toBe(
+      conversationId,
     );
-    expect(t.send({ conversationId, threadRootId: root.id }).message.conversationId).toBe(conversationId);
   });
 
   it("보관한 채널이면 닫힌 세션이어도 CHANNEL_ARCHIVED 가 먼저 — 닫기·다시 열기·제목도 막힌다", async () => {
     const t = setup();
-    const conversationId = t.send({ newConversation: {} }).message.conversationId;
+    const conversationId = (await t.send({ newConversation: {} })).message.conversationId;
     await t.close(conversationId, true);
     t.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, t.channel.id)).run();
-    expect(code(() => t.send({ conversationId }))).toBe("CHANNEL_ARCHIVED");
+    expect(await code(async () => t.send({ conversationId }))).toBe("CHANNEL_ARCHIVED");
     expect(await codeAsync(() => t.close(conversationId, false))).toBe("CHANNEL_ARCHIVED");
-    expect(code(() => renameConversation(t.db, t.bus, conversationId, "새 이름"))).toBe("CHANNEL_ARCHIVED");
+    expect(await code(async () => renameConversation(t.db, t.bus, conversationId, "새 이름"))).toBe(
+      "CHANNEL_ARCHIVED",
+    );
   });
 
   it("제목 바꾸기 — title_source 가 user 가 되고 conversation.updated 한 번, 같은 제목이면 그대로. 닫힌 세션도 바꾼다", async () => {
     const t = setup();
-    const conversationId = t.send({ newConversation: {}, bodyMd: "자동 제목" }).message.conversationId;
+    const conversationId = (await t.send({ newConversation: {}, bodyMd: "자동 제목" })).message
+      .conversationId;
     const renamed = renameConversation(t.db, t.bus, conversationId, "배포 회고");
     expect(renamed).toMatchObject({ title: "배포 회고", titleSource: "user" });
     expect(t.updated).toEqual([renamed]);
@@ -484,42 +512,48 @@ describe("세션 서비스", () => {
     expect(renameConversation(t.db, t.bus, conversationId, "닫힌 뒤").title).toBe("닫힌 뒤");
   });
 
-  it("관리 권한 — 만든 member 는 자기 세션만, 세션 관리자·admin 은 남의 것도. 비활성 멤버의 세션 관리자 행은 판정에서 빠진다", () => {
+  it("관리 권한 — 만든 member 는 자기 세션만, 세션 관리자·admin 은 남의 것도. 비활성 멤버의 세션 관리자 행은 판정에서 빠진다", async () => {
     const t = setup();
     const mine = getConversation(
       t.db,
-      t.send({ newConversation: {} }).message.conversationId,
+      (await t.send({ newConversation: {} })).message.conversationId,
     ) as Conversation;
-    const decide = (userId: string) =>
-      code(() =>
+    const decide = async (userId: string) =>
+      code(async () =>
         authorizeConversationManage(
           roleOf(t.db, t.workspaceId, userId),
           conversationActor(t.db, mine, userId),
         ),
       );
-    expect(decide(t.mia)).toBeUndefined();
-    expect(decide(t.noah)).toBe("FORBIDDEN");
+    expect(await decide(t.mia)).toBeUndefined();
+    expect(await decide(t.noah)).toBe("FORBIDDEN");
     setSessionManager(t.db, t.channel.id, t.noah, true);
-    expect(decide(t.noah)).toBeUndefined();
-    expect(decide(t.owner)).toBeUndefined();
+    expect(await decide(t.noah)).toBeUndefined();
+    expect(await decide(t.owner)).toBeUndefined();
     const admin = addUser(t.db, t.workspaceId, "ada", "admin");
-    expect(decide(admin)).toBeUndefined();
+    expect(await decide(admin)).toBeUndefined();
     // 세션 관리자였던 사람을 비활성화하면 행이 남아도 통과하지 않는다(roleOf)
-    t.db.update(memberships).set({ deactivatedAt: new Date() }).where(eq(memberships.userId, t.noah)).run();
+    await t.db
+      .update(memberships)
+      .set({ deactivatedAt: new Date() })
+      .where(eq(memberships.userId, t.noah))
+      .run();
     expect(conversationActor(t.db, mine, t.noah).isManager).toBe(true);
-    expect(decide(t.noah)).toBe("FORBIDDEN");
+    expect(await decide(t.noah)).toBe("FORBIDDEN");
   });
 
-  it("목록 — 최근 활동순 20개 쪽, nextCursor 로 겹치지 않는 다음 쪽, status·q(대소문자 무시·LIKE 표시 그대로) 필터", () => {
+  it("목록 — 최근 활동순 20개 쪽, nextCursor 로 겹치지 않는 다음 쪽, status·q(대소문자 무시·LIKE 표시 그대로) 필터", async () => {
     const t = setup();
     const base = new Date("2026-10-25T00:00:00.000Z").getTime();
     const ids: string[] = [];
     for (let i = 0; i < 23; i++) {
-      const id = t.send({
-        newConversation: { title: i === 3 ? "Deploy 회고" : i === 5 ? "100% 완료" : `세션 ${i}` },
-      }).message.conversationId;
+      const id = (
+        await t.send({
+          newConversation: { title: i === 3 ? "Deploy 회고" : i === 5 ? "100% 완료" : `세션 ${i}` },
+        })
+      ).message.conversationId;
       // 활동 시각을 i 순서로 고정한다 — 7 은 메시지 없는 세션처럼 last_message_at 이 비어 created_at 으로 견준다
-      t.db
+      await t.db
         .update(conversations)
         .set(
           i === 7
@@ -530,7 +564,7 @@ describe("세션 서비스", () => {
         .run();
       ids.push(id);
     }
-    t.db
+    await t.db
       .update(conversations)
       .set({ closedAt: new Date(), closedBy: t.mia })
       .where(and(eq(conversations.id, ids[22] as string), isNull(conversations.closedAt)))
@@ -555,24 +589,27 @@ describe("세션 서비스", () => {
     expect(
       listConversations(t.db, t.channel.id, { status: "all", q: "%" }).conversations.map((c) => c.id),
     ).toEqual([ids[5]]);
-    expect(code(() => listConversations(t.db, t.channel.id, { status: "all", cursor: "nope" }))).toBe(
-      "VALIDATION",
-    );
+    expect(
+      await code(async () => listConversations(t.db, t.channel.id, { status: "all", cursor: "nope" })),
+    ).toBe("VALIDATION");
   });
 
-  it("[낮음 1] 활동 시각이 같은 ms 인 세션 25개 — 두 쪽(20 + 5)의 합집합이 전부, 교집합 없음. 정확히 20개면 nextCursor 없음", () => {
-    const sameMs = (count: number) => {
+  it("[낮음 1] 활동 시각이 같은 ms 인 세션 25개 — 두 쪽(20 + 5)의 합집합이 전부, 교집합 없음. 정확히 20개면 nextCursor 없음", async () => {
+    const sameMs = async (count: number) => {
       const t = setup();
       const at = new Date("2026-10-25T00:00:00.000Z");
-      const ids = Array.from({ length: count }, () => t.send({ newConversation: {} }).message.conversationId);
-      t.db
+      const ids = await mapAsync(
+        Array.from({ length: count }),
+        async () => (await t.send({ newConversation: {} })).message.conversationId,
+      );
+      await t.db
         .update(conversations)
         .set({ lastMessageAt: at })
         .where(eq(conversations.channelId, t.channel.id))
         .run();
       return { t, ids };
     };
-    const { t, ids } = sameMs(25);
+    const { t, ids } = await sameMs(25);
     const first = listConversations(t.db, t.channel.id, { status: "all" });
     expect(first.conversations).toHaveLength(20);
     expect(first.nextCursor).toBeDefined();
@@ -584,7 +621,7 @@ describe("세션 서비스", () => {
     expect(a.filter((id) => b.includes(id))).toEqual([]);
     expect([...a, ...b].sort()).toEqual([...ids].sort());
 
-    const exact = sameMs(20);
+    const exact = await sameMs(20);
     const only = listConversations(exact.t.db, exact.t.channel.id, { status: "all" });
     expect(only.conversations).toHaveLength(20);
     expect(only.nextCursor).toBeUndefined();
@@ -592,8 +629,8 @@ describe("세션 서비스", () => {
 
   it("[낮음 5] 시스템 메시지는 활동 시각을 올리지 않는다 — 닫기·다시 열기·알림 뒤에도 last_message_at·최근 열린 세션은 그대로, last_seq 는 오른다", async () => {
     const t = setup();
-    const older = t.send({ newConversation: { title: "옛 세션" } }).message.conversationId;
-    const newer = t.send({ newConversation: { title: "새 세션" } }).message.conversationId;
+    const older = (await t.send({ newConversation: { title: "옛 세션" } })).message.conversationId;
+    const newer = (await t.send({ newConversation: { title: "새 세션" } })).message.conversationId;
     // 활동 시각을 벌려 둔다 — 같은 ms 면 id 로 갈려 최근 열린 세션의 1순위가 시각과 무관해진다
     t.db
       .update(conversations)

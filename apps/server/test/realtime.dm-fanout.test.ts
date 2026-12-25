@@ -317,7 +317,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("확인 카드 — DM 런의 제어 쓰기 카드는 주인만 받고, 출처 줄은 #dm 이 아니라 「DM」", async () => {
     await connectAll();
     const d = dm();
-    const root = createUserMessage(app.db, app.bus, {
+    const root = await createUserMessage(app.db, app.bus, {
       conversationId: d.conversationId,
       authorId: ids.mia,
       bodyMd: "채널 하나 만들어 줘",
@@ -573,7 +573,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   it("확인 카드 — direct 런의 제어 쓰기 카드는 사람 참여자만 받고, 출처 줄은 #direct 가 아니라 「DM」", async () => {
     await connectAll();
     const d = direct();
-    const root = createUserMessage(app.db, app.bus, {
+    const root = await createUserMessage(app.db, app.bus, {
       conversationId: d.conversationId,
       authorId: ids.mia,
       bodyMd: "채널 하나 만들어 줘",

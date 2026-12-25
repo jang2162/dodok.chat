@@ -21,12 +21,13 @@ import {
 const NOW = new Date();
 const WORD = "배포절차";
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const { workspaceId, userId: other } = seedWorkspace(db, { userHandle: "jang" });
   const mia = uuid();
-  db.insert(users)
+  await db
+    .insert(users)
     .values({
       id: mia,
       workspaceId,
@@ -42,9 +43,9 @@ function setup() {
   const dmConversation = seedConversation(db, dm.id, { createdBy: mia });
   const channelConversation = seedConversation(db, channel.id);
   let n = 0;
-  const say = (conversationId: string, authorId: string, count: number) => {
+  const say = async (conversationId: string, authorId: string, count: number) => {
     for (let i = 0; i < count; i++)
-      createUserMessage(db, bus, {
+      await createUserMessage(db, bus, {
         conversationId,
         authorId,
         bodyMd: `${WORD} ${i}`,
@@ -53,14 +54,14 @@ function setup() {
   };
   // DM 행이 앞 페이지 자리에 섞이게 둘을 번갈아 넣는다 — 한쪽을 몰아 넣으면 최신순 동점 정렬에서 DM 이 통째로 뒤로 밀려 걸러도 티가 안 난다
   for (let round = 0; round < 30; round++) {
-    say(dmConversation, mia, 4);
-    say(channelConversation, other, 1);
+    await say(dmConversation, mia, 4);
+    await say(channelConversation, other, 1);
   }
   return { db, bus, workspaceId, mia, other, agent, dm, channel, channelConversation };
 }
 
 /** 커서를 끝까지 따라가며 모든 페이지를 모은다 */
-function allPages(db: ReturnType<typeof setup>["db"], workspaceId: string, userId: string) {
+function allPages(db: Awaited<ReturnType<typeof setup>>["db"], workspaceId: string, userId: string) {
   const pages: string[][] = [];
   const channels = new Set<string>();
   let cursor: string | undefined;
@@ -74,8 +75,8 @@ function allPages(db: ReturnType<typeof setup>["db"], workspaceId: string, userI
 }
 
 describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
-  it("남의 DM 에 120개·채널에 30개 → 남은 30개를 꽉 찬 페이지로 겹침·빠짐 없이, 주인은 150개", () => {
-    const { db, workspaceId, mia, other, dm, channel } = setup();
+  it("남의 DM 에 120개·채널에 30개 → 남은 30개를 꽉 찬 페이지로 겹침·빠짐 없이, 주인은 150개", async () => {
+    const { db, workspaceId, mia, other, dm, channel } = await setup();
 
     const theirs = allPages(db, workspaceId, other);
     expect(theirs.ids).toHaveLength(30);
@@ -91,28 +92,30 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
     expect([...own.channels].sort()).toEqual([dm.id, channel.id].sort());
   });
 
-  it("2글자 검색(LIKE)도 같은 범위 — 남에게는 채널 것만", () => {
-    const { db, workspaceId, other, channel } = setup();
+  it("2글자 검색(LIKE)도 같은 범위 — 남에게는 채널 것만", async () => {
+    const { db, workspaceId, other, channel } = await setup();
     const res = searchMessages(db, workspaceId, other, { q: "배포" }, NOW);
     expect(res.hits).toHaveLength(30);
     expect(new Set(res.hits.map((h) => h.channelId))).toEqual(new Set([channel.id]));
   });
 
-  it("남의 DM 에만 붙은 에이전트 별칭은 그 에이전트로 풀리지 않는다 — 주인에게만 풀린다", () => {
-    const { db, bus, workspaceId, mia, other, agent, dm, channel, channelConversation } = setup();
+  it("남의 DM 에만 붙은 에이전트 별칭은 그 에이전트로 풀리지 않는다 — 주인에게만 풀린다", async () => {
+    const { db, bus, workspaceId, mia, other, agent, dm, channel, channelConversation } = await setup();
     // 별칭은 DM 의 에이전트 멤버 행에만(PD9 가 DM 멤버 바꾸기를 막으므로 DB 에 직접 넣는다)
-    db.update(channelMembers)
+    await db
+      .update(channelMembers)
       .set({ aliases: ["secretnick"] })
       .where(and(eq(channelMembers.channelId, dm.id), eq(channelMembers.memberId, agent.id)))
       .run();
     // 일반 채널의 그 에이전트 멘션 — 본문에는 토큰만 있어 글자 「@secretnick」 로는 걸리지 않는다
-    const mention = createUserMessage(db, bus, {
+    const mention = await createUserMessage(db, bus, {
       conversationId: channelConversation,
       authorId: other,
       bodyMd: "임시",
       clientMsgId: "alias-mention",
     });
-    db.update(messages)
+    await db
+      .update(messages)
       .set({ bodyMd: `<@a:${agent.id}> 회의록` })
       .where(eq(messages.id, mention.id))
       .run();
@@ -125,7 +128,7 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
     expect(hits(mia)).toEqual([[mention.id, channel.id]]);
   });
 
-  it("그룹 direct 에 120개·채널에 30개 → 참여하지 않은 사람은 채널 30개를 꽉 찬 페이지로, 참여자는 150개", () => {
+  it("그룹 direct 에 120개·채널에 30개 → 참여하지 않은 사람은 채널 30개를 꽉 찬 페이지로, 참여자는 150개", async () => {
     const db = newTestDb();
     const bus = new ServerBus();
     const { workspaceId, userId: other } = seedWorkspace(db, { userHandle: "jang" });
@@ -149,9 +152,9 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
     const directConversation = seedConversation(db, direct.id, { createdBy: mia });
     const channelConversation = seedConversation(db, channel.id);
     let n = 0;
-    const say = (conversationId: string, authorId: string, count: number) => {
+    const say = async (conversationId: string, authorId: string, count: number) => {
       for (let i = 0; i < count; i++)
-        createUserMessage(db, bus, {
+        await createUserMessage(db, bus, {
           conversationId,
           authorId,
           bodyMd: `${WORD} ${i}`,
@@ -160,8 +163,8 @@ describe("검색 — 남의 DM 은 SQL 에서 거른다", () => {
     };
     // 위 DM 사례와 같은 까닭으로 번갈아 넣는다
     for (let round = 0; round < 30; round++) {
-      say(directConversation, mia, 4);
-      say(channelConversation, other, 1);
+      await say(directConversation, mia, 4);
+      await say(channelConversation, other, 1);
     }
 
     const theirs = allPages(db, workspaceId, other);

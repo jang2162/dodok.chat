@@ -61,7 +61,7 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
     addMember(app.db, channel.id, { memberType: "agent", memberId: a.id }, app.logger);
   let n = 0;
   const say = async (bodyMd: string) => {
-    const message = createUserMessage(app.db, app.bus, {
+    const message = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd,
@@ -683,7 +683,7 @@ describe("보관과 러너", () => {
     runners.push(runner);
     await vi.waitFor(() => expect(runner.helloResult).toBeDefined());
 
-    const message = createUserMessage(app.db, app.bus, {
+    const message = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "@coder 해 줘",
@@ -696,7 +696,7 @@ describe("보관과 러너", () => {
     expect(runner.runStarts).toHaveLength(0);
 
     await restore(coder.id);
-    const again = createUserMessage(app.db, app.bus, {
+    const again = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: app.ownerUserId,
       bodyMd: "@coder 이제 해 줘",

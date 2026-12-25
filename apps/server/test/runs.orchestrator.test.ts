@@ -105,7 +105,7 @@ function setup(opts: { timeouts?: Partial<RunTimeouts>; approvals?: Orchestrator
   });
 
   let n = 0;
-  const say = (bodyMd = "@dev 안녕", at: Ids = ids, threadRootId?: string) =>
+  const say = async (bodyMd = "@dev 안녕", at: Ids = ids, threadRootId?: string) =>
     createUserMessage(db, bus, {
       conversationId: at.conversationId,
       authorId: at.userId,
@@ -113,8 +113,9 @@ function setup(opts: { timeouts?: Partial<RunTimeouts>; approvals?: Orchestrator
       clientMsgId: `c${++n}`,
       threadRootId,
     });
-  const enqueue = (message: Message = say(), plan: Partial<RunPlan & { channelId: string }> = {}) =>
-    orch.enqueueRun(
+  const enqueue = async (said?: Message, plan: Partial<RunPlan & { channelId: string }> = {}) => {
+    const message = said ?? (await say());
+    return orch.enqueueRun(
       {
         agentId: ids.agentId,
         channelId: message.channelId,
@@ -126,6 +127,7 @@ function setup(opts: { timeouts?: Partial<RunTimeouts>; approvals?: Orchestrator
       },
       { message },
     );
+  };
   const sessionKey = `agent:dev:dodok:channel:${ids.conversationId}`;
   const outbound = (over: Partial<OutboundMessage> = {}): OutboundMessage => ({
     outboundId: `out-${++n}`,
@@ -176,7 +178,7 @@ describe("orchestrator", () => {
 
   it("enqueue 는 queued 런과 RUN_QUEUED 를 만들고 즉시 디스패치한다(같은 세션에 진행 중 런이 없을 때)", async () => {
     const t = setup();
-    const message = t.say("@dev 안녕");
+    const message = await t.say("@dev 안녕");
     const run = await t.enqueue(message);
 
     expect(run).toMatchObject({
@@ -211,7 +213,7 @@ describe("orchestrator", () => {
 
   it("gather run carries the delegation message as trigger and gather in run.state", async () => {
     const t = setup();
-    const m = t.say("@dev 일 맡김");
+    const m = await t.say("@dev 일 맡김");
     const run = await t.orch.enqueueRun(
       {
         agentId: t.agentId,
@@ -237,8 +239,8 @@ describe("orchestrator", () => {
 
   it("같은 세션의 두 번째 런은 첫 런이 끝날 때까지 send 되지 않는다", async () => {
     const t = setup();
-    const first = await t.enqueue(t.say("@dev 하나"));
-    const second = await t.enqueue(t.say("@dev 둘"));
+    const first = await t.enqueue(await t.say("@dev 하나"));
+    const second = await t.enqueue(await t.say("@dev 둘"));
     await t.flush();
     expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([first.id]);
     expect(t.eventsOf(second.id)).toEqual([expect.objectContaining({ type: "RUN_QUEUED", position: 1 })]);
@@ -258,11 +260,11 @@ describe("orchestrator", () => {
 
   it("adoptRun puts waiting runs of the session behind it", async () => {
     const t = setup({ timeouts: { runMs: RUN_MS } });
-    const first = await t.enqueue(t.say("@dev 하나"));
-    const second = await t.enqueue(t.say("@dev 둘"));
+    const first = await t.enqueue(await t.say("@dev 하나"));
+    const second = await t.enqueue(await t.say("@dev 둘"));
     await t.flush();
     expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([first.id]);
-    const root = t.say("응답 스레드 루트");
+    const root = await t.say("응답 스레드 루트");
     const adopted = await t.orch.adoptRun(
       {
         agentId: t.agentId,
@@ -333,8 +335,8 @@ describe("orchestrator", () => {
 
   it("adoptRun refuses a closed session without making a run", async () => {
     const t = setup();
-    const first = await t.enqueue(t.say("@dev 하나"));
-    const root = t.say("루트");
+    const first = await t.enqueue(await t.say("@dev 하나"));
+    const root = await t.say("루트");
     t.db
       .update(conversations)
       .set({ closedAt: new Date() })
@@ -787,7 +789,7 @@ describe("orchestrator", () => {
       const { t, run, event, sub } = await running();
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
       await t.db.idle();
-      const reply = createAgentMessage(t.db, t.bus, {
+      const reply = await createAgentMessage(t.db, t.bus, {
         conversationId: t.conversationId,
         agentId: t.agentId,
         runId: run.id,
@@ -1031,7 +1033,7 @@ describe("orchestrator", () => {
 
   it("정본이 오면 에이전트 메시지가 runId 를 달고 저장되고 onAgentMessage 가 불린다; final 뒤엔 done(plugin)", async () => {
     const t = setup();
-    const trigger = t.say("@dev 요약해줘");
+    const trigger = await t.say("@dev 요약해줘");
     const run = await t.enqueue(trigger);
     await t.flush();
     await t.orch.signal(run.id, { kind: "gateway_started" });
@@ -1116,7 +1118,7 @@ describe("orchestrator", () => {
   describe("Gateway 이벤트 없이 정본이 먼저 온 queued 런(Phase 1 실연 — 구독 누락·WS 단절)", () => {
     it("finalizing(RUN_STARTED·startedAt) 을 거쳐 10초 뒤 done(plugin) — run_error·스냅샷 메시지 없이 정본 1개", async () => {
       const t = setup();
-      const trigger = t.say("@dev 요약해줘");
+      const trigger = await t.say("@dev 요약해줘");
       const run = await t.enqueue(trigger);
       await t.flush();
 
@@ -1205,7 +1207,7 @@ describe("orchestrator", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(t.adapter.calls.forget).toEqual([run.id]);
 
-      const second = await t.enqueue(t.say("@dev 둘"));
+      const second = await t.enqueue(await t.say("@dev 둘"));
       await t.flush();
       await t.orch.onCanonical(t.outbound({ runId: second.id }), "openclaw", FAKE_GATEWAY_ID);
       await vi.advanceTimersByTimeAsync(10_000);
@@ -1551,8 +1553,8 @@ describe("orchestrator", () => {
             );
           }),
       );
-      const first = await t.enqueue(t.say("@dev 하나"));
-      const second = await t.enqueue(t.say("@dev 둘"));
+      const first = await t.enqueue(await t.say("@dev 하나"));
+      const second = await t.enqueue(await t.say("@dev 둘"));
       await t.flush();
       expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([first.id]);
 
@@ -1758,8 +1760,8 @@ describe("orchestrator", () => {
     t.adapter.script(() => {
       throw new AdapterError("ADAPTER_UNAVAILABLE", "plugin not connected within 120000ms");
     });
-    const first = await t.enqueue(t.say("@dev 하나"));
-    const second = await t.enqueue(t.say("@dev 둘"));
+    const first = await t.enqueue(await t.say("@dev 하나"));
+    const second = await t.enqueue(await t.say("@dev 둘"));
     await t.flush();
 
     expect(t.runOf(first.id)).toMatchObject({ status: "error", error: { code: "ADAPTER_UNAVAILABLE" } });
@@ -1810,7 +1812,7 @@ describe("orchestrator", () => {
 
   it("상호작용 트리거는 runs.triggerInteractionId 를 채워 디스패치하고, 컨텍스트 조립 실패는 error(INTERNAL)", async () => {
     const t = setup();
-    const card = t.say("카드");
+    const card = await t.say("카드");
     const interactionId = uuid();
     t.db
       .insert(componentInteractions)
@@ -1881,8 +1883,8 @@ describe("orchestrator", () => {
     await expect(t.orch.abort(uuid())).rejects.toMatchObject({ body: { code: "NOT_FOUND" } });
 
     // 디스패치 전(세션 큐 대기) 런은 Gateway 에 보낸 적이 없어 어댑터를 부르지 않는다
-    const head = await t.enqueue(t.say("@dev 하나"));
-    const waiting = await t.enqueue(t.say("@dev 둘"));
+    const head = await t.enqueue(await t.say("@dev 하나"));
+    const waiting = await t.enqueue(await t.say("@dev 둘"));
     await t.orch.abort(waiting.id);
     expect(t.runOf(waiting.id).status).toBe("aborted");
     expect(t.adapter.calls.abort).toHaveLength(1);
@@ -2013,8 +2015,8 @@ describe("orchestrator", () => {
     const other1 = seedChannelWithAgent(t.db, { gatewayId: uuid() });
     const other2 = seedChannelWithAgent(t.db, { gatewayId: uuid() });
     const a = await t.enqueue();
-    const b = await t.enqueue(t.say("@dev hi", other1), { agentId: other1.agentId });
-    const c = await t.enqueue(t.say("@dev hi", other2), { agentId: other2.agentId });
+    const b = await t.enqueue(await t.say("@dev hi", other1), { agentId: other1.agentId });
+    const c = await t.enqueue(await t.say("@dev hi", other2), { agentId: other2.agentId });
     await t.flush();
     expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([a.id, b.id]);
     expect(t.orch.activeRuns(t.channelId)).toEqual([expect.objectContaining({ id: a.id, status: "queued" })]);
@@ -2036,7 +2038,7 @@ describe("orchestrator", () => {
     async (_label, from) => {
       const t = setup({ timeouts: { maxInflight: 1, queuedMs: undefined } });
       const other = seedChannelWithAgent(t.db, { gatewayId: uuid() });
-      const a = await t.enqueue(t.say("@dev hi", other), { agentId: other.agentId });
+      const a = await t.enqueue(await t.say("@dev hi", other), { agentId: other.agentId });
       if (from === "none") t.db.update(agents).set({ gatewayId: null }).where(eq(agents.id, t.agentId)).run();
       const b = await t.enqueue();
       await t.flush();
@@ -2134,7 +2136,7 @@ describe("orchestrator", () => {
 
   it("정본 상관관계: runId 가 없으면 세션의 미종료 런, 그다음 replyToInboundId 가 트리거한 런", async () => {
     const t = setup();
-    const trigger = t.say("@dev 하나");
+    const trigger = await t.say("@dev 하나");
     const run = await t.enqueue(trigger);
     await t.flush();
     const bySession = await t.orch.onCanonical(t.outbound(), "openclaw", FAKE_GATEWAY_ID);
@@ -2174,7 +2176,7 @@ describe("orchestrator", () => {
 
   it("Gateway 가 먼저 보낸 RUN_ERROR·RUN_ABORTED 는 종료 전이에서 다시 만들지 않는다", async () => {
     const t = setup();
-    const errored = await t.enqueue(t.say("@dev 하나"));
+    const errored = await t.enqueue(await t.say("@dev 하나"));
     await t.flush();
     t.adapter.emit({
       kind: "run_event",
@@ -2190,7 +2192,7 @@ describe("orchestrator", () => {
     expect(t.eventsOf(errored.id).map((e) => e.type)).toEqual(["RUN_QUEUED", "RUN_ERROR", "STATE_SNAPSHOT"]);
     expect(systemMessages(t.db)).toEqual([]); // Gateway 오류는 런 버블로 보인다
 
-    const aborted = await t.enqueue(t.say("@dev 둘"));
+    const aborted = await t.enqueue(await t.say("@dev 둘"));
     await t.flush();
     t.adapter.emit({
       kind: "run_event",
@@ -2403,7 +2405,7 @@ describe("orchestrator", () => {
 
     it("done(plugin) — info 「run ended」 한 줄(finalSource·durationMs), 상한 줄 없음", async () => {
       const t = setup();
-      const run = await t.enqueue(t.say("@dev 비밀 질문"));
+      const run = await t.enqueue(await t.say("@dev 비밀 질문"));
       await t.flush();
       await t.orch.signal(run.id, { kind: "gateway_started" });
       await vi.advanceTimersByTimeAsync(3_000);
@@ -2429,7 +2431,7 @@ describe("orchestrator", () => {
 
     it("queue_timeout — warn 「run closed by timeout」(queued·120s) 뒤 info 「run ended」(error·TIMEOUT)", async () => {
       const t = setup();
-      const run = await t.enqueue(t.say("@dev 비밀 질문"));
+      const run = await t.enqueue(await t.say("@dev 비밀 질문"));
       await t.flush();
       await vi.advanceTimersByTimeAsync(120_000);
 
@@ -2501,11 +2503,11 @@ describe("orchestrator", () => {
 
     it("final_timeout 은 정상 경로일 수 있어 info — 정본이 먼저 온 queued 런도, 스냅샷 경로도", async () => {
       const t = setup();
-      const early = await t.enqueue(t.say("@dev 하나"));
+      const early = await t.enqueue(await t.say("@dev 하나"));
       await t.flush();
       await t.orch.onCanonical(t.outbound({ runId: early.id, text: "비밀 답" }), "openclaw", FAKE_GATEWAY_ID);
       await vi.advanceTimersByTimeAsync(10_000);
-      const late = await t.enqueue(t.say("@dev 둘"));
+      const late = await t.enqueue(await t.say("@dev 둘"));
       await t.flush();
       await t.orch.signal(late.id, { kind: "gateway_started" });
       await t.orch.signal(late.id, { kind: "gateway_final" }, { message: "비밀 스냅샷" });
@@ -2540,10 +2542,10 @@ describe("orchestrator", () => {
 
     it("abort·Gateway 오류로 끝나도 「run ended」 한 줄, 상한 줄은 없다", async () => {
       const t = setup();
-      const aborted = await t.enqueue(t.say("@dev 하나"));
+      const aborted = await t.enqueue(await t.say("@dev 하나"));
       await t.flush();
       await t.orch.abort(aborted.id);
-      const errored = await t.enqueue(t.say("@dev 둘"));
+      const errored = await t.enqueue(await t.say("@dev 둘"));
       await t.flush();
       await t.orch.signal(errored.id, {
         kind: "gateway_error",
@@ -2566,8 +2568,8 @@ describe("orchestrator", () => {
   describe("스레드 런", () => {
     /** 루트와 그 스레드 답글 @dev 로 스레드 런 하나 */
     async function threadRun(t: ReturnType<typeof setup>) {
-      const root = t.say("루트");
-      const reply = t.say("@dev 스레드", t, root.id);
+      const root = await t.say("루트");
+      const reply = await t.say("@dev 스레드", t, root.id);
       const run = await t.enqueue(reply, { threadRootId: root.id });
       return { root, reply, run };
     }
@@ -2722,7 +2724,7 @@ describe("orchestrator", () => {
       const { root, run } = await threadRun(t);
       await t.flush();
       const threadKey = `${t.sessionKey}:thread:${root.id}`;
-      const other = t.say("다른 루트");
+      const other = await t.say("다른 루트");
       const cases: Partial<OutboundMessage>[] = [
         { runId: run.id, sessionKey: threadKey }, // threadId 없음
         { runId: run.id, sessionKey: threadKey, threadId: other.id }, // 키와 다름
@@ -2764,7 +2766,7 @@ describe("orchestrator", () => {
 
     it("런 없는 정본은 세션 키의 스레드에 저장하고, 채널 키에 threadId 가 붙으면 거절한다", async () => {
       const t = setup();
-      const root = t.say("루트");
+      const root = await t.say("루트");
       seedAgentSession(t.db, { conversationId: t.conversationId, agentId: t.agentId, threadRootId: root.id });
       const { messageId } = await t.orch.onCanonical(
         t.outbound({ text: "혼잣말", sessionKey: `${t.sessionKey}:thread:${root.id}`, threadId: root.id }),
@@ -2789,7 +2791,7 @@ describe("orchestrator", () => {
       const t = setup();
       const run = await t.enqueue();
       await t.flush();
-      const root = t.say("루트");
+      const root = await t.say("루트");
       await expect(
         t.orch.onCanonical(
           t.outbound({ runId: run.id, sessionKey: `${t.sessionKey}:thread:${root.id}`, threadId: root.id }),
@@ -2841,7 +2843,7 @@ describe("orchestrator", () => {
 
   it("Gateway 의 사유 모를 실패(unknown)는 run_error 카드 + 「다시 실행」, 사유 있는 provider_error 는 카드 없음", async () => {
     const t = setup();
-    const unknown = await t.enqueue(t.say("@dev 하나"));
+    const unknown = await t.enqueue(await t.say("@dev 하나"));
     await t.flush();
     t.adapter.emit({
       kind: "run_signal",
@@ -2860,7 +2862,7 @@ describe("orchestrator", () => {
       }),
     ]);
 
-    const provider = await t.enqueue(t.say("@dev 둘"));
+    const provider = await t.enqueue(await t.say("@dev 둘"));
     await t.flush();
     t.adapter.emit({
       kind: "run_signal",
@@ -3041,10 +3043,10 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   });
 
   /** 채널 세션 행을 T0 커서로 먼저 만들고, 에이전트 답 하나와 그 답에 리액션을 다는 손잡이를 준다 */
-  function reactionSetup() {
+  async function reactionSetup() {
     const t = setup();
     const mia = uuid();
-    t.db
+    await t.db
       .insert(users)
       .values({
         id: mia,
@@ -3059,7 +3061,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
       conversationId: t.conversationId,
       agentId: t.agentId,
     }).session;
-    const answer = createAgentMessage(t.db, new ServerBus(), {
+    const answer = await createAgentMessage(t.db, new ServerBus(), {
       conversationId: t.conversationId,
       agentId: t.agentId,
       bodyMd: "배포 순서는 먼저 DB 마이그레이션",
@@ -3086,7 +3088,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   }
 
   it("실은 것 가운데 가장 늦은 시각으로 커서를 올린다 — ack 를 기다리는 사이 달린 것은 다음 런에 남는다", async () => {
-    const t = reactionSetup();
+    const t = await reactionSetup();
     t.react("👍", 1);
     t.react("🎉", 2, t.userId);
     vi.setSystemTime(at(10));
@@ -3109,7 +3111,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   });
 
   it("drop 이면 커서를 올리지 않는다 — 다음 런에 다시 실린다", async () => {
-    const t = reactionSetup();
+    const t = await reactionSetup();
     t.react("👍", 1);
     t.adapter.script(() => ({ admission: "drop", reason: "bot-loop-protection" }));
     const dropped = await t.enqueue();
@@ -3125,7 +3127,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   });
 
   it("send 가 던지면 커서를 올리지 않는다 — 다음 런에 다시 실린다", async () => {
-    const t = reactionSetup();
+    const t = await reactionSetup();
     t.react("👍", 1);
     t.adapter.script(() => {
       throw new AdapterError("ADAPTER_UNAVAILABLE", "plugin gone");
@@ -3142,7 +3144,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   });
 
   it("ack 전에 중지한 런은 늦게 받아들여져도 커서를 올리지 않는다 — 다음 런에 다시 실린다(Review Focus 2)", async () => {
-    const t = reactionSetup();
+    const t = await reactionSetup();
     t.react("👍", 1);
     let accept: (() => void) | undefined;
     t.adapter.script(
@@ -3166,7 +3168,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   });
 
   it("커서가 null 인 세션은 싣지 않고, 받아들여지면 그때 시각으로 채운다", async () => {
-    const t = reactionSetup();
+    const t = await reactionSetup();
     t.db.update(agentSessions).set({ reactionsSeenAt: null }).where(eq(agentSessions.id, t.session.id)).run();
     t.react("👍", 1);
     vi.setSystemTime(at(10));
@@ -3186,7 +3188,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   // 러너 대기열에 선 것도 send 가 성공한 것이다(리액션 스펙 「런에 싣기」 절) — 그 런이 시작 전에 중지돼도 다시 싣지 않는다
   // (OpenClaw 의 ack 뒤 중지와 같은 꼴)
   it("러너가 자기 대기열에 세운 런(queued: true)도 받아들여진 것이라 커서를 올린다 — 다음 런에 다시 싣지 않는다", async () => {
-    const t = reactionSetup();
+    const t = await reactionSetup();
     t.adapter.setCapabilities({
       agentsList: true,
       configSet: true,
@@ -3210,7 +3212,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   });
 
   it("싣지 않은 런은 커서를 건드리지 않는다", async () => {
-    const t = reactionSetup();
+    const t = await reactionSetup();
     vi.setSystemTime(at(10));
     await t.enqueue();
     await t.flush();
@@ -3220,7 +3222,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
   });
 
   it("러너 세션을 새로 여는 런(채널 규칙 리비전 변경)은 그 전에 달린 리액션을 싣지 않는다 — 판정 뒤의 커서로 고른다", async () => {
-    const t = reactionSetup();
+    const t = await reactionSetup();
     t.adapter.setCapabilities({
       agentsList: true,
       configSet: true,
@@ -3254,8 +3256,8 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     vi.useRealTimers();
   });
 
-  const commandRun = (t: ReturnType<typeof setup>, body: string, name: string, args = "") =>
-    t.enqueue(t.say(body), { triggerKind: "command", command: { name, args } });
+  const commandRun = async (t: ReturnType<typeof setup>, body: string, name: string, args = "") =>
+    t.enqueue(await t.say(body), { triggerKind: "command", command: { name, args } });
   const agentMessages = (db: DbOrTx) =>
     db.select().from(messages).where(eq(messages.authorType, "agent")).all().map(rowToMessage);
 
@@ -3266,13 +3268,13 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     expect(t.adapter.calls.send).toHaveLength(1);
     expect(t.adapter.calls.send[0]?.command).toEqual({ name: "think", args: "high" });
     // 평범한 멘션 런에는 싣지 않는다
-    await t.enqueue(t.say("@dev 안녕"));
+    await t.enqueue(await t.say("@dev 안녕"));
     await t.orch.stop();
   });
 
   it("평범한 멘션 런의 deliver 에는 command 가 없다", async () => {
     const t = setup();
-    await t.enqueue(t.say("@dev /status 는 뭐야"));
+    await t.enqueue(await t.say("@dev /status 는 뭐야"));
     await t.flush();
     expect(t.adapter.calls.send[0]?.command).toBeUndefined();
     await t.orch.stop();
@@ -3317,7 +3319,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
   it("non-command handled drop still errors", async () => {
     const t = setup();
     t.adapter.script(() => ({ admission: "drop", reason: "handled" }));
-    const run = await t.enqueue(t.say("@dev 안녕"));
+    const run = await t.enqueue(await t.say("@dev 안녕"));
     await t.flush();
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "DROPPED:handled" } });
     await t.orch.stop();
@@ -3325,7 +3327,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
 
   it("평범한 런의 빈 final 은 「완료」 줄을 남기지 않는다", async () => {
     const t = setup();
-    const run = await t.enqueue(t.say("@dev 안녕"));
+    const run = await t.enqueue(await t.say("@dev 안녕"));
     await t.flush();
     await t.orch.signal(run.id, { kind: "gateway_final" }, { message: "" });
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_TIMEOUTS.finalizingMs);
@@ -3336,7 +3338,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
 
   it("명령 런이 명령 없이 들어오면(서버를 다시 띄운 뒤 트리거 글이 명령이 아니다) 평범한 글로 보내지 않고 닫는다", async () => {
     const t = setup();
-    const run = await t.enqueue(t.say("@dev 안녕"), { triggerKind: "command" });
+    const run = await t.enqueue(await t.say("@dev 안녕"), { triggerKind: "command" });
     await t.flush();
     expect(t.adapter.calls.send).toHaveLength(0);
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
@@ -3345,7 +3347,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
 
   it("다시 푼 명령이 막히는 것이면 보내지 않고 VALIDATION 으로 닫는다(재리뷰 N7)", async () => {
     const t = setup();
-    const run = await t.enqueue(t.say("@dev /think high /elevated full"), { triggerKind: "command" });
+    const run = await t.enqueue(await t.say("@dev /think high /elevated full"), { triggerKind: "command" });
     await t.flush();
     expect(t.adapter.calls.send).toHaveLength(0);
     expect(t.runOf(run.id)).toMatchObject({
@@ -3357,7 +3359,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
 
   it("맡을 때 명령이 없으면 트리거 글을 다시 푼다", async () => {
     const t = setup();
-    await t.enqueue(t.say("@dev /help"), { triggerKind: "command" });
+    await t.enqueue(await t.say("@dev /help"), { triggerKind: "command" });
     await t.flush();
     expect(t.adapter.calls.send[0]?.command).toEqual({ name: "help", args: "" });
     await t.orch.stop();
@@ -3394,7 +3396,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
 
   it("첫 런은 필드가 없고, 둘째 런은 첫 런의 트리거 글 시각을 싣는다 — 커서는 ack 가 아니라 런 시작에서 오른다", async () => {
     const t = setup();
-    const m1 = t.say("@dev 첫째");
+    const m1 = await t.say("@dev 첫째");
     const first = await t.enqueue(m1);
     await t.flush();
     expect(t.adapter.calls.send[0]?.context.deliveredUpTo).toBeUndefined();
@@ -3404,7 +3406,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     expect(sessionRow(t)?.deliveredUpTo?.toISOString()).toBe(m1.createdAt);
     await finish(t, first.id);
     vi.setSystemTime(new Date("2026-11-27T00:01:00.000Z"));
-    const second = await t.enqueue(t.say("@dev 둘째"));
+    const second = await t.enqueue(await t.say("@dev 둘째"));
     await t.flush();
     expect(t.adapter.calls.send[1]?.context.deliveredUpTo).toBe(m1.createdAt);
     await finish(t, second.id);
@@ -3412,7 +3414,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
   });
 
   const startedRun = async (t: ReturnType<typeof setup>, text: string) => {
-    const m = t.say(text);
+    const m = await t.say(text);
     const run = await t.enqueue(m);
     await t.flush();
     await t.orch.signal(run.id, { kind: "gateway_started" });
@@ -3424,12 +3426,12 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     const t = setup();
     const m1 = await startedRun(t, "@dev 첫째");
     vi.setSystemTime(new Date("2026-11-27T00:01:00.000Z"));
-    const rejected = await t.enqueue(t.say("@dev 천장에 걸림"));
+    const rejected = await t.enqueue(await t.say("@dev 천장에 걸림"));
     await t.flush();
     await t.orch.signal(rejected.id, { kind: "gateway_error", code: "RUNNER_CEILING", message: "x" });
     expect(sessionRow(t)?.deliveredUpTo?.toISOString()).toBe(m1.createdAt);
     vi.setSystemTime(new Date("2026-11-27T00:02:00.000Z"));
-    await t.enqueue(t.say("@dev 다시 해 줘"));
+    await t.enqueue(await t.say("@dev 다시 해 줘"));
     await t.flush();
     expect(t.adapter.calls.send.at(-1)?.context.deliveredUpTo).toBe(m1.createdAt);
     await t.orch.stop();
@@ -3440,13 +3442,13 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     const m1 = await startedRun(t, "@dev 첫째");
     vi.setSystemTime(new Date("2026-11-27T00:01:00.000Z"));
     t.adapter.script((input) => ({ admission: "dispatch", providerRunId: input.runId, queued: true }));
-    const waiting = await t.enqueue(t.say("@dev 기다림"));
+    const waiting = await t.enqueue(await t.say("@dev 기다림"));
     await t.flush();
     await t.orch.abort(waiting.id);
     expect(sessionRow(t)?.deliveredUpTo?.toISOString()).toBe(m1.createdAt);
     t.adapter.script(() => ({ admission: "dispatch" }));
     vi.setSystemTime(new Date("2026-11-27T00:02:00.000Z"));
-    await t.enqueue(t.say("@dev 다음"));
+    await t.enqueue(await t.say("@dev 다음"));
     await t.flush();
     expect(t.adapter.calls.send.at(-1)?.context.deliveredUpTo).toBe(m1.createdAt);
     await t.orch.stop();
@@ -3455,7 +3457,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
   it("drop 이면 커서를 올리지 않는다", async () => {
     const t = setup();
     t.adapter.script(() => ({ admission: "drop", reason: "bot-loop-protection" }));
-    await t.enqueue(t.say("@dev 첫째"));
+    await t.enqueue(await t.say("@dev 첫째"));
     await t.flush();
     expect(sessionRow(t)?.deliveredUpTo).toBeNull();
     await t.orch.stop();
@@ -3463,7 +3465,10 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
 
   it("명령 런은 대화 블록을 싣지 않으니 커서를 올리지 않는다", async () => {
     const t = setup();
-    await t.enqueue(t.say("@dev /status"), { triggerKind: "command", command: { name: "status", args: "" } });
+    await t.enqueue(await t.say("@dev /status"), {
+      triggerKind: "command",
+      command: { name: "status", args: "" },
+    });
     await t.flush();
     expect(t.adapter.calls.send).toHaveLength(1);
     expect(sessionRow(t)?.deliveredUpTo).toBeNull();
@@ -3472,11 +3477,11 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
 
   it("스레드 세션은 대화 세션과 따로 — 첫 스레드 런은 필드가 없다", async () => {
     const t = setup();
-    const root = t.say("루트 글");
-    const first = await t.enqueue(t.say("@dev 대화"));
+    const root = await t.say("루트 글");
+    const first = await t.enqueue(await t.say("@dev 대화"));
     await t.flush();
     await finish(t, first.id);
-    const reply = t.say("@dev 스레드", undefined, root.id);
+    const reply = await t.say("@dev 스레드", undefined, root.id);
     const threadRun = await t.enqueue(reply, { threadRootId: root.id, rootMessageId: root.id });
     await t.flush();
     expect(t.adapter.calls.send[1]?.threadId).toBe(root.id);
