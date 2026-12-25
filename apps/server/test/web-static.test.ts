@@ -161,6 +161,8 @@ describe("서버가 웹을 낸다(DODOK_WEB_DIR)", () => {
     }
     // 백엔드 라우트는 그대로
     expect((await get("/healthz")).json()).toEqual({ ok: true, db: "ok" });
+    expect((await get("/health")).json()).toEqual({ status: "ok" });
+    expect((await get("/ready")).json()).toEqual({ status: "ready", checks: { database: "ok" } });
   });
 
   it("라우트가 정한 보안 헤더는 덮지 않는다 — 첨부 받기는 sandbox CSP 하나만(앱 CSP 가 섞이지 않는다), HSTS 는 함께", async () => {

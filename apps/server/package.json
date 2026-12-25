@@ -23,6 +23,7 @@
     "@fastify/rate-limit": "11.2.0",
     "@modelcontextprotocol/sdk": "1.32.0",
     "@sillplate/config": "0.2.0",
+    "@sillplate/http": "0.2.1",
     "better-auth": "1.7.7",
     "better-sqlite3": "13.0.3",
     "drizzle-orm": "0.45.2",

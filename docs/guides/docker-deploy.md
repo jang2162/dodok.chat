@@ -12,7 +12,7 @@ dodok 은 **앱 컨테이너 하나**다 — 서버가 웹 화면·API·실시�
 - **서비스 `app` 하나.** 이미지는 저장소 루트 `Dockerfile` 로 [A] 에서 빌드한다(레지스트리 없음 — `pull_policy: build`). 이미지가 서버 번들·마이그레이션·플러그인 tgz·러너 tgz·빌드된 웹을 함께 품는다.
 - **포트** — 컨테이너 3000. 호스트에는 `127.0.0.1:${DODOK_HTTP_PORT:-3000}` 루프백에만 연다 — 프록시 없이 바깥에 드러나지 않게. 프록시가 컨테이너면 서버 덮어쓰기 파일로 이 포트도 닫는다(「프록시 붙이기」).
 - **데이터** — 볼륨 `dodok_dodok-data` 하나(`/data` — DB·첨부·VAPID 키·Gateway 디바이스·백업).
-- **서버가 웹을 내는 규칙** — `/api/*`·`/socket.io/*`·`/bridge/*`·`/runner/*`·`/hooks/*`·`/mcp`·`/healthz`·`/llms.txt` 는 서버 라우트이고 없는 경로는 서버의 JSON 404 다(웹 화면으로 떨어지지 않는다). `/assets/*` 는 있는 파일만 `Cache-Control: public, max-age=31536000, immutable`, 없는 청크는 404. 나머지 GET·HEAD 는 파일이 있으면 그 파일, 없으면 `index.html` 이고 둘 다 `no-cache`(`sw.js`·매니페스트 포함 — 서비스 워커가 캐시되면 새 버전이 안 뜬다). 텍스트 파일은 이미지 빌드가 미리 만든 `.br`·`.gz` 를 `Accept-Encoding` 에 맞춰 낸다. 모든 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`·CSP(아래 「보안」), `PUBLIC_URL` 이 `https:` 면 `Strict-Transport-Security: max-age=31536000` 도.
+- **서버가 웹을 내는 규칙** — `/api/*`·`/socket.io/*`·`/bridge/*`·`/runner/*`·`/hooks/*`·`/mcp`·`/healthz`·`/health`·`/ready`·`/llms.txt` 는 서버 라우트이고 없는 경로는 서버의 JSON 404 다(웹 화면으로 떨어지지 않는다). `/assets/*` 는 있는 파일만 `Cache-Control: public, max-age=31536000, immutable`, 없는 청크는 404. 나머지 GET·HEAD 는 파일이 있으면 그 파일, 없으면 `index.html` 이고 둘 다 `no-cache`(`sw.js`·매니페스트 포함 — 서비스 워커가 캐시되면 새 버전이 안 뜬다). 텍스트 파일은 이미지 빌드가 미리 만든 `.br`·`.gz` 를 `Accept-Encoding` 에 맞춰 낸다. 모든 응답에 `X-Content-Type-Options: nosniff`·`Referrer-Policy: strict-origin-when-cross-origin`·CSP(아래 「보안」), `PUBLIC_URL` 이 `https:` 면 `Strict-Transport-Security: max-age=31536000` 도.
 - **HTTPS·인증서·도메인은 프록시 몫**이다. 앱은 TLS 를 하지 않는다.
 
 ## 시크릿 규칙
@@ -221,7 +221,7 @@ docker compose exec app node dist/backup.js
 ### 프록시가 갖출 것
 
 - **HTTPS** — 인증서·TLS 는 프록시가 끝낸다. 앱까지는 HTTP 다. 세션 쿠키의 `Secure`·wire 핸드셰이크 `Origin` 검사·HSTS·초대·웹훅 링크는 모두 `PUBLIC_URL`·`DODOK_BRIDGE_URL` 로 정해지므로 프록시 → 앱 구간이 HTTP 여도 쿠키는 `Secure` 로 나가고 wire 가 붙는다.
-- **모든 경로를 앱 포트 하나로** — 대상은 `http://127.0.0.1:<DODOK_HTTP_PORT>`(호스트에 깐 프록시) 또는 `http://dodok-app:3000`(공유 네트워크의 별칭 — 컨테이너 프록시). 경로를 골라 넘기는 프록시면 웹 화면(`/`·`/assets/*`·`/sw.js` …)과 함께 `/api`·`/socket.io`·`/bridge`·`/runner`·`/hooks`·`/mcp`·`/healthz`·`/llms.txt` 를 모두 넘긴다 — 하나가 빠지면 그 기능만 조용히 404 다.
+- **모든 경로를 앱 포트 하나로** — 대상은 `http://127.0.0.1:<DODOK_HTTP_PORT>`(호스트에 깐 프록시) 또는 `http://dodok-app:3000`(공유 네트워크의 별칭 — 컨테이너 프록시). 경로를 골라 넘기는 프록시면 웹 화면(`/`·`/assets/*`·`/sw.js` …)과 함께 `/api`·`/socket.io`·`/bridge`·`/runner`·`/hooks`·`/mcp`·`/healthz`·`/health`·`/ready`·`/llms.txt` 를 모두 넘긴다 — 하나가 빠지면 그 기능만 조용히 404 다.
 - **WebSocket** — `/socket.io/` 의 업그레이드를 넘긴다(nginx 는 `proxy_http_version 1.1` 과 `Upgrade`·`Connection` 머리). 웹·플러그인·러너의 연결은 늘 열려 있고 Socket.IO 가 25초마다 핑을 보낸다 — 유휴 상한이 그보다 길어야 한다(넉넉히 몇 분 — 아래 예시는 1시간).
 - **본문 크기** — 32 MB 이상(사람·에이전트 파일 20 MiB + 여유). 작으면(nginx 기본 `client_max_body_size 1m`) 첨부가 프록시의 413 으로 끊긴다.
 - **`X-Forwarded-For`** — 받은 값 뒤에 연결 주소를 덧붙이거나(nginx `$proxy_add_x_forwarded_for`) 연결 주소로 덮는다. 둘 다 된다 — 앱이 `TRUST_PROXY` 의 주소만 믿고 오른쪽부터 그 주소를 건너뛴 첫 주소를 클라이언트로 삼는다(아래 「신뢰 주소 — `TRUST_PROXY`」).
@@ -753,6 +753,8 @@ docker compose logs app | grep '"event":"ops.'
 ```
 
 **`/healthz`** — 인증 없이 열려 있고 본문은 `{"ok":true,"db":"ok"}`(DB 를 못 읽으면 503 `{"ok":false,"db":"error"}`)뿐이다. 워크스페이스 id·어댑터 상세는 admin 이상만 읽는 `GET /api/v1/ops/status`(운영 화면이 읽는 것)에만 있다.
+
+**`/ready`·`/health`·`/api/config`** — 역시 인증 없이 열려 있다. `/ready` 는 요청을 받을 수 있는지(`{"status":"ready","checks":{"database":"ok"}}`, 아니면 503), `/health` 는 프로세스가 살아 있는지만, `/api/config` 는 배포 형태와 공개 주소 둘만 낸다. `/healthz` 는 그대로 남아 있어 지금 쓰는 감시를 바꿀 것이 없다.
 
 **디스크 여유** — 부팅 때와 10분마다 `DODOK_DATA_DIR` 이 든 파일 시스템을 잰다. 여유가 1 GiB 미만 **또는** 5% 미만이면 사건 「디스크 여유 부족」(주의), **256 MiB 미만이면 오류이고 첨부 업로드(사람·에이전트 업로드 모두)를 507 `INSUFFICIENT_STORAGE` 로 거절한다** — SQLite 가 쓸 자리를 남긴다. 웹 칩은 「서버 디스크 여유가 부족해 올리지 못했습니다」. 공간을 비우면 다음 측정(최대 10분 뒤, 또는 `restart app`)부터 다시 받는다. 재지 못하면(`statfs` 실패, 또는 한 번의 측정이 5초를 넘김 — 네트워크 파일 시스템이 멈췄을 때, 로그 `disk check failed` 의 `code: "timeout"`) 「알 수 없음」이고 업로드는 막지 않는다. 멈춘 측정이 끝날 때까지는 다시 재지 않는다.
 

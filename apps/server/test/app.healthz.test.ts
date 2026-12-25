@@ -32,6 +32,41 @@ describe("createApp", () => {
     expect(res.statusCode).toBe(503);
     expect(res.json()).toEqual({ ok: false, db: "error" });
   });
+  it("/health 는 살아 있음만, /ready 는 db 까지 본다", async () => {
+    app = await bootTestApp();
+    const health = await app.fastify.inject({ method: "GET", url: "/health" });
+    expect([health.statusCode, health.json()]).toEqual([200, { status: "ok" }]);
+    const ready = await app.fastify.inject({ method: "GET", url: "/ready" });
+    expect([ready.statusCode, ready.json()]).toEqual([200, { status: "ready", checks: { database: "ok" } }]);
+
+    app.db.$client.close();
+    expect((await app.fastify.inject({ method: "GET", url: "/health" })).statusCode).toBe(200);
+    const down = await app.fastify.inject({ method: "GET", url: "/ready" });
+    expect(down.statusCode).toBe(503);
+    expect(down.headers["content-type"]).toContain("application/problem+json");
+    expect(down.json()).toMatchObject({ code: "unavailable", checks: { database: "failed" } });
+  });
+  it("/api/config 는 로그인 없이 공개 값 둘만 낸다", async () => {
+    app = await bootTestApp();
+    const res = await app.fastify.inject({ method: "GET", url: "/api/config" });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.json()).toEqual({ deploymentMode: "selfhost", publicUrl: "http://localhost:5173" });
+  });
+  it("모든 답에 요청 번호가 붙고, 믿을 수 없는 번호는 되돌려 주지 않는다", async () => {
+    app = await bootTestApp();
+    const id = async (sent?: string) =>
+      (
+        await app!.fastify.inject({
+          method: "GET",
+          url: "/healthz",
+          headers: sent === undefined ? {} : { "x-request-id": sent },
+        })
+      ).headers["x-request-id"];
+    expect(await id()).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await id("trace-0123456789")).toBe("trace-0123456789");
+    expect(await id("줄\u0001바꿈 <b>")).toMatch(/^[0-9a-f-]{36}$/);
+  });
   it("워크스페이스가 없으면 부팅 때 하나 만든다", async () => {
     app = await bootTestApp();
     const rows = app.db.select().from(workspaces).all();

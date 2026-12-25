@@ -252,6 +252,8 @@ describe("NAVIGATION_DENYLIST", () => {
       "/llms.txt",
       "/llms.txt?x=1",
       "/llms.txt?",
+      "/health",
+      "/ready?x=1",
       "/api/v1/me",
       "/api/v1/me?x=1",
       "/socket.io/?EIO=4",

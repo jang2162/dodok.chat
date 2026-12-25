@@ -18,9 +18,14 @@ export function safeNotificationUrl(url: unknown): string {
 
 /**
  * SPA 탐색 폴백(index.html)에서 뺄 경로 — /api·/socket.io 는 네트워크만(스펙 3장). /llms.txt 는 서버가 내는 노드 설치 안내서라
- * 사람이 주소창으로 열어도 서버까지 가야 한다. workbox 는 `pathname + search` 에 맞춰 보므로 끝은 `$` 가 아니라 쿼리까지 받는다
+ * 사람이 주소창으로 열어도 서버까지 가야 한다. 상태 확인(/health·/ready)도 같다. workbox 는 `pathname + search` 에 맞춰 보므로 끝은 `$` 가 아니라 쿼리까지 받는다
  */
-export const NAVIGATION_DENYLIST: RegExp[] = [/^\/api\//, /^\/socket\.io\//, /^\/llms\.txt(\?|$)/];
+export const NAVIGATION_DENYLIST: RegExp[] = [
+  /^\/api\//,
+  /^\/socket\.io\//,
+  /^\/llms\.txt(\?|$)/,
+  /^\/(health|ready)(\?|$)/,
+];
 
 /** 대기 중인 새 서비스 워커를 넘길 메시지인가 — 앱이 「새로고침」을 누를 때만 `{ type: "SKIP_WAITING" }` 을 보낸다(스펙 결정 7) */
 export function isSkipWaitingMessage(data: unknown): boolean {

@@ -22,6 +22,7 @@ import { clientAddressOf, fastifyTrustProxy, parseTrustProxy } from "./http/clie
 import { HttpError, httpStatusToErrorCode } from "./http/errors";
 import { allowedOrigins } from "./http/origins";
 import { registerWebStatic } from "./http/web-static";
+import { fastifyRequestIdOptions, registerCore } from "@sillplate/http/fastify";
 import { createLogger, type Logger, RedactingLogController, requestLogSerializer } from "./logger";
 import { registerAdapterRoutes } from "./modules/adapter/routes";
 import { createAgentCommandsService } from "./modules/agents/commands";
@@ -307,6 +308,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       loggerInstance,
       trustProxy: fastifyTrustProxy(trustProxy),
       logController: new RedactingLogController(),
+      ...fastifyRequestIdOptions,
     });
     undo.push({ step: "fastify", run: () => fastify.close() });
     // 종료 ①: close() 가 켠다 — 새 wire 연결을 인증보다 먼저 거부하고(아래 io.use), 끝나는 HTTP 응답마다 쉬는 연결을 닫는다
@@ -340,6 +342,10 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       }
       logger.error({ err: error }, "unhandled");
       return reply.status(500).send({ code: "INTERNAL", message: "internal error" });
+    });
+    fastify.addHook("onRequest", (request, reply, done) => {
+      reply.header("X-Request-Id", request.id);
+      done();
     });
     // 빌드된 웹·보안 헤더(앱 컨테이너 하나 스펙 3.2). 보안 헤더 훅이 뒤에 붙는 모든 라우트에 걸리게 라우트보다 먼저 둔다
     let llmsTxt = "";
@@ -1010,6 +1016,23 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       control,
       guard: { guard: new BridgeAuthGuard(limits.bridgeFail), now: limitClock, onBlocked: onAuthBlocked },
       serverVersion,
+    });
+    // 새 오류 형식(problem+json)과 예약 경로 검사는 이 안에만 걸린다. 바깥에 걸면 없는 주소에 온 깨진 본문까지 새 형식으로 나가,
+    // 이미 나간 러너·플러그인·데스크톱 앱이 읽는 { code, message } 가 바뀐다
+    await fastify.register(async (core) => {
+      await registerCore(core, {
+        publicConfig: () => config.publicValues,
+        readiness: [
+          {
+            name: "database",
+            check: async () => {
+              if (shuttingDown) throw new Error("shutting down");
+              if (!pingDb(db, logger)) throw new Error("database unavailable");
+            },
+          },
+        ],
+        notFoundHandler: false,
+      });
     });
     // 인증 없이 열려 있다 — 워크스페이스 id·어댑터 상세는 내놓지 않는다(운영 보강 스펙 8장, 상세는 owner 전용 ops/status)
     fastify.get("/healthz", async (_request, reply) => {
