@@ -515,11 +515,13 @@ describe("closing", () => {
     const rb = t.latest(t.fin, sub);
     await t.services.orchestrator.signal(rb.id, { kind: "gateway_started" });
 
-    expect(t.services.subsessions.reserveCloseByRun({ run: rb, result: "oxc 는 그대로 둔다" })).toEqual({
-      closing: true,
-      conversationId: sub,
-      openDescendants: 0,
-    });
+    expect(await t.services.subsessions.reserveCloseByRun({ run: rb, result: "oxc 는 그대로 둔다" })).toEqual(
+      {
+        closing: true,
+        conversationId: sub,
+        openDescendants: 0,
+      },
+    );
     expect(t.conv(sub).subsession?.state).toBe("closing");
     expect(t.conv(sub).closedAt).toBeUndefined();
 
@@ -548,7 +550,9 @@ describe("closing", () => {
     // 닫기 예약 중 두 번째 호출은 CONFLICT
     expect(
       await codeOf(
-        Promise.resolve().then(() => t.services.subsessions.reserveCloseByRun({ run: rb, result: "x" })),
+        Promise.resolve().then(async () =>
+          t.services.subsessions.reserveCloseByRun({ run: rb, result: "x" }),
+        ),
       ),
     ).toBe("CONFLICT");
   });
@@ -558,7 +562,9 @@ describe("closing", () => {
     const ra = await t.delegatorRun();
     expect(
       await codeOf(
-        Promise.resolve().then(() => t.services.subsessions.reserveCloseByRun({ run: ra, result: "x" })),
+        Promise.resolve().then(async () =>
+          t.services.subsessions.reserveCloseByRun({ run: ra, result: "x" }),
+        ),
       ),
     ).toBe("VALIDATION");
   });
@@ -577,7 +583,7 @@ describe("closing", () => {
     expect(t.conv(sub).subsession?.state).toBe("needs_attention");
     expect(t.attention).toEqual([{ conversationId: sub, userIds: [t.userId] }]);
     // 같은 종료가 다시 와도 다시 알리지 않는다
-    t.services.subsessions.onRunState(toRunState(getRun(t.db, rb.id) as Run));
+    await t.services.subsessions.onRunState(toRunState(getRun(t.db, rb.id) as Run));
     expect(t.attention).toHaveLength(1);
     // 사람이 답해 새 런이 서면 벗어나고, 그 런이 또 닫지 않고 끝나면 다시 알린다
     await t.human(sub, "@fin 바꿈으로 둬");
@@ -614,7 +620,7 @@ describe("closing", () => {
         .get()?.at;
     expect(notified()).toBeNull();
     // 다시 연 뒤 런 없이 끝남을 다시 재도(늦게 온 종료) 알림이 간다 — 앞 알림 표시가 막지 않는다
-    t.services.subsessions.onRunState(toRunState(getRun(t.db, rb.id) as Run));
+    await t.services.subsessions.onRunState(toRunState(getRun(t.db, rb.id) as Run));
     expect(t.attention).toHaveLength(2);
     // 새 런이 서고 닫지 않고 끝나면 또 알린다
     await t.human(sub, "@fin 다시 봐 줘");
@@ -777,7 +783,7 @@ describe("closing", () => {
     const t = boot();
     const { opened, sub, rb, nested, grand } = await nestedOpen(t);
 
-    expect(t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" })).toEqual({
+    expect(await t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" })).toEqual({
       closing: true,
       conversationId: sub,
       openDescendants: 1,
@@ -894,7 +900,7 @@ describe("closing", () => {
       });
       await abort(id);
     });
-    t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
+    await t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
     await t.reply(rb, "정리 끝");
     await t.settle();
     expect(t.conv(sub).subsession?.state).toBe("closed");
@@ -905,7 +911,7 @@ describe("closing", () => {
   it("an agent cannot open a subsession inside one that is closing", async () => {
     const t = boot();
     const { sub, rb } = await nestedOpen(t);
-    t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
+    await t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
     expect(
       await codeOf(
         t.services.subsessions.openByAgent({ run: rb, targets: [{ handle: "dev", brief: "넷" }] }),
@@ -918,7 +924,7 @@ describe("closing", () => {
   it("a person cannot open a subsession inside one that is closing", async () => {
     const t = boot();
     const { sub, rb } = await nestedOpen(t);
-    t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
+    await t.services.subsessions.reserveCloseByRun({ run: rb, result: "다 봤어요" });
     expect(
       await codeOf(
         t.services.subsessions.openByPerson({
@@ -945,7 +951,7 @@ describe("closing", () => {
     // 주체 확인과 예약 사이에 런이 끝났다 — onRunState 는 이미 지나갔다
     await t.reply(rb, "다 봤어요");
     expect(getRun(t.db, rb.id)?.status).toBe("done");
-    t.services.subsessions.reserveCloseByRun({ run: rb, result: "끝난 뒤 보고" });
+    await t.services.subsessions.reserveCloseByRun({ run: rb, result: "끝난 뒤 보고" });
     await t.settle();
     expect(t.conv(sub).subsession).toMatchObject({ state: "closed", resultText: "끝난 뒤 보고" });
     expect(t.runsOf(t.dev, t.main).map((r) => r.triggerKind)).toEqual(["mention", "gather"]);

@@ -270,7 +270,7 @@ describe("runs.requested_by", () => {
       createdAt: new Date(),
     });
     updateRun(app.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
-    const notice = createSystemMessage(app.db, app.bus, {
+    const notice = await createSystemMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       kind: "run_error",
       bodyMd: `@${a.handle} 실행이 실패했습니다: TIMEOUT`,

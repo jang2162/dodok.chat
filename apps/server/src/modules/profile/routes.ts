@@ -15,7 +15,7 @@ export type ProfileRouteContext = {
   bus: ServerBus;
   workspaceId: string;
   /** 수동 모드가 바뀐 뒤 — 접속 점을 다시 계산한다(presence 허브) */
-  onModeChanged?: (userId: string) => void;
+  onModeChanged?: (userId: string) => Promise<void>;
   /** 만료 판정 시계(기본 new Date) */
   now?: () => Date;
 };
@@ -32,9 +32,9 @@ export function registerProfileRoutes(fastify: FastifyInstance, ctx: ProfileRout
       const me = sessionUser(request);
       const { status, messageChanged, modeChanged } = await updateMyStatus(ctx.db, me.id, body, now());
       // 본인의 다른 탭·기기 — 수동 모드는 이 길로만 간다(사람 목록에 싣지 않는다)
-      ctx.bus.emit("me.status", { userId: me.id, status });
-      if (messageChanged) broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
-      if (modeChanged) ctx.onModeChanged?.(me.id);
+      await ctx.bus.emit("me.status", { userId: me.id, status });
+      if (messageChanged) await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
+      if (modeChanged) await ctx.onModeChanged?.(me.id);
       return { status };
     }),
   );

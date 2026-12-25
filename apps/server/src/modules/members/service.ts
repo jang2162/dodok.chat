@@ -183,7 +183,7 @@ export async function deactivateMember(
     try {
       await (await deps.auth.$context).internalAdapter.deleteUserSessions(userId);
     } catch (err) {
-      deps.ops.record({
+      await deps.ops.record({
         kind: "member_deactivate_failed",
         key: `member:${userId}`,
         severity: "error",
@@ -201,7 +201,7 @@ export async function deactivateMember(
       );
       throw apiError("INTERNAL", "요청을 마치지 못했다");
     }
-    if (changed) emitMemberChannels(deps, userId);
+    if (changed) await emitMemberChannels(deps, userId);
   });
 }
 
@@ -232,7 +232,7 @@ export async function reactivateMember(
         .run();
       return true;
     });
-    if (changed) emitMemberChannels(deps, userId);
+    if (changed) await emitMemberChannels(deps, userId);
   });
 }
 
@@ -268,14 +268,17 @@ export async function hideInactiveMembers(db: DbOrTx, workspaceId: string, actor
 }
 
 /** 그 사람이 참여한 채널마다 channel.member.changed — 비활성 멤버는 listMembers 가 거르므로 비활성화·다시 활성화 모두 목록이 바뀐다 */
-function emitMemberChannels(deps: Pick<MemberStateDeps, "db" | "bus">, userId: string): void {
-  const rows = deps.db
+async function emitMemberChannels(deps: Pick<MemberStateDeps, "db" | "bus">, userId: string): Promise<void> {
+  const rows = await deps.db
     .select({ channelId: channelMembers.channelId })
     .from(channelMembers)
     .where(and(eq(channelMembers.memberType, "user"), eq(channelMembers.memberId, userId)))
     .all();
   for (const { channelId } of rows) {
-    deps.bus.emit("channel.member.changed", { channelId, members: listChannelMembers(deps.db, channelId) });
+    await deps.bus.emit("channel.member.changed", {
+      channelId,
+      members: listChannelMembers(deps.db, channelId),
+    });
   }
 }
 

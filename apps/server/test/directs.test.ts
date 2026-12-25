@@ -955,7 +955,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
       createdAt: new Date(),
     });
     updateRun(app.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
-    const notice = createSystemMessage(app.db, app.bus, {
+    const notice = await createSystemMessage(app.db, app.bus, {
       conversationId,
       kind: "run_error",
       bodyMd: `@${dev.handle} 실행이 실패했습니다: TIMEOUT`,
@@ -1077,7 +1077,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     expect(sentTo(mia).filter((s) => s.payload.kind === "approval")).toEqual([]);
     expect(sentTo(owner).filter((s) => s.payload.tag === `approval:${approval.id}`)).toEqual([]);
     sent = [];
-    createSystemMessage(app.db, app.bus, {
+    await createSystemMessage(app.db, app.bus, {
       conversationId,
       kind: "run_error",
       bodyMd: "실패",

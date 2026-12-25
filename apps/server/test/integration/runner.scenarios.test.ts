@@ -812,7 +812,11 @@ describe("러너 통합 시나리오", () => {
 
   it("끊긴 러너의 토큰을 폐기해도 204 이고 다른 사건은 건드리지 않는다 — 폐기된 토큰은 다시 붙을 수 없다 [리뷰 M2]", async () => {
     const { issued, runner } = await start(undefined, { deps: { disconnectEventMs: 300 } });
-    const other = live.app.ops.record({ kind: "gateway_down", key: issued.record.id, severity: "warn" });
+    const other = await live.app.ops.record({
+      kind: "gateway_down",
+      key: issued.record.id,
+      severity: "warn",
+    });
     expect(other).not.toBeNull();
     runner.disconnect();
     await new Promise((resolve) => setTimeout(resolve, 600));

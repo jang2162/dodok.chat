@@ -48,6 +48,6 @@ export function listPeople(db: DbOrTx, workspaceId: string, now: Date = new Date
 }
 
 /** 사람 목록이 바뀐 뒤(가입·역할·표시 이름·비활성화·다시 활성화) 부른다 — 워크스페이스 방에 people.changed(지금 목록 전체) */
-export function broadcastPeople(bus: ServerBus, db: DbOrTx, workspaceId: string): void {
-  bus.emit("people.changed", { people: listPeople(db, workspaceId) });
+export async function broadcastPeople(bus: ServerBus, db: DbOrTx, workspaceId: string): Promise<void> {
+  await bus.emit("people.changed", { people: listPeople(db, workspaceId) });
 }

@@ -10,7 +10,7 @@ function setup(close: () => Promise<void> = async () => {}) {
   const app = {
     logger: pino({ level: "silent" }),
     ops: {
-      record: vi.fn((input: { kind: string; detail?: unknown }) => {
+      record: vi.fn(async (input: { kind: string; detail?: unknown }) => {
         order.push(`record:${input.kind}`);
         records.push(input);
         return null;

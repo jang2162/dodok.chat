@@ -110,7 +110,7 @@ export function createServices(deps: ServicesDeps): Services {
     abortRun: (runId) => orchestrator.abort(runId),
     logger,
   });
-  bus.on("run.state", ({ run }) => delegations.onRunState(run));
+  bus.on("run.state", async ({ run }) => delegations.onRunState(run));
   // 서브세션 열기·닫기 예약·확인 필요(서브세션 스펙) — 브리프 런도 관문을 지난다. 위임 구독 뒤에 — 위임이 먼저 그 대화를 잰다
   const subsessions = createSubsessionService({
     db,
@@ -120,7 +120,7 @@ export function createServices(deps: ServicesDeps): Services {
     runs: { abortConversation: (conversationId) => orchestrator.abortConversation(conversationId) },
     logger,
   });
-  bus.on("run.state", ({ run }) => subsessions.onRunState(run));
+  bus.on("run.state", async ({ run }) => subsessions.onRunState(run));
   const router = createRouter({
     db,
     bus,

@@ -58,8 +58,8 @@ beforeEach(() => {
   ws = seedWorkspace(db).workspaceId;
   ops = createOpsService({ db, bus: new ServerBus(), logger: pino({ level: "silent" }), workspaceId: ws });
 });
-afterEach(() => {
-  ops.close();
+afterEach(async () => {
+  await ops.close();
   vi.useRealTimers();
 });
 
@@ -80,7 +80,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
 
   it("50초 끊김 → 붙음을 다섯 번 되풀이하면 사건 0줄", async () => {
     const { adapter, set } = setup();
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     for (let i = 0; i < 5; i++) {
       set({ gateway: "reconnecting", bridge: "down" });
       await db.idle();
@@ -97,7 +97,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
 
   it("61초 끊김이면 한 줄이 열리고, 붙으면 그 줄이 닫히며(downMs), 다시 61초 끊기면 새 줄", async () => {
     const { adapter, set } = setup();
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     set({ gateway: "reconnecting" });
     await db.idle();
     await vi.advanceTimersByTimeAsync(30 * SEC);
@@ -133,7 +133,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
 
   it("90초 끊겼다 붙으면 downMs 는 90초 — 임계 60초를 빼지 않는다", async () => {
     const { adapter, set } = setup();
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     set({ bridge: "down" });
     await db.idle();
     await vi.advanceTimersByTimeAsync(90 * SEC);
@@ -145,7 +145,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
 
   it("브리지 down 61초 → plugin_down(key 는 그 Gateway), 복구 때 닫힘. Gateway 와 따로 잰다", async () => {
     const { adapter, set } = setup();
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     set({ bridge: "down" });
     await db.idle();
     await vi.advanceTimersByTimeAsync(40 * SEC);
@@ -163,7 +163,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
 
   it("부팅 뒤 한 번도 붙지 않은 채 61초면 gateway_down 1줄", async () => {
     const { adapter } = setup({ gateway: "down" });
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     await vi.advanceTimersByTimeAsync(60 * SEC - 1);
     expect(rows()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1 * SEC);
@@ -173,7 +173,7 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
 
   it("close 뒤에는 타이머가 남지 않고 사건을 남기지 않는다", async () => {
     const { adapter, set } = setup();
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     set({ gateway: "down", bridge: "down" });
     await db.idle();
     watch.close();
@@ -186,9 +186,9 @@ describe("watchConnections — 60초 넘는 끊김만 사건(Review Focus 2)", (
   });
 
   it("앞 프로세스가 열어 둔 끊김 줄도 붙는 순간 닫는다", async () => {
-    ops.record({ kind: "gateway_down", key: KEY, severity: "warn" });
+    await ops.record({ kind: "gateway_down", key: KEY, severity: "warn" });
     const { adapter, set } = setup({ gateway: "reconnecting" });
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     set({ gateway: "connected" });
     await db.idle();
     expect(rowsOf("gateway_down")[0]?.resolvedAt).not.toBeNull();
@@ -371,10 +371,10 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
   const lastVersion = () => getGatewayRow(db, ws, GW.id)?.lastVersion;
   beforeEach(() => void insertGateway(db, ws, { id: GW.id, name: GW.name }));
 
-  it("처음 본 버전이 핀과 다르면 untested 1·changed 0, 같은 값은 0, 바뀌면 changed(from·to)와 새 key 의 untested", () => {
+  it("처음 본 버전이 핀과 다르면 untested 1·changed 0, 같은 값은 0, 바뀌면 changed(from·to)와 새 key 의 untested", async () => {
     const deps = { db, workspaceId: ws, ops };
     const updatedAt = getGatewayRow(db, ws, GW.id)?.updatedAt;
-    observeGatewayVersion(GW, "2026.9.5", deps);
+    await observeGatewayVersion(GW, "2026.9.5", deps);
     expect(rows().map((r) => [r.kind, r.key, r.severity, r.detail])).toEqual([
       ["gateway_version_untested", `${KEY}:2026.9.5`, "info", { gatewayName: "사무실", version: "2026.9.5" }],
     ]);
@@ -382,10 +382,10 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
     // 관측값이라 설정의 updated_at 은 그대로
     expect(getGatewayRow(db, ws, GW.id)?.updatedAt).toEqual(updatedAt);
 
-    observeGatewayVersion(GW, "2026.9.5", deps);
+    await observeGatewayVersion(GW, "2026.9.5", deps);
     expect(rows()).toHaveLength(1);
 
-    observeGatewayVersion(GW, "2026.9.6", deps);
+    await observeGatewayVersion(GW, "2026.9.6", deps);
     expect(rowsOf("gateway_version_changed")).toEqual([
       expect.objectContaining({
         key: KEY,
@@ -400,14 +400,14 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
     expect(lastVersion()).toBe("2026.9.6");
   });
 
-  it("핀과 같은 버전은 untested 가 없고, null 은 아무것도 하지 않는다", () => {
+  it("핀과 같은 버전은 untested 가 없고, null 은 아무것도 하지 않는다", async () => {
     const deps = { db, workspaceId: ws, ops };
-    observeGatewayVersion(GW, null, deps);
+    await observeGatewayVersion(GW, null, deps);
     expect(lastVersion()).toBeNull();
-    observeGatewayVersion(GW, OPENCLAW_PINNED_VERSION, deps);
+    await observeGatewayVersion(GW, OPENCLAW_PINNED_VERSION, deps);
     expect(rows()).toEqual([]);
     expect(lastVersion()).toBe(OPENCLAW_PINNED_VERSION);
-    observeGatewayVersion(GW, "2026.9.5", deps);
+    await observeGatewayVersion(GW, "2026.9.5", deps);
     expect(
       rows()
         .map((r) => r.kind)
@@ -415,23 +415,27 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
     ).toEqual(["gateway_version_changed", "gateway_version_untested"]);
   });
 
-  it("사건을 쓰다 던지면 기억하지 않는다 — 다음 관측이 다시 쓴다", () => {
+  it("사건을 쓰다 던지면 기억하지 않는다 — 다음 관측이 다시 쓴다", async () => {
     const failing = {
       record: vi.fn(() => {
         throw new Error("boom");
       }),
     };
-    expect(() => observeGatewayVersion(GW, "2026.9.5", { db, workspaceId: ws, ops: failing })).toThrow(
-      "boom",
-    );
+    await expect(async () =>
+      observeGatewayVersion(GW, "2026.9.5", { db, workspaceId: ws, ops: failing }),
+    ).rejects.toThrow("boom");
     expect(lastVersion()).toBeNull();
-    observeGatewayVersion(GW, "2026.9.5", { db, workspaceId: ws, ops });
+    await observeGatewayVersion(GW, "2026.9.5", { db, workspaceId: ws, ops });
     expect(rowsOf("gateway_version_untested")).toHaveLength(1);
     expect(lastVersion()).toBe("2026.9.5");
   });
 
-  it("지운 Gateway(행 없음)는 사건도 기억도 남기지 않는다", () => {
-    observeGatewayVersion({ id: OTHER_GW.id, name: OTHER_GW.name }, "2026.9.5", { db, workspaceId: ws, ops });
+  it("지운 Gateway(행 없음)는 사건도 기억도 남기지 않는다", async () => {
+    await observeGatewayVersion({ id: OTHER_GW.id, name: OTHER_GW.name }, "2026.9.5", {
+      db,
+      workspaceId: ws,
+      ops,
+    });
     expect(rows()).toEqual([]);
     expect(getGatewayRow(db, ws, OTHER_GW.id)).toBeUndefined();
   });
@@ -450,7 +454,7 @@ describe("watchGatewayVersion", () => {
     const { logger } = captureLogger();
     adapter.setGatewayState({ gateway: "reconnecting" });
     setVersion("2026.9.5");
-    const watch = watchGatewayVersion(adapter, { db, workspaceId: ws, ops, logger });
+    const watch = await watchGatewayVersion(adapter, { db, workspaceId: ws, ops, logger, later: db.later });
     adapter.emit({ kind: "setup" });
     await db.idle();
     expect(lastVersion()).toBeNull(); // 붙기 전에는 보지 않는다
@@ -474,14 +478,16 @@ describe("watchGatewayVersion", () => {
     expect(lastVersion()).toBe("2026.9.6");
   });
 
-  it("DB 오류는 logger.error 한 줄(Gateway id)로 끝내고 던지지 않는다", () => {
+  it("DB 오류는 logger.error 한 줄(Gateway id)로 끝내고 던지지 않는다", async () => {
     const adapter = new FakeAdapter();
     adapter.upsertGateway(GW);
     const detail = openclawDetail(adapter);
     adapter.setSetupDetail({ ...detail, gateway: { ...detail.gateway, version: "2026.9.5" } });
     const { logger, lines: logged } = captureLogger();
     db.$client.close();
-    expect(() => watchGatewayVersion(adapter, { db, workspaceId: ws, ops, logger })).not.toThrow();
+    await expect(
+      watchGatewayVersion(adapter, { db, workspaceId: ws, ops, logger, later: db.later }),
+    ).resolves.not.toThrow();
     expect(logged).toContainEqual(
       expect.objectContaining({ level: 50, gatewayId: GW.id, msg: "gateway version check failed" }),
     );
@@ -556,16 +562,16 @@ describe("watchRunFailures", () => {
     ...(code === undefined ? {} : { error: { code, message: "본문은 싣지 않는다" } }),
   });
 
-  it("error 로 바뀐 런마다 한 번 run_failed(agent:<id>, warn, detail.code) — 같은 런의 중복 방송은 세지 않는다", () => {
+  it("error 로 바뀐 런마다 한 번 run_failed(agent:<id>, warn, detail.code) — 같은 런의 중복 방송은 세지 않는다", async () => {
     const bus = new ServerBus();
     const watch = watchRunFailures(bus, ops);
-    bus.emit("run.state", { run: run("r1", "queued") });
-    bus.emit("run.state", { run: run("r1", "streaming") });
+    await bus.emit("run.state", { run: run("r1", "queued") });
+    await bus.emit("run.state", { run: run("r1", "streaming") });
     expect(rows()).toEqual([]);
-    bus.emit("run.state", { run: run("r1", "error", "TIMEOUT") });
-    bus.emit("run.state", { run: run("r1", "error", "TIMEOUT") });
-    bus.emit("run.state", { run: run("r2", "done") });
-    bus.emit("run.state", { run: run("r3", "error") });
+    await bus.emit("run.state", { run: run("r1", "error", "TIMEOUT") });
+    await bus.emit("run.state", { run: run("r1", "error", "TIMEOUT") });
+    await bus.emit("run.state", { run: run("r2", "done") });
+    await bus.emit("run.state", { run: run("r3", "error") });
     expect(rowsOf("run_failed")).toEqual([
       expect.objectContaining({
         key: "agent:01a09fc9-d204-7551-89d6-38544d07a103",
@@ -574,14 +580,14 @@ describe("watchRunFailures", () => {
       }),
     ]);
     watch.close();
-    bus.emit("run.state", { run: run("r4", "error", "X") });
+    await bus.emit("run.state", { run: run("r4", "error", "X") });
     expect(rowsOf("run_failed")[0]?.count).toBe(2);
   });
 
-  it("detail 에는 code 만 싣고 200자로 자른다", () => {
+  it("detail 에는 code 만 싣고 200자로 자른다", async () => {
     const bus = new ServerBus();
     const watch = watchRunFailures(bus, ops);
-    bus.emit("run.state", { run: run("r1", "error", `DROPPED:${"x".repeat(300)}`) });
+    await bus.emit("run.state", { run: run("r1", "error", `DROPPED:${"x".repeat(300)}`) });
     const detail = rowsOf("run_failed")[0]?.detail ?? {};
     expect(Object.keys(detail)).toEqual(["code"]);
     expect(detail.code).toHaveLength(200);

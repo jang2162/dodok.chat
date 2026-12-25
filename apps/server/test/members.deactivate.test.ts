@@ -629,7 +629,7 @@ describe("멤버 비활성화·다시 활성화", () => {
         .set({ deactivatedAt: new Date() })
         .where(eq(memberships.userId, admin.id))
         .run();
-      app.bus.emit("ops.event", { event: { id: uuid() } } as never);
+      await app.bus.emit("ops.event", { event: { id: uuid() } } as never);
       await roundTrip(owner);
       await roundTrip(socket);
       expect(ownerSeen).toHaveLength(1);

@@ -174,15 +174,15 @@ export async function hideConversation(db: DbOrTx, bus: ServerBus, conversationI
     "conversation not found",
   );
   const parentId = getConversation(db, conversationId)?.subsession?.parentConversationId;
-  if (parentId !== undefined) emitVisibleParents(db, bus, [parentId]);
+  if (parentId !== undefined) await emitVisibleParents(db, bus, [parentId]);
 }
 
 /** 서브세션을 지운 뒤 — 목록에 남은(지우지 않은) 부모마다 conversation.updated 를 한 번 낸다(subsessionCount 가 바뀌었다) */
-function emitVisibleParents(db: DbOrTx, bus: ServerBus, parentIds: Iterable<string>): void {
+async function emitVisibleParents(db: DbOrTx, bus: ServerBus, parentIds: Iterable<string>): Promise<void> {
   for (const id of new Set(parentIds)) {
-    const row = db.select().from(conversations).where(eq(conversations.id, id)).get();
+    const row = await db.select().from(conversations).where(eq(conversations.id, id)).get();
     if (!row || row.hiddenAt !== null) continue;
-    bus.emit("conversation.updated", { conversation: hydrateSubsession(db, rowToConversation(row)) });
+    await bus.emit("conversation.updated", { conversation: hydrateSubsession(db, rowToConversation(row)) });
   }
 }
 
@@ -218,7 +218,7 @@ export async function hideClosedConversations(
       .all()
   ).flatMap((r) => (r.parentId === null ? [] : [r.parentId]));
   const hidden = await hideAllInactive(db, conversations, conversations.closedAt, scope);
-  emitVisibleParents(db, bus, parentIds);
+  await emitVisibleParents(db, bus, parentIds);
   return hidden;
 }
 
@@ -226,17 +226,17 @@ export async function hideClosedConversations(
  * 제목 바꾸기 — title_source 는 user 가 된다. 닫힌 대화도 바꾼다(정리는 쓰기가 아니다), 보관한 채널이면 CHANNEL_ARCHIVED. 같은 제목이면
  * 이벤트 없이 그대로
  */
-export function renameConversation(
+export async function renameConversation(
   db: Db,
   bus: ServerBus,
   conversationId: string,
   title: string,
-): Conversation {
+): Promise<Conversation> {
   const current = getConversation(db, conversationId);
   if (!current) throw apiError("NOT_FOUND", "conversation not found");
   assertHasSessions(db, assertChannelWritable(db, current.channelId));
   if (current.title === title && current.titleSource === "user") return current;
-  const row = db
+  const row = await db
     .update(conversations)
     .set({ title, titleSource: "user" })
     .where(eq(conversations.id, conversationId))
@@ -244,7 +244,7 @@ export function renameConversation(
     .get();
   if (!row) throw apiError("NOT_FOUND", "conversation not found");
   const conversation = hydrateSubsession(db, rowToConversation(row));
-  bus.emit("conversation.updated", { conversation });
+  await bus.emit("conversation.updated", { conversation });
   return conversation;
 }
 
@@ -256,9 +256,9 @@ export const PARENT_CLOSED_RESULT = "(부모 세션이 닫힘)";
 /** 닫기가 서브세션 서비스로 되돌려 부르는 면(subsessions/service.ts) — 없으면 위임을 건드리지 않는다 */
 export type SubsessionCloseHooks = {
   /** 연쇄로 닫히는 대화들(부모 포함)이 연 열린 위임을 깨우지 않고 닫는다 — 자손을 닫기 전에 부른다 */
-  closeDelegationsIn(conversationIds: string[]): void;
+  closeDelegationsIn(conversationIds: string[]): Promise<void>;
   /** 서브세션 하나가 닫힌 뒤 — 위임을 다시 재거나 본 세션에 결과 글을 쓴다. 연쇄로 함께 닫힌 자손에는 부르지 않는다 */
-  afterClosed(conversationId: string): void;
+  afterClosed(conversationId: string): Promise<void>;
 };
 
 export type CloseDeps = {
@@ -329,7 +329,7 @@ export async function setConversationClosed(
       .where(eq(users.id, input.byUserId))
       .get()?.handle;
     const handle = who ?? "알 수 없음";
-    createSystemMessage(db, bus, {
+    await createSystemMessage(db, bus, {
       conversationId: input.conversationId,
       kind: "info",
       bodyMd: `@${handle} ${josa(handle, "이", "가")} 이 세션을 ${input.closed ? "닫았습니다" : "다시 열었습니다"}`,
@@ -337,8 +337,8 @@ export async function setConversationClosed(
     const row = getConversation(db, input.conversationId);
     if (!row) throw apiError("NOT_FOUND", "conversation not found");
     const conversation = hydrateSubsession(db, row);
-    bus.emit("conversation.updated", { conversation });
-    if (input.closed && current.subsession !== undefined) deps.subsessions?.afterClosed(current.id);
+    await bus.emit("conversation.updated", { conversation });
+    if (input.closed && current.subsession !== undefined) await deps.subsessions?.afterClosed(current.id);
     return conversation;
   });
 }
@@ -378,7 +378,7 @@ export async function closeOpenDescendants(
     // 닫는다. 중첩 상한(2단)이라 보통 두 바퀴 안에 끝난다 — 바퀴 상한은 고리가 생겨도 멈추게 하는 그물이다
     for (let round = 0; batch.length > 0 && round < CASCADE_ROUNDS; round++) {
       for (const c of batch) closingIds.add(c.id);
-      deps.subsessions?.closeDelegationsIn([...closingIds]);
+      await deps.subsessions?.closeDelegationsIn([...closingIds]);
       // 깊은 것부터 — 손자가 자식보다 먼저 닫힌다
       for (const child of [...batch].sort((a, b) => depthOf(b) - depthOf(a))) {
         if (
@@ -389,7 +389,7 @@ export async function closeOpenDescendants(
         )
           continue;
         await deps.runs?.abortConversation(child.id);
-        createSystemMessage(db, bus, {
+        await createSystemMessage(db, bus, {
           conversationId: child.id,
           kind: "info",
           bodyMd: "부모 세션이 닫혀 이 서브세션도 닫았습니다",
@@ -397,7 +397,7 @@ export async function closeOpenDescendants(
         });
         const closedChild = getConversation(db, child.id);
         if (closedChild)
-          bus.emit("conversation.updated", { conversation: hydrateSubsession(db, closedChild) });
+          await bus.emit("conversation.updated", { conversation: hydrateSubsession(db, closedChild) });
       }
       batch = descendantsOf(db, input.conversationId).filter((c) => c.closedAt === undefined);
     }

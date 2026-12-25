@@ -191,7 +191,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
     inSection(ctx.db, async (request, reply) => {
       const body = parseBody(AcceptInviteBody, request.body);
       const { userId, sessionToken } = await acceptInvite(acceptDeps, body);
-      broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
+      await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
       setSessionCookie(reply, sessionToken, ctx.secureCookie);
       return { sessionToken, user: loadUser(ctx.db, userId) };
     }),
@@ -218,7 +218,7 @@ export function registerMemberRoutes(fastify: FastifyInstance, ctx: MemberRouteC
       const { displayName } = parseBody(UpdateMeBody, request.body);
       const me = sessionUser(request);
       updateDisplayName(ctx.db, me.id, displayName);
-      broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
+      await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
       return { user: loadUser(ctx.db, me.id) };
     }),
   );

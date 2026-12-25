@@ -329,7 +329,7 @@ describe("세션 서비스", () => {
     const actor = conversationActor(t.db, mine, t.noah);
     expect(actor).toEqual({ isCreator: false, isManager: true });
     expect(() => authorizeConversationManage("member", actor)).not.toThrow();
-    expect(renameConversation(t.db, t.bus, mine.id, "noah 가 바꿈").title).toBe("noah 가 바꿈");
+    expect((await renameConversation(t.db, t.bus, mine.id, "noah 가 바꿈")).title).toBe("noah 가 바꿈");
     expect((await t.close(mine.id, true, t.noah)).closedAt).not.toBeNull();
     // 일반 채널의 member 는 지금 규칙 그대로 — 남이 만든 세션은 관리자가 아니다
     const plain = (await t.send({ newConversation: {}, userId: t.owner })).conversation;
@@ -425,7 +425,7 @@ describe("세션 서비스", () => {
     const gate = createRunGate({
       db: t.db,
       bus: t.bus,
-      ops: { record: () => null },
+      ops: { record: async () => null },
       workspaceId: t.workspaceId,
       enqueue: vi.fn(),
     });
@@ -459,7 +459,8 @@ describe("세션 서비스", () => {
       ).conversationId,
     ).toBe(conversationId);
     expect(
-      createSystemMessage(t.db, t.bus, { conversationId, kind: "info", bodyMd: "알림" }).conversationId,
+      (await createSystemMessage(t.db, t.bus, { conversationId, kind: "info", bodyMd: "알림" }))
+        .conversationId,
     ).toBe(conversationId);
 
     // 이미 닫혔으면 그대로 — 메시지·이벤트 없음, 런도 다시 멈추지 않는다
@@ -503,13 +504,13 @@ describe("세션 서비스", () => {
     const t = setup();
     const conversationId = (await t.send({ newConversation: {}, bodyMd: "자동 제목" })).message
       .conversationId;
-    const renamed = renameConversation(t.db, t.bus, conversationId, "배포 회고");
+    const renamed = await renameConversation(t.db, t.bus, conversationId, "배포 회고");
     expect(renamed).toMatchObject({ title: "배포 회고", titleSource: "user" });
     expect(t.updated).toEqual([renamed]);
-    renameConversation(t.db, t.bus, conversationId, "배포 회고");
+    await renameConversation(t.db, t.bus, conversationId, "배포 회고");
     expect(t.updated).toHaveLength(1);
     await t.close(conversationId, true);
-    expect(renameConversation(t.db, t.bus, conversationId, "닫힌 뒤").title).toBe("닫힌 뒤");
+    expect((await renameConversation(t.db, t.bus, conversationId, "닫힌 뒤")).title).toBe("닫힌 뒤");
   });
 
   it("관리 권한 — 만든 member 는 자기 세션만, 세션 관리자·admin 은 남의 것도. 비활성 멤버의 세션 관리자 행은 판정에서 빠진다", async () => {
@@ -652,7 +653,11 @@ describe("세션 서비스", () => {
     expect(reopened.lastMessageAt).toBe(before.lastMessageAt);
     expect(latestOpenConversation(t.db, t.channel.id)).toBe(newer);
 
-    const notice = createSystemMessage(t.db, t.bus, { conversationId: older, kind: "info", bodyMd: "알림" });
+    const notice = await createSystemMessage(t.db, t.bus, {
+      conversationId: older,
+      kind: "info",
+      bodyMd: "알림",
+    });
     const after = getConversation(t.db, older) as Conversation;
     expect(after.lastSeq).toBe(notice.seq);
     expect(after.lastMessageAt).toBe(before.lastMessageAt);

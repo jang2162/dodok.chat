@@ -232,7 +232,7 @@ describe("messages service", () => {
       bodyMd: text,
     });
     expect(bot.bodyMd).toBe(expected);
-    const auto = createAutomationMessage(db, bus, {
+    const auto = await createAutomationMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       automationId: uuid(),
       bodyMd: text,
@@ -485,10 +485,10 @@ describe("messages service", () => {
     expect(m.componentState?.expiresAt).toBe("2026-09-15T00:30:00.000Z");
   });
 
-  it("createSystemMessage 는 authorId 없이 system 종류와 systemMeta 를 저장한다", () => {
+  it("createSystemMessage 는 authorId 없이 system 종류와 systemMeta 를 저장한다", async () => {
     const { db, bus, created, channelId, devId } = setup();
     const runId = uuid();
-    const m = createSystemMessage(db, bus, {
+    const m = await createSystemMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       kind: "run_error",
       bodyMd: "@dev 실행이 실패했습니다",
@@ -507,7 +507,7 @@ describe("messages service", () => {
     expect(created).toHaveLength(1);
 
     const relay = { fromAgentId: devId, toAgentId: devId, sourceRunId: runId, rootMessageId: m.id };
-    const withButton = createSystemMessage(db, bus, {
+    const withButton = await createSystemMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       kind: "relay_limit",
       bodyMd: "릴레이 상한",
@@ -750,7 +750,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
   it("run_error 시스템 메시지에도 붙는다", async () => {
     const { db, bus, conversationId, root, devId, run } = await chain();
     const r = run(devId, root.id);
-    const sys = createSystemMessage(db, bus, {
+    const sys = await createSystemMessage(db, bus, {
       conversationId,
       kind: "run_error",
       bodyMd: "@dev 실행이 실패했습니다",
@@ -767,7 +767,7 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
 
   it("사람 글·info 시스템 글에는 붙지 않는다", async () => {
     const { db, bus, conversationId, root } = await chain();
-    const info = createSystemMessage(db, bus, { conversationId, kind: "info", bodyMd: "알림" });
+    const info = await createSystemMessage(db, bus, { conversationId, kind: "info", bodyMd: "알림" });
     const [a, b] = hydrateForClient(db, [root, info]);
     expect(a?.runRoot).toBeUndefined();
     expect(b?.runRoot).toBeUndefined();
@@ -975,10 +975,10 @@ describe("createAutomationMessage", () => {
     return id;
   }
 
-  it("평문 @핸들을 사람 메시지와 같은 참가자로 토큰화해 자동화 작성자·kind normal·최상위로 저장하고 message.created 를 낸다", () => {
+  it("평문 @핸들을 사람 메시지와 같은 참가자로 토큰화해 자동화 작성자·kind normal·최상위로 저장하고 message.created 를 낸다", async () => {
     const { db, bus, created, userId, channelId, devId } = setup();
     const automationId = uuid();
-    const message = createAutomationMessage(db, bus, {
+    const message = await createAutomationMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       automationId,
       bodyMd: "@reviewer 와 @jang, 점검",
@@ -1018,8 +1018,8 @@ describe("createAutomationMessage", () => {
       })
       .run();
     const conversationId = channelConversation(db, channelId);
-    const live = createAutomationMessage(db, bus, { conversationId, automationId, bodyMd: "점검" });
-    const gone = createAutomationMessage(db, bus, {
+    const live = await createAutomationMessage(db, bus, { conversationId, automationId, bodyMd: "점검" });
+    const gone = await createAutomationMessage(db, bus, {
       conversationId,
       automationId: uuid(),
       bodyMd: "옛 점검",
@@ -1039,44 +1039,38 @@ describe("createAutomationMessage", () => {
     expect(getMessage(db, live.id)).not.toHaveProperty("automationName");
   });
 
-  it("채널 밖 사람을 멘션하면 그 사람이 채널에 들어온다(사람 멘션과 같다) — channel.member.changed 한 번", () => {
+  it("채널 밖 사람을 멘션하면 그 사람이 채널에 들어온다(사람 멘션과 같다) — channel.member.changed 한 번", async () => {
     const { db, bus, workspaceId, channelId } = setup();
     const mia = addPerson(db, workspaceId, "mia");
     const changes: string[] = [];
     bus.on("channel.member.changed", (p) => changes.push(p.channelId));
-    const message = createAutomationMessage(db, bus, {
+    const message = await createAutomationMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       automationId: uuid(),
       bodyMd: "@mia 확인",
     });
     expect(message.mentions.users).toEqual([mia]);
-    const joined = db
-      .select()
-      .from(channelMembers)
-      .all()
-      .filter((m) => m.channelId === channelId && m.memberType === "user" && m.memberId === mia);
+    const joined = (await db.select().from(channelMembers).all()).filter(
+      (m) => m.channelId === channelId && m.memberType === "user" && m.memberId === mia,
+    );
     expect(joined).toHaveLength(1);
     expect(changes).toEqual([channelId]);
     // 자동화 자신은 채널 멤버가 되지 않는다
-    expect(
-      db
-        .select()
-        .from(channelMembers)
-        .all()
-        .some((m) => m.memberId === message.authorId),
-    ).toBe(false);
+    expect((await db.select().from(channelMembers).all()).some((m) => m.memberId === message.authorId)).toBe(
+      false,
+    );
   });
 
-  it("보관한 채널이면 CHANNEL_ARCHIVED — 저장·이벤트가 없다", () => {
+  it("보관한 채널이면 CHANNEL_ARCHIVED — 저장·이벤트가 없다", async () => {
     const { db, bus, created, channelId } = setup();
-    db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channelId)).run();
-    expect(() =>
+    await db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channelId)).run();
+    await expect(async () =>
       createAutomationMessage(db, bus, {
         conversationId: channelConversation(db, channelId),
         automationId: uuid(),
         bodyMd: "x",
       }),
-    ).toThrow(
+    ).rejects.toThrow(
       expect.objectContaining({ status: 409, body: expect.objectContaining({ code: "CHANNEL_ARCHIVED" }) }),
     );
     expect(created).toHaveLength(0);

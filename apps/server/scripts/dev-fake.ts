@@ -2718,12 +2718,12 @@ function hasConversation(app: App, channelId: string): boolean {
  */
 async function seedDevFakeDirects(app: App, ids: { miaId: string; agentId: string }): Promise<void> {
   const { db, workspaceId, ownerUserId } = app;
-  const open = (agentIds: string[]) => {
+  const open = async (agentIds: string[]) => {
     const result = openDirect(db, { workspaceId, userId: ownerUserId, userIds: [ids.miaId], agentIds });
-    if (result.created) app.bus.emit("channel.created", { channel: result.channel });
+    if (result.created) await app.bus.emit("channel.created", { channel: result.channel });
     return result.channel;
   };
-  const line = open([]);
+  const line = await open([]);
   const lineConversation = db
     .select({ id: conversations.id })
     .from(conversations)
@@ -2738,7 +2738,7 @@ async function seedDevFakeDirects(app: App, ids: { miaId: string; agentId: strin
       bodyMd: DEV_FAKE_DIRECT_TEXT,
       clientMsgId: uuidv7(),
     });
-  const group = open([ids.agentId]);
+  const group = await open([ids.agentId]);
   if (!hasConversation(app, group.id))
     await sendAndAwaitReply(app, {
       channelId: group.id,
@@ -3254,7 +3254,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
         [
           DEV_FAKE_OPS_EVENT_PATH,
           route(OpsEventInput, "{ kind, key, severity, detail? }", async (input) => {
-            const event = live.ops.record(input);
+            const event = await live.ops.record(input);
             if (!event) throw new Error("app.ops.record returned null — see the ops record log line");
             return { ok: true, event };
           }),

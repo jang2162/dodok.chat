@@ -32,7 +32,11 @@ export interface RunGate {
    * 사유를 말하는 자기 글을 따로 남길 때(백그라운드 추가 응답의 거절 글). 메시지를 남기지 않으므로 그 대화의 「하루 한 번」도
    * 쓰지 않는다 — 다음 사람 런이 막히면 평소 알림이 남는다
    */
-  check(conversationId: string, threadRootId?: string, opts?: { announce?: boolean }): LimitHit | null;
+  check(
+    conversationId: string,
+    threadRootId?: string,
+    opts?: { announce?: boolean },
+  ): Promise<LimitHit | null>;
   /**
    * 대상이 활성이고 채널이 보관되지 않았고 닫기 예약 중인 서브세션이 아니고 check 가 null 이면 orchestrator.enqueueRun, 아니면 null.
    * 닫기 예약 중이면 그 자리(스레드면 그 스레드)에 CLOSING_NOTICE 를 트리거 글마다 한 번 남긴다. 두 검사는 런 행을 넣는
@@ -102,24 +106,26 @@ export function createRunGate(deps: {
     return row !== undefined;
   }
 
-  function check(
+  async function check(
     conversationId: string,
     threadRootId?: string,
     opts?: { announce?: boolean },
-  ): LimitHit | null {
+  ): Promise<LimitHit | null> {
     const at = now();
-    const channelId = db
-      .select({ channelId: conversations.channelId })
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-      .get()?.channelId;
+    const channelId = (
+      await db
+        .select({ channelId: conversations.channelId })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .get()
+    )?.channelId;
     // 통과로 두면 채널 id 처럼 잘못 넘긴 id 가 조용히 「한도 안」이 된다 — check 만 부르는 자리(상호작용)는 FK 로도 못 막는다
     if (channelId === undefined) throw apiError("NOT_FOUND", "conversation not found");
     const hit = hitOf(channelId, at);
     if (!hit) return null;
     if (opts?.announce !== false && !announcedToday(conversationId, threadRootId, hit.scope, at)) {
       const prefix = hit.scope === "channel" ? "이 채널의 " : "";
-      createSystemMessage(db, bus, {
+      await createSystemMessage(db, bus, {
         conversationId,
         ...(threadRootId === undefined ? {} : { threadRootId }),
         kind: "run_limit",
@@ -128,7 +134,7 @@ export function createRunGate(deps: {
         createdAt: at,
       });
     }
-    ops.record({
+    await ops.record({
       kind: "run_limit",
       key: hit.scope === "workspace" ? "workspace" : `channel:${channelId}`,
       severity: "warn",
@@ -143,13 +149,13 @@ export function createRunGate(deps: {
   bus.on("conversation.updated", ({ conversation }) => {
     if (conversation.subsession?.state !== "closing") closingNoticed.delete(conversation.id);
   });
-  function announceClosing(plan: RunPlan & { conversationId: string }, trigger: EnqueueTrigger) {
+  async function announceClosing(plan: RunPlan & { conversationId: string }, trigger: EnqueueTrigger) {
     const key = trigger.message?.id ?? plan.rootMessageId;
     const noticed = closingNoticed.get(plan.conversationId) ?? new Set<string>();
     if (noticed.has(key)) return;
     noticed.add(key);
     closingNoticed.set(plan.conversationId, noticed);
-    createSystemMessage(db, bus, {
+    await createSystemMessage(db, bus, {
       conversationId: plan.conversationId,
       ...(plan.threadRootId === undefined ? {} : { threadRootId: plan.threadRootId }),
       kind: "info",
@@ -166,10 +172,10 @@ export function createRunGate(deps: {
         if (agent && !isAgentActive(agent)) return null;
         if (isChannelArchived(db, plan.channelId)) return null;
         if (closePendingRunOf(db, plan.conversationId) !== undefined) {
-          announceClosing(plan, trigger);
+          await announceClosing(plan, trigger);
           return null;
         }
-        if (check(plan.conversationId, plan.threadRootId)) return null;
+        if (await check(plan.conversationId, plan.threadRootId)) return null;
         return deps.enqueue(plan, trigger);
       });
     },

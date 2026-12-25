@@ -239,7 +239,7 @@ describe("withReactions", () => {
   it("자동화 글(kind normal)에도 사람이 반응을 단다 — 켜기·집계가 되고 에이전트 몫(pendingReactionsFor)에는 들지 않는다", async () => {
     const c = setup();
     const automationId = uuid();
-    const m = createAutomationMessage(c.db, c.bus, {
+    const m = await createAutomationMessage(c.db, c.bus, {
       conversationId: c.conversationId,
       automationId,
       bodyMd: "알림",

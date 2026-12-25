@@ -146,11 +146,11 @@ function setup() {
 }
 
 describe("listPeople·broadcastPeople", () => {
-  it("broadcastPeople 은 people.changed 를 한 번, 지금 목록으로", () => {
+  it("broadcastPeople 은 people.changed 를 한 번, 지금 목록으로", async () => {
     const { db, bus, workspaceId, alice } = setup();
     const seen: BusEvents["people.changed"][] = [];
     bus.on("people.changed", (p) => seen.push(p));
-    broadcastPeople(bus, db, workspaceId);
+    await broadcastPeople(bus, db, workspaceId);
     expect(seen).toHaveLength(1);
     expect(seen[0]?.people).toEqual(listPeople(db, workspaceId));
     expect(seen[0]?.people.find((p) => p.id === alice)).toMatchObject({ handle: "alice", role: "member" });

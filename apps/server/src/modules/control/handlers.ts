@@ -333,7 +333,7 @@ export const HANDLERS: Handlers = {
   list_channels: {
     authorize: (role) => authorizeRead(role),
     // 읽을 수 있는 채널 — 일반 채널 + 주체가 읽을 수 있는 DM(행마다 kind, 에이전트 DM 계획 판정 PD3)
-    run: (ctx, input, principal) => ({
+    run: async (ctx, input, principal) => ({
       channels: listChannels(ctx.db, ctx.workspaceId, {
         archived: input.archived === true,
         reader: readerOf(principal),
@@ -343,7 +343,7 @@ export const HANDLERS: Handlers = {
   get_channel: {
     access: readableChannel,
     authorize: (role) => authorizeRead(role),
-    run: (ctx, input) => {
+    run: async (ctx, input) => {
       const channel = channelOf(ctx, input.channelId);
       const handleOf = mentionHandleOf(ctx.db, ctx.workspaceId);
       const members = listMembers(ctx.db, channel.id).map((m) => ({
@@ -357,7 +357,7 @@ export const HANDLERS: Handlers = {
     authorize: (role) => authorizeRead(role),
     // 러너 에이전트의 정의는 주체(채널 안 에이전트면 시킨 사람)의 지금 역할이 admin 이상이거나 그 에이전트 연결의 주인일 때만 — 시킨
     // 사람이 없는 런은 member 와 같다
-    run: (ctx, _input, principal) => {
+    run: async (ctx, _input, principal) => {
       const role = principal.userId === null ? undefined : roleOf(ctx.db, ctx.workspaceId, principal.userId);
       const owners = connectionOwners(ctx.db, ctx.workspaceId);
       return {
@@ -369,19 +369,19 @@ export const HANDLERS: Handlers = {
   },
   list_people: {
     authorize: (role) => authorizeRead(role),
-    run: (ctx) => ({ people: listPeople(ctx.db, ctx.workspaceId) }),
+    run: async (ctx) => ({ people: listPeople(ctx.db, ctx.workspaceId) }),
   },
   search_messages: {
     authorize: (role) => authorizeRead(role),
     // 검색 범위는 주체가 읽을 수 있는 채널(readerOf) — 시킨 사람이 없는 런은 일반 채널만
-    run: (ctx, input, principal) =>
+    run: async (ctx, input, principal) =>
       searchMessages(ctx.db, ctx.workspaceId, readerOf(principal), input, ctx.now()),
   },
   list_conversations: {
     access: readableChannel,
     authorize: (role) => authorizeRead(role),
     // REST GET /channels/:id/conversations 와 같은 함수·같은 쪽 — read_messages 의 conversationId 를 얻는 길이다
-    run: (ctx, input) =>
+    run: async (ctx, input) =>
       listConversations(ctx.db, channelOf(ctx, input.channelId).id, {
         status: input.status,
         ...(input.q === undefined ? {} : { q: input.q }),
@@ -411,7 +411,7 @@ export const HANDLERS: Handlers = {
     // 한 세션 안만 읽는다 — 채널 경로로 읽으면 세션이 섞인다(웹 REST /conversations/:id/messages 와 같은 규칙).
     // 읽기 범위는 채널 단위 그대로다: 채널 안 에이전트도 같은 채널의 다른 세션을 읽을 수 있다(채널 세션 스펙 「wire·REST」 장 —
     // 막는 것은 세션 밖으로 보내기뿐이다)
-    run: (ctx, input, principal) => {
+    run: async (ctx, input, principal) => {
       const conversation = getConversation(ctx.db, input.conversationId, ctx.workspaceId);
       if (!conversation) throw apiError("NOT_FOUND", "conversation not found");
       // access 는 링크로 넓힌 범위로 통과했다 — 넓히지 않은 범위로 못 읽으면 그 링크 덕이라 결과에 DM 이라고 적는다
@@ -447,7 +447,7 @@ export const HANDLERS: Handlers = {
   get_run: {
     authorize: (role) => authorizeRead(role),
     // 접근 판정은 조회가 한다 — 남의 DM 의 런은 없는 런과 같다
-    run: (ctx, input, principal) => {
+    run: async (ctx, input, principal) => {
       const run = getRunInWorkspace(ctx.db, input.runId, ctx.workspaceId, readerOf(principal));
       if (!run)
         throw unreadableError(
@@ -462,7 +462,7 @@ export const HANDLERS: Handlers = {
   },
   ops_status: {
     authorize: (role) => authorizeOpsRead(role),
-    run: (ctx) => ctx.opsStatus(),
+    run: async (ctx) => ctx.opsStatus(),
   },
   discover_agents: {
     authorize: (role, raw, owns) =>
@@ -484,9 +484,11 @@ export const HANDLERS: Handlers = {
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
-    run: (ctx, input, principal) => {
+    run: async (ctx, input, principal) => {
       if (principal.userId === null) throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
-      return { channel: createChannelAndNotify(ctx.channels, input, ctx.workspaceId, principal.userId) };
+      return {
+        channel: await createChannelAndNotify(ctx.channels, input, ctx.workspaceId, principal.userId),
+      };
     },
   },
   update_channel: {
@@ -507,9 +509,9 @@ export const HANDLERS: Handlers = {
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
-    run: (ctx, input) => {
+    run: async (ctx, input) => {
       const { channelId, ...patch } = input;
-      return { channel: patchChannelAndNotify(ctx.channels, channelId, patch) };
+      return { channel: await patchChannelAndNotify(ctx.channels, channelId, patch) };
     },
   },
   set_channel_prompt: {
@@ -528,8 +530,8 @@ export const HANDLERS: Handlers = {
             done: "채널 프롬프트를 바꿨습니다",
           },
     summary: (_ctx, input) => (input.prompt === null ? undefined : `새 채널 프롬프트: ${clip(input.prompt)}`),
-    run: (ctx, input) => ({
-      channel: patchChannelAndNotify(ctx.channels, input.channelId, { prompt: input.prompt }),
+    run: async (ctx, input) => ({
+      channel: await patchChannelAndNotify(ctx.channels, input.channelId, { prompt: input.prompt }),
     }),
   },
   add_channel_agent: {
@@ -561,10 +563,10 @@ export const HANDLERS: Handlers = {
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
-    run: (ctx, input) => {
+    run: async (ctx, input) => {
       const { channelId, agentId, ...rest } = input;
       return {
-        member: addChannelMemberAndNotify(ctx.channels, channelId, {
+        member: await addChannelMemberAndNotify(ctx.channels, channelId, {
           memberType: "agent",
           memberId: agentId,
           ...rest,
@@ -589,8 +591,8 @@ export const HANDLERS: Handlers = {
         done: `@${handle} ${eul(handle)} 채널에서 뺐습니다`,
       };
     },
-    run: (ctx, input) => ({
-      members: removeChannelMemberAndNotify(ctx.channels, input.channelId, input.agentId),
+    run: async (ctx, input) => ({
+      members: await removeChannelMemberAndNotify(ctx.channels, input.channelId, input.agentId),
     }),
   },
   update_channel_agent: {
@@ -619,9 +621,9 @@ export const HANDLERS: Handlers = {
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
-    run: (ctx, input) => {
+    run: async (ctx, input) => {
       const { channelId, agentId, ...patch } = input;
-      return { member: updateChannelAgentAndNotify(ctx.channels, channelId, agentId, patch) };
+      return { member: await updateChannelAgentAndNotify(ctx.channels, channelId, agentId, patch) };
     },
   },
   set_relay_policy: {
@@ -635,10 +637,10 @@ export const HANDLERS: Handlers = {
     }),
     summary: (_ctx, input) => relayPolicyText(input.relayPolicy),
     // 일일 한도는 그대로 둔다 — REST PATCH 의 relayPolicy 는 통째로 바꾸므로 지금 값과 합쳐 넘긴다
-    run: (ctx, input) => {
+    run: async (ctx, input) => {
       const current = channelOf(ctx, input.channelId).relayPolicy;
       return {
-        channel: patchChannelAndNotify(ctx.channels, input.channelId, {
+        channel: await patchChannelAndNotify(ctx.channels, input.channelId, {
           relayPolicy: { ...current, ...input.relayPolicy },
         }),
       };
@@ -658,10 +660,10 @@ export const HANDLERS: Handlers = {
       input.dailyRunLimit === null
         ? "일일 런 한도: 없음(워크스페이스 한도만)"
         : `일일 런 한도: ${input.dailyRunLimit}`,
-    run: (ctx, input) => {
+    run: async (ctx, input) => {
       const { dailyRunLimit: _old, ...rest } = channelOf(ctx, input.channelId).relayPolicy;
       return {
-        channel: patchChannelAndNotify(ctx.channels, input.channelId, {
+        channel: await patchChannelAndNotify(ctx.channels, input.channelId, {
           relayPolicy: input.dailyRunLimit === null ? rest : { ...rest, dailyRunLimit: input.dailyRunLimit },
         }),
       };
@@ -690,8 +692,8 @@ export const HANDLERS: Handlers = {
       want: `${name(ctx, input.channelId)} 의 보관을 풀려 합니다`,
       done: "채널 보관을 풀었습니다",
     }),
-    run: (ctx, input) => ({
-      channel: unarchiveChannelAndNotify(ctx.channels, input.channelId, ctx.workspaceId),
+    run: async (ctx, input) => ({
+      channel: await unarchiveChannelAndNotify(ctx.channels, input.channelId, ctx.workspaceId),
     }),
   },
 
@@ -705,8 +707,8 @@ export const HANDLERS: Handlers = {
     }),
     summary: (_ctx, input) => `${input.provider} · ${input.providerAgentId} · 이름 ${input.name}`,
     // 소유자는 주체의 사람 — 바깥 MCP 면 토큰 주인, 채널 안 에이전트면 시킨 사람(쓰기는 사람 없는 주체에 닫혀 있다)
-    run: (ctx, input, principal) => ({
-      agent: registerAgentAndNotify(ctx.agents, input, ctx.workspaceId, principal.userId),
+    run: async (ctx, input, principal) => ({
+      agent: await registerAgentAndNotify(ctx.agents, input, ctx.workspaceId, principal.userId),
     }),
   },
   update_agent: {
@@ -734,9 +736,9 @@ export const HANDLERS: Handlers = {
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
-    run: (ctx, input) => {
+    run: async (ctx, input) => {
       const { agentId, ...patch } = input;
-      return { agent: patchAgentAndNotify(ctx.agents, agentId, patch, ctx.workspaceId) };
+      return { agent: await patchAgentAndNotify(ctx.agents, agentId, patch, ctx.workspaceId) };
     },
   },
   set_agent_enabled: {
@@ -755,8 +757,13 @@ export const HANDLERS: Handlers = {
             done: `에이전트 @${handle} ${eul(handle)} 껐습니다`,
           };
     },
-    run: (ctx, input) => ({
-      agent: patchAgentAndNotify(ctx.agents, input.agentId, { enabled: input.enabled }, ctx.workspaceId),
+    run: async (ctx, input) => ({
+      agent: await patchAgentAndNotify(
+        ctx.agents,
+        input.agentId,
+        { enabled: input.enabled },
+        ctx.workspaceId,
+      ),
     }),
   },
   archive_agent: {
@@ -800,7 +807,7 @@ export const HANDLERS: Handlers = {
   close_subsession: {
     access: runConversationReadable,
     authorize: (role) => authorizeRead(role),
-    run: (ctx, input, principal) =>
+    run: async (ctx, input, principal) =>
       subsessionsOf(ctx).reserveCloseByRun({ run: runOf(ctx, principal), result: input.result }),
   },
 };
@@ -907,9 +914,9 @@ type RunnerHandlers = { [N in RunnerControlToolName]: RunnerControlHandler<N> };
 export const RUNNER_HANDLERS: RunnerHandlers = {
   runner_status: {
     authorize: (role, _raw, owns) => manageRunner(role, owns),
-    run: (ctx, _input, p) => {
+    run: async (ctx, _input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
-      const token = ctx.db
+      const token = await ctx.db
         .select({ id: runnerTokens.id, label: runnerTokens.label, revokedAt: runnerTokens.revokedAt })
         .from(runnerTokens)
         .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, ctx.workspaceId)))
@@ -921,7 +928,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
   },
   list_runner_projects: {
     authorize: (role, _raw, owns) => manageRunner(role, owns),
-    run: (ctx, input, p) => {
+    run: async (ctx, input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
       const projects = runnerProjectsOf(ops, tokenId);
       return { projects: input.archived === true ? projects : projects.filter((x) => x.archivedAt === null) };
@@ -951,9 +958,9 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       };
     },
     summary: (_ctx, input) => `새 이름: ${clip(input.label)}`,
-    run: (ctx, input, p) => {
+    run: async (ctx, input, p) => {
       projectOfRunner(ctx, input.projectId, p);
-      return { project: renameRunnerProject(runnerOf(ctx, p).ops, input.projectId, input.label) };
+      return { project: await renameRunnerProject(runnerOf(ctx, p).ops, input.projectId, input.label) };
     },
   },
   archive_runner_project: {
@@ -999,7 +1006,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
   list_runner_agents: {
     authorize: (role, _raw, owns) => manageRunner(role, owns),
     // MCP 헤더·env 값은 toApiAgent 가 이미 가렸다(T4). 정의는 list_agents 와 같은 규칙(시킨 사람이 admin 이상·연결 주인일 때만)
-    run: (ctx, _input, p) => {
+    run: async (ctx, _input, p) => {
       const { tokenId } = runnerOf(ctx, p);
       const role = p.userId === null ? undefined : roleOf(ctx.db, ctx.workspaceId, p.userId);
       const owners = connectionOwners(ctx.db, ctx.workspaceId);
@@ -1027,7 +1034,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
         : input.bot.purpose.trim() === ""
           ? undefined
           : `목적: ${clip(input.bot.purpose)}`,
-    run: (ctx, input, p) => {
+    run: async (ctx, input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
       const { runnerProjectId, bot, basePrompt, ...common } = input;
       // 봇은 그 런의 러너에 — 도구·내장 도구·권한 모드는 입력에 없다(T14)
@@ -1041,7 +1048,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
               ...(basePrompt === undefined ? {} : { basePrompt }),
             });
       return {
-        agent: createRunnerAgentAndNotify(
+        agent: await createRunnerAgentAndNotify(
           { ...ctx.agents, runners: ops.runners },
           body,
           ctx.workspaceId,
@@ -1072,10 +1079,10 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       ]
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
-    run: (ctx, input, p) => {
+    run: async (ctx, input, p) => {
       otherAgentOfRunner(ctx, input.agentId, p);
       return {
-        agent: patchAgentAndNotify(
+        agent: await patchAgentAndNotify(
           ctx.agents,
           input.agentId,
           { sessionDefaults: input.sessionDefaults },
@@ -1105,7 +1112,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     run: async (ctx, _input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
       const target = await updateTarget(ops, tokenId);
-      ops.updateQueue.enqueue(tokenId, p.userId);
+      await ops.updateQueue.enqueue(tokenId, p.userId);
       ctx.runner?.logger.info(
         { runnerId: tokenId, userId: p.userId, to: target.latest },
         "runner update queued",

@@ -187,20 +187,24 @@ export function resolveAlsoInChannel(input: {
  * 끈 값은 따로 저장하지 않지만 서로 다른 에이전트 둘 이상을 멘션한 사람 답글이 0 이면 명시한 false 다(없으면 resolveAlsoInChannel 이 켰다).
  * 켰으면 message.updated 로 알린다(웹이 세션 타임라인에 새로 넣는다). 대상이 아니거나 이미 켜졌으면 아무것도 하지 않고 undefined
  */
-export function markMultiCallInChannel(db: DbOrTx, bus: ServerBus, messageId: string): Message | undefined {
-  const row = db.select().from(messages).where(eq(messages.id, messageId)).get();
+export async function markMultiCallInChannel(
+  db: DbOrTx,
+  bus: ServerBus,
+  messageId: string,
+): Promise<Message | undefined> {
+  const row = await db.select().from(messages).where(eq(messages.id, messageId)).get();
   if (!row || row.threadRootId === null || row.alsoInChannel === 1 || row.kind !== "normal") return undefined;
   if (row.authorType !== "user" && row.authorType !== "agent") return undefined;
   const message = rowToMessage(row);
   if (message.authorType === "user" && new Set(message.mentions.agents).size >= ALSO_IN_CHANNEL_AUTO_AGENTS)
     return undefined;
-  const called = db
+  const called = await db
     .selectDistinct({ agentId: runs.agentId })
     .from(runs)
     .where(eq(runs.triggerMessageId, messageId))
     .all();
   if (called.length < ALSO_IN_CHANNEL_AUTO_AGENTS) return undefined;
-  const updated = db
+  const updated = await db
     .update(messages)
     .set({ alsoInChannel: 1 })
     .where(and(eq(messages.id, messageId), eq(messages.alsoInChannel, 0)))
@@ -208,7 +212,7 @@ export function markMultiCallInChannel(db: DbOrTx, bus: ServerBus, messageId: st
     .get();
   if (!updated) return undefined;
   const result = rowToMessage(updated);
-  bus.emit("message.updated", { message: result });
+  await bus.emit("message.updated", { message: result });
   return result;
 }
 
@@ -728,11 +732,12 @@ export async function sendUserMessage(
       systemMessages: picked.systemMessages ?? [],
     };
   });
-  if (result.newConversation) bus.emit("conversation.created", { conversation: result.newConversation });
-  for (const system of result.systemMessages) emitCreated(bus, system, undefined);
-  if (result.created) emitCreated(bus, result.message, result.root);
+  if (result.newConversation)
+    await bus.emit("conversation.created", { conversation: result.newConversation });
+  for (const system of result.systemMessages) await emitCreated(bus, system, undefined);
+  if (result.created) await emitCreated(bus, result.message, result.root);
   if (result.joined) {
-    bus.emit("channel.member.changed", {
+    await bus.emit("channel.member.changed", {
       channelId: result.message.channelId,
       members: listMembers(db, result.message.channelId),
     });
@@ -816,7 +821,7 @@ export async function editMessage(db: Db, bus: ServerBus, input: EditMessageInpu
     if (!row) throw apiError("NOT_FOUND", "message not found");
     return rowToMessage(row);
   });
-  bus.emit("message.updated", { message: updated });
+  await bus.emit("message.updated", { message: updated });
   return hydrateForClient(db, [updated])[0] ?? updated;
 }
 
@@ -911,9 +916,9 @@ export async function deleteMessage(
         conversation: deps.resetAutoTitle(tx, message),
       };
     });
-    bus.emit("message.updated", { message: result.deleted });
-    if (result.root) bus.emit("message.updated", { message: result.root });
-    if (result.conversation) bus.emit("conversation.updated", { conversation: result.conversation });
+    await bus.emit("message.updated", { message: result.deleted });
+    if (result.root) await bus.emit("message.updated", { message: result.root });
+    if (result.conversation) await bus.emit("conversation.updated", { conversation: result.conversation });
     for (const runId of result.queued) {
       try {
         await deps.abortRun(runId);
@@ -988,7 +993,7 @@ export async function createAgentMessage(
   });
   // 트랜잭션 밖에서 — 호출자의 로그가 커밋을 붙잡지 않게
   if (result.dropped.length > 0) opts.onDroppedAttachments?.(result.dropped);
-  if (result.created) emitCreated(bus, result.message, result.root, opts.silent === true);
+  if (result.created) await emitCreated(bus, result.message, result.root, opts.silent === true);
   return result.message;
 }
 
@@ -998,12 +1003,12 @@ export async function createAgentMessage(
  * 만들었으면 같은 트랜잭션이라 실패하면 함께 걷히고, 커밋 뒤 message.created 앞에 conversation.created. 멘션된 사람은 사람 멘션처럼 채널에
  * 들어온다(팀 스펙 「채널 참여·멘션·알림」 절). 런은 부르는 쪽이 라우터에 넘겨 만든다
  */
-export function createAutomationMessage(
+export async function createAutomationMessage(
   db: Db,
   bus: ServerBus,
   input: CreateAutomationMessageInput,
-): Message {
-  const result = db.transaction((tx) => {
+): Promise<Message> {
+  const result = await db.tx(async (tx) => {
     const picked =
       typeof input.conversationId === "string"
         ? { conversationId: input.conversationId }
@@ -1036,10 +1041,11 @@ export function createAutomationMessage(
     const newConversation = picked.created && getConversation(tx, picked.created.id);
     return { message, joined, newConversation };
   });
-  if (result.newConversation) bus.emit("conversation.created", { conversation: result.newConversation });
-  emitCreated(bus, result.message, undefined);
+  if (result.newConversation)
+    await bus.emit("conversation.created", { conversation: result.newConversation });
+  await emitCreated(bus, result.message, undefined);
   if (result.joined) {
-    bus.emit("channel.member.changed", {
+    await bus.emit("channel.member.changed", {
       channelId: result.message.channelId,
       members: listMembers(db, result.message.channelId),
     });
@@ -1048,12 +1054,16 @@ export function createAutomationMessage(
 }
 
 /** 본문은 토큰화하지 않고 mentions 는 비운다 — 시스템 메시지는 라우팅 대상이 아니다. */
-export function createSystemMessage(db: Db, bus: ServerBus, input: CreateSystemMessageInput): Message {
-  const result = db.transaction((tx) => {
+export async function createSystemMessage(
+  db: Db,
+  bus: ServerBus,
+  input: CreateSystemMessageInput,
+): Promise<Message> {
+  const result = await db.tx(async (tx) => {
     const message = storeSystemMessage(tx, input);
     return { message, root: updatedRoot(tx, message) };
   });
-  emitCreated(bus, result.message, result.root);
+  await emitCreated(bus, result.message, result.root);
   return result.message;
 }
 
@@ -1314,9 +1324,14 @@ function updatedRoot(tx: DbOrTx, message: Message): Message | undefined {
   return summary ? { ...rowToMessage(row), threadSummary: summary } : rowToMessage(row);
 }
 
-function emitCreated(bus: ServerBus, message: Message, root: Message | undefined, silent = false): void {
-  bus.emit("message.created", silent ? { message, silent: true } : { message });
-  if (root) bus.emit("message.updated", { message: root });
+async function emitCreated(
+  bus: ServerBus,
+  message: Message,
+  root: Message | undefined,
+  silent = false,
+): Promise<void> {
+  await bus.emit("message.created", silent ? { message, silent: true } : { message });
+  if (root) await bus.emit("message.updated", { message: root });
 }
 
 function componentFields(

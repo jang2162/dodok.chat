@@ -335,7 +335,7 @@ describe("통합 시나리오 12 — 푸시 트리거·거르기·발송", () =>
     expect(elapsed).toBeLessThan(APP_CLOSE_TIMEOUT_MS); // 전체 상한에 걸리지 않는다
 
     // 트리거를 뗐으니 닫힌 db 를 읽으러 가지도 않는다(떼지 않으면 「push dispatch failed」 가 남는다)
-    live.app.bus.emit("message.created", { message: reply });
+    await live.app.bus.emit("message.created", { message: reply });
     await new Promise((r) => setTimeout(r, 20));
     expect(sent).toHaveLength(1);
     // 부팅 때 통로마다 남기는 「push transport <통로>: on|off(…)」 줄은 발송 로그가 아니다

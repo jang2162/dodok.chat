@@ -60,7 +60,7 @@ describe("GET /api/v1/search (스펙 5.2)", () => {
   it("authorType=automation 이면 자동화 글만 나온다", async () => {
     const t = await boot();
     const mine = await t.say("점검 알림 사람");
-    const auto = createAutomationMessage(t.app.db, t.app.bus, {
+    const auto = await createAutomationMessage(t.app.db, t.app.bus, {
       conversationId: channelConversation(t.app.db, t.channelId),
       automationId: "01a09fc9-d204-7551-89d6-38544d07a1f1",
       bodyMd: "점검 알림 자동화",

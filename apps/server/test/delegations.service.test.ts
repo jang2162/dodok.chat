@@ -111,13 +111,18 @@ function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinu
       externalId: uuid(),
       bodyMd: body,
     });
-  const end = (s: DelegationService, r: Run, status: RunStatus = "done", message?: string): Run => {
+  const end = async (
+    s: DelegationService,
+    r: Run,
+    status: RunStatus = "done",
+    message?: string,
+  ): Promise<Run> => {
     const next = updateRun(db, r.id, {
       status,
       endedAt: new Date(),
       ...(message ? { error: { code: "X", message } } : {}),
     });
-    s.onRunState(toRunState(next));
+    await s.onRunState(toRunState(next));
     return next;
   };
   /** A 의 런 RA 가 글 M 으로 targets 를 부른다 — 구성원 런을 만들어 돌려준다 */
@@ -129,7 +134,7 @@ function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinu
   ) => {
     const m = await say(from.agentId, from, `맡긴 일 ${targets.length}건\n둘째 줄`);
     const runs = targets.map((t) => run(t, { depth: from.relayDepth + 1, trigger: m.id }));
-    s.onRouted({ message: m, sourceRun: from, runs, blocked });
+    await s.onRouted({ message: m, sourceRun: from, runs, blocked });
     return { m, runs };
   };
   /** 본 세션 아래 서브세션 하나 — 맡은 에이전트 target, 위임자 A */
@@ -158,7 +163,7 @@ function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinu
   ) => {
     const anchor = await say(from.agentId, from, `서브세션 ${targets.length}개로 맡김`);
     const subs = targets.map((x) => subsession(x.agentId, x.title));
-    s.openSubsessionDelegation({
+    await s.openSubsessionDelegation({
       anchor,
       sourceRun: from,
       subsessionIds: subs.map((c, i) => ({ agentId: targets[i]!.agentId, conversationId: c.id })),
@@ -167,7 +172,7 @@ function setup(opts: { gateBlocks?: boolean; now?: () => Date; gatherTimeoutMinu
     return { anchor, subs };
   };
   /** 서브세션을 결과와 함께 닫고 위임에 알린다 */
-  const closeSub = (s: DelegationService, conversationId: string, resultText: string) => {
+  const closeSub = async (s: DelegationService, conversationId: string, resultText: string) => {
     finalizeClose(db, conversationId, { resultText });
     return s.onSubsessionClosed(conversationId);
   };
@@ -203,16 +208,16 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B, t.C]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     const [rb, rc] = runs as [Run, Run];
     await t.say(t.B, rb, "B 의 보고");
-    t.end(t.svc, rb);
+    await t.end(t.svc, rb);
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     await t.say(t.C, rc, "C 첫 글");
     await t.say(t.C, rc, "C 의 마지막 보고");
-    const ended = t.end(t.svc, rc);
-    t.svc.onRunState(toRunState(ended)); // 같은 종료가 두 번 와도 깨우기는 하나
+    const ended = await t.end(t.svc, rc);
+    await t.svc.onRunState(toRunState(ended)); // 같은 종료가 두 번 와도 깨우기는 하나
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     const call = t.calls[0]!;
@@ -236,7 +241,7 @@ describe("delegation service", () => {
     expect(d.resultText).toBe(call.trigger.gather.text);
     expect(t.updated).toContain(m.id);
     // 깨우기 런이 끝나면 done
-    t.end(t.svc, getRun(t.db, d.wakeRunId!)!);
+    await t.end(t.svc, getRun(t.db, d.wakeRunId!)!);
     expect(getDelegation(t.db, m.id)?.status).toBe("done");
     expect(getDelegation(t.db, m.id)?.closedAt).not.toBeNull();
   });
@@ -245,7 +250,7 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { runs } = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     const [rb] = runs as [Run];
     const answer = await t.say(t.B, rb, "지울 보고");
     t.db
@@ -253,7 +258,7 @@ describe("delegation service", () => {
       .set({ bodyMd: "", deletedAt: new Date(), deletedBy: t.seed.userId })
       .where(eq(messages.id, answer.id))
       .run();
-    t.end(t.svc, rb);
+    await t.end(t.svc, rb);
     await flush();
     const text = t.calls[0]!.trigger.gather.text;
     expect(text).toContain("- @fin · 끝남\n(삭제된 메시지)");
@@ -264,8 +269,8 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B, t.C]);
-    t.end(t.svc, ra);
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, ra);
+    await t.end(t.svc, runs[0]!);
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(getDelegation(t.db, m.id)?.status).toBe("gathering");
@@ -275,22 +280,22 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const outer = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     const rb = outer.runs[0]!;
     const inner = await t.delegate(t.svc, rb, [t.C]);
     const rc = inner.runs[0]!;
-    t.end(t.svc, rb);
+    await t.end(t.svc, rb);
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     await t.say(t.C, rc, "C 결과");
-    t.end(t.svc, rc);
+    await t.end(t.svc, rc);
     await flush();
     // B 를 먼저 깨운다 — A 는 아직
     expect(t.calls.map((c) => c.plan.agentId)).toEqual([t.B]);
     expect(t.calls[0]!.plan.relayDepth).toBe(rc.relayDepth);
     const wb = getRun(t.db, getDelegation(t.db, inner.m.id)!.wakeRunId!)!;
     await t.say(t.B, wb, "B 의 정리");
-    t.end(t.svc, wb);
+    await t.end(t.svc, wb);
     await flush();
     expect(t.calls.map((c) => c.plan.agentId)).toEqual([t.B, t.A]);
     expect(t.calls[1]!.plan.relayDepth).toBe(rc.relayDepth);
@@ -303,25 +308,25 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const outer = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     const rb = outer.runs[0]!;
     const inner = await t.delegate(t.svc, rb, [t.C]);
-    t.end(t.svc, rb);
-    t.end(t.svc, inner.runs[0]!);
+    await t.end(t.svc, rb);
+    await t.end(t.svc, inner.runs[0]!);
     await flush();
     const wb = getRun(t.db, getDelegation(t.db, inner.m.id)!.wakeRunId!)!;
     // B 의 정리 런이 C 에게 다시 맡긴다 — 그 위임이 닫히고 정리될 때까지 A 는 기다린다
     const again = await t.delegate(t.svc, wb, [t.C]);
-    t.end(t.svc, wb);
+    await t.end(t.svc, wb);
     await flush();
     expect(getDelegation(t.db, inner.m.id)?.status).toBe("done");
     expect(t.calls.map((c) => c.plan.agentId)).toEqual([t.B]);
-    t.end(t.svc, again.runs[0]!);
+    await t.end(t.svc, again.runs[0]!);
     await flush();
     expect(t.calls.map((c) => c.plan.agentId)).toEqual([t.B, t.B]);
     const wb2 = getRun(t.db, getDelegation(t.db, again.m.id)!.wakeRunId!)!;
     await t.say(t.B, wb2, "B 의 두 번째 정리");
-    t.end(t.svc, wb2);
+    await t.end(t.svc, wb2);
     await flush();
     expect(t.calls.map((c) => c.plan.agentId)).toEqual([t.B, t.B, t.A]);
     expect(t.calls[2]!.trigger.gather.text).toContain("- @fin · 끝남\nB 의 두 번째 정리");
@@ -332,8 +337,8 @@ describe("delegation service", () => {
     const t = setup({ gatherTimeoutMinutes: 60 });
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B, t.C]);
-    t.end(t.svc, ra);
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, ra);
+    await t.end(t.svc, runs[0]!);
     expect(getDelegation(t.db, m.id)?.deadlineAt?.toISOString()).toBe("2026-12-02T02:00:00.000Z");
     await vi.advanceTimersByTimeAsync(59 * 60_000);
     expect(t.enqueue).not.toHaveBeenCalled();
@@ -345,7 +350,7 @@ describe("delegation service", () => {
     expect(d.timedOut).toBe(true);
     expect(d.status).toBe("summarizing");
     // 늦게 끝난 구성원은 다시 깨우지 않는다
-    t.end(t.svc, runs[1]!);
+    await t.end(t.svc, runs[1]!);
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
   });
@@ -354,11 +359,11 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra, "aborted");
+    await t.end(t.svc, ra, "aborted");
     expect(getDelegation(t.db, m.id)?.status).toBe("stopped");
     // 구성원은 그대로 돈다 — 끝나도 깨우지 않는다
     expect(getRun(t.db, runs[0]!.id)?.status).toBe("queued");
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, runs[0]!);
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.updated).toContain(m.id);
@@ -369,15 +374,15 @@ describe("delegation service", () => {
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
     // 구성원이 RA 보다 먼저 끝났다 — 깨우기 런은 세션 큐에서 RA 뒤에 선다
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, runs[0]!);
     await flush();
     const wakeRunId = getDelegation(t.db, m.id)!.wakeRunId!;
     expect(getRun(t.db, wakeRunId)?.status).toBe("queued");
-    t.end(t.svc, ra, "aborted");
+    await t.end(t.svc, ra, "aborted");
     expect(t.abortRun).toHaveBeenCalledWith(wakeRunId);
     expect(getDelegation(t.db, m.id)?.status).toBe("stopped");
     // 오케스트레이터가 깨우기 런을 멈춘 종료가 와도 stopped 그대로
-    t.end(t.svc, getRun(t.db, wakeRunId)!, "aborted");
+    await t.end(t.svc, getRun(t.db, wakeRunId)!, "aborted");
     expect(getDelegation(t.db, m.id)?.status).toBe("stopped");
   });
 
@@ -385,11 +390,11 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, runs[0]!);
     await flush();
     const wakeRunId = getDelegation(t.db, m.id)!.wakeRunId!;
     updateRun(t.db, wakeRunId, { status: "streaming", startedAt: new Date() });
-    t.end(t.svc, ra, "aborted");
+    await t.end(t.svc, ra, "aborted");
     expect(t.abortRun).not.toHaveBeenCalled();
     expect(getDelegation(t.db, m.id)?.status).toBe("summarizing");
   });
@@ -409,8 +414,8 @@ describe("delegation service", () => {
     const t = setup({ gateBlocks: true });
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra);
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, ra);
+    await t.end(t.svc, runs[0]!);
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(getDelegation(t.db, m.id)?.status).toBe("wake_blocked");
@@ -431,7 +436,7 @@ describe("delegation service", () => {
         endedAt: new Date(),
         error: { code: "ADAPTER_UNAVAILABLE", message: "러너 끊김" },
       });
-      t.svc.onRunState(toRunState(ended));
+      await t.svc.onRunState(toRunState(ended));
       return ended;
     });
 
@@ -440,8 +445,8 @@ describe("delegation service", () => {
     endInsideEnqueue(t);
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra);
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, ra);
+    await t.end(t.svc, runs[0]!);
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     const d = getDelegation(t.db, m.id)!;
@@ -454,12 +459,12 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const outer = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     const rb = outer.runs[0]!;
     const inner = await t.delegate(t.svc, rb, [t.C]);
-    t.end(t.svc, rb);
+    await t.end(t.svc, rb);
     endInsideEnqueue(t);
-    t.end(t.svc, inner.runs[0]!);
+    await t.end(t.svc, inner.runs[0]!);
     await flush();
     expect(getDelegation(t.db, inner.m.id)?.status).toBe("failed");
     // 바깥 위임은 마감을 기다리지 않고 A 를 깨운다
@@ -473,9 +478,9 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     t.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, t.A)).run();
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, runs[0]!);
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(getDelegation(t.db, m.id)?.status).toBe("no_delegator");
@@ -551,21 +556,21 @@ describe("delegation service", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     const rb = runs[0]!;
     updateRun(t.db, rb.id, { status: "error", endedAt: new Date() }); // 구독 전에 다시 실행이 선 것처럼
     const retry = t.run(t.B, { depth: 1, trigger: m.id, parentRunId: rb.id });
-    t.svc.onRunState(toRunState(retry));
+    await t.svc.onRunState(toRunState(retry));
     expect(listMembers(t.db, m.id)[0]?.runId).toBe(retry.id);
-    t.end(t.svc, rb, "error");
+    await t.end(t.svc, rb, "error");
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     // 닫힌 위임은 그대로
-    t.end(t.svc, retry);
+    await t.end(t.svc, retry);
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     const again = t.run(t.B, { depth: 1, trigger: m.id, parentRunId: retry.id });
-    t.svc.onRunState(toRunState(again));
+    await t.svc.onRunState(toRunState(again));
     expect(listMembers(t.db, m.id)[0]?.runId).toBe(retry.id);
   });
 });
@@ -585,8 +590,8 @@ describe("delegation service — 전부 막힘 반복", () => {
     // 앞 위임에서 누군가 일했으면(런) 한 번은 깨운다
     const rb = t.run(t.B, { depth: 1 });
     const third = await t.delegate(t.svc, rb, [t.C]);
-    t.end(t.svc, rb);
-    t.end(t.svc, third.runs[0]!);
+    await t.end(t.svc, rb);
+    await t.end(t.svc, third.runs[0]!);
     await flush();
     const wakeB = getRun(t.db, getDelegation(t.db, third.m.id)!.wakeRunId!)!;
     await t.delegate(t.svc, wakeB, [], [{ agentId: t.C, reason: "max_turns" }]);
@@ -597,8 +602,8 @@ describe("delegation service — 전부 막힘 반복", () => {
 
 describe("delegation service — 이어 가기", () => {
   /** relay_limit 카드(라우터 announceBlocked 와 같은 모양)의 이어가기를 누른 continue 런 */
-  const continueRun = (t: ReturnType<typeof setup>, from: Run, to: string) => {
-    const card = createSystemMessage(t.db, t.bus, {
+  const continueRun = async (t: ReturnType<typeof setup>, from: Run, to: string) => {
+    const card = await createSystemMessage(t.db, t.bus, {
       conversationId: t.seed.conversationId,
       kind: "relay_limit",
       bodyMd: "릴레이 한도(4턴)에 도달했습니다.",
@@ -612,7 +617,7 @@ describe("delegation service — 이어 가기", () => {
       },
     });
     const interactionId = uuid();
-    t.db
+    await t.db
       .insert(componentInteractions)
       .values({
         id: interactionId,
@@ -641,20 +646,20 @@ describe("delegation service — 이어 가기", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B], [{ agentId: t.C, reason: "max_turns" }]);
-    t.end(t.svc, ra);
-    const cont = continueRun(t, ra, t.C);
-    t.svc.onRunState(toRunState(cont));
+    await t.end(t.svc, ra);
+    const cont = await continueRun(t, ra, t.C);
+    await t.svc.onRunState(toRunState(cont));
     expect(listMembers(t.db, m.id).map((x) => [x.agentId, x.runId, x.blockedReason])).toEqual([
       [t.B, runs[0]!.id, null],
       [t.C, cont.id, null],
     ]);
     // 칸에 든 런이 끝나야 깨운다
-    t.end(t.svc, runs[0]!);
+    await t.end(t.svc, runs[0]!);
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.svc.suppressesRelay(cont, t.A)).toBe(true);
     await t.say(t.C, cont, "C 가 이어서 한 보고");
-    t.end(t.svc, cont);
+    await t.end(t.svc, cont);
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(t.calls[0]!.trigger.gather.text).toContain("- @dev · 끝남\nC 가 이어서 한 보고");
@@ -667,14 +672,14 @@ describe("delegation service — 이어 가기", () => {
     const { m } = await t.delegate(t.svc, ra, [], [{ agentId: t.C, reason: "max_turns" }]);
     await flush();
     expect(getDelegation(t.db, m.id)?.status).not.toBe("gathering");
-    const cont = continueRun(t, ra, t.C);
-    t.svc.onRunState(toRunState(cont));
+    const cont = await continueRun(t, ra, t.C);
+    await t.svc.onRunState(toRunState(cont));
     expect(listMembers(t.db, m.id)[0]).toMatchObject({ runId: null, blockedReason: "max_turns" });
     // 카드의 sourceRunId 가 그 위임의 위임자 런이 아니면 건드리지 않는다
     const rb = t.run(t.B);
     const other = await t.delegate(t.svc, rb, [t.A], [{ agentId: t.C, reason: "repeat" }]);
-    const stray = continueRun(t, ra, t.C);
-    t.svc.onRunState(toRunState(stray));
+    const stray = await continueRun(t, ra, t.C);
+    await t.svc.onRunState(toRunState(stray));
     expect(listMembers(t.db, other.m.id)[1]).toMatchObject({ runId: null, blockedReason: "repeat" });
   });
 });
@@ -730,7 +735,7 @@ describe("subsession members", () => {
       { agentId: t.C, title: "orca 충돌 확인" },
       { agentId: t.B, title: "docs 적용" },
     ]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     const d = getDelegation(t.db, anchor.id)!;
     expect(d.deadlineAt).toBeNull();
     expect(listMembers(t.db, d.id).map((m) => [m.runId, m.subsessionId])).toEqual(
@@ -743,12 +748,12 @@ describe("subsession members", () => {
       subsessions: true,
     });
     expect(delegationSummary(t.db, anchor.id)?.deadline).toBeUndefined();
-    expect(t.closeSub(t.svc, subs[0]!.id, "oxc 는 그대로")).toEqual({ delegationOpen: true });
-    expect(t.closeSub(t.svc, subs[1]!.id, "충돌 없음")).toEqual({ delegationOpen: true });
+    expect(await t.closeSub(t.svc, subs[0]!.id, "oxc 는 그대로")).toEqual({ delegationOpen: true });
+    expect(await t.closeSub(t.svc, subs[1]!.id, "충돌 없음")).toEqual({ delegationOpen: true });
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(delegationSummary(t.db, anchor.id)?.finished).toBe(2);
-    expect(t.closeSub(t.svc, subs[2]!.id, "docs 적용함")).toEqual({ delegationOpen: true });
+    expect(await t.closeSub(t.svc, subs[2]!.id, "docs 적용함")).toEqual({ delegationOpen: true });
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     const { plan, trigger } = t.calls[0]!;
@@ -763,11 +768,11 @@ describe("subsession members", () => {
     for (const r of ["oxc 는 그대로", "충돌 없음", "docs 적용함"]) expect(trigger.gather.text).toContain(r);
     expect(getDelegation(t.db, anchor.id)?.status).toBe("summarizing");
     // 위임이 정리로 넘어간 뒤의 닫힘(다시 열고 닫기)은 위임이 받지 않는다 — Task 4 가 결과 시스템 글을 쓴다
-    expect(t.closeSub(t.svc, subs[0]!.id, "다시")).toEqual({ delegationOpen: false });
+    expect(await t.closeSub(t.svc, subs[0]!.id, "다시")).toEqual({ delegationOpen: false });
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     // 위임 없는 대화(사람이 연 서브세션)도 false
-    expect(t.svc.onSubsessionClosed(uuid())).toEqual({ delegationOpen: false });
+    expect(await t.svc.onSubsessionClosed(uuid())).toEqual({ delegationOpen: false });
   });
 
   it("blocked targets count as finished members", async () => {
@@ -779,9 +784,9 @@ describe("subsession members", () => {
       [{ agentId: t.B, title: "하나" }],
       [{ agentId: t.C, reason: "disabled" }],
     );
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     expect(delegationSummary(t.db, anchor.id)).toMatchObject({ total: 2, finished: 1 });
-    t.closeSub(t.svc, subs[0]!.id, "끝");
+    await t.closeSub(t.svc, subs[0]!.id, "끝");
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(t.calls[0]!.trigger.gather.text).toContain("- @dev · 막힘 — 꺼진 에이전트");
@@ -792,7 +797,7 @@ describe("subsession members", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m } = await t.delegate(t.svc, ra, [t.B, t.C]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     expect(getDelegation(t.db, m.id)?.deadlineAt).toBeNull();
     expect(delegationSummary(t.db, m.id)?.deadline).toBeUndefined();
     await vi.advanceTimersByTimeAsync(25 * 60 * 60_000);
@@ -812,7 +817,7 @@ describe("subsession members", () => {
     const t = setup({ gatherTimeoutMinutes: 30 });
     const ra = t.run(t.A);
     const { anchor } = await t.openSubs(t.svc, ra, [{ agentId: t.B, title: "x" }]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     expect(getDelegation(t.db, anchor.id)?.deadlineAt?.toISOString()).toBe("2026-12-10T01:30:00.000Z");
     await vi.advanceTimersByTimeAsync(30 * 60_000);
     await flush();
@@ -828,8 +833,8 @@ describe("subsession members", () => {
       { agentId: t.C, title: "도는 것" },
       { agentId: t.B, title: "멈춘 것" },
     ]);
-    t.end(t.svc, ra);
-    t.closeSub(t.svc, subs[0]!.id, "첫째 결과");
+    await t.end(t.svc, ra);
+    await t.closeSub(t.svc, subs[0]!.id, "첫째 결과");
     // 둘째 서브세션에는 아직 도는 런이 있다
     insertRun(t.db, {
       channelId: t.seed.channelId,
@@ -843,8 +848,8 @@ describe("subsession members", () => {
     });
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
-    t.svc.gatherNow(anchor.id, t.seed.userId);
-    t.svc.gatherNow(anchor.id, t.seed.userId);
+    await t.svc.gatherNow(anchor.id, t.seed.userId);
+    await t.svc.gatherNow(anchor.id, t.seed.userId);
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     const text = t.calls[0]!.trigger.gather.text;
@@ -860,7 +865,7 @@ describe("subsession members", () => {
       gatheredByPerson: true,
     });
     // 늦게 닫힌 서브세션은 다시 깨우지 않는다
-    expect(t.closeSub(t.svc, subs[2]!.id, "늦음")).toEqual({ delegationOpen: false });
+    expect(await t.closeSub(t.svc, subs[2]!.id, "늦음")).toEqual({ delegationOpen: false });
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
   });
@@ -869,15 +874,15 @@ describe("subsession members", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { m, runs } = await t.delegate(t.svc, ra, [t.B, t.C]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     await t.say(t.B, runs[0]!, "B 의 보고");
-    t.end(t.svc, runs[0]!);
-    t.svc.gatherNow(m.id, t.seed.userId);
+    await t.end(t.svc, runs[0]!);
+    await t.svc.gatherNow(m.id, t.seed.userId);
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
     expect(t.calls[0]!.trigger.gather.text).toContain("- @dev · 시간 초과 — 아직 실행 중");
     expect(delegationSummary(t.db, m.id)?.gatheredByPerson).toBe(true);
-    t.svc.gatherNow(uuid(), t.seed.userId);
+    await t.svc.gatherNow(uuid(), t.seed.userId);
     await flush();
     expect(t.enqueue).toHaveBeenCalledTimes(1);
   });
@@ -886,24 +891,24 @@ describe("subsession members", () => {
     const t = setup();
     const ra = t.run(t.A);
     const { anchor } = await t.openSubs(t.svc, ra, [{ agentId: t.B, title: "x" }]);
-    t.end(t.svc, ra);
-    t.svc.closeWithoutWake(anchor.id);
+    await t.end(t.svc, ra);
+    await t.svc.closeWithoutWake(anchor.id);
     await flush();
     expect(getDelegation(t.db, anchor.id)?.status).toBe("stopped");
     expect(t.enqueue).not.toHaveBeenCalled();
     // 이미 정리 런이 큐에 선 위임은 그 런도 멈춘다
     const rb = t.run(t.A);
     const two = await t.openSubs(t.svc, rb, [{ agentId: t.C, title: "y" }]);
-    t.end(t.svc, rb);
-    t.closeSub(t.svc, two.subs[0]!.id, "끝");
+    await t.end(t.svc, rb);
+    await t.closeSub(t.svc, two.subs[0]!.id, "끝");
     await flush();
     const wakeRunId = getDelegation(t.db, two.anchor.id)?.wakeRunId;
     expect(wakeRunId).toBeTruthy();
-    t.svc.closeWithoutWake(two.anchor.id);
+    await t.svc.closeWithoutWake(two.anchor.id);
     expect(getDelegation(t.db, two.anchor.id)?.status).toBe("stopped");
     expect(t.abortRun).toHaveBeenCalledWith(wakeRunId);
     // 닫힌 위임에는 아무것도 안 한다
-    t.svc.closeWithoutWake(anchor.id);
+    await t.svc.closeWithoutWake(anchor.id);
     expect(getDelegation(t.db, anchor.id)?.status).toBe("stopped");
   });
 
@@ -920,11 +925,11 @@ describe("subsession members", () => {
     );
     const ra = t.run(t.A);
     const one = await t.openSubs(t.svc, ra, [{ agentId: t.B, title: "x" }]);
-    t.end(t.svc, ra);
-    t.closeSub(t.svc, one.subs[0]!.id, "끝");
+    await t.end(t.svc, ra);
+    await t.closeSub(t.svc, one.subs[0]!.id, "끝");
     await flush();
     expect(getDelegation(t.db, one.anchor.id)).toMatchObject({ status: "summarizing", wakeRunId: null });
-    t.svc.closeWithoutWake(one.anchor.id);
+    await t.svc.closeWithoutWake(one.anchor.id);
     const stray = insertRun(t.db, {
       channelId: t.seed.channelId,
       conversationId: t.seed.conversationId,
@@ -943,10 +948,10 @@ describe("subsession members", () => {
     // 관문이 막아도(null) 닫힌 상태를 wake_blocked 로 덮지 않는다
     const rb = t.run(t.A);
     const two = await t.openSubs(t.svc, rb, [{ agentId: t.C, title: "y" }]);
-    t.end(t.svc, rb);
-    t.closeSub(t.svc, two.subs[0]!.id, "끝");
+    await t.end(t.svc, rb);
+    await t.closeSub(t.svc, two.subs[0]!.id, "끝");
     await flush();
-    t.svc.closeWithoutWake(two.anchor.id);
+    await t.svc.closeWithoutWake(two.anchor.id);
     gates.shift()?.(null);
     await flush();
     expect(getDelegation(t.db, two.anchor.id)?.status).toBe("stopped");
@@ -957,14 +962,14 @@ describe("subsession members", () => {
     const ra = t.run(t.A);
     // 전부 막힌 위임은 A 를 한 번 깨운다
     const blocked = await t.delegate(t.svc, ra, [], [{ agentId: t.B, reason: "disabled" }]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     await flush();
     expect(t.calls.map((c) => c.trigger.gather.messageId)).toEqual([blocked.m.id]);
     const w1 = getRun(t.db, getDelegation(t.db, blocked.m.id)!.wakeRunId!)!;
     // 그 정리 런이 서브세션으로 맡긴다 — 서브세션 칸은 막힘이 아니므로 닫히면 다시 깨운다
     const { anchor, subs } = await t.openSubs(t.svc, w1, [{ agentId: t.C, title: "다시" }]);
-    t.end(t.svc, w1);
-    t.closeSub(t.svc, subs[0]!.id, "됐음");
+    await t.end(t.svc, w1);
+    await t.closeSub(t.svc, subs[0]!.id, "됐음");
     await flush();
     expect(t.calls.map((c) => c.trigger.gather.messageId)).toEqual([blocked.m.id, anchor.id]);
     expect(getDelegation(t.db, anchor.id)?.status).toBe("summarizing");
@@ -975,19 +980,19 @@ describe("subsession members", () => {
     // C 의 런이 A 에게 맡긴다(바깥 위임) — A 의 런은 서브세션을 열고 끝난다
     const rc = t.run(t.C);
     const outer = await t.delegate(t.svc, rc, [t.A]);
-    t.end(t.svc, rc);
+    await t.end(t.svc, rc);
     const ra = outer.runs[0]!;
     const inner = await t.openSubs(t.svc, ra, [{ agentId: t.B, title: "검토" }]);
-    t.end(t.svc, ra);
+    await t.end(t.svc, ra);
     await flush();
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(delegationSummary(t.db, outer.m.id)?.finished).toBe(0);
-    t.closeSub(t.svc, inner.subs[0]!.id, "검토 끝");
+    await t.closeSub(t.svc, inner.subs[0]!.id, "검토 끝");
     await flush();
     // 안쪽 위임이 A 를 깨운다 — 바깥은 그 정리 런이 끝날 때까지 기다린다
     expect(t.calls.map((c) => c.plan.agentId)).toEqual([t.A]);
     const wake = getRun(t.db, getDelegation(t.db, inner.anchor.id)!.wakeRunId!)!;
-    t.end(t.svc, wake);
+    await t.end(t.svc, wake);
     await flush();
     expect(t.calls.map((c) => c.plan.agentId)).toEqual([t.A, t.C]);
   });

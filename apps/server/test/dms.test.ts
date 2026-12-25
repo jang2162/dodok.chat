@@ -763,7 +763,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     const d = await dmWithRun("mia");
     sent = [];
     await d.answer();
-    createSystemMessage(app.db, app.bus, {
+    await createSystemMessage(app.db, app.bus, {
       conversationId: d.conversationId,
       kind: "run_error",
       bodyMd: "실패",
@@ -783,7 +783,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
     }
     // 사람의 글·다른 시스템 메시지는 알리지 않는다
     sent = [];
-    createSystemMessage(app.db, app.bus, {
+    await createSystemMessage(app.db, app.bus, {
       conversationId: d.conversationId,
       kind: "info",
       bodyMd: "알림",

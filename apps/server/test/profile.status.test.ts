@@ -135,7 +135,7 @@ describe("expireStatuses·startStatusExpiry", () => {
       bus,
       workspaceId,
       now: () => clock,
-      onModeChanged: (id) => modeChanged.push(id),
+      onModeChanged: async (id) => void modeChanged.push(id),
     });
     try {
       await expiry.tick();

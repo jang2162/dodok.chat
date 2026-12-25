@@ -85,7 +85,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
     const control = async (channelId: string): Promise<string> => {
       const authorId = uuid();
       const seen = waitFor(a1, "channel.activity", (p) => p.authorId === authorId);
-      app.bus.emit("message.created", {
+      await app.bus.emit("message.created", {
         message: {
           id: uuid(),
           channelId,
@@ -143,7 +143,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       await ready();
       const ch = channel();
       const seen = recordEvents(a1, ["channel.activity"]);
-      createSystemMessage(app.db, app.bus, {
+      await createSystemMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         bodyMd: "공지",
         kind: "info",
@@ -158,7 +158,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       await ready();
       const ch = channel();
       const seen = recordEvents(a1, ["channel.activity"]);
-      app.bus.emit("message.created", {
+      await app.bus.emit("message.created", {
         message: {
           id: uuid(),
           channelId: ch.id,
@@ -181,7 +181,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = channel();
       const seen = recordEvents(a1, ["channel.activity"]);
       for (const authorType of ["system", "bogus"])
-        app.bus.emit("message.created", {
+        await app.bus.emit("message.created", {
           message: {
             id: uuid(),
             channelId: ch.id,
@@ -208,7 +208,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       try {
         const seen = waitFor(a1, "channel.activity");
         // reactions 가 없는 꼴 — withReactions 가 그것을 읽다 던진다
-        app.bus.emit("message.created", {
+        await app.bus.emit("message.created", {
           message: {
             id: uuid(),
             channelId: ch.id,
@@ -238,7 +238,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = channel();
       const agentId = uuid();
       const seen = waitFor(a1, "channel.activity");
-      app.bus.emit("message.created", {
+      await app.bus.emit("message.created", {
         message: {
           id: uuid(),
           channelId: ch.id,
@@ -261,7 +261,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = channel();
       const automationId = uuid();
       const seen = waitFor(a1, "channel.activity", (p) => p.channelId === ch.id);
-      const message = createAutomationMessage(app.db, app.bus, {
+      const message = await createAutomationMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, ch.id),
         automationId,
         bodyMd: "@reads-a 확인해 주세요",
@@ -282,7 +282,7 @@ describe("통합 — 읽지 않음 팬아웃", () => {
       const ch = channel();
       const agentId = uuid();
       const seen = waitFor(a1, "channel.activity");
-      app.bus.emit("message.created", {
+      await app.bus.emit("message.created", {
         message: {
           id: uuid(),
           channelId: ch.id,

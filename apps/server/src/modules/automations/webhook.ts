@@ -104,15 +104,15 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
         // 게시는 라우터를 기다린다 — 그사이 지워졌으면 결과를 남길 행이 없다(updateAutomation 이 NOT_FOUND 로 던진다)
         const stillThere = () => getAutomation(ctx.db, automation.workspaceId, automation.id) !== undefined;
         // 보낸 쪽 말고는 아무도 이 응답을 보지 않는다 — 실패는 목록의 마지막 결과와 운영 사건으로 남긴다
-        const failed = (err: unknown) => {
+        const failed = async (err: unknown) => {
           if (stillThere())
-            markFailed({ db: ctx.db, ops: ctx.ops, logger: ctx.post.logger }, automation, err);
+            await markFailed({ db: ctx.db, ops: ctx.ops, logger: ctx.post.logger }, automation, err);
         };
         let message: Message;
         try {
-          message = storeAutomationMessage(ctx.post, automation, block);
+          message = await storeAutomationMessage(ctx.post, automation, block);
         } catch (err) {
-          failed(err);
+          await failed(err);
           throw err;
         }
         const result: AutomationPosted = { messageId: message.id };
@@ -120,7 +120,7 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
           await released(() => ctx.post.route(message), { next: true });
         } catch (err) {
           // 글은 이미 올랐다 — 오류로 답하면 보낸 쪽이 다시 보내 같은 글이 두 번 오른다. 받은 것으로 답하고 결과만 error 로
-          failed(err);
+          await failed(err);
           return reply.status(202).send(result);
         }
         if (stillThere())

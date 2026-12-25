@@ -42,7 +42,7 @@ export function registerDelegationRoutes(fastify: FastifyInstance, ctx: Delegati
           : getReadableConversation(ctx.db, d.conversationId, user.workspaceId, user.id);
       if (!d || !readable) throw apiError("NOT_FOUND", "delegation not found");
       assertConversationWritable(ctx.db, readable.id, user.workspaceId);
-      ctx.delegations.gatherNow(d.id, user.id);
+      await ctx.delegations.gatherNow(d.id, user.id);
       return { delegation: delegationSummary(ctx.db, d.id) };
     }),
   );

@@ -354,7 +354,7 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
 
   it("릴레이 한도 카드의 「이어가기」는 409", async () => {
     const { app, dev, fin, channel, runs, archive } = await setup();
-    const card = createSystemMessage(app.db, app.bus, {
+    const card = await createSystemMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       kind: "relay_limit",
       bodyMd: "한도",
@@ -708,9 +708,9 @@ describe("보관과 런(계획 판정 PC2)", () => {
       },
       headers,
     );
-    const request = () => {
+    const request = async () => {
       const now = new Date().toISOString();
-      app.bus.emit("approval.requested", {
+      await app.bus.emit("approval.requested", {
         approval: {
           id: uuid(),
           providerApprovalId: `plugin:${uuid()}`,
@@ -730,10 +730,10 @@ describe("보관과 런(계획 판정 PC2)", () => {
       });
     };
     // 살아 있는 채널이면 간다 — 아래 「안 감」이 구독 탓이 아님을 먼저 본다
-    request();
+    await request();
     await vi.waitFor(() => expect(pushes).toHaveLength(1));
     await archive();
-    request();
+    await request();
     expect(pushes).toHaveLength(1);
   });
 
@@ -870,8 +870,8 @@ describe("목록에서 지우기(비활성 항목 숨김 스펙 4.3)", () => {
       expect((await hide(inject, channel.id)).statusCode).toBe(200);
       expect([channel.id, second.id, live.id].map(roomSize)).toEqual([0, 2, 2]);
       const seen = recordEvents(sockets[1]!, ["channel.member.changed"]);
-      app.bus.emit("channel.member.changed", { channelId: channel.id, members: [] });
-      app.bus.emit("channel.member.changed", { channelId: live.id, members: [] });
+      await app.bus.emit("channel.member.changed", { channelId: channel.id, members: [] });
+      await app.bus.emit("channel.member.changed", { channelId: live.id, members: [] });
       await waitFor(sockets[1]!, "channel.member.changed", (p) => p.channelId === live.id);
       expect(seen.map((e) => (e.payload as { channelId: string }).channelId)).toEqual([live.id]);
 

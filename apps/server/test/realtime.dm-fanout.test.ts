@@ -98,7 +98,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
    */
   const both = async (
     event: keyof ServerToClientEvents,
-    emit: (channelId: string, conversationId: string) => void,
+    emit: (channelId: string, conversationId: string) => Promise<void>,
   ) => {
     const d = await dm();
     const p = plain();
@@ -106,8 +106,8 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     const arrived = WHO.map((who) =>
       waitFor(sockets[who], event, (payload) => JSON.stringify(payload).includes(p.id)),
     );
-    emit(d.channel.id, d.conversationId);
-    emit(p.id, pConversation);
+    await emit(d.channel.id, d.conversationId);
+    await emit(p.id, pConversation);
     await Promise.all(arrived);
     return { dm: receivers(event, d.channel.id), plain: receivers(event, p.id) };
   };
@@ -120,8 +120,8 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       const arrived = WHO.map((who) =>
         waitFor(sockets[who], event, (payload) => payload.channel.id === p.id),
       );
-      app.bus.emit(event, { channel: d.channel });
-      app.bus.emit(event, { channel: p });
+      await app.bus.emit(event, { channel: d.channel });
+      await app.bus.emit(event, { channel: p });
       await Promise.all(arrived);
       expect(receivers(event, d.channel.id)).toEqual(["mia"]);
       expect(receivers(event, p.id)).toEqual(WHO);
@@ -146,8 +146,8 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       );
       const conversation = (channelId: string, id: string) =>
         ({ id, channelId, title: "오로라 이야기", status: "open" }) as never;
-      app.bus.emit(event, { conversation: conversation(d.channel.id, d.conversationId) });
-      app.bus.emit(event, { conversation: conversation(p.id, pConversation) });
+      await app.bus.emit(event, { conversation: conversation(d.channel.id, d.conversationId) });
+      await app.bus.emit(event, { conversation: conversation(p.id, pConversation) });
       await Promise.all(arrived);
       expect(receivers(event, d.channel.id)).toEqual(["mia"]);
       expect(receivers(event, p.id)).toEqual(WHO);
@@ -156,7 +156,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("channel.activity — DM 의 새 글 신호는 주인만, 일반 채널은 모두", async () => {
     await connectAll();
-    const got = await both("channel.activity", (channelId, conversationId) =>
+    const got = await both("channel.activity", async (channelId, conversationId) =>
       app.bus.emit("message.created", {
         message: {
           id: uuid(),
@@ -181,7 +181,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     const d = await dm();
     const p = plain();
     const pConversation = seedConversation(app.db, p.id);
-    const activity = (
+    const activity = async (
       channelId: string,
       conversationId: string,
       authorType: "agent" | "user",
@@ -189,7 +189,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       users: string[],
     ) => {
       const id = uuid();
-      app.bus.emit("message.created", {
+      await app.bus.emit("message.created", {
         message: {
           id,
           channelId,
@@ -210,10 +210,10 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
         seen[who].find((e) => e.event === "channel.activity" && (e.payload as { seq: number }).seq === seq)
           ?.payload as { mentionedUserIds: string[] } | undefined
       )?.mentionedUserIds;
-    const dmAgent = activity(d.channel.id, d.conversationId, "agent", d.agent.id, []);
-    const dmUser = activity(d.channel.id, d.conversationId, "user", ids.mia, []);
-    const plainAgent = activity(p.id, pConversation, "agent", uuid(), [ids.owner]);
-    const plainQuiet = activity(p.id, pConversation, "agent", uuid(), []);
+    const dmAgent = await activity(d.channel.id, d.conversationId, "agent", d.agent.id, []);
+    const dmUser = await activity(d.channel.id, d.conversationId, "user", ids.mia, []);
+    const plainAgent = await activity(p.id, pConversation, "agent", uuid(), [ids.owner]);
+    const plainQuiet = await activity(p.id, pConversation, "agent", uuid(), []);
     // 일반 채널의 마지막 글이 모두에게 닿았으면 앞의 것도 닿아 있다(같은 버스·같은 소켓 — both 와 같은 까닭)
     await Promise.all(
       WHO.map((who) => waitFor(sockets[who], "channel.activity", (payload) => payload.seq === plainQuiet)),
@@ -228,7 +228,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     "%s — DM 의 승인은 주인만, 일반 채널은 모두",
     async (event) => {
       await connectAll();
-      const got = await both(event, (channelId, conversationId) =>
+      const got = await both(event, async (channelId, conversationId) =>
         app.bus.emit(event, {
           approval: {
             id: uuid(),
@@ -386,7 +386,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   };
   type Target = { channel: ReturnType<typeof plain>; conversationId: string };
   /** direct·zzz 쪽을 먼저 내고 일반 채널을 뒤에 낸다 — both 와 같은 까닭으로 뒤의 것이 모두에게 닿으면 앞의 것도 닿아 있다 */
-  const trio = async (event: keyof ServerToClientEvents, emit: (target: Target) => void) => {
+  const trio = async (event: keyof ServerToClientEvents, emit: (target: Target) => Promise<void>) => {
     const d = direct();
     const z = unknownKind();
     const made = plain();
@@ -394,9 +394,9 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     const arrived = WHO.map((who) =>
       waitFor(sockets[who], event, (payload) => JSON.stringify(payload).includes(made.id)),
     );
-    emit(d);
-    emit(z);
-    emit(p);
+    await emit(d);
+    await emit(z);
+    await emit(p);
     await Promise.all(arrived);
     return {
       d,
@@ -424,7 +424,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     "%s — direct 는 사람 참여자만, 모르는 kind 는 아무도, 일반 채널은 모두",
     async (event) => {
       await connectAll();
-      const got = await trio(event, (t) => app.bus.emit(event, { channel: t.channel }));
+      const got = await trio(event, async (t) => app.bus.emit(event, { channel: t.channel }));
       expect(got.direct).toEqual(PARTICIPANTS);
       expect(got.unknown).toEqual([]);
       expect(got.plain).toEqual(WHO);
@@ -433,7 +433,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("channel.activity — direct 의 새 글 신호는 사람 참여자만, mentionedUserIds 는 작성자를 뺀 사람 참여자 전원", async () => {
     await connectAll();
-    const got = await trio("channel.activity", (t) =>
+    const got = await trio("channel.activity", async (t) =>
       app.bus.emit("message.created", { message: message(t, "user", ids.mia) }),
     );
     expect(got.direct).toEqual(PARTICIPANTS);
@@ -448,7 +448,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     const both = PARTICIPANTS.map((who) =>
       waitFor(sockets[who], "channel.activity", (payload) => payload.seq === seq),
     );
-    app.bus.emit("message.created", { message: message(got.d, "agent", got.d.agent.id) });
+    await app.bus.emit("message.created", { message: message(got.d, "agent", got.d.agent.id) });
     for (const payload of await Promise.all(both))
       expect([...payload.mentionedUserIds].sort()).toEqual([ids.member, ids.mia].sort());
   });
@@ -457,7 +457,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     "%s — direct 의 승인은 사람 참여자만, 모르는 kind 는 아무도",
     async (event) => {
       await connectAll();
-      const got = await trio(event, (t) =>
+      const got = await trio(event, async (t) =>
         app.bus.emit(event, {
           approval: {
             id: uuid(),
@@ -491,8 +491,8 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       const arrived = WHO.map((who) =>
         waitFor(sockets[who], "channel.updated", (payload) => payload.channel.id === p.id),
       );
-      app.bus.emit("channel.updated", { channel: d.channel });
-      app.bus.emit("channel.updated", { channel: p });
+      await app.bus.emit("channel.updated", { channel: d.channel });
+      await app.bus.emit("channel.updated", { channel: p });
       await Promise.all(arrived);
       expect(receivers("channel.updated", d.channel.id)).toEqual(["mia"]);
     } finally {

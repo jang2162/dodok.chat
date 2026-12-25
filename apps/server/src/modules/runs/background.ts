@@ -90,7 +90,7 @@ export interface BackgroundService {
    */
   stop(runId: string, taskId: string): Promise<void>;
   /** 그 대화(에이전트를 주면 그 에이전트만)의 러너 세션을 놓는다 — 작업을 모두 끄고 붙든 프로세스를 닫는다 */
-  releaseConversation(conversationId: string, agentId?: string): void;
+  releaseConversation(conversationId: string, agentId?: string): Promise<void>;
   /** 그 러너가 쥔 작업 수 — 러너 상세의 업데이트 확인(「백그라운드 작업 N개가 꺼집니다」) */
   taskCount(runnerTokenId: string): number;
   close(): void;
@@ -148,19 +148,19 @@ export function createBackgroundService(deps: {
     };
   }
 
-  function publish(channelId: string, conversationId: string): void {
+  async function publish(channelId: string, conversationId: string): Promise<void> {
     try {
-      bus.emit("tasks.updated", { channelId, ...conversationView(conversationId) });
+      await bus.emit("tasks.updated", { channelId, ...conversationView(conversationId) });
     } catch (err) {
       logger.error({ err, conversationId }, "tasks.updated emit failed");
     }
   }
 
-  function remove(key: string): void {
+  async function remove(key: string): Promise<void> {
     const entry = entries.get(key);
     if (!entry) return;
     entries.delete(key);
-    publish(entry.channelId, entry.conversationId);
+    await publish(entry.channelId, entry.conversationId);
   }
 
   /** 러너·타이머가 띄우는 일 — 온 순서대로 구역 하나씩 */
@@ -246,16 +246,16 @@ export function createBackgroundService(deps: {
 
   // ── 알림 ────────────────────────────────────────────────────
 
-  function notice(conversationId: string, threadRootId: string, bodyMd: string): void {
+  async function notice(conversationId: string, threadRootId: string, bodyMd: string): Promise<void> {
     try {
-      createSystemMessage(db, bus, { conversationId, threadRootId, kind: "info", bodyMd });
+      await createSystemMessage(db, bus, { conversationId, threadRootId, kind: "info", bodyMd });
     } catch (err) {
       logger.error({ err, conversationId, threadRootId }, "background notice failed");
     }
   }
 
   /** 죽은 작업마다 원래 런의 응답 스레드에 — 같은 스레드에는 한 번 */
-  function noticeLost(lost: Entry[]): void {
+  async function noticeLost(lost: Entry[]): Promise<void> {
     const threads = new Map<string, { conversationId: string; threadRootId: string }>();
     for (const entry of lost) {
       for (const task of entry.tasks) {
@@ -268,7 +268,7 @@ export function createBackgroundService(deps: {
           });
       }
     }
-    for (const t of threads.values()) notice(t.conversationId, t.threadRootId, BACKGROUND_LOST_TEXT);
+    for (const t of threads.values()) await notice(t.conversationId, t.threadRootId, BACKGROUND_LOST_TEXT);
   }
 
   // ── 끊김·다시 붙음 ───────────────────────────────────────────
@@ -286,17 +286,17 @@ export function createBackgroundService(deps: {
   }
 
   /** 다시 붙은 뒤 목록이 오지 않은 세션 — 러너가 다시 시작돼 작업이 사라졌다. 빈 목록이 온 세션은 이미 지웠다(알림 없음) */
-  function expire(connectionId: string): void {
+  async function expire(connectionId: string): Promise<void> {
     const lost: Array<[string, Entry]> = [...entries].filter(
       ([, e]) => e.connectionId === connectionId && !e.resynced,
     );
     if (lost.length === 0) return;
     logger.info({ connectionId, sessions: lost.length }, "background tasks lost after runner reconnect");
-    for (const [key] of lost) remove(key);
-    noticeLost(lost.map(([, e]) => e));
+    for (const [key] of lost) await remove(key);
+    await noticeLost(lost.map(([, e]) => e));
   }
 
-  function onDisconnected(connectionId: string): void {
+  async function onDisconnected(connectionId: string): Promise<void> {
     clearTimeout(resyncTimers.get(connectionId));
     resyncTimers.delete(connectionId);
     const touched = [...entries.values()].filter((e) => e.connectionId === connectionId);
@@ -306,7 +306,7 @@ export function createBackgroundService(deps: {
       entry.resynced = false;
     }
     const conversations = new Map(touched.map((e) => [e.conversationId, e.channelId]));
-    for (const [conversationId, channelId] of conversations) publish(channelId, conversationId);
+    for (const [conversationId, channelId] of conversations) await publish(channelId, conversationId);
   }
 
   /** 러너마다 붙은 뒤 resyncMs 를 기다려 closeLostSubagents — 서버가 다시 뜬 뒤 처음 붙은 러너도 같다 */
@@ -326,7 +326,7 @@ export function createBackgroundService(deps: {
       const timer = setTimeout(() => {
         queue("closing lost subagents failed", async () => {
           try {
-            closeLostSubagents(connectionId, new Date(connectedAt), listed);
+            await closeLostSubagents(connectionId, new Date(connectedAt), listed);
           } finally {
             const entry = attached.get(connectionId);
             if (entry) entry.listed = undefined;
@@ -344,7 +344,11 @@ export function createBackgroundService(deps: {
    * 찾는다. 같은 러너 프로세스가 잠깐 끊겼다 붙은 것이면 살아 있는 작업의 목록을 다시 보내므로, 붙은 뒤 목록에 나온 런(listed)은
    * 건너뛴다. 지금 목록만 보면 안 된다 — 러너는 작업이 끝나면 목록부터 비우고 끝 이벤트를 나중에 보낸다
    */
-  function closeLostSubagents(connectionId: string, attachedAt: Date, listed: ReadonlySet<string>): void {
+  async function closeLostSubagents(
+    connectionId: string,
+    attachedAt: Date,
+    listed: ReadonlySet<string>,
+  ): Promise<void> {
     const lost = store
       .listRunsWithOpenSubagents(db, connectionId, {
         endedSince: new Date(now().getTime() - SUBAGENT_LOST_LOOKBACK_MS),
@@ -354,7 +358,7 @@ export function createBackgroundService(deps: {
     if (lost.length === 0) return;
     logger.info({ connectionId, runs: lost.length }, "open subagents lost after runner attach");
     for (const { run, open } of lost)
-      deps.orchestrator.appendLateSubagentEvents(
+      await deps.orchestrator.appendLateSubagentEvents(
         run,
         [...open].map((subagentRunId) => ({
           type: "SUBAGENT_ERROR" as const,
@@ -381,7 +385,7 @@ export function createBackgroundService(deps: {
 
   // ── 놓기 ────────────────────────────────────────────────────
 
-  function release(key: string): void {
+  async function release(key: string): Promise<void> {
     const entry = entries.get(key);
     if (!entry) return;
     try {
@@ -389,16 +393,16 @@ export function createBackgroundService(deps: {
     } catch (err) {
       logger.warn({ err, connectionId: entry.connectionId }, "runner session release failed");
     }
-    remove(key);
+    await remove(key);
   }
 
   /** 닫기·보관·내보내기 뒤 — 놓아야 하는 세션을 모두 놓는다. 쥔 세션은 작업이 있는 것뿐이라 몇 개 안 된다 */
-  function sweep(): void {
+  async function sweep(): Promise<void> {
     if (closed) return;
     // 순회 중 현재 항목 삭제(release)는 안전하다
     for (const [key, entry] of entries) {
       try {
-        if (released(entry)) release(key);
+        if (released(entry)) await release(key);
       } catch (err) {
         logger.error({ err, conversationId: entry.conversationId }, "background sweep failed");
       }
@@ -414,12 +418,12 @@ export function createBackgroundService(deps: {
 
   // ── 추가 응답 ────────────────────────────────────────────────
 
-  function refuse(
+  async function refuse(
     reason: RefusalReason,
     at?: { conversationId: string; threadRootId: string },
-  ): RunnerFollowupResult {
+  ): Promise<RunnerFollowupResult> {
     const why = REFUSAL_TEXT[reason];
-    if (why !== null && at) notice(at.conversationId, at.threadRootId, followupRefusedText(why));
+    if (why !== null && at) await notice(at.conversationId, at.threadRootId, followupRefusedText(why));
     return { ok: false, reason };
   }
 
@@ -444,7 +448,7 @@ export function createBackgroundService(deps: {
         );
         return;
       }
-      deps.orchestrator.appendLateSubagentEvents(run, p.events);
+      await deps.orchestrator.appendLateSubagentEvents(run, p.events);
     });
   }
 
@@ -466,7 +470,7 @@ export function createBackgroundService(deps: {
       const agent = getAgent(db, origin.agentId);
       if (!agent || !isAgentActive(agent)) return refuse("inactive", at);
       // 관문의 run_limit 알림은 남기지 않는다 — 거절 글이 「오늘 런 한도」 사유를 이미 말해 같은 스레드에 글이 둘이 된다
-      if (deps.gate.check(origin.conversationId, threadRootId, { announce: false }))
+      if (await deps.gate.check(origin.conversationId, threadRootId, { announce: false }))
         return refuse("limit", at);
       const message: Message | undefined =
         (origin.triggerMessageId === undefined ? undefined : getMessage(db, origin.triggerMessageId)) ??
@@ -537,7 +541,7 @@ export function createBackgroundService(deps: {
     queue("runner tasks update failed", async () => {
       if (closed) return;
       if ("disconnected" in update) {
-        onDisconnected(connectionId);
+        await onDisconnected(connectionId);
         return;
       }
       const target = await ownedSession(connectionId, update.sessionKey);
@@ -558,12 +562,12 @@ export function createBackgroundService(deps: {
       if (released(target)) {
         // 닫힌·보관한 자리의 작업 — 러너에 그 세션을 놓으라고 한다(끊긴 사이 닫았다)
         if (update.tasks.length > 0) runner()?.releaseSession(connectionId, update.sessionKey);
-        remove(key);
+        await remove(key);
         return;
       }
       if (tasks.length === 0) {
         // 빈 목록 — 끝났거나 끊긴 사이 비워졌다. 알림 없이 지운다
-        if (entries.has(key)) remove(key);
+        if (entries.has(key)) await remove(key);
         return;
       }
       entries.set(key, {
@@ -574,7 +578,7 @@ export function createBackgroundService(deps: {
         runnerConnected: true,
         resynced: true,
       });
-      publish(target.channelId, target.conversationId);
+      await publish(target.channelId, target.conversationId);
     });
   }
 
@@ -600,11 +604,11 @@ export function createBackgroundService(deps: {
         : false;
       if (!ok) throw apiError("ADAPTER_UNAVAILABLE", "runner did not stop the task");
     },
-    releaseConversation(conversationId, agentId) {
+    async releaseConversation(conversationId, agentId) {
       // 순회 중 현재 항목 삭제(release)는 안전하다
       for (const [key, entry] of entries) {
         if (entry.conversationId === conversationId && (agentId === undefined || entry.agentId === agentId))
-          release(key);
+          await release(key);
       }
     },
     taskCount(runnerTokenId) {

@@ -153,7 +153,7 @@ export function startStatusExpiry(deps: {
   db: Db;
   bus: ServerBus;
   workspaceId: string;
-  onModeChanged?: (userId: string) => void;
+  onModeChanged?: (userId: string) => Promise<void>;
   /** 틱이 던지면 — 타이머 콜백의 예외는 프로세스를 죽인다 */
   onError?: (err: unknown) => void;
   now?: () => Date;
@@ -164,10 +164,10 @@ export function startStatusExpiry(deps: {
     return deps.db.section(async () => {
       const at = now();
       const { messageUserIds, modeUserIds } = await expireStatuses(deps.db, at);
-      if (messageUserIds.length > 0) broadcastPeople(deps.bus, deps.db, deps.workspaceId);
+      if (messageUserIds.length > 0) await broadcastPeople(deps.bus, deps.db, deps.workspaceId);
       for (const userId of new Set([...messageUserIds, ...modeUserIds]))
-        deps.bus.emit("me.status", { userId, status: await readMyStatus(deps.db, userId, at) });
-      for (const userId of modeUserIds) deps.onModeChanged?.(userId);
+        await deps.bus.emit("me.status", { userId, status: await readMyStatus(deps.db, userId, at) });
+      for (const userId of modeUserIds) await deps.onModeChanged?.(userId);
     });
   };
   const timer = setInterval(async () => {

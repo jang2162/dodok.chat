@@ -84,7 +84,7 @@ function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
       ({ id: uuid(), ...plan }) as Run,
   );
   let clock = new Date();
-  const ops = { record: vi.fn(() => null) };
+  const ops = { record: vi.fn(async () => null) };
   // 실제 관문 — 한도 판정·run_limit 알림은 관문 몫이고, 그 뒤 런은 enqueue 대역으로 간다
   const gate = createRunGate({ db, bus, ops, workspaceId, enqueue, now: () => clock });
   const deps = { db, bus, workspaceId, gate, now: () => clock };
@@ -145,7 +145,7 @@ function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
 }
 
 /** 오케스트레이터가 남기는 run_error 카드와 같은 모양 */
-function retryNotice(t: ReturnType<typeof setup>, runId: string): Message {
+async function retryNotice(t: ReturnType<typeof setup>, runId: string): Promise<Message> {
   return createSystemMessage(t.db, t.bus, {
     conversationId: channelConversation(t.db, t.channel.id),
     kind: "run_error",
@@ -193,7 +193,7 @@ async function failedRun(
     createdAt: new Date(),
   });
   updateRun(t.db, run.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
-  return { run, notice: retryNotice(t, run.id) };
+  return { run, notice: await retryNotice(t, run.id) };
 }
 
 describe("components service — interact", () => {
@@ -543,7 +543,7 @@ describe("components service — interact", () => {
       createdAt: new Date(),
     });
     updateRun(t.db, wake.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
-    const notice = retryNotice(t, wake.id);
+    const notice = await retryNotice(t, wake.id);
 
     await interact(t.deps, t.click(notice, "retry_run"));
     expect(t.enqueue).toHaveBeenCalledWith(
@@ -620,7 +620,7 @@ describe("components service — interact", () => {
     const noTrigger = insertRun(t.db, { ...base, triggerKind: "interaction" });
     updateRun(t.db, noTrigger.id, { status: "error", error: { code: "TIMEOUT", message: "t" } });
     for (const runId of [done.id, noTrigger.id, uuid()]) {
-      const notice = retryNotice(t, runId);
+      const notice = await retryNotice(t, runId);
       await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
         body: { code: "VALIDATION" },
       });
@@ -823,7 +823,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
 
   it("스레드 안 relay_limit 의 이어가기 → 그 스레드의 continue 런", async () => {
     const t = await threadSetup();
-    const limit = createSystemMessage(t.db, t.bus, {
+    const limit = await createSystemMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       threadRootId: t.root.id,
       kind: "relay_limit",
@@ -866,7 +866,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
       createdAt: new Date(),
     });
     updateRun(t.db, run.id, { status: "error", error: { code: "PLUGIN_OUTDATED", message: "p" } });
-    const notice = createSystemMessage(t.db, t.bus, {
+    const notice = await createSystemMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       threadRootId: t.root.id,
       kind: "run_error",

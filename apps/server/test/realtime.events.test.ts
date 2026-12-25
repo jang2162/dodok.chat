@@ -185,18 +185,18 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
     });
     const sub = uuid();
     const base = { runId: run.id, seq: 1, ts: new Date().toISOString(), subagentRunId: sub };
-    const emit = (event: RunEvent) => bus.emit("run.event", { event, channelId: ids.channelId });
+    const emit = async (event: RunEvent) => bus.emit("run.event", { event, channelId: ids.channelId });
     return { sent, logger, run, base, emit };
   }
 
-  it("소속 붙은 이벤트는 아는 소켓에만, SUBAGENT_STARTED 는 모르는 소켓에 label 을 채워 보낸다", () => {
+  it("소속 붙은 이벤트는 아는 소켓에만, SUBAGENT_STARTED 는 모르는 소켓에 label 을 채워 보낸다", async () => {
     const t = setupRoom({ aware: {}, old: {} });
     const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
-    t.emit(inner);
+    await t.emit(inner);
     expect(t.sent).toEqual([{ id: "aware", event: "run.event", payload: { event: inner } }]);
     t.sent.length = 0;
     const started: RunEvent = { ...t.base, type: "SUBAGENT_STARTED", name: "Explore" };
-    t.emit(started);
+    await t.emit(started);
     expect(t.sent).toHaveLength(2);
     expect(t.sent).toContainEqual({ id: "aware", event: "run.event", payload: { event: started } });
     expect(t.sent).toContainEqual({
@@ -206,12 +206,12 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
     });
   });
 
-  it("막힌 소켓 — 모르는 소켓은 소속 붙은 이벤트로 resync 하지 않고, 끝난 런의 늦은 활동은 저장된 상태로 resync 한다", () => {
+  it("막힌 소켓 — 모르는 소켓은 소속 붙은 이벤트로 resync 하지 않고, 끝난 런의 늦은 활동은 저장된 상태로 resync 한다", async () => {
     const t = setupRoom({ aware: { queued: 1 }, awareIdle: {}, old: { queued: 1 } });
     // run.state 를 본 적 없는(이미 끝나 잊은) 런
     const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
-    t.emit(inner);
-    t.emit({ ...inner, seq: 2 });
+    await t.emit(inner);
+    await t.emit({ ...inner, seq: 2 });
     expect(t.sent.map((s) => [s.id, s.event])).toEqual([
       ["awareIdle", "run.event"],
       ["aware", "run.state"],
@@ -221,19 +221,19 @@ describe("attachWireFanout — run.event 와 서브에이전트 소속(S17)", ()
     expect(t.logger.warn).not.toHaveBeenCalled();
   });
 
-  it("끝난 런의 resync 기록은 서브에이전트가 끝나면 지운다 — 다른 서브에이전트의 다음 활동은 다시 resync 한다", () => {
+  it("끝난 런의 resync 기록은 서브에이전트가 끝나면 지운다 — 다른 서브에이전트의 다음 활동은 다시 resync 한다", async () => {
     const t = setupRoom({ aware: { queued: 1 } });
     const inner: RunEvent = { ...t.base, type: "STEP_STARTED", stepName: "안" };
-    t.emit(inner);
-    t.emit({ ...t.base, seq: 2, type: "SUBAGENT_FINISHED" });
+    await t.emit(inner);
+    await t.emit({ ...t.base, seq: 2, type: "SUBAGENT_FINISHED" });
     expect(t.sent).toHaveLength(1);
-    t.emit({ ...inner, seq: 3, subagentRunId: uuid() });
+    await t.emit({ ...inner, seq: 3, subagentRunId: uuid() });
     expect(t.sent.map((s) => s.event)).toEqual(["run.state", "run.state"]);
   });
 });
 
 describe("attachWireFanout — me.notify", () => {
-  it("me.notify reaches only that user's sockets", () => {
+  it("me.notify reaches only that user's sockets", async () => {
     const t = setup();
     const notification: PushPayload = {
       kind: "mention",
@@ -244,7 +244,7 @@ describe("attachWireFanout — me.notify", () => {
       tag: `mention:${t.ids.conversationId}`,
     };
     t.emitted.length = 0;
-    t.bus.emit("me.notify", { userId: t.ids.userId, notification });
+    await t.bus.emit("me.notify", { userId: t.ids.userId, notification });
     // userId 는 룸을 고르는 데만 — 페이로드에는 싣지 않는다
     expect(t.emitted).toEqual([
       { room: userRoom(t.ids.userId), event: "me.notify", payload: { notification } },

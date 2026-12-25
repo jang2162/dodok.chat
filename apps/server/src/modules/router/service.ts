@@ -152,7 +152,7 @@ export function createRouter(deps: RouterDeps): Router {
       const kind = SYSTEM_KIND[reason];
       const first = items[0] as Blocked;
       const targets = await mapAsync(items, async (b) => `@${await handleOf(byId, b.agentId)}`);
-      createSystemMessage(db, bus, {
+      await createSystemMessage(db, bus, {
         conversationId,
         ...(threadRootId === undefined ? {} : { threadRootId }),
         kind,
@@ -248,7 +248,7 @@ export function createRouter(deps: RouterDeps): Router {
 
         // 막은 명령·옛 판(에이전트 명령 C4·C7) — 런 없이 그 자리에 시스템 줄 하나. 사람 글은 남는다
         if (decision.notice !== undefined) {
-          createSystemMessage(db, bus, {
+          await createSystemMessage(db, bus, {
             conversationId: message.conversationId,
             ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
             kind: "info",
@@ -276,7 +276,7 @@ export function createRouter(deps: RouterDeps): Router {
           if (requestedBy !== undefined) {
             const block = directRunBlock(db, { channelId: channel.id, agentId: plan.agentId, requestedBy });
             if (block !== null) {
-              createSystemMessage(db, bus, {
+              await createSystemMessage(db, bus, {
                 conversationId: message.conversationId,
                 ...(message.threadRootId === undefined ? {} : { threadRootId: message.threadRootId }),
                 kind: "info",
@@ -299,7 +299,7 @@ export function createRouter(deps: RouterDeps): Router {
           }
         }
         if (sourceRun && deps.delegations) {
-          deps.delegations.onRouted({
+          await deps.delegations.onRouted({
             message,
             sourceRun,
             runs: started,

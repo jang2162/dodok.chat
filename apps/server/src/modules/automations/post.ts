@@ -75,11 +75,11 @@ function ownSession(automation: AutomationRow): PickConversation {
  * 자동화 문구(웹훅이면 아래에 원문 블록)를 자기 세션 최상위에 저장만 한다 — 라우터에는 넘기지 않는다. 보관한 채널이면
  * CHANNEL_ARCHIVED 로 던지고 아무것도 남기지 않는다. 저장과 라우팅의 실패를 갈라 다뤄야 하는 웹훅이 쓴다
  */
-export function storeAutomationMessage(
+export async function storeAutomationMessage(
   deps: Pick<PostDeps, "db" | "bus">,
   automation: AutomationRow,
   extraMd?: string,
-): Message {
+): Promise<Message> {
   return createAutomationMessage(deps.db, deps.bus, {
     conversationId: ownSession(automation),
     automationId: automation.id,
@@ -98,7 +98,7 @@ export async function postAutomationMessage(
   extraMd?: string,
 ): Promise<Message> {
   return deps.db.section(async () => {
-    const message = storeAutomationMessage(deps, automation, extraMd);
+    const message = await storeAutomationMessage(deps, automation, extraMd);
     await released(() => deps.route(message), { next: true });
     return message;
   });

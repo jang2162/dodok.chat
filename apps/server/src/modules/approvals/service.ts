@@ -135,7 +135,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
       const runId = approval.runId;
       if (approval.status === "pending") {
         if (opts.announce === false) {
-          bus.emit("approval.requested", { approval });
+          await bus.emit("approval.requested", { approval });
           return;
         }
         await deps.appendEvent(runId, {
@@ -152,7 +152,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         await deps.onSignal(runId, { kind: "approval_requested" });
       } else {
         if (opts.announce === false) {
-          bus.emit("approval.resolved", { approval });
+          await bus.emit("approval.resolved", { approval });
           return;
         }
         const { decision, reason } = resolvedOutcome(approval);
@@ -172,7 +172,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           await deps.onSignal(runId, { kind: "approval_resolved", decision, resumeTo: resume });
       }
     }
-    bus.emit(approval.status === "pending" ? "approval.requested" : "approval.resolved", { approval });
+    await bus.emit(approval.status === "pending" ? "approval.requested" : "approval.resolved", { approval });
     if (approval.kind === "dodok_control" && approval.status !== "pending") {
       try {
         deps.onControlSettled?.(approval);

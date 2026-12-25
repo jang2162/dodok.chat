@@ -29,10 +29,10 @@ export function openRunAgentIds(db: DbOrTx): Set<string> {
 
 export type PresenceHub = {
   /** 지금 점 전체(사람·에이전트) — 계산하며 바뀐 줄이 있으면 그것도 알린다 */
-  snapshot(): PresenceEntry[];
-  recomputeUser(userId: string): void;
-  recomputeAgents(): void;
-  recomputeAll(): void;
+  snapshot(): Promise<PresenceEntry[]>;
+  recomputeUser(userId: string): Promise<void>;
+  recomputeAgents(): Promise<void>;
+  recomputeAll(): Promise<void>;
   close(): void;
 };
 
@@ -42,7 +42,7 @@ export function createPresenceHub(deps: {
   presence: Pick<Presence, "socketsOf">;
   connectedAgentIds: () => ReadonlySet<string>;
   workingAgentIds: () => ReadonlySet<string>;
-  emit: (entries: PresenceEntry[]) => void;
+  emit: (entries: PresenceEntry[]) => Promise<void>;
   graceMs?: number;
   /** 유예가 끝난 뒤의 계산이 던졌다 — 받아 줄 사람이 없는 타이머다 */
   onError?: (err: unknown) => void;
@@ -72,9 +72,9 @@ export function createPresenceHub(deps: {
       last.set(keyOf(e), json);
       return !(quietNew && before === undefined);
     });
-  const publish = (entries: PresenceEntry[], quietNew = false) => {
+  const publish = async (entries: PresenceEntry[], quietNew = false) => {
     const changed = diff(entries, quietNew);
-    if (changed.length > 0) deps.emit(changed);
+    if (changed.length > 0) await deps.emit(changed);
   };
 
   const userRows = (userId?: string) =>
@@ -105,7 +105,7 @@ export function createPresenceHub(deps: {
           async () => {
             grace.delete(row.id);
             lastVisible.delete(row.id);
-            recomputeUser(row.id);
+            await recomputeUser(row.id);
           },
           deps.onError ?? (() => {}),
         );
@@ -149,10 +149,10 @@ export function createPresenceHub(deps: {
       }));
   }
 
-  function recomputeUser(userId: string): void {
+  async function recomputeUser(userId: string): Promise<void> {
     if (closed) return;
     const at = now();
-    publish(userRows(userId).map((row) => userEntry(row, at)));
+    await publish(userRows(userId).map((row) => userEntry(row, at)));
   }
 
   function allEntries(): PresenceEntry[] {
@@ -161,17 +161,17 @@ export function createPresenceHub(deps: {
   }
 
   return {
-    snapshot() {
+    async snapshot() {
       const entries = allEntries();
-      publish(entries, true);
+      await publish(entries, true);
       return entries;
     },
     recomputeUser,
-    recomputeAgents: () => {
-      if (!closed) publish(agentEntries());
+    recomputeAgents: async () => {
+      if (!closed) await publish(agentEntries());
     },
-    recomputeAll: () => {
-      if (!closed) publish(allEntries());
+    recomputeAll: async () => {
+      if (!closed) await publish(allEntries());
     },
     close() {
       closed = true;

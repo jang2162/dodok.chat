@@ -87,7 +87,7 @@ export async function setReaction(
           .all()
       ).length;
   if (changed === 0) return;
-  bus.emit("message.updated", { message: rowToMessage(row.message) });
+  await bus.emit("message.updated", { message: rowToMessage(row.message) });
 }
 
 /**

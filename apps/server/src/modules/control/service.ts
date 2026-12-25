@@ -211,7 +211,7 @@ export function createControlService(deps: ControlDeps): ControlService {
         handler.check?.(ctx, input);
       }
       const data = await handler.run(ctx, input, p);
-      if (confirmed) recordChange(p, tool.name, handler, input, data);
+      if (confirmed) await recordChange(p, tool.name, handler, input, data);
       return data;
     });
   }
@@ -257,13 +257,13 @@ export function createControlService(deps: ControlDeps): ControlService {
   }
 
   /** 쓰기 뒤 — 운영 사건과(채널 설정이면) 그 채널의 시스템 메시지. 실패해도 바꾼 것은 그대로다(로그만) */
-  function recordChange(
+  async function recordChange(
     p: Principal,
     toolName: string,
     handler: AnyHandler,
     input: unknown,
     data: unknown,
-  ): void {
+  ): Promise<void> {
     if (p.userId === null) return;
     try {
       const channelId = handler.channelId?.(input) ?? createdChannelId(data);
@@ -280,7 +280,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       };
       // 행위 단위로 묶는다 — 같은 사람·같은 도구만 한 줄이 된다(다른 사람의 변경이 앞사람 줄을 덮지 않게)
       const key = `control:${toolName}:${p.userId}`;
-      deps.ops.record({ kind: "control_change", key, severity: "info", detail });
+      await deps.ops.record({ kind: "control_change", key, severity: "info", detail });
       const done = handler.wording?.(ctx, input).done;
       if (handler.channelId === undefined || channelId === undefined || done === undefined) return;
       const who = userHandle(db, p.userId) ?? "알 수 없음";
@@ -291,7 +291,7 @@ export function createControlService(deps: ControlDeps): ControlService {
           : `@${who} 의 요청으로 @${agent} ${josa(agent, "이", "가")} ${done}`;
       const conversationId = changeNoticeConversation(p, channelId);
       if (conversationId === undefined) return;
-      createSystemMessage(db, deps.bus, {
+      await createSystemMessage(db, deps.bus, {
         conversationId,
         kind: "info",
         bodyMd,

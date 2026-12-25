@@ -114,7 +114,7 @@ export function registerAgentSettingsRoutes(fastify: FastifyInstance, ctx: Agent
         upsertSettings(tx, { conversationId: id, agentId, patch, userId: user.id });
         return toConversationAgentSettings(tx, { conversationId: id, agentId }, ctx.runners);
       });
-      ctx.bus.emit("conversation.agent_settings", {
+      await ctx.bus.emit("conversation.agent_settings", {
         channelId: conversation.channelId,
         conversationId: id,
         settings: saved,

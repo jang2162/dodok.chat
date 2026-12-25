@@ -128,7 +128,7 @@ describe("conversations store", () => {
     expect(getConversation(db, conversation, workspaceId)?.lastSeq).toBe(first.seq);
     expect(getConversation(db, second, workspaceId)?.lastSeq).toBe(elsewhere.seq);
     const reply = await say(conversation, first.id);
-    const notice = createSystemMessage(db, bus, {
+    const notice = await createSystemMessage(db, bus, {
       conversationId: conversation,
       kind: "info",
       bodyMd: "알림",

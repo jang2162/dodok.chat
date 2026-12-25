@@ -45,7 +45,7 @@ describe("운영 사건 통합 — ops.event 팬아웃", () => {
 
     const got = waitFor(owner, "ops.event");
     const gotAdmin = waitFor(admin, "ops.event");
-    const recorded = app.ops.record({
+    const recorded = await app.ops.record({
       kind: "run_failed",
       key: "agent:a",
       severity: "warn",
@@ -71,27 +71,27 @@ describe("운영 사건 통합 — ops.event 팬아웃", () => {
       app?.db.update(memberships).set({ role }).where(eq(memberships.userId, bee.id)).run();
     const keys = () => seen.map((e) => (e.payload as { event: { key: string } }).event.key);
 
-    app.ops.record({ kind: "run_failed", key: "before", severity: "warn" });
+    await app.ops.record({ kind: "run_failed", key: "before", severity: "warn" });
     await roundTrip(socket);
     expect(seen).toHaveLength(0);
 
     setRole("owner");
     const got = waitFor(socket, "ops.event");
-    app.ops.record({ kind: "run_failed", key: "promoted", severity: "warn" });
+    await app.ops.record({ kind: "run_failed", key: "promoted", severity: "warn" });
     expect((await got).event.key).toBe("promoted");
 
     setRole("member");
-    app.ops.record({ kind: "run_failed", key: "demoted", severity: "warn" });
+    await app.ops.record({ kind: "run_failed", key: "demoted", severity: "warn" });
     await roundTrip(socket);
     expect(keys()).toEqual(["promoted"]);
 
     setRole("admin");
     const gotAdmin = waitFor(socket, "ops.event");
-    app.ops.record({ kind: "run_failed", key: "admin", severity: "warn" });
+    await app.ops.record({ kind: "run_failed", key: "admin", severity: "warn" });
     expect((await gotAdmin).event.key).toBe("admin");
 
     setRole("member");
-    app.ops.record({ kind: "run_failed", key: "admin-demoted", severity: "warn" });
+    await app.ops.record({ kind: "run_failed", key: "admin-demoted", severity: "warn" });
     await roundTrip(socket);
     expect(keys()).toEqual(["promoted", "admin"]);
   });

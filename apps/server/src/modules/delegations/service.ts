@@ -55,7 +55,7 @@ export type DelegationService = {
     sourceRun: Run;
     runs: Run[];
     blocked: { agentId: string; reason: string }[];
-  }): void;
+  }): Promise<void>;
   /**
    * 서브세션 서비스가 서브세션을 연 뒤(서브세션 스펙 「열기 — 에이전트」) — 위임 id 는 앵커 글 id, 구성원은 서브세션 칸(+막힘 칸).
    * 라우터 경로와 달리 실패를 삼키지 않는다(부른 제어 도구가 실패를 받는다)
@@ -65,20 +65,20 @@ export type DelegationService = {
     sourceRun: Run;
     subsessionIds: { agentId: string; conversationId: string }[];
     blocked: { agentId: string; reason: string }[];
-  }): void;
+  }): Promise<void>;
   /**
    * 서브세션이 닫힌 뒤 — 그 서브세션을 구성원으로 둔 모으는 중 위임을 다시 잰다. 그런 위임이 없으면(이미 정리로 넘어갔거나 닫힘, 사람이 연
    * 서브세션) delegationOpen 이 false — 서브세션 서비스가 본 세션에 결과 시스템 글을 쓴다
    */
-  onSubsessionClosed(conversationId: string): { delegationOpen: boolean };
+  onSubsessionClosed(conversationId: string): Promise<{ delegationOpen: boolean }>;
   /** 「지금까지로 정리」 — 모으는 중이면 그 시점 결과로 곧장 깨운다(시간 초과와 같은 길). 누른 사람을 남긴다. 그 밖이면 아무것도 안 한다 */
-  gatherNow(delegationId: string, byUserId: string): void;
+  gatherNow(delegationId: string, byUserId: string): Promise<void>;
   /** 열린 위임을 깨우지 않고 stopped 로 닫는다 — 큐에 선 정리 런도 멈춘다(부모 세션 연쇄 닫기) */
-  closeWithoutWake(delegationId: string): void;
+  closeWithoutWake(delegationId: string): Promise<void>;
   /** 이 글(sourceRun 의 글)이 targetAgentId 를 부른 것을 억제할까 — sourceRun 이 target 이 연 열린 위임의 아래에 있으면 true */
   suppressesRelay(sourceRun: Run, targetAgentId: string): boolean;
   /** run.state 구독자 — 종료면 그 대화의 열린 위임을 다시 잰다. queued 이고 parentRunId 가 구성원이면 칸을 갈아 끼운다 */
-  onRunState(run: RunState): void;
+  onRunState(run: RunState): Promise<void>;
   recoverOnBoot(): Promise<void>;
   stop(): void;
 };
@@ -124,11 +124,11 @@ export function createDelegationService(deps: {
     };
   };
 
-  const emitUpdated = (id: string) => {
+  const emitUpdated = async (id: string) => {
     try {
       const m = getMessage(db, id);
       const [message] = m ? hydrateForClient(db, [m]) : [];
-      if (message) bus.emit("message.updated", { message });
+      if (message) await bus.emit("message.updated", { message });
     } catch (err) {
       logger.error({ err, delegationId: id }, "delegation message emit failed");
     }
@@ -234,17 +234,22 @@ export function createDelegationService(deps: {
       d.id,
       setTimer(() => {
         timers.delete(d.id);
-        evaluateConversation(d.conversationId);
-        const after = getDelegation(db, d.id);
-        if (after?.status === "gathering") arm(after);
+        db.later(
+          async () => {
+            await evaluateConversation(d.conversationId);
+            const after = getDelegation(db, d.id);
+            if (after?.status === "gathering") arm(after);
+          },
+          (err) => logger.error({ err, delegationId: d.id }, "delegation deadline failed"),
+        );
       }, ms),
     );
   };
 
-  const close = (id: string, patch: Parameters<typeof updateDelegation>[2]) => {
+  const close = async (id: string, patch: Parameters<typeof updateDelegation>[2]) => {
     disarm(id);
     updateDelegation(db, id, { ...patch, closedAt: now() });
-    emitUpdated(id);
+    await emitUpdated(id);
   };
 
   /**
@@ -252,20 +257,29 @@ export function createDelegationService(deps: {
    * 위임을 stopped 로 닫고 그 런을 멈춘다. 닫기를 먼저 한다 — 멈춘 런의 종료가 위임을 failed 로 닫지 않게. 이미 돌기 시작한 깨우기
    * 런은 건드리지 않는다. 멈췄으면 true
    */
-  const stopQueuedWake = (d: Delegation): boolean => {
+  const stopQueuedWake = async (d: Delegation): Promise<boolean> => {
     if (d.status !== "summarizing" || !d.wakeRunId) return false;
     if (getRun(db, d.delegatorRunId)?.status !== "aborted") return false;
     const wakeRunId = d.wakeRunId;
     if (getRun(db, wakeRunId)?.status !== "queued") return false;
-    close(d.id, { status: "stopped" });
-    deps.abortRun(wakeRunId).catch((err: unknown) => {
+    await close(d.id, { status: "stopped" });
+    db.detached(() => deps.abortRun(wakeRunId)).catch((err: unknown) => {
       logger.error({ err, delegationId: d.id, runId: wakeRunId }, "delegation wake abort failed");
     });
     return true;
   };
 
-  /** 정리 런을 관문으로 넣는다 — 이미 summarizing 으로 잡아 둔 뒤라 겹친 재평가가 둘째 깨우기를 만들지 않는다 */
+  /**
+   * 정리 런을 관문으로 넣는다 — 이미 summarizing 으로 잡아 둔 뒤라 겹친 재평가가 둘째 깨우기를 만들지 않는다. 지금 구역에 바로 이어 띄우고
+   * 기다리지 않는다: 안에서 기다리면 끝의 재평가가 부른 쪽의 반복 안에서 돌아, 그 반복이 쥔 낡은 목록이 같은 위임을 또 깨운다
+   */
   const sendWake = (d: Delegation, text: string) => {
+    db.follow(() => db.section(() => enqueueWake(d, text))).catch((err: unknown) => {
+      logger.error({ err, delegationId: d.id }, "delegation wake failed");
+    });
+  };
+
+  const enqueueWake = async (d: Delegation, text: string) => {
     const delegator = getRun(db, d.delegatorRunId);
     const plan: RunPlan & { channelId: string; conversationId: string } = {
       agentId: d.delegatorAgentId,
@@ -280,41 +294,39 @@ export function createDelegationService(deps: {
       gather: { delegationId: d.id, messageId: d.id, text },
       requestedBy: getRunRequestedBy(db, d.delegatorRunId),
     };
-    void (async () => {
-      let run: Run | null = null;
-      try {
-        run = await deps.enqueue(plan, trigger);
-      } catch (err) {
-        logger.error({ err, delegationId: d.id }, "delegation wake enqueue failed");
-      }
-      try {
-        // enqueue 를 기다리는 사이 깨우지 않고 닫혔다(closeWithoutWake — 부모 세션 연쇄 닫기) — 선 런은 멈추고 닫힌 상태를 덮지 않는다
-        if (getDelegation(db, d.id)?.status !== "summarizing") {
-          if (run) {
-            const stray = run.id;
-            deps.abortRun(stray).catch((err: unknown) => {
-              logger.error({ err, delegationId: d.id, runId: stray }, "delegation wake abort failed");
-            });
-          }
-          return;
-        }
+    let run: Run | null = null;
+    try {
+      run = await deps.enqueue(plan, trigger);
+    } catch (err) {
+      logger.error({ err, delegationId: d.id }, "delegation wake enqueue failed");
+    }
+    try {
+      // enqueue 를 기다리는 사이 깨우지 않고 닫혔다(closeWithoutWake — 부모 세션 연쇄 닫기) — 선 런은 멈추고 닫힌 상태를 덮지 않는다
+      if (getDelegation(db, d.id)?.status !== "summarizing") {
         if (run) {
-          const recorded = updateDelegation(db, d.id, { wakeRunId: run.id });
-          emitUpdated(d.id);
-          // enqueue 를 기다리는 사이 위임자 런이 중지됐을 수 있다
-          stopQueuedWake(recorded);
-          // 관문이 enqueue 안에서 런을 곧바로 끝냈으면(러너 끊김·ADAPTER_UNAVAILABLE) 그 종료 run.state 는 wakeRunId 가 비어 있을 때
-          // 지나갔다 — 여기서 다시 재지 않으면 위임이 summarizing 에 갇히고 위 위임도 마감까지 막힌다
-          evaluateConversation(d.conversationId);
-        } else {
-          close(d.id, { status: "wake_blocked" });
-          // 닫힌 위임이 위 위임을 풀 수 있다
-          evaluateConversation(d.conversationId);
+          const stray = run.id;
+          db.detached(() => deps.abortRun(stray)).catch((err: unknown) => {
+            logger.error({ err, delegationId: d.id, runId: stray }, "delegation wake abort failed");
+          });
         }
-      } catch (err) {
-        logger.error({ err, delegationId: d.id }, "delegation wake record failed");
+        return;
       }
-    })();
+      if (run) {
+        const recorded = updateDelegation(db, d.id, { wakeRunId: run.id });
+        await emitUpdated(d.id);
+        // enqueue 를 기다리는 사이 위임자 런이 중지됐을 수 있다
+        await stopQueuedWake(recorded);
+        // 관문이 enqueue 안에서 런을 곧바로 끝냈으면(러너 끊김·ADAPTER_UNAVAILABLE) 그 종료 run.state 는 wakeRunId 가 비어 있을 때
+        // 지나갔다 — 여기서 다시 재지 않으면 위임이 summarizing 에 갇히고 위 위임도 마감까지 막힌다
+        await evaluateConversation(d.conversationId);
+      } else {
+        await close(d.id, { status: "wake_blocked" });
+        // 닫힌 위임이 위 위임을 풀 수 있다
+        await evaluateConversation(d.conversationId);
+      }
+    } catch (err) {
+      logger.error({ err, delegationId: d.id }, "delegation wake record failed");
+    }
   };
 
   /** 구성원이 모두 처음부터 막혔다(막힘 사유는 무엇이든) — 아무도 일하지 않았다. 서브세션 칸은 막힘이 아니다 */
@@ -333,22 +345,22 @@ export function createDelegationService(deps: {
   /**
    * 위임을 연 대화가 이미 닫혔으면 깨우지 않고 stopped 로 닫는다 — 닫힌 대화(연쇄로 닫힌 서브세션 등)에 정리 런이 서지 않게. 닫았으면 true
    */
-  const stopIfConversationClosed = (d: Delegation, timedOut = false): boolean => {
+  const stopIfConversationClosed = async (d: Delegation, timedOut = false): Promise<boolean> => {
     if (getConversation(db, d.conversationId)?.closedAt === undefined) return false;
-    close(d.id, { status: "stopped", ...(timedOut ? { timedOut } : {}) });
+    await close(d.id, { status: "stopped", ...(timedOut ? { timedOut } : {}) });
     return true;
   };
 
-  const wake = (d: Delegation, timedOut: boolean) => {
-    if (stopIfConversationClosed(d, timedOut)) return;
+  const wake = async (d: Delegation, timedOut: boolean) => {
+    if (await stopIfConversationClosed(d, timedOut)) return;
     const agent = getAgent(db, d.delegatorAgentId);
     const { policy, archived } = policyOf(d.channelId);
     if (!agent || !isAgentActive(agent) || archived) {
-      close(d.id, { status: "no_delegator", ...(timedOut ? { timedOut } : {}) });
+      await close(d.id, { status: "no_delegator", ...(timedOut ? { timedOut } : {}) });
       return;
     }
     if (loopsOnBlocked(d)) {
-      close(d.id, { status: "wake_blocked" });
+      await close(d.id, { status: "wake_blocked" });
       return;
     }
     const text = buildResultText({
@@ -361,22 +373,22 @@ export function createDelegationService(deps: {
       resultText: text,
       ...(timedOut ? { timedOut } : {}),
     });
-    emitUpdated(d.id);
+    await emitUpdated(d.id);
     sendWake(claimed, text);
   };
 
   /** gathering 위임 하나를 잰다 — 상태가 바뀌었으면 true */
-  const evaluateGathering = (d: Delegation): boolean => {
+  const evaluateGathering = async (d: Delegation): Promise<boolean> => {
     if (getRun(db, d.delegatorRunId)?.status === "aborted") {
-      close(d.id, { status: "stopped" });
+      await close(d.id, { status: "stopped" });
       return true;
     }
     if (listMembers(db, d.id).every(memberSettled)) {
-      wake(d, false);
+      await wake(d, false);
       return true;
     }
     if (d.deadlineAt !== null && now().getTime() >= d.deadlineAt.getTime()) {
-      wake(d, true);
+      await wake(d, true);
       return true;
     }
     return false;
@@ -386,18 +398,18 @@ export function createDelegationService(deps: {
    * 그 대화의 열린 위임을 다시 잰다 — 정리 런이 끝난 위임을 먼저 닫고(중첩: 그래야 위 위임이 풀린다), 닫힘이 위 위임을 풀 수 있어
    * 바뀐 것이 없을 때까지 돈다
    */
-  function evaluateConversation(conversationId: string) {
+  async function evaluateConversation(conversationId: string) {
     for (const d of listOpenDelegations(db, { conversationId })) {
       if (d.status !== "summarizing" || !d.wakeRunId) continue;
       const wakeRun = getRun(db, d.wakeRunId);
       if (wakeRun && isTerminal(wakeRun.status)) {
-        close(d.id, { status: wakeRun.status === "done" ? "done" : "failed" });
+        await close(d.id, { status: wakeRun.status === "done" ? "done" : "failed" });
       }
     }
     for (let pass = 0; pass <= MAX_HOPS; pass++) {
       let changed = false;
       for (const d of listOpenDelegations(db, { conversationId })) {
-        if (d.status === "gathering" && evaluateGathering(d)) changed = true;
+        if (d.status === "gathering" && (await evaluateGathering(d))) changed = true;
       }
       if (!changed) return;
     }
@@ -407,14 +419,16 @@ export function createDelegationService(deps: {
    * 스펙 「이어지는 런」 — relay_limit 카드의 이어가기로 선 continue 런은, 카드가 가리키는 위임자 런(systemMeta.relay.sourceRunId)이 연
    * 모으는 중 위임에서 그 에이전트가 루프 보호(max_turns·repeat)로 막힌 칸을 갈아 끼운다. 여럿이면 가장 늦은 위임. 끼웠으면 true
    */
-  const fillBlockedSlot = (runId: string): boolean => {
+  const fillBlockedSlot = async (runId: string): Promise<boolean> => {
     const run = getRun(db, runId);
     if (run?.triggerKind !== "continue" || run.triggerInteractionId === undefined) return false;
-    const cardId = db
-      .select({ messageId: componentInteractions.messageId })
-      .from(componentInteractions)
-      .where(eq(componentInteractions.id, run.triggerInteractionId))
-      .get()?.messageId;
+    const cardId = (
+      await db
+        .select({ messageId: componentInteractions.messageId })
+        .from(componentInteractions)
+        .where(eq(componentInteractions.id, run.triggerInteractionId))
+        .get()
+    )?.messageId;
     const relay = cardId === undefined ? undefined : getMessage(db, cardId)?.systemMeta?.relay;
     if (!relay || relay.toAgentId !== run.agentId) return false;
     for (const d of delegationsOpenedByRun(db, relay.sourceRunId).reverse()) {
@@ -427,7 +441,7 @@ export function createDelegationService(deps: {
       );
       if (!slot) continue;
       replaceMemberRun(db, d.id, slot.position, run.id);
-      emitUpdated(d.id);
+      await emitUpdated(d.id);
       return true;
     }
     return false;
@@ -440,7 +454,11 @@ export function createDelegationService(deps: {
   };
 
   /** 위임 글 M 으로 위임을 만들고 곧바로 잰다(전부 막힘이면 바로 깨운다) — 이미 있거나 구성원이 없으면 아무것도 안 한다 */
-  const createDelegation = (message: Message, sourceRun: Run, members: Omit<NewMember, "position">[]) => {
+  const createDelegation = async (
+    message: Message,
+    sourceRun: Run,
+    members: Omit<NewMember, "position">[],
+  ) => {
     if (members.length === 0 || getDelegation(db, message.id)) return;
     const createdAt = now();
     const d = insertDelegation(
@@ -457,32 +475,32 @@ export function createDelegationService(deps: {
       },
       members.map((m, position) => ({ ...m, position })),
     );
-    emitUpdated(d.id);
-    evaluateConversation(d.conversationId);
+    await emitUpdated(d.id);
+    await evaluateConversation(d.conversationId);
     const after = getDelegation(db, d.id);
     if (after?.status === "gathering") arm(after);
   };
 
-  const guarded = (what: string, fn: () => void) => {
+  const guarded = async (what: string, fn: () => Promise<void>) => {
     try {
-      fn();
+      await fn();
     } catch (err) {
       logger.error({ err }, what);
     }
   };
 
   return {
-    onRouted({ message, sourceRun, runs: memberRuns, blocked }) {
-      guarded("delegation create failed", () => {
-        createDelegation(message, sourceRun, [
+    async onRouted({ message, sourceRun, runs: memberRuns, blocked }) {
+      await guarded("delegation create failed", async () => {
+        await createDelegation(message, sourceRun, [
           ...memberRuns.map((r) => ({ agentId: r.agentId, runId: r.id, blockedReason: null })),
           ...blocked.map((b) => ({ agentId: b.agentId, runId: null, blockedReason: b.reason })),
         ]);
       });
     },
 
-    openSubsessionDelegation({ anchor, sourceRun, subsessionIds, blocked }) {
-      createDelegation(anchor, sourceRun, [
+    async openSubsessionDelegation({ anchor, sourceRun, subsessionIds, blocked }) {
+      await createDelegation(anchor, sourceRun, [
         ...subsessionIds.map((x) => ({
           agentId: x.agentId,
           runId: null,
@@ -493,41 +511,41 @@ export function createDelegationService(deps: {
       ]);
     },
 
-    onSubsessionClosed(conversationId) {
+    async onSubsessionClosed(conversationId) {
       let delegationOpen = false;
-      guarded("delegation subsession close failed", () => {
+      await guarded("delegation subsession close failed", async () => {
         for (const d of delegationsOfSubsession(db, conversationId)) {
           if (d.status !== "gathering") continue;
           delegationOpen = true;
           // 끝난 칸 수가 바뀌었다 — 깨우기로 넘어가지 않아도 상태 줄을 갈아 끼운다
-          emitUpdated(d.id);
-          evaluateConversation(d.conversationId);
+          await emitUpdated(d.id);
+          await evaluateConversation(d.conversationId);
         }
       });
       return { delegationOpen };
     },
 
-    gatherNow(delegationId, byUserId) {
-      guarded("delegation gather now failed", () => {
+    async gatherNow(delegationId, byUserId) {
+      await guarded("delegation gather now failed", async () => {
         const d = getDelegation(db, delegationId);
         if (d?.status !== "gathering") return;
         if (getRun(db, d.delegatorRunId)?.status === "aborted") {
-          close(d.id, { status: "stopped" });
+          await close(d.id, { status: "stopped" });
           return;
         }
-        wake(updateDelegation(db, d.id, { gatheredBy: byUserId }), false);
+        await wake(updateDelegation(db, d.id, { gatheredBy: byUserId }), false);
       });
     },
 
-    closeWithoutWake(delegationId) {
+    async closeWithoutWake(delegationId) {
       const d = getDelegation(db, delegationId);
       if (!d || !isOpen(d)) return;
-      close(d.id, { status: "stopped" });
+      await close(d.id, { status: "stopped" });
       const wakeRunId = d.wakeRunId;
       if (wakeRunId === null) return;
       const wakeRun = getRun(db, wakeRunId);
       if (!wakeRun || isTerminal(wakeRun.status)) return;
-      deps.abortRun(wakeRunId).catch((err: unknown) => {
+      db.detached(() => deps.abortRun(wakeRunId)).catch((err: unknown) => {
         logger.error({ err, delegationId: d.id, runId: wakeRunId }, "delegation wake abort failed");
       });
     },
@@ -552,9 +570,9 @@ export function createDelegationService(deps: {
       return false;
     },
 
-    onRunState(run) {
-      guarded("delegation run state failed", () => {
-        if (run.status === "queued" && !run.parentRunId && fillBlockedSlot(run.id)) return;
+    async onRunState(run) {
+      await guarded("delegation run state failed", async () => {
+        if (run.status === "queued" && !run.parentRunId && (await fillBlockedSlot(run.id))) return;
         if (run.status === "queued" && run.parentRunId) {
           const parentRunId = run.parentRunId;
           for (const d of delegationsOfMemberRun(db, parentRunId)) {
@@ -562,14 +580,14 @@ export function createDelegationService(deps: {
             const slot = listMembers(db, d.id).find((m) => m.runId === parentRunId);
             if (!slot) continue;
             replaceMemberRun(db, d.id, slot.position, run.id);
-            emitUpdated(d.id);
+            await emitUpdated(d.id);
           }
           return;
         }
         if (run.status === "aborted") {
-          for (const d of delegationsOpenedByRun(db, run.id)) stopQueuedWake(d);
+          for (const d of delegationsOpenedByRun(db, run.id)) await stopQueuedWake(d);
         }
-        if (isTerminal(run.status)) evaluateConversation(run.conversationId);
+        if (isTerminal(run.status)) await evaluateConversation(run.conversationId);
       });
     },
 
@@ -579,13 +597,13 @@ export function createDelegationService(deps: {
         for (const d of open) {
           // 깨우기를 잡아 둔 채 꺼졌다 — 런이 기록되지 않았으니 같은 본문으로 다시 넣는다
           if (d.status === "summarizing" && !d.wakeRunId && d.resultText !== null) {
-            guarded("delegation wake resend failed", () => {
-              if (!stopIfConversationClosed(d)) sendWake(d, d.resultText as string);
+            await guarded("delegation wake resend failed", async () => {
+              if (!(await stopIfConversationClosed(d))) sendWake(d, d.resultText as string);
             });
           }
         }
         for (const conversationId of new Set(open.map((d) => d.conversationId))) {
-          guarded("delegation recover failed", () => evaluateConversation(conversationId));
+          await guarded("delegation recover failed", async () => evaluateConversation(conversationId));
         }
         for (const d of listOpenDelegations(db)) {
           if (d.status === "gathering") arm(d);

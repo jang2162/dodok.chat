@@ -316,7 +316,7 @@ describe("통합 — 리액션", () => {
       const t = await start();
       const { answer } = await turn(t, "@dev 처음");
       if (!answer) throw new Error("답이 없다");
-      const notice = createSystemMessage(live.app.db, live.app.bus, {
+      const notice = await createSystemMessage(live.app.db, live.app.bus, {
         conversationId: channelConversation(live.app.db, t.channel.id),
         bodyMd: "공지",
         kind: "info",

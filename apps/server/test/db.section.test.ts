@@ -202,6 +202,16 @@ describe("구역", () => {
     await routed;
     expect(order).toEqual(["저장", "라우팅", "다음 글"]);
   });
+  it("한 구역에서 이어 띄운 일은 띄운 순서대로, 먼저 선 일보다 앞서 돈다", async () => {
+    const order: string[] = [];
+    const send = s.section(async () => {
+      await tick();
+      for (const n of [1, 2, 3]) void s.follow(() => s.section(async () => void order.push(`이어 ${n}`)));
+    });
+    const next = s.section(async () => void order.push("다음"));
+    await Promise.all([send, next]);
+    expect(order).toEqual(["이어 1", "이어 2", "이어 3", "다음"]);
+  });
   it("이어 도는 일이 구역을 열지 않고 멈춰 있어도 줄은 간다", async () => {
     const order: string[] = [];
     await s.section(async () => {

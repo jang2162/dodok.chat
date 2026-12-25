@@ -65,7 +65,7 @@ export type RunnerRouteContext = {
    */
   runnerTokenSelf: (verified: WeakMap<FastifyRequest, unknown>) => (request: FastifyRequest) => Promise<void>;
   /** 토큰 발급·다시 발급·폐기 뒤 — setup.status 를 다시 알린다 */
-  changed(): void;
+  changed(): Promise<void>;
 };
 
 const TokenParams = z.object({ id: Id });
@@ -132,7 +132,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
       const { label } = parseBody(IssueRunnerTokenInput, request.body);
       const { token, record } = issueRunnerToken(ctx.db, ctx.workspaceId, label, sessionUser(request).id);
       ctx.logger.info({ tokenId: record.id, label: record.label }, "runner token issued");
-      ctx.changed();
+      await ctx.changed();
       const result: IssueRunnerTokenResult = {
         token,
         record,
@@ -158,7 +158,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
         ctx.logger.warn({ err, tokenId: id }, "runner session revoke failed");
       }
       ctx.logger.info({ tokenId: id }, "runner token revoked");
-      ctx.changed();
+      await ctx.changed();
       return reply.status(204).send();
     }),
   );
@@ -171,7 +171,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
       const { id } = parseParams(TokenParams, request.params);
       manageable(request, id);
       await hideRunnerToken(ctx.db, ctx.workspaceId, id);
-      ctx.changed();
+      await ctx.changed();
       return { ok: true };
     }),
   );
@@ -188,7 +188,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
         ctx.workspaceId,
         roleAtLeast(user.role, "admin") ? undefined : user.id,
       );
-      if (hidden > 0) ctx.changed();
+      if (hidden > 0) await ctx.changed();
       return { hidden };
     }),
   );
@@ -210,7 +210,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
         ctx.logger.warn({ err, tokenId: id }, "runner session revoke on reissue failed");
       }
       ctx.logger.info({ tokenId: id }, "runner token reissued");
-      ctx.changed();
+      await ctx.changed();
       const result: ReissueRunnerTokenResult = {
         token,
         record,

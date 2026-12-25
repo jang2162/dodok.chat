@@ -55,7 +55,8 @@ function send(ctx: PromptSyncContext, channel: ChannelRecord, gatewayId: string)
       ctx.db.section(async () => {
         ctx.logger.warn({ err, channelId: channel.id, gatewayId }, "syncChannelConfig failed");
         const reason = err instanceof Error ? err.message : String(err);
-        for (const notice of failureNotices(ctx.db, channel, reason)) ctx.bus.emit("system.notice", notice);
+        for (const notice of failureNotices(ctx.db, channel, reason))
+          await ctx.bus.emit("system.notice", notice);
       }),
     )
     .catch((err: unknown) => ctx.logger.error({ err, channelId: channel.id }, "prompt sync notice failed"));

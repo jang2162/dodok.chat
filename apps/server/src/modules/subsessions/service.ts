@@ -84,11 +84,11 @@ export type SubsessionService = {
    * close_subsession — 결과를 저장하고 닫기를 예약한다. 부른 런이 끝나면 닫힌다(onRunState) — 그때 열린 자손도 결과 「(부모 세션이 닫힘)」로
    * 함께 닫는다. openDescendants 는 예약 때 열려 있던 자손 수(에이전트에게 알리는 값)
    */
-  reserveCloseByRun(input: { run: Run; result: string }): {
+  reserveCloseByRun(input: { run: Run; result: string }): Promise<{
     closing: true;
     conversationId: string;
     openDescendants: number;
-  };
+  }>;
   /** 사람의 「닫기」 — 결과가 없으면 「(결과 없음 — 사람이 닫음)」. 권한은 부르는 쪽(라우트) */
   closeByPerson(input: {
     userId: string;
@@ -99,7 +99,7 @@ export type SubsessionService = {
   /** 닫기(setConversationClosed)가 되돌려 부르는 면 — REST PATCH 도 이것을 넘긴다 */
   closeHooks: SubsessionCloseHooks;
   /** run.state 구독자 — 예약한 런이 끝나면 닫고, 서브세션에 도는 런이 없어지면 「확인 필요」 */
-  onRunState(run: RunState): void;
+  onRunState(run: RunState): Promise<void>;
   /** 부팅 — 예약한 런이 이미 끝난 서브세션을 닫는다. 위임 복구(delegations.recoverOnBoot)보다 먼저(닫힘이 위임을 풀 수 있다) */
   recoverOnBoot(): Promise<void>;
 };
@@ -119,14 +119,14 @@ export function createSubsessionService(deps: {
   const { db, bus, logger } = deps;
   const now = deps.now ?? (() => new Date());
 
-  const emitConversation = (id: string) => {
+  const emitConversation = async (id: string) => {
     const c = getConversation(db, id);
-    if (c) bus.emit("conversation.updated", { conversation: hydrateSubsession(db, c) });
+    if (c) await bus.emit("conversation.updated", { conversation: hydrateSubsession(db, c) });
   };
-  const emitMessage = (id: string) => {
+  const emitMessage = async (id: string) => {
     const m = getMessage(db, id);
     const [message] = m ? hydrateForClient(db, [m]) : [];
-    if (message) bus.emit("message.updated", { message });
+    if (message) await bus.emit("message.updated", { message });
   };
 
   const agentByHandle = (workspaceId: string, handle: string): Agent | undefined => {
@@ -222,7 +222,7 @@ export function createSubsessionService(deps: {
             bodyMd,
             ...thread,
           })
-        : createSystemMessage(db, bus, {
+        : await createSystemMessage(db, bus, {
             conversationId: parent.id,
             kind: "info",
             bodyMd,
@@ -283,7 +283,7 @@ export function createSubsessionService(deps: {
       opened.push({ agentId: agent.id, handle: agent.handle, conversationId: id, title });
       let brief: Message;
       try {
-        bus.emit("conversation.created", { conversation: hydrateSubsession(db, child) });
+        await bus.emit("conversation.created", { conversation: hydrateSubsession(db, child) });
         // 브리프 — 서브세션의 첫 글. 라우터를 거치지 않는다(보통 멘션 위임을 만들지 않게 — 스펙 「서브세션 안」) — 그 글로 대상의 런을 직접 세운다
         const briefBody = `@${agent.handle} ${target.brief}`;
         brief =
@@ -334,7 +334,7 @@ export function createSubsessionService(deps: {
     }
 
     if (opener.kind === "agent") {
-      deps.delegations.openSubsessionDelegation({
+      await deps.delegations.openSubsessionDelegation({
         anchor,
         sourceRun: opener.run,
         subsessionIds: opened.map((o) => ({ agentId: o.agentId, conversationId: o.conversationId })),
@@ -348,22 +348,22 @@ export function createSubsessionService(deps: {
     }
     // 부모의 직계 서브세션 수(subsessionCount)가 바뀌었다 — 웹 세션 목록이 접기 단추를 그 자리에서 단다
     const refreshed = getConversation(db, parent.id);
-    if (refreshed) bus.emit("conversation.updated", { conversation: hydrateSubsession(db, refreshed) });
+    if (refreshed) await bus.emit("conversation.updated", { conversation: hydrateSubsession(db, refreshed) });
     // 브리프 런이 관문에 막힌 서브세션은 곧바로 「확인 필요」 — 멈췄으면(보관·닫힘) 알릴 자리가 아니다
     if (stop) throw stop;
-    for (const id of briefBlocked) checkAttention(id);
+    for (const id of briefBlocked) await checkAttention(id);
     return { anchorMessageId: anchor.id, subsessions: opened, blocked };
   }
 
   /** 열린 서브세션에 대기·실행 중 런이 없고, 깨우기를 넣는 중인 위임도 없으면 「확인 필요」 — 들어설 때 한 번 알린다 */
-  function checkAttention(conversationId: string) {
+  async function checkAttention(conversationId: string) {
     const c = getConversation(db, conversationId);
     if (c?.subsession === undefined || c.closedAt !== undefined) return;
     if (subsessionStateOf(db, c) !== "needs_attention") return;
     // 정리 런을 관문에 넣는 중(비동기)이면 곧 런이 선다 — 그 사이를 「확인 필요」로 읽지 않는다
     if (listOpenDelegations(db, { conversationId }).some((d) => d.status === "summarizing" && !d.wakeRunId))
       return;
-    const marked = db
+    const marked = await db
       .update(conversations)
       .set({ attentionNotifiedAt: now() })
       .where(and(eq(conversations.id, conversationId), isNull(conversations.attentionNotifiedAt)))
@@ -371,9 +371,9 @@ export function createSubsessionService(deps: {
       .get();
     if (!marked) return;
     const conversation = hydrateSubsession(db, c);
-    bus.emit("subsession.attention", { conversation, userIds: attentionTargets(c) });
-    bus.emit("conversation.updated", { conversation });
-    emitMessage(c.subsession.originMessageId);
+    await bus.emit("subsession.attention", { conversation, userIds: attentionTargets(c) });
+    await bus.emit("conversation.updated", { conversation });
+    await emitMessage(c.subsession.originMessageId);
   }
 
   /** 「확인 필요」 알림을 받을 사람 — 맡긴 위임자 런을 시킨 사람·사람이 연 서브세션이면 연 사람, 그리고 그 서브세션에 글을 쓴 사람 */
@@ -395,29 +395,29 @@ export function createSubsessionService(deps: {
   }
 
   /** 새 런이 섰다 — 「확인 필요」를 벗어난다(다음에 다시 들어서면 다시 알린다) */
-  function clearAttention(conversationId: string) {
-    const cleared = db
+  async function clearAttention(conversationId: string) {
+    const cleared = await db
       .update(conversations)
       .set({ attentionNotifiedAt: null })
       .where(and(eq(conversations.id, conversationId), isNotNull(conversations.attentionNotifiedAt)))
       .returning({ id: conversations.id })
       .get();
     if (cleared) {
-      emitConversation(conversationId);
+      await emitConversation(conversationId);
       const origin = getConversation(db, conversationId)?.subsession?.originMessageId;
-      if (origin) emitMessage(origin);
+      if (origin) await emitMessage(origin);
     }
   }
 
   /** 닫힌 뒤 — 위임이 모으는 중이면 그 구성원이 끝난 것이고, 아니면(사람이 연 것·이미 정리로 넘어간 위임) 앵커 자리에 결과 글 */
-  function afterClosed(conversationId: string) {
-    const { delegationOpen } = deps.delegations.onSubsessionClosed(conversationId);
+  async function afterClosed(conversationId: string) {
+    const { delegationOpen } = await deps.delegations.onSubsessionClosed(conversationId);
     const c = getConversation(db, conversationId);
     if (c?.subsession === undefined) return;
     const anchor = getMessage(db, c.subsession.originMessageId);
     if (!anchor) return;
     if (!delegationOpen) {
-      createSystemMessage(db, bus, {
+      await createSystemMessage(db, bus, {
         conversationId: anchor.conversationId,
         ...(anchor.threadRootId === undefined ? {} : { threadRootId: anchor.threadRootId }),
         kind: "info",
@@ -425,7 +425,7 @@ export function createSubsessionService(deps: {
         systemMeta: { kind: "info" },
       });
     }
-    emitMessage(anchor.id);
+    await emitMessage(anchor.id);
   }
 
   /**
@@ -440,7 +440,7 @@ export function createSubsessionService(deps: {
         await closeOpenDescendants(closeDeps(), { conversationId, descendants: openDescendants });
       if (!finalizeClose(db, conversationId, {})) return;
       const handle = getAgent(db, getRun(db, runId)?.agentId ?? "")?.handle;
-      createSystemMessage(db, bus, {
+      await createSystemMessage(db, bus, {
         conversationId,
         kind: "info",
         bodyMd:
@@ -449,17 +449,17 @@ export function createSubsessionService(deps: {
             : `@${handle} ${josa(handle, "이", "가")} 결과를 보고하고 이 서브세션을 닫았습니다`,
         systemMeta: { kind: "info" },
       });
-      emitConversation(conversationId);
-      afterClosed(conversationId);
+      await emitConversation(conversationId);
+      await afterClosed(conversationId);
       await deps.runs.abortConversation(conversationId);
     });
   }
 
   const closeHooks: SubsessionCloseHooks = {
-    closeDelegationsIn(conversationIds) {
+    async closeDelegationsIn(conversationIds) {
       for (const id of conversationIds) {
         for (const d of listOpenDelegations(db, { conversationId: id }))
-          deps.delegations.closeWithoutWake(d.id);
+          await deps.delegations.closeWithoutWake(d.id);
       }
     },
     afterClosed,
@@ -520,7 +520,7 @@ export function createSubsessionService(deps: {
       });
     },
 
-    reserveCloseByRun({ run, result }) {
+    async reserveCloseByRun({ run, result }) {
       const c = getConversation(db, run.conversationId);
       if (c?.subsession === undefined)
         throw apiError("VALIDATION", "close_subsession 은 서브세션 안의 런에서만 부를 수 있습니다");
@@ -528,13 +528,13 @@ export function createSubsessionService(deps: {
       if (c.subsession.state === "closing") throw apiError("CONFLICT", "이미 닫는 중인 서브세션입니다");
       if (!reserveClose(db, c.id, { runId: run.id, resultText: result }))
         throw apiError("CONFLICT", "이미 닫힌 서브세션입니다");
-      emitConversation(c.id);
-      emitMessage(c.subsession.originMessageId);
+      await emitConversation(c.id);
+      await emitMessage(c.subsession.originMessageId);
       const openDescendants = descendantsOf(db, c.id).filter((d) => d.closedAt === undefined).length;
       // 주체 확인과 예약 사이에 런이 이미 끝났으면 onRunState 가 지나갔다 — 기다리지 않고 곧바로 닫는다
       const latest = getRun(db, run.id);
       if (latest === undefined || TERMINAL_STATUSES.has(latest.status)) {
-        finalizeReserved(c.id, run.id).catch((err: unknown) => {
+        db.follow(() => finalizeReserved(c.id, run.id)).catch((err: unknown) => {
           logger.error({ err, conversationId: c.id }, "subsession close failed");
         });
       }
@@ -558,26 +558,28 @@ export function createSubsessionService(deps: {
 
     closeHooks,
 
-    onRunState(run) {
+    async onRunState(run) {
       try {
         const c = getConversation(db, run.conversationId);
         if (c?.subsession === undefined || c.closedAt !== undefined) return;
         if (!TERMINAL_STATUSES.has(run.status)) {
-          if (run.status === "queued") clearAttention(c.id);
+          if (run.status === "queued") await clearAttention(c.id);
           return;
         }
-        const pending = db
-          .select({ runId: conversations.closePendingRunId })
-          .from(conversations)
-          .where(eq(conversations.id, c.id))
-          .get()?.runId;
+        const pending = (
+          await db
+            .select({ runId: conversations.closePendingRunId })
+            .from(conversations)
+            .where(eq(conversations.id, c.id))
+            .get()
+        )?.runId;
         if (pending === run.id) {
-          finalizeReserved(c.id, run.id).catch((err: unknown) => {
+          db.follow(() => finalizeReserved(c.id, run.id)).catch((err: unknown) => {
             logger.error({ err, conversationId: c.id }, "subsession close failed");
           });
           return;
         }
-        checkAttention(c.id);
+        await checkAttention(c.id);
       } catch (err) {
         logger.error({ err, runId: run.id }, "subsession run state failed");
       }

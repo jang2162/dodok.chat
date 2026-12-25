@@ -91,7 +91,7 @@ export type WireContext = {
   /** 푸시 거르기(스펙 5.3) — 소켓별 「보이는가·보는 채널」. 없으면 presence.update 를 버린다 */
   presence?: Pick<Presence, "set" | "drop">;
   /** 접속 점 전체(프로필 스펙 3.3) — 연결 직후 그 소켓에 presence.snapshot 으로 보낸다. 없으면 보내지 않는다 */
-  presenceSnapshot?: () => PresenceEntry[];
+  presenceSnapshot?: () => Promise<PresenceEntry[]>;
   /** wire 레이트리밋(운영 보강 스펙 4.2). 없으면 LIMITS */
   limits?: Pick<Limits, "wire" | "socketsPerUser">;
   /** 버킷의 시계(ms) — 테스트 주입. 기본 단조 시계(monotonicNow) */
@@ -241,7 +241,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
         // 서버는 워크스페이스 하나만 섬긴다 — 접속한 소켓은 모두 그 워크스페이스 소속이다
         void socket.join(workspaceRoom(ctx.workspaceId));
         // 재접속 포함 — 웹은 통째로 바꾼다. 끊긴 동안 놓친 presence.changed 를 이것으로 맞춘다
-        if (ctx.presenceSnapshot) socket.emit("presence.snapshot", { entries: ctx.presenceSnapshot() });
+        if (ctx.presenceSnapshot) socket.emit("presence.snapshot", { entries: await ctx.presenceSnapshot() });
         return true;
       } catch (err) {
         ctx.logger.error({ err }, "wire admission failed");
@@ -353,7 +353,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
               seq,
               new Date(),
             );
-            ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
+            await ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
           } catch (err) {
             ctx.logger.warn({ err, messageId: res.data.message.id }, "author read mark failed");
           }
@@ -386,7 +386,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
           );
           const channelId = getConversation(ctx.db, conversationId, ctx.workspaceId)?.channelId;
           if (channelId)
-            ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
+            await ctx.bus.emit("conversation.read", { userId, conversationId, channelId, lastReadSeq });
           return { lastReadSeq };
         }),
       );
@@ -617,7 +617,7 @@ async function sendMessage(
   // 첫 글과 함께 초대했으면 채널 룸에 conversation.agents, 새로 들어온 Gateway 에 채널 프롬프트 — REST 초대와 같은 뒤처리
   if (sent.conversation && (input.invitedAgentIds?.length ?? 0) > 0) {
     const session = { channelId: input.channelId, conversationId: sent.conversation.id };
-    emitInvited(ctx, session);
+    await emitInvited(ctx, session);
     if (ctx.registry)
       for (const gatewayId of channelGatewayIds(ctx.db, input.channelId))
         if (!gatewaysBefore.includes(gatewayId))

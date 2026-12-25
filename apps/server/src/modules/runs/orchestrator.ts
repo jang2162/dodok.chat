@@ -188,7 +188,7 @@ export interface Orchestrator {
    * 열린 서브에이전트의 것과 그것이 띄운 새 서브에이전트의 시작만 받고, SUBAGENT_EVENTS_MAX 를 넘은 안 활동은 버린다(끝은 받는다).
    * 그 런이 보낸 쪽의 것인지는 부르는 쪽이 먼저 본다
    */
-  appendLateSubagentEvents(run: Run, bodies: RunEventBody[]): void;
+  appendLateSubagentEvents(run: Run, bodies: RunEventBody[]): Promise<void>;
   abort(runId: string): Promise<void>;
   /** 그 대화의 열린 런을 모두 abort 와 같은 길로 멈춘다(세션 닫기 — 채널 세션 스펙 「세션 만들기·닫기」 절). 걸린 승인은 cancelled 로 닫힌다 */
   abortConversation(conversationId: string): Promise<void>;
@@ -462,8 +462,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   // ── 이벤트 쓰기 ─────────────────────────────────────────────
 
-  function emitEvents(channelId: string, events: RunEvent[]): void {
-    for (const event of events) bus.emit("run.event", { event, channelId });
+  async function emitEvents(channelId: string, events: RunEvent[]): Promise<void> {
+    for (const event of events) await bus.emit("run.event", { event, channelId });
   }
 
   function storeEvents(runId: string, bodies: RunEventBody[]): RunEvent[] {
@@ -471,8 +471,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     return db.transaction((tx) => bodies.map((b) => store.appendRunEvent(tx, runId, b, ts)));
   }
 
-  function writeEvents(channelId: string, runId: string, bodies: RunEventBody[]): void {
-    emitEvents(channelId, storeEvents(runId, bodies));
+  async function writeEvents(channelId: string, runId: string, bodies: RunEventBody[]): Promise<void> {
+    await emitEvents(channelId, storeEvents(runId, bodies));
   }
 
   /** appendLateSubagentEvents 의 받는 규칙 — 앞 이벤트가 연 것·닫은 것을 뒤 이벤트가 본다 */
@@ -508,7 +508,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** 모은 조각을 모두(먼저 모이기 시작한 줄부터) 저장한다 — lane 을 주면 그 줄만 */
-  function flushBuffer(runId: string, lane?: Lane): void {
+  async function flushBuffer(runId: string, lane?: Lane): Promise<void> {
     const list = buffers.get(runId);
     if (!list) return;
     const out = lane === undefined ? list : list.filter((b) => b.lane === lane);
@@ -519,7 +519,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       buffers.delete(runId);
       timers.clear(runId, "coalesce");
     } else buffers.set(runId, rest);
-    writeEvents(
+    await writeEvents(
       first.channelId,
       runId,
       out.map((b) => bufferBody(runId, b)),
@@ -530,7 +530,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 같은 key 의 조각은 첫 조각 기준 coalesceMs 뒤 한 번에 저장한다(타이머를 다시 걸지 않아 무한 지연이 없다). 타이머는 런마다
    * 하나 — 버퍼가 비어 있다가 처음 생길 때 걸고, 울리면 두 줄을 함께 저장한다
    */
-  function coalesce(run: Pick<Run, "id" | "channelId">, event: Coalescable): void {
+  async function coalesce(run: Pick<Run, "id" | "channelId">, event: Coalescable): Promise<void> {
     const lane: Lane = event.type === "REASONING_MESSAGE_CONTENT" ? "reasoning" : "main";
     const key = event.type === "TOOL_CALL_ARGS" ? event.toolCallId : event.messageId;
     const buf = buffers.get(run.id)?.find((b) => b.lane === lane);
@@ -538,7 +538,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       buf.delta += event.delta;
       return;
     }
-    if (buf) flushBuffer(run.id, lane);
+    if (buf) await flushBuffer(run.id, lane);
     const list = buffers.get(run.id) ?? [];
     list.push({ channelId: run.channelId, lane, type: event.type, key, delta: event.delta });
     buffers.set(run.id, list);
@@ -546,7 +546,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     timers.set(run.id, "coalesce", timeouts.coalesceMs, () => {
       void inSection(async () => {
         try {
-          flushBuffer(run.id);
+          await flushBuffer(run.id);
         } catch (err) {
           logger.error({ err, runId: run.id }, "run event flush failed");
         }
@@ -558,24 +558,24 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 추론 델타 — 런마다 REASONING_MAX_CHARS 까지만 모은다. 상한에 닿는 조각은 남은 만큼 잘라 넣고, 그 자리에
    * `CUSTOM reasoning_truncated` 를 한 번 남긴다. 그 뒤 추론 델타는 저장·팬아웃하지 않는다(답 글은 상관없다)
    */
-  function coalesceReasoning(
+  async function coalesceReasoning(
     run: Pick<Run, "id" | "channelId">,
     event: Extract<Coalescable, { type: "REASONING_MESSAGE_CONTENT" }>,
-  ): void {
+  ): Promise<void> {
     if (reasoningTruncated.has(run.id)) return;
     const used = reasoningChars.get(run.id) ?? 0;
     const room = REASONING_MAX_CHARS - used;
     if (event.delta.length <= room) {
       reasoningChars.set(run.id, used + event.delta.length);
-      coalesce(run, event);
+      await coalesce(run, event);
       return;
     }
     reasoningChars.set(run.id, REASONING_MAX_CHARS);
     reasoningTruncated.add(run.id);
     const head = event.delta.slice(0, room);
-    if (head !== "") coalesce(run, { ...event, delta: head });
-    flushBuffer(run.id); // 순서 보존 — 잘린 글 다음에 표시
-    writeEvents(run.channelId, run.id, [
+    if (head !== "") await coalesce(run, { ...event, delta: head });
+    await flushBuffer(run.id); // 순서 보존 — 잘린 글 다음에 표시
+    await writeEvents(run.channelId, run.id, [
       {
         type: "CUSTOM",
         runId: run.id,
@@ -589,19 +589,19 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 텍스트 델타를 코얼레싱(= 저장·팬아웃)에 넣기 전에 MEDIA: 줄을 걷는다(결함 A·Ruling 6). 경로가 델타 여럿으로 쪼개져 오므로
    * 줄 처음의 MEDIA: 후보만 붙잡고 나머지는 곧바로 흘린다. 붙잡은 것은 END·종료에서 drainTextFilter 가 판정한다.
    */
-  function filterText(
+  async function filterText(
     run: Pick<Run, "id" | "channelId">,
     event: Extract<Coalescable, { type: "TEXT_MESSAGE_CONTENT" }>,
   ) {
-    const f = textFilterFor(run, event.messageId);
+    const f = await textFilterFor(run, event.messageId);
     const delta = feedMediaLineFilter(f.state, event.delta);
-    if (delta !== "") coalesce(run, { ...event, delta });
+    if (delta !== "") await coalesce(run, { ...event, delta });
   }
 
-  function textFilterFor(run: Pick<Run, "id" | "channelId">, messageId: string): TextFilter {
+  async function textFilterFor(run: Pick<Run, "id" | "channelId">, messageId: string): Promise<TextFilter> {
     const f = textFilters.get(run.id);
     if (f?.messageId === messageId) return f;
-    if (f) drainTextFilter(run.id);
+    if (f) await drainTextFilter(run.id);
     const created = { channelId: run.channelId, messageId, state: createMediaLineFilter() };
     textFilters.set(run.id, created);
     return created;
@@ -611,7 +611,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 붙잡은 조각을 판정해 버퍼에 넣고 필터를 치운다 — MEDIA: 줄이면 버리고, 접두였을 뿐이면 내보낸다.
    * keepHeld=false 는 REPLACE — 본문이 통째 바뀌므로 붙잡은 조각도 버린다(걷은 줄 수는 그래도 남긴다).
    */
-  function drainTextFilter(runId: string, keepHeld = true): void {
+  async function drainTextFilter(runId: string, keepHeld = true): Promise<void> {
     const f = textFilters.get(runId);
     if (!f) return;
     textFilters.delete(runId);
@@ -619,7 +619,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (f.state.dropped > 0)
       logger.info({ runId, mediaLinesDropped: f.state.dropped }, "stream media lines dropped");
     if (rest === "" || !keepHeld) return;
-    coalesce(
+    await coalesce(
       { id: runId, channelId: f.channelId },
       { type: "TEXT_MESSAGE_CONTENT", runId, messageId: f.messageId, delta: rest },
     );
@@ -896,10 +896,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   }
 
   /** 채널 규칙이나 에이전트 지시가 바뀌어 러너 세션을 새로 열었다 — info 시스템 메시지로 그 자리(스레드면 스레드)에 */
-  function notifyRenewed(run: Run): void {
+  async function notifyRenewed(run: Run): Promise<void> {
     try {
       const handle = getAgent(db, run.agentId)?.handle ?? "unknown";
-      createSystemMessage(db, bus, {
+      await createSystemMessage(db, bus, {
         conversationId: run.conversationId,
         ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
         kind: "info",
@@ -911,7 +911,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
   }
 
-  function notifyRunError(run: Run): void {
+  async function notifyRunError(run: Run): Promise<void> {
     const code = run.error?.code;
     if (run.status !== "error" || code === undefined) return;
     if (!NOTIFY_CODES.has(code) && !code.startsWith("DROPPED:") && !code.startsWith("ADAPTER_ERROR:")) return;
@@ -919,7 +919,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       // 답(정본·스냅샷)이 이미 채널에 있으면 다시 실행하지 않는다 — 누르면 같은 일이 두 번 돈다(정본 뒤 런 상한으로 닫힌 런 등)
       const answered = store.listRunMessageIds(db, run.id).length > 0;
       const agent = getAgent(db, run.agentId);
-      createSystemMessage(db, bus, {
+      await createSystemMessage(db, bus, {
         conversationId: run.conversationId,
         ...(run.threadRootId === undefined ? {} : { threadRootId: run.threadRootId }),
         kind: "run_error",
@@ -960,8 +960,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (next === run.status && !patchChanges(run, t.patch)) return run;
 
     const terminal = TERMINAL_STATUSES.has(next);
-    if (terminal) drainTextFilter(runId); // END 없이 끝나는 런(오류·중지) — 붙잡은 접두를 종료 이벤트 전에
-    flushBuffer(runId); // 앞서 받은 조각이 상태 이벤트보다 먼저 seq 를 받게
+    if (terminal) await drainTextFilter(runId); // END 없이 끝나는 런(오류·중지) — 붙잡은 접두를 종료 이벤트 전에
+    await flushBuffer(runId); // 앞서 받은 조각이 상태 이벤트보다 먼저 seq 를 받게
     const prev = run.status;
     const ts = now();
     const started = prev === "queued" && STARTED.has(next);
@@ -999,9 +999,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       logRunEnded(updated, ts);
     } else rearmTimers(runId, prev, next);
     try {
-      emitEvents(updated.channelId, events);
-      bus.emit("run.state", { run: store.toRunState(updated) });
-      if (terminal) notifyRunError(updated);
+      await emitEvents(updated.channelId, events);
+      await bus.emit("run.state", { run: store.toRunState(updated) });
+      if (terminal) await notifyRunError(updated);
     } finally {
       if (terminal) await pump();
     }
@@ -1176,7 +1176,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     });
     // 매 런 규칙을 싣는 어댑터(러너)는 채널 규칙이나 에이전트 지시가 바뀐 뒤면 새 세션으로 연다 — 세션 큐가 같은 세션의 런을
     // 하나씩 보내므로 같은 리비전 변화에 한 번만 걸린다. OpenClaw 는 세션 키로 이어 가고 리셋은 Gateway 가 한다
-    if (capabilities.promptEveryRun && renewSessionOnPromptChange(db, session.id)) notifyRenewed(run);
+    if (capabilities.promptEveryRun && renewSessionOnPromptChange(db, session.id)) await notifyRenewed(run);
     // 리액션은 그 판정 뒤에 세션 행을 다시 읽어 고른다(리액션 계획 판정 PR1) — 새 세션으로 열었으면 커서가 지금으로 올라 그 전에
     // 달린 것을 싣지 않는다. ensureSession 이 돌려준 행의 커서는 판정 전 값이다
     const reactionsSince = getSessionRow(db, session.id)?.reactionsSeenAt ?? null;
@@ -1585,14 +1585,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 답이 이미 왔으니 그 런의 「다시 실행」 카드를 쓴 것으로 닫는다 — 눌러서 같은 일을 두 번 돌리지 않게. 사람이 누른 것과 같은
    * 1회용 소비 길(consumeComponentItem)이고, 카드는 채널에서 「이미 사용됨」으로 바뀐다
    */
-  function closeRetryCards(run: Run): void {
+  async function closeRetryCards(run: Run): Promise<void> {
     try {
-      const updated = db.transaction((tx) =>
+      const updated = await db.tx(async (tx) =>
         runErrorMessages(tx, run.channelId, run.id)
           .filter((card) => card.componentState?.consumed.includes(RETRY_RUN_ITEM) === false)
           .map((card) => consumeComponentItem(tx, card, RETRY_RUN_ITEM)),
       );
-      for (const message of updated) bus.emit("message.updated", { message });
+      for (const message of updated) await bus.emit("message.updated", { message });
     } catch (err) {
       logger.error({ err, runId: run.id }, "closing retry card after late canonical failed");
     }
@@ -1732,14 +1732,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         // 스레드 글이 이 런으로 서로 다른 에이전트 둘째를 불렀으면 그 글을 채널 타임라인에도 올린다(부른 글 기준 설계 덧붙임). 실패해도 런은 간다
         if (run.threadRootId !== undefined && run.triggerMessageId !== undefined) {
           try {
-            markMultiCallInChannel(db, bus, run.triggerMessageId);
+            await markMultiCallInChannel(db, bus, run.triggerMessageId);
           } catch (err) {
             logger.error({ err, runId: run.id }, "multi-call also_in_channel failed");
           }
         }
         if (refusal !== undefined) {
-          emitEvents(run.channelId, [event]);
-          bus.emit("run.state", { run: store.toRunState(run) });
+          await emitEvents(run.channelId, [event]);
+          await bus.emit("run.state", { run: store.toRunState(run) });
           logger.warn({ runId: run.id, agentId: plan.agentId, code: refusal.code }, refusal.log);
           return (
             (await applySignal(run.id, {
@@ -1758,8 +1758,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         queue.push(run.id);
         sessionQueues.set(queueKey, queue);
         try {
-          emitEvents(run.channelId, [event]);
-          bus.emit("run.state", { run: store.toRunState(run) });
+          await emitEvents(run.channelId, [event]);
+          await bus.emit("run.state", { run: store.toRunState(run) });
         } finally {
           await pump();
         }
@@ -1850,7 +1850,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             // 서버가 먼저 닫은 런(중지·상한)은 러너가 final 을 보낼 때까지 run.event 로 온다 — 서브에이전트의 끝을 여기서 버리면
             // 화면에 도는 중으로 남는다
             if (attributed || isSubagentLifecycle(event)) {
-              api.appendLateSubagentEvents(run, [{ ...event, runId }]);
+              await api.appendLateSubagentEvents(run, [{ ...event, runId }]);
               return;
             }
             logger.debug({ runId, type: event.type, status: run.status }, "run event after end dropped");
@@ -1859,39 +1859,39 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
           const body = { ...event, runId };
           // MEDIA: 줄 필터·버퍼·추론 상한은 본 답의 것이다. 서브에이전트의 글·생각은 블록으로 와 모을 것도 없다
           if (attributed) {
-            writeEvents(run.channelId, runId, [body]);
+            await writeEvents(run.channelId, runId, [body]);
             return;
           }
           if (body.type === "TEXT_MESSAGE_CONTENT") {
-            filterText(run, body);
+            await filterText(run, body);
             return;
           }
           if (body.type === "TOOL_CALL_ARGS") {
-            coalesce(run, body);
+            await coalesce(run, body);
             return;
           }
           if (body.type === "REASONING_MESSAGE_CONTENT") {
-            coalesceReasoning(run, body);
+            await coalesceReasoning(run, body);
             return;
           }
-          if (body.type === "TEXT_MESSAGE_END") drainTextFilter(runId);
+          if (body.type === "TEXT_MESSAGE_END") await drainTextFilter(runId);
           if (body.type === "TEXT_MESSAGE_REPLACE") {
             // 본문 통째 교체 — 새 필터로 걷고, 끝의 붙잡은 조각은 이어지는 델타와 함께 판정한다
-            drainTextFilter(runId, false);
-            const text = feedMediaLineFilter(textFilterFor(run, body.messageId).state, body.text);
-            flushBuffer(runId);
-            writeEvents(run.channelId, runId, [{ ...body, text }]);
+            await drainTextFilter(runId, false);
+            const text = feedMediaLineFilter((await textFilterFor(run, body.messageId)).state, body.text);
+            await flushBuffer(runId);
+            await writeEvents(run.channelId, runId, [{ ...body, text }]);
             return;
           }
-          flushBuffer(runId); // 순서 보존
-          writeEvents(run.channelId, runId, [body]);
+          await flushBuffer(runId); // 순서 보존
+          await writeEvents(run.channelId, runId, [body]);
         } catch (err) {
           logger.error({ err, runId, type: event.type }, "run event failed");
         }
       });
     },
 
-    appendLateSubagentEvents(run, bodies) {
+    async appendLateSubagentEvents(run, bodies) {
       const accepted = acceptLateSubagentEvents(run.id, bodies);
       if (accepted.length < bodies.length)
         logger.warn(
@@ -1900,7 +1900,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         );
       if (accepted.length === 0) return;
       const events = storeEvents(run.id, accepted);
-      emitEvents(run.channelId, store.withoutDeletedBody(db, run.id, events));
+      await emitEvents(run.channelId, store.withoutDeletedBody(db, run.id, events));
     },
 
     async abort(runId) {
@@ -1993,7 +1993,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (lateAfterConnectionClosed(run)) {
           // 그 런의 답으로 채널에 남긴다. 릴레이·푸시는 하지 않는다 — 사람이 닫힌 런으로 보고 이미 다음 일을 했을 수 있다
           const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
-          closeRetryCards(run);
+          await closeRetryCards(run);
           logger.info(
             { runId: run.id, messageId: message.id, outboundId: msg.outboundId, connectionId },
             "late canonical after connection closed — stored without relay",
@@ -2008,13 +2008,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
             { runId: run.id, messageId: message.id, outboundId: msg.outboundId, agentId: run.agentId },
             "late canonical from archived agent or channel or closed session or outside the session — stored without relay",
           );
-          if (run.status === "error") closeRetryCards(run);
+          if (run.status === "error") await closeRetryCards(run);
           await api.signal(run.id, { kind: "canonical_received" });
           return { messageId: message.id };
         }
         const message = await storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId);
         // 실패로 닫힌 뒤(TIMEOUT·unknown·ADAPTER_UNAVAILABLE 등) 답이 늦게 왔다 — 저장·릴레이는 그대로 하되 「다시 실행」은 닫는다
-        if (run.status === "error") closeRetryCards(run);
+        if (run.status === "error") await closeRetryCards(run);
         // 저장·라우팅·신호가 한 구역이다 — 뒤따라온 런의 끝이 사이에 끼면 위임·서브세션이 이 답을 보기 전에 그 런을 닫힌 것으로 센다
         await routeAgentMessage(message, run);
         await api.signal(run.id, { kind: "canonical_received" }); // 종료된 런이면 ignored — 저장·라우팅만
@@ -2084,10 +2084,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       stopped = true;
       unsubscribe();
       await db.section(async () => {
-        for (const runId of textFilters.keys()) drainTextFilter(runId); // 순회 중 현재 항목 삭제는 안전하다
+        for (const runId of textFilters.keys()) await drainTextFilter(runId); // 순회 중 현재 항목 삭제는 안전하다
         for (const runId of buffers.keys()) {
           try {
-            flushBuffer(runId);
+            await flushBuffer(runId);
           } catch (err) {
             logger.error({ err, runId }, "run event flush on stop failed");
           }
@@ -2145,7 +2145,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         if (fromRunConnection(e.runId, e.connectionId, e.kind)) storeRunSession(e.runId, e.providerSessionId);
         return;
       case "status":
-        bus.emit("adapter.status", e.status); // 어댑터마다 자기 상태로(판정 P7)
+        await bus.emit("adapter.status", e.status); // 어댑터마다 자기 상태로(판정 P7)
         return;
     }
   }

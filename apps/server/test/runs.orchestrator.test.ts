@@ -718,7 +718,7 @@ describe("orchestrator", () => {
         ...(parentSubagentRunId === undefined ? {} : { parentSubagentRunId }),
       });
       t.events.length = 0;
-      t.orch.appendLateSubagentEvents(t.runOf(run.id), [
+      await t.orch.appendLateSubagentEvents(t.runOf(run.id), [
         step(sub, "하나"),
         step(stranger, "모르는 것"),
         started(stranger), // 부모가 없는 새 시작
@@ -768,7 +768,7 @@ describe("orchestrator", () => {
         stepName: "안",
         subagentRunId,
       });
-      t.orch.appendLateSubagentEvents(t.runOf(run.id), [
+      await t.orch.appendLateSubagentEvents(t.runOf(run.id), [
         started(ended), // 끝난 것
         step(ended),
         started(child),
@@ -801,7 +801,7 @@ describe("orchestrator", () => {
       const last = storedOf(t, run.id).at(-1)?.seq ?? 0;
       t.events.length = 0;
       const head = { runId: run.id, subagentRunId: sub };
-      t.orch.appendLateSubagentEvents(t.runOf(run.id), [
+      await t.orch.appendLateSubagentEvents(t.runOf(run.id), [
         { type: "TEXT_MESSAGE_START", ...head, messageId: "s", role: "assistant" },
         { type: "TEXT_MESSAGE_CONTENT", ...head, messageId: "s", delta: "비밀" },
         { type: "REASONING_MESSAGE_CONTENT", ...head, messageId: "r", delta: "비밀" },
@@ -841,8 +841,8 @@ describe("orchestrator", () => {
         }
       });
       const filled = last + SUBAGENT_EVENTS_MAX - 2;
-      t.orch.appendLateSubagentEvents(t.runOf(run.id), [inner("마지막 자리"), inner("넘침")]);
-      t.orch.appendLateSubagentEvents(t.runOf(run.id), [
+      await t.orch.appendLateSubagentEvents(t.runOf(run.id), [inner("마지막 자리"), inner("넘침")]);
+      await t.orch.appendLateSubagentEvents(t.runOf(run.id), [
         inner("또 넘침"),
         { type: "SUBAGENT_FINISHED", runId: run.id, subagentRunId: sub },
       ]);

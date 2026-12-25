@@ -148,7 +148,7 @@ export function createPushDispatcher(deps: {
    * 거르기를 지난 알림 하나마다 — 웹 구독·기기가 없어도 부른다. app.ts 가 그 사람의 wire 로 보낸다(me.notify, 데스크톱 스펙 6.5).
    * 던지면 warn 한 줄만 — 발송을 막지 않는다
    */
-  onDeliver?: (userId: string, payload: PushPayload) => void;
+  onDeliver?: (userId: string, payload: PushPayload) => Promise<void>;
 }): PushDispatcher {
   const { db, logger, transports, presence, ops } = deps;
   const inflight = new Set<Promise<void>>();
@@ -227,7 +227,7 @@ export function createPushDispatcher(deps: {
     }
     if (deps.onDeliver !== undefined) {
       try {
-        deps.onDeliver(userId, payload);
+        await deps.onDeliver(userId, payload);
       } catch (err) {
         logger.warn({ userId, kind: payload.kind, reason: shortReason(err) }, "push onDeliver failed");
       }

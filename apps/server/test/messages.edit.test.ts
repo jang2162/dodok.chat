@@ -106,8 +106,12 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
       bodyMd: "답",
       externalId: `ext-${++n}`,
     });
-    const system = createSystemMessage(app.db, app.bus, { conversationId, kind: "info", bodyMd: "알림" });
-    const card = createSystemMessage(app.db, app.bus, {
+    const system = await createSystemMessage(app.db, app.bus, {
+      conversationId,
+      kind: "info",
+      bodyMd: "알림",
+    });
+    const card = await createSystemMessage(app.db, app.bus, {
       conversationId,
       kind: "info",
       bodyMd: "카드",

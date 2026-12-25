@@ -95,16 +95,16 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
         });
       }
       if (previous) await releaseAvatar(ctx.db, ctx.dir, previous);
-      broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
+      await broadcastPeople(ctx.bus, ctx.db, ctx.workspaceId);
       return { user: loadUser(ctx.db, userId) };
     }
 
     async function setAgentAvatar(request: FastifyRequest, bytes: Buffer | null) {
       const { id } = parseParams(AgentParams, request.params);
       const me = sessionUser(request);
-      let result: ReturnType<typeof setAgentAvatarAndNotify>;
+      let result: Awaited<ReturnType<typeof setAgentAvatarAndNotify>>;
       if (bytes === null) {
-        result = setAgentAvatarAndNotify(ctx, id, null, ctx.workspaceId);
+        result = await setAgentAvatarAndNotify(ctx, id, null, ctx.workspaceId);
       } else {
         // 파일을 쓰기 전에 — 없는 에이전트면 404 만 내고 디스크에 아무것도 남기지 않는다
         if (!getAgent(ctx.db, id, ctx.workspaceId)) throw apiError("NOT_FOUND", "agent not found");

@@ -40,32 +40,32 @@ export type ChannelActionContext = {
 };
 
 /** 만든 사람을 첫 멤버로 넣는다. 채널 룸에는 아직 아무도 없다 — 워크스페이스 룸으로 알려 다른 탭의 목록에 바로 뜨게 한다(계획서 8장 이월) */
-export function createChannelAndNotify(
+export async function createChannelAndNotify(
   ctx: ChannelActionContext,
   body: CreateChannelBody,
   workspaceId: string,
   createdBy: string,
-): ChannelRecord {
+): Promise<ChannelRecord> {
   const channel = createChannel(ctx.db, { ...body, workspaceId, createdBy });
-  ctx.bus.emit("channel.created", { channel });
+  await ctx.bus.emit("channel.created", { channel });
   return channel;
 }
 
 /** 채널 변경은 이미 유효하다 — Gateway 반영은 비동기, 실패는 system.notice 로만 알린다(스펙 3.4) */
-export function patchChannelAndNotify(
+export async function patchChannelAndNotify(
   ctx: ChannelActionContext,
   id: string,
   patch: ChannelPatch,
-): ChannelRecord {
+): Promise<ChannelRecord> {
   const { channel, promptChanged } = updateChannel(ctx.db, id, patch);
-  ctx.bus.emit("channel.updated", { channel });
+  await ctx.bus.emit("channel.updated", { channel });
   if (promptChanged && patch.prompt !== undefined) syncChannelPrompt(ctx, channel);
   return channel;
 }
 
-function emitMembers(ctx: ChannelActionContext, channelId: string): ChannelMember[] {
+async function emitMembers(ctx: ChannelActionContext, channelId: string): Promise<ChannelMember[]> {
   const members = listMembers(ctx.db, channelId);
-  ctx.bus.emit("channel.member.changed", { channelId, members });
+  await ctx.bus.emit("channel.member.changed", { channelId, members });
   return members;
 }
 
@@ -73,41 +73,41 @@ function emitMembers(ctx: ChannelActionContext, channelId: string): ChannelMembe
  * 사람 멤버는 promptOverride·autoRespond 를 못 가진다 — 서비스가 400 으로 막는다. 다른 Gateway 의 에이전트가 처음 들어오면 그
  * Gateway 에 이 채널의 프롬프트를 한 번(계획 판정 PG10)
  */
-export function addChannelMemberAndNotify(
+export async function addChannelMemberAndNotify(
   ctx: ChannelActionContext,
   channelId: string,
   body: AddChannelMemberBody,
-): ChannelMember {
+): Promise<ChannelMember> {
   const gatewaysBefore = body.memberType === "agent" ? channelGatewayIds(ctx.db, channelId) : [];
   const member = addMember(ctx.db, channelId, body, ctx.logger);
-  emitMembers(ctx, channelId);
+  await emitMembers(ctx, channelId);
   if (body.memberType === "agent") {
     // 그 채널의 세션에 초대했던 에이전트면 이제 채널 멤버다 — 초대 행을 지우고 그 대화마다 알린다(세션 에이전트 초대 스펙 I12)
     for (const conversationId of deleteInvitesForChannelAgent(ctx.db, { channelId, agentId: body.memberId }))
-      emitInvited(ctx, { channelId, conversationId });
+      await emitInvited(ctx, { channelId, conversationId });
     for (const gatewayId of channelGatewayIds(ctx.db, channelId))
       if (!gatewaysBefore.includes(gatewayId)) syncPromptToGateway(ctx, channelId, gatewayId);
   }
   return member;
 }
 
-export function updateChannelAgentAndNotify(
+export async function updateChannelAgentAndNotify(
   ctx: ChannelActionContext,
   channelId: string,
   memberId: string,
   patch: UpdateChannelMemberBody,
-): ChannelMember {
+): Promise<ChannelMember> {
   const { member } = updateAgentMember(ctx.db, channelId, memberId, patch, ctx.logger);
-  emitMembers(ctx, channelId);
+  await emitMembers(ctx, channelId);
   return member;
 }
 
 /** 남은 멤버를 돌려준다 */
-export function removeChannelMemberAndNotify(
+export async function removeChannelMemberAndNotify(
   ctx: ChannelActionContext,
   channelId: string,
   memberId: string,
-): ChannelMember[] {
+): Promise<ChannelMember[]> {
   removeMember(ctx.db, channelId, memberId);
   return emitMembers(ctx, channelId);
 }
@@ -123,18 +123,18 @@ export async function archiveChannelAndNotify(
 ): Promise<ChannelRecord> {
   return ctx.db.section(async () => {
     const channel = await archiveChannel(ctx, id, workspaceId);
-    ctx.bus.emit("channel.updated", { channel });
+    await ctx.bus.emit("channel.updated", { channel });
     return channel;
   });
 }
 
 /** 보관 해제 — 같은 멤버·세션으로 돌아온다. 살아 있으면 그대로 */
-export function unarchiveChannelAndNotify(
+export async function unarchiveChannelAndNotify(
   ctx: ChannelActionContext,
   id: string,
   workspaceId: string,
-): ChannelRecord {
+): Promise<ChannelRecord> {
   const channel = unarchiveChannel(ctx.db, id, workspaceId);
-  ctx.bus.emit("channel.updated", { channel });
+  await ctx.bus.emit("channel.updated", { channel });
   return channel;
 }

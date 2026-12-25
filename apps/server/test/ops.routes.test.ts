@@ -40,9 +40,9 @@ describe("운영 API /api/v1/ops", () => {
     await app.close();
   });
   // 테스트마다 사건을 비운다 — 먼저 서비스로 확인 처리해 unacked 캐시를 0 으로 맞춘 뒤 지운다(확인한 줄은 unacked 에 없다)
-  beforeEach(() => {
-    app.ops.ack();
-    app.db.delete(opsEvents).run();
+  beforeEach(async () => {
+    await app.ops.ack();
+    await app.db.delete(opsEvents).run();
   });
 
   const call = (headers: Record<string, string> | undefined, method: Method, url: string, payload?: object) =>
@@ -66,7 +66,7 @@ describe("운영 API /api/v1/ops", () => {
       ["POST", "/events/ack"],
       ["PATCH", "/settings", { dailyRunLimit: 7 }],
     ];
-    app.ops.record({ kind: "run_failed", key: "agent:x", severity: "warn" });
+    await app.ops.record({ kind: "run_failed", key: "agent:x", severity: "warn" });
     for (const [method, url, body] of routes) {
       const forbidden = await call(member, method, url, body);
       expect(forbidden.statusCode, `${method} ${url}`).toBe(403);
@@ -78,7 +78,7 @@ describe("운영 API /api/v1/ops", () => {
   });
 
   it("admin 은 다섯 경로 모두 통과한다(팀 스펙 「역할과 권한」 — 운영 화면은 admin 이상)", async () => {
-    app.ops.record({ kind: "run_failed", key: "agent:x", severity: "warn" });
+    await app.ops.record({ kind: "run_failed", key: "agent:x", severity: "warn" });
     for (const [method, url, body] of [
       ["GET", "/status"],
       ["GET", "/runs?days=1"],
@@ -173,15 +173,15 @@ describe("운영 API /api/v1/ops", () => {
           sessionKey: "k",
           createdAt: new Date(),
         });
-      app.ops.record({ kind: "run_limit", key: "workspace", severity: "warn", detail: { limit: 1 } });
-      app.ops.record({ kind: "run_limit", key: "workspace", severity: "warn", detail: { limit: 1 } });
-      app.ops.record({
+      await app.ops.record({ kind: "run_limit", key: "workspace", severity: "warn", detail: { limit: 1 } });
+      await app.ops.record({ kind: "run_limit", key: "workspace", severity: "warn", detail: { limit: 1 } });
+      await app.ops.record({
         kind: "run_limit",
         key: `channel:${channelConversation(app.db, channel.id)}`,
         severity: "warn",
         detail: { limit: 1 },
       });
-      app.ops.record({ kind: "crash_rejection", key: "process", severity: "error" });
+      await app.ops.record({ kind: "crash_rejection", key: "process", severity: "error" });
       // 어제 끝난 워크스페이스 차단 줄 — 오늘 수에 들어가지 않는다. 확인한 줄로 넣어 unacked 캐시와 어긋나지 않게 한다
       const now = new Date();
       const lastNight = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
@@ -362,7 +362,8 @@ describe("운영 API /api/v1/ops", () => {
 
   describe("GET /events·POST /events/ack", () => {
     it("lastAt 내림차순 50개씩, nextCursor 로 다음 페이지", async () => {
-      for (let i = 0; i < 60; i++) app.ops.record({ kind: "ratelimit", key: `k${i}`, severity: "info" });
+      for (let i = 0; i < 60; i++)
+        await app.ops.record({ kind: "ratelimit", key: `k${i}`, severity: "info" });
       const first = OpsEventsPage.parse((await call(owner, "GET", "/events")).json());
       expect(first.events).toHaveLength(50);
       expect(first.nextCursor).toBeDefined();
@@ -376,9 +377,9 @@ describe("운영 API /api/v1/ops", () => {
     });
 
     it("severity 로 거른다 — 모르는 severity·망가진 커서는 400", async () => {
-      app.ops.record({ kind: "ratelimit", key: "a", severity: "info" });
-      app.ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
-      app.ops.record({ kind: "crash_rejection", key: "process", severity: "error" });
+      await app.ops.record({ kind: "ratelimit", key: "a", severity: "info" });
+      await app.ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
+      await app.ops.record({ kind: "crash_rejection", key: "process", severity: "error" });
       const warn = OpsEventsPage.parse((await call(owner, "GET", "/events?severity=warn")).json());
       expect(warn.events.map((e) => e.kind)).toEqual(["run_failed"]);
       expect((await call(owner, "GET", "/events?severity=fatal")).statusCode).toBe(400);
@@ -388,7 +389,7 @@ describe("운영 API /api/v1/ops", () => {
     });
 
     it("끊김 사건의 firstAt 은 가공하지 않는다(줄이 열린 때) — thresholdMs 를 그대로 싣는다", async () => {
-      const opened = app.ops.record({
+      const opened = await app.ops.record({
         kind: "gateway_down",
         key: "gateway",
         severity: "warn",
@@ -400,9 +401,9 @@ describe("운영 API /api/v1/ops", () => {
     });
 
     it("ack 는 본문 없이 {acked} — 그 뒤 unacked 0, 다시 부르면 0", async () => {
-      app.ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
-      app.ops.record({ kind: "crash_rejection", key: "process", severity: "error" });
-      app.ops.record({ kind: "ratelimit", key: "a", severity: "info" });
+      await app.ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
+      await app.ops.record({ kind: "crash_rejection", key: "process", severity: "error" });
+      await app.ops.record({ kind: "ratelimit", key: "a", severity: "info" });
       const res = await call(owner, "POST", "/events/ack");
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ acked: 3 });

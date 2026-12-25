@@ -38,7 +38,7 @@ export function registerDirectRoutes(fastify: FastifyInstance, ctx: DirectRouteC
         userIds,
         agentIds,
       });
-      if (result.created) ctx.bus.emit("channel.created", { channel: result.channel });
+      if (result.created) await ctx.bus.emit("channel.created", { channel: result.channel });
       return result;
     }),
   );

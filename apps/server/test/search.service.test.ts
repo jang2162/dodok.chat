@@ -140,12 +140,16 @@ describe("색인 트리거 (스펙 5.1)", () => {
     const t = setup();
     await t.say("사람 메시지 하나");
     await t.agentSays("에이전트 메시지 하나");
-    const sys = createSystemMessage(t.db, t.bus, {
+    const sys = await createSystemMessage(t.db, t.bus, {
       conversationId: t.conversationId,
       kind: "info",
       bodyMd: "시스템 공지",
     });
-    createSystemMessage(t.db, t.bus, { conversationId: t.conversationId, kind: "info", bodyMd: "또 공지" });
+    await createSystemMessage(t.db, t.bus, {
+      conversationId: t.conversationId,
+      kind: "info",
+      bodyMd: "또 공지",
+    });
     await t.db.update(messages).set({ bodyMd: "고친 시스템 공지" }).where(eq(messages.id, sys.id)).run();
     const normal = (
       await t.db.get<{ n: number }>(sql`SELECT count(*) AS n FROM messages WHERE kind = 'normal'`)
@@ -165,9 +169,9 @@ describe("색인 트리거 (스펙 5.1)", () => {
     expect(ids(t.search("바뀌는"))).toEqual([m.id]);
   });
 
-  it("시스템 메시지는 찾지 않는다", () => {
+  it("시스템 메시지는 찾지 않는다", async () => {
     const t = setup();
-    createSystemMessage(t.db, t.bus, {
+    await createSystemMessage(t.db, t.bus, {
       conversationId: t.conversationId,
       kind: "info",
       bodyMd: "시스템 공지 배포를 알림",
@@ -358,7 +362,7 @@ describe("자동화 글", () => {
   it("작성자 automation 메시지가 검색 결과에 실린다 — FTS·2글자 두 경로, 한 행이 결과 전체를 죽이지 않는다", async () => {
     const t = setup();
     const automationId = uuid();
-    const posted = createAutomationMessage(t.db, t.bus, {
+    const posted = await createAutomationMessage(t.db, t.bus, {
       conversationId: t.conversationId,
       automationId,
       bodyMd: "배포 점검 결과",
@@ -383,7 +387,11 @@ describe("2글자 — LIKE", () => {
     const t = setup();
     const inside = await t.say("배포 완료", { at: new Date(NOW.getTime() - 89 * DAY) });
     await t.say("배포 옛날", { at: new Date(NOW.getTime() - 91 * DAY) });
-    createSystemMessage(t.db, t.bus, { conversationId: t.conversationId, kind: "info", bodyMd: "배포 공지" });
+    await createSystemMessage(t.db, t.bus, {
+      conversationId: t.conversationId,
+      kind: "info",
+      bodyMd: "배포 공지",
+    });
     const r = t.search("배포");
     expect(r.limited).toBe(true);
     expect(ids(r)).toEqual([inside.id]);

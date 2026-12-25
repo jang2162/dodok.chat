@@ -152,7 +152,7 @@ function assertSelectableRoot(
 }
 
 /** 트리의 프로젝트 줄이 바뀌었다 — 열린 「연결」 탭이 GET /connections 를 다시 받게(연결 탭 통합 스펙 5.3) */
-const connectionsChangedOf = (ctx: Pick<RunnerOpsContext, "bus">) => () =>
+const connectionsChangedOf = (ctx: Pick<RunnerOpsContext, "bus">) => async () =>
   ctx.bus.emit("connections.changed", {});
 
 /** 이 워크스페이스의 러너(토큰 행) — 없으면 404. 폐기한 러너도 돌려준다(목록·프로젝트 보기는 된다) */
@@ -271,7 +271,11 @@ export async function addRunnerProject(
   });
 }
 
-export function renameRunnerProject(ctx: RunnerOpsContext, id: string, label: string): RunnerProject {
+export async function renameRunnerProject(
+  ctx: RunnerOpsContext,
+  id: string,
+  label: string,
+): Promise<RunnerProject> {
   const renamed = renameProject(ctx.db, { workspaceId: ctx.workspaceId, id, label });
   connectionsChangedOf(ctx)();
   return apiProjectOf(ctx, renamed);
@@ -565,7 +569,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(RunnerParams, request.params);
       manageRunner(request, id);
-      if (!ctx.updateQueue.cancel(id)) throw apiError("NOT_FOUND", "no queued update");
+      if (!(await ctx.updateQueue.cancel(id))) throw apiError("NOT_FOUND", "no queued update");
       ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "queued runner update cancelled");
       return reply.status(204).send();
     }),
@@ -626,7 +630,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       const { id } = parseParams(ProjectParams, request.params);
       manageProject(request, id);
       const { label } = parseBody(RenameRunnerProjectBody, request.body);
-      return { project: renameRunnerProject(ctx, id, label) };
+      return { project: await renameRunnerProject(ctx, id, label) };
     }),
   );
 
@@ -772,7 +776,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
         "runner project moved",
       );
       // 에이전트 응답의 runner(묶인 러너 라벨)가 바뀌었다
-      if (agentIds.length > 0) ctx.bus.emit("agents.changed", {});
+      if (agentIds.length > 0) await ctx.bus.emit("agents.changed", {});
       connectionsChanged();
       return { project: apiProject(moved) };
     }),

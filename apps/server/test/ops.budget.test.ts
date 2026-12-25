@@ -118,39 +118,39 @@ describe("RunGate", () => {
   it("키 없는 설정이면 300 — 오늘 299개면 통과, 300개면 막힌다", async () => {
     const c = channel();
     fill(c.id, 299);
-    expect(gate.check(channelConversation(db, c.id))).toBeNull();
+    expect(await gate.check(channelConversation(db, c.id))).toBeNull();
     const run = await gate.enqueue(plan(c.id), {});
     expect(run).not.toBeNull();
-    expect(gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 300 });
+    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 300 });
     expect(await gate.enqueue(plan(c.id), {})).toBeNull();
     expect(db.select().from(runs).all()).toHaveLength(300);
   });
 
-  it("워크스페이스 설정이 null 이면 1000개여도 통과", () => {
+  it("워크스페이스 설정이 null 이면 1000개여도 통과", async () => {
     patchOpsSettings(db, workspaceId, { dailyRunLimit: null });
     const c = channel();
     fill(c.id, 1000);
-    expect(gate.check(channelConversation(db, c.id))).toBeNull();
+    expect(await gate.check(channelConversation(db, c.id))).toBeNull();
     expect(limitMessages()).toEqual([]);
   });
 
-  it("워크스페이스·채널 둘 다 넘으면 workspace 로 막는다", () => {
+  it("워크스페이스·채널 둘 다 넘으면 workspace 로 막는다", async () => {
     patchOpsSettings(db, workspaceId, { dailyRunLimit: 3 });
     const c = channel({ dailyRunLimit: 2 });
     fill(c.id, 3);
-    expect(gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
+    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
   });
 
-  it("같은 날 두 번 막히면 시스템 메시지는 scope 마다 1개, 사건은 1줄 count 2", () => {
+  it("같은 날 두 번 막히면 시스템 메시지는 scope 마다 1개, 사건은 1줄 count 2", async () => {
     patchOpsSettings(db, workspaceId, { dailyRunLimit: 3 });
     const c = channel({ dailyRunLimit: 2 });
     fill(c.id, 2);
-    expect(gate.check(channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
+    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
     clock = DAY(13);
-    expect(gate.check(channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
+    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "channel", limit: 2 });
     fill(c.id, 1);
-    expect(gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
-    expect(gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
+    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
+    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 3 });
 
     expect(limitMessages().map((m) => [m.channelId, m.bodyMd, m.systemMeta?.limit])).toEqual([
       [
@@ -175,60 +175,61 @@ describe("RunGate", () => {
     const c = channel();
     clock = DAY(23, 59, 59);
     fill(c.id, 1);
-    expect(gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 1 });
+    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 1 });
     expect(limitMessages()).toHaveLength(1);
 
     clock = NEXT_DAY(0, 0, 0);
-    expect(gate.check(channelConversation(db, c.id))).toBeNull();
+    expect(await gate.check(channelConversation(db, c.id))).toBeNull();
     expect(await gate.enqueue(plan(c.id), {})).not.toBeNull();
-    expect(gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 1 });
+    expect(await gate.check(channelConversation(db, c.id))).toEqual({ scope: "workspace", limit: 1 });
     expect(limitMessages()).toHaveLength(2);
     expect(limitMessages()[1]?.createdAt).toBe(NEXT_DAY(0, 0, 0).toISOString());
   });
 
-  it("채널 한도는 그 채널만 막는다 — 한도가 없는 채널 B 는 통과", () => {
+  it("채널 한도는 그 채널만 막는다 — 한도가 없는 채널 B 는 통과", async () => {
     const a = channel({ dailyRunLimit: 1 });
     const b = channel();
     fill(a.id, 1);
     fill(b.id, 5);
-    expect(gate.check(channelConversation(db, a.id))).toEqual({ scope: "channel", limit: 1 });
-    expect(gate.check(channelConversation(db, b.id))).toBeNull();
+    expect(await gate.check(channelConversation(db, a.id))).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(channelConversation(db, b.id))).toBeNull();
     expect(limitMessages().map((m) => m.channelId)).toEqual([a.id]);
   });
 
-  it("채널 한도는 일반 채널에만 — relay_policy 에 한도가 남은 direct 라도 채널 한도로 막히지 않는다", () => {
+  it("채널 한도는 일반 채널에만 — relay_policy 에 한도가 남은 direct 라도 채널 한도로 막히지 않는다", async () => {
     const peer = seedWorkspaceUser();
     const direct = createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [peer] });
     // direct 는 한도를 바꿀 길이 없다(채널 관리 VALIDATION) — 행을 직접 고쳐 일반 채널 갈래로 새지 않는지 본다
-    db.update(channels)
+    await db
+      .update(channels)
       .set({ relayPolicy: { maxRelayTurns: 4, allowPairs: "all", dailyRunLimit: 1 } })
       .where(eq(channels.id, direct.id))
       .run();
     fill(direct.id, 3);
-    expect(gate.check(channelConversation(db, direct.id))).toBeNull();
+    expect(await gate.check(channelConversation(db, direct.id))).toBeNull();
   });
 
-  it("채널마다 오늘 메시지를 따로 남긴다(워크스페이스 한도)", () => {
+  it("채널마다 오늘 메시지를 따로 남긴다(워크스페이스 한도)", async () => {
     patchOpsSettings(db, workspaceId, { dailyRunLimit: 1 });
     const a = channel();
     const b = channel();
     fill(a.id, 1);
-    gate.check(channelConversation(db, a.id));
-    gate.check(channelConversation(db, b.id));
-    gate.check(channelConversation(db, a.id));
+    await gate.check(channelConversation(db, a.id));
+    await gate.check(channelConversation(db, b.id));
+    await gate.check(channelConversation(db, a.id));
     expect(limitMessages().map((m) => m.channelId)).toEqual([a.id, b.id]);
   });
 
-  it("같은 채널의 두 세션 — 세션 A 에서 막힌 뒤 세션 B 에서 막히면 알림이 A·B 에 하나씩, 같은 세션에서 다시 막히면 더 없다", () => {
+  it("같은 채널의 두 세션 — 세션 A 에서 막힌 뒤 세션 B 에서 막히면 알림이 A·B 에 하나씩, 같은 세션에서 다시 막히면 더 없다", async () => {
     const c = channel({ dailyRunLimit: 1 });
     const a = seedConversation(db, c.id, { title: "A" });
     const b = seedConversation(db, c.id, { title: "B" });
     fill(c.id, 1);
-    expect(gate.check(a)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(a)).toEqual({ scope: "channel", limit: 1 });
     clock = DAY(13);
-    expect(gate.check(b)).toEqual({ scope: "channel", limit: 1 });
-    expect(gate.check(a)).toEqual({ scope: "channel", limit: 1 });
-    expect(gate.check(b)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(b)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(a)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(b)).toEqual({ scope: "channel", limit: 1 });
     expect(limitMessages().map((m) => [m.channelId, m.conversationId])).toEqual([
       [c.id, a],
       [c.id, b],
@@ -247,10 +248,10 @@ describe("RunGate", () => {
       clientMsgId: uuid(),
     });
     fill(c.id, 1);
-    expect(gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
-    expect(gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
-    expect(gate.check(conversationId)).toEqual({ scope: "channel", limit: 1 });
-    expect(gate.check(conversationId)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(conversationId)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(conversationId)).toEqual({ scope: "channel", limit: 1 });
     expect(limitMessages().map((m) => m.threadRootId ?? null)).toEqual([root.id, null]);
   });
 
@@ -264,15 +265,18 @@ describe("RunGate", () => {
       clientMsgId: uuid(),
     });
     fill(c.id, 1);
-    expect(gate.check(conversationId, root.id, { announce: false })).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(conversationId, root.id, { announce: false })).toEqual({
+      scope: "channel",
+      limit: 1,
+    });
     expect(limitMessages()).toEqual([]);
     expect(events().map((r) => [r.key, r.count])).toEqual([[`channel:${c.id}`, 1]]);
-    expect(gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
+    expect(await gate.check(conversationId, root.id)).toEqual({ scope: "channel", limit: 1 });
     expect(limitMessages().map((m) => m.threadRootId ?? null)).toEqual([root.id]);
   });
 
-  it("없는 대화 id 면 NOT_FOUND — 한도 안으로 통과시키지 않는다", () => {
-    expect(() => gate.check(uuid())).toThrow(
+  it("없는 대화 id 면 NOT_FOUND — 한도 안으로 통과시키지 않는다", async () => {
+    await expect(async () => gate.check(uuid())).rejects.toThrow(
       expect.objectContaining({ body: expect.objectContaining({ code: "NOT_FOUND" }) }),
     );
   });
@@ -340,7 +344,7 @@ describe("RunGate — 닫기 예약 중인 서브세션(서브세션 스펙 「�
     expect(notices()).toBe(1);
     // 닫혔다 — 닫는 쪽이 conversation.updated 를 낸다
     finalizeClose(db, sub.id, {});
-    bus.emit("conversation.updated", { conversation: getConversation(db, sub.id) as Conversation });
+    await bus.emit("conversation.updated", { conversation: getConversation(db, sub.id) as Conversation });
     db.update(conversations).set({ closedAt: null }).where(eq(conversations.id, sub.id)).run();
     reserveClose(db, sub.id, { runId: uuid(), resultText: "다시" });
     await gate.enqueue(inSub, { message });

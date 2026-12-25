@@ -170,14 +170,14 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     calls.push(call);
     return respond(call);
   };
-  const dispatcher = (onDeliver?: (userId: string, payload: PushPayload) => void) =>
+  const dispatcher = (onDeliver?: (userId: string, payload: PushPayload) => Promise<void>) =>
     createPushDispatcher({
       db,
       logger: cap.logger,
       transports: { webpush: webPushTransport(send) },
       presence,
       dnd: async (userId) => dndOf.get(userId) ?? { active: false, allowApprovals: true },
-      ops: { record: () => null },
+      ops: { record: async () => null },
       ...(onDeliver === undefined ? {} : { onDeliver }),
     });
   const endpoints = (userId: string) =>
@@ -574,7 +574,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
       db,
       logger: cap.logger,
       transports: { webpush: webPushTransport(send) },
-      ops: { record: () => null },
+      ops: { record: async () => null },
       dnd: async () => ({ active: false, allowApprovals: true }),
       presence: {
         isWatching: () => {
@@ -622,7 +622,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
       expect(listSubscriptions(db, carol)).toEqual([]);
       expect(listDevices(db, carol)).toEqual([]);
       const delivered: Array<[string, PushPayload]> = [];
-      await dispatcher((userId, payload) => delivered.push([userId, payload])).dispatch([
+      await dispatcher(async (userId, payload) => void delivered.push([userId, payload])).dispatch([
         { userId: alice, conversationId: CONV, payload: mention() },
         { userId: carol, conversationId: CONV, payload: mention() },
       ]);
@@ -660,7 +660,7 @@ describe("createPushDispatcher — 발송·거르기·결과 분기(스펙 5.3·
     });
 
     it("onDeliver 가 던져도 웹 발송은 그대로 하고 warn 한 줄만 남긴다", async () => {
-      await dispatcher(() => {
+      await dispatcher(async () => {
         throw new Error("wire down");
       }).dispatch([{ userId: alice, conversationId: CONV, payload: mention() }]);
       expect(calls.map((c) => c.endpoint).sort()).toEqual([EP_A1, EP_A2].sort());
@@ -778,7 +778,7 @@ describe("createPushDispatcher — 기기 통로(apns·fcm)", () => {
       presence,
       dnd: async () => ({ active: false, allowApprovals: true }),
       ops: {
-        record: (input) => {
+        record: async (input) => {
           recorded.push(input);
           return null;
         },
@@ -1112,7 +1112,7 @@ describe("attachPushTriggers — 버스 배선", () => {
     createdAt: "2026-09-23T00:00:00.000Z",
   };
 
-  it("message.created·approval.requested 를 발송기로 넘기고, 발송을 기다리지 않는다", () => {
+  it("message.created·approval.requested 를 발송기로 넘기고, 발송을 기다리지 않는다", async () => {
     const bus = new ServerBus();
     const got: PushTarget[][] = [];
     const never = new Promise<void>(() => undefined);
@@ -1127,47 +1127,47 @@ describe("attachPushTriggers — 버스 배선", () => {
       lookups,
       captureLogger().logger,
     );
-    bus.emit("message.created", { message });
-    bus.emit("approval.requested", { approval });
+    await bus.emit("message.created", { message });
+    await bus.emit("approval.requested", { approval });
     expect(got.map((x) => x.map((y) => [y.userId, y.payload.kind]))).toEqual([
       [[ALICE_ID, "mention"]],
       [[ALICE_ID, "approval"]],
     ]);
     t.close();
-    bus.emit("message.created", { message });
+    await bus.emit("message.created", { message });
     expect(got).toHaveLength(2);
   });
 
-  it("같은 승인이 버스에 두 번 실려도(두 프레임 병합) 한 번만 보낸다", () => {
+  it("같은 승인이 버스에 두 번 실려도(두 프레임 병합) 한 번만 보낸다", async () => {
     const bus = new ServerBus();
     const got: PushTarget[][] = [];
     attachPushTriggers(bus, { dispatch: async (x) => void got.push(x) }, lookups, captureLogger().logger);
-    bus.emit("approval.requested", { approval });
-    bus.emit("approval.requested", { approval: { ...approval, urlPath: "/approve/x" } });
-    bus.emit("approval.requested", { approval: { ...approval, id: uuid() } });
+    await bus.emit("approval.requested", { approval });
+    await bus.emit("approval.requested", { approval: { ...approval, urlPath: "/approve/x" } });
+    await bus.emit("approval.requested", { approval: { ...approval, id: uuid() } });
     expect(got).toHaveLength(2);
   });
 
-  it("승인 기억은 1000개까지 — 넘으면 가장 오래된 것부터 잊는다(FIFO)", () => {
+  it("승인 기억은 1000개까지 — 넘으면 가장 오래된 것부터 잊는다(FIFO)", async () => {
     const bus = new ServerBus();
     const got: PushTarget[][] = [];
     attachPushTriggers(bus, { dispatch: async (x) => void got.push(x) }, lookups, captureLogger().logger);
     const first = { ...approval, id: uuid() };
     const rest = Array.from({ length: 1000 }, () => ({ ...approval, id: uuid() }));
-    bus.emit("approval.requested", { approval: first });
-    for (const a of rest) bus.emit("approval.requested", { approval: a });
+    await bus.emit("approval.requested", { approval: first });
+    for (const a of rest) await bus.emit("approval.requested", { approval: a });
     expect(got).toHaveLength(1001);
     // 1001번째가 들어오며 first 가 밀려났다 — 다시 오면 또 보낸다
-    bus.emit("approval.requested", { approval: first });
+    await bus.emit("approval.requested", { approval: first });
     expect(got).toHaveLength(1002);
     // first 가 다시 들어오며 rest[0] 이 밀려났고, 가장 최근 것은 아직 기억한다
-    bus.emit("approval.requested", { approval: rest[999]! });
+    await bus.emit("approval.requested", { approval: rest[999]! });
     expect(got).toHaveLength(1002);
-    bus.emit("approval.requested", { approval: rest[0]! });
+    await bus.emit("approval.requested", { approval: rest[0]! });
     expect(got).toHaveLength(1003);
   });
 
-  it("트리거 계산이 던져도 버스로 번지지 않고 error 로그(사유만)", () => {
+  it("트리거 계산이 던져도 버스로 번지지 않고 error 로그(사유만)", async () => {
     const bus = new ServerBus();
     const cap = captureLogger();
     attachPushTriggers(
@@ -1181,7 +1181,7 @@ describe("attachPushTriggers — 버스 배선", () => {
       },
       cap.logger,
     );
-    expect(() => bus.emit("message.created", { message })).not.toThrow();
+    await expect(bus.emit("message.created", { message })).resolves.not.toThrow();
     expect(cap.lines).toEqual([
       expect.objectContaining({ level: 50, event: "message.created", reason: "Error: db closed" }),
     ]);

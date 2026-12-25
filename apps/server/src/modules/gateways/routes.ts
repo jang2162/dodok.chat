@@ -72,9 +72,9 @@ export type GatewayRouteContext = {
   /** 플러그인 계정 설정의 bridgeUrl(setup/status.ts bridgePublicUrl) */
   publicUrl: string;
   /** Gateway·토큰이 바뀐 뒤 — setup.status 를 다시 알린다 */
-  changed(): void;
+  changed(): Promise<void>;
   /** 삭제가 에이전트의 Gateway 를 비웠을 때 — wire agents.changed */
-  agentsChanged(): void;
+  agentsChanged(): Promise<void>;
   /** 서버가 품은 플러그인 tgz(원격 업데이트가 설치시킬 것) — 없으면 업데이트할 것이 없다 */
   pluginFile: PluginFile | null;
   /** 원격 업데이트 진행(원격 업데이트 스펙 U9) — 러너 라우트와 같은 것 */
@@ -149,7 +149,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
         { gatewayId: row.id, name: row.name, approved: row.approvedAt !== null },
         "gateway added",
       );
-      ctx.changed();
+      await ctx.changed();
       return reply.status(201).send(toGatewaySummary(row));
     }),
   );
@@ -176,9 +176,9 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
           },
           "gateway updated",
         );
-        ctx.changed();
+        await ctx.changed();
         // 에이전트 줄이 Gateway 이름을 싣는다 — adapter.status 의 이름 변화를 기다리지 않고 다른 탭이 곧바로 다시 받게
-        if (row.name !== before.name) ctx.agentsChanged();
+        if (row.name !== before.name) await ctx.agentsChanged();
       }
       return toGatewaySummary(row);
     }),
@@ -201,7 +201,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
       if (approved) {
         ctx.gateways.upsertGateway(gatewayConfig(row));
         ctx.logger.info({ gatewayId: id, approvedBy: user.id }, "gateway approved");
-        ctx.changed();
+        await ctx.changed();
       }
       return toGatewaySummary(row);
     }),
@@ -221,8 +221,8 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
         ctx.logger.warn({ err, gatewayId: id }, "gateway connection removal failed");
       }
       ctx.logger.info({ gatewayId: id, ...result }, "gateway removed");
-      ctx.changed();
-      if (result.unboundAgents > 0) ctx.agentsChanged();
+      await ctx.changed();
+      if (result.unboundAgents > 0) await ctx.agentsChanged();
       return result;
     }),
   );
@@ -299,7 +299,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
         },
         onLate: ctx.changed,
       });
-      ctx.changed();
+      await ctx.changed();
       return reply.status(202).send({ update: view });
     }),
   );
@@ -324,7 +324,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
       const { label } = parseBody(IssueBridgeTokenInput, request.body);
       const { token, record } = await issueBridgeToken(ctx.db, ctx.workspaceId, id, label);
       ctx.logger.info({ gatewayId: id, tokenId: record.id, label: record.label }, "bridge token issued");
-      ctx.changed();
+      await ctx.changed();
       const result: IssueBridgeTokenResult = {
         token,
         record,
@@ -375,7 +375,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
         ctx.logger.warn({ err, tokenId }, "bridge session revoke failed");
       }
       ctx.logger.info({ gatewayId: id, tokenId }, "bridge token revoked");
-      ctx.changed();
+      await ctx.changed();
       return reply.status(204).send();
     }),
   );

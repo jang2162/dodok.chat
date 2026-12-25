@@ -79,11 +79,11 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
         insertInvite(tx, { conversationId: id, agentId, invitedBy: user.id });
         return agent.handle;
       });
-      announce(ctx, { conversationId: id, byUserId: user.id, agentHandle: handle, verb: INVITED_VERB });
+      await announce(ctx, { conversationId: id, byUserId: user.id, agentHandle: handle, verb: INVITED_VERB });
       // 다른 Gateway 의 에이전트가 처음 들어오면 그 Gateway 에 채널 프롬프트를 한 번 — 채널 멤버 추가와 같은 꼴(channels/actions.ts)
       for (const gatewayId of channelGatewayIds(ctx.db, session.channelId))
         if (!gatewaysBefore.includes(gatewayId)) syncPromptToGateway(ctx, session.channelId, gatewayId);
-      return { invited: emitInvited(ctx, session) };
+      return { invited: await emitInvited(ctx, session) };
     }),
   );
 
@@ -111,13 +111,13 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
       // 행을 먼저 지운다 — 멈추는 사이 도착한 정본·릴레이 멘션은 이미 「세션 밖」으로 읽힌다
       await ctx.orchestrator.abortConversationAgent(id, agentId);
       const handle = getAgent(ctx.db, agentId)?.handle ?? "알 수 없음";
-      announce(ctx, {
+      await announce(ctx, {
         conversationId: id,
         byUserId: user.id,
         agentHandle: handle,
         verb: "이 세션에서 내보냈습니다",
       });
-      return { invited: emitInvited(ctx, session) };
+      return { invited: await emitInvited(ctx, session) };
     }),
   );
 }
@@ -148,11 +148,11 @@ function loadInvitable(
 }
 
 /** 초대·내보내기 알림 — 세션 닫기 알림과 같은 info 시스템 메시지 */
-function announce(
+async function announce(
   ctx: InvitedAgentsRouteContext,
   input: { conversationId: string; byUserId: string; agentHandle: string; verb: string },
-): void {
-  createSystemMessage(ctx.db, ctx.bus, {
+): Promise<void> {
+  await createSystemMessage(ctx.db, ctx.bus, {
     conversationId: input.conversationId,
     kind: "info",
     bodyMd: inviteNoticeBody(ctx.db, input),
@@ -160,12 +160,12 @@ function announce(
 }
 
 /** 그 대화의 초대 전체를 채널 룸에 알리고 돌려준다 */
-export function emitInvited(
+export async function emitInvited(
   ctx: { db: Db; bus: ServerBus },
   session: { channelId: string; conversationId: string },
-): InvitedAgent[] {
+): Promise<InvitedAgent[]> {
   const invited = listInvited(ctx.db, session.conversationId);
   const { channelId, conversationId } = session;
-  ctx.bus.emit("conversation.agents", { channelId, conversationId, invited });
+  await ctx.bus.emit("conversation.agents", { channelId, conversationId, invited });
   return invited;
 }

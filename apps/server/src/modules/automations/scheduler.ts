@@ -54,14 +54,14 @@ async function runDue(deps: SchedulerDeps, a: AutomationRow, timeZone: string, n
     } catch (err) {
       // 다음 시각을 셀 수 없다(DB 를 직접 고친 예약 등) — 그대로 두면 매분 같은 실패를 되풀이하므로 그 예약을 멈춘다.
       // 예약을 고치거나 켜면(rescheduleOne), 시간대를 바꾸면(rescheduleAll) 다시 센다
-      if (claimRun(deps.db, a.id, seen, null, now)) markFailed(deps, a, err);
+      if (claimRun(deps.db, a.id, seen, null, now)) await markFailed(deps, a, err);
       return;
     }
     if (!claimRun(deps.db, a.id, seen, next, now)) return; // 다른 틱이 가져갔거나 그사이 끄기·예약 변경
     const lateMs = now.getTime() - seen.getTime();
     if (lateMs > MISSED_GRACE_MS) {
       updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "skipped" });
-      deps.ops.record({
+      await deps.ops.record({
         kind: "automation_skipped",
         key: `automation:${a.id}`,
         severity: "warn",
@@ -72,7 +72,7 @@ async function runDue(deps: SchedulerDeps, a: AutomationRow, timeZone: string, n
     try {
       await postAutomationMessage(deps, a);
     } catch (err) {
-      markFailed(deps, a, err);
+      await markFailed(deps, a, err);
       return;
     }
     updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "ok" });
@@ -83,14 +83,14 @@ async function runDue(deps: SchedulerDeps, a: AutomationRow, timeZone: string, n
  * 게시 실패를 그 자동화의 결과(error)와 운영 사건 automation_failed 로 남긴다 — 예약 틱과 웹훅이 쓴다. 보관한 채널(CHANNEL_ARCHIVED) 같은
  * HttpError 는 그 코드를 사건에 싣는다 — 운영 화면이 사유를 보인다
  */
-export function markFailed(
+export async function markFailed(
   deps: Pick<SchedulerDeps, "db" | "ops" | "logger">,
   a: AutomationRow,
   err: unknown,
-): void {
+): Promise<void> {
   const code = err instanceof HttpError ? err.body.code : undefined;
   updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "error" });
-  deps.ops.record({
+  await deps.ops.record({
     kind: "automation_failed",
     key: `automation:${a.id}`,
     severity: "error",

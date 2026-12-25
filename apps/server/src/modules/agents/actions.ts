@@ -39,23 +39,23 @@ export type AgentActionContext = {
 };
 
 /** 다른 탭·사람의 화면이 에이전트·채널 멤버 목록을 다시 받게 — 본문이 없다(계획 판정 PS4) */
-function changed(ctx: AgentActionContext): void {
-  ctx.bus.emit("agents.changed", {});
+async function changed(ctx: AgentActionContext): Promise<void> {
+  await ctx.bus.emit("agents.changed", {});
 }
 
 /** OpenClaw 에이전트 등록 — REST 와 제어 도구 register_agent. 러너 에이전트는 createRunnerAgentAndNotify(REST 만) */
-export function registerAgentAndNotify(
+export async function registerAgentAndNotify(
   ctx: AgentActionContext,
   body: CreateOpenClawAgentBody,
   workspaceId: string,
   /** 만든 사람(소유자) — REST 는 요청한 사람, 제어 도구는 그 주체의 사람 */
   createdBy: string | null,
-): Agent {
+): Promise<Agent> {
   if (body.gatewayId === undefined)
     throw apiError("VALIDATION", "gatewayId is required for OpenClaw", { field: "gatewayId" });
   const { provider: _, ...rest } = body;
   const agent = createAgent(ctx.db, { ...rest, provider: "openclaw", workspaceId, createdBy });
-  changed(ctx);
+  await changed(ctx);
   return agent;
 }
 
@@ -65,12 +65,12 @@ export function registerAgentAndNotify(
  * 묻기 전에 VALIDATION, 그 프로젝트의 러너가 붙어 있어야 하고(아니면 503 — 프로그램 목록이 없다) 프로그램이 그 러너의 천장 안이어야
  * 한다(VALIDATION + 항목 이름). 모델·권한 모드는 만들 때 받지 않는다(세션 설정 스펙 5.5). 런마다 러너가 다시 본다
  */
-export function createRunnerAgentAndNotify(
+export async function createRunnerAgentAndNotify(
   ctx: AgentActionContext & { runners: RunnerLiveApi | null },
   body: CreateRunnerAgentBody,
   workspaceId: string,
   createdBy: string | null,
-): Agent {
+): Promise<Agent> {
   if (body.bot !== undefined) {
     // 봇(러너 봇 스펙 B2·B7) — 그 러너가 붙어 있고 능력 bots 가 있어야 한다(옛 러너는 봇 런을 못 받는다)
     const live = liveRunner(ctx.runners, body.runnerTokenId);
@@ -91,20 +91,20 @@ export function createRunnerAgentAndNotify(
   }
   const { provider: _, ...rest } = body;
   const agent = createAgent(ctx.db, { ...rest, provider: "runner", workspaceId, createdBy });
-  changed(ctx);
+  await changed(ctx);
   return agent;
 }
 
 /** 다른 워크스페이스의 에이전트는 없는 것과 같다(404) */
-export function patchAgentAndNotify(
+export async function patchAgentAndNotify(
   ctx: AgentActionContext,
   id: string,
   patch: AgentPatch,
   workspaceId: string,
-): Agent {
+): Promise<Agent> {
   if (!getAgent(ctx.db, id, workspaceId)) throw apiError("NOT_FOUND", "agent not found");
   const agent = updateAgent(ctx.db, id, patch);
-  changed(ctx);
+  await changed(ctx);
   return agent;
 }
 
@@ -112,16 +112,16 @@ export function patchAgentAndNotify(
  * 에이전트 사진(프로필 스펙 3.6) — 새 주소(올린 사진) 또는 null(지움)로 바꾸고 agents.changed. 옛 주소는 돌려준다 — 부르는 쪽이 그 파일을
  * 놓는다(profile/avatars.ts releaseAvatar). 역할 검사는 부르는 쪽이 먼저 한다(PATCH 와 같은 정책)
  */
-export function setAgentAvatarAndNotify(
+export async function setAgentAvatarAndNotify(
   ctx: Pick<AgentActionContext, "db" | "bus">,
   id: string,
   avatarUrl: string | null,
   workspaceId: string,
-): { agent: Agent; previous: string | null } {
+): Promise<{ agent: Agent; previous: string | null }> {
   const current = getAgent(ctx.db, id, workspaceId);
   if (!current) throw apiError("NOT_FOUND", "agent not found");
   const agent = updateAgent(ctx.db, id, { avatarUrl });
-  ctx.bus.emit("agents.changed", {});
+  await ctx.bus.emit("agents.changed", {});
   return { agent, previous: current.avatarUrl ?? null };
 }
 
@@ -133,7 +133,7 @@ export async function archiveAgentAndNotify(
 ): Promise<Agent> {
   return ctx.db.section(async () => {
     const agent = await archiveAgent(ctx.db, ctx, id, workspaceId);
-    changed(ctx);
+    await changed(ctx);
     return agent;
   });
 }

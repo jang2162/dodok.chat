@@ -77,7 +77,9 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
   fastify.post(
     "/api/v1/ops/events/ack",
     admin,
-    inSection(ctx.db, async () => parseStored(OpsAckResult, { acked: ctx.ops.ack() }, "ops ack result")),
+    inSection(ctx.db, async () =>
+      parseStored(OpsAckResult, { acked: await ctx.ops.ack() }, "ops ack result"),
+    ),
   );
 
   // 준 키만 바꾼다. 시간대가 바뀌면 켜진 예약의 다음 시각을 같은 트랜잭션에서 다시 센다(계획 판정 PA4) — 셀 수 없는 예약만 null 로

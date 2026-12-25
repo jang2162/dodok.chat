@@ -38,7 +38,7 @@ export function registerDmRoutes(fastify: FastifyInstance, ctx: DmRouteContext):
         role: user.role,
         agentId,
       });
-      if (created) ctx.bus.emit("channel.created", { channel });
+      if (created) await ctx.bus.emit("channel.created", { channel });
       return { channel };
     }),
   );

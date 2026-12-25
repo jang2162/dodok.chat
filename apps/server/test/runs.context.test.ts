@@ -240,7 +240,7 @@ describe("buildInboundDeliver", () => {
   it("recentMessages 는 트리거 이전 normal 메시지 최근 20개 — 시스템·트리거·이후 메시지 제외, 오름차순, renderForAgent", async () => {
     const { db, bus, channelId, devId, say, agentSays, deliver } = setup();
     for (let i = 1; i <= 20; i++) await say(`m${i}`);
-    createSystemMessage(db, bus, {
+    await createSystemMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       kind: "info",
       bodyMd: "시스템 안내",
@@ -521,7 +521,7 @@ describe("buildInboundDeliver", () => {
     expect(inbound.context.recentMessages.map((m) => m.text)).toEqual(["m1", "@owner 골라 주세요"]);
 
     // relay_limit 카드의 이어가기 — 카드 자체는 시스템 메시지라 recentMessages 에 없다
-    const limit = createSystemMessage(db, bus, {
+    const limit = await createSystemMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       kind: "relay_limit",
       bodyMd: "릴레이 한도(4턴)에 도달했습니다.",
@@ -565,7 +565,7 @@ describe("buildInboundDeliver", () => {
       await say("다른 스레드 답", other.id);
       await say("답 1", root.id);
       await agentSays(devId, "답 2", root.id);
-      createSystemMessage(db, bus, {
+      await createSystemMessage(db, bus, {
         conversationId: channelConversation(db, channelId),
         kind: "info",
         bodyMd: "시스템",
@@ -665,16 +665,16 @@ describe("buildInboundDeliver", () => {
       });
     };
 
-    it("트리거·최근 대화의 자동화 글은 system:automation 꼴 — displayName 은 「자동화 <이름>」", () => {
+    it("트리거·최근 대화의 자동화 글은 system:automation 꼴 — displayName 은 「자동화 <이름>」", async () => {
       const t = setup();
       const morning = automationIn(t, "아침 점검");
       const deploy = automationIn(t, "배포 알림");
-      const earlier = createAutomationMessage(t.db, t.bus, {
+      const earlier = await createAutomationMessage(t.db, t.bus, {
         conversationId: t.conversationId,
         automationId: deploy.id,
         bodyMd: "배포 끝",
       });
-      const trigger = createAutomationMessage(t.db, t.bus, {
+      const trigger = await createAutomationMessage(t.db, t.bus, {
         conversationId: t.conversationId,
         automationId: morning.id,
         bodyMd: "@dev 점검해 줘",
@@ -698,7 +698,7 @@ describe("buildInboundDeliver", () => {
     it("[Review Focus 5] 자동화를 지운 뒤 그 글이 문맥에 실려도 던지지 않는다 — displayName 「자동화」", async () => {
       const t = setup();
       const gone = automationIn(t, "지울 것");
-      const old = createAutomationMessage(t.db, t.bus, {
+      const old = await createAutomationMessage(t.db, t.bus, {
         conversationId: t.conversationId,
         automationId: gone.id,
         bodyMd: "옛 알림",
@@ -1259,7 +1259,7 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
       createdAt: now,
       updatedAt: now,
     });
-    const trigger = createAutomationMessage(db, bus, {
+    const trigger = await createAutomationMessage(db, bus, {
       conversationId: general,
       automationId: automation.id,
       bodyMd: `@dev ${url(secret)} ${url(open)}`,

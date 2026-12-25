@@ -1,5 +1,4 @@
 import type { Conversation, Id, RunEvent, ServerToClientEvents } from "@dodok/shared";
-import { EventEmitter } from "node:events";
 
 type Payload<K extends keyof ServerToClientEvents> = Parameters<ServerToClientEvents[K]>[0];
 
@@ -61,19 +60,39 @@ export type BusEvents = {
   "subsession.attention": { conversation: Conversation; userIds: Id[] };
 };
 
-/** 프로세스 안 타입드 이벤트 버스. 모듈은 Socket.IO 를 직접 만지지 않고 여기로 알린다. */
-export class ServerBus {
-  readonly #emitter = new EventEmitter();
+/** 둘로 나눠 적는다 — `=> void | Promise<void>` 하나면 값을 돌려주는 처리기(`(p) => list.push(p)`)를 받지 않는다 */
+type Handler<K extends keyof BusEvents> =
+  | ((payload: BusEvents[K]) => void)
+  | ((payload: BusEvents[K]) => Promise<void>);
 
-  emit<K extends keyof BusEvents>(event: K, payload: BusEvents[K]): void {
-    this.#emitter.emit(event, payload);
+/**
+ * 프로세스 안 타입드 이벤트 버스. 모듈은 Socket.IO 를 직접 만지지 않고 여기로 알린다.
+ * `emit` 은 받는 쪽을 붙은 순서대로 하나씩 부르고 끝까지 기다린다 — 구역 안에서 알리면 받는 쪽의 일도 그 구역에서 끝나, 알린 쪽의 다음
+ * 줄은 위임·확인 필요 같은 뒤따르는 상태까지 본다. 그래서 받는 쪽은 바깥 일을 기다리지 않는다(띄우고 돌아온다)
+ */
+export class ServerBus {
+  readonly #handlers = new Map<keyof BusEvents, Handler<never>[]>();
+
+  async emit<K extends keyof BusEvents>(event: K, payload: BusEvents[K]): Promise<void> {
+    // 부르는 사이 떼거나 붙여도 이번 알림은 시작할 때의 목록으로
+    for (const handler of [...(this.#handlers.get(event) ?? [])] as Handler<K>[]) {
+      const pending = handler(payload) as Promise<void> | undefined;
+      if (pending) await pending;
+    }
   }
 
   /** 해제 함수를 돌려준다. */
-  on<K extends keyof BusEvents>(event: K, handler: (payload: BusEvents[K]) => void): () => void {
-    this.#emitter.on(event, handler);
+  on<K extends keyof BusEvents>(event: K, handler: Handler<K>): () => void {
+    const added = handler as Handler<never>;
+    this.#handlers.set(event, [...(this.#handlers.get(event) ?? []), added]);
     return () => {
-      this.#emitter.off(event, handler);
+      const list = this.#handlers.get(event) ?? [];
+      const at = list.indexOf(added);
+      if (at !== -1)
+        this.#handlers.set(
+          event,
+          list.filter((_, i) => i !== at),
+        );
     };
   }
 }

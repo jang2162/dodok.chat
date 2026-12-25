@@ -45,8 +45,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     ws = seedWorkspace(db).workspaceId;
     ops = createOpsService({ db, bus: new ServerBus(), logger: pino({ level: "silent" }), workspaceId: ws });
   });
-  afterEach(() => {
-    ops.close();
+  afterEach(async () => {
+    await ops.close();
     vi.useRealTimers();
   });
   const rows = () => db.select().from(opsEvents).all();
@@ -59,7 +59,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
 
   it("Gateway 둘 중 1 만 60초 넘게 끊기면 gateway_down 은 그 Gateway 의 한 줄(이름 포함), 2 는 사건 없음", async () => {
     const adapter = twoGateways();
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     adapter.setGatewayState({ gateway: "reconnecting" }, G1.id);
     adapter.emitStatus();
     await db.idle();
@@ -94,7 +94,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     const bus = new ServerBus();
     const notices: unknown[] = [];
     bus.on("system.notice", (n) => notices.push(n));
-    const connections = watchConnections(adapter, ops);
+    const connections = await watchConnections(adapter, ops, undefined, db.later);
     const reconnecting = watchGatewayReconnecting(adapter, bus, { warn: vi.fn() });
     adapter.emitStatus();
     await db.idle();
@@ -109,9 +109,9 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
 
   it("꺼진 Gateway 는 down 사건을 내지 않고, 끄면 재던 끊김을 버리고 열린 줄을 닫는다", async () => {
     const adapter = twoGateways();
-    ops.record({ kind: "plugin_down", key: key(G2), severity: "warn" }); // 앞 프로세스가 열어 둔 줄
+    await ops.record({ kind: "plugin_down", key: key(G2), severity: "warn" }); // 앞 프로세스가 열어 둔 줄
     adapter.upsertGateway({ ...G2, enabled: false });
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     expect(rows().find((r) => r.key === key(G2))?.resolvedAt).not.toBeNull();
 
     adapter.setGatewayState({ gateway: "down", bridge: "down" }, G1.id);
@@ -148,7 +148,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
 
   it("지운 Gateway 는 재던 끊김을 버리고 열린 줄을 닫는다", async () => {
     const adapter = twoGateways();
-    const watch = watchConnections(adapter, ops);
+    const watch = await watchConnections(adapter, ops, undefined, db.later);
     adapter.setGatewayState({ gateway: "down" }, G1.id);
     adapter.setGatewayState({ bridge: "down" }, G2.id);
     adapter.emitStatus();
@@ -156,6 +156,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     await vi.advanceTimersByTimeAsync(DISCONNECT_EVENT_MS + SEC);
     expect(rows()).toHaveLength(2);
     await adapter.removeGateway(G1.id);
+    await db.idle();
     expect(rows().map((r) => [r.key, r.resolvedAt !== null])).toEqual([
       [key(G1), true],
       [key(G2), false],
@@ -205,6 +206,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     await db.idle();
     await vi.advanceTimersByTimeAsync(30 * SEC);
     await adapter.removeGateway(G1.id);
+    await db.idle();
     await vi.advanceTimersByTimeAsync(60 * SEC);
     expect(notices).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
@@ -223,6 +225,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     await db.idle();
     await vi.advanceTimersByTimeAsync(30 * SEC);
     await adapter.removeGateway(G1.id);
+    await db.idle();
     await vi.advanceTimersByTimeAsync(60 * SEC);
     expect(notices).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
@@ -238,7 +241,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
       adapter.setSetupDetail({ ...detail, gateway: { ...detail.gateway, version } }, id);
     setVersion(G1.id, OPENCLAW_PINNED_VERSION);
     setVersion(G2.id, "2026.9.5");
-    const watch = watchGatewayVersion(adapter, {
+    const watch = await watchGatewayVersion(adapter, {
+      later: db.later,
       db,
       workspaceId: ws,
       ops,
@@ -263,13 +267,14 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     watch.close();
   });
 
-  it("두 Gateway 가 같은 버전이어도 기억·사건은 Gateway 마다 따로", () => {
+  it("두 Gateway 가 같은 버전이어도 기억·사건은 Gateway 마다 따로", async () => {
     insertGateway(db, ws, G1);
     insertGateway(db, ws, G2);
     const adapter = twoGateways();
     const detail = openclawDetail(adapter);
     adapter.setSetupDetail({ ...detail, gateway: { ...detail.gateway, version: "2026.9.5" } });
-    const watch = watchGatewayVersion(adapter, {
+    const watch = await watchGatewayVersion(adapter, {
+      later: db.later,
       db,
       workspaceId: ws,
       ops,

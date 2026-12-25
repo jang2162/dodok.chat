@@ -43,8 +43,8 @@ beforeEach(() => {
 const opsLines = () => lines.filter((l) => l.msg === "ops event");
 
 describe("OpsService.record", () => {
-  it("줄을 돌려주고 ops.event {event, unacked} 를 보내며, severity 를 로그 레벨로 event: ops.<kind> 줄을 남긴다", () => {
-    const event = ops.record({
+  it("줄을 돌려주고 ops.event {event, unacked} 를 보내며, severity 를 로그 레벨로 event: ops.<kind> 줄을 남긴다", async () => {
+    const event = await ops.record({
       kind: "run_failed",
       key: "agent:a",
       severity: "warn",
@@ -56,34 +56,44 @@ describe("OpsService.record", () => {
       expect.objectContaining({ level: 40, event: "ops.run_failed", key: "agent:a", count: 1, code: "E1" }),
     ]);
 
-    ops.record({ kind: "crash_rejection", key: "process", severity: "error", detail: { name: "TypeError" } });
-    ops.record({ kind: "ratelimit", key: "wire:message.send", severity: "info" });
+    await ops.record({
+      kind: "crash_rejection",
+      key: "process",
+      severity: "error",
+      detail: { name: "TypeError" },
+    });
+    await ops.record({ kind: "ratelimit", key: "wire:message.send", severity: "info" });
     expect(opsLines().map((l) => l.level)).toEqual([40, 50, 30]);
     expect(emitted.at(-1)?.unacked).toEqual({ warn: 1, error: 1 });
   });
 
-  it("detail 의 키가 로그 고정 필드(event·key·count)를 덮지 못한다", () => {
-    ops.record({ kind: "ratelimit", key: "k", severity: "info", detail: { event: "x", key: "y", count: 9 } });
+  it("detail 의 키가 로그 고정 필드(event·key·count)를 덮지 못한다", async () => {
+    await ops.record({
+      kind: "ratelimit",
+      key: "k",
+      severity: "info",
+      detail: { event: "x", key: "y", count: 9 },
+    });
     expect(opsLines()[0]).toMatchObject({ event: "ops.ratelimit", key: "k", count: 1 });
   });
 
-  it("DB 오류(닫힌 DB)면 던지지 않고 null + logger.error", () => {
+  it("DB 오류(닫힌 DB)면 던지지 않고 null + logger.error", async () => {
     db.$client.close();
-    expect(ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" })).toBeNull();
+    expect(await ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" })).toBeNull();
     expect(emitted).toHaveLength(0);
     expect(lines).toContainEqual(
       expect.objectContaining({ level: 50, msg: "ops record failed", kind: "run_failed", key: "agent:a" }),
     );
   });
 
-  it("버스 처리기가 던져도 기록한 줄을 돌려준다(원래 동작을 막지 않는다)", () => {
+  it("버스 처리기가 던져도 기록한 줄을 돌려준다(원래 동작을 막지 않는다)", async () => {
     const bus = new ServerBus();
     bus.on("ops.event", () => {
       throw new Error("fanout boom");
     });
     const captured = captureLogger();
     const svc = createOpsService({ db, bus, logger: captured.logger, workspaceId: ws, now: () => clock });
-    expect(svc.record({ kind: "run_failed", key: "agent:a", severity: "warn" })).not.toBeNull();
+    expect(await svc.record({ kind: "run_failed", key: "agent:a", severity: "warn" })).not.toBeNull();
     expect(captured.lines).toContainEqual(
       expect.objectContaining({ level: 50, msg: "ops event emit failed" }),
     );
@@ -99,17 +109,22 @@ describe("OpsService.record — 저장 전 모양 검사(shared OpsEvent.key·de
     ["객체 값 detail", { detail: { nested: { token: SECRET } } as unknown as OpsEvent["detail"] }],
     ["배열 값 detail", { detail: { list: [SECRET] } as unknown as OpsEvent["detail"] }],
     ["201자 문자열 detail", { detail: { token: SECRET + "t".repeat(200) } }],
-  ])("%s → 저장하지 않고 null·logger.error, 로그에 값이 남지 않는다", (_name, patch) => {
-    const got = ops.record({ kind: "ratelimit", key: "rest:/api/v1/messages", severity: "warn", ...patch });
+  ])("%s → 저장하지 않고 null·logger.error, 로그에 값이 남지 않는다", async (_name, patch) => {
+    const got = await ops.record({
+      kind: "ratelimit",
+      key: "rest:/api/v1/messages",
+      severity: "warn",
+      ...patch,
+    });
     expect(got).toBeNull();
-    expect(db.select().from(opsEvents).all()).toHaveLength(0);
+    expect(await db.select().from(opsEvents).all()).toHaveLength(0);
     expect(emitted).toHaveLength(0);
     expect(rejected()).toEqual([expect.objectContaining({ level: 50, kind: "ratelimit" })]);
     expect(JSON.stringify(lines)).not.toContain(SECRET);
   });
 
-  it("경계 — 200자 key·200자 문자열·숫자·불리언·null 은 그대로 저장되고 스키마를 통과한다", () => {
-    const got = ops.record({
+  it("경계 — 200자 key·200자 문자열·숫자·불리언·null 은 그대로 저장되고 스키마를 통과한다", async () => {
+    const got = await ops.record({
       kind: "ratelimit",
       key: "k".repeat(200),
       severity: "info",
@@ -119,16 +134,19 @@ describe("OpsService.record — 저장 전 모양 검사(shared OpsEvent.key·de
     expect(OpsEvent.parse(got)).toEqual(got);
   });
 
-  it("묶일 줄이 있어도 모양이 틀리면 그 줄을 건드리지 않는다(count 그대로)", () => {
-    ops.record({ kind: "ratelimit", key: "k", severity: "info" });
+  it("묶일 줄이 있어도 모양이 틀리면 그 줄을 건드리지 않는다(count 그대로)", async () => {
+    await ops.record({ kind: "ratelimit", key: "k", severity: "info" });
     expect(
-      ops.record({ kind: "ratelimit", key: "k", severity: "info", detail: { x: "v".repeat(201) } }),
+      await ops.record({ kind: "ratelimit", key: "k", severity: "info", detail: { x: "v".repeat(201) } }),
     ).toBeNull();
-    expect(db.select().from(opsEvents).all()).toEqual([expect.objectContaining({ count: 1, detail: {} })]);
+    expect(await db.select().from(opsEvents).all()).toEqual([
+      expect.objectContaining({ count: 1, detail: {} }),
+    ]);
   });
 
-  it("resolve — 병합한 detail 이 모양을 어기면 닫지 않고 null·logger.error", () => {
-    db.insert(opsEvents)
+  it("resolve — 병합한 detail 이 모양을 어기면 닫지 않고 null·logger.error", async () => {
+    await db
+      .insert(opsEvents)
       .values({
         id: "0199a000-0000-7000-8000-000000000001",
         workspaceId: ws,
@@ -140,8 +158,8 @@ describe("OpsService.record — 저장 전 모양 검사(shared OpsEvent.key·de
         lastAt: T0,
       })
       .run();
-    expect(ops.resolve("gateway_down", "gateway", new Date(T0.getTime() + MIN))).toBeNull();
-    expect(db.select().from(opsEvents).get()?.resolvedAt).toBeNull();
+    expect(await ops.resolve("gateway_down", "gateway", new Date(T0.getTime() + MIN))).toBeNull();
+    expect((await db.select().from(opsEvents).get())?.resolvedAt).toBeNull();
     expect(emitted).toHaveLength(0);
     expect(lines).toContainEqual(expect.objectContaining({ level: 50, msg: "ops resolve failed" }));
   });
@@ -158,9 +176,9 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
   };
 
   it(`1000번 record — DB 는 매번 count 가 오르고, emit·로그는 첫 번 즉시 1 + ${OPS_EMIT_COALESCE_MS}ms 뒤 마지막 상태 1, unacked 집계 0회`, async () => {
-    ops.record({ kind: "ratelimit", key: "k", severity: "warn" }); // 새 줄 — 여기서만 센다
+    await ops.record({ kind: "ratelimit", key: "k", severity: "warn" }); // 새 줄 — 여기서만 센다
     const unackedQueries = countQueries();
-    for (let i = 0; i < 999; i++) ops.record({ kind: "ratelimit", key: "k", severity: "warn" });
+    for (let i = 0; i < 999; i++) await ops.record({ kind: "ratelimit", key: "k", severity: "warn" });
     expect(db.select().from(opsEvents).get()?.count).toBe(1000);
     expect(unackedQueries()).toBe(0);
     expect(emitted).toHaveLength(1);
@@ -179,7 +197,7 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
     expect(emitted).toHaveLength(2);
     expect(opsLines()).toHaveLength(2);
 
-    ops.record({ kind: "ratelimit", key: "k", severity: "warn" }); // 창 밖 묶임 — 즉시 보내되 다시 세지 않는다
+    await ops.record({ kind: "ratelimit", key: "k", severity: "warn" }); // 창 밖 묶임 — 즉시 보내되 다시 세지 않는다
     expect(emitted.at(-1)).toEqual({
       event: expect.objectContaining({ count: 1001 }),
       unacked: { warn: 1, error: 0 },
@@ -188,30 +206,30 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
   });
 
   it("창이 계속 이어져도 같은 줄은 창마다 한 번만 — 조용한 창 뒤의 record 는 다시 즉시", async () => {
-    const rec = () => ops.record({ kind: "ratelimit", key: "k", severity: "info" });
-    rec(); // 즉시
+    const rec = async () => ops.record({ kind: "ratelimit", key: "k", severity: "info" });
+    await rec(); // 즉시
     await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS / 2);
-    rec(); // 보류
+    await rec(); // 보류
     await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS / 2); // 창 끝 → 보류분(count 2)
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2]);
-    rec(); // 방금 보냈으니 다시 보류
+    await rec(); // 방금 보냈으니 다시 보류
     expect(emitted).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2, 3]);
     await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS); // 보류 없는 창 → 창을 닫는다
-    rec();
+    await rec();
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2, 3, 4]); // 즉시
   });
 
-  it("다른 줄은 서로의 창에 묶이지 않는다", () => {
-    ops.record({ kind: "ratelimit", key: "a", severity: "info" });
-    ops.record({ kind: "ratelimit", key: "b", severity: "info" });
+  it("다른 줄은 서로의 창에 묶이지 않는다", async () => {
+    await ops.record({ kind: "ratelimit", key: "a", severity: "info" });
+    await ops.record({ kind: "ratelimit", key: "b", severity: "info" });
     expect(emitted.map((p) => p.event.key)).toEqual(["a", "b"]);
   });
 
   it("severity 가 오르면 창 안이어도 즉시 보내고 unacked 를 다시 센다", async () => {
-    ops.record({ kind: "disk_low", key: "data", severity: "warn" });
-    ops.record({ kind: "disk_low", key: "data", severity: "error" });
+    await ops.record({ kind: "disk_low", key: "data", severity: "warn" });
+    await ops.record({ kind: "disk_low", key: "data", severity: "error" });
     expect(emitted.at(-1)).toMatchObject({
       event: { severity: "error", count: 2 },
       unacked: { warn: 0, error: 1 },
@@ -221,9 +239,9 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
   });
 
   it("resolve 는 즉시 보내고, 그 줄의 보류분(옛 상태)을 버린다", async () => {
-    ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" });
-    ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" }); // 보류
-    const closed = ops.resolve("gateway_down", "gateway");
+    await ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" });
+    await ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" }); // 보류
+    const closed = await ops.resolve("gateway_down", "gateway");
     expect(emitted.at(-1)?.event).toEqual(closed);
     await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.at(-1)?.event).toEqual(closed);
@@ -231,9 +249,9 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
   });
 
   it("ack 는 즉시 보내고, 그 줄의 보류분(옛 상태)을 버린다", async () => {
-    ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
-    ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" }); // 보류
-    expect(ops.ack()).toBe(1);
+    await ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
+    await ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" }); // 보류
+    expect(await ops.ack()).toBe(1);
     const acked = emitted.at(-1);
     expect(acked).toMatchObject({
       event: { count: 2, ackedAt: clock.toISOString() },
@@ -245,56 +263,56 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
   });
 
   it("resolve 는 다른 줄의 보류분을 건드리지 않는다 — 그 줄은 창 끝에 마지막 상태로 나간다", async () => {
-    ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" });
-    ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" }); // 보류(닫을 줄)
-    ops.record({ kind: "ratelimit", key: "other", severity: "info" });
-    ops.record({ kind: "ratelimit", key: "other", severity: "info" }); // 보류(다른 줄)
-    ops.resolve("gateway_down", "gateway");
+    await ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" });
+    await ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" }); // 보류(닫을 줄)
+    await ops.record({ kind: "ratelimit", key: "other", severity: "info" });
+    await ops.record({ kind: "ratelimit", key: "other", severity: "info" }); // 보류(다른 줄)
+    await ops.resolve("gateway_down", "gateway");
     await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.at(-1)?.event).toMatchObject({ key: "other", count: 2 });
     expect(emitted.filter((p) => p.event.key === "other").map((p) => p.event.count)).toEqual([1, 2]);
   });
 
   it("ack 는 확인하지 않은 다른 줄의 보류분을 건드리지 않는다", async () => {
-    ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
-    ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" }); // 보류(확인할 줄)
+    await ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
+    await ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" }); // 보류(확인할 줄)
     clock = new Date(T0.getTime() + 2 * MIN);
-    ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" });
-    ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" }); // 보류(upTo 뒤라 남는 줄)
-    expect(ops.ack(new Date(T0.getTime() + MIN))).toBe(1);
+    await ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" });
+    await ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" }); // 보류(upTo 뒤라 남는 줄)
+    expect(await ops.ack(new Date(T0.getTime() + MIN))).toBe(1);
     await vi.advanceTimersByTimeAsync(OPS_EMIT_COALESCE_MS);
     expect(emitted.filter((p) => p.event.key === "agent:b").map((p) => p.event.count)).toEqual([1, 2]);
     expect(emitted.filter((p) => p.event.key === "agent:a").at(-1)?.event.ackedAt).not.toBeNull();
   });
 
   it("창 길이는 1초다 — 999ms 에는 보류분이 남고 1000ms 에 나간다", async () => {
-    ops.record({ kind: "ratelimit", key: "k", severity: "info" });
-    ops.record({ kind: "ratelimit", key: "k", severity: "info" });
+    await ops.record({ kind: "ratelimit", key: "k", severity: "info" });
+    await ops.record({ kind: "ratelimit", key: "k", severity: "info" });
     await vi.advanceTimersByTimeAsync(999);
     expect(emitted).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2]);
   });
 
-  it("close 는 보류분을 내보내고 타이머를 끈다", () => {
-    ops.record({ kind: "ratelimit", key: "k", severity: "info" });
-    ops.record({ kind: "ratelimit", key: "k", severity: "info" });
-    ops.close();
+  it("close 는 보류분을 내보내고 타이머를 끈다", async () => {
+    await ops.record({ kind: "ratelimit", key: "k", severity: "info" });
+    await ops.record({ kind: "ratelimit", key: "k", severity: "info" });
+    await ops.close();
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2]);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("close 뒤 record 는 DB 에 쓰고 로그·emit 을 즉시 하되 창(타이머)을 열지 않는다 — 종료 도중의 기록(o3-t1 N3)", () => {
-    ops.close();
-    ops.record({ kind: "crash_exception", key: "process", severity: "error" });
-    ops.record({ kind: "crash_exception", key: "process", severity: "error" });
+  it("close 뒤 record 는 DB 에 쓰고 로그·emit 을 즉시 하되 창(타이머)을 열지 않는다 — 종료 도중의 기록(o3-t1 N3)", async () => {
+    await ops.close();
+    await ops.record({ kind: "crash_exception", key: "process", severity: "error" });
+    await ops.record({ kind: "crash_exception", key: "process", severity: "error" });
     expect(vi.getTimerCount()).toBe(0);
-    expect(db.select().from(opsEvents).all()).toEqual([expect.objectContaining({ count: 2 })]);
+    expect(await db.select().from(opsEvents).all()).toEqual([expect.objectContaining({ count: 2 })]);
     expect(emitted.map((p) => p.event.count)).toEqual([1, 2]);
     expect(opsLines().map((l) => l.count)).toEqual([1, 2]);
   });
 
-  it("unacked 캐시는 부팅(서비스 생성) 때 한 번 센 값에서 시작하고, 새 줄·ack·sweep 뒤 DB 와 같다", () => {
+  it("unacked 캐시는 부팅(서비스 생성) 때 한 번 센 값에서 시작하고, 새 줄·ack·sweep 뒤 DB 와 같다", async () => {
     recordEvent(db, ws, { kind: "run_failed", key: "old", severity: "warn" }, T0); // 서비스 밖에서 먼저 있던 줄
     const bus = new ServerBus();
     const svc = createOpsService({
@@ -307,31 +325,31 @@ describe("OpsService — 폭주 병합(같은 줄의 ops.event·로그는 창마
     const same = () => expect(svc.unacked()).toEqual(unackedCounts(db, ws));
     expect(svc.unacked()).toEqual({ warn: 1, error: 0 });
 
-    svc.record({ kind: "crash_exception", key: "process", severity: "error" });
+    await svc.record({ kind: "crash_exception", key: "process", severity: "error" });
     same();
-    svc.record({ kind: "crash_exception", key: "process", severity: "error" }); // 묶임 — 수는 그대로
+    await svc.record({ kind: "crash_exception", key: "process", severity: "error" }); // 묶임 — 수는 그대로
     same();
     clock = new Date(T0.getTime() + MIN);
-    svc.ack(new Date(T0.getTime()));
+    await svc.ack(new Date(T0.getTime()));
     expect(svc.unacked()).toEqual({ warn: 0, error: 0 });
     same();
     clock = new Date(T0.getTime() + 2 * MIN);
-    svc.record({ kind: "run_failed", key: "new", severity: "warn" });
+    await svc.record({ kind: "run_failed", key: "new", severity: "warn" });
     same();
     svc.sweep(new Date(T0.getTime() + 2 * MIN + 30 * 24 * 60 * MIN + 1));
     expect(svc.unacked()).toEqual({ warn: 0, error: 0 });
     same();
-    svc.close();
+    await svc.close();
   });
 });
 
 describe("OpsService.resolve", () => {
-  it("열린 끊김 줄을 닫고(downMs) emit — 열린 줄이 없으면 null·emit 없음", () => {
-    expect(ops.resolve("gateway_down", "gateway")).toBeNull();
+  it("열린 끊김 줄을 닫고(downMs) emit — 열린 줄이 없으면 null·emit 없음", async () => {
+    expect(await ops.resolve("gateway_down", "gateway")).toBeNull();
     expect(emitted).toHaveLength(0);
-    ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" });
+    await ops.record({ kind: "gateway_down", key: "gateway", severity: "warn" });
     clock = new Date(T0.getTime() + 3 * MIN);
-    const closed = ops.resolve("gateway_down", "gateway");
+    const closed = await ops.resolve("gateway_down", "gateway");
     expect(closed).toMatchObject({ resolvedAt: clock.toISOString(), detail: { downMs: 3 * MIN } });
     expect(emitted.at(-1)?.event).toEqual(closed);
     expect(lines).toContainEqual(
@@ -339,49 +357,49 @@ describe("OpsService.resolve", () => {
     );
   });
 
-  it("at 을 주면 그 시각으로 닫는다", () => {
-    ops.record({ kind: "plugin_down", key: "plugin", severity: "warn" });
-    const closed = ops.resolve("plugin_down", "plugin", new Date(T0.getTime() + MIN));
+  it("at 을 주면 그 시각으로 닫는다", async () => {
+    await ops.record({ kind: "plugin_down", key: "plugin", severity: "warn" });
+    const closed = await ops.resolve("plugin_down", "plugin", new Date(T0.getTime() + MIN));
     expect(closed?.detail.downMs).toBe(MIN);
   });
 
-  it("DB 오류면 null + logger.error", () => {
+  it("DB 오류면 null + logger.error", async () => {
     db.$client.close();
-    expect(ops.resolve("plugin_down", "plugin")).toBeNull();
+    expect(await ops.resolve("plugin_down", "plugin")).toBeNull();
     expect(lines).toContainEqual(expect.objectContaining({ level: 50, msg: "ops resolve failed" }));
   });
 });
 
 describe("OpsService.ack·list·unacked·sweep", () => {
-  it("ack 는 확인한 줄 수를 돌려주고 줄마다 emit(마지막 unacked 0)", () => {
-    ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
-    ops.record({ kind: "crash_rejection", key: "process", severity: "error" });
+  it("ack 는 확인한 줄 수를 돌려주고 줄마다 emit(마지막 unacked 0)", async () => {
+    await ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
+    await ops.record({ kind: "crash_rejection", key: "process", severity: "error" });
     emitted.length = 0;
     clock = new Date(T0.getTime() + MIN);
-    expect(ops.ack()).toBe(2);
+    expect(await ops.ack()).toBe(2);
     expect(emitted).toHaveLength(2);
     expect(emitted.every((p) => p.event.ackedAt === clock.toISOString())).toBe(true);
     expect(emitted.at(-1)?.unacked).toEqual({ warn: 0, error: 0 });
     expect(ops.unacked()).toEqual({ warn: 0, error: 0 });
   });
 
-  it("ack(upTo) 는 그 시각 뒤에 마지막으로 난 줄을 남긴다", () => {
-    ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
+  it("ack(upTo) 는 그 시각 뒤에 마지막으로 난 줄을 남긴다", async () => {
+    await ops.record({ kind: "run_failed", key: "agent:a", severity: "warn" });
     clock = new Date(T0.getTime() + 2 * MIN);
-    ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" });
-    expect(ops.ack(new Date(T0.getTime() + MIN))).toBe(1);
+    await ops.record({ kind: "run_failed", key: "agent:b", severity: "warn" });
+    expect(await ops.ack(new Date(T0.getTime() + MIN))).toBe(1);
     expect(ops.unacked()).toEqual({ warn: 1, error: 0 });
   });
 
-  it("list 는 store 규칙 그대로(기본 50, 커서)", () => {
-    for (let i = 0; i < 51; i++) ops.record({ kind: "ratelimit", key: `k${i}`, severity: "info" });
+  it("list 는 store 규칙 그대로(기본 50, 커서)", async () => {
+    for (let i = 0; i < 51; i++) await ops.record({ kind: "ratelimit", key: `k${i}`, severity: "info" });
     const first = ops.list({});
     expect(first.events).toHaveLength(50);
     expect(ops.list({ cursor: first.nextCursor as string }).events).toHaveLength(1);
   });
 
-  it("sweep 는 30일 지난 줄을 지운 수를 돌려준다", () => {
-    ops.record({ kind: "ratelimit", key: "k", severity: "info" });
+  it("sweep 는 30일 지난 줄을 지운 수를 돌려준다", async () => {
+    await ops.record({ kind: "ratelimit", key: "k", severity: "info" });
     expect(ops.sweep(new Date(T0.getTime() + 30 * 24 * 60 * MIN))).toBe(0);
     expect(ops.sweep(new Date(T0.getTime() + 30 * 24 * 60 * MIN + 1))).toBe(1);
   });

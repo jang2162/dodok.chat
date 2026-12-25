@@ -93,7 +93,7 @@ describe("wire 레이트리밋 (attachWire 단독)", () => {
 
   it("ack 있는 이벤트 일곱 — 자기 버킷의 burst 만큼 지나고 그다음은 RATE_LIMITED, 사건 key 는 wire:<이벤트>", async () => {
     for (const event of ACK_EVENTS) {
-      const record = vi.fn((_input: OpsRecordInput) => null);
+      const record = vi.fn(async (_input: OpsRecordInput) => null);
       const socket = await start({ limits: DISTINCT, ops: { record } });
       const burst = DISTINCT.wire[WIRE_BUCKET[event]].burst;
       const emit = () => (socket.emitWithAck as (e: string, p: unknown) => Promise<unknown>)(event, {});
@@ -133,7 +133,7 @@ describe("wire 레이트리밋 (attachWire 단독)", () => {
 
   it("presence.update — chatter burst 만큼 presence 에 닿고 그다음은 ack 없이 버린다", async () => {
     const set = vi.fn();
-    const record = vi.fn((_input: OpsRecordInput) => null);
+    const record = vi.fn(async (_input: OpsRecordInput) => null);
     const socket = await start({ limits: DISTINCT, ops: { record }, presence: { set, drop: vi.fn() } });
     for (let i = 0; i < DISTINCT.wire.chatter.burst + 3; i++)
       socket.emit("presence.update", { visible: true });
@@ -143,7 +143,7 @@ describe("wire 레이트리밋 (attachWire 단독)", () => {
   });
 
   it("버킷끼리 나누지 않는다 — chatter 를 다 써도 replay·heavy·approval 은 그대로다", async () => {
-    const record = vi.fn((_input: OpsRecordInput) => null);
+    const record = vi.fn(async (_input: OpsRecordInput) => null);
     const socket = await start({ limits: DISTINCT, ops: { record } });
     for (let i = 0; i < DISTINCT.wire.chatter.burst + 1; i++)
       socket.emit("typing", { channelId: uuid(), conversationId: uuid() });

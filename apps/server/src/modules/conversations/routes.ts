@@ -110,7 +110,8 @@ export function registerConversationRoutes(fastify: FastifyInstance, ctx: Conver
       if (!current) throw apiError("NOT_FOUND", "conversation not found");
       authorizeConversationManage(user.role, conversationActor(ctx.db, current, user.id));
       let conversation = current;
-      if (patch.title !== undefined) conversation = renameConversation(ctx.db, ctx.bus, id, patch.title);
+      if (patch.title !== undefined)
+        conversation = await renameConversation(ctx.db, ctx.bus, id, patch.title);
       if (patch.closed !== undefined) {
         conversation = await setConversationClosed(
           {

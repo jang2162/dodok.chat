@@ -375,7 +375,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
     });
     // 기록이 이미 있는 카드 — 지금 서버의 message.created 는 모두 새 메시지라 이런 페이로드를 내지 않지만,
     // 팬아웃이 하이드레이션하므로 앞으로 생길 emit 자리도 결과 줄이 실린다(Ruling 1). 저장은 앱 bus 밖에서.
-    const card = createSystemMessage(app.db, new ServerBus(), {
+    const card = await createSystemMessage(app.db, new ServerBus(), {
       conversationId: channelConversation(app.db, channel.id),
       kind: "info",
       bodyMd: "card",
@@ -408,13 +408,13 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       // 채널을 구독하지 않은 탭도 받는다 — 보관·이름 바꾸기가 사이드바에 닿게
       waitFor(outsider, "channel.updated"),
     ]);
-    app.bus.emit("message.created", { message: card });
-    app.bus.emit("message.updated", { message });
-    app.bus.emit("run.state", { run });
-    app.bus.emit("run.event", { event, channelId: channel.id });
-    app.bus.emit("channel.updated", { channel: record });
-    app.bus.emit("channel.member.changed", { channelId: channel.id, members });
-    app.bus.emit("typing", {
+    await app.bus.emit("message.created", { message: card });
+    await app.bus.emit("message.updated", { message });
+    await app.bus.emit("run.state", { run });
+    await app.bus.emit("run.event", { event, channelId: channel.id });
+    await app.bus.emit("channel.updated", { channel: record });
+    await app.bus.emit("channel.member.changed", { channelId: channel.id, members });
+    await app.bus.emit("typing", {
       channelId: channel.id,
       conversationId: run.conversationId,
       actorType: "agent",
@@ -424,8 +424,8 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       provider: "openclaw",
       gateways: [fakeGatewayStatus({ gateway: "reconnecting", bridge: "down" })],
     };
-    app.bus.emit("adapter.status", adapterStatus);
-    app.bus.emit("system.notice", { level: "warn", message: "notice" });
+    await app.bus.emit("adapter.status", adapterStatus);
+    await app.bus.emit("system.notice", { level: "warn", message: "notice" });
 
     const [
       cardCreated,
@@ -480,7 +480,7 @@ describe("wire (앱 부팅, FakeAdapter)", () => {
       .run();
 
     const created = waitFor(member, "message.created", (p) => p.message.id === message.id);
-    app.bus.emit("message.created", { message });
+    await app.bus.emit("message.created", { message });
     expect((await created).message.reactions).toEqual([
       { emoji: "👍", count: 1, userIds: [app.ownerUserId] },
     ]);
@@ -823,7 +823,7 @@ describe("wire 백프레셔 (wireMaxPending: 3)", () => {
     const seenSlow = recordEvents(slow, ["run.state", "run.event"]);
     const seenFast = recordEvents(fast, ["run.event"]);
     const run = runState(channel.id);
-    const emitEvent = (seq: number) =>
+    const emitEvent = async (seq: number) =>
       app.bus.emit("run.event", { event: textDelta(run.id, seq), channelId: channel.id });
     const serverSlow = app.io.sockets.sockets.get(slow.id as string);
     if (!serverSlow) throw new Error("server socket");
@@ -838,28 +838,28 @@ describe("wire 백프레셔 (wireMaxPending: 3)", () => {
       );
 
     const started = waitFor(slow, "run.state");
-    app.bus.emit("run.state", { run });
+    await app.bus.emit("run.state", { run });
     await started;
     const latest: RunState = { ...run, status: "tool" };
-    app.bus.emit("run.state", { run: latest });
+    await app.bus.emit("run.state", { run: latest });
     const first = waitFor(slow, "run.event", (p) => p.event.seq === 1);
-    emitEvent(1);
+    await emitEvent(1);
     await first;
 
     clog();
-    emitEvent(2); // 막힘 → 버림 + resync(보내면서 flush)
+    await emitEvent(2); // 막힘 → 버림 + resync(보내면서 flush)
     clog(); // flush 직후 다시 막힘
-    emitEvent(3); // 버림, 같은 런 resync 는 이미 보냄
+    await emitEvent(3); // 버림, 같은 런 resync 는 이미 보냄
     await waitFor(fast, "run.event", (p) => p.event.seq === 3);
     await vi.waitFor(() => expect(conn.writeBuffer.length).toBe(0));
 
     const resumed = waitFor(slow, "run.event", (p) => p.event.seq === 4);
-    emitEvent(4); // 풀림 → 다시 보냄
+    await emitEvent(4); // 풀림 → 다시 보냄
     await resumed;
 
     clog();
     const again = waitFor(slow, "run.state", (p) => p.resync === true);
-    emitEvent(5); // 두 번째 막힘 → 다시 resync 1회
+    await emitEvent(5); // 두 번째 막힘 → 다시 resync 1회
     await again;
     await vi.waitFor(() =>
       expect(seenFast.map((e) => (e.payload as { event: RunEvent }).event.seq)).toEqual([1, 2, 3, 4, 5]),

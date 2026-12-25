@@ -225,7 +225,7 @@ async function undoAccept(
     failed ??= err;
   }
   if (failed === undefined) return;
-  deps.ops.record({
+  await deps.ops.record({
     kind: "invite_accept_failed",
     key: "invite:accept",
     severity: "error",

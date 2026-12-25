@@ -121,7 +121,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       const user = sessionUser(request);
       const body = parseBody(CreateChannelBody, request.body);
       authorizeBody(request, authorizeChannelCreate);
-      const channel = createChannelAndNotify(ctx, body, user.workspaceId, user.id);
+      const channel = await createChannelAndNotify(ctx, body, user.workspaceId, user.id);
       return reply.code(201).send({ channel });
     }),
   );
@@ -150,7 +150,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       const patch = parseBody(UpdateChannelBody, request.body);
       if (channel.kind === "dm") await assertDmWritable(ctx.db, channel, sessionUser(request).role);
       else authorizeBody(request, authorizeChannelPatch);
-      return { channel: patchChannelAndNotify(ctx, id, patch) };
+      return { channel: await patchChannelAndNotify(ctx, id, patch) };
     }),
   );
 
@@ -172,7 +172,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       assertNotDm(loadWritable(request, id));
       const body = parseBody(AddChannelMemberBody, request.body);
       authorizeBody(request, authorizeChannelMemberAdd);
-      const member = addChannelMemberAndNotify(ctx, id, body);
+      const member = await addChannelMemberAndNotify(ctx, id, body);
       return reply.code(201).send({ member });
     }),
   );
@@ -185,7 +185,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       assertNotDm(loadWritable(request, id));
       const patch = parseBody(UpdateChannelMemberBody, request.body);
       authorizeBody(request, authorizeChannelAgentPatch);
-      return { member: updateChannelAgentAndNotify(ctx, id, memberId, patch) };
+      return { member: await updateChannelAgentAndNotify(ctx, id, memberId, patch) };
     }),
   );
 
@@ -197,7 +197,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       loadManageable(request, id);
       authorizeRole(request, authorizeChannelMemberRemove);
       loadWritable(request, id);
-      return { members: removeChannelMemberAndNotify(ctx, id, memberId) };
+      return { members: await removeChannelMemberAndNotify(ctx, id, memberId) };
     }),
   );
 
@@ -221,7 +221,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       const { id } = parseParams(ChannelParams, request.params);
       loadManageable(request, id);
       authorizeRole(request, authorizeChannelUnarchive);
-      return { channel: unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
+      return { channel: await unarchiveChannelAndNotify(ctx, id, sessionUser(request).workspaceId) };
     }),
   );
 
@@ -238,7 +238,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
       authorizeRole(request, authorizeChannelUnarchive);
       await hideChannel(ctx.db, id, sessionUser(request).workspaceId);
       // 다른 사람의 화면에서도 빠지고 그 채널 룸의 구독이 끝난다(realtime/events.ts)
-      ctx.bus.emit("channel.hidden", { channelIds: [id] });
+      await ctx.bus.emit("channel.hidden", { channelIds: [id] });
       return { ok: true };
     }),
   );
@@ -250,7 +250,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
     inSection(ctx.db, async (request) => {
       authorizeRole(request, authorizeChannelUnarchive);
       const channelIds = await hideArchivedChannels(ctx.db, sessionUser(request).workspaceId);
-      ctx.bus.emit("channel.hidden", { channelIds });
+      await ctx.bus.emit("channel.hidden", { channelIds });
       return { hidden: channelIds.length };
     }),
   );
@@ -272,7 +272,7 @@ export function registerChannelRoutes(fastify: FastifyInstance, ctx: ChannelRout
         authorizeRole(request, authorizeSessionManagers);
         loadWritable(request, id);
         const member = setSessionManager(ctx.db, id, userId, on);
-        ctx.bus.emit("channel.member.changed", { channelId: id, members: listMembers(ctx.db, id) });
+        await ctx.bus.emit("channel.member.changed", { channelId: id, members: listMembers(ctx.db, id) });
         return { member };
       }),
     );

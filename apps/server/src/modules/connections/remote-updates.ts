@@ -189,7 +189,7 @@ export async function sendUpdate(input: {
   key: string;
   startedAt: number;
   send: () => Promise<RemoteUpdateAck>;
-  onLate: () => void;
+  onLate: () => Promise<void>;
   quickMs?: number;
 }): Promise<void> {
   return released(() => sendOutside(input));
@@ -218,14 +218,14 @@ async function sendOutside(input: Parameters<typeof sendUpdate>[0]): Promise<voi
     return;
   }
   void sent.then(
-    (result) => {
+    async (result) => {
       if (result.ok) return;
       input.updates.fail(
         input.key,
         input.startedAt,
         result.message ?? `업데이트하지 않았습니다(${result.reason})`,
       );
-      input.onLate();
+      await input.onLate();
     },
     // 늦은 끊김·시간 초과 — 러너가 ok 를 답하기 전에 끊고 다시 떴을 수 있다. 상한(deadline)이 가른다
     () => {},
@@ -249,7 +249,7 @@ export function createRunnerUpdateQueue(deps: {
   /** 웹 「업데이트」와 같은 요청 — 거절이면 던진다 */
   start(tokenId: string, userId: string | null): Promise<unknown>;
   /** 대기가 생기거나 지워졌다 — 열린 「연결」 탭이 다시 받게 */
-  onChanged(): void;
+  onChanged(): Promise<void>;
   /** 판정을 미루는 시계 — 테스트 주입. 기본 setTimeout 0(종료 쓰기 트랜잭션이 끝난 뒤) */
   defer?: (fn: () => void) => void;
 }) {
@@ -307,7 +307,7 @@ export function createRunnerUpdateQueue(deps: {
           .returning({ id: runnerTokens.id })
           .all();
         if (cleared.length === 0) return;
-        deps.onChanged();
+        await deps.onChanged();
         deps.logger.info({ runnerId: tokenId, userId: queued.by }, "queued runner update sending");
         try {
           await deps.start(tokenId, queued.by);
@@ -323,20 +323,21 @@ export function createRunnerUpdateQueue(deps: {
 
   return {
     /** 대기를 둔다 — 이미 있으면 시각을 그대로 둔다. 지금 열린 런이 없으면 곧바로 판정한다 */
-    enqueue(tokenId: string, userId: string | null): void {
-      db.update(runnerTokens)
+    async enqueue(tokenId: string, userId: string | null): Promise<void> {
+      await db
+        .update(runnerTokens)
         .set({
           updateQueuedAt: sql`coalesce(${runnerTokens.updateQueuedAt}, ${Date.now()})`,
           updateQueuedBy: userId,
         })
         .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, workspaceId)))
         .run();
-      deps.onChanged();
+      await deps.onChanged();
       later(tokenId);
     },
     /** 대기를 지운다 — 없었으면 false */
-    cancel(tokenId: string): boolean {
-      const cleared = db
+    async cancel(tokenId: string): Promise<boolean> {
+      const cleared = await db
         .update(runnerTokens)
         .set({ updateQueuedAt: null, updateQueuedBy: null })
         .where(
@@ -348,7 +349,7 @@ export function createRunnerUpdateQueue(deps: {
         )
         .returning({ id: runnerTokens.id })
         .all();
-      if (cleared.length > 0) deps.onChanged();
+      if (cleared.length > 0) await deps.onChanged();
       return cleared.length > 0;
     },
     /** 러너 상세의 「업데이트 대기」 — 없으면 null */

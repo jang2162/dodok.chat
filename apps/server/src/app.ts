@@ -256,7 +256,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
   let previousClean: boolean | null = null;
   const undo: Array<{ step: string; run: () => unknown }> = [];
   /** 접속 점 허브가 뒤에 생긴다 — 그 전에 만든 라우트·타이머가 이 자리를 부른다(허브가 채운다) */
-  const presenceHooks: { modeChanged(userId: string): void } = { modeChanged: () => {} };
+  const presenceHooks: { modeChanged(userId: string): Promise<void> } = { modeChanged: async () => {} };
   try {
     // 첨부 저장소를 먼저 확인한다 — 틀린 S3 설정이면 서버가 뜨지 않는다(업로드만 조용히 실패하지 않게, S3 스펙 S3). 로컬은 디렉터리를 만든다
     const blobStore = deps.blobStore ?? createBlobStore(config);
@@ -268,7 +268,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         if (fixed > 0) logger.info({ fixed }, "attachment names normalized to NFC");
       },
     });
-    undo.push({ step: "db", run: () => db.$client.close() });
+    undo.push({ step: "db", run: async () => db.$client.close() });
     const workspaceId = ensureWorkspace(db, config.DODOK_WORKSPACE_NAME);
     const auth = createAuth(db, config, logger);
     const { userId: ownerUserId } = await bootstrapOwner(db, auth, config, workspaceId);
@@ -500,8 +500,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // requireSession·업로드가 request.server.restLimits 로 찾는다(http-limits.ts)
     fastify.decorate("restLimits", createRestLimits({ limits, ops, now: limitClock }));
     undo.push({ step: "orchestrator", run: () => services.orchestrator.stop() });
-    undo.push({ step: "delegations", run: () => services.delegations.stop() });
-    undo.push({ step: "background", run: () => services.background.close() });
+    undo.push({ step: "delegations", run: async () => services.delegations.stop() });
+    undo.push({ step: "background", run: async () => services.background.close() });
     // 운영 사건 보존: 30일 지난 줄을 지금 한 번, 그 뒤 하루 한 번 지운다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
     const sweepOps = () => {
       try {
@@ -513,9 +513,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     sweepOps();
     const opsSweepTimer = setInterval(sweepOps, OPS_SWEEP_INTERVAL_MS);
     opsSweepTimer.unref();
-    const closeOps = () => {
+    const closeOps = async () => {
       clearInterval(opsSweepTimer);
-      services.ops.close(); // 모으던 ops.event·로그를 내보낸다 — io 를 닫기 전에
+      await services.ops.close(); // 모으던 ops.event·로그를 내보낸다 — io 를 닫기 전에
     };
     undo.push({ step: "ops", run: closeOps });
     // 만료 세션: 지금 한 번, 그 뒤 주기마다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
@@ -533,7 +533,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       deps.sessionSweepIntervalMs ?? SESSION_SWEEP_INTERVAL_MS,
     );
     sessionSweepTimer.unref();
-    const closeSessionSweep = () => clearInterval(sessionSweepTimer);
+    const closeSessionSweep = async () => clearInterval(sessionSweepTimer);
     undo.push({ step: "session-sweep", run: closeSessionSweep });
     // 디스크 여유(운영 보강 스펙 5.4): 지금 한 번, 그 뒤 10분마다. 사건을 남기므로 ops 뒤에 만들고 ops 보다 먼저 닫는다
     const disk = createDiskMonitor({
@@ -542,7 +542,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger,
       ...(deps.statfs === undefined ? {} : { statfs: deps.statfs }),
     });
-    undo.push({ step: "disk", run: () => disk.close() });
+    undo.push({ step: "disk", run: async () => disk.close() });
     await disk.ready;
 
     const secureCookie = new URL(config.PUBLIC_URL).protocol === "https:";
@@ -577,7 +577,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       disconnectSessions: (sessionIds) => disconnectSessions(io, sessionIds),
     });
     // 상태(프로필 스펙 3.2) — 수동 모드가 바뀌면(사람이 바꾸거나 만료가 지나면) 접속 점을 다시 계산한다
-    const onModeChanged = (userId: string) => presenceHooks.modeChanged(userId);
+    const onModeChanged = async (userId: string) => presenceHooks.modeChanged(userId);
     registerProfileRoutes(fastify, { auth, db, bus, workspaceId, onModeChanged });
     registerSidebarRoutes(fastify, { auth, db, bus, workspaceId });
     registerSessionLayoutRoutes(fastify, { auth, db, bus, workspaceId });
@@ -603,7 +603,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       onError: (err) => logger.error({ err }, "status expiry failed"),
       ...(deps.statusExpiryIntervalMs === undefined ? {} : { intervalMs: deps.statusExpiryIntervalMs }),
     });
-    undo.push({ step: "status-expiry", run: () => statusExpiry.close() });
+    undo.push({ step: "status-expiry", run: async () => statusExpiry.close() });
     const routeContext = {
       auth,
       db,
@@ -791,7 +791,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger,
       connected: (tokenId) => runnerAdapter?.runnerInfo(tokenId) != null,
       start: (tokenId, userId) => startRunnerUpdate(runnerOps, tokenId, userId),
-      onChanged: () => bus.emit("connections.changed", {}),
+      onChanged: async () => bus.emit("connections.changed", {}),
     });
     const runnerOps: RunnerOpsContext = {
       db,
@@ -822,13 +822,13 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       });
     // 어느 어댑터든 setup 이벤트(마이크로태스크 뒤 — 러너 붙음·끊김 포함)·Gateway 저장·승인·토큰 발급·폐기 때 다시 읽은 상태를 보내고
     // (팬아웃이 사람마다 거른다) 연결 목록이 바뀌었다고 알린다(연결 탭 통합 스펙 5.3)
-    const emitSetupStatus = () => {
+    const emitSetupStatus = async () => {
       try {
-        bus.emit("setup.status", { status: setupStatus() });
+        await bus.emit("setup.status", { status: setupStatus() });
       } catch (err) {
         logger.error({ err }, "setup status emit failed");
       }
-      bus.emit("connections.changed", {});
+      await bus.emit("connections.changed", {});
     };
     /** 어댑터 이벤트가 띄우는 일 — 온 순서대로 구역 하나씩 */
     const later: typeof db.later = (work, failed) => db.later(work, failed);
@@ -836,15 +836,15 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     const offSetup = registry.onEvent((event) => {
       if (event.kind !== "setup") return;
       later(async () => {
-        emitSetupStatus();
+        await emitSetupStatus();
         // 러너가 붙거나 끊겼다 — 대기가 있는 러너를 판정한다(끊긴 사이 런이 끝났으면 다시 붙을 때 나간다)
         updateQueue.onRunnersChanged();
       }, eventFailed);
     });
-    undo.push({ step: "setup-events", run: () => offSetup() });
-    undo.push({ step: "update-queue", run: () => updateQueue.close() });
+    undo.push({ step: "setup-events", run: async () => offSetup() });
+    undo.push({ step: "update-queue", run: async () => updateQueue.close() });
     const offPromptResync = watchPluginHellos({ db, bus, logger, registry });
-    undo.push({ step: "prompt-resync", run: () => offPromptResync() });
+    undo.push({ step: "prompt-resync", run: async () => offPromptResync() });
     const serverUrl = runnerServerUrl(publicUrl);
     // 파일은 부팅 때 한 번 잰다 — 본문도 그때 한 번(다시 빌드된 파일은 재시작해야 내려 주는 것과 같다)
     llmsTxt = renderLlmsTxt({
@@ -884,7 +884,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       gateways: openclaw,
       publicUrl,
       changed: emitSetupStatus,
-      agentsChanged: () => bus.emit("agents.changed", {}),
+      agentsChanged: async () => bus.emit("agents.changed", {}),
       pluginFile,
       remoteUpdates,
       latestPlugin,
@@ -1100,15 +1100,15 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       presence,
       connectedAgentIds,
       workingAgentIds: () => openRunAgentIds(db),
-      emit: (entries) => bus.emit("presence.changed", { entries }),
+      emit: async (entries) => bus.emit("presence.changed", { entries }),
     });
     presenceHub = hub;
-    presenceHooks.modeChanged = (userId) => hub.recomputeUser(userId);
+    presenceHooks.modeChanged = async (userId) => hub.recomputeUser(userId);
     // 에이전트 점의 계기 — 런 시작·끝, 에이전트 수정·보관·되살리기, 어댑터 연결(플러그인·러너 붙음·끊김). 사람 목록(비활성화)도
     const presenceOffs = [
-      bus.on("run.state", () => hub.recomputeAgents()),
-      bus.on("agents.changed", () => hub.recomputeAgents()),
-      bus.on("people.changed", () => hub.recomputeAll()),
+      bus.on("run.state", async () => hub.recomputeAgents()),
+      bus.on("agents.changed", async () => hub.recomputeAgents()),
+      bus.on("people.changed", async () => hub.recomputeAll()),
       ...adapters.map((adapter) =>
         adapter.onEvent((e) => {
           if (e.kind === "status" || e.kind === "setup")
@@ -1116,7 +1116,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         }),
       ),
     ];
-    const closePresence = () => {
+    const closePresence = async () => {
       for (const off of presenceOffs) off();
       hub.close();
     };
@@ -1133,23 +1133,28 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       registry,
       appOrigin: config.PUBLIC_URL,
       presence,
-      presenceSnapshot: () => hub.snapshot(),
+      presenceSnapshot: async () => hub.snapshot(),
       limits,
       now: limitClock,
       ops,
       clientAddress,
     });
     const fanout = attachWireFanout(io, bus, { logger, db, workspaceId, maxPending: deps.wireMaxPending });
-    undo.push({ step: "fanout", run: () => fanout.close() });
+    undo.push({ step: "fanout", run: async () => fanout.close() });
     const watch = watchGatewayReconnecting(openclaw, bus, logger);
-    undo.push({ step: "watch", run: () => watch.close() });
+    undo.push({ step: "watch", run: async () => watch.close() });
     // 운영 사건(스펙 5.2·5.3·3.1 run_failed) — 위 system.notice 감시와 따로 돈다. 부팅 정리(recoverOnBoot)가 닫는 런도 센다
-    const connections = watchConnections(openclaw, ops, deps.disconnectEventMs ?? DISCONNECT_EVENT_MS, later);
-    undo.push({ step: "connections", run: () => connections.close() });
-    const gatewayVersion = watchGatewayVersion(openclaw, { db, workspaceId, ops, logger, later });
-    undo.push({ step: "gateway-version", run: () => gatewayVersion.close() });
+    const connections = await watchConnections(
+      openclaw,
+      ops,
+      deps.disconnectEventMs ?? DISCONNECT_EVENT_MS,
+      later,
+    );
+    undo.push({ step: "connections", run: async () => connections.close() });
+    const gatewayVersion = await watchGatewayVersion(openclaw, { db, workspaceId, ops, logger, later });
+    undo.push({ step: "gateway-version", run: async () => gatewayVersion.close() });
     const runFailures = watchRunFailures(bus, ops);
-    undo.push({ step: "run-failures", run: () => runFailures.close() });
+    undo.push({ step: "run-failures", run: async () => runFailures.close() });
     // 푸시(스펙 5.2~5.4): 버스 → 트리거 → 보고 있으면 거르기 → 발송. 발송은 버스 처리기를 막지 않는다
     const pushDispatcher = createPushDispatcher({
       db,
@@ -1158,7 +1163,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       dnd: async (userId) => dndState(db, userId, new Date()),
       transports: pushTransports,
       ops,
-      onDeliver: (userId, payload) => bus.emit("me.notify", { userId, notification: payload }),
+      onDeliver: async (userId, payload) => bus.emit("me.notify", { userId, notification: payload }),
     });
     // undo 는 역순이다 — 트리거를 뗀 다음, db 를 닫기 전에 진행 중인 발송을 정상 종료와 같은 상한으로 기다린다(구독 정리가 db 를 쓴다)
     undo.push({ step: "push-drain", run: () => pushDispatcher.drain(PUSH_DRAIN_TIMEOUT_MS) });
@@ -1168,7 +1173,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       createTriggerLookups(db, workspaceId),
       logger,
     );
-    undo.push({ step: "push-triggers", run: () => pushTriggers.close() });
+    undo.push({ step: "push-triggers", run: async () => pushTriggers.close() });
 
     await services.orchestrator.recoverOnBoot();
     // 닫기 예약 중이던 서브세션 — 예약한 런이 이미 끝났으면 닫는다. 위임 복구보다 먼저(닫힘이 위임을 풀 수 있다)

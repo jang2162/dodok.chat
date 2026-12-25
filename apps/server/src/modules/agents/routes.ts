@@ -124,7 +124,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
   // 쓰기는 그 에이전트 연결의 주인·admin 이상(연결 탭 통합 스펙 5.2) — 연결을 읽어야 해서 핸들러 안에서 정책을 부른다
   const session = { preHandler: requireSession(ctx) };
   // 다른 탭·사람의 화면이 에이전트·채널 멤버 목록을 다시 받게 — 본문이 없다(계획 판정 PS4)
-  const changed = () => ctx.bus.emit("agents.changed", {});
+  const changed = async () => ctx.bus.emit("agents.changed", {});
 
   fastify.get(
     "/api/v1/agents",
@@ -162,12 +162,14 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
             ? runnerOwner(ctx.db, workspaceId, body.runnerTokenId)
             : projectOwner(ctx.db, workspaceId, body.runnerProjectId);
         authorizeAgentRegister({ role, ownsConnection: isOwner(owner, userId) });
-        return reply.code(201).send({ agent: createRunnerAgentAndNotify(ctx, body, workspaceId, userId) });
+        return reply
+          .code(201)
+          .send({ agent: await createRunnerAgentAndNotify(ctx, body, workspaceId, userId) });
       }
       const body = parseBody(CreateOpenClawAgentBody, request.body);
       const owner = body.gatewayId === undefined ? null : gatewayOwner(ctx.db, workspaceId, body.gatewayId);
       authorizeAgentRegister({ role, ownsConnection: isOwner(owner, userId) });
-      return reply.code(201).send({ agent: registerAgentAndNotify(ctx, body, workspaceId, userId) });
+      return reply.code(201).send({ agent: await registerAgentAndNotify(ctx, body, workspaceId, userId) });
     }),
   );
 
@@ -184,7 +186,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const patch = parseBody(UpdateAgentBody, request.body);
       if (current.provider === "runner") assertNoFixedRunnerFields(request.body);
       assertRunnerPatchWithinCeiling(ctx, id, patch, sessionUser(request).workspaceId);
-      return { agent: patchAgentAndNotify(ctx, id, patch, sessionUser(request).workspaceId) };
+      return { agent: await patchAgentAndNotify(ctx, id, patch, sessionUser(request).workspaceId) };
     }),
   );
 
@@ -212,9 +214,9 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const user = sessionUser(request);
       authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
       const { agent, autoRespondOffChannelIds } = restoreAgent(ctx.db, id, user.workspaceId);
-      changed();
+      await changed();
       for (const channelId of autoRespondOffChannelIds)
-        ctx.bus.emit("channel.member.changed", { channelId, members: listMembers(ctx.db, channelId) });
+        await ctx.bus.emit("channel.member.changed", { channelId, members: listMembers(ctx.db, channelId) });
       return { agent };
     }),
   );
@@ -232,7 +234,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       if (!getAgent(ctx.db, id, user.workspaceId)) throw apiError("NOT_FOUND", "agent not found");
       authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
       await hideAgent(ctx.db, id, user.workspaceId);
-      changed();
+      await changed();
       return { ok: true };
     }),
   );
@@ -251,7 +253,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
             .filter((agent) => isOwner(ownerOfAgent(agent, owners), user.id))
             .map((agent) => agent.id);
       const hidden = await hideArchivedAgents(ctx.db, user.workspaceId, ids);
-      if (hidden > 0) changed();
+      if (hidden > 0) await changed();
       return { hidden };
     }),
   );
@@ -281,7 +283,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
         for (const { channelId, gatewayIds } of channelsBefore)
           if (!gatewayIds.includes(gatewayId)) syncPromptToGateway(ctx, channelId, gatewayId);
       }
-      changed();
+      await changed();
       return { agent };
     }),
   );

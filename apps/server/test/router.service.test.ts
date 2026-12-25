@@ -129,7 +129,7 @@ function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
 
 /** setup 의 enqueue 대역 앞에 실제 관문을 둔 라우터 */
 function gatedRouter(t: ReturnType<typeof setup>) {
-  const ops = { record: vi.fn(() => null) };
+  const ops = { record: vi.fn(async () => null) };
   const gate = createRunGate({ db: t.db, bus: t.bus, ops, workspaceId: t.workspaceId, enqueue: t.enqueue });
   return createRouter({ db: t.db, bus: t.bus, logger: t.logger, enqueue: gate.enqueue });
 }

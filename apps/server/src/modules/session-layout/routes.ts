@@ -37,7 +37,7 @@ export function registerSessionLayoutRoutes(fastify: FastifyInstance, ctx: Sessi
       loadReadableChannel(ctx.db, id, me.workspaceId, me.id);
       const layout = await saveSessionLayout(ctx.db, me.id, id, body);
       // 본인의 다른 탭·기기(보낸 탭도 받는다 — 걷은 배치로 맞춘다)
-      ctx.bus.emit("me.sessionLayout", { userId: me.id, channelId: id, layout });
+      await ctx.bus.emit("me.sessionLayout", { userId: me.id, channelId: id, layout });
       return layout;
     }),
   );

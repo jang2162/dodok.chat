@@ -99,7 +99,7 @@ describe("DM 푸시 — 주인에게만", () => {
 
   it("DM 의 확인 카드도 주인에게만 — 발송까지 버스로", async () => {
     const t = await setup();
-    t.bus.emit("approval.requested", {
+    await t.bus.emit("approval.requested", {
       approval: approvalOf({
         channelId: t.dm.id,
         conversationId: t.dmConversation,
@@ -107,7 +107,7 @@ describe("DM 푸시 — 주인에게만", () => {
         requestedBy: t.mia,
       }),
     });
-    t.bus.emit("approval.requested", {
+    await t.bus.emit("approval.requested", {
       approval: approvalOf({ channelId: t.dm.id, conversationId: t.dmConversation }),
     });
     expect(t.got.map((batch) => batch.map((x) => x.userId))).toEqual([[t.mia], [t.mia]]);
@@ -115,7 +115,7 @@ describe("DM 푸시 — 주인에게만", () => {
 
   it("DM 의 에이전트 글은 멘션과 무관하게 주인에게만 「답했습니다」 알림 — 일반 채널 멘션은 그대로 모두에게", async () => {
     const t = await setup();
-    t.bus.emit("message.created", {
+    await t.bus.emit("message.created", {
       message: agentMessage({
         channelId: t.dm.id,
         conversationId: t.dmConversation,
@@ -126,7 +126,7 @@ describe("DM 푸시 — 주인에게만", () => {
     expect(t.got).toHaveLength(1);
     expect(t.got[0]?.map((x) => x.userId)).toEqual([t.mia]);
     expect(t.got[0]?.[0]?.payload).toMatchObject({ title: "@dev가 답했습니다", body: "DM" });
-    t.bus.emit("message.created", {
+    await t.bus.emit("message.created", {
       message: agentMessage({
         channelId: t.channelId,
         conversationId: t.conversationId,
@@ -163,7 +163,7 @@ describe("DM 푸시 — 주인에게만", () => {
       lying,
       pino({ level: "silent" }),
     );
-    bus.emit("message.created", {
+    await bus.emit("message.created", {
       message: agentMessage({
         channelId: db.dm.id,
         conversationId: db.dmConversation,
@@ -194,7 +194,7 @@ describe("DM 푸시 — 주인에게만", () => {
     });
     const conversationId = seedConversation(db.db, direct.id, { createdBy: db.mia });
     // 멘션에 owner 를 넣는다 — 트리거가 direct 를 일반 채널의 멘션 갈래로 읽으면 owner 를 고른다
-    db.bus.emit("message.created", {
+    await db.bus.emit("message.created", {
       message: agentMessage({
         channelId: direct.id,
         conversationId,
@@ -203,10 +203,10 @@ describe("DM 푸시 — 주인에게만", () => {
       }),
     });
     // 승인은 그 런을 시킨 사람에게 간다 — 시킨 사람 자리에 참여하지 않은 owner 가 잘못 실려 와도 걷히고, 참여한 admin 이면 남는다
-    db.bus.emit("approval.requested", {
+    await db.bus.emit("approval.requested", {
       approval: approvalOf({ channelId: direct.id, conversationId, requestedBy: db.userId }),
     });
-    db.bus.emit("approval.requested", {
+    await db.bus.emit("approval.requested", {
       approval: approvalOf({ id: uuid(), channelId: direct.id, conversationId, requestedBy: db.admin }),
     });
     const receivers = db.got.map((batch) => batch.map((x) => x.userId).sort());
@@ -266,7 +266,7 @@ describe("DM 푸시 — 주인에게만", () => {
       .set({ deactivatedAt: new Date() })
       .where(eq(memberships.userId, db.admin))
       .run();
-    db.bus.emit("message.created", {
+    await db.bus.emit("message.created", {
       message: agentMessage({
         channelId: direct.id,
         conversationId,

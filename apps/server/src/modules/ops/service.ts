@@ -26,10 +26,10 @@ export interface OpsService {
    * 묶기 규칙을 적용해 열린 줄 또는 새 줄을 돌려준다. key·detail 이 shared 모양을 어기거나 DB 가 실패하면
    * logger.error 후 null(던지지 않는다). 같은 줄이 창 안에 다시 묶이면 emit·로그는 창 끝에 한 번(OPS_EMIT_COALESCE_MS)
    */
-  record(input: OpsRecordInput): OpsEvent | null;
+  record(input: OpsRecordInput): Promise<OpsEvent | null>;
   /** 열린 끊김 사건을 닫는다(resolved_at·detail.downMs). 열린 줄이 없으면 null */
-  resolve(kind: "gateway_down" | "plugin_down", key: string, at?: Date): OpsEvent | null;
-  ack(upTo?: Date): number;
+  resolve(kind: "gateway_down" | "plugin_down", key: string, at?: Date): Promise<OpsEvent | null>;
+  ack(upTo?: Date): Promise<number>;
   list(opts: { cursor?: string; severity?: OpsSeverity; limit?: number }): {
     events: OpsEvent[];
     nextCursor?: string;
@@ -43,7 +43,7 @@ export interface OpsService {
    * 모으던 emit·로그를 내보내고 창 타이머를 끈다(앱 종료). 그 뒤의 record 도 DB 에 쓰고 로그·emit 을 즉시 하지만
    * 창을 다시 열지 않는다 — 종료 도중(uncaughtException 등)의 기록이 타이머를 남기지 않게(o3-t1 N3)
    */
-  close(): void;
+  close(): Promise<void>;
 }
 
 /** 줄 하나의 모음 창 — 있으면 창이 열려 있다. pending 은 창 안에서 묶인 마지막 상태와 모은 기록 수 */
@@ -79,11 +79,11 @@ export function createOpsService(deps: {
   refreshUnacked();
 
   // 팬아웃이 던져도(owner 조회 실패 등) 기록은 이미 끝났다 — 부른 쪽의 동작을 막지 않는다
-  const emit = (events: OpsEvent[]) => {
+  const emit = async (events: OpsEvent[]) => {
     if (events.length === 0) return;
     try {
       const unacked = currentUnacked();
-      for (const event of events) bus.emit("ops.event", { event, unacked });
+      for (const event of events) await bus.emit("ops.event", { event, unacked });
     } catch (err) {
       logger.error({ err }, "ops event emit failed");
     }
@@ -111,12 +111,12 @@ export function createOpsService(deps: {
     windows.set(id, { timer });
   };
   /** 창 끝 — 모은 것이 있으면 내보내고 창을 한 번 더 연다(폭주 중에는 창마다 한 번). 없으면 창을 닫는다 */
-  const flushWindow = (id: string) => {
+  const flushWindow = async (id: string) => {
     const pending = windows.get(id)?.pending;
     windows.delete(id);
     if (!pending) return;
     log(pending.event, { coalesced: pending.coalesced });
-    emit([pending.event]);
+    await emit([pending.event]);
     openWindow(id);
   };
   /** resolve·ack 가 그 줄의 새 상태를 즉시 보냈다 — 모은 옛 상태를 창 끝에 다시 보내지 않는다 */
@@ -126,7 +126,7 @@ export function createOpsService(deps: {
   };
 
   return {
-    record(input) {
+    async record(input) {
       let recorded: { event: OpsEvent; change: store.OpsRecordChange };
       try {
         recorded = store.recordEventChange(db, workspaceId, input, now());
@@ -152,12 +152,12 @@ export function createOpsService(deps: {
         windows.delete(event.id);
       }
       log(event);
-      emit([event]);
+      await emit([event]);
       openWindow(event.id);
       return event;
     },
 
-    resolve(kind, key, at = now()) {
+    async resolve(kind, key, at = now()) {
       let event: OpsEvent | null;
       try {
         event = store.resolveEvent(db, workspaceId, kind, key, at);
@@ -172,11 +172,11 @@ export function createOpsService(deps: {
         "ops event",
       );
       dropPending(event.id);
-      emit([event]);
+      await emit([event]);
       return event;
     },
 
-    ack(upTo) {
+    async ack(upTo) {
       const at = now();
       const acked = store.ackEvents(db, workspaceId, upTo ?? at, at);
       if (acked.length > 0) {
@@ -184,7 +184,7 @@ export function createOpsService(deps: {
         refreshUnacked();
       }
       for (const event of acked) dropPending(event.id);
-      emit(acked);
+      await emit(acked);
       return acked.length;
     },
 
@@ -203,14 +203,14 @@ export function createOpsService(deps: {
       return removed;
     },
 
-    close() {
+    async close() {
       closed = true;
       for (const [id, window] of windows) {
         clearTimeout(window.timer);
         windows.delete(id);
         if (window.pending) {
           log(window.pending.event, { coalesced: window.pending.coalesced });
-          emit([window.pending.event]);
+          await emit([window.pending.event]);
         }
       }
     },

@@ -51,7 +51,7 @@ export type Sections = {
   /** 저장된 뒤에 할 일(소켓으로 보내기) — 되돌리면 하지 않는다. 트랜잭션 밖이면 바로 한다. 순서는 저장된 순서와 같다 */
   afterCommit(work: () => void): void;
   /**
-   * 지금 구역에 바로 이어 돌 일을 띄운다 — `work` 가 곧바로 여는 구역은 줄의 맨 앞에 선다. 사이에 아무도 끼지 않으면서도, `work` 가 구역
+   * 지금 구역에 바로 이어 돌 일을 띄운다 — `work` 가 곧바로 여는 구역은 줄의 맨 앞에 선다(여럿이면 띄운 순서대로). 사이에 아무도 끼지 않으면서도, `work` 가 구역
    * 밖에서 오래 걸릴 때 줄을 막지 않는다. 지금 구역 안에서 그 결과를 기다리지 않는다(서로 기다린다)
    */
   follow<T>(work: () => T): T;
@@ -73,6 +73,8 @@ export type Sections = {
  */
 export function createSections(sqlite: Database): Sections {
   const line: (() => void)[] = [];
+  /** 줄 앞쪽에서 이어 띄운(follow) 일의 수 — 뒤에 이어 띄운 것은 이들 다음에 선다 */
+  let ahead = 0;
   let busy = false;
   let first = false;
   let slow: ((entered: Error) => void) | undefined;
@@ -82,13 +84,18 @@ export function createSections(sqlite: Database): Sections {
     return scope?.open && scope.line === line ? scope : undefined;
   };
 
-  async function enter(ahead = false): Promise<void> {
-    if (busy) await new Promise<void>((resolve) => (ahead ? line.unshift(resolve) : line.push(resolve)));
+  async function enter(following = false): Promise<void> {
+    if (busy)
+      await new Promise<void>((resolve) => {
+        if (following) line.splice(ahead++, 0, resolve);
+        else line.push(resolve);
+      });
     else busy = true;
   }
   /** 줄이 있으면 자리를 넘긴다(busy 는 그대로) — 풀었다 다시 잡으면 그 틈에 온 일이 새치기한다 */
   function leave(): void {
     const next = line.shift();
+    if (ahead > 0) ahead--;
     if (next) next();
     else busy = false;
   }

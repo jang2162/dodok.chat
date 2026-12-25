@@ -54,12 +54,12 @@ export const gatewayEventKey = (gatewayId: string): string => `gateway:${gateway
  * 것으로 본다. 꺼진 Gateway 는 고장이 아니다 — 재던 끊김을 멈추고 열린 줄을 닫는다. 목록에서 빠진(지운) Gateway 도 같다.
  * Gateway 가 없으면 아무것도 남기지 않는다
  */
-export function watchConnections(
+export async function watchConnections(
   adapter: Pick<AgentAdapter, "status" | "onEvent">,
   ops: Pick<OpsService, "record" | "resolve">,
   delayMs = DISCONNECT_EVENT_MS,
   later: Later = inOrder(),
-): { close(): void } {
+): Promise<{ close(): void }> {
   const failed = () => {}; // ops 가 스스로 로그를 남긴다
   const watchSide = (kind: DownKind, key: string, name: () => string) => {
     let up: boolean | undefined;
@@ -69,13 +69,13 @@ export function watchConnections(
       timer = undefined;
     };
     return {
-      observe(next: boolean) {
+      async observe(next: boolean) {
         if (next === up) return;
         up = next;
         stopTimer();
         if (next) {
           // 열린 줄이 없으면 null — 이 프로세스가 연 줄이 아니어도(앞 프로세스가 끊긴 채 죽음) 붙은 순간 닫는다
-          ops.resolve(kind, key);
+          await ops.resolve(kind, key);
           return;
         }
         timer = setTimeout(() => {
@@ -91,9 +91,9 @@ export function watchConnections(
         timer.unref();
       },
       /** 꺼짐·지움 — 재던 끊김을 버리고 열린 줄을 닫는다 */
-      settle() {
+      async settle() {
         stopTimer();
-        ops.resolve(kind, key);
+        await ops.resolve(kind, key);
       },
       close: stopTimer,
     };
@@ -106,7 +106,7 @@ export function watchConnections(
   const watched = new Map<string, Watched>();
   // 열린 줄을 이미 닫은 꺼진 Gateway — status 이벤트마다 다시 닫으러 가지 않는다
   const settled = new Set<string>();
-  const observe = (status: ReturnType<AgentAdapter["status"]>) => {
+  const observe = async (status: ReturnType<AgentAdapter["status"]>) => {
     // Gateway·플러그인 줄은 OpenClaw 어댑터의 것이다 — 다른 어댑터의 상태는 건드리지 않는다
     if (status.provider !== "openclaw") return;
     const live = new Set<string>();
@@ -117,12 +117,12 @@ export function watchConnections(
         const off = watched.get(entry.id);
         watched.delete(entry.id);
         if (off) {
-          off.gateway.settle();
-          off.plugin.settle();
+          await off.gateway.settle();
+          await off.plugin.settle();
         } else {
           // 앞 프로세스가 열어 둔 줄 — 꺼진 채 부팅해도 닫는다
-          ops.resolve("gateway_down", gatewayEventKey(entry.id));
-          ops.resolve("plugin_down", gatewayEventKey(entry.id));
+          await ops.resolve("gateway_down", gatewayEventKey(entry.id));
+          await ops.resolve("plugin_down", gatewayEventKey(entry.id));
         }
         continue;
       }
@@ -140,22 +140,22 @@ export function watchConnections(
         watched.set(entry.id, w);
       }
       w.name = entry.name;
-      w.gateway.observe(entry.gateway === "connected");
-      w.plugin.observe(entry.bridge === "connected");
+      await w.gateway.observe(entry.gateway === "connected");
+      await w.plugin.observe(entry.bridge === "connected");
     }
     const listed = new Set(status.gateways.map((entry) => entry.id));
     for (const [id, w] of watched) {
       if (live.has(id)) continue;
       watched.delete(id);
-      w.gateway.settle();
-      w.plugin.settle();
+      await w.gateway.settle();
+      await w.plugin.settle();
     }
     for (const id of settled) if (!listed.has(id)) settled.delete(id);
   };
   const off = adapter.onEvent((e) => {
     if (e.kind === "status") later(async () => observe(e.status), failed);
   });
-  observe(adapter.status());
+  await observe(adapter.status());
   return {
     close() {
       off();
@@ -178,11 +178,11 @@ export function gatewayPin(version: string | null): { pinned: string; drift: boo
  * 기억과 같으면 아무것도 하지 않는다 — untested 는 그 Gateway 의 버전이 바뀔 때마다 한 번. 지운 Gateway 면 아무것도 하지 않는다.
  * DB 오류는 던진다(부르는 쪽이 로그로 끝낸다)
  */
-export function observeGatewayVersion(
+export async function observeGatewayVersion(
   gateway: { id: string; name: string },
   version: string | null,
   deps: { db: Db; workspaceId: string; ops: Pick<OpsService, "record"> },
-): void {
+): Promise<void> {
   if (version === null) return;
   const { db, workspaceId, ops } = deps;
   const row = getGatewayRow(db, workspaceId, gateway.id);
@@ -190,14 +190,14 @@ export function observeGatewayVersion(
   const last = row.lastVersion;
   const key = gatewayEventKey(gateway.id);
   if (last !== null)
-    ops.record({
+    await ops.record({
       kind: "gateway_version_changed",
       key,
       severity: "warn",
       detail: { from: last, to: version, gatewayName: gateway.name },
     });
   if (version !== OPENCLAW_PINNED_VERSION)
-    ops.record({
+    await ops.record({
       kind: "gateway_version_untested",
       key: `${key}:${version}`,
       severity: "info",
@@ -212,7 +212,7 @@ export function observeGatewayVersion(
  * 값과 다르면 observeGatewayVersion 을 부른다. 꺼진 Gateway 는 보지 않는다. DB 오류는 logger.error 한 줄로 끝낸다 — 연결 처리를
  * 막지 않는다
  */
-export function watchGatewayVersion(
+export async function watchGatewayVersion(
   adapter: Pick<AgentAdapter, "status" | "onEvent"> & Pick<OpenClawGateways, "gatewaySetupDetails">,
   deps: {
     db: Db;
@@ -221,10 +221,10 @@ export function watchGatewayVersion(
     logger: Pick<Logger, "error">;
     later?: Later;
   },
-): { close(): void } {
+): Promise<{ close(): void }> {
   const later = deps.later ?? inOrder();
   const seen = new Map<string, string>();
-  const check = () => {
+  const check = async () => {
     const status = adapter.status();
     if (status.provider !== "openclaw") return;
     const versions = new Map(adapter.gatewaySetupDetails().map((d) => [d.id, d.gateway.version]));
@@ -234,7 +234,7 @@ export function watchGatewayVersion(
       if (version === null || version === seen.get(gateway.id)) continue;
       seen.set(gateway.id, version);
       try {
-        observeGatewayVersion(gateway, version, deps);
+        await observeGatewayVersion(gateway, version, deps);
       } catch (err) {
         deps.logger.error({ err, gatewayId: gateway.id }, "gateway version check failed");
       }
@@ -249,7 +249,7 @@ export function watchGatewayVersion(
         (err) => deps.logger.error({ err }, "gateway version check failed"),
       );
   });
-  check();
+  await check();
   return { close: off };
 }
 
@@ -410,14 +410,14 @@ const MAX_DETAIL_CHARS = 200;
  */
 export function watchRunFailures(bus: ServerBus, ops: Pick<OpsService, "record">): { close(): void } {
   const counted = new Set<string>();
-  const off = bus.on("run.state", ({ run }: { run: RunState }) => {
+  const off = bus.on("run.state", async ({ run }: { run: RunState }) => {
     if (run.status !== "error" || counted.has(run.id)) return;
     counted.add(run.id);
     if (counted.size > RUN_FAILED_MEMORY) {
       const oldest = counted.values().next().value;
       if (oldest !== undefined) counted.delete(oldest);
     }
-    ops.record({
+    await ops.record({
       kind: "run_failed",
       key: `agent:${run.agentId}`,
       severity: "warn",

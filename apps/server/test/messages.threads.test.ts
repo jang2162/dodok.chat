@@ -133,7 +133,7 @@ describe("스레드 답글 저장·요약", () => {
   it("시스템 메시지도 스레드에 남고 답글 수에 든다", async () => {
     const t = setup();
     const root = await t.human("루트");
-    const notice = createSystemMessage(t.db, t.bus, {
+    const notice = await createSystemMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       kind: "run_error",
       bodyMd: "실패",
@@ -211,7 +211,7 @@ describe("스레드 답글 저장·요약", () => {
 
   it("participants — automation 루트 작성자는 넣지 않는다", async () => {
     const t = setup();
-    const root = createAutomationMessage(t.db, t.bus, {
+    const root = await createAutomationMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       automationId: uuid(),
       bodyMd: "자동화 글",
@@ -237,7 +237,7 @@ describe("스레드 답글 저장·요약", () => {
     const dev = t.agent("dev");
     const root = await t.agentSays(dev.id, "에이전트 루트");
     await t.human("사람 답", { threadRootId: root.id });
-    createSystemMessage(t.db, t.bus, {
+    await createSystemMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       kind: "run_error",
       bodyMd: "실패",
@@ -296,14 +296,14 @@ describe("스레드 답글 저장·요약", () => {
     for (const threadRootId of [reply.id, foreign.id, uuid()]) {
       await expect(async () => t.human("x", { threadRootId })).rejects.toThrow(invalid);
       await expect(async () => t.agentSays(dev.id, "x", threadRootId)).rejects.toThrow(invalid);
-      expect(() =>
+      await expect(async () =>
         createSystemMessage(t.db, t.bus, {
           conversationId: channelConversation(t.db, t.channel.id),
           kind: "run_error",
           bodyMd: "x",
           threadRootId,
         }),
-      ).toThrow(invalid);
+      ).rejects.toThrow(invalid);
     }
     expect({ created: t.created.length, updated: t.updated.length }).toEqual(before);
     expect(listMessages(t.db, t.channel.id, { limit: 50, scope: "all" }).messages).toHaveLength(2);
@@ -404,15 +404,15 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     const reply = await t.agentSays(ops.id, "둘에게 넘긴다", root.id);
     runFor(t, dev.id, reply);
     runFor(t, dev.id, reply);
-    expect(markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
+    expect(await markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
     expect(getMessage(t.db, reply.id)?.alsoInChannel).toBeUndefined();
     runFor(t, fin.id, reply);
     t.updated.length = 0;
-    expect(markMultiCallInChannel(t.db, t.bus, reply.id)?.alsoInChannel).toBe(true);
+    expect((await markMultiCallInChannel(t.db, t.bus, reply.id))?.alsoInChannel).toBe(true);
     expect(getMessage(t.db, reply.id)?.alsoInChannel).toBe(true);
     expect(t.updated.map((m) => [m.id, m.alsoInChannel])).toEqual([[reply.id, true]]);
     // 이미 켰으면 다시 알리지 않는다
-    expect(markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
+    expect(await markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
     expect(t.updated).toHaveLength(1);
     // 채널(세션) 타임라인에 든다
     const page = listMessages(t.db, t.channel.id, { limit: 50, scope: "channel" });
@@ -427,7 +427,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     const reply = await t.human("@dev 봐줘", { threadRootId: root.id, alsoInChannel: false });
     runFor(t, dev.id, reply);
     runFor(t, fin.id, reply);
-    expect(markMultiCallInChannel(t.db, t.bus, reply.id)?.alsoInChannel).toBe(true);
+    expect((await markMultiCallInChannel(t.db, t.bus, reply.id))?.alsoInChannel).toBe(true);
   });
 
   it("사람이 「채널에도 보내기」를 끈 글(에이전트 둘을 멘션했는데 0)은 런이 둘이어도 켜지 않는다", async () => {
@@ -438,7 +438,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     const reply = await t.human("@dev @fin 봐줘", { threadRootId: root.id, alsoInChannel: false });
     runFor(t, dev.id, reply);
     runFor(t, fin.id, reply);
-    expect(markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
+    expect(await markMultiCallInChannel(t.db, t.bus, reply.id)).toBeUndefined();
     expect(getMessage(t.db, reply.id)?.alsoInChannel).toBeUndefined();
   });
 
@@ -449,7 +449,7 @@ describe("markMultiCallInChannel — 스레드 안 다중 호출도 채널에(�
     const top = await t.human("최상위");
     runFor(t, dev.id, top);
     runFor(t, fin.id, top);
-    expect(markMultiCallInChannel(t.db, t.bus, top.id)).toBeUndefined();
+    expect(await markMultiCallInChannel(t.db, t.bus, top.id)).toBeUndefined();
     expect(getMessage(t.db, top.id)?.alsoInChannel).toBeUndefined();
   });
 });
@@ -1030,7 +1030,7 @@ describe("wire·REST — 스레드", () => {
     const updated = waitFor(socket, "message.updated", (p) => p.message.id === root.id);
     const bare = getMessage(app.db, root.id);
     expect(bare?.threadSummary).toBeUndefined();
-    app.bus.emit("message.updated", { message: bare as Message });
+    await app.bus.emit("message.updated", { message: bare as Message });
     expect((await updated).message.threadSummary).toMatchObject({ count: 1 });
   });
 

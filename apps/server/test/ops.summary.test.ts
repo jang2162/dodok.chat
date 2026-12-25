@@ -82,9 +82,9 @@ function run(
 }
 
 /** clock 을 at 으로 옮겨 run_limit 사건을 남긴다(관문이 남기는 모양) */
-function blocked(key: string, at: Date): void {
+async function blocked(key: string, at: Date): Promise<void> {
   clock = at;
-  ops.record({ kind: "run_limit", key, severity: "warn", detail: { limit: 1 } });
+  await ops.record({ kind: "run_limit", key, severity: "warn", detail: { limit: 1 } });
   clock = NOW;
 }
 
@@ -113,9 +113,9 @@ describe("runsSummary 기간", () => {
     expect(summary(7).days).toBe(7);
   });
 
-  it("run_limit 사건도 같은 기간 — lastAt 이 기간 안인 줄만", () => {
-    blocked(`channel:${general}`, DAY(24, 23, 30)); // 어제 — 7일에만
-    blocked(`channel:${random}`, DAY(18, 23, 0)); // 7일 전 — 어디에도 없다
+  it("run_limit 사건도 같은 기간 — lastAt 이 기간 안인 줄만", async () => {
+    await blocked(`channel:${general}`, DAY(24, 23, 30)); // 어제 — 7일에만
+    await blocked(`channel:${random}`, DAY(18, 23, 0)); // 7일 전 — 어디에도 없다
     expect(row(summary(1).byChannel, general)?.blocked).toBe(0);
     expect(row(summary(7).byChannel, general)?.blocked).toBe(1);
     expect(row(summary(7).byChannel, random)).toBeUndefined();
@@ -147,12 +147,12 @@ describe("runsSummary 합계", () => {
     expect(row(s.byAgent, fin)).toMatchObject({ name: "Fin", runs: 2, failed: 1, aborted: 1 });
   });
 
-  it("blocked 는 채널 한도 사건만 채널 행에 — 워크스페이스 차단은 어느 행에도 없다, 런 없이 막히기만 한 채널도 행이 있다", () => {
+  it("blocked 는 채널 한도 사건만 채널 행에 — 워크스페이스 차단은 어느 행에도 없다, 런 없이 막히기만 한 채널도 행이 있다", async () => {
     const quiet = createChannel(db, { workspaceId, createdBy: userId, name: "quiet" }).id;
-    blocked(`channel:${general}`, DAY(25, 11));
-    blocked(`channel:${general}`, DAY(25, 11, 30)); // 같은 줄로 묶여 count 2
-    blocked(`channel:${quiet}`, DAY(25, 11));
-    blocked("workspace", DAY(25, 11));
+    await blocked(`channel:${general}`, DAY(25, 11));
+    await blocked(`channel:${general}`, DAY(25, 11, 30)); // 같은 줄로 묶여 count 2
+    await blocked(`channel:${quiet}`, DAY(25, 11));
+    await blocked("workspace", DAY(25, 11));
     const s = summary(1);
     expect(row(s.byChannel, general)?.blocked).toBe(2);
     expect(row(s.byChannel, quiet)).toEqual({
@@ -208,8 +208,8 @@ describe("runsSummary DM", () => {
     run(general, dev, DAY(25, 9));
     run(mine.id, dev, DAY(25, 9), "done");
     run(theirs.id, fin, DAY(25, 10), "error");
-    blocked(`channel:${theirs.id}`, DAY(25, 11));
-    blocked(`channel:${quiet.id}`, DAY(25, 11)); // 런 없이 막히기만 한 DM 도 같은 줄로
+    await blocked(`channel:${theirs.id}`, DAY(25, 11));
+    await blocked(`channel:${quiet.id}`, DAY(25, 11)); // 런 없이 막히기만 한 DM 도 같은 줄로
     const s = summary(1);
     expect(OpsRunsSummary.parse(s)).toEqual(s);
     expect(s.byChannel.filter((r) => r.kind === "dm")).toEqual([
@@ -385,8 +385,8 @@ describe("runsSummary usage", () => {
     expect(row(s.byAgent, dev)).not.toHaveProperty("costEstimated");
   });
 
-  it("런 없이 막히기만 한 채널 행에는 믿는 런이 없으니 tokens·costUsd 키가 없다", () => {
-    blocked(`channel:${random}`, DAY(25, 11));
+  it("런 없이 막히기만 한 채널 행에는 믿는 런이 없으니 tokens·costUsd 키가 없다", async () => {
+    await blocked(`channel:${random}`, DAY(25, 11));
     const r = row(summary(1, new Set(["codex"])).byChannel, random);
     expect(r).toMatchObject({ runs: 0, blocked: 1 });
     expect(r).not.toHaveProperty("tokens");

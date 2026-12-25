@@ -84,7 +84,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
       const { role } = parseBody(UpdateMemberRoleBody, request.body);
       const actor = sessionUser(request);
       const member = changeRole(ctx.db, actor.workspaceId, actor.id, userId, role);
-      broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
+      await broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
       return { member };
     }),
   );
@@ -104,7 +104,7 @@ export function registerMemberManageRoutes(fastify: FastifyInstance, ctx: Member
         const { userId } = parseParams(MemberParams, request.params);
         const actor = sessionUser(request);
         await change({ ...ctx, workspaceId: actor.workspaceId }, actor.id, userId);
-        broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
+        await broadcastPeople(ctx.bus, ctx.db, actor.workspaceId);
         const member = listMembers(ctx.db, actor.workspaceId).find((m) => m.id === userId);
         if (!member) throw apiError("NOT_FOUND", "member not found");
         return { member };

@@ -266,7 +266,11 @@ describe("DELETE /api/v1/messages/:id — 지우기", () => {
         },
         [{ position: 0, agentId: agent.id, runId: null, blockedReason: "agent_unavailable" }],
       );
-      const system = createSystemMessage(app.db, app.bus, { conversationId, kind: "info", bodyMd: "알림" });
+      const system = await createSystemMessage(app.db, app.bus, {
+        conversationId,
+        kind: "info",
+        bodyMd: "알림",
+      });
       const targets = [card.id, delegation.id, system.id];
       for (const id of targets) {
         const res = await del(id, owner);
