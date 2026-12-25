@@ -480,7 +480,7 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
         await ctx.db.section(async () => {
           // 없는 승인과 남의 DM 의 승인은 역할 판정(403)보다 먼저 같은 404(승인 서비스와 같은 문구) — member 가 403·404 로 둘을 가르지
           // 못하게(auth/channel-access.ts). 다른 워크스페이스의 승인은 승인 서비스가 지금처럼 거절한다
-          const approval = getApproval(ctx.db, approvalId);
+          const approval = await getApproval(ctx.db, approvalId);
           const approvalChannel = approval && getChannel(ctx.db, approval.channelId, ctx.workspaceId);
           if (!approval || (approvalChannel && !canReadChannel(ctx.db, { userId }, approvalChannel)))
             throw apiError("NOT_FOUND", "approval not found");

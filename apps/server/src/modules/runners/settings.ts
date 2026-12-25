@@ -219,20 +219,23 @@ export function runnerSettingsHooks(deps: {
   logger: { warn(obj: object, msg: string): void };
   push: (tokenId: string, apply: RunnerSettingsApply) => Promise<unknown>;
 }): {
-  settingsFor: (tokenId: string, hello: RunnerHello) => RunnerSettingsApply | null;
-  onSettingsReport: (tokenId: string, report: RunnerSettingsReport) => void;
+  settingsFor: (tokenId: string, hello: RunnerHello) => Promise<RunnerSettingsApply | null>;
+  onSettingsReport: (tokenId: string, report: RunnerSettingsReport) => Promise<void>;
 } {
   return {
-    settingsFor: (tokenId, hello) => seedRunnerSettings(deps.db, tokenId, hello),
-    onSettingsReport: (tokenId, report) => {
+    settingsFor: (tokenId, hello) => deps.db.section(async () => seedRunnerSettings(deps.db, tokenId, hello)),
+    onSettingsReport: async (tokenId, report) => {
       let next: RunnerSettingsApply | null;
       try {
-        next = reconcileRunnerSettings(deps.db, tokenId, report);
+        next = await deps.db.section(async () => reconcileRunnerSettings(deps.db, tokenId, report));
       } catch (err) {
         deps.logger.warn({ err, tokenId }, "runner settings reconcile failed");
         return;
       }
-      if (next) void deps.push(tokenId, next);
+      if (next) {
+        const apply = next;
+        void deps.db.detached(() => deps.push(tokenId, apply));
+      }
     },
   };
 }

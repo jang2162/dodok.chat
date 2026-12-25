@@ -269,7 +269,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       },
     });
     undo.push({ step: "db", run: async () => db.$client.close() });
-    const workspaceId = ensureWorkspace(db, config.DODOK_WORKSPACE_NAME);
+    undo.push({ step: "sections", run: () => db.idle() }); // 되돌리는 사이 시작된 구역이 닫힌 DB 에 쓰지 않게
+    const workspaceId = await ensureWorkspace(db, config.DODOK_WORKSPACE_NAME);
     const auth = createAuth(db, config, logger);
     const { userId: ownerUserId } = await bootstrapOwner(db, auth, config, workspaceId);
     // 핸드셰이크와 첨부 HTTP 가 같은 검증을 쓴다 — 토큰 id 와 그 토큰의 Gateway. 꺼진·승인 전 Gateway 의 토큰은 핸드셰이크에서
@@ -416,6 +417,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 러너(러너 스펙 2장) — 사람 머신의 러너가 /runner 로 붙어 온다. 최종 답·post 는 OpenClaw 정본과 같은 자리로 저장한다
     // 러너 첨부 GET 의 읽기 범위를 이 어댑터에 묻는다(판정 R5) — 어댑터가 없으면(테스트의 가짜 runner) 열린 런도 없다
     let runnerAdapter: RunnerAdapter | undefined;
+    // 어댑터의 상태는 기다리지 않고 답한다 — 러너 토큰의 수는 여기 들고 있다가 발급·폐기 때 다시 센다
+    let runnerTokenCount = await activeRunnerTokenCount(db, workspaceId);
     if (
       (deps.runnerAdapter ?? deps.adapters === undefined) &&
       !adapters.some((a) => a.provider === "runner")
@@ -430,13 +433,13 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         now: limitClock,
         serverVersion,
         logger: logger.child({ mod: "runner-adapter" }),
-        channelName: (channelId) => getChannel(db, channelId, workspaceId)?.name,
+        channelName: (channelId) => db.section(async () => getChannel(db, channelId, workspaceId)?.name),
         onOutbound: async (message, connectionId) => {
           const { messageId } = await orchestrator.onCanonical(message, "runner", connectionId);
           if (messageId === undefined) throw new Error("canonical store returned no message id");
           return { messageId };
         },
-        tokenCount: () => activeRunnerTokenCount(db, workspaceId),
+        tokenCount: () => runnerTokenCount,
         onControlCall: (connectionId, call, peer) =>
           controlCall(principalForRunner(db, connectionId, call.runId, peer.outOfScope), call),
         // 백그라운드 작업(백그라운드 작업 스펙 5.5) — 둘 다 있어야 어댑터가 hello 결과에 backgroundTasks 를 알린다
@@ -445,7 +448,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         // 있으면 어댑터가 hello 결과에 subagentEvents 를 알린다(서브에이전트 보기 스펙 S13)
         onSubagentEvents: (connectionId, p) => background.onSubagentEvents(connectionId, p),
         agentDefinition: (agentId, tokenId, conversationId) =>
-          runnerAgentDefinition(db, workspaceId, agentId, tokenId, conversationId),
+          db.section(async () => runnerAgentDefinition(db, workspaceId, agentId, tokenId, conversationId)),
         // 러너 소켓마다 버킷(러너 스펙 밖 — 이월 「러너 프레임 속도 제한」). 사건은 어댑터가 주소별 1분에 한 번만 부른다
         frameLimit: {
           buckets: () => ({
@@ -492,7 +495,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       workspaceId,
       timeouts: deps.timeouts,
       appOrigin: config.PUBLIC_URL,
-      skillAliases: (agent) => agentCommands.skillAliases(db, agent),
+      skillAliases: async (agent) => agentCommands.skillAliases(db, agent),
       ...(deps.backgroundResyncMs === undefined ? {} : { backgroundResyncMs: deps.backgroundResyncMs }),
     });
     orchestrator = services.orchestrator;
@@ -504,15 +507,15 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     undo.push({ step: "delegations", run: async () => services.delegations.stop() });
     undo.push({ step: "background", run: async () => services.background.close() });
     // 운영 사건 보존: 30일 지난 줄을 지금 한 번, 그 뒤 하루 한 번 지운다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
-    const sweepOps = () => {
+    const sweepOps = async () => {
       try {
         services.ops.sweep();
       } catch (err) {
         logger.error({ err }, "ops sweep failed");
       }
     };
-    sweepOps();
-    const opsSweepTimer = setInterval(sweepOps, OPS_SWEEP_INTERVAL_MS);
+    await sweepOps();
+    const opsSweepTimer = setInterval(() => later(sweepOps, eventFailed), OPS_SWEEP_INTERVAL_MS);
     opsSweepTimer.unref();
     const closeOps = async () => {
       clearInterval(opsSweepTimer);
@@ -520,7 +523,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     };
     undo.push({ step: "ops", run: closeOps });
     // 만료 세션: 지금 한 번, 그 뒤 주기마다. 실패는 로그만 남기고 부팅·주기를 막지 않는다
-    const sweepSessions = () => {
+    const sweepSessions = async () => {
       try {
         const ids = sweepExpiredSessions(io, db);
         if (ids.length > 0) logger.info({ count: ids.length }, "expired sessions swept");
@@ -528,9 +531,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         logger.error({ err }, "session sweep failed");
       }
     };
-    sweepSessions();
+    await sweepSessions();
     const sessionSweepTimer = setInterval(
-      sweepSessions,
+      () => later(sweepSessions, eventFailed),
       deps.sessionSweepIntervalMs ?? SESSION_SWEEP_INTERVAL_MS,
     );
     sessionSweepTimer.unref();
@@ -648,11 +651,11 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 꺼진(또는 아직 승인되지 않은) Gateway 의 토큰은 401 이되 실패로 세지 않는다. 첨부 HTTP 는 핸드셰이크와 같은 값 — 어댑터에 넘기는
     // gatewayConfig 의 enabled(켜짐 && 승인)를 그대로 본다(승인 전에는 이 서버의 일에 끼지 않는다, 연결 탭 통합 스펙 5.4).
     // 설치 파일(plugin.tgz 등)은 켜짐만 본다 — 승인 전에도 미리 설치해 둘 수 있어야 한다(같은 절)
-    const acceptBridgeGateway = (gatewayId: string) => {
+    const acceptBridgeGateway = async (gatewayId: string) => {
       const row = getGatewayRow(db, workspaceId, gatewayId);
       return row !== undefined && gatewayConfig(row).enabled;
     };
-    const acceptInstallerGateway = (gatewayId: string) =>
+    const acceptInstallerGateway = async (gatewayId: string) =>
       getGatewayRow(db, workspaceId, gatewayId)?.enabled === true;
     const agentTokenGuard: AgentTokenGuard = {
       guard: bridgeGuard,
@@ -809,7 +812,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       const detail = registry.forProvider("runner")?.setupDetail();
       return detail?.provider === "runner" ? detail.runners : [];
     };
-    const setupStatus = () =>
+    const setupStatus = async () =>
       buildSetupStatus({
         gateways: listGatewayRows(db, workspaceId),
         details: openclaw.gatewaySetupDetails(),
@@ -825,7 +828,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // (팬아웃이 사람마다 거른다) 연결 목록이 바뀌었다고 알린다(연결 탭 통합 스펙 5.3)
     const emitSetupStatus = async () => {
       try {
-        await bus.emit("setup.status", { status: setupStatus() });
+        await bus.emit("setup.status", { status: await setupStatus() });
       } catch (err) {
         logger.error({ err }, "setup status emit failed");
       }
@@ -913,7 +916,10 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
           route: "self",
           verified,
         }),
-      changed: emitSetupStatus,
+      changed: async () => {
+        runnerTokenCount = await activeRunnerTokenCount(db, workspaceId);
+        await emitSetupStatus();
+      },
     });
     registerConnectionRoutes(fastify, {
       auth,
@@ -953,7 +959,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger,
       route: (message) => services.router.routeMessage(message),
     };
-    const workspaceTimeZone = () => getOpsSettings(db, workspaceId, logger).timeZone;
+    const workspaceTimeZone = async () => getOpsSettings(db, workspaceId, logger).timeZone;
     registerAutomationRoutes(fastify, {
       auth,
       db,
@@ -989,7 +995,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       ...opsStatusContext,
       auth,
       // 붙은 어댑터에 등록된 에이전트의 프로그램 — 러너 어댑터는 늘 붙으므로, 러너 에이전트가 없는 배포는 OpenClaw 만 쓰는 배포와 같다
-      programsInUse: () =>
+      programsInUse: async () =>
         programsWithAgents(
           db,
           workspaceId,
@@ -1010,7 +1016,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       approvals: services.approvals,
       channels: routeContext,
       agents: routeContext,
-      opsStatus: () => buildOpsStatus(opsStatusContext),
+      opsStatus: async () => buildOpsStatus(opsStatusContext),
       // 「이 러너 설정 제어」 도구(러너 봇 2부 스펙 T8) — 러너 REST 와 같은 함수·같은 대기열
       runner: runnerOps,
       appOrigin: config.PUBLIC_URL,
@@ -1039,7 +1045,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
             name: "database",
             check: async () => {
               if (shuttingDown) throw new Error("shutting down");
-              if (!pingDb(db, logger)) throw new Error("database unavailable");
+              if (!(await pingDb(db, logger))) throw new Error("database unavailable");
             },
           },
         ],
@@ -1050,7 +1056,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     fastify.get(
       "/healthz",
       inSection(db, async (_request, reply) => {
-        const dbOk = pingDb(db, logger);
+        const dbOk = await pingDb(db, logger);
         return reply.status(dbOk ? 200 : 503).send({ ok: dbOk, db: dbOk ? "ok" : "error" });
       }),
     );
@@ -1068,7 +1074,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
         ),
     });
     /** 연결이 살아 있는 에이전트 — OpenClaw 는 그 Gateway 의 플러그인이 붙음, 러너는 묶인 토큰의 러너가 붙음 */
-    const connectedAgentIds = (): ReadonlySet<string> => {
+    const connectedAgentIds = async (): Promise<ReadonlySet<string>> => {
       const gateways = new Set(
         openclaw
           .gatewaySetupDetails()
@@ -1077,16 +1083,18 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       );
       const runnerTokens = new Set(runnerDetail().map((r) => r.tokenId));
       return new Set(
-        db
-          .select({
-            id: agentsTable.id,
-            gatewayId: agentsTable.gatewayId,
-            runnerTokenId: agentsTable.runnerTokenId,
-            provider: agentsTable.provider,
-          })
-          .from(agentsTable)
-          .where(eq(agentsTable.workspaceId, workspaceId))
-          .all()
+        (
+          await db
+            .select({
+              id: agentsTable.id,
+              gatewayId: agentsTable.gatewayId,
+              runnerTokenId: agentsTable.runnerTokenId,
+              provider: agentsTable.provider,
+            })
+            .from(agentsTable)
+            .where(eq(agentsTable.workspaceId, workspaceId))
+            .all()
+        )
           .filter((a) =>
             a.provider === "runner"
               ? a.runnerTokenId !== null && runnerTokens.has(a.runnerTokenId)
@@ -1175,6 +1183,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       logger,
     );
     undo.push({ step: "push-triggers", run: async () => pushTriggers.close() });
+    undo.push({ step: "received", run: () => db.idle() }); // 이미 받은 이벤트는 구독을 떼기 전에 끝낸다
 
     await services.orchestrator.recoverOnBoot();
     // 닫기 예약 중이던 서브세션 — 예약한 런이 이미 끝났으면 닫는다. 위임 복구보다 먼저(닫힘이 위임을 풀 수 있다)
@@ -1212,6 +1221,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     /** 스펙 2장 종료 순서. 진행 중 런은 그대로 두고 다음 부팅의 recoverOnBoot 가 닫는다. */
     const shutdown = async () => {
       shuttingDown = true; // ① 새 wire 연결 거부
+      await step("received", () => db.idle()); // 이미 받은 이벤트는 구독을 떼기 전에 끝낸다(푸시·사건 기록)
       await step("watch", () => watch.close());
       // 사건을 남기는 감시는 ops 를 닫기 전에 끈다 — 그 뒤 기록은 창 없이 즉시 나간다(OpsService.close)
       await step("connections", () => connections.close());
@@ -1386,18 +1396,18 @@ export function startAttachmentSweeper(
 }
 
 /** 워크스페이스는 하나 — 있으면 그 id, 없으면 만든다. dev:fake 가 createApp 전에 시드를 넣을 때도 쓴다 */
-export function ensureWorkspace(db: DbOrTx, name: string): string {
-  const existing = db.select().from(workspaces).get();
+export async function ensureWorkspace(db: DbOrTx, name: string): Promise<string> {
+  const existing = await db.select().from(workspaces).get();
   if (existing) return existing.id;
   const id = uuidv7();
-  db.insert(workspaces).values({ id, name, createdAt: new Date() }).run();
+  await db.insert(workspaces).values({ id, name, createdAt: new Date() }).run();
   return id;
 }
 
 /** /healthz — 상수 대신 실제로 한 번 읽는다(리뷰 sc-t1 이월 6) */
-function pingDb(db: Db, logger: Logger): boolean {
+async function pingDb(db: Db, logger: Logger): Promise<boolean> {
   try {
-    db.get(sql`select 1`);
+    await db.get(sql`select 1`);
     return true;
   } catch (err) {
     logger.error({ err }, "healthz db check failed");

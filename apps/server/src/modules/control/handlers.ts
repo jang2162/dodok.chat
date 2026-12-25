@@ -111,7 +111,7 @@ export type HandlerContext = {
   workspaceId: string;
   channels: ChannelActionContext;
   agents: AgentActionContext;
-  opsStatus(): OpsStatus;
+  opsStatus(): Promise<OpsStatus>;
   now(): Date;
   /** 「이 러너 설정 제어」(러너 봇 2부 스펙 T8) — 러너 REST 와 같은 문맥. 없으면(러너 어댑터 없는 시험 앱) ADAPTER_UNAVAILABLE */
   runner?: RunnerOpsContext;

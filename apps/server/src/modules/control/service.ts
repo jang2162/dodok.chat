@@ -54,7 +54,7 @@ export type ControlDeps = {
   approvals: Pick<ApprovalsService, "openControl" | "closeControl">;
   channels: ChannelActionContext;
   agents: AgentActionContext;
-  opsStatus(): OpsStatus;
+  opsStatus(): Promise<OpsStatus>;
   /** 레이트리밋 시계(ms) — 테스트 주입. 기본 단조 시계 */
   now?: () => number;
   /** 카드 시각·검색 날짜의 벽시계 */

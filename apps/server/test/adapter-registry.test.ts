@@ -347,14 +347,14 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
       expiresAt: new Date(createdAt.getTime() + 600_000).toISOString(),
     };
     claude.emitApproval(approval);
-    await vi.waitFor(() =>
-      expect(approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId)).toMatchObject({
+    await vi.waitFor(async () =>
+      expect(await approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId)).toMatchObject({
         status: "pending",
         agentId: coder.id,
         runId: sent.input.runId,
       }),
     );
-    const stored = approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId);
+    const stored = await approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId);
 
     claude.scriptResolveApproval(() => {
       throw new AdapterError("ADAPTER_UNAVAILABLE", "no runner for this agent");
@@ -369,7 +369,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
       decision: "allow-once",
     });
     expect(openclaw.calls.resolveApproval.length).toBe(openclawResolves);
-    expect(approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId)?.status).toBe(
+    expect((await approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId))?.status).toBe(
       "pending",
     );
     await finish(sent.input.runId);

@@ -1019,12 +1019,12 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
         expiresAt: new Date(Date.now() + 120_000).toISOString(),
       };
       adapter.emitApproval(frame);
-      await vi.waitFor(() =>
-        expect(approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId)?.status).toBe(
+      await vi.waitFor(async () =>
+        expect((await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId))?.status).toBe(
           "pending",
         ),
       );
-      approval = approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
+      approval = await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
     }
     if (!approval) throw new Error("승인이 저장되지 않았다");
     return { approval, mia, jun, dev, group, conversationId, run };
@@ -1052,9 +1052,9 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
         app.services.approvals.resolve({ approvalId: approval.id, decision: "deny", userId: mia.id }),
       ).rejects.toMatchObject({ body: { code: "FORBIDDEN" } });
       expect(adapter.calls.resolveApproval.length).toBe(sentBefore);
-      expect(approvalStore.getApproval(app.db, approval.id)?.status).toBe("pending");
+      expect((await approvalStore.getApproval(app.db, approval.id))?.status).toBe("pending");
       expect(await resolve(jun)).toMatchObject({ ok: true });
-      expect(approvalStore.getApproval(app.db, approval.id)).toMatchObject({
+      expect(await approvalStore.getApproval(app.db, approval.id)).toMatchObject({
         status: "denied",
         decidedBy: jun.id,
       });

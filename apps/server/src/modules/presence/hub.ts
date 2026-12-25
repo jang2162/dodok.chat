@@ -41,7 +41,7 @@ export function createPresenceHub(deps: {
   db: Db;
   workspaceId: string;
   presence: Pick<Presence, "socketsOf">;
-  connectedAgentIds: () => ReadonlySet<string>;
+  connectedAgentIds: () => Promise<ReadonlySet<string>>;
   workingAgentIds: () => Promise<ReadonlySet<string>>;
   emit: (entries: PresenceEntry[]) => Promise<void>;
   graceMs?: number;
@@ -131,7 +131,7 @@ export function createPresenceHub(deps: {
   }
 
   async function agentEntries(): Promise<PresenceEntry[]> {
-    const connected = deps.connectedAgentIds();
+    const connected = await deps.connectedAgentIds();
     const working = await deps.workingAgentIds();
     return (
       await db

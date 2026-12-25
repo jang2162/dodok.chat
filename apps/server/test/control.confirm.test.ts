@@ -33,16 +33,16 @@ function track(result: Promise<ControlResult>): Pending {
 /** 그 런의 확인 카드가 열릴 때까지 — 카드는 call 안에서 동기로 열리지만 마이크로태스크 뒤라 행을 기다린다 */
 async function cardOf(app: App, runId: string): Promise<Approval> {
   let card: Approval | undefined;
-  await vi.waitFor(() => {
-    const row = app.db
+  await vi.waitFor(async () => {
+    const row = await app.db
       .select({ id: approvals.id })
       .from(approvals)
       .where(and(eq(approvals.runId, runId), eq(approvals.kind, "dodok_control")))
       .get();
     expect(row).toBeDefined();
-    card = app.services.approvals
-      .pendingForChannel(getRun(app.db, runId)?.channelId ?? "")
-      .find((a) => a.id === row?.id);
+    card = (await app.services.approvals.pendingForChannel(getRun(app.db, runId)?.channelId ?? "")).find(
+      (a) => a.id === row?.id,
+    );
     expect(card).toBeDefined();
   });
   return card as Approval;
@@ -107,7 +107,7 @@ describe("확인 카드", () => {
       description: "이름: 새이름",
     });
     expect(Date.parse(card.expiresAt) - Date.parse(card.createdAt)).toBe(600_000);
-    expect(getApprovalConnectionId(app.db, card.id)).toBeNull();
+    expect(await getApprovalConnectionId(app.db, card.id)).toBeNull();
     expect(requested).toHaveBeenCalledWith({ approval: card });
     await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("awaiting_approval"));
     expect(call.settled()).toBe(false);
@@ -601,6 +601,8 @@ describe("확인 카드 — 재시작", () => {
       status: "cancelled",
       reason: "run-aborted",
     });
-    expect(app.services.approvals.pendingForChannel(channel.id).map((a) => a.id)).not.toContain(card.id);
+    expect((await app.services.approvals.pendingForChannel(channel.id)).map((a) => a.id)).not.toContain(
+      card.id,
+    );
   });
 });

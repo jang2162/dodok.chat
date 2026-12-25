@@ -145,6 +145,9 @@ export const RUNNER_FS_ACK_TIMEOUT_MS = 10_000;
 /** worktree.create·worktree.remove 의 ack 상한 — git 이 체크아웃·삭제에 오래 걸릴 수 있다(워크트리 스펙 5.2) */
 export const RUNNER_GIT_ACK_TIMEOUT_MS = 30_000;
 
+/** 서버의 저장소에서 읽는 자리 — 기다릴 수 있다 */
+type MaybePromise<T> = T | Promise<T>;
+
 export type RunnerAdapterOptions = {
   /** 서버의 Socket.IO — 이 어댑터가 `io.of(RUNNER_NAMESPACE)` 를 맡는다 */
   io: Server;
@@ -160,7 +163,7 @@ export type RunnerAdapterOptions = {
   serverVersion: string;
   logger: AdapterLogger;
   /** run.start 에 실을 채널 이름·새 세션 제목 */
-  channelName: (channelId: string) => string | undefined;
+  channelName: (channelId: string) => MaybePromise<string | undefined>;
   /** outbound.post·최종 답을 서버가 받아 메시지를 만든다 — 오케스트레이터의 onCanonical 과 같은 자리. connectionId 는 보낸 러너의 토큰 id */
   onOutbound: (m: OutboundMessage, connectionId: string) => Promise<{ messageId: string }>;
   /** AdapterStatus.runners.tokens */
@@ -196,15 +199,15 @@ export type RunnerAdapterOptions = {
     providerAgentId: string,
     tokenId: string,
     conversationId?: string,
-  ) => RunnerAgentDefinition | null;
+  ) => MaybePromise<RunnerAgentDefinition | null>;
   frameLimit: RunnerFrameLimit;
   /**
    * 앱의 러너 설정(러너 설정 앱 스펙 「전달」) — 능력 appSettings 인 러너의 hello 에서 부른다. 서버가 없으면 만들고(seed) 최신을 돌려주면
    * hello 결과에 싣는다. 있으면 hello 결과 features 에 runnerSettings 를 알린다. 던지면 싣지 않는다
    */
-  settingsFor?: (tokenId: string, hello: RunnerHello) => RunnerSettingsApply | null;
+  settingsFor?: (tokenId: string, hello: RunnerHello) => MaybePromise<RunnerSettingsApply | null>;
   /** 러너가 settings.apply 에 답한 실효 판정 — 지금 쥔 것보다 옛 버전이면 부르지 않는다. 던지지 않는다 */
-  onSettingsReport?: (tokenId: string, report: RunnerSettingsReport) => void;
+  onSettingsReport?: (tokenId: string, report: RunnerSettingsReport) => MaybePromise<void>;
 };
 
 export interface RunnerAdapter extends AgentAdapter {
@@ -269,7 +272,7 @@ export interface RunnerAdapter extends AgentAdapter {
   stopTask(connectionId: string, sessionKey: string, taskId: string): Promise<boolean>;
   /** 세션 닫기·보관·내보내기(session.release) — 능력 backgroundTasks 가 있는 붙은 러너에만 보낸다 */
   releaseSession(connectionId: string, sessionKey: string): void;
-  capabilitiesFor(providerAgentId: string, connectionId: string | null): AdapterCapabilities;
+  capabilitiesFor(providerAgentId: string, connectionId: string | null): Promise<AdapterCapabilities>;
 }
 
 /** 연결 뒤 hello 를 기다리는 상한 — 넘으면 전송을 끊는다. 러너의 detect(판 읽기 + 모델 목록 받기)가 이 안에 끝나야 한다 */
@@ -470,14 +473,21 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     emit({ kind: "setup" });
   }
 
+  /** run.start 를 보내려고 정의를 읽는 중인 런 — 아직 runs 에 없다 */
+  const startings = new Map<string, { aborted: boolean; forgotten: boolean }>();
+  function abortTracked(run: RunTrack) {
+    run.aborted = true;
+    if (isLive(run.runner)) run.runner.socket.emit("run.abort", { runId: run.runId });
+  }
+
   /** 정의를 읽다 던지면 없는 것으로 — 런은 send 가 닫고, 능력은 어댑터 전체 값으로 */
-  function definitionOf(
+  async function definitionOf(
     providerAgentId: string,
     tokenId: string,
     conversationId?: string,
-  ): RunnerAgentDefinition | null {
+  ): Promise<RunnerAgentDefinition | null> {
     try {
-      return opts.agentDefinition(providerAgentId, tokenId, conversationId);
+      return await opts.agentDefinition(providerAgentId, tokenId, conversationId);
     } catch (error) {
       logger.error(
         { err: error, agentId: providerAgentId, tokenId },
@@ -491,9 +501,17 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
    * 그 에이전트 몫의 능력(계획 판정 PR3) — 그 러너가 그 프로그램에 대해 hello 로 알린 capabilities. 러너가 끊겼거나 프로그램을
    * 알리지 않았으면 어댑터 전체 값이다 — 그 런은 어차피 send 가 ADAPTER_UNAVAILABLE 로, 또는 러너가 RUNNER_CEILING(program)으로 닫는다
    */
-  function capabilitiesFor(providerAgentId: string, connectionId: string | null): AdapterCapabilities {
+  async function capabilitiesFor(
+    providerAgentId: string,
+    connectionId: string | null,
+  ): Promise<AdapterCapabilities> {
     const runner = connectionId === null ? undefined : registry.byToken(connectionId);
-    const definition = runner ? definitionOf(providerAgentId, runner.tokenId) : null;
+    return capabilitiesOf(runner, runner ? await definitionOf(providerAgentId, runner.tokenId) : null);
+  }
+  function capabilitiesOf(
+    runner: Runner | undefined,
+    definition: RunnerAgentDefinition | null,
+  ): AdapterCapabilities {
     const program = definition && runner?.programs.find((p) => p.program === definition.agent.program);
     if (!program) return { ...capabilities };
     return { ...capabilities, serverSessionIds: program.capabilities.includes("serverSessionIds") };
@@ -651,10 +669,10 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
   const settingsReports = new WeakMap<Runner, RunnerSettingsReport>();
 
   /** 능력 appSettings 인 러너에 hello 결과로 줄 설정 — 서버가 seed 하고 최신을 돌려준다 */
-  function helloSettingsOf(runner: Runner): RunnerSettingsApply | null {
+  async function helloSettingsOf(runner: Runner): Promise<RunnerSettingsApply | null> {
     if (!opts.settingsFor || !runner.capabilities.includes("appSettings")) return null;
     try {
-      return opts.settingsFor(runner.tokenId, runner.hello);
+      return await opts.settingsFor(runner.tokenId, runner.hello);
     } catch (error) {
       logger.error({ err: error, tokenId: runner.tokenId }, "runner settings lookup threw");
       return null;
@@ -686,14 +704,17 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     if (registry.byToken(tokenId) !== runner) return report;
     settingsReports.set(runner, report);
     try {
-      opts.onSettingsReport?.(tokenId, report);
+      await opts.onSettingsReport?.(tokenId, report);
     } catch (error) {
       logger.error({ err: error, tokenId }, "runner settings report handler threw");
     }
     return report;
   }
 
-  function onHello(
+  /** hello 를 받아 설정을 읽는 중인 소켓 — 아직 등록하지 않았다 */
+  const helloing = new Set<string>();
+
+  async function onHello(
     socket: RunnerSocket,
     auth: Required<Pick<SocketAuth, "tokenId" | "label">>,
     payload: unknown,
@@ -702,7 +723,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     const reply = (r: RunnerHelloResult) => {
       if (typeof ack === "function") ack(r);
     };
-    if (registry.get(socket.id)) {
+    if (registry.get(socket.id) || helloing.has(socket.id)) {
       logger.warn({ tokenId: auth.tokenId }, "runner hello repeated — ignored");
       return reply(helloOk);
     }
@@ -727,6 +748,12 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       hello: parsed.data,
       connectedAt: new Date(now()).toISOString(),
     });
+    // 설정을 먼저 읽고, 등록과 답은 사이에 기다림 없이 한 번에 한다 — 등록부터 하면 hello 의 답보다 run.start 가 먼저 갈 수 있다
+    helloing.add(socket.id);
+    const settings = await helloSettingsOf(runner);
+    helloing.delete(socket.id);
+    // 읽는 사이 끊겼거나 토큰이 폐기됐다
+    if (closed || !sockets.has(socket.id)) return;
     // 토큰 하나 = 러너 하나. 뒤 연결이 이기고 앞 연결의 자리를 그대로 잇는다 — 뒤 연결의 에이전트가 자기와 충돌하지 않고,
     // 앞 연결이 빠진 틈에 다른 러너가 에이전트를 가져가지도 않는다. 앞 연결의 런은 그 소켓과 함께 끝난다
     const previous = registry.byToken(auth.tokenId);
@@ -759,13 +786,16 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       },
       "runner hello",
     );
-    const settings = helloSettingsOf(runner);
     reply(settings ? { ...helloOk, settings } : helloOk);
     announceRunners();
     const waiters = helloWaiters.get(runner.tokenId);
     if (waiters) for (const resolve of waiters) resolve(runner.hello);
-    // hello 결과의 설정에는 답(보고)이 없다 — 같은 버전을 한 번 더 보내 실효 판정을 받는다(러너는 같은 버전을 다시 적용하지 않고 답만 한다)
-    if (settings) void pushSettings(runner.tokenId, settings);
+    // hello 결과의 설정에는 답(보고)이 없다 — 한 번 더 보내 실효 판정을 받는다(러너는 같은 버전을 다시 적용하지 않고 답만 한다).
+    // 다시 읽어 보낸다 — 앞에서 읽고 등록하기까지 사이에 저장된 설정은 붙은 러너가 없어 보내지 못했다
+    if (settings) {
+      const latest = (await helloSettingsOf(runner)) ?? settings;
+      if (registry.byToken(runner.tokenId) === runner) await pushSettings(runner.tokenId, latest);
+    }
   }
 
   /** 이 러너가 띄운 런이면 그 추적 — 남의 런·모르는 런은 버린다 */
@@ -1134,22 +1164,22 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     }
     if (result.ok) {
       if (closed || !isLive(runner)) return reply({ ok: false, reason: "unknown" });
-      const definition = opts.agentDefinition(
-        result.deliver.agentId,
-        runner.tokenId,
-        result.deliver.conversationId,
-      );
-      runs.set(result.runId, {
+      // 먼저 쫓고 나서 정의를 읽는다 — 읽는 사이 온 중지가 닿게
+      const run: RunTrack = {
         runId: result.runId,
         runner,
         deliver: result.deliver,
-        model: definition?.agent.model ?? null,
+        model: null,
         serverSessionIds: true,
         started: true,
         openTools: new Set(),
         aborted: false,
         freeApprovals: 0,
-      });
+      };
+      runs.set(run.runId, run);
+      const { agentId, conversationId } = result.deliver;
+      const definition = await definitionOf(agentId, runner.tokenId, conversationId);
+      run.model = definition?.agent.model ?? null;
       logger.info({ runId: result.runId, tokenId: runner.tokenId }, "runner follow-up run started");
     }
     reply(result);
@@ -1552,7 +1582,15 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
       // 러너 에이전트는 만들 때부터 러너 토큰에 묶인다 — 그 토큰의 러너만 맡는다
       const runner = sendOpts.connectionId === null ? undefined : registry.byToken(sendOpts.connectionId);
       if (!runner) throw new AdapterError("ADAPTER_UNAVAILABLE", "the agent's runner is not connected");
-      const definition = definitionOf(input.agentId, runner.tokenId, input.conversationId);
+      // 정의와 채널 이름을 읽는 사이 온 중지·끊김은 여기 적어 두고, 런을 보낸 뒤 이어서 처리한다
+      const starting = { aborted: false, forgotten: false };
+      startings.set(input.runId, starting);
+      const definition = await definitionOf(input.agentId, runner.tokenId, input.conversationId);
+      const channelName = await Promise.resolve()
+        .then(() => opts.channelName(input.channelId))
+        .finally(() => startings.delete(input.runId));
+      if (closed || !isLive(runner))
+        throw new AdapterError("ADAPTER_UNAVAILABLE", "the agent's runner is not connected");
       if (!definition) throw new AdapterError("NOT_FOUND", "no runner agent with a project for this runner");
       // 옛 러너는 project 를 요구한다 — 봇 런을 보내면 형식 오류로 버린다(러너 봇 스펙 B7)
       if (definition.agent.bot !== undefined && !runner.capabilities.includes("bots"))
@@ -1599,11 +1637,10 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         emitSignal(runner.tokenId, input.runId, { kind: "gateway_error", code, message });
         return { admission: "dispatch", providerRunId: input.runId, connectionId: runner.tokenId };
       }
-      const serverSessionIds = capabilitiesFor(input.agentId, runner.tokenId).serverSessionIds;
+      const serverSessionIds = capabilitiesOf(runner, definition).serverSessionIds;
       if (serverSessionIds && sendOpts.providerSessionId === undefined) {
         throw new AdapterError("INTERNAL", "this runner program needs a server-chosen providerSessionId");
       }
-      const channelName = opts.channelName(input.channelId) ?? input.channelId;
       const start = RunnerRunStart.safeParse({
         deliver: input,
         ...(sendOpts.providerSessionId === undefined
@@ -1612,7 +1649,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         channelRulesAppend: buildChannelRulesAppend({
           agentInstructions: definition.instructions,
           ...(definition.botDefinition === undefined ? {} : { bot: definition.botDefinition }),
-          channelName,
+          channelName: channelName ?? input.channelId,
           ...(input.dm ? { dm: input.dm } : {}),
           ...(input.groupDm ? { groupDm: true as const } : {}),
           channelPrompt: input.context.channelPrompt,
@@ -1639,7 +1676,7 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
         }),
         // DM·그룹 DM 채널 행의 이름은 `dm`·`direct` 라 그대로 쓰면 「dm · …」 — 둘 다 「DM」으로
         sessionTitle: clip(
-          `${input.dm || input.groupDm ? "DM" : channelName} · ${definition.name}`,
+          `${input.dm || input.groupDm ? "DM" : (channelName ?? input.channelId)} · ${definition.name}`,
           SESSION_TITLE_MAX,
         ),
         agent,
@@ -1679,6 +1716,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
             if (parsed.data.admission === "dispatch") run.rejectAck = undefined;
             resolve(parsed.data);
           });
+          if (starting.aborted) abortTracked(run);
+          if (starting.forgotten) runs.delete(run.runId);
         });
       } catch (error) {
         if (runs.get(run.runId) === run) runs.delete(run.runId);
@@ -1739,10 +1778,10 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     },
 
     async abort(runId, _sessionKey, _connectionId) {
+      const starting = startings.get(runId);
+      if (starting) starting.aborted = true;
       const run = runs.get(runId);
-      if (!run) return;
-      run.aborted = true;
-      if (isLive(run.runner)) run.runner.socket.emit("run.abort", { runId });
+      if (run) abortTracked(run);
     },
 
     // 러너는 채널 규칙을 매 런 run.start 에 싣는다 — 따로 밀어 넣을 설정이 없다
@@ -1765,6 +1804,8 @@ export function createRunnerAdapter(opts: RunnerAdapterOptions): RunnerAdapter {
     },
 
     forgetRun(runId) {
+      const starting = startings.get(runId);
+      if (starting) starting.forgotten = true;
       runs.delete(runId);
       approvals.cancelForRun(runId);
     },

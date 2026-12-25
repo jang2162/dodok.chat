@@ -165,7 +165,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     return run;
   }
 
-  const stored = (a: Pick<ProviderApproval, "providerApprovalId">) =>
+  const stored = async (a: Pick<ProviderApproval, "providerApprovalId">) =>
     approvalStore.getApprovalByProviderId(app.db, a.providerApprovalId);
   const eventTypes = (runId: string) => listRunEvents(app.db, runId, 0).map((e) => e.type);
 
@@ -194,7 +194,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       createdAt: a.createdAt,
     });
     expect(approval.decidedBy).toBeUndefined();
-    expect(stored(a)).toEqual(approval);
+    expect(await stored(a)).toEqual(approval);
 
     await vi.waitFor(() => expect(eventTypes(run.id)).toContain("APPROVAL_REQUESTED"));
     const event = listRunEvents(app.db, run.id, 0).find((e) => e.type === "APPROVAL_REQUESTED");
@@ -280,7 +280,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       toolCallId: "toolu_run",
       urlPath: "/approve/plugin%3Aabc",
     });
-    expect(stored(a)).toMatchObject({ toolCallId: "toolu_run", urlPath: "/approve/plugin%3Aabc" });
+    expect(await stored(a)).toMatchObject({ toolCallId: "toolu_run", urlPath: "/approve/plugin%3Aabc" });
     // 카드도 런 신호도 한 번뿐이다 — 같은 승인을 타임라인에 또 쌓지 않는다
     await roundTrip(socket);
     expect(eventTypes(run.id).filter((t) => t === "APPROVAL_REQUESTED")).toHaveLength(1);
@@ -304,9 +304,9 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     await roundTrip(socket);
     expect(seen).toEqual([]);
-    expect(stored(foreign)).toBeUndefined();
-    expect(stored(unknownChannel)).toBeUndefined();
-    expect(stored(unknownAgent)).toBeUndefined();
+    expect(await stored(foreign)).toBeUndefined();
+    expect(await stored(unknownChannel)).toBeUndefined();
+    expect(await stored(unknownAgent)).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(3);
     for (const call of warn.mock.calls) {
       expect(call[1]).toBe("approval for unknown session");
@@ -413,11 +413,11 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const decided = providerApproval(sessionKeyOf("dev", channel.id));
     for (const a of [alive, expiring, elsewhere, decided]) adapter.emitApproval(a);
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(decided)?.status).toBe("pending"));
+    await vi.waitFor(async () => expect((await stored(decided))?.status).toBe("pending"));
     adapter.emitApproval({ ...decided, status: "denied", decision: "deny", reason: "user" });
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(decided)?.status).toBe("denied"));
-    expect(stored(elsewhere)).toBeDefined();
+    await vi.waitFor(async () => expect((await stored(decided))?.status).toBe("denied"));
+    expect(await stored(elsewhere)).toBeDefined();
 
     const res = await socket.emitWithAck("channel.subscribe", { channelId: channel.id });
     if (!res.ok) throw new Error(res.error.code);
@@ -443,12 +443,12 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const before = adapter.calls.resolveApproval.length;
     expect(
       await theirs.emitWithAck("approval.resolve", {
-        approvalId: stored(a)?.id ?? "",
+        approvalId: (await stored(a))?.id ?? "",
         decision: "allow-once",
       }),
     ).toEqual({ ok: false, error: { code: "FORBIDDEN", message: "승인·거절은 admin 이상만 할 수 있다" } });
     expect(adapter.calls.resolveApproval).toHaveLength(before);
-    expect(stored(a)?.status).toBe("pending");
+    expect((await stored(a))?.status).toBe("pending");
   });
 
   it("해결 이벤트는 저장된 createdAt·expiresAt 을 지키고, decidedBy 없이 decidedAt 만 채운다", async () => {
@@ -543,7 +543,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await app.db.idle();
 
     expect((await filled).approval).toMatchObject({ status: "expired", decision: "deny", reason: "timeout" });
-    expect(stored(a)).toMatchObject({ status: "expired", decision: "deny", reason: "timeout" });
+    expect(await stored(a)).toMatchObject({ status: "expired", decision: "deny", reason: "timeout" });
     // 결말은 이미 알렸다 — 값만 늦게 찼으므로 APPROVAL_RESOLVED 가 또 쌓이지 않는다
     await roundTrip(socket);
     expect(eventTypes(run.id).filter((t) => t === "APPROVAL_RESOLVED")).toHaveLength(1);
@@ -554,7 +554,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id));
     adapter.emitApproval(a);
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(a)?.status).toBe("pending"));
+    await vi.waitFor(async () => expect((await stored(a))?.status).toBe("pending"));
     const resolved = waitFor(socket, "approval.resolved");
     adapter.emitApproval({ ...a, status: "denied", decision: "deny", reason: "user" });
     await app.db.idle();
@@ -567,7 +567,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     await roundTrip(socket);
     expect(late).toEqual([]);
-    expect(stored(a)).toMatchObject({ status: "denied", decision: "deny" });
+    expect(await stored(a)).toMatchObject({ status: "denied", decision: "deny" });
   });
 
   it("뒤에 온 프레임이 앞 프레임의 값을 지우지 않는다 — session.approval 되감기에는 toolCallId 가 없다", async () => {
@@ -577,7 +577,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     adapter.emitApproval(a);
     await app.db.idle();
     await requested;
-    expect(stored(a)?.toolCallId).toBe("toolu_keep");
+    expect((await stored(a))?.toolCallId).toBe("toolu_keep");
     const seen: string[] = [];
     socket.on("approval.requested", (p) => seen.push(p.approval.id));
 
@@ -585,7 +585,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await app.db.idle();
 
     await roundTrip(socket);
-    expect(stored(a)).toMatchObject({ toolCallId: "toolu_keep", pluginId: "fs" });
+    expect(await stored(a)).toMatchObject({ toolCallId: "toolu_keep", pluginId: "fs" });
     expect(seen).toEqual([]); // 새 사실이 없으니 중계하지 않는다
   });
 
@@ -668,7 +668,9 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       reason: "run-aborted",
       decidedAt: expect.any(String),
     });
-    expect(approvalStore.listRunApprovals(app.db, run.id).map((p) => p.status)).toEqual(["cancelled"]);
+    expect((await approvalStore.listRunApprovals(app.db, run.id)).map((p) => p.status)).toEqual([
+      "cancelled",
+    ]);
     // 행의 decision 은 **제공자가 보고한 결정**만 담는다 — 런이 사라져 우리가 닫는 취소는 아무도 결정하지 않았다.
     // (만료는 Gateway 가 deny 로 보고하므로 감시 경로도 deny 를 적는다 — 아래 만료 테스트)
     expect((await resolved).approval.decision).toBeUndefined();
@@ -707,19 +709,21 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     // 다른 워크스페이스의 승인 — 존재는 알리지 않는다
     const other = seedChannelWithAgent(app.db, { channelName: "other-ws" });
-    const foreign = approvalStore.upsertApproval(app.db, {
-      providerApprovalId: `plugin:${uuid()}`,
-      kind: "plugin",
-      channelId: other.channelId,
-      conversationId: other.conversationId,
-      agentId: other.agentId,
-      title: "남의 워크스페이스",
-      severity: "warning",
-      allowedDecisions: ["allow-once", "deny"],
-      status: "pending",
-      createdAt: new Date(),
-      expiresAt: new Date(Date.now() + MINUTE),
-    }).approval;
+    const foreign = (
+      await approvalStore.upsertApproval(app.db, {
+        providerApprovalId: `plugin:${uuid()}`,
+        kind: "plugin",
+        channelId: other.channelId,
+        conversationId: other.conversationId,
+        agentId: other.agentId,
+        title: "남의 워크스페이스",
+        severity: "warning",
+        allowedDecisions: ["allow-once", "deny"],
+        status: "pending",
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + MINUTE),
+      })
+    ).approval;
     expect(await resolve(socket, foreign.id, "allow-once")).toMatchObject({
       ok: false,
       error: { code: "FORBIDDEN" },
@@ -734,11 +738,11 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const done = providerApproval(sessionKeyOf("dev", channel.id));
     adapter.emitApproval(done);
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(done)?.status).toBe("pending"));
+    await vi.waitFor(async () => expect((await stored(done))?.status).toBe("pending"));
     adapter.emitApproval({ ...done, status: "denied", decision: "deny", reason: "user" });
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(done)?.status).toBe("denied"));
-    expect(await resolve(socket, stored(done)?.id ?? "", "allow-once")).toMatchObject({
+    await vi.waitFor(async () => expect((await stored(done))?.status).toBe("denied"));
+    expect(await resolve(socket, (await stored(done))?.id ?? "", "allow-once")).toMatchObject({
       ok: false,
       error: { code: "CONFLICT" },
     });
@@ -749,8 +753,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
     adapter.emitApproval(stale);
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(stale)?.status).toBe("pending"));
-    expect(await resolve(socket, stored(stale)?.id ?? "", "allow-once")).toMatchObject({
+    await vi.waitFor(async () => expect((await stored(stale))?.status).toBe("pending"));
+    expect(await resolve(socket, (await stored(stale))?.id ?? "", "allow-once")).toMatchObject({
       ok: false,
       error: { code: "CONFLICT" },
     });
@@ -761,8 +765,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
     adapter.emitApproval(narrow);
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(narrow)?.status).toBe("pending"));
-    expect(await resolve(socket, stored(narrow)?.id ?? "", "allow-always")).toMatchObject({
+    await vi.waitFor(async () => expect((await stored(narrow))?.status).toBe("pending"));
+    expect(await resolve(socket, (await stored(narrow))?.id ?? "", "allow-always")).toMatchObject({
       ok: false,
       error: { code: "VALIDATION" },
     });
@@ -771,10 +775,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const live = providerApproval(sessionKeyOf("dev", channel.id));
     adapter.emitApproval(live);
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(live)?.status).toBe("pending"));
+    await vi.waitFor(async () => expect((await stored(live))?.status).toBe("pending"));
     adapter.setGatewayState({ gateway: "down" });
     try {
-      expect(await resolve(socket, stored(live)?.id ?? "", "allow-once")).toMatchObject({
+      expect(await resolve(socket, (await stored(live))?.id ?? "", "allow-once")).toMatchObject({
         ok: false,
         error: { code: "ADAPTER_UNAVAILABLE" },
       });
@@ -783,8 +787,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     }
 
     expect(adapter.calls.resolveApproval.slice(sent)).toEqual([]);
-    expect(stored(narrow)?.status).toBe("pending");
-    expect(stored(live)?.status).toBe("pending");
+    expect((await stored(narrow))?.status).toBe("pending");
+    expect((await stored(live))?.status).toBe("pending");
   });
 
   it("허용하면 Gateway 로 보내고 런이 대기 직전 상태로 돌아간다 — decidedBy 는 우리 사용자", async () => {
@@ -807,7 +811,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       decidedBy: app.ownerUserId,
       decidedAt: expect.any(String),
     });
-    expect(stored(approval)).toMatchObject({ status: "allowed", decidedBy: app.ownerUserId });
+    expect(await stored(approval)).toMatchObject({ status: "allowed", decidedBy: app.ownerUserId });
     // 승인 전에 툴이 열려 있었다 — streaming 으로 되돌아가지 않는다
     await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("tool"));
     expect(listRunEvents(app.db, run.id, 0).find((e) => e.type === "APPROVAL_RESOLVED")).toMatchObject({
@@ -867,7 +871,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     expect(seen.map((a) => a.id)).toEqual([approval.id]); // 두 번 중계하지 않는다
     // 결과(허용·거절)는 먼저 온 쪽(Gateway 이벤트) 그대로다 — 그래도 이 승인을 해결한 사람은 우리 사용자다(사람이 여럿인
     // 팀에서는 누가 눌렀는지가 감사 기록이다) — decided_by 가 비어 있을 때만 채우는 갱신으로 뒤늦게 남긴다
-    expect(stored(approval)).toMatchObject({
+    expect(await stored(approval)).toMatchObject({
       status: "allowed",
       decision: "allow-once",
       decidedBy: app.ownerUserId,
@@ -882,14 +886,14 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
 
     expect(await resolve(socket, approval.id, "allow-once")).toEqual({ ok: true, data: null });
-    expect(stored(approval)).toMatchObject({ status: "allowed", decidedBy: app.ownerUserId });
+    expect(await stored(approval)).toMatchObject({ status: "allowed", decidedBy: app.ownerUserId });
 
     // 같은 승인의 확정 이벤트가 뒤늦게 도착한다(어댑터 재생성·되감기) — 종료된 행이라 더 바뀌지 않는다
     adapter.emitApproval({ ...a, status: "allowed", decision: "allow-once", reason: "user" });
     await app.db.idle();
 
     await roundTrip(socket);
-    expect(stored(approval)).toMatchObject({ status: "allowed", decidedBy: app.ownerUserId });
+    expect(await stored(approval)).toMatchObject({ status: "allowed", decidedBy: app.ownerUserId });
   });
 
   it("Gateway 이벤트가 먼저 다른 결정으로 확정되면 — 진 결정을 낸 나는 결정자로 남지 않는다", async () => {
@@ -916,9 +920,9 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     expect(await resolve(socket, approval.id, "deny")).toEqual({ ok: true, data: null });
 
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(stored(approval)).toMatchObject({ status: "allowed", decision: "allow-once" });
+    expect(await stored(approval)).toMatchObject({ status: "allowed", decision: "allow-once" });
     // 결과는 허용인데 나는 거절을 눌렀다 — 진 결정을 낸 내가 결정자로 남으면 안 된다
-    expect(stored(approval)?.decidedBy).toBeUndefined();
+    expect((await stored(approval))?.decidedBy).toBeUndefined();
   });
 
   it("두 사람이 거의 동시에 결정하면 먼저 결정자로 남은 사람만 남는다 — 나중 사용자는 덮지 못한다", async () => {
@@ -935,14 +939,14 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       reason: "user",
     });
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(approval)?.status).toBe("allowed"));
-    expect(stored(approval)?.decidedBy).toBeUndefined();
+    await vi.waitFor(async () => expect((await stored(approval))?.status).toBe("allowed"));
+    expect((await stored(approval))?.decidedBy).toBeUndefined();
 
     // 먼저 결정자로 claim 한 사용자만 남고, 뒤이어 다른 사용자가 같은 승인을 claim 해도 덮지 못한다
-    approvalStore.claimDecidedBy(app.db, approval.id, app.ownerUserId);
-    approvalStore.claimDecidedBy(app.db, approval.id, otherUserId);
+    await approvalStore.claimDecidedBy(app.db, approval.id, app.ownerUserId);
+    await approvalStore.claimDecidedBy(app.db, approval.id, otherUserId);
 
-    expect(stored(approval)?.decidedBy).toBe(app.ownerUserId);
+    expect((await stored(approval))?.decidedBy).toBe(app.ownerUserId);
   });
 
   it("earliestPendingExpiry — 그 런의 미해결 승인 중 가장 이른 만료 시각(해결된 것은 세지 않는다)", async () => {
@@ -957,14 +961,14 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     // 먼저 온 것이 늦게 만료된다 — 도착 순서가 아니라 만료 시각으로 골라야 한다
     for (const a of [late, soon]) adapter.emitApproval(a);
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(soon)?.status).toBe("pending"));
+    await vi.waitFor(async () => expect((await stored(soon))?.status).toBe("pending"));
 
-    expect(app.services.approvals.earliestPendingExpiry(run.id)?.toISOString()).toBe(soon.expiresAt);
+    expect((await app.services.approvals.earliestPendingExpiry(run.id))?.toISOString()).toBe(soon.expiresAt);
 
     adapter.emitApproval({ ...soon, status: "denied", decision: "deny", reason: "user" });
     await app.db.idle();
-    await vi.waitFor(() => expect(stored(soon)?.status).toBe("denied"));
-    expect(app.services.approvals.earliestPendingExpiry(run.id)?.toISOString()).toBe(late.expiresAt);
+    await vi.waitFor(async () => expect((await stored(soon))?.status).toBe("denied"));
+    expect((await app.services.approvals.earliestPendingExpiry(run.id))?.toISOString()).toBe(late.expiresAt);
   });
 
   it("Gateway 가 우리 결정과 다르게 확정하면 그대로 적고 해결자는 비운다", async () => {
@@ -989,7 +993,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       decision: "deny",
       reason: "malformed-verdict",
     });
-    expect(stored(approval)?.decidedBy).toBeUndefined(); // 우리가 누른 결정이 아니다
+    expect((await stored(approval))?.decidedBy).toBeUndefined(); // 우리가 누른 결정이 아니다
   });
 
   it("Gateway 가 거부하면 그 코드를 그대로 돌려주고 행은 pending 으로 남는다", async () => {
@@ -1004,7 +1008,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       error: { code: "ADAPTER_UNAVAILABLE" },
     });
 
-    expect(stored(approval)?.status).toBe("pending"); // 다시 누를 수 있다
+    expect((await stored(approval))?.status).toBe("pending"); // 다시 누를 수 있다
   });
 
   it("런을 중지하면 남은 승인을 cancelled 로 닫고 APPROVAL_RESOLVED 를 타임라인에 남긴다", async () => {
@@ -1063,7 +1067,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     await app.db.idle();
 
     await roundTrip(socket);
-    expect(stored(foreign)).toBeUndefined();
+    expect(await stored(foreign)).toBeUndefined();
     expect(warn).toHaveBeenCalledWith({ sessionKey: foreign.sessionKey }, "approval for unknown session");
   });
 
@@ -1098,34 +1102,34 @@ describe("승인 store (메모리 DB)", () => {
     return { db, channelId, agentId, userId, input };
   }
 
-  it("새 행은 changed, 같은 값이 다시 오면 changed:false, 값이 바뀌면 다시 changed", () => {
+  it("새 행은 changed, 같은 값이 다시 오면 changed:false, 값이 바뀌면 다시 changed", async () => {
     const { db, input } = setup();
     const a = input({ toolCallId: "toolu_1" });
 
-    const first = approvalStore.upsertApproval(db, a);
+    const first = await approvalStore.upsertApproval(db, a);
     expect(first.changed).toBe(true);
-    expect(approvalStore.getApproval(db, first.approval.id)).toEqual(first.approval);
+    expect(await approvalStore.getApproval(db, first.approval.id)).toEqual(first.approval);
 
     expect(first.created).toBe(true); // 처음 본 승인 — 타임라인 카드는 여기서만 나간다
-    expect(approvalStore.upsertApproval(db, a)).toEqual({
+    expect(await approvalStore.upsertApproval(db, a)).toEqual({
       approval: first.approval,
       changed: false,
       created: false,
       filled: false,
     });
 
-    const changed = approvalStore.upsertApproval(db, { ...a, title: "다른 제목" });
+    const changed = await approvalStore.upsertApproval(db, { ...a, title: "다른 제목" });
     expect(changed).toMatchObject({ changed: true, created: false });
     expect(changed.approval).toMatchObject({ id: first.approval.id, title: "다른 제목" });
   });
 
-  it("값이 오지 않은 열은 지우지 않는다 — createdAt·expiresAt 도 새 행일 때만 쓴다", () => {
+  it("값이 오지 않은 열은 지우지 않는다 — createdAt·expiresAt 도 새 행일 때만 쓴다", async () => {
     const { db, input } = setup();
     const a = input({ toolCallId: "toolu_1", toolName: "Write" });
-    const { approval } = approvalStore.upsertApproval(db, a);
+    const { approval } = await approvalStore.upsertApproval(db, a);
 
     // 해결 프레임: createdAtMs·expiresAtMs 가 없고 session.approval 에는 toolCallId 도 없다
-    const resolved = approvalStore.upsertApproval(db, {
+    const resolved = await approvalStore.upsertApproval(db, {
       ...a,
       toolCallId: undefined,
       status: "allowed",
@@ -1149,11 +1153,11 @@ describe("승인 store (메모리 DB)", () => {
     });
   });
 
-  it("종료된 행은 더 바뀌지 않는다 — 늦게 온 pending 도, 다른 결말도", () => {
+  it("종료된 행은 더 바뀌지 않는다 — 늦게 온 pending 도, 다른 결말도", async () => {
     const { db, input } = setup();
     const a = input();
-    approvalStore.upsertApproval(db, a);
-    const denied = approvalStore.upsertApproval(db, {
+    await approvalStore.upsertApproval(db, a);
+    const denied = await approvalStore.upsertApproval(db, {
       ...a,
       status: "denied",
       decision: "deny",
@@ -1161,13 +1165,13 @@ describe("승인 store (메모리 DB)", () => {
       decidedAt: new Date("2026-09-20T00:01:00.000Z"),
     });
 
-    expect(approvalStore.upsertApproval(db, a)).toEqual({
+    expect(await approvalStore.upsertApproval(db, a)).toEqual({
       approval: denied.approval,
       changed: false,
       created: false,
       filled: false,
     });
-    expect(approvalStore.upsertApproval(db, { ...a, status: "expired", reason: "timeout" })).toEqual({
+    expect(await approvalStore.upsertApproval(db, { ...a, status: "expired", reason: "timeout" })).toEqual({
       approval: denied.approval,
       changed: false,
       created: false,
@@ -1175,12 +1179,12 @@ describe("승인 store (메모리 DB)", () => {
     });
   });
 
-  it("종료된 행의 빈 decision·reason 은 같은 결말을 말하는 짝이 채운다 — 다른 결말은 못 채운다", () => {
+  it("종료된 행의 빈 decision·reason 은 같은 결말을 말하는 짝이 채운다 — 다른 결말은 못 채운다", async () => {
     const { db, input } = setup();
     const a = input();
-    approvalStore.upsertApproval(db, a);
+    await approvalStore.upsertApproval(db, a);
     // 확정 짝의 앞엣것 — 실물 만료 세션 스냅샷에는 `decision` 이 없다(스파이크 5.2)
-    const expired = approvalStore.upsertApproval(db, {
+    const expired = await approvalStore.upsertApproval(db, {
       ...a,
       status: "expired",
       reason: "timeout",
@@ -1190,7 +1194,7 @@ describe("승인 store (메모리 DB)", () => {
     expect(expired.approval.decision).toBeUndefined();
 
     // 뒤엣것(`plugin.approval.resolved`)이 그 자리를 채운다 — 타임라인에 또 쌓지 않게 filled 로 알린다
-    const late = approvalStore.upsertApproval(db, {
+    const late = await approvalStore.upsertApproval(db, {
       ...a,
       status: "expired",
       decision: "deny",
@@ -1201,41 +1205,46 @@ describe("승인 store (메모리 DB)", () => {
 
     // 이미 찬 값은 덮지 않고, 다른 결말을 말하는 프레임은 아무것도 바꾸지 않는다
     expect(
-      approvalStore.upsertApproval(db, { ...a, status: "expired", decision: "allow-once" }),
+      await approvalStore.upsertApproval(db, { ...a, status: "expired", decision: "allow-once" }),
     ).toMatchObject({ changed: false, filled: false });
     expect(
-      approvalStore.upsertApproval(db, { ...a, status: "allowed", decision: "allow-once", reason: "user" }),
+      await approvalStore.upsertApproval(db, {
+        ...a,
+        status: "allowed",
+        decision: "allow-once",
+        reason: "user",
+      }),
     ).toMatchObject({ changed: false, filled: false });
-    expect(approvalStore.getApproval(db, late.approval.id)).toMatchObject({
+    expect(await approvalStore.getApproval(db, late.approval.id)).toMatchObject({
       status: "expired",
       decision: "deny",
       reason: "timeout",
     });
   });
 
-  it("expiresAt 이 아예 없는 새 행은 createdAt 으로 채운다(만료로 본다)", () => {
+  it("expiresAt 이 아예 없는 새 행은 createdAt 으로 채운다(만료로 본다)", async () => {
     const { db, input, channelId } = setup();
-    const { approval } = approvalStore.upsertApproval(db, input({ expiresAt: undefined }));
+    const { approval } = await approvalStore.upsertApproval(db, input({ expiresAt: undefined }));
 
     expect(approval.expiresAt).toBe(approval.createdAt);
-    expect(approvalStore.listPendingApprovals(db, channelId, new Date("2026-09-20T00:01:00.000Z"))).toEqual(
-      [],
-    );
+    expect(
+      await approvalStore.listPendingApprovals(db, channelId, new Date("2026-09-20T00:01:00.000Z")),
+    ).toEqual([]);
   });
 
-  it("계약을 어긴 값은 행을 남기지 않는다 — 다음 조회를 막지 않게", () => {
+  it("계약을 어긴 값은 행을 남기지 않는다 — 다음 조회를 막지 않게", async () => {
     const { db, input, channelId } = setup();
     const broken = input({ severity: "boom" as never });
 
-    expect(() => approvalStore.upsertApproval(db, broken)).toThrow();
+    await expect(async () => approvalStore.upsertApproval(db, broken)).rejects.toThrow();
 
-    expect(approvalStore.getApprovalByProviderId(db, broken.providerApprovalId)).toBeUndefined();
-    expect(approvalStore.listPendingApprovals(db, channelId, new Date("2026-09-20T00:01:00.000Z"))).toEqual(
-      [],
-    );
+    expect(await approvalStore.getApprovalByProviderId(db, broken.providerApprovalId)).toBeUndefined();
+    expect(
+      await approvalStore.listPendingApprovals(db, channelId, new Date("2026-09-20T00:01:00.000Z")),
+    ).toEqual([]);
   });
 
-  it("조회 셋 — 채널의 살아 있는 승인·런의 승인 전부·런의 미해결 승인", () => {
+  it("조회 셋 — 채널의 살아 있는 승인·런의 승인 전부·런의 미해결 승인", async () => {
     const { db, input, channelId, agentId } = setup();
     const run = insertRun(db, {
       channelId,
@@ -1247,41 +1256,48 @@ describe("승인 store (메모리 DB)", () => {
       sessionKey: `agent:dev:dodok:channel:${channelConversation(db, channelId)}`,
       createdAt: new Date("2026-09-20T00:00:00.000Z"),
     });
-    const live = approvalStore.upsertApproval(db, input({ runId: run.id })).approval;
-    const dead = approvalStore.upsertApproval(db, {
-      ...input({ runId: run.id }),
-      expiresAt: new Date("2026-09-20T00:00:30.000Z"),
-    }).approval;
-    const channelOnly = approvalStore.upsertApproval(db, input()).approval;
+    const live = (await approvalStore.upsertApproval(db, input({ runId: run.id }))).approval;
+    const dead = (
+      await approvalStore.upsertApproval(db, {
+        ...input({ runId: run.id }),
+        expiresAt: new Date("2026-09-20T00:00:30.000Z"),
+      })
+    ).approval;
+    const channelOnly = (await approvalStore.upsertApproval(db, input())).approval;
     // 만료 시각은 아직 남았는데 이미 해결된 것 — 미해결 조회 둘에서 빠지는 것은 오직 status 조건 덕이다
-    const decided = approvalStore.upsertApproval(db, {
-      ...input({ runId: run.id }),
-      status: "denied",
-      decision: "deny",
-      reason: "user",
-      decidedAt: new Date("2026-09-20T00:00:40.000Z"),
-    }).approval;
+    const decided = (
+      await approvalStore.upsertApproval(db, {
+        ...input({ runId: run.id }),
+        status: "denied",
+        decision: "deny",
+        reason: "user",
+        decidedAt: new Date("2026-09-20T00:00:40.000Z"),
+      })
+    ).approval;
     const at = new Date("2026-09-20T00:01:00.000Z");
 
-    expect(approvalStore.listPendingApprovals(db, channelId, at).map((p) => p.id)).toEqual([
+    expect((await approvalStore.listPendingApprovals(db, channelId, at)).map((p) => p.id)).toEqual([
       live.id,
       channelOnly.id,
     ]);
-    expect(approvalStore.listRunApprovals(db, run.id).map((p) => p.id)).toEqual([
+    expect((await approvalStore.listRunApprovals(db, run.id)).map((p) => p.id)).toEqual([
       live.id,
       dead.id,
       decided.id,
     ]);
     // 만료 시각이 지났어도 아직 pending 이면 런이 닫을 대상이다
-    expect(approvalStore.listPendingApprovalsByRun(db, run.id).map((p) => p.id)).toEqual([live.id, dead.id]);
+    expect((await approvalStore.listPendingApprovalsByRun(db, run.id)).map((p) => p.id)).toEqual([
+      live.id,
+      dead.id,
+    ]);
   });
 
-  it("markApproval 은 해결자를 그대로 적고, 주지 않으면 비운다", () => {
+  it("markApproval 은 해결자를 그대로 적고, 주지 않으면 비운다", async () => {
     const { db, input, userId } = setup();
-    const { approval } = approvalStore.upsertApproval(db, input());
+    const { approval } = await approvalStore.upsertApproval(db, input());
     const at = new Date("2026-09-20T00:01:00.000Z");
 
-    const mine = approvalStore.markApproval(db, approval.id, {
+    const mine = await approvalStore.markApproval(db, approval.id, {
       status: "allowed",
       decision: "allow-once",
       reason: "user",
@@ -1296,33 +1312,35 @@ describe("승인 store (메모리 DB)", () => {
       decidedAt: at.toISOString(),
     });
 
-    const cancelled = approvalStore.markApproval(db, approval.id, {
+    const cancelled = await approvalStore.markApproval(db, approval.id, {
       status: "cancelled",
       reason: "run-aborted",
       decidedAt: at,
     });
     expect(cancelled.decidedBy).toBeUndefined();
     expect(cancelled.decision).toBeUndefined();
-    expect(() => approvalStore.markApproval(db, uuid(), { status: "expired", decidedAt: at })).toThrow();
+    await expect(async () =>
+      approvalStore.markApproval(db, uuid(), { status: "expired", decidedAt: at }),
+    ).rejects.toThrow();
   });
 
-  it("claimDecidedBy — 비어 있을 때만 채운다, 먼저 채운 사람을 나중 사람이 덮지 못한다", () => {
+  it("claimDecidedBy — 비어 있을 때만 채운다, 먼저 채운 사람을 나중 사람이 덮지 못한다", async () => {
     const { db, input } = setup();
-    const { approval } = approvalStore.upsertApproval(db, input());
+    const { approval } = await approvalStore.upsertApproval(db, input());
     const first = uuid();
     const second = uuid();
 
-    const claimed = approvalStore.claimDecidedBy(db, approval.id, first);
+    const claimed = await approvalStore.claimDecidedBy(db, approval.id, first);
     expect(claimed?.decidedBy).toBe(first);
 
-    const notOverwritten = approvalStore.claimDecidedBy(db, approval.id, second);
+    const notOverwritten = await approvalStore.claimDecidedBy(db, approval.id, second);
     expect(notOverwritten?.decidedBy).toBe(first); // 나중 사람은 이미 찬 값을 덮지 못한다
-    expect(approvalStore.getApproval(db, approval.id)?.decidedBy).toBe(first);
+    expect((await approvalStore.getApproval(db, approval.id))?.decidedBy).toBe(first);
   });
 
-  it("claimDecidedBy — 없는 승인이면 undefined", () => {
+  it("claimDecidedBy — 없는 승인이면 undefined", async () => {
     const { db } = setup();
-    expect(approvalStore.claimDecidedBy(db, uuid(), uuid())).toBeUndefined();
+    expect(await approvalStore.claimDecidedBy(db, uuid(), uuid())).toBeUndefined();
   });
 
   it("resolvedOutcome — 만료·취소는 deny 로, 결정 없는 허용은 allow-once 로 정규화한다", () => {
@@ -1422,10 +1440,10 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     });
 
     await vi.advanceTimersByTimeAsync(20_000 + 4_000);
-    expect(approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)?.status).toBe("pending");
+    expect((await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId))?.status).toBe("pending");
 
     await vi.advanceTimersByTimeAsync(1_100); // 만료 + 5초
-    const expired = approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId);
+    const expired = await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId);
     // ⚠ 실측(p2-t6 B) — 같은 만료를 Gateway 경로는 `deny`+`timeout` 으로 준다. 감시 경로도 같은 모양으로 적는다
     expect(expired).toMatchObject({ status: "expired", decision: "deny", reason: "timeout" });
     // 승인 대기에서 나왔으니 다시 툴을 기다린다 — 그리고 런 시계가 다시 돈다
@@ -1448,7 +1466,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
 
     await vi.advanceTimersByTimeAsync(1);
 
-    expect(approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)).toMatchObject({
+    expect(await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)).toMatchObject({
       status: "expired",
       reason: "timeout",
     });
@@ -1461,7 +1479,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     const { run, a } = await t.awaitingApproval({
       expiresAt: new Date(Date.now() + 20_000).toISOString(),
     });
-    const approval = approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId);
+    const approval = await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId);
 
     await t.services.runs.resolveApproval({
       approvalId: approval?.id ?? "",
@@ -1469,7 +1487,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       userId: t.userId,
     });
 
-    expect(approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)).toMatchObject({
+    expect(await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)).toMatchObject({
       status: "allowed",
       decision: "allow-once",
       decidedBy: t.userId,
@@ -1478,7 +1496,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
 
     // 감시 타이머가 살아 있었다면 여기서 만료로 덮어썼을 것이다
     await vi.advanceTimersByTimeAsync(25_100);
-    expect(approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)?.status).toBe("allowed");
+    expect((await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId))?.status).toBe("allowed");
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } }); // 런 시계는 다시 돌았다
     await t.services.orchestrator.stop();
   });
@@ -1494,7 +1512,9 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     });
     t.adapter.emitApproval(long);
     await t.db.idle();
-    expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)?.status).toBe("pending");
+    expect((await approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId))?.status).toBe(
+      "pending",
+    );
     return { run, a, long };
   }
 
@@ -1504,19 +1524,19 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
 
     await vi.advanceTimersByTimeAsync(25_100); // 첫 승인의 만료 + 5초
 
-    expect(approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)).toMatchObject({
+    expect(await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)).toMatchObject({
       status: "expired",
       reason: "timeout",
     });
     // 두 번째는 Gateway 가 여전히 기다리고 있다 — 카드가 살아 있어야 하고 눌리면 Gateway 로 나가야 한다
-    const alive = approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId);
+    const alive = await approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId);
     expect(alive?.status).toBe("pending");
     await t.services.runs.resolveApproval({
       approvalId: alive?.id ?? "",
       decision: "allow-once",
       userId: t.userId,
     });
-    expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)).toMatchObject({
+    expect(await approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)).toMatchObject({
       status: "allowed",
       decision: "allow-once",
       decidedBy: t.userId,
@@ -1529,7 +1549,9 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
 
     // 다시 건 감시 타이머가 이미 해결된 승인을 덮어쓰지 않는다
     await vi.advanceTimersByTimeAsync(40_000);
-    expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)?.status).toBe("allowed");
+    expect((await approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId))?.status).toBe(
+      "allowed",
+    );
     expect(t.runOf(run.id).status).toBe("tool");
     await t.services.orchestrator.stop();
   });
@@ -1539,12 +1561,14 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     const { run, a, long } = await twoApprovals(t);
 
     await vi.advanceTimersByTimeAsync(25_100);
-    expect(approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)?.status).toBe("expired");
-    expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)?.status).toBe("pending");
+    expect((await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId))?.status).toBe("expired");
+    expect((await approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId))?.status).toBe(
+      "pending",
+    );
 
     await vi.advanceTimersByTimeAsync(40_000); // 두 번째 승인의 만료 + 5초 = 65초
 
-    expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)).toMatchObject({
+    expect(await approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)).toMatchObject({
       status: "expired",
       reason: "timeout",
     });
@@ -1572,7 +1596,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     await t.db.idle();
 
     await t.services.runs.resolveApproval({
-      approvalId: approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)?.id ?? "",
+      approvalId: (await approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId))?.id ?? "",
       decision: "allow-once",
       userId: t.userId,
     });
@@ -1580,7 +1604,9 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
 
     await vi.advanceTimersByTimeAsync(26_000);
 
-    expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)?.status).toBe("pending");
+    expect((await approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId))?.status).toBe(
+      "pending",
+    );
     await t.services.orchestrator.stop();
   });
 });

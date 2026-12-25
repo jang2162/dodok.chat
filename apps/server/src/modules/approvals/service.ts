@@ -75,9 +75,9 @@ export type ApprovalsService = {
    */
   expireForRun(runId: string): Promise<void>;
   /** 그 런의 미해결 승인 중 가장 이른 만료 시각 — 감시 타이머를 거는 근거 */
-  earliestPendingExpiry(runId: string): Date | undefined;
+  earliestPendingExpiry(runId: string): Promise<Date | undefined>;
   /** 구독 ack 의 pendingApprovals — 만료 시각이 지난 것은 뺀다 */
-  pendingForChannel(channelId: string): Approval[];
+  pendingForChannel(channelId: string): Promise<Approval[]>;
 };
 
 /** 승인 서비스가 쓰는 어댑터 면 — 해결 RPC. 연결 검사는 어댑터 안에 있다(러너 계획 판정 P6) */
@@ -167,7 +167,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 재기동으로 기억이 없으면 툴 진행 중이었다고 본다(설계 4.3)
         const resume = resumeTo.get(runId) ?? "tool";
         // 그 런의 마지막 미해결 승인이었으면 기억도 버린다(런이 끝나지 않고도 정리된다)
-        if (store.listPendingApprovalsByRun(db, runId).length === 0) resumeTo.delete(runId);
+        if ((await store.listPendingApprovalsByRun(db, runId)).length === 0) resumeTo.delete(runId);
         if (opts.resumeRun)
           await deps.onSignal(runId, { kind: "approval_resolved", decision, resumeTo: resume });
       }
@@ -190,8 +190,8 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
   }
 
   /** 그 런의 미해결 승인 가운데 이 서비스가 닫을 것 — 확인 카드는 제어 서비스가 닫는다(cancelForRun 주석) */
-  function pendingProviderApprovals(runId: string): Approval[] {
-    return store.listPendingApprovalsByRun(db, runId).filter((a) => a.kind !== "dodok_control");
+  async function pendingProviderApprovals(runId: string): Promise<Approval[]> {
+    return (await store.listPendingApprovalsByRun(db, runId)).filter((a) => a.kind !== "dodok_control");
   }
 
   /**
@@ -212,7 +212,10 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
     const decision: ApprovalDecision | undefined = status === "expired" ? "deny" : undefined;
     for (const row of pending) {
       try {
-        await publish(store.markApproval(db, row.id, { status, decision, reason, decidedAt: at }), opts);
+        await publish(
+          await store.markApproval(db, row.id, { status, decision, reason, decidedAt: at }),
+          opts,
+        );
       } catch (err) {
         logger.error({ err, approvalId: row.id, runId: row.runId, status }, "approval close failed");
       }
@@ -232,7 +235,8 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         const conversation = getConversation(db, session.conversationId, deps.workspaceId);
         const channel = conversation && getChannel(db, conversation.channelId, deps.workspaceId);
         const agentId =
-          channel && findAgentId(db, channel.workspaceId, provider, connectionId, session.providerAgentId);
+          channel &&
+          (await findAgentId(db, channel.workspaceId, provider, connectionId, session.providerAgentId));
         if (!conversation || !channel || !agentId) {
           logger.warn({ sessionKey: a.sessionKey }, "approval for unknown session");
           return;
@@ -241,7 +245,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // FIFO 직렬화라 그 세션의 열린 런 중 맨 앞(가장 먼저 만든 것)이 지금 Gateway 에서 도는 런이다
         const run = findOpenRunBySession(db, connectionId, a.sessionKey);
         if (a.status === "pending") rememberResume(run);
-        const { approval, changed, created, filled } = store.upsertApproval(db, {
+        const { approval, changed, created, filled } = await store.upsertApproval(db, {
           providerApprovalId: a.providerApprovalId,
           connectionId,
           kind: a.kind,
@@ -294,7 +298,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
       const checked = await db.section(async () => {
         // 설계 4.4 — 순서대로 검사하고 하나라도 어긋나면 Gateway 로 보내지 않는다.
         // 목록 밖 결정을 보내면 Gateway 가 조용히 거절(malformed-verdict)로 확정한다(스파이크 4.4)
-        const approval = store.getApproval(db, approvalId);
+        const approval = await store.getApproval(db, approvalId);
         const channel = approval && getChannel(db, approval.channelId, deps.workspaceId);
         if (approval && !channel) {
           throw apiError("FORBIDDEN", "approval is not in this workspace");
@@ -322,7 +326,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           if (approval.requestedBy !== userId) {
             throw apiError("FORBIDDEN", "이 확인은 그 일을 시킨 사람만 할 수 있다");
           }
-          const marked = store.markApproval(db, approvalId, {
+          const marked = await store.markApproval(db, approvalId, {
             status: decision === "deny" ? "denied" : "allowed",
             decision,
             reason: "user",
@@ -345,7 +349,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
 
         // 승인이 온 연결로 보낸다 — 연결이 빈 행(연결 id 가 생기기 전에 저장된 것)은 에이전트의 지금 연결로
         const connectionId =
-          store.getApprovalConnectionId(db, approvalId) ?? (await agentConnectionId(db, agent.id));
+          (await store.getApprovalConnectionId(db, approvalId)) ?? (await agentConnectionId(db, agent.id));
         if (connectionId === null) throw apiError("ADAPTER_UNAVAILABLE", "approval agent has no connection");
         logger.debug({ approvalId, decision, userId }, "approval resolve sent to adapter");
         return { approval, adapter, connectionId };
@@ -361,13 +365,13 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         // 거의 동시에 먼저 결정자로 남았으면 덮지 않는다 — store.claimDecidedBy). 단, 이 사용자의 결정이 실제로
         // 이겼을 때만 채운다 — 두 사람이 거의 동시에 **다른** 결정을 눌렀다면 진 사람의 userId 를 남기면 안 된다
         // (아래 정상 경로의 `outcome.decision === decision ? userId : undefined` 와 같은 비교)
-        const current = store.getApproval(db, approvalId);
+        const current = await store.getApproval(db, approvalId);
         if (current?.status !== "pending") {
           logger.debug({ approvalId, status: current?.status }, "approval already resolved — not relayed");
           if (current === undefined) return approval;
           const outcome = resolvedOutcome(current);
           return outcome.decision === decision
-            ? (store.claimDecidedBy(db, approvalId, userId) ?? current)
+            ? ((await store.claimDecidedBy(db, approvalId, userId)) ?? current)
             : current;
         }
         // Gateway 가 준 terminal 스냅샷이 정본이다. 읽을 수 없으면(pending) 우리가 보낸 결정으로 닫는다
@@ -378,7 +382,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           decision: snapshot.decision ?? decision,
           reason: snapshot.reason,
         });
-        const marked = store.markApproval(db, approvalId, {
+        const marked = await store.markApproval(db, approvalId, {
           status,
           decision: outcome.decision,
           reason: outcome.reason,
@@ -394,12 +398,12 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
     async cancelForRun(runId, reason) {
       // 런이 끝난다 — 만료 시각이 남았든 아니든 전부 닫는다.
       // 런 신호를 보내면 상태가 awaiting_approval 에서 되돌아갔다가 다시 종료로 간다
-      await close(pendingProviderApprovals(runId), "cancelled", reason, { resumeRun: false });
+      await close(await pendingProviderApprovals(runId), "cancelled", reason, { resumeRun: false });
     },
 
     async openControl(input) {
       rememberResume(getRun(db, input.runId));
-      const { approval } = store.upsertApproval(db, {
+      const { approval } = await store.upsertApproval(db, {
         providerApprovalId: `control:${uuidv7()}`,
         kind: "dodok_control",
         channelId: input.channelId,
@@ -422,7 +426,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
     },
 
     async closeControl(approvalId, status) {
-      const pending = store.getApproval(db, approvalId);
+      const pending = await store.getApproval(db, approvalId);
       if (pending?.kind !== "dodok_control" || pending.status !== "pending") return undefined;
       // 만료는 런이 계속 돈다 — 대기 직전 상태로 돌린다. 취소는 런이 끝나는 중이다(cancelForRun 과 같다)
       await close([pending], status, status === "expired" ? "timeout" : "run-aborted", {
@@ -435,7 +439,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
       // 감시 타이머는 그 런의 **가장 이른** 만료 시각에 울린다 — 아직 만료되지 않은 승인은 Gateway 가 여전히
       // 기다리는 것이라 그대로 둔다. 쓸어 닫으면 사용자는 살아 있는 카드를 「만료됨」으로 보고 다시 누를 수도 없다
       const at = now().getTime();
-      const expired = pendingProviderApprovals(runId).filter(
+      const expired = (await pendingProviderApprovals(runId)).filter(
         (pending) => Date.parse(pending.expiresAt) <= at,
       );
       for (const pending of expired) {
@@ -447,16 +451,16 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
       await close(expired, "expired", "timeout", { resumeRun: true });
     },
 
-    earliestPendingExpiry(runId) {
+    async earliestPendingExpiry(runId) {
       let earliest: Date | undefined;
-      for (const pending of store.listPendingApprovalsByRun(db, runId)) {
+      for (const pending of await store.listPendingApprovalsByRun(db, runId)) {
         const at = new Date(pending.expiresAt);
         if (earliest === undefined || at.getTime() < earliest.getTime()) earliest = at;
       }
       return earliest;
     },
 
-    pendingForChannel(channelId) {
+    async pendingForChannel(channelId) {
       return store.listPendingApprovals(db, channelId, now());
     },
   };
@@ -500,25 +504,27 @@ export function resolvedOutcome(approval: Pick<Approval, "status" | "decision" |
 }
 
 /** 세션 키의 `providerAgentId` → 우리 agents.id (워크스페이스·provider·연결 안에서 유일하다) */
-function findAgentId(
+async function findAgentId(
   db: DbOrTx,
   workspaceId: string,
   provider: AdapterProvider,
   connectionId: string,
   providerAgentId: string,
-): string | undefined {
-  return db
-    .select({ id: agents.id })
-    .from(agents)
-    .where(
-      and(
-        eq(agents.workspaceId, workspaceId),
-        eq(agents.provider, provider),
-        agentOnConnection(provider, connectionId),
-        providerAgentIdIs(providerAgentId),
-      ),
-    )
-    .get()?.id;
+): Promise<string | undefined> {
+  return (
+    await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.workspaceId, workspaceId),
+          eq(agents.provider, provider),
+          agentOnConnection(provider, connectionId),
+          providerAgentIdIs(providerAgentId),
+        ),
+      )
+      .get()
+  )?.id;
 }
 
 function isoToDate(iso: string | undefined): Date | undefined {

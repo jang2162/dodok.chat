@@ -245,8 +245,10 @@ describe("DELETE /conversations/:id/agents/:agentId — 내보내기 [Review Foc
     expect(guestRuns).toHaveLength(2);
     const approval = approvalFor(dodokSessionKey("guest", t.sessionA), t.sessionA);
     t.adapter.emitApproval(approval);
-    await vi.waitFor(() =>
-      expect(approvalStore.getApprovalByProviderId(t.app.db, approval.providerApprovalId)).toMatchObject({
+    await vi.waitFor(async () =>
+      expect(
+        await approvalStore.getApprovalByProviderId(t.app.db, approval.providerApprovalId),
+      ).toMatchObject({
         status: "pending",
       }),
     );
@@ -257,7 +259,7 @@ describe("DELETE /conversations/:id/agents/:agentId — 내보내기 [Review Foc
     await vi.waitFor(() =>
       expect(guestRuns.map((id) => getRun(t.app.db, id)?.status)).toEqual(["aborted", "aborted"]),
     );
-    expect(approvalStore.getApprovalByProviderId(t.app.db, approval.providerApprovalId)).toMatchObject({
+    expect(await approvalStore.getApprovalByProviderId(t.app.db, approval.providerApprovalId)).toMatchObject({
       status: "cancelled",
     });
     expect(getRun(t.app.db, devRun)?.status).not.toBe("aborted");

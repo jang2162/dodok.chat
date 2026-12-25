@@ -1097,7 +1097,7 @@ describe("브리지 첨부 인증 — 실패 카운터(운영 보강 스펙 4.1)
       workspaceId: app.workspaceId,
       store: app.blobStore,
       verifyBridgeToken: async () => verify(),
-      acceptBridgeGateway: () => true,
+      acceptBridgeGateway: async () => true,
       bridgeGuard: { guard, now: () => 0, onBlocked: () => {} },
       locks: createBlobLocks(),
     });

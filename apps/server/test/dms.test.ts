@@ -695,10 +695,12 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
       expiresAt: new Date(Date.now() + 120_000).toISOString(),
     };
     adapter.emitApproval(frame);
-    await vi.waitFor(() =>
-      expect(approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId)?.status).toBe("pending"),
+    await vi.waitFor(async () =>
+      expect((await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId))?.status).toBe(
+        "pending",
+      ),
     );
-    const approval = approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
+    const approval = await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
     if (!approval) throw new Error("승인이 저장되지 않았다");
     return { approval, socket };
   }
@@ -710,7 +712,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
       app.services.approvals.resolve({ approvalId: approval.id, decision: "deny", userId: ids.owner }),
     ).rejects.toMatchObject({ body: { code: "NOT_FOUND", message: "approval not found" } });
     expect(adapter.calls.resolveApproval.length).toBe(sentBefore);
-    expect(approvalStore.getApproval(app.db, approval.id)?.status).toBe("pending");
+    expect((await approvalStore.getApproval(app.db, approval.id))?.status).toBe("pending");
   });
 
   it("member 주인이 DM 런의 도구 승인을 결정한다 — decidedBy 가 주인, 어댑터로 결정이 간다", async () => {
@@ -722,7 +724,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
       ok: true,
     });
     expect(adapter.calls.resolveApproval.length).toBe(sentBefore + 1);
-    expect(approvalStore.getApproval(app.db, approval.id)).toMatchObject({
+    expect(await approvalStore.getApproval(app.db, approval.id)).toMatchObject({
       status: "denied",
       decidedBy: ids.mia,
     });

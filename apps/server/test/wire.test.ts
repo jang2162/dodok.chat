@@ -539,25 +539,27 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
   const newChannel = (name: string) =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name });
   /** 저장된 승인 — approval.resolve 는 없는 승인이면 runs 로 가기 전에 NOT_FOUND 로 답한다(남의 DM 승인과 같은 답) */
-  const storedApprovalId = (channelId: string): string =>
-    upsertApproval(app.db, {
-      providerApprovalId: `plugin:${uuid()}`,
-      kind: "plugin",
-      channelId,
-      conversationId: channelConversation(app.db, channelId),
-      agentId: createAgent(app.db, {
-        workspaceId: app.workspaceId,
-        providerAgentId: `ap${uuid().slice(-8)}`,
-        handle: `ap${uuid().slice(-8)}`,
-        name: "ap",
-      }).id,
-      title: "Write 실행",
-      severity: "warning",
-      allowedDecisions: ["allow-once", "deny"],
-      status: "pending",
-      createdAt: new Date(),
-      expiresAt: new Date(Date.now() + 120_000),
-    }).approval.id;
+  const storedApprovalId = async (channelId: string): Promise<string> =>
+    (
+      await upsertApproval(app.db, {
+        providerApprovalId: `plugin:${uuid()}`,
+        kind: "plugin",
+        channelId,
+        conversationId: channelConversation(app.db, channelId),
+        agentId: createAgent(app.db, {
+          workspaceId: app.workspaceId,
+          providerAgentId: `ap${uuid().slice(-8)}`,
+          handle: `ap${uuid().slice(-8)}`,
+          name: "ap",
+        }).id,
+        title: "Write 실행",
+        severity: "warning",
+        allowedDecisions: ["allow-once", "deny"],
+        status: "pending",
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + 120_000),
+      })
+    ).approval.id;
 
   it("런 핸들러 — runs 가 없으면 ADAPTER_UNAVAILABLE, 입력이 틀리면 VALIDATION", async () => {
     const socket = await start({});
@@ -576,7 +578,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     ).toMatchObject(unavailable);
     expect(
       await socket.emitWithAck("approval.resolve", {
-        approvalId: storedApprovalId(newChannel("solo-unavailable").id),
+        approvalId: await storedApprovalId(newChannel("solo-unavailable").id),
         decision: "allow-once",
       }),
     ).toMatchObject(unavailable);
@@ -761,7 +763,7 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
     });
     expect(runs.interact).toHaveBeenCalledWith({ ...interact, userId: app.ownerUserId });
 
-    const approvalId = storedApprovalId(channel.id);
+    const approvalId = await storedApprovalId(channel.id);
     expect(await socket.emitWithAck("approval.resolve", { approvalId, decision: "deny" })).toEqual({
       ok: true,
       data: null,

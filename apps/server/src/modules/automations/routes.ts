@@ -42,7 +42,7 @@ export type AutomationRouteContext = {
   /** 웹훅 URL 의 오리진 — 서버 공개 주소(bridgePublicUrl)의 http(s) 오리진(계획 판정 PA2, runners/routes.ts runnerServerUrl) */
   publicOrigin: () => string;
   /** 워크스페이스 시간대 — 만들기·켜기·예약 변경의 다음 시각 */
-  timeZone: () => string;
+  timeZone: () => Promise<string>;
   now?: () => Date;
 };
 
@@ -94,7 +94,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
       const createdBy = sessionUser(request).id;
       const at = now();
       const token = body.kind === "webhook" ? issueWebhookToken() : undefined;
-      const row = ctx.db.transaction((tx) => {
+      const row = await ctx.db.tx(async (tx) => {
         // 보관한 채널·DM 은 게시할 수 없다 — 만들 때부터 거절한다
         assertTarget(tx, body.channelId, createdBy);
         const id = uuidv7();
@@ -113,7 +113,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
           createdAt: at,
           updatedAt: at,
         });
-        rescheduleOne(tx, ctx.workspaceId, id, ctx.timeZone(), at);
+        rescheduleOne(tx, ctx.workspaceId, id, await ctx.timeZone(), at);
         return requireAutomation(tx, id);
       });
       const result: AutomationCreated = {
@@ -133,7 +133,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
       const patch = parseBody(UpdateAutomationBody, request.body);
       const userId = sessionUser(request).id;
       const at = now();
-      const row = ctx.db.transaction((tx) => {
+      const row = await ctx.db.tx(async (tx) => {
         const before = requireAutomation(tx, id);
         if (patch.schedule !== undefined && before.kind !== "schedule")
           throw apiError("VALIDATION", "schedule 은 예약 자동화에만 줄 수 있다", { field: "schedule" });
@@ -153,7 +153,7 @@ export function registerAutomationRoutes(fastify: FastifyInstance, ctx: Automati
           after.enabled !== before.enabled ||
           scheduleKey(after.scheduleJson) !== scheduleKey(before.scheduleJson)
         )
-          rescheduleOne(tx, ctx.workspaceId, id, ctx.timeZone(), at);
+          rescheduleOne(tx, ctx.workspaceId, id, await ctx.timeZone(), at);
         return requireAutomation(tx, id);
       });
       return toAutomationSummary(ctx.db, row);

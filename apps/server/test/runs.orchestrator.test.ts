@@ -1449,7 +1449,7 @@ describe("orchestrator", () => {
       expireForRun: vi.fn(() => {
         throw new Error("db is gone");
       }),
-      earliestPendingExpiry: vi.fn(() => expiresAt),
+      earliestPendingExpiry: vi.fn(async () => expiresAt),
     };
     const t = setup({ timeouts: { runMs: 50 }, approvals });
     const run = await t.enqueue();

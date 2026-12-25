@@ -45,7 +45,7 @@ function setup() {
     db,
     workspaceId,
     presence,
-    connectedAgentIds: () => connected,
+    connectedAgentIds: async () => connected,
     workingAgentIds: async () => working,
     emit: async (entries) => void emitted.push(entries),
     graceMs: GRACE,

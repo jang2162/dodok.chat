@@ -28,12 +28,12 @@ export const MISSED_GRACE_MS = 10 * 60_000;
 export type SchedulerDeps = PostDeps & {
   ops: Pick<OpsService, "record">;
   /** 워크스페이스 시간대 — 틱마다 한 번 읽는다(getOpsSettings 는 모르는 이름이면 기본값을 준다) */
-  timeZone: () => string;
+  timeZone: () => Promise<string>;
 };
 
 /** 켜진 예약 가운데 next_run_at 이 now 이하인 것을 이른 차례로 돈다 */
 export async function tick(deps: SchedulerDeps, now: Date): Promise<void> {
-  const timeZone = deps.timeZone();
+  const timeZone = await deps.timeZone();
   for (const automation of dueSchedules(deps.db, now)) {
     try {
       await runDue(deps, automation, timeZone, now);

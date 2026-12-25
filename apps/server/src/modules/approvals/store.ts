@@ -8,7 +8,7 @@ import {
 } from "@dodok/shared";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
-import type { DbOrTx } from "../../db/client";
+import type { Db, DbOrTx } from "../../db/client";
 import { approvals } from "../../db/schema.sqlite";
 import { apiError } from "../../http/errors";
 import { parseStored } from "../../http/validate";
@@ -108,11 +108,11 @@ export function rowToApproval(row: ApprovalRow): Approval {
  * 실려 온다(스파이크 5.2) — 이 예외가 없으면 같은 만료가 프레임 도착 순서에 따라 다른 행으로 남는다(p2-t6 리뷰 F2).
  * `filled` 면 타임라인에 `APPROVAL_RESOLVED` 를 또 쌓지 않는다 — 결말은 이미 알렸고 값만 늦게 찼다.
  */
-export function upsertApproval(
-  db: DbOrTx,
+export async function upsertApproval(
+  db: Db,
   input: ApprovalRowInput,
-): { approval: Approval; changed: boolean; created: boolean; filled: boolean } {
-  const existing = db
+): Promise<{ approval: Approval; changed: boolean; created: boolean; filled: boolean }> {
+  const existing = await db
     .select()
     .from(approvals)
     .where(byProviderId(input.providerApprovalId, input.connectionId))
@@ -120,8 +120,8 @@ export function upsertApproval(
 
   if (!existing) {
     // 삽입과 계약 확인을 한 트랜잭션에 묶는다 — 읽을 수 없는 행을 남기면 그 채널의 pendingApprovals 가 통째로 막힌다
-    return db.transaction((tx) => ({
-      approval: rowToApproval(insertApproval(tx, input)),
+    return db.tx(async (tx) => ({
+      approval: rowToApproval(await insertApproval(tx, input)),
       changed: true,
       created: true,
       filled: false,
@@ -133,8 +133,8 @@ export function upsertApproval(
   if (Object.keys(patch).length === 0) {
     return { approval: rowToApproval(existing), changed: false, created: false, filled: false };
   }
-  return db.transaction((tx) => {
-    const row = tx.update(approvals).set(patch).where(eq(approvals.id, existing.id)).returning().get();
+  return db.tx(async (tx) => {
+    const row = await tx.update(approvals).set(patch).where(eq(approvals.id, existing.id)).returning().get();
     if (!row) throw apiError("NOT_FOUND", "approval not found");
     return { approval: rowToApproval(row), changed: true, created: false, filled };
   });
@@ -152,7 +152,7 @@ function fillOutcome(existing: ApprovalRow, input: ApprovalRowInput): Partial<Ap
   return patch;
 }
 
-function insertApproval(db: DbOrTx, input: ApprovalRowInput): ApprovalRow {
+async function insertApproval(db: DbOrTx, input: ApprovalRowInput): Promise<ApprovalRow> {
   return db
     .insert(approvals)
     .values({
@@ -219,8 +219,8 @@ function same(stored: unknown, next: unknown): boolean {
   return stored === next;
 }
 
-export function getApproval(db: DbOrTx, id: string): Approval | undefined {
-  const row = db.select().from(approvals).where(eq(approvals.id, id)).get();
+export async function getApproval(db: DbOrTx, id: string): Promise<Approval | undefined> {
+  const row = await db.select().from(approvals).where(eq(approvals.id, id)).get();
   return row ? rowToApproval(row) : undefined;
 }
 
@@ -233,12 +233,12 @@ function byProviderId(providerApprovalId: string, connectionId: string | undefin
 }
 
 /** 테스트가 쓴다. connectionId 를 주지 않으면 그 제공자 승인 id 의 첫 행(연결 무관) */
-export function getApprovalByProviderId(
+export async function getApprovalByProviderId(
   db: DbOrTx,
   providerApprovalId: string,
   connectionId?: string,
-): Approval | undefined {
-  const row = db
+): Promise<Approval | undefined> {
+  const row = await db
     .select()
     .from(approvals)
     .where(
@@ -251,45 +251,53 @@ export function getApprovalByProviderId(
 }
 
 /** 승인이 온 연결(approvals.connection_id) — 공유 Approval 에는 싣지 않는다(wire 로 나가지 않게). 없거나 비었으면 null */
-export function getApprovalConnectionId(db: DbOrTx, id: string): string | null {
+export async function getApprovalConnectionId(db: DbOrTx, id: string): Promise<string | null> {
   return (
-    db.select({ c: approvals.connectionId }).from(approvals).where(eq(approvals.id, id)).get()?.c ?? null
+    (await db.select({ c: approvals.connectionId }).from(approvals).where(eq(approvals.id, id)).get())?.c ??
+    null
   );
 }
 
 /** 그 채널의 아직 살아 있는 승인 — 만료 시각이 지난 것은 빼고 준다(화면이 죽은 카드를 그리지 않게) */
-export function listPendingApprovals(db: DbOrTx, channelId: string, now: Date): Approval[] {
-  return db
-    .select()
-    .from(approvals)
-    .where(
-      and(eq(approvals.channelId, channelId), eq(approvals.status, "pending"), gt(approvals.expiresAt, now)),
-    )
-    .orderBy(asc(approvals.createdAt), asc(approvals.id))
-    .all()
-    .map(rowToApproval);
+export async function listPendingApprovals(db: DbOrTx, channelId: string, now: Date): Promise<Approval[]> {
+  return (
+    await db
+      .select()
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.channelId, channelId),
+          eq(approvals.status, "pending"),
+          gt(approvals.expiresAt, now),
+        ),
+      )
+      .orderBy(asc(approvals.createdAt), asc(approvals.id))
+      .all()
+  ).map(rowToApproval);
 }
 
 /** 그 런의 승인 전부(오래된 것부터) — 활동 타임라인 */
-export function listRunApprovals(db: DbOrTx, runId: string): Approval[] {
-  return db
-    .select()
-    .from(approvals)
-    .where(eq(approvals.runId, runId))
-    .orderBy(asc(approvals.createdAt), asc(approvals.id))
-    .all()
-    .map(rowToApproval);
+export async function listRunApprovals(db: DbOrTx, runId: string): Promise<Approval[]> {
+  return (
+    await db
+      .select()
+      .from(approvals)
+      .where(eq(approvals.runId, runId))
+      .orderBy(asc(approvals.createdAt), asc(approvals.id))
+      .all()
+  ).map(rowToApproval);
 }
 
 /** 만료 시각과 무관하게 아직 pending 인 것 — 런이 끝날 때 닫을 대상이라 시각으로 거르지 않는다 */
-export function listPendingApprovalsByRun(db: DbOrTx, runId: string): Approval[] {
-  return db
-    .select()
-    .from(approvals)
-    .where(and(eq(approvals.runId, runId), eq(approvals.status, "pending")))
-    .orderBy(asc(approvals.createdAt), asc(approvals.id))
-    .all()
-    .map(rowToApproval);
+export async function listPendingApprovalsByRun(db: DbOrTx, runId: string): Promise<Approval[]> {
+  return (
+    await db
+      .select()
+      .from(approvals)
+      .where(and(eq(approvals.runId, runId), eq(approvals.status, "pending")))
+      .orderBy(asc(approvals.createdAt), asc(approvals.id))
+      .all()
+  ).map(rowToApproval);
 }
 
 /**
@@ -297,20 +305,20 @@ export function listPendingApprovalsByRun(db: DbOrTx, runId: string): Approval[]
  * 먼저 결말을 적어도(설계 4.4 「먼저 온 쪽이 이긴다」) `approval.resolve` 를 부른 사용자가 감사 기록에 남게 한다.
  * 이미 다른 사용자가 먼저 채웠으면(두 사람이 거의 동시에 눌렀을 때) 덮지 않고 그 행 그대로 돌려준다.
  */
-export function claimDecidedBy(db: DbOrTx, id: string, userId: string): Approval | undefined {
-  const claimed = db
+export async function claimDecidedBy(db: DbOrTx, id: string, userId: string): Promise<Approval | undefined> {
+  const claimed = await db
     .update(approvals)
     .set({ decidedBy: userId })
     .where(and(eq(approvals.id, id), isNull(approvals.decidedBy)))
     .returning()
     .get();
   if (claimed) return rowToApproval(claimed);
-  const existing = db.select().from(approvals).where(eq(approvals.id, id)).get();
+  const existing = await db.select().from(approvals).where(eq(approvals.id, id)).get();
   return existing ? rowToApproval(existing) : undefined;
 }
 
-export function markApproval(db: DbOrTx, id: string, patch: ApprovalPatch): Approval {
-  const row = db
+export async function markApproval(db: DbOrTx, id: string, patch: ApprovalPatch): Promise<Approval> {
+  const row = await db
     .update(approvals)
     .set({
       status: patch.status,

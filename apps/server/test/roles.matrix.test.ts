@@ -1816,12 +1816,12 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expiresAt: new Date(Date.now() + 2 * MINUTE).toISOString(),
       };
       adapter.emitApproval(frame);
-      await vi.waitFor(() =>
-        expect(approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId)?.status).toBe(
+      await vi.waitFor(async () =>
+        expect((await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId))?.status).toBe(
           "pending",
         ),
       );
-      const approval = approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
+      const approval = await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
       if (!approval) throw new Error("승인이 저장되지 않았다");
       return { approval, channel };
     };
@@ -1837,7 +1837,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       });
       expect(res).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
       expect(adapter.calls.resolveApproval.length).toBe(sent);
-      expect(approvalStore.getApproval(app.db, approval.id)?.status).toBe("pending");
+      expect((await approvalStore.getApproval(app.db, approval.id))?.status).toBe("pending");
     });
 
     it.each(["admin", "owner"] as const)("%s 의 approval.resolve 는 Gateway 로 간다", async (role) => {
@@ -2358,12 +2358,12 @@ describe("역할 매트릭스(스펙 2장)", () => {
         expiresAt: new Date(Date.now() + 120_000).toISOString(),
       };
       adapter.emitApproval(frame);
-      await vi.waitFor(() =>
-        expect(approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId)?.status).toBe(
+      await vi.waitFor(async () =>
+        expect((await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId))?.status).toBe(
           "pending",
         ),
       );
-      const approval = approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
+      const approval = await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
       if (!approval) throw new Error("승인이 저장되지 않았다");
       expect(approval.channelId).toBe(fx.channelId);
       return approval;
@@ -2382,7 +2382,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         });
         expect(res).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
         expect(adapter.calls.resolveApproval.length).toBe(sent);
-        expect(approvalStore.getApproval(app.db, approval.id)?.status).toBe("pending");
+        expect((await approvalStore.getApproval(app.db, approval.id))?.status).toBe("pending");
       },
     );
 
@@ -2409,7 +2409,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         decision: "deny",
       })) as { ok: boolean; error?: { code: string } };
       expect(res.ok ? "ok" : res.error?.code, JSON.stringify(res)).toBe("ok");
-      expect(approvalStore.getApproval(app.db, approval.id)).toMatchObject({ decidedBy: mia.id });
+      expect(await approvalStore.getApproval(app.db, approval.id)).toMatchObject({ decidedBy: mia.id });
     });
 
     // ── 목록 ──
@@ -3113,12 +3113,12 @@ describe("역할 매트릭스(스펙 2장)", () => {
           expiresAt: new Date(Date.now() + 120_000).toISOString(),
         };
         adapter.emitApproval(frame);
-        await vi.waitFor(() =>
-          expect(approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId)?.status).toBe(
-            "pending",
-          ),
+        await vi.waitFor(async () =>
+          expect(
+            (await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId))?.status,
+          ).toBe("pending"),
         );
-        const approval = approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
+        const approval = await approvalStore.getApprovalByProviderId(app.db, frame.providerApprovalId);
         if (!approval) throw new Error("승인이 저장되지 않았다");
         expect(approval.channelId).toBe(fx.channelId);
         return approval;
@@ -3137,7 +3137,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           });
           expect(res).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
           expect(adapter.calls.resolveApproval.length).toBe(sent);
-          expect(approvalStore.getApproval(app.db, approval.id)?.status).toBe("pending");
+          expect((await approvalStore.getApproval(app.db, approval.id))?.status).toBe("pending");
         },
       );
 
@@ -3153,7 +3153,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         });
         expect(res).toMatchObject({ ok: true });
         expect(adapter.calls.resolveApproval.length).toBe(sent + 1);
-        expect(approvalStore.getApproval(app.db, approval.id)).toMatchObject({
+        expect(await approvalStore.getApproval(app.db, approval.id)).toMatchObject({
           status: "denied",
           decidedBy: mia.id,
         });
@@ -3170,7 +3170,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         });
         expect(res).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
         expect(adapter.calls.resolveApproval.length).toBe(sent);
-        expect(approvalStore.getApproval(app.db, approval.id)?.status).toBe("pending");
+        expect((await approvalStore.getApproval(app.db, approval.id))?.status).toBe("pending");
       });
 
       // ── 목록 ──

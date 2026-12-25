@@ -730,8 +730,8 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 승인 행을 못 찾으면 런 시계(`armRunTimer`)로 물러난다 — 에이전트에 상한이 없으면 그 시계도 걸리지 않아
    * 사람 「중지」까지 열려 있다(plan.md 8장 「이월」 런 상한 ①).
    */
-  function armApprovalWatchdog(runId: string): void {
-    const expiresAt = deps.approvals?.earliestPendingExpiry(runId);
+  async function armApprovalWatchdog(runId: string): Promise<void> {
+    const expiresAt = await deps.approvals?.earliestPendingExpiry(runId);
     if (!expiresAt) {
       logger.warn({ runId }, "awaiting approval without a pending approval row");
       armRunTimer(runId);
@@ -762,7 +762,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (stopped) return;
     const run = store.getRun(db, runId);
     if (!run || TERMINAL_STATUSES.has(run.status)) return;
-    const remaining = deps.approvals?.earliestPendingExpiry(runId);
+    const remaining = await deps.approvals?.earliestPendingExpiry(runId);
     if (remaining && remaining.getTime() > now().getTime()) {
       watchApprovalExpiry(runId, remaining);
       return;
@@ -770,7 +770,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (run.status === "awaiting_approval" && !timers.has(runId, "run")) armRunTimer(runId);
   }
 
-  function rearmTimers(runId: string, prev: RunStatus, next: RunStatus): void {
+  async function rearmTimers(runId: string, prev: RunStatus, next: RunStatus): Promise<void> {
     if (stopped) return;
     if (prev === "awaiting_approval") timers.clear(runId, "approval");
     if (next === "finalizing") {
@@ -785,7 +785,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       // 대기 중에는 Gateway 가 아무 신호도 보내지 않는다(스파이크 6.3) — 무응답 시계를 멈추고 승인 만료만 감시한다
       timers.clear(runId, "queued");
       timers.clear(runId, "run");
-      armApprovalWatchdog(runId);
+      await armApprovalWatchdog(runId);
       return;
     }
     if ((prev === "queued" || prev === "awaiting_approval") && next !== "queued") {
@@ -997,7 +997,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (terminal) {
       release(runId);
       logRunEnded(updated, ts);
-    } else rearmTimers(runId, prev, next);
+    } else await rearmTimers(runId, prev, next);
     try {
       await emitEvents(updated.channelId, events);
       await bus.emit("run.state", { run: store.toRunState(updated) });
@@ -1161,7 +1161,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     });
     // 러너는 프로그램마다 능력이 다르다(러너 일반화 계획 판정 PR3) — 그 에이전트 몫으로 가른다
     const capabilities =
-      adapter.capabilitiesFor?.(getAgent(db, run.agentId)?.providerAgentId ?? "", connectionId) ??
+      (await adapter.capabilitiesFor?.(getAgent(db, run.agentId)?.providerAgentId ?? "", connectionId)) ??
       adapter.capabilities();
     // 채널 프롬프트를 매 런 싣는 어댑터(판정 P3)는 리비전과 무관하게 늘 — 바뀐 뒤에는 채널 행의 새 값만 실린다
     // 이번 런을 만든 시각 — 고침·지움 커서가 받아들여진 뒤 여기로 오른다(이 시각 전의 변경은 실렸거나 최근 대화에 새 본문으로 갔다)

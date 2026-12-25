@@ -2915,7 +2915,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
     });
     const seedDb = createDb(config.dbPath);
     try {
-      const workspaceId = ensureWorkspace(seedDb, config.DODOK_WORKSPACE_NAME);
+      const workspaceId = await ensureWorkspace(seedDb, config.DODOK_WORKSPACE_NAME);
       for (const { spec, gateway } of pairs) seedDevFakeGateway(seedDb, workspaceId, spec, gateway);
     } finally {
       seedDb.$client.close();

@@ -52,7 +52,7 @@ export type AttachmentRouteContext = {
    * 그 Gateway 가 켜져 있는가 — 꺼진 Gateway 의 토큰은 핸드셰이크처럼 401 로 거절하고 실패로 세지 않는다(끈 것은 고장이 아니다,
    * 멀티 Gateway 스펙 「오류 처리」 절). 검증(verifyBridgeToken)에 넣지 않는 것은 그쪽의 null 이 실패 카운터에 들어가기 때문이다
    */
-  acceptBridgeGateway: (gatewayId: string) => boolean;
+  acceptBridgeGateway: (gatewayId: string) => Promise<boolean>;
   /**
    * 있으면 러너 첨부 경로(RUNNER_ATTACHMENTS_PATH)를 연다. verifyToken 은 `/runner` 핸드셰이크와 같은 검증(DB 러너 토큰 — 던지면 401).
    * GET 은 그 토큰이 올린 첨부와 mayRead(러너 어댑터의 mayReadAttachment — 그 토큰의 러너에 열린 런의 deliver 첨부)만 준다(판정 R5)

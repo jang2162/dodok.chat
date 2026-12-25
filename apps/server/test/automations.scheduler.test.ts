@@ -66,7 +66,7 @@ function setup() {
   const record = vi.fn();
   const logger = { error: vi.fn(), warn: vi.fn(), info: vi.fn() } as unknown as Logger;
   let timeZone = SEOUL;
-  const deps: SchedulerDeps = { db, bus, route, logger, ops: { record }, timeZone: () => timeZone };
+  const deps: SchedulerDeps = { db, bus, route, logger, ops: { record }, timeZone: async () => timeZone };
   let n = 0;
   const add = (over: Partial<NewAutomationRow> = {}) =>
     insertAutomation(db, {
@@ -640,7 +640,7 @@ describe("실제 라우터·런 관문으로 (FakeAdapter)", () => {
     logger: app.logger,
     ops: app.ops,
     route: (m) => app.services.router.routeMessage(m),
-    timeZone: () => SEOUL,
+    timeZone: async () => SEOUL,
   });
   const due = (bodyMd: string) => {
     const channel = createChannel(app.db, {

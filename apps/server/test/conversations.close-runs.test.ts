@@ -93,8 +93,8 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
 
     const approval = approvalFor(dodokSessionKey("dev", a), a);
     adapter.emitApproval(approval);
-    await vi.waitFor(() =>
-      expect(approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId)).toMatchObject({
+    await vi.waitFor(async () =>
+      expect(await approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId)).toMatchObject({
         runId: runA,
         status: "pending",
       }),
@@ -111,7 +111,7 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
     expect(closed.statusCode).toBe(200);
 
     await vi.waitFor(() => expect(getRun(app.db, runA)?.status).toBe("aborted"));
-    expect(approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId)).toMatchObject({
+    expect(await approvalStore.getApprovalByProviderId(app.db, approval.providerApprovalId)).toMatchObject({
       status: "cancelled",
       reason: "run-aborted",
     });

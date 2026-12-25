@@ -27,7 +27,7 @@ import { inSection } from "../../http/in-section";
 export type OpsRouteContext = OpsStatusContext & {
   auth: Auth;
   /** 쓰이는 프로그램(붙은 어댑터에 등록된 에이전트의 것) — 런 표의 usage 는 이 가운데 믿는 프로그램만 합친다 */
-  programsInUse(): Iterable<RunnerProgram>;
+  programsInUse(): Promise<Iterable<RunnerProgram>>;
   ops: Pick<OpsService, "list" | "ack" | "unacked" | "countsSince">;
 };
 
@@ -54,7 +54,7 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
         now: now(),
         ops: ctx.ops,
         workspaceId: ctx.workspaceId,
-        usageTrustedPrograms: usageTrustedAmong(ctx.programsInUse()),
+        usageTrustedPrograms: usageTrustedAmong(await ctx.programsInUse()),
       });
       return parseStored(OpsRunsSummary, summary, "ops runs summary");
     }),

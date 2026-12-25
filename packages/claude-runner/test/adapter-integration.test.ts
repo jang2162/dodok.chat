@@ -379,7 +379,7 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
     expect(
       info?.programs.map((p) => [p.program, p.version, p.capabilities.includes("serverSessionIds")]),
     ).toEqual([["claude", "2.1.283", true]]);
-    expect(server.adapter.capabilitiesFor("coder", TOKEN_ID).serverSessionIds).toBe(true);
+    expect((await server.adapter.capabilitiesFor("coder", TOKEN_ID)).serverSessionIds).toBe(true);
     expect(JSON.stringify(server.adapter.setupDetail())).not.toContain(workdir);
     expect(JSON.stringify(info)).not.toContain(workdir);
   });

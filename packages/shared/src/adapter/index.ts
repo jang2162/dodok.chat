@@ -171,7 +171,10 @@ export interface AgentAdapter {
   /**
    * 그 에이전트 몫의 능력 — 러너는 프로그램마다 다르다(러너 일반화 계획 판정 PR3). 없으면 capabilities() 가 어댑터 전체의 값이다
    */
-  capabilitiesFor?(providerAgentId: string, connectionId: ConnectionId | null): AdapterCapabilities;
+  capabilitiesFor?(
+    providerAgentId: string,
+    connectionId: ConnectionId | null,
+  ): AdapterCapabilities | Promise<AdapterCapabilities>;
   setupDetail(): AdapterSetupDetail;
   /** 그 토큰(브리지 토큰·러너 토큰 — 어댑터마다 자기 종류)으로 붙은 연결을 끊고 끊은 수를 돌려준다 — 토큰 폐기 때 */
   revokeTokenSessions(tokenId: string): number;

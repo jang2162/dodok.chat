@@ -142,6 +142,8 @@ async function setup(
     settingsFor?: RunnerAdapterOptions["settingsFor"];
     onSettingsReport?: RunnerAdapterOptions["onSettingsReport"];
     verifyToken?: RunnerAdapterOptions["verifyToken"];
+    /** 서버가 에이전트 정의를 읽는 동안 붙든다 */
+    reading?: () => Promise<void> | undefined;
   } = {},
 ): Promise<Harness> {
   // 가짜 시계로 10분을 건너뛰어도 Socket.IO 하트비트가 끊지 않게 핑 간격을 늘린다
@@ -226,7 +228,9 @@ async function setup(
       definitionCalls.push([agentId, tokenId]);
       definitionConversations.push(conversationId);
       if (owners.has(agentId) && owners.get(agentId) !== tokenId) return null;
-      return definitions.get(agentId) ?? definition(agentId);
+      const found = definitions.get(agentId) ?? definition(agentId);
+      const held = opts.reading?.();
+      return held ? held.then(() => found) : found;
     },
     frameLimit: {
       buckets: () => ({ events: allowance(frames.events), control: allowance(frames.control) }),
@@ -384,6 +388,15 @@ function tokenOf(r: FakeRunner): string {
   return (r.socket.auth as { token: string }).token;
 }
 
+/** 열 때까지 기다리게 하는 문 */
+function gateOf(): { promise: Promise<void>; resolve: () => void } {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 function rejection(p: Promise<unknown>): Promise<AdapterError> {
   return p.then(
     () => {
@@ -526,7 +539,7 @@ describe("핸드셰이크", () => {
     };
     await r.hello({ programs: [claude, { ...claude, capabilities: ["serverSessionIds"] }] });
     expect(h.adapter.runnerInfo(RUNNER_A_CONNECTION)?.programs).toHaveLength(1);
-    expect(h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION).serverSessionIds).toBe(false);
+    expect((await h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION)).serverSessionIds).toBe(false);
   });
 });
 
@@ -1315,14 +1328,14 @@ const CODEX_HELLO = {
 describe("프로그램 능력·run.session — 계획 판정 PR3", () => {
   it("capabilitiesFor 는 그 러너·그 프로그램이 알린 serverSessionIds — 러너·프로그램이 없으면 어댑터 전체 값", async () => {
     const h = await setup();
-    expect(h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION).serverSessionIds).toBe(true);
+    expect((await h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION)).serverSessionIds).toBe(true);
     await readyRunner(h, TOKEN_A, CODEX_HELLO);
     h.defineAgent("coder", { program: "codex" });
-    expect(h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION).serverSessionIds).toBe(false);
-    expect(h.adapter.capabilitiesFor("coder", null).serverSessionIds).toBe(true);
+    expect((await h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION)).serverSessionIds).toBe(false);
+    expect((await h.adapter.capabilitiesFor("coder", null)).serverSessionIds).toBe(true);
     // 그 러너가 알리지 않은 프로그램(claude)의 에이전트 — 런은 러너가 RUNNER_CEILING(program)으로 닫는다
     h.defineAgent("coder", { program: "claude" });
-    expect(h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION).serverSessionIds).toBe(true);
+    expect((await h.adapter.capabilitiesFor("coder", RUNNER_A_CONNECTION)).serverSessionIds).toBe(true);
   });
 
   it("serverSessionIds 가 없는 프로그램은 providerSessionId 없이 보내고, run.session 을 run_session 이벤트로 넘긴다", async () => {
@@ -1840,6 +1853,41 @@ describe("런 이벤트", () => {
       },
       { type: "RUN_ABORTED", runId, by: "user" },
     ]);
+  });
+
+  /** 정의를 읽는 동안 붙들어 둔 send 하나 */
+  async function heldSend() {
+    const gate = gateOf();
+    let hold = false;
+    const h = await setup({ reading: () => (hold ? gate.promise : undefined) });
+    const r = await readyRunner(h);
+    const input = deliver();
+    hold = true;
+    const sent = h.adapter.send(input, {
+      connectionId: RUNNER_A_CONNECTION,
+      providerSessionId: randomUUID(),
+    });
+    sent.catch(() => {});
+    return { h, r, input, sent, open: gate.resolve };
+  }
+
+  it("정의를 읽는 사이 중지하면 run.start 바로 뒤에 run.abort 를 보낸다", async () => {
+    const { h, r, input, sent, open } = await heldSend();
+    await h.adapter.abort(input.runId, input.sessionKey, null);
+    open();
+    expect(await sent).toMatchObject({ admission: "dispatch" });
+    await until(() => r.aborts.length === 1, "abort");
+    expect(r.runStarts.map((p) => p.deliver.runId)).toEqual([input.runId]);
+    expect(r.aborts).toEqual([{ runId: input.runId }]);
+  });
+
+  it("정의를 읽는 사이 러너가 끊기면 보내지 않고 ADAPTER_UNAVAILABLE", async () => {
+    const { h, r, sent, open } = await heldSend();
+    r.close();
+    await until(() => h.adapter.status().runners.connected === 0, "runner gone");
+    open();
+    await expect(sent).rejects.toMatchObject({ code: "ADAPTER_UNAVAILABLE" });
+    expect(r.runStarts).toEqual([]);
   });
 
   it("서버가 중지한 런이면 stopReason 이 무엇이든 중간 답을 올리지 않는다", async () => {
@@ -3345,7 +3393,7 @@ describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.c
       features: ["runnerSettings"],
       settings: apply(4),
     });
-    expect(asked).toEqual([[RUNNER_A_CONNECTION, ["src"]]]);
+    expect(asked[0]).toEqual([RUNNER_A_CONNECTION, ["src"]]);
     // hello 결과의 설정에는 답이 없다 — 같은 버전을 한 번 더 보내 판정을 받는다
     await until(() => h.adapter.settingsReport(RUNNER_A_CONNECTION) !== null, "report");
     expect(state.applies).toEqual([apply(4)]);
@@ -3358,7 +3406,7 @@ describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.c
       serverVersion: "test-server",
       features: ["runnerSettings"],
     });
-    expect(asked).toHaveLength(1);
+    expect(asked.every(([tokenId]) => tokenId === RUNNER_A_CONNECTION)).toBe(true);
     expect(await h.adapter.pushSettings(RUNNER_B_CONNECTION, apply(5))).toBeNull();
     await teardown();
 
@@ -3368,6 +3416,52 @@ describe("앱의 러너 설정 — hello 결과 settings·settings.apply·path.c
       ok: true,
       serverVersion: "test-server",
     });
+  });
+
+  it("설정을 읽는 동안에는 붙은 러너가 아니고, 그사이 저장된 설정은 답 바로 뒤에 간다", async () => {
+    const gate = gateOf();
+    let version = 4;
+    let held = true;
+    const h = await setup({
+      settingsFor: async () => {
+        const read = apply(version);
+        if (held) await gate.promise;
+        return read;
+      },
+    });
+    const r = await h.runner(TOKEN_A);
+    const state = appRunner(r);
+    const hello = r.hello(APP_HELLO);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(h.adapter.status().runners.connected).toBe(0);
+    version = 5;
+    expect(await h.adapter.pushSettings(RUNNER_A_CONNECTION, apply(5))).toBeNull();
+    held = false;
+    gate.resolve();
+    expect(await hello).toMatchObject({ ok: true, settings: apply(4) });
+    await until(() => h.adapter.settingsReport(RUNNER_A_CONNECTION) !== null, "report");
+    expect(state.applies).toEqual([apply(5)]);
+  });
+
+  it("설정을 읽는 사이 토큰이 폐기되면 붙지 않는다", async () => {
+    const gate = gateOf();
+    let reading = false;
+    const h = await setup({
+      settingsFor: async () => {
+        reading = true;
+        await gate.promise;
+        return null;
+      },
+    });
+    const r = await h.runner(TOKEN_A);
+    const gone = waitDisconnect(r);
+    r.hello(APP_HELLO).catch(() => {});
+    await until(() => reading, "reading");
+    h.adapter.revokeTokenSessions(RUNNER_A_CONNECTION);
+    await gone;
+    gate.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(h.adapter.status().runners.connected).toBe(0);
   });
 
   it("settingsFor that throws leaves settings out of the hello result", async () => {

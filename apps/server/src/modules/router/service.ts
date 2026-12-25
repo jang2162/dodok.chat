@@ -41,7 +41,7 @@ export type RouterDeps = {
    * 러너 에이전트의 사람 스킬 별칭(에이전트 명령 C4) — 명령 목록 캐시에 답이 와 있을 때만. 동기다 — 라우터는 목록을 기다리지
    * 않는다(재리뷰 N5, 기다리면 뒤에 보낸 글이 먼저 런이 된다). undefined 면 모른다 — 넘기고 러너가 그 런의 목록으로 다시 본다
    */
-  skillAliases?: (agent: Agent) => ReadonlySet<string> | undefined;
+  skillAliases?: (agent: Agent) => Promise<ReadonlySet<string> | undefined>;
   /**
    * 위임 모아 받기(위임 모아 받기 스펙) — 에이전트 글이 다른 에이전트를 부르면 위임 기록을 만들고, 열린 위임의 위임자를 부른 멘션은
    * 런을 만들지 않는다. 없으면 지금 릴레이 그대로
@@ -108,7 +108,7 @@ export function createRouter(deps: RouterDeps): Router {
 
   async function skillAliasesOf(agent: Agent): Promise<ReadonlySet<string> | undefined> {
     try {
-      return deps.skillAliases?.(agent);
+      return await deps.skillAliases?.(agent);
     } catch (err) {
       logger.warn({ err, agentId: agent.id }, "route: command skill aliases failed");
       return undefined;

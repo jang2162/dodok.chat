@@ -25,7 +25,7 @@ export type SetupRouteContext = {
   workspaceId: string;
   /** 부팅 때 잰 품은 플러그인 파일(없으면 null) */
   pluginFile: PluginFile | null;
-  status(): SetupStatus;
+  status(): Promise<SetupStatus>;
   /** 브리지 토큰 인증(requireAgentToken — 첨부 HTTP 와 같은 실패 카운터, 꺼진 Gateway 의 토큰은 세지 않고 401) */
   bridgeToken: (request: FastifyRequest) => Promise<void>;
   /** 부팅 때 채운 `llms.txt` 본문(renderLlmsTxt)과 그 IP 버킷 */
@@ -47,7 +47,7 @@ export function registerSetupRoutes(fastify: FastifyInstance, ctx: SetupRouteCon
     { preHandler: requireSession(ctx) },
     inSection(ctx.db, async (request) =>
       setupStatusFor(
-        ctx.status(),
+        await ctx.status(),
         readableConnections(connectionOwners(ctx.db, ctx.workspaceId), sessionUser(request)),
       ),
     ),
