@@ -49,9 +49,9 @@
     "@dodok/shared": "workspace:*",
     "@types/node": "^24.13.4",
     "esbuild": "0.28.2",
-    "socket.io": "4.8.3",
+    "socket.io": "4.8.4",
     "typescript": "5.9.3",
-    "vitest": "4.1.11"
+    "vitest": "4.1.12"
   },
   "engines": {
     "node": ">=22"
