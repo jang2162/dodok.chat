@@ -21,17 +21,17 @@ const ORIGIN = "https://chat.example.com";
 describe("llmsHandoffLine", () => {
   it("스펙 「발급 대화상자」 절의 두 줄 그대로", () => {
     expect(llmsHandoffLine("bridge", ORIGIN, RAW_TOKEN)).toBe(
-      `${ORIGIN}/llms.txt를 읽고 ‘OpenClaw Gateway 호스트’ 절에 따라 이 호스트에 dodok 플러그인을 설치해 줘. 브리지 토큰: ${RAW_TOKEN}`,
+      `${ORIGIN}/llms.txt 문서를 읽고 ‘OpenClaw Gateway 호스트’ 절에 따라 이 호스트에 dodok 플러그인을 설치해 줘. 브리지 토큰: ${RAW_TOKEN}`,
     );
     expect(llmsHandoffLine("runner", ORIGIN, RAW_RUNNER_TOKEN)).toBe(
-      `${ORIGIN}/llms.txt를 읽고 ‘러너 머신’ 절에 따라 이 머신에 dodok 러너를 설치해 줘. 러너 토큰: ${RAW_RUNNER_TOKEN}`,
+      `${ORIGIN}/llms.txt 문서를 읽고 ‘러너 머신’ 절에 따라 이 머신에 dodok 러너를 설치해 줘. 러너 토큰: ${RAW_RUNNER_TOKEN}`,
     );
   });
 
   it("다시 발급 — 설치가 아니라 깔린 러너의 토큰만 바꾸고 다시 띄우게 한다", () => {
     const line = llmsHandoffLine("runner-reissue", ORIGIN, RAW_RUNNER_TOKEN);
     expect(line).toBe(
-      `${ORIGIN}/llms.txt를 읽고 ‘러너 머신’ 절에 따라 이 머신의 dodok 러너 토큰만 변경해 줘. dodok-runner를 중지하고 1번처럼 새 토큰을 토큰 파일에 덮어쓴 뒤 다시 실행해 줘. 설치와 설정은 그대로 둬. 러너 토큰: ${RAW_RUNNER_TOKEN}`,
+      `${ORIGIN}/llms.txt 문서를 읽고 ‘러너 머신’ 절에 따라 이 머신의 dodok 러너 토큰만 변경해 줘. dodok-runner 프로그램을 중지하고 1번처럼 새 토큰을 토큰 파일에 덮어쓴 뒤 다시 실행해 줘. 설치와 설정은 그대로 둬. 러너 토큰: ${RAW_RUNNER_TOKEN}`,
     );
     expect(line).not.toContain("설치해 줘");
   });
@@ -53,7 +53,7 @@ async function expectHandoff(dialog: HTMLElement, line: string) {
   await userEvent.click(within(dialog).getByRole("button", { name: "복사했습니다" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(screen.queryByText("AI에게 설치 요청")).not.toBeInTheDocument();
-  expect(document.body).not.toHaveTextContent("llms.txt 를 읽고");
+  expect(document.body).not.toHaveTextContent("llms.txt 문서를 읽고");
 }
 
 /** 원문 화면은 길다(원문·맡기기 줄·설정 조각) — 낮은 화면에서도 「복사했습니다」까지 스크롤해 닿게 대화상자가 화면 높이 안에서 스크롤된다 */

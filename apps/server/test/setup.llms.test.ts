@@ -224,7 +224,7 @@ describe("GET /llms.txt — 노드 설치 안내서", () => {
     const body = (await get("10.0.0.4")).body;
     for (const kind of ["bridge", "runner", "runner-reissue"] as const) {
       const line = llmsHandoffLine(kind, "https://chat.example.com", "<토큰>");
-      expect(line.startsWith("https://chat.example.com/llms.txt를 ")).toBe(true);
+      expect(line.startsWith("https://chat.example.com/llms.txt ")).toBe(true);
       const title = /‘([^’]+)’ 절에 따라/.exec(line)?.[1];
       expect(body, kind).toContain(`\n## ${title}\n`);
     }
