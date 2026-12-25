@@ -3,6 +3,7 @@
  * 러너만)·디렉터리 둘러보기·프로젝트 더하기·이름 바꾸기·보관·확인·옮기기(두 러너가 다 자기 것이거나 admin 이상). 러너 토큰 발급·다시
  * 발급·폐기는 routes.ts, 러너 에이전트 만들기·고치기는 POST·PATCH /agents(agents/routes.ts). 연결 상태·hello 내용은 메모리에만 있다 — 끊긴 러너는 null·빈 목록으로 보인다(스펙 5장)
  */
+import { mapAsync } from "../../async";
 import { released } from "../../db/section";
 import {
   ArchiveRunnerProjectBody,
@@ -124,22 +125,24 @@ export type RunnerOpsContext = Pick<
 const liveOf = (ctx: Pick<RunnerOpsContext, "runners">, tokenId: string): RunnerLive | null =>
   ctx.runners?.runnerInfo(tokenId) ?? null;
 
-const rootsOf = (ctx: Pick<RunnerOpsContext, "db" | "runners">, tokenId: string): RunnerRootView[] =>
-  runnerRootsOf(ctx.db, ctx.runners, tokenId);
+const rootsOf = async (
+  ctx: Pick<RunnerOpsContext, "db" | "runners">,
+  tokenId: string,
+): Promise<RunnerRootView[]> => runnerRootsOf(ctx.db, ctx.runners, tokenId);
 
 /**
  * 프로젝트를 그 루트에 둘 수 있는가 — 러너에 묻기 전에. 목록에 없으면 404(둘러보기)·400(만들기·옮기기), 마지막 보고가 쓸 수 없다고 한
  * 루트(missing 등)는 400 VALIDATION. unchecked 는 지나간다 — 러너가 판정한다. 끊긴 러너는 건너뛴다
  */
-function assertSelectableRoot(
+async function assertSelectableRoot(
   ctx: Pick<RunnerOpsContext, "db" | "runners">,
   tokenId: string,
   rootId: string,
   notListed: "NOT_FOUND" | "VALIDATION",
-): void {
+): Promise<void> {
   // 끊긴 러너는 뒤따르는 러너 질문이 503 으로 답한다 — 루트 판정보다 끊김을 먼저 알린다
   if (!liveOf(ctx, tokenId)) return;
-  const root = rootsOf(ctx, tokenId).find((r) => r.id === rootId);
+  const root = (await rootsOf(ctx, tokenId)).find((r) => r.id === rootId);
   if (!root)
     throw notListed === "NOT_FOUND"
       ? apiError("NOT_FOUND", "root not found")
@@ -156,8 +159,8 @@ const connectionsChangedOf = (ctx: Pick<RunnerOpsContext, "bus">) => async () =>
   ctx.bus.emit("connections.changed", {});
 
 /** 이 워크스페이스의 러너(토큰 행) — 없으면 404. 폐기한 러너도 돌려준다(목록·프로젝트 보기는 된다) */
-export function runnerRowOf(ctx: Pick<RunnerOpsContext, "db" | "workspaceId">, id: string) {
-  const row = ctx.db
+export async function runnerRowOf(ctx: Pick<RunnerOpsContext, "db" | "workspaceId">, id: string) {
+  const row = await ctx.db
     .select({
       id: runnerTokens.id,
       revokedAt: runnerTokens.revokedAt,
@@ -171,40 +174,40 @@ export function runnerRowOf(ctx: Pick<RunnerOpsContext, "db" | "workspaceId">, i
 }
 
 /** 폐기한 러너에는 더하거나 옮기지 않는다 — 다시 붙을 수 없다 */
-function activeRunnerOf(ctx: Pick<RunnerOpsContext, "db" | "workspaceId">, id: string) {
-  const row = runnerRowOf(ctx, id);
+async function activeRunnerOf(ctx: Pick<RunnerOpsContext, "db" | "workspaceId">, id: string) {
+  const row = await runnerRowOf(ctx, id);
   if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
   return row;
 }
 
-export function apiProjectOf(
+export async function apiProjectOf(
   ctx: Pick<RunnerOpsContext, "db" | "runners">,
   row: RunnerProjectRow,
-): RunnerProject {
-  return toApiProject(row, rootsOf(ctx, row.runnerTokenId), activeAgentCounts(ctx.db, [row.id]));
+): Promise<RunnerProject> {
+  return toApiProject(row, await rootsOf(ctx, row.runnerTokenId), await activeAgentCounts(ctx.db, [row.id]));
 }
 
 /** 그 러너의 프로젝트 — 보관한 것까지 */
-export function runnerProjectsOf(
+export async function runnerProjectsOf(
   ctx: Pick<RunnerOpsContext, "db" | "runners">,
   tokenId: string,
-): RunnerProject[] {
-  const rows = listProjects(ctx.db, tokenId);
-  const counts = activeAgentCounts(
+): Promise<RunnerProject[]> {
+  const rows = await listProjects(ctx.db, tokenId);
+  const counts = await activeAgentCounts(
     ctx.db,
     rows.map((r) => r.id),
   );
-  const roots = rootsOf(ctx, tokenId);
+  const roots = await rootsOf(ctx, tokenId);
   return rows.map((row) => toApiProject(row, roots, counts));
 }
 
 /** GET /runners 의 러너 하나 */
-export function runnerSummaryOf(
+export async function runnerSummaryOf(
   ctx: Pick<RunnerOpsContext, "db" | "runners" | "remoteUpdates" | "updateQueue" | "background">,
   token: { id: string; label: string; revokedAt: Date | string | null },
   projectCount: number,
   latestVersion: string | null | undefined,
-): RunnerSummary {
+): Promise<RunnerSummary> {
   const hello = liveOf(ctx, token.id);
   return {
     id: token.id,
@@ -213,7 +216,7 @@ export function runnerSummaryOf(
     revoked: token.revokedAt !== null,
     runnerVersion: hello?.runnerVersion ?? null,
     browse: hello?.browse ?? null,
-    roots: rootsOf(ctx, token.id),
+    roots: await rootsOf(ctx, token.id),
     programs: runnerProgramsOf(ctx.runners, token.id),
     capabilities: hello
       ? RunnerCapability.options.filter((c) => ctx.runners?.hasCapability(token.id, c) ?? false)
@@ -223,7 +226,7 @@ export function runnerSummaryOf(
     remoteUpdate: hello ? runnerSupport((c) => ctx.runners?.hasCapability(token.id, c) ?? false) : null,
     restart: hello ? runnerRestartSupport((c) => ctx.runners?.hasCapability(token.id, c) ?? false) : null,
     update: ctx.remoteUpdates.runnerView(token.id, hello),
-    updateQueued: ctx.updateQueue.view(token.id),
+    updateQueued: await ctx.updateQueue.view(token.id),
     backgroundTasks: ctx.background?.taskCount(token.id) ?? 0,
   };
 }
@@ -251,11 +254,11 @@ export async function addRunnerProject(
   userId: string,
 ): Promise<RunnerProject> {
   return ctx.db.section(async () => {
-    activeRunnerOf(ctx, tokenId);
-    assertSelectableRoot(ctx, tokenId, body.rootId, "VALIDATION");
+    await activeRunnerOf(ctx, tokenId);
+    await assertSelectableRoot(ctx, tokenId, body.rootId, "VALIDATION");
     const check = await checkPlaceOf(ctx, tokenId, body);
-    const rootLabel = rootsOf(ctx, tokenId).find((r) => r.id === body.rootId)?.label;
-    const row = createProject(ctx.db, {
+    const rootLabel = (await rootsOf(ctx, tokenId)).find((r) => r.id === body.rootId)?.label;
+    const row = await createProject(ctx.db, {
       workspaceId: ctx.workspaceId,
       runnerTokenId: tokenId,
       rootId: body.rootId,
@@ -276,7 +279,7 @@ export async function renameRunnerProject(
   id: string,
   label: string,
 ): Promise<RunnerProject> {
-  const renamed = renameProject(ctx.db, { workspaceId: ctx.workspaceId, id, label });
+  const renamed = await renameProject(ctx.db, { workspaceId: ctx.workspaceId, id, label });
   await connectionsChangedOf(ctx)();
   return apiProjectOf(ctx, renamed);
 }
@@ -294,7 +297,7 @@ export async function addRunnerWorktree(
   userId: string,
 ): Promise<RunnerProject> {
   return ctx.db.section(async () => {
-    activeRunnerOf(ctx, parent.runnerTokenId);
+    await activeRunnerOf(ctx, parent.runnerTokenId);
     const row = await createWorktreeProject(
       ctx.db,
       ctx.runners,
@@ -331,7 +334,7 @@ export async function archiveRunnerProjectAndNotify(
         viaRunnerOf(ctx),
       );
       await connectionsChangedOf(ctx)();
-      return apiProjectOf(ctx, archived);
+      return await apiProjectOf(ctx, archived);
     } catch (err) {
       // 정리 실패 사유가 그 줄에 남았다 — 열린 「연결」 탭이 다시 받게
       await connectionsChangedOf(ctx)();
@@ -350,7 +353,7 @@ export async function startRunnerUpdate(
   userId: string | null,
 ): Promise<RemoteUpdateProgress> {
   return ctx.db.section(async () => {
-    const row = runnerRowOf(ctx, id);
+    const row = await runnerRowOf(ctx, id);
     if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
     const target = await updateTarget(ctx, id);
     const key = runnerUpdateKey(id);
@@ -438,10 +441,10 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
   };
 
   const connectionsChanged = connectionsChangedOf(ctx);
-  const runnerRow = (id: string) => runnerRowOf(ctx, id);
-  const activeRunner = (id: string) => activeRunnerOf(ctx, id);
-  const projectOr404 = (id: string): RunnerProjectRow => {
-    const row = getProject(ctx.db, ctx.workspaceId, id);
+  const runnerRow = async (id: string) => runnerRowOf(ctx, id);
+  const activeRunner = async (id: string) => activeRunnerOf(ctx, id);
+  const projectOr404 = async (id: string): Promise<RunnerProjectRow> => {
+    const row = await getProject(ctx.db, ctx.workspaceId, id);
     if (!row) throw apiError("NOT_FOUND", "runner project not found");
     return row;
   };
@@ -450,22 +453,22 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     const user = sessionUser(request);
     return { role: user.role, ownsConnection: isOwner(ownerUserId, user.id) };
   };
-  const manageRunner = (request: FastifyRequest, id: string) => {
-    const row = runnerRow(id);
+  const manageRunner = async (request: FastifyRequest, id: string) => {
+    const row = await runnerRow(id);
     authorizeRunnerManage(owns(request, row.ownerUserId));
     return row;
   };
   /** 프로젝트는 자기가 있는 러너의 주인을 따른다 */
-  const manageProject = (request: FastifyRequest, id: string): RunnerProjectRow => {
-    const project = projectOr404(id);
-    authorizeRunnerManage(owns(request, runnerRow(project.runnerTokenId).ownerUserId));
+  const manageProject = async (request: FastifyRequest, id: string): Promise<RunnerProjectRow> => {
+    const project = await projectOr404(id);
+    authorizeRunnerManage(owns(request, (await runnerRow(project.runnerTokenId)).ownerUserId));
     return project;
   };
   /** 둘러보기 — 상한은 판정을 지난 요청만 센다(거절된 요청이 버킷을 쓰지 않게) */
   const browseGuard = async (request: FastifyRequest): Promise<void> => {
-    manageRunner(request, parseParams(RunnerParams, request.params).id);
+    await manageRunner(request, parseParams(RunnerParams, request.params).id);
   };
-  const apiProject = (row: RunnerProjectRow): RunnerProject => apiProjectOf(ctx, row);
+  const apiProject = async (row: RunnerProjectRow): Promise<RunnerProject> => apiProjectOf(ctx, row);
   const checkPlace = (tokenId: string, place: { rootId: string; relPath: string }) =>
     checkPlaceOf(ctx, tokenId, place);
 
@@ -475,7 +478,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request): Promise<{ runners: RunnerSummary[] }> => {
       const user = sessionUser(request);
-      const projectCounts = activeProjectCounts(ctx.db, ctx.workspaceId);
+      const projectCounts = await activeProjectCounts(ctx.db, ctx.workspaceId);
       // 레지스트리를 기다리지 않는다(리뷰 L2) — 쥔 값이 없거나 낡았으면 뒤에서 묻고, 값이 바뀌면 연결 변경으로 웹이 다시 받는다. 한 번도
       // 묻지 않았으면 latestVersion 없이 답한다(웹은 판 줄을 숨긴다)
       const peeked = ctx.latest.peek();
@@ -485,9 +488,12 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
         });
       const latestVersion = peeked.value;
       return {
-        runners: listRunnerTokens(ctx.db, ctx.workspaceId, new Set())
-          .filter((token) => canReadConnection(user, token.ownerUserId))
-          .map((token) => runnerSummaryOf(ctx, token, projectCounts.get(token.id) ?? 0, latestVersion)),
+        runners: await mapAsync(
+          (await listRunnerTokens(ctx.db, ctx.workspaceId, new Set())).filter((token) =>
+            canReadConnection(user, token.ownerUserId),
+          ),
+          async (token) => runnerSummaryOf(ctx, token, projectCounts.get(token.id) ?? 0, latestVersion),
+        ),
       };
     }),
   );
@@ -502,7 +508,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request, reply): Promise<RemoteUpdateStarted> => {
       const { id } = parseParams(RunnerParams, request.params);
-      manageRunner(request, id);
+      await manageRunner(request, id);
       const view = await startRunnerUpdate(ctx, id, sessionUser(request).id);
       return reply.status(202).send({ update: view });
     }),
@@ -520,7 +526,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(RunnerParams, request.params);
-      const row = manageRunner(request, id);
+      const row = await manageRunner(request, id);
       if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
       liveRunner(ctx.runners, id);
       if (runnerRestartSupport((c) => ctx.runners?.hasCapability(id, c) ?? false) === "unsupported")
@@ -568,7 +574,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(RunnerParams, request.params);
-      manageRunner(request, id);
+      await manageRunner(request, id);
       if (!(await ctx.updateQueue.cancel(id))) throw apiError("NOT_FOUND", "no queued update");
       ctx.logger.info({ userId: sessionUser(request).id, runnerId: id }, "queued runner update cancelled");
       return reply.status(204).send();
@@ -586,7 +592,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       const { id } = parseParams(RunnerParams, request.params);
       const { rootId, relPath } = parseQuery(RunnerFsQuery, request.query);
       ctx.logger.info({ userId: sessionUser(request).id, runnerId: id, rootId }, "runner fs browse");
-      assertSelectableRoot(ctx, id, rootId, "NOT_FOUND");
+      await assertSelectableRoot(ctx, id, rootId, "NOT_FOUND");
       const result = await askRunner(ctx.runners, (api) => api.fsList(id, { rootId, relPath }));
       if (result.ok) return { entries: result.entries, truncated: result.truncated };
       if (result.code === "FORBIDDEN") throw apiError("FORBIDDEN", "this runner does not allow browsing");
@@ -599,13 +605,13 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request): Promise<{ projects: RunnerProject[] }> => {
       const { id } = parseParams(RunnerParams, request.params);
-      manageRunner(request, id);
-      const rows = listProjects(ctx.db, id);
-      const counts = activeAgentCounts(
+      await manageRunner(request, id);
+      const rows = await listProjects(ctx.db, id);
+      const counts = await activeAgentCounts(
         ctx.db,
         rows.map((r) => r.id),
       );
-      const roots = rootsOf(ctx, id);
+      const roots = await rootsOf(ctx, id);
       return { projects: rows.map((row) => toApiProject(row, roots, counts)) };
     }),
   );
@@ -616,7 +622,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(RunnerParams, request.params);
-      manageRunner(request, id);
+      await manageRunner(request, id);
       const body = parseBody(CreateRunnerProjectBody, request.body);
       const project = await addRunnerProject(ctx, id, body, sessionUser(request).id);
       return reply.code(201).send({ project });
@@ -628,7 +634,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
-      manageProject(request, id);
+      await manageProject(request, id);
       const { label } = parseBody(RenameRunnerProjectBody, request.body);
       return { project: await renameRunnerProject(ctx, id, label) };
     }),
@@ -643,7 +649,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(ProjectParams, request.params);
-      const parent = manageProject(request, id);
+      const parent = await manageProject(request, id);
       const body = parseBody(CreateWorktreeBody, request.body);
       const project = await addRunnerWorktree(ctx, parent, body, sessionUser(request).id);
       return reply.code(201).send({ project });
@@ -659,7 +665,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
-      manageProject(request, id);
+      await manageProject(request, id);
       const body = parseBody(ArchiveRunnerProjectBody, request.body ?? {});
       return { project: await archiveRunnerProjectAndNotify(ctx, id, body.keepFolder === true) };
     }),
@@ -671,7 +677,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
-      manageProject(request, id);
+      await manageProject(request, id);
       await hideProject(ctx.db, ctx.workspaceId, id);
       await connectionsChanged();
       return { ok: true };
@@ -684,7 +690,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(RunnerParams, request.params);
-      manageRunner(request, id);
+      await manageRunner(request, id);
       const hidden = await hideArchivedProjects(ctx.db, ctx.workspaceId, id);
       if (hidden > 0) await connectionsChanged();
       return { hidden };
@@ -697,7 +703,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     { preHandler: session },
     inSection(ctx.db, async (request): Promise<RunnerProjectCheck> => {
       const { id } = parseParams(ProjectParams, request.params);
-      const project = manageProject(request, id);
+      const project = await manageProject(request, id);
       const check = await askRunner(ctx.runners, (api) =>
         api.projectCheck(project.runnerTokenId, { rootId: project.rootId, relPath: project.relPath }),
       );
@@ -705,7 +711,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       if (check.ok && project.parentProjectId === null) {
         const isGit = check.isGitTop ?? false;
         if (isGit !== project.isGit) {
-          setProjectIsGit(ctx.db, project.id, isGit);
+          await setProjectIsGit(ctx.db, project.id, isGit);
           await connectionsChanged();
         }
       }
@@ -725,20 +731,20 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(ProjectParams, request.params);
       const { runnerId } = parseBody(MoveRunnerProjectBody, request.body);
-      const project = projectOr404(id);
-      const from = runnerRow(project.runnerTokenId);
-      const to = runnerRow(runnerId);
+      const project = await projectOr404(id);
+      const from = await runnerRow(project.runnerTokenId);
+      const to = await runnerRow(runnerId);
       const userId = sessionUser(request).id;
       // 남의 러너로 밀어 넣으면 남의 컴퓨터가 일을 떠맡는다 — 두 러너가 다 자기 것이거나 admin 이상(스펙 5.2)
       authorizeProjectMove(
         sessionUser(request).role,
         isOwner(from.ownerUserId, userId) && isOwner(to.ownerUserId, userId),
       );
-      assertMovable(ctx.db, project);
-      if (project.runnerTokenId === runnerId) return { project: apiProject(project) };
-      activeRunner(runnerId);
+      await assertMovable(ctx.db, project);
+      if (project.runnerTokenId === runnerId) return { project: await apiProject(project) };
+      await activeRunner(runnerId);
       const target = liveRunner(ctx.runners, runnerId);
-      const misses = activeProjectAgents(ctx.db, id).flatMap((agent) => {
+      const misses = (await activeProjectAgents(ctx.db, id)).flatMap((agent) => {
         const item =
           agent.program === null
             ? null
@@ -764,9 +770,9 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
             item: first.item,
           },
         );
-      assertSelectableRoot(ctx, runnerId, project.rootId, "VALIDATION");
+      await assertSelectableRoot(ctx, runnerId, project.rootId, "VALIDATION");
       await checkPlace(runnerId, project);
-      const { project: moved, agentIds } = moveProject(ctx.db, {
+      const { project: moved, agentIds } = await moveProject(ctx.db, {
         workspaceId: ctx.workspaceId,
         id,
         runnerTokenId: runnerId,
@@ -778,7 +784,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       // 에이전트 응답의 runner(묶인 러너 라벨)가 바뀌었다
       if (agentIds.length > 0) await ctx.bus.emit("agents.changed", {});
       await connectionsChanged();
-      return { project: apiProject(moved) };
+      return { project: await apiProject(moved) };
     }),
   );
 }

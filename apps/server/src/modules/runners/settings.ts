@@ -26,8 +26,8 @@ type Stored = RunnerSettingsApply & {
   ceiling: RunnerCeilingView | null;
 };
 
-function readRow(db: Pick<Db, "select">, tokenId: string): Stored | undefined {
-  const row = db.select().from(runnerSettings).where(eq(runnerSettings.runnerTokenId, tokenId)).get();
+async function readRow(db: Pick<Db, "select">, tokenId: string): Promise<Stored | undefined> {
+  const row = await db.select().from(runnerSettings).where(eq(runnerSettings.runnerTokenId, tokenId)).get();
   if (!row) return undefined;
   return {
     version: row.version,
@@ -38,7 +38,12 @@ function readRow(db: Pick<Db, "select">, tokenId: string): Stored | undefined {
   };
 }
 
-function writeRow(db: Pick<Db, "insert">, tokenId: string, value: Stored, now: Date): RunnerSettingsApply {
+async function writeRow(
+  db: Pick<Db, "insert">,
+  tokenId: string,
+  value: Stored,
+  now: Date,
+): Promise<RunnerSettingsApply> {
   const set = {
     version: value.version,
     settingsJson: JSON.stringify(value.settings),
@@ -47,7 +52,8 @@ function writeRow(db: Pick<Db, "insert">, tokenId: string, value: Stored, now: D
     seenCeilingRootIdsJson: JSON.stringify(value.seenCeilingRootIds),
     ceilingJson: value.ceiling === null ? null : JSON.stringify(value.ceiling),
   };
-  db.insert(runnerSettings)
+  await db
+    .insert(runnerSettings)
     .values({ runnerTokenId: tokenId, ...set })
     .onConflictDoUpdate({ target: runnerSettings.runnerTokenId, set })
     .run();
@@ -55,14 +61,14 @@ function writeRow(db: Pick<Db, "insert">, tokenId: string, value: Stored, now: D
 }
 
 /** 그 러너의 앱 설정 — 없으면(한 번도 저장·seed 하지 않았다) undefined */
-export function getRunnerSettings(db: Db, tokenId: string): RunnerSettingsApply | undefined {
-  const row = readRow(db, tokenId);
+export async function getRunnerSettings(db: Db, tokenId: string): Promise<RunnerSettingsApply | undefined> {
+  const row = await readRow(db, tokenId);
   return row && { version: row.version, settings: row.settings };
 }
 
 /** 그 러너가 마지막으로 알린 머신 천장 보기 — 설정이 없거나 천장이 없으면 null(러너가 꺼져 있어도 남는다) */
-export function getRunnerCeilingView(db: Db, tokenId: string): RunnerCeilingView | null {
-  return readRow(db, tokenId)?.ceiling ?? null;
+export async function getRunnerCeilingView(db: Db, tokenId: string): Promise<RunnerCeilingView | null> {
+  return (await readRow(db, tokenId))?.ceiling ?? null;
 }
 
 /** 새 루트 id — RunnerRootId 규칙([a-z0-9-]{1,32}). 이미 쓰는 id 와 겹치지 않는다 */
@@ -79,16 +85,16 @@ function newRootId(taken: ReadonlySet<string>): string {
  * 있으면 새 경로 모양 루트는 400 VALIDATION(details.reason ceiling_roots) — 천장 루트를 둔 러너의 호스트 경로를 서버에 남기지 않는다
  * (러너가 꺼져 path.check 를 못 해도). 이미 저장된 경로 루트(같은 id·같은 경로)는 그대로 둔다
  */
-export function saveRunnerSettings(
+export async function saveRunnerSettings(
   db: Db,
   tokenId: string,
   settings: RunnerSettings,
   userId: string,
   baseVersion: number,
   now = new Date(),
-): RunnerSettingsApply {
-  return db.transaction((tx) => {
-    const current = readRow(tx, tokenId);
+): Promise<RunnerSettingsApply> {
+  return db.tx(async (tx) => {
+    const current = await readRow(tx, tokenId);
     if ((current?.version ?? 0) !== baseVersion)
       throw apiError("CONFLICT", "runner settings changed — reload and try again", {
         version: current?.version ?? 0,
@@ -139,14 +145,14 @@ export function saveRunnerSettings(
  * 그때의 천장 루트를 모두 본 것으로 적는다. 천장이 없는 러너의 hello 값은 그 러너가 캐시한 앱 설정의 실효값이라(예: 이 기능 전 백업으로
  * DB 를 되돌렸다) 천장으로 오인하지 않고 안전한 기본값(루트 없음)으로 시작한다. 이미 있으면 그대로 돌려준다
  */
-export function seedRunnerSettings(
+export async function seedRunnerSettings(
   db: Db,
   tokenId: string,
   hello: RunnerHello,
   now = new Date(),
-): RunnerSettingsApply {
-  return db.transaction((tx) => {
-    const current = readRow(tx, tokenId);
+): Promise<RunnerSettingsApply> {
+  return db.tx(async (tx) => {
+    const current = await readRow(tx, tokenId);
     if (current) return { version: current.version, settings: current.settings };
     const { settings, ceiling } = firstRunnerSettings(hello);
     return writeRow(
@@ -174,19 +180,19 @@ const same = (a: RunnerSettings, b: RunnerSettings) => JSON.stringify(a) === JSO
  * 보고도 이 길을 지난다). 누가 마지막으로 저장했는지(updatedBy)는 그대로 둔다. 설정이 바뀐 것이 없으면 null(본 id 만 늘었으면 버전을
  * 올리지 않고 그것만 적는다)
  */
-export function reconcileRunnerSettings(
+export async function reconcileRunnerSettings(
   db: Db,
   tokenId: string,
   report: RunnerSettingsReport,
   now = new Date(),
-): RunnerSettingsApply | null {
+): Promise<RunnerSettingsApply | null> {
   const view = report.ceiling;
-  return db.transaction((tx) => {
-    const current = readRow(tx, tokenId);
+  return db.tx(async (tx) => {
+    const current = await readRow(tx, tokenId);
     if (!current) return null;
     const ceilingChanged = JSON.stringify(view) !== JSON.stringify(current.ceiling);
     if (view === null) {
-      if (ceilingChanged) writeRow(tx, tokenId, { ...current, ceiling: null }, now);
+      if (ceilingChanged) await writeRow(tx, tokenId, { ...current, ceiling: null }, now);
       return null;
     }
     const seen = new Set(current.seenCeilingRootIds);
@@ -198,7 +204,7 @@ export function reconcileRunnerSettings(
     const seenCeilingRootIds = [...current.seenCeilingRootIds, ...fresh.map((r) => r.id)];
     if (same(next, current.settings)) {
       if (fresh.length > 0 || ceilingChanged)
-        writeRow(tx, tokenId, { ...current, seenCeilingRootIds, ceiling: view }, now);
+        await writeRow(tx, tokenId, { ...current, seenCeilingRootIds, ceiling: view }, now);
       return null;
     }
     return writeRow(

@@ -83,7 +83,7 @@ describe("업데이트 대기(T16)", () => {
     await h.queue.enqueue(h.tokenId, h.seed.userId);
     await h.flush();
     expect(h.started).toEqual([]);
-    expect(h.queue.view(h.tokenId)).toEqual({ requestedAt: expect.any(String) });
+    expect(await h.queue.view(h.tokenId)).toEqual({ requestedAt: expect.any(String) });
 
     await h.endRun(h.queue, a.id);
     await h.flush();
@@ -92,10 +92,10 @@ describe("업데이트 대기(T16)", () => {
     await h.endRun(h.queue, b.id);
     await h.flush();
     expect(h.started).toEqual([{ tokenId: h.tokenId, userId: h.seed.userId }]);
-    expect(h.queue.view(h.tokenId)).toBeNull();
+    expect(await h.queue.view(h.tokenId)).toBeNull();
     // 이미 비웠다 — 남은 판정·다른 러너의 런 끝이 다시 보내지 않는다
     await h.endRun(h.queue, elsewhere.id);
-    h.queue.onRunnersChanged();
+    await h.queue.onRunnersChanged();
     await h.flush();
     expect(h.started).toHaveLength(1);
     expect(h.changes()).toBeGreaterThan(0);
@@ -116,11 +116,11 @@ describe("업데이트 대기(T16)", () => {
     // 재시작 — 메모리는 없고 DB 행만 남는다. 끝나지 않은 런은 부팅 정리가 닫는다
     await updateRun(h.db, run.id, { status: "error", endedAt: new Date() });
     const rebooted = h.make();
-    expect(rebooted.view(h.tokenId)).toEqual({ requestedAt: expect.any(String) });
+    expect(await rebooted.view(h.tokenId)).toEqual({ requestedAt: expect.any(String) });
     expect(h.db.select().from(runnerTokens).where(eq(runnerTokens.id, h.tokenId)).get()?.updateQueuedBy).toBe(
       h.seed.userId,
     );
-    rebooted.onRunnersChanged();
+    await rebooted.onRunnersChanged();
     await h.flush();
     expect(h.started).toEqual([{ tokenId: h.tokenId, userId: h.seed.userId }]);
   });
@@ -133,9 +133,9 @@ describe("업데이트 대기(T16)", () => {
     await h.endRun(h.queue, run.id);
     await h.flush();
     expect(h.started).toEqual([]);
-    expect(h.queue.view(h.tokenId)).not.toBeNull();
+    expect(await h.queue.view(h.tokenId)).not.toBeNull();
     h.setConnected(true);
-    h.queue.onRunnersChanged();
+    await h.queue.onRunnersChanged();
     await h.flush();
     expect(h.started).toHaveLength(1);
   });
@@ -147,10 +147,10 @@ describe("업데이트 대기(T16)", () => {
     expect(await h.queue.cancel(h.tokenId)).toBe(true);
     expect(await h.queue.cancel(h.tokenId)).toBe(false);
     await h.endRun(h.queue, run.id);
-    h.queue.onRunnersChanged();
+    await h.queue.onRunnersChanged();
     await h.flush();
     expect(h.started).toEqual([]);
-    expect(h.queue.view(h.tokenId)).toBeNull();
+    expect(await h.queue.view(h.tokenId)).toBeNull();
   });
 
   it("닫은 뒤(앱 종료)에는 미룬 판정을 돌리지 않는다 — DB 를 닫은 뒤 쿼리가 나가지 않게", async () => {
@@ -167,7 +167,7 @@ describe("업데이트 대기(T16)", () => {
       defer: (fn) => void deferred.push(fn),
     });
     await queue.enqueue(h.tokenId, h.seed.userId);
-    queue.onRunnersChanged();
+    await queue.onRunnersChanged();
     queue.close();
     h.db.$client.close();
     while (deferred.length > 0) deferred.shift()?.();
@@ -180,10 +180,10 @@ describe("업데이트 대기(T16)", () => {
     const h = await setup();
     await h.openRun();
     await h.queue.enqueue(h.tokenId, h.seed.userId);
-    const first = h.queue.view(h.tokenId);
+    const first = await h.queue.view(h.tokenId);
     await new Promise((resolve) => setTimeout(resolve, 5));
     await h.queue.enqueue(h.tokenId, h.seed.userId);
-    expect(h.queue.view(h.tokenId)).toEqual(first);
+    expect(await h.queue.view(h.tokenId)).toEqual(first);
 
     const failing = createRunnerUpdateQueue({
       db: h.db,
@@ -199,6 +199,6 @@ describe("업데이트 대기(T16)", () => {
     const other = h.otherToken;
     await failing.enqueue(other, null);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(failing.view(other)).toBeNull();
+    expect(await failing.view(other)).toBeNull();
   });
 });

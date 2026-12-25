@@ -76,9 +76,9 @@ const runnerFileMissing = () => apiError("NOT_FOUND", "RUNNER_FILE_MISSING");
 export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteContext): void {
   const session = { preHandler: requireSession(ctx) };
   /** 그 러너의 주인·admin 이상 — 없는 id 는 정책보다 먼저 404(다른 사람이 id 로 있는지 떠보지 못하게 판정 순서를 맞춘다) */
-  const manageable = (request: FastifyRequest, id: string) => {
+  const manageable = async (request: FastifyRequest, id: string) => {
     const user = sessionUser(request);
-    const runner = findRunner(ctx.db, ctx.workspaceId, id);
+    const runner = await findRunner(ctx.db, ctx.workspaceId, id);
     if (!runner) throw apiError("NOT_FOUND", "runner token not found");
     authorizeConnectionManage({ role: user.role, ownsConnection: isOwner(runner.owner, user.id) });
   };
@@ -94,7 +94,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
       return {
-        tokens: listRunnerTokens(ctx.db, ctx.workspaceId, connectedTokenIds()).filter((token) =>
+        tokens: (await listRunnerTokens(ctx.db, ctx.workspaceId, connectedTokenIds())).filter((token) =>
           canReadConnection(user, token.ownerUserId),
         ),
       };
@@ -130,7 +130,12 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
     inSection(ctx.db, async (request, reply) => {
       authorizeConnectionCreate(sessionUser(request).role);
       const { label } = parseBody(IssueRunnerTokenInput, request.body);
-      const { token, record } = issueRunnerToken(ctx.db, ctx.workspaceId, label, sessionUser(request).id);
+      const { token, record } = await issueRunnerToken(
+        ctx.db,
+        ctx.workspaceId,
+        label,
+        sessionUser(request).id,
+      );
       ctx.logger.info({ tokenId: record.id, label: record.label }, "runner token issued");
       await ctx.changed();
       const result: IssueRunnerTokenResult = {
@@ -148,8 +153,8 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
     session,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(TokenParams, request.params);
-      manageable(request, id);
-      if (!revokeRunnerToken(ctx.db, ctx.workspaceId, id))
+      await manageable(request, id);
+      if (!(await revokeRunnerToken(ctx.db, ctx.workspaceId, id)))
         throw apiError("NOT_FOUND", "runner token not found");
       // 폐기는 이미 됐다 — 끊기가 실패해도 다음 핸드셰이크부터 거절된다. 끊긴 러너의 런은 어댑터가 ADAPTER_UNAVAILABLE 로 닫는다
       try {
@@ -169,7 +174,7 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(TokenParams, request.params);
-      manageable(request, id);
+      await manageable(request, id);
       await hideRunnerToken(ctx.db, ctx.workspaceId, id);
       await ctx.changed();
       return { ok: true };
@@ -202,8 +207,8 @@ export function registerRunnerRoutes(fastify: FastifyInstance, ctx: RunnerRouteC
     session,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(TokenParams, request.params);
-      manageable(request, id);
-      const { token, record } = reissueRunnerToken(ctx.db, ctx.workspaceId, id);
+      await manageable(request, id);
+      const { token, record } = await reissueRunnerToken(ctx.db, ctx.workspaceId, id);
       try {
         ctx.registry.forProvider("runner")?.revokeTokenSessions(id);
       } catch (err) {

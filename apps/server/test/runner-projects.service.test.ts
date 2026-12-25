@@ -39,10 +39,10 @@ let db: Db;
 let ws: string;
 let token: string;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = newTestDb();
   ws = seedWorkspace(db).workspaceId;
-  token = issueRunnerToken(db, ws, "laptop", null).record.id;
+  token = (await issueRunnerToken(db, ws, "laptop", null)).record.id;
 });
 
 const noop = { orchestrator: { abort: async () => {} } };
@@ -56,32 +56,37 @@ const errorOf = async (fn: () => unknown) => {
 };
 
 describe("createProject", () => {
-  it("라벨 기본값은 relPath 의 마지막 성분, 루트 자신이면 루트 라벨(없으면 루트 id) — 준 라벨은 trim", () => {
+  it("라벨 기본값은 relPath 의 마지막 성분, 루트 자신이면 루트 라벨(없으면 루트 id) — 준 라벨은 trim", async () => {
     expect(
-      createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "src", relPath: "team/api" }).label,
+      (await createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "src", relPath: "team/api" }))
+        .label,
     ).toBe("api");
     expect(
-      createProject(db, {
-        workspaceId: ws,
-        runnerTokenId: token,
-        rootId: "src",
-        relPath: "",
-        rootLabel: "내 저장소들",
-      }).label,
+      (
+        await createProject(db, {
+          workspaceId: ws,
+          runnerTokenId: token,
+          rootId: "src",
+          relPath: "",
+          rootLabel: "내 저장소들",
+        })
+      ).label,
     ).toBe("내 저장소들");
     expect(
-      createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "work", relPath: "" }).label,
+      (await createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "work", relPath: "" })).label,
     ).toBe("work");
     expect(
-      createProject(db, {
-        workspaceId: ws,
-        runnerTokenId: token,
-        rootId: "src",
-        relPath: "x",
-        label: "  엑스 ",
-      }).label,
+      (
+        await createProject(db, {
+          workspaceId: ws,
+          runnerTokenId: token,
+          rootId: "src",
+          relPath: "x",
+          label: "  엑스 ",
+        })
+      ).label,
     ).toBe("엑스");
-    expect(listProjects(db, token).map((p) => [p.rootId, p.relPath])).toEqual([
+    expect((await listProjects(db, token)).map((p) => [p.rootId, p.relPath])).toEqual([
       ["src", "team/api"],
       ["src", ""],
       ["work", ""],
@@ -114,7 +119,7 @@ describe("createProject", () => {
   });
 
   it("같은 러너·루트·경로의 보관 안 된 프로젝트는 CONFLICT — 보관한 뒤에는 다시 더한다, 다른 러너는 따로", async () => {
-    const first = createProject(db, {
+    const first = await createProject(db, {
       workspaceId: ws,
       runnerTokenId: token,
       rootId: "src",
@@ -127,19 +132,21 @@ describe("createProject", () => {
         )
       ).body,
     ).toMatchObject({ code: "CONFLICT", details: { projectId: first.id } });
-    const other = issueRunnerToken(db, ws, "desktop", null).record.id;
+    const other = (await issueRunnerToken(db, ws, "desktop", null)).record.id;
     expect(
-      createProject(db, { workspaceId: ws, runnerTokenId: other, rootId: "src", relPath: "dodok" }).id,
+      (await createProject(db, { workspaceId: ws, runnerTokenId: other, rootId: "src", relPath: "dodok" }))
+        .id,
     ).not.toBe(first.id);
-    archiveProject(db, { workspaceId: ws, id: first.id });
+    await archiveProject(db, { workspaceId: ws, id: first.id });
     expect(
-      createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "src", relPath: "dodok" }).id,
+      (await createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "src", relPath: "dodok" }))
+        .id,
     ).not.toBe(first.id);
   });
 
   it("폐기된 러너·다른 워크스페이스의 러너는 VALIDATION(runnerTokenId)", async () => {
     const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
-    const foreign = issueRunnerToken(db, other, "x", null).record.id;
+    const foreign = (await issueRunnerToken(db, other, "x", null)).record.id;
     expect(
       (
         await errorOf(async () =>
@@ -147,7 +154,7 @@ describe("createProject", () => {
         )
       ).body,
     ).toMatchObject({ code: "VALIDATION", details: { field: "runnerTokenId" } });
-    revokeRunnerToken(db, ws, token);
+    await revokeRunnerToken(db, ws, token);
     expect(
       (
         await errorOf(async () =>
@@ -158,15 +165,24 @@ describe("createProject", () => {
   });
 
   it("이름 바꾸기·보관(멱등) — 다른 워크스페이스의 id 는 NOT_FOUND", async () => {
-    const p = createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "src", relPath: "dodok" });
-    expect(renameProject(db, { workspaceId: ws, id: p.id, label: "도독" }).label).toBe("도독");
-    const archived = archiveProject(db, { workspaceId: ws, id: p.id }, new Date("2026-10-29T00:00:00.000Z"));
+    const p = await createProject(db, {
+      workspaceId: ws,
+      runnerTokenId: token,
+      rootId: "src",
+      relPath: "dodok",
+    });
+    expect((await renameProject(db, { workspaceId: ws, id: p.id, label: "도독" })).label).toBe("도독");
+    const archived = await archiveProject(
+      db,
+      { workspaceId: ws, id: p.id },
+      new Date("2026-10-29T00:00:00.000Z"),
+    );
     expect(archived.archivedAt?.toISOString()).toBe("2026-10-29T00:00:00.000Z");
-    expect(archiveProject(db, { workspaceId: ws, id: p.id }).archivedAt?.toISOString()).toBe(
+    expect((await archiveProject(db, { workspaceId: ws, id: p.id })).archivedAt?.toISOString()).toBe(
       "2026-10-29T00:00:00.000Z",
     );
     const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
-    expect(getProject(db, other, p.id)).toBeUndefined();
+    expect(await getProject(db, other, p.id)).toBeUndefined();
     expect(
       (await errorOf(async () => renameProject(db, { workspaceId: other, id: p.id, label: "x" }))).status,
     ).toBe(404);
@@ -174,11 +190,11 @@ describe("createProject", () => {
 });
 
 describe("createAgent — 러너 갈래(계획 판정 PR4)", () => {
-  const project = () =>
+  const project = async () =>
     createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "src", relPath: "dodok" });
 
   it("프로젝트의 러너 토큰에 묶이고, 정의 필드를 저장한다 — 기본은 모델 null·default·도구 null·막는 도구 없음", async () => {
-    const p = project();
+    const p = await project();
     const agent = await createAgent(db, {
       workspaceId: ws,
       provider: "runner",
@@ -206,7 +222,7 @@ describe("createAgent — 러너 갈래(계획 판정 PR4)", () => {
     [{ disallowedTools: ["x".repeat(201)] }, "disallowedTools"],
     [{ disallowedTools: Array.from({ length: 101 }, (_, i) => `t${i}`) }, "disallowedTools"],
   ])("RunnerRunAgent 필드 상한 밖이면 VALIDATION — %j", async (over, field) => {
-    const p = project();
+    const p = await project();
     const error = await errorOf(async () =>
       createAgent(db, {
         workspaceId: ws,
@@ -223,14 +239,14 @@ describe("createAgent — 러너 갈래(계획 판정 PR4)", () => {
 
   it("없는 프로젝트·남의 프로젝트·보관한 프로젝트는 VALIDATION(runnerProjectId)", async () => {
     const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
-    const foreign = createProject(db, {
+    const foreign = await createProject(db, {
       workspaceId: other,
-      runnerTokenId: issueRunnerToken(db, other, "x", null).record.id,
+      runnerTokenId: (await issueRunnerToken(db, other, "x", null)).record.id,
       rootId: "src",
       relPath: "a",
     });
-    const archived = project();
-    archiveProject(db, { workspaceId: ws, id: archived.id });
+    const archived = await project();
+    await archiveProject(db, { workspaceId: ws, id: archived.id });
     for (const id of ["01a09fc9-d204-7551-89d6-38544d07a1ff", foreign.id, archived.id]) {
       const error = await errorOf(async () =>
         createAgent(db, {
@@ -275,7 +291,7 @@ describe("runnerAgentDefinition — run.start.agent 는 에이전트 행·프로
       },
     });
     expect(await runnerAgentDefinition(db, ws, agent.providerAgentId.toUpperCase(), token)).not.toBeNull();
-    const other = issueRunnerToken(db, ws, "desktop", null).record.id;
+    const other = (await issueRunnerToken(db, ws, "desktop", null)).record.id;
     expect(await runnerAgentDefinition(db, ws, agent.providerAgentId, other)).toBeNull();
     await createAgent(db, { workspaceId: ws, providerAgentId: "dev", handle: "dev", name: "Dev" });
     expect(await runnerAgentDefinition(db, ws, "dev", token)).toBeNull();
@@ -288,7 +304,7 @@ describe("runnerAgentDefinition — run.start.agent 는 에이전트 행·프로
       handle: "coder",
       runnerTokenId: token,
     });
-    archiveProject(db, { workspaceId: ws, id: projectId });
+    await archiveProject(db, { workspaceId: ws, id: projectId });
     expect((await runnerAgentDefinition(db, ws, agent.providerAgentId, token))?.agent.project).toEqual({
       rootId: "src",
       relPath: "coder",
@@ -346,9 +362,10 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     expect(slugOf(`${"a".repeat(39)}-b`)).toBe("a".repeat(39));
   });
 
-  const worktreeOf = (parentId: string, relPath: string) => {
-    const row = createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "src", relPath });
-    db.update(runnerProjects)
+  const worktreeOf = async (parentId: string, relPath: string) => {
+    const row = await createProject(db, { workspaceId: ws, runnerTokenId: token, rootId: "src", relPath });
+    await db
+      .update(runnerProjects)
       .set({ parentProjectId: parentId, branch: "dodok/x" })
       .where(eq(runnerProjects.id, row.id))
       .run();
@@ -356,28 +373,28 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
   };
 
   it("보관 안 된 워크트리가 있는 부모는 보관을 409 「워크트리를 먼저 보관하세요」", async () => {
-    const parent = createProject(db, {
+    const parent = await createProject(db, {
       workspaceId: ws,
       runnerTokenId: token,
       rootId: "src",
       relPath: "repo",
     });
-    const wt = worktreeOf(parent.id, "repo/.worktrees/x");
+    const wt = await worktreeOf(parent.id, "repo/.worktrees/x");
     const error = await errorOf(async () => archiveProject(db, { workspaceId: ws, id: parent.id }));
     expect(error.status).toBe(409);
     expect(error.body).toMatchObject({ code: "CONFLICT", message: "워크트리를 먼저 보관하세요" });
-    archiveProject(db, { workspaceId: ws, id: wt.id });
-    expect(archiveProject(db, { workspaceId: ws, id: parent.id }).archivedAt).not.toBeNull();
+    await archiveProject(db, { workspaceId: ws, id: wt.id });
+    expect((await archiveProject(db, { workspaceId: ws, id: parent.id })).archivedAt).not.toBeNull();
   });
 
   it("보관 안 된 에이전트가 있는 워크트리는 보관을 409 「에이전트를 먼저 보관하세요」 — 일반 프로젝트는 그대로", async () => {
-    const parent = createProject(db, {
+    const parent = await createProject(db, {
       workspaceId: ws,
       runnerTokenId: token,
       rootId: "src",
       relPath: "repo",
     });
-    const wt = worktreeOf(parent.id, "repo/.worktrees/x");
+    const wt = await worktreeOf(parent.id, "repo/.worktrees/x");
     const { agent } = await createRunnerAgentForTest(db, {
       workspaceId: ws,
       handle: "wtc",
@@ -387,13 +404,13 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     const error = await errorOf(async () => archiveProject(db, { workspaceId: ws, id: wt.id }));
     expect(error.body).toMatchObject({ code: "CONFLICT", message: "에이전트를 먼저 보관하세요" });
     await archiveAgent(db, noop, agent.id, ws);
-    expect(archiveProject(db, { workspaceId: ws, id: wt.id }).archivedAt).not.toBeNull();
+    expect((await archiveProject(db, { workspaceId: ws, id: wt.id })).archivedAt).not.toBeNull();
     const { projectId } = await createRunnerAgentForTest(db, {
       workspaceId: ws,
       handle: "plain",
       runnerTokenId: token,
     });
-    expect(archiveProject(db, { workspaceId: ws, id: projectId }).archivedAt).not.toBeNull();
+    expect((await archiveProject(db, { workspaceId: ws, id: projectId })).archivedAt).not.toBeNull();
   });
 
   const asyncErrorOf = async (p: Promise<unknown>) => {
@@ -420,8 +437,8 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     worktreeRemove: async () => (opts.remove ? opts.remove() : { ok: true as const }),
   });
 
-  const gitParent = () => {
-    const parent = createProject(db, {
+  const gitParent = async () => {
+    const parent = await createProject(db, {
       workspaceId: ws,
       runnerTokenId: token,
       rootId: "src",
@@ -433,8 +450,8 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
 
   it("W11 — 에이전트는 보관했어도 그 에이전트의 런이 아직 돌면 보관 409 active_agents", async () => {
     const s = await seedChannelWithAgent(db);
-    const t = issueRunnerToken(db, s.workspaceId, "desk", null).record.id;
-    const parent = createProject(db, {
+    const t = (await issueRunnerToken(db, s.workspaceId, "desk", null)).record.id;
+    const parent = await createProject(db, {
       workspaceId: s.workspaceId,
       runnerTokenId: t,
       rootId: "src",
@@ -467,14 +484,16 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     expect(error.status).toBe(409);
     expect(error.body.details).toMatchObject({ reason: "active_agents" });
     db.update(runs).set({ status: "done" }).where(eq(runs.id, run.id)).run();
-    expect(archiveProject(db, { workspaceId: s.workspaceId, id: projectId }).archivedAt).not.toBeNull();
+    expect(
+      (await archiveProject(db, { workspaceId: s.workspaceId, id: projectId })).archivedAt,
+    ).not.toBeNull();
   });
 
   it("만들기 — 러너를 기다리는 사이 부모가 보관되면 400, 행 없음", async () => {
-    const parent = gitParent();
+    const parent = await gitParent();
     const runners = fakeRunners({
       create: async () => {
-        archiveProject(db, { workspaceId: ws, id: parent.id });
+        await archiveProject(db, { workspaceId: ws, id: parent.id });
         return { ok: true, created: true, adopted: false, base: "abc" };
       },
     });
@@ -483,11 +502,11 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     );
     expect(error.status).toBe(400);
     expect(error.body.message).toBe("보관한 프로젝트에는 워크트리를 만들 수 없습니다");
-    expect(listProjects(db, token).filter((p) => p.parentProjectId === parent.id)).toEqual([]);
+    expect((await listProjects(db, token)).filter((p) => p.parentProjectId === parent.id)).toEqual([]);
   });
 
   it("보관 — 러너가 폴더를 지우는 동안 그 워크트리의 에이전트 만들기·되살리기는 409 worktree_archiving", async () => {
-    const parent = gitParent();
+    const parent = await gitParent();
     const wt = await createWorktreeProject(db, fakeRunners({}), {
       workspaceId: ws,
       parentId: parent.id,
@@ -502,17 +521,20 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     await archiveAgent(db, noop, agent.id, ws);
     let release!: () => void;
     const pending = new Promise<void>((r) => (release = r));
+    let asked!: () => void;
+    const removing = new Promise<void>((r) => (asked = r));
     const archiving = archiveRunnerProject(
       db,
       fakeRunners({
         remove: async () => {
+          asked();
           await pending;
           return { ok: true };
         },
       }),
       { workspaceId: ws, id: wt.id },
     );
-    await Promise.resolve();
+    await removing;
     const create = await errorOf(async () =>
       createAgent(db, {
         workspaceId: ws,
@@ -531,7 +553,7 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
     release();
     expect((await archiving).archivedAt).not.toBeNull();
     // 끝나면 표시가 풀린다 — 일반 프로젝트의 만들기는 그대로
-    const other = createProject(db, {
+    const other = await createProject(db, {
       workspaceId: ws,
       runnerTokenId: token,
       rootId: "src",
@@ -551,7 +573,7 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
   });
 
   it("보관 — 러너가 unmerged_detached 로 답하면 409 「브랜치에 없는 커밋」, 사유가 그 줄에 남는다", async () => {
-    const parent = gitParent();
+    const parent = await gitParent();
     const wt = await createWorktreeProject(db, fakeRunners({}), {
       workspaceId: ws,
       parentId: parent.id,
@@ -572,13 +594,13 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
       message: "정리하지 못했습니다 — 브랜치에 없는 커밋이 있습니다",
       details: { reason: "unmerged_detached" },
     });
-    const row = getProject(db, ws, wt.id);
+    const row = await getProject(db, ws, wt.id);
     expect(row?.archivedAt).toBeNull();
     expect(row?.worktreeCleanup).toBe("unmerged_detached");
   });
 
   it("만들기 — 이름·브랜치·위치에 제어 문자가 있으면 러너에 묻기 전에 400", async () => {
-    const parent = gitParent();
+    const parent = await gitParent();
     let asked = 0;
     const runners = fakeRunners({
       create: async () => {
@@ -602,7 +624,7 @@ describe("워크트리 — slugOf·보관 막기 [워크트리 스펙 W3·W9·W1
   });
 
   it("Agent.runner.projectLabel — 워크트리면 「부모 라벨 · 브랜치」, 일반 프로젝트면 그 라벨(경로는 없다)", async () => {
-    const parent = gitParent();
+    const parent = await gitParent();
     const wt = await createWorktreeProject(db, fakeRunners({}), {
       workspaceId: ws,
       parentId: parent.id,

@@ -40,10 +40,14 @@ export type RunnerRootView = { id: string; label: string; status: RunnerRootStat
  * 능력 appSettings, 끊겼으면 저장된 설정이 있는 러너)는 서버에 저장된 설정의 루트에 마지막 보고의 상태를 붙인다 — 저장 직후 러너가
  * 다시 붙지 않아도 보인다. 보고가 없거나(끊김·아직 답 없음) 보고에 없는 루트는 unchecked. 옛 러너는 붙어 있을 때 hello 의 루트(ok)
  */
-export function runnerRootsOf(db: Db, runners: RunnerLiveApi | null, tokenId: string): RunnerRootView[] {
+export async function runnerRootsOf(
+  db: Db,
+  runners: RunnerLiveApi | null,
+  tokenId: string,
+): Promise<RunnerRootView[]> {
   const live = runners?.runnerInfo(tokenId) ?? null;
   const appSettings = live === null || (runners?.hasCapability(tokenId, "appSettings") ?? false);
-  const saved = appSettings ? getRunnerSettings(db, tokenId) : undefined;
+  const saved = appSettings ? await getRunnerSettings(db, tokenId) : undefined;
   if (!saved) return live ? live.roots.map((r) => ({ id: r.id, label: r.label, status: "ok" })) : [];
   const report = live ? (runners?.settingsReport(tokenId) ?? null) : null;
   const statusOf = new Map(report?.roots.map((r) => [r.id, r.status]));

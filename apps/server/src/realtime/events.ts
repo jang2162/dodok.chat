@@ -296,7 +296,7 @@ export function attachWireFanout(io: WireServer, bus: ServerBus, opts: WireFanou
       const rooms = await roleRooms(["owner", "admin"]);
       if (rooms.length > 0) io.to(rooms).emit("setup.status", p);
       // 연결을 하나라도 가진 member 에게만 — 가진 것이 없으면 걸러진 상태가 비어 보낼 것이 없다
-      const owners = connectionOwners(opts.db, opts.workspaceId);
+      const owners = await connectionOwners(opts.db, opts.workspaceId);
       const holders = new Set([...owners.gateways.values(), ...owners.runners.values()]);
       for (const userId of (await roleUsers(["member"])).filter((id) => holders.has(id)))
         io.to(userRoom(userId)).emit("setup.status", {

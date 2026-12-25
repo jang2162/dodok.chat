@@ -43,7 +43,7 @@ function defaultLabel(relPath: string, rootId: string, rootLabel: string | undef
  * 프로젝트를 더한다. 러너 토큰은 같은 워크스페이스의 폐기되지 않은 것이어야 한다(아니면 VALIDATION — 없는 것과 남의 것을 가르지
  * 않는다). 같은 러너·루트·경로의 보관 안 된 프로젝트가 있으면 CONFLICT. 러너에 묻는 확인(project.check)은 호출자 몫이다
  */
-export function createProject(
+export async function createProject(
   db: Db,
   input: {
     workspaceId: string;
@@ -61,7 +61,7 @@ export function createProject(
     branch?: string;
   },
   now = new Date(),
-): RunnerProjectRow {
+): Promise<RunnerProjectRow> {
   const rootId = RunnerRootId.safeParse(input.rootId);
   if (!rootId.success)
     throw apiError("VALIDATION", "root id must match [a-z0-9-]{1,32}", { field: "rootId" });
@@ -72,15 +72,15 @@ export function createProject(
     input.label === undefined
       ? defaultLabel(relPath.data, rootId.data, input.rootLabel)
       : cleanLabel(input.label);
-  return db.transaction((tx) => {
-    const token = tx
+  return db.tx(async (tx) => {
+    const token = await tx
       .select({ revokedAt: runnerTokens.revokedAt })
       .from(runnerTokens)
       .where(and(eq(runnerTokens.id, input.runnerTokenId), eq(runnerTokens.workspaceId, input.workspaceId)))
       .get();
     if (!token || token.revokedAt !== null)
       throw apiError("VALIDATION", "runner not found", { field: "runnerTokenId" });
-    const taken = tx
+    const taken = await tx
       .select({ id: runnerProjects.id })
       .from(runnerProjects)
       .where(
@@ -95,7 +95,7 @@ export function createProject(
     if (taken) throw apiError("CONFLICT", "같은 자리의 프로젝트가 이미 있다", { projectId: taken.id });
     // 워크트리 — 러너를 기다리는 사이 부모가 보관됐으면 행을 만들지 않는다(W9). 러너에 만든 폴더는 다시 만들 때 받아들이기(W13)로 이어진다
     if (input.parentProjectId !== undefined) {
-      const parent = tx
+      const parent = await tx
         .select({ archivedAt: runnerProjects.archivedAt })
         .from(runnerProjects)
         .where(eq(runnerProjects.id, input.parentProjectId))
@@ -125,7 +125,7 @@ export function createProject(
 }
 
 /** 그 러너의 프로젝트 — 보관한 것도 싣는다(archivedAt 으로 가른다), 목록에서 지운 것은 뺀다(비활성 항목 숨김 스펙 4.3). 더한 차례 */
-export function listProjects(db: DbOrTx, runnerTokenId: string): RunnerProjectRow[] {
+export async function listProjects(db: DbOrTx, runnerTokenId: string): Promise<RunnerProjectRow[]> {
   return db
     .select()
     .from(runnerProjects)
@@ -160,7 +160,11 @@ export async function hideArchivedProjects(
 }
 
 /** 같은 워크스페이스의 프로젝트 하나 — 없거나 남의 것이면 undefined */
-export function getProject(db: DbOrTx, workspaceId: string, id: string): RunnerProjectRow | undefined {
+export async function getProject(
+  db: DbOrTx,
+  workspaceId: string,
+  id: string,
+): Promise<RunnerProjectRow | undefined> {
   return db
     .select()
     .from(runnerProjects)
@@ -168,12 +172,12 @@ export function getProject(db: DbOrTx, workspaceId: string, id: string): RunnerP
     .get();
 }
 
-export function renameProject(
+export async function renameProject(
   db: Db,
   input: { workspaceId: string; id: string; label: string },
-): RunnerProjectRow {
+): Promise<RunnerProjectRow> {
   const label = cleanLabel(input.label);
-  const row = db
+  const row = await db
     .update(runnerProjects)
     .set({ label })
     .where(and(eq(runnerProjects.id, input.id), eq(runnerProjects.workspaceId, input.workspaceId)))
@@ -206,8 +210,8 @@ export const ARCHIVE_WORKTREES_FIRST = "워크트리를 먼저 보관하세요";
 export const ARCHIVE_AGENTS_FIRST = "에이전트를 먼저 보관하세요";
 
 /** 그 부모 아래 보관하지 않은 워크트리가 있으면 409(W9) */
-function assertNoActiveWorktrees(db: DbOrTx, projectId: string): void {
-  const child = db
+async function assertNoActiveWorktrees(db: DbOrTx, projectId: string): Promise<void> {
+  const child = await db
     .select({ id: runnerProjects.id })
     .from(runnerProjects)
     .where(and(eq(runnerProjects.parentProjectId, projectId), isNull(runnerProjects.archivedAt)))
@@ -219,20 +223,20 @@ function assertNoActiveWorktrees(db: DbOrTx, projectId: string): void {
  * 워크트리에 보관하지 않은 에이전트가 있거나 그 프로젝트 에이전트의 런이 돌고 있으면 409(W11) — 폴더를 지우면 남은 에이전트의 다음 런이
  * 천장 검사 path 로 깨진다. 「폴더를 남기고 보관」도 같다(되살리기가 막혀 그 에이전트가 고아가 된다)
  */
-export function assertWorktreeIdle(db: DbOrTx, projectId: string): void {
-  const agent = db
+export async function assertWorktreeIdle(db: DbOrTx, projectId: string): Promise<void> {
+  const agent = await db
     .select({ id: agents.id })
     .from(agents)
     .where(and(eq(agents.runnerProjectId, projectId), isNull(agents.archivedAt)))
     .get();
   const running =
     agent ??
-    db
+    (await db
       .select({ id: runs.id })
       .from(runs)
       .innerJoin(agents, eq(agents.id, runs.agentId))
       .where(and(eq(agents.runnerProjectId, projectId), notInArray(runs.status, [...TERMINAL_STATUSES])))
-      .get();
+      .get());
   if (running) throw apiError("CONFLICT", ARCHIVE_AGENTS_FIRST, { reason: "active_agents" });
 }
 
@@ -241,18 +245,18 @@ export function assertWorktreeIdle(db: DbOrTx, projectId: string): void {
  * 돈다. 이미 보관했으면 그대로. 보관 안 된 워크트리가 있는 부모는 409(W9), 워크트리는 W11 검사 뒤 행만 보관한다 — 폴더 정리(러너에
  * 묻기)는 archiveRunnerProject 몫이다. 정리 실패 사유(worktree_cleanup)는 보관하며 비운다
  */
-export function archiveProject(
+export async function archiveProject(
   db: Db,
   input: { workspaceId: string; id: string },
   now = new Date(),
-): RunnerProjectRow {
-  return db.transaction((tx) => {
-    const current = getProject(tx, input.workspaceId, input.id);
+): Promise<RunnerProjectRow> {
+  return db.tx(async (tx) => {
+    const current = await getProject(tx, input.workspaceId, input.id);
     if (!current) throw apiError("NOT_FOUND", "runner project not found");
     if (current.archivedAt !== null) return current;
-    if (current.parentProjectId === null) assertNoActiveWorktrees(tx, current.id);
-    else assertWorktreeIdle(tx, current.id);
-    const row = tx
+    if (current.parentProjectId === null) await assertNoActiveWorktrees(tx, current.id);
+    else await assertWorktreeIdle(tx, current.id);
+    const row = await tx
       .update(runnerProjects)
       .set({ archivedAt: now, worktreeCleanup: null })
       .where(and(eq(runnerProjects.id, input.id), isNull(runnerProjects.archivedAt)))
@@ -263,10 +267,10 @@ export function archiveProject(
 }
 
 /** 워크트리는 옮기지 않는다(400 — 스펙 2장), 보관 안 된 워크트리가 있는 부모도 옮기지 않는다(409 — W9) */
-export function assertMovable(db: DbOrTx, project: RunnerProjectRow): void {
+export async function assertMovable(db: DbOrTx, project: RunnerProjectRow): Promise<void> {
   if (project.parentProjectId !== null)
     throw apiError("VALIDATION", "워크트리는 다른 러너로 옮길 수 없습니다", { field: "runnerId" });
-  assertNoActiveWorktrees(db, project.id);
+  await assertNoActiveWorktrees(db, project.id);
 }
 
 /**
@@ -275,15 +279,15 @@ export function assertMovable(db: DbOrTx, project: RunnerProjectRow): void {
  * 붙어 있고 그 자리가 project.check 를 지나는지는 호출자 몫이다. 대상 토큰은 같은 워크스페이스의 폐기되지 않은 것(아니면 VALIDATION),
  * 대상 러너에 같은 루트·경로의 보관 안 된 다른 프로젝트가 있으면 CONFLICT. 이미 그 러너면 그대로. 도는 런은 맡은 연결에서 끝까지 간다
  */
-export function moveProject(
+export async function moveProject(
   db: Db,
   input: { workspaceId: string; id: string; runnerTokenId: string },
-): { project: RunnerProjectRow; agentIds: string[] } {
-  return db.transaction((tx) => {
-    const project = getProject(tx, input.workspaceId, input.id);
+): Promise<{ project: RunnerProjectRow; agentIds: string[] }> {
+  return db.tx(async (tx) => {
+    const project = await getProject(tx, input.workspaceId, input.id);
     if (!project) throw apiError("NOT_FOUND", "runner project not found");
-    assertMovable(tx, project);
-    const token = tx
+    await assertMovable(tx, project);
+    const token = await tx
       .select({ revokedAt: runnerTokens.revokedAt })
       .from(runnerTokens)
       .where(and(eq(runnerTokens.id, input.runnerTokenId), eq(runnerTokens.workspaceId, input.workspaceId)))
@@ -291,7 +295,7 @@ export function moveProject(
     if (!token || token.revokedAt !== null)
       throw apiError("VALIDATION", "runner not found", { field: "runnerId" });
     if (project.runnerTokenId === input.runnerTokenId) return { project, agentIds: [] };
-    const taken = tx
+    const taken = await tx
       .select({ id: runnerProjects.id })
       .from(runnerProjects)
       .where(
@@ -306,22 +310,24 @@ export function moveProject(
       .get();
     if (taken)
       throw apiError("CONFLICT", "옮길 러너에 같은 자리의 프로젝트가 이미 있다", { projectId: taken.id });
-    const moved = tx
+    const moved = await tx
       .update(runnerProjects)
       .set({ runnerTokenId: input.runnerTokenId })
       .where(eq(runnerProjects.id, project.id))
       .returning()
       .get();
     if (!moved) throw apiError("NOT_FOUND", "runner project not found");
-    const agentIds = tx
-      .update(agents)
-      .set({ runnerTokenId: input.runnerTokenId })
-      .where(and(eq(agents.workspaceId, input.workspaceId), eq(agents.runnerProjectId, project.id)))
-      .returning({ id: agents.id })
-      .all()
-      .map((r) => r.id);
+    const agentIds = (
+      await tx
+        .update(agents)
+        .set({ runnerTokenId: input.runnerTokenId })
+        .where(and(eq(agents.workspaceId, input.workspaceId), eq(agents.runnerProjectId, project.id)))
+        .returning({ id: agents.id })
+        .all()
+    ).map((r) => r.id);
     if (agentIds.length > 0)
-      tx.update(agentSessions)
+      await tx
+        .update(agentSessions)
         // 다른 러너는 그 전사가 없다 — 새 세션으로 열고 전달 커서도 비워 다음 런이 최근 대화를 전부 싣는다
         .set({ providerSessionId: null, deliveredUpTo: null })
         .where(inArray(agentSessions.agentId, agentIds))
@@ -331,17 +337,19 @@ export function moveProject(
 }
 
 /** 프로젝트의 보관하지 않은 에이전트의 정의 — 옮기기가 옮길 러너의 천장과 대조한다(태스크 4 리뷰 L1) */
-export function activeProjectAgents(
+export async function activeProjectAgents(
   db: DbOrTx,
   projectId: string,
-): {
-  id: string;
-  program: RunnerProgram | null;
-  /** 새 세션 시작값의 권한 — null 이면 「기본」(그 러너 상한 안으로 계산된다 — 대조할 것이 없다) */
-  permissionMode: RunnerPermissionMode | null;
-  /** 작업 디렉터리 밖 허용 — 켰으면 옮길 러너의 상한도 열려 있어야 한다 */
-  allowOutsideWorkdir: boolean;
-}[] {
+): Promise<
+  {
+    id: string;
+    program: RunnerProgram | null;
+    /** 새 세션 시작값의 권한 — null 이면 「기본」(그 러너 상한 안으로 계산된다 — 대조할 것이 없다) */
+    permissionMode: RunnerPermissionMode | null;
+    /** 작업 디렉터리 밖 허용 — 켰으면 옮길 러너의 상한도 열려 있어야 한다 */
+    allowOutsideWorkdir: boolean;
+  }[]
+> {
   return db
     .select({
       id: agents.id,
@@ -356,9 +364,9 @@ export function activeProjectAgents(
 }
 
 /** 프로젝트마다 보관하지 않은 에이전트 수 — 없는 프로젝트는 0 */
-export function activeAgentCounts(db: DbOrTx, projectIds: string[]): Map<string, number> {
+export async function activeAgentCounts(db: DbOrTx, projectIds: string[]): Promise<Map<string, number>> {
   if (projectIds.length === 0) return new Map();
-  const rows = db
+  const rows = await db
     .select({ projectId: agents.runnerProjectId, n: count() })
     .from(agents)
     .where(and(inArray(agents.runnerProjectId, projectIds), isNull(agents.archivedAt)))
@@ -368,8 +376,8 @@ export function activeAgentCounts(db: DbOrTx, projectIds: string[]): Map<string,
 }
 
 /** 러너(토큰)마다 보관하지 않은 프로젝트 수 */
-export function activeProjectCounts(db: DbOrTx, workspaceId: string): Map<string, number> {
-  const rows = db
+export async function activeProjectCounts(db: DbOrTx, workspaceId: string): Promise<Map<string, number>> {
+  const rows = await db
     .select({ runnerTokenId: runnerProjects.runnerTokenId, n: count() })
     .from(runnerProjects)
     .where(and(eq(runnerProjects.workspaceId, workspaceId), isNull(runnerProjects.archivedAt)))
@@ -469,7 +477,7 @@ export async function createWorktreeProject(
     if (value !== undefined && CONTROL_CHARS.test(value))
       throw apiError("VALIDATION", "제어 문자는 쓸 수 없습니다", { field });
   }
-  const parent = getProject(db, input.workspaceId, input.parentId);
+  const parent = await getProject(db, input.workspaceId, input.parentId);
   if (!parent) throw apiError("NOT_FOUND", "runner project not found");
   if (parent.archivedAt !== null)
     throw apiError("VALIDATION", WORKTREE_PARENT_ARCHIVED, { field: "parentId" });
@@ -492,7 +500,7 @@ export async function createWorktreeProject(
   const sameRoot = location.rootId === parent.rootId;
   if (sameRoot && location.relPath === parent.relPath)
     throw apiError("VALIDATION", "저장소 자신에는 워크트리를 만들 수 없습니다", { field: "location" });
-  const taken = () =>
+  const taken = async () =>
     db
       .select({ id: runnerProjects.id })
       .from(runnerProjects)
@@ -505,7 +513,7 @@ export async function createWorktreeProject(
         ),
       )
       .get();
-  const existing = taken();
+  const existing = await taken();
   if (existing) throw apiError("CONFLICT", "같은 자리의 프로젝트가 이미 있다", { projectId: existing.id });
   const result = await ask(() =>
     runners.worktreeCreate(parent.runnerTokenId, {
@@ -534,8 +542,8 @@ export async function createWorktreeProject(
   });
 }
 
-function saveCleanupIssue(db: Db, id: string, reason: string): void {
-  db.update(runnerProjects).set({ worktreeCleanup: reason }).where(eq(runnerProjects.id, id)).run();
+async function saveCleanupIssue(db: Db, id: string, reason: string): Promise<void> {
+  await db.update(runnerProjects).set({ worktreeCleanup: reason }).where(eq(runnerProjects.id, id)).run();
 }
 
 /**
@@ -549,11 +557,11 @@ export async function archiveRunnerProject(
   input: { workspaceId: string; id: string; keepFolder?: boolean },
   ask: <T>(fn: () => Promise<T>) => Promise<T> = (fn) => fn(),
 ): Promise<RunnerProjectRow> {
-  const project = getProject(db, input.workspaceId, input.id);
+  const project = await getProject(db, input.workspaceId, input.id);
   if (!project) throw apiError("NOT_FOUND", "runner project not found");
   if (project.parentProjectId === null || project.archivedAt !== null || input.keepFolder)
     return archiveProject(db, input);
-  assertWorktreeIdle(db, project.id);
+  await assertWorktreeIdle(db, project.id);
   assertNotArchiving(project.id);
   archivingWorktrees.add(project.id);
   try {
@@ -570,11 +578,15 @@ async function removeAndArchive(
   input: { workspaceId: string; id: string },
   ask: <T>(fn: () => Promise<T>) => Promise<T>,
 ): Promise<RunnerProjectRow> {
-  const fail = (reason: string, message: string, extra: Record<string, unknown> = {}): never => {
-    saveCleanupIssue(db, project.id, reason);
+  const fail = async (
+    reason: string,
+    message: string,
+    extra: Record<string, unknown> = {},
+  ): Promise<never> => {
+    await saveCleanupIssue(db, project.id, reason);
     throw apiError("CONFLICT", message, { reason, ...extra });
   };
-  const token = db
+  const token = await db
     .select({ revokedAt: runnerTokens.revokedAt })
     .from(runnerTokens)
     .where(eq(runnerTokens.id, project.runnerTokenId))
@@ -583,7 +595,9 @@ async function removeAndArchive(
   if (!runners || runners.runnerInfo(project.runnerTokenId) === null)
     return fail("runner_offline", WORKTREE_CLEANUP_OFFLINE);
   const parent =
-    project.parentProjectId === null ? undefined : getProject(db, input.workspaceId, project.parentProjectId);
+    project.parentProjectId === null
+      ? undefined
+      : await getProject(db, input.workspaceId, project.parentProjectId);
   if (!parent) return fail("git_failed", WORKTREE_CLEANUP_FAILED);
   let result;
   try {
@@ -596,9 +610,9 @@ async function removeAndArchive(
   } catch (err) {
     // 묻는 사이 끊김(503)·늦음(504) — 그 줄에 사유를 남기고 409 로 「폴더를 남기고 보관」에 잇는다
     const code = (err as { body?: { code?: string } }).body?.code;
-    if (code === "ADAPTER_UNAVAILABLE") return fail("runner_offline", WORKTREE_CLEANUP_OFFLINE);
+    if (code === "ADAPTER_UNAVAILABLE") return await fail("runner_offline", WORKTREE_CLEANUP_OFFLINE);
     if (code === "TIMEOUT")
-      return fail("git_failed", `${WORKTREE_CLEANUP_FAILED} — 러너가 제때 답하지 않았습니다`);
+      return await fail("git_failed", `${WORKTREE_CLEANUP_FAILED} — 러너가 제때 답하지 않았습니다`);
     throw err;
   }
   if (!result.ok)
@@ -615,14 +629,14 @@ async function removeAndArchive(
 }
 
 /** 「확인」·만들기 때 러너 project.check 의 isGitTop 을 저장한다(W14) */
-export function setProjectIsGit(db: Db, id: string, isGit: boolean): void {
-  db.update(runnerProjects).set({ isGit }).where(eq(runnerProjects.id, id)).run();
+export async function setProjectIsGit(db: Db, id: string, isGit: boolean): Promise<void> {
+  await db.update(runnerProjects).set({ isGit }).where(eq(runnerProjects.id, id)).run();
 }
 
 /** 보관한 워크트리면 그 에이전트는 되살리지 않는다(W11 — 폴더가 없다) */
-export function isArchivedWorktree(db: DbOrTx, projectId: string): boolean {
+export async function isArchivedWorktree(db: DbOrTx, projectId: string): Promise<boolean> {
   return (
-    db
+    (await db
       .select({ id: runnerProjects.id })
       .from(runnerProjects)
       .where(
@@ -632,6 +646,6 @@ export function isArchivedWorktree(db: DbOrTx, projectId: string): boolean {
           isNotNull(runnerProjects.archivedAt),
         ),
       )
-      .get() !== undefined
+      .get()) !== undefined
   );
 }

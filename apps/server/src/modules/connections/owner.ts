@@ -9,22 +9,28 @@ import { authorizeConnectionRead, type ConnectionActor } from "../../auth/polici
 import type { DbOrTx } from "../../db/client";
 import { agents, gateways, runnerProjects, runnerTokens } from "../../db/schema.sqlite";
 
-export function gatewayOwner(db: DbOrTx, workspaceId: string, gatewayId: string): string | null {
+export async function gatewayOwner(
+  db: DbOrTx,
+  workspaceId: string,
+  gatewayId: string,
+): Promise<string | null> {
   return (
-    db
-      .select({ owner: gateways.ownerUserId })
-      .from(gateways)
-      .where(and(eq(gateways.id, gatewayId), eq(gateways.workspaceId, workspaceId)))
-      .get()?.owner ?? null
+    (
+      await db
+        .select({ owner: gateways.ownerUserId })
+        .from(gateways)
+        .where(and(eq(gateways.id, gatewayId), eq(gateways.workspaceId, workspaceId)))
+        .get()
+    )?.owner ?? null
   );
 }
 
 /** 러너 행이 있으면 그 주인(없을 수 있다) — 없는 러너와 주인 없는 러너를 가려야 하는 자리(404 먼저)가 쓴다 */
-export function findRunner(
+export async function findRunner(
   db: DbOrTx,
   workspaceId: string,
   runnerTokenId: string,
-): { owner: string | null } | undefined {
+): Promise<{ owner: string | null } | undefined> {
   return db
     .select({ owner: runnerTokens.ownerUserId })
     .from(runnerTokens)
@@ -33,23 +39,35 @@ export function findRunner(
 }
 
 /** 러너의 주인 — 러너 id 는 러너 토큰 id 다. 폐기한 러너도 주인은 그대로(보기·보관은 된다) */
-export function runnerOwner(db: DbOrTx, workspaceId: string, runnerTokenId: string): string | null {
-  return findRunner(db, workspaceId, runnerTokenId)?.owner ?? null;
+export async function runnerOwner(
+  db: DbOrTx,
+  workspaceId: string,
+  runnerTokenId: string,
+): Promise<string | null> {
+  return (await findRunner(db, workspaceId, runnerTokenId))?.owner ?? null;
 }
 
 /** 프로젝트의 주인 = 그 프로젝트가 있는 러너의 주인 */
-export function projectOwner(db: DbOrTx, workspaceId: string, projectId: string): string | null {
-  const project = db
+export async function projectOwner(
+  db: DbOrTx,
+  workspaceId: string,
+  projectId: string,
+): Promise<string | null> {
+  const project = await db
     .select({ runner: runnerProjects.runnerTokenId })
     .from(runnerProjects)
     .where(and(eq(runnerProjects.id, projectId), eq(runnerProjects.workspaceId, workspaceId)))
     .get();
-  return project ? runnerOwner(db, workspaceId, project.runner) : null;
+  return project ? await runnerOwner(db, workspaceId, project.runner) : null;
 }
 
 /** 에이전트 연결의 주인 — OpenClaw 는 그 Gateway, 러너 에이전트는 그 러너 토큰. 연결이 비었으면 null */
-export function agentConnectionOwner(db: DbOrTx, workspaceId: string, agentId: string): string | null {
-  const agent = db
+export async function agentConnectionOwner(
+  db: DbOrTx,
+  workspaceId: string,
+  agentId: string,
+): Promise<string | null> {
+  const agent = await db
     .select({ gatewayId: agents.gatewayId, runnerTokenId: agents.runnerTokenId })
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
@@ -79,29 +97,29 @@ export function canReadConnection(
 }
 
 /** 그 에이전트를 다루는 사람 — 정책 함수(authorizeAgent*)에 그대로 넘긴다 */
-export function agentActor(
+export async function agentActor(
   db: DbOrTx,
   workspaceId: string,
   agentId: string,
   user: { id: string; role: TeamRole | undefined },
-): ConnectionActor {
+): Promise<ConnectionActor> {
   return {
     role: user.role,
-    ownsConnection: isOwner(agentConnectionOwner(db, workspaceId, agentId), user.id),
+    ownsConnection: isOwner(await agentConnectionOwner(db, workspaceId, agentId), user.id),
   };
 }
 
 /** 워크스페이스의 연결 주인 표 — 에이전트 목록을 한 번에 가를 때(에이전트마다 읽지 않게) */
-export function connectionOwners(
+export async function connectionOwners(
   db: DbOrTx,
   workspaceId: string,
-): { gateways: ReadonlyMap<string, string | null>; runners: ReadonlyMap<string, string | null> } {
-  const gatewayRows = db
+): Promise<{ gateways: ReadonlyMap<string, string | null>; runners: ReadonlyMap<string, string | null> }> {
+  const gatewayRows = await db
     .select({ id: gateways.id, owner: gateways.ownerUserId })
     .from(gateways)
     .where(eq(gateways.workspaceId, workspaceId))
     .all();
-  const runnerRows = db
+  const runnerRows = await db
     .select({ id: runnerTokens.id, owner: runnerTokens.ownerUserId })
     .from(runnerTokens)
     .where(eq(runnerTokens.workspaceId, workspaceId))
@@ -113,7 +131,10 @@ export function connectionOwners(
 }
 
 /** API 에이전트(묶인 Gateway·러너가 실린 것)의 연결 주인 — connectionOwners 표로 */
-export function ownerOfAgent(agent: Agent, owners: ReturnType<typeof connectionOwners>): string | null {
+export function ownerOfAgent(
+  agent: Agent,
+  owners: Awaited<ReturnType<typeof connectionOwners>>,
+): string | null {
   if (agent.gateway) return owners.gateways.get(agent.gateway.id) ?? null;
   if (agent.runner) return owners.runners.get(agent.runner.tokenId) ?? null;
   return null;
@@ -121,7 +142,7 @@ export function ownerOfAgent(agent: Agent, owners: ReturnType<typeof connectionO
 
 /** 보는 사람이 주소·토큰을 볼 수 있는 연결 — 목록·설정 상태·실시간을 사람마다 거를 때(연결 주인 표는 한 번만 읽는다) */
 export function readableConnections(
-  owners: ReturnType<typeof connectionOwners>,
+  owners: Awaited<ReturnType<typeof connectionOwners>>,
   user: { id: string; role: TeamRole | undefined },
 ): { gateway(id: string): boolean; runner(tokenId: string): boolean } {
   return {

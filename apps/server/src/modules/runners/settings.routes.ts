@@ -88,23 +88,23 @@ export function registerRunnerSettingsRoutes(
     throw apiError("RATE_LIMITED", "경로 확인 요청이 너무 많습니다");
   };
   /** 그 러너의 주인·admin 이상 — 없는 러너는 정책보다 먼저 404 */
-  const manageRunner = (request: FastifyRequest, id: string) => {
-    const row = runnerRowOf(ctx, id);
+  const manageRunner = async (request: FastifyRequest, id: string) => {
+    const row = await runnerRowOf(ctx, id);
     const user = sessionUser(request);
     authorizeRunnerManage({ role: user.role, ownsConnection: isOwner(row.ownerUserId, user.id) });
     return row;
   };
   /** 붙은 러너가 앱 설정을 받는가 — 없으면 보내지도 묻지도 않는다 */
   const capable = (id: string) => ctx.runners?.hasCapability(id, "appSettings") ?? false;
-  const viewOf = (id: string, report: RunnerSettingsReport | null): RunnerSettingsView => {
-    const stored = getRunnerSettings(ctx.db, id);
+  const viewOf = async (id: string, report: RunnerSettingsReport | null): Promise<RunnerSettingsView> => {
+    const stored = await getRunnerSettings(ctx.db, id);
     const connected = (ctx.runners?.runnerInfo(id) ?? null) !== null;
     const live = connected ? (report ?? ctx.runners?.settingsReport(id) ?? null) : null;
     return {
       version: stored?.version ?? 0,
       settings: stored?.settings ?? DEFAULT_RUNNER_SETTINGS,
       report: live,
-      ceiling: live ? live.ceiling : getRunnerCeilingView(ctx.db, id),
+      ceiling: live ? live.ceiling : await getRunnerCeilingView(ctx.db, id),
       supported: connected ? capable(id) : stored !== undefined,
       connected,
     };
@@ -115,7 +115,7 @@ export function registerRunnerSettingsRoutes(
     session,
     inSection(ctx.db, async (request): Promise<RunnerSettingsView> => {
       const { id } = parseParams(RunnerParams, request.params);
-      manageRunner(request, id);
+      await manageRunner(request, id);
       return viewOf(id, null);
     }),
   );
@@ -125,10 +125,10 @@ export function registerRunnerSettingsRoutes(
     session,
     inSection(ctx.db, async (request): Promise<RunnerSettingsView> => {
       const { id } = parseParams(RunnerParams, request.params);
-      const row = manageRunner(request, id);
+      const row = await manageRunner(request, id);
       if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
       const { settings, baseVersion } = parseBody(PutRunnerSettingsBody, request.body);
-      const saved = saveRunnerSettings(ctx.db, id, settings, sessionUser(request).id, baseVersion);
+      const saved = await saveRunnerSettings(ctx.db, id, settings, sessionUser(request).id, baseVersion);
       ctx.logger.info(
         { userId: sessionUser(request).id, runnerId: id, version: saved.version },
         "runner settings saved",
@@ -150,7 +150,7 @@ export function registerRunnerSettingsRoutes(
     { preHandler: [session.preHandler, pathCheckLimit] },
     inSection(ctx.db, async (request): Promise<RunnerPathCheckResult | { ok: null }> => {
       const { id } = parseParams(RunnerParams, request.params);
-      manageRunner(request, id);
+      await manageRunner(request, id);
       const req = parseBody(RunnerPathCheck, request.body);
       const runners = ctx.runners;
       if (!runners || !capable(id)) return { ok: null };

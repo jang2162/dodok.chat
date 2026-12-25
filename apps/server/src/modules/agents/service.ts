@@ -763,7 +763,7 @@ export async function restoreAgent(
     if (archived?.provider === "runner" && archived.runnerProjectId === null && !isBotRow(archived))
       throw apiError("VALIDATION", RUNNER_AGENT_WITHOUT_PROJECT, { field: "runnerProjectId" });
     // 보관한 워크트리는 폴더가 지워졌다 — 되살리면 다음 런이 천장 검사 path 로 깨진다(워크트리 스펙 W11)
-    if (archived?.runnerProjectId && isArchivedWorktree(tx, archived.runnerProjectId))
+    if (archived?.runnerProjectId && (await isArchivedWorktree(tx, archived.runnerProjectId)))
       throw apiError("CONFLICT", RUNNER_AGENT_ARCHIVED_WORKTREE, { field: "runnerProjectId" });
     if (archived?.runnerProjectId) assertNotArchiving(archived.runnerProjectId);
     // 되살린 에이전트는 보관 목록의 「지우기」 표시도 비운다 — 다시 보관하면 다시 보여야 한다(비활성 항목 숨김 스펙 4.2)

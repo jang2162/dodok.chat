@@ -79,7 +79,7 @@ export async function createRunnerAgentAndNotify(
       throw apiError("VALIDATION", RUNNER_BOTS_UPDATE_MESSAGE, { field: "bot" });
     assertWithinCeiling(live, body.program, {}, { requireAvailable: true });
   } else {
-    const project = getProject(ctx.db, workspaceId, body.runnerProjectId);
+    const project = await getProject(ctx.db, workspaceId, body.runnerProjectId);
     if (!project) throw apiError("VALIDATION", "runner project not found", { field: "runnerProjectId" });
     if (project.archivedAt !== null)
       throw apiError("VALIDATION", "runner project is archived", { field: "runnerProjectId" });

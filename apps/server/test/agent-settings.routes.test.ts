@@ -60,7 +60,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       max: RunnerPermissionMode,
       models?: RunnerModelOption[],
     ) => {
-      const issued = issueRunnerToken(app.db, app.workspaceId, label, ownerId);
+      const issued = await issueRunnerToken(app.db, app.workspaceId, label, ownerId);
       fakeRunners.push(
         await startFakeRunner({
           url: app.url,
@@ -270,7 +270,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         handle: `op${++n}`,
         runnerTokenId: runner.open,
       });
-      const offline = issueRunnerToken(app.db, app.workspaceId, `off${n}`, null).record.id;
+      const offline = (await issueRunnerToken(app.db, app.workspaceId, `off${n}`, null)).record.id;
       const { agent: off } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `off${n}`,
@@ -538,7 +538,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("disconnected runner → models []", async () => {
-      const issued = issueRunnerToken(app.db, app.workspaceId, "never", null);
+      const issued = await issueRunnerToken(app.db, app.workspaceId, "never", null);
       const fx = await setup(issued.record.id);
       const [got] = await settingsOf(owner, fx.conversationId);
       expect(got).toMatchObject({ ceiling: null, models: [], context: null, contextPercent: null });

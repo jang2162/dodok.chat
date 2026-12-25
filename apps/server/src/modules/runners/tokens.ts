@@ -35,10 +35,10 @@ function toRecord(row: Row, connected: boolean): RunnerTokenRecord {
 }
 
 /** 제시된 값(외부 입력 그대로)과 해시가 같은 활성 행 */
-function findActive(db: Db, presented: unknown): Row | undefined {
+async function findActive(db: Db, presented: unknown): Promise<Row | undefined> {
   if (typeof presented !== "string" || presented === "") return undefined;
   const hash = hashOf(presented);
-  const row = db
+  const row = await db
     .select()
     .from(runnerTokens)
     .where(and(eq(runnerTokens.hash, hash), isNull(runnerTokens.revokedAt)))
@@ -51,13 +51,13 @@ function findActive(db: Db, presented: unknown): Row | undefined {
  * 새 토큰을 만든다. 라벨(러너 머신 이름)은 trim 뒤 1~60자(아니면 VALIDATION). 원문은 이 반환값에만 있다. ownerUserId 는 그 러너의
  * 주인 — 발급한 사람(연결 탭 통합 스펙 5.1)
  */
-export function issueRunnerToken(
+export async function issueRunnerToken(
   db: Db,
   workspaceId: string,
   label: string,
   ownerUserId: string | null,
   now = new Date(),
-): { token: string; record: RunnerTokenRecord } {
+): Promise<{ token: string; record: RunnerTokenRecord }> {
   const input = IssueRunnerTokenInput.safeParse({ label });
   if (!input.success) throw apiError("VALIDATION", "라벨은 1~60자여야 한다");
   const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
@@ -75,7 +75,7 @@ export function issueRunnerToken(
     updateQueuedBy: null,
     hiddenAt: null,
   };
-  db.insert(runnerTokens).values(row).run();
+  await db.insert(runnerTokens).values(row).run();
   return { token, record: toRecord(row, false) };
 }
 
@@ -84,18 +84,18 @@ export function issueRunnerToken(
  * 남고, 옛 원문은 곧바로 안 통한다(그 연결을 끊는 것은 호출자 — 폐기와 같은 길). 행이 없으면 NOT_FOUND, 폐기한 러너는 CONFLICT —
  * 폐기는 되돌리지 않는다
  */
-export function reissueRunnerToken(
+export async function reissueRunnerToken(
   db: Db,
   workspaceId: string,
   id: string,
-): { token: string; record: RunnerTokenRecord } {
+): Promise<{ token: string; record: RunnerTokenRecord }> {
   const token = `${TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
   const where = and(eq(runnerTokens.id, id), eq(runnerTokens.workspaceId, workspaceId));
-  return db.transaction((tx) => {
-    const row = tx.select().from(runnerTokens).where(where).get();
+  return db.tx(async (tx) => {
+    const row = await tx.select().from(runnerTokens).where(where).get();
     if (!row) throw apiError("NOT_FOUND", "runner token not found");
     if (row.revokedAt !== null) throw apiError("CONFLICT", "runner token is revoked");
-    const next = tx
+    const next = await tx
       .update(runnerTokens)
       .set({ hash: hashOf(token), prefix: token.slice(TOKEN_PREFIX.length, TOKEN_PREFIX.length + 6) })
       .where(where)
@@ -111,43 +111,49 @@ export function reissueRunnerToken(
  * 통과하면 lastUsedAt 을 채운다(1분에 한 번까지). touch: false 면 채우지 않는다 — 토큰 자기 확인(앱의 러너 점검)은 러너가 붙은 것이
  * 아니라서, 웹이 lastUsedAt 으로 보는 「한 번이라도 붙었다」를 바꾸지 않는다. DB 오류는 던진다 — 부르는 쪽이 거절로 본다
  */
-export function verifyRunnerTokenDb(
+export async function verifyRunnerTokenDb(
   db: Db,
   presented: unknown,
   now = new Date(),
   { touch = true }: { touch?: boolean } = {},
-): { tokenId: string; label: string } | null {
-  const row = findActive(db, presented);
+): Promise<{ tokenId: string; label: string } | null> {
+  const row = await findActive(db, presented);
   if (!row) return null;
   if (!touch) return { tokenId: row.id, label: row.label };
   const last = row.lastUsedAt?.getTime();
   if (last === undefined || now.getTime() - last >= RUNNER_TOKEN_LAST_USED_INTERVAL_MS) {
-    db.update(runnerTokens).set({ lastUsedAt: now }).where(eq(runnerTokens.id, row.id)).run();
+    await db.update(runnerTokens).set({ lastUsedAt: now }).where(eq(runnerTokens.id, row.id)).run();
   }
   return { tokenId: row.id, label: row.label };
 }
 
 /** 폐기된 것까지, 새것부터 — 목록에서 지운 것은 뺀다(비활성 항목 숨김 스펙 4.3). connectedTokenIds 는 지금 붙은 러너들의 토큰 id */
-export function listRunnerTokens(
+export async function listRunnerTokens(
   db: Db,
   workspaceId: string,
   connectedTokenIds: ReadonlySet<string>,
-): RunnerTokenRecord[] {
-  return db
-    .select()
-    .from(runnerTokens)
-    .where(and(eq(runnerTokens.workspaceId, workspaceId), isNull(runnerTokens.hiddenAt)))
-    .orderBy(desc(runnerTokens.createdAt), desc(runnerTokens.id))
-    .all()
-    .map((row) => toRecord(row, connectedTokenIds.has(row.id)));
+): Promise<RunnerTokenRecord[]> {
+  return (
+    await db
+      .select()
+      .from(runnerTokens)
+      .where(and(eq(runnerTokens.workspaceId, workspaceId), isNull(runnerTokens.hiddenAt)))
+      .orderBy(desc(runnerTokens.createdAt), desc(runnerTokens.id))
+      .all()
+  ).map((row) => toRecord(row, connectedTokenIds.has(row.id)));
 }
 
 /** 폐기한다. 그 워크스페이스에 행이 없으면 false. 이미 폐기된 행은 처음 revokedAt 을 지키고 true */
-export function revokeRunnerToken(db: Db, workspaceId: string, id: string, now = new Date()): boolean {
+export async function revokeRunnerToken(
+  db: Db,
+  workspaceId: string,
+  id: string,
+  now = new Date(),
+): Promise<boolean> {
   const where = and(eq(runnerTokens.id, id), eq(runnerTokens.workspaceId, workspaceId));
-  const row = db.select({ revokedAt: runnerTokens.revokedAt }).from(runnerTokens).where(where).get();
+  const row = await db.select({ revokedAt: runnerTokens.revokedAt }).from(runnerTokens).where(where).get();
   if (!row) return false;
-  if (row.revokedAt === null) db.update(runnerTokens).set({ revokedAt: now }).where(where).run();
+  if (row.revokedAt === null) await db.update(runnerTokens).set({ revokedAt: now }).where(where).run();
   return true;
 }
 
@@ -180,8 +186,8 @@ export async function hideRevokedRunnerTokens(
 }
 
 /** 폐기되지 않은 토큰 수 — 어댑터 상태의 runners.tokens */
-export function activeRunnerTokenCount(db: Db, workspaceId: string): number {
-  const row = db
+export async function activeRunnerTokenCount(db: Db, workspaceId: string): Promise<number> {
+  const row = await db
     .select({ n: count() })
     .from(runnerTokens)
     .where(and(eq(runnerTokens.workspaceId, workspaceId), isNull(runnerTokens.revokedAt)))

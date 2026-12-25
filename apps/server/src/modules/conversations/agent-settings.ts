@@ -271,7 +271,7 @@ export async function assertSettingsWritable(
   if (!agent) throw notFound();
   authorizeSessionSettings({
     canRead: true,
-    ownsConnection: agentActor(db, input.workspaceId, input.agentId, input.user).ownsConnection,
+    ownsConnection: (await agentActor(db, input.workspaceId, input.agentId, input.user)).ownsConnection,
     role: input.user.role,
     permissionMode: input.permissionMode,
     ceiling: runnerPermissionCeiling(input.runners, agent),

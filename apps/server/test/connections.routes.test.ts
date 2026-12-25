@@ -63,13 +63,13 @@ describe("연결 목록·걸러진 설정 상태", () => {
       )
     ).id;
     const issue = async (label: string, owner: string) => {
-      const issued = issueRunnerToken(app.db, app.workspaceId, label, owner);
+      const issued = await issueRunnerToken(app.db, app.workspaceId, label, owner);
       fakeRunners.push(await startFakeRunner({ url: app.url, token: issued.token }));
       return { id: issued.record.id, token: issued.token, prefix: issued.record.prefix };
     };
     ownerRunner = await issue("owner 맥", app.ownerUserId);
     miaRunner = await issue("mia 맥북", mia.id);
-    createProject(app.db, {
+    await createProject(app.db, {
       workspaceId: app.workspaceId,
       runnerTokenId: miaRunner.id,
       rootId: "src",
@@ -308,7 +308,7 @@ describe("연결 목록·걸러진 설정 상태", () => {
     const memberToken = (await userWithRole(app, `wt-reader-${Date.now()}`, "member")).token;
     const before = ConnectionsResponse.parse((await call(memberToken, "GET", "/connections")).json());
     const parent = before.projects.find((p) => p.label === "dodok");
-    const wt = createProject(app.db, {
+    const wt = await createProject(app.db, {
       workspaceId: app.workspaceId,
       runnerTokenId: miaRunner.id,
       rootId: "src",

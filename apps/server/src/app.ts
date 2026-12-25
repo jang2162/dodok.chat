@@ -844,7 +844,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       later(async () => {
         await emitSetupStatus();
         // 러너가 붙거나 끊겼다 — 대기가 있는 러너를 판정한다(끊긴 사이 런이 끝났으면 다시 붙을 때 나간다)
-        updateQueue.onRunnersChanged();
+        await updateQueue.onRunnersChanged();
       }, eventFailed);
     });
     undo.push({ step: "setup-events", run: async () => offSetup() });

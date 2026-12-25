@@ -294,17 +294,17 @@ export async function createRunnerAgentForTest(
     return { agent: bot, runnerTokenId, projectId: "" };
   }
   const relPath = opts.relPath ?? opts.handle;
-  const existing = listProjects(db, runnerTokenId).find(
+  const existing = (await listProjects(db, runnerTokenId)).find(
     (p) => p.archivedAt === null && p.rootId === (opts.rootId ?? "src") && p.relPath === relPath,
   );
   const project =
     existing ??
-    createProject(db, {
+    (await createProject(db, {
       workspaceId: opts.workspaceId,
       runnerTokenId,
       rootId: opts.rootId ?? "src",
       relPath,
-    });
+    }));
   const agent = await createAgent(db, {
     workspaceId: opts.workspaceId,
     provider: "runner",

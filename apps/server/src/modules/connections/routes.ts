@@ -28,12 +28,13 @@ export function registerConnectionRoutes(fastify: FastifyInstance, ctx: Connecti
     { preHandler: requirePolicy(ctx, authorizeRead) },
     inSection(ctx.db, async () => {
       const names = new Map(
-        ctx.db
-          .select({ id: users.id, name: users.displayName })
-          .from(users)
-          .where(eq(users.workspaceId, ctx.workspaceId))
-          .all()
-          .map((row) => [row.id, row.name]),
+        (
+          await ctx.db
+            .select({ id: users.id, name: users.displayName })
+            .from(users)
+            .where(eq(users.workspaceId, ctx.workspaceId))
+            .all()
+        ).map((row) => [row.id, row.name]),
       );
       const ownerOf = (id: string | null): ConnectionOwner | null => {
         if (id === null) return null;
@@ -49,33 +50,34 @@ export function registerConnectionRoutes(fastify: FastifyInstance, ctx: Connecti
           approved: row.approvedAt !== null,
           owner: ownerOf(row.ownerUserId),
         })),
-        runners: listRunnerTokens(ctx.db, ctx.workspaceId, connected).map((token) => ({
+        runners: (await listRunnerTokens(ctx.db, ctx.workspaceId, connected)).map((token) => ({
           id: token.id,
           label: token.label,
           connected: token.connected,
           revoked: token.revokedAt !== null,
           owner: ownerOf(token.ownerUserId),
         })),
-        projects: ctx.db
-          .select({
-            id: runnerProjects.id,
-            runnerId: runnerProjects.runnerTokenId,
-            label: runnerProjects.label,
-            archivedAt: runnerProjects.archivedAt,
-            parentProjectId: runnerProjects.parentProjectId,
-          })
-          .from(runnerProjects)
-          // 목록에서 지운 프로젝트는 뺀다(비활성 항목 숨김 스펙 4.3)
-          .where(and(eq(runnerProjects.workspaceId, ctx.workspaceId), isNull(runnerProjects.hiddenAt)))
-          .orderBy(asc(runnerProjects.createdAt), asc(runnerProjects.id))
-          .all()
-          .map((row) => ({
-            id: row.id,
-            runnerId: row.runnerId,
-            label: row.label,
-            archived: row.archivedAt !== null,
-            parentProjectId: row.parentProjectId,
-          })),
+        projects: (
+          await ctx.db
+            .select({
+              id: runnerProjects.id,
+              runnerId: runnerProjects.runnerTokenId,
+              label: runnerProjects.label,
+              archivedAt: runnerProjects.archivedAt,
+              parentProjectId: runnerProjects.parentProjectId,
+            })
+            .from(runnerProjects)
+            // 목록에서 지운 프로젝트는 뺀다(비활성 항목 숨김 스펙 4.3)
+            .where(and(eq(runnerProjects.workspaceId, ctx.workspaceId), isNull(runnerProjects.hiddenAt)))
+            .orderBy(asc(runnerProjects.createdAt), asc(runnerProjects.id))
+            .all()
+        ).map((row) => ({
+          id: row.id,
+          runnerId: row.runnerId,
+          label: row.label,
+          archived: row.archivedAt !== null,
+          parentProjectId: row.parentProjectId,
+        })),
       };
       return response;
     }),

@@ -48,7 +48,7 @@ export function registerSetupRoutes(fastify: FastifyInstance, ctx: SetupRouteCon
     inSection(ctx.db, async (request) =>
       setupStatusFor(
         await ctx.status(),
-        readableConnections(connectionOwners(ctx.db, ctx.workspaceId), sessionUser(request)),
+        readableConnections(await connectionOwners(ctx.db, ctx.workspaceId), sessionUser(request)),
       ),
     ),
   );

@@ -95,7 +95,7 @@ describe("보관·되살리기 REST", () => {
       handle: "wtcoder",
       relPath: "repo/.worktrees/a",
     });
-    const parent = createProject(app.db, {
+    const parent = await createProject(app.db, {
       workspaceId: app.workspaceId,
       runnerTokenId,
       rootId: "src",

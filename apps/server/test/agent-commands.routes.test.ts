@@ -44,7 +44,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
     return (res.json() as AgentCommandsResponse).agents;
   };
   const connect = async (capabilities: string[]) => {
-    const issued = issueRunnerToken(app.db, app.workspaceId, `r${++n}`, null);
+    const issued = await issueRunnerToken(app.db, app.workspaceId, `r${++n}`, null);
     const fake = await startFakeRunner({
       url: app.url,
       token: issued.token,
@@ -142,7 +142,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   });
 
   it("러너가 다시 붙으면(hello 시각이 바뀌면) 캐시가 남아 있어도 새로 묻는다", async () => {
-    const issued = issueRunnerToken(app.db, app.workspaceId, `r${++n}`, null);
+    const issued = await issueRunnerToken(app.db, app.workspaceId, `r${++n}`, null);
     const hello = { capabilities: [...fakeRunnerHello().capabilities, "commands"] as never };
     const first = await startFakeRunner({ url: app.url, token: issued.token, hello });
     fakes.push(first);
@@ -248,7 +248,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   });
 
   it("skillAliases 는 기다리지 않는다 — 캐시가 비었으면 undefined 를 돌려주고 묻기만 걸어 둔다(재리뷰 N5)", async () => {
-    const issued = issueRunnerToken(app.db, app.workspaceId, `r${++n}`, null);
+    const issued = await issueRunnerToken(app.db, app.workspaceId, `r${++n}`, null);
     const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${++n}`,

@@ -62,7 +62,7 @@ describe("확인 카드", () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], limitClock: () => clock });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     owner = app.ownerUserId;
-    ownerHandle = userHandle(app.db, owner) ?? "";
+    ownerHandle = (await userHandle(app.db, owner)) ?? "";
     ({ token: ownerToken } = await login(app));
     mia = await userWithRole(app, "mia", "member");
     ada = await userWithRole(app, "ada", "admin");
@@ -239,7 +239,7 @@ describe("확인 카드", () => {
     expect(await decide(boss.token, card.id, "allow-once")).toMatchObject({ ok: true });
     expect(errorOf(await call.result)).toEqual({
       code: "FORBIDDEN",
-      message: `이 일은 admin 이상만 할 수 있습니다(시킨 사람: @${userHandle(app.db, boss.id)}, member)`,
+      message: `이 일은 admin 이상만 할 수 있습니다(시킨 사람: @${await userHandle(app.db, boss.id)}, member)`,
     });
     expect((await getChannel(app.db, channel.id))?.prompt).toBeUndefined();
     const system = app.db

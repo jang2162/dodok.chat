@@ -64,7 +64,7 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
     // 에이전트 수정(PATCH /agents/:id)과 같은 정책(그 에이전트 연결의 주인·admin 이상) — 세션 뒤, 본문을 받기 전에
     const agentPolicy = async (request: FastifyRequest): Promise<void> => {
       const { id } = parseParams(AgentParams, request.params);
-      authorizeAgentPatch(agentActor(ctx.db, ctx.workspaceId, id, sessionUser(request)));
+      authorizeAgentPatch(await agentActor(ctx.db, ctx.workspaceId, id, sessionUser(request)));
     };
     const limiter = new KeyedLimiter({ perMin: ctx.perMin, now: ctx.limitNow });
     // 본문을 받기 전에 — 세션(REST 상한) 뒤에 한 번 더
@@ -119,7 +119,7 @@ export function registerAvatarRoutes(fastify: FastifyInstance, ctx: AvatarRouteC
         agent: agentForRole(
           result.agent,
           me.role,
-          agentActor(ctx.db, ctx.workspaceId, id, me).ownsConnection,
+          (await agentActor(ctx.db, ctx.workspaceId, id, me)).ownsConnection,
         ),
       };
     }

@@ -48,7 +48,7 @@ describe("제어 서비스", () => {
   beforeAll(async () => {
     app = await bootTestApp({}, { adapters: [new FakeAdapter()], limitClock: () => clock });
     owner = app.ownerUserId;
-    ownerHandle = userHandle(app.db, owner) ?? "";
+    ownerHandle = (await userHandle(app.db, owner)) ?? "";
     mia = await userWithRole(app, "mia", "member");
     ada = await userWithRole(app, "ada", "admin");
     ({ headers } = await login(app));

@@ -2316,16 +2316,17 @@ function waitForRunners(app: App, want: (connected: number) => boolean, timeoutM
  * 행은 고정 id 로 찾고, 없으면 해시로 찾는다(고정 id 전에 만든 `--keep` DB). 「다시 발급」으로 해시가 바뀐 행은 고정 토큰으로 되돌린다 —
  * 프로젝트·에이전트가 그 러너에 남은 채 가짜 러너가 다시 붙는다(실제 러너에서 새 토큰을 넣고 다시 띄우는 것과 같은 결과)
  */
-function ensureDevFakeRunnerRow(app: App, spec: DevFakeRunnerSpec): string | null {
+async function ensureDevFakeRunnerRow(app: App, spec: DevFakeRunnerSpec): Promise<string | null> {
   const { db, workspaceId } = app;
   const hash = createHash("sha256").update(spec.token).digest("hex");
   const prefix = spec.token.slice(0, 6);
   const columns = { id: runnerTokens.id, hash: runnerTokens.hash, revokedAt: runnerTokens.revokedAt };
   const row =
-    db.select(columns).from(runnerTokens).where(eq(runnerTokens.id, spec.id)).get() ??
-    db.select(columns).from(runnerTokens).where(eq(runnerTokens.hash, hash)).get();
+    (await db.select(columns).from(runnerTokens).where(eq(runnerTokens.id, spec.id)).get()) ??
+    (await db.select(columns).from(runnerTokens).where(eq(runnerTokens.hash, hash)).get());
   if (!row) {
-    db.insert(runnerTokens)
+    await db
+      .insert(runnerTokens)
       .values({
         id: spec.id,
         workspaceId,
@@ -2338,12 +2339,13 @@ function ensureDevFakeRunnerRow(app: App, spec: DevFakeRunnerSpec): string | nul
         revokedAt: null,
       })
       .run();
-    if (spec.seedProject) createProject(db, { workspaceId, runnerTokenId: spec.id, ...spec.seedProject });
+    if (spec.seedProject)
+      await createProject(db, { workspaceId, runnerTokenId: spec.id, ...spec.seedProject });
     return spec.id;
   }
   if (row.revokedAt !== null) return null;
   if (row.hash !== hash) {
-    db.update(runnerTokens).set({ hash, prefix }).where(eq(runnerTokens.id, row.id)).run();
+    await db.update(runnerTokens).set({ hash, prefix }).where(eq(runnerTokens.id, row.id)).run();
     app.logger.warn(
       { runnerTokenId: row.id, label: spec.label },
       "dev:fake runner token was reissued — restored the fixed token so the fake runner reconnects",
@@ -2359,13 +2361,13 @@ function ensureDevFakeRunnerRow(app: App, spec: DevFakeRunnerSpec): string | nul
 async function ensureDevFakeRunner(app: App): Promise<void> {
   const { db, workspaceId } = app;
   const [main, ...rest] = DEV_FAKE_RUNNERS;
-  for (const spec of rest) ensureDevFakeRunnerRow(app, spec);
+  for (const spec of rest) await ensureDevFakeRunnerRow(app, spec);
   if (!main) return;
-  const tokenId = ensureDevFakeRunnerRow(app, main);
+  const tokenId = await ensureDevFakeRunnerRow(app, main);
   if (tokenId === null) return;
   // 앱 설정이 없으면(새 DB·이 기능 전의 --keep DB) 심는다 — 사람이 저장한 설정은 건드리지 않는다. saveRunnerSettings 는 처음 보는 루트에
   // 새 id 를 지으므로 행을 직접 넣는다(프로젝트가 가리키는 src·work id 를 지킨다)
-  if (main.settings && getRunnerSettings(db, tokenId) === undefined)
+  if (main.settings && (await getRunnerSettings(db, tokenId)) === undefined)
     await db
       .insert(runnerSettings)
       .values({
@@ -2385,20 +2387,20 @@ async function ensureDevFakeRunner(app: App): Promise<void> {
     .get();
   if (taken) return;
   const project =
-    listProjects(db, token.id).find(
+    (await listProjects(db, token.id)).find(
       (p) =>
         p.archivedAt === null &&
         p.rootId === FAKE_RUNNER_ROOT.id &&
         p.relPath === DEV_FAKE_RUNNER_AGENT.relPath,
     ) ??
-    createProject(db, {
+    (await createProject(db, {
       workspaceId,
       runnerTokenId: token.id,
       rootId: FAKE_RUNNER_ROOT.id,
       relPath: DEV_FAKE_RUNNER_AGENT.relPath,
       // 가짜 나무의 src/dodok 은 git 저장소 맨 위 — 앱에서 더하면 project.check 의 isGitTop 이 채우는 값(W14)
       isGit: true,
-    });
+    }));
   await createAgent(db, {
     workspaceId,
     provider: "runner",

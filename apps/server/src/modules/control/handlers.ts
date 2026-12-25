@@ -128,13 +128,17 @@ type InputOf<N extends ControlToolName> = z.output<Extract<AnyControlTool, { nam
  * 모르는 id·문자열 아님·사람 없는 주체는 거짓(정책이 admin 이상을 요구한다). 최소 역할을 찾는 판정(service.ts passes)은 NO_OWNERSHIP
  */
 export type Ownership = {
-  gateway(gatewayId: unknown): boolean;
-  agent(agentId: unknown): boolean;
+  gateway(gatewayId: unknown): Promise<boolean>;
+  agent(agentId: unknown): Promise<boolean>;
   /** 러너 제어 도구 — 시킨 사람이 그 런의 러너(인자로 받지 않는다)의 주인인가 */
-  runner(): boolean;
+  runner(): Promise<boolean>;
 };
 
-export const NO_OWNERSHIP: Ownership = { gateway: () => false, agent: () => false, runner: () => false };
+export const NO_OWNERSHIP: Ownership = {
+  gateway: async () => false,
+  agent: async () => false,
+  runner: async () => false,
+};
 
 export function ownershipOf(
   db: Db,
@@ -144,11 +148,12 @@ export function ownershipOf(
 ): Ownership {
   if (userId === null) return NO_OWNERSHIP;
   return {
-    gateway: (gatewayId) =>
-      typeof gatewayId === "string" && isOwner(gatewayOwner(db, workspaceId, gatewayId), userId),
-    agent: (agentId) =>
-      typeof agentId === "string" && isOwner(agentConnectionOwner(db, workspaceId, agentId), userId),
-    runner: () => runnerTokenId !== undefined && isOwner(runnerOwner(db, workspaceId, runnerTokenId), userId),
+    gateway: async (gatewayId) =>
+      typeof gatewayId === "string" && isOwner(await gatewayOwner(db, workspaceId, gatewayId), userId),
+    agent: async (agentId) =>
+      typeof agentId === "string" && isOwner(await agentConnectionOwner(db, workspaceId, agentId), userId),
+    runner: async () =>
+      runnerTokenId !== undefined && isOwner(await runnerOwner(db, workspaceId, runnerTokenId), userId),
   };
 }
 
@@ -166,7 +171,7 @@ export type ControlHandler<N extends ControlToolName> = {
    * 역할 검사 — 같은 REST 경로의 정책 함수. 본문을 보는 정책에는 REST 본문 꼴로 바꾼 **원래 인자**(raw)를 넘긴다 — 파싱이 채운 기본값
    * (autoRespond:false 등)을 세면 member 가 별칭만 바꿔도 admin 이 필요해진다(REST 도 원래 본문을 넘긴다)
    */
-  authorize(role: TeamRole | undefined, raw: Record<string, unknown>, owns: Ownership): void;
+  authorize(role: TeamRole | undefined, raw: Record<string, unknown>, owns: Ownership): Promise<void>;
   /** 실행 전 상태 검사 — 없으면 NOT_FOUND, 보관한 채널의 쓰기는 CHANNEL_ARCHIVED. 확인 카드를 띄우기 전에, 허용 뒤에 한 번 더 */
   check?(ctx: HandlerContext, input: InputOf<N>): Promise<void>;
   /** 바꾼 채널 — 쓰기 뒤 그 채널에 시스템 메시지를 남기고 사건 detail 에 싣는다 */
@@ -346,7 +351,7 @@ type Handlers = { [N in ControlToolName]: ControlHandler<N> };
 export const HANDLERS: Handlers = {
   // ── 읽기 ────────────────────────────────────────────────────
   list_channels: {
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     // 읽을 수 있는 채널 — 일반 채널 + 주체가 읽을 수 있는 DM(행마다 kind, 에이전트 DM 계획 판정 PD3)
     run: async (ctx, input, principal) => ({
       channels: await listChannels(ctx.db, ctx.workspaceId, {
@@ -357,7 +362,7 @@ export const HANDLERS: Handlers = {
   },
   get_channel: {
     access: readableChannel,
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     run: async (ctx, input) => {
       const channel = await channelOf(ctx, input.channelId);
       const handleOf = await mentionHandleOf(ctx.db, ctx.workspaceId);
@@ -369,13 +374,13 @@ export const HANDLERS: Handlers = {
     },
   },
   list_agents: {
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     // 러너 에이전트의 정의는 주체(채널 안 에이전트면 시킨 사람)의 지금 역할이 admin 이상이거나 그 에이전트 연결의 주인일 때만 — 시킨
     // 사람이 없는 런은 member 와 같다
     run: async (ctx, _input, principal) => {
       const role =
         principal.userId === null ? undefined : await roleOf(ctx.db, ctx.workspaceId, principal.userId);
-      const owners = connectionOwners(ctx.db, ctx.workspaceId);
+      const owners = await connectionOwners(ctx.db, ctx.workspaceId);
       return {
         agents: (await listAgents(ctx.db, ctx.workspaceId)).map((agent) =>
           agentForRole(agent, role, isOwner(ownerOfAgent(agent, owners), principal.userId)),
@@ -384,18 +389,18 @@ export const HANDLERS: Handlers = {
     },
   },
   list_people: {
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     run: async (ctx) => ({ people: await listPeople(ctx.db, ctx.workspaceId) }),
   },
   search_messages: {
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     // 검색 범위는 주체가 읽을 수 있는 채널(readerOf) — 시킨 사람이 없는 런은 일반 채널만
     run: async (ctx, input, principal) =>
       searchMessages(ctx.db, ctx.workspaceId, readerOf(principal), input, ctx.now()),
   },
   list_conversations: {
     access: readableChannel,
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     // REST GET /channels/:id/conversations 와 같은 함수·같은 쪽 — read_messages 의 conversationId 를 얻는 길이다
     run: async (ctx, input) =>
       listConversations(ctx.db, (await channelOf(ctx, input.channelId)).id, {
@@ -423,7 +428,7 @@ export const HANDLERS: Handlers = {
           apiError("NOT_FOUND", "conversation not found"),
         );
     },
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     // 한 세션 안만 읽는다 — 채널 경로로 읽으면 세션이 섞인다(웹 REST /conversations/:id/messages 와 같은 규칙).
     // 읽기 범위는 채널 단위 그대로다: 채널 안 에이전트도 같은 채널의 다른 세션을 읽을 수 있다(채널 세션 스펙 「wire·REST」 장 —
     // 막는 것은 세션 밖으로 보내기뿐이다)
@@ -461,7 +466,7 @@ export const HANDLERS: Handlers = {
     },
   },
   get_run: {
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     // 접근 판정은 조회가 한다 — 남의 DM 의 런은 없는 런과 같다
     run: async (ctx, input, principal) => {
       const run = await getRunInWorkspace(ctx.db, input.runId, ctx.workspaceId, readerOf(principal));
@@ -477,18 +482,18 @@ export const HANDLERS: Handlers = {
     },
   },
   ops_status: {
-    authorize: (role) => authorizeOpsRead(role),
+    authorize: async (role) => authorizeOpsRead(role),
     run: async (ctx) => ctx.opsStatus(),
   },
   discover_agents: {
-    authorize: (role, raw, owns) =>
-      authorizeAgentDiscover({ role, ownsConnection: owns.gateway(raw.gatewayId) }),
+    authorize: async (role, raw, owns) =>
+      authorizeAgentDiscover({ role, ownsConnection: await owns.gateway(raw.gatewayId) }),
     run: (ctx, input) => discoverAgents(ctx.agents, input, ctx.workspaceId),
   },
 
   // ── 채널 ────────────────────────────────────────────────────
   create_channel: {
-    authorize: (role, raw) => authorizeChannelCreate(role, raw),
+    authorize: async (role, raw) => authorizeChannelCreate(role, raw),
     wording: async (_ctx, input) => ({
       want: `채널 #${input.name} ${eul(input.name)} 만들려 합니다`,
       done: `채널 #${input.name} ${eul(input.name)} 만들었습니다`,
@@ -509,7 +514,7 @@ export const HANDLERS: Handlers = {
   },
   update_channel: {
     access: manageableChannel,
-    authorize: (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
+    authorize: async (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
     check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
     wording: async (ctx, input) => ({
@@ -532,7 +537,7 @@ export const HANDLERS: Handlers = {
   },
   set_channel_prompt: {
     access: manageableChannel,
-    authorize: (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
+    authorize: async (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
     check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
     wording: async (ctx, input) =>
@@ -553,7 +558,7 @@ export const HANDLERS: Handlers = {
   },
   add_channel_agent: {
     access: manageableChannel,
-    authorize: (role, raw) =>
+    authorize: async (role, raw) =>
       authorizeChannelMemberAdd(role, {
         memberType: "agent",
         memberId: raw.agentId,
@@ -593,7 +598,7 @@ export const HANDLERS: Handlers = {
   },
   remove_channel_agent: {
     access: manageableChannel,
-    authorize: (role) => authorizeChannelMemberRemove(role),
+    authorize: async (role) => authorizeChannelMemberRemove(role),
     // 사람 id 를 주면 사람 멤버가 빠진다(removeMember 는 종류를 보지 않는다) — 에이전트인지 먼저 본다
     check: async (ctx, input) => {
       await writable(ctx, input.channelId);
@@ -614,7 +619,7 @@ export const HANDLERS: Handlers = {
   },
   update_channel_agent: {
     access: manageableChannel,
-    authorize: (role, raw) => authorizeChannelAgentPatch(role, without(raw, "channelId", "agentId")),
+    authorize: async (role, raw) => authorizeChannelAgentPatch(role, without(raw, "channelId", "agentId")),
     check: async (ctx, input) => {
       await writable(ctx, input.channelId);
       await agentHandle(ctx, input.agentId);
@@ -645,7 +650,7 @@ export const HANDLERS: Handlers = {
   },
   set_relay_policy: {
     access: manageableChannel,
-    authorize: (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
+    authorize: async (role, raw) => authorizeChannelPatch(role, without(raw, "channelId")),
     check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
     wording: async (ctx, input) => ({
@@ -665,7 +670,7 @@ export const HANDLERS: Handlers = {
   },
   set_channel_run_limit: {
     access: manageableChannel,
-    authorize: (role, raw) =>
+    authorize: async (role, raw) =>
       authorizeChannelPatch(role, { relayPolicy: { dailyRunLimit: raw.dailyRunLimit } }),
     check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
@@ -688,7 +693,7 @@ export const HANDLERS: Handlers = {
   },
   archive_channel: {
     access: manageableChannel,
-    authorize: (role) => authorizeChannelArchive(role),
+    authorize: async (role) => authorizeChannelArchive(role),
     // 보관 해제 말고는 보관한 채널의 쓰기를 모두 미리 거절한다 — 이미 보관한 채널을 다시 보관하는 카드도 띄우지 않는다
     check: async (ctx, input) => writable(ctx, input.channelId),
     channelId: (input) => input.channelId,
@@ -702,7 +707,7 @@ export const HANDLERS: Handlers = {
   },
   unarchive_channel: {
     access: manageableChannel,
-    authorize: (role) => authorizeChannelUnarchive(role),
+    authorize: async (role) => authorizeChannelUnarchive(role),
     check: async (ctx, input) => {
       await channelOf(ctx, input.channelId);
     },
@@ -718,8 +723,8 @@ export const HANDLERS: Handlers = {
 
   // ── 에이전트 ─────────────────────────────────────────────────
   register_agent: {
-    authorize: (role, raw, owns) =>
-      authorizeAgentRegister({ role, ownsConnection: owns.gateway(raw.gatewayId) }),
+    authorize: async (role, raw, owns) =>
+      authorizeAgentRegister({ role, ownsConnection: await owns.gateway(raw.gatewayId) }),
     wording: async (_ctx, input) => ({
       want: `에이전트 @${input.handle} ${eul(input.handle)} 등록하려 합니다`,
       done: `에이전트 @${input.handle} ${eul(input.handle)} 등록했습니다`,
@@ -731,7 +736,8 @@ export const HANDLERS: Handlers = {
     }),
   },
   update_agent: {
-    authorize: (role, raw, owns) => authorizeAgentPatch({ role, ownsConnection: owns.agent(raw.agentId) }),
+    authorize: async (role, raw, owns) =>
+      authorizeAgentPatch({ role, ownsConnection: await owns.agent(raw.agentId) }),
     check: async (ctx, input) => assertControlPatchable(ctx, input, input.agentId),
     targetAgentId: (input) => input.agentId,
     wording: async (ctx, input) => {
@@ -761,7 +767,8 @@ export const HANDLERS: Handlers = {
     },
   },
   set_agent_enabled: {
-    authorize: (role, raw, owns) => authorizeAgentPatch({ role, ownsConnection: owns.agent(raw.agentId) }),
+    authorize: async (role, raw, owns) =>
+      authorizeAgentPatch({ role, ownsConnection: await owns.agent(raw.agentId) }),
     check: async (ctx, input) => {
       await agentHandle(ctx, input.agentId);
     },
@@ -788,7 +795,8 @@ export const HANDLERS: Handlers = {
     }),
   },
   archive_agent: {
-    authorize: (role, raw, owns) => authorizeAgentArchive({ role, ownsConnection: owns.agent(raw.agentId) }),
+    authorize: async (role, raw, owns) =>
+      authorizeAgentArchive({ role, ownsConnection: await owns.agent(raw.agentId) }),
     check: async (ctx, input) => {
       await agentHandle(ctx, input.agentId);
     },
@@ -810,7 +818,7 @@ export const HANDLERS: Handlers = {
   // 서브세션 서비스가 시킨 사람으로 본다. 접근은 그 런의 대화를 읽을 수 있는가
   open_subsessions: {
     access: runConversationReadable,
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     run: async (ctx, input, principal) => {
       const result = await subsessionsOf(ctx).openByAgent({
         run: await runOf(ctx, principal),
@@ -829,7 +837,7 @@ export const HANDLERS: Handlers = {
   },
   close_subsession: {
     access: runConversationReadable,
-    authorize: (role) => authorizeRead(role),
+    authorize: async (role) => authorizeRead(role),
     run: async (ctx, input, principal) =>
       subsessionsOf(ctx).reserveCloseByRun({ run: await runOf(ctx, principal), result: input.result }),
   },
@@ -873,7 +881,7 @@ async function runConversationReadable(ctx: HandlerContext, _input: unknown, p: 
 /** 입력 타입을 지운 처리기 — 서비스는 그 도구의 Zod 스키마로 파싱한 값만 넘긴다 */
 export type AnyHandler = {
   access?(ctx: HandlerContext, input: unknown, principal: Principal): Promise<void>;
-  authorize(role: TeamRole | undefined, raw: Record<string, unknown>, owns: Ownership): void;
+  authorize(role: TeamRole | undefined, raw: Record<string, unknown>, owns: Ownership): Promise<void>;
   check?(ctx: HandlerContext, input: unknown): Promise<void>;
   channelId?(input: unknown): string;
   targetAgentId?(input: unknown): string;
@@ -914,16 +922,20 @@ function runnerOf(ctx: HandlerContext, p: Principal): { ops: RunnerOpsContext; t
 }
 
 /** 그 러너의 프로젝트 — 다른 러너·다른 워크스페이스·없는 것은 NOT_FOUND(있다는 것을 드러내지 않는다) */
-function projectOfRunner(ctx: HandlerContext, projectId: string, p: Principal): RunnerProjectRow {
-  const project = getProject(ctx.db, ctx.workspaceId, projectId);
+async function projectOfRunner(
+  ctx: HandlerContext,
+  projectId: string,
+  p: Principal,
+): Promise<RunnerProjectRow> {
+  const project = await getProject(ctx.db, ctx.workspaceId, projectId);
   if (!project || project.runnerTokenId !== p.runnerTokenId)
     throw apiError("NOT_FOUND", "runner project not found");
   return project;
 }
 
 /** 그 러너의 러너 에이전트·봇 — 다른 러너의 것·OpenClaw 에이전트는 NOT_FOUND, 부른 봇 자신은 FORBIDDEN(T14) */
-function otherAgentOfRunner(ctx: HandlerContext, agentId: string, p: Principal): void {
-  const row = ctx.db
+async function otherAgentOfRunner(ctx: HandlerContext, agentId: string, p: Principal): Promise<void> {
+  const row = await ctx.db
     .select({ runnerTokenId: agents.runnerTokenId })
     .from(agents)
     .where(and(eq(agents.id, agentId), eq(agents.workspaceId, ctx.workspaceId)))
@@ -934,14 +946,14 @@ function otherAgentOfRunner(ctx: HandlerContext, agentId: string, p: Principal):
     throw apiError("FORBIDDEN", "자기 자신의 설정은 이 도구로 바꿀 수 없습니다 — dodok 웹에서 바꾸세요");
 }
 
-const manageRunner = (role: TeamRole | undefined, owns: Ownership) =>
-  authorizeRunnerManage({ role, ownsConnection: owns.runner() });
+const manageRunner = async (role: TeamRole | undefined, owns: Ownership) =>
+  authorizeRunnerManage({ role, ownsConnection: await owns.runner() });
 
 type RunnerHandlers = { [N in RunnerControlToolName]: RunnerControlHandler<N> };
 
 export const RUNNER_HANDLERS: RunnerHandlers = {
   runner_status: {
-    authorize: (role, _raw, owns) => manageRunner(role, owns),
+    authorize: async (role, _raw, owns) => manageRunner(role, owns),
     run: async (ctx, _input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
       const token = await ctx.db
@@ -950,20 +962,20 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
         .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, ctx.workspaceId)))
         .get();
       if (!token) throw apiError("NOT_FOUND", "runner not found");
-      const counts = activeProjectCounts(ctx.db, ctx.workspaceId);
-      return { runner: runnerSummaryOf(ops, token, counts.get(tokenId) ?? 0, ops.latest.peek().value) };
+      const counts = await activeProjectCounts(ctx.db, ctx.workspaceId);
+      return { runner: await runnerSummaryOf(ops, token, counts.get(tokenId) ?? 0, ops.latest.peek().value) };
     },
   },
   list_runner_projects: {
-    authorize: (role, _raw, owns) => manageRunner(role, owns),
+    authorize: async (role, _raw, owns) => manageRunner(role, owns),
     run: async (ctx, input, p) => {
       const { ops, tokenId } = runnerOf(ctx, p);
-      const projects = runnerProjectsOf(ops, tokenId);
+      const projects = await runnerProjectsOf(ops, tokenId);
       return { projects: input.archived === true ? projects : projects.filter((x) => x.archivedAt === null) };
     },
   },
   create_runner_project: {
-    authorize: (role, _raw, owns) => manageRunner(role, owns),
+    authorize: async (role, _raw, owns) => manageRunner(role, owns),
     wording: async (_ctx, input) => ({
       want: `러너 프로젝트(${input.rootId}/${input.relPath || "."})를 더하려 합니다`,
       done: `러너 프로젝트(${input.rootId}/${input.relPath || "."})를 더했습니다`,
@@ -979,9 +991,9 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     access: async (ctx, input, p) => {
       await projectOfRunner(ctx, input.projectId, p);
     },
-    authorize: (role, _raw, owns) => manageRunner(role, owns),
+    authorize: async (role, _raw, owns) => manageRunner(role, owns),
     wording: async (ctx, input) => {
-      const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
+      const label = (await getProject(ctx.db, ctx.workspaceId, input.projectId))?.label ?? "?";
       return {
         want: `러너 프로젝트 ${label} 의 이름을 바꾸려 합니다`,
         done: `러너 프로젝트 ${label} 의 이름을 바꿨습니다`,
@@ -989,7 +1001,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     },
     summary: async (_ctx, input) => `새 이름: ${clip(input.label)}`,
     run: async (ctx, input, p) => {
-      projectOfRunner(ctx, input.projectId, p);
+      await projectOfRunner(ctx, input.projectId, p);
       return { project: await renameRunnerProject(runnerOf(ctx, p).ops, input.projectId, input.label) };
     },
   },
@@ -997,9 +1009,9 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     access: async (ctx, input, p) => {
       await projectOfRunner(ctx, input.projectId, p);
     },
-    authorize: (role, _raw, owns) => manageRunner(role, owns),
+    authorize: async (role, _raw, owns) => manageRunner(role, owns),
     wording: async (ctx, input) => {
-      const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
+      const label = (await getProject(ctx.db, ctx.workspaceId, input.projectId))?.label ?? "?";
       return {
         want: `러너 프로젝트 ${label} 를 보관하려 합니다`,
         done: `러너 프로젝트 ${label} 를 보관했습니다`,
@@ -1007,7 +1019,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     },
     summary: async (_ctx, input) => (input.keepFolder ? "폴더는 그대로 둡니다" : undefined),
     run: async (ctx, input, p) => {
-      projectOfRunner(ctx, input.projectId, p);
+      await projectOfRunner(ctx, input.projectId, p);
       return {
         project: await archiveRunnerProjectAndNotify(
           runnerOf(ctx, p).ops,
@@ -1021,9 +1033,9 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     access: async (ctx, input, p) => {
       await projectOfRunner(ctx, input.projectId, p);
     },
-    authorize: (role, _raw, owns) => manageRunner(role, owns),
+    authorize: async (role, _raw, owns) => manageRunner(role, owns),
     wording: async (ctx, input) => {
-      const label = getProject(ctx.db, ctx.workspaceId, input.projectId)?.label ?? "?";
+      const label = (await getProject(ctx.db, ctx.workspaceId, input.projectId))?.label ?? "?";
       return {
         want: `러너 프로젝트 ${label} 에 워크트리 ${input.label} 를 만들려 합니다`,
         done: `러너 프로젝트 ${label} 에 워크트리 ${input.label} 를 만들었습니다`,
@@ -1032,19 +1044,19 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
     summary: async (_ctx, input) =>
       input.branch === undefined ? undefined : `브랜치: ${clip(input.branch)}`,
     run: async (ctx, input, p) => {
-      const parent = projectOfRunner(ctx, input.projectId, p);
+      const parent = await projectOfRunner(ctx, input.projectId, p);
       if (p.userId === null) throw apiError("FORBIDDEN", "사람이 시킨 런에서만 바꿀 수 있습니다");
       const { projectId: _, ...body } = input;
       return { project: await addRunnerWorktree(runnerOf(ctx, p).ops, parent, body, p.userId) };
     },
   },
   list_runner_agents: {
-    authorize: (role, _raw, owns) => manageRunner(role, owns),
+    authorize: async (role, _raw, owns) => manageRunner(role, owns),
     // MCP 헤더·env 값은 toApiAgent 가 이미 가렸다(T4). 정의는 list_agents 와 같은 규칙(시킨 사람이 admin 이상·연결 주인일 때만)
     run: async (ctx, _input, p) => {
       const { tokenId } = runnerOf(ctx, p);
       const role = p.userId === null ? undefined : await roleOf(ctx.db, ctx.workspaceId, p.userId);
-      const owners = connectionOwners(ctx.db, ctx.workspaceId);
+      const owners = await connectionOwners(ctx.db, ctx.workspaceId);
       return {
         agents: (await listAgents(ctx.db, ctx.workspaceId))
           .filter((agent) => agent.runner?.tokenId === tokenId)
@@ -1054,9 +1066,10 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
   },
   create_runner_agent: {
     access: async (ctx, input, p) => {
-      if (input.runnerProjectId !== undefined) projectOfRunner(ctx, input.runnerProjectId, p);
+      if (input.runnerProjectId !== undefined) await projectOfRunner(ctx, input.runnerProjectId, p);
     },
-    authorize: (role, _raw, owns) => authorizeAgentRegister({ role, ownsConnection: owns.runner() }),
+    authorize: async (role, _raw, owns) =>
+      authorizeAgentRegister({ role, ownsConnection: await owns.runner() }),
     wording: async (_ctx, input) => ({
       want: `러너 ${input.bot === undefined ? "에이전트" : "봇"} @${input.handle} ${eul(input.handle)} 만들려 합니다`,
       done: `러너 ${input.bot === undefined ? "에이전트" : "봇"} @${input.handle} ${eul(input.handle)} 만들었습니다`,
@@ -1079,7 +1092,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
           : CreateRunnerProjectAgentBody.parse({
               ...common,
               provider: "runner",
-              runnerProjectId: projectOfRunner(ctx, runnerProjectId ?? "", p).id,
+              runnerProjectId: (await projectOfRunner(ctx, runnerProjectId ?? "", p)).id,
               ...(basePrompt === undefined ? {} : { basePrompt }),
             });
       return {
@@ -1094,7 +1107,8 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
   },
   set_agent_session_defaults: {
     access: async (ctx, input, p) => otherAgentOfRunner(ctx, input.agentId, p),
-    authorize: (role, raw, owns) => authorizeAgentPatch({ role, ownsConnection: owns.agent(raw.agentId) }),
+    authorize: async (role, raw, owns) =>
+      authorizeAgentPatch({ role, ownsConnection: await owns.agent(raw.agentId) }),
     targetAgentId: (input) => input.agentId,
     wording: async (ctx, input) => {
       const handle = await agentHandle(ctx, input.agentId);
@@ -1115,7 +1129,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
         .filter((line) => line !== undefined)
         .join("\n") || undefined,
     run: async (ctx, input, p) => {
-      otherAgentOfRunner(ctx, input.agentId, p);
+      await otherAgentOfRunner(ctx, input.agentId, p);
       return {
         agent: await patchAgentAndNotify(
           ctx.agents,
@@ -1139,7 +1153,7 @@ export const RUNNER_HANDLERS: RunnerHandlers = {
       if (support === "off")
         throw apiError("CONFLICT", "이 머신에서 원격 업데이트를 껐습니다", { reason: "disabled" });
     },
-    authorize: (role, _raw, owns) => manageRunner(role, owns),
+    authorize: async (role, _raw, owns) => manageRunner(role, owns),
     wording: async () => ({
       want: "이 러너를 최신 판으로 업데이트하려 합니다(런이 모두 끝나면)",
       done: "러너 업데이트를 예약했습니다",
@@ -1163,9 +1177,12 @@ export function runnerHandlerFor(tool: AnyRunnerControlTool): AnyHandler {
 }
 
 /** 부른 에이전트가 「이 러너 설정 제어」를 켠 그 러너의 봇인가(T7) — 아니면 러너 제어 도구는 없는 도구다 */
-export function hasRunnerControl(ctx: Pick<HandlerContext, "db" | "workspaceId">, p: Principal): boolean {
+export async function hasRunnerControl(
+  ctx: Pick<HandlerContext, "db" | "workspaceId">,
+  p: Principal,
+): Promise<boolean> {
   if (p.agentId === undefined || p.runnerTokenId === undefined) return false;
-  const row = ctx.db
+  const row = await ctx.db
     .select({ bot: agents.runnerBot, runnerTokenId: agents.runnerTokenId })
     .from(agents)
     .where(and(eq(agents.id, p.agentId), eq(agents.workspaceId, ctx.workspaceId)))

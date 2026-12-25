@@ -1,3 +1,4 @@
+import { findAsync } from "../../async";
 import { released } from "../../db/section";
 import {
   type Approval,
@@ -125,14 +126,17 @@ export function createControlService(deps: ControlDeps): ControlService {
    * 도구 찾기 — 제어 도구, 그리고 러너 경로에서 「이 러너 설정 제어」를 켠 그 러너의 봇이 부를 때만 러너 제어 도구(T7). 그 밖(`/mcp`·
    * 브리지·켜지 않은 봇·프로젝트 에이전트)에서는 모르는 도구다
    */
-  function toolFor(
+  async function toolFor(
     p: Principal,
     name: string,
-  ): { tool: { name: string; input: z.ZodType; access: ControlAccess }; handler: AnyHandler } | undefined {
+  ): Promise<
+    { tool: { name: string; input: z.ZodType; access: ControlAccess }; handler: AnyHandler } | undefined
+  > {
     const control = findControlTool(name);
     if (control) return { tool: control, handler: handlerFor(control) };
     const runner = findRunnerControlTool(name);
-    if (runner && hasRunnerControl(ctx, p)) return { tool: runner, handler: runnerHandlerFor(runner) };
+    if (runner && (await hasRunnerControl(ctx, p)))
+      return { tool: runner, handler: runnerHandlerFor(runner) };
     return undefined;
   }
 
@@ -162,19 +166,19 @@ export function createControlService(deps: ControlDeps): ControlService {
    * 같은 REST 정책 함수로 판정하고, 거절이면 「이 일은 admin 이상만 할 수 있습니다(시킨 사람: @mia, member)」로 다시 쓴다. 최소 역할은
    * 정책 함수에 역할을 하나씩 넣어 본다 — 도구마다 역할 표를 따로 두지 않는다(계획 판정 PC1)
    */
-  function authorize(
+  async function authorize(
     handler: AnyHandler,
     p: Principal,
     role: TeamRole | undefined,
     raw: Record<string, unknown>,
-  ): void {
+  ): Promise<void> {
     try {
-      handler.authorize(role, raw, ownershipOf(db, workspaceId, p.userId, p.runnerTokenId));
+      await handler.authorize(role, raw, ownershipOf(db, workspaceId, p.userId, p.runnerTokenId));
     } catch (err) {
       if (!(err instanceof HttpError) || err.body.code !== "FORBIDDEN") throw err;
-      const min = ROLES.find((r) => passes(handler, r, raw));
+      const min = await findAsync(ROLES, async (r) => passes(handler, r, raw));
       const need = min === undefined ? "이 일은 할 수 없습니다" : `이 일은 ${min} 이상만 할 수 있습니다`;
-      const who = p.userId === null ? undefined : `@${userHandle(db, p.userId) ?? "알 수 없음"}`;
+      const who = p.userId === null ? undefined : `@${(await userHandle(db, p.userId)) ?? "알 수 없음"}`;
       const current = role ?? "멤버 아님";
       const why = p.via === "agent" ? `(시킨 사람: ${who}, ${current})` : `(지금 역할: ${current})`;
       throw apiError("FORBIDDEN", `${need}${why}`);
@@ -183,7 +187,7 @@ export function createControlService(deps: ControlDeps): ControlService {
 
   async function run(p: Principal, toolName: string, args: unknown): Promise<unknown> {
     return db.section(async () => {
-      const found = toolFor(p, toolName);
+      const found = await toolFor(p, toolName);
       // 채널 안 에이전트 런 전용 도구(access agent — 서브세션)는 그 밖의 주체에게 모르는 도구와 같다 — 입력 파싱·레이트보다 먼저 거절해
       // 바깥 클라이언트에 VALIDATION 으로 도구의 존재가 드러나지 않고, 그 호출이 버킷을 쓰지 않게
       if (found?.tool.access === "agent" && (p.via !== "agent" || p.runId === undefined))
@@ -200,14 +204,14 @@ export function createControlService(deps: ControlDeps): ControlService {
       const raw = args as Record<string, unknown>;
       // 접근 판정(남의 DM 은 NOT_FOUND)이 역할 판정보다 먼저다 — auth/channel-access.ts
       await handler.access?.(ctx, input, p);
-      authorize(handler, p, await roleFor(p, write), raw);
+      await authorize(handler, p, await roleFor(p, write), raw);
       await handler.check?.(ctx, input);
       if (confirmed && p.via === "agent") {
         await confirm(p, tool.name, handler, input);
         // 허용 때 다시 — 기다리는 사이 강등·비활성화·보관이 있었을 수 있다(결정 7). 「이 러너 설정 제어」를 웹에서 껐을 수도 있다(T7)
-        if (findRunnerControlTool(tool.name) && !hasRunnerControl(ctx, p))
+        if (findRunnerControlTool(tool.name) && !(await hasRunnerControl(ctx, p)))
           throw apiError("FORBIDDEN", "이 봇의 「이 러너 설정 제어」가 꺼졌습니다");
-        authorize(handler, p, await roleFor(p, write), raw);
+        await authorize(handler, p, await roleFor(p, write), raw);
         await handler.check?.(ctx, input);
       }
       const data = await handler.run(ctx, input, p);
@@ -236,7 +240,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       case "allowed":
         return;
       case "denied": {
-        const who = userHandle(db, p.userId) ?? "알 수 없음";
+        const who = (await userHandle(db, p.userId)) ?? "알 수 없음";
         throw apiError("FORBIDDEN", `@${who} ${josa(who, "이", "가")} 거절했습니다`);
       }
       case "expired":
@@ -283,7 +287,7 @@ export function createControlService(deps: ControlDeps): ControlService {
       await deps.ops.record({ kind: "control_change", key, severity: "info", detail });
       const done = (await handler.wording?.(ctx, input))?.done;
       if (handler.channelId === undefined || channelId === undefined || done === undefined) return;
-      const who = userHandle(db, p.userId) ?? "알 수 없음";
+      const who = (await userHandle(db, p.userId)) ?? "알 수 없음";
       const agent =
         p.agentId === undefined ? undefined : ((await getAgent(db, p.agentId))?.handle ?? "unknown");
       const bodyMd =
@@ -344,9 +348,9 @@ export function createControlService(deps: ControlDeps): ControlService {
   };
 }
 
-function passes(handler: AnyHandler, role: TeamRole, raw: Record<string, unknown>): boolean {
+async function passes(handler: AnyHandler, role: TeamRole, raw: Record<string, unknown>): Promise<boolean> {
   try {
-    handler.authorize(role, raw, NO_OWNERSHIP);
+    await handler.authorize(role, raw, NO_OWNERSHIP);
     return true;
   } catch {
     return false;

@@ -149,8 +149,8 @@ function clip(text: string, max: number): string {
 }
 
 /** 사람의 핸들 — 지운 사람이면 undefined */
-export function userHandle(db: DbOrTx, userId: string): string | undefined {
-  return db.select({ handle: users.handle }).from(users).where(eq(users.id, userId)).get()?.handle;
+export async function userHandle(db: DbOrTx, userId: string): Promise<string | undefined> {
+  return (await db.select({ handle: users.handle }).from(users).where(eq(users.id, userId)).get())?.handle;
 }
 
 /**
@@ -164,7 +164,7 @@ async function originText(
   requestedBy: string,
 ): Promise<string> {
   const handleOf = await mentionHandleOf(db, workspaceId);
-  const lines = [`시킨 사람: @${userHandle(db, requestedBy) ?? "알 수 없음"}`];
+  const lines = [`시킨 사람: @${(await userHandle(db, requestedBy)) ?? "알 수 없음"}`];
   let run = await getRun(db, runId);
   const relay: string[] = [];
   for (let hop = 0; run && hop < ORIGIN_HOPS_MAX; hop++) {
@@ -176,7 +176,7 @@ async function originText(
           .where(eq(componentInteractions.id, run.triggerInteractionId))
           .get()
       )?.userId;
-      lines.push(`시작: @${(by && userHandle(db, by)) ?? "알 수 없음"} 의 카드 누름`);
+      lines.push(`시작: @${(by && (await userHandle(db, by))) ?? "알 수 없음"} 의 카드 누름`);
       break;
     }
     const message =

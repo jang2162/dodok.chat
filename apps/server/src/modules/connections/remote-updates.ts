@@ -278,29 +278,31 @@ export function createRunnerUpdateQueue(deps: {
   // 같은 러너에 판정이 겹쳐 두 번 보내지 않게 — 비우기(UPDATE … WHERE queued)가 한 번만 이긴다
   const inFlight = new Set<string>();
 
-  const row = (tokenId: string) =>
+  const row = async (tokenId: string) =>
     db
       .select({ at: runnerTokens.updateQueuedAt, by: runnerTokens.updateQueuedBy })
       .from(runnerTokens)
       .where(and(eq(runnerTokens.id, tokenId), eq(runnerTokens.workspaceId, workspaceId)))
       .get();
 
-  const openRuns = (tokenId: string): number =>
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(runs)
-      .where(and(eq(runs.connectionId, tokenId), notInArray(runs.status, [...TERMINAL_STATUSES])))
-      .get()?.n ?? 0;
+  const openRuns = async (tokenId: string): Promise<number> =>
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(runs)
+        .where(and(eq(runs.connectionId, tokenId), notInArray(runs.status, [...TERMINAL_STATUSES])))
+        .get()
+    )?.n ?? 0;
 
   async function check(tokenId: string): Promise<void> {
     return db.section(async () => {
       if (closed || inFlight.has(tokenId)) return;
-      const queued = row(tokenId);
+      const queued = await row(tokenId);
       if (!queued?.at) return;
-      if (!deps.connected(tokenId) || openRuns(tokenId) > 0) return;
+      if (!deps.connected(tokenId) || (await openRuns(tokenId)) > 0) return;
       inFlight.add(tokenId);
       try {
-        const cleared = db
+        const cleared = await db
           .update(runnerTokens)
           .set({ updateQueuedAt: null, updateQueuedBy: null })
           .where(and(eq(runnerTokens.id, tokenId), isNotNull(runnerTokens.updateQueuedAt)))
@@ -353,8 +355,8 @@ export function createRunnerUpdateQueue(deps: {
       return cleared.length > 0;
     },
     /** 러너 상세의 「업데이트 대기」 — 없으면 null */
-    view(tokenId: string): { requestedAt: string } | null {
-      const at = row(tokenId)?.at;
+    async view(tokenId: string): Promise<{ requestedAt: string } | null> {
+      const at = (await row(tokenId))?.at;
       return at ? { requestedAt: at.toISOString() } : null;
     },
     /** 런 하나가 끝났다 — 종료 쓰기 뒤에 그 런의 러너를 판정한다 */
@@ -364,8 +366,8 @@ export function createRunnerUpdateQueue(deps: {
       later(tokenId);
     },
     /** 러너가 붙거나 끊겼다(어댑터 setup 이벤트) — 대기가 있는 러너를 모두 판정한다 */
-    onRunnersChanged(): void {
-      const pending = db
+    async onRunnersChanged(): Promise<void> {
+      const pending = await db
         .select({ id: runnerTokens.id })
         .from(runnerTokens)
         .where(and(eq(runnerTokens.workspaceId, workspaceId), isNotNull(runnerTokens.updateQueuedAt)))

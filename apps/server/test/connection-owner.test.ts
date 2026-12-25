@@ -44,7 +44,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     bob = await userWithRole(app, "bob", "member");
     ada = await userWithRole(app, "ada", "admin");
     const connect = async (label: string, ownerUserId: string) => {
-      const issued = issueRunnerToken(app.db, app.workspaceId, label, ownerUserId);
+      const issued = await issueRunnerToken(app.db, app.workspaceId, label, ownerUserId);
       fakeRunners.push(await startFakeRunner({ url: app.url, token: issued.token }));
       return issued.record.id;
     };
@@ -87,7 +87,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
       handle: `oc${n}`,
       name: `oc${n}`,
     });
-  const projectOn = (runnerTokenId: string) =>
+  const projectOn = async (runnerTokenId: string) =>
     createProject(app.db, {
       workspaceId: app.workspaceId,
       runnerTokenId,
@@ -98,7 +98,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     createAgent(app.db, {
       workspaceId: app.workspaceId,
       provider: "runner",
-      runnerProjectId: projectOn(runnerTokenId).id,
+      runnerProjectId: (await projectOn(runnerTokenId)).id,
       program: "claude",
       handle: `ra${++n}`,
       name: `ra${n}`,
@@ -214,8 +214,8 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("member reissues and revokes own runner token but not another's", async () => {
-    const own = issueRunnerToken(app.db, app.workspaceId, `own${++n}`, mia.id).record.id;
-    const others = issueRunnerToken(app.db, app.workspaceId, `theirs${++n}`, bob.id).record.id;
+    const own = (await issueRunnerToken(app.db, app.workspaceId, `own${++n}`, mia.id)).record.id;
+    const others = (await issueRunnerToken(app.db, app.workspaceId, `theirs${++n}`, bob.id)).record.id;
     expect((await call(mia.token, "POST", `/setup/runner-tokens/${others}/reissue`)).statusCode).toBe(403);
     expect((await call(mia.token, "DELETE", `/setup/runner-tokens/${others}`)).statusCode).toBe(403);
     expect((await call(mia.token, "POST", `/setup/runner-tokens/${own}/reissue`)).statusCode).toBe(200);
@@ -244,7 +244,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     expect((await call(mia.token, "GET", `/runners/${miaRunnerA}/projects`)).statusCode).toBe(200);
 
     const theirs = await runnerAgentOn(ownerRunner);
-    const theirProject = projectOn(ownerRunner);
+    const theirProject = await projectOn(ownerRunner);
     for (const [method, url, payload] of [
       ["POST", `/runners/${ownerRunner}/projects`, { rootId: "src", relPath: `x-${++n}` }],
       ["GET", `/runners/${ownerRunner}/projects`, undefined],
@@ -271,7 +271,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("member creates and archives a worktree on own runner — 남의 러너의 저장소는 403", async () => {
-    const issued = issueRunnerToken(app.db, app.workspaceId, "mia-git", mia.id);
+    const issued = await issueRunnerToken(app.db, app.workspaceId, "mia-git", mia.id);
     fakeRunners.push(
       await startFakeRunner({
         url: app.url,
@@ -346,12 +346,12 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("project move needs both runners to be the member's own", async () => {
-    const mine = projectOn(miaRunnerA);
+    const mine = await projectOn(miaRunnerA);
     expect(
       (await call(mia.token, "POST", `/runner-projects/${mine.id}/move`, { runnerId: miaRunnerB }))
         .statusCode,
     ).toBe(200);
-    const again = projectOn(miaRunnerA);
+    const again = await projectOn(miaRunnerA);
     expect(
       (await call(mia.token, "POST", `/runner-projects/${again.id}/move`, { runnerId: ownerRunner }))
         .statusCode,

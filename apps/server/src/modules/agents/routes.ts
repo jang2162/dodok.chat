@@ -131,7 +131,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
     policy(authorizeRead),
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
-      const owners = connectionOwners(ctx.db, user.workspaceId);
+      const owners = await connectionOwners(ctx.db, user.workspaceId);
       return {
         agents: (await listAgents(ctx.db, user.workspaceId)).map((agent) =>
           agentForRole(agent, user.role, isOwner(ownerOfAgent(agent, owners), user.id)),
@@ -159,15 +159,16 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
         // 봇은 그 러너의 주인(러너 봇 스펙 B12)
         const owner =
           body.bot !== undefined
-            ? runnerOwner(ctx.db, workspaceId, body.runnerTokenId)
-            : projectOwner(ctx.db, workspaceId, body.runnerProjectId);
+            ? await runnerOwner(ctx.db, workspaceId, body.runnerTokenId)
+            : await projectOwner(ctx.db, workspaceId, body.runnerProjectId);
         authorizeAgentRegister({ role, ownsConnection: isOwner(owner, userId) });
         return reply
           .code(201)
           .send({ agent: await createRunnerAgentAndNotify(ctx, body, workspaceId, userId) });
       }
       const body = parseBody(CreateOpenClawAgentBody, request.body);
-      const owner = body.gatewayId === undefined ? null : gatewayOwner(ctx.db, workspaceId, body.gatewayId);
+      const owner =
+        body.gatewayId === undefined ? null : await gatewayOwner(ctx.db, workspaceId, body.gatewayId);
       authorizeAgentRegister({ role, ownsConnection: isOwner(owner, userId) });
       return reply.code(201).send({ agent: await registerAgentAndNotify(ctx, body, workspaceId, userId) });
     }),
@@ -182,7 +183,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       // 본문보다 먼저 404 — 옛 순서 그대로(patchAgentAndNotify 도 다시 본다)
       const current = await getAgent(ctx.db, id, user.workspaceId);
       if (!current) throw apiError("NOT_FOUND", "agent not found");
-      authorizeAgentPatch(agentActor(ctx.db, user.workspaceId, id, user));
+      authorizeAgentPatch(await agentActor(ctx.db, user.workspaceId, id, user));
       const patch = parseBody(UpdateAgentBody, request.body);
       if (current.provider === "runner") assertNoFixedRunnerFields(request.body);
       await assertRunnerPatchWithinCeiling(ctx, id, patch, sessionUser(request).workspaceId);
@@ -197,7 +198,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
-      authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
+      authorizeAgentArchive(await agentActor(ctx.db, user.workspaceId, id, user));
       return { agent: await archiveAgentAndNotify(ctx, id, user.workspaceId) };
     }),
   );
@@ -212,7 +213,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
-      authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
+      authorizeAgentArchive(await agentActor(ctx.db, user.workspaceId, id, user));
       const { agent, autoRespondOffChannelIds } = await restoreAgent(ctx.db, id, user.workspaceId);
       await changed();
       for (const channelId of autoRespondOffChannelIds)
@@ -235,7 +236,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const { id } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
       if (!(await getAgent(ctx.db, id, user.workspaceId))) throw apiError("NOT_FOUND", "agent not found");
-      authorizeAgentArchive(agentActor(ctx.db, user.workspaceId, id, user));
+      authorizeAgentArchive(await agentActor(ctx.db, user.workspaceId, id, user));
       await hideAgent(ctx.db, id, user.workspaceId);
       await changed();
       return { ok: true };
@@ -249,7 +250,7 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
       authorizeRead(user.role);
-      const owners = connectionOwners(ctx.db, user.workspaceId);
+      const owners = await connectionOwners(ctx.db, user.workspaceId);
       const ids = roleAtLeast(user.role, "admin")
         ? undefined
         : (await listAgents(ctx.db, user.workspaceId))
@@ -276,9 +277,10 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       // 원래 곳 — OpenClaw 에이전트면 그 Gateway 의 주인(연결이 비었으면 없음). 러너 에이전트는 서비스가 막는다
       const from =
         (await getAgent(ctx.db, id, workspaceId))?.provider === "openclaw"
-          ? agentConnectionOwner(ctx.db, workspaceId, id)
+          ? await agentConnectionOwner(ctx.db, workspaceId, id)
           : null;
-      const ownsBoth = isOwner(from, userId) && isOwner(gatewayOwner(ctx.db, workspaceId, gatewayId), userId);
+      const ownsBoth =
+        isOwner(from, userId) && isOwner(await gatewayOwner(ctx.db, workspaceId, gatewayId), userId);
       authorizeAgentMoveGateway(role, ownsBoth);
       const channelsBefore = await agentChannelGateways(ctx.db, id);
       const { agent, previousGatewayId } = await moveAgentGateway(ctx.db, {
@@ -302,7 +304,8 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
     inSection(ctx.db, async (request) => {
       const { workspaceId, id: userId, role } = sessionUser(request);
       const query = parseQuery(DiscoverAgentsQuery, request.query);
-      const owner = query.gatewayId === undefined ? null : gatewayOwner(ctx.db, workspaceId, query.gatewayId);
+      const owner =
+        query.gatewayId === undefined ? null : await gatewayOwner(ctx.db, workspaceId, query.gatewayId);
       authorizeAgentDiscover({ role, ownsConnection: isOwner(owner, userId) });
       return discoverAgents(ctx, query, workspaceId);
     }),

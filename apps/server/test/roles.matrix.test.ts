@@ -113,7 +113,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     // 「러너」 탭 경로가 붙은 러너에 묻는다 — 프로젝트는 runnerA 에 만들고 옮기기는 runnerB 로
     for (const label of ["matrix-a", "matrix-b"] as const) {
-      const issued = issueRunnerToken(app.db, app.workspaceId, label, null);
+      const issued = await issueRunnerToken(app.db, app.workspaceId, label, null);
       fakeRunners.push(
         await startFakeRunner({
           url: app.url,
@@ -125,7 +125,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       runnerIds.push(issued.record.id);
     }
     // 권한 상한을 bypassPermissions 까지 연 러너 — auto·bypassPermissions 를 고르는 줄이 쓴다
-    const wide = issueRunnerToken(app.db, app.workspaceId, "matrix-wide", null);
+    const wide = await issueRunnerToken(app.db, app.workspaceId, "matrix-wide", null);
     fakeRunners.push(
       await startFakeRunner({
         url: app.url,
@@ -174,7 +174,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: `ag${n}`,
     });
   const runnerA = () => runnerIds[0] ?? "";
-  const newRunnerProject = (extra: { isGit?: boolean; parentProjectId?: string; branch?: string } = {}) =>
+  const newRunnerProject = async (
+    extra: { isGit?: boolean; parentProjectId?: string; branch?: string } = {},
+  ) =>
     createProject(app.db, {
       workspaceId: app.workspaceId,
       runnerTokenId: runnerA(),
@@ -183,7 +185,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ...extra,
     });
   /** 붙지 않은 새 러너 토큰 — 폐기·다시 발급이 붙은 러너를 끊지 않게 */
-  const newRunnerToken = () => issueRunnerToken(app.db, app.workspaceId, `t${++n}`, null).record.id;
+  const newRunnerToken = async () =>
+    (await issueRunnerToken(app.db, app.workspaceId, `t${++n}`, null)).record.id;
   const newGateway = async (): Promise<string> =>
     (
       await createGateway(
@@ -409,7 +412,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         url: "/api/v1/agents",
         payload: {
           provider: "runner",
-          runnerProjectId: newRunnerProject().id,
+          runnerProjectId: (await newRunnerProject()).id,
           program: "claude",
           handle: `run${++n}`,
           name: "러너 에이전트",
@@ -460,7 +463,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const project = newRunnerProject();
+        const project = await newRunnerProject();
         const agent = await createAgent(app.db, {
           workspaceId: app.workspaceId,
           provider: "runner",
@@ -500,7 +503,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
         url: `/api/v1/runners/${runnerA()}/settings`,
         payload: {
           settings: DEFAULT_RUNNER_SETTINGS,
-          baseVersion: getRunnerSettings(app.db, runnerA())?.version ?? 0,
+          baseVersion: (await getRunnerSettings(app.db, runnerA()))?.version ?? 0,
         },
       }),
     },
@@ -558,7 +561,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PATCH",
-        url: `/api/v1/runner-projects/${newRunnerProject().id}`,
+        url: `/api/v1/runner-projects/${(await newRunnerProject()).id}`,
         payload: { label: "새 라벨" },
       }),
     },
@@ -568,7 +571,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/runner-projects/${newRunnerProject().id}/archive`,
+        url: `/api/v1/runner-projects/${(await newRunnerProject()).id}/archive`,
       }),
     },
     {
@@ -577,7 +580,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 201,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/runner-projects/${newRunnerProject({ isGit: true }).id}/worktrees`,
+        url: `/api/v1/runner-projects/${(await newRunnerProject({ isGit: true })).id}/worktrees`,
         payload: { label: `wt-${++n}` },
       }),
     },
@@ -586,8 +589,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const parent = newRunnerProject({ isGit: true });
-        const wt = newRunnerProject({ parentProjectId: parent.id, branch: `dodok/m${n}` });
+        const parent = await newRunnerProject({ isGit: true });
+        const wt = await newRunnerProject({ parentProjectId: parent.id, branch: `dodok/m${n}` });
         return {
           method: "POST",
           url: `/api/v1/runner-projects/${wt.id}/archive`,
@@ -601,7 +604,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/runner-projects/${newRunnerProject().id}/check`,
+        url: `/api/v1/runner-projects/${(await newRunnerProject()).id}/check`,
       }),
     },
     {
@@ -610,7 +613,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/runner-projects/${newRunnerProject().id}/move`,
+        url: `/api/v1/runner-projects/${(await newRunnerProject()).id}/move`,
         payload: { runnerId: runnerIds[1] },
       }),
     },
@@ -636,14 +639,17 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/setup/runner-tokens/${newRunnerToken()}/reissue`,
+        url: `/api/v1/setup/runner-tokens/${await newRunnerToken()}/reissue`,
       }),
     },
     {
       name: "DELETE /setup/runner-tokens/:id",
       min: "admin",
       ok: 204,
-      request: async () => ({ method: "DELETE", url: `/api/v1/setup/runner-tokens/${newRunnerToken()}` }),
+      request: async () => ({
+        method: "DELETE",
+        url: `/api/v1/setup/runner-tokens/${await newRunnerToken()}`,
+      }),
     },
     {
       name: "PUT /agents/:id/gateway",
@@ -1335,7 +1341,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const { id } = newRunnerProject();
+        const { id } = await newRunnerProject();
         await app.db
           .update(runnerProjects)
           .set({ archivedAt: new Date() })
@@ -1355,8 +1361,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const id = newRunnerToken();
-        revokeRunnerToken(app.db, app.workspaceId, id);
+        const id = await newRunnerToken();
+        await revokeRunnerToken(app.db, app.workspaceId, id);
         return { method: "POST", url: `/api/v1/setup/runner-tokens/${id}/hide` };
       },
     },

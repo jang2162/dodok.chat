@@ -87,9 +87,9 @@ describe("러너 설정 저장소", () => {
   });
   const runner = () => insertRunnerToken(app.db, app.workspaceId);
 
-  it("seed 가 hello 의 루트(천장 루트 그대로)·프로그램 상한·둘러보기·앱 MCP 를 옮기고, 있으면 그대로 둔다", () => {
+  it("seed 가 hello 의 루트(천장 루트 그대로)·프로그램 상한·둘러보기·앱 MCP 를 옮기고, 있으면 그대로 둔다", async () => {
     const id = runner();
-    const seeded = seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    const seeded = await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     expect(seeded).toEqual({
       version: 1,
       settings: {
@@ -113,40 +113,45 @@ describe("러너 설정 저장소", () => {
       },
     });
     // 두 번째 hello(루트가 달라도)는 seed 하지 않는다 — 천장 루트를 따라 넣는 것은 보고(reconcile)의 몫
-    expect(seedRunnerSettings(app.db, id, { ...LEGACY_HELLO, roots: [] })).toEqual(seeded);
+    expect(await seedRunnerSettings(app.db, id, { ...LEGACY_HELLO, roots: [] })).toEqual(seeded);
   });
 
-  it("seed without ceiling capability uses safe defaults", () => {
+  it("seed without ceiling capability uses safe defaults", async () => {
     // 천장 없는 러너의 hello 루트·상한은 캐시(앱 설정)의 실효값 — 행이 없는 서버(예: 이 기능 전 백업 복원)가 천장으로 오인하면 루트가
     // 전부 「루트 없음」인 ceiling 모양이 되고 넓힌 상한이 첫 값이 된다
     const id = runner();
     const hello: RunnerHello = { ...LEGACY_HELLO, capabilities: ["threads", "appSettings"] };
-    expect(seedRunnerSettings(app.db, id, hello)).toEqual({ version: 1, settings: DEFAULT_RUNNER_SETTINGS });
-    expect(getRunnerCeilingView(app.db, id)).toBeNull();
+    expect(await seedRunnerSettings(app.db, id, hello)).toEqual({
+      version: 1,
+      settings: DEFAULT_RUNNER_SETTINGS,
+    });
+    expect(await getRunnerCeilingView(app.db, id)).toBeNull();
     // 본 천장 루트도 없다 — 나중에 천장이 생기면 그 루트를 처음 보는 것으로 따라 넣는다
-    const next = reconcileRunnerSettings(
+    const next = await reconcileRunnerSettings(
       app.db,
       id,
       report({ ceiling: { roots: [{ id: "src", label: "s" }] } }),
     );
     expect(next?.settings.roots.map((r) => r.id)).toEqual(["src"]);
-    expect(getRunnerCeilingView(app.db, id)).toEqual({ roots: [{ id: "src", label: "s" }] });
+    expect(await getRunnerCeilingView(app.db, id)).toEqual({ roots: [{ id: "src", label: "s" }] });
   });
 
-  it("보고마다 천장 보기를 적고, 천장이 사라지면 지운다", () => {
+  it("보고마다 천장 보기를 적고, 천장이 사라지면 지운다", async () => {
     const id = runner();
-    seedRunnerSettings(app.db, id, LEGACY_HELLO);
-    expect(getRunnerCeilingView(app.db, id)).toEqual({ roots: LEGACY_HELLO.roots });
+    await seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    expect(await getRunnerCeilingView(app.db, id)).toEqual({ roots: LEGACY_HELLO.roots });
     const view: RunnerCeilingView = { roots: LEGACY_HELLO.roots, browse: false };
-    reconcileRunnerSettings(app.db, id, report({ ceiling: view }));
-    expect(getRunnerCeilingView(app.db, id)).toEqual(view);
-    expect(reconcileRunnerSettings(app.db, id, report({ hasCeiling: false, ceiling: null }))).toBeNull();
-    expect(getRunnerCeilingView(app.db, id)).toBeNull();
+    await reconcileRunnerSettings(app.db, id, report({ ceiling: view }));
+    expect(await getRunnerCeilingView(app.db, id)).toEqual(view);
+    expect(
+      await reconcileRunnerSettings(app.db, id, report({ hasCeiling: false, ceiling: null })),
+    ).toBeNull();
+    expect(await getRunnerCeilingView(app.db, id)).toBeNull();
   });
 
-  it("사람이 고치지 않은 첫 값은 첫 보고의 천장 보기로 맞춘다 — 금지 도구·동시 실행 수·켤 수 있는 프로그램까지", () => {
+  it("사람이 고치지 않은 첫 값은 첫 보고의 천장 보기로 맞춘다 — 금지 도구·동시 실행 수·켤 수 있는 프로그램까지", async () => {
     const id = runner();
-    seedRunnerSettings(app.db, id, {
+    await seedRunnerSettings(app.db, id, {
       ...LEGACY_HELLO,
       programs: [
         ...LEGACY_HELLO.programs,
@@ -170,30 +175,30 @@ describe("러너 설정 저장소", () => {
         },
       },
     };
-    const next = reconcileRunnerSettings(app.db, id, report({ ceiling }));
+    const next = await reconcileRunnerSettings(app.db, id, report({ ceiling }));
     expect(next?.version).toBe(2);
     expect(next?.settings.maxConcurrentRuns).toBe(5);
     expect(next?.settings.programs.claude?.disallowedTools).toEqual(["WebFetch"]);
     // 천장 programs 에 없는 프로그램은 끈다(켤 수 없다)
     expect(next?.settings.programs.codex?.enabled).toBe(false);
     // 같은 보고를 다시 받으면 바뀐 것이 없다
-    expect(reconcileRunnerSettings(app.db, id, report({ ceiling }))).toBeNull();
+    expect(await reconcileRunnerSettings(app.db, id, report({ ceiling }))).toBeNull();
     // 천장이 없는 러너의 보고는 아무것도 바꾸지 않는다
-    expect(reconcileRunnerSettings(app.db, id, report({ hasCeiling: false }))).toBeNull();
+    expect(await reconcileRunnerSettings(app.db, id, report({ hasCeiling: false }))).toBeNull();
   });
 
-  it("사람이 저장한 설정은 보고가 와도 새 천장 루트만 더한다(지우지 않는다)", () => {
+  it("사람이 저장한 설정은 보고가 와도 새 천장 루트만 더한다(지우지 않는다)", async () => {
     const id = runner();
-    seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     const mine: RunnerSettings = {
-      ...getRunnerSettings(app.db, id)!.settings,
+      ...(await getRunnerSettings(app.db, id))!.settings,
       roots: [
         { id: "src", label: "내 저장소들", source: { kind: "ceiling", ceilingRootId: "src", relPath: "a" } },
       ],
       maxConcurrentRuns: 2,
     };
-    expect(saveRunnerSettings(app.db, id, mine, editorId, 1).version).toBe(2);
-    const next = reconcileRunnerSettings(
+    expect((await saveRunnerSettings(app.db, id, mine, editorId, 1)).version).toBe(2);
+    const next = await reconcileRunnerSettings(
       app.db,
       id,
       report({
@@ -214,9 +219,9 @@ describe("러너 설정 저장소", () => {
     ]);
   });
 
-  it("deleted ceiling root is not re-added", () => {
+  it("deleted ceiling root is not re-added", async () => {
     const id = runner();
-    seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     const ceiling: RunnerCeilingView = {
       roots: [
         { id: "src", label: "내 저장소들" },
@@ -225,20 +230,20 @@ describe("러너 설정 저장소", () => {
     };
     // 사람이 천장 루트 work 를 지우고, src 는 다른 id 항목(relPath)으로 가리키게 저장했다
     const mine: RunnerSettings = {
-      ...getRunnerSettings(app.db, id)!.settings,
+      ...(await getRunnerSettings(app.db, id))!.settings,
       roots: [{ id: "x", label: "하위", source: { kind: "ceiling", ceilingRootId: "src", relPath: "a" } }],
     };
-    const saved = saveRunnerSettings(app.db, id, mine, editorId, 1);
+    const saved = await saveRunnerSettings(app.db, id, mine, editorId, 1);
     // PUT 의 push 답 보고 — 이미 본 천장 루트(src·work)는 다시 넣지 않는다
-    expect(reconcileRunnerSettings(app.db, id, report({ version: saved.version, ceiling }))).toBeNull();
-    expect(getRunnerSettings(app.db, id)).toEqual(saved);
+    expect(await reconcileRunnerSettings(app.db, id, report({ version: saved.version, ceiling }))).toBeNull();
+    expect(await getRunnerSettings(app.db, id)).toEqual(saved);
   });
 
-  it("newly added ceiling root on the machine is added once", () => {
+  it("newly added ceiling root on the machine is added once", async () => {
     const id = runner();
-    seedRunnerSettings(app.db, id, LEGACY_HELLO);
-    const mine: RunnerSettings = { ...getRunnerSettings(app.db, id)!.settings, roots: [] };
-    expect(saveRunnerSettings(app.db, id, mine, editorId, 1).version).toBe(2);
+    await seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    const mine: RunnerSettings = { ...(await getRunnerSettings(app.db, id))!.settings, roots: [] };
+    expect((await saveRunnerSettings(app.db, id, mine, editorId, 1)).version).toBe(2);
     const ceiling: RunnerCeilingView = {
       roots: [
         { id: "src", label: "내 저장소들" },
@@ -246,15 +251,15 @@ describe("러너 설정 저장소", () => {
         { id: "new", label: "새 천장" },
       ],
     };
-    const next = reconcileRunnerSettings(app.db, id, report({ ceiling }));
+    const next = await reconcileRunnerSettings(app.db, id, report({ ceiling }));
     expect(next?.version).toBe(3);
     expect(next?.settings.roots).toEqual([
       { id: "new", label: "새 천장", source: { kind: "ceiling", ceilingRootId: "new", relPath: "" } },
     ]);
     // 사람이 그것도 지우면 다시 들어오지 않는다
-    const cleared = saveRunnerSettings(app.db, id, { ...next!.settings, roots: [] }, editorId, 3);
-    expect(reconcileRunnerSettings(app.db, id, report({ ceiling }))).toBeNull();
-    expect(getRunnerSettings(app.db, id)).toEqual(cleared);
+    const cleared = await saveRunnerSettings(app.db, id, { ...next!.settings, roots: [] }, editorId, 3);
+    expect(await reconcileRunnerSettings(app.db, id, report({ ceiling }))).toBeNull();
+    expect(await getRunnerSettings(app.db, id)).toEqual(cleared);
   });
 });
 
@@ -332,14 +337,14 @@ describe("REST /api/v1/runners/:id/settings", () => {
     const stale = await put(admin, id, { baseVersion: 1, settings: DEFAULT_RUNNER_SETTINGS });
     expect(stale.statusCode, stale.body).toBe(409);
     expect((stale.json() as { code: string }).code).toBe("CONFLICT");
-    expect(getRunnerSettings(app.db, id)?.version).toBe(2);
+    expect((await getRunnerSettings(app.db, id))?.version).toBe(2);
   });
 
   it("offline runner with ceiling roots rejects path-shaped roots", async () => {
     // 천장 루트를 둔 러너가 꺼져 있다 — report 는 없지만 마지막으로 알린 천장 보기가 남아 화면이 천장 루트 고르기를 띄우고, 서버도
     // 새 경로 모양 루트(호스트 절대 경로)를 받지 않는다
     const id = insertRunnerToken(app.db, app.workspaceId);
-    seedRunnerSettings(app.db, id, LEGACY_HELLO);
+    await seedRunnerSettings(app.db, id, LEGACY_HELLO);
     const before = (await get(owner, id)).json() as {
       version: number;
       settings: RunnerSettings;
@@ -355,7 +360,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
     });
     expect(rejected.statusCode, rejected.body).toBe(400);
     expect(rejected.json()).toMatchObject({ code: "VALIDATION", details: { reason: "ceiling_roots" } });
-    expect(getRunnerSettings(app.db, id)?.settings.roots.map((r) => r.source.kind)).toEqual([
+    expect((await getRunnerSettings(app.db, id))?.settings.roots.map((r) => r.source.kind)).toEqual([
       "ceiling",
       "ceiling",
     ]);
@@ -382,8 +387,8 @@ describe("REST /api/v1/runners/:id/settings", () => {
       },
     });
     expect(first.statusCode, first.body).toBe(200);
-    reconcileRunnerSettings(app.db, id, report({ ceiling: { roots: [{ id: "src", label: "s" }] } }));
-    const cur = getRunnerSettings(app.db, id)!;
+    await reconcileRunnerSettings(app.db, id, report({ ceiling: { roots: [{ id: "src", label: "s" }] } }));
+    const cur = (await getRunnerSettings(app.db, id))!;
     const keep = await put(owner, id, {
       baseVersion: cur.version,
       settings: { ...cur.settings, maxConcurrentRuns: 2 },
@@ -421,7 +426,7 @@ describe("REST /api/v1/runners/:id/settings", () => {
       expect(res.statusCode, res.body).toBe(400);
     }
     expect((await put(owner, id, { settings: DEFAULT_RUNNER_SETTINGS })).statusCode).toBe(400);
-    expect(getRunnerSettings(app.db, id)).toBeUndefined();
+    expect(await getRunnerSettings(app.db, id)).toBeUndefined();
   });
 });
 
@@ -615,7 +620,7 @@ describe("배선 — hello 결과 settings·settings.apply·path.check(실제 �
     const { token, id } = await issue();
     const r = await connect(token, { ...LEGACY_HELLO, capabilities: ["threads"] });
     expect((r.helloResult as { settings?: unknown }).settings).toBeUndefined();
-    expect(getRunnerSettings(app.db, id)).toBeUndefined();
+    expect(await getRunnerSettings(app.db, id)).toBeUndefined();
     expect(await view(id)).toMatchObject({ version: 0, supported: false, connected: true, report: null });
     const check = await app.fastify.inject({
       method: "POST",

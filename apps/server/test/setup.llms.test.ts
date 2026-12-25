@@ -105,7 +105,7 @@ describe("GET /llms.txt — 노드 설치 안내서", () => {
     );
     // 토큰·다른 Gateway·사람이 있는 상태에서도 본문에 실리지 않아야 한다
     bridgeToken = (await issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw")).token;
-    runnerToken = issueRunnerToken(app.db, app.workspaceId, "mac", null).token;
+    runnerToken = (await issueRunnerToken(app.db, app.workspaceId, "mac", null)).token;
     insertGateway(app.db, app.workspaceId, { id: uuid(), name: OTHER_GATEWAY, enabled: true });
     await userWithRole(app, "bee", "member");
   });
@@ -708,7 +708,7 @@ describe("설치 파일을 발급 토큰으로 받기 [Review Focus 5]", () => {
       ...(token === undefined ? {} : { headers: { authorization: `Bearer ${token}` } }),
     });
   const bridge = async () => issueBridgeToken(app.db, app.workspaceId, FAKE_GATEWAY_ID, "gw");
-  const runner = () => issueRunnerToken(app.db, app.workspaceId, "mac", null);
+  const runner = async () => issueRunnerToken(app.db, app.workspaceId, "mac", null);
 
   it("owner 세션은 둘 다 200, member 세션은 403", async () => {
     const { headers } = await login(app);
@@ -728,7 +728,7 @@ describe("설치 파일을 발급 토큰으로 받기 [Review Focus 5]", () => {
   });
 
   it("runner.tgz — 유효한 러너 토큰이면 파일 그대로", async () => {
-    const res = await download("runner.tgz", runner().token, freshIp());
+    const res = await download("runner.tgz", (await runner()).token, freshIp());
     expect(res.statusCode).toBe(200);
     expect(res.rawPayload.equals(runnerTgz)).toBe(true);
   });
@@ -766,20 +766,20 @@ describe("설치 파일을 발급 토큰으로 받기 [Review Focus 5]", () => {
   });
 
   it("plugin.tgz — 러너 토큰 401, runner.tgz — 브리지 토큰 401(경로마다 자기 토큰만)", async () => {
-    expect((await download("plugin.tgz", runner().token, freshIp())).statusCode).toBe(401);
+    expect((await download("plugin.tgz", (await runner()).token, freshIp())).statusCode).toBe(401);
     expect((await download("runner.tgz", (await bridge()).token, freshIp())).statusCode).toBe(401);
   });
 
   it("runner.tgz — 폐기한 러너 토큰 401", async () => {
-    const revoked = runner();
-    revokeRunnerToken(app.db, app.workspaceId, revoked.record.id);
+    const revoked = await runner();
+    await revokeRunnerToken(app.db, app.workspaceId, revoked.record.id);
     expect((await download("runner.tgz", revoked.token, freshIp())).statusCode).toBe(401);
   });
 
   it("틀린 토큰은 401 이고 한 번 센다 — 두 번째에 막혀 유효한 토큰도 429", async () => {
     for (const file of ["plugin.tgz", "runner.tgz"] as const) {
       const ip = freshIp();
-      const valid = async () => (file === "plugin.tgz" ? (await bridge()).token : runner().token);
+      const valid = async () => (file === "plugin.tgz" ? (await bridge()).token : (await runner()).token);
       const wrong = await download(file, "nope", ip);
       expect(wrong.statusCode, file).toBe(401);
       expect(wrong.json().code).toBe("UNAUTHORIZED");
