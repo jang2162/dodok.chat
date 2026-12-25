@@ -481,7 +481,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     if (!openclaw) throw new Error("an OpenClaw adapter is required");
     if (!hasGateways(openclaw)) throw new Error("the OpenClaw adapter does not manage gateways");
     // DB 의 Gateway 를 모두 넣는다(꺼진 것은 enabled: false) — 연결은 아래 connect() 가 시작한다
-    const gatewayCount = bootGateways(db, workspaceId, openclaw, (gatewayId, err) =>
+    const gatewayCount = await bootGateways(db, workspaceId, openclaw, (gatewayId, err) =>
       logger.error({ err, gatewayId }, "gateway config rejected by the adapter"),
     );
     if (gatewayCount === 0) logger.info("no OpenClaw gateway configured — add one in the connection page");
@@ -652,11 +652,11 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // gatewayConfig 의 enabled(켜짐 && 승인)를 그대로 본다(승인 전에는 이 서버의 일에 끼지 않는다, 연결 탭 통합 스펙 5.4).
     // 설치 파일(plugin.tgz 등)은 켜짐만 본다 — 승인 전에도 미리 설치해 둘 수 있어야 한다(같은 절)
     const acceptBridgeGateway = async (gatewayId: string) => {
-      const row = getGatewayRow(db, workspaceId, gatewayId);
+      const row = await getGatewayRow(db, workspaceId, gatewayId);
       return row !== undefined && gatewayConfig(row).enabled;
     };
     const acceptInstallerGateway = async (gatewayId: string) =>
-      getGatewayRow(db, workspaceId, gatewayId)?.enabled === true;
+      (await getGatewayRow(db, workspaceId, gatewayId))?.enabled === true;
     const agentTokenGuard: AgentTokenGuard = {
       guard: bridgeGuard,
       now: limitClock,
@@ -814,7 +814,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     };
     const setupStatus = async () =>
       buildSetupStatus({
-        gateways: listGatewayRows(db, workspaceId),
+        gateways: await listGatewayRows(db, workspaceId),
         details: openclaw.gatewaySetupDetails(),
         pluginFile,
         runners: runnerDetail(),

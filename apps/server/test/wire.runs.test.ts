@@ -43,7 +43,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       createdBy: app.ownerUserId,
       name: "runs",
     });
-    dev = createAgent(app.db, {
+    dev = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: "dev",
@@ -526,7 +526,7 @@ describe("wire 런 핸들러·REST 런 조회 (앱 부팅, FakeAdapter 배선)",
       createdBy: other.userId,
       name: "x",
     });
-    const otherAgent = createAgent(app.db, {
+    const otherAgent = await createAgent(app.db, {
       workspaceId: other.workspaceId,
       providerAgentId: "ext",
       handle: "ext",
@@ -567,7 +567,7 @@ describe("app.close — 배선된 오케스트레이터", () => {
       createdBy: app.ownerUserId,
       name: "c",
     });
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: "dev",

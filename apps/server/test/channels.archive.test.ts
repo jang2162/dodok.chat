@@ -51,7 +51,7 @@ async function setup(deps: Pick<AppDeps, "pushSend"> = {}) {
     payload?: object,
     h: Record<string, string> = headers,
   ) => app.fastify.inject({ method, url, headers: h, ...(payload === undefined ? {} : { payload }) });
-  const agent = (providerAgentId: string) =>
+  const agent = async (providerAgentId: string) =>
     createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId,
@@ -59,8 +59,8 @@ async function setup(deps: Pick<AppDeps, "pushSend"> = {}) {
       name: providerAgentId,
       gatewayId: FAKE_GATEWAY_ID,
     });
-  const dev = agent("dev");
-  const fin = agent("fin");
+  const dev = await agent("dev");
+  const fin = await agent("fin");
   const channel = createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
@@ -382,7 +382,7 @@ describe("보관한 채널의 쓰기 — 409 CHANNEL_ARCHIVED(계획 판정 PC1)
 
   it("채널 수정·멤버 넣기·빼기·멤버 설정은 409 — 아무것도 바뀌지 않는다", async () => {
     const { app, dev, fin, channel, inject, archive } = await setup();
-    const ops = createAgent(app.db, {
+    const ops = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "ops",
       handle: "ops",

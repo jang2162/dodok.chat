@@ -57,10 +57,10 @@ function captureLogger() {
   return { logger, lines };
 }
 
-function seedAgentChannel(app: App, name: string, agentId?: string, gatewayId = FAKE_GATEWAY_ID) {
+async function seedAgentChannel(app: App, name: string, agentId?: string, gatewayId = FAKE_GATEWAY_ID) {
   const agent =
     agentId === undefined
-      ? createAgent(app.db, {
+      ? await createAgent(app.db, {
           gatewayId,
           workspaceId: app.workspaceId,
           providerAgentId: "dev",
@@ -103,7 +103,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
     try {
       const firstAdapter = new FakeAdapter();
       const first = await bootTestApp({ DODOK_DB_PATH }, { adapters: [firstAdapter] });
-      const { agentId, channelId } = seedAgentChannel(first, "restart");
+      const { agentId, channelId } = await seedAgentChannel(first, "restart");
       const run = await startRun(first, channelId, agentId);
       await vi.waitFor(() => expect(firstAdapter.calls.send).toHaveLength(1));
       firstAdapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
@@ -152,10 +152,10 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
     const DODOK_DB_PATH = join(base, "dodok.sqlite");
     try {
       const first = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()] });
-      const { agentId: devId, channelId } = seedAgentChannel(first, "gather");
+      const { agentId: devId, channelId } = await seedAgentChannel(first, "gather");
       // 둘째 위임은 다른 채널에 — 첫 대화의 런 종료 재평가가 건드리지 않게
-      const { channelId: otherChannelId } = seedAgentChannel(first, "gather-2", devId);
-      const fin = createAgent(first.db, {
+      const { channelId: otherChannelId } = await seedAgentChannel(first, "gather-2", devId);
+      const fin = await createAgent(first.db, {
         gatewayId: FAKE_GATEWAY_ID,
         workspaceId: first.workspaceId,
         providerAgentId: "fin",
@@ -243,9 +243,9 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
     const hourly = { automationTickMs: 3_600_000 };
     try {
       const first = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
-      const { channelId } = seedAgentChannel(first, "auto-boot");
+      const { channelId } = await seedAgentChannel(first, "auto-boot");
       const now = new Date();
-      const automation = insertAutomation(first.db, {
+      const automation = await insertAutomation(first.db, {
         id: uuid(),
         workspaceId: first.workspaceId,
         name: "부팅 점검",
@@ -298,7 +298,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       const reopened = await bootTestApp({ DODOK_DB_PATH }, { adapters: [new FakeAdapter()], ...hourly });
       try {
         expect(posted(reopened)).toHaveLength(1);
-        expect(getAutomation(reopened.db, reopened.workspaceId, automation.id)).toMatchObject({
+        expect(await getAutomation(reopened.db, reopened.workspaceId, automation.id)).toMatchObject({
           lastStatus: "ok",
           nextRunAt: expect.any(Date),
         });
@@ -313,9 +313,9 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
   it("자동화 틱은 AppDeps.automationTickMs 마다 다시 돈다 — 부팅 뒤 기한이 된 예약도 게시된다", async () => {
     const app = await bootTestApp({}, { automationTickMs: 20 });
     try {
-      const { channelId } = seedAgentChannel(app, "auto-interval");
+      const { channelId } = await seedAgentChannel(app, "auto-interval");
       const now = new Date();
-      const automation = insertAutomation(app.db, {
+      const automation = await insertAutomation(app.db, {
         id: uuid(),
         workspaceId: app.workspaceId,
         name: "주기 점검",
@@ -329,8 +329,8 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
         createdAt: now,
         updatedAt: now,
       });
-      await vi.waitFor(() =>
-        expect(getAutomation(app.db, app.workspaceId, automation.id)?.lastStatus).toBe("ok"),
+      await vi.waitFor(async () =>
+        expect((await getAutomation(app.db, app.workspaceId, automation.id))?.lastStatus).toBe("ok"),
       );
       expect(
         listMessages(app.db, channelId, { limit: 10 }).messages.filter((m) => m.authorType === "automation"),
@@ -352,8 +352,8 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
   it("sessionRecoverTargets 는 agent_sessions 를 { sessionKey, agentId: providerAgentId, cursor? } 로 돌려준다", async () => {
     const app = await bootTestApp();
     try {
-      const { agentId, channelId } = seedAgentChannel(app, "recover");
-      const other = createAgent(app.db, {
+      const { agentId, channelId } = await seedAgentChannel(app, "recover");
+      const other = await createAgent(app.db, {
         gatewayId: FAKE_GATEWAY_ID,
         workspaceId: app.workspaceId,
         providerAgentId: "fin-provider",
@@ -430,13 +430,15 @@ describe("REST·wire 배선 (FakeAdapter)", () => {
     app = await bootTestApp({}, { adapters: [adapter] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     ({ token, api } = await authed(app));
-    dev = createAgent(app.db, {
-      gatewayId: FAKE_GATEWAY_ID,
-      workspaceId: app.workspaceId,
-      providerAgentId: "dev",
-      handle: "dev",
-      name: "Dev",
-    }).id;
+    dev = (
+      await createAgent(app.db, {
+        gatewayId: FAKE_GATEWAY_ID,
+        workspaceId: app.workspaceId,
+        providerAgentId: "dev",
+        handle: "dev",
+        name: "Dev",
+      })
+    ).id;
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -464,7 +466,7 @@ describe("REST·wire 배선 (FakeAdapter)", () => {
   });
 
   it("PATCH /channels/:id { prompt } 는 앱의 어댑터 syncChannelConfig 를 부른다", async () => {
-    const { channelId } = seedAgentChannel(app, "sync", dev);
+    const { channelId } = await seedAgentChannel(app, "sync", dev);
     const before = adapter.calls.syncChannelConfig.length;
     const res = await api("PATCH", `/channels/${channelId}`, { prompt: "짧게" });
     expect(res.statusCode).toBe(200);
@@ -758,7 +760,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
         timeout: 3_000,
       });
 
-      const { agentId, channelId } = seedAgentChannel(app, "real", undefined, gatewayId);
+      const { agentId, channelId } = await seedAgentChannel(app, "real", undefined, gatewayId);
       // 런 없는 정본은 서버가 만든 세션의 키로만 받는다 — dev 가 이 채널 세션에서 불린 적이 있다
       await seedAgentSession(app.db, { conversationId: channelConversation(app.db, channelId), agentId });
       const plugin = connectSocket(`${app.url}/bridge`, {
@@ -800,7 +802,7 @@ describe("실제 어댑터(createOpenClawAdapter) 부팅", () => {
         expect.objectContaining({ id: ack.data?.messageId, authorId: agentId, bodyMd: "정본" }),
       ]);
       // 다른 채널 세션이 보관한 채널에 쓰는 새 글 — 대화 밖 전송 거절(FORBIDDEN)의 오류 코드가 플러그인 ack 까지 간다
-      const archived = seedAgentChannel(app, "archived", agentId, gatewayId).channelId;
+      const archived = (await seedAgentChannel(app, "archived", agentId, gatewayId)).channelId;
       const archivedRes = await app.fastify.inject({
         method: "POST",
         url: `/api/v1/channels/${archived}/archive`,

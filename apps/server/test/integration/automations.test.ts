@@ -118,7 +118,7 @@ describe("통합 — 자동화", () => {
       schedule: { repeat: "daily", time: "09:00" },
     });
     // 기한이 된 회차로 — 다음 주기 틱이 가져간다
-    updateAutomation(live.app.db, live.app.workspaceId, automation.id, {
+    await updateAutomation(live.app.db, live.app.workspaceId, automation.id, {
       nextRunAt: new Date(Date.now() - 1000),
     });
 

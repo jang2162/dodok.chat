@@ -89,7 +89,7 @@ describe("러너 통합 시나리오", () => {
     live = await bootLiveApp(opts);
     const issued = await issueToken("macbook");
     const runner = await connectRunner(issued.token, script);
-    const { agent: coder, projectId } = createRunnerAgentForTest(live.app.db, {
+    const { agent: coder, projectId } = await createRunnerAgentForTest(live.app.db, {
       workspaceId: live.app.workspaceId,
       handle: "coder",
       name: "Coder",

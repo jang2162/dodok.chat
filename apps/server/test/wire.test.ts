@@ -546,12 +546,14 @@ describe("wire (attachWire 단독 — route·runs 주입)", () => {
         kind: "plugin",
         channelId,
         conversationId: channelConversation(app.db, channelId),
-        agentId: createAgent(app.db, {
-          workspaceId: app.workspaceId,
-          providerAgentId: `ap${uuid().slice(-8)}`,
-          handle: `ap${uuid().slice(-8)}`,
-          name: "ap",
-        }).id,
+        agentId: (
+          await createAgent(app.db, {
+            workspaceId: app.workspaceId,
+            providerAgentId: `ap${uuid().slice(-8)}`,
+            handle: `ap${uuid().slice(-8)}`,
+            name: "ap",
+          })
+        ).id,
         title: "Write 실행",
         severity: "warning",
         allowedDecisions: ["allow-once", "deny"],

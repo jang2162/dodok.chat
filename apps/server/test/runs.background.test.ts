@@ -92,7 +92,7 @@ describe("러너 백그라운드 작업 — 서버", () => {
       hello: { capabilities: BG_CAPABILITIES },
     });
     runners.push(runner);
-    const { agent } = createRunnerAgentForTest(live.app.db, {
+    const { agent } = await createRunnerAgentForTest(live.app.db, {
       workspaceId: live.app.workspaceId,
       handle,
       runnerTokenId: issued.record.id,

@@ -165,7 +165,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ...(req.payload === undefined ? {} : { payload: req.payload }),
     });
 
-  const newAgent = (): Agent =>
+  const newAgent = async (): Promise<Agent> =>
     createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
@@ -184,19 +184,21 @@ describe("역할 매트릭스(스펙 2장)", () => {
     });
   /** 붙지 않은 새 러너 토큰 — 폐기·다시 발급이 붙은 러너를 끊지 않게 */
   const newRunnerToken = () => issueRunnerToken(app.db, app.workspaceId, `t${++n}`, null).record.id;
-  const newGateway = (): string =>
-    createGateway(
-      app.db,
-      app.workspaceId,
-      { name: `gw${++n}`, url: "ws://127.0.0.1:1", token: "t" },
-      { userId: app.ownerUserId, role: "owner" },
+  const newGateway = async (): Promise<string> =>
+    (
+      await createGateway(
+        app.db,
+        app.workspaceId,
+        { name: `gw${++n}`, url: "ws://127.0.0.1:1", token: "t" },
+        { userId: app.ownerUserId, role: "owner" },
+      )
     ).id;
   const newChannel = (): ChannelRecord =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name: `role-${++n}` });
   /** 에이전트가 들어간 채널 */
-  const channelWithAgent = () => {
+  const channelWithAgent = async () => {
     const channel = newChannel();
-    const agent = newAgent();
+    const agent = await newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     return { channel, agent };
   };
@@ -221,23 +223,25 @@ describe("역할 매트릭스(스펙 2장)", () => {
     return id;
   };
   /** 새 채널을 겨눈 자동화 — 웹훅이면 토큰 해시도 넣는다 */
-  const newAutomation = (kind: "schedule" | "webhook"): string => {
+  const newAutomation = async (kind: "schedule" | "webhook"): Promise<string> => {
     const token = issueWebhookToken();
-    return insertAutomation(app.db, {
-      id: uuid(),
-      workspaceId: app.workspaceId,
-      name: `auto${++n}`,
-      channelId: newChannel().id,
-      kind,
-      bodyMd: "점검",
-      enabled: true,
-      ...(kind === "schedule"
-        ? { scheduleJson: { repeat: "daily" as const, time: "09:00" } }
-        : { tokenHash: token.hash, tokenPrefix: token.prefix }),
-      createdBy: app.ownerUserId,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }).id;
+    return (
+      await insertAutomation(app.db, {
+        id: uuid(),
+        workspaceId: app.workspaceId,
+        name: `auto${++n}`,
+        channelId: newChannel().id,
+        kind,
+        bodyMd: "점검",
+        enabled: true,
+        ...(kind === "schedule"
+          ? { scheduleJson: { repeat: "daily" as const, time: "09:00" } }
+          : { tokenHash: token.hash, tokenPrefix: token.prefix }),
+        createdBy: app.ownerUserId,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+    ).id;
   };
   /** owner 가 만든 세션과 그 루트 메시지 */
   const ownerConversation = async () => {
@@ -254,7 +258,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   /** owner 세션에 모으는 중 위임 하나(마감 없음) — 위임 글 id. 「지금까지로 정리」 경로 */
   const newDelegation = async () => {
     const { channel, conversationId } = await ownerConversation();
-    const agent = newAgent();
+    const agent = await newAgent();
     const run = (relayDepth: number, rootMessageId: string) =>
       insertRun(app.db, {
         channelId: channel.id,
@@ -291,9 +295,9 @@ describe("역할 매트릭스(스펙 2장)", () => {
     return m.id;
   };
   /** 러너 에이전트가 든 채널의 대화 — 세션 설정 경로(러너 runnerA 는 주인이 없다 — 누구도 그 연결의 주인이 아니다) */
-  const runnerConversation = (runnerTokenId = runnerA()) => {
+  const runnerConversation = async (runnerTokenId = runnerA()) => {
     const channel = newChannel();
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${++n}`,
       runnerTokenId,
@@ -304,7 +308,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   const channelRow = (id: string) => app.db.select().from(channels).where(eq(channels.id, id)).get();
   /** 에이전트가 들어간 새 채널의 에이전트 답 하나 */
   const agentAnswer = async () => {
-    const { channel, agent } = channelWithAgent();
+    const { channel, agent } = await channelWithAgent();
     return createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       agentId: agent.id,
@@ -357,7 +361,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PATCH",
-        url: `/api/v1/agents/${newAgent().id}`,
+        url: `/api/v1/agents/${(await newAgent()).id}`,
         payload: { name: "바뀐 이름" },
       }),
     },
@@ -368,7 +372,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PUT",
-        url: `/api/v1/agents/${newAgent().id}/avatar`,
+        url: `/api/v1/agents/${(await newAgent()).id}/avatar`,
         payload: makePng(64, 64),
       }),
     },
@@ -376,19 +380,19 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /agents/:id/avatar",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "DELETE", url: `/api/v1/agents/${newAgent().id}/avatar` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/agents/${(await newAgent()).id}/avatar` }),
     },
     {
       name: "DELETE /agents/:id",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "DELETE", url: `/api/v1/agents/${newAgent().id}` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/agents/${(await newAgent()).id}` }),
     },
     {
       name: "POST /agents/:id/restore",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "POST", url: `/api/v1/agents/${newAgent().id}/restore` }),
+      request: async () => ({ method: "POST", url: `/api/v1/agents/${(await newAgent()).id}/restore` }),
     },
     {
       name: "GET /agents/discover",
@@ -435,7 +439,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const agent = createAgent(app.db, {
+        const agent = await createAgent(app.db, {
           workspaceId: app.workspaceId,
           provider: "runner",
           runnerTokenId: runnerA(),
@@ -457,7 +461,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => {
         const project = newRunnerProject();
-        const agent = createAgent(app.db, {
+        const agent = await createAgent(app.db, {
           workspaceId: app.workspaceId,
           provider: "runner",
           runnerProjectId: project.id,
@@ -647,8 +651,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PUT",
-        url: `/api/v1/agents/${newAgent().id}/gateway`,
-        payload: { gatewayId: newGateway() },
+        url: `/api/v1/agents/${(await newAgent()).id}/gateway`,
+        payload: { gatewayId: await newGateway() },
       }),
     },
     ...(
@@ -698,7 +702,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       request: async () => ({
         method: "POST",
         url: `/api/v1/channels/${newChannel().id}/members`,
-        payload: { memberType: "agent", memberId: newAgent().id, ...extra },
+        payload: { memberType: "agent", memberId: (await newAgent()).id, ...extra },
       }),
     })),
     // 사람 멤버는 누구나 넣는다(authorizeChannelMemberAdd 의 사람 갈래) — 채널은 owner 가 만든 새 것이라 admin 은 아직 멤버가 아니다
@@ -719,7 +723,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       request: async () => ({
         method: "POST",
         url: `/api/v1/channels/${newChannel().id}/members`,
-        payload: { memberType: "agent", memberId: newAgent().id },
+        payload: { memberType: "agent", memberId: (await newAgent()).id },
       }),
     },
     ...(
@@ -733,7 +737,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min,
       ok: 200,
       request: async () => {
-        const { channel, agent } = channelWithAgent();
+        const { channel, agent } = await channelWithAgent();
         return { method: "PATCH", url: `/api/v1/channels/${channel.id}/members/${agent.id}`, payload };
       },
     })),
@@ -742,7 +746,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "member",
       ok: 200,
       request: async () => {
-        const { channel, agent } = channelWithAgent();
+        const { channel, agent } = await channelWithAgent();
         return { method: "DELETE", url: `/api/v1/channels/${channel.id}/members/${agent.id}` };
       },
     },
@@ -808,7 +812,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "member",
       ok: 201,
       request: async () => {
-        const { channel, agent } = channelWithAgent();
+        const { channel, agent } = await channelWithAgent();
         return {
           method: "POST",
           url: `/api/v1/conversations/${seedConversation(app.db, channel.id)}/subsessions`,
@@ -821,7 +825,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const { channel, agent } = channelWithAgent();
+        const { channel, agent } = await channelWithAgent();
         const sub = uuid();
         insertSubsession(app.db, {
           id: sub,
@@ -886,7 +890,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/conversations/${runnerConversation().conversationId}/agent-settings`,
+        url: `/api/v1/conversations/${(await runnerConversation()).conversationId}/agent-settings`,
       }),
     },
     {
@@ -905,7 +909,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "GET",
-        url: `/api/v1/conversations/${runnerConversation().conversationId}/agent-commands`,
+        url: `/api/v1/conversations/${(await runnerConversation()).conversationId}/agent-commands`,
       }),
     },
     {
@@ -922,7 +926,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "member",
       ok: 200,
       request: async () => {
-        const { conversationId, agentId } = runnerConversation();
+        const { conversationId, agentId } = await runnerConversation();
         return {
           method: "PATCH",
           url: `/api/v1/conversations/${conversationId}/agent-settings/${agentId}`,
@@ -935,7 +939,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const { conversationId, agentId } = runnerConversation();
+        const { conversationId, agentId } = await runnerConversation();
         return {
           method: "PATCH",
           url: `/api/v1/conversations/${conversationId}/agent-settings/${agentId}`,
@@ -949,7 +953,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const { conversationId, agentId } = runnerConversation(wideRunnerId);
+        const { conversationId, agentId } = await runnerConversation(wideRunnerId);
         return {
           method: "PATCH" as const,
           url: `/api/v1/conversations/${conversationId}/agent-settings/${agentId}`,
@@ -974,7 +978,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       request: async () => ({
         method: "POST",
         url: `/api/v1/conversations/${(await ownerConversation()).conversationId}/agents`,
-        payload: { agentId: newAgent().id },
+        payload: { agentId: (await newAgent()).id },
       }),
     },
     {
@@ -983,7 +987,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => {
         const { conversationId } = await ownerConversation();
-        const agent = newAgent();
+        const agent = await newAgent();
         insertInvite(app.db, { conversationId, agentId: agent.id, invitedBy: app.ownerUserId });
         return { method: "DELETE", url: `/api/v1/conversations/${conversationId}/agents/${agent.id}` };
       },
@@ -1082,7 +1086,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => {
         // member 가 만든 승인 대기 Gateway — 본문에 지금 주소
-        const pending = createGateway(
+        const pending = await createGateway(
           app.db,
           app.workspaceId,
           { name: `gw${++n}`, url: "ws://127.0.0.1:1", token: "t" },
@@ -1101,7 +1105,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PATCH",
-        url: `/api/v1/gateways/${newGateway()}`,
+        url: `/api/v1/gateways/${await newGateway()}`,
         payload: { name: `gw${++n}` },
       }),
     },
@@ -1109,26 +1113,26 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /gateways/:id",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "DELETE", url: `/api/v1/gateways/${newGateway()}` }),
+      request: async () => ({ method: "DELETE", url: `/api/v1/gateways/${await newGateway()}` }),
     },
     // 플러그인 원격 업데이트(U6·U7) — 그 Gateway 의 주인·admin 이상. 새 Gateway 에는 플러그인이 없어 판정을 지나면 503
     {
       name: "GET /gateways/:id/update",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "GET", url: `/api/v1/gateways/${newGateway()}/update` }),
+      request: async () => ({ method: "GET", url: `/api/v1/gateways/${await newGateway()}/update` }),
     },
     {
       name: "POST /gateways/:id/update",
       min: "admin",
       ok: 503,
-      request: async () => ({ method: "POST", url: `/api/v1/gateways/${newGateway()}/update` }),
+      request: async () => ({ method: "POST", url: `/api/v1/gateways/${await newGateway()}/update` }),
     },
     {
       name: "GET /gateways/:id/bridge-tokens",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "GET", url: `/api/v1/gateways/${newGateway()}/bridge-tokens` }),
+      request: async () => ({ method: "GET", url: `/api/v1/gateways/${await newGateway()}/bridge-tokens` }),
     },
     {
       name: "POST /gateways/:id/bridge-tokens",
@@ -1136,7 +1140,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 201,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/gateways/${newGateway()}/bridge-tokens`,
+        url: `/api/v1/gateways/${await newGateway()}/bridge-tokens`,
         payload: { label: "x" },
       }),
     },
@@ -1145,7 +1149,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 204,
       request: async () => {
-        const gatewayId = newGateway();
+        const gatewayId = await newGateway();
         const { record } = await issueBridgeToken(app.db, app.workspaceId, gatewayId, "x");
         return { method: "DELETE", url: `/api/v1/gateways/${gatewayId}/bridge-tokens/${record.id}` };
       },
@@ -1315,7 +1319,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const { id } = newAgent();
+        const { id } = await newAgent();
         await app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, id)).run();
         return { method: "POST", url: `/api/v1/agents/${id}/hide` };
       },
@@ -1367,7 +1371,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       min: "admin",
       ok: 200,
       request: async () => {
-        const gatewayId = newGateway();
+        const gatewayId = await newGateway();
         const { record } = await issueBridgeToken(app.db, app.workspaceId, gatewayId, "x");
         await revokeBridgeToken(app.db, app.workspaceId, gatewayId, record.id);
         return { method: "POST", url: `/api/v1/gateways/${gatewayId}/bridge-tokens/${record.id}/hide` };
@@ -1379,7 +1383,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "POST",
-        url: `/api/v1/gateways/${newGateway()}/bridge-tokens/hide-inactive`,
+        url: `/api/v1/gateways/${await newGateway()}/bridge-tokens/hide-inactive`,
       }),
     },
     {
@@ -1447,7 +1451,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       ok: 200,
       request: async () => ({
         method: "PATCH",
-        url: `/api/v1/automations/${newAutomation("schedule")}`,
+        url: `/api/v1/automations/${await newAutomation("schedule")}`,
         payload: { enabled: false },
       }),
     },
@@ -1455,19 +1459,28 @@ describe("역할 매트릭스(스펙 2장)", () => {
       name: "DELETE /automations/:id",
       min: "admin",
       ok: 204,
-      request: async () => ({ method: "DELETE", url: `/api/v1/automations/${newAutomation("schedule")}` }),
+      request: async () => ({
+        method: "DELETE",
+        url: `/api/v1/automations/${await newAutomation("schedule")}`,
+      }),
     },
     {
       name: "POST /automations/:id/token",
       min: "admin",
       ok: 200,
-      request: async () => ({ method: "POST", url: `/api/v1/automations/${newAutomation("webhook")}/token` }),
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/automations/${await newAutomation("webhook")}/token`,
+      }),
     },
     {
       name: "POST /automations/:id/run",
       min: "admin",
       ok: 202,
-      request: async () => ({ method: "POST", url: `/api/v1/automations/${newAutomation("schedule")}/run` }),
+      request: async () => ({
+        method: "POST",
+        url: `/api/v1/automations/${await newAutomation("schedule")}/run`,
+      }),
     },
   ];
 
@@ -1485,7 +1498,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   );
 
   it.each(ROLES)("POST /channels/:id/agents/:agentId/reset 은 없다 — %s 도 404", async (role) => {
-    const { channel, agent } = channelWithAgent();
+    const { channel, agent } = await channelWithAgent();
     const res = await call(tokens[role], {
       method: "POST",
       url: `/api/v1/channels/${channel.id}/agents/${agent.id}/reset`,
@@ -1537,7 +1550,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   });
 
   it("member 의 PATCH 멤버 {aliases, autoRespond} 는 통째로 403 — aliases 도 그대로", async () => {
-    const { channel, agent } = channelWithAgent();
+    const { channel, agent } = await channelWithAgent();
     const res = await call(tokens.member, {
       method: "PATCH",
       url: `/api/v1/channels/${channel.id}/members/${agent.id}`,
@@ -1549,7 +1562,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
   it("member 의 POST 멤버 {promptOverride} 는 403 — 멤버가 생기지 않는다", async () => {
     const channel = newChannel();
-    const agent = newAgent();
+    const agent = await newAgent();
     const res = await call(tokens.member, {
       method: "POST",
       url: `/api/v1/channels/${channel.id}/members`,
@@ -1561,8 +1574,12 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
   it("역할을 member 로 내린 직후 같은 세션의 admin 경로는 403, 다시 올리면 통과 [Review Focus 5]", async () => {
     const bee = await userWithRole(app, `demoted${++n}`, "admin");
-    const patch = () =>
-      call(bee.token, { method: "PATCH", url: `/api/v1/agents/${newAgent().id}`, payload: { name: "x" } });
+    const patch = async () =>
+      call(bee.token, {
+        method: "PATCH",
+        url: `/api/v1/agents/${(await newAgent()).id}`,
+        payload: { name: "x" },
+      });
     expect((await patch()).statusCode).toBe(200);
     setRole(bee.id, "member");
     const res = await patch();
@@ -1576,7 +1593,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
   it("GET /agents 의 기본 프롬프트(basePrompt)는 admin 이상에게만 — member 응답에는 키가 없다(프로필 스펙 결정 3)", async () => {
     const handle = `prompted${++n}`;
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: handle,
@@ -1798,7 +1815,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
   describe("승인", () => {
     const MINUTE = 60_000;
     const pendingApproval = async () => {
-      const { channel, agent } = channelWithAgent();
+      const { channel, agent } = await channelWithAgent();
       const frame: ProviderApproval = {
         providerApprovalId: `plugin:${uuid()}`,
         kind: "plugin",
@@ -1877,7 +1894,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     /** 경로마다·사람마다 새 DM — 주인의 쓰기(보관·멤버 빼기)가 다음 사람의 조건을 바꾸지 않게 */
     const dmFixture = async (): Promise<DmFixture> => {
       // mia(member)가 쓰기까지 하도록 dmAccess everyone — 기본 admins 면 주인의 쓰기가 409 DM_READ_ONLY 다(dms.test.ts)
-      const agent = newAgent();
+      const agent = await newAgent();
       await app.db.update(agents).set({ dmAccess: "everyone" }).where(eq(agents.id, agent.id)).run();
       const dm = await createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
@@ -2465,55 +2482,58 @@ describe("역할 매트릭스(스펙 2장)", () => {
     const CONTROL_CASES: Array<{
       tool: string;
       owner: "ok" | "VALIDATION";
-      args: (fx: DmFixture) => object;
+      args: (fx: DmFixture) => Promise<object>;
     }> = [
-      { tool: "get_channel", owner: "ok", args: (fx) => ({ channelId: fx.channelId }) },
-      { tool: "list_conversations", owner: "ok", args: (fx) => ({ channelId: fx.channelId }) },
-      { tool: "read_messages", owner: "ok", args: (fx) => ({ conversationId: fx.conversationId }) },
-      { tool: "get_run", owner: "ok", args: (fx) => ({ runId: fx.runId }) },
+      { tool: "get_channel", owner: "ok", args: async (fx) => ({ channelId: fx.channelId }) },
+      { tool: "list_conversations", owner: "ok", args: async (fx) => ({ channelId: fx.channelId }) },
+      { tool: "read_messages", owner: "ok", args: async (fx) => ({ conversationId: fx.conversationId }) },
+      { tool: "get_run", owner: "ok", args: async (fx) => ({ runId: fx.runId }) },
       {
         tool: "update_channel",
         owner: "VALIDATION",
-        args: (fx) => ({ channelId: fx.channelId, name: "엿보기" }),
+        args: async (fx) => ({ channelId: fx.channelId, name: "엿보기" }),
       },
       {
         tool: "set_channel_prompt",
         owner: "VALIDATION",
-        args: (fx) => ({ channelId: fx.channelId, prompt: "몰래" }),
+        args: async (fx) => ({ channelId: fx.channelId, prompt: "몰래" }),
       },
       {
         tool: "add_channel_agent",
         owner: "VALIDATION",
-        args: (fx) => ({ channelId: fx.channelId, agentId: newAgent().id }),
+        args: async (fx) => ({ channelId: fx.channelId, agentId: (await newAgent()).id }),
       },
       {
         tool: "remove_channel_agent",
         owner: "VALIDATION",
-        args: (fx) => ({ channelId: fx.channelId, agentId: fx.agent.id }),
+        args: async (fx) => ({ channelId: fx.channelId, agentId: fx.agent.id }),
       },
       {
         tool: "update_channel_agent",
         owner: "VALIDATION",
-        args: (fx) => ({ channelId: fx.channelId, agentId: fx.agent.id, autoRespond: false }),
+        args: async (fx) => ({ channelId: fx.channelId, agentId: fx.agent.id, autoRespond: false }),
       },
       {
         tool: "set_relay_policy",
         owner: "VALIDATION",
-        args: (fx) => ({ channelId: fx.channelId, relayPolicy: { maxRelayTurns: 1, allowPairs: "all" } }),
+        args: async (fx) => ({
+          channelId: fx.channelId,
+          relayPolicy: { maxRelayTurns: 1, allowPairs: "all" },
+        }),
       },
       {
         tool: "set_channel_run_limit",
         owner: "VALIDATION",
-        args: (fx) => ({ channelId: fx.channelId, dailyRunLimit: 3 }),
+        args: async (fx) => ({ channelId: fx.channelId, dailyRunLimit: 3 }),
       },
-      { tool: "archive_channel", owner: "VALIDATION", args: (fx) => ({ channelId: fx.channelId }) },
-      { tool: "unarchive_channel", owner: "VALIDATION", args: (fx) => ({ channelId: fx.channelId }) },
+      { tool: "archive_channel", owner: "VALIDATION", args: async (fx) => ({ channelId: fx.channelId }) },
+      { tool: "unarchive_channel", owner: "VALIDATION", args: async (fx) => ({ channelId: fx.channelId }) },
     ];
 
     it.each(CONTROL_CASES.flatMap((c) => ROLES.map((role) => [c.tool, role, c] as const)))(
       "제어 %s — 주인 아닌 %s 는 NOT_FOUND",
       async (_tool, role, c) => {
-        const res = await controlAs(ids[role], c.tool, c.args(await dmFixture()));
+        const res = await controlAs(ids[role], c.tool, await c.args(await dmFixture()));
         expect(res).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       },
     );
@@ -2521,7 +2541,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it.each(CONTROL_CASES.map((c) => [c.tool, c.owner, c] as const))(
       "제어 %s — 주인 mia 는 %s",
       async (_tool, _owner, c) => {
-        const res = await controlAs(mia.id, c.tool, c.args(await dmFixture()));
+        const res = await controlAs(mia.id, c.tool, await c.args(await dmFixture()));
         expect(res.ok ? "ok" : res.error.code, JSON.stringify(res)).toBe(c.owner);
       },
     );
@@ -2571,8 +2591,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
       "제어 %s — 일반 채널 런의 에이전트는 시킨 사람 mia 의 DM 이 OUT_OF_SCOPE(없는 것과 가른다)",
       async (_tool, c) => {
         // 도구마다 새 런·새 에이전트 — 쓰기 버킷은 주체(에이전트)마다 센다
-        const { principal } = openControlRun(app, mia.id);
-        const res = await app.control.call(principal, c.tool, c.args(await dmFixture()));
+        const { principal } = await openControlRun(app, mia.id);
+        const res = await app.control.call(principal, c.tool, await c.args(await dmFixture()));
         expect(res).toMatchObject({ ok: false, error: { code: "OUT_OF_SCOPE" } });
       },
     );
@@ -2580,7 +2600,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
     it("제어 list_channels·search_messages — 일반 채널 런의 에이전트에게 시킨 사람 mia 의 DM 은 나오지 않는다", async () => {
       const fx = await dmFixture();
       const word = await secretIn(fx);
-      const { principal, channel } = openControlRun(app, mia.id);
+      const { principal, channel } = await openControlRun(app, mia.id);
       const listed = channelIds(await app.control.call(principal, "list_channels", {}));
       expect(listed).toContain(channel.id);
       expect(listed).not.toContain(fx.channelId);
@@ -2598,7 +2618,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
           runId: own.runId,
           outOfScope: true,
         };
-        const res = await app.control.call(principal, c.tool, c.args(await dmFixture()));
+        const res = await app.control.call(principal, c.tool, await c.args(await dmFixture()));
         expect(res).toMatchObject({ ok: false, error: { code: "OUT_OF_SCOPE" } });
       },
     );
@@ -2629,7 +2649,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     // OUT_OF_SCOPE 는 「시킨 사람은 읽는데 이 런의 범위 밖」일 때만 — 없는 것·시킨 사람도 못 읽는 것은 NOT_FOUND 그대로라 존재가 새지 않는다
     it("제어 — 범위 밖 DM 의 OUT_OF_SCOPE 는 원인을 말하고, 없는 id·남의 DM 은 NOT_FOUND 그대로", async () => {
-      const { principal } = openControlRun(app, mia.id);
+      const { principal } = await openControlRun(app, mia.id);
       const as = (tool: string, args: object) => app.control.call(principal, tool, args);
       const out = await as("read_messages", { conversationId: (await dmFixture()).conversationId });
       expect(out).toMatchObject({ ok: false, error: { code: "OUT_OF_SCOPE" } });
@@ -2659,7 +2679,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
       }
       // 남의 DM — admin 이 시킨 런에서 mia 의 DM 은 시킨 사람도 못 읽는다
       const fx = await dmFixture();
-      const { principal: adminRun } = openControlRun(app, ids.admin);
+      const { principal: adminRun } = await openControlRun(app, ids.admin);
       for (const [tool, args] of [
         ["get_channel", { channelId: fx.channelId }],
         ["read_messages", { conversationId: fx.conversationId }],
@@ -2674,7 +2694,7 @@ describe("역할 매트릭스(스펙 2장)", () => {
 
     // 런 도중 시킨 사람이 비활성화되면 그 사람의 DM 도 없는 것과 같다 — OUT_OF_SCOPE 는 시킨 사람이 지금 읽는 DM 에만
     it("제어 — 시킨 사람 mia 가 런 도중 비활성화되면 mia 의 다른 DM 은 NOT_FOUND 원문구", async () => {
-      const { principal } = openControlRun(app, mia.id);
+      const { principal } = await openControlRun(app, mia.id);
       const fx = await dmFixture();
       expect(await app.control.call(principal, "get_channel", { channelId: fx.channelId })).toMatchObject({
         ok: false,
@@ -2742,7 +2762,11 @@ describe("역할 매트릭스(스펙 2장)", () => {
         });
         return {
           trigger,
-          ...openControlRun(app, requestedBy, { channel, conversationId, triggerMessageId: trigger.id }),
+          ...(await openControlRun(app, requestedBy, {
+            channel,
+            conversationId,
+            triggerMessageId: trigger.id,
+          })),
         };
       };
       const read = (p: Principal, conversationId: string) =>
@@ -2951,8 +2975,8 @@ describe("역할 매트릭스(스펙 2장)", () => {
         shape: "1:1" | "group",
         alsoUserIds: string[] = [],
       ): Promise<DmFixture> => {
-        const agent = newAgent();
-        const direct = createDirectChannelForTest(app.db, {
+        const agent = await newAgent();
+        const direct = await createDirectChannelForTest(app.db, {
           workspaceId: app.workspaceId,
           createdBy: mia.id,
           userIds: [shape === "1:1" ? newPeer() : jun.id, ...alsoUserIds],
@@ -3042,14 +3066,14 @@ describe("역할 매트릭스(스펙 2장)", () => {
           CONTROL_CASES.flatMap((c) => ROLES.map((role) => [shape, c.tool, role, c] as const)),
         ),
       )("제어 %s %s — 참여하지 않은 %s 는 NOT_FOUND", async (shape, _tool, role, c) => {
-        const res = await controlAs(ids[role], c.tool, c.args(await directFixture(shape)));
+        const res = await controlAs(ids[role], c.tool, await c.args(await directFixture(shape)));
         expect(res).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
       });
 
       it.each(SHAPES.flatMap((shape) => CONTROL_CASES.map((c) => [shape, c.tool, c] as const)))(
         "제어 %s %s — 참여자 mia 는 NOT_FOUND 가 아니다(채널 쓰기 도구는 VALIDATION)",
         async (shape, _tool, c) => {
-          const res = await controlAs(mia.id, c.tool, c.args(await directFixture(shape)));
+          const res = await controlAs(mia.id, c.tool, await c.args(await directFixture(shape)));
           const code = res.ok ? "ok" : res.error.code;
           if (c.owner === "VALIDATION") expect(code, JSON.stringify(res)).toBe("VALIDATION");
           else expect(code, JSON.stringify(res)).not.toBe("NOT_FOUND");

@@ -299,7 +299,7 @@ describe("Gateway 추가·브리지 토큰·삭제 — 실제 어댑터 + 가짜
       await issue(b.id, "b"),
     ];
     await api(live, "DELETE", `/gateways/${a.id}/bridge-tokens/${revokedA.record.id}`);
-    const agent = (handle: string, gatewayId: string) =>
+    const agent = async (handle: string, gatewayId: string) =>
       createAgent(live.app.db, {
         workspaceId: live.app.workspaceId,
         providerAgentId: "main",
@@ -307,7 +307,7 @@ describe("Gateway 추가·브리지 토큰·삭제 — 실제 어댑터 + 가짜
         name: handle,
         gatewayId,
       });
-    const [office, home] = [agent("main-office", a.id), agent("main-home", b.id)];
+    const [office, home] = [await agent("main-office", a.id), await agent("main-home", b.id)];
     const pluginA = await plugin(live.app, tokenA.token);
     await plugin(live.app, tokenB.token);
     await vi.waitFor(() => expect(existsSync(join(live.dir, "gateways", a.id, "device.json"))).toBe(true));
@@ -496,21 +496,21 @@ describe("Gateway 수정·부팅 — 어댑터에 넘기는 값(FakeAdapter)", (
     const t = (n: number) => new Date(Date.UTC(2026, 9, 4, 0, 0, n));
     const bootOwner = { userId: first.app.ownerUserId, role: "owner" } as const;
     const rows = [
-      createGateway(
+      await createGateway(
         first.app.db,
         first.app.workspaceId,
         { name: "사무실", url: "ws://a:1", token: "ta" },
         bootOwner,
         t(1),
       ),
-      createGateway(
+      await createGateway(
         first.app.db,
         first.app.workspaceId,
         { name: "집", url: "ws://b:1", token: "tb" },
         bootOwner,
         t(2),
       ),
-      createGateway(
+      await createGateway(
         first.app.db,
         first.app.workspaceId,
         { name: "꺼둠", url: "ws://c:1", token: "tc" },
@@ -549,26 +549,26 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
   }
   const body = { name: "사무실", url: "ws://gw:1", token: "t" };
 
-  it("member 가 만든 Gateway 는 그 사람이 주인이고 미승인 — 어댑터에는 꺼진 채로 간다", () => {
+  it("member 가 만든 Gateway 는 그 사람이 주인이고 미승인 — 어댑터에는 꺼진 채로 간다", async () => {
     const { db, workspaceId, userId } = fresh();
-    const row = createGateway(db, workspaceId, body, { userId, role: "member" }, T);
+    const row = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
     expect(row).toMatchObject({ ownerUserId: userId, approvedAt: null, approvedBy: null, enabled: true });
     expect(gatewayConfig(row).enabled).toBe(false);
     expect(toGatewaySummary(row)).toMatchObject({ ownerUserId: userId, approved: false, enabled: true });
   });
 
-  it("admin 이상이 만든 Gateway 는 만들 때 승인된다", () => {
+  it("admin 이상이 만든 Gateway 는 만들 때 승인된다", async () => {
     const { db, workspaceId, userId } = fresh();
-    const row = createGateway(db, workspaceId, body, { userId, role: "admin" }, T);
+    const row = await createGateway(db, workspaceId, body, { userId, role: "admin" }, T);
     expect(row).toMatchObject({ ownerUserId: userId, approvedAt: T, approvedBy: userId });
     expect(gatewayConfig(row).enabled).toBe(true);
     expect(toGatewaySummary(row).approved).toBe(true);
   });
 
-  it("member 가 승인된 Gateway 의 주소를 바꾸면 승인이 풀린다 — 같은 수정에 enabled:true 를 실어도 어댑터에는 꺼진 채로", () => {
+  it("member 가 승인된 Gateway 의 주소를 바꾸면 승인이 풀린다 — 같은 수정에 enabled:true 를 실어도 어댑터에는 꺼진 채로", async () => {
     const { db, workspaceId, userId } = fresh();
-    const created = createGateway(db, workspaceId, body, { userId, role: "member" }, T);
-    const { row: approved } = approveGateway(
+    const created = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
+    const { row: approved } = await approveGateway(
       db,
       workspaceId,
       created.id,
@@ -577,7 +577,7 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
       T,
     );
     expect(gatewayConfig(approved).enabled).toBe(true);
-    const { row } = updateGateway(
+    const { row } = await updateGateway(
       db,
       workspaceId,
       created.id,
@@ -589,11 +589,11 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
     expect(gatewayConfig(row).enabled).toBe(false);
   });
 
-  it("member 가 이름·토큰만 바꾸면 승인이 남는다", () => {
+  it("member 가 이름·토큰만 바꾸면 승인이 남는다", async () => {
     const { db, workspaceId, userId } = fresh();
-    const created = createGateway(db, workspaceId, body, { userId, role: "member" }, T);
-    approveGateway(db, workspaceId, created.id, created.url, { userId, role: "owner" }, T);
-    const { row } = updateGateway(
+    const created = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
+    await approveGateway(db, workspaceId, created.id, created.url, { userId, role: "owner" }, T);
+    const { row } = await updateGateway(
       db,
       workspaceId,
       created.id,
@@ -605,10 +605,10 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
     expect(gatewayConfig(row).enabled).toBe(true);
   });
 
-  it("admin 이상이 주소를 바꾸면 승인이 남는다", () => {
+  it("admin 이상이 주소를 바꾸면 승인이 남는다", async () => {
     const { db, workspaceId, userId } = fresh();
-    const created = createGateway(db, workspaceId, body, { userId, role: "admin" }, T);
-    const { row } = updateGateway(
+    const created = await createGateway(db, workspaceId, body, { userId, role: "admin" }, T);
+    const { row } = await updateGateway(
       db,
       workspaceId,
       created.id,
@@ -619,10 +619,10 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
     expect(row.approvedAt).toEqual(T);
   });
 
-  it("승인하면 어댑터 설정이 켜진다 — 꺼 둔 Gateway 는 승인해도 꺼진 채", () => {
+  it("승인하면 어댑터 설정이 켜진다 — 꺼 둔 Gateway 는 승인해도 꺼진 채", async () => {
     const { db, workspaceId, userId } = fresh();
-    const created = createGateway(db, workspaceId, body, { userId, role: "member" }, T);
-    const { row: approved, approved: changed } = approveGateway(
+    const created = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
+    const { row: approved, approved: changed } = await approveGateway(
       db,
       workspaceId,
       created.id,
@@ -633,14 +633,21 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
     expect(changed).toBe(true);
     expect(approved).toMatchObject({ approvedAt: T, approvedBy: userId });
     expect(gatewayConfig(approved).enabled).toBe(true);
-    const off = updateGateway(db, workspaceId, created.id, { enabled: false }, { userId, role: "admin" }, T);
+    const off = await updateGateway(
+      db,
+      workspaceId,
+      created.id,
+      { enabled: false },
+      { userId, role: "admin" },
+      T,
+    );
     expect(gatewayConfig(off.row).enabled).toBe(false);
   });
 
-  it("승인은 본 주소를 묶는다 — 지금 주소와 다르면 CONFLICT, 행은 승인되지 않은 채(같은 주소면 승인, 이미 승인됐으면 그대로)", () => {
+  it("승인은 본 주소를 묶는다 — 지금 주소와 다르면 CONFLICT, 행은 승인되지 않은 채(같은 주소면 승인, 이미 승인됐으면 그대로)", async () => {
     const { db, workspaceId, userId } = fresh();
-    const created = createGateway(db, workspaceId, body, { userId, role: "member" }, T);
-    updateGateway(
+    const created = await createGateway(db, workspaceId, body, { userId, role: "member" }, T);
+    await updateGateway(
       db,
       workspaceId,
       created.id,
@@ -648,12 +655,17 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
       { userId, role: "member" },
       T,
     );
-    expect(() =>
+    await expect(async () =>
       approveGateway(db, workspaceId, created.id, created.url, { userId, role: "admin" }, T),
-    ).toThrow(expect.objectContaining({ status: 409, body: expect.objectContaining({ code: "CONFLICT" }) }));
-    expect(getGatewayRow(db, workspaceId, created.id)).toMatchObject({ approvedAt: null, approvedBy: null });
+    ).rejects.toThrow(
+      expect.objectContaining({ status: 409, body: expect.objectContaining({ code: "CONFLICT" }) }),
+    );
+    expect(await getGatewayRow(db, workspaceId, created.id)).toMatchObject({
+      approvedAt: null,
+      approvedBy: null,
+    });
 
-    const first = approveGateway(
+    const first = await approveGateway(
       db,
       workspaceId,
       created.id,
@@ -663,7 +675,7 @@ describe("Gateway 주인·승인 — 서비스(연결의 주인 스펙 5.1·5.4)
     );
     expect(first.approved).toBe(true);
     expect(first.row.approvedAt).toEqual(T);
-    const again = approveGateway(
+    const again = await approveGateway(
       db,
       workspaceId,
       created.id,

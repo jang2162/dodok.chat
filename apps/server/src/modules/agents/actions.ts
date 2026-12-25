@@ -54,7 +54,7 @@ export async function registerAgentAndNotify(
   if (body.gatewayId === undefined)
     throw apiError("VALIDATION", "gatewayId is required for OpenClaw", { field: "gatewayId" });
   const { provider: _, ...rest } = body;
-  const agent = createAgent(ctx.db, { ...rest, provider: "openclaw", workspaceId, createdBy });
+  const agent = await createAgent(ctx.db, { ...rest, provider: "openclaw", workspaceId, createdBy });
   await changed(ctx);
   return agent;
 }
@@ -90,7 +90,7 @@ export async function createRunnerAgentAndNotify(
     );
   }
   const { provider: _, ...rest } = body;
-  const agent = createAgent(ctx.db, { ...rest, provider: "runner", workspaceId, createdBy });
+  const agent = await createAgent(ctx.db, { ...rest, provider: "runner", workspaceId, createdBy });
   await changed(ctx);
   return agent;
 }
@@ -153,7 +153,7 @@ export async function discoverAgents(
     if (gatewayId === undefined)
       throw apiError("VALIDATION", "gatewayId is required for OpenClaw", { field: "gatewayId" });
     // 등록·옮기기와 같이 워크스페이스의 Gateway 만. 꺼진 Gateway 는 어댑터에 묻지 않는다(연결이 없다)
-    const gateway = getGatewayRow(ctx.db, workspaceId, gatewayId);
+    const gateway = await getGatewayRow(ctx.db, workspaceId, gatewayId);
     if (!gateway) throw apiError("VALIDATION", "gateway not found", { field: "gatewayId" });
     if (!gateway.enabled) throw apiError("ADAPTER_UNAVAILABLE", "gateway is disabled");
     const adapter = ctx.registry.forProvider("openclaw");

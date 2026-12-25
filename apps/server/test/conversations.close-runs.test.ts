@@ -48,7 +48,7 @@ describe("세션 닫기 — 그 세션의 런만 멈춘다", () => {
     const adapter = new FakeAdapter();
     const app = await bootTestApp({}, { adapters: [adapter] });
     apps.push(app);
-    const dev = createAgent(app.db, {
+    const dev = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: "dev",

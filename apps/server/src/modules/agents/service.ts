@@ -311,8 +311,12 @@ function assertFreeOnGateway(
 }
 
 /** 같은 워크스페이스의 Gateway 여야 한다 — 아니면 400(없는 id 와 남의 것을 가르지 않는다) */
-function assertWorkspaceGateway(tx: DbOrTx, workspaceId: string, gatewayId: string): GatewayNameRow {
-  const row = getGatewayRow(tx, workspaceId, gatewayId);
+async function assertWorkspaceGateway(
+  tx: DbOrTx,
+  workspaceId: string,
+  gatewayId: string,
+): Promise<GatewayNameRow> {
+  const row = await getGatewayRow(tx, workspaceId, gatewayId);
   if (!row) throw apiError("VALIDATION", "gateway not found", { field: "gatewayId" });
   return row;
 }
@@ -354,9 +358,9 @@ function assertNotArchived(
   }
 }
 
-export function createAgent(db: Db, input: CreateAgentInput): Agent {
+export async function createAgent(db: Db, input: CreateAgentInput): Promise<Agent> {
   if (input.provider === "runner") return createRunnerAgent(db, input);
-  return db.transaction((tx) => {
+  return db.tx(async (tx) => {
     const gatewayId = input.gatewayId ?? null;
     // 보관한 에이전트는 핸들도 쥐고 있다 — 같은 자리면 핸들 409 보다 되살리기 안내가 먼저다
     if (gatewayId !== null) {
@@ -369,14 +373,14 @@ export function createAgent(db: Db, input: CreateAgentInput): Agent {
     }
     assertHandleFree(tx, input.workspaceId, input.handle);
     if (gatewayId !== null) {
-      assertWorkspaceGateway(tx, input.workspaceId, gatewayId);
+      await assertWorkspaceGateway(tx, input.workspaceId, gatewayId);
       assertFreeOnGateway(tx, {
         workspaceId: input.workspaceId,
         gatewayId,
         providerAgentId: input.providerAgentId,
       });
     }
-    const row = tx
+    const row = await tx
       .insert(agents)
       .values({
         ...commonValues(input),
@@ -585,12 +589,12 @@ function createRunnerBot(
  * 그 에이전트 세션 행들의 전달 커서(delivered_up_to)는 비운다 — 커서는 옛 Gateway 에서의 턴까지 올라 있고, 새(또는 되돌아온) Gateway 의
  * 전사에는 그 턴들이 없을 수 있다. 다음 런은 최근 대화를 전부 싣는다
  */
-export function moveAgentGateway(
+export async function moveAgentGateway(
   db: Db,
   input: { workspaceId: string; agentId: string; gatewayId: string },
-): { agent: Agent; previousGatewayId: string | null } {
-  return db.transaction((tx) => {
-    const current = tx
+): Promise<{ agent: Agent; previousGatewayId: string | null }> {
+  return db.tx(async (tx) => {
+    const current = await tx
       .select()
       .from(agents)
       .where(and(eq(agents.id, input.agentId), eq(agents.workspaceId, input.workspaceId)))
@@ -598,7 +602,7 @@ export function moveAgentGateway(
     if (!current) throw apiError("NOT_FOUND", "agent not found");
     if (current.provider !== "openclaw")
       throw apiError("VALIDATION", "only OpenClaw agents belong to a gateway", { field: "gatewayId" });
-    assertWorkspaceGateway(tx, input.workspaceId, input.gatewayId);
+    await assertWorkspaceGateway(tx, input.workspaceId, input.gatewayId);
     if (current.gatewayId === input.gatewayId)
       return { agent: apiAgent(tx, current), previousGatewayId: current.gatewayId };
     assertFreeOnGateway(tx, {
@@ -607,14 +611,18 @@ export function moveAgentGateway(
       providerAgentId: current.providerAgentId,
       exceptAgentId: current.id,
     });
-    const row = tx
+    const row = await tx
       .update(agents)
       .set({ gatewayId: input.gatewayId })
       .where(eq(agents.id, current.id))
       .returning()
       .get();
     if (!row) throw apiError("NOT_FOUND", "agent not found");
-    tx.update(agentSessions).set({ deliveredUpTo: null }).where(eq(agentSessions.agentId, current.id)).run();
+    await tx
+      .update(agentSessions)
+      .set({ deliveredUpTo: null })
+      .where(eq(agentSessions.agentId, current.id))
+      .run();
     return { agent: apiAgent(tx, row), previousGatewayId: current.gatewayId };
   });
 }

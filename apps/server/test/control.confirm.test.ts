@@ -86,7 +86,7 @@ describe("확인 카드", () => {
     (await wire(token)).emitWithAck("approval.resolve", { approvalId, decision } as never);
 
   it("에이전트 주체의 쓰기는 카드를 연다 — 시킨 사람·allow-once·deny 만, 연결 없음, 런은 awaiting_approval, 호출은 기다린다", async () => {
-    const { channel, agent, run, principal } = openRun(app, owner);
+    const { channel, agent, run, principal } = await openRun(app, owner);
     const requested = vi.fn();
     const off = app.bus.on("approval.requested", requested);
     const call = track(
@@ -153,8 +153,8 @@ describe("확인 카드", () => {
   });
 
   it("카드 기한 — OpenClaw(브리지) 주체는 5분, 러너 주체는 10분", async () => {
-    const bridge = openRun(app, owner);
-    const runner = openRun(app, owner);
+    const bridge = await openRun(app, owner);
+    const runner = await openRun(app, owner);
     const calls = [
       track(
         app.control.call({ ...bridge.principal, bridge: true }, "update_channel", {
@@ -182,7 +182,7 @@ describe("확인 카드", () => {
   });
 
   it("결정은 시킨 사람 본인만 — 남(admin)의 결정은 FORBIDDEN 이고 카드는 그대로, 「항상 허용」은 VALIDATION", async () => {
-    const { channel, run, principal } = openRun(app, owner);
+    const { channel, run, principal } = await openRun(app, owner);
     const call = track(app.control.call(principal, "update_channel", { channelId: channel.id, name: "x" }));
     const card = await cardOf(app, run.id);
     expect(await decide(ada.token, card.id, "allow-once")).toEqual({
@@ -210,7 +210,7 @@ describe("확인 카드", () => {
   });
 
   it("member 가 시킨 런의 카드는 그 member 가 결정한다 — wire 가 admin 을 요구하지 않는다", async () => {
-    const { channel, run, principal } = openRun(app, mia.id, {
+    const { channel, run, principal } = await openRun(app, mia.id, {
       channel: newChannel(app, { members: [mia.id] }),
     });
     const call = track(
@@ -229,7 +229,7 @@ describe("확인 카드", () => {
 
   it("Review Focus 2 — 기다리는 사이 시킨 사람이 강등되면 허용해도 FORBIDDEN, 아무것도 안 바뀐다", async () => {
     const boss = await userWithRole(app, `boss${uuid().slice(0, 4)}`, "admin");
-    const { channel, run, principal } = openRun(app, boss.id);
+    const { channel, run, principal } = await openRun(app, boss.id);
     const call = track(
       app.control.call(principal, "set_channel_prompt", { channelId: channel.id, prompt: "새 규칙" }),
     );
@@ -251,7 +251,7 @@ describe("확인 카드", () => {
   });
 
   it("Review Focus 2 — 기다리는 사이 런이 끝나면 카드는 cancelled, 호출은 EXPIRED(오케스트레이터 런 종료 배선)", async () => {
-    const { channel, run, principal } = openRun(app, owner);
+    const { channel, run, principal } = await openRun(app, owner);
     const call = track(
       app.control.call(principal, "update_channel", { channelId: channel.id, name: "끝난런" }),
     );
@@ -277,8 +277,8 @@ describe("확인 카드", () => {
 
   it("카드 출처 — 시킨 사람과 시작한 글, 끝난 런의 이름으로 온 릴레이 글이면 주의 줄", async () => {
     const channel = newChannel(app, { members: [mia.id] });
-    const a = newAgent(app);
-    const ops = newAgent(app);
+    const a = await newAgent(app);
+    const ops = await newAgent(app);
     for (const agent of [a, ops])
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const origin = await createUserMessage(app.db, app.bus, {
@@ -332,8 +332,8 @@ describe("확인 카드", () => {
 
   it("카드 출처 — 앞 런이 열린 채 쓴 릴레이 글이면 릴레이 줄만, 주의 줄 없음", async () => {
     const channel = newChannel(app, { members: [mia.id] });
-    const a = newAgent(app);
-    const ops = newAgent(app);
+    const a = await newAgent(app);
+    const ops = await newAgent(app);
     for (const agent of [a, ops])
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const origin = await createUserMessage(app.db, app.bus, {
@@ -388,7 +388,7 @@ describe("확인 카드", () => {
   });
 
   it("허용 뒤 상태를 다시 본다 — 런은 채널 A, 도구는 채널 B, 기다리는 사이 B 가 보관되면 CHANNEL_ARCHIVED, 아무것도 안 바뀐다", async () => {
-    const { channel: home, run, principal } = openRun(app, owner);
+    const { channel: home, run, principal } = await openRun(app, owner);
     const target = newChannel(app);
     const call = track(
       app.control.call(principal, "update_channel", { channelId: target.id, name: "보관뒤이름" }),
@@ -417,7 +417,7 @@ describe("확인 카드", () => {
 
   it("wire 결정 — 소켓이 붙은 채 시킨 사람이 비활성화되면 FORBIDDEN, 카드는 그대로", async () => {
     const leaver = await userWithRole(app, `leaver${uuid().slice(0, 4)}`, "member");
-    const { channel, run, principal } = openRun(app, leaver.id, {
+    const { channel, run, principal } = await openRun(app, leaver.id, {
       channel: newChannel(app, { members: [leaver.id] }),
     });
     const socket = await wire(leaver.token);
@@ -451,7 +451,7 @@ describe("확인 카드", () => {
         .all();
     const before = eventsOf(owner).at(0)?.count ?? 0;
     // 에이전트 주체(owner 가 시킨 런)가 채널 A 를 바꾼다
-    const { channel: a, run, principal } = openRun(app, owner);
+    const { channel: a, run, principal } = await openRun(app, owner);
     const call = track(app.control.call(principal, "update_channel", { channelId: a.id, name: "r1-a" }));
     const card = await cardOf(app, run.id);
     expect(await decide(ownerToken, card.id, "allow-once")).toMatchObject({ ok: true });
@@ -505,7 +505,7 @@ describe("확인 카드", () => {
       const channel = newChannel(app);
       const a = seedConversation(app.db, channel.id, { title: "A", createdAt: ago(60_000) });
       const b = seedConversation(app.db, channel.id, { title: "B" });
-      const { run, principal } = openRun(app, owner, { channel, conversationId: a });
+      const { run, principal } = await openRun(app, owner, { channel, conversationId: a });
       await allowed(
         run,
         app.control.call(principal, "update_channel", { channelId: channel.id, name: "x-새" }),
@@ -515,7 +515,7 @@ describe("확인 카드", () => {
     });
 
     it("다른 채널 Y 를 바꾸면 Y 의 최근 열린 세션, Y 에 열린 세션이 없으면 메시지 없이 운영 사건만", async () => {
-      const { run, principal, channel: x } = openRun(app, owner);
+      const { run, principal, channel: x } = await openRun(app, owner);
       const y = newChannel(app);
       const older = seedConversation(app.db, y.id, { title: "옛", createdAt: ago(60_000) });
       const recent = seedConversation(app.db, y.id, { title: "새" });
@@ -525,7 +525,7 @@ describe("확인 카드", () => {
       expect(noticesIn(channelConversation(app.db, x.id))).toEqual([]);
 
       // cardOf 는 그 런의 첫 카드를 찾는다 — 둘째 변경은 다른 런으로
-      const second = openRun(app, owner);
+      const second = await openRun(app, owner);
       const z = newChannel(app);
       await allowed(
         second.run,
@@ -556,7 +556,7 @@ describe("확인 카드 — 만료", () => {
   });
 
   it("기한이 지나면 카드는 expired, 호출은 EXPIRED, 런은 대기 직전 상태로", async () => {
-    const { channel, run, principal } = openRun(app, app.ownerUserId);
+    const { channel, run, principal } = await openRun(app, app.ownerUserId);
     const result = await app.control.call(principal, "update_channel", {
       channelId: channel.id,
       name: "늦음",
@@ -580,7 +580,7 @@ describe("확인 카드 — 재시작", () => {
   });
 
   it("이 프로세스가 기다리지 않는 카드(재시작 전에 연 것)도 recoverOnBoot 가 런을 닫을 때 cancelled", async () => {
-    const { channel, agent, run } = openRun(app, app.ownerUserId);
+    const { channel, agent, run } = await openRun(app, app.ownerUserId);
     const createdAt = new Date();
     // 확인 서비스를 거치지 않고 행만 연다 — 재시작 전 프로세스가 열고 사라진 카드
     const card = await app.services.approvals.openControl({

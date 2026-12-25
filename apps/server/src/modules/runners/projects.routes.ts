@@ -266,7 +266,7 @@ export async function addRunnerProject(
       isGit: check.isGitTop ?? false,
     });
     ctx.logger.info({ runnerId: tokenId, projectId: row.id, rootId: row.rootId }, "runner project added");
-    connectionsChangedOf(ctx)();
+    await connectionsChangedOf(ctx)();
     return apiProjectOf(ctx, row);
   });
 }
@@ -277,7 +277,7 @@ export async function renameRunnerProject(
   label: string,
 ): Promise<RunnerProject> {
   const renamed = renameProject(ctx.db, { workspaceId: ctx.workspaceId, id, label });
-  connectionsChangedOf(ctx)();
+  await connectionsChangedOf(ctx)();
   return apiProjectOf(ctx, renamed);
 }
 
@@ -312,7 +312,7 @@ export async function addRunnerWorktree(
       { projectId: row.id, parentId: parent.id, rootId: row.rootId },
       "runner worktree created",
     );
-    connectionsChangedOf(ctx)();
+    await connectionsChangedOf(ctx)();
     return apiProjectOf(ctx, row);
   });
 }
@@ -330,11 +330,11 @@ export async function archiveRunnerProjectAndNotify(
         { workspaceId: ctx.workspaceId, id, ...(keepFolder ? { keepFolder: true } : {}) },
         viaRunnerOf(ctx),
       );
-      connectionsChangedOf(ctx)();
+      await connectionsChangedOf(ctx)();
       return apiProjectOf(ctx, archived);
     } catch (err) {
       // 정리 실패 사유가 그 줄에 남았다 — 열린 「연결」 탭이 다시 받게
-      connectionsChangedOf(ctx)();
+      await connectionsChangedOf(ctx)();
       throw err;
     }
   });
@@ -369,7 +369,7 @@ export async function startRunnerUpdate(
       send: () => askRunner(ctx.runners, (api) => api.runnerUpdate(id, target.latest)),
       onLate: connectionsChangedOf(ctx),
     });
-    connectionsChangedOf(ctx)();
+    await connectionsChangedOf(ctx)();
     return view;
   });
 }
@@ -480,8 +480,8 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       // 묻지 않았으면 latestVersion 없이 답한다(웹은 판 줄을 숨긴다)
       const peeked = ctx.latest.peek();
       if (!peeked.fresh)
-        void ctx.latest.get().then((value) => {
-          if (value !== peeked.value) connectionsChanged();
+        void ctx.db.detached(async () => {
+          if ((await ctx.latest.get()) !== peeked.value) await ctx.db.section(connectionsChanged);
         });
       const latestVersion = peeked.value;
       return {
@@ -673,7 +673,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       const { id } = parseParams(ProjectParams, request.params);
       manageProject(request, id);
       await hideProject(ctx.db, ctx.workspaceId, id);
-      connectionsChanged();
+      await connectionsChanged();
       return { ok: true };
     }),
   );
@@ -686,7 +686,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       const { id } = parseParams(RunnerParams, request.params);
       manageRunner(request, id);
       const hidden = await hideArchivedProjects(ctx.db, ctx.workspaceId, id);
-      if (hidden > 0) connectionsChanged();
+      if (hidden > 0) await connectionsChanged();
       return { hidden };
     }),
   );
@@ -706,7 +706,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
         const isGit = check.isGitTop ?? false;
         if (isGit !== project.isGit) {
           setProjectIsGit(ctx.db, project.id, isGit);
-          connectionsChanged();
+          await connectionsChanged();
         }
       }
       return check;
@@ -777,7 +777,7 @@ export function registerRunnerAdminRoutes(fastify: FastifyInstance, ctx: RunnerA
       );
       // 에이전트 응답의 runner(묶인 러너 라벨)가 바뀌었다
       if (agentIds.length > 0) await ctx.bus.emit("agents.changed", {});
-      connectionsChanged();
+      await connectionsChanged();
       return { project: apiProject(moved) };
     }),
   );

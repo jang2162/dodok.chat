@@ -274,7 +274,11 @@ export function createRouter(deps: RouterDeps): Router {
         // 관문이 막으면(null) 알림은 관문이 이미 남겼다 — 여기서는 넘어간다
         for (const plan of plans) {
           if (requestedBy !== undefined) {
-            const block = directRunBlock(db, { channelId: channel.id, agentId: plan.agentId, requestedBy });
+            const block = await directRunBlock(db, {
+              channelId: channel.id,
+              agentId: plan.agentId,
+              requestedBy,
+            });
             if (block !== null) {
               await createSystemMessage(db, bus, {
                 conversationId: message.conversationId,

@@ -96,15 +96,15 @@ function insertAttachment(
   return toAttachment(row);
 }
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const adapter = new FakeAdapter();
   const logger = { warn: vi.fn() };
   const { workspaceId, userId, agentId: devId, channelId } = seedChannelWithAgent(db);
   // providerAgentId·name 을 handle 과 다르게 두어 각 필드의 출처를 가른다
-  db.update(agents).set({ providerAgentId: "dev-main", name: "Dev" }).where(eq(agents.id, devId)).run();
-  const fin = createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
+  await db.update(agents).set({ providerAgentId: "dev-main", name: "Dev" }).where(eq(agents.id, devId)).run();
+  const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
   addMember(db, channelId, { memberType: "agent", memberId: fin.id }, logger);
 
   let n = 0;
@@ -187,7 +187,7 @@ function setup() {
 
 describe("buildInboundDeliver", () => {
   it("메시지 트리거: 봉투 필드와 message 를 채우고 InboundDeliver 계약을 통과한다", async () => {
-    const { channelId, devId, finId, say, agentSays, deliver } = setup();
+    const { channelId, devId, finId, say, agentSays, deliver } = await setup();
     const trigger = await say("@dev @fin 안녕 @nobody");
     const { inbound, run } = await deliver({ message: trigger });
 
@@ -241,7 +241,7 @@ describe("buildInboundDeliver", () => {
   });
 
   it("recentMessages 는 트리거 이전 normal 메시지 최근 20개 — 시스템·트리거·이후 메시지 제외, 오름차순, renderForAgent", async () => {
-    const { db, bus, channelId, devId, say, agentSays, deliver } = setup();
+    const { db, bus, channelId, devId, say, agentSays, deliver } = await setup();
     for (let i = 1; i <= 20; i++) await say(`m${i}`);
     await createSystemMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
@@ -273,7 +273,7 @@ describe("buildInboundDeliver", () => {
 
   describe("첨부(스펙 4.5)", () => {
     it("트리거 메시지의 첨부는 message.attachments 에 그대로 — 사람 이미지도, 릴레이된 에이전트 이미지도", async () => {
-      const { db, bus, channelId, userId, devId, finId, deliver } = setup();
+      const { db, bus, channelId, userId, devId, finId, deliver } = await setup();
       const img = insertAttachment(db, { channelId, uploaderId: userId });
       const mine = await createUserMessage(db, bus, {
         conversationId: channelConversation(db, channelId),
@@ -304,7 +304,7 @@ describe("buildInboundDeliver", () => {
     });
 
     it("이전 메시지 줄은 자리표시로만 — 「본문\n[이미지 2장] [파일: a.pdf]」, 본문이 비면 자리표시만, 경로·URL 은 어디에도 없다", async () => {
-      const { db, bus, channelId, userId, devId, say, deliver } = setup();
+      const { db, bus, channelId, userId, devId, say, deliver } = await setup();
       const withBody = await createAgentMessage(db, bus, {
         conversationId: channelConversation(db, channelId),
         agentId: devId,
@@ -351,8 +351,8 @@ describe("buildInboundDeliver", () => {
       expect(texts).not.toMatch(/(^|\s)\//m);
     });
 
-    it("attachmentPlaceholder — 이미지는 장 수 하나로, 파일은 이름마다, 없으면 빈 문자열", () => {
-      const { db, channelId } = setup();
+    it("attachmentPlaceholder — 이미지는 장 수 하나로, 파일은 이름마다, 없으면 빈 문자열", async () => {
+      const { db, channelId } = await setup();
       const image = insertAttachment(db, { channelId, uploaderType: "bridge" });
       const file = (name: string) =>
         insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name });
@@ -365,7 +365,7 @@ describe("buildInboundDeliver", () => {
   });
 
   it("participants 는 채널 멤버 전부이고 isSelf 는 이 런의 에이전트 하나", async () => {
-    const { finId, say, deliver } = setup();
+    const { finId, say, deliver } = await setup();
     const trigger = await say("@fin 안녕");
 
     const { inbound } = await deliver({ message: trigger }, { run: { agentId: finId } });
@@ -378,7 +378,7 @@ describe("buildInboundDeliver", () => {
   });
 
   it("context.timeZone 은 워크스페이스 시간대 — 운영 설정을 바꾸면 따라온다(헤더 시각 기준)", async () => {
-    const { db, workspaceId, say, deliver } = setup();
+    const { db, workspaceId, say, deliver } = await setup();
     expect((await deliver({ message: await say("@dev 하나") })).inbound.context.timeZone).toBe("Asia/Seoul");
     patchOpsSettings(db, workspaceId, { timeZone: "America/New_York" });
     expect((await deliver({ message: await say("@dev 둘") })).inbound.context.timeZone).toBe(
@@ -387,7 +387,7 @@ describe("buildInboundDeliver", () => {
   });
 
   it("relayRules — allowPairs 가 all 이면 최대 턴만", async () => {
-    const { db, channelId, say, deliver } = setup();
+    const { db, channelId, say, deliver } = await setup();
     expect((await deliver({ message: await say("@dev") })).inbound.context.relayRules).toBe(
       "다른 에이전트에게 일을 넘길 때만 @핸들을 쓰세요 — @멘션하면 그 에이전트가 이어받습니다(최대 4턴). 언급만 할 때는 @ 없이 이름만 쓰세요.",
     );
@@ -396,10 +396,15 @@ describe("buildInboundDeliver", () => {
   });
 
   it("relayRules — allowPairs 제한이면 이 에이전트가 부를 수 있는 채널 에이전트 핸들을 나열한다", async () => {
-    const { db, workspaceId, userId, logger, channelId, devId, finId, say, deliver } = setup();
-    const ops = createAgent(db, { workspaceId, providerAgentId: "ops", handle: "ops", name: "Ops" });
+    const { db, workspaceId, userId, logger, channelId, devId, finId, say, deliver } = await setup();
+    const ops = await createAgent(db, { workspaceId, providerAgentId: "ops", handle: "ops", name: "Ops" });
     addMember(db, channelId, { memberType: "agent", memberId: ops.id }, logger);
-    const ghost = createAgent(db, { workspaceId, providerAgentId: "ghost", handle: "ghost", name: "Ghost" }); // 채널 밖
+    const ghost = await createAgent(db, {
+      workspaceId,
+      providerAgentId: "ghost",
+      handle: "ghost",
+      name: "Ghost",
+    }); // 채널 밖
     updateChannel(db, channelId, {
       relayPolicy: {
         maxRelayTurns: 2,
@@ -428,7 +433,7 @@ describe("buildInboundDeliver", () => {
   });
 
   it("channelPrompt 는 needsPromptContext 이고 채널 prompt 가 있을 때만", async () => {
-    const { db, channelId, say, deliver } = setup();
+    const { db, channelId, say, deliver } = await setup();
     const trigger = await say("@dev");
     expect(
       (await deliver({ message: trigger }, { needsPromptContext: true })).inbound.context,
@@ -445,7 +450,7 @@ describe("buildInboundDeliver", () => {
   });
 
   it("promptOverride 는 이 에이전트 멤버에 있으면 needsPromptContext 와 무관하게 항상", async () => {
-    const { db, logger, channelId, devId, finId, say, deliver } = setup();
+    const { db, logger, channelId, devId, finId, say, deliver } = await setup();
     updateAgentMember(db, channelId, devId, { promptOverride: "리뷰어처럼 답해" }, logger);
     const trigger = await say("@dev @fin");
 
@@ -462,7 +467,7 @@ describe("buildInboundDeliver", () => {
   });
 
   it("gather trigger: system author, interaction kind, recent messages include member replies after M", async () => {
-    const { channelId, devId, finId, say, agentSays, deliver } = setup();
+    const { channelId, devId, finId, say, agentSays, deliver } = await setup();
     await say("m1");
     const m = await agentSays(devId, "@fin 맡김");
     await agentSays(finId, "fin 의 보고");
@@ -487,7 +492,7 @@ describe("buildInboundDeliver", () => {
   });
 
   it("상호작용·이어가기 트리거: 누른 사람이 author, text 는 interactionText, ts 는 now, recentMessages 는 그 메시지까지", async () => {
-    const { db, bus, channelId, devId, finId, say, deliver, interactionOn } = setup();
+    const { db, bus, channelId, devId, finId, say, deliver, interactionOn } = await setup();
     await say("m1");
     const card = await createAgentMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
@@ -563,7 +568,7 @@ describe("buildInboundDeliver", () => {
 
   describe("스레드 런(스펙 2.3)", () => {
     it("threadId·스레드 세션 키, context.thread 는 루트와 트리거 앞 스레드 답글, 채널 대화(recentMessages)는 빈 배열", async () => {
-      const { db, bus, channelId, devId, finId, say, agentSays, deliver } = setup();
+      const { db, bus, channelId, devId, finId, say, agentSays, deliver } = await setup();
       await say("채널 앞");
       const root = await agentSays(finId, "루트 본문 @dev");
       const other = await say("다른 루트");
@@ -601,7 +606,7 @@ describe("buildInboundDeliver", () => {
     });
 
     it("스레드 최근 메시지는 트리거 앞 최대 20개, 루트 본문은 4,000자에서 자른다", async () => {
-      const { say, deliver } = setup();
+      const { say, deliver } = await setup();
       const root = await say("가".repeat(4100));
       for (let i = 1; i <= 22; i++) await say(`r${i}`, root.id);
       const trigger = await say("@dev 마지막", root.id);
@@ -614,7 +619,7 @@ describe("buildInboundDeliver", () => {
     });
 
     it("상호작용 트리거가 스레드 안 카드면 그 카드까지의 스레드 답글", async () => {
-      const { db, bus, channelId, devId, say, deliver, interactionOn } = setup();
+      const { db, bus, channelId, devId, say, deliver, interactionOn } = await setup();
       const root = await say("루트");
       await say("앞 답", root.id);
       const card = await createAgentMessage(db, bus, {
@@ -642,7 +647,7 @@ describe("buildInboundDeliver", () => {
     });
 
     it("채널 런의 recentMessages 에는 스레드 답글이 없다 — threadId·thread 도 없다", async () => {
-      const { say, deliver } = setup();
+      const { say, deliver } = await setup();
       const root = await say("루트");
       await say("스레드 답", root.id);
       const trigger = await say("@dev 채널");
@@ -654,7 +659,7 @@ describe("buildInboundDeliver", () => {
   });
 
   describe("자동화 작성자(자동화 스펙 「인바운드 작성자」 절)", () => {
-    const automationIn = (t: ReturnType<typeof setup>, name: string) => {
+    const automationIn = async (t: Awaited<ReturnType<typeof setup>>, name: string) => {
       const now = new Date();
       return insertAutomation(t.db, {
         id: uuid(),
@@ -671,9 +676,9 @@ describe("buildInboundDeliver", () => {
     };
 
     it("트리거·최근 대화의 자동화 글은 system:automation 꼴 — displayName 은 「자동화 <이름>」", async () => {
-      const t = setup();
-      const morning = automationIn(t, "아침 점검");
-      const deploy = automationIn(t, "배포 알림");
+      const t = await setup();
+      const morning = await automationIn(t, "아침 점검");
+      const deploy = await automationIn(t, "배포 알림");
       const earlier = await createAutomationMessage(t.db, t.bus, {
         conversationId: t.conversationId,
         automationId: deploy.id,
@@ -701,14 +706,14 @@ describe("buildInboundDeliver", () => {
     });
 
     it("[Review Focus 5] 자동화를 지운 뒤 그 글이 문맥에 실려도 던지지 않는다 — displayName 「자동화」", async () => {
-      const t = setup();
-      const gone = automationIn(t, "지울 것");
+      const t = await setup();
+      const gone = await automationIn(t, "지울 것");
       const old = await createAutomationMessage(t.db, t.bus, {
         conversationId: t.conversationId,
         automationId: gone.id,
         bodyMd: "옛 알림",
       });
-      deleteAutomation(t.db, t.workspaceId, gone.id);
+      await deleteAutomation(t.db, t.workspaceId, gone.id);
       const trigger = await t.say("@dev 위 알림 봐 줘");
       const { inbound } = await t.deliver({ message: trigger });
       expect(InboundDeliver.safeParse(inbound).success).toBe(true);
@@ -731,9 +736,9 @@ describe("buildInboundDeliver", () => {
 
 describe("buildInboundDeliver — 세션에 초대한 에이전트 [세션 에이전트 초대 스펙 5.2]", () => {
   /** guest 는 채널 밖 에이전트 — 세션 A(channelConversation)에만 초대한다. B 는 같은 채널의 다른 세션 */
-  function inviteSetup() {
-    const t = setup();
-    const guest = createAgent(t.db, {
+  async function inviteSetup() {
+    const t = await setup();
+    const guest = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "guest",
       handle: "guest",
@@ -771,7 +776,7 @@ describe("buildInboundDeliver — 세션에 초대한 에이전트 [세션 에�
   }
 
   it("그 세션의 실행 참여자에 초대한 에이전트가 invited 로 실린다 — 자기 자신이어도", async () => {
-    const t = inviteSetup();
+    const t = await inviteSetup();
     const fromDev = await t.deliverIn(t.conversationId, t.devId, "@dev @guest 봐 줘");
     expect(fromDev.context.participants).toEqual([
       { type: "user", handle: "owner", displayName: "owner", isSelf: false },
@@ -792,14 +797,14 @@ describe("buildInboundDeliver — 세션에 초대한 에이전트 [세션 에�
   });
 
   it("같은 채널의 다른 세션 실행에는 초대한 에이전트가 참여자에 없다 [Review Focus 1]", async () => {
-    const t = inviteSetup();
+    const t = await inviteSetup();
     const inbound = await t.deliverIn(t.sessionB, t.devId, "@dev 다른 세션");
     expect(inbound.context.participants.map((p) => p.handle)).toEqual(["owner", "dev", "fin"]);
     expect(inbound.context.participants.some((p) => "invited" in p)).toBe(false);
   });
 
   it("허용 목록 채널의 릴레이 규칙 — 채널 에이전트는 초대한 에이전트를, 초대한 에이전트는 그 세션의 다른 에이전트 모두를 부를 수 있다(I11)", async () => {
-    const t = inviteSetup();
+    const t = await inviteSetup();
     updateChannel(t.db, t.channelId, {
       relayPolicy: { maxRelayTurns: 3, allowPairs: [{ from: t.devId, to: t.finId }] },
     });
@@ -893,7 +898,7 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
       })
       .run();
     await db.insert(memberships).values({ id: uuid(), workspaceId, userId: otherId, role: "member" }).run();
-    const direct = createDirectChannelForTest(db, {
+    const direct = await createDirectChannelForTest(db, {
       workspaceId,
       createdBy: userId,
       userIds: [otherId],
@@ -951,7 +956,7 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
       await db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, agentId)).get()
     )?.gatewayId as string;
     await db.update(gateways).set({ ownerUserId: userId }).where(eq(gateways.id, gatewayId)).run();
-    const guest = createAgent(db, {
+    const guest = await createAgent(db, {
       gatewayId,
       workspaceId,
       providerAgentId: "guest",
@@ -990,7 +995,7 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
     const gatewayId = (
       await db.select({ gatewayId: agents.gatewayId }).from(agents).where(eq(agents.id, agentId)).get()
     )?.gatewayId as string;
-    const guest = createAgent(db, {
+    const guest = await createAgent(db, {
       gatewayId,
       workspaceId,
       providerAgentId: "guest",
@@ -1023,7 +1028,7 @@ describe("buildInboundDeliver — DM(에이전트 DM 계획 PD8)", () => {
         createdAt: new Date(),
       })
       .run();
-    const fin = createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
+    const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
     for (const [memberType, memberId] of [
       ["user", other],
       ["agent", fin.id],
@@ -1204,7 +1209,11 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
       })
       .run();
     await db.insert(memberships).values({ id: uuid(), workspaceId, userId: otherId, role: "member" }).run();
-    const direct = createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [otherId] });
+    const direct = await createDirectChannelForTest(db, {
+      workspaceId,
+      createdBy: userId,
+      userIds: [otherId],
+    });
     const secret = await post(channelConversation(db, direct.id), "그룹 DM 글");
     const trigger = await post(general, `@dev ${url(secret)}`);
     expect((await expand(trigger)).linkedMessages?.map((m) => m.messageId)).toEqual([secret.id]);
@@ -1255,7 +1264,7 @@ describe("buildInboundDeliver — 링크한 메시지(메시지 링크 스펙 �
     const open = await post(general, "공개 글");
     const secret = await post(dmConv, "DM 글");
     const now = new Date();
-    const automation = insertAutomation(db, {
+    const automation = await insertAutomation(db, {
       id: uuid(),
       workspaceId,
       name: "아침",
@@ -1334,7 +1343,7 @@ describe("전달 커서 — deliveredCursorOf·withDeliveredUpTo", () => {
 });
 
 describe("buildInboundDeliver — 서브세션 [서브세션 계획 Task 7]", () => {
-  async function subsessionOf(t: ReturnType<typeof setup>, opts: { delegator: boolean }) {
+  async function subsessionOf(t: Awaited<ReturnType<typeof setup>>, opts: { delegator: boolean }) {
     const { db, channelId, devId } = t;
     const fin = (await db.select({ id: agents.id }).from(agents).where(eq(agents.handle, "fin")).get())
       ?.id as string;
@@ -1380,7 +1389,7 @@ describe("buildInboundDeliver — 서브세션 [서브세션 계획 Task 7]", ()
   }
 
   it("a run in a subsession carries the parent title, the delegator and the depth — and only the brief, not the parent's messages", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("본 세션의 긴 보고 — 서브세션에 새면 안 된다");
     const inbound = await subsessionOf(t, { delegator: true });
     expect(InboundDeliver.safeParse(inbound).success).toBe(true);
@@ -1390,7 +1399,7 @@ describe("buildInboundDeliver — 서브세션 [서브세션 계획 Task 7]", ()
   });
 
   it("a person-opened subsession has no delegator, and a main-session run has no subsession field", async () => {
-    const t = setup();
+    const t = await setup();
     expect((await subsessionOf(t, { delegator: false })).subsession).toEqual({
       parentTitle: "테스트 세션",
       depth: 1,

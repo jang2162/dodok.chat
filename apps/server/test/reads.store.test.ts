@@ -355,7 +355,7 @@ describe("unreadFor", () => {
 
   it("direct 는 남이 쓴 보통 메시지(사람·에이전트, 스레드 답글 포함)를 모두 배지로 센다 — 자기 글·시스템 메시지는 아니다(사람 간 DM 스펙 7.2)", async () => {
     const { db, workspaceId, a, b, agentId } = setup();
-    const direct = createDirectChannelForTest(db, {
+    const direct = await createDirectChannelForTest(db, {
       workspaceId,
       createdBy: a,
       userIds: [b],

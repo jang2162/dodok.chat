@@ -21,7 +21,7 @@ export function registerDirectRoutes(fastify: FastifyInstance, ctx: DirectRouteC
     read,
     inSection(ctx.db, async (request): Promise<DirectList> => {
       const user = sessionUser(request);
-      return { directs: listDirects(ctx.db, user.workspaceId, user.id, user.role) };
+      return { directs: await listDirects(ctx.db, user.workspaceId, user.id, user.role) };
     }),
   );
 
@@ -32,7 +32,7 @@ export function registerDirectRoutes(fastify: FastifyInstance, ctx: DirectRouteC
     inSection(ctx.db, async (request): Promise<OpenDirectResult> => {
       const user = sessionUser(request);
       const { userIds, agentIds } = parseBody(CreateDirectBody, request.body);
-      const result = openDirect(ctx.db, {
+      const result = await openDirect(ctx.db, {
         workspaceId: user.workspaceId,
         userId: user.id,
         userIds,

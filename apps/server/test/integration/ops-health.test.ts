@@ -40,10 +40,10 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
       .from(opsEvents)
       .where(eq(opsEvents.kind, kind as never))
       .all();
-  const until = async <T>(read: () => T | undefined, what: string, ms = 5_000): Promise<T> => {
+  const until = async <T>(read: () => Promise<T | undefined>, what: string, ms = 5_000): Promise<T> => {
     const end = Date.now() + ms;
     for (;;) {
-      const value = read();
+      const value = await read();
       if (value !== undefined) return value;
       if (Date.now() > end) throw new Error(`기다림 초과: ${what}`);
       await new Promise((r) => setTimeout(r, 20));
@@ -121,7 +121,7 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
     );
     expect(await log.terminal(queued.id)).toMatchObject({ status: "error" });
     const [row] = await until(
-      () => (eventsOf(l, "run_failed").length > 0 ? eventsOf(l, "run_failed") : undefined),
+      async () => (eventsOf(l, "run_failed").length > 0 ? eventsOf(l, "run_failed") : undefined),
       "run_failed",
     );
     expect(row).toMatchObject({
@@ -133,23 +133,24 @@ describe("운영 안정성 — 끊김·실패한 런·Gateway 버전·디스크"
   });
 
   it("Gateway 버전 — 핀과 같으면 사건 없이 그 Gateway 에 기억만, 다르면 그 Gateway 의 gateway_version_untested", async () => {
-    const lastVersion = (l: LiveApp) => getGatewayRow(l.app.db, l.app.workspaceId, l.gatewayId)?.lastVersion;
+    const lastVersion = async (l: LiveApp) =>
+      (await getGatewayRow(l.app.db, l.app.workspaceId, l.gatewayId))?.lastVersion;
     const pinned = await boot();
-    await until(() => lastVersion(pinned), "기억");
-    expect(lastVersion(pinned)).toBe(OPENCLAW_PINNED_VERSION);
+    await until(async () => lastVersion(pinned), "기억");
+    expect(await lastVersion(pinned)).toBe(OPENCLAW_PINNED_VERSION);
     expect(eventsOf(pinned, "gateway_version_untested")).toEqual([]);
     await pinned.close();
 
     const drifted = await boot({ serverVersion: "2026.9.5" });
     const [row] = await until(
-      () =>
+      async () =>
         eventsOf(drifted, "gateway_version_untested").length > 0
           ? eventsOf(drifted, "gateway_version_untested")
           : undefined,
       "untested",
     );
     expect(row).toMatchObject({ key: `gateway:${drifted.gatewayId}:2026.9.5`, severity: "info" });
-    expect(lastVersion(drifted)).toBe("2026.9.5");
+    expect(await lastVersion(drifted)).toBe("2026.9.5");
   });
 
   it("createApp 은 첫 디스크 측정이 끝나야 풀린다 — 부팅 직후 disk() 가 unknown 이 아니다", async () => {

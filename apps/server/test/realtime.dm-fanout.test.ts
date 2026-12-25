@@ -64,7 +64,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     for (const who of WHO) sockets[who] = await connectWire(app, tokens[who]);
     seen = Object.fromEntries(WHO.map((who) => [who, recordEvents(sockets[who], EVENTS)])) as typeof seen;
   };
-  const newAgent = () =>
+  const newAgent = async () =>
     createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
@@ -73,7 +73,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
       name: `fan${n}`,
     });
   const dm = async () => {
-    const agent = newAgent();
+    const agent = await newAgent();
     const channel = await createDmChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       ownerId: ids.mia,
@@ -250,7 +250,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
     const d = await dm();
     const p = plain();
     // 일반 채널에도 OpenClaw 에이전트가 있어야 보낼 Gateway 가 생긴다
-    const plainAgent = newAgent();
+    const plainAgent = await newAgent();
     addMember(app.db, p.id, { memberType: "agent", memberId: plainAgent.id }, app.logger);
     const failing = {
       db: app.db,
@@ -367,9 +367,9 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   // ── 사람 DM·그룹 DM(direct) — 사람 참여자 mia·member 의 user 룸으로만, 모르는 kind 는 아무에게도(사람 간 DM 스펙 7.3, 계획 PH11) ──
 
   /** mia·member 와 에이전트 하나의 그룹 direct — 에이전트가 있어야 프롬프트 동기화(Gateway)가 생긴다 */
-  const direct = () => {
-    const agent = newAgent();
-    const channel = createDirectChannelForTest(app.db, {
+  const direct = async () => {
+    const agent = await newAgent();
+    const channel = await createDirectChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       createdBy: ids.mia,
       userIds: [ids.member],
@@ -387,7 +387,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
   type Target = { channel: ReturnType<typeof plain>; conversationId: string };
   /** direct·zzz 쪽을 먼저 내고 일반 채널을 뒤에 낸다 — both 와 같은 까닭으로 뒤의 것이 모두에게 닿으면 앞의 것도 닿아 있다 */
   const trio = async (event: keyof ServerToClientEvents, emit: (target: Target) => Promise<void>) => {
-    const d = direct();
+    const d = await direct();
     const z = unknownKind();
     const made = plain();
     const p = { channel: made, conversationId: seedConversation(app.db, made.id) };
@@ -477,7 +477,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("비활성화된 참여자의 user 룸에는 direct 의 채널 사실이 가지 않는다(소켓이 붙어 있어도)", async () => {
     await connectAll();
-    const d = direct();
+    const d = await direct();
     const p = plain();
     const deactivated = () =>
       app.db
@@ -506,11 +506,11 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("system.notice — direct 의 Gateway 반영 실패는 사람 참여자에게만 「DM」 으로, 모르는 kind 는 아무에게도", async () => {
     await connectAll();
-    const d = direct();
+    const d = await direct();
     const z = unknownKind();
-    addMember(app.db, z.channel.id, { memberType: "agent", memberId: newAgent().id }, app.logger);
+    addMember(app.db, z.channel.id, { memberType: "agent", memberId: (await newAgent()).id }, app.logger);
     const p = plain();
-    addMember(app.db, p.id, { memberType: "agent", memberId: newAgent().id }, app.logger);
+    addMember(app.db, p.id, { memberType: "agent", memberId: (await newAgent()).id }, app.logger);
     const failing = {
       db: app.db,
       bus: app.bus,
@@ -540,7 +540,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("ops.event control_change — direct 의 제어 쓰기는 VALIDATION 이고 운영 사건이 생기지 않는다", async () => {
     await connectAll();
-    const d = direct();
+    const d = await direct();
     const p = plain();
     expect(
       await app.control.call({ userId: ids.mia, via: "pat" }, "update_channel", {
@@ -572,7 +572,7 @@ describe("DM 팬아웃 — 채널 사실은 DM 주인에게만", () => {
 
   it("확인 카드 — direct 런의 제어 쓰기 카드는 사람 참여자만 받고, 출처 줄은 #direct 가 아니라 「DM」", async () => {
     await connectAll();
-    const d = direct();
+    const d = await direct();
     const root = await createUserMessage(app.db, app.bus, {
       conversationId: d.conversationId,
       authorId: ids.mia,

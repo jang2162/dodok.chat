@@ -155,7 +155,7 @@ describe("운영 API /api/v1/ops", () => {
         createdBy: ownerId,
         name: `s${uuid()}`,
       });
-      const agent = createAgent(app.db, {
+      const agent = await createAgent(app.db, {
         workspaceId: app.workspaceId,
         providerAgentId: `a${uuid()}`,
         handle: "alpha",
@@ -260,7 +260,7 @@ describe("운영 API /api/v1/ops", () => {
         hour: "2-digit",
         minute: "2-digit",
       }).format(d);
-    const addAutomation = (name: string, over: Partial<NewAutomationRow> = {}) => {
+    const addAutomation = async (name: string, over: Partial<NewAutomationRow> = {}) => {
       const channel = createChannel(app.db, {
         workspaceId: app.workspaceId,
         createdBy: ownerId,
@@ -289,19 +289,19 @@ describe("운영 API /api/v1/ops", () => {
 
     it("timeZone 만 보내도 저장하고 한도는 그대로 — 켜진 예약의 다음 시각을 새 시간대로 다시 센다", async () => {
       await call(owner, "PATCH", "/settings", { dailyRunLimit: 42, timeZone: "Asia/Seoul" });
-      const on = addAutomation(`켜짐-${uuid()}`);
-      const off = addAutomation(`꺼짐-${uuid()}`, { enabled: false, nextRunAt: null });
+      const on = await addAutomation(`켜짐-${uuid()}`);
+      const off = await addAutomation(`꺼짐-${uuid()}`, { enabled: false, nextRunAt: null });
       const res = await call(owner, "PATCH", "/settings", { timeZone: "America/New_York" });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ dailyRunLimit: 42, timeZone: "America/New_York" });
       expect(settings()).toEqual({ dailyRunLimit: 42, timeZone: "America/New_York" });
       // 웹은 운영 상태로 지금 시간대를 읽는다(시간대 선택기·자동화 다음 실행 표기) — 저장한 정규형 그대로
       expect(OpsStatus.parse((await call(owner, "GET", "/status")).json()).timeZone).toBe("America/New_York");
-      const moved = getAutomation(app.db, app.workspaceId, on.id)?.nextRunAt;
+      const moved = (await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt;
       expect(moved).not.toEqual(on.nextRunAt);
       expect(wallInNewYork(moved as Date)).toBe("09:00");
       expect((moved as Date).getTime()).toBeGreaterThan(Date.now() - 60_000);
-      expect(getAutomation(app.db, app.workspaceId, off.id)?.nextRunAt).toBeNull();
+      expect((await getAutomation(app.db, app.workspaceId, off.id))?.nextRunAt).toBeNull();
     });
 
     it("한도와 함께 보내면 둘 다 저장한다 — 시간대는 정규형으로", async () => {
@@ -313,7 +313,7 @@ describe("운영 API /api/v1/ops", () => {
 
     it("모르는 이름·고정 오프셋은 400 VALIDATION — 같이 보낸 한도도, 예약 시각도 바꾸지 않는다", async () => {
       await call(owner, "PATCH", "/settings", { dailyRunLimit: 11, timeZone: "Asia/Seoul" });
-      const on = addAutomation(`그대로-${uuid()}`);
+      const on = await addAutomation(`그대로-${uuid()}`);
       for (const body of [
         { timeZone: "Mars/Base" },
         { dailyRunLimit: 6, timeZone: "Mars/Base" },
@@ -325,21 +325,23 @@ describe("운영 API /api/v1/ops", () => {
         expect(res.json().code).toBe("VALIDATION");
       }
       expect(settings()).toEqual({ dailyRunLimit: 11, timeZone: "Asia/Seoul" });
-      expect(getAutomation(app.db, app.workspaceId, on.id)?.nextRunAt).toEqual(on.nextRunAt);
+      expect((await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt).toEqual(on.nextRunAt);
     });
 
     it("시간대가 그대로면(정규형 기준) 다음 시각을 다시 세지 않는다 — 기한이 막 지나 틱을 기다리는 회차가 내일로 밀리지 않게", async () => {
       await call(owner, "PATCH", "/settings", { timeZone: "Asia/Seoul" });
-      const waiting = addAutomation(`기다림-${uuid()}`, { nextRunAt: new Date(Date.now() - 20_000) });
+      const waiting = await addAutomation(`기다림-${uuid()}`, { nextRunAt: new Date(Date.now() - 20_000) });
       for (const timeZone of ["Asia/Seoul", "asia/seoul"]) {
         const res = await call(owner, "PATCH", "/settings", { dailyRunLimit: 12, timeZone });
         expect(res.statusCode).toBe(200);
       }
-      expect(getAutomation(app.db, app.workspaceId, waiting.id)?.nextRunAt).toEqual(waiting.nextRunAt);
+      expect((await getAutomation(app.db, app.workspaceId, waiting.id))?.nextRunAt).toEqual(
+        waiting.nextRunAt,
+      );
     });
 
     it("저장된 시간대가 이 서버가 모르는 이름이어도 한도만 바꾸는 PATCH 는 200 — 응답은 읽기와 같은 폴백, 예약 시각 그대로", async () => {
-      const on = addAutomation(`모르는-${uuid()}`);
+      const on = await addAutomation(`모르는-${uuid()}`);
       app.db
         .update(workspaces)
         .set({ opsJson: JSON.stringify({ dailyRunLimit: 300, timeZone: "Mars/Base" }) })
@@ -349,7 +351,7 @@ describe("운영 API /api/v1/ops", () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul" });
       expect(settings()).toEqual({ dailyRunLimit: 7, timeZone: "Asia/Seoul" });
-      expect(getAutomation(app.db, app.workspaceId, on.id)?.nextRunAt).toEqual(on.nextRunAt);
+      expect((await getAutomation(app.db, app.workspaceId, on.id))?.nextRunAt).toEqual(on.nextRunAt);
     });
 
     it("member 의 시간대 PATCH 는 403 이고 바꾸지 않는다", async () => {
@@ -440,7 +442,7 @@ describe("운영 API /api/v1/ops", () => {
         createdBy: ownerId,
         name: `r${uuid()}`,
       });
-      const agent = createAgent(app.db, {
+      const agent = await createAgent(app.db, {
         workspaceId: app.workspaceId,
         providerAgentId: `b${uuid()}`,
         handle: "bravo",

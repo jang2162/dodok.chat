@@ -35,13 +35,13 @@ import { seedConversation, seedWorkspace } from "./helpers/seed";
 const NOW = new Date("2026-09-25T12:00:00+09:00");
 const DAY = 86_400_000;
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const other = createChannel(db, { workspaceId, createdBy: userId, name: "random" });
-  const dev = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
+  const dev = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
   addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, { warn: () => {} });
   // 채널마다 세션 하나
   const conversationOf: Record<string, string> = {
@@ -98,7 +98,7 @@ const ftsCount = (db: Db) => db.get<{ n: number }>(sql`SELECT count(*) AS n FROM
 
 describe("색인 트리거 (스펙 5.1)", () => {
   it("삽입하면 찾히고, 본문을 고치면 옛 말은 안 찾히고 새 말이 찾히고, 지우면 안 찾힌다", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("오늘 배포를 마쳤다");
     expect(ids(await t.search("배포를"))).toEqual([m.id]);
     await t.db.update(messages).set({ bodyMd: "내일 회고를 한다" }).where(eq(messages.id, m.id)).run();
@@ -109,7 +109,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
   });
 
   it("맨 끝 메시지를 지우고 새 메시지를 넣어도(rowid 재사용) 지운 말로 새 메시지가 찾히지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const gone = await t.say("지워질유령단어 메시지");
     const rowidOf = (id: string) =>
       t.db.get<{ r: number }>(sql`SELECT rowid AS r FROM messages WHERE id = ${id}`)?.r;
@@ -123,7 +123,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
   });
 
   it("kind 를 normal → system → normal 로 바꾸면 안 찾혔다가 다시 찾힌다", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("종류전환 메시지");
     const setKind = (kind: string) =>
       t.db.run(sql`UPDATE messages SET kind = ${kind}, author_type = ${kind === "system" ? "system" : "user"}
@@ -137,7 +137,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
   });
 
   it("색인 행 수는 normal 메시지 수와 같다 — 시스템 메시지와 그 본문 수정은 색인에 들지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("사람 메시지 하나");
     await t.agentSays("에이전트 메시지 하나");
     const sys = await createSystemMessage(t.db, t.bus, {
@@ -159,7 +159,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
   });
 
   it("본문·첨부가 그대로인 UPDATE(components 상태 등)는 색인을 흔들지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("상태만 바뀌는 메시지");
     await t.db
       .update(messages)
@@ -170,7 +170,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
   });
 
   it("시스템 메시지는 찾지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     await createSystemMessage(t.db, t.bus, {
       conversationId: t.conversationId,
       kind: "info",
@@ -180,7 +180,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
   });
 
   it("첨부 이름으로 찾힌다", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("파일 올림");
     const a: Attachment = {
       id: uuid(),
@@ -199,7 +199,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
   });
 
   it("NFD(조합형) 검색어로 NFC 첨부 이름·본문이 찾힌다 — 3글자 이상(FTS)과 2글자(LIKE) 둘 다", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("회의록 정리");
     const a: Attachment = {
       id: uuid(),
@@ -227,7 +227,7 @@ describe("색인 트리거 (스펙 5.1)", () => {
 
 describe("3글자 이상 — MATCH", () => {
   it("조사가 붙은 한국어: 「배포를 마쳤다」 에서 배포를·마쳤다가 찾힌다", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("배포를 마쳤다");
     await t.say("관계없는 말");
     expect(ids(await t.search("배포를"))).toEqual([m.id]);
@@ -237,7 +237,7 @@ describe("3글자 이상 — MATCH", () => {
   });
 
   it("대소문자를 가리지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("Deploy Finished");
     expect(ids(await t.search("deploy"))).toEqual([m.id]);
   });
@@ -256,20 +256,20 @@ describe("3글자 이상 — MATCH", () => {
     "-abc",
     "\ud800ab",
   ])("연산자·특수 문자 %s 는 글자 그대로 찾고 던지지 않는다", async (q) => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say(`앞 ${q} 뒤`);
     await t.say("관계없는 말 foo bar abc 100");
     expect(ids(await t.search(q))).toEqual([hit.id]);
   });
 
   it.each(["a\u0000bc", "\u0000\u0000"])("NUL 이 든 검색어 %j 는 500 이 아니라 400 VALIDATION", async (q) => {
-    const t = setup();
+    const t = await setup();
     await t.say("abc");
     await expect(async () => t.search(q)).rejects.toThrow(expect.objectContaining({ status: 400 }));
   });
 
   it("에이전트·사람·채널·기간 필터", async () => {
-    const t = setup();
+    const t = await setup();
     const u = await t.say("공통검색어 사람", { at: new Date(NOW.getTime() - 3 * DAY) });
     const a = await t.agentSays("공통검색어 에이전트", { at: new Date(NOW.getTime() - DAY) });
     const o = await t.say("공통검색어 다른 채널", { channelId: t.otherId, at: NOW });
@@ -291,7 +291,7 @@ describe("3글자 이상 — MATCH", () => {
   });
 
   it("세션 필터 — 같은 채널의 다른 세션 글은 빼고, 결과는 그 세션 id·지금 제목을 싣는다", async () => {
-    const t = setup();
+    const t = await setup();
     const side = seedConversation(t.db, t.channelId, { title: "곁 세션" });
     const here = await t.say("세션필터 여기");
     const there = await createUserMessage(t.db, t.bus, {
@@ -314,7 +314,7 @@ describe("3글자 이상 — MATCH", () => {
   });
 
   it("다른 워크스페이스의 메시지는 나오지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const mine = await t.say("워크스페이스경계");
     const w2 = seedWorkspace(t.db, { userHandle: "other" });
     const ch2 = createChannel(t.db, { workspaceId: w2.workspaceId, createdBy: w2.userId, name: "x" });
@@ -328,7 +328,7 @@ describe("3글자 이상 — MATCH", () => {
   });
 
   it("한 페이지 20개, 커서로 다음 페이지 — 겹침·빠짐 없음", async () => {
-    const t = setup();
+    const t = await setup();
     const all = new Set<string>();
     for (let i = 0; i < 27; i++)
       all.add(
@@ -347,7 +347,7 @@ describe("3글자 이상 — MATCH", () => {
   });
 
   it("망가진 커서는 400 VALIDATION", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("커서검사");
     for (const cursor of [
       "!!!",
@@ -362,7 +362,7 @@ describe("3글자 이상 — MATCH", () => {
 
 describe("자동화 글", () => {
   it("작성자 automation 메시지가 검색 결과에 실린다 — FTS·2글자 두 경로, 한 행이 결과 전체를 죽이지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const automationId = uuid();
     const posted = await createAutomationMessage(t.db, t.bus, {
       conversationId: t.conversationId,
@@ -386,7 +386,7 @@ describe("자동화 글", () => {
 
 describe("2글자 — LIKE", () => {
   it("LIKE 경로 — limited: true, 90일 밖은 안 찾힌다, 시스템 메시지 제외", async () => {
-    const t = setup();
+    const t = await setup();
     const inside = await t.say("배포 완료", { at: new Date(NOW.getTime() - 89 * DAY) });
     await t.say("배포 옛날", { at: new Date(NOW.getTime() - 91 * DAY) });
     await createSystemMessage(t.db, t.bus, {
@@ -401,7 +401,7 @@ describe("2글자 — LIKE", () => {
   });
 
   it("최신순 최대 50개", async () => {
-    const t = setup();
+    const t = await setup();
     const made: string[] = [];
     for (let i = 0; i < 55; i++)
       made.push((await t.say(`배포 ${i}`, { at: new Date(NOW.getTime() - i * 1000) })).id);
@@ -410,14 +410,14 @@ describe("2글자 — LIKE", () => {
   });
 
   it.each(["%%", "__", "\\\\", "%_", '""', "a%"])("%s 는 글자 그대로(LIKE 와일드카드 아님)", async (q) => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say(`x${q}y`);
     await t.say("아무 글자나 있는 메시지 abc");
     expect(ids(await t.search(q))).toEqual([hit.id]);
   });
 
   it("이모지 둘은 2글자 경로", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("축하 😀🎉 합니다");
     const r = await t.search("😀🎉");
     expect(r.limited).toBe(true);
@@ -430,7 +430,7 @@ describe("스니펫", () => {
   const C = SEARCH_SNIPPET_CLOSE;
 
   it("일치 부분을 표시 문자로 감싸고 앞뒤 64자만 남긴다", async () => {
-    const t = setup();
+    const t = await setup();
     const before = "가".repeat(100);
     const after = "나".repeat(100);
     await t.say(`${before}목표어${after}`);
@@ -439,25 +439,25 @@ describe("스니펫", () => {
   });
 
   it("짧은 본문은 자르지 않는다, 대소문자가 달라도 본문 글자 그대로 감싼다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("the Deploy is done");
     expect((await t.search("deploy")).hits[0]?.snippet).toBe(`the ${O}Deploy${C} is done`);
   });
 
   it("본문에 이미 든 표시 문자는 걷는다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say(`가짜${O}강조${C} 진짜검색어`);
     expect((await t.search("진짜검색어")).hits[0]?.snippet).toBe(`가짜강조 ${O}진짜검색어${C}`);
   });
 
   it("줄바꿈·연속 공백은 공백 하나로", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("첫 줄\n\n둘째   줄 검색어다");
     expect((await t.search("검색어")).hits[0]?.snippet).toBe(`첫 줄 둘째 줄 ${O}검색어${C}다`);
   });
 
   it("본문에 없고 첨부 이름으로 찾힌 결과는 첨부 이름에서 자른다", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("");
     const a: Attachment = {
       id: uuid(),
@@ -476,7 +476,7 @@ describe("스니펫", () => {
   });
 
   it("아스트랄 문자 200자 검색어도 앞뒤 64자를 다 싣고 스키마(코드 포인트 400) 안이다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say(`${"😀".repeat(100)}${"🎉".repeat(200)}${"😀".repeat(100)}`);
     const snippet = (await t.search("🎉".repeat(200))).hits[0]?.snippet; // setup 의 search 가 SearchResult 로 파싱한다
     expect(snippet).toBe(`…${"😀".repeat(64)}${O}${"🎉".repeat(200)}${C}${"😀".repeat(64)}…`);
@@ -486,11 +486,11 @@ describe("스니펫", () => {
 describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   const O = SEARCH_SNIPPET_OPEN;
   const C = SEARCH_SNIPPET_CLOSE;
-  const setBody = (t: ReturnType<typeof setup>, id: string, bodyMd: string) =>
+  const setBody = (t: Awaited<ReturnType<typeof setup>>, id: string, bodyMd: string) =>
     t.db.update(messages).set({ bodyMd }).where(eq(messages.id, id)).run();
 
   it("멘션 토큰은 자르지 않고 @핸들로 푼다 — 앞뒤 64자는 푼 글자로 센다", async () => {
-    const t = setup();
+    const t = await setup();
     // 원문으로 세면 64자 창이 토큰(41자) 한가운데서 잘린다
     await t.say(`${"가".repeat(10)} @dev ${"나".repeat(30)}보고서`);
     expect((await t.search("보고서")).hits[0]?.snippet).toBe(
@@ -499,7 +499,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("사람 멘션은 사람 핸들 — 비활성 멤버도 그 핸들, 모르는 id 는 「@알 수 없음」(웹 칩과 같은 표기)", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("@jang 님 확인 부탁");
     expect((await t.search("확인 부탁")).hits[0]?.snippet).toBe(`@jang 님 ${O}확인 부탁${C}`);
     const workspaceId =
@@ -515,13 +515,13 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("일치가 토큰 안에 걸리면 푼 @핸들 전체를 감싼다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("@dev 보고서 줘");
     expect((await t.search(t.devId.slice(0, 8))).hits[0]?.snippet).toBe(`${O}@dev${C} 보고서 줘`);
   });
 
   it("마크다운 표시(제목·강조·목록·인라인 코드·링크·인용)를 걷는다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("## 주간 **보고서** 정리\n- 첫 `항목`\n> 인용 [링크 글](https://x.y/z) _기울임_ ~~취소~~");
     expect((await t.search("보고서")).hits[0]?.snippet).toBe(
       `주간 ${O}보고서${C} 정리 첫 항목 인용 링크 글 기울임 취소`,
@@ -529,7 +529,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("코드 펜스 줄은 걷고 코드는 글자 그대로 — 코드 안 별표·밑줄은 남긴다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("앞 글\n```ts\nconst a_b = 2 * 3 // 보고서\n```\n뒤 글");
     expect((await t.search("보고서")).hits[0]?.snippet).toBe(
       `앞 글 const a_b = 2 * 3 // ${O}보고서${C} 뒤 글`,
@@ -537,20 +537,20 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("단어 안 밑줄·짝 없는 별표는 그대로 둔다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("snake_case_name 과 2 * 3 보고서");
     expect((await t.search("보고서")).hits[0]?.snippet).toBe(`snake_case_name 과 2 * 3 ${O}보고서${C}`);
   });
 
   it("검색어에 마크다운 표시가 들어 있어도 강조는 걷은 뒤의 일치 글자를 정확히 감싼다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("주간 **보고서** 정리");
     expect((await t.search("**보고서**")).hits[0]?.snippet).toBe(`주간 ${O}보고서${C} 정리`);
     expect((await t.search("보고서** 정")).hits[0]?.snippet).toBe(`주간 ${O}보고서 정${C}리`);
   });
 
   it("앞뒤 64자는 걷은 뒤의 글자로 센다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say(`${"[가](https://x.y)".repeat(70)}목표어**${"나".repeat(70)}**`);
     expect((await t.search("목표어")).hits[0]?.snippet).toBe(
       `…${"가".repeat(64)}${O}목표어${C}${"나".repeat(64)}…`,
@@ -558,13 +558,13 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("첫 일치가 숨은 링크 주소 안이면 뒤에 보이는 일치를 감싼다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say(`[x](http://a/보고서) ${"가".repeat(200)} 보고서 정리`);
     expect((await t.search("보고서")).hits[0]?.snippet).toBe(`…${"가".repeat(63)} ${O}보고서${C} 정리`);
   });
 
   it("숨은 첫 일치의 창 끝 가까이에서 보이는 일치를 찾아도 뒤 문맥을 다 싣는다", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say(`[x](http://a/보고서) ${"가".repeat(1990)} 보고서 ${"나".repeat(200)}`);
     expect((await t.search("보고서")).hits[0]?.snippet).toBe(
       `…${"가".repeat(63)} ${O}보고서${C} ${"나".repeat(63)}…`,
@@ -572,7 +572,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("100 KB 한 줄의 짝 없는 강조·링크 표시 본문도 일치를 감싼다(변환은 일치 주변 창만)", async () => {
-    const t = setup();
+    const t = await setup();
     for (const unit of ["*a ", "![a"]) {
       const m = await t.say("임시");
       const body = `${unit.repeat(16_000)}목표어${unit.repeat(16_000)}`;
@@ -585,7 +585,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("창 경계가 이모지 한가운데에 걸려도 스니펫에 짝 없는 서로게이트가 없다", async () => {
-    const t = setup();
+    const t = await setup();
     // 창 시작(일치 - 2048)이 low surrogate 자리 · 창 끝(일치 끝 + 2048)이 high surrogate 바로 뒤
     const cases: Array<[string, string]> = [
       [`${"x".repeat(10)}😀${" ".repeat(2047)}목표어 뒤`, `…😀 ${O}목표어${C} 뒤`],
@@ -601,7 +601,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("옆 줄이 길어도 일치 앞뒤 문맥을 버리지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const before = await t.say("임시");
     setBody(t, before.id, `${"가".repeat(3000)}\n목표어 뒤`);
     const after = await t.say("임시");
@@ -616,7 +616,7 @@ describe("스니펫 — 읽는 글(멘션 풀기·마크다운 걷기)", () => {
   });
 
   it("2글자(LIKE) 경로의 스니펫도 읽는 글로", async () => {
-    const t = setup();
+    const t = await setup();
     const m = await t.say("임시");
     setBody(t, m.id, "## **머리** <@a:00000000-0000-4000-8000-000000000000> 끝");
     expect((await t.search("머리")).hits[0]?.snippet).toBe(`${O}머리${C} @알 수 없음 끝`);
@@ -628,7 +628,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   const C = SEARCH_SNIPPET_CLOSE;
 
   it("「@dev」는 dev 멘션이 든 메시지를 찾고, 글자 dev 만 든 메시지는 찾지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say("@dev 보고서 줘");
     await t.say("dev 서버 재시작");
     expect(ids(await t.search("@dev"))).toEqual([hit.id]);
@@ -636,7 +636,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("「@dev 보고서」처럼 섞인 검색어도 된다", async () => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say("@dev 보고서 줘");
     await t.say("@dev 회의록 줘");
     expect(ids(await t.search("@dev 보고서"))).toEqual([hit.id]);
@@ -644,13 +644,13 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("사람 핸들도 — 「@jang」", async () => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say("@jang 확인 부탁");
     expect(ids(await t.search("@jang"))).toEqual([hit.id]);
   });
 
   it("핸들이 바뀐 뒤에도 옛 메시지를 지금 핸들로 찾는다", async () => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say("@dev 보고서 줘");
     await t.db.update(agents).set({ handle: "devops" }).where(eq(agents.id, t.devId)).run();
     expect(ids(await t.search("@devops"))).toEqual([hit.id]);
@@ -659,8 +659,8 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("채널 별칭도 그 에이전트로 찾는다", async () => {
-    const t = setup();
-    const writer = createAgent(t.db, {
+    const t = await setup();
+    const writer = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "writer",
       handle: "writer",
@@ -678,8 +678,8 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("한글 핸들 — 「@개발봇에게」처럼 조사를 붙여 찾아도 그 멘션으로 찾는다", async () => {
-    const t = setup();
-    const bot = createAgent(t.db, {
+    const t = await setup();
+    const bot = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "devbot",
       handle: "개발봇",
@@ -694,15 +694,15 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("한글 핸들 — 워크스페이스의 가장 긴 핸들로 가른다: 다른 채널의 별칭 「개발반」을 이 채널의 「개발」로 읽지 않는다(게시와 같은 판정)", async () => {
-    const t = setup();
-    const short = createAgent(t.db, {
+    const t = await setup();
+    const short = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "kdev",
       handle: "개발",
       name: "개발",
     });
     addMember(t.db, t.channelId, { memberType: "agent", memberId: short.id }, { warn: () => {} });
-    const far = createAgent(t.db, {
+    const far = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "far",
       handle: "far",
@@ -721,15 +721,15 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("모르는 핸들은 글자 그대로 찾는다", async () => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say("`@nobody` 는 없는 사람");
     expect(ids(await t.search("@nobody"))).toEqual([hit.id]);
   });
 
   it("다른 워크스페이스의 같은 핸들은 바꾸지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const otherWs = seedWorkspace(t.db, { userHandle: "ghost" });
-    createAgent(t.db, {
+    await createAgent(t.db, {
       workspaceId: otherWs.workspaceId,
       providerAgentId: "ghostbot",
       handle: "ghostbot",
@@ -740,7 +740,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("같은 핸들이 사람·에이전트 둘이면 둘 다 찾는다", async () => {
-    const t = setup();
+    const t = await setup();
     const person = uuid();
     await t.db
       .insert(users)
@@ -765,9 +765,9 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("풀린 핸들이 길어 강조가 길어져도 스니펫은 스키마 상한(400) 안이다", async () => {
-    const t = setup();
+    const t = await setup();
     const long = "l".repeat(32);
-    const agent = createAgent(t.db, {
+    const agent = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: long,
       handle: long,
@@ -791,7 +791,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("멘션이 되지 않고 글자로 남은 @dev(채널 밖·코드 안)도 「@dev」로 찾는다", async () => {
-    const t = setup();
+    const t = await setup();
     const token = await t.say("@dev 보고서 줘");
     // random 에는 dev 가 없어 tokenize 가 풀지 않는다 — 본문에 글자 @dev 로 남는다
     const outside = await t.say("@dev 보고서 여기 없어", { channelId: t.otherId });
@@ -807,13 +807,13 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("대소문자가 달라도 — 「@DEV」는 dev 멘션을 찾는다", async () => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say("@dev 보고서 줘");
     expect(ids(await t.search("@DEV"))).toEqual([hit.id]);
   });
 
   it("두 대체 검색어가 다 든 본문은 원문에서 더 앞에 있는 일치를 감싼다", async () => {
-    const t = setup();
+    const t = await setup();
     const person = uuid();
     await t.db
       .insert(users)
@@ -837,8 +837,8 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("channelId 로 좁히면 다른 채널의 별칭은 풀지 않는다", async () => {
-    const t = setup();
-    const writer = createAgent(t.db, {
+    const t = await setup();
+    const writer = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "writer",
       handle: "writer",
@@ -861,7 +861,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("대체 검색어가 상한을 채워도 원래 검색어(글자 그대로)는 늘 찾는다", async () => {
-    const t = setup();
+    const t = await setup();
     const person = uuid();
     await t.db
       .insert(users)
@@ -891,7 +891,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
   });
 
   it("2글자(LIKE) 경로 — 「@d」는 핸들이 될 수 없어(핸들 2자 이상) 글자 그대로", async () => {
-    const t = setup();
+    const t = await setup();
     const hit = await t.say("메모 @d 끝");
     await t.say("@dev 보고서");
     expect(ids(await t.search("@d"))).toEqual([hit.id]);
@@ -900,7 +900,7 @@ describe("@핸들 검색 — 멘션 토큰으로 바꿔 찾는다(색인은 그�
 
 describe("결과 모양", () => {
   it("messageId·channelId·conversationId·conversationTitle·seq·channelArchived·authorType·authorId·createdAt", async () => {
-    const t = setup();
+    const t = await setup();
     await t.say("앞 메시지");
     const m = await t.agentSays("모양검사 본문");
     const [hit] = (await t.search("모양검사")).hits;
@@ -919,7 +919,7 @@ describe("결과 모양", () => {
   });
 
   it("스레드 답글 결과에는 루트 id(threadRootId), 루트·일반 메시지에는 없다", async () => {
-    const t = setup();
+    const t = await setup();
     const root = await t.say("스레드루트 본문");
     const reply = await createUserMessage(t.db, t.bus, {
       conversationId: t.conversationId,

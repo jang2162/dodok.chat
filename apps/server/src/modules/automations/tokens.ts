@@ -22,10 +22,10 @@ export function issueWebhookToken(): { raw: string; hash: string; prefix: string
  * 제시된 원문(URL 경로 그대로)의 행. 꺼졌는지·종류는 보지 않는다 — 웹훅 경로가 가른다(어느 경우든 404 로 같게 답한다).
  * 없으면 undefined — 웹훅 경로가 실패 카운터를 올린다
  */
-export function findWebhookByToken(db: DbOrTx, raw: string): AutomationRow | undefined {
+export async function findWebhookByToken(db: DbOrTx, raw: string): Promise<AutomationRow | undefined> {
   if (raw === "") return undefined;
   const hash = hashOf(raw);
-  const row = db.select().from(automations).where(eq(automations.tokenHash, hash)).get();
+  const row = await db.select().from(automations).where(eq(automations.tokenHash, hash)).get();
   if (!row?.tokenHash) return undefined;
   return timingSafeEqual(Buffer.from(row.tokenHash, "hex"), Buffer.from(hash, "hex")) ? row : undefined;
 }

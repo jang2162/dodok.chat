@@ -221,7 +221,7 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
       ).usageTrustedPrograms;
     // OpenClaw 만 쓰는 배포와 같다 — 웹은 「측정 불가」
     expect(await usage()).toEqual([]);
-    createRunnerAgentForTest(app.db, { workspaceId: app.workspaceId, handle: "usage-coder" });
+    await createRunnerAgentForTest(app.db, { workspaceId: app.workspaceId, handle: "usage-coder" });
     expect(await usage()).toEqual(["claude"]);
   });
 
@@ -275,11 +275,13 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
     it("러너 에이전트는 만들 때 프로젝트의 러너에 묶이고, 「이 러너로 묶기」 경로는 없다(404) [PR9]", async () => {
       const a = await issue("bind-a");
       const b = await issue("bind-b");
-      const agent = createRunnerAgentForTest(app.db, {
-        workspaceId: app.workspaceId,
-        handle: "binder",
-        runnerTokenId: a.record.id,
-      }).agent;
+      const agent = (
+        await createRunnerAgentForTest(app.db, {
+          workspaceId: app.workspaceId,
+          handle: "binder",
+          runnerTokenId: a.record.id,
+        })
+      ).agent;
       expect(agent.runner).toEqual({
         tokenId: a.record.id,
         label: "bind-a",
@@ -293,11 +295,13 @@ describe("연결 페이지 러너 API /api/v1/setup/runner-*", () => {
 
     it("폐기해도 묶임은 남는다 — 목록에 revoked", async () => {
       const a = await issue("gone");
-      const keeper = createRunnerAgentForTest(app.db, {
-        workspaceId: app.workspaceId,
-        handle: "keeper",
-        runnerTokenId: a.record.id,
-      }).agent;
+      const keeper = (
+        await createRunnerAgentForTest(app.db, {
+          workspaceId: app.workspaceId,
+          handle: "keeper",
+          runnerTokenId: a.record.id,
+        })
+      ).agent;
       expect((await call(owner, "DELETE", `/runner-tokens/${a.record.id}`)).statusCode).toBe(204);
       expect((await listed(keeper.id))?.runner).toEqual({
         tokenId: a.record.id,

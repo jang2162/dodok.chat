@@ -79,7 +79,7 @@ describe("러너 런타임 — run.start.agent·지시·천장 카드·run.sessi
       ...(opts.tree === undefined ? {} : { tree: opts.tree }),
     });
     runners.push(runner);
-    const { agent: coder, projectId } = createRunnerAgentForTest(live.app.db, {
+    const { agent: coder, projectId } = await createRunnerAgentForTest(live.app.db, {
       workspaceId: live.app.workspaceId,
       handle: "coder",
       name: "Coder",

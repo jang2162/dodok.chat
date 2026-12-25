@@ -183,7 +183,7 @@ describe("REST /api/v1 (FakeAdapter)", () => {
     const channel = await newChannel("rest-prompt-off");
     await withAgent(channel, "rest-prompt-off-on");
     const off = insertGateway(app.db, app.workspaceId, { id: uuid(), name: "꺼짐", enabled: false });
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "rest-prompt-off-agent",
       handle: "rest-prompt-off-agent",

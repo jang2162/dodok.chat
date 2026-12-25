@@ -22,12 +22,12 @@ export type InviteActor = { id: string; role: TeamRole | undefined; workspaceId:
  * 404 지만 판정이 그 불변에 기대지 않게 여기서도 404), 그룹 DM 은 사람 참여자 누구나(읽을 수 있다 = 참여자다). 사람끼리의 한 줄기 DM 은
  * 세션이 없어 400(I14). 모르는 kind 도 400
  */
-export function assertInviteSeat(
+export async function assertInviteSeat(
   db: DbOrTx,
   channel: Pick<ChannelRecord, "id" | "kind" | "dmOwnerId">,
   actor: InviteActor,
   op: "add" | "remove",
-): void {
+): Promise<void> {
   switch (channel.kind) {
     case "channel":
       if (op === "add") authorizeChannelMemberAdd(actor.role, { memberType: "agent" });
@@ -37,7 +37,7 @@ export function assertInviteSeat(
       if (channel.dmOwnerId !== actor.id) throw apiError("NOT_FOUND", "conversation not found");
       return;
     case "direct":
-      if (!directHasAgents(db, channel.id))
+      if (!(await directHasAgents(db, channel.id)))
         throw apiError("VALIDATION", "사람끼리의 DM 에는 에이전트를 초대할 수 없다");
       return;
     default:
@@ -51,7 +51,7 @@ export function assertInviteSeat(
  * 있어야 한다(I15 — 그룹 DM 을 열 때와 같은 directs/service.ts everyoneMayDm, 아니면 403).
  * 통과하면 그 에이전트. 같은 트랜잭션에서 insertInvite 앞에 부른다
  */
-export function assertInvitableAgent(
+export async function assertInvitableAgent(
   db: DbOrTx,
   input: {
     channel: Pick<ChannelRecord, "id" | "kind">;
@@ -59,7 +59,7 @@ export function assertInvitableAgent(
     agentId: string;
     actor: InviteActor;
   },
-): Agent {
+): Promise<Agent> {
   const { channel, conversationId, agentId, actor } = input;
   const agent = getAgent(db, agentId, actor.workspaceId);
   if (!agent) throw apiError("VALIDATION", "agent not found", { field: "agentId" });
@@ -83,7 +83,10 @@ export function assertInvitableAgent(
     throw apiError("FORBIDDEN", "이 에이전트와 DM 을 열 수 없다", { agentId });
   // 그룹 DM 은 열 때처럼 사람 참여자 전원(초대하는 사람 포함)의 허용을 본다 — 한 사람이 그 에이전트를 들일 수 있다고 다른 사람의 대화에
   // 들이지 않는다
-  if (channel.kind === "direct" && !everyoneMayDm(agent, directHumanRoles(db, actor.workspaceId, channel.id)))
+  if (
+    channel.kind === "direct" &&
+    !everyoneMayDm(agent, await directHumanRoles(db, actor.workspaceId, channel.id))
+  )
     throw apiError("FORBIDDEN", "이 그룹 DM 의 사람 모두가 DM 을 열 수 있는 에이전트가 아니다", { agentId });
   return agent;
 }

@@ -2356,7 +2356,7 @@ function ensureDevFakeRunnerRow(app: App, spec: DevFakeRunnerSpec): string | nul
  * 가짜 러너들의 토큰 행과, 첫 러너의 프로젝트 `src/dodok`·에이전트 coder 를 보장한다. 핸들 coder 인 에이전트가 이미 있으면(사람이
  * 바꿨거나, 0031 이 보관한 옛 러너 에이전트) 건드리지 않는다
  */
-function ensureDevFakeRunner(app: App): void {
+async function ensureDevFakeRunner(app: App): Promise<void> {
   const { db, workspaceId } = app;
   const [main, ...rest] = DEV_FAKE_RUNNERS;
   for (const spec of rest) ensureDevFakeRunnerRow(app, spec);
@@ -2366,7 +2366,8 @@ function ensureDevFakeRunner(app: App): void {
   // 앱 설정이 없으면(새 DB·이 기능 전의 --keep DB) 심는다 — 사람이 저장한 설정은 건드리지 않는다. saveRunnerSettings 는 처음 보는 루트에
   // 새 id 를 지으므로 행을 직접 넣는다(프로젝트가 가리키는 src·work id 를 지킨다)
   if (main.settings && getRunnerSettings(db, tokenId) === undefined)
-    db.insert(runnerSettings)
+    await db
+      .insert(runnerSettings)
       .values({
         runnerTokenId: tokenId,
         version: 1,
@@ -2377,7 +2378,7 @@ function ensureDevFakeRunner(app: App): void {
       })
       .run();
   const token = { id: tokenId };
-  const taken = db
+  const taken = await db
     .select({ id: agents.id })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), eq(agents.handle, DEV_FAKE_RUNNER_AGENT.handle)))
@@ -2398,7 +2399,7 @@ function ensureDevFakeRunner(app: App): void {
       // 가짜 나무의 src/dodok 은 git 저장소 맨 위 — 앱에서 더하면 project.check 의 isGitTop 이 채우는 값(W14)
       isGit: true,
     });
-  createAgent(db, {
+  await createAgent(db, {
     workspaceId,
     provider: "runner",
     runnerProjectId: project.id,
@@ -2437,20 +2438,22 @@ function freeGatewayName(db: DbOrTx, workspaceId: string, name: string): string 
  * `freeGatewayName`). 고정 토큰 행이
  * 이미 있으면(폐기됐어도) 그대로 둔다 — 고정 러너 토큰과 같은 규칙
  */
-function seedDevFakeGateway(
+async function seedDevFakeGateway(
   db: DbOrTx,
   workspaceId: string,
   spec: DevFakeGatewaySpec,
   gateway: FakeGateway,
-): void {
+): Promise<void> {
   const now = new Date();
-  if (getGatewayRow(db, workspaceId, spec.id)) {
-    db.update(gateways)
+  if (await getGatewayRow(db, workspaceId, spec.id)) {
+    await db
+      .update(gateways)
       .set({ url: gateway.url, token: gateway.token, updatedAt: now })
       .where(eq(gateways.id, spec.id))
       .run();
   } else {
-    db.insert(gateways)
+    await db
+      .insert(gateways)
       .values({
         id: spec.id,
         workspaceId,
@@ -2469,8 +2472,11 @@ function seedDevFakeGateway(
       .run();
   }
   const hash = createHash("sha256").update(spec.bridgeToken).digest("hex");
-  if (!db.select({ id: bridgeTokens.id }).from(bridgeTokens).where(eq(bridgeTokens.hash, hash)).get()) {
-    db.insert(bridgeTokens)
+  if (
+    !(await db.select({ id: bridgeTokens.id }).from(bridgeTokens).where(eq(bridgeTokens.hash, hash)).get())
+  ) {
+    await db
+      .insert(bridgeTokens)
       .values({
         id: uuidv7(),
         workspaceId,
@@ -2492,11 +2498,15 @@ function seedDevFakeGateway(
  * 시작 때 못 붙은 짝은 가짜 플러그인이 없어 plugin-token 훅이 「fake plugin not started」로 거절한다 — 그래서 안내는 다시 띄우기다
  * (켠 Gateway 는 `--keep` 으로 이어받아도 붙고, 폐기한 고정 토큰은 `--keep` 으로는 그대로라 새 DB 로만 붙는다)
  */
-function changedByHand(db: DbOrTx, workspaceId: string, spec: DevFakeGatewaySpec): string | undefined {
-  if (getGatewayRow(db, workspaceId, spec.id)?.enabled === false)
+async function changedByHand(
+  db: DbOrTx,
+  workspaceId: string,
+  spec: DevFakeGatewaySpec,
+): Promise<string | undefined> {
+  if ((await getGatewayRow(db, workspaceId, spec.id))?.enabled === false)
     return "enable the Gateway on the connection page, then restart dev:fake (--keep keeps the DB)";
   const hash = createHash("sha256").update(spec.bridgeToken).digest("hex");
-  const token = db
+  const token = await db
     .select({ revokedAt: bridgeTokens.revokedAt })
     .from(bridgeTokens)
     .where(eq(bridgeTokens.hash, hash))
@@ -2528,11 +2538,11 @@ function claimDevFakeGateways(app: App): void {
  * 가짜 Gateway 둘의 OpenClaw 에이전트를 등록해 둔다(핸들은 `DEV_FAKE_GATEWAYS`). 그 핸들이 이미 쓰이거나 그 Gateway 에 같은 id 가
  * 이미 있으면(`--keep`, 사람이 바꾼 것) 건드리지 않는다 — 지운 에이전트는 다음 시작에 다시 생긴다(coder 와 같다)
  */
-function ensureDevFakeAgents(app: App): void {
+async function ensureDevFakeAgents(app: App): Promise<void> {
   const { db, workspaceId } = app;
   for (const spec of DEV_FAKE_GATEWAYS) {
     for (const agent of spec.agents) {
-      const taken = db
+      const taken = await db
         .select({ id: agents.id })
         .from(agents)
         .where(
@@ -2547,7 +2557,7 @@ function ensureDevFakeAgents(app: App): void {
         .get();
       if (taken) continue;
       try {
-        const created = createAgent(db, {
+        const created = await createAgent(db, {
           workspaceId,
           provider: "openclaw",
           providerAgentId: agent.id,
@@ -2719,7 +2729,7 @@ function hasConversation(app: App, channelId: string): boolean {
 async function seedDevFakeDirects(app: App, ids: { miaId: string; agentId: string }): Promise<void> {
   const { db, workspaceId, ownerUserId } = app;
   const open = async (agentIds: string[]) => {
-    const result = openDirect(db, { workspaceId, userId: ownerUserId, userIds: [ids.miaId], agentIds });
+    const result = await openDirect(db, { workspaceId, userId: ownerUserId, userIds: [ids.miaId], agentIds });
     if (result.created) await app.bus.emit("channel.created", { channel: result.channel });
     return result.channel;
   };
@@ -2916,7 +2926,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
     const seedDb = createDb(config.dbPath);
     try {
       const workspaceId = await ensureWorkspace(seedDb, config.DODOK_WORKSPACE_NAME);
-      for (const { spec, gateway } of pairs) seedDevFakeGateway(seedDb, workspaceId, spec, gateway);
+      for (const { spec, gateway } of pairs) await seedDevFakeGateway(seedDb, workspaceId, spec, gateway);
     } finally {
       seedDb.$client.close();
     }
@@ -2938,8 +2948,8 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
     app.setPreviousClean(runState.previousClean);
     await ensureDevFakeMember(app);
     claimDevFakeGateways(app);
-    ensureDevFakeRunner(app);
-    ensureDevFakeAgents(app);
+    await ensureDevFakeRunner(app);
+    await ensureDevFakeAgents(app);
     const seeded = await ensureDevFakeSessions(app);
     const live: App = app;
     /** 훅의 gatewayId 로 짝을 고른다 — 사무실·집이 아니면 undefined(400) */
@@ -3326,7 +3336,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
         });
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        const changed = changedByHand(app.db, app.workspaceId, spec);
+        const changed = await changedByHand(app.db, app.workspaceId, spec);
         // 사람 손이 닿지 않았는데 못 붙었으면 시딩·브리지 회귀다 — 띄우면 브라우저 검증이 그것을 앱 결함으로 오인한다
         if (!changed)
           throw new Error(`dev:fake plugin for fixed Gateway ${spec.name} could not connect: ${reason}`, {

@@ -2006,7 +2006,7 @@ describe("orchestrator", () => {
     expect(rebootAdapter.calls.forget).toEqual([]);
     expect(rebooted.activeRuns(t.channelId)).toEqual([]);
     expect(await rebooted.recoverOnBoot()).toBe(0);
-    rebooted.stop();
+    await rebooted.stop();
   });
 
   it("maxInflight(2)를 넘는 런은 앞 런이 끝날 때까지 send 되지 않는다", async () => {

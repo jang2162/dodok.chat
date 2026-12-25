@@ -19,10 +19,10 @@ import { createRunnerAgentForTest, seedConversation, seedWorkspace } from "./hel
 
 const silent = { warn: () => {} };
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "mia" });
-  const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
+  const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
   const conversationId = seedConversation(db, channel.id);
   const key = { conversationId, agentId: agent.id };
@@ -30,14 +30,15 @@ function setup() {
 }
 
 describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세션 설정 스펙 S5·S10]", () => {
-  it("행이 없고 시작값도 없으면 셋 다 null(「기본」)", () => {
-    const { db, key } = setup();
+  it("행이 없고 시작값도 없으면 셋 다 null(「기본」)", async () => {
+    const { db, key } = await setup();
     expect(getEffectiveSettings(db, key)).toEqual({ model: null, effort: null, permissionMode: null });
   });
 
-  it("행이 없으면 에이전트 시작값, 행이 있으면 그 값", () => {
-    const { db, key, userId } = setup();
-    db.update(agents)
+  it("행이 없으면 에이전트 시작값, 행이 있으면 그 값", async () => {
+    const { db, key, userId } = await setup();
+    await db
+      .update(agents)
       .set({
         sessionDefaultModel: "sonnet",
         sessionDefaultEffort: "low",
@@ -50,8 +51,8 @@ describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세�
     expect(getEffectiveSettings(db, key)).toEqual({ model: "opus", effort: "low", permissionMode: "plan" });
   });
 
-  it("부분 갱신은 보낸 필드만 바꾸고, null 은 「기본」으로 되돌린다 — 누가 언제 바꿨는지 남는다", () => {
-    const { db, key, userId } = setup();
+  it("부분 갱신은 보낸 필드만 바꾸고, null 은 「기본」으로 되돌린다 — 누가 언제 바꿨는지 남는다", async () => {
+    const { db, key, userId } = await setup();
     upsertSettings(db, {
       ...key,
       patch: { model: "opus", effort: "high", permissionMode: "dontAsk" },
@@ -64,7 +65,7 @@ describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세�
   });
 
   it("채널에서 에이전트를 빼거나 보관해도 행이 남아, 다시 넣으면 그 값이 돌아온다 [Review Focus 4]", async () => {
-    const { db, key, userId, channel, workspaceId } = setup();
+    const { db, key, userId, channel, workspaceId } = await setup();
     addMember(db, channel.id, { memberType: "agent", memberId: key.agentId }, silent);
     upsertSettings(db, { ...key, patch: { model: "opus" }, userId });
     removeMember(db, channel.id, key.agentId);
@@ -75,19 +76,15 @@ describe("세션 설정 저장소 — getEffectiveSettings·upsertSettings [세�
     expect(getSettingsRow(db, key)?.model).toBe("opus");
   });
 
-  it("대화를 지우면 그 대화의 행도 함께 지워진다 — 다른 대화의 행은 남는다 [Review Focus 4]", () => {
-    const { db, key, userId, channel } = setup();
+  it("대화를 지우면 그 대화의 행도 함께 지워진다 — 다른 대화의 행은 남는다 [Review Focus 4]", async () => {
+    const { db, key, userId, channel } = await setup();
     const other = seedConversation(db, channel.id);
     upsertSettings(db, { ...key, patch: { model: "opus" }, userId });
     upsertSettings(db, { conversationId: other, agentId: key.agentId, patch: { model: "haiku" }, userId });
-    db.delete(conversations).where(eq(conversations.id, key.conversationId)).run();
+    await db.delete(conversations).where(eq(conversations.id, key.conversationId)).run();
     expect(getSettingsRow(db, key)).toBeUndefined();
     expect(
-      db
-        .select()
-        .from(conversationAgentSettings)
-        .all()
-        .map((r) => [r.conversationId, r.model]),
+      (await db.select().from(conversationAgentSettings).all()).map((r) => [r.conversationId, r.model]),
     ).toEqual([[other, "haiku"]]);
   });
 });
@@ -104,7 +101,7 @@ describe("컨텍스트 % 와 세부 — 같은 런에서 [작성기 칩 스펙 C
     ],
   });
   let t = Date.parse("2026-11-17T00:00:00Z");
-  const run = (fx: ReturnType<typeof setup>, usage: RunUsage | null, threadRootId?: string) => {
+  const run = (fx: Awaited<ReturnType<typeof setup>>, usage: RunUsage | null, threadRootId?: string) => {
     const row = insertRun(fx.db, {
       channelId: fx.channel.id,
       conversationId: fx.conversationId,
@@ -119,30 +116,30 @@ describe("컨텍스트 % 와 세부 — 같은 런에서 [작성기 칩 스펙 C
     if (usage !== null) fx.db.update(runs).set({ usage }).where(eq(runs.id, row.id)).run();
   };
 
-  it("contextPercent comes from breakdown percentage (1M window: tokens 50k, window 1M, breakdown percentage 25 → 25)", () => {
-    const fx = setup();
+  it("contextPercent comes from breakdown percentage (1M window: tokens 50k, window 1M, breakdown percentage 25 → 25)", async () => {
+    const fx = await setup();
     // 옛 계산이면 5 — 세부가 있으면 세부의 percentage 를 쓴다(게이지와 팝오버 합계가 같은 수)
     run(fx, { contextTokens: 50_000, contextWindow: 1_000_000, contextBreakdown: breakdown(25) });
     expect(contextPercentOf(fx.db, fx.key)).toBe(25);
     expect(contextOf(fx.db, fx.key)).toEqual(breakdown(25));
   });
 
-  it("percentage 130 → 100", () => {
-    const fx = setup();
+  it("percentage 130 → 100", async () => {
+    const fx = await setup();
     run(fx, { contextBreakdown: breakdown(130) });
     expect(contextPercentOf(fx.db, fx.key)).toBe(100);
     // 세부는 그대로 — 팝오버가 「창 초과」를 보인다
     expect(contextOf(fx.db, fx.key)?.percentage).toBe(130);
   });
 
-  it("소수 percentage 는 반올림", () => {
-    const fx = setup();
+  it("소수 percentage 는 반올림", async () => {
+    const fx = await setup();
     run(fx, { contextBreakdown: breakdown(31.6) });
     expect(contextPercentOf(fx.db, fx.key)).toBe(32);
   });
 
-  it("run without breakdown keeps old percent", () => {
-    const fx = setup();
+  it("run without breakdown keeps old percent", async () => {
+    const fx = await setup();
     expect(contextPercentOf(fx.db, fx.key)).toBeNull();
     expect(contextOf(fx.db, fx.key)).toBeNull();
     run(fx, { contextBreakdown: breakdown(25) });
@@ -156,8 +153,8 @@ describe("컨텍스트 % 와 세부 — 같은 런에서 [작성기 칩 스펙 C
     expect(contextPercentOf(fx.db, fx.key)).toBe(42);
   });
 
-  it("old runner run fills context with usage/window and no categories", () => {
-    const fx = setup();
+  it("old runner run fills context with usage/window and no categories", async () => {
+    const fx = await setup();
     run(fx, { model: "claude-opus-5-5", contextTokens: 42_000, contextWindow: 100_000 });
     expect(contextOf(fx.db, fx.key)).toEqual({
       model: "claude-opus-5-5",
@@ -176,8 +173,8 @@ describe("컨텍스트 % 와 세부 — 같은 런에서 [작성기 칩 스펙 C
     expect(contextOf(fx.db, fx.key)).toMatchObject({ model: "", percentage: 120, categories: [] });
   });
 
-  it("thread run uses its own breakdown", () => {
-    const fx = setup();
+  it("thread run uses its own breakdown", async () => {
+    const fx = await setup();
     const root = uuid();
     run(fx, { contextBreakdown: breakdown(10) });
     expect(contextPercentOf(fx.db, { ...fx.key, threadRootId: root })).toBeNull();

@@ -39,7 +39,7 @@ import {
   seedWorkspace,
 } from "./helpers/seed";
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const created: Message[] = [];
@@ -47,7 +47,7 @@ function setup() {
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
   const logger = { warn: vi.fn() };
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-  const dev = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
+  const dev = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
   addMember(db, channel.id, { memberType: "agent", memberId: dev.id, aliases: ["reviewer"] }, logger);
   return { db, bus, created, userId, workspaceId, channelId: channel.id, devId: dev.id };
 }
@@ -127,7 +127,7 @@ function insertInteraction(
 
 describe("messages service", () => {
   it("createUserMessage 는 seq 를 1·2 로 발급하고 @handle 을 토큰으로 바꿔 mentions 를 채운다", async () => {
-    const { db, bus, created, userId, channelId, devId } = setup();
+    const { db, bus, created, userId, channelId, devId } = await setup();
     const first = await createUserMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       authorId: userId,
@@ -161,7 +161,7 @@ describe("messages service", () => {
   });
 
   it("같은 clientMsgId 재호출은 같은 행을 돌려주고 seq·이벤트를 더 쓰지 않는다", async () => {
-    const { db, bus, created, userId, channelId } = setup();
+    const { db, bus, created, userId, channelId } = await setup();
     const input = {
       conversationId: channelConversation(db, channelId),
       authorId: userId,
@@ -176,7 +176,7 @@ describe("messages service", () => {
   });
 
   it("없는 채널이면 NOT_FOUND, 없는 첨부 id 면 VALIDATION — 둘 다 저장·이벤트가 없다", async () => {
-    const { db, bus, created, userId, channelId } = setup();
+    const { db, bus, created, userId, channelId } = await setup();
     await expect(async () =>
       createUserMessage(db, bus, { conversationId: uuid(), authorId: userId, bodyMd: "x", clientMsgId: "c" }),
     ).rejects.toThrow(expect.objectContaining({ status: 404 }));
@@ -194,11 +194,16 @@ describe("messages service", () => {
   });
 
   it("평문 멘션은 워크스페이스의 가장 긴 핸들로 가른다 — 그것이 채널 밖·보관·다른 채널 별칭이면 채널의 짧은 핸들로 내려가지 않고 글자로 남는다(사람·에이전트·자동화 글)", async () => {
-    const { db, bus, userId, workspaceId, channelId } = setup();
-    const short = createAgent(db, { workspaceId, providerAgentId: "kdev", handle: "개발", name: "개발" });
+    const { db, bus, userId, workspaceId, channelId } = await setup();
+    const short = await createAgent(db, {
+      workspaceId,
+      providerAgentId: "kdev",
+      handle: "개발",
+      name: "개발",
+    });
     addMember(db, channelId, { memberType: "agent", memberId: short.id }, { warn: vi.fn() });
-    createAgent(db, { workspaceId, providerAgentId: "kbot", handle: "개발봇", name: "개발봇" });
-    const archived = createAgent(db, {
+    await createAgent(db, { workspaceId, providerAgentId: "kbot", handle: "개발봇", name: "개발봇" });
+    const archived = await createAgent(db, {
       workspaceId,
       providerAgentId: "kold",
       handle: "개발팀",
@@ -207,7 +212,12 @@ describe("messages service", () => {
     addMember(db, channelId, { memberType: "agent", memberId: archived.id }, { warn: vi.fn() });
     await db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, archived.id)).run();
     const other = createChannel(db, { workspaceId, createdBy: userId, name: "other" });
-    const elsewhere = createAgent(db, { workspaceId, providerAgentId: "kx", handle: "elsewhere", name: "x" });
+    const elsewhere = await createAgent(db, {
+      workspaceId,
+      providerAgentId: "kx",
+      handle: "elsewhere",
+      name: "x",
+    });
     addMember(
       db,
       other.id,
@@ -241,7 +251,7 @@ describe("messages service", () => {
   });
 
   it("에이전트 글의 리터럴 사람 토큰은 채널 참여자만 멘션이 된다 — 채널 밖 사람은 본문에만 남고 mentions·푸시 대상이 아니다", async () => {
-    const { db, bus, created, userId, workspaceId, channelId, devId } = setup();
+    const { db, bus, created, userId, workspaceId, channelId, devId } = await setup();
     const outsider = uuid();
     await db
       .insert(users)
@@ -269,7 +279,7 @@ describe("messages service", () => {
 
   describe("첨부 묶기(스펙 4.4)", () => {
     it("사람: 첨부 둘을 보낸 순서대로 싣고 행의 message_id 를 채운다", async () => {
-      const { db, bus, created, userId, channelId } = setup();
+      const { db, bus, created, userId, channelId } = await setup();
       const b = insertAttachment(db, { channelId, uploaderId: userId, name: "b.png" });
       const a = insertAttachment(db, { channelId, uploaderId: userId, name: "a.png" });
       const m = await createUserMessage(db, bus, {
@@ -286,7 +296,7 @@ describe("messages service", () => {
     });
 
     it("사람: 본문 없이 첨부만 있어도 저장한다", async () => {
-      const { db, bus, userId, channelId } = setup();
+      const { db, bus, userId, channelId } = await setup();
       const a = insertAttachment(db, { channelId, uploaderId: userId });
       const m = await createUserMessage(db, bus, {
         conversationId: channelConversation(db, channelId),
@@ -299,7 +309,7 @@ describe("messages service", () => {
     });
 
     it("사람: 남의 첨부·다른 채널 첨부·브리지 첨부·이미 묶인 첨부는 VALIDATION 이고 메시지도 안 생긴다(seq 그대로)", async () => {
-      const { db, bus, created, userId, channelId, workspaceId } = setup();
+      const { db, bus, created, userId, channelId, workspaceId } = await setup();
       const other = createChannel(db, { workspaceId, createdBy: userId, name: "other" });
       const mine = insertAttachment(db, { channelId, uploaderId: userId });
       const bound = insertAttachment(db, { channelId, uploaderId: userId });
@@ -343,7 +353,7 @@ describe("messages service", () => {
     });
 
     it("[Review Focus 4] ack 를 잃고 같은 clientMsgId·같은 첨부로 다시 보내면 처음 메시지를 그대로 돌려준다", async () => {
-      const { db, bus, created, userId, channelId } = setup();
+      const { db, bus, created, userId, channelId } = await setup();
       const a = insertAttachment(db, { channelId, uploaderId: userId });
       const input = {
         conversationId: channelConversation(db, channelId),
@@ -359,7 +369,7 @@ describe("messages service", () => {
     });
 
     it("에이전트: 브리지 첨부 둘만 순서대로 묶고, 다른 채널 것은 빼고 onDroppedAttachments 로 알린다", async () => {
-      const { db, bus, userId, channelId, workspaceId, devId } = setup();
+      const { db, bus, userId, channelId, workspaceId, devId } = await setup();
       const other = createChannel(db, { workspaceId, createdBy: userId, name: "other" });
       const f1 = insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name: "1.pdf" });
       const f2 = insertAttachment(db, { channelId, uploaderType: "bridge", kind: "file", name: "2.pdf" });
@@ -384,7 +394,7 @@ describe("messages service", () => {
     });
 
     it("에이전트: 빠진 것이 없으면 onDroppedAttachments 를 부르지 않고, 본문 없이 첨부만 있어도 저장한다", async () => {
-      const { db, bus, channelId, devId } = setup();
+      const { db, bus, channelId, devId } = await setup();
       const f = insertAttachment(db, { channelId, uploaderType: "bridge" });
       const onDropped = vi.fn();
       const m = await createAgentMessage(
@@ -405,7 +415,7 @@ describe("messages service", () => {
     });
 
     it("에이전트: 같은 externalId 재전송은 같은 메시지 — 이미 묶인 첨부를 빠진 것으로 알리지 않는다", async () => {
-      const { db, bus, created, channelId, devId } = setup();
+      const { db, bus, created, channelId, devId } = await setup();
       const f = insertAttachment(db, { channelId, uploaderType: "bridge" });
       const input = {
         conversationId: channelConversation(db, channelId),
@@ -427,7 +437,7 @@ describe("messages service", () => {
   it("createAgentMessage 는 externalId 로 중복을 흡수하고 components 에 id·componentState 를 붙인다", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-15T00:00:00.000Z"));
-    const { db, bus, created, userId, channelId, devId } = setup();
+    const { db, bus, created, userId, channelId, devId } = await setup();
     const runId = uuid();
     const input = {
       conversationId: channelConversation(db, channelId),
@@ -474,7 +484,7 @@ describe("messages service", () => {
   it("components 에 ttlMs 가 없으면 30분 뒤 만료", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-15T00:00:00.000Z"));
-    const { db, bus, channelId, devId } = setup();
+    const { db, bus, channelId, devId } = await setup();
     const m = await createAgentMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       agentId: devId,
@@ -486,7 +496,7 @@ describe("messages service", () => {
   });
 
   it("createSystemMessage 는 authorId 없이 system 종류와 systemMeta 를 저장한다", async () => {
-    const { db, bus, created, channelId, devId } = setup();
+    const { db, bus, created, channelId, devId } = await setup();
     const runId = uuid();
     const m = await createSystemMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
@@ -522,7 +532,7 @@ describe("messages service", () => {
   });
 
   it("listMessages 는 beforeSeq 미만·afterSeq 초과를 seq 오름차순으로 잘라 hasMore 를 준다", async () => {
-    const { db, bus, userId, channelId } = setup();
+    const { db, bus, userId, channelId } = await setup();
     for (let i = 1; i <= 5; i++) {
       await createUserMessage(db, bus, {
         conversationId: channelConversation(db, channelId),
@@ -555,7 +565,7 @@ describe("messages service", () => {
   });
 
   it("withInteractions — components 있는 메시지에만 붙고, 최신 20건이 오름차순", async () => {
-    const { db, bus, userId, channelId, devId } = setup();
+    const { db, bus, userId, channelId, devId } = await setup();
     const card = async (externalId: string) =>
       createAgentMessage(db, bus, {
         conversationId: channelConversation(db, channelId),
@@ -610,7 +620,7 @@ describe("messages service", () => {
   });
 
   it("withInteractions — createdAt 이 같으면 id 순이다(같은 밀리초의 두 클릭)", async () => {
-    const { db, bus, userId, channelId, devId } = setup();
+    const { db, bus, userId, channelId, devId } = await setup();
     const card = await createAgentMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       agentId: devId,
@@ -632,7 +642,7 @@ describe("messages service", () => {
   });
 
   it("components 가 하나도 없으면 질의하지 않는다", async () => {
-    const { db, bus, userId, channelId } = setup();
+    const { db, bus, userId, channelId } = await setup();
     const msgPlain = await createUserMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       authorId: userId,
@@ -647,7 +657,7 @@ describe("messages service", () => {
   });
 
   it("listMessages 는 components 카드에 상호작용 기록을 싣는다 — REST 히스토리·구독 ack 가 이 경로다", async () => {
-    const { db, bus, userId, channelId, devId } = setup();
+    const { db, bus, userId, channelId, devId } = await setup();
     await createUserMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
       authorId: userId,
@@ -671,7 +681,7 @@ describe("messages service", () => {
   });
 
   it("listMessages 의 limit 은 200 을 넘지 않는다", async () => {
-    const { db, bus, userId, channelId } = setup();
+    const { db, bus, userId, channelId } = await setup();
     for (let i = 1; i <= 201; i++) {
       await createUserMessage(db, bus, {
         conversationId: channelConversation(db, channelId),
@@ -688,8 +698,8 @@ describe("messages service", () => {
 
 describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
   async function chain() {
-    const { db, bus, userId, workspaceId, channelId, devId } = setup();
-    const fin = createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
+    const { db, bus, userId, workspaceId, channelId, devId } = await setup();
+    const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
     const conversationId = channelConversation(db, channelId);
     const root = await createUserMessage(db, bus, {
       conversationId,
@@ -840,8 +850,8 @@ describe("hydrateForClient 의 runRoot(답 묶음 설계)", () => {
 
 describe("hydrateForClient 의 위임 요약·gather 표지(위임 모아 받기)", () => {
   async function delegated() {
-    const { db, bus, userId, workspaceId, channelId, devId } = setup();
-    const fin = createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
+    const { db, bus, userId, workspaceId, channelId, devId } = await setup();
+    const fin = await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" });
     const conversationId = channelConversation(db, channelId);
     const human = await createUserMessage(db, bus, {
       conversationId,
@@ -976,7 +986,7 @@ describe("createAutomationMessage", () => {
   }
 
   it("평문 @핸들을 사람 메시지와 같은 참가자로 토큰화해 자동화 작성자·kind normal·최상위로 저장하고 message.created 를 낸다", async () => {
-    const { db, bus, created, userId, channelId, devId } = setup();
+    const { db, bus, created, userId, channelId, devId } = await setup();
     const automationId = uuid();
     const message = await createAutomationMessage(db, bus, {
       conversationId: channelConversation(db, channelId),
@@ -1000,7 +1010,7 @@ describe("createAutomationMessage", () => {
   });
 
   it("클라이언트 하이드레이션이 자동화 글에 그 자동화의 이름을 붙인다 — 지운 자동화·다른 작성자에는 없다", async () => {
-    const { db, bus, userId, workspaceId, channelId } = setup();
+    const { db, bus, userId, workspaceId, channelId } = await setup();
     const automationId = uuid();
     const now = new Date();
     await db
@@ -1040,7 +1050,7 @@ describe("createAutomationMessage", () => {
   });
 
   it("채널 밖 사람을 멘션하면 그 사람이 채널에 들어온다(사람 멘션과 같다) — channel.member.changed 한 번", async () => {
-    const { db, bus, workspaceId, channelId } = setup();
+    const { db, bus, workspaceId, channelId } = await setup();
     const mia = addPerson(db, workspaceId, "mia");
     const changes: string[] = [];
     bus.on("channel.member.changed", (p) => changes.push(p.channelId));
@@ -1062,7 +1072,7 @@ describe("createAutomationMessage", () => {
   });
 
   it("보관한 채널이면 CHANNEL_ARCHIVED — 저장·이벤트가 없다", async () => {
-    const { db, bus, created, channelId } = setup();
+    const { db, bus, created, channelId } = await setup();
     await db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channelId)).run();
     await expect(async () =>
       createAutomationMessage(db, bus, {
@@ -1087,17 +1097,17 @@ describe("direct 의 멘션(사람 간 DM 계획 판정 PH6)", () => {
     db.insert(memberships).values({ id: uuid(), workspaceId, userId: id, role: "member" }).run();
     return id;
   }
-  function directSetup() {
-    const t = setup();
+  async function directSetup() {
+    const t = await setup();
     const jun = person(t.db, t.workspaceId, "jun");
     const kai = person(t.db, t.workspaceId, "kai");
-    const fin = createAgent(t.db, {
+    const fin = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "fin",
       handle: "fin",
       name: "Fin",
     });
-    const direct = createDirectChannelForTest(t.db, {
+    const direct = await createDirectChannelForTest(t.db, {
       workspaceId: t.workspaceId,
       createdBy: t.userId,
       userIds: [jun],
@@ -1116,7 +1126,7 @@ describe("direct 의 멘션(사람 간 DM 계획 판정 PH6)", () => {
   }
 
   it("사람 글은 참여자만 토큰 — 비참여 사람·에이전트·손으로 쓴 토큰은 글자로, 자동 참여 없음", async () => {
-    const t = directSetup();
+    const t = await directSetup();
     const before = t.members();
     const changes: string[] = [];
     t.bus.on("channel.member.changed", (p) => changes.push(p.channelId));
@@ -1136,10 +1146,10 @@ describe("direct 의 멘션(사람 간 DM 계획 판정 PH6)", () => {
   });
 
   it("참여자가 아닌 더 긴 핸들이 있으면 짧은 참여자 핸들로 내려가지 않는다 — 「@지은이에게」는 지은이(비참여)라 글자로", async () => {
-    const t = setup();
+    const t = await setup();
     const short = person(t.db, t.workspaceId, "지은");
     person(t.db, t.workspaceId, "지은이");
-    const direct = createDirectChannelForTest(t.db, {
+    const direct = await createDirectChannelForTest(t.db, {
       workspaceId: t.workspaceId,
       createdBy: t.userId,
       userIds: [short],
@@ -1157,7 +1167,7 @@ describe("direct 의 멘션(사람 간 DM 계획 판정 PH6)", () => {
   });
 
   it("에이전트 정본도 같다 — 비참여 사람·에이전트의 토큰은 중화", async () => {
-    const t = directSetup();
+    const t = await directSetup();
     const message = await createAgentMessage(t.db, t.bus, {
       conversationId: t.conversationId,
       agentId: t.devId,

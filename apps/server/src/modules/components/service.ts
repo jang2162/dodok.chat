@@ -202,7 +202,7 @@ async function assertDirectRequester(
   userId: string,
 ): Promise<void> {
   const requestedBy = target.triggerKind === "retry" ? getRunRequestedBy(tx, target.run.id) : userId;
-  const block = directRunBlock(tx, { channelId, agentId: target.agentId, requestedBy });
+  const block = await directRunBlock(tx, { channelId, agentId: target.agentId, requestedBy });
   if (block !== null)
     throw apiError("FORBIDDEN", DIRECT_RUN_BLOCK_REASON[block], { agentId: target.agentId });
 }

@@ -70,7 +70,7 @@ function agentIdByProvider(app: App, providerAgentId: string): string {
 }
 
 async function seed(app: App): Promise<{ channelId: string; conversationId: string; sessionKey: string }> {
-  const agent = (handle: string) =>
+  const agent = async (handle: string) =>
     createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: handle,
@@ -78,7 +78,7 @@ async function seed(app: App): Promise<{ channelId: string; conversationId: stri
       name: handle,
       gatewayId: FAKE_GATEWAY_ID,
     });
-  const [dev, fin] = [agent("dev"), agent("fin")];
+  const [dev, fin] = [await agent("dev"), await agent("fin")];
   const channel = createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,

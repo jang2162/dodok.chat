@@ -66,18 +66,20 @@ describe("연결의 주인 — REST·제어 도구", () => {
     });
   const lastUpsert = () => adapter.calls.upsertGateway.at(-1);
   /** 승인 — 본문에 지금 행의 주소(화면이 본 주소)를 싣는다 */
-  const approve = (token: string, id: string, url?: string) =>
+  const approve = async (token: string, id: string, url?: string) =>
     call(token, "POST", `/gateways/${id}/approve`, {
-      url: url ?? getGatewayRow(app.db, app.workspaceId, id)?.url,
+      url: url ?? (await getGatewayRow(app.db, app.workspaceId, id))?.url,
     });
-  const gatewayOf = (userId: string, role: "member" | "admin" | "owner" = "member") =>
-    createGateway(
-      app.db,
-      app.workspaceId,
-      { name: `gw${++n}`, url: `ws://127.0.0.1:${10_000 + n}`, token: "t" },
-      { userId, role },
+  const gatewayOf = async (userId: string, role: "member" | "admin" | "owner" = "member") =>
+    (
+      await createGateway(
+        app.db,
+        app.workspaceId,
+        { name: `gw${++n}`, url: `ws://127.0.0.1:${10_000 + n}`, token: "t" },
+        { userId, role },
+      )
     ).id;
-  const openclawAgent = (gatewayId: string | null): Agent =>
+  const openclawAgent = async (gatewayId: string | null): Promise<Agent> =>
     createAgent(app.db, {
       workspaceId: app.workspaceId,
       ...(gatewayId === null ? {} : { gatewayId }),
@@ -92,7 +94,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
       rootId: "src",
       relPath: `own-${++n}`,
     });
-  const runnerAgentOn = (runnerTokenId: string): Agent =>
+  const runnerAgentOn = async (runnerTokenId: string): Promise<Agent> =>
     createAgent(app.db, {
       workspaceId: app.workspaceId,
       provider: "runner",
@@ -119,7 +121,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("member changing url of own approved gateway drops approval and disconnects — 같은 PATCH 의 enabled:true 로도 접속하지 않는다", async () => {
-    const id = gatewayOf(mia.id);
+    const id = await gatewayOf(mia.id);
     const approved = await approve(ada.token, id);
     expect(approved.statusCode).toBe(200);
     expect(GatewaySummary.parse(approved.json()).approved).toBe(true);
@@ -139,22 +141,25 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("member cannot approve — 자기 Gateway 도. admin 이상만", async () => {
-    const id = gatewayOf(mia.id);
+    const id = await gatewayOf(mia.id);
     expect((await approve(mia.token, id)).statusCode).toBe(403);
     expect(lastUpsert()?.id === id && lastUpsert()?.enabled).not.toBe(true);
     expect((await approve(ownerToken, id)).statusCode).toBe(200);
   });
 
   it("approve binds the url the approver saw — 그 사이 주소가 바뀌었으면 409, 승인도 접속도 없다(리뷰 M1)", async () => {
-    const id = gatewayOf(mia.id);
-    const seen = getGatewayRow(app.db, app.workspaceId, id)?.url ?? "";
+    const id = await gatewayOf(mia.id);
+    const seen = (await getGatewayRow(app.db, app.workspaceId, id))?.url ?? "";
     expect(
       (await call(mia.token, "PATCH", `/gateways/${id}`, { url: "ws://169.254.169.254:80" })).statusCode,
     ).toBe(200);
     const upserts = adapter.calls.upsertGateway.length;
     const stale = await approve(ownerToken, id, seen);
     expect([stale.statusCode, stale.json().code]).toEqual([409, "CONFLICT"]);
-    expect(getGatewayRow(app.db, app.workspaceId, id)).toMatchObject({ approvedAt: null, approvedBy: null });
+    expect(await getGatewayRow(app.db, app.workspaceId, id)).toMatchObject({
+      approvedAt: null,
+      approvedBy: null,
+    });
     expect(adapter.calls.upsertGateway.length).toBe(upserts);
     // 본문 없는 승인도 받지 않는다
     expect((await call(ownerToken, "POST", `/gateways/${id}/approve`)).statusCode).toBe(400);
@@ -167,10 +172,10 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("GET /gateways — member 는 자기 Gateway 만(남의 id·주소가 응답에 없다), admin 은 모두(리뷰 L1)", async () => {
-    const own = gatewayOf(mia.id);
-    const others = gatewayOf(bob.id);
-    const ownUrl = getGatewayRow(app.db, app.workspaceId, own)?.url ?? "";
-    const othersUrl = getGatewayRow(app.db, app.workspaceId, others)?.url ?? "";
+    const own = await gatewayOf(mia.id);
+    const others = await gatewayOf(bob.id);
+    const ownUrl = (await getGatewayRow(app.db, app.workspaceId, own))?.url ?? "";
+    const othersUrl = (await getGatewayRow(app.db, app.workspaceId, others))?.url ?? "";
     const asMia = await call(mia.token, "GET", "/gateways");
     expect(asMia.statusCode).toBe(200);
     const miaIds = (asMia.json() as GatewaySummary[]).map((g) => g.id);
@@ -188,8 +193,8 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("member manages own gateway and its bridge tokens but not another's", async () => {
-    const own = gatewayOf(mia.id);
-    const others = gatewayOf(app.ownerUserId, "owner");
+    const own = await gatewayOf(mia.id);
+    const others = await gatewayOf(app.ownerUserId, "owner");
     const othersToken = (await issueBridgeToken(app.db, app.workspaceId, others, "office")).record.id;
     for (const [method, url, payload] of [
       ["PATCH", `/gateways/${others}`, { name: `x${++n}` }],
@@ -238,7 +243,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     expect((await call(mia.token, "POST", `/runner-projects/${projectId}/check`)).statusCode).toBe(200);
     expect((await call(mia.token, "GET", `/runners/${miaRunnerA}/projects`)).statusCode).toBe(200);
 
-    const theirs = runnerAgentOn(ownerRunner);
+    const theirs = await runnerAgentOn(ownerRunner);
     const theirProject = projectOn(ownerRunner);
     for (const [method, url, payload] of [
       ["POST", `/runners/${ownerRunner}/projects`, { rootId: "src", relPath: `x-${++n}` }],
@@ -295,7 +300,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("admin can manage agents on a member's runner", async () => {
-    const agent = runnerAgentOn(miaRunnerA);
+    const agent = await runnerAgentOn(miaRunnerA);
     expect(
       (await call(ada.token, "PATCH", `/agents/${agent.id}`, { name: "admin 이 바꿈" })).statusCode,
     ).toBe(200);
@@ -303,8 +308,8 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("member's runner agent definition is shown to the runner owner and admins only", async () => {
-    const own = runnerAgentOn(miaRunnerA);
-    const theirs = runnerAgentOn(ownerRunner);
+    const own = await runnerAgentOn(miaRunnerA);
+    const theirs = await runnerAgentOn(ownerRunner);
     const listed = async (token: string) =>
       new Map(
         ((await call(token, "GET", "/agents")).json() as { agents: Agent[] }).agents.map((a) => [a.id, a]),
@@ -316,21 +321,21 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("member moves agent between own gateways only", async () => {
-    const g1 = gatewayOf(mia.id);
-    const g2 = gatewayOf(mia.id);
-    const theirs = gatewayOf(bob.id);
-    const own = openclawAgent(g1);
+    const g1 = await gatewayOf(mia.id);
+    const g2 = await gatewayOf(mia.id);
+    const theirs = await gatewayOf(bob.id);
+    const own = await openclawAgent(g1);
     expect((await call(mia.token, "PUT", `/agents/${own.id}/gateway`, { gatewayId: g2 })).statusCode).toBe(
       200,
     );
     expect(
       (await call(mia.token, "PUT", `/agents/${own.id}/gateway`, { gatewayId: theirs })).statusCode,
     ).toBe(403);
-    const onOwners = openclawAgent(FAKE_GATEWAY_ID);
+    const onOwners = await openclawAgent(FAKE_GATEWAY_ID);
     expect(
       (await call(mia.token, "PUT", `/agents/${onOwners.id}/gateway`, { gatewayId: g1 })).statusCode,
     ).toBe(403);
-    const orphan = openclawAgent(null);
+    const orphan = await openclawAgent(null);
     expect((await call(mia.token, "PUT", `/agents/${orphan.id}/gateway`, { gatewayId: g1 })).statusCode).toBe(
       403,
     );
@@ -358,9 +363,9 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("restoring an archived agent follows its connection owner, admin only when the connection is gone", async () => {
-    const own = openclawAgent(gatewayOf(mia.id));
-    const theirs = openclawAgent(FAKE_GATEWAY_ID);
-    const orphan = openclawAgent(null);
+    const own = await openclawAgent(await gatewayOf(mia.id));
+    const theirs = await openclawAgent(FAKE_GATEWAY_ID);
+    const orphan = await openclawAgent(null);
     for (const agent of [own, theirs, orphan])
       expect((await call(ownerToken, "DELETE", `/agents/${agent.id}`)).statusCode).toBe(200);
     expect((await call(mia.token, "POST", `/agents/${own.id}/restore`)).statusCode).toBe(200);
@@ -382,7 +387,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
   });
 
   it("control tool register follows the same owner rule", async () => {
-    const own = gatewayOf(mia.id);
+    const own = await gatewayOf(mia.id);
     const ok = await app.control.call(pat(mia.id), "register_agent", {
       providerAgentId: `ctl${++n}`,
       handle: `ctl${n}`,
@@ -398,7 +403,7 @@ describe("연결의 주인 — REST·제어 도구", () => {
     });
     expect(errorOf(denied).code).toBe("FORBIDDEN");
     // 남의 연결의 에이전트를 도구로 고치지도 못한다
-    const theirs = openclawAgent(FAKE_GATEWAY_ID);
+    const theirs = await openclawAgent(FAKE_GATEWAY_ID);
     expect(
       errorOf(await app.control.call(pat(mia.id), "update_agent", { agentId: theirs.id, name: "x" })).code,
     ).toBe("FORBIDDEN");

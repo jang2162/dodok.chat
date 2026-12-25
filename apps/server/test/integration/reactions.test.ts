@@ -278,7 +278,7 @@ describe("통합 — 리액션", () => {
     );
     const runner = await startFakeRunner({ url: live.app.url, token: issued.token });
     runners.push(runner);
-    const { agent: coder } = createRunnerAgentForTest(live.app.db, {
+    const { agent: coder } = await createRunnerAgentForTest(live.app.db, {
       workspaceId: live.app.workspaceId,
       handle: "coder",
       name: "Coder",

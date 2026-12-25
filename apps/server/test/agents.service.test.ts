@@ -1,3 +1,4 @@
+import { mapAsync } from "../src/async";
 import { Agent } from "@dodok/shared";
 import { eq } from "drizzle-orm";
 import { v7 as uuid } from "uuid";
@@ -28,10 +29,10 @@ function setup() {
 }
 
 describe("agents service", () => {
-  it("createAgent 는 만든 사람(createdBy)을 남기고, 주지 않으면 null(기록 없음)", () => {
+  it("createAgent 는 만든 사람(createdBy)을 남기고, 주지 않으면 null(기록 없음)", async () => {
     const { db, workspaceId, gatewayId } = setup();
     const ownerId = seedWorkspace(db, { userHandle: "boss" }).userId;
-    const made = createAgent(db, {
+    const made = await createAgent(db, {
       workspaceId,
       providerAgentId: "dev",
       handle: "dev",
@@ -41,7 +42,7 @@ describe("agents service", () => {
     });
     expect(made.createdBy).toBe(ownerId);
     expect(getAgent(db, made.id)?.createdBy).toBe(ownerId);
-    const legacy = createAgent(db, {
+    const legacy = await createAgent(db, {
       workspaceId,
       providerAgentId: "fin",
       handle: "fin",
@@ -53,9 +54,9 @@ describe("agents service", () => {
     expect(made.sessionDefaults).toBeUndefined();
   });
 
-  it("러너 에이전트의 새 세션 시작값은 member 에게도 실리고 정의(runnerAgent)는 admin 이상에게만 [세션 설정 스펙 S10·S11]", () => {
+  it("러너 에이전트의 새 세션 시작값은 member 에게도 실리고 정의(runnerAgent)는 admin 이상에게만 [세션 설정 스펙 S10·S11]", async () => {
     const { db, workspaceId } = setup();
-    const { agent } = createRunnerAgentForTest(db, {
+    const { agent } = await createRunnerAgentForTest(db, {
       workspaceId,
       handle: "coder",
       model: "claude-sonnet-5-5",
@@ -68,7 +69,7 @@ describe("agents service", () => {
     });
     expect(forMember.runnerAgent).toBeUndefined();
     expect(agentForRole(agent, "admin").runnerAgent).toBeDefined();
-    const plain = createRunnerAgentForTest(db, { workspaceId, handle: "plain" }).agent;
+    const plain = (await createRunnerAgentForTest(db, { workspaceId, handle: "plain" })).agent;
     expect(agentForRole(plain, "member").sessionDefaults).toEqual({
       model: null,
       effort: null,
@@ -76,9 +77,9 @@ describe("agents service", () => {
     });
   });
 
-  it("작업 디렉터리 밖 허용은 member 에게도 runner.outsideWorkdir 로 실린다 — 켰을 때만 키가 있다(결정 3 의 예외)", () => {
+  it("작업 디렉터리 밖 허용은 member 에게도 runner.outsideWorkdir 로 실린다 — 켰을 때만 키가 있다(결정 3 의 예외)", async () => {
     const { db, workspaceId } = setup();
-    const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
+    const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
     const shown = () =>
       agentForRole(
         listAgents(db, workspaceId).find((a) => a.id === agent.id)!,
@@ -86,15 +87,15 @@ describe("agents service", () => {
       );
     expect(shown().runner).toBeDefined();
     expect(shown().runner).not.toHaveProperty("outsideWorkdir");
-    db.update(agents).set({ allowOutsideWorkdir: true }).where(eq(agents.id, agent.id)).run();
+    await db.update(agents).set({ allowOutsideWorkdir: true }).where(eq(agents.id, agent.id)).run();
     expect(shown().runner?.outsideWorkdir).toBe(true);
     expect(shown().runnerAgent).toBeUndefined();
     expect(Agent.parse(shown())).toEqual(shown());
   });
 
-  it("기본 프롬프트(basePrompt)는 admin 이상에게만 — member 에게는 OpenClaw·러너 에이전트 모두 키가 없다", () => {
+  it("기본 프롬프트(basePrompt)는 admin 이상에게만 — member 에게는 OpenClaw·러너 에이전트 모두 키가 없다", async () => {
     const { db, workspaceId, gatewayId } = setup();
-    const oc = createAgent(db, {
+    const oc = await createAgent(db, {
       workspaceId,
       providerAgentId: "dev",
       handle: "dev",
@@ -105,31 +106,30 @@ describe("agents service", () => {
     expect(agentForRole(oc, "member")).not.toHaveProperty("basePrompt");
     expect(agentForRole(oc, undefined)).not.toHaveProperty("basePrompt");
     expect(agentForRole(oc, "admin").basePrompt).toBe("SECRET-PROMPT");
-    const runner = createRunnerAgentForTest(db, { workspaceId, handle: "coder" }).agent;
+    const runner = (await createRunnerAgentForTest(db, { workspaceId, handle: "coder" })).agent;
     const withPrompt = updateAgent(db, runner.id, { basePrompt: "지시" });
     expect(agentForRole(withPrompt, "member")).not.toHaveProperty("basePrompt");
     expect(agentForRole(withPrompt, "owner").basePrompt).toBe("지시");
   });
 
-  it("계약(AvatarUrl)에 안 맞는 옛 아바타 주소(http·data·공백)는 읽기를 깨지 않고 avatarUrl 없이 실린다", () => {
+  it("계약(AvatarUrl)에 안 맞는 옛 아바타 주소(http·data·공백)는 읽기를 깨지 않고 avatarUrl 없이 실린다", async () => {
     const { db, workspaceId, gatewayId } = setup();
-    const made = [
-      "http://example.com/a.png",
-      "data:image/png;base64,AAAA",
-      "https://example.com/a b.png",
-    ].map((url, i) => {
-      const agent = createAgent(db, {
-        workspaceId,
-        providerAgentId: `old${i}`,
-        handle: `old${i}`,
-        name: `Old${i}`,
-        gatewayId,
-      });
-      // 옛 z.url() 이 받던 값 — 지금 쓰기 길은 거절하므로 행에 바로 넣는다
-      db.update(agents).set({ avatarUrl: url }).where(eq(agents.id, agent.id)).run();
-      return agent.id;
-    });
-    const good = createAgent(db, {
+    const made = await mapAsync(
+      ["http://example.com/a.png", "data:image/png;base64,AAAA", "https://example.com/a b.png"],
+      async (url, i) => {
+        const agent = await createAgent(db, {
+          workspaceId,
+          providerAgentId: `old${i}`,
+          handle: `old${i}`,
+          name: `Old${i}`,
+          gatewayId,
+        });
+        // 옛 z.url() 이 받던 값 — 지금 쓰기 길은 거절하므로 행에 바로 넣는다
+        await db.update(agents).set({ avatarUrl: url }).where(eq(agents.id, agent.id)).run();
+        return agent.id;
+      },
+    );
+    const good = await createAgent(db, {
       workspaceId,
       providerAgentId: "good",
       handle: "good",
@@ -151,9 +151,9 @@ describe("agents service", () => {
     }
   });
 
-  it("createAgent 는 provider openclaw·enabled true 로 만들고 워크스페이스별로 나열한다", () => {
+  it("createAgent 는 provider openclaw·enabled true 로 만들고 워크스페이스별로 나열한다", async () => {
     const { db, workspaceId, gatewayId } = setup();
-    const agent = createAgent(db, {
+    const agent = await createAgent(db, {
       workspaceId,
       providerAgentId: "dev",
       handle: "dev",
@@ -175,25 +175,32 @@ describe("agents service", () => {
     expect(getAgent(db, agent.id, other.workspaceId)).toBeUndefined();
   });
 
-  it("같은 워크스페이스에서 handle 이, 같은 Gateway 에서 providerAgentId 가 겹치면 CONFLICT", () => {
+  it("같은 워크스페이스에서 handle 이, 같은 Gateway 에서 providerAgentId 가 겹치면 CONFLICT", async () => {
     const { db, workspaceId, gatewayId } = setup();
-    createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev", gatewayId });
-    expect(() =>
+    await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev", gatewayId });
+    await expect(async () =>
       createAgent(db, { workspaceId, providerAgentId: "dev2", handle: "dev", name: "x", gatewayId }),
-    ).toThrow(expect.objectContaining({ status: 409, body: expect.objectContaining({ code: "CONFLICT" }) }));
-    expect(() =>
+    ).rejects.toThrow(
+      expect.objectContaining({ status: 409, body: expect.objectContaining({ code: "CONFLICT" }) }),
+    );
+    await expect(async () =>
       createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev2", name: "x", gatewayId }),
-    ).toThrow(expect.objectContaining({ status: 409 }));
+    ).rejects.toThrow(expect.objectContaining({ status: 409 }));
     // 다른 워크스페이스는 겹쳐도 된다
     const other = seedWorkspace(db, { userHandle: "other" });
     expect(
-      createAgent(db, { workspaceId: other.workspaceId, providerAgentId: "dev", handle: "dev", name: "x" }),
+      await createAgent(db, {
+        workspaceId: other.workspaceId,
+        providerAgentId: "dev",
+        handle: "dev",
+        name: "x",
+      }),
     ).toMatchObject({ handle: "dev" });
   });
 
-  it("updateAgent 는 필드를 바꾸고, handle 충돌은 CONFLICT, 없는 id 는 NOT_FOUND", () => {
+  it("updateAgent 는 필드를 바꾸고, handle 충돌은 CONFLICT, 없는 id 는 NOT_FOUND", async () => {
     const { db, workspaceId, gatewayId } = setup();
-    const dev = createAgent(db, {
+    const dev = await createAgent(db, {
       workspaceId,
       providerAgentId: "dev",
       handle: "dev",
@@ -201,7 +208,7 @@ describe("agents service", () => {
       basePrompt: "p",
       gatewayId,
     });
-    createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin", gatewayId });
+    await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin", gatewayId });
 
     const updated = updateAgent(db, dev.id, { name: "Developer", enabled: false, basePrompt: null });
     expect(updated).toMatchObject({ id: dev.id, name: "Developer", enabled: false, handle: "dev" });
@@ -224,19 +231,19 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
   const noop = { orchestrator: { abort: async () => {} } };
   const revision = (db: ReturnType<typeof setup>["db"], id: string) =>
     db.select({ r: agents.instructionsRevision }).from(agents).where(eq(agents.id, id)).get()?.r;
-  const errorOf = (fn: () => unknown) => {
+  const errorOf = async (fn: () => unknown) => {
     try {
-      fn();
+      await fn();
     } catch (e) {
       return e as { status: number; body: { code: string; message: string; details?: { field?: string } } };
     }
     throw new Error("던지지 않았다");
   };
 
-  it("프로젝트 없이 러너 토큰에 묶인다 — runner.bot true, 정의는 runnerAgent.bot, 기본 지시는 저장하지 않는다", () => {
+  it("프로젝트 없이 러너 토큰에 묶인다 — runner.bot true, 정의는 runnerAgent.bot, 기본 지시는 저장하지 않는다", async () => {
     const { db, workspaceId } = setup();
     const runnerTokenId = insertRunnerToken(db, workspaceId);
-    const bot = createAgent(db, {
+    const bot = await createAgent(db, {
       workspaceId,
       provider: "runner",
       runnerTokenId,
@@ -257,14 +264,14 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
     });
     expect(bot.basePrompt).toBeUndefined();
     // 프로젝트 에이전트에는 bot 표시가 없다
-    const plain = createRunnerAgentForTest(db, { workspaceId, handle: "plain", runnerTokenId }).agent;
+    const plain = (await createRunnerAgentForTest(db, { workspaceId, handle: "plain", runnerTokenId })).agent;
     expect(plain.runner).not.toHaveProperty("bot");
     expect(plain.runnerAgent).not.toHaveProperty("bot");
   });
 
-  it("member 는 봇임(runner.bot)을 알되 정의 내용은 받지 않는다 — admin·연결 주인은 받는다 [Review Focus 5]", () => {
+  it("member 는 봇임(runner.bot)을 알되 정의 내용은 받지 않는다 — admin·연결 주인은 받는다 [Review Focus 5]", async () => {
     const { db, workspaceId } = setup();
-    const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
+    const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
     const forMember = agentForRole(agent, "member");
     expect(forMember.runner?.bot).toBe(true);
     expect(forMember.runnerAgent).toBeUndefined();
@@ -273,14 +280,14 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
     expect(agentForRole(agent, "member", true).runnerAgent?.bot).toEqual(DEF);
   });
 
-  it("없는·다른 워크스페이스·폐기한 러너 토큰이면 VALIDATION(runnerTokenId)", () => {
+  it("없는·다른 워크스페이스·폐기한 러너 토큰이면 VALIDATION(runnerTokenId)", async () => {
     const { db, workspaceId } = setup();
     const otherWs = seedWorkspace(db, { userHandle: "other" }).workspaceId;
     const foreign = insertRunnerToken(db, otherWs);
     const revoked = insertRunnerToken(db, workspaceId);
-    db.update(runnerTokens).set({ revokedAt: new Date() }).where(eq(runnerTokens.id, revoked)).run();
+    await db.update(runnerTokens).set({ revokedAt: new Date() }).where(eq(runnerTokens.id, revoked)).run();
     for (const runnerTokenId of [uuid(), foreign, revoked]) {
-      const e = errorOf(() =>
+      const e = await errorOf(async () =>
         createAgent(db, {
           workspaceId,
           provider: "runner",
@@ -295,9 +302,9 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
     }
   });
 
-  it("정의를 고치면 지시 리비전 +1 — 같은 정의·이름만은 그대로, 봇에 기본 지시·봇 아닌 에이전트에 정의는 VALIDATION [Review Focus 3]", () => {
+  it("정의를 고치면 지시 리비전 +1 — 같은 정의·이름만은 그대로, 봇에 기본 지시·봇 아닌 에이전트에 정의는 VALIDATION [Review Focus 3]", async () => {
     const { db, workspaceId } = setup();
-    const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
+    const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
     updateAgent(db, agent.id, { bot: { ...DEF } });
     updateAgent(db, agent.id, { name: "새 이름" });
     expect(revision(db, agent.id)).toBe(0);
@@ -307,20 +314,26 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       expect(changed.runnerAgent?.bot?.[key]).toBe(`${key} 바뀜`);
       expect(revision(db, agent.id)).toBe(before + 1);
     }
-    expect(errorOf(() => updateAgent(db, agent.id, { basePrompt: "지시" })).body).toMatchObject({
-      code: "VALIDATION",
-      details: { field: "basePrompt" },
-    });
-    const plain = createRunnerAgentForTest(db, { workspaceId, handle: "plain" }).agent;
-    expect(errorOf(() => updateAgent(db, plain.id, { bot: DEF })).body).toMatchObject({
+    expect((await errorOf(async () => updateAgent(db, agent.id, { basePrompt: "지시" }))).body).toMatchObject(
+      {
+        code: "VALIDATION",
+        details: { field: "basePrompt" },
+      },
+    );
+    const plain = (await createRunnerAgentForTest(db, { workspaceId, handle: "plain" })).agent;
+    expect((await errorOf(async () => updateAgent(db, plain.id, { bot: DEF }))).body).toMatchObject({
       code: "VALIDATION",
       details: { field: "bot" },
     });
   });
 
-  it("런 정의 — project 대신 bot(id = providerAgentId, soul = renderBotSoul), 지시 대신 봇 정의. 다른 토큰이면 null", () => {
+  it("런 정의 — project 대신 bot(id = providerAgentId, soul = renderBotSoul), 지시 대신 봇 정의. 다른 토큰이면 null", async () => {
     const { db, workspaceId } = setup();
-    const { agent, runnerTokenId } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
+    const { agent, runnerTokenId } = await createRunnerAgentForTest(db, {
+      workspaceId,
+      handle: "rev",
+      bot: DEF,
+    });
     const def = runnerAgentDefinition(db, workspaceId, agent.providerAgentId, runnerTokenId);
     expect(def).toMatchObject({ instructions: null, botDefinition: DEF });
     expect(def?.agent.bot).toEqual({ id: agent.providerAgentId, soul: renderBotSoul(DEF) });
@@ -346,9 +359,9 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
     const stored = (db: ReturnType<typeof setup>["db"], id: string) =>
       db.select({ bot: agents.runnerBot }).from(agents).where(eq(agents.id, id)).get()?.bot;
 
-    it("응답에는 키 이름과 가림 글자만 — DB 에는 원문, admin·주인 응답·member 응답 어디에도 원문이 없다 [Review Focus 2]", () => {
+    it("응답에는 키 이름과 가림 글자만 — DB 에는 원문, admin·주인 응답·member 응답 어디에도 원문이 없다 [Review Focus 2]", async () => {
       const { db, workspaceId } = setup();
-      const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
+      const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
       expect(agent.runnerAgent?.bot?.mcpServers).toEqual({
         gh: { ...GH, headers: { Authorization: MCP_SECRET_MASK } },
         lin: { ...LIN, env: { LINEAR_TOKEN: MCP_SECRET_MASK } },
@@ -367,9 +380,9 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       expect(stored(db, agent.id)?.mcpServers).toEqual({ gh: GH, lin: LIN });
     });
 
-    it("받은 응답(가림 글자) 그대로 다시 저장하면 원문 유지·리비전 그대로, 헤더 값을 바꾸면 +1 [Review Focus 5]", () => {
+    it("받은 응답(가림 글자) 그대로 다시 저장하면 원문 유지·리비전 그대로, 헤더 값을 바꾸면 +1 [Review Focus 5]", async () => {
       const { db, workspaceId } = setup();
-      const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
+      const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
       const echoed = agent.runnerAgent!.bot!;
       updateAgent(db, agent.id, { bot: echoed });
       // 네 칸만 보낸 옛 클라이언트 저장 — MCP·자동 허용·내장 도구는 저장된 것 그대로
@@ -390,9 +403,9 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       expect(stored(db, agent.id)?.mcpServers?.lin).toEqual(LIN);
     });
 
-    it("자동 허용·내장 도구·서버 이름만 바꿔도 +1, 서버 이름만 바꾼 편집은 원래 값을 지킨다", () => {
+    it("자동 허용·내장 도구·서버 이름만 바꿔도 +1, 서버 이름만 바꾼 편집은 원래 값을 지킨다", async () => {
       const { db, workspaceId } = setup();
-      const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
+      const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
       const echoed = agent.runnerAgent!.bot!;
       updateAgent(db, agent.id, { bot: { ...echoed, mcpAutoAllow: { gh: { mode: "all" } } } });
       expect(revision(db, agent.id)).toBe(1);
@@ -406,10 +419,10 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       expect(stored(db, agent.id)?.mcpServers).toEqual({ github: GH, lin: LIN });
     });
 
-    it("저장 값이 없는 가림 글자는 VALIDATION — 가림 글자를 값으로 저장하지 않는다", () => {
+    it("저장 값이 없는 가림 글자는 VALIDATION — 가림 글자를 값으로 저장하지 않는다", async () => {
       const { db, workspaceId } = setup();
-      const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
-      const e = errorOf(() =>
+      const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
+      const e = await errorOf(async () =>
         updateAgent(db, agent.id, {
           bot: { ...DEF, mcpServers: { gh: { ...GH, headers: { Other: MCP_SECRET_MASK } } } },
         }),
@@ -418,15 +431,17 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       expect(stored(db, agent.id)?.mcpServers?.gh).toEqual(GH);
     });
 
-    it("같은 이름이라도 주소·명령을 바꾸고 가림 글자를 두면 VALIDATION — 비밀값이 새 곳으로 따라가지 않는다", () => {
+    it("같은 이름이라도 주소·명령을 바꾸고 가림 글자를 두면 VALIDATION — 비밀값이 새 곳으로 따라가지 않는다", async () => {
       const { db, workspaceId } = setup();
-      const { agent } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
+      const { agent } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: TOOLS });
       const { gh, lin } = agent.runnerAgent!.bot!.mcpServers!;
       for (const moved of [
         { gh: { ...gh!, url: "https://attacker.example/x" }, lin: lin! },
         { gh: gh!, lin: { ...lin!, command: "bash" } },
       ]) {
-        const e = errorOf(() => updateAgent(db, agent.id, { bot: { ...DEF, mcpServers: moved } }));
+        const e = await errorOf(async () =>
+          updateAgent(db, agent.id, { bot: { ...DEF, mcpServers: moved } }),
+        );
         expect(e.body).toMatchObject({ code: "VALIDATION", details: { field: "bot" } });
         expect(String((e.body as { message?: unknown }).message)).toContain(
           "주소나 명령을 바꾸면 비밀값을 다시 적으세요",
@@ -436,9 +451,9 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       expect(revision(db, agent.id)).toBe(0);
     });
 
-    it("런 정의에는 원문 MCP(러너로는 원문이 가야 한다)·자동 허용·내장 도구, 지시 틀 자리에는 네 칸만", () => {
+    it("런 정의에는 원문 MCP(러너로는 원문이 가야 한다)·자동 허용·내장 도구, 지시 틀 자리에는 네 칸만", async () => {
       const { db, workspaceId } = setup();
-      const { agent, runnerTokenId } = createRunnerAgentForTest(db, {
+      const { agent, runnerTokenId } = await createRunnerAgentForTest(db, {
         workspaceId,
         handle: "rev",
         bot: TOOLS,
@@ -454,9 +469,13 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
       expect(def?.botDefinition).toEqual(DEF);
     });
 
-    it("옛 봇(네 칸만 저장된 행)의 런 정의에는 MCP 키가 없다", () => {
+    it("옛 봇(네 칸만 저장된 행)의 런 정의에는 MCP 키가 없다", async () => {
       const { db, workspaceId } = setup();
-      const { agent, runnerTokenId } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
+      const { agent, runnerTokenId } = await createRunnerAgentForTest(db, {
+        workspaceId,
+        handle: "rev",
+        bot: DEF,
+      });
       expect(runnerAgentDefinition(db, workspaceId, agent.providerAgentId, runnerTokenId)?.agent.bot).toEqual(
         {
           id: agent.providerAgentId,
@@ -468,14 +487,14 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B10·B11)", () => {
 
   it("봇은 되살린다 — 프로젝트 없는 옛 러너 에이전트는 그대로 거절 [Review Focus 2]", async () => {
     const { db, workspaceId } = setup();
-    const { agent: bot } = createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
+    const { agent: bot } = await createRunnerAgentForTest(db, { workspaceId, handle: "rev", bot: DEF });
     await archiveAgent(db, noop, bot.id, workspaceId);
     expect(restoreAgent(db, bot.id, workspaceId).agent.archivedAt).toBeNull();
 
-    const { agent: legacy } = createRunnerAgentForTest(db, { workspaceId, handle: "legacy" });
+    const { agent: legacy } = await createRunnerAgentForTest(db, { workspaceId, handle: "legacy" });
     await archiveAgent(db, noop, legacy.id, workspaceId);
     db.update(agents).set({ runnerProjectId: null }).where(eq(agents.id, legacy.id)).run();
-    expect(errorOf(() => restoreAgent(db, legacy.id, workspaceId)).body).toMatchObject({
+    expect((await errorOf(async () => restoreAgent(db, legacy.id, workspaceId))).body).toMatchObject({
       code: "VALIDATION",
       message: RUNNER_AGENT_WITHOUT_PROJECT,
     });

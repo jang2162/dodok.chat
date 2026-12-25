@@ -25,7 +25,7 @@ describe("부팅이 실패해 되돌릴 때", () => {
     try {
       // 첫 부팅: owner 의 웹 푸시 구독·에이전트·채널을 남긴다
       const first = await bootTestApp({ DODOK_DB_PATH });
-      const dev = createAgent(first.db, {
+      const dev = await createAgent(first.db, {
         gatewayId: FAKE_GATEWAY_ID,
         workspaceId: first.workspaceId,
         providerAgentId: "dev",

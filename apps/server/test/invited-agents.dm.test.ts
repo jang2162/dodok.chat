@@ -35,7 +35,7 @@ async function setup() {
   const app = await bootTestApp({}, { adapters: [adapter] });
   apps.push(app);
   let n = 0;
-  const agent = (handle: string, patch: Partial<Pick<Agent, "dmAccess">> = {}): Agent =>
+  const agent = async (handle: string, patch: Partial<Pick<Agent, "dmAccess">> = {}): Promise<Agent> =>
     createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
@@ -44,8 +44,8 @@ async function setup() {
       name: handle,
       ...patch,
     });
-  const dev = agent("dev", { dmAccess: "everyone" });
-  const guest = agent("guest", { dmAccess: "everyone" });
+  const dev = await agent("dev", { dmAccess: "everyone" });
+  const guest = await agent("guest", { dmAccess: "everyone" });
   const dm = await createDmChannelForTest(app.db, {
     workspaceId: app.workspaceId,
     ownerId: app.ownerUserId,
@@ -132,11 +132,11 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
   it("이미 그 DM 의 에이전트는 400, 주인이 DM 을 열 수 없는 에이전트(dmAccess off·꺼짐)는 403", async () => {
     const t = await setup();
     expect((await t.owner.invite(t.dmA, t.dev.id)).json()).toMatchObject({ code: "VALIDATION" });
-    const closed = t.agent("closed", { dmAccess: "off" });
+    const closed = await t.agent("closed", { dmAccess: "off" });
     const res = await t.owner.invite(t.dmA, closed.id);
     expect(res.statusCode).toBe(403);
     expect(res.json()).toMatchObject({ code: "FORBIDDEN" });
-    const off = t.agent("sleepy", { dmAccess: "everyone" });
+    const off = await t.agent("sleepy", { dmAccess: "everyone" });
     updateAgent(t.app.db, off.id, { enabled: false });
     expect((await t.owner.invite(t.dmA, off.id)).statusCode).toBe(403);
     expect(listInvited(t.app.db, t.dmA)).toEqual([]);
@@ -146,7 +146,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
     const t = await setup();
     expect((await t.owner.invite(t.dmA, t.guest.id)).statusCode).toBe(200);
     updateAgent(t.app.db, t.dev.id, { enabled: false });
-    const other = t.agent("other", { dmAccess: "everyone" });
+    const other = await t.agent("other", { dmAccess: "everyone" });
     const add = await t.owner.invite(t.dmA, other.id);
     expect(add.statusCode).toBe(409);
     expect(add.json()).toMatchObject({ code: "DM_READ_ONLY" });
@@ -166,7 +166,7 @@ describe("DM 세션 초대 — 누가·무엇을 [I14·I15]", () => {
       agentId: t.dev.id,
     });
     const session = seedConversation(t.app.db, miaDm.id, { createdBy: mia.id });
-    const admins = t.agent("admins-only", { dmAccess: "admins" });
+    const admins = await t.agent("admins-only", { dmAccess: "admins" });
     expect((await asMia.invite(session, admins.id)).statusCode).toBe(403);
     expect((await asMia.invite(session, t.guest.id)).statusCode).toBe(200);
     // 남의 DM — 읽지 못하므로 없는 대화와 같다(owner 도)
@@ -183,7 +183,7 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
     const kai = await userWithRole(t.app, "kai", "member");
     const asMia = t.as({ authorization: `Bearer ${mia.token}` });
     const asKai = t.as({ authorization: `Bearer ${kai.token}` });
-    const group = createDirectChannelForTest(t.app.db, {
+    const group = await createDirectChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       userIds: [mia.id],
@@ -191,7 +191,7 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
     });
     const session = seedConversation(t.app.db, group.id);
     expect((await asKai.invite(session, t.guest.id)).statusCode).toBe(404);
-    const admins = t.agent("admins-only", { dmAccess: "admins" });
+    const admins = await t.agent("admins-only", { dmAccess: "admins" });
     expect((await asMia.invite(session, admins.id)).statusCode).toBe(403);
     // owner 는 그 에이전트와 DM 을 열 수 있어도 member mia 가 못 열면 403 — 그룹 DM 을 열 때처럼 사람 참여자 모두를 본다
     const byOwner = await t.owner.invite(session, admins.id);
@@ -205,7 +205,7 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
   it("사람끼리의 한 줄기 DM 은 400 — 세션이 없다", async () => {
     const t = await setup();
     const mia = await userWithRole(t.app, "mia", "member");
-    const line = createDirectChannelForTest(t.app.db, {
+    const line = await createDirectChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       userIds: [mia.id],
@@ -223,7 +223,7 @@ describe("그룹 DM·사람 DM 세션 초대 [I14·I15·I18]", () => {
   it("그룹 DM 의 초대 에이전트는 그 세션에서 멘션만 — 다른 세션의 @guest 는 글자로 남는다", async () => {
     const t = await setup();
     const mia = await userWithRole(t.app, "mia", "member");
-    const group = createDirectChannelForTest(t.app.db, {
+    const group = await createDirectChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       userIds: [mia.id],
@@ -246,7 +246,7 @@ describe("그룹 DM 세션 안 릴레이 [I18]", () => {
   it("초대 에이전트의 @dev 는 그 세션에서 릴레이가 된다 — 시킨 사람을 물려받는다", async () => {
     const t = await setup();
     const mia = await userWithRole(t.app, "mia", "member");
-    const group = createDirectChannelForTest(t.app.db, {
+    const group = await createDirectChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       userIds: [mia.id],
@@ -523,7 +523,7 @@ describe("초대 에이전트의 제어 도구 읽기 범위 — 그 런의 대�
   it("그룹 DM — 초대 에이전트는 자기 세션만, 그룹 DM 의 에이전트는 그 그룹 DM 전체", async () => {
     const t = await setup();
     const mia = await userWithRole(t.app, "mia", "member");
-    const group = createDirectChannelForTest(t.app.db, {
+    const group = await createDirectChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       userIds: [mia.id],
@@ -656,7 +656,7 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
     const fresh = await createDmChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       ownerId: t.app.ownerUserId,
-      agentId: t.agent("solo", { dmAccess: "everyone" }).id,
+      agentId: (await t.agent("solo", { dmAccess: "everyone" })).id,
     });
     const socket = await wire(t.app, t.token, fresh.id);
     const res = await firstSend(socket, fresh.id, [t.guest.id], "@guest 같이 봐 줘");
@@ -672,7 +672,7 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
     const fresh = await createDmChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       ownerId: t.app.ownerUserId,
-      agentId: t.agent("solo", { dmAccess: "everyone" }).id,
+      agentId: (await t.agent("solo", { dmAccess: "everyone" })).id,
     });
     const socket = await wire(t.app, t.token, fresh.id);
     const first = await firstSend(socket, fresh.id, [t.guest.id], "같이 보자");
@@ -690,7 +690,7 @@ describe("새 세션 첫 글과 함께 초대 [I20]", () => {
 
   it("잘못된 초대가 하나라도 섞이면 통째로 거절 — 세션·글·초대가 남지 않는다", async () => {
     const t = await setup();
-    const closed = t.agent("closed", { dmAccess: "off" });
+    const closed = await t.agent("closed", { dmAccess: "off" });
     const socket = await wire(t.app, t.token, t.dm.id);
     const before = t.app.db.select().from(conversations).where(eq(conversations.channelId, t.dm.id)).all();
     const res = await firstSend(socket, t.dm.id, [t.guest.id, closed.id], "같이");

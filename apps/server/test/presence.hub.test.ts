@@ -64,7 +64,7 @@ describe("presence hub", () => {
 
   it("스냅숏은 사람·에이전트를 함께 싣는다 — 소켓이 없으면 offline", async () => {
     const { db, workspaceId, alice, hub } = setup();
-    const agent = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
+    const agent = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
     const snap = await hub.snapshot();
     expect(snap).toContainEqual({ kind: "user", id: alice, state: "offline" });
     expect(snap).toContainEqual({ kind: "agent", id: agent.id, state: "disconnected" });
@@ -143,7 +143,7 @@ describe("presence hub", () => {
 
   it("[Review Focus 5] 에이전트가 working 이 되면 그 줄만, 키는 kind·id·state 셋뿐", async () => {
     const { db, workspaceId, hub, emitted, connected, working } = setup();
-    const agent = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
+    const agent = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
     connected.add(agent.id);
     await hub.snapshot();
     working.add(agent.id);

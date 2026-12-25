@@ -472,7 +472,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("채널 멤버 응답·「참여자:」·멘션 해석·푸시 수신자에서 빠지고 행은 남는다 — 다시 활성화하면 돌아온다", async () => {
       const member = await person("member");
       const ch = channel("pc4");
-      const dev = createAgent(app.db, {
+      const dev = await createAgent(app.db, {
         workspaceId: app.workspaceId,
         providerAgentId: `pc4dev${++n}`,
         handle: `pc4dev${n}`,
@@ -556,7 +556,7 @@ describe("멤버 비활성화·다시 활성화", () => {
     it("에이전트가 받는 옛 메시지 속 멘션은 비활성 멤버도 그 핸들로 풀린다 — 「참여자:」에서만 빠진다", async () => {
       const member = await person("member");
       const ch = channel("oldmention");
-      const dev = createAgent(app.db, {
+      const dev = await createAgent(app.db, {
         workspaceId: app.workspaceId,
         providerAgentId: `omdev${++n}`,
         handle: `omdev${n}`,

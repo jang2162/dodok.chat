@@ -1013,11 +1013,11 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
     expect(createTriggerLookups(db, uuid()).channelName(s.channelId)).toBeUndefined();
   });
 
-  it("automationName — 그 워크스페이스의 자동화 이름, 지웠거나 다른 워크스페이스면 undefined", () => {
+  it("automationName — 그 워크스페이스의 자동화 이름, 지웠거나 다른 워크스페이스면 undefined", async () => {
     const db = newTestDb();
     const s = seedChannelWithAgent(db);
     const now = new Date();
-    const automation = insertAutomation(db, {
+    const automation = await insertAutomation(db, {
       id: uuid(),
       workspaceId: s.workspaceId,
       name: "아침 점검",
@@ -1031,7 +1031,7 @@ describe("createTriggerLookups — DB 로 이름 풀기", () => {
     });
     expect(createTriggerLookups(db, s.workspaceId).automationName(automation.id)).toBe("아침 점검");
     expect(createTriggerLookups(db, uuid()).automationName(automation.id)).toBeUndefined();
-    deleteAutomation(db, s.workspaceId, automation.id);
+    await deleteAutomation(db, s.workspaceId, automation.id);
     expect(createTriggerLookups(db, s.workspaceId).automationName(automation.id)).toBeUndefined();
   });
 

@@ -37,7 +37,7 @@ async function setup() {
   const app = await bootTestApp({}, { adapters: [adapter] });
   apps.push(app);
   let n = 0;
-  const agent = (handle: string): Agent =>
+  const agent = async (handle: string): Promise<Agent> =>
     createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
@@ -45,8 +45,8 @@ async function setup() {
       handle,
       name: handle,
     });
-  const dev = agent("dev");
-  const guest = agent("guest");
+  const dev = await agent("dev");
+  const guest = await agent("guest");
   const channel = createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
@@ -128,17 +128,17 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
   it("세션 하나에 8까지 — 9번째는 400", async () => {
     const t = await setup();
     for (let i = 0; i < 8; i++)
-      expect((await t.invite(t.sessionA, t.agent(`g${i}`).id)).statusCode).toBe(200);
-    const ninth = await t.invite(t.sessionA, t.agent("g9").id);
+      expect((await t.invite(t.sessionA, (await t.agent(`g${i}`)).id)).statusCode).toBe(200);
+    const ninth = await t.invite(t.sessionA, (await t.agent("g9")).id);
     expect(ninth.statusCode).toBe(400);
     expect(ninth.json().code).toBe("VALIDATION");
     // 다른 세션은 따로 센다
-    expect((await t.invite(t.sessionB, t.agent("g10").id)).statusCode).toBe(200);
+    expect((await t.invite(t.sessionB, (await t.agent("g10")).id)).statusCode).toBe(200);
   });
 
   it("채널 멤버·보관한 에이전트·없는 에이전트·사람끼리의 DM 은 400, 같은 에이전트 두 번은 409", async () => {
     const t = await setup();
-    const archived = t.agent("old");
+    const archived = await t.agent("old");
     expect((await t.inject("DELETE", `/api/v1/agents/${archived.id}`)).statusCode).toBe(200);
     for (const agentId of [t.dev.id, archived.id, uuid()]) {
       const res = await t.invite(t.sessionA, agentId);
@@ -147,7 +147,7 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
     }
     // DM·그룹 DM 의 세션은 이제 받는다(I14 — test/invited-agents.dm.test.ts). 사람끼리의 한 줄기 DM 만 400
     const mia = await userWithRole(t.app, "mia", "member");
-    const line = createDirectChannelForTest(t.app.db, {
+    const line = await createDirectChannelForTest(t.app.db, {
       workspaceId: t.app.workspaceId,
       createdBy: t.app.ownerUserId,
       userIds: [mia.id],
@@ -166,7 +166,7 @@ describe("POST·GET /conversations/:id/agents — 초대", () => {
     expect(
       (await t.inject("PATCH", `/api/v1/conversations/${t.sessionA}`, { closed: true })).statusCode,
     ).toBe(200);
-    const other = t.agent("other");
+    const other = await t.agent("other");
     const invite = await t.invite(t.sessionA, other.id);
     expect(invite.statusCode).toBe(409);
     expect(invite.json()).toMatchObject({ code: "CONVERSATION_CLOSED", message: "닫힌 세션입니다" });
@@ -328,7 +328,7 @@ describe("세션 초대와 보관·채널 멤버의 겹침", () => {
     expect((await t.inject("POST", `/api/v1/channels/${t.channel.id}/archive`)).statusCode).toBe(200);
     await vi.waitFor(() => expect(getRun(t.app.db, runId)?.status).toBe("aborted"));
     expect(listInvited(t.app.db, t.sessionA).map((r) => r.agentId)).toEqual([t.guest.id]);
-    expect((await t.invite(t.sessionA, t.agent("late").id)).json()).toMatchObject({
+    expect((await t.invite(t.sessionA, (await t.agent("late")).id)).json()).toMatchObject({
       code: "CHANNEL_ARCHIVED",
     });
     expect((await t.inject("POST", `/api/v1/channels/${t.channel.id}/unarchive`)).statusCode).toBe(200);

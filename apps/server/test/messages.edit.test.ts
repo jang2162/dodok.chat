@@ -59,7 +59,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
   const patch = (id: string, bodyMd: unknown, headers = mia.headers) =>
     app.fastify.inject({ method: "PATCH", url: `/api/v1/messages/${id}`, headers, payload: { bodyMd } });
   const row = (id: string) => app.db.select().from(messages).where(eq(messages.id, id)).get();
-  const newAgent = () =>
+  const newAgent = async () =>
     createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
@@ -98,7 +98,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
 
   it("에이전트 글·시스템 글·카드는 VALIDATION", async () => {
     const { channel, conversationId } = newChannel();
-    const agent = newAgent();
+    const agent = await newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const answer = await createAgentMessage(app.db, app.bus, {
       conversationId,
@@ -159,7 +159,7 @@ describe("PATCH /api/v1/messages/:id — 고치기", () => {
 
   it("새 @멘션을 넣어 고쳐도 런·새 글이 생기지 않고, 멘션은 새 본문으로 다시 센다", async () => {
     const { channel, conversationId } = newChannel();
-    const agent = newAgent();
+    const agent = await newAgent();
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const m = await post(conversationId, mia.id, "그냥 글");
     expect(m.mentions.agents).toEqual([]);

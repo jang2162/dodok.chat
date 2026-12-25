@@ -100,7 +100,7 @@ describe("아바타 REST", () => {
   });
 
   it("에이전트 아바타 — admin 이상 PUT·DELETE, agents.changed, 응답에 agent", async () => {
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "avatarbot",
       handle: "avatarbot",

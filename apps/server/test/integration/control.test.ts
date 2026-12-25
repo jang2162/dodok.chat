@@ -102,7 +102,7 @@ describe("제어 도구 통로", () => {
       },
     });
     runners.push(runner);
-    const { agent: coder } = createRunnerAgentForTest(live.app.db, {
+    const { agent: coder } = await createRunnerAgentForTest(live.app.db, {
       workspaceId: live.app.workspaceId,
       handle: "coder",
       name: "Coder",
@@ -271,7 +271,7 @@ describe("제어 도구 통로", () => {
       },
     });
     runners.push(runner);
-    const { agent: coder } = createRunnerAgentForTest(live.app.db, {
+    const { agent: coder } = await createRunnerAgentForTest(live.app.db, {
       workspaceId: live.app.workspaceId,
       handle: "coder",
       name: "Coder",

@@ -47,9 +47,9 @@ import { newTestDb } from "./helpers/db";
 import { FAKE_GATEWAY_ID, insertGateway } from "./helpers/gateways";
 import { seedConversation, seedWorkspace } from "./helpers/seed";
 
-const stops: Array<() => void> = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const stops: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const stop of stops.splice(0)) await stop();
 });
 
 async function boot() {
@@ -60,8 +60,8 @@ async function boot() {
   await db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" }).run();
   insertGateway(db, workspaceId);
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "guide" });
-  const member = (handle: string): Agent => {
-    const agent = createAgent(db, {
+  const member = async (handle: string): Promise<Agent> => {
+    const agent = await createAgent(db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId,
       providerAgentId: handle,
@@ -71,9 +71,9 @@ async function boot() {
     addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
     return agent;
   };
-  const dev = member("dev");
-  const fin = member("fin");
-  const ops = member("ops");
+  const dev = await member("dev");
+  const fin = await member("fin");
+  const ops = await member("ops");
   const adapter = new FakeAdapter();
   const services: Services = await createServices({
     db,
@@ -82,9 +82,9 @@ async function boot() {
     registry: createAdapterRegistry([adapter]),
     workspaceId,
   });
-  stops.push(() => {
+  stops.push(async () => {
     services.delegations.stop();
-    services.orchestrator.stop();
+    await services.orchestrator.stop();
   });
   const main = seedConversation(db, channel.id, { createdBy: userId, title: "지침 갱신" });
   const attention: { conversationId: string; userIds: string[] }[] = [];
@@ -191,8 +191,8 @@ async function boot() {
 const FAILING_TITLE = "실패할 칸";
 
 /** 대상 셋(fin·가운데 qa·ops) — 가운데 qa 의 제목만 「실패할 칸」이다 */
-const threeTargets = (t: Awaited<ReturnType<typeof boot>>) => {
-  const qa = createAgent(t.db, {
+const threeTargets = async (t: Awaited<ReturnType<typeof boot>>) => {
+  const qa = await createAgent(t.db, {
     gatewayId: FAKE_GATEWAY_ID,
     workspaceId: t.workspaceId,
     providerAgentId: "qa",
@@ -223,7 +223,7 @@ const codeOf = async (p: Promise<unknown>) => {
 describe("openByAgent", () => {
   it("opens one subsession per valid target, blocks the archived one, and starts brief runs at depth 0", async () => {
     const t = await boot();
-    const archived = createAgent(t.db, {
+    const archived = await createAgent(t.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: t.workspaceId,
       providerAgentId: "old",
@@ -299,7 +299,7 @@ describe("openByAgent", () => {
 
   it("an agent invited only to the parent session is invited to its subsession too", async () => {
     const t = await boot();
-    const guest = createAgent(t.db, {
+    const guest = await createAgent(t.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: t.workspaceId,
       providerAgentId: "guest",
@@ -427,7 +427,7 @@ describe("openByAgent", () => {
 
   it("a target that fails before its subsession exists is blocked open_failed and the others still open", async () => {
     const t = await boot();
-    const { qa, targets } = threeTargets(t);
+    const { qa, targets } = await threeTargets(t);
     const ra = await t.delegatorRun();
     // 서브세션 행을 넣는 트랜잭션이 qa 칸에서만 던진다 — 트랜잭션이 되돌려져 그 행은 남지 않는다
     const realTransaction = t.db.transaction.bind(t.db);
@@ -470,7 +470,7 @@ describe("openByAgent", () => {
 
   it("a target that fails after its subsession exists is opened, blocked open_failed with its id, and needs attention", async () => {
     const t = await boot();
-    const { qa, targets } = threeTargets(t);
+    const { qa, targets } = await threeTargets(t);
     const ra = await t.delegatorRun();
     // 서브세션 행이 들어간 뒤(conversation.created)에 qa 칸에서만 던진다 — 브리프 글이 서지 않는다
     t.bus.on("conversation.created", ({ conversation }) => {
@@ -1089,7 +1089,7 @@ describe("openByPerson", () => {
 
   it("a target whose subsession insert fails is blocked open_failed and the others still open", async () => {
     const t = await boot();
-    const { qa, targets } = threeTargets(t);
+    const { qa, targets } = await threeTargets(t);
     const realTransaction = t.db.transaction.bind(t.db);
     vi.spyOn(t.db, "transaction").mockImplementation(((fn: (tx: unknown) => unknown) =>
       realTransaction((tx) => {
@@ -1115,7 +1115,7 @@ describe("openByPerson", () => {
 
   it("a channel archived while opening stops before the next target and throws CHANNEL_ARCHIVED", async () => {
     const t = await boot();
-    const { qa, targets } = threeTargets(t);
+    const { qa, targets } = await threeTargets(t);
     // qa 의 서브세션 행이 들어간 뒤(브리프 글 전) 채널이 보관된다 — 사람의 브리프 글이 CHANNEL_ARCHIVED 로 막힌다
     t.bus.on("conversation.created", ({ conversation }) => {
       if (conversation.title === FAILING_TITLE)

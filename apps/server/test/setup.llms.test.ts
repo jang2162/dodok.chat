@@ -752,7 +752,7 @@ describe("설치 파일을 발급 토큰으로 받기 [Review Focus 5]", () => {
   });
 
   it("plugin.tgz — 승인 전 Gateway 의 토큰으로도 200(미리 설치해 둔다, 연결 탭 통합 스펙 5.4 — 첨부 HTTP 는 401)", async () => {
-    const pending = createGateway(
+    const pending = await createGateway(
       app.db,
       app.workspaceId,
       { name: "승인 전", url: "ws://10.0.0.9:18789", token: "t" },

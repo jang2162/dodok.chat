@@ -16,11 +16,11 @@ import { insertGateway } from "./helpers/gateways";
 import { createRunnerAgentForTest, seedChannelWithAgent, seedConversation } from "./helpers/seed";
 import { newTestDb } from "./helpers/db";
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const base = seedChannelWithAgent(db, { agentHandle: "dev" });
   const gatewayId = insertGateway(db, base.workspaceId, { id: uuid(), name: "home" }).id;
-  const guest = createAgent(db, {
+  const guest = await createAgent(db, {
     workspaceId: base.workspaceId,
     provider: "openclaw",
     providerAgentId: "main",
@@ -33,8 +33,8 @@ function setup() {
 }
 
 describe("세션 초대 저장소 [세션 에이전트 초대 스펙 5.1·5.2]", () => {
-  it("넣고 읽는다 — 초대한 사람·시각이 남는다", () => {
-    const { db, conversationId, guestId, userId } = setup();
+  it("넣고 읽는다 — 초대한 사람·시각이 남는다", async () => {
+    const { db, conversationId, guestId, userId } = await setup();
     insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
     const rows = listInvited(db, conversationId);
     expect(rows).toEqual([{ agentId: guestId, invitedBy: userId, invitedAt: expect.any(String) }]);
@@ -42,43 +42,37 @@ describe("세션 초대 저장소 [세션 에이전트 초대 스펙 5.1·5.2]",
     expect(invitedAgentIds(db, conversationId)).toEqual([guestId]);
   });
 
-  it("같은 쌍을 두 번 넣으면 거절한다(PK)", () => {
-    const { db, conversationId, guestId, userId } = setup();
+  it("같은 쌍을 두 번 넣으면 거절한다(PK)", async () => {
+    const { db, conversationId, guestId, userId } = await setup();
     insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
     expect(() => insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId })).toThrow();
   });
 
-  it("deleteInvite — 있으면 true, 없으면 false", () => {
-    const { db, conversationId, guestId, userId } = setup();
+  it("deleteInvite — 있으면 true, 없으면 false", async () => {
+    const { db, conversationId, guestId, userId } = await setup();
     insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
     expect(deleteInvite(db, { conversationId, agentId: guestId })).toBe(true);
     expect(deleteInvite(db, { conversationId, agentId: guestId })).toBe(false);
     expect(listInvited(db, conversationId)).toEqual([]);
   });
 
-  it("대화를 지우면 그 대화의 초대 행도 지워진다 — 다른 대화의 행은 남는다 [Review Focus 3]", () => {
-    const { db, conversationId, other, guestId, userId } = setup();
+  it("대화를 지우면 그 대화의 초대 행도 지워진다 — 다른 대화의 행은 남는다 [Review Focus 3]", async () => {
+    const { db, conversationId, other, guestId, userId } = await setup();
     insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
     insertInvite(db, { conversationId: other, agentId: guestId, invitedBy: userId });
-    db.delete(conversations).where(eq(conversations.id, conversationId)).run();
-    expect(
-      db
-        .select()
-        .from(conversationAgents)
-        .all()
-        .map((r) => r.conversationId),
-    ).toEqual([other]);
+    await db.delete(conversations).where(eq(conversations.id, conversationId)).run();
+    expect((await db.select().from(conversationAgents).all()).map((r) => r.conversationId)).toEqual([other]);
   });
 
-  it("에이전트 행을 지우면 초대 행도 지워진다 [Review Focus 3]", () => {
-    const { db, conversationId, guestId, userId } = setup();
+  it("에이전트 행을 지우면 초대 행도 지워진다 [Review Focus 3]", async () => {
+    const { db, conversationId, guestId, userId } = await setup();
     insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
-    db.delete(agents).where(eq(agents.id, guestId)).run();
-    expect(db.select().from(conversationAgents).all()).toEqual([]);
+    await db.delete(agents).where(eq(agents.id, guestId)).run();
+    expect(await db.select().from(conversationAgents).all()).toEqual([]);
   });
 
   it("보관한 에이전트는 invitedAgentIds·sessionAgentIds 에서 빠지고 listInvited 에는 남는다 — 되살리면 돌아온다 [Review Focus 3]", async () => {
-    const { db, conversationId, channelId, guestId, userId, workspaceId, agentId } = setup();
+    const { db, conversationId, channelId, guestId, userId, workspaceId, agentId } = await setup();
     insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
     await archiveAgent(db, { orchestrator: { abort: async () => {} } }, guestId, workspaceId);
     expect(invitedAgentIds(db, conversationId)).toEqual([]);
@@ -88,18 +82,18 @@ describe("세션 초대 저장소 [세션 에이전트 초대 스펙 5.1·5.2]",
     expect(invitedAgentIds(db, conversationId)).toEqual([guestId]);
   });
 
-  it("sessionAgentIds = 채널 에이전트 멤버 ∪ 그 대화의 초대 — 다른 대화의 초대는 싣지 않는다 [Review Focus 1]", () => {
-    const { db, conversationId, other, channelId, agentId, guestId, userId } = setup();
+  it("sessionAgentIds = 채널 에이전트 멤버 ∪ 그 대화의 초대 — 다른 대화의 초대는 싣지 않는다 [Review Focus 1]", async () => {
+    const { db, conversationId, other, channelId, agentId, guestId, userId } = await setup();
     insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
     expect(sessionAgentIds(db, { channelId, conversationId })).toEqual([agentId, guestId]);
     expect(sessionAgentIds(db, { channelId, conversationId: other })).toEqual([agentId]);
   });
 
-  it("deleteInvitesForChannelAgent — 그 채널 대화들의 그 에이전트 행만 지우고 지운 대화 id 를 돌려준다(I12)", () => {
-    const { db, conversationId, other, channelId, guestId, userId, workspaceId } = setup();
+  it("deleteInvitesForChannelAgent — 그 채널 대화들의 그 에이전트 행만 지우고 지운 대화 id 를 돌려준다(I12)", async () => {
+    const { db, conversationId, other, channelId, guestId, userId, workspaceId } = await setup();
     const elsewhere = createChannel(db, { workspaceId, createdBy: userId, name: "elsewhere" });
     const farConversation = seedConversation(db, elsewhere.id);
-    const { agent: coder } = createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
+    const { agent: coder } = await createRunnerAgentForTest(db, { workspaceId, handle: "coder" });
     insertInvite(db, { conversationId, agentId: guestId, invitedBy: userId });
     insertInvite(db, { conversationId: other, agentId: guestId, invitedBy: userId });
     insertInvite(db, { conversationId, agentId: coder.id, invitedBy: userId });

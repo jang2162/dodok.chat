@@ -39,10 +39,10 @@ let created: Message[];
 let gate: RunGate;
 let bus: ServerBus;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = newTestDb();
   ({ workspaceId, userId } = seedWorkspace(db));
-  agentId = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" }).id;
+  agentId = (await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" })).id;
   clock = DAY(12);
   bus = new ServerBus();
   created = [];
@@ -198,7 +198,7 @@ describe("RunGate", () => {
 
   it("채널 한도는 일반 채널에만 — relay_policy 에 한도가 남은 direct 라도 채널 한도로 막히지 않는다", async () => {
     const peer = seedWorkspaceUser();
-    const direct = createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [peer] });
+    const direct = await createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [peer] });
     // direct 는 한도를 바꿀 길이 없다(채널 관리 VALIDATION) — 행을 직접 고쳐 일반 채널 갈래로 새지 않는지 본다
     await db
       .update(channels)

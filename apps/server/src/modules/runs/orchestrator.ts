@@ -1052,16 +1052,17 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     // 그룹 DM 은 줄 선 사이 시킨 사람이 강등·비활성화되거나 dmAccess 가 좁아졌으면 같은 꼴로 닫는다(사람 간 DM 스펙 6.3 — 라우터와 같은 관문)
     if (channel.kind === "direct")
       return (
-        directRunBlock(db, {
+        (await directRunBlock(db, {
           channelId: run.channelId,
           agentId: run.agentId,
           requestedBy: store.getRunRequestedBy(db, run.id),
-        }) !== null
+        })) !== null
       );
     // 에이전트 DM 의 초대 에이전트는 주인의 지금 허용도 본다(세션 에이전트 초대 I15 — directRunBlock)
     return (
       (await dmReadOnlyReason(db, channel)) !== null ||
-      directRunBlock(db, { channelId: run.channelId, agentId: run.agentId, requestedBy: null }) !== null
+      (await directRunBlock(db, { channelId: run.channelId, agentId: run.agentId, requestedBy: null })) !==
+        null
     );
   }
 

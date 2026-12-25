@@ -278,7 +278,11 @@ export function registerAgentRoutes(fastify: FastifyInstance, ctx: AgentRouteCon
       const ownsBoth = isOwner(from, userId) && isOwner(gatewayOwner(ctx.db, workspaceId, gatewayId), userId);
       authorizeAgentMoveGateway(role, ownsBoth);
       const channelsBefore = agentChannelGateways(ctx.db, id);
-      const { agent, previousGatewayId } = moveAgentGateway(ctx.db, { workspaceId, agentId: id, gatewayId });
+      const { agent, previousGatewayId } = await moveAgentGateway(ctx.db, {
+        workspaceId,
+        agentId: id,
+        gatewayId,
+      });
       if (previousGatewayId !== gatewayId) {
         for (const { channelId, gatewayIds } of channelsBefore)
           if (!gatewayIds.includes(gatewayId)) syncPromptToGateway(ctx, channelId, gatewayId);

@@ -52,7 +52,7 @@ export function gatewayConfig(row: GatewayRow): GatewayConnectionConfig {
 }
 
 /** 더한 차례(같은 시각이면 id — uuid v7 이라 만든 차례) */
-export function listGatewayRows(db: DbOrTx, workspaceId: string): GatewayRow[] {
+export async function listGatewayRows(db: DbOrTx, workspaceId: string): Promise<GatewayRow[]> {
   return db
     .select()
     .from(gateways)
@@ -61,7 +61,11 @@ export function listGatewayRows(db: DbOrTx, workspaceId: string): GatewayRow[] {
     .all();
 }
 
-export function getGatewayRow(db: DbOrTx, workspaceId: string, id: string): GatewayRow | undefined {
+export async function getGatewayRow(
+  db: DbOrTx,
+  workspaceId: string,
+  id: string,
+): Promise<GatewayRow | undefined> {
   return db
     .select()
     .from(gateways)
@@ -69,15 +73,20 @@ export function getGatewayRow(db: DbOrTx, workspaceId: string, id: string): Gate
     .get();
 }
 
-function requireGatewayRow(db: DbOrTx, workspaceId: string, id: string): GatewayRow {
-  const row = getGatewayRow(db, workspaceId, id);
+async function requireGatewayRow(db: DbOrTx, workspaceId: string, id: string): Promise<GatewayRow> {
+  const row = await getGatewayRow(db, workspaceId, id);
   if (!row) throw apiError("NOT_FOUND", "gateway not found");
   return row;
 }
 
 /** 이름은 워크스페이스 안에서 유일 — 유일 인덱스가 막기 전에 칸 오류로 돌려준다(웹 대화상자가 이름 칸에 띄운다) */
-function assertNameFree(tx: DbOrTx, workspaceId: string, name: string, exceptId?: string): void {
-  const taken = tx
+async function assertNameFree(
+  tx: DbOrTx,
+  workspaceId: string,
+  name: string,
+  exceptId?: string,
+): Promise<void> {
+  const taken = await tx
     .select({ id: gateways.id })
     .from(gateways)
     .where(
@@ -92,16 +101,16 @@ function assertNameFree(tx: DbOrTx, workspaceId: string, name: string, exceptId?
 }
 
 /** 주인은 만든 사람. admin 이상이 만들면 그 자리에서 승인된다 — member 가 만든 것은 승인 대기(스펙 5.4) */
-export function createGateway(
+export async function createGateway(
   db: Db,
   workspaceId: string,
   body: CreateGatewayBody,
   actor: GatewayActor,
   now = new Date(),
-): GatewayRow {
+): Promise<GatewayRow> {
   const approved = canApproveGateway(actor.role);
-  return db.transaction((tx) => {
-    assertNameFree(tx, workspaceId, body.name);
+  return db.tx(async (tx) => {
+    await assertNameFree(tx, workspaceId, body.name);
     return tx
       .insert(gateways)
       .values({
@@ -127,19 +136,19 @@ export function createGateway(
  * 빈 토큰은 「바꾸지 않음」(수정 대화상자의 「바꾸려면 입력」 칸). 바뀐 것이 없으면 행을 쓰지 않는다(changed 거짓). admin 미만이 주소를
  * 바꾸면 승인이 풀린다 — 승인받은 뒤 주소만 바꿔 승인을 우회하지 못하게(스펙 5.4). 이름·토큰·켜기만 바꾸면 그대로
  */
-export function updateGateway(
+export async function updateGateway(
   db: Db,
   workspaceId: string,
   id: string,
   patch: UpdateGatewayBody,
   actor: GatewayActor,
   now = new Date(),
-): { before: GatewayRow; row: GatewayRow; changed: boolean } {
-  return db.transaction((tx) => {
-    const current = requireGatewayRow(tx, workspaceId, id);
+): Promise<{ before: GatewayRow; row: GatewayRow; changed: boolean }> {
+  return db.tx(async (tx) => {
+    const current = await requireGatewayRow(tx, workspaceId, id);
     const set: Partial<GatewayRow> = {};
     if (patch.name !== undefined && patch.name !== current.name) {
-      assertNameFree(tx, workspaceId, patch.name, id);
+      await assertNameFree(tx, workspaceId, patch.name, id);
       set.name = patch.name;
     }
     if (patch.url !== undefined && patch.url !== current.url) {
@@ -153,7 +162,7 @@ export function updateGateway(
       set.token = patch.token;
     if (patch.enabled !== undefined && patch.enabled !== current.enabled) set.enabled = patch.enabled;
     if (Object.keys(set).length === 0) return { before: current, row: current, changed: false };
-    const row = tx
+    const row = await tx
       .update(gateways)
       .set({ ...set, updatedAt: now })
       .where(eq(gateways.id, id))
@@ -168,20 +177,20 @@ export function updateGateway(
  * 행을 쓰지 않는다(그 사이 주인이 주소를 바꿨다. 본 적 없는 주소로 서버가 나가지 않게, 스펙 5.4). 같은 트랜잭션에서 읽고 쓰므로 비교와
  * 승인 사이에 주소가 바뀌지 않는다. 이미 승인됐으면 행을 그대로 돌려준다(approved 거짓)
  */
-export function approveGateway(
+export async function approveGateway(
   db: Db,
   workspaceId: string,
   id: string,
   seenUrl: string,
   actor: GatewayActor,
   now = new Date(),
-): { row: GatewayRow; approved: boolean } {
-  return db.transaction((tx) => {
-    const current = requireGatewayRow(tx, workspaceId, id);
+): Promise<{ row: GatewayRow; approved: boolean }> {
+  return db.tx(async (tx) => {
+    const current = await requireGatewayRow(tx, workspaceId, id);
     if (current.url !== seenUrl)
       throw apiError("CONFLICT", "gateway url changed — review it again", { field: "url" });
     if (current.approvedAt !== null) return { row: current, approved: false };
-    const row = tx
+    const row = await tx
       .update(gateways)
       .set({ approvedAt: now, approvedBy: actor.userId })
       .where(eq(gateways.id, id))
@@ -195,21 +204,21 @@ export function approveGateway(
  * 한 트랜잭션(계획 판정 PG9) — 그 Gateway 에이전트의 연결을 비우고(에이전트·채널 멤버십·이력은 남는다, 스펙 결정 7) Gateway 행을
  * 지운다. 브리지 토큰은 FK cascade 로 함께 지워진다(폐기된 것도). 어댑터 연결은 부르는 쪽이 커밋 뒤에 `removeGateway` 로 끊는다
  */
-export function deleteGateway(db: Db, workspaceId: string, id: string): DeleteGatewayResult {
-  return db.transaction((tx) => {
-    requireGatewayRow(tx, workspaceId, id);
+export async function deleteGateway(db: Db, workspaceId: string, id: string): Promise<DeleteGatewayResult> {
+  return db.tx(async (tx) => {
+    await requireGatewayRow(tx, workspaceId, id);
     const deletedTokens =
-      tx
-        .select({ n: sql<number>`count(*)` })
-        .from(bridgeTokens)
-        .where(eq(bridgeTokens.gatewayId, id))
-        .get()?.n ?? 0;
-    const unboundAgents = tx
-      .update(agents)
-      .set({ gatewayId: null })
-      .where(eq(agents.gatewayId, id))
-      .run().changes;
-    tx.delete(gateways).where(eq(gateways.id, id)).run();
+      (
+        await tx
+          .select({ n: sql<number>`count(*)` })
+          .from(bridgeTokens)
+          .where(eq(bridgeTokens.gatewayId, id))
+          .get()
+      )?.n ?? 0;
+    const unboundAgents = (
+      await tx.update(agents).set({ gatewayId: null }).where(eq(agents.gatewayId, id)).run()
+    ).changes;
+    await tx.delete(gateways).where(eq(gateways.id, id)).run();
     return { unboundAgents, deletedTokens };
   });
 }
@@ -218,13 +227,13 @@ export function deleteGateway(db: Db, workspaceId: string, id: string): DeleteGa
  * 부팅 때 DB 의 Gateway 를 모두 어댑터에 넣는다(스펙 6.2) — 꺼진 것·승인 전인 것도 `enabled: false` 로 넣어 「연결」 탭에 「꺼짐」·「승인 대기」로 보이게 한다.
  * 한 Gateway 의 설정이 어댑터에 거절돼도(id 규칙) 나머지는 넣는다 — 부르는 쪽이 실패를 로그로 남긴다
  */
-export function bootGateways(
+export async function bootGateways(
   db: DbOrTx,
   workspaceId: string,
   host: Pick<OpenClawGateways, "upsertGateway">,
   onError: (gatewayId: string, err: unknown) => void,
-): number {
-  const rows = listGatewayRows(db, workspaceId);
+): Promise<number> {
+  const rows = await listGatewayRows(db, workspaceId);
   for (const row of rows) {
     try {
       host.upsertGateway(gatewayConfig(row));
@@ -239,8 +248,14 @@ export function bootGateways(
  * 그 Gateway 에서 마지막으로 본 버전(`last_version`, 멀티 Gateway 스펙 「gateways (새 표)」 절)을 version 으로 바꾼다 — 지운 Gateway 면 아무것도
  * 하지 않는다. 설정이 아니라 관측값이라 `updated_at` 은 건드리지 않는다
  */
-export function setGatewayLastVersion(db: Db, workspaceId: string, id: string, version: string): void {
-  db.update(gateways)
+export async function setGatewayLastVersion(
+  db: Db,
+  workspaceId: string,
+  id: string,
+  version: string,
+): Promise<void> {
+  await db
+    .update(gateways)
     .set({ lastVersion: version })
     .where(and(eq(gateways.workspaceId, workspaceId), eq(gateways.id, id)))
     .run();

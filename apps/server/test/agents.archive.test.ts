@@ -42,7 +42,7 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
     payload?: object,
     h: Record<string, string> = headers,
   ) => app.fastify.inject({ method, url, headers: h, ...(payload === undefined ? {} : { payload }) });
-  const agent = (providerAgentId: string) =>
+  const agent = async (providerAgentId: string) =>
     createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId,
@@ -50,8 +50,8 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
       name: providerAgentId,
       gatewayId: FAKE_GATEWAY_ID,
     });
-  const dev = agent("dev");
-  const fin = agent("fin");
+  const dev = await agent("dev");
+  const fin = await agent("fin");
   const channel = createChannel(app.db, {
     workspaceId: app.workspaceId,
     createdBy: app.ownerUserId,
@@ -86,7 +86,7 @@ async function setup(deps: Pick<AppDeps, "runnerAdapter" | "pushSend"> = {}) {
 describe("보관·되살리기 REST", () => {
   it("restore agent of archived worktree → 409 [워크트리 스펙 W11]", async () => {
     const { app, archive, restore } = await setup();
-    const { agent, runnerTokenId, projectId } = createRunnerAgentForTest(app.db, {
+    const { agent, runnerTokenId, projectId } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: "wtcoder",
       relPath: "repo/.worktrees/a",
@@ -236,7 +236,7 @@ describe("에이전트를 바꾸는 다른 동작의 agents.changed", () => {
     app.bus.on("agents.changed", (p) => seen.push(p));
 
     const home = insertGateway(app.db, app.workspaceId, { id: uuid(), name: "집" });
-    createAgent(app.db, {
+    await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "main",
       handle: "main",
@@ -495,7 +495,7 @@ describe("보관과 채널 멤버(계획 판정 PS3)", () => {
 
     const changed: ChannelMember[][] = [];
     app.bus.on("channel.member.changed", (p) => changed.push(p.members));
-    const ops = createAgent(app.db, {
+    const ops = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "ops",
       handle: "ops",
@@ -666,7 +666,7 @@ describe("보관과 러너", () => {
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     const issued = await inject("POST", "/api/v1/setup/runner-tokens", { label: "laptop" }, headers);
     expect(issued.statusCode).toBe(201);
-    const { agent: coder } = createRunnerAgentForTest(app.db, {
+    const { agent: coder } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: "coder",
       runnerTokenId: issued.json().record.id as string,

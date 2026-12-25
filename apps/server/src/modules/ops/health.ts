@@ -185,7 +185,7 @@ export async function observeGatewayVersion(
 ): Promise<void> {
   if (version === null) return;
   const { db, workspaceId, ops } = deps;
-  const row = getGatewayRow(db, workspaceId, gateway.id);
+  const row = await getGatewayRow(db, workspaceId, gateway.id);
   if (!row || row.lastVersion === version) return;
   const last = row.lastVersion;
   const key = gatewayEventKey(gateway.id);
@@ -204,7 +204,7 @@ export async function observeGatewayVersion(
       detail: { gatewayName: gateway.name, version },
     });
   // 사건 → 기억 차례 — 사건 쓰기가 던지면 기억하지 않아 다음 관측이 다시 쓴다
-  setGatewayLastVersion(db, workspaceId, gateway.id, version);
+  await setGatewayLastVersion(db, workspaceId, gateway.id, version);
 }
 
 /**

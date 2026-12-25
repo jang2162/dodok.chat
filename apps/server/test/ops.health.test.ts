@@ -368,19 +368,19 @@ describe("createDiskMonitor", () => {
 });
 
 describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
-  const lastVersion = () => getGatewayRow(db, ws, GW.id)?.lastVersion;
+  const lastVersion = async () => (await getGatewayRow(db, ws, GW.id))?.lastVersion;
   beforeEach(() => void insertGateway(db, ws, { id: GW.id, name: GW.name }));
 
   it("처음 본 버전이 핀과 다르면 untested 1·changed 0, 같은 값은 0, 바뀌면 changed(from·to)와 새 key 의 untested", async () => {
     const deps = { db, workspaceId: ws, ops };
-    const updatedAt = getGatewayRow(db, ws, GW.id)?.updatedAt;
+    const updatedAt = (await getGatewayRow(db, ws, GW.id))?.updatedAt;
     await observeGatewayVersion(GW, "2026.9.5", deps);
     expect(rows().map((r) => [r.kind, r.key, r.severity, r.detail])).toEqual([
       ["gateway_version_untested", `${KEY}:2026.9.5`, "info", { gatewayName: "사무실", version: "2026.9.5" }],
     ]);
-    expect(lastVersion()).toBe("2026.9.5");
+    expect(await lastVersion()).toBe("2026.9.5");
     // 관측값이라 설정의 updated_at 은 그대로
-    expect(getGatewayRow(db, ws, GW.id)?.updatedAt).toEqual(updatedAt);
+    expect((await getGatewayRow(db, ws, GW.id))?.updatedAt).toEqual(updatedAt);
 
     await observeGatewayVersion(GW, "2026.9.5", deps);
     expect(rows()).toHaveLength(1);
@@ -397,16 +397,16 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
       `${KEY}:2026.9.5`,
       `${KEY}:2026.9.6`,
     ]);
-    expect(lastVersion()).toBe("2026.9.6");
+    expect(await lastVersion()).toBe("2026.9.6");
   });
 
   it("핀과 같은 버전은 untested 가 없고, null 은 아무것도 하지 않는다", async () => {
     const deps = { db, workspaceId: ws, ops };
     await observeGatewayVersion(GW, null, deps);
-    expect(lastVersion()).toBeNull();
+    expect(await lastVersion()).toBeNull();
     await observeGatewayVersion(GW, OPENCLAW_PINNED_VERSION, deps);
     expect(rows()).toEqual([]);
-    expect(lastVersion()).toBe(OPENCLAW_PINNED_VERSION);
+    expect(await lastVersion()).toBe(OPENCLAW_PINNED_VERSION);
     await observeGatewayVersion(GW, "2026.9.5", deps);
     expect(
       rows()
@@ -424,10 +424,10 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
     await expect(async () =>
       observeGatewayVersion(GW, "2026.9.5", { db, workspaceId: ws, ops: failing }),
     ).rejects.toThrow("boom");
-    expect(lastVersion()).toBeNull();
+    expect(await lastVersion()).toBeNull();
     await observeGatewayVersion(GW, "2026.9.5", { db, workspaceId: ws, ops });
     expect(rowsOf("gateway_version_untested")).toHaveLength(1);
-    expect(lastVersion()).toBe("2026.9.5");
+    expect(await lastVersion()).toBe("2026.9.5");
   });
 
   it("지운 Gateway(행 없음)는 사건도 기억도 남기지 않는다", async () => {
@@ -437,7 +437,7 @@ describe("observeGatewayVersion — Gateway 별 gateways.last_version", () => {
       ops,
     });
     expect(rows()).toEqual([]);
-    expect(getGatewayRow(db, ws, OTHER_GW.id)).toBeUndefined();
+    expect(await getGatewayRow(db, ws, OTHER_GW.id)).toBeUndefined();
   });
 });
 
@@ -450,19 +450,19 @@ describe("watchGatewayVersion", () => {
     const detail = openclawDetail(adapter);
     const setVersion = (version: string | null) =>
       adapter.setSetupDetail({ ...detail, gateway: { ...detail.gateway, version } });
-    const lastVersion = () => getGatewayRow(db, ws, GW.id)?.lastVersion;
+    const lastVersion = async () => (await getGatewayRow(db, ws, GW.id))?.lastVersion;
     const { logger } = captureLogger();
     adapter.setGatewayState({ gateway: "reconnecting" });
     setVersion("2026.9.5");
     const watch = await watchGatewayVersion(adapter, { db, workspaceId: ws, ops, logger, later: db.later });
     adapter.emit({ kind: "setup" });
     await db.idle();
-    expect(lastVersion()).toBeNull(); // 붙기 전에는 보지 않는다
+    expect(await lastVersion()).toBeNull(); // 붙기 전에는 보지 않는다
 
     adapter.setGatewayState({ gateway: "connected" });
     adapter.emitStatus();
     await db.idle();
-    expect(lastVersion()).toBe("2026.9.5");
+    expect(await lastVersion()).toBe("2026.9.5");
     adapter.emit({ kind: "setup" });
     await db.idle();
     expect(rowsOf("gateway_version_untested")).toHaveLength(1);
@@ -475,7 +475,7 @@ describe("watchGatewayVersion", () => {
     setVersion("2026.9.7");
     adapter.emit({ kind: "setup" });
     await db.idle();
-    expect(lastVersion()).toBe("2026.9.6");
+    expect(await lastVersion()).toBe("2026.9.6");
   });
 
   it("DB 오류는 logger.error 한 줄(Gateway id)로 끝내고 던지지 않는다", async () => {

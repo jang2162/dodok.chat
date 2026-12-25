@@ -53,7 +53,7 @@ async function setup() {
     [FAKE_GATEWAY_ID, "main-office"],
     [HOME_ID, "main-home"],
   ] as const) {
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "main",
       handle,
@@ -196,7 +196,7 @@ describe("브리지 첨부 범위 — 토큰의 Gateway 로", () => {
 
     const runner = issueRunnerToken(app.db, app.workspaceId, "laptop", null).record.id;
     const other = issueRunnerToken(app.db, app.workspaceId, "desktop", null).record.id;
-    const { agent: coder } = createRunnerAgentForTest(app.db, {
+    const { agent: coder } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: "coder",
       runnerTokenId: runner,

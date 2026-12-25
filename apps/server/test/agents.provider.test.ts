@@ -28,27 +28,28 @@ describe("createAgent — providerAgentId 는 같은 제공자 안에서 유일�
     return { db, workspaceId, gatewayId: insertGateway(db, workspaceId, { id: uuid() }).id };
   };
 
-  it("러너 에이전트의 id 는 서버가 짓는다 — r- + 소문자 hex 10, 에이전트마다 다르고 세션 키 규칙 안", () => {
+  it("러너 에이전트의 id 는 서버가 짓는다 — r- + 소문자 hex 10, 에이전트마다 다르고 세션 키 규칙 안", async () => {
     const { db, workspaceId } = setup();
-    const a = createRunnerAgentForTest(db, { workspaceId, handle: "aa" }).agent;
-    const b = createRunnerAgentForTest(db, { workspaceId, handle: "bb" }).agent;
+    const a = (await createRunnerAgentForTest(db, { workspaceId, handle: "aa" })).agent;
+    const b = (await createRunnerAgentForTest(db, { workspaceId, handle: "bb" })).agent;
     expect(a.providerAgentId).toMatch(/^r-[0-9a-f]{10}$/);
     expect(b.providerAgentId).toMatch(/^r-[0-9a-f]{10}$/);
     expect(a.providerAgentId).not.toBe(b.providerAgentId);
     expect(a).toMatchObject({ provider: "runner", program: "claude" });
   });
 
-  it("같은 Gateway 의 같은 OpenClaw id 는 409(providerAgentId)", () => {
+  it("같은 Gateway 의 같은 OpenClaw id 는 409(providerAgentId)", async () => {
     const { db, workspaceId, gatewayId } = setup();
-    createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev", gatewayId });
-    expect(() =>
+    await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev", gatewayId });
+    await expect(async () =>
       createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev2", name: "x", gatewayId }),
-    ).toThrow(conflictOn("providerAgentId"));
+    ).rejects.toThrow(conflictOn("providerAgentId"));
   });
 
-  it("대소문자만 다른 옛 행(Dev)도 같은 id 로 본다 — 세션 키는 소문자로 접힌다", () => {
+  it("대소문자만 다른 옛 행(Dev)도 같은 id 로 본다 — 세션 키는 소문자로 접힌다", async () => {
     const { db, workspaceId, gatewayId } = setup();
-    db.insert(agents)
+    await db
+      .insert(agents)
       .values({
         id: uuid(),
         workspaceId,
@@ -60,17 +61,17 @@ describe("createAgent — providerAgentId 는 같은 제공자 안에서 유일�
         gatewayId,
       })
       .run();
-    expect(() =>
+    await expect(async () =>
       createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "x", gatewayId }),
-    ).toThrow(conflictOn("providerAgentId"));
+    ).rejects.toThrow(conflictOn("providerAgentId"));
   });
 
-  it("다른 워크스페이스의 같은 id 는 막지 않는다", () => {
+  it("다른 워크스페이스의 같은 id 는 막지 않는다", async () => {
     const { db, workspaceId } = setup();
-    createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
+    await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
     const other = seedWorkspace(db, { userHandle: "other" }).workspaceId;
     expect(
-      createAgent(db, { workspaceId: other, providerAgentId: "dev", handle: "dev", name: "x" }),
+      await createAgent(db, { workspaceId: other, providerAgentId: "dev", handle: "dev", name: "x" }),
     ).toMatchObject({ provider: "openclaw", providerAgentId: "dev" });
   });
 });

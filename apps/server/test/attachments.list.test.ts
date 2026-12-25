@@ -146,12 +146,14 @@ beforeAll(async () => {
   mia = await userWithRole(app, "mia", "member");
   jun = await userWithRole(app, "jun", "member");
   kai = await userWithRole(app, "kai", "member");
-  agentId = createAgent(app.db, {
-    workspaceId: app.workspaceId,
-    providerAgentId: "dev",
-    handle: "dev",
-    name: "Dev",
-  }).id;
+  agentId = (
+    await createAgent(app.db, {
+      workspaceId: app.workspaceId,
+      providerAgentId: "dev",
+      handle: "dev",
+      name: "Dev",
+    })
+  ).id;
   runnerTokenId = uuid();
 
   general = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "general" }).id;
@@ -162,17 +164,21 @@ beforeAll(async () => {
   miaDm = (await createDmChannelForTest(app.db, { workspaceId: app.workspaceId, ownerId: mia.id, agentId }))
     .id;
   const miaDmS = seedConversation(app.db, miaDm, { createdBy: mia.id });
-  miaJun = createDirectChannelForTest(app.db, {
-    workspaceId: app.workspaceId,
-    createdBy: mia.id,
-    userIds: [jun.id],
-  }).id;
+  miaJun = (
+    await createDirectChannelForTest(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: mia.id,
+      userIds: [jun.id],
+    })
+  ).id;
   const miaJunS = seedConversation(app.db, miaJun, { createdBy: mia.id });
-  junKai = createDirectChannelForTest(app.db, {
-    workspaceId: app.workspaceId,
-    createdBy: jun.id,
-    userIds: [kai.id],
-  }).id;
+  junKai = (
+    await createDirectChannelForTest(app.db, {
+      workspaceId: app.workspaceId,
+      createdBy: jun.id,
+      userIds: [kai.id],
+    })
+  ).id;
   const junKaiS = seedConversation(app.db, junKai, { createdBy: jun.id });
   zzz = createChannel(app.db, { workspaceId: app.workspaceId, createdBy: ownerId, name: "zzz" }).id;
   const zzzS = seedConversation(app.db, zzz);

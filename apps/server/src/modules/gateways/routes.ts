@@ -84,13 +84,15 @@ export type GatewayRouteContext = {
 };
 
 /** 그 Gateway(연결)의 끝나지 않은 런 수 — 플러그인 업데이트가 Gateway 를 내리면 끊긴다(U6) */
-function openRunCount(db: Db, gatewayId: string): number {
+async function openRunCount(db: Db, gatewayId: string): Promise<number> {
   return (
-    db
-      .select({ n: sql<number>`count(*)` })
-      .from(runs)
-      .where(and(eq(runs.connectionId, gatewayId), notInArray(runs.status, ["done", "error", "aborted"])))
-      .get()?.n ?? 0
+    (
+      await db
+        .select({ n: sql<number>`count(*)` })
+        .from(runs)
+        .where(and(eq(runs.connectionId, gatewayId), notInArray(runs.status, ["done", "error", "aborted"])))
+        .get()
+    )?.n ?? 0
   );
 }
 
@@ -99,8 +101,8 @@ const TokenParams = z.object({ id: Id, tokenId: Id });
 
 export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRouteContext): void {
   const session = { preHandler: requireSession(ctx) };
-  const requireGateway = (id: string) => {
-    const row = getGatewayRow(ctx.db, ctx.workspaceId, id);
+  const requireGateway = async (id: string) => {
+    const row = await getGatewayRow(ctx.db, ctx.workspaceId, id);
     if (!row) throw apiError("NOT_FOUND", "gateway not found");
     return row;
   };
@@ -109,8 +111,8 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     const user = sessionUser(request);
     return { user, actor: { userId: user.id, role: user.role } };
   };
-  const manageable = (request: FastifyRequest, id: string, policy = authorizeConnectionManage) => {
-    const row = requireGateway(id);
+  const manageable = async (request: FastifyRequest, id: string, policy = authorizeConnectionManage) => {
+    const row = await requireGateway(id);
     const { user, actor } = actorOf(request);
     policy({ role: user.role, ownsConnection: isOwner(row.ownerUserId, user.id) });
     return { row, actor };
@@ -130,7 +132,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request) => {
       const user = sessionUser(request);
-      return listGatewayRows(ctx.db, ctx.workspaceId)
+      return (await listGatewayRows(ctx.db, ctx.workspaceId))
         .filter((row) => canReadConnection(user, row.ownerUserId))
         .map(toGatewaySummary);
     }),
@@ -143,7 +145,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
       const { user, actor } = actorOf(request);
       authorizeConnectionCreate(user.role);
       const body = parseBody(CreateGatewayBody, request.body);
-      const row = createGateway(ctx.db, ctx.workspaceId, body, actor);
+      const row = await createGateway(ctx.db, ctx.workspaceId, body, actor);
       ctx.gateways.upsertGateway(gatewayConfig(row));
       ctx.logger.info(
         { gatewayId: row.id, name: row.name, approved: row.approvedAt !== null },
@@ -159,9 +161,9 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
-      const { actor } = manageable(request, id);
+      const { actor } = await manageable(request, id);
       const patch = parseBody(UpdateGatewayBody, request.body);
-      const { before, row, changed } = updateGateway(ctx.db, ctx.workspaceId, id, patch, actor);
+      const { before, row, changed } = await updateGateway(ctx.db, ctx.workspaceId, id, patch, actor);
       if (changed) {
         // 어댑터가 무엇이 바뀌었는지 본다 — 이름만이면 다시 붙지 않고, 주소·토큰이면 그 연결만 다시 붙는다
         ctx.gateways.upsertGateway(gatewayConfig(row));
@@ -193,11 +195,11 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
-      requireGateway(id);
+      await requireGateway(id);
       const { user, actor } = actorOf(request);
       authorizeGatewayApprove(user.role);
       const { url } = parseBody(ApproveGatewayBody, request.body);
-      const { row, approved } = approveGateway(ctx.db, ctx.workspaceId, id, url, actor);
+      const { row, approved } = await approveGateway(ctx.db, ctx.workspaceId, id, url, actor);
       if (approved) {
         ctx.gateways.upsertGateway(gatewayConfig(row));
         ctx.logger.info({ gatewayId: id, approvedBy: user.id }, "gateway approved");
@@ -212,8 +214,8 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
-      manageable(request, id);
-      const result: DeleteGatewayResult = deleteGateway(ctx.db, ctx.workspaceId, id);
+      await manageable(request, id);
+      const result: DeleteGatewayResult = await deleteGateway(ctx.db, ctx.workspaceId, id);
       // 행은 이미 지워졌다 — 끊기가 실패해도 다음 부팅에는 없는 Gateway 다. 그 토큰들은 행이 없어 핸드셰이크에서 거절된다
       try {
         await released(() => ctx.gateways.removeGateway(id));
@@ -233,8 +235,8 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request): Promise<GatewayUpdatePreview> => {
       const { id } = parseParams(GatewayParams, request.params);
-      manageable(request, id);
-      return { activeRuns: openRunCount(ctx.db, id) };
+      await manageable(request, id);
+      return { activeRuns: await openRunCount(ctx.db, id) };
     }),
   );
 
@@ -249,7 +251,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request, reply): Promise<RemoteUpdateStarted> => {
       const { id } = parseParams(GatewayParams, request.params);
-      const { row } = manageable(request, id);
+      const { row } = await manageable(request, id);
       if (!row.enabled || row.approvedAt === null)
         throw apiError("CONFLICT", "꺼 두었거나 승인 전인 Gateway 입니다");
       const plugin = ctx.gateways.gatewaySetupDetails().find((d) => d.id === id)?.bridge.plugin ?? null;
@@ -285,7 +287,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
         prevLastUpdateAt: plugin.lastUpdate?.at ?? null,
       });
       ctx.logger.info(
-        { userId: sessionUser(request).id, gatewayId: id, activeRuns: openRunCount(ctx.db, id) },
+        { userId: sessionUser(request).id, gatewayId: id, activeRuns: await openRunCount(ctx.db, id) },
         "plugin remote update requested",
       );
       await sendUpdate({
@@ -309,7 +311,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
-      manageable(request, id, authorizeConnectionRead);
+      await manageable(request, id, authorizeConnectionRead);
       return { tokens: await listBridgeTokens(ctx.db, ctx.workspaceId, id, connectedTokenIds(id)) };
     }),
   );
@@ -320,7 +322,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request, reply) => {
       const { id } = parseParams(GatewayParams, request.params);
-      manageable(request, id);
+      await manageable(request, id);
       const { label } = parseBody(IssueBridgeTokenInput, request.body);
       const { token, record } = await issueBridgeToken(ctx.db, ctx.workspaceId, id, label);
       ctx.logger.info({ gatewayId: id, tokenId: record.id, label: record.label }, "bridge token issued");
@@ -343,7 +345,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request) => {
       const { id, tokenId } = parseParams(TokenParams, request.params);
-      manageable(request, id);
+      await manageable(request, id);
       await hideBridgeToken(ctx.db, ctx.workspaceId, id, tokenId);
       return { ok: true };
     }),
@@ -355,7 +357,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request) => {
       const { id } = parseParams(GatewayParams, request.params);
-      manageable(request, id);
+      await manageable(request, id);
       return { hidden: await hideRevokedBridgeTokens(ctx.db, ctx.workspaceId, id) };
     }),
   );
@@ -365,7 +367,7 @@ export function registerGatewayRoutes(fastify: FastifyInstance, ctx: GatewayRout
     session,
     inSection(ctx.db, async (request, reply) => {
       const { id, tokenId } = parseParams(TokenParams, request.params);
-      manageable(request, id);
+      await manageable(request, id);
       if (!(await revokeBridgeToken(ctx.db, ctx.workspaceId, id, tokenId)))
         throw apiError("NOT_FOUND", "bridge token not found");
       // 폐기는 이미 됐다 — 끊기가 실패해도 다음 핸드셰이크부터 거절된다(설정 마법사 스펙 6장)

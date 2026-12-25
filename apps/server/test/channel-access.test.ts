@@ -71,12 +71,12 @@ describe("canReadChannel", () => {
     expect(() => assertChannelReadable(db, dm, A)).not.toThrow();
   });
 
-  it("direct 는 사람 참여자만 — 참여하지 않은 owner·참여 에이전트의 id·빈 id 는 못 읽고, 모르는 kind 는 누구도 못 읽는다", () => {
+  it("direct 는 사람 참여자만 — 참여하지 않은 owner·참여 에이전트의 id·빈 id 는 못 읽고, 모르는 kind 는 누구도 못 읽는다", async () => {
     const tdb = newTestDb();
     const s = seedChannelWithAgent(tdb);
     const mia = addUser(tdb, s.workspaceId, "mia");
     const jun = addUser(tdb, s.workspaceId, "jun");
-    const group = createDirectChannelForTest(tdb, {
+    const group = await createDirectChannelForTest(tdb, {
       workspaceId: s.workspaceId,
       createdBy: mia,
       userIds: [jun],
@@ -142,12 +142,12 @@ describe("readableChannelSql", () => {
       ownerId: mia,
       agentId: s.agentId,
     });
-    const miaJun = createDirectChannelForTest(db, {
+    const miaJun = await createDirectChannelForTest(db, {
       workspaceId: s.workspaceId,
       createdBy: mia,
       userIds: [jun],
     });
-    const junKai = createDirectChannelForTest(db, {
+    const junKai = await createDirectChannelForTest(db, {
       workspaceId: s.workspaceId,
       createdBy: jun,
       userIds: [kai],
@@ -183,13 +183,13 @@ describe("readableChannelSqlFor — 제어 도구 주체의 읽기 범위(사람
       ownerId: mia,
       agentId: s.agentId,
     });
-    const group = createDirectChannelForTest(db, {
+    const group = await createDirectChannelForTest(db, {
       workspaceId: s.workspaceId,
       createdBy: mia,
       userIds: [jun],
       agentIds: [s.agentId],
     });
-    const otherDirect = createDirectChannelForTest(db, {
+    const otherDirect = await createDirectChannelForTest(db, {
       workspaceId: s.workspaceId,
       createdBy: mia,
       userIds: [kai],

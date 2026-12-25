@@ -63,7 +63,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
       addMember(app.db, channel.id, { memberType: "agent", memberId: id }, app.logger);
     return { channel, conversationId: seedConversation(app.db, channel.id) };
   };
-  const openclawAgent = () =>
+  const openclawAgent = async () =>
     createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
@@ -73,7 +73,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
     });
 
   it("OpenClaw 에이전트는 허용 목록을 받는다", async () => {
-    const agent = openclawAgent();
+    const agent = await openclawAgent();
     const { conversationId } = channelWith([agent.id]);
     const agents = await listOf(owner, `/api/v1/conversations/${conversationId}/agent-commands`);
     expect(agents).toEqual([
@@ -82,7 +82,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   });
 
   it("옛 플러그인(commands 없음)이면 supported false·빈 목록", async () => {
-    const agent = openclawAgent();
+    const agent = await openclawAgent();
     const { conversationId } = channelWith([agent.id]);
     adapter.setPluginCapabilities(["threads"]);
     try {
@@ -96,7 +96,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
 
   it("러너 목록 캐시 — 두 번 불러도 러너에는 한 번, 프로젝트 자리로 묻는다", async () => {
     const { tokenId, fake } = await connect([...fakeRunnerHello().capabilities, "commands"]);
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${++n}`,
       runnerTokenId: tokenId,
@@ -113,7 +113,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   it("봇은 봇 폴더로 묻는다 — commands.list { bot: { id } }, 캐시는 봇마다, 능력 bots 가 없으면 supported false [러너 봇 스펙 B13]", async () => {
     const def = { purpose: "리뷰", watches: "", does: "", reports: "" };
     const { tokenId, fake } = await connect([...fakeRunnerHello().capabilities, "commands", "bots"]);
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `bot${++n}`,
       runnerTokenId: tokenId,
@@ -128,7 +128,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
     expect(fake.commandsRequests).toEqual([{ bot: { id: agent.providerAgentId } }]);
 
     const old = await connect([...fakeRunnerHello().capabilities, "commands"]);
-    const { agent: oldBot } = createRunnerAgentForTest(app.db, {
+    const { agent: oldBot } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `bot${++n}`,
       runnerTokenId: old.tokenId,
@@ -146,7 +146,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
     const hello = { capabilities: [...fakeRunnerHello().capabilities, "commands"] as never };
     const first = await startFakeRunner({ url: app.url, token: issued.token, hello });
     fakes.push(first);
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${++n}`,
       runnerTokenId: issued.record.id,
@@ -178,7 +178,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
         { name: "user:a", description: "x", aliases: ["a"] },
       ],
     });
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${++n}`,
       runnerTokenId: tokenId,
@@ -190,17 +190,21 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
 
   it("끊김 → supported false, 옛 러너(commands 없음) → supported false", async () => {
     const old = await connect(fakeRunnerHello().capabilities);
-    const oldAgent = createRunnerAgentForTest(app.db, {
-      workspaceId: app.workspaceId,
-      handle: `rn${++n}`,
-      runnerTokenId: old.tokenId,
-    }).agent;
+    const oldAgent = (
+      await createRunnerAgentForTest(app.db, {
+        workspaceId: app.workspaceId,
+        handle: `rn${++n}`,
+        runnerTokenId: old.tokenId,
+      })
+    ).agent;
     const gone = await connect([...fakeRunnerHello().capabilities, "commands"]);
-    const goneAgent = createRunnerAgentForTest(app.db, {
-      workspaceId: app.workspaceId,
-      handle: `rn${++n}`,
-      runnerTokenId: gone.tokenId,
-    }).agent;
+    const goneAgent = (
+      await createRunnerAgentForTest(app.db, {
+        workspaceId: app.workspaceId,
+        handle: `rn${++n}`,
+        runnerTokenId: gone.tokenId,
+      })
+    ).agent;
     const { conversationId } = channelWith([oldAgent.id, goneAgent.id]);
     const url = `/api/v1/conversations/${conversationId}/agent-commands`;
     expect((await listOf(owner, url))[1]?.supported).toBe(true);
@@ -215,7 +219,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   });
 
   it("남의 DM 404 — 주인은 200", async () => {
-    const agent = openclawAgent();
+    const agent = await openclawAgent();
     const dm = await createDmChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       ownerId: mia.id,
@@ -232,7 +236,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
   it("러너 목록 묻기가 실패하면 listFailed — 지원은 하고 목록은 비어 있다(재리뷰 N3)", async () => {
     const { tokenId, fake } = await connect([...fakeRunnerHello().capabilities, "commands"]);
     fake.onCommandsList = () => ({ ok: false, reason: "root_missing" });
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${++n}`,
       runnerTokenId: tokenId,
@@ -245,7 +249,7 @@ describe("GET …/agent-commands [에이전트 명령 C8·C9]", () => {
 
   it("skillAliases 는 기다리지 않는다 — 캐시가 비었으면 undefined 를 돌려주고 묻기만 걸어 둔다(재리뷰 N5)", async () => {
     const issued = issueRunnerToken(app.db, app.workspaceId, `r${++n}`, null);
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${++n}`,
       runnerTokenId: issued.record.id,

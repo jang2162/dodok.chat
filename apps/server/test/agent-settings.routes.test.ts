@@ -102,13 +102,13 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       ...(payload === undefined ? {} : { payload }),
     });
   /** 러너 에이전트 하나가 든 새 채널과 그 대화 */
-  const setup = (runnerTokenId = runner.open) => {
+  const setup = async (runnerTokenId = runner.open) => {
     const channel = createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       name: `as${++n}`,
     });
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rn${n}`,
       runnerTokenId,
@@ -135,21 +135,21 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       [{ effort: "max" }],
       [{ model: null, effort: null }],
     ])("member 가 %j 를 저장한다 — 200", async (body) => {
-      const { conversationId, agent } = setup();
+      const { conversationId, agent } = await setup();
       const res = await patch(mia.token, conversationId, agent.id, body);
       expect(res.statusCode, res.body).toBe(200);
       expect(res.json()).toMatchObject({ agentId: agent.id, ...body, contextPercent: null });
     });
 
     it("member 의 acceptEdits 는 403 — 러너 주인 member·admin·owner 는 200", async () => {
-      const open = setup();
+      const open = await setup();
       const refused = await patch(mia.token, open.conversationId, open.agent.id, {
         permissionMode: "acceptEdits",
       });
       expect(refused.statusCode).toBe(403);
       expect(refused.json()).toMatchObject({ code: "FORBIDDEN" });
       expect((await settingsOf(mia.token, open.conversationId))[0]?.permissionMode).toBeNull();
-      const mine = setup(runner.mine);
+      const mine = await setup(runner.mine);
       expect(
         (await patch(mia.token, mine.conversationId, mine.agent.id, { permissionMode: "acceptEdits" }))
           .statusCode,
@@ -165,7 +165,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("지금 값이 acceptEdits 여도 member 는 default 이하로 내린다 — 비교 기준은 default", async () => {
-      const { conversationId, agent } = setup();
+      const { conversationId, agent } = await setup();
       expect(
         (await patch(admin.token, conversationId, agent.id, { permissionMode: "acceptEdits" })).statusCode,
       ).toBe(200);
@@ -175,14 +175,14 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("러너 상한(default) 위는 admin 도 400(VALIDATION permissionMode)", async () => {
-      const { conversationId, agent } = setup(runner.low);
+      const { conversationId, agent } = await setup(runner.low);
       const res = await patch(admin.token, conversationId, agent.id, { permissionMode: "acceptEdits" });
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ code: "VALIDATION", details: { field: "permissionMode" } });
     });
 
     it("빈 본문·모르는 권한 모드는 400", async () => {
-      const { conversationId, agent } = setup();
+      const { conversationId, agent } = await setup();
       expect((await patch(owner, conversationId, agent.id, {})).statusCode).toBe(400);
       expect((await patch(owner, conversationId, agent.id, { permissionMode: "yolo" })).statusCode).toBe(400);
     });
@@ -190,7 +190,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     it.each(["auto", "bypassPermissions"] as const)(
       "%s — 상한 acceptEdits 러너면 owner 도 400(VALIDATION permissionMode)",
       async (permissionMode) => {
-        const { conversationId, agent } = setup();
+        const { conversationId, agent } = await setup();
         const res = await patch(owner, conversationId, agent.id, { permissionMode });
         expect(res.statusCode).toBe(400);
         expect(res.json()).toMatchObject({ code: "VALIDATION", details: { field: "permissionMode" } });
@@ -200,11 +200,11 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     it.each(["auto", "bypassPermissions"] as const)(
       "%s — 상한을 연 러너에서 member 는 403, 러너 주인 member·admin·owner 는 200",
       async (permissionMode) => {
-        const wide = setup(runner.wide);
+        const wide = await setup(runner.wide);
         const refused = await patch(mia.token, wide.conversationId, wide.agent.id, { permissionMode });
         expect(refused.statusCode).toBe(403);
         expect(refused.json()).toMatchObject({ code: "FORBIDDEN" });
-        const mine = setup(runner.wideMine);
+        const mine = await setup(runner.wideMine);
         expect(
           (await patch(mia.token, mine.conversationId, mine.agent.id, { permissionMode })).statusCode,
         ).toBe(200);
@@ -218,8 +218,8 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     );
 
     it("OpenClaw 에이전트·채널 밖 러너 에이전트는 404, GET 목록에도 없다", async () => {
-      const { channel, conversationId } = setup();
-      const oc = createAgent(app.db, {
+      const { channel, conversationId } = await setup();
+      const oc = await createAgent(app.db, {
         gatewayId: FAKE_GATEWAY_ID,
         workspaceId: app.workspaceId,
         providerAgentId: `oc${++n}`,
@@ -227,14 +227,14 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
         name: "oc",
       });
       addMember(app.db, channel.id, { memberType: "agent", memberId: oc.id }, app.logger);
-      const outside = setup().agent;
+      const outside = (await setup()).agent;
       expect((await patch(owner, conversationId, oc.id, { model: "opus" })).statusCode).toBe(404);
       expect((await patch(owner, conversationId, outside.id, { model: "opus" })).statusCode).toBe(404);
       expect((await settingsOf(owner, conversationId)).map((s) => s.agentId)).not.toContain(oc.id);
     });
 
     it("남의 DM 의 대화는 GET·PATCH 모두 404 — 주인은 읽고 바꾼다", async () => {
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `dm${++n}`,
         runnerTokenId: runner.mine,
@@ -264,14 +264,14 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     };
 
     it("member 에게도 남의 러너가 hello 로 알린 상한 — 대화 줄과 채널의 agent-ceilings 가 같은 값, 끊긴 러너는 null", async () => {
-      const { channel, agent, conversationId } = setup(runner.low);
-      const { agent: open } = createRunnerAgentForTest(app.db, {
+      const { channel, agent, conversationId } = await setup(runner.low);
+      const { agent: open } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `op${++n}`,
         runnerTokenId: runner.open,
       });
       const offline = issueRunnerToken(app.db, app.workspaceId, `off${n}`, null).record.id;
-      const { agent: off } = createRunnerAgentForTest(app.db, {
+      const { agent: off } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `off${n}`,
         runnerTokenId: offline,
@@ -295,7 +295,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("남의 DM 채널의 agent-ceilings 는 404 — 주인은 읽는다", async () => {
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `dc${++n}`,
         runnerTokenId: runner.mine,
@@ -316,8 +316,8 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
   describe("세션에 초대한 러너 에이전트 [세션 에이전트 초대 스펙 5.2]", () => {
     /** 채널 밖 러너 에이전트를 세션 A 에만 초대한다. B 는 같은 채널의 다른 세션 */
     const invitedSetup = async () => {
-      const base = setup();
-      const guest = setup().agent;
+      const base = await setup();
+      const guest = (await setup()).agent;
       const sessionB = seedConversation(app.db, base.channel.id);
       const invited = await app.fastify.inject({
         method: "POST",
@@ -387,7 +387,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
   });
 
   it("저장하면 그 채널 룸에 conversation.agent_settings 하나", async () => {
-    const { channel, conversationId, agent } = setup();
+    const { channel, conversationId, agent } = await setup();
     const socket = await connectWire(app, owner);
     sockets.push(socket);
     expect((await socket.emitWithAck("channel.subscribe", { channelId: channel.id })).ok).toBe(true);
@@ -416,7 +416,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
   describe("컨텍스트 % [S7·S9]", () => {
     const run = async (
-      fx: ReturnType<typeof setup>,
+      fx: Awaited<ReturnType<typeof setup>>,
       usage: object | null,
       createdAt: Date,
       threadRootId?: string,
@@ -445,7 +445,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     };
 
     it("실행이 없으면 null, 마지막 실행의 contextTokens/contextWindow 로 반올림 — 스레드 질의는 그 스레드 런만 [Review Focus 5]", async () => {
-      const fx = setup();
+      const fx = await setup();
       expect((await settingsOf(owner, fx.conversationId))[0]?.contextPercent).toBeNull();
       const t = Date.parse("2026-11-11T00:00:00Z");
       const root = await run(fx, { contextTokens: 10_000, contextWindow: 100_000 }, new Date(t));
@@ -483,7 +483,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     };
 
     it("GET agent-settings returns context and models", async () => {
-      const fx = setup(runner.models);
+      const fx = await setup(runner.models);
       const root = await createUserMessage(app.db, app.bus, {
         conversationId: fx.conversationId,
         authorId: app.ownerUserId,
@@ -518,7 +518,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("member gets models of another owner's runner", async () => {
-      const fx = setup(runner.models);
+      const fx = await setup(runner.models);
       expect((await settingsOf(noah.token, fx.conversationId))[0]?.models).toEqual(MODELS);
       expect(await ceilingsOf(noah.token, fx.channel.id)).toEqual([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: MODELS },
@@ -526,12 +526,12 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("default 줄의 resolvedLabel 을 그대로 싣고, 그 필드가 없는 옛 러너의 목록도 그대로 [채널 UI·권한 모드 스펙 2장]", async () => {
-      const fx = setup(runner.labeled);
+      const fx = await setup(runner.labeled);
       expect((await settingsOf(noah.token, fx.conversationId))[0]?.models).toEqual(LABELED);
       expect(await ceilingsOf(noah.token, fx.channel.id)).toEqual([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: LABELED },
       ]);
-      const old = setup(runner.models);
+      const old = await setup(runner.models);
       const [got] = await settingsOf(owner, old.conversationId);
       expect(got?.models).toEqual(MODELS);
       expect(got?.models[0]).not.toHaveProperty("resolvedLabel");
@@ -539,21 +539,23 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
 
     it("disconnected runner → models []", async () => {
       const issued = issueRunnerToken(app.db, app.workspaceId, "never", null);
-      const fx = setup(issued.record.id);
+      const fx = await setup(issued.record.id);
       const [got] = await settingsOf(owner, fx.conversationId);
       expect(got).toMatchObject({ ceiling: null, models: [], context: null, contextPercent: null });
       // 옛 러너(목록을 알리지 않음)도 빈 목록
-      const old = setup(runner.open);
+      const old = await setup(runner.open);
       expect((await settingsOf(owner, old.conversationId))[0]?.models).toEqual([]);
     });
 
     it("agent-ceilings returns models", async () => {
-      const fx = setup(runner.models);
-      const other = createRunnerAgentForTest(app.db, {
-        workspaceId: app.workspaceId,
-        handle: `am${++n}`,
-        runnerTokenId: runner.open,
-      }).agent;
+      const fx = await setup(runner.models);
+      const other = (
+        await createRunnerAgentForTest(app.db, {
+          workspaceId: app.workspaceId,
+          handle: `am${++n}`,
+          runnerTokenId: runner.open,
+        })
+      ).agent;
       addMember(app.db, fx.channel.id, { memberType: "agent", memberId: other.id }, app.logger);
       expect(await ceilingsOf(owner, fx.channel.id)).toEqual([
         { agentId: fx.agent.id, ceiling: "acceptEdits", models: MODELS },
@@ -592,7 +594,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
       app.db.select().from(conversations).where(eq(conversations.channelId, channelId)).all();
 
     it("대화와 설정 행이 같이 생긴다 — 응답 세션의 GET 이 그 값", async () => {
-      const { channel, agent } = setup();
+      const { channel, agent } = await setup();
       const socket = await wire(mia.token, channel.id);
       const res = await first(socket, channel.id, [
         { agentId: agent.id, model: "opus", permissionMode: "plan" },
@@ -615,7 +617,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("첫 글이 부른 실행의 run.start.agent 가 그 글의 agentSettings 값이다 [리뷰 건 3]", async () => {
-      const { channel, agent } = setup();
+      const { channel, agent } = await setup();
       const socket = await wire(mia.token, channel.id);
       const res = await socket.emitWithAck("message.send", {
         channelId: channel.id,
@@ -636,7 +638,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("member 의 acceptEdits 는 글 전체를 거절한다 — 대화도 메시지도 설정 행도 없다 [Review Focus 1]", async () => {
-      const { channel, agent } = setup();
+      const { channel, agent } = await setup();
       const socket = await wire(mia.token, channel.id);
       const before = conversationsOf(channel.id).length;
       const res = await first(socket, channel.id, [{ agentId: agent.id, permissionMode: "acceptEdits" }]);
@@ -646,8 +648,8 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("둘째 항목만 어겨도(상한 위) 첫째도 남지 않는다", async () => {
-      const { channel, agent } = setup();
-      const { agent: low } = createRunnerAgentForTest(app.db, {
+      const { channel, agent } = await setup();
+      const { agent: low } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `low${++n}`,
         runnerTokenId: runner.low,
@@ -664,7 +666,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("같은 clientMsgId 재전송에 다른 값을 실어도 첫 전송의 값이 남는다 [Review Focus 2]", async () => {
-      const { channel, agent } = setup();
+      const { channel, agent } = await setup();
       const socket = await wire(mia.token, channel.id);
       const a = await first(socket, channel.id, [{ agentId: agent.id, model: "opus" }], `re-${++n}`);
       const b = await first(
@@ -679,8 +681,8 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("채널 멤버가 아닌 에이전트 id 는 VALIDATION — 대화가 생기지 않는다", async () => {
-      const { channel } = setup();
-      const outside = setup().agent;
+      const { channel } = await setup();
+      const outside = (await setup()).agent;
       const socket = await wire(mia.token, channel.id);
       const before = conversationsOf(channel.id).length;
       const res = await first(socket, channel.id, [{ agentId: outside.id, model: "opus" }]);
@@ -696,7 +698,7 @@ describe("세션 설정 REST·첫 글 [세션 설정 스펙 5.2·5.3]", () => {
     });
 
     it("conversationId 와 함께 오면 계약이 거절한다(VALIDATION)", async () => {
-      const { channel, agent, conversationId } = setup();
+      const { channel, agent, conversationId } = await setup();
       const socket = await wire(mia.token, channel.id);
       const res = await socket.emitWithAck("message.send", {
         channelId: channel.id,

@@ -38,10 +38,10 @@ describe("서브세션 REST", () => {
     });
 
   /** 에이전트 둘이 있는 채널의 세션 하나 */
-  const session = () => {
+  const session = async () => {
     const channel = newChannel(app);
-    const a = newAgent(app);
-    const b = newAgent(app);
+    const a = await newAgent(app);
+    const b = await newAgent(app);
     for (const agent of [a, b])
       addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const conversationId = seedConversation(app.db, channel.id);
@@ -51,7 +51,7 @@ describe("서브세션 REST", () => {
     call(token, "POST", `/api/v1/conversations/${conversationId}/subsessions`, { targets });
 
   it("a person opens one subsession per target — 201, children under the parent", async () => {
-    const { a, b, conversationId } = session();
+    const { a, b, conversationId } = await session();
     const res = await open(owner, conversationId, [
       { agentId: a.id, brief: "하나" },
       { handle: b.handle, brief: "둘", title: "둘째" },
@@ -77,7 +77,7 @@ describe("서브세션 REST", () => {
   });
 
   it("session policy managers keeps a plain member out (403), a non-participant of a group DM sees 404", async () => {
-    const { channel, a, conversationId } = session();
+    const { channel, a, conversationId } = await session();
     app.db
       .update(channelsTable)
       .set({ sessionPolicy: { create: "managers" } })
@@ -85,7 +85,7 @@ describe("서브세션 REST", () => {
       .run();
     expect((await open(mia.token, conversationId, [{ agentId: a.id, brief: "x" }])).statusCode).toBe(403);
 
-    const group = createDirectChannelForTest(app.db, {
+    const group = await createDirectChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       userIds: [],
@@ -96,7 +96,7 @@ describe("서브세션 REST", () => {
   });
 
   it("a person closes with a result — stored, closed, hydrated", async () => {
-    const { a, conversationId } = session();
+    const { a, conversationId } = await session();
     const opened = (await open(owner, conversationId, [{ agentId: a.id, brief: "봐 줘" }])).json() as {
       subsessions: { conversationId: string }[];
     };
@@ -117,7 +117,7 @@ describe("서브세션 REST", () => {
   });
 
   it("the person whose run opened an agent subsession may close it, another member may not", async () => {
-    const { channel, a, b, conversationId } = session();
+    const { channel, a, b, conversationId } = await session();
     const run = insertRun(app.db, {
       channelId: channel.id,
       conversationId,
@@ -145,7 +145,7 @@ describe("서브세션 REST", () => {
   });
 
   it("closing a parent with an open child is 409 with openSubsessions, cascade closes both", async () => {
-    const { a, conversationId } = session();
+    const { a, conversationId } = await session();
     await open(owner, conversationId, [{ agentId: a.id, brief: "봐 줘" }]);
     const refused = await call(owner, "PATCH", `/api/v1/conversations/${conversationId}`, { closed: true });
     expect(refused.statusCode).toBe(409);
@@ -158,7 +158,7 @@ describe("서브세션 REST", () => {
   });
 
   it("close-subsession with an open child is 409 with openSubsessions, cascade keeps the result and closes the child", async () => {
-    const { a, b, conversationId } = session();
+    const { a, b, conversationId } = await session();
     const sub = (
       (await open(owner, conversationId, [{ agentId: a.id, brief: "봐 줘" }])).json() as {
         subsessions: { conversationId: string }[];
@@ -191,7 +191,7 @@ describe("서브세션 REST", () => {
   });
 
   it("the session list holds top-level sessions only, parentId lists the children with their state", async () => {
-    const { channel, a, b, conversationId } = session();
+    const { channel, a, b, conversationId } = await session();
     const updated: Conversation[] = [];
     const off = app.bus.on("conversation.updated", (p) => updated.push(p.conversation));
     let opened: { subsessions: { conversationId: string }[] };
@@ -238,7 +238,7 @@ describe("서브세션 REST", () => {
   });
 
   it("needs_attention and agentIds go out on the list, the single read, conversation.updated and list_conversations", async () => {
-    const { channel, a, conversationId } = session();
+    const { channel, a, conversationId } = await session();
     const opened = (await open(owner, conversationId, [{ agentId: a.id, brief: "봐 줘" }])).json() as {
       subsessions: { conversationId: string }[];
     };

@@ -65,9 +65,9 @@ describe("웹훅 POST /hooks/<token>", () => {
   const newAddress = () => `10.0.${Math.floor(++address / 250)}.${address % 250}`;
   const newChannel = () =>
     createChannel(app.db, { workspaceId: app.workspaceId, createdBy: app.ownerUserId, name: `hook-${++n}` });
-  const addWebhook = (over: Partial<NewAutomationRow> = {}) => {
+  const addWebhook = async (over: Partial<NewAutomationRow> = {}) => {
     const token = issueWebhookToken();
-    const row = insertAutomation(app.db, {
+    const row = await insertAutomation(app.db, {
       id: uuid(),
       workspaceId: app.workspaceId,
       name: `웹훅 ${++n}`,
@@ -109,7 +109,7 @@ describe("웹훅 POST /hooks/<token>", () => {
     spy.mock.calls.map(([input]) => input).filter((input) => input.kind === kind);
 
   it("맞는 토큰 → 202 {messageId} — 세션 없이, 문구 아래 원문 블록, 마지막 결과 ok", async () => {
-    const { row, token } = addWebhook();
+    const { row, token } = await addWebhook();
     const res = await hook(token, { payload: "build #12 ok", contentType: "text/plain" });
     expect(res.statusCode, res.body).toBe(202);
     const { messageId } = res.json() as { messageId: string };
@@ -121,14 +121,14 @@ describe("웹훅 POST /hooks/<token>", () => {
       kind: "normal",
       bodyMd: "새 이벤트\n\n```\nbuild #12 ok\n```",
     });
-    expect(getAutomation(app.db, app.workspaceId, row.id)).toMatchObject({
+    expect(await getAutomation(app.db, app.workspaceId, row.id)).toMatchObject({
       lastStatus: "ok",
       lastRunAt: expect.any(Date),
     });
   });
 
   it("[Review Focus 2] JSON 타입은 다시 들여 쓴 json 블록, 같은 JSON 이 text/plain·Content-Type 없음으로 오면 원문 그대로", async () => {
-    const { row, token } = addWebhook();
+    const { row, token } = await addWebhook();
     const raw = '{"action":"opened","n":1}';
     for (const contentType of ["application/json; charset=utf-8", "text/plain", undefined]) {
       const res = await hook(token, { payload: raw, ...(contentType === undefined ? {} : { contentType }) });
@@ -142,21 +142,21 @@ describe("웹훅 POST /hooks/<token>", () => {
   });
 
   it("[Review Focus 2] 원문에 ``` 가 든 로그 — 펜스가 늘어난 블록 하나", async () => {
-    const { row, token } = addWebhook();
+    const { row, token } = await addWebhook();
     const log = "step 1\n```\nnpm ERR!\n```\nstep 2";
     expect((await hook(token, { payload: log, contentType: "text/plain" })).statusCode).toBe(202);
     expect(postsOf(row.id)).toEqual([`새 이벤트\n\n\`\`\`\`\n${log}\n\`\`\`\``]);
   });
 
   it("본문이 없으면 문구만", async () => {
-    const { row, token } = addWebhook();
+    const { row, token } = await addWebhook();
     expect((await hook(token)).statusCode).toBe(202);
     expect(postsOf(row.id)).toEqual(["새 이벤트"]);
   });
 
   it("[필수] 원문은 멘션을 만들지 않는다 — 블록 안의 리터럴 토큰·늘린 펜스 안의 평문 @핸들 모두: 멘션 0·런 0·참여 0", async () => {
     const channel = newChannel();
-    const dev = createAgent(app.db, {
+    const dev = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: `dev${++n}`,
@@ -165,7 +165,7 @@ describe("웹훅 POST /hooks/<token>", () => {
     });
     addMember(app.db, channel.id, { memberType: "agent", memberId: dev.id }, app.logger);
     const mia = await userWithRole(app, `mia${n}`, "member");
-    const { token } = addWebhook({ channelId: channel.id, bodyMd: "알림 왔어요" });
+    const { token } = await addWebhook({ channelId: channel.id, bodyMd: "알림 왔어요" });
     const raw = `log \`\`\` then @${dev.handle} @mia${n} please\n<@a:${dev.id}> <@u:${mia.id}>`;
     const res = await hook(token, { payload: raw, contentType: "text/plain" });
     expect(res.statusCode, res.body).toBe(202);
@@ -184,18 +184,18 @@ describe("웹훅 POST /hooks/<token>", () => {
 
   describe("404 — 어느 경우인지 드러내지 않는다", () => {
     it("모르는 토큰·한 글자 다른 토큰·꺼짐·예약 종류·재발급 전 옛 토큰은 모두 같은 404 본문, 게시 없음", async () => {
-      const live = addWebhook();
-      const disabled = addWebhook({ enabled: false });
+      const live = await addWebhook();
+      const disabled = await addWebhook({ enabled: false });
       const scheduleToken = issueWebhookToken();
-      const schedule = addWebhook({
+      const schedule = await addWebhook({
         kind: "schedule",
         scheduleJson: { repeat: "daily", time: "09:00" },
         tokenHash: scheduleToken.hash,
         tokenPrefix: scheduleToken.prefix,
       });
-      const rotated = addWebhook();
+      const rotated = await addWebhook();
       const next = issueWebhookToken();
-      updateAutomation(app.db, app.workspaceId, rotated.row.id, {
+      await updateAutomation(app.db, app.workspaceId, rotated.row.id, {
         tokenHash: next.hash,
         tokenPrefix: next.prefix,
       });
@@ -218,15 +218,15 @@ describe("웹훅 POST /hooks/<token>", () => {
       expect(JSON.parse(bodies[0] as string)).toMatchObject({ code: "NOT_FOUND" });
       for (const row of [live.row, disabled.row, schedule.row, rotated.row])
         expect(postsOf(row.id)).toEqual([]);
-      expect(getAutomation(app.db, app.workspaceId, disabled.row.id)?.lastStatus).toBeNull();
+      expect((await getAutomation(app.db, app.workspaceId, disabled.row.id))?.lastStatus).toBeNull();
       // 재발급한 새 토큰은 통한다
       expect((await hook(next.raw)).statusCode).toBe(202);
     });
 
     it("틀린 토큰만 실패 카운터 — 막힌 주소는 모르는 토큰·꺼진 토큰이 같은 429(bridge_auth_blocked, path webhook), 맞는 토큰은 통과", async () => {
       const record = vi.spyOn(app.ops, "record");
-      const { row, token } = addWebhook();
-      const disabled = addWebhook({ enabled: false });
+      const { row, token } = await addWebhook();
+      const disabled = await addWebhook({ enabled: false });
       const from = newAddress();
       for (let i = 0; i < MAX_FAILURES; i++) {
         expect((await hook(issueWebhookToken().raw, { from })).statusCode).toBe(404);
@@ -261,15 +261,15 @@ describe("웹훅 POST /hooks/<token>", () => {
     });
 
     it("꺼짐·예약 종류의 404 는 실패로 세지 않는다 — 몇 번이어도 그 주소의 맞는 토큰은 통한다", async () => {
-      const disabled = addWebhook({ enabled: false });
+      const disabled = await addWebhook({ enabled: false });
       const scheduleToken = issueWebhookToken();
-      addWebhook({
+      await addWebhook({
         kind: "schedule",
         scheduleJson: { repeat: "daily", time: "09:00" },
         tokenHash: scheduleToken.hash,
         tokenPrefix: scheduleToken.prefix,
       });
-      const { token } = addWebhook();
+      const { token } = await addWebhook();
       const from = newAddress();
       for (let i = 0; i < MAX_FAILURES * 2; i++) {
         expect((await hook(disabled.token, { from })).statusCode).toBe(404);
@@ -281,8 +281,8 @@ describe("웹훅 POST /hooks/<token>", () => {
 
   it("토큰마다 분당 상한 — 넘으면 429·사건 ratelimit, 다른 토큰은 통과, 1분 뒤 다시 통과", async () => {
     const record = vi.spyOn(app.ops, "record");
-    const first = addWebhook();
-    const second = addWebhook();
+    const first = await addWebhook();
+    const second = await addWebhook();
     for (let i = 0; i < PER_MIN; i++) expect((await hook(first.token)).statusCode).toBe(202);
     const limited = await hook(first.token, { payload: "x", contentType: "text/plain" });
     expect(limited.statusCode).toBe(429);
@@ -299,13 +299,13 @@ describe("웹훅 POST /hooks/<token>", () => {
   it("[Review Focus 5] 보관한 채널 → 409 CHANNEL_ARCHIVED — 게시 없음, 마지막 결과 error·사건 automation_failed(code)", async () => {
     const record = vi.spyOn(app.ops, "record");
     const channel = newChannel();
-    const { row, token } = addWebhook({ channelId: channel.id });
+    const { row, token } = await addWebhook({ channelId: channel.id });
     app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, channel.id)).run();
     const res = await hook(token, { payload: "x", contentType: "text/plain" });
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: "CHANNEL_ARCHIVED" });
     expect(postsOf(row.id)).toEqual([]);
-    expect(getAutomation(app.db, app.workspaceId, row.id)?.lastStatus).toBe("error");
+    expect((await getAutomation(app.db, app.workspaceId, row.id))?.lastStatus).toBe("error");
     expect(recorded(record, "automation_failed")).toEqual([
       expect.objectContaining({
         key: `automation:${row.id}`,
@@ -315,7 +315,7 @@ describe("웹훅 POST /hooks/<token>", () => {
   });
 
   it("GET 은 서버의 404 JSON — scripts/check-deploy.sh 가 /hooks/* 가 서버까지 가는지 이것으로 본다", async () => {
-    const { token } = addWebhook();
+    const { token } = await addWebhook();
     for (const path of ["/hooks/whk_nope", `/hooks/${token}`]) {
       const res = await app.fastify.inject({ method: "GET", url: path, remoteAddress: newAddress() });
       expect(res.statusCode, path).toBe(404);
@@ -325,7 +325,7 @@ describe("웹훅 POST /hooks/<token>", () => {
 
   describe("본문 64 KiB", () => {
     it("64 KiB 는 받고 1바이트 넘으면 413 — 게시 없음", async () => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       expect((await hook(token, { payload: "a".repeat(KIB64), contentType: "text/plain" })).statusCode).toBe(
         202,
       );
@@ -395,14 +395,17 @@ describe("웹훅 POST /hooks/<token>", () => {
       ["끄기", (id) => void updateAutomation(app.db, app.workspaceId, id, { enabled: false })],
       [
         "토큰 재발급(유출 대응)",
-        (id) => {
+        async (id) => {
           const next = issueWebhookToken();
-          updateAutomation(app.db, app.workspaceId, id, { tokenHash: next.hash, tokenPrefix: next.prefix });
+          await updateAutomation(app.db, app.workspaceId, id, {
+            tokenHash: next.hash,
+            tokenPrefix: next.prefix,
+          });
         },
       ],
-      ["삭제", (id) => deleteAutomation(app.db, app.workspaceId, id)],
+      ["삭제", async (id) => deleteAutomation(app.db, app.workspaceId, id)],
     ])("%s → 모르는 토큰과 같은 404, 게시 없음", async (_label, change) => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       const unknown = await hook(issueWebhookToken().raw);
       const res = await hookLate(token, () => change(row.id));
       expect(res.statusCode, res.body).toBe(404);
@@ -411,10 +414,10 @@ describe("웹훅 POST /hooks/<token>", () => {
     });
 
     it("게시하는 동안(라우터를 기다리는 사이) 지워지면 게시는 남고 202 — 결과를 남길 행이 없어도 던지지 않는다", async () => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       const route = app.services.router.routeMessage.bind(app.services.router);
       vi.spyOn(app.services.router, "routeMessage").mockImplementationOnce(async (message) => {
-        deleteAutomation(app.db, app.workspaceId, row.id);
+        await deleteAutomation(app.db, app.workspaceId, row.id);
         await route(message);
       });
       const res = await hook(token, { payload: "x", contentType: "text/plain" });
@@ -423,9 +426,9 @@ describe("웹훅 POST /hooks/<token>", () => {
     });
 
     it("게시하는 동안 지워지고 라우터가 던져도 202 — 결과 쓰기의 NOT_FOUND 로도, 500 으로도 바뀌지 않는다", async () => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       vi.spyOn(app.services.router, "routeMessage").mockImplementationOnce(async () => {
-        deleteAutomation(app.db, app.workspaceId, row.id);
+        await deleteAutomation(app.db, app.workspaceId, row.id);
         throw new Error("route failed");
       });
       const res = await hook(token, { payload: "x", contentType: "text/plain" });
@@ -435,7 +438,7 @@ describe("웹훅 POST /hooks/<token>", () => {
 
     it("라우터가 던지면(글은 저장된 뒤) 202 {messageId} 와 결과 error·사건 — 보낸 쪽이 다시 보내 같은 글이 두 번 오르지 않게", async () => {
       const record = vi.spyOn(app.ops, "record");
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       vi.spyOn(app.services.router, "routeMessage").mockImplementationOnce(async () => {
         throw new Error("route failed");
       });
@@ -444,14 +447,14 @@ describe("웹훅 POST /hooks/<token>", () => {
       const { messageId } = res.json() as { messageId: string };
       expect(app.db.select().from(messages).where(eq(messages.id, messageId)).get()?.authorId).toBe(row.id);
       expect(postsOf(row.id)).toHaveLength(1);
-      expect(getAutomation(app.db, app.workspaceId, row.id)?.lastStatus).toBe("error");
+      expect((await getAutomation(app.db, app.workspaceId, row.id))?.lastStatus).toBe("error");
       expect(recorded(record, "automation_failed")).toEqual([
         expect.objectContaining({ key: `automation:${row.id}`, detail: { automationId: row.id } }),
       ]);
     });
 
     it("바뀐 것이 없으면 그대로 게시한다", async () => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       let changed = 0;
       const res = await hookLate(token, () => void changed++);
       expect(res.statusCode, res.body).toBe(202);
@@ -471,7 +474,7 @@ describe("웹훅 POST /hooks/<token>", () => {
       });
 
     it("UTF-8 이 아닌 바이트는 U+FFFD 로 바꿔 받는다 — 타입과 무관(Latin-1 텍스트·바이너리·타입 없음)", async () => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9]); // Latin-1 의 "café"
       for (const contentType of ["text/plain; charset=iso-8859-1", "application/octet-stream", undefined]) {
         const res = await hookBytes(token, latin1, contentType);
@@ -481,21 +484,21 @@ describe("웹훅 POST /hooks/<token>", () => {
     });
 
     it("상한은 받은 바이트로 잰다 — 잘못된 바이트 22,000개(바꾸면 66 KB)도 202, 블록은 8,000자에서 자른다", async () => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       const res = await hookBytes(token, Buffer.alloc(22_000, 0xff), "text/plain");
       expect(res.statusCode, res.body).toBe(202);
       expect(postsOf(row.id)).toEqual([`새 이벤트\n\n\`\`\`\n${"\uFFFD".repeat(8000)}…(잘림)\n\`\`\``]);
     });
 
     it("앞의 UTF-8 BOM 은 뗀다 — BOM 이 붙은 JSON 도 다시 들여 쓴 json 블록", async () => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       const withBom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('{"a":1}')]);
       expect((await hookBytes(token, withBom, "application/json")).statusCode).toBe(202);
       expect(postsOf(row.id)).toEqual(['새 이벤트\n\n```json\n{\n  "a": 1\n}\n```']);
     });
 
     it("틀린 꼴의 media type 은 Fastify 의 415 — 토큰 확인 뒤라 모르는 토큰은 그대로 404", async () => {
-      const { row, token } = addWebhook();
+      const { row, token } = await addWebhook();
       for (const contentType of [";;;", "garbage"]) {
         expect((await hook(token, { payload: "x", contentType })).statusCode, contentType).toBe(415);
         expect((await hook(issueWebhookToken().raw, { payload: "x", contentType })).statusCode).toBe(404);
@@ -507,8 +510,8 @@ describe("웹훅 POST /hooks/<token>", () => {
   it("[I1] 토큰 원문은 어떤 로그 줄·운영 사건에도 없다 — 202·404·409·413·415·429·막힘, 쿼리, 라우트 없는 꼴(GET·끝 슬래시·대문자·인코딩한 슬래시)", async () => {
     const from = logLines.length;
     const tokens: string[] = [];
-    const add = (over: Partial<NewAutomationRow> = {}) => {
-      const webhook = addWebhook(over);
+    const add = async (over: Partial<NewAutomationRow> = {}) => {
+      const webhook = await addWebhook(over);
       tokens.push(webhook.token);
       return webhook;
     };
@@ -518,11 +521,11 @@ describe("웹훅 POST /hooks/<token>", () => {
       return raw;
     };
     const status = async (res: Promise<{ statusCode: number }>) => (await res).statusCode;
-    const live = add();
+    const live = await add();
     const archivedChannel = newChannel();
-    const archived = add({ channelId: archivedChannel.id });
+    const archived = await add({ channelId: archivedChannel.id });
     app.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, archivedChannel.id)).run();
-    const limited = add();
+    const limited = await add();
 
     expect(await status(hook(live.token, { payload: '{"a":1}', contentType: "application/json" }))).toBe(202);
     const withQuery = app.fastify.inject({
@@ -531,13 +534,13 @@ describe("웹훅 POST /hooks/<token>", () => {
       remoteAddress: newAddress(),
     });
     expect(await status(withQuery)).toBe(202);
-    expect(await status(hook(add({ enabled: false }).token))).toBe(404);
+    expect(await status(hook((await add({ enabled: false })).token))).toBe(404);
     expect(await status(hook(unknownToken()))).toBe(404);
     expect(await status(hook(archived.token, { payload: "x", contentType: "text/plain" }))).toBe(409);
     expect(
-      await status(hook(add().token, { payload: "a".repeat(KIB64 + 1), contentType: "text/plain" })),
+      await status(hook((await add()).token, { payload: "a".repeat(KIB64 + 1), contentType: "text/plain" })),
     ).toBe(413);
-    expect(await status(hook(add().token, { payload: "x", contentType: ";;;" }))).toBe(415);
+    expect(await status(hook((await add()).token, { payload: "x", contentType: ";;;" }))).toBe(415);
     for (let i = 0; i < PER_MIN; i++) await hook(limited.token);
     expect(await status(hook(limited.token))).toBe(429);
     const blocked = newAddress();

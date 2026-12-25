@@ -41,7 +41,7 @@ let fin: string;
 let general: string;
 let random: string;
 
-beforeEach(() => {
+beforeEach(async () => {
   db = newTestDb();
   ({ workspaceId, userId } = seedWorkspace(db));
   clock = NOW;
@@ -52,8 +52,8 @@ beforeEach(() => {
     workspaceId,
     now: () => clock,
   });
-  dev = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" }).id;
-  fin = createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" }).id;
+  dev = (await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" })).id;
+  fin = (await createAgent(db, { workspaceId, providerAgentId: "fin", handle: "fin", name: "Fin" })).id;
   general = createChannel(db, { workspaceId, createdBy: userId, name: "general" }).id;
   random = createChannel(db, { workspaceId, createdBy: userId, name: "random" }).id;
 });
@@ -167,9 +167,9 @@ describe("runsSummary 합계", () => {
     expect(s.byAgent.every((r) => r.blocked === 0)).toBe(true);
   });
 
-  it("다른 워크스페이스의 런은 세지 않는다", () => {
+  it("다른 워크스페이스의 런은 세지 않는다", async () => {
     const other = seedWorkspace(db, { userHandle: "other" });
-    const agent = createAgent(db, {
+    const agent = await createAgent(db, {
       workspaceId: other.workspaceId,
       providerAgentId: "xx",
       handle: "xx",
@@ -248,7 +248,7 @@ describe("runsSummary DM", () => {
 
   it("direct 런과 dm 런은 같은 「DM」 한 줄에 합쳐진다 — 채널 id·이름·참여자 id 가 응답에 없다", async () => {
     const other = mia();
-    const group = createDirectChannelForTest(db, {
+    const group = await createDirectChannelForTest(db, {
       workspaceId,
       createdBy: userId,
       userIds: [other],
@@ -268,8 +268,8 @@ describe("runsSummary DM", () => {
     expect(text).not.toContain('"name":"direct"');
   });
 
-  it("direct 런만 있어도 그 줄은 kind 가 dm 인 「DM」 줄이다", () => {
-    const group = createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [mia()] });
+  it("direct 런만 있어도 그 줄은 kind 가 dm 인 「DM」 줄이다", async () => {
+    const group = await createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [mia()] });
     run(group.id, dev, DAY(25, 9));
     expect(summary(1).byChannel).toEqual([
       { id: OPS_DM_ROW_ID, name: "DM", kind: "dm", runs: 1, failed: 0, aborted: 0, blocked: 0 },
@@ -291,9 +291,10 @@ describe("runsSummary DM", () => {
 
 describe("runsSummary usage", () => {
   let coder: string;
-  beforeEach(() => {
-    coder = createAgent(db, { workspaceId, providerAgentId: "coder", handle: "coder", name: "Coder" }).id;
-    db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, coder)).run();
+  beforeEach(async () => {
+    coder = (await createAgent(db, { workspaceId, providerAgentId: "coder", handle: "coder", name: "Coder" }))
+      .id;
+    await db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, coder)).run();
     run(general, dev, DAY(25, 9), "done", { inputTokens: 100, outputTokens: 20, costUsd: 0.25 });
     run(general, dev, DAY(25, 9), "done", { inputTokens: 5, costUsd: 0.5 });
     run(general, fin, DAY(25, 9), "done"); // usage 없음 — 0 으로 더한다
@@ -324,8 +325,9 @@ describe("runsSummary usage", () => {
     }
   });
 
-  it("USAGE_TRUSTED 는 program claude 런만 — 같은 러너 제공자라도 다른 프로그램의 런은 더하지 않는다", () => {
-    const other = createRunnerAgentForTest(db, { workspaceId, handle: "other", program: "codex" }).agent.id;
+  it("USAGE_TRUSTED 는 program claude 런만 — 같은 러너 제공자라도 다른 프로그램의 런은 더하지 않는다", async () => {
+    const other = (await createRunnerAgentForTest(db, { workspaceId, handle: "other", program: "codex" }))
+      .agent.id;
     run(general, other, DAY(25, 10), "done", { inputTokens: 40, outputTokens: 2, costUsd: 4 });
     run(general, coder, DAY(25, 10), "done", { inputTokens: 7, outputTokens: 3, costUsd: 0.125 });
     const s = summary(1);
@@ -351,14 +353,16 @@ describe("runsSummary usage", () => {
     for (const r of [...none.byChannel, ...none.byAgent]) expect(r).not.toHaveProperty("tokens");
   });
 
-  it("costEstimated — 믿는 런 가운데 구독 환산(subscription_estimate)이 하나라도 있으면 true, api 만이면 false", () => {
-    const writer = createAgent(db, {
-      workspaceId,
-      providerAgentId: "writer",
-      handle: "writer",
-      name: "Writer",
-    }).id;
-    db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, writer)).run();
+  it("costEstimated — 믿는 런 가운데 구독 환산(subscription_estimate)이 하나라도 있으면 true, api 만이면 false", async () => {
+    const writer = (
+      await createAgent(db, {
+        workspaceId,
+        providerAgentId: "writer",
+        handle: "writer",
+        name: "Writer",
+      })
+    ).id;
+    await db.update(agents).set({ provider: "runner", program: "claude" }).where(eq(agents.id, writer)).run();
     run(general, coder, DAY(25, 10), "done", { inputTokens: 1, costUsd: 0.1, costKind: "api" });
     run(general, coder, DAY(25, 10), "done", {
       inputTokens: 1,

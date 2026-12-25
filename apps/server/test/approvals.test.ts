@@ -90,7 +90,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     app = await bootTestApp({}, { adapters: [adapter] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     ({ token } = await login(app));
-    dev = createAgent(app.db, {
+    dev = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: "dev",
@@ -226,7 +226,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
   });
 
   it("대문자로 저장된 providerAgentId 에도 소문자 세션 키의 승인이 붙는다(코어가 키를 소문자로 접는다)", async () => {
-    const upper = createAgent(app.db, {
+    const upper = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: "UpperDev",

@@ -116,7 +116,7 @@ describe("에이전트 DM — 만들기·목록·런(서버)", () => {
   }
   /** dmAccess 를 준 새 에이전트 — 바꾸기는 REST PATCH(admin 이상)로 */
   async function agentWith(dmAccess: DmAccess): Promise<Agent> {
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: `dmag${++n}`,

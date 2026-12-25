@@ -66,7 +66,7 @@ function ownSession(automation: AutomationRow): PickConversation {
       createdBy: { type: "automation", id: automation.id },
       createdAt: new Date(),
     });
-    setAutomationConversation(tx, automation.id, created.id);
+    await setAutomationConversation(tx, automation.id, created.id);
     return { conversationId: created.id, created };
   };
 }

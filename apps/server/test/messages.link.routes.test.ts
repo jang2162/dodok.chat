@@ -58,7 +58,7 @@ describe("GET /api/v1/messages/:id — 메시지 링크", () => {
   });
 
   it("남의 DM 메시지·없는 id·꼴이 틀린 id 는 404", async () => {
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "link-dm",
       handle: "linkdm",

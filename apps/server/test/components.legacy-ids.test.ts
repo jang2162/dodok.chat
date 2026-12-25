@@ -48,7 +48,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
       name: `legacy-${++n}`,
     });
     const handle = `legacy${n}`;
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: handle,
       handle,
@@ -162,7 +162,7 @@ describe.each(["constructor", "__proto__"])("옛 카드 id %s", (bad) => {
       name: `legacy-new-${++n}`,
     });
     const handle = `fresh${n}`;
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: handle,
       handle,

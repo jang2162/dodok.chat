@@ -147,16 +147,18 @@ export async function createDmChannelForTest(
  * agentIds, 에이전트가 없으면(한 줄기) 대화 하나도 같이 생긴다. 검사(활성 멤버·dmAccess)를 건너뛰는 것은 createDmChannelForTest 와 같은
  * 까닭이다 — membership 없는 사람·꺼진 에이전트로 판정만 보는 픽스처가 있다. 검사까지 보는 시험은 POST /directs 를 부른다
  */
-export function createDirectChannelForTest(
+export async function createDirectChannelForTest(
   db: Db,
   opts: { workspaceId: string; createdBy: string; userIds: string[]; agentIds?: string[] },
-): ChannelRecord {
-  return findOrCreateDirect(db, {
-    workspaceId: opts.workspaceId,
-    createdBy: opts.createdBy,
-    userIds: [...new Set([opts.createdBy, ...opts.userIds])],
-    agentIds: opts.agentIds ?? [],
-  }).channel;
+): Promise<ChannelRecord> {
+  return (
+    await findOrCreateDirect(db, {
+      workspaceId: opts.workspaceId,
+      createdBy: opts.createdBy,
+      userIds: [...new Set([opts.createdBy, ...opts.userIds])],
+      agentIds: opts.agentIds ?? [],
+    })
+  ).channel;
 }
 
 /**
@@ -234,7 +236,7 @@ export async function seedAgentSession(
  * 러너 에이전트를 실제 흐름(러너 토큰 → 프로젝트 → 에이전트)으로 만든다. runnerTokenId 를 주지 않으면 그 워크스페이스에 토큰 행을
  * 하나 넣는다. providerAgentId 는 서버가 짓는다(r-…) — 세션 키가 필요하면 돌려준 agent.providerAgentId 를 쓴다
  */
-export function createRunnerAgentForTest(
+export async function createRunnerAgentForTest(
   db: Db,
   opts: {
     workspaceId: string;
@@ -254,10 +256,10 @@ export function createRunnerAgentForTest(
     /** 봇(러너 봇 스펙 B2) — 프로젝트 없이 러너 토큰에 묶는다. 돌려주는 projectId 는 빈 문자열 */
     bot?: RunnerBotDefinition;
   },
-): { agent: Agent; runnerTokenId: string; projectId: string } {
+): Promise<{ agent: Agent; runnerTokenId: string; projectId: string }> {
   const runnerTokenId = opts.runnerTokenId ?? insertRunnerToken(db, opts.workspaceId);
   if (opts.bot !== undefined) {
-    const bot = createAgent(db, {
+    const bot = await createAgent(db, {
       workspaceId: opts.workspaceId,
       provider: "runner",
       runnerTokenId,
@@ -282,7 +284,7 @@ export function createRunnerAgentForTest(
       rootId: opts.rootId ?? "src",
       relPath,
     });
-  const agent = createAgent(db, {
+  const agent = await createAgent(db, {
     workspaceId: opts.workspaceId,
     provider: "runner",
     runnerProjectId: project.id,
@@ -294,7 +296,8 @@ export function createRunnerAgentForTest(
     ...(opts.enabled === undefined ? {} : { enabled: opts.enabled }),
   });
   if (opts.model !== undefined || opts.effort !== undefined || opts.permissionMode !== undefined) {
-    db.update(agents)
+    await db
+      .update(agents)
       .set({
         ...(opts.model === undefined ? {} : { sessionDefaultModel: opts.model }),
         ...(opts.effort === undefined ? {} : { sessionDefaultEffort: opts.effort }),

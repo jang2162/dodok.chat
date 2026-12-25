@@ -22,7 +22,7 @@ describe("store — getSidebarLayout·saveSidebarLayout", () => {
     const db = newTestDb();
     const { workspaceId, userId } = seedWorkspace(db);
     expect(await getSidebarLayout(db, userId)).toEqual({ sections: [] });
-    const real = createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [] }).id;
+    const real = (await createDirectChannelForTest(db, { workspaceId, createdBy: userId, userIds: [] })).id;
     const gone = uuid();
     const saved = await saveSidebarLayout(db, userId, layoutOf([[gone, real]]));
     expect(saved.sections[0]?.items).toEqual([real]);
@@ -104,11 +104,13 @@ describe("GET·PUT /api/v1/me/sidebar", () => {
   it("지금 읽을 수 없는 채널(남의 DM·보관 채널) id 는 200 이고 지우지 않는다 — 되살리면 원래 섹션 자리로(B7)", async () => {
     const other = await userWithRole(app, "kai-sidebar", "member");
     const third = await userWithRole(app, "lee-sidebar", "member");
-    const othersDm = createDirectChannelForTest(app.db, {
-      workspaceId: app.workspaceId,
-      createdBy: other.id,
-      userIds: [third.id],
-    }).id;
+    const othersDm = (
+      await createDirectChannelForTest(app.db, {
+        workspaceId: app.workspaceId,
+        createdBy: other.id,
+        userIds: [third.id],
+      })
+    ).id;
     const archived = newChannel(app).id;
     const kept = newChannel(app).id;
     const layout = layoutOf([[kept, archived, othersDm]]);

@@ -46,15 +46,15 @@ function addUser(db: Db, workspaceId: string, handle: string, role: TeamRole = "
   return id;
 }
 
-function setup() {
+async function setup() {
   const db = newTestDb();
   const bus = new ServerBus();
   const { workspaceId, userId: owner } = seedWorkspace(db, { userHandle: "owner" });
-  db.insert(memberships).values({ id: uuid(), workspaceId, userId: owner, role: "owner" }).run();
+  await db.insert(memberships).values({ id: uuid(), workspaceId, userId: owner, role: "owner" }).run();
   const mia = addUser(db, workspaceId, "mia");
   const noah = addUser(db, workspaceId, "noah");
   const channel = createChannel(db, { workspaceId, createdBy: owner, name: "general" });
-  const dev = createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
+  const dev = await createAgent(db, { workspaceId, providerAgentId: "dev", handle: "dev", name: "Dev" });
   addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, { warn: () => {} });
   const created: Conversation[] = [];
   const updated: Conversation[] = [];
@@ -157,7 +157,7 @@ describe("autoTitle — 첫 메시지 본문의 읽는 글 앞 40 코드 포인�
     expect(title(`${"가".repeat(39)}😀끝`)).toBe(`${"가".repeat(39)}😀`);
   });
   it("[낮음 3] 원문 멘션 토큰은 그 워크스페이스의 핸들로 — 토큰을 직접 싣는 클라이언트(wire-cli 등)의 첫 글. 모르는 id 는 「@알 수 없음」", async () => {
-    const t = setup();
+    const t = await setup();
     const agentToken = await t.send({ newConversation: {}, bodyMd: `<@a:${t.dev.id}> 안녕` });
     expect(agentToken.conversation?.title).toBe("@dev 안녕");
     const userToken = await t.send({ newConversation: {}, bodyMd: `<@u:${t.noah}> 봐 줘` });
@@ -169,7 +169,7 @@ describe("autoTitle — 첫 메시지 본문의 읽는 글 앞 40 코드 포인�
 
 describe("세션 서비스", () => {
   it("채널을 만들어도 세션은 없다 — 세션을 안 주거나(다리를 걷었다, 판정 PS4) 둘 다 주면 VALIDATION 이고 아무것도 생기지 않는다. newConversation 의 첫 글은 자동 제목, 다음 보내기는 그 세션", async () => {
-    const t = setup();
+    const t = await setup();
     expect(t.conversationRows()).toEqual([]);
     expect(await code(async () => t.send({ bodyMd: "세션 없이" }))).toBe("VALIDATION");
     expect(await code(async () => t.send({ conversationId: uuid(), newConversation: {} }))).toBe(
@@ -194,7 +194,7 @@ describe("세션 서비스", () => {
   });
 
   it("newConversation — 대화 행과 메시지가 함께 생기고 제목은 준 값(user), 안 주면 자동 제목. conversation.created 는 message.created 앞에 한 번", async () => {
-    const t = setup();
+    const t = await setup();
     const order: string[] = [];
     t.bus.on("conversation.created", () => order.push("conversation"));
     t.bus.on("message.created", () => order.push("message"));
@@ -209,7 +209,7 @@ describe("세션 서비스", () => {
   });
 
   it("[Review Focus 1] 같은 clientMsgId 로 newConversation 을 두 번 — 세션 1·메시지 1, 두 번째는 같은 메시지를 이벤트 없이", async () => {
-    const t = setup();
+    const t = await setup();
     const first = await t.send({ newConversation: {}, clientMsgId: "again", bodyMd: "한 번만" });
     const retry = await t.send({ newConversation: {}, clientMsgId: "again", bodyMd: "한 번만" });
     expect(retry.created).toBe(false);
@@ -222,7 +222,7 @@ describe("세션 서비스", () => {
   });
 
   it("정책 managers — member 는 새 세션이 FORBIDDEN(있는 세션에 쓰기는 정책과 무관), 세션 관리자·admin 은 만든다. 정책 members 면 member 도", async () => {
-    const t = setup();
+    const t = await setup();
     const open = (await t.send({ newConversation: {} })).message.conversationId;
     updateChannel(t.db, t.channel.id, { sessionPolicy: { create: "managers" } });
     expect(await code(async () => t.send({ newConversation: {}, userId: t.noah }))).toBe("FORBIDDEN");
@@ -244,7 +244,7 @@ describe("세션 서비스", () => {
   });
 
   it("세션 관리자 지정은 채널에 없는 사람을 참여시키고, 해제는 역할만 내린다. 비활성 멤버·남의 워크스페이스는 NOT_FOUND", async () => {
-    const t = setup();
+    const t = await setup();
     expect(setSessionManager(t.db, t.channel.id, t.noah, true)).toMatchObject({
       memberType: "user",
       memberId: t.noah,
@@ -266,7 +266,7 @@ describe("세션 서비스", () => {
   });
 
   it("스레드 답글은 루트의 세션으로 — 다른 세션이 더 최근이어도. 새 세션·다른 세션을 가리키면 VALIDATION", async () => {
-    const t = setup();
+    const t = await setup();
     const a = await t.send({ newConversation: { title: "A" } });
     const root = await t.send({ conversationId: a.message.conversationId });
     const b = await t.send({ newConversation: { title: "B" } });
@@ -289,13 +289,13 @@ describe("세션 서비스", () => {
   });
 
   it("direct — 한 줄기는 새 세션·제목·닫기가 VALIDATION, 세션 그룹은 세션 관리자가 아닌 member 참여자도 만들고 남의 세션을 다룬다(PH4·PH5)", async () => {
-    const t = setup();
-    const line = createDirectChannelForTest(t.db, {
+    const t = await setup();
+    const line = await createDirectChannelForTest(t.db, {
       workspaceId: t.workspaceId,
       createdBy: t.mia,
       userIds: [t.noah],
     });
-    const group = createDirectChannelForTest(t.db, {
+    const group = await createDirectChannelForTest(t.db, {
       workspaceId: t.workspaceId,
       createdBy: t.mia,
       userIds: [t.noah],
@@ -340,7 +340,7 @@ describe("세션 서비스", () => {
   });
 
   it("다른 채널의 세션으로 보내면 VALIDATION, 다른 워크스페이스·없는 세션이면 NOT_FOUND", async () => {
-    const t = setup();
+    const t = await setup();
     const other = createChannel(t.db, { workspaceId: t.workspaceId, createdBy: t.owner, name: "other" });
     const elsewhere = await sendUserMessage(t.db, t.bus, {
       conversationId: async (tx) =>
@@ -380,7 +380,7 @@ describe("세션 서비스", () => {
   });
 
   it("[Review Focus 2·3] 닫으면 보내기·스레드 답글·리액션·카드·첨부 묶기가 CONVERSATION_CLOSED, 정본·시스템 메시지는 저장된다. 다시 열면 보낸다", async () => {
-    const t = setup();
+    const t = await setup();
     const dir = mkdtempSync(join(tmpdir(), "dodok-conv-"));
     dirs.push(dir);
     const opened = await t.send({ newConversation: { title: "닫을 세션" } });
@@ -491,7 +491,7 @@ describe("세션 서비스", () => {
   });
 
   it("보관한 채널이면 닫힌 세션이어도 CHANNEL_ARCHIVED 가 먼저 — 닫기·다시 열기·제목도 막힌다", async () => {
-    const t = setup();
+    const t = await setup();
     const conversationId = (await t.send({ newConversation: {} })).message.conversationId;
     await t.close(conversationId, true);
     t.db.update(channels).set({ archivedAt: new Date() }).where(eq(channels.id, t.channel.id)).run();
@@ -503,7 +503,7 @@ describe("세션 서비스", () => {
   });
 
   it("제목 바꾸기 — title_source 가 user 가 되고 conversation.updated 한 번, 같은 제목이면 그대로. 닫힌 세션도 바꾼다", async () => {
-    const t = setup();
+    const t = await setup();
     const conversationId = (await t.send({ newConversation: {}, bodyMd: "자동 제목" })).message
       .conversationId;
     const renamed = await renameConversation(t.db, t.bus, conversationId, "배포 회고");
@@ -516,7 +516,7 @@ describe("세션 서비스", () => {
   });
 
   it("관리 권한 — 만든 member 는 자기 세션만, 세션 관리자·admin 은 남의 것도. 비활성 멤버의 세션 관리자 행은 판정에서 빠진다", async () => {
-    const t = setup();
+    const t = await setup();
     const mine = getConversation(
       t.db,
       (await t.send({ newConversation: {} })).message.conversationId,
@@ -546,7 +546,7 @@ describe("세션 서비스", () => {
   });
 
   it("목록 — 최근 활동순 20개 쪽, nextCursor 로 겹치지 않는 다음 쪽, status·q(대소문자 무시·LIKE 표시 그대로) 필터", async () => {
-    const t = setup();
+    const t = await setup();
     const base = new Date("2026-10-25T00:00:00.000Z").getTime();
     const ids: string[] = [];
     for (let i = 0; i < 23; i++) {
@@ -599,7 +599,7 @@ describe("세션 서비스", () => {
 
   it("[낮음 1] 활동 시각이 같은 ms 인 세션 25개 — 두 쪽(20 + 5)의 합집합이 전부, 교집합 없음. 정확히 20개면 nextCursor 없음", async () => {
     const sameMs = async (count: number) => {
-      const t = setup();
+      const t = await setup();
       const at = new Date("2026-10-25T00:00:00.000Z");
       const ids = await mapAsync(
         Array.from({ length: count }),
@@ -631,7 +631,7 @@ describe("세션 서비스", () => {
   });
 
   it("[낮음 5] 시스템 메시지는 활동 시각을 올리지 않는다 — 닫기·다시 열기·알림 뒤에도 last_message_at·최근 열린 세션은 그대로, last_seq 는 오른다", async () => {
-    const t = setup();
+    const t = await setup();
     const older = (await t.send({ newConversation: { title: "옛 세션" } })).message.conversationId;
     const newer = (await t.send({ newConversation: { title: "새 세션" } })).message.conversationId;
     // 활동 시각을 벌려 둔다 — 같은 ms 면 id 로 갈려 최근 열린 세션의 1순위가 시각과 무관해진다

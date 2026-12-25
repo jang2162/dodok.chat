@@ -44,19 +44,23 @@ describe("연결 목록·걸러진 설정 상태", () => {
     mia = await userWithRole(app, "mia", "member");
     bob = await userWithRole(app, "bob", "member");
     ada = await userWithRole(app, "ada", "admin");
-    ownerGateway = createGateway(
-      app.db,
-      app.workspaceId,
-      { name: "사무실", url: OWNER_GATEWAY_URL, token: OWNER_GATEWAY_TOKEN },
-      { userId: app.ownerUserId, role: "owner" },
+    ownerGateway = (
+      await createGateway(
+        app.db,
+        app.workspaceId,
+        { name: "사무실", url: OWNER_GATEWAY_URL, token: OWNER_GATEWAY_TOKEN },
+        { userId: app.ownerUserId, role: "owner" },
+      )
     ).id;
     ownerBridgePrefix = (await issueBridgeToken(app.db, app.workspaceId, ownerGateway, "office")).record
       .prefix;
-    miaGateway = createGateway(
-      app.db,
-      app.workspaceId,
-      { name: "mia 집", url: MIA_GATEWAY_URL, token: "mia-secret" },
-      { userId: mia.id, role: "member" },
+    miaGateway = (
+      await createGateway(
+        app.db,
+        app.workspaceId,
+        { name: "mia 집", url: MIA_GATEWAY_URL, token: "mia-secret" },
+        { userId: mia.id, role: "member" },
+      )
     ).id;
     const issue = async (label: string, owner: string) => {
       const issued = issueRunnerToken(app.db, app.workspaceId, label, owner);

@@ -85,8 +85,8 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     app = await bootTestApp({}, { adapters: [openclaw, claude] });
     await app.fastify.listen({ host: "127.0.0.1", port: 0 });
     ({ token, headers } = await login(app));
-    dev = agentOf("openclaw", "dev");
-    coder = agentOf("runner", "coder");
+    dev = await agentOf("openclaw", "dev");
+    coder = await agentOf("runner", "coder");
   });
   afterEach(() => {
     for (const socket of sockets.splice(0)) socket.close();
@@ -96,8 +96,8 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
   });
 
   /** 에이전트 등록은 아직 openclaw 만 받는다(태스크 4) — 행을 만든 뒤 provider 를 바꾼다 */
-  function agentOf(provider: AgentProvider, providerAgentId: string): Agent {
-    const agent = createAgent(app.db, {
+  async function agentOf(provider: AgentProvider, providerAgentId: string): Promise<Agent> {
+    const agent = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId,
       handle: providerAgentId,
@@ -105,7 +105,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
       ...(provider === "openclaw" ? { gatewayId: FAKE_GATEWAY_ID } : {}),
     });
     const program = provider === "runner" ? "claude" : null;
-    app.db.update(agents).set({ provider, program }).where(eq(agents.id, agent.id)).run();
+    await app.db.update(agents).set({ provider, program }).where(eq(agents.id, agent.id)).run();
     return { ...agent, provider, program };
   }
 
@@ -436,7 +436,7 @@ describe("어댑터 레지스트리 배선 (앱 부팅, OpenClaw·Claude 가짜 
     try {
       await bare.fastify.listen({ host: "127.0.0.1", port: 0 });
       const { token: bareToken } = await login(bare);
-      const { agent: loner } = createRunnerAgentForTest(bare.db, {
+      const { agent: loner } = await createRunnerAgentForTest(bare.db, {
         workspaceId: bare.workspaceId,
         handle: "loner",
       });

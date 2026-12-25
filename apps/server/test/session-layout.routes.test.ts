@@ -147,7 +147,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
   });
 
   it("남의 에이전트 DM 은 GET·PUT 모두 404 이고 행이 생기지 않는다 — 주인은 쓴다", async () => {
-    const agent = newAgent(app);
+    const agent = await newAgent(app);
     const dm = (
       await createDmChannelForTest(app.db, {
         workspaceId: app.workspaceId,
@@ -198,7 +198,7 @@ describe("GET·PUT /api/v1/channels/:id/session-layout", () => {
 
   it("서브세션이 있는 세션에는 subsessionCount 가 있다", async () => {
     const channel = newChannel(app);
-    const agent = newAgent(app);
+    const agent = await newAgent(app);
     addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
     const a = seedConversation(app.db, channel.id);
     set(seedConversation(app.db, channel.id), { parentConversationId: a, depth: 1 });

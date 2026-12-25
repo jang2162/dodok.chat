@@ -125,7 +125,7 @@ describe("POST /api/v1/delegations/:id/gather-now", () => {
   });
 
   it("그룹 DM 의 위임은 비참여자에게 404, 참여자는 200", async () => {
-    const direct = createDirectChannelForTest(app.db, {
+    const direct = await createDirectChannelForTest(app.db, {
       workspaceId: app.workspaceId,
       createdBy: app.ownerUserId,
       userIds: [member.id],

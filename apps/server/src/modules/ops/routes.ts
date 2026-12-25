@@ -90,11 +90,11 @@ export function registerOpsRoutes(fastify: FastifyInstance, ctx: OpsRouteContext
     admin,
     inSection(ctx.db, async (request) => {
       const patch = parseBody(OpsSettingsPatch, request.body);
-      const saved = ctx.db.transaction((tx) => {
+      const saved = await ctx.db.tx(async (tx) => {
         const before = getOpsSettings(tx, ctx.workspaceId).timeZone;
         const settings = patchOpsSettings(tx, ctx.workspaceId, patch);
         if (settings.timeZone !== before)
-          rescheduleAll(tx, ctx.workspaceId, settings.timeZone, now(), request.log);
+          await rescheduleAll(tx, ctx.workspaceId, settings.timeZone, now(), request.log);
         return settings;
       });
       return parseStored(OpsSettings, saved, "ops settings");

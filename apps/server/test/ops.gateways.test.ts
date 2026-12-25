@@ -1,3 +1,4 @@
+import { mapAsync } from "../src/async";
 import { OPENCLAW_PINNED_VERSION } from "@dodok/openclaw-adapter";
 import { FakeAdapter } from "@dodok/openclaw-adapter/fake";
 import { GatewaySummary, OpsStatus } from "@dodok/shared";
@@ -251,8 +252,8 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
     expect(rows().map((r) => [r.kind, r.key, r.detail])).toEqual([
       ["gateway_version_untested", `${key(G2)}:2026.9.5`, { gatewayName: "집", version: "2026.9.5" }],
     ]);
-    expect(getGatewayRow(db, ws, G1.id)?.lastVersion).toBe(OPENCLAW_PINNED_VERSION);
-    expect(getGatewayRow(db, ws, G2.id)?.lastVersion).toBe("2026.9.5");
+    expect((await getGatewayRow(db, ws, G1.id))?.lastVersion).toBe(OPENCLAW_PINNED_VERSION);
+    expect((await getGatewayRow(db, ws, G2.id))?.lastVersion).toBe("2026.9.5");
 
     // 1 만 바뀌면 changed 는 1 의 줄 하나
     setVersion(G1.id, "2026.9.6");
@@ -263,7 +264,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
         .filter((r) => r.kind === "gateway_version_changed")
         .map((r) => [r.key, r.detail]),
     ).toEqual([[key(G1), { from: OPENCLAW_PINNED_VERSION, to: "2026.9.6", gatewayName: "사무실" }]]);
-    expect(getGatewayRow(db, ws, G2.id)?.lastVersion).toBe("2026.9.5");
+    expect((await getGatewayRow(db, ws, G2.id))?.lastVersion).toBe("2026.9.5");
     watch.close();
   });
 
@@ -281,7 +282,10 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
       logger: pino({ level: "silent" }),
     });
     expect(rows().map((r) => r.key)).toEqual([`${key(G1)}:2026.9.5`, `${key(G2)}:2026.9.5`]);
-    expect([G1, G2].map((g) => getGatewayRow(db, ws, g.id)?.lastVersion)).toEqual(["2026.9.5", "2026.9.5"]);
+    expect(await mapAsync([G1, G2], async (g) => (await getGatewayRow(db, ws, g.id))?.lastVersion)).toEqual([
+      "2026.9.5",
+      "2026.9.5",
+    ]);
     watch.close();
   });
 });

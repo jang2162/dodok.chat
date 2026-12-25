@@ -101,7 +101,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     return p;
   }
   async function agentWith(dmAccess: DmAccess): Promise<Agent> {
-    const agent = createAgent(app.db, {
+    const agent = await createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
       workspaceId: app.workspaceId,
       providerAgentId: `dxag${++n}`,

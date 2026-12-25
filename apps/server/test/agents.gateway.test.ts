@@ -251,7 +251,7 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
   it("대상 Gateway 에 같은 id 가 있으면 409, 러너 에이전트는 400, 없는 Gateway 는 400, 없는 에이전트는 404", async () => {
     const { app, inject, main, move } = await withChannel();
     // 대소문자 무시 — REST 는 소문자만 받으므로 대문자 행은 등록 규칙 전의 옛 행 꼴로 직접 넣는다
-    createAgent(app.db, {
+    await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "MAIN",
       handle: "main-home",
@@ -262,7 +262,7 @@ describe("Gateway 옮기기 — PUT /api/v1/agents/:id/gateway", () => {
     expect(clash.statusCode).toBe(409);
     expect(clash.json()).toMatchObject({ code: "CONFLICT", details: { field: "providerAgentId" } });
 
-    const { agent: runner } = createRunnerAgentForTest(app.db, {
+    const { agent: runner } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: "coder",
     });

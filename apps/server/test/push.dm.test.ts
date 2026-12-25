@@ -186,7 +186,7 @@ describe("DM 푸시 — 주인에게만", () => {
   it("발송 직전 거름 — 트리거가 direct 를 일반 채널로 잘못 보고 owner·admin 을 골라도 사람 참여자 말고는 가지 않는다(사람 간 DM 스펙 7.1)", async () => {
     const db = await setup();
     // mia 와 adm(참여한 admin)의 그룹 direct — owner(db.userId)는 참여하지 않았다
-    const direct = createDirectChannelForTest(db.db, {
+    const direct = await createDirectChannelForTest(db.db, {
       workspaceId: db.workspaceId,
       createdBy: db.mia,
       userIds: [db.admin],
@@ -216,7 +216,7 @@ describe("DM 푸시 — 주인에게만", () => {
 
   it("direct 의 보통 글은 멘션과 무관하게 작성자 뺀 사람 참여자 전원에게 — 승인 본문의 자리도 「DM」", async () => {
     const t = await setup();
-    const direct = createDirectChannelForTest(t.db, {
+    const direct = await createDirectChannelForTest(t.db, {
       workspaceId: t.workspaceId,
       createdBy: t.mia,
       userIds: [t.admin],
@@ -254,7 +254,7 @@ describe("DM 푸시 — 주인에게만", () => {
 
   it("발송 직전 거름 — 비활성화된 참여자에게도, 모르는 kind 의 채널을 겨눈 알림은 누구에게도 가지 않는다", async () => {
     const db = await setup();
-    const direct = createDirectChannelForTest(db.db, {
+    const direct = await createDirectChannelForTest(db.db, {
       workspaceId: db.workspaceId,
       createdBy: db.mia,
       userIds: [db.admin],

@@ -66,19 +66,19 @@ function countInteractionReads(db: Db): { count(): number; restore(): void } {
   };
 }
 
-function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
+async function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
   const db = newTestDb();
   const bus = new ServerBus();
   const logger = { warn: vi.fn(), error: vi.fn() };
   const { workspaceId, userId } = seedWorkspace(db, { userHandle: "jang" });
   const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general", relayPolicy });
-  const member = (handle: string): Agent => {
-    const agent = createAgent(db, { workspaceId, providerAgentId: handle, handle, name: handle });
+  const member = async (handle: string): Promise<Agent> => {
+    const agent = await createAgent(db, { workspaceId, providerAgentId: handle, handle, name: handle });
     addMember(db, channel.id, { memberType: "agent", memberId: agent.id }, logger);
     return agent;
   };
-  const dev = member("dev");
-  const fin = member("fin");
+  const dev = await member("dev");
+  const fin = await member("fin");
   const enqueue = vi.fn(
     async (plan: RunPlan & { channelId: string }, _trigger: EnqueueTrigger) =>
       ({ id: uuid(), ...plan }) as Run,
@@ -145,7 +145,7 @@ function setup(relayPolicy?: z.input<typeof RelayPolicy>) {
 }
 
 /** 오케스트레이터가 남기는 run_error 카드와 같은 모양 */
-async function retryNotice(t: ReturnType<typeof setup>, runId: string): Promise<Message> {
+async function retryNotice(t: Awaited<ReturnType<typeof setup>>, runId: string): Promise<Message> {
   return createSystemMessage(t.db, t.bus, {
     conversationId: channelConversation(t.db, t.channel.id),
     kind: "run_error",
@@ -159,7 +159,7 @@ async function retryNotice(t: ReturnType<typeof setup>, runId: string): Promise<
 
 /** error 로 끝난 런과 그 run_error 카드 — relay 면 트리거는 fromAgent 의 메시지다 */
 async function failedRun(
-  t: ReturnType<typeof setup>,
+  t: Awaited<ReturnType<typeof setup>>,
   opts: {
     agent: Agent;
     triggerKind: "mention" | "relay" | "command";
@@ -198,7 +198,7 @@ async function failedRun(
 
 describe("components service — interact", () => {
   it("이어가기 대상이 비활성이면 VALIDATION — 저장·소비·런 없음(대상을 되살리면 다시 누를 수 있다)", async () => {
-    const t = setup({ maxRelayTurns: 1 });
+    const t = await setup({ maxRelayTurns: 1 });
     const created: Message[] = [];
     t.bus.on("message.created", (p) => created.push(p.message));
     const router = createRouter({ db: t.db, bus: t.bus, logger: t.logger, enqueue: t.enqueue });
@@ -230,7 +230,7 @@ describe("components service — interact", () => {
   });
 
   it("카드 대상 에이전트가 채널에서 빠지면 VALIDATION — 저장·소비 없음", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.card(t.dev);
     removeMember(t.db, t.channel.id, t.dev.id);
     await expect(interact(t.deps, t.click(message, "go"))).rejects.toMatchObject({
@@ -241,8 +241,8 @@ describe("components service — interact", () => {
     expect(t.updated).toHaveLength(0);
   });
   it("그 세션에 초대한 에이전트의 카드는 그 에이전트에게 간다 — 내보내면 VALIDATION [세션 에이전트 초대 스펙 5.2]", async () => {
-    const t = setup();
-    const guest = createAgent(t.db, {
+    const t = await setup();
+    const guest = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "guest",
       handle: "guest",
@@ -261,8 +261,8 @@ describe("components service — interact", () => {
   });
 
   it("허용 목록 채널에서 초대한 에이전트의 relay 런 retry 는 쌍 허용을 통과한다(I11)", async () => {
-    const t = setup({ allowPairs: [{ from: uuid(), to: uuid() }] });
-    const guest = createAgent(t.db, {
+    const t = await setup({ allowPairs: [{ from: uuid(), to: uuid() }] });
+    const guest = await createAgent(t.db, {
       workspaceId: t.workspaceId,
       providerAgentId: "guest",
       handle: "guest",
@@ -276,7 +276,7 @@ describe("components service — interact", () => {
   });
 
   it("continue_relay 클릭 → continue 런(relay.toAgentId, rootMessageId = 시스템 메시지, depth 0) + 소비 + message.updated", async () => {
-    const t = setup({ maxRelayTurns: 1 });
+    const t = await setup({ maxRelayTurns: 1 });
     const created: Message[] = [];
     t.bus.on("message.created", (p) => created.push(p.message));
     const router = createRouter({ db: t.db, bus: t.bus, logger: t.logger, enqueue: t.enqueue });
@@ -334,7 +334,7 @@ describe("components service — interact", () => {
   });
 
   it("에이전트 카드의 셀렉트 → interaction 런(대상 = 그 메시지 runId 의 에이전트), 값·blockId 저장", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.card(t.fin);
     const { interactionId } = await interact(t.deps, t.click(message, "target", { values: ["api"] }));
 
@@ -368,14 +368,14 @@ describe("components service — interact", () => {
   });
 
   it("런 없이 저장된 에이전트 카드는 작성한 에이전트에게 간다", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.card(t.dev, PICKER, null);
     await interact(t.deps, t.click(message, "go"));
     expect(t.enqueue.mock.calls[0]?.[0]).toMatchObject({ agentId: t.dev.id, triggerKind: "interaction" });
   });
 
   it("만료된 컴포넌트 → EXPIRED(저장·소비·런 없음)", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.card(t.dev);
     const expiresAt = new Date(message.componentState?.expiresAt ?? "");
     t.setNow(new Date(expiresAt.getTime() + 1));
@@ -388,7 +388,7 @@ describe("components service — interact", () => {
   });
 
   it("reusable 카드도 상호작용마다 message.updated 를 쏜다 — 결과 줄이 실시간으로 는다", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.card(t.dev, { ...PICKER, reusable: true });
     await interact(t.deps, t.click(message, "go"));
     await interact(t.deps, t.click(message, "go"));
@@ -404,7 +404,7 @@ describe("components service — interact", () => {
   });
 
   it("interact() 안에서 읽은 메시지·버스 페이로드에는 interactions 가 없다 — 내부 경로는 하이드레이션하지 않는다", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.card(t.dev, { ...PICKER, reusable: true });
     await interact(t.deps, t.click(message, "go"));
     const reads = countInteractionReads(t.db);
@@ -423,7 +423,7 @@ describe("components service — interact", () => {
   });
 
   it("components 없는 메시지는 질의 0회, interactions 는 []", async () => {
-    const t = setup();
+    const t = await setup();
     await createUserMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       authorId: t.userId,
@@ -448,7 +448,7 @@ describe("components service — interact", () => {
   });
 
   it("한도에 걸리면 RUN_LIMIT — 저장·소비·런 없음, 누를 수 없는 아이템은 그 사유가 먼저", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.card(t.dev); // 오늘 런 1개(카드를 낸 런)
     const consumed = await t.card(t.dev);
     await interact(t.deps, t.click(consumed, "go"));
@@ -476,7 +476,7 @@ describe("components service — interact", () => {
   });
 
   it("retry_run → 원래 런의 트리거로 새 런(parentRunId), 1회용 소비", async () => {
-    const t = setup();
+    const t = await setup();
     const { run: failed, notice } = await failedRun(t, {
       agent: t.dev,
       triggerKind: "relay",
@@ -506,7 +506,7 @@ describe("components service — interact", () => {
   });
 
   it("retry of a gather run resends the stored delegation result", async () => {
-    const t = setup();
+    const t = await setup();
     const conversationId = channelConversation(t.db, t.channel.id);
     const delegator = t.runOf(t.dev);
     const m = await createAgentMessage(t.db, t.bus, {
@@ -564,7 +564,7 @@ describe("components service — interact", () => {
   });
 
   it("retry of command run re-parses trigger — 같은 명령을 다시 싣는다", async () => {
-    const t = setup();
+    const t = await setup();
     const { run: failed, notice } = await failedRun(t, {
       agent: t.dev,
       triggerKind: "command",
@@ -580,7 +580,7 @@ describe("components service — interact", () => {
   });
 
   it("다시 푼 명령이 막히는 것이면 VALIDATION — checkCommand 를 한 번 더 부른다(재리뷰 N7)", async () => {
-    const t = setup();
+    const t = await setup();
     const { notice } = await failedRun(t, {
       agent: t.dev,
       triggerKind: "command",
@@ -593,7 +593,7 @@ describe("components service — interact", () => {
   });
 
   it("명령 런의 트리거 글이 명령으로 풀리지 않으면 VALIDATION — 런 없음", async () => {
-    const t = setup();
+    const t = await setup();
     const { notice } = await failedRun(t, {
       agent: t.dev,
       triggerKind: "command",
@@ -606,7 +606,7 @@ describe("components service — interact", () => {
   });
 
   it("retry_run 대상이 error 가 아니거나 트리거 메시지가 없거나 런이 없으면 VALIDATION — 버튼은 남는다", async () => {
-    const t = setup();
+    const t = await setup();
     const base = {
       channelId: t.channel.id,
       conversationId: channelConversation(t.db, t.channel.id),
@@ -631,7 +631,7 @@ describe("components service — interact", () => {
   });
 
   it("retry_run 대상 에이전트가 비활성이면 VALIDATION — 저장·소비·런 없음(되살리면 다시 누를 수 있다)", async () => {
-    const t = setup();
+    const t = await setup();
     const { notice } = await failedRun(t, { agent: t.dev, triggerKind: "mention" });
     updateAgent(t.db, t.dev.id, { enabled: false });
     await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
@@ -647,7 +647,7 @@ describe("components service — interact", () => {
   });
 
   it("retry_run 대상 에이전트가 채널에서 빠졌으면 VALIDATION — 저장·소비·런 없음", async () => {
-    const t = setup();
+    const t = await setup();
     const { notice } = await failedRun(t, { agent: t.dev, triggerKind: "mention" });
     removeMember(t.db, t.channel.id, t.dev.id);
     await expect(interact(t.deps, t.click(notice, "retry_run"))).rejects.toMatchObject({
@@ -659,7 +659,7 @@ describe("components service — interact", () => {
   });
 
   it("relay 런 retry 는 턴 상한을 다시 보지 않는다 — 이어가기처럼 사람이 누른 것(판정 R2)", async () => {
-    const t = setup({ maxRelayTurns: 1 });
+    const t = await setup({ maxRelayTurns: 1 });
     const { run, notice } = await failedRun(t, {
       agent: t.fin,
       triggerKind: "relay",
@@ -679,7 +679,7 @@ describe("components service — interact", () => {
   });
 
   it("relay 런 retry 는 지금 allowPairs 에서 빠진 쌍이면 VALIDATION — 버튼은 남고, 쌍을 되돌리면 통과(판정 R2)", async () => {
-    const t = setup();
+    const t = await setup();
     const { notice } = await failedRun(t, {
       agent: t.fin,
       triggerKind: "relay",
@@ -705,14 +705,14 @@ describe("components service — interact", () => {
   });
 
   it("mention 런 retry 는 allowPairs 와 무관하다", async () => {
-    const t = setup({ maxRelayTurns: 4, allowPairs: [] });
+    const t = await setup({ maxRelayTurns: 4, allowPairs: [] });
     const { notice } = await failedRun(t, { agent: t.dev, triggerKind: "mention" });
     await interact(t.deps, t.click(notice, "retry_run"));
     expect(t.enqueue).toHaveBeenCalledTimes(1);
   });
 
   it("같은 아이템을 동시에 눌러도 한 번만 통과한다", async () => {
-    const t = setup();
+    const t = await setup();
     const message = await t.card(t.dev);
     const results = await Promise.allSettled([
       interact(t.deps, t.click(message, "go")),
@@ -728,7 +728,7 @@ describe("components service — interact", () => {
   });
 
   it("오류 코드와 순서는 계약 9.3 — NOT_FOUND → EXPIRED → FORBIDDEN → CONSUMED → VALIDATION", async () => {
-    const t = setup();
+    const t = await setup();
     const code = (input: InteractInput) =>
       interact(t.deps, input).then(
         () => "ok",
@@ -763,14 +763,14 @@ describe("components service — interact", () => {
   });
 
   it("다른 워크스페이스 채널의 메시지는 NOT_FOUND", async () => {
-    const t = setup();
+    const t = await setup();
     const other = seedWorkspace(t.db, { userHandle: "stranger" });
     const channel = createChannel(t.db, {
       workspaceId: other.workspaceId,
       createdBy: other.userId,
       name: "x",
     });
-    const agent = createAgent(t.db, {
+    const agent = await createAgent(t.db, {
       workspaceId: other.workspaceId,
       providerAgentId: "ext",
       handle: "ext",
@@ -792,7 +792,7 @@ describe("components service — interact", () => {
 
 describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
   async function threadSetup() {
-    const t = setup();
+    const t = await setup();
     const root = await createUserMessage(t.db, t.bus, {
       conversationId: channelConversation(t.db, t.channel.id),
       authorId: t.userId,
@@ -910,7 +910,7 @@ describe("components service — 스레드 안의 카드(스펙 2.2)", () => {
 describe("components service — 채널의 둘째 대화에 있는 카드", () => {
   /** 채널에 둘째 대화 B 와 B 의 카드 — 카드를 낸 런이 오늘 런 1개다. legacy 가 false 면 「이전 대화」가 없는 채널 */
   async function conversationSetup(opts: { legacy: boolean }) {
-    const t = setup();
+    const t = await setup();
     if (!opts.legacy) await t.db.delete(conversations).where(eq(conversations.id, t.channel.id)).run();
     const conversationId = uuid();
     await t.db

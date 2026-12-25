@@ -17,7 +17,7 @@ import { isChannelArchived, userMessageParticipants, workspaceHandles } from "..
 import type { AutomationRow } from "./store";
 
 /** 토큰 원문은 행에 없다 — tokenPrefix 만 싣는다. 계약을 어긴 행이면 500 INTERNAL(parseStored) */
-export function toAutomationSummary(db: DbOrTx, row: AutomationRow): AutomationSummary {
+export async function toAutomationSummary(db: DbOrTx, row: AutomationRow): Promise<AutomationSummary> {
   return parseStored(
     AutomationSummary,
     {
@@ -32,7 +32,7 @@ export function toAutomationSummary(db: DbOrTx, row: AutomationRow): AutomationS
       tokenPrefix: row.tokenPrefix ?? undefined,
       lastRunAt: row.lastRunAt?.toISOString(),
       lastStatus: row.lastStatus ?? undefined,
-      warnings: automationWarnings(db, row),
+      warnings: await automationWarnings(db, row),
     },
     "automation summary",
   );
@@ -44,10 +44,10 @@ export function toAutomationSummary(db: DbOrTx, row: AutomationRow): AutomationS
  * 에이전트(다른 채널에서 붙인 별칭 포함)면 꺼졌거나 보관됐으면 agent_disabled, 아니면 agent_not_in_channel. 사람(비활성 멤버 포함 — 핸들은 그 사람 몫)이면 경고 없음,
  * 아무도 아니면 unknown_handle. handle 은 문구에 쓴 그대로(소문자)라 별칭으로 부른 것도 문구와 맞는다
  */
-export function automationWarnings(
+export async function automationWarnings(
   db: DbOrTx,
   row: Pick<AutomationRow, "workspaceId" | "channelId" | "bodyMd">,
-): AutomationWarning[] {
+): Promise<AutomationWarning[]> {
   const warnings: AutomationWarning[] = [];
   if (isChannelArchived(db, row.channelId)) warnings.push({ kind: "channel_archived" });
   if (plainMentionHandles(row.bodyMd).length === 0) return warnings;
@@ -58,7 +58,7 @@ export function automationWarnings(
     resolved.set(p.handle.toLowerCase(), p);
     for (const alias of p.aliases ?? []) resolved.set(alias.toLowerCase(), p);
   }
-  const workspaceAgents = db
+  const workspaceAgents = await db
     .select({ id: agents.id, handle: agents.handle, enabled: agents.enabled, archivedAt: agents.archivedAt })
     .from(agents)
     .where(eq(agents.workspaceId, row.workspaceId))
@@ -68,20 +68,21 @@ export function automationWarnings(
   const agentById = new Map(workspaceAgents.map((a) => [a.id, a]));
   const agentByHandle = new Map(workspaceAgents.map((a) => [a.handle.toLowerCase(), a]));
   let peopleHandles: Set<string> | undefined;
-  const isPerson = (handle: string) => {
+  const isPerson = async (handle: string) => {
     peopleHandles ??= new Set(
-      db
-        .select({ handle: users.handle })
-        .from(users)
-        .where(eq(users.workspaceId, row.workspaceId))
-        .all()
-        .map((u) => u.handle.toLowerCase()),
+      (
+        await db
+          .select({ handle: users.handle })
+          .from(users)
+          .where(eq(users.workspaceId, row.workspaceId))
+          .all()
+      ).map((u) => u.handle.toLowerCase()),
     );
     return peopleHandles.has(handle);
   };
   // 다른 채널에서 붙인 별칭 — 이 채널에서는 풀리지 않으니 그 에이전트로 경고한다
   const aliasAgent = new Map<string, (typeof workspaceAgents)[number]>();
-  for (const m of db
+  for (const m of await db
     .select({ memberId: channelMembers.memberId, aliases: channelMembers.aliases })
     .from(channelMembers)
     .innerJoin(channels, eq(channels.id, channelMembers.channelId))
@@ -108,7 +109,7 @@ export function automationWarnings(
       warnings.push({ kind: active(agent) ? "agent_not_in_channel" : "agent_disabled", handle });
       continue;
     }
-    if (!isPerson(handle)) warnings.push({ kind: "unknown_handle", handle });
+    if (!(await isPerson(handle))) warnings.push({ kind: "unknown_handle", handle });
   }
   return warnings;
 }

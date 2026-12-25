@@ -493,7 +493,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
           },
         ],
       });
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "patchy",
         runnerTokenId: id,
@@ -557,7 +557,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const open = await runnerWith("outside-open", {
         programs: [{ ...FAKE_CLAUDE_PROGRAM, ceiling: { ...ceiling, allowOutsideWorkdir: true } }],
       });
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "outside-ok",
         runnerTokenId: open.id,
@@ -584,7 +584,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
             },
           ],
         });
-        const { agent: blocked } = createRunnerAgentForTest(app.db, {
+        const { agent: blocked } = await createRunnerAgentForTest(app.db, {
           workspaceId: app.workspaceId,
           handle: `outside-${label}`,
           runnerTokenId: closed.id,
@@ -625,7 +625,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
     it("PATCH 는 프로그램·프로젝트를 받지 않는다 — 러너 에이전트면 400(field), 아무것도 바꾸지 않는다 [태스크 4 리뷰 L4]", async () => {
       const { id } = await runnerWith("patch-fixed");
       const other = await projectOf(id, "patch-fixed-other");
-      const { agent, projectId } = createRunnerAgentForTest(app.db, {
+      const { agent, projectId } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "fixed",
         runnerTokenId: id,
@@ -651,7 +651,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const { id } = await runnerWith("patch-unavailable", {
         programs: [{ ...FAKE_CLAUDE_PROGRAM, available: false, reason: "로그인 필요" }],
       });
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "unavail",
         runnerTokenId: id,
@@ -666,7 +666,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
 
     it("러너 에이전트 정의(runnerAgent)는 admin 이상에게만 — GET /agents·GET /dms 에서 member 에게는 빠지고 나머지는 그대로 [태스크 4 리뷰 L2]", async () => {
       const { id } = await runnerWith("defs");
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "defs",
         runnerTokenId: id,
@@ -727,7 +727,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const from = await runnerWith("move-from-1");
       const to = await runnerWith("move-to-1");
       const project = await projectOf(from.id, "repo1");
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "mover1",
         runnerTokenId: from.id,
@@ -766,13 +766,13 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const from = await runnerWith("move-from-2");
       const to = await runnerWith("move-to-2");
       const project = await projectOf(from.id, "repo2");
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "mover2",
         runnerTokenId: from.id,
         relPath: "repo2",
       });
-      const { agent: bystander } = createRunnerAgentForTest(app.db, {
+      const { agent: bystander } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "stay2",
         runnerTokenId: from.id,
@@ -855,22 +855,24 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
         ],
       });
       const project = await projectOf(from.id, "repo4");
-      const seed = (
+      const seed = async (
         handle: string,
         extra: Omit<Parameters<typeof createRunnerAgentForTest>[1], "workspaceId" | "handle">,
       ) =>
-        createRunnerAgentForTest(app.db, {
-          workspaceId: app.workspaceId,
-          handle,
-          runnerTokenId: from.id,
-          relPath: "repo4",
-          ...extra,
-        }).agent;
-      const ok = seed("ceil-ok", {});
-      const high = seed("ceil-mode", { permissionMode: "acceptEdits" });
-      const tools = seed("ceil-tools", {});
-      const codex = seed("ceil-codex", { program: "codex" });
-      const archived = seed("ceil-archived", { permissionMode: "acceptEdits" });
+        (
+          await createRunnerAgentForTest(app.db, {
+            workspaceId: app.workspaceId,
+            handle,
+            runnerTokenId: from.id,
+            relPath: "repo4",
+            ...extra,
+          })
+        ).agent;
+      const ok = await seed("ceil-ok", {});
+      const high = await seed("ceil-mode", { permissionMode: "acceptEdits" });
+      const tools = await seed("ceil-tools", {});
+      const codex = await seed("ceil-codex", { program: "codex" });
+      const archived = await seed("ceil-archived", { permissionMode: "acceptEdits" });
       app.db.update(agents).set({ archivedAt: new Date() }).where(eq(agents.id, archived.id)).run();
 
       const move = () => call(admin, "POST", `/runner-projects/${project.id}/move`, { runnerId: to.id });
@@ -914,7 +916,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       });
       const to = await runnerWith("move-to-out");
       const project = await projectOf(from.id, "repo-out");
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "outsider",
         runnerTokenId: from.id,
@@ -938,7 +940,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
       const from = await runnerWith("move-from-5");
       const to = await runnerWith("move-to-5");
       const project = await projectOf(from.id, "repo5");
-      const { agent } = createRunnerAgentForTest(app.db, {
+      const { agent } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: "sleeper5",
         runnerTokenId: from.id,
@@ -955,7 +957,7 @@ describe("「러너」 탭 REST /api/v1/runners·/runner-projects", () => {
 
   it("다시 발급 — 같은 행·같은 묶임에 새 원문(no-store), 옛 원문 소켓은 끊기고 다시 못 붙는다, 새 원문은 붙는다 [PR7]", async () => {
     const issued = await issue("reissue-me");
-    const { agent } = createRunnerAgentForTest(app.db, {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: "reissued",
       runnerTokenId: issued.record.id,
@@ -1078,7 +1080,7 @@ describe("다시 발급과 열린 런·보관한 프로젝트의 런 [Review Foc
     );
     const runner = await startFakeRunner({ url: live.app.url, token: issued.token, script });
     runners.push(runner);
-    const { agent: coder, projectId } = createRunnerAgentForTest(live.app.db, {
+    const { agent: coder, projectId } = await createRunnerAgentForTest(live.app.db, {
       workspaceId: live.app.workspaceId,
       handle: "coder",
       runnerTokenId: issued.record.id,

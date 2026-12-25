@@ -13,7 +13,7 @@ import { channelConversation } from "./seed";
 
 let n = 0;
 
-export function newAgent(app: App, handle = `ops${++n}`): Agent {
+export async function newAgent(app: App, handle = `ops${++n}`): Promise<Agent> {
   return createAgent(app.db, {
     gatewayId: FAKE_GATEWAY_ID,
     workspaceId: app.workspaceId,
@@ -38,13 +38,13 @@ export function newChannel(app: App, opts: { name?: string; members?: string[] }
  * 채널 + 그 채널의 에이전트 + 그 에이전트의 열린 런(tool 상태 — 도구를 부르는 중). requestedBy 가 그 런을 시킨 사람. 주체는 지금 어댑터처럼
  * outOfScope 를 안다(옛 어댑터 흉내는 그 칸을 빼서 만든다)
  */
-export function openRun(
+export async function openRun(
   app: App,
   requestedBy: string | null,
   opts: { channel?: ChannelRecord; agent?: Agent; conversationId?: string; triggerMessageId?: string } = {},
-): { channel: ChannelRecord; agent: Agent; run: Run; principal: Principal } {
+): Promise<{ channel: ChannelRecord; agent: Agent; run: Run; principal: Principal }> {
   const channel = opts.channel ?? newChannel(app);
-  const agent = opts.agent ?? newAgent(app);
+  const agent = opts.agent ?? (await newAgent(app));
   if (!opts.agent) addMember(app.db, channel.id, { memberType: "agent", memberId: agent.id }, app.logger);
   // 대화를 주지 않으면 그 채널의 열린 세션(없으면 하나 연다)
   const conversationId = opts.conversationId ?? channelConversation(app.db, channel.id);

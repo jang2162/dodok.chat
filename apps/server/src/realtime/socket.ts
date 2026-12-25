@@ -558,9 +558,9 @@ async function sendMessage(
       const systemMessages: Message[] = [];
       if (picked.created && (input.invitedAgentIds?.length ?? 0) > 0) {
         const actor = { id: userId, role, workspaceId: ctx.workspaceId };
-        assertInviteSeat(tx, channel, actor, "add");
+        await assertInviteSeat(tx, channel, actor, "add");
         for (const agentId of input.invitedAgentIds ?? []) {
-          const agent = assertInvitableAgent(tx, {
+          const agent = await assertInvitableAgent(tx, {
             channel,
             conversationId: picked.conversationId,
             agentId,

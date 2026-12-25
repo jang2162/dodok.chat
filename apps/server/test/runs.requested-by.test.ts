@@ -34,7 +34,7 @@ describe("runs.requested_by", () => {
     await app.close();
   });
 
-  const agent = (): Agent => {
+  const agent = async (): Promise<Agent> => {
     const handle = `rb${++n}`;
     return createAgent(app.db, {
       gatewayId: FAKE_GATEWAY_ID,
@@ -45,14 +45,14 @@ describe("runs.requested_by", () => {
     });
   };
   /** 에이전트 셋(a·b·c)과 사람 둘(owner·mia)이 든 새 채널 */
-  const room = (opts: { maxRelayTurns?: number; autoRespond?: boolean } = {}) => {
+  const room = async (opts: { maxRelayTurns?: number; autoRespond?: boolean } = {}) => {
     const channel = createChannel(app.db, {
       workspaceId: app.workspaceId,
       createdBy: owner,
       name: `rb-${++n}`,
       relayPolicy: { maxRelayTurns: opts.maxRelayTurns ?? 4, allowPairs: "all" },
     });
-    const [a, b, c] = [agent(), agent(), agent()] as [Agent, Agent, Agent];
+    const [a, b, c] = [await agent(), await agent(), await agent()] as [Agent, Agent, Agent];
     addMember(
       app.db,
       channel.id,
@@ -99,13 +99,13 @@ describe("runs.requested_by", () => {
   };
 
   it("사람 글의 멘션 — 그 글의 작성자", async () => {
-    const { channel, a } = room();
+    const { channel, a } = await room();
     const message = await say(channel, mia, `@${a.handle} 해 줘`);
     expect(onlyRun("triggerMessageId", message.id).requestedBy).toBe(mia);
   });
 
   it("자동 응답 — 그 글의 작성자", async () => {
-    const { channel } = room({ autoRespond: true });
+    const { channel } = await room({ autoRespond: true });
     const message = await say(channel, mia, "멘션 없는 글");
     const run = onlyRun("triggerMessageId", message.id);
     expect(run.triggerKind).toBe("auto_respond");
@@ -116,7 +116,7 @@ describe("runs.requested_by", () => {
     ["mia(member)", () => mia],
     ["owner", () => owner],
   ])("릴레이 사슬 두 단계 — 처음 사람(%s)을 물려받는다 [Review Focus 3]", async (_label, who) => {
-    const { channel, a, b, c } = room();
+    const { channel, a, b, c } = await room();
     const human = await say(channel, who(), `@${a.handle} 시작`);
     const first = onlyRun("triggerMessageId", human.id);
     const toB = await answer(first.id, `@${b.handle} 넘길게`);
@@ -128,7 +128,7 @@ describe("runs.requested_by", () => {
   });
 
   it("늦은 정본 — 앞 런이 끝난 뒤에 저장된 글이 낳은 릴레이는 시킨 사람이 없다(null 이면 쓰기 제어 도구는 FORBIDDEN — control.service 「시킨 사람 없음」)", async () => {
-    const { channel, a, b } = room();
+    const { channel, a, b } = await room();
     const human = await say(channel, owner, `@${a.handle} 시작`);
     const first = onlyRun("triggerMessageId", human.id);
     expect(first.requestedBy).toBe(owner);
@@ -144,7 +144,7 @@ describe("runs.requested_by", () => {
   });
 
   it("같은 시각 — 런이 끝난 시각과 글의 createdAt 이 같은 ms 면 물려받는다(스냅샷 폴백 릴레이, server-decided 리뷰 L-1)", async () => {
-    const { channel, a, b } = room();
+    const { channel, a, b } = await room();
     const human = await say(channel, mia, `@${a.handle} 시작`);
     const first = onlyRun("triggerMessageId", human.id);
     const message = await createAgentMessage(app.db, app.bus, {
@@ -168,7 +168,7 @@ describe("runs.requested_by", () => {
   });
 
   it("열린 런의 글이 낳은 릴레이는 그대로 물려받는다", async () => {
-    const { channel, a, b } = room();
+    const { channel, a, b } = await room();
     const human = await say(channel, mia, `@${a.handle} 시작`);
     const first = onlyRun("triggerMessageId", human.id);
     expect(first.endedAt).toBeNull();
@@ -177,8 +177,8 @@ describe("runs.requested_by", () => {
   });
 
   it("자동화 글로 시작한 사슬 — 멘션 런도 릴레이 런도 null [Review Focus 3]", async () => {
-    const { channel, a, b } = room();
-    const automation = insertAutomation(app.db, {
+    const { channel, a, b } = await room();
+    const automation = await insertAutomation(app.db, {
       id: uuid(),
       workspaceId: app.workspaceId,
       name: `rb-auto-${++n}`,
@@ -202,7 +202,7 @@ describe("runs.requested_by", () => {
   });
 
   it("카드 상호작용 — 누른 사람(그 카드를 낸 런의 사람이 아니다)", async () => {
-    const { channel, a } = room();
+    const { channel, a } = await room();
     const human = await say(channel, mia, `@${a.handle} 골라 줘`);
     const card = await createAgentMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
@@ -225,7 +225,7 @@ describe("runs.requested_by", () => {
   });
 
   it("「이어가기」 — 누른 사람", async () => {
-    const { channel, a, b, c } = room({ maxRelayTurns: 1 });
+    const { channel, a, b, c } = await room({ maxRelayTurns: 1 });
     const created: Message[] = [];
     const off = app.bus.on("message.created", (p) => created.push(p.message));
     const human = await say(channel, mia, `@${a.handle} 시작`);
@@ -249,7 +249,7 @@ describe("runs.requested_by", () => {
 
   /** error 로 끝난 런과 그 run_error 카드 — 트리거는 mia 의 글, 런의 requested_by 는 stored 그대로 */
   const failed = async (stored: string | null) => {
-    const { channel, a } = room();
+    const { channel, a } = await room();
     const trigger = await createUserMessage(app.db, app.bus, {
       conversationId: channelConversation(app.db, channel.id),
       authorId: mia,

@@ -64,7 +64,7 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
     const address = request.ip;
     const at = ctx.now();
     const { token } = request.params as { token: string };
-    const row = findWebhookByToken(ctx.db, token);
+    const row = await findWebhookByToken(ctx.db, token);
     if (!row || !isLive(row)) {
       // 막힘은 받지 못할 토큰에만 — 맞는 토큰은 막아도 지키는 것이 없고(256비트라 맞혀 보기는 막힘 없이도 안 된다), 막으면 발신
       // 주소를 나눠 쓰는 서비스(GitHub 등)에서 남의 틀린 토큰이 정상 웹훅을 막는다. 막힌 주소에서는 모르는 토큰과 꺼진 토큰이 같은 429 다
@@ -98,14 +98,15 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
         const block = webhookBlock(raw, request.headers["content-type"]);
         // 본문을 받는 동안 꺼졌거나 재발급(해시가 다르다)·삭제됐으면 확인한 토큰은 이제 맞지 않다 — onRequest 와 같은 404.
         // 유출된 토큰으로 미리 열어 둔 연결이 재발급 뒤에 게시하지 못하게
-        const automation = getAutomation(ctx.db, verified.workspaceId, verified.id);
+        const automation = await getAutomation(ctx.db, verified.workspaceId, verified.id);
         if (!automation || !isLive(automation) || automation.tokenHash !== verified.tokenHash)
           throw notFound();
         // 게시는 라우터를 기다린다 — 그사이 지워졌으면 결과를 남길 행이 없다(updateAutomation 이 NOT_FOUND 로 던진다)
-        const stillThere = () => getAutomation(ctx.db, automation.workspaceId, automation.id) !== undefined;
+        const stillThere = async () =>
+          (await getAutomation(ctx.db, automation.workspaceId, automation.id)) !== undefined;
         // 보낸 쪽 말고는 아무도 이 응답을 보지 않는다 — 실패는 목록의 마지막 결과와 운영 사건으로 남긴다
         const failed = async (err: unknown) => {
-          if (stillThere())
+          if (await stillThere())
             await markFailed({ db: ctx.db, ops: ctx.ops, logger: ctx.post.logger }, automation, err);
         };
         let message: Message;
@@ -123,8 +124,8 @@ export function registerWebhookRoute(fastify: FastifyInstance, ctx: WebhookRoute
           await failed(err);
           return reply.status(202).send(result);
         }
-        if (stillThere())
-          updateAutomation(ctx.db, automation.workspaceId, automation.id, {
+        if (await stillThere())
+          await updateAutomation(ctx.db, automation.workspaceId, automation.id, {
             lastRunAt: new Date(),
             lastStatus: "ok",
           });

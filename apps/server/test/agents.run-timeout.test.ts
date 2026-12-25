@@ -26,7 +26,7 @@ async function setup() {
 describe("에이전트 런 상한", () => {
   it("새 에이전트는 상한이 없고(null), REST PATCH 로 분을 주고 null 로 지운다", async () => {
     const { app, patch } = await setup();
-    const dev = createAgent(app.db, {
+    const dev = await createAgent(app.db, {
       workspaceId: app.workspaceId,
       providerAgentId: "dev",
       handle: "dev",
@@ -48,7 +48,7 @@ describe("에이전트 런 상한", () => {
 
   it("러너 에이전트도 REST 로 바꾼다", async () => {
     const { app, patch } = await setup();
-    const { agent: coder } = createRunnerAgentForTest(app.db, {
+    const { agent: coder } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: "coder",
     });
@@ -59,7 +59,7 @@ describe("에이전트 런 상한", () => {
 
   it("제어 도구 update_agent — 러너 에이전트도 상한을 바꾸고, 확인 카드 요약에 싣는다", async () => {
     const { app } = await setup();
-    const { agent: coder } = createRunnerAgentForTest(app.db, {
+    const { agent: coder } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: "coder",
     });

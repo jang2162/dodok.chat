@@ -34,7 +34,7 @@ export type SchedulerDeps = PostDeps & {
 /** 켜진 예약 가운데 next_run_at 이 now 이하인 것을 이른 차례로 돈다 */
 export async function tick(deps: SchedulerDeps, now: Date): Promise<void> {
   const timeZone = await deps.timeZone();
-  for (const automation of dueSchedules(deps.db, now)) {
+  for (const automation of await dueSchedules(deps.db, now)) {
     try {
       await runDue(deps, automation, timeZone, now);
     } catch (err) {
@@ -54,13 +54,13 @@ async function runDue(deps: SchedulerDeps, a: AutomationRow, timeZone: string, n
     } catch (err) {
       // 다음 시각을 셀 수 없다(DB 를 직접 고친 예약 등) — 그대로 두면 매분 같은 실패를 되풀이하므로 그 예약을 멈춘다.
       // 예약을 고치거나 켜면(rescheduleOne), 시간대를 바꾸면(rescheduleAll) 다시 센다
-      if (claimRun(deps.db, a.id, seen, null, now)) await markFailed(deps, a, err);
+      if (await claimRun(deps.db, a.id, seen, null, now)) await markFailed(deps, a, err);
       return;
     }
-    if (!claimRun(deps.db, a.id, seen, next, now)) return; // 다른 틱이 가져갔거나 그사이 끄기·예약 변경
+    if (!(await claimRun(deps.db, a.id, seen, next, now))) return; // 다른 틱이 가져갔거나 그사이 끄기·예약 변경
     const lateMs = now.getTime() - seen.getTime();
     if (lateMs > MISSED_GRACE_MS) {
-      updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "skipped" });
+      await updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "skipped" });
       await deps.ops.record({
         kind: "automation_skipped",
         key: `automation:${a.id}`,
@@ -75,7 +75,7 @@ async function runDue(deps: SchedulerDeps, a: AutomationRow, timeZone: string, n
       await markFailed(deps, a, err);
       return;
     }
-    updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "ok" });
+    await updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "ok" });
   });
 }
 
@@ -89,7 +89,7 @@ export async function markFailed(
   err: unknown,
 ): Promise<void> {
   const code = err instanceof HttpError ? err.body.code : undefined;
-  updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "error" });
+  await updateAutomation(deps.db, a.workspaceId, a.id, { lastStatus: "error" });
   await deps.ops.record({
     kind: "automation_failed",
     key: `automation:${a.id}`,
@@ -110,16 +110,16 @@ function firstRunAfter(a: AutomationRow, timeZone: string, now: Date): Date | nu
  * 켜진 예약이면 now 뒤 첫 회차, 꺼졌거나 웹훅이면 null 로 next_run_at 을 둔다 — 켜기·예약 변경·만들기가 부른다. 켜는 순간의 now 로
  * 세므로 끈 사이 지나간 시각이 바로 터지지 않는다. 없으면 NOT_FOUND
  */
-export function rescheduleOne(
+export async function rescheduleOne(
   db: DbOrTx,
   workspaceId: string,
   id: string,
   timeZone: string,
   now: Date,
-): void {
-  const a = getAutomation(db, workspaceId, id);
+): Promise<void> {
+  const a = await getAutomation(db, workspaceId, id);
   if (!a) throw apiError("NOT_FOUND", "automation not found");
-  updateAutomation(db, workspaceId, id, { nextRunAt: firstRunAfter(a, timeZone, now) });
+  await updateAutomation(db, workspaceId, id, { nextRunAt: firstRunAfter(a, timeZone, now) });
 }
 
 /**
@@ -127,14 +127,14 @@ export function rescheduleOne(
  * 자동화마다 따로 센다(틱과 같다): 다음 시각을 셀 수 없는 예약(DB 를 직접 고친 것 등)은 null 로 멈추고 warn 만 남긴다 — 그 하나가
  * 시간대 바꾸기 전체를 막지 않게. 예약을 고치거나 켜면(rescheduleOne) 다시 센다
  */
-export function rescheduleAll(
+export async function rescheduleAll(
   db: DbOrTx,
   workspaceId: string,
   timeZone: string,
   now: Date,
   logger: Pick<Logger, "warn">,
-): void {
-  for (const a of listAutomations(db, workspaceId)) {
+): Promise<void> {
+  for (const a of await listAutomations(db, workspaceId)) {
     if (a.enabled && a.kind === "schedule") {
       let next: Date | null;
       try {
@@ -143,7 +143,7 @@ export function rescheduleAll(
         logger.warn({ err, automationId: a.id, timeZone }, "automation next run uncountable — stopped");
         next = null;
       }
-      updateAutomation(db, workspaceId, a.id, { nextRunAt: next });
+      await updateAutomation(db, workspaceId, a.id, { nextRunAt: next });
     }
   }
 }

@@ -112,7 +112,7 @@ export async function resolveSendConversation(
   }
   if (input.threadRootId !== undefined)
     throw apiError("VALIDATION", "threadRootId 는 이 대화의 루트 메시지여야 한다");
-  assertHasSessions(tx, channel);
+  await assertHasSessions(tx, channel);
   // direct 에는 세션 관리자가 없고 참여자 누구나 세션을 다룬다(사람 간 DM 계획 판정 PH5) — 접근 판정을 지난 사람을 관리자처럼 친다
   authorizeConversationCreate(
     input.role,
@@ -134,8 +134,8 @@ export async function resolveSendConversation(
  * 세션 없는 한 줄기 direct(에이전트 참여자 없음)면 VALIDATION — 새 세션·제목·닫기가 없다(사람 간 DM 계획 판정 PH4). 그 밖의 채널은 그대로
  * 지난다
  */
-function assertHasSessions(db: DbOrTx, channel: { id: string; kind: string }): void {
-  if (channel.kind === "direct" && !directHasAgents(db, channel.id))
+async function assertHasSessions(db: DbOrTx, channel: { id: string; kind: string }): Promise<void> {
+  if (channel.kind === "direct" && !(await directHasAgents(db, channel.id)))
     throw apiError("VALIDATION", "이 대화에는 세션이 없다");
 }
 
@@ -234,7 +234,7 @@ export async function renameConversation(
 ): Promise<Conversation> {
   const current = getConversation(db, conversationId);
   if (!current) throw apiError("NOT_FOUND", "conversation not found");
-  assertHasSessions(db, assertChannelWritable(db, current.channelId));
+  await assertHasSessions(db, assertChannelWritable(db, current.channelId));
   if (current.title === title && current.titleSource === "user") return current;
   const row = await db
     .update(conversations)
@@ -292,7 +292,7 @@ export async function setConversationClosed(
     const { db, bus } = deps;
     const current = getConversation(db, input.conversationId);
     if (!current) throw apiError("NOT_FOUND", "conversation not found");
-    assertHasSessions(db, assertChannelWritable(db, current.channelId));
+    await assertHasSessions(db, assertChannelWritable(db, current.channelId));
     // 닫힌 조상 아래 서브세션을 다시 열면 닫힌 부모에 결과 글이 서게 된다 — 부모부터 다시 열게 한다
     if (!input.closed && current.closedAt !== undefined && hasClosedAncestor(db, current))
       throw apiError("CONFLICT", PARENT_CLOSED_REOPEN);

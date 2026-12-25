@@ -26,7 +26,7 @@ async function setup() {
   const adapter = new FakeAdapter();
   const app = await bootTestApp({}, { adapters: [adapter] });
   apps.push(app);
-  const orphan = createAgent(app.db, {
+  const orphan = await createAgent(app.db, {
     workspaceId: app.workspaceId,
     providerAgentId: "main",
     handle: "main",

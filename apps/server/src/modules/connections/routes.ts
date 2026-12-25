@@ -42,7 +42,7 @@ export function registerConnectionRoutes(fastify: FastifyInstance, ctx: Connecti
       };
       const connected = ctx.connectedRunnerIds();
       const response: ConnectionsResponse = {
-        gateways: listGatewayRows(ctx.db, ctx.workspaceId).map((row) => ({
+        gateways: (await listGatewayRows(ctx.db, ctx.workspaceId)).map((row) => ({
           id: row.id,
           name: row.name,
           enabled: row.enabled,

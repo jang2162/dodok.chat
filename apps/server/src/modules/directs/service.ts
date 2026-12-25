@@ -1,3 +1,4 @@
+import { flatMapAsync, mapAsync, someAsync } from "../../async";
 import {
   type Agent,
   type Channel,
@@ -42,8 +43,8 @@ export function directKey(participants: Participants): string {
     .join(",");
 }
 
-function findDirect(db: DbOrTx, workspaceId: string, key: string): ChannelRecord | undefined {
-  const row = db
+async function findDirect(db: DbOrTx, workspaceId: string, key: string): Promise<ChannelRecord | undefined> {
+  const row = await db
     .select()
     .from(channels)
     .where(
@@ -60,16 +61,16 @@ function findDirect(db: DbOrTx, workspaceId: string, key: string): ChannelRecord
  * DB 를 여럿이 쓰게 되면 그때 쓰인다. 에이전트 참여자가 없으면(한 줄기) 그 대화 하나를 같은 트랜잭션에 만든다 — 세션이 있는 묶음은
  * 첫 보내기(newConversation)가 만든다
  */
-export function findOrCreateDirect(
+export async function findOrCreateDirect(
   db: Db,
   input: { workspaceId: string; createdBy: string } & Participants,
   now = new Date(),
-): { channel: ChannelRecord; created: boolean } {
+): Promise<{ channel: ChannelRecord; created: boolean }> {
   const key = directKey(input);
-  return db.transaction((tx) => {
-    const found = findDirect(tx, input.workspaceId, key);
+  return db.tx(async (tx) => {
+    const found = await findDirect(tx, input.workspaceId, key);
     if (found) return { channel: found, created: false };
-    const row = tx
+    const row = await tx
       .insert(channels)
       .values({
         id: uuidv7(),
@@ -87,11 +88,12 @@ export function findOrCreateDirect(
       .returning()
       .get();
     if (!row) {
-      const raced = findDirect(tx, input.workspaceId, key);
+      const raced = await findDirect(tx, input.workspaceId, key);
       if (!raced) throw apiError("INTERNAL", "direct channel conflict without a row");
       return { channel: raced, created: false };
     }
-    tx.insert(channelMembers)
+    await tx
+      .insert(channelMembers)
       .values([
         ...input.userIds.map((memberId) => ({
           id: uuidv7(),
@@ -132,10 +134,10 @@ const blocked = (agentId: string) => apiError("FORBIDDEN", "이 에이전트와 
  * 사람 상대가 활성 멤버인지·에이전트가 있는지(404), 에이전트가 켜졌고 사람 참여자 전원(연 사람 포함)의 지금 역할을 dmAccess 가
  * 들이는지(403) 본다. 그룹 DM 이 dmAccess 를 우회하는 길이 되지 않게 한 사람이라도 막히면 연다 해도 열리지 않는다(결정 5)
  */
-export function openDirect(
+export async function openDirect(
   db: Db,
   input: { workspaceId: string; userId: string } & Participants,
-): { channel: ChannelRecord; created: boolean } {
+): Promise<{ channel: ChannelRecord; created: boolean }> {
   const { userIds, agentIds } = input;
   const others = userIds.length + agentIds.length;
   if (others === 0) throw apiError("VALIDATION", "상대를 한 명 이상 골라야 한다");
@@ -148,18 +150,18 @@ export function openDirect(
     throw apiError("VALIDATION", "에이전트 하나와의 DM 은 POST /dms 로 연다");
 
   const participants = { userIds: [input.userId, ...userIds], agentIds };
-  const existing = findDirect(db, input.workspaceId, directKey(participants));
+  const existing = await findDirect(db, input.workspaceId, directKey(participants));
   if (existing) return { channel: existing, created: false };
 
   for (const id of userIds) {
     if (roleOf(db, input.workspaceId, id) === undefined) throw apiError("NOT_FOUND", "user not found");
   }
-  const found: Agent[] = agentIds.map((id) => {
+  const found: Agent[] = await mapAsync(agentIds, async (id) => {
     const agent = getAgent(db, id, input.workspaceId);
     if (!agent || agent.archivedAt !== null) throw apiError("NOT_FOUND", "agent not found");
     return agent;
   });
-  const roles = participants.userIds.map((id) => roleOf(db, input.workspaceId, id));
+  const roles = await mapAsync(participants.userIds, async (id) => roleOf(db, input.workspaceId, id));
   for (const agent of found) {
     if (!everyoneMayDm(agent, roles)) throw blocked(agent.id);
   }
@@ -180,17 +182,19 @@ export function everyoneMayDm(
 }
 
 /** 그 그룹 DM 의 사람 참여자 전원의 지금 역할 — 비활성이면 undefined(어느 dmAccess 도 들이지 않는다) */
-export function directHumanRoles(
+export async function directHumanRoles(
   db: DbOrTx,
   workspaceId: string,
   channelId: string,
-): (TeamRole | undefined)[] {
-  return db
-    .select({ memberId: channelMembers.memberId })
-    .from(channelMembers)
-    .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "user")))
-    .all()
-    .map((row) => roleOf(db, workspaceId, row.memberId));
+): Promise<(TeamRole | undefined)[]> {
+  return mapAsync(
+    await db
+      .select({ memberId: channelMembers.memberId })
+      .from(channelMembers)
+      .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "user")))
+      .all(),
+    async (row) => roleOf(db, workspaceId, row.memberId),
+  );
 }
 
 /** 그룹 DM 런을 막은 사유 — 시킨 사람이 없음(null), 또는 시킨 사람의 지금 역할을 그 에이전트의 dmAccess 가 들이지 않음 */
@@ -211,11 +215,11 @@ export const DIRECT_RUN_BLOCK_REASON: Record<DirectRunBlock, string> = {
  * 에이전트 DM 은 그 세션에 초대한 에이전트만 이 관문을 지난다(주인의 역할로 — 아래). 일반 채널은 늘 null. 라우터가 런을 만들기 전에,
  * 디스패치가 보내기 직전에 부른다
  */
-export function directRunBlock(
+export async function directRunBlock(
   db: DbOrTx,
   input: { channelId: string; agentId: string; requestedBy: string | null },
-): DirectRunBlock | null {
-  const channel = db
+): Promise<DirectRunBlock | null> {
+  const channel = await db
     .select({
       kind: channels.kind,
       workspaceId: channels.workspaceId,
@@ -241,8 +245,8 @@ export function directRunBlock(
 }
 
 /** 참여자 행 — user·agent 를 갈라 낸다(비활성·보관도 그대로. 거르는 것은 부르는 쪽) */
-function participantRows(db: DbOrTx, channelId: string): Participants {
-  const rows = db
+async function participantRows(db: DbOrTx, channelId: string): Promise<Participants> {
+  const rows = await db
     .select({ type: channelMembers.memberType, id: channelMembers.memberId })
     .from(channelMembers)
     .where(eq(channelMembers.channelId, channelId))
@@ -257,8 +261,8 @@ function participantRows(db: DbOrTx, channelId: string): Participants {
  * 에이전트 참여자가 있는 direct 인가 — 있으면 세션으로 나누고, 없으면 세션 없는 한 줄기다(결정 4). 참여자 묶음은 고정이라 채널의 일생
  * 동안 바뀌지 않으므로 열로 두지 않고 읽는다. 보관한 에이전트도 센다 — 보관으로 한 줄기·세션이 갈리면 이미 있는 세션이 갈 곳을 잃는다
  */
-export function directHasAgents(db: DbOrTx, channelId: string): boolean {
-  const row = db
+export async function directHasAgents(db: DbOrTx, channelId: string): Promise<boolean> {
+  const row = await db
     .select({ id: channelMembers.id })
     .from(channelMembers)
     .where(and(eq(channelMembers.channelId, channelId), eq(channelMembers.memberType, "agent")))
@@ -290,16 +294,19 @@ export function directMentions(
  * 전용이 되지 않는다(남은 사람끼리 계속 — 결정 5). viewerId 는 상대를 가를 때 쓴다 — 넘기지 않으면 두 사람 가운데 누구든 비활성이면
  * 그 값(쓰기 경로는 보내는 사람이 활성이라 같은 뜻이다)
  */
-export function directReadOnlyReason(
+export async function directReadOnlyReason(
   db: DbOrTx,
   channel: Pick<Channel, "id" | "kind" | "workspaceId">,
   viewerId?: string,
-): DmReadOnlyReason | null {
+): Promise<DmReadOnlyReason | null> {
   if (channel.kind !== "direct") return null;
-  const { userIds, agentIds } = participantRows(db, channel.id);
+  const { userIds, agentIds } = await participantRows(db, channel.id);
   if (userIds.length !== 2 || agentIds.length > 0) return null;
   const peers = viewerId === undefined ? userIds : userIds.filter((id) => id !== viewerId);
-  const inactive = peers.some((id) => membershipOf(db, channel.workspaceId, id)?.deactivatedAt != null);
+  const inactive = await someAsync(
+    peers,
+    async (id) => membershipOf(db, channel.workspaceId, id)?.deactivatedAt != null,
+  );
   return inactive ? "peer_deactivated" : null;
 }
 
@@ -308,14 +315,14 @@ export function directReadOnlyReason(
  * 글 시각, 없으면 연 시각). users 는 나를 뺀 사람 참여자(비활성 포함), agents 는 보관하지 않은 참여 에이전트(agentForRole 을 지난다),
  * sessions 는 directHasAgents 와 같은 값(보관한 에이전트도 센다)
  */
-export function listDirects(
+export async function listDirects(
   db: DbOrTx,
   workspaceId: string,
   userId: string,
   role: TeamRole | undefined,
-): DirectSummary[] {
+): Promise<DirectSummary[]> {
   const lastAt = max(conversations.lastMessageAt);
-  const rows = db
+  const rows = await db
     .select({ channel: channels, lastAt })
     .from(channels)
     .leftJoin(conversations, eq(conversations.channelId, channels.id))
@@ -327,19 +334,19 @@ export function listDirects(
     .all();
   if (rows.length === 0) return [];
   const people = new Map(listPeople(db, workspaceId).map((p) => [p.id, p]));
-  return rows.map(({ channel: row, lastAt: at }) => {
+  return mapAsync(rows, async ({ channel: row, lastAt: at }) => {
     const channel = rowToChannel(row);
-    const { userIds, agentIds } = participantRows(db, channel.id);
+    const { userIds, agentIds } = await participantRows(db, channel.id);
     return {
       channel,
       users: userIds.filter((id) => id !== userId).flatMap((id) => people.get(id) ?? []),
-      agents: agentIds.flatMap((id) => {
-        const agentRow = db.select().from(agents).where(eq(agents.id, id)).get();
+      agents: await flatMapAsync(agentIds, async (id) => {
+        const agentRow = await db.select().from(agents).where(eq(agents.id, id)).get();
         return agentRow && agentRow.archivedAt === null ? [agentForRole(apiAgent(db, agentRow), role)] : [];
       }),
-      sessions: directHasAgents(db, channel.id),
+      sessions: await directHasAgents(db, channel.id),
       lastMessageAt: at === null ? null : new Date(at).toISOString(),
-      readOnlyReason: directReadOnlyReason(db, channel, userId),
+      readOnlyReason: await directReadOnlyReason(db, channel, userId),
     };
   });
 }

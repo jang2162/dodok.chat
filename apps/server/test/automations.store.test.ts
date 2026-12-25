@@ -64,9 +64,9 @@ function webhookRow(s: Seed, token: { hash: string; prefix: string }, over: Part
   });
 }
 
-function codeOf(fn: () => unknown): { status: number; code: string; details?: unknown } {
+async function codeOf(fn: () => unknown): Promise<{ status: number; code: string; details?: unknown }> {
   try {
-    fn();
+    await fn();
   } catch (err) {
     if (err instanceof HttpError)
       return { status: err.status, code: err.body.code, details: err.body.details };
@@ -78,17 +78,17 @@ function codeOf(fn: () => unknown): { status: number; code: string; details?: un
 const allRows = (db: Db) => db.select().from(automations).all();
 
 describe("insertAutomation", () => {
-  it("행을 넣고 돌려준다 — 예약 꼴은 JSON 으로 왕복한다", () => {
+  it("행을 넣고 돌려준다 — 예약 꼴은 JSON 으로 왕복한다", async () => {
     const { db, a } = setup();
-    const row = insertAutomation(db, scheduleRow(a));
+    const row = await insertAutomation(db, scheduleRow(a));
     expect(row).toMatchObject({ name: "아침 점검", kind: "schedule", scheduleJson: daily, enabled: true });
-    expect(getAutomation(db, a.workspaceId, row.id)).toEqual(row);
+    expect(await getAutomation(db, a.workspaceId, row.id)).toEqual(row);
   });
 
-  it("같은 워크스페이스의 같은 이름은 CONFLICT(칸 name) — 행이 늘지 않는다", () => {
+  it("같은 워크스페이스의 같은 이름은 CONFLICT(칸 name) — 행이 늘지 않는다", async () => {
     const { db, a } = setup();
-    insertAutomation(db, scheduleRow(a));
-    expect(codeOf(() => insertAutomation(db, scheduleRow(a)))).toEqual({
+    await insertAutomation(db, scheduleRow(a));
+    expect(await codeOf(async () => insertAutomation(db, scheduleRow(a)))).toEqual({
       status: 409,
       code: "CONFLICT",
       details: { field: "name" },
@@ -96,104 +96,116 @@ describe("insertAutomation", () => {
     expect(allRows(db)).toHaveLength(1);
   });
 
-  it("다른 워크스페이스는 같은 이름을 쓸 수 있다", () => {
+  it("다른 워크스페이스는 같은 이름을 쓸 수 있다", async () => {
     const { db, a, b } = setup();
-    insertAutomation(db, scheduleRow(a));
-    expect(() => insertAutomation(db, scheduleRow(b))).not.toThrow();
+    await insertAutomation(db, scheduleRow(a));
+    await expect((async () => insertAutomation(db, scheduleRow(b)))()).resolves.not.toThrow();
   });
 });
 
 describe("updateAutomation", () => {
-  it("준 칸만 바꾼다", () => {
+  it("준 칸만 바꾼다", async () => {
     const { db, a } = setup();
-    const row = insertAutomation(db, scheduleRow(a));
-    const updated = updateAutomation(db, a.workspaceId, row.id, { enabled: false, nextRunAt: null });
+    const row = await insertAutomation(db, scheduleRow(a));
+    const updated = await updateAutomation(db, a.workspaceId, row.id, { enabled: false, nextRunAt: null });
     expect(updated).toMatchObject({ enabled: false, nextRunAt: null, name: "아침 점검", bodyMd: row.bodyMd });
   });
 
-  it("바꿀 칸이 없으면(빈 patch·undefined 만) 행을 그대로 돌려준다", () => {
+  it("바꿀 칸이 없으면(빈 patch·undefined 만) 행을 그대로 돌려준다", async () => {
     const { db, a } = setup();
-    const row = insertAutomation(db, scheduleRow(a));
-    expect(updateAutomation(db, a.workspaceId, row.id, {})).toEqual(row);
-    expect(updateAutomation(db, a.workspaceId, row.id, { name: undefined })).toEqual(row);
-    expect(codeOf(() => updateAutomation(db, a.workspaceId, uuid(), {})).code).toBe("NOT_FOUND");
-  });
-
-  it("다른 행의 이름으로 바꾸면 CONFLICT, 자기 이름 그대로는 통과", () => {
-    const { db, a } = setup();
-    insertAutomation(db, scheduleRow(a, { name: "하나" }));
-    const two = insertAutomation(db, scheduleRow(a, { name: "둘" }));
-    expect(codeOf(() => updateAutomation(db, a.workspaceId, two.id, { name: "하나" })).code).toBe("CONFLICT");
-    expect(getAutomation(db, a.workspaceId, two.id)?.name).toBe("둘");
-    expect(updateAutomation(db, a.workspaceId, two.id, { name: "둘", bodyMd: "바뀜" }).bodyMd).toBe("바뀜");
-  });
-
-  it("다른 워크스페이스의 행은 NOT_FOUND — 바뀌지 않는다", () => {
-    const { db, a, b } = setup();
-    const row = insertAutomation(db, scheduleRow(a));
-    expect(codeOf(() => updateAutomation(db, b.workspaceId, row.id, { enabled: false })).code).toBe(
+    const row = await insertAutomation(db, scheduleRow(a));
+    expect(await updateAutomation(db, a.workspaceId, row.id, {})).toEqual(row);
+    expect(await updateAutomation(db, a.workspaceId, row.id, { name: undefined })).toEqual(row);
+    expect((await codeOf(async () => updateAutomation(db, a.workspaceId, uuid(), {}))).code).toBe(
       "NOT_FOUND",
     );
-    expect(getAutomation(db, a.workspaceId, row.id)?.enabled).toBe(true);
+  });
+
+  it("다른 행의 이름으로 바꾸면 CONFLICT, 자기 이름 그대로는 통과", async () => {
+    const { db, a } = setup();
+    await insertAutomation(db, scheduleRow(a, { name: "하나" }));
+    const two = await insertAutomation(db, scheduleRow(a, { name: "둘" }));
+    expect(
+      (await codeOf(async () => updateAutomation(db, a.workspaceId, two.id, { name: "하나" }))).code,
+    ).toBe("CONFLICT");
+    expect((await getAutomation(db, a.workspaceId, two.id))?.name).toBe("둘");
+    expect((await updateAutomation(db, a.workspaceId, two.id, { name: "둘", bodyMd: "바뀜" })).bodyMd).toBe(
+      "바뀜",
+    );
+  });
+
+  it("다른 워크스페이스의 행은 NOT_FOUND — 바뀌지 않는다", async () => {
+    const { db, a, b } = setup();
+    const row = await insertAutomation(db, scheduleRow(a));
+    expect(
+      (await codeOf(async () => updateAutomation(db, b.workspaceId, row.id, { enabled: false }))).code,
+    ).toBe("NOT_FOUND");
+    expect((await getAutomation(db, a.workspaceId, row.id))?.enabled).toBe(true);
   });
 });
 
 describe("listAutomations·getAutomation·deleteAutomation", () => {
-  it("다른 워크스페이스 행은 목록·조회에 안 보인다 — 목록은 만든 차례", () => {
+  it("다른 워크스페이스 행은 목록·조회에 안 보인다 — 목록은 만든 차례", async () => {
     const { db, a, b } = setup();
-    const first = insertAutomation(db, scheduleRow(a, { name: "먼저", createdAt: at(0) }));
-    const second = insertAutomation(db, scheduleRow(a, { name: "나중", createdAt: at(1) }));
-    const other = insertAutomation(db, scheduleRow(b));
-    expect(listAutomations(db, a.workspaceId).map((r) => r.id)).toEqual([first.id, second.id]);
-    expect(getAutomation(db, a.workspaceId, other.id)).toBeUndefined();
+    const first = await insertAutomation(db, scheduleRow(a, { name: "먼저", createdAt: at(0) }));
+    const second = await insertAutomation(db, scheduleRow(a, { name: "나중", createdAt: at(1) }));
+    const other = await insertAutomation(db, scheduleRow(b));
+    expect((await listAutomations(db, a.workspaceId)).map((r) => r.id)).toEqual([first.id, second.id]);
+    expect(await getAutomation(db, a.workspaceId, other.id)).toBeUndefined();
   });
 
-  it("지우면 목록에서 빠지고, 다른 워크스페이스의 id 는 NOT_FOUND 로 남겨 둔다", () => {
+  it("지우면 목록에서 빠지고, 다른 워크스페이스의 id 는 NOT_FOUND 로 남겨 둔다", async () => {
     const { db, a, b } = setup();
-    const row = insertAutomation(db, scheduleRow(a));
-    expect(codeOf(() => deleteAutomation(db, b.workspaceId, row.id)).code).toBe("NOT_FOUND");
-    expect(getAutomation(db, a.workspaceId, row.id)).toBeDefined();
-    deleteAutomation(db, a.workspaceId, row.id);
-    expect(listAutomations(db, a.workspaceId)).toEqual([]);
+    const row = await insertAutomation(db, scheduleRow(a));
+    expect((await codeOf(async () => deleteAutomation(db, b.workspaceId, row.id))).code).toBe("NOT_FOUND");
+    expect(await getAutomation(db, a.workspaceId, row.id)).toBeDefined();
+    await deleteAutomation(db, a.workspaceId, row.id);
+    expect(await listAutomations(db, a.workspaceId)).toEqual([]);
   });
 });
 
 describe("dueSchedules", () => {
-  it("켜진 예약 가운데 next_run_at <= now 만, 이른 차례로 — 워크스페이스를 가리지 않는다", () => {
+  it("켜진 예약 가운데 next_run_at <= now 만, 이른 차례로 — 워크스페이스를 가리지 않는다", async () => {
     const { db, a, b } = setup();
     const token = issueWebhookToken();
-    const late = insertAutomation(db, scheduleRow(a, { name: "늦게", nextRunAt: at(0) }));
-    const early = insertAutomation(db, scheduleRow(b, { name: "일찍", nextRunAt: at(-5) }));
-    insertAutomation(db, scheduleRow(a, { name: "아직", nextRunAt: at(1) }));
-    insertAutomation(db, scheduleRow(a, { name: "꺼짐", enabled: false, nextRunAt: at(-1) }));
-    insertAutomation(db, scheduleRow(a, { name: "시각 없음", nextRunAt: null }));
-    insertAutomation(db, webhookRow(a, token, { nextRunAt: at(-1) }));
-    expect(dueSchedules(db, at(0)).map((r) => r.id)).toEqual([early.id, late.id]);
+    const late = await insertAutomation(db, scheduleRow(a, { name: "늦게", nextRunAt: at(0) }));
+    const early = await insertAutomation(db, scheduleRow(b, { name: "일찍", nextRunAt: at(-5) }));
+    await insertAutomation(db, scheduleRow(a, { name: "아직", nextRunAt: at(1) }));
+    await insertAutomation(db, scheduleRow(a, { name: "꺼짐", enabled: false, nextRunAt: at(-1) }));
+    await insertAutomation(db, scheduleRow(a, { name: "시각 없음", nextRunAt: null }));
+    await insertAutomation(db, webhookRow(a, token, { nextRunAt: at(-1) }));
+    expect((await dueSchedules(db, at(0))).map((r) => r.id)).toEqual([early.id, late.id]);
   });
 });
 
 describe("claimRun", () => {
-  it("같은 seen 으로 두 번 — 처음만 true, next_run_at·last_run_at 이 오른다", () => {
+  it("같은 seen 으로 두 번 — 처음만 true, next_run_at·last_run_at 이 오른다", async () => {
     const { db, a } = setup();
-    const row = insertAutomation(db, scheduleRow(a, { nextRunAt: at(0) }));
+    const row = await insertAutomation(db, scheduleRow(a, { nextRunAt: at(0) }));
     const next = at(24 * 60);
-    expect(claimRun(db, row.id, at(0), next, at(5))).toBe(true);
-    expect(claimRun(db, row.id, at(0), next, at(5))).toBe(false);
-    expect(getAutomation(db, a.workspaceId, row.id)).toMatchObject({ nextRunAt: next, lastRunAt: at(5) });
+    expect(await claimRun(db, row.id, at(0), next, at(5))).toBe(true);
+    expect(await claimRun(db, row.id, at(0), next, at(5))).toBe(false);
+    expect(await getAutomation(db, a.workspaceId, row.id)).toMatchObject({
+      nextRunAt: next,
+      lastRunAt: at(5),
+    });
   });
 
-  it("seen 이 지금 값과 다르면 false — 행을 건드리지 않는다", () => {
+  it("seen 이 지금 값과 다르면 false — 행을 건드리지 않는다", async () => {
     const { db, a } = setup();
-    const row = insertAutomation(db, scheduleRow(a, { nextRunAt: at(0) }));
-    expect(claimRun(db, row.id, at(-1), at(60), at(5))).toBe(false);
-    expect(getAutomation(db, a.workspaceId, row.id)).toMatchObject({ nextRunAt: at(0), lastRunAt: null });
+    const row = await insertAutomation(db, scheduleRow(a, { nextRunAt: at(0) }));
+    expect(await claimRun(db, row.id, at(-1), at(60), at(5))).toBe(false);
+    expect(await getAutomation(db, a.workspaceId, row.id)).toMatchObject({
+      nextRunAt: at(0),
+      lastRunAt: null,
+    });
   });
 
-  it("끈 뒤(next_run_at null)에는 옛 seen 으로 가져갈 수 없다", () => {
+  it("끈 뒤(next_run_at null)에는 옛 seen 으로 가져갈 수 없다", async () => {
     const { db, a } = setup();
-    const row = insertAutomation(db, scheduleRow(a, { nextRunAt: at(0) }));
-    updateAutomation(db, a.workspaceId, row.id, { enabled: false, nextRunAt: null });
-    expect(claimRun(db, row.id, at(0), at(60), at(5))).toBe(false);
+    const row = await insertAutomation(db, scheduleRow(a, { nextRunAt: at(0) }));
+    await updateAutomation(db, a.workspaceId, row.id, { enabled: false, nextRunAt: null });
+    expect(await claimRun(db, row.id, at(0), at(60), at(5))).toBe(false);
   });
 });
 
@@ -212,21 +224,21 @@ describe("issueWebhookToken", () => {
 });
 
 describe("findWebhookByToken", () => {
-  it("맞는 원문이면 그 행, 틀린 원문·빈 값이면 undefined", () => {
+  it("맞는 원문이면 그 행, 틀린 원문·빈 값이면 undefined", async () => {
     const { db, a } = setup();
     const token = issueWebhookToken();
-    const row = insertAutomation(db, webhookRow(a, token));
-    expect(findWebhookByToken(db, token.raw)?.id).toBe(row.id);
-    expect(findWebhookByToken(db, issueWebhookToken().raw)).toBeUndefined();
-    expect(findWebhookByToken(db, "")).toBeUndefined();
+    const row = await insertAutomation(db, webhookRow(a, token));
+    expect((await findWebhookByToken(db, token.raw))?.id).toBe(row.id);
+    expect(await findWebhookByToken(db, issueWebhookToken().raw)).toBeUndefined();
+    expect(await findWebhookByToken(db, "")).toBeUndefined();
   });
 
-  it("DB 에는 원문이 없다 — 저장된 해시를 내밀어도 찾지 못한다", () => {
+  it("DB 에는 원문이 없다 — 저장된 해시를 내밀어도 찾지 못한다", async () => {
     const { db, a } = setup();
     const token = issueWebhookToken();
-    insertAutomation(db, webhookRow(a, token));
+    await insertAutomation(db, webhookRow(a, token));
     expect(JSON.stringify(allRows(db))).not.toContain(token.raw);
     expect(JSON.stringify(allRows(db))).not.toContain(token.raw.slice(4));
-    expect(findWebhookByToken(db, token.hash)).toBeUndefined();
+    expect(await findWebhookByToken(db, token.hash)).toBeUndefined();
   });
 });

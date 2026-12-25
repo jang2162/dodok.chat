@@ -65,12 +65,12 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
       const session = loadInvitable(ctx, id, user);
       const { agentId } = parseBody(InviteAgentBody, request.body);
       const actor = { id: user.id, role: user.role, workspaceId: user.workspaceId };
-      assertInviteSeat(ctx.db, session.channel, actor, "add");
+      await assertInviteSeat(ctx.db, session.channel, actor, "add");
       assertConversationWritable(ctx.db, id, user.workspaceId);
       await assertInviteWritable(ctx, session.channel, user.role);
       const gatewaysBefore = channelGatewayIds(ctx.db, session.channelId);
-      const handle = ctx.db.transaction((tx) => {
-        const agent = assertInvitableAgent(tx, {
+      const handle = await ctx.db.tx(async (tx) => {
+        const agent = await assertInvitableAgent(tx, {
           channel: session.channel,
           conversationId: id,
           agentId,
@@ -98,7 +98,7 @@ export function registerInvitedAgentRoutes(fastify: FastifyInstance, ctx: Invite
       const { id, agentId } = parseParams(AgentParams, request.params);
       const user = sessionUser(request);
       const session = loadInvitable(ctx, id, user);
-      assertInviteSeat(
+      await assertInviteSeat(
         ctx.db,
         session.channel,
         { id: user.id, role: user.role, workspaceId: user.workspaceId },

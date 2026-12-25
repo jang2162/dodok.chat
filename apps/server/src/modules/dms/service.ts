@@ -68,7 +68,7 @@ export async function assertDmWritable(
 ): Promise<void> {
   const reason =
     channel.kind === "direct"
-      ? directReadOnlyReason(db, channel)
+      ? await directReadOnlyReason(db, channel)
       : ownerRole === undefined
         ? await dmReadOnlyReason(db, channel)
         : await dmReadOnlyReason(db, channel, ownerRole);

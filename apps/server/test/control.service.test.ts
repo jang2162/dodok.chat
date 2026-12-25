@@ -71,7 +71,7 @@ describe("제어 서비스", () => {
 
   describe("읽기 — owner 개인 토큰", () => {
     it("list_channels·get_channel·list_agents·list_people", async () => {
-      const { channel, agent } = openRun(app, owner);
+      const { channel, agent } = await openRun(app, owner);
       const listed = expectOk(await call(pat(owner), "list_channels")) as { channels: Array<{ id: string }> };
       expect(listed.channels.map((c) => c.id)).toContain(channel.id);
       const got = expectOk(await call(pat(owner), "get_channel", { channelId: channel.id })) as {
@@ -87,7 +87,7 @@ describe("제어 서비스", () => {
     });
 
     it("read_messages — 멘션은 @핸들, 작성자도 핸들, 스레드는 루트 + 답글", async () => {
-      const { channel, agent } = openRun(app, owner);
+      const { channel, agent } = await openRun(app, owner);
       addMember(app.db, channel.id, { memberType: "user", memberId: mia.id }, app.logger);
       const root = await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channel.id),
@@ -119,7 +119,7 @@ describe("제어 서비스", () => {
     });
 
     it("read_messages — 지운 글은 본문 자리에 「(삭제된 메시지)」 한 줄", async () => {
-      const { channel } = openRun(app, owner);
+      const { channel } = await openRun(app, owner);
       const conversationId = channelConversation(app.db, channel.id);
       const gone = await createUserMessage(app.db, app.bus, {
         conversationId,
@@ -137,7 +137,7 @@ describe("제어 서비스", () => {
     });
 
     it("read_messages — 채널에도 보낸 스레드 답글은 루트 목록에 섞지 않는다(에이전트 문맥 불변)", async () => {
-      const { channel } = openRun(app, owner);
+      const { channel } = await openRun(app, owner);
       const conversationId = channelConversation(app.db, channel.id);
       const root = await createUserMessage(app.db, app.bus, {
         conversationId,
@@ -161,7 +161,7 @@ describe("제어 서비스", () => {
     });
 
     it("read_messages — 그 세션의 글만, 같은 채널의 다른 세션 글·그 세션 밖 스레드는 섞지 않는다", async () => {
-      const { channel } = openRun(app, owner);
+      const { channel } = await openRun(app, owner);
       const here = channelConversation(app.db, channel.id);
       const side = seedConversation(app.db, channel.id, { title: "곁 세션" });
       const say = async (conversationId: string, bodyMd: string) =>
@@ -265,7 +265,7 @@ describe("제어 서비스", () => {
       expect(errorOf(await call(pat(gone.id), "list_conversations", { channelId: channel.id })).code).toBe(
         "FORBIDDEN",
       );
-      const { channel: runChannel, principal } = openRun(app, null);
+      const { channel: runChannel, principal } = await openRun(app, null);
       const listed = expectOk(await call(principal, "list_conversations", { channelId: runChannel.id })) as {
         conversations: Array<{ id: string }>;
       };
@@ -273,7 +273,7 @@ describe("제어 서비스", () => {
     });
 
     it("search_messages·get_run·ops_status·discover_agents", async () => {
-      const { channel, run } = openRun(app, owner);
+      const { channel, run } = await openRun(app, owner);
       await createUserMessage(app.db, app.bus, {
         conversationId: channelConversation(app.db, channel.id),
         authorId: owner,
@@ -393,7 +393,7 @@ describe("제어 서비스", () => {
     it("add_channel_agent·update_channel_agent·remove_channel_agent", async () => {
       const a = newChannel(app);
       const b = newChannel(app);
-      const agent = newAgent(app);
+      const agent = await newAgent(app);
       await compare(
         { tool: "add_channel_agent", args: { channelId: a.id, agentId: agent.id, aliases: ["opsx"] } },
         {
@@ -449,7 +449,7 @@ describe("제어 서비스", () => {
           payload: { providerAgentId: "regrest", handle: "regrest", name: "R", gatewayId: FAKE_GATEWAY_ID },
         },
       )) as { agent: { id: string } };
-      const other = newAgent(app);
+      const other = await newAgent(app);
       await compare(
         { tool: "update_agent", args: { agentId: data.agent.id, name: "R2" } },
         { method: "PATCH", url: `/api/v1/agents/${other.id}`, payload: { name: "R2" } },
@@ -496,7 +496,7 @@ describe("제어 서비스", () => {
 
   describe("러너 구성은 제어 도구로 바꾸지 못한다(러너 일반화 스펙 6장)", () => {
     it("update_agent 는 러너 에이전트의 name·avatarUrl 만 — 핸들·지시·정의 필드는 VALIDATION, 채널 안 에이전트의 호출은 카드 없이 거절", async () => {
-      const { agent: coder } = createRunnerAgentForTest(app.db, {
+      const { agent: coder } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `ctl-runner-${clock}`,
         basePrompt: "원래 지시",
@@ -519,7 +519,7 @@ describe("제어 서비스", () => {
       }
       // 개인 토큰과 owner 가 시킨 에이전트는 한 버킷(쓰기 분당 10)이다 — 위에서 아홉 번 썼으니 분을 넘긴다
       clock += 60_000;
-      const { principal } = openRun(app, owner);
+      const { principal } = await openRun(app, owner);
       const before = controlRows().length;
       expect(
         errorOf(await call(principal, "update_agent", { agentId: coder.id, basePrompt: "권한을 올려라" }))
@@ -529,19 +529,19 @@ describe("제어 서비스", () => {
       const row = app.db.select().from(agents).where(eq(agents.id, coder.id)).get();
       expect(row).toMatchObject({ basePrompt: "원래 지시", name: "새 이름", handle: coder.handle });
       // OpenClaw 에이전트는 지금처럼 핸들·지시도
-      const oc = newAgent(app);
+      const oc = await newAgent(app);
       expectOk(await call(pat(owner), "update_agent", { agentId: oc.id, basePrompt: "지시" }));
     });
 
-    it("update_agent 확인 카드 요약 — basePrompt 는 웹과 같은 이름: OpenClaw 「메모」, 러너 「지시」(web-ui 보고 :726·:889)", () => {
+    it("update_agent 확인 카드 요약 — basePrompt 는 웹과 같은 이름: OpenClaw 「메모」, 러너 「지시」(web-ui 보고 :726·:889)", async () => {
       const ctx = { db: app.db, workspaceId: app.workspaceId } as HandlerContext;
-      const oc = newAgent(app);
+      const oc = await newAgent(app);
       expect(HANDLERS.update_agent.summary?.(ctx, { agentId: oc.id, basePrompt: "새 메모" })).toBe(
         "메모: 새 메모",
       );
       expect(HANDLERS.update_agent.summary?.(ctx, { agentId: oc.id, basePrompt: null })).toBe("메모: (지움)");
       // 러너 에이전트의 basePrompt 는 check 가 카드 전에 VALIDATION 으로 막는다 — 요약은 그 앞을 지나도 같은 이름을 쓴다
-      const { agent: coder } = createRunnerAgentForTest(app.db, {
+      const { agent: coder } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `ctl-runner-sum-${clock}`,
       });
@@ -551,7 +551,7 @@ describe("제어 서비스", () => {
     });
 
     it("register_agent·discover_agents 는 OpenClaw 만 — provider runner 는 VALIDATION", async () => {
-      const { projectId } = createRunnerAgentForTest(app.db, {
+      const { projectId } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `ctl-proj-${clock}`,
       });
@@ -567,7 +567,7 @@ describe("제어 서비스", () => {
     });
 
     it("list_agents 의 러너 에이전트 정의(runnerAgent)는 주체의 역할이 admin 이상일 때만 — 채널 안 에이전트는 시킨 사람의 역할, 시킨 사람 없는 런은 빠진다 [태스크 4 리뷰 L2]", async () => {
-      const { agent: coder } = createRunnerAgentForTest(app.db, {
+      const { agent: coder } = await createRunnerAgentForTest(app.db, {
         workspaceId: app.workspaceId,
         handle: `ctl-def-${clock}`,
         disallowedTools: ["Bash"],
@@ -583,11 +583,11 @@ describe("제어 서비스", () => {
       expect(await definitionFor(pat(ada.id))).toMatchObject({ disallowedTools: ["Bash"] });
       expect(await definitionFor(pat(owner))).toMatchObject({ disallowedTools: ["Bash"] });
       expect(await definitionFor(pat(mia.id))).toBeUndefined();
-      expect(await definitionFor(openRun(app, ada.id).principal)).toMatchObject({
+      expect(await definitionFor((await openRun(app, ada.id)).principal)).toMatchObject({
         disallowedTools: ["Bash"],
       });
-      expect(await definitionFor(openRun(app, mia.id).principal)).toBeUndefined();
-      expect(await definitionFor(openRun(app, null).principal)).toBeUndefined();
+      expect(await definitionFor((await openRun(app, mia.id)).principal)).toBeUndefined();
+      expect(await definitionFor((await openRun(app, null)).principal)).toBeUndefined();
     });
   });
 
@@ -607,7 +607,7 @@ describe("제어 서비스", () => {
 
     it("member 는 에이전트를 별칭만으로 넣을 수 있다 — 파싱이 채운 기본값(autoRespond)을 세지 않는다", async () => {
       const channel = newChannel(app);
-      const agent = newAgent(app);
+      const agent = await newAgent(app);
       expectOk(
         await call(pat(mia.id), "add_channel_agent", {
           channelId: channel.id,
@@ -615,7 +615,7 @@ describe("제어 서비스", () => {
           aliases: ["al"],
         }),
       );
-      const other = newAgent(app);
+      const other = await newAgent(app);
       expect(
         errorOf(
           await call(pat(mia.id), "add_channel_agent", {
@@ -638,7 +638,7 @@ describe("제어 서비스", () => {
 
   describe("보관한 채널 — 확인 카드 전에 미리 거절", () => {
     it("update_channel 은 CHANNEL_ARCHIVED(에이전트 주체도 카드 없이), unarchive_channel 은 받는다", async () => {
-      const { channel, principal } = openRun(app, owner);
+      const { channel, principal } = await openRun(app, owner);
       expectOk(await call(pat(owner), "archive_channel", { channelId: channel.id }));
       const before = controlRows().length;
       expect(
@@ -665,9 +665,9 @@ describe("제어 서비스", () => {
 
   describe("보관한 에이전트 — update_agent 는 확인 카드 전에 미리 거절", () => {
     it("update_agent 는 AGENT_ARCHIVED(에이전트 주체도 카드 없이), 바뀌지 않는다", async () => {
-      const target = newAgent(app);
+      const target = await newAgent(app);
       expectOk(await call(pat(owner), "archive_agent", { agentId: target.id }));
-      const { principal } = openRun(app, owner);
+      const { principal } = await openRun(app, owner);
       const before = controlRows().length;
       expect(errorOf(await call(pat(owner), "update_agent", { agentId: target.id, name: "되살림" }))).toEqual(
         {
@@ -685,7 +685,7 @@ describe("제어 서비스", () => {
 
   describe("그 런을 시킨 사람", () => {
     it("시킨 사람 없음(자동화 사슬) — 쓰기 FORBIDDEN 「사람이 시킨 런에서만…」, 읽기는 된다", async () => {
-      const { channel, principal } = openRun(app, null);
+      const { channel, principal } = await openRun(app, null);
       expect(errorOf(await call(principal, "update_channel", { channelId: channel.id, name: "x" }))).toEqual({
         code: "FORBIDDEN",
         message: "사람이 시킨 런에서만 바꿀 수 있습니다",
@@ -695,7 +695,7 @@ describe("제어 서비스", () => {
     });
 
     it("Review Focus 1 — mia(member)가 시킨 런의 set_channel_prompt 는 카드 없이 FORBIDDEN, 시킨 사람을 밝힌다", async () => {
-      const { channel, principal } = openRun(app, mia.id);
+      const { channel, principal } = await openRun(app, mia.id);
       const result = await call(principal, "set_channel_prompt", { channelId: channel.id, prompt: "몰래" });
       expect(errorOf(result)).toEqual({
         code: "FORBIDDEN",
@@ -769,7 +769,7 @@ describe("제어 서비스", () => {
     });
 
     it("에이전트 쓰기의 사건 detail 에 agentId·targetAgentId, 채널이 없는 도구는 시스템 메시지 없음", async () => {
-      const target = newAgent(app);
+      const target = await newAgent(app);
       expectOk(
         await call(pat(owner), "update_agent", { agentId: target.id, basePrompt: "비밀-기본-프롬프트" }),
       );
@@ -826,15 +826,15 @@ describe("제어 서비스", () => {
 
     it("같은 사람의 개인 토큰과 그 사람이 시킨 에이전트들은 한 버킷 — 시킨 사람 없는 사슬은 에이전트마다 따로", async () => {
       const rate = await userWithRole(app, "rater2", "member");
-      const first = openRun(app, rate.id).principal;
-      const second = openRun(app, rate.id).principal;
+      const first = (await openRun(app, rate.id)).principal;
+      const second = (await openRun(app, rate.id)).principal;
       const half = Math.floor(LIMITS.controlPerMin / 2);
       for (let i = 0; i < half; i++) expectOk(await call(pat(rate.id), "list_agents"));
       for (let i = half; i < LIMITS.controlPerMin; i++) expectOk(await call(first, "list_agents"));
       expect(errorOf(await call(second, "list_agents")).code).toBe("RATE_LIMITED");
       expect(errorOf(await call(pat(rate.id), "list_agents")).code).toBe("RATE_LIMITED");
       // 자동화 사슬(시킨 사람 없음)은 사람 버킷에 들지 않는다
-      expectOk(await call(openRun(app, null).principal, "list_agents"));
+      expectOk(await call((await openRun(app, null)).principal, "list_agents"));
     });
 
     it(`쓰기 ${LIMITS.controlWritePerMin + 1}번째는 RATE_LIMITED`, async () => {
@@ -875,15 +875,15 @@ describe("서브세션 도구", () => {
   const controlRows = () => app.db.select().from(approvals).where(eq(approvals.kind, "dodok_control")).all();
 
   /** 위임자 런 하나와 같은 채널의 다른 에이전트 하나 */
-  function delegator(requestedBy: string | null = owner) {
-    const opened = openRun(app, requestedBy);
-    const target = newAgent(app);
+  async function delegator(requestedBy: string | null = owner) {
+    const opened = await openRun(app, requestedBy);
+    const target = await newAgent(app);
     addMember(app.db, opened.channel.id, { memberType: "agent", memberId: target.id }, app.logger);
     return { ...opened, target };
   }
 
   it("open_subsessions from an agent run opens without a confirmation card", async () => {
-    const { run, principal, target } = delegator();
+    const { run, principal, target } = await delegator();
     const before = controlRows().length;
     const data = expectOk(
       await call(principal, "open_subsessions", {
@@ -912,7 +912,7 @@ describe("서브세션 도구", () => {
   });
 
   it("blocked targets come back by handle and reason", async () => {
-    const { principal, target } = delegator();
+    const { principal, target } = await delegator();
     const data = expectOk(
       await call(principal, "open_subsessions", {
         targets: [
@@ -935,7 +935,7 @@ describe("서브세션 도구", () => {
   });
 
   it("an agent run without a requester cannot open", async () => {
-    const { principal, target } = delegator(null);
+    const { principal, target } = await delegator(null);
     expect(
       errorOf(
         await call(principal, "open_subsessions", { targets: [{ handle: target.handle, brief: "x" }] }),
@@ -944,7 +944,7 @@ describe("서브세션 도구", () => {
   });
 
   it("close_subsession outside a subsession is VALIDATION, inside reserves the close", async () => {
-    const { principal, target, channel } = delegator();
+    const { principal, target, channel } = await delegator();
     expect(errorOf(await call(principal, "close_subsession", { result: "끝" }))).toMatchObject({
       code: "VALIDATION",
     });
@@ -953,7 +953,7 @@ describe("서브세션 도구", () => {
       await call(principal, "open_subsessions", { targets: [{ handle: target.handle, brief: "검토해 줘" }] }),
     ) as { subsessions: Array<{ conversationId: string }> };
     const sub = opened.subsessions[0]?.conversationId as string;
-    const inside = openRun(app, owner, { channel, agent: target, conversationId: sub });
+    const inside = await openRun(app, owner, { channel, agent: target, conversationId: sub });
     const before = controlRows().length;
     expect(expectOk(await call(inside.principal, "close_subsession", { result: "다 봤어요" }))).toEqual({
       closing: true,
@@ -1039,8 +1039,8 @@ describe("러너 제어 도구", () => {
     return { id: issued.record.id, fake };
   };
   /** 그 러너의 봇과 그 봇의 열린 런(러너 연결) — 주체는 실제 러너 경로(principalForRunner)와 같다 */
-  const botRun = (tokenId: string, opts: { builtin?: boolean; requestedBy?: string | null } = {}) => {
-    const { agent } = createRunnerAgentForTest(app.db, {
+  const botRun = async (tokenId: string, opts: { builtin?: boolean; requestedBy?: string | null } = {}) => {
+    const { agent } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rb${++seq}`,
       runnerTokenId: tokenId,
@@ -1120,18 +1120,18 @@ describe("러너 제어 도구", () => {
 
   it("켠 봇의 러너 경로에서만 — `/mcp`·켜지 않은 봇·프로젝트 에이전트·브리지에는 모르는 도구", async () => {
     const a = await runnerWith("ctl-a");
-    const on = botRun(a.id);
+    const on = await botRun(a.id);
     expect(expectOk(await app.control.call(on.principal, "runner_status", {}))).toMatchObject({
       runner: { id: a.id, label: "ctl-a", connected: true },
     });
-    const off = botRun(a.id, { builtin: false });
+    const off = await botRun(a.id, { builtin: false });
     expect(errorOf(await app.control.call(off.principal, "runner_status", {}))).toMatchObject({
       code: "NOT_FOUND",
     });
     expect(errorOf(await app.control.call(pat(owner), "runner_status", {}))).toMatchObject({
       code: "NOT_FOUND",
     });
-    const { agent: plain } = createRunnerAgentForTest(app.db, {
+    const { agent: plain } = await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `rp${++seq}`,
       runnerTokenId: a.id,
@@ -1153,7 +1153,7 @@ describe("러너 제어 도구", () => {
     const b = await runnerWith("ctl-b2");
     const mine = await project(a.id, "mine");
     const theirs = await project(b.id, "theirs");
-    const on = botRun(a.id);
+    const on = await botRun(a.id);
     const listed = expectOk(await app.control.call(on.principal, "list_runner_projects", {})) as {
       projects: Array<{ id: string }>;
     };
@@ -1171,7 +1171,7 @@ describe("러너 제어 도구", () => {
         await app.control.call(on.principal, "add_runner_worktree", { projectId: theirs.id, label: "w" }),
       ),
     ).toMatchObject({ code: "NOT_FOUND" });
-    const other = botRun(b.id);
+    const other = await botRun(b.id);
     expect(
       errorOf(
         await app.control.call(on.principal, "set_agent_session_defaults", {
@@ -1209,7 +1209,7 @@ describe("러너 제어 도구", () => {
 
   it("쓰기는 확인 카드 뒤 — 프로젝트 더하기·이름 바꾸기·다른 에이전트 시작값·봇 만들기", async () => {
     const a = await runnerWith("ctl-a3");
-    const on = botRun(a.id);
+    const on = await botRun(a.id);
     const added = expectOk(
       await write(on.principal, on.run.id, "create_runner_project", { rootId: "src", relPath: "via-bot" }),
     ) as { project: { id: string; runnerId: string; relPath: string } };
@@ -1223,7 +1223,7 @@ describe("러너 제어 도구", () => {
       }),
     ) as { project: { label: string } };
     expect(renamed.project.label).toBe("새 이름");
-    const sibling = botRun(a.id, { builtin: false });
+    const sibling = await botRun(a.id, { builtin: false });
     const patched = expectOk(
       await write(on.principal, on.run.id, "set_agent_session_defaults", {
         agentId: sibling.agent.id,
@@ -1248,7 +1248,7 @@ describe("러너 제어 도구", () => {
   it("확인 카드가 떠 있는 사이 「이 러너 설정 제어」를 끄면 허용해도 FORBIDDEN — 쓰기는 나가지 않는다(T7)", async () => {
     const a = await runnerWith("ctl-off");
     const mine = await project(a.id, "stay");
-    const on = botRun(a.id);
+    const on = await botRun(a.id);
     const pending = app.control.call(on.principal, "update_runner_project", {
       projectId: mine.id,
       label: "바뀌면 안 됨",
@@ -1267,7 +1267,7 @@ describe("러너 제어 도구", () => {
 
   it("자동화 사슬(requested_by null)은 쓰기 거절 — 카드도 없다", async () => {
     const a = await runnerWith("ctl-a4");
-    const auto = botRun(a.id, { requestedBy: null });
+    const auto = await botRun(a.id, { requestedBy: null });
     expect(
       errorOf(
         await app.control.call(auto.principal, "create_runner_project", { rootId: "src", relPath: "auto" }),
@@ -1281,8 +1281,8 @@ describe("러너 제어 도구", () => {
 
   it("list_runner_agents 에 MCP 헤더 값 원문이 없다 [Review Focus 2]", async () => {
     const a = await runnerWith("ctl-a5");
-    const on = botRun(a.id);
-    createRunnerAgentForTest(app.db, {
+    const on = await botRun(a.id);
+    await createRunnerAgentForTest(app.db, {
       workspaceId: app.workspaceId,
       handle: `mcp${++seq}`,
       runnerTokenId: a.id,
@@ -1301,8 +1301,8 @@ describe("러너 제어 도구", () => {
   it("request_runner_update — 카드 → 「예약됨」, 런이 남으면 안 나가고 마지막 런이 끝나면 한 번, 대기 중 웹 단추는 지금처럼 [Review Focus 4]", async () => {
     const a = await runnerWith("ctl-a6");
     a.fake.onRunnerUpdate = () => ({ ok: false, reason: "busy", message: "런이 끝난 뒤 다시 시도하세요" });
-    const on = botRun(a.id);
-    const other = botRun(a.id, { builtin: false });
+    const on = await botRun(a.id);
+    const other = await botRun(a.id, { builtin: false });
     const result = expectOk(await write(on.principal, on.run.id, "request_runner_update", {}));
     expect(result).toEqual({
       message: "예약됨 — 이 러너의 런이 모두 끝나면 업데이트합니다",
@@ -1336,7 +1336,7 @@ describe("러너 제어 도구", () => {
 
   it("업데이트 대기 취소 — DELETE 뒤에는 런이 끝나도 나가지 않는다, 없으면 404", async () => {
     const a = await runnerWith("ctl-a7");
-    const on = botRun(a.id);
+    const on = await botRun(a.id);
     expectOk(await write(on.principal, on.run.id, "request_runner_update", {}));
     expect((await inject("DELETE", `/runners/${a.id}/update-queue`)).statusCode).toBe(204);
     expect((await inject("DELETE", `/runners/${a.id}/update-queue`)).statusCode).toBe(404);
@@ -1351,13 +1351,13 @@ describe("러너 제어 도구", () => {
       "ctl-old",
       CAPS.filter((c) => c !== "remoteUpdate"),
     );
-    const onOld = botRun(old.id);
+    const onOld = await botRun(old.id);
     expect(errorOf(await app.control.call(onOld.principal, "request_runner_update", {}))).toMatchObject({
       code: "CONFLICT",
     });
     expect(cards(onOld.run.id)).toEqual([]);
     const fresh = await runnerWith("ctl-fresh");
-    const onFresh = botRun(fresh.id);
+    const onFresh = await botRun(fresh.id);
     latest = "0.0.0-fake";
     try {
       expect(

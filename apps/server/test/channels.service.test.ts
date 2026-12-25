@@ -24,7 +24,7 @@ function setup() {
   // addMember 는 사람 멤버의 membership 을 본다 — seed 는 membership 을 넣지 않는다
   db.insert(memberships).values({ id: uuid(), workspaceId, userId, role: "owner" }).run();
   const logger = { warn: vi.fn() };
-  const agent = (handle: string) =>
+  const agent = async (handle: string) =>
     createAgent(db, { workspaceId, providerAgentId: handle, handle, name: handle.toUpperCase() });
   return { db, workspaceId, userId, logger, agent };
 }
@@ -102,11 +102,11 @@ describe("channels service", () => {
     );
   });
 
-  it("autoRespond=true 에이전트가 둘이 되면 저장은 하되 경고한다", () => {
+  it("autoRespond=true 에이전트가 둘이 되면 저장은 하되 경고한다", async () => {
     const { db, workspaceId, userId, logger, agent } = setup();
     const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-    const dev = agent("dev");
-    const fin = agent("fin");
+    const dev = await agent("dev");
+    const fin = await agent("fin");
 
     addMember(db, channel.id, { memberType: "agent", memberId: dev.id, autoRespond: true }, logger);
     expect(logger.warn).not.toHaveBeenCalled();
@@ -122,10 +122,10 @@ describe("channels service", () => {
     expect(listMembers(db, channel.id).filter((m) => m.autoRespond)).toHaveLength(2);
   });
 
-  it("addMember 는 중복이면 CONFLICT, 없는·다른 워크스페이스 에이전트면 NOT_FOUND", () => {
+  it("addMember 는 중복이면 CONFLICT, 없는·다른 워크스페이스 에이전트면 NOT_FOUND", async () => {
     const { db, workspaceId, userId, logger, agent } = setup();
     const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-    const dev = agent("dev");
+    const dev = await agent("dev");
     addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, logger);
     expect(() => addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, logger)).toThrow(
       expect.objectContaining({ status: 409 }),
@@ -139,7 +139,7 @@ describe("channels service", () => {
     ).toThrow(expect.objectContaining({ status: 400 }));
 
     const other = seedWorkspace(db, { userHandle: "other" });
-    const foreign = createAgent(db, {
+    const foreign = await createAgent(db, {
       workspaceId: other.workspaceId,
       providerAgentId: "x",
       handle: "x1",
@@ -156,11 +156,11 @@ describe("channels service", () => {
     );
   });
 
-  it("updateAgentMember 는 promptOverride 가 바뀔 때만 채널 리비전을 올리고, autoRespond 중복을 경고한다", () => {
+  it("updateAgentMember 는 promptOverride 가 바뀔 때만 채널 리비전을 올리고, autoRespond 중복을 경고한다", async () => {
     const { db, workspaceId, userId, logger, agent } = setup();
     const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-    const dev = agent("dev");
-    const fin = agent("fin");
+    const dev = await agent("dev");
+    const fin = await agent("fin");
     addMember(db, channel.id, { memberType: "agent", memberId: dev.id, autoRespond: true }, logger);
     addMember(db, channel.id, { memberType: "agent", memberId: fin.id }, logger);
 
@@ -192,21 +192,21 @@ describe("channels service", () => {
     );
   });
 
-  it("removeMember 는 멤버를 빼고, 없으면 NOT_FOUND", () => {
+  it("removeMember 는 멤버를 빼고, 없으면 NOT_FOUND", async () => {
     const { db, workspaceId, userId, logger, agent } = setup();
     const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-    const dev = agent("dev");
+    const dev = await agent("dev");
     addMember(db, channel.id, { memberType: "agent", memberId: dev.id }, logger);
     removeMember(db, channel.id, dev.id);
     expect(listMembers(db, channel.id).map((m) => m.memberId)).toEqual([userId]);
     expect(() => removeMember(db, channel.id, dev.id)).toThrow(expect.objectContaining({ status: 404 }));
   });
 
-  it("channelParticipants 는 사람 handle 과 에이전트 handle·aliases 를 낸다", () => {
+  it("channelParticipants 는 사람 handle 과 에이전트 handle·aliases 를 낸다", async () => {
     const { db, workspaceId, userId, logger, agent } = setup();
     const channel = createChannel(db, { workspaceId, createdBy: userId, name: "general" });
-    const dev = agent("dev");
-    agent("outsider");
+    const dev = await agent("dev");
+    await agent("outsider");
     addMember(db, channel.id, { memberType: "agent", memberId: dev.id, aliases: ["reviewer", "rv"] }, logger);
 
     const participants = channelParticipants(db, channel.id);
