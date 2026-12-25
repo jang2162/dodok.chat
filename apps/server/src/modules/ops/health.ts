@@ -37,6 +37,15 @@ export function diskLevel(freeBytes: number, totalBytes: number): "ok" | "warn" 
 type DownKind = "gateway_down" | "plugin_down";
 
 /** 운영 사건 key — Gateway 의 끊김·버전 사건은 Gateway 마다 따로 묶인다(멀티 Gateway 스펙 「운영」 절) */
+type Later = (work: () => Promise<unknown>, failed: (err: unknown) => void) => void;
+/** 온 순서대로 하나씩 — DB 의 줄(db/section.ts)을 받지 않았을 때 */
+function inOrder(): Later {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (work, failed) => {
+    tail = tail.then(work).catch(failed);
+  };
+}
+
 export const gatewayEventKey = (gatewayId: string): string => `gateway:${gatewayId}`;
 
 /**
@@ -49,7 +58,9 @@ export function watchConnections(
   adapter: Pick<AgentAdapter, "status" | "onEvent">,
   ops: Pick<OpsService, "record" | "resolve">,
   delayMs = DISCONNECT_EVENT_MS,
+  later: Later = inOrder(),
 ): { close(): void } {
+  const failed = () => {}; // ops 가 스스로 로그를 남긴다
   const watchSide = (kind: DownKind, key: string, name: () => string) => {
     let up: boolean | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,7 +81,12 @@ export function watchConnections(
         timer = setTimeout(() => {
           timer = undefined;
           // 줄은 끊긴 지 delayMs 뒤에 열린다 — 닫을 때 downMs 가 실제로 끊긴 때부터가 되게 임계를 싣는다(store.resolveEvent)
-          ops.record({ kind, key, severity: "warn", detail: { thresholdMs: delayMs, gatewayName: name() } });
+          void ops.record({
+            kind,
+            key,
+            severity: "warn",
+            detail: { thresholdMs: delayMs, gatewayName: name() },
+          });
         }, delayMs);
         timer.unref();
       },
@@ -137,7 +153,7 @@ export function watchConnections(
     for (const id of settled) if (!listed.has(id)) settled.delete(id);
   };
   const off = adapter.onEvent((e) => {
-    if (e.kind === "status") observe(e.status);
+    if (e.kind === "status") later(async () => observe(e.status), failed);
   });
   observe(adapter.status());
   return {
@@ -198,8 +214,15 @@ export function observeGatewayVersion(
  */
 export function watchGatewayVersion(
   adapter: Pick<AgentAdapter, "status" | "onEvent"> & Pick<OpenClawGateways, "gatewaySetupDetails">,
-  deps: { db: Db; workspaceId: string; ops: Pick<OpsService, "record">; logger: Pick<Logger, "error"> },
+  deps: {
+    db: Db;
+    workspaceId: string;
+    ops: Pick<OpsService, "record">;
+    logger: Pick<Logger, "error">;
+    later?: Later;
+  },
 ): { close(): void } {
+  const later = deps.later ?? inOrder();
   const seen = new Map<string, string>();
   const check = () => {
     const status = adapter.status();
@@ -220,7 +243,11 @@ export function watchGatewayVersion(
     for (const id of seen.keys()) if (!listed.has(id)) seen.delete(id);
   };
   const off = adapter.onEvent((e) => {
-    if (e.kind === "setup" || e.kind === "status") check();
+    if (e.kind === "setup" || e.kind === "status")
+      later(
+        async () => check(),
+        (err) => deps.logger.error({ err }, "gateway version check failed"),
+      );
   });
   check();
   return { close: off };
@@ -284,7 +311,7 @@ export function createDiskMonitor(deps: {
       const level = diskLevel(freeBytes, totalBytes);
       state = { freeBytes, totalBytes, level };
       if (level !== "ok")
-        ops.record({ kind: "disk_low", key: "data", severity: level, detail: { freeBytes } });
+        void ops.record({ kind: "disk_low", key: "data", severity: level, detail: { freeBytes } });
     } catch (err) {
       if (closed) return;
       state = { level: "unknown" };
@@ -353,7 +380,8 @@ export function startRunState(
     if (typeof clean === "boolean") previousClean = clean;
     else logger.warn("run state unreadable");
   }
-  if (previousClean === false) ops.record({ kind: "unclean_shutdown", key: "process", severity: "warn" });
+  if (previousClean === false)
+    void ops.record({ kind: "unclean_shutdown", key: "process", severity: "warn" });
 
   const startedAt = new Date().toISOString();
   // 임시 파일에 쓰고 rename — 쓰다 죽어도 반쯤 쓴 JSON 이 남지 않는다

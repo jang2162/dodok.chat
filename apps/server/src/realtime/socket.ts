@@ -185,13 +185,14 @@ export function attachWire(io: WireServer, ctx: WireContext): void {
     }
   };
   // key 는 이벤트 이름만 — 채널 id 같은 값을 넣으면 줄이 폭증한다. 폭주는 OpsService 가 묶는다
-  const recordLimited = (event: string, handshake: Parameters<typeof addressOf>[0]) =>
-    ctx.ops?.record({
+  const recordLimited = (event: string, handshake: Parameters<typeof addressOf>[0]): void => {
+    void ctx.ops?.record({
       kind: "ratelimit",
       key: `wire:${event}`,
       severity: "info",
       detail: { ipPrefix: ipPrefix(addressOf(handshake)) },
     });
+  };
 
   io.use(async (socket, next) => {
     const { token, protocol, features } = (socket.handshake.auth ?? {}) as Record<

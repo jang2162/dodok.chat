@@ -990,7 +990,7 @@ describe("사람 DM·그룹 DM — 열기·목록·쓰기(서버)", () => {
     if (!run) throw new Error("런이 없다");
     let approval: Approval | undefined;
     if (kind === "dodok_control") {
-      approval = app.services.approvals.openControl({
+      approval = await app.services.approvals.openControl({
         runId: run.id,
         channelId: group.id,
         conversationId,

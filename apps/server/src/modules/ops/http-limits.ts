@@ -47,7 +47,8 @@ export function createRestLimits(deps: {
  * 재계산이 돈다. 같은 줄의 폭주는 OpsService 가 묶는다(호출자 스로틀 없음)
  */
 export function recordRateLimit(ops: Pick<OpsService, "record">, request: FastifyRequest): void {
-  ops.record({
+  // 기록을 기다리지 않는다 — 막는 판정이 기록에 매이면 await 하나를 빠뜨렸을 때 요청이 그냥 지나간다. record 는 던지지 않는다
+  void ops.record({
     kind: "ratelimit",
     key: `rest:${request.routeOptions.url ?? "unknown"}`,
     severity: "info",

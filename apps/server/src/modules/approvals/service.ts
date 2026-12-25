@@ -51,7 +51,7 @@ export type ApprovalsService = {
    * 어댑터 승인 이벤트 1건을 반영한다 — provider·connectionId 는 승인을 낸 어댑터와 그 연결. 새 사실이면 wire·런 이벤트까지 낸다.
    * 절대 던지지 않는다
    */
-  ingest(a: ProviderApproval, provider: AdapterProvider, connectionId: string): void;
+  ingest(a: ProviderApproval, provider: AdapterProvider, connectionId: string): Promise<void>;
   /**
    * 사용자가 카드를 눌렀다 — 설계 4.4 의 검사를 순서대로 통과할 때만 그 에이전트의 어댑터로 보낸다.
    * 검사에 걸리면 `HttpError`(FORBIDDEN·NOT_FOUND·CONFLICT·VALIDATION)를, 어댑터가 거부하면 그 코드(ADAPTER_UNAVAILABLE 등)를 던진다.
@@ -61,19 +61,19 @@ export type ApprovalsService = {
    * 런이 끝났을 때 남은 승인을 닫는다. 런은 이미 끝나는 중이라 런 신호는 보내지 않는다. dodok_control 확인 카드는 닫지 않는다 —
    * 그 카드를 기다리는 도구 호출과 함께 제어 서비스(onRunEnded → closeControl)가 닫는다
    */
-  cancelForRun(runId: string, reason: ApprovalReason): void;
+  cancelForRun(runId: string, reason: ApprovalReason): Promise<void>;
   /** 확인 카드를 연다 — 새 사실이라 타임라인·런 신호(awaiting_approval)·wire 까지 낸다 */
-  openControl(input: ControlApprovalInput): Approval;
+  openControl(input: ControlApprovalInput): Promise<Approval>;
   /**
    * 아직 pending 인 확인 카드를 만료(expired — 런은 대기 직전 상태로 돌아간다)나 취소(cancelled — 런이 끝나는 중)로 닫는다.
    * 이미 닫혔으면 아무것도 하지 않고 undefined
    */
-  closeControl(approvalId: string, status: "expired" | "cancelled"): Approval | undefined;
+  closeControl(approvalId: string, status: "expired" | "cancelled"): Promise<Approval | undefined>;
   /**
    * 만료 감시 타이머가 부른다 — 미해결 승인 중 **만료 시각이 지난 것만** expired(timeout)로 닫고
    * 런 신호로 시계를 다시 켠다. 아직 살아 있는 승인은 Gateway 가 여전히 기다리므로 그대로 둔다.
    */
-  expireForRun(runId: string): void;
+  expireForRun(runId: string): Promise<void>;
   /** 그 런의 미해결 승인 중 가장 이른 만료 시각 — 감시 타이머를 거는 근거 */
   earliestPendingExpiry(runId: string): Date | undefined;
   /** 구독 ack 의 pendingApprovals — 만료 시각이 지난 것은 뺀다 */
@@ -93,9 +93,9 @@ export type ApprovalsDeps = {
   workspaceId: string;
   now?: () => Date;
   /** orchestrator.signal — 런 상태머신에 넘긴다(상태 전이·타임아웃 정지는 오케스트레이터 몫) */
-  onSignal(runId: string, signal: RunSignal): void;
+  onSignal(runId: string, signal: RunSignal): Promise<void> | void;
   /** orchestrator.applyRunEvent — 활동 타임라인이 순서대로 읽게 남긴다 */
-  appendEvent(runId: string, event: RunEventBody): void;
+  appendEvent(runId: string, event: RunEventBody): Promise<void> | void;
   /**
    * dodok_control 확인 카드가 어떤 길로든(결정·만료·취소) 닫힌 뒤 — 제어 서비스가 기다리던 도구 호출을 이어 가거나 끝낸다.
    * 던져도 승인 처리는 막지 않는다
@@ -127,10 +127,10 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
    * 늦게 찬 값(`toolCallId` — 웹이 툴 행과 승인을 잇는 값 — ·`urlPath`·`decision`)의 갱신이다. 받는 쪽은 id 로 병합한다
    * (웹 `features/approvals/approvalStore.ts` 의 mergeApproval). 막으면 그 값이 웹에 닿지 않는다. 푸시는 첫 번만(push seenApprovals).
    */
-  function publish(
+  async function publish(
     approval: Approval,
     opts: { resumeRun: boolean; announce?: boolean } = { resumeRun: true },
-  ): void {
+  ): Promise<void> {
     if (approval.runId !== undefined) {
       const runId = approval.runId;
       if (approval.status === "pending") {
@@ -138,7 +138,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           bus.emit("approval.requested", { approval });
           return;
         }
-        deps.appendEvent(runId, {
+        await deps.appendEvent(runId, {
           type: "APPROVAL_REQUESTED",
           runId,
           approvalId: approval.id,
@@ -149,14 +149,14 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           ...(approval.toolCallId === undefined ? {} : { toolCallId: approval.toolCallId }),
           expiresAt: approval.expiresAt,
         });
-        deps.onSignal(runId, { kind: "approval_requested" });
+        await deps.onSignal(runId, { kind: "approval_requested" });
       } else {
         if (opts.announce === false) {
           bus.emit("approval.resolved", { approval });
           return;
         }
         const { decision, reason } = resolvedOutcome(approval);
-        deps.appendEvent(runId, {
+        await deps.appendEvent(runId, {
           type: "APPROVAL_RESOLVED",
           runId,
           approvalId: approval.id,
@@ -168,7 +168,8 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         const resume = resumeTo.get(runId) ?? "tool";
         // 그 런의 마지막 미해결 승인이었으면 기억도 버린다(런이 끝나지 않고도 정리된다)
         if (store.listPendingApprovalsByRun(db, runId).length === 0) resumeTo.delete(runId);
-        if (opts.resumeRun) deps.onSignal(runId, { kind: "approval_resolved", decision, resumeTo: resume });
+        if (opts.resumeRun)
+          await deps.onSignal(runId, { kind: "approval_resolved", decision, resumeTo: resume });
       }
     }
     bus.emit(approval.status === "pending" ? "approval.requested" : "approval.resolved", { approval });
@@ -201,17 +202,17 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
    *   한쪽만 비워 두면 같은 사실이 어느 경로로 닫혔느냐에 따라 행이 달라진다(p2-t6 실측 B).
    * - 취소는 런이 사라져 **우리가** 닫는 것이라 아무도 결정하지 않았다 — 비우고 `status`·`reason` 으로 말한다.
    */
-  function close(
+  async function close(
     pending: Approval[],
     status: Extract<ApprovalStatus, "cancelled" | "expired">,
     reason: ApprovalReason,
     opts: { resumeRun: boolean },
-  ): void {
+  ): Promise<void> {
     const at = now();
     const decision: ApprovalDecision | undefined = status === "expired" ? "deny" : undefined;
     for (const row of pending) {
       try {
-        publish(store.markApproval(db, row.id, { status, decision, reason, decidedAt: at }), opts);
+        await publish(store.markApproval(db, row.id, { status, decision, reason, decidedAt: at }), opts);
       } catch (err) {
         logger.error({ err, approvalId: row.id, runId: row.runId, status }, "approval close failed");
       }
@@ -219,7 +220,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
   }
 
   return {
-    ingest(a, provider, connectionId) {
+    async ingest(a, provider, connectionId) {
       try {
         // 어댑터가 이미 걸렀지만 서버도 방어한다 — 토큰·본문·툴 인자는 찍지 않는다
         const session = parseSessionKey(a.sessionKey);
@@ -279,7 +280,10 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         }
         // 처음 본 승인·처음 알게 된 결말만 타임라인 카드·런 신호까지 간다.
         // 두 번째 프레임이 채운 값(대기 카드의 `urlPath`·확정 짝 뒤엣것의 `decision`)은 wire 로만 흘린다
-        publish(approval, { resumeRun: true, announce: approval.status === "pending" ? created : !filled });
+        await publish(approval, {
+          resumeRun: true,
+          announce: approval.status === "pending" ? created : !filled,
+        });
       } catch (err) {
         // 한 건이 깨져도 다음 승인·다음 이벤트를 막지 않는다(어댑터 이벤트 루프 안에서 불린다)
         logger.error({ err, providerApprovalId: a.providerApprovalId }, "approval ingest failed");
@@ -326,7 +330,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
             decidedAt: now(),
           });
           logger.debug({ approvalId, decision, userId }, "control approval decided");
-          publish(marked);
+          await publish(marked);
           return { marked };
         }
         // 연결 검사는 어댑터가 한다(판정 P6) — Gateway·러너가 없으면 resolveApproval 이 ADAPTER_UNAVAILABLE 을 던진다
@@ -382,18 +386,18 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           decidedBy: outcome.decision === decision ? userId : undefined,
           decidedAt: isoToDate(snapshot.resolvedAt) ?? now(),
         });
-        publish(marked);
+        await publish(marked);
         return marked;
       });
     },
 
-    cancelForRun(runId, reason) {
+    async cancelForRun(runId, reason) {
       // 런이 끝난다 — 만료 시각이 남았든 아니든 전부 닫는다.
       // 런 신호를 보내면 상태가 awaiting_approval 에서 되돌아갔다가 다시 종료로 간다
-      close(pendingProviderApprovals(runId), "cancelled", reason, { resumeRun: false });
+      await close(pendingProviderApprovals(runId), "cancelled", reason, { resumeRun: false });
     },
 
-    openControl(input) {
+    async openControl(input) {
       rememberResume(getRun(db, input.runId));
       const { approval } = store.upsertApproval(db, {
         providerApprovalId: `control:${uuidv7()}`,
@@ -413,21 +417,21 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
         expiresAt: input.expiresAt,
         requestedBy: input.requestedBy,
       });
-      publish(approval);
+      await publish(approval);
       return approval;
     },
 
-    closeControl(approvalId, status) {
+    async closeControl(approvalId, status) {
       const pending = store.getApproval(db, approvalId);
       if (pending?.kind !== "dodok_control" || pending.status !== "pending") return undefined;
       // 만료는 런이 계속 돈다 — 대기 직전 상태로 돌린다. 취소는 런이 끝나는 중이다(cancelForRun 과 같다)
-      close([pending], status, status === "expired" ? "timeout" : "run-aborted", {
+      await close([pending], status, status === "expired" ? "timeout" : "run-aborted", {
         resumeRun: status === "expired",
       });
       return store.getApproval(db, approvalId);
     },
 
-    expireForRun(runId) {
+    async expireForRun(runId) {
       // 감시 타이머는 그 런의 **가장 이른** 만료 시각에 울린다 — 아직 만료되지 않은 승인은 Gateway 가 여전히
       // 기다리는 것이라 그대로 둔다. 쓸어 닫으면 사용자는 살아 있는 카드를 「만료됨」으로 보고 다시 누를 수도 없다
       const at = now().getTime();
@@ -440,7 +444,7 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
           "approval expired without a gateway verdict",
         );
       }
-      close(expired, "expired", "timeout", { resumeRun: true });
+      await close(expired, "expired", "timeout", { resumeRun: true });
     },
 
     earliestPendingExpiry(runId) {

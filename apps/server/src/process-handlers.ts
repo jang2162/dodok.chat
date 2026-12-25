@@ -35,7 +35,7 @@ export function installProcessHandlers(deps: {
 
   proc.on("unhandledRejection", (err) => {
     app.logger.error({ err, event: "ops.crash_rejection" }, "unhandled rejection");
-    app.ops.record({
+    void app.ops.record({
       kind: "crash_rejection",
       key: "process",
       severity: "error",
@@ -44,7 +44,7 @@ export function installProcessHandlers(deps: {
   });
   proc.on("uncaughtException", (err) => {
     app.logger.error({ err, event: "ops.crash_exception" }, "uncaught exception");
-    app.ops.record({
+    void app.ops.record({
       kind: "crash_exception",
       key: "process",
       severity: "error",

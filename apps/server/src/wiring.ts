@@ -139,8 +139,9 @@ export function createServices(deps: ServicesDeps): Services {
     logger,
     registry,
     workspaceId,
-    onSignal: (runId, signal) => void orchestrator.signal(runId, signal),
-    appendEvent: (runId, event) => void orchestrator.applyRunEvent(runId, event),
+    // 기다린다 — 승인을 닫은 쪽(만료 감시)이 런의 다음 상태를 보고 타이머를 다시 건다
+    onSignal: (runId, signal) => orchestrator.signal(runId, signal),
+    appendEvent: (runId, event) => orchestrator.applyRunEvent(runId, event),
     onControlSettled: (approval) => control?.onApprovalSettled(approval),
   });
   orchestrator = createOrchestrator({
@@ -152,7 +153,7 @@ export function createServices(deps: ServicesDeps): Services {
     timeouts: deps.timeouts,
     ...(deps.appOrigin === undefined ? {} : { appOrigin: deps.appOrigin }),
     onAgentMessage: (message) => router.routeMessage(message),
-    onRunEnded: (runId) => control?.onRunEnded(runId),
+    onRunEnded: async (runId) => control?.onRunEnded(runId),
   });
 
   const visibleRun = (runId: string, userId: string) => {

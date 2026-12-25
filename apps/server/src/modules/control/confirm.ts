@@ -56,7 +56,7 @@ export type Confirmations = {
   /** 승인 서비스가 확인 카드를 닫은 뒤 부른다(wiring.ts onControlSettled) */
   onApprovalSettled(approval: Approval): void;
   /** 런이 끝났다 — 그 런의 대기 카드를 cancelled 로 닫는다(오케스트레이터가 terminal 전이 전에 부른다) */
-  onRunEnded(runId: string): void;
+  onRunEnded(runId: string): Promise<void>;
 };
 
 type Waiter = { runId: string; settle(approval: Approval): void; timer: ReturnType<typeof setTimeout> };
@@ -67,24 +67,24 @@ export function createConfirmations(deps: ConfirmDeps): Confirmations {
   const bridgeTtlMs = deps.bridgeTtlMs ?? deps.ttlMs ?? CONTROL_CONFIRM_TTL_BRIDGE_MS;
   const waiters = new Map<string, Waiter>();
 
-  function expire(approvalId: string): void {
+  async function expire(approvalId: string): Promise<void> {
     try {
       // 닫히면 승인 서비스가 onApprovalSettled 로 되돌려 부른다 — 이미 닫혔으면(결정이 먼저 왔다) 아무것도 하지 않는다
-      deps.approvals.closeControl(approvalId, "expired");
+      await deps.approvals.closeControl(approvalId, "expired");
     } catch (err) {
       logger.error({ err, approvalId }, "control confirmation expire failed");
     }
   }
 
   return {
-    request(req) {
+    async request(req) {
       const run = getRun(db, req.runId);
       // 끝난 런에 카드를 열면 닫아 줄 런 종료가 다시 오지 않는다 — 주체를 만든 뒤 런이 끝났으면 여기서 거절한다
       if (!run || TERMINAL_STATUSES.has(run.status)) throw apiError("NOT_FOUND", "run is not open");
       const ttlMs = req.bridge === true ? bridgeTtlMs : defaultTtlMs;
       const agent = getAgent(db, req.agentId)?.handle ?? "unknown";
       const createdAt = deps.now();
-      const approval = deps.approvals.openControl({
+      const approval = await deps.approvals.openControl({
         runId: run.id,
         channelId: run.channelId,
         conversationId: run.conversationId,
@@ -119,9 +119,9 @@ export function createConfirmations(deps: ConfirmDeps): Confirmations {
       waiter.settle(approval);
     },
 
-    onRunEnded(runId) {
+    async onRunEnded(runId) {
       // 기억(waiters)이 아니라 행을 본다 — 이 프로세스가 기다리지 않는 카드(재시작 전에 연 것)도 닫는다
-      const pending = db
+      const pending = await db
         .select({ id: approvalsTable.id })
         .from(approvalsTable)
         .where(
@@ -134,7 +134,7 @@ export function createConfirmations(deps: ConfirmDeps): Confirmations {
         .all();
       for (const { id } of pending) {
         try {
-          deps.approvals.closeControl(id, "cancelled");
+          await deps.approvals.closeControl(id, "cancelled");
         } catch (err) {
           logger.error({ err, approvalId: id, runId }, "control confirmation cancel failed");
         }

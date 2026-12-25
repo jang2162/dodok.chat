@@ -127,6 +127,7 @@ describe("감시 — Gateway 마다 따로(가짜 시계)", () => {
       ["plugin_down", key(G1)],
     ]);
     adapter.upsertGateway({ ...G1, enabled: false });
+    await db.idle();
     expect(rows().filter((r) => r.resolvedAt === null)).toEqual([]);
 
     // 꺼진 동안 끊김을 재지 않는다 — 다시 켜서 끊겨 있으면 그때부터 잰다

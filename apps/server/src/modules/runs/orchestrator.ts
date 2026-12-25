@@ -234,7 +234,7 @@ export type OrchestratorDeps = {
    * 런이 끝난다(완료·중지·실패·타임아웃·부팅 정리 — terminal 전이마다 한 번, 전이 전에). 제어 서비스가 그 런의 확인 카드를 cancelled 로
    * 닫고 기다리던 도구 호출을 EXPIRED 로 끝낸다(wiring.ts 가 잇는다)
    */
-  onRunEnded?: (runId: string) => void;
+  onRunEnded?: (runId: string) => Promise<void>;
   now?: () => Date;
   timeouts?: Partial<RunTimeouts>;
   /** 웹 오리진(PUBLIC_URL) — buildInboundDeliver 가 트리거 글의 메시지 링크를 펼친다(메시지 링크 스펙). 없으면 펼치지 않는다 */
@@ -753,9 +753,9 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 대기에서 나오며 approval 슬롯이 지워지므로 여기서 다시 걸지 않으면 남은 승인이 감시 밖에 남는다.
    * 만료 시각이 이미 지난 행이 남았다면 닫기가 실패한 것이다(markApproval 오류) — 다시 걸면 0ms 로 도니 런 시계에 맡긴다.
    */
-  function expireApprovals(runId: string): void {
+  async function expireApprovals(runId: string): Promise<void> {
     try {
-      deps.approvals?.expireForRun(runId);
+      await deps.approvals?.expireForRun(runId);
     } catch (err) {
       logger.error({ err, runId }, "approval expiry failed");
     }
@@ -798,14 +798,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    * 런이 끝난다 — 남은 승인을 닫는다. **terminal 전이 전에** 불러야 APPROVAL_RESOLVED 가 타임라인에 남는다
    * (applyRunEvent 가 종료된 런의 이벤트를 드롭한다 — p2-t4 리뷰 이월 5).
    */
-  function cancelApprovals(runId: string): void {
+  async function cancelApprovals(runId: string): Promise<void> {
     try {
-      deps.onRunEnded?.(runId);
+      await deps.onRunEnded?.(runId);
     } catch (err) {
       logger.error({ err, runId }, "control cancel on run end failed");
     }
     try {
-      deps.approvals?.cancelForRun(runId, "run-aborted");
+      await deps.approvals?.cancelForRun(runId, "run-aborted");
     } catch (err) {
       logger.error({ err, runId }, "approval cancel on run end failed");
     }
@@ -965,7 +965,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     const prev = run.status;
     const ts = now();
     const started = prev === "queued" && STARTED.has(next);
-    if (terminal) cancelApprovals(runId); // 전이 전에 — 종료된 런의 이벤트는 드롭된다
+    if (terminal) await cancelApprovals(runId); // 전이 전에 — 종료된 런의 이벤트는 드롭된다
     const { updated, events } = await db.tx(async (tx) => {
       const updated = store.updateRun(tx, runId, {
         status: next,
@@ -2136,7 +2136,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         return;
       case "approval":
         // 상관·저장·중계는 승인 서비스가 한다(설계 4.2). ingest 는 던지지 않는다 — 한 건이 이벤트 루프를 끊지 않게
-        if (deps.approvals) deps.approvals.ingest(e.approval, from.provider, e.connectionId);
+        if (deps.approvals) await deps.approvals.ingest(e.approval, from.provider, e.connectionId);
         else logger.warn({ providerApprovalId: e.approval.providerApprovalId }, "approval without service");
         return;
       case "canonical":

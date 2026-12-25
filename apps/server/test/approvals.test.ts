@@ -660,7 +660,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const approvalId = (await requested).approval.id;
     const resolved = waitFor(socket, "approval.resolved");
 
-    app.services.approvals.cancelForRun(run.id, "run-aborted");
+    await app.services.approvals.cancelForRun(run.id, "run-aborted");
 
     expect((await resolved).approval).toMatchObject({
       id: approvalId,

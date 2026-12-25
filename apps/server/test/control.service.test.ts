@@ -1321,14 +1321,14 @@ describe("러너 제어 도구", () => {
     a.fake.onRunnerUpdate = () => ({ ok: true });
 
     // 오케스트레이터 순서 그대로 — onRunEnded 뒤 같은 틱에 종료 쓰기
-    const end = (runId: string) => {
-      app.control.onRunEnded(runId);
+    const end = async (runId: string) => {
+      await app.control.onRunEnded(runId);
       updateRun(app.db, runId, { status: "done", endedAt: new Date() });
     };
-    end(on.run.id);
+    await end(on.run.id);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(a.fake.updateRequests).toHaveLength(1);
-    end(other.run.id);
+    await end(other.run.id);
     await vi.waitFor(() => expect(a.fake.updateRequests).toHaveLength(2));
     expect(a.fake.updateRequests[1]).toEqual({ version: "9.9.9" });
     expect((await summary())?.updateQueued).toBeNull();
@@ -1340,7 +1340,7 @@ describe("러너 제어 도구", () => {
     expectOk(await write(on.principal, on.run.id, "request_runner_update", {}));
     expect((await inject("DELETE", `/runners/${a.id}/update-queue`)).statusCode).toBe(204);
     expect((await inject("DELETE", `/runners/${a.id}/update-queue`)).statusCode).toBe(404);
-    app.control.onRunEnded(on.run.id);
+    await app.control.onRunEnded(on.run.id);
     updateRun(app.db, on.run.id, { status: "done", endedAt: new Date() });
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(a.fake.updateRequests).toEqual([]);

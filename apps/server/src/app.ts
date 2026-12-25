@@ -288,13 +288,14 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 사건은 막히게 한 쪽마다 한 줄(key bridge:<path>) — 한 줄로 묶으면 detail 이 마지막 값으로 덮여 웹훅 소음(남의 틀린 토큰)이
     // 진짜 브리지 맞혀 보기를 가린다. detail.path 도 그대로 싣는다(러너 스펙 8장)
     let ops: OpsService;
-    const onAuthBlocked = (address: string, path: "bridge" | "runner" | "mcp" | "webhook") =>
-      ops.record({
+    const onAuthBlocked = (address: string, path: "bridge" | "runner" | "mcp" | "webhook"): void => {
+      void ops.record({
         kind: "bridge_auth_blocked",
         key: `bridge:${path}`,
         severity: "warn",
         detail: { ipPrefix: ipPrefix(address), path },
       });
+    };
     const onBridgeBlocked = (address: string) => onAuthBlocked(address, "bridge");
 
     // 기본 제네릭(FastifyBaseLogger)으로 추론되게 한다 — pino Logger 로 추론되면 FastifyInstance·플러그인 타입과 어긋난다.
@@ -451,7 +452,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
             control: new TokenBucket({ ...limits.runner.control, now: limitClock }),
           }),
           onLimited: (address, frame, dropped) =>
-            ops.record({
+            void ops.record({
               kind: "ratelimit",
               key: `runner:${frame}`,
               severity: "info",
@@ -774,7 +775,11 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       const held = latestPlugin.peek();
       if (!held.fresh)
         void latestPlugin.get().then((value) => {
-          if (value !== held.value) emitSetupStatus();
+          if (value !== held.value)
+            db.later(
+              async () => emitSetupStatus(),
+              (err) => logger.error({ err }, "setup status emit failed"),
+            );
         });
       return { value: held.value, failed: held.failed ?? false };
     };
@@ -825,11 +830,16 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       }
       bus.emit("connections.changed", {});
     };
+    /** 어댑터 이벤트가 띄우는 일 — 온 순서대로 구역 하나씩 */
+    const later: typeof db.later = (work, failed) => db.later(work, failed);
+    const eventFailed = (err: unknown) => logger.error({ err }, "adapter event handling failed");
     const offSetup = registry.onEvent((event) => {
       if (event.kind !== "setup") return;
-      emitSetupStatus();
-      // 러너가 붙거나 끊겼다 — 대기가 있는 러너를 판정한다(끊긴 사이 런이 끝났으면 다시 붙을 때 나간다)
-      updateQueue.onRunnersChanged();
+      later(async () => {
+        emitSetupStatus();
+        // 러너가 붙거나 끊겼다 — 대기가 있는 러너를 판정한다(끊긴 사이 런이 끝났으면 다시 붙을 때 나간다)
+        updateQueue.onRunnersChanged();
+      }, eventFailed);
     });
     undo.push({ step: "setup-events", run: () => offSetup() });
     undo.push({ step: "update-queue", run: () => updateQueue.close() });
@@ -1048,7 +1058,14 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     io.use((_socket, next) => (shuttingDown ? next(shuttingDownError()) : next()));
     // 접속 점(프로필 스펙 3.3) — 푸시 거르기의 소켓별 보임이 입력이다. 허브는 아래에서 바로 만든다(서로를 부른다)
     let presenceHub: PresenceHub | undefined;
-    const presence = createPresence({ onChange: (userId) => presenceHub?.recomputeUser(userId) });
+    const presence = createPresence({
+      // 소켓이 부른다 — 기다릴 사람이 없다
+      onChange: (userId) =>
+        db.later(
+          async () => presenceHub?.recomputeUser(userId),
+          (err) => logger.error({ err }, "presence recompute failed"),
+        ),
+    });
     /** 연결이 살아 있는 에이전트 — OpenClaw 는 그 Gateway 의 플러그인이 붙음, 러너는 묶인 토큰의 러너가 붙음 */
     const connectedAgentIds = (): ReadonlySet<string> => {
       const gateways = new Set(
@@ -1094,7 +1111,8 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
       bus.on("people.changed", () => hub.recomputeAll()),
       ...adapters.map((adapter) =>
         adapter.onEvent((e) => {
-          if (e.kind === "status" || e.kind === "setup") hub.recomputeAgents();
+          if (e.kind === "status" || e.kind === "setup")
+            later(async () => hub.recomputeAgents(), eventFailed);
         }),
       ),
     ];
@@ -1126,9 +1144,9 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     const watch = watchGatewayReconnecting(openclaw, bus, logger);
     undo.push({ step: "watch", run: () => watch.close() });
     // 운영 사건(스펙 5.2·5.3·3.1 run_failed) — 위 system.notice 감시와 따로 돈다. 부팅 정리(recoverOnBoot)가 닫는 런도 센다
-    const connections = watchConnections(openclaw, ops, deps.disconnectEventMs ?? DISCONNECT_EVENT_MS);
+    const connections = watchConnections(openclaw, ops, deps.disconnectEventMs ?? DISCONNECT_EVENT_MS, later);
     undo.push({ step: "connections", run: () => connections.close() });
-    const gatewayVersion = watchGatewayVersion(openclaw, { db, workspaceId, ops, logger });
+    const gatewayVersion = watchGatewayVersion(openclaw, { db, workspaceId, ops, logger, later });
     undo.push({ step: "gateway-version", run: () => gatewayVersion.close() });
     const runFailures = watchRunFailures(bus, ops);
     undo.push({ step: "run-failures", run: () => runFailures.close() });
@@ -1301,7 +1319,7 @@ export function watchGatewayReconnecting(
       w.timer = setTimeout(() => {
         w.timer = undefined;
         logger.warn({ delayMs, gatewayId: entry.id }, "gateway still reconnecting");
-        bus.emit("system.notice", {
+        void bus.emit("system.notice", {
           level: "warn",
           message: `OpenClaw Gateway 「${w.name}」에 연결하지 못하고 있습니다`,
         });

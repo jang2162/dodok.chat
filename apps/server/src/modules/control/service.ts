@@ -74,7 +74,7 @@ export type ControlService = {
   /** 도구 하나를 부른다. 절대 던지지 않는다 — 오류는 { ok: false, error: { code, message } }(ErrorCode 그대로) */
   call(principal: Principal, tool: string, args: unknown): Promise<ControlResult>;
   /** 런이 끝나면 오케스트레이터가 부른다 — 그 런의 대기 카드를 cancelled 로, 기다리던 호출은 EXPIRED */
-  onRunEnded(runId: string): void;
+  onRunEnded(runId: string): Promise<void>;
   /** 승인 서비스가 확인 카드를 닫은 뒤 부른다 — 기다리던 호출을 이어 가거나 끝낸다 */
   onApprovalSettled(approval: Approval): void;
 };
@@ -145,7 +145,7 @@ export function createControlService(deps: ControlDeps): ControlService {
 
   function limited(bucket: KeyedLimiter, p: Principal): boolean {
     if (bucket.take(principalKey(p))) return false;
-    deps.ops.record({ kind: "ratelimit", key: `control:${p.via}`, severity: "info" });
+    db.detached(() => void deps.ops.record({ kind: "ratelimit", key: `control:${p.via}`, severity: "info" }));
     return true;
   }
 
@@ -334,8 +334,8 @@ export function createControlService(deps: ControlDeps): ControlService {
       );
       return result;
     },
-    onRunEnded: (runId) => {
-      confirmations.onRunEnded(runId);
+    onRunEnded: async (runId) => {
+      await confirmations.onRunEnded(runId);
       // 업데이트 대기(T16) — 그 런의 러너에 남은 런이 없으면 종료 쓰기 뒤에 보낸다
       deps.runner?.updateQueue.onRunEnded(runId);
     },

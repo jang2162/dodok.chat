@@ -583,7 +583,7 @@ describe("확인 카드 — 재시작", () => {
     const { channel, agent, run } = openRun(app, app.ownerUserId);
     const createdAt = new Date();
     // 확인 서비스를 거치지 않고 행만 연다 — 재시작 전 프로세스가 열고 사라진 카드
-    const card = app.services.approvals.openControl({
+    const card = await app.services.approvals.openControl({
       runId: run.id,
       channelId: channel.id,
       conversationId: channelConversation(app.db, channel.id),
