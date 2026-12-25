@@ -733,10 +733,7 @@ describe("fakeAgentScript", () => {
     expect(texts).toEqual(
       expect.arrayContaining(["그래프입니다", "보고서입니다", "월간 보고서.pdf", "원본 열기"]),
     );
-    for (const text of texts) {
-      for (const keyword of DEV_FAKE_KEYWORDS)
-        expect(text, `${JSON.stringify(text)} ⊃ ${keyword}`).not.toContain(keyword);
-    }
+    expect(keywordHits(texts)).toEqual([]);
   });
   it("대본 소스의 text.includes 리터럴은 모두 DEV_FAKE_KEYWORDS 의 키워드를 담는다 — 인라인 조건에 새 키워드를 더하면 위 전수 검사가 따라가게", () => {
     const source = readFileSync(join(import.meta.dirname, "../scripts/dev-fake.ts"), "utf8");
@@ -1071,11 +1068,21 @@ describe("fakeRunnerScript", () => {
       }
     }
     expect(texts).toEqual(expect.arrayContaining([RUNNER_POST_TEXT, "더 설명해 주세요"]));
-    for (const text of texts)
-      for (const keyword of DEV_FAKE_KEYWORDS)
-        expect(text, `${JSON.stringify(text)} ⊃ ${keyword}`).not.toContain(keyword);
+    expect(keywordHits(texts)).toEqual([]);
   });
 });
+
+/**
+ * 키워드가 든 글마다 「글 ⊃ 키워드」 한 줄. 모든 글 × 모든 키워드를 보되 단언은 부르는 쪽이 한 번만 한다 — 러너 대본은 글이 2만 개쯤이라
+ * 짝마다 expect 를 부르면 그것만으로 몇 초가 걸려 느린 머신에서 시간 초과가 난다
+ */
+function keywordHits(texts: string[]): string[] {
+  return texts.flatMap((text) =>
+    DEV_FAKE_KEYWORDS.filter((keyword) => text.includes(keyword)).map(
+      (keyword) => `${JSON.stringify(text)} ⊃ ${keyword}`,
+    ),
+  );
+}
 
 /** 값 안의 문자열 잎을 모두 꺼낸다 */
 function stringsIn(value: unknown): string[] {
