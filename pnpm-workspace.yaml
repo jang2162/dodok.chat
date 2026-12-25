@@ -5,10 +5,12 @@ allowBuilds:
   "@google/genai": false
   "@prisma/client": false
   better-sqlite3: true
+  cpu-features: false
   esbuild: true
   koffi: false
   openclaw: false
   protobufjs: false
+  ssh2: false
   tree-sitter-bash: false
 # pnpm 11의 최소 배포 경과 시간 보호가 정확 핀 설치를 막을 때 자동 추가됨. 해당 버전이 충분히 오래되면 지워도 된다.
 minimumReleaseAgeExclude:
@@ -56,3 +58,5 @@ minimumReleaseAgeExclude:
   - "@develma/ui@0.9.0 || 0.10.1 || 0.11.0"
   - "@sillplate/config@0.2.0"
   - "@sillplate/http@0.2.1"
+  - "@sillplate/db@0.2.0"
+  - "@sillplate/testing@0.1.2"

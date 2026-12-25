@@ -1,0 +1,1235 @@
+import type {
+  ApprovalDecision,
+  Attachment,
+  AutomationKind,
+  AutomationSchedule,
+  AutomationStatus,
+  ComponentState,
+  ChannelKind,
+  ComponentsV1,
+  DmAccess,
+  MentionSet,
+  OpsEvent,
+  OpsEventKind,
+  OpsSeverity,
+  RelayPolicy,
+  RunnerBotDefinition,
+  RunnerEffort,
+  RunnerPermissionMode,
+  RunnerProgram,
+  SessionLayout,
+  SessionPolicy,
+  SidebarLayout,
+  StatusMode,
+  RunEvent,
+  RunUsage,
+  SystemMeta,
+} from "@dodok/shared";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  customType,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+/**
+ * PostgreSQL 의 스키마(0.3.0). 규칙은 계획서(docs/superpowers/specs/2026-12-25-saas-readiness-design.md) 「PostgreSQL 스키마」 절이다.
+ * - 조직의 테이블은 모두 `org_id` 를 갖고, 외래 키와 유일 제약과 인덱스가 그것으로 시작한다. 토큰 해시만 전체에서 하나다 — 해시로 조직을 찾는다
+ * - 새 조직 테이블은 그것을 만드는 마이그레이션에서 `core.enable_tenant_rls` 까지 부른다. 빠뜨리면 test/pg-isolation.test.ts 가 잡는다
+ * - `ON DELETE SET NULL` 은 drizzle-kit 이 만든 SQL 을 `SET NULL (부모 열)` 로 고친다 — 그대로 두면 `org_id` 까지 비우려다 실패한다
+ */
+
+/** 글자는 바이트 순으로 줄 세운다 — SQLite 와 같고, DB 의 로캘에 따라 달라지지 않는다 */
+const str = customType<{ data: string }>({ dataType: () => 'text COLLATE "C"' });
+/** 밀리초까지만 — JS Date 와 정확히 오간다 */
+const ts = (name: string) => timestamp(name, { withTimezone: true, precision: 3, mode: "date" });
+const json = <T>(name: string) => jsonb(name).$type<T>();
+
+// 로그인(Better Auth)의 넷은 사람의 것이라 org_id 가 없다. id 는 user 만 우리가 정한 UUID 다 — users.id 와 같다
+export const user = pgTable("user", {
+  id: uuid("id").primaryKey(),
+  name: str("name").notNull(),
+  email: str("email").notNull().unique(),
+  emailVerified: boolean("email_verified").default(false).notNull(),
+  image: str("image"),
+  createdAt: ts("created_at").defaultNow().notNull(),
+  updatedAt: ts("updated_at")
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+});
+
+export const session = pgTable(
+  "session",
+  {
+    id: str("id").primaryKey(),
+    expiresAt: ts("expires_at").notNull(),
+    token: str("token").notNull().unique(),
+    createdAt: ts("created_at").defaultNow().notNull(),
+    updatedAt: ts("updated_at")
+      .$onUpdate(() => new Date())
+      .notNull(),
+    ipAddress: str("ip_address"),
+    userAgent: str("user_agent"),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [index("session_userId_idx").on(table.userId)],
+);
+
+export const account = pgTable(
+  "account",
+  {
+    id: str("id").primaryKey(),
+    accountId: str("account_id").notNull(),
+    providerId: str("provider_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    accessToken: str("access_token"),
+    refreshToken: str("refresh_token"),
+    idToken: str("id_token"),
+    accessTokenExpiresAt: ts("access_token_expires_at"),
+    refreshTokenExpiresAt: ts("refresh_token_expires_at"),
+    scope: str("scope"),
+    password: str("password"),
+    createdAt: ts("created_at").defaultNow().notNull(),
+    updatedAt: ts("updated_at")
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [index("account_userId_idx").on(table.userId)],
+);
+
+export const verification = pgTable(
+  "verification",
+  {
+    id: str("id").primaryKey(),
+    identifier: str("identifier").notNull(),
+    value: str("value").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    createdAt: ts("created_at").defaultNow().notNull(),
+    updatedAt: ts("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [index("verification_identifier_idx").on(table.identifier)],
+);
+
+export const workspaces = pgTable("workspaces", {
+  /** 조직의 id 다 — 다른 테이블의 org_id 가 가리킨다 */
+  id: uuid("org_id").primaryKey(),
+  name: str("name").notNull(),
+  createdAt: ts("created_at").notNull(),
+  /** 운영 설정 { dailyRunLimit?, timeZone? } — 망가진 값도 읽을 수 있게 json 모드가 아니다(modules/ops/settings.ts 가 파싱) */
+  opsJson: str("ops_json").notNull().default("{}"),
+});
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").notNull(),
+    orgId: uuid("org_id").notNull(),
+    handle: str("handle").notNull(),
+    displayName: str("display_name").notNull(),
+    email: str("email"),
+    authProvider: str("auth_provider").notNull(),
+    avatarUrl: str("avatar_url"),
+    createdAt: ts("created_at").notNull(),
+    // 상태(프로필 스펙 2장) — 수동 모드·만료는 본인에게만 간다(people.changed 에 싣지 않는다). until 이 지난 값은 없는 것으로 읽는다
+    statusMode: str("status_mode").$type<StatusMode>().notNull().default("auto"),
+    statusModeUntil: ts("status_mode_until"),
+    statusEmoji: str("status_emoji"),
+    statusText: str("status_text"),
+    statusTextUntil: ts("status_text_until"),
+    // 방해 금지여도 도구 승인 푸시는 받는다(결정 7 — 승인을 놓치면 런이 멈춰 기다린다)
+    dndAllowApprovals: boolean("dnd_allow_approvals").notNull().default(true),
+  },
+  (t) => [
+    uniqueIndex("users_ws_handle").on(t.orgId, t.handle),
+    // email 이 NULL 인 행은 여럿이어도 된다 — SQLite 는 유일 인덱스에서 NULL 을 서로 다르게 본다
+    uniqueIndex("users_ws_email").on(t.orgId, t.email),
+    primaryKey({ columns: [t.orgId, t.id] }),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+  ],
+);
+
+export const memberships = pgTable(
+  "memberships",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    role: str("role").notNull(),
+    /**
+     * 비활성화한 시각 — null 이면 활성. 비활성 membership 은 인증 자리(auth/roles.ts roleOf)가 없는 것처럼 본다. 역할·채널 참여는
+     * 남아 다시 활성화하면 그대로 돌아온다(채널 보관·멤버 비활성화 스펙 「멤버 비활성화」 절)
+     */
+    deactivatedAt: ts("deactivated_at"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
+  },
+  (t) => [
+    uniqueIndex("memberships_ws_user").on(t.orgId, t.userId),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+/**
+ * OpenClaw Gateway 연결(멀티 Gateway 스펙 「gateways (새 표)」 절) — id 가 어댑터 계약의 연결 id 다. token 은 Gateway 공유 토큰 평문(결정 4 — 같은 DODOK_DATA_DIR 의
+ * 디바이스 아이덴티티도 평문이다). API 응답·로그·사건·wire 에 싣지 않는다. owner_user_id 는 그 연결의 주인(만든 사람), approved_at 이
+ * 비어 있으면 서버가 접속하지 않는다(연결 탭 통합 스펙 5.1·5.4 — member 가 만든 것은 admin 이상의 승인 뒤에)
+ */
+export const gateways = pgTable(
+  "gateways",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    name: str("name").notNull(),
+    url: str("url").notNull(),
+    token: str("token").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    ownerUserId: uuid("owner_user_id"),
+    approvedAt: ts("approved_at"),
+    approvedBy: uuid("approved_by"),
+    lastVersion: str("last_version"),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("gateways_ws_name").on(t.orgId, t.name),
+    unique("gateways_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.orgId, t.ownerUserId], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.orgId, t.approvedBy], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+export const agents = pgTable(
+  "agents",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    provider: str("provider").notNull(),
+    providerAgentId: str("provider_agent_id").notNull(),
+    handle: str("handle").notNull(),
+    name: str("name").notNull(),
+    avatarUrl: str("avatar_url"),
+    basePrompt: str("base_prompt"),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: ts("created_at").notNull(),
+    // 러너 에이전트가 묶인 러너 토큰 — 그 토큰의 러너만 맡는다(만들 때 프로젝트의 러너로 정한다). 폐기돼도 남는다
+    runnerTokenId: uuid("runner_token_id"),
+    // OpenClaw 에이전트를 맡은 Gateway — null 이면 연결이 빈 에이전트(Gateway 를 지웠다 — 옮기기를 기다린다)
+    gatewayId: uuid("gateway_id"),
+    // 보관(삭제)한 시각 — null 이면 살아 있다. 보관해도 행·핸들·채널 참여·세션은 남아 되살리면 그대로 돌아온다
+    archivedAt: ts("archived_at"),
+    // 누가 이 에이전트와 DM 을 여나(shared DmAccess) — 기본 admins: 러너 에이전트는 누군가의 머신에서 도구를 돌린다(에이전트 DM 스펙 결정 4)
+    dmAccess: str("dm_access").$type<DmAccess>().notNull().default("admins"),
+    // 러너 에이전트가 돌리는 프로그램 — 러너면 값(서비스가 지킨다), OpenClaw 면 null
+    program: str("program").$type<RunnerProgram>(),
+    // 러너 에이전트의 프로젝트(러너 일반화 계획 판정 PR4). DB 는 nullable — 「보관되지 않은 러너 에이전트는 프로젝트가 있다」는 서비스가
+    // 지킨다(0031 이 프로젝트 없는 옛 러너 에이전트를 보관했다). 금지 도구와 함께 run.start.agent 의 에이전트 쪽 정본 — 모델·effort·권한
+    // 모드는 대화마다(conversation_agent_settings), 없으면 아래 「새 세션 시작값」(세션 설정 스펙 S10)
+    runnerProjectId: uuid("runner_project_id"),
+    // 러너 봇의 정의(러너 봇 스펙 B2·B3) — not null 이면 봇이다(B11): runner_project_id 는 null 이고 봇 폴더(러너의 botsDir/<provider_agent_id>)
+    // 에서 돈다. 프로젝트 없는 옛 러너 에이전트(0031)는 이 칸도 null 이다 — 봇에는 「옛 것」 뜻을 쓰지 않는다
+    runnerBot: json<RunnerBotDefinition>("runner_bot"),
+    disallowedToolsJson: json<string[]>("disallowed_tools_json").notNull().default([]),
+    // 러너 에이전트의 「작업 디렉터리 밖 접근 허용」 — run.start.agent.allowOutsideWorkdir. 러너 천장이 열어야 런에 쓰인다(어댑터·러너가 거절)
+    allowOutsideWorkdir: boolean("allow_outside_workdir").notNull().default(false),
+    // 새 세션 시작값 — 설정 행이 없는 대화가 이 값으로 돈다. 모두 null 이면 프로그램 기본·권한 「기본」(min(default, 러너 상한))
+    sessionDefaultModel: str("session_default_model"),
+    sessionDefaultEffort: str("session_default_effort").$type<RunnerEffort>(),
+    sessionDefaultPermissionMode: str("session_default_permission_mode").$type<RunnerPermissionMode>(),
+    // 만든 사람(소유자) — 기록 전에 만든 에이전트는 null(마이그레이션이 채우지 않는다 — 사실이 아닌 기록이 생긴다). 따로 권한은 없다
+    createdBy: uuid("created_by"),
+    // base_prompt(에이전트 지시)가 바뀔 때만 +1 — 러너 세션이 이 값과 다르게 시작했으면 새로 연다(계획 판정 PR2)
+    instructionsRevision: integer("instructions_revision").notNull().default(0),
+    // 런 상한(분) — null 이면 상한이 없다(기본). 사람 「중지」·queued·finalizing 상한은 이 값과 따로다
+    runTimeoutMinutes: integer("run_timeout_minutes"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
+  },
+  (t) => [
+    uniqueIndex("agents_ws_handle").on(t.orgId, t.handle),
+    // 에이전트의 정체는 「연결 + 제공자 쪽 id」다 — 두 Gateway 의 main 은 둘 다 등록된다. 러너는 id 로 에이전트를 가져가므로 워크스페이스에 하나.
+    // 대소문자 무시는 등록(createAgent)이 본다
+    uniqueIndex("agents_openclaw_gateway_agent")
+      .on(t.orgId, t.gatewayId, t.providerAgentId)
+      .where(sql`provider = 'openclaw'`),
+    uniqueIndex("agents_runner_ws_agent")
+      .on(t.orgId, t.provider, t.providerAgentId)
+      .where(sql`provider = 'runner'`),
+    unique("agents_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({
+      columns: [t.orgId, t.runnerTokenId],
+      foreignColumns: [runnerTokens.orgId, runnerTokens.id],
+    }),
+    foreignKey({ columns: [t.orgId, t.gatewayId], foreignColumns: [gateways.orgId, gateways.id] }).onDelete(
+      "set null",
+    ),
+    foreignKey({
+      columns: [t.orgId, t.runnerProjectId],
+      foreignColumns: [runnerProjects.orgId, runnerProjects.id],
+    }),
+    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+export const channels = pgTable(
+  "channels",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    name: str("name").notNull(),
+    topic: str("topic"),
+    prompt: str("prompt"),
+    relayPolicy: json<RelayPolicy>("relay_policy_json").notNull(),
+    visibility: str("visibility").notNull(),
+    createdBy: uuid("created_by").notNull(),
+    lastSeq: integer("last_seq").notNull().default(0), // 메시지 seq 카운터
+    promptRevision: integer("prompt_revision").notNull().default(1), // prompt·promptOverride·relayPolicy 가 바뀔 때마다 +1
+    createdAt: ts("created_at").notNull(),
+    // 보관한 시각 — null 이면 살아 있다. 보관해도 메시지·스레드·런·멤버·세션·첨부는 남아 보관 해제하면 그대로 돌아온다
+    archivedAt: ts("archived_at"),
+    // 누가 새 세션을 만드나(채널 세션 스펙 「권한」 장) — 세션 관리자는 channel_members.role
+    sessionPolicy: json<SessionPolicy>("session_policy_json").notNull().default({ create: "members" }),
+    // dm 이면 주인 사람 하나 + 에이전트 하나의 1:1 — 읽기 판정은 auth/channel-access.ts 한 곳이다. 두 id 는 dm 일 때만 값이 있다
+    kind: str("kind").$type<ChannelKind>().notNull().default("channel"),
+    dmOwnerId: uuid("dm_owner_id"),
+    dmAgentId: uuid("dm_agent_id"),
+    // direct 의 참여자 묶음 열쇠(사람 간 DM 스펙 3.1) — 만드는 함수는 modules/directs/service.ts directKey 하나. direct 가 아니면 null
+    directKey: str("direct_key"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
+  },
+  // (주인, 에이전트)마다 DM 하나, 참여자 묶음마다 direct 하나 — 동시에 두 번 열어도 행은 하나다
+  (t) => [
+    uniqueIndex("channels_dm_pair")
+      .on(t.orgId, t.dmOwnerId, t.dmAgentId)
+      .where(sql`kind = 'dm'`),
+    uniqueIndex("channels_direct_key")
+      .on(t.orgId, t.directKey)
+      .where(sql`kind = 'direct'`),
+    unique("channels_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.orgId, t.dmOwnerId], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.orgId, t.dmAgentId], foreignColumns: [agents.orgId, agents.id] }),
+  ],
+);
+
+/**
+ * 채널 아래의 대화(세션 — 채널 세션 스펙 2.1). 채널의 메시지·런·에이전트 세션은 모두 대화 하나에 속한다. 0025 가 기존 채널마다
+ * id 가 그 채널 id 와 같은 「이전 대화」를 만들었다 — 저장된 세션 키(`…:channel:<id>`)가 새로 계산한 키와 그대로 맞는다
+ */
+export const conversations = pgTable(
+  "conversations",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    title: str("title").notNull(),
+    titleSource: str("title_source").notNull(), // "user" | "auto"
+    createdByType: str("created_by_type").notNull(), // "user" | "automation" | "agent"(서브세션을 연 에이전트)
+    createdById: uuid("created_by_id").notNull(), // 사용자 id 또는 자동화 id — FK 가 아니다(자동화를 지워도 대화는 남는다)
+    createdAt: ts("created_at").notNull(),
+    lastMessageAt: ts("last_message_at"), // 목록 정렬(최근 활동순). 메시지가 없으면 null
+    lastSeq: integer("last_seq").notNull().default(0), // 이 대화에 마지막으로 저장된 메시지의 seq(채널 seq 를 같이 쓴다)
+    closedAt: ts("closed_at"), // null 이면 열림
+    closedBy: uuid("closed_by"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
+    // 서브세션(서브세션 스펙) — 부모 대화가 있으면 서브세션이다. 최상위 세션은 부모·출발 글·브리프가 null, depth 0
+    parentConversationId: uuid("parent_conversation_id"),
+    originMessageId: uuid("origin_message_id"), // 서브세션을 연 본 세션 쪽 글(앵커 글) — FK 가 아니다
+    depth: integer("depth").notNull().default(0),
+    brief: str("brief"),
+    resultText: str("result_text"), // 닫을 때의 결과(예약 때 먼저 저장한다)
+    closePendingRunId: uuid("close_pending_run_id"), // close_subsession 을 부른 런 — 그 런이 끝나면 닫힌다(닫기 예약)
+    attentionNotifiedAt: ts("attention_notified_at"), // 「확인 필요」 알림을 보낸 시각 — 새 런이 서면 비운다(알림 중복 방지)
+  },
+  (t) => [
+    index("conversations_channel_open_recent").on(t.orgId, t.channelId, t.closedAt, t.lastMessageAt),
+    index("conversations_parent").on(t.orgId, t.parentConversationId),
+    unique("conversations_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    foreignKey({
+      columns: [t.orgId, t.parentConversationId],
+      foreignColumns: [t.orgId, t.id],
+    }),
+  ],
+);
+
+/**
+ * 서브세션의 참여 에이전트(서브세션 스펙 「데이터」) — 맡은 에이전트(delegatee)와 위임자(delegator). 사람이 연 서브세션은 delegatee 만.
+ * 서브세션에서는 이 에이전트만 자동 응답한다
+ */
+export const subsessionAgents = pgTable(
+  "subsession_agents",
+  {
+    orgId: uuid("org_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    role: str("role").notNull().$type<"delegatee" | "delegator">(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.conversationId, t.agentId] }),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+export const agentSessions = pgTable(
+  "agent_sessions",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    sessionKey: str("session_key").notNull(), // agent:<providerAgentId>:dodok:channel:<conversationId>[:thread:<rootId>] — shared dodokSessionKey
+    promptRevisionAtStart: integer("prompt_revision_at_start").notNull(), // 세션이 마지막으로 새로 시작됐을 때(첫 턴·리셋 뒤)의 채널 프롬프트 리비전
+    instructionsRevisionAtStart: integer("instructions_revision_at_start").notNull().default(0), // 같은 때의 에이전트 지시 리비전(agents.instructions_revision)
+    providerSessionId: str("provider_session_id"), // sessionId (리셋 뒤에도 유지되므로 식별용으로만)
+    historyCursor: str("history_cursor"), // chat.history deltaCursor (오면 저장, 최적화용)
+    lastSyncedAt: ts("last_synced_at"),
+    threadRootId: uuid("thread_root_id"), // 스레드 하위 세션이면 그 루트 메시지 id, 채널 세션은 null
+    // 이 시각 뒤에 달린 리액션만 다음 런에 싣는다. null 이면 실을 것이 없는 것으로 읽는다 — 옛 리액션을 한꺼번에 싣는 쪽으로 틀리지 않게
+    reactionsSeenAt: ts("reactions_seen_at"),
+    // 대화 세션만 — 이 시각 뒤에 그 대화의 스레드에 달린 답글을 다음 런의 「스레드 소식」에 싣는다(리액션 커서와 범위가 달라 따로 둔다).
+    // null 이면 싣지 않고 지금으로 채운다. 스레드 세션 행에도 열은 있지만 쓰지 않는다
+    threadRepliesSeenAt: ts("thread_replies_seen_at"),
+    // 이 세션에 지난번 받아들여진 런이 실은 마지막 글(트리거 글·상호작용이면 카드가 달린 글)의 시각 — 다음 런의 context.deliveredUpTo.
+    // 받는 쪽이 세션을 이어 간다고 확신할 때만 그 시각까지의 글과 자기 글을 빼고 싣는다. null 이면 싣지 않는다(새 세션·리셋 뒤 — 전부)
+    deliveredUpTo: ts("delivered_up_to"),
+    // 이 시각 뒤에 고쳐지거나 지워진 글(그 세션이 이미 받았을 수 있는 것)을 다음 런의 「고쳐지거나 지워진 글」에 싣는다(메시지 수정·삭제 5.4).
+    // null 이면 싣지 않고 지금으로 채운다 — 리액션 커서와 같은 규칙
+    editsSeenAt: ts("edits_seen_at"),
+  },
+  (t) => [
+    uniqueIndex("agent_sessions_conversation_agent_thread").on(
+      t.orgId,
+      t.conversationId,
+      t.agentId,
+      t.threadRootId,
+    ),
+    // SQLite 유일 인덱스는 NULL 끼리를 서로 다르다고 봐서 위 인덱스만으로는 대화 세션 행이 둘 생길 수 있다 — 대화 세션만 따로 막는다.
+    // coalesce 표현식 인덱스는 drizzle-kit 이 쉼표에서 SQL 을 깨뜨린다. onConflict 는 targetWhere 로 이 인덱스를 고른다(sessions/service.ts)
+    uniqueIndex("agent_sessions_conversation_session")
+      .on(t.orgId, t.conversationId, t.agentId)
+      .where(sql`thread_root_id IS NULL`),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }),
+  ],
+);
+
+/**
+ * 대화 × 러너 에이전트의 세션 설정(세션 설정 스펙 5.1) — 행이 없으면 에이전트의 「새 세션 시작값」. null 은 「기본」이다. 채널에서
+ * 에이전트를 빼거나 보관해도 남고(다시 넣으면 돌아온다), 대화와 함께 지워진다
+ */
+export const conversationAgentSettings = pgTable(
+  "conversation_agent_settings",
+  {
+    orgId: uuid("org_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    model: str("model"),
+    effort: str("effort").$type<RunnerEffort>(),
+    permissionMode: str("permission_mode").$type<RunnerPermissionMode>(),
+    updatedBy: uuid("updated_by"),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.conversationId, t.agentId] }),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.orgId, t.updatedBy], foreignColumns: [users.orgId, users.id] }).onDelete(
+      "set null",
+    ),
+  ],
+);
+
+/**
+ * 세션에 초대한 에이전트(세션 에이전트 초대 스펙 5.1) — 채널 멤버가 아닌 에이전트를 일반 채널의 대화 하나(와 그 스레드)에만 부른다.
+ * 채널 멤버(channel_members)와 따로 둬 기본이 「다른 세션에는 안 보임」이다. 대화·에이전트와 함께 지워지고, 보관한 에이전트의 행은
+ * 남아 되살리면 돌아온다. 그 에이전트를 채널 멤버로 넣으면 그 채널의 행을 지운다(I12)
+ */
+export const conversationAgents = pgTable(
+  "conversation_agents",
+  {
+    orgId: uuid("org_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    invitedBy: uuid("invited_by"),
+    invitedAt: ts("invited_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.conversationId, t.agentId] }),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.orgId, t.invitedBy], foreignColumns: [users.orgId, users.id] }).onDelete(
+      "set null",
+    ),
+  ],
+);
+
+export const channelMembers = pgTable(
+  "channel_members",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    memberType: str("member_type").notNull(),
+    memberId: uuid("member_id").notNull(),
+    promptOverride: str("prompt_override"),
+    autoRespond: boolean("auto_respond").notNull().default(false),
+    aliases: json<string[]>("aliases_json").notNull().default([]),
+    // 사람 행만 — "member" | "manager"(그 채널의 세션 관리자, 채널 세션 스펙 「권한」 장). 에이전트 행은 null
+    role: str("role"),
+    joinedAt: ts("joined_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("channel_members_unique").on(t.orgId, t.channelId, t.memberType, t.memberId),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+  ],
+);
+
+/**
+ * 사용자 × 대화(세션)의 읽음 위치(읽지 않음 스펙 「channel_reads (새 표·새 마이그레이션)」 절을 채널 세션 계획 태스크 7 이 대화 단위로 옮긴 것) —
+ * last_read_seq 는 커지기만 하고 그 대화의 last_seq 로 깎는다(modules/reads/store.ts markRead). seq 는 채널 하나의 번호라 채널 단위로 두면
+ * 세션 A 의 읽음이 seq 가 더 낮은 B 의 글까지 읽음으로 만든다. 행이 없으면 0 으로 본다. 비활성화·보관·닫기는 행을 건드리지 않는다
+ */
+export const conversationReads = pgTable(
+  "conversation_reads",
+  {
+    orgId: uuid("org_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    lastReadSeq: integer("last_read_seq").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.userId, t.conversationId] }),
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const messages = pgTable(
+  "messages",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    seq: integer("seq").notNull(),
+    kind: str("kind").notNull(),
+    authorType: str("author_type").notNull(),
+    authorId: uuid("author_id"),
+    bodyMd: str("body_md").notNull(),
+    mentions: json<MentionSet>("mentions_json").notNull(),
+    attachments: json<Attachment[]>("attachments_json").notNull().default([]),
+    components: json<ComponentsV1>("components_json"),
+    componentState: json<ComponentState>("component_state_json"),
+    systemMeta: json<SystemMeta>("system_meta_json"),
+    replyTo: uuid("reply_to"),
+    runId: uuid("run_id"),
+    clientMsgId: str("client_msg_id"),
+    externalId: str("external_id"),
+    threadRootId: uuid("thread_root_id"), // 스레드 답글이면 같은 대화의 루트(thread_root_id 가 null 인 메시지) id
+    // 1 = 채널(세션) 타임라인에도 보이는 사람 스레드 답글(스레드 글 채널에도 보이기 설계). 사람 답글에만 1 이 된다
+    alsoInChannel: integer("also_in_channel").notNull().default(0),
+    createdAt: ts("created_at").notNull(),
+    editedAt: ts("edited_at"),
+    // 지운 글(메시지 수정·삭제 스펙 5.1) — 행은 남기고(스레드 답글·흔적 줄이 기댄다) 본문·첨부·반응을 비운다. deleted_by 는 지운 사람(user id) —
+    // 에이전트 알림의 by. 되살리는 길은 없다
+    deletedAt: ts("deleted_at"),
+    deletedBy: uuid("deleted_by"),
+  },
+  (t) => [
+    uniqueIndex("messages_channel_seq").on(t.orgId, t.channelId, t.seq),
+    uniqueIndex("messages_author_client_msg").on(t.orgId, t.authorId, t.clientMsgId),
+    uniqueIndex("messages_external_id").on(t.orgId, t.externalId),
+    index("messages_run").on(t.orgId, t.runId),
+    index("messages_channel_thread_seq").on(t.orgId, t.channelId, t.threadRootId, t.seq),
+    index("messages_conversation_thread_seq").on(t.orgId, t.conversationId, t.threadRootId, t.seq),
+    // 세션 타임라인(listMessages channel 범위) — 루트 + 채널에도 보낸 답글을 대화 안 seq 순으로. 조건이 질의와 같아야 SQLite 가 탄다
+    index("messages_conversation_channel_seq")
+      .on(t.orgId, t.conversationId, t.seq)
+      .where(sql`thread_root_id IS NULL OR also_in_channel = 1`),
+    unique("messages_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }),
+  ],
+);
+
+/** 첨부(스펙 4.1). message_id 가 null 이면 아직 묶이지 않은 업로드다. 블롭은 sha256 이름으로 디스크에 한 번만 */
+export const attachments = pgTable(
+  "attachments",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    uploaderType: str("uploader_type").notNull(), // "user" | "bridge"
+    uploaderId: uuid("uploader_id"), // 사용자 id, 러너가 올렸으면 러너 토큰 id, 플러그인(브리지)이면 null
+    // 플러그인이 올렸으면 그 브리지 토큰의 Gateway — 그 Gateway 만 읽고 정본에 묶는다(멀티 Gateway 스펙 「브리지 첨부 범위」 절). Gateway 를 지우면 비어
+    // 아무도 묶지 못한다(러너 정본은 uploader_id 가 자기 토큰인 것만 묶는다)
+    gatewayId: uuid("gateway_id"),
+    kind: str("kind").notNull(), // "image" | "file"
+    name: str("name").notNull(),
+    mime: str("mime").notNull(),
+    size: integer("size").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    sha256: str("sha256").notNull(),
+    messageId: uuid("message_id"),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    index("attachments_message").on(t.orgId, t.messageId),
+    index("attachments_sha256").on(t.orgId, t.sha256),
+    index("attachments_unbound").on(t.orgId, t.messageId, t.createdAt),
+    // 파일함 목록(GET /attachments)의 채널 거름 — 읽을 수 있는 채널 IN (…) 으로 첨부를 고르고 메시지에 잇는다
+    index("attachments_channel_message").on(t.orgId, t.channelId, t.messageId),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    foreignKey({ columns: [t.orgId, t.gatewayId], foreignColumns: [gateways.orgId, gateways.id] }).onDelete(
+      "set null",
+    ),
+    foreignKey({ columns: [t.orgId, t.messageId], foreignColumns: [messages.orgId, messages.id] }),
+  ],
+);
+
+export const runs = pgTable(
+  "runs",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    triggerKind: str("trigger_kind").notNull(),
+    triggerMessageId: uuid("trigger_message_id"),
+    triggerInteractionId: uuid("trigger_interaction_id"),
+    rootMessageId: uuid("root_message_id").notNull(),
+    relayDepth: integer("relay_depth").notNull().default(0),
+    parentRunId: uuid("parent_run_id"),
+    sessionKey: str("session_key").notNull(),
+    providerRunId: str("provider_run_id"),
+    status: str("status").notNull(),
+    hasCanonical: boolean("has_canonical").notNull().default(false),
+    finalSource: str("final_source"),
+    usage: json<RunUsage>("usage_json"),
+    // connectionClosed — 어댑터가 연결을 닫으며 닫은 런(재시작 뒤에도 늦은 정본을 가른다, runs/orchestrator.ts onCanonical)
+    error: json<{ code: string; message: string; connectionClosed?: true }>("error_json"),
+    relayHash: str("relay_hash"), // hash(from, to, 정규화 본문)
+    threadRootId: uuid("thread_root_id"), // 스레드 런이면 그 루트 메시지 id
+    // 그 런을 맡은 연결(OpenClaw Gateway id·러너 토큰 id) — 만들 때 에이전트 행의 연결, send 가 돌려준 값으로 덮는다. 에이전트를
+    // 옮겨도 옛 런의 대조가 흔들리지 않게 런에 남긴다. 세션 키가 같은 두 Gateway 의 런을 이것으로 가른다
+    connectionId: uuid("connection_id"),
+    // 그 런을 시킨 사람(제어 MCP 스펙 「그 런을 시킨 사람」 절) — 채널 안 에이전트의 제어 도구가 이 사람의 지금 역할을 빌린다.
+    // null 이면 시킨 사람이 없다(자동화 글로 시작한 사슬·이 열 전의 런) — 읽기 도구만. 정하는 곳은 runs/orchestrator.ts requesterOf
+    requestedBy: uuid("requested_by"),
+    // 추가 응답 런(trigger_kind background)이면 그 작업을 띄운 원래 런(백그라운드 작업 스펙 5.5) — 그 밖은 null
+    backgroundOriginRunId: uuid("background_origin_run_id"),
+    createdAt: ts("created_at").notNull(),
+    startedAt: ts("started_at"),
+    endedAt: ts("ended_at"),
+  },
+  (t) => [
+    // 제공자 런 id 는 연결 안에서만 유일하다 — 두 Gateway 가 같은 id 를 낼 수 있다
+    uniqueIndex("runs_connection_provider_run").on(t.orgId, t.connectionId, t.providerRunId),
+    index("runs_channel_created").on(t.orgId, t.channelId, t.createdAt),
+    index("runs_conversation_created").on(t.orgId, t.conversationId, t.createdAt),
+    index("runs_root").on(t.orgId, t.rootMessageId),
+    // 묶음 rootRuns — 그 글이 부른 런(service withRootRuns)
+    index("runs_trigger").on(t.orgId, t.triggerMessageId),
+    index("runs_session_status").on(t.orgId, t.sessionKey, t.status),
+    index("runs_connection_session_status").on(t.orgId, t.connectionId, t.sessionKey, t.status),
+    unique("runs_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }),
+  ],
+);
+
+// 위임 — 에이전트 런이 낸 글 M 이 다른 에이전트 런을 부른 것(위임 모아 받기 스펙). id 는 M 의 id. 구성원이 모두 끝나거나 마감이
+// 지나면 위임자를 정리 런(trigger_kind gather) 하나로 깨운다. 결과 본문은 대화 글로 남기지 않고 result_text 에 둔다
+export const delegations = pgTable(
+  "delegations",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    channelId: uuid("channel_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    threadRootId: uuid("thread_root_id"),
+    delegatorAgentId: uuid("delegator_agent_id").notNull(),
+    delegatorRunId: uuid("delegator_run_id").notNull(),
+    status: str("status").notNull(),
+    deadlineAt: ts("deadline_at"), // null 이면 마감 없음(서브세션 스펙 「시간 초과」)
+    timedOut: boolean("timed_out").notNull().default(false),
+    wakeRunId: uuid("wake_run_id"),
+    resultText: str("result_text"),
+    gatheredBy: uuid("gathered_by"), // 「지금까지로 정리」를 누른 사람 — FK 가 아니다
+    createdAt: ts("created_at").notNull(),
+    closedAt: ts("closed_at"),
+  },
+  (t) => [
+    index("delegations_conversation_status").on(t.orgId, t.conversationId, t.status),
+    index("delegations_delegator_run").on(t.orgId, t.delegatorRunId),
+    index("delegations_wake_run").on(t.orgId, t.wakeRunId),
+    unique("delegations_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }),
+    foreignKey({ columns: [t.orgId, t.delegatorAgentId], foreignColumns: [agents.orgId, agents.id] }),
+  ],
+);
+
+// 위임 구성원 — 칸(position)마다 런 하나, 서브세션 하나(subsession_id) 또는 처음부터 막힘(blocked_reason) 가운데 정확히 하나.
+// 다시 실행·이어 가기는 run_id 를 갈아 끼운다
+export const delegationMembers = pgTable(
+  "delegation_members",
+  {
+    orgId: uuid("org_id").notNull(),
+    delegationId: uuid("delegation_id").notNull(),
+    position: integer("position").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    runId: uuid("run_id"),
+    subsessionId: uuid("subsession_id"), // FK 가 아니다 — 대화를 지워도 위임 기록은 남는다
+    blockedReason: str("blocked_reason"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.delegationId, t.position] }),
+    index("delegation_members_run").on(t.orgId, t.runId),
+    index("delegation_members_subsession").on(t.orgId, t.subsessionId),
+    foreignKey({
+      columns: [t.orgId, t.delegationId],
+      foreignColumns: [delegations.orgId, delegations.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const runEvents = pgTable(
+  "run_events",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    runId: uuid("run_id").notNull(),
+    seq: integer("seq").notNull(),
+    type: str("type").notNull(),
+    payload: json<RunEvent>("payload_json").notNull(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("run_events_run_seq").on(t.orgId, t.runId, t.seq),
+    foreignKey({ columns: [t.orgId, t.runId], foreignColumns: [runs.orgId, runs.id] }),
+  ],
+);
+
+export const componentInteractions = pgTable(
+  "component_interactions",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    messageId: uuid("message_id").notNull(),
+    componentId: str("component_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    blockId: str("block_id"),
+    itemId: str("item_id").notNull(),
+    values: json<Record<string, unknown>>("values_json").notNull(),
+    createdAt: ts("created_at").notNull(),
+    deliveredAt: ts("delivered_at"),
+  },
+  (t) => [
+    index("component_interactions_message").on(t.orgId, t.messageId),
+    foreignKey({ columns: [t.orgId, t.messageId], foreignColumns: [messages.orgId, messages.id] }),
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+/**
+ * 사람이 메시지에 단 리액션 — 한 사람이 같은 이모지는 한 번뿐. created_at 은 에이전트에게 안 알린 것을 가르는 커서 비교에 쓴다.
+ * 사용자 행은 지워지지 않으므로(비활성화) 사용자 cascade 는 정합성용이다
+ */
+export const messageReactions = pgTable(
+  "message_reactions",
+  {
+    orgId: uuid("org_id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    emoji: str("emoji").notNull(),
+    // 같은 시각에 단 것의 순서 — SQLite 에서는 rowid 였다
+    position: bigint("position", { mode: "number" }).generatedAlwaysAsIdentity(),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.messageId, t.userId, t.emoji] }),
+    index("message_reactions_message").on(t.orgId, t.messageId),
+    index("message_reactions_created").on(t.orgId, t.createdAt),
+    foreignKey({ columns: [t.orgId, t.messageId], foreignColumns: [messages.orgId, messages.id] }).onDelete(
+      "cascade",
+    ),
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }).onDelete("cascade"),
+  ],
+);
+
+/** 승인 계약(shared `Approval`, 설계 3.1)에 맞춘다. `runId` 는 없을 수 있다 — 승인 페이로드에 runId 가 없어 sessionKey 로 상관한다(스파이크 3.2). */
+export const approvals = pgTable(
+  "approvals",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    providerApprovalId: str("provider_approval_id").notNull(),
+    kind: str("kind").notNull(),
+    channelId: uuid("channel_id").notNull(),
+    conversationId: uuid("conversation_id") // 세션 키에서 푼 대화
+      .notNull(),
+    agentId: uuid("agent_id").notNull(),
+    runId: uuid("run_id"), // 열린 런이 없으면 채널 수준 승인
+    toolCallId: str("tool_call_id"),
+    toolName: str("tool_name"),
+    pluginId: str("plugin_id"),
+    title: str("title").notNull(),
+    description: str("description"),
+    detail: str("detail"),
+    severity: str("severity").notNull(),
+    allowedDecisions: json<ApprovalDecision[]>("allowed_decisions_json").notNull(),
+    urlPath: str("url_path"),
+    status: str("status").notNull(),
+    decision: str("decision"),
+    reason: str("reason"),
+    decidedBy: uuid("decided_by"), // 우리 사용자가 해결했을 때만 — 다른 디바이스가 해결하면 비운다
+    decidedAt: ts("decided_at"),
+    expiresAt: ts("expires_at").notNull(), // 카운트다운의 근거
+    createdAt: ts("created_at").notNull(),
+    connectionId: uuid("connection_id"), // 승인이 온 연결 — 해결도 그 연결로 보낸다
+    // dodok_control 확인 카드만 — 결정할 수 있는 사람(그 런의 runs.requested_by). 다른 kind 는 비운다
+    requestedBy: uuid("requested_by"),
+  },
+  (t) => [
+    // 제공자 승인 id 는 연결 안에서만 유일하다(runs 와 같은 까닭)
+    uniqueIndex("approvals_connection_provider").on(t.orgId, t.connectionId, t.providerApprovalId),
+    index("approvals_channel_status").on(t.orgId, t.channelId, t.status),
+    index("approvals_run").on(t.orgId, t.runId),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }),
+    foreignKey({ columns: [t.orgId, t.runId], foreignColumns: [runs.orgId, runs.id] }),
+  ],
+);
+
+/**
+ * 웹 푸시 구독. session_id 는 구독을 등록한 Better Auth 세션 — 그 세션 행이 지워지면(로그아웃·비밀번호 변경·재설정·비활성화·
+ * 만료 청소, 모두 session 행 DELETE) 구독도 함께 지워진다(ON DELETE CASCADE, DB 의 외래 키다).
+ * 청소 전의 만료 세션은 listSubscriptions 가 거른다
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    sessionId: str("session_id")
+      .notNull()
+      .references(() => session.id, { onDelete: "cascade" }),
+    endpoint: str("endpoint").notNull(),
+    keys: json<{ p256dh: string; auth: string }>("keys_json").notNull(),
+    userAgent: str("user_agent"),
+    createdAt: ts("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("push_subscriptions_endpoint").on(t.endpoint),
+    index("push_subscriptions_session").on(t.sessionId),
+    foreignKey({ columns: [t.userId], foreignColumns: [user.id] }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * 네이티브 푸시 기기(APNs·FCM). token 은 전역 유일 — 같은 폰에 다른 계정이 로그인하면 행이 그 사용자·세션으로 옮겨 간다.
+ * 세션이 지워지면 함께 지워진다(웹 구독과 같은 규칙)
+ */
+export const pushDevices = pgTable(
+  "push_devices",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    sessionId: str("session_id")
+      .notNull()
+      .references(() => session.id, { onDelete: "cascade" }),
+    platform: str("platform", { enum: ["ios", "android"] }).notNull(),
+    token: str("token").notNull(),
+    appId: str("app_id").notNull(),
+    /** iOS 만 — APNs 호스트(production·sandbox)를 가른다 */
+    environment: str("environment", { enum: ["sandbox", "production"] }),
+    createdAt: ts("created_at").notNull(),
+    lastSeenAt: ts("last_seen_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("push_devices_token").on(t.token),
+    index("push_devices_user").on(t.userId),
+    index("push_devices_session").on(t.sessionId),
+    foreignKey({ columns: [t.userId], foreignColumns: [user.id] }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * 브리지 토큰(설정 마법사 스펙 2.2) — 원문은 두지 않는다. hash 는 sha256(원문) hex, prefix 는 알아보기용 6자.
+ * 폐기는 지우지 않고 revoked_at 을 채운다(목록에 남는다)
+ */
+export const bridgeTokens = pgTable(
+  "bridge_tokens",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    label: str("label").notNull(),
+    hash: str("hash").notNull(),
+    prefix: str("prefix").notNull(),
+    createdAt: ts("created_at").notNull(),
+    lastUsedAt: ts("last_used_at"),
+    revokedAt: ts("revoked_at"),
+    // 토큰이 붙이는 Gateway — 플러그인은 토큰만 보내고 서버가 이것으로 Gateway 를 안다. Gateway 를 지우면 함께 지운다
+    gatewayId: uuid("gateway_id").notNull(),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
+  },
+  (t) => [
+    uniqueIndex("bridge_tokens_hash").on(t.hash),
+    index("bridge_tokens_ws_created").on(t.orgId, t.createdAt),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.orgId, t.gatewayId], foreignColumns: [gateways.orgId, gateways.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/** 러너 토큰(러너 스펙 5장) — bridge_tokens 와 같은 열. 원문 drn_… 은 발급 응답에만, 여기는 sha256 hex 와 원문 앞 6자 */
+export const runnerTokens = pgTable(
+  "runner_tokens",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    label: str("label").notNull(),
+    hash: str("hash").notNull(),
+    prefix: str("prefix").notNull(),
+    /** 그 러너(연결)의 주인 — 발급한 사람(연결 탭 통합 스펙 5.1) */
+    ownerUserId: uuid("owner_user_id"),
+    createdAt: ts("created_at").notNull(),
+    lastUsedAt: ts("last_used_at"),
+    revokedAt: ts("revoked_at"),
+    /**
+     * 「업데이트 대기」(러너 봇 2부 스펙 T16) — 봇의 request_runner_update 가 둔 시각·시킨 사람. 그 러너의 열린 런이 모두 끝나면(러너가
+     * 붙어 있을 때) 서버가 웹 「업데이트」와 같은 요청을 보내고 비운다. 서버 재시작을 넘어 남는다
+     */
+    updateQueuedAt: ts("update_queued_at"),
+    updateQueuedBy: uuid("update_queued_by"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
+  },
+  (t) => [
+    uniqueIndex("runner_tokens_hash").on(t.hash),
+    index("runner_tokens_ws_created").on(t.orgId, t.createdAt),
+    unique("runner_tokens_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.orgId, t.ownerUserId], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.orgId, t.updateQueuedBy], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+/**
+ * 앱의 러너 설정(러너 설정 앱 스펙) — 러너(토큰 행)마다 한 줄, 서버가 정본이다. version 은 저장마다 1 씩 오르고 러너는 지금보다 큰
+ * 것만 적용한다. updatedBy 가 null 이면 사람이 저장한 적 없는 설정(처음 붙을 때 서버가 만든 것)이다
+ */
+export const runnerSettings = pgTable(
+  "runner_settings",
+  {
+    orgId: uuid("org_id").notNull(),
+    runnerTokenId: uuid("runner_token_id").notNull(),
+    version: integer("version").notNull(),
+    settingsJson: str("settings_json").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+    updatedBy: uuid("updated_by"),
+    // 이 러너에서 이미 본 천장 루트 id(JSON 배열) — 처음 보는 천장 루트만 앱 설정에 더해, 사람이 지운 것을 되살리지 않는다
+    seenCeilingRootIdsJson: str("seen_ceiling_root_ids_json").notNull().default("[]"),
+    // 러너가 마지막으로 알린 머신 천장 보기(RunnerCeilingView JSON — 루트는 id·라벨뿐, 경로 없음). 천장이 없으면 null. 러너가 꺼진 동안
+    // 화면·저장이 천장 루트를 둔 러너인지 이것으로 가른다(경로 모양 루트를 받지 않는다)
+    ceilingJson: str("ceiling_json"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.runnerTokenId] }),
+    foreignKey({
+      columns: [t.orgId, t.runnerTokenId],
+      foreignColumns: [runnerTokens.orgId, runnerTokens.id],
+    }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.updatedBy], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+/**
+ * 러너 프로젝트(러너 일반화 스펙 5장) — 러너 하나(토큰 행)의 루트 안 디렉터리. 호스트 경로는 저장하지 않는다: 루트 id 와 그 안의
+ * 상대 경로뿐이고, 러너가 런마다 realpath 로 루트 안인지 다시 본다. 보관해도 행과 그 에이전트는 남는다(런도 돈다 — 스펙 8장)
+ */
+export const runnerProjects = pgTable(
+  "runner_projects",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    runnerTokenId: uuid("runner_token_id").notNull(),
+    rootId: str("root_id").notNull(),
+    relPath: str("rel_path").notNull(),
+    label: str("label").notNull(),
+    createdBy: uuid("created_by"),
+    createdAt: ts("created_at").notNull(),
+    archivedAt: ts("archived_at"),
+    // git 워크트리(워크트리 스펙 5.1) — 부모가 있으면 워크트리 하위 프로젝트다(부모의 부모는 없다). rootId·relPath 는 워크트리 폴더
+    parentProjectId: uuid("parent_project_id"),
+    branch: str("branch"),
+    /** 저장소의 주 작업 트리 맨 위(W14) — 프로젝트를 만들 때와 「확인」 때 러너 project.check 의 isGitTop 으로 갱신 */
+    isGit: boolean("is_git").notNull().default(false),
+    /** 마지막 워크트리 정리(보관) 시도가 실패한 사유 코드 — 화면 표시용(W12) */
+    worktreeCleanup: str("worktree_cleanup"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
+  },
+  (t) => [
+    uniqueIndex("runner_projects_runner_root_path")
+      .on(t.orgId, t.runnerTokenId, t.rootId, t.relPath)
+      .where(sql`archived_at IS NULL`),
+    unique("runner_projects_org_id_id").on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({
+      columns: [t.orgId, t.runnerTokenId],
+      foreignColumns: [runnerTokens.orgId, runnerTokens.id],
+    }),
+    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({
+      columns: [t.orgId, t.parentProjectId],
+      foreignColumns: [t.orgId, t.id],
+    }),
+  ],
+);
+
+/**
+ * 개인 토큰(PAT, 제어 MCP 스펙 「개인 토큰(PAT)」 절) — 바깥 MCP 클라이언트가 `/mcp` 에 그 사람으로 붙는다. 원문 dpt_… 은 발급
+ * 응답에만 있고 여기에는 sha256 hex 만 둔다. 비활성화가 그 사람의 행을 모두 폐기하고, 다시 활성화해도 되살리지 않는다
+ */
+export const personalTokens = pgTable(
+  "personal_tokens",
+  {
+    orgId: uuid("org_id").notNull(),
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull(),
+    label: str("label").notNull(),
+    hash: str("hash").notNull(),
+    prefix: str("prefix").notNull(),
+    createdAt: ts("created_at").notNull(),
+    lastUsedAt: ts("last_used_at"),
+    revokedAt: ts("revoked_at"),
+    // 「목록에서 지우기」 한 시각 — 비활성 행에만 둔다. 목록 응답이 거르고, 되살리기(보관 해제·다시 활성화)가 비운다
+    hiddenAt: ts("hidden_at"),
+  },
+  (t) => [
+    uniqueIndex("personal_tokens_hash").on(t.hash),
+    index("personal_tokens_user_created").on(t.orgId, t.userId, t.createdAt),
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+/**
+ * 운영 사건(운영 보강 스펙 3.1) — 같은 kind·key 는 한 줄로 묶여 count·last_at 만 오른다.
+ * detail_json 에는 id·코드·수치만(메시지 본문·토큰·호스트 경로·IP 전체 금지). last_at 이 30일 지나면 지운다
+ */
+export const opsEvents = pgTable(
+  "ops_events",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    kind: str("kind").$type<OpsEventKind>().notNull(),
+    severity: str("severity").$type<OpsSeverity>().notNull(),
+    key: str("key").notNull(),
+    detail: json<OpsEvent["detail"]>("detail_json").notNull(),
+    count: integer("count").notNull().default(1),
+    firstAt: ts("first_at").notNull(),
+    lastAt: ts("last_at").notNull(),
+    resolvedAt: ts("resolved_at"),
+    ackedAt: ts("acked_at"),
+  },
+  (t) => [
+    index("ops_events_ws_last").on(t.orgId, t.lastAt),
+    index("ops_events_open").on(t.orgId, t.kind, t.key, t.ackedAt),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+  ],
+);
+
+/**
+ * 초대·재설정 링크(팀 스펙 3.1) — 원문(dit_…·drt_…)은 두지 않는다. token_hash 는 sha256(원문) hex, prefix 는 원문 앞 8자.
+ * 유효 = used_at·revoked_at 이 NULL 이고 expires_at 이 지나지 않음. 폐기·사용은 지우지 않고 그 칸을 채운다
+ */
+export const invites = pgTable(
+  "invites",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    kind: str("kind").$type<"invite" | "reset">().notNull(),
+    role: str("role").$type<"admin" | "member">(), // kind = 'invite' 일 때만
+    targetUserId: uuid("target_user_id"), // kind = 'reset' 일 때만
+    tokenHash: str("token_hash").notNull(),
+    prefix: str("prefix").notNull(),
+    createdBy: uuid("created_by").notNull(),
+    createdAt: ts("created_at").notNull(),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    usedBy: uuid("used_by"),
+    revokedAt: ts("revoked_at"),
+  },
+  (t) => [
+    uniqueIndex("invites_token_hash").on(t.tokenHash),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.orgId, t.targetUserId], foreignColumns: [users.orgId, users.id] }),
+    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+/**
+ * 자동화(자동화 스펙 「데이터 모델」 절) — 예약·웹훅 트리거가 channel_id 의 최상위에 body_md 를 게시한다. 게시한 메시지의
+ * author_id 가 이 id 다(FK 가 아니라 행을 지워도 메시지는 남는다).
+ * 종류마다 쓰는 칸이 갈린다 — schedule_json·next_run_at 은 예약만(next_run_at 은 켜져 있을 때만), token_hash·token_prefix 는 웹훅만.
+ * 토큰 원문(whk_…)은 두지 않는다 — token_hash 는 sha256(원문) hex, token_prefix 는 whk_ 뒤 6자
+ */
+export const automations = pgTable(
+  "automations",
+  {
+    id: uuid("id").primaryKey(),
+    orgId: uuid("org_id").notNull(),
+    name: str("name").notNull(),
+    channelId: uuid("channel_id").notNull(),
+    // 자동화가 게시하는 자기 세션(채널 세션 스펙 「자동화」 절) — 첫 게시가 만든다. 닫혔거나 다른 채널의 것이면 게시가 새 세션으로 바꿔 단다(automations/post.ts)
+    conversationId: uuid("conversation_id"),
+    kind: str("kind").$type<AutomationKind>().notNull(),
+    // 평문 `@핸들` — 게시할 때 토큰화한다(계획 판정 PA1)
+    bodyMd: str("body_md").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    scheduleJson: json<AutomationSchedule>("schedule_json"),
+    nextRunAt: ts("next_run_at"),
+    tokenHash: str("token_hash"),
+    tokenPrefix: str("token_prefix"),
+    lastRunAt: ts("last_run_at"),
+    lastStatus: str("last_status").$type<AutomationStatus>(),
+    createdBy: uuid("created_by").notNull(),
+    createdAt: ts("created_at").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("automations_ws_name").on(t.orgId, t.name),
+    // 예약 종류는 NULL — SQLite 는 유일 인덱스에서 NULL 을 서로 다르게 본다
+    uniqueIndex("automations_token_hash").on(t.tokenHash),
+    // 스케줄러 틱의 dueSchedules(enabled AND kind = 'schedule' AND next_run_at <= now)
+    index("automations_due").on(t.orgId, t.enabled, t.kind, t.nextRunAt),
+    foreignKey({ columns: [t.orgId], foreignColumns: [workspaces.id] }),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }),
+    foreignKey({
+      columns: [t.orgId, t.conversationId],
+      foreignColumns: [conversations.orgId, conversations.id],
+    }),
+    foreignKey({ columns: [t.orgId, t.createdBy], foreignColumns: [users.orgId, users.id] }),
+  ],
+);
+
+/**
+ * 사이드바 개인 섹션(사이드바 섹션 스펙 5장) — 사람마다 배치 한 벌(SidebarLayout JSON), 본인만 읽고 쓴다. 통째로 읽고 쓴다: 끌어다
+ * 놓기 한 번이 여러 항목의 순서를 함께 바꾸고, 같은 사람의 두 탭은 나중 저장이 이긴다
+ */
+export const userSidebarLayouts = pgTable(
+  "user_sidebar_layouts",
+  {
+    orgId: uuid("org_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    layoutJson: json<SidebarLayout>("layout_json").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.userId] }),
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }).onDelete("cascade"),
+  ],
+);
+
+/** 세션 고정과 그룹(세션 그룹 스펙 5장) — 사람·채널마다 배치 한 벌(SessionLayout JSON), 본인만 읽고 쓴다. 통째로 읽고 쓰는 까닭은 위와 같다 */
+export const userSessionLayouts = pgTable(
+  "user_session_layouts",
+  {
+    orgId: uuid("org_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    channelId: uuid("channel_id").notNull(),
+    layoutJson: json<SessionLayout>("layout_json").notNull(),
+    updatedAt: ts("updated_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.userId, t.channelId] }),
+    foreignKey({ columns: [t.orgId, t.userId], foreignColumns: [users.orgId, users.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete(
+      "cascade",
+    ),
+  ],
+);
+
+/**
+ * 0.3.0 앞의 SQLite 를 옮긴 기록(src/sqlite-import) — 많아야 한 줄이다. 조직의 자료가 아니라 이 DB 의 상태라 org_id 가 없다.
+ * `servedAt` 은 이 자료로 새 서버가 처음 뜬 때다: 그 뒤로는 여기에 새 글이 있을 수 있어 비우고 다시 옮기지 않는다. 1.0.0 에서 지운다
+ */
+export const sqliteImport = pgTable("sqlite_import", {
+  id: integer("id").primaryKey().default(1),
+  /** 옮긴 원본 파일들의 바이트 해시 */
+  files: str("files").notNull(),
+  /** 원본의 내용(끝까지 마이그레이션한 사본)의 해시 — 열어 보기만 해서 바이트가 바뀐 것을 가른다 */
+  digest: str("digest").notNull(),
+  tables: json<{ table: string; rows: number; sha256: string }[]>("tables").notNull(),
+  importedAt: ts("imported_at").notNull(),
+  servedAt: ts("served_at"),
+});
