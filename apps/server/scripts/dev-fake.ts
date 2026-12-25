@@ -171,6 +171,7 @@ const DEFAULT_APP_ORIGIN = "http://localhost:5173";
 /** 개발 전용 고정 로그인 토큰(= owner 비밀번호). 시크릿이 아니다 — 로그에 찍는다 */
 export const DEV_FAKE_LOCAL_TOKEN = "dev-fake-local-token";
 const DEV_FAKE_SECRET = "dev-fake-better-auth-secret-00000000";
+const DEV_FAKE_SECRET_KEYS = `dev:${Buffer.alloc(32, "dev-fake").toString("base64")}`;
 /**
  * 개발 전용 고정 브리지 토큰(시크릿이 아니다) — Gateway 마다 하나. 시작 때 그 Gateway 에 묶인 토큰 행(라벨 dev-fake)으로 넣는다 —
  * 실제 토큰(`dbt_` + 43자)과 모양이 달라도 핸드셰이크는 해시만 본다
@@ -2958,6 +2959,7 @@ export async function startDevFake(opts: DevFakeOptions = {}): Promise<DevFake> 
       LOG_LEVEL: opts.logLevel ?? "info",
       LOCAL_AUTH_TOKEN: DEV_FAKE_LOCAL_TOKEN,
       AUTH_SECRET: DEV_FAKE_SECRET,
+      SECRET_ENCRYPTION_KEYS: DEV_FAKE_SECRET_KEYS,
       ...opts.attachmentsEnv,
     });
     const seedPg = openPg(config.database);

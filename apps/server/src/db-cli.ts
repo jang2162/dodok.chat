@@ -1,9 +1,10 @@
 import { ConfigError } from "@sillplate/config";
 import { getDbMode, MigrationError, MigrationPendingError } from "@sillplate/db";
 import { existsSync } from "node:fs";
-import { loadConfig, type ServerConfig } from "./config";
+import { loadConfig, type ServerConfig, sqliteFileOf } from "./config";
 import { openPg, type Pg } from "./db/pg";
 import { grantAppLogin, migratePg, pgMigrationStatus } from "./db/pg-migrate";
+import { useSecretKeys } from "./db/secrets";
 import { SqliteImportError } from "./sqlite-import/error";
 import { assertImportable, formatDigests, type ImportState, importState } from "./sqlite-import/import";
 import { SqliteSource } from "./sqlite-import/source";
@@ -52,6 +53,7 @@ export async function runDbCommand(
   try {
     if (command === "migrate") {
       const config = loadConfig(env, () => {});
+      useSecretKeys(config.SECRET_ENCRYPTION_KEYS);
       await withPg(config, { limits: false }, (pg) => migratePg(pg, { sqliteFile: config.dbPath }, io.out));
       return 0;
     }
@@ -60,7 +62,7 @@ export async function runDbCommand(
         loadConfig(env, () => {}),
         io,
       );
-    if (command === "sqlite check") return await sqliteCheck(loadConfig(env, () => {}).dbPath, io);
+    if (command === "sqlite check") return await sqliteCheck(sqliteFileOf(env), io);
     if (name === "grant-app-login" && login !== undefined && argv.length === 2) {
       const config = loadConfig(env, () => {});
       // 주소에 비밀번호가 있으면 서버의 주소도 따로 있는 설치라 로그인을 건드리지 않는다

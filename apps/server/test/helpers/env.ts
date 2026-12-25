@@ -17,6 +17,7 @@ export const testEnv: Record<string, string | undefined> = {
   PUBLIC_URL: "http://localhost:5173",
   LOCAL_AUTH_TOKEN: "x".repeat(16),
   AUTH_SECRET: "s".repeat(32),
+  SECRET_ENCRYPTION_KEYS: `test:${Buffer.alloc(32, 7).toString("base64")}`,
   // 앱을 띄우는 헬퍼(withDatabase)가 새 DB 의 주소로 바꾼다
   DATABASE_URL: "postgres://unused@127.0.0.1:1/unused",
   DODOK_DB_PATH: ":memory:",

@@ -39,6 +39,7 @@ import {
   unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { mapBotSecrets, seal, unseal } from "./secrets";
 import { jsonText, storable } from "./storable";
 
 /**
@@ -72,6 +73,18 @@ const seqNumber = customType<{ data: number }>({
 const ts = (name: string) => timestamp(name, { withTimezone: true, precision: 3, mode: "date" });
 const jsonb = customType<{ data: unknown }>({ dataType: () => "jsonb", toDriver: jsonText });
 const json = <T>(name: string) => jsonb(name).$type<T>();
+/** 암호문으로 저장하는 글자(secrets.ts) — 코드에는 늘 푼 값이 보인다. 같은 값도 암호문이 매번 달라 SQL 로 견줄 수 없다 */
+const gatewayToken = customType<{ data: string; driverData: string }>({
+  dataType: () => 'text COLLATE "C"',
+  toDriver: (plain) => seal(storable(plain), "gateways.token"),
+  fromDriver: (stored) => unseal(stored, "gateways.token"),
+});
+/** 봇 정의 — MCP 서버의 헤더와 환경 변수 값만 암호문이다 */
+const botDefinition = customType<{ data: RunnerBotDefinition; driverData: unknown }>({
+  dataType: () => "jsonb",
+  toDriver: (bot) => jsonText(mapBotSecrets(bot, (v) => seal(storable(v), "agents.runner_bot"))),
+  fromDriver: (stored) => mapBotSecrets(stored, (v) => unseal(v, "agents.runner_bot")) as RunnerBotDefinition,
+});
 /**
  * 조직 — 코드에서는 지금까지처럼 `workspaceId` 라고 부른다(API 계약의 이름이다). 적지 않고 넣으면 지금 트랜잭션의 조직이다. DB 의 기본값이
  * 아니라 문장에 들어가는 식이라, 조직 없이 넣으면 NOT NULL 과 정책이 막는다
@@ -215,8 +228,8 @@ export const memberships = pgTable(
 );
 
 /**
- * OpenClaw Gateway 연결(멀티 Gateway 스펙 「gateways (새 표)」 절) — id 가 어댑터 계약의 연결 id 다. token 은 Gateway 공유 토큰 평문(결정 4 — 같은 DODOK_DATA_DIR 의
- * 디바이스 아이덴티티도 평문이다). API 응답·로그·사건·wire 에 싣지 않는다. owner_user_id 는 그 연결의 주인(만든 사람), approved_at 이
+ * OpenClaw Gateway 연결(멀티 Gateway 스펙 「gateways (새 표)」 절) — id 가 어댑터 계약의 연결 id 다. token 은 Gateway 공유 토큰이고 암호문으로
+ * 저장한다. API 응답·로그·사건·wire 에 싣지 않는다. owner_user_id 는 그 연결의 주인(만든 사람), approved_at 이
  * 비어 있으면 서버가 접속하지 않는다(연결 탭 통합 스펙 5.1·5.4 — member 가 만든 것은 admin 이상의 승인 뒤에)
  */
 export const gateways = pgTable(
@@ -226,7 +239,7 @@ export const gateways = pgTable(
     workspaceId: orgId(),
     name: str("name").notNull(),
     url: str("url").notNull(),
-    token: str("token").notNull(),
+    token: gatewayToken("token").notNull(),
     enabled: boolean("enabled").notNull().default(true),
     ownerUserId: uuid("owner_user_id"),
     approvedAt: ts("approved_at"),
@@ -273,7 +286,7 @@ export const agents = pgTable(
     runnerProjectId: uuid("runner_project_id"),
     // 러너 봇의 정의(러너 봇 스펙 B2·B3) — not null 이면 봇이다(B11): runner_project_id 는 null 이고 봇 폴더(러너의 botsDir/<provider_agent_id>)
     // 에서 돈다. 프로젝트 없는 옛 러너 에이전트(0031)는 이 칸도 null 이다 — 봇에는 「옛 것」 뜻을 쓰지 않는다
-    runnerBot: json<RunnerBotDefinition>("runner_bot"),
+    runnerBot: botDefinition("runner_bot"),
     disallowedToolsJson: json<string[]>("disallowed_tools_json").notNull().default([]),
     // 러너 에이전트의 「작업 디렉터리 밖 접근 허용」 — run.start.agent.allowOutsideWorkdir. 러너 천장이 열어야 런에 쓰인다(어댑터·러너가 거절)
     allowOutsideWorkdir: boolean("allow_outside_workdir").notNull().default(false),

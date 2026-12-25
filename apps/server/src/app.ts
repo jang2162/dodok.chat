@@ -21,6 +21,8 @@ import { isLocalVapidSubject, type ServerConfig } from "./config";
 import { createOrgDb, type Db } from "./db/client";
 import { openPg } from "./db/pg";
 import { assertMigrated } from "./db/pg-migrate";
+import { renewSecrets } from "./db/renew-secrets";
+import { useSecretKeys } from "./db/secrets";
 import { acquireServerLock } from "./db/server-lock";
 import { markServed } from "./sqlite-import/import";
 import { workspaces } from "./db/schema";
@@ -219,6 +221,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     // 첨부 저장소를 먼저 확인한다 — 틀린 S3 설정이면 서버가 뜨지 않는다(업로드만 조용히 실패하지 않게, S3 스펙 S3). 로컬은 디렉터리를 만든다
     const blobStore = deps.blobStore ?? createBlobStore(config);
     await blobStore.check();
+    useSecretKeys(config.SECRET_ENCRYPTION_KEYS);
     // DODOK_DATA_DIR 은 gitignore 라 새 클론·워크트리에 없다
     mkdirSync(config.DODOK_DATA_DIR, { recursive: true });
     const pg = openPg(config.database, {
@@ -240,6 +243,7 @@ export async function createApp(config: ServerConfig, deps: AppDeps = {}): Promi
     undo.push({ step: "sections", run: () => db.idle() }); // 되돌리는 사이 시작된 구역이 닫힌 DB 에 쓰지 않게
     db.onSlow((entered) => logger.warn({ err: entered }, "section held the line too long"));
     await db.section(() => ensureWorkspace(db, config.DODOK_WORKSPACE_NAME));
+    await db.section(() => renewSecrets(db, logger));
     const workspaceId = db.orgId;
     const auth = createAuth(db, config, logger);
     const { userId: ownerUserId } = await bootstrapOwner(db, auth, config, workspaceId);

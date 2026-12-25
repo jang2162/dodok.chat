@@ -51,6 +51,15 @@ describe("loadConfig", () => {
         .DODOK_OPENCLAW_FRAME_DUMP_PATH,
     ).toBe("data/frames.jsonl");
   });
+  it("비밀값의 키가 없으면 만드는 명령을 알려 주고, 있는데 틀리면 받은 값을 싣지 않는다", () => {
+    const { text, exitCode } = configCheck({ ...testEnv, SECRET_ENCRYPTION_KEYS: undefined });
+    expect(exitCode).toBe(1);
+    expect(text).toContain("openssl rand -base64 32");
+    const wrong = configCheck({ ...testEnv, SECRET_ENCRYPTION_KEYS: "k1:너무짧은키" });
+    expect(wrong.exitCode).toBe(1);
+    expect(wrong.text).not.toContain("너무짧은키");
+  });
+
   it("DODOK_ATTACHMENTS_DIR 이 없거나 빈 값이면 DODOK_DATA_DIR/attachments, 있으면 그대로", () => {
     expect(
       loadConfig({ ...testEnv, DODOK_ATTACHMENTS_DIR: undefined, DODOK_DATA_DIR: "./tmp-data" })

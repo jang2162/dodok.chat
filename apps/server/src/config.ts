@@ -5,6 +5,7 @@ import {
   ConfigError,
   type ConfigIssue,
   coreBase,
+  encryptionConfig,
   env,
   extendFragment,
   formatConfigCheck,
@@ -175,7 +176,7 @@ const service = z.object({
 });
 
 /** 서버가 읽는 변수 전부 — 설정 문서(docs/guides/configuration.md)도 이것에서 만든다 */
-export const configSchema = mergeFragments([core, dbConfig], service);
+export const configSchema = mergeFragments([core, dbConfig, encryptionConfig], service);
 
 /** compose 와 이미지 빌드만 읽는 이름 — env_file 로 컨테이너에 딸려 온다. 모르는 변수라고 경고하지 않는다 */
 const COMPOSE_ONLY = ["DODOK_HTTP_PORT", "DODOK_PROXY_NETWORK", "DODOK_ENV_FILE", "DODOK_WEB_BUILD_ID"];
@@ -202,7 +203,11 @@ export type S3Config = {
 /** s3 모드에 없으면 부팅 실패인 env(S2) — 오류에는 이름만 싣는다 */
 const S3_REQUIRED = ["S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const;
 
-type Values = CoreValues & { DATABASE_URL: string; DATABASE_POOL_MAX: number } & z.infer<typeof service>;
+type Values = CoreValues & {
+  DATABASE_URL: string;
+  DATABASE_POOL_MAX: number;
+  SECRET_ENCRYPTION_KEYS: string;
+} & z.infer<typeof service>;
 
 export type ServerConfig = Values & {
   database: { url: string; poolMax: number };
@@ -216,14 +221,28 @@ export type ServerConfig = Values & {
   publicValues: Record<string, unknown>;
 };
 
+const NO_SECRET_KEYS: ConfigIssue = {
+  key: "SECRET_ENCRYPTION_KEYS",
+  message:
+    'Gateway 토큰과 MCP 비밀값을 암호화할 키입니다. 만드는 명령: echo "k1:$(openssl rand -base64 32)". 이 키는 DB 백업과 다른 곳에도 보관하세요.',
+};
+
+/** 옮길 SQLite 의 자리 — `sqlite check` 는 새 변수를 채우기 전에도 돌아야 해서 이것만 읽는다 */
+export const sqliteFileOf = (env: Env): string =>
+  env.DODOK_DB_PATH || join(env.DODOK_DATA_DIR || "./data", "dodok.sqlite");
+
 /** 스키마와, 스키마로 못 쓰는 규칙(옛 이름·S3 필수·주소 꼴·클라우드)을 함께 본다. 값을 여는 일은 하지 않는다 */
 function check(source: Env): CheckResult<typeof service> {
   // 옛 이름이 남았으면 그것만 알린다 — 새 이름이 없어서 나는 「필수입니다」 가 섞이면 무엇을 할지 흐려진다
   const renamed = renamedEnvIssues(source);
   if (renamed.length > 0) return { ok: false, issues: renamed, warnings: [] };
   const known = Object.fromEntries(Object.entries(source).filter(([name]) => !COMPOSE_ONLY.includes(name)));
-  const result = checkConfig({ core: [core, dbConfig], service, env: known });
-  const issues: ConfigIssue[] = result.ok ? [] : [...result.issues];
+  const result = checkConfig({ core: [core, dbConfig, encryptionConfig], service, env: known });
+  const issues: ConfigIssue[] = result.ok
+    ? []
+    : result.issues.map((issue) =>
+        issue.key === "SECRET_ENCRYPTION_KEYS" && !source.SECRET_ENCRYPTION_KEYS ? NO_SECRET_KEYS : issue,
+      );
   if (source.STORAGE_DRIVER === "s3")
     for (const key of S3_REQUIRED)
       if (!source[key] && !source[`${key}_FILE`] && !issues.some((i) => i.key === key))

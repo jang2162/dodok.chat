@@ -124,7 +124,7 @@ async function digestTable(trx: Trx, spec: TableSpec): Promise<TableDigest> {
   );
   for (;;) {
     const { rows } = await query<Record<string, unknown>>(trx, `FETCH ${FETCH} FROM import_rows`);
-    for (const row of rows) digester.add(spec.columns.map((c) => canonicalPg(row[c.name], c.kind)));
+    for (const row of rows) digester.add(spec.columns.map((c) => canonicalPg(row[c.name], c)));
     if (rows.length < FETCH) break;
   }
   await query(trx, "CLOSE import_rows");

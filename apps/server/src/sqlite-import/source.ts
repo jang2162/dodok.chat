@@ -7,7 +7,15 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { sqliteMigrationsFolder } from "../runtime";
 import { SqliteImportError } from "./error";
 import { openSqlite, type SqliteDb } from "./open";
-import { convert, Digester, TABLES, type TableDigest, type TableSpec, unmovedColumns } from "./tables";
+import {
+  convert,
+  convertPlain,
+  Digester,
+  TABLES,
+  type TableDigest,
+  type TableSpec,
+  unmovedColumns,
+} from "./tables";
 
 /** `-wal` 에는 강제로 꺼진 서버의 마지막 저장이 남아 있다. `-shm` 은 열 때 다시 만들어진다 */
 const SUFFIXES = ["", "-wal", "-journal"];
@@ -103,7 +111,7 @@ export class SqliteSource {
         at++;
         const values: (string | null)[] = [];
         for (const [i, column] of spec.columns.entries()) {
-          const converted = convert(row[`v${i}`], column);
+          const converted = convertPlain(row[`v${i}`], column);
           if (typeof converted === "string") {
             found.push(`${spec.name}.${column.name}(${at}번째 행): ${converted}.`);
             continue;

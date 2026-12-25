@@ -19,6 +19,7 @@
 | `DATABASE_URL` | 예 | - | 예 | 아니오 | PostgreSQL 접속 URL. 비밀번호를 담는다. |
 | `DATABASE_POOL_MAX` | 아니오 | `10` | 아니오 | 아니오 | DB 연결 풀의 최대 연결 수. |
 | `MIGRATE_ON_START` | 아니오 | `false` | 아니오 | 아니오 | true면 시작할 때 마이그레이션을 먼저 실행한다. 기본은 별도 migrate 단계. |
+| `SECRET_ENCRYPTION_KEYS` | 예 | - | 예 | 아니오 | DB에 저장하는 비밀값을 암호화하는 키 목록(`id:base64 32바이트`, 쉼표 구분, 첫 키로 암호화). 키 만들기: `echo "k1:$(openssl rand -base64 32)"` |
 | `TRUST_PROXY` | 아니오 | - | 아니오 | 아니오 | 믿는 리버스 프록시의 IP·CIDR(쉼표 목록, 프록시 하나면 `/32`). 비우거나 `false` 면 아무도 믿지 않는다. `true` 와 대역 이름은 받지 않는다. |
 | `AUTH_SECRET` | 예 | - | 예 | 아니오 | 세션 서명 비밀(32자 이상). |
 | `LOCAL_AUTH_TOKEN` | 예 | - | 예 | 아니오 | 로그인 토큰이자 owner 의 비밀번호(16자 이상). 바꾸면 기존 세션이 끊긴다. |

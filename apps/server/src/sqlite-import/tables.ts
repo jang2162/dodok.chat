@@ -3,6 +3,7 @@ import { is, type Table } from "drizzle-orm";
 import { getTableConfig as pgConfig, type PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { getTableConfig as sqliteConfig, SQLiteTable } from "drizzle-orm/sqlite-core";
 import * as authSchema from "./auth-schema";
+import { mapBotSecrets, seal, type SecretField, unseal } from "../db/secrets";
 import { storable, storableJson } from "../db/storable";
 import * as pgSchema from "../db/schema";
 import * as sqliteSchema from "./schema.sqlite";
@@ -17,6 +18,8 @@ export type ColumnSpec = {
   nullable: boolean;
   /** SQLite 에서 읽는 식. 없으면 늘 기본 조직의 id 를 넣는다 — 워크스페이스 id 가 이 값으로 바뀐다 */
   from: string | null;
+  /** 암호문으로 저장하는 열. 견줄 때는 푼 값으로 견준다 — 암호문은 매번 다르다 */
+  secret?: SecretField;
 };
 
 export type TableSpec = {
@@ -52,13 +55,24 @@ const sqliteTables = new Map(
     .map((t) => [sqliteConfig(t).name, new Set(sqliteConfig(t).columns.map((c) => c.name))]),
 );
 
+const SECRETS = new Map<PgColumn, SecretField>([
+  [pgSchema.gateways.token, "gateways.token"],
+  [pgSchema.agents.runnerBot, "agents.runner_bot"],
+]);
+
 function specOf(table: PgTable): TableSpec {
   const { name, columns, primaryKeys, foreignKeys } = pgConfig(table);
   const old = sqliteTables.get(name);
   if (!old) throw new Error(`SQLite 에 없는 테이블이다: ${name}`);
   const specs = columns.map((column): ColumnSpec => {
     const kind = kindOf(column);
-    const spec = { name: column.name, kind, nullable: !column.notNull };
+    const secret = SECRETS.get(column);
+    const spec = {
+      name: column.name,
+      kind,
+      nullable: !column.notNull,
+      ...(secret === undefined ? {} : { secret }),
+    };
     if (column.name === "org_id") return { ...spec, from: null };
     // 반응의 순서 — SQLite 에서는 넣은 순서인 rowid 가 정했다
     if (name === "message_reactions" && column.name === "position") return { ...spec, from: "rowid" };
@@ -136,8 +150,20 @@ export function canonicalJson(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
 }
 
-/** SQLite 에서 읽은 값을 바꾼다. 같은 값으로 담을 수 없으면 까닭을 글로 돌려준다 */
+/** 넣을 값 — 비밀값 열은 암호문으로 바꾼다. 견줄 글자(canonical)는 푼 값 그대로다 */
 export function convert(raw: unknown, column: ColumnSpec): Converted | string {
+  const plain = convertPlain(raw, column);
+  const { secret } = column;
+  if (secret === undefined || typeof plain === "string" || typeof plain.value !== "string") return plain;
+  const value =
+    column.kind === "json"
+      ? JSON.stringify(mapBotSecrets(JSON.parse(plain.value), (v) => seal(v, secret)))
+      : seal(plain.value, secret);
+  return { ...plain, value };
+}
+
+/** SQLite 에서 읽은 값을 바꾼다. 같은 값으로 담을 수 없으면 까닭을 글로 돌려준다. 비밀값의 키가 없어도 된다(`sqlite check`) */
+export function convertPlain(raw: unknown, column: ColumnSpec): Converted | string {
   if (column.from === null) return { value: DEFAULT_ORG_ID, canonical: DEFAULT_ORG_ID, replaced: false };
   if (raw === null) {
     return column.nullable ? { value: null, canonical: null, replaced: false } : "값이 없습니다";
@@ -178,8 +204,14 @@ export function convert(raw: unknown, column: ColumnSpec): Converted | string {
 }
 
 /** PostgreSQL 에서 읽은 값을 견줄 글자로 */
-export function canonicalPg(value: unknown, kind: Kind): string | null {
-  if (value === null || value === undefined) return null;
+export function canonicalPg(stored: unknown, { kind, secret }: ColumnSpec): string | null {
+  if (stored === null || stored === undefined) return null;
+  const value =
+    secret === undefined
+      ? stored
+      : kind === "json"
+        ? mapBotSecrets(stored, (v) => unseal(v, secret))
+        : unseal(String(stored), secret);
   if (kind === "time") return String((value as Date).getTime());
   if (kind === "json") return canonicalJson(value);
   return String(value);

@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { runDbCommand } from "../src/db-cli";
 import { assertMigrated, migratePg } from "../src/db/pg-migrate";
 import { DEFAULT_ORG_ID } from "../src/default-org";
+import { unseal } from "../src/db/secrets";
 import { importSqlite, importState, markServed } from "../src/sqlite-import/import";
 import { SqliteSource } from "../src/sqlite-import/source";
 import { canonicalJson, sqliteSchemaColumns, TABLES, unmovedColumns } from "../src/sqlite-import/tables";
@@ -131,6 +132,19 @@ describe("0.1.0 의 표본을 옮긴다", () => {
 });
 
 describe("모든 테이블에 까다로운 값이 든 자료", () => {
+  it("Gateway 토큰과 봇의 MCP 비밀은 암호문으로 들어가고, 풀면 원본과 같다", async () => {
+    const dir = tempDir();
+    cpSync(join(FIXTURES, "clean"), dir, { recursive: true });
+    const db = await emptyDb();
+    await migratePg(db.pg, { sqliteFile: join(dir, "dodok.sqlite") });
+    const { rows } = await db.pg.pool.query(
+      "SELECT token AS x FROM public.gateways UNION ALL SELECT runner_bot::text FROM public.agents WHERE runner_bot IS NOT NULL",
+    );
+    const text = rows.map((r) => r.x).join("\n");
+    expect(text.match(/sb1:/g)).toHaveLength(3);
+    expect(text).not.toMatch(/fake-gateway-token|not-a-real-secret/);
+    expect(unseal(rows[0].x, "gateways.token")).toBe("fake-gateway-token");
+  });
   it("한 줄도 빠지지 않고 같은 내용으로 옮긴다", async () => {
     const file = sampleFile();
     const source = await SqliteSource.open(file);
@@ -373,14 +387,10 @@ describe("옮길 수 없는 자료는 살필 때 걸린다", () => {
 describe("명령", () => {
   const run = async (args: string[], env: Record<string, string | undefined>) => {
     const out: string[] = [];
-    const code = await runDbCommand(
-      args,
-      { ...testEnv, ...env },
-      { out: (l) => out.push(l), err: (l) => out.push(l) },
-    );
+    const code = await runDbCommand(args, env, { out: (l) => out.push(l), err: (l) => out.push(l) });
     return { code, text: out.join("\n") };
   };
-  it("sqlite check 는 DB 주소 없이 돌고 아무것도 쓰지 않는다", async () => {
+  it("sqlite check 는 새 변수를 하나도 채우지 않아도 돌고 아무것도 쓰지 않는다", async () => {
     const file = sampleFile();
     const before = readdirSync(join(file, ".."));
     const { code, text } = await run(["sqlite", "check"], { DODOK_DB_PATH: file });
@@ -393,7 +403,7 @@ describe("명령", () => {
   it("migrate 와 migrate status", async () => {
     const file = sampleFile();
     const db = await emptyDb();
-    const env = { DODOK_DB_PATH: file, DATABASE_URL: db.url };
+    const env = { ...testEnv, DODOK_DB_PATH: file, DATABASE_URL: db.url };
     expect((await run(["migrate"], env)).code).toBe(0);
     const { text } = await run(["migrate", "status"], env);
     expect(text).toContain("DB 모드: roles");
@@ -402,7 +412,7 @@ describe("명령", () => {
   });
   it("DB 오류에는 넣던 값이 섞이지 않는다", async () => {
     const db = await emptyDb();
-    const env = { DODOK_DB_PATH: ":memory:", DATABASE_URL: db.url };
+    const env = { ...testEnv, DODOK_DB_PATH: ":memory:", DATABASE_URL: db.url };
     await run(["migrate"], env);
     const { code, text } = await run(["grant-app-login", "없는-로그인-비밀"], env);
     expect(code).toBe(1);
