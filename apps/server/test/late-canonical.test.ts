@@ -119,6 +119,7 @@ async function closedRun(s: Setup, connectionClosed: boolean): Promise<string> {
       ...(connectionClosed ? { connectionClosed: true as const } : {}),
     },
   });
+  await s.app.db.idle();
   await vi.waitFor(() => expect(getRun(s.app.db, runId)?.status).toBe("error"));
   return runId;
 }

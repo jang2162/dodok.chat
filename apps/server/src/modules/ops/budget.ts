@@ -161,15 +161,17 @@ export function createRunGate(deps: {
   return {
     check,
     async enqueue(plan, trigger) {
-      const agent = getAgent(db, plan.agentId);
-      if (agent && !isAgentActive(agent)) return null;
-      if (isChannelArchived(db, plan.channelId)) return null;
-      if (closePendingRunOf(db, plan.conversationId) !== undefined) {
-        announceClosing(plan, trigger);
-        return null;
-      }
-      if (check(plan.conversationId, plan.threadRootId)) return null;
-      return deps.enqueue(plan, trigger);
+      return db.section(async () => {
+        const agent = getAgent(db, plan.agentId);
+        if (agent && !isAgentActive(agent)) return null;
+        if (isChannelArchived(db, plan.channelId)) return null;
+        if (closePendingRunOf(db, plan.conversationId) !== undefined) {
+          announceClosing(plan, trigger);
+          return null;
+        }
+        if (check(plan.conversationId, plan.threadRootId)) return null;
+        return deps.enqueue(plan, trigger);
+      });
     },
   };
 }

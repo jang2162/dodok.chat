@@ -107,6 +107,7 @@ describe("부팅 정리 — 파일 DB 로 두 번 부팅", () => {
       const run = await startRun(first, channelId, agentId);
       await vi.waitFor(() => expect(firstAdapter.calls.send).toHaveLength(1));
       firstAdapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
+      await first.db.idle();
       expect(getRun(first.db, run.id)?.status).toBe("streaming");
       await first.close(); // 런을 끝내지 않고 닫는다
 
@@ -506,6 +507,7 @@ describe("REST·wire 배선 (FakeAdapter)", () => {
     };
     const received = waitFor(socket, "adapter.status");
     adapter.emit({ kind: "status", status, capabilities: adapter.capabilities() });
+    await app.db.idle();
     expect(await received).toEqual(status);
   });
 
@@ -659,7 +661,7 @@ describe("watchGatewayReconnecting", () => {
     vi.useRealTimers();
   });
 
-  it("Gateway 가 60초 넘게 reconnecting 이면 그 이름을 넣은 system.notice warn 을 한 번 보내고, 벗어났다 돌아오면 다시 잰다", () => {
+  it("Gateway 가 60초 넘게 reconnecting 이면 그 이름을 넣은 system.notice warn 을 한 번 보내고, 벗어났다 돌아오면 다시 잰다", async () => {
     const adapter = new FakeAdapter();
     adapter.upsertGateway({ id: FAKE_GATEWAY_ID, name: "집", url: "ws://a", token: "t", enabled: true });
     const bus = new ServerBus();
@@ -675,38 +677,38 @@ describe("watchGatewayReconnecting", () => {
     adapter.setGatewayState({ gateway: "down", bridge: "down" });
     const watch = watchGatewayReconnecting(adapter, bus, logger);
     status("reconnecting");
-    vi.advanceTimersByTime(59_999);
+    await vi.advanceTimersByTimeAsync(59_999);
     status("reconnecting", "connected"); // 브리지만 바뀌어도 다시 재지 않는다
     expect(notices).toEqual([]);
-    vi.advanceTimersByTime(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(notices).toEqual([notice]);
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(600_000);
+    await vi.advanceTimersByTimeAsync(600_000);
     expect(notices).toHaveLength(1);
 
     status("connected");
     status("reconnecting");
-    vi.advanceTimersByTime(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     status("down"); // 60초 전에 벗어나면 알리지 않는다
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(notices).toHaveLength(1);
 
     status("reconnecting");
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(notices).toHaveLength(2);
 
     status("connected");
     status("reconnecting");
     watch.close();
     expect(vi.getTimerCount()).toBe(0);
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     status("reconnecting");
     expect(vi.getTimerCount()).toBe(0);
     expect(notices).toHaveLength(2);
 
     // 시작할 때 이미 reconnecting 이면 그때부터 잰다
     const again = watchGatewayReconnecting(adapter, bus, logger);
-    vi.advanceTimersByTime(60_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(notices).toHaveLength(3);
     again.close();
   });

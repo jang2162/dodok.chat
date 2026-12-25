@@ -204,7 +204,7 @@ describe("orchestrator", () => {
 
     await t.flush();
     expect(t.runOf(run.id)).toMatchObject({ status: "queued", providerRunId: run.id });
-    t.orch.stop();
+    await t.orch.stop();
     await vi.advanceTimersByTimeAsync(120_000); // stop 이 타이머를 모두 풀었다
     expect(t.runOf(run.id).status).toBe("queued");
   });
@@ -232,7 +232,7 @@ describe("orchestrator", () => {
       author: { type: "system", handle: "dodok", displayName: "위임 결과" },
       text: "[위임 결과] 맡긴 글: 일",
     });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("같은 세션의 두 번째 런은 첫 런이 끝날 때까지 send 되지 않는다", async () => {
@@ -253,7 +253,7 @@ describe("orchestrator", () => {
     await t.orch.signal(first.id, { kind: "canonical_received" });
     expect(t.runOf(first.id)).toMatchObject({ status: "done", finalSource: "plugin" });
     expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([first.id, second.id]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("adoptRun puts waiting runs of the session behind it", async () => {
@@ -328,7 +328,7 @@ describe("orchestrator", () => {
     );
     await vi.advanceTimersByTimeAsync(RUN_MS);
     expect(t.runOf(again.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("adoptRun refuses a closed session without making a run", async () => {
@@ -360,7 +360,7 @@ describe("orchestrator", () => {
       ),
     ).rejects.toMatchObject({ body: { code: "FORBIDDEN" } });
     expect(t.states.filter((s) => s.id !== first.id)).toEqual([]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("queued event carries heldSlots", async () => {
@@ -376,7 +376,7 @@ describe("orchestrator", () => {
     await t.flush();
     expect(t.eventsOf(run.id).at(-1)).toMatchObject({ type: "RUN_QUEUED", position: 1, heldSlots: 2 });
     expect(t.events.at(-1)).toMatchObject({ type: "RUN_QUEUED", heldSlots: 2 });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("gateway_started·text_delta·tool_start/end·gateway_final 이 상태를 전이시키고 run.state 를 팬아웃한다", async () => {
@@ -442,7 +442,7 @@ describe("orchestrator", () => {
         .all()
         .map((m) => m.bodyMd),
     ).toEqual(["스냅샷"]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("50ms 안의 TEXT_MESSAGE_CONTENT 는 하나로 합쳐 저장·전송된다", async () => {
@@ -460,13 +460,15 @@ describe("orchestrator", () => {
     const sent = () => t.events.filter((e) => e.type === "TEXT_MESSAGE_CONTENT");
 
     content("a");
-    vi.advanceTimersByTime(30);
+    await t.db.idle();
+    await vi.advanceTimersByTimeAsync(30);
     content("b");
     content("c");
+    await t.db.idle();
     expect(contents()).toEqual([]);
-    vi.advanceTimersByTime(19);
+    await vi.advanceTimersByTimeAsync(19);
     expect(contents()).toEqual([]);
-    vi.advanceTimersByTime(1); // 첫 조각 기준 50ms — 뒤 조각이 타이머를 다시 걸지 않는다
+    await vi.advanceTimersByTimeAsync(1); // 첫 조각 기준 50ms — 뒤 조각이 타이머를 다시 걸지 않는다
     expect(contents()).toEqual([expect.objectContaining({ runId: run.id, messageId: run.id, delta: "abc" })]);
     expect(sent()).toHaveLength(1);
 
@@ -487,6 +489,7 @@ describe("orchestrator", () => {
       runId: run.id,
       event: { type: "TOOL_CALL_ARGS", runId: run.id, toolCallId: "t1", delta: "1}" },
     });
+    await t.db.idle();
     await t.orch.signal(run.id, { kind: "gateway_error", code: "boom", message: "x" }); // 종료 시 flush
     expect(
       t
@@ -500,7 +503,7 @@ describe("orchestrator", () => {
       'TOOL_CALL_ARGS:{"a":1}',
     ]);
     expect(t.events).toEqual(t.eventsOf(run.id));
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   describe("추론 델타(REASONING_MESSAGE_CONTENT)", () => {
@@ -531,16 +534,18 @@ describe("orchestrator", () => {
     it("텍스트 델타와 같은 규칙으로 합쳐 저장·전송된다 — 첫 조각 기준 50ms, messageId 가 바뀌면 끊는다", async () => {
       const { t, run, reasoning, stored } = await reasoningRun();
       reasoning("가");
-      vi.advanceTimersByTime(30);
+      await t.db.idle();
+      await vi.advanceTimersByTimeAsync(30);
       reasoning("나");
       reasoning("다", "r1");
+      await t.db.idle();
       expect(stored()).toEqual(["REASONING_MESSAGE_CONTENT:가나"]);
-      vi.advanceTimersByTime(49);
+      await vi.advanceTimersByTimeAsync(49);
       expect(stored()).toEqual(["REASONING_MESSAGE_CONTENT:가나"]);
-      vi.advanceTimersByTime(1); // 새 버퍼는 제 첫 조각 기준 50ms
+      await vi.advanceTimersByTimeAsync(1); // 새 버퍼는 제 첫 조각 기준 50ms
       expect(stored()).toEqual(["REASONING_MESSAGE_CONTENT:가나", "REASONING_MESSAGE_CONTENT:다"]);
       expect(t.events).toEqual(t.eventsOf(run.id));
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("텍스트와 섞여 와도 서로의 버퍼를 끊지 않는다 — 줄마다 순서 보존, 다른 이벤트가 오면 둘 다 먼저 저장", async () => {
@@ -549,15 +554,17 @@ describe("orchestrator", () => {
       text("답");
       reasoning("각");
       text("변");
+      await t.db.idle();
       expect(stored()).toEqual([]);
       emit({ type: "TOOL_CALL_START", runId: run.id, toolCallId: "t1", toolCallName: "exec" });
+      await t.db.idle();
       expect(stored()).toEqual([
         "REASONING_MESSAGE_CONTENT:생각",
         "TEXT_MESSAGE_CONTENT:답변",
         "TOOL_CALL_START",
       ]);
       expect(t.events).toEqual(t.eventsOf(run.id));
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("런의 추론이 20,000자를 넘으면 잘라 저장하고 reasoning_truncated 를 한 번 — 뒤 추론은 버리고 답 글은 계속", async () => {
@@ -568,6 +575,7 @@ describe("orchestrator", () => {
       text("답");
       reasoning("또 버림", "r1");
       text("글");
+      await t.db.idle();
       await t.orch.signal(run.id, { kind: "gateway_error", code: "boom", message: "x" }); // 종료 시 flush
       expect(stored()).toEqual([
         `REASONING_MESSAGE_CONTENT:${"a".repeat(REASONING_MAX_CHARS - 3)}bcd`,
@@ -580,21 +588,23 @@ describe("orchestrator", () => {
         .join("");
       expect(total).toHaveLength(REASONING_MAX_CHARS);
       expect(t.events).toEqual(t.eventsOf(run.id));
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("상한에 꼭 맞으면 잘림 표시가 없다 — 그 뒤 한 글자가 오면 그때 표시", async () => {
       const { t, reasoning, stored } = await reasoningRun();
       reasoning("a".repeat(REASONING_MAX_CHARS));
-      vi.advanceTimersByTime(50);
+      await t.db.idle();
+      await vi.advanceTimersByTimeAsync(50);
       expect(stored()).toEqual([`REASONING_MESSAGE_CONTENT:${"a".repeat(REASONING_MAX_CHARS)}`]);
       reasoning("b");
       reasoning("c");
+      await t.db.idle();
       expect(stored()).toEqual([
         `REASONING_MESSAGE_CONTENT:${"a".repeat(REASONING_MAX_CHARS)}`,
         `CUSTOM:${REASONING_TRUNCATED_EVENT}`,
       ]);
-      t.orch.stop();
+      await t.orch.stop();
     });
   });
 
@@ -613,6 +623,7 @@ describe("orchestrator", () => {
       const run = await t.enqueue();
       await t.flush();
       t.adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
+      await t.db.idle();
       const event = (e: Record<string, unknown>) =>
         t.adapter.emit({
           kind: "run_event",
@@ -626,9 +637,11 @@ describe("orchestrator", () => {
       const { t, run, event, sub } = await running();
       event({ type: "TEXT_MESSAGE_CONTENT", messageId: "main", delta: "본 " });
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, label: "Explore" });
+      await t.db.idle();
       const inner = { type: "TEXT_MESSAGE_CONTENT", messageId: "s", delta: "MEDIA:/tmp/a.png\n글" };
       event({ ...inner, subagentRunId: sub });
       event({ type: "TOOL_CALL_ARGS", toolCallId: "x", delta: "{}", subagentRunId: sub });
+      await t.db.idle();
       const stored = storedOf(t, run.id);
       expect(stored.at(-2)).toMatchObject({ ...inner, subagentRunId: sub });
       expect(stored.at(-1)).toMatchObject({ type: "TOOL_CALL_ARGS", delta: "{}", subagentRunId: sub });
@@ -638,48 +651,54 @@ describe("orchestrator", () => {
       // 본 답의 이어지는 델타는 서브에이전트 글과 섞이지 않는다
       event({ type: "TEXT_MESSAGE_CONTENT", messageId: "main", delta: "답" });
       event({ type: "TEXT_MESSAGE_END", messageId: "main" });
+      await t.db.idle();
       const main = storedOf(t, run.id).flatMap((e) =>
         e.type === "TEXT_MESSAGE_CONTENT" && e.subagentRunId === undefined ? [e.delta] : [],
       );
       expect(main.join("")).toBe("본 답");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("소속 붙은 추론은 런의 추론 상한을 쓰지 않는다", async () => {
       const { t, run, event, sub } = await running();
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      await t.db.idle();
       const long = "a".repeat(REASONING_MAX_CHARS + 1);
       event({ type: "REASONING_MESSAGE_CONTENT", messageId: "s", delta: long, subagentRunId: sub });
       event({ type: "REASONING_MESSAGE_CONTENT", messageId: "m", delta: "본 생각" });
       event({ type: "REASONING_MESSAGE_END", messageId: "m" });
+      await t.db.idle();
       const stored = storedOf(t, run.id);
       expect(stored.flatMap((e) => (e.type === "REASONING_MESSAGE_CONTENT" ? [e.delta] : []))).toEqual([
         long,
         "본 생각",
       ]);
       expect(stored.some((e) => e.type === "CUSTOM")).toBe(false);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("사람이 중지한 런에 러너의 final 전까지 오는 서브에이전트 끝은 저장한다 — 본 답 이벤트는 버린다", async () => {
       const { t, run, event, sub } = await running();
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      await t.db.idle();
       await t.orch.abort(run.id);
       expect(t.runOf(run.id).status).toBe("aborted");
       const before = storedOf(t, run.id).length;
       event({ type: "STEP_STARTED", stepName: "본 답" });
       event({ type: "SUBAGENT_ERROR", subagentRunId: sub, message: "중지", code: "stopped" });
+      await t.db.idle();
       expect(
         storedOf(t, run.id)
           .slice(before)
           .map((e) => e.type),
       ).toEqual(["SUBAGENT_ERROR"]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("appendLateSubagentEvents 는 열린 서브에이전트와 그것이 띄운 것만 seq 를 이어 저장하고 팬아웃한다", async () => {
       const { t, run, event, sub } = await running();
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      await t.db.idle();
       await t.orch.abort(run.id);
       const last = storedOf(t, run.id).at(-1)?.seq ?? 0;
       const [child, stranger] = [uuid(), uuid()];
@@ -722,7 +741,7 @@ describe("orchestrator", () => {
         "late subagent events dropped",
       );
       expect(t.runOf(run.id).status).toBe("aborted");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("appendLateSubagentEvents 는 이미 기록에 있는 id 의 시작을 버린다 — 끝난 것을 다시 열지 않는다", async () => {
@@ -731,6 +750,7 @@ describe("orchestrator", () => {
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
       event({ type: "SUBAGENT_STARTED", subagentRunId: ended, name: "Explore", parentSubagentRunId: sub });
       event({ type: "SUBAGENT_FINISHED", subagentRunId: ended });
+      await t.db.idle();
       await t.orch.abort(run.id);
       const last = storedOf(t, run.id).at(-1)?.seq ?? 0;
       const started = (subagentRunId: string): RunEventBody => ({
@@ -760,12 +780,13 @@ describe("orchestrator", () => {
         ["SUBAGENT_STARTED", child],
         ["SUBAGENT_FINISHED", child],
       ]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("답 메시지를 지운 런에 이어 붙은 글·생각 조각은 저장만 하고 팬아웃하지 않는다", async () => {
       const { t, run, event, sub } = await running();
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      await t.db.idle();
       const reply = createAgentMessage(t.db, t.bus, {
         conversationId: t.conversationId,
         agentId: t.agentId,
@@ -792,12 +813,13 @@ describe("orchestrator", () => {
         "SUBAGENT_ERROR",
       ]);
       expect(t.events.at(-1)).toMatchObject({ message: "", code: "failed" });
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("상한에 닿은 서브에이전트는 안 이벤트를 버리고 끝은 받는다", async () => {
       const { t, run, event, sub } = await running();
       event({ type: "SUBAGENT_STARTED", subagentRunId: sub, name: "Explore" });
+      await t.db.idle();
       await t.orch.abort(run.id);
       const last = storedOf(t, run.id).at(-1)?.seq ?? 0;
       const inner = (stepName: string): RunEventBody => ({
@@ -827,7 +849,7 @@ describe("orchestrator", () => {
         "마지막 자리",
         "SUBAGENT_FINISHED",
       ]);
-      t.orch.stop();
+      await t.orch.stop();
     });
   });
 
@@ -855,9 +877,11 @@ describe("orchestrator", () => {
       const { t, run, emit, content, texts } = await streaming();
       for (const d of ["끝났어요.\n\n", "MEDIA:/Users/someone", "/.openclaw-d", "ev/workspace/hello.txt"]) {
         content(d);
-        vi.advanceTimersByTime(60); // 조각마다 따로 flush 되는 최악의 경우
+        await t.db.idle();
+        await vi.advanceTimersByTimeAsync(60); // 조각마다 따로 flush 되는 최악의 경우
       }
       emit({ type: "TEXT_MESSAGE_END", runId: run.id, messageId: run.id });
+      await t.db.idle();
       await t.orch.signal(
         run.id,
         { kind: "gateway_final" },
@@ -870,32 +894,35 @@ describe("orchestrator", () => {
       expect(JSON.stringify(t.eventsOf(run.id))).not.toContain("/Users/");
       expect(JSON.stringify(t.events)).not.toContain("/Users/");
       expect(t.runOf(run.id).status).toBe("done");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("M 으로 시작하는 보통 줄은 두 번째 글자에서 풀려나 첫 코얼레싱 창에 나간다", async () => {
       const { t, run, content, texts } = await streaming();
       content("M");
       content("a");
-      vi.advanceTimersByTime(50);
+      await t.db.idle();
+      await vi.advanceTimersByTimeAsync(50);
       expect(texts(t.eventsOf(run.id))).toEqual(["Ma"]);
       content("rkdown");
-      vi.advanceTimersByTime(50);
+      await t.db.idle();
+      await vi.advanceTimersByTimeAsync(50);
       expect(texts(t.eventsOf(run.id))).toEqual(["Ma", "rkdown"]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("붙잡은 접두(MEDI)는 TEXT_MESSAGE_END 보다 먼저 나간다", async () => {
       const { t, run, emit, content } = await streaming();
       content("보통\nMEDI");
       emit({ type: "TEXT_MESSAGE_END", runId: run.id, messageId: run.id });
+      await t.db.idle();
       expect(
         t
           .eventsOf(run.id)
           .filter((e) => e.type === "TEXT_MESSAGE_CONTENT" || e.type === "TEXT_MESSAGE_END")
           .map((e) => (e.type === "TEXT_MESSAGE_CONTENT" ? e.delta : e.type)),
       ).toEqual(["보통\nMEDI", "TEXT_MESSAGE_END"]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("END 없이 끝난 런(오류·중지) — 붙잡은 MEDIA: 줄은 버리고 접두는 종료 이벤트 전에 내보낸다", async () => {
@@ -904,7 +931,7 @@ describe("orchestrator", () => {
       await a.t.orch.signal(a.run.id, { kind: "gateway_error", code: "boom", message: "x" });
       expect(a.texts(a.t.eventsOf(a.run.id))).toEqual(["앞\n"]);
       expect(JSON.stringify(a.t.events)).not.toContain("/Users/");
-      a.t.orch.stop();
+      await a.t.orch.stop();
 
       const b = await streaming();
       b.content("앞\nME");
@@ -912,7 +939,7 @@ describe("orchestrator", () => {
       const types = b.t.eventsOf(b.run.id).map((e) => (e.type === "TEXT_MESSAGE_CONTENT" ? e.delta : e.type));
       expect(types.slice(types.indexOf("앞\nME"))).toContain("RUN_ABORTED");
       expect(b.texts(b.t.eventsOf(b.run.id))).toEqual(["앞\nME"]);
-      b.t.orch.stop();
+      await b.t.orch.stop();
     });
 
     it("TEXT_MESSAGE_REPLACE 본문의 MEDIA: 줄도 걷고, 이어지는 델타는 그 뒤에서 판정한다", async () => {
@@ -924,10 +951,11 @@ describe("orchestrator", () => {
         text: "가\nMEDIA:/Users/x/a\n나\nMEDIA:/Us",
       });
       content("ers/y/b.png\n다");
-      vi.advanceTimersByTime(50);
+      await t.db.idle();
+      await vi.advanceTimersByTimeAsync(50);
       expect(texts(t.eventsOf(run.id))).toEqual(["=가\n나\n", "다"]);
       expect(JSON.stringify(t.events)).not.toContain("/Users/");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     /** 「stream media lines dropped」 줄의 runId·mediaLinesDropped */
@@ -950,7 +978,7 @@ describe("orchestrator", () => {
       await a.t.flush();
       expect(a.t.runOf(a.run.id).status).toBe("done");
       const seqA = a.t.eventsOf(a.run.id).length;
-      a.t.orch.stop();
+      await a.t.orch.stop();
       expect(droppedLines(a.t)).toEqual([{ runId: a.run.id, mediaLinesDropped: 1 }]);
       expect(a.t.eventsOf(a.run.id)).toHaveLength(seqA);
 
@@ -959,7 +987,7 @@ describe("orchestrator", () => {
       b.content("앞\nMEDIA:/Users/x/a.png");
       await b.t.orch.signal(b.run.id, { kind: "gateway_error", code: "boom", message: "x" });
       const seqB = b.t.eventsOf(b.run.id).length;
-      b.t.orch.stop();
+      await b.t.orch.stop();
       expect(droppedLines(b.t)).toEqual([{ runId: b.run.id, mediaLinesDropped: 1 }]);
       expect(b.t.eventsOf(b.run.id)).toHaveLength(seqB);
     });
@@ -974,27 +1002,30 @@ describe("orchestrator", () => {
         text: "나\nMEDIA:/Users/y/b\n",
       });
       emit({ type: "TEXT_MESSAGE_END", runId: run.id, messageId: run.id });
+      await t.db.idle();
       expect(droppedLines(t).reduce((n, l) => n + l.mediaLinesDropped, 0)).toBe(2);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("REPLACE 앞에 붙잡혀 있던 접두는 내보내지 않는다 — 본문이 통째 바뀌었다", async () => {
       const { t, run, emit, content, texts } = await streaming();
       content("보통\nMEDI");
       emit({ type: "TEXT_MESSAGE_REPLACE", runId: run.id, messageId: run.id, text: "새 본문" });
+      await t.db.idle();
       expect(texts(t.eventsOf(run.id))).toEqual(["보통\n", "=새 본문"]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("TOOL_CALL_ARGS 델타는 건드리지 않는다(관찰 C, 이월)", async () => {
       const { t, run, emit } = await streaming();
       emit({ type: "TOOL_CALL_START", runId: run.id, toolCallId: "t1", toolCallName: "Write" });
       emit({ type: "TOOL_CALL_ARGS", runId: run.id, toolCallId: "t1", delta: "MEDIA:/Users/x" });
-      vi.advanceTimersByTime(50);
+      await t.db.idle();
+      await vi.advanceTimersByTimeAsync(50);
       expect(t.eventsOf(run.id).filter((e) => e.type === "TOOL_CALL_ARGS")).toEqual([
         expect.objectContaining({ delta: "MEDIA:/Users/x" }),
       ]);
-      t.orch.stop();
+      await t.orch.stop();
     });
   });
 
@@ -1038,7 +1069,7 @@ describe("orchestrator", () => {
     const finished = t.eventsOf(run.id).at(-1);
     expect(finished).toMatchObject({ type: "RUN_FINISHED", messageIds: [ack.messageId] });
     expect(t.states.at(-1)).toMatchObject({ status: "done", finalSource: "plugin" });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("final 뒤 정본이 10초 안에 안 오면 스냅샷으로 done(gateway)", async () => {
@@ -1066,7 +1097,7 @@ describe("orchestrator", () => {
       messageIds: [agentMessages[0]?.id],
     });
     expect(t.onAgentMessage).toHaveBeenCalledWith(agentMessages[0], expect.objectContaining({ id: run.id }));
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("final 뒤 스냅샷이 비어 있으면 메시지 없이 done(gateway)", async () => {
@@ -1079,7 +1110,7 @@ describe("orchestrator", () => {
     expect(t.db.select().from(messages).where(eq(messages.runId, run.id)).all()).toEqual([]);
     expect(t.eventsOf(run.id).at(-1)).toMatchObject({ type: "RUN_FINISHED", messageIds: [] });
     expect(t.onAgentMessage).not.toHaveBeenCalled();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   describe("Gateway 이벤트 없이 정본이 먼저 온 queued 런(Phase 1 실연 — 구독 누락·WS 단절)", () => {
@@ -1124,7 +1155,7 @@ describe("orchestrator", () => {
       await vi.advanceTimersByTimeAsync(600_000);
       expect(t.runOf(run.id)).toMatchObject({ status: "done", finalSource: "plugin" });
       expect(systemMessages(t.db)).toEqual([]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("그 사이 gateway_final 이 오면 10초를 기다리지 않고 곧바로 done(plugin), 스냅샷은 버린다", async () => {
@@ -1157,7 +1188,7 @@ describe("orchestrator", () => {
         .map((m) => m.bodyMd);
       expect(bodies).toEqual(["정본"]);
       expect(systemMessages(t.db)).toEqual([]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("정본만 오고 final_timeout 으로 done(plugin) 이 된 런은 60s 뒤 forgetRun, stop() 이 대기 타이머를 지운다", async () => {
@@ -1179,7 +1210,7 @@ describe("orchestrator", () => {
       await t.orch.onCanonical(t.outbound({ runId: second.id }), "openclaw", FAKE_GATEWAY_ID);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(t.runOf(second.id)).toMatchObject({ status: "done", finalSource: "plugin" });
-      t.orch.stop();
+      await t.orch.stop();
       expect(vi.getTimerCount()).toBe(0);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(t.adapter.calls.forget).toEqual([run.id]);
@@ -1210,7 +1241,7 @@ describe("orchestrator", () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(t.adapter.calls.forget).toEqual([]);
       expect(vi.getTimerCount()).toBe(0);
-      t.orch.stop();
+      await t.orch.stop();
     },
   );
 
@@ -1256,7 +1287,7 @@ describe("orchestrator", () => {
           .map((m) => m.bodyMd),
       ).toEqual(bodies);
       expect(systemMessages(t.db)).toEqual([]);
-      t.orch.stop();
+      await t.orch.stop();
     },
   );
 
@@ -1276,7 +1307,7 @@ describe("orchestrator", () => {
         systemMeta: { kind: "run_error", runId: run.id },
       }),
     ]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("run 600초(runMs 오버라이드)", async () => {
@@ -1295,7 +1326,7 @@ describe("orchestrator", () => {
       status: "error",
       error: { code: "TIMEOUT", message: "run timeout" },
     });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   describe("런 상한 — 기본 없음, 에이전트별 분", () => {
@@ -1309,7 +1340,7 @@ describe("orchestrator", () => {
       await vi.advanceTimersByTimeAsync(10 * 60 * 60_000);
       expect(t.runOf(run.id).status).toBe("streaming");
       expect(t.runOf(run.id).error).toBeUndefined();
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("에이전트에 runTimeoutMinutes 가 있으면 그 분이 지나서야 run timeout 으로 닫는다", async () => {
@@ -1325,7 +1356,7 @@ describe("orchestrator", () => {
         status: "error",
         error: { code: "TIMEOUT", message: "run timeout" },
       });
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("에이전트 상한이 시험 오버라이드(timeouts.runMs)보다 앞선다", async () => {
@@ -1338,7 +1369,7 @@ describe("orchestrator", () => {
       expect(t.runOf(run.id).status).toBe("streaming");
       await vi.advanceTimersByTimeAsync(31_000);
       expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("승인 행 없이 awaiting_approval — 상한이 없으면 시계를 걸지 않는다", async () => {
@@ -1349,7 +1380,7 @@ describe("orchestrator", () => {
       expect(t.runOf(run.id).status).toBe("awaiting_approval");
       await vi.advanceTimersByTimeAsync(10 * 60 * 60_000);
       expect(t.runOf(run.id).status).toBe("awaiting_approval");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("승인에서 돌아온 런도 상한이 없으면 시계를 걸지 않는다", async () => {
@@ -1362,7 +1393,7 @@ describe("orchestrator", () => {
       expect(t.runOf(run.id).status).toBe("streaming");
       await vi.advanceTimersByTimeAsync(10 * 60 * 60_000);
       expect(t.runOf(run.id).status).toBe("streaming");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("승인에서 돌아오면 그때 읽은 상한으로 처음부터 다시 잰다", async () => {
@@ -1384,7 +1415,7 @@ describe("orchestrator", () => {
         status: "error",
         error: { code: "TIMEOUT", message: "run timeout" },
       });
-      t.orch.stop();
+      await t.orch.stop();
     });
   });
 
@@ -1403,7 +1434,7 @@ describe("orchestrator", () => {
     await vi.advanceTimersByTimeAsync(51);
 
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("승인 만료가 실패해 행이 그대로 남으면 감시를 다시 걸지 않고 평소 런 상한으로 돌아간다", async () => {
@@ -1436,7 +1467,7 @@ describe("orchestrator", () => {
 
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
     expect(approvals.expireForRun).toHaveBeenCalledTimes(1); // 감시를 다시 걸지 않았다
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("run_timeout 은 같은 세션의 다음 런을 보내기 전에 Gateway abort 를 먼저 보낸다", async () => {
@@ -1463,7 +1494,7 @@ describe("orchestrator", () => {
     expect(t.runOf(first.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
     expect(t.adapter.calls.forget).toEqual([first.id]);
     expect(t.logger.warn).not.toHaveBeenCalledWith(expect.anything(), "adapter abort after timeout failed");
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it.each([
@@ -1498,7 +1529,7 @@ describe("orchestrator", () => {
         expect.objectContaining({ runId: run.id }),
         "adapter abort after timeout failed",
       );
-      t.orch.stop();
+      await t.orch.stop();
     },
   );
 
@@ -1561,7 +1592,7 @@ describe("orchestrator", () => {
       ]);
       expect(t.logger.error).not.toHaveBeenCalled();
       expect(t.logger.warn).not.toHaveBeenCalledWith(expect.anything(), "run dispatch failed");
-      t.orch.stop();
+      await t.orch.stop();
     },
   );
 
@@ -1588,7 +1619,7 @@ describe("orchestrator", () => {
     expect(t.runOf(run.id).error).toBeUndefined();
     expect(t.adapter.calls.forget).toEqual([]);
     expect(systemMessages(t.db)).toEqual([]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("send 가 queued 를 돌려주면(제공자 쪽 대기열) queuedMs 를 넘겨도 닫지 않고 runMs 로 잰다, 시작하면 runMs 가 새로 걸린다 [최종 리뷰 I1]", async () => {
@@ -1608,7 +1639,7 @@ describe("orchestrator", () => {
       status: "error",
       error: { code: "TIMEOUT", message: "run timeout" },
     });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("queued 런이 제공자 대기열에서 시작되지 않은 채 runMs 가 지나면 run timeout 으로 닫힌다 [최종 리뷰 I1]", async () => {
@@ -1621,7 +1652,7 @@ describe("orchestrator", () => {
       status: "error",
       error: { code: "TIMEOUT", message: "run timeout" },
     });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it.each([
@@ -1646,7 +1677,7 @@ describe("orchestrator", () => {
       expect(t.adapter.calls.send).toHaveLength(1);
       const eventsBefore = t.eventsOf(run.id);
 
-      t.orch.stop();
+      await t.orch.stop();
       settle();
       await t.flush();
 
@@ -1691,7 +1722,7 @@ describe("orchestrator", () => {
       );
       if (!logsError) expect(t.logger.error).not.toHaveBeenCalled();
       expect(t.logger.debug).toHaveBeenCalledTimes(logsError ? 0 : 1);
-      t.orch.stop();
+      await t.orch.stop();
     },
   );
 
@@ -1719,7 +1750,7 @@ describe("orchestrator", () => {
     // 드롭된 런은 queued 타이머를 남기지 않는다
     await vi.advanceTimersByTimeAsync(120_000);
     expect(systemMessages(t.db)).toHaveLength(1);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("AdapterError(ADAPTER_UNAVAILABLE) 도 error 로 닫힌다", async () => {
@@ -1737,13 +1768,14 @@ describe("orchestrator", () => {
     );
     // 앞 런이 실패로 끝나도 세션 큐는 다음 런을 보낸다
     expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([first.id, second.id]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("send 거부는 gateway_started 뒤에 와도 런을 닫는다", async () => {
     const t = setup();
-    t.adapter.script((input) => {
+    t.adapter.script(async (input) => {
       t.adapter.emit({ kind: "run_signal", runId: input.runId, signal: { kind: "gateway_started" } });
+      await t.db.idle();
       throw new AdapterError("TIMEOUT", "no ack after 4 attempts");
     });
     const run = await t.enqueue();
@@ -1754,7 +1786,7 @@ describe("orchestrator", () => {
     // run 타이머도 풀렸다
     await vi.advanceTimersByTimeAsync(600_000);
     expect(t.states).toHaveLength(3);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it.each([
@@ -1773,7 +1805,7 @@ describe("orchestrator", () => {
     expect(systemMessages(t.db).map((m) => m.bodyMd)).toEqual(
       notifies ? [`@dev 실행이 실패했습니다: ${code}`] : [],
     );
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("상호작용 트리거는 runs.triggerInteractionId 를 채워 디스패치하고, 컨텍스트 조립 실패는 error(INTERNAL)", async () => {
@@ -1829,7 +1861,7 @@ describe("orchestrator", () => {
     expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([run.id]);
     expect(systemMessages(t.db)).toEqual([]);
     expect(t.logger.error).toHaveBeenCalled();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("abort 는 adapter.abort 를 부르고 aborted 로 전이한다", async () => {
@@ -1855,7 +1887,7 @@ describe("orchestrator", () => {
     expect(t.runOf(waiting.id).status).toBe("aborted");
     expect(t.adapter.calls.abort).toHaveLength(1);
     expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([run.id, head.id]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("ack 전(send 대기 중)에 abort 하면 어댑터가 쥔 전송을 버린다(forgetRun) — 플러그인이 늦게 붙어도 보내지 않는다", async () => {
@@ -1881,7 +1913,7 @@ describe("orchestrator", () => {
     await t.flush();
     expect(t.runOf(run.id)).toMatchObject({ status: "aborted" });
     expect(t.eventsOf(run.id)).toEqual(eventsBefore);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("종료된 런에 늦게 온 정본은 runId 를 달아 저장만 하고 상태는 그대로", async () => {
@@ -1899,7 +1931,8 @@ describe("orchestrator", () => {
       event: { type: "TEXT_MESSAGE_CONTENT", runId: run.id, messageId: run.id, delta: "늦음" },
     });
     t.adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "gateway_started" } });
-    vi.advanceTimersByTime(50);
+    await t.db.idle();
+    await vi.advanceTimersByTimeAsync(50);
 
     const ack = await t.orch.onCanonical(
       t.outbound({ runId: run.id, text: "늦은 답" }),
@@ -1915,7 +1948,7 @@ describe("orchestrator", () => {
       expect.objectContaining({ id: ack.messageId }),
       expect.objectContaining({ id: run.id }),
     );
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("recoverOnBoot 는 종료되지 않은 런을 SERVER_RESTART 로 닫고 개수를 돌려준다", async () => {
@@ -1924,7 +1957,7 @@ describe("orchestrator", () => {
     const mine = await t.enqueue();
     expect(await t.orch.recoverOnBoot()).toBe(0);
     expect(t.runOf(mine.id).status).toBe("queued");
-    t.orch.stop();
+    await t.orch.stop();
     const make = (status: Run["status"]) => {
       const run = insertRun(t.db, {
         channelId: t.channelId,
@@ -1992,7 +2025,7 @@ describe("orchestrator", () => {
     await t.orch.signal(b.id, { kind: "gateway_aborted" });
     expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([a.id, b.id, c.id]);
     expect(t.eventsOf(b.id).at(-1)).toMatchObject({ type: "RUN_ABORTED", by: "gateway" });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it.each([
@@ -2015,7 +2048,7 @@ describe("orchestrator", () => {
       await t.flush();
       expect(t.adapter.calls.send.map((s) => s.runId)).toEqual([a.id]);
       expect(t.runOf(b.id)).toMatchObject({ status: "error", error: { code: "ADAPTER_UNAVAILABLE" } });
-      t.orch.stop();
+      await t.orch.stop();
     },
   );
 
@@ -2051,7 +2084,7 @@ describe("orchestrator", () => {
     ).rejects.toMatchObject({
       body: { code: "NOT_FOUND" },
     });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("보관한 에이전트의 런 없는 정본은 저장하되 silent(푸시 없음) — 보관 전에는 같은 글이 silent 없이 나간다", async () => {
@@ -2077,7 +2110,7 @@ describe("orchestrator", () => {
     expect(getMessage(t.db, after.messageId ?? "")?.mentions?.users).toEqual([t.userId]);
     expect(created.find((p) => p.message.id === after.messageId)?.silent).toBe(true);
     expect(t.onAgentMessage).not.toHaveBeenCalled();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("대문자로 저장된 providerAgentId — 런은 저장된 id 그대로 키를 만들고, 소문자 agentId 의 런 없는 정본도 그 에이전트에 붙는다", async () => {
@@ -2096,7 +2129,7 @@ describe("orchestrator", () => {
       FAKE_GATEWAY_ID,
     );
     expect(getMessage(t.db, ack.messageId ?? "")).toMatchObject({ authorId: t.agentId, bodyMd: "혼잣말" });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("정본 상관관계: runId 가 없으면 세션의 미종료 런, 그다음 replyToInboundId 가 트리거한 런", async () => {
@@ -2136,7 +2169,7 @@ describe("orchestrator", () => {
       authorId: t.agentId,
     });
     expect(getMessage(t.db, crossed.messageId ?? "")?.runId).toBeUndefined();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("Gateway 가 먼저 보낸 RUN_ERROR·RUN_ABORTED 는 종료 전이에서 다시 만들지 않는다", async () => {
@@ -2153,6 +2186,7 @@ describe("orchestrator", () => {
       runId: errored.id,
       signal: { kind: "gateway_error", code: "provider_error", message: "provider failed" },
     });
+    await t.db.idle();
     expect(t.eventsOf(errored.id).map((e) => e.type)).toEqual(["RUN_QUEUED", "RUN_ERROR", "STATE_SNAPSHOT"]);
     expect(systemMessages(t.db)).toEqual([]); // Gateway 오류는 런 버블로 보인다
 
@@ -2164,12 +2198,37 @@ describe("orchestrator", () => {
       event: { type: "RUN_ABORTED", runId: aborted.id, by: "gateway" },
     });
     t.adapter.emit({ kind: "run_signal", runId: aborted.id, signal: { kind: "gateway_aborted" } });
+    await t.db.idle();
     expect(t.eventsOf(aborted.id).map((e) => e.type)).toEqual([
       "RUN_QUEUED",
       "RUN_ABORTED",
       "STATE_SNAPSHOT",
     ]);
-    t.orch.stop();
+    await t.orch.stop();
+  });
+
+  it("정본의 저장과 라우팅 사이에 뒤따라온 이벤트가 끼지 않는다", async () => {
+    const t = setup();
+    const run = await t.enqueue();
+    await t.flush();
+    const seen: string[] = [];
+    t.bus.on("run.state", (p) => seen.push(`런 ${p.run.status}`));
+    t.onAgentMessage.mockImplementation(async (message) => {
+      // 진짜 라우터처럼 DB 만 만진다
+      await t.db.section(async () => void seen.push(`라우팅 ${t.runOf(message.runId ?? "").status}`));
+    });
+    const ack = t.orch.onCanonical(t.outbound({ runId: run.id }), "openclaw", FAKE_GATEWAY_ID);
+    // 정본과 같은 묶음으로 런의 끝이 온다 — 먼저 처리되면 위임·서브세션이 답을 보기 전에 그 런을 닫힌 것으로 센다
+    t.adapter.emit({
+      kind: "run_signal",
+      runId: run.id,
+      signal: { kind: "gateway_error", code: "unknown", message: "" },
+    });
+    await ack;
+    await t.db.idle();
+    expect(seen[0]).toBe("라우팅 queued");
+    expect(seen.length).toBeGreaterThan(1);
+    await t.orch.stop();
   });
 
   it("라우팅을 기다리는 사이 finalizing 이 끝나도 이미 저장된 정본이 있으면 스냅샷 메시지를 만들지 않는다", async () => {
@@ -2183,10 +2242,13 @@ describe("orchestrator", () => {
       "openclaw",
       FAKE_GATEWAY_ID,
     );
+    // 상한은 울렸지만 저장·라우팅이 한 구역이라 끝날 때까지 줄을 선다
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(t.runOf(run.id)).toMatchObject({ status: "done", finalSource: "gateway" });
+    expect(t.runOf(run.id).status).toBe("finalizing");
     await vi.advanceTimersByTimeAsync(10_000);
     const ack = await pendingAck;
+    await t.db.idle();
+    expect(t.runOf(run.id).status).toBe("done");
     const bodies = t.db
       .select()
       .from(messages)
@@ -2195,7 +2257,7 @@ describe("orchestrator", () => {
       .map((m) => m.bodyMd);
     expect(bodies).toEqual(["정본"]);
     expect(t.eventsOf(run.id).at(-1)).toMatchObject({ type: "RUN_FINISHED", messageIds: [ack.messageId] });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   describe("폴백의 MEDIA: 줄(스펙 4.6)과 finalizing 상한 연장(Ruling 2)", () => {
@@ -2241,7 +2303,7 @@ describe("orchestrator", () => {
       const logged = JSON.stringify([t.logger.warn.mock.calls, t.logger.info.mock.calls]);
       expect(logged).not.toContain("/Users/x");
       expect(t.onAgentMessage).toHaveBeenCalledTimes(1);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("스냅샷이 MEDIA: 줄뿐이면 메시지를 만들지 않고 done(gateway)", async () => {
@@ -2251,7 +2313,7 @@ describe("orchestrator", () => {
       expect(t.runOf(run.id)).toMatchObject({ status: "done", finalSource: "gateway" });
       expect(bodiesOf(t, run.id)).toEqual([]);
       expect(t.onAgentMessage).not.toHaveBeenCalled();
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it.each([
@@ -2262,7 +2324,7 @@ describe("orchestrator", () => {
       const t = setup();
       const run = await finalWith(t, snapshot);
       await closesAt(t, run.id, ms);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("늘어난 상한 안에 정본이 오면 정본 하나만 남는다(같은 답 두 번 저장 없음)", async () => {
@@ -2274,7 +2336,7 @@ describe("orchestrator", () => {
       await vi.advanceTimersByTimeAsync(120_000);
       expect(t.runOf(run.id)).toMatchObject({ status: "done", finalSource: "plugin" });
       expect(bodiesOf(t, run.id)).toEqual(["답"]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("상한 연장은 주입한 timeouts 를 따른다(finalizingMs + 줄당 finalizingMediaLineMs, finalizingMaxMs 까지)", async () => {
@@ -2284,8 +2346,8 @@ describe("orchestrator", () => {
       const t2 = setup({ timeouts: { finalizingMs: 100, finalizingMediaLineMs: 50, finalizingMaxMs: 180 } });
       const two = await finalWith(t2, "a\nMEDIA:/x\nMEDIA:/y");
       await closesAt(t2, two.id, 180);
-      t.orch.stop();
-      t2.orch.stop();
+      await t.orch.stop();
+      await t2.orch.stop();
     });
 
     it("중복 gateway_final 은 상한을 다시 늘리지 않는다", async () => {
@@ -2298,8 +2360,9 @@ describe("orchestrator", () => {
         signal: { kind: "gateway_final" },
         snapshotText: "답\nMEDIA:/a.png",
       });
+      await t.db.idle();
       await closesAt(t, run.id, 10_000);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("정본의 attachmentIds — 같은 채널 브리지 첨부만 묶고, 빠진 id 는 outboundId 와 함께 경고 한 줄", async () => {
@@ -2322,7 +2385,7 @@ describe("orchestrator", () => {
         expect.objectContaining({ id: messageId }),
         expect.anything(),
       );
-      t.orch.stop();
+      await t.orch.stop();
     });
   });
 
@@ -2361,7 +2424,7 @@ describe("orchestrator", () => {
       expectOnlyKeys(ended[0], [...ENDED_KEYS, "finalSource"], ["비밀 질문", "비밀 답"]);
       expect(lines(t.logger.warn, "run closed by timeout")).toEqual([]);
       expect(lines(t.logger.info, "run closed by timeout")).toEqual([]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("queue_timeout — warn 「run closed by timeout」(queued·120s) 뒤 info 「run ended」(error·TIMEOUT)", async () => {
@@ -2395,7 +2458,7 @@ describe("orchestrator", () => {
         t.logger.info.mock.calls.findIndex((c) => c[1] === "run ended")
       ] as number;
       expect(warnAt).toBeLessThan(infoAt);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("run_timeout — warn(reason run_timeout, statusBefore tool)", async () => {
@@ -2417,7 +2480,7 @@ describe("orchestrator", () => {
           durationMs: 601_000,
         }),
       ]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("ack 전 상한 — warn(reason undelivered, statusBefore queued)", async () => {
@@ -2433,7 +2496,7 @@ describe("orchestrator", () => {
       expect(lines(t.logger.info, "run ended")).toEqual([
         expect.objectContaining({ runId: run.id, status: "error", errorCode: "ADAPTER_UNAVAILABLE" }),
       ]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("final_timeout 은 정상 경로일 수 있어 info — 정본이 먼저 온 queued 런도, 스냅샷 경로도", async () => {
@@ -2472,7 +2535,7 @@ describe("orchestrator", () => {
       ]);
       for (const line of ended)
         expectOnlyKeys(line, [...ENDED_KEYS, "finalSource"], ["비밀 답", "비밀 스냅샷"]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("abort·Gateway 오류로 끝나도 「run ended」 한 줄, 상한 줄은 없다", async () => {
@@ -2496,7 +2559,7 @@ describe("orchestrator", () => {
       expectOnlyKeys(ended[0], ENDED_KEYS, []);
       expectOnlyKeys(ended[1], [...ENDED_KEYS, "errorCode"], ["비밀 오류 본문"]);
       expect(lines(t.logger.warn, "run closed by timeout")).toEqual([]);
-      t.orch.stop();
+      await t.orch.stop();
     });
   });
 
@@ -2525,7 +2588,7 @@ describe("orchestrator", () => {
         FAKE_GATEWAY_ID,
       );
       expect(getMessage(t.db, messageId ?? "")).toMatchObject({ runId: run.id, threadRootId: root.id });
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("채널 런과 스레드 런은 세션 큐가 달라 동시에 send 된다", async () => {
@@ -2534,7 +2597,7 @@ describe("orchestrator", () => {
       const { run } = await threadRun(t);
       await t.flush();
       expect(t.adapter.calls.send.map((d) => d.runId)).toEqual([channelRun.id, run.id]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("붙은 플러그인이 스레드를 모르면 send 없이 PLUGIN_OUTDATED — 스레드에 run_error 카드(다시 실행), 채널 런은 정상", async () => {
@@ -2555,7 +2618,7 @@ describe("orchestrator", () => {
           }),
         }),
       ]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     // 에이전트별로 가르는 어댑터(러너)는 내부 id 를 모른다 — 내부 id 를 넘기면 스레드 런이 조용히 PLUGIN_OUTDATED 로 닫힌다
@@ -2566,7 +2629,7 @@ describe("orchestrator", () => {
       await t.flush();
       expect(supports).toHaveBeenCalledWith("dev", FAKE_GATEWAY_ID, "threads");
       expect(supports.mock.calls.map(([agentId]) => agentId)).not.toContain(t.agentId);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("붙은 플러그인이 없으면 PLUGIN_OUTDATED 로 단정하지 않고 보낸다(어댑터가 플러그인을 기다린다)", async () => {
@@ -2580,7 +2643,7 @@ describe("orchestrator", () => {
       await t.flush();
       expect(t.adapter.calls.send.map((d) => d.runId)).toEqual([run.id]);
       expect(t.runOf(run.id).status).toBe("queued");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     // Gateway 둘 — 「플러그인 붙음」은 첫 Gateway(setupDetail)가 아니라 그 런의 연결을 본다. 에이전트는 둘째 Gateway(B)에 묶는다
@@ -2621,7 +2684,7 @@ describe("orchestrator", () => {
       await t.flush();
       expect(t.adapter.calls.connections.send).toEqual([b.id]);
       expect(t.runOf(run.id).status).toBe("queued");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("첫 Gateway 에 플러그인이 없어도 그 런의 Gateway 플러그인이 스레드를 모르면 PLUGIN_OUTDATED", async () => {
@@ -2631,7 +2694,7 @@ describe("orchestrator", () => {
       await t.flush();
       expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "PLUGIN_OUTDATED" } });
       expect(t.adapter.calls.send).toEqual([]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     // 어댑터 목록에 없는 Gateway(부팅 때 못 넣었거나 그 사이 빠진 것) — 실물 supports 는 모르는 연결이면 false 라, 첫 Gateway
@@ -2651,7 +2714,7 @@ describe("orchestrator", () => {
       await t.flush();
       expect(t.adapter.calls.connections.send).toEqual([unknown.id]);
       expect(t.runOf(run.id).status).toBe("queued");
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("정본의 threadId 가 세션 키·런의 스레드와 다르면 저장하지 않고 VALIDATION·warn", async () => {
@@ -2679,7 +2742,7 @@ describe("orchestrator", () => {
         "canonical thread mismatch — rejected",
       );
       expect(t.runOf(run.id).hasCanonical).toBe(false);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("스레드 런의 정본이 채널 키에 그 런의 threadId 를 실으면 거절한다(키 쪽 대조)", async () => {
@@ -2696,7 +2759,7 @@ describe("orchestrator", () => {
         body: { code: "VALIDATION", message: expect.stringContaining("threadId does not match") },
       });
       expect(t.db.select().from(messages).where(eq(messages.kind, "normal")).all()).toHaveLength(2);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("런 없는 정본은 세션 키의 스레드에 저장하고, 채널 키에 threadId 가 붙으면 거절한다", async () => {
@@ -2719,7 +2782,7 @@ describe("orchestrator", () => {
         ),
       ).rejects.toMatchObject({ body: { code: "VALIDATION" } });
       expect(t.db.select().from(messages).where(eq(messages.bodyMd, "샌 말")).all()).toEqual([]);
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("채널 런에 스레드 정본이 오면 거절한다", async () => {
@@ -2734,7 +2797,7 @@ describe("orchestrator", () => {
           FAKE_GATEWAY_ID,
         ),
       ).rejects.toMatchObject({ body: { code: "VALIDATION" } });
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it("finalizing 상한의 스냅샷 메시지도 런의 스레드에 저장한다", async () => {
@@ -2748,11 +2811,12 @@ describe("orchestrator", () => {
         signal: { kind: "gateway_final" },
         snapshotText: "스냅샷 답",
       });
+      await t.db.idle();
       await vi.advanceTimersByTimeAsync(10_000);
       expect(t.runOf(run.id)).toMatchObject({ status: "done", finalSource: "gateway" });
       const stored = t.db.select().from(messages).where(eq(messages.runId, run.id)).all().map(rowToMessage);
       expect(stored).toEqual([expect.objectContaining({ bodyMd: "스냅샷 답", threadRootId: root.id })]);
-      t.orch.stop();
+      await t.orch.stop();
     });
   });
 
@@ -2772,7 +2836,7 @@ describe("orchestrator", () => {
       }),
     ]);
     expect(systemMessages(t.db)[0]?.components).toBeUndefined();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("Gateway 의 사유 모를 실패(unknown)는 run_error 카드 + 「다시 실행」, 사유 있는 provider_error 는 카드 없음", async () => {
@@ -2784,6 +2848,7 @@ describe("orchestrator", () => {
       runId: unknown.id,
       signal: { kind: "gateway_error", code: "unknown", message: "" },
     });
+    await t.db.idle();
     expect(t.runOf(unknown.id)).toMatchObject({ status: "error", error: { code: "unknown" } });
     expect(systemMessages(t.db)).toEqual([
       expect.objectContaining({
@@ -2802,9 +2867,10 @@ describe("orchestrator", () => {
       runId: provider.id,
       signal: { kind: "gateway_error", code: "provider_error", message: "provider failed" },
     });
+    await t.db.idle();
     expect(t.runOf(provider.id)).toMatchObject({ status: "error", error: { code: "provider_error" } });
     expect(systemMessages(t.db)).toHaveLength(1);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   describe("답이 이미 채널에 있는 런의 「다시 실행」", () => {
@@ -2830,7 +2896,7 @@ describe("orchestrator", () => {
         systemMeta: { kind: "run_error", runId: run.id },
       });
       expect(card?.components).toBeUndefined();
-      t.orch.stop();
+      await t.orch.stop();
     });
 
     it.each([
@@ -2864,7 +2930,7 @@ describe("orchestrator", () => {
         );
         expect(getMessage(t.db, card?.id ?? "")?.componentState?.consumed).toEqual(["retry_run"]);
         expect(updated.map((m) => m.id)).toEqual([card?.id]);
-        t.orch.stop();
+        await t.orch.stop();
       },
     );
   });
@@ -2888,7 +2954,7 @@ describe("orchestrator", () => {
     expect(getMessage(t.db, ack.messageId ?? "")).toMatchObject({ runId: run.id, bodyMd: "늦은 답" });
     expect(t.onAgentMessage).not.toHaveBeenCalled();
     expect(getMessage(t.db, card?.id ?? "")?.componentState?.consumed).toEqual(["retry_run"]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("러너 로그인 실패(PROVIDER_AUTH)는 사유 있는 run_error 카드 — 코드가 아니라 할 일을 보이고, 다시 로그인한 뒤 「다시 실행」", async () => {
@@ -2900,6 +2966,7 @@ describe("orchestrator", () => {
       runId: run.id,
       signal: { kind: "gateway_error", code: "PROVIDER_AUTH", message: "Not logged in" },
     });
+    await t.db.idle();
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "PROVIDER_AUTH" } });
     expect(systemMessages(t.db)).toEqual([
       expect.objectContaining({
@@ -2910,7 +2977,7 @@ describe("orchestrator", () => {
         }),
       }),
     ]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("usage CUSTOM 은 저장하지 않고 runs.usage 를 갱신하고, 어댑터 status 는 bus adapter.status 로", async () => {
@@ -2929,6 +2996,7 @@ describe("orchestrator", () => {
         value: { inputTokens: 10, outputTokens: 5, model: "m" },
       },
     });
+    await t.db.idle();
     expect(t.runOf(run.id).usage).toEqual({ inputTokens: 10, outputTokens: 5, model: "m" });
     expect(t.eventsOf(run.id).map((e) => e.type)).toEqual(["RUN_QUEUED"]);
 
@@ -2946,10 +3014,12 @@ describe("orchestrator", () => {
         serverSessionIds: false,
       },
     });
+    await t.db.idle();
     expect(statuses).toEqual([status]);
 
-    t.orch.stop();
+    await t.orch.stop();
     t.adapter.emit({ kind: "status", status, capabilities: t.adapter.capabilities() });
+    await t.db.idle();
     expect(statuses).toHaveLength(1); // stop 뒤엔 구독 해제
   });
 });
@@ -3035,7 +3105,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     await t.finish(second.id);
     await t.enqueue();
     expect(t.adapter.calls.send[2]?.context.reactions).toBeUndefined();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("drop 이면 커서를 올리지 않는다 — 다음 런에 다시 실린다", async () => {
@@ -3051,7 +3121,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     t.adapter.script(dispatch);
     await t.enqueue();
     expect(t.carried(1)).toEqual(["mia 👍 1"]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("send 가 던지면 커서를 올리지 않는다 — 다음 런에 다시 실린다", async () => {
@@ -3068,7 +3138,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     t.adapter.script(dispatch);
     await t.enqueue();
     expect(t.carried(1)).toEqual(["mia 👍 1"]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("ack 전에 중지한 런은 늦게 받아들여져도 커서를 올리지 않는다 — 다음 런에 다시 실린다(Review Focus 2)", async () => {
@@ -3092,7 +3162,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     t.adapter.script(dispatch);
     await t.enqueue();
     expect(t.carried(1)).toEqual(["mia 👍 1"]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("커서가 null 인 세션은 싣지 않고, 받아들여지면 그때 시각으로 채운다", async () => {
@@ -3110,7 +3180,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     t.react("🎉", 13);
     await t.enqueue();
     expect(t.carried(1)).toEqual(["mia 🎉 13"]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   // 러너 대기열에 선 것도 send 가 성공한 것이다(리액션 스펙 「런에 싣기」 절) — 그 런이 시작 전에 중지돼도 다시 싣지 않는다
@@ -3136,7 +3206,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     await t.finish(first.id);
     await t.enqueue();
     expect(t.adapter.calls.send[1]?.context.reactions).toBeUndefined();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("싣지 않은 런은 커서를 건드리지 않는다", async () => {
@@ -3146,7 +3216,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     await t.flush();
     expect(t.adapter.calls.send[0]?.context.reactions).toBeUndefined();
     expect(t.cursor()).toEqual(T0);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("러너 세션을 새로 여는 런(채널 규칙 리비전 변경)은 그 전에 달린 리액션을 싣지 않는다 — 판정 뒤의 커서로 고른다", async () => {
@@ -3172,7 +3242,7 @@ describe("리액션 — 다음 런에 싣고, send 가 받아들여졌을 때만
     expect(t.adapter.calls.send[1]?.context.reactions).toBeUndefined();
     await t.flush();
     expect(t.cursor()).toEqual(at(10));
-    t.orch.stop();
+    await t.orch.stop();
   });
 });
 
@@ -3197,7 +3267,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     expect(t.adapter.calls.send[0]?.command).toEqual({ name: "think", args: "high" });
     // 평범한 멘션 런에는 싣지 않는다
     await t.enqueue(t.say("@dev 안녕"));
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("평범한 멘션 런의 deliver 에는 command 가 없다", async () => {
@@ -3205,7 +3275,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     await t.enqueue(t.say("@dev /status 는 뭐야"));
     await t.flush();
     expect(t.adapter.calls.send[0]?.command).toBeUndefined();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it('handled drop closes command run as done with "/status 완료"', async () => {
@@ -3218,7 +3288,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     expect(t.runOf(run.id)).toMatchObject({ status: "done" });
     expect(agentMessages(t.db).map((m) => [m.bodyMd, m.runId])).toEqual([["`/status` 완료", run.id]]);
     expect(systemMessages(t.db)).toEqual([]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("handled drop 뒤 답 글이 오면 그 글로 닫고 「완료」 줄을 붙이지 않는다", async () => {
@@ -3230,7 +3300,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_TIMEOUTS.finalizingMs);
     expect(t.runOf(run.id).status).toBe("done");
     expect(agentMessages(t.db).map((m) => m.bodyMd)).toEqual(["상태: 좋음"]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it('empty final → "/compact 완료"', async () => {
@@ -3241,7 +3311,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_TIMEOUTS.finalizingMs);
     expect(t.runOf(run.id).status).toBe("done");
     expect(agentMessages(t.db).map((m) => m.bodyMd)).toEqual(["`/compact` 완료"]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("non-command handled drop still errors", async () => {
@@ -3250,7 +3320,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     const run = await t.enqueue(t.say("@dev 안녕"));
     await t.flush();
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "DROPPED:handled" } });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("평범한 런의 빈 final 은 「완료」 줄을 남기지 않는다", async () => {
@@ -3261,7 +3331,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     await vi.advanceTimersByTimeAsync(DEFAULT_RUN_TIMEOUTS.finalizingMs);
     expect(t.runOf(run.id).status).toBe("done");
     expect(agentMessages(t.db)).toEqual([]);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("명령 런이 명령 없이 들어오면(서버를 다시 띄운 뒤 트리거 글이 명령이 아니다) 평범한 글로 보내지 않고 닫는다", async () => {
@@ -3270,7 +3340,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     await t.flush();
     expect(t.adapter.calls.send).toHaveLength(0);
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "VALIDATION" } });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("다시 푼 명령이 막히는 것이면 보내지 않고 VALIDATION 으로 닫는다(재리뷰 N7)", async () => {
@@ -3282,7 +3352,7 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
       status: "error",
       error: { code: "VALIDATION", message: "명령 인자에 다른 `/` 명령을 넣을 수 없습니다" },
     });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("맡을 때 명령이 없으면 트리거 글을 다시 푼다", async () => {
@@ -3290,16 +3360,16 @@ describe("에이전트 명령 런(에이전트 명령 스펙 5.1·C13)", () => {
     await t.enqueue(t.say("@dev /help"), { triggerKind: "command" });
     await t.flush();
     expect(t.adapter.calls.send[0]?.command).toEqual({ name: "help", args: "" });
-    t.orch.stop();
+    await t.orch.stop();
   });
 
-  it("supportsCommands — 붙은 플러그인의 능력, 플러그인이 없으면 막지 않는다", () => {
+  it("supportsCommands — 붙은 플러그인의 능력, 플러그인이 없으면 막지 않는다", async () => {
     const t = setup();
     const agent = { id: t.agentId, provider: "openclaw", providerAgentId: "dev" } as const;
     expect(t.orch.supportsCommands(agent)).toBe(true);
     t.adapter.setPluginCapabilities(["threads"]);
     expect(t.orch.supportsCommands(agent)).toBe(false);
-    t.orch.stop();
+    await t.orch.stop();
   });
 });
 
@@ -3338,7 +3408,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     await t.flush();
     expect(t.adapter.calls.send[1]?.context.deliveredUpTo).toBe(m1.createdAt);
     await finish(t, second.id);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   const startedRun = async (t: ReturnType<typeof setup>, text: string) => {
@@ -3362,7 +3432,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     await t.enqueue(t.say("@dev 다시 해 줘"));
     await t.flush();
     expect(t.adapter.calls.send.at(-1)?.context.deliveredUpTo).toBe(m1.createdAt);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("러너 대기열에 섰다가(queued: true) 시작 전에 중지되면 커서는 앞 값 그대로", async () => {
@@ -3379,7 +3449,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     await t.enqueue(t.say("@dev 다음"));
     await t.flush();
     expect(t.adapter.calls.send.at(-1)?.context.deliveredUpTo).toBe(m1.createdAt);
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("drop 이면 커서를 올리지 않는다", async () => {
@@ -3388,7 +3458,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     await t.enqueue(t.say("@dev 첫째"));
     await t.flush();
     expect(sessionRow(t)?.deliveredUpTo).toBeNull();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("명령 런은 대화 블록을 싣지 않으니 커서를 올리지 않는다", async () => {
@@ -3397,7 +3467,7 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     await t.flush();
     expect(t.adapter.calls.send).toHaveLength(1);
     expect(sessionRow(t)?.deliveredUpTo).toBeNull();
-    t.orch.stop();
+    await t.orch.stop();
   });
 
   it("스레드 세션은 대화 세션과 따로 — 첫 스레드 런은 필드가 없다", async () => {
@@ -3413,6 +3483,6 @@ describe("전달 커서 — 다음 런의 context.deliveredUpTo(이어 가는 �
     expect(t.adapter.calls.send[1]?.context.deliveredUpTo).toBeUndefined();
     await t.orch.signal(threadRun.id, { kind: "gateway_started" });
     expect(sessionRow(t, root.id)?.deliveredUpTo?.toISOString()).toBe(reply.createdAt);
-    t.orch.stop();
+    await t.orch.stop();
   });
 });

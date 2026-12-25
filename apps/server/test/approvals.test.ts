@@ -176,6 +176,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id), { toolCallId: "toolu_run" });
 
     adapter.emitApproval(a);
+    await app.db.idle();
 
     const { approval } = await requested;
     expect(Approval.parse(approval)).toMatchObject({
@@ -216,6 +217,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const requested = waitFor(socket, "approval.requested");
 
     adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id)));
+    await app.db.idle();
 
     const { approval } = await requested;
     expect(approval.runId).toBeUndefined();
@@ -236,6 +238,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const requested = waitFor(socket, "approval.requested");
 
     adapter.emitApproval(providerApproval(sessionKeyOf("upperdev", channel.id)));
+    await app.db.idle();
 
     const { approval } = await requested;
     expect(approval.agentId).toBe(upper.id);
@@ -249,6 +252,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     adapter.emitApproval(a);
     adapter.emitApproval(a);
+    await app.db.idle();
 
     await vi.waitFor(() => expect(seen).toHaveLength(1));
     await roundTrip(socket);
@@ -263,9 +267,11 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     socket.on("approval.requested", (p) => seen.push(p.approval));
     const a = providerApproval(sessionKeyOf("dev", channel.id), { toolCallId: "toolu_run" });
 
-    adapter.emitApproval(a); // 정본 — toolCallId 만
+    adapter.emitApproval(a);
+    await app.db.idle(); // 정본 — toolCallId 만
     await vi.waitFor(() => expect(seen).toHaveLength(1));
-    adapter.emitApproval({ ...a, urlPath: "/approve/plugin%3Aabc" }); // 병합본 — urlPath 가 찼다
+    adapter.emitApproval({ ...a, urlPath: "/approve/plugin%3Aabc" });
+    await app.db.idle(); // 병합본 — urlPath 가 찼다
 
     await vi.waitFor(() => expect(seen).toHaveLength(2));
     expect(seen[0]?.urlPath).toBeUndefined();
@@ -288,10 +294,13 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     const foreign = providerApproval(`agent:dev:discord:channel:${channel.id}`);
     adapter.emitApproval(foreign);
+    await app.db.idle();
     const unknownChannel = providerApproval(adapter.sessionKeyFor("dev", uuid()));
     adapter.emitApproval(unknownChannel);
+    await app.db.idle();
     const unknownAgent = providerApproval(sessionKeyOf("nobody", channel.id));
     adapter.emitApproval(unknownAgent);
+    await app.db.idle();
 
     await roundTrip(socket);
     expect(seen).toEqual([]);
@@ -316,6 +325,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
         providerAgentId: "nobody",
       }),
     );
+    await app.db.idle();
 
     expect((await requested).approval.channelId).toBe(channel.id);
   });
@@ -333,9 +343,11 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     const requested = waitFor(idle, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     expect((await requested).approval.detail).toBe("secret-file-body");
     const resolved = waitFor(idle, "approval.resolved");
     adapter.emitApproval({ ...a, status: "denied", decision: "deny", reason: "user" });
+    await app.db.idle();
     expect((await resolved).approval.status).toBe("denied");
 
     await roundTrip(idle);
@@ -355,6 +367,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const atMine = waitFor(mine, "approval.requested");
     const atTheirs = waitFor(theirs, "approval.requested");
     adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id), { title: "Write 실행" }));
+    await app.db.idle();
 
     const { approval } = await atTheirs;
     // 카드의 채널은 승인이 난 채널이다 — 받는 소켓이 구독 중인 채널이 아니다. 웹은 이 값으로 「지금 보는 채널인가」를 가린다
@@ -374,10 +387,12 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     const requested = waitFor(theirs, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     const opened = (await requested).approval;
 
     const resolved = waitFor(theirs, "approval.resolved");
     adapter.emitApproval({ ...a, status: "denied", decision: "deny", reason: "user" });
+    await app.db.idle();
     const closed = (await resolved).approval;
     expect({
       id: closed.id,
@@ -397,8 +412,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     // 만료 시각은 아직 남았는데 이미 해결된 것 — 재접속·채널 전환마다 죽은 카드가 되살아나면 안 된다
     const decided = providerApproval(sessionKeyOf("dev", channel.id));
     for (const a of [alive, expiring, elsewhere, decided]) adapter.emitApproval(a);
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(decided)?.status).toBe("pending"));
     adapter.emitApproval({ ...decided, status: "denied", decision: "deny", reason: "user" });
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(decided)?.status).toBe("denied"));
     expect(stored(elsewhere)).toBeDefined();
 
@@ -418,6 +435,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     await requested;
     const member = await userWithRole(app, `approver-${++n}`, "member");
     const theirs = await connectWire(app, member.token);
@@ -439,6 +457,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     await requested;
     await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("awaiting_approval"));
 
@@ -454,6 +473,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       createdAt: undefined,
       expiresAt: undefined,
     });
+    await app.db.idle();
 
     const { approval } = await resolved;
     expect(approval).toMatchObject({
@@ -482,10 +502,12 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     await requested;
 
     const resolved = waitFor(socket, "approval.resolved");
     adapter.emitApproval({ ...a, status: "expired", reason: "timeout", createdAt: undefined });
+    await app.db.idle();
 
     expect((await resolved).approval).toMatchObject({ status: "expired", reason: "timeout" });
     await vi.waitFor(() => expect(eventTypes(run.id)).toContain("APPROVAL_RESOLVED"));
@@ -502,10 +524,12 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     await requested;
 
     const first = waitFor(socket, "approval.resolved");
     adapter.emitApproval({ ...a, status: "expired", reason: "timeout", createdAt: undefined });
+    await app.db.idle();
     expect((await first).approval.decision).toBeUndefined();
 
     const filled = waitFor(socket, "approval.resolved");
@@ -516,6 +540,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       reason: "timeout",
       createdAt: undefined,
     });
+    await app.db.idle();
 
     expect((await filled).approval).toMatchObject({ status: "expired", decision: "deny", reason: "timeout" });
     expect(stored(a)).toMatchObject({ status: "expired", decision: "deny", reason: "timeout" });
@@ -528,14 +553,17 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const socket = await connect();
     const a = providerApproval(sessionKeyOf("dev", channel.id));
     adapter.emitApproval(a);
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(a)?.status).toBe("pending"));
     const resolved = waitFor(socket, "approval.resolved");
     adapter.emitApproval({ ...a, status: "denied", decision: "deny", reason: "user" });
+    await app.db.idle();
     await resolved;
     const late: unknown[] = [];
     socket.on("approval.requested", (p) => late.push(p));
 
-    adapter.emitApproval(a); // 되감기가 늦게 올라왔다
+    adapter.emitApproval(a);
+    await app.db.idle(); // 되감기가 늦게 올라왔다
 
     await roundTrip(socket);
     expect(late).toEqual([]);
@@ -547,12 +575,14 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id), { toolCallId: "toolu_keep" });
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     await requested;
     expect(stored(a)?.toolCallId).toBe("toolu_keep");
     const seen: string[] = [];
     socket.on("approval.requested", (p) => seen.push(p.approval.id));
 
     adapter.emitApproval({ ...a, toolCallId: undefined, pluginId: undefined });
+    await app.db.idle();
 
     await roundTrip(socket);
     expect(stored(a)).toMatchObject({ toolCallId: "toolu_keep", pluginId: "fs" });
@@ -565,6 +595,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const requested = waitFor(socket, "approval.requested");
 
     adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id), { detail }));
+    await app.db.idle();
 
     const { approval } = await requested;
     expect(approval.detail).toBe(detail);
@@ -582,8 +613,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
         severity: "boom" as never,
       }),
     );
+    await app.db.idle();
     const good = providerApproval(sessionKeyOf("dev", channel.id));
     adapter.emitApproval(good);
+    await app.db.idle();
 
     expect((await requested).approval.providerApprovalId).toBe(good.providerApprovalId);
     expect(error).toHaveBeenCalledWith(
@@ -612,6 +645,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const requested = waitFor(socket, "approval.requested");
 
     adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id)));
+    await app.db.idle();
 
     expect((await requested).approval.runId).toBe(first.id);
   });
@@ -622,6 +656,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     const approvalId = (await requested).approval.id;
     const resolved = waitFor(socket, "approval.resolved");
 
@@ -652,10 +687,12 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const run = await mentionDev(socket);
     if (opts.toolOpen !== false) {
       adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "tool_start" } });
+      await app.db.idle();
       await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("tool"));
     }
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(providerApproval(sessionKeyOf("dev", channel.id), opts.patch));
+    await app.db.idle();
     const { approval } = await requested;
     await vi.waitFor(() => expect(getRun(app.db, run.id)?.status).toBe("awaiting_approval"));
     return { run, approval };
@@ -696,8 +733,10 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     // 이미 확정된 승인
     const done = providerApproval(sessionKeyOf("dev", channel.id));
     adapter.emitApproval(done);
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(done)?.status).toBe("pending"));
     adapter.emitApproval({ ...done, status: "denied", decision: "deny", reason: "user" });
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(done)?.status).toBe("denied"));
     expect(await resolve(socket, stored(done)?.id ?? "", "allow-once")).toMatchObject({
       ok: false,
@@ -709,6 +748,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       expiresAt: new Date(Date.now() - MINUTE).toISOString(),
     });
     adapter.emitApproval(stale);
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(stale)?.status).toBe("pending"));
     expect(await resolve(socket, stored(stale)?.id ?? "", "allow-once")).toMatchObject({
       ok: false,
@@ -720,6 +760,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       allowedDecisions: ["allow-once", "deny"],
     });
     adapter.emitApproval(narrow);
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(narrow)?.status).toBe("pending"));
     expect(await resolve(socket, stored(narrow)?.id ?? "", "allow-always")).toMatchObject({
       ok: false,
@@ -729,6 +770,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     // Gateway 가 끊겼다
     const live = providerApproval(sessionKeyOf("dev", channel.id));
     adapter.emitApproval(live);
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(live)?.status).toBe("pending"));
     adapter.setGatewayState({ gateway: "down" });
     try {
@@ -814,6 +856,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
           resolvedAt: new Date().toISOString(),
         };
         adapter.emitApproval(terminal);
+        await app.db.idle();
         return terminal;
       });
 
@@ -843,6 +886,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
 
     // 같은 승인의 확정 이벤트가 뒤늦게 도착한다(어댑터 재생성·되감기) — 종료된 행이라 더 바뀌지 않는다
     adapter.emitApproval({ ...a, status: "allowed", decision: "allow-once", reason: "user" });
+    await app.db.idle();
 
     await roundTrip(socket);
     expect(stored(approval)).toMatchObject({ status: "allowed", decidedBy: app.ownerUserId });
@@ -864,7 +908,8 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
           reason: "user",
           resolvedAt: new Date().toISOString(),
         };
-        adapter.emitApproval(terminal); // 다른 사람의 결정(허용)이 이벤트로 먼저 온다
+        adapter.emitApproval(terminal);
+        await app.db.idle(); // 다른 사람의 결정(허용)이 이벤트로 먼저 온다
         return terminal; // 내 RPC 응답도 승자 스냅샷 그대로 — applied:false 상황을 흉내
       });
 
@@ -889,6 +934,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
       decision: "allow-once",
       reason: "user",
     });
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(approval)?.status).toBe("allowed"));
     expect(stored(approval)?.decidedBy).toBeUndefined();
 
@@ -910,11 +956,13 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     });
     // 먼저 온 것이 늦게 만료된다 — 도착 순서가 아니라 만료 시각으로 골라야 한다
     for (const a of [late, soon]) adapter.emitApproval(a);
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(soon)?.status).toBe("pending"));
 
     expect(app.services.approvals.earliestPendingExpiry(run.id)?.toISOString()).toBe(soon.expiresAt);
 
     adapter.emitApproval({ ...soon, status: "denied", decision: "deny", reason: "user" });
+    await app.db.idle();
     await vi.waitFor(() => expect(stored(soon)?.status).toBe("denied"));
     expect(app.services.approvals.earliestPendingExpiry(run.id)?.toISOString()).toBe(late.expiresAt);
   });
@@ -994,10 +1042,12 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const a = providerApproval(sessionKeyOf("dev", channel.id));
     const requested = waitFor(socket, "approval.requested");
     adapter.emitApproval(a);
+    await app.db.idle();
     await requested;
 
     const resolved = waitFor(socket, "approval.resolved");
     adapter.emitApproval({ ...a, status: "denied", decision: "deny", reason: "user", resolvedAt: undefined });
+    await app.db.idle();
 
     // 계약상 decidedAt 은 선택이라 비워도 파싱은 통과한다 — 그래서 값이 있는지를 직접 잰다
     expect((await resolved).approval.decidedAt).toEqual(expect.any(String));
@@ -1010,6 +1060,7 @@ describe("승인 저장·런 상관·wire 중계 (앱 부팅, FakeAdapter)", () 
     const foreign = providerApproval(sessionKeyOf("dev", other.channelId));
 
     adapter.emitApproval(foreign);
+    await app.db.idle();
 
     await roundTrip(socket);
     expect(stored(foreign)).toBeUndefined();
@@ -1342,9 +1393,11 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       );
       await vi.advanceTimersByTimeAsync(0); // adapter.send ack
       adapter.emit({ kind: "run_signal", runId: run.id, signal: { kind: "tool_start" } });
+      await db.idle();
       expect(runOf(run.id).status).toBe("tool");
       const a = providerApproval(sessionKey, patch);
       adapter.emitApproval(a);
+      await db.idle();
       expect(runOf(run.id).status).toBe("awaiting_approval");
       return { run, a };
     }
@@ -1359,7 +1412,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     await vi.advanceTimersByTimeAsync(RUN_MS + 1_000);
 
     expect(t.runOf(run.id).status).toBe("awaiting_approval"); // error 가 아니다
-    t.services.orchestrator.stop();
+    await t.services.orchestrator.stop();
   });
 
   it("아무 해결도 오지 않으면 만료 시각 + 5초에 승인을 닫고 런 시계를 다시 켠다", async () => {
@@ -1384,7 +1437,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
 
     await vi.advanceTimersByTimeAsync(RUN_MS + 1_000);
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
-    t.services.orchestrator.stop();
+    await t.services.orchestrator.stop();
   });
 
   it("만료 시각이 이미 지난 pending 행도 감시 타이머가 닫는다", async () => {
@@ -1400,7 +1453,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       reason: "timeout",
     });
     expect(t.runOf(run.id).status).toBe("tool");
-    t.services.orchestrator.stop();
+    await t.services.orchestrator.stop();
   });
 
   it("사용자가 제때 허용하면 감시 타이머는 울리지 않고 런 시계가 다시 돈다", async () => {
@@ -1427,7 +1480,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     await vi.advanceTimersByTimeAsync(25_100);
     expect(approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)?.status).toBe("allowed");
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } }); // 런 시계는 다시 돌았다
-    t.services.orchestrator.stop();
+    await t.services.orchestrator.stop();
   });
 
   /** 한 런에 승인이 둘 — 감시 타이머는 가장 이른 만료 시각에 한 번 울린다(p2-t5 리뷰 B-1 ①) */
@@ -1440,6 +1493,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     });
     t.adapter.emitApproval(long);
+    await t.db.idle();
     expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)?.status).toBe("pending");
     return { run, a, long };
   }
@@ -1477,7 +1531,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     await vi.advanceTimersByTimeAsync(40_000);
     expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)?.status).toBe("allowed");
     expect(t.runOf(run.id).status).toBe("tool");
-    t.services.orchestrator.stop();
+    await t.services.orchestrator.stop();
   });
 
   it("남은 승인은 그 만료 시각으로 다시 감시한다 — 첫 승인이 대기에서 나가며 슬롯을 지워도", async () => {
@@ -1502,7 +1556,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     expect(t.runOf(run.id).status).toBe("tool");
     await vi.advanceTimersByTimeAsync(300_000);
     expect(t.runOf(run.id)).toMatchObject({ status: "error", error: { code: "TIMEOUT" } });
-    t.services.orchestrator.stop();
+    await t.services.orchestrator.stop();
   });
 
   it("승인 하나를 해결해도 같은 런의 살아 있는 다른 승인이 만료로 휩쓸리지 않는다", async () => {
@@ -1515,6 +1569,7 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
       expiresAt: new Date(Date.now() + 5 * MINUTE).toISOString(),
     });
     t.adapter.emitApproval(long);
+    await t.db.idle();
 
     await t.services.runs.resolveApproval({
       approvalId: approvalStore.getApprovalByProviderId(t.db, a.providerApprovalId)?.id ?? "",
@@ -1526,6 +1581,6 @@ describe("승인 대기 중 런 시계 (가짜 타이머, 메모리 DB)", () => 
     await vi.advanceTimersByTimeAsync(26_000);
 
     expect(approvalStore.getApprovalByProviderId(t.db, long.providerApprovalId)?.status).toBe("pending");
-    t.services.orchestrator.stop();
+    await t.services.orchestrator.stop();
   });
 });

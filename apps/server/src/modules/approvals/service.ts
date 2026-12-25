@@ -286,96 +286,103 @@ export function createApprovalsService(deps: ApprovalsDeps): ApprovalsService {
     },
 
     async resolve({ approvalId, decision, userId }) {
-      // 설계 4.4 — 순서대로 검사하고 하나라도 어긋나면 Gateway 로 보내지 않는다.
-      // 목록 밖 결정을 보내면 Gateway 가 조용히 거절(malformed-verdict)로 확정한다(스파이크 4.4)
-      const approval = store.getApproval(db, approvalId);
-      const channel = approval && getChannel(db, approval.channelId, deps.workspaceId);
-      if (approval && !channel) {
-        throw apiError("FORBIDDEN", "approval is not in this workspace");
-      }
-      if (!approval) throw apiError("NOT_FOUND", "approval not found");
-      // DM 의 승인은 주인만 결정한다(에이전트 DM 계획 판정 PD7) — 남에게는 없는 승인과 같다. wire 가 앞에서 같은 판정을 하지만 결정자
-      // 규칙은 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 주인 말고는 결정하지 못하게)
-      if (channel && !canReadChannel(db, { userId }, channel))
-        throw apiError("NOT_FOUND", "approval not found");
-      // 그룹 DM 의 승인은 종류와 무관하게 그 런을 시킨 사람만 결정한다(사람 간 DM 결정 7) — 역할은 보지 않는다. 시킨 사람이 비었으면
-      // 아무도 결정하지 못한다. wire 가 앞에서 같은 판정을 하지만 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 남이 결정하지 못하게)
-      if (channel?.kind === "direct" && approval.requestedBy !== userId)
-        throw apiError("FORBIDDEN", "이 승인은 그 일을 시킨 사람만 결정할 수 있다");
-      if (approval.status !== "pending") throw apiError("CONFLICT", "approval is already resolved");
-      if (Date.parse(approval.expiresAt) <= now().getTime()) {
-        throw apiError("CONFLICT", "approval has expired");
-      }
-      if (!approval.allowedDecisions.includes(decision)) {
-        throw apiError("VALIDATION", "decision is not allowed for this approval");
-      }
-      // 확인 카드는 어댑터로 가지 않고 여기서 끝난다(계획 판정 PC4). 결정은 그 일을 시킨 사람 본인만 — 역할은 보지 않는다(wire 가
-      // 멤버인지만 본다). 허용 뒤 역할 재확인·실행은 onControlSettled 를 받은 제어 서비스가 한다.
-      // await 없이 읽기·쓰기를 한 번에 해 두 결정이 겹쳐도 먼저 쓴 쪽만 pending 을 본다
-      if (approval.kind === "dodok_control") {
-        if (approval.requestedBy !== userId) {
-          throw apiError("FORBIDDEN", "이 확인은 그 일을 시킨 사람만 할 수 있다");
+      const checked = await db.section(async () => {
+        // 설계 4.4 — 순서대로 검사하고 하나라도 어긋나면 Gateway 로 보내지 않는다.
+        // 목록 밖 결정을 보내면 Gateway 가 조용히 거절(malformed-verdict)로 확정한다(스파이크 4.4)
+        const approval = store.getApproval(db, approvalId);
+        const channel = approval && getChannel(db, approval.channelId, deps.workspaceId);
+        if (approval && !channel) {
+          throw apiError("FORBIDDEN", "approval is not in this workspace");
         }
-        const marked = store.markApproval(db, approvalId, {
-          status: decision === "deny" ? "denied" : "allowed",
-          decision,
-          reason: "user",
-          decidedBy: userId,
-          decidedAt: now(),
-        });
-        logger.debug({ approvalId, decision, userId }, "control approval decided");
-        publish(marked);
-        return marked;
-      }
-      // 연결 검사는 어댑터가 한다(판정 P6) — Gateway·러너가 없으면 resolveApproval 이 ADAPTER_UNAVAILABLE 을 던진다
-      const agent = getAgent(db, approval.agentId);
-      if (!agent) throw apiError("NOT_FOUND", "approval agent not found");
-      let adapter: ApprovalsAdapter;
-      try {
-        adapter = deps.registry.forAgent(agent);
-      } catch (err) {
-        rethrowAdapterError(err);
-      }
+        if (!approval) throw apiError("NOT_FOUND", "approval not found");
+        // DM 의 승인은 주인만 결정한다(에이전트 DM 계획 판정 PD7) — 남에게는 없는 승인과 같다. wire 가 앞에서 같은 판정을 하지만 결정자
+        // 규칙은 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 주인 말고는 결정하지 못하게)
+        if (channel && !canReadChannel(db, { userId }, channel))
+          throw apiError("NOT_FOUND", "approval not found");
+        // 그룹 DM 의 승인은 종류와 무관하게 그 런을 시킨 사람만 결정한다(사람 간 DM 결정 7) — 역할은 보지 않는다. 시킨 사람이 비었으면
+        // 아무도 결정하지 못한다. wire 가 앞에서 같은 판정을 하지만 여기에도 둔다(이 함수를 부르는 다른 길이 생겨도 남이 결정하지 못하게)
+        if (channel?.kind === "direct" && approval.requestedBy !== userId)
+          throw apiError("FORBIDDEN", "이 승인은 그 일을 시킨 사람만 결정할 수 있다");
+        if (approval.status !== "pending") throw apiError("CONFLICT", "approval is already resolved");
+        if (Date.parse(approval.expiresAt) <= now().getTime()) {
+          throw apiError("CONFLICT", "approval has expired");
+        }
+        if (!approval.allowedDecisions.includes(decision)) {
+          throw apiError("VALIDATION", "decision is not allowed for this approval");
+        }
+        // 확인 카드는 어댑터로 가지 않고 여기서 끝난다(계획 판정 PC4). 결정은 그 일을 시킨 사람 본인만 — 역할은 보지 않는다(wire 가
+        // 멤버인지만 본다). 허용 뒤 역할 재확인·실행은 onControlSettled 를 받은 제어 서비스가 한다.
+        // 검사와 쓰기가 한 구역이라 두 결정이 겹쳐도 먼저 쓴 쪽만 pending 을 본다
+        if (approval.kind === "dodok_control") {
+          if (approval.requestedBy !== userId) {
+            throw apiError("FORBIDDEN", "이 확인은 그 일을 시킨 사람만 할 수 있다");
+          }
+          const marked = store.markApproval(db, approvalId, {
+            status: decision === "deny" ? "denied" : "allowed",
+            decision,
+            reason: "user",
+            decidedBy: userId,
+            decidedAt: now(),
+          });
+          logger.debug({ approvalId, decision, userId }, "control approval decided");
+          publish(marked);
+          return { marked };
+        }
+        // 연결 검사는 어댑터가 한다(판정 P6) — Gateway·러너가 없으면 resolveApproval 이 ADAPTER_UNAVAILABLE 을 던진다
+        const agent = getAgent(db, approval.agentId);
+        if (!agent) throw apiError("NOT_FOUND", "approval agent not found");
+        let adapter: ApprovalsAdapter;
+        try {
+          adapter = deps.registry.forAgent(agent);
+        } catch (err) {
+          rethrowAdapterError(err);
+        }
 
-      // 승인이 온 연결로 보낸다 — 연결이 빈 행(연결 id 가 생기기 전에 저장된 것)은 에이전트의 지금 연결로
-      const connectionId = store.getApprovalConnectionId(db, approvalId) ?? agentConnectionId(db, agent.id);
-      if (connectionId === null) throw apiError("ADAPTER_UNAVAILABLE", "approval agent has no connection");
-      logger.debug({ approvalId, decision, userId }, "approval resolve sent to adapter");
+        // 승인이 온 연결로 보낸다 — 연결이 빈 행(연결 id 가 생기기 전에 저장된 것)은 에이전트의 지금 연결로
+        const connectionId = store.getApprovalConnectionId(db, approvalId) ?? agentConnectionId(db, agent.id);
+        if (connectionId === null) throw apiError("ADAPTER_UNAVAILABLE", "approval agent has no connection");
+        logger.debug({ approvalId, decision, userId }, "approval resolve sent to adapter");
+        return { approval, adapter, connectionId };
+      });
+      if (checked.marked !== undefined) return checked.marked;
+      const { approval, adapter, connectionId } = checked;
       const snapshot = await resolveOnAdapter(adapter, approval, decision, connectionId);
 
-      // 기다리는 사이 Gateway 가 같은 사실을 이벤트로 먼저 줬을 수 있다 — 결과는 먼저 온 쪽이 이긴다(설계 4.4).
-      // 그래도 이 승인을 해결한 것은 지금 approval.resolve 를 부른 사용자다 — 사람이 여럿인 팀에서는 누가
-      // 허용·거절했는지가 감사 기록이라 decided_by 는 비어 있을 때만 채워 뒤늦게라도 남긴다(다른 사용자가
-      // 거의 동시에 먼저 결정자로 남았으면 덮지 않는다 — store.claimDecidedBy). 단, 이 사용자의 결정이 실제로
-      // 이겼을 때만 채운다 — 두 사람이 거의 동시에 **다른** 결정을 눌렀다면 진 사람의 userId 를 남기면 안 된다
-      // (아래 정상 경로의 `outcome.decision === decision ? userId : undefined` 와 같은 비교)
-      const current = store.getApproval(db, approvalId);
-      if (current?.status !== "pending") {
-        logger.debug({ approvalId, status: current?.status }, "approval already resolved — not relayed");
-        if (current === undefined) return approval;
-        const outcome = resolvedOutcome(current);
-        return outcome.decision === decision
-          ? (store.claimDecidedBy(db, approvalId, userId) ?? current)
-          : current;
-      }
-      // Gateway 가 준 terminal 스냅샷이 정본이다. 읽을 수 없으면(pending) 우리가 보낸 결정으로 닫는다
-      const status: ApprovalStatus =
-        snapshot.status === "pending" ? (decision === "deny" ? "denied" : "allowed") : snapshot.status;
-      const outcome = resolvedOutcome({
-        status,
-        decision: snapshot.decision ?? decision,
-        reason: snapshot.reason,
+      return db.section(async () => {
+        // 기다리는 사이 Gateway 가 같은 사실을 이벤트로 먼저 줬을 수 있다 — 결과는 먼저 온 쪽이 이긴다(설계 4.4).
+        // 그래도 이 승인을 해결한 것은 지금 approval.resolve 를 부른 사용자다 — 사람이 여럿인 팀에서는 누가
+        // 허용·거절했는지가 감사 기록이라 decided_by 는 비어 있을 때만 채워 뒤늦게라도 남긴다(다른 사용자가
+        // 거의 동시에 먼저 결정자로 남았으면 덮지 않는다 — store.claimDecidedBy). 단, 이 사용자의 결정이 실제로
+        // 이겼을 때만 채운다 — 두 사람이 거의 동시에 **다른** 결정을 눌렀다면 진 사람의 userId 를 남기면 안 된다
+        // (아래 정상 경로의 `outcome.decision === decision ? userId : undefined` 와 같은 비교)
+        const current = store.getApproval(db, approvalId);
+        if (current?.status !== "pending") {
+          logger.debug({ approvalId, status: current?.status }, "approval already resolved — not relayed");
+          if (current === undefined) return approval;
+          const outcome = resolvedOutcome(current);
+          return outcome.decision === decision
+            ? (store.claimDecidedBy(db, approvalId, userId) ?? current)
+            : current;
+        }
+        // Gateway 가 준 terminal 스냅샷이 정본이다. 읽을 수 없으면(pending) 우리가 보낸 결정으로 닫는다
+        const status: ApprovalStatus =
+          snapshot.status === "pending" ? (decision === "deny" ? "denied" : "allowed") : snapshot.status;
+        const outcome = resolvedOutcome({
+          status,
+          decision: snapshot.decision ?? decision,
+          reason: snapshot.reason,
+        });
+        const marked = store.markApproval(db, approvalId, {
+          status,
+          decision: outcome.decision,
+          reason: outcome.reason,
+          // 우리 사용자가 누른 결정이 그대로 확정됐을 때만 해결자를 적는다 — 다른 디바이스가 먼저 눌렀으면 비운다
+          decidedBy: outcome.decision === decision ? userId : undefined,
+          decidedAt: isoToDate(snapshot.resolvedAt) ?? now(),
+        });
+        publish(marked);
+        return marked;
       });
-      const marked = store.markApproval(db, approvalId, {
-        status,
-        decision: outcome.decision,
-        reason: outcome.reason,
-        // 우리 사용자가 누른 결정이 그대로 확정됐을 때만 해결자를 적는다 — 다른 디바이스가 먼저 눌렀으면 비운다
-        decidedBy: outcome.decision === decision ? userId : undefined,
-        decidedAt: isoToDate(snapshot.resolvedAt) ?? now(),
-      });
-      publish(marked);
-      return marked;
     },
 
     cancelForRun(runId, reason) {

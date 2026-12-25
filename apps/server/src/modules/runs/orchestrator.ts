@@ -27,6 +27,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { agentConnectionId, agentOnConnection } from "../../adapters/connection";
 import type { AdapterRegistry } from "../../adapters/registry";
 import {
+  type AdapterEvent,
   type AdapterProvider,
   AdapterError,
   type AgentAdapter,
@@ -213,7 +214,7 @@ export interface Orchestrator {
   supportsCommands(agent: Pick<Agent, "id" | "provider" | "providerAgentId">): boolean;
   recoverOnBoot(): Promise<number>;
   /** 타이머 전부 해제·어댑터 구독 해제 */
-  stop(): void;
+  stop(): Promise<void>;
 }
 
 export type OrchestratorLogger = Pick<Logger, "debug" | "info" | "warn" | "error">;
@@ -360,14 +361,22 @@ function withMessageChanges(inbound: InboundDeliver, pending: PendingMessageChan
 
 /**
  * 스펙 3.8 — 프로세스에 하나. 런의 진실은 runs 행이고, 메모리에는 세션 큐·타이머·스트리밍 버퍼·WS 스냅샷만 둔다.
- * DB 쓰기는 동기(better-sqlite3)라 신호 적용은 await 없이 한 번에 끝난다 — 어댑터 이벤트 순서가 그대로 보존된다.
+ * 밖에서 들어오는 일(어댑터 이벤트·타이머·부르는 쪽)마다 구역 하나다(db/section.ts) — 온 순서대로 하나씩 끝까지 돌아, 이벤트 순서가 저장
+ * 순서로 남고 큐·버퍼(메모리)와 런 행이 서로 다른 때의 것이 되지 않는다. 어댑터를 부르는 것은 구역에 들지 않는다(outside) — 답을
+ * 구역 안에서 기다리면 그 답을 처리할 구역이 서지 못한다
  */
 export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
+  type SendResult = Awaited<ReturnType<AgentAdapter["send"]>>;
+  type SentRun = NonNullable<Awaited<ReturnType<typeof sendRun>>>;
   const { db, bus, registry, logger } = deps;
   const now = deps.now ?? (() => new Date());
   const overrides = Object.entries(deps.timeouts ?? {}).filter(([, v]) => v !== undefined);
   const timeouts: RunTimeouts = { ...DEFAULT_RUN_TIMEOUTS, ...Object.fromEntries(overrides) };
   const timers = createRunTimers();
+  /** 어댑터를 부른다 — 어댑터가 그 자리에서 내는 이벤트가 지금 구역에 끼지 않고 뒤에 줄을 서게 */
+  const outside = <T>(call: () => T): T => db.detached(call);
+  /** 타이머·이벤트가 여는 구역 — 부른 쪽이 기다리지 않으므로 지금 열린 구역에 이어지지 않고 늘 뒤에 선다 */
+  const inSection = (work: () => Promise<void>): Promise<void> => outside(() => db.section(work));
 
   const sessionQueues = new Map<string, string[]>(); // queueKeyOf(연결, 세션 키) → FIFO runId (맨 앞이 디스패치 대상)
   const pending = new Map<string, Pending>(); // 이 프로세스가 enqueue 한 미종료 런
@@ -534,11 +543,13 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     buffers.set(run.id, list);
     if (timers.has(run.id, "coalesce")) return;
     timers.set(run.id, "coalesce", timeouts.coalesceMs, () => {
-      try {
-        flushBuffer(run.id);
-      } catch (err) {
-        logger.error({ err, runId: run.id }, "run event flush failed");
-      }
+      void inSection(async () => {
+        try {
+          flushBuffer(run.id);
+        } catch (err) {
+          logger.error({ err, runId: run.id }, "run event flush failed");
+        }
+      });
     });
   }
 
@@ -709,7 +720,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       return;
     }
     timers.set(runId, "run", ms, () => {
-      void timeOut(runId, { kind: "run_timeout" });
+      void outside(() => timeOut(runId, { kind: "run_timeout" }));
     });
   }
 
@@ -731,7 +742,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
   function watchApprovalExpiry(runId: string, expiresAt: Date): void {
     const ms = Math.max(0, expiresAt.getTime() + APPROVAL_WATCHDOG_GRACE_MS - now().getTime());
     timers.set(runId, "approval", ms, () => {
-      expireApprovals(runId);
+      void inSection(async () => expireApprovals(runId));
     });
   }
 
@@ -765,7 +776,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       timers.clear(runId, "queued");
       timers.clear(runId, "run");
       timers.set(runId, "finalizing", timeouts.finalizingMs, () => {
-        void api.signal(runId, { kind: "final_timeout" });
+        void outside(() => api.signal(runId, { kind: "final_timeout" }));
       });
       return;
     }
@@ -805,26 +816,33 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
    */
   async function timeOut(runId: string, s: Extract<RunSignal, { kind: "queue_timeout" | "run_timeout" }>) {
     try {
-      const before = store.getRun(db, runId);
-      // 종료 신호는 release → pump 로 같은 세션의 다음 런을 곧바로 보낸다. 그 전에 Gateway 에 abort 를 먼저 보내고(sc-t12 리뷰 R2),
-      // 결과는 신호를 적용한 뒤에 기다린다 — 타임아웃 코드가 Gateway 의 aborted 이벤트에 덮이지 않게.
-      let aborting: Promise<unknown> | undefined;
-      if (before && !TERMINAL_STATUSES.has(before.status) && transition(before, s).next !== null) {
-        logClosedByTimeout(before, s.kind);
-        aborting = (
-          adapterOfRun(before)?.abort(runId, before.sessionKey, connectionOfRun(before)) ?? Promise.resolve()
-        ).then(
-          () => undefined,
-          (err: unknown) => err ?? new Error("adapter abort failed"),
-        );
-      }
-      await api.signal(runId, s);
+      const { before, aborting } = await db.section(async () => {
+        const before = store.getRun(db, runId);
+        // 종료 신호는 release → pump 로 같은 세션의 다음 런을 곧바로 보낸다. 그 전에 Gateway 에 abort 를 먼저 보내고(sc-t12 리뷰 R2),
+        // 결과는 신호를 적용한 뒤에 기다린다 — 타임아웃 코드가 Gateway 의 aborted 이벤트에 덮이지 않게.
+        let aborting: Promise<unknown> | undefined;
+        if (before && !TERMINAL_STATUSES.has(before.status) && transition(before, s).next !== null) {
+          logClosedByTimeout(before, s.kind);
+          const adapter = adapterOfRun(before);
+          const connectionId = connectionOfRun(before);
+          aborting = outside(
+            () => adapter?.abort(runId, before.sessionKey, connectionId) ?? Promise.resolve(),
+          ).then(
+            () => undefined,
+            (err: unknown) => err ?? new Error("adapter abort failed"),
+          );
+        }
+        await api.signal(runId, s);
+        return { before, aborting };
+      });
       if (!aborting || !before) return;
       const failure = await aborting;
       if (failure !== undefined) logger.warn({ err: failure, runId }, "adapter abort after timeout failed");
-      const after = store.getRun(db, runId);
-      if (!after || !TERMINAL_STATUSES.has(after.status)) return;
-      adapterOfRun(before)?.forgetRun?.(runId);
+      await db.section(async () => {
+        const after = store.getRun(db, runId);
+        if (!after || !TERMINAL_STATUSES.has(after.status)) return;
+        adapterOfRun(before)?.forgetRun?.(runId);
+      });
     } catch (err) {
       logger.error({ err, runId, signal: s.kind }, "run timeout handling failed");
     }
@@ -841,9 +859,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       if (!awaitingAck.has(runId) || run?.status !== "queued") return;
       logClosedByTimeout(run, "undelivered");
       const adapter = adapterOfRun(run);
-      void adapter
-        ?.abort(runId, run.sessionKey, connectionOfRun(run))
-        .catch((err: unknown) => logger.debug({ err, runId }, "adapter abort after undelivered failed"));
+      const connectionId = connectionOfRun(run);
+      void outside(() => adapter?.abort(runId, run.sessionKey, connectionId))?.catch((err: unknown) =>
+        logger.debug({ err, runId }, "adapter abort after undelivered failed"),
+      );
       adapter?.forgetRun?.(runId);
       applySignal(runId, {
         kind: "gateway_error",
@@ -1060,248 +1079,300 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       }
       if (!pick) return;
       inflight.add(pick.runId);
-      void dispatch(pick.runId);
+      const { runId } = pick;
+      void db.detached(() => dispatch(runId));
     }
   }
 
   async function dispatch(runId: string): Promise<void> {
     try {
-      const run = store.getRun(db, runId);
-      if (!run || TERMINAL_STATUSES.has(run.status)) {
-        release(runId);
-        pump();
-        return;
-      }
-      // 대기하는 사이 에이전트나 채널을 보관했다 — 보관의 훑기(agents/service.ts archiveAgent·channels/service.ts archiveChannel)와
-      // 같은 「중지」로 닫고 보내지 않는다. DM 이 읽기 전용이 됐어도 같다(dmClosedTarget)
-      if (archivedTarget(run) || dmClosedTarget(run)) {
-        applySignal(runId, { kind: "abort_requested" });
-        return;
-      }
-      const trigger = pending.get(runId)?.trigger ?? {};
-      const adapter = adapterForAgent(run.agentId);
-      const connectionId = connectionOfRun(run);
-      // OpenClaw 런은 맡을 때 남긴 연결이 에이전트의 지금 Gateway 와 같을 때만 보낸다 — 다르면 maxInflight 를 기다리는 사이 owner 가
-      // 에이전트를 옮겼다. 옛 Gateway 로 보내면 옮긴 뜻과 어긋나고, 빈 연결에서 묶인 런은 대기열 키(빈 연결)가 새 Gateway 의 같은 세션
-      // 런과 갈려 함께 나간다. 「다시 실행」은 새 Gateway 로 간다
-      if (
-        adapter.provider === "openclaw" &&
-        store.getRunConnectionId(db, runId) !== agentConnectionId(db, run.agentId)
-      ) {
-        applySignal(runId, {
-          kind: "gateway_error",
-          code: "ADAPTER_UNAVAILABLE",
-          message: "agent moved to another gateway before the run was sent",
-        });
-        return;
-      }
-      if (run.threadRootId !== undefined && lacksThreads(adapter, run.agentId, connectionId)) {
-        applySignal(runId, {
-          kind: "gateway_error",
-          code: PLUGIN_OUTDATED,
-          message: "connected plugin does not support threads",
-        });
-        return;
-      }
-      const { session, needsPromptContext } = ensureSession(db, adapter, {
-        conversationId: run.conversationId,
-        agentId: run.agentId,
-        threadRootId: run.threadRootId,
+      const sent = await db.section(async () => {
+        try {
+          return await sendRun(runId);
+        } catch (err) {
+          await closeUnsent(runId, err);
+          return undefined;
+        }
       });
-      // 러너는 프로그램마다 능력이 다르다(러너 일반화 계획 판정 PR3) — 그 에이전트 몫으로 가른다
-      const capabilities =
-        adapter.capabilitiesFor?.(getAgent(db, run.agentId)?.providerAgentId ?? "", connectionId) ??
-        adapter.capabilities();
-      // 채널 프롬프트를 매 런 싣는 어댑터(판정 P3)는 리비전과 무관하게 늘 — 바뀐 뒤에는 채널 행의 새 값만 실린다
-      // 이번 런을 만든 시각 — 고침·지움 커서가 받아들여진 뒤 여기로 오른다(이 시각 전의 변경은 실렸거나 최근 대화에 새 본문으로 갔다)
-      const builtAt = now();
-      const built = buildInboundDeliver(db, {
-        run,
-        trigger,
-        session,
-        needsPromptContext: needsPromptContext || capabilities.promptEveryRun,
-        now: builtAt,
-        ...(deps.appOrigin === undefined ? {} : { origin: deps.appOrigin }),
-      });
-      // 매 런 규칙을 싣는 어댑터(러너)는 채널 규칙이나 에이전트 지시가 바뀐 뒤면 새 세션으로 연다 — 세션 큐가 같은 세션의 런을
-      // 하나씩 보내므로 같은 리비전 변화에 한 번만 걸린다. OpenClaw 는 세션 키로 이어 가고 리셋은 Gateway 가 한다
-      if (capabilities.promptEveryRun && renewSessionOnPromptChange(db, session.id)) notifyRenewed(run);
-      // 리액션은 그 판정 뒤에 세션 행을 다시 읽어 고른다(리액션 계획 판정 PR1) — 새 세션으로 열었으면 커서가 지금으로 올라 그 전에
-      // 달린 것을 싣지 않는다. ensureSession 이 돌려준 행의 커서는 판정 전 값이다
-      const reactionsSince = getSessionRow(db, session.id)?.reactionsSeenAt ?? null;
-      const reactions = pendingReactionsFor(db, {
-        conversationId: run.conversationId,
-        agentId: run.agentId,
-        threadRootId: run.threadRootId ?? null,
-        since: reactionsSince,
-      });
-      // 스레드 소식(스레드 소식 스펙 6장) — 대화 세션 런이고 그 연결이 threadUpdates 를 알렸을 때만 고른다. 고르지 않은 런(스레드 런·
-      // 옛 플러그인)은 커서도 건드리지 않는다 — 플러그인을 올린 뒤 첫 턴에 그동안 쌓인 것이 상한 안에서 실린다. 커서는 반응처럼 갱신
-      // 판정 뒤에 다시 읽는다
-      const threadUpdatesSince =
-        run.threadRootId === undefined && supportsThreadUpdates(adapter, run.agentId, connectionId)
-          ? { since: getSessionRow(db, session.id)?.threadRepliesSeenAt ?? null }
-          : undefined;
-      const threadUpdates =
-        threadUpdatesSince === undefined
-          ? undefined
-          : await pendingThreadUpdatesFor(db, {
-              conversationId: run.conversationId,
-              since: threadUpdatesSince.since,
-            });
-      // 전달 커서도 갱신 판정 뒤에 다시 읽는다 — 새 세션으로 열었으면 비어 있어 받는 쪽이 최근 대화를 전부 싣는다
-      const deliveredUpTo = getSessionRow(db, session.id)?.deliveredUpTo ?? null;
-      const delivered = withDeliveredUpTo(built, deliveredUpTo);
-      // 고쳐지거나 지워진 글(메시지 수정·삭제 스펙 5.4) — 스레드 소식과 같은 판정: 그 연결이 messageChanges 를 알렸을 때만 고르고 커서를
-      // 올린다. 옛 플러그인은 커서를 건드리지 않아 올린 뒤 첫 턴에 그동안 쌓인 것이 실린다. 다만 빈 커서(세션 행이 이 열보다 먼저 생겼거나
-      // 막 만들어짐)는 능력과 무관하게 받아들여지면 이번 런을 만든 시각으로 채운다 — 반응 커서처럼 옛 것을 한꺼번에 싣지 않게
-      const editsSince = getSessionRow(db, session.id)?.editsSeenAt ?? null;
-      const messageChanges = supportsCapability(adapter, run.agentId, connectionId, "messageChanges")
-        ? pendingMessageChangesFor(db, {
-            conversationId: run.conversationId,
-            agentId: run.agentId,
-            threadRootId: run.threadRootId ?? null,
-            since: editsSince,
-            deliveredUpTo,
-            ...(run.triggerMessageId === undefined ? {} : { excludeMessageId: run.triggerMessageId }),
-          })
-        : undefined;
-      const withThreadFacts =
-        threadUpdates === undefined ? delivered : withThreadUpdates(delivered, threadUpdates);
-      const withReactions = withReactionFacts(
-        messageChanges === undefined ? withThreadFacts : withMessageChanges(withThreadFacts, messageChanges),
-        reactions,
-      );
-      // 명령 런은 명령을 싣는다 — 받는 쪽이 머리말 없이 `/<name>[ <args>]` 만 넘긴다(에이전트 명령 스펙 5.3·5.4)
-      const command = run.triggerKind === "command" ? commandOf(run) : undefined;
-      if (run.triggerKind === "command" && command === undefined) {
-        applySignal(runId, {
-          kind: "gateway_error",
-          code: "VALIDATION",
-          message: "command run without a command",
-        });
-        return;
-      }
-      // 라우터를 거치지 않은 길(다시 띄운 서버가 이어 받은 런)도 있으므로 한 번 더 막는다(재리뷰 N7)
-      const commandAgent = command === undefined ? undefined : getAgent(db, run.agentId);
-      const blocked =
-        command === undefined || commandAgent === undefined
-          ? undefined
-          : blockedCommandReason(commandAgent, command);
-      if (blocked !== undefined) {
-        applySignal(runId, { kind: "gateway_error", code: "VALIDATION", message: blocked });
-        return;
-      }
-      const inbound = command === undefined ? withReactions : { ...withReactions, command };
-      // 서버가 세션 id 를 정하는 프로그램(판정 P4)은 늘 서버 값, 스스로 짓는 프로그램은 run_session 으로 저장한 값이 있을 때만
-      const providerSessionId = capabilities.serverSessionIds
-        ? ensureProviderSessionId(db, session.id)
-        : capabilities.promptEveryRun
-          ? (getSessionRow(db, session.id)?.providerSessionId ?? undefined)
-          : undefined;
-      // ack 전 상한 — 어댑터는 플러그인이 없으면 120s, ack 가 없으면 재시도로 더 기다린다. 그동안에도 런은 queued 이므로
-      // queuedMs 안에 전달되지 않으면 닫는다(스펙 8장 「브리지 단절·ack 없음 → ADAPTER_UNAVAILABLE」). ack 뒤에는 아래에서 다시 건다.
-      // 전달 커서는 ack 가 아니라 런 시작에서 올린다(deliveredCandidates) — 시작 신호가 ack 보다 먼저 올 수 있어 보내기 전에 적는다
-      const deliveredCursor = deliveredCursorOf(run, inbound);
-      if (deliveredCursor !== undefined)
-        deliveredCandidates.set(runId, { sessionRowId: session.id, at: deliveredCursor });
-      awaitingAck.add(runId);
-      timers.set(runId, "queued", timeouts.queuedMs, () => {
-        undelivered(runId);
-      });
-      let result: Awaited<ReturnType<AgentAdapter["send"]>>;
+      if (sent === undefined) return;
+      let result: SendResult;
       try {
-        result = await adapter.send(inbound, {
-          connectionId,
-          ...(providerSessionId === undefined ? {} : { providerSessionId }),
-        });
+        result = await sent.sending;
       } finally {
         awaitingAck.delete(runId);
       }
-      // 종료 중(stop 뒤 어댑터 close 가 대기를 끊었거나 ack 가 늦게 왔다) — 닫히는 DB 에 쓰지 않는다.
-      // 이 런은 다음 부팅의 recoverOnBoot 가 SERVER_RESTART 로 닫는다(스펙 2장).
-      if (stopped) return;
-
-      const current = store.getRun(db, runId);
-      if (!current || TERMINAL_STATUSES.has(current.status)) return; // 기다리는 사이 abort·Gateway 오류로 끝났다
-      if (result.admission === "drop") {
-        const reason = result.reason ?? "unknown";
-        // 명령 런은 Gateway 가 런 없이 처리했거나(handled) 조용히 무시한 것(C12·C13)이라 실패가 아니다 — 끝(finalizing)으로 두고, 그
-        // 사이 답 글이 오지 않으면 finalizeFromSnapshot 이 「`/이름` 완료」 한 줄로 닫는다
-        if (current.triggerKind === "command") {
-          logger.info({ runId, reason }, "command run dropped by provider — closing as done");
-          applySignal(runId, { kind: "gateway_final" });
-          return;
-        }
-        applySignal(runId, { kind: "gateway_error", code: `DROPPED:${reason}`, message: reason });
-        return;
-      }
-      // 받아들여진 경로에서만 리액션 커서를 올린다 — send 실패·drop·ack 전 중지면 그대로 두어 다음 런에 다시 실린다. 올리는 곳은 실은
-      // 것 가운데 가장 늦은 시각이라 ack 를 기다리는 사이 달린 것도 다음 런에 남는다. null 이던 커서(싣지 않았다)는 지금으로 채운다 —
-      // 옛 리액션을 한꺼번에 싣지 않게(리액션 스펙 「`agent_sessions.reactions_seen_at`」 절)
-      const reactionCursor = reactions.latestAt ?? (reactionsSince === null ? now() : undefined);
-      if (reactionCursor !== undefined) advanceReactionCursor(db, session.id, reactionCursor);
-      // 스레드 답글 커서도 같은 자리·같은 규칙 — 고려한 답글(밀린 스레드 것까지)의 가장 늦은 시각, null 이던 커서는 지금으로
-      if (threadUpdates !== undefined && threadUpdatesSince !== undefined) {
-        const threadCursor =
-          threadUpdates.latestAt ?? (threadUpdatesSince.since === null ? now() : undefined);
-        if (threadCursor !== undefined) await advanceThreadRepliesCursor(db, session.id, threadCursor);
-      }
-      // 고침·지움 커서도 같은 자리. 고른 런은 이번 런을 만든 시각(builtAt)으로 — 그 전의 변경은 전부 실렸거나(밀린 것은 omitted 로 셌다)
-      // 최근 대화에 새 본문으로 갔다. 실은 것의 가장 늦은 시각으로만 올리면 전달 커서 뒤에 쓰고 고친 글(이번 런이 새 본문으로 받았다)이
-      // 다음 런에 다시 실린다. build 뒤 ack 전의 변경은 커서 뒤라 다음 런에 남는다. 고르지 않은 런(옛 플러그인)은 빈 커서만 채운다
-      const editsCursor =
-        messageChanges !== undefined
-          ? new Date(Math.max(builtAt.getTime(), messageChanges.latestAt?.getTime() ?? 0))
-          : editsSince === null
-            ? builtAt
-            : undefined;
-      if (editsCursor !== undefined) advanceMessageChangesCursor(db, session.id, editsCursor);
-      // 실제로 맡은 연결(판정 PG4) — 묶임 없는 러너 에이전트는 여기서 처음 정해진다. 제공자 런 id 는 연결 안에서만 유일하므로 한 번에 쓴다.
-      // 보낸 연결(저장값 ?? 에이전트의 지금 연결)이 아니라 저장값과 견준다 — 기다리는 사이 에이전트가 묶이면 둘이 같아도 저장값은 비어 있다
-      const patch: store.RunRowPatch = {};
-      if (result.connectionId !== undefined && result.connectionId !== store.getRunConnectionId(db, runId))
-        patch.connectionId = result.connectionId;
-      if (result.providerRunId !== undefined && current.providerRunId === undefined)
-        patch.providerRunId = result.providerRunId;
-      if (Object.keys(patch).length > 0) store.updateRun(db, runId, patch);
-      if (current.status === "queued") {
-        if (result.queued === true) {
-          // 제공자 쪽 대기열(러너 동시 상한)에 섰다 — 앞 런이 몇 분 도는 것이 흔하니 queuedMs 로 닫지 않고 런 상한으로 잰다.
-          // 러너가 끊기거나 토큰이 폐기되면 어댑터가 ADAPTER_UNAVAILABLE 로 닫는다(최종 리뷰 I1)
-          timers.clear(runId, "queued");
-          armRunTimer(runId);
-        } else {
-          timers.set(runId, "queued", timeouts.queuedMs, () => {
-            void timeOut(runId, { kind: "queue_timeout" });
-          });
-        }
-      }
+      await db.section(() => settleSent(runId, sent, result));
     } catch (err) {
-      if (stopped) {
-        logger.debug({ err, runId }, "run dispatch settled after stop");
+      await db.section(() => closeUnsent(runId, err));
+    }
+  }
+
+  /**
+   * 보낼 것을 만들어 보내기 시작한다 — 보내지 않고 닫았으면 undefined. 만들기부터 보내기 시작까지가 한 구역이라, 그사이 런이 멈추거나
+   * 채널이 보관되는 일이 끼어 이미 닫힌 런을 보내지 않는다. 답(sending)은 구역 밖에서 기다린다
+   */
+  async function sendRun(runId: string) {
+    const run = store.getRun(db, runId);
+    if (!run || TERMINAL_STATUSES.has(run.status)) {
+      release(runId);
+      pump();
+      return undefined;
+    }
+    // 대기하는 사이 에이전트나 채널을 보관했다 — 보관의 훑기(agents/service.ts archiveAgent·channels/service.ts archiveChannel)와
+    // 같은 「중지」로 닫고 보내지 않는다. DM 이 읽기 전용이 됐어도 같다(dmClosedTarget)
+    if (archivedTarget(run) || dmClosedTarget(run)) {
+      applySignal(runId, { kind: "abort_requested" });
+      return undefined;
+    }
+    const trigger = pending.get(runId)?.trigger ?? {};
+    const adapter = adapterForAgent(run.agentId);
+    const connectionId = connectionOfRun(run);
+    // OpenClaw 런은 맡을 때 남긴 연결이 에이전트의 지금 Gateway 와 같을 때만 보낸다 — 다르면 maxInflight 를 기다리는 사이 owner 가
+    // 에이전트를 옮겼다. 옛 Gateway 로 보내면 옮긴 뜻과 어긋나고, 빈 연결에서 묶인 런은 대기열 키(빈 연결)가 새 Gateway 의 같은 세션
+    // 런과 갈려 함께 나간다. 「다시 실행」은 새 Gateway 로 간다
+    if (
+      adapter.provider === "openclaw" &&
+      store.getRunConnectionId(db, runId) !== agentConnectionId(db, run.agentId)
+    ) {
+      applySignal(runId, {
+        kind: "gateway_error",
+        code: "ADAPTER_UNAVAILABLE",
+        message: "agent moved to another gateway before the run was sent",
+      });
+      return undefined;
+    }
+    if (run.threadRootId !== undefined && lacksThreads(adapter, run.agentId, connectionId)) {
+      applySignal(runId, {
+        kind: "gateway_error",
+        code: PLUGIN_OUTDATED,
+        message: "connected plugin does not support threads",
+      });
+      return undefined;
+    }
+    const { session, needsPromptContext } = ensureSession(db, adapter, {
+      conversationId: run.conversationId,
+      agentId: run.agentId,
+      threadRootId: run.threadRootId,
+    });
+    // 러너는 프로그램마다 능력이 다르다(러너 일반화 계획 판정 PR3) — 그 에이전트 몫으로 가른다
+    const capabilities =
+      adapter.capabilitiesFor?.(getAgent(db, run.agentId)?.providerAgentId ?? "", connectionId) ??
+      adapter.capabilities();
+    // 채널 프롬프트를 매 런 싣는 어댑터(판정 P3)는 리비전과 무관하게 늘 — 바뀐 뒤에는 채널 행의 새 값만 실린다
+    // 이번 런을 만든 시각 — 고침·지움 커서가 받아들여진 뒤 여기로 오른다(이 시각 전의 변경은 실렸거나 최근 대화에 새 본문으로 갔다)
+    const builtAt = now();
+    const built = buildInboundDeliver(db, {
+      run,
+      trigger,
+      session,
+      needsPromptContext: needsPromptContext || capabilities.promptEveryRun,
+      now: builtAt,
+      ...(deps.appOrigin === undefined ? {} : { origin: deps.appOrigin }),
+    });
+    // 매 런 규칙을 싣는 어댑터(러너)는 채널 규칙이나 에이전트 지시가 바뀐 뒤면 새 세션으로 연다 — 세션 큐가 같은 세션의 런을
+    // 하나씩 보내므로 같은 리비전 변화에 한 번만 걸린다. OpenClaw 는 세션 키로 이어 가고 리셋은 Gateway 가 한다
+    if (capabilities.promptEveryRun && renewSessionOnPromptChange(db, session.id)) notifyRenewed(run);
+    // 리액션은 그 판정 뒤에 세션 행을 다시 읽어 고른다(리액션 계획 판정 PR1) — 새 세션으로 열었으면 커서가 지금으로 올라 그 전에
+    // 달린 것을 싣지 않는다. ensureSession 이 돌려준 행의 커서는 판정 전 값이다
+    const reactionsSince = getSessionRow(db, session.id)?.reactionsSeenAt ?? null;
+    const reactions = pendingReactionsFor(db, {
+      conversationId: run.conversationId,
+      agentId: run.agentId,
+      threadRootId: run.threadRootId ?? null,
+      since: reactionsSince,
+    });
+    // 스레드 소식(스레드 소식 스펙 6장) — 대화 세션 런이고 그 연결이 threadUpdates 를 알렸을 때만 고른다. 고르지 않은 런(스레드 런·
+    // 옛 플러그인)은 커서도 건드리지 않는다 — 플러그인을 올린 뒤 첫 턴에 그동안 쌓인 것이 상한 안에서 실린다. 커서는 반응처럼 갱신
+    // 판정 뒤에 다시 읽는다
+    const threadUpdatesSince =
+      run.threadRootId === undefined && supportsThreadUpdates(adapter, run.agentId, connectionId)
+        ? { since: getSessionRow(db, session.id)?.threadRepliesSeenAt ?? null }
+        : undefined;
+    const threadUpdates =
+      threadUpdatesSince === undefined
+        ? undefined
+        : await pendingThreadUpdatesFor(db, {
+            conversationId: run.conversationId,
+            since: threadUpdatesSince.since,
+          });
+    // 전달 커서도 갱신 판정 뒤에 다시 읽는다 — 새 세션으로 열었으면 비어 있어 받는 쪽이 최근 대화를 전부 싣는다
+    const deliveredUpTo = getSessionRow(db, session.id)?.deliveredUpTo ?? null;
+    const delivered = withDeliveredUpTo(built, deliveredUpTo);
+    // 고쳐지거나 지워진 글(메시지 수정·삭제 스펙 5.4) — 스레드 소식과 같은 판정: 그 연결이 messageChanges 를 알렸을 때만 고르고 커서를
+    // 올린다. 옛 플러그인은 커서를 건드리지 않아 올린 뒤 첫 턴에 그동안 쌓인 것이 실린다. 다만 빈 커서(세션 행이 이 열보다 먼저 생겼거나
+    // 막 만들어짐)는 능력과 무관하게 받아들여지면 이번 런을 만든 시각으로 채운다 — 반응 커서처럼 옛 것을 한꺼번에 싣지 않게
+    const editsSince = getSessionRow(db, session.id)?.editsSeenAt ?? null;
+    const messageChanges = supportsCapability(adapter, run.agentId, connectionId, "messageChanges")
+      ? pendingMessageChangesFor(db, {
+          conversationId: run.conversationId,
+          agentId: run.agentId,
+          threadRootId: run.threadRootId ?? null,
+          since: editsSince,
+          deliveredUpTo,
+          ...(run.triggerMessageId === undefined ? {} : { excludeMessageId: run.triggerMessageId }),
+        })
+      : undefined;
+    const withThreadFacts =
+      threadUpdates === undefined ? delivered : withThreadUpdates(delivered, threadUpdates);
+    const withReactions = withReactionFacts(
+      messageChanges === undefined ? withThreadFacts : withMessageChanges(withThreadFacts, messageChanges),
+      reactions,
+    );
+    // 명령 런은 명령을 싣는다 — 받는 쪽이 머리말 없이 `/<name>[ <args>]` 만 넘긴다(에이전트 명령 스펙 5.3·5.4)
+    const command = run.triggerKind === "command" ? commandOf(run) : undefined;
+    if (run.triggerKind === "command" && command === undefined) {
+      applySignal(runId, {
+        kind: "gateway_error",
+        code: "VALIDATION",
+        message: "command run without a command",
+      });
+      return undefined;
+    }
+    // 라우터를 거치지 않은 길(다시 띄운 서버가 이어 받은 런)도 있으므로 한 번 더 막는다(재리뷰 N7)
+    const commandAgent = command === undefined ? undefined : getAgent(db, run.agentId);
+    const blocked =
+      command === undefined || commandAgent === undefined
+        ? undefined
+        : blockedCommandReason(commandAgent, command);
+    if (blocked !== undefined) {
+      applySignal(runId, { kind: "gateway_error", code: "VALIDATION", message: blocked });
+      return undefined;
+    }
+    const inbound = command === undefined ? withReactions : { ...withReactions, command };
+    // 서버가 세션 id 를 정하는 프로그램(판정 P4)은 늘 서버 값, 스스로 짓는 프로그램은 run_session 으로 저장한 값이 있을 때만
+    const providerSessionId = capabilities.serverSessionIds
+      ? ensureProviderSessionId(db, session.id)
+      : capabilities.promptEveryRun
+        ? (getSessionRow(db, session.id)?.providerSessionId ?? undefined)
+        : undefined;
+    // ack 전 상한 — 어댑터는 플러그인이 없으면 120s, ack 가 없으면 재시도로 더 기다린다. 그동안에도 런은 queued 이므로
+    // queuedMs 안에 전달되지 않으면 닫는다(스펙 8장 「브리지 단절·ack 없음 → ADAPTER_UNAVAILABLE」). ack 뒤에는 아래에서 다시 건다.
+    // 전달 커서는 ack 가 아니라 런 시작에서 올린다(deliveredCandidates) — 시작 신호가 ack 보다 먼저 올 수 있어 보내기 전에 적는다
+    const deliveredCursor = deliveredCursorOf(run, inbound);
+    if (deliveredCursor !== undefined)
+      deliveredCandidates.set(runId, { sessionRowId: session.id, at: deliveredCursor });
+    awaitingAck.add(runId);
+    timers.set(runId, "queued", timeouts.queuedMs, () => {
+      void inSection(async () => undelivered(runId));
+    });
+    const sending = outside(() =>
+      adapter.send(inbound, {
+        connectionId,
+        ...(providerSessionId === undefined ? {} : { providerSessionId }),
+      }),
+    );
+    // 기다리기 시작하기 전에 거절돼도 「처리 안 된 거절」 로 세지 않게 — 거절은 dispatch 가 받는다
+    sending.catch(() => {});
+    return {
+      sending,
+      session,
+      builtAt,
+      reactions,
+      reactionsSince,
+      threadUpdates,
+      threadUpdatesSince,
+      messageChanges,
+      editsSince,
+    };
+  }
+
+  /** 어댑터가 받은(또는 버린) 뒤 — 커서를 올리고, 맡은 연결을 적고, 시작을 기다리는 상한을 건다 */
+  async function settleSent(runId: string, sent: SentRun, result: SendResult): Promise<void> {
+    const {
+      session,
+      builtAt,
+      reactions,
+      reactionsSince,
+      threadUpdates,
+      threadUpdatesSince,
+      messageChanges,
+      editsSince,
+    } = sent;
+    // 종료 중(stop 뒤 어댑터 close 가 대기를 끊었거나 ack 가 늦게 왔다) — 닫히는 DB 에 쓰지 않는다.
+    // 이 런은 다음 부팅의 recoverOnBoot 가 SERVER_RESTART 로 닫는다(스펙 2장).
+    if (stopped) return;
+
+    const current = store.getRun(db, runId);
+    if (!current || TERMINAL_STATUSES.has(current.status)) return; // 기다리는 사이 abort·Gateway 오류로 끝났다
+    if (result.admission === "drop") {
+      const reason = result.reason ?? "unknown";
+      // 명령 런은 Gateway 가 런 없이 처리했거나(handled) 조용히 무시한 것(C12·C13)이라 실패가 아니다 — 끝(finalizing)으로 두고, 그
+      // 사이 답 글이 오지 않으면 finalizeFromSnapshot 이 「`/이름` 완료」 한 줄로 닫는다
+      if (current.triggerKind === "command") {
+        logger.info({ runId, reason }, "command run dropped by provider — closing as done");
+        applySignal(runId, { kind: "gateway_final" });
         return;
       }
-      const ended = store.getRun(db, runId);
-      if (ended && TERMINAL_STATUSES.has(ended.status)) {
-        // 기다리는 사이 상한·abort 로 이미 닫혔다 — 상태는 건드리지 않는다. 어댑터 거부(forgetRun 된 전송 등)는 예상한 것이라 debug,
-        // 그 밖의 예외는 버그일 수 있어 error 로 남긴다(sc-t14 리뷰 이월 B)
-        if (isAdapterError(err)) {
-          logger.debug({ err, runId, status: ended.status }, "run dispatch settled after run ended");
-        } else {
-          logger.error({ err, runId, status: ended.status }, "run dispatch failed after run ended");
-        }
-        return;
+      applySignal(runId, { kind: "gateway_error", code: `DROPPED:${reason}`, message: reason });
+      return;
+    }
+    // 받아들여진 경로에서만 리액션 커서를 올린다 — send 실패·drop·ack 전 중지면 그대로 두어 다음 런에 다시 실린다. 올리는 곳은 실은
+    // 것 가운데 가장 늦은 시각이라 ack 를 기다리는 사이 달린 것도 다음 런에 남는다. null 이던 커서(싣지 않았다)는 지금으로 채운다 —
+    // 옛 리액션을 한꺼번에 싣지 않게(리액션 스펙 「`agent_sessions.reactions_seen_at`」 절)
+    const reactionCursor = reactions.latestAt ?? (reactionsSince === null ? now() : undefined);
+    if (reactionCursor !== undefined) advanceReactionCursor(db, session.id, reactionCursor);
+    // 스레드 답글 커서도 같은 자리·같은 규칙 — 고려한 답글(밀린 스레드 것까지)의 가장 늦은 시각, null 이던 커서는 지금으로
+    if (threadUpdates !== undefined && threadUpdatesSince !== undefined) {
+      const threadCursor = threadUpdates.latestAt ?? (threadUpdatesSince.since === null ? now() : undefined);
+      if (threadCursor !== undefined) await advanceThreadRepliesCursor(db, session.id, threadCursor);
+    }
+    // 고침·지움 커서도 같은 자리. 고른 런은 이번 런을 만든 시각(builtAt)으로 — 그 전의 변경은 전부 실렸거나(밀린 것은 omitted 로 셌다)
+    // 최근 대화에 새 본문으로 갔다. 실은 것의 가장 늦은 시각으로만 올리면 전달 커서 뒤에 쓰고 고친 글(이번 런이 새 본문으로 받았다)이
+    // 다음 런에 다시 실린다. build 뒤 ack 전의 변경은 커서 뒤라 다음 런에 남는다. 고르지 않은 런(옛 플러그인)은 빈 커서만 채운다
+    const editsCursor =
+      messageChanges !== undefined
+        ? new Date(Math.max(builtAt.getTime(), messageChanges.latestAt?.getTime() ?? 0))
+        : editsSince === null
+          ? builtAt
+          : undefined;
+    if (editsCursor !== undefined) advanceMessageChangesCursor(db, session.id, editsCursor);
+    // 실제로 맡은 연결(판정 PG4) — 묶임 없는 러너 에이전트는 여기서 처음 정해진다. 제공자 런 id 는 연결 안에서만 유일하므로 한 번에 쓴다.
+    // 보낸 연결(저장값 ?? 에이전트의 지금 연결)이 아니라 저장값과 견준다 — 기다리는 사이 에이전트가 묶이면 둘이 같아도 저장값은 비어 있다
+    const patch: store.RunRowPatch = {};
+    if (result.connectionId !== undefined && result.connectionId !== store.getRunConnectionId(db, runId))
+      patch.connectionId = result.connectionId;
+    if (result.providerRunId !== undefined && current.providerRunId === undefined)
+      patch.providerRunId = result.providerRunId;
+    if (Object.keys(patch).length > 0) store.updateRun(db, runId, patch);
+    if (current.status === "queued") {
+      if (result.queued === true) {
+        // 제공자 쪽 대기열(러너 동시 상한)에 섰다 — 앞 런이 몇 분 도는 것이 흔하니 queuedMs 로 닫지 않고 런 상한으로 잰다.
+        // 러너가 끊기거나 토큰이 폐기되면 어댑터가 ADAPTER_UNAVAILABLE 로 닫는다(최종 리뷰 I1)
+        timers.clear(runId, "queued");
+        armRunTimer(runId);
+      } else {
+        timers.set(runId, "queued", timeouts.queuedMs, () => {
+          void outside(() => timeOut(runId, { kind: "queue_timeout" }));
+        });
       }
-      // 어댑터는 runId 를 전송 전에 등록하므로 gateway_started 뒤에 거부될 수 있다 — 상태와 무관하게 닫는다
-      const error = dispatchError(err);
-      if (error.code === "INTERNAL") logger.error({ err, runId }, "run dispatch failed");
-      else logger.warn({ err, runId, code: error.code }, "run dispatch failed");
-      try {
-        applySignal(runId, { kind: "gateway_error", ...error });
-      } catch (inner) {
-        logger.error({ err: inner, runId }, "closing undispatched run failed");
+    }
+  }
+
+  /** 보내지 못했거나 보낸 뒤 처리가 던졌다 — 아직 열려 있으면 사유를 적어 닫는다 */
+  async function closeUnsent(runId: string, err: unknown): Promise<void> {
+    if (stopped) {
+      logger.debug({ err, runId }, "run dispatch settled after stop");
+      return;
+    }
+    const ended = store.getRun(db, runId);
+    if (ended && TERMINAL_STATUSES.has(ended.status)) {
+      // 기다리는 사이 상한·abort 로 이미 닫혔다 — 상태는 건드리지 않는다. 어댑터 거부(forgetRun 된 전송 등)는 예상한 것이라 debug,
+      // 그 밖의 예외는 버그일 수 있어 error 로 남긴다(sc-t14 리뷰 이월 B)
+      if (isAdapterError(err)) {
+        logger.debug({ err, runId, status: ended.status }, "run dispatch settled after run ended");
+      } else {
+        logger.error({ err, runId, status: ended.status }, "run dispatch failed after run ended");
       }
+      return;
+    }
+    // 어댑터는 runId 를 전송 전에 등록하므로 gateway_started 뒤에 거부될 수 있다 — 상태와 무관하게 닫는다
+    const error = dispatchError(err);
+    if (error.code === "INTERNAL") logger.error({ err, runId }, "run dispatch failed");
+    else logger.warn({ err, runId, code: error.code }, "run dispatch failed");
+    try {
+      applySignal(runId, { kind: "gateway_error", ...error });
+    } catch (inner) {
+      logger.error({ err: inner, runId }, "closing undispatched run failed");
     }
   }
 
@@ -1538,8 +1609,10 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     if (stopped) return;
     const timer = setTimeout(() => {
       forgetTimers.delete(timer);
-      const run = store.getRun(db, runId);
-      if (run) adapterOfRun(run)?.forgetRun?.(runId);
+      void inSection(async () => {
+        const run = store.getRun(db, runId);
+        if (run) adapterOfRun(run)?.forgetRun?.(runId);
+      });
     }, FORGET_AFTER_FINAL_TIMEOUT_MS);
     timer.unref?.();
     forgetTimers.add(timer);
@@ -1559,7 +1632,7 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
       Math.max(timeouts.finalizingMaxMs, timeouts.finalizingMs),
     );
     timers.set(runId, "finalizing", ms, () => {
-      void api.signal(runId, { kind: "final_timeout" });
+      void outside(() => api.signal(runId, { kind: "final_timeout" }));
     });
   }
 
@@ -1608,197 +1681,206 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
 
   const api: Orchestrator = {
     async enqueueRun(plan, trigger) {
-      const ts = now();
-      const agent = getAgent(db, plan.agentId);
-      // 규칙 밖 id 는 세션 키를 못 만들고, 어댑터가 없는 provider 는 보낼 곳이 없다 — 조용히 던지지 않고 런을 남겨 사유 있는 run_error 로 닫는다.
-      // 행이 없으면 아래 adapterForAgent 가 NOT_FOUND 를 던진다(런을 남기지 않는다)
-      const refusal = agent === undefined ? undefined : refusalFor(agent);
-      const sessionKey =
-        refusal === undefined
-          ? ensureSession(db, adapterForAgent(plan.agentId), {
-              conversationId: plan.conversationId,
-              agentId: plan.agentId,
-              threadRootId: plan.threadRootId,
-            }).session.sessionKey
-          : "";
-      const connectionId = agentConnectionId(db, plan.agentId);
-      const queueKey = queueKeyOf(connectionId, sessionKey);
-      const queue = refusal === undefined ? (sessionQueues.get(queueKey) ?? []) : [];
-      const { run, event } = db.transaction((tx) => {
-        const run = store.insertRun(tx, {
-          channelId: plan.channelId,
-          conversationId: plan.conversationId,
-          agentId: plan.agentId,
-          triggerKind: plan.triggerKind,
-          triggerMessageId: trigger.message?.id ?? trigger.gather?.messageId,
-          triggerInteractionId: trigger.interactionId,
-          rootMessageId: plan.rootMessageId,
-          relayDepth: plan.relayDepth,
-          relayHash: plan.relayHash,
-          parentRunId: plan.parentRunId,
-          sessionKey,
-          threadRootId: plan.threadRootId,
-          connectionId,
-          requestedBy: requesterOf(tx, trigger),
-          createdAt: ts,
+      return db.section(async () => {
+        const ts = now();
+        const agent = getAgent(db, plan.agentId);
+        // 규칙 밖 id 는 세션 키를 못 만들고, 어댑터가 없는 provider 는 보낼 곳이 없다 — 조용히 던지지 않고 런을 남겨 사유 있는 run_error 로 닫는다.
+        // 행이 없으면 아래 adapterForAgent 가 NOT_FOUND 를 던진다(런을 남기지 않는다)
+        const refusal = agent === undefined ? undefined : refusalFor(agent);
+        const sessionKey =
+          refusal === undefined
+            ? ensureSession(db, adapterForAgent(plan.agentId), {
+                conversationId: plan.conversationId,
+                agentId: plan.agentId,
+                threadRootId: plan.threadRootId,
+              }).session.sessionKey
+            : "";
+        const connectionId = agentConnectionId(db, plan.agentId);
+        const queueKey = queueKeyOf(connectionId, sessionKey);
+        const queue = refusal === undefined ? (sessionQueues.get(queueKey) ?? []) : [];
+        const { run, event } = db.transaction((tx) => {
+          const run = store.insertRun(tx, {
+            channelId: plan.channelId,
+            conversationId: plan.conversationId,
+            agentId: plan.agentId,
+            triggerKind: plan.triggerKind,
+            triggerMessageId: trigger.message?.id ?? trigger.gather?.messageId,
+            triggerInteractionId: trigger.interactionId,
+            rootMessageId: plan.rootMessageId,
+            relayDepth: plan.relayDepth,
+            relayHash: plan.relayHash,
+            parentRunId: plan.parentRunId,
+            sessionKey,
+            threadRootId: plan.threadRootId,
+            connectionId,
+            requestedBy: requesterOf(tx, trigger),
+            createdAt: ts,
+          });
+          const event = store.appendRunEvent(
+            tx,
+            run.id,
+            { type: "RUN_QUEUED", runId: run.id, position: queue.length },
+            ts,
+          );
+          return { run, event };
         });
-        const event = store.appendRunEvent(
-          tx,
-          run.id,
-          { type: "RUN_QUEUED", runId: run.id, position: queue.length },
-          ts,
-        );
-        return { run, event };
-      });
-      // 스레드 글이 이 런으로 서로 다른 에이전트 둘째를 불렀으면 그 글을 채널 타임라인에도 올린다(부른 글 기준 설계 덧붙임). 실패해도 런은 간다
-      if (run.threadRootId !== undefined && run.triggerMessageId !== undefined) {
-        try {
-          markMultiCallInChannel(db, bus, run.triggerMessageId);
-        } catch (err) {
-          logger.error({ err, runId: run.id }, "multi-call also_in_channel failed");
+        // 스레드 글이 이 런으로 서로 다른 에이전트 둘째를 불렀으면 그 글을 채널 타임라인에도 올린다(부른 글 기준 설계 덧붙임). 실패해도 런은 간다
+        if (run.threadRootId !== undefined && run.triggerMessageId !== undefined) {
+          try {
+            markMultiCallInChannel(db, bus, run.triggerMessageId);
+          } catch (err) {
+            logger.error({ err, runId: run.id }, "multi-call also_in_channel failed");
+          }
         }
-      }
-      if (refusal !== undefined) {
-        emitEvents(run.channelId, [event]);
-        bus.emit("run.state", { run: store.toRunState(run) });
-        logger.warn({ runId: run.id, agentId: plan.agentId, code: refusal.code }, refusal.log);
-        return (
-          applySignal(run.id, { kind: "gateway_error", code: refusal.code, message: refusal.message }) ?? run
-        );
-      }
-      pending.set(run.id, {
-        queueKey,
-        order: ++order,
-        trigger,
-        ...(plan.command === undefined ? {} : { command: plan.command }),
+        if (refusal !== undefined) {
+          emitEvents(run.channelId, [event]);
+          bus.emit("run.state", { run: store.toRunState(run) });
+          logger.warn({ runId: run.id, agentId: plan.agentId, code: refusal.code }, refusal.log);
+          return (
+            applySignal(run.id, { kind: "gateway_error", code: refusal.code, message: refusal.message }) ??
+            run
+          );
+        }
+        pending.set(run.id, {
+          queueKey,
+          order: ++order,
+          trigger,
+          ...(plan.command === undefined ? {} : { command: plan.command }),
+        });
+        queue.push(run.id);
+        sessionQueues.set(queueKey, queue);
+        try {
+          emitEvents(run.channelId, [event]);
+          bus.emit("run.state", { run: store.toRunState(run) });
+        } finally {
+          pump();
+        }
+        return run;
       });
-      queue.push(run.id);
-      sessionQueues.set(queueKey, queue);
-      try {
-        emitEvents(run.channelId, [event]);
-        bus.emit("run.state", { run: store.toRunState(run) });
-      } finally {
-        pump();
-      }
-      return run;
     },
 
     async adoptRun(plan, trigger) {
-      const ts = now();
-      const target = {
-        id: trigger.backgroundOriginRunId,
-        agentId: plan.agentId,
-        channelId: plan.channelId,
-        conversationId: plan.conversationId,
-      };
-      // 원래 런의 시킨 사람으로 dmClosedTarget 이 그룹 DM 관문을 본다 — 새 런은 아직 없다
-      if (archivedTarget(target) || dmClosedTarget(target))
-        throw apiError("FORBIDDEN", "the follow-up target is archived, closed or read-only");
-      const queueKey = queueKeyOf(trigger.connectionId, trigger.sessionKey);
-      const run = db.transaction((tx) => {
-        const inserted = store.insertRun(tx, {
+      return db.section(async () => {
+        const ts = now();
+        const target = {
+          id: trigger.backgroundOriginRunId,
+          agentId: plan.agentId,
           channelId: plan.channelId,
           conversationId: plan.conversationId,
-          agentId: plan.agentId,
-          triggerKind: "background",
-          triggerMessageId: trigger.message?.id,
-          rootMessageId: plan.rootMessageId,
-          relayDepth: plan.relayDepth,
-          sessionKey: trigger.sessionKey,
-          threadRootId: trigger.threadRootId,
-          connectionId: trigger.connectionId,
-          backgroundOriginRunId: trigger.backgroundOriginRunId,
-          requestedBy: requesterOf(tx, trigger),
-          createdAt: ts,
+        };
+        // 원래 런의 시킨 사람으로 dmClosedTarget 이 그룹 DM 관문을 본다 — 새 런은 아직 없다
+        if (archivedTarget(target) || dmClosedTarget(target))
+          throw apiError("FORBIDDEN", "the follow-up target is archived, closed or read-only");
+        const queueKey = queueKeyOf(trigger.connectionId, trigger.sessionKey);
+        const run = db.transaction((tx) => {
+          const inserted = store.insertRun(tx, {
+            channelId: plan.channelId,
+            conversationId: plan.conversationId,
+            agentId: plan.agentId,
+            triggerKind: "background",
+            triggerMessageId: trigger.message?.id,
+            rootMessageId: plan.rootMessageId,
+            relayDepth: plan.relayDepth,
+            sessionKey: trigger.sessionKey,
+            threadRootId: trigger.threadRootId,
+            connectionId: trigger.connectionId,
+            backgroundOriginRunId: trigger.backgroundOriginRunId,
+            requestedBy: requesterOf(tx, trigger),
+            createdAt: ts,
+          });
+          // 러너 어댑터의 제공자 런 id 는 우리 런 id 다 — abort 가 어댑터로 간다(inflight 이기도 하다)
+          return store.updateRun(tx, inserted.id, { providerRunId: inserted.id });
         });
-        // 러너 어댑터의 제공자 런 id 는 우리 런 id 다 — abort 가 어댑터로 간다(inflight 이기도 하다)
-        return store.updateRun(tx, inserted.id, { providerRunId: inserted.id });
+        pending.set(run.id, { queueKey, order: ++order, trigger });
+        // 이미 보낸(어댑터에 간) 런 뒤, 아직 보내지 않은 런 앞 — 러너도 한 번에 한 턴이라 그 순서로 돈다
+        const queue = sessionQueues.get(queueKey) ?? [];
+        const at = queue.findIndex((id) => !inflight.has(id));
+        queue.splice(at === -1 ? queue.length : at, 0, run.id);
+        sessionQueues.set(queueKey, queue);
+        inflight.add(run.id);
+        // queued → streaming 한 번에 — RUN_STARTED·startedAt·run 타이머(runMs 는 이 턴에만 — 스펙 5.5)
+        return applySignal(run.id, { kind: "gateway_started" }) ?? run;
       });
-      pending.set(run.id, { queueKey, order: ++order, trigger });
-      // 이미 보낸(어댑터에 간) 런 뒤, 아직 보내지 않은 런 앞 — 러너도 한 번에 한 턴이라 그 순서로 돈다
-      const queue = sessionQueues.get(queueKey) ?? [];
-      const at = queue.findIndex((id) => !inflight.has(id));
-      queue.splice(at === -1 ? queue.length : at, 0, run.id);
-      sessionQueues.set(queueKey, queue);
-      inflight.add(run.id);
-      // queued → streaming 한 번에 — RUN_STARTED·startedAt·run 타이머(runMs 는 이 턴에만 — 스펙 5.5)
-      return applySignal(run.id, { kind: "gateway_started" }) ?? run;
     },
 
     async signal(runId, s, ctx) {
-      try {
-        if (s.kind === "final_timeout") {
-          await finalizeFromSnapshot(runId);
-          return;
+      return db.section(async () => {
+        try {
+          if (s.kind === "final_timeout") {
+            await finalizeFromSnapshot(runId);
+            return;
+          }
+          const before = s.kind === "gateway_final" ? store.getRun(db, runId)?.status : undefined;
+          const updated = applySignal(runId, s);
+          // 스냅샷은 실제로 finalizing 에 있을 때만 보관한다 — 종료된 런에 늦게 온 final 이 맵에 남지 않게(sc-t8 리뷰 R1).
+          // finalizing 타이머는 다음 틱 이후에 울리므로 전이 뒤에 넣어도 늦지 않다.
+          if (s.kind === "gateway_final" && ctx?.message !== undefined && updated?.status === "finalizing") {
+            snapshots.set(runId, ctx.message);
+            // 이 final 로 finalizing 에 들어왔을 때만(중복 final 이 상한을 밀지 않게) 방금 rearmTimers 가 건 상한을 늘린다
+            if (before !== "finalizing") extendFinalizingForMedia(runId, ctx.message);
+          }
+        } catch (err) {
+          failRun(runId, err);
         }
-        const before = s.kind === "gateway_final" ? store.getRun(db, runId)?.status : undefined;
-        const updated = applySignal(runId, s);
-        // 스냅샷은 실제로 finalizing 에 있을 때만 보관한다 — 종료된 런에 늦게 온 final 이 맵에 남지 않게(sc-t8 리뷰 R1).
-        // finalizing 타이머는 다음 틱 이후에 울리므로 전이 뒤에 넣어도 늦지 않다.
-        if (s.kind === "gateway_final" && ctx?.message !== undefined && updated?.status === "finalizing") {
-          snapshots.set(runId, ctx.message);
-          // 이 final 로 finalizing 에 들어왔을 때만(중복 final 이 상한을 밀지 않게) 방금 rearmTimers 가 건 상한을 늘린다
-          if (before !== "finalizing") extendFinalizingForMedia(runId, ctx.message);
-        }
-      } catch (err) {
-        failRun(runId, err);
-      }
+      });
     },
 
     async applyRunEvent(runId, event) {
-      try {
-        const run = store.getRun(db, runId);
-        if (!run) {
-          logger.warn({ runId, type: event.type }, "run event for unknown run");
-          return;
-        }
-        if (event.type === "CUSTOM" && USAGE_EVENTS.has(event.name)) {
-          recordUsage(run, event.value); // 종료 뒤에 와도 반영한다(usage 는 final 과 순서가 없다)
-          return;
-        }
-        const attributed = subagentRunIdOf(event) !== undefined;
-        if (TERMINAL_STATUSES.has(run.status)) {
-          // 서버가 먼저 닫은 런(중지·상한)은 러너가 final 을 보낼 때까지 run.event 로 온다 — 서브에이전트의 끝을 여기서 버리면
-          // 화면에 도는 중으로 남는다
-          if (attributed || isSubagentLifecycle(event)) {
-            api.appendLateSubagentEvents(run, [{ ...event, runId }]);
+      return db.section(async () => {
+        try {
+          const run = store.getRun(db, runId);
+          if (!run) {
+            logger.warn({ runId, type: event.type }, "run event for unknown run");
             return;
           }
-          logger.debug({ runId, type: event.type, status: run.status }, "run event after end dropped");
-          return;
-        }
-        const body = { ...event, runId };
-        // MEDIA: 줄 필터·버퍼·추론 상한은 본 답의 것이다. 서브에이전트의 글·생각은 블록으로 와 모을 것도 없다
-        if (attributed) {
+          if (event.type === "CUSTOM" && USAGE_EVENTS.has(event.name)) {
+            recordUsage(run, event.value); // 종료 뒤에 와도 반영한다(usage 는 final 과 순서가 없다)
+            return;
+          }
+          const attributed = subagentRunIdOf(event) !== undefined;
+          if (TERMINAL_STATUSES.has(run.status)) {
+            // 서버가 먼저 닫은 런(중지·상한)은 러너가 final 을 보낼 때까지 run.event 로 온다 — 서브에이전트의 끝을 여기서 버리면
+            // 화면에 도는 중으로 남는다
+            if (attributed || isSubagentLifecycle(event)) {
+              api.appendLateSubagentEvents(run, [{ ...event, runId }]);
+              return;
+            }
+            logger.debug({ runId, type: event.type, status: run.status }, "run event after end dropped");
+            return;
+          }
+          const body = { ...event, runId };
+          // MEDIA: 줄 필터·버퍼·추론 상한은 본 답의 것이다. 서브에이전트의 글·생각은 블록으로 와 모을 것도 없다
+          if (attributed) {
+            writeEvents(run.channelId, runId, [body]);
+            return;
+          }
+          if (body.type === "TEXT_MESSAGE_CONTENT") {
+            filterText(run, body);
+            return;
+          }
+          if (body.type === "TOOL_CALL_ARGS") {
+            coalesce(run, body);
+            return;
+          }
+          if (body.type === "REASONING_MESSAGE_CONTENT") {
+            coalesceReasoning(run, body);
+            return;
+          }
+          if (body.type === "TEXT_MESSAGE_END") drainTextFilter(runId);
+          if (body.type === "TEXT_MESSAGE_REPLACE") {
+            // 본문 통째 교체 — 새 필터로 걷고, 끝의 붙잡은 조각은 이어지는 델타와 함께 판정한다
+            drainTextFilter(runId, false);
+            const text = feedMediaLineFilter(textFilterFor(run, body.messageId).state, body.text);
+            flushBuffer(runId);
+            writeEvents(run.channelId, runId, [{ ...body, text }]);
+            return;
+          }
+          flushBuffer(runId); // 순서 보존
           writeEvents(run.channelId, runId, [body]);
-          return;
+        } catch (err) {
+          logger.error({ err, runId, type: event.type }, "run event failed");
         }
-        if (body.type === "TEXT_MESSAGE_CONTENT") {
-          filterText(run, body);
-          return;
-        }
-        if (body.type === "TOOL_CALL_ARGS") {
-          coalesce(run, body);
-          return;
-        }
-        if (body.type === "REASONING_MESSAGE_CONTENT") {
-          coalesceReasoning(run, body);
-          return;
-        }
-        if (body.type === "TEXT_MESSAGE_END") drainTextFilter(runId);
-        if (body.type === "TEXT_MESSAGE_REPLACE") {
-          // 본문 통째 교체 — 새 필터로 걷고, 끝의 붙잡은 조각은 이어지는 델타와 함께 판정한다
-          drainTextFilter(runId, false);
-          const text = feedMediaLineFilter(textFilterFor(run, body.messageId).state, body.text);
-          flushBuffer(runId);
-          writeEvents(run.channelId, runId, [{ ...body, text }]);
-          return;
-        }
-        flushBuffer(runId); // 순서 보존
-        writeEvents(run.channelId, runId, [body]);
-      } catch (err) {
-        logger.error({ err, runId, type: event.type }, "run event failed");
-      }
+      });
     },
 
     appendLateSubagentEvents(run, bodies) {
@@ -1814,122 +1896,139 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async abort(runId) {
-      const run = store.getRun(db, runId);
-      if (!run) throw apiError("NOT_FOUND", "run not found");
-      if (TERMINAL_STATUSES.has(run.status)) return;
-      const adapter = adapterOfRun(run);
-      if (inflight.has(runId) || run.providerRunId !== undefined) {
-        try {
-          await adapter?.abort(runId, run.sessionKey, connectionOfRun(run));
-        } catch (err) {
-          logger.warn({ err, runId }, "adapter abort failed");
-        }
+      const target = await db.section(async () => {
+        const run = store.getRun(db, runId);
+        if (!run) throw apiError("NOT_FOUND", "run not found");
+        if (TERMINAL_STATUSES.has(run.status)) return undefined;
+        const adapter = adapterOfRun(run);
+        const connectionId = connectionOfRun(run);
+        const aborting =
+          inflight.has(runId) || run.providerRunId !== undefined
+            ? outside(() => adapter?.abort(runId, run.sessionKey, connectionId))
+            : undefined;
+        aborting?.catch(() => {}); // 거절은 아래에서 받는다
+        return { adapter, aborting };
+      });
+      if (target === undefined) return;
+      try {
+        await target.aborting;
+      } catch (err) {
+        logger.warn({ err, runId }, "adapter abort failed");
       }
-      // ack 전(플러그인 대기·재시도 중)이면 어댑터가 쥔 전송을 버린다 — 플러그인이 늦게 붙어도 중단한 런을 보내지 않게(sc-t14 리뷰 이월 A)
-      if (awaitingAck.has(runId)) adapter?.forgetRun?.(runId);
-      await api.signal(runId, { kind: "abort_requested" });
+      await db.section(async () => {
+        // ack 전(플러그인 대기·재시도 중)이면 어댑터가 쥔 전송을 버린다 — 플러그인이 늦게 붙어도 중단한 런을 보내지 않게(sc-t14 리뷰 이월 A)
+        if (awaitingAck.has(runId)) target.adapter?.forgetRun?.(runId);
+        await api.signal(runId, { kind: "abort_requested" });
+      });
     },
 
     async onCanonical(msg, provider, connectionId) {
-      const existing = db
-        .select({ id: messages.id })
-        .from(messages)
-        .where(eq(messages.externalId, msg.outboundId))
-        .get();
-      if (existing) return { messageId: existing.id };
-      try {
-        assertCanonicalConversation(msg);
-      } catch (err) {
-        logger.warn(
-          {
+      return db.section(async () => {
+        const existing = db
+          .select({ id: messages.id })
+          .from(messages)
+          .where(eq(messages.externalId, msg.outboundId))
+          .get();
+        if (existing) return { messageId: existing.id };
+        try {
+          assertCanonicalConversation(msg);
+        } catch (err) {
+          logger.warn(
+            {
+              outboundId: msg.outboundId,
+              conversationId: msg.conversationId,
+              sessionKey: msg.sessionKey,
+              runId: msg.runId,
+            },
+            "canonical message outside its session conversation — refused",
+          );
+          throw err;
+        }
+
+        const run = correlate(msg, provider, connectionId);
+        const threadRootId = canonicalThread(msg, run);
+        const uploadedBy: UploadedBy =
+          provider === "openclaw" ? { gatewayId: connectionId } : { runnerTokenId: connectionId };
+        if (!run) {
+          const agentId = agentIdFor(msg, provider, connectionId);
+          const where = {
             outboundId: msg.outboundId,
             conversationId: msg.conversationId,
             sessionKey: msg.sessionKey,
-            runId: msg.runId,
-          },
-          "canonical message outside its session conversation — refused",
-        );
-        throw err;
-      }
-
-      const run = correlate(msg, provider, connectionId);
-      const threadRootId = canonicalThread(msg, run);
-      const uploadedBy: UploadedBy =
-        provider === "openclaw" ? { gatewayId: connectionId } : { runnerTokenId: connectionId };
-      if (!run) {
-        const agentId = agentIdFor(msg, provider, connectionId);
-        const where = {
-          outboundId: msg.outboundId,
-          conversationId: msg.conversationId,
-          sessionKey: msg.sessionKey,
-        };
-        // agentIdFor 가 그 대화의 채널로 찾았다 — 대화가 없으면 여기서 undefined 다
-        const channelId = db
-          .select({ channelId: conversations.channelId })
-          .from(conversations)
-          .where(eq(conversations.id, msg.conversationId))
-          .get()?.channelId;
-        if (agentId === undefined || channelId === undefined) {
-          logger.warn({ ...where, providerAgentId: msg.agentId }, "canonical message from unknown agent");
-          throw apiError("NOT_FOUND", "agent not found");
+          };
+          // agentIdFor 가 그 대화의 채널로 찾았다 — 대화가 없으면 여기서 undefined 다
+          const channelId = db
+            .select({ channelId: conversations.channelId })
+            .from(conversations)
+            .where(eq(conversations.id, msg.conversationId))
+            .get()?.channelId;
+          if (agentId === undefined || channelId === undefined) {
+            logger.warn({ ...where, providerAgentId: msg.agentId }, "canonical message from unknown agent");
+            throw apiError("NOT_FOUND", "agent not found");
+          }
+          if (!isOwnSession(msg, agentId)) {
+            logger.warn(
+              { ...where, providerAgentId: msg.agentId, agentId },
+              "canonical message without run outside the agent's sessions — refused",
+            );
+            throw new AdapterError("FORBIDDEN", CONVERSATION_ONLY_REASON);
+          }
+          // 런 없는 정본은 라우팅하지 않지만 푸시는 간다 — 보관한 에이전트·보관한 채널·닫힌 세션이면 그것도 하지 않는다(런 있는
+          // 정본의 archivedTarget 과 같은 셋). 여기 오는 것은 그 에이전트 세션 대화의 글뿐이다(assertCanonicalConversation·isOwnSession)
+          // — 다른 세션·다른 대화로 쓰는 새 글은 위에서 이미 거절했다
+          const silent = archivedTarget({ agentId, channelId, conversationId: msg.conversationId });
+          const message = storeAgentMessage(msg, uploadedBy, agentId, undefined, threadRootId, silent);
+          logger.warn({ ...where, runId: msg.runId, messageId: message.id }, "canonical message without run");
+          return { messageId: message.id };
         }
-        if (!isOwnSession(msg, agentId)) {
-          logger.warn(
-            { ...where, providerAgentId: msg.agentId, agentId },
-            "canonical message without run outside the agent's sessions — refused",
+
+        if (lateAfterConnectionClosed(run)) {
+          // 그 런의 답으로 채널에 남긴다. 릴레이·푸시는 하지 않는다 — 사람이 닫힌 런으로 보고 이미 다음 일을 했을 수 있다
+          const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
+          closeRetryCards(run);
+          logger.info(
+            { runId: run.id, messageId: message.id, outboundId: msg.outboundId, connectionId },
+            "late canonical after connection closed — stored without relay",
           );
-          throw new AdapterError("FORBIDDEN", CONVERSATION_ONLY_REASON);
+          return { messageId: message.id };
         }
-        // 런 없는 정본은 라우팅하지 않지만 푸시는 간다 — 보관한 에이전트·보관한 채널·닫힌 세션이면 그것도 하지 않는다(런 있는
-        // 정본의 archivedTarget 과 같은 셋). 여기 오는 것은 그 에이전트 세션 대화의 글뿐이다(assertCanonicalConversation·isOwnSession)
-        // — 다른 세션·다른 대화로 쓰는 새 글은 위에서 이미 거절했다
-        const silent = archivedTarget({ agentId, channelId, conversationId: msg.conversationId });
-        const message = storeAgentMessage(msg, uploadedBy, agentId, undefined, threadRootId, silent);
-        logger.warn({ ...where, runId: msg.runId, messageId: message.id }, "canonical message without run");
-        return { messageId: message.id };
-      }
-
-      if (lateAfterConnectionClosed(run)) {
-        // 그 런의 답으로 채널에 남긴다. 릴레이·푸시는 하지 않는다 — 사람이 닫힌 런으로 보고 이미 다음 일을 했을 수 있다
-        const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
-        closeRetryCards(run);
-        logger.info(
-          { runId: run.id, messageId: message.id, outboundId: msg.outboundId, connectionId },
-          "late canonical after connection closed — stored without relay",
-        );
-        return { messageId: message.id };
-      }
-      if (archivedTarget(run)) {
-        // 보관한 에이전트·보관한 채널·닫힌 세션의 답 — 채널에는 남기되(웹은 「삭제됨」·「보관됨」으로 그린다) 릴레이·푸시는 하지 않는다.
-        // 보관·닫기 뒤 그 에이전트가 다른 에이전트를 깨우거나 사람을 부르지 않게
-        const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
-        logger.info(
-          { runId: run.id, messageId: message.id, outboundId: msg.outboundId, agentId: run.agentId },
-          "late canonical from archived agent or channel or closed session or outside the session — stored without relay",
-        );
+        if (archivedTarget(run)) {
+          // 보관한 에이전트·보관한 채널·닫힌 세션의 답 — 채널에는 남기되(웹은 「삭제됨」·「보관됨」으로 그린다) 릴레이·푸시는 하지 않는다.
+          // 보관·닫기 뒤 그 에이전트가 다른 에이전트를 깨우거나 사람을 부르지 않게
+          const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId, true);
+          logger.info(
+            { runId: run.id, messageId: message.id, outboundId: msg.outboundId, agentId: run.agentId },
+            "late canonical from archived agent or channel or closed session or outside the session — stored without relay",
+          );
+          if (run.status === "error") closeRetryCards(run);
+          await api.signal(run.id, { kind: "canonical_received" });
+          return { messageId: message.id };
+        }
+        const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId);
+        // 실패로 닫힌 뒤(TIMEOUT·unknown·ADAPTER_UNAVAILABLE 등) 답이 늦게 왔다 — 저장·릴레이는 그대로 하되 「다시 실행」은 닫는다
         if (run.status === "error") closeRetryCards(run);
-        await api.signal(run.id, { kind: "canonical_received" });
+        // 저장·라우팅·신호가 한 구역이다 — 뒤따라온 런의 끝이 사이에 끼면 위임·서브세션이 이 답을 보기 전에 그 런을 닫힌 것으로 센다
+        await routeAgentMessage(message, run);
+        await api.signal(run.id, { kind: "canonical_received" }); // 종료된 런이면 ignored — 저장·라우팅만
         return { messageId: message.id };
-      }
-      const message = storeAgentMessage(msg, uploadedBy, run.agentId, run.id, threadRootId);
-      // 실패로 닫힌 뒤(TIMEOUT·unknown·ADAPTER_UNAVAILABLE 등) 답이 늦게 왔다 — 저장·릴레이는 그대로 하되 「다시 실행」은 닫는다
-      if (run.status === "error") closeRetryCards(run);
-      await routeAgentMessage(message, run);
-      await api.signal(run.id, { kind: "canonical_received" }); // 종료된 런이면 ignored — 저장·라우팅만
-      return { messageId: message.id };
+      });
     },
 
     async abortConversation(conversationId) {
       // 대기 런(뒤)부터 거꾸로 — 앞 런을 멈추는 사이 pump 가 뒤 런을 꺼내지 않게(channels/service.ts archiveChannel 과 같다)
-      const open = store.listOpenRuns(db).filter((run) => run.conversationId === conversationId);
+      const open = await db.section(async () =>
+        store.listOpenRuns(db).filter((run) => run.conversationId === conversationId),
+      );
       for (const run of open.reverse()) await api.abort(run.id);
     },
 
     async abortConversationAgent(conversationId, agentId) {
       // abortConversation 과 같이 대기 런(뒤)부터 거꾸로
-      const open = store
-        .listOpenRuns(db)
-        .filter((run) => run.conversationId === conversationId && run.agentId === agentId);
+      const open = await db.section(async () =>
+        store
+          .listOpenRuns(db)
+          .filter((run) => run.conversationId === conversationId && run.agentId === agentId),
+      );
       for (const run of open.reverse()) await api.abort(run.id);
     },
 
@@ -1953,35 +2052,39 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     },
 
     async recoverOnBoot() {
-      // 부팅 시 메모리 큐는 비어 있다 — 대기 중이던 런도 다시 보내지 않고 닫는다
-      const open = store.listOpenRuns(db).filter((run) => !pending.has(run.id));
-      for (const run of open) {
-        try {
-          applySignal(run.id, {
-            kind: "gateway_error",
-            code: "SERVER_RESTART",
-            message: "server restarted before the run finished",
-          });
-        } catch (err) {
-          logger.error({ err, runId: run.id }, "closing run on boot failed");
+      return db.section(async () => {
+        // 부팅 시 메모리 큐는 비어 있다 — 대기 중이던 런도 다시 보내지 않고 닫는다
+        const open = store.listOpenRuns(db).filter((run) => !pending.has(run.id));
+        for (const run of open) {
+          try {
+            applySignal(run.id, {
+              kind: "gateway_error",
+              code: "SERVER_RESTART",
+              message: "server restarted before the run finished",
+            });
+          } catch (err) {
+            logger.error({ err, runId: run.id }, "closing run on boot failed");
+          }
         }
-      }
-      if (open.length > 0) logger.info({ count: open.length }, "closed unfinished runs on boot");
-      return open.length;
+        if (open.length > 0) logger.info({ count: open.length }, "closed unfinished runs on boot");
+        return open.length;
+      });
     },
 
-    stop() {
+    async stop() {
       if (stopped) return;
       stopped = true;
       unsubscribe();
-      for (const runId of textFilters.keys()) drainTextFilter(runId); // 순회 중 현재 항목 삭제는 안전하다
-      for (const runId of buffers.keys()) {
-        try {
-          flushBuffer(runId);
-        } catch (err) {
-          logger.error({ err, runId }, "run event flush on stop failed");
+      await db.section(async () => {
+        for (const runId of textFilters.keys()) drainTextFilter(runId); // 순회 중 현재 항목 삭제는 안전하다
+        for (const runId of buffers.keys()) {
+          try {
+            flushBuffer(runId);
+          } catch (err) {
+            logger.error({ err, runId }, "run event flush on stop failed");
+          }
         }
-      }
+      });
       timers.clearAll();
       for (const timer of forgetTimers) clearTimeout(timer);
       forgetTimers.clear();
@@ -2010,14 +2113,14 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
     }
   }
 
-  const unsubscribe = registry.onEvent((e, from) => {
+  async function onAdapterEvent(e: AdapterEvent, from: AgentAdapter): Promise<void> {
     switch (e.kind) {
       case "run_event":
-        if (fromRunConnection(e.runId, e.connectionId, e.kind)) void api.applyRunEvent(e.runId, e.event);
+        if (fromRunConnection(e.runId, e.connectionId, e.kind)) await api.applyRunEvent(e.runId, e.event);
         return;
       case "run_signal":
         if (!fromRunConnection(e.runId, e.connectionId, e.kind)) return;
-        void api.signal(
+        await api.signal(
           e.runId,
           e.signal,
           e.snapshotText === undefined ? undefined : { message: e.snapshotText },
@@ -2037,6 +2140,12 @@ export function createOrchestrator(deps: OrchestratorDeps): Orchestrator {
         bus.emit("adapter.status", e.status); // 어댑터마다 자기 상태로(판정 P7)
         return;
     }
+  }
+
+  const unsubscribe = registry.onEvent((e, from) => {
+    void inSection(() => onAdapterEvent(e, from)).catch((err: unknown) =>
+      logger.error({ err, kind: e.kind }, "adapter event failed"),
+    );
   });
 
   return api;

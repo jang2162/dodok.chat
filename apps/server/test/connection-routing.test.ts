@@ -161,8 +161,8 @@ describe("연결 단위 대조", () => {
     vi.useFakeTimers();
     t = setup();
   });
-  afterEach(() => {
-    t.services.orchestrator.stop();
+  afterEach(async () => {
+    await t.services.orchestrator.stop();
     vi.useRealTimers();
   });
 
@@ -186,6 +186,7 @@ describe("연결 단위 대조", () => {
       connectionId: "g1",
       signal: { kind: "gateway_started" },
     });
+    await t.db.idle();
     expect(getRun(t.db, a.id)?.status).toBe("streaming");
     const b = await t.mention(t.home);
     await t.flush();
