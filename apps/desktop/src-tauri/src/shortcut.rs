@@ -2,7 +2,7 @@
 //! the global shortcut that brings the window forward from any app, and starting at login hidden
 //! in the tray (spec 6.5), and whether the app looks for updates by itself. The bundled screen changes them (`?settings=1`, the tray's 「앱 설정…」).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -94,11 +94,104 @@ pub fn parse_shortcut(keys: &str) -> Result<Shortcut, String> {
     Ok(shortcut)
 }
 
-/// Whether this start turns autostart on: the first run of a release build. A debug build (a
-/// developer's or an agent's smoke check) never registers itself as a login item on its own.
-pub fn first_run_turns_autostart_on(settings: &Settings, release: bool) -> bool {
-    release && settings.autostart.is_none()
+/// What a start does with the login item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginItem {
+    Leave,
+    /// The first run: register it and note that this was decided.
+    TurnOn,
+    /// It starts another copy of the app (the disk image, the folder the app was moved from).
+    Correct,
 }
+
+/// What this start does with the login item. A debug build (a developer's or an agent's smoke
+/// check) never touches it. From a place the app will not stay in (`settled` is false) nothing is
+/// registered or decided, so the first run from the real place still turns it on. `registered` is
+/// the program the login item starts; `None` with a decided setting means the person removed it,
+/// and it stays off.
+pub fn login_item(
+    settings: &Settings,
+    release: bool,
+    settled: bool,
+    registered: Option<&Path>,
+    current: &Path,
+) -> LoginItem {
+    if !release || !settled {
+        return LoginItem::Leave;
+    }
+    match (settings.autostart, registered) {
+        (None, _) => LoginItem::TurnOn,
+        (Some(true), Some(program)) if program != current => LoginItem::Correct,
+        _ => LoginItem::Leave,
+    }
+}
+
+/// The program a Launch Agent file starts (the first of `ProgramArguments`).
+pub fn launch_agent_program(plist: &str) -> Option<PathBuf> {
+    let (_, rest) = plist.split_once("<key>ProgramArguments</key>")?;
+    let (_, rest) = rest.split_once("<string>")?;
+    let (program, _) = rest.split_once("</string>")?;
+    // As auto-launch escapes it; `&amp;` last, so `&amp;lt;` stays `&lt;`.
+    let program = program
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&");
+    (!program.is_empty()).then(|| PathBuf::from(program))
+}
+
+/// The program the registered login item starts. Only macOS keeps a path that goes stale when the
+/// app is moved by hand: the Windows installer and the AppImage updater keep theirs.
+#[cfg(target_os = "macos")]
+fn registered_program<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
+    // The file auto-launch writes: `<home>/Library/LaunchAgents/<app name>.plist`.
+    let file = app
+        .path()
+        .home_dir()
+        .ok()?
+        .join("Library/LaunchAgents")
+        .join(format!("{}.plist", app.package_info().name));
+    launch_agent_program(&std::fs::read_to_string(file).ok()?)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn registered_program<R: Runtime>(_app: &AppHandle<R>) -> Option<PathBuf> {
+    None
+}
+
+/// Whether the app runs where it will stay. Not from the disk image it came on, nor from the
+/// read-only copy macOS runs a quarantined app from until it is moved (App Translocation): the
+/// path is gone at the next login.
+#[cfg(target_os = "macos")]
+pub fn settled(program: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    if program
+        .components()
+        .any(|c| c.as_os_str() == "AppTranslocation")
+    {
+        return false;
+    }
+    let Ok(path) = std::ffi::CString::new(program.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: a valid NUL-terminated path and a buffer of the right type.
+    unsafe {
+        let mut fs: libc::statfs = std::mem::zeroed();
+        libc::statfs(path.as_ptr(), &mut fs) == 0 && fs.f_flags & libc::MNT_RDONLY as u32 == 0
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn settled(_program: &Path) -> bool {
+    true
+}
+
+/// This program, as the autostart plugin names it.
+fn current_program() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.canonicalize().ok()
+}
+
+const NOT_SETTLED: &str =
+    "앱을 「응용 프로그램」 폴더로 옮긴 뒤에 켤 수 있어요 — 지금 자리는 다시 로그인하면 사라져요";
 
 /// Whether the app was started by the login item.
 pub fn started_hidden(args: impl IntoIterator<Item = String>) -> bool {
@@ -169,16 +262,28 @@ fn set_autostart<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String>
     result.map_err(|e| format!("자동 실행을 바꾸지 못했어요 — {e}"))
 }
 
-/// At start: the saved shortcut, and on the first release run the login item.
+/// At start: the saved shortcut, and in a release build the login item (`login_item`).
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
     let mut settings = load(app);
-    if first_run_turns_autostart_on(&settings, !cfg!(debug_assertions)) {
-        match set_autostart(app, true) {
-            Ok(()) => {
-                settings.autostart = Some(true);
-                let _ = save(app, &settings);
+    if let Some(current) = current_program() {
+        let registered = registered_program(app);
+        let release = !cfg!(debug_assertions);
+        let todo = login_item(
+            &settings,
+            release,
+            settled(&current),
+            registered.as_deref(),
+            &current,
+        );
+        if todo != LoginItem::Leave {
+            match set_autostart(app, true) {
+                Ok(()) if todo == LoginItem::TurnOn => {
+                    settings.autostart = Some(true);
+                    let _ = save(app, &settings);
+                }
+                Ok(()) => {}
+                Err(err) => eprintln!("dodok: {err}"),
             }
-            Err(err) => eprintln!("dodok: {err}"),
         }
     }
     if let Err(err) = register(app, settings.shortcut.as_deref()) {
@@ -218,6 +323,10 @@ pub fn update<R: Runtime>(
         return Err(err);
     }
     if autostart != autostart_enabled(app) {
+        if autostart && !current_program().is_some_and(|p| settled(&p)) {
+            let _ = register(app, settings.shortcut.as_deref());
+            return Err(NOT_SETTLED.to_string());
+        }
         set_autostart(app, autostart)?;
     }
     settings.shortcut = shortcut;
@@ -294,21 +403,77 @@ mod tests {
         assert!(parse_shortcut("D").unwrap_err().contains("예:"));
     }
 
+    const HERE: &str = "/Applications/dodok.app/Contents/MacOS/dodok";
+    const IMAGE: &str = "/Volumes/dodok/dodok.app/Contents/MacOS/dodok";
+
+    fn decide(autostart: Option<bool>, settled: bool, registered: Option<&str>) -> LoginItem {
+        let settings = Settings {
+            autostart,
+            ..Settings::default()
+        };
+        let registered = registered.map(Path::new);
+        login_item(&settings, true, settled, registered, Path::new(HERE))
+    }
+
     #[test]
-    fn autostart_turns_on_only_on_a_first_release_run() {
-        let fresh = Settings::default();
-        assert!(first_run_turns_autostart_on(&fresh, true));
-        assert!(!first_run_turns_autostart_on(&fresh, false));
-        let decided_off = Settings {
-            autostart: Some(false),
-            ..Settings::default()
+    fn the_first_run_from_its_own_place_turns_autostart_on() {
+        assert_eq!(decide(None, true, None), LoginItem::TurnOn);
+        // From the disk image nothing is decided: the first run after the move does it.
+        assert_eq!(decide(None, false, None), LoginItem::Leave);
+        let settings = Settings::default();
+        let debug = login_item(&settings, false, true, None, Path::new(HERE));
+        assert_eq!(debug, LoginItem::Leave);
+    }
+
+    #[test]
+    fn a_login_item_for_another_copy_is_corrected() {
+        assert_eq!(decide(Some(true), true, Some(IMAGE)), LoginItem::Correct);
+        assert_eq!(decide(Some(true), true, Some(HERE)), LoginItem::Leave);
+        // Opened from a disk image again: the installed one stays registered.
+        assert_eq!(decide(Some(true), false, Some(IMAGE)), LoginItem::Leave);
+    }
+
+    #[test]
+    fn autostart_the_person_turned_off_stays_off() {
+        assert_eq!(decide(Some(false), true, None), LoginItem::Leave);
+        assert_eq!(decide(Some(false), true, Some(IMAGE)), LoginItem::Leave);
+        // On in the settings, but the person removed the login item from the system.
+        assert_eq!(decide(Some(true), true, None), LoginItem::Leave);
+    }
+
+    #[test]
+    fn the_program_of_a_launch_agent_file() {
+        // As auto-launch 0.6.1 writes it.
+        let plist = |program: &str| {
+            format!(
+                "<plist version=\"1.0\">\n  <dict>\n  <key>AssociatedBundleIdentifiers</key>\n  \
+                 <array><string>x.y</string></array>\n  <key>Label</key>\n  <string>dodok</string>\n  \
+                 <key>ProgramArguments</key>\n  <array><string>{program}</string>\
+                 <string>--hidden</string></array>\n  </dict>\n</plist>"
+            )
         };
-        assert!(!first_run_turns_autostart_on(&decided_off, true));
-        let decided_on = Settings {
-            autostart: Some(true),
-            ..Settings::default()
-        };
-        assert!(!first_run_turns_autostart_on(&decided_on, true));
+        assert_eq!(
+            launch_agent_program(&plist(IMAGE)).as_deref(),
+            Some(Path::new(IMAGE))
+        );
+        assert_eq!(
+            launch_agent_program(&plist("/a &amp; b/&lt;c&gt;/&amp;lt;")).as_deref(),
+            Some(Path::new("/a & b/<c>/&lt;"))
+        );
+        assert_eq!(launch_agent_program("not a plist"), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_disk_image_and_a_translocated_app_are_not_settled() {
+        let here = std::env::current_exe().unwrap();
+        assert!(settled(&here));
+        // The sealed system volume is read-only, as a disk image is.
+        assert!(!settled(Path::new("/bin/ls")));
+        assert!(!settled(Path::new(
+            "/private/var/folders/x/T/AppTranslocation/1-2/d/dodok.app/Contents/MacOS/dodok"
+        )));
+        assert!(!settled(Path::new("/no/such/app")));
     }
 
     #[test]
