@@ -37,10 +37,10 @@ function replaced(token: BridgeTokenRecord, current: BridgeTokenRecord | undefin
 type Step = "confirm" | "last";
 
 /**
- * 그 Gateway 의 토큰 목록(스펙 「연결 페이지」) — 라벨·`dbt_` + 앞 6자·만든 때·마지막 사용·「지금 접속 중」·폐기됨.
+ * 그 Gateway 의 토큰 목록(스펙 「연결 페이지」) — 라벨·`dbt_` + 앞 6자·만든 때·마지막 사용·「사용 중」·폐기됨.
  * 폐기는 확인을 거친다: 접속 중이면 에이전트가 멈춘다고, 활성 토큰이 0개가 되면 한 번 더(`ConfirmDialog` 의 `escalated`).
  * 폐기한 줄에는 「폐기」 버튼이 없어 초점을 돌려줄 자리가 사라진다 — 아래 줄의 「폐기」, 없으면 `issueButton`(「새 토큰 발급」)으로 옮긴다.
- * 폐기된 줄에는 「지우기」, 목록 위에 「모두 지우기」(비활성 항목 숨김 스펙 4.4) — 지운 줄이 빠지면 옆 폐기 줄의 「지우기」, 없으면
+ * 폐기된 줄에는 「제거」, 목록 위에 「모두 제거」(비활성 항목 숨김 스펙 4.4) — 지운 줄이 빠지면 옆 폐기 줄의 「제거」, 없으면
  * 「새 토큰 발급」으로
  */
 export function TokenList({
@@ -105,14 +105,14 @@ export function TokenList({
   const dialog =
     target?.step === "last"
       ? {
-          title: "활성 토큰이 하나도 남지 않습니다",
-          description: "모든 브리지 접속이 거절되고 에이전트가 답하지 못합니다.",
-          confirmLabel: "그래도 폐기",
+          title: "마지막 토큰을 폐기할까요?",
+          description: "플러그인이 연결할 수 없어 에이전트가 답하지 못합니다.",
+          confirmLabel: "폐기",
         }
       : {
-          title: `「${target?.token.label ?? ""}」 토큰을 폐기할까요?`,
+          title: `‘${target?.token.label ?? ""}’ 토큰을 폐기할까요?`,
           description: connected
-            ? "지금 접속한 플러그인이 곧바로 끊기고 에이전트가 멈춥니다."
+            ? "연결된 플러그인이 바로 끊기고 에이전트가 중지됩니다."
             : "되돌릴 수 없습니다.",
           confirmLabel: "폐기",
         };
@@ -144,16 +144,16 @@ export function TokenList({
                     {token.label}
                   </span>
                   <span className="font-mono text-xs text-ui-muted">{`dbt_${token.prefix}…`}</span>
-                  {token.id === connectedId && <StatusChip tone="success" label="지금 접속 중" />}
+                  {token.id === connectedId && <StatusChip tone="success" label="사용 중" />}
                   {revoked && <Badge>폐기됨</Badge>}
                 </div>
                 <p className="text-xs text-ui-muted">
-                  만든 때 {when(token.createdAt)} · 마지막 사용{" "}
-                  {token.lastUsedAt ? when(token.lastUsedAt) : "없음"}
+                  생성일 {when(token.createdAt)} ·{" "}
+                  {token.lastUsedAt ? `마지막 사용 ${when(token.lastUsedAt)}` : "사용 기록 없음"}
                 </p>
                 {replaced(token, current) && (
                   <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    이제 폐기해도 됩니다 — 플러그인이 새 토큰으로 접속해 있습니다
+                    플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.
                   </p>
                 )}
               </div>

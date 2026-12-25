@@ -22,11 +22,11 @@ const EMPTY: Values = { handle: "", displayName: "", email: "", password: "", co
 /** 클라이언트 검사 — shared AcceptInviteBody 의 칸 규칙과 같다. 서버가 다시 막는다 */
 function problems(v: Values): Partial<Record<Field, string>> {
   return {
-    handle: Handle.safeParse(v.handle).success ? undefined : "영문 소문자·한글·숫자·_·- 로 2~32자",
+    handle: Handle.safeParse(v.handle).success ? undefined : "영문 소문자, 한글, 숫자, _, -로 2~32자",
     displayName: DisplayName.safeParse(v.displayName).success ? undefined : "표시 이름은 1~64자입니다",
     email: AcceptInviteBody.shape.email.safeParse(v.email.trim()).success
       ? undefined
-      : "이메일 모양이 아닙니다",
+      : "이메일 형식이 올바르지 않습니다",
     password: passwordProblem(v.password),
     confirm: v.confirm === v.password ? undefined : CONFIRM_MISMATCH,
   };
@@ -43,7 +43,7 @@ export function JoinPage() {
 }
 
 /**
- * 칸 오류는 손댄 칸(blur)이나 제출을 한 번 누른 뒤에만 보인다 — 치는 중에 「이메일 모양이 아닙니다」가 깜빡이지 않게.
+ * 칸 오류는 손댄 칸(blur)이나 제출을 한 번 누른 뒤에만 보인다 — 치는 중에 「이메일 형식이 올바르지 않습니다」가 깜빡이지 않게.
  * 규칙에 어긋나면(두 비밀번호가 다름 포함) 보내지 않는다. 서버 409 는 `details.field` 가 가리킨 칸 아래, 그 칸을 고치면 지운다.
  * 비활성 멤버의 이메일(409 MEMBER_DEACTIVATED)은 안내만 한다 — 가입하는 사람은 멤버 탭을 볼 수 없어 그 줄로 가는 링크는 두지 않는다.
  * 수락 404(그 사이 다른 쪽이 씀·만료)는 무효 화면으로 바꾼다
@@ -129,12 +129,12 @@ function JoinForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         {signedInAs && (
           <p className="rounded-ui-lg border px-4 py-3 text-sm break-words text-ui-muted">
-            지금 @{signedInAs} 로 로그인돼 있습니다 — 가입하면 이 브라우저는 새 계정으로 바뀝니다
+            현재 @{signedInAs} 계정으로 로그인되어 있습니다. 가입하면 새 계정으로 다시 로그인됩니다.
           </p>
         )}
         <AuthField
           label="핸들"
-          hint="@멘션에 쓰는 이름 — 영문 소문자·한글·숫자·_·-"
+          hint="@멘션에 쓰는 이름. 영문 소문자, 한글, 숫자, _, - 사용"
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}

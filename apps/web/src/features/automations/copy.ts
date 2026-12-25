@@ -24,7 +24,7 @@ export function describeSchedule(s: AutomationSchedule): string {
 }
 
 export const STATUS_LABEL: Record<AutomationStatus, string> = {
-  ok: "성공",
+  ok: "완료",
   skipped: "건너뜀",
   error: "실패",
 };
@@ -37,11 +37,11 @@ export function warningText(w: AutomationWarning): string {
   const h = w.handle ?? "";
   switch (w.kind) {
     case "agent_not_in_channel":
-      return `문구의 @${h} ${josa(h, "이", "가")} 이 채널에 없습니다`;
+      return `메시지에서 멘션한 @${h}${josa(h, "이", "가")} 이 채널에 없습니다`;
     case "agent_disabled":
-      return `문구의 @${h} ${josa(h, "이", "가")} 꺼져 있거나 삭제되었습니다`;
+      return `메시지에서 멘션한 @${h}${josa(h, "이", "가")} 꺼져 있거나 삭제되었습니다`;
     case "unknown_handle":
-      return `문구의 @${h} ${josa(h, "을", "를")} 찾을 수 없습니다`;
+      return `메시지에서 멘션한 @${h}${josa(h, "을", "를")} 찾을 수 없습니다`;
     case "channel_archived":
       return "채널이 보관되었습니다";
   }

@@ -189,7 +189,7 @@ describe("ReplyBundle", () => {
     expect(lane("fin")).toHaveAccessibleName(/대기/);
   });
 
-  it("줄의 런이 끝났어도 줄 안 위임이 모으는 중이면 머리에 「아래 일 기다리는 중」(waitingBelow)", () => {
+  it("줄의 런이 끝났어도 줄 안 위임이 모으는 중이면 머리에 「하위 작업 대기 중」(waitingBelow)", () => {
     const delegation = {
       status: "gathering" as const,
       total: 2,
@@ -197,11 +197,11 @@ describe("ReplyBundle", () => {
       deadline: "2027-01-15T09:00:00.000Z",
     };
     const { redraw } = draw([root, reply(2, AGENT, RA, { delegation }), reply(3, FIN, RB)]);
-    expect(lane("dev")).toHaveTextContent("아래 일 기다리는 중");
-    expect(lane("dev")).toHaveAccessibleName(/아래 일 기다리는 중/);
-    expect(lane("fin")).not.toHaveTextContent("아래 일 기다리는 중");
+    expect(lane("dev")).toHaveTextContent("하위 작업 대기 중");
+    expect(lane("dev")).toHaveAccessibleName(/하위 작업 대기 중/);
+    expect(lane("fin")).not.toHaveTextContent("하위 작업 대기 중");
     redraw([root, reply(2, AGENT, RA, { delegation: { ...delegation, status: "done" } }), reply(3, FIN, RB)]);
-    expect(lane("dev")).not.toHaveTextContent("아래 일 기다리는 중");
+    expect(lane("dev")).not.toHaveTextContent("하위 작업 대기 중");
     expect(screen.getAllByLabelText("완료")).toHaveLength(2);
   });
 

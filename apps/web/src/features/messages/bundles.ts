@@ -23,7 +23,7 @@ export type BundleLane = {
   /** 저장소 → 글의 rootRuns → 메시지로 짐작(에이전트 글 있음 → done, run_error 만 → error) 순 */
   status: RunState["status"];
   /**
-   * 줄의 런은 끝났는데 줄 안 글의 위임이 아직 모으는 중·정리 중 — 줄 머리가 「아래 일 기다리는 중」(위임 모아 받기 스펙 「진행 상태」)
+   * 줄의 런은 끝났는데 줄 안 글의 위임이 아직 모으는 중·정리 중 — 줄 머리가 「하위 작업 대기 중」(위임 모아 받기 스펙 「진행 상태」)
    */
   waitingBelow: boolean;
   firstSeq?: number;
@@ -80,7 +80,7 @@ export const laneKey = (runId: string, inThread = false): string => (inThread ? 
 /** 앵커 사슬을 위로 따라갈 때의 깊이 상한 — 깨진 데이터(순환)에서도 끝나게 */
 const MAX_DEPTH = 32;
 
-/** 끝난 런 상태 — 줄의 「아래 일 기다리는 중」은 줄의 런이 끝났을 때만 */
+/** 끝난 런 상태 — 줄의 「하위 작업 대기 중」은 줄의 런이 끝났을 때만 */
 const FINISHED: ReadonlySet<RunState["status"]> = new Set(["done", "error", "aborted"]);
 
 type Draft = {

@@ -21,7 +21,7 @@ import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 이름 칸 상한 — 서버가 받는 규칙(shared `PersonalTokenCreate`)에서 읽는다 */
 const LABEL_MAX = PersonalTokenCreate.shape.label.maxLength ?? 40;
-export const TOKENS_FULL = `토큰은 ${PERSONAL_TOKENS_MAX}개까지 발급할 수 있습니다 — 쓰지 않는 토큰을 폐기하세요`;
+export const TOKENS_FULL = `토큰은 ${PERSONAL_TOKENS_MAX}개까지 발급할 수 있습니다. 쓰지 않는 토큰을 폐기하세요`;
 
 /**
  * 「내 계정」의 「MCP 토큰」 절(제어 MCP 스펙 「웹」 장) — 발급·목록·폐기. 누구나 자기 것만 본다.
@@ -45,12 +45,12 @@ export function McpTokensSection() {
       </div>
       {tokens.isError ? (
         <p role="alert" className="text-sm text-ui-danger-text">
-          토큰 목록을 불러오지 못했습니다.
+          토큰 목록을 불러오지 못했습니다
         </p>
       ) : list === undefined ? (
         <p className="text-sm text-ui-muted">불러오는 중…</p>
       ) : list.length === 0 ? (
-        <p className="text-sm text-ui-muted">발급한 토큰이 없습니다.</p>
+        <p className="text-sm text-ui-muted">발급한 토큰이 없습니다</p>
       ) : (
         <McpTokenList tokens={list} issueButton={issueButton} />
       )}
@@ -101,8 +101,8 @@ function McpTokenList({
                 <span className="font-mono text-xs text-ui-muted">{`dpt_${token.prefix}…`}</span>
               </div>
               <p className="text-xs text-ui-muted">
-                만든 때 {when(token.createdAt)} · 마지막 사용{" "}
-                {token.lastUsedAt ? when(token.lastUsedAt) : "없음"}
+                생성일 {when(token.createdAt)} ·{" "}
+                {token.lastUsedAt ? `마지막 사용 ${when(token.lastUsedAt)}` : "사용 기록 없음"}
               </p>
             </div>
             <Button
@@ -129,8 +129,8 @@ function McpTokenList({
         onOpenChange={(open) => {
           if (!open) setTarget(undefined);
         }}
-        title={`「${target?.label ?? ""}」 토큰을 폐기할까요?`}
-        description="이 토큰을 쓰는 MCP 클라이언트는 곧바로 거절됩니다."
+        title={`‘${target?.label ?? ""}’ 토큰을 폐기할까요?`}
+        description="이 토큰을 쓰는 MCP 클라이언트의 접속이 바로 끊깁니다."
         confirmLabel="폐기"
         pendingLabel="폐기하는 중…"
         pending={revoke.isPending}
@@ -145,7 +145,7 @@ function McpTokenList({
 /** 발급 실패 중 대화상자가 그리는 것 — 서버 문구 대신 고정 문구. 그 밖(네트워크·5xx)은 undefined — 전역 토스트가 알린다 */
 function issueError(e: unknown): string | undefined {
   if (!(e instanceof ApiRequestError)) return undefined;
-  if (e.code === "VALIDATION") return `이름은 1~${LABEL_MAX}자로 적어 주세요.`;
+  if (e.code === "VALIDATION") return `이름은 1~${LABEL_MAX}자로 입력하세요.`;
   if (e.code === "CONFLICT") return TOKENS_FULL;
   return undefined;
 }
@@ -214,8 +214,8 @@ function IssueMcpTokenDialog({
           <KeyRoundIcon />새 토큰 발급
         </Button>
       }
-      title={issued ? <>「{issued.token.label}」 토큰을 발급했습니다</> : "새 MCP 토큰"}
-      description={issued ? "닫으면 다시 볼 수 없습니다." : undefined}
+      title={issued ? <>‘{issued.token.label}’ 토큰을 발급했습니다</> : "새 MCP 토큰"}
+      description={issued ? "지금만 볼 수 있습니다." : undefined}
       showCloseButton={!issued}
       busy={issue.isPending}
     >
@@ -226,7 +226,7 @@ function IssueMcpTokenDialog({
             <CopyBlock text={issued.raw} label="토큰 복사" wrap />
           </div>
           <div className="grid min-w-0 gap-1.5">
-            <p className="text-sm font-medium">Claude Code 에 붙이기</p>
+            <p className="text-sm font-medium">Claude Code에 연결</p>
             <CopyBlock
               text={mcpAddCommand(window.location.origin, issued.raw)}
               label="명령 복사"
@@ -238,13 +238,13 @@ function IssueMcpTokenDialog({
               role="alert"
               className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
             >
-              <p className="font-medium">이 페이지를 떠나면 토큰 원문을 다시 볼 수 없습니다.</p>
+              <p className="font-medium">페이지에서 나가면 토큰을 다시 볼 수 없습니다.</p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" color="neutral" ref={stayRef} onClick={leave.reset}>
-                  머무르기
+                  계속 보기
                 </Button>
                 <Button size="sm" color="danger" onClick={done}>
-                  원문을 버리고 떠나기
+                  나가기
                 </Button>
               </div>
             </div>

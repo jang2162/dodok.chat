@@ -20,7 +20,7 @@ import {
   stubServer,
 } from "../../../test/agentsPage";
 
-const CONFIRM = "@dev 를 삭제합니다.";
+const CONFIRM = "@dev가 더 이상 답하지 않습니다. 삭제한 뒤에도 복원할 수 있습니다.";
 const detachers: Array<() => void> = [];
 
 afterEach(() => {
@@ -90,7 +90,7 @@ describe("삭제(보관)", () => {
     expect(server.count("DELETE", `/api/v1/agents/${agent.id}`)).toBe(0);
   });
 
-  it("member 에게는 「삭제」·「되살리기」가 없다 — 삭제된 에이전트의 상세는 값만", async () => {
+  it("member 에게는 「삭제」·「복원」가 없다 — 삭제된 에이전트의 상세는 값만", async () => {
     const live = dev();
     const gone = archivedFin();
     stubServer({ agents: [live, gone] });
@@ -102,12 +102,12 @@ describe("삭제(보관)", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(agentPath(gone)));
     expect(await within(await agentDetail()).findByText("@fin")).toBeInTheDocument();
     expect(screen.getByText("삭제된 에이전트", { selector: "[data-tone]" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /되살리기/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /복원/ })).toBeNull();
   });
 });
 
 describe("삭제된 에이전트 묶음", () => {
-  it("트리에서 접혀 있고 펼치면 줄마다 상세 링크 — 상세의 「되살리기」를 누르면 restore 뒤 살아 있는 에이전트로 돌아온다", async () => {
+  it("트리에서 접혀 있고 펼치면 줄마다 상세 링크 — 상세의 「복원」를 누르면 restore 뒤 살아 있는 에이전트로 돌아온다", async () => {
     const gone = archivedFin();
     const server = stubServer({ agents: [dev(), gone] });
     const { router } = renderPage(undefined, "admin");
@@ -120,14 +120,14 @@ describe("삭제된 에이전트 묶음", () => {
     expect(group).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(within(nav).getByRole("link", { name: /Fin 에이전트/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe(agentPath(gone)));
-    await userEvent.click(await screen.findByRole("button", { name: "@fin 되살리기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "@fin 복원" }));
 
     expect(await screen.findByRole("switch", { name: "에이전트 켜짐" })).toBeInTheDocument();
     expect(server.count("POST", `/api/v1/agents/${gone.id}/restore`)).toBe(1);
     await waitFor(() => expect(within(nav).queryByRole("button", { name: /^삭제된 에이전트/ })).toBeNull());
   });
 
-  it("「되살리기」를 같은 틱에 두 번 눌러도 restore 는 한 번", async () => {
+  it("「복원」를 같은 틱에 두 번 눌러도 restore 는 한 번", async () => {
     const gone = archivedFin();
     const held = gate();
     const server = stubServer({
@@ -138,7 +138,7 @@ describe("삭제된 에이전트 묶음", () => {
       },
     });
     renderPage(undefined, "admin", agentPath(gone));
-    const restore = await screen.findByRole("button", { name: "@fin 되살리기" });
+    const restore = await screen.findByRole("button", { name: "@fin 복원" });
     act(() => {
       fireEvent.click(restore);
       fireEvent.click(restore);
@@ -160,7 +160,7 @@ describe("삭제된 에이전트 묶음", () => {
 describe("삭제된 에이전트 지우기(비활성 항목 숨김 스펙 4.4)", () => {
   const archivedDev = () => ({ ...dev(), archivedAt: ARCHIVED_AT });
 
-  it("admin: 줄마다 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「지우기」로. 살아 있는 줄에는 없다", async () => {
+  it("admin: 줄마다 「제거」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「제거」로. 살아 있는 줄에는 없다", async () => {
     const [gone1, gone2] = [archivedDev(), archivedFin()];
     const server = stubServer({
       agents: [makeAgent({ providerAgentId: "x", handle: "x", name: "X" }), gone1, gone2],
@@ -168,40 +168,40 @@ describe("삭제된 에이전트 지우기(비활성 항목 숨김 스펙 4.4)",
     renderPage(undefined, "admin");
     const nav = await treeNav();
     await userEvent.click(await within(nav).findByRole("button", { name: "삭제된 에이전트 2" }));
-    expect(within(nav).getAllByRole("button", { name: /목록에서 지우기/ })).toHaveLength(2);
-    await userEvent.click(within(nav).getByRole("button", { name: "@dev 목록에서 지우기" }));
+    expect(within(nav).getAllByRole("button", { name: /목록에서 제거/ })).toHaveLength(2);
+    await userEvent.click(within(nav).getByRole("button", { name: "@dev 목록에서 제거" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(within(nav).queryByRole("link", { name: /Dev 에이전트/ })).toBeNull());
     expect(server.count("POST", `/api/v1/agents/${gone1.id}/hide`)).toBe(1);
     await waitFor(() =>
-      expect(within(nav).getByRole("button", { name: "@fin 목록에서 지우기" })).toHaveFocus(),
+      expect(within(nav).getByRole("button", { name: "@fin 목록에서 제거" })).toHaveFocus(),
     );
     expect(within(nav).getByRole("button", { name: "삭제된 에이전트 1" })).toBeInTheDocument();
   });
 
-  it("「모두 지우기」는 확인 뒤에만 POST — 다 지우면 묶음째 사라진다", async () => {
+  it("「모두 제거」는 확인 뒤에만 POST — 다 지우면 묶음째 사라진다", async () => {
     const server = stubServer({ agents: [archivedDev(), archivedFin()] });
     renderPage(undefined, "admin");
     const nav = await treeNav();
     await userEvent.click(await within(nav).findByRole("button", { name: "삭제된 에이전트 2" }));
-    await userEvent.click(within(nav).getByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(within(nav).getByRole("button", { name: "모두 제거" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(dialog).toHaveTextContent("2개를 목록에서 제거합니다. 기록은 남습니다.");
     expect(server.count("POST", "/api/v1/agents/hide-inactive")).toBe(0);
-    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 제거" }));
     await waitFor(() => expect(within(nav).queryByRole("button", { name: /^삭제된 에이전트/ })).toBeNull());
     expect(server.count("POST", "/api/v1/agents/hide-inactive")).toBe(1);
     // 묶음째 사라졌다 — 초점은 트리 안(body 로 떨어지지 않는다)
     await waitFor(() => expect(nav.contains(document.activeElement)).toBe(true));
   });
 
-  it("member(그 연결의 주인이 아님)에게는 「지우기」·「모두 지우기」가 없다", async () => {
+  it("member(그 연결의 주인이 아님)에게는 「제거」·「모두 제거」가 없다", async () => {
     stubServer({ agents: [dev(), archivedFin()] });
     renderPage(undefined, "member");
     const nav = await treeNav();
     await userEvent.click(await within(nav).findByRole("button", { name: "삭제된 에이전트 1" }));
-    expect(within(nav).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
-    expect(within(nav).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: /목록에서 제거/ })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: "모두 제거" })).toBeNull();
   });
 
   it("서버가 hiddenAt 과 함께 준 에이전트는 묶음에 없다", async () => {
@@ -230,7 +230,7 @@ describe("삭제·되살리기 뒤 초점 — 누른 단추가 사라져도 body
     const gone = archivedFin();
     stubServer({ agents: [dev(), gone] });
     renderPage(undefined, "admin", agentPath(gone));
-    await userEvent.click(await screen.findByRole("button", { name: "@fin 되살리기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "@fin 복원" }));
 
     expect(await screen.findByRole("switch", { name: "에이전트 켜짐" })).toBeInTheDocument();
     await waitFor(() =>
@@ -253,12 +253,12 @@ describe("삭제·되살리기 뒤 초점 — 누른 단추가 사라져도 body
     stubServer({ agents: [old] });
     renderPage(undefined, "admin", agentPath(old));
     expect(await within(await agentDetail()).findByText("@old")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /되살리기/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /복원/ })).toBeNull();
   });
 });
 
 describe("보관한 봇(러너 봇 스펙 B6·B11)", () => {
-  it("봇은 프로젝트가 없어도 되살린다 — 「되살리기」 단추", async () => {
+  it("봇은 프로젝트가 없어도 되살린다 — 「복원」 단추", async () => {
     const gone = makeAgent({
       provider: "runner",
       providerAgentId: "r-0123456789",
@@ -274,14 +274,12 @@ describe("보관한 봇(러너 봇 스펙 B6·B11)", () => {
     });
     stubServer({ agents: [gone] });
     renderPage(undefined, "admin", agentPath(gone));
-    expect(
-      await within(await agentDetail()).findByRole("button", { name: "@rev 되살리기" }),
-    ).toBeInTheDocument();
+    expect(await within(await agentDetail()).findByRole("button", { name: "@rev 복원" })).toBeInTheDocument();
   });
 });
 
 describe("가져오기의 삭제된 항목", () => {
-  it("archivedAgentId 가 실린 항목은 체크 대신 「삭제됨 — 되살리기」 — 누르면 restore, 그 항목은 목록에서 빠진다", async () => {
+  it("archivedAgentId 가 실린 항목은 체크 대신 「삭제됨 · 복원」 — 누르면 restore, 그 항목은 목록에서 빠진다", async () => {
     const gone = archivedFin();
     const server = stubServer({
       agents: [dev(), gone],
@@ -295,16 +293,14 @@ describe("가져오기의 삭제된 항목", () => {
     });
     renderPage(undefined, "admin");
     const dialog = await openDiscover();
-    const restore = await within(dialog).findByRole("button", { name: "Fin 에이전트 삭제됨 — 되살리기" });
-    expect(restore).toHaveTextContent("삭제됨 — 되살리기");
+    const restore = await within(dialog).findByRole("button", { name: "Fin 에이전트 삭제됨, 복원" });
+    expect(restore).toHaveTextContent("삭제됨 · 복원");
     expect(within(dialog).queryByRole("checkbox", { name: "Fin 에이전트" })).toBeNull();
     expect(within(dialog).getByRole("checkbox", { name: "Ops" })).toBeInTheDocument();
 
     await userEvent.click(restore);
 
-    await waitFor(() =>
-      expect(within(dialog).queryByRole("button", { name: /삭제됨 — 되살리기/ })).toBeNull(),
-    );
+    await waitFor(() => expect(within(dialog).queryByRole("button", { name: /삭제됨 — 복원/ })).toBeNull());
     expect(server.count("POST", `/api/v1/agents/${gone.id}/restore`)).toBe(1);
     expect(server.count("GET", discoverUrl())).toBe(1);
     // 대화상자가 열려 있어 뒤 페이지는 접근성 트리에서 가려진다 — 되살린 에이전트가 이 Gateway 의 「에이전트 N」에 돌아온다
@@ -320,7 +316,7 @@ describe("가져오기의 삭제된 항목", () => {
 });
 
 describe("가져오기 — 이 화면이 모르는 보관", () => {
-  it("목록 캐시에 없는 보관이어도 서버 archivedAgentId 가 있으면 「삭제됨 — 되살리기」", async () => {
+  it("목록 캐시에 없는 보관이어도 서버 archivedAgentId 가 있으면 「삭제됨 · 복원」", async () => {
     const goneId = "0190a000-0000-7000-8000-00000000abcd";
     const server = stubServer({
       agents: [dev()],
@@ -330,14 +326,14 @@ describe("가져오기 — 이 화면이 모르는 보관", () => {
     });
     renderPage(undefined, "admin");
     const dialog = await openDiscover();
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Fin 삭제됨 — 되살리기" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Fin 삭제됨, 복원" }));
     await waitFor(() => expect(server.count("POST", `/api/v1/agents/${goneId}/restore`)).toBe(1));
     expect(within(dialog).queryByRole("checkbox", { name: "Fin" })).toBeNull();
   });
 });
 
 describe("직접 입력의 삭제된 자리", () => {
-  it("이 화면이 아는 보관한 id 면 요청 전에 「삭제된 에이전트입니다」와 「되살리기」 — 누르면 restore 뒤 닫힌다", async () => {
+  it("이 화면이 아는 보관한 id 면 요청 전에 「삭제된 에이전트입니다」와 「복원」 — 누르면 restore 뒤 닫힌다", async () => {
     const gone = archivedFin();
     const server = stubServer({ agents: [dev(), gone] });
     renderPage(undefined, "admin");
@@ -347,14 +343,14 @@ describe("직접 입력의 삭제된 자리", () => {
     expect(within(dialog).getByText("삭제된 에이전트입니다")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "등록" })).toBeDisabled();
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "되살리기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "복원" }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.count("POST", `/api/v1/agents/${gone.id}/restore`)).toBe(1);
     expect(server.bodies("POST").filter((b) => b !== undefined)).toEqual([]);
   });
 
-  it("서버가 409 AGENT_ARCHIVED 로 막으면(이 화면이 몰랐던 보관) 토스트 없이 id 칸에 문구와 「되살리기」(details.agentId)", async () => {
+  it("서버가 409 AGENT_ARCHIVED 로 막으면(이 화면이 몰랐던 보관) 토스트 없이 id 칸에 문구와 「복원」(details.agentId)", async () => {
     const goneId = "0190a000-0000-7000-8000-00000000abcd";
     const server = stubServer({
       agents: [dev()],
@@ -371,7 +367,7 @@ describe("직접 입력의 삭제된 자리", () => {
 
     expect(await within(dialog).findByText("삭제된 에이전트입니다")).toBeInTheDocument();
     expect(toastError).not.toHaveBeenCalled();
-    await userEvent.click(within(dialog).getByRole("button", { name: "되살리기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "복원" }));
     await waitFor(() => expect(server.count("POST", `/api/v1/agents/${goneId}/restore`)).toBe(1));
   });
 });

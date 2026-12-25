@@ -127,7 +127,7 @@ describe("AccountPage", () => {
     const page = await openAccount();
     expect(within(page).queryByLabelText("현재 비밀번호")).not.toBeInTheDocument();
     expect(within(page).queryByLabelText("새 비밀번호")).not.toBeInTheDocument();
-    expect(within(page).getByText(/owner 비밀번호는 로컬 토큰입니다/)).toHaveTextContent("LOCAL_AUTH_TOKEN");
+    expect(within(page).getByText(/소유자 비밀번호는 서버/)).toHaveTextContent("LOCAL_AUTH_TOKEN");
   });
 
   it("틀린 현재 비밀번호(400 field current)는 서버 문구 대신 화면 문구를 현재 칸 아래에, 그 칸으로 초점 — 로그인 화면으로 가지 않는다(o1·o2)", async () => {
@@ -144,10 +144,10 @@ describe("AccountPage", () => {
     await userEvent.type(within(page).getByLabelText("현재 비밀번호"), "wrong-password-1");
     await userEvent.type(within(page).getByLabelText("새 비밀번호"), "correct-horse-battery");
     await userEvent.type(within(page).getByLabelText("새 비밀번호 확인"), "correct-horse-battery");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 바꾸기" }));
+    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
 
     const current = within(page).getByLabelText("현재 비밀번호");
-    await waitFor(() => expect(current).toHaveAccessibleDescription("현재 비밀번호가 맞지 않습니다"));
+    await waitFor(() => expect(current).toHaveAccessibleDescription("현재 비밀번호가 올바르지 않습니다"));
     expect(screen.queryByText("현재 비밀번호가 맞지 않는다")).not.toBeInTheDocument();
     expect(current).toHaveAttribute("aria-invalid", "true");
     expect(current).toHaveFocus();
@@ -173,16 +173,16 @@ describe("AccountPage", () => {
     await userEvent.type(within(page).getByLabelText("현재 비밀번호"), "wrong-password-1");
     await userEvent.type(within(page).getByLabelText("새 비밀번호"), "correct-horse-battery");
     await userEvent.type(within(page).getByLabelText("새 비밀번호 확인"), "correct-horse-battery");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 바꾸기" }));
-    await within(page).findByText("현재 비밀번호가 맞지 않습니다");
+    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
+    await within(page).findByText("현재 비밀번호가 올바르지 않습니다");
     await waitFor(() => expect(mutationStates(queryClient)).not.toContain("wrong-password-1"));
     expect(mutationStates(queryClient)).not.toContain("correct-horse-battery");
 
     const current = within(page).getByLabelText("현재 비밀번호");
     await userEvent.clear(current);
     await userEvent.type(current, "old-password-12");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 바꾸기" }));
-    await within(page).findByText("비밀번호를 바꿨습니다 — 다른 기기의 로그인은 끊겼습니다");
+    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
+    await within(page).findByText("비밀번호를 변경했습니다. 다른 기기에서는 로그아웃됩니다.");
     await waitFor(() => expect(mutationStates(queryClient)).not.toContain("old-password-12"));
     expect(mutationStates(queryClient)).not.toContain("correct-horse-battery");
   });
@@ -195,7 +195,7 @@ describe("AccountPage", () => {
     await userEvent.type(within(page).getByLabelText("현재 비밀번호"), "old-password-12");
     await userEvent.type(within(page).getByLabelText("새 비밀번호"), "correct-horse-battery");
     await userEvent.type(within(page).getByLabelText("새 비밀번호 확인"), "correct-horse-batterx");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 바꾸기" }));
+    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
     expect(await within(page).findByText("비밀번호가 서로 다릅니다")).toBeInTheDocument();
     expect(password).not.toHaveBeenCalled();
   });
@@ -208,10 +208,10 @@ describe("AccountPage", () => {
     await userEvent.type(within(page).getByLabelText("현재 비밀번호"), "old-password-12");
     await userEvent.type(within(page).getByLabelText("새 비밀번호"), "correct-horse-battery");
     await userEvent.type(within(page).getByLabelText("새 비밀번호 확인"), "correct-horse-battery");
-    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 바꾸기" }));
+    await userEvent.click(within(page).getByRole("button", { name: "비밀번호 변경" }));
 
     expect(
-      await within(page).findByText("비밀번호를 바꿨습니다 — 다른 기기의 로그인은 끊겼습니다"),
+      await within(page).findByText("비밀번호를 변경했습니다. 다른 기기에서는 로그아웃됩니다."),
     ).toBeInTheDocument();
     expect(password).toHaveBeenCalledWith({ current: "old-password-12", next: "correct-horse-battery" });
     expect(within(page).getByLabelText("현재 비밀번호")).toHaveValue("");
@@ -332,7 +332,7 @@ describe("AccountPage", () => {
       await openAccount();
       const p = await profile();
       await userEvent.upload(
-        p.getByLabelText("사진 고르기"),
+        p.getByLabelText("사진 선택"),
         new File(["gif"], "a.gif", { type: "image/gif" }),
       );
       await userEvent.click(await p.findByRole("button", { name: "사진 저장" }));

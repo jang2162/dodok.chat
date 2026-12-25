@@ -20,7 +20,7 @@ import { stubScrollLayout } from "../../test/scrollLayout";
 import { ADAPTER_OK, ME, adapterStatusBody, channelOf, json, shellGet } from "../../test/shellApi";
 import { PERSIST_KEY, startPersistence, touchRecentChannel, touchRecentConversation } from "./persist";
 
-const OFFLINE = "오프라인 — 저장된 내용을 보여 줍니다";
+const OFFLINE = "오프라인입니다. 저장된 내용이 표시됩니다.";
 const RECONNECTING = "서버에 다시 연결하는 중…";
 const UNAUTHORIZED = { code: "UNAUTHORIZED", message: "로그인이 필요하다" };
 

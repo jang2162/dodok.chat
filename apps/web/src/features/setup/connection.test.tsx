@@ -119,7 +119,7 @@ describe("Gateway 머리", () => {
     });
     renderConnection();
     const gw = await detail();
-    expect(await within(gw).findByText(/저장소가 검증한 버전\(2026\.9\.4\)과 다릅니다/)).toBeInTheDocument();
+    expect(await within(gw).findByText(/: 검증한 버전\(2026\.9\.4\)과 다릅니다/)).toBeInTheDocument();
   });
 
   it("drift 가 아니면 그 줄이 없다", async () => {
@@ -146,7 +146,7 @@ describe("Gateway 머리", () => {
     const server = stubSetupServer({ status: statusOf({ noGateway: true, plugin: null }) });
     renderConnection(undefined, undefined, "/settings/connection");
     const nav = await screen.findByRole("navigation", { name: "연결 목록" });
-    expect(await within(nav).findByText("아직 연결이 없습니다.")).toBeInTheDocument();
+    expect(await within(nav).findByText("연결이 없습니다")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "연결 추가" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "브리지 토큰" })).not.toBeInTheDocument();
     expect(server.calls.filter((c) => c.url.includes("bridge-tokens"))).toEqual([]);
@@ -207,7 +207,7 @@ describe("Gateway 머리", () => {
     });
     renderConnection();
     const gw = await detail();
-    expect(await within(gw).findByText(/요청 id 를 받지 못했습니다/)).toBeInTheDocument();
+    expect(await within(gw).findByText(/요청 id를 받지 못했습니다/)).toBeInTheDocument();
     expect(within(gw).getByText("openclaw devices list")).toBeInTheDocument();
     expect(gw).not.toHaveTextContent("devices approve");
   });
@@ -235,7 +235,8 @@ describe("플러그인", () => {
     renderConnection();
     const pl = await region("플러그인");
     expect(await within(pl).findByText("서버와 같은 빌드입니다")).toBeInTheDocument();
-    expect(pl).toHaveTextContent("접속됨");
+    // 연결된 것은 배지로 알리지 않는다 — 버전 줄이 그 자리다
+    expect(pl).not.toHaveTextContent("연결됨");
     expect(pl).toHaveTextContent("2026.9.4");
     expect(pl).toHaveTextContent("2026.9.5");
     expect(pl).not.toHaveTextContent(SHA_FILE);
@@ -247,7 +248,7 @@ describe("플러그인", () => {
     expect(head).not.toHaveTextContent(SHA_FILE);
     expect(head).not.toHaveTextContent(SHA_A);
     expect(within(head).queryByTestId("plugin-install-commands")).not.toBeInTheDocument();
-    expect(head).toHaveTextContent(/「새 토큰 발급」이 주는 명령 한 줄/);
+    expect(head).toHaveTextContent(/‘새 토큰 발급’에 표시되는 명령/);
     expect(screen.queryByRole("region", { name: "플러그인 받기" })).not.toBeInTheDocument();
   });
 
@@ -269,7 +270,7 @@ describe("플러그인", () => {
     renderConnection();
     const pl = await region("플러그인");
     expect(
-      await within(pl).findByText(/다른 빌드입니다 — 「새 토큰 발급」의 설치 명령을 다시 돌리세요/),
+      await within(pl).findByText(/서버와 다른 빌드입니다. ‘새 토큰 발급’의 설치 명령을 다시 실행하세요/),
     ).toBeInTheDocument();
     expect(within(pl).queryByText("서버와 같은 빌드입니다")).not.toBeInTheDocument();
   });
@@ -279,7 +280,7 @@ describe("플러그인", () => {
     renderConnection();
     const pl = await region("플러그인");
     expect(
-      await within(pl).findByText(/빌드를 알 수 없습니다 — 「새 토큰 발급」의 설치 명령을 다시 돌리세요/),
+      await within(pl).findByText(/빌드를 확인할 수 없습니다. ‘새 토큰 발급’의 설치 명령을 다시 실행하세요/),
     ).toBeInTheDocument();
     expect(within(pl).queryByText(/다른 빌드/)).not.toBeInTheDocument();
     expect(within(pl).queryByText("서버와 같은 빌드입니다")).not.toBeInTheDocument();
@@ -293,7 +294,7 @@ describe("플러그인", () => {
     const box = await installBox();
     expect(box).toHaveAttribute("open");
     expect(within(box).getByText("플러그인 설치")).toBeInTheDocument();
-    expect(within(pl).queryByText(/빌드를 알 수 없습니다/)).not.toBeInTheDocument();
+    expect(within(pl).queryByText(/빌드를 확인할 수 없습니다/)).not.toBeInTheDocument();
     expect(within(pl).queryByText(/같은 빌드/)).not.toBeInTheDocument();
   });
 
@@ -304,10 +305,10 @@ describe("플러그인", () => {
     expect(
       await within(head).findByText("pnpm -F @dodok/openclaw-plugin run pack:plugin"),
     ).toBeInTheDocument();
-    expect(head).not.toHaveTextContent(/「새 토큰 발급」이 주는 명령/);
+    expect(head).not.toHaveTextContent(/‘새 토큰 발급’에 표시되는 명령/);
     const pl = await region("플러그인");
     // 번들 sha 를 보낸 플러그인이어도 서버 쪽을 모르면 「다시 돌리세요」라고 하지 않는다
-    expect(within(pl).queryByText(/설치 명령을 다시 돌리세요/)).not.toBeInTheDocument();
+    expect(within(pl).queryByText(/설치 명령을 다시 실행하세요/)).not.toBeInTheDocument();
   });
 });
 
@@ -328,9 +329,9 @@ describe("플러그인 npm 판(플러그인 npm 배포 D3·D4·D6)", () => {
     const pl = await region("플러그인");
     expect(await within(pl).findByText("플러그인 0.1.0 · 최신 0.2.0")).toBeInTheDocument();
     expect(within(pl).getByRole("button", { name: "업데이트" })).toBeEnabled();
-    const note = within(pl).getByText("서버와 다른 빌드입니다 — npm 판이면 정상입니다");
+    const note = within(pl).getByText("서버와 다른 빌드입니다. npm 버전이면 정상입니다.");
     expect(note.closest("[role=alert]")).toBeNull();
-    expect(within(pl).queryByText(/「새 토큰 발급」의 설치 명령을 다시 돌리세요/)).not.toBeInTheDocument();
+    expect(within(pl).queryByText(/‘새 토큰 발급’의 설치 명령을 다시 실행하세요/)).not.toBeInTheDocument();
   });
 
   it("npm 판이면 번들 sha 를 몰라도 「빌드를 알 수 없습니다」 경고 대신 안내 — 판으로 가른다", async () => {
@@ -344,7 +345,9 @@ describe("플러그인 npm 판(플러그인 npm 배포 D3·D4·D6)", () => {
     });
     renderConnection();
     const pl = await region("플러그인");
-    expect(await within(pl).findByText("서버와 다른 빌드입니다 — npm 판이면 정상입니다")).toBeInTheDocument();
+    expect(
+      await within(pl).findByText("서버와 다른 빌드입니다. npm 버전이면 정상입니다."),
+    ).toBeInTheDocument();
     expect(within(pl).queryByText(/빌드를 알 수 없습니다/)).not.toBeInTheDocument();
   });
 
@@ -364,7 +367,7 @@ describe("플러그인 npm 판(플러그인 npm 배포 D3·D4·D6)", () => {
   });
 
   it("그 Gateway 판에 깔 수 없으면 단추가 잠기고 까닭을 보인다", async () => {
-    const reason = "이 Gateway 판(2026.9.3)에는 깔 수 없습니다 — Gateway 를 올리세요";
+    const reason = "이 Gateway 버전(2026.9.3)에는 설치할 수 없습니다. Gateway를 업데이트하세요.";
     stubSetupServer({
       status: statusOf({
         plugin: npmPlugin,
@@ -380,7 +383,7 @@ describe("플러그인 npm 판(플러그인 npm 배포 D3·D4·D6)", () => {
   });
 
   it("맞는 npm 판이 없으면 그 문구, 단추가 없다", async () => {
-    const reason = "이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요";
+    const reason = "이 서버와 호환되는 npm 버전이 없습니다. 서버와 같은 빌드로 설치하세요.";
     stubSetupServer({
       status: statusOf({
         plugin: npmPlugin,
@@ -406,7 +409,7 @@ describe("플러그인 npm 판(플러그인 npm 배포 D3·D4·D6)", () => {
     renderConnection();
     const pl = await region("플러그인");
     const band = await within(pl).findByRole("alert");
-    expect(band).toHaveTextContent("이 플러그인 판(0.9.0)은 서버와 프로토콜이 다릅니다");
+    expect(band).toHaveTextContent("이 플러그인 버전(0.9.0)은 서버와 프로토콜이 다릅니다");
   });
 });
 
@@ -424,12 +427,12 @@ describe("브리지 토큰", () => {
     // env 라벨도 다른 라벨과 같다 — .env 에서 이어받는 토큰은 없다(멀티 Gateway 스펙 「.env」 절)
     const envRow = await within(br).findByRole("listitem", { name: "env" });
     expect(envRow).toHaveTextContent("dbt_abc123…");
-    expect(envRow).toHaveTextContent("지금 접속 중");
+    expect(envRow).toHaveTextContent("사용 중");
     // 상태 색(success 점 + 글) — 강조색 배지가 아니다(연결 재설계 스펙 「상태 색」)
-    expect(within(envRow).getByText("지금 접속 중")).toHaveAttribute("data-tone", "success");
+    expect(within(envRow).getByText("사용 중")).toHaveAttribute("data-tone", "success");
     const row2 = within(br).getByRole("listitem", { name: "노트북" });
     expect(row2).toHaveTextContent("dbt_xyz789…");
-    expect(row2).not.toHaveTextContent("지금 접속 중");
+    expect(row2).not.toHaveTextContent("사용 중");
     const row3 = within(br).getByRole("listitem", { name: "옛것" });
     expect(row3).toHaveTextContent("폐기됨");
     expect(within(row3).queryByRole("button", { name: /폐기/ })).not.toBeInTheDocument();
@@ -437,7 +440,7 @@ describe("브리지 토큰", () => {
     expect(within(br).getByTestId("bridge-url")).toHaveTextContent(`브리지 주소${PUBLIC_URL}`);
   });
 
-  it("폐기된 줄에만 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 폐기 줄의 「지우기」로", async () => {
+  it("폐기된 줄에만 「제거」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 폐기 줄의 「제거」로", async () => {
     const server = stubSetupServer({
       tokens: [
         tokenOf(1, { label: "env", connected: true }),
@@ -448,17 +451,17 @@ describe("브리지 토큰", () => {
     renderConnection();
     const br = await region("브리지 토큰");
     await within(br).findByRole("listitem", { name: "env" });
-    expect(within(br).getAllByRole("button", { name: /목록에서 지우기/ })).toHaveLength(2);
-    await userEvent.click(within(br).getByRole("button", { name: "옛것1 목록에서 지우기" }));
+    expect(within(br).getAllByRole("button", { name: /목록에서 제거/ })).toHaveLength(2);
+    await userEvent.click(within(br).getByRole("button", { name: "옛것1 목록에서 제거" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(within(br).queryByRole("listitem", { name: "옛것1" })).toBeNull());
     expect(server.count("POST", `${TOKENS_PATH}/${tokenId(2)}/hide`)).toBe(1);
     await waitFor(() =>
-      expect(within(br).getByRole("button", { name: "옛것2 목록에서 지우기" })).toHaveFocus(),
+      expect(within(br).getByRole("button", { name: "옛것2 목록에서 제거" })).toHaveFocus(),
     );
   });
 
-  it("「모두 지우기」는 확인 뒤에만 POST — 폐기된 줄이 다 빠지면 단추도 사라진다", async () => {
+  it("「모두 제거」는 확인 뒤에만 POST — 폐기된 줄이 다 빠지면 단추도 사라진다", async () => {
     const server = stubSetupServer({
       tokens: [
         tokenOf(1, { label: "env", connected: true }),
@@ -468,25 +471,25 @@ describe("브리지 토큰", () => {
     });
     renderConnection();
     const br = await region("브리지 토큰");
-    await userEvent.click(await within(br).findByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(await within(br).findByRole("button", { name: "모두 제거" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(dialog).toHaveTextContent("2개를 목록에서 제거합니다. 기록은 남습니다.");
     expect(server.count("POST", `${TOKENS_PATH}/hide-inactive`)).toBe(0);
-    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 제거" }));
     await waitFor(() => expect(within(br).queryByRole("listitem", { name: /옛것/ })).toBeNull());
     expect(server.count("POST", `${TOKENS_PATH}/hide-inactive`)).toBe(1);
-    expect(within(br).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+    expect(within(br).queryByRole("button", { name: "모두 제거" })).toBeNull();
     expect(within(br).getByRole("listitem", { name: "env" })).toBeInTheDocument();
   });
 
-  it("활성 토큰이 0개면 「쓸 수 있는 토큰이 없습니다 — 발급하세요」 — 폐기된 줄과 함께 보여도 모순되지 않는다", async () => {
+  it("활성 토큰이 0개면 「사용할 수 있는 토큰이 없습니다」 — 폐기된 줄과 함께 보여도 모순되지 않는다", async () => {
     stubSetupServer({
       status: statusOf({ plugin: null, pluginMatches: null }),
       tokens: [tokenOf(1, { revokedAt: "2026-09-24T00:00:00.000Z" })],
     });
     renderConnection();
     const br = await region("브리지 토큰");
-    expect(await within(br).findByText("쓸 수 있는 토큰이 없습니다 — 발급하세요")).toBeInTheDocument();
+    expect(await within(br).findByText("사용할 수 있는 토큰이 없습니다")).toBeInTheDocument();
     expect(within(br).getByRole("listitem", { name: "토큰-1" })).toHaveTextContent("폐기됨");
   });
 
@@ -502,7 +505,7 @@ describe("브리지 토큰", () => {
     expect(br).not.toHaveTextContent("쓸 수 있는 토큰");
   });
 
-  it("교체 — setup.status 로 접속 토큰이 새 것으로 옮겨 가면 「지금 접속 중」이 옮고 옛 줄에 「이제 폐기해도 됩니다」", async () => {
+  it("교체 — setup.status 로 접속 토큰이 새 것으로 옮겨 가면 「사용 중」이 옮고 옛 줄에 「이제 폐기해도 됩니다」", async () => {
     stubSetupServer({
       status: statusOf({ plugin: { tokenId: tokenId(1) } }),
       tokens: [tokenOf(1, { connected: true }), tokenOf(2)],
@@ -511,17 +514,17 @@ describe("브리지 토큰", () => {
     const br = await region("브리지 토큰");
     const oldRow = await within(br).findByRole("listitem", { name: "토큰-1" });
     const newRow = within(br).getByRole("listitem", { name: "토큰-2" });
-    await waitFor(() => expect(oldRow).toHaveTextContent("지금 접속 중"));
+    await waitFor(() => expect(oldRow).toHaveTextContent("사용 중"));
     // 새 토큰을 막 발급했을 뿐이면 어느 쪽도 폐기 권유가 없다
-    expect(br).not.toHaveTextContent("이제 폐기해도 됩니다");
+    expect(br).not.toHaveTextContent("플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.");
 
     act(() => {
       qc.setQueryData<SetupStatus>(qk.setupStatus, statusOf({ plugin: { tokenId: tokenId(2) } }));
     });
-    await waitFor(() => expect(newRow).toHaveTextContent("지금 접속 중"));
-    expect(oldRow).not.toHaveTextContent("지금 접속 중");
-    expect(oldRow).toHaveTextContent("이제 폐기해도 됩니다");
-    expect(newRow).not.toHaveTextContent("이제 폐기해도 됩니다");
+    await waitFor(() => expect(newRow).toHaveTextContent("사용 중"));
+    expect(oldRow).not.toHaveTextContent("사용 중");
+    expect(oldRow).toHaveTextContent("플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.");
+    expect(newRow).not.toHaveTextContent("플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.");
   });
 
   it("이미 폐기한 옛 줄에는 「이제 폐기해도 됩니다」가 없다", async () => {
@@ -533,10 +536,10 @@ describe("브리지 토큰", () => {
     const br = await region("브리지 토큰");
     const oldRow = await within(br).findByRole("listitem", { name: "토큰-1" });
     await waitFor(() =>
-      expect(within(br).getByRole("listitem", { name: "토큰-2" })).toHaveTextContent("지금 접속 중"),
+      expect(within(br).getByRole("listitem", { name: "토큰-2" })).toHaveTextContent("사용 중"),
     );
     expect(oldRow).toHaveTextContent("폐기됨");
-    expect(br).not.toHaveTextContent("이제 폐기해도 됩니다");
+    expect(br).not.toHaveTextContent("플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.");
   });
 
   describe("폐기", () => {
@@ -550,7 +553,7 @@ describe("브리지 토큰", () => {
       const row = await within(br).findByRole("listitem", { name: "토큰-1" });
       await userEvent.click(within(row).getByRole("button", { name: "토큰-1 폐기" }));
       const dialog = await screen.findByRole("alertdialog");
-      expect(dialog).not.toHaveTextContent("에이전트가 멈춥니다");
+      expect(dialog).not.toHaveTextContent("에이전트가 중지됩니다");
       await userEvent.click(within(dialog).getByRole("button", { name: "폐기" }));
       await waitFor(() => expect(row).toHaveTextContent("폐기됨"));
       expect(server.count("DELETE", `${TOKENS_PATH}/${tokenId(1)}`)).toBe(1);
@@ -574,7 +577,7 @@ describe("브리지 토큰", () => {
       expect(server.count("DELETE", `${TOKENS_PATH}/${tokenId(1)}`)).toBe(1);
     });
 
-    it("접속 중인 토큰 — 「에이전트가 멈춥니다」 확인, 다른 활성 토큰이 있으면 한 번으로 끝", async () => {
+    it("접속 중인 토큰 — 「에이전트가 중지됩니다」 확인, 다른 활성 토큰이 있으면 한 번으로 끝", async () => {
       const server = stubSetupServer({
         status: statusOf({ plugin: { tokenId: tokenId(1) } }),
         tokens: [tokenOf(1, { connected: true }), tokenOf(2)],
@@ -584,7 +587,7 @@ describe("브리지 토큰", () => {
       const row = await within(br).findByRole("listitem", { name: "토큰-1" });
       await userEvent.click(within(row).getByRole("button", { name: "토큰-1 폐기" }));
       const dialog = await screen.findByRole("alertdialog");
-      expect(dialog).toHaveTextContent("에이전트가 멈춥니다");
+      expect(dialog).toHaveTextContent("에이전트가 중지됩니다");
       await userEvent.click(within(dialog).getByRole("button", { name: "폐기" }));
       await waitFor(() => expect(server.count("DELETE", `${TOKENS_PATH}/${tokenId(1)}`)).toBe(1));
     });
@@ -604,7 +607,7 @@ describe("브리지 토큰", () => {
         within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
       );
       const second = await screen.findByRole("alertdialog");
-      await waitFor(() => expect(second).toHaveTextContent("활성 토큰이 하나도 남지 않습니다"));
+      await waitFor(() => expect(second).toHaveTextContent("마지막 토큰을 폐기할까요?"));
       expect(server.count("DELETE", url)).toBe(0);
       await userEvent.click(within(second).getByRole("button", { name: "취소" }));
       await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
@@ -615,9 +618,9 @@ describe("브리지 토큰", () => {
         within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
       );
       await waitFor(() =>
-        expect(screen.getByRole("alertdialog")).toHaveTextContent("활성 토큰이 하나도 남지 않습니다"),
+        expect(screen.getByRole("alertdialog")).toHaveTextContent("마지막 토큰을 폐기할까요?"),
       );
-      const confirm = within(screen.getByRole("alertdialog")).getByRole("button", { name: "그래도 폐기" });
+      const confirm = within(screen.getByRole("alertdialog")).getByRole("button", { name: "폐기" });
       await waitFor(() => expect(confirm).not.toHaveAttribute("aria-disabled"), { timeout: 2000 });
       await userEvent.click(confirm);
       await waitFor(() => expect(server.count("DELETE", url)).toBe(1));
@@ -639,7 +642,7 @@ describe("브리지 토큰", () => {
       }
 
       // 두 번째 단계는 새 창이다 — 화면 읽기가 새 물음을 처음부터 읽는다
-      const secondStep = () => screen.findByRole("alertdialog", { name: "활성 토큰이 하나도 남지 않습니다" });
+      const secondStep = () => screen.findByRole("alertdialog", { name: "마지막 토큰을 폐기할까요?" });
 
       it("두 번째 단계 — 확인 버튼은 새 요소로, 잠깐 잠겨 있고, 초점은 취소", async () => {
         const { server, first } = await openFirst();
@@ -647,7 +650,7 @@ describe("브리지 토큰", () => {
         expect([...(footer?.children ?? [])].map((b) => b.textContent)).toEqual(["취소", "폐기"]);
         await userEvent.click(first);
         const dialog = await secondStep();
-        const confirm = within(dialog).getByRole("button", { name: "그래도 폐기" });
+        const confirm = within(dialog).getByRole("button", { name: "폐기" });
         expect(confirm).not.toBe(first);
         expect(confirm).toHaveAttribute("aria-disabled", "true");
         await waitFor(() => expect(within(dialog).getByRole("button", { name: "취소" })).toHaveFocus());
@@ -662,11 +665,11 @@ describe("브리지 토큰", () => {
         expect(server.count("DELETE", url)).toBe(0);
       });
 
-      it("잠긴 동안 「그래도 폐기」를 눌러도 보내지 않는다", async () => {
+      it("잠긴 동안 「폐기」를 눌러도 보내지 않는다", async () => {
         const { server, first } = await openFirst();
         await userEvent.click(first);
         const dialog = await secondStep();
-        await userEvent.click(await within(dialog).findByRole("button", { name: "그래도 폐기" }));
+        await userEvent.click(await within(dialog).findByRole("button", { name: "폐기" }));
         expect(server.count("DELETE", url)).toBe(0);
       });
 

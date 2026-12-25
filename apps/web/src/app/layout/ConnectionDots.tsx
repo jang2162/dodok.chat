@@ -15,44 +15,48 @@ const ICON_TONE = { warn: "text-ui-warn-text", down: "text-ui-danger-text" } as 
 
 const GATEWAY_HINT = "에이전트를 실행하는 OpenClaw Gateway";
 const BRIDGE_HINT = "Gateway 안에서 에이전트 답을 서버로 보내는 dodok 플러그인";
-const NONE_HINT = "켜진 OpenClaw Gateway 가 없습니다";
-const UNKNOWN_HINT = "서버에 연결되지 않아 지금 상태를 알 수 없습니다";
+const NO_GATEWAY = "Gateway 없음";
+const NONE_HINT = "켜진 OpenClaw Gateway가 없습니다";
+const UNKNOWN_HINT = "서버에 연결되지 않아 현재 상태를 알 수 없습니다";
 
 const GATEWAY_TEXT: Record<OpenClawGatewayStatus["gateway"], string> = {
   connected: "연결됨",
   reconnecting: "다시 연결 중",
-  down: "끊김",
+  down: "연결 끊김",
   disabled: "꺼짐",
 };
-const BRIDGE_TEXT: Record<OpenClawGatewayStatus["bridge"], string> = { connected: "연결됨", down: "끊김" };
+const BRIDGE_TEXT: Record<OpenClawGatewayStatus["bridge"], string> = {
+  connected: "연결됨",
+  down: "연결 끊김",
+};
 
 /**
  * Gateway 점 — 켜진 Gateway 를 하나로 모은다(멀티 Gateway 스펙 「웹」 절): 모두 연결됨 초록, 일부 끊김 노랑, 모두 끊김 빨강, 없음 회색.
  * 붙은 것이 없어도 다시 붙는 중인 것이 있으면 노랑이다 — Gateway 가 하나일 때의 「다시 연결 중」을 지킨다
  */
 function gatewayDot(gateways: readonly OpenClawGatewayStatus[]): DotState {
-  const lines = gateways.map((g) => `${g.name} — ${GATEWAY_TEXT[g.gateway]}`);
+  const lines = gateways.map((g) => `${g.name}: ${GATEWAY_TEXT[g.gateway]}`);
   const on = gateways.filter((g) => g.enabled);
   const connected = on.filter((g) => g.gateway === "connected").length;
   const base = { hint: GATEWAY_HINT, lines };
-  if (on.length === 0) return { label: "Gateway 없음", tone: "unknown", hint: NONE_HINT, lines };
+  if (on.length === 0) return { label: NO_GATEWAY, tone: "unknown", hint: NONE_HINT, lines };
   if (connected === on.length) return { ...base, label: "Gateway 연결됨", tone: "ok" };
-  if (connected > 0) return { ...base, label: "Gateway 일부 끊김", tone: "warn" };
+  if (connected > 0) return { ...base, label: "Gateway 일부 연결 끊김", tone: "warn" };
   if (on.some((g) => g.gateway === "reconnecting"))
     return { ...base, label: "Gateway 다시 연결 중", tone: "warn" };
-  return { ...base, label: "Gateway 끊김", tone: "down" };
+  return { ...base, label: "Gateway 연결 끊김", tone: "down" };
 }
 
 /** 플러그인 점 — 켜진 Gateway 마다의 플러그인을 Gateway 점과 같은 규칙으로 모은다 */
 function bridgeDot(gateways: readonly OpenClawGatewayStatus[]): DotState {
-  const lines = gateways.map((g) => `${g.name} — ${g.enabled ? BRIDGE_TEXT[g.bridge] : "꺼짐"}`);
+  const lines = gateways.map((g) => `${g.name}: ${g.enabled ? BRIDGE_TEXT[g.bridge] : "꺼짐"}`);
   const on = gateways.filter((g) => g.enabled);
   const connected = on.filter((g) => g.bridge === "connected").length;
   const base = { hint: BRIDGE_HINT, lines };
   if (on.length === 0) return { label: "플러그인 없음", tone: "unknown", hint: NONE_HINT, lines };
   if (connected === on.length) return { ...base, label: "플러그인 연결됨", tone: "ok" };
-  if (connected > 0) return { ...base, label: "플러그인 일부 끊김", tone: "warn" };
-  return { ...base, label: "플러그인 끊김", tone: "down" };
+  if (connected > 0) return { ...base, label: "플러그인 일부 연결 끊김", tone: "warn" };
+  return { ...base, label: "플러그인 연결 끊김", tone: "down" };
 }
 
 /**
@@ -66,20 +70,22 @@ export function connectionSummary(
   gateways: readonly OpenClawGatewayStatus[],
 ): { text: string; tone: Tone } {
   if (gateway.tone === "unknown")
-    return { text: gateway.label === "Gateway 없음" ? "Gateway 없음" : "상태 모름", tone: "unknown" };
+    return { text: gateway.label === NO_GATEWAY ? NO_GATEWAY : "상태 확인 불가", tone: "unknown" };
   const on = gateways.filter((g) => g.enabled);
   if (gateway.tone !== "ok") {
     const bad = on.filter((g) => g.gateway !== "connected");
     const one = bad.length === 1 ? bad[0] : undefined;
     return {
-      text: one ? `${one.name} ${one.gateway === "reconnecting" ? "다시 연결 중" : "끊김"}` : gateway.label,
+      text: one
+        ? `${one.name} ${one.gateway === "reconnecting" ? "다시 연결 중" : "연결 끊김"}`
+        : gateway.label,
       tone: gateway.tone,
     };
   }
   if (bridge.tone !== "ok") {
     const bad = on.filter((g) => g.bridge !== "connected");
     const one = bad.length === 1 ? bad[0] : undefined;
-    return { text: one ? `${one.name} 플러그인 끊김` : bridge.label, tone: bridge.tone };
+    return { text: one ? `${one.name} 플러그인 연결 끊김` : bridge.label, tone: bridge.tone };
   }
   return { text: "연결됨", tone: "ok" };
 }
@@ -97,7 +103,7 @@ export function ConnectionDots() {
   const data = adapter?.provider === "openclaw" ? adapter : undefined;
   const live = useWireStatus((s) => s.status) === "connected";
   const unknown = (what: string): DotState => ({
-    label: `${what} 상태 모름`,
+    label: `${what} 상태 확인 불가`,
     tone: "unknown",
     hint: UNKNOWN_HINT,
   });
@@ -117,7 +123,7 @@ export function ConnectionDots() {
       }
     >
       <AriaButton
-        aria-label={`${text} — Gateway: ${gateway.label}, 플러그인: ${bridge.label}`}
+        aria-label={`${text}. Gateway: ${gateway.label}, 플러그인: ${bridge.label}`}
         className="flex min-w-0 max-w-40 items-center gap-1.5 rounded-ui px-1.5 py-1 text-xs text-ui-fg/80 outline-none hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus"
       >
         {tone === "ok" || tone === "unknown" ? (

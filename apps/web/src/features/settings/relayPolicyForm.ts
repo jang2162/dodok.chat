@@ -46,7 +46,7 @@ function nonNegativeInt(text: string): number | undefined {
 export function fromForm(form: RelayForm): RelayFormResult {
   const turns = nonNegativeInt(form.maxRelayTurns);
   if (turns === undefined || turns > MAX_TURNS) {
-    return { ok: false, error: `턴 상한은 0~${MAX_TURNS} 사이 정수로 적어 주세요`, field: "maxRelayTurns" };
+    return { ok: false, error: `턴 한도는 0~${MAX_TURNS} 사이의 정수를 입력하세요`, field: "maxRelayTurns" };
   }
   let daily: number | undefined;
   if (form.dailyRunLimit.trim() !== "") {
@@ -54,7 +54,7 @@ export function fromForm(form: RelayForm): RelayFormResult {
     if (daily === undefined || daily < 1 || daily > MAX_DAILY) {
       return {
         ok: false,
-        error: `일일 상한은 1~${MAX_DAILY.toLocaleString("en-US")} 사이 정수로 적거나 비워 두세요(비우면 상한 없음)`,
+        error: `일일 실행 한도는 1~${MAX_DAILY.toLocaleString("en-US")} 사이의 정수를 입력하세요. 비우면 제한이 없습니다.`,
         field: "dailyRunLimit",
       };
     }
@@ -65,7 +65,7 @@ export function fromForm(form: RelayForm): RelayFormResult {
     if (gather === undefined || gather < 1 || gather > MAX_GATHER_MINUTES) {
       return {
         ok: false,
-        error: `모아 받기 시간은 1~${MAX_GATHER_MINUTES}분 사이 정수로 적거나 비워 두세요(비우면 마감 없음)`,
+        error: `결과 대기 시간은 1~${MAX_GATHER_MINUTES} 사이의 정수를 입력하세요. 비우면 제한이 없습니다.`,
         field: "gatherTimeoutMinutes",
       };
     }
@@ -73,10 +73,10 @@ export function fromForm(form: RelayForm): RelayFormResult {
   let allowPairs: RelayPolicy["allowPairs"] = "all";
   if (!form.allowAll) {
     if (form.pairs.some((p) => p.from === p.to)) {
-      return { ok: false, error: "자기 자신에게 넘기는 쌍은 만들 수 없습니다" };
+      return { ok: false, error: "자기 자신은 호출할 수 없습니다" };
     }
     if (form.pairs.length > MAX_PAIRS) {
-      return { ok: false, error: `허용 쌍은 ${MAX_PAIRS}개까지 고를 수 있습니다` };
+      return { ok: false, error: `허용 조합은 ${MAX_PAIRS}개까지 선택할 수 있습니다` };
     }
     allowPairs = form.pairs.map(({ from, to }) => ({ from, to }));
   }

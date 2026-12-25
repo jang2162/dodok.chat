@@ -68,14 +68,14 @@ const REASON_NOTE: Partial<Record<ApprovalReason, string>> = {
   "no-route": "연결 끊김",
   "gateway-restart": "Gateway 재시작",
   "run-aborted": "실행 중지",
-  "malformed-verdict": "받지 않는 선택",
+  "malformed-verdict": "지원하지 않는 선택",
   "storage-corrupt": "Gateway 저장소 오류",
 };
 
-const LOOK: Record<ApprovalSeverity, { Icon: LucideIcon; label: string; tone: string; bar: string }> = {
-  info: { Icon: InfoIcon, label: "정보", tone: "text-ui-muted", bar: "bg-ui-border" },
-  warning: { Icon: TriangleAlertIcon, label: "주의", tone: "text-ui-warn-text", bar: "bg-ui-warn-text" },
-  critical: { Icon: ShieldAlertIcon, label: "위험", tone: "text-ui-danger-text", bar: "bg-ui-danger-text" },
+const LOOK: Record<ApprovalSeverity, { Icon: LucideIcon; label: string; tone: string }> = {
+  info: { Icon: InfoIcon, label: "정보", tone: "text-ui-muted" },
+  warning: { Icon: TriangleAlertIcon, label: "주의", tone: "text-ui-warn-text" },
+  critical: { Icon: ShieldAlertIcon, label: "위험", tone: "text-ui-danger-text" },
 };
 
 /**
@@ -85,7 +85,7 @@ const LOOK: Record<ApprovalSeverity, { Icon: LucideIcon; label: string; tone: st
 const TRUNCATED = /\[\+\d+ chars hidden\]|…\(가운데 \d+자 생략\)…|…\(뒤 \d+자 생략\)$/;
 
 function TruncatedNote({ args }: { args: string }) {
-  return TRUNCATED.test(args) ? <p className="mt-1 text-xs text-ui-muted">잘렸습니다.</p> : null;
+  return TRUNCATED.test(args) ? <p className="mt-1 text-xs text-ui-muted">일부만 표시합니다.</p> : null;
 }
 
 /**
@@ -99,13 +99,13 @@ export function resolveErrorMessage(e: unknown, kind?: ApprovalKind): string {
     case "CONFLICT":
       return "이미 처리되었거나 만료되었습니다";
     case "VALIDATION":
-      return "이 승인이 받지 않는 선택입니다";
+      return "이 승인에서 선택할 수 없는 항목입니다";
     case "FORBIDDEN":
-      return kind === "dodok_control" ? "시킨 사람만 결정할 수 있습니다" : "권한이 없습니다";
+      return kind === "dodok_control" ? "요청한 사람만 결정할 수 있습니다" : "권한이 없습니다";
     case "ADAPTER_UNAVAILABLE":
-      return kind === "tool" ? "러너에 연결되지 않았습니다" : "Gateway 에 연결되지 않았습니다";
+      return kind === "tool" ? "러너에 연결되지 않았습니다" : "Gateway에 연결되지 않았습니다";
     case "NOT_FOUND":
-      return "없는 승인입니다";
+      return "승인 요청을 찾을 수 없습니다";
     case "TIMEOUT":
       return "서버 응답이 없어 승인을 처리하지 못했습니다";
     default:
@@ -167,7 +167,7 @@ export function ApprovalCard({
   const { approval, sending } = view;
   const canDecide = canDecideApproval(approval, me, dm?.channel);
   const control = approval.kind === "dodok_control";
-  const { Icon, label: severityLabel, tone, bar } = LOOK[approval.severity];
+  const { Icon, label: severityLabel, tone } = LOOK[approval.severity];
   const agent = author({ authorType: "agent", authorId: approval.agentId });
   const note = approval.reason && REASON_NOTE[approval.reason];
   const outcome =
@@ -185,11 +185,11 @@ export function ApprovalCard({
   const waitingText = isDirectView(dm)
     ? requester
       ? `@${requester} 님이 결정합니다`
-      : "시킨 사람이 결정합니다"
+      : "요청한 사람이 결정합니다"
     : control
       ? requester
-        ? `@${requester} 의 확인을 기다립니다`
-        : "시킨 사람의 확인을 기다립니다"
+        ? `@${requester}의 확인을 기다립니다`
+        : "요청한 사람의 확인을 기다립니다"
       : "관리자가 결정합니다";
   const decider = control ? handleOf(approval.decidedBy) : undefined;
   // 도구 승인은 제목이 곧 도구 이름이라 부제에 다시 적지 않는다
@@ -205,11 +205,10 @@ export function ApprovalCard({
         role="group"
         // 작성기 위 알림 줄의 「보기」가 초점을 주는 자리(탭 차례에는 안 든다)
         tabIndex={-1}
-        aria-label={`승인 요청 — ${approval.title}`}
+        aria-label={`승인 요청: ${approval.title}`}
         className="relative w-full max-w-[min(100%,40rem)] overflow-hidden rounded-ui border bg-ui-bg text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
       >
-        <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", bar)} />
-        <div className="flex flex-col gap-2 py-2.5 pr-3 pl-4">
+        <div className="flex flex-col gap-2 py-2.5 px-3">
           <div className="flex items-start gap-2">
             <Icon
               role="img"
@@ -294,7 +293,7 @@ export function ApprovalCard({
           )}
           {pending && expired && (
             <p aria-live="polite" className="text-xs text-ui-muted">
-              시간이 지나 답할 수 없습니다.
+              시간이 지나 결정할 수 없습니다.
             </p>
           )}
         </div>
@@ -323,8 +322,8 @@ function ControlBody({ summary, origin }: { summary?: string; origin?: string })
  */
 function Arguments({
   args,
-  showLabel = "인자 보기",
-  hideLabel = "인자 접기",
+  showLabel = "인수 보기",
+  hideLabel = "인수 접기",
 }: {
   args: string;
   showLabel?: string;

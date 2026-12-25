@@ -22,7 +22,7 @@ describe("checkLines", () => {
       ["claude", true],
       ["config", true],
     ]);
-    expect(lineOf(base, "node")?.text).toBe("Node v24.21.0 — /opt/homebrew/bin/node");
+    expect(lineOf(base, "node")?.text).toBe("Node v24.21.0: /opt/homebrew/bin/node");
     expect(canConnect(base)).toBe(true);
   });
 
@@ -49,7 +49,7 @@ describe("checkLines", () => {
     const check = { ...base, npm: { status: "needs_admin" as const, prefix: "/usr/local" } };
     const npm = lineOf(check, "npm");
     expect(npm).toMatchObject({ ok: false, command: "npm i -g @dodok/runner" });
-    expect(npm?.text).toContain("관리자 권한이 필요한 자리입니다");
+    expect(npm?.text).toContain("설치하려면 관리자 권한이 필요합니다");
     expect(canConnect(check)).toBe(false);
   });
 
@@ -62,12 +62,12 @@ describe("checkLines", () => {
     expect(npm?.text).toContain("0.18.0");
   });
 
-  it("claude — 로그인이 안 됐으면 터미널 명령(claude)을, 설치본이 없으면 러너에 든 CLI 로 돈다고. 연결은 막지 않는다", () => {
+  it("claude — 로그인이 안 됐으면 터미널 명령(claude)을, 설치본이 없으면 러너에 포함된 CLI 로 돈다고. 연결은 막지 않는다", () => {
     const loggedOut = { ...base, claude: { ...base.claude, loggedIn: false } };
     expect(lineOf(loggedOut, "claude")).toMatchObject({ ok: false, command: "claude" });
     expect(canConnect(loggedOut)).toBe(true);
     const bundled = { ...base, claude: { status: "bundled_only" as const, loggedIn: true } };
-    expect(lineOf(bundled, "claude")?.text).toContain("러너에 든 CLI");
+    expect(lineOf(bundled, "claude")?.text).toContain("러너에 포함된 CLI");
   });
 
   it("설정 — 다른 서버·읽을 수 없음은 통과가 아니고 연결 단추를 내지 않는다, 이 서버면 통과지만 새로 연결하지 않는다", () => {
@@ -97,7 +97,7 @@ describe("checkLines", () => {
     const revoked = { ...base, config: { ...base.config, ...same, tokenStatus: "revoked" as const } };
     expect(lineOf(revoked, "config")).toMatchObject({
       ok: false,
-      text: "이 컴퓨터의 러너 토큰이 폐기됐거나 이 서버에서 찾을 수 없어요 — /Users/me/.dodok-runner/config.json",
+      text: "이 컴퓨터의 러너 토큰이 폐기되었거나 이 서버에 없습니다: /Users/me/.dodok-runner/config.json",
     });
     expect(tokenRevoked(revoked)).toBe(true);
     expect(canConnect(revoked)).toBe(false);
@@ -105,7 +105,7 @@ describe("checkLines", () => {
       ...base,
       config: { ...base.config, ...same, tokenStatus: "unknown" as const, tokenLabel: "내 맥" },
     };
-    expect(lineOf(unknown, "config")).toMatchObject({ ok: true, text: "이 서버의 러너 — 내 맥" });
+    expect(lineOf(unknown, "config")).toMatchObject({ ok: true, text: "이 서버의 러너: 내 맥" });
     expect(tokenRevoked(unknown)).toBe(false);
     // 다른 서버의 설정은 토큰을 묻지 않는다
     expect(

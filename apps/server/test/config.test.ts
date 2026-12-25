@@ -162,8 +162,8 @@ describe("loadConfig", () => {
     it("여럿이면 한 번에 모두 — 새 이름이 없다는 말은 섞지 않는다", () => {
       const message = failure({ APP_ORIGIN: "https://a.example", BETTER_AUTH_SECRET: "s".repeat(32) });
       expect(message.split("\n").slice(1)).toEqual([
-        "  - APP_ORIGIN: PUBLIC_URL(으)로 바뀌었습니다. 이름을 바꾸세요",
-        "  - BETTER_AUTH_SECRET: AUTH_SECRET(으)로 바뀌었습니다. 이름을 바꾸세요",
+        "  - APP_ORIGIN: 새 이름은 PUBLIC_URL입니다. .env에서 이름을 변경하세요.",
+        "  - BETTER_AUTH_SECRET: 새 이름은 AUTH_SECRET입니다. .env에서 이름을 변경하세요.",
       ]);
     });
     it("새 이름과 함께 있어도 멈춘다", () => {

@@ -96,7 +96,7 @@ const routes = (max: RunnerPermissionMode = "acceptEdits", connected = true) =>
 
 async function openEdit() {
   const row = await agentDetail();
-  await userEvent.click(within(row).getByRole("button", { name: "@coder 시작값 고치기" }));
+  await userEvent.click(within(row).getByRole("button", { name: "@coder 기본값 편집" }));
   return row;
 }
 
@@ -106,16 +106,16 @@ const modeOptions = (row: HTMLElement) =>
     .map((o) => ({ value: (o as HTMLOptionElement).value, disabled: (o as HTMLOptionElement).disabled }));
 
 describe("러너 에이전트 줄 — 새 세션 시작값 [세션 설정 스펙 S10]", () => {
-  it("고칠 수 있는 사람은 시작값 요약과 「시작값 고치기」 — 「기본」은 「기본」, 모델·권한·허용 도구 정의 요약은 없다", async () => {
+  it("고칠 수 있는 사람은 시작값 요약과 「기본값 편집」 — 「기본」은 「기본」, 모델·권한·허용 도구 정의 요약은 없다", async () => {
     stubServer({ agents: [coder({}, true, { model: "sonnet", effort: "high" })], runners: routes() });
     renderPage(
       createQueryClient(() => {}),
       "admin",
     );
     const row = await agentDetail();
-    expect(row).toHaveTextContent("새 세션 시작값 · 모델 sonnet · 노력 높음 · 권한 기본");
+    expect(row).toHaveTextContent("새 세션 기본값 · 모델 sonnet · 추론 강도 높음 · 권한 기본");
     expect(row).not.toHaveTextContent("허용 도구");
-    expect(within(row).getByRole("button", { name: "@coder 시작값 고치기" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "@coder 기본값 편집" })).toBeInTheDocument();
   });
 
   it("고칠 수 없는 사람(member) — 프로그램·러너 줄만, 시작값 고치기 없음", async () => {
@@ -130,8 +130,8 @@ describe("러너 에이전트 줄 — 새 세션 시작값 [세션 설정 스펙
       within(within(row).getByRole("banner")).getByRole("img", { name: "Claude Code" }),
     ).toBeInTheDocument();
     expect(within(row).getByRole("link", { name: "러너 맥북" })).toBeInTheDocument();
-    expect(row).not.toHaveTextContent("새 세션 시작값");
-    expect(within(row).queryByRole("button", { name: /시작값 고치기/ })).toBeNull();
+    expect(row).not.toHaveTextContent("새 세션 기본값");
+    expect(within(row).queryByRole("button", { name: /기본값 편집/ })).toBeNull();
   });
 });
 
@@ -210,7 +210,7 @@ describe("새 세션 시작값 고치기", () => {
     await userEvent.type(within(row).getByLabelText("모델"), "opus");
     // 선택지는 한글 이름, 값은 영문 그대로
     expect(within(row).getByRole("option", { name: "최대" })).toHaveValue("max");
-    await userEvent.selectOptions(within(row).getByRole("combobox", { name: "노력치" }), "max");
+    await userEvent.selectOptions(within(row).getByRole("combobox", { name: "추론 강도" }), "max");
     await userEvent.selectOptions(within(row).getByRole("combobox", { name: "권한 모드" }), "acceptEdits");
     await userEvent.click(within(row).getByRole("button", { name: "저장" }));
     await waitFor(() =>
@@ -341,7 +341,7 @@ describe("작업 디렉터리 밖 접근 허용", () => {
     const row = await agentDetail();
     await waitFor(() => expect(outsideSwitch(row)).toBeEnabled());
     expect(outsideSwitch(row)).not.toBeChecked();
-    expect(row).toHaveTextContent("권한 모드·금지 도구는 그대로");
+    expect(row).toHaveTextContent("권한 모드와 금지 도구는 그대로 적용됩니다");
     await userEvent.click(outsideSwitch(row));
     await waitFor(() => expect(server.bodies("PATCH")).toEqual([{ allowOutsideWorkdir: true }]));
   });
@@ -387,8 +387,8 @@ describe("작업 디렉터리 밖 접근 허용", () => {
   });
 
   it.each([
-    [true, "작업 디렉터리 밖 접근: 허용 — 프로젝트 폴더 밖의 파일에도 닿습니다"],
-    [false, "작업 디렉터리 밖 접근: 막음"],
+    [true, "작업 디렉터리 밖 접근: 허용(프로젝트 폴더 밖의 파일에도 접근)"],
+    [false, "작업 디렉터리 밖 접근: 허용 안 함"],
   ] as const)(
     "고칠 수 없는 사람(member)에게는 스위치 대신 값만 — runner.outsideWorkdir %s",
     async (on, text) => {
@@ -410,7 +410,7 @@ describe("작업 디렉터리 밖 접근 허용", () => {
 });
 
 describe("보관한 러너 에이전트", () => {
-  it("프로젝트가 없는 것(0031 이 보관)은 「되살리기」 대신 「프로젝트가 없어 되살릴 수 없습니다 — 새로 만드세요」", async () => {
+  it("프로젝트가 없는 것(0031 이 보관)은 「복원」 대신 「프로젝트가 없어 복원할 수 없습니다. 새로 만드세요.」", async () => {
     const orphan: Agent = { ...coder({ projectId: null }), archivedAt: ARCHIVED_AT };
     const kept: Agent = {
       ...coder(),
@@ -422,12 +422,12 @@ describe("보관한 러너 에이전트", () => {
     renderPage();
     const orphanRow = await agentDetail();
     expect(orphanRow).toHaveTextContent(NO_PROJECT_RESTORE);
-    expect(within(orphanRow).queryByRole("button", { name: /되살리기/ })).toBeNull();
+    expect(within(orphanRow).queryByRole("button", { name: /복원/ })).toBeNull();
     cleanup();
     stubServer({ agents: [kept] });
     renderPage();
     const keptRow = await agentDetail();
-    expect(within(keptRow).getByRole("button", { name: "@kept 되살리기" })).toBeInTheDocument();
+    expect(within(keptRow).getByRole("button", { name: "@kept 복원" })).toBeInTheDocument();
   });
 });
 
@@ -515,7 +515,7 @@ describe("에이전트 만들기 — 「새 워크트리」 지름길 [워크트
     await userEvent.type(within(dialog).getByLabelText("워크트리 이름"), "feat");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "핸들" }), "wt-coder");
     await userEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
-    expect(await within(dialog).findByText(/워크트리는 만들었습니다/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/워크트리는 만들었지만/)).toBeInTheDocument();
     expect(routes.projects.some((p) => p.id === projectOf(77).id)).toBe(true);
     await userEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(hits.filter((h) => h.url === "/api/v1/agents")).toHaveLength(2));
@@ -619,7 +619,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
     expect(within(dialog).getByLabelText("할 일")).toHaveValue(review.definition.does);
     // 빈 봇 템플릿은 비운다
     await userEvent.click(within(dialog).getByRole("button", { name: "빈 봇" }));
-    expect(within(dialog).getByLabelText("지켜볼 것")).toHaveValue("");
+    expect(within(dialog).getByLabelText("확인할 대상")).toHaveValue("");
     await userEvent.click(within(dialog).getByRole("button", { name: review.label }));
     await userEvent.type(within(dialog).getByRole("textbox", { name: "핸들" }), "rev");
     await userEvent.click(within(dialog).getByRole("button", { name: "만들기" }));
@@ -641,14 +641,14 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
     serveRunner();
     const dialog = await openBotDialog();
     expect(within(dialog).getByLabelText("목적(한 줄)")).toHaveAttribute("maxLength", "200");
-    for (const name of ["지켜볼 것", "할 일", "보고할 것"])
+    for (const name of ["확인할 대상", "할 일", "보고할 것"])
       expect(within(dialog).getByLabelText(name)).toHaveAttribute("maxLength", "2000");
   });
 
-  it("능력 bots 가 없는 러너 — 사유 「러너를 업데이트하세요(봇은 0.9.0 부터)」와 함께 만들기·「봇(폴더만)」을 잠근다", async () => {
+  it("능력 bots 가 없는 러너 — 사유 「러너를 업데이트하세요(봇은 0.9.0부터)」와 함께 만들기·「봇(폴더만)」을 잠근다", async () => {
     serveRunner({ bots: false });
     const dialog = await openBotDialog();
-    expect(dialog).toHaveTextContent("러너를 업데이트하세요(봇은 0.9.0 부터)");
+    expect(dialog).toHaveTextContent("러너를 업데이트하세요(봇은 0.9.0부터)");
     await userEvent.type(within(dialog).getByRole("textbox", { name: "핸들" }), "rev");
     expect(within(dialog).getByRole("button", { name: "만들기" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
@@ -659,10 +659,10 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
     const project = await screen.findByTestId("project-detail");
     await userEvent.click(within(project).getByRole("button", { name: "에이전트 만들기" }));
     const form = await screen.findByRole("dialog", { name: "러너 에이전트 만들기" });
-    const place = within(form).getByRole("radiogroup", { name: "자리" });
+    const place = within(form).getByRole("radiogroup", { name: "위치" });
     const bot = within(place).getByRole("radio", { name: "봇(폴더만)" });
     expect(bot).toBeDisabled();
-    expect(bot).toHaveAccessibleDescription("러너를 업데이트하세요(봇은 0.9.0 부터)");
+    expect(bot).toHaveAccessibleDescription("러너를 업데이트하세요(봇은 0.9.0부터)");
   });
 
   it("프로젝트 상세의 폼에서 「봇(폴더만)」을 고르면 지시·프로젝트 대신 네 칸, 본문은 봇 갈래", async () => {
@@ -777,19 +777,19 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
     const mcpBox = (scope: HTMLElement) =>
       within(scope).getByRole("textbox", { name: "MCP 서버(.mcp.json)" });
 
-    it("붙여 넣은 .mcp.json 의 서버 둘 — http 러너에서 stdio 는 「이 러너가 막음 — 이 러너는 stdio 서버를 받지 않음」, 자동 허용·내장 도구가 본문에", async () => {
+    it("붙여 넣은 .mcp.json 의 서버 둘 — http 러너에서 stdio 는 「차단됨: stdio 서버를 허용하지 않는 러너」, 자동 허용·내장 도구가 본문에", async () => {
       const { hits } = serveTools();
       const dialog = await openBotDialog();
       await userEvent.click(mcpBox(dialog));
       await userEvent.paste(MCP_JSON);
-      expect(within(dialog).getByTestId("mcp-verdict-github")).toHaveTextContent("쓸 수 있음");
+      expect(within(dialog).getByTestId("mcp-verdict-github")).toHaveTextContent("사용 가능");
       expect(within(dialog).getByTestId("mcp-verdict-linear")).toHaveTextContent(
-        "이 러너가 막음 — 이 러너는 stdio 서버를 받지 않음",
+        "차단됨: stdio 서버를 허용하지 않는 러너",
       );
-      const github = within(dialog).getAllByRole("combobox", { name: "묻지 않음" })[0]!;
+      const github = within(dialog).getAllByRole("combobox", { name: "자동 승인" })[0]!;
       await userEvent.selectOptions(github, "tools");
       await userEvent.type(
-        within(dialog).getByRole("textbox", { name: "github 묻지 않을 도구(쉼표로)" }),
+        within(dialog).getByRole("textbox", { name: "github 자동 승인할 도구(쉼표로 구분)" }),
         "search, get",
       );
       await userEvent.click(within(dialog).getByRole("checkbox", { name: "이 러너 설정 제어" }));
@@ -822,7 +822,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
       const create = within(dialog).getByRole("button", { name: "만들기" });
       expect(create).toBeEnabled();
       await userEvent.selectOptions(
-        within(dialog).getAllByRole("combobox", { name: "묻지 않음" })[0]!,
+        within(dialog).getAllByRole("combobox", { name: "자동 승인" })[0]!,
         "tools",
       );
       expect(create).toBeDisabled();
@@ -837,11 +837,11 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
       await userEvent.click(mcpBox(dialog));
       await userEvent.paste(MCP_JSON);
       await userEvent.selectOptions(
-        within(dialog).getAllByRole("combobox", { name: "묻지 않음" })[0]!,
+        within(dialog).getAllByRole("combobox", { name: "자동 승인" })[0]!,
         "all",
       );
       expect(within(dialog).getByTestId("mcp-verdict-github")).toHaveTextContent(
-        "쓸 수 있음 · 이 러너가 막음 — 도구 상한 밖: mcp__github(자동 허용만 막힘)",
+        "사용 가능. 일부 차단됨: 허용하지 않는 도구: mcp__github(승인을 받으면 사용 가능)",
       );
     });
 
@@ -850,7 +850,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
       const dialog = await openBotDialog();
       const box = within(dialog).getByRole("checkbox", { name: "이 러너 설정 제어" });
       expect(box).toBeDisabled();
-      expect(box).toHaveAccessibleDescription("러너를 업데이트하세요(봇 도구는 0.10.0 부터)");
+      expect(box).toHaveAccessibleDescription("러너를 업데이트하세요(봇 도구는 0.10.0부터)");
     });
 
     it("상세 편집 — 가림 글자(••••)는 그대로 보이고, 바꾸지 않고 저장하면 본문에도 •••• 그대로", async () => {
@@ -904,7 +904,7 @@ describe("러너 봇(러너 봇 스펙 B2·B3·B5·B7)", () => {
     renderPage();
     const row = await agentDetail();
     expect(row).not.toHaveTextContent(NO_PROJECT_RESTORE);
-    expect(within(row).getByRole("button", { name: "@coder 되살리기" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "@coder 복원" })).toBeInTheDocument();
   });
 });
 
@@ -922,10 +922,10 @@ describe("에이전트 상세의 카드(연결 재설계 스펙 목표 3)", () =
     expect(await within(header).findByRole("link", { name: "프로젝트 dodok" })).toBeInTheDocument();
     const run = within(detail).getByRole("region", { name: "실행" });
     // 프로그램은 만든 뒤 바꾸는 API 가 없다 — 고르는 칸이 아니다
-    expect(run).toHaveTextContent("프로그램CCClaude Code(만든 뒤에는 바꿀 수 없습니다)");
+    expect(run).toHaveTextContent("프로그램CCClaude Code(만든 뒤에는 변경할 수 없습니다)");
     expect(within(run).queryByRole("combobox")).toBeNull();
     expect(within(run).queryByRole("radio")).toBeNull();
-    expect(within(run).getByRole("button", { name: "@coder 시작값 고치기" })).toBeInTheDocument();
+    expect(within(run).getByRole("button", { name: "@coder 기본값 편집" })).toBeInTheDocument();
     expect(within(run).getByRole("button", { name: "@coder 지시 편집" })).toBeInTheDocument();
     // 「프로필」(사진)·「DM 허용」·「관리」(삭제, 붉은 테두리)
     expect(within(detail).getByRole("region", { name: "프로필" })).not.toHaveTextContent("메모");

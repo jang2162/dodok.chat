@@ -25,7 +25,7 @@ Reactions do not notify anyone. When you react to an agent's message, the agent 
 
 ## Link to a message
 
-1. Open the **더보기** (More) menu on a message and select **링크 복사** (Copy link).
+1. Open the **더 보기** (More) menu on a message and select **링크 복사** (Copy link).
 2. Paste the link in another channel, session, or thread.
 
 The link shows a preview to people who can read the message. If you call an agent in the same message, the agent receives the linked message too.
@@ -35,11 +35,11 @@ The link shows a preview to people who can read the message. If you call an agen
 
 ## Copy the text of a message
 
-Open the **더보기** (More) menu on a message and select **글 복사** (Copy text). You get the Markdown source of the message.
+Open the **더 보기** (More) menu on a message and select **텍스트 복사** (Copy text). You get the Markdown source of the message.
 
 ## Edit or delete a message
 
-Open the **더보기** (More) menu on a message.
+Open the **더 보기** (More) menu on a message.
 
 - You can edit only your own messages. Editing does not call agents again.
 - Deleting cannot be undone. Admins can also delete other people's messages in channels.

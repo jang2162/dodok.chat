@@ -78,8 +78,8 @@ describe("셀렉트 — 단일", () => {
     expect(within(group).getAllByRole("radio")).toHaveLength(2);
     expect(within(group).queryAllByRole("checkbox")).toEqual([]);
     expect(send()).toBeDisabled();
-    expect(send()).toHaveAccessibleDescription("하나를 고르세요");
-    expect(screen.getByText("하나를 고르세요")).toBeVisible();
+    expect(send()).toHaveAccessibleDescription("하나를 선택하세요");
+    expect(screen.getByText("하나를 선택하세요")).toBeVisible();
   });
 
   it('하나 고르면 「보내기」가 켜지고, 누르면 values: { values: ["pdf"] } 로 나간다', async () => {
@@ -89,7 +89,7 @@ describe("셀렉트 — 단일", () => {
     await userEvent.click(screen.getByRole("radio", { name: "PDF" }));
     expect(send()).toBeEnabled();
     expect(send()).not.toHaveAttribute("aria-describedby");
-    expect(screen.queryByText("하나를 고르세요")).toBeNull();
+    expect(screen.queryByText("하나를 선택하세요")).toBeNull();
     await userEvent.click(send());
     expect(fake?.sentOf("component.interact")).toEqual([
       { messageId: message.id, componentId: COMPONENT_ID, itemId: "fmt", values: { values: ["pdf"] } },
@@ -149,7 +149,7 @@ describe("셀렉트 — 다중", () => {
 
     await userEvent.click(screen.getByRole("checkbox", { name: "옵션 A" }));
     expect(send()).toBeDisabled();
-    expect(send()).toHaveAccessibleDescription("2개 이상 고르세요");
+    expect(send()).toHaveAccessibleDescription("2개 이상 선택하세요");
     await userEvent.click(screen.getByRole("checkbox", { name: "옵션 B" }));
     expect(send()).toBeEnabled();
     await userEvent.click(send());
@@ -161,7 +161,7 @@ describe("셀렉트 — 다중", () => {
   it("maxValues 를 넘겨 고를 수 없다 — 안 고른 항목이 잠기고 까닭이 보인다", async () => {
     fake?.onAck("component.interact", () => OK);
     renderWithClient(<Components message={withSelect(MULTI)} />);
-    expect(screen.getByText("최대 3개까지 고를 수 있습니다")).toBeVisible();
+    expect(screen.getByText("최대 3개까지 선택할 수 있습니다")).toBeVisible();
     for (const name of ["옵션 A", "옵션 B", "옵션 C"]) {
       await userEvent.click(screen.getByRole("checkbox", { name }));
     }
@@ -217,8 +217,8 @@ describe("셀렉트 — 잠김과 오류", () => {
     expect(send()).toHaveAccessibleDescription(text);
     // 목록과 「보내기」가 한 글을 함께 가리킨다 — 보이는 글은 하나
     expect(screen.getAllByText(text)).toHaveLength(1);
-    // 잠긴 카드에는 「하나를 고르세요」 같은 고르기 안내를 내지 않는다 — 사유가 먼저다
-    expect(screen.queryByText("하나를 고르세요")).toBeNull();
+    // 잠긴 카드에는 「하나를 선택하세요」 같은 고르기 안내를 내지 않는다 — 사유가 먼저다
+    expect(screen.queryByText("하나를 선택하세요")).toBeNull();
     await userEvent.click(screen.getByRole("radio", { name: "PDF" }));
     expect(screen.getByRole("radio", { name: "PDF" })).not.toBeChecked();
   });

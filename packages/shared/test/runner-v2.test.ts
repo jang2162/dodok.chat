@@ -445,7 +445,7 @@ describe("봇 도구 — hello 천장·run.start bot(러너 봇 2부 스펙 T3·
   });
 
   it("옛 러너 문구", () => {
-    expect(RUNNER_BOT_MCP_UPDATE_MESSAGE).toBe("러너를 업데이트하세요(봇 도구는 0.10.0 부터)");
+    expect(RUNNER_BOT_MCP_UPDATE_MESSAGE).toBe("러너를 업데이트하세요(봇 도구는 0.10.0부터)");
   });
 });
 

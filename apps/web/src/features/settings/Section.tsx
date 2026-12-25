@@ -1,7 +1,7 @@
 import { type ReactNode, useId } from "react";
 
 /** 관리 항목이 잠겼을 때의 안내(팀 스펙 6장 — member 는 값을 보되 바꾸지 못한다) */
-export const LOCKED_NOTICE = "관리자만 바꿀 수 있습니다";
+export const LOCKED_NOTICE = "관리자만 변경할 수 있습니다";
 
 export function LockedNotice() {
   return <p className="text-xs text-ui-muted">{LOCKED_NOTICE}</p>;
@@ -19,7 +19,7 @@ export function DirtyLabel({ dirty, children }: { dirty: boolean; children: Reac
 
 /**
  * 설정 패널의 한 섹션 — 제목(h3)이 이름인 region. 제목은 작은 회색 글(패널 재설계 스펙 목표 6), 섹션 사이 선은 부르는 쪽이 긋는다.
- * `locked` 면 제목 아래에 「관리자만 바꿀 수 있습니다」
+ * `locked` 면 제목 아래에 「관리자만 변경할 수 있습니다」
  */
 export function Section({
   title,
@@ -33,7 +33,7 @@ export function Section({
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3 px-4 py-5">
-      <h3 id={id} className="text-xs font-semibold tracking-wide text-ui-muted uppercase">
+      <h3 id={id} className="text-sm font-semibold">
         {title}
       </h3>
       {locked && <LockedNotice />}

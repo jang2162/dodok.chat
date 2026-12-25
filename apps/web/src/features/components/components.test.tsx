@@ -294,7 +294,7 @@ describe("Components — 버튼", () => {
   it.each([
     ["CONSUMED", "이미 처리된 항목입니다"],
     ["EXPIRED", "만료된 항목입니다"],
-    ["FORBIDDEN", "이 항목을 쓸 권한이 없습니다"],
+    ["FORBIDDEN", "이 항목을 사용할 권한이 없습니다"],
     ["VALIDATION", "처리할 수 없는 요청입니다"],
   ] as const)("ack %s → 토스트 「%s」", async (code, text) => {
     const error = vi.spyOn(toast, "error");
@@ -339,7 +339,7 @@ describe("Components — 버튼", () => {
     ]);
     renderWithClient(<Components message={message} />);
     expect(screen.getByRole("button", { name: "좋아" })).toBeEnabled();
-    expect(screen.queryByText(/Phase 2 에서 지원/)).toBeNull();
+    expect(screen.queryByText(/Phase 2에서 지원/)).toBeNull();
   });
 });
 
@@ -366,7 +366,7 @@ describe("Components — 카드와 비활성 사유", () => {
     useWireStatus.getState().setStatus("reconnecting");
     renderWithClient(<Components message={withButtons()} />);
     expect(screen.getByRole("button", { name: "이어가기" })).toHaveAccessibleDescription(
-      "연결이 끊겨 지금은 보낼 수 없습니다",
+      "연결이 끊겨 보낼 수 없습니다",
     );
   });
 
@@ -376,7 +376,7 @@ describe("Components — 카드와 비활성 사유", () => {
     ]);
     renderWithClient(<Components message={message} />);
     expect(screen.getByRole("button", { name: "좋아" })).toHaveAccessibleDescription(
-      "이 항목을 쓸 권한이 없습니다",
+      "이 항목을 사용할 권한이 없습니다",
     );
   });
 
@@ -402,7 +402,7 @@ describe("Components — 카드와 비활성 사유", () => {
     ],
     [
       "disconnected",
-      "연결이 끊겨 지금은 보낼 수 없습니다",
+      "연결이 끊겨 보낼 수 없습니다",
       async () => {
         useWireStatus.getState().setStatus("reconnecting");
         renderWithClient(<Components message={withButtons()} />);
@@ -411,7 +411,7 @@ describe("Components — 카드와 비활성 사유", () => {
     ],
     [
       "forbidden",
-      "이 항목을 쓸 권한이 없습니다",
+      "이 항목을 사용할 권한이 없습니다",
       async () => {
         const blocks = [
           { type: "actions", items: [{ type: "button", id: "ok", label: "좋아", allowedUsers: [uid(99)] }] },
@@ -535,14 +535,14 @@ describe("Components — 결과 줄", () => {
       SELECT_CARD,
     );
     renderWithClient(<Components message={message} />);
-    expect(lines()).toEqual(["@owner — 보고서 형식: PDF, 마크다운", "@owner — 확인"]);
+    expect(lines()).toEqual(["@owner · 보고서 형식: PDF, 마크다운", "@owner · 확인"]);
   });
 
   it("모르는 사용자는 「알 수 없는 사용자」", () => {
     renderWithClient(
       <Components message={withButtons({ interactions: [ix(1, "stop", { userId: OTHER })] })} />,
     );
-    expect(lines()).toEqual([`${UNKNOWN_USER} — 그만`]);
+    expect(lines()).toEqual([`${UNKNOWN_USER} · 그만`]);
   });
 
   it("결과 줄은 카드 맨 아래 — 블록들과 모달 트리거 뒤", () => {
@@ -607,7 +607,7 @@ describe("Components — 결과 줄", () => {
     act(() => lineOf(uid(702))?.focus());
     // 상한 넘김 — 가장 오래된 줄이 빠지고 새 줄이 붙는다
     rerender(<Components message={card(all.slice(1))} />);
-    expect(lines()).toEqual([`${UNKNOWN_USER} — 그만`, "@owner — 그만"]);
+    expect(lines()).toEqual([`${UNKNOWN_USER} · 그만`, "@owner · 그만"]);
     expect(lineOf(uid(702))).toHaveFocus();
     expect(errors).not.toHaveBeenCalled();
   });
@@ -615,7 +615,7 @@ describe("Components — 결과 줄", () => {
   it("summarize 가 못 푸는 줄은 건너뛴다 — 카드가 깨지지 않는다", () => {
     const message = withButtons({ interactions: [ix(1, "stop"), ix(2, "gone"), ix(3, "continue_relay")] });
     const { rerender, container } = renderWithClient(<Components message={message} />);
-    expect(lines()).toEqual(["@owner — 그만", "@owner — 이어가기"]);
+    expect(lines()).toEqual(["@owner · 그만", "@owner · 이어가기"]);
     expect(lineOf(uid(702))).toBeNull();
     expect(screen.getByRole("button", { name: "이어가기" })).toBeInTheDocument();
     // 하나도 못 풀면 목록을 두지 않는다 — 빈 목록을 읽지 않게

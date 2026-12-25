@@ -72,7 +72,7 @@ describe("Gateway 상세", () => {
     expect(await region("플러그인", card)).toBeInTheDocument();
     expect(await region("브리지 토큰", card)).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "새 토큰 발급" })).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "이름·주소 수정" })).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "편집" })).toBeInTheDocument();
     const menu = await openMenu(card, name);
     expect(
       within(menu)
@@ -133,13 +133,13 @@ describe("Gateway 상세", () => {
 describe("수정", () => {
   async function openEdit(name: string) {
     const card = await detail();
-    // 「이름·주소 수정」은 그 Gateway 상세 머리에 하나
+    // 「편집」은 그 Gateway 상세 머리에 하나
     expect(within(card).getByRole("heading", { level: 1, name })).toBeInTheDocument();
-    await userEvent.click(within(card).getByRole("button", { name: "이름·주소 수정" }));
+    await userEvent.click(within(card).getByRole("button", { name: "편집" }));
     return screen.findByRole("dialog");
   }
 
-  it("지금 이름·주소로 열리고, 토큰 칸은 비어 「바꾸려면 입력」 — 비워 두면 본문에 토큰이 없다", async () => {
+  it("지금 이름·주소로 열리고, 토큰 칸은 비어 「변경하려면 입력」 — 비워 두면 본문에 토큰이 없다", async () => {
     const server = stubSetupServer({ status: TWO });
     renderConnection(undefined, undefined, HOME);
     const dialog = await openEdit("집");
@@ -147,7 +147,7 @@ describe("수정", () => {
     expect(within(dialog).getByLabelText("주소")).toHaveValue("ws://home.lan:18789");
     const token = within(dialog).getByLabelText("토큰");
     expect(token).toHaveValue("");
-    expect(token).toHaveAttribute("placeholder", "바꾸려면 입력");
+    expect(token).toHaveAttribute("placeholder", "변경하려면 입력");
     await userEvent.clear(within(dialog).getByLabelText("이름"));
     await userEvent.type(within(dialog).getByLabelText("이름"), "본가");
     await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
@@ -220,7 +220,7 @@ describe("끄기·켜기", () => {
 });
 
 describe("지워진 Gateway·서버 실패 문구(태스크 6 리뷰 Minor 2)", () => {
-  it("끄기가 404 면 「이미 삭제된 Gateway 입니다」 — 서버 문구는 보이지 않고 상태를 다시 받는다", async () => {
+  it("끄기가 404 면 「이미 삭제된 Gateway입니다」 — 서버 문구는 보이지 않고 상태를 다시 받는다", async () => {
     const toastError = vi.spyOn(toast, "error");
     const server = stubSetupServer({
       status: TWO,
@@ -228,7 +228,7 @@ describe("지워진 Gateway·서버 실패 문구(태스크 6 리뷰 Minor 2)", 
     });
     renderConnection(undefined, undefined, HOME);
     await chooseMenu(await detail(), "집", "끄기");
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("이미 삭제된 Gateway 입니다"));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("이미 삭제된 Gateway입니다"));
     expect(toastError).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBe(2));
   });
@@ -242,7 +242,7 @@ describe("지워진 Gateway·서버 실패 문구(태스크 6 리뷰 Minor 2)", 
     renderConnection(undefined, undefined, HOME);
     await chooseMenu(await detail(), "집", "끄기");
     await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith("Gateway 를 바꾸지 못했습니다. 다시 시도해 주세요."),
+      expect(toastError).toHaveBeenCalledWith("Gateway를 변경하지 못했습니다. 다시 시도하세요."),
     );
     expect(toastError).not.toHaveBeenCalledWith("sqlite busy");
   });
@@ -266,7 +266,7 @@ describe("삭제", () => {
   async function openDelete() {
     const home = await detail();
     await chooseMenu(home, "집", "삭제");
-    return { home, confirm: await within(home).findByRole("group", { name: "「집」 Gateway 삭제" }) };
+    return { home, confirm: await within(home).findByRole("group", { name: "‘집’ Gateway 삭제" }) };
   }
 
   it("상세 안에서 한 번 더 묻는다 — 그 Gateway 의 에이전트 N개·브리지 토큰 M개(폐기된 것 포함)", async () => {
@@ -285,11 +285,11 @@ describe("삭제", () => {
     expect(confirm.id).not.toBe("");
     expect(menu).toHaveAttribute("aria-controls", confirm.id);
     await waitFor(() =>
-      expect(confirm).toHaveTextContent("이 Gateway 의 에이전트 2개는 남고 브리지 토큰 3개가 지워집니다"),
+      expect(confirm).toHaveTextContent("이 Gateway의 에이전트 2개는 유지되고 브리지 토큰 3개가 삭제됩니다"),
     );
     // 묻는 말과 지워지는 수가 그 줄의 설명
     expect(confirm).toHaveAccessibleDescription(
-      "「집」 Gateway 를 삭제할까요? 이 Gateway 의 에이전트 2개는 남고 브리지 토큰 3개가 지워집니다",
+      "‘집’ Gateway를 삭제할까요? 이 Gateway의 에이전트 2개는 유지되고 브리지 토큰 3개가 삭제됩니다",
     );
     expect(within(confirm).getByRole("button", { name: "취소" })).toHaveFocus();
     expect(server.calls.filter((c) => c.method === "DELETE")).toEqual([]);
@@ -305,7 +305,7 @@ describe("삭제", () => {
       confirm.id,
     );
     await userEvent.click(within(confirm).getByRole("button", { name: "취소" }));
-    expect(within(home).queryByRole("group", { name: "「집」 Gateway 삭제" })).not.toBeInTheDocument();
+    expect(within(home).queryByRole("group", { name: "‘집’ Gateway 삭제" })).not.toBeInTheDocument();
     expect(within(home).getByRole("button", { name: "집 더 보기" })).toHaveFocus();
     // 접힌 동안에는 가리킬 영역이 없다
     expect(within(home).getByRole("button", { name: "집 더 보기" })).not.toHaveAttribute("aria-controls");
@@ -335,7 +335,7 @@ describe("삭제", () => {
     expect(server.count("DELETE", `/api/v1/gateways/${gatewayId(2)}`)).toBe(1);
   });
 
-  it("그새 다른 곳에서 지워졌으면(404) 서버 문구 대신 「이미 삭제된 Gateway 입니다」 — 상세를 걷는다", async () => {
+  it("그새 다른 곳에서 지워졌으면(404) 서버 문구 대신 「이미 삭제된 Gateway입니다」 — 상세를 걷는다", async () => {
     const toastError = vi.spyOn(toast, "error");
     let gone = false;
     stubSetupServer({
@@ -352,7 +352,7 @@ describe("삭제", () => {
     const del = within(confirm).getByRole("button", { name: "삭제" });
     await waitFor(() => expect(del).toBeEnabled());
     await userEvent.click(del);
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("이미 삭제된 Gateway 입니다"));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("이미 삭제된 Gateway입니다"));
     expect(toastError).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByTestId("gateway-detail")).not.toBeInTheDocument());
     // 지워진 것을 알게 된 자리에서 「이 연결을 찾을 수 없습니다」(Review Focus 2)
@@ -403,7 +403,7 @@ describe("삭제", () => {
     await userEvent.click(del);
     await waitFor(() => expect(server.count("DELETE", `/api/v1/gateways/${gatewayId(2)}`)).toBe(1));
     await waitFor(() => expect(screen.getByRole("link", { name: "연결 추가" })).toHaveFocus());
-    expect(screen.getByTestId("connection-tree")).toHaveTextContent("「집」 Gateway 를 삭제했습니다");
+    expect(screen.getByTestId("connection-tree")).toHaveTextContent("‘집’ Gateway를 삭제했습니다");
     expect(screen.queryByTestId("gateway-detail")).not.toBeInTheDocument();
     expect(server.count("GET", "/api/v1/setup/status")).toBeGreaterThanOrEqual(2);
     expect(server.count("GET", "/api/v1/agents")).toBeGreaterThan(agentsBefore);

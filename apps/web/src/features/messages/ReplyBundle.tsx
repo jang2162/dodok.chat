@@ -230,7 +230,7 @@ function Lane({ lane, parent, bubble }: { lane: BundleLane; parent: ReplyBundleP
       <button
         type="button"
         aria-expanded={open}
-        aria-label={`@${handle} 답 · ${statusText}${awaitingText}${from ? ` · @${from.handle ?? "?"} 이 부름` : ""}${followText ? ` · ${followText}` : ""}`}
+        aria-label={`@${handle} 답 · ${statusText}${awaitingText}${from ? ` · @${from.handle ?? "?"}의 호출` : ""}${followText ? ` · ${followText}` : ""}`}
         onClick={() => setOpen(key, !open)}
         className="flex w-full min-w-0 items-center gap-2 px-2 py-1.5 text-left text-sm hover:bg-ui-hover focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
       >
@@ -345,7 +345,7 @@ function ThreadLink({
 const AWAITING = runStatusLabel("awaiting_approval");
 
 /** 줄의 런은 끝났고 줄 안 위임이 아직 열린 줄의 상태 문구(위임 모아 받기 스펙 「진행 상태」) */
-const WAITING_BELOW = "아래 일 기다리는 중";
+const WAITING_BELOW = "하위 작업 대기 중";
 
 /** 상태 — 진행 중이면 상태 문구, 끝나면 ✓, 실패 「실패」, 중지 「중지됨」 */
 function LaneStatus({ status, running }: { status: BundleLane["status"]; running: boolean }) {

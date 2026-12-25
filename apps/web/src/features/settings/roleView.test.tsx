@@ -18,7 +18,7 @@ import {
 
 // member 가 보는 채널 설정(팀 스펙 2·6장) — 관리 항목은 값을 보이되 잠그고, 이름·주제·에이전트 넣기·빼기는 열려 있다
 const MEMBER = { ...ME, role: "member" };
-const LOCKED = "관리자만 바꿀 수 있습니다";
+const LOCKED = "관리자만 변경할 수 있습니다";
 const region = (name: string) => screen.findByRole("region", { name });
 /** 패널 아래 저장 막대 — 바뀐 칸이 있을 때만 있다 */
 const saveBar = () => screen.getByRole("region", { name: "저장하지 않은 변경" });
@@ -59,10 +59,10 @@ describe("member 의 채널 설정", () => {
     });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const section = await region("릴레이 정책");
-    expect(within(section).getByRole("textbox", { name: "턴 상한" })).toHaveValue("3");
-    expect(within(section).getByRole("textbox", { name: "턴 상한" })).toBeDisabled();
-    expect(within(section).getByRole("textbox", { name: "일일 실행 상한" })).toBeDisabled();
-    expect(within(section).getByRole("switch", { name: "모든 에이전트끼리 허용" })).toBeDisabled();
+    expect(within(section).getByRole("textbox", { name: "턴 한도" })).toHaveValue("3");
+    expect(within(section).getByRole("textbox", { name: "턴 한도" })).toBeDisabled();
+    expect(within(section).getByRole("textbox", { name: "일일 실행 한도" })).toBeDisabled();
+    expect(within(section).getByRole("switch", { name: "모든 에이전트 간 호출 허용" })).toBeDisabled();
     expect(within(section).queryByRole("button", { name: "저장" })).toBeNull();
     expect(within(section).getByText(LOCKED)).toBeInTheDocument();
   });
@@ -106,7 +106,7 @@ describe("member 의 채널 설정", () => {
       ]),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(within(list).getByRole("button", { name: "@dev 제거" })).toBeEnabled();
+    expect(within(list).getByRole("button", { name: "@dev 내보내기" })).toBeEnabled();
   });
 
   it("에이전트가 모두 채널에 있으면 안내 문구만 — 「에이전트 등록」 링크는 admin 이상에게만(o4)", async () => {
@@ -117,12 +117,12 @@ describe("member 의 채널 설정", () => {
     expect(within(dialog).queryByRole("link", { name: "에이전트 등록" })).toBeNull();
   });
 
-  it("등록된 에이전트가 없으면 안내 문구만 — 「설정 → 연결에서 데려오세요」 링크는 admin 이상에게만", async () => {
+  it("등록된 에이전트가 없으면 안내 문구만 — 「설정의 연결에서 추가하세요」 링크는 admin 이상에게만", async () => {
     stubSettingsServer({ me: MEMBER, agents: [] });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const dialog = await openInvite();
     expect(await within(dialog).findByText(/등록된 에이전트가 없습니다/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("link", { name: "설정 → 연결에서 데려오세요" })).toBeNull();
+    expect(within(dialog).queryByRole("link", { name: "설정의 연결에서 추가하세요" })).toBeNull();
   });
 
   it("owner·admin 에게는 잠김이 없다", async () => {
@@ -133,7 +133,7 @@ describe("member 의 채널 설정", () => {
     expect(box).toBeEnabled();
     // 고치면 저장 막대에 든다
     await userEvent.type(box, "짧게");
-    expect(within(saveBar()).getByText("바뀐 항목 1개")).toBeInTheDocument();
+    expect(within(saveBar()).getByText("변경 사항 1개")).toBeInTheDocument();
     expect(screen.queryByText(LOCKED)).toBeNull();
     const list = await agentList();
     expect(await within(list).findByRole("button", { name: "@dev 채널 프롬프트 편집" })).toBeInTheDocument();
@@ -185,25 +185,25 @@ describe("역할이 내려간 직후(Review Focus 5)", () => {
     });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const section = await region("릴레이 정책");
-    const turns = within(section).getByRole("textbox", { name: "턴 상한" });
+    const turns = within(section).getByRole("textbox", { name: "턴 한도" });
     await userEvent.clear(turns);
     await userEvent.type(turns, "7");
     role = "member";
     await userEvent.click(saveBarButton());
     expect(await within(section).findByText(LOCKED)).toBeInTheDocument();
-    expect(within(section).getByRole("textbox", { name: "턴 상한" })).toBeDisabled();
-    expect(within(section).getByRole("textbox", { name: "턴 상한" })).toHaveValue("3");
+    expect(within(section).getByRole("textbox", { name: "턴 한도" })).toBeDisabled();
+    expect(within(section).getByRole("textbox", { name: "턴 한도" })).toHaveValue("3");
     expect(server.writes()).toHaveLength(1);
   });
 });
 
 describe("저장 막대와 역할", () => {
-  it("member: 잠긴 섹션은 막대에 들지 않는다 — 이름만 고치면 「바뀐 항목 1개」, 저장은 기본 PATCH 하나", async () => {
+  it("member: 잠긴 섹션은 막대에 들지 않는다 — 이름만 고치면 「변경 사항 1개」, 저장은 기본 PATCH 하나", async () => {
     const server = stubSettingsServer({ me: MEMBER, channel: { prompt: "짧게 답해" } });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const basic = await region("기본");
     await userEvent.type(within(basic).getByRole("textbox", { name: "이름" }), "-2");
-    expect(within(saveBar()).getByText("바뀐 항목 1개")).toBeInTheDocument();
+    expect(within(saveBar()).getByText("변경 사항 1개")).toBeInTheDocument();
     await userEvent.click(saveBarButton());
     await waitFor(() =>
       expect(server.writes().map((c) => c.body)).toEqual([{ name: "general-2", topic: null }]),
@@ -229,11 +229,11 @@ describe("저장 막대와 역할", () => {
     const relay = await region("릴레이 정책");
     await userEvent.clear(within(prompt).getByRole("textbox", { name: "채널 프롬프트" }));
     await userEvent.type(within(prompt).getByRole("textbox", { name: "채널 프롬프트" }), "새 지시");
-    const turns = within(relay).getByRole("textbox", { name: "턴 상한" });
+    const turns = within(relay).getByRole("textbox", { name: "턴 한도" });
     await userEvent.clear(turns);
     await userEvent.type(turns, "5");
     await userEvent.type(within(basic).getByRole("textbox", { name: "이름" }), "-2");
-    expect(within(saveBar()).getByText("바뀐 항목 3개")).toBeInTheDocument();
+    expect(within(saveBar()).getByText("변경 사항 3개")).toBeInTheDocument();
     role = "member";
     await userEvent.click(saveBarButton());
 
@@ -241,7 +241,7 @@ describe("저장 막대와 역할", () => {
     expect(await within(prompt).findByText(LOCKED)).toBeInTheDocument();
     expect(within(prompt).getByRole("textbox", { name: "채널 프롬프트" })).toHaveValue("원래 지시");
     expect(await within(relay).findByText(LOCKED)).toBeInTheDocument();
-    expect(within(relay).getByRole("textbox", { name: "턴 상한" })).toHaveValue("3");
+    expect(within(relay).getByRole("textbox", { name: "턴 한도" })).toHaveValue("3");
     // 기본은 저장됐고, 잠긴 두 섹션은 막대에서 빠졌다
     expect(await within(basic).findByRole("status")).toHaveTextContent("저장했습니다");
     await waitFor(() => expect(screen.queryByText(/바뀐 항목/)).not.toBeInTheDocument());

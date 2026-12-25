@@ -90,7 +90,7 @@ function renderWithAdapter(ui: ReactNode, gateways: OpenClawGatewayStatus[]) {
 }
 
 describe("ConnectionDots", () => {
-  const NAME = / — Gateway: .+, 플러그인: /;
+  const NAME = /\. Gateway: .+, 플러그인: /;
   /** 사이드바 아래 연결 상태 단추 하나 — 보이는 글·아이콘·접근 이름을 한 번에 본다 */
   const status = () => screen.findByRole("button", { name: NAME });
   const icon = (button: HTMLElement) => button.querySelector("svg");
@@ -99,7 +99,7 @@ describe("ConnectionDots", () => {
   it("모두 연결이면 「연결됨」, 접근 이름은 보이는 글 뒤에 두 라벨을 잇는다", async () => {
     renderWithAdapter(<ConnectionDots />, [gw(), HOME()]);
     const button = await screen.findByRole("button", {
-      name: "연결됨 — Gateway: Gateway 연결됨, 플러그인: 플러그인 연결됨",
+      name: "연결됨. Gateway: Gateway 연결됨, 플러그인: 플러그인 연결됨",
     });
     expect(button).toHaveTextContent(/^연결됨$/);
     expect(dot(button)).toHaveClass("bg-ui-success-text");
@@ -111,9 +111,9 @@ describe("ConnectionDots", () => {
   it("켜진 Gateway 하나만 끊기면 「<이름> 끊김」과 경고 아이콘", async () => {
     const { push } = renderWithAdapter(<ConnectionDots />, [gw(), HOME({ gateway: "down", bridge: "down" })]);
     let button = await screen.findByRole("button", {
-      name: "집 끊김 — Gateway: Gateway 일부 끊김, 플러그인: 플러그인 일부 끊김",
+      name: "집 연결 끊김. Gateway: Gateway 일부 연결 끊김, 플러그인: 플러그인 일부 연결 끊김",
     });
-    expect(button).toHaveTextContent(/^집 끊김$/);
+    expect(button).toHaveTextContent(/^집 연결 끊김$/);
     expect(icon(button)).toHaveClass("text-ui-warn-text");
     expect(dot(button)).toBeNull();
 
@@ -122,9 +122,11 @@ describe("ConnectionDots", () => {
 
     // Gateway 가 하나뿐이고 그것이 끊기면 빨강 구간 — 같은 아이콘, 위험색
     push([gw({ gateway: "down", bridge: "down" })]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^사무실 끊김$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^사무실 연결 끊김$/));
     button = await status();
-    expect(button).toHaveAccessibleName("사무실 끊김 — Gateway: Gateway 끊김, 플러그인: 플러그인 끊김");
+    expect(button).toHaveAccessibleName(
+      "사무실 연결 끊김. Gateway: Gateway 연결 끊김, 플러그인: 플러그인 연결 끊김",
+    );
     expect(icon(button)).toHaveClass("text-ui-danger-text");
   });
 
@@ -133,35 +135,35 @@ describe("ConnectionDots", () => {
       gw({ id: "01a00000-0000-7000-8000-0000000000a3", name: "창고", ...over });
     const down = { gateway: "down", bridge: "down" } as const;
     const { push } = renderWithAdapter(<ConnectionDots />, [gw(), HOME(down), STORE(down)]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 일부 끊김$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 일부 연결 끊김$/));
     expect(icon(await status())).toHaveClass("text-ui-warn-text");
 
     push([gw(down), HOME(down)]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 끊김$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 연결 끊김$/));
     expect(icon(await status())).toHaveClass("text-ui-danger-text");
 
     // 플러그인도 같은 꼴
     push([gw({ bridge: "down" }), HOME()]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^사무실 플러그인 끊김$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^사무실 플러그인 연결 끊김$/));
     expect(await status()).toHaveAccessibleName(
-      "사무실 플러그인 끊김 — Gateway: Gateway 연결됨, 플러그인: 플러그인 일부 끊김",
+      "사무실 플러그인 연결 끊김. Gateway: Gateway 연결됨, 플러그인: 플러그인 일부 연결 끊김",
     );
     expect(icon(await status())).toHaveClass("text-ui-warn-text");
 
     push([gw({ bridge: "down" }), HOME({ bridge: "down" }), STORE()]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^플러그인 일부 끊김$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^플러그인 일부 연결 끊김$/));
 
     push([gw({ bridge: "down" }), HOME({ bridge: "down" })]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^플러그인 끊김$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^플러그인 연결 끊김$/));
     expect(icon(await status())).toHaveClass("text-ui-danger-text");
   });
 
   it("Gateway 문제가 플러그인 문제보다 먼저", async () => {
     // 사무실은 플러그인만, 집은 Gateway 가 끊겼다 — 보이는 글은 Gateway 쪽(집)
     renderWithAdapter(<ConnectionDots />, [gw({ bridge: "down" }), HOME({ gateway: "down" })]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^집 끊김$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^집 연결 끊김$/));
     expect(await status()).toHaveAccessibleName(
-      "집 끊김 — Gateway: Gateway 일부 끊김, 플러그인: 플러그인 일부 끊김",
+      "집 연결 끊김. Gateway: Gateway 일부 연결 끊김, 플러그인: 플러그인 일부 연결 끊김",
     );
   });
 
@@ -171,10 +173,10 @@ describe("ConnectionDots", () => {
     await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 없음$/));
     expect(dot(await status())).toHaveClass("bg-ui-muted/40");
     expect(await status()).toHaveAccessibleName(
-      "Gateway 없음 — Gateway: Gateway 없음, 플러그인: 플러그인 없음",
+      "Gateway 없음. Gateway: Gateway 없음, 플러그인: 플러그인 없음",
     );
 
-    // 꺼진 Gateway 의 플러그인은 늘 down 이다 — 세면 「플러그인 끊김」이 된다
+    // 꺼진 Gateway 의 플러그인은 늘 down 이다 — 세면 「플러그인 연결 끊김」이 된다
     push([off, HOME()]);
     await waitFor(async () => expect(await status()).toHaveTextContent(/^연결됨$/));
 
@@ -182,15 +184,15 @@ describe("ConnectionDots", () => {
     await waitFor(async () => expect(await status()).toHaveTextContent(/^Gateway 없음$/));
   });
 
-  it("wire 가 끊기면 「상태 모름」 회색 — 마지막 값을 초록으로 두지 않고, 다시 붙으면 돌아온다", async () => {
+  it("wire 가 끊기면 「상태 확인 불가」 회색 — 마지막 값을 초록으로 두지 않고, 다시 붙으면 돌아온다", async () => {
     renderWithAdapter(<ConnectionDots />, [gw()]);
     await waitFor(async () => expect(await status()).toHaveTextContent(/^연결됨$/));
 
     act(() => useWireStatus.getState().setStatus("reconnecting"));
     const button = await screen.findByRole("button", {
-      name: "상태 모름 — Gateway: Gateway 상태 모름, 플러그인: 플러그인 상태 모름",
+      name: "상태 확인 불가. Gateway: Gateway 상태 확인 불가, 플러그인: 플러그인 상태 확인 불가",
     });
-    expect(button).toHaveTextContent(/^상태 모름$/);
+    expect(button).toHaveTextContent(/^상태 확인 불가$/);
     expect(dot(button)).toHaveClass("bg-ui-muted/40");
     expect(icon(button)).toBeNull();
 
@@ -208,14 +210,14 @@ describe("ConnectionDots", () => {
       const button = await status();
       const text = button.textContent ?? "";
       expect(text).not.toBe("");
-      expect(button.getAttribute("aria-label")?.startsWith(`${text} — `)).toBe(true);
+      expect(button.getAttribute("aria-label")?.startsWith(`${text}. `)).toBe(true);
     };
     await starts();
     push([gw({ bridge: "down" }), HOME()]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^사무실 플러그인 끊김$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^사무실 플러그인 연결 끊김$/));
     await starts();
     act(() => useWireStatus.getState().setStatus("reconnecting"));
-    await waitFor(async () => expect(await status()).toHaveTextContent(/^상태 모름$/));
+    await waitFor(async () => expect(await status()).toHaveTextContent(/^상태 확인 불가$/));
     await starts();
   });
 
@@ -236,14 +238,14 @@ describe("ConnectionDots", () => {
     expect(button).toHaveFocus();
     const tip = await screen.findByRole("tooltip");
     const [gateway, bridge] = within(tip).getAllByRole("list");
-    expect(tip).toHaveTextContent("Gateway 일부 끊김");
+    expect(tip).toHaveTextContent("Gateway 일부 연결 끊김");
     expect(tip).toHaveTextContent("에이전트를 실행하는 OpenClaw Gateway");
-    expect(gateway).toHaveTextContent("사무실 — 연결됨");
-    expect(gateway).toHaveTextContent("집 — 다시 연결 중");
-    expect(gateway).toHaveTextContent("창고 — 꺼짐");
-    expect(tip).toHaveTextContent("플러그인 끊김");
-    expect(bridge).toHaveTextContent("사무실 — 끊김");
-    expect(bridge).toHaveTextContent("창고 — 꺼짐");
+    expect(gateway).toHaveTextContent("사무실: 연결됨");
+    expect(gateway).toHaveTextContent("집: 다시 연결 중");
+    expect(gateway).toHaveTextContent("창고: 꺼짐");
+    expect(tip).toHaveTextContent("플러그인 연결 끊김");
+    expect(bridge).toHaveTextContent("사무실: 연결 끊김");
+    expect(bridge).toHaveTextContent("창고: 꺼짐");
     // 단추는 하나 — 탭을 한 번 더 누르면 밖으로 나간다
     await userEvent.tab();
     expect(button).not.toHaveFocus();
@@ -252,20 +254,20 @@ describe("ConnectionDots", () => {
   it("긴 Gateway 이름은 말줄임 — 단추가 사이드바 밖으로 나가지 않는다", async () => {
     const long = "아주아주아주아주아주아주아주아주긴이름의OpenClawGateway서버".repeat(3);
     renderWithAdapter(<ConnectionDots />, [gw(), HOME({ name: long, gateway: "down", bridge: "down" })]);
-    await waitFor(async () => expect(await status()).toHaveTextContent(`${long} 끊김`));
+    await waitFor(async () => expect(await status()).toHaveTextContent(`${long} 연결 끊김`));
     const button = await status();
     // 사이드바(260px) 안에 머문다 — 단추는 폭 상한·min-w-0, 글은 말줄임
     expect(button).toHaveClass("min-w-0");
     expect(button.className).toMatch(/\bmax-w-/);
-    expect(screen.getByText(`${long} 끊김`)).toHaveClass("truncate");
+    expect(screen.getByText(`${long} 연결 끊김`)).toHaveClass("truncate");
   });
 });
 
 describe("Banners", () => {
   const WIRE_RECONNECTING = "서버에 다시 연결하는 중…";
-  const DOWN_OFFICE = "OpenClaw Gateway 「사무실」에 연결되지 않아 그 Gateway 의 에이전트가 답하지 못합니다";
-  const DOWN_TWO = "OpenClaw Gateway 2개에 연결되지 않아 그 Gateway 의 에이전트가 답하지 못합니다";
-  const REJECTED = `실시간 연결이 거부되었습니다 — 이 주소(${window.location.origin})가 서버의 PUBLIC_URL 과 다릅니다`;
+  const DOWN_OFFICE = "OpenClaw Gateway ‘사무실’에 연결되지 않아 그 Gateway의 에이전트가 답하지 못합니다";
+  const DOWN_TWO = "OpenClaw Gateway 2개에 연결되지 않아 그 Gateway의 에이전트가 답하지 못합니다";
+  const REJECTED = `실시간으로 연결하지 못했습니다. 이 주소(${window.location.origin})가 서버의 PUBLIC_URL과 다릅니다.`;
   const openclawBanner = () => screen.queryByText(/OpenClaw Gateway/);
 
   const setWire = (s: WireStatus) => act(() => useWireStatus.getState().setStatus(s));
@@ -288,13 +290,13 @@ describe("Banners", () => {
     expect(status).toBeEmptyDOMElement();
 
     setWire("protocol_mismatch");
-    expect(screen.getByRole("alert")).toHaveTextContent("서버가 새 버전입니다.");
-    expect(screen.getByRole("alert")).toHaveTextContent("앱을 새로고침하세요");
+    expect(screen.getByRole("alert")).toHaveTextContent("새 버전이 있습니다.");
+    expect(screen.getByRole("alert")).toHaveTextContent("새로고침하세요");
     expect(within(screen.getByRole("alert")).getByRole("button", { name: "새로고침" })).toBeInTheDocument();
 
     setWire("rejected");
     expect(screen.getByRole("alert")).toHaveTextContent(REJECTED);
-    expect(screen.queryByText("앱을 새로고침하세요")).not.toBeInTheDocument();
+    expect(screen.queryByText("새로고침하세요")).not.toBeInTheDocument();
     // 내용이 바뀌어도 영역은 처음 그 요소 그대로 — 스크린 리더는 새로 끼운 라이브 영역을 놓칠 수 있다
     expect(screen.getByRole("status")).toBe(status);
     expect(screen.getByRole("alert")).toBe(alert);
@@ -305,7 +307,7 @@ describe("Banners", () => {
     vi.stubGlobal("location", { ...window.location, origin: "https://chat.example.com" });
     setWire("rejected");
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "실시간 연결이 거부되었습니다 — 이 주소(https://chat.example.com)가 서버의 PUBLIC_URL 과 다릅니다",
+      "실시간으로 연결하지 못했습니다. 이 주소(https://chat.example.com)가 서버의 PUBLIC_URL과 다릅니다.",
     );
     expect(screen.getByRole("alert")).not.toHaveTextContent("localhost:5173");
   });
@@ -335,7 +337,7 @@ describe("Banners", () => {
   it("둘 이상 끊기면 「Gateway 2개」로 묶는다", async () => {
     renderWithAdapter(<Banners />, [gw({ gateway: "down", bridge: "down" }), HOME({ bridge: "down" })]);
     expect(await screen.findByText(DOWN_TWO, { exact: false })).toBeInTheDocument();
-    expect(screen.queryByText(/「사무실」/)).toBeNull();
+    expect(screen.queryByText(/‘사무실’/)).toBeNull();
   });
 
   it("「연결 설정 보기」는 owner 에게만 — 끊긴 Gateway 가 하나면 그 Gateway 상세로", async () => {
@@ -371,10 +373,10 @@ describe("Banners", () => {
     push([gw({ enabled: false, gateway: "disabled", bridge: "down" })]);
     await waitFor(() => expect(openclawBanner()).not.toBeInTheDocument());
     push([gw({ enabled: false, gateway: "disabled", bridge: "down" }), HOME({ gateway: "down" })]);
-    expect(await screen.findByText(/「집」에 연결되지 않아/)).toBeInTheDocument();
+    expect(await screen.findByText(/‘집’에 연결되지 않아/)).toBeInTheDocument();
   });
 
-  it("wire 가 끊기면 OpenClaw 배너를 띄우지 않는다 — 마지막 값은 「모름」이고 끊김 배너가 사정을 알린다(점과 같은 규칙)", async () => {
+  it("wire 가 끊기면 OpenClaw 배너를 띄우지 않는다 — 마지막 값은 「알 수 없음」이고 끊김 배너가 사정을 알린다(점과 같은 규칙)", async () => {
     const { push } = renderWithAdapter(<Banners />, [gw({ gateway: "down" })]);
     expect(await screen.findByText(DOWN_OFFICE, { exact: false })).toBeInTheDocument();
 
@@ -1050,10 +1052,10 @@ describe("참여자 단추 [UI 시안 03]", () => {
     expect(within(agents).getByRole("button", { name: "@coder 설정" })).toBeInTheDocument();
     expect(within(agents).queryByRole("button", { name: "@dev 설정" })).toBeNull();
     // 검색은 이름·핸들
-    await userEvent.type(within(dialog).getByRole("searchbox", { name: "참여자 찾기" }), "MI");
+    await userEvent.type(within(dialog).getByRole("searchbox", { name: "참여자 검색" }), "MI");
     expect(within(people).queryByText("주인")).toBeNull();
     expect(within(people).getByText("미아")).toBeInTheDocument();
-    expect(within(agents).getByText("맞는 참여자가 없습니다")).toBeInTheDocument();
+    expect(within(agents).getByText("검색 결과가 없습니다")).toBeInTheDocument();
   });
 
   it("넣을 작성기가 없는 자리(닫힌 세션·보관 채널 — 작성기가 등록하지 않는다)에는 「멘션」이 없고, 작성기가 붙으면 생긴다", async () => {

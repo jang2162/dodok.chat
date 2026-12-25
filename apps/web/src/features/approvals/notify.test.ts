@@ -39,7 +39,7 @@ it("권한이 granted 이고 다른 채널을 보고 있으면 띄운다", () =>
   const { made } = notifications("granted");
   expect(notifyApproval(approval({ toolName: "Write" }), away())).toBe(true);
   expect(made).toHaveLength(1);
-  expect(made[0]?.title).toBe("승인 필요 — @dev 가 Write 를 실행하려 합니다");
+  expect(made[0]?.title).toBe("승인 필요. @dev가 Write를 실행하려고 합니다");
 });
 
 it("[결정 8] 이 기기에 푸시가 켜져 있으면 탭 안 알림은 쉰다 — 같은 승인이 두 번 울리지 않게", () => {
@@ -136,19 +136,17 @@ it("알림에 인자·설명을 싣지 않는다 — 잠금 화면에도 뜬다"
 
 it("핸들·툴 이름을 모르면 조사까지 맞춘 일반 문구", () => {
   expect(approvalNotifyTitle({ toolName: undefined }, undefined)).toBe(
-    "승인 필요 — 에이전트가 도구를 실행하려 합니다",
+    "승인 필요. 에이전트가 도구를 실행하려고 합니다",
   );
-  expect(approvalNotifyTitle({ toolName: "Bash" }, "fin")).toBe(
-    "승인 필요 — @fin 이 Bash 를 실행하려 합니다",
-  );
+  expect(approvalNotifyTitle({ toolName: "Bash" }, "fin")).toBe("승인 필요. @fin이 Bash를 실행하려고 합니다");
 });
 
-it("확인 카드(dodok_control)는 도구 이름 대신 고정 문구 — 「확인 필요 — @<에이전트> 가 채널 설정을 바꾸려 합니다」", () => {
+it("확인 카드(dodok_control)는 도구 이름 대신 고정 문구 — 「확인 필요. @<에이전트> 가 채널 설정을 변경하려고 합니다」", () => {
   expect(approvalNotifyTitle({ toolName: "update_channel", kind: "dodok_control" }, "dev")).toBe(
-    "확인 필요 — @dev 가 채널 설정을 바꾸려 합니다",
+    "확인 필요. @dev가 채널 설정을 변경하려고 합니다",
   );
   expect(approvalNotifyTitle({ toolName: "update_channel", kind: "dodok_control" }, undefined)).toBe(
-    "확인 필요 — 에이전트가 채널 설정을 바꾸려 합니다",
+    "확인 필요. 에이전트가 채널 설정을 변경하려고 합니다",
   );
   // 알림 본체도 같은 제목을 쓴다
   const { made } = notifications("granted");
@@ -156,7 +154,7 @@ it("확인 카드(dodok_control)는 도구 이름 대신 고정 문구 — 「�
     { ...approval(), kind: "dodok_control", toolName: "update_channel" },
     away({ handle: "dev" }),
   );
-  expect(made[0]?.title).toBe("확인 필요 — @dev 가 채널 설정을 바꾸려 합니다");
+  expect(made[0]?.title).toBe("확인 필요. @dev가 채널 설정을 변경하려고 합니다");
 });
 
 it("같은 승인은 알림 tag 가 같다 — 쌓이지 않는다", () => {

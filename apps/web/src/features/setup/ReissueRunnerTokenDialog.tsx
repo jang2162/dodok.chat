@@ -10,7 +10,7 @@ import { RunnerQuickStart } from "./RunnerSection";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /**
- * 「다시 발급」(러너 일반화 계획 판정 PR7, owner) — 확인 → 새 원문을 한 번. 같은 러너(행)라 프로젝트·에이전트는 그대로 남고, 옛 원문의
+ * 「재발급」(러너 일반화 계획 판정 PR7, owner) — 확인 → 새 원문을 한 번. 같은 러너(행)라 프로젝트·에이전트는 그대로 남고, 옛 원문의
  * 러너는 곧바로 끊긴다(그 러너의 열린 런은 「다시 실행」 카드). 원문이 보이는 동안의 규칙은 발급 대화상자와 같다(`IssuedToken`).
  * 확인 버튼은 요청이 나가 있는 동안 막는다 — 두 번 나가면 먼저 받은 원문은 이미 죽어 있다(`useReissueRunnerToken`)
  */
@@ -59,25 +59,25 @@ export function ReissueRunnerTokenDialog({
         size="sm"
         color="neutral"
         ref={trigger}
-        aria-label={`${token.label} 다시 발급`}
+        aria-label={`${token.label} 재발급`}
         onClick={() => setOpen(true)}
       >
-        다시 발급
+        재발급
       </Button>
       <AppDialog
         open={open}
         onOpenChange={onOpenChange}
         title={
           issued
-            ? `「${issued.record.label}」 토큰을 다시 발급했습니다`
-            : `「${token.label}」 러너 토큰을 다시 발급할까요?`
+            ? `‘${issued.record.label}’ 토큰을 재발급했습니다`
+            : `‘${token.label}’ 러너 토큰을 재발급할까요?`
         }
         description={
           issued
             ? ISSUED_ONCE
             : connected
-              ? "옛 토큰은 곧바로 안 통하고 지금 붙은 러너가 끊깁니다."
-              : "옛 토큰은 곧바로 안 통합니다."
+              ? "기존 토큰은 바로 폐기되고 연결된 러너가 끊깁니다."
+              : "기존 토큰은 바로 폐기됩니다."
         }
         returnFocus={trigger}
         showCloseButton={!issued}
@@ -96,7 +96,7 @@ export function ReissueRunnerTokenDialog({
           <div className="grid gap-4">
             {revokedMeanwhile && (
               <p role="alert" className="text-sm text-ui-danger-text">
-                폐기한 토큰은 다시 발급할 수 없습니다 — 새 러너 토큰을 발급하세요.
+                폐기한 토큰은 재발급할 수 없습니다. 새 러너 토큰을 발급하세요.
               </p>
             )}
             <DialogActions>
@@ -104,7 +104,7 @@ export function ReissueRunnerTokenDialog({
                 취소
               </Button>
               <Button disabled={isPending} onClick={() => reissue(token.id)}>
-                {isPending ? "발급하는 중…" : "다시 발급"}
+                {isPending ? "발급하는 중…" : "재발급"}
               </Button>
             </DialogActions>
           </div>

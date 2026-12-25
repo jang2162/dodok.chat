@@ -7,7 +7,7 @@ import { ToolDiff } from "./ToolDiff";
 import { parseToolView, type ToolOutcome, type ToolView, toolLabel, toolOutcome } from "./toolView";
 
 /** 잘린 인자·결과에 붙는 한 줄(Gateway 가 380자 초과분을 잘라 준다 — 설계 5.2) */
-export const TRUNCATED_NOTE = "잘렸습니다";
+export const TRUNCATED_NOTE = "일부만 표시";
 
 /**
  * 줄 앞의 상태 원 — 활동 탭 타임라인의 세로 선이 이 원들을 잇는다(재설계 스펙 목표 7). 바탕을 칠해 선이 원 뒤로 지나가게 한다.
@@ -146,7 +146,7 @@ export function ToolCallRow({ row, live, approved }: { row: ToolRow; live: boole
               <RawArgs args={row.args} />
             </>
           ) : (
-            <Raw what="인자" text={row.args} />
+            <Raw what="인수" text={row.args} />
           )}
           <Raw what="결과" text={row.result} />
         </div>

@@ -142,12 +142,12 @@ describe("목록", () => {
     expect(morning.getByText(/매주 월요일 09:00/)).toBeInTheDocument();
     // 뉴욕 09:00(EDT) — 브라우저 시간대가 아니라 워크스페이스 시간대로 센다
     expect(await morning.findByText(/다음 실행 10월 12일 \(월\) 오전 9:00/)).toBeInTheDocument();
-    expect(morning.getByText(/마지막 실행 10월 5일 \(월\) 오전 9:00 · 성공/)).toBeInTheDocument();
+    expect(morning.getByText(/마지막 실행 10월 5일 \(월\) 오전 9:00 · 완료/)).toBeInTheDocument();
     const hook = await rowOf("배포 알림");
     expect(hook.getByText("웹훅")).toBeInTheDocument();
     expect(hook.getByText("#ops")).toBeInTheDocument();
     expect(hook.getByText("…/hooks/whk_abc123…")).toBeInTheDocument();
-    expect(hook.getByText("아직 실행하지 않았습니다")).toBeInTheDocument();
+    expect(hook.getByText("실행 기록 없음")).toBeInTheDocument();
     const hourly = await rowOf("매시 확인");
     expect(hourly.getByText(/매시간 15분/)).toBeInTheDocument();
     expect(hourly.getByText("꺼짐")).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe("목록", () => {
     renderRoute(PATH);
     const row = await rowOf("아침 점검");
     expect(await row.findByText(/다음 실행 알 수 없음/)).toBeInTheDocument();
-    expect(row.getByText("마지막 실행 알 수 없음 · 성공")).toBeInTheDocument();
+    expect(row.getByText("마지막 실행 알 수 없음 · 완료")).toBeInTheDocument();
     expect(row.queryByText(/…$/)).toBeNull();
   });
 
@@ -199,10 +199,12 @@ describe("목록", () => {
     renderRoute(PATH);
     const check = await rowOf("점검");
     const warnings = check.getByRole("list", { name: "경고" });
-    expect(within(warnings).getByText("문구의 @dev 가 이 채널에 없습니다")).toBeInTheDocument();
-    expect(within(warnings).getByText("문구의 @fin 이 이 채널에 없습니다")).toBeInTheDocument();
-    expect(within(warnings).getByText("문구의 @ops 가 꺼져 있거나 삭제되었습니다")).toBeInTheDocument();
-    expect(within(warnings).getByText("문구의 @nobody 를 찾을 수 없습니다")).toBeInTheDocument();
+    expect(within(warnings).getByText("메시지에서 멘션한 @dev가 이 채널에 없습니다")).toBeInTheDocument();
+    expect(within(warnings).getByText("메시지에서 멘션한 @fin이 이 채널에 없습니다")).toBeInTheDocument();
+    expect(
+      within(warnings).getByText("메시지에서 멘션한 @ops가 꺼져 있거나 삭제되었습니다"),
+    ).toBeInTheDocument();
+    expect(within(warnings).getByText("메시지에서 멘션한 @nobody를 찾을 수 없습니다")).toBeInTheDocument();
     const archived = await rowOf("보관된 곳");
     expect(archived.getByText("채널이 보관되었습니다")).toBeInTheDocument();
     expect(await archived.findByText("#old")).toBeInTheDocument();
@@ -225,7 +227,7 @@ describe("목록", () => {
       "aria-disabled",
     );
     release();
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("「점검」을 게시했습니다"));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("‘점검’을 게시했습니다"));
     await waitFor(() => expect(run).not.toHaveAttribute("aria-disabled"));
     expect(server.writes()).toEqual([
       { method: "POST", url: `/api/v1/automations/${uid(501)}/run`, body: undefined },
@@ -330,13 +332,13 @@ describe("목록", () => {
     const server = stubAutomationsServer({ automations: [automationOf(1, { name: "점검" })] });
     renderRoute(PATH);
     await user().click((await rowOf("점검")).getByRole("button", { name: "삭제" }));
-    const ask = await screen.findByRole("alertdialog", { name: "자동화 삭제" });
-    expect(within(ask).getByText("「점검」 자동화를 삭제합니다.")).toBeInTheDocument();
+    const ask = await screen.findByRole("alertdialog", { name: "‘점검’ 자동화를 삭제할까요?" });
+    expect(within(ask).getByText("되돌릴 수 없습니다.")).toBeInTheDocument();
     await user().click(within(ask).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(server.writes()).toEqual([]);
     await user().click((await rowOf("점검")).getByRole("button", { name: "삭제" }));
-    const again = await screen.findByRole("alertdialog", { name: "자동화 삭제" });
+    const again = await screen.findByRole("alertdialog", { name: "‘점검’ 자동화를 삭제할까요?" });
     await user().click(within(again).getByRole("button", { name: "삭제" }));
     await waitFor(() => expect(screen.queryByRole("listitem", { name: "점검" })).toBeNull());
     expect(server.writes()).toEqual([
@@ -351,12 +353,12 @@ describe("목록", () => {
     renderRoute(PATH);
     const remove = (await rowOf("다른 것")).getByRole("button", { name: "삭제" });
     await user().click(remove);
-    const ask = await screen.findByRole("alertdialog", { name: "자동화 삭제" });
+    const ask = await screen.findByRole("alertdialog", { name: "‘다른 것’ 자동화를 삭제할까요?" });
     await user().click(within(ask).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(remove).toHaveFocus());
     await user().click(remove);
-    await screen.findByRole("alertdialog", { name: "자동화 삭제" });
+    await screen.findByRole("alertdialog", { name: "‘다른 것’ 자동화를 삭제할까요?" });
     await user().keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await waitFor(() => expect(remove).toHaveFocus());
@@ -374,7 +376,9 @@ describe("목록", () => {
     const removeOf = async (name: string) => (await rowOf(name)).getByRole("button", { name: "삭제" });
     async function remove(name: string) {
       await user().click(await removeOf(name));
-      const ask = await screen.findByRole("alertdialog", { name: "자동화 삭제" });
+      const ask = await screen.findByRole("alertdialog", {
+        name: `‘${name}’ 자동화를 삭제할까요?`,
+      });
       await user().click(within(ask).getByRole("button", { name: "삭제" }));
       await waitFor(() => expect(screen.queryByRole("listitem", { name })).toBeNull());
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -386,7 +390,7 @@ describe("목록", () => {
     await remove("다");
     await waitFor(() => expect(first).toHaveFocus());
     await remove("가");
-    expect(await screen.findByText(/아직 자동화가 없습니다/)).toBeInTheDocument();
+    expect(await screen.findByText(/자동화가 없습니다/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "만들기" })).toHaveFocus());
   });
 });
@@ -398,7 +402,7 @@ describe("만들기·수정 대화상자", () => {
     const dialog = await openCreate();
     const submit = within(dialog).getByRole("button", { name: "만들기" });
     expect(submit).toBeDisabled();
-    await user().type(within(dialog).getByRole("textbox", { name: "문구" }), "점검해 줘");
+    await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "점검해 줘");
     expect(submit).toBeDisabled();
     const name = within(dialog).getByRole("textbox", { name: "이름" });
     await user().type(name, "   ");
@@ -413,7 +417,7 @@ describe("만들기·수정 대화상자", () => {
     const dialog = await openCreate();
     const submit = within(dialog).getByRole("button", { name: "만들기" });
     await user().type(within(dialog).getByRole("textbox", { name: "이름" }), "아침");
-    await user().type(within(dialog).getByRole("textbox", { name: "문구" }), "점검해 줘");
+    await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "점검해 줘");
     expect(submit).toBeEnabled();
     fireEvent.change(within(dialog).getByLabelText("시각"), { target: { value: "" } });
     expect(submit).toBeDisabled();
@@ -447,7 +451,7 @@ describe("만들기·수정 대화상자", () => {
     const dialog = await openCreate();
     await user().type(within(dialog).getByRole("textbox", { name: "이름" }), "아침 점검");
     await user().selectOptions(within(dialog).getByRole("combobox", { name: "채널" }), OPS_CHANNEL.id);
-    await user().type(within(dialog).getByRole("textbox", { name: "문구" }), "어제 로그 점검해 줘");
+    await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "어제 로그 점검해 줘");
     await user().selectOptions(within(dialog).getByRole("combobox", { name: "반복" }), "weekly");
     await user().selectOptions(within(dialog).getByRole("combobox", { name: "요일" }), "1");
     fireEvent.change(within(dialog).getByLabelText("시각"), { target: { value: "09:30" } });
@@ -474,7 +478,7 @@ describe("만들기·수정 대화상자", () => {
     renderRoute(PATH);
     const dialog = await openCreate();
     await user().type(within(dialog).getByRole("textbox", { name: "이름" }), "매시 확인");
-    await user().type(within(dialog).getByRole("textbox", { name: "문구" }), "확인해 줘");
+    await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "확인해 줘");
     await user().selectOptions(within(dialog).getByRole("combobox", { name: "반복" }), "hourly");
     await user().selectOptions(within(dialog).getByRole("combobox", { name: "분" }), "15");
     await user().click(within(dialog).getByRole("button", { name: "만들기" }));
@@ -509,7 +513,7 @@ describe("만들기·수정 대화상자", () => {
     const dialog = await openCreate();
     await user().type(within(dialog).getByRole("textbox", { name: "이름" }), "배포 알림");
     await user().click(within(dialog).getByRole("radio", { name: "웹훅" }));
-    await user().type(within(dialog).getByRole("textbox", { name: "문구" }), "배포가 끝났습니다");
+    await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "배포가 끝났습니다");
     await user().click(within(dialog).getByRole("button", { name: "만들기" }));
     await within(dialog).findByRole("button", { name: "만드는 중…" });
     await user().keyboard("{Escape}");
@@ -527,10 +531,10 @@ describe("만들기·수정 대화상자", () => {
     const dialog = await openCreate();
     await user().type(within(dialog).getByRole("textbox", { name: "이름" }), "배포 알림");
     await user().click(within(dialog).getByRole("radio", { name: "웹훅" }));
-    await user().type(within(dialog).getByRole("textbox", { name: "문구" }), "배포가 끝났습니다");
+    await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "배포가 끝났습니다");
     await user().click(within(dialog).getByRole("button", { name: "만들기" }));
     expect(await within(dialog).findByText(WEBHOOK_URL)).toBeInTheDocument();
-    expect(within(dialog).getByText("닫으면 다시 볼 수 없습니다.")).toBeInTheDocument();
+    expect(within(dialog).getByText("지금만 볼 수 있습니다.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "주소 복사" })).toBeInTheDocument();
     expect(server.writes()[0]?.body).toEqual({
       kind: "webhook",
@@ -580,12 +584,12 @@ describe("만들기·수정 대화상자", () => {
     const leaks = () => watch(app);
     await user().click((await rowOf("배포 알림")).getByRole("button", { name: "수정" }));
     const dialog = await screen.findByRole("dialog", { name: "자동화 수정" });
-    await user().click(within(dialog).getByRole("button", { name: "주소 다시 만들기" }));
-    expect(within(dialog).getByText(/옛 주소는 곧바로 쓸 수 없게 됩니다/)).toBeInTheDocument();
+    await user().click(within(dialog).getByRole("button", { name: "주소 재발급" }));
+    expect(within(dialog).getByText(/기존 주소는 바로 사용할 수 없게 됩니다/)).toBeInTheDocument();
     expect(server.writes()).toEqual([]);
-    await user().click(within(dialog).getByRole("button", { name: "다시 만들기" }));
+    await user().click(within(dialog).getByRole("button", { name: "재발급" }));
     expect(await within(dialog).findByText(REISSUED_URL)).toBeInTheDocument();
-    expect(within(dialog).getByText("닫으면 다시 볼 수 없습니다.")).toBeInTheDocument();
+    expect(within(dialog).getByText("지금만 볼 수 있습니다.")).toBeInTheDocument();
     expect(server.writes()).toEqual([
       { method: "POST", url: `/api/v1/automations/${hook.id}/token`, body: undefined },
     ]);
@@ -597,12 +601,12 @@ describe("만들기·수정 대화상자", () => {
     expect(leaks()).toEqual([]);
   });
 
-  it("예약 자동화에는 「주소 다시 만들기」가 없다", async () => {
+  it("예약 자동화에는 「주소 재발급」가 없다", async () => {
     stubAutomationsServer({ automations: [automationOf(1, { name: "점검" })] });
     renderRoute(PATH);
     await user().click((await rowOf("점검")).getByRole("button", { name: "수정" }));
     const dialog = await screen.findByRole("dialog", { name: "자동화 수정" });
-    expect(within(dialog).queryByRole("button", { name: "주소 다시 만들기" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "주소 재발급" })).toBeNull();
   });
 
   it("이름이 겹치면(409) 이름 칸에 알린다 — 대화상자는 그대로, 전역 토스트 없음", async () => {
@@ -620,7 +624,7 @@ describe("만들기·수정 대화상자", () => {
     const dialog = await openCreate();
     const name = within(dialog).getByRole("textbox", { name: "이름" });
     await user().type(name, "점검");
-    await user().type(within(dialog).getByRole("textbox", { name: "문구" }), "점검해 줘");
+    await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "점검해 줘");
     await user().click(within(dialog).getByRole("button", { name: "만들기" }));
     expect(await within(dialog).findByText("같은 이름의 자동화가 있습니다")).toBeInTheDocument();
     expect(name).toHaveAttribute("aria-invalid", "true");
@@ -632,7 +636,7 @@ describe("만들기·수정 대화상자", () => {
     stubAutomationsServer();
     renderRoute(PATH);
     const dialog = await openCreate();
-    const body = within(dialog).getByRole("textbox", { name: "문구" });
+    const body = within(dialog).getByRole("textbox", { name: "메시지" });
     await user().type(body, "@d");
     const list = await screen.findByRole("listbox", { name: "멘션 후보" });
     expect(within(list).getByRole("option", { name: /@dev/ })).toBeInTheDocument();
@@ -654,7 +658,7 @@ describe("만들기·수정 대화상자", () => {
       stubAutomationsServer();
       renderRoute(PATH);
       const dialog = await openCreate();
-      await user().type(within(dialog).getByRole("textbox", { name: "문구" }), "@d");
+      await user().type(within(dialog).getByRole("textbox", { name: "메시지" }), "@d");
       const option = within(await screen.findByRole("listbox", { name: "멘션 후보" })).getByRole("option", {
         name: /@dev/,
       });
@@ -670,7 +674,7 @@ describe("만들기·수정 대화상자", () => {
     stubAutomationsServer();
     renderRoute(PATH);
     const dialog = await openCreate();
-    const body = within(dialog).getByRole("textbox", { name: "문구" });
+    const body = within(dialog).getByRole("textbox", { name: "메시지" });
     const head = "x".repeat(3996);
     body.focus();
     fireEvent.change(body, { target: { value: `${head} @d` } });
@@ -695,7 +699,7 @@ describe("만들기·수정 대화상자", () => {
     const dialog = await screen.findByRole("dialog", { name: "자동화 수정" });
     const name = within(dialog).getByRole("textbox", { name: "이름" });
     expect(name).toHaveValue("점검");
-    expect(within(dialog).getByRole("textbox", { name: "문구" })).toHaveValue("@dev 어제 로그");
+    expect(within(dialog).getByRole("textbox", { name: "메시지" })).toHaveValue("@dev 어제 로그");
     expect(within(dialog).getByRole("combobox", { name: "반복" })).toHaveValue("weekdays");
     expect(within(dialog).getByLabelText("시각")).toHaveValue("08:00");
     expect(within(dialog).queryByRole("radio", { name: "웹훅" })).toBeNull();

@@ -121,7 +121,7 @@ describe("Gateway 추가", () => {
     renderNew();
     const dialog = await openAdd();
     await userEvent.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect(within(dialog).getByLabelText("이름")).toHaveAccessibleDescription("이름은 1~32자로 적어 주세요.");
+    expect(within(dialog).getByLabelText("이름")).toHaveAccessibleDescription("이름은 1~32자로 입력하세요.");
     expect(within(dialog).getByLabelText("주소")).toHaveAccessibleDescription(
       "ws:// 또는 wss:// 로 시작하는 주소를 입력하세요.",
     );
@@ -131,7 +131,7 @@ describe("Gateway 추가", () => {
 
   it.each([
     ["http://", "http://gateway.example.com", "ws:// 또는 wss:// 로 시작하는 주소를 입력하세요."],
-    ["사용자 정보", "wss://u:p@gateway.example.com", "주소에 사용자 이름·비밀번호를 넣을 수 없습니다."],
+    ["사용자 정보", "wss://u:p@gateway.example.com", "주소에 사용자 이름·비밀번호를 넣을 수 없습니다"],
   ])("주소 — %s 는 거절한다", async (_name, url, message) => {
     const server = stubSetupServer();
     renderNew();
@@ -153,7 +153,7 @@ describe("Gateway 추가", () => {
     await userEvent.type(within(dialog).getByLabelText("주소"), "wss://a.example.com");
     await userEvent.type(within(dialog).getByLabelText("토큰"), "t");
     await userEvent.click(within(dialog).getByRole("button", { name: "추가" }));
-    expect(within(dialog).getByLabelText("이름")).toHaveAccessibleDescription("이름은 1~32자로 적어 주세요.");
+    expect(within(dialog).getByLabelText("이름")).toHaveAccessibleDescription("이름은 1~32자로 입력하세요.");
     expect(server.count("POST", "/api/v1/gateways")).toBe(0);
   });
 
@@ -174,7 +174,7 @@ describe("Gateway 추가", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "추가" }));
     await waitFor(() =>
       expect(within(dialog).getByLabelText("이름")).toHaveAccessibleDescription(
-        "이미 쓰이는 이름입니다 — 다른 이름을 입력하세요.",
+        "이미 사용 중인 이름입니다. 다른 이름을 입력하세요.",
       ),
     );
     expect(dialog).not.toHaveTextContent("already used");
@@ -215,7 +215,7 @@ describe("두 번 보내지 않기(태스크 6 리뷰 Minor 1)", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "추가" }));
     await waitFor(() =>
       expect(within(dialog).getByLabelText("이름")).toHaveAccessibleDescription(
-        "이미 쓰이는 이름입니다 — 다른 이름을 입력하세요.",
+        "이미 사용 중인 이름입니다. 다른 이름을 입력하세요.",
       ),
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "추가" }));

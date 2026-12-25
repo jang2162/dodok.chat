@@ -21,7 +21,7 @@ export function ceilingBlockedText(
     return agent ? [`@${agent.handle}`] : [];
   });
   const list = names.length > 0 ? names.join(", ") : `${agentIds.length}개`;
-  return `이 러너의 설정이 허용하지 않는 에이전트가 있습니다: ${list} — 먼저 권한·도구를 낮추거나 보관하세요`;
+  return `이 러너에서 허용하지 않는 에이전트가 있습니다: ${list}. 권한과 도구를 줄이거나 보관하세요.`;
 }
 
 /** 옮기기 실패 문구 — 서버 문구는 보이지 않는다 */
@@ -33,12 +33,12 @@ function moveError(e: unknown, agents: readonly Agent[] | undefined): string {
     if (e.code === "VALIDATION" && details.field === "runnerId" && Array.isArray(details.agentIds))
       return ceilingBlockedText(details.agentIds.map(String), agents);
     if (e.code === "VALIDATION" && typeof details.reason === "string" && details.reason in CHECK_REASON)
-      return `옮길 러너에서 이 자리를 쓸 수 없습니다 — ${CHECK_REASON[details.reason as keyof typeof CHECK_REASON]}`;
+      return `이동할 러너에서 이 위치를 사용할 수 없습니다. ${CHECK_REASON[details.reason as keyof typeof CHECK_REASON]}`;
     if (e.code === "CONFLICT")
-      return "옮길 러너에 같은 자리의 프로젝트가 이미 있거나, 토큰이 폐기된 러너입니다";
-    if (e.code === "NOT_FOUND") return "프로젝트나 러너가 이미 없습니다 — 목록을 다시 보세요";
+      return "이동할 러너의 같은 위치에 프로젝트가 이미 있거나 러너 토큰이 폐기되었습니다";
+    if (e.code === "NOT_FOUND") return "프로젝트나 러너가 없습니다. 목록을 새로고침하세요.";
   }
-  return "옮기지 못했습니다 — 다시 시도하세요";
+  return "이동하지 못했습니다. 다시 시도하세요.";
 }
 
 /**
@@ -61,7 +61,7 @@ export function MoveProjectDialog({
   afterMove: () => HTMLElement | null;
   /**
    * 다른 곳(프로젝트 줄의 「⋯」 메뉴)이 여닫는다 — 주면 이 컴포넌트는 트리거 단추를 그리지 않고, 닫히면 초점을 `returnFocus` 로 돌린다.
-   * 주지 않으면 지금처럼 「옮기기」 단추를 스스로 그린다
+   * 주지 않으면 지금처럼 「이동」 단추를 스스로 그린다
    */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -107,7 +107,7 @@ export function MoveProjectDialog({
     sending.current = true;
     setError(undefined);
     // 옮긴 목록이 다시 오면 이 줄(과 대화상자)이 먼저 사라진다 — 언마운트된 컴포넌트에는 mutate 의 콜백이 불리지 않으므로
-    // mutateAsync 로 이어 초점을 직접 옮긴다. 실패면 누른 「옮기기」가 기다리는 동안 잠겨 초점이 body 로 떨어졌다 — 그 버튼은 실패 뒤에도
+    // mutateAsync 로 이어 초점을 직접 옮긴다. 실패면 누른 「이동」가 기다리는 동안 잠겨 초점이 body 로 떨어졌다 — 그 버튼은 실패 뒤에도
     // 잠겨 있을 수 있으므로(옮길 러너가 끊겨 고른 것이 사라짐) 잠기지 않는 오류 줄로 옮긴다(아래 효과 — 오류가 그려진 뒤)
     move.mutateAsync({ id: project.id, runnerId: picked.id }).then(
       () => {
@@ -132,26 +132,26 @@ export function MoveProjectDialog({
           size="sm"
           color="neutral"
           ref={trigger}
-          aria-label={`${project.label} (${projectPlace(project)}) 옮기기`}
+          aria-label={`${project.label} (${projectPlace(project)}) 이동`}
           onClick={() => onOpenChange(true)}
         >
-          옮기기
+          이동
         </Button>
       )}
       <AppDialog
         open={open}
         onOpenChange={onOpenChange}
-        title={<>「{project.label}」 다른 러너로 옮기기</>}
-        description="프로젝트와 그 에이전트가 함께 옮겨 갑니다."
+        title={<>‘{project.label}’ 다른 러너로 이동</>}
+        description="프로젝트의 에이전트도 함께 이동합니다."
         onClosed={() => (moved.current ? afterMove() : (returnFocus?.current ?? trigger.current))?.focus()}
         busy={move.isPending}
       >
         <form onSubmit={submit} className="grid gap-4">
           {others.length === 0 ? (
-            <p className="text-sm text-ui-muted">옮길 다른 러너가 없습니다.</p>
+            <p className="text-sm text-ui-muted">이동할 다른 러너가 없습니다</p>
           ) : (
             <fieldset className="grid gap-2" disabled={move.isPending}>
-              <legend className="mb-1 text-sm font-medium">옮길 러너</legend>
+              <legend className="mb-1 text-sm font-medium">이동할 러너</legend>
               <RadioGroup
                 value={target ?? ""}
                 onChange={(v) => {
@@ -162,7 +162,7 @@ export function MoveProjectDialog({
                 {others.map((r) => (
                   <Radio key={r.id} value={r.id} isDisabled={!r.connected}>
                     {r.label}
-                    {!r.connected && " (끊김)"}
+                    {!r.connected && " (연결 끊김)"}
                   </Radio>
                 ))}
               </RadioGroup>
@@ -175,7 +175,7 @@ export function MoveProjectDialog({
           )}
           <DialogActions>
             <Button type="submit" disabled={!picked || move.isPending}>
-              {move.isPending ? "옮기는 중…" : "옮기기"}
+              {move.isPending ? "이동하는 중…" : "이동"}
             </Button>
           </DialogActions>
         </form>

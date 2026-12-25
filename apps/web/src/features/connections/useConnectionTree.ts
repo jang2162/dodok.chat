@@ -2,19 +2,14 @@ import { type Agent, type ConnectionsResponse, roleAtLeast } from "@dodok/shared
 import { useQueries } from "@tanstack/react-query";
 import { useAdapterStatus, useAgents, useCachedMe, useRole } from "@/api/queries";
 import { runnerProjectsQuery, useRunners } from "@/features/runners/queries";
-import { gatewayStateLabel } from "@/features/setup/GatewayCard";
+import { gatewayState } from "@/features/setup/GatewayCard";
 import { useSetupStatus } from "@/features/setup/queries";
 import { useConnectionList } from "./queries";
-import {
-  type ConnectionTree,
-  type RunnerStateLabel,
-  buildConnectionTree,
-  wireGatewayStateLabel,
-} from "./tree";
+import { type ConnectionTree, type RunnerState, buildConnectionTree, wireGatewayState } from "./tree";
 
-/** 러너 요약의 배지 — 폐기가 끊김보다 앞선다 */
-export const runnerStateLabel = (r: { connected: boolean; revoked: boolean }): RunnerStateLabel =>
-  r.revoked ? "폐기됨" : r.connected ? "연결됨" : "끊김";
+/** 러너 요약의 상태 — 폐기가 끊김보다 앞선다 */
+export const runnerState = (r: { connected: boolean; revoked: boolean }): RunnerState =>
+  r.revoked ? "revoked" : r.connected ? "connected" : "disconnected";
 
 /**
  * 「연결」 트리(연결 탭 통합 스펙 3.2·5.3). 누구나 연결 목록(`GET /connections` — 주인·승인 대기·러너·프로젝트 이름)을 받고, Gateway 상태는
@@ -58,11 +53,11 @@ export function useConnectionTree() {
       const fromWire = wire.get(id);
       const approved = fromList?.approved ?? fromSetup?.approved ?? true;
       const state = !approved
-        ? ("승인 대기" as const)
+        ? ("approval" as const)
         : fromSetup
-          ? gatewayStateLabel(fromSetup)
+          ? gatewayState(fromSetup)
           : fromWire
-            ? wireGatewayStateLabel(fromWire)
+            ? wireGatewayState(fromWire)
             : null;
       return {
         id,
@@ -77,14 +72,14 @@ export function useConnectionTree() {
         ? runners.data.map((r) => ({
             id: r.id,
             label: r.label,
-            state: runnerStateLabel(r),
+            state: runnerState(r),
             ownerUserId: owners.runners.get(r.id) ?? null,
           }))
         : list.data
           ? list.data.runners.map((r) => ({
               id: r.id,
               label: r.label,
-              state: runnerStateLabel(r),
+              state: runnerState(r),
               ownerUserId: r.owner?.id ?? null,
             }))
           : null;

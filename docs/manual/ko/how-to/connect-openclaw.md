@@ -1,4 +1,4 @@
-<!-- source: docs/manual/en/how-to/connect-openclaw.md @ 2026-12-20 -->
+<!-- source: docs/manual/en/how-to/connect-openclaw.md @ 2026-12-25 -->
 # OpenClaw Gateway 연결하기
 
 dodok 이 내 OpenClaw Gateway 의 에이전트와 이야기하게 합니다. Gateway 를 관리하는 사람을 위한 문서입니다.
@@ -14,7 +14,7 @@ dodok 이 내 OpenClaw Gateway 의 에이전트와 이야기하게 합니다. Ga
 ## 1. Gateway 추가하기
 
 1. **설정**을 열고 **연결** 탭으로 가세요.
-2. **＋ 연결 추가**를 누르고 **OpenClaw Gateway**를 고르세요.
+2. **연결 추가**를 누르고 **OpenClaw Gateway**를 고르세요.
 3. 이름, 주소, 토큰을 넣고 **추가**를 누르세요.
 
 새 Gateway 의 화면이 열립니다.
@@ -33,7 +33,7 @@ dodok 이 내 OpenClaw Gateway 의 에이전트와 이야기하게 합니다. Ga
 > [!WARNING]
 > 토큰은 발급한 Gateway 에 묶입니다. 다른 Gateway 호스트에서 명령을 실행하면 엉뚱한 Gateway 의 답이 옵니다.
 
-Gateway 화면으로 돌아오면 **플러그인** 칸에 **접속됨**이 보입니다.
+Gateway 화면으로 돌아오면 **플러그인** 칸에 플러그인의 버전이 보입니다.
 
 ## 3. 에이전트 가져오기
 
@@ -46,7 +46,7 @@ Gateway 화면으로 돌아오면 **플러그인** 칸에 **접속됨**이 보�
 ## 토큰 바꾸기
 
 1. 새 토큰을 발급하고 그 설치 명령을 실행하세요.
-2. 옛 줄에 **이제 폐기해도 됩니다**가 보이면 그 줄의 **폐기**를 누르세요.
+2. 옛 줄에 **플러그인이 새 토큰으로 연결되어 있어 폐기해도 됩니다.** 안내가 보이면 그 줄의 **폐기**를 누르세요.
 
 ## Gateway 끄기와 삭제하기
 

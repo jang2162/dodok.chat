@@ -57,7 +57,7 @@ function renderAt(path: string, queryClient: QueryClient = createQueryClient(() 
 
 /** 접힌 토큰 폼을 (닫혀 있으면) 펼치고 토큰을 넣어 Enter */
 async function submitToken(token: string) {
-  const toggle = await screen.findByRole("button", { name: "owner 로컬 토큰으로 로그인" });
+  const toggle = await screen.findByRole("button", { name: "소유자 로컬 토큰으로 로그인" });
   if (toggle.getAttribute("aria-expanded") !== "true") await userEvent.click(toggle);
   const input = await screen.findByLabelText("로컬 토큰");
   await userEvent.type(input, `${token}{Enter}`);
@@ -85,7 +85,8 @@ function expectAuthCard(heading: HTMLElement) {
   const card = heading.closest("[data-slot=auth-card]");
   expect(card).not.toBeNull();
   expect(card).toHaveTextContent("dodok");
-  expect(card).toHaveTextContent("사람과 AI 에이전트가 같은 채널에서 대화합니다");
+  // 소개 문구는 두지 않는다
+  expect(card).not.toHaveTextContent("같은 채널에서 대화합니다");
   expect(card?.querySelector('img[src="/favicon.svg"]')).toHaveAttribute("alt", "");
 }
 
@@ -102,7 +103,7 @@ describe("LoginPage — 이메일·비밀번호(기본)", () => {
     expect(await screen.findByLabelText("이메일")).toHaveAttribute("autocomplete", "username");
     expect(screen.getByLabelText("비밀번호")).toHaveAttribute("type", "password");
     expect(screen.queryByLabelText("로컬 토큰")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "owner 로컬 토큰으로 로그인" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "소유자 로컬 토큰으로 로그인" })).toHaveAttribute(
       "aria-expanded",
       "false",
     );
@@ -114,7 +115,7 @@ describe("LoginPage — 이메일·비밀번호(기본)", () => {
     );
     const router = renderAt("/login");
     const password = await submitEmail("mia@example.com", "wrong-password");
-    expect(await screen.findByRole("alert")).toHaveTextContent("이메일 또는 비밀번호가 맞지 않습니다");
+    expect(await screen.findByRole("alert")).toHaveTextContent("이메일 또는 비밀번호가 올바르지 않습니다");
     expect(password).toHaveValue("");
     expect(screen.getByLabelText("이메일")).toHaveValue("mia@example.com");
     expect(router.state.location.pathname).toBe("/login");
@@ -160,7 +161,9 @@ describe("LoginPage — 이메일·비밀번호(기본)", () => {
     stubServer(() => json(429, { code: "RATE_LIMITED", message: "Rate limit exceeded" }));
     renderAt("/login");
     await submitEmail("mia@example.com", "pw");
-    expect(await screen.findByText("잠시 뒤 다시 시도하세요(1분 5회)")).toBeInTheDocument();
+    expect(
+      await screen.findByText("로그인 시도가 너무 많습니다. 1분 뒤 다시 시도하세요."),
+    ).toBeInTheDocument();
   });
 
   it("성공하면 next 로 가고 비밀번호가 뮤테이션 캐시에 남지 않는다", async () => {
@@ -176,7 +179,7 @@ describe("LoginPage — 이메일·비밀번호(기본)", () => {
   it("토큰 폼을 펼치면 토큰 칸에 초점이 가고, 다시 접을 수 있다", async () => {
     stubServer(() => json(401, {}));
     renderAt("/login");
-    const toggle = await screen.findByRole("button", { name: "owner 로컬 토큰으로 로그인" });
+    const toggle = await screen.findByRole("button", { name: "소유자 로컬 토큰으로 로그인" });
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByLabelText("로컬 토큰")).toHaveFocus();
@@ -186,23 +189,23 @@ describe("LoginPage — 이메일·비밀번호(기본)", () => {
 });
 
 describe("LoginPage — owner 로컬 토큰(접힘)", () => {
-  it("토큰 입력은 password 이고, 틀린 토큰(401)이면 「토큰이 맞지 않습니다」", async () => {
+  it("토큰 입력은 password 이고, 틀린 토큰(401)이면 「토큰이 올바르지 않습니다」", async () => {
     stubServer(() => json(401, { code: "UNAUTHORIZED", message: "토큰이 맞지 않는다" }));
     const router = renderAt("/login?next=%2Fsettings%2Fagents");
     const input = await submitToken("wrong");
     expect(input).toHaveAttribute("type", "password");
-    expect(await screen.findByText("토큰이 맞지 않습니다")).toBeInTheDocument();
+    expect(await screen.findByText("토큰이 올바르지 않습니다")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/login");
   });
 
   it("실패 뒤 초점은 비워진 토큰 칸으로 — 비활성이 된 버튼과 함께 body 로 떨어지지 않게(n1)", async () => {
     stubServer(() => json(401, { code: "UNAUTHORIZED", message: "x" }));
     renderAt("/login");
-    await userEvent.click(await screen.findByRole("button", { name: "owner 로컬 토큰으로 로그인" }));
+    await userEvent.click(await screen.findByRole("button", { name: "소유자 로컬 토큰으로 로그인" }));
     const input = screen.getByLabelText("로컬 토큰");
     await userEvent.type(input, "wrong");
     await userEvent.click(screen.getByRole("button", { name: "토큰으로 로그인" }));
-    await screen.findByText("토큰이 맞지 않습니다");
+    await screen.findByText("토큰이 올바르지 않습니다");
     await waitFor(() => expect(input).toHaveFocus());
   });
 
@@ -210,7 +213,9 @@ describe("LoginPage — owner 로컬 토큰(접힘)", () => {
     stubServer(() => json(429, { code: "RATE_LIMITED", message: "Rate limit exceeded" }));
     renderAt("/login");
     await submitToken("t");
-    expect(await screen.findByText("잠시 뒤 다시 시도하세요(1분 5회)")).toBeInTheDocument();
+    expect(
+      await screen.findByText("로그인 시도가 너무 많습니다. 1분 뒤 다시 시도하세요."),
+    ).toBeInTheDocument();
   });
 
   it("그 밖의 오류는 서버 message, 네트워크 실패는 「서버에 연결할 수 없습니다」 — 전역 토스트는 없다", async () => {
@@ -242,7 +247,7 @@ describe("LoginPage — owner 로컬 토큰(접힘)", () => {
     expect(login?.[1]).toMatchObject({ method: "POST", body: JSON.stringify({ token: "secret-token" }) });
 
     answer(json(401, { code: "UNAUTHORIZED", message: "x" }));
-    expect(await screen.findByText("토큰이 맞지 않습니다")).toBeInTheDocument();
+    expect(await screen.findByText("토큰이 올바르지 않습니다")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "토큰으로 로그인" })).toBeDisabled(); // 입력이 비어 있다
   });
 
@@ -296,9 +301,9 @@ describe("LoginPage — owner 로컬 토큰(접힘)", () => {
       const queryClient = createQueryClient(() => {});
       renderAt("/login", queryClient);
       await submitToken("secret-token");
-      expect(await screen.findByText("토큰이 맞지 않습니다")).toBeInTheDocument();
+      expect(await screen.findByText("토큰이 올바르지 않습니다")).toBeInTheDocument();
       await waitFor(() => expect(mutationStates(queryClient)).not.toContain("secret-token"));
-      expect(screen.getByText("토큰이 맞지 않습니다")).toBeInTheDocument(); // 비운 뒤에도 문구는 남는다
+      expect(screen.getByText("토큰이 올바르지 않습니다")).toBeInTheDocument(); // 비운 뒤에도 문구는 남는다
     });
   });
 });

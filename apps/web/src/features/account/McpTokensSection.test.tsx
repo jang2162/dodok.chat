@@ -127,15 +127,15 @@ describe("MCP 토큰", () => {
     const section = await openSection();
     const first = await within(section).findByRole("listitem", { name: "토큰 1" });
     expect(within(first).getByText("dpt_pre001…")).toBeInTheDocument();
-    expect(first).not.toHaveTextContent("마지막 사용 없음");
-    expect(within(section).getByRole("listitem", { name: "토큰 2" })).toHaveTextContent("마지막 사용 없음");
+    expect(first).not.toHaveTextContent("사용 기록 없음");
+    expect(within(section).getByRole("listitem", { name: "토큰 2" })).toHaveTextContent("사용 기록 없음");
   });
 
   it("없으면 빈 안내", async () => {
     stubTokenServer();
     renderRoute("/settings/account");
     const section = await openSection();
-    expect(await within(section).findByText("발급한 토큰이 없습니다.")).toBeInTheDocument();
+    expect(await within(section).findByText("발급한 토큰이 없습니다")).toBeInTheDocument();
   });
 
   it("발급 — 원문·「닫으면 다시 볼 수 없습니다」·복사·claude mcp add 예시를 보인다", async () => {
@@ -147,7 +147,7 @@ describe("MCP 토큰", () => {
 
     expect(await within(dialog).findByText(RAW)).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ label: "노트북" });
-    expect(within(dialog).getByText("닫으면 다시 볼 수 없습니다.")).toBeInTheDocument();
+    expect(within(dialog).getByText("지금만 볼 수 있습니다.")).toBeInTheDocument();
     const command = within(dialog).getByTestId("mcp-add-command");
     expect(command).toHaveTextContent(
       `claude mcp add --transport http dodok ${window.location.origin}/mcp --header "Authorization: Bearer ${RAW}"`,
@@ -234,7 +234,7 @@ describe("MCP 토큰", () => {
     const section = await openSection();
     await userEvent.click(await within(section).findByRole("button", { name: "토큰 1 폐기" }));
     let confirm = await screen.findByRole("alertdialog");
-    expect(confirm).toHaveTextContent("「토큰 1」 토큰을 폐기할까요?");
+    expect(confirm).toHaveTextContent("‘토큰 1’ 토큰을 폐기할까요?");
     await userEvent.click(within(confirm).getByRole("button", { name: "취소" }));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
 
@@ -256,7 +256,7 @@ describe("MCP 토큰", () => {
     await userEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", { name: "폐기" }),
     );
-    expect(await within(section).findByText("발급한 토큰이 없습니다.")).toBeInTheDocument();
+    expect(await within(section).findByText("발급한 토큰이 없습니다")).toBeInTheDocument();
     await waitFor(() => expect(within(section).getByRole("button", { name: "새 토큰 발급" })).toHaveFocus());
   });
 });

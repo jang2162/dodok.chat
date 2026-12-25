@@ -223,7 +223,7 @@ function check(source: Env): CheckResult<typeof service> {
   if (source.DEPLOYMENT_MODE === "cloud")
     issues.push({
       key: "DEPLOYMENT_MODE",
-      message: "아직 cloud 로 띄울 수 없습니다. 조직 기능이 없어 모든 고객이 한 조직에 모입니다.",
+      message: "아직 cloud로 실행할 수 없습니다. 조직 기능이 없어 모든 고객의 데이터가 한 조직에 저장됩니다.",
     });
   if (!issues.some((i) => i.key === "PUBLIC_URL") && source.PUBLIC_URL) {
     const url = new URL(source.PUBLIC_URL);
@@ -234,7 +234,7 @@ function check(source: Env): CheckResult<typeof service> {
       });
   }
   const warnings = [...result.warnings];
-  if (source.PUSH_RELAY_URL) warnings.push("PUSH_RELAY_URL은(는) 쓰지 않습니다. 지우세요.");
+  if (source.PUSH_RELAY_URL) warnings.push("PUSH_RELAY_URL은 더 이상 사용하지 않습니다. 삭제하세요.");
   if (issues.length > 0 || !result.ok) return { ok: false, issues, warnings };
   return { ok: true, values: result.values, warnings };
 }

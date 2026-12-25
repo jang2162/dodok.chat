@@ -93,7 +93,7 @@ it("첨부 버튼으로 PNG → 칩·진행 → 끝나면 보내기가 켜지고
   expect(within(chip).getByText("사진.png")).toBeInTheDocument();
   expect(chip.querySelector("img")).toHaveAttribute("src", "blob:1");
   act(() => xhrAt(0).progress(1, 2));
-  const bar = within(chip).getByRole("progressbar", { name: "사진.png 올리는 중" });
+  const bar = within(chip).getByRole("progressbar", { name: "사진.png 업로드 중" });
   expect(bar).toHaveAttribute("aria-valuenow", "50");
   expect(sendButton()).toBeDisabled();
 
@@ -137,24 +137,24 @@ it("[Review Focus 3] 글 없이 이미지만 — 보내기가 켜지고 bodyMd �
   ]);
 });
 
-it("올리는 중에는 보내기가 꺼지고 「파일을 올리는 중입니다」, Enter 도 보내지 않는다", async () => {
+it("올리는 중에는 보내기가 꺼지고 「파일을 업로드하는 중입니다」, Enter 도 보내지 않는다", async () => {
   fake.onAck("message.send", confirmed);
   const { box, editor } = renderComposer();
   setDoc(editor, doc(p(t("같이 보낼 글"))));
   await pick(pngFile());
   expect(sendButton()).toBeDisabled();
-  expect(sendButton()).toHaveAccessibleDescription("파일을 올리는 중입니다");
+  expect(sendButton()).toHaveAccessibleDescription("파일을 업로드하는 중입니다");
   fireEvent.keyDown(box, { key: "Enter" });
   expect(fake.sentOf("message.send")).toEqual([]);
   expect(editor.getText()).toBe("같이 보낼 글");
 
   await finish(0);
-  expect(screen.queryByText("파일을 올리는 중입니다")).toBeNull();
+  expect(screen.queryByText("파일을 업로드하는 중입니다")).toBeNull();
   fireEvent.keyDown(box, { key: "Enter" });
   expect(fake.sentOf("message.send")).toHaveLength(1);
 });
 
-it("오류 칩이 있으면 꺼지고 「올리지 못한 파일을 빼 주세요」, 빼면 켜진다", async () => {
+it("오류 칩이 있으면 꺼지고 「업로드하지 못한 파일을 제거하세요」, 빼면 켜진다", async () => {
   fake.onAck("message.send", confirmed);
   const { box, editor } = renderComposer();
   setDoc(editor, doc(p(t("글"))));
@@ -163,11 +163,11 @@ it("오류 칩이 있으면 꺼지고 「올리지 못한 파일을 빼 주세�
   const chip = within(chips() as HTMLElement).getByRole("listitem");
   expect(within(chip).getByText(TOO_BIG)).toHaveClass("text-ui-danger-text");
   expect(sendButton()).toBeDisabled();
-  expect(sendButton()).toHaveAccessibleDescription("올리지 못한 파일을 빼 주세요");
+  expect(sendButton()).toHaveAccessibleDescription("업로드하지 못한 파일을 제거하세요");
   fireEvent.keyDown(box, { key: "Enter" });
   expect(fake.sentOf("message.send")).toEqual([]);
 
-  await userEvent.click(screen.getByRole("button", { name: "큰.png 빼기" }));
+  await userEvent.click(screen.getByRole("button", { name: "큰.png 제거" }));
   expect(chips()).toBeNull();
   expect(sendButton()).toBeEnabled();
   expect(sendButton()).not.toHaveAccessibleDescription();
@@ -178,7 +178,7 @@ it("서버 거절도 칩에 이유 — 올리는 중 칩을 빼면 요청을 끊
   await pick(pngFile("a.png"), pngFile("b.png"));
   await act(async () => xhrAt(0).respond(400, { code: "VALIDATION", message: "빈 파일이다" }));
   expect(screen.getByText("빈 파일이다")).toHaveClass("text-ui-danger-text");
-  await userEvent.click(screen.getByRole("button", { name: "b.png 빼기" }));
+  await userEvent.click(screen.getByRole("button", { name: "b.png 제거" }));
   expect(xhrAt(1).aborted).toBe(true);
 });
 
@@ -188,7 +188,7 @@ it("끊겼을 때는 끊김 사유가 먼저 — 올리는 중이어도 「연�
   await pick(pngFile());
   expect(sendButton()).toBeDisabled();
   expect(sendButton()).toHaveAccessibleDescription("연결되면 보낼 수 있습니다");
-  expect(screen.queryByText("파일을 올리는 중입니다")).toBeNull();
+  expect(screen.queryByText("파일을 업로드하는 중입니다")).toBeNull();
 });
 
 describe("붙여넣기·끌어 놓기", () => {
@@ -389,8 +389,8 @@ describe("붙여넣기·끌어 놓기", () => {
     });
     const chip = within(chips() as HTMLElement).getByRole("listitem");
     expect(within(chip).getByText("invoicefdp.exe")).toHaveAttribute("title", "invoicefdp.exe");
-    expect(within(chip).getByRole("button", { name: "invoicefdp.exe 빼기" })).toBeInTheDocument();
-    expect(within(chip).getByRole("progressbar")).toHaveAttribute("aria-label", "invoicefdp.exe 올리는 중");
+    expect(within(chip).getByRole("button", { name: "invoicefdp.exe 제거" })).toBeInTheDocument();
+    expect(within(chip).getByRole("progressbar")).toHaveAttribute("aria-label", "invoicefdp.exe 업로드 중");
     expect(chip.outerHTML).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/);
   });
 
@@ -404,7 +404,7 @@ describe("붙여넣기·끌어 놓기", () => {
     expect(FakeXhr.all).toHaveLength(0);
   });
 
-  it("이미지 상한·파일 상한을 칩마다 따로 — 큰 사진은 「5 MB 를 넘습니다」, 같은 크기의 PDF 는 올린다", () => {
+  it("이미지 상한·파일 상한을 칩마다 따로 — 큰 사진은 「5 MB를 넘습니다」, 같은 크기의 PDF 는 올린다", () => {
     const { box } = renderComposer();
     fireEvent.drop(box, {
       dataTransfer: {
@@ -416,7 +416,7 @@ describe("붙여넣기·끌어 놓기", () => {
     const [png, pdf] = within(chips() as HTMLElement).getAllByRole("listitem");
     expect(within(png as HTMLElement).getByText(TOO_BIG)).toHaveClass("text-ui-danger-text");
     expect(
-      within(pdf as HTMLElement).getByRole("progressbar", { name: "큰.pdf 올리는 중" }),
+      within(pdf as HTMLElement).getByRole("progressbar", { name: "큰.pdf 업로드 중" }),
     ).toBeInTheDocument();
     expect(FakeXhr.all).toHaveLength(1);
   });
@@ -451,7 +451,7 @@ it("채널을 옮기면 칩을 비우고 올리던 것을 끊는다(첨부는 �
 });
 
 describe("칩을 빼면 초점을 옮긴다 — body 로 떨어지지 않게", () => {
-  const removeButton = (name: string) => screen.getByRole("button", { name: `${name} 빼기` });
+  const removeButton = (name: string) => screen.getByRole("button", { name: `${name} 제거` });
 
   it("focusAfterRemove: 다음 칩 → 이전 칩 → 없으면 null", () => {
     expect(focusAfterRemove(["a", "b", "c"], "b")).toBe("c");
@@ -465,7 +465,7 @@ describe("칩을 빼면 초점을 옮긴다 — body 로 떨어지지 않게", (
     await pick(pngFile("a.png"), pngFile("b.png"), pngFile("c.png"));
     removeButton("b.png").focus();
     await userEvent.keyboard("{Enter}");
-    expect(screen.queryByRole("button", { name: "b.png 빼기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "b.png 제거" })).toBeNull();
     expect(document.activeElement).toBe(removeButton("c.png"));
   });
 
@@ -514,13 +514,13 @@ describe("보내기 전 사진 크게 보기", () => {
     const button = photoButton("사진.png");
     expect(button).toContainElement(chipImg(0));
     expect(button).toContainElement(screen.getByText("사진.png"));
-    expect(button).not.toContainElement(screen.getByRole("button", { name: "사진.png 빼기" }));
+    expect(button).not.toContainElement(screen.getByRole("button", { name: "사진.png 제거" }));
     const made = urls.create.mock.calls.length;
     await userEvent.click(button);
     const box = dialog("사진.png") as HTMLElement;
     expect(within(box).getByRole("img", { name: "사진.png" })).toHaveAttribute("src", "blob:1");
     expect(within(box).queryByRole("link")).toBeNull();
-    expect(within(box).queryByRole("button", { name: "메시지로 가기" })).toBeNull();
+    expect(within(box).queryByRole("button", { name: "메시지로 이동" })).toBeNull();
     // 칩의 주소를 그대로 쓴다 — 새로 만들지도, 보는 동안 놓지도 않는다
     expect(urls.create).toHaveBeenCalledTimes(made);
     expect(urls.revoke).not.toHaveBeenCalled();
@@ -530,7 +530,7 @@ describe("보내기 전 사진 크게 보기", () => {
     renderComposer();
     await pick(pngFile("올림.png"), pngFile("큰.png", 5 * 1024 * 1024 + 1));
     expect(photoButton("올림.png")).not.toContainElement(
-      screen.getByRole("progressbar", { name: "올림.png 올리는 중" }),
+      screen.getByRole("progressbar", { name: "올림.png 업로드 중" }),
     );
     expect(photoButton("큰.png")).not.toContainElement(screen.getByText(TOO_BIG));
     await openPhoto("올림.png");
@@ -647,13 +647,13 @@ describe("보내기 전 파일 보기", () => {
     expect(button).toContainElement(screen.getByText("보고.pdf"));
     expect(button.querySelector('[data-icon="file"]')).not.toBeNull();
     expect(button).not.toContainElement(screen.getByText("2 KB"));
-    expect(button).not.toContainElement(screen.getByRole("progressbar", { name: "보고.pdf 올리는 중" }));
+    expect(button).not.toContainElement(screen.getByRole("progressbar", { name: "보고.pdf 업로드 중" }));
     expect(viewButton("큰.pdf")).not.toContainElement(screen.getByText(TOO_BIG_FILE));
     expect(screen.getByText("묶음.zip").closest("button")).toBeNull();
-    expect(screen.getByRole("button", { name: "묶음.zip 빼기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "묶음.zip 제거" })).toBeInTheDocument();
   });
 
-  it("올리는 중·실패한 것도 이 기기의 파일로 연다 — 받는 요청도 「내려받기」도 없다", async () => {
+  it("올리는 중·실패한 것도 이 기기의 파일로 연다 — 받는 요청도 「다운로드」도 없다", async () => {
     const fetched = vi.spyOn(globalThis, "fetch");
     renderComposer();
     await pick(textFile("올림.log", "올리는 중인 글"), textFile("실패.md", "# 실패한 글"));
@@ -705,7 +705,7 @@ describe("보내기 전 파일 보기", () => {
     await userEvent.click(viewButton("a.log"));
     await screen.findByText("첫 줄");
     // 창이 뒤를 가려 사람은 누르지 못한다 — 칩이 빠지는 것만 본다
-    const remove = document.querySelector<HTMLElement>('[aria-label="a.log 빼기"]');
+    const remove = document.querySelector<HTMLElement>('[aria-label="a.log 제거"]');
     fireEvent.click(remove as HTMLElement);
     (document.activeElement as HTMLElement).blur();
     expect(dialog()).toBeNull();
@@ -742,6 +742,6 @@ describe("보내기 전 파일 보기", () => {
     await pick(pngFile("가짜.png"));
     fireEvent.error(document.querySelector("li img") as HTMLElement);
     expect(screen.getAllByRole("button", { name: /가짜\.png/ })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "가짜.png 빼기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "가짜.png 제거" })).toBeInTheDocument();
   });
 });

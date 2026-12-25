@@ -1,8 +1,8 @@
 import { type ReactNode, useCallback } from "react";
 import { toast } from "@/ui/toast";
 
-export const TEXT_COPIED = "글을 복사했습니다";
-export const TEXT_COPY_FAILED = "글을 복사하지 못했습니다 — 아래 글을 복사하세요";
+export const TEXT_COPIED = "텍스트를 복사했습니다";
+export const TEXT_COPY_FAILED = "텍스트를 복사하지 못했습니다. 아래에서 직접 복사하세요.";
 
 /** 복사할 글 — 마크다운 원문 그대로, 멘션 토큰만 `@핸들`(모르면 `@?` — 미리보기 `previewOf` 와 같다) */
 export function messageText(
@@ -58,12 +58,12 @@ export async function copyWithToast(
   }
 }
 
-/** 「글 복사」 — `messageText` 가 푼 글을 복사한다 */
+/** 「텍스트 복사」 — `messageText` 가 푼 글을 복사한다 */
 export function copyMessageText(text: string): Promise<void> {
   return copyWithToast(text, {
     id: "message-text-copy",
     copied: TEXT_COPIED,
     failed: TEXT_COPY_FAILED,
-    fallback: <SelectedField label="메시지 글" value={text} multiline />,
+    fallback: <SelectedField label="메시지 텍스트" value={text} multiline />,
   });
 }

@@ -90,10 +90,10 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 
 const rowOf = (text: string) => screen.getByText(text).closest("article") as HTMLElement;
 
-/** 그 줄의 「더보기」 메뉴 — jsdom 에서는 메뉴를 키보드로 연다 */
+/** 그 줄의 「더 보기」 메뉴 — jsdom 에서는 메뉴를 키보드로 연다 */
 async function openMenu(text: string): Promise<HTMLElement> {
   // 방을 열며 굴러간 목록이 멈춘 뒤에 단추가 생긴다
-  (await within(rowOf(text)).findByRole("button", { name: "더보기" })).focus();
+  (await within(rowOf(text)).findByRole("button", { name: "더 보기" })).focus();
   await userEvent.keyboard("{Enter}");
   return screen.findByRole("menu");
 }
@@ -101,7 +101,7 @@ const copyLink = async (text: string) =>
   userEvent.click(within(await openMenu(text)).getByRole("menuitem", { name: "링크 복사" }));
 
 describe("링크 복사", () => {
-  it("「더보기」의 「링크 복사」 — 오리진 + 세션 주소 ?m= 를 클립보드에, 토스트 「링크를 복사했습니다」", async () => {
+  it("「더 보기」의 「링크 복사」 — 오리진 + 세션 주소 ?m= 를 클립보드에, 토스트 「링크를 복사했습니다」", async () => {
     const write = stubClipboard(async () => {});
     renderRoute(`/c/${CH}/s/${CH}`, subscribedClient());
     await screen.findByText("본문 100");
@@ -151,7 +151,7 @@ describe("링크 복사", () => {
     expect(within(rowOf("본문 100")).queryByRole("button", { name: "링크 복사" })).toBeNull();
   });
 
-  it("시스템 메시지에는 「더보기」가 없다", async () => {
+  it("시스템 메시지에는 「더 보기」가 없다", async () => {
     const qc = subscribedClient();
     qc.setQueryData<Timeline>(qk.timeline(CH, CH), (t) => ({
       ...t!,
@@ -160,7 +160,7 @@ describe("링크 복사", () => {
     }));
     renderRoute(`/c/${CH}/s/${CH}`, qc);
     const row = (await screen.findByText("시스템 안내")).closest("[data-index]") as HTMLElement;
-    expect(within(row).queryByRole("button", { name: "더보기" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "더 보기" })).toBeNull();
   });
 });
 

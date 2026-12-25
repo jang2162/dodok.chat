@@ -19,7 +19,7 @@ export const MIXED_SHAPES_MESSAGE =
 
 /** 옛 모양 파일 — 시작할 때 한 번 남기는 안내 */
 export const LEGACY_CEILING_NOTICE =
-  "이 설정 파일은 보안 천장으로 읽습니다 — 앱에서 설정을 고치려면 dodok-runner setup 으로 새 모양을 만들거나 ceiling 아래로 옮기세요";
+  "이 설정 파일은 보안 제한으로 읽습니다 — 앱에서 설정을 고치려면 dodok-runner setup 으로 새 모양을 만들거나 ceiling 아래로 옮기세요";
 
 const Root = z.strictObject({
   id: RunnerRootId,

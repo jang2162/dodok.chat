@@ -888,13 +888,13 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
         const res = await t.update();
         expect(res.statusCode).toBe(409);
         expect(res.json()).toMatchObject({
-          message: "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
+          message: "이 Gateway 버전(2026.9.30)에는 설치할 수 없습니다. Gateway를 업데이트하세요.",
           details: { reason: "unsupported" },
         });
         expect(await t.status()).toMatchObject({
           pluginNpm: {
             installable: false,
-            reason: "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
+            reason: "이 Gateway 버전(2026.9.30)에는 설치할 수 없습니다. Gateway를 업데이트하세요.",
           },
         });
         expect(t.adapter.calls.updatePlugin).toEqual([]);
@@ -908,7 +908,8 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
       const t = await setup(null, failing);
       try {
         t.plugin(npm);
-        const unknown = "npm 최신 판을 알 수 없습니다 — 잠시 뒤 다시 보거나 서버와 같은 빌드로 설치하세요";
+        const unknown =
+          "npm 최신 버전을 확인할 수 없습니다. 잠시 뒤 다시 시도하거나 서버와 같은 빌드로 설치하세요.";
         const res = await t.update();
         expect(res.statusCode).toBe(409);
         expect(res.json()).toMatchObject({ message: unknown, details: { reason: "unsupported" } });
@@ -937,7 +938,7 @@ describe("플러그인 원격 업데이트 /gateways/:id/update(원격 업데이
       try {
         none.plugin(npm);
         expect((await none.update()).json()).toMatchObject({
-          message: "이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요",
+          message: "이 서버와 호환되는 npm 버전이 없습니다. 서버와 같은 빌드로 설치하세요.",
         });
         expect(none.adapter.calls.updatePlugin).toEqual([]);
       } finally {

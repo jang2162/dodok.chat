@@ -353,7 +353,7 @@ function GroupTitle({
           type="button"
           aria-haspopup="dialog"
           onClick={() => setOpen(true)}
-          aria-label={`참여자 — ${names}`}
+          aria-label={`참여자: ${names}`}
           className="flex min-w-0 items-center gap-2 rounded-ui outline-none focus-visible:ring-2 focus-visible:ring-ui-focus"
         >
           <GroupAvatars direct={direct} />

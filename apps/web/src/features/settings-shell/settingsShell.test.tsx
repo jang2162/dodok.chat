@@ -55,12 +55,12 @@ describe("사이드바 하단", () => {
     for (const name of ["내 계정", "로그아웃", "알림"]) {
       expect(within(await sidebar()).queryByRole("button", { name })).toBeNull();
     }
-    // 연결 상태 단추는 그대로 — wire 없이 띄우므로 「상태 모름」
+    // 연결 상태 단추는 그대로 — wire 없이 띄우므로 「상태 확인 불가」
     expect(
       within(await sidebar()).getByRole("button", {
-        name: "상태 모름 — Gateway: Gateway 상태 모름, 플러그인: 플러그인 상태 모름",
+        name: "상태 확인 불가. Gateway: Gateway 상태 확인 불가, 플러그인: 플러그인 상태 확인 불가",
       }),
-    ).toHaveTextContent("상태 모름");
+    ).toHaveTextContent("상태 확인 불가");
   });
 
   it("admin 이상이면 「설정」에 확인 안 한 사건 수 배지", async () => {
@@ -68,7 +68,7 @@ describe("사이드바 하단", () => {
     renderRoute("/c/a");
     const settings = await within(await sidebar()).findByRole("link", { name: /^설정/ });
     await waitFor(() => expect(settings.querySelector("[data-ops-badge]")).toHaveTextContent("3"));
-    expect(settings).toHaveAccessibleName(/확인 안 한 사건 3건/);
+    expect(settings).toHaveAccessibleName(/확인하지 않은 이벤트 3건/);
   });
 
   it("member 는 배지가 없고 ops API 를 부르지 않는다", async () => {

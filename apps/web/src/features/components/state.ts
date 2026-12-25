@@ -50,10 +50,10 @@ export const DISABLED_REASON_TEXT: Record<NonNullable<ItemState["reason"]>, stri
   archived: CHANNEL_ARCHIVED_TEXT,
   closed: CONVERSATION_CLOSED_TEXT,
   dm_read_only: DM_READ_ONLY_TEXT.dm_not_allowed,
-  disconnected: "연결이 끊겨 지금은 보낼 수 없습니다",
+  disconnected: "연결이 끊겨 보낼 수 없습니다",
   expired: "만료되었습니다",
   consumed: "이미 처리되었습니다",
-  forbidden: "이 항목을 쓸 권한이 없습니다",
+  forbidden: "이 항목을 사용할 권한이 없습니다",
   busy: "보내는 중입니다",
 };
 

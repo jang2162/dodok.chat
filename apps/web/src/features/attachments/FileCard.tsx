@@ -30,14 +30,14 @@ type Props = {
   note?: string;
   /** 크기·종류 아래 한 줄 더 — 파일함의 올린 사람·대화·날짜 */
   meta?: ReactNode;
-  /** 「내려받기」 옆에 둘 단추 — 파일함의 「메시지로 가기」 */
+  /** 「다운로드」 옆에 둘 단추 — 파일함의 「메시지로 이동」 */
   actions?: ReactNode;
   /** 바깥에서 부를 이름 — components 의 file 블록은 `file` 로 부른다 */
   slot?: string;
   className?: string;
 };
 
-/** 파일 카드 — 아이콘·이름·크기·종류와 「보기」(열 수 있으면)·「내려받기」. 메시지 첨부·이미지 물러남·components·파일함이 같이 쓴다 */
+/** 파일 카드 — 아이콘·이름·크기·종류와 「보기」(열 수 있으면)·「다운로드」. 메시지 첨부·이미지 물러남·components·파일함이 같이 쓴다 */
 export function FileCard({
   name,
   size,
@@ -94,8 +94,8 @@ export function FileCard({
             </Button>
           )}
           {href && (
-            <Button size="sm" color="neutral" href={href} aria-label={`${shown} 내려받기`}>
-              내려받기
+            <Button size="sm" color="neutral" href={href} aria-label={`${shown} 다운로드`}>
+              다운로드
             </Button>
           )}
           {actions}

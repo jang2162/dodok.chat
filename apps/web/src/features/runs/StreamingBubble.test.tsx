@@ -106,19 +106,19 @@ describe("StreamingBubble", () => {
   });
 
   it("queued bubble explains held slots — RUN_QUEUED.heldSlots > 0 이면 D7 문구, 없거나 0 이거나 시작하면 없다", () => {
-    const D7 = "백그라운드 작업 2개가 러너 자리를 쓰는 중 — 활동 탭에서 종료하면 이어집니다";
+    const D7 = "백그라운드 작업 2개가 끝나기를 기다리는 중입니다. 활동 탭에서 종료하면 바로 이어집니다.";
     run({ status: "queued" });
     act(() => useRunStore.getState().applyEvent(runEvent({ type: "RUN_QUEUED", seq: 1, position: 1 })));
     renderWithClient(<StreamingBubble runId={RUN} />);
     expect(screen.getByText("대기 중")).toBeInTheDocument();
-    expect(screen.queryByText(/러너 자리를 쓰는 중/)).toBeNull();
+    expect(screen.queryByText(/백그라운드 작업 .*끝나기를 기다리는/)).toBeNull();
     act(() => useRunStore.getState().applyEvent(runEvent({ type: "RUN_QUEUED", seq: 2, heldSlots: 2 })));
     expect(screen.getByText(D7)).toBeInTheDocument();
     act(() => useRunStore.getState().applyEvent(runEvent({ type: "RUN_QUEUED", seq: 3, heldSlots: 0 })));
-    expect(screen.queryByText(/러너 자리를 쓰는 중/)).toBeNull();
+    expect(screen.queryByText(/백그라운드 작업 .*끝나기를 기다리는/)).toBeNull();
     act(() => useRunStore.getState().applyEvent(runEvent({ type: "RUN_QUEUED", seq: 4, heldSlots: 2 })));
     run({ status: "streaming" });
-    expect(screen.queryByText(/러너 자리를 쓰는 중/)).toBeNull();
+    expect(screen.queryByText(/백그라운드 작업 .*끝나기를 기다리는/)).toBeNull();
   });
 
   it("모르는 런이면 아무것도 그리지 않는다", () => {
@@ -265,7 +265,7 @@ describe("MessageList 와 함께", () => {
 
   describe("부른 글 한 줄", () => {
     const Q = msg(1, { bodyMd: "로그인 버그 고쳐줘" });
-    const origin = () => screen.queryByRole("button", { name: "부른 글로 가기" });
+    const origin = () => screen.queryByRole("button", { name: "호출한 메시지로 이동" });
     /** RUN 을 Q 가 부른 목록 — `more` 는 뒤에 온 글, `two` 면 버블 하나 더 */
     async function draw({
       question = Q,
@@ -293,7 +293,7 @@ describe("MessageList 와 함께", () => {
       expect(origin()).toHaveTextContent("↳ @owner: 로그인 버그 고쳐줘");
       expect(container.querySelector(`[data-run-id="${RUN}"]`)).toContainElement(origin());
       // 부른 글을 모르는 런(카드 상호작용)에는 없다
-      expect(screen.getAllByRole("button", { name: "부른 글로 가기" })).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: "호출한 메시지로 이동" })).toHaveLength(1);
     });
 
     it("부른 글 뒤에 다른 글이 있으면 하나여도 보인다 — 지운 글이면 「삭제된 메시지입니다」", async () => {

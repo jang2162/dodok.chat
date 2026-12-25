@@ -433,7 +433,7 @@ describe("「새 메시지」", () => {
   it("403 에 막은 에이전트가 실리면 그 핸들과 두 까닭을 대화상자 안에(누구인지는 말하지 않는다) — 넘기지 않는다", async () => {
     const { alert, router } = await refuse({ agentId: DEV.id });
     expect(alert).toHaveTextContent(
-      "@dev 와 대화를 열 수 없습니다 — 에이전트가 꺼져 있거나, 참여자 가운데 이 에이전트의 DM 허용 범위 밖인 사람이 있습니다",
+      "@dev와 대화할 수 없습니다. 에이전트가 꺼져 있거나 이 에이전트에게 DM을 보낼 수 없는 참여자가 있습니다.",
     );
     expect(alert).not.toHaveTextContent("미아");
     expect(router.state.location.pathname).toBe(`/c/${CH}/s/new`);
@@ -459,7 +459,7 @@ describe("사람 프로필 「메시지 보내기」", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${uid(39)}/s/${ONE_CONV}`));
 
     await act(() => router.navigate({ to: `/c/${CH}/s/${CH}/p/u/${ME.user.id}` }));
-    await screen.findByRole("button", { name: "상태 바꾸기" });
+    await screen.findByRole("button", { name: "상태 변경" });
     expect(screen.queryByRole("button", { name: "메시지 보내기" })).toBeNull();
     await act(() => router.navigate({ to: `/c/${CH}/s/${CH}/p/u/${OLD}` }));
     await screen.findByText("@old");
@@ -498,7 +498,7 @@ describe("대화 화면", () => {
     stubServer({ directs: [GROUP_D], conversations: { [GROUP]: [conv(GROUP, ONE_CONV)] } });
     renderRoute(`/c/${GROUP}/s/${ONE_CONV}`);
     const header = await screen.findByTestId("direct-header");
-    await userEvent.click(await within(header).findByRole("button", { name: "참여자 — 미아, 준" }));
+    await userEvent.click(await within(header).findByRole("button", { name: "참여자: 미아, 준" }));
     const dialog = await screen.findByRole("dialog", { name: "참여자" });
     expect(
       within(dialog)
@@ -525,7 +525,7 @@ describe("대화 화면", () => {
     const header = await screen.findByTestId("direct-header");
     expect(await within(header).findByRole("button", { name: "세션 목록" })).toBeInTheDocument();
     expect(within(header).getByRole("link", { name: "활동" })).toBeInTheDocument();
-    expect(await screen.findByText("아직 메시지가 없습니다.")).toBeInTheDocument();
+    expect(await screen.findByText("메시지가 없습니다")).toBeInTheDocument();
     expect(screen.getByTestId("conversation-pane")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "채널 설정" })).toBeNull();
     // 세션 제목 칸은 남은 자리만 쓴다 — jsdom 은 폭을 못 재 클래스로 본다(태스크 6 리뷰 L-b, 390px 에서 참여자 이름이 잘리던 것)
@@ -634,7 +634,7 @@ describe("좁은 화면 머리(스펙 2026-11-19 U6)", () => {
     // 위 참여자 이름, 아래 세션 제목 — 한 칸 안에 위아래로
     const titles = session.parentElement as HTMLElement;
     expect(titles).toHaveClass("flex-col");
-    expect(within(titles).getByRole("button", { name: /^참여자 — / })).toBeInTheDocument();
+    expect(within(titles).getByRole("button", { name: /^참여자: / })).toBeInTheDocument();
     const outside = within(header)
       .getAllByRole("button")
       .filter((b) => !titles.contains(b))
@@ -733,7 +733,7 @@ describe("보관한 에이전트가 든 그룹(sessions 참, agents 빔)", () =>
     expect(await within(header).findByRole("button", { name: "세션 목록" })).toBeInTheDocument();
     expect(within(header).getByRole("link", { name: "새 세션" })).toBeInTheDocument();
     expect(within(header).getByRole("link", { name: "활동" })).toBeInTheDocument();
-    expect(within(header).getByRole("button", { name: "참여자 — 준" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "참여자: 준" })).toBeInTheDocument();
     expect(within(header).queryByRole("button", { name: "준 프로필" })).toBeNull();
     // 사이드바·검색처럼 「(그룹)」 — 1:1 머리와 갈린다
     expect(header).toHaveTextContent("준(그룹)");

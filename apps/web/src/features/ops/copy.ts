@@ -23,11 +23,11 @@ function gatewayNameOf(e: OpsEvent, nameOf: GatewayNameOf | undefined): string |
 
 /** Gateway 이름이 있을 때의 문구 — key 로도 detail 로도 이름을 못 찾는 줄은 TITLE 의 문구 그대로 */
 const NAMED: Partial<Record<OpsEventKind, (e: OpsEvent, name: string) => string>> = {
-  gateway_down: (_, n) => `Gateway 「${n}」 연결 끊김`,
-  plugin_down: (_, n) => `Gateway 「${n}」 플러그인 연결 끊김`,
+  gateway_down: (_, n) => `Gateway ‘${n}’ 연결 끊김`,
+  plugin_down: (_, n) => `Gateway ‘${n}’ 플러그인 연결 끊김`,
   gateway_version_changed: (e, n) =>
-    `Gateway 「${n}」 버전이 바뀜 (${str(e.detail.from) ?? "?"} → ${str(e.detail.to) ?? "?"})`,
-  gateway_version_untested: (e, n) => `Gateway 「${n}」 검증 안 된 버전 (${str(e.detail.version) ?? "?"})`,
+    `Gateway ‘${n}’ 버전 변경됨 (${str(e.detail.from) ?? "?"} → ${str(e.detail.to) ?? "?"})`,
+  gateway_version_untested: (e, n) => `Gateway ‘${n}’ 검증되지 않은 버전 (${str(e.detail.version) ?? "?"})`,
 };
 
 /**
@@ -47,18 +47,18 @@ const TITLE: Record<OpsEventKind, (e: OpsEvent, nameOf: ChannelNameOf | undefine
   gateway_down: () => "Gateway 연결 끊김",
   plugin_down: () => "플러그인 연결 끊김",
   gateway_version_changed: (e) =>
-    `Gateway 버전이 바뀜 (${str(e.detail.from) ?? "?"} → ${str(e.detail.to) ?? "?"})`,
-  gateway_version_untested: (e) => `검증 안 된 Gateway 버전 (${str(e.detail.version) ?? "?"})`,
-  run_limit: (e, nameOf) => `런 한도 도달${limitScope(e.key, nameOf)}`,
+    `Gateway 버전 변경됨 (${str(e.detail.from) ?? "?"} → ${str(e.detail.to) ?? "?"})`,
+  gateway_version_untested: (e) => `검증되지 않은 Gateway 버전 (${str(e.detail.version) ?? "?"})`,
+  run_limit: (e, nameOf) => `실행 한도 도달${limitScope(e.key, nameOf)}`,
   run_failed: (e) => {
     const code = str(e.detail.code);
-    return code ? `런 실패 (${code})` : "런 실패";
+    return code ? `실행 실패 (${code})` : "실행 실패";
   },
   ratelimit: () => "요청 제한 발동",
-  bridge_auth_blocked: () => "브리지 인증 실패가 반복돼 주소를 막음",
-  crash_rejection: () => "처리 안 된 오류",
+  bridge_auth_blocked: () => "브리지 인증이 반복 실패해 주소를 차단함",
+  crash_rejection: () => "처리되지 않은 오류",
   crash_exception: () => "서버가 오류로 종료됨",
-  unclean_shutdown: () => "직전 종료가 비정상",
+  unclean_shutdown: () => "이전에 비정상 종료됨",
   disk_low: () => "디스크 여유 부족",
   invite_accept_failed: () => "초대 수락 실패",
   member_deactivate_failed: () => "멤버 비활성화 실패",
@@ -69,7 +69,7 @@ const TITLE: Record<OpsEventKind, (e: OpsEvent, nameOf: ChannelNameOf | undefine
   },
   control_change: (e) => {
     const tool = str(e.detail.tool);
-    return tool ? `제어 도구로 설정을 바꿈 (${tool})` : "제어 도구로 설정을 바꿈";
+    return tool ? `제어 도구로 설정 변경 (${tool})` : "제어 도구로 설정 변경";
   },
   push_credentials_invalid: (e) => {
     const transport = /^push:(.+)$/.exec(e.key)?.[1];
@@ -89,7 +89,7 @@ export function formatDowntime(ms: number): string {
 }
 
 /**
- * 사건 한 줄 = 고정 문구 + 끊긴 시간 + 「×n」. 끊김이 닫혔으면 실제 끊긴 시간(`detail.downMs`), 열려 있으면 「(지금도)」.
+ * 사건 한 줄 = 고정 문구 + 끊긴 시간 + 「×n」. 끊김이 닫혔으면 실제 끊긴 시간(`detail.downMs`), 열려 있으면 「(현재 진행 중)」.
  * `nameOf` 는 런 한도 줄의 채널 이름을, `gatewayOf` 는 Gateway 사건의 지금 Gateway 이름을 찾는다
  */
 export function eventText(e: OpsEvent, nameOf?: ChannelNameOf, gatewayOf?: GatewayNameOf): string {
@@ -102,12 +102,12 @@ export function eventText(e: OpsEvent, nameOf?: ChannelNameOf, gatewayOf?: Gatew
       ? named(e, gateway)
       : title
         ? title(e, nameOf)
-        : `알 수 없는 사건 (${e.kind})`;
+        : `알 수 없는 이벤트 (${e.kind})`;
   if (DOWN.has(e.kind)) {
     const downMs = num(e.detail.downMs);
     text +=
       e.resolvedAt === undefined
-        ? " (지금도)"
+        ? " (현재 진행 중)"
         : downMs === undefined
           ? ""
           : ` (${formatDowntime(downMs)} 동안)`;

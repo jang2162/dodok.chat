@@ -57,7 +57,7 @@ it("누구나 탭 목록에서 「채널」을 본다", async () => {
 
 it("member: 보관한 채널을 최근 보관한 것부터 이름·보관한 날·채널 열기로 — 「보관 해제」는 없다", async () => {
   renderRoute("/settings/channels");
-  const list = await screen.findByRole("list", { name: "보관한 채널" });
+  const list = await screen.findByRole("list", { name: "보관된 채널" });
   const rows = within(list).getAllByRole("listitem");
   expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["#old-news", "#older-news"]);
   expect(within(rows[0] as HTMLElement).getByText(/2027/)).toBeInTheDocument();
@@ -81,41 +81,37 @@ it("보관한 채널이 없으면 「보관된 채널이 없습니다」", async
   expect(await screen.findByText("보관된 채널이 없습니다")).toBeInTheDocument();
 });
 
-it("member: 「지우기」·「모두 지우기」가 없다", async () => {
+it("member: 「삭제」·「모두 삭제」가 없다", async () => {
   renderRoute("/settings/channels");
-  await screen.findByRole("list", { name: "보관한 채널" });
-  expect(screen.queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: "모두 지우기" })).toBeNull();
+  await screen.findByRole("list", { name: "보관된 채널" });
+  expect(screen.queryByRole("button", { name: /삭제/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "모두 삭제" })).toBeNull();
 });
 
-it("admin: 채널 「지우기」는 한 건도 확인한다 — 취소하면 안 보내고, 지우면 한 번 보내고 줄이 빠지며 초점은 옆 줄의 「지우기」로", async () => {
+it("admin: 채널 「삭제」는 한 건도 확인한다 — 취소하면 안 보내고, 지우면 한 번 보내고 줄이 빠지며 초점은 옆 줄의 「삭제」로", async () => {
   role = "admin";
   renderRoute("/settings/channels");
-  await userEvent.click(await screen.findByRole("button", { name: "#old-news 목록에서 지우기" }));
+  await userEvent.click(await screen.findByRole("button", { name: "#old-news 삭제" }));
   const dialog = await screen.findByRole("alertdialog");
-  expect(dialog).toHaveTextContent("#old-news 을 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다");
+  expect(dialog).toHaveTextContent("링크나 검색으로도 열 수 없게 되며 되돌릴 수 없습니다.");
   await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
   expect(hides).toEqual([]);
-  await userEvent.click(screen.getByRole("button", { name: "#old-news 목록에서 지우기" }));
-  await userEvent.click(
-    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "지우기" }),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "#old-news 삭제" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "삭제" }));
   await waitFor(() => expect(screen.queryByRole("link", { name: "#old-news" })).toBeNull());
   expect(hides).toEqual(["old"]);
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "#older-news 목록에서 지우기" })).toHaveFocus(),
-  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "#older-news 삭제" })).toHaveFocus());
 });
 
-it("admin: 「모두 지우기」는 확인 문구를 띄우고 확인해야 보낸다 — 다 지우면 묶음째 사라진다", async () => {
+it("admin: 「모두 삭제」는 확인 문구를 띄우고 확인해야 보낸다 — 다 지우면 묶음째 사라진다", async () => {
   role = "admin";
   renderRoute("/settings/channels");
-  await userEvent.click(await screen.findByRole("button", { name: "모두 지우기" }));
+  await userEvent.click(await screen.findByRole("button", { name: "모두 삭제" }));
   const dialog = await screen.findByRole("alertdialog");
-  expect(dialog).toHaveTextContent("보관한 채널 2개를 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다");
+  expect(dialog).toHaveTextContent("채널 2개를 링크나 검색으로도 열 수 없게 되며 되돌릴 수 없습니다.");
   expect(hides).toEqual([]);
-  await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
-  await waitFor(() => expect(screen.queryByRole("list", { name: "보관한 채널" })).toBeNull());
+  await userEvent.click(within(dialog).getByRole("button", { name: "모두 삭제" }));
+  await waitFor(() => expect(screen.queryByRole("list", { name: "보관된 채널" })).toBeNull());
   expect(hides).toEqual(["all"]);
   expect(screen.getByText("보관된 채널이 없습니다")).toBeInTheDocument();
 });

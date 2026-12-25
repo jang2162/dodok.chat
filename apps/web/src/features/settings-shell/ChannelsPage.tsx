@@ -15,7 +15,7 @@ const byArchivedDesc = (a: Channel, b: Channel) => (b.archivedAt ?? "").localeCo
 /**
  * 「설정 → 채널」 탭(`/settings/channels`, 채널 보관 스펙 「웹」 절) — 누구나 보는 보관한 채널 목록(이름·보관한 날·채널 열기).
  * admin 이상은 줄마다 「보관 해제」. 해제하면 응답이 캐시를 옮겨(`applyChannel`) 그 줄은 빠지고 사이드바에 돌아온다.
- * admin 이상은 줄마다 「지우기」·머리에 「모두 지우기」(비활성 항목 숨김 스펙 4.4) — 지운 채널은 링크·검색으로도 열 수 없어 한 건도 확인한다
+ * admin 이상은 줄마다 「삭제」·머리에 「모두 삭제」(비활성 항목 숨김 스펙 4.4) — 지운 채널은 링크·검색으로도 열 수 없어 한 건도 확인한다
  */
 export function ChannelsPage() {
   const archived = useArchivedChannels();
@@ -66,21 +66,22 @@ export function ChannelsPage() {
         <div className="flex flex-col gap-2">
           {canManage && (
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-ui-muted">보관한 채널 {rows.length}</span>
+              <span className="text-sm text-ui-muted">보관된 채널 {rows.length}</span>
               <HideAllButton
                 count={rows.length}
                 buttonRef={allButton}
                 pending={hiding.pending}
                 confirm={{
-                  title: "보관한 채널을 모두 지울까요?",
-                  description: `보관한 채널 ${rows.length}개를 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다`,
+                  title: "보관된 채널을 모두 삭제할까요?",
+                  description: `채널 ${rows.length}개를 링크나 검색으로도 열 수 없게 되며 되돌릴 수 없습니다.`,
+                  verb: "삭제",
                 }}
                 onHideAll={() => hiding.hideAll(ids, () => focus.moveToHead(ids))}
               />
             </div>
           )}
           <ul
-            aria-label="보관한 채널"
+            aria-label="보관된 채널"
             className="flex flex-col [&>*:nth-last-child(n+2)]:border-b rounded-ui border"
           >
             {rows.map((channel) => (
@@ -147,8 +148,9 @@ function ArchivedRow({
           pending={hidePending}
           buttonRef={hideRef}
           confirm={{
-            title: `#${channel.name} 을 지울까요?`,
-            description: `#${channel.name} 을 지우면 링크·검색으로도 열 수 없고 되살릴 수 없습니다`,
+            title: `#${channel.name} 채널을 삭제할까요?`,
+            description: `링크나 검색으로도 열 수 없게 되며 되돌릴 수 없습니다.`,
+            verb: "삭제",
           }}
           onHide={onHide}
         />

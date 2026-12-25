@@ -31,7 +31,7 @@ function errorOf(f: RelayForm): string {
 }
 
 describe("toForm", () => {
-  it("모두 허용·일일 상한 없음", () => {
+  it("모두 허용·일일 실행 한도 없음", () => {
     expect(toForm({ maxRelayTurns: 4, allowPairs: "all" })).toEqual({
       maxRelayTurns: "4",
       dailyRunLimit: "",
@@ -41,7 +41,7 @@ describe("toForm", () => {
     });
   });
 
-  it("쌍 목록·일일 상한", () => {
+  it("쌍 목록·일일 실행 한도", () => {
     expect(toForm({ maxRelayTurns: 0, allowPairs: [{ from: A, to: B }], dailyRunLimit: 50 })).toEqual({
       maxRelayTurns: "0",
       dailyRunLimit: "50",
@@ -63,20 +63,20 @@ describe("toForm", () => {
 });
 
 describe("fromForm", () => {
-  it("턴 상한은 0~32 정수", () => {
+  it("턴 한도는 0~32 정수", () => {
     for (const bad of ["33", "-1", "1.5", "", "abc", "1e1"]) {
-      expect(errorOf(form({ maxRelayTurns: bad }))).toMatch("턴 상한은 0~32");
+      expect(errorOf(form({ maxRelayTurns: bad }))).toMatch("턴 한도는 0~32");
     }
     expect(policyOf(form({ maxRelayTurns: "0" })).maxRelayTurns).toBe(0);
     expect(policyOf(form({ maxRelayTurns: " 32 " })).maxRelayTurns).toBe(32);
   });
 
-  it("일일 상한: 빈칸이면 없음, 있으면 1 이상 정수", () => {
+  it("일일 실행 한도: 빈칸이면 없음, 있으면 1 이상 정수", () => {
     expect(policyOf(form({ dailyRunLimit: "" }))).not.toHaveProperty("dailyRunLimit");
     expect(policyOf(form({ dailyRunLimit: "  " }))).not.toHaveProperty("dailyRunLimit");
     expect(policyOf(form({ dailyRunLimit: "100" })).dailyRunLimit).toBe(100);
     for (const bad of ["0", "-3", "2.5", "x"]) {
-      expect(errorOf(form({ dailyRunLimit: bad }))).toMatch("일일 상한");
+      expect(errorOf(form({ dailyRunLimit: bad }))).toMatch("일일 실행 한도");
     }
   });
 
@@ -91,7 +91,7 @@ describe("fromForm", () => {
     for (const bad of ["0", "1441", "-5", "1.5", "x"]) {
       const r = fromForm(form({ gatherTimeoutMinutes: bad }));
       expect(r).toMatchObject({ ok: false, field: "gatherTimeoutMinutes" });
-      expect(errorOf(form({ gatherTimeoutMinutes: bad }))).toMatch("모아 받기 시간은 1~1440분");
+      expect(errorOf(form({ gatherTimeoutMinutes: bad }))).toMatch("결과 대기 시간은 1~1440 사이");
     }
   });
 
@@ -125,8 +125,8 @@ describe("오류가 가리키는 칸", () => {
     expect(fromForm(form({ allowAll: false, pairs: [{ from: A, to: A }] }))).not.toHaveProperty("field");
   });
 
-  it("일일 상한은 999,999,999 까지 — 넘으면 칸을 자르지 않고 알린다", () => {
+  it("일일 실행 한도는 999,999,999 까지 — 넘으면 칸을 자르지 않고 알린다", () => {
     expect(policyOf(form({ dailyRunLimit: "999999999" })).dailyRunLimit).toBe(999_999_999);
-    expect(errorOf(form({ dailyRunLimit: "1000000000" }))).toMatch("일일 상한은 1~999,999,999");
+    expect(errorOf(form({ dailyRunLimit: "1000000000" }))).toMatch("일일 실행 한도는 1~999,999,999");
   });
 });

@@ -105,15 +105,15 @@ describe("에이전트 상세", () => {
     );
     const revoked = await body(agents[2] as Agent);
     expect(revoked).toHaveTextContent(
-      "러너 옛 노트북 — 토큰이 폐기돼 맡을 러너가 없습니다. 그 러너 화면에서 프로젝트를 다른 러너로 옮기세요",
+      "러너 옛 노트북: 토큰이 폐기되어 실행할 러너가 없습니다. 러너 설정에서 프로젝트를 다른 러너로 이동하세요",
     );
-    expect(within(revoked).getByRole("link", { name: "그 러너 화면" })).toHaveAttribute(
+    expect(within(revoked).getByRole("link", { name: "러너 설정" })).toHaveAttribute(
       "href",
       `/settings/connection/runner/${t(2)}`,
     );
     const lost = await body(agents[3] as Agent);
     expect(lost).toHaveTextContent("Claude Code");
-    expect(lost).toHaveTextContent("맡을 러너가 없습니다");
+    expect(lost).toHaveTextContent("실행할 러너가 없습니다");
     expect(await body(agents[0] as Agent)).not.toHaveTextContent("러너");
   });
 
@@ -255,7 +255,7 @@ describe("메모(OpenClaw 에이전트의 basePrompt — 에이전트에게 전�
     await userEvent.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "@dev 메모" })).not.toBeInTheDocument());
     expect(screen.getByText("새 프롬프트")).toBeInTheDocument();
-    expect(screen.getByText("메모 — 에이전트에게 전달되지 않음")).toBeInTheDocument();
+    expect(screen.getByText("메모(에이전트에게 전달되지 않음)")).toBeInTheDocument();
     expect(screen.queryByText(/기본 프롬프트/)).toBeNull();
     // 편집칸이 사라져도 초점은 body 로 떨어지지 않고 다시 편집 버튼으로
     expect(screen.getByRole("button", { name: "@dev 메모 편집" })).toHaveFocus();
@@ -283,7 +283,7 @@ describe("메모(OpenClaw 에이전트의 basePrompt — 에이전트에게 전�
 });
 
 describe("member 가 보는 에이전트 화면(팀 스펙 2·6장)", () => {
-  it("등록 버튼이 없고, 사용 토글·메모는 값만 — 「관리자만 바꿀 수 있습니다」", async () => {
+  it("등록 버튼이 없고, 사용 토글·메모는 값만 — 「관리자만 변경할 수 있습니다」", async () => {
     const agent = dev();
     const server = stubServer({ agents: [agent] });
     renderPage(undefined, "member", agentPath(agent));
@@ -292,7 +292,7 @@ describe("member 가 보는 에이전트 화면(팀 스펙 2·6장)", () => {
     expect(screen.getByRole("switch", { name: "에이전트 켜짐" })).toBeDisabled();
     expect(screen.getByText("기존 프롬프트")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "@dev 메모 편집" })).toBeNull();
-    expect(screen.getByText("관리자만 바꿀 수 있습니다")).toBeInTheDocument();
+    expect(screen.getByText("관리자만 변경할 수 있습니다")).toBeInTheDocument();
     expect(server.count("GET", "/api/v1/agents/discover")).toBe(0);
   });
 });

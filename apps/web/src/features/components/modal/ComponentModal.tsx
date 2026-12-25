@@ -19,7 +19,7 @@ import {
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 서버가 VALIDATION 으로 가리킨 칸의 문구 — 서버의 zod 문구(영문)를 그대로 내지 않는다(스펙 6장) */
-const SERVER_REJECTED = "받아들일 수 없는 값입니다";
+const SERVER_REJECTED = "사용할 수 없는 값입니다";
 
 type Props = { modal: Modal; message: Message; io: Interact; expired: boolean };
 

@@ -17,7 +17,7 @@ type Props = {
 };
 
 /** 「보내기」가 꺼진 까닭 — 아직 덜 골랐다(더 고른 것은 OptionList 가 잠가 막는다) */
-const pickMore = (min: number) => (min === 1 ? "하나를 고르세요" : `${min}개 이상 고르세요`);
+const pickMore = (min: number) => (min === 1 ? "하나를 선택하세요" : `${min}개 이상 선택하세요`);
 
 /**
  * 셀렉트 하나(스펙 5.3) — 옵션을 고르고 「보내기」로 확정한다(스펙 결정 6).

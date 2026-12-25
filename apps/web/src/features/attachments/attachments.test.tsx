@@ -93,7 +93,7 @@ describe("MessageAttachments — 이미지(스펙 6.2)", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(screen.queryByRole("button", { name: "chart.png 크게 보기" })).toBeNull();
     expect(screen.getByText("이미지를 불러오지 못했습니다")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "chart.png 내려받기" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "chart.png 다운로드" })).toHaveAttribute(
       "href",
       `/api/v1/attachments/${ID1}`,
     );
@@ -128,9 +128,9 @@ describe("MessageAttachments — 파일", () => {
     expect(card).toHaveTextContent("report.pdf");
     expect(within(card).getByText("20 B")).toBeInTheDocument();
     expect(within(card).getByText("PDF")).toBeInTheDocument();
-    const link = within(card).getByRole("link", { name: "report.pdf 내려받기" });
+    const link = within(card).getByRole("link", { name: "report.pdf 다운로드" });
     expect(link).toHaveAttribute("href", `/api/v1/attachments/${ID2}`);
-    expect(link).toHaveTextContent("내려받기");
+    expect(link).toHaveTextContent("다운로드");
   });
 
   it("이름의 방향 제어 문자(U+202E)는 빼고 그린다 — 다듬기 전에 저장된 옛 이름도 확장자를 속이지 못하게(이름·title·aria-label)", () => {
@@ -140,7 +140,7 @@ describe("MessageAttachments — 파일", () => {
     const name = within(card).getByText("invoicefdp.exe");
     expect(name.tagName).toBe("BDI");
     expect(name.parentElement).toHaveAttribute("title", "invoicefdp.exe");
-    expect(within(card).getByRole("link")).toHaveAttribute("aria-label", "invoicefdp.exe 내려받기");
+    expect(within(card).getByRole("link")).toHaveAttribute("aria-label", "invoicefdp.exe 다운로드");
     expect(card.outerHTML).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/);
   });
 
@@ -193,7 +193,7 @@ describe("MessageAttachments — 파일", () => {
     mime,
   });
 
-  it("PDF·.md 는 「보기」와 「내려받기」, .zip 은 내려받기만", () => {
+  it("PDF·.md 는 「보기」와 「다운로드」, .zip 은 내려받기만", () => {
     render(
       <MessageAttachments
         attachments={[report, named(ID1, "보고.md"), named(ID3, "data.zip", "application/zip")]}
@@ -201,7 +201,7 @@ describe("MessageAttachments — 파일", () => {
     );
     const names = (role: string) => screen.getAllByRole(role).map((e) => e.getAttribute("aria-label"));
     expect(names("button")).toEqual(["report.pdf 보기", "보고.md 보기"]);
-    expect(names("link")).toEqual(["report.pdf 내려받기", "보고.md 내려받기", "data.zip 내려받기"]);
+    expect(names("link")).toEqual(["report.pdf 다운로드", "보고.md 다운로드", "data.zip 다운로드"]);
   });
 
   it("「보기」는 그 파일을 자기 서버에서 받아 창으로 연다 — 닫으면 초점이 단추로", async () => {
@@ -212,7 +212,7 @@ describe("MessageAttachments — 파일", () => {
       await userEvent.click(screen.getByRole("button", { name: "보고.md 보기" }));
       expect(await screen.findByRole("heading", { name: "점검 결과" })).toBeInTheDocument();
       const dialog = screen.getByRole("dialog", { name: "보고.md" });
-      expect(within(dialog).getByRole("link", { name: "내려받기" })).toHaveAttribute(
+      expect(within(dialog).getByRole("link", { name: "다운로드" })).toHaveAttribute(
         "href",
         `/api/v1/attachments/${ID1}?download=1`,
       );
@@ -253,7 +253,7 @@ describe("MessageItem — 본문 아래 첨부", () => {
     expect(container.querySelectorAll(`img[src="/api/v1/attachments/${ID1}"]`)).toHaveLength(1);
     expect(container.querySelector("[data-slot=components] img")).not.toBeNull();
     // 카드가 안 가리킨 파일은 본문 아래에
-    expect(screen.getByRole("link", { name: "report.pdf 내려받기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "report.pdf 다운로드" })).toBeInTheDocument();
   });
 
   it("글 없는 이미지 메시지는 빈 본문 단락을 그리지 않는다", () => {

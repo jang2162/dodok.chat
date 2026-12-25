@@ -69,7 +69,7 @@ describe("InlineActivity", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("잘린 추론은 「추론이 길어 일부만 남겼습니다」, 글 없는 추론은 「생각 중…」", () => {
+  it("잘린 추론은 「추론이 길어 일부만 표시합니다」, 글 없는 추론은 「생각 중…」", () => {
     render(
       <InlineActivity
         defaultOpen
@@ -141,8 +141,8 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     await userEvent.click(row);
     expect(screen.getByText(FILE)).toBeInTheDocument();
     expect(lineOf("del")).toEqual(["  if (revoked) return;", "  return at < now;"]);
-    expect(runsOf("del")[0]?.[0]).toBe("지움");
-    expect(runsOf("add")[0]?.[0]).toBe("더함");
+    expect(runsOf("del")[0]?.[0]).toBe("삭제");
+    expect(runsOf("add")[0]?.[0]).toBe("추가");
     expect(lineOf("add")).toEqual(["  if (revoked !== null) return;", "  return at <= now;"]);
     expect(lineOf("same")).toEqual(["open {", "}"]);
     expect(screen.getByText("updated").tagName).toBe("PRE");
@@ -167,15 +167,15 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     expect(screen.getByRole("button", { name: "auth/session.ts 수정 +2 −2 자세히" })).toBeInTheDocument();
   });
 
-  it("replace_all 이면 펼친 자리에 「같은 곳 모두 바꿈」, 아니면 없다", async () => {
+  it("replace_all 이면 펼친 자리에 「일치 항목 모두 변경」, 아니면 없다", async () => {
     const { unmount } = show("Edit", { ...EDIT, replace_all: true });
-    await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 · 모두 바꿈 자세히" }));
-    expect(screen.getByText("같은 곳 모두 바꿈")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 · 모두 변경 자세히" }));
+    expect(screen.getByText("일치 항목 모두 변경")).toBeInTheDocument();
     unmount();
 
     show("Edit", EDIT);
     await userEvent.click(screen.getByRole("button", { name: /수정 \+2/ }));
-    expect(screen.queryByText("같은 곳 모두 바꿈")).not.toBeInTheDocument();
+    expect(screen.queryByText("일치 항목 모두 변경")).not.toBeInTheDocument();
   });
 
   it("MultiEdit 은 수정마다 비교를 따로 보인다", async () => {
@@ -186,14 +186,14 @@ describe("아는 도구의 줄과 펼친 자리", () => {
         { old_string: "c", new_string: "d", replace_all: true },
       ],
     });
-    await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 · 모두 바꿈 자세히" }));
+    await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 수정 · 모두 변경 자세히" }));
     expect(document.querySelectorAll("[data-slot=tool-diff]")).toHaveLength(2);
     expect(lineOf("del")).toEqual(["a", "c"]);
-    expect(screen.getAllByText("같은 곳 모두 바꿈")).toHaveLength(1);
+    expect(screen.getAllByText("일치 항목 모두 변경")).toHaveLength(1);
   });
 
   it("가려져 앞뒤가 같아진 조각은 그 비교 위에만 까닭을 적고, 같은 줄은 그대로 보인다", async () => {
-    const note = "보이는 차이가 없습니다. 가려진 경로만 바뀌었을 수 있습니다";
+    const note = "표시할 차이가 없습니다. 숨겨진 경로만 변경되었을 수 있습니다.";
     const masked = "FROM node\nWORKDIR <작업 디렉터리 밖>";
     show("MultiEdit", {
       file_path: FILE,
@@ -208,10 +208,10 @@ describe("아는 도구의 줄과 펼친 자리", () => {
     expect(lineOf("same")).toEqual(["FROM node", "WORKDIR <작업 디렉터리 밖>"]);
   });
 
-  it("Write 는 새 내용과 「이전 내용은 알 수 없음」 — 더한 줄로 보이지 않는다", async () => {
+  it("Write 는 새 내용과 「이전 내용 알 수 없음」 — 더한 줄로 보이지 않는다", async () => {
     show("Write", { file_path: FILE, content: "one\ntwo\n" });
     await userEvent.click(screen.getByRole("button", { name: "auth/session.ts 쓰기 · 2줄 자세히" }));
-    expect(screen.getByText("이전 내용은 알 수 없음")).toBeInTheDocument();
+    expect(screen.getByText("이전 내용 알 수 없음")).toBeInTheDocument();
     expect(document.querySelector("[data-slot=tool-content]")?.textContent).toBe("one\ntwo\n");
     expect(lineOf("add")).toEqual([]);
     expect(screen.getByRole("button", { name: "원문 보기" })).toBeInTheDocument();
@@ -267,7 +267,7 @@ describe("도구 줄의 상태 원과 글은 함께 움직인다", () => {
   it.each([
     ["도는 런", true, ended, "실행 중", "auth/session.ts 수정 중"],
     [
-      "도는 런, 인자도 아직 안 닫힘",
+      "도는 실행, 인자도 아직 안 닫힘",
       true,
       { ...ended, state: "running" },
       "실행 중",
@@ -275,7 +275,7 @@ describe("도구 줄의 상태 원과 글은 함께 움직인다", () => {
     ],
     ["끝난 런", false, ended, "결과 없음", "auth/session.ts 수정 · 결과 없음"],
     [
-      "끝난 런, 인자도 안 닫힘",
+      "끝난 실행, 인자도 안 닫힘",
       false,
       { ...ended, state: "running" },
       "결과 없음",

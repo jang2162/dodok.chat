@@ -236,20 +236,24 @@ describe("useInteract — 그룹 DM 관문(FORBIDDEN + details.agentId)", () => 
     return renderHook(() => useInteract(MESSAGE), { wrapper }).result;
   };
 
-  it("막은 에이전트를 알면 라우터 시스템 메시지와 같은 꼴 — 「@dev 는 이 요청에 답하지 않았습니다 — <서버 사유>」", async () => {
+  it("막은 에이전트를 알면 라우터 시스템 메시지와 같은 꼴 — 「@dev가 답하지 않았습니다. <서버 사유>」", async () => {
     const error = vi.spyOn(toast, "error");
     fake?.onAck("component.interact", blocked(uid(70)));
-    const text = "@dev 는 이 요청에 답하지 않았습니다 — 시킨 사람이 없습니다";
+    const text = "@dev가 답하지 않았습니다. 시킨 사람이 없습니다";
     expect(await sendWith(withAgents(), "ok", {})).toMatchObject({ ok: false, code: "FORBIDDEN", text });
     expect(error).toHaveBeenCalledWith(text);
   });
 
-  it("모르는 에이전트·details 없는 FORBIDDEN 은 지금 그대로 「이 항목을 쓸 권한이 없습니다」", async () => {
+  it("모르는 에이전트·details 없는 FORBIDDEN 은 지금 그대로 「이 항목을 사용할 권한이 없습니다」", async () => {
     vi.spyOn(toast, "error");
     fake?.onAck("component.interact", blocked(uid(71)));
-    expect(await sendWith(withAgents(), "ok", {})).toMatchObject({ text: "이 항목을 쓸 권한이 없습니다" });
+    expect(await sendWith(withAgents(), "ok", {})).toMatchObject({
+      text: "이 항목을 사용할 권한이 없습니다",
+    });
     fake?.onAck("component.interact", () => ({ ok: false, error: { code: "FORBIDDEN", message: "x" } }));
-    expect(await sendWith(withAgents(), "ok", {})).toMatchObject({ text: "이 항목을 쓸 권한이 없습니다" });
+    expect(await sendWith(withAgents(), "ok", {})).toMatchObject({
+      text: "이 항목을 사용할 권한이 없습니다",
+    });
   });
 });
 
@@ -282,7 +286,7 @@ describe("interactErrorText", () => {
 
   it("런 한도·레이트리밋은 영어 서버 문구 대신 웹 문구(브라우저 검증 D2) — 레이트리밋은 작성기와 같은 문구", () => {
     expect(interactErrorText("RUN_LIMIT", "daily run limit reached")).toBe(
-      "오늘 런 한도에 도달했습니다 — 한도가 풀리면 다시 누를 수 있습니다",
+      "오늘 실행 한도를 초과했습니다. 한도가 초기화되면 다시 시도하세요.",
     );
     expect(interactErrorText("RATE_LIMITED", "too many requests")).toBe(RATE_LIMITED_TEXT);
   });

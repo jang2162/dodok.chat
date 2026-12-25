@@ -17,11 +17,11 @@ import { AppDialog, DialogActions } from "@/ui/app-dialog";
 type FieldName = "name" | "url" | "token";
 type Errors = Partial<Record<FieldName | "form", string>>;
 
-const NAME_PROBLEM = "이름은 1~32자로 적어 주세요.";
+const NAME_PROBLEM = "이름은 1~32자로 입력하세요.";
 const URL_PROBLEM = "ws:// 또는 wss:// 로 시작하는 주소를 입력하세요.";
-const URL_USERINFO = "주소에 사용자 이름·비밀번호를 넣을 수 없습니다.";
+const URL_USERINFO = "주소에 사용자 이름·비밀번호를 넣을 수 없습니다";
 const TOKEN_PROBLEM = "Gateway 토큰을 입력하세요.";
-const NAME_TAKEN = "이미 쓰이는 이름입니다 — 다른 이름을 입력하세요.";
+const NAME_TAKEN = "이미 사용 중인 이름입니다. 다른 이름을 입력하세요.";
 
 /**
  * 주소 검사 — shared `GatewayUrl` 로 가르고 화면 문구만 고정한다(스키마 문구는 보이지 않는다). 사용자 정보는 스키마의
@@ -51,13 +51,13 @@ function serverErrors(e: unknown): Errors | undefined {
   if (e.code === "CONFLICT")
     return detailField(e, ["name"])
       ? { name: NAME_TAKEN }
-      : { form: "저장하지 못했습니다. 다시 시도해 주세요." };
+      : { form: "저장하지 못했습니다. 다시 시도하세요." };
   if (e.code === "VALIDATION") {
     const field = validationField(e.message, ["name", "url", "token"] as const);
     if (field === "name") return { name: NAME_PROBLEM };
     if (field === "url") return { url: URL_PROBLEM };
     if (field === "token") return { token: TOKEN_PROBLEM };
-    return { form: "입력을 확인해 주세요." };
+    return { form: "입력을 확인하세요." };
   }
   return undefined;
 }
@@ -78,7 +78,7 @@ function TextField({
 }
 
 /**
- * Gateway 추가·수정 대화상자(멀티 Gateway 스펙 「웹」 절의 「연결 페이지」). 수정의 토큰 칸은 비어 「바꾸려면 입력」이고 비워 두면 본문에
+ * Gateway 추가·수정 대화상자(멀티 Gateway 스펙 「웹」 절의 「연결 페이지」). 수정의 토큰 칸은 비어 「변경하려면 입력」이고 비워 두면 본문에
  * 싣지 않는다 — 공유 토큰은 서버가 내보내지 않는다(스펙 결정 4). 수정은 바뀐 칸만 싣는다: 이름만 바꾸면 어댑터가 다시 붙지 않는다
  */
 export function GatewayForm({
@@ -101,7 +101,7 @@ export function GatewayForm({
       open={open}
       onOpenChange={onOpenChange}
       trigger={trigger}
-      title={gateway ? `「${gateway.name}」 수정` : "Gateway 추가"}
+      title={gateway ? `‘${gateway.name}’ 편집` : "Gateway 추가"}
     >
       {gateway ? (
         <EditForm key={formKey} gateway={gateway} onDone={() => onOpenChange(false)} />
@@ -147,7 +147,7 @@ function EditForm({ gateway, onDone }: { gateway: GatewaySetup; onDone: () => vo
   const update = useUpdateGateway(gateway.id);
   return (
     <GatewayFields
-      title={`「${gateway.name}」 수정`}
+      title={`‘${gateway.name}’ 편집`}
       submitLabel="저장"
       pendingLabel="저장하는 중…"
       initial={{ name: gateway.name, url: gateway.url }}
@@ -238,7 +238,7 @@ function GatewayFields({
       <TextField
         label="토큰"
         secret
-        placeholder={tokenRequired ? undefined : "바꾸려면 입력"}
+        placeholder={tokenRequired ? undefined : "변경하려면 입력"}
         value={token}
         onChange={edit("token", setToken)}
         error={errors.token}

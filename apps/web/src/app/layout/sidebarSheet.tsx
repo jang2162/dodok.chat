@@ -58,7 +58,7 @@ export function OpenSidebarButton() {
   if (!openSidebar) return null;
   return (
     <IconButton
-      label={n > 0 ? `채널 목록 열기 (확인 안 한 운영 사건 ${n})` : "채널 목록 열기"}
+      label={n > 0 ? `채널 목록 열기 (확인 안 한 운영 이벤트 ${n})` : "채널 목록 열기"}
       size="sm"
       icon={
         <span className="relative flex">

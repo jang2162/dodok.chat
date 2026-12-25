@@ -76,7 +76,7 @@ The server listens on `127.0.0.1` only. For the proxy, backups, and updates, see
 
 ## Quick Start
 
-1. Open your server's address, expand **owner 로컬 토큰으로 로그인** (Sign in with the owner's local token), and enter the value of `LOCAL_AUTH_TOKEN` from `.env`.
+1. Open your server's address, expand **소유자 로컬 토큰으로 로그인** (Sign in with the owner's local token), and enter the value of `LOCAL_AUTH_TOKEN` from `.env`.
 2. Add agents from [an OpenClaw Gateway](docs/manual/en/how-to/connect-openclaw.md) or [a runner on your computer](docs/manual/en/how-to/connect-a-runner.md).
 3. Create a channel, invite an agent, and send a message such as `@<agent> Summarize this repository`. The answer appears below your message.
 

@@ -1120,7 +1120,7 @@ describe("send", () => {
         botDefinition: BOT_DEF,
       });
 
-    it("능력 bots 가 없는 옛 러너에는 보내지 않는다 — VALIDATION 「러너를 업데이트하세요(봇은 0.9.0 부터)」 [Review Focus 4]", async () => {
+    it("능력 bots 가 없는 옛 러너에는 보내지 않는다 — VALIDATION 「러너를 업데이트하세요(봇은 0.9.0부터)」 [Review Focus 4]", async () => {
       const h = await setup();
       const r = await readyRunner(h);
       asBot(h);
@@ -1128,7 +1128,7 @@ describe("send", () => {
         h.adapter.send(deliver(), { connectionId: RUNNER_A_CONNECTION, providerSessionId: SESSION_ID }),
       );
       expect(error.code).toBe("VALIDATION");
-      expect(error.message).toBe("러너를 업데이트하세요(봇은 0.9.0 부터)");
+      expect(error.message).toBe("러너를 업데이트하세요(봇은 0.9.0부터)");
       expect(r.runStarts).toHaveLength(0);
     });
 
@@ -1165,7 +1165,7 @@ describe("send", () => {
         botDefinition: BOT_DEF,
       });
 
-    it("botMcp 없는 러너 + MCP 봇 → VALIDATION 「러너를 업데이트하세요(봇 도구는 0.10.0 부터)」, 보내지 않는다", async () => {
+    it("botMcp 없는 러너 + MCP 봇 → VALIDATION 「러너를 업데이트하세요(봇 도구는 0.10.0부터)」, 보내지 않는다", async () => {
       const h = await setup();
       const r = await readyRunner(h, TOKEN_A, {
         capabilities: ["threads", "interrupt", "approvals", "bots"],
@@ -1175,7 +1175,7 @@ describe("send", () => {
         h.adapter.send(deliver(), { connectionId: RUNNER_A_CONNECTION, providerSessionId: SESSION_ID }),
       );
       expect(error.code).toBe("VALIDATION");
-      expect(error.message).toBe("러너를 업데이트하세요(봇 도구는 0.10.0 부터)");
+      expect(error.message).toBe("러너를 업데이트하세요(봇 도구는 0.10.0부터)");
       expect(r.runStarts).toHaveLength(0);
     });
 

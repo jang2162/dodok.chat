@@ -373,7 +373,7 @@ async function stage4() {
     cwd: appDir,
     env: { ...rest, BETTER_AUTH_SECRET: AUTH_SECRET },
   });
-  if (old.code !== 1 || !old.output.includes("BETTER_AUTH_SECRET: AUTH_SECRET"))
+  if (old.code !== 1 || !old.output.includes("BETTER_AUTH_SECRET: 새 이름은 AUTH_SECRET"))
     failures.push(`단계 4: 옛 이름에서 exit ${old.code ?? old.signal}, 새 이름을 알리지 않는다`);
   if (existsSync(untouched)) failures.push("단계 4: 설정 오류인데 데이터 폴더를 만들었다");
 }

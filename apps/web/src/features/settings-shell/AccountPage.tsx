@@ -40,8 +40,7 @@ export function AccountPage() {
             <section className="flex flex-col gap-2">
               <h2 className="text-sm font-medium">비밀번호</h2>
               <p className="text-sm text-ui-muted">
-                owner 비밀번호는 로컬 토큰입니다 — 서버 <code>.env</code> 의 <code>LOCAL_AUTH_TOKEN</code>{" "}
-                으로 바꿉니다
+                소유자 비밀번호는 서버 <code>.env</code> 의 <code>LOCAL_AUTH_TOKEN</code> 에서 변경하세요.
               </p>
             </section>
           ) : (
@@ -181,7 +180,7 @@ function PasswordForm() {
 
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium">비밀번호 바꾸기</h2>
+      <h2 className="text-sm font-medium">비밀번호 변경</h2>
       <AuthField label="현재 비밀번호" autoComplete="current-password" {...bind("current")} />
       <AuthField label="새 비밀번호" autoComplete="new-password" hint={PASSWORD_HINT} {...bind("next")} />
       <AuthField label="새 비밀번호 확인" autoComplete="new-password" {...bind("confirm")} />
@@ -191,10 +190,10 @@ function PasswordForm() {
         </Alert>
       )}
       <p role="status" className="text-sm text-ui-muted empty:-mt-3">
-        {done ? "비밀번호를 바꿨습니다 — 다른 기기의 로그인은 끊겼습니다" : ""}
+        {done ? "비밀번호를 변경했습니다. 다른 기기에서는 로그아웃됩니다." : ""}
       </p>
       <Button size="sm" type="submit" className="self-end" disabled={change.isPending}>
-        {change.isPending ? "바꾸는 중…" : "비밀번호 바꾸기"}
+        {change.isPending ? "변경하는 중…" : "비밀번호 변경"}
       </Button>
     </form>
   );

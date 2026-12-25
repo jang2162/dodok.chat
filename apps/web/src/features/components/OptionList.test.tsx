@@ -106,7 +106,7 @@ describe("OptionList — 다중(체크박스)", () => {
 
   it("max 에 다다르면 안 고른 항목이 잠기고, 「최대 N개」가 그 까닭을 보이게 말한다", async () => {
     render(<Harness multi options={FOUR} max={2} />);
-    const hint = screen.getByText("최대 2개까지 고를 수 있습니다");
+    const hint = screen.getByText("최대 2개까지 선택할 수 있습니다");
     expect(hint).toBeVisible();
     await userEvent.click(screen.getByRole("checkbox", { name: "A" }));
     expect(screen.getByRole("checkbox", { name: "C" })).toBeEnabled();
@@ -115,7 +115,7 @@ describe("OptionList — 다중(체크박스)", () => {
     for (const name of ["C", "D"]) {
       const locked = screen.getByRole("checkbox", { name });
       expect(locked).toBeDisabled();
-      expect(locked).toHaveAccessibleDescription("최대 2개까지 고를 수 있습니다");
+      expect(locked).toHaveAccessibleDescription("최대 2개까지 선택할 수 있습니다");
     }
     await userEvent.click(screen.getByRole("checkbox", { name: "C" }));
     expect(screen.getByRole("checkbox", { name: "C" })).not.toBeChecked();

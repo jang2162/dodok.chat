@@ -105,11 +105,12 @@ export function releaseInstallableOn(
 }
 
 // 화면·서버 응답이 같은 문구를 쓴다(스펙 그대로)
-export const PLUGIN_NPM_NONE_MESSAGE = "이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요";
+export const PLUGIN_NPM_NONE_MESSAGE =
+  "이 서버와 호환되는 npm 버전이 없습니다. 서버와 같은 빌드로 설치하세요.";
 export const PLUGIN_NPM_UNKNOWN_MESSAGE =
-  "npm 최신 판을 알 수 없습니다 — 잠시 뒤 다시 보거나 서버와 같은 빌드로 설치하세요";
-export const PLUGIN_NPM_BUILD_NOTE = "서버와 다른 빌드입니다 — npm 판이면 정상입니다";
+  "npm 최신 버전을 확인할 수 없습니다. 잠시 뒤 다시 시도하거나 서버와 같은 빌드로 설치하세요.";
+export const PLUGIN_NPM_BUILD_NOTE = "서버와 다른 빌드입니다. npm 버전이면 정상입니다.";
 export const gatewayTooOldMessage = (gatewayVersion: string) =>
-  `이 Gateway 판(${gatewayVersion})에는 깔 수 없습니다 — Gateway 를 올리세요`;
+  `이 Gateway 버전(${gatewayVersion})에는 설치할 수 없습니다. Gateway를 업데이트하세요.`;
 export const pluginProtocolMismatchMessage = (pluginVersion: string) =>
-  `이 플러그인 판(${pluginVersion})은 서버와 프로토콜이 다릅니다 — 업데이트하거나 서버와 같은 빌드로 다시 설치하세요`;
+  `이 플러그인 버전(${pluginVersion})은 서버와 프로토콜이 다릅니다. 업데이트하거나 서버와 같은 빌드로 다시 설치하세요.`;

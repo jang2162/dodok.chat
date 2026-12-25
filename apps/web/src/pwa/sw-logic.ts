@@ -38,12 +38,12 @@ export type PushNotification = {
 };
 
 const fallback = (): PushNotification => ({
-  title: "dodok — 새 알림",
+  title: "dodok 새 알림",
   options: { body: "", data: { url: "/" } },
 });
 
 /**
- * 푸시 페이로드 → 알림(스펙 3장). 파싱이 안 되면 「dodok — 새 알림」을 띄운다 — 받은 푸시마다 무엇이든 띄워야 한다(결정 2).
+ * 푸시 페이로드 → 알림(스펙 3장). 파싱이 안 되면 「dodok 새 알림」을 띄운다 — 받은 푸시마다 무엇이든 띄워야 한다(결정 2).
  * 승인만 같은 tag 로 다시 울린다. `renotify` 는 tag 없이 쓰면 `showNotification` 이 던지므로 tag 가 있을 때만
  */
 export function notificationFromPush(data: unknown): PushNotification {

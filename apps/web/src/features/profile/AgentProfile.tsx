@@ -14,12 +14,12 @@ import { IdentityAvatar } from "@/ui/identity-avatar";
 import { requestMention } from "./openProfile";
 import { Field, NotFound } from "./ProfileParts";
 
-const DM_ACCESS_LABEL: Record<DmAccess, string> = { off: "끔", admins: "admin 이상", everyone: "모두" };
+const DM_ACCESS_LABEL: Record<DmAccess, string> = { off: "끔", admins: "관리자 이상", everyone: "모두" };
 
 /** 연결 — OpenClaw 는 Gateway 이름, 러너는 러너 라벨 + 프로그램. 묶이지 않음·폐기·Gateway 없음이면 그 사정 */
 function connectionOf(agent: Agent): string {
   if (agent.provider === "runner") {
-    if (!agent.runner) return "묶이지 않음";
+    if (!agent.runner) return "러너 없음";
     const program = agent.program ? RUNNER_PROGRAM_NAME[agent.program] : undefined;
     const line = [agent.runner.label, program].filter(Boolean).join(" · ");
     return agent.runner.revoked ? `${line} (폐기됨)` : line;
@@ -103,7 +103,7 @@ export function AgentProfile({ agentId }: { agentId: string }) {
       <div className="flex flex-wrap gap-2">
         {canOpenDm(agent, role) && (
           <LinkButton size="sm" color="neutral" to="/dm/$agentId" params={{ agentId: agent.id }}>
-            DM 열기
+            DM 보내기
           </LinkButton>
         )}
         {!archived && (

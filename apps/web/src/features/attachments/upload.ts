@@ -3,14 +3,14 @@ import { CHANNEL_ARCHIVED_TEXT } from "@/api/formErrors";
 import { DM_READ_ONLY_TEXT, dmReadOnlyReasonOf } from "@/features/dms/queries";
 
 /** 사진 상한(`ATTACHMENT_LIMITS.userImageMaxBytes`)을 넘음 */
-export const TOO_BIG = "5 MB 를 넘습니다";
+export const TOO_BIG = "5 MB를 넘습니다";
 /** 사진이 아닌 파일의 상한(`ATTACHMENT_LIMITS.userFileMaxBytes`)을 넘음 */
-export const TOO_BIG_FILE = "20 MB 를 넘습니다";
-export const UPLOAD_FAILED = "올리지 못했습니다";
+export const TOO_BIG_FILE = "20 MB를 넘습니다";
+export const UPLOAD_FAILED = "업로드하지 못했습니다";
 /** 0 B 파일 — 서버가 400 으로 거절한다(그 원문을 칩에 그대로 쓰지 않게 먼저 막는다) */
 export const EMPTY_FILE = "빈 파일은 보낼 수 없습니다";
 /** 서버 디스크 여유가 부족해 거절(507) — 사람이 고칠 수 없는 원인이라 따로 말한다(운영 보강 브라우저 검증 O1) */
-export const DISK_FULL = "서버 디스크 여유가 부족해 올리지 못했습니다";
+export const DISK_FULL = "서버 디스크 여유가 부족해 업로드하지 못했습니다";
 /** 읽기 전용 DM 이라 거절(409 DM_READ_ONLY)된 오류의 `name` — 부르는 쪽이 DM 목록을 다시 받아 작성기 자리를 사유 줄로 바꾼다 */
 export const DM_READ_ONLY_ERROR = "DmReadOnlyError";
 
@@ -37,7 +37,7 @@ function maxBytesOf(details: unknown): number | undefined {
 /**
  * 파일 하나를 올린다 — XHR 인 까닭은 `fetch` 가 업로드 진행을 주지 않아서다(스펙 6.1). 쿠키 인증, 같은 출처.
  * 413(본문 상한 — 파일 상한)과 `maxBytes` 를 실은 400(서버가 사진으로 판별해 사진 상한)은 상한 문구, 그 밖의 400 은 서버 문구, 507 은 디스크 문구, 409 CHANNEL_ARCHIVED 는 보관 문구, 409 DM_READ_ONLY 는 그 사유 문구(`name` 은
- * `DM_READ_ONLY_ERROR`), 그 밖·네트워크 오류는 「올리지 못했습니다」. `abort()` 는 `AbortError` 로 끝낸다
+ * `DM_READ_ONLY_ERROR`), 그 밖·네트워크 오류는 「업로드하지 못했습니다」. `abort()` 는 `AbortError` 로 끝낸다
  */
 export function uploadAttachment(
   file: File,

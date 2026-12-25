@@ -41,7 +41,9 @@ export function authErrorText(error: unknown, bucket: "login" | "invite" = "logi
   if (error instanceof NetworkError) return "서버에 연결할 수 없습니다";
   if (error instanceof ApiRequestError) {
     if (error.status === 429)
-      return bucket === "login" ? "잠시 뒤 다시 시도하세요(1분 5회)" : "잠시 뒤 다시 시도하세요";
+      return bucket === "login"
+        ? "로그인 시도가 너무 많습니다. 1분 뒤 다시 시도하세요."
+        : "잠시 뒤 다시 시도하세요";
     return error.message;
   }
   return "요청을 처리하지 못했습니다";
@@ -54,11 +56,11 @@ export function authErrorText(error: unknown, bucket: "login" | "invite" = "logi
  * MEMBER_DEACTIVATED 의 서버 문구(「다시 활성화하세요」)는 관리자에게 하는 말이라 가입하는 사람에게는 관리자에게 요청하라고 바꿔 말한다
  */
 const KNOWN_FIELD_ERRORS: Record<string, string> = {
-  "CONFLICT:handle": "이 핸들은 이미 쓰이고 있습니다",
-  "CONFLICT:email": "이 이메일은 이미 가입돼 있습니다",
-  "MEMBER_DEACTIVATED:email": "비활성 멤버의 이메일입니다 — 관리자에게 다시 활성화를 요청하세요",
-  "VALIDATION:handle": "이 핸들은 쓸 수 없습니다",
-  "VALIDATION:current": "현재 비밀번호가 맞지 않습니다",
+  "CONFLICT:handle": "이미 사용 중인 핸들입니다",
+  "CONFLICT:email": "이미 가입된 이메일입니다",
+  "MEMBER_DEACTIVATED:email": "비활성화된 멤버의 이메일입니다. 관리자에게 활성화를 요청하세요.",
+  "VALIDATION:handle": "사용할 수 없는 핸들입니다",
+  "VALIDATION:current": "현재 비밀번호가 올바르지 않습니다",
 };
 
 export function fieldErrorText(

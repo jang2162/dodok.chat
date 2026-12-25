@@ -1226,7 +1226,7 @@ src/
 │  │                       `connection.test.tsx` 가 `docs/guides/docker-deploy.md` 의 예시 줄과 대조한다) ·
 │  │                       IssueTokenDialog.tsx(라벨 → 발급 → 원문·설치 명령 한 줄 한 번(서버에 파일이 없으면 PACK_COMMAND). 원문은 컴포넌트 상태에만 — 「복사했습니다」로만 닫히고, 그동안 라우트 이동은 useBlocker 로 한 번 더 묻고
 │  │                       탭 닫기·새로고침은 beforeunload. 막힌 채 언마운트되면 이동을 이어 보낸다. 원문 바로 아래 「AI 에게 맡기기」 한 줄과 「복사」 — 원문과 같은 규칙) ·
-│  │                       llms.ts(llmsHandoffLine — 「<오리진>/llms.txt 를 읽고 「<절 제목>」 절대로 …」 한 줄, 절 제목은 서버 llms.ts 와 `setup.llms.test.ts` 가 대조 ·
+│  │                       llms.ts(llmsHandoffLine — 「<오리진>/llms.txt 문서를 읽고 ‘<절 제목>’ 절에 따라 …」 한 줄, 절 제목은 서버 llms.ts 와 `setup.llms.test.ts` 가 대조 ·
 │  │                       publicOriginOf — 브리지 공개 주소 → 공개 오리진) ·
 │  │                       TokenList.tsx(라벨·`dbt_` + 앞 6자·만든 때·마지막 사용·「지금 접속 중」·폐기됨·「이제 폐기해도 됩니다」, 폐기는
 │  │                       ConfirmDialog — 접속 중이면 경고, 마지막 활성 토큰이면 `escalated` 두 번째 확인(600ms 무장), 폐기 뒤 초점은 아래 줄 「폐기」 또는 「새 토큰 발급」) ·

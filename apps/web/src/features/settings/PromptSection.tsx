@@ -11,7 +11,7 @@ import { Saved, Section } from "./Section";
 export const PROMPT_MAX = 20_000;
 
 /** 지시 저장 안내 — 다음 턴부터 반영된다 */
-export const PROMPT_SAVED_NOTICE = "다음 턴부터 반영됩니다.";
+export const PROMPT_SAVED_NOTICE = "다음 실행부터 적용됩니다.";
 
 /**
  * 채널 프롬프트(스펙 6.3). 저장은 패널 아래 저장 막대가 한다(`useRegisterDraft`). 공백뿐이면 지운다(null). VALIDATION·CONFLICT 만 섹션 안에,

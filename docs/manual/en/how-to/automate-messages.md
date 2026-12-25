@@ -29,7 +29,7 @@ If the server was off at the scheduled time, it posts once when it starts within
 Each POST adds its body under your message as a code block. Bodies can be up to 64 KiB, and one address accepts 30 requests per minute. Mentions inside the body do not call anyone.
 
 > [!WARNING]
-> Anyone who has the address can post to the channel. If it leaks, open **수정** (Edit) and select **주소 다시 만들기** (Create a new address). The old address stops working at once.
+> Anyone who has the address can post to the channel. If it leaks, open **수정** (Edit) and select **주소 재발급** (Create a new address). The old address stops working at once.
 
 ## Run, pause, or delete
 

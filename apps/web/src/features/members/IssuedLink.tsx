@@ -5,7 +5,7 @@ import { useLeaveGuard } from "@/hooks/useLeaveGuard";
 import { DialogActions } from "@/ui/app-dialog";
 
 /** 원문을 한 번만 보이는 창의 설명 */
-export const ONCE = "닫으면 다시 볼 수 없습니다.";
+export const ONCE = "지금만 볼 수 있습니다.";
 
 /**
  * 발급한 링크(초대·재설정)를 한 번 보이는 대화상자 본문 — 설정 마법사의 브리지 토큰 대화상자(`IssueTokenDialog`)와 같은 꼴.
@@ -37,13 +37,13 @@ export function IssuedLink({
           role="alert"
           className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
         >
-          <p className="font-medium">이 페이지를 떠나면 {noun}를 다시 볼 수 없습니다.</p>
+          <p className="font-medium">페이지에서 나가면 {noun}를 다시 볼 수 없습니다</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" color="neutral" ref={stayRef} onClick={leave.reset}>
-              머무르기
+              계속 보기
             </Button>
             <Button size="sm" color="danger" onClick={onDone}>
-              {noun}를 버리고 떠나기
+              나가기
             </Button>
           </div>
         </div>

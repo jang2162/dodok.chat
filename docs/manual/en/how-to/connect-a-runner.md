@@ -12,7 +12,7 @@ A runner is a command-line program, `dodok-runner`. It connects out to the serve
 ## 1. Issue a runner token
 
 1. Open **설정** (Settings), then the **연결** (Connections) tab.
-2. Select **＋ 연결 추가** (Add connection), then **러너** (Runner).
+2. Select **연결 추가** (Add connection), then **러너** (Runner).
 3. Select **새 러너 토큰 발급** (Issue a new runner token), enter a label, and select **발급** (Issue).
 4. Copy the token (`drn_…`) and the server address. The token is shown only once.
 
@@ -43,7 +43,7 @@ dodok-runner service install
 ## 3. Choose where agents can work
 
 1. On the runner's page, find the **실행 설정** (Run settings) card.
-2. Enter a folder in **루트 경로** (Root path), for example `~/src`, and select **루트 더하기** (Add root).
+2. Enter a folder in **루트 경로** (Root path), for example `~/src`, and select **루트 추가** (Add root).
 3. Select **저장** (Save).
 
 You can add projects only from inside these folders. Keep the list short.
@@ -85,7 +85,7 @@ When a newer version exists, the runner's page shows **러너 업데이트** (Up
 ## Replace the token
 
 1. Stop the runner.
-2. On the runner's page, select **다시 발급** (Reissue) and copy the new token.
+2. On the runner's page, select **재발급** (Reissue) and copy the new token.
 3. Run `dodok-runner token`, paste the token, and start the runner again.
 
 Projects and agents stay as they are.

@@ -16,7 +16,7 @@ export function abortErrorMessage(e: unknown): string {
     case "TIMEOUT":
       return "서버 응답이 없어 실행을 중지하지 못했습니다";
     case "ADAPTER_UNAVAILABLE":
-      return "Gateway 에 연결되지 않았습니다";
+      return "Gateway에 연결되지 않았습니다";
     default:
       return `실행을 중지하지 못했습니다 (${e.code})`;
   }

@@ -17,7 +17,7 @@ export const FROZEN_MS = 10_000;
 /** 이보다 새 표시는 그리는 중이다. 멈춤 기준보다 길어야 잠깐 막힌 탭을 멈춘 것으로 보지 않는다 */
 export const LIVE_MS = 15_000;
 
-/** 해시(FNV-1a 32비트)와 길이. 겹치면 멀쩡한 그림 하나에 「그래도 그리기」가 붙을 뿐이다 */
+/** 해시(FNV-1a 32비트)와 길이. 겹치면 멀쩡한 그림 하나에 「다이어그램 표시」가 붙을 뿐이다 */
 export function stuckKey(source: string): string {
   let hash = 2166136261;
   for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
@@ -41,7 +41,7 @@ const liveFor = (value: string | undefined) => {
   return Math.abs(age) < LIVE_MS ? LIVE_MS - age : 0;
 };
 
-/** `pardoned` 는 사람이 「그래도 그리기」로 넘긴 값 — 그 뒤에 새로 적힌 표시는 넘기지 않는다 */
+/** `pardoned` 는 사람이 「다이어그램 표시」로 넘긴 값 — 그 뒤에 새로 적힌 표시는 넘기지 않는다 */
 export function stuckState(key: string, pardoned?: string): "clear" | "drawing" | "stuck" {
   const value = readStuck(key);
   if (Number.isNaN(timeOf(value))) return "clear";

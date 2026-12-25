@@ -36,9 +36,9 @@ type Drawn = { code: string; dark: boolean } & (
 
 /** 다시 그려 볼 만한 것에만 단추가 있다 — 문법이 틀린 원문은 다시 그려도 같다 */
 const FAILURES: Record<MermaidFailure, { text: string; again?: string }> = {
-  stuck: { text: "지난번에 이 다이어그램을 그리다 화면이 멈췄습니다", again: "그래도 그리기" },
+  stuck: { text: "이전에 이 다이어그램을 표시하다가 화면이 멈췄습니다", again: "다이어그램 표시" },
   load: { text: "다이어그램을 불러오지 못했습니다", again: "다시 시도" },
-  draw: { text: "다이어그램을 그리지 못했습니다" },
+  draw: { text: "다이어그램을 표시하지 못했습니다" },
 };
 
 /**
@@ -161,7 +161,7 @@ export function MermaidBlock({
             className="[@media(hover:none)]:h-11 [@media(hover:none)]:min-w-11"
             onClick={() => setShowCode((v) => !v)}
           >
-            {showCode ? "그림" : "코드"}
+            {showCode ? "다이어그램" : "코드"}
           </Button>
         )}
         <div className="ml-auto flex">

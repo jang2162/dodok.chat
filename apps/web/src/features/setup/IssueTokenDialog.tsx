@@ -21,8 +21,8 @@ type Issued = { token: string; record: { label: string } };
  */
 function issueError(e: unknown, label: string, reservedLabel?: (label: string) => string | undefined) {
   if (!(e instanceof ApiRequestError)) return undefined;
-  if (e.code === "VALIDATION") return reservedLabel?.(label) ?? "라벨은 1~60자로 적어 주세요.";
-  if (e.code === "CONFLICT") return "토큰을 발급하지 못했습니다. 다시 시도해 주세요.";
+  if (e.code === "VALIDATION") return reservedLabel?.(label) ?? "라벨은 1~60자로 입력하세요.";
+  if (e.code === "CONFLICT") return "토큰을 발급하지 못했습니다. 다시 시도하세요.";
   return undefined;
 }
 
@@ -60,7 +60,7 @@ export function IssueDialog<T extends Issued>({
   config: (issued: T) => ReactNode;
   /** 서버가 VALIDATION 으로 막는 라벨이면 그 까닭 */
   reservedLabel?: (label: string) => string | undefined;
-  /** 원문 바로 아래 「AI 에게 맡기기」 한 줄(llmsHandoffLine) — 원문을 담으므로 원문과 같은 규칙으로 이 대화상자에서만 보인다 */
+  /** 원문 바로 아래 「AI에게 설치 요청」 한 줄(llmsHandoffLine) — 원문을 담으므로 원문과 같은 규칙으로 이 대화상자에서만 보인다 */
   handoff?: (issued: T) => string;
 }) {
   const [open, setOpen] = useState(false);
@@ -175,11 +175,11 @@ export function IssueDialog<T extends Issued>({
 }
 
 /** 발급 결과를 보이는 창의 제목과 설명 — 본문은 `IssuedToken` */
-const issuedTitle = (issued: Issued) => `「${issued.record.label}」 토큰을 발급했습니다`;
-export const ISSUED_ONCE = "닫으면 다시 볼 수 없습니다.";
+const issuedTitle = (issued: Issued) => `‘${issued.record.label}’ 토큰을 발급했습니다`;
+export const ISSUED_ONCE = "지금만 볼 수 있습니다.";
 
 /**
- * 발급·다시 발급 결과 — 원문·「AI 에게 맡기기」·설정 조각을 한 번 보이고 「복사했습니다」로만 닫는다. 떠나기 막기(`useLeaveGuard`)는 부르는
+ * 발급·다시 발급 결과 — 원문·「AI에게 설치 요청」·설정 조각을 한 번 보이고 「복사했습니다」로만 닫는다. 떠나기 막기(`useLeaveGuard`)는 부르는
  * 대화상자가 든다 — 이 화면이 사라져도 막힌 이동을 이어 보내는 것은 그쪽이다. `onDone` 은 원문을 버리고 막아 둔 이동이 있으면 이어 보낸다
  */
 export function IssuedToken<T extends Issued>({
@@ -205,8 +205,8 @@ export function IssuedToken<T extends Issued>({
       </div>
       {handoff && (
         <div className="grid min-w-0 gap-1.5">
-          <p className="text-sm font-medium">AI 에게 맡기기</p>
-          <CopyBlock text={handoff(issued)} label="AI 에게 맡기기 복사" wrap testId="llms-handoff" />
+          <p className="text-sm font-medium">AI에게 설치 요청</p>
+          <CopyBlock text={handoff(issued)} label="AI에게 설치 요청 복사" wrap testId="llms-handoff" />
         </div>
       )}
       {config(issued)}
@@ -215,13 +215,13 @@ export function IssuedToken<T extends Issued>({
           role="alert"
           className="flex flex-col gap-2 rounded-ui border border-ui-danger-text bg-ui-danger-soft p-3 text-sm"
         >
-          <p className="font-medium">이 페이지를 떠나면 토큰 원문을 다시 볼 수 없습니다.</p>
+          <p className="font-medium">페이지에서 나가면 토큰을 다시 볼 수 없습니다.</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" color="neutral" ref={stayRef} onClick={leave.reset}>
-              머무르기
+              계속 보기
             </Button>
             <Button size="sm" color="danger" onClick={onDone}>
-              원문을 버리고 떠나기
+              나가기
             </Button>
           </div>
         </div>
@@ -246,7 +246,7 @@ export function IssueTokenDialog({
   triggerVariant,
 }: {
   gatewayId: string;
-  /** 서버의 공개 오리진(publicOriginOf) — 설치 명령과 「AI 에게 맡기기」 줄의 서버 주소 */
+  /** 서버의 공개 오리진(publicOriginOf) — 설치 명령과 「AI에게 설치 요청」 줄의 서버 주소 */
   origin: string;
   /** 서버가 플러그인 tgz 를 품었는가(`status.pluginFile.available`) — 없으면(npm 판도 없으면) 설치 명령 대신 만드는 명령 */
   pluginFileAvailable: boolean;
@@ -268,9 +268,7 @@ export function IssueTokenDialog({
         npmRelease !== null ? (
           <div className="grid min-w-0 gap-1.5">
             <p className="text-sm font-medium">설치 명령</p>
-            <p className="text-xs text-ui-muted">
-              npm 판 {npmRelease} 을 registry.npmjs.org 에서 받아 서버가 알려 준 무결성으로 대조한 뒤 깝니다.
-            </p>
+            <p className="text-xs text-ui-muted">npm 버전 {npmRelease} 설치. 파일의 무결성도 확인합니다.</p>
             <CopyBlock
               text={pluginInstallCommand(origin, issued.token)}
               label="설치 명령 복사"
@@ -281,7 +279,7 @@ export function IssueTokenDialog({
                 <summary className="cursor-pointer select-none">서버와 같은 빌드로 설치</summary>
                 <div className="mt-2 grid min-w-0 gap-1.5">
                   <p className="text-xs text-ui-muted">
-                    npm 레지스트리에 닿지 못하는 Gateway 는 서버가 품은 플러그인을 받아 깝니다.
+                    npm 레지스트리에 연결할 수 없는 Gateway에서 사용하세요.
                   </p>
                   <CopyBlock
                     text={pluginInstallCommand(origin, issued.token, "server")}
@@ -305,7 +303,7 @@ export function IssueTokenDialog({
           <div className="grid min-w-0 gap-1.5">
             <p className="text-sm font-medium">설치 명령</p>
             <p className="text-xs text-ui-muted">
-              서버에 플러그인 파일이 없습니다. 저장소에서 만든 뒤 서버를 재시작하고 토큰을 다시 발급하세요.
+              서버에 플러그인 파일이 없습니다. 저장소에서 만든 뒤 서버를 재시작하고 토큰을 재발급하세요.
             </p>
             <CopyBlock text={PACK_COMMAND} label="만드는 명령 복사" />
           </div>

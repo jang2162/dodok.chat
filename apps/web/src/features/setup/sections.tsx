@@ -89,7 +89,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         {state === "copied"
           ? "복사됨"
           : state === "failed"
-            ? "복사하지 못했습니다 — 직접 선택해 복사하세요"
+            ? "복사하지 못했습니다. 직접 선택해 복사하세요."
             : ""}
       </span>
     </span>
@@ -158,13 +158,11 @@ export function PluginInstall({ status, open }: { status: SetupStatus; open: boo
       <div className="mt-2 flex flex-col gap-1.5">
         {npmReleaseOf(status) !== null ? (
           <p className="text-ui-muted">
-            아래 「새 토큰 발급」이 주는 명령 한 줄을 Gateway 호스트에서 돌립니다 — npm 판{" "}
-            {npmReleaseOf(status)} 을 받아 서버가 알려 준 무결성으로 대조한 뒤 깝니다.
+            ‘새 토큰 발급’에 표시되는 명령을 Gateway 호스트에서 실행하세요. npm 버전 {npmReleaseOf(status)}이
+            설치됩니다.
           </p>
         ) : status.pluginFile.available ? (
-          <p className="text-ui-muted">
-            아래 「새 토큰 발급」이 주는 명령 한 줄을 Gateway 호스트에서 돌립니다.
-          </p>
+          <p className="text-ui-muted">‘새 토큰 발급’에 표시되는 명령을 Gateway 호스트에서 실행하세요.</p>
         ) : (
           <>
             <p className="text-ui-muted">

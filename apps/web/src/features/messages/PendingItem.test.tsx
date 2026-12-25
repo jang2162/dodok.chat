@@ -46,14 +46,14 @@ it("첨부가 없으면 격자도 없다", () => {
   expect(container.querySelector("[data-slot=attachment-grid]")).toBeNull();
 });
 
-it("레이트리밋으로 실패하면 「너무 빠르게 보내고 있습니다 — 잠시 뒤 다시」 — 다시 보내기는 그대로", () => {
+it("레이트리밋으로 실패하면 「메시지를 너무 많이 보냈습니다. 잠시 뒤 다시 시도하세요.」 — 다시 보내기는 그대로", () => {
   const retry = vi.fn();
   renderWithClient(
     <PendingActionsContext.Provider value={{ retry, discard: vi.fn() }}>
       <PendingItem pending={pending({ state: "failed", reason: "rate_limited" })} />
     </PendingActionsContext.Provider>,
   );
-  expect(screen.getByText("너무 빠르게 보내고 있습니다 — 잠시 뒤 다시")).toBeInTheDocument();
+  expect(screen.getByText("메시지를 너무 많이 보냈습니다. 잠시 뒤 다시 시도하세요.")).toBeInTheDocument();
   expect(screen.queryByText("전송 실패")).toBeNull();
   screen.getByRole("button", { name: "다시 보내기" }).click();
   expect(retry).toHaveBeenCalledWith("c-1");
@@ -62,7 +62,7 @@ it("레이트리밋으로 실패하면 「너무 빠르게 보내고 있습니�
 it("그 밖의 실패는 「전송 실패」", () => {
   renderWithClient(<PendingItem pending={pending({ state: "failed" })} />);
   expect(screen.getByText("전송 실패")).toBeInTheDocument();
-  expect(screen.queryByText(/너무 빠르게/)).toBeNull();
+  expect(screen.queryByText(/너무 많이 보냈습니다/)).toBeNull();
 });
 
 it("[Review Focus 2] 닫힌 세션에 보낸 것은 「닫힌 세션입니다」 — 다시 보내도 같은 거절이라 「삭제」만", () => {

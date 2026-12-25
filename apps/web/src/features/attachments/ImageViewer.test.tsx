@@ -34,7 +34,7 @@ describe("ImageViewer — 크게 보기(스펙 6.4)", () => {
     const dialog = screen.getByRole("dialog", { name: "둘.png" });
     expect(dialog).toHaveAccessibleDescription("2 / 3");
     expect(screen.getByRole("img", { name: "둘.png" })).toHaveAttribute("src", "/api/v1/attachments/b");
-    expect(screen.getByRole("link", { name: "원본 내려받기" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "원본 다운로드" })).toHaveAttribute(
       "href",
       "/api/v1/attachments/b?download=1",
     );
@@ -141,18 +141,18 @@ describe("ImageViewer — 크게 보기(스펙 6.4)", () => {
     expect(dialog.outerHTML).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/);
   });
 
-  it("onGoToMessage 가 있으면 「메시지로 가기」 — 누르면 닫고 부른다. 없으면 단추가 없다(메시지 본문의 격자)", async () => {
+  it("onGoToMessage 가 있으면 「메시지로 이동」 — 누르면 닫고 부른다. 없으면 단추가 없다(메시지 본문의 격자)", async () => {
     const user = userEvent.setup();
     const go = vi.fn();
     const { unmount } = render(<Harness images={[{ ...(IMAGES[0] as ViewerImage), onGoToMessage: go }]} />);
     await user.click(screen.getByRole("button", { name: "하나.png 크게 보기" }));
-    await user.click(screen.getByRole("button", { name: "메시지로 가기" }));
+    await user.click(screen.getByRole("button", { name: "메시지로 이동" }));
     expect(go).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     unmount();
     render(<Harness images={IMAGES} />);
     await user.click(screen.getByRole("button", { name: "하나.png 크게 보기" }));
-    expect(screen.queryByRole("button", { name: "메시지로 가기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "메시지로 이동" })).toBeNull();
   });
 });
 

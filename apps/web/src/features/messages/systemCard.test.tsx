@@ -57,25 +57,25 @@ describe("run_limit 카드", () => {
     expect(card).toHaveTextContent("오늘 런 한도(300)에 도달했습니다");
   });
 
-  it("owner 에게는 「운영에서 한도 바꾸기」 링크(/settings/operations)", () => {
+  it("owner 에게는 「운영에서 한도 변경」 링크(/settings/operations)", () => {
     renderCard(runLimit({ scope: "workspace", limit: 300 }), "owner");
-    const link = within(screen.getByRole("note")).getByRole("link", { name: "운영에서 한도 바꾸기" });
+    const link = within(screen.getByRole("note")).getByRole("link", { name: "운영에서 한도 변경" });
     expect(link).toHaveAttribute("href", "/settings/operations");
   });
 
-  it("채널 한도(scope channel)면 그 채널 설정으로 — 「채널 설정에서 한도 바꾸기」", () => {
+  it("채널 한도(scope channel)면 그 채널 설정으로 — 「채널 설정에서 한도 변경」", () => {
     const message = runLimit({ scope: "channel", limit: 5 });
     renderCard(message, "owner");
     const note = screen.getByRole("note");
-    const link = within(note).getByRole("link", { name: "채널 설정에서 한도 바꾸기" });
+    const link = within(note).getByRole("link", { name: "채널 설정에서 한도 변경" });
     expect(link).toHaveAttribute("href", `/c/${message.channelId}/s/${message.channelId}/settings`);
-    expect(within(note).queryByRole("link", { name: "운영에서 한도 바꾸기" })).not.toBeInTheDocument();
+    expect(within(note).queryByRole("link", { name: "운영에서 한도 변경" })).not.toBeInTheDocument();
   });
 
   it("admin 에게도 링크 — 운영·채널 릴레이 정책은 admin 이상이 바꾼다(팀 스펙 2장)", () => {
     renderCard(runLimit({ scope: "workspace", limit: 300 }), "admin");
     expect(
-      within(screen.getByRole("note")).getByRole("link", { name: "운영에서 한도 바꾸기" }),
+      within(screen.getByRole("note")).getByRole("link", { name: "운영에서 한도 변경" }),
     ).toBeInTheDocument();
   });
 

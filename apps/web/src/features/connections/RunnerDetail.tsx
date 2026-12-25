@@ -22,8 +22,8 @@ import { RunnerUpdateButton, RunnerUpdateStatus, useRunnerUpdate } from "./Remot
 import { RunnerRestart } from "./RunnerRestart";
 import { canManageConnection, useViewer } from "./permissions";
 import { useConnectionList } from "./queries";
-import { stateTone } from "./tree";
-import { runnerStateLabel } from "./useConnectionTree";
+import { stateChip } from "./tree";
+import { runnerState } from "./useConnectionTree";
 import { AppDialog } from "@/ui/app-dialog";
 
 type ListedRunner = ConnectionsResponse["runners"][number];
@@ -77,7 +77,6 @@ function ManagedRunnerBody({
   const tokens = useRunnerTokens();
   const token = tokens.data?.find((t) => t.id === runner.id);
   const [guideOpen, setGuideOpen] = useState(false);
-  const label = runnerStateLabel(runner);
   // 지금 붙어 있거나 한 번이라도 붙은 러너는 설치를 마친 것이다 — 설치 안내는 「⋯」 메뉴로(드문 것), 아직이면 카드로 펼쳐 둔다
   const installed = runner.connected || (token !== undefined && token.lastUsedAt !== null);
   // 보관·옮기기로 줄이 빠진 뒤의 초점 — 「프로젝트 추가」, 그것이 잠겨 있으면(끊김·폐기) 상세 머리
@@ -91,8 +90,8 @@ function ManagedRunnerBody({
         icon={<LaptopIcon />}
         title={runner.label}
         headingRef={heading}
-        state={{ tone: stateTone(label), label }}
-        facts={["러너", entry?.owner ? `주인 ${entry.owner.name}` : null, ...runnerFacts(runner)]}
+        state={stateChip(runnerState(runner))}
+        facts={["러너", entry?.owner ? `소유자 ${entry.owner.name}` : null, ...runnerFacts(runner)]}
         primary={<RunnerUpdateButton update={update} />}
         menu={
           <OverflowMenu
@@ -131,7 +130,7 @@ function ManagedRunnerBody({
           open={guideOpen}
           onOpenChange={setGuideOpen}
           title="설치 안내"
-          description="러너 머신에 dodok-runner 를 깔고 이 러너의 토큰으로 붙입니다."
+          description="러너 머신에 dodok-runner를 설치하고 이 러너의 토큰으로 연결하세요."
           size="xl"
         >
           <InstallSteps status={status.data} />
@@ -141,7 +140,7 @@ function ManagedRunnerBody({
         {token ? (
           <RunnerTokenList tokens={[token]} status={status.data} issueButton={heading} />
         ) : tokens.data ? (
-          <p className="text-sm text-ui-muted">이 러너의 토큰을 찾을 수 없습니다.</p>
+          <p className="text-sm text-ui-muted">이 러너의 토큰을 찾을 수 없습니다</p>
         ) : (
           <DetailPending failed={tokens.isError} retry={() => void tokens.refetch()} />
         )}
@@ -151,7 +150,7 @@ function ManagedRunnerBody({
 }
 
 /** 「업데이트 대기」 문구(러너 봇 2부 스펙 T16) */
-export const UPDATE_QUEUED_TEXT = "업데이트 대기 — 런이 끝나면 올립니다";
+export const UPDATE_QUEUED_TEXT = "실행이 끝나면 업데이트합니다";
 
 /**
  * 봇이 request_runner_update 로 둔 대기(T16) — 그 러너의 런이 모두 끝나면 서버가 「업데이트」와 같은 요청을 보낸다. 「취소」로 지운다.
@@ -213,7 +212,7 @@ function RunnerBots({ runner }: { runner: RunnerSummary }) {
       }
     >
       {bots.length === 0 ? (
-        <p className="text-sm text-ui-muted">아직 봇이 없습니다.</p>
+        <p className="text-sm text-ui-muted">봇이 없습니다</p>
       ) : (
         <AgentLinks agents={bots} />
       )}
@@ -251,18 +250,18 @@ function MemberRunner({ id, entry }: { id: string; entry: ListedRunner | undefin
   const summary = entry ?? here[0]?.runner;
   if (!summary) return <NotFoundDetail />;
   const live = here.filter((a) => a.archivedAt === null);
-  const label = entry ? runnerStateLabel(entry) : summary.revoked ? "폐기됨" : null;
+  const state = entry ? runnerState(entry) : summary.revoked ? "revoked" : null;
   return (
     <div data-testid="runner-detail" className="flex flex-col gap-4">
       <DetailHeader
         icon={<LaptopIcon />}
         title={summary.label}
-        state={label === null ? undefined : { tone: stateTone(label), label }}
-        facts={["러너", entry?.owner ? `주인 ${entry.owner.name}` : null]}
+        state={state === null ? undefined : stateChip(state)}
+        facts={["러너", entry?.owner ? `소유자 ${entry.owner.name}` : null]}
       />
       <DetailCard title="에이전트" count={live.length}>
         {live.length === 0 ? (
-          <p className="text-sm text-ui-muted">아직 에이전트가 없습니다.</p>
+          <p className="text-sm text-ui-muted">에이전트가 없습니다</p>
         ) : (
           <AgentLinks agents={live} />
         )}

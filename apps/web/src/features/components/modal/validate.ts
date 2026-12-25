@@ -20,7 +20,7 @@ export function byFieldId<T>(entries: Iterable<readonly [string, T]> = []): Reco
 const REQUIRED = "필수 항목입니다";
 const BAD_VALUE = "값이 올바르지 않습니다";
 const NOT_OPTION = "목록에 없는 값입니다";
-const PICK_ONE = "하나를 고르세요";
+const PICK_ONE = "하나를 선택하세요";
 const NOT_NUMBER = "숫자를 입력하세요";
 const BAD_DATE = "날짜 형식이 올바르지 않습니다";
 
@@ -125,8 +125,8 @@ function fieldError(f: Field, v: unknown): string | undefined {
       if (!Array.isArray(v)) return BAD_VALUE;
       if (!v.every((x) => hasOption(f.options, x))) return NOT_OPTION;
       // 계약의 select 필드에는 min/max 가 없다 — required 면 하나 이상, 단일이면 하나까지
-      if (f.required && v.length === 0) return f.multi ? "하나 이상 고르세요" : PICK_ONE;
-      if (!f.multi && v.length > 1) return "하나만 고를 수 있습니다";
+      if (f.required && v.length === 0) return f.multi ? "하나 이상 선택하세요" : PICK_ONE;
+      if (!f.multi && v.length > 1) return "하나만 선택할 수 있습니다";
       return undefined;
     case "checkbox":
       // required 면 켜져야 제출된다 — 서버는 required 면 true 만, 아니면 boolean 이면 받는다

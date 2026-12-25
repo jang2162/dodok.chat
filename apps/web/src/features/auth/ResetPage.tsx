@@ -87,7 +87,7 @@ function ResetForm({ token, lookup }: { token: string; lookup: InviteLookup }) {
           </Alert>
         )}
         <Button type="submit" disabled={reset.isPending}>
-          {reset.isPending ? "바꾸는 중…" : "비밀번호 바꾸기"}
+          {reset.isPending ? "변경하는 중…" : "비밀번호 변경"}
         </Button>
       </form>
     </AuthCard>

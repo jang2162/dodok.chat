@@ -58,8 +58,8 @@ export function MemberRowActions({
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
-        title="멤버 비활성화"
-        description={`${handle} 을 비활성화합니다 — 로그인할 수 없게 됩니다.`}
+        title={`${handle} 계정을 비활성화할까요?`}
+        description={"로그인할 수 없게 됩니다."}
         confirmLabel="비활성화"
         pendingLabel="비활성화하는 중…"
         pending={deactivate.isPending}
@@ -111,7 +111,9 @@ function ResetLinkDialog({ member }: { member: MemberRow }) {
         }}
         title={url ? "재설정 링크를 만들었습니다" : "비밀번호 재설정 링크"}
         description={
-          url ? `${ONCE} 24시간 안에 한 번 쓸 수 있습니다.` : "앞서 만든 재설정 링크는 쓸 수 없게 됩니다."
+          url
+            ? `${ONCE} 24시간 안에 한 번만 사용할 수 있습니다.`
+            : "이전 재설정 링크는 사용할 수 없게 됩니다."
         }
         showCloseButton={!url}
         busy={issue.isPending}

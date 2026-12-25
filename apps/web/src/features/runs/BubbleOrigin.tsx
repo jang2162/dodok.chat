@@ -15,7 +15,7 @@ export function BubbleOrigin({ message, onJump }: { message: Message; onJump(id:
   return (
     <button
       type="button"
-      aria-label="부른 글로 가기"
+      aria-label="호출한 메시지로 이동"
       title={text}
       onClick={() => onJump(message.id)}
       // 폰에서는 누르는 자리를 44px 로 — 늘어난 몫은 글만 있는 위아래 줄에 겹쳐 버블이 벌어지지 않게 한다

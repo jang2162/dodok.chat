@@ -55,7 +55,7 @@ export function OpsPage() {
       {manager ? (
         <ManagerContent />
       ) : (
-        <p className="text-sm text-ui-muted">권한이 없습니다 — 운영 화면은 관리자만 볼 수 있습니다.</p>
+        <p className="text-sm text-ui-muted">권한이 없습니다. 관리자만 볼 수 있습니다.</p>
       )}
     </section>
   );

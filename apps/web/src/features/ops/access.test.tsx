@@ -65,7 +65,7 @@ describe("배지 — 확인 안 한 warn·error 수", () => {
     renderRoute("/settings/account");
     const link = await screen.findByRole("link", { name: /^운영/ });
     await waitFor(() => expect(badgeOf(link)).toHaveTextContent("3"));
-    expect(link).toHaveAccessibleName(/확인 안 한 사건 3건/);
+    expect(link).toHaveAccessibleName(/확인하지 않은 이벤트 3건/);
   });
 
   it("0 이면 배지가 없다", async () => {
@@ -117,7 +117,7 @@ describe("배지 — 확인 안 한 warn·error 수", () => {
     renderRoute("/settings/operations");
     const link = await screen.findByRole("link", { name: /^운영/ });
     await waitFor(() => expect(badgeOf(link)).toHaveTextContent("4"));
-    const events = await screen.findByRole("region", { name: "최근 사건" });
+    const events = await screen.findByRole("region", { name: "최근 이벤트" });
     await userEvent.click(within(events).getByRole("button", { name: "모두 확인" }));
     await waitFor(() => expect(badgeOf(link)).toBeNull());
   });
@@ -146,7 +146,7 @@ describe("좁은 화면 — 서랍이 닫혀 있으면 메뉴 버튼이 알린�
     stubOpsServer({ status: opsStatusOf({ unacked: { warn: 2, error: 1 } }) });
     renderRoute("/settings/account");
     const button = await menu();
-    await waitFor(() => expect(button).toHaveAccessibleName("채널 목록 열기 (확인 안 한 운영 사건 3)"));
+    await waitFor(() => expect(button).toHaveAccessibleName("채널 목록 열기 (확인 안 한 운영 이벤트 3)"));
     expect(button.querySelector("[data-ops-dot]")).not.toBeNull();
   });
 

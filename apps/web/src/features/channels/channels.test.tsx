@@ -307,7 +307,7 @@ describe("HomeRedirect", () => {
     const { router, queryClient, history } = renderRoute("/");
     const moves: string[] = [];
     history.subscribe(({ location, action }) => moves.push(`${action.type} ${location.pathname}`));
-    await screen.findByText("채널이 없습니다");
+    await within(await screen.findByTestId("page-home")).findByText("채널이 없습니다");
 
     // 만들기 mutation·다른 탭의 wire 갱신이 하는 일과 같다 — 목록 캐시에 새 채널이 들어온다
     act(() => {

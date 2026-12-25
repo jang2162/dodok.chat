@@ -537,12 +537,12 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
     expect(r).toEqual({
       runs: [],
       blocked: [],
-      notice: { agentId: A, text: "이 명령은 dodok 에서 쓸 수 없습니다" },
+      notice: { agentId: A, text: "dodok에서 사용할 수 없는 명령입니다" },
     });
     const runner = await decideRuns(
       input({ message: userMsg([A], `<@a:${A}> /model opus`), agents: [runnerAgent(A, "a"), agent(B, "b")] }),
     );
-    expect(runner.notice).toEqual({ agentId: A, text: "모델은 작성기 칩에서 바꾸세요" });
+    expect(runner.notice).toEqual({ agentId: A, text: "모델은 입력칸 아래에서 변경하세요" });
   });
 
   it("러너 내장은 허용 목록 — 막는 내장·목록 밖 이름은 막고, 사람 명령·스킬 별칭은 넘긴다", async () => {
@@ -560,11 +560,11 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
       expect(await decide(name, aliases)).toEqual({
         runs: [],
         blocked: [],
-        notice: { agentId: A, text: "이 명령은 dodok 에서 쓸 수 없습니다" },
+        notice: { agentId: A, text: "dodok에서 사용할 수 없는 명령입니다" },
       });
     }
     // 별칭 목록을 몰라도 막는 내장
-    expect((await decide("insights")).notice?.text).toBe("이 명령은 dodok 에서 쓸 수 없습니다");
+    expect((await decide("insights")).notice?.text).toBe("dodok에서 사용할 수 없는 명령입니다");
     for (const name of ["compact", "context", "user:x", "my-skill"]) {
       expect((await decide(name, aliases)).runs.map((p) => p.command?.name)).toEqual([name]);
     }
@@ -590,13 +590,13 @@ describe("decideRuns — 에이전트 명령(에이전트 명령 스펙 C2·C4·
     expect(r).toEqual({
       runs: [],
       blocked: [],
-      notice: { agentId: A, text: "이 에이전트는 명령을 지원하지 않습니다 — 러너·플러그인을 업데이트하세요" },
+      notice: { agentId: A, text: "명령을 지원하지 않는 에이전트입니다. 러너나 플러그인을 업데이트하세요." },
     });
   });
 
   it("@dev /stop → use_stop line", async () => {
     const r = await decideRuns(input({ message: userMsg([A], `<@a:${A}> /stop`) }));
-    expect(r.notice).toEqual({ agentId: A, text: "중지는 `/stop` 만 쓰세요" });
+    expect(r.notice).toEqual({ agentId: A, text: "중지하려면 `/stop`만 입력하세요" });
     expect(r.runs).toEqual([]);
   });
 

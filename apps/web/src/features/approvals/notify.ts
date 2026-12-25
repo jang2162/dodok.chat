@@ -71,11 +71,11 @@ export function approvalNotifyTitle(
   a: Pick<Approval, "toolName"> & { kind?: Approval["kind"] },
   handle?: string,
 ): string {
-  const who = handle ? `@${handle} ${josa(`@${handle}`, "이", "가")}` : "에이전트가";
+  const who = handle ? `@${handle}${josa(`@${handle}`, "이", "가")}` : "에이전트가";
   // 확인 카드(`dodok_control`, ApprovalCard 와 같은 판별)는 도구 이름 대신 고정 문구 — 바꾸려는 값도 싣지 않는다
-  if (a.kind === "dodok_control") return `확인 필요 — ${who} 채널 설정을 바꾸려 합니다`;
-  const what = a.toolName ? `${a.toolName} ${josa(a.toolName, "을", "를")}` : "도구를";
-  return `승인 필요 — ${who} ${what} 실행하려 합니다`;
+  if (a.kind === "dodok_control") return `확인 필요. ${who} 채널 설정을 변경하려고 합니다`;
+  const what = a.toolName ? `${a.toolName}${josa(a.toolName, "을", "를")}` : "도구를";
+  return `승인 필요. ${who} ${what} 실행하려고 합니다`;
 }
 
 /**

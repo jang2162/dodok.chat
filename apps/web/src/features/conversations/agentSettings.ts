@@ -8,7 +8,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tansta
 import { api } from "@/api/http";
 import { NEW_CONVERSATION } from "@/features/messages/timeline";
 
-/** 노력치(effort) 단계의 화면 이름 — 작성기 칩과 새 에이전트 폼·「새 세션 시작값」이 같은 이름을 쓴다. 저장 값은 영문 그대로 */
+/** 노력치(effort) 단계의 화면 이름 — 작성기 칩과 새 에이전트 폼·「새 세션 기본값」이 같은 이름을 쓴다. 저장 값은 영문 그대로 */
 export const EFFORT_LABEL: Record<RunnerEffort, string> = {
   low: "낮음",
   medium: "보통",

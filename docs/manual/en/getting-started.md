@@ -25,7 +25,7 @@ To install a server first, see [Installation](../../../README.md#installation) i
 **If you are the owner**
 
 1. Open the server address.
-2. Expand **owner 로컬 토큰으로 로그인** (Sign in with the owner's local token).
+2. Expand **소유자 로컬 토큰으로 로그인** (Sign in with the owner's local token).
 3. Enter the value of `LOCAL_AUTH_TOKEN` and select **토큰으로 로그인** (Sign in with token).
 
 You see the sidebar on the left. The bottom of the sidebar shows **연결됨** (Connected) when an OpenClaw Gateway and its plugin are connected.

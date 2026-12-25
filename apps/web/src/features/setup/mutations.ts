@@ -53,7 +53,7 @@ const gatewaysChanged = (qc: ReturnType<typeof useQueryClient>) =>
     qc.invalidateQueries({ queryKey: qk.connections }),
   ]);
 
-const GATEWAY_GONE = "이미 삭제된 Gateway 입니다";
+const GATEWAY_GONE = "이미 삭제된 Gateway입니다";
 const isGone = (e: unknown) => e instanceof ApiRequestError && e.code === "NOT_FOUND";
 
 /**
@@ -62,7 +62,7 @@ const isGone = (e: unknown) => e instanceof ApiRequestError && e.code === "NOT_F
  */
 const gatewayErrorMeta = {
   apiErrorText: (e: ApiRequestError) =>
-    isGone(e) ? GATEWAY_GONE : "Gateway 를 바꾸지 못했습니다. 다시 시도해 주세요.",
+    isGone(e) ? GATEWAY_GONE : "Gateway를 변경하지 못했습니다. 다시 시도하세요.",
 };
 
 /** 지운 Gateway 의 카드를 캐시에서 곧바로 걷는다 — 이유는 `useDeleteGateway` */
@@ -97,7 +97,7 @@ export function useUpdateGateway(id: string) {
 /**
  * 승인이 409 — 그 사이 주인이 주소를 바꿨다. CONFLICT 는 폼 오류 코드라 전역 토스트가 나지 않으므로 승인 줄이 이 문구를 그린다
  */
-export const GATEWAY_URL_CHANGED = "주소가 바뀌었습니다 — 다시 확인하세요";
+export const GATEWAY_URL_CHANGED = "주소가 변경되었습니다. 다시 확인하세요.";
 export const isUrlChanged = (e: unknown) => e instanceof ApiRequestError && e.code === "CONFLICT";
 
 /**
@@ -122,7 +122,7 @@ export function useApproveGateway(id: string) {
  * Gateway 삭제 — 서버가 그 브리지 토큰을 지우고 에이전트의 연결을 비운다. 카드는 응답을 받자마자 캐시에서 걷는다: 다시 받기를
  * 기다리는 동안 카드가 남아 있으면 그 카드의 토큰 목록이 지워진 Gateway 를 다시 불러 404 가 전역 토스트로 뜬다. 같은 까닭으로
  * 토큰 목록은 무효화하지도 버리지도(removeQueries) 않는다 — 버리면 아직 붙은 관찰자가 새로 만들어 다시 부른다. 쓰는 곳이 사라진
- * 캐시는 gcTime 뒤에 걷힌다. 에이전트 목록(Gateway 이름·「Gateway 가 삭제됨」)은 다시 받는다.
+ * 캐시는 gcTime 뒤에 걷힌다. 에이전트 목록(Gateway 이름·「Gateway가 삭제됨」)은 다시 받는다.
  * 카드가 먼저 사라지므로 부르는 쪽은 `mutate` 의 콜백이 아니라 `mutateAsync` 로 결과를 받는다(언마운트된 관찰자의 콜백은 불리지 않는다)
  */
 export function useDeleteGateway(id: string) {
@@ -135,7 +135,7 @@ export function useDeleteGateway(id: string) {
       dropGateway(qc, id);
       void Promise.all([gatewaysChanged(qc), qc.invalidateQueries({ queryKey: qk.agents })]);
     },
-    // 먼저 지운 쪽과 결과가 같다 — 카드를 걷고 에이전트(「Gateway 가 삭제됨」)를 다시 받는다
+    // 먼저 지운 쪽과 결과가 같다 — 카드를 걷고 에이전트(「Gateway가 삭제됨」)를 다시 받는다
     onError: (e) => {
       if (!isGone(e)) return;
       dropGateway(qc, id);

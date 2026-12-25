@@ -20,9 +20,9 @@ import { CONTEXT_WARN_PERCENT, GaugeRing } from "./ContextGauge";
 /** 이 수 이상이면 설정 패널 위에 검색 칸(핸들·이름) */
 export const SEARCH_FROM = 5;
 /** 초안이 부르는 에이전트의 알약 접근 이름 꼬리(T6) */
-export const MENTIONED_TAIL = " — 이 글에서 부름";
-export const HINT_SAVED = "바꾸면 이 세션에 바로 저장됩니다";
-export const HINT_NEW = "첫 메시지와 함께 저장됩니다";
+export const MENTIONED_TAIL = ", 이 메시지에서 멘션";
+export const HINT_SAVED = "변경하면 이 세션에 바로 저장됩니다.";
+export const HINT_NEW = "첫 메시지를 보낼 때 저장됩니다.";
 
 export type PillItem = { agent: Agent; row: ConversationAgentSettings; invited: boolean };
 
@@ -185,7 +185,7 @@ export function AgentPills({
         key={agent.id}
         className={cn(PILL, called && HIGHLIGHT)}
         data-testid={`agent-pill-${agent.handle}`}
-        aria-label={`@${agent.handle} 설정 — 모델 ${model}, 컨텍스트 ${percentText(row.contextPercent)}${called ? MENTIONED_TAIL : ""}`}
+        aria-label={`@${agent.handle} 설정, 모델 ${model}, 컨텍스트 ${percentText(row.contextPercent)}${called ? MENTIONED_TAIL : ""}`}
       >
         <span
           className="size-2 shrink-0 rounded-full"
@@ -205,14 +205,14 @@ export function AgentPills({
   const search = items.length >= SEARCH_FROM && (
     <SearchInput
       className="w-full"
-      aria-label="에이전트 찾기"
+      aria-label="에이전트 검색"
       onClear={() => setQuery("")}
-      placeholder="핸들·이름 찾기"
+      placeholder="이름, 핸들 검색"
       value={query}
       onChange={(e) => setQuery(e.currentTarget.value)}
     />
   );
-  const empty = shown.length === 0 && <p className="text-ui-muted">맞는 에이전트가 없습니다</p>;
+  const empty = shown.length === 0 && <p className="text-ui-muted">검색 결과가 없습니다</p>;
   const hint = isNew ? HINT_NEW : HINT_SAVED;
   const title = panelTitle(items.length);
   const grid = (columns: string, className: string, style?: CSSProperties) => (

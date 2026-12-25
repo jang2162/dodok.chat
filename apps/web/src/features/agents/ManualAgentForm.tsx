@@ -11,11 +11,11 @@ import { useCreateAgent, useRestoreAgent } from "./mutations";
 
 const NAME_MAX = 80;
 /** 에이전트 id 규칙 안내 — 서버가 shared 세션 키 헬퍼와 같은 규칙에 소문자만으로 거절한다(스레드·검색 태스크 5, 판정 R4). 러너 에이전트 id 도 같은 규칙 */
-export const PROVIDER_ID_HINT = "영문 소문자·숫자로 시작, 영문 소문자·숫자·_·- (64자 이하)";
+export const PROVIDER_ID_HINT = "영문 소문자나 숫자로 시작. 영문 소문자, 숫자, _, - 사용. 64자 이하";
 
 /** 클라이언트 검사 — shared 규칙(Handle·Agent.name)과 같다. 문구는 폼 안에 그린다 */
 export const handleProblem = (handle: string): string | undefined =>
-  Handle.safeParse(handle).success ? undefined : "영문 소문자·한글·숫자·_·- 로 2~32자";
+  Handle.safeParse(handle).success ? undefined : "영문 소문자, 한글, 숫자, _, -로 2~32자";
 export function nameProblem(name: string): string | undefined {
   const trimmed = name.trim();
   if (trimmed === "") return "이름을 입력하세요";
@@ -85,11 +85,11 @@ export function AgentFields(props: AgentFieldsProps) {
  * 스펙 「바뀌는 표」 절). 서버 문구 대신 이것을 보인다
  */
 export const ID_TAKEN: Record<AdapterProvider, string> = {
-  openclaw: "이 Gateway 에 이미 등록된 id 입니다",
-  runner: "이미 등록된 러너 에이전트 id 입니다",
+  openclaw: "이 Gateway에 이미 등록된 id입니다",
+  runner: "이미 등록된 러너 에이전트 id입니다",
 };
 /** 핸들 겹침 — 클라이언트가 아는 에이전트 핸들과 겹치거나 서버가 409 로 막을 때(멀티 Gateway 스펙 「웹」 절). 서버 문구는 보이지 않는다 */
-export const HANDLE_TAKEN = "이미 쓰이는 핸들입니다 — 다른 핸들을 입력하세요";
+export const HANDLE_TAKEN = "이미 사용 중인 핸들입니다. 다른 핸들을 입력하세요.";
 
 /** 등록 오류가 id 중복(409 details.field providerAgentId)이면 고정 문구, 아니면 undefined */
 export const idTaken = (err: unknown, provider: AdapterProvider): string | undefined =>
@@ -107,7 +107,7 @@ export const handleIssue = (handle: string, taken: ReadonlySet<string>): string 
  * 서버 CONFLICT 는 핸들 칸 아래 고정 문구(id 중복이면 id 칸 아래 고정 문구), providerAgentId 를 가리킨 VALIDATION 은 id 칸 아래,
  * 그 밖의 VALIDATION 은 폼 아래 — 그 밖은 전역 토스트가 알린다.
  * 같은 자리의 보관(삭제)한 에이전트면(이 화면이 알거나 서버 409 AGENT_ARCHIVED 의 details.agentId) id 칸에 「삭제된 에이전트입니다」와
- * 「되살리기」 — 등록 대신 되살린다(스펙 「오류」 절)
+ * 「복원」 — 등록 대신 되살린다(스펙 「오류」 절)
  */
 export function ManualAgentForm({
   gatewayId,
@@ -149,7 +149,7 @@ export function ManualAgentForm({
       : archivedId !== undefined
         ? AGENT_ARCHIVED_TEXT
         : registeredIds.has(providerAgentId)
-          ? `이미 등록된 ${PROVIDER_ID_LABEL.openclaw} 입니다`
+          ? `이미 등록된 ${PROVIDER_ID_LABEL.openclaw}입니다`
           : undefined;
   const handleError =
     serverError?.field === "handle"
@@ -239,7 +239,7 @@ export function ManualAgentForm({
           disabled={restoring || create.isPending}
           onClick={() => restore(archivedId, onCreated)}
         >
-          {restoring ? "되살리는 중…" : "되살리기"}
+          {restoring ? "복원하는 중…" : "복원"}
         </Button>
       )}
       {serverError?.field === "form" && (

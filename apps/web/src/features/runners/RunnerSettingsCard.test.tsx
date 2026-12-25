@@ -103,7 +103,7 @@ const settingsWith = (over: Partial<RunnerSettings>): RunnerSettings => ({
 });
 
 describe("러너 설정 카드 — 표시", () => {
-  it("루트 목록 — 경로·천장 루트 그대로·천장 아래 상대 경로, 상태 「천장 밖」·「루트 없음」", async () => {
+  it("루트 목록 — 경로·천장 루트 그대로·천장 아래 상대 경로, 상태 「보안 제한 밖」·「루트 없음」", async () => {
     stub({
       view: viewOf({
         settings: settingsWith({
@@ -130,16 +130,16 @@ describe("러너 설정 카드 — 표시", () => {
     const roots = within(card).getByRole("list", { name: "루트" });
     const src = within(roots).getByRole("listitem", { name: "내 저장소" });
     expect(src).toHaveTextContent("~/src");
-    expect(src).toHaveTextContent("천장 밖");
+    expect(src).toHaveTextContent("보안 제한 밖");
     const work = within(roots).getByRole("listitem", { name: "회사" });
-    expect(work).toHaveTextContent("천장 루트 그대로");
-    expect(work).not.toHaveTextContent("천장 밖");
+    expect(work).toHaveTextContent("보안 제한과 같음");
+    expect(work).not.toHaveTextContent("보안 제한 밖");
     const old = within(roots).getByRole("listitem", { name: "옛것" });
     expect(old).toHaveTextContent("회사 천장/a/b");
     expect(old).toHaveTextContent("루트 없음");
   });
 
-  it("천장이 있으면 머리 안내와 천장 값(읽기 전용), 깎인 칸 옆 「천장으로 제한됨」", async () => {
+  it("천장이 있으면 머리 안내와 천장 값(읽기 전용), 깎인 칸 옆 「보안 제한으로 조정됨」", async () => {
     stub({
       view: viewOf({
         settings: settingsWith({
@@ -157,14 +157,14 @@ describe("러너 설정 카드 — 표시", () => {
       }),
     });
     const card = await renderCard();
-    expect(card).toHaveTextContent("이 러너는 머신의 보안 천장 안에서만 바뀝니다");
-    const ceiling = within(card).getByRole("list", { name: "머신 천장" });
+    expect(card).toHaveTextContent("러너 머신의 보안 제한 안에서만 변경할 수 있습니다");
+    const ceiling = within(card).getByRole("list", { name: "머신 보안 제한" });
     expect(ceiling).toHaveTextContent("동시 실행 수 2");
-    expect(ceiling).toHaveTextContent("Claude Code 권한 상한 acceptEdits");
+    expect(ceiling).toHaveTextContent("Claude Code 최대 권한 acceptEdits");
     const claude = within(card).getByRole("group", { name: "Claude Code" });
-    expect(within(claude).getByText("천장으로 제한됨")).toBeInTheDocument();
+    expect(within(claude).getByText("보안 제한으로 조정됨")).toBeInTheDocument();
     // 깎이지 않은 칸에는 없다
-    expect(within(card).getAllByText("천장으로 제한됨")).toHaveLength(1);
+    expect(within(card).getAllByText("보안 제한으로 조정됨")).toHaveLength(1);
   });
 
   it("천장이 없으면 머리 안내가 없다", async () => {
@@ -172,13 +172,13 @@ describe("러너 설정 카드 — 표시", () => {
       view: viewOf({ report: { version: 3, hasCeiling: false, roots: [], clipped: [], ceiling: null } }),
     });
     const card = await renderCard();
-    expect(card).not.toHaveTextContent("보안 천장");
+    expect(card).not.toHaveTextContent("보안 제한");
   });
 
   it("옛 러너(supported false) — 읽기 전용 값과 업데이트 안내", async () => {
     stub({ view: viewOf({ supported: false, version: 0 }) });
     const card = await renderCard();
-    expect(card).toHaveTextContent("이 러너 판본은 앱 설정을 받지 않습니다 — 러너를 업데이트하세요");
+    expect(card).toHaveTextContent("이 러너 버전은 앱 설정을 받지 않습니다. 러너를 업데이트하세요.");
     expect(within(card).getByLabelText("동시 실행 수")).toBeDisabled();
     expect(within(card).queryByRole("button", { name: "저장" })).toBeNull();
   });
@@ -189,17 +189,15 @@ describe("러너 설정 카드 — 표시", () => {
     expect(within(card).getByLabelText("동시 실행 수")).toBeDisabled();
     expect(within(card).getByRole("switch", { name: "둘러보기" })).toBeDisabled();
     expect(within(card).queryByRole("button", { name: "저장" })).toBeNull();
-    expect(within(card).queryByRole("button", { name: "루트 더하기" })).toBeNull();
+    expect(within(card).queryByRole("button", { name: "루트 추가" })).toBeNull();
   });
 
   it("앱 MCP all 을 고르면 경고", async () => {
     stub();
     const card = await renderCard();
-    expect(card).not.toHaveTextContent("코드를 돌려도 되는 사람");
+    expect(card).not.toHaveTextContent("이 머신에서 코드를 실행할 수 있게 됩니다");
     await userEvent.selectOptions(within(card).getByLabelText("앱 MCP"), "all");
-    expect(card).toHaveTextContent(
-      "앱의 러너 주인·admin 을 이 머신에서 코드를 돌려도 되는 사람으로 믿는다는 뜻입니다",
-    );
+    expect(card).toHaveTextContent("이 러너의 소유자와 관리자가 이 머신에서 코드를 실행할 수 있게 됩니다");
   });
 });
 
@@ -208,15 +206,15 @@ describe("러너 설정 카드 — 루트 더하기", () => {
     const server = stub();
     const card = await renderCard();
     await userEvent.type(within(card).getByLabelText("루트 경로"), "~/code");
-    await userEvent.click(within(card).getByRole("button", { name: "루트 더하기" }));
+    await userEvent.click(within(card).getByRole("button", { name: "루트 추가" }));
     const roots = within(card).getByRole("list", { name: "루트" });
     expect(await within(roots).findByRole("listitem", { name: "code" })).toHaveTextContent("~/code");
     expect(server.calls.find((c) => c.method === "POST")?.body).toEqual({ path: "~/code" });
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("루트 추가 ~/code");
+    expect(dialog).toHaveTextContent("루트 ~/code");
     expect(server.puts()).toEqual([]);
-    await userEvent.click(within(dialog).getByRole("button", { name: "넓혀서 저장" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(server.puts()).toHaveLength(1));
     const put = server.puts()[0]!;
     expect(put.baseVersion).toBe(3);
@@ -229,8 +227,8 @@ describe("러너 설정 카드 — 루트 더하기", () => {
     stub({ check: () => json(200, { ok: false, reason: "missing" }) });
     const card = await renderCard();
     await userEvent.type(within(card).getByLabelText("루트 경로"), "/nope");
-    await userEvent.click(within(card).getByRole("button", { name: "루트 더하기" }));
-    expect(await within(card).findByText("그 경로가 러너 머신에 없습니다")).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "루트 추가" }));
+    expect(await within(card).findByText("러너 머신에 없는 경로입니다")).toBeInTheDocument();
     expect(within(card).queryByRole("listitem", { name: "nope" })).toBeNull();
   });
 
@@ -245,9 +243,9 @@ describe("러너 설정 카드 — 루트 더하기", () => {
     });
     const card = await renderCard();
     expect(within(card).queryByLabelText("루트 경로")).toBeNull();
-    expect(within(card).getByLabelText("천장 루트")).toHaveValue("src");
+    expect(within(card).getByLabelText("허용된 루트")).toHaveValue("src");
     await userEvent.type(within(card).getByLabelText("상대 경로"), "app");
-    await userEvent.click(within(card).getByRole("button", { name: "루트 더하기" }));
+    await userEvent.click(within(card).getByRole("button", { name: "루트 추가" }));
     expect(await within(card).findByRole("listitem", { name: "app" })).toBeInTheDocument();
     expect(server.calls.some((c) => c.method === "POST")).toBe(false);
   });
@@ -256,11 +254,9 @@ describe("러너 설정 카드 — 루트 더하기", () => {
     stub({ check: () => json(200, { ok: null }) });
     const card = await renderCard();
     await userEvent.type(within(card).getByLabelText("루트 경로"), "/srv/app");
-    await userEvent.click(within(card).getByRole("button", { name: "루트 더하기" }));
+    await userEvent.click(within(card).getByRole("button", { name: "루트 추가" }));
     expect(
-      await within(card).findByText(
-        "러너가 꺼져 있어 확인하지 못했습니다 — 저장하면 다시 붙을 때 확인합니다",
-      ),
+      await within(card).findByText("러너가 연결되어 있지 않습니다. 저장하면 다시 연결될 때 확인합니다."),
     ).toBeInTheDocument();
     expect(within(card).getByRole("listitem", { name: "app" })).toBeInTheDocument();
   });
@@ -270,10 +266,10 @@ describe("러너 설정 카드 — 저장", () => {
   it("권한 상한을 auto 로 올리면 확인 대화상자, 취소하면 보내지 않는다", async () => {
     const server = stub();
     const card = await renderCard();
-    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 권한 상한"), "auto");
+    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 최대 권한"), "auto");
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Claude Code 권한 상한 auto");
+    expect(dialog).toHaveTextContent("Claude Code 최대 권한 auto");
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(server.puts()).toEqual([]);
@@ -309,7 +305,7 @@ describe("러너 설정 카드 — 저장", () => {
       },
     });
     const card = await renderCard();
-    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 권한 상한"), "plan");
+    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 최대 권한"), "plan");
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(server.puts()).toHaveLength(1));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -332,7 +328,7 @@ describe("러너 설정 카드 — 저장", () => {
     qc.setQueryData(qk.runnerProjects(ID), { projects: [] });
     const card = await renderCard(true, qc);
     expect(qc.getQueryState(qk.runners())?.isInvalidated).toBe(false);
-    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 권한 상한"), "plan");
+    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 최대 권한"), "plan");
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(qc.getQueryState(qk.runners())?.isInvalidated).toBe(true));
     expect(qc.getQueryState(qk.runnerProjects(ID))?.isInvalidated).toBe(true);
@@ -349,14 +345,14 @@ describe("러너 설정 카드 — 저장", () => {
       put: () => apiErr(409, "CONFLICT", "settings changed", { version: 4 }),
     });
     const card = await renderCard();
-    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 권한 상한"), "plan");
+    await userEvent.selectOptions(within(card).getByLabelText("Claude Code 최대 권한"), "plan");
     await userEvent.click(within(card).getByRole("button", { name: "저장" }));
     const alert = await within(card).findByRole("alert");
-    expect(alert).toHaveTextContent("다른 곳에서 설정이 바뀌었습니다");
+    expect(alert).toHaveTextContent("다른 곳에서 변경했습니다");
     server.setView(viewOf({ version: 4, settings: settingsWith({ maxConcurrentRuns: 7 }) }));
     await userEvent.click(within(alert).getByRole("button", { name: "다시 불러오기" }));
     await waitFor(() => expect(within(card).getByLabelText("동시 실행 수")).toHaveValue(7));
-    expect(within(card).getByLabelText("Claude Code 권한 상한")).toHaveValue("default");
+    expect(within(card).getByLabelText("Claude Code 최대 권한")).toHaveValue("default");
     expect(within(card).queryByRole("alert")).toBeNull();
   });
 });

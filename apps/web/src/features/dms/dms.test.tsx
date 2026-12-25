@@ -359,18 +359,18 @@ describe("DM 열기 — /dm/<에이전트>", () => {
     );
     renderRoute(`/dm/${AGENT}`);
     expect(
-      await screen.findByRole("heading", { name: "이 에이전트와 DM 을 열 수 없습니다" }),
+      await screen.findByRole("heading", { name: "이 에이전트와 DM을 열 수 없습니다" }),
     ).toBeInTheDocument();
   });
 });
 
 describe("DM 화면", () => {
-  it("머리는 에이전트 이름·제공자, 「이 DM 의 지시」·「활동」 — 채널 설정·참여 에이전트 묶음은 없다", async () => {
+  it("머리는 에이전트 이름·제공자, 「이 DM의 지시」·「활동」 — 채널 설정·참여 에이전트 묶음은 없다", async () => {
     stubServer();
     renderRoute(`/c/${DM}/s/${A}`);
     const header = await screen.findByTestId("dm-header");
     expect(await within(header).findByRole("heading", { name: /Dev 봇/ })).toHaveTextContent("OpenClaw");
-    expect(within(header).getByRole("button", { name: "이 DM 의 지시" })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "이 DM의 지시" })).toBeInTheDocument();
     expect(within(header).getByRole("link", { name: "활동" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "채널 설정" })).toBeNull();
     expect(screen.queryByRole("group", { name: "참여 에이전트" })).toBeNull();
@@ -489,14 +489,14 @@ describe("DM 화면", () => {
       within(menu)
         .getAllByRole("menuitem")
         .map((i) => i.textContent),
-    ).toEqual(["Dev 봇 프로필", "이 DM 의 지시", "에이전트 초대", "새 세션", "파일", "활동", "세션 닫기"]);
+    ).toEqual(["Dev 봇 프로필", "이 DM의 지시", "에이전트 초대", "새 세션", "파일", "활동", "세션 닫기"]);
 
-    // 「이 DM 의 지시」 — 데스크톱과 같은 대화상자, 닫으면 초점이 「더 보기」로
-    await user.click(within(menu).getByRole("menuitem", { name: "이 DM 의 지시" }));
-    const dialog = await screen.findByRole("dialog", { name: "이 DM 의 지시" });
-    expect(within(dialog).getByRole("textbox", { name: "이 DM 의 지시" })).toBeInTheDocument();
+    // 「이 DM의 지시」 — 데스크톱과 같은 대화상자, 닫으면 초점이 「더 보기」로
+    await user.click(within(menu).getByRole("menuitem", { name: "이 DM의 지시" }));
+    const dialog = await screen.findByRole("dialog", { name: "이 DM의 지시" });
+    expect(within(dialog).getByRole("textbox", { name: "이 DM의 지시" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "이 DM 의 지시" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "이 DM의 지시" })).toBeNull());
     await waitFor(() => expect(more).toHaveFocus());
 
     // 「활동」 — 데스크톱 링크와 같은 주소, 시트를 닫으면 초점이 「더 보기」로(데스크톱의 「활동」 링크 자리)
@@ -509,22 +509,22 @@ describe("DM 화면", () => {
     await waitFor(() => expect(more).toHaveFocus());
   });
 
-  it("「이 DM 의 지시」 를 저장하면 PATCH { prompt } 하나", async () => {
+  it("「이 DM의 지시」 를 저장하면 PATCH { prompt } 하나", async () => {
     const server = stubServer();
     renderRoute(`/c/${DM}/s/${A}`);
-    await userEvent.click(await screen.findByRole("button", { name: "이 DM 의 지시" }));
-    const dialog = await screen.findByRole("dialog", { name: "이 DM 의 지시" });
-    await userEvent.type(within(dialog).getByRole("textbox", { name: "이 DM 의 지시" }), "짧게 답해");
+    await userEvent.click(await screen.findByRole("button", { name: "이 DM의 지시" }));
+    const dialog = await screen.findByRole("dialog", { name: "이 DM의 지시" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "이 DM의 지시" }), "짧게 답해");
     await userEvent.click(within(dialog).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(server.bodies("PATCH", `/channels/${DM}`)).toEqual([{ prompt: "짧게 답해" }]));
   });
 
-  it("「이 DM 의 지시」 를 키보드로 저장해도 초점이 저장 버튼에 남는다(O1)", async () => {
+  it("「이 DM의 지시」 를 키보드로 저장해도 초점이 저장 버튼에 남는다(O1)", async () => {
     const server = stubServer();
     renderRoute(`/c/${DM}/s/${A}`);
-    await userEvent.click(await screen.findByRole("button", { name: "이 DM 의 지시" }));
-    const dialog = await screen.findByRole("dialog", { name: "이 DM 의 지시" });
-    const box = within(dialog).getByRole("textbox", { name: "이 DM 의 지시" });
+    await userEvent.click(await screen.findByRole("button", { name: "이 DM의 지시" }));
+    const dialog = await screen.findByRole("dialog", { name: "이 DM의 지시" });
+    const box = within(dialog).getByRole("textbox", { name: "이 DM의 지시" });
     await userEvent.type(box, "짧게 답해");
     const save = within(dialog).getByRole("button", { name: "저장" });
     save.focus();
@@ -536,13 +536,13 @@ describe("DM 화면", () => {
     expect(box).not.toBeDisabled();
   });
 
-  it("「이 DM 의 지시」 저장 중에는 Enter 다시·글 입력이 먹지 않는다 — PATCH 1회, 값 그대로, readonly", async () => {
+  it("「이 DM의 지시」 저장 중에는 Enter 다시·글 입력이 먹지 않는다 — PATCH 1회, 값 그대로, readonly", async () => {
     const hold = gate();
     const server = stubServer({ patchGate: hold.opened });
     renderRoute(`/c/${DM}/s/${A}`);
-    await userEvent.click(await screen.findByRole("button", { name: "이 DM 의 지시" }));
-    const dialog = await screen.findByRole("dialog", { name: "이 DM 의 지시" });
-    const box = within(dialog).getByRole("textbox", { name: "이 DM 의 지시" });
+    await userEvent.click(await screen.findByRole("button", { name: "이 DM의 지시" }));
+    const dialog = await screen.findByRole("dialog", { name: "이 DM의 지시" });
+    const box = within(dialog).getByRole("textbox", { name: "이 DM의 지시" });
     await userEvent.type(box, "짧게 답해");
     const save = within(dialog).getByRole("button", { name: "저장" });
     save.focus();
@@ -578,7 +578,7 @@ describe("DM 화면", () => {
     stubServer();
     renderRoute(`/c/${DM}/s/${A}/activity`);
     const panel = await screen.findByTestId("page-channel-panel");
-    await within(panel).findByText("아직 실행 기록이 없습니다.");
+    await within(panel).findByText("실행 기록이 없습니다");
     const RUN = uid(5_101);
     act(() => {
       useRunStore
@@ -654,14 +654,14 @@ describe("DM 화면", () => {
   it("세션이 하나도 없는 DM 도 빈 문구 — 첫 안내는 걷었다(2026-11-10 문구 걷기)", async () => {
     stubServer({ dms: [dmOf(dmChannel(), DEV, { lastMessageAt: null })], conversations: [] });
     const { router } = renderRoute(`/c/${DM}`);
-    expect(await screen.findByText("아직 메시지가 없습니다.")).toBeInTheDocument();
+    expect(await screen.findByText("메시지가 없습니다")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/c/${DM}/s/new`);
   });
 
-  it("세션이 있는 DM 의 새 세션 창 — 「아직 메시지가 없습니다.」(멘션 안내 없음), @ 후보 없음 자리표시", async () => {
+  it("세션이 있는 DM 의 새 세션 창 — 「메시지가 없습니다」(멘션 안내 없음), @ 후보 없음 자리표시", async () => {
     stubServer();
     renderRoute(`/c/${DM}/s/new`);
-    expect(await screen.findByText("아직 메시지가 없습니다.")).toBeInTheDocument();
+    expect(await screen.findByText("메시지가 없습니다")).toBeInTheDocument();
     const box = await screen.findByRole("textbox", { name: "메시지 입력" });
     await waitFor(() =>
       expect(box.querySelector("[data-placeholder]")).toHaveAttribute("data-placeholder", "메시지 보내기"),
@@ -718,7 +718,7 @@ describe("읽기 전용 DM (Review Focus 4)", () => {
     expect(DM_READ_ONLY_TEXT).toEqual({
       agent_archived: "보관된 에이전트라 읽기만 할 수 있습니다",
       agent_disabled: "꺼진 에이전트라 읽기만 할 수 있습니다",
-      dm_not_allowed: "이 에이전트와의 DM 이 허용되지 않아 읽기만 할 수 있습니다",
+      dm_not_allowed: "이 에이전트와의 DM이 허용되지 않아 읽기만 할 수 있습니다",
       peer_deactivated: "상대가 비활성화되어 읽기만 할 수 있습니다",
     });
   });

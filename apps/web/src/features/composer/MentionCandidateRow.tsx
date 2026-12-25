@@ -12,7 +12,7 @@ export const CANDIDATE_ROW_CLASS =
 
 /** 두 후보 목록의 줄(option·체크박스)이 함께 쓰는 화면 읽기 이름 */
 export const candidateName = (c: MentionCandidate, locked: boolean) =>
-  `@${c.label}${locked ? " — 이미 넣음" : ""}`;
+  `@${c.label}${locked ? ", 추가됨" : ""}`;
 
 /** @ 입력 목록의 체크 표시 — 줄(option)이 aria-checked 를 싣고 이것은 그림일 뿐이다(option 안에 조작 요소를 두지 않는다) */
 export function CheckMark({ checked }: { checked: boolean }) {
@@ -70,7 +70,7 @@ export function MentionCandidateRow({
       )}
       {c.kind === "agent" && <Badge>AI</Badge>}
       {c.invited && <span className="shrink-0 text-xs whitespace-nowrap text-ui-muted">초대됨</span>}
-      {locked && <span className="shrink-0 text-xs whitespace-nowrap text-ui-muted">이미 넣음</span>}
+      {locked && <span className="shrink-0 text-xs whitespace-nowrap text-ui-muted">추가됨</span>}
       {!c.enabled && <span className="shrink-0 text-xs whitespace-nowrap">꺼짐</span>}
     </>
   );

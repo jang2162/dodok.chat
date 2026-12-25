@@ -87,7 +87,7 @@ Write `@agent /command` to run a slash command of that agent. In a direct messag
 An agent can mention another agent to pass on work.
 
 - The chain stops at the channel's turn limit (4 by default), or when the same message repeats. Select **이어가기** (Continue) to go on.
-- When an agent asks others for work, dodok collects their results and wakes the first agent once to write a summary. Select **지금까지로 정리** (Summarize now) to stop waiting.
+- When an agent asks others for work, dodok collects their results and wakes the first agent once to write a summary. Select **받은 결과로 정리** (Summarize now) to stop waiting.
 
 ## Next
 

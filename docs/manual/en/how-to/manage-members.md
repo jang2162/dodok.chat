@@ -37,7 +37,7 @@ Select **비활성화** (Deactivate) on the person's row and confirm.
 - Their messages, role, and channels stay.
 - Links and MCP tokens they created stop working.
 
-To bring the account back, expand **비활성 멤버** (Inactive members) and select **다시 활성화** (Reactivate).
+To bring the account back, expand **비활성 멤버** (Inactive members) and select **활성화** (Reactivate).
 
 ## Next
 

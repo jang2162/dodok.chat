@@ -21,7 +21,8 @@ import {
   type TreeConnection,
   type TreeProject,
   filterConnectionTree,
-  stateTone,
+  CONNECTION_STATE_LABEL,
+  stateChip,
 } from "./tree";
 
 const ROW = `flex min-h-9 min-w-0 items-center gap-2 px-2 py-1 text-sm ${NAV_ROW}`;
@@ -52,7 +53,7 @@ export function StatusDot({
 
 /**
  * 「연결」 트리(연결 탭 통합 스펙 3.2, 연결 재설계 스펙 목표 1) — 줄 하나가 한 항목이고 누르면 그 상세가 열린다. 연결은 종류별 묶음
- * (「GATEWAY N」·「러너 N」)으로 가르고, 주인이 있으면 그 위에 「내 연결」·「다른 사람의 연결」. 연결 줄은 접고 펼 수 있고, 접힌 줄 끝에
+ * (「Gateway N」·「러너 N」)으로 가르고, 주인이 있으면 그 위에 「내 연결」·「다른 사람의 연결」. 연결 줄은 접고 펼 수 있고, 접힌 줄 끝에
  * 「에이전트 N」·「프로젝트 N」 요약. 검색 중에는 접힘을 무시하고 맞는 것을 모두 펼친다 — 검색을 비우면 접힘 상태가 그대로 돌아온다
  */
 export function ConnectionTreeList({
@@ -84,11 +85,9 @@ export function ConnectionTreeList({
     <nav aria-label="연결 목록" className="flex flex-col gap-4">
       {empty &&
         (searching ? (
-          tree.archived.length === 0 && (
-            <p className="px-2 text-sm text-ui-muted">찾는 연결·에이전트가 없습니다</p>
-          )
+          tree.archived.length === 0 && <p className="px-2 text-sm text-ui-muted">검색 결과가 없습니다</p>
         ) : (
-          <p className="px-2 text-sm text-ui-muted">아직 연결이 없습니다.</p>
+          <p className="px-2 text-sm text-ui-muted">연결이 없습니다</p>
         ))}
       {grouped && <Group title="내 연결" connections={tree.mine} {...nodeProps} />}
       {(tree.others.length > 0 || !grouped) && (
@@ -128,7 +127,7 @@ type NodeProps = {
 
 function GroupHeading({ id, children }: { id?: string; children: React.ReactNode }) {
   return (
-    <h2 id={id} className="px-2 text-[11px] font-semibold tracking-wide text-ui-muted">
+    <h2 id={id} className="px-2 text-xs text-ui-muted">
       {children}
     </h2>
   );
@@ -136,7 +135,7 @@ function GroupHeading({ id, children }: { id?: string; children: React.ReactNode
 
 /** 「연결 없음」 줄의 까닭 */
 function orphanReason(agent: Agent): string {
-  if (agent.provider !== "runner") return "Gateway 가 삭제됨";
+  if (agent.provider !== "runner") return "Gateway가 삭제됨";
   if (agent.runner?.revoked) return "러너 토큰이 폐기됨";
   return "러너 없음";
 }
@@ -151,7 +150,7 @@ function Group({
   const runners = connections.filter((c) => c.kind === "runner");
   const kinds = (
     <div className="flex flex-col gap-3">
-      <KindGroup title="GATEWAY" connections={gateways} {...props} />
+      <KindGroup title="Gateway" connections={gateways} {...props} />
       <KindGroup title="러너" connections={runners} {...props} />
     </div>
   );
@@ -165,8 +164,8 @@ function Group({
 }
 
 /**
- * 종류 묶음 — 「GATEWAY 2」·「러너 2」 머리. 러너 묶음에서 관리할 수 있는(admin 이상 또는 그 러너의 주인) 폐기한 러너 줄에는 「지우기」,
- * 머리에 「모두 지우기」(비활성 항목 숨김 스펙 4.4) — 지운 러너는 서버 목록에서 빠진다
+ * 종류 묶음 — 「Gateway 2」·「러너 2」 머리. 러너 묶음에서 관리할 수 있는(admin 이상 또는 그 러너의 주인) 폐기한 러너 줄에는 「제거」,
+ * 머리에 「모두 제거」(비활성 항목 숨김 스펙 4.4) — 지운 러너는 서버 목록에서 빠진다
  */
 function KindGroup({
   title,
@@ -177,7 +176,7 @@ function KindGroup({
   const { role, meId } = useViewer();
   const head = useRef<HTMLDivElement>(null);
   const nav = useRef<HTMLElement | null>(null);
-  // 머리의 「모두 지우기」, 그것도 빠졌으면 트리의 첫 줄로(이 묶음째 사라졌을 수 있다)
+  // 머리의 「모두 제거」, 그것도 빠졌으면 트리의 첫 줄로(이 묶음째 사라졌을 수 있다)
   const focus = useHideFocus(
     () => head.current?.querySelector("button"),
     () => nav.current?.querySelector<HTMLElement>("a, button"),
@@ -196,7 +195,7 @@ function KindGroup({
   if (connections.length === 0) return null;
   const hideable = connections
     .filter(
-      (c) => c.kind === "runner" && c.state === "폐기됨" && canManageConnection(role, meId, c.ownerUserId),
+      (c) => c.kind === "runner" && c.state === "revoked" && canManageConnection(role, meId, c.ownerUserId),
     )
     .map((c) => c.id);
   return (
@@ -275,7 +274,11 @@ function ConnectionNode({
       <span className="sr-only">{node.kind === "gateway" ? "Gateway" : "러너"}</span>
       <span className="ml-auto flex shrink-0 items-center gap-2">
         {hasChildren && !expanded && <span className="text-xs text-ui-muted">{summaryOf(node)}</span>}
-        {node.state !== null && <StatusDot tone={stateTone(node.state)} label={node.state} />}
+        {node.state === "connected" ? (
+          <span className="sr-only">{CONNECTION_STATE_LABEL.connected}</span>
+        ) : (
+          node.state !== null && <StatusDot {...stateChip(node.state)} />
+        )}
       </span>
     </>
   );
@@ -426,7 +429,7 @@ function AgentLink({
       <span className="min-w-0 truncate">{agent.name}</span>
       <span className="shrink-0 text-xs text-ui-muted">@{agent.handle}</span>
       {!agent.enabled && <span className="shrink-0 text-xs">(꺼짐)</span>}
-      {reason && <span className="min-w-0 truncate text-xs text-ui-danger-text">— {reason}</span>}
+      {reason && <span className="min-w-0 truncate text-xs text-ui-danger-text">{reason}</span>}
       {agent.provider === "runner" && agent.program && (
         <ProgramBadge program={agent.program} className="ml-auto" />
       )}
@@ -436,7 +439,7 @@ function AgentLink({
 
 /**
  * 「삭제된 에이전트 N」 — 접힌 채 시작한다. 펼치면 줄마다 그 에이전트 상세(되살리기가 거기 있다). 검색 중에는 펼친다.
- * 관리할 수 있는 줄(admin 이상 또는 그 연결의 주인)에는 「지우기」, 머리에 「모두 지우기」(비활성 항목 숨김 스펙 4.4) — 지운 줄은 서버가
+ * 관리할 수 있는 줄(admin 이상 또는 그 연결의 주인)에는 「제거」, 머리에 「모두 제거」(비활성 항목 숨김 스펙 4.4) — 지운 줄은 서버가
  * hiddenAt 을 채워 돌려주므로 트리가 거른다
  */
 function ArchivedGroup({

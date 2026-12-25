@@ -17,7 +17,7 @@ import { RowMarker, ToolCallRow } from "./ToolCallRow";
 import { useRunActivity } from "./useRunActivity";
 
 /** 잘린 추론 덩이 아래 한 줄(서버 상한 — 스펙 「데이터」) */
-export const REASONING_TRUNCATED_NOTE = "추론이 길어 일부만 남겼습니다";
+export const REASONING_TRUNCATED_NOTE = "추론이 길어 일부만 표시합니다";
 
 /**
  * 응답 안의 활동(스펙 「모양」) — 요약 줄 단추와 펼친 줄들. 버블(진행 중)과 확정 메시지가 같이 쓴다.
@@ -157,7 +157,7 @@ export function ReasoningLine({ row, live = true }: { row: ReasoningRow; live?: 
           {row.text === ""
             ? row.state === "running" && live
               ? "생각 중…"
-              : "추론 내용이 없습니다."
+              : "추론 내용이 없습니다"
             : row.text}
         </p>
         {row.truncated && <p className="mt-1 text-[11px]">{REASONING_TRUNCATED_NOTE}</p>}
@@ -169,7 +169,7 @@ export function ReasoningLine({ row, live = true }: { row: ReasoningRow; live?: 
 /**
  * 확정된 에이전트 메시지의 활동(스펙 「모양」). 처음에는 요약 줄 「활동」만 — 펼칠 때 받는다(`useRunActivity`).
  * 그 탭이 처음부터 본 런이면 호출 없이 수가 바로 보이고, 활동이 없던 런이면 줄이 없다.
- * 받은 것이 비었으면(보존 정리·옛 런) 「활동 기록이 없습니다.」, 실패는 이 자리에서만 알린다(전역 토스트 없음).
+ * 받은 것이 비었으면(보존 정리·옛 런) 「활동 기록이 없습니다」, 실패는 이 자리에서만 알린다(전역 토스트 없음).
  * 런이 도중에 올린 메시지면 런은 아직 돈다 — 런 스토어에 없는 런은 끝난 것이다
  */
 export function MessageActivity({ runId }: { runId: string }) {
@@ -196,7 +196,7 @@ export function MessageActivity({ runId }: { runId: string }) {
   } else if (rows === undefined) {
     notice = <InlineNotice>불러오는 중…</InlineNotice>;
   } else if (rows.length === 0 && !activity.known) {
-    notice = <InlineNotice>활동 기록이 없습니다.</InlineNotice>;
+    notice = <InlineNotice>활동 기록이 없습니다</InlineNotice>;
   }
 
   return (

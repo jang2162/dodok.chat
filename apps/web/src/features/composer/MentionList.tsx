@@ -134,7 +134,7 @@ export function MentionList({
       </div>
       {multi && checked.size > 0 && (
         <Button size="sm" onMouseDown={(e) => e.preventDefault()} onClick={insertChecked}>
-          {`${checked.size}명 넣기`}
+          {`${checked.size}명 멘션`}
         </Button>
       )}
     </div>

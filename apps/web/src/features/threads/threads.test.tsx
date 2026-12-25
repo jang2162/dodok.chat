@@ -307,12 +307,12 @@ describe("채널에도 보낸 답글(스레드 글 채널에도 보이기 설계
   const ALSO = reply(4, { bodyMd: "채널에도 올린 답", alsoInChannel: true });
   const LONG_ROOT = { ...ROOT, bodyMd: "가".repeat(45) };
 
-  it("세션 타임라인 행: 글 위에 「스레드에 댓글 남김: 」+ 루트 발췌 링크, 칩·「스레드에서 답하기」 없음", async () => {
+  it("세션 타임라인 행: 글 위에 「스레드 답글:」+ 루트 발췌 링크, 칩·「스레드에서 답하기」 없음", async () => {
     const qc = channelClient([{ ...LONG_ROOT, threadSummary: summary }, ALSO]);
     renderWithClient(<MessageList channelId={CH} conversationId={CH} initialRect={RECT} />, qc);
-    const link = await screen.findByRole("link", { name: /스레드에 댓글 남김/ });
+    const link = await screen.findByRole("link", { name: /스레드 답글/ });
     expect(link).toHaveAttribute("href", `/c/${CH}/s/${CH}/t/${ROOT.id}`);
-    expect(link).toHaveTextContent(`스레드에 댓글 남김: ${"가".repeat(40)}…`);
+    expect(link).toHaveTextContent(`스레드 답글: ${"가".repeat(40)}…`);
     const row = link.closest("article");
     if (!row) throw new Error("행이 없다");
     expect(within(row).getByText("채널에도 올린 답")).toBeInTheDocument();
@@ -439,30 +439,28 @@ describe("채널에도 보낸 답글(스레드 글 채널에도 보이기 설계
     expect(screen.queryByRole("group", { name: "@dev·@fin 답" })).toBeNull();
   });
 
-  it("루트가 어느 캐시에도 없으면 「원래 글」", () => {
+  it("루트가 어느 캐시에도 없으면 「원본 메시지」", () => {
     renderWithClient(<MessageItem message={ALSO} head />);
-    expect(screen.getByRole("link", { name: /스레드에 댓글 남김/ })).toHaveTextContent(
-      "스레드에 댓글 남김: 원래 글",
-    );
+    expect(screen.getByRole("link", { name: /스레드 답글/ })).toHaveTextContent("스레드 답글: 원본 메시지");
   });
 
   it("링크 줄을 누르면 그 스레드가 열린다", async () => {
     renderRoute(`/c/${CH}/s/${CH}`, channelClient([ROOT, ALSO]));
     const list = within(await screen.findByRole("region", { name: "메시지" }));
-    await userEvent.click(await list.findByRole("link", { name: /스레드에 댓글 남김/ }));
+    await userEvent.click(await list.findByRole("link", { name: /스레드 답글/ }));
     await panel();
   });
 
   it("스레드 안의 같은 글: 링크 줄 없이 작은 「채널에도 보냄」", () => {
     renderWithClient(<MessageItem message={ALSO} head inThread />);
     expect(screen.getByText("채널에도 보냄")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /스레드에 댓글 남김/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /스레드 답글/ })).toBeNull();
   });
 
   it("보통 답글·루트에는 둘 다 없다", () => {
     renderWithClient(<MessageItem message={reply(2)} head inThread />);
     expect(screen.queryByText("채널에도 보냄")).toBeNull();
-    expect(screen.queryByRole("link", { name: /스레드에 댓글 남김/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /스레드 답글/ })).toBeNull();
   });
 });
 

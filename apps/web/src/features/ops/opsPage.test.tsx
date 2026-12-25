@@ -77,7 +77,8 @@ describe("권한", () => {
     stubOpsServer();
     renderOps();
     expect(screen.getByRole("heading", { level: 1, name: "운영" })).toBeInTheDocument();
-    for (const name of ["상태", "런", "한도", "최근 사건"]) expect(await region(name)).toBeInTheDocument();
+    for (const name of ["상태", "실행", "한도", "최근 이벤트"])
+      expect(await region(name)).toBeInTheDocument();
   });
 });
 
@@ -100,22 +101,22 @@ describe("상태 카드 — 문제가 있는 줄만 강조", () => {
       }),
     });
     renderOps();
-    expect(await statusRow("Gateway 「사무실」")).toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 「사무실」")).toHaveAttribute("data-problem");
-    const version = await statusRow("Gateway 「사무실」 버전");
+    expect(await statusRow("Gateway ‘사무실’")).toHaveAttribute("data-problem");
+    expect(await statusRow("플러그인 ‘사무실’")).toHaveAttribute("data-problem");
+    const version = await statusRow("Gateway ‘사무실’ 버전");
     expect(version).toHaveAttribute("data-problem");
-    expect(version).toHaveTextContent("저장소가 검증한 버전(2026.9.4)과 다릅니다");
+    expect(version).toHaveTextContent("검증한 버전(2026.9.4)과 다릅니다");
     const disk = await statusRow("디스크 여유");
     expect(disk).toHaveAttribute("data-problem");
     expect(disk).toHaveTextContent("512 MB");
-    expect(await statusRow("직전 종료")).toHaveAttribute("data-problem");
+    expect(await statusRow("이전 종료")).toHaveAttribute("data-problem");
     expect(await statusRow("서버")).not.toHaveAttribute("data-problem");
   });
 
   it("드리프트가 아니면 버전 줄에 핀 문구가 없다", async () => {
     stubOpsServer();
     renderOps();
-    const version = await statusRow("Gateway 「사무실」 버전");
+    const version = await statusRow("Gateway ‘사무실’ 버전");
     expect(version).toHaveTextContent("2026.9.4");
     expect(version).not.toHaveTextContent("저장소가 검증한");
   });
@@ -145,14 +146,12 @@ describe("상태 카드 — 문제가 있는 줄만 강조", () => {
       }),
     });
     renderOps();
-    expect(await statusRow("Gateway 「사무실」")).not.toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 「사무실」")).not.toHaveAttribute("data-problem");
-    expect(await statusRow("Gateway 「사무실」 버전")).toHaveTextContent("2026.9.4");
-    expect(await statusRow("Gateway 「집」")).toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 「집」")).toHaveAttribute("data-problem");
-    expect(await statusRow("Gateway 「집」 버전")).toHaveTextContent(
-      "저장소가 검증한 버전(2026.9.4)과 다릅니다",
-    );
+    expect(await statusRow("Gateway ‘사무실’")).not.toHaveAttribute("data-problem");
+    expect(await statusRow("플러그인 ‘사무실’")).not.toHaveAttribute("data-problem");
+    expect(await statusRow("Gateway ‘사무실’ 버전")).toHaveTextContent("2026.9.4");
+    expect(await statusRow("Gateway ‘집’")).toHaveAttribute("data-problem");
+    expect(await statusRow("플러그인 ‘집’")).toHaveAttribute("data-problem");
+    expect(await statusRow("Gateway ‘집’ 버전")).toHaveTextContent("검증한 버전(2026.9.4)과 다릅니다");
     const card = await region("상태");
     expect(within(card).queryByText(/창고/)).toBeNull();
   });
@@ -178,7 +177,7 @@ describe("상태 카드 — 문제가 있는 줄만 강조", () => {
     const disk = await statusRow("디스크 여유");
     expect(disk).toHaveTextContent("알 수 없음");
     expect(disk).not.toHaveAttribute("data-problem");
-    const shutdown = await statusRow("직전 종료");
+    const shutdown = await statusRow("이전 종료");
     expect(shutdown).toHaveTextContent("알 수 없음");
     expect(shutdown).not.toHaveAttribute("data-problem");
   });
@@ -209,7 +208,7 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
   it("연결 줄은 wire 어댑터 상태를 따른다 — 끊김 사건(60초)을 기다리지 않고 바로 바뀌고, 돌아오면 바로 돌아온다", async () => {
     const server = stubOpsServer();
     const { fake } = renderLive();
-    expect(await statusRow("Gateway 「사무실」")).toHaveTextContent("연결됨");
+    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("연결됨");
     // 연결 줄(OpenClaw)과 러너 줄은 같은 목록 응답 하나를 나눠 쓴다(리뷰 M4)
     await waitFor(() => expect(server.count("GET", "/api/v1/adapter/status")).toBe(1));
     await waitFor(() => expect(server.count("GET", "/api/v1/ops/status")).toBe(1));
@@ -220,14 +219,14 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
         gateways: [{ ...TEST_GATEWAY, gateway: "reconnecting", bridge: "down" }],
       }),
     );
-    expect(await statusRow("Gateway 「사무실」")).toHaveTextContent("재연결 중");
-    expect(await statusRow("Gateway 「사무실」")).toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 「사무실」")).toHaveTextContent("연결 안 됨");
-    expect(await statusRow("플러그인 「사무실」")).toHaveAttribute("data-problem");
+    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("재연결 중");
+    expect(await statusRow("Gateway ‘사무실’")).toHaveAttribute("data-problem");
+    expect(await statusRow("플러그인 ‘사무실’")).toHaveTextContent("연결 안 됨");
+    expect(await statusRow("플러그인 ‘사무실’")).toHaveAttribute("data-problem");
 
     act(() => fake.serverEmit("adapter.status", { provider: "openclaw", gateways: [TEST_GATEWAY] }));
-    expect(await statusRow("Gateway 「사무실」")).not.toHaveAttribute("data-problem");
-    expect(await statusRow("플러그인 「사무실」")).not.toHaveAttribute("data-problem");
+    expect(await statusRow("Gateway ‘사무실’")).not.toHaveAttribute("data-problem");
+    expect(await statusRow("플러그인 ‘사무실’")).not.toHaveAttribute("data-problem");
     // 상태를 다시 부르지 않았다 — 캐시만 바뀌었다
     expect(server.count("GET", "/api/v1/ops/status")).toBe(1);
   });
@@ -235,8 +234,8 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
   it("러너 줄 — 붙은 수 / 토큰 수, wire adapter.status(runner)가 바로 고친다", async () => {
     const server = stubOpsServer({ adapter: withRunners(1, 2) });
     const { fake, qc } = renderLive();
-    await waitFor(async () => expect(await statusRow("러너")).toHaveTextContent("1대 붙음 / 토큰 2개"));
-    expect(await statusRow("Gateway 「사무실」")).toHaveTextContent("연결됨");
+    await waitFor(async () => expect(await statusRow("러너")).toHaveTextContent("1대 연결됨 / 토큰 2개"));
+    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("연결됨");
     expect(server.count("GET", "/api/v1/adapter/status")).toBe(1);
     // 재연결 때처럼 `adapter` 앞머리를 무효화하면 두 줄이 함께 다시 받되 요청은 하나
     await act(() => qc.invalidateQueries({ queryKey: qk.adapter }));
@@ -244,24 +243,24 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
     act(() =>
       fake.serverEmit("adapter.status", { provider: "runner", runners: { connected: 2, tokens: 2 } }),
     );
-    await waitFor(async () => expect(await statusRow("러너")).toHaveTextContent("2대 붙음 / 토큰 2개"));
+    await waitFor(async () => expect(await statusRow("러너")).toHaveTextContent("2대 연결됨 / 토큰 2개"));
     // OpenClaw 줄은 그대로
-    expect(await statusRow("Gateway 「사무실」")).toHaveTextContent("연결됨");
+    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("연결됨");
   });
 
   it("러너 어댑터가 없는 서버면 러너 줄이 없다", async () => {
     stubOpsServer();
     renderOps();
     const card = await region("상태");
-    await within(card).findByText("Gateway 「사무실」", { selector: "dt" });
+    await within(card).findByText("Gateway ‘사무실’", { selector: "dt" });
     await waitFor(() => expect(within(card).queryByText("러너", { selector: "dt" })).toBeNull());
   });
 
   it("wire 가 끊겨 있으면 연결 줄은 운영 상태 응답의 값 — 멈춘 어댑터 캐시를 믿지 않는다", async () => {
     stubOpsServer({ status: opsStatusOf({ gateway: { state: "down" }, plugin: { state: "down" } }) });
     renderOps();
-    expect(await statusRow("Gateway 「사무실」")).toHaveTextContent("연결 안 됨");
-    expect(await statusRow("플러그인 「사무실」")).toHaveAttribute("data-problem");
+    expect(await statusRow("Gateway ‘사무실’")).toHaveTextContent("연결 안 됨");
+    expect(await statusRow("플러그인 ‘사무실’")).toHaveAttribute("data-problem");
   });
 
   it("ops.event(disk_low) 가 오면 상태를 다시 받아 디스크 줄이 바뀐다", async () => {
@@ -289,7 +288,7 @@ describe("상태 카드 — 실시간(브라우저 검증 D1)", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const server = stubOpsServer();
     renderOps();
-    await statusRow("Gateway 「사무실」");
+    await statusRow("Gateway ‘사무실’");
     await waitFor(() => expect(server.count("GET", "/api/v1/ops/status")).toBe(1));
     server.setStatus(opsStatusOf({ runsToday: 42 }));
     await act(() => vi.advanceTimersByTimeAsync(29_000));
@@ -309,7 +308,7 @@ describe("런 표", () => {
       runs: (days) => runsOf({ days, byChannel: [CHANNEL], byAgent: [AGENT_ROW] }),
     });
     renderOps();
-    const runs = await region("런");
+    const runs = await region("실행");
     expect(within(runs).getByRole("radio", { name: "오늘" })).toHaveAttribute("aria-checked", "true");
     const byChannel = await within(runs).findByRole("grid", { name: "채널별" });
     const row = within(byChannel).getByRole("row", { name: /general/ });
@@ -331,7 +330,7 @@ describe("런 표", () => {
         }),
     });
     renderOps();
-    const byChannel = await within(await region("런")).findByRole("grid", { name: "채널별" });
+    const byChannel = await within(await region("실행")).findByRole("grid", { name: "채널별" });
     expect(within(byChannel).getByRole("link", { name: "general" })).toBeInTheDocument();
     expect(within(byChannel).getByRole("row", { name: /DM/ })).toBeInTheDocument();
     expect(within(byChannel).queryByRole("link", { name: "DM" })).toBeNull();
@@ -347,7 +346,7 @@ describe("런 표", () => {
       ],
     });
     renderOps();
-    const table = await within(await region("런")).findByRole("grid", { name: "에이전트별" });
+    const table = await within(await region("실행")).findByRole("grid", { name: "에이전트별" });
     // 스크린 리더에는 이름과 떨어진 「(삭제됨)」으로 읽힌다 — 눈에 보이는 「삭제됨」은 이름에 붙은 작은 글자. jsdom 의 이름 계산은
     // sr-only 의 앞 공백을 걷어 「Dev(삭제됨)」, 실제 Chromium 은 「Dev (삭제됨)」이다
     const dev = await within(table).findByRole("row", { name: /^Dev ?@dev ?\(삭제됨\)/ });
@@ -365,7 +364,7 @@ describe("런 표", () => {
             rowOf(31, { name: "main", runs: 2 }),
             rowOf(32, { name: "main", runs: 1 }),
             rowOf(33, { name: "coder", runs: 1 }),
-            rowOf(34, { name: "모름", runs: 1 }),
+            rowOf(34, { name: "알 수 없음", runs: 1 }),
           ],
         }),
       agents: [
@@ -375,12 +374,12 @@ describe("런 표", () => {
       ],
     });
     renderOps();
-    const table = await within(await region("런")).findByRole("grid", { name: "에이전트별" });
+    const table = await within(await region("실행")).findByRole("grid", { name: "에이전트별" });
     await within(table).findByText("@main · 사무실");
     expect(within(table).getByText("@main-home · 집")).toBeInTheDocument();
     expect(within(table).getByText("@coder")).toBeInTheDocument();
     // 에이전트 목록에 없는 행은 이름만
-    const unknown = within(table).getByRole("row", { name: /모름/ });
+    const unknown = within(table).getByRole("row", { name: /알 수 없음/ });
     expect(unknown.querySelector('[data-slot="agent-where"]')).toBeNull();
   });
 
@@ -390,7 +389,7 @@ describe("런 표", () => {
         runsOf({ days, byChannel: [rowOf(1, { name: days === 7 ? "일주일" : "하루", runs: 1 })] }),
     });
     renderOps();
-    const runs = await region("런");
+    const runs = await region("실행");
     await within(runs).findByText("하루");
     await userEvent.click(within(runs).getByRole("radio", { name: "7일" }));
     expect(await within(runs).findByText("일주일")).toBeInTheDocument();
@@ -401,14 +400,14 @@ describe("런 표", () => {
   it("채널 이름을 누르면 그 채널로 간다", async () => {
     stubOpsServer({ runs: (days) => runsOf({ days, byChannel: [CHANNEL] }) });
     renderOps();
-    const link = await within(await region("런")).findByRole("link", { name: "general" });
+    const link = await within(await region("실행")).findByRole("link", { name: "general" });
     expect(link).toHaveAttribute("href", `/c/${uid(1)}`);
   });
 
   it("usage 를 믿는 제공자가 없으면(OpenClaw 만 붙은 서버) 토큰·금액 열이 없고 「측정 불가」 한 줄", async () => {
     stubOpsServer({ runs: (days) => runsOf({ days, byChannel: [CHANNEL], usageTrustedPrograms: [] }) });
     renderOps();
-    const runs = await region("런");
+    const runs = await region("실행");
     const table = await within(runs).findByRole("grid", { name: "채널별" });
     expect(within(table).queryByRole("columnheader", { name: "토큰" })).not.toBeInTheDocument();
     expect(within(runs).getByText(/측정 불가/)).toBeInTheDocument();
@@ -424,7 +423,7 @@ describe("런 표", () => {
         }),
     });
     renderOps();
-    const runs = await region("런");
+    const runs = await region("실행");
     const table = await within(runs).findByRole("grid", { name: "채널별" });
     expect(within(table).getByRole("columnheader", { name: "토큰" })).toBeInTheDocument();
     expect(within(table).getByRole("columnheader", { name: "금액" })).toBeInTheDocument();
@@ -461,7 +460,7 @@ describe("런 표", () => {
         }),
     });
     renderOps();
-    const runs = await region("런");
+    const runs = await region("실행");
     const table = await within(runs).findByRole("grid", { name: "에이전트별" });
     const rowNamed = (name: string) => within(table).getByText(name).closest("tr") as HTMLElement;
     expect(rowNamed("coder")).toHaveTextContent("1,500");
@@ -472,13 +471,13 @@ describe("런 표", () => {
     expect(within(rowNamed("dev")).getAllByText("측정 불가")).toHaveLength(2);
     expect(rowNamed("coder")).not.toHaveTextContent("측정 불가");
     // 「환산 포함」 각주 한 줄 — 환산한 몫은 청구액이 아니다
-    expect(runs).toHaveTextContent("「환산 포함」 몫은 청구액이 아닙니다.");
+    expect(runs).toHaveTextContent("‘환산 포함’은 실제 청구액이 아닙니다.");
     // 모든 런을 더한 행뿐이라 부분합 표시·각주가 없다
     expect(runs).not.toHaveTextContent(/개만/);
     expect(runs).not.toHaveTextContent("부분합");
   });
 
-  it("믿는 런만 더한 행(OpenClaw·Claude 런이 섞인 채널)은 토큰·금액에 「런 m/n개만」 — 표 아래 각주는 없다", async () => {
+  it("믿는 런만 더한 행(OpenClaw·Claude 런이 섞인 채널)은 토큰·금액에 「m/n개만」 — 표 아래 각주는 없다", async () => {
     stubOpsServer({
       runs: (days) =>
         runsOf({
@@ -491,17 +490,17 @@ describe("런 표", () => {
         }),
     });
     renderOps();
-    const runs = await region("런");
+    const runs = await region("실행");
     const table = await within(runs).findByRole("grid", { name: "채널별" });
     const rowNamed = (name: string) => within(table).getByText(name).closest("tr") as HTMLElement;
-    expect(within(rowNamed("general")).getAllByText("런 2/5개만")).toHaveLength(2);
+    expect(within(rowNamed("general")).getAllByText("2/5개만")).toHaveLength(2);
     expect(rowNamed("general")).toHaveTextContent("$0.13");
     expect(rowNamed("random")).not.toHaveTextContent(/개만/);
     expect(runs).not.toHaveTextContent("부분합");
     expect(runs).not.toHaveTextContent("환산 포함");
   });
 
-  it("좁은 화면 카드에도 「환산 포함」·「런 m/n개만」·「측정 불가」", async () => {
+  it("좁은 화면 카드에도 「환산 포함」·「m/n개만」·「측정 불가」", async () => {
     narrow(true);
     stubOpsServer({
       runs: (days) =>
@@ -522,22 +521,22 @@ describe("런 표", () => {
         }),
     });
     renderOps();
-    const list = await within(await region("런")).findByRole("grid", { name: "에이전트별" });
+    const list = await within(await region("실행")).findByRole("grid", { name: "에이전트별" });
     const items = within(list).getAllByRole("row").slice(1);
     expect(items[0]).toHaveTextContent("환산 포함");
-    expect(within(items[0]!).getAllByText("런 1/3개만")).toHaveLength(2);
+    expect(within(items[0]!).getAllByText("1/3개만")).toHaveLength(2);
     expect(items[1]).toHaveTextContent("측정 불가");
   });
 
   it("런이 없으면 「런이 없습니다」", async () => {
     stubOpsServer();
     renderOps();
-    expect(await within(await region("런")).findAllByText("이 기간에 런이 없습니다")).toHaveLength(2);
+    expect(await within(await region("실행")).findAllByText("이 기간에 실행이 없습니다")).toHaveLength(2);
   });
 });
 
 describe("한도", () => {
-  const input = async () => within(await region("한도")).findByLabelText("워크스페이스 일일 런 상한");
+  const input = async () => within(await region("한도")).findByLabelText("워크스페이스 일일 실행 한도");
 
   it("지금 값과 오늘 사용량 막대", async () => {
     stubOpsServer({ status: opsStatusOf({ runsToday: 12, dailyRunLimit: 300 }) });
@@ -563,7 +562,7 @@ describe("한도", () => {
     expect(await within(await region("한도")).findByText("저장했습니다")).toBeInTheDocument();
   });
 
-  it("비우고 저장하면 무제한(null) — 막대 대신 「무제한」", async () => {
+  it("비우고 저장하면 무제한(null) — 막대 대신 「제한 없음」", async () => {
     const server = stubOpsServer();
     renderOps();
     await userEvent.clear(await input());
@@ -572,7 +571,7 @@ describe("한도", () => {
       expect(server.calls.find((c) => c.method === "PATCH")?.body).toEqual({ dailyRunLimit: null }),
     );
     const limit = await region("한도");
-    expect(await within(limit).findByText("오늘 12회 · 무제한")).toBeInTheDocument();
+    expect(await within(limit).findByText("오늘 12회 · 제한 없음")).toBeInTheDocument();
     await waitFor(() => expect(within(limit).queryByRole("meter")).not.toBeInTheDocument());
   });
 
@@ -583,7 +582,7 @@ describe("한도", () => {
     await userEvent.clear(field);
     await userEvent.type(field, value);
     await userEvent.click(within(await region("한도")).getByRole("button", { name: "저장" }));
-    expect(await within(await region("한도")).findByText(/1~10000 사이 정수/)).toBeInTheDocument();
+    expect(await within(await region("한도")).findByText(/1~10000 사이의 정수/)).toBeInTheDocument();
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
   });
@@ -622,7 +621,7 @@ describe("한도", () => {
     stubOpsServer({ status: opsStatusOf({ blockedToday: 4 }) });
     renderOps();
     const limit = await region("한도");
-    expect(await within(limit).findByText(/막힌 런 4회/)).toBeInTheDocument();
+    expect(await within(limit).findByText(/차단된 실행 4회/)).toBeInTheDocument();
     expect(limit).not.toHaveTextContent("채널별 한도는 각 채널 설정");
   });
 });
@@ -691,14 +690,14 @@ describe("최근 사건", () => {
     key: "gateway:00000000-0000-4000-8000-0000000000a1:2026.9.5",
     detail: { gatewayName: "사무실", version: "2026.9.5" },
   });
-  const list = async () => within(await region("최근 사건")).findByRole("list", { name: "사건" });
+  const list = async () => within(await region("최근 이벤트")).findByRole("list", { name: "이벤트" });
 
   it("한 줄 = 심각도 + 고정 문구 + ×n + 시각", async () => {
     stubOpsServer({ pages: [[FAILED, CRASH]] });
     renderOps();
     const items = within(await list()).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("런 실패 (TIMEOUT) ×3");
+    expect(items[0]).toHaveTextContent("실행 실패 (TIMEOUT) ×3");
     expect(within(items[0] as HTMLElement).getByRole("img", { name: "주의" })).toBeInTheDocument();
     expect(within(items[1] as HTMLElement).getByRole("img", { name: "오류" })).toBeInTheDocument();
     expect(items[0]?.querySelector("time")).toHaveAttribute("datetime", FAILED.lastAt);
@@ -715,7 +714,7 @@ describe("최근 사건", () => {
     stubOpsServer({ pages: [[down]] });
     renderOps();
     const item = within(await list()).getByRole("listitem");
-    expect(item).toHaveTextContent("플러그인 연결 끊김 (지금도)");
+    expect(item).toHaveTextContent("플러그인 연결 끊김 (현재 진행 중)");
     expect(item.querySelector("time")).toHaveAttribute("datetime", "2026-09-25T01:00:00.000Z");
   });
 
@@ -740,9 +739,9 @@ describe("최근 사건", () => {
     stubOpsServer({ pages: [[down, plugin, changed]] });
     renderOps();
     const items = within(await list()).getAllByRole("listitem");
-    await waitFor(() => expect(items[0]).toHaveTextContent("Gateway 「사무실」 연결 끊김 (지금도)"));
-    expect(items[1]).toHaveTextContent("Gateway 「지운 Gateway」 플러그인 연결 끊김");
-    expect(items[2]).toHaveTextContent("Gateway 「사무실」 버전이 바뀜 (2026.9.4 → 2026.9.5)");
+    await waitFor(() => expect(items[0]).toHaveTextContent("Gateway ‘사무실’ 연결 끊김 (현재 진행 중)"));
+    expect(items[1]).toHaveTextContent("Gateway ‘지운 Gateway’ 플러그인 연결 끊김");
+    expect(items[2]).toHaveTextContent("Gateway ‘사무실’ 버전 변경됨 (2026.9.4 → 2026.9.5)");
   });
 
   it("심각도 필터 — 「오류」면 severity=error 로 부른다", async () => {
@@ -750,11 +749,11 @@ describe("최근 사건", () => {
     renderOps();
     const items = within(await list()).getAllByRole("listitem");
     expect(items).toHaveLength(3);
-    expect(items[2]).toHaveTextContent("Gateway 「사무실」 검증 안 된 버전 (2026.9.5)");
-    const events = await region("최근 사건");
+    expect(items[2]).toHaveTextContent("Gateway ‘사무실’ 검증되지 않은 버전 (2026.9.5)");
+    const events = await region("최근 이벤트");
     await userEvent.click(within(events).getByRole("radio", { name: "오류" }));
     await waitFor(() => expect(within(events).getAllByRole("listitem")).toHaveLength(1));
-    expect(within(events).getByRole("listitem")).toHaveTextContent("처리 안 된 오류");
+    expect(within(events).getByRole("listitem")).toHaveTextContent("처리되지 않은 오류");
     expect(within(events).getByRole("radio", { name: "오류" })).toHaveAttribute("aria-checked", "true");
     expect(server.calls.some((c) => c.url === "/api/v1/ops/events?severity=error")).toBe(true);
   });
@@ -762,8 +761,8 @@ describe("최근 사건", () => {
   it("「더 보기」는 다음 커서로 이어 붙이고, 끝이면 사라진다", async () => {
     const server = stubOpsServer({ pages: [[FAILED], [CRASH]] });
     renderOps();
-    const events = await region("최근 사건");
-    await within(events).findByText(/런 실패/);
+    const events = await region("최근 이벤트");
+    await within(events).findByText(/실행 실패/);
     await userEvent.click(within(events).getByRole("button", { name: "더 보기" }));
     await waitFor(() => expect(within(events).getAllByRole("listitem")).toHaveLength(2));
     expect(server.calls.some((c) => c.url === "/api/v1/ops/events?cursor=1")).toBe(true);
@@ -776,10 +775,10 @@ describe("최근 사건", () => {
     renderOps();
     const items = within(await list()).getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("알 수 없는 사건 (future_kind) ×3");
+    expect(items[0]).toHaveTextContent("알 수 없는 이벤트 (future_kind) ×3");
     expect(within(items[0] as HTMLElement).getByRole("img", { name: "critical" })).toBeInTheDocument();
-    expect(items[1]).toHaveTextContent("처리 안 된 오류");
-    for (const name of ["상태", "런", "한도"]) expect(await region(name)).toBeInTheDocument();
+    expect(items[1]).toHaveTextContent("처리되지 않은 오류");
+    for (const name of ["상태", "실행", "한도"]) expect(await region(name)).toBeInTheDocument();
   });
 
   it("run_limit 줄은 범위를 붙인다 — 채널 이름은 채널 목록 캐시에서", async () => {
@@ -789,9 +788,9 @@ describe("최근 사건", () => {
     stubOpsServer({ pages: [[ws, ch, gone]], channels: [channelOf(uid(21), { name: "limit" })] });
     renderOps();
     const items = within(await list()).getAllByRole("listitem");
-    expect(items[0]).toHaveTextContent("런 한도 도달 (워크스페이스) ×2");
-    await waitFor(() => expect(items[1]).toHaveTextContent("런 한도 도달 (#limit)"));
-    expect(items[2]).toHaveTextContent("런 한도 도달 (채널)");
+    expect(items[0]).toHaveTextContent("실행 한도 도달 (워크스페이스) ×2");
+    await waitFor(() => expect(items[1]).toHaveTextContent("실행 한도 도달 (#limit)"));
+    expect(items[2]).toHaveTextContent("실행 한도 도달 (채널)");
   });
 
   it("확인한 줄은 흐리게 — 확인 안 한 줄(굵게)과 모양이 다르다", async () => {
@@ -799,7 +798,7 @@ describe("최근 사건", () => {
     stubOpsServer({ pages: [[FAILED, acked]] });
     renderOps();
     const [fresh, seen] = within(await list()).getAllByRole("listitem") as HTMLElement[];
-    const text = (li: HTMLElement | undefined) => within(li as HTMLElement).getByText(/런 실패/);
+    const text = (li: HTMLElement | undefined) => within(li as HTMLElement).getByText(/실행 실패/);
     expect(fresh).not.toHaveAttribute("data-acked");
     expect(text(fresh)).toHaveClass("font-medium");
     expect(text(fresh)).not.toHaveClass("text-ui-muted");
@@ -808,10 +807,10 @@ describe("최근 사건", () => {
     expect(text(seen)).toHaveClass("text-ui-muted");
   });
 
-  it("사건이 없으면 「사건이 없습니다」", async () => {
+  it("사건이 없으면 「이벤트가 없습니다」", async () => {
     stubOpsServer();
     renderOps();
-    expect(await within(await region("최근 사건")).findByText("사건이 없습니다")).toBeInTheDocument();
+    expect(await within(await region("최근 이벤트")).findByText("이벤트가 없습니다")).toBeInTheDocument();
   });
 
   it("「모두 확인」 → POST ack, 확인 안 한 수가 0 이 된다", async () => {
@@ -820,8 +819,8 @@ describe("최근 사건", () => {
       pages: [[FAILED]],
     });
     const { qc } = renderOps();
-    const events = await region("최근 사건");
-    await within(events).findByText(/런 실패/);
+    const events = await region("최근 이벤트");
+    await within(events).findByText(/실행 실패/);
     await userEvent.click(within(events).getByRole("button", { name: "모두 확인" }));
     await waitFor(() => expect(server.count("POST", "/api/v1/ops/events/ack")).toBe(1));
     await waitFor(() =>
@@ -837,8 +836,8 @@ describe("최근 사건", () => {
       ack: () => new Promise<Response>((r) => (release = r)),
     });
     const { qc } = renderOps();
-    const events = await region("최근 사건");
-    await within(events).findByText(/런 실패/);
+    const events = await region("최근 이벤트");
+    await within(events).findByText(/실행 실패/);
     await userEvent.click(within(events).getByRole("button", { name: "모두 확인" }));
     await waitFor(() => expect(server.count("POST", "/api/v1/ops/events/ack")).toBe(1));
     // ack 가 떠 있는 동안 새 warn 사건(ops.event) — 서버는 ack 뒤에도 그 한 줄을 확인 안 한 것으로 센다

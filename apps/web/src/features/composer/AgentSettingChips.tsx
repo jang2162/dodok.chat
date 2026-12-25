@@ -22,14 +22,15 @@ export const DEFAULT_LABEL = "기본";
  * 노력치 「기본」 — SDK 가 모델의 기본 노력치를 알리지 않고, 고정표는 판이 바뀌면 틀린 값을 보여서 두지 않는다(채널 UI·권한 모드 스펙
  * 2장)
  */
-export const EFFORT_DEFAULT_LABEL = `${DEFAULT_LABEL} · 모델 기본`;
+export const EFFORT_DEFAULT_LABEL = `${DEFAULT_LABEL}`;
 /** 러너가 모델 목록을 알리지 않을 때(옛 러너·끊김)의 고정 목록 — 그 밖은 「직접 입력」(작성기 칩 스펙 C4) */
 export const MODEL_PRESETS = ["sonnet", "opus", "haiku"] as const;
 /** default 보다 높은 권한(acceptEdits)은 러너 주인·admin 만(S2) */
-export const RAISE_LOCKED = "러너 주인·admin 만 올릴 수 있습니다";
-export const ABOVE_CEILING = (ceiling: RunnerPermissionMode) => `러너 상한(${ceiling}) 위는 고를 수 없습니다`;
+export const RAISE_LOCKED = "러너 소유자와 관리자만 더 높은 권한을 선택할 수 있습니다";
+export const ABOVE_CEILING = (ceiling: RunnerPermissionMode) =>
+  `러너의 최대 권한(${ceiling})보다 높은 권한은 선택할 수 없습니다`;
 /** 지금 노력치를 고른 모델이 받지 않는다 — 값은 그대로 둔다(작성기 칩 스펙 5.4) */
-export const EFFORT_UNSUPPORTED = "이 모델이 받지 않는 노력치";
+export const EFFORT_UNSUPPORTED = "이 모델에서 지원하지 않는 추론 강도";
 const CUSTOM_LABEL = "직접 입력";
 /** supportedModels 의 「기본」 줄 — 따로 보이지 않고 「기본」(null)에 합친다(C9) */
 const DEFAULT_MODEL_VALUE = "default";
@@ -241,17 +242,17 @@ export function AgentSettingChips({
             shape="pill"
             className={stacked ? STACKED : CHIP}
             disabled={saving}
-            aria-label={`@${handle} 노력치: ${effortLabel}${effortOff ? ` — ${EFFORT_UNSUPPORTED}` : ""}`}
+            aria-label={`@${handle} 추론 강도: ${effortLabel}${effortOff ? `, ${EFFORT_UNSUPPORTED}` : ""}`}
             aria-invalid={effortOff || undefined}
           >
             {effortOff && <TriangleAlertIcon className="size-3 text-ui-warn-text" aria-hidden />}
-            <ChipText name="노력" value={effortLabel} />
+            <ChipText name="추론 강도" value={effortLabel} />
             <ChevronDownIcon className="size-3 opacity-60" aria-hidden />
           </Button>
         }
       >
         <MenuSection
-          aria-label="노력"
+          aria-label="추론 강도"
           selectionMode="single"
           selectedKeys={[toValue(row.effort)]}
           onSelectionChange={(keys) => {
@@ -271,7 +272,7 @@ export function AgentSettingChips({
           ))}
           {effortOff && row.effort !== null && (
             <MenuItem id={row.effort} isDisabled>
-              {EFFORT_LABEL[row.effort]} — {EFFORT_UNSUPPORTED}
+              {EFFORT_LABEL[row.effort]}: {EFFORT_UNSUPPORTED}
             </MenuItem>
           )}
         </MenuSection>

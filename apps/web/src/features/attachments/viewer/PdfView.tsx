@@ -187,7 +187,7 @@ function PageImage({ doc, n, width, learn }: SlotProps) {
     const leaving = new AbortController();
     const canvas = document.createElement("canvas");
     canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", `${n}쪽`);
+    canvas.setAttribute("aria-label", `${n}페이지`);
     canvas.className = "absolute inset-0 size-full";
     const replace = (...next: HTMLCanvasElement[]) => {
       holder.current?.querySelectorAll("canvas").forEach(release);
@@ -222,7 +222,7 @@ function PageImage({ doc, n, width, learn }: SlotProps) {
       {failed && (
         // 쪽은 늘 흰 종이다 — 어두운 테마의 글자색을 쓰지 않는다
         <p className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-neutral-600">
-          이 쪽을 그리지 못했습니다
+          페이지를 표시하지 못했습니다
         </p>
       )}
     </>

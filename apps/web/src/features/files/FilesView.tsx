@@ -31,7 +31,7 @@ export type ConversationOption = { id: string; name: string };
 /** 파일 탭을 불러오지 못했다 — 원인 한 줄 */
 function errorText(e: unknown): string {
   if (e instanceof NetworkError) return "서버에 연결할 수 없습니다";
-  if (e instanceof ApiRequestError) return `파일을 불러오지 못했습니다 — ${e.message}`;
+  if (e instanceof ApiRequestError) return `파일을 불러오지 못했습니다. ${e.message}`;
   return "파일을 불러오지 못했습니다";
 }
 
@@ -113,13 +113,13 @@ export function FilesView({
     <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-sm text-ui-muted">
       {filtered ? (
         <>
-          <p>조건에 맞는 파일이 없습니다</p>
+          <p>검색 결과가 없습니다</p>
           <Button size="sm" color="neutral" onClick={clear}>
-            거름 지우기
+            필터 초기화
           </Button>
         </>
       ) : (
-        <p>아직 주고받은 파일이 없습니다</p>
+        <p>파일이 없습니다</p>
       )}
     </div>
   ) : (
@@ -178,7 +178,7 @@ export function FilesView({
                         className="shrink-0"
                         onClick={() => go(i)}
                       >
-                        메시지로 가기
+                        메시지로 이동
                       </Button>
                     }
                   />
@@ -226,8 +226,8 @@ export function FilesView({
         <SearchInput
           size="sm"
           className="min-w-32 flex-1"
-          aria-label="이름으로 찾기"
-          placeholder="이름으로 찾기"
+          aria-label="이름 검색"
+          placeholder="이름 검색"
           maxLength={100}
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -248,7 +248,7 @@ export function FilesView({
             ))}
           </NativeSelect>
         )}
-        <NativeSelect aria-label="올린 사람" value={author} onChange={(e) => setAuthor(e.target.value)}>
+        <NativeSelect aria-label="업로드한 사람" value={author} onChange={(e) => setAuthor(e.target.value)}>
           <option value="">모두</option>
           {authors.map((a) => (
             <option key={`${a.type}:${a.id}`} value={`${a.type}:${a.id}`}>

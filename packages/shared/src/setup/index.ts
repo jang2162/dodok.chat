@@ -136,7 +136,7 @@ export const GatewaySetup = z.object({
         npmUpdate: z.boolean().optional(),
       })
       .nullable(),
-    /** 프로토콜이 달라 거절한 마지막 hello(D6) — 「이 플러그인 판(<판>)은 서버와 프로토콜이 다릅니다」 */
+    /** 프로토콜이 달라 거절한 마지막 hello(D6) — 「이 플러그인 버전(<판>)은 서버와 프로토콜이 다릅니다」 */
     rejected: z.object({ version: z.string(), protocol: z.int(), at: IsoDateTime }).optional(),
   }),
   pluginMatches: z.boolean().nullable(), // 접속 플러그인과 서버가 품은 파일이 같은 빌드인가, 모르면 null

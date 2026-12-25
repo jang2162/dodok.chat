@@ -109,7 +109,7 @@ export function toolLabel(view: ToolView, outcome: ToolOutcome): string {
     case "command":
       return view.command.replace(/\s+/g, " ").trim();
     case "search":
-      return `"${view.pattern}" 찾기`;
+      return `"${view.pattern}" 검색`;
   }
 }
 
@@ -118,7 +118,7 @@ export function toolLabel(view: ToolView, outcome: ToolOutcome): string {
  * `+0 −0` 은 아무것도 안 바꾼 것으로 읽힌다
  */
 function editSize(edits: Extract<ToolView, { kind: "edit" }>["edits"]): string {
-  if (edits.some((edit) => edit.all)) return " · 모두 바꿈";
+  if (edits.some((edit) => edit.all)) return " · 모두 변경";
   const total = { added: 0, removed: 0 };
   for (const edit of edits) {
     const { added, removed } = diffCounts(lineDiff(edit.before, edit.after));

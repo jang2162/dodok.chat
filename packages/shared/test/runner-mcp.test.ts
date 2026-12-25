@@ -180,15 +180,15 @@ describe("appMcpVerdict — 서버 표시와 러너 런이 같은 판정(T2·T3�
       allowedTools: [],
       outsideCeiling: [],
     });
-    expect(appMcpCeilingText(["mcp__gh"])).toBe("도구 상한 밖: mcp__gh(자동 허용만 막힘)");
+    expect(appMcpCeilingText(["mcp__gh"])).toBe("허용하지 않는 도구: mcp__gh(승인을 받으면 사용 가능)");
   });
 
   it("사유 문구", () => {
     expect(appMcpBlockText("appMcpOff")).toBe("앱 MCP 꺼짐");
-    expect(appMcpBlockText("stdioNotAllowed")).toBe("이 러너는 stdio 서버를 받지 않음");
-    expect(appMcpBlockText("commandNotAllowed", "npx")).toBe("명령 npx 이 허용 목록에 없음");
-    expect(appMcpBlockText("privateAddress")).toBe("로컬·사설 주소는 받지 않음");
-    expect(appMcpBlockText("envKeyNotAllowed", "PATH")).toBe("env PATH 는 받지 않음");
+    expect(appMcpBlockText("stdioNotAllowed")).toBe("stdio 서버를 허용하지 않는 러너");
+    expect(appMcpBlockText("commandNotAllowed", "npx")).toBe("명령 npx: 허용 목록에 없음");
+    expect(appMcpBlockText("privateAddress")).toBe("로컬과 사설 주소는 허용 안 함");
+    expect(appMcpBlockText("envKeyNotAllowed", "PATH")).toBe("env PATH: 허용 안 함");
   });
 
   it("옛 러너의 천장(appMcp 없음)은 off 로 읽는다", () => {

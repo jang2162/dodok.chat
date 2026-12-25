@@ -102,7 +102,7 @@ describe("러너 카드", () => {
     expect(mac).toHaveTextContent("0.2.0");
     expect(mac).toHaveTextContent("내 저장소들 · 회사");
     expect(within(mac).getByRole("listitem", { name: "Claude Code" })).toHaveTextContent(
-      "Claude Code 2.1.283 · 로그인됨 · 권한 상한 default · 허용 도구 상한 Read, Grep",
+      "Claude Code 2.1.283 · 로그인됨 · 최대 권한 default · 허용 도구 Read, Grep",
     );
     // 프로그램 카드(연결 재설계 스펙 목표 4) — RunnerProgram 의 줄 셋: 쓸 수 있음 · 설치 안 됨(+설치 방법) · 지원 예정
     const programs = within(mac).getByRole("region", { name: "에이전트 프로그램" });
@@ -113,17 +113,19 @@ describe("러너 카드", () => {
     ).toEqual(["Claude Code", "Codex", "OpenCode"]);
     const claude = within(programs).getByRole("listitem", { name: "Claude Code" });
     expect(within(claude).getByRole("img", { name: "Claude Code" })).toHaveTextContent("CC");
-    expect(within(claude).getByText("쓸 수 있음")).toHaveAttribute("data-tone", "success");
+    // 정상은 배지로 그리지 않는다 — 낭독기에는 남긴다
+    expect(within(claude).getByText("사용 가능")).toHaveClass("sr-only");
+    expect(claude.querySelector("[data-tone]")).toBeNull();
     const codex = within(programs).getByRole("listitem", { name: "Codex" });
-    expect(within(codex).getByText("설치 안 됨")).toHaveAttribute("data-tone", "muted");
+    expect(within(codex).getByText("설치되지 않음")).toHaveAttribute("data-tone", "muted");
     expect(codex).toHaveTextContent("설치되지 않음");
     expect(within(codex).getByText("설치 방법")).toBeInTheDocument();
-    expect(codex).not.toHaveTextContent("권한 상한");
+    expect(codex).not.toHaveTextContent("최대 권한");
     // 작업 디렉터리 밖 허용 상한을 알리지 않은 러너(옛 러너·막음)는 그 말이 없다
     expect(mac).not.toHaveTextContent("작업 디렉터리 밖");
     const opencode = within(programs).getByRole("listitem", { name: "OpenCode" });
     expect(within(opencode).getByText("지원 예정")).toHaveAttribute("data-tone", "muted");
-    expect(opencode).toHaveTextContent("이 러너 판은 아직 모릅니다");
+    expect(opencode).not.toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
   });
 
   it("작업 디렉터리 밖 허용 상한을 연 러너는 프로그램 줄 끝에 「작업 디렉터리 밖 접근 허용」", async () => {
@@ -141,11 +143,11 @@ describe("러너 카드", () => {
     });
     renderRunnersPage();
     expect(within(await card("맥북")).getByRole("listitem", { name: "Claude Code" })).toHaveTextContent(
-      "Claude Code 2.1.283 · 로그인됨 · 권한 상한 default · 작업 디렉터리 밖 접근 허용",
+      "Claude Code 2.1.283 · 로그인됨 · 최대 권한 default · 작업 디렉터리 밖 접근 허용",
     );
   });
 
-  it("프로그램 줄 — hello 에 드라이버 없음 사유로 실린 프로그램은 「지원 예정」과 사유만(「이 러너 판은 아직 모릅니다」·설치 방법 없음)", async () => {
+  it("프로그램 줄 — hello 에 드라이버 없음 사유로 실린 프로그램은 아직 만들지 않은 것이면 「지원 예정」만(업데이트·설치 안내 없음)", async () => {
     stub({
       runners: [
         runnerOf(1, {
@@ -166,12 +168,36 @@ describe("러너 카드", () => {
     const programs = within(await card("맥북")).getByRole("region", { name: "에이전트 프로그램" });
     const codex = within(programs).getByRole("listitem", { name: "Codex" });
     expect(within(codex).getByText("지원 예정")).toHaveAttribute("data-tone", "muted");
-    expect(within(codex).getByText(RUNNER_NO_DRIVER_REASON)).toBeInTheDocument();
-    expect(codex).not.toHaveTextContent("이 러너 판은 아직 모릅니다");
+    expect(codex).not.toHaveTextContent(RUNNER_NO_DRIVER_REASON);
+    expect(codex).not.toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
     expect(within(codex).queryByText("설치 방법")).not.toBeInTheDocument();
-    // hello 에 없는 프로그램만 「이 러너 판은 아직 모릅니다」
+    // hello 에 없어도 같다
     const opencode = within(programs).getByRole("listitem", { name: "OpenCode" });
-    expect(opencode).toHaveTextContent("이 러너 판은 아직 모릅니다");
+    expect(within(opencode).getByText("지원 예정")).toBeInTheDocument();
+    expect(within(opencode).queryByText("설치 방법")).not.toBeInTheDocument();
+  });
+
+  it("프로그램 줄 — 드라이버가 있는 프로그램이 이 러너 판에만 없으면 「업데이트 필요」, 러너가 알리지 않으면 「꺼짐」", async () => {
+    stub({
+      runners: [
+        runnerOf(1, {
+          label: "옛 러너",
+          programs: [programOf({ available: false, auth: "unknown", reason: RUNNER_NO_DRIVER_REASON })],
+        }),
+      ],
+    });
+    renderRunnersPage();
+    const old = within(await card("옛 러너")).getByRole("listitem", { name: "Claude Code" });
+    expect(within(old).getByText("업데이트 필요")).toHaveAttribute("data-tone", "warning");
+    expect(old).toHaveTextContent("러너를 업데이트하면 사용할 수 있습니다");
+    expect(old).not.toHaveTextContent("지원 예정");
+    expect(old).not.toHaveTextContent(RUNNER_NO_DRIVER_REASON);
+    cleanup();
+    stub({ runners: [runnerOf(1, { label: "맥북", programs: [] })] });
+    renderRunnersPage();
+    const off = within(await card("맥북")).getByRole("listitem", { name: "Claude Code" });
+    expect(within(off).getByText("꺼짐")).toHaveAttribute("data-tone", "muted");
+    expect(off).toHaveTextContent("실행 설정에서 켜면 사용할 수 있습니다");
   });
 
   it("프로그램 줄 — 로그인이 없으면(auth missing) 「로그인 필요」 칩과 사유, 모르면(unknown) 칩 없이 판 줄에", async () => {
@@ -192,16 +218,16 @@ describe("러너 카드", () => {
     stub({ runners: [runnerOf(1, { label: "맥북", programs: [programOf({ auth: "unknown" })] })] });
     renderRunnersPage();
     const unknown = within(await card("맥북")).getByRole("listitem", { name: "Claude Code" });
-    expect(unknown).toHaveTextContent("Claude Code 2.1.283 · 로그인 확인 안 됨 · 권한 상한 acceptEdits");
+    expect(unknown).toHaveTextContent("Claude Code 2.1.283 · 로그인 확인 안 됨 · 최대 권한 acceptEdits");
     expect(unknown.querySelector("[data-tone]")).toBeNull();
   });
 
-  it("프로그램 줄 — login default 면 로그인 상태 뒤에 (평소 로그인)", async () => {
+  it("프로그램 줄 — login default 면 로그인 상태 뒤에 (기본 로그인)", async () => {
     stub({ runners: [runnerOf(1, { label: "맥북", programs: [programOf({ login: "default" })] })] });
     renderRunnersPage();
     const mac = await card("맥북");
     expect(within(mac).getByRole("listitem", { name: "Claude Code" })).toHaveTextContent(
-      "Claude Code 2.1.283 · 로그인됨 (평소 로그인) · 권한 상한 acceptEdits",
+      "Claude Code 2.1.283 · 로그인됨 (기본 로그인) · 최대 권한 acceptEdits",
     );
   });
 
@@ -217,7 +243,7 @@ describe("러너 카드", () => {
       });
       renderRunnersPage();
       const line = within(await card("맥북")).getByRole("listitem", { name: "Claude Code" });
-      expect(line).toHaveTextContent(`· 권한 상한 ${maxPermissionMode}`);
+      expect(line).toHaveTextContent(`· 최대 권한 ${maxPermissionMode}`);
       cleanup();
     }
   });
@@ -227,13 +253,13 @@ describe("러너 카드", () => {
     renderRunnersPage();
     const mac = await card("맥북");
     const line = within(mac).getByRole("listitem", { name: "Claude Code" });
-    expect(line).toHaveTextContent("Claude Code 2.1.283 · 로그인됨 (전용 로그인) · 권한 상한 acceptEdits");
-    expect(line).not.toHaveTextContent("평소 로그인");
+    expect(line).toHaveTextContent("Claude Code 2.1.283 · 로그인됨 (전용 로그인) · 최대 권한 acceptEdits");
+    expect(line).not.toHaveTextContent("기본 로그인");
   });
 
-  it("프로그램 줄 — cli 가 있으면 판본 뒤에 (설치본)·(내장), 없으면(옛 러너) 붙지 않는다", async () => {
+  it("프로그램 줄 — cli 가 있으면 판본 뒤에 (설치됨)·(내장), 없으면(옛 러너) 붙지 않는다", async () => {
     const cases = [
-      [programOf({ version: "2.1.322", cli: "installed" }), "Claude Code 2.1.322 (설치본) · 로그인됨"],
+      [programOf({ version: "2.1.322", cli: "installed" }), "Claude Code 2.1.322 (설치됨) · 로그인됨"],
       [programOf({ cli: "bundled" }), "Claude Code 2.1.283 (내장) · 로그인됨"],
       [programOf({}), "Claude Code 2.1.283 · 로그인됨"],
     ] as const;
@@ -241,14 +267,14 @@ describe("러너 카드", () => {
       stub({ runners: [runnerOf(1, { label: "맥북", programs: [program] })] });
       renderRunnersPage();
       const line = within(await card("맥북")).getByRole("listitem", { name: "Claude Code" });
-      expect(line).toHaveTextContent(`${text} · 권한 상한 acceptEdits`);
+      expect(line).toHaveTextContent(`${text} · 최대 권한 acceptEdits`);
       if (!program.cli) expect(line).not.toHaveTextContent(/설치본|내장/);
       cleanup();
       vi.unstubAllGlobals();
     }
   });
 
-  it("끊긴 러너는 「끊김」 하나 — 판본·프로그램이 없고 프로젝트 추가가 잠긴다. 폐기한 러너는 옮기라는 안내", async () => {
+  it("끊긴 러너는 「연결 끊김」 하나 — 판본·프로그램이 없고 프로젝트 추가가 잠긴다. 폐기한 러너는 옮기라는 안내", async () => {
     stub({
       runners: [
         runnerOf(1, { label: "집", connected: false }),
@@ -257,12 +283,12 @@ describe("러너 카드", () => {
     });
     renderRunnersPage();
     const home = await card("집");
-    expect(within(home).getByText("끊김")).toBeInTheDocument();
+    expect(within(home).getByText("연결 끊김")).toBeInTheDocument();
     expect(home).not.toHaveTextContent("dodok-runner");
     // 끊긴 러너는 programs 가 빈 목록 — 「지원 예정」 줄을 만들지 않고 한 줄 안내만 [Review Focus 1]
     const programs = within(home).getByRole("region", { name: "에이전트 프로그램" });
     expect(within(programs).queryAllByRole("listitem")).toHaveLength(0);
-    expect(programs).toHaveTextContent("에이전트 프로그램끊김 — 다시 접속하면 프로그램이 보입니다");
+    expect(programs).toHaveTextContent("에이전트 프로그램러너가 연결되면 프로그램이 표시됩니다");
     expect(programs).not.toHaveTextContent("지원 예정");
     expect(within(home).getByRole("button", { name: "프로젝트 추가" })).toBeDisabled();
     cleanup();
@@ -330,7 +356,7 @@ describe("프로젝트 줄", () => {
         within(menu)
           .getAllByRole("menuitem")
           .map((i) => i.textContent),
-      ).toEqual(["확인", "이름 바꾸기", "옮기기", "보관"]);
+      ).toEqual(["확인", "이름 바꾸기", "이동", "보관"]);
       await userEvent.click(within(menu).getByRole("menuitem", { name: "이름 바꾸기" }));
       expect(
         await within(row).findByRole("textbox", { name: `dodok (${place}) 새 이름` }),
@@ -338,7 +364,7 @@ describe("프로젝트 줄", () => {
     }
   });
 
-  it("끊긴 러너의 프로젝트는 루트 라벨을 몰라도 「루트 없음」을 달지 않는다(카드에 「끊김」), 「확인」은 잠긴다", async () => {
+  it("끊긴 러너의 프로젝트는 루트 라벨을 몰라도 「루트 없음」을 달지 않는다(카드에 「연결 끊김」), 「확인」은 잠긴다", async () => {
     stub({
       runners: [runnerOf(1, { connected: false })],
       projects: [projectOf(1, { label: "dodok", rootLabel: null })],
@@ -376,7 +402,7 @@ describe("프로젝트 줄", () => {
     const input = await within(row).findByRole("textbox", { name: /^dodok \(.+\) 새 이름$/ });
     await userEvent.clear(input);
     await userEvent.click(within(row).getByRole("button", { name: "저장" }));
-    expect(input).toHaveAccessibleDescription("이름은 1~64자로 적어 주세요");
+    expect(input).toHaveAccessibleDescription("이름은 1~64자로 입력하세요");
     expect(server.calls.filter((c) => c.method === "PATCH")).toEqual([]);
     await userEvent.type(input, " 도독 ");
     await userEvent.click(within(row).getByRole("button", { name: "저장" }));
@@ -409,7 +435,7 @@ describe("프로젝트 줄", () => {
     const row = await within(runner).findByRole("listitem", { name: /^dodok \(/ });
     await choose(row, "보관");
     const confirm = await screen.findByRole("dialog");
-    expect(confirm).toHaveTextContent("있는 에이전트 2개는 계속 답합니다");
+    expect(confirm).toHaveTextContent("기존 에이전트 2개는 계속 답합니다");
     await userEvent.click(within(confirm).getByRole("button", { name: "보관" }));
     await waitFor(() => expect(within(runner).queryByRole("listitem", { name: /^dodok \(/ })).toBeNull());
     expect(within(runner).getByRole("button", { name: "보관한 프로젝트 1" })).toBeInTheDocument();
@@ -420,7 +446,7 @@ describe("프로젝트 줄", () => {
 describe("보관한 프로젝트 지우기(비활성 항목 숨김 스펙 4.4)", () => {
   const ARCHIVED = "2026-10-29T00:00:00.000Z";
 
-  it("보관한 줄마다 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「지우기」로. 보관하지 않은 줄에는 없다", async () => {
+  it("보관한 줄마다 「제거」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 줄의 「제거」로. 보관하지 않은 줄에는 없다", async () => {
     const server = stub({
       projects: [
         projectOf(1, { label: "live" }),
@@ -431,19 +457,19 @@ describe("보관한 프로젝트 지우기(비활성 항목 숨김 스펙 4.4)",
     renderRunnersPage();
     const runner = await card("러너-1");
     await userEvent.click(await within(runner).findByRole("button", { name: "보관한 프로젝트 2" }));
-    expect(within(runner).getAllByRole("button", { name: /목록에서 지우기/ })).toHaveLength(2);
-    await userEvent.click(within(runner).getByRole("button", { name: /^old-a .* 목록에서 지우기$/ }));
+    expect(within(runner).getAllByRole("button", { name: /목록에서 제거/ })).toHaveLength(2);
+    await userEvent.click(within(runner).getByRole("button", { name: /^old-a .* 목록에서 제거$/ }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(within(runner).queryByRole("listitem", { name: /^old-a \(/ })).toBeNull());
     expect(server.calls.filter((c) => c.method === "POST").map((c) => c.url)).toEqual([
       `/api/v1/runner-projects/${projectOf(2).id}/hide`,
     ]);
     await waitFor(() =>
-      expect(within(runner).getByRole("button", { name: /^old-b .* 목록에서 지우기$/ })).toHaveFocus(),
+      expect(within(runner).getByRole("button", { name: /^old-b .* 목록에서 제거$/ })).toHaveFocus(),
     );
   });
 
-  it("「모두 지우기」는 확인 뒤에만 POST — 다 지우면 묶음째 사라진다", async () => {
+  it("「모두 제거」는 확인 뒤에만 POST — 다 지우면 묶음째 사라진다", async () => {
     const server = stub({
       projects: [
         projectOf(1, { label: "old-a", archivedAt: ARCHIVED }),
@@ -453,11 +479,11 @@ describe("보관한 프로젝트 지우기(비활성 항목 숨김 스펙 4.4)",
     renderRunnersPage();
     const runner = await card("러너-1");
     await userEvent.click(await within(runner).findByRole("button", { name: "보관한 프로젝트 2" }));
-    await userEvent.click(within(runner).getByRole("button", { name: "모두 지우기" }));
-    const dialog = await screen.findByRole("alertdialog", { name: /지/ });
-    expect(dialog).toHaveTextContent("비활성 2개를 목록에서 지웁니다. 기록은 남습니다");
+    await userEvent.click(within(runner).getByRole("button", { name: "모두 제거" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "모두 제거할까요?" });
+    expect(dialog).toHaveTextContent("2개를 목록에서 제거합니다. 기록은 남습니다.");
     expect(server.calls.filter((c) => c.method === "POST")).toEqual([]);
-    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 제거" }));
     await waitFor(() =>
       expect(within(runner).queryByRole("button", { name: /^보관한 프로젝트/ })).toBeNull(),
     );
@@ -481,10 +507,10 @@ describe("다른 러너로 옮기기", () => {
     stub({ runners, projects: [projectOf(1, { label: "dodok" })] });
     renderRunnersPage();
     const row = await within(await card("맥북")).findByRole("listitem", { name: /^dodok \(/ });
-    await choose(row, "옮기기");
+    await choose(row, "이동");
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("radio", { name: "데스크톱" })).toBeEnabled();
-    expect(within(dialog).getByRole("radio", { name: "집 (끊김)" })).toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: "집 (연결 끊김)" })).toBeDisabled();
     expect(within(dialog).queryByRole("radio", { name: /옛것|맥북/ })).toBeNull();
   });
 
@@ -506,19 +532,19 @@ describe("다른 러너로 옮기기", () => {
     );
     renderRunnersPage();
     const row = await within(await card("맥북")).findByRole("listitem", { name: /^dodok \(/ });
-    await choose(row, "옮기기");
+    await choose(row, "이동");
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("radio", { name: "데스크톱" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "옮기기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "이동" }));
     expect(
       await within(dialog).findByText(
-        "이 러너의 설정이 허용하지 않는 에이전트가 있습니다: @coder, @fixer — 먼저 권한·도구를 낮추거나 보관하세요",
+        "이 러너에서 허용하지 않는 에이전트가 있습니다: @coder, @fixer. 권한과 도구를 줄이거나 보관하세요.",
       ),
     ).toBeInTheDocument();
     expect(dialog).not.toHaveTextContent("permissionMode");
   });
 
-  it("옮기기가 실패하면 초점은 잠기지 않는 오류 줄로 — 「옮기기」는 잠긴 채일 수 있다(옮길 러너 끊김)", async () => {
+  it("옮기기가 실패하면 초점은 잠기지 않는 오류 줄로 — 「이동」는 잠긴 채일 수 있다(옮길 러너 끊김)", async () => {
     stub({
       runners,
       projects: [projectOf(1, { label: "dodok" })],
@@ -526,10 +552,10 @@ describe("다른 러너로 옮기기", () => {
     });
     renderRunnersPage();
     const row = await within(await card("맥북")).findByRole("listitem", { name: /^dodok \(/ });
-    await choose(row, "옮기기");
+    await choose(row, "이동");
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("radio", { name: "데스크톱" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "옮기기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "이동" }));
     const alert = await within(dialog).findByRole("alert");
     await waitFor(() => expect(alert).toHaveFocus());
   });
@@ -538,10 +564,10 @@ describe("다른 러너로 옮기기", () => {
     const server = stub({ runners, projects: [projectOf(1, { label: "dodok" })] });
     const { router } = renderRunnersPage();
     const row = await within(await card("맥북")).findByRole("listitem", { name: /^dodok \(/ });
-    await choose(row, "옮기기");
+    await choose(row, "이동");
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("radio", { name: "데스크톱" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "옮기기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "이동" }));
     await waitFor(() =>
       expect(
         within(screen.getByTestId("runner-detail")).queryByRole("listitem", { name: /^dodok \(/ }),
@@ -568,10 +594,10 @@ describe("줄이 빠진 뒤 초점 — 「프로젝트 추가」가 잠긴 카�
     renderRunnersPage();
     const old = await card("옛것");
     const row = await within(old).findByRole("listitem", { name: /^dodok \(/ });
-    await choose(row, "옮기기");
+    await choose(row, "이동");
     const dialog = await screen.findByRole("dialog");
     await userEvent.click(within(dialog).getByRole("radio", { name: "새것" }));
-    await userEvent.click(within(dialog).getByRole("button", { name: "옮기기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "이동" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(old).getByRole("button", { name: "프로젝트 추가" })).toBeDisabled();
     await waitFor(() => expect(within(old).getByRole("heading", { name: "옛것" })).toHaveFocus());

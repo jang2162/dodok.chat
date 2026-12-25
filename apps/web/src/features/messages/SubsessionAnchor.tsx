@@ -50,7 +50,7 @@ export function SubsessionAnchor({ message, children }: { message: Message; chil
       data-slot="subsession-anchor"
       className="my-1 flex flex-col gap-1 rounded-ui border px-2.5 py-1.5 text-sm"
     >
-      <p className="text-xs font-medium text-ui-muted">서브세션 {rows.length}개로 맡김</p>
+      <p className="text-xs font-medium text-ui-muted">서브세션 {rows.length}개</p>
       <ul aria-label={`서브세션 ${rows.length}개`} className="flex flex-col gap-0.5">
         {rows.map((c) => {
           const ids = c.subsession?.agentIds ?? [];
@@ -63,11 +63,11 @@ export function SubsessionAnchor({ message, children }: { message: Message; chil
               <span className="shrink-0 font-medium">@{handle ?? "?"}</span>
               <span className="min-w-0 flex-1 truncate">{withoutHandleHead(c.title, handle)}</span>
               {c.subsession && <SubsessionStateDot state={c.subsession.state} label />}
-              <IconTooltip label={`「${c.title}」 서브세션으로 가기`}>
+              <IconTooltip label={`‘${c.title}’ 서브세션으로 이동`}>
                 <Link
                   to="/c/$channelId/s/$conversationId"
                   params={{ channelId: c.channelId, conversationId: c.id }}
-                  aria-label={`「${c.title}」 서브세션으로 가기`}
+                  aria-label={`‘${c.title}’ 서브세션으로 이동`}
                   className="inline-flex size-6 shrink-0 items-center justify-center rounded-ui-sm text-ui-muted hover:bg-ui-hover hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
                 >
                   <ArrowRightIcon aria-hidden className="size-3.5" />

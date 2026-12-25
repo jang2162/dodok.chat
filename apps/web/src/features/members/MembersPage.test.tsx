@@ -92,15 +92,15 @@ describe("멤버 표", () => {
     expect(select).toHaveValue("admin");
 
     await userEvent.selectOptions(select, "member");
-    const dialog = await screen.findByRole("alertdialog", { name: "@sora 을 멤버로 바꿀까요?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "@sora의 역할을 멤버로 변경할까요?" });
     expect(dialog).toHaveTextContent(
-      "이 사람이 만든 쓰이지 않은 초대·재설정 링크는 쓸 수 없게 되고, 다시 관리자로 올려도 살아나지 않습니다.",
+      "이 사람이 만든 초대 링크와 재설정 링크가 폐기됩니다. 다시 관리자로 변경해도 복원되지 않습니다.",
     );
     expect(server.writes()).toEqual([]);
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+        screen.queryByRole("alertdialog", { name: /비활성화|내보내기|제거|변경할까요|내보낼까요|삭제/ }),
       ).toBeNull(),
     );
     expect(select).toHaveValue("admin");
@@ -109,10 +109,10 @@ describe("멤버 표", () => {
 
     await userEvent.selectOptions(select, "member");
     await userEvent.click(
-      within(await screen.findByRole("alertdialog", { name: "@sora 을 멤버로 바꿀까요?" })).getByRole(
+      within(await screen.findByRole("alertdialog", { name: "@sora의 역할을 멤버로 변경할까요?" })).getByRole(
         "button",
         {
-          name: "멤버로 바꾸기",
+          name: "멤버로 변경",
         },
       ),
     );
@@ -124,7 +124,7 @@ describe("멤버 표", () => {
     await waitFor(() => expect(select).toHaveValue("member"));
     await waitFor(() =>
       expect(
-        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+        screen.queryByRole("alertdialog", { name: /비활성화|내보내기|제거|변경할까요|내보낼까요|삭제/ }),
       ).toBeNull(),
     );
   });
@@ -147,24 +147,24 @@ describe("멤버 표", () => {
     renderRoute("/settings/members");
     const mina = await rowOf("mina");
     await userEvent.click(mina.getByRole("button", { name: "@mina 비활성화" }));
-    let dialog = await screen.findByRole("alertdialog", { name: "멤버 비활성화" });
-    expect(dialog).toHaveTextContent("@mina 을 비활성화합니다 — 로그인할 수 없게 됩니다.");
+    let dialog = await screen.findByRole("alertdialog", { name: "@mina 계정을 비활성화할까요?" });
+    expect(dialog).toHaveTextContent("로그인할 수 없게 됩니다.");
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+        screen.queryByRole("alertdialog", { name: /비활성화|내보내기|제거|변경할까요|내보낼까요|삭제/ }),
       ).toBeNull(),
     );
     expect(server.writes()).toEqual([]);
 
     await userEvent.click(mina.getByRole("button", { name: "@mina 비활성화" }));
-    dialog = await screen.findByRole("alertdialog", { name: "멤버 비활성화" });
+    dialog = await screen.findByRole("alertdialog", { name: "@mina 계정을 비활성화할까요?" });
     const confirm = within(dialog).getByRole("button", { name: "비활성화" });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await waitFor(() =>
       expect(
-        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+        screen.queryByRole("alertdialog", { name: /비활성화|내보내기|제거|변경할까요|내보낼까요|삭제/ }),
       ).toBeNull(),
     );
     expect(server.writes()).toEqual([
@@ -189,24 +189,24 @@ describe("멤버 표", () => {
     renderRoute("/settings/members");
     const mina = await rowOf("mina");
     await userEvent.click(mina.getByRole("button", { name: "@mina 비활성화" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "멤버 비활성화" });
+    const dialog = await screen.findByRole("alertdialog", { name: "@mina 계정을 비활성화할까요?" });
     const confirm = within(dialog).getByRole("button", { name: "비활성화" });
     await userEvent.click(confirm);
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(confirm).toBeEnabled());
-    expect(screen.getByRole("alertdialog", { name: "멤버 비활성화" })).toBe(dialog);
+    expect(screen.getByRole("alertdialog", { name: "@mina 계정을 비활성화할까요?" })).toBe(dialog);
 
     await userEvent.click(confirm);
     await waitFor(() =>
       expect(
-        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+        screen.queryByRole("alertdialog", { name: /비활성화|내보내기|제거|변경할까요|내보낼까요|삭제/ }),
       ).toBeNull(),
     );
     const deactivate = { method: "POST", url: `/api/v1/members/${MINA_ID}/deactivate`, body: undefined };
     expect(server.writes()).toEqual([deactivate, deactivate]);
   });
 
-  it("「비활성 멤버 N」은 접혀 있고, 펼치면 줄마다 「다시 활성화」 — POST 뒤 표로 돌아온다", async () => {
+  it("「비활성 멤버 N」은 접혀 있고, 펼치면 줄마다 「활성화」 — POST 뒤 표로 돌아온다", async () => {
     const server = stubMembersServer({
       members: [OWNER_ROW, ADMIN_ROW, { ...MINA_ROW, deactivatedAt: DEACTIVATED_AT }],
     });
@@ -215,7 +215,7 @@ describe("멤버 표", () => {
     expect(within(t).queryByText("@mina")).toBeNull();
     const toggle = await screen.findByRole("button", { name: "비활성 멤버 1" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "@mina 다시 활성화" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "@mina 활성화" })).toBeNull();
 
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -228,7 +228,7 @@ describe("멤버 표", () => {
     expect(within(line).queryByRole("button", { name: /재설정 링크/ })).toBeNull();
 
     // 같은 틱 두 번 — isPending 이 그려지기 전이라 단추가 아직 켜져 있다
-    const reactivate = within(line).getByRole("button", { name: "@mina 다시 활성화" });
+    const reactivate = within(line).getByRole("button", { name: "@mina 활성화" });
     fireEvent.click(reactivate);
     fireEvent.click(reactivate);
     await waitFor(() => expect(within(t).getByText("@mina")).toBeInTheDocument());
@@ -247,7 +247,7 @@ describe("멤버 표", () => {
     expect(screen.queryByRole("button", { name: /^비활성 멤버/ })).toBeNull();
   });
 
-  it("「다시 활성화」 권한은 비활성화와 같다 — admin 은 member 줄만, owner 는 admin 줄까지", async () => {
+  it("「활성화」 권한은 비활성화와 같다 — admin 은 member 줄만, owner 는 admin 줄까지", async () => {
     const members = [
       OWNER_ROW,
       { ...ADMIN_ROW, deactivatedAt: DEACTIVATED_AT },
@@ -257,8 +257,8 @@ describe("멤버 표", () => {
     renderRoute("/settings/members");
     await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 2" }));
     let group = screen.getByRole("region", { name: "비활성 멤버" });
-    expect(within(group).getByRole("button", { name: "@mina 다시 활성화" })).toBeInTheDocument();
-    expect(within(group).queryByRole("button", { name: "@sora 다시 활성화" })).toBeNull();
+    expect(within(group).getByRole("button", { name: "@mina 활성화" })).toBeInTheDocument();
+    expect(within(group).queryByRole("button", { name: "@sora 활성화" })).toBeNull();
     expect(within(group).getByText("@sora")).toBeInTheDocument();
     cleanup();
 
@@ -266,11 +266,11 @@ describe("멤버 표", () => {
     renderRoute("/settings/members");
     await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 2" }));
     group = screen.getByRole("region", { name: "비활성 멤버" });
-    expect(within(group).getByRole("button", { name: "@mina 다시 활성화" })).toBeInTheDocument();
-    expect(within(group).getByRole("button", { name: "@sora 다시 활성화" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "@mina 활성화" })).toBeInTheDocument();
+    expect(within(group).getByRole("button", { name: "@sora 활성화" })).toBeInTheDocument();
   });
 
-  it("비활성 줄의 「지우기」는 확인 없이 POST 한 번 — 줄이 빠지고 초점은 옆 줄의 「지우기」로, 활성 줄에는 없다", async () => {
+  it("비활성 줄의 「제거」는 확인 없이 POST 한 번 — 줄이 빠지고 초점은 옆 줄의 「제거」로, 활성 줄에는 없다", async () => {
     const server = stubMembersServer({
       members: [
         OWNER_ROW,
@@ -280,17 +280,17 @@ describe("멤버 표", () => {
     });
     renderRoute("/settings/members");
     await table();
-    expect(screen.queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /목록에서 제거/ })).toBeNull();
     await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 2" }));
     const group = screen.getByRole("region", { name: "비활성 멤버" });
-    await userEvent.click(within(group).getByRole("button", { name: "@sora 목록에서 지우기" }));
+    await userEvent.click(within(group).getByRole("button", { name: "@sora 목록에서 제거" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(within(group).queryByText("@sora")).toBeNull());
     expect(server.writes()).toEqual([
       { method: "POST", url: `/api/v1/members/${ADMIN_ID}/hide`, body: undefined },
     ]);
     await waitFor(() =>
-      expect(within(group).getByRole("button", { name: "@mina 목록에서 지우기" })).toHaveFocus(),
+      expect(within(group).getByRole("button", { name: "@mina 목록에서 제거" })).toHaveFocus(),
     );
     expect(screen.getByRole("button", { name: "비활성 멤버 1" })).toBeInTheDocument();
   });
@@ -299,12 +299,12 @@ describe("멤버 표", () => {
     stubMembersServer({ members: [OWNER_ROW, ADMIN_ROW, { ...MINA_ROW, deactivatedAt: DEACTIVATED_AT }] });
     renderRoute("/settings/members");
     await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 1" }));
-    await userEvent.click(screen.getByRole("button", { name: "@mina 목록에서 지우기" }));
+    await userEvent.click(screen.getByRole("button", { name: "@mina 목록에서 제거" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "비활성 멤버" })).toBeNull());
     await waitFor(() => expect(screen.getByRole("heading", { name: "멤버", level: 1 })).toHaveFocus());
   });
 
-  it("「모두 지우기」는 확인 문구 뒤에만 POST — 손댈 수 없는 줄(admin 이 보는 admin)은 세지 않고 남는다", async () => {
+  it("「모두 제거」는 확인 문구 뒤에만 POST — 손댈 수 없는 줄(admin 이 보는 admin)은 세지 않고 남는다", async () => {
     const server = stubMembersServer({
       me: ADMIN_ME,
       members: [
@@ -317,15 +317,15 @@ describe("멤버 표", () => {
     renderRoute("/settings/members");
     await userEvent.click(await screen.findByRole("button", { name: "비활성 멤버 2" }));
     const group = screen.getByRole("region", { name: "비활성 멤버" });
-    expect(within(group).queryByRole("button", { name: "@jun 목록에서 지우기" })).toBeNull();
-    await userEvent.click(within(group).getByRole("button", { name: "모두 지우기" }));
+    expect(within(group).queryByRole("button", { name: "@jun 목록에서 제거" })).toBeNull();
+    await userEvent.click(within(group).getByRole("button", { name: "모두 제거" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("비활성 1개를 목록에서 지웁니다. 기록은 남습니다");
+    expect(dialog).toHaveTextContent("1개를 목록에서 제거합니다. 기록은 남습니다.");
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(server.writes()).toEqual([]);
-    await userEvent.click(within(group).getByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(within(group).getByRole("button", { name: "모두 제거" }));
     await userEvent.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "모두 지우기" }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "모두 제거" }),
     );
     await waitFor(() => expect(within(group).queryByText("@mina")).toBeNull());
     expect(server.writes()).toEqual([
@@ -344,7 +344,7 @@ describe("멤버 표", () => {
     const dialog = await screen.findByRole("dialog", { name: "비밀번호 재설정 링크" });
     await userEvent.click(within(dialog).getByRole("button", { name: "링크 만들기" }));
     expect(await within(dialog).findByText(RESET_URL)).toBeInTheDocument();
-    expect(dialog).toHaveTextContent("닫으면 다시 볼 수 없습니다.");
+    expect(dialog).toHaveTextContent("지금만 볼 수 있습니다.");
     expect(server.writes()).toEqual([
       { method: "POST", url: `/api/v1/members/${MINA_ID}/reset-link`, body: undefined },
     ]);
@@ -399,9 +399,9 @@ describe("초대", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "링크 만들기" }));
     const url = await within(dialog).findByText(INVITE_URL);
     expect(server.writes()).toEqual([{ method: "POST", url: "/api/v1/invites", body: { role: "admin" } }]);
-    expect(dialog).toHaveTextContent("닫으면 다시 볼 수 없습니다.");
+    expect(dialog).toHaveTextContent("지금만 볼 수 있습니다.");
     // 발급 화면의 설명은 대화상자에 이어져 있다 — 입력 화면에서 끊은 것이 여기까지 끊지 않는다
-    expect(dialog).toHaveAccessibleDescription("닫으면 다시 볼 수 없습니다. 7일 안에 한 번 쓸 수 있습니다.");
+    expect(dialog).toHaveAccessibleDescription("지금만 볼 수 있습니다. 7일 안에 한 번만 사용할 수 있습니다.");
     // 390px 에서도 잘리지 않게 — 아무 글자 사이에서나 줄을 바꾼다(설정 마법사의 토큰 대화상자와 같은 처리)
     expect(url).toHaveClass("whitespace-pre-wrap", "break-all");
     expect(url.parentElement).toHaveClass("min-w-0");
@@ -443,7 +443,7 @@ describe("초대", () => {
     renderRoute("/settings/members");
     const dialog = await openInvite();
     expect(within(dialog).queryByRole("radio")).toBeNull();
-    expect(dialog).toHaveTextContent("멤버로 초대합니다");
+    expect(dialog).toHaveTextContent("관리자는 소유자만 초대할 수 있습니다");
     await userEvent.click(within(dialog).getByRole("button", { name: "링크 만들기" }));
     await within(dialog).findByText(INVITE_URL);
     expect(server.writes()).toEqual([{ method: "POST", url: "/api/v1/invites", body: { role: "member" } }]);
@@ -497,8 +497,8 @@ describe("역할 바꾸기·비활성화 뒤 대기 중인 초대", () => {
       (await rowOf("sora")).getByRole("combobox", { name: "@sora 역할" }),
       "member",
     );
-    const dialog = await screen.findByRole("alertdialog", { name: "@sora 을 멤버로 바꿀까요?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "멤버로 바꾸기" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "@sora의 역할을 멤버로 변경할까요?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "멤버로 변경" }));
     await waitFor(() => expect(within(region).getAllByRole("listitem")).toHaveLength(1));
   });
 
@@ -508,7 +508,7 @@ describe("역할 바꾸기·비활성화 뒤 대기 중인 초대", () => {
     const region = await pending();
     expect(await within(region).findAllByRole("listitem")).toHaveLength(2);
     await userEvent.click((await rowOf("sora")).getByRole("button", { name: "@sora 비활성화" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "멤버 비활성화" });
+    const dialog = await screen.findByRole("alertdialog", { name: "@sora 계정을 비활성화할까요?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "비활성화" }));
     await waitFor(() => expect(within(region).getAllByRole("listitem")).toHaveLength(1));
   });
@@ -540,7 +540,7 @@ describe("권한이 바뀐 직후", () => {
       me: ADMIN_ME,
       override: ({ url }) => {
         if (url === "/api/v1/auth/me") return json(200, { ...ADMIN_ME, role });
-        if (url.endsWith("/deactivate")) return json(403, { code: "FORBIDDEN", message: "admin 이상" });
+        if (url.endsWith("/deactivate")) return json(403, { code: "FORBIDDEN", message: "관리자 이상" });
         return undefined;
       },
     });
@@ -548,7 +548,7 @@ describe("권한이 바뀐 직후", () => {
     const mina = await rowOf("mina");
     role = "member";
     await userEvent.click(mina.getByRole("button", { name: "@mina 비활성화" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "멤버 비활성화" });
+    const dialog = await screen.findByRole("alertdialog", { name: "@mina 계정을 비활성화할까요?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "비활성화" }));
     const page = await screen.findByTestId("page-members");
     expect(await within(page).findByText(/권한이 없습니다/)).toBeInTheDocument();
@@ -568,7 +568,7 @@ describe("권한이 바뀐 직후", () => {
     render(<App app={app} />);
     const mina = await rowOf("mina");
     await userEvent.click(mina.getByRole("button", { name: "@mina 비활성화" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "멤버 비활성화" });
+    const dialog = await screen.findByRole("alertdialog", { name: "@mina 계정을 비활성화할까요?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "비활성화" }));
     expect(await screen.findByRole("heading", { name: "로그인" })).toBeInTheDocument();
     expect(history.location.pathname).toBe("/login");

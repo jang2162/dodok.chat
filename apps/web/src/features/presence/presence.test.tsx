@@ -117,9 +117,9 @@ describe("PresenceDot", () => {
     expect(container.innerHTML).toBe("");
   });
 
-  it("본인이 오프라인으로 보이기면 「오프라인으로 보이기」", () => {
+  it("본인이 오프라인으로 보이기면 「오프라인으로 표시」", () => {
     render(<PresenceDot entry={{ kind: "user", id: A, state: "offline" }} selfInvisible />);
-    expect(screen.getByRole("img", { name: "오프라인으로 보이기" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "오프라인으로 표시" })).toBeTruthy();
   });
 });
 

@@ -63,8 +63,8 @@ function ActivityTime({ iso, covered }: { iso: string; covered: boolean }) {
  * 시트를 닫으려고. 칸이 떠 있는 동안 새 글로 순서를 올린다(`useConversationActivity`).
  * 「열림」에서 검색하지 않을 때는 내 고정·그룹으로 묶는다(세션 그룹 스펙 G3·G12) — 배치를 받지 못했으면 묶지 않은 한 줄기다.
  * `byDate` 면(DM — 에이전트 DM 스펙 3.2) 줄을 날짜 묶음(오늘·어제·이번 주·이전)으로 나눠 그린다.
- * 「닫힘」에서는 다시 열 수 있는 사람(만든 사람·세션 관리자·admin 이상)의 줄마다 「지우기」, 필터 옆에 「모두 지우기」(비활성 항목 숨김
- * 스펙 4.4). 「모두 지우기」의 수는 받아 둔 쪽의 줄만 센다 — 서버는 그 채널에서 다룰 수 있는 닫힌 세션을 모두 숨긴다
+ * 「닫힘」에서는 다시 열 수 있는 사람(만든 사람·세션 관리자·admin 이상)의 줄마다 「제거」, 필터 옆에 「모두 제거」(비활성 항목 숨김
+ * 스펙 4.4). 「모두 제거」의 수는 받아 둔 쪽의 줄만 센다 — 서버는 그 채널에서 다룰 수 있는 닫힌 세션을 모두 숨긴다
  */
 export function ConversationList({
   channelId,
@@ -238,14 +238,14 @@ function ListBody({
     return (
       <p className="px-1.5 text-sm text-ui-muted">
         {searching
-          ? "찾는 세션이 없습니다."
+          ? "검색 결과가 없습니다"
           : status === "open"
-            ? "열린 세션이 없습니다."
-            : "닫힌 세션이 없습니다."}
+            ? "열린 세션이 없습니다"
+            : "닫힌 세션이 없습니다"}
       </p>
     );
   }
-  /** container 를 주면 끌 수 있는 줄이다(null 은 「나머지」) */
+  /** container 를 주면 끌 수 있는 줄이다(null 은 「기타」) */
   const items = (conversations: readonly Conversation[], container?: string | null, listId?: string) => (
     <ul id={listId} className="flex flex-col gap-0.5">
       {conversations.map((c) => {
@@ -311,7 +311,7 @@ function ListBody({
   );
 }
 
-/** 닫힌 줄의 「지우기」 — 지울 수 있는 줄 id·초점 자리 등록·누르기 */
+/** 닫힌 줄의 「제거」 — 지울 수 있는 줄 id·초점 자리 등록·누르기 */
 type HideProps = {
   ids: readonly string[];
   pending: boolean;
@@ -345,11 +345,11 @@ function useSubsessionFolds(conversationId: string): Folds {
 function FoldButton({ conversation, folds }: { conversation: Conversation; folds: Folds }) {
   const open = folds.expanded(conversation.id);
   return (
-    <IconTooltip label={`「${conversation.title}」의 서브세션 ${conversation.subsessionCount ?? 0}개`}>
+    <IconTooltip label={`‘${conversation.title}’의 서브세션 ${conversation.subsessionCount ?? 0}개`}>
       <button
         type="button"
         aria-expanded={open}
-        aria-label={`「${conversation.title}」의 서브세션 ${conversation.subsessionCount ?? 0}개`}
+        aria-label={`‘${conversation.title}’의 서브세션 ${conversation.subsessionCount ?? 0}개`}
         onClick={() => folds.toggle(conversation.id)}
         className="flex size-6 shrink-0 items-center justify-center rounded-ui-sm text-ui-muted hover:bg-ui-hover hover:text-ui-fg focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
       >
@@ -492,7 +492,7 @@ function ConversationItem({
                 className="shrink-0 rounded-full bg-ui-accent px-1.5 text-[11px] font-semibold text-ui-on-accent"
               >
                 <span aria-hidden>{mentions > 99 ? "99+" : mentions}</span>
-                <span className="sr-only">{`나를 멘션한 글 ${mentions}개`}</span>
+                <span className="sr-only">{`나를 멘션한 메시지 ${mentions}개`}</span>
               </span>
             )}
             {unread && mentions === 0 && (

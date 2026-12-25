@@ -397,7 +397,7 @@ describe("buildSetupStatus", () => {
     });
     expect(first(status).pluginNpm).toEqual({
       installable: false,
-      reason: "이 Gateway 판(2026.9.30)에는 깔 수 없습니다 — Gateway 를 올리세요",
+      reason: "이 Gateway 버전(2026.9.30)에는 설치할 수 없습니다. Gateway를 업데이트하세요.",
     });
     expect(first(status).bridge.plugin).toMatchObject({ npmUpdate: true });
     expect(
@@ -410,7 +410,7 @@ describe("buildSetupStatus", () => {
     expect(withRelease(null).pluginRelease).toEqual({ state: "none" });
     expect(first(withRelease(null)).pluginNpm).toEqual({
       installable: false,
-      reason: "이 서버와 맞는 npm 판이 없습니다 — 서버와 같은 빌드로 설치하세요",
+      reason: "이 서버와 호환되는 npm 버전이 없습니다. 서버와 같은 빌드로 설치하세요.",
     });
     expect(withRelease(null, true).pluginRelease).toEqual({ state: "unknown" });
     // 레지스트리 값을 넘기지 않으면(옛 호출) 칸이 없다

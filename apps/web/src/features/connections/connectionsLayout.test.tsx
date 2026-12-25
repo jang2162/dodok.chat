@@ -99,7 +99,7 @@ describe("역할마다 다른 트리", () => {
     const others = within(nav).getByRole("region", { name: "다른 사람의 연결" });
     expect(within(others).getByRole("link", { name: /사무실/ })).toBeInTheDocument();
     // 에이전트 없는 러너도 연결 목록으로 보인다(1단계 member 의 빈 칸)
-    expect(within(others).getByRole("link", { name: /빈 러너.*끊김/ })).toBeInTheDocument();
+    expect(within(others).getByRole("link", { name: /빈 러너.*연결 끊김/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "연결 추가" })).toBeInTheDocument();
     // 연결을 가진 member 는 자기 연결의 설정 상태를 받는다(서버가 거른다) — 러너 REST 는 부르지 않는다
     await waitFor(() => expect(server.count("GET", "/api/v1/setup/status")).toBeGreaterThan(0));
@@ -175,7 +175,7 @@ describe("묶음", () => {
     });
     renderConnectionRoute();
     const group = await screen.findByRole("region", { name: "연결 없음" });
-    expect(within(group).getByRole("link", { name: /Old.*Gateway 가 삭제됨/ })).toBeInTheDocument();
+    expect(within(group).getByRole("link", { name: /Old.*Gateway가 삭제됨/ })).toBeInTheDocument();
   });
 });
 
@@ -253,14 +253,15 @@ describe("트리 꼴(연결 재설계 스펙 목표 1)", () => {
       },
     });
 
-  it("Gateway·러너를 개수 있는 묶음 머리로 가르고, 상태는 점 + 글(강조색 배지 없음)", async () => {
+  it("Gateway·러너를 개수 있는 묶음 머리로 가르고, 연결된 줄에는 상태 표시가 없다", async () => {
     memberConnections();
     renderConnectionRoute();
     const nav = await treeNav();
-    const gateways = await within(nav).findByRole("region", { name: "GATEWAY 2" });
+    const gateways = await within(nav).findByRole("region", { name: "Gateway 2" });
     const runners = within(nav).getByRole("region", { name: "러너 2" });
     const office = within(gateways).getByRole("link", { name: /사무실.*연결됨/ });
-    expect(office.querySelector('[data-state="success"]')).not.toBeNull();
+    // 연결된 것은 표시하지 않는다 — 이름에만 남아 낭독기가 읽는다
+    expect(office.querySelector("[data-state]")).toBeNull();
     expect(within(runners).getByRole("link", { name: /mia 의 맥북.*연결됨/ })).toBeInTheDocument();
     expect(nav.querySelector('[data-slot="badge"]')).toBeNull();
   });
@@ -309,9 +310,9 @@ describe("트리 꼴(연결 재설계 스펙 목표 1)", () => {
     await within(nav).findByRole("link", { name: /Coder/ });
     await userEvent.click(within(nav).getByRole("button", { name: "사무실 접기" }));
     const before = within(nav).getAllByRole("link").length;
-    const search = screen.getByRole("searchbox", { name: "연결·에이전트 찾기" });
+    const search = screen.getByRole("searchbox", { name: "연결, 에이전트 검색" });
     await userEvent.type(search, "zzz");
-    expect(within(nav).getByText("찾는 연결·에이전트가 없습니다")).toBeInTheDocument();
+    expect(within(nav).getByText("검색 결과가 없습니다")).toBeInTheDocument();
     expect(within(nav).queryAllByRole("link")).toHaveLength(0);
     await userEvent.clear(search);
     await userEvent.type(search, "dev");
@@ -346,7 +347,7 @@ describe("폐기한 러너 지우기(비활성 항목 숨김 스펙 4.4)", () =>
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   };
 
-  it("owner: 폐기한 러너 줄에만 「지우기」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 폐기 줄의 「지우기」로", async () => {
+  it("owner: 폐기한 러너 줄에만 「제거」 — 확인 없이 POST 한 번, 줄이 빠지고 초점은 옆 폐기 줄의 「제거」로", async () => {
     const runners = [
       runnerOf(1, { label: "맥북" }),
       runnerOf(2, { label: "옛 러너", revoked: true, connected: false }),
@@ -356,17 +357,17 @@ describe("폐기한 러너 지우기(비활성 항목 숨김 스펙 4.4)", () =>
     renderConnectionRoute();
     const nav = await treeNav();
     await within(nav).findByRole("link", { name: /옛 러너2/ });
-    expect(within(nav).getAllByRole("button", { name: /목록에서 지우기/ })).toHaveLength(2);
-    await userEvent.click(within(nav).getByRole("button", { name: "옛 러너 목록에서 지우기" }));
+    expect(within(nav).getAllByRole("button", { name: /목록에서 제거/ })).toHaveLength(2);
+    await userEvent.click(within(nav).getByRole("button", { name: "옛 러너 목록에서 제거" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(within(nav).queryByRole("link", { name: /^옛 러너 / })).toBeNull());
     expect(server.count("POST", `/api/v1/setup/runner-tokens/${R2}/hide`)).toBe(1);
     await waitFor(() =>
-      expect(within(nav).getByRole("button", { name: "옛 러너2 목록에서 지우기" })).toHaveFocus(),
+      expect(within(nav).getByRole("button", { name: "옛 러너2 목록에서 제거" })).toHaveFocus(),
     );
   });
 
-  it("owner: 「모두 지우기」는 확인 뒤에만 POST — 폐기한 러너가 다 빠지면 단추도 사라진다", async () => {
+  it("owner: 「모두 제거」는 확인 뒤에만 POST — 폐기한 러너가 다 빠지면 단추도 사라진다", async () => {
     const runners = [
       runnerOf(1, { label: "맥북" }),
       runnerOf(2, { label: "옛 러너", revoked: true, connected: false }),
@@ -374,23 +375,23 @@ describe("폐기한 러너 지우기(비활성 항목 숨김 스펙 4.4)", () =>
     const server = stubConnection({ runners, extra: hideRoutes(runners) });
     renderConnectionRoute();
     const nav = await treeNav();
-    await userEvent.click(await within(nav).findByRole("button", { name: "모두 지우기" }));
-    const dialog = await screen.findByRole("alertdialog", { name: /지/ });
-    expect(dialog).toHaveTextContent("비활성 1개를 목록에서 지웁니다. 기록은 남습니다");
+    await userEvent.click(await within(nav).findByRole("button", { name: "모두 제거" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "모두 제거할까요?" });
+    expect(dialog).toHaveTextContent("1개를 목록에서 제거합니다. 기록은 남습니다.");
     expect(server.count("POST", "/api/v1/setup/runner-tokens/hide-inactive")).toBe(0);
-    await userEvent.click(within(dialog).getByRole("button", { name: "모두 지우기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "모두 제거" }));
     await waitFor(() => expect(within(nav).queryByRole("link", { name: /옛 러너/ })).toBeNull());
     expect(server.count("POST", "/api/v1/setup/runner-tokens/hide-inactive")).toBe(1);
-    expect(within(nav).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: "모두 제거" })).toBeNull();
   });
 
-  it("member: 남의 폐기한 러너에는 「지우기」가 없다", async () => {
+  it("member: 남의 폐기한 러너에는 「제거」가 없다", async () => {
     memberConnectionsForHide();
     renderConnectionRoute();
     const nav = await treeNav();
     await within(nav).findByRole("link", { name: /옛 러너.*폐기됨/ });
-    expect(within(nav).queryByRole("button", { name: /목록에서 지우기/ })).toBeNull();
-    expect(within(nav).queryByRole("button", { name: "모두 지우기" })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: /목록에서 제거/ })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: "모두 제거" })).toBeNull();
   });
 });
 

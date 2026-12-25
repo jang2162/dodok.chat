@@ -107,8 +107,8 @@ describe("작성기 위 알약", () => {
     expect(button()).toHaveTextContent(/^서브에이전트 1$/);
     event(started(3, S2, { description: "다음" }));
     expect(button()).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("link", { name: "서브에이전트 다음 — 활동 보기" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "서브에이전트 Explore — 활동 보기" })).toBeNull();
+    expect(screen.getByRole("link", { name: "서브에이전트 다음, 활동 보기" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "서브에이전트 Explore, 활동 보기" })).toBeNull();
     event(finished(4, S2));
     expect(pill()).not.toBeNull();
     await act(() => router.navigate({ to: `/c/${CH}/s/${uid(3001)}` }));
@@ -137,7 +137,7 @@ describe("작성기 위 알약", () => {
     putTasks([task("a2", { ...nested, description: "속" })]);
     expect(button()).toHaveTextContent(/^서브에이전트 1$/);
     await userEvent.click(button());
-    expect(screen.getByRole("link", { name: "서브에이전트 속 — 활동 보기" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "서브에이전트 속, 활동 보기" })).toHaveAttribute(
       "href",
       `/c/${CH}/s/${CH}/sa/${RUN}/${S2}`,
     );
@@ -150,7 +150,7 @@ describe("작성기 위 알약", () => {
     await waitFor(() => expect(document.querySelector("[data-scroller]")).not.toBeNull());
     run([started(1, S1, { description: "먼저" }), started(2, S2, { description: "나중" })]);
     await userEvent.click(button());
-    screen.getByRole("link", { name: "서브에이전트 먼저 — 활동 보기" }).focus();
+    screen.getByRole("link", { name: "서브에이전트 먼저, 활동 보기" }).focus();
     event(finished(3, S1));
     expect(button()).toHaveFocus();
     event(finished(4, S2));
@@ -166,7 +166,7 @@ describe("작성기 위 알약", () => {
     button().focus();
     await userEvent.keyboard("{Enter}");
     expect(button()).toHaveAttribute("aria-expanded", "true");
-    const list = screen.getByRole("list", { name: "지금 도는 일" });
+    const list = screen.getByRole("list", { name: "실행 중인 작업" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(
@@ -176,9 +176,9 @@ describe("작성기 위 알약", () => {
     ).toEqual(["셸 pnpm test 종료"]);
     // 긴 설명은 한 줄로 줄이고 전체는 툴팁과 접근 이름에
     expect(within(list).getByTitle("파일 찾기")).toHaveClass("truncate");
-    within(list).getByRole("link", { name: "서브에이전트 파일 찾기 — 활동 보기" }).focus();
+    within(list).getByRole("link", { name: "서브에이전트 파일 찾기, 활동 보기" }).focus();
     await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("list", { name: "지금 도는 일" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "실행 중인 작업" })).toBeNull();
     expect(button()).toHaveFocus();
   });
 
@@ -186,7 +186,7 @@ describe("작성기 위 알약", () => {
     const { router } = await show();
     run([started(1, S1)]);
     await userEvent.click(button());
-    await userEvent.click(screen.getByRole("link", { name: "서브에이전트 Explore — 활동 보기" }));
+    await userEvent.click(screen.getByRole("link", { name: "서브에이전트 Explore, 활동 보기" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/sa/${RUN}/${S1}`));
     await userEvent.click(await screen.findByRole("link", { name: "서브에이전트 닫기" }));
     await waitFor(() => expect(screen.queryByTestId("page-channel-panel")).toBeNull());
@@ -198,7 +198,7 @@ describe("작성기 위 알약", () => {
     await show();
     run([started(1, S1)]);
     await userEvent.click(button());
-    await userEvent.click(screen.getByRole("link", { name: "서브에이전트 Explore — 활동 보기" }));
+    await userEvent.click(screen.getByRole("link", { name: "서브에이전트 Explore, 활동 보기" }));
     await screen.findByRole("dialog");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -209,7 +209,7 @@ describe("작성기 위 알약", () => {
     await show();
     run([started(1, S1)]);
     await userEvent.click(button());
-    await userEvent.click(screen.getByRole("link", { name: "서브에이전트 Explore — 활동 보기" }));
+    await userEvent.click(screen.getByRole("link", { name: "서브에이전트 Explore, 활동 보기" }));
     const close = await screen.findByRole("link", { name: "서브에이전트 닫기" });
     event(finished(2, S1));
     await pillGone();
@@ -224,7 +224,7 @@ describe("작성기 위 알약", () => {
     putTasks([task("s1"), task("a1", { kind: "subagent", description: "훑기" })]);
     expect(button()).toHaveTextContent("서브에이전트 1 · 셸 1");
     await userEvent.click(button());
-    for (const name of ["셸 pnpm test — 활동 탭에서 보기", "서브에이전트 훑기 — 활동 탭에서 보기"])
+    for (const name of ["셸 pnpm test, 활동 탭에서 보기", "서브에이전트 훑기, 활동 탭에서 보기"])
       expect(screen.getByRole("link", { name })).toHaveAttribute(
         "href",
         `/c/${CH}/s/${CH}/activity?run=${RUN2}`,
@@ -235,7 +235,7 @@ describe("작성기 위 알약", () => {
     await show();
     putTasks([task("s1")], false);
     await userEvent.click(button());
-    const list = screen.getByRole("list", { name: "지금 도는 일" });
+    const list = screen.getByRole("list", { name: "실행 중인 작업" });
     expect(list).toHaveTextContent("러너 연결 끊김");
     expect(list.querySelector('[data-task-id="s1"]')).toHaveClass("opacity-60");
     expect(within(list).queryByRole("button")).toBeNull();

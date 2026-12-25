@@ -142,7 +142,7 @@ describe("에이전트 가져오기 — OpenClaw", () => {
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     dialog = await openDiscover();
-    expect(within(dialog).getByRole("status")).toHaveTextContent("Gateway 에서 불러오는 중…");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Gateway에서 불러오는 중…");
     expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
     g.open();
     await within(dialog).findByRole("checkbox", { name: "Fin" });
@@ -163,7 +163,7 @@ describe("에이전트 가져오기 — OpenClaw", () => {
     await screen.findAllByText("@dev");
     onlineManager.setOnline(false);
     const dialog = await openDiscover();
-    expect(within(dialog).getByRole("status")).toHaveTextContent("Gateway 에서 불러오는 중…");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Gateway에서 불러오는 중…");
     expect(server.count("GET", discoverUrl())).toBe(0);
     onlineManager.setOnline(true);
 
@@ -222,9 +222,9 @@ describe("에이전트 가져오기 — OpenClaw", () => {
   });
 
   it.each([
-    [503, "ADAPTER_UNAVAILABLE", "Gateway 에 연결되지 않았습니다"],
+    [503, "ADAPTER_UNAVAILABLE", "Gateway에 연결되지 않았습니다"],
     [403, "FORBIDDEN", "Gateway 권한(agents.list)이 없습니다"],
-    [504, "TIMEOUT", "Gateway 에서 목록을 가져오지 못했습니다"],
+    [504, "TIMEOUT", "Gateway에서 목록을 가져오지 못했습니다"],
   ])("discover %i(%s) → 「%s」 + 직접 입력 폼 — 토스트·재시도 없음", async (status, code, text) => {
     const server = stubServer({ agents: [dev()], discover: () => apiErr(status, code, "gateway says no") });
     renderPage();
@@ -321,7 +321,7 @@ describe("직접 입력", () => {
     const dialog = await openDiscover();
     const id = await within(dialog).findByRole("textbox", { name: "OpenClaw id" });
     expect(id).toHaveAccessibleDescription(
-      expect.stringContaining("영문 소문자·숫자로 시작, 영문 소문자·숫자·_·- (64자 이하)"),
+      expect.stringContaining("영문 소문자나 숫자로 시작. 영문 소문자, 숫자, _, - 사용. 64자 이하"),
     );
 
     await userEvent.type(id, "my agent");
@@ -336,7 +336,7 @@ describe("직접 입력", () => {
     await userEvent.clear(id);
     await userEvent.type(id, "my-agent");
     expect(id).toHaveAccessibleDescription(
-      expect.stringContaining("영문 소문자·숫자로 시작, 영문 소문자·숫자·_·- (64자 이하)"),
+      expect.stringContaining("영문 소문자나 숫자로 시작. 영문 소문자, 숫자, _, - 사용. 64자 이하"),
     );
   });
 
@@ -347,7 +347,7 @@ describe("직접 입력", () => {
     const id = await within(dialog).findByRole("textbox", { name: "OpenClaw id" });
     const submit = within(dialog).getByRole("button", { name: "등록" });
     await userEvent.type(id, "dev");
-    expect(id).toHaveAccessibleDescription(expect.stringContaining("이미 등록된 OpenClaw id 입니다"));
+    expect(id).toHaveAccessibleDescription(expect.stringContaining("이미 등록된 OpenClaw id입니다"));
     expect(submit).toBeDisabled();
 
     await userEvent.type(id, "2");
@@ -358,9 +358,9 @@ describe("직접 입력", () => {
     await userEvent.clear(handle);
     await userEvent.type(handle, "Bad Handle");
     expect(handle).toHaveAccessibleDescription(
-      expect.stringContaining("영문 소문자·한글·숫자·_·- 로 2~32자"),
+      expect.stringContaining("영문 소문자, 한글, 숫자, _, -로 2~32자"),
     );
-    expect(live).toHaveTextContent("영문 소문자·한글·숫자·_·- 로 2~32자");
+    expect(live).toHaveTextContent("영문 소문자, 한글, 숫자, _, -로 2~32자");
     expect(submit).toBeDisabled();
     await userEvent.click(submit);
     expect(server.bodies("POST")).toEqual([]);

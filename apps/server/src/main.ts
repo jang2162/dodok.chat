@@ -38,7 +38,7 @@ async function run(argv: readonly string[]): Promise<void> {
     process.exitCode = exitCode;
     return;
   }
-  console.error(command === "--help" ? USAGE : `모르는 명령입니다: ${command}\n${USAGE}`);
+  console.error(command === "--help" ? USAGE : `알 수 없는 명령입니다: ${command}\n${USAGE}`);
   process.exitCode = command === "--help" ? 0 : 2;
 }
 

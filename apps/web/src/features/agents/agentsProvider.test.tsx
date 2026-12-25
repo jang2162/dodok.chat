@@ -79,7 +79,7 @@ describe("에이전트 만들기 — 프로젝트 상세", () => {
     const server = stubServer({ runners: runnerServer().handle });
     const dialog = await openCreate();
     expect(dialog).toHaveTextContent("러너맥북");
-    expect(dialog).toHaveTextContent("프로젝트dodok — 내 저장소들/dodok");
+    expect(dialog).toHaveTextContent("프로젝트dodok · 내 저장소들/dodok");
     expect(within(dialog).queryByRole("radio", { name: "맥북" })).toBeNull();
     expect(within(dialog).queryByRole("combobox", { name: "프로젝트" })).toBeNull();
     expect(server.count("GET", "/api/v1/agents/discover?provider=runner")).toBe(0);
@@ -92,7 +92,7 @@ describe("에이전트 만들기 — 프로젝트 상세", () => {
     const codex = within(dialog).getByRole("radio", { name: "Codex" });
     expect(claude).toBeChecked();
     expect(codex).toBeDisabled();
-    expect(codex).toHaveAccessibleDescription("쓸 수 없음 — 설치되지 않음");
+    expect(codex).toHaveAccessibleDescription("사용할 수 없음: 설치되지 않음");
   });
 
   it("모델·권한 모드·허용 도구 칸이 없다 — 대화마다 상태 줄에서 고른다 [세션 설정 스펙 S4·S10]", async () => {
@@ -254,7 +254,7 @@ describe("고정한 것을 쥔다", () => {
     await userEvent.type(within(dialog).getByLabelText("핸들"), "coder");
 
     runners[0] = runnerOf(1, {
-      programs: [programOf(), programOf({ program: "codex", available: false, reason: "로그인 안 됨" })],
+      programs: [programOf(), programOf({ program: "codex", available: false, reason: "로그인 필요" })],
     });
     await act(() => qc.invalidateQueries({ queryKey: qk.runners() }));
     expect(await within(dialog).findByText(PICKED_PROGRAM_UNAVAILABLE)).toBeInTheDocument();
@@ -271,7 +271,7 @@ describe("루트 없는 프로젝트·실패 문구", () => {
       }).handle,
     });
     const dialog = await openCreate();
-    await waitFor(() => expect(dialog).toHaveTextContent("gone — old/app1 (루트 없음)"));
+    await waitFor(() => expect(dialog).toHaveTextContent("gone · old/app1 (루트 없음)"));
     await userEvent.type(within(dialog).getByLabelText("핸들"), "coder");
     expect(within(dialog).getByRole("button", { name: "만들기" })).toBeDisabled();
     expect(server.bodies("POST")).toEqual([]);

@@ -336,7 +336,9 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     if (!authoritative && apply.version <= settingsVersion) return;
     useSettings(apply);
     const clipped =
-      settingsReport.clipped.length > 0 ? ` — 천장으로 제한됨: ${settingsReport.clipped.join(", ")}` : "";
+      settingsReport.clipped.length > 0
+        ? ` — 보안 제한으로 조정됨: ${settingsReport.clipped.join(", ")}`
+        : "";
     logger.info(`dodok-runner: 앱 설정 ${apply.version} 을 받았습니다${clipped}`);
     if (opts.settingsCachePath === undefined) return;
     try {
@@ -701,7 +703,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
         if (result.settings) receiveSettings(result.settings, true);
         else if (settingsVersion === 0 && ceiling === null)
           logger.warn(
-            "dodok-runner: 앱 설정을 받지 못했습니다 — 캐시도 천장도 없어 기본값으로 돕니다(서버를 업데이트하세요)",
+            "dodok-runner: 앱 설정을 받지 못했습니다 — 캐시도 보안 제한도 없어 기본값으로 돕니다(서버를 업데이트하세요)",
           );
         ready = true;
         if (serverSubagents) flushAllSubagents();
@@ -806,7 +808,7 @@ export function startRunnerConnection(opts: RunnerConnectionOptions) {
     // 거절도 dispatch 뒤 run.error 로 — drop 이면 어댑터가 런을 놓아 오류 카드가 사라진다(리뷰 M1)
     const ceiling = checkCeiling(config, agent, (program) => available.get(program) === true);
     if (!ceiling.ok) {
-      logger.warn(`dodok-runner: 천장에 걸려 거절 ${runId}(${ceiling.item})`);
+      logger.warn(`dodok-runner: 보안 제한에 걸려 거절 ${runId}(${ceiling.item})`);
       ack({ runId, admission: "dispatch" });
       emit.error("RUNNER_CEILING", ceiling.item);
       return;

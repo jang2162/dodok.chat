@@ -523,7 +523,7 @@ describe("computeBundles — 위임 모아 받기(정리 런 gather)", () => {
     expect(lanes?.find((l) => l.runId === RB)?.waitingBelow).toBe(false);
     expect(at("summarizing")?.find((l) => l.runId === RA)?.waitingBelow).toBe(true);
     expect(at("done")?.find((l) => l.runId === RA)?.waitingBelow).toBe(false);
-    // 줄의 런이 아직 돌면 「아래 일 기다리는 중」이 아니다
+    // 줄의 런이 아직 돌면 「하위 작업 대기 중」이 아니다
     expect(at("gathering", "streaming")?.find((l) => l.runId === RA)?.waitingBelow).toBe(false);
   });
 });

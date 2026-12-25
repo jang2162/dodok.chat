@@ -9,7 +9,7 @@ import { useRestoreAgent } from "./mutations";
 import { providerIdLabel } from "./providerLabels";
 
 /**
- * 「삭제된 에이전트 N」 접힌 묶음(스펙 「에이전트 보관」 절 웹) — 줄마다 이름·핸들·제공자 id, admin 이상이면 「되살리기」. 프로젝트가
+ * 「삭제된 에이전트 N」 접힌 묶음(스펙 「에이전트 보관」 절 웹) — 줄마다 이름·핸들·제공자 id, admin 이상이면 「복원」. 프로젝트가
  * 없는 러너 에이전트(마이그레이션 0031 이 보관한 옛 것)는 되살릴 수 없다 — 서버도 VALIDATION 으로 막는다.
  * 되살린 줄은 살아 있는 목록으로 옮겨 가 여기서 빠진다. `toggleRef` 는 페이지가 보관·되살리기 뒤 초점을 옮기는 자리고, 되살린 뒤
  * 초점을 어디로 옮길지는 `onRestored` 를 받은 페이지가 정한다(이 묶음은 마지막 줄을 되살리면 함께 사라진다)
@@ -93,11 +93,11 @@ function ArchivedRow({
           <Button
             size="sm"
             color="neutral"
-            aria-label={`${handle} 되살리기`}
+            aria-label={`${handle} 복원`}
             disabled={isPending}
             onClick={() => restore(agent.id, () => onRestored(agent.id))}
           >
-            {isPending ? "되살리는 중…" : "되살리기"}
+            {isPending ? "복원하는 중…" : "복원"}
           </Button>
         )
       )}

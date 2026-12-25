@@ -17,7 +17,7 @@ export function ToolDiff({ view }: { view: Extract<ToolView, { kind: "edit" | "w
       <span className="font-mono text-xs break-all text-ui-muted">{view.path}</span>
       {view.kind === "write" ? (
         <>
-          <span className={NOTE}>이전 내용은 알 수 없음</span>
+          <span className={NOTE}>이전 내용 알 수 없음</span>
           <pre data-slot="tool-content" className={cn(BOX, "px-2")}>
             {view.content}
           </pre>
@@ -36,12 +36,12 @@ function EditDiff({ before, after, all }: { before: string; after: string; all: 
   );
   return (
     <>
-      {all && <span className={NOTE}>같은 곳 모두 바꿈</span>}
+      {all && <span className={NOTE}>일치 항목 모두 변경</span>}
       {before === after && (
-        <span className={NOTE}>보이는 차이가 없습니다. 가려진 경로만 바뀌었을 수 있습니다</span>
+        <span className={NOTE}>표시할 차이가 없습니다. 숨겨진 경로만 변경되었을 수 있습니다.</span>
       )}
       <div data-slot="tool-diff" className="max-h-60 overflow-auto">
-        <DiffView rows={rows} wrap={false} addedLabel="더함" removedLabel="지움" />
+        <DiffView rows={rows} wrap={false} addedLabel="추가" removedLabel="삭제" />
       </div>
     </>
   );

@@ -61,7 +61,7 @@ describe("프로젝트 추가 — 둘러보기", () => {
     expect(await within(dialog).findByRole("button", { name: /notes/ })).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: /dodok/ }));
     await within(dialog).findByRole("button", { name: /apps/ });
-    await userEvent.click(within(dialog).getByRole("button", { name: "이 디렉터리로" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "선택" }));
 
     expect(dialog).toHaveTextContent("내 저장소들/dodok · git 저장소");
     expect(within(dialog).getByLabelText("이름")).toHaveAttribute("placeholder", "dodok");
@@ -93,7 +93,7 @@ describe("프로젝트 추가 — 둘러보기", () => {
     expect(await within(dialog).findByText(TRUNCATED_NOTE)).toBeInTheDocument();
   });
 
-  it("둘러보기 403 이면 「이 러너는 둘러보기를 끄고 있습니다 — 경로를 직접 입력하세요」와 직접 입력", async () => {
+  it("둘러보기 403 이면 「이 러너는 둘러보기를 끄고 있습니다. 경로를 직접 입력하세요.」와 직접 입력", async () => {
     stub({ fs: () => apiErr(403, "FORBIDDEN", "browse is off") });
     renderRunnersPage();
     const dialog = await openAdd();
@@ -188,7 +188,7 @@ describe("프로젝트 추가 — 직접 입력·확인", () => {
     const dialog = await openAdd();
     await typePath(dialog, "x");
     await userEvent.click(within(dialog).getByRole("button", { name: "확인하고 추가" }));
-    expect(await within(dialog).findByText(/같은 자리의 프로젝트가 이미 있거나/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/이 위치에 프로젝트가 이미 있거나/)).toBeInTheDocument();
   });
 });
 
@@ -201,7 +201,7 @@ describe("프로젝트 추가 — 둘러보기 경계", () => {
     renderRunnersPage();
     const dialog = await openAdd();
     await userEvent.click(await within(dialog).findByRole("button", { name: /a&b #50%\+/ }));
-    await within(dialog).findByText("하위 디렉터리가 없습니다.");
+    await within(dialog).findByText("하위 디렉터리가 없습니다");
     expect(fsCalls(server).at(-1)?.url).toBe(
       `/api/v1/runners/${runnerId(1)}/fs?rootId=src&relPath=a%26b%20%2350%25%2B`,
     );
@@ -228,7 +228,7 @@ describe("프로젝트 추가 — 둘러보기 경계", () => {
     expect(fsCalls(server)).toHaveLength(1);
   });
 
-  it("429 는 「잠시 뒤 다시 시도하세요 — 둘러보기는 1분에 60번까지입니다」, 504 는 「러너가 제때 답하지 않았습니다」", async () => {
+  it("429 는 「잠시 뒤 다시 시도하세요. 둘러보기는 1분에 60번까지입니다.」, 504 는 「러너가 제때 답하지 않았습니다」", async () => {
     let reply = () => apiErr(429, "RATE_LIMITED", "too many");
     stub({ fs: () => reply() });
     renderRunnersPage();

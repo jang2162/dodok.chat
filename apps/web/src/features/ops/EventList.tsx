@@ -42,7 +42,7 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
   const nameOf = useCallback((id: string) => channels?.find((c) => c.id === id)?.name, [channels]);
   const gatewayOf = useCallback((id: string) => gateways?.find((g) => g.id === id)?.name, [gateways]);
   return (
-    <Section title="최근 사건">
+    <Section title="최근 이벤트">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SegmentedControl
           aria-label="심각도"
@@ -63,7 +63,7 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
       {list === undefined ? (
         events.isError ? (
           <div className="flex flex-col items-start gap-2">
-            <p className="text-sm text-ui-muted">사건을 불러오지 못했습니다</p>
+            <p className="text-sm text-ui-muted">이벤트를 불러오지 못했습니다</p>
             <Button size="sm" color="neutral" onClick={() => void events.refetch()}>
               다시 시도
             </Button>
@@ -74,9 +74,9 @@ export function EventList({ gateways }: { gateways?: readonly Pick<OpsGatewaySta
           </p>
         )
       ) : list.length === 0 ? (
-        <p className="text-sm text-ui-muted">사건이 없습니다</p>
+        <p className="text-sm text-ui-muted">이벤트가 없습니다</p>
       ) : (
-        <ul aria-label="사건" className="flex flex-col [&>*:nth-last-child(n+2)]:border-b">
+        <ul aria-label="이벤트" className="flex flex-col [&>*:nth-last-child(n+2)]:border-b">
           {list.map((e) => {
             // 모르는 severity(새 서버)면 정보 모양에 원문 라벨
             const { Icon, tone } = ICON[e.severity] ?? ICON.info;

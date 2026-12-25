@@ -154,6 +154,19 @@ describe("전역 오류 토스트(스펙 8장)", () => {
     expect(toastError).toHaveBeenCalledWith("서버 내부 오류");
   });
 
+  it('요청 제한(429)은 여러 요청이 함께 막혀도 id "rate-limited" 로 하나만 — 문구는 서버 message, apiErrorText 가 있으면 그것', async () => {
+    const qc = createQueryClient(() => {});
+    const limited = () => new ApiRequestError(429, "RATE_LIMITED", "요청이 너무 많습니다");
+    await failQuery(qc, limited(), { key: ["a"] });
+    await failQuery(qc, limited(), { key: ["b"], meta: { apiErrorText: () => "검색 요청이 너무 많습니다" } });
+    await runMutation(qc, limited());
+    expect(toastError.mock.calls).toEqual([
+      ["요청이 너무 많습니다", { id: "rate-limited" }],
+      ["검색 요청이 너무 많습니다", { id: "rate-limited" }],
+      ["요청이 너무 많습니다", { id: "rate-limited" }],
+    ]);
+  });
+
   it("401 은 토스트 없이 onUnauthorized 만", async () => {
     const onUnauthorized = vi.fn();
     const qc = createQueryClient(onUnauthorized);

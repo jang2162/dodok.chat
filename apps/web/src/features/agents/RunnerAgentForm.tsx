@@ -43,33 +43,34 @@ const PROMPT_MAX = 20_000;
 
 /** 러너 천장에 걸린 칸(서버 400 `details.field` — program·permissionMode·allowedTools) */
 export const CEILING_REFUSED =
-  "러너 설정이 허용하지 않습니다 — 러너 상세의 실행 설정 또는 러너 머신의 보안 천장을 확인하세요";
+  "러너 설정에서 허용하지 않습니다. 러너의 실행 설정이나 러너 머신의 보안 제한을 확인하세요.";
 /** 고른 프로젝트가 보관됐거나 없다(서버 400 `details.field === "runnerProjectId"`, 또는 고른 뒤 보관·옮기기) */
-export const PROJECT_GONE = "보관됐거나 없는 프로젝트입니다 — 다른 프로젝트를 고르세요";
+export const PROJECT_GONE = "보관되었거나 없는 프로젝트입니다. 다른 프로젝트를 선택하세요.";
 /**
  * 고른 러너가 만드는 동안 끊겼다 — 다른 러너로 바꾸지 않고 만들기를 잠근다. 폼이 처음 고른 러너(사람이 고르지 않았다 — 열 때 캐시가
  * 낡아 붙은 줄 알았던 것)일 수도 있어 「고른」이라 하지 않는다
  */
-export const PICKED_RUNNER_OFFLINE = "선택된 러너가 끊겼습니다 — 러너를 다시 띄우거나 다른 러너를 고르세요";
+export const PICKED_RUNNER_OFFLINE = "러너 연결이 끊겼습니다. 러너를 다시 실행하거나 다른 러너를 선택하세요.";
 /** 고른 러너의 토큰이 만드는 동안 폐기됐다 — 목록에서 빠져 고른 칸이 보이지 않는다 */
-export const PICKED_RUNNER_REVOKED = "선택돼 있던 러너의 토큰이 폐기됐습니다 — 다른 러너를 고르세요";
+export const PICKED_RUNNER_REVOKED = "러너 토큰이 폐기되었습니다. 다른 러너를 선택하세요.";
 /** 고른 프로젝트의 루트를 붙은 러너가 알리지 않는다(머신 주인이 루트 id 를 바꾸거나 지움) */
 export const PICKED_PROJECT_ROOT_MISSING =
-  "러너가 이 프로젝트의 루트를 알리지 않습니다 — 다른 프로젝트를 고르세요";
+  "러너에 이 프로젝트의 루트가 없습니다. 다른 프로젝트를 선택하세요.";
 /** 고른 프로그램을 러너가 못 쓴다고 알렸다 */
-export const PICKED_PROGRAM_UNAVAILABLE = "선택된 프로그램을 지금 쓸 수 없습니다 — 다른 프로그램을 고르세요";
+export const PICKED_PROGRAM_UNAVAILABLE = "지금 사용할 수 없는 프로그램입니다. 다른 프로그램을 선택하세요.";
 /** 「새 워크트리」로 워크트리는 만들었는데 에이전트 만들기가 실패했다 — 워크트리는 남는다(하위 프로젝트로 보인다) */
-export const WORKTREE_KEPT = "워크트리는 만들었습니다 — 에이전트는 만들지 못했습니다";
+export const WORKTREE_KEPT = "워크트리는 만들었지만 에이전트는 만들지 못했습니다";
 /** 만들기 실패 가운데 칸·충돌·러너 연결로 가르지 못한 것 — 전역 토스트를 끄므로 폼 아래 이 한 줄 */
-export const CREATE_FAILED = "에이전트를 만들지 못했습니다 — 다시 시도하세요";
+export const CREATE_FAILED = "에이전트를 만들지 못했습니다. 다시 시도하세요.";
 
 /** DM 허용 선택지 — 에이전트 줄의 `DmAccessField` 와 같은 글 */
-const DM_ACCESS_LABEL: Record<DmAccess, string> = { off: "끔", admins: "admin 이상", everyone: "모두" };
+const DM_ACCESS_LABEL: Record<DmAccess, string> = { off: "끔", admins: "관리자 이상", everyone: "모두" };
 
 /** 「기본」(null) — 모델·effort 는 프로그램 기본, 권한은 실행 때 min(default, 그 러너의 상한)(세션 설정 스펙 S5) */
 export const DEFAULT_LABEL = "기본";
 /** 권한 모드 선택지가 러너 상한 위라 막혔다 */
-export const ABOVE_CEILING = (ceiling: RunnerPermissionMode) => `러너 상한(${ceiling}) 위는 고를 수 없습니다`;
+export const ABOVE_CEILING = (ceiling: RunnerPermissionMode) =>
+  `러너의 최대 권한(${ceiling})보다 높은 권한은 선택할 수 없습니다`;
 
 type PermissionOption = { mode: RunnerPermissionMode; disabled: boolean };
 
@@ -113,13 +114,12 @@ function serverCreateError(err: unknown): { field: string; message: string } | u
 /** 봇 정의 네 칸의 화면 이름(러너 봇 스펙 B3) — 만들기와 상세 편집이 같은 글 */
 export const BOT_FIELD_LABEL: Record<"purpose" | "watches" | "does" | "reports", string> = {
   purpose: "목적(한 줄)",
-  watches: "지켜볼 것",
+  watches: "확인할 대상",
   does: "할 일",
   reports: "보고할 것",
 };
 /** 「봇(폴더만)」 선택지의 설명 — 러너가 그 봇 전용 폴더를 만들고 런은 그 폴더에서 돈다(B1) */
-export const BOT_PLACE_HINT =
-  "러너가 이 봇 전용 폴더를 만들고 그 폴더에서 돕니다 — 저장소·프로젝트가 없어도 됩니다";
+export const BOT_PLACE_HINT = "저장소나 프로젝트 없이 봇 전용 폴더에서 실행됩니다.";
 export const EMPTY_BOT: RunnerBotDefinition = { purpose: "", watches: "", does: "", reports: "" };
 
 /** 봇 정의 네 칸 + 도구 — 빈 도구는 키째 뺀다(옛 정의와 같은 꼴) */
@@ -249,7 +249,7 @@ export function BotDefinitionEditor({ agent, readOnly }: { agent: Agent; readOnl
       { id: agent.id, patch: { bot: withTools(draft, tools) } },
       {
         onSuccess: () => setDraft(undefined),
-        onError: (err) => setError(formError(err) ?? "봇 정의를 저장하지 못했습니다 — 다시 시도하세요"),
+        onError: (err) => setError(formError(err) ?? "봇 정의를 저장하지 못했습니다. 다시 시도하세요."),
       },
     );
   }
@@ -257,7 +257,7 @@ export function BotDefinitionEditor({ agent, readOnly }: { agent: Agent; readOnl
     <form onSubmit={submit} aria-label={`${handle} 봇 정의`} className="flex flex-col gap-3">
       <p className="text-sm font-medium">봇 정의</p>
       <p className="-mt-2 text-xs text-ui-muted">
-        저장하면 이 봇의 세션이 새 정의로 새로 열립니다. 러너 머신의 SOUL.md 도 다음 런에 이 정의로 바뀝니다.
+        저장하면 이 봇의 세션을 새로 시작합니다. 러너 머신의 SOUL.md도 다음 실행 때 덮어씁니다.
       </p>
       <BotDefinitionFields value={draft} onChange={setDraft} disabled={save.isPending} />
       <BotToolsFields
@@ -313,7 +313,7 @@ export function RunnerAgentForm({
   const create = useCreateAgent({ silent: true });
   const runnerPick: string = runnerId;
   const projectPick: string = projectId ?? "";
-  // 「자리」(러너 봇 스펙 B2) — 프로젝트 또는 봇(폴더만). 프로젝트 없이 열면 봇뿐
+  // 「위치」(러너 봇 스펙 B2) — 프로젝트 또는 봇(폴더만). 프로젝트 없이 열면 봇뿐
   const [place, setPlace] = useState<"project" | "bot">(projectId === undefined ? "bot" : "project");
   const [botDef, setBotDef] = useState<RunnerBotDefinition>(EMPTY_BOT);
   const [botTools, setBotTools] = useState<BotTools>(EMPTY_BOT_TOOLS);
@@ -423,7 +423,7 @@ export function RunnerAgentForm({
       }
       target = kept.id;
     }
-    const keptPrefix = (message: string) => (kept ? `${WORKTREE_KEPT} — ${message}` : message);
+    const keptPrefix = (message: string) => (kept ? `${WORKTREE_KEPT}. ${message}` : message);
     const input: CreateRunnerAgentInput = {
       provider: "runner",
       runnerProjectId: target,
@@ -491,7 +491,7 @@ export function RunnerAgentForm({
             <dd className="min-w-0 break-all">
               {fixedProject ? (
                 <>
-                  {worktreeName(fixedProject, projects.data ?? [])} — {projectPlace(fixedProject)}
+                  {worktreeName(fixedProject, projects.data ?? [])} · {projectPlace(fixedProject)}
                   {rootMissing(fixedProject) ? ` (${ROOT_MISSING})` : ""}
                 </>
               ) : (
@@ -509,7 +509,7 @@ export function RunnerAgentForm({
         </p>
       </dl>
       {projectId !== undefined && (
-        <Field label="자리">
+        <Field label="위치">
           <RadioGroup
             value={place}
             isDisabled={pending || madeWorktree !== undefined}
@@ -565,7 +565,7 @@ export function RunnerAgentForm({
           {toWorktree &&
             (madeWorktree ? (
               <p className="text-sm text-ui-muted">
-                워크트리 <code className="font-mono">{madeWorktree.branch}</code> 를 만들었습니다 — 이
+                워크트리 <code className="font-mono">{madeWorktree.branch}</code> 를 만들었습니다. 이
                 워크트리에 에이전트를 만듭니다.
               </p>
             ) : (
@@ -592,9 +592,9 @@ export function RunnerAgentForm({
             }
           >
             {!live ? (
-              <p className="text-sm text-ui-muted">러너가 끊겨 있어 프로그램을 모릅니다.</p>
+              <p className="text-sm text-ui-muted">러너 연결이 끊겨 프로그램을 확인할 수 없습니다.</p>
             ) : runner.programs.length === 0 ? (
-              <p className="text-sm text-ui-muted">이 러너에 켜진 프로그램이 없습니다.</p>
+              <p className="text-sm text-ui-muted">이 러너에서 사용할 프로그램이 없습니다.</p>
             ) : (
               <RadioGroup
                 value={programPick ?? ""}
@@ -615,7 +615,7 @@ export function RunnerAgentForm({
                     </Radio>
                     {!p.available && (
                       <p id={`${ids}-program-${p.program}-reason`} className="pl-6 text-xs text-ui-muted">
-                        쓸 수 없음{p.reason ? ` — ${p.reason}` : ""}
+                        사용할 수 없음{p.reason ? `: ${p.reason}` : ""}
                       </p>
                     )}
                   </div>
@@ -706,7 +706,7 @@ export const EFFORT_OPTIONS = RUNNER_EFFORTS;
 type DefaultsDraft = { model: string; effort: RunnerEffort | ""; permissionMode: RunnerPermissionMode | "" };
 
 /**
- * 러너 에이전트의 「새 세션 시작값」(세션 설정 스펙 S10) — 설정 행이 없는 새 세션이 이 값으로 돈다. 모델·effort·권한 모드 모두 비워 둘
+ * 러너 에이전트의 「새 세션 기본값」(세션 설정 스펙 S10) — 설정 행이 없는 새 세션이 이 값으로 돈다. 모델·effort·권한 모드 모두 비워 둘
  * 수 있다(「기본」). 권한은 지금 붙은 러너의 상한까지 — 위는 막고 사유 한 줄, 끊겨 있으면 넷 다(서버도 건너뛰고 런에서 러너가 거절한다).
  * PATCH 는 바뀐 칸만 sessionDefaults 로 싣는다. 프로그램·프로젝트는 읽기만 한다(러너 일반화 계획 판정 PR10)
  */
@@ -795,7 +795,7 @@ export function SessionDefaultsForm({
           onChange={(e) => setDraft((d) => ({ ...d, model: e.target.value }))}
         />
       </Row>
-      <Row label="노력치">
+      <Row label="추론 강도">
         <NativeSelect
           value={draft.effort}
           disabled={pending}

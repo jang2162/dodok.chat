@@ -191,7 +191,7 @@ function renderAt(
 
 const bar = () => screen.getByTestId("agent-settings-bar");
 const lineOf = (handle: string) => screen.getByTestId(`agent-settings-${handle}`);
-type ChipKind = "모델" | "노력치" | "권한";
+type ChipKind = "모델" | "추론 강도" | "권한";
 const chip = (handle: string, kind: ChipKind) =>
   within(lineOf(handle)).getByRole("button", { name: new RegExp(`^@${handle} ${kind}:`) });
 /** 칩 메뉴는 트리거에 초점을 준 뒤 Enter 로 연다 — jsdom 의 window blur 가 메뉴를 닫는다(invitedAgents.test 와 같은 까닭) */
@@ -222,7 +222,7 @@ const patches = () => calls.filter((c) => c.method === "PATCH");
 /** 도구 줄의 주의 알약(70% 이상·초안의 멘션) — 「⚙ 에이전트 N」 단추는 빼고 */
 const pills = () =>
   within(bar())
-    .queryAllByRole("button", { name: /설정 — / })
+    .queryAllByRole("button", { name: /설정, / })
     .map((b) => b.getAttribute("data-testid"));
 /** 알약(이름을 안 주면 맨 앞의 「⚙ 에이전트 N」)을 눌러 설정 패널을 연다 */
 async function openPanel(name?: RegExp) {
@@ -282,11 +282,11 @@ describe("에이전트 칩 — 칩·게이지 [세션 설정 스펙 S3 · 작성
     renderAt(CONV);
     await openPanel();
     await waitFor(() => expect(chip("coder", "모델")).toHaveTextContent("opus"));
-    expect(chip("coder", "노력치")).toHaveTextContent("높음");
+    expect(chip("coder", "추론 강도")).toHaveTextContent("높음");
     expect(chip("coder", "권한")).toHaveTextContent("default");
     expect(within(lineOf("coder")).getByRole("button", { name: "컨텍스트 42%" })).toBeInTheDocument();
     expect(chip("reviewer", "모델")).toHaveTextContent("모델 기본");
-    expect(chip("reviewer", "노력치")).toHaveTextContent("노력 기본");
+    expect(chip("reviewer", "추론 강도")).toHaveTextContent("추론 강도 기본");
     expect(chip("reviewer", "권한")).toHaveTextContent("권한 기본");
     expect(within(lineOf("reviewer")).getByRole("button", { name: "컨텍스트 —" })).toBeInTheDocument();
     expect(screen.queryByText("@dev")).toBeNull();
@@ -335,7 +335,7 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     const settings = await screen.findByRole("button", { name: settingsLabel(2) });
     expect(settings).toHaveTextContent("에이전트 2");
     expect(within(bar()).getAllByRole("button")[0]).toBe(settings);
-    const reviewer = await screen.findByRole("button", { name: "@reviewer 설정 — 모델 기본, 컨텍스트 75%" });
+    const reviewer = await screen.findByRole("button", { name: "@reviewer 설정, 모델 기본, 컨텍스트 75%" });
     expect(reviewer).toHaveTextContent("@reviewer기본75%");
     // 31% 는 주의 구간 밖 — 알약이 없다
     expect(pills()).toEqual(["agent-pill-reviewer"]);
@@ -343,7 +343,7 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     expect(screen.queryByTestId("agent-settings-coder")).toBeNull();
     const dialog = await openPanel(/^@reviewer 설정/);
     expect(dialog).toHaveAccessibleName(panelTitle(2));
-    expect(dialog).toHaveTextContent("바꾸면 이 세션에 바로 저장됩니다");
+    expect(dialog).toHaveTextContent("변경하면 이 세션에 바로 저장됩니다.");
     // 줄 순서는 T4 — 70% 이상(reviewer)이 앞
     expect(linesIn(dialog)).toEqual(["agent-settings-reviewer", "agent-settings-coder"]);
     expect(reviewer).toHaveAttribute("aria-expanded", "true");
@@ -381,7 +381,7 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
       "agent-settings-bot8",
     ]);
     await waitFor(() => expect(chip("tester", "모델")).toHaveFocus());
-    const search = within(dialog).getByRole("searchbox", { name: "에이전트 찾기" });
+    const search = within(dialog).getByRole("searchbox", { name: "에이전트 검색" });
     await userEvent.type(search, "BOT");
     expect(linesIn(dialog)).toEqual([
       "agent-settings-bot5",
@@ -392,7 +392,7 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     await userEvent.clear(search);
     await userEvent.type(search, "없는");
     expect(linesIn(dialog)).toEqual([]);
-    expect(dialog).toHaveTextContent("맞는 에이전트가 없습니다");
+    expect(dialog).toHaveTextContent("검색 결과가 없습니다");
   });
 
   it("4명이면 검색 칸이 없다", async () => {
@@ -413,14 +413,14 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     setDoc(editorOf(), doc(p(mention(`a:${REVIEWER.id}`, "reviewer"), t(" 봐 줘"))));
     await waitFor(() =>
       expect(screen.getByTestId("agent-pill-reviewer")).toHaveAccessibleName(
-        "@reviewer 설정 — 모델 기본, 컨텍스트 — — 이 글에서 부름",
+        "@reviewer 설정, 모델 기본, 컨텍스트 —, 이 메시지에서 멘션",
       ),
     );
     expect(pills()).toEqual(["agent-pill-reviewer"]);
     // 멘션한 순서(docs → coder)가 아니라 받은 순서(coder → docs)
     setDoc(editorOf(), doc(p(mention(`a:${DOCS.id}`, "docs"), mention(`a:${CODER.id}`, "coder"))));
     await waitFor(() => expect(pills()).toEqual(["agent-pill-coder", "agent-pill-docs"]));
-    expect(screen.getByTestId("agent-pill-docs")).toHaveAccessibleName(/이 글에서 부름$/);
+    expect(screen.getByTestId("agent-pill-docs")).toHaveAccessibleName(/이 메시지에서 멘션$/);
     // 멘션을 지우면 알약도 사라진다
     setDoc(editorOf(), doc(p(t("멘션 없음"))));
     await waitFor(() => expect(pills()).toEqual([]));
@@ -448,10 +448,10 @@ describe("알약·설정 패널 — 2명 이상 [작성기 도구 줄 스펙 T3�
     });
     renderAt(NEW_CONVERSATION, { agents: [CODER, REVIEWER] });
     const dialog = await openPanel();
-    expect(dialog).toHaveTextContent("첫 메시지와 함께 저장됩니다");
-    await pick("reviewer", "노력치", "낮음");
-    await waitFor(() => expect(chip("reviewer", "노력치")).toHaveTextContent("노력 낮음"));
-    await waitFor(() => expect(chip("reviewer", "노력치")).toHaveFocus());
+    expect(dialog).toHaveTextContent("첫 메시지를 보낼 때 저장됩니다.");
+    await pick("reviewer", "추론 강도", "낮음");
+    await waitFor(() => expect(chip("reviewer", "추론 강도")).toHaveTextContent("추론 강도 낮음"));
+    await waitFor(() => expect(chip("reviewer", "추론 강도")).toHaveFocus());
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const box = await screen.findByRole("textbox", { name: "메시지 입력" });
@@ -572,7 +572,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     await userEvent.click(summary());
     const dialog = await screen.findByRole("dialog", { name: panelTitle(1) });
     expect(dialog).toHaveAttribute("role", "dialog");
-    for (const kind of ["모델", "노력치", "권한"] as const)
+    for (const kind of ["모델", "추론 강도", "권한"] as const)
       expect(dialog).toContainElement(chip("coder", kind));
   });
 
@@ -589,7 +589,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     // 쌓은 칸은 표의 한 줄을 다 쓰되 폭은 0 에서 늘어난다 — 긴 이름이 표(w-max)를 화면 밖으로 밀지 않는다
     expect(lineOf("coder")).toHaveClass("col-span-full", "w-0", "min-w-full");
     expect(stack).toHaveClass("flex-col");
-    const chips = (["모델", "노력치", "권한"] as const).map((kind) => chip("coder", kind));
+    const chips = (["모델", "추론 강도", "권한"] as const).map((kind) => chip("coder", kind));
     for (const c of chips) expect(stack).toContainElement(c);
     expect(chips[0]).toHaveTextContent(long);
     // 첫 초점은 게이지가 아니라 모델 칩
@@ -617,7 +617,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     await waitFor(() => expect(summary()).toHaveFocus());
   });
 
-  it("모은 알약도 멘션하면 이름에 「이 글에서 부름」", async () => {
+  it("모은 알약도 멘션하면 이름에 「이 메시지에서 멘션」", async () => {
     stubMedia(true);
     serve({ settings: { [CONV]: rows() } });
     renderAt(CONV, { agents: three });
@@ -625,7 +625,7 @@ describe("모은 알약 — 좁은 화면·스레드 작성기 [작성기 도구
     const editor = (screen.getByRole("textbox", { name: "메시지 입력" }) as unknown as { editor: Editor })
       .editor;
     setDoc(editor, doc(p(mention(`a:${TESTER.id}`, "tester"))));
-    await waitFor(() => expect(summary()).toHaveAccessibleName(`${settingsLabel(3)} — 이 글에서 부름`));
+    await waitFor(() => expect(summary()).toHaveAccessibleName(`${settingsLabel(3)}, 이 메시지에서 멘션`));
   });
 
   it("escape returns focus — 시트", async () => {
@@ -703,37 +703,37 @@ describe("노력치 칩 [작성기 칩 스펙 5.4]", () => {
   it("effort chip lists only the model's efforts — 「기본」이면 default 줄의 것, 목록 없으면 다섯", async () => {
     serve({ settings: { [CONV]: [row(CODER, { model: "sonnet", models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    let { menu } = await openChip("coder", "노력치");
+    let { menu } = await openChip("coder", "추론 강도");
     expect(names(menu)).toEqual([EFFORT_DEFAULT_LABEL, "낮음", "보통", "높음"]);
     await userEvent.keyboard("{Escape}");
     cleanup();
     // 「기본」 — default 줄의 둘만(대체값 다섯이 아니다 — C9)
     serve({ settings: { [CONV]: [row(CODER, { models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    ({ menu } = await openChip("coder", "노력치"));
+    ({ menu } = await openChip("coder", "추론 강도"));
     expect(names(menu)).toEqual([EFFORT_DEFAULT_LABEL, "낮음", "높음"]);
     await userEvent.keyboard("{Escape}");
     cleanup();
     serve({ settings: { [CONV]: [row(CODER, { model: "sonnet" })] } });
     renderAt(CONV, { agents: [CODER] });
-    ({ menu } = await openChip("coder", "노력치"));
+    ({ menu } = await openChip("coder", "추론 강도"));
     expect(names(menu)).toEqual([EFFORT_DEFAULT_LABEL, "낮음", "보통", "높음", "매우 높음", "최대"]);
   });
 
   it("노력치를 안 받는 모델(빈 efforts)은 「기본」만 — 저장된 값은 범위 밖 경고", async () => {
     serve({ settings: { [CONV]: [row(CODER, { model: "haiku", models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    let { menu } = await openChip("coder", "노력치");
+    let { menu } = await openChip("coder", "추론 강도");
     expect(names(menu)).toEqual([EFFORT_DEFAULT_LABEL]);
     await userEvent.keyboard("{Escape}");
     cleanup();
     serve({ settings: { [CONV]: [row(CODER, { model: "haiku", effort: "high", models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    await waitFor(() => expect(chip("coder", "노력치")).toHaveAttribute("aria-invalid", "true"));
-    ({ menu } = await openChip("coder", "노력치"));
+    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveAttribute("aria-invalid", "true"));
+    ({ menu } = await openChip("coder", "추론 강도"));
     expect(optionsOf(menu)).toEqual([
       { name: EFFORT_DEFAULT_LABEL, disabled: false, checked: false },
-      { name: `높음 — ${EFFORT_UNSUPPORTED}`, disabled: true, checked: true },
+      { name: `높음: ${EFFORT_UNSUPPORTED}`, disabled: true, checked: true },
     ]);
     expect(patches()).toEqual([]);
   });
@@ -741,20 +741,20 @@ describe("노력치 칩 [작성기 칩 스펙 5.4]", () => {
   it("고르면 바로 저장 — PATCH effort", async () => {
     serve({ settings: { [CONV]: [row(CODER, { model: "sonnet", models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    await pick("coder", "노력치", "높음");
+    await pick("coder", "추론 강도", "높음");
     expect(patches().map((c) => c.body)).toEqual([{ effort: "high" }]);
-    await waitFor(() => expect(chip("coder", "노력치")).toHaveTextContent("높음"));
+    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveTextContent("높음"));
   });
 
   it("out-of-list effort shows warning and is not changed", async () => {
     serve({ settings: { [CONV]: [row(CODER, { model: "sonnet", effort: "max", models: MODELS })] } });
     renderAt(CONV, { agents: [CODER] });
-    await waitFor(() => expect(chip("coder", "노력치")).toHaveAttribute("aria-invalid", "true"));
-    expect(chip("coder", "노력치")).toHaveTextContent("최대");
-    expect(chip("coder", "노력치")).toHaveAccessibleName(`@coder 노력치: 최대 — ${EFFORT_UNSUPPORTED}`);
-    const { menu } = await openChip("coder", "노력치");
+    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveAttribute("aria-invalid", "true"));
+    expect(chip("coder", "추론 강도")).toHaveTextContent("최대");
+    expect(chip("coder", "추론 강도")).toHaveAccessibleName(`@coder 추론 강도: 최대, ${EFFORT_UNSUPPORTED}`);
+    const { menu } = await openChip("coder", "추론 강도");
     expect(optionsOf(menu).at(-1)).toEqual({
-      name: `최대 — ${EFFORT_UNSUPPORTED}`,
+      name: `최대: ${EFFORT_UNSUPPORTED}`,
       disabled: true,
       checked: true,
     });
@@ -855,7 +855,7 @@ describe("권한 칩 [S2]", () => {
   it("save failure shows 저장하지 못했습니다", async () => {
     serve({ settings: { [CONV]: [row(CODER)] }, patchFails: { status: 500, code: "INTERNAL" } });
     renderAt(CONV, { agents: [CODER] });
-    await pick("coder", "노력치", "낮음");
+    await pick("coder", "추론 강도", "낮음");
     await waitFor(() =>
       expect(within(lineOf("coder")).getByRole("alert")).toHaveTextContent("저장하지 못했습니다"),
     );
@@ -944,11 +944,11 @@ describe("새 세션 창 [S11]", () => {
   it("보내지 않고 떠났다 돌아오면 시작값 — 바꾼 값은 버린다", async () => {
     serve({ settings: { [CONV]: [row(CODER)] } });
     const { rerender } = renderAt(NEW_CONVERSATION, { agents: [CODER] });
-    await pick("coder", "노력치", "낮음");
-    await waitFor(() => expect(chip("coder", "노력치")).toHaveTextContent("낮음"));
+    await pick("coder", "추론 강도", "낮음");
+    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveTextContent("낮음"));
     act(() => rerender(CONV));
     act(() => rerender(NEW_CONVERSATION));
-    expect(chip("coder", "노력치")).toHaveTextContent("노력 기본");
+    expect(chip("coder", "추론 강도")).toHaveTextContent("추론 강도 기본");
     expect(chip("coder", "모델")).toHaveTextContent("sonnet");
   });
 });
@@ -987,12 +987,12 @@ describe("「기본」의 실제 값 [채널 UI·권한 모드 스펙 2장]", ()
     renderAt(CONV, { agents: [CODER, REVIEWER] });
     await waitFor(() =>
       expect(screen.getByTestId("agent-pill-coder")).toHaveAccessibleName(
-        "@coder 설정 — 모델 기본 · Opus 5.5, 컨텍스트 75%",
+        "@coder 설정, 모델 기본 · Opus 5.5, 컨텍스트 75%",
       ),
     );
     // 옛 러너(resolvedLabel 없음)는 「기본」 그대로
     expect(screen.getByTestId("agent-pill-reviewer")).toHaveAccessibleName(
-      "@reviewer 설정 — 모델 기본, 컨텍스트 80%",
+      "@reviewer 설정, 모델 기본, 컨텍스트 80%",
     );
     await openPanel();
     expect(chip("coder", "모델")).toHaveAccessibleName("@coder 모델: 기본 · Opus 5.5");
@@ -1001,15 +1001,13 @@ describe("「기본」의 실제 값 [채널 UI·권한 모드 스펙 2장]", ()
     expect(names(menu)).toEqual(["기본 · Opus 5.5", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
   });
 
-  it("노력치 「기본」은 「기본 · 모델 기본」 — 칩과 메뉴", async () => {
+  it("노력치 「기본」은 「기본」 — 칩과 메뉴", async () => {
     serve({ settings: { [CONV]: [row(CODER, { models: LABELED })] } });
     renderAt(CONV, { agents: [CODER] });
-    await waitFor(() =>
-      expect(chip("coder", "노력치")).toHaveAccessibleName("@coder 노력치: 기본 · 모델 기본"),
-    );
-    expect(chip("coder", "노력치")).toHaveTextContent("노력 기본 · 모델 기본");
-    const { menu } = await openChip("coder", "노력치");
-    expect(names(menu)[0]).toBe("기본 · 모델 기본");
+    await waitFor(() => expect(chip("coder", "추론 강도")).toHaveAccessibleName("@coder 추론 강도: 기본"));
+    expect(chip("coder", "추론 강도")).toHaveTextContent("추론 강도 기본");
+    const { menu } = await openChip("coder", "추론 강도");
+    expect(names(menu)[0]).toBe("기본");
   });
 
   it.each([

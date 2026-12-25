@@ -29,7 +29,7 @@ export function LeaveGuard() {
   const pressed = useRef<{ el: HTMLElement; at: number } | null>(null);
   /** 차단이 걸린 순간 떠나려던 자리 — 머물 때 초점을 돌려준다 */
   const origin = useRef<HTMLElement | null>(null);
-  /** 「버리기」·「저장」 성공으로 떠나는 중 — 그때는 이동 뒤 초점 규칙(패널 닫기의 헤더 등)을 건드리지 않는다 */
+  /** 「나가기」·「저장」 성공으로 떠나는 중 — 그때는 이동 뒤 초점 규칙(패널 닫기의 헤더 등)을 건드리지 않는다 */
   const leaving = useRef(false);
 
   useEffect(() => {
@@ -107,7 +107,7 @@ export function LeaveGuard() {
         if (!open && !busy) leave.reset();
       }}
       title={<>저장하지 않은 변경 {total}개</>}
-      description="떠나면 고친 내용이 사라집니다."
+      description="나가면 변경 사항이 사라집니다."
       showCloseButton={false}
       size="sm"
       onClosed={() => {
@@ -122,7 +122,7 @@ export function LeaveGuard() {
     >
       <DialogActions>
         <Button color="neutral" disabled={busy} onClick={() => leave.reset()}>
-          취소
+          계속 수정
         </Button>
         <Button
           color="neutral"
@@ -133,7 +133,7 @@ export function LeaveGuard() {
             leave.proceed();
           }}
         >
-          버리기
+          나가기
         </Button>
         <Button onClick={() => void saveAndLeave()} disabled={busy} disabledMode="aria">
           {busy ? "저장 중…" : "저장"}

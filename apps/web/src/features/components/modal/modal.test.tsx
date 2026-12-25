@@ -679,7 +679,7 @@ describe("모달 — 칸 id 가 Object.prototype 의 이름이어도(옛 행·�
     await userEvent.type(within(dialog).getByLabelText(/^개수/), "2");
     await submit(dialog);
     const n = within(dialog).getByLabelText(/^개수/);
-    await waitFor(() => expect(n).toHaveAccessibleDescription("받아들일 수 없는 값입니다"));
+    await waitFor(() => expect(n).toHaveAccessibleDescription("사용할 수 없는 값입니다"));
     expect(within(dialog).getByLabelText(/^제목/)).not.toHaveAttribute("aria-invalid");
     expect(within(dialog).getByLabelText("부제")).not.toHaveAttribute("aria-invalid");
   });
@@ -757,7 +757,7 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
     await userEvent.type(within(dialog).getByLabelText(/^개수/), "2");
     await submit(dialog);
     const n = within(dialog).getByLabelText(/^개수/);
-    await waitFor(() => expect(n).toHaveAccessibleDescription("받아들일 수 없는 값입니다"));
+    await waitFor(() => expect(n).toHaveAccessibleDescription("사용할 수 없는 값입니다"));
     expect(n).toHaveAttribute("aria-invalid", "true");
     expect(within(dialog).getByLabelText(/^제목/)).not.toHaveAttribute("aria-describedby");
     // 입력은 그대로 남는다 — 고치라는 칸에서 자기가 쓴 값을 잃지 않게
@@ -796,7 +796,7 @@ describe("모달 — ack 오류는 대화상자 안에", () => {
       await waitFor(() =>
         expect(
           within(dialog).getByRole(name === "우선순위" ? "radiogroup" : "group", { name }),
-        ).toHaveAccessibleDescription("받아들일 수 없는 값입니다"),
+        ).toHaveAccessibleDescription("사용할 수 없는 값입니다"),
       );
     }
   });
@@ -881,7 +881,7 @@ describe("모달 — 결정 뒤 초점", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await settle();
     expect(line()).toHaveFocus();
-    expect(line()).toHaveTextContent("@owner — 새 작업: 제목: 보고서");
+    expect(line()).toHaveTextContent("@owner · 새 작업: 제목: 보고서");
   });
 
   it("재사용 카드(트리거가 다시 눌리는 채로 남음)에서도 — 닫힌 뒤 트리거로 되돌리는 것보다 나중에 옮긴다", async () => {

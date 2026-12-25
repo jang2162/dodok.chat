@@ -119,7 +119,7 @@ describe("초대 대화상자", () => {
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const { dialog } = await openInvite();
     await waitFor(() => expect(candidateHandles(dialog)).toEqual(["@mia", "@jo", "@dev", "@fin"]));
-    const search = within(dialog).getByRole("searchbox", { name: "사람·에이전트 찾기" });
+    const search = within(dialog).getByRole("searchbox", { name: "사람·에이전트 검색" });
     await userEvent.type(search, "@F");
     expect(candidateHandles(dialog)).toEqual(["@fin"]);
     await userEvent.clear(search);
@@ -129,7 +129,7 @@ describe("초대 대화상자", () => {
     await userEvent.type(search, "봇");
     expect(candidateHandles(dialog)).toEqual(["@dev", "@fin"]);
     await userEvent.type(search, "zz");
-    expect(within(dialog).getByText("찾는 사람이나 에이전트가 없습니다.")).toBeInTheDocument();
+    expect(within(dialog).getByText("검색 결과가 없습니다")).toBeInTheDocument();
   });
 
   it("나 자신은 아직 참여하지 않았을 때만 후보에 있다", async () => {
@@ -221,7 +221,7 @@ describe("초대 대화상자", () => {
     stubWithPeople({ agents: [] });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const { dialog } = await openInvite();
-    expect(await within(dialog).findByRole("link", { name: "설정 → 연결에서 데려오세요" })).toHaveAttribute(
+    expect(await within(dialog).findByRole("link", { name: "설정의 연결에서 추가하세요" })).toHaveAttribute(
       "href",
       "/settings/connection",
     );
@@ -260,7 +260,7 @@ describe("초대 대화상자", () => {
 });
 
 describe("멤버 칸 — 사람·에이전트 두 묶음", () => {
-  it("사람 행은 아바타·이름·@핸들과 「빼기」 → 확인 뒤 DELETE …/members/<user id> → 빠지고 초점은 「초대」", async () => {
+  it("사람 행은 아바타·이름·@핸들과 「내보내기」 → 확인 뒤 DELETE …/members/<user id> → 빠지고 초점은 「초대」", async () => {
     const server = stubWithPeople({ members: [...members([DEV]), memberOf("user", MIA)] });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const section = await membersSection();
@@ -270,10 +270,10 @@ describe("멤버 칸 — 사람·에이전트 두 묶음", () => {
     expect(within(people).getByText("주인")).toBeInTheDocument();
     expect(within(await agentList()).getByText("@dev")).toBeInTheDocument();
 
-    await userEvent.click(within(people).getByRole("button", { name: "@mia 빼기" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "사람 빼기" });
-    expect(dialog).toHaveTextContent("@mia 를 이 채널에서 뺍니다");
-    await userEvent.click(within(dialog).getByRole("button", { name: "빼기" }));
+    await userEvent.click(within(people).getByRole("button", { name: "@mia 내보내기" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "@mia 멤버를 내보낼까요?" });
+    expect(dialog).toHaveTextContent("이 채널에 메시지를 보내거나 멘션되면 다시 참여합니다.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "내보내기" }));
     await waitFor(() => expect(within(people).queryByText("@mia")).not.toBeInTheDocument());
     expect(server.writes()).toEqual([{ method: "DELETE", url: memberUrl(MIA), body: undefined }]);
     expect(within(people).getByText("주인")).toBeInTheDocument();
@@ -306,25 +306,25 @@ describe("추가·제거", () => {
     const server = stubSettingsServer({ members: members([DEV], [FIN]) });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await agentList();
-    await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    let dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
+    await userEvent.click(within(list).getByRole("button", { name: "@dev 내보내기" }));
+    let dialog = await screen.findByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+        screen.queryByRole("alertdialog", { name: /비활성화|내보내기|제거|변경할까요|내보낼까요|삭제/ }),
       ).not.toBeInTheDocument(),
     );
     expect(server.writes()).toEqual([]);
 
-    await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
-    expect(dialog).toHaveTextContent("@dev 를 이 채널에서 뺍니다");
-    await userEvent.click(within(dialog).getByRole("button", { name: "제거" }));
+    await userEvent.click(within(list).getByRole("button", { name: "@dev 내보내기" }));
+    dialog = await screen.findByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" });
+    expect(dialog).toHaveTextContent("@dev의 채널 프롬프트와 자동 응답 설정도 삭제됩니다.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "내보내기" }));
     await waitFor(() => expect(within(list).queryByText("@dev")).not.toBeInTheDocument());
     expect(server.writes()).toEqual([{ method: "DELETE", url: memberUrl(DEV), body: undefined }]);
     expect(within(list).getByText("@fin")).toBeInTheDocument();
     expect(
-      screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+      screen.queryByRole("alertdialog", { name: /비활성화|내보내기|제거|변경할까요|내보낼까요|삭제/ }),
     ).not.toBeInTheDocument();
   });
 });
@@ -339,40 +339,40 @@ describe("제거 실패·초점·목록 상태", () => {
     });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await agentList();
-    await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "제거" }));
+    await userEvent.click(within(list).getByRole("button", { name: "@dev 내보내기" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "내보내기" }));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("지우지 못했다"));
     expect(toastError).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("alertdialog", { name: "에이전트 제거" })).toBe(dialog);
+    expect(screen.getByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" })).toBe(dialog);
     expect(within(list).getByText("@dev")).toBeInTheDocument();
 
     fail = false;
-    await userEvent.click(within(dialog).getByRole("button", { name: "제거" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "내보내기" }));
     await waitFor(() =>
       expect(
-        screen.queryByRole("alertdialog", { name: /비활성화|빼기|제거|바꿀까요|지울까요|지우기/ }),
+        screen.queryByRole("alertdialog", { name: /비활성화|내보내기|제거|변경할까요|내보낼까요|삭제/ }),
       ).not.toBeInTheDocument(),
     );
     expect(server.writes()).toHaveLength(2);
   });
 
-  it("제거 뒤 초점은 「초대」로, 취소 뒤에는 누른 「제거」 버튼으로 돌아간다", async () => {
+  it("제거 뒤 초점은 「초대」로, 취소 뒤에는 누른 「내보내기」 버튼으로 돌아간다", async () => {
     stubSettingsServer({ members: members([DEV]) });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const section = await membersSection();
     const list = await agentList();
-    const removeButton = within(list).getByRole("button", { name: "@dev 제거" });
+    const removeButton = within(list).getByRole("button", { name: "@dev 내보내기" });
 
     await userEvent.click(removeButton);
-    let dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
+    let dialog = await screen.findByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(removeButton).toHaveFocus());
 
     await userEvent.click(removeButton);
-    dialog = await screen.findByRole("alertdialog", { name: "에이전트 제거" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "제거" }));
+    dialog = await screen.findByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "내보내기" }));
     await waitFor(() => expect(within(section).getByRole("button", { name: "초대" })).toHaveFocus());
   });
 
@@ -392,15 +392,15 @@ describe("제거 실패·초점·목록 상태", () => {
     renderRoute(`/c/${CH}/s/${CH}/settings`, queryClient);
     const section = await membersSection();
     expect(await within(section).findByText("에이전트 목록을 불러오는 중…")).toBeInTheDocument();
-    expect(within(section).queryByText("아직 에이전트가 없습니다.")).not.toBeInTheDocument();
+    expect(within(section).queryByText("에이전트가 없습니다")).not.toBeInTheDocument();
 
     fail = true;
     agentsGate.open();
     expect(await within(section).findByText("에이전트 목록을 불러오지 못했습니다")).toBeInTheDocument();
-    expect(within(section).queryByText("아직 에이전트가 없습니다.")).not.toBeInTheDocument();
+    expect(within(section).queryByText("에이전트가 없습니다")).not.toBeInTheDocument();
     fail = false;
     await userEvent.click(within(section).getByRole("button", { name: "다시 시도" }));
-    expect(await within(section).findByText("아직 에이전트가 없습니다.")).toBeInTheDocument();
+    expect(await within(section).findByText("에이전트가 없습니다")).toBeInTheDocument();
   });
 
   it("멤버 조회가 실패하면 그 자리에 상태와 「다시 시도」", async () => {

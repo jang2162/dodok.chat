@@ -24,7 +24,7 @@ const base = (over: Partial<TreeInput> = {}): TreeInput => ({
 const gw = (id: string, name: string, ownerUserId: string | null = null) => ({
   id,
   name,
-  state: "연결됨" as const,
+  state: "connected" as const,
   ownerUserId,
 });
 const coder = (over: Parameters<typeof makeAgent>[0] extends infer F ? Partial<F> : never = {}) =>
@@ -75,7 +75,7 @@ describe("buildConnectionTree", () => {
     const tree = buildConnectionTree(
       base({
         agents: [agent],
-        runners: [{ id: R1, label: "mia 의 맥북", state: "연결됨" }],
+        runners: [{ id: R1, label: "mia 의 맥북", state: "connected" }],
         projects: [p1],
       }),
     );
@@ -87,7 +87,7 @@ describe("buildConnectionTree", () => {
 
   it("hangs runner agents directly under runner when projects are unknown", () => {
     const tree = buildConnectionTree(
-      base({ agents: [coder()], runners: [{ id: R1, label: "mia 의 맥북", state: "연결됨" }] }),
+      base({ agents: [coder()], runners: [{ id: R1, label: "mia 의 맥북", state: "connected" }] }),
     );
     const node = byId(tree.others, R1) as TreeRunner;
     expect(node.projects).toEqual([]);
@@ -101,7 +101,7 @@ describe("buildConnectionTree", () => {
     const revoked = buildConnectionTree(
       base({ agents: [coder({ runner: { tokenId: R1, label: "mia 의 맥북", revoked: true } })] }),
     );
-    expect((byId(revoked.others, R1) as TreeRunner).state).toBe("폐기됨");
+    expect((byId(revoked.others, R1) as TreeRunner).state).toBe("revoked");
   });
 
   it("puts agents without a connection in orphaned", () => {
@@ -111,7 +111,7 @@ describe("buildConnectionTree", () => {
     const tree = buildConnectionTree(
       base({
         agents: [lost, unbound, revoked],
-        runners: [{ id: R1, label: "mia 의 맥북", state: "폐기됨" }],
+        runners: [{ id: R1, label: "mia 의 맥북", state: "revoked" }],
       }),
     );
     expect(tree.orphaned.map((a) => a.agent.handle)).toEqual(["old", "x", "rev"]);
@@ -148,7 +148,7 @@ describe("buildConnectionTree", () => {
     const tree = buildConnectionTree(
       base({
         agents: [agent],
-        runners: [{ id: R1, label: "맥북", state: "연결됨" }],
+        runners: [{ id: R1, label: "맥북", state: "connected" }],
         projects: [p1, wt, gone],
       }),
     );
@@ -174,7 +174,7 @@ describe("러너 아래 「봇」(러너 봇 스펙 B11)", () => {
       const tree = buildConnectionTree(
         base({
           agents: [rev, legacy],
-          runners: [{ id: R1, label: "mia 의 맥북", state: "연결됨" }],
+          runners: [{ id: R1, label: "mia 의 맥북", state: "connected" }],
           projects,
         }),
       );
@@ -211,7 +211,7 @@ describe("filterConnectionTree — 트리 검색칸(연결 재설계 스펙 목�
     base({
       agents: [officeDev, officeFin, homeMain, code],
       gateways: [gw(G1, "사무실"), gw(G2, "집")],
-      runners: [{ id: R1, label: "dev-fake", state: "연결됨" }],
+      runners: [{ id: R1, label: "dev-fake", state: "connected" }],
       projects: [p1, p2],
     }),
   );

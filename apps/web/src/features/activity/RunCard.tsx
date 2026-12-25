@@ -35,7 +35,7 @@ import {
 import type { RunBackgroundTasks } from "./useBackgroundTasks";
 
 const TIME = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit" });
-const FROZEN_HINT = "멈춤 — 끝난 시각을 모릅니다";
+const FROZEN_HINT = "중지됨. 종료 시각을 알 수 없습니다.";
 export const UNKNOWN_AGENT = "알 수 없는 에이전트";
 
 const TONE_CLASS: Record<RunStatusTone, string> = {
@@ -74,7 +74,7 @@ export function RunCards({
 }) {
   const now = useNowTick(hasFlowingDuration(runs));
   return (
-    <ul aria-label="런 목록" className="min-h-0 flex-1 overflow-y-auto">
+    <ul aria-label="실행 목록" className="min-h-0 flex-1 overflow-y-auto">
       {runs.map((run) => (
         <li key={run.id}>
           <RunCard
@@ -96,7 +96,7 @@ export function RunCards({
 
 /**
  * 런 하나의 카드. 머리: 에이전트 아바타 · 핸들 · 프로그램 배지(러너 에이전트만) · 상태 칩 · 「백그라운드 N」 칩 · 시작 시각 · 소요 · 펼침 단추,
- * 진행 중이면 「런 중지」. 추가 응답 런이면 머리 아래에 「추가 응답 · <원래 런 시작 시각> 런」(모르면 「추가 응답」). 펼치면 그 런의 타임라인
+ * 진행 중이면 「실행 중지」. 추가 응답 런이면 머리 아래에 「추가 응답 · <원래 런 시작 시각> 런」(모르면 「추가 응답」). 펼치면 그 런의 타임라인
  * (`key={runId}` — 다른 카드의 펼침이 번지지 않는다), 접힌 끝난 런은 이미 받아 둔 이벤트가 있을 때만 요약 한 줄(접힌 카드는 이벤트를
  * 부르지 않는다 — 런이 수백 개인 채널). 백그라운드 작업 줄은 접혀 있어도 보인다(백그라운드 작업 스펙 5.7)
  */
@@ -129,7 +129,7 @@ export function RunCard({
 
   return (
     <section
-      aria-label={`${who} 런, ${label}`}
+      aria-label={`${who} 실행, ${label}`}
       data-run-id={run.id}
       data-expanded={expanded ? "true" : "false"}
       className="border-b"
@@ -161,15 +161,17 @@ export function RunCard({
           )}
           <span className="min-w-0 truncate font-medium">{who}</span>
           {agent?.provider === "runner" && agent.program && <ProgramBadge program={agent.program} />}
-          <span
-            data-slot="run-status"
-            className={cn(
-              "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
-              TONE_CLASS[runStatusTone(run.status)],
-            )}
-          >
-            {label}
-          </span>
+          {run.status !== "done" && (
+            <span
+              data-slot="run-status"
+              className={cn(
+                "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium",
+                TONE_CLASS[runStatusTone(run.status)],
+              )}
+            >
+              {label}
+            </span>
+          )}
           {taskCount > 0 && (
             <span
               data-slot="background-chip"
@@ -206,7 +208,7 @@ export function RunCard({
         <p data-slot="followup-origin" className="truncate px-3 pb-1 pl-11 text-xs text-ui-muted">
           {originStartedAt === undefined
             ? "추가 응답"
-            : `추가 응답 · ${TIME.format(new Date(originStartedAt))} 런`}
+            : `추가 응답 · ${TIME.format(new Date(originStartedAt))} 실행`}
         </p>
       )}
       {heldSlots !== undefined && heldSlots > 0 && (
@@ -279,7 +281,7 @@ function CollapsedSummary({ runId }: { runId: string }) {
 }
 
 /**
- * 카드의 「런 중지」 — 버블의 중지와 같은 길(`run.abort`). 누른 뒤에는 「중지 중」으로 잠그고 런이 끝나 단추가 내려갈 때까지 그대로 둔다.
+ * 카드의 「실행 중지」 — 버블의 중지와 같은 길(`run.abort`). 누른 뒤에는 「중지 중」으로 잠그고 런이 끝나 단추가 내려갈 때까지 그대로 둔다.
  * 잠금은 `aria-disabled` + 누름 무시(키보드 초점을 잃지 않게), ack 실패는 버블과 같은 문구로 토스트하고 다시 연다
  */
 function StopRunButton({ runId }: { runId: string }) {
@@ -302,7 +304,7 @@ function StopRunButton({ runId }: { runId: string }) {
       size="sm"
       color="neutral"
       disabled={!socket || !connected || stopping}
-      aria-label={stopping ? "런 중지 중" : "런 중지"}
+      aria-label={stopping ? "실행 중지 중" : "실행 중지"}
       onClick={stop}
       disabledMode="aria"
     >

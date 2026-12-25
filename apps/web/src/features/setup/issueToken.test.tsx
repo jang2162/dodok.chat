@@ -125,7 +125,7 @@ describe("새 토큰 발급", () => {
     expect(within(dialog).getByTestId("plugin-install-command")).toHaveTextContent(
       pluginInstallCommand(origin, RAW_TOKEN).trim(),
     );
-    expect(dialog).toHaveTextContent("npm 판 0.2.0");
+    expect(dialog).toHaveTextContent("npm 버전 0.2.0");
     const server = within(dialog).getByText("서버와 같은 빌드로 설치").closest("details") as HTMLElement;
     expect(server).not.toHaveAttribute("open");
     const serverLine = within(server).getByTestId("plugin-install-command-server").textContent ?? "";
@@ -148,7 +148,7 @@ describe("새 토큰 발급", () => {
     expect(within(dialog).queryByTestId("plugin-install-command-server")).not.toBeInTheDocument();
   });
 
-  it("서버에 플러그인 파일이 없으면 설치 명령 대신 만드는 명령 — 원문·「AI 에게 맡기기」는 그대로", async () => {
+  it("서버에 플러그인 파일이 없으면 설치 명령 대신 만드는 명령 — 원문·「AI에게 설치 요청」는 그대로", async () => {
     stubSetupServer({
       status: statusOf({ pluginFile: { available: false }, pluginMatches: null }),
       tokens: [tokenOf(1, { connected: true })],
@@ -219,14 +219,14 @@ describe("새 토큰 발급", () => {
     renderConnection();
     const dialog = await issue("게이트웨이");
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("라벨은 1~60자로 적어 주세요.");
+    expect(alert).toHaveTextContent("라벨은 1~60자로 입력하세요.");
     expect(alert).not.toHaveTextContent("server said");
 
     code = "CONFLICT";
     await userEvent.click(within(dialog).getByRole("button", { name: "발급" }));
     await waitFor(() =>
       expect(within(dialog).getByRole("alert")).toHaveTextContent(
-        "토큰을 발급하지 못했습니다. 다시 시도해 주세요.",
+        "토큰을 발급하지 못했습니다. 다시 시도하세요.",
       ),
     );
     expect(dialog).not.toHaveTextContent("server said");
@@ -269,17 +269,17 @@ describe("원문이 보이는 동안 페이지를 떠나지 않게", () => {
 
     act(() => void router.navigate({ to: "/settings/channels" }));
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent("토큰 원문을 다시 볼 수 없습니다");
-    await waitFor(() => expect(within(alert).getByRole("button", { name: "머무르기" })).toHaveFocus());
+    expect(alert).toHaveTextContent("토큰을 다시 볼 수 없습니다");
+    await waitFor(() => expect(within(alert).getByRole("button", { name: "계속 보기" })).toHaveFocus());
     expect(router.state.location.pathname).toBe(gatewayDetailPath());
 
-    await userEvent.click(within(alert).getByRole("button", { name: "머무르기" }));
+    await userEvent.click(within(alert).getByRole("button", { name: "계속 보기" }));
     await waitFor(() => expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument());
     expect(router.state.location.pathname).toBe(gatewayDetailPath());
     expect(within(dialog).getByText(RAW_TOKEN)).toBeInTheDocument();
 
     act(() => void router.navigate({ to: "/settings/channels" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "원문을 버리고 떠나기" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "나가기" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings/channels"));
     expect(document.body.innerHTML).not.toContain(RAW_TOKEN);
     expect(beforeUnloadPrevented()).toBe(false);

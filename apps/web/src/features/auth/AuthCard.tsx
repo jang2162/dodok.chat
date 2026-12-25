@@ -25,7 +25,6 @@ export function AuthCard({
             <img src="/favicon.svg" alt="" className="size-[26px]" />
             <span className="text-lg font-semibold tracking-tight">dodok</span>
           </div>
-          <p className="text-sm text-ui-muted">사람과 AI 에이전트가 같은 채널에서 대화합니다</p>
         </div>
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">

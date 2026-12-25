@@ -41,8 +41,8 @@ describe("자동 응답", () => {
     await userEvent.hover(within(list).getByRole("button", { name: "FIN 봇 프로필" }));
     expect(await screen.findByRole("tooltip")).toHaveTextContent("FIN 봇 프로필");
     await userEvent.click(within(list).getByRole("switch", { name: "@fin 자동 응답" }));
-    const dialog = await screen.findByRole("dialog", { name: "자동 응답 바꾸기" });
-    expect(dialog).toHaveTextContent("@dev 의 자동 응답을 끄고 @fin 을 켭니다");
+    const dialog = await screen.findByRole("dialog", { name: "자동 응답 에이전트를 변경할까요?" });
+    expect(dialog).toHaveTextContent("@dev의 자동 응답은 꺼지고 @fin의 자동 응답이 켜집니다.");
   });
 
   it("켜진 것이 없으면 확인 없이 그것만 켠다, 끄기도 그것만", async () => {
@@ -76,16 +76,16 @@ describe("자동 응답", () => {
     const fin = within(list).getByRole("switch", { name: "@fin 자동 응답" });
 
     await userEvent.click(dev);
-    let dialog = await screen.findByRole("dialog", { name: "자동 응답 바꾸기" });
+    let dialog = await screen.findByRole("dialog", { name: "자동 응답 에이전트를 변경할까요?" });
     // 조사는 핸들의 받침을 따른다 — @dev(데브) 는 「를」, @fin(핀) 은 「을」
-    expect(dialog).toHaveTextContent("@fin 의 자동 응답을 끄고 @dev 를 켭니다");
+    expect(dialog).toHaveTextContent("@fin의 자동 응답은 꺼지고 @dev의 자동 응답이 켜집니다.");
     await userEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(server.writes()).toEqual([]);
 
     await userEvent.click(dev);
-    dialog = await screen.findByRole("dialog", { name: "자동 응답 바꾸기" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    dialog = await screen.findByRole("dialog", { name: "자동 응답 에이전트를 변경할까요?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "변경" }));
     await waitFor(() => expect(server.writes()).toHaveLength(1));
     // 앞 걸음이 끝나기 전에는 다음을 보내지 않는다 — 그동안 스위치는 잠긴다
     expect(dev).toBeDisabled();
@@ -122,8 +122,8 @@ describe("자동 응답", () => {
     const list = await agentList();
     const dev = within(list).getByRole("switch", { name: "@dev 자동 응답" });
     await userEvent.click(dev);
-    const dialog = await screen.findByRole("dialog", { name: "자동 응답 바꾸기" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    const dialog = await screen.findByRole("dialog", { name: "자동 응답 에이전트를 변경할까요?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "변경" }));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith("저장 실패"));
     await waitFor(() => expect(dev).toBeEnabled());
@@ -145,7 +145,7 @@ describe("자동 응답", () => {
     renderRoute(`/c/${CH}/s/${CH}/settings`, queryClient);
     const list = await agentList();
     await userEvent.click(within(list).getByRole("switch", { name: "@dev 자동 응답" }));
-    const dialog = await screen.findByRole("dialog", { name: "자동 응답 바꾸기" });
+    const dialog = await screen.findByRole("dialog", { name: "자동 응답 에이전트를 변경할까요?" });
 
     // 대화상자가 열린 사이 다른 탭이 @ops 를 켰다 — wire 가 멤버 목록 캐시를 바꾼다
     server.state.members = server.state.members.map((m) =>
@@ -153,7 +153,7 @@ describe("자동 응답", () => {
     );
     queryClient.setQueryData(qk.members(CH), server.state.members);
 
-    await userEvent.click(within(dialog).getByRole("button", { name: "바꾸기" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "변경" }));
     await waitFor(() => expect(server.writes()).toHaveLength(3));
     expect(server.writes()).toEqual([
       { method: "PATCH", url: memberUrl(FIN), body: { autoRespond: false } },
@@ -172,15 +172,15 @@ describe("채널 프롬프트 오버라이드", () => {
     });
     renderRoute(`/c/${CH}/s/${CH}/settings`);
     const list = await agentList();
-    expect(within(list).getByText("채널 프롬프트 오버라이드 없음")).toBeInTheDocument();
+    expect(within(list).getByText("에이전트별 프롬프트 없음")).toBeInTheDocument();
     await userEvent.click(within(list).getByRole("button", { name: "@dev 채널 프롬프트 편집" }));
-    const box = within(list).getByRole("textbox", { name: "@dev 채널 프롬프트 오버라이드" });
+    const box = within(list).getByRole("textbox", { name: "@dev 에이전트별 프롬프트" });
     expect(box).toHaveAttribute("maxLength", "20000");
     await userEvent.type(box, "숫자는 표로");
     await userEvent.click(within(list).getByRole("button", { name: "저장" }));
     expect(await within(list).findByText("숫자는 표로")).toBeInTheDocument();
     expect(within(list).queryByRole("textbox")).not.toBeInTheDocument();
-    expect(within(list).getByRole("status")).toHaveTextContent("다음 턴부터 반영됩니다.");
+    expect(within(list).getByRole("status")).toHaveTextContent("다음 실행부터 적용됩니다.");
 
     // 다시 펼치면 안내를 내린다 — 취소로 접어도 다시 뜨지 않는다
     await userEvent.click(within(list).getByRole("button", { name: "@dev 채널 프롬프트 편집" }));
@@ -188,9 +188,9 @@ describe("채널 프롬프트 오버라이드", () => {
     expect(within(list).queryByRole("status")).not.toBeInTheDocument();
 
     await userEvent.click(within(list).getByRole("button", { name: "@dev 채널 프롬프트 편집" }));
-    await userEvent.clear(within(list).getByRole("textbox", { name: "@dev 채널 프롬프트 오버라이드" }));
+    await userEvent.clear(within(list).getByRole("textbox", { name: "@dev 에이전트별 프롬프트" }));
     await userEvent.click(within(list).getByRole("button", { name: "저장" }));
-    expect(await within(list).findByText("채널 프롬프트 오버라이드 없음")).toBeInTheDocument();
+    expect(await within(list).findByText("에이전트별 프롬프트 없음")).toBeInTheDocument();
     expect(server.writes().map((c) => c.body)).toEqual([
       { promptOverride: "숫자는 표로" },
       { promptOverride: null },
@@ -198,11 +198,11 @@ describe("채널 프롬프트 오버라이드", () => {
 
     reply = apiErr(400, "VALIDATION", "promptOverride: too long");
     await userEvent.click(within(list).getByRole("button", { name: "@dev 채널 프롬프트 편집" }));
-    await userEvent.type(within(list).getByRole("textbox", { name: "@dev 채널 프롬프트 오버라이드" }), "x");
+    await userEvent.type(within(list).getByRole("textbox", { name: "@dev 에이전트별 프롬프트" }), "x");
     await userEvent.click(within(list).getByRole("button", { name: "저장" }));
     expect(await within(list).findByRole("alert")).toHaveTextContent("promptOverride: too long");
     expect(within(list).getByRole("button", { name: "저장" })).toBeEnabled();
-    expect(within(list).getByRole("textbox", { name: "@dev 채널 프롬프트 오버라이드" })).toHaveAttribute(
+    expect(within(list).getByRole("textbox", { name: "@dev 에이전트별 프롬프트" })).toHaveAttribute(
       "aria-invalid",
       "true",
     );
@@ -223,7 +223,7 @@ describe("오버라이드 저장 중·초점", () => {
     const list = await agentList();
     const editButton = within(list).getByRole("button", { name: "@dev 채널 프롬프트 편집" });
     await userEvent.click(editButton);
-    const box = within(list).getByRole("textbox", { name: "@dev 채널 프롬프트 오버라이드" });
+    const box = within(list).getByRole("textbox", { name: "@dev 에이전트별 프롬프트" });
     await userEvent.type(box, "짧게");
     await userEvent.click(within(list).getByRole("button", { name: "저장" }));
 
@@ -268,8 +268,10 @@ describe("에이전트 제거 확인", () => {
     queryClient.setQueryData<Channel>(qk.channel(CH2), channelOf(CH2, { name: "random" }));
     const { router } = renderRoute(`/c/${CH}/s/${CH}/settings`, queryClient);
     const list = await agentList();
-    await userEvent.click(within(list).getByRole("button", { name: "@dev 제거" }));
-    expect(await screen.findByRole("alertdialog", { name: "에이전트 제거" })).toBeInTheDocument();
+    await userEvent.click(within(list).getByRole("button", { name: "@dev 내보내기" }));
+    expect(
+      await screen.findByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" }),
+    ).toBeInTheDocument();
 
     const panel = screen.getByTestId("page-channel-panel");
     await router.navigate({
@@ -277,14 +279,18 @@ describe("에이전트 제거 확인", () => {
       params: { channelId: CH2, conversationId: CH2 },
     });
     await waitFor(() =>
-      expect(screen.queryByRole("alertdialog", { name: "에이전트 제거" })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" }),
+      ).not.toBeInTheDocument(),
     );
     expect(screen.getByTestId("page-channel-panel")).toBe(panel);
 
     router.history.back();
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/settings`));
     await agentList();
-    expect(screen.queryByRole("alertdialog", { name: "에이전트 제거" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("alertdialog", { name: "@dev 에이전트를 내보낼까요?" }),
+    ).not.toBeInTheDocument();
     expect(server.writes()).toEqual([]);
   });
 });

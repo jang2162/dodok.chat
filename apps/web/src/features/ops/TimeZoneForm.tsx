@@ -39,7 +39,7 @@ export function TimeZoneForm({ status }: { status: OpsStatus }) {
       },
       onError: (err) =>
         setError(
-          `저장하지 못했습니다 — ${err instanceof ApiRequestError ? err.message : "서버 연결을 확인하세요"}`,
+          `저장하지 못했습니다. ${err instanceof ApiRequestError ? err.message : "서버 연결을 확인하세요"}`,
         ),
     });
   }

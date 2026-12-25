@@ -101,7 +101,7 @@ describe("ConfirmDialog", () => {
             onOpenChange={setOpen}
             title="역할 바꾸기"
             description="바로 적용됩니다"
-            confirmLabel="바꾸기"
+            confirmLabel="변경"
             pending={pending}
             onConfirm={() => (pends ? setPending(true) : succeed())}
           />
@@ -116,7 +116,7 @@ describe("ConfirmDialog", () => {
     }
     render(<Reopen />);
     const tick = () => act(() => new Promise((r) => setTimeout(r, 0)));
-    fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+    fireEvent.click(screen.getByRole("button", { name: "변경" }));
     if (pends) fireEvent.click(screen.getByRole("button", { name: "성공", hidden: true }));
     await tick();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -155,7 +155,7 @@ describe("ConfirmDialog", () => {
           <ConfirmDialog
             open={open}
             onOpenChange={setOpen}
-            title="메시지 삭제"
+            title="메시지를 삭제할까요?"
             description="되돌릴 수 없습니다"
             confirmLabel="삭제"
             returnFocus={opener}

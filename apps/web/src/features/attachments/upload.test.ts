@@ -17,15 +17,15 @@ import {
 beforeEach(() => FakeXhr.reset());
 
 describe("checkAttachmentFile", () => {
-  it("이미지가 아닌 것은 20 MiB 까지 — 넘으면 「20 MB 를 넘습니다」", () => {
-    expect(TOO_BIG_FILE).toBe("20 MB 를 넘습니다");
+  it("이미지가 아닌 것은 20 MiB 까지 — 넘으면 「20 MB를 넘습니다」", () => {
+    expect(TOO_BIG_FILE).toBe("20 MB를 넘습니다");
     expect(ATTACHMENT_LIMITS.userFileMaxBytes).toBe(20971520);
     expect(checkAttachmentFile({ type: "application/pdf", size: 20971520 })).toBeUndefined();
     expect(checkAttachmentFile({ type: "application/pdf", size: 20971521 })).toBe(TOO_BIG_FILE);
   });
 
-  it("이미지는 5 MiB 까지 — 넘으면 「5 MB 를 넘습니다」, 딱 5 MiB 는 된다", () => {
-    expect(TOO_BIG).toBe("5 MB 를 넘습니다");
+  it("이미지는 5 MiB 까지 — 넘으면 「5 MB를 넘습니다」, 딱 5 MiB 는 된다", () => {
+    expect(TOO_BIG).toBe("5 MB를 넘습니다");
     const max = ATTACHMENT_LIMITS.userImageMaxBytes;
     expect(checkAttachmentFile({ type: "image/png", size: 5242881 })).toBe(TOO_BIG);
     expect(checkAttachmentFile({ type: "image/png", size: max })).toBeUndefined();
@@ -84,14 +84,14 @@ describe("uploadAttachment", () => {
     await expect(up.promise).resolves.toEqual(a);
   });
 
-  it("200 인데 모양이 틀리면 「올리지 못했습니다」", async () => {
+  it("200 인데 모양이 틀리면 「업로드하지 못했습니다」", async () => {
     const { up, xhr } = start();
     xhr.respond(200, "<html>");
     await expect(up.promise).rejects.toThrow(UPLOAD_FAILED);
-    expect(UPLOAD_FAILED).toBe("올리지 못했습니다");
+    expect(UPLOAD_FAILED).toBe("업로드하지 못했습니다");
   });
 
-  it("413(본문 상한) → 「20 MB 를 넘습니다」 — 본문을 못 읽어도", async () => {
+  it("413(본문 상한) → 「20 MB를 넘습니다」 — 본문을 못 읽어도", async () => {
     for (const body of [
       { code: "VALIDATION", message: "크기 상한을 넘는다", details: { maxBytes: 20971520 } },
       "",
@@ -161,10 +161,10 @@ describe("uploadAttachment", () => {
       xhr.respond(507, body);
       await expect(up.promise).rejects.toThrow(DISK_FULL);
     }
-    expect(DISK_FULL).toBe("서버 디스크 여유가 부족해 올리지 못했습니다");
+    expect(DISK_FULL).toBe("서버 디스크 여유가 부족해 업로드하지 못했습니다");
   });
 
-  it("그 밖의 상태(403·500)나 본문 없는 400 은 「올리지 못했습니다」", async () => {
+  it("그 밖의 상태(403·500)나 본문 없는 400 은 「업로드하지 못했습니다」", async () => {
     for (const [status, body] of [
       [403, { code: "FORBIDDEN", message: "안 됨" }],
       [500, { code: "INTERNAL", message: "터짐" }],
@@ -177,7 +177,7 @@ describe("uploadAttachment", () => {
     }
   });
 
-  it("네트워크 오류 → 「올리지 못했습니다」", async () => {
+  it("네트워크 오류 → 「업로드하지 못했습니다」", async () => {
     const { up, xhr } = start();
     xhr.fail();
     await expect(up.promise).rejects.toThrow(UPLOAD_FAILED);

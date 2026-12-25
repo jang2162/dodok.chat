@@ -167,7 +167,7 @@ describe("서브에이전트 패널", () => {
     open();
     const el = await panel();
     expect(el).toHaveAttribute("data-status", "running");
-    expect(el).toHaveTextContent("아직 활동이 없습니다.");
+    expect(el).toHaveTextContent("활동이 없습니다");
     emit(tool(3, "Read"));
     expect(await within(el).findByText("Read")).toBeInTheDocument();
     expect(within(el).getByRole("img", { name: "실행 중" })).toBeInTheDocument();
@@ -178,7 +178,7 @@ describe("서브에이전트 패널", () => {
     expect(useRunStore.getState().runs).toEqual({});
   });
 
-  it("작업 목록에서 먼저 빠져도 끝 이벤트를 잠깐 기다린다 — 끝내 오지 않으면 「끝났는지 알 수 없음」", async () => {
+  it("작업 목록에서 먼저 빠져도 끝 이벤트를 잠깐 기다린다 — 끝내 오지 않으면 「종료 여부 알 수 없음」", async () => {
     rest.events = [started(1, { background: true })];
     putTasks([task()]);
     open();
@@ -186,7 +186,7 @@ describe("서브에이전트 패널", () => {
     putTasks([]);
     expect(el).toHaveAttribute("data-status", "running");
     expect(el).toHaveTextContent("초째");
-    await waitFor(() => expect(el).toHaveTextContent("끝났는지 알 수 없음"), { timeout: LINGER_MS + 1_500 });
+    await waitFor(() => expect(el).toHaveTextContent("종료 여부 알 수 없음"), { timeout: LINGER_MS + 1_500 });
     emit(runEvent({ type: "SUBAGENT_FINISHED", seq: 2, subagentRunId: S1 }));
     expect(el).toHaveTextContent("서브에이전트 · 완료");
   });
@@ -207,7 +207,7 @@ describe("서브에이전트 패널", () => {
     expect(el).toHaveTextContent("러너 연결 끊김");
   });
 
-  it("끝난 실행에서 끝도 없고 작업 목록에도 없으면 「끝났는지 알 수 없음」 — 도는 표시도 흐르는 시간도 없다", async () => {
+  it("끝난 실행에서 끝도 없고 작업 목록에도 없으면 「종료 여부 알 수 없음」 — 도는 표시도 흐르는 시간도 없다", async () => {
     rest.events = [
       started(1),
       runEvent({ type: "REASONING_MESSAGE_START", seq: 2, subagentRunId: S1, messageId: "r" }),
@@ -215,14 +215,14 @@ describe("서브에이전트 패널", () => {
     ];
     open();
     const el = await panel();
-    expect(el).toHaveTextContent("끝났는지 알 수 없음");
+    expect(el).toHaveTextContent("종료 여부 알 수 없음");
     expect(el).not.toHaveTextContent(/초째|분째/);
     expect(el).not.toHaveTextContent("생각 중…");
     expect(within(el).queryByRole("img", { name: "실행 중" })).toBeNull();
     expect(within(el).getByRole("img", { name: "결과 없음" })).toBeInTheDocument();
   });
 
-  it("상한에 닿았으면 끝에 「이후 활동은 생략됨」 — 결과가 오지 않은 도구를 도는 것으로 그리지 않는다", async () => {
+  it("상한에 닿았으면 끝에 「이후 활동 생략됨」 — 결과가 오지 않은 도구를 도는 것으로 그리지 않는다", async () => {
     rest.events = [
       started(1),
       tool(2, "Read"),
@@ -237,8 +237,8 @@ describe("서브에이전트 패널", () => {
   });
 
   it.each([
-    [{ message: "터졌다", code: "failed" }, "서브에이전트 · 실패 — 터졌다"],
-    [{ message: "세션이 끝났다", code: "process_exited" }, "서브에이전트 · 실패 — 세션이 끝났다"],
+    [{ message: "터졌다", code: "failed" }, "서브에이전트 · 실패: 터졌다"],
+    [{ message: "세션이 끝났다", code: "process_exited" }, "서브에이전트 · 실패: 세션이 끝났다"],
     [{ message: "", code: "failed" }, "서브에이전트 · 실패"],
     [{ message: "멈춤", code: "stopped" }, "서브에이전트 · 중지됨"],
   ])("오류 %o 는 「%s」", async (over, expected) => {
@@ -274,7 +274,7 @@ describe("서브에이전트 패널", () => {
     open();
     // 5xx 는 두 번 더 해 본 뒤에 실패로 선다
     expect(
-      await screen.findByText("활동 기록을 불러오지 못했습니다.", undefined, { timeout: 10_000 }),
+      await screen.findByText("활동 기록을 불러오지 못했습니다", undefined, { timeout: 10_000 }),
     ).toBeInTheDocument();
     expect(screen.queryByText(SUBAGENT_NOT_FOUND)).toBeNull();
     rest = { status: 200, events: [started(1), tool(2, "Read")] };
@@ -311,13 +311,13 @@ describe("서브에이전트 패널", () => {
     expect(within(el).getByRole("img", { name: "완료" })).toBeInTheDocument();
   });
 
-  it("탭 머리에 「서브에이전트」가 서고, 「띄운 실행 보기」는 활동 탭의 그 카드로 간다", async () => {
+  it("탭 머리에 「서브에이전트」가 서고, 「시작한 실행 보기」는 활동 탭의 그 카드로 간다", async () => {
     rest.events = [started(1)];
     const { router } = open();
     const el = await panel();
     const tabs = screen.getByRole("navigation", { name: "패널 탭" });
     expect(within(tabs).getByRole("link", { name: "서브에이전트" })).toHaveAttribute("aria-current", "page");
-    await userEvent.click(within(el).getByRole("link", { name: "띄운 실행 보기" }));
+    await userEvent.click(within(el).getByRole("link", { name: "시작한 실행 보기" }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`/c/${CH}/s/${CH}/activity`));
     await waitFor(() =>
       expect(

@@ -5,13 +5,13 @@ import { eventText, eventTime, formatDowntime } from "./copy";
 
 describe("사건 한 줄 문구 — kind 별 고정 문구", () => {
   it.each([
-    ["plugin_down", "플러그인 연결 끊김 (지금도)"],
-    ["run_limit", "런 한도 도달"],
+    ["plugin_down", "플러그인 연결 끊김 (현재 진행 중)"],
+    ["run_limit", "실행 한도 도달"],
     ["ratelimit", "요청 제한 발동"],
-    ["bridge_auth_blocked", "브리지 인증 실패가 반복돼 주소를 막음"],
-    ["crash_rejection", "처리 안 된 오류"],
+    ["bridge_auth_blocked", "브리지 인증이 반복 실패해 주소를 차단함"],
+    ["crash_rejection", "처리되지 않은 오류"],
     ["crash_exception", "서버가 오류로 종료됨"],
-    ["unclean_shutdown", "직전 종료가 비정상"],
+    ["unclean_shutdown", "이전에 비정상 종료됨"],
     ["disk_low", "디스크 여유 부족"],
     ["automation_skipped", "자동화 예약을 놓쳐 건너뜀"],
   ] as const)("%s → 「%s」", (kind: OpsEventKind, text) => {
@@ -21,20 +21,20 @@ describe("사건 한 줄 문구 — kind 별 고정 문구", () => {
   it("run_limit 은 key 로 범위를 붙인다 — workspace 는 (워크스페이스), channel:<id> 는 이름을 찾으면 (#이름), 못 찾으면 (채널)", () => {
     const names = (id: string) => (id === "c1" ? "general" : undefined);
     const hit = (key: string) => eventOf(1, { kind: "run_limit", key, detail: { limit: 2 }, count: 2 });
-    expect(eventText(hit("workspace"), names)).toBe("런 한도 도달 (워크스페이스) ×2");
-    expect(eventText(hit("channel:c1"), names)).toBe("런 한도 도달 (#general) ×2");
-    expect(eventText(hit("channel:c9"), names)).toBe("런 한도 도달 (채널) ×2");
-    expect(eventText(hit("channel:c1"))).toBe("런 한도 도달 (채널) ×2");
+    expect(eventText(hit("workspace"), names)).toBe("실행 한도 도달 (워크스페이스) ×2");
+    expect(eventText(hit("channel:c1"), names)).toBe("실행 한도 도달 (#general) ×2");
+    expect(eventText(hit("channel:c9"), names)).toBe("실행 한도 도달 (채널) ×2");
+    expect(eventText(hit("channel:c1"))).toBe("실행 한도 도달 (채널) ×2");
   });
 
-  it("모르는 kind(이 웹보다 새 서버)면 던지지 않고 「알 수 없는 사건 (kind)」 — ×n 은 그대로", () => {
+  it("모르는 kind(이 웹보다 새 서버)면 던지지 않고 「알 수 없는 이벤트 (kind)」 — ×n 은 그대로", () => {
     const future = { ...eventOf(1, { count: 2 }), kind: "future_kind" } as unknown as OpsEvent;
-    expect(eventText(future)).toBe("알 수 없는 사건 (future_kind) ×2");
+    expect(eventText(future)).toBe("알 수 없는 이벤트 (future_kind) ×2");
   });
 
-  it("gateway_down 이 열려 있으면 「(지금도)」", () => {
+  it("gateway_down 이 열려 있으면 「(현재 진행 중)」", () => {
     expect(eventText(eventOf(1, { kind: "gateway_down", detail: { thresholdMs: 60_000 } }))).toBe(
-      "Gateway 연결 끊김 (지금도)",
+      "Gateway 연결 끊김 (현재 진행 중)",
     );
   });
 
@@ -49,7 +49,7 @@ describe("사건 한 줄 문구 — kind 별 고정 문구", () => {
 
   it("버전이 바뀜은 from → to", () => {
     const e = eventOf(1, { kind: "gateway_version_changed", detail: { from: "2026.9.4", to: "2026.9.5" } });
-    expect(eventText(e)).toBe("Gateway 버전이 바뀜 (2026.9.4 → 2026.9.5)");
+    expect(eventText(e)).toBe("Gateway 버전 변경됨 (2026.9.4 → 2026.9.5)");
   });
 
   it("검증 안 된 버전은 detail.version — key(gateway:<id>:<버전>)는 풀지 않는다", () => {
@@ -59,8 +59,8 @@ describe("사건 한 줄 문구 — kind 별 고정 문구", () => {
       key: "gateway:00000000-0000-4000-8000-0000000000a1:2026.9.5",
       detail: { gatewayName: "사무실", version: "2026.9.5" },
     });
-    expect(eventText(e)).toBe("Gateway 「사무실」 검증 안 된 버전 (2026.9.5)");
-    expect(eventText({ ...e, detail: {} })).toBe("검증 안 된 Gateway 버전 (?)");
+    expect(eventText(e)).toBe("Gateway ‘사무실’ 검증되지 않은 버전 (2026.9.5)");
+    expect(eventText({ ...e, detail: {} })).toBe("검증되지 않은 Gateway 버전 (?)");
   });
 
   it("Gateway 사건의 이름은 key 의 id 로 지금 이름을 먼저 찾는다 — 못 찾으면 detail, 둘 다 없으면 이름 없는 문구", () => {
@@ -70,9 +70,9 @@ describe("사건 한 줄 문구 — kind 별 고정 문구", () => {
       detail: { thresholdMs: 60_000, gatewayName: "옛 이름" },
     });
     const now = (id: string) => (id === "00000000-0000-4000-8000-0000000000a1" ? "새 이름" : undefined);
-    expect(eventText(e, undefined, now)).toBe("Gateway 「새 이름」 연결 끊김 (지금도)");
-    expect(eventText(e)).toBe("Gateway 「옛 이름」 연결 끊김 (지금도)");
-    expect(eventText({ ...e, detail: { thresholdMs: 60_000 } })).toBe("Gateway 연결 끊김 (지금도)");
+    expect(eventText(e, undefined, now)).toBe("Gateway ‘새 이름’ 연결 끊김 (현재 진행 중)");
+    expect(eventText(e)).toBe("Gateway ‘옛 이름’ 연결 끊김 (현재 진행 중)");
+    expect(eventText({ ...e, detail: { thresholdMs: 60_000 } })).toBe("Gateway 연결 끊김 (현재 진행 중)");
     // 버전 key 의 끝 버전은 id 에 섞이지 않는다
     const untested = {
       ...e,
@@ -80,7 +80,7 @@ describe("사건 한 줄 문구 — kind 별 고정 문구", () => {
       key: `${e.key}:2026.9.5`,
       detail: { version: "2026.9.5" },
     };
-    expect(eventText(untested, undefined, now)).toBe("Gateway 「새 이름」 검증 안 된 버전 (2026.9.5)");
+    expect(eventText(untested, undefined, now)).toBe("Gateway ‘새 이름’ 검증되지 않은 버전 (2026.9.5)");
   });
 
   it("자동화 실패는 detail.code — 코드가 없으면 괄호 없이", () => {
@@ -99,16 +99,16 @@ describe("사건 한 줄 문구 — kind 별 고정 문구", () => {
 
   it("제어 도구 변경은 detail.tool — 도구가 없으면 괄호 없이", () => {
     expect(eventText(eventOf(1, { kind: "control_change", detail: { tool: "set_channel_prompt" } }))).toBe(
-      "제어 도구로 설정을 바꿈 (set_channel_prompt)",
+      "제어 도구로 설정 변경 (set_channel_prompt)",
     );
-    expect(eventText(eventOf(1, { kind: "control_change", detail: {} }))).toBe("제어 도구로 설정을 바꿈");
+    expect(eventText(eventOf(1, { kind: "control_change", detail: {} }))).toBe("제어 도구로 설정 변경");
   });
 
   it("런 실패는 detail.code — 코드가 없으면 괄호 없이", () => {
     expect(eventText(eventOf(1, { kind: "run_failed", detail: { code: "TIMEOUT" } }))).toBe(
-      "런 실패 (TIMEOUT)",
+      "실행 실패 (TIMEOUT)",
     );
-    expect(eventText(eventOf(1, { kind: "run_failed", detail: {} }))).toBe("런 실패");
+    expect(eventText(eventOf(1, { kind: "run_failed", detail: {} }))).toBe("실행 실패");
   });
 
   it("count 가 1 보다 크면 「×n」, 1 이면 붙이지 않는다", () => {

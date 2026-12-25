@@ -90,7 +90,7 @@ function Pill({
       {open && (
         <ul
           id={listId}
-          aria-label="지금 도는 일"
+          aria-label="실행 중인 작업"
           className="flex max-h-40 w-full flex-col gap-0.5 overflow-y-auto rounded-ui border bg-ui-bg p-2 text-xs"
         >
           {!runnerConnected && <li className="text-ui-muted">{RUNNER_DISCONNECTED_TEXT}</li>}
@@ -172,7 +172,7 @@ function WorkRow({
       className={background && !runnerConnected ? "opacity-60" : undefined}
       open={(line) =>
         subagentRunId === undefined ? (
-          <RunCardLink runId={runId} label={`${label} — 활동 탭에서 보기`} className={className}>
+          <RunCardLink runId={runId} label={`${label}, 활동 탭에서 보기`} className={className}>
             {line}
           </RunCardLink>
         ) : (
@@ -180,7 +180,7 @@ function WorkRow({
             runId={runId}
             subagentRunId={subagentRunId}
             returnTo={pill}
-            label={`${label} — 활동 보기`}
+            label={`${label}, 활동 보기`}
             className={className}
           >
             {line}

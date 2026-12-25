@@ -417,7 +417,7 @@ describe("멈춤 표시", () => {
     expect(open).not.toHaveBeenCalled();
   });
 
-  it("「그래도 그리기」는 낡은 표시를 넘겨 그리고, 끝나면 표시가 풀린다", async () => {
+  it("「다이어그램 표시」는 낡은 표시를 넘겨 그리고, 끝나면 표시가 풀린다", async () => {
     const key = await keyOf(FLOW);
     other.write(key, Date.now() - LIVE_MS);
     const render = createMermaidRenderer(openInOrder(fakeFrame()));
@@ -427,7 +427,7 @@ describe("멈춤 표시", () => {
     await expect(render(FLOW, true)).resolves.toBe(SVG);
   });
 
-  it("「그래도 그리기」가 또 멈추면 다시 막힌다", async () => {
+  it("「다이어그램 표시」가 또 멈추면 다시 막힌다", async () => {
     const key = await keyOf(FLOW);
     other.write(key, Date.now() - LIVE_MS);
     const render = createMermaidRenderer(
@@ -443,7 +443,7 @@ describe("멈춤 표시", () => {
     await expect(render(FLOW, false)).rejects.toMatchObject({ kind: "stuck" });
   });
 
-  it("「그래도 그리기」도 다른 탭이 그리는 중이면 기다리고, 그 탭이 멈추면 막는다", async () => {
+  it("「다이어그램 표시」도 다른 탭이 그리는 중이면 기다리고, 그 탭이 멈추면 막는다", async () => {
     const key = await keyOf(FLOW);
     other.write(key, Date.now() - LIVE_MS);
     const frame = fakeFrame();
@@ -610,8 +610,8 @@ describe("dodokMermaidDraw (틀 안)", () => {
 });
 
 describe("MermaidBlock", () => {
-  const FAILED = "다이어그램을 그리지 못했습니다";
-  const STUCK = "지난번에 이 다이어그램을 그리다 화면이 멈췄습니다";
+  const FAILED = "다이어그램을 표시하지 못했습니다";
+  const STUCK = "이전에 이 다이어그램을 표시하다가 화면이 멈췄습니다";
   const UNLOADED = "다이어그램을 불러오지 못했습니다";
   const revoke = vi.fn();
   let urls = 0;
@@ -647,13 +647,13 @@ describe("MermaidBlock", () => {
     expect(revoke).toHaveBeenCalledWith("blob:test/1");
   });
 
-  it("「코드」·「그림」으로 바꿔 보고, 「코드 복사」는 원문을 복사한다 — 바꿔도 초점이 남는다", async () => {
+  it("「코드」·「다이어그램」으로 바꿔 보고, 「코드 복사」는 원문을 복사한다 — 바꿔도 초점이 남는다", async () => {
     const user = userEvent.setup();
     const { container } = renderUi(block(() => Promise.resolve(SVG)));
     await user.click(await screen.findByRole("button", { name: "코드" }));
     expect(screen.queryByRole("img", { name: "다이어그램" })).toBeNull();
     expect(container.querySelector("pre")?.textContent).toBe(FLOW);
-    const back = screen.getByRole("button", { name: "그림" });
+    const back = screen.getByRole("button", { name: "다이어그램" });
     expect(back).toHaveFocus();
     await user.click(back);
     expect(screen.getByRole("img", { name: "다이어그램" })).toBeInTheDocument();
@@ -669,7 +669,7 @@ describe("MermaidBlock", () => {
     ["너무 긴 원문", "a".repeat(MERMAID_MAX_CHARS + 1), () => Promise.resolve(fakeFrame())],
     ["그리기 예외", FLOW, () => Promise.resolve(fakeFrame(() => Promise.reject(new Error("문법 오류"))))],
     ["크기를 모르는 SVG", FLOW, () => Promise.resolve(fakeFrame(() => Promise.resolve("<svg></svg>")))],
-  ])("%s → 코드와 「다이어그램을 그리지 못했습니다」", async (_, code, open) => {
+  ])("%s → 코드와 「다이어그램을 표시하지 못했습니다」", async (_, code, open) => {
     const { container } = renderUi(block(createMermaidRenderer(open), code));
     expect(await screen.findByText(FAILED)).toBeInTheDocument();
     expect(container.querySelector("pre")?.textContent).toBe(code);
@@ -680,7 +680,7 @@ describe("MermaidBlock", () => {
 
   const fail = (kind: "stuck" | "load") => Promise.reject(new MermaidError(kind, "실패"));
   it.each([
-    ["stuck", STUCK, "그래도 그리기", true],
+    ["stuck", STUCK, "다이어그램 표시", true],
     ["load", UNLOADED, "다시 시도", false],
   ] as const)("%s → 「%s」와 「%s」 — 누르면 그 그림만 다시 그린다", async (kind, text, name, anyway) => {
     const user = userEvent.setup();

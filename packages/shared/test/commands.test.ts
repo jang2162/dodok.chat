@@ -124,7 +124,7 @@ describe("checkCommand", () => {
       expect(checkCommand("claude", name, "", { skillAliases: aliases })).toEqual({
         ok: false,
         reason: "blocked",
-        message: "이 명령은 dodok 에서 쓸 수 없습니다",
+        message: "dodok에서 사용할 수 없는 명령입니다",
       });
     }
   });
@@ -163,7 +163,7 @@ describe("checkCommand", () => {
     expect(checkCommand("claude", "model", "opus")).toEqual({
       ok: false,
       reason: "use_chips",
-      message: "모델은 작성기 칩에서 바꾸세요",
+      message: "모델은 입력칸 아래에서 변경하세요",
     });
     expect(checkCommand("claude", "clear", "")).toEqual({
       ok: false,
@@ -180,7 +180,7 @@ describe("checkCommand", () => {
     expect(checkCommand("openclaw", "restart", "")).toEqual({
       ok: false,
       reason: "blocked",
-      message: "이 명령은 dodok 에서 쓸 수 없습니다",
+      message: "dodok에서 사용할 수 없는 명령입니다",
     });
     expect(checkCommand("openclaw", "pair", "")).toMatchObject({ ok: false, reason: "blocked" });
     expect(checkCommand("openclaw", "new", "")).toMatchObject({ ok: false, reason: "new_session" });
@@ -222,7 +222,7 @@ describe("checkCommand", () => {
       expect(checkCommand(program, "stop", "")).toEqual({
         ok: false,
         reason: "use_stop",
-        message: "중지는 `/stop` 만 쓰세요",
+        message: "중지하려면 `/stop`만 입력하세요",
       });
     }
   });

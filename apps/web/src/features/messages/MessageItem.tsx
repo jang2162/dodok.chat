@@ -107,7 +107,7 @@ export function AuthorAvatar({ author, onOpen }: { author: Author; onOpen?: () =
 }
 
 /** 에이전트 이름 메뉴(UI 시안 02) — 「멘션」·「프로필」. macOS 는 ⌘+클릭, 그 밖은 Ctrl+클릭이면 메뉴 없이 바로 멘션 */
-export const NOT_MENTIONABLE = "이 자리의 작성기에서 부를 수 없는 에이전트입니다";
+export const NOT_MENTIONABLE = "여기에서는 멘션할 수 없는 에이전트입니다";
 /** macOS·iOS 인가 — 부를 때마다 본다(시험이 플랫폼을 바꿔 잰다) */
 export const isApplePlatform = (): boolean => {
   const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
@@ -224,7 +224,7 @@ export function AuthorLine({
 const ROOT_EXCERPT_MAX = 40;
 
 /**
- * 채널에도 보낸 답글의 루트 발췌 — 세션 캐시에 루트가 있으면 그 본문, 없으면 스레드 캐시, 둘 다 없으면 「원래 글」. 캐시는 읽기만 한다
+ * 채널에도 보낸 답글의 루트 발췌 — 세션 캐시에 루트가 있으면 그 본문, 없으면 스레드 캐시, 둘 다 없으면 「원본 메시지」. 캐시는 읽기만 한다
  * (루트가 세션 목록에 있으면 같은 목록이 다시 그릴 때 따라온다)
  */
 function useRootExcerpt(message: Message, rootId: string): string {
@@ -235,7 +235,7 @@ function useRootExcerpt(message: Message, rootId: string): string {
     getTimeline(qc, channelId, conversationId)?.items.find((m) => m.id === rootId) ??
     getThread(qc, channelId, conversationId, rootId)?.items.find((m) => m.id === rootId);
   const text = root ? previewOf(root.bodyMd, mention) : "";
-  if (text === "") return "원래 글";
+  if (text === "") return "원본 메시지";
   const chars = [...text];
   return chars.length > ROOT_EXCERPT_MAX ? `${chars.slice(0, ROOT_EXCERPT_MAX).join("")}…` : text;
 }
@@ -256,7 +256,7 @@ function AlsoInChannelLink({ message, rootId }: { message: Message; rootId: stri
     >
       <CornerDownRightIcon aria-hidden className="size-3.5 shrink-0" />
       <span className="truncate">
-        스레드에 댓글 남김: <span className="font-semibold">{excerpt}</span>
+        스레드 답글: <span className="font-semibold">{excerpt}</span>
       </span>
     </Link>
   );
@@ -287,7 +287,7 @@ const ACTION_SLOT = [
 ] as const;
 
 /**
- * 글 메뉴 — 동작 줄의 「더보기」 단추 하나에. 「글 복사」(본문이 있을 때)·「링크 복사」는 늘, 「수정」(내 사람 글)·「삭제」는 권한이 있을
+ * 글 메뉴 — 동작 줄의 「더 보기」 단추 하나에. 「텍스트 복사」(본문이 있을 때)·「링크 복사」는 늘, 「수정」(내 사람 글)·「삭제」는 권한이 있을
  * 때만(메시지 수정·삭제 스펙 5.6). 삭제는 확인 대화상자를 거친다. VALIDATION·CONFLICT 는 대화상자 안에, 그 밖의 거절은 전역 토스트
  */
 function MessageMenu({
@@ -313,7 +313,7 @@ function MessageMenu({
         trigger={
           <RowAction
             ref={trigger}
-            label="더보기"
+            label="더 보기"
             icon={<EllipsisIcon />}
             slot="message-menu"
             className={className}
@@ -323,7 +323,7 @@ function MessageMenu({
         {/* 복사는 누른 그 자리에서 — 브라우저가 누름 안에서만 클립보드를 준다 */}
         {message.bodyMd !== "" && (
           <AppMenuItem onAction={() => void copyMessageText(messageText(message.bodyMd, mention))}>
-            글 복사
+            텍스트 복사
           </AppMenuItem>
         )}
         <AppMenuItem onAction={() => void copyMessageLink(message)}>링크 복사</AppMenuItem>
@@ -344,8 +344,8 @@ function MessageMenu({
           setConfirming(open);
           if (!open) remove.reset();
         }}
-        title="메시지 삭제"
-        description="삭제하면 되돌릴 수 없습니다. 이 자리에는 「삭제된 메시지입니다」만 남습니다."
+        title="메시지를 삭제할까요?"
+        description="되돌릴 수 없습니다."
         confirmLabel="삭제"
         pendingLabel="삭제 중…"
         pending={remove.isPending}

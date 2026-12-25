@@ -16,14 +16,14 @@ import { CopyBlock } from "@/features/setup/sections";
 import { ArrowUpCircleIcon } from "lucide-react";
 
 // 원격 업데이트(원격 업데이트 스펙 U8·U9) — 러너 상세 머리의 「러너 업데이트」와 「판 X · 최신 Y」, Gateway 상세의 「[업데이트]」. 누르면 확인 → 「업데이트 중…」 →
-// 다시 붙으면 새 판(진행이 사라진다) / 실패면 사유 한 줄 / 상한 안에 다시 붙지 않으면 「응답이 없습니다 — 그 머신에서 확인하세요」
+// 다시 붙으면 새 판(진행이 사라진다) / 실패면 사유 한 줄 / 상한 안에 다시 붙지 않으면 「응답이 없습니다. 러너 머신에서 확인하세요.」
 
 /** 붙든 프로세스는 업데이트의 busy 로 세지 않는다 — 대신 확인에서 꺼질 작업 수를 알린다(백그라운드 작업 스펙 5.6) */
-export const backgroundTasksOffText = (n: number) => `백그라운드 작업 ${n}개가 꺼집니다`;
+export const backgroundTasksOffText = (n: number) => `백그라운드 작업 ${n}개가 종료됩니다.`;
 
 /** 옛 러너(능력 remoteUpdate 없음)에 보이는 명령 한 줄(U8) */
 export const RUNNER_UPDATE_COMMAND = "npm i -g @dodok/runner@latest";
-export const NO_RESPONSE_TEXT = "응답이 없습니다 — 그 머신에서 확인하세요";
+export const NO_RESPONSE_TEXT = "응답이 없습니다. 러너 머신에서 확인하세요.";
 /** 업데이트 중에 상태를 다시 받는 간격 — 다시 붙음은 wire 로도 오지만 상한 지남은 오지 않는다 */
 const POLL_MS = 3_000;
 
@@ -31,7 +31,7 @@ const POLL_MS = 3_000;
 function updateError(error: unknown): string {
   if (error instanceof ApiRequestError && (error.status === 409 || error.status === 503))
     return error.message;
-  return "업데이트를 시작하지 못했습니다 — 잠시 뒤 다시 시도하세요";
+  return "업데이트를 시작하지 못했습니다. 잠시 뒤 다시 시도하세요.";
 }
 
 /** updating 인데 상한이 지났으면 「응답이 없습니다」로 — 서버도 다음 읽기에 timeout 으로 바꾼다 */
@@ -61,7 +61,7 @@ function ProgressLine({ view }: { view: ReturnType<typeof useProgressView> }) {
   if (view.state === "failed")
     return (
       <p role="alert" className="text-sm font-medium text-ui-danger-text">
-        업데이트하지 못했습니다 — {view.message}
+        업데이트하지 못했습니다. {view.message}
       </p>
     );
   return (
@@ -120,17 +120,19 @@ export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | 
   return (
     <div aria-label="러너 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
       <p className="text-ui-muted">
-        판 {runner.runnerVersion} · 최신 {latest ?? "알 수 없음"}
+        버전 {runner.runnerVersion} · 최신 {latest ?? "알 수 없음"}
       </p>
       {latest === null && (
-        <p className="text-ui-muted">npm 레지스트리에 닿지 않아 최신 판을 알 수 없습니다</p>
+        <p className="text-ui-muted">npm 레지스트리에 연결하지 못해 최신 버전을 확인할 수 없습니다</p>
       )}
       {newer && runner.remoteUpdate === "off" && (
-        <p className="text-ui-muted">이 머신에서 원격 업데이트를 껐습니다 — 그 머신에서 직접 올리세요</p>
+        <p className="text-ui-muted">원격 업데이트가 꺼져 있습니다. 러너 머신에서 직접 업데이트하세요.</p>
       )}
       {newer && runner.remoteUpdate === "unsupported" && (
         <>
-          <p className="text-ui-muted">이 러너 판은 원격 업데이트를 지원하지 않습니다 — 그 머신에서:</p>
+          <p className="text-ui-muted">
+            이 러너 버전은 원격 업데이트를 지원하지 않습니다. 러너 머신에서 실행하세요:
+          </p>
           <CopyBlock text={RUNNER_UPDATE_COMMAND} label="업데이트 명령 복사" />
         </>
       )}
@@ -146,15 +148,11 @@ export function RunnerUpdateStatus({ update: u }: { update: RunnerUpdateState | 
           u.setOpen(next);
           if (!next) start.reset();
         }}
-        title={`러너를 ${latest ?? ""} 로 업데이트할까요?`}
+        title={`러너를 ${latest ?? ""} 버전으로 업데이트할까요?`}
         description={
           start.isError
             ? updateError(start.error)
-            : `그 머신이 npm 에서 새 판을 설치하고 같은 설정으로 다시 뜹니다. 도는 런이 있으면 러너가 거절합니다.${
-                runner.backgroundTasks !== undefined && runner.backgroundTasks > 0
-                  ? ` ${backgroundTasksOffText(runner.backgroundTasks)}`
-                  : ""
-              }`
+            : `설치한 뒤 러너가 다시 시작됩니다. 진행 중인 실행이 있으면 업데이트할 수 없습니다.${runner.backgroundTasks !== undefined && runner.backgroundTasks > 0 ? ` ${backgroundTasksOffText(runner.backgroundTasks)}` : ""}`
         }
         confirmLabel="업데이트"
         pendingLabel="보내는 중…"
@@ -213,10 +211,10 @@ export function PluginUpdate({
   };
   const runsLine =
     activeRuns === null
-      ? "진행 중인 런을 세는 중입니다…"
+      ? "진행 중인 실행을 확인하는 중…"
       : activeRuns > 0
-        ? `진행 중인 런 ${activeRuns}개가 끊깁니다.`
-        : "진행 중인 런은 없습니다.";
+        ? `진행 중인 실행 ${activeRuns}개가 끊깁니다.`
+        : "진행 중인 실행이 없습니다.";
   return (
     <div aria-label="플러그인 업데이트" role="group" className="flex flex-col gap-1.5 text-sm">
       {npm && npmRelease !== null && !(behind && plugin.remoteUpdate === "on") && (
@@ -229,7 +227,7 @@ export function PluginUpdate({
           <span>
             {npm
               ? `플러그인 ${plugin.version} · 최신 ${npmRelease}`
-              : `플러그인 ${plugin.version} · 최신은 서버가 품은 빌드`}
+              : `플러그인 ${plugin.version} · 서버에 포함된 빌드로 업데이트 가능`}
           </span>
           <Button
             size="sm"
@@ -245,13 +243,13 @@ export function PluginUpdate({
       {npmReason && <p className="text-ui-muted">{npmReason}</p>}
       {behind && plugin.remoteUpdate === "off" && (
         <p className="text-ui-muted">
-          이 Gateway 에서 원격 업데이트를 껐습니다 — 「새 토큰 발급」의 설치 한 줄을 그 호스트에서 돌리세요
+          원격 업데이트가 꺼져 있습니다. ‘새 토큰 발급’의 설치 명령을 Gateway 호스트에서 실행하세요.
         </p>
       )}
       {behind && plugin.remoteUpdate === "unsupported" && (
         <p className="text-ui-muted">
-          이 플러그인 판은 원격 업데이트를 지원하지 않습니다 — 「새 토큰 발급」의 설치 한 줄을 그 호스트에서
-          돌리세요
+          이 플러그인 버전은 원격 업데이트를 지원하지 않습니다. ‘새 토큰 발급’의 설치 명령을 Gateway
+          호스트에서 실행하세요.
         </p>
       )}
       <ProgressLine view={view} />
@@ -267,14 +265,16 @@ export function PluginUpdate({
           if (!next) start.reset();
         }}
         title={
-          npm ? `플러그인을 ${npmRelease} 로 업데이트할까요?` : "플러그인을 서버의 빌드로 업데이트할까요?"
+          npm
+            ? `플러그인을 ${npmRelease} 버전으로 업데이트할까요?`
+            : "플러그인을 서버에 포함된 빌드로 업데이트할까요?"
         }
         description={
           start.isError
             ? updateError(start.error)
             : npm
-              ? `Gateway 를 내리고 npm 판 ${npmRelease} 을 설치한 뒤 다시 올립니다. ${runsLine}`
-              : `Gateway 를 내리고 서버가 품은 플러그인을 설치한 뒤 다시 올립니다. ${runsLine}`
+              ? `Gateway가 다시 시작됩니다. ${runsLine}`
+              : `Gateway가 다시 시작됩니다. ${runsLine}`
         }
         confirmLabel="업데이트"
         pendingLabel="보내는 중…"

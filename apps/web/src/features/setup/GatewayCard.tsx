@@ -7,6 +7,7 @@ import {
 import { type ReactNode, useId, useRef } from "react";
 import { useNowTick } from "@/hooks/useNowTick";
 import { DetailCard, StatusChip } from "@/features/connections/DetailCard";
+import type { GatewayState } from "@/features/connections/tree";
 import { PluginUpdate } from "@/features/connections/RemoteUpdate";
 import { cn } from "@/lib/utils";
 import { IssueTokenDialog } from "./IssueTokenDialog";
@@ -15,15 +16,14 @@ import { useBridgeTokens } from "./queries";
 import { CopyBlock, CopyButton, npmReleaseOf, PAIRING_STALE_MS, Pending, PluginInstall } from "./sections";
 import { TokenList } from "./TokenList";
 
-/** 카드 머리의 상태(멀티 Gateway 스펙 「웹」 절 — 연결됨·재연결 중·페어링 대기·꺼짐). 페어링 대기는 상태 값이 아니라 `pairing` 으로 안다 */
-export function gatewayStateLabel(g: GatewaySetup): string {
+/** 카드 머리의 상태(멀티 Gateway 스펙 「웹」 절). 페어링 대기는 상태 값이 아니라 `pairing` 으로 안다 */
+export function gatewayState(g: GatewaySetup): GatewayState {
   // 승인 전이면 켜져 있어도 서버가 접속하지 않는다(연결 탭 통합 스펙 5.4) — 꺼짐보다 앞선다
-  if (!g.approved) return "승인 대기";
-  if (!g.enabled || g.gateway.state === "disabled") return "꺼짐";
-  if (g.gateway.pairing) return "페어링 대기";
-  if (g.gateway.state === "connected") return "연결됨";
-  if (g.gateway.state === "reconnecting") return "재연결 중";
-  return "연결 안 됨";
+  if (!g.approved) return "approval";
+  if (!g.enabled || g.gateway.state === "disabled") return "off";
+  if (g.gateway.pairing) return "pairing";
+  if (g.gateway.state === "connected" || g.gateway.state === "reconnecting") return g.gateway.state;
+  return "down";
 }
 
 /**
@@ -33,17 +33,14 @@ export function gatewayStateLabel(g: GatewaySetup): string {
 export function gatewayFacts(g: GatewaySetup, owner?: string | null): ReactNode[] {
   return [
     "OpenClaw Gateway",
-    owner ? `주인 ${owner}` : null,
+    owner ? `소유자 ${owner}` : null,
     <span key="url" className="break-all">
       {g.url}
     </span>,
     <span key="version">
       {g.gateway.version ?? "버전 모름"}
       {g.gateway.drift && (
-        <span className="font-medium text-ui-danger-text">
-          {" "}
-          — 저장소가 검증한 버전({g.gateway.pinned})과 다릅니다
-        </span>
+        <span className="font-medium text-ui-danger-text">: 검증한 버전({g.gateway.pinned})과 다릅니다</span>
       )}
     </span>,
   ];
@@ -72,7 +69,7 @@ export function PairingNotice({ gateway: g }: { gateway: GatewaySetup }) {
       )}
     >
       <p>
-        Gateway 가 이 서버의 기기 페어링 승인을 기다립니다
+        Gateway가 이 서버의 기기 페어링 승인을 기다립니다
         {pairing.requestId && (
           <>
             {" "}
@@ -90,7 +87,7 @@ export function PairingNotice({ gateway: g }: { gateway: GatewaySetup }) {
       ) : (
         <>
           <p className="text-ui-muted">
-            요청 id 를 받지 못했습니다 — Gateway 호스트에서 목록을 보고 이 서버의 요청을 승인하세요.
+            요청 id를 받지 못했습니다. Gateway 호스트에서 목록을 보고 이 서버의 요청을 승인하세요.
           </p>
           <CopyBlock text="openclaw devices list" label="목록 명령 복사" />
         </>
@@ -120,10 +117,12 @@ function BuildMatch({ gateway }: { gateway: GatewaySetup }) {
   // 번들 sha 를 몰라도(서버 파일이 없거나 sha 를 안 보냄) npm 판은 판으로 가르므로 「다시 돌리세요」라고 하지 않는다
   if (plugin.npmUpdate) return <p className="text-sm text-ui-muted">{PLUGIN_NPM_BUILD_NOTE}</p>;
   if (gateway.pluginMatches === false)
-    return <NoticeBand alert>다른 빌드입니다 — 「새 토큰 발급」의 설치 명령을 다시 돌리세요</NoticeBand>;
+    return (
+      <NoticeBand alert>서버와 다른 빌드입니다. ‘새 토큰 발급’의 설치 명령을 다시 실행하세요.</NoticeBand>
+    );
   // 모름 — 플러그인이 번들 sha 를 안 보냈거나(옛 빌드) 서버에 비교할 파일이 없다
   if (plugin.bundleSha256 === null)
-    return <NoticeBand>빌드를 알 수 없습니다 — 「새 토큰 발급」의 설치 명령을 다시 돌리세요</NoticeBand>;
+    return <NoticeBand>빌드를 확인할 수 없습니다. ‘새 토큰 발급’의 설치 명령을 다시 실행하세요.</NoticeBand>;
   return <NoticeBand>서버에 플러그인 파일이 없어 같은 빌드인지 알 수 없습니다</NoticeBand>;
 }
 
@@ -132,7 +131,7 @@ function StatusCell({ title, children }: { title: string; children: ReactNode })
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-2">
-      <h3 id={id} className="text-xs font-semibold tracking-wide text-ui-muted">
+      <h3 id={id} className="text-sm font-semibold">
         {title}
       </h3>
       {children}
@@ -158,23 +157,22 @@ export function GatewayStatusCard({ gateway, status }: { gateway: GatewaySetup; 
         <StatusCell title="플러그인">
           {plugin ? (
             <>
-              <StatusChip tone="success" label="접속됨" />
               <p className="text-sm text-ui-muted">
                 플러그인 {plugin.version} · SDK {plugin.sdkVersion} · Gateway{" "}
-                {plugin.gatewayVersion ?? "모름"}
+                {plugin.gatewayVersion ?? "알 수 없음"}
               </p>
             </>
           ) : (
             <>
-              <StatusChip tone="muted" label="접속 안 됨" />
-              <p className="text-sm text-ui-muted">접속한 플러그인이 없습니다.</p>
+              <StatusChip tone="muted" label="연결 안 됨" />
+              <p className="text-sm text-ui-muted">접속한 플러그인이 없습니다</p>
             </>
           )}
           {gateway.bridge.rejected && (
             // 프로토콜이 달라 서버가 hello 를 거절했다(D4·D6) — 붙어 있지 않으니 원격 업데이트는 안 된다, 설치 한 줄로
             <NoticeBand alert>
-              {pluginProtocolMismatchMessage(gateway.bridge.rejected.version)} — 「새 토큰 발급」의 설치 한
-              줄을 그 호스트에서 돌리세요
+              {pluginProtocolMismatchMessage(gateway.bridge.rejected.version)} ‘새 토큰 발급’의 설치 명령을
+              Gateway 호스트에서 실행하세요.
             </NoticeBand>
           )}
           <BuildMatch gateway={gateway} />
@@ -219,7 +217,7 @@ export function BridgeTokensCard({ gateway, status }: { gateway: GatewaySetup; s
         <CopyButton text={status.bridge.publicUrl} label="브리지 주소 복사" />
       </p>
       {/* 「쓸 수 있는」 — 폐기된 줄이 아래 목록에 함께 보여도 모순되지 않게 */}
-      {none && <NoticeBand>쓸 수 있는 토큰이 없습니다 — 발급하세요</NoticeBand>}
+      {none && <NoticeBand>사용할 수 있는 토큰이 없습니다</NoticeBand>}
       {tokens.data ? (
         tokens.data.length > 0 && (
           <TokenList

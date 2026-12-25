@@ -279,7 +279,7 @@ describe("웹 푸시", () => {
         <NotificationsPage />
       </QueryClientProvider>,
     );
-    expect(await screen.findByText("데스크톱 앱은 앱 알림을 씁니다")).toBeInTheDocument();
+    expect(await screen.findByText("데스크톱 앱은 앱 알림을 사용합니다")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "푸시 알림 켜기" })).toBeNull();
   });
 });

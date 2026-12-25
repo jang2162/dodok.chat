@@ -16,9 +16,9 @@ function status(over: Partial<RunnerProgramStatus> = {}): RunnerProgramStatus {
 
 describe("PROGRAM_META", () => {
   it("이름은 shared 이름표, 배지는 글자 둘", () => {
-    expect(PROGRAM_META.claude).toEqual({ name: "Claude Code", short: "CC", tone: "clay" });
-    expect(PROGRAM_META.codex).toEqual({ name: "Codex", short: "CX", tone: "blue" });
-    expect(PROGRAM_META.opencode).toEqual({ name: "OpenCode", short: "OC", tone: "violet" });
+    expect(PROGRAM_META.claude).toEqual({ name: "Claude Code", short: "CC", tone: "clay", driver: true });
+    expect(PROGRAM_META.codex).toEqual({ name: "Codex", short: "CX", tone: "blue", driver: false });
+    expect(PROGRAM_META.opencode).toEqual({ name: "OpenCode", short: "OC", tone: "violet", driver: false });
   });
 });
 
@@ -28,14 +28,14 @@ describe("programRows", () => {
     expect(programRows([], false)).toEqual({ kind: "disconnected" });
   });
 
-  it("enum 순서로 줄 셋 — 알리지 않은 프로그램은 unsupported", () => {
+  it("enum 순서로 줄 셋 — 드라이버를 아직 만들지 않은 프로그램은 planned", () => {
     const claude = status();
     expect(programRows([claude], true)).toEqual({
       kind: "rows",
       rows: [
         { program: "claude", state: "available", status: claude },
-        { program: "codex", state: "unsupported" },
-        { program: "opencode", state: "unsupported" },
+        { program: "codex", state: "planned" },
+        { program: "opencode", state: "planned" },
       ],
     });
   });
@@ -57,7 +57,15 @@ describe("programRows", () => {
     expect(rowOf(status({ available: false, auth: "missing" }))).toBe("not-installed");
   });
 
-  it("드라이버가 없다는 사유로 알린 프로그램은 설치 안 됨이 아니라 unsupported — 그 줄의 status 는 남긴다", () => {
+  it("드라이버가 있는 프로그램 — 이 러너 판에 없으면 outdated, 러너가 알리지 않으면(설정에서 끔) off", () => {
+    const old = status({ available: false, auth: "unknown", reason: RUNNER_NO_DRIVER_REASON });
+    expect(programRows([old], true)).toMatchObject({
+      rows: [{ program: "claude", state: "outdated" }, {}, {}],
+    });
+    expect(programRows([], true)).toMatchObject({ rows: [{ program: "claude", state: "off" }, {}, {}] });
+  });
+
+  it("아직 만들지 않은 프로그램은 드라이버가 없다는 사유로 알려도 planned — 그 줄의 status 는 남긴다", () => {
     const opencode = status({
       program: "opencode",
       available: false,
@@ -67,7 +75,7 @@ describe("programRows", () => {
     const res = programRows([status(), opencode], true);
     expect(res.kind === "rows" && res.rows[2]).toEqual({
       program: "opencode",
-      state: "unsupported",
+      state: "planned",
       status: opencode,
     });
     // 다른 사유로 못 쓰는 것은 그대로 설치 안 됨

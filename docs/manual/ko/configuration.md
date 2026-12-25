@@ -17,7 +17,7 @@ OpenClaw Gateway 와 러너의 연결은 여기서 정하지 않습니다. 앱�
 | 항목 | 타입 | 설명 |
 | --- | --- | --- |
 | `PUBLIC_URL` | URL | 사람들이 브라우저에서 여는 정확한 주소. 예: `https://chat.example.com`. 끝에 슬래시를 붙이지 않습니다 |
-| `LOCAL_AUTH_TOKEN` | 16자 이상의 글자 | owner 의 로그인 토큰. 바꾸면 owner 가 로그아웃됩니다 |
+| `LOCAL_AUTH_TOKEN` | 16자 이상의 글자 | 소유자의 로그인 토큰. 바꾸면 소유자가 로그아웃됩니다 |
 | `AUTH_SECRET` | 32자 이상의 글자 | 로그인 세션에 서명하는 비밀값 |
 
 ## 네트워크
@@ -34,8 +34,8 @@ OpenClaw Gateway 와 러너의 연결은 여기서 정하지 않습니다. 앱�
 | 항목 | 타입 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `DODOK_WORKSPACE_NAME` | 글자 | `dodok` | 워크스페이스 이름. 데이터베이스를 처음 만들 때 씁니다 |
-| `OWNER_HANDLE` | 2~32자의 글자 | `owner` | owner 의 핸들 |
-| `TZ` | IANA 시간대 | `UTC` | 하루 실행 상한에서 하루가 시작되는 때를 정합니다. 예: `Asia/Seoul` |
+| `OWNER_HANDLE` | 2~32자의 글자 | `owner` | 소유자의 핸들 |
+| `TZ` | IANA 시간대 | `UTC` | 일일 실행 한도에서 하루가 시작되는 때를 정합니다. 예: `Asia/Seoul` |
 | `LOG_LEVEL` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` | `info` | 서버가 남기는 로그의 양 |
 
 ## 푸시 알림

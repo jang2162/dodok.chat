@@ -41,7 +41,7 @@ export function AvatarPicker({
       const blob = await cropToSquare(file);
       setDraft({ blob, url: URL.createObjectURL(blob) });
     } catch {
-      setError("그림을 읽지 못했습니다 — png·jpeg·webp·gif 를 고르세요");
+      setError("이미지를 읽지 못했습니다. PNG, JPEG, WebP, GIF 파일을 선택하세요.");
     }
   }
 
@@ -73,14 +73,14 @@ export function AvatarPicker({
       <div className="flex flex-col gap-1.5">
         <div className="flex flex-wrap gap-2">
           <Button size="sm" color="neutral" disabled={busy} onClick={() => input.current?.click()}>
-            {label} 고르기
+            {label} 선택
           </Button>
           <input
             ref={input}
             type="file"
             accept="image/png,image/jpeg,image/webp,image/gif"
             hidden
-            aria-label={`${label} 고르기`}
+            aria-label={`${label} 선택`}
             disabled={busy}
             onChange={(e) => {
               void pick(e.target.files?.[0]);
@@ -100,7 +100,7 @@ export function AvatarPicker({
               disabled={busy}
               onClick={() => void run(remove)}
             >
-              {label} 지우기
+              {label} 삭제
             </Button>
           )}
         </div>

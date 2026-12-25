@@ -431,7 +431,7 @@ export function approvalOutcomeLabel(row: Pick<ApprovalRow, "decision" | "reason
     case "malformed-verdict":
     case "no-route":
     case "storage-corrupt":
-      return "처리하지 못함";
+      return "처리 실패";
     default:
       if (row.decision === undefined) return undefined;
       return row.decision === "deny" ? "거절됨" : "허용됨";
@@ -566,7 +566,7 @@ const STATUS_LABEL: Record<RunStatus, string> = {
   streaming: "응답 중",
   tool: "도구 사용 중",
   awaiting_approval: "승인 대기",
-  finalizing: "마무리 중",
+  finalizing: "완료하는 중",
   done: "완료",
   error: "실패",
   aborted: "중지됨",

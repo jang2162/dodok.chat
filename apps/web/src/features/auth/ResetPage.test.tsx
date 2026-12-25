@@ -53,7 +53,8 @@ function expectAuthCard(heading: HTMLElement) {
   const card = heading.closest("[data-slot=auth-card]");
   expect(card).not.toBeNull();
   expect(card).toHaveTextContent("dodok");
-  expect(card).toHaveTextContent("사람과 AI 에이전트가 같은 채널에서 대화합니다");
+  // 소개 문구는 두지 않는다
+  expect(card).not.toHaveTextContent("같은 채널에서 대화합니다");
   expect(card?.querySelector('img[src="/favicon.svg"]')).toHaveAttribute("alt", "");
 }
 
@@ -80,7 +81,7 @@ describe("ResetPage", () => {
     stubServer({ lookup: () => json(200, { workspaceName: "도독 팀", kind: "invite", role: "member" }) });
     renderRoute(`/reset/${TOKEN}`);
     expect(
-      await screen.findByText("링크가 만료됐거나 이미 쓰였습니다 — 관리자에게 새 링크를 받으세요"),
+      await screen.findByText("만료되었거나 이미 사용한 링크입니다. 관리자에게 새 링크를 요청하세요."),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("새 비밀번호")).not.toBeInTheDocument();
   });
@@ -89,7 +90,7 @@ describe("ResetPage", () => {
     const fetch = stubServer();
     renderRoute(`/reset/${TOKEN}`);
     await fillPasswords("correct-horse-battery", "correct-horse-batterx");
-    await userEvent.click(screen.getByRole("button", { name: "비밀번호 바꾸기" }));
+    await userEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
     expect(await screen.findByText("비밀번호가 서로 다릅니다")).toBeInTheDocument();
     expect(callsTo(fetch, "/invites/reset")).toHaveLength(0);
   });
@@ -98,15 +99,15 @@ describe("ResetPage", () => {
     stubServer({ reset: () => json(404, { code: "NOT_FOUND", message: "x" }) });
     renderRoute(`/reset/${TOKEN}`);
     await fillPasswords("correct-horse-battery");
-    await userEvent.click(screen.getByRole("button", { name: "비밀번호 바꾸기" }));
-    expect(await screen.findByText(/관리자에게 새 링크를 받으세요/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
+    expect(await screen.findByText(/관리자에게 새 링크를 요청하세요/)).toBeInTheDocument();
   });
 
   it("429 는 레이트리밋 문구 — 초대 버킷은 숫자를 말하지 않는다", async () => {
     stubServer({ reset: () => json(429, { code: "RATE_LIMITED", message: "Rate limit exceeded" }) });
     renderRoute(`/reset/${TOKEN}`);
     await fillPasswords("correct-horse-battery");
-    await userEvent.click(screen.getByRole("button", { name: "비밀번호 바꾸기" }));
+    await userEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
     expect(await screen.findByText("잠시 뒤 다시 시도하세요")).toBeInTheDocument();
   });
 
@@ -114,7 +115,7 @@ describe("ResetPage", () => {
     const fetch = stubServer();
     const { router, history } = renderRoute(`/reset/${TOKEN}`);
     await fillPasswords("correct-horse-battery");
-    await userEvent.click(screen.getByRole("button", { name: "비밀번호 바꾸기" }));
+    await userEvent.click(screen.getByRole("button", { name: "비밀번호 변경" }));
     // 첫 채널 주소는 곧바로 그 채널의 최근 세션으로 넘어간다(app/router toLatestSession) — 기다리는 사이 지나칠 수 있어 둘 다 받는다
     await waitFor(() => expect(history.location.pathname).toMatch(/^\/c\/ch1(\/s\/ch1)?$/));
     expect(history.location.href).not.toContain(TOKEN);

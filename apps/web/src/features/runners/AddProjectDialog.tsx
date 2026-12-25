@@ -20,15 +20,16 @@ import { useRunnerFs } from "./queries";
 import { AppDialog, DialogActions } from "@/ui/app-dialog";
 
 /** 둘러보기 목록이 잘렸을 때(러너 fs.list 는 이름순 500개) */
-export const TRUNCATED_NOTE = "500개까지만 보입니다 — 찾는 디렉터리가 없으면 경로를 직접 입력하세요";
+export const TRUNCATED_NOTE = "500개까지만 보입니다. 찾는 디렉터리가 없으면 경로를 직접 입력하세요.";
 /** 직접 입력한 경로가 shared `RunnerRelPath` 밖 */
-export const REL_PATH_RULE = "루트 안의 상대 경로로 적으세요 — 앞의 /, .., \\ 없이 / 로 나눕니다";
+export const REL_PATH_RULE = "루트 안의 상대 경로를 입력하세요. 예: website/admin";
 /** 둘러보기 429 — 서버가 사용자당 분당 60번으로 막는다(`LIMITS.runnerBrowsePerMin`) */
-export const BROWSE_RATE_LIMITED = "잠시 뒤 다시 시도하세요 — 둘러보기는 1분에 60번까지입니다";
+export const BROWSE_RATE_LIMITED = "잠시 뒤 다시 시도하세요. 둘러보기는 1분에 60번까지입니다.";
 /** 둘러보기 줄의 이름이 `RunnerRelPath` 를 못 지난다(\·NUL 이 든 이름 — macOS·Linux 에서는 쓸 수 있다) */
-export const UNUSABLE_NAME = "고를 수 없는 이름입니다(\\ 등이 들어 있음) — 디렉터리 이름을 바꾸세요";
+export const UNUSABLE_NAME = "사용할 수 없는 문자(\\ 등)가 있습니다. 디렉터리 이름을 변경하세요.";
 /** 열린 대화상자의 러너가 붙어 있지만 루트를 하나도 알리지 않는다 */
-export const NO_ROOTS = "쓸 수 있는 루트가 없습니다 — 러너 상세의 실행 설정에서 루트를 더하거나 확인하세요";
+export const NO_ROOTS =
+  "사용할 수 있는 루트가 없습니다. 러너 상세의 실행 설정에서 루트를 추가하거나 확인하세요.";
 
 /** 고른 자리 — `git` 은 둘러보기에서 고른 디렉터리만 안다(직접 입력·루트 자신은 모른다) */
 type Picked = { rootId: string; relPath: string; git?: boolean };
@@ -42,10 +43,9 @@ function createError(e: unknown): string {
     if (e.code === "VALIDATION" && typeof reason === "string" && reason in CHECK_REASON)
       return CHECK_REASON[reason as keyof typeof CHECK_REASON];
     if (e.code === "VALIDATION") return e.details?.field === "label" ? PROJECT_LABEL_RULE : REL_PATH_RULE;
-    if (e.code === "CONFLICT")
-      return "이 러너에 같은 자리의 프로젝트가 이미 있거나, 토큰이 폐기된 러너입니다";
+    if (e.code === "CONFLICT") return "이 위치에 프로젝트가 이미 있거나 러너 토큰이 폐기되었습니다";
   }
-  return "프로젝트를 더하지 못했습니다 — 다시 시도하세요";
+  return "프로젝트를 추가하지 못했습니다. 다시 시도하세요.";
 }
 
 /** 서버가 비워 둔 라벨에 붙이는 이름 — 경로 마지막 성분, 루트 자신이면 루트 라벨 */
@@ -109,7 +109,7 @@ export function AddProjectDialog({
           프로젝트 추가
         </Button>
       }
-      title={<>프로젝트 추가 — {runner.label}</>}
+      title={<>프로젝트 추가: {runner.label}</>}
       busy={create.isPending}
       size="xl"
     >
@@ -156,7 +156,7 @@ export function AddProjectDialog({
             </p>
           ) : (
             <SegmentedControl
-              aria-label="고르는 방법"
+              aria-label="선택 방법"
               size="sm"
               className="self-start"
               value={mode}
@@ -215,7 +215,7 @@ function TypedPath({ rootLabel, onPick }: { rootLabel: string; onPick: (relPath:
         label="루트 안의 경로"
         errorMessage={error}
         isInvalid={error !== undefined}
-        description="비우면 루트 자신입니다."
+        description="비우면 루트를 사용합니다."
       >
         <TextInput
           prefix={`${rootLabel}/`}
@@ -271,7 +271,7 @@ export function DirectoryBrowser({
   } else if (fs.data) {
     listing =
       fs.data.entries.length === 0 ? (
-        <p className="text-sm text-ui-muted">하위 디렉터리가 없습니다.</p>
+        <p className="text-sm text-ui-muted">하위 디렉터리가 없습니다</p>
       ) : (
         <ul aria-label="하위 디렉터리" className="flex max-h-64 flex-col overflow-y-auto rounded-ui border">
           {fs.data.entries.map((entry) => {
@@ -308,10 +308,10 @@ export function DirectoryBrowser({
       <div className="flex flex-col items-start gap-2">
         <Alert color="danger" live="assertive">
           {code === "NOT_FOUND"
-            ? "디렉터리를 찾지 못했습니다 — 위로 올라가거나 경로를 직접 입력하세요"
+            ? "디렉터리를 찾지 못했습니다. 위로 올라가거나 경로를 직접 입력하세요."
             : code === "RATE_LIMITED"
               ? BROWSE_RATE_LIMITED
-              : (runnerRequestError(fs.error) ?? "목록을 받지 못했습니다 — 다시 시도하세요")}
+              : (runnerRequestError(fs.error) ?? "목록을 받지 못했습니다. 다시 시도하세요.")}
         </Alert>
         <Button size="sm" color="neutral" onClick={() => void fs.refetch()}>
           다시 시도
@@ -354,7 +354,7 @@ export function DirectoryBrowser({
         disabled={!fs.data}
         onClick={() => onPick(relPath, trail.at(-1)?.git)}
       >
-        이 디렉터리로
+        선택
       </Button>
     </div>
   );
@@ -395,7 +395,7 @@ function ConfirmStep({
     <form onSubmit={submit} className="flex min-w-0 flex-col gap-3">
       <dl className="flex flex-col gap-1 text-sm">
         <div className="flex flex-wrap gap-x-2">
-          <dt className="text-ui-muted">자리</dt>
+          <dt className="text-ui-muted">위치</dt>
           <dd className="min-w-0 break-all">
             <code className="font-mono">{place}</code>
             {picked.git === true && <> · git 저장소</>}

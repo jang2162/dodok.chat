@@ -79,7 +79,7 @@ export function SubsessionHeader({
           className="flex min-w-0 items-center gap-1 text-ui-muted hover:text-ui-fg hover:underline focus-visible:ring-2 focus-visible:ring-ui-focus focus-visible:outline-none"
         >
           <CornerLeftUpIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate">본 세션 『{parentTitle ?? "…"}』</span>
+          <span className="truncate">본 세션 ‘{parentTitle ?? "…"}’</span>
         </Link>
         <SubsessionStateDot state={sub.state} label />
         <Button
@@ -91,7 +91,7 @@ export function SubsessionHeader({
           onClick={() => setBrief((v) => !v)}
         >
           {brief ? <ChevronDownIcon /> : <ChevronRightIcon />}
-          브리프
+          요청 내용
         </Button>
         <span className="flex-1" />
         {canClose && (

@@ -754,7 +754,7 @@ describe("router service — 에이전트 명령", () => {
     const message = await t.human("@dev /restart");
     await t.router.routeMessage(message);
     expect(t.enqueue).not.toHaveBeenCalled();
-    expect(t.systemMessages().map((m) => m.bodyMd)).toEqual(["이 명령은 dodok 에서 쓸 수 없습니다"]);
+    expect(t.systemMessages().map((m) => m.bodyMd)).toEqual(["dodok에서 사용할 수 없는 명령입니다"]);
     expect(created(t).some((m) => m.id === message.id)).toBe(true);
   });
 
@@ -775,7 +775,7 @@ describe("router service — 에이전트 명령", () => {
       [coder.id, "user:x"],
       [t.dev.id, "status"],
     ]);
-    expect(t.systemMessages().map((m) => m.bodyMd)).toEqual(["이 명령은 dodok 에서 쓸 수 없습니다"]);
+    expect(t.systemMessages().map((m) => m.bodyMd)).toEqual(["dodok에서 사용할 수 없는 명령입니다"]);
     // 묻는 것은 별칭 후보 둘뿐 — 사람 명령·허용 내장·OpenClaw 는 묻지 않는다
     expect(skillAliases.mock.calls.map((c) => c[0].id)).toEqual([coder.id, coder.id]);
   });
@@ -804,7 +804,7 @@ describe("router service — 에이전트 명령", () => {
     await failing.routeMessage(await t.human("@coder /my-skill"));
     await failing.routeMessage(await t.human("@coder /insights"));
     expect(t.enqueue).toHaveBeenCalledTimes(2);
-    expect(t.systemMessages().map((m) => m.bodyMd)).toEqual(["이 명령은 dodok 에서 쓸 수 없습니다"]);
+    expect(t.systemMessages().map((m) => m.bodyMd)).toEqual(["dodok에서 사용할 수 없는 명령입니다"]);
   });
 
   it("옛 플러그인(supportsCommands false)이면 C7 줄", async () => {
@@ -819,7 +819,7 @@ describe("router service — 에이전트 명령", () => {
     await router.routeMessage(await t.human("@dev /status"));
     expect(t.enqueue).not.toHaveBeenCalled();
     expect(t.systemMessages().map((m) => m.bodyMd)).toEqual([
-      "이 에이전트는 명령을 지원하지 않습니다 — 러너·플러그인을 업데이트하세요",
+      "명령을 지원하지 않는 에이전트입니다. 러너나 플러그인을 업데이트하세요.",
     ]);
   });
 });

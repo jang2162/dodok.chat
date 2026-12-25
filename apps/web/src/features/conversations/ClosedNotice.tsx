@@ -9,7 +9,7 @@ import { useConversationPermissions } from "./permissions";
 import { useConversationView } from "./queries";
 
 /** 닫힌 조상 아래 서브세션 — 서버가 다시 열기를 CONFLICT 로 거절한다(같은 문구) */
-export const PARENT_CLOSED_REOPEN_TEXT = "부모 세션이 닫혀 있습니다 — 부모를 먼저 다시 여세요";
+export const PARENT_CLOSED_REOPEN_TEXT = "본 세션이 닫혀 있습니다. 본 세션을 먼저 다시 여세요.";
 
 /** 부모·조부모(중첩은 2단까지) 가운데 닫힌 것이 있나 — 받아 둔 세션 캐시로, 없으면 받는다. 모르는 동안은 거짓 */
 function useAncestorClosed(conversation: Conversation): boolean {

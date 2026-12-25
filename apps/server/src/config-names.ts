@@ -37,7 +37,7 @@ export function renamedEnvIssues(env: Env): ConfigIssue[] {
       key: old,
       message:
         old === "ATTACHMENTS_STORAGE" && env[old] === "local"
-          ? `${name}(으)로 바뀌었습니다. 이름과 값을 바꾸세요(local → fs)`
-          : `${name}(으)로 바뀌었습니다. 이름을 바꾸세요`,
+          ? `새 이름은 ${name}입니다. .env에서 이름과 값을 변경하세요(local → fs).`
+          : `새 이름은 ${name}입니다. .env에서 이름을 변경하세요.`,
     }));
 }

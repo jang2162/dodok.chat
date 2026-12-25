@@ -76,7 +76,7 @@ function ViewerFrame({
               href={source.downloadHref}
             >
               <DownloadIcon aria-hidden />
-              <span className="max-sm:sr-only">내려받기</span>
+              <span className="max-sm:sr-only">다운로드</span>
             </Button>
           )}
           <IconButton
@@ -145,7 +145,7 @@ class ContentBoundary extends Component<{ onFail: () => void; children: ReactNod
   }
 }
 
-const PDF_BROKEN = "PDF를 읽지 못했습니다";
+const PDF_BROKEN = "PDF를 표시하지 못했습니다";
 const LOAD_FAILED = "파일을 불러오지 못했습니다";
 
 const ZOOMS = [100, 125, 150, 200, 250, 300] as const;
@@ -179,7 +179,7 @@ async function openSource(source: FileSource, signal: AbortSignal): Promise<Open
 }
 
 function problemOf(error: unknown): Opened {
-  if (error instanceof NotText) return { problem: "글자로 읽을 수 없는 파일입니다" };
+  if (error instanceof NotText) return { problem: "텍스트로 표시할 수 없는 파일입니다" };
   if (error instanceof FileMissing) return { problem: "파일을 찾을 수 없습니다" };
   return { problem: LOAD_FAILED, again: true };
 }
@@ -247,9 +247,11 @@ export function FileViewer({
   // 잘린 글(1 MiB)은 꾸미지 않으므로 둘이 함께 나오지 않는다
   const notice =
     plainWhy === "slow"
-      ? "꾸미면 화면이 느려져 글자 그대로 보입니다"
+      ? "파일이 커서 원문으로 표시합니다"
       : content?.truncated &&
-        (source.downloadHref ? "앞부분 1MB만 보입니다. 전체는 내려받아 확인하세요" : "앞부분 1MB만 보입니다");
+        (source.downloadHref
+          ? "앞부분 1MB만 표시합니다. 전체 내용은 다운로드해 확인하세요."
+          : "앞부분 1MB만 표시합니다");
   const zoomTo = (next: number) => {
     if (next >= 0 && next < ZOOMS.length) setZoom(next);
   };
@@ -288,7 +290,7 @@ export function FileViewer({
             className={TOUCH_TEXT}
             onClick={() => setRaw((v) => !v)}
           >
-            {raw ? "꾸며 보기" : "원문"}
+            {raw ? "서식 보기" : "원문"}
           </Button>
         ) : undefined
       }

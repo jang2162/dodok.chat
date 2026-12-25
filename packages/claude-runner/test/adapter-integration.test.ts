@@ -423,7 +423,7 @@ describe("러너 ↔ 실제 러너 어댑터", () => {
     }
     expect(fake.calls).toHaveLength(0);
     // 러너는 run.start 를 받지 않았다 — 옛 러너라면 그 값을 몰라 VALIDATION 으로 버렸을 것이다
-    expect(runner.logs.filter((l) => l.includes("run.start") || l.includes("천장에 걸려"))).toEqual([]);
+    expect(runner.logs.filter((l) => l.includes("run.start") || l.includes("보안 제한에 걸려"))).toEqual([]);
   });
 
   it("상한 bypassPermissions 러너 — auto 는 그대로, bypassPermissions 는 확인 깃발과 함께 SDK 에 간다", async () => {

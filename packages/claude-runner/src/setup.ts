@@ -375,10 +375,10 @@ export async function runSetupWizard(opts: SetupOptions): Promise<SetupResult> {
     // 지금 설정에 천장이 있으면(옛 모양 포함) 기본이 「둔다」 — Enter 로 조용히 풀리지 않게
     const prevCeiling = prev?.ceiling;
     p.print(
-      "보안 천장 — 앱에서 정하는 루트·권한을 이 머신에서 더 좁힙니다. 없으면 앱 설정이 그대로 쓰입니다.",
+      "보안 제한 — 앱에서 정하는 루트·권한을 이 머신에서 더 좁힙니다. 없으면 앱 설정이 그대로 쓰입니다.",
     );
     const useCeiling = isYes(
-      await p.ask(prevCeiling ? "보안 천장을 둘까요? (Y/n) " : "보안 천장을 둘까요? (y/N) "),
+      await p.ask(prevCeiling ? "보안 제한을 둘까요? (Y/n) " : "보안 제한을 둘까요? (y/N) "),
       prevCeiling !== undefined,
     );
 

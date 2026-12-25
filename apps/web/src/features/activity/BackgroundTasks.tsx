@@ -12,7 +12,7 @@ import { useBackgroundTaskStore } from "./useBackgroundTasks";
 export const RUNNER_DISCONNECTED_TEXT = "러너 연결 끊김";
 export const HELD_SETTINGS_TEXT = "백그라운드 작업 때문에 일부 설정은 이전 값으로 실행";
 export const heldSlotsText = (n: number) =>
-  `백그라운드 작업 ${n}개가 러너 자리를 쓰는 중 — 활동 탭에서 종료하면 이어집니다`;
+  `백그라운드 작업 ${n}개가 끝나기를 기다리는 중입니다. 활동 탭에서 종료하면 바로 이어집니다.`;
 export const backgroundChipText = (n: number) => `백그라운드 ${n}`;
 export const backgroundChipLabel = (n: number) => `백그라운드 작업 ${n}개`;
 
@@ -36,7 +36,7 @@ function stopErrorMessage(e: unknown): string {
   if (!(e instanceof WireAckError)) return "작업을 종료하지 못했습니다";
   switch (e.code) {
     case "ADAPTER_UNAVAILABLE":
-      return "러너에 닿지 않아 작업을 종료하지 못했습니다";
+      return "러너에 연결하지 못해 작업을 종료하지 못했습니다";
     case "TIMEOUT":
       return "서버 응답이 없어 작업을 종료하지 못했습니다";
     default:
@@ -45,7 +45,7 @@ function stopErrorMessage(e: unknown): string {
 }
 
 /** 활동 패널 맨 위 묶음의 제목 — 받은 런 목록 밖(최근 50 너머)의 런이 띄운 작업(백그라운드 작업 스펙 5.7, 리뷰 B1) */
-export const EARLIER_RUN_TASKS_TEXT = "이전 런의 백그라운드 작업";
+export const EARLIER_RUN_TASKS_TEXT = "이전 실행의 백그라운드 작업";
 
 /**
  * 런 카드의 백그라운드 작업 줄(스펙 5.7) — 카드가 접혀 있어도 보인다. 러너가 끊겼으면 줄을 흐리고 「러너 연결 끊김」, 「종료」는 없다.

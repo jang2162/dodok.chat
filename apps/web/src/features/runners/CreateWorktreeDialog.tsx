@@ -45,7 +45,7 @@ export function CreateWorktreeDialog({
             워크트리 만들기
           </Button>
         }
-        title={<>워크트리 만들기 — {parent.label}</>}
+        title={<>워크트리 만들기: {parent.label}</>}
         size="xl"
       >
         {open && <CreateWorktreeForm parent={parent} runner={runner} onDone={() => setOpen(false)} />}
